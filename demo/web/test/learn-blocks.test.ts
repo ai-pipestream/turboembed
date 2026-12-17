@@ -9,8 +9,8 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { ModelInferRequestSchema, ModelInferResponseSchema, type ModelInferRequest } from "../src/gen/open_inference_grpc_pb.js";
 import { CapabilitiesResponseSchema, DeviceBackend } from "../src/gen/turbo_analysis_pb.js";
 import { fieldRows, textOf, typeOf } from "../src/learn/call.js";
-import { each, linesOf, path, settingsOf, type Context, type Recipe } from "../src/learn/contract.js";
-import { reading, shade } from "../src/learn/figures/similarity.js";
+import { commandOf, each, linesOf, path, settingsOf, type Context, type Recipe } from "../src/learn/contract.js";
+import { counted, reading, shade } from "../src/learn/figures/similarity.js";
 import { RUNS } from "../src/learn/registry.js";
 import { drawn, failure, methodOf, once, shown, tripLine } from "../src/learn/run.js";
 import { matched } from "../src/learn/runs/embed.js";
@@ -55,6 +55,15 @@ test("the reader's choice stands in for a setting", () => {
   // And the reader's own lines for the lesson's.
   assert.deepEqual(settingsOf(attributes, { text: linesOf("  one \n\n two\n") }).all("text"), ["one", "two"]);
   assert.deepEqual(linesOf(" \n"), []);
+});
+
+test("the example's command gives each setting, quoted for a shell, as turbo-manual writes it", () => {
+  // The same block and the same line as turbo-manual's own test
+  // (a_run_block_shows_its_program_and_the_command_that_runs_it).
+  const block = [{ name: "data-turbo-name", value: "embed" }, { name: "data-set-text", value: "The cat's mat.\na <b> & \"c\"" }];
+  assert.equal(commandOf("embed", block), "cargo run -p turbo-manual-examples --example embed -- --text 'The cat'\\''s mat.' --text 'a <b> & \"c\"'");
+  // What the reader sets is what the command sends.
+  assert.equal(commandOf("embed", block, { text: ["mine"], model: ["minilm"] }), "cargo run -p turbo-manual-examples --example embed -- --text 'mine' --model 'minilm'");
 });
 
 test("run embed sends each text as one row of the texts tensor to the first served embedding model", () => {
@@ -152,6 +161,12 @@ test("a method's path is the one the bridge and the server use", () => {
 test("a matrix cell reads as a sentence", () => {
   assert.equal(reading(0, 1, 0.71234), "Text 1 and text 2: cosine 0.712");
   assert.equal(reading(2, 2, 1), "Text 3 with itself: 1.000");
+});
+
+test("the answer is counted in words that fit one vector as well as several", () => {
+  assert.equal(counted(2, 256), "2 vectors of 256 numbers each.");
+  assert.equal(counted(1, 256), "1 vector of 256 numbers.");
+  assert.equal(counted(0, 0), "0 vectors of 0 numbers each.");
 });
 
 test("a cell is shaded by the cosine itself, so an unrelated pair stays pale", () => {

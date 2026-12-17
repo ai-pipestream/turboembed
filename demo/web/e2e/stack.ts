@@ -125,6 +125,11 @@ export class Stack {
   private serverArgs: string[] = [];
   private work = "";
 
+  /** The server's own gRPC address, for a client that is not the page. */
+  get grpc(): string {
+    return `http://127.0.0.1:${this.serverPort}`;
+  }
+
   /** The server's `--vocabulary-dir`, for a test that obstructs a stored file. */
   get vocabularyDir(): string {
     return `${this.work}/vocabulary`;

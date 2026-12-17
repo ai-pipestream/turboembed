@@ -9,7 +9,7 @@ import { ConnectError } from "@connectrpc/connect";
 import { el, elapsed } from "../dom.js";
 import { cancelled, codeName, explain } from "../errors.js";
 import { callPanel } from "./call.js";
-import { linesOf, path, settingsOf, type Context, type Recipe, type Settings } from "./contract.js";
+import { commandOf, linesOf, path, settingsOf, type Context, type Recipe, type Settings } from "./contract.js";
 
 /** What every block of a page shares: the context without a call's own signal, and why the lesson's blocks are off. */
 export interface Page {
@@ -107,6 +107,21 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
     if (why) body.replaceChildren(el("p", { text: why }));
   };
   call.addEventListener("toggle", () => call.open && showCall());
+  // The block as a Rust program, which turbo-manual renders under the
+  // block where the manual carries one: it reads as part of the call,
+  // and its command follows what the reader sets.
+  // A block mounted again (the page asks a loading server more than
+  // once) finds the program where the mount before put it.
+  const example = block.querySelector<HTMLElement>(":scope > details.turbo-example");
+  let rust = block.querySelector<HTMLElement>(":scope > .turbo-live .turbo-rust");
+  if (example) {
+    const parts = [...example.children].filter((part) => part.tagName !== "SUMMARY");
+    rust = el("div", { class: "turbo-rust" }, el("p", { class: "turbo-rust-title", text: example.querySelector("summary")?.textContent ?? "" }), parts);
+    example.remove();
+  }
+  if (rust) call.append(rust);
+  const command = rust?.querySelector("p code") ?? null;
+  const showCommand = (): void => void (command && (command.textContent = commandOf(block.dataset.turboName ?? "", block.attributes, chosen)));
   // The settings the reader writes line by line: a run needs a line in each.
   const lineKeys: string[] = [];
   const empty = (): boolean => lineKeys.some((k) => !settings().all(k).length);
@@ -114,6 +129,7 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
   let revision = 0;
   const changed = (key: string, values: string[]): void => {
     chosen[key] = values;
+    showCommand();
     if (call.open) showCall();
     // A recorded response or an already resolved call can still arrive
     // after abort. Only the current inputs may update the result.
@@ -160,6 +176,9 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
       boxes.push(el("label", { class: "turbo-lines" }, el("span", {}, p.label, " ", reset), box));
     }
   }
+
+  // A model picked for the reader is named in the command too.
+  showCommand();
 
   stop.addEventListener("click", () => running?.abort());
   run.addEventListener("click", async () => {

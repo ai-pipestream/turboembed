@@ -566,6 +566,9 @@ with your input. The lesson and the tabs share the same browser script
 (`app.js`) and send binary protobuf through the same bridge, with the
 same access checks.
 
+Under **The same call in Rust**, you can read the example program and
+copy a command that uses your current text and model selection.
+
 ### If you can't run an example
 
 - If the workbench requires a token, enter it in **Bearer token** at
@@ -1159,9 +1162,12 @@ either: every call the page makes goes through the demo to the server.
 block holds the lesson's texts, Run draws the similarity matrix and
 names the device that answered, "Show the call" lists the method and
 the request's fields and follows the reader's own text and model, and
-Ctrl+Enter runs from the box. Stop ends a call held open and the block
-runs again. With scripts off the lesson shows its block's fallback. A
-script written into a lesson page as it is served does not run.
+Ctrl+Enter runs from the box. Under the fields is the block's Rust
+program as `manual/examples/` has it, with a command that names the
+reader's texts and model. Stop ends a call held open and the block
+runs again. With scripts off the lesson shows its block's fallback,
+and the program in a closed section under it. A script written into
+a lesson page as it is served does not run.
 A folder of lessons of the test's own (`--manual-dir`) has a lesson
 the server cannot run: each need that is not met says why, a profile
 whose model is not loaded among them, a step the server runs with no

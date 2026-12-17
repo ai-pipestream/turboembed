@@ -971,6 +971,16 @@ In what a release holds:
   where `TURBO_E2E_LESSON_BUNDLES` names the bundle, as the `proto` job
   does (docs/manual.md, What a live block does in the workbench)
   (#4505).
+- Every Run button of the manual is also a Rust program.
+  `manual/examples/NAME.rs` is a run block's call written with the
+  generated stubs, and the new crate `examples/manual`
+  (`turbo-manual-examples`) builds and tests each one. A lesson page
+  shows the program under its block with the command that runs it,
+  such as `cargo run -p turbo-manual-examples --example embed --
+  --text '...'`, and in the workbench the command names the texts and
+  the model the reader has set. A program refuses a setting its block
+  does not have, and `turbo-manual check` refuses a run block with no
+  program (docs/manual.md, A run block's program) (#4507).
 
 ### Changed
 

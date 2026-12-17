@@ -146,6 +146,32 @@ earlier.
 To explore the available services, run
 `grpcurl -plaintext 127.0.0.1:8081 list`.
 
+## Optional: try the Rust client
+
+If you have Rust and Cargo, you can get the same scores without
+installing `grpcurl`. Leave the local server running and open another
+terminal at the repository root.
+
+```sh
+cargo run -p turbo-manual-examples --example embed -- \
+    --model potion-base-8M \
+    --text 'The cat sat on the mat.' --text 'A kitten rested on the rug.'
+```
+
+The [Rust example](../examples/embed.rs) sends both sentences in one
+request. It reads the two vectors and calculates the cosine similarity
+for each pair, just as the workbench does.
+
+```text
+potion-base-8M: 2 vectors of 256 numbers
+1.000  0.400
+0.400  1.000
+```
+
+Try changing the second `--text` argument. You can also edit the
+sentences in the workbench and expand **Show the call**. Under
+**The same call in Rust**, you'll find a command with your edits.
+
 ## Where to go next
 
 - [Explore the inputs and outputs of ModelInfer](../../docs/kserve.md).

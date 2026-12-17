@@ -12256,10 +12256,21 @@ function path2(method) {
   return `/${method.parent.typeName}/${method.name}`;
 }
 function settingsOf(attributes, over = {}) {
+  const all = valuesOf(attributes, over);
+  return { one: (key3) => all.get(key3)?.[0], all: (key3) => all.get(key3) ?? [] };
+}
+function valuesOf(attributes, over) {
   const all = /* @__PURE__ */ new Map();
   for (const a of attributes) if (a.name.startsWith("data-set-")) all.set(a.name.slice(9), a.value.split("\n"));
   for (const [key3, values] of Object.entries(over)) all.set(key3, values);
-  return { one: (key3) => all.get(key3)?.[0], all: (key3) => all.get(key3) ?? [] };
+  return all;
+}
+function commandOf(name, attributes, over = {}) {
+  let out = `cargo run -p turbo-manual-examples --example ${name} --`;
+  for (const [key3, values] of valuesOf(attributes, over)) {
+    for (const value of values) out += ` --${key3} '${value.replaceAll("'", "'\\''")}'`;
+  }
+  return out;
 }
 async function each(items, bring, broken2) {
   for (const item of items) {
@@ -12400,6 +12411,9 @@ function reading(i, j, cosine2) {
 function shade2(cosine2) {
   return strength(Number.isFinite(cosine2) ? place(cosine2, 0, 1) : 0);
 }
+function counted(vectors, width) {
+  return vectors === 1 ? `1 vector of ${width} numbers.` : `${vectors} vectors of ${width} numbers each.`;
+}
 function similarity(box6, texts2, vectors) {
   const sim = matrix(vectors);
   const outlined = texts2.length > 2;
@@ -12418,7 +12432,7 @@ function similarity(box6, texts2, vectors) {
   });
   const dim = vectors[0]?.length ?? 0;
   box6.replaceChildren(
-    el("p", { class: "turbo-note", text: `${vectors.length} vectors of ${dim} numbers each. Each cell compares two texts. Darker cells mean higher cosine similarity. A score of 1 means the vectors point in the same direction.${outlined ? " The outline marks the closest match in each row." : ""}` }),
+    el("p", { class: "turbo-note", text: `${counted(vectors.length, dim)} Each cell compares two texts. Darker cells mean higher cosine similarity. A score of 1 means the vectors point in the same direction.${outlined ? " The outline marks the closest match in each row." : ""}` }),
     el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": "Cosine similarity between the texts" }, el("table", { class: "turbo-matrix" }, head, rows2))
   );
 }
@@ -12624,12 +12638,23 @@ function mount(block, recipe2, page2) {
     if (why2) body2.replaceChildren(el("p", { text: why2 }));
   };
   call.addEventListener("toggle", () => call.open && showCall());
+  const example = block.querySelector(":scope > details.turbo-example");
+  let rust = block.querySelector(":scope > .turbo-live .turbo-rust");
+  if (example) {
+    const parts = [...example.children].filter((part2) => part2.tagName !== "SUMMARY");
+    rust = el("div", { class: "turbo-rust" }, el("p", { class: "turbo-rust-title", text: example.querySelector("summary")?.textContent ?? "" }), parts);
+    example.remove();
+  }
+  if (rust) call.append(rust);
+  const command = rust?.querySelector("p code") ?? null;
+  const showCommand = () => void (command && (command.textContent = commandOf(block.dataset.turboName ?? "", block.attributes, chosen)));
   const lineKeys = [];
   const empty = () => lineKeys.some((k) => !settings().all(k).length);
   let running3 = null;
   let revision = 0;
   const changed2 = (key3, values) => {
     chosen[key3] = values;
+    showCommand();
     if (call.open) showCall();
     revision++;
     running3?.abort();
@@ -12669,6 +12694,7 @@ function mount(block, recipe2, page2) {
       boxes.push(el("label", { class: "turbo-lines" }, el("span", {}, p.label, " ", reset2), box6));
     }
   }
+  showCommand();
   stop6.addEventListener("click", () => running3?.abort());
   run4.addEventListener("click", async () => {
     if (running3 || run4.disabled) return;
