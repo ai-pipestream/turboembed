@@ -267,15 +267,14 @@ pub(super) fn b_nth_part_the_year(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     nth_part(c, &v[0], &v[1], year)
 }
 
-/// `segundo semestre`, and `el primer trimestre` of no year said. A
-/// quarter needs its article, and before `de` or `del` it is part of what
+/// `segundo semestre` and `primer trimestre` of no year said, with or
+/// without the article. Before `de` or `del` a quarter is part of what
 /// follows, which longer rules read.
 pub(super) fn b_nth_part_alone(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    if term(&v[1]).0 == words::unit(words::MONTH_U, 3) {
-        let article = c.before().is_some_and(|b| matches!(c.word(b), "el" | "del" | "al"));
-        if !article || c.after().is_some_and(|a| matches!(c.word(a), "de" | "del")) {
-            return None;
-        }
+    let quarter = term(&v[1]).0 == words::unit(words::MONTH_U, 3);
+    let continues = c.after().is_some_and(|a| matches!(c.word(a), "de" | "del"));
+    if quarter && continues {
+        return None;
     }
     b_nth_part_the_year(v, c)
 }
@@ -320,6 +319,50 @@ pub(super) fn b_years_tens(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
             .then(|| emit_date(c, DateSpec::Decade { year: YearRef::Short(n as u8) }))?,
         2 => en::b_decade(&[*tens], c),
         _ => None,
+    }
+}
+
+/// `los noventa`, `los 90`, `los veinte`: a round ten from twenty with
+/// only its article reads as the decade where the text ends or
+/// punctuation follows it. Anything else after it may be what it counts
+/// (`los noventa días`, `los 90 minutos`, `los noventa libros`) or the
+/// rest of a larger number (`los noventa y dos`, `los noventa mil`), and
+/// `los diez` is far more often a count than the 2010s. The start of a
+/// range whose end is such a decade reads the same: `desde los ochenta
+/// hasta los noventa`, `entre los 80 y los 90`.
+pub(super) fn b_bare_tens(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let ends = phrase_ends(c, c.end) || bare_range_start(c);
+    let digits = c.lexeme(c.end - 1).kind != Kind::Numeral || dig_len(v.last()?) == 2;
+    (ends && digits && term(v.last()?).0 >= 20).then(|| b_years_tens(v, c))?
+}
+
+/// Whether the text ends at lexeme `i` or punctuation that closes a
+/// phrase stands there.
+fn phrase_ends(c: &Ctx<'_>, i: usize) -> bool {
+    i >= c.lexed.len()
+        || c.lexeme(i).kind == Kind::Punct && matches!(c.raw(i), "." | "," | ";" | ":" | "?" | "!" | ")" | "]")
+}
+
+/// Whether the match opens a range to a decade: `desde` or `de` before
+/// it and `hasta` or `a` after it, or `entre` and `y`, then `los años`
+/// and a round ten, or `los` and a round ten from twenty that ends the
+/// phrase.
+fn bare_range_start(c: &Ctx<'_>) -> bool {
+    let (Some(b), Some(a)) = (c.before(), c.after()) else { return false };
+    let joined = matches!((c.word(b), c.word(a)), ("desde" | "de", "hasta" | "a") | ("entre", "y"));
+    let ten = |i: usize| i < c.lexed.len() && round_ten(c, i);
+    let decade = |i: usize| ten(i) && phrase_ends(c, i + 1) || matches!(c.word(i), "anos" | "años") && ten(i + 1);
+    joined && a + 2 < c.lexed.len() && c.word(a + 1) == "los" && decade(a + 2)
+}
+
+/// Whether lexeme `i` is a round ten from twenty, in words or two digits.
+fn round_ten(c: &Ctx<'_>, i: usize) -> bool {
+    match c.lexeme(i).kind {
+        Kind::Numeral => matches!(c.raw(i).as_bytes(), [b'2'..=b'9', b'0']),
+        _ => matches!(
+            c.word(i),
+            "veinte" | "treinta" | "cuarenta" | "cincuenta" | "sesenta" | "setenta" | "ochenta" | "noventa"
+        ),
     }
 }
 
@@ -385,6 +428,34 @@ pub(super) fn b_dom_ordinal(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     (c.lexeme(c.start).kind == Kind::Numeral).then(|| en::b_dom_ordinal(v, c))?
 }
 
+/// A day of the month said with an ordinal: `primero`, `1º`. An ordinal
+/// that heads a period unit is never the day (`el 1º trimestre`), and a
+/// feminine ordinal is an ellipsis (`la primera [semana] de julio`), never
+/// the day either. Every Spanish ordinal carries its gender on its last
+/// word, folded: feminine ends in `a` (`primera`, `1ª`), masculine in `o`,
+/// `os` or `er` (`primero`, `primer`, `1º`).
+pub(super) fn b_mday_ordinal(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    (!heads_es_period(c) && !c.word(c.end - 1).ends_with('a')).then(|| en::b_mday_ordinal(v, c))?
+}
+
 pub(super) fn hol(c: &Ctx<'_>, i: i64) -> Option<Value> {
     en::hol(c, i)
+}
+
+/// `semana santa`, `semana santa de 2027`: Holy Week, the eight days from
+/// Palm Sunday through Easter Sunday. After `fin de` or `fines de` the
+/// `semana` is the weekend's.
+pub(super) fn holy_week(c: &Ctx<'_>, year: YearRef) -> Option<Value> {
+    if super::weekend_semana(c, c.start) {
+        return None;
+    }
+    let holiday = crate::time::spec::Holiday::Easter { days: -7 };
+    emit_date(c, DateSpec::HolidayDays { holiday, days: 8, year })
+}
+
+/// A day of the Easter cycle, `days` from Easter Sunday: `jueves santo`
+/// is -3.
+pub(super) fn easter(c: &Ctx<'_>, days: i8) -> Option<Value> {
+    let holiday = crate::time::spec::Holiday::Easter { days };
+    emit_date(c, DateSpec::Holiday { holiday, year: YearRef::Any })
 }

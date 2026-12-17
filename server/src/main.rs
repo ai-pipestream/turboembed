@@ -127,9 +127,16 @@ async fn by_id(
     mut models: Vec<ModelConfig>,
     args: &Args,
 ) -> Result<Vec<ModelConfig>, String> {
-    let (by_id, accept_terms) = (args.by_id.clone(), args.accept_terms);
+    let (by_id, catalog_user, accept_terms) = (args.by_id.clone(), args.catalog_user.clone(), args.accept_terms);
     tokio::task::spawn_blocking(move || {
-        turbo_kserve::catalog::by_id::resolve_at_start(catalog, &mut models, &by_id, accept_terms).map(|()| models)
+        turbo_kserve::catalog::by_id::resolve_at_start(
+            catalog,
+            &mut models,
+            &by_id,
+            catalog_user.as_deref(),
+            accept_terms,
+        )
+        .map(|()| models)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -218,6 +225,17 @@ async fn main() -> ExitCode {
         },
         None => None,
     };
+    // Without a catalog, a load's licence check reads the zoo home's
+    // acceptance file, as the by-id resolution does.
+    let zoo_home = match catalog {
+        Some(_) => None,
+        None => turbo_zoo::Home::from_env().map(|h| h.dir().to_path_buf()),
+    };
+    // One start user for every startup licence check, the by-id resolution
+    // and the load gate alike: `--catalog-user`, else `$USER`.
+    if (catalog.is_some() || zoo_home.is_some()) && args.catalog_user.is_none() {
+        args.catalog_user = turbo_zoo::UserId::from_env().ok().map(|u| u.to_string());
+    }
     let models = match by_id(catalog.clone(), std::mem::take(&mut args.models), &args).await {
         Ok(m) => m,
         Err(e) => {
@@ -240,6 +258,8 @@ async fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    #[cfg(feature = "workbench")]
+    let workbench_token = args.workbench.as_ref().is_some_and(|w| w.token.is_some());
     // The light build's `Serve` has no field this leaves to its default.
     #[cfg_attr(not(feature = "full"), allow(clippy::needless_update))]
     let serve = Serve {
@@ -251,6 +271,9 @@ async fn main() -> ExitCode {
         drive,
         zoo: args.zoo,
         prefetch: args.catalog_prefetch,
+        catalog_user: args.catalog_user,
+        accept_terms: args.accept_terms,
+        zoo_home,
         #[cfg(feature = "full")]
         vocabulary: args.vocabulary_dir.map(PathBuf::from),
         catalog,
@@ -270,6 +293,8 @@ async fn main() -> ExitCode {
         auth: args.auth,
         metrics_listen: args.metrics_listen,
         http_listen: args.http_listen,
+        #[cfg(feature = "workbench")]
+        workbench: args.workbench,
         batching: args.batching,
         otlp: args.otlp,
         #[cfg(feature = "full")]
@@ -290,6 +315,15 @@ async fn main() -> ExitCode {
     }
     if let Some(h_addr) = server.http_addr() {
         eprintln!("turbo-kserve: HTTP/JSON routes on {h_addr}");
+    }
+    #[cfg(feature = "workbench")]
+    if let Some(w_addr) = server.workbench_addr() {
+        eprintln!("turbo-kserve: workbench: open http://{w_addr}");
+        if workbench_token && !w_addr.ip().is_loopback() {
+            eprintln!(
+                "turbo-kserve: workbench: the token crosses the network in the clear (docs/demo.md, In the server)"
+            );
+        }
     }
     // A stop signal during load stops the server once the load returns:
     // the library has no way to stop a load part way.

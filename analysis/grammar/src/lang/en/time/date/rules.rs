@@ -337,6 +337,7 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     r("hol_labor", HOL, 4, &[word("labor"), word("day")], |_, c| hol(c, lexicon::LABOR)),
     r("hol_labour", HOL, 4, &[word("labour"), word("day")], |_, c| hol(c, lexicon::LABOR)),
     rr("hol_black_friday", HOL, &[word("black"), word("friday")], |_, c| hol(c, lexicon::BLACK_FRIDAY)),
+    rr("hol_cyber_monday", HOL, &[word("cyber"), word("monday")], |_, c| hol(c, lexicon::CYBER_MONDAY)),
     rr("hol_earth", HOL, &[word("earth"), word("day")], |_, c| hol(c, lexicon::EARTH)),
     r("hol_easter_monday", HOL, 4, &[word("easter"), word("monday")], |_, c| hol(c, lexicon::EASTER_MONDAY)),
     r("hol_easter_sunday", HOL, 4, &[word("easter"), word("sunday")], |_, c| hol(c, lexicon::EASTER)),

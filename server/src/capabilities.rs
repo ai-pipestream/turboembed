@@ -6,6 +6,7 @@
 // The light build reaches only part of this module (lib.rs).
 #![cfg_attr(not(feature = "full"), allow(dead_code, unused_imports))]
 
+mod devices;
 mod execution;
 
 pub(crate) use execution::{Placement, backend_str, format_device_name};
@@ -89,6 +90,17 @@ fn lite_serves(path: &str) -> bool {
     }
 }
 
+/// Creates the runtime and reads the devices when this server has not
+/// yet, on a thread that may block: that first read probes every linked
+/// backend, which is no work for an async worker. A handler awaits it
+/// before [`listing`], which then answers from what was read.
+pub(crate) async fn first_read(state: &std::sync::Arc<State>) {
+    if !devices::ready(state) {
+        let state = state.clone();
+        let _ = tokio::task::spawn_blocking(move || devices::detected(&state)).await;
+    }
+}
+
 /// The capability listing as it is now: every loaded bundle, the limits,
 /// the profiles, what the runtime logged, and the calls this server
 /// answers. It is what the Capabilities rpc answers in both builds, and
@@ -117,7 +129,10 @@ pub(crate) fn listing(state: &State) -> api::Result<CapabilitiesResponse> {
             ));
         }
     }
-    // No runtime yet, before the first load: nothing was logged.
+    // Read first: the first listing creates the runtime when no load
+    // has, and what its probes logged belongs in this answer.
+    let found = devices::detected(state);
+    // No runtime only when it could not be created: nothing was logged.
     let (runtime_warnings, runtime_warnings_dropped) =
         state.runtime.get().map(|rt| rt.log().warnings()).unwrap_or_default();
     Ok(CapabilitiesResponse {
@@ -132,6 +147,8 @@ pub(crate) fn listing(state: &State) -> api::Result<CapabilitiesResponse> {
         runtime_warnings,
         runtime_warnings_dropped,
         methods: state.methods.clone(),
+        devices: found.devices,
+        backends: found.backends,
     })
 }
 
@@ -189,8 +206,9 @@ pub(crate) fn bundle_capabilities(name: &str, loaded: &Loaded) -> api::Result<Bu
     })
 }
 
-/// Both span and relation packages take their identity fields from
-/// the validated encoder manifest's source repository and revision.
+/// Both span and relation packages mirror their `ModelRef` `id` and
+/// `revision` into `source`: GLiNER and GLiNER2 read them from the encoder
+/// manifest, while GLiREL reads both from `glirel.json`.
 #[cfg(feature = "full")]
 fn package_source(identity: &turbo_analysis::ModelRef) -> ModelSource {
     ModelSource { repository: identity.id.clone(), commit: identity.revision.clone() }
@@ -239,10 +257,11 @@ pub(crate) fn gliner_capabilities(
 #[cfg(feature = "full")]
 pub(crate) fn relation_capabilities(
     name: &str,
-    model: &turbo_relation::Gliner2Relations,
+    model: &crate::state::RelationPackage,
     vocabulary: &crate::vocabulary::ResolvedVocabulary,
     execution: Option<BundleExecution>,
 ) -> BundleCapabilities {
+    use turbo_relation::RelationScorer as _;
     let identity = model.model();
     let limit = model.context_limit() as u32;
     BundleCapabilities {
@@ -264,12 +283,12 @@ pub(crate) fn relation_capabilities(
         schema: Some(SchemaLimits {
             max_entity_types: 0,
             max_classification_tasks: 0,
-            max_labels_per_task: 64,
+            max_labels_per_task: model.max_labels() as u32,
             max_structures: 0,
             max_fields_per_structure: 0,
             max_text_bytes: 0,
             max_prompt_subwords: limit,
-            max_words: 0,
+            max_words: model.max_words(),
         }),
         head_steps: vec!["turbo:zero-shot-relations".into()],
         vocabulary: vocabulary.to_proto(),
@@ -369,6 +388,7 @@ mod tests {
             device_name: None,
             user: String::new(),
             vocabulary: None,
+            accept_licences: Vec::new(),
         }
     }
 

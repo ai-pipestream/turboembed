@@ -97,7 +97,7 @@ pub struct DutchTimes {
 /// The document grammar; its lexicon and rules are put together on first use.
 pub static DUTCH_TIMES: DutchTimes = DutchTimes { lexicon: OnceLock::new(), query: false };
 /// The query grammar: the same rules in the same order, with `tot` before
-/// a period named from the reference taking in that whole period.
+/// a whole day, month, year or other period taking in that period.
 pub(crate) static DUTCH_QUERY_TIMES: DutchTimes = DutchTimes { lexicon: OnceLock::new(), query: true };
 
 static RULES: OnceLock<Vec<Rule>> = OnceLock::new();
@@ -293,8 +293,9 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
     {
         return false;
     }
-    // `om 14:30 uren` is one clock, not `14` and `30 uren`.
-    if crate::lang::en::time::clock::starts_inside_clock(ctx) {
+    // `om 14:30 uren` is one clock, not `14` and `30 uren`, and `witte
+    // donderdag` one holiday.
+    if crate::lang::en::time::clock::starts_inside_clock(ctx) || date::splits_holiday(ctx) {
         return false;
     }
     // Not money: `$12 december`.
