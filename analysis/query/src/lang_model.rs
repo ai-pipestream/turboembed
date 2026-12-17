@@ -254,7 +254,7 @@ pub(crate) fn is_time_modifier(lower: &str) -> bool {
             | "empezando" | "end" | "entre" | "eod" | "fin" | "final" | "finales" | "fines" | "from" | "greater"
             | "hace" | "hasta" | "hence" | "inicio" | "inicios" | "late" | "later" | "mediados"
             | "mid" | "middle" | "past" | "principios" | "prior" | "pronto" | "que" | "since" | "start" | "starting"
-            | "tan" | "temprano" | "through" | "thru" | "till" | "to" | "until" | "viene" | "within"
+            | "tan" | "temprano" | "through" | "thru" | "til" | "till" | "to" | "until" | "viene" | "within"
     )
 }
 
@@ -294,6 +294,7 @@ pub(crate) fn is_negatable_relation(word: &str) -> bool {
                 | "prior"
                 | "shorter"
                 | "since"
+                | "til"
                 | "till"
                 | "under"
                 | "until"

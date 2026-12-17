@@ -586,6 +586,18 @@ where they choose a reading:
   (`17` of `17:00`), a clock after a day (`today 5pm`) and a timed point
   that starts a range (`tomorrow at 9 to 5pm`, Dutch `morgen om 17:00 t/m
   19:00`) are not cut from their point either.
+- `half hour` after `a`, `an` or an amount is the tail of one length, so
+  `fewer than a half hour after today` keeps `fewer than a half hour`
+  and `after today`, while `a half hour after today` moves as a whole. A
+  Spanish unit joins the next part of a length with `y` only after an
+  amount (`un día y 3 horas`), so `semana y 3 días después de hoy` still
+  moves `3 días`. A head bounds a move only when the move goes the way
+  its word says: `1 hour after 2 hours ago` lands an hour back, so `at
+  least 1 hour after 2 hours ago` is `at least 1 hour` and `after 2 hours
+  ago`. A calendar length moves `now` from today, so `1 month after now`
+  is 2026-08-14, as `1 month from now` is. `til` reads as `till`, and
+  Spanish `menos de` before a refused fraction from a day already moved
+  joins the refused phrase, as `less than` does.
 - A fraction of a day or a week in `less than`, `no less than` or `more
   than N after` or `before <day>` is that many hours: `less than 1.5
   days after today` reads as `less than 36 hours after today`, `más de
