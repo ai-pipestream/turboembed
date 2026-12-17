@@ -157,7 +157,14 @@ fn a_quantity_before_another_half_keeps_its_unit() {
         ] {
             let (got, _) = rows(&analyzer, query);
             let (want, _) = rows(&analyzer, first);
-            if got.first() != want.first() {
+            // A first part with a unit word the language's grammar does
+            // not list (`2 miles` in Spanish and Dutch) reads nothing
+            // alone, and no filter of the query starts there either.
+            let kept = match want.first() {
+                Some(alone) => got.first() == Some(alone),
+                None => got.iter().all(|r| !r.0.starts_with(first)),
+            };
+            if !kept {
                 failures.push(format!("{language} {query:?}: got {got:?}; want first {want:?}, as {first:?}"));
             }
         }
@@ -216,7 +223,10 @@ fn a_phrase_after_a_refused_half_still_reads() {
 #[test]
 fn a_half_and_its_article_across_one_line_break_read_as_on_one_line() {
     let mut failures = Vec::new();
-    for language in LANGUAGES {
+    // The Spanish grammar lists no English unit word (`meters`, `liter`,
+    // `dozen`), so a Spanish query reads none of these quantities, on one
+    // line or two.
+    for language in ["en", "nl"] {
         let analyzer = analyzer(language);
         for template in [
             "3 meters and half{}a liter",
