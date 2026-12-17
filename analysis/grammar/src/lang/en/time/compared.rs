@@ -76,6 +76,17 @@ fn bound(c: &Ctx<'_>, cue: ComparisonCue, point: Point, past: bool, first: usize
     emit(c, TimeValue::Point { point, modifier: Modifier::relation(relation), clip: false })
 }
 
+/// Whether a head before the length that moved `point` can bound that
+/// move here: a move one way, as [`moved`] takes it. A point moved back
+/// and then forward (`30 minutes after 2 hours ago`) has no distance for
+/// a head to bound.
+pub(crate) fn bounds_a_move(point: &Point) -> bool {
+    let parts = point.shift.parts();
+    !parts.is_empty()
+        && !matches!(point.date, DateSpec::ShiftedWeekday { .. })
+        && (parts.iter().all(|&(_, k)| k <= 0) || parts.iter().all(|&(_, k)| k >= 0))
+}
+
 /// The plain point of `v` and whether it was moved into the past, when
 /// a duration moved it one way. A point no duration moved, or one moved
 /// both ways, has no distance for a head to bound.

@@ -505,6 +505,22 @@ where they choose a reading:
   is `within 3 hours` and `after today`. A `no` or `not` before a window
   from a day already moved stays on the length: `no less than 3 days
   before 2 days ago` is `no less than 3 days` and `before 2 days ago`.
+- A move takes the whole length or none of it. The part after `half` or
+  `and` is not moved alone: `fewer than half an hour after today` and `1
+  day and 3 hours before 5pm` keep the length and the bound, and so does
+  Spanish `1 día y 3 horas antes de las 5`. A head with no rule of its
+  own (`at least`, `under`, `al menos`) bounds a point moved one way
+  only, so `at least 30 minutes after 2 hours ago` is `at least 30
+  minutes` and `after 2 hours ago`. From a clock or `now` the move is
+  exact: `half a week after 2 hours ago` is 84 hours on, and a length
+  with no exact span (`1.25 months after now`) moves nothing. A clock
+  that starts a range is not moved by a head's length either (`more than
+  3 hours after 5pm to 7pm`), and Dutch `2 uur` before `geleden` is the
+  length of a past point, not 02:00. A full stop ends the sentence of
+  the move, so `3 hours after today. To go home early` is 03:00 today;
+  only the full stop of `9 p.m.` lets a connector after it count. A
+  query refuses `less than half a day before 2 days ago` whole, with its
+  comparison, as it refuses `less than half a day before today`.
 - A fraction of a day or a week in `less than`, `no less than` or `more
   than N after` or `before <day>` is that many hours: `less than 1.5
   days after today` reads as `less than 36 hours after today`, `más de
