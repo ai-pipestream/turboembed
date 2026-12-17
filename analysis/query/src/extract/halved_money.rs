@@ -10,7 +10,8 @@ use turbo_grammar::engine::paragraph_break_in;
 use turbo_unicode::category::{GeneralCategory, general_category};
 
 use super::written_amounts::{
-    amount_before, half_after_span, is_number_word, is_space, is_whole, unit_before_half, unit_follows_half,
+    amount_before, half_after_span, is_number_word, is_space, is_whole, link_before_half, unit_before_half,
+    unit_follows_half,
 };
 use crate::lang_model::with_lowercase;
 use crate::model::{FilterKind, MoneyFilter, QueryFilter};
@@ -47,13 +48,27 @@ fn is_whole_numeral(word: &str) -> bool {
 
 /// The half after byte offset `after_end`, which may follow a trailing
 /// currency symbol such as `50€`, that closes the money before it: its
-/// joining word is word `link`, and no unit or dash follows the half. In
-/// `5 dollars and a half liter` the half is the liter's, and in `5
-/// dollars and a half-hour` or `a half-price` it joins the word after
-/// the dash.
+/// joining word is word `link`, the half is no other unit's and no dash
+/// follows it. In `5 dollars and a half liter` the half is the liter's,
+/// and in `5 dollars and a half-hour` or `a half-price` it joins the word
+/// after the dash.
 fn closing_half_after(src: &str, toks: &[Span], after_end: u32, link: usize) -> Option<usize> {
     let half = half_after_span(src, toks, after_end, link)?;
-    (!unit_follows_half(src, toks, link, half) && !dash_follows(src, toks[half].end)).then_some(half)
+    (!half_has_own_unit(src, toks, link, half) && !dash_follows(src, toks[half].end)).then_some(half)
+}
+
+/// Whether the half at word `half`, joined by word `link`, has a unit of
+/// its own after it: a unit word ([`unit_follows_half`]), or a currency
+/// or percent sign, spaced or glued (`a half €`, `a half€`, `a half %`).
+/// A sign right before a digit is the next amount's (`and a half $3`).
+fn half_has_own_unit(src: &str, toks: &[Span], link: usize, half: usize) -> bool {
+    let rest = &src[toks[half].end as usize..];
+    let gap = rest.len() - rest.trim_start().len();
+    let mut after = rest[gap..].chars();
+    unit_follows_half(src, toks, link, half)
+        || (gap == 0 || is_space(&rest[..gap]))
+            && after.next().is_some_and(|c| is_currency_symbol(c) || matches!(c, '%' | '\u{2030}'))
+            && !after.next().is_some_and(|c| c.is_ascii_digit())
 }
 
 /// Whether a dash comes after byte offset `end`, glued or with spaces
@@ -217,6 +232,16 @@ pub(super) fn read_halved_money(doc: &Document, existing: &[QueryFilter], candid
             && !is_whole_money_count(src, &toks, first, u, false)
         {
             refused.push(filter.span);
+            return false;
+        }
+        // A half the amount took in (`$5 and a half` or `50€ and a half`
+        // read as one amount) is the next unit's when one follows it
+        // (`$5 and a half percent`), as after `5 dollars`: this reading
+        // goes.
+        if let Some(link) = link_before_half(src, &toks, last)
+            && link > first
+            && half_has_own_unit(src, &toks, link, last)
+        {
             return false;
         }
         let Some(half) = closing_half_after(src, &toks, filter.span.end, last + 1) else { return true };

@@ -20,13 +20,14 @@ use harness::*;
 use serde_json::Value;
 use tonic::Code;
 use turbo_analysis::{Analyzer, Bound, Document, Edges, Groups, Key, View};
-use turbo_analysis_layers::{Dependencies, Entities, Lemmas, MorphFeatures, PosTags, Sentences, Tokens, Words};
+use turbo_analysis_layers::{
+    Dependencies, Entities, Lemmas, MorphFeatures, PosTags, Sentences, Tokens, WordPosTags, Words,
+};
 use turbo_kserve::progressive::ANNOTATE_V1;
 use turbo_kserve::progressive::heads::{
     COREF_INSTANCE, CorefStep, GroupStep, HeadGroup, HeadStep, SPANS_INSTANCE, SentenceStep, SpanStep,
 };
 use turbo_kserve::proto::result::*;
-use turbo_kserve::results::typed::inspect_document_graph;
 use turbo_relation::Relations;
 use turbo_tagger::{CorefTagger, MultiTask, RelationTagger, SpanTagger};
 use turbo_tokenize::uax29::UntypedWordTokenizer;
@@ -113,41 +114,6 @@ fn same<T: Fields>(got: &T, want: &T, what: &str) {
 
 fn push(m: &mut Value, heads: &[Value]) {
     m["heads"].as_array_mut().unwrap().extend(heads.iter().cloned());
-}
-
-fn typed(complete: &DocumentGraphResponse, offsets: OffsetMode) -> TypedDocumentResult {
-    inspect_document_graph(&InspectDocumentGraphRequest {
-        doc_id: "heads".into(),
-        graph: complete.graph.to_vec(),
-        view: 0,
-        offsets: offsets as i32,
-        pii_output: None,
-        binding: None,
-        operation_key: String::new(),
-        pii_policy: None,
-    })
-    .unwrap()
-}
-
-/// Every annotation offset of every layer in UTF-16 and code points is
-/// the UTF-8 one converted over the text.
-fn offsets_agree(complete: &DocumentGraphResponse, text: &str) {
-    let (u8s, u16s, cps) =
-        (typed(complete, OffsetMode::Utf8), typed(complete, OffsetMode::Utf16), typed(complete, OffsetMode::CodePoint));
-    let utf16 = |b: u32| text[..b as usize].encode_utf16().count() as u32;
-    let cp = |b: u32| text[..b as usize].chars().count() as u32;
-    let mut checked = 0;
-    for ((a, b), c) in u8s.layers.iter().zip(&u16s.layers).zip(&cps.layers) {
-        for ((x, y), z) in a.annotations.iter().zip(&b.annotations).zip(&c.annotations) {
-            for ((f, g), h) in x.spans.iter().zip(&y.spans).zip(&z.spans) {
-                assert!(text.is_char_boundary(f.start as usize) && text.is_char_boundary(f.end as usize), "{}", a.id);
-                assert_eq!((g.start, g.end), (utf16(f.start), utf16(f.end)), "UTF-16 in {}", a.id);
-                assert_eq!((h.start, h.end), (cp(f.start), cp(f.end)), "code points in {}", a.id);
-                checked += 1;
-            }
-        }
-    }
-    assert!(checked > 0);
 }
 
 #[tokio::test]
@@ -308,8 +274,19 @@ async fn learned_sentences_word_splits_and_coreference_share_the_whole_view_read
         .layers(view, tokens, None, None)
         .unwrap();
     same(doc.get::<Sentences>().unwrap(), &sents, "learned sentences");
-    same(doc.get::<PosTags>().unwrap(), &pos, "pos over the learned sentences");
     same(doc.get::<Words>().unwrap(), &words, "syntactic words");
+    // Beside the split step the tags are on the words (#4476). The seeded
+    // split head keeps every token of this text whole, so the words are
+    // the tokens and the tags are the token read's, bit for bit;
+    // progressive_heads_words.rs reads words that differ.
+    assert!(words.is_identity(), "{words:?}");
+    assert!(doc.get::<PosTags>().is_none(), "no token-anchored tags beside the words");
+    let on_words = doc.get::<WordPosTags>().unwrap();
+    assert_eq!(
+        format!("{:?}", (&on_words.tags, &on_words.prob, on_words.tagset.labels())),
+        pos.fields(),
+        "pos over the learned sentences"
+    );
     // The coreference annotator reads the view as the group does.
     let ents = doc.get::<Entities>().unwrap();
     let (groups, links) = CorefTagger::open(&dir, None, &o).unwrap().resolve(view, tokens, ents, None).unwrap();
