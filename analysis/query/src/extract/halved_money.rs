@@ -5,6 +5,7 @@
 
 use turbo_analysis::{Document, Span};
 use turbo_analysis_layers::{Currency, DecimalRef};
+use turbo_grammar::engine::lexer::is_word_char;
 use turbo_grammar::engine::paragraph_break_in;
 use turbo_grammar::{DUTCH, DUTCH_UNITS, ENGLISH_UNITS, Grammar, SPANISH_UNITS};
 use turbo_unicode::category::{GeneralCategory, general_category};
@@ -59,7 +60,9 @@ fn closing_half_after(src: &str, toks: &[Span], after_end: u32, link: usize) -> 
 
 /// Whether a dash comes after byte offset `end`, glued or with spaces
 /// but no paragraph break around it, and a word or number after it:
-/// `-hour`, ` - hour`, `\u{2014}hour`.
+/// `-hour`, ` - hour`, `\u{2014}hour`. The word or number starts as the
+/// grammar's do, with a letter or an ASCII digit, so a dash before `½`
+/// or `²` leaves the half to the money in every profile.
 fn dash_follows(src: &str, end: u32) -> bool {
     let gap = |s: &str| s.find(|c: char| !c.is_whitespace()).unwrap_or(s.len());
     let rest = &src[end as usize..];
@@ -70,7 +73,7 @@ fn dash_follows(src: &str, end: u32) -> bool {
     let next = gap(after);
     dash && (at == 0 || is_space(&rest[..at]))
         && (next == 0 || is_space(&after[..next]))
-        && after[next..].starts_with(char::is_alphanumeric)
+        && after[next..].starts_with(|c: char| c.is_ascii_digit() || is_word_char(c))
 }
 
 fn is_currency_symbol(c: char) -> bool {

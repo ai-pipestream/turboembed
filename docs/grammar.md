@@ -541,7 +541,8 @@ where they choose a reading:
   leaves the money as it is, and so does a half with a dash and a word
   after it, in the same paragraph: `5 dollars and a half-hour` is 5
   dollars and half an hour, and `5 dollars and a half-price` keeps 5
-  dollars.
+  dollars. A dash before a character that starts no word or numeral
+  (`-½`) is no such dash.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a
