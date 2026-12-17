@@ -142,8 +142,8 @@ pub(crate) static RULES: &[Rule] = &[
     rr("period_year", PERIOD, &[node(YEAR)], en::b_period_year),
     rr("period_year_word", PERIOD, &[word("año"), node(YEAR)], en::b_year_word),
     rr("period_del_year_word", PERIOD, &[word("del"), word("año"), node(YEAR)], en::b_year_word),
-    rr("period_rel", PERIOD, &[node(RELW), node(UNIT)], en::b_period_rel),
-    rr("period_art_rel", PERIOD, &[node(ART), node(RELW), node(UNIT)], |v, c| en::b_period_rel(&v[1..], c)),
+    rr("period_rel", PERIOD, &[node(RELW), node(UNIT)], b_period_rel),
+    rr("period_art_rel", PERIOD, &[node(ART), node(RELW), node(UNIT)], |v, c| b_period_rel(&v[1..], c)),
     rr("period_rel_after", PERIOD, &[node(UNIT), node(RELW)], b_period_after),
     rr("period_art_rel_after", PERIOD, &[node(ART), node(UNIT), node(RELW)], |v, c| b_period_after(&v[1..], c)),
     rr("period_que_viene", PERIOD, &[node(UNIT), word("que"), word("viene")], b_period_next),
@@ -177,7 +177,7 @@ pub(crate) static RULES: &[Rule] = &[
         &[word("la"), word("semana"), word("despues"), word("de"), word("la"), word("proxima")],
         en::b_week_after_next,
     ),
-    rr("period_week_n", PERIOD, &[word("semana"), node(DIG)], en::b_week_n),
+    rr("period_week_n", PERIOD, &[word("semana"), node(DIG)], b_week_number),
     rr("period_week_n_of", PERIOD, &[word("semana"), node(DIG), node(DE), node(PERIOD)], b_week_n_of),
     rr("period_week_n_of_year", PERIOD, &[word("semana"), node(DIG), node(DE), node(YEAR)], |v, c| {
         let w = en::small(&v[0])?;
@@ -256,6 +256,11 @@ pub(crate) static RULES: &[Rule] = &[
     rr("period_decenio_of_digits", PERIOD, &[word("decenio"), word("de"), word("los"), node(DIG)], b_years_tens),
     rr("period_decenio_del_tens", PERIOD, &[word("decenio"), word("del"), node(TENS)], b_years_tens),
     rr("period_decenio_del_teen", PERIOD, &[word("decenio"), word("del"), node(TEEN)], b_years_tens),
+    rr("period_century_roman", PERIOD, &[word("siglo"), node(ROMAN)], b_century_roman),
+    rr("period_century_digits", PERIOD, &[word("siglo"), node(DIG)], b_century_digits),
+    rr("period_century_spelled", PERIOD, &[word("siglo"), node(INT)], b_century_spelled),
+    rr("period_century_ord", PERIOD, &[word("siglo"), node(ORD)], b_century_ord),
+    rr("period_ord_century", PERIOD, &[node(ORD), word("siglo")], b_ord_century),
     rr("period_years_tens", PERIOD, &[word("los"), word("años"), node(TENS)], b_years_tens),
     rr("period_years_teen", PERIOD, &[word("los"), word("años"), node(TEEN)], b_years_tens),
     rr("period_years_digits", PERIOD, &[word("los"), word("años"), node(DIG)], b_years_tens),
@@ -279,7 +284,7 @@ pub(crate) static RULES: &[Rule] = &[
     rr("period_el_rel_year_kind", PERIOD, &[word("el"), node(RELW), word("año"), node(KIND)], b_rel_other_year),
     rr("period_el_rel_kind_year", PERIOD, &[word("el"), node(RELW), node(KIND), word("año")], b_rel_other_year),
     rr("period_year_to_date", PERIOD, &[word("año"), word("hasta"), word("la"), word("fecha")], |_, c| {
-        emit_date(c, DateSpec::YearToDate)
+        (!other_year_before(c)).then(|| emit_date(c, DateSpec::YearToDate))?
     }),
     rr("period_rest_of_week", PERIOD, &[word("resto"), word("de"), word("la"), word("semana")], |_, c| {
         emit_date(c, DateSpec::RestOfWeek)
@@ -376,3 +381,30 @@ pub(crate) static RULES: &[Rule] = &[
     rr("hol_after", HOL, &[node(HOL), node(RELW)], b_holiday_after),
     rr("hol_que_viene", HOL, &[node(HOL), word("que"), word("viene")], |v, c| b_holiday_after(&[v[0], NEXT], c)),
 ];
+
+/// Whether the word before `año hasta la fecha` picks another year:
+/// `el próximo año hasta la fecha` names next year, never the reference
+/// year up to today.
+fn other_year_before(c: &Ctx<'_>) -> bool {
+    c.before().filter(|&p| c.joins_previous(p + 1)).is_some_and(|p| {
+        matches!(
+            c.word(p),
+            "proximo"
+                | "proxima"
+                | "proximos"
+                | "proximas"
+                | "siguiente"
+                | "siguientes"
+                | "pasado"
+                | "pasada"
+                | "pasados"
+                | "pasadas"
+                | "anterior"
+                | "anteriores"
+                | "ultimo"
+                | "ultima"
+                | "ultimos"
+                | "ultimas"
+        )
+    })
+}

@@ -55,7 +55,8 @@ test("the header turns red when the server stops and green when it is back, with
 });
 
 test("a page opened with the server stopped says why each tab is empty, and fills on Retry", async () => {
-  const stack = await Stack.start();
+  // A page can open under a stopped server only from a demo in front of it.
+  const stack = await Stack.start({ standalone: true });
   const browser = await chromium.launch();
   try {
     await stack.stopServer();

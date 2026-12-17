@@ -4,7 +4,7 @@ use turbo_analysis::{Annotator, Error, Ix, Refs, Span, View};
 use turbo_analysis_layers::{DateTime, DocumentDate, Language, Times, Tokens};
 use turbo_grammar::TimeAnnotator;
 
-use crate::clock_window::{extend_clock_tail, finish_head, is_clock_qualifier_ctx};
+use crate::clock_window::{extend_clock_tail, finish_head, is_clock_qualifier_ctx, joined_keeps_negation};
 use crate::lang_model::{
     COMMON_EN_TIME_PHRASES, COMMON_ES_TIME_PHRASES, glued_bound_suffix, is_en_time_trigger, is_es_determiner,
     is_es_time_trigger, is_numeric_time_token, is_time_ctx, is_time_modifier, joined_negation, signed_window_start,
@@ -210,14 +210,12 @@ impl Annotator for QueryTimeAnnotator {
                 if turbo_grammar::engine::lexer::in_address(text, starts[k] as usize, ends[k] as usize) {
                     return false;
                 }
-                // A bare English ago stays free text: no neighbour's
-                // window may carry it to the Spanish grammar.
+                // A bare English ago stays free text: no neighbour's window may carry it to the Spanish grammar.
                 if ago_is_english_at(k) {
                     return false;
                 }
-                // Bare `final de ...` can start a time phrase. Within a
-                // search, `a final`, `al final`, `del final`, or `el final`
-                // introduces the time noun.
+                // Bare `final de ...` can start a time phrase. Within a search, `a final`, `al final`,
+                // `del final`, or `el final` introduces the time noun.
                 if self.is_spanish
                     && k > 0
                     && token(k).eq_ignore_ascii_case("final")
@@ -234,6 +232,7 @@ impl Annotator for QueryTimeAnnotator {
                     || after_signed_article(k)
                     || (self.is_spanish && k > 0 && word(k, "mismo") && word(k - 1, "ahora"))
                     || (!self.is_spanish && crate::possessive::ends_counted_quarter(text, starts, ends, k))
+                    || (self.is_spanish && crate::roman::numeral_after_siglo(text, starts, ends, k))
                     || (self.is_spanish
                         && k > 0
                         && k + 2 < n
@@ -274,6 +273,7 @@ impl Annotator for QueryTimeAnnotator {
             {
                 lo -= 1;
             }
+            lo = crate::clock_window::extend_less_than(text, starts, ends, lo);
             if self.is_spanish {
                 lo = crate::clock_window::extend_menos_head(text, starts, ends, lo);
             } else {
@@ -430,13 +430,12 @@ impl Annotator for QueryTimeAnnotator {
             if text.as_bytes().get(byte_hi) == Some(&b'.') && crate::clock_window::meridiem_ends_at(text, byte_hi) {
                 byte_hi += 1;
             }
-            // Joined time relations can be negated after parsing. A comparison
-            // needs its negation in the grammar to select the right window.
+            // Joined time relations can be negated after parsing, so the grammar
+            // gets the relation alone, unless a comparison or negated head needs it.
             let joined_at = |idx: usize| joined_negation(token(idx)).map(|relation| starts[idx] as usize + relation);
-            let joined_idx =
-                [Some(tok_lo), tok_lo.checked_sub(1)].into_iter().flatten().find(|&i| joined_at(i).is_some());
+            let keeps = |i: usize| joined_at(i).is_some() && !joined_keeps_negation(text, starts, ends, i);
             let joined_lo =
-                joined_idx.filter(|&i| !crate::one_pass_filters::joined_comparison(token(i))).and_then(joined_at);
+                [Some(tok_lo), tok_lo.checked_sub(1)].into_iter().flatten().find(|&i| keeps(i)).and_then(joined_at);
             let sub_text = &text[byte_lo..byte_hi];
             let cached = (doc_ref.is_none() && joined_lo.is_none())
                 .then(|| {
@@ -520,7 +519,9 @@ impl Annotator for QueryTimeAnnotator {
                 tok_hi
             };
             let day_peek = self.is_spanish && crate::clock_window::peek_after_day(text, starts, ends, tok_lo, tok_hi);
-            let parse_end = if day_peek {
+            let century_peek = self.is_spanish && crate::roman::peek_after_century(text, starts, ends, tok_lo, tok_hi);
+            let peek_only = day_peek || century_peek;
+            let parse_end = if peek_only {
                 ends[tok_hi] as usize
             } else if half_noun > tok_hi {
                 // Show the grammar `de la cirugía` without opening its own filter.
@@ -561,7 +562,7 @@ impl Annotator for QueryTimeAnnotator {
                 let mut m = times.get(ix);
                 let (start, end) = (m.span.start + from, m.span.end + from);
                 // A Spanish clock may extend into the extra word (p. m.).
-                if (if self.is_spanish && !day_peek { start >= byte_hi as u32 } else { end as usize > byte_hi })
+                if (if self.is_spanish && !peek_only { start >= byte_hi as u32 } else { end as usize > byte_hi })
                     || crate::holiday_window::dropped_by_weekend(&m, text, starts, ends, start, end)
                 {
                     return;

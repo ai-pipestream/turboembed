@@ -178,7 +178,7 @@ pub(crate) fn is_es_time_trigger(tok: &str, sole_english: bool) -> bool {
                 | "primavera" | "proxima" | "proximas" | "proximo" | "proximos" | "próxima" | "próximas" | "próximo" | "próximos"
                 | "quincena" | "quincenal" | "quincenales" | "quincenalmente" | "quincenas" | "sab" | "sabado" | "sabados" | "seg"
                 | "segundo" | "segundos" | "segs" | "semana" | "semanal" | "semanales" | "semanalmente" | "semanas" | "semestral"
-                | "semestrales" | "semestralmente" | "semestre" | "semestres"
+                | "semestrales" | "semestralmente" | "semestre" | "semestres" | "siglo" | "siglos"
                 | "siguiente" | "siguientes" | "sábado" | "sábados" | "tarde" | "tardes" | "trimestral" | "trimestrales" | "trimestralmente"
                 | "trimestre" | "trimestres" | "ultima" | "ultimas" | "ultimo" | "ultimos" | "verano" | "vie" | "viene" | "viernes" | "última"
                 | "últimas" | "último" | "últimos"
@@ -355,7 +355,8 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
             .unwrap_or_default()
             .split_whitespace()
             .next()
-            .map(|w| w.trim_end_matches(|c: char| !c.is_alphanumeric()));
+            // A leading hyphen belongs to the join: `menos-de` reads `de`.
+            .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()));
         return crate::one_pass_filters::joined_window_comparison(tok, before, after);
     }
     with_lowercase(tok, |lower| {
@@ -380,6 +381,15 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
                 | "until" | "viene" | "within" | "working" | "y"
                 | "primer" | "primera" | "primero" | "tercer" | "tercera" | "tercero"
         ) || crate::move_head::is_mas(lower) || is_grammar_trigger(lower)
+            // `date` only as the end of `to date`: `current date format`
+            // and `due date` stay search words.
+            || (lower == "date"
+                && text
+                    .get(..s)
+                    .unwrap_or_default()
+                    .split_whitespace()
+                    .next_back()
+                    .is_some_and(|w| w.eq_ignore_ascii_case("to")))
             || glued_bound_suffix(lower)
             || (matches!(lower, "fin" | "fines") && de_semana_follows(text, e))
             || (is_es_number_word(lower) && !spelled_clock_hour(text, s, e))
