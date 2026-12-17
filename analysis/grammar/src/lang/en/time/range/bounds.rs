@@ -229,11 +229,16 @@ pub(in crate::lang) fn b_moded_to_date(v: &[Value], c: &Ctx<'_>) -> Option<Value
 }
 
 /// `2 weeks starting the year to date`: the length starts on January 1
-/// and covers the whole phrase, as without the article.
+/// and covers the whole phrase, as without the article. A comparison
+/// before a clock length compares the length, as before any other period
+/// (`less than 2 hours starting the year to date`).
 pub(in crate::lang) fn b_for_the_year_to_date(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let length = duration_of(c, &v[0])?;
     let TimeValue::Point { point, modifier, clip: false } = tval(c, v.last()?)? else { return None };
     if !modifier.is_none() || !point.shift.is_zero() || point.date != DateSpec::YearToDate {
+        return None;
+    }
+    if compares_the_length(c, point, &length) {
         return None;
     }
     emit(c, TimeValue::range(Range::For { start: point, length }))

@@ -37,15 +37,20 @@ fn for_range(v: &[Value], c: &Ctx<'_>, clock_only: bool) -> Option<Value> {
         return None;
     }
     let start = length_start(point, &length)?;
-    // A comparison before a clock length compares the length (`less than
-    // 3 hours starting tomorrow`, `< 3 hours starting tomorrow`): no span
-    // from the day's 00:00 is built, so the length keeps its comparison.
-    // The tail of a longer length builds none either, so `at most 2 hours
-    // and 30 minutes starting tomorrow` is not cut into two.
-    if start != point && (compared(c) || continues_a_length(c)) {
+    if compares_the_length(c, point, &length) {
         return None;
     }
     emit(c, TimeValue::range(Range::For { start, length }))
+}
+
+/// Whether the clock length `length` from the whole day or period `point`
+/// is compared, so that no span from its 00:00 is built. A comparison
+/// before it compares the length (`less than 3 hours starting tomorrow`,
+/// `< 3 hours starting tomorrow`), and the tail of a longer length builds
+/// none either, so `at most 2 hours and 30 minutes starting tomorrow` is
+/// not cut into two.
+pub(super) fn compares_the_length(c: &Ctx<'_>, point: Point, length: &Duration) -> bool {
+    length_start(point, length) != Some(point) && (compared(c) || continues_a_length(c))
 }
 
 /// Whether a comparison stands before the length. `a few` and `a couple of`
@@ -159,16 +164,22 @@ fn follows_amount(c: &Ctx<'_>, i: usize) -> bool {
         || (word == "the" && unit.starts_with("hour"))
 }
 
-/// Where a length from `point` starts. A length in hours, minutes or
-/// seconds from a whole day runs from that day's 00:00; any other start
-/// is the point itself. The midnight the span runs from is shown to
-/// the finest unit of the length, so a length in minutes or seconds
-/// reports that grain, as the moved point of `more than` does from
-/// its shift. A clock length that is no whole number of seconds has no
-/// such span.
+/// Where a length from `point` starts. A start with no time of day begins
+/// at its first instant: a week, month, quarter, year or any other period
+/// on its first day, and a length in hours, minutes or seconds at that
+/// day's 00:00, shown to the finest unit of the length, so a length in
+/// minutes or seconds reports that grain, as the moved point of `more
+/// than` does from its shift. A season or a fiscal year has no dates to
+/// start on, so it is refused and its words read on their own. A start
+/// with a time of day is the point itself.
 pub(super) fn length_start(point: Point, length: &Duration) -> Option<Point> {
-    if point.time != TimeOfDay::None || !point.date.is_day() || !length.parts().iter().any(|(unit, _)| unit.is_clock())
-    {
+    if point.time != TimeOfDay::None {
+        return Some(point);
+    }
+    if matches!(point.date, DateSpec::None | DateSpec::Season { .. } | DateSpec::OtherYear { .. }) {
+        return None;
+    }
+    if !length.parts().iter().any(|(unit, _)| unit.is_clock()) {
         return Some(point);
     }
     if length.millis() % i64::from(MILLI) != 0 {
