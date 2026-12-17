@@ -275,7 +275,7 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("period_cy_glued", PERIOD, &[word("cy"), glued(DIG)], b_calendar_year_glued),
     rr("period_rel_calendar_year", PERIOD, &[node(RELW), word("calendar"), word("year")], b_rel_calendar_year),
     rr("period_year_to_date", PERIOD, &[word("year"), word("to"), word("date")], |_, c| {
-        emit_date(c, DateSpec::YearToDate)
+        (!super::super::context::other_year_before(c)).then(|| emit_date(c, DateSpec::YearToDate))?
     }),
     rr("date_current_date", DATE, &[word("current"), word("date")], |_, c| emit_date(c, DateSpec::CurrentDate)),
     rr("date_to_date", DATE, &[word("to"), word("date")], |_, c| {

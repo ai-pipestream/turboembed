@@ -321,41 +321,8 @@ pub(crate) fn is_es_determiner(lower: &str) -> bool {
     )
 }
 
-/// Whether `qualifier` is the business-day adjective of `day`.
-///
-/// Singular stays with singular (`día hábil`, `día laborable`, `día
-/// laboral`) and plural with plural. A written count may be glued to the
-/// day (`2días hábiles`). Combining accents are the same words as the
-/// precomposed and plain spellings.
-pub(crate) fn is_es_business_day_qualifier(day: &str, qualifier: &str) -> bool {
-    match (es_day_token(day), es_business_qualifier(qualifier)) {
-        (Some(day_plural), Some(qualifier_plural)) => day_plural == qualifier_plural,
-        _ => false,
-    }
-}
-
-/// `Some(plural)` when `token` is `día` or `días`, or that word with a
-/// leading digit run glued on (`2días`).
-fn es_day_token(token: &str) -> Option<bool> {
-    let rest = token.trim_start_matches(|c: char| c.is_ascii_digit());
-    if rest.is_empty() {
-        return None;
-    }
-    with_lowercase(rest, |rest| match rest {
-        "dia" | "día" | "di\u{0301}a" => Some(false),
-        "dias" | "días" | "di\u{0301}as" => Some(true),
-        _ => None,
-    })
-}
-
-/// `Some(plural)` when `token` is a Spanish business-day adjective.
-fn es_business_qualifier(token: &str) -> Option<bool> {
-    with_lowercase(token, |token| match token {
-        "habil" | "hábil" | "ha\u{0301}bil" | "laborable" | "laboral" => Some(false),
-        "habiles" | "hábiles" | "ha\u{0301}biles" | "laborables" | "laborales" => Some(true),
-        _ => None,
-    })
-}
+mod business_day;
+pub(crate) use business_day::is_es_business_day_qualifier;
 
 /// Whether a token may sit in a time window around a trigger. `no` and
 /// `not` never do: the grammar reads `no later than 3pm` as `before`, so
@@ -413,6 +380,15 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
                 | "until" | "viene" | "within" | "working" | "y"
                 | "primer" | "primera" | "primero" | "tercer" | "tercera" | "tercero"
         ) || crate::move_head::is_mas(lower) || is_grammar_trigger(lower)
+            // `date` only as the end of `to date`: `current date format`
+            // and `due date` stay search words.
+            || (lower == "date"
+                && text
+                    .get(..s)
+                    .unwrap_or_default()
+                    .split_whitespace()
+                    .next_back()
+                    .is_some_and(|w| w.eq_ignore_ascii_case("to")))
             || glued_bound_suffix(lower)
             || (matches!(lower, "fin" | "fines") && de_semana_follows(text, e))
             || (is_es_number_word(lower) && !spelled_clock_hour(text, s, e))
