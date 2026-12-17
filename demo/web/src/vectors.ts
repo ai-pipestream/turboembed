@@ -31,11 +31,15 @@ function half(bits: number): number {
 }
 
 /** The reply's vectors, rows of the output's shape, from its raw little-endian bytes. */
-export function vectorsOf(reply: ModelInferResponse): number[][] {
+export function vectorsOf(reply: ModelInferResponse, expectedRows?: number): number[][] {
   const out = reply.outputs[0];
   const raw = reply.rawOutputContents[0];
   if (!out || !raw) throw new Error("the reply has no vectors");
   const [rows, dim] = out.shape.map(Number);
+  if (out.shape.length !== 2 || !Number.isSafeInteger(rows) || !Number.isSafeInteger(dim) || rows <= 0 || dim <= 0) {
+    throw new Error("Expected a matrix of vectors with a positive row count and width.");
+  }
+  if (expectedRows !== undefined && rows !== expectedRows) throw new Error(`Expected ${expectedRows} ${expectedRows === 1 ? "row" : "rows"}, received ${rows}.`);
   const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
   const width = out.datatype === "FP32" ? 4 : out.datatype === "FP16" || out.datatype === "BF16" ? 2 : 0;
   if (!width) throw new Error(`vectors in ${out.datatype} are not shown`);
