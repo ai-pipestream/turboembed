@@ -346,6 +346,14 @@ fn a_run_block_shows_its_program_and_the_command_that_runs_it() {
 }
 
 #[test]
+fn a_program_reads_its_line_endings_as_a_lesson_does() {
+    // A lone carriage return ends a line in a program too, not a stray character in the page.
+    let manual =
+        Manual::load(&files(&with_block(&[("examples/embed.rs", "//! A.\rfn main() {}\r\n")])), &Options::default());
+    assert_eq!(manual.unwrap().registry.blocks[0].example.as_deref(), Some("//! A.\nfn main() {}\n"));
+}
+
+#[test]
 fn the_command_groups_a_repeated_setting_as_the_page_does() {
     // The page script prints the command from the block's attributes, one per setting in the order
     // each first appears, so the server-written command groups the same way.

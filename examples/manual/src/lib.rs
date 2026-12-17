@@ -66,13 +66,26 @@ impl Settings {
     }
 
     /// Refuses a setting that is not one of `keys`, the block's settings
-    /// as `manual/blocks.md` lists them, or `server`. A mistyped key is
-    /// then a refusal that names it, not a run on what is left.
+    /// as `manual/blocks.md` lists them (`text+` for one that may
+    /// repeat), or `server`, and one given twice that may not repeat. A
+    /// mistyped key is then a refusal that names it, not a run on what is
+    /// left, and a second `--model` is not dropped for the first.
     pub fn only(&self, keys: &[&str]) -> Result<(), String> {
-        let known = |key: &str| key == "server" || keys.contains(&key);
-        let Some((key, _)) = self.pairs.iter().find(|(key, _)| !known(key)) else { return Ok(()) };
-        let takes: Vec<String> = keys.iter().chain(&["server"]).map(|key| format!("--{key}")).collect();
-        Err(format!("--{key} is not a setting of this block: it takes {}", takes.join(", ")))
+        let names = keys.iter().map(|key| key.strip_suffix('+').unwrap_or(key));
+        let names: Vec<&str> = names.chain(["server"]).collect();
+        let mut seen: Vec<&str> = Vec::new();
+        for (key, _) in &self.pairs {
+            if !names.contains(&key.as_str()) {
+                let takes: Vec<String> = names.iter().map(|name| format!("--{name}")).collect();
+                return Err(format!("--{key} is not a setting of this block: it takes {}", takes.join(", ")));
+            }
+            let repeats = keys.iter().any(|k| k.strip_suffix('+') == Some(key.as_str()));
+            if !repeats && seen.contains(&key.as_str()) {
+                return Err(format!("--{key} is given twice: this block takes it once"));
+            }
+            seen.push(key);
+        }
+        Ok(())
     }
 
     /// The server's address: `--server`, or where the lessons start it.
@@ -154,8 +167,19 @@ mod tests {
     }
 
     #[test]
+    fn a_setting_given_twice_that_does_not_repeat_is_refused() {
+        // As `manual/blocks.md` writes them: `text+` may repeat, `model` may not.
+        let block = ["model", "text+"];
+        assert_eq!(parsed(&["--text", "a", "--text", "b", "--model", "m"]).unwrap().only(&block), Ok(()));
+        for key in ["model", "server"] {
+            let twice = parsed(&["--text", "a", &format!("--{key}"), "a", &format!("--{key}"), "b"]).unwrap();
+            assert_eq!(twice.only(&block), Err(format!("--{key} is given twice: this block takes it once")));
+        }
+    }
+
+    #[test]
     fn a_setting_the_block_does_not_have_is_refused_by_name() {
-        let block = ["model", "text"];
+        let block = ["model", "text+"];
         assert_eq!(
             parsed(&["--text", "a", "--model", "m", "--server", "http://x", "--text", "b"]).unwrap().only(&block),
             Ok(())

@@ -347,7 +347,7 @@ text. `manual/examples/embed.rs` is the one to start from.
 | `pub async fn run(settings: &Settings) -> Answer` | The call. It returns the text the program prints, so a test can read it |
 | `main` | `finish(run(&Settings::from_args()).await)`: prints the text, or every cause of a failure with exit status 1 |
 | `Settings` | The block's settings from the command line: `--key value` for each, and `--server URL` for a server that is not at `http://127.0.0.1:8081` |
-| `pub const SETTINGS` and `settings.only(&SETTINGS)?` | The block's settings as `manual/blocks.md` lists them. The program refuses any other by name before it calls, so a mistyped `--modle` is not a run on the first model served |
+| `pub const SETTINGS` and `settings.only(&SETTINGS)?` | The block's settings as `manual/blocks.md` lists them, `text+` for one that may repeat. The program refuses any other by name before it calls, so a mistyped `--modle` is not a run on the first model served, and refuses a setting given twice that may not repeat, as a lesson does |
 | `[[example]]` in `examples/manual/Cargo.toml` | The target `cargo run --example NAME` finds, with its `path` to the program |
 
 A program reads an answer the way its page does. Where the page

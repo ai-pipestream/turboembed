@@ -199,15 +199,21 @@ async fn an_example_refuses_a_setting_its_block_does_not_have() {
         let why = embed::run(&Settings::of(&[nowhere, ("text", "cat"), (key, value)])).await.unwrap_err().to_string();
         assert_eq!(why, format!("--{key} is not a setting of this block: it takes --model, --text, --server"));
     }
+    // A lesson refuses `model:` given twice, and so does the program: it
+    // must not run on the first and drop the second.
+    let twice = Settings::of(&[nowhere, ("text", "cat"), ("model", "a"), ("model", "b")]);
+    assert_eq!(embed::run(&twice).await.unwrap_err().to_string(), "--model is given twice: this block takes it once");
     // What each program takes is what `manual/blocks.md` lists for its block.
     let manual = Manual::from_dir(&root().join("manual"), &Options::default()).unwrap();
     let listed = |name: &str| {
         let block = manual.registry.blocks.iter().find(|b| b.kind == BlockKind::Run && b.name == name).unwrap();
-        let mut names: Vec<&str> = block.settings.iter().map(|setting| setting.name.as_str()).collect();
+        // `text+` for a setting that may repeat, as the table writes it.
+        let mut names: Vec<String> =
+            block.settings.iter().map(|s| if s.repeats { format!("{}+", s.name) } else { s.name.clone() }).collect();
         names.sort_unstable();
         names
     };
-    assert_eq!(embed::SETTINGS.to_vec(), listed("embed"), "`run embed` in manual/blocks.md");
+    assert_eq!(embed::SETTINGS.map(str::to_owned).to_vec(), listed("embed"), "`run embed` in manual/blocks.md");
 }
 
 /// The command a lesson page shows under a block is typed into a shell,

@@ -45,6 +45,20 @@ export function drawn(draw: () => void): string {
   }
 }
 
+/**
+ * Fills the call panel, or says why the request cannot be made for the
+ * settings the reader chose: a recipe's `request` may throw, and an edit
+ * must still clear the old answer.
+ */
+export function shown(fill: () => void): string {
+  try {
+    fill();
+    return "";
+  } catch (e) {
+    return `This block cannot show the call for these settings: ${e instanceof Error ? e.message : String(e)}`;
+  }
+}
+
 /** The calls open on this page, ended when the reader leaves it: one listener for every block. */
 const open = new Set<AbortController>();
 if (typeof addEventListener === "function") addEventListener("pagehide", () => open.forEach((c) => c.abort()));
@@ -89,7 +103,10 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
   const call = el("details", { class: "turbo-call" }, el("summary", { text: "Show the call" }));
   const body = el("div", {});
   call.append(body);
-  const showCall = (): void => body.replaceChildren(callPanel(recipe.method, recipe.request(settings(), context(never))));
+  const showCall = (): void => {
+    const why = shown(() => body.replaceChildren(callPanel(recipe.method, recipe.request(settings(), context(never)))));
+    if (why) body.replaceChildren(el("p", { text: why }));
+  };
   call.addEventListener("toggle", () => call.open && showCall());
   // The block as a Rust program, which turbo-manual renders under the
   // block where the manual carries one: it reads as part of the call,

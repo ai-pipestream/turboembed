@@ -55,6 +55,7 @@ export function absentLines(served: CapabilitiesResponse): string[] {
 export function where(served: CapabilitiesResponse | null, name: string): string {
   const on = served?.bundles.find((b) => b.name === name)?.execution;
   if (!on) return "";
-  // A backend the page cannot name says nothing worth a line.
+  // A backend the page cannot name is left out; the device's own name
+  // is still shown when the server gives one.
   return [BACKEND[on.backend], on.deviceName].filter(Boolean).join(", ");
 }
