@@ -254,7 +254,7 @@ pub(crate) fn is_time_modifier(lower: &str) -> bool {
             | "empezando" | "end" | "entre" | "eod" | "fin" | "final" | "finales" | "fines" | "from" | "greater"
             | "hace" | "hasta" | "hence" | "inicio" | "inicios" | "late" | "later" | "mediados"
             | "mid" | "middle" | "past" | "principios" | "prior" | "pronto" | "que" | "since" | "start" | "starting"
-            | "tan" | "temprano" | "through" | "thru" | "till" | "to" | "until" | "viene" | "within"
+            | "tan" | "temprano" | "through" | "thru" | "til" | "till" | "to" | "until" | "viene" | "within"
     )
 }
 
@@ -294,6 +294,7 @@ pub(crate) fn is_negatable_relation(word: &str) -> bool {
                 | "prior"
                 | "shorter"
                 | "since"
+                | "til"
                 | "till"
                 | "under"
                 | "until"
@@ -364,7 +365,8 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
                 | "este" | "for" | "from" | "greater" | "hace" | "half" | "hasta" | "hence" | "in" | "la" | "las"
                 | "late" | "later" | "less" | "los" | "media" | "medio" | "menos" | "mid" | "middle" | "more"
                 | "o" | "oclock" | "of" | "on" | "or" | "para" | "past" | "por" | "prior" | "pronto" | "que" | "since"
-                | "start" | "starting" | "tan" | "temprano" | "than" | "the" | "through" | "thru" | "till" | "to" | "un" | "una"
+                | "start" | "starting" | "tan" | "temprano" | "than" | "the" | "through" | "thru" | "til" | "till" | "to"
+                | "un" | "una"
                 | "unas" | "unos"
                 // The words of a comparator head on a value, so the grammar
                 // sees the head the filter step would widen: `over`, `at

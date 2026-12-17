@@ -37,15 +37,20 @@ fn for_range(v: &[Value], c: &Ctx<'_>, clock_only: bool) -> Option<Value> {
         return None;
     }
     let start = length_start(point, &length)?;
-    // A comparison before a clock length compares the length (`less than
-    // 3 hours starting tomorrow`, `< 3 hours starting tomorrow`): no span
-    // from the day's 00:00 is built, so the length keeps its comparison.
-    // The tail of a longer length builds none either, so `at most 2 hours
-    // and 30 minutes starting tomorrow` is not cut into two.
-    if start != point && (compared(c) || continues_a_length(c)) {
+    if compares_the_length(c, point, &length) {
         return None;
     }
     emit(c, TimeValue::range(Range::For { start, length }))
+}
+
+/// Whether the clock length `length` from the whole day or period `point`
+/// is compared, so that no span from its 00:00 is built. A comparison
+/// before it compares the length (`less than 3 hours starting tomorrow`,
+/// `< 3 hours starting tomorrow`), and the tail of a longer length builds
+/// none either, so `at most 2 hours and 30 minutes starting tomorrow` is
+/// not cut into two.
+pub(super) fn compares_the_length(c: &Ctx<'_>, point: Point, length: &Duration) -> bool {
+    length_start(point, length) != Some(point) && (compared(c) || continues_a_length(c))
 }
 
 /// Whether a comparison stands before the length. `a few` and `a couple of`
@@ -89,6 +94,42 @@ fn continues_a_length(c: &Ctx<'_>) -> bool {
     ends_a_length(c, i)
 }
 
+/// Whether the match opens inside a longer length, so the length it
+/// starts with is only that length's tail: `an hour` in `half an hour`,
+/// `half hour` in `a half hour`, `one half hour` and `one and a half
+/// hours`, `3 hours` in `1 day and 3 hours` ([`continues_a_length`]).
+/// Moving a point by the tail would leave the rest of the length, and
+/// any head before it, behind. `the half hour after today` is no such
+/// tail: `the` is no amount.
+pub(in crate::lang) fn opens_inside_a_length(c: &Ctx<'_>) -> bool {
+    let Some(i) = c.before() else { return false };
+    let amount = |i: usize| {
+        c.word(i) == "half"
+            || c.lexeme(i).kind == Kind::Numeral
+            || ENGLISH_TIMES.lexicon().lookup(c.word(i)).iter().any(|e| NUMBER_CLASSES.contains(&e.dim))
+    };
+    if c.word(c.start) == "half" && (matches!(c.word(i), "a" | "an") || amount(i)) {
+        return true;
+    }
+    c.word(i) == "half" || (c.word(i) == "and" && i.checked_sub(1).is_some_and(amount)) || continues_a_length(c)
+}
+
+/// Whether the move matched at `c` by the length `v[0]` is only a tail
+/// that moves nothing ([`opens_inside_a_length`]). The last part of a
+/// joined length with no exact length is no such tail (`1.5 years` in `1
+/// month and 1.5 years after today`): no move reads it, so its refused
+/// move keeps the whole phrase in free text as it does alone, where
+/// declining it would read the parts and the day apart.
+pub(in crate::lang) fn moves_only_a_tail(v: &[Value], c: &Ctx<'_>) -> bool {
+    opens_inside_a_length(c) && !(continues_a_length(c) && has_no_exact_length(v, c))
+}
+
+/// Whether the length `v[0]` has a fraction with no fixed length: of a
+/// month, a year, a weekend or a working day (`1.5 years`).
+pub(in crate::lang) fn has_no_exact_length(v: &[Value], c: &Ctx<'_>) -> bool {
+    duration_of(c, &v[0]).is_some_and(|d| d.exact().is_none())
+}
+
 /// Whether lexeme `i` ends a duration: a unit that follows an amount, or
 /// a unit letter glued to its number. A unit with no amount before it
 /// (`this week`, `every day`, `last week`) is a period of the calendar.
@@ -123,16 +164,22 @@ fn follows_amount(c: &Ctx<'_>, i: usize) -> bool {
         || (word == "the" && unit.starts_with("hour"))
 }
 
-/// Where a length from `point` starts. A length in hours, minutes or
-/// seconds from a whole day runs from that day's 00:00; any other start
-/// is the point itself. The midnight the span runs from is shown to
-/// the finest unit of the length, so a length in minutes or seconds
-/// reports that grain, as the moved point of `more than` does from
-/// its shift. A clock length that is no whole number of seconds has no
-/// such span.
+/// Where a length from `point` starts. A start with no time of day begins
+/// at its first instant: a week, month, quarter, year or any other period
+/// on its first day, and a length in hours, minutes or seconds at that
+/// day's 00:00, shown to the finest unit of the length, so a length in
+/// minutes or seconds reports that grain, as the moved point of `more
+/// than` does from its shift. A season or a fiscal year has no dates to
+/// start on, so it is refused and its words read on their own. A start
+/// with a time of day is the point itself.
 pub(super) fn length_start(point: Point, length: &Duration) -> Option<Point> {
-    if point.time != TimeOfDay::None || !point.date.is_day() || !length.parts().iter().any(|(unit, _)| unit.is_clock())
-    {
+    if point.time != TimeOfDay::None {
+        return Some(point);
+    }
+    if matches!(point.date, DateSpec::None | DateSpec::Season { .. } | DateSpec::OtherYear { .. }) {
+        return None;
+    }
+    if !length.parts().iter().any(|(unit, _)| unit.is_clock()) {
         return Some(point);
     }
     if length.millis() % i64::from(MILLI) != 0 {
