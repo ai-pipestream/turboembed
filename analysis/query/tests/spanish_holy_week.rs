@@ -147,6 +147,7 @@ fn a_counted_week_before_santa_stays_the_week() {
         ("cada semana santa clara", Some("cada semana"), Some("santa clara")),
         ("alquiler por semana santa monica", None, None),
         ("una semana santa maria", Some("una semana"), Some("santa maria")),
+        ("alquiler una semana santa cruz, barato", Some("una semana"), Some("santa cruz")),
     ] {
         let plan = analyzer.analyze(query).unwrap();
         let surfaces: Vec<_> = plan.filters.iter().map(|f| f.surface.as_str()).collect();
@@ -160,8 +161,9 @@ fn a_counted_week_before_santa_stays_the_week() {
 }
 
 /// A count, `una`, `cada` or `por` before `semana santa` holds the week
-/// only when a saint's name goes on from `santa`. A year, a stop, a
-/// conjunction, an adjective or a verb after it leaves Holy Week.
+/// only when a saint's name goes on from `santa` and ends the phrase. A
+/// year, a stop, a conjunction, an adjective or a verb after `santa`, or a
+/// word after the name that can make it a person, leaves Holy Week.
 #[test]
 fn a_counted_holy_week_with_no_place_stays_holy_week() {
     let analyzer = analyzer("es");
@@ -180,6 +182,14 @@ fn a_counted_holy_week_with_no_place_stays_holy_week() {
         "una semana santa inolvidable en roma",
         "cada semana santa viajamos a la playa",
         "por semana santa viajamos a madrid",
+        "cada semana santa isabel cocina torrijas",
+        "cada semana santa paula y su familia viajan",
+        "una semana santa cristina se fue",
+        "por semana santa teresa vuelve a casa",
+        "cada semana santa maria viaja a sevilla",
+        "cada semana santa clara viaja a roma",
+        "toda una semana santa maria estuvo enferma",
+        "una semana santa ana y pedro",
     ] {
         let got = temporal(&analyzer, query);
         let first = got.first().map(|(s, a, b)| (s.to_lowercase(), *a, *b));

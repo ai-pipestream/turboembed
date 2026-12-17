@@ -209,9 +209,10 @@ pub(crate) fn in_phrase(text: &str, starts: &[u32], ends: &[u32], k: usize, span
 }
 
 /// Whether token `k` goes on a place's name after a counted `semana
-/// santa`: the `fe` of `1 semana santa fe` or `por semana santa monica`.
-/// The window takes it so that the grammar reads a week and a place, not
-/// Holy Week.
+/// santa`: the `fe` of `1 semana santa fe` or `por semana santa monica`,
+/// where the name ends the phrase. The window takes it so that the grammar
+/// reads a week and a place, not Holy Week. A word after the name can make
+/// it a person (`cada semana santa isabel cocina`), so the window stops.
 fn place_after_counted_week(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
     let spaced = |i: usize| {
         let gap = &text[ends[i - 1] as usize..starts[i] as usize];
@@ -229,6 +230,9 @@ fn place_after_counted_week(text: &str, starts: &[u32], ends: &[u32], k: usize) 
         && count(k - 3)
         && (k - 2..=k).all(spaced)
         && turbo_grammar::lang::es::names_saint_place(token(text, starts, ends, k))
+        && (k + 1 >= starts.len()
+            || !spaced(k + 1)
+            || !token(text, starts, ends, k + 1).chars().any(char::is_alphabetic))
 }
 
 /// Whether token `k`, outside the trigger of a cached phrase, changes what

@@ -214,17 +214,20 @@ pub(super) fn held_semana(ctx: &Ctx<'_>, i: usize) -> bool {
     counted && place_after_santa(ctx, i) || i >= 2 && before == "de" && matches!(ctx.word(i - 2), "fin" | "fines")
 }
 
-/// Whether `santa` follows `semana` at `i` and a saint's name joins it, as
-/// in `1 semana santa fe`. Any other word, a number or a stop after it
-/// leaves the holiday: `una semana santa tranquila`, `una semana santa 2026`.
+/// Whether `santa` follows `semana` at `i` and a saint's name joins it and
+/// ends the phrase, as in `1 semana santa fe` or `cada semana santa clara,
+/// 2026`. Any other word there leaves the holiday (`una semana santa
+/// tranquila`), and so does a word after the name, which can make it a
+/// person (`cada semana santa isabel cocina`, `una semana santa ana y pedro`).
 fn place_after_santa(ctx: &Ctx<'_>, i: usize) -> bool {
-    let (santa, name) = (i + 1, i + 2);
+    let (santa, name, next) = (i + 1, i + 2, i + 3);
     name < ctx.lexed.len()
         && ctx.word(santa) == "santa"
         && ctx.joins_previous(santa)
         && ctx.joins_previous(name)
         && ctx.lexeme(name).kind == Kind::Word
         && crate::lang::es::names_saint_place(ctx.word(name))
+        && (next >= ctx.lexed.len() || !ctx.joins_previous(next) || ctx.lexeme(next).kind != Kind::Word)
 }
 
 /// The lexeme after `prev` that joins it as part of one holiday name:
