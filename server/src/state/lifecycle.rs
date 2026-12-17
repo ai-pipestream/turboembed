@@ -30,6 +30,20 @@ impl State {
         self.started.load(Ordering::Acquire)
     }
 
+    /// Whether a load with no request user may record missing acceptable
+    /// terms: `--accept-terms` covers the start's own loads only. A config
+    /// reload (SIGHUP, `ReloadConfig`) runs after the start and is checked
+    /// like `LoadBundle`, so it never writes an acceptance.
+    pub(crate) fn startup_accept_terms(&self) -> bool {
+        self.accept_terms && !self.is_started()
+    }
+
+    /// Where a load's licence check reads acceptances: the catalog's, else
+    /// the zoo home's (catalog/gate.rs).
+    pub(crate) fn licence_store(&self) -> crate::catalog::Store {
+        crate::catalog::store(self.catalog.as_ref(), self.zoo_home.as_deref())
+    }
+
     /// True when the server is draining.
     pub(crate) fn is_draining(&self) -> bool {
         self.draining.load(Ordering::Acquire)

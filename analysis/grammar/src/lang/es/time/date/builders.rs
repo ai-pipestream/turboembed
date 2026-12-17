@@ -241,6 +241,12 @@ pub(super) fn b_day_rel(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::day_rel(c, n as i16)
 }
 
+/// `semana 3`: that week of the year, unless the number opens a moved
+/// date (`la semana 3 días después de hoy`).
+pub(super) fn b_week_number(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    en::week_number(v, c, &crate::lang::es::time::SPANISH_TIMES, DT, DUR)
+}
+
 /// `semana 27 del año pasado`.
 pub(super) fn b_week_n_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::b_week_n(&[v[0], *v.last()?], c)
@@ -305,6 +311,106 @@ pub(super) fn b_decade_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
         2 if c.word(c.end - 2) == "del" => en::b_decade(&[*year], c),
         _ => None,
     }
+}
+
+/// The `n`th century, as `siglo` counts them from the first.
+fn century(c: &Ctx<'_>, n: i64) -> Option<Value> {
+    (1..=30).contains(&n).then(|| emit_date(c, DateSpec::Century { n: n as u8 }))?
+}
+
+/// `siglo XXI`, `siglo xxi`: a Roman numeral in one case. `Xxi` is no
+/// numeral.
+pub(super) fn b_century_roman(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let raw = c.raw(c.end - 1);
+    let one_case = raw.bytes().all(|b| b.is_ascii_uppercase()) || raw.bytes().all(|b| b.is_ascii_lowercase());
+    one_case.then(|| century(c, term(v.last()?).0))?
+}
+
+/// `el próximo siglo`, `este mes`. Before a number the number reads with
+/// `siglo` instead: `el próximo siglo XXI`, `el próximo siglo veintiuno`
+/// and `el próximo siglo vigésimo primero` are the 21st century, and
+/// `el próximo siglo 31`, `XXXI` or `xxxi` reads nothing. `un` and `una`
+/// there are articles, and `Xxi`, `CIVIL` and `XIIII` are no numerals, as
+/// in `b_century_roman`: `el próximo siglo una nueva era` is the next
+/// century.
+pub(super) fn b_period_rel(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    use crate::lang::es::{ORD_HUND, ORD_SCALE, ORD_TENS, ORD_WORD, counts};
+    let numbered = |a: usize| {
+        let (w, raw) = (c.word(a), c.raw(a));
+        // `mi` and `di` are words before they are numerals.
+        let roman = roman_numeral(raw) && !matches!(w, "mi" | "di");
+        let ordinal = [ORD_WORD, ORD_TENS, ORD_HUND, ORD_SCALE].iter().any(|&d| number_word(c, a, d));
+        roman || ordinal || (counts(c, a) && !matches!(w, "un" | "una"))
+    };
+    if term(v.last()?).0 == words::unit(words::YEAR, 100) && c.after().is_some_and(numbered) {
+        return None;
+    }
+    en::b_period_rel(v, c)
+}
+
+/// Whether `raw` is written as a Roman numeral, all in one case and as
+/// the subtractive rule spells its value: `XXXI` and `cd` are, `CIVIL`,
+/// `XIIII`, `IL` and `Xxi` are not.
+fn roman_numeral(raw: &str) -> bool {
+    const PLACES: [[&str; 9]; 3] = [
+        ["DCCC", "DCC", "CCC", "DC", "CC", "CD", "CM", "C", "D"],
+        ["LXXX", "LXX", "XXX", "LX", "XX", "XL", "XC", "X", "L"],
+        ["VIII", "VII", "III", "VI", "II", "IV", "IX", "I", "V"],
+    ];
+    let one_case = raw.bytes().all(|b| b.is_ascii_uppercase()) || raw.bytes().all(|b| b.is_ascii_lowercase());
+    let upper = raw.to_ascii_uppercase();
+    let mut rest = upper.as_str();
+    for _ in 0..3 {
+        rest = rest.strip_prefix('M').unwrap_or(rest);
+    }
+    // Each place is written once, as the longest of its nine forms.
+    for place in PLACES {
+        rest = place.iter().find_map(|form| rest.strip_prefix(form)).unwrap_or(rest);
+    }
+    one_case && !raw.is_empty() && rest.is_empty()
+}
+
+/// `siglo 21`, without a leading zero.
+pub(super) fn b_century_digits(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let n = v.last()?;
+    (dig_len(n) <= 2 && !dig_zero(n)).then(|| century(c, term(n).0))?
+}
+
+/// Whether lexeme `i` is a Spanish number word of the number grammar's
+/// `dim`, as `uno` is a unit and `primero` an ordinal word.
+fn number_word(c: &Ctx<'_>, i: usize, dim: crate::engine::Dim) -> bool {
+    crate::lang::es::SPANISH.lexicon().lookup(c.word(i)).iter().any(|e| e.dim == dim)
+}
+
+/// `siglo veintiuno`.
+pub(super) fn b_century_spelled(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    // `siglo treinta y uno`: `treinta` alone is only the head of the
+    // number, which the longer match reads whole. A `y` before anything
+    // but a unit joins another mention: `siglo veinte y el siglo XXI`.
+    // `dos` before `mil` is the same head: `siglo dos mil` is no
+    // century. `un` or `una` before a noun is the article, not the
+    // first century: `siglo un cambio`, `siglo una gran guerra`.
+    let after = c.after();
+    let joins_unit = after
+        .is_some_and(|i| c.word(i) == "y" && i + 1 < c.lexed.len() && number_word(c, i + 1, crate::lang::es::UNIT));
+    let scale_head = after.is_some_and(|i| c.word(i) == "mil");
+    let article = c.end - c.start == 2
+        && matches!(c.word(c.end - 1), "un" | "una")
+        && after.is_some_and(|i| c.lexeme(i).kind == Kind::Word);
+    (!joins_unit && !scale_head && !article).then(|| century(c, en::spelled(v.last()?)?))?
+}
+
+/// `siglo vigésimo primero`, read whole: `siglo trigésimo` before
+/// `primero` is only the head of the 31st, so it reads as nothing.
+pub(super) fn b_century_ord(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let head = c.after().is_some_and(|i| number_word(c, i, crate::lang::es::ORD_WORD));
+    (!head).then(|| en::b_century(v, c))?
+}
+
+/// `el 21º siglo`: an ordinal in digits before `siglo`. A spelled one
+/// before it may be the tail of a longer ordinal (`vigésimo primer siglo`).
+pub(super) fn b_ord_century(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    (c.lexeme(c.start).kind == Kind::Numeral).then(|| en::b_century(v, c))?
 }
 
 /// `los años noventa`, `los años 90`, `los años 00`: a ten in words, or
@@ -444,11 +550,18 @@ pub(super) fn hol(c: &Ctx<'_>, i: i64) -> Option<Value> {
 
 /// `semana santa`, `semana santa de 2027`: Holy Week, the eight days from
 /// Palm Sunday through Easter Sunday. After `fin de` or `fines de` the
-/// `semana` is the weekend's.
+/// `semana` is the weekend's, and after a count or `cada` a week's.
 pub(super) fn holy_week(c: &Ctx<'_>, year: YearRef) -> Option<Value> {
-    if super::weekend_semana(c, c.start) {
+    if super::held_semana(c, c.start) {
         return None;
     }
     let holiday = crate::time::spec::Holiday::Easter { days: -7 };
     emit_date(c, DateSpec::HolidayDays { holiday, days: 8, year })
+}
+
+/// A day of the Easter cycle, `days` from Easter Sunday: `jueves santo`
+/// is -3.
+pub(super) fn easter(c: &Ctx<'_>, days: i8) -> Option<Value> {
+    let holiday = crate::time::spec::Holiday::Easter { days };
+    emit_date(c, DateSpec::Holiday { holiday, year: YearRef::Any })
 }

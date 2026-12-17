@@ -86,6 +86,9 @@ turbo-bundle = { path = "../bundle", default-features = false, optional = true }
 # ReadModelFile hashes a file as it streams it; the zoo's own SHA-256, already
 # in the tree under turbo-zoo.
 turbo-sha256 = { path = "../analysis/sha256" }
+# The workbench page and its Connect bridge, served by --workbench-listen
+# (docs/demo.md). A gRPC client of this server: it links nothing of it.
+turbo-web = { path = "../turbo-web", optional = true }
 # The HTTP/JSON edge's listener (--http-listen), over HTTP/1.1; already
 # linked under tonic's router. No JSON crate comes with it: the edge reads
 # and writes its JSON by hand.
@@ -146,7 +149,7 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["ring",
 turbo-postag = { path = "../analysis/postag" }
 
 [features]
-default = ["full", "catalog-http", "tls"]
+default = ["full", "catalog-http", "tls", "workbench"]
 # Every service: the Analysis graph, Search, Vocabulary, Training, Sink and
 # PII release calls, GLiNER and relation packages, and the crates only they
 # link. Without it the server is the light build (docs/kserve-lite.md).
@@ -182,6 +185,11 @@ kserve-lite = ["catalog-http", "tls"]
 catalog-http = ["turbo-zoo/http", "dep:ureq"]
 # Serves gRPC over TLS and mTLS (--tls-cert, --tls-key, --tls-client-ca).
 tls = ["tonic/tls-ring", "dep:tokio-rustls"]
+# The browser workbench on a port of its own (--workbench-listen, off until
+# the flag is given; docs/demo.md): the page and its sample texts, compiled
+# in, and the Connect bridge to this server's gRPC listener. A build of
+# the full server; the light build has none of it.
+workbench = ["full", "dep:turbo-web"]
 # Each links that backend into the library the server runs; the cpu backend
 # is always in. What a backend needs to build is on its page under docs/.
 cuda = ["turbo/cuda"]

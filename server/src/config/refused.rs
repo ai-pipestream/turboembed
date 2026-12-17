@@ -90,6 +90,29 @@ mod tests {
                 assert_hidden(&err(a, &[(k, s)]), s, k);
             }
         }
+        let long_secret = format!("{KEY}-{HEX}-{}", "x".repeat(200));
+        let e = Args::parse_with(
+            [
+                "--listen",
+                "127.0.0.1:0",
+                "--model",
+                "bundle=/b/a,device=0,sessions=1",
+                "--catalog-dir",
+                "/z",
+                "--catalog-user",
+                &long_secret,
+            ]
+            .into_iter()
+            .map(String::from),
+            |_| None,
+        )
+        .unwrap_err();
+        assert_hidden(&e, KEY, "--catalog-user");
+        let e = err(
+            "--listen 127.0.0.1:0 --model bundle=/b/a,device=0,sessions=1 --catalog-dir /z",
+            &[(ENV_CATALOG_USER, &long_secret)],
+        );
+        assert_hidden(&e, KEY, ENV_CATALOG_USER);
     }
 
     #[test]
