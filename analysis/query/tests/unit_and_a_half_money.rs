@@ -343,6 +343,24 @@ fn dutch_decimal_with_a_half_refuses() {
     assert!(plan.filters.is_empty(), "got {:?}, free {:?}", plan.filters, plan.free_text);
 }
 
+/// A zero says the same where the comma marks the decimal: `0,000` is a
+/// decimal zero, signed or not, and takes no half in the Dutch and
+/// Spanish profiles, while the grouping `0.000.000` keeps it.
+#[test]
+fn a_decimal_zero_takes_no_half_where_the_comma_marks_the_decimal() {
+    for (language, query) in [
+        ("nl", "0,000 euro en een half"),
+        ("nl", "-0,000 euro en een half"),
+        ("es", "0,000 euros y medio"),
+        ("es", "-0,000 euros y medio"),
+    ] {
+        let plan = analyzer(language).analyze(query).unwrap();
+        assert!(plan.filters.is_empty(), "{language} {query}: got {:?}, free {:?}", plan.filters, plan.free_text);
+    }
+    let want = vec![("0.000.000 euros y medio".to_owned(), QueryComparisonOp::Eq, Some(("0.5".to_owned(), eur())))];
+    assert_eq!(rows(&analyzer("es"), "0.000.000 euros y medio"), (want, String::new()));
+}
+
 /// A Dutch profile set to the notation where the comma groups has two
 /// readings of `1,200 dollars` over one span: the extractor's 1200 and
 /// the Dutch grammar's 1.2. The extractor's is the one a query keeps, so
