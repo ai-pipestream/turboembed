@@ -438,8 +438,16 @@ fn a_picking_word_one_word_back_keeps_the_day_picked() {
     for word in ["a", "any", "every", "no", "some", "which", "first", "second", "last", "the last", "one", "3", "2nd"] {
         let before = vec![("before christmas".to_owned(), Lt, None, christmas)];
         let after = vec![("after christmas".to_owned(), Gte, day("2026-12-26"), None)];
-        rows.push((format!("{word} rainy day before christmas"), before));
-        rows.push((format!("{word} rainy day after christmas"), after));
+        rows.push((format!("{word} rainy day before christmas"), before.clone()));
+        rows.push((format!("{word} rainy day after christmas"), after.clone()));
+        // A dash or an invisible joiner between the picking word and the
+        // word before `day` joins them as it joins a picking word to `day`.
+        if ["any", "a", "second", "3", "2nd"].contains(&word) {
+            for sep in ["-", " - ", "\u{2013}", " \u{2014} ", "\u{ad}", "\u{200b}", "\u{200c}", "\u{200d}"] {
+                rows.push((format!("{word}{sep}rainy day before christmas"), before.clone()));
+                rows.push((format!("{word}{sep}rainy day after christmas"), after.clone()));
+            }
+        }
     }
     rows.push((
         "is there a rainy day before christmas".to_owned(),

@@ -18,10 +18,24 @@ pub(crate) fn picks_adjacent_day(text: &str, starts: &[u32], ends: &[u32], k: us
             && token(d).eq_ignore_ascii_case("day")
             && (token(d + 1).eq_ignore_ascii_case("before") || token(d + 1).eq_ignore_ascii_case("after"))
     };
-    let word = |i: usize| !token(i).is_empty() && token(i).chars().all(char::is_alphabetic);
-    counts_day(token(k)) && (day_then_cue(k + 1) || day_then_cue(k + 2) && word(k + 1))
-        || k > 0 && day_then_cue(k + 1) && word(k) && counts_day(token(k - 1))
+    let word = |s: &str| !s.is_empty() && s.chars().all(char::is_alphabetic);
+    // The word tokenizer keeps some invisible joiners inside a token, so a
+    // picking word joined to the word before `day` (`any\u{ad}rainy day`)
+    // is one token here, while the grammar reads the two words.
+    let joined_pick = |i: usize| {
+        let parts: Vec<&str> = token(i).split(JOINERS).filter(|part| !part.is_empty()).collect();
+        matches!(parts.as_slice(), [.., pick, middle] if counts_day(pick) && word(middle))
+    };
+    counts_day(token(k)) && (day_then_cue(k + 1) || day_then_cue(k + 2) && word(token(k + 1)))
+        || k > 0 && day_then_cue(k + 1) && word(token(k)) && counts_day(token(k - 1))
+        || day_then_cue(k + 1) && joined_pick(k)
 }
+
+/// The invisible separators the grammar reads as joining a word to the
+/// next one, as before `day` (`any\u{ad}day`): a soft hyphen, a zero-width
+/// space, non-joiner or joiner, a word joiner and a zero-width no-break
+/// space.
+const JOINERS: &[char] = &['\u{ad}', '\u{200b}', '\u{200c}', '\u{200d}', '\u{2060}', '\u{feff}'];
 
 /// Whether `token` counts or picks a day as the grammar reads it before
 /// `day`: a word of its `picks_day` (`any`, `second`), a numeral (`3`) or

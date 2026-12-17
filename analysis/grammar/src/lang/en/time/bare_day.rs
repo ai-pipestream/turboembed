@@ -62,8 +62,9 @@ pub(super) fn day_is_picked(c: &Ctx<'_>) -> bool {
 
 /// Whether a word before a bare `day before <date>` or `day after <date>`
 /// takes its `day`: it picks the day as for [`day_is_picked`], also one word
-/// further back (`a rainy day`, `the second rainy day`), or `day` ends a
-/// holiday name with it (`labor day`, `mother's day`, `new year's day`).
+/// further back (`a rainy day`, `the second rainy day`, and joined to that
+/// word as to `day`: `any-rainy day`), or `day` ends a holiday name with it
+/// (`labor day`, `mother's day`, `new year's day`).
 pub(super) fn day_is_taken(c: &Ctx<'_>) -> bool {
     word_takes_day(c, true)
 }
@@ -95,8 +96,13 @@ fn word_takes_day(c: &Ctx<'_>, bare: bool) -> bool {
         let l = c.lexeme(q);
         l.kind == Kind::Numeral || l.glued && known(q, ORD_SUFFIX) || picks_day(c.word(q))
     };
-    picks_day(c.word(p))
-        || bare && (ends_holiday_name(c, p) || lexeme.kind == Kind::Word && p.checked_sub(1).is_some_and(counts))
+    // One word further back, past a dash or an invisible joiner as before
+    // `day` (`any-rainy day`, `2nd - rainy day`).
+    let mut back = p.checked_sub(1);
+    while let Some(q) = back.filter(|&q| c.punct(q).and_then(joins_day).is_some()) {
+        back = q.checked_sub(1);
+    }
+    picks_day(c.word(p)) || bare && (ends_holiday_name(c, p) || lexeme.kind == Kind::Word && back.is_some_and(counts))
 }
 
 /// Whether `day` after lexeme `p` ends a holiday name: a holiday's own name

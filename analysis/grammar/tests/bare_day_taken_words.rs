@@ -64,6 +64,26 @@ fn a_picking_word_one_word_back_keeps_the_day_picked_in_a_document() {
     ]);
 }
 
+/// A dash or an invisible joiner between the picking word and the word
+/// before `day` joins them as it joins a picking word to `day`, so the day
+/// stays picked. A clause break is no joiner.
+#[test]
+fn a_joiner_before_the_word_one_back_keeps_the_day_picked_in_a_document() {
+    let mut rows = Vec::new();
+    for sep in ["-", " - ", "\u{2013}", " \u{2013} ", "\u{2014}", "\u{ad}", "\u{200b}", "\u{200c}", "\u{200d}"] {
+        for word in ["any", "a", "2nd", "3", "second"] {
+            rows.push((format!("{word}{sep}rainy day before christmas"), vec!["before christmas".to_owned()]));
+            rows.push((format!("{word}{sep}rainy day after christmas"), vec!["after christmas".to_owned()]));
+        }
+    }
+    rows.push(("the-rainy day before christmas".to_owned(), vec!["day before christmas".to_owned()]));
+    rows.push(("any, rainy day before christmas".to_owned(), vec!["day before christmas".to_owned()]));
+    let rows: Vec<(&str, Vec<&str>)> =
+        rows.iter().map(|(text, want)| (text.as_str(), want.iter().map(String::as_str).collect())).collect();
+    let rows: Vec<(&str, &[&str])> = rows.iter().map(|(text, want)| (*text, want.as_slice())).collect();
+    check(&rows);
+}
+
 #[test]
 fn a_dash_or_an_invisible_joiner_glues_a_picking_word_in_a_document() {
     let mut rows = Vec::new();
