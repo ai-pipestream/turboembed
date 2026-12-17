@@ -346,6 +346,24 @@ fn a_run_block_shows_its_program_and_the_command_that_runs_it() {
 }
 
 #[test]
+fn the_command_groups_a_repeated_setting_as_the_page_does() {
+    // The page script prints the command from the block's attributes, one per setting in the order
+    // each first appears, so the server-written command groups the same way.
+    let blocks = "| `run embed` | `text+`, `model` | Embeds each text. |\n";
+    let lesson = "---\ntitle: First call\n---\n\n# First call\n\n```turbo run embed\ntext: a\nmodel: m\ntext: b\n```\n";
+    let entries = [
+        ("SUMMARY.md", "# Summary\n\n# Start\n\n- [First call](first.md)\n"),
+        ("blocks.md", blocks),
+        ("first.md", lesson),
+        ("examples/embed.rs", "fn main() {}"),
+    ];
+    let manual = Manual::load(&files(&entries), &Options::default()).unwrap();
+    let html = &manual.lessons[0].html;
+    assert!(html.contains("data-set-text=\"a\nb\" data-set-model=\"m\""), "{html}");
+    assert!(html.contains("--example embed -- --text 'a' --text 'b' --model 'm'</code>"), "{html}");
+}
+
+#[test]
 fn a_folder_without_the_programs_still_renders_its_blocks() {
     let manual = Manual::load(&files(&with_block(&[])), &Options::default()).unwrap();
     assert_eq!(manual.registry.blocks[0].example, None);
