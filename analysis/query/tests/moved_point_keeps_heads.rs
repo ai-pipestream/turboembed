@@ -182,7 +182,9 @@ fn less_than_after_now_keeps_two_readings() {
                 vec![row("less than 3 days", Lt, None, None), row("after now", Gt, now, None)],
             ),
             one("less than 3 hours from now", Range, now, at("2026-07-14T03:00")),
-            one("more than 3 days after now", Gt, at("2026-07-17T00:00"), None),
+            // A calendar length moves `now` from today, so the day it lands
+            // on is not in the bound, as with `more than 3 days from now`.
+            one("more than 3 days after now", Gte, at("2026-07-18T00:00"), None),
             one("no less than 3 hours after now", Gte, at("2026-07-14T03:00"), None),
         ],
     );

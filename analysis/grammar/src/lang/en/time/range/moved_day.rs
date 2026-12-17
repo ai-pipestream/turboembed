@@ -112,11 +112,13 @@ fn moved(c: &Ctx<'_>, d: Duration, base: &Value, to: &[&str]) -> Option<Value> {
     }
     let moved = moved_point(point, &d)?;
     // Any other head (`at least`, `under`, `al menos`) bounds the move by
-    // the rule of its own, which takes a point moved one way only. A point
-    // moved back and then forward (`at least 30 minutes after 2 hours
+    // the rule of its own, which takes a point moved one way only, the
+    // way the move word says. A point moved back and then forward (`at
+    // least 30 minutes after 2 hours ago`, `at least 1 hour after 2 hours
     // ago`) has no such bound, so the length keeps its head and the point
     // its own bound.
-    if !than && !alone && comparison_cue(&lead).is_some() && !bounds_a_move(&moved) {
+    let forward = d.parts().iter().all(|&(_, k)| k >= 0);
+    if !than && !alone && comparison_cue(&lead).is_some() && !bounds_a_move(&moved, forward) {
         return None;
     }
     emit_point(c, moved)

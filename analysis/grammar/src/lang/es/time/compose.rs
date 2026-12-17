@@ -34,14 +34,18 @@ fn moved_or_clock(c: &Ctx<'_>, v: &Value) -> bool {
 /// The words that join the two ends of a Spanish range.
 const TO: &[&str] = &["a", "al", "hasta", "-", "\u{2013}", "~"];
 
-/// Whether the match opens on the last part of a longer length, after a
-/// unit and `y` or `e`: `3 horas` in `1 día y 3 horas`. The whole length
-/// keeps its own reading, so the tail moves nothing. A unit with no
-/// joining word ends a phrase of its own (`semana 3 días después de hoy`).
+/// Whether the match opens on the last part of a longer length, after an
+/// amount, a unit and `y` or `e`: `3 horas` in `1 día y 3 horas` and in
+/// `un día y 3 horas`. The whole length keeps its own reading, so the
+/// tail moves nothing. A unit with no joining word ends a phrase of its
+/// own (`semana 3 días después de hoy`), and so does a unit with no
+/// amount (`semana y 3 días después de hoy`).
 fn opens_inside_a_length(c: &Ctx<'_>) -> bool {
     let Some(join) = c.before().filter(|&i| matches!(c.word(i), "y" | "e")) else { return false };
-    join.checked_sub(1)
-        .is_some_and(|i| super::SPANISH_TIMES.lexicon().lookup(c.word(i)).iter().any(|e| e.dim == super::UNIT))
+    let Some(unit) = join.checked_sub(1) else { return false };
+    let amount = |i: usize| crate::lang::es::counts(c, i) || matches!(c.word(i), "medio" | "media");
+    super::SPANISH_TIMES.lexicon().lookup(c.word(unit)).iter().any(|e| e.dim == super::UNIT)
+        && unit.checked_sub(1).is_some_and(amount)
 }
 
 /// `N después de <punto>` and `N a partir de <punto>`, unless the point
