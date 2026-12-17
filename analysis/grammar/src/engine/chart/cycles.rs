@@ -1,7 +1,8 @@
 use super::{Item, Rule};
 
 /// Only rules on a possible same-span category cycle need a runtime walk.
-/// A same-span derivation has one node and otherwise absent optional words.
+/// A same-span derivation has one node and otherwise absent optional words
+/// or separators.
 /// The graph deliberately ignores predicates and builders: rejecting fewer
 /// impossible edges keeps this test conservative for custom grammars.
 pub(super) fn guards(rules: &[Rule], dims: usize) -> Vec<bool> {
@@ -12,7 +13,7 @@ pub(super) fn guards(rules: &[Rule], dims: usize) -> Vec<bool> {
             for item in r.items {
                 match item {
                     Item::Node { dim, .. } if input.is_none() => input = Some(usize::from(dim.0)),
-                    Item::Word { optional: true, .. } => {}
+                    Item::Word { optional: true, .. } | Item::Separator => {}
                     _ => return None,
                 }
             }
@@ -64,5 +65,33 @@ mod tests {
             Rule { name: "two kids", dim: Dim(1), items: &[node(Dim(2)), node(Dim(0))], weight: 0, build: |_, _| None },
         ];
         assert_eq!(guards(RULES, 3), [true, true, false, false, false]);
+    }
+
+    #[test]
+    fn an_absent_separator_keeps_the_span_as_an_absent_optional_word_does() {
+        static RULES: &[Rule] = &[
+            Rule {
+                name: "separator",
+                dim: Dim(0),
+                items: &[node(Dim(0)), Item::Separator],
+                weight: 0,
+                build: |_, _| None,
+            },
+            Rule {
+                name: "both",
+                dim: Dim(0),
+                items: &[node(Dim(0)), Item::Separator, opt_word("x")],
+                weight: 0,
+                build: |_, _| None,
+            },
+            Rule {
+                name: "word",
+                dim: Dim(0),
+                items: &[node(Dim(0)), Item::Separator, word("x")],
+                weight: 0,
+                build: |_, _| None,
+            },
+        ];
+        assert_eq!(guards(RULES, 1), [true, true, false]);
     }
 }
