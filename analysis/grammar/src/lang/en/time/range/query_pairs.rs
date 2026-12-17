@@ -6,7 +6,7 @@ use core::ops::Range;
 use turbo_analysis_layers::Date;
 
 use super::backwards_before_clock;
-use crate::engine::{Ctx, Grammar, Interned, Kind, Lexed};
+use crate::engine::{Chart, Ctx, Grammar, Interned, Kind, Lexed};
 use crate::value::Value;
 
 /// One language's words around a day pair.
@@ -120,7 +120,7 @@ fn inverted_at(ctx: &Ctx<'_>, w: &DayPairWords, first: usize) -> Option<(usize, 
         }
     }
     let end = with_year;
-    let pair = Ctx { text: ctx.text, lexed: ctx.lexed, start, end, times: ctx.times };
+    let pair = Ctx { text: ctx.text, lexed: ctx.lexed, start, end, times: ctx.times, chart: ctx.chart };
     (!pair.has_paragraph_break()).then_some((start, end))
 }
 
@@ -213,6 +213,7 @@ fn year_after(ctx: &Ctx<'_>, end: usize) -> usize {
 /// reused.
 pub fn inverted_day_pairs(text: &str, lexed: &mut Lexed, mut found: impl FnMut(&'static str, Range<usize>, usize)) {
     let times = Interned::default();
+    let chart = Chart::default();
     let languages: [(&str, &dyn Grammar, &DayPairWords); 3] = [
         ("en", &crate::lang::en::ENGLISH_TIMES, &ENGLISH),
         ("es", &crate::lang::es::SPANISH_TIMES, &SPANISH),
@@ -220,7 +221,7 @@ pub fn inverted_day_pairs(text: &str, lexed: &mut Lexed, mut found: impl FnMut(&
     ];
     for (language, grammar, words) in languages {
         lexed.lex_words(text, &grammar.style(), grammar.words());
-        let ctx = Ctx { text, lexed, start: 0, end: 0, times: &times };
+        let ctx = Ctx { text, lexed, start: 0, end: 0, times: &times, chart: &chart };
         for first in 0..lexed.len() {
             if let Some((start, end)) = inverted_at(&ctx, words, first) {
                 let first_end = day(&ctx, words, first).map_or(first + 1, |(_, next)| next);
