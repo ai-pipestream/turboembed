@@ -395,12 +395,13 @@ grpcurl -plaintext -d '{"model_name": "potion-base-8M",
 
 For `AnalyzeDocumentProgressive`, `AnalyzeStream`, and Python client calls against that running server, follow [docs/grpc-quickstart.md](docs/grpc-quickstart.md).
 
-Without building: a release archive carries `libturbo`, `turbo-kserve`
-and the headers, and the same example and server run from it on a
-machine that has never built the tree. The example's source, the test
-bundle and the proto files are not in the archive;
-[setup/release-archive.md](docs/setup/release-archive.md) has the steps
-from unpacking to a first `ModelInfer` call and a first chunking call.
+To use the prebuilt library and server, follow the
+[Linux and macOS archive guide](docs/setup/release-archive.md) or the
+[Windows x86_64 ZIP guide](docs/release.md#what-the-windows-archive-holds).
+Both start with the checksum and cover the C example, `ModelInfer` and
+chunking. Get the example and test bundle from the matching source tree.
+The `grpcurl` examples use reflection and need no local proto files.
+To serve Potion without a Rust build, bring a prepared bundle.
 
 `scripts/setup/check.sh` reports what a machine is missing for each
 backend, and each backend script installs it with `--install`
