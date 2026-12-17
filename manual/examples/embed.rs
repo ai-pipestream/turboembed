@@ -114,6 +114,6 @@ pub fn numbers(answer: &ModelInferResponse, texts: usize) -> Result<(usize, Vec<
 pub fn cosine(a: &[f32], b: &[f32]) -> f32 {
     let dot: f32 = a.iter().zip(b).map(|(x, y)| x * y).sum();
     let length = |v: &[f32]| v.iter().map(|x| x * x).sum::<f32>().sqrt();
-    let lengths = length(a) * length(b);
-    if lengths == 0.0 { 0.0 } else { dot / lengths }
+    let (la, lb) = (length(a), length(b));
+    if la == 0.0 || lb == 0.0 { 0.0 } else { dot / (la * lb) }
 }
