@@ -58,7 +58,9 @@ impl Chunker {
         let cut: Vec<i32> = at[1..].iter().map(|&(e, _)| bounds.cost[e - 1]).collect();
         let sizes = |i: usize, j: usize| lengths.run(at[i].0, at[j].0);
         let terms = |i: usize, j: usize| term(at[i].0, at[j].0);
-        let solved = if trace.is_some() {
+        let solved = if cx.fill {
+            optimizer::fill(&cut, sizes, b, terms)
+        } else if trace.is_some() {
             optimizer::solve::<true>(&cut, sizes, b, terms)
         } else {
             optimizer::solve::<false>(&cut, sizes, b, terms)
@@ -85,7 +87,7 @@ impl Chunker {
             let row = Row { span: span(&r), level: 0, parent, cut, cost: saturate(s.cost), tokens: tokens(s.tokens)? };
             row.push(chunks, r, over_budget);
             if let Some(trace) = trace.as_deref_mut() {
-                trace.push(Some(solved.decisions[index]));
+                trace.push(solved.decisions.get(index).copied());
             }
         }
         Ok(())

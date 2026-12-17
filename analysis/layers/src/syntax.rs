@@ -18,6 +18,13 @@ fn check_tags(tagset: &TagSet, tags: &[Tag], prob: Option<&[f64]>) -> Result<(),
     Ok(())
 }
 
+/// The instance of the part-of-speech layers ([`PosTags`], and
+/// [`WordPosTags`](crate::WordPosTags) over the syntactic words) that
+/// holds a language's own tags, such as the Penn Treebank tags of English:
+/// the CoNLL-U `XPOS` column. The default instance holds the universal
+/// tags (`UPOS`), and nothing that reads it reads this one.
+pub const XPOS_INSTANCE: &str = "xpos";
+
 /// One tag per token.
 pub struct PosTags {
     pub tagset: Arc<TagSet>,
