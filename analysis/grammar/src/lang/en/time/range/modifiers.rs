@@ -91,6 +91,39 @@ pub(in crate::lang) fn b_within_unit_dur(v: &[Value], c: &Ctx<'_>) -> Option<Val
     emit(c, TimeValue::range(Range::Within { length: d }))
 }
 
+/// `point` moved by `d`, or `None` when the move has no start. A day,
+/// one already moved by whole days (`2 days ago`) included, moves from its
+/// 00:00 when `d` counts hours, minutes or seconds (`length_start`); a
+/// clock or `now` moves from itself. A calendar length moves `now` from
+/// today, as `1 month from now` does, so `1 month after now` is the day it
+/// lands on and not a month from then. A clock with no date moves only by
+/// clock units: `3 days after 5pm` names no day.
+pub(super) fn moved_point(point: Point, d: &Duration) -> Option<Point> {
+    let point = super::moved_day::landed(point);
+    let clock_length = d.parts().iter().any(|(unit, _)| unit.is_clock());
+    let start = match point.time {
+        TimeOfDay::None if point.date.is_day() && point.shift.parts().iter().all(|(unit, _)| !unit.is_clock()) => {
+            super::for_length::length_start(point, d)?
+        }
+        TimeOfDay::None if point.date != DateSpec::None && point.shift.is_zero() && !clock_length => point,
+        TimeOfDay::Clock(_) if point.date == DateSpec::None => {
+            if !point.shift.is_zero() || !d.parts().iter().all(|(unit, _)| unit.is_clock()) {
+                return None;
+            }
+            point
+        }
+        TimeOfDay::Now if point.date == DateSpec::None && point.shift.is_zero() && !clock_length => {
+            Point { date: crate::lang::en::time::compose::today(), time: TimeOfDay::None, ..point }
+        }
+        TimeOfDay::Clock(_) | TimeOfDay::Now => point,
+        TimeOfDay::None | TimeOfDay::Part(_) => return None,
+    };
+    // A move from a point not yet moved keeps its written units, zero
+    // ones too: `0 days before christmas` still says which way it moves.
+    let shift = if point.shift.is_zero() { *d } else { point.shift.then(d)? };
+    Some(Point { shift, ..start })
+}
+
 // Modifiers.
 
 fn relate(c: &Ctx<'_>, v: &Value, relation: Relation) -> Option<Value> {
@@ -434,7 +467,7 @@ fn is_part_word(word: &str) -> bool {
 
 /// Whether a part of the day starts right after the match (`morning`,
 /// `at night`, `in the evening`, `early morning`, `late in the afternoon`).
-fn part_of_day_follows(c: &Ctx<'_>) -> bool {
+pub(super) fn part_of_day_follows(c: &Ctx<'_>) -> bool {
     let Some(mut i) = c.after() else { return false };
     if matches!(c.word(i), "early" | "late" | "later") {
         i += 1;
