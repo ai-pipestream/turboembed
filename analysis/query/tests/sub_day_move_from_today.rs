@@ -233,13 +233,7 @@ fn other_days_and_windows_keep_their_start() {
                     ("from today to tomorrow".to_owned(), Range, at("2026-07-14T00:00"), at("2026-07-16T00:00")),
                 ],
             ),
-            (
-                "3 hours after tomorrow morning",
-                vec![
-                    ("3 hours".to_owned(), Eq, None, None),
-                    ("after tomorrow morning".to_owned(), Gte, at("2026-07-15T12:00"), None),
-                ],
-            ),
+            one("3 hours after tomorrow morning", Range, at("2026-07-15T11:00"), at("2026-07-15T12:00")),
             (
                 "hoy en 30 minutos",
                 vec![
