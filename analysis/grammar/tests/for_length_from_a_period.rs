@@ -153,3 +153,38 @@ fn a_short_decade_start_reads_as_the_decade_does_alone() {
         assert_eq!(mentions, [(text, kind, grain, timex.to_owned(), seconds(start), seconds(end))], "{text}",);
     }
 }
+
+/// An upper head before a clock length from the year to date compares the
+/// length, as before any other period, and the year to date keeps its
+/// words: `less than 2 hours starting the year to date` is the compared
+/// length and the year from January 1 to the reference day, as `less than
+/// 2 hours starting the month to date` is. The length from the year to
+/// date, which no resolver reads from a clock, does not take the phrase
+/// and leave nothing.
+#[test]
+fn an_upper_head_before_a_clock_length_from_the_year_to_date_keeps_the_year_to_date() {
+    let reference = DateTime::parse("2026-07-14T00:00");
+    let mut wrong = Vec::new();
+    for annotator in [TimeAnnotator::english(), TimeAnnotator::english_for_queries()] {
+        for head in ["less than", "no more than", "at most", "under"] {
+            for length in ["2 hours", "30 minutes", "36 hours"] {
+                for cue in ["starting", "starting from"] {
+                    let phrase = format!("{head} {length} {cue} the year to date");
+                    for text in [phrase.clone(), format!("Sales {phrase} were up.")] {
+                        let rows = annotator.find(&text, ViewId::SOURCE, reference);
+                        let got: Vec<(String, String)> = rows
+                            .spans
+                            .iter()
+                            .map(|(i, span)| (text[span.range()].to_owned(), rows.get(i).timex.to_string()))
+                            .collect();
+                        let year = (format!("{cue} the year to date"), "(2026-01-01,2026-07-14,P194D)".to_owned());
+                        if got.len() != 2 || !got[0].0.ends_with(length) || got[1] != year {
+                            wrong.push(format!("{text:?}: {got:?}"));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
