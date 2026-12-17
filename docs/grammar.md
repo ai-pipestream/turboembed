@@ -614,6 +614,17 @@ where they choose a reading:
   is 2026-08-14, as `1 month from now` is. `til` reads as `till`, and
   Spanish `menos de` before a refused fraction from a day already moved
   joins the refused phrase, as `less than` does.
+- A length starting from a week, weekend, month, quarter, half or year
+  starts on that period's first day, and a length in hours, minutes or
+  seconds at that day's 00:00. With today 2026-07-14, `2 weeks starting
+  next month` is 2026-08-01 to 2026-08-15 and `2 hours starting 2027` is
+  2027-01-01 00:00 to 02:00. A month with no year reads as its first
+  day written out does: `2 weeks starting march` is 2026-03-01 to 03-15,
+  in the reference's year, as `2 weeks starting march 1` is, and `30
+  minutes starting march` is 2027-03-01 00:00 to 00:30, the next March
+  1, as `30 minutes starting march 1` is. A season or fiscal year has no dates to start on,
+  so the rule is refused and `2 weeks starting FY2027` reads as `2 weeks`
+  and `starting FY2027`.
 - A fraction of a day or a week in `less than`, `no less than` or `more
   than N after` or `before <day>` is that many hours: `less than 1.5
   days after today` reads as `less than 36 hours after today`, `más de
@@ -630,8 +641,8 @@ where they choose a reading:
   months from tomorrow`, `1.5 years ago`, `1,5 meses después de hoy` and
   `1,5 maand na 2026-07-01` stay free text, with no bound read from the
   day and no month read from `ago`. A whole length (`3 months after
-  today`) and a clock length, which reads apart from the day (`36 hours
-  after today`), are unchanged. Only the length just before the
+  today`) and a clock length (`36 hours after today`) read as one
+  mention and are unchanged. Only the length just before the
   relation is refused, with the parts joined to it by `and`, `y` or
   `en` (`1 month and 1.5 years after today`): a length or a comparison
   written before it with no joining word is its own mention and keeps
