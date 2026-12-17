@@ -1,5 +1,7 @@
 use super::*;
 
+use turbo_unicode::category::{GeneralCategory, general_category};
+
 use crate::engine::Grammar;
 use crate::lang::en::unit::ENGLISH_UNITS;
 use crate::lang::en::{DOZEN, ENGLISH};
@@ -105,7 +107,7 @@ pub(super) fn b_major_hundredths(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
 }
 
 pub(super) fn is_currency_sign(c: char) -> bool {
-    turbo_unicode::category::general_category(c) == turbo_unicode::category::GeneralCategory::Sc
+    general_category(c) == GeneralCategory::Sc
 }
 
 /// `$5 per hour`, `20 euros a day`: a money amount as a rate.
