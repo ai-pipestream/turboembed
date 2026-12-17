@@ -7818,7 +7818,7 @@ async function run() {
   let source = "";
   const layers = /* @__PURE__ */ new Map();
   const t0 = performance.now();
-  let shown2 = false;
+  let shown3 = false;
   let failure3 = "";
   settle = null;
   say(note5, "Analyzing\u2026", "busy");
@@ -7882,8 +7882,8 @@ async function run() {
         );
         if (b.graph.length) graph = b.graph;
         layersBox.replaceChildren(layerRows(layers));
-        if (!shown2) settle = reveal(layersBox.closest(".results"));
-        shown2 = true;
+        if (!shown3) settle = reveal(layersBox.closest(".results"));
+        shown3 = true;
       } else if (e.case === "stepFailed") {
         const f = e.value;
         failure3 ||= f.failure?.message || f.stepId;
@@ -8211,8 +8211,8 @@ function enumName(e, n2) {
 }
 function list2(f, v, depth) {
   if (f.listKind === "message") {
-    const shown2 = v.slice(0, depth >= 2 ? 0 : 3).map((m) => `{${brief(f.message, m, depth + 1)}}`);
-    return `[${v.length}]${shown2.length ? ` ${shown2.join(" ")}${v.length > shown2.length ? " \u2026" : ""}` : ""}`;
+    const shown3 = v.slice(0, depth >= 2 ? 0 : 3).map((m) => `{${brief(f.message, m, depth + 1)}}`);
+    return `[${v.length}]${shown3.length ? ` ${shown3.join(" ")}${v.length > shown3.length ? " \u2026" : ""}` : ""}`;
   }
   const one2 = (x) => f.listKind === "enum" ? enumName(f.enum, x) : scalar(x);
   return `[${v.slice(0, LISTED).map(one2).join(", ")}${v.length > LISTED ? `, \u2026 ${v.length} in all` : ""}]`;
@@ -8553,7 +8553,7 @@ function cosine(a, b) {
     na += a[i] * a[i];
     nb += b[i] * b[i];
   }
-  return na && nb ? d / Math.sqrt(na * nb) : 0;
+  return na === 0 || nb === 0 ? 0 : d / Math.sqrt(na * nb);
 }
 function matrix(vectors) {
   return vectors.map((a) => vectors.map((b) => cosine(a, b)));
@@ -10014,19 +10014,19 @@ function catalogTable(entries, w) {
   });
   const none = el("p", { class: "muted", text: "No entry matches.", hidden: "" });
   function apply2() {
-    let shown2 = 0;
+    let shown3 = 0;
     entries.forEach((e, i) => {
       const on = matches(e, filterKind, filterText);
       rows2[i].hidden = !on;
-      if (on) shown2++;
+      if (on) shown3++;
     });
     for (const [k, chip] of chips) {
       chip.classList.toggle("on", k === filterKind);
       chip.setAttribute("aria-pressed", String(k === filterKind));
     }
-    count2.textContent = shown2 === entries.length ? `${entries.length} entries` : `${shown2} of ${entries.length} entries`;
-    list5.hidden = shown2 === 0;
-    none.hidden = shown2 !== 0;
+    count2.textContent = shown3 === entries.length ? `${entries.length} entries` : `${shown3} of ${entries.length} entries`;
+    list5.hidden = shown3 === 0;
+    none.hidden = shown3 !== 0;
   }
   box6.addEventListener("input", () => {
     filterText = box6.value;
@@ -12533,14 +12533,14 @@ function valueOf(f, message, depth = 0) {
   if (f.fieldKind === "list") {
     const items = v;
     if (!items.length) return "";
-    const shown2 = items.slice(0, SHOWN).map((x) => one(f, x, depth));
-    return `[${shown2.join(", ")}${items.length > SHOWN ? `, \u2026 ${items.length} in all` : ""}]`;
+    const shown3 = items.slice(0, SHOWN).map((x) => one(f, x, depth));
+    return `[${shown3.join(", ")}${items.length > SHOWN ? `, \u2026 ${items.length} in all` : ""}]`;
   }
   if (f.fieldKind === "map") {
     const entries = Object.entries(v);
     if (!entries.length) return "";
-    const shown2 = entries.slice(0, SHOWN).map(([k, x]) => `${k}: ${one(f, x, depth)}`);
-    return `{${shown2.join(", ")}${entries.length > SHOWN ? `, \u2026 ${entries.length} in all` : ""}}`;
+    const shown3 = entries.slice(0, SHOWN).map(([k, x]) => `${k}: ${one(f, x, depth)}`);
+    return `{${shown3.join(", ")}${entries.length > SHOWN ? `, \u2026 ${entries.length} in all` : ""}}`;
   }
   const unset2 = v === "" || v === 0 || v === false || v === 0n || v instanceof Uint8Array && !v.length;
   if (unset2 && !f.oneof && !f.proto.proto3Optional) return "";
@@ -12582,6 +12582,14 @@ function drawn(draw2) {
     return `The server answered, but this block could not draw it: ${e instanceof Error ? e.message : String(e)}`;
   }
 }
+function shown2(fill) {
+  try {
+    fill();
+    return "";
+  } catch (e) {
+    return `This block cannot show the call for these settings: ${e instanceof Error ? e.message : String(e)}`;
+  }
+}
 var open2 = /* @__PURE__ */ new Set();
 if (typeof addEventListener === "function") addEventListener("pagehide", () => open2.forEach((c) => c.abort()));
 function tripLine(ms) {
@@ -12611,7 +12619,10 @@ function mount(block, recipe2, page2) {
   const call = el("details", { class: "turbo-call" }, el("summary", { text: "Show the call" }));
   const body2 = el("div", {});
   call.append(body2);
-  const showCall = () => body2.replaceChildren(callPanel(recipe2.method, recipe2.request(settings(), context(never))));
+  const showCall = () => {
+    const why2 = shown2(() => body2.replaceChildren(callPanel(recipe2.method, recipe2.request(settings(), context(never)))));
+    if (why2) body2.replaceChildren(el("p", { text: why2 }));
+  };
   call.addEventListener("toggle", () => call.open && showCall());
   const lineKeys = [];
   const empty = () => lineKeys.some((k) => !settings().all(k).length);
