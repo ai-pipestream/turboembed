@@ -277,3 +277,14 @@ fn spanish_money_and_a_half_leaves_a_half_before_a_noun_it_heads() {
         assert_eq!(quantities(text), [("5 euros y medio".into(), 5.5, "EUR".into())], "{text}");
     }
 }
+
+#[test]
+fn spanish_money_and_a_half_not_across_a_web_address() {
+    for text in [
+        "5 euros https://example.com y medio",
+        "5 euros y https://example.com medio",
+        "5 euros www.example.com y medio",
+    ] {
+        assert_eq!(quantities(text), [("5 euros".into(), 5.0, "EUR".into())], "{text}");
+    }
+}
