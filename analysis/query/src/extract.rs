@@ -15,6 +15,7 @@ use crate::model::{
 };
 
 mod business_ranges;
+mod halved_money;
 mod refused_shifts;
 mod temporals;
 mod written_amounts;
@@ -197,6 +198,7 @@ fn extract_money(doc: &Document, existing: &[QueryFilter]) -> Vec<QueryFilter> {
             }
         }
     }
+    halved_money::read_halved_money(doc, existing, &mut candidates);
     select_non_overlapping(candidates)
 }
 

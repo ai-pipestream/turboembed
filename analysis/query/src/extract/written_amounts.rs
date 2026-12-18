@@ -8,7 +8,8 @@
 //! mes y medio`, `een maand en een half`.
 //!
 //! A quantity whose unit has a half after it is refused: `3 meter` is not
-//! the amount of `3 meter en een half`.
+//! the amount of `3 meter en een half`. Money reads the half as half of
+//! its unit, in `halved_money`: `5 dollars and a half` is 5.5 dollars.
 //!
 //! A time or quantity filter that starts inside such an amount reads only its
 //! last part as the length: `2 months ago` in `1 1/2 months ago`, `3/2
@@ -42,7 +43,7 @@ fn is_number(word: &str) -> bool {
     word.bytes().any(|b| b.is_ascii_digit()) && word.bytes().all(|b| b.is_ascii_digit() || b == b'.' || b == b',')
 }
 
-fn is_whole(word: &str) -> bool {
+pub(super) fn is_whole(word: &str) -> bool {
     !word.is_empty() && word.bytes().all(|b| b.is_ascii_digit())
 }
 
@@ -124,7 +125,7 @@ fn a_fraction_symbol_before_a_paragraph_break_is_no_amount() {
 }
 
 /// Whitespace, at least one character, with no paragraph break.
-fn is_space(gap: &str) -> bool {
+pub(super) fn is_space(gap: &str) -> bool {
     !gap.is_empty() && joins_words(gap)
 }
 
@@ -210,37 +211,66 @@ pub(super) fn amount_before(src: &str, toks: &[Span], unit: usize) -> Option<Amo
     Some(Amount { start: toks[first].start, first, fraction: false, halves: false })
 }
 
-/// A written cardinal or article that counts a unit: `one`, `a`, `dos`,
-/// `una`, `een`.
+/// A written cardinal or article that counts a unit: `one`, `a`, `twenty`,
+/// `hundred`, `dos`, `doscientos`, `una`, `een`, `twintig`.
 #[rustfmt::skip]
-fn is_number_word(lower: &str) -> bool {
-    crate::lang_model::is_es_number_word(lower)
+pub(super) fn is_number_word(lower: &str) -> bool {
+    let base = lower.rsplit('-').next().unwrap_or(lower);
+    crate::lang_model::is_es_number_word(base)
         || matches!(
-            lower,
-            "a" | "an" | "one" | "two" | "three" | "four" | "five" | "six" | "seven" | "eight" | "nine" | "ten"
-                | "eleven" | "twelve" | "thirteen" | "fourteen" | "fifteen" | "sixteen" | "seventeen" | "eighteen"
-                | "nineteen" | "twenty" | "thirty" | "forty" | "fifty" | "sixty" | "seventy" | "eighty" | "ninety"
-                | "hundred" | "thousand" | "million" | "billion"
-                | "un" | "una" | "een" | "één" | "twee" | "drie" | "vier" | "vijf" | "zes" | "zeven" | "acht"
-                | "negen" | "tien"
+            base,
+            "zero" | "a" | "an" | "one" | "two" | "three" | "four" | "five" | "six" | "seven" | "eight" | "nine"
+                | "ten" | "eleven" | "twelve" | "thirteen" | "fourteen" | "fifteen" | "sixteen" | "seventeen"
+                | "eighteen" | "nineteen" | "twenty" | "thirty" | "forty" | "fifty" | "sixty" | "seventy"
+                | "eighty" | "ninety" | "hundred" | "thousand" | "million" | "billion"
+                | "un" | "una" | "doscientos" | "doscientas" | "trescientos" | "trescientas" | "cuatrocientos"
+                | "cuatrocientas" | "quinientos" | "quinientas" | "seiscientos" | "seiscientas" | "setecientos"
+                | "setecientas" | "ochocientos" | "ochocientas" | "novecientos" | "novecientas"
+                | "nul" | "een" | "één" | "twee" | "drie" | "vier" | "vijf" | "zes" | "zeven" | "acht"
+                | "negen" | "tien" | "elf" | "twaalf" | "dertien" | "veertien" | "vijftien" | "zestien"
+                | "zeventien" | "achttien" | "negentien" | "twintig" | "dertig" | "veertig" | "vijftig"
+                | "zestig" | "zeventig" | "tachtig" | "negentig" | "honderd"
         )
+        || is_nl_compound_cardinal(base)
+}
+
+/// Dutch compound cardinals written as one word (`vijfentwintig`,
+/// `tweehonderd`), excluding scale compounds like `duizend` or `miljoen`.
+#[rustfmt::skip]
+fn is_nl_compound_cardinal(lower: &str) -> bool {
+    const SUFFIXES: &[&str] = &[
+        "twintig", "dertig", "veertig", "vijftig", "zestig", "zeventig", "tachtig", "negentig", "honderd",
+    ];
+    SUFFIXES.iter().any(|s| lower.len() > s.len() && lower.ends_with(s))
 }
 
 /// The joining word of a half when the words that end at word `last` are
 /// `and a half`, `and half`, `y medio`, `y media`, `en een half` or `en
-/// half`, with no paragraph break among them.
-fn link_before_half(src: &str, toks: &[Span], last: usize) -> Option<usize> {
-    let gap = |a: usize, b: usize| &src[toks[a].end as usize..toks[b].start as usize];
-    let is = |k: usize, f: fn(&str) -> bool| with_lowercase(&src[toks[k].range()], f);
-    let back = |k: usize, f: fn(&str) -> bool| k.checked_sub(1).filter(|&w| is(w, f) && is_space(gap(w, k)));
-    // One line break after the half reads as a space: `half\na liter`
-    // starts a count as `half a liter` does. A paragraph break does not.
+/// half`, with no paragraph break among them, and the half starts no
+/// count ([`half_starts_count_at`]).
+pub(super) fn link_before_half(src: &str, toks: &[Span], last: usize) -> Option<usize> {
+    if half_starts_count_at(src, toks, last) {
+        return None;
+    }
+    half_link(src, toks, last)
+}
+
+/// Whether the half at word `last` starts a count of its own: `half a
+/// liter`, `half a dozen`, `half a million`, `medio millón`. One line
+/// break after the half reads as a space: `half\na liter` starts a count
+/// as `half a liter` does. A paragraph break does not.
+pub(super) fn half_starts_count_at(src: &str, toks: &[Span], last: usize) -> bool {
     let rest = &src[toks[last].end as usize..];
     let run = rest.len() - rest.trim_start().len();
     let rest = if is_space(&rest[..run]) { &rest[run..] } else { rest };
-    if turbo_grammar::lang::half_starts_count(&src[toks[last].range()], rest) {
-        return None;
-    }
+    turbo_grammar::lang::half_starts_count(&src[toks[last].range()], rest)
+}
+
+/// The joining word of the half at word `last`, whatever follows it.
+pub(super) fn half_link(src: &str, toks: &[Span], last: usize) -> Option<usize> {
+    let gap = |a: usize, b: usize| &src[toks[a].end as usize..toks[b].start as usize];
+    let is = |k: usize, f: fn(&str) -> bool| with_lowercase(&src[toks[k].range()], f);
+    let back = |k: usize, f: fn(&str) -> bool| k.checked_sub(1).filter(|&w| is(w, f) && is_space(gap(w, k)));
     if is(last, |w| matches!(w, "medio" | "media")) {
         back(last, |w| w == "y")
     } else if is(last, |w| w == "half") {
@@ -276,41 +306,57 @@ pub(super) fn halved_amount(src: &str, toks: &[Span], unit: usize) -> Amount {
     Amount { start: toks[first].start, first, fraction: true, halves }
 }
 
+/// The half after byte offset `after_end` whose joining word is word
+/// `link`, with no paragraph break among them: `and a half`, `and half`,
+/// `y medio`, `y media`, `en een half`, `en half`. The offset is the end
+/// of an amount, which can be a sign and no word: `50%`, `50€`.
+pub(super) fn half_after_span(src: &str, toks: &[Span], after_end: u32, link: usize) -> Option<usize> {
+    let first = toks.get(link)?;
+    if !is_space(&src[after_end as usize..first.start as usize]) {
+        return None;
+    }
+    (link + 1..toks.len().min(link + 3)).find(|&k| link_before_half(src, toks, k) == Some(link))
+}
+
+/// Whether the word after the half at word `half` is the half's own
+/// unit: a length of time, a percent word, or a unit word of the language
+/// of the joining word `link`. The `of` and `in` of `2 cups and a half
+/// of flour` and `3 meters and a half in length` are no such words.
+pub(super) fn unit_follows_half(src: &str, toks: &[Span], link: usize, half: usize) -> bool {
+    toks.get(half + 1).is_some_and(|next| {
+        let word = &src[next.range()];
+        is_space(&src[toks[half].end as usize..next.start as usize])
+            && (with_lowercase(word, |w| super::refused_shifts::is_unit(w) || is_percent_word(w))
+                || turbo_grammar::lang::half_opens_unit(&src[toks[link].range()], word))
+    })
+}
+
+fn is_percent_word(lower: &str) -> bool {
+    matches!(lower, "percent" | "percents" | "percentage" | "percentages" | "procent" | "procenten")
+}
+
 /// Drops the quantities with a half after them and no paragraph break
 /// between (`3 meter en een half`, `2 miles and a half`, `3 km y medio`,
 /// `50% and a half`, `een maand en een half na vandaag`): such a quantity
 /// reads only its whole unit, so it is refused and stays free text. The
-/// half closes the quantity only when it is no other unit's: in `3 meter
-/// and a half liter`, `3 km y medio litro` and `3 meters and a half
-/// square meter` the half is the next unit's, so the quantity before it
-/// stays.
+/// half closes the quantity only when it is no other unit's: the grammar
+/// read it in a quantity of its own (`3 meters and a half square meter`),
+/// or its unit follows it (`3 meter and a half liter`, `3 km y medio
+/// litro`). Then the quantity before it stays.
 pub(super) fn drop_halved_quantities(doc: &Document, quantities: &mut Vec<QueryFilter>) {
     if quantities.is_empty() {
         return;
     }
     let src = doc.source();
     let toks = source_word_spans(doc);
-    // The half is another unit's when the grammar read it in a quantity
-    // of its own, or a length of time or a unit word of the joining
-    // word's language follows it: not the `of` or `in` of `2 cups and a
-    // half of flour` and `3 meters and a half in length`.
-    let opens_unit = |link: usize, half: usize| {
-        quantities.iter().any(|q| q.span.start <= toks[half].start && toks[half].end <= q.span.end)
-            || toks.get(half + 1).is_some_and(|next| {
-                is_space(&src[toks[half].end as usize..next.start as usize])
-                    && (with_lowercase(&src[next.range()], super::refused_shifts::is_unit)
-                        || turbo_grammar::lang::half_opens_unit(&src[toks[link].range()], &src[next.range()]))
-            })
-    };
+    let read_apart =
+        |half: usize| quantities.iter().any(|q| q.span.start <= toks[half].start && toks[half].end <= q.span.end);
     let halved: Vec<Span> = quantities
         .iter()
         .filter(|q| {
-            // The joining word follows the quantity's end, which can be
-            // a sign and no word: `50%`.
             let link = toks.partition_point(|t| t.start < q.span.end);
-            let joined = toks.get(link).is_some_and(|t| is_space(&src[q.span.end as usize..t.start as usize]));
-            let half = (link + 1..toks.len().min(link + 3)).find(|&k| link_before_half(src, &toks, k) == Some(link));
-            joined && half.is_some_and(|half| !opens_unit(link, half))
+            half_after_span(src, &toks, q.span.end, link)
+                .is_some_and(|half| !read_apart(half) && !unit_follows_half(src, &toks, link, half))
         })
         .map(|q| q.span)
         .collect();

@@ -745,6 +745,24 @@ where they choose a reading:
   a length of time or a unit word of the joining word's language follows
   it (`3 km y medio litro`). The `of` and `in` of `2 cups and a half of
   flour` and `3 meters and a half in length` are no such words.
+  Money with a half after its unit or its amount and no paragraph break
+  between them (`5 dollars and a half`, `5 euros y medio`, `3 euro en
+  een half`, `€3 and a half`, `3 dollars` and `and a half` on two lines)
+  reads the half as half of its unit, as the decimal (5.5
+  dollars) does. A half after an amount that is no whole count of the
+  unit right before it (`3.5 dollars and a half`, `5 million dollars and
+  a half`) or after a rate is refused, and the phrase stays free text. A
+  half that is another unit's leaves the money as it is: a unit word, a
+  percent of two words (`per cent`, `por ciento`, `por cien` at the end)
+  or a currency or percent sign follows it (`5 dollars and a half
+  liter`, `5 dollars and a half €`, `$5 and a half percent`, `5 euros y
+  medio por ciento`), or it starts a count of its own (`$5 and a half
+  dozen eggs`, `$5 and half a liter`), also when the amount took the
+  half in. A sign or a code that opens the next amount is that amount's,
+  spaced or not (`5 dollars and a half $3`, `$5 and a half $ 3`, `3 euro
+  en een half EUR 3`), and a sign that opens none is the half's (`5
+  dollars and a half %50`). `por cien` before more words is for a
+  hundred of them (`5 euros y medio por cien euros` is 5.5 euros).
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a
