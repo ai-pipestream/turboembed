@@ -158,3 +158,101 @@ fn a_long_fraction_of_days_moves_by_its_exact_length() {
         ("within 30.01 days", Range, Some("2026-07-14T00:00"), Some("2026-08-13T00:14:24")),
     ]);
 }
+
+/// A weekday next to a fraction of days is its own filter, as it is next
+/// to `36 hours` and in Spanish: the weekday is picked in the week of a
+/// day moved by whole days, and a fraction moves by hours. A whole-day
+/// move keeps the weekday in its week.
+#[test]
+fn a_weekday_is_not_folded_into_a_fraction_of_days() {
+    use QueryComparisonOp::Range;
+    type Filter<'a> = (&'a str, (QueryComparisonOp, &'a str, &'a str));
+    let sunday = (Range, "2026-07-19T00:00", "2026-07-20T00:00");
+    let noon = (Range, "2026-07-15T12:00", "2026-07-15T13:00");
+    let want: [(&str, &[Filter]); 4] = [
+        ("Sunday 1.5 days after today", &[("Sunday", sunday), ("1.5 days after today", noon)]),
+        ("1.5 days after today on Sunday", &[("1.5 days after today", noon), ("on Sunday", sunday)]),
+        ("domingo 1,5 días después de hoy", &[("domingo", sunday), ("1,5 días después de hoy", noon)]),
+        (
+            "Sunday 2 days after today",
+            &[("Sunday 2 days after today", (Range, "2026-07-12T00:00", "2026-07-13T00:00"))],
+        ),
+    ];
+    let mut failures = Vec::new();
+    for language in ["en", "es"] {
+        let analyzer = analyzer(language);
+        for (query, filters) in &want {
+            let want: Vec<Row> = filters
+                .iter()
+                .map(|&(surface, (op, start, end))| (surface.to_owned(), op, Some(local(start)), Some(local(end))))
+                .collect();
+            let got = rows(&analyzer, query);
+            if got != (want.clone(), String::new()) {
+                failures.push(format!("{language} {query:?}:\n   got {got:?}\n  want {want:?}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A mixed day-and-clock window keeps the reference instant, matching
+/// its whole-day-and-hours spelling, while a pure day fraction stays
+/// anchored on midnight.
+#[test]
+fn a_mixed_day_and_clock_window_keeps_the_reference_instant() {
+    use QueryComparisonOp::Range;
+    let reference = DateTime::parse("2026-07-14T09:30").unwrap();
+    let mut failures = Vec::new();
+    for (language, cases) in [
+        (
+            "en",
+            &[
+                ("next 1 day and 15 hours", "2026-07-14T09:30", "2026-07-16T00:30"),
+                ("next 1.5 days and 3 hours", "2026-07-14T09:30", "2026-07-16T00:30"),
+                ("within 1 day and 15 hours", "2026-07-14T09:30", "2026-07-16T00:30"),
+                ("within 1.5 days and 3 hours", "2026-07-14T09:30", "2026-07-16T00:30"),
+                ("last 1 day and 15 hours", "2026-07-12T18:30", "2026-07-14T09:30"),
+                ("last 1.5 days and 3 hours", "2026-07-12T18:30", "2026-07-14T09:30"),
+                ("next 1.5 days", "2026-07-15T00:00", "2026-07-16T12:00"),
+                ("within 1.5 days", "2026-07-14T00:00", "2026-07-15T12:00"),
+                ("last 1.5 days", "2026-07-12T12:00", "2026-07-14T00:00"),
+            ][..],
+        ),
+        (
+            "es",
+            &[
+                ("próximos 1 día y 15 horas", "2026-07-14T09:30", "2026-07-16T00:30"),
+                ("próximos 1,5 días y 3 horas", "2026-07-14T09:30", "2026-07-16T00:30"),
+                ("dentro de 1 día y 15 horas", "2026-07-14T09:30", "2026-07-16T00:30"),
+                ("dentro de 1,5 días y 3 horas", "2026-07-14T09:30", "2026-07-16T00:30"),
+                ("últimos 1 día y 15 horas", "2026-07-12T18:30", "2026-07-14T09:30"),
+                ("últimos 1,5 días y 3 horas", "2026-07-12T18:30", "2026-07-14T09:30"),
+            ][..],
+        ),
+        (
+            "nl",
+            &[
+                ("komende 1 dag en 15 uur", "2026-07-14T09:30", "2026-07-16T00:30"),
+                ("komende 1,5 dag en 3 uur", "2026-07-14T09:30", "2026-07-16T00:30"),
+                ("binnen 1 dag en 15 uur", "2026-07-14T09:30", "2026-07-16T00:30"),
+                ("binnen 1,5 dag en 3 uur", "2026-07-14T09:30", "2026-07-16T00:30"),
+                ("laatste 1 dag en 15 uur", "2026-07-12T18:30", "2026-07-14T09:30"),
+                ("laatste 1,5 dag en 3 uur", "2026-07-12T18:30", "2026-07-14T09:30"),
+            ][..],
+        ),
+    ] {
+        let analyzer = OnePassQueryAnalyzer::builder()
+            .with_default_language(language)
+            .with_reference_datetime(reference)
+            .build()
+            .unwrap();
+        for &(query, start, end) in cases {
+            let row = (query.to_owned(), Range, Some(local(start)), Some(local(end)));
+            let got = rows(&analyzer, query);
+            if got != (vec![row.clone()], String::new()) {
+                failures.push(format!("{language} {query:?}:\n   got {got:?}\n  want [{row:?}]"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}

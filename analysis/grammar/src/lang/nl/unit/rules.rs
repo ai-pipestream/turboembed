@@ -101,7 +101,7 @@ fn hundredths(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
         }
     } else if ctx.after().is_some_and(|i| {
         DUTCH_UNITS.lexicon().lookup(ctx.word(i)).iter().any(|e| matches!(e.dim, RAW | CODE | TIME | SCALE))
-            || matches!(ctx.word(i), "keer" | "personen")
+            || matches!(ctx.word(i), "keer" | "personen" | "half" | "halve")
     }) {
         return None;
     }
@@ -161,6 +161,12 @@ pub(super) const RULES: &[Rule] = &[
         hundredths,
     ),
     r("nl_unit_money_bare", QTY, &[node_if(QTY, whole_money), opt_word("en"), node(NUM)], hundredths),
+    r(
+        "nl_unit_money_half",
+        QTY,
+        &[node_if(QTY, unit_pack::whole_money), word("en"), opt_word("een"), word("half")],
+        |v, ctx| unit_pack::money_and_half(v, ctx, "en", DUTCH_UNITS.lexicon()),
+    ),
     r("nl_unit_money_rate", QTY, &[node(QTY), word("per"), node(TIME)], money_rate::<Words>),
     r("nl_unit_money_rate_slash", QTY, &[node(QTY), word("/"), node(TIME)], money_rate::<Words>),
 ];

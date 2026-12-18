@@ -6,6 +6,7 @@ pub(in crate::lang) fn unit_grain(v: &Value) -> Option<TimeGrain> {
     Some(match (u & 255, u >> 8) {
         (0, 1) => TimeGrain::Year,
         (0, 10) => TimeGrain::Decade,
+        (0, 100) => TimeGrain::Century,
         (1, 1) => TimeGrain::Month,
         (1, 3) => TimeGrain::Quarter,
         (2, 1) => TimeGrain::Week,

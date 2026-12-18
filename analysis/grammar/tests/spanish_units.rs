@@ -175,3 +175,129 @@ fn spanish_pipeline_preserves_money_rate_denominators_and_unicode_offsets() {
         }
     }
 }
+
+#[test]
+fn spanish_half_led_counts_are_no_hundredths() {
+    assert_eq!(quantities("5 euros y 6"), [("5 euros y 6".into(), 5.06, "EUR".into())]);
+    assert_eq!(quantities("5 euros y seis"), [("5 euros y seis".into(), 5.06, "EUR".into())]);
+    assert_eq!(quantities("5 euros y media docena"), [("5 euros".into(), 5.0, "EUR".into())]);
+    assert_eq!(quantities("5 euros y media docena de huevos"), [("5 euros".into(), 5.0, "EUR".into())]);
+    assert_eq!(quantities("5 euros y medio"), [("5 euros y medio".into(), 5.5, "EUR".into())]);
+}
+
+#[test]
+fn spanish_halved_libras_keep_mass_disambiguation_and_o_does_not_drop_half() {
+    assert_eq!(quantities("5 libras y media de harina"), [("5 libras".into(), 5.0, "lb".into())]);
+    assert_eq!(quantities("5 libras y media"), [("5 libras".into(), 5.0, "lb".into())]);
+    assert_eq!(quantities("precio 5 libras y media"), [("5 libras y media".into(), 5.5, "pound".into())]);
+    assert_eq!(
+        quantities("5 euros y medio o 6 euros"),
+        [("5 euros y medio".into(), 5.5, "EUR".into()), ("6 euros".into(), 6.0, "EUR".into())]
+    );
+    assert_eq!(quantities("5 euros y medio o más"), [("5 euros y medio".into(), 5.5, "EUR".into())]);
+    assert_eq!(quantities("5 euros y medio son suficientes"), [("5 euros y medio".into(), 5.5, "EUR".into())]);
+}
+
+#[test]
+fn spanish_money_and_a_half_leaves_a_half_percent() {
+    assert_eq!(quantities("5 euros y medio"), [("5 euros y medio".into(), 5.5, "EUR".into())]);
+    for text in ["5 euros y medio por ciento", "5 euros y medio por cien", "5 euros y medio %"] {
+        assert_eq!(quantities(text), [("5 euros".into(), 5.0, "EUR".into())], "{text}");
+    }
+    // `por cien` before a unit counts that unit, a price per hundred
+    // grams, so the half is the money's.
+    assert_eq!(
+        quantities("5 euros y medio por cien gramos"),
+        [("5 euros y medio".into(), 5.5, "EUR".into()), ("cien gramos".into(), 100.0, "g".into())]
+    );
+    // So does a currency, percent or per mille sign after `por cien` in
+    // one paragraph; past a paragraph break `por cien` is a percent.
+    for (text, want) in [
+        ("5 euros y medio por cien \u{20ac}", 5.5),
+        ("5 euros y medio por cien\u{20ac}", 5.5),
+        ("5 euros y medio por cien $", 5.5),
+        ("5 euros y medio por cien %", 5.5),
+        ("5 euros y medio por cien \u{2030}", 5.5),
+        ("5 euros y medio por cien\n\n\u{20ac}", 5.0),
+    ] {
+        let got = quantities(text);
+        assert_eq!(got.first().map(|g| (g.1, g.2.as_str())), Some((want, "EUR")), "{text}: {got:?}");
+    }
+}
+
+#[test]
+fn spanish_money_and_a_half_leaves_a_half_after_a_dash() {
+    for text in
+        ["5 euros y medio-litro", "5 euros y medio - kilo", "5 euros y medio\u{2014}hora", "5 euros y medio\n-kilo"]
+    {
+        let got = quantities(text);
+        assert_eq!(got.first(), Some(&("5 euros".into(), 5.0, "EUR".into())), "{text}: {got:?}");
+    }
+    // A dash past a paragraph break, or with no word after it, is not the
+    // half's.
+    for text in
+        ["5 euros y medio\n\n- kilo", "5 euros y medio -\n\nkilo", "5 euros y medio -- gracias", "5 euros y medio-"]
+    {
+        let got = quantities(text);
+        assert_eq!(got.first(), Some(&("5 euros y medio".into(), 5.5, "EUR".into())), "{text}: {got:?}");
+    }
+}
+
+#[test]
+fn spanish_money_and_a_half_leaves_a_half_before_a_sign() {
+    for (text, half) in [
+        ("5 euros y medio $", ("medio $", "dollar")),
+        ("5 euros y medio£", ("medio£", "pound")),
+        ("50 € y medio $", ("medio $", "dollar")),
+        // A spaced digit after the sign is no amount of the sign.
+        ("5 euros y medio $ 3", ("medio $", "dollar")),
+    ] {
+        let money = if text.starts_with("50") { ("50 €", 50.0) } else { ("5 euros", 5.0) };
+        let want = [(money.0.into(), money.1, "EUR".into()), (half.0.into(), 0.5, half.1.into())];
+        assert_eq!(quantities(text), want, "{text}");
+    }
+    assert_eq!(quantities("5 euros y medio \u{2030}"), [("5 euros".into(), 5.0, "EUR".into())]);
+    // A digit glued to the sign starts the next amount, and a sign past a
+    // paragraph break is not the half's.
+    assert_eq!(
+        quantities("5 euros y medio $3"),
+        [("5 euros y medio".into(), 5.5, "EUR".into()), ("$3".into(), 3.0, "dollar".into())]
+    );
+    assert_eq!(quantities("5 euros y medio\n\n$"), [("5 euros y medio".into(), 5.5, "EUR".into())]);
+}
+
+#[test]
+fn spanish_money_and_a_half_leaves_a_half_before_a_noun_it_heads() {
+    for (text, money) in [
+        ("5 euros y medio ambiente", ("5 euros", 5.0)),
+        ("cinco euros y medio ambiente", ("cinco euros", 5.0)),
+        ("5 euros y medio Ambiente laboral", ("5 euros", 5.0)),
+        ("5 euros y medio\nambiente", ("5 euros", 5.0)),
+        ("80 euros y media pensión", ("80 euros", 80.0)),
+        ("80 euros y media PENSION", ("80 euros", 80.0)),
+        ("5 euros y medio plazo", ("5 euros", 5.0)),
+    ] {
+        assert_eq!(quantities(text), [(money.0.into(), money.1, "EUR".into())], "{text}");
+    }
+    // Past a comma or a paragraph break, before a word it heads no phrase
+    // with, or before a plural the half stays the money's.
+    for text in [
+        "5 euros y medio, ambiente",
+        "5 euros y medio\n\nambiente",
+        "5 euros y medio de propina",
+        "5 euros y medio ambientes",
+    ] {
+        assert_eq!(quantities(text), [("5 euros y medio".into(), 5.5, "EUR".into())], "{text}");
+    }
+}
+
+#[test]
+fn spanish_money_and_a_half_not_across_a_web_address() {
+    for text in [
+        "5 euros https://example.com y medio",
+        "5 euros y https://example.com medio",
+        "5 euros www.example.com y medio",
+    ] {
+        assert_eq!(quantities(text), [("5 euros".into(), 5.0, "EUR".into())], "{text}");
+    }
+}
