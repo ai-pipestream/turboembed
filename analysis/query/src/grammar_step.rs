@@ -44,7 +44,7 @@ static WORDS: [LazyLock<QuantityWords>; 5] = [
 /// unit word reads in any case (`3 METER`) and in the profile language's
 /// own words (`tres metros`, `drie meter`). Numbers, ordinals and money
 /// are chosen only when the query has a grammar trigger
-/// ([`crate::model::has_grammar_trigger`]); without one, money stays with
+/// (`crate::model::has_grammar_trigger`); without one, money stays with
 /// `turbo-numeric`'s money extractor in the cursor step, and a span the
 /// grammar reads as money holds no quantity.
 pub struct QueryGrammarAnnotator {
