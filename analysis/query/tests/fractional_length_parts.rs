@@ -143,7 +143,7 @@ fn a_fraction_that_would_leave_its_head_in_free_text_reads_nothing() {
 
 #[test]
 fn a_fraction_joined_to_another_length_reads_nothing() {
-    no_filter(&["a day and a half week ago"]);
+    no_filter(&["a day and a half week ago", "2 days and 1.5 days after today"]);
     // `2 hours` reads as a length or a quantity, as on main.
     no_date(&["2 hours and 1.5 days ago"]);
     // `medio día` alone is noon, so the second one may still read as a
@@ -193,6 +193,57 @@ fn a_fraction_before_other_words_still_moves() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+type Bounds = (Option<i64>, Option<i64>);
+
+/// Each query where `surface` does not read as a range with `bounds`,
+/// in any of `profiles`.
+fn missing(profiles: &[&str], want: &[(&str, &str, Bounds)]) -> Vec<String> {
+    let mut failures = Vec::new();
+    for &language in profiles {
+        let analyzer = analyzer(language);
+        for &(query, surface, (start, end)) in want {
+            let got = rows(&analyzer, query);
+            if !got.0.contains(&(surface.to_owned(), QueryComparisonOp::Range, start, end)) {
+                failures.push(format!("{language} {query:?}: got {got:?}"));
+            }
+        }
+    }
+    failures
+}
+
+/// grok's rows on #4005: after another time phrase (`tomorrow and`,
+/// `mañana y`, `morgen en`) a joining word lists two phrases, and the
+/// fraction after it moves as it does alone. After a length, a count or
+/// no time at all it may start a sum, which reads nothing.
+#[test]
+fn a_fraction_listed_after_another_time_phrase_still_moves() {
+    let after_today = (Some(local("2026-07-15T12:00")), Some(local("2026-07-15T13:00")));
+    let ago = (Some(local("2026-07-12T12:00")), Some(local("2026-07-12T13:00")));
+    let mut failures = missing(
+        &PROFILES,
+        &[
+            ("tomorrow and 1.5 days after today", "1.5 days after today", after_today),
+            ("tomorrow AND 1.5 days after today", "1.5 days after today", after_today),
+            ("Monday and 1.5 days ago", "1.5 days ago", ago),
+            ("2 days ago and 1.5 days ago", "1.5 days ago", ago),
+            ("mañana y 1,5 días después de hoy", "1,5 días después de hoy", after_today),
+        ],
+    );
+    failures.extend(missing(&["nl"], &[("morgen en 1,5 dag na vandaag", "1,5 dag na vandaag", after_today)]));
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    no_filter(&["2 and 1.5 days ago", "two and 1.5 days ago", "and 1.5 days ago"]);
+    // The window reads, and the length it ends in starts a sum.
+    for language in PROFILES {
+        let analyzer = analyzer(language);
+        for (query, window) in
+            [("next 2 days and 1.5 weeks ago", "next 2 days"), ("in 2 days and 1.5 days ago", "in 2 days")]
+        {
+            let got = rows(&analyzer, query);
+            assert!(got.0.len() == 1 && got.0[0].0 == window, "{language} {query:?}: got {got:?}");
+        }
+    }
 }
 
 /// muse's rows on #4005: a strict upper head (`under`, `below`, `fewer

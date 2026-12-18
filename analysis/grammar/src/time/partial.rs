@@ -12,12 +12,15 @@ use crate::engine::{Ctx, Parser};
 use crate::time::TimeValue;
 use crate::time::duration::{Duration, MILLI, Unit};
 use crate::time::spec::Range;
+use crate::value::Value;
 
 /// Whether `value`, the reading of chart node `node` over `text`, moves
 /// or spans by a fraction of a day or a week and reads only part of its
 /// phrase: a joining word (`and`, `y`, `en`) before the length that
-/// opens the node, a comparison head before the node, or a joining word
-/// and another length after the length that closes it.
+/// opens the node, unless it lists the node after another time phrase
+/// (`tomorrow and 1.5 days after today`), a comparison head before the
+/// node, or a joining word and another length after the length that
+/// closes it.
 pub(crate) fn reads_part(parser: &Parser, text: &str, node: u32, value: &TimeValue) -> bool {
     let (lexed, chart) = (parser.lexed(), parser.chart());
     let Some(n) = chart.nodes.get(node as usize) else { return false };
@@ -34,8 +37,28 @@ pub(crate) fn reads_part(parser: &Parser, text: &str, node: u32, value: &TimeVal
     let length_at = |i: usize| {
         chart.starting_at(i).any(|(_, n)| matches!(parser.times().get(&n.value), Some(TimeValue::Duration { .. })))
     };
+    // Whether a time phrase that is no length ends just before lexeme
+    // `i`. After a length, a count or no time at all the join may start a
+    // sum (`a day and a half week ago`, `next 2 days and 1.5 weeks ago`,
+    // `two and 1.5 days ago`, `and a half weeks ago`).
+    let lists = |i: usize| {
+        let ending: Vec<_> = chart.nodes.iter().filter(|n| n.end as usize == i).collect();
+        let (mut phrase, mut length) = (false, false);
+        for n in &ending {
+            match parser.times().get(&n.value) {
+                Some(TimeValue::Duration { .. }) => length = true,
+                // A count (`2`, `two`) may read as a time too, and as a
+                // number over the same words.
+                Some(_) => phrase |= !ending.iter().any(|m| m.start == n.start && matches!(m.value, Value::Num(_))),
+                None => {}
+            }
+        }
+        phrase && !length
+    };
     let c = Ctx { text, lexed, start, end, times: parser.times(), chart };
-    opens && start.checked_sub(1).is_some_and(joins) || headed(&c) || closes && joins(end) && length_at(end + 1)
+    opens && start.checked_sub(1).is_some_and(|i| joins(i) && !lists(i))
+        || headed(&c)
+        || closes && joins(end) && length_at(end + 1)
 }
 
 /// Whether a comparison head stands just before the node: one the
