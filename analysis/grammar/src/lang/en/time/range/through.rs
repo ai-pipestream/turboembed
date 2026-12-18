@@ -16,6 +16,9 @@ const AT: &[&str] = &["at", "om", "rond"];
 const AFTER: &[&str] = &["after", "before", "by", "na", "voor"];
 /// The apostrophes of Dutch `'s middags`.
 const APOSTROPHES: &[&str] = &["'", "\u{2018}", "\u{2019}"];
+/// The words that count a day from a date after a length: `2 weeks from
+/// today`, `a day after tomorrow`, `2 dagen voor vrijdag`.
+const FROM: &[&str] = &["after", "before", "from", "na", "voor", "vanaf"];
 /// `of`, `van`: the words that put a month or a day after a period.
 const OF: &[&str] = &["of", "van"];
 /// The grains whose unit after an article takes `of` or `after` to name a
@@ -136,7 +139,9 @@ pub(in crate::lang) fn through_period(v: &[Value], c: &Ctx<'_>, joiners: &Joiner
 /// month monday`, `through next week after lunch`. A moved date keeps its
 /// bound unless its open duration goes on ([`open_duration_continues`]),
 /// except the day next to a date, which takes a clock or a part as a day
-/// does (`the day after tomorrow 3pm`, [`next_to_a_date`]).
+/// does (`the day after tomorrow 3pm`, [`next_to_a_date`]), and a day
+/// counted from a date, which takes a clock as that date does (`2 weeks
+/// from today 3pm`, [`counted_from_a_date`]).
 fn goes_on(c: &Ctx<'_>, date: DateSpec, shift: Duration, joiners: &Joiners<'_>) -> bool {
     let Some(next) = c.after() else { return false };
     // A bare month before its day is only the start of the date, moved or
@@ -146,7 +151,10 @@ fn goes_on(c: &Ctx<'_>, date: DateSpec, shift: Duration, joiners: &Joiners<'_>) 
     }
     let holiday = matches!(date, DateSpec::Holiday { .. } | DateSpec::HolidayNear { .. });
     if !shift.is_zero() && !next_to_a_date(c) {
-        return open_duration_continues(c, next, joiners);
+        // A counted match ending in the hour of a clock is a day and a
+        // clock, as below: `a week from monday five pm`.
+        let clock = is_clock(c, c.end - 1, joiners) || (date.is_day() && clock_goes_on(c, next, joiners));
+        return (!holiday && counted_from_a_date(c) && clock) || open_duration_continues(c, next, joiners);
     }
     // The last word of the match is the hour of a clock, not a part of
     // the date: `20 juli 15 uur`, `july 20 5 pm`, `friday five pm`.
@@ -176,6 +184,28 @@ fn goes_on(c: &Ctx<'_>, date: DateSpec, shift: Duration, joiners: &Joiners<'_>) 
 fn next_to_a_date(c: &Ctx<'_>) -> bool {
     (c.start..c.end.saturating_sub(2))
         .any(|at| c.word(at) == "the" && c.word(at + 1) == "day" && matches!(c.word(at + 2), "after" | "before"))
+}
+
+/// Whether the match counts a day from a date written after the length
+/// (`2 weeks from today`, `a day after tomorrow`, `2 dagen voor
+/// vrijdag`), where `2 days from now`, `in 2 days` and `3 days ago` are
+/// counted from the reference. The query reads a clock after it with the
+/// date it is counted from: `2 weeks from today 3pm` is one point.
+fn counted_from_a_date(c: &Ctx<'_>) -> bool {
+    (c.start..c.end.saturating_sub(2)).any(|at| unit_rank(c.word(at)).is_some() && FROM.contains(&c.word(at + 1)))
+        && !matches!(c.word(c.end - 1), "now" | "nu")
+}
+
+/// Whether a clock follows a day counted from a date, as it joins the
+/// date: `3pm`, `noon`, `at five`, `om half 4`, `half 4`. A part of the
+/// day and a clock bound do not join a counted day (`2 weeks from today
+/// morning`, `2 weeks from today after 3pm`).
+fn clock_goes_on(c: &Ctx<'_>, next: usize, joiners: &Joiners<'_>) -> bool {
+    if is_clock(c, next, joiners) || is_half_hour(c, next, joiners) || is_noon(c, next) {
+        return true;
+    }
+    let after = next + 1;
+    AT.contains(&c.word(next)) && (starts_clock_after_at(c, after, joiners) || is_half_hour(c, after, joiners))
 }
 
 /// Whether an open duration (`in 2 days`, `over 2 dagen`) goes on with a

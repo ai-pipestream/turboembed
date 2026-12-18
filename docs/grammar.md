@@ -924,7 +924,10 @@ where they choose a reading:
   words join into a point inside it reads as that point does with no
   cue: a clock or a part of the day after a day (`through tomorrow 3pm`,
   `through july 20 at 5pm`, `through friday morning`, `tot en met morgen
-  om vijf`, `tot en met 20 juli 15 uur`), and `of` or `after` after an
+  om vijf`, `tot en met 20 juli 15 uur`), a clock after a day counted
+  from a date (`through 2 weeks from today 3pm`, `tot en met 2 dagen voor
+  vrijdag om 15 uur`), though not a part of the day after one (`through
+  2 weeks from today morning` keeps the bound), and `of` or `after` after an
   article and a unit with no date of its own (`tot en met de maand van
   oktober`). Words that do not join keep
   the bound, as `until` keeps it: `through tomorrow at the office`,

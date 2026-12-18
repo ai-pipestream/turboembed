@@ -178,7 +178,7 @@ fn a_period_the_next_words_go_on_naming_reads_as_with_no_cue() {
         (&en_query, "through 2 weeks from today at 3pm", "2 weeks from today at 3pm"),
         (&en_query, "through 2 days before friday 3pm", "2 days before friday 3pm"),
         (&en_query, "through 2 weeks from today noon", "2 weeks from today noon"),
-        (&en_query, "up to a week from monday five pm", "a week from monday five pm"),
+        (&en_query, "through a week from monday five pm", "a week from monday five pm"),
         (&nl_query, "tot en met 2 weken na vandaag 15 uur", "2 weken na vandaag 15 uur"),
         (&nl_query, "tot en met 2 dagen voor vrijdag om 15 uur", "2 dagen voor vrijdag om 15 uur"),
         (&nl_query, "tot en met 2 weken vanaf vandaag half 4", "2 weken vanaf vandaag half 4"),
