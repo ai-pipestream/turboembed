@@ -121,11 +121,11 @@ logged() {
   fi
 }
 
-# The CUDA lane: nine commands, each built and then run, every one with the
+# The CUDA lane: ten commands, each built and then run, every one with the
 # device required and named; FASTEST only for the second conformance run.
 t='cuda passes'
 run "$t" 0 passed cuda
-calls "$t" 18
+calls "$t" 20
 env='require_cuda=1 require_levelzero= device=cuda precision='
 called "$t" "$env | test --locked --no-fail-fast -p turbo --features cuda,cuda-cublas --no-run"
 called "$t" "$env | test --locked --no-fail-fast -p turbo --features cuda,cuda-cublas"
@@ -133,6 +133,7 @@ called "$t" "${env}fastest | test --locked --no-fail-fast -p turbo --features cu
 called "$t" "$env | test --locked --no-fail-fast -p turbo-kserve --features cuda"
 called "$t" "$env | test --locked --no-fail-fast -p turbo-gliner --features turbo/cuda --test device"
 called "$t" "$env | test --locked --no-fail-fast -p turbo-relation --features turbo/cuda --test device"
+called "$t" "$env | test --locked --no-fail-fast -p turbo-schema-extract --features turbo/cuda --test device"
 called "$t" "$env | test --locked --no-fail-fast -p turbo-tagger --features turbo/cuda --test device"
 called "$t" "$env | test --locked --no-fail-fast -p turbo-sat --features turbo/cuda --test device"
 called "$t" "$env | test --locked --no-fail-fast -p turbo-analysis-embed --features turbo/cuda --test heads_device --test sequence_device"
@@ -143,12 +144,13 @@ not_called "$t" 'turbo/levelzero'
 # The Level Zero lane: the core twice, without and with oneDNN.
 t='levelzero passes'
 run "$t" 0 passed levelzero
-calls "$t" 20
+calls "$t" 22
 env='require_cuda= require_levelzero=1 device=levelzero precision='
 called "$t" "$env | test --locked --no-fail-fast -p turbo --features levelzero"
 called "$t" "$env | test --locked --no-fail-fast -p turbo --features levelzero-onednn"
 called "$t" "${env}fastest | test --locked --no-fail-fast -p turbo --features levelzero-onednn --test conformance"
 called "$t" "$env | test --locked --no-fail-fast -p turbo-kserve --features levelzero-onednn"
+called "$t" "$env | test --locked --no-fail-fast -p turbo-schema-extract --features turbo/levelzero --test device"
 called "$t" "$env | test --locked --no-fail-fast -p turbo-postag --features turbo/levelzero --test bilstm_device"
 not_called "$t" 'features cuda'
 not_called "$t" 'turbo/cuda'
@@ -160,7 +162,7 @@ last="require_cuda=1 require_levelzero= device=cuda precision= | test --locked -
 # again, and the rest still run.
 t='the server tests fail'
 CARGO_FAIL="$server" run "$t" 1 failed cuda
-calls "$t" 18
+calls "$t" 20
 logged "$t" 'device-suite: failed on the cuda device:'
 logged "$t" '  server (cuda)'
 called "$t" "$last"
@@ -169,14 +171,14 @@ called "$t" "$last"
 # other job was on the device.
 t='the server tests fail once on an idle device'
 CARGO_FAIL_ONCE="$server" run "$t" 1 failed cuda
-calls "$t" 18
+calls "$t" 20
 
 # With another job on the device after the failure, the command waits for
 # the device and runs once more. A failure that repeats on the idle device
 # is a failure, whatever was on the device the first time.
 t='the server tests fail beside another job, and again alone'
 CARGO_FAIL="$server" BUSY_AFTER="$server" BUSY_FOR=3 run "$t" 1 failed cuda
-calls "$t" 19
+calls "$t" 21
 logged "$t" '::warning::another job is using the cuda device (after server (cuda) failed)'
 logged "$t" 'device-suite: failed on the cuda device:'
 logged "$t" '  server (cuda)'
@@ -185,21 +187,21 @@ called "$t" "$last"
 # A failure that does not repeat once the other job has left is a pass.
 t='the server tests fail beside another job, and pass alone'
 CARGO_FAIL_ONCE="$server" BUSY_AFTER="$server" BUSY_FOR=3 run "$t" 0 passed cuda
-calls "$t" 19
+calls "$t" 21
 logged "$t" '::notice::server (cuda) passed on its second run, after another job left the cuda device'
 
 # Another job on the device just before the command counts the same: here
 # it leaves with the third reading, the one before the server's tests.
 t='the server tests fail after another job was on the device'
 SMI='93, 9000, 16376' SMI_BUSY_FOR=3 CARGO_FAIL_ONCE="$server" run "$t" 0 passed cuda
-calls "$t" 19
+calls "$t" 21
 logged "$t" '::warning::another job is using the cuda device (before server (cuda))'
 
 # With the other job still there for the whole wait, the command has no
 # verdict, and the lane's outcome is shared and nothing else.
 t='the server tests fail on a device that stays shared'
 CARGO_FAIL="$server" BUSY_AFTER="$server" DEVICE_SUITE_RERUN_TRIES=5 run "$t" 75 shared cuda
-calls "$t" 18
+calls "$t" 20
 logged "$t" 'device-suite: no verdict, another job was on the cuda device at each run:'
 
 # A failure with the device to itself outweighs a command with no verdict.
@@ -214,25 +216,25 @@ logged "$t" '  BiLSTM tagger on the device'
 # Another job on the device while every command passes changes nothing.
 t='a shared device and no failure'
 SMI='93, 9000, 16376' run "$t" 0 passed cuda
-calls "$t" 18
+calls "$t" 20
 
 # A command that does not build is named as that; its tests do not run.
 t='the tagger tests do not build'
 CARGO_FAIL='-p turbo-tagger --features turbo/levelzero --test device --no-run' run "$t" 1 failed levelzero
-calls "$t" 19
+calls "$t" 21
 logged "$t" '  tagger heads on the device (build)'
 
 # A command that hangs ends at the limit, as a failure.
 t='the conformance run hangs'
 CARGO_HANG='-p turbo --features cuda,cuda-cublas --test conformance' DEVICE_SUITE_STEP_LIMIT=1 run "$t" 1 failed cuda
 logged "$t" '  conformance at FASTEST'
-calls "$t" 18
+calls "$t" 20
 
 # A hung build is bounded, its tests are skipped, and later commands run.
 t='the conformance build hangs'
 CARGO_HANG='-p turbo --features cuda,cuda-cublas --test conformance --no-run' DEVICE_SUITE_STEP_LIMIT=1 run "$t" 1 failed cuda
 logged "$t" '  conformance at FASTEST (build)'
-calls "$t" 17
+calls "$t" 19
 called "$t" 'require_cuda=1 require_levelzero= device=cuda precision= | test --locked --no-fail-fast -p turbo-postag --features turbo/cuda --test bilstm_device'
 
 # An unreadable device leaves the test result unconfirmed.
@@ -242,7 +244,7 @@ logged "$t" 'the cuda device could not be read (before core (cuda,cuda-cublas))'
 
 t='a test fails with an unreadable probe'
 SMI=fail CARGO_FAIL="$server" run "$t" 75 probe-error cuda
-calls "$t" 18
+calls "$t" 20
 
 t='a build fails with an unreadable probe'
 SMI=fail CARGO_FAIL="$server --no-run" run "$t" 1 failed cuda
