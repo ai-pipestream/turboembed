@@ -5,7 +5,7 @@
 
 use turbo_analysis::{Document, Span};
 use turbo_analysis_layers::{Currency, DecimalRef};
-use turbo_grammar::engine::lexer::is_word_char;
+use turbo_grammar::engine::lexer::{in_address, is_word_char};
 use turbo_grammar::engine::paragraph_break_in;
 use turbo_unicode::category::{GeneralCategory, general_category};
 
@@ -251,6 +251,12 @@ pub(super) fn read_halved_money(doc: &Document, existing: &[QueryFilter], candid
     candidates.retain_mut(|(_, filter)| {
         let Some((last, trailing_symbol)) = last_token_of(src, &toks, filter.span) else { return true };
         let first = toks.partition_point(|t| t.end <= filter.span.start);
+        // A reading that runs through a web address joins words the
+        // address keeps apart (`$5 https://example.com and a half`): it
+        // goes alone, and the amount before the address keeps its own.
+        if (first..=last).any(|k| in_address(src, toks[k].start as usize, toks[k].end as usize)) {
+            return false;
+        }
         if (first..last).any(|u| half_after_span(src, &toks, toks[u].end, u + 1).is_some_and(|half| half > last)) {
             return false;
         }

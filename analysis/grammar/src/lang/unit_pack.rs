@@ -368,7 +368,9 @@ fn percent_at(ctx: &Ctx<'_>, a: usize, units: &Lexicon) -> bool {
 /// `twenty-five`, `treinta y cinco`), so a fraction (`3.5 dollars and a
 /// half`, `3.0`), a scale (`5 million dollars and a half`) or a hundred
 /// has no such reading. The half can stand on the next line, as it can where a
-/// query joins it to the money, but not past a paragraph break. A half
+/// query joins it to the money, but not past a paragraph break or a web
+/// address the lexer skips (`5 dollars https://example.com and a half`),
+/// which a query does not join across either. A half
 /// before another unit of `units`, a percent word, or a currency or per
 /// mille sign in one paragraph is that word's or sign's (`3 dollars and a
 /// half liter`, `5 euro en een half procent`, `50 € y medio $`; a sign
@@ -426,6 +428,7 @@ pub(crate) fn money_and_half(v: &[Value], ctx: &Ctx<'_>, link: &str, units: &Lex
         || !lead
         || mid_number
         || paragraph_break
+        || ctx.has_skipped_address()
         || unit_after
         || percent_after
         || sign_after
