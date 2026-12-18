@@ -33,6 +33,7 @@ pub mod annotator;
 pub mod dec;
 pub mod engine;
 pub mod lang;
+pub mod quantity_words;
 pub mod time;
 pub mod times;
 pub mod unit;
@@ -50,6 +51,7 @@ pub use lang::nl::{DUTCH, DUTCH_TIMES, DUTCH_UNITS, Dutch, DutchTimes, DutchUnit
 pub use lang::pt::unit::{PORTUGUESE_UNITS, PortugueseUnits};
 pub use lang::scale_power;
 pub use lang::zh::{CHINESE_UNITS, ChineseUnits};
+pub use quantity_words::QuantityWords;
 pub use times::TimeAnnotator;
 pub use unit::{CurrencyUnit, Measure, Unit};
 pub use value::{Num, NumKind, Ordinal, Quantity, Relative, Value, flag};

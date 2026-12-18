@@ -103,6 +103,10 @@ impl QueryProfileBuilder {
     ///
     /// Use `nl`, `nld`, or `dut` to enable Dutch time expressions such as
     /// `einde van morgen` in query filters.
+    ///
+    /// This language selects the unit grammar for the entire query. For
+    /// example, English and Dutch accept `3 meter`, Italian accepts `3 metri`,
+    /// and Spanish and Portuguese accept `3 metros`.
     pub fn with_default_language(mut self, lang: impl Into<String>) -> Self {
         self.default_language = crate::lang_model::normalize_language_code(&lang.into());
         self
@@ -115,8 +119,13 @@ impl QueryProfileBuilder {
         self
     }
 
-    /// Sets the one [`NumberNotation`] used by numeric, money, and quantity
-    /// extractors, in place of the language's default.
+    /// Sets the one [`NumberNotation`] for money and the numeric fallback for
+    /// hour and minute amounts outside the time grammar's range, in place of
+    /// the language's default.
+    ///
+    /// Grammar readings, including measured quantities, use the language selected
+    /// by [`Self::with_default_language`]. For example, `1.500 kg` means 1.5 kg
+    /// in English and 1500 kg in Spanish under either notation.
     pub fn with_number_notation(mut self, notation: NumberNotation) -> Self {
         self.notation = Some(notation);
         self
@@ -198,10 +207,14 @@ impl QueryProfileBuilder {
             make_span_detector(),
         );
 
-        // Money, quantity, and calendar temporal extractors in one step.
+        // Money, clock amounts and calendar dates in one step.
         let (notation, secondary) = match self.notation {
             Some(notation) => (notation, None),
             None => default_notation(&self.default_language),
+        };
+        let clock = |notation| {
+            turbo_numeric::QuantityExtractor::with_units(["hour", "hours", "hr", "minute", "minutes", "min"], notation)
+                .expect("valid clock units")
         };
         let temporal_extractor = match self.reference_datetime {
             Some(dt) => TemporalExtractor::with_reference(dt.date()),
@@ -210,26 +223,26 @@ impl QueryProfileBuilder {
         qb = qb.step_skip_when(
             Bound::new(QueryCursorNumericAnnotator {
                 money: MoneyExtractor::new(notation),
-                quantity: crate::query_quantity_extractor(notation),
-                secondary: secondary.map(|n| (MoneyExtractor::new(n), crate::query_quantity_extractor(n))),
+                clock: clock(notation),
+                secondary: secondary.map(|n| (MoneyExtractor::new(n), clock(n))),
                 temporal: temporal_extractor,
             }),
             Some(|doc| !doc.source().bytes().any(|b| b.is_ascii_digit())),
         );
 
-        // Trigger-gated grammar and time chart parsers (English + Spanish).
+        // The profile language's number and unit grammar and
+        // the trigger-gated time chart parsers (English + Spanish).
         // The Spanish annotator only treats an `und` language layer like
         // English-only when the profile default is English; other
         // defaults keep the pure-Spanish reading of ambiguous abbreviations.
         let default_english =
             !matches!(self.default_language.as_str(), "es" | "spa" | "nl" | "nld" | "it" | "ita" | "pt" | "por");
+        let grammar = QueryGrammarAnnotator::for_language(&self.default_language);
+        let skip_grammar = grammar.skip_when();
         let spanish_time = QueryTimeAnnotator::spanish(self.reference_datetime);
         let spanish_time = if default_english { spanish_time.with_und_as_english() } else { spanish_time };
         qb = qb
-            .step_skip_when(
-                QueryGrammarAnnotator::for_language(&self.default_language).bound(),
-                Some(|doc| doc.get::<Tokens>().is_some_and(|t| !crate::model::has_grammar_trigger(doc.source(), t))),
-            )
+            .step_skip_when(grammar.bound(), Some(skip_grammar))
             .add(QueryTimeAnnotator::english(self.reference_datetime))
             .step_skip_when(
                 Bound::new(spanish_time).write(0, ES_TIMES),

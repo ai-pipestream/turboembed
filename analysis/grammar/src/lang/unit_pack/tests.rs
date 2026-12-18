@@ -11,13 +11,18 @@ impl UnitWords for Two {
 fn entries_index_each_table_by_its_own_dim() {
     let all = entries::<Two>();
     let of = |dim: Dim| all.iter().filter(|e| e.dim == dim).map(|e| (e.word, e.value)).collect::<Vec<_>>();
-    assert_eq!(of(RAW), [("km", 0), ("lb", 1)]);
+    let symbols = SYMBOLS.iter().enumerate().map(|(i, w)| (w.word, i as i64 + 2));
+    assert_eq!(of(RAW), [("km", 0), ("lb", 1)].into_iter().chain(symbols).collect::<Vec<_>>());
+    assert_eq!(word::<Two>(1).map(|w| w.word), Some("lb"));
+    assert_eq!(word::<Two>(2).map(|w| w.word), Some("yd"));
+    assert!(word::<Two>(2 + SYMBOLS.len() as i64).is_none());
+    assert!(word::<Two>(-1).is_none());
     assert_eq!(of(TIME), [("h", 0)]);
     assert_eq!(of(COUNTRY), [("x", 0)]);
     assert_eq!(of(SCALE_WORD), [("c", 0), ("f", 1)]);
     assert_eq!(of(CODE).len(), CODES.len());
     assert!(all.iter().filter(|e| e.dim == CODE).all(|e| e.flags == PREFIX));
-    assert_eq!(all.len(), 2 + 1 + 1 + 2 + CODES.len());
+    assert_eq!(all.len(), 2 + SYMBOLS.len() + 1 + 1 + 2 + CODES.len());
 }
 
 /// Each quantity `units` reads in `text`, as its surface and value.
