@@ -182,6 +182,14 @@ fn money_and_a_half_leaves_a_half_after_a_dash() {
 }
 
 #[test]
+fn money_and_a_half_not_across_a_web_address() {
+    check("5 dollars https://example.com and a half", &["5 dollars = 5 Dollar"]);
+    check("5 dollars and https://example.com a half", &["5 dollars = 5 Dollar"]);
+    check("5 dollars and a www.example.com half", &["5 dollars = 5 Dollar"]);
+    check("5 dollars user@example.com and a half", &["5 dollars = 5 Dollar"]);
+}
+
+#[test]
 fn money_and_a_half_after_a_grouped_count() {
     check("1,200 dollars and a half", &["1,200 dollars and a half = 1200.5 Dollar"]);
     check("1 200 dollars and a half", &["1 200 dollars and a half = 1200.5 Dollar"]);
