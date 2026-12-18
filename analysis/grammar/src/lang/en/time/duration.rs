@@ -102,6 +102,10 @@ pub(crate) fn b_dur(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     if term(&v[1]).1 & NIGHT != 0 && flags & ARTICLE_AMOUNT != 0 {
         return None;
     }
+    // `some day` is one day not named, not some days.
+    if flags & VAGUE != 0 && c.word(c.start) == "some" && term(&v[1]).1 & PLURAL == 0 {
+        return None;
+    }
     emit_duration(c, length(amount, &v[1])?, Modifier::NONE)
 }
 

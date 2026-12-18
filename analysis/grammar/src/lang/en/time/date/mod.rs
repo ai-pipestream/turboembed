@@ -9,6 +9,7 @@ use crate::time::TimeValue;
 use crate::time::spec::{DateSpec, Holiday, MonthRef, Point, Season, YearKind, YearRef};
 use crate::value::Value;
 
+use crate::lang::en::time::bare_day;
 use crate::lang::en::time::clock::{dig_len, dig_zero};
 use crate::lang::en::time::lexicon::{self, rel};
 use crate::lang::en::time::{

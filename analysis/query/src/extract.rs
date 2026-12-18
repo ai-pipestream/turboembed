@@ -204,7 +204,7 @@ fn extract_money(doc: &Document, existing: &[QueryFilter]) -> Vec<QueryFilter> {
 
 fn extract_quantities(doc: &Document, temporals: &[QueryFilter], money: &[QueryFilter]) -> Vec<QueryFilter> {
     let mut candidates: Vec<(u8, QueryFilter)> = Vec::new();
-    for (priority, key) in [(0u8, Key::<Quantities>::DEFAULT), (1u8, GRAMMAR_PERCENTS)] {
+    for (priority, key) in [(0u8, GRAMMAR_PERCENTS), (1u8, Key::<Quantities>::DEFAULT)] {
         if let Some(quantities) = doc.get_key(&key)
             && !quantities.spans.is_empty()
         {
@@ -217,6 +217,18 @@ fn extract_quantities(doc: &Document, temporals: &[QueryFilter], money: &[QueryF
                 }
                 let q = quantities.get(ix);
                 if joins_a_tm_range(doc.source(), span, q.unit) {
+                    continue;
+                }
+                // The cursor can start at the denominator of `5/6 hours`.
+                // Its span rules out a date but the suffix is no amount.
+                if key.name == Key::<Quantities>::DEFAULT.name
+                    && let Some(before) = doc.source()[..span.start as usize]
+                        .trim_end_matches(crate::one_pass_filters::same_line_gap_char)
+                        .strip_suffix('/')
+                    && before
+                        .trim_end_matches(crate::one_pass_filters::same_line_gap_char)
+                        .ends_with(|c: char| c.is_ascii_digit())
+                {
                     continue;
                 }
                 let decimal_text = quantities.value(ix).to_plain_string();
