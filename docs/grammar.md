@@ -668,8 +668,8 @@ where they choose a reading:
   12:00, as `next 2 days` starts on 2026-07-15, and `within 1.5 days`
   and `last 1.5 days` run from and up to 2026-07-14 00:00. The TIMEX
   keeps the length as written (`P1.5D`). A length written in hours still
-  moves no day (`36 hours after today` is two mentions, as in
-  Recognizers-Text). A weekday next to a fraction stays its own mention
+  moves no day (`36 hours after today` reads one filter over the whole
+  phrase). A weekday next to a fraction stays its own mention
   (`Sunday 1.5 days after today` is Sunday and 12:00 on 2026-07-15), as
   it does next to `36 hours`. A strict upper head (`under`, `below`,
   `fewer than`) on such a fraction reads the window `less than` reads
