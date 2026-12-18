@@ -63,7 +63,8 @@ pub(super) fn b_major_minor(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
 /// dollars and a half`, `1.200` read as 1.2) or a scale (`5 million
 /// dollars and a half`) has no such reading. The half can stand on the next line, as
 /// it can where a query joins it to the money, but not past a paragraph
-/// break. A half before another unit, a percent word or `%` (`3 dollars
+/// break or a web address the lexer skips (`5 dollars https://example.com
+/// and a half`), which a query does not join across either. A half before another unit, a percent word or `%` (`3 dollars
 /// and a half liter`, `5 dollars and a half percent`), a currency or per
 /// mille sign (`5 dollars and a half €`, `50 € and a half £`), a temporal
 /// reference (`5 dollars and a half an hour ago`, `5 dollars and a half
@@ -127,6 +128,7 @@ pub(super) fn b_major_half(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     if !digits
         || !signed
         || paragraph_break
+        || ctx.has_skipped_address()
         || unit_after
         || sign_after
         || temporal_after
