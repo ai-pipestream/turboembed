@@ -112,7 +112,8 @@ fn other_calendar(text: &str, starts: &[u32], ends: &[u32], first: usize, end: u
 
 /// Whether the holiday name on tokens `first..end` is joined to a weekend:
 /// `labor day weekend`, `labor day 2025 weekend`, `the weekend of (next)
-/// labor day`, `fin de semana de año nuevo`, `finde del día del trabajo`.
+/// labor day`, `fin de semana de año nuevo`, `finde del día del trabajo`,
+/// `fin de semana de la navidad`.
 fn joined_to_weekend(text: &str, starts: &[u32], ends: &[u32], first: usize, end: usize, spanish: bool) -> bool {
     let is =
         |i: usize, words: &[&str]| i < starts.len() && words.iter().any(|w| word_eq(token(text, starts, ends, i), w));
@@ -122,7 +123,10 @@ fn joined_to_weekend(text: &str, starts: &[u32], ends: &[u32], first: usize, end
         // the whole `fin de semana`.
         let weekend =
             |i: usize| is(i, &["finde"]) || (i >= 2 && is(i, &["semana"]) && is(i - 1, &["de"]) && is(i - 2, &["fin"]));
-        before(1).is_some_and(|i| is(i, &["de", "del"])) && before(2).is_some_and(weekend)
+        // `de la <name>` too: the grammar takes the article after `de`.
+        let article = usize::from(before(1).is_some_and(|i| is(i, &["la"])));
+        let de: &[&str] = if article == 1 { &["de"] } else { &["de", "del"] };
+        before(1 + article).is_some_and(|i| is(i, de)) && before(2 + article).is_some_and(weekend)
     } else {
         let is_year = |i: usize| {
             i < starts.len() && {

@@ -274,6 +274,18 @@ pub(super) fn relative_opens_next(ctx: &Ctx<'_>) -> bool {
         })
 }
 
+/// `fin de semana de la <holiday>` and `finde de la <holiday>` as the
+/// holiday's weekend, unless a relative word heads the weekend in the
+/// same paragraph (`el próximo fin de semana de la navidad`): then the
+/// relative weekend and the holiday read apart, as main reads them, and
+/// the relative word is never left over.
+pub(super) fn b_holiday_weekend_de_la(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let heads = c.before().is_some_and(|b| {
+        c.joins_previous(c.start) && super::SPANISH_TIMES.lexicon().lookup(c.word(b)).iter().any(|e| e.dim == RELW)
+    });
+    if heads { None } else { en::b_holiday_weekend(v, c) }
+}
+
 /// Whether a relative word agrees in gender and number with the unit or
 /// weekday `noun`: `próximo año`, `pasada semana`, `siguientes meses`, not
 /// `pasada día` or `pasada años`. `siguiente` and `anterior` carry no
