@@ -14,7 +14,7 @@ pub mod pt;
 mod unit_pack;
 mod whole_count;
 
-pub use unit_pack::scale_power;
+pub use unit_pack::{negation_word, scale_power};
 
 use std::sync::OnceLock;
 

@@ -210,37 +210,70 @@ fn hundred(src: &str, toks: &[Span], w: usize) -> bool {
 /// a candidate from `first` holds only its last part: a numeral or number
 /// word right before it (`1 200 euros`, read from `200`), or a hundred or
 /// a scale before a joining word (`three hundred and 5 dollars`, read
-/// from `5`) or a dash gap (`three hundred - 5 dollars`, `hundred-5
-/// dollars`, `hundred--5 dollars`, `hundred - - 5 dollars`), in one
-/// paragraph. A count of its own before a joining word does not go on:
-/// `5 and 3 dollars`.
+/// from `5`), a dash gap (`three hundred - 5 dollars`, `hundred-5
+/// dollars`, `hundred--5 dollars`, `hundred - - 5 dollars`) or both
+/// (`hundred and - 5 dollars`), in one paragraph. A negation word right
+/// before `first` opens the amount, which goes on where a signed one does
+/// (`hundred minus 5 dollars`, `hundred and minus 5 dollars`). A count of
+/// its own before a joining word does not go on: `5 and 3 dollars`.
 fn goes_on_before(src: &str, toks: &[Span], first: usize) -> bool {
+    amount_goes_on(src, toks, first, false)
+}
+
+/// [`goes_on_before`] for the amount at word `first`, which a negation
+/// word opens when `signed` is set or `first` is one: then a hundred, a
+/// scale or a number word before it goes on into the count, so the money
+/// from the count after it would drop the sign (`hundred minus 5
+/// dollars`), and a numeral before it is an amount of its own (`5 minus 3
+/// dollars`). Where the grammar reads signed money with its half (`twenty
+/// minus 5 dollars and a half`), its reading holds the sign and stays.
+fn amount_goes_on(src: &str, toks: &[Span], first: usize, signed: bool) -> bool {
     let word = |k: usize| &src[toks[k].range()];
+    let signed = signed || with_lowercase(word(first), negation);
     let gap = |a: usize, b: usize| &src[toks[a].end as usize..toks[b].start as usize];
     let apart = |a: usize, b: usize| {
         let gap = gap(a, b);
         !gap.is_empty() && is_space(gap)
     };
+    let scaled = |k: usize| with_lowercase(word(k), scale_power).is_some();
+    let link = |k: usize| with_lowercase(word(k), |w| matches!(w, "and" | "y" | "en"));
+    let number =
+        |k: usize| with_lowercase(word(k), |w| !matches!(w, "a" | "an" | "een" | "un" | "una") && is_number_word(w));
     let Some(prev) = first.checked_sub(1) else { return false };
     // A dash gap after a hundred or a scale refuses like a link word:
     // `three hundred - 5 dollars and a half`, `hundred-5 dollars and a
     // half`, `hundred \u{2013} 5`, `hundred--5` and `hundred - - 5` stay
-    // free text, as `three hundred and 5 dollars and a half` does. The gap
-    // holds dashes of any kind, a minus sign among them, glued or spaced,
-    // with no paragraph break, as the grammar walks a run of them.
+    // free text, as `three hundred and 5 dollars and a half` does, and so
+    // does a link word and a dash gap (`hundred and - 5`). The gap holds
+    // dashes of any kind, a minus sign among them, glued or spaced, with
+    // no paragraph break, as the grammar walks a run of them.
     let is_dash = |c: char| general_category(c) == GeneralCategory::Pd || c == '\u{2212}';
     let g = gap(prev, first);
     if g.contains(is_dash) {
-        return g.split(is_dash).all(joins_words) && with_lowercase(word(prev), scale_power).is_some();
+        let w = if link(prev) { prev.checked_sub(1).filter(|&p| apart(p, prev)) } else { Some(prev) };
+        return g.split(is_dash).all(joins_words) && w.is_some_and(scaled);
     }
     if !apart(prev, first) {
         return false;
     }
-    if with_lowercase(word(prev), |w| matches!(w, "and" | "y" | "en")) {
-        return prev.checked_sub(1).is_some_and(|p| apart(p, prev) && with_lowercase(word(p), scale_power).is_some());
+    if link(prev) {
+        return prev.checked_sub(1).is_some_and(|p| apart(p, prev) && scaled(p));
     }
-    is_whole_numeral(word(prev))
-        || with_lowercase(word(prev), |w| !matches!(w, "a" | "an" | "een" | "un" | "una") && is_number_word(w))
+    if signed {
+        return scaled(prev) || number(prev);
+    }
+    if with_lowercase(word(prev), negation) {
+        return amount_goes_on(src, toks, prev, true);
+    }
+    is_whole_numeral(word(prev)) || number(prev)
+}
+
+/// Whether `lower` is a negation word of the English, Spanish or Dutch
+/// number grammar: `minus`, `negative`, `menos`, `min`.
+fn negation(lower: &str) -> bool {
+    [ENGLISH_UNITS.lexicon(), SPANISH_UNITS.lexicon(), DUTCH_UNITS.lexicon()]
+        .into_iter()
+        .any(|units| turbo_grammar::negation_word(units, lower))
 }
 
 /// Whether `held`, a reading that took in the half after `money`, is that
