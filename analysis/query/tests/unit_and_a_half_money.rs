@@ -406,6 +406,20 @@ fn one_reading_per_span_keeps_the_count_of_a_set_notation() {
     assert!(plan.filters.is_empty(), "got {:?}, free {:?}", plan.filters, plan.free_text);
 }
 
+/// An English profile set to the notation where the dot groups reads a
+/// dot decimal as no number: a set notation is the only one.
+#[test]
+fn explicit_latin_eu_on_en_reads_no_dot_decimal() {
+    let analyzer = OnePassQueryAnalyzer::builder()
+        .with_default_language("en")
+        .with_number_notation(NumberNotation::LatinEu)
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap();
+    let plan = analyzer.analyze("1.5 dollars").unwrap();
+    assert!(plan.filters.is_empty(), "got {:?}, free {:?}", plan.filters, plan.free_text);
+}
+
 /// `5 dollars and a half percent` keeps both the money filter and the
 /// percentage filter (`a half percent` = 0.5%).
 #[test]
