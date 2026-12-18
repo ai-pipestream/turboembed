@@ -9,7 +9,7 @@ fn bare_unit_goes_on(date: DateSpec, c: &Ctx<'_>) -> bool {
     let Some(next) = c.after() else { return false };
     match c.word(c.end - 2) {
         "the" => matches!(c.word(next), "of" | "after"),
-        "de" | "het" => c.word(next) == "van" || c.lexeme(next).kind == Kind::Numeral,
+        "de" | "het" => c.word(next) == "van" || super::through::numbers_the_unit(c, date, next, super::NUMBERED),
         _ => false,
     }
 }

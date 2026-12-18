@@ -21,6 +21,9 @@ const OF: &[&str] = &["of", "van"];
 /// The grains whose unit after an article takes `of` or `after` to name a
 /// point (`the month of october`, `the week after next`).
 const OF_GRAINS: &[TimeGrain] = &[TimeGrain::Week, TimeGrain::Month, TimeGrain::Quarter, TimeGrain::Year];
+/// The grains a number after an article names, in both languages: `the
+/// week 31`, `het jaar 2008`. No rule numbers a month (`de maand 10`).
+pub(in crate::lang) const NUMBERED: &[TimeGrain] = &[TimeGrain::Week, TimeGrain::Year];
 /// The articles that make a unit a point of its own (`the week`).
 const ARTICLES: &[&str] = &["the", "de", "het"];
 /// Words that name a time of day by themselves and are not in the lexicon.
@@ -86,7 +89,7 @@ pub(in crate::lang) fn b_through_period(v: &[Value], c: &Ctx<'_>) -> Option<Valu
         part: PART,
         month: MONTH,
         hour_words: &[crate::lang::en::UNIT, crate::lang::en::TEEN, crate::lang::en::TENS],
-        numbered: &[TimeGrain::Week, TimeGrain::Year],
+        numbered: NUMBERED,
         half: &[],
         hour_marks: (&["am", "pm"], 12),
     };
@@ -155,7 +158,7 @@ fn goes_on(c: &Ctx<'_>, date: DateSpec, shift: Duration, joiners: &Joiners<'_>) 
     if c.end >= 2 && ARTICLES.contains(&c.word(c.end - 2)) {
         let of =
             date.grain().is_some_and(|grain| OF_GRAINS.contains(&grain)) && (word == "after" || OF.contains(&word));
-        return of || numbers_the_unit(c, date, next, joiners);
+        return of || numbers_the_unit(c, date, next, joiners.numbered);
     }
     match date {
         _ if date.is_day() && !holiday => day_goes_on(c, next, joiners),
@@ -214,12 +217,14 @@ fn month_goes_on(c: &Ctx<'_>, date: DateSpec, next: usize) -> bool {
         && c.word(next).parse::<u8>().is_ok_and(|n| (1..=MAX_DAY).contains(&n))
 }
 
-/// Whether the number at `next` names the unit after an article.
-fn numbers_the_unit(c: &Ctx<'_>, date: DateSpec, next: usize, joiners: &Joiners<'_>) -> bool {
+/// Whether the number at `next` names the unit after an article, one of
+/// the `numbered` grains: a week number a year has, or a year in four
+/// figures. `until` (`tot`) declines its bound by the same rule.
+pub(super) fn numbers_the_unit(c: &Ctx<'_>, date: DateSpec, next: usize, numbered: &[TimeGrain]) -> bool {
     let Some(grain) = date.grain() else { return false };
     c.lexeme(next).kind == Kind::Numeral
         && !glued_to_next(c, next)
-        && joiners.numbered.contains(&grain)
+        && numbered.contains(&grain)
         && match grain {
             TimeGrain::Year => c.word(next).len() == YEAR_DIGITS,
             TimeGrain::Week => c.word(next).parse::<u8>().is_ok_and(|week| (1..=MAX_WEEK).contains(&week)),

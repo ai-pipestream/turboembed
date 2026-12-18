@@ -587,7 +587,10 @@ where they choose a reading:
   the bound, as `until` keeps it: `through tomorrow at the office`,
   `through tomorrow 5`, `through next week after lunch`, `through next
   month monday` and `through next week morning` end before the period's
-  end and read the rest on its own. A bare `to` with no range start before
+  end and read the rest on its own. A number after an article and a unit
+  goes on naming it only as a week number or a year in four figures
+  (`tot de week 31`, `tot het jaar 2008`), so `tot de maand 10` and `tot en
+  met de maand 10` keep the bound. A bare `to` with no range start before
   it is a goal, not a bound: `move the meeting to next week` reads `next
   week` alone, while `from today to next week` stays one range. A lower bound stays at the
   period's start (`from next week` and `since next week` start on 07-20),
