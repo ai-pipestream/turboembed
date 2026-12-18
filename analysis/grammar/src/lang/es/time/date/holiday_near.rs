@@ -7,12 +7,9 @@ use super::*;
 /// `semana santa pasada`, `la próxima semana santa`: the last Holy Week
 /// to have ended or the next to start.
 pub(super) fn holy_week_near(c: &Ctx<'_>, rel: &Value) -> Option<Value> {
-    let (n, kind) = term(rel);
-    if !matches!(kind, rel::NEXT | rel::LAST) {
-        return None;
-    }
+    let future = crate::lang::en::time::range::direction(rel)?;
     let holiday = crate::time::spec::Holiday::Easter { days: -7 };
-    emit_date(c, DateSpec::HolidayDaysNear { holiday, days: 8, future: n > 0 })
+    emit_date(c, DateSpec::HolidayDaysNear { holiday, days: 8, future })
 }
 
 /// `la próxima semana santa de 2028`: the dated run, with the relative
@@ -38,7 +35,9 @@ pub(super) fn b_holiday_near(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 /// `la navidad pasada`, `el viernes santo que viene`: the relative word
-/// after the holiday.
+/// after the holiday. A holiday that has its year takes no word after
+/// it (`la navidad de 2028 pasada`).
 pub(super) fn b_holiday_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    en::b_holiday_near(&[*v.last()?, v[0]], c)
+    let bare = matches!(crate::lang::en::time::date_of(c, &v[0])?, DateSpec::Holiday { year: YearRef::Any, .. });
+    bare.then(|| en::b_holiday_near(&[*v.last()?, v[0]], c))?
 }

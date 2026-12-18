@@ -181,6 +181,22 @@ fn dutch_and_english_holiday_with_a_relative_word() {
     );
 }
 
+/// English `past` before a holiday is most often the preposition, as in
+/// `stay past easter`, so it stays outside and the holiday keeps its bare
+/// reading; only Dutch `afgelopen` names the last one.
+#[test]
+fn english_past_before_a_holiday_is_the_preposition() {
+    check(
+        &["en"],
+        &[
+            ("past christmas", "christmas", "2026-12-25", "2026-12-26"),
+            ("open past christmas", "christmas", "2026-12-25", "2026-12-26"),
+            ("deadline extended past christmas", "christmas", "2026-12-25", "2026-12-26"),
+            ("stay past easter", "easter", "2027-03-28", "2027-03-29"),
+        ],
+    );
+}
+
 type Rows = Vec<(String, Option<i64>, Option<i64>)>;
 
 fn row(surface: &str, start: &str, end: &str) -> (String, Option<i64>, Option<i64>) {
@@ -314,6 +330,79 @@ fn a_relative_word_makes_ano_nuevo_the_day() {
         }
     }
     assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
+#[test]
+fn dutch_past_and_coming_words_before_a_holiday() {
+    check(
+        &["nl"],
+        &[
+            ("afgelopen kerst", "afgelopen kerst", "2025-12-25", "2025-12-26"),
+            ("Afgelopen Kerst", "Afgelopen Kerst", "2025-12-25", "2025-12-26"),
+            ("afgelopen\nkerst", "afgelopen\nkerst", "2025-12-25", "2025-12-26"),
+            ("afgelopen pasen", "afgelopen pasen", "2026-04-05", "2026-04-06"),
+            ("komende kerst", "komende kerst", "2026-12-25", "2026-12-26"),
+            ("aankomende kerst", "aankomende kerst", "2026-12-25", "2026-12-26"),
+            ("aanstaande pasen", "aanstaande pasen", "2027-03-28", "2027-03-29"),
+        ],
+    );
+}
+
+#[test]
+fn english_past_and_coming_words_before_a_holiday() {
+    check(
+        &["en"],
+        &[
+            ("coming christmas", "coming christmas", "2026-12-25", "2026-12-26"),
+            ("upcoming easter", "upcoming easter", "2027-03-28", "2027-03-29"),
+        ],
+    );
+}
+
+/// A year said after the holiday names it in Dutch and English too, as in
+/// Spanish: `afgelopen kerst 2024` is Christmas 2024 with the word inside
+/// the filter, never Christmas 2025 beside the whole year 2024.
+#[test]
+fn a_year_after_a_dutch_or_english_relative_holiday_names_it() {
+    check(
+        &["nl"],
+        &[
+            ("afgelopen kerst 2024", "afgelopen kerst 2024", "2024-12-25", "2024-12-26"),
+            ("de afgelopen kerst van 2024", "afgelopen kerst van 2024", "2024-12-25", "2024-12-26"),
+            ("komende pasen 2028", "komende pasen 2028", "2028-04-16", "2028-04-17"),
+            ("komende kerst, 2027", "komende kerst, 2027", "2027-12-25", "2027-12-26"),
+            ("aanstaande kerst 2027", "aanstaande kerst 2027", "2027-12-25", "2027-12-26"),
+            ("vorige pasen 2020", "vorige pasen 2020", "2020-04-12", "2020-04-13"),
+            ("volgende kerst 2028", "volgende kerst 2028", "2028-12-25", "2028-12-26"),
+            // `deze` moves nothing and stays outside; with no year the
+            // word moves the holiday as before.
+            ("deze kerst 2024", "kerst 2024", "2024-12-25", "2024-12-26"),
+            ("kerst 2024", "kerst 2024", "2024-12-25", "2024-12-26"),
+            ("afgelopen kerst", "afgelopen kerst", "2025-12-25", "2025-12-26"),
+        ],
+    );
+    check(
+        &["en"],
+        &[
+            ("last christmas 2024", "last christmas 2024", "2024-12-25", "2024-12-26"),
+            ("past christmas 2024", "christmas 2024", "2024-12-25", "2024-12-26"),
+            ("next easter 2028", "next easter 2028", "2028-04-16", "2028-04-17"),
+            ("upcoming easter 2028", "upcoming easter 2028", "2028-04-16", "2028-04-17"),
+            ("next christmas of 2027", "next christmas of 2027", "2027-12-25", "2027-12-26"),
+            ("last halloween, 2024", "last halloween, 2024", "2024-10-31", "2024-11-01"),
+            ("this christmas 2024", "christmas 2024", "2024-12-25", "2024-12-26"),
+            ("last christmas", "last christmas", "2025-12-25", "2025-12-26"),
+        ],
+    );
+    // In Spanish a holiday that has its year takes no word after it.
+    check(
+        &["en", "es", "nl"],
+        &[
+            ("la navidad de 2028 pasada", "navidad de 2028", "2028-12-25", "2028-12-26"),
+            ("la navidad de 2028 que viene", "navidad de 2028", "2028-12-25", "2028-12-26"),
+            ("el viernes santo de 2028 pasado", "viernes santo de 2028", "2028-04-14", "2028-04-15"),
+        ],
+    );
 }
 
 /// The plural relative words count as the singular ones do, as in the
