@@ -76,11 +76,15 @@ pub(in crate::lang) fn open_day(d: DateSpec) -> bool {
 
 /// A range bound that names a date or a period: the point and the edge
 /// it takes. A day moved by whole days, weeks, months or years is a bound
-/// too (`9 days from today`); a clock move is not.
+/// too (`9 days from today`); a clock move is not, nor a move by a
+/// fraction (`1.5 days after today` names 12:00 tomorrow, not a day).
+/// There the range declines and each phrase reads on its own, as with
+/// `36 hours after today`: `between Monday and 1.5 days after today`.
 pub(super) fn date_bound(c: &Ctx<'_>, v: &Value) -> Option<(Point, Edge)> {
     let TimeValue::Point { point, modifier, clip: false } = tval(c, v)? else { return None };
     let moved_day = point.time == TimeOfDay::None
         && point.date.is_day()
+        && point.shift.is_whole()
         && point.shift.parts().iter().all(|(unit, _)| !unit.is_clock());
     if !(point.shift.is_zero() || moved_day) || modifier.relation != Relation::None {
         return None;
