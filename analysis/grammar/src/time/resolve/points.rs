@@ -99,8 +99,13 @@ pub(super) fn moments(p: &Point, now: DateTime) -> Option<(TimeKind, Vec<Moment>
     if p.shift.is_zero() {
         return Some((kind, out));
     }
-    // A shift moves the future reading: `2 weeks from January 15`.
-    let base = *out.iter().rev().find(|m| m.future)?;
+    if kind == TimeKind::Time {
+        return Some((kind, moved_times(&out, &p.shift)?));
+    }
+    // A shift moves the future reading: `2 weeks from January 15`. A bare
+    // hour has two readings on that day (`today at 9`), and the move starts
+    // from the first, the one the point reads as on its own.
+    let base = *out.iter().rev().find(|m| m.future && m.first)?;
     let clock = p.shift.parts().iter().any(|(u, _)| u.is_clock());
     // A period moves from its start: `in two years since 2011`.
     let from = match base.span? {
@@ -135,6 +140,24 @@ pub(super) fn moments(p: &Point, now: DateTime) -> Option<(TimeKind, Vec<Moment>
     };
     let timex = point_timex(TimexDate::day(moved.date()), TimexTime::seconds(moved.second_of_day()));
     Some((TimeKind::DateTime, vec![moment(timex, Some(Span::Point(Instant::DateTime(moved))), true, true)]))
+}
+
+/// Each reading of a clock with no date moved by clock units, which
+/// stays a time of day: `3 hours after 10pm` is 01:00, as `for 3 hours
+/// from 10pm` ends at 01:00.
+fn moved_times(readings: &[Moment], length: &Duration) -> Option<Vec<Moment>> {
+    if !length.parts().iter().all(|(u, _)| u.is_clock()) || length.millis() % 1000 != 0 {
+        return None;
+    }
+    let by = length.millis() / 1000;
+    let mut out = Vec::with_capacity(readings.len());
+    for m in readings {
+        let Some(Span::Point(Instant::Time(s))) = m.span else { return None };
+        let moved = u32::try_from((i64::from(s) + by).rem_euclid(86_400)).ok()?;
+        let timex = point_timex(TimexDate::None, TimexTime::seconds(moved));
+        out.push(moment(timex, Some(Span::Point(Instant::Time(moved))), m.future, m.first));
+    }
+    Some(out)
 }
 
 fn push_dated(out: &mut Vec<Moment>, d: Dated, time: TimeOfDay, day: bool, future: bool) -> Option<()> {

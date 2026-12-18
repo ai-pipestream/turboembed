@@ -79,19 +79,23 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
         &[word("the"), word("day"), word("after"), word("next")],
         weekdays::b_day_after_next,
     ),
-    rr("date_day_after_next_bare", DATE, &[word("day"), word("after"), word("next")], weekdays::b_day_after_next),
+    rr("date_day_after_next_bare", DATE, &[word("day"), word("after"), word("next")], |v, c| {
+        (!bare_day::day_is_picked(c)).then(|| weekdays::b_day_after_next(v, c))?
+    }),
     rr("date_the_next_day", DATE, &[word("the"), word("next"), word("day")], |_, c| day_rel(c, 1)),
     rr("date_next_business_day", DATE, &[node(RELW), node(UNIT)], b_next_business_day),
     rr("date_the_next_business_day", DATE, &[word("the"), node(RELW), node(UNIT)], b_next_business_day),
     rr("date_day_after_tomorrow", DATE, &[word("the"), word("day"), word("after"), word("tomorrow")], |_, c| {
         day_rel(c, 2)
     }),
-    rr("date_day_after_tomorrow_bare", DATE, &[word("day"), word("after"), word("tomorrow")], |_, c| day_rel(c, 2)),
+    rr("date_day_after_tomorrow_bare", DATE, &[word("day"), word("after"), word("tomorrow")], |_, c| {
+        (!bare_day::day_is_picked(c)).then(|| day_rel(c, 2))?
+    }),
     rr("date_day_before_yesterday", DATE, &[word("the"), word("day"), word("before"), word("yesterday")], |_, c| {
         day_rel(c, -2)
     }),
     rr("date_day_before_yesterday_bare", DATE, &[word("day"), word("before"), word("yesterday")], |_, c| {
-        day_rel(c, -2)
+        (!bare_day::day_is_picked(c)).then(|| day_rel(c, -2))?
     }),
     rr(
         "date_the_day_of_rel_month",
@@ -366,5 +370,5 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("hol_fathers", HOL, &[word("father"), node(POSS), word("day")], |_, c| hol(c, lexicon::FATHERS)),
     rr("hol_year", HOL, &[node(HOL), opt_word(","), node(YEAR)], b_holiday_year),
     rr("hol_of_year", HOL, &[node(HOL), word("of"), node(PERIOD)], b_holiday_of_year),
-    rr("hol_near", HOL, &[node(RELW), node(HOL)], b_holiday_near),
+    rr("hol_near", HOL, &[node(RELW), node(HOL)], b_holiday_near_en),
 ];

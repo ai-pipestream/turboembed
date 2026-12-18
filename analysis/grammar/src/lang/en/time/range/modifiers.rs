@@ -91,22 +91,49 @@ pub(in crate::lang) fn b_within_unit_dur(v: &[Value], c: &Ctx<'_>) -> Option<Val
     emit(c, TimeValue::range(Range::Within { length: d }))
 }
 
-/// `2 weeks starting May 20th`, `for 3 days from today`.
-pub(in crate::lang) fn b_for(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    for_range(v, c, false)
-}
-
-pub(super) fn b_for_clock(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    for_range(v, c, true)
-}
-
-fn for_range(v: &[Value], c: &Ctx<'_>, clock_only: bool) -> Option<Value> {
-    let length = duration_of(c, &v[0])?;
-    let TimeValue::Point { point, modifier, clip: false } = tval(c, v.last()?)? else { return None };
-    if !modifier.is_none() || !point.shift.is_zero() || (clock_only && !matches!(point.time, TimeOfDay::Clock(_))) {
-        return None;
+/// `point` moved by `d`, or `None` when the move has no start. A day,
+/// one already moved by whole days (`2 days ago`) included, moves from its
+/// 00:00 when `d` counts hours, minutes or seconds, and a part of a day
+/// moves by a length with those units from the start of the part
+/// (`length_start`), days before them included: `3 days and 2 hours after
+/// tomorrow morning` is one move, not `3 days` and a move by the hours.
+/// A clock or `now` moves from itself. A calendar length moves `now` from
+/// today, as `1 month from now` does, so `1 month after now` is the day it
+/// lands on and not a month from then. A clock with no date moves only
+/// by clock units: `3 days after 5pm` names no day.
+pub(super) fn moved_point(point: Point, d: &Duration) -> Option<Point> {
+    if super::moved_day::moves_from_now(point, d) {
+        if d.millis() % 1000 != 0 {
+            return None;
+        }
+        return Some(Point { shift: *d, ..Point::time(TimeOfDay::Now) });
     }
-    emit(c, TimeValue::range(Range::For { start: point, length }))
+    let point = super::moved_day::landed(point);
+    let clock_length = d.parts().iter().any(|(unit, _)| unit.is_clock());
+    let clock_only = d.parts().iter().all(|(unit, _)| unit.is_clock());
+    let whole_days = point.shift.parts().iter().all(|(unit, _)| !unit.is_clock());
+    // A part with no date starts a length of under a day, whichever way it runs.
+    let size = if d.millis() < 0 { d.negated() } else { *d };
+    let start = match point.time {
+        TimeOfDay::None if point.date.is_day() && whole_days => super::for_length::length_start(point, d)?,
+        TimeOfDay::Part(_) if whole_days && clock_length => super::for_length::length_start(point, &size)?,
+        TimeOfDay::None if point.date != DateSpec::None && point.shift.is_zero() && !clock_length => point,
+        TimeOfDay::Clock(_) if point.date == DateSpec::None => {
+            if !point.shift.is_zero() || !clock_only {
+                return None;
+            }
+            point
+        }
+        TimeOfDay::Now if point.date == DateSpec::None && point.shift.is_zero() && !clock_length => {
+            Point { date: crate::lang::en::time::compose::today(), time: TimeOfDay::None, ..point }
+        }
+        TimeOfDay::Clock(_) | TimeOfDay::Now => point,
+        TimeOfDay::None | TimeOfDay::Part(_) => return None,
+    };
+    // A move from a point not yet moved keeps its written units, zero
+    // ones too: `0 days before christmas` still says which way it moves.
+    let shift = if point.shift.is_zero() { *d } else { point.shift.then(d)? };
+    Some(Point { shift, ..start })
 }
 
 // Modifiers.
@@ -450,14 +477,15 @@ fn is_part_word(word: &str) -> bool {
     crate::lang::en::time::ENGLISH_TIMES.lexicon().lookup(word).iter().any(|e| e.dim == crate::lang::en::time::PART)
 }
 
-/// Whether a part of the day starts right after the match (`morning`,
-/// `at night`, `in the evening`, `early morning`, `late in the afternoon`).
-fn part_of_day_follows(c: &Ctx<'_>) -> bool {
-    let Some(mut i) = c.after() else { return false };
-    if matches!(c.word(i), "early" | "late" | "later") {
+/// Where a part of the day would start right after the match: past
+/// `early`, `late` or `later` when `graded`, then past `in`, `in the` or
+/// `at`.
+fn part_word_after(c: &Ctx<'_>, graded: bool) -> Option<usize> {
+    let mut i = c.after()?;
+    if graded && matches!(c.word(i), "early" | "late" | "later") {
         i += 1;
         if i >= c.lexed.len() {
-            return false;
+            return None;
         }
     }
     if matches!(c.word(i), "in" | "at") {
@@ -466,10 +494,43 @@ fn part_of_day_follows(c: &Ctx<'_>) -> bool {
             i += 1;
         }
         if i >= c.lexed.len() {
-            return false;
+            return None;
         }
     }
-    is_part_word(c.word(i))
+    Some(i)
+}
+
+/// Whether a part of the day starts right after the match (`morning`,
+/// `at night`, `in the evening`, `early morning`, `late in the afternoon`).
+pub(super) fn part_of_day_follows(c: &Ctx<'_>) -> bool {
+    part_word_after(c, true).is_some_and(|i| is_part_word(c.word(i)))
+}
+
+/// Whether a part of the day that a date takes, and that a length can
+/// start from, starts right after the match: `morning`, `in the evening`,
+/// `at night`. It takes the forms a date pairs with (`dtp_date_part`):
+/// a plural only after `in the` (`tomorrow in the mornings`), so
+/// `tomorrow mornings` and `tomorrow at nights` are a day and a part
+/// that recurs, and `at the` takes no part. A meal is no such part
+/// (`tomorrow lunch` is a day and a meal), and neither is a part graded
+/// by `early`, `late` or `later`: no length starts from `tomorrow early
+/// morning`.
+pub(super) fn day_part_follows(c: &Ctx<'_>) -> bool {
+    use crate::lang::en::time::clock::{PARTS, is_meal};
+    use crate::lang::en::time::{ENGLISH_TIMES, PART, PLURAL};
+    let Some(mut i) = c.after() else { return false };
+    let in_the = c.word(i) == "in" && i + 1 < c.lexed.len() && c.word(i + 1) == "the";
+    if in_the {
+        i += 2;
+    } else if matches!(c.word(i), "in" | "at") {
+        i += 1;
+    }
+    i < c.lexed.len()
+        && ENGLISH_TIMES.lexicon().lookup(c.word(i)).iter().any(|e| {
+            e.dim == PART
+                && (in_the || e.flags & PLURAL == 0)
+                && usize::try_from(e.value).ok().and_then(|n| PARTS.get(n)).is_some_and(|&p| !is_meal(p))
+        })
 }
 
 /// `end of the day tomorrow`, `eod on monday`, `end of the day 3 days
