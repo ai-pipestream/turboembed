@@ -132,6 +132,10 @@ impl Grammar for EnglishUnits {
         DIMS
     }
 
+    fn unit_dims_from(&self) -> u16 {
+        NUMBER_DIMS
+    }
+
     fn numeral(&self) -> Dim {
         NUMERAL
     }
@@ -219,6 +223,23 @@ const TEMPERATURE_CUES: &[&str] = &[
     "weather",
 ];
 
+/// Words that bound an amount, which a code never ends in.
+const COMPARISON_WORDS: &[&str] = &[
+    "above",
+    "below",
+    "exceeding",
+    "fewer",
+    "greater",
+    "higher",
+    "larger",
+    "less",
+    "lower",
+    "more",
+    "over",
+    "smaller",
+    "under",
+];
+
 /// Words near `pounds` that make it money.
 const MONEY_CUES: &[&str] = &[
     "bid", "bought", "budget", "buy", "charge", "charged", "cost", "costing", "costs", "debt", "earn", "earned",
@@ -286,13 +307,15 @@ impl EnglishUnits {
     /// Whether a quantity stands in its context.
     fn stands(&self, value: Dec, unit: Unit, ctx: &Ctx<'_>) -> bool {
         let (first, last) = (ctx.start, ctx.end - 1);
-        // Not part of a code: `SCP-173 m`, `scp2-173m`, `24703 L-202`.
+        // Not part of a code: `SCP-173 m`, `scp2-173m`, `24703 L-202`. A
+        // comparison word before the hyphen names no code: `over-5 kg`.
         if let Some(p) = ctx.before()
             && p > 0
             && ctx.lexeme(first).glued
             && ctx.is_punct(p, '-')
             && ctx.lexeme(p).glued
             && self.word_in_token(ctx, p - 1)
+            && !COMPARISON_WORDS.contains(&ctx.word(p - 1))
         {
             return false;
         }

@@ -11,8 +11,9 @@
 //! comparison can read as a duration. So when no filter covers the phrase
 //! from the comparison or the length to the day, the whole phrase is
 //! refused: its filters are dropped and it stays free text. Only a whole
-//! day with no time is moved: a length before the end of a day or before
-//! a day moved by its own length reads apart from it. A length whose unit
+//! day with no time is moved: a length before the end of a day reads
+//! apart from it, while a day moved by its own length merges with the
+//! move (`3 days after 2 days ago` is one Range). A length whose unit
 //! one language shares with another (`week` is English and Dutch) can
 //! read alone when no filter reads the day it moves at all: `1,5 week na
 //! vandaag`. It is refused the same way.
@@ -118,9 +119,8 @@ fn is_clock_unit(lower: &str) -> bool {
     )
 }
 
-/// The last word of a length the grammar moves a day by on its own. A
-/// clock length after a day reads as two mentions (`36 hours after
-/// today`), so it is not one.
+/// The last word of a day-or-longer length in English, Spanish or
+/// Dutch. A clock unit is not one: it never reads as a date.
 #[rustfmt::skip]
 fn is_day_unit(lower: &str) -> bool {
     matches!(
@@ -186,20 +186,21 @@ fn may_follow_relation(src: &str, filter: &QueryFilter) -> bool {
     let last = before.rsplit(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
     let first = filter.surface.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
     let ago = with_lowercase(first, |w| w == "ago");
-    ago || (t.value_text == "PRESENT_REF" || is_plain_day(filter, t))
+    ago || (t.value_text == "PRESENT_REF" || is_plain_day(t))
         && (with_lowercase(last, |w| is_relation(w) || is_relation_link(w)) || with_lowercase(first, is_relation))
 }
 
-/// Whether the filter is a whole day with no time and no length of its
-/// own, the only day the grammar moves by a length: `today`, `next
-/// monday`, `2026-07-01`. The end of a day (`after the end of the day`)
-/// and a day moved by its own length (`hace 2 días`) are not moved again,
-/// so a length before them reads apart from them.
-fn is_plain_day(filter: &QueryFilter, t: &TemporalFilter) -> bool {
+/// A whole day can be moved again, including a day described by a
+/// relative phrase such as `2 days ago` or `the day after tomorrow`.
+fn is_plain_day(t: &TemporalFilter) -> bool {
     t.grain == TimeGrain::Day
         && t.modifier.portion == Portion::Whole
         && matches!(t.kind, TimeKind::Date | TimeKind::DateRange)
-        && !filter.surface.split(|c: char| !c.is_alphabetic()).any(|w| with_lowercase(w, is_unit))
+}
+
+/// The filter's own words name a unit of time, as `2 days ago` does.
+fn names_a_unit(filter: &QueryFilter) -> bool {
+    filter.surface.split(|c: char| !c.is_alphabetic()).any(|w| with_lowercase(w, is_unit))
 }
 
 /// The start of a fractional length in the same paragraph as the anchor
@@ -241,12 +242,19 @@ fn phrase_before(src: &str, toks: &[Span], start: u32, present: bool) -> Option<
     // a day in phrases like `2.5 hours after today`.
     let clock = present || is(relation, |w| w == "ago");
     let length = fractional_length_before(src, toks, unit, unit != last, clock)?;
-    // No paragraph break sits inside the phrase. A comparison in the
-    // paragraph before is no part of it, but the length on its own may
-    // still be refused.
+    // A comparison no rule reads with a move from a day goes with the
+    // refused move: `less than half a day before 2 days ago` is free text,
+    // as `less than half a day before today` is, not a comparison over
+    // `half a day` with `2 days ago` left over. From `now` the comparison
+    // still reads alone (`less than 1.5 hours before now`). No paragraph
+    // break sits inside the phrase. A comparison in the paragraph before
+    // is no part of it, but the length on its own may still be refused.
     let in_paragraph = |first: &u32| !paragraph_break_in(&src[*first as usize..start as usize]);
+    let cue = || (!clock).then(|| cue_before(src, toks, length.first)).flatten().filter(in_paragraph);
     let bare = || ((clock || is(unit, is_day_unit)) && is(relation, has_bare_rule)).then_some(length.start);
-    comparison_before(src, toks, length.first, relation).filter(in_paragraph).or_else(|| bare().filter(in_paragraph))
+    comparison_before(src, toks, length.first, relation)
+        .filter(in_paragraph)
+        .or_else(|| bare().filter(in_paragraph).map(|first| cue().unwrap_or(first)))
 }
 
 /// Where the comparison starts when the two words just before the length
@@ -260,6 +268,21 @@ fn comparison_before(src: &str, toks: &[Span], length: usize, relation: usize) -
         with_lowercase(word(link), |link| with_lowercase(word(relation), |rel| has_rule(cue, link, rel)))
     })
     .then(|| toks[cue].start)
+}
+
+/// Where a comparison cue ends right before the length at `length` starts:
+/// `less than`, `no less than`, `al menos`, `niet minder dan`, and the
+/// Spanish links `menos de` and `no más de`, which the shared table reads
+/// only with `no menos de`.
+fn cue_before(src: &str, toks: &[Span], length: usize) -> Option<u32> {
+    let words: Vec<String> = (length.saturating_sub(3)..length).map(|k| src[toks[k].range()].to_lowercase()).collect();
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    let taken = match words.as_slice() {
+        [.., "niet", "minder" | "meer" | "langer", "dan"] | [.., "no", "menos" | "mas" | "más", "de"] => 3,
+        [.., "minder" | "meer" | "langer", "dan"] | [.., "menos" | "mas" | "más", "de"] => 2,
+        _ => turbo_grammar::time::comparison_cue(&words)?.0,
+    };
+    Some(toks[length - taken].start)
 }
 
 /// The first amount of a length with at least one fractional part.
@@ -335,7 +358,7 @@ fn may_precede_relation(src: &str, filter: &QueryFilter) -> bool {
         FilterKind::Temporal(t) if t.kind == TimeKind::Duration => false,
         FilterKind::Quantity(_) => false,
         // The date reader can take just the amount in “1/2 meses después de hoy”.
-        FilterKind::Temporal(t) if filter.surface.contains('/') && is_plain_day(filter, t) => true,
+        FilterKind::Temporal(t) if filter.surface.contains('/') && is_plain_day(t) && !names_a_unit(filter) => true,
         _ => return false,
     };
     let after = src[filter.span.end as usize..]

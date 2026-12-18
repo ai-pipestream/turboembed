@@ -6,12 +6,32 @@
 use turbo_unicode::category::{GeneralCategory, general_category};
 
 use crate::dec::Dec;
-use crate::engine::{Ctx, Dim, Entry, Kind, Lexicon};
+use crate::engine::{Ctx, Dim, Entry, Kind, Lexicon, Output, Rule, node, word as literal};
 use crate::unit::{
-    CurrencyUnit, Generic, Information, Length, Per, Rate, Speed, Temperature, Unit, Volume, Weight,
+    CurrencyUnit, DurationUnit, Energy, Frequency, Generic, Information, Length, Per, Power, Rate, Speed, Temperature,
+    Unit, Volume, Weight,
     currency::{CODES, code},
 };
 use crate::value::{Quantity, Value};
+
+/// The Italian and Portuguese number grammars use the same dimensions
+/// for numbers and percentages.
+pub(super) const BASIC_NUMBER: Dim = Dim(6);
+pub(super) const PERCENT_SIGN: Rule = Rule {
+    name: "pct_sign",
+    dim: super::en::PCT,
+    items: &[node(BASIC_NUMBER), literal("%")],
+    weight: 0,
+    build: super::en::rules::b_percent_after,
+};
+
+pub(super) fn basic_number_output(dim: Dim) -> Option<Output> {
+    match dim {
+        BASIC_NUMBER => Some(Output::Number),
+        super::en::PCT => Some(Output::Percent),
+        _ => None,
+    }
+}
 
 /// The number of dims of each number grammar these unit grammars extend;
 /// each language module checks its own against it.
@@ -31,9 +51,14 @@ pub(crate) const BARE: u8 = 1;
 pub(crate) const PREFIX: u8 = 2;
 /// A unit only in lowercase (`m`, not the `M` of a million).
 pub(crate) const LOWER: u8 = 4;
+/// A symbol of the shared unit table, a unit only as written there
+/// ([`Unit::from_symbol`]): `kHz` and `MW`, never `khz` or `mW`.
+pub(crate) const SYMBOL: u8 = 8;
+/// A unit only with a lowercase letter (`Tm`, not the trademark sign `TM`).
+pub(crate) const NOT_CAPS: u8 = 16;
 /// A unit whose prefix letter is lowercase and whose litre letter may be
 /// either (`dl` or `dL`, not `DL` or `Dl`).
-pub(crate) const LOWER_PREFIX: u8 = 8;
+pub(crate) const LOWER_PREFIX: u8 = 32;
 
 /// A unit word of a language's lexicon.
 pub(crate) struct Word {
@@ -91,11 +116,40 @@ pub(crate) trait UnitWords {
     const OF: &'static str = "";
 }
 
-/// The lexicon entries of `L`'s unit tables, the currency codes and the
-/// scale letters `c` and `f`.
+/// The symbols of `turbo-numeric`'s default unit set that no language's
+/// own words name, read the same in every one of these grammars. A
+/// [`RAW`] entry past the end of a language's words indexes this table.
+pub(crate) const SYMBOLS: &[Word] = &[
+    w("yd", Unit::Length(Length::Yard), SYMBOL),
+    w("mph", Unit::Speed(Speed::Per(Length::Mile, Per::Hour)), SYMBOL),
+    w("kph", Unit::Speed(Speed::Per(Length::Kilometer, Per::Hour)), SYMBOL),
+    w("tb", Unit::Information(Information::Terabit), 0),
+    w("pb", Unit::Information(Information::Petabit), 0),
+    w("ns", Unit::Duration(DurationUnit::Nanosecond), SYMBOL),
+    w("ms", Unit::Duration(DurationUnit::Millisecond), SYMBOL),
+    w("hz", Unit::Frequency(Frequency::Hertz), SYMBOL),
+    w("khz", Unit::Frequency(Frequency::Kilohertz), SYMBOL),
+    w("mhz", Unit::Frequency(Frequency::Megahertz), SYMBOL),
+    w("ghz", Unit::Frequency(Frequency::Gigahertz), SYMBOL),
+    w("kw", Unit::Power(Power::Kilowatt), SYMBOL),
+    w("mw", Unit::Power(Power::Megawatt), SYMBOL),
+    w("gw", Unit::Power(Power::Gigawatt), SYMBOL),
+    w("kwh", Unit::Energy(Energy::KilowattHour), SYMBOL),
+];
+
+/// The unit word a [`RAW`] entry of `L` indexes: one of `L`'s words, or
+/// past them one of the [`SYMBOLS`].
+pub(crate) fn word<L: UnitWords>(i: i64) -> Option<&'static Word> {
+    let i = usize::try_from(i).ok()?;
+    L::WORDS.get(i).or_else(|| SYMBOLS.get(i - L::WORDS.len()))
+}
+
+/// The lexicon entries of `L`'s unit tables and the shared [`SYMBOLS`],
+/// the currency codes and the scale letters `c` and `f`.
 pub(crate) fn entries<L: UnitWords>() -> Vec<Entry> {
     let e = |word, dim, value, flags| Entry { word, dim, value, flags };
-    let mut out: Vec<_> = L::WORDS.iter().enumerate().map(|(i, w)| e(w.word, RAW, i as i64, w.flags)).collect();
+    let mut out: Vec<_> =
+        L::WORDS.iter().chain(SYMBOLS).enumerate().map(|(i, w)| e(w.word, RAW, i as i64, w.flags)).collect();
     out.extend(CODES.iter().enumerate().map(|(i, (c, _))| e(c, CODE, i as i64, PREFIX)));
     out.extend(L::TIMES.iter().enumerate().map(|(i, (w, _))| e(w, TIME, i as i64, 0)));
     out.extend(L::COUNTRIES.iter().enumerate().map(|(i, (w, _, _))| e(w, COUNTRY, i as i64, 0)));
@@ -120,11 +174,12 @@ pub(crate) fn tonne(_: &[Value], _: &Ctx<'_>) -> Option<Value> {
 
 /// A unit word, read as bytes when written with a capital `B` (`MB`),
 /// `o`, `oc`, `of` and `ok` only after `º`, a [`LOWER`] word only when
-/// written without a capital, and a [`LOWER_PREFIX`] word only when its
-/// first letter is lowercase.
+/// written without a capital, a [`SYMBOL`] only as the shared unit table
+/// writes it, a [`NOT_CAPS`] word only with a lowercase letter, and a
+/// [`LOWER_PREFIX`] word only when its first letter is lowercase.
 pub(crate) fn raw<L: UnitWords>(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     let (i, flags) = v[0].term()?;
-    let entry = L::WORDS.get(i as usize)?;
+    let entry = word::<L>(i)?;
     if !spelled(entry, flags, ctx.raw(ctx.start)) {
         return None;
     }
@@ -134,6 +189,8 @@ pub(crate) fn raw<L: UnitWords>(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
             Unit::Information(Information::Megabit) => Unit::Information(Information::Megabyte),
             Unit::Information(Information::Gigabit) => Unit::Information(Information::Gigabyte),
             Unit::Information(Information::Kilobit) => Unit::Information(Information::Kilobyte),
+            Unit::Information(Information::Terabit) => Unit::Information(Information::Terabyte),
+            Unit::Information(Information::Petabit) => Unit::Information(Information::Petabyte),
             u => u,
         };
     }
@@ -141,11 +198,16 @@ pub(crate) fn raw<L: UnitWords>(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
 }
 
 /// Whether `written` may be the unit word `entry` with the lexicon flags
-/// `flags`: a [`LOWER`] word has no capital, and a [`LOWER_PREFIX`] word
-/// has a lowercase first letter.
+/// `flags`: a [`LOWER`] word has no capital, a [`NOT_CAPS`] word has a
+/// lowercase letter, a [`LOWER_PREFIX`] word has a lowercase first letter,
+/// and a [`SYMBOL`] is written as the shared unit table writes it. [`raw`]
+/// reads a unit by this rule and [`kelvin_amount`] looks for the unit after
+/// a bare `k` by it, so the two agree.
 fn spelled(entry: &Word, flags: u8, written: &str) -> bool {
     !(flags & LOWER != 0 && written.chars().any(char::is_uppercase))
+        && (flags & NOT_CAPS == 0 || written.chars().any(char::is_lowercase))
         && !(flags & LOWER_PREFIX != 0 && written.chars().next().is_some_and(char::is_uppercase))
+        && (flags & SYMBOL == 0 || Unit::from_symbol(written) == Some(entry.unit))
         && entry.accepts_spelling(written)
 }
 
@@ -166,9 +228,10 @@ pub(crate) fn kelvin_fits<L: UnitWords>(lexicon: &Lexicon, ctx: &Ctx<'_>, contex
         return true;
     }
     let names = |i: usize, unit: fn(&Word) -> bool| {
-        lexicon.lookup(ctx.word(i)).iter().any(|e| {
-            e.dim == RAW && L::WORDS.get(e.value as usize).is_some_and(|w| unit(w) && w.accepts_spelling(ctx.raw(i)))
-        })
+        lexicon
+            .lookup(ctx.word(i))
+            .iter()
+            .any(|e| e.dim == RAW && word::<L>(e.value).is_some_and(|w| unit(w) && w.accepts_spelling(ctx.raw(i))))
     };
     let degree = |w: &Word| w.unit == Unit::Temperature(Temperature::Degree);
     if last > ctx.start && names(last - 1, degree) {
@@ -209,7 +272,7 @@ pub(crate) fn kelvin_amount<L: UnitWords>(lexicon: &Lexicon, ctx: &Ctx<'_>, cont
     let glued = |i: usize| i < len && ctx.lexeme(i).glued;
     let listed = |i: usize| {
         lexicon.lookup(ctx.word(i)).iter().any(|e| match e.dim {
-            RAW => L::WORDS.get(e.value as usize).is_some_and(|w| spelled(w, e.flags, ctx.raw(i))),
+            RAW => self::word::<L>(e.value).is_some_and(|w| spelled(w, e.flags, ctx.raw(i))),
             CODE => CODES.get(e.value as usize).is_some_and(|(c, _)| code_fits(c, ctx.raw(i))),
             _ => false,
         })
@@ -474,13 +537,18 @@ mod tests {
     fn entries_index_each_table_by_its_own_dim() {
         let all = entries::<Two>();
         let of = |dim: Dim| all.iter().filter(|e| e.dim == dim).map(|e| (e.word, e.value)).collect::<Vec<_>>();
-        assert_eq!(of(RAW), [("km", 0), ("lb", 1)]);
+        let symbols = SYMBOLS.iter().enumerate().map(|(i, w)| (w.word, i as i64 + 2));
+        assert_eq!(of(RAW), [("km", 0), ("lb", 1)].into_iter().chain(symbols).collect::<Vec<_>>());
+        assert_eq!(word::<Two>(1).map(|w| w.word), Some("lb"));
+        assert_eq!(word::<Two>(2).map(|w| w.word), Some("yd"));
+        assert!(word::<Two>(2 + SYMBOLS.len() as i64).is_none());
+        assert!(word::<Two>(-1).is_none());
         assert_eq!(of(TIME), [("h", 0)]);
         assert_eq!(of(COUNTRY), [("x", 0)]);
         assert_eq!(of(SCALE_WORD), [("c", 0), ("f", 1)]);
         assert_eq!(of(CODE).len(), CODES.len());
         assert!(all.iter().filter(|e| e.dim == CODE).all(|e| e.flags == PREFIX));
-        assert_eq!(all.len(), 2 + 1 + 1 + 2 + CODES.len());
+        assert_eq!(all.len(), 2 + SYMBOLS.len() + 1 + 1 + 2 + CODES.len());
     }
 
     #[test]

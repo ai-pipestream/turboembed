@@ -170,8 +170,10 @@ Rules include `veintidós kilómetros`, `metros cuadrados`, `pies cúbicos`,
 `Mb` and `MB` remain distinct. `mm` is a millimetre only in lowercase: `MM`
 after an amount is the million of the number grammar (`5 MM de dólares`), as
 in English. A capital `T` after digits is 10^12, except a `T` before `métrica`
-or `métricas`, the tonne of `5 T. métrica`. `º` requires a temperature scale or
-temperature context, so ordinary ordinal indicators such as `3º` are not
+or `métricas`, the tonne of `5 T. métrica`. `Tm` and `tm`, the common
+abbreviation of *tonelada métrica*, are the metric tonne; `TM`, all in
+capitals, is the trademark sign and no unit. `º` requires a temperature scale
+or temperature context, so ordinary ordinal indicators such as `3º` are not
 quantities.
 Currency country qualifiers follow the name, as in `dólares canadienses` or
 `francos suizos`. Generic dollars retain the existing USD convention; the

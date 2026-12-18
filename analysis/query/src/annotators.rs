@@ -3,9 +3,12 @@
 //!   remains undetermined until the trained language head is available.
 //! - [`GazetteerCandidateAnnotator`]: fast multi-token gazetteer phrase
 //!   matcher producing candidate location entities for [`turbo_geo::GeocodeAnnotator`].
-//! - [`QueryGrammarAnnotator`] and [`QueryTimeAnnotator`]: trigger-gated
-//!   wrappers around [`turbo_grammar::GrammarAnnotator`] and [`turbo_grammar::TimeAnnotator`] that
-//!   skip chart parsing when no grammar/time lexical triggers are present.
+//! - [`QueryGrammarAnnotator`]: the query's quantities and percentages from
+//!   the profile language's [`turbo_grammar::GrammarAnnotator`], with its
+//!   numbers, ordinals and money only when a grammar trigger is present.
+//! - [`QueryTimeAnnotator`]: a trigger-gated wrapper around
+//!   [`turbo_grammar::TimeAnnotator`] that skips chart parsing when no time
+//!   lexical trigger is present.
 
 use std::sync::Arc;
 
@@ -14,8 +17,9 @@ use turbo_analysis_layers::{Entities, Tag, TagSet, Tokens};
 use turbo_geo::{DEFAULT_LOCATION_TYPE, Entry, Gazetteer, GeoResolution, Locations, by_prior_view};
 use turbo_stopword::Stopwords;
 
+pub use crate::grammar_step::QueryGrammarAnnotator;
 pub(crate) use crate::lang_model::SequentialBuilder;
-pub use crate::lang_model::{QueryGrammarAnnotator, QuerySpanDetector, default_span_detector};
+pub use crate::lang_model::{QuerySpanDetector, default_span_detector};
 use crate::lang_model::{is_loc_preposition, is_non_place_word, is_place_connector, with_lowercase};
 pub use crate::time_annotator::QueryTimeAnnotator;
 
