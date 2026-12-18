@@ -265,14 +265,14 @@ class RuleTests(unittest.TestCase):
 
     def test_implementer_named_in_a_comment_cannot_pass(self):
         comments = [
-            make_comment("ROLE: IMPLEMENTER (kimi-4069-main-rebase)\n\nMerged main.", cid=1),
-            verdict("kimi-4069-second-af2ed1b9", at="2026-12-14T10:01:00Z", cid=2),
+            make_comment("ROLE: IMPLEMENTER (claude-opus-4069-main-rebase)\n\nMerged main.", cid=1),
+            verdict("opus-4069-second-af2ed1b9", at="2026-12-14T10:01:00Z", cid=2),
             verdict("muse", at="2026-12-14T10:02:00Z", cid=3),
         ]
         res = check(comments=comments)
         self.assertFalse(res["approved"])
         self.assertEqual(res["passes"], ["muse"])
-        self.assertEqual(res["self_passes"], ["kimi-4069-second-af2ed1b9"])
+        self.assertEqual(res["self_passes"], ["opus-4069-second-af2ed1b9"])
 
     def test_a_pass_from_another_reviewer_cannot_withdraw_a_block(self):
         comments = [
@@ -471,7 +471,7 @@ class RuleTests(unittest.TestCase):
 class OwnCommitTests(unittest.TestCase):
     def passes_with(self, sentence: str) -> dict:
         comments = [
-            make_comment(f"ROLE: REVIEWER (muse)\nCOMMIT: {HEAD}\nVERDICT: PASS (muse)\n\n{sentence}", cid=1),
+            make_comment(f"ROLE: REVIEWER (grok-4.7)\nCOMMIT: {HEAD}\nVERDICT: PASS (grok-4.7)\n\n{sentence}", cid=1),
             verdict("antigravity", cid=2),
         ]
         return check(make_pr(commits_count=2), comments, commits=[make_commit(sha=OTHER), make_commit()])
@@ -498,7 +498,7 @@ class OwnCommitTests(unittest.TestCase):
         ]:
             res = self.passes_with(sentence)
             self.assertFalse(res["approved"], sentence)
-            self.assertEqual((res["passes"], res["self_passes"]), (["antigravity"], ["muse"]), sentence)
+            self.assertEqual((res["passes"], res["self_passes"]), (["antigravity"], ["grok-4.7"]), sentence)
 
     def test_a_push_by_someone_else_voids_nothing(self):
         short = OTHER[:9]
@@ -519,16 +519,73 @@ class OwnCommitTests(unittest.TestCase):
     def test_push_admission_without_verdict_disqualifies_separate_pass(self):
         comments = [
             make_comment(
-                f"ROLE: REVIEWER FINDINGS (antigravity, no stamp)\nCOMMIT: {HEAD}\n\n"
+                f"ROLE: REVIEWER FINDINGS (cursor, no stamp)\nCOMMIT: {HEAD}\n\n"
                 f"Merged main and pushed one fix commit `{HEAD[:9]}`.",
                 cid=1,
             ),
-            verdict("antigravity", at="2026-12-14T10:05:00Z", cid=2),
+            verdict("cursor", at="2026-12-14T10:05:00Z", cid=2),
             verdict("muse", at="2026-12-14T10:06:00Z", cid=3),
         ]
         res = check(comments=comments)
         self.assertFalse(res["approved"])
-        self.assertEqual((res["passes"], res["self_passes"]), (["muse"], ["antigravity"]))
+        self.assertEqual((res["passes"], res["self_passes"]), (["muse"], ["cursor"]))
+
+
+class EditorTests(unittest.TestCase):
+    """kimi, muse and antigravity are told to fix what they find, so their
+    PASS counts on a head that carries their own fix, as one of the two."""
+
+    def edited_by(self, editor: str, pr=None, **kw) -> dict:
+        comments = [
+            make_comment(f"ROLE: IMPLEMENTER ({editor})\n\nPushed the fix for my finding.", cid=1),
+            verdict(editor, at="2026-12-14T10:01:00Z", cid=2),
+            verdict("grok-4.7", at="2026-12-14T10:02:00Z", cid=3),
+        ]
+        return check(pr or make_pr(branch="claude/fix"), comments, **kw)
+
+    def test_an_editor_pass_counts_on_a_head_it_fixed(self):
+        for editor in ["muse", "kimi-4069-first", "antigravity", "claude-muse"]:
+            res = self.edited_by(editor)
+            self.assertTrue(res["approved"], (editor, res))
+            self.assertEqual(sorted(res["passes"]), sorted([editor, "grok-4.7"]), editor)
+            self.assertEqual(res["self_passes"], [], editor)
+        short = OTHER[:9]
+        comments = [
+            make_comment(f"ROLE: REVIEWER (muse)\nCOMMIT: {HEAD}\nVERDICT: PASS (muse)\n\nI pushed {short}.", cid=1),
+            verdict("cursor", cid=2),
+        ]
+        res = check(make_pr(commits_count=2), comments, commits=[make_commit(sha=OTHER), make_commit()])
+        self.assertTrue(res["approved"], res)
+
+    def test_other_reviewers_still_cannot_pass_a_head_they_fixed(self):
+        for editor in ["cursor", "opus", "codex-sol", "argon", "carbon", "merge-mager"]:
+            res = self.edited_by(editor)
+            self.assertFalse(res["approved"], editor)
+            self.assertEqual((res["passes"], res["self_passes"]), (["grok-4.7"], [editor]), editor)
+
+    def test_an_editor_pass_needs_a_pass_from_a_reviewer_with_no_commit(self):
+        comments = [
+            make_comment("ROLE: IMPLEMENTER (muse)\n\nPushed a fix.", cid=1),
+            make_comment("ROLE: IMPLEMENTER (kimi-first)\n\nPushed a fix.", cid=2),
+            verdict("muse", at="2026-12-14T10:01:00Z", cid=3),
+            verdict("kimi-first", at="2026-12-14T10:02:00Z", cid=4),
+        ]
+        res = check(make_pr(branch="claude/fix"), comments)
+        self.assertFalse(res["approved"], res)
+        self.assertEqual(res["passes"], [])
+        both = make_pr(branch="claude/fix", body="ROLE: IMPLEMENTER (fable)\n\nCloses #1")
+        res = check(both, [make_comment("ROLE: IMPLEMENTER (antigravity)\n\nPushed a fix.", cid=1),
+                           verdict("krick fable", cid=2), verdict("antigravity", cid=3)])
+        self.assertFalse(res["approved"], res)
+
+    def test_an_editor_cannot_pass_its_own_pull_request(self):
+        res = self.edited_by("muse", pr=make_pr(branch="muse/fix"))
+        self.assertEqual((res["approved"], res["self_passes"]), (False, ["muse"]))
+        res = self.edited_by("kimi-2", pr=make_pr(branch="kimi/fix"))
+        self.assertEqual((res["approved"], res["self_passes"]), (False, ["kimi-2"]))
+        written = make_pr(branch="claude/fix", body="ROLE: IMPLEMENTER (antigravity)\n\nCloses #1")
+        res = check(written, [verdict("antigravity", cid=1), verdict("grok-4.7", cid=2)])
+        self.assertEqual((res["approved"], res["self_passes"]), (False, ["antigravity"]))
 
 
 class CarryTests(unittest.TestCase):
@@ -630,29 +687,59 @@ class CarryTests(unittest.TestCase):
         head = repo.merge_main()
         comments = [
             make_comment(
-                f"ROLE: REVIEWER (muse)\nCOMMIT: {head}\nVERDICT: PASS (muse)\n\nMerged main and pushed `{head[:9]}`.",
+                f"ROLE: REVIEWER (grok-4.7)\nCOMMIT: {head}\nVERDICT: PASS (grok-4.7)\n\nMerged main and pushed `{head[:9]}`.",
                 cid=1,
             ),
             verdict("antigravity", sha=head, cid=2),
         ]
         self.assertTrue(repo.check(comments, head, [repo.first, head])["approved"])
         res = repo.check(comments, head, [repo.first, head], use_git=False)
-        self.assertEqual((res["approved"], res["self_passes"]), (False, ["muse"]))
+        self.assertEqual((res["approved"], res["self_passes"]), (False, ["grok-4.7"]))
 
     def test_pushing_tests_only_is_no_commit_of_ones_own(self):
         repo = Repo(self)
         repo.write("analysis/query/tests/rows.rs", "#[test]\nfn row() {}\n")
         head = repo.commit("more rows")
-        said = f"ROLE: REVIEWER (muse)\nCOMMIT: {head}\nVERDICT: PASS (muse)\n\nI pushed `{head[:9]}`, tests only."
+        said = f"ROLE: REVIEWER (grok-4.7)\nCOMMIT: {head}\nVERDICT: PASS (grok-4.7)\n\nI pushed `{head[:9]}`, tests only."
         comments = [make_comment(said, cid=1), verdict("antigravity", sha=repo.first, cid=2)]
         res = repo.check(comments, head, [repo.first, head])
         self.assertTrue(res["approved"], res)
         repo.write("src/feature.rs", "feature\nand a fix\n")
         fix = repo.commit("fix")
-        said = f"ROLE: REVIEWER (muse)\nCOMMIT: {fix}\nVERDICT: PASS (muse)\n\nI pushed `{fix[:9]}`."
+        said = f"ROLE: REVIEWER (grok-4.7)\nCOMMIT: {fix}\nVERDICT: PASS (grok-4.7)\n\nI pushed `{fix[:9]}`."
         comments = [make_comment(said, cid=1), verdict("antigravity", sha=fix, cid=2)]
         res = repo.check(comments, fix, [repo.first, head, fix])
-        self.assertEqual((res["approved"], res["self_passes"]), (False, ["muse"]))
+        self.assertEqual((res["approved"], res["self_passes"]), (False, ["grok-4.7"]))
+
+    def test_an_implementer_note_for_a_tests_only_commit_voids_no_pass(self):
+        repo = Repo(self)
+        repo.write("analysis/query/tests/rows.rs", "#[test]\nfn row() {}\n")
+        tests = repo.commit("more rows")
+        head = repo.merge_main()
+        note = make_comment(
+            f"ROLE: IMPLEMENTER (grok-4.7)\n\nPushed `{tests[:9]}` (tests only) and merged main as `{head[:9]}`.",
+            created="2026-12-14T10:05:00Z", cid=3,
+        )
+        passes = [verdict("grok-4.7", sha=repo.first, cid=1), verdict("cursor", sha=repo.first, cid=2)]
+        res = repo.check(passes + [note], head, [repo.first, tests, head])
+        self.assertTrue(res["approved"], res)
+        self.assertEqual(len(res["carried"]), 2)
+        # A note that names no commit, or one with no clone to read it in, still marks its signer.
+        bare = make_comment("ROLE: IMPLEMENTER (grok-4.7)\n\nAdded rows.", created="2026-12-14T10:05:00Z", cid=3)
+        res = repo.check(passes + [bare], head, [repo.first, tests, head])
+        self.assertEqual((res["approved"], res["self_passes"]), (False, ["grok-4.7"]))
+        at_head = [verdict("grok-4.7", sha=head, cid=1), verdict("cursor", sha=head, cid=2)]
+        res = repo.check(at_head + [note], head, [repo.first, tests, head], use_git=False)
+        self.assertEqual((res["approved"], res["self_passes"]), (False, ["grok-4.7"]))
+        # A note that names a code commit marks it too.
+        repo.write("src/feature.rs", "feature\nand a fix\n")
+        fix = repo.commit("fix")
+        note = make_comment(
+            f"ROLE: IMPLEMENTER (grok-4.7)\n\nPushed `{tests[:9]}` and `{fix[:9]}`.", created="2026-12-14T10:05:00Z", cid=3,
+        )
+        fresh = [verdict("grok-4.7", sha=fix, cid=1), verdict("cursor", sha=fix, cid=2)]
+        res = repo.check(fresh + [note], fix, [repo.first, tests, head, fix])
+        self.assertEqual((res["approved"], res["self_passes"]), (False, ["grok-4.7"]))
 
     def test_test_paths(self):
         for path in ["analysis/query/tests/rows.rs", "core/src/tests.rs", "scripts/test_queued_review.py",

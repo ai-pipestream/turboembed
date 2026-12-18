@@ -257,17 +257,20 @@ fn all_starting_cues_keep_the_duration_and_quarter() {
 fn unrelated_dates_do_not_hide_the_duration() {
     let analyzer = analyzer("en");
     for (query, expected) in [
+        // A length that starts at a period is one range from the
+        // period's first day, so the two weeks and the quarter read
+        // together, beside the other date and not hidden by it.
         (
             "tomorrow, 2 weeks starting next year's first quarter",
-            vec!["tomorrow", "2 weeks", "next year's first quarter"],
+            vec!["tomorrow", "2 weeks starting next year's first quarter"],
         ),
         (
             "2 weeks beginning next year's first quarter, yesterday",
-            vec!["2 weeks", "next year's first quarter", "yesterday"],
+            vec!["2 weeks beginning next year's first quarter", "yesterday"],
         ),
         (
             "2 weeks starting next year's first quarter, 2 weeks beginning last year's second quarter",
-            vec!["2 weeks", "next year's first quarter", "2 weeks", "last year's second quarter"],
+            vec!["2 weeks starting next year's first quarter", "2 weeks beginning last year's second quarter"],
         ),
         ("2 weeks starting Tuesday", vec!["2 weeks starting Tuesday"]),
     ] {
