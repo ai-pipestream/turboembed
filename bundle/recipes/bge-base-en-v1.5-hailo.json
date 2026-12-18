@@ -179,11 +179,14 @@
         "host_weights": "weights-f32",
         "produced_by": {
           "from": "onnx-f32",
-          "container": "turbo-hailo-dfc@sha256:09035a092a5e5743822363985b3dc06c9bcaf026133f36252247889404a95301",
+          "container": "turbo-hailo-dfc@sha256:c7d6ded66be3eb361d6830eb3fa075f39af748224b73a984dfd8696b63d067d2",
           "inputs": [
             "calibration/hailo10h-texts.jsonl"
           ],
-          "optimization_level": 2
+          "a16": [
+            "ew_add",
+            "normalization"
+          ]
         }
       },
       {
@@ -342,7 +345,7 @@
     {
       "path": "bge-base-en-v1.5.hailo10h-calibration.jsonl",
       "to": "calibration/hailo10h-texts.jsonl",
-      "sha256": "78aea82af79d16937a42b794bfedc6d7930b28a29732e787a6e6eb0cdcff1492"
+      "sha256": "8ca5c0c80ee533af891ddeddca4f5db0c715a96318177f5cbf6a9b299dd1359f"
     }
   ]
 }

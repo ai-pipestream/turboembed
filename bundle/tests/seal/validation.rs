@@ -270,14 +270,14 @@ fn a_hef_is_compiled_from_the_export_in_a_pinned_container() {
     let c = write(&|a| a["produced_by"]["compiler_optimization"] = json!("max")).unwrap();
     let hef = c.iter().find(|c| c.name == "hef-hailo10h-s128").unwrap();
     assert_eq!(hef.args[10..], ["--compiler-optimization", "max"]);
-    // optimization_level is passed on, after compiler_optimization.
+    // a16 is passed on, after compiler_optimization.
     let c = write(&|a| {
         a["produced_by"]["compiler_optimization"] = json!("max");
-        a["produced_by"]["optimization_level"] = json!(2);
+        a["produced_by"]["a16"] = json!(["ew_add", "normalization"]);
     })
     .unwrap();
     let hef = c.iter().find(|c| c.name == "hef-hailo10h-s128").unwrap();
-    assert_eq!(hef.args[10..], ["--compiler-optimization", "max", "--optimization-level", "2"]);
+    assert_eq!(hef.args[10..], ["--compiler-optimization", "max", "--a16", "ew_add,normalization"]);
     let refused = |edit: &dyn Fn(&mut Value), says: &str| {
         let e = write(edit).unwrap_err();
         assert!(e.contains(says), "{says}: {e}");
@@ -292,8 +292,10 @@ fn a_hef_is_compiled_from_the_export_in_a_pinned_container() {
     refused(&|a| a["fixed_batch"] = json!(4), "fixed_batch 1");
     refused(&|a| a["target"] = json!(""), "names its target");
     refused(&|a| a["produced_by"]["compiler_optimization"] = json!("fast"), "\"max\" or absent");
-    refused(&|a| a["produced_by"]["optimization_level"] = json!(5), "0 to 4");
-    refused(&|a| a["produced_by"]["optimization_level"] = json!("2"), "0 to 4");
+    refused(&|a| a["produced_by"]["a16"] = json!([]), "distinct layer kinds");
+    refused(&|a| a["produced_by"]["a16"] = json!(["dense"]), "distinct layer kinds");
+    refused(&|a| a["produced_by"]["a16"] = json!(["ew_add", "ew_add"]), "distinct layer kinds");
+    refused(&|a| a["produced_by"]["a16"] = json!("ew_add"), "distinct layer kinds");
     fs::remove_dir_all(d).unwrap();
 }
 

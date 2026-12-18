@@ -295,8 +295,9 @@ fn staged_hefs_require_the_recipe_calibration_digest_for_every_target() {
         assert!(path.is_file());
         let settings = report["settings"].as_array_mut().unwrap();
         settings.push(json!(format!("compiler_optimization={optimization}")));
-        if let Some(level) = artifact["produced_by"]["optimization_level"].as_u64() {
-            settings.push(json!(format!("optimization_level={level}")));
+        if let Some(kinds) = artifact["produced_by"]["a16"].as_array() {
+            let kinds: Vec<&str> = kinds.iter().map(|k| k.as_str().unwrap()).collect();
+            settings.push(json!(format!("a16={}", kinds.join(","))));
         }
         settings.push(json!(format!("calibration_sha256={}", "0".repeat(64))));
         write(&report);

@@ -42,9 +42,9 @@ blobs/sha256/ac7828a81a121b72c338eb5fd1662226cc44c2fe248e8e4e2c94d0fb46e14176  b
 # Bundles the benchmark records, eval records and receipts were made with.
 blobs/sha256/0ecbae3e134445be5963318db4ff8a94cbb0757e0864c96d3653d1279ab92848  bundle  BAAI/bge-base-en-v1.5 (first recorded in benchmarks/records/b70.levelzero.embed.exact-dense.bge-base-en-v1-5-0ecbae3e.63c64065f42f.json)
 blobs/sha256/16dfb6a8b98742cff180a357db2a1adcda7ffec8c320fcc7030f875c6f1bf09a  bundle  BAAI/bge-base-en-v1.5 (earlier eval records, replaced under #1652)
-blobs/sha256/4244634183dfa3171b1ffcbd29b146a2e33559c97b22c0e91defdc7aff8e4028  bundle  BAAI/bge-base-en-v1.5 with the Hailo-10H HEF only (weights, ONNX and hef-hailo10h-s128 of bundle/recipes/bge-base-en-v1.5-hailo.json), for the core conformance test on the Hailo-10H
 blobs/sha256/5e903b0140e1c3efce0ac0cd7a9911005012086907c741e39b8bab75dd02795a  bundle  BAAI/bge-base-en-v1.5 (first recorded in benchmarks/records/arl-npu.npu.ngraph-lite.embed.fastest-dense.b1.bge-base-en-v1-5-5e903b01.e56bb0bfad5f.json)
 blobs/sha256/8685892d070d4a9c2fa842da5d28fc416e811c33da6254d431b94b93e06c5a16  bundle  BAAI/bge-base-en-v1.5 (first recorded in analysis/eval/records/bge-base-turbo-chunker-254-200-instruction/arguana.json)
+blobs/sha256/88af168ed235447885296f16cf8d28f2d5992f35edb245f099f5675587df67cc  bundle  BAAI/bge-base-en-v1.5 with the Hailo-10H HEF only (weights, ONNX and hef-hailo10h-s128 of bundle/recipes/bge-base-en-v1.5-hailo.json), for the core conformance test on the Hailo-10H
 blobs/sha256/fd11eab406647ca0c909e1618b8a24c9866310c1493e8020e7ce23e659f0546b  bundle  BAAI/bge-base-en-v1.5 (earlier eval records, replaced under #1652)
 blobs/sha256/6961016910fa740056d8719fa8a6d40f2796ffad6a83239c19114e5922a49407  bundle  BAAI/bge-large-en-v1.5 (first recorded in benchmarks/records/b70.levelzero.embed.exact-dense.bge-large-en-v1-5-69610169.63c64065f42f.json)
 blobs/sha256/7ff68f5c3f3a570e49a15d300621f00c93c5462c50fe20bf4e4c71d8b386caf3  bundle  BAAI/bge-large-en-v1.5 (first recorded in benchmarks/records/arl-npu.npu.ngraph-lite.embed.fastest-dense.b1.bge-large-en-v1-5-7ff68f5c.de964e7a6bcf.json)
