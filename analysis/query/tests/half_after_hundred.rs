@@ -100,6 +100,8 @@ fn a_half_after_a_hundred_has_no_reading_outside_money() {
         // Money already has none.
         ("en", "a hundred and a half dollars", free("hundred half dollars")),
         ("nl", "tweehonderd en een half euro", free("tweehonderd half euro")),
+        ("nl", "honderd en één half euro", free("honderd één half euro")),
+        ("nl", "tweehonderd en één half euro", free("tweehonderd één half euro")),
     ]);
 }
 
@@ -146,6 +148,8 @@ fn a_half_after_a_hundred_moves_no_day_either() {
     check(&[
         ("en", "a hundred and a half days ago", free("hundred half days ago")),
         ("en", "in a hundred and a half days", free("hundred half days")),
+        ("nl", "een maand en één half na vandaag", free("maand één half vandaag")),
+        ("nl", "in 1 maand en één half", free("1 maand één half")),
     ]);
 }
 
