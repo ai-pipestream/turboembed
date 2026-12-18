@@ -164,17 +164,17 @@ fn a_sub_second_length_starting_now_builds_no_range() {
     }
 }
 
-/// A leading `for` before a sub-second length from `now` keeps the
-/// fallback reading: the length spans its one grain from the instant
-/// (`0.5 seconds` contains ...200.5) and `for` stays free in `es`.
+/// A leading `for` before a sub-second length from `now` reads as the
+/// length from `now` does. A move by a fraction of a second is refused
+/// (#3971: bounds are whole seconds), so neither reads a filter, and the
+/// length stays free text.
 #[test]
-fn a_leading_for_before_a_sub_second_length_from_now_keeps_the_fallback_range() {
-    let now = local("2026-07-14T00:00");
+fn a_leading_for_before_a_sub_second_length_from_now_reads_as_the_bare_length() {
     for language in ["en", "es"] {
         let analyzer = analyzer(language);
+        let (bare, _) = rows(&analyzer, "0.5 seconds from now");
         let (got, free) = rows(&analyzer, "for 0.5 seconds from now");
-        let want = vec![("0.5 seconds from now".to_owned(), QueryComparisonOp::Range, Some(now), Some(now + 1))];
-        let want_free = if language == "es" { "for" } else { "" };
-        assert_eq!((got, free), (want, want_free.to_owned()), "{language}");
+        assert_eq!((&got, &bare), (&vec![], &vec![]), "{language}");
+        assert!(free.contains("0.5 seconds"), "{language}: free {free:?}");
     }
 }
