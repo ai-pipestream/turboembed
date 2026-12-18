@@ -500,7 +500,7 @@ fn convert_money_ecb(
 }
 
 fn lookup_si_quantity(doc: &Document, val_span: Span, q: &QuantityFilter) -> (String, String, f64) {
-    for key in [Key::<Quantities>::DEFAULT, GRAMMAR_PERCENTS] {
+    for key in [GRAMMAR_PERCENTS, Key::<Quantities>::DEFAULT] {
         let Some(layer) = doc.get_key(&key) else { continue };
         let view = layer.spans.view();
         for (ix, raw) in layer.spans.iter() {

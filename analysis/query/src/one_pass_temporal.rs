@@ -109,11 +109,14 @@ pub(crate) fn distance_head(cue: &str, head: &str, than: bool) -> bool {
             // `less` and `menos` join `fewer` and `lower`: the grammar
             // reads `no less than` and `no menos de` before a moved
             // point as one head, as it does `no fewer than`. `more`
-            // keeps a negated head after the move word whole
-            // (`in no more than 3 days`). `greater` and `higher` join
-            // them: the grammar reads `no greater than` as one head
-            // too, before a moved point and before a span.
-            return matches!(w, "fewer" | "lower" | "less" | "more" | "menos" | "greater" | "higher");
+            // and Spanish `más` keep a negated head after the move word
+            // whole (`in no more than 3 days`), and the grammar sees the
+            // `no` of `no más de 3 horas antes de las 5` as it sees the
+            // `no` of `no more than`, so no move reads either. `greater`
+            // and `higher` join them: the grammar reads `no greater than`
+            // as one head too, before a moved point and before a span.
+            return matches!(w, "fewer" | "lower" | "less" | "more" | "menos" | "greater" | "higher")
+                || crate::move_head::is_mas(w);
         }
         with_lowercase(cue, |neg| crate::one_pass_filters::words_form_cue(&[neg, w]))
     })

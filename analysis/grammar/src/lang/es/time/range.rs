@@ -472,8 +472,7 @@ static BEFORE_STARTING: &[Rule] = &[
     ),
     // After a head, `desde` can only count the days since the point, so it
     // moves the point forward as `a partir de` does: `más de 3 días desde
-    // hoy`. Bare, `3 días desde hoy` can name three days from today and
-    // stays a duration and a bound.
+    // hoy`. Bare, `3 días desde hoy` moves the same way (`dt_since`).
     rr(
         "moded_more_since",
         MODED,
