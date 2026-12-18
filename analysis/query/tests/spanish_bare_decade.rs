@@ -102,7 +102,8 @@ fn a_counting_round_ten_after_los_names_no_decade() {
         ("los veinte años", &[("veinte años", Eq)]),
         ("los noventa libros", &[]),
         ("los noventa y dos", &[]),
-        ("los 90%", &[]),
+        // The query reads a percent as a quantity (#4119), never as a decade.
+        ("los 90%", &[("90%", Eq)]),
         ("los noventa mil", &[]),
         ("los diez", &[]),
         ("los 90 €", &[]),

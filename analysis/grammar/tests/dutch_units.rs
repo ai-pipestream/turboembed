@@ -154,3 +154,59 @@ fn dutch_pipeline_preserves_money_rate_denominators_and_unicode_offsets() {
         }
     }
 }
+
+#[test]
+fn dutch_money_and_a_half_leaves_a_half_percent() {
+    assert_eq!(quantities("5 euro en een half"), [("5 euro en een half".into(), 5.5, "EUR".into())]);
+    // The half is the percent's, so no money reading takes it.
+    for text in ["5 euro en een half procent", "5 euro en een half %"] {
+        let got = quantities(text);
+        assert!(!got.is_empty() && got.iter().all(|(span, ..)| !span.contains("half")), "{text}: {got:?}");
+    }
+}
+
+#[test]
+fn dutch_money_and_a_half_leaves_a_half_after_a_dash() {
+    for text in ["5 euro en een half-uur", "5 euro en een half - liter", "5 euro en een half\u{2014}uur"] {
+        let got = quantities(text);
+        assert_eq!(got.first(), Some(&("5 euro".into(), 5.0, "EUR".into())), "{text}: {got:?}");
+    }
+    for text in ["5 euro en een half\n\n- uur", "5 euro en een half -- bedankt", "5 euro en een half-"] {
+        let got = quantities(text);
+        assert_eq!(got.first(), Some(&("5 euro en een half".into(), 5.5, "EUR".into())), "{text}: {got:?}");
+    }
+}
+
+#[test]
+fn dutch_money_and_a_half_leaves_a_half_before_a_sign() {
+    for (text, half) in [
+        ("3 euro en een half €", ("een half €", "EUR")),
+        ("3 euro en een half£", ("een half£", "pound")),
+        ("50 € en een half $", ("een half $", "dollar")),
+        // A spaced digit after the sign is no amount of the sign.
+        ("3 euro en een half $ 3", ("een half $", "dollar")),
+    ] {
+        let money = if text.starts_with("50") { ("50 €", 50.0) } else { ("3 euro", 3.0) };
+        let want = [(money.0.into(), money.1, "EUR".into()), (half.0.into(), 0.5, half.1.into())];
+        assert_eq!(quantities(text), want, "{text}");
+    }
+    assert_eq!(quantities("3 euro en een half \u{2030}"), [("3 euro".into(), 3.0, "EUR".into())]);
+    // A digit glued to the sign starts the next amount, and a sign past a
+    // paragraph break is not the half's.
+    assert_eq!(
+        quantities("3 euro en een half $3"),
+        [("3 euro en een half".into(), 3.5, "EUR".into()), ("$3".into(), 3.0, "dollar".into())]
+    );
+    assert_eq!(quantities("3 euro en een half\n\n$"), [("3 euro en een half".into(), 3.5, "EUR".into())]);
+}
+
+#[test]
+fn dutch_money_and_a_half_not_across_a_web_address() {
+    for text in [
+        "5 euro https://example.com en een half",
+        "5 euro en een https://example.com half",
+        "5 euro www.example.com en een half",
+    ] {
+        assert_eq!(quantities(text), [("5 euro".into(), 5.0, "EUR".into())], "{text}");
+    }
+}

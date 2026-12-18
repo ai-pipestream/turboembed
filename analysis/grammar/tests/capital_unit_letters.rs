@@ -120,3 +120,24 @@ fn another_languages_metric_plural_keeps_the_trillion() {
         }
     }
 }
+
+/// Italian and Portuguese queries read their quantities from these
+/// grammars too (#4119), so their capital letters are no unit either.
+#[test]
+fn a_capital_letter_is_no_unit_in_italian_or_portuguese() {
+    for (lang, grammar) in [("it", &ITALIAN_UNITS as &dyn Grammar), ("pt", &PORTUGUESE_UNITS)] {
+        for text in ["5 M", "5M", "5 G", "5 T", "5 MI", "5 Mi"] {
+            assert_eq!(found(grammar, text, Output::Quantity), Vec::<String>::new(), "{lang}: {text}");
+        }
+        assert!(!found(grammar, "5 M€", Output::Quantity).iter().any(|q| q.starts_with("5 M = ")), "{lang}: 5 M€");
+        for (text, quantity) in [
+            ("5 m", "5 m = 5 m"),
+            ("5 g", "5 g = 5 g"),
+            ("5 t", "5 t = 5 t"),
+            ("5 mi", "5 mi = 5 mi"),
+            ("5 MW", "5 MW = 5 MW"),
+        ] {
+            assert_eq!(found(grammar, text, Output::Quantity), [quantity], "{lang}: {text}");
+        }
+    }
+}

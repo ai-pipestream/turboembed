@@ -7,7 +7,7 @@
 use turbo_analysis_layers::{Date, Modifier, Relation, TimeGrain};
 
 use crate::engine::{Ctx, Grammar, Item, Kind, Mention, Parser, Rule, glued, glued_word, node, opt_word, word};
-use crate::lang::en::time::clock::dig_len;
+use crate::lang::en::time::clock::{dig_len, dig_zero};
 use crate::lang::en::time::date as en;
 use crate::lang::en::time::lexicon::{self as words, rel};
 use crate::lang::en::time::{emit_date, r, term, term_value, year_ref};
@@ -18,7 +18,7 @@ use crate::value::Value;
 use crate::lang::en::time::lexicon::{BLACK_FRIDAY, EARTH, INDEPENDENCE, PATRICK, VALENTINE, WORKERS};
 use crate::lang::es::time::{
     ABBR, AMOUNT, ART, DATE, DAYWORD, DE, DIG, DOM, DT, DUR, HOL, HOLIDAY, KIND, MD, MDAY, MONTH, MONTHD, PERIOD,
-    PLURAL, QTR, RELW, SEASON, SEP, SHORT, UNIT, WD, WEEKDAY, YEAR,
+    PLURAL, QTR, RELW, ROMAN, SEASON, SEP, SHORT, UNIT, WD, WEEKDAY, YEAR,
 };
 use crate::lang::es::{INT, ORD, TEEN, TENS};
 
@@ -183,6 +183,9 @@ pub(super) fn split_range(parser: &Parser, id: u32, reserved_end: u32) -> Option
 mod builders;
 use builders::*;
 
+mod holiday_near;
+use holiday_near::*;
+
 mod rules;
 pub(super) use rules::RULES;
 
@@ -247,6 +250,59 @@ fn next_holiday_word(ctx: &Ctx<'_>, prev: usize) -> Option<usize> {
     } else {
         ctx.joins_previous(a).then_some(a)
     }
+}
+
+/// Whether the relative word that ends a holiday belongs to what follows
+/// it: a complement after `anterior` or `siguiente` (`la navidad anterior
+/// a la boda`), or a unit or weekday it heads and agrees with, or
+/// `mañana`, in the same paragraph (`navidad próximo año`, `halloween
+/// próxima semana`, `el viernes santo pasado mañana`). `la navidad pasada`,
+/// `la navidad pasada día 3` and a unit past a paragraph break take
+/// neither.
+pub(super) fn relative_opens_next(ctx: &Ctx<'_>) -> bool {
+    let Some(a) = ctx.after() else { return false };
+    let (rel, after) = (ctx.word(ctx.end - 1), ctx.word(a));
+    if matches!(rel, "anterior" | "anteriores" | "siguiente" | "siguientes")
+        && matches!(after, "a" | "al" | "de" | "del")
+    {
+        return true;
+    }
+    ctx.joins_previous(a)
+        && super::SPANISH_TIMES.lexicon().lookup(after).iter().any(|e| match e.dim {
+            super::UNIT | super::WEEKDAY => agrees(rel, e),
+            dim => dim == super::DAYWORD && e.value == 1,
+        })
+}
+
+/// `fin de semana de la <holiday>` and `finde de la <holiday>` as the
+/// holiday's weekend, unless a relative word heads the weekend in the
+/// same paragraph (`el próximo fin de semana de la navidad`): then the
+/// relative weekend and the holiday read apart, as main reads them, and
+/// the relative word is never left over.
+pub(super) fn b_holiday_weekend_de_la(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let heads = c.before().is_some_and(|b| {
+        c.joins_previous(c.start) && super::SPANISH_TIMES.lexicon().lookup(c.word(b)).iter().any(|e| e.dim == RELW)
+    });
+    if heads { None } else { en::b_holiday_weekend(v, c) }
+}
+
+/// Whether a relative word agrees in gender and number with the unit or
+/// weekday `noun`: `próximo año`, `pasada semana`, `siguientes meses`, not
+/// `pasada día` or `pasada años`. `siguiente` and `anterior` carry no
+/// gender, and `lunes` to `viernes` no number.
+fn agrees(rel: &str, noun: &crate::engine::Entry) -> bool {
+    let (stem, plural) = rel.strip_suffix('s').map_or((rel, false), |stem| (stem, true));
+    let feminine = matches!(
+        noun.word.trim_end_matches('s'),
+        "semana" | "quincena" | "decada" | "noche" | "hora" | "hra" | "hr" | "h"
+    );
+    let gender = match stem.chars().last() {
+        Some('a') => feminine,
+        Some('o') => !feminine,
+        _ => true,
+    };
+    let invariable = noun.dim == super::WEEKDAY && noun.word.ends_with("es");
+    gender && (invariable || plural == (noun.flags & super::PLURAL != 0))
 }
 
 /// Whether the match ends on the first word of a holiday's name, as in

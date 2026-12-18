@@ -1,6 +1,7 @@
 use super::super::SHIFT_LENGTH;
 use super::*;
 use crate::engine::opt_glued_word;
+use crate::engine::rule::opt_separator;
 
 pub(super) const fn rr(
     name: &'static str,
@@ -303,7 +304,15 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr(
         "range_less_after",
         RANGE,
-        &[word("less"), word("than"), node(SHIFT_LENGTH), word("after"), node(DPOINT)],
+        &[
+            word("less"),
+            opt_separator(),
+            opt_glued_word("-"),
+            word("than"),
+            node(SHIFT_LENGTH),
+            word("after"),
+            node(DPOINT),
+        ],
         b_less_after,
     ),
     // `from` moves the same way into the future: `less than 3 days from
@@ -314,6 +323,40 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
         RANGE,
         &[word("less"), word("than"), node(SHIFT_LENGTH), word("from"), node(DPOINT)],
         b_less_after,
+    ),
+    rr(
+        "moded_no_less_after",
+        MODED,
+        &[
+            word("no"),
+            opt_separator(),
+            opt_glued_word("-"),
+            word("less"),
+            opt_separator(),
+            opt_glued_word("-"),
+            word("than"),
+            node(SHIFT_LENGTH),
+            word("after"),
+            node(DPOINT),
+        ],
+        b_no_less_after,
+    ),
+    rr(
+        "moded_not_less_after",
+        MODED,
+        &[
+            word("not"),
+            opt_separator(),
+            opt_glued_word("-"),
+            word("less"),
+            opt_separator(),
+            opt_glued_word("-"),
+            word("than"),
+            node(SHIFT_LENGTH),
+            word("after"),
+            node(DPOINT),
+        ],
+        b_no_less_after,
     ),
     // Bounded and modified points.
     rr("moded_before", MODED, &[word("before"), node(DPOINT)], b_before),

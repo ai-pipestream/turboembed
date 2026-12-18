@@ -32,6 +32,7 @@ use turbo_analysis_layers::{
 use crate::dec::Dec;
 use crate::engine::{Grammar, Mention, Output, Parser};
 use crate::lang::en::unit::ENGLISH_UNITS;
+use crate::quantity_words::QuantityWords;
 use crate::unit::{CurrencyUnit, Unit};
 use crate::value::Value;
 
@@ -100,9 +101,6 @@ impl GrammarAnnotator {
     ///
     /// When `text` is longer than `u32::MAX` bytes.
     pub fn find(&self, text: &str, view: turbo_analysis::ViewId) -> Found {
-        let mut parser = self.pool.lock().ok().and_then(|mut p| p.pop()).unwrap_or_else(|| Parser::new(self.grammar));
-        parser.parse(text);
-        let mut mentions = Vec::new();
         let mut found = Found {
             numbers: Numbers::new(view),
             percents: Quantities::new(view),
@@ -110,51 +108,126 @@ impl GrammarAnnotator {
             quantities: Quantities::new(view),
             money: Money::new(view),
         };
+        self.with_parser(text, |parser, mentions, digits| {
+            parser.select(text, Output::Number, mentions);
+            for m in mentions.iter() {
+                if let Value::Num(n) = m.value {
+                    push_number(&mut found.numbers, text, m, n.value, self.grammar.notation(), digits);
+                }
+            }
+            mentions.clear();
+            push_percents(parser, text, mentions, digits, &mut found.percents);
+            parser.select(text, Output::Ordinal, mentions);
+            for m in mentions.iter() {
+                let (base, offset) = match m.value {
+                    Value::Ordinal(o) => (OrdinalBase::Start, o.value),
+                    Value::Relative(r) => (r.to, i64::from(r.offset)),
+                    _ => continue,
+                };
+                found.ordinals.push(OrdinalMention { span: Span::new(m.start, m.end), base, offset });
+            }
+            mentions.clear();
+            push_quantities(parser, text, mentions, digits, &mut found);
+        });
+        found
+    }
+
+    /// The percentages and the quantities with any other unit in `text`,
+    /// in one layer as [`GrammarAnnotator`] writes them under
+    /// [`GRAMMAR_PERCENTS`], without choosing numbers, ordinals or money.
+    /// A span the grammar reads as money holds no quantity here either.
+    ///
+    /// # Errors
+    ///
+    /// When `text` is longer than `u32::MAX` bytes.
+    pub fn find_quantities(&self, text: &str, view: turbo_analysis::ViewId) -> Result<Quantities, Error> {
+        check_len(text)?;
+        let mut found = Found {
+            numbers: Numbers::new(view),
+            percents: Quantities::new(view),
+            ordinals: Ordinals::new(view),
+            quantities: Quantities::new(view),
+            money: Money::new(view),
+        };
+        self.with_parser(text, |parser, mentions, digits| {
+            push_percents(parser, text, mentions, digits, &mut found.percents);
+            push_quantities(parser, text, mentions, digits, &mut found);
+        });
+        Ok(if found.quantities.is_empty() { found.percents } else { merge(&found.percents, &found.quantities) })
+    }
+
+    /// The grammar's number and unit words, for a check before a parse.
+    pub fn quantity_words(&self) -> QuantityWords {
+        QuantityWords::of(self.grammar)
+    }
+
+    /// Parses `text` with a pooled parser and hands it to `read` with an
+    /// empty mention buffer and digit buffer.
+    fn with_parser(&self, text: &str, read: impl FnOnce(&mut Parser, &mut Vec<Mention>, &mut String)) {
+        let mut parser = self.pool.lock().ok().and_then(|mut p| p.pop()).unwrap_or_else(|| Parser::new(self.grammar));
+        parser.parse(text);
+        let mut mentions = Vec::new();
         let mut digits = String::new();
-        parser.select(text, Output::Number, &mut mentions);
-        for m in &mentions {
-            if let Value::Num(n) = m.value {
-                push_number(&mut found.numbers, text, m, n.value, self.grammar.notation(), &mut digits);
-            }
-        }
-        mentions.clear();
-        parser.select(text, Output::Percent, &mut mentions);
-        for m in &mentions {
-            if let Value::Percent(v) = m.value {
-                digits.clear();
-                let scale = v.write_coefficient(&mut digits);
-                found.percents.push(QuantityMention {
-                    span: Span::new(m.start, m.end),
-                    negative: v.is_negative(),
-                    coefficient: &digits,
-                    scale: i32::try_from(scale).unwrap_or(i32::MAX),
-                    unit: PERCENT,
-                });
-            }
-        }
-        mentions.clear();
-        parser.select(text, Output::Ordinal, &mut mentions);
-        for m in &mentions {
-            let (base, offset) = match m.value {
-                Value::Ordinal(o) => (OrdinalBase::Start, o.value),
-                Value::Relative(r) => (r.to, i64::from(r.offset)),
-                _ => continue,
-            };
-            found.ordinals.push(OrdinalMention { span: Span::new(m.start, m.end), base, offset });
-        }
-        mentions.clear();
-        parser.select(text, Output::Quantity, &mut mentions);
-        let mut symbol = String::new();
-        for m in &mentions {
-            if let Value::Quantity(q) = m.value {
-                push_quantity(&mut found, m, q.value(), q.unit(), &mut digits, &mut symbol);
-            }
-        }
+        read(&mut parser, &mut mentions, &mut digits);
         if let Ok(mut pool) = self.pool.lock() {
             pool.push(parser);
         }
-        found
     }
+}
+
+/// Refuses a text past the `u32` offset range.
+fn check_len(text: &str) -> Result<(), Error> {
+    if u32::try_from(text.len()).is_err() {
+        return Err(Error::Annotator {
+            annotator: GrammarAnnotator::ID,
+            detail: format!("a text of {} bytes is past the u32 offset range", text.len()),
+        });
+    }
+    Ok(())
+}
+
+/// Writes the percentages `parser` chose; leaves `mentions` empty.
+fn push_percents(
+    parser: &mut Parser,
+    text: &str,
+    mentions: &mut Vec<Mention>,
+    digits: &mut String,
+    out: &mut Quantities,
+) {
+    parser.select(text, Output::Percent, mentions);
+    for m in mentions.iter() {
+        if let Value::Percent(v) = m.value {
+            digits.clear();
+            let scale = v.write_coefficient(digits);
+            out.push(QuantityMention {
+                span: Span::new(m.start, m.end),
+                negative: v.is_negative(),
+                coefficient: digits,
+                scale: i32::try_from(scale).unwrap_or(i32::MAX),
+                unit: PERCENT,
+            });
+        }
+    }
+    mentions.clear();
+}
+
+/// Writes the quantities `parser` chose, money to the money and the rest
+/// to the quantities; leaves `mentions` empty.
+fn push_quantities(
+    parser: &mut Parser,
+    text: &str,
+    mentions: &mut Vec<Mention>,
+    digits: &mut String,
+    found: &mut Found,
+) {
+    parser.select(text, Output::Quantity, mentions);
+    let mut symbol = String::new();
+    for m in mentions.iter() {
+        if let Value::Quantity(q) = m.value {
+            push_quantity(found, m, q.value(), q.unit(), digits, &mut symbol);
+        }
+    }
+    mentions.clear();
 }
 
 /// Writes a quantity to the money or the quantities.
@@ -271,12 +344,7 @@ impl Annotator for GrammarAnnotator {
 
     fn annotate(&self, (view,): Refs<'_, Self>) -> Result<(Numbers, Quantities, Ordinals, Money), Error> {
         let text = view.text();
-        if u32::try_from(text.len()).is_err() {
-            return Err(Error::Annotator {
-                annotator: Self::ID,
-                detail: format!("a text of {} bytes is past the u32 offset range", text.len()),
-            });
-        }
+        check_len(text)?;
         let f = self.find(text, view.id());
         let quantities = if f.quantities.is_empty() { f.percents } else { merge(&f.percents, &f.quantities) };
         Ok((f.numbers, quantities, f.ordinals, f.money))
