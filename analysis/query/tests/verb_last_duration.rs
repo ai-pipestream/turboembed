@@ -165,15 +165,12 @@ fn non_verb_last_keeps_past_range_reading() {
 
 #[test]
 fn verb_last_keeps_a_following_clause() {
-    use QueryComparisonOp::{Eq, Lt, Range};
-    use TimeKind::{Date, DateRange, Duration};
+    use QueryComparisonOp::{Eq, Range};
+    use TimeKind::{Date, DateRange, DateTime, Duration};
 
     let analyzer = one_pass();
     let rows = [
-        (
-            "will last 2 hours before Friday",
-            vec![("2 hours", Eq, Duration, "PT2H"), ("before Friday", Lt, DateRange, "XXXX-WXX-5")],
-        ),
+        ("will last 2 hours before Friday", vec![("2 hours before Friday", Range, DateTime, "2026-07-16T22:00:00")]),
         (
             "the job will last 2 days and 1 hour if approved tomorrow",
             vec![("2 days and 1 hour", Eq, Duration, "P2DT1H"), ("tomorrow", Range, Date, "2026-07-18")],

@@ -76,6 +76,10 @@ impl OnePassQueryBuilder {
     /// their ISO 639-3 counterparts (`nld`, `fra`, `deu`, `ell`, `ron`).
     /// Use `nl`, `nld`, or `dut` to enable Dutch time expressions and
     /// day-month-year dates.
+    ///
+    /// This language selects the unit grammar for the entire query. For
+    /// example, English and Dutch accept `3 meter`, Italian accepts `3 metri`,
+    /// and Spanish and Portuguese accept `3 metros`.
     pub fn with_default_language(mut self, lang: impl Into<String>) -> Self {
         let lang = crate::lang_model::normalize_language_code(&lang.into());
         self.default_language = lang.clone();
@@ -90,7 +94,12 @@ impl OnePassQueryBuilder {
         self
     }
 
-    /// Sets the [`NumberNotation`] for money and quantity extraction.
+    /// Sets the [`NumberNotation`] for money and the numeric fallback for
+    /// hour and minute amounts outside the time grammar's range.
+    ///
+    /// Grammar readings, including measured quantities, use the language selected
+    /// by [`Self::with_default_language`]. For example, `1.500 kg` means 1.5 kg
+    /// in English and 1500 kg in Spanish under either notation.
     pub fn with_number_notation(mut self, notation: NumberNotation) -> Self {
         self.profile_builder = self.profile_builder.with_number_notation(notation);
         self
