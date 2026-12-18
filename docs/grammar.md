@@ -555,12 +555,18 @@ where they choose a reading:
   (`a hundred days and a half hour`). A dash of any kind after a
   hundred, an en or em dash or a minus sign too, or a run of dashes,
   goes on into the count as `and` does (`three hundred - 5 dollars and a
-  half`, `hundred--5 dollars and a half`). A numeral grouped in threes,
-  or with commas the Indian way, is a whole count as its digits are
+  half`, `hundred--5 dollars and a half`, `hundred - - 5 dollars and a
+  half`). A paragraph break ends the count, so the half and a rate after
+  it are the money's again (`hundred and`, a blank line and `5 dollars
+  and a half per hour` is 5.5 dollars per hour), and a sign or a
+  negation word after a number word that is no hundred or scale signs
+  the money (`twenty -5 dollars and a half` is -5.5 dollars). A numeral
+  grouped in threes, or with commas the Indian way, is a whole count as
+  its digits are
   where the profile reads its mark as grouping: `1,200 dollars and a
   half` and `1.200 euro en een half` are 1200.5. A zero says the same:
   `0,000 dollars and a half` is 0.5, while `0.000 dollars and a half`
-  and `0,000 euros y medio` in the Spanish grammar hold a decimal zero
+  and `0,000 euros y medio` in Spanish and Dutch hold a decimal zero
   and are refused. A currency sign before such a numeral changes
   nothing: `$1.000 and a half` and `$0.000 and a half` are refused in
   `en` too, though a number rule reads the numeral and the half as one
