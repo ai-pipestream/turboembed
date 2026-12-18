@@ -73,16 +73,23 @@ fn half_has_own_unit(src: &str, toks: &[Span], link: usize, half: usize, opens: 
     if (gap == 0 || is_space(&rest[..gap])) && opens.contains(&next) {
         return false;
     }
-    unit_follows_half(src, toks, link, half)
-        || percent_words_after(src, toks, half)
-        || (gap == 0 || is_space(&rest[..gap]))
-            && rest[gap..].chars().next().is_some_and(|c| is_currency_symbol(c) || matches!(c, '%' | '\u{2030}'))
+    unit_follows_half(src, toks, link, half) || percent_words_after(src, toks, half) || sign_after(src, toks[half].end)
+}
+
+/// Whether a currency, percent or per mille sign comes after byte offset
+/// `end`, glued or after spaces with no paragraph break: ` €`, `%`, ` ‰`.
+pub(super) fn sign_after(src: &str, end: u32) -> bool {
+    let rest = &src[end as usize..];
+    let gap = rest.len() - rest.trim_start().len();
+    (gap == 0 || is_space(&rest[..gap]))
+        && rest[gap..].starts_with(|c: char| is_currency_symbol(c) || matches!(c, '%' | '\u{2030}'))
 }
 
 /// Whether a percent written in two words follows the half at word
 /// `half`: `per cent`, `por ciento`, and `por cien` at the end of the
-/// text. `por cien` before more words is for a hundred of them: the half
-/// of `5 euros y medio por cien euros` is the money's.
+/// text. `por cien` before more words, or a sign in its paragraph, is for
+/// a hundred of them: the half of `5 euros y medio por cien euros` and of
+/// `5 euros y medio por cien €` is the money's.
 fn percent_words_after(src: &str, toks: &[Span], half: usize) -> bool {
     let word = |k: usize| {
         let (prev, tok) = (toks.get(k - 1)?, toks.get(k)?);
@@ -91,7 +98,7 @@ fn percent_words_after(src: &str, toks: &[Span], half: usize) -> bool {
     let (Some(first), Some(second)) = (word(half + 1), word(half + 2)) else { return false };
     match (first.as_str(), second.as_str()) {
         ("per", "cent" | "cents") | ("por", "ciento") => true,
-        ("por", "cien") => toks.get(half + 3).is_none(),
+        ("por", "cien") => toks.get(half + 3).is_none() && !sign_after(src, toks[half + 2].end),
         _ => false,
     }
 }

@@ -7,13 +7,12 @@ use turbo_unicode::category::{GeneralCategory, general_category};
 
 use crate::dec::Dec;
 use crate::engine::{Ctx, Dim, Entry, Kind, Lexicon, NumeralStyle};
+use crate::lang::whole_count::whole_count;
 use crate::unit::{
     CurrencyUnit, Generic, Information, Length, Per, Rate, Speed, Temperature, Unit, Volume, Weight,
     currency::{CODES, code},
 };
 use crate::value::{Quantity, Value};
-
-use super::whole_count::whole_count;
 
 /// The number of dims of each number grammar these unit grammars extend;
 /// each language module checks its own against it.
@@ -363,14 +362,16 @@ const PERCENT: &[&[&str]] = &[
 ];
 
 /// Whether a percent starts at lexeme `a`: `%`, `percent`, `per cent`,
-/// `procent`, `por ciento`. `por cien` before a unit of `units` counts
-/// that unit (`por cien gramos`, a price per hundred grams) and is no
-/// percent.
+/// `procent`, `por ciento`. `por cien` is no percent before a unit of
+/// `units` (`por cien gramos`, a price per hundred grams) or a currency,
+/// percent or per mille sign in one paragraph (`por cien €`).
 fn percent_at(ctx: &Ctx<'_>, a: usize, units: &Lexicon) -> bool {
+    let sign = |c: char| general_category(c) == GeneralCategory::Sc || matches!(c, '%' | '\u{2030}');
     let counted = |end: usize| {
         end < ctx.lexed.len()
-            && ctx.lexeme(end).kind == Kind::Word
-            && units.lookup(ctx.word(end)).iter().any(|e| e.dim.0 >= NUMBER_DIMS)
+            && (ctx.lexeme(end).kind == Kind::Word
+                && units.lookup(ctx.word(end)).iter().any(|e| e.dim.0 >= NUMBER_DIMS)
+                || ctx.joins_previous(end) && ctx.punct(end).is_some_and(sign))
     };
     PERCENT.iter().any(|words| {
         let end = a + words.len();
@@ -427,10 +428,9 @@ pub(crate) fn money_and_half(
     // (`ciento cinco`, `1 200` read apart), or one that a joining word or
     // a dash continues, which is a hundred or a scale before digits
     // (`three hundred and 5`) and any number word before words (`one
-    // hundred and five`, `treinta y cinco` cut in two). A dash is any
-    // dash, a minus sign or a run of them (`hundred \u{2013} 5`, `hundred--5`). A
-    // numeral before a joining word is an amount of its own: `5 and 3
-    // dollars`.
+    // hundred and five`, `treinta y cinco` cut in two). A dash is any dash,
+    // a minus sign or a run of them (`hundred \u{2013} 5`, `hundred--5`); a
+    // numeral before a joining word is an amount of its own: `5 and 3 dollars`.
     let dash = |i: usize| ctx.punct(i).is_some_and(|c| general_category(c) == GeneralCategory::Pd || c == '\u{2212}');
     let mid_number = ctx.before().is_some_and(|p| {
         if ctx.word(p) == link || dash(p) {
