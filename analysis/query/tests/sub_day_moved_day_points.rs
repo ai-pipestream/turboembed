@@ -91,7 +91,10 @@ fn less_than_hours_after_a_day_is_the_span_from_its_start() {
 #[test]
 fn less_than_days_after_a_day_is_the_strict_window() {
     use QueryComparisonOp::Range;
-    check(&[("menos de 3 días después de hoy", Range, Some("2026-07-15T00:00"), Some("2026-07-17T00:00"))]);
+    check(&[
+        ("less than 3 days after today", Range, Some("2026-07-15T00:00"), Some("2026-07-17T00:00")),
+        ("menos de 3 días después de hoy", Range, Some("2026-07-15T00:00"), Some("2026-07-17T00:00")),
+    ]);
     let free = ["less 1 day today", "less than 1 day after today"];
     for (language, free) in ["en", "es"].into_iter().zip(free) {
         let analyzer = analyzer(language);

@@ -283,7 +283,7 @@ pub(in crate::lang::en::time) fn head_words<'a>(c: &Ctx<'a>) -> Vec<&'a str> {
 /// its own. Sign lexemes are not words, so a sign before the duration
 /// never reads as a word cue here: the signed bound rules state that
 /// bound on the moved point itself.
-fn compared_duration(c: &Ctx<'_>) -> bool {
+pub(crate) fn compared_duration(c: &Ctx<'_>) -> bool {
     let words = head_words(c);
     if crate::time::comparison_cue(&words).is_some() {
         return true;
@@ -459,7 +459,12 @@ fn with_shifted_weekday(c: &Ctx<'_>, wd_v: &Value, dt_v: &Value) -> Option<Value
         return None;
     }
     let p = plain(c, dt_v)?;
-    if p.shift.is_zero() || p.time != TimeOfDay::None || p.shift.parts().iter().any(|(u, _)| u.is_clock()) {
+    // The weekday is chosen in the week of a day moved by whole days. A
+    // fraction of a day or a week moves by its exact clock length
+    // (`1.5 days` is 36 hours), so it is refused as a clock length is. A
+    // length with no exact move is kept and reads nothing.
+    let by = p.shift.exact_move().unwrap_or(p.shift);
+    if by.is_zero() || p.time != TimeOfDay::None || by.parts().iter().any(|(u, _)| u.is_clock()) {
         return None;
     }
     let base = match p.date {

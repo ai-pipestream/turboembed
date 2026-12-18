@@ -35,6 +35,15 @@ fn weekday_point_with_length_over_one_day_ends_on_its_real_weekday() {
     for (annotator, text, kind, grain, timex, start, end) in [
         (
             &english,
+            "less than 3.5 days after monday",
+            TimeKind::DateTimeRange,
+            TimeGrain::Hour,
+            "(XXXX-WXX-1T00,XXXX-WXX-4T12:00:00,PT84H)",
+            "2026-07-20T00:00",
+            "2026-07-23T12:00",
+        ),
+        (
+            &english,
             "less than 60 hours after monday",
             TimeKind::DateTimeRange,
             TimeGrain::Hour,
@@ -312,6 +321,18 @@ fn a_negated_clock_length_is_a_lower_bound() {
         assert_eq!(row.modifier.relation, Relation::Since, "{text}");
         assert_eq!(row.start, seconds(start), "{text}");
     }
+    // English keeps the strict upper edge on the grammar window so the
+    // query negation step flips `no less than` to `>=`.
+    let text = "less than 3 hours after today";
+    let rows = TimeAnnotator::english().find(text, ViewId::SOURCE, DateTime::parse("2026-07-14T00:00"));
+    let mut spans = rows.spans.iter();
+    let (i, span) = spans.next().unwrap();
+    assert!(spans.next().is_none(), "{text}");
+    let row = rows.get(i);
+    assert_eq!(&text[span.range()], text);
+    assert_eq!(row.modifier.relation, Relation::Before, "{text}");
+    assert_eq!(row.start, seconds("2026-07-14T00:00"), "{text}");
+    assert_eq!(row.end, seconds("2026-07-14T03:00"), "{text}");
 }
 
 /// A `not` joined to `menos` stays outside the grammar mention: the

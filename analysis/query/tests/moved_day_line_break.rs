@@ -2,8 +2,9 @@
 //! mention may, but not a paragraph break. The query's own readers of
 //! such a phrase (a refused length moving a day, a half after a unit)
 //! follow the same rule, so a whole and a fractional length agree: `2
-//! weeks` + line break + `after today` is one filter, and `1.5 weeks` +
-//! line break + `after today` is free text, each as on one line.
+//! weeks` + line break + `after today` is one filter, and so is `1.5
+//! weeks` + line break + `after today` (12:00 on 2026-07-24), each as on
+//! one line.
 //! Reference: 2026-07-14.
 
 use turbo_query::{Date, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
@@ -98,19 +99,22 @@ fn a_move_across_one_line_break_reads_as_on_one_line() {
     assert!(failures.is_empty(), "\n{}", failures.join("\n"));
 }
 
-/// The whole lengths stay one filter, the refused fractions read nothing,
-/// and a day after a word that is no length still reads.
+/// The whole lengths stay one filter, a day or week fraction moves the
+/// day by its exact hours, and a day after a word that is no length
+/// still reads.
 #[test]
-fn whole_lengths_read_and_fractions_are_refused_across_a_line_break() {
+fn whole_and_fractional_lengths_move_a_day_across_a_line_break() {
     use QueryComparisonOp::{Gte, Range};
     let day = |d: u32| Some(turbo_query::DateTime::parse(&format!("2026-07-{d}T00:00")).unwrap().local_seconds());
+    let noon = day(24).map(|s| s + 12 * 3600);
+    let moved = || (vec![(Range, noon, noon.map(|s| s + 3600), String::new())], String::new());
     let cases: [(&str, &str, Reading); 7] = [
         ("en", "2 weeks\nafter today", (vec![(Range, day(28), day(29), String::new())], String::new())),
         ("nl", "2 weken\nna vandaag", (vec![(Range, day(28), day(29), String::new())], String::new())),
-        ("en", "1.5 weeks\nafter today", (vec![], "1.5 weeks today".to_owned())),
-        ("es", "1.5 weeks\nafter today", (vec![], "1.5 weeks after today".to_owned())),
-        ("nl", "1,5 week\nna vandaag", (vec![], "1,5 week vandaag".to_owned())),
-        ("nl", "1,5 weken\nna vandaag", (vec![], "1,5 weken vandaag".to_owned())),
+        ("en", "1.5 weeks\nafter today", moved()),
+        ("es", "1.5 weeks\nafter today", moved()),
+        ("nl", "1,5 week\nna vandaag", moved()),
+        ("nl", "1,5 weken\nna vandaag", moved()),
         ("nl", "foo\nna vandaag", (vec![(Gte, day(15), None, String::new())], "foo".to_owned())),
     ];
     let failures: Vec<String> = cases

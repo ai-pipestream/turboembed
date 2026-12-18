@@ -350,13 +350,9 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
     // when they form a comparison, alone or with a neighbouring word.
     if tok.contains(crate::one_pass_filters::CUE_SEPARATORS) && crate::one_pass_filters::cue_parts(tok).len() > 1 {
         let before = text.get(..s).unwrap_or_default().split_whitespace().next_back();
-        let after = text
-            .get(e..)
-            .unwrap_or_default()
-            .split_whitespace()
-            .next()
-            // A leading hyphen belongs to the join: `menos-de` reads `de`.
-            .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()));
+        let after = text.get(e..).unwrap_or_default().split_whitespace().next();
+        // A leading hyphen belongs to the join: `menos-de` reads `de`.
+        let after = after.map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()));
         return crate::one_pass_filters::joined_window_comparison(tok, before, after);
     }
     with_lowercase(tok, |lower| {

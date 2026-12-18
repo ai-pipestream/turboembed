@@ -12,6 +12,7 @@ use super::dates::{Choice, DateTimex, Dated, dates, plus, relative};
 use super::points::{at, moment, point_timex, shift};
 use super::{Instant, Moment, Resolution, Resolved, Span, finish};
 
+mod day_windows;
 mod decades;
 mod from_now;
 mod moved;
@@ -526,18 +527,16 @@ fn next(length: &Duration, align: TimeGrain, now: DateTime) -> Option<(TimeKind,
     if forward.millis() < 0 {
         return None;
     }
-    let grain = super::unit_grain(length.finest()?);
+    if let Some(exact) = day_windows::fraction(&forward)? {
+        // `next 1.5 days` opens on tomorrow as `next 2 days` does.
+        let first = if back { now.date() } else { now.date().plus_days(1)? };
+        return day_windows::window(first, &forward, &exact, back);
+    }
     let one = |timex, span| vec![Moment { timex, span: Some(span), future: true, first: true, whole_end: false }];
     if length.parts().iter().any(|(u, _)| u.is_clock()) {
-        let endpoint = shift_relative_clock_range(now, length)?;
-        let (a, b) = if back { (endpoint, now) } else { (now, endpoint) };
-        if b < a {
-            return None;
-        }
-        let timex = Timex::Range(datetime_timex(a), datetime_timex(b), forward);
-        let span = Span::Range(Some(Instant::DateTime(a)), Some(Instant::DateTime(b)));
-        return Some((TimeKind::DateTimeRange, grain, one(timex, span)));
+        return day_windows::clock_window(now, &forward, &forward.exact_move()?, back);
     }
+    let grain = super::unit_grain(length.finest()?);
     let today = now.date();
     let (s, e) = match (align, forward.parts()) {
         (TimeGrain::Quarter | TimeGrain::Decade, _) => {
@@ -574,17 +573,14 @@ fn within(length: &Duration, now: DateTime) -> Option<(TimeKind, TimeGrain, Vec<
     if length.millis() < 0 {
         return None;
     }
-    let grain = super::unit_grain(length.finest()?);
+    if let Some(exact) = day_windows::fraction(length)? {
+        return day_windows::window(now.date(), length, &exact, false);
+    }
     let moment = |timex, span| vec![Moment { timex, span: Some(span), future: true, first: true, whole_end: false }];
     if length.parts().iter().any(|(u, _)| u.is_clock()) {
-        let b = shift_relative_clock_range(now, length)?;
-        if b < now {
-            return None;
-        }
-        let timex = Timex::Range(datetime_timex(now), datetime_timex(b), *length);
-        let span = Span::Range(Some(Instant::DateTime(now)), Some(Instant::DateTime(b)));
-        return Some((TimeKind::DateTimeRange, grain, moment(timex, span)));
+        return day_windows::clock_window(now, length, &length.exact_move()?, false);
     }
+    let grain = super::unit_grain(length.finest()?);
     let s = now.date();
     let e = window_end(s, length)?;
     if e < s {

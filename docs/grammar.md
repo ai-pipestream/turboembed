@@ -692,6 +692,48 @@ where they choose a reading:
   written before it with no joining word is its own mention and keeps
   its filter (`2 days 1.5 months after today` keeps `2 days`, `less
   than 3 kg 1.5 months after today` keeps `less than 3 kg`).
+- A fraction of a day or a week that moves a day or opens a window of
+  days is that many hours too, counted from 00:00 of the day: with today
+  2026-07-14, `1.5 days after today`, `in 1.5 days` and `en 1,5 días`
+  are 12:00 on 2026-07-15, and `1.5 days ago` is 12:00 on 2026-07-12. A
+  window opens on the day its whole-day form opens on and ends the exact
+  length later: `next 1.5 days` runs from 2026-07-15 00:00 to 2026-07-16
+  12:00, as `next 2 days` starts on 2026-07-15, and `within 1.5 days`
+  and `last 1.5 days` run from and up to 2026-07-14 00:00. The TIMEX
+  keeps the length as written (`P1.5D`). A length written in hours still
+  moves no day (`36 hours after today` is two mentions, as in
+  Recognizers-Text). A weekday next to a fraction stays its own mention
+  (`Sunday 1.5 days after today` is Sunday and 12:00 on 2026-07-15), as
+  it does next to `36 hours`. A strict upper head (`under`, `below`,
+  `fewer than`) on such a fraction reads the window `less than` reads
+  from now: `in under 1.5 days` and `under 1.5 days from now` run from
+  now to 12:00 on 2026-07-15, and `under 1.5 days ago` from 12:00 on
+  2026-07-12 to now. From a named day it reads nothing (`under 1.5 days
+  after today` stays free text), never an open bound before the moved
+  point.
+- A sum of weeks, days and their fractions moves by its exact hours
+  too: `1 week and 1.5 days ago` is 12:00 on 2026-07-05, and `next 1
+  week and 1.5 days` ends at 12:00 on 2026-07-23. A fraction beside a
+  month, a year, a weekend or a working day moves nothing, as `1.5
+  months` does, so `1 month and 1.5 days from now` and `next 1 month and
+  1.5 days` stay free text. `more than` from a named day is the one head
+  that moves by such a sum, by its exact length: `more than 1 month and
+  1.5 days after today` is after 12:00 on 2026-08-15, and `more than 1
+  month and 1.5 days before today` is before 12:00 on 2026-06-12. A
+  fraction that would read only part of its phrase reads nothing
+  either, so the whole phrase stays free text and
+  no comparison or joined length is cut off: `less than 1.5 days before
+  today`, `menos de hace 1,5 días`, `minstens 1,5 dag na vandaag`, `a
+  day and a half week ago` and `hace medio día y medio día` read no
+  day. A fraction followed by other words still moves (`hace 1,5 días y
+  llegó tarde` is 12:00 on 2026-07-12). Joining words do list a fraction
+  after another time phrase: `tomorrow and 1.5 days after today` and `3
+  days ago and 1.5 days ago` read two filters. After a length the join
+  may start a sum instead, so it lists nothing: `in 2 days and 1.5 days
+  from now` reads only the first phrase.
+- A length that comes to no whole second reads nothing instead of being
+  cut to whole seconds: `in 1.5 seconds`, `next 0.5 seconds`, `within
+  90.5 seconds` and `less than 1.5 seconds after today` stay free text.
 - The query also leaves fractional lengths with a shared unit in free
   text when the day has no filter of its own. For example, `week` is
   both English and Dutch, so `1,5 week na vandaag` behaves like

@@ -83,3 +83,67 @@ fn more_than_a_fraction_of_days_moves_by_that_many_hours() {
         ("más de 1,5 días antes de hoy", Lt, None, Some("2026-07-12T12:00")),
     ]);
 }
+
+#[test]
+fn long_fractional_shifts_keep_every_second() {
+    use QueryComparisonOp::{Gte, Range};
+    check(&[
+        ("less than 25.01 days after today", Range, Some("2026-07-14T00:00"), Some("2026-08-08T00:14:24")),
+        ("less than 30.01 days after today", Range, Some("2026-07-14T00:00"), Some("2026-08-13T00:14:24")),
+        ("less than 2000.1 days after today", Range, Some("2026-07-14T00:00"), Some("2032-01-04T02:24:00")),
+        ("less than 213.3 weeks after today", Range, Some("2026-07-14T00:00"), Some("2030-08-15T02:24:00")),
+        ("no less than 1.5 days after today", Gte, Some("2026-07-15T12:00"), None),
+        ("no menos de 1,5 días después de hoy", Gte, Some("2026-07-15T12:00"), None),
+    ]);
+}
+
+/// An invisible separator between `no`/`not` and `less`/`menos` acts as
+/// a space and keeps the lower bound instead of inverting to a range.
+#[test]
+fn joined_negation_keeps_the_fractional_lower_bound() {
+    use QueryComparisonOp::Gte;
+    let mut rows_to_check = Vec::new();
+    for base in [
+        "no less than 1.5 days after today",
+        "not less than 1.5 days after today",
+        "no menos de 1,5 días después de hoy",
+    ] {
+        for sep in ["\u{2060}", "\u{feff}"] {
+            rows_to_check.push(base.replacen(' ', sep, 1));
+        }
+    }
+    let want: Vec<_> = rows_to_check.iter().map(|q| (q.as_str(), Gte, Some("2026-07-15T12:00"), None)).collect();
+    check(&want);
+}
+
+/// Moved-day lengths that do not come to whole seconds are refused
+/// instead of silently truncating the subsecond part.
+#[test]
+fn subsecond_moved_day_lengths_are_refused() {
+    for (language, queries) in [
+        (
+            "en",
+            &[
+                "less than 0.5 seconds after today",
+                "less than 1.5 seconds after today",
+                "no less than 1.5 seconds after today",
+                "not less than 1.5 seconds after today",
+                "less than 1 day and 1.5 seconds after today",
+                "less than 90.5 seconds after today",
+                "less than 1.001 minutes after today",
+                "less than 0.001 hours after today",
+            ][..],
+        ),
+        ("es", &["menos de 1,5 segundos después de hoy", "no menos de 1,5 segundos después de hoy"][..]),
+        ("nl", &["minder dan 1,5 seconden na vandaag", "niet minder dan 1,5 seconden na vandaag"][..]),
+    ] {
+        let analyzer = analyzer(language);
+        for &query in queries {
+            let (filters, _) = rows(&analyzer, query);
+            assert!(
+                !filters.iter().any(|(surface, _, _, _)| surface == query),
+                "{language} {query:?} should not resolve whole query: {filters:?}",
+            );
+        }
+    }
+}
