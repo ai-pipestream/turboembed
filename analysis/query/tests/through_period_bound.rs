@@ -245,6 +245,12 @@ fn a_period_the_next_words_go_on_naming_reads_as_with_no_cue() {
         ("through the day before yesterday 3pm", "the day before yesterday 3pm"),
         ("through the day after july 20 3pm", "the day after july 20 3pm"),
         ("through the day before friday 3pm", "the day before friday 3pm"),
+        // A day counted from a date takes a clock as that date does.
+        ("through 2 weeks from today 3pm", "2 weeks from today 3pm"),
+        ("through a day after tomorrow 3pm", "a day after tomorrow 3pm"),
+        ("through 2 weeks from today at 3pm", "2 weeks from today at 3pm"),
+        ("through 2 days before friday 3pm", "2 days before friday 3pm"),
+        ("through 2 weeks from today noon", "2 weeks from today noon"),
         ("thru july 20 3pm", "july 20 3pm"),
         ("up to july 20 at 5pm", "july 20 at 5pm"),
         // An edge of a date is a point of its own.
@@ -295,6 +301,10 @@ fn a_period_the_next_words_go_on_naming_reads_as_with_no_cue() {
         ("tot en met over 2 dagen 30 minuten", "over 2 dagen 30 minuten"),
         ("tot en met over 2 dagen 3 uren", "over 2 dagen 3 uren"),
         ("tot en met over 2 dagen 15 uur", "over 2 dagen 15 uur"),
+        // A day counted from a date takes a clock as that date does.
+        ("tot en met 2 weken na vandaag 15 uur", "2 weken na vandaag 15 uur"),
+        ("tot en met 2 dagen voor vrijdag om 15 uur", "2 dagen voor vrijdag om 15 uur"),
+        ("tot en met 2 weken vanaf vandaag half 4", "2 weken vanaf vandaag half 4"),
     ];
     let mut wrong = Vec::new();
     for (lang, rows) in [("en", &english[..]), ("es", &english[..]), ("nl", &dutch[..])] {
@@ -389,14 +399,17 @@ fn a_period_the_next_words_do_not_join_keeps_the_bound() {
         ("2 days from now 3pm", "2026-07-17"),
         ("2 days from now morning", "2026-07-17"),
         ("3 days ago 3pm", "2026-07-12"),
-        ("2 weeks from today 3pm", "2026-07-29"),
         ("in 2 days 3pm", "2026-07-17"),
         ("in 2 days morning", "2026-07-17"),
         ("in 2 days at 3", "2026-07-17"),
+        // A day counted from a date takes no part of the day, and no
+        // clock after `after`, as the date it is counted from does.
+        ("2 weeks from today morning", "2026-07-29"),
+        ("2 weeks from today after 3pm", "2026-07-29"),
+        ("a day after tomorrow morning", "2026-07-17"),
+        ("2 days before christmas 3pm", "2026-12-24"),
         // The day next to a holiday takes none, as the holiday takes none.
         ("the day after christmas 3pm", "2026-12-27"),
-        // A day counted from a date is a moved date: `a day after`.
-        ("a day after tomorrow 3pm", "2026-07-17"),
     ];
     let dutch = [
         ("morgen om het kantoor", "2026-07-16"),
@@ -436,6 +449,8 @@ fn a_period_the_next_words_do_not_join_keeps_the_bound() {
         ("over 2 dagen om 3 uur", "2026-07-17"),
         ("over 2 dagen half 4", "2026-07-17"),
         ("over 2 dagen 5u", "2026-07-17"),
+        ("2 weken na vandaag ochtend", "2026-07-29"),
+        ("2 weken na vandaag 's middags", "2026-07-29"),
     ];
     let mut wrong = Vec::new();
     for (lang, cue, until, rows) in [
