@@ -407,13 +407,17 @@ fn a_half_keeps_the_sign_of_zero() {
 }
 
 /// A sign after a half that a trailing-symbol amount took in is the
-/// half's unit too: `50€ and a half $` keeps 50 euros.
+/// half's unit too: `50€ and a half $` keeps 50 euros, as does the Dutch
+/// twin, which the grammars read the same way.
 #[test]
 fn a_sign_after_the_half_of_a_trailing_symbol_amount_is_the_halfs() {
     for language in LANGUAGES {
         let a = analyzer(language);
-        for (query, surface, decimal) in [("50€ and a half $", "50€", "50"), ("50 € and a half £", "50 €", "50")]
-        {
+        for (query, surface, decimal) in [
+            ("50€ and a half $", "50€", "50"),
+            ("50 € and a half £", "50 €", "50"),
+            ("50 € en een half $", "50 €", "50"),
+        ] {
             let (got, free) = rows(&a, query);
             let want = (surface.to_owned(), QueryComparisonOp::Eq, Some((decimal.to_owned(), eur())));
             assert_eq!(got.first(), Some(&want), "{language} {query:?}: got {got:?}, free {free:?}");

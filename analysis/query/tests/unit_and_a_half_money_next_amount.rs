@@ -110,6 +110,9 @@ fn a_percent_of_two_words_takes_the_half() {
         ],
     );
     check(&["nl"], &[("3 euro en een half per cent", &[("3 euro", "3 EUR")])]);
+    // A quantity's half before `por cien €` is no percent's either, so the
+    // whole `3 km` would be a wrong value and is refused.
+    check(&["es"], &[("3 km y medio por cien \u{20ac}", &[("cien \u{20ac}", "100 EUR")])]);
     // Past a paragraph break the sign is not `cien`'s, and `por cien` ends
     // its paragraph as a percent.
     let got = filters(&analyzer("es"), "5 euros y medio por cien\n\n\u{20ac}");

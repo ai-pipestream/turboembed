@@ -1,7 +1,8 @@
 //! Money with a half after a count grouped by thousands (`1,200 dollars
-//! and a half per hour`) reads as its decimal twin (`1200.5 dollars per
-//! hour`), as a plain count does, while a numeral with a fraction (`3.0`,
-//! `1.200` read as 1.2 in English, `1,200.00`) takes no half. A dash
+//! and a half per hour`, `1 200 euros y medio por hora`) reads as its
+//! decimal twin (`1200.5 dollars per hour`), as a plain count does,
+//! while a numeral with a fraction (`3.0`, `1.200` read as 1.2 in
+//! English, `1,200.00`) takes no half. A dash
 //! before a character that starts no word or numeral of the grammar's
 //! (`-½`) leaves the half to the money in every profile.
 
@@ -64,20 +65,46 @@ fn a_rate_after_a_grouped_count_and_a_half_reads_as_its_decimal_twin() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// In `es` and `nl` a count grouped by thousands takes the rate after
+/// the half too, as its decimal twin does.
+#[test]
+fn a_rate_after_a_grouped_count_and_a_half_reads_as_its_twin_in_es_and_nl() {
+    let eur = Currency::parse("EUR").unwrap();
+    let mut failures = Vec::new();
+    for (language, query, twin, decimal) in [
+        ("es", "1 200 euros y medio por hora", "1200,5 euros por hora", "1200.5"),
+        ("es", "1.000.000 euros y medio por hora", "1000000,5 euros por hora", "1000000.5"),
+        ("nl", "1 200 euro en een half per uur", "1200,5 euro per uur", "1200.5"),
+        ("nl", "1.000.000 euro en een half per uur", "1000000,5 euro per uur", "1000000.5"),
+    ] {
+        let a = analyzer(language);
+        let want =
+            (vec![(true, QueryComparisonOp::Eq, Some((decimal.to_owned(), eur, Some("h".to_owned()))))], String::new());
+        let (got, twin_got) = (shape(&a, query), shape(&a, twin));
+        if got != want || twin_got != want {
+            failures.push(format!("{language} {query:?}: got {got:?}; twin {twin:?} got {twin_got:?}; want {want:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 /// A numeral with a fraction is no whole count: the half and the rate
 /// stay free text with it.
 #[test]
 fn a_grouped_numeral_with_a_fraction_takes_no_half() {
-    let en = analyzer("en");
     let mut failures = Vec::new();
-    for (query, free) in [
-        ("3.0 dollars and a half per hour", "3.0 dollars half per hour"),
-        ("1.200 dollars and a half per hour", "1.200 dollars half per hour"),
-        ("1,200.00 dollars and a half per hour", "1,200.00 dollars half per hour"),
+    for (language, query, free) in [
+        ("en", "3.0 dollars and a half per hour", "3.0 dollars half per hour"),
+        ("en", "1.200 dollars and a half per hour", "1.200 dollars half per hour"),
+        ("en", "1,200.00 dollars and a half per hour", "1,200.00 dollars half per hour"),
+        ("es", "3,0 euros y medio por hora", "3,0 euros medio hora"),
+        ("es", "1.200,00 euros y medio por hora", "1.200,00 euros medio hora"),
+        ("nl", "3,0 euro en een half per uur", "3,0 euro half per uur"),
+        ("nl", "1.200,00 euro en een half per uur", "1.200,00 euro half per uur"),
     ] {
-        let got = shape(&en, query);
+        let got = shape(&analyzer(language), query);
         if got != (Vec::new(), free.to_owned()) {
-            failures.push(format!("en {query:?}: got {got:?}; want no filter, free {free:?}"));
+            failures.push(format!("{language} {query:?}: got {got:?}; want no filter, free {free:?}"));
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));

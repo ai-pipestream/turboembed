@@ -3,8 +3,10 @@
 //! rule bodies that read nothing of a language but its word and time
 //! tables ([`UnitWords`]).
 
+use turbo_unicode::category::{GeneralCategory, general_category};
+
 use crate::dec::Dec;
-use crate::engine::{Ctx, Dim, Entry, Lexicon, Output, Rule, node, word as literal};
+use crate::engine::{Ctx, Dim, Entry, Kind, Lexicon, Output, Rule, node, word as literal};
 use crate::unit::{
     CurrencyUnit, DurationUnit, Energy, Frequency, Generic, Information, Length, Per, Power, Rate, Speed, Temperature,
     Unit, Volume, Weight,
@@ -366,6 +368,158 @@ pub(crate) fn money_rate<L: UnitWords>(v: &[Value], _: &Ctx<'_>) -> Option<Value
     let Value::Quantity(q) = v[0] else { return None };
     let Unit::Currency(c) = q.unit() else { return None };
     quantity(q.value(), Unit::Rate(Rate::Currency(c, L::TIMES.get(v[1].term()?.0 as usize)?.1)))
+}
+
+/// The number dims, shared by the English, Spanish and Dutch number
+/// grammars, of the words that write a whole count below a hundred:
+/// `three`, `twenty`, `veinticinco`, `drie`.
+const COUNT_WORDS: [Dim; 3] = [Dim(0), Dim(1), Dim(2)];
+/// Number words that can continue into a trailing `< 100` count: units,
+/// teens, tens, hundreds and scales (`Dim(0)..=Dim(4)`).
+const NUMBER_WORDS: [Dim; 5] = [Dim(0), Dim(1), Dim(2), Dim(3), Dim(4)];
+/// The negation-word dim (`minus`, `negative`, `menos`, `min`, `negatief`)
+/// shared by the English, Spanish and Dutch number grammars.
+const NEG_WORD: Dim = Dim(12);
+/// The scale and dozen dims of those grammars: a half before such a word
+/// starts a count of its own (`medio millón`, `a half dozen`).
+const COUNT_OPENERS: [Dim; 2] = [Dim(4), Dim(5)];
+
+/// A whole amount of money in any currency, which half of its unit can
+/// follow: `5 dollars and a half`, `5 euros y medio`.
+pub(crate) fn whole_money(v: &Value) -> bool {
+    v.quantity().is_some_and(|q| matches!(q.unit(), Unit::Currency(_)) && q.value().is_integer())
+}
+
+/// The percents after an amount in English, Spanish and Dutch.
+const PERCENT: &[&[&str]] = &[
+    &["%"],
+    &["percent"],
+    &["percents"],
+    &["percentage"],
+    &["percentages"],
+    &["per", "cent"],
+    &["procent"],
+    &["procenten"],
+    &["por", "ciento"],
+    &["por", "cien"],
+];
+
+/// Whether a percent starts at lexeme `a`: `%`, `percent`, `per cent`,
+/// `procent`, `por ciento`. `por cien` before a unit of `units` counts
+/// that unit (`por cien gramos`, a price per hundred grams) and is no
+/// percent, nor is it before a currency, percent or per mille sign in
+/// one paragraph (`por cien €`, `por cien%`).
+fn percent_at(ctx: &Ctx<'_>, a: usize, units: &Lexicon) -> bool {
+    let sign = |c: char| general_category(c) == GeneralCategory::Sc || matches!(c, '%' | '\u{2030}');
+    let counted = |end: usize| {
+        end < ctx.lexed.len()
+            && (ctx.lexeme(end).kind == Kind::Word
+                && units.lookup(ctx.word(end)).iter().any(|e| e.dim.0 >= NUMBER_DIMS)
+                || ctx.joins_previous(end) && ctx.punct(end).is_some_and(sign))
+    };
+    PERCENT.iter().any(|words| {
+        let end = a + words.len();
+        end <= ctx.lexed.len()
+            && words.iter().enumerate().all(|(k, w)| ctx.word(a + k) == *w)
+            && !(words.last() == Some(&"cien") && counted(end))
+    })
+}
+
+/// `5 dollars and a half`, `5 euros y medio`, `3 euro en een half`: a
+/// whole count of a unit of money, the word `link` and half of that unit,
+/// read as its decimal (5.5 dollars) so a rate can follow. The count is
+/// right before the unit, a numeral of digits, plain or grouped (`1,200`
+/// in English, `1.200` in Spanish and Dutch), after an optional sign or
+/// negation word (`-3`, `minus 3`) or words below a hundred (`three`,
+/// `twenty-five`, `treinta y cinco`), so a fraction (`3.5 dollars and a
+/// half`, `3.0`), a scale (`5 million dollars and a half`) or a hundred
+/// has no such reading. The half can stand on the next line, as it can where a
+/// query joins it to the money, but not past a paragraph break or a web
+/// address the lexer skips (`5 dollars https://example.com and a half`),
+/// which a query does not join across either. A half
+/// before another unit of `units`, a percent word, or a currency or per
+/// mille sign in one paragraph is that word's or sign's (`3 dollars and a
+/// half liter`, `5 euro en een half procent`, `50 € y medio $`; a sign
+/// with a digit glued after it starts the next amount), a half
+/// before a scale or dozen word starts a count of its own (`5 euros y
+/// medio millón`), and a half with a dash and a word or number after it,
+/// in one paragraph, is joined to that word (`a half-hour`, `a half -
+/// hour`, `medio-litro`). A negative amount takes the half away from zero.
+pub(crate) fn money_and_half(v: &[Value], ctx: &Ctx<'_>, link: &str, units: &Lexicon) -> Option<Value> {
+    let major = v[0].quantity()?;
+    let at = if ctx.word(ctx.end - 2) == link { ctx.end - 2 } else { ctx.end - 3 };
+    let count = at.checked_sub(2).filter(|&c| c >= ctx.start)?;
+    let written = |i: usize| units.lookup(ctx.word(i)).iter().any(|e| COUNT_WORDS.contains(&e.dim));
+    let num_word = |i: usize| {
+        ctx.lexeme(i).kind == Kind::Word && units.lookup(ctx.word(i)).iter().any(|e| NUMBER_WORDS.contains(&e.dim))
+    };
+    let digits = ctx.lexeme(count).kind == Kind::Numeral && whole_digits(ctx.raw(count), ctx.lexed.numeral(count));
+    let words = written(count);
+    let lead = (ctx.start..count).all(|i| {
+        ctx.lexeme(i).kind == Kind::Punct
+            || i == ctx.start && units.lookup(ctx.word(i)).iter().any(|e| e.dim == NEG_WORD)
+            || words && (written(i) || ctx.word(i) == link)
+    });
+    // Reject a written sub-span that starts inside a larger written number
+    // (for example `five` inside `one hundred and five` or `ciento cinco`).
+    let mid_number = words
+        && ctx
+            .before()
+            .is_some_and(|p| num_word(p) || (ctx.word(p) == link || ctx.is_punct(p, '-')) && p > 0 && num_word(p - 1));
+    let paragraph_break = (count..ctx.end - 1).any(|i| {
+        crate::engine::paragraph_break_in(&ctx.text[ctx.lexeme(i).end as usize..ctx.lexeme(i + 1).start as usize])
+    });
+    let after = ctx.after().filter(|&a| ctx.lexeme(a).kind == Kind::Word).map(|a| (ctx.word(a), ctx.raw(a)));
+    let unit_after = after.is_some_and(|(w, raw)| {
+        (!needs_degree_sign(w) || raw.starts_with('º'))
+            && code_fits(w, raw)
+            && units.lookup(w).iter().any(|e| e.dim.0 >= NUMBER_DIMS)
+    });
+    // A percent is no unit of these grammars, but half a percent is an
+    // amount of its own.
+    let percent_after = ctx.after().is_some_and(|a| percent_at(ctx, a, units));
+    let sign_after = ctx.after().is_some_and(|a| {
+        ctx.punct(a).is_some_and(|c| general_category(c) == GeneralCategory::Sc || c == '\u{2030}')
+            && ctx.joins_previous(a)
+            && !(a + 1 < ctx.lexed.len() && ctx.lexeme(a + 1).glued && ctx.lexeme(a + 1).kind == Kind::Numeral)
+    });
+    let count_after = after.is_some_and(|(w, _)| units.lookup(w).iter().any(|e| COUNT_OPENERS.contains(&e.dim)));
+    let dash_after = ctx.after().is_some_and(|a| {
+        ctx.punct(a).is_some_and(|c| general_category(c) == GeneralCategory::Pd)
+            && ctx.joins_previous(a)
+            && ctx.joins_previous(a + 1)
+            && ctx.lexeme(a + 1).kind != Kind::Punct
+    });
+    if !(digits || words)
+        || !lead
+        || mid_number
+        || paragraph_break
+        || ctx.has_skipped_address()
+        || unit_after
+        || percent_after
+        || sign_after
+        || count_after
+        || dash_after
+    {
+        return None;
+    }
+    // Dec normalizes negative zero. The sign or negation word still applies to the half.
+    let negative = major.value().is_negative()
+        || (major.value().is_zero()
+            && (ctx.start..count).any(|i| {
+                matches!(ctx.raw(i), "-" | "\u{2212}")
+                    || (i == ctx.start && units.lookup(ctx.word(i)).iter().any(|e| e.dim == NEG_WORD))
+            }));
+    let half = Dec::from_i64(if negative { -5 } else { 5 }).shift(-1)?;
+    quantity(major.value().checked_add(half)?, major.unit())
+}
+
+/// Whether a numeral written `raw` has the value `value` with every digit
+/// in its whole part, as `5`, `1,200` and `1 200` have: `3.0`, `1.200`
+/// read as 1.2 in English and `1,200.50` have a fraction.
+fn whole_digits(raw: &str, value: Option<Dec>) -> bool {
+    let digits: Vec<u8> = raw.bytes().filter(u8::is_ascii_digit).collect();
+    value == Some(Dec::from_digits(&digits, b""))
 }
 
 #[cfg(test)]

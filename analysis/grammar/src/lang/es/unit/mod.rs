@@ -21,6 +21,38 @@ static RULES: OnceLock<Vec<Rule>> = OnceLock::new();
 /// Words that make a bare `k` after an amount kelvin.
 const HEAT: &[&str] = &["temperatura", "calor", "calentar", "termostato"];
 
+/// Nouns that `medio` or `media` heads in a Spanish phrase, so a half
+/// right before one is the noun's and no amount's: `5 euros y medio
+/// ambiente` is 5 euros and the environment, `80 euros y media pensión`
+/// 80 euros and half board. Written lowercase with accents folded.
+const HALF_NOUNS: &[&str] = &[
+    "ambiente",
+    "beca",
+    "camino",
+    "distancia",
+    "entrada",
+    "jornada",
+    "maraton",
+    "mundo",
+    "oriente",
+    "paga",
+    "pension",
+    "plazo",
+    "precio",
+    "punto",
+    "racion",
+    "siglo",
+    "sueldo",
+    "tarifa",
+    "tiempo",
+];
+
+/// Whether `word`, lowercase with accents folded as the Spanish lexer
+/// writes it, is a noun a half before it heads ([`HALF_NOUNS`]).
+pub(crate) fn half_heads_noun(word: &str) -> bool {
+    HALF_NOUNS.contains(&word)
+}
+
 impl Grammar for SpanishUnits {
     fn name(&self) -> &'static str {
         "es-units"
@@ -130,7 +162,11 @@ impl Grammar for SpanishUnits {
                 angle == matches!(unit, Unit::Angle(_))
             }
             Unit::Weight(Weight::Pound) | Unit::Currency(CurrencyUnit::Generic(Generic::Pound))
-                if matches!(ctx.word(ctx.end - 1), "libra" | "libras") =>
+                if matches!(ctx.word(ctx.end - 1), "libra" | "libras")
+                    || ctx.end >= ctx.start + 3
+                        && matches!(ctx.word(ctx.end - 1), "media" | "medio")
+                        && ctx.word(ctx.end - 2) == "y"
+                        && matches!(ctx.word(ctx.end - 3), "libra" | "libras") =>
             {
                 let money = amount.is_some_and(|a| a >= crate::dec::Dec::from_i64(1_000_000))
                     || near(&["precio", "cuesta", "costo", "pago", "pagaron", "pagado", "ingresos", "beneficio"]);
