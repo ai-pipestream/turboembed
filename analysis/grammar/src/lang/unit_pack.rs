@@ -406,6 +406,14 @@ pub fn scale_power(units: &Lexicon, word: &str) -> Option<i64> {
     })
 }
 
+/// Whether `word`, in lowercase, is a negation word of the number grammar
+/// under `units` (`minus`, `negative`, `menos`, `min`, `negatief`), which
+/// opens a signed amount: after a hundred it goes on into the count
+/// (`hundred minus 5 dollars`), as a dash does.
+pub fn negation_word(units: &Lexicon, word: &str) -> bool {
+    units.lookup(word).iter().any(|e| e.dim == NEG_WORD)
+}
+
 /// A whole amount of money in any currency, which half of its unit can
 /// follow: `5 dollars and a half`, `5 euros y medio`.
 pub(crate) fn whole_money(v: &Value) -> bool {
@@ -484,31 +492,38 @@ pub(crate) fn money_and_half(
     let scale = |i: usize| ctx.lexeme(i).kind == Kind::Word && scale_power(units, ctx.word(i)).is_some();
     let digits = ctx.lexeme(count).kind == Kind::Numeral && whole_count(ctx.raw(count), major.value().abs(), style);
     let words = written(count);
-    let neg = |i: usize| units.lookup(ctx.word(i)).iter().any(|e| e.dim == NEG_WORD);
+    let neg = |i: usize| negation_word(units, ctx.word(i));
     let lead = (ctx.start..count).all(|i| {
         ctx.lexeme(i).kind == Kind::Punct || i == ctx.start && neg(i) || words && (written(i) || ctx.word(i) == link)
     });
     // A count that goes on before the match in its paragraph: a number
     // right before it, apart by spaces (`ciento cinco`, `1 200` read
     // apart), or one that a joining word, a dash, or a sign or negation
-    // word that opens the match continues, which is a hundred or a scale
-    // before digits (`three hundred and 5`, `hundred -5`) and any number
-    // word before words (`one hundred and five`, `treinta y cinco` cut in
-    // two). A dash is any dash, a minus sign or a run of them, spaced or
-    // not (`hundred \u{2013} 5`, `hundred - - 5`); a numeral before a
-    // joining word is an amount of its own: `5 and 3 dollars`, and so is
-    // digits after a sign (`twenty -5 dollars`).
+    // word that opens the amount continues, which is a hundred or a scale
+    // before digits (`three hundred and 5`, `hundred -5`, `hundred minus
+    // 5`) and any number word before words (`one hundred and five`,
+    // `treinta y cinco` cut in two). A dash is any dash, a minus sign or a
+    // run of them, spaced or not (`hundred \u{2013} 5`, `hundred - - 5`),
+    // and a joining word before it joins too (`hundred and - 5`). A
+    // negation word right before the match opens the amount there, so the
+    // match from the count holds only its tail and goes on as the amount
+    // does (`hundred and minus 5`). A numeral before a joining word is an
+    // amount of its own: `5 and 3 dollars`, and so is digits after a sign
+    // (`twenty -5 dollars`).
     let dash = |i: usize| ctx.punct(i).is_some_and(|c| general_category(c) == GeneralCategory::Pd || c == '\u{2212}');
     let to_start = |i: usize| &ctx.text[ctx.lexeme(i).end as usize..ctx.lexeme(ctx.start).start as usize];
-    let mid_number = ctx.before().is_some_and(|p| {
+    // Whether the amount goes on past lexeme `p` before it, where `signed`
+    // says a sign or negation word opens the amount.
+    let goes_on = |p: usize, signed: bool| {
         let w = if ctx.word(p) == link || dash(p) {
             // From the first dash of a run: `hundred--5`, `hundred - - 5`.
             let mut p = p;
             while p > 0 && dash(p) && dash(p - 1) {
                 p -= 1;
             }
-            p.checked_sub(1)
-        } else if dash(ctx.start) || neg(ctx.start) {
+            let w = p.checked_sub(1);
+            if dash(p) && w.is_some_and(|w| ctx.word(w) == link) { w.and_then(|w| w.checked_sub(1)) } else { w }
+        } else if signed {
             Some(p)
         } else {
             let gap = to_start(p);
@@ -518,6 +533,13 @@ pub(crate) fn money_and_half(
                 && (num_word(p) || ctx.lexeme(p).kind == Kind::Numeral);
         };
         w.is_some_and(|w| !paragraph_break_in(to_start(w)) && (scale(w) || words && num_word(w)))
+    };
+    let opens = dash(ctx.start) || neg(ctx.start);
+    let mid_number = ctx.before().is_some_and(|p| {
+        if !opens && neg(p) && !paragraph_break_in(to_start(p)) {
+            return p.checked_sub(1).is_some_and(|q| goes_on(q, true));
+        }
+        goes_on(p, opens)
     });
     let gap = |i: usize| &ctx.text[ctx.lexeme(i).end as usize..ctx.lexeme(i + 1).start as usize];
     let paragraph_break = (count..ctx.end - 1).any(|i| paragraph_break_in(gap(i)));

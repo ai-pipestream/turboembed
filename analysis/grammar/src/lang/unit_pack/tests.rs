@@ -83,6 +83,71 @@ fn money_and_half_reads_no_end_of_a_longer_count() {
 }
 
 #[test]
+fn a_sign_that_a_hundred_continues_leaves_no_unsigned_tail() {
+    use crate::{DUTCH_UNITS, ENGLISH_UNITS, SPANISH_UNITS};
+    // A negation word, or a dash after a joining word, between a hundred
+    // or a scale and the count goes on into the count: the money from the
+    // sign has no half, and neither has the money from the count after it.
+    let halved = |units: &'static dyn crate::Grammar, text: &str| {
+        let got = read(units, text);
+        assert!(got.iter().all(|(_, v)| v.fract() == 0.0), "{text}: {got:?}");
+    };
+    for text in [
+        "hundred minus 5 dollars and a half",
+        "hundred minus 5 dollars and a half per hour",
+        "three hundred minus 5 dollars and a half",
+        "a thousand minus 5 dollars and a half per hour",
+        "hundred negative 5 dollars and a half",
+        "hundred and minus 5 dollars and a half",
+        "hundred - minus 5 dollars and a half",
+        "hundred\nminus 5 dollars and a half",
+        "twenty minus five dollars and a half",
+        "hundred minus five dollars and a half",
+        "hundred and - 5 dollars and a half",
+        "hundred and - 5 dollars and a half per hour",
+        "hundred and -5 dollars and a half",
+        "hundred and \u{2013} 5 dollars and a half",
+        "hundred and - - 5 dollars and a half",
+    ] {
+        halved(&ENGLISH_UNITS, text);
+    }
+    for text in [
+        "cien y menos 5 euros y medio",
+        "cien y menos 5 euros y medio por hora",
+        "mil menos 5 euros y medio",
+        "cien menos 5 euros y medio",
+        "cien y - 5 euros y medio",
+        "cien y -5 euros y medio por hora",
+    ] {
+        halved(&SPANISH_UNITS, text);
+    }
+    for text in [
+        "honderd min 5 euro en een half",
+        "honderd min 5 euro en een half per uur",
+        "honderd en min 5 euro en een half",
+        "honderd en - 5 euro en een half",
+        "honderd en -5 euro en een half per uur",
+    ] {
+        halved(&DUTCH_UNITS, text);
+    }
+    // A sign after a number word below a hundred, after a numeral before a
+    // joining word, or past a comma or a paragraph break signs the money.
+    assert_eq!(read(&ENGLISH_UNITS, "twenty minus 5 dollars and a half"), one("minus 5 dollars and a half", -5.5));
+    assert_eq!(read(&ENGLISH_UNITS, "5 and - 3 dollars and a half"), one("- 3 dollars and a half", -3.5));
+    assert_eq!(read(&ENGLISH_UNITS, "twenty and -5 dollars and a half"), one("-5 dollars and a half", -5.5));
+    assert_eq!(read(&ENGLISH_UNITS, "minus 5 dollars and a half"), one("minus 5 dollars and a half", -5.5));
+    let text = "hundred\n\nminus 5 dollars and a half";
+    assert_eq!(read(&ENGLISH_UNITS, text).last(), one("minus 5 dollars and a half", -5.5).last());
+    assert_eq!(read(&SPANISH_UNITS, "veinte y menos 5 euros y medio"), one("menos 5 euros y medio", -5.5));
+    assert_eq!(read(&DUTCH_UNITS, "min 5 euro en een half"), one("min 5 euro en een half", -5.5));
+    // A count of its own after a plain sign word reads with that sign.
+    assert_eq!(
+        read(&ENGLISH_UNITS, "hundred plus 5 dollars and a half").last(),
+        one("5 dollars and a half", 5.5).last()
+    );
+}
+
+#[test]
 fn a_hundred_or_a_scale_has_its_power_of_ten() {
     use crate::{DUTCH_UNITS, ENGLISH_UNITS, Grammar, SPANISH_UNITS};
     let (en, es, nl) = (ENGLISH_UNITS.lexicon(), SPANISH_UNITS.lexicon(), DUTCH_UNITS.lexicon());

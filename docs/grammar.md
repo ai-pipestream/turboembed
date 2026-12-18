@@ -742,10 +742,15 @@ where they choose a reading:
   goes on into the count as `and` does (`three hundred - 5 dollars and a
   half`, `hundred--5 dollars and a half`, `hundred - - 5 dollars and a
   half`), and before a length too (`a hundred - 5 days and a half` and
-  `cien y 5 días y medio` have no reading). A paragraph break ends the
-  count, so the half and a rate after it are the money's again (`hundred
-  and`, a blank line and `5 dollars and a half per hour` is 5.5 dollars
-  per hour), and a sign or a negation word after a number word that is
+  `cien y 5 días y medio` have no reading). So do `and` and a dash
+  together (`hundred and - 5 dollars and a half`, `a hundred and - 5
+  days and a half`) and a negation word after a hundred before money
+  (`hundred minus 5 dollars and a half`, `cien y menos 5 euros y medio`,
+  `honderd min 5 euro en een half`): no money takes the half, neither
+  the signed amount nor the count after the sign. A paragraph break
+  ends the count, so the half and a rate after it are the money's again
+  (`hundred and`, a blank line and `5 dollars and a half per hour` is
+  5.5 dollars per hour), and a sign or a negation word after a number word that is
   no hundred or scale signs the money (`twenty -5 dollars and a half`
   is -5.5 dollars). A numeral
   grouped in threes, or with commas the Indian way, is a whole count as
