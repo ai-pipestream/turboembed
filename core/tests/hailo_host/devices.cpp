@@ -85,6 +85,13 @@ Expected<std::shared_ptr<InferModel>> VDevice::create_infer_model(std::shared_pt
 Expected<std::shared_ptr<InferModel>> VDevice::create_infer_model(Hef, const std::string &) {
     return make_unexpected(HAILO_NOT_IMPLEMENTED);
 }
+// Virtual from HailoRT 5.3.0, so the vtable names it. Older headers have no
+// declaration to define, and this macro arrived in the same release.
+#ifdef HAILO_CHIP_SERIAL_NUMBER_BYTES_LENGTH
+Expected<std::shared_ptr<Session>> VDevice::create_session(uint16_t) const {
+    return make_unexpected(HAILO_NOT_IMPLEMENTED);
+}
+#endif
 hailo_status VDevice::before_fork() { return HAILO_SUCCESS; }
 hailo_status VDevice::after_fork_in_parent() { return HAILO_SUCCESS; }
 hailo_status VDevice::after_fork_in_child() { return HAILO_SUCCESS; }
