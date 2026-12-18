@@ -200,6 +200,16 @@ RTX 4080 SUPER reaches 519.9 docs/s at 1 row/run (p50 123.2 ms) and 955.8
 docs/s at 8 rows/run (p50 66.9 ms), with largest logit difference 9.5e-5
 against the CPU package at both `model` and `exact`.
 
+Served gRPC parity, 50-run interleaved library and `AnalyzeDocumentProgressive`
+latency, `device=select` placement read-back, and config-reload warm passes on
+current `main` (`7295557679`, 2026-12-18) are recorded in
+`docs/receipts/gliner-served-4080-2918/README.md` (RTX 4080 SUPER, CUDA) and
+`docs/receipts/gliner-served-b70-2920/README.md` (Arc Pro B70, Level Zero).
+The B70 retake resolves the 64-word rows above: with per-shape warm-up, the
+B70 encoder scales monotonically from 1.45 ms (64w/4l, 75 tokens) and 2.76 ms
+(64w/32l, 131 tokens) to 3.15 ms (128w/4l, 139 tokens) and 11.93 ms (384w/4l,
+395 tokens).
+
 Apple M2 (metal), at the head of the Metal DeBERTa-v2 change, the same
 command with `TURBO_TEST_DEVICE=metal`, `TURBO_TEST_REQUIRE_METAL=1` and
 `--features turbo/metal`; the parity runs' log and this run's are in
