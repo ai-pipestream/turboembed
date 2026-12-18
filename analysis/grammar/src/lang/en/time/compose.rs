@@ -387,6 +387,14 @@ pub(crate) fn shifted(c: &Ctx<'_>, d: Duration, base: &Value) -> Option<Value> {
     emit(c, TimeValue::Point { point: Point { shift: d, ..p }, modifier, clip: false })
 }
 
+/// `day before christmas`, `day after labor day`: the day next to a day,
+/// as with `the`, unless a word before `day` takes it (`any day`, `labor
+/// day`). Next to a longer period (`day after next week`) the bare form is
+/// left to the readings of `after` and `before`.
+fn bare_adjacent_day(c: &Ctx<'_>, base: &Value, after: bool) -> Option<Value> {
+    (!super::bare_day::day_is_taken(c) && plain(c, base)?.date.is_day()).then(|| adjacent_day(c, base, after))?
+}
+
 /// Whether `v` is a point at a part of a day (`tomorrow morning`,
 /// `tonight`), which the rules for a day, a holiday or a clock do not take.
 pub(crate) fn part_of_day(c: &Ctx<'_>, v: &Value) -> bool {
@@ -540,6 +548,12 @@ pub(super) static RULES: &[Rule] = &[
     }),
     rr("dt_day_before_date", DT, &[word("the"), word("day"), word("before"), node(DPOINT)], |v, c| {
         adjacent_day(c, &v[0], false)
+    }),
+    rr("dt_bare_day_after_date", DT, &[word("day"), word("after"), node(DPOINT)], |v, c| {
+        bare_adjacent_day(c, &v[0], true)
+    }),
+    rr("dt_bare_day_before_date", DT, &[word("day"), word("before"), node(DPOINT)], |v, c| {
+        bare_adjacent_day(c, &v[0], false)
     }),
     rr("dt_after", DT, &[node(SHIFT_LENGTH), word("after"), node(DATE)], b_moved_after),
     rr("dt_from", DT, &[node(SHIFT_LENGTH), word("from"), node(DATE)], b_moved_after),

@@ -20,6 +20,7 @@
 
 pub mod annotators;
 mod clock_window;
+mod day_window;
 mod extract;
 mod holiday_window;
 mod lang_model;
