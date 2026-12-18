@@ -8,7 +8,8 @@
 # Raspberry Pi OS installs the HailoRT packages for the board from the Pi
 # repository (hailo-h10-all for a Hailo-10H, hailo-all for a Hailo-8 or
 # Hailo-8L); elsewhere HailoRT comes from Hailo's Developer Zone, which
-# needs an account, so the script only says where it goes.
+# needs an account, or from Hailo's sources (docs/setup/hailo-10h.md), so
+# the script only says where it goes.
 set -u
 . "$(dirname "$0")/lib.sh"
 parse_mode "$@"
@@ -63,8 +64,19 @@ if [ -n "$module" ]; then
 else
     for m in hailo1x_pci hailo_pci; do [ -d "/sys/module/$m" ] && ok "$m is loaded"; done
 fi
-if ls /dev/hailo* >/dev/null 2>&1; then ok "$(ls /dev/hailo* | tr '\n' ' ')"
-else missing "no /dev/hailo* node"; fi
+# The driver's device node: /dev/hailoN with HailoRT 4.23.0 and 5.1.1,
+# /dev/h1x-N with the Hailo-10H driver of HailoRT 5.5.0. HailoRT opens it as
+# the user running the program, so that user must be able to read and write it.
+nodes=$(ls /dev/hailo* /dev/h1x-* 2>/dev/null)
+if [ -n "$nodes" ]; then
+    for n in $nodes; do
+        if [ -r "$n" ] && [ -w "$n" ]; then ok "$n"
+        else
+            sub=$(udevadm info -q property -n "$n" 2>/dev/null | sed -n 's/^SUBSYSTEM=//p')
+            missing "$n is not readable and writable by $(id -un) (fix: a udev rule such as SUBSYSTEM==\"${sub:-hailo1x}\", MODE=\"0666\")"
+        fi
+    done
+else missing "no /dev/hailo* or /dev/h1x-* node"; fi
 
 section "HailoRT (build and run time)"
 root=${TURBO_HAILORT_ROOT:-/usr}
@@ -92,7 +104,7 @@ if [ $need_rt = 1 ] && [ -n "$pkg" ]; then
         install_step "$(as_root apt-get update)" && apt_install "$pkg"
         note "then reboot so the driver and firmware load"
     else
-        note "fix: install HailoRT $rt_major.x and its PCIe driver from Hailo's Developer Zone (hailo.ai, an account is needed), with the headers"
+        note "fix: install HailoRT $rt_major.x and its PCIe driver from Hailo's Developer Zone (hailo.ai, an account is needed), with the headers, or build them from Hailo's sources (docs/setup/hailo-10h.md)"
     fi
 fi
 

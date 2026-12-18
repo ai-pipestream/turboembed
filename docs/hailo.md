@@ -19,7 +19,9 @@ alone has no artifact for it (`TURBO_E_BUNDLE_NO_ARTIFACT`).
   `hailo_pci` for a Hailo-8 or Hailo-8L.
 - HailoRT's headers (`include/hailo/hailort.h`) and `libhailort.so`, of
   the same version as the driver. On Raspberry Pi OS these come with
-  `hailo-h10-all` (HailoRT 5.1.1) or `hailo-all` (HailoRT 4.23.0).
+  `hailo-h10-all` (HailoRT 5.1.1) or `hailo-all` (HailoRT 4.23.0). A
+  Hailo-10H also runs on HailoRT 5.5.0 built from Hailo's sources
+  ([setup/hailo-10h.md](setup/hailo-10h.md#hailort-550-from-hailos-sources)).
 - A host C++17 compiler.
 
 ## Building

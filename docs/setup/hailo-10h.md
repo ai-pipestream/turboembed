@@ -20,12 +20,79 @@ scripts/setup/hailo.sh --device hailo10h --install   # apt-get install hailo-h10
 ```
 
 The check finds the board on the PCI bus (`1e60:45c4`), the driver, the
-`/dev/hailo*` node, HailoRT's header and library, and that HailoRT is
-5.x. `hailortcli scan` should list the device.
+device node (`/dev/hailo*`, or `/dev/h1x-*` with HailoRT 5.5.0) and
+that you can read and write it, HailoRT's header and library, and that
+HailoRT is 5.x. `hailortcli scan` should list the device.
+
+The Raspberry Pi repository has HailoRT 5.1.1. For a newer release, see
+[HailoRT 5.5.0 from Hailo's sources](#hailort-550-from-hailos-sources).
 
 Making a HEF needs an x86_64 Linux machine with Docker and Hailo's
 Dataflow Compiler 5.x, which needs a Hailo Developer Zone account
 (below).
+
+## HailoRT 5.5.0 from Hailo's sources
+
+Hailo publishes each HailoRT release on GitHub. 5.5.0 also runs this
+backend on a Hailo-10H. The driver, the firmware and HailoRT must be the
+same version. The board keeps no firmware of its own: the driver loads
+it from `/lib/firmware/hailo/hailo10h/` every time it starts, so new
+files and a reboot are the whole firmware update.
+
+1. Remove the Pi packages:
+   `sudo apt-get remove hailo-h10-all h10-hailort h10-hailort-pcie-driver python3-h10-hailort`.
+   If apt installs `hailort` 4.23.0 (the Hailo-8 runtime) in their place
+   for `rpicam-apps-hailo-postprocess`, remove those two as well: they
+   bring a second `hailortcli`, header and library.
+2. HailoRT, from <https://github.com/hailo-ai/hailort> at tag `v5.5.0`:
+   ```
+   cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+   cmake --build build
+   sudo cmake --install build --prefix /usr
+   sudo ldconfig
+   ```
+   This installs `libhailort.so.5.5.0`, the headers and `hailortcli`. It
+   installs no Python bindings (`hailo_platform`).
+3. The driver, from <https://github.com/hailo-ai/hailort-drivers> at tag
+   `v5.5.0`. `make pcie` builds `hailo1x_pci.ko` for the running kernel
+   and `sudo make install` installs it. That release has no DKMS target,
+   so the driver does not follow a kernel update unless you register it
+   with DKMS yourself: copy the tree to `/usr/src/hailo1x_pci-5.5.0`, add
+   this `dkms.conf` there, and run
+   `sudo dkms add -m hailo1x_pci -v 5.5.0 && sudo dkms install -m hailo1x_pci -v 5.5.0`.
+   ```
+   PACKAGE_NAME="hailo1x_pci"
+   PACKAGE_VERSION="5.5.0"
+   BUILT_MODULE_NAME[0]="hailo1x_pci"
+   DEST_MODULE_LOCATION[0]="/updates/dkms"
+   MAKE[0]="make -C ${kernel_source_dir} M=${dkms_tree}/${PACKAGE_NAME}/${PACKAGE_VERSION}/build HAILO_DRIVER=pcie modules"
+   CLEAN="true"
+   AUTOINSTALL="yes"
+   ```
+4. The firmware: unpack
+   <https://hailo-hailort.s3.eu-west-2.amazonaws.com/Hailo10H/5.5.0/FW/hailo10h_fw.tar.gz>
+   into `/lib/firmware/hailo/hailo10h/`.
+5. The 5.5.0 driver names the device `/dev/h1x-0` (udev subsystem
+   `hailo1x`) and lets only root open it, so HailoRT fails with error 13
+   for anyone else. A rule in `/etc/udev/rules.d/` opens it up, and the
+   `SYMLINK` part keeps `/dev/hailo0` for programs that look for it:
+   ```
+   SUBSYSTEM=="hailo1x", MODE="0666", SYMLINK+="hailo%n"
+   ```
+6. Reboot. `hailortcli fw-control identify` then reports
+   `Firmware Version: 5.5.0`, and device ids carry a `pci/` prefix
+   (`pci/0001:01:00.0`).
+7. Rebuild every program built against 5.1.1: it links
+   `libhailort.so.5.1.1` by name and no longer starts. For this
+   library, run `cargo clean --release -p turbo` before building again,
+   because the build script does not notice new HailoRT headers.
+
+On a Raspberry Pi 5 with HailoRT 5.5.0 installed this way, the `hailo`,
+`hailo_release` and `hailo_scheduler` tests and
+`a_real_bundle_matches_its_reference` passed with the all-MiniLM-L6-v2
+bundle, and so did the strict device run of
+`analysis/embed/tests/dispatch.rs`. HEFs that ran on 5.1.1 (that bundle's
+and Hailo's ResNet-50) ran unchanged.
 
 ## Build
 
