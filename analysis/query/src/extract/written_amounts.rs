@@ -346,7 +346,8 @@ fn is_percent_word(lower: &str) -> bool {
 /// A percent in two words from word `first`: `per cent`, `por ciento`,
 /// `por cien`. `por cien` before a unit word counts that unit (`por cien
 /// gramos`, a price per hundred grams) and is no percent, as in the
-/// grammar.
+/// grammar; nor is it before a currency, percent or per mille sign in its
+/// paragraph (`por cien €`).
 fn percent_in_two_words(src: &str, toks: &[Span], link: usize, first: usize) -> bool {
     let word = |k: usize| &src[toks[k].range()];
     let spaced = |k: usize| k < toks.len() && is_space(&src[toks[k - 1].end as usize..toks[k].start as usize]);
@@ -358,6 +359,7 @@ fn percent_in_two_words(src: &str, toks: &[Span], link: usize, first: usize) -> 
             ("per", "cent") | ("por", "ciento") => true,
             ("por", "cien") => {
                 !(spaced(first + 2) && turbo_grammar::lang::half_opens_unit(word(link), word(first + 2)))
+                    && !super::halved_money::sign_after(src, toks[first + 1].end)
             }
             _ => false,
         })

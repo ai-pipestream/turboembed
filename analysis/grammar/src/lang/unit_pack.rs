@@ -6,14 +6,13 @@
 use turbo_unicode::category::{GeneralCategory, general_category};
 
 use crate::dec::Dec;
-use crate::engine::{Ctx, Dim, Entry, Kind, Lexicon, NumeralStyle};
+use crate::engine::{Ctx, Dim, Entry, Kind, Lexicon, NumeralStyle, paragraph_break_in};
+use crate::lang::whole_count::whole_count;
 use crate::unit::{
     CurrencyUnit, Generic, Information, Length, Per, Rate, Speed, Temperature, Unit, Volume, Weight,
     currency::{CODES, code},
 };
 use crate::value::{Quantity, Value};
-
-use super::whole_count::whole_count;
 
 /// The number of dims of each number grammar these unit grammars extend;
 /// each language module checks its own against it.
@@ -363,14 +362,16 @@ const PERCENT: &[&[&str]] = &[
 ];
 
 /// Whether a percent starts at lexeme `a`: `%`, `percent`, `per cent`,
-/// `procent`, `por ciento`. `por cien` before a unit of `units` counts
-/// that unit (`por cien gramos`, a price per hundred grams) and is no
-/// percent.
+/// `procent`, `por ciento`. `por cien` is no percent before a unit of
+/// `units` (`por cien gramos`, a price per hundred grams) or a currency,
+/// percent or per mille sign in one paragraph (`por cien €`).
 fn percent_at(ctx: &Ctx<'_>, a: usize, units: &Lexicon) -> bool {
+    let sign = |c: char| general_category(c) == GeneralCategory::Sc || matches!(c, '%' | '\u{2030}');
     let counted = |end: usize| {
         end < ctx.lexed.len()
-            && ctx.lexeme(end).kind == Kind::Word
-            && units.lookup(ctx.word(end)).iter().any(|e| e.dim.0 >= NUMBER_DIMS)
+            && (ctx.lexeme(end).kind == Kind::Word
+                && units.lookup(ctx.word(end)).iter().any(|e| e.dim.0 >= NUMBER_DIMS)
+                || ctx.joins_previous(end) && ctx.punct(end).is_some_and(sign))
     };
     PERCENT.iter().any(|words| {
         let end = a + words.len();
@@ -418,34 +419,43 @@ pub(crate) fn money_and_half(
     let scale = |i: usize| ctx.lexeme(i).kind == Kind::Word && scale_power(units, ctx.word(i)).is_some();
     let digits = ctx.lexeme(count).kind == Kind::Numeral && whole_count(ctx.raw(count), major.value().abs(), style);
     let words = written(count);
+    let neg = |i: usize| units.lookup(ctx.word(i)).iter().any(|e| e.dim == NEG_WORD);
     let lead = (ctx.start..count).all(|i| {
-        ctx.lexeme(i).kind == Kind::Punct
-            || i == ctx.start && units.lookup(ctx.word(i)).iter().any(|e| e.dim == NEG_WORD)
-            || words && (written(i) || ctx.word(i) == link)
+        ctx.lexeme(i).kind == Kind::Punct || i == ctx.start && neg(i) || words && (written(i) || ctx.word(i) == link)
     });
-    // A count that goes on before the match: a number right before it
-    // (`ciento cinco`, `1 200` read apart), or one that a joining word or
-    // a dash continues, which is a hundred or a scale before digits
-    // (`three hundred and 5`) and any number word before words (`one
-    // hundred and five`, `treinta y cinco` cut in two). A dash is any
-    // dash, a minus sign or a run of them (`hundred \u{2013} 5`, `hundred--5`). A
-    // numeral before a joining word is an amount of its own: `5 and 3
-    // dollars`.
+    // A count that goes on before the match in its paragraph: a number
+    // right before it, apart by spaces (`ciento cinco`, `1 200` read
+    // apart), or one that a joining word, a dash, or a sign or negation
+    // word that opens the match continues, which is a hundred or a scale
+    // before digits (`three hundred and 5`, `hundred -5`) and any number
+    // word before words (`one hundred and five`, `treinta y cinco` cut in
+    // two). A dash is any dash, a minus sign or a run of them, spaced or
+    // not (`hundred \u{2013} 5`, `hundred - - 5`); a numeral before a
+    // joining word is an amount of its own: `5 and 3 dollars`, and so is
+    // digits after a sign (`twenty -5 dollars`).
     let dash = |i: usize| ctx.punct(i).is_some_and(|c| general_category(c) == GeneralCategory::Pd || c == '\u{2212}');
+    let to_start = |i: usize| &ctx.text[ctx.lexeme(i).end as usize..ctx.lexeme(ctx.start).start as usize];
     let mid_number = ctx.before().is_some_and(|p| {
-        if ctx.word(p) == link || dash(p) {
-            // From the first dash of a run: `hundred--5`.
+        let w = if ctx.word(p) == link || dash(p) {
+            // From the first dash of a run: `hundred--5`, `hundred - - 5`.
             let mut p = p;
             while p > 0 && dash(p) && dash(p - 1) {
                 p -= 1;
             }
-            p > 0 && (scale(p - 1) || words && num_word(p - 1))
+            p.checked_sub(1)
+        } else if dash(ctx.start) || neg(ctx.start) {
+            Some(p)
         } else {
-            num_word(p) || ctx.lexeme(p).kind == Kind::Numeral
-        }
+            let gap = to_start(p);
+            return !gap.is_empty()
+                && gap.chars().all(char::is_whitespace)
+                && !paragraph_break_in(gap)
+                && (num_word(p) || ctx.lexeme(p).kind == Kind::Numeral);
+        };
+        w.is_some_and(|w| !paragraph_break_in(to_start(w)) && (scale(w) || words && num_word(w)))
     });
     let gap = |i: usize| &ctx.text[ctx.lexeme(i).end as usize..ctx.lexeme(i + 1).start as usize];
-    let paragraph_break = (count..ctx.end - 1).any(|i| crate::engine::paragraph_break_in(gap(i)));
+    let paragraph_break = (count..ctx.end - 1).any(|i| paragraph_break_in(gap(i)));
     let after = ctx.after().filter(|&a| ctx.lexeme(a).kind == Kind::Word).map(|a| (ctx.word(a), ctx.raw(a)));
     let unit_after = after.is_some_and(|(w, raw)| {
         (!needs_degree_sign(w) || raw.starts_with('º'))
@@ -481,120 +491,10 @@ pub(crate) fn money_and_half(
     // Dec normalizes negative zero. The sign or negation word still applies to the half.
     let negative = major.value().is_negative()
         || (major.value().is_zero()
-            && (ctx.start..count).any(|i| {
-                matches!(ctx.raw(i), "-" | "\u{2212}")
-                    || (i == ctx.start && units.lookup(ctx.word(i)).iter().any(|e| e.dim == NEG_WORD))
-            }));
+            && (ctx.start..count).any(|i| matches!(ctx.raw(i), "-" | "\u{2212}") || (i == ctx.start && neg(i))));
     let half = Dec::from_i64(if negative { -5 } else { 5 }).shift(-1)?;
     quantity(major.value().checked_add(half)?, major.unit())
 }
 
 #[cfg(test)]
-pub(super) mod tests {
-    use super::*;
-
-    struct Two;
-    impl UnitWords for Two {
-        const WORDS: &'static [Word] = &[l("km", Length::Kilometer), g("lb", Weight::Pound)];
-        const TIMES: &'static [(&'static str, Per)] = &[("h", Per::Hour)];
-        const COUNTRIES: &'static [(&'static str, Generic, &'static str)] = &[("x", Generic::Dollar, "usd")];
-    }
-
-    #[test]
-    fn entries_index_each_table_by_its_own_dim() {
-        let all = entries::<Two>();
-        let of = |dim: Dim| all.iter().filter(|e| e.dim == dim).map(|e| (e.word, e.value)).collect::<Vec<_>>();
-        assert_eq!(of(RAW), [("km", 0), ("lb", 1)]);
-        assert_eq!(of(TIME), [("h", 0)]);
-        assert_eq!(of(COUNTRY), [("x", 0)]);
-        assert_eq!(of(SCALE_WORD), [("c", 0), ("f", 1)]);
-        assert_eq!(of(CODE).len(), CODES.len());
-        assert!(all.iter().filter(|e| e.dim == CODE).all(|e| e.flags == PREFIX));
-        assert_eq!(all.len(), 2 + 1 + 1 + 2 + CODES.len());
-    }
-
-    /// Each quantity `units` reads in `text`, as its surface and value.
-    pub(in crate::lang) fn read(units: &'static dyn crate::Grammar, text: &str) -> Vec<(String, f64)> {
-        let mut parser = crate::Parser::new(units);
-        parser.parse(text);
-        let mut got = Vec::new();
-        parser.select(text, crate::Output::Quantity, &mut got);
-        got.iter()
-            .filter_map(|m| {
-                Some((text[m.start as usize..m.end as usize].to_owned(), m.value.quantity()?.value().to_f64()))
-            })
-            .collect()
-    }
-
-    pub(in crate::lang) fn one(s: &str, v: f64) -> Vec<(String, f64)> {
-        vec![(s.to_owned(), v)]
-    }
-
-    #[test]
-    fn money_and_half_reads_no_end_of_a_longer_count() {
-        use crate::{DUTCH_UNITS, ENGLISH_UNITS, SPANISH_UNITS};
-        // A hundred or a scale before a joining word goes on into the count.
-        let text = "three hundred and 5 dollars and a half";
-        assert_eq!(read(&ENGLISH_UNITS, text), one("three hundred and 5 dollars", 305.0));
-        assert_eq!(read(&SPANISH_UNITS, "ciento cinco euros y medio"), one("ciento cinco euros", 105.0));
-        let text = "three hundred and 5 dollars and a half per hour";
-        assert_eq!(read(&ENGLISH_UNITS, text), one("three hundred and 5 dollars", 305.0));
-        assert_eq!(read(&SPANISH_UNITS, "mil y 5 euros y medio"), one("mil y 5 euros", 1005.0));
-        assert_eq!(read(&DUTCH_UNITS, "honderd en 5 euro en een half"), one("honderd en 5 euro", 105.0));
-        // A dash of any kind after a hundred, or a run of them, goes on
-        // into the count too: no reading takes the half.
-        for text in [
-            "three hundred - 5 dollars and a half",
-            "three hundred \u{2013} 5 dollars and a half",
-            "three hundred \u{2014} 5 dollars and a half",
-            "hundred\u{2013}5 dollars and a half",
-            "three hundred -- 5 dollars and a half",
-            "hundred--5 dollars and a half",
-        ] {
-            let got = read(&ENGLISH_UNITS, text);
-            assert!(got.iter().all(|(_, v)| v.fract() == 0.0), "{text}: {got:?}");
-        }
-        for text in ["cien \u{2013} 5 euros y medio", "cien--5 euros y medio"] {
-            let got = read(&SPANISH_UNITS, text);
-            assert!(got.iter().all(|(_, v)| v.fract() == 0.0), "{text}: {got:?}");
-        }
-        for text in ["honderd \u{2013} 5 euro en een half", "honderd--5 euro en een half"] {
-            let got = read(&DUTCH_UNITS, text);
-            assert!(got.iter().all(|(_, v)| v.fract() == 0.0), "{text}: {got:?}");
-        }
-        // A numeral before a joining word or a hyphen is an amount of its own.
-        assert_eq!(read(&ENGLISH_UNITS, "5 and 3 dollars and a half"), one("3 dollars and a half", 3.5));
-        assert_eq!(read(&ENGLISH_UNITS, "2 - 3 dollars and a half"), one("3 dollars and a half", 3.5));
-        assert_eq!(read(&SPANISH_UNITS, "5 y 3 euros y medio"), one("3 euros y medio", 3.5));
-        assert_eq!(read(&DUTCH_UNITS, "5 en 3 euro en een half"), one("3 euro en een half", 3.5));
-        // A grouped numeral is one count.
-        assert_eq!(read(&ENGLISH_UNITS, "1 200 dollars and a half"), one("1 200 dollars and a half", 1200.5));
-        assert_eq!(read(&SPANISH_UNITS, "1.200 euros y medio"), one("1.200 euros y medio", 1200.5));
-    }
-
-    #[test]
-    fn a_hundred_or_a_scale_has_its_power_of_ten() {
-        use crate::{DUTCH_UNITS, ENGLISH_UNITS, Grammar, SPANISH_UNITS};
-        let (en, es, nl) = (ENGLISH_UNITS.lexicon(), SPANISH_UNITS.lexicon(), DUTCH_UNITS.lexicon());
-        assert_eq!(scale_power(en, "hundred"), Some(2));
-        assert_eq!(scale_power(en, "thousand"), Some(3));
-        assert_eq!(scale_power(en, "million"), Some(6));
-        assert_eq!(scale_power(es, "cien"), Some(2));
-        assert_eq!(scale_power(es, "doscientos"), Some(2));
-        assert_eq!(scale_power(es, "mil"), Some(3));
-        assert_eq!(scale_power(nl, "honderd"), Some(2));
-        assert_eq!(scale_power(nl, "duizend"), Some(3));
-        for (units, word) in [(en, "five"), (en, "twenty"), (es, "cinco"), (nl, "drie"), (en, "dollars")] {
-            assert_eq!(scale_power(units, word), None, "{word}");
-        }
-    }
-
-    #[test]
-    fn the_unit_dims_follow_the_number_dims_without_a_gap() {
-        let dims = [RAW, UNIT, QTY, CODE, SCALE_WORD, TIME, COUNTRY].map(|d| d.0);
-        assert_eq!(dims, std::array::from_fn(|i| NUMBER_DIMS + i as u16));
-        assert_eq!(UNIT_DIMS, NUMBER_DIMS + dims.len() as u16);
-        assert_eq!(code_unit("usd"), Some(Unit::Currency(CurrencyUnit::Code(code("usd").unwrap()))));
-        assert_eq!(code_unit("zzz"), None);
-    }
-}
+pub(super) mod tests;
