@@ -391,16 +391,16 @@ fn percent_at(ctx: &Ctx<'_>, a: usize, units: &Lexicon) -> bool {
 /// does a count that goes on before the match (`one hundred and five
 /// dollars and a half`, `three hundred and 5 dollars and a half`): the
 /// match would read only its last part. A count of its own before a
-/// joining word does not go on (`5 and 3 dollars and a half`). The half
-/// may stand on the next line, as where a query joins it to the money,
-/// but not past a paragraph break. A half before another unit of `units`,
-/// a percent word or a currency or per mille sign is that word's or
-/// sign's (`3 dollars and a half liter`, `5 euro en een half procent`,
-/// `50 € y medio $`, not `medio $3`), a half before a scale or dozen word
-/// starts a count of its own (`5 euros y medio millón`), and a half with
-/// a dash and a word or number after it, in one paragraph, is joined to
-/// that word (`a half-hour`, `medio-litro`). A negative amount takes the
-/// half away from zero.
+/// joining word does not go on (`5 and 3 dollars and a half`). The half may
+/// stand on the next line, as where a query joins it to the money, but not
+/// past a paragraph break or a web address the lexer skips. A half before
+/// another unit of `units`, a percent word or a currency or per mille sign
+/// is that word's or sign's (`3 dollars and a half liter`, `5 euro en een
+/// half procent`, `50 € y medio $`, not `medio $3`), a half before a scale
+/// or dozen word starts a count of its own (`5 euros y medio millón`), and
+/// a half with a dash and a word or number after it, in one paragraph, is
+/// joined to that word (`a half-hour`, `medio-litro`). A negative amount
+/// takes the half away from zero.
 pub(crate) fn money_and_half(
     v: &[Value],
     ctx: &Ctx<'_>,
@@ -444,9 +444,8 @@ pub(crate) fn money_and_half(
             num_word(p) || ctx.lexeme(p).kind == Kind::Numeral
         }
     });
-    let paragraph_break = (count..ctx.end - 1).any(|i| {
-        crate::engine::paragraph_break_in(&ctx.text[ctx.lexeme(i).end as usize..ctx.lexeme(i + 1).start as usize])
-    });
+    let gap = |i: usize| &ctx.text[ctx.lexeme(i).end as usize..ctx.lexeme(i + 1).start as usize];
+    let paragraph_break = (count..ctx.end - 1).any(|i| crate::engine::paragraph_break_in(gap(i)));
     let after = ctx.after().filter(|&a| ctx.lexeme(a).kind == Kind::Word).map(|a| (ctx.word(a), ctx.raw(a)));
     let unit_after = after.is_some_and(|(w, raw)| {
         (!needs_degree_sign(w) || raw.starts_with('º'))
@@ -471,6 +470,7 @@ pub(crate) fn money_and_half(
         || !lead
         || mid_number
         || paragraph_break
+        || ctx.has_skipped_address()
         || unit_after
         || percent_or_sign_after
         || count_after

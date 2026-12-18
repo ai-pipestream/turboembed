@@ -199,3 +199,14 @@ fn dutch_money_and_a_half_leaves_a_half_before_a_sign() {
     );
     assert_eq!(quantities("3 euro en een half\n\n$"), [("3 euro en een half".into(), 3.5, "EUR".into())]);
 }
+
+#[test]
+fn dutch_money_and_a_half_not_across_a_web_address() {
+    for text in [
+        "5 euro https://example.com en een half",
+        "5 euro en een https://example.com half",
+        "5 euro www.example.com en een half",
+    ] {
+        assert_eq!(quantities(text), [("5 euro".into(), 5.0, "EUR".into())], "{text}");
+    }
+}
