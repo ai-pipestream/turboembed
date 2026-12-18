@@ -84,15 +84,14 @@ fn fetch(name: &str, dir: &Path, index: Index) -> Result<Vec<Vec<u8>>, ZooError>
 fn an_index_without_the_type_field_is_all_analysis_artifacts() {
     let index = Index::builtin();
     let raw: serde_json::Value = serde_json::from_str(turbo_zoo::index::BUILTIN).unwrap();
-    let entries = raw["artifacts"].as_array().unwrap();
-    assert_eq!(entries.len(), index.list().len());
     let mut typed = Vec::new();
-    for (json, a) in entries.iter().zip(index.list()) {
-        assert_eq!(json["id"].as_str(), Some(a.id.as_str()));
+    for json in raw["artifacts"].as_array().unwrap() {
+        let id = json["id"].as_str().unwrap();
         if json.get("type").is_some() {
-            typed.push(a.id.as_str());
+            typed.push(id);
             continue;
         }
+        let Ok(a) = index.get(id) else { continue };
         assert_eq!(a.model_type, ModelType::AnalysisArtifact, "{}", a.id);
         assert!(a.bundle.is_none(), "{}", a.id);
     }

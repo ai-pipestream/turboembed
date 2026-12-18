@@ -14,6 +14,8 @@ mod coref_head;
 mod hugging_face;
 #[path = "builtin/pii_head.rs"]
 mod pii_head;
+#[path = "builtin/potion.rs"]
+mod potion;
 
 #[test]
 fn the_builtin_index_parses_and_is_canonical() {
