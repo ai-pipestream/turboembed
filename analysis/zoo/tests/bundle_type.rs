@@ -77,14 +77,34 @@ fn fetch(name: &str, dir: &Path, index: Index) -> Result<Vec<Vec<u8>>, ZooError>
     Ok(fetched.files.iter().map(|f| fs::read(f).unwrap()).collect())
 }
 
+/// Every entry of the built-in index that has no `type` field reads as an
+/// analysis artifact with no bundle. The one typed entry is the published
+/// potion-base-8M encoder bundle.
 #[test]
 fn an_index_without_the_type_field_is_all_analysis_artifacts() {
     let index = Index::builtin();
-    assert!(!turbo_zoo::index::BUILTIN.contains(r#""type""#));
-    for a in index.list() {
+    let raw: serde_json::Value = serde_json::from_str(turbo_zoo::index::BUILTIN).unwrap();
+    let entries = raw["artifacts"].as_array().unwrap();
+    assert_eq!(entries.len(), index.list().len());
+    let mut typed = Vec::new();
+    for (json, a) in entries.iter().zip(index.list()) {
+        assert_eq!(json["id"].as_str(), Some(a.id.as_str()));
+        if json.get("type").is_some() {
+            typed.push(a.id.as_str());
+            continue;
+        }
         assert_eq!(a.model_type, ModelType::AnalysisArtifact, "{}", a.id);
         assert!(a.bundle.is_none(), "{}", a.id);
     }
+    assert_eq!(typed, ["minishlab-potion-base-8m"]);
+    let potion = index.get("minishlab-potion-base-8m").unwrap();
+    assert_eq!(potion.model_type, ModelType::EncoderBundle);
+    assert_eq!((potion.kind, potion.format), (Kind::Model, Format::Bundle));
+    let bundle = potion.bundle.as_ref().unwrap();
+    assert_eq!(
+        (bundle.model.as_str(), bundle.revision.as_str(), bundle.task),
+        ("minishlab/potion-base-8M", "1", Task::Embed)
+    );
 }
 
 #[test]
