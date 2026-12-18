@@ -13,7 +13,7 @@ use crate::lang::en::time::{clock_of, r, term};
 use crate::time::spec::{DateSpec, Shown};
 use crate::value::Value;
 
-use super::{BARE, CLOCK, DATE, DT, DTP, DUR, GENITIVE, HOL, PART, PARTD, RELW};
+use super::{BARE, CLOCK, DATE, DPOINT, DT, DTP, DUR, GENITIVE, HOL, PART, PARTD, RELW};
 
 fn non_genitive_part(v: &Value) -> Option<crate::time::spec::Part> {
     (term(v).1 & GENITIVE == 0).then(|| en::single_part(v))?
@@ -88,10 +88,50 @@ pub(super) static RULES: &[Rule] = &[
     rr("dt_later", DT, &[node(DUR), word("later")], en::b_later),
     rr("dt_from_now", DT, &[node(DUR), word("vanaf"), word("nu")], en::b_later),
     rr("dt_ago", DT, &[node(DUR), word("geleden")], en::b_ago),
-    rr("dt_after", DT, &[node(DUR), word("na"), node(DATE)], en::b_after),
-    rr("dt_from", DT, &[node(DUR), word("vanaf"), node(DATE)], en::b_after),
-    rr("dt_counted_from", DT, &[node(DUR), word("gerekend"), word("vanaf"), node(DATE)], en::b_after),
-    rr("dt_before", DT, &[node(DUR), word("voor"), node(DATE)], en::b_before),
-    rr("dt_after_hol", DT, &[node(DUR), word("na"), node(HOL)], en::b_after),
-    rr("dt_before_hol", DT, &[node(DUR), word("voor"), node(HOL)], en::b_before),
+    rr("dt_after", DT, &[node(DUR), word("na"), node(DATE)], b_moved_after),
+    rr("dt_from", DT, &[node(DUR), word("vanaf"), node(DATE)], b_moved_after),
+    rr("dt_counted_from", DT, &[node(DUR), word("gerekend"), word("vanaf"), node(DATE)], b_moved_after),
+    rr("dt_before", DT, &[node(DUR), word("voor"), node(DATE)], b_moved_before),
+    rr("dt_after_hol", DT, &[node(DUR), word("na"), node(HOL)], b_moved_after),
+    rr("dt_before_hol", DT, &[node(DUR), word("voor"), node(HOL)], b_moved_before),
+    rr("dt_from_hol", DT, &[node(DUR), word("vanaf"), node(HOL)], b_moved_from_holiday),
+    rr("dt_after_dt", DT, &[node(DUR), word("na"), node(DT)], b_moved_after),
+    rr("dt_before_dt", DT, &[node(DUR), word("voor"), node(DT)], b_moved_before),
+    rr("dt_from_dt", DT, &[node(DUR), word("vanaf"), node(DT)], b_moved_after),
+    rr("dt_after_clock", DT, &[node(DUR), word("na"), node(CLOCK)], b_moved_after),
+    rr("dt_before_clock", DT, &[node(DUR), word("voor"), node(CLOCK)], b_moved_before),
+    rr("dt_from_clock", DT, &[node(DUR), word("vanaf"), node(CLOCK)], b_moved_after),
+    rr("dt_after_part", DT, &[node(DUR), word("na"), node(DPOINT)], |v, c| {
+        en::part_of_day(c, v.last()?).then(|| b_moved_after(v, c))?
+    }),
+    rr("dt_before_part", DT, &[node(DUR), word("voor"), node(DPOINT)], |v, c| {
+        en::part_of_day(c, v.last()?).then(|| b_moved_before(v, c))?
+    }),
+    rr("dt_from_part", DT, &[node(DUR), word("vanaf"), node(DPOINT)], |v, c| {
+        en::part_of_day(c, v.last()?).then(|| b_moved_after(v, c))?
+    }),
 ];
+
+/// The words that join the two ends of a Dutch range; `t` starts `t/m`.
+const TO: &[&str] = &["tot", "t", "-", "\u{2013}", "~"];
+
+/// `N na <punt>` and `N vanaf <punt>`, unless the point starts a range:
+/// `30 minuten na 17:00 tot 19:00` keeps its length and its range.
+fn b_moved_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    crate::lang::en::time::range::moved_after(v, c, TO)
+}
+
+/// `N vanaf <feestdag>` moves as `N na <feestdag>` does. It is new beside
+/// the reading with two mentions, so `binnen 3 dagen vanaf kerstmis`
+/// keeps its window and its bound.
+fn b_moved_from_holiday(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if crate::lang::en::time::range::after_within(c) {
+        return None;
+    }
+    b_moved_after(v, c)
+}
+
+/// `N voor <punt>`.
+fn b_moved_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    crate::lang::en::time::range::moved_before(v, c, TO)
+}
