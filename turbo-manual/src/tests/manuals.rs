@@ -1,5 +1,7 @@
 use crate::links::Options;
-use crate::manual::{Files, Manual, files_in, has_index};
+use crate::manual::{Files, Manual};
+#[cfg(unix)]
+use crate::manual::{files_in, has_index};
 use crate::page::{index_page, lesson_page, missing_page, problems_page};
 use crate::problem::Problem;
 

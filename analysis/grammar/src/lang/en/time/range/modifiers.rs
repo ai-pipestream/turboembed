@@ -102,6 +102,12 @@ pub(in crate::lang) fn b_within_unit_dur(v: &[Value], c: &Ctx<'_>) -> Option<Val
 /// lands on and not a month from then. A clock with no date moves only
 /// by clock units: `3 days after 5pm` names no day.
 pub(super) fn moved_point(point: Point, d: &Duration) -> Option<Point> {
+    if super::moved_day::moves_from_now(point, d) {
+        if d.millis() % 1000 != 0 {
+            return None;
+        }
+        return Some(Point { shift: *d, ..Point::time(TimeOfDay::Now) });
+    }
     let point = super::moved_day::landed(point);
     let clock_length = d.parts().iter().any(|(unit, _)| unit.is_clock());
     let clock_only = d.parts().iter().all(|(unit, _)| unit.is_clock());

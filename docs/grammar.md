@@ -233,7 +233,9 @@ layer (`analysis/layers/src/times.rs`). The code is in two parts:
   `next Monday`, `the first Monday of next month`, `Q3 2019`, holidays),
   `duration.rs` (`3.5 years`, `an hour and a half`, `a few minutes`), `set.rs` (`weekly`, `every two
   days`, `tuesday afternoons`), `compose.rs` (a date with a time, `in 5
-  minutes`, `2 days ago`, `now`) and
+  minutes`, `2 days ago`, `now`), `bare_day.rs` (the words before a bare
+  `day before christmas` that take its `day`: `any day`, `a rainy day`,
+  `labor day`) and
   `analysis/grammar/src/lang/en/time/range/mod.rs` (`from May to Oct 2020`,
   `5 to 6pm`, `next 3 days`, `within 9 months`, `before 2018`, `since the
   end of 1989`, `mid-November`). `lexicon.rs` holds the words and
@@ -412,10 +414,11 @@ where they choose a reading:
   `no-menos de tres días después de hoy` include July 17 and later when
   today is July 14. The same separators read between `no` and `less` or
   Spanish `menos` in a negated clock length: `no<U+2060>less than 3
-  hours after today` and `no menos-de 3 horas después de hoy` include
-  03:00 and later times when today is July 14. A line break is no such
-  join: in `no` on one line and `less than 3 hours after today` on the
-  next, the negation stays free text beside the plain window.
+  hours after tomorrow` and `no menos-de 3 horas después de mañana`
+  include 03:00 on July 15 and later times when today is July 14. A
+  line break is no such join: in `no` on one line and `less than 3
+  hours after tomorrow` on the next, the negation stays free text
+  beside the plain window.
 - In Spanish, `desde` after `más de` or `menos de` and a duration
   moves the date forward like `a partir de` and `después de`. When today
   is July 14, `más de 3 días desde hoy` includes July 18 and later,
@@ -449,18 +452,21 @@ where they choose a reading:
   calendar period before a length (`this week, 2 hours starting
   tomorrow`) is no part of it.
 - `less than N <hours, minutes or seconds> after <day>` runs from the
-  start of that day, the instant `more than 3 hours after today` moves
-  from, and Spanish `menos de N horas después de <día>` reads the same
-  way. With today 2026-07-14, `less than 3 hours after today` is
-  2026-07-14 00:00 to 03:00, and `less than 36 hours after today` ends at
-  12:00 on 2026-07-15. A length in days still ends on a day boundary.
+  start of that day, the instant `more than 3 hours after tomorrow`
+  moves from, and Spanish `menos de N horas después de <día>` reads the
+  same way. With today 2026-07-14, `less than 3 hours after tomorrow` is
+  2026-07-15 00:00 to 03:00, and `less than 36 hours after tomorrow`
+  ends at 12:00 on 2026-07-16. A length in days still ends on a day
+  boundary. From today the window keeps today's 00:00 as its named side
+  and ends at now moved (see the today rule below).
 - `N <unit> after <point>` and `before <point>`, bare or with `more
   than` or `less than`, and Spanish `N <unidad> después de <punto>`
   and `antes de <punto>` read every point the same way. A move in
-  hours, minutes or seconds from a day (`today`, `tomorrow`,
-  `christmas`, `july 20`) starts at that day's 00:00, and a day already
-  moved (`2 days ago`, `hace 2 días`) is a day. With today 2026-07-14,
-  `3 hours after today` is 2026-07-14 03:00, `3 days after 2 days ago`
+  hours, minutes or seconds from a day (`tomorrow`, `christmas`, `july
+  20`) starts at that day's 00:00, and a day already moved (`2 days
+  ago`, `hace 2 días`) is a day. Today moves from now instead (below).
+  With today 2026-07-14, `3 hours after tomorrow` is 2026-07-15 03:00,
+  `3 days after 2 days ago`
   is 2026-07-15, and `less than 3 hours after 2 days ago` is 2026-07-12
   00:00 to 03:00. A move from a clock starts at the clock and stays a
   time of day: `3 hours after 5pm` is 20:00, `3 hours after 10pm` is
@@ -478,31 +484,58 @@ where they choose a reading:
   still starts a range, as in `3 days after christmas to january 5`.
 - `N <unit> from <point>`, Spanish `a partir de <punto>` and
   `desde <punto>`, and Dutch `na`, `voor` and `vanaf` move the same way:
-  `3 minutes from today`, `3 minutos desde hoy` and `3 minuten vanaf
-  vandaag` are 2026-07-14 00:03, `15 minuten voor volgende maandag` is
+  `3 minutes from tomorrow`, `3 minutos desde mañana` and `3 minuten
+  vanaf morgen` are 2026-07-15 00:03, `15 minuten voor volgende maandag` is
   2026-07-19 23:45, and `3 uur na 17:00` is 20:00. Recognizers-Text
   cases English 173, Spanish 214 and Dutch 151, 210 and 374 expect a
   duration and a separate date there, so they are recorded as
   divergences. A comparison before the length bounds the moved point
-  as it does before `after`: `more than 3 hours from today`, `más de 3
-  horas desde hoy` and `meer dan 3 uur vanaf vandaag` are after 03:00.
-  A point that starts a range is not moved here either (`3 hours from
-  5pm to 7pm`, `3 uur voor 17:00 tot 19:00`, and the same before `til`
-  and `thru`), and a move in whole days still starts a range: `2 weeks
-  from today until august 15` runs from 2026-07-28. Spanish `desde`
-  opens a range itself, so `3 días desde hoy hasta el viernes` is a
-  length and that range. `binnen` and `dentro de` keep their window of
-  the length before a move these rules add (`binnen 3 uur na vandaag`,
-  `binnen 3 dagen vanaf kerstmis`, `dentro de 3 días desde mañana`),
-  Dutch `niet minder dan 3 uur voor morgen om 9 uur` keeps `minder dan
-  3 uur` and the bound, and a Dutch hour is not cut from `uur` (`3
-  dagen na morgen om 9 uur tot vrijdag`). A length with no span from a
-  day moves nothing (`menos de 1,5 meses desde 2026-07-01` keeps `menos
-  de 1,5 meses` and `desde 2026-07-01`), no move is built after Dutch
-  `langer dan` or `korter dan` (`langer dan 3 maanden vanaf kerstmis`
-  keeps its head on the length; `langer dan 3 maanden voor kerstmis`
-  reads its own move), and an upper head keeps its length as before
-  `after`: `at most 3 hours from today` is a length and `from today`.
+  as it does before `after`: `more than 3 hours from tomorrow`, `más
+  de 3 horas desde mañana` and `meer dan 3 uur vanaf morgen` are after
+  2026-07-15 03:00. A point that starts a range is not moved here
+  either (`3 hours from 5pm to 7pm`, `3 uur voor 17:00 tot 19:00`, and
+  the same before `til` and `thru`), and a move in whole days still
+  starts a range: `2 weeks from today until august 15` runs from
+  2026-07-28. Spanish `desde` opens a range itself, so `3 días desde
+  hoy hasta el viernes` is a length and that range. `binnen` and
+  `dentro de` keep their window of the length before a move these rules
+  add (`binnen 3 uur na vandaag`, `binnen 3 dagen vanaf kerstmis`,
+  `dentro de 3 días desde mañana`), Dutch `niet minder dan 3 uur voor
+  morgen om 9 uur` keeps `minder dan 3 uur` and the bound, and a Dutch
+  hour is not cut from `uur` (`3 dagen na morgen om 9 uur tot vrijdag`).
+  A length with no span from a day moves nothing (`menos de 1,5 meses
+  desde 2026-07-01` keeps `menos de 1,5 meses` and `desde 2026-07-01`),
+  no move is built after Dutch `langer dan` or `korter dan` (`langer
+  dan 3 maanden vanaf kerstmis` keeps its head on the length; `langer
+  dan 3 maanden voor kerstmis` reads its own move), and an upper head
+  keeps its length as before `after`: `at most 3 hours from tomorrow`
+  is a length and `from tomorrow`.
+- Rule B, today: a move in hours, minutes or seconds from the deictic
+  today (`today`, `hoy`, `vandaag`) counts from the reference instant,
+  as `3 hours from now` does. `today` alone is the whole day, but a
+  time-of-day unit moves from now. This holds for every head above in
+  English, Spanish and Dutch. With the reference at 2026-07-14 15:20,
+  `3 hours from today`, `3 horas a partir de hoy` and `3 uur na
+  vandaag` are 18:20, `3 minutos desde hoy` is 15:23, `3 hours before
+  today` is 12:20, `more than 3 hours after today` is after 18:20 and
+  `more than 3 hours before today` is before 12:20. In the comparator
+  window `less than 3 hours after today` the moved side is now plus 3
+  hours and the named side keeps today's 00:00, so the window runs from
+  2026-07-14 00:00 to 18:20: it meets `more than 3 hours after today` at
+  the moved instant, and nothing earlier today falls out of both. Today
+  as a bound of an explicit range (`from today until friday`) and as
+  the start of a length (`for 3 hours from today`) also keeps its 00:00.
+  Every other day keeps its 00:00 (`3 hours from tomorrow` is
+  2026-07-15 03:00, `3 hours after 2 days ago` is 2026-07-12 03:00), a
+  move in days from today still lands on a day (`3 days from today` is
+  2026-07-17), a fraction of a day or a week from today counts its
+  exact hours from today's 00:00 as from any other day (`more than 1.5
+  days after today` is after 2026-07-15 12:00, while `more than 36 hours
+  after today` is after 2026-07-16 03:20), and a part of the day keeps
+  its start. With a reference
+  at 00:00 now and today's 00:00 are the same instant. Recognizers-Text
+  English 173, Spanish 214 and Dutch 151 and 374 still expect a duration
+  and a separate date, so they stay recorded as divergences.
 - A move in hours, minutes or seconds from a day with a part of it,
   bare or with `more than` or `less than`, starts at the start of the
   part, at the hours the part has when it stands alone, as `N hours
@@ -765,6 +798,48 @@ where they choose a reading:
   a length of time or a unit word of the joining word's language follows
   it (`3 km y medio litro`). The `of` and `in` of `2 cups and a half of
   flour` and `3 meters and a half in length` are no such words.
+  Money with a half after its unit or its amount and no paragraph break
+  between them (`5 dollars and a half`, `5 euros y medio`, `3 euro en
+  een half`, `€3 and a half`, `3 dollars` and `and a half` on two lines)
+  reads the half as half of its unit, as the decimal (5.5 dollars) does.
+  A half after an amount that is no whole count of the unit right before
+  it (`3.5 dollars and a half`, `5 million dollars and a half`) or after
+  a rate is refused, and the phrase stays free text. The English,
+  Spanish and Dutch grammars read a count of money and a half themselves
+  (`5 dollars and a half`, `-3 dollars and a half`, `three dollars and a
+  half`, `5 euros y medio`, `3 euro en een half`), where the count is
+  digits, plain or grouped by thousands (`1,200 dollars and a half`,
+  `1.200 euros y medio`), or words below a hundred right before the
+  unit, so a rate after it reads as after its decimal: `5 dollars and a
+  half per hour`, `5 dollars and a half an hour`, `5 euros y medio por
+  hora` and `3 euro en een half per uur` are 5.5 dollars, 5.5 dollars,
+  5.5 euros and 3.5 euros per hour, also with the half on the next line.
+  A half before a percent word is half a percent of its own (`5 dollars
+  and a half percent`), and a half before a scale or dozen word starts a
+  count of its own (`5 dollars and half a dozen eggs`, `5 euros y medio
+  millón`). A half that is another unit's leaves the money as it is: a
+  unit word, a percent of two words (`per cent`, `por ciento`, `por
+  cien` at the end) or a currency or percent sign follows it (`5 dollars
+  and a half liter`, `5 dollars and a half €`, `$5 and a half percent`,
+  `5 euros y medio por ciento`), it starts a count of its own (`$5 and a
+  half dozen eggs`, `$5 and half a liter`), also when the amount took
+  the half in, or a dash and a word follow it in the same paragraph: `5
+  dollars and a half-hour` is 5 dollars and half an hour, and `5 dollars
+  and a half-price` keeps 5 dollars. A dash before a character that
+  starts no word or numeral (`-½`) is no such dash. A sign or a code
+  that opens the next amount is that amount's, spaced or not (`5 dollars
+  and a half $3`, `$5 and a half $ 3`, `3 euro en een half EUR 3`), and
+  a sign that opens none is the half's (`5 dollars and a half %50`).
+  `por cien` before more words is for a hundred of them (`5 euros y
+  medio por cien euros` is 5.5 euros). The grammars read a half before a
+  currency sign with that sign: `50 € and a half £` is 50 euros and half
+  a pound, and `50 € y medio $` is 50 euros and half a dollar. In
+  English, a half before `past` and an hour the clock rules read is the
+  clock's: `5 dollars and a half past six` is 5 dollars and half past
+  six, while `5 dollars and a half past due` keeps 5.5 dollars. In
+  Spanish, a half right before a noun it heads in one paragraph is that
+  noun's: `5 euros y medio ambiente` is 5 euros and the environment, and
+  `80 euros y media pensión` is 80 euros and half board.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a
@@ -1010,6 +1085,10 @@ where they choose a reading:
 - `from` moves a holiday forward as `after` does, and Spanish `a partir
   de` as `después de` does: `3 days from christmas` and `3 días a partir
   de navidad` are December 28.
+- A Spanish holiday with a relative word reads as the last or next date:
+  `la pasada navidad` is last Christmas and `navidad que viene` is next
+  Christmas. A year said after it names it instead: `la próxima navidad
+  de 2027` is Christmas 2027, never Christmas 2026 beside the year 2027.
 - A holiday weekend (`labor day weekend`, `the weekend of labor day`,
   `fin de semana de navidad`, `het weekend van pasen`) resolves to the
   weekend joined to that holiday (Saturday through a Monday holiday, or

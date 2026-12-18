@@ -186,7 +186,7 @@ fn a_count_before_a_cue_with_no_day_stays_cut_from_it() {
             ("de 3 a 5 días después del próximo 20 de julio", &["5 días", "20 de julio"]),
             ("de 3 a 5 días después de este mes", &["5 días", "después de este mes"]),
             ("de 3 a 5 días después de la próxima semana", &["5 días", "después de la próxima semana"]),
-            ("de 3 a 5 días después de la próxima navidad", &["5 días", "navidad"]),
+            ("de 3 a 5 días después de la próxima navidad", &["5 días", "después de la próxima navidad"]),
             ("de 3 a 5 días después de 2026-13-45", &["5 días"]),
             ("de 3 a 5 días después de 2026-02-30", &["5 días"]),
             ("de 3 a 5 días después de 126-07-20", &["5 días"]),
