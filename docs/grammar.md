@@ -729,7 +729,12 @@ where they choose a reading:
   million and a half dollars`). A dash of any kind after a hundred, an
   en or em dash or a minus sign too, or a run of dashes, goes on into
   the count as `and` does (`three hundred - 5 dollars and a half`,
-  `hundred--5 dollars and a half`, `hundred - - 5 dollars and a half`).
+  `hundred--5 dollars and a half`, `hundred - - 5 dollars and a half`),
+  and so do `and` and a dash together (`hundred and - 5 dollars and a
+  half`) and a negation word after a hundred (`hundred minus 5 dollars
+  and a half`, `cien y menos 5 euros y medio`, `honderd min 5 euro en
+  een half`): no money takes the half, neither the signed amount nor
+  the count after the sign.
   A paragraph break ends the count, so the half and a rate after it are
   the money's again (`hundred and`, a blank line and `5 dollars and a
   half per hour` is 5.5 dollars per hour), and a sign or a negation word
