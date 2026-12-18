@@ -14,6 +14,7 @@ use super::{Instant, Moment, Resolution, Resolved, Span, finish};
 
 mod day_windows;
 mod decades;
+mod from_now;
 mod moved;
 mod period_start;
 mod reference;
@@ -405,6 +406,7 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
         return moved::moved_for(start, length, grain, now);
     }
     match (start.date, start.time) {
+        (DateSpec::None, TimeOfDay::Now) => from_now::for_length(length, now),
         (DateSpec::None, TimeOfDay::Clock(c)) => {
             if has_working_days(length) {
                 return None;
@@ -494,6 +496,14 @@ fn business_days(from: Date, n: i32) -> Option<(Date, Date)> {
 
 fn has_working_days(length: &Duration) -> bool {
     length.parts().iter().any(|(unit, _)| matches!(unit, Unit::BusinessDay | Unit::Weekday))
+}
+
+// Relative clock ranges require a duration without a working-day count.
+fn shift_relative_clock_range(now: DateTime, length: &Duration) -> Option<DateTime> {
+    if has_working_days(length) {
+        return None;
+    }
+    shift(now, length)
 }
 
 /// The end of a window of days that opens on `start` and lasts `length`.

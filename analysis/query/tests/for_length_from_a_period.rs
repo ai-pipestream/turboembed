@@ -183,3 +183,90 @@ fn no_two_filters_share_a_word() {
         }
     }
 }
+
+/// A part of the day after a length from a period stays apart from the
+/// span, which starts on the period's first day as it does with no part:
+/// only a day point takes the part as its start (`2 hours starting
+/// tomorrow morning`). A head before the length binds as it does with no
+/// part either.
+#[test]
+fn a_part_after_a_period_stays_apart_from_its_span() {
+    use QueryComparisonOp::{Gte, Lt, Range};
+    let span = |surface: &str, op, start: &str, end: Option<&str>| {
+        (surface.to_owned(), op, Some(local(start)), end.map(local))
+    };
+    let morning = |surface: &str| span(surface, Range, "1970-01-01T08:00", Some("1970-01-01T12:00"));
+    let length = |surface: &str| (surface.to_owned(), Lt, None, None);
+    let want: [(&str, Vec<Row>); 9] = [
+        (
+            "2 weeks starting next month morning",
+            vec![
+                span("2 weeks starting next month", Range, "2026-08-01T00:00", Some("2026-08-15T00:00")),
+                morning("morning"),
+            ],
+        ),
+        (
+            "2 weeks starting next month in the morning",
+            vec![
+                span("2 weeks starting next month", Range, "2026-08-01T00:00", Some("2026-08-15T00:00")),
+                morning("in the morning"),
+            ],
+        ),
+        (
+            "less than 2 weeks starting next month",
+            vec![span("less than 2 weeks starting next month", Range, "2026-08-01T00:00", Some("2026-08-15T00:00"))],
+        ),
+        (
+            "less than 2 weeks starting next month morning",
+            vec![
+                span("less than 2 weeks starting next month", Range, "2026-08-01T00:00", Some("2026-08-15T00:00")),
+                morning("morning"),
+            ],
+        ),
+        (
+            "more than 2 weeks starting next month morning",
+            vec![span("more than 2 weeks starting next month", Gte, "2026-08-15T00:00", None), morning("morning")],
+        ),
+        (
+            "3 hours starting next month morning",
+            vec![
+                span("3 hours starting next month", Range, "2026-08-01T00:00", Some("2026-08-01T03:00")),
+                morning("morning"),
+            ],
+        ),
+        (
+            "less than 3 hours starting next month morning",
+            vec![
+                length("less than 3 hours"),
+                span("starting next month", Gte, "2026-08-01T00:00", None),
+                morning("morning"),
+            ],
+        ),
+        (
+            "2 hours starting next week morning",
+            vec![
+                span("2 hours starting next week", Range, "2026-07-20T00:00", Some("2026-07-20T02:00")),
+                morning("morning"),
+            ],
+        ),
+        (
+            "less than 2 hours starting next week morning",
+            vec![
+                length("less than 2 hours"),
+                span("starting next week", Gte, "2026-07-20T00:00", None),
+                morning("morning"),
+            ],
+        ),
+    ];
+    let mut failures = Vec::new();
+    for language in ["en", "es"] {
+        let analyzer = analyzer(language);
+        for (query, rows_wanted) in &want {
+            let got = rows(&analyzer, query);
+            if got != (rows_wanted.clone(), String::new()) {
+                failures.push(format!("{language} {query:?}:\n   got {got:?}\n  want {rows_wanted:?}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
