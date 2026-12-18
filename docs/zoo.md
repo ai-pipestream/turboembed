@@ -303,6 +303,12 @@ directory in the cache is the bundle directory, and `turbo-kserve
 --model id=<id>` serves it from there (docs/kserve.md, Serving a model
 by id).
 
+The built-in index lists one encoder bundle, `minishlab-potion-base-8m`:
+the potion-base-8M static model as the bundle tool makes it from its
+recipe, its four files published in this repository's releases. A
+release asset has a flat name, so each file's `url` ends in the file's
+base name while its `path` keeps the bundle's directories.
+
 A bundle of heads that `turbo-train-head assemble` writes is listed as
 an analysis artifact instead (`KIND_HEAD` or `KIND_MODEL` in
 `FORMAT_SAFETENSORS`, with its `manifest.json` among its files), where
@@ -959,11 +965,6 @@ directories:
 ## Left out
 
 - Signatures. Hashes catch corruption; signing belongs to distribution.
-- Encoder bundles in the built-in index. `TYPE_ENCODER_BUNDLE` is the
-  schema of one ("Model types", above), and an index given to the zoo
-  may list them; the built-in index lists none. The bundle tool's
-  recipes and catalogue (docs/bundle.md) make a bundle from its upstream
-  files.
 - Further locations for anything but a permissive artifact. A file of
   any other class has one address (`.files[].also[]`); a whole-index
   mirror rewrites every address to one host with `Mirror`

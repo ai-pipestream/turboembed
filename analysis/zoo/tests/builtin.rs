@@ -80,6 +80,12 @@ pub(crate) const PII_HEAD: &str = "turbo-en-nemotron-pii-modernbert-base-1";
 /// fetched only after the user accepts that licence, and never bundled.
 const EWT_SYNTAX: [&str; 2] = ["turbo-en-ewt-deps-modernbert-base-lora16-1", "turbo-en-ewt-syntax-modernbert-base-1"];
 
+/// The static embedding model the manual teaches with, built as a bundle
+/// from its recipe and published in this repository's releases (#4459).
+/// MIT over English C4; the maintainer classed it permissive although it
+/// is distilled from a local-only teacher (2026-12-18, docs/licences.md).
+pub(crate) const STATIC_ENCODERS: [&str; 1] = ["minishlab-potion-base-8m"];
+
 /// A permissive model this repository's recipes train.
 fn trained_here_permissive(id: &str) -> bool {
     [OPEN_SPAN_HEAD, MASC_POS, MASC_POS_BILSTM2, COREF_HEAD, PII_HEAD].contains(&id)
@@ -179,6 +185,7 @@ fn the_builtin_catalogue_preserves_supported_artifacts() {
     expected.extend(EVAL_SETS.map(str::to_owned));
     expected.extend(SHARE_ALIKE_EVAL_SETS.map(str::to_owned));
     expected.extend(RETRIEVAL_CHECKPOINTS.map(str::to_owned));
+    expected.extend(STATIC_ENCODERS.map(str::to_owned));
     expected.extend(DATASETS.map(str::to_owned));
     let listed: BTreeSet<String> = index.list().iter().map(|a| a.id.to_string()).collect();
     assert_eq!(listed, expected);
@@ -191,6 +198,7 @@ fn the_remaining_artifacts_keep_their_licence_requirements() {
         let needs = a.licences_to_accept(Policy::default());
         if trained_here_permissive(a.id.as_str())
             || CHECKPOINTS.contains(&a.id.as_str())
+            || STATIC_ENCODERS.contains(&a.id.as_str())
             || LEXICONS.contains(&a.id.as_str())
             || EVAL_SETS.contains(&a.id.as_str())
             || DATASETS.contains(&a.id.as_str())
