@@ -23,7 +23,13 @@ name: device-nightly
 # pull request's checks only and files no issue.
 on:
   schedule:
-    # 03:23 in New York in winter; GitHub starts scheduled runs late.
+    # Target 03:23 in New York in winter. GitHub Actions does not guarantee
+    # wall-clock cron delivery and routinely starts this workflow many hours
+    # late (or drops a slot). The hourly run in ci.yml runs
+    # scripts/check-device-nightly-freshness.sh to open or update a tracked
+    # issue if any enabled device lane goes more than 36 hours without a
+    # verdict on main; trigger workflow_dispatch directly when a timely run
+    # is needed.
     - cron: "23 8 * * *"
   workflow_dispatch:
   pull_request:
