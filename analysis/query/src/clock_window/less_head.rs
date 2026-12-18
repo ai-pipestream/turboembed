@@ -40,22 +40,13 @@ pub(crate) fn extend_less_than(text: &str, starts: &[u32], ends: &[u32], lo: usi
     if !joined_head {
         return lo;
     }
-    // A hyphen lexed as its own token, touching both words (`no-less`),
-    // joins the negation to the head too.
-    let (neg, glued_hyphen) = if less >= 2 && word(less - 1, "-") {
-        let g1 = &text[ends[less - 2] as usize..starts[less - 1] as usize];
-        let g2 = &text[ends[less - 1] as usize..starts[less] as usize];
-        if g1.is_empty() && g2.is_empty() { (less - 2, true) } else { (less - 1, false) }
-    } else {
-        (less - 1, false)
-    };
+    let neg = less - 1;
     // The negation: `no`/`not` spaced before the head, or one token
     // with `less` (`no-less`, `no<U+2060>less`), in either joining.
     let neg_joins = token_joins_to(text, starts, ends, neg, &["no", "less"])
         || token_joins_to(text, starts, ends, neg, &["not", "less"]);
     let gap = &text[ends[neg] as usize..starts[less] as usize];
     let joined = neg_joins
-        || glued_hyphen
         || gap == "-"
         || (!gap.is_empty()
             && gap.chars().all(|c| {
