@@ -283,3 +283,14 @@ fn spanish_money_and_a_half_reads_no_end_of_a_count_after_a_minus_sign() {
     let got = quantities("cien \u{2212} 5 euros y medio");
     assert!(got.iter().all(|(_, v, _)| v.fract() == 0.0), "{got:?}");
 }
+
+#[test]
+fn spanish_money_and_a_half_not_across_a_web_address() {
+    for text in [
+        "5 euros https://example.com y medio",
+        "5 euros y https://example.com medio",
+        "5 euros www.example.com y medio",
+    ] {
+        assert_eq!(quantities(text), [("5 euros".into(), 5.0, "EUR".into())], "{text}");
+    }
+}
