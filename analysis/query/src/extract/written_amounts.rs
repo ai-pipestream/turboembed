@@ -19,7 +19,7 @@
 use turbo_analysis::{Document, Span};
 use turbo_grammar::engine::paragraph_break_in;
 
-use super::halved_money::{hundred, scale_power};
+use super::halved_money::{hundred, scale_goes_on, scale_power};
 use crate::lang_model::with_lowercase;
 use crate::model::QueryFilter;
 use crate::one_pass_filters::source_word_spans;
@@ -429,16 +429,20 @@ fn half_after_hundred(src: &str, toks: &[Span], span: Span) -> bool {
 /// after it and a hundred or a scale in the count before it: `a hundred
 /// days and a half`, `cien días y medio`, `tweehonderd dagen en een half`.
 /// As in money (`three hundred dollars and a half`), the half may be half
-/// of the hundred, so the length has no reading. After digits or a count
-/// with no hundred it is half of one unit (`100 days and a half`, `three
-/// days and a half`). When the reading goes on with a unit of time, the
-/// half opens that unit and is its own (`a hundred days and a half hour`).
+/// of the hundred, so the length has no reading. So does a count that a
+/// hundred or a scale goes on into before the reading (`a hundred - 5
+/// days and a half`, `cien y 5 días y medio`), as in money:
+/// [`scale_goes_on`]. After digits or a count with no hundred it is half
+/// of one unit (`100 days and a half`, `three days and a half`). When the
+/// reading goes on with a unit of time, the half opens that unit and is
+/// its own (`a hundred days and a half hour`).
 fn half_after_scaled_unit(src: &str, toks: &[Span], span: Span) -> bool {
     let first = toks.partition_point(|t| t.end <= span.start);
     let end = toks.partition_point(|t| t.start < span.end);
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(&src[toks[k].range()], f);
+    let led = scale_goes_on(src, toks, first) == Some(true);
     (first..end).any(|unit| {
-        (first..unit).any(|k| is(k, |w| scale_power(w).is_some()))
+        (led || (first..unit).any(|k| is(k, |w| scale_power(w).is_some())))
             && (unit + 1..end.min(unit + 4)).any(|half| {
                 unit_before_half(src, toks, half) == Some(unit)
                     && !(half + 1 < end && is(half + 1, super::refused_shifts::is_unit))

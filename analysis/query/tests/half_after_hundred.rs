@@ -141,6 +141,34 @@ fn a_half_after_the_unit_of_a_hundred_has_no_reading_in_a_length() {
     ]);
 }
 
+/// A hundred or a scale that goes on into the count before a length, over
+/// a joining word or a dash, holds the count as in money (`three
+/// hundred - 5 dollars and a half`), so the half after the unit has no
+/// reading there either. A paragraph break ends the count; with no half,
+/// or after a count with no hundred, the length reads as before.
+#[test]
+fn a_hundred_that_goes_on_into_the_count_keeps_the_half_off_the_length() {
+    use QueryComparisonOp::Eq;
+    let length = |surface: &str, ms: u64, free: &str| -> Reading {
+        (vec![(surface.to_owned(), Eq, format!("length Some({ms})"))], free.to_owned())
+    };
+    check(&[
+        ("en", "a hundred - 5 days and a half", free("hundred 5 days half")),
+        ("en", "a hundred-5 days and a half", free("hundred 5 days half")),
+        ("en", "a hundred - - 5 days and a half", free("hundred 5 days half")),
+        ("en", "in a hundred \u{2013} 5 days and a half", free("hundred 5 days half")),
+        ("en", "three hundred and 5 days and a half", free("three hundred 5 days half")),
+        ("es", "cien y 5 días y medio", free("cien 5 días medio")),
+        ("es", "ciento - 5 días y medio", free("ciento 5 días medio")),
+        ("nl", "honderd - 5 dagen en een half", free("honderd 5 dagen half")),
+        ("en", "a hundred and\n\n5 days and a half", length("5 days and a half", 475_200_000, "hundred")),
+        ("en", "a hundred -\n\n5 days and a half", length("5 days and a half", 475_200_000, "hundred")),
+        ("en", "a hundred - 5 days", length("5 days", 432_000_000, "hundred")),
+        ("en", "twenty - 5 days and a half", length("5 days and a half", 475_200_000, "twenty")),
+        ("es", "cien y\n\n5 días y medio", length("5 días y medio", 475_200_000, "cien")),
+    ]);
+}
+
 /// The refusal covers every time reading of such a length, not only the
 /// length alone: one counted back from now and one counted ahead.
 #[test]
