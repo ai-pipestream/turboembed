@@ -80,8 +80,9 @@ fn a_half_that_starts_a_count_leaves_the_amount_whole() {
 }
 
 /// A percent written in two words after the half is the half's unit.
-/// `por cien` before more words is for a hundred of them, and a rate
-/// word is no percent: the English grammar reads the rate with the money.
+/// `por cien` before more words, or a sign in its paragraph, is for a
+/// hundred of them, and a rate word is no percent: the English grammar
+/// reads the rate with the money.
 #[test]
 fn a_percent_of_two_words_takes_the_half() {
     check(&ALL, &[("$5 and a half per cent", &[("$5", "5 USD")])]);
@@ -101,9 +102,18 @@ fn a_percent_of_two_words_takes_the_half() {
             ("5 euros y medio por ciento", &[("5 euros", "5 EUR")]),
             ("5 euros y medio por cien", &[("5 euros", "5 EUR")]),
             ("5 euros y medio por cien euros", &[("5 euros y medio", "5.5 EUR"), ("cien euros", "100 EUR")]),
+            ("5 euros y medio por cien.", &[("5 euros", "5 EUR")]),
+            ("5 euros y medio por cien \u{20ac}", &[("5 euros y medio", "5.5 EUR"), ("cien \u{20ac}", "100 EUR")]),
+            ("5 euros y medio por cien\u{20ac}", &[("5 euros y medio", "5.5 EUR"), ("cien\u{20ac}", "100 EUR")]),
+            ("5 euros y medio por cien $", &[("5 euros y medio", "5.5 EUR"), ("cien $", "100 USD")]),
+            ("5 euros y medio por cien %", &[("5 euros y medio", "5.5 EUR"), ("cien %", "100%")]),
         ],
     );
     check(&["nl"], &[("3 euro en een half per cent", &[("3 euro", "3 EUR")])]);
+    // Past a paragraph break the sign is not `cien`'s, and `por cien` ends
+    // its paragraph as a percent.
+    let got = filters(&analyzer("es"), "5 euros y medio por cien\n\n\u{20ac}");
+    assert_eq!(got.first(), Some(&("5 euros".to_owned(), "5 EUR".to_owned())), "{got:?}");
 }
 
 /// A sign or a code after the half that opens the next amount, spaced or
