@@ -959,6 +959,10 @@ where they choose a reading:
 - `from` moves a holiday forward as `after` does, and Spanish `a partir
   de` as `después de` does: `3 days from christmas` and `3 días a partir
   de navidad` are December 28.
+- A Spanish holiday with a relative word reads as the last or next date:
+  `la pasada navidad` is last Christmas and `navidad que viene` is next
+  Christmas. A year said after it names it instead: `la próxima navidad
+  de 2027` is Christmas 2027, never Christmas 2026 beside the year 2027.
 - A holiday weekend (`labor day weekend`, `the weekend of labor day`,
   `fin de semana de navidad`, `het weekend van pasen`) resolves to the
   weekend joined to that holiday (Saturday through a Monday holiday, or
