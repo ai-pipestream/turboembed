@@ -210,6 +210,19 @@ fn spanish_money_and_a_half_leaves_a_half_percent() {
         quantities("5 euros y medio por cien gramos"),
         [("5 euros y medio".into(), 5.5, "EUR".into()), ("cien gramos".into(), 100.0, "g".into())]
     );
+    // So does a currency, percent or per mille sign after `por cien` in
+    // one paragraph; past a paragraph break `por cien` is a percent.
+    for (text, want) in [
+        ("5 euros y medio por cien \u{20ac}", 5.5),
+        ("5 euros y medio por cien\u{20ac}", 5.5),
+        ("5 euros y medio por cien $", 5.5),
+        ("5 euros y medio por cien %", 5.5),
+        ("5 euros y medio por cien \u{2030}", 5.5),
+        ("5 euros y medio por cien\n\n\u{20ac}", 5.0),
+    ] {
+        let got = quantities(text);
+        assert_eq!(got.first().map(|g| (g.1, g.2.as_str())), Some((want, "EUR")), "{text}: {got:?}");
+    }
 }
 
 #[test]

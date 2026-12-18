@@ -344,12 +344,15 @@ const PERCENT: &[&[&str]] = &[
 /// Whether a percent starts at lexeme `a`: `%`, `percent`, `per cent`,
 /// `procent`, `por ciento`. `por cien` before a unit of `units` counts
 /// that unit (`por cien gramos`, a price per hundred grams) and is no
-/// percent.
+/// percent, nor is it before a currency, percent or per mille sign in
+/// one paragraph (`por cien €`, `por cien%`).
 fn percent_at(ctx: &Ctx<'_>, a: usize, units: &Lexicon) -> bool {
+    let sign = |c: char| general_category(c) == GeneralCategory::Sc || matches!(c, '%' | '\u{2030}');
     let counted = |end: usize| {
         end < ctx.lexed.len()
-            && ctx.lexeme(end).kind == Kind::Word
-            && units.lookup(ctx.word(end)).iter().any(|e| e.dim.0 >= NUMBER_DIMS)
+            && (ctx.lexeme(end).kind == Kind::Word
+                && units.lookup(ctx.word(end)).iter().any(|e| e.dim.0 >= NUMBER_DIMS)
+                || ctx.joins_previous(end) && ctx.punct(end).is_some_and(sign))
     };
     PERCENT.iter().any(|words| {
         let end = a + words.len();
