@@ -81,16 +81,13 @@ fn a_half_that_starts_a_count_leaves_the_amount_whole() {
 
 /// A percent written in two words after the half is the half's unit.
 /// `por cien` before more words, or a sign in its paragraph, is for a
-/// hundred of them, and a rate word is no percent.
+/// hundred of them, and a rate word is no percent: the English grammar
+/// reads the rate with the money.
 #[test]
 fn a_percent_of_two_words_takes_the_half() {
-    check(
-        &ALL,
-        &[
-            ("$5 and a half per cent", &[("$5", "5 USD")]),
-            ("5 dollars and a half per hour", &[("5 dollars and a half", "5.5 USD")]),
-        ],
-    );
+    check(&ALL, &[("$5 and a half per cent", &[("$5", "5 USD")])]);
+    check(&["es", "nl"], &[("5 dollars and a half per hour", &[("5 dollars and a half", "5.5 USD")])]);
+    check(&["en"], &[("5 dollars and a half per hour", &[("5 dollars and a half per hour", "5.5 USD")])]);
     check(
         &["en"],
         &[

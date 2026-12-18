@@ -321,8 +321,15 @@ pub(super) fn half_after_span(src: &str, toks: &[Span], after_end: u32, link: us
 /// Whether the word after the half at word `half` is the half's own
 /// unit: a length of time, a percent word, or a unit word of the language
 /// of the joining word `link`. The `of` and `in` of `2 cups and a half
-/// of flour` and `3 meters and a half in length` are no such words.
+/// of flour` and `3 meters and a half in length` are no such words. A
+/// percent sign is the half's unit too, though it is no word (`and a
+/// half %`, `and a half%`), as it is in the grammar.
 pub(super) fn unit_follows_half(src: &str, toks: &[Span], link: usize, half: usize) -> bool {
+    let rest = &src[toks[half].end as usize..];
+    let sign = rest.find(|c: char| !c.is_whitespace());
+    if sign.is_some_and(|at| rest[at..].starts_with('%') && joins_words(&rest[..at])) {
+        return true;
+    }
     toks.get(half + 1).is_some_and(|next| {
         let word = &src[next.range()];
         is_space(&src[toks[half].end as usize..next.start as usize])

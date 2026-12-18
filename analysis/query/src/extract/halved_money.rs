@@ -5,7 +5,7 @@
 
 use turbo_analysis::{Document, Span};
 use turbo_analysis_layers::{Currency, DecimalRef};
-use turbo_grammar::engine::lexer::in_address;
+use turbo_grammar::engine::lexer::{in_address, is_word_char};
 use turbo_grammar::engine::paragraph_break_in;
 use turbo_unicode::category::{GeneralCategory, general_category};
 
@@ -48,11 +48,13 @@ fn is_whole_numeral(word: &str) -> bool {
 
 /// The half after byte offset `after_end`, which may follow a trailing
 /// currency symbol such as `50€`, that closes the money before it: its
-/// joining word is word `link`, and the half is no other unit's. In `5
-/// dollars and a half liter` the half is the liter's.
+/// joining word is word `link`, the half is no other unit's and no dash
+/// follows it. In `5 dollars and a half liter` the half is the liter's,
+/// and in `5 dollars and a half-hour` or `a half-price` it joins the word
+/// after the dash.
 fn closing_half_after(src: &str, toks: &[Span], after_end: u32, link: usize, opens: &[u32]) -> Option<usize> {
     let half = half_after_span(src, toks, after_end, link)?;
-    (!half_has_own_unit(src, toks, link, half, opens)).then_some(half)
+    (!half_has_own_unit(src, toks, link, half, opens) && !dash_follows(src, toks[half].end)).then_some(half)
 }
 
 /// Whether the half at word `half`, joined by word `link`, has a unit of
@@ -98,6 +100,24 @@ fn percent_words_after(src: &str, toks: &[Span], half: usize) -> bool {
         ("por", "cien") => toks.get(half + 3).is_none() && !sign_after(src, toks[half + 2].end),
         _ => false,
     }
+}
+
+/// Whether a dash comes after byte offset `end`, glued or with spaces
+/// but no paragraph break around it, and a word or number after it:
+/// `-hour`, ` - hour`, `\u{2014}hour`. The word or number starts as the
+/// grammar's do, with a letter or an ASCII digit, so a dash before `½`
+/// or `²` leaves the half to the money in every profile.
+fn dash_follows(src: &str, end: u32) -> bool {
+    let gap = |s: &str| s.find(|c: char| !c.is_whitespace()).unwrap_or(s.len());
+    let rest = &src[end as usize..];
+    let at = gap(rest);
+    let mut chars = rest[at..].chars();
+    let dash = chars.next().is_some_and(|c| general_category(c) == GeneralCategory::Pd);
+    let after = chars.as_str();
+    let next = gap(after);
+    dash && (at == 0 || is_space(&rest[..at]))
+        && (next == 0 || is_space(&after[..next]))
+        && after[next..].starts_with(|c: char| c.is_ascii_digit() || is_word_char(c))
 }
 
 fn is_currency_symbol(c: char) -> bool {

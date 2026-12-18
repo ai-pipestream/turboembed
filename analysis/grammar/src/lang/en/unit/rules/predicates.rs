@@ -131,15 +131,16 @@ pub(super) fn rate_time(v: &Value) -> bool {
     v.term().is_some()
 }
 
+/// Whether `word` marks a temporal reference after `a <time>`, such as
+/// `a year earlier` or `a day ago`.
+pub(super) fn is_temporal_reference_word(word: &str) -> bool {
+    matches!(word, "earlier" | "later" | "ago" | "before" | "after" | "prior" | "hence")
+}
+
 /// Whether what follows an `a <time>` rate keeps it a rate: not
 /// the temporal reference of `a year earlier` or `a day ago`.
 pub(super) fn not_temporal_reference(ctx: &Ctx<'_>) -> bool {
-    match ctx.after() {
-        Some(a) if ctx.lexeme(a).kind == Kind::Word => {
-            !matches!(ctx.word(a), "earlier" | "later" | "ago" | "before" | "after" | "prior" | "hence")
-        }
-        _ => true,
-    }
+    !ctx.after().is_some_and(|a| ctx.lexeme(a).kind == Kind::Word && is_temporal_reference_word(ctx.word(a)))
 }
 
 pub(super) fn age_time(v: &Value) -> bool {
@@ -197,6 +198,12 @@ pub(super) fn whole_major(v: &Value) -> bool {
                 || (q.unit() == Unit::Currency(CurrencyUnit::Code(code("cny").expect("cny")))
                     && q.value().shift(1).is_some_and(|x| x.is_integer())))
     })
+}
+
+/// A whole amount of money, which a half of its unit can follow: `5
+/// dollars and a half`.
+pub(super) fn whole_money(v: &Value) -> bool {
+    v.quantity().is_some_and(|q| matches!(q.unit(), Unit::Currency(_)) && q.value().is_integer())
 }
 
 /// A yuan amount with a non-zero tenths digit (`one kuai and five mao`),
