@@ -12,9 +12,16 @@ use std::path::{Path, PathBuf};
 
 use turbo_relation::encoder::{DebertaEncoder, Device, EncoderOptions, EncoderStates, Precision};
 
-/// The largest head output difference from the CPU encoder: the F32 device
-/// bound the encoder itself is held to (#883).
+/// The largest head output difference from the CPU encoder at MODEL/EXACT:
+/// the F32 device bound (#883).
 pub const BOUND: f32 = 1e-4;
+
+/// The largest logit difference from the CPU encoder at the precision the
+/// test runs: [`BOUND`], and at FASTEST the F16 bound the core's
+/// DeBERTa-v2 FASTEST tests hold (cuda_deberta_fastest.rs).
+pub fn logit_bound() -> f32 {
+    if options().precision == Precision::Fastest { 1.5e-2 } else { BOUND }
+}
 
 pub fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -106,7 +113,8 @@ pub fn options() -> EncoderOptions {
     let precision = match std::env::var("TURBO_TEST_PRECISION").as_deref() {
         Err(_) | Ok("model") => Precision::Model,
         Ok("exact") => Precision::Exact,
-        Ok(p) => panic!("TURBO_TEST_PRECISION={p}: model or exact"),
+        Ok("fastest") => Precision::Fastest,
+        Ok(p) => panic!("TURBO_TEST_PRECISION={p}: model, exact, or fastest"),
     };
     let env_u32 = |k: &str| std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(0);
     EncoderOptions {
@@ -221,8 +229,10 @@ pub fn same_decisions(cpu: &[&[f32]], device: &[&[f32]], bound: f32, what: &str)
     picked
 }
 
-/// The decisions a test held over all its inputs: some, and at least two
-/// different choices among them.
+/// The decisions a list held over all of a test's inputs: some, and at
+/// least two different choices among them. A test passes the list held at
+/// the run's tolerance (device agreement) or the list the fixture carries
+/// at the F32 tolerance (anti-vacuity), whichever it checks.
 pub fn varied(picked: &[usize], what: &str) {
     let distinct: std::collections::BTreeSet<_> = picked.iter().collect();
     assert!(!picked.is_empty(), "{what}: no decision has a margin over twice the bound");
