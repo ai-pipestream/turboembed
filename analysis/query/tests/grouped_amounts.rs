@@ -125,7 +125,9 @@ fn a_dot_after_a_zero_head_is_a_decimal_in_es_and_nl() {
         ("es", "EUR 0.683", "0.683", "EUR", None),
         ("es", "0.683 dollars", "0.683", "USD", None),
         ("es", "0.683 kg", "0.683", "kg", None),
-        ("es", "01.200 kg", "1.200", "kg", None),
+        // The unit grammar reads a quantity (main's #4304) and writes its
+        // decimal without trailing zeros, as `1.200 kg` in `en` is 1.2.
+        ("es", "01.200 kg", "1.2", "kg", None),
         ("nl", "0.683 euro", "0.683", "EUR", None),
         ("nl", "01.200 euro", "1.200", "EUR", None),
         ("nl", "0.683 kg", "0.683", "kg", None),
