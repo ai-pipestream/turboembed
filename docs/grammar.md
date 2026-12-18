@@ -697,7 +697,11 @@ where they choose a reading:
   today`, `menos de hace 1,5 días`, `minstens 1,5 dag na vandaag`, `a
   day and a half week ago` and `hace medio día y medio día` read no
   day. A fraction followed by other words still moves (`hace 1,5 días y
-  llegó tarde` is 12:00 on 2026-07-12).
+  llegó tarde` is 12:00 on 2026-07-12). Joining words do list a fraction
+  after another time phrase: `tomorrow and 1.5 days after today` and `3
+  days ago and 1.5 days ago` read two filters. After a length the join
+  may start a sum instead, so it lists nothing: `in 2 days and 1.5 days
+  from now` reads only the first phrase.
 - Bounds are whole seconds, so a move by a length that comes to no whole
   number of seconds is refused, never truncated: `1.5 seconds ago`, `in
   2.5 seconds` and `within 1.5 seconds` read no time. A fraction of a
