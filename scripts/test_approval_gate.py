@@ -648,6 +648,17 @@ class EditorTests(unittest.TestCase):
         res = check(make_pr(branch="claude/fix"), [note, verdict("cursor", cid=2), verdict("grok-4.7", cid=3)])
         self.assertEqual((res["approved"], res["self_passes"]), (False, ["cursor"]))
 
+    def test_a_fix_claim_on_a_co_authored_line_marks_both(self):
+        short = OTHER[:9]
+        note = make_comment(f"ROLE: IMPLEMENTER (grok-4.7, cursor)\nCOMMIT: {HEAD}\n\nFixed in {short}.", cid=1)
+        res = check(
+            make_pr(commits_count=2),
+            [note, verdict("grok-4.7", cid=2), verdict("cursor", cid=3), verdict("antigravity", cid=4)],
+            commits=[make_commit(sha=OTHER), make_commit()],
+        )
+        self.assertFalse(res["approved"], res)
+        self.assertEqual(res["self_passes"], ["grok-4.7", "cursor"])
+
 
 class CarryTests(unittest.TestCase):
     """A verdict on an earlier commit holds at the head only across clean

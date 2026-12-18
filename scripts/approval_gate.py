@@ -539,6 +539,7 @@ def analyze(n: int, head: str | None = None, git: Git | None = None) -> dict:
                 sm = SIGNER_RE.match(line)
                 if sm:
                     authors.add(reviewer_key(sm.group(1)))
+                authors.update(implementers(line))
             authors.update(reviewer_key(raw) for _kind, raw, _sha in found)
     verdicts.sort(key=lambda v: v[:3])
 
