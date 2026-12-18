@@ -6,7 +6,7 @@
 use turbo_unicode::category::{GeneralCategory, general_category};
 
 use crate::dec::Dec;
-use crate::engine::{Ctx, Dim, Entry, Kind, Lexicon, NumeralStyle};
+use crate::engine::{Ctx, Dim, Entry, Kind, Lexicon, NumeralStyle, paragraph_break_in};
 use crate::lang::whole_count::whole_count;
 use crate::unit::{
     CurrencyUnit, Generic, Information, Length, Per, Rate, Speed, Temperature, Unit, Volume, Weight,
@@ -419,33 +419,43 @@ pub(crate) fn money_and_half(
     let scale = |i: usize| ctx.lexeme(i).kind == Kind::Word && scale_power(units, ctx.word(i)).is_some();
     let digits = ctx.lexeme(count).kind == Kind::Numeral && whole_count(ctx.raw(count), major.value().abs(), style);
     let words = written(count);
+    let neg = |i: usize| units.lookup(ctx.word(i)).iter().any(|e| e.dim == NEG_WORD);
     let lead = (ctx.start..count).all(|i| {
-        ctx.lexeme(i).kind == Kind::Punct
-            || i == ctx.start && units.lookup(ctx.word(i)).iter().any(|e| e.dim == NEG_WORD)
-            || words && (written(i) || ctx.word(i) == link)
+        ctx.lexeme(i).kind == Kind::Punct || i == ctx.start && neg(i) || words && (written(i) || ctx.word(i) == link)
     });
-    // A count that goes on before the match: a number right before it
-    // (`ciento cinco`, `1 200` read apart), or one that a joining word or
-    // a dash continues, which is a hundred or a scale before digits
-    // (`three hundred and 5`) and any number word before words (`one
-    // hundred and five`, `treinta y cinco` cut in two). A dash is any dash,
-    // a minus sign or a run of them (`hundred \u{2013} 5`, `hundred--5`); a
-    // numeral before a joining word is an amount of its own: `5 and 3 dollars`.
+    // A count that goes on before the match in its paragraph: a number
+    // right before it, apart by spaces (`ciento cinco`, `1 200` read
+    // apart), or one that a joining word, a dash, or a sign or negation
+    // word that opens the match continues, which is a hundred or a scale
+    // before digits (`three hundred and 5`, `hundred -5`) and any number
+    // word before words (`one hundred and five`, `treinta y cinco` cut in
+    // two). A dash is any dash, a minus sign or a run of them, spaced or
+    // not (`hundred \u{2013} 5`, `hundred - - 5`); a numeral before a
+    // joining word is an amount of its own: `5 and 3 dollars`, and so is
+    // digits after a sign (`twenty -5 dollars`).
     let dash = |i: usize| ctx.punct(i).is_some_and(|c| general_category(c) == GeneralCategory::Pd || c == '\u{2212}');
+    let to_start = |i: usize| &ctx.text[ctx.lexeme(i).end as usize..ctx.lexeme(ctx.start).start as usize];
     let mid_number = ctx.before().is_some_and(|p| {
-        if ctx.word(p) == link || dash(p) {
-            // From the first dash of a run: `hundred--5`.
+        let w = if ctx.word(p) == link || dash(p) {
+            // From the first dash of a run: `hundred--5`, `hundred - - 5`.
             let mut p = p;
             while p > 0 && dash(p) && dash(p - 1) {
                 p -= 1;
             }
-            p > 0 && (scale(p - 1) || words && num_word(p - 1))
+            p.checked_sub(1)
+        } else if dash(ctx.start) || neg(ctx.start) {
+            Some(p)
         } else {
-            num_word(p) || ctx.lexeme(p).kind == Kind::Numeral
-        }
+            let gap = to_start(p);
+            return !gap.is_empty()
+                && gap.chars().all(char::is_whitespace)
+                && !paragraph_break_in(gap)
+                && (num_word(p) || ctx.lexeme(p).kind == Kind::Numeral);
+        };
+        w.is_some_and(|w| !paragraph_break_in(to_start(w)) && (scale(w) || words && num_word(w)))
     });
     let gap = |i: usize| &ctx.text[ctx.lexeme(i).end as usize..ctx.lexeme(i + 1).start as usize];
-    let paragraph_break = (count..ctx.end - 1).any(|i| crate::engine::paragraph_break_in(gap(i)));
+    let paragraph_break = (count..ctx.end - 1).any(|i| paragraph_break_in(gap(i)));
     let after = ctx.after().filter(|&a| ctx.lexeme(a).kind == Kind::Word).map(|a| (ctx.word(a), ctx.raw(a)));
     let unit_after = after.is_some_and(|(w, raw)| {
         (!needs_degree_sign(w) || raw.starts_with('º'))
@@ -481,10 +491,7 @@ pub(crate) fn money_and_half(
     // Dec normalizes negative zero. The sign or negation word still applies to the half.
     let negative = major.value().is_negative()
         || (major.value().is_zero()
-            && (ctx.start..count).any(|i| {
-                matches!(ctx.raw(i), "-" | "\u{2212}")
-                    || (i == ctx.start && units.lookup(ctx.word(i)).iter().any(|e| e.dim == NEG_WORD))
-            }));
+            && (ctx.start..count).any(|i| matches!(ctx.raw(i), "-" | "\u{2212}") || (i == ctx.start && neg(i))));
     let half = Dec::from_i64(if negative { -5 } else { 5 }).shift(-1)?;
     quantity(major.value().checked_add(half)?, major.unit())
 }

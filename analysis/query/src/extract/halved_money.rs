@@ -211,7 +211,8 @@ fn hundred(src: &str, toks: &[Span], w: usize) -> bool {
 /// word right before it (`1 200 euros`, read from `200`), or a hundred or
 /// a scale before a joining word (`three hundred and 5 dollars`, read
 /// from `5`) or a dash gap (`three hundred - 5 dollars`, `hundred-5
-/// dollars`, `hundred--5 dollars`). A count of its own before a joining word does not go on:
+/// dollars`, `hundred--5 dollars`, `hundred - - 5 dollars`), in one
+/// paragraph. A count of its own before a joining word does not go on:
 /// `5 and 3 dollars`.
 fn goes_on_before(src: &str, toks: &[Span], first: usize) -> bool {
     let word = |k: usize| &src[toks[k].range()];
@@ -223,18 +224,14 @@ fn goes_on_before(src: &str, toks: &[Span], first: usize) -> bool {
     let Some(prev) = first.checked_sub(1) else { return false };
     // A dash gap after a hundred or a scale refuses like a link word:
     // `three hundred - 5 dollars and a half`, `hundred-5 dollars and a
-    // half`, `hundred \u{2013} 5` and `hundred--5` stay free text, as
-    // `three hundred and 5 dollars and a half` does. The gap holds one
-    // run of dashes of any kind, a minus sign among them.
+    // half`, `hundred \u{2013} 5`, `hundred--5` and `hundred - - 5` stay
+    // free text, as `three hundred and 5 dollars and a half` does. The gap
+    // holds dashes of any kind, a minus sign among them, glued or spaced,
+    // with no paragraph break, as the grammar walks a run of them.
     let is_dash = |c: char| general_category(c) == GeneralCategory::Pd || c == '\u{2212}';
     let g = gap(prev, first);
-    if let Some(a) = g.find(is_dash) {
-        let (before, rest) = g.split_at(a);
-        let after = rest.trim_start_matches(is_dash);
-        return !after.contains(is_dash)
-            && joins_words(before)
-            && joins_words(after)
-            && with_lowercase(word(prev), scale_power).is_some();
+    if g.contains(is_dash) {
+        return g.split(is_dash).all(joins_words) && with_lowercase(word(prev), scale_power).is_some();
     }
     if !apart(prev, first) {
         return false;
@@ -323,7 +320,9 @@ fn is_whole_money_count(src: &str, toks: &[Span], first: usize, last: usize, tra
 /// its count (`1 200 euros y medio` read from `200`). A half inside the
 /// amount right after a hundred or a thousand (`a hundred and a half
 /// dollars`, `honderd en een half euro`) may be half of the hundred, so
-/// its candidate is refused the same way.
+/// its candidate is refused the same way. A zero with a mark (`0,000`)
+/// takes the half only in a grammar reading, which knows the profile's
+/// marks.
 pub(super) fn read_halved_money(doc: &Document, existing: &[QueryFilter], candidates: &mut Vec<(u8, QueryFilter)>) {
     if candidates.is_empty() {
         return;
@@ -423,7 +422,13 @@ pub(super) fn read_halved_money(doc: &Document, existing: &[QueryFilter], candid
             is_whole_money_count(src, &toks, first, last, trailing_symbol) && !goes_on_before(src, &toks, first);
         let zero_fraction = money.coefficient == "0"
             && zero_fractions.iter().any(|&(span, scale)| span.overlaps(filter.span) && scale > unit_shift);
-        if !counted || zero_fraction || money.scale > unit_shift || money.per.is_some() {
+        // A zero with a mark (`0,000`) is a decimal zero or a grouped one
+        // as the profile reads it, which only the grammar knows: unless a
+        // reading that keeps its decimals says so, the half joins it in a
+        // grammar reading only.
+        let zero_mark = money.coefficient == "0"
+            && (first..=last).any(|k| !is_whole(&src[toks[k].range()]) && is_whole_numeral(&src[toks[k].range()]));
+        if !counted || zero_fraction || zero_mark || money.scale > unit_shift || money.per.is_some() {
             // Where another candidate reads these words with the half and
             // its own count, this one only gives way: in `1 200 euros y
             // medio por hora` the candidate from `200` does, and the rate
@@ -431,7 +436,8 @@ pub(super) fn read_halved_money(doc: &Document, existing: &[QueryFilter], candid
             // `$1.000 and a half` read as 1.5 beside `$1.000` as 1.000.
             let whole = Span::new(filter.span.start, tail.end);
             let own_count = |held: &Option<MoneyFilter>| {
-                !held.as_ref().is_some_and(|held| is_count_and_half(money, held, unit_shift))
+                zero_mark && !zero_fraction
+                    || !held.as_ref().is_some_and(|held| is_count_and_half(money, held, unit_shift))
             };
             if !read.iter().any(|(r, held)| r.contains(whole) && own_count(held)) {
                 refused.push(whole);
@@ -463,5 +469,9 @@ pub(super) fn read_halved_money(doc: &Document, existing: &[QueryFilter], candid
     // that count, so `$1.000 and a half per hour` goes with `$1.000 and a
     // half`.
     let holds = |span: Span, r: Span| span.start < r.start && span.contains(r);
+    // A refused reading across a paragraph break (nl `honderd` and `en 5
+    // euro` joined over one) goes alone: the words after the break keep
+    // their own readings.
+    refused.retain(|r: &Span| !paragraph_break_in(&src[r.range()]));
     candidates.retain(|(_, filter)| !refused.iter().any(|&r| r.overlaps(filter.span) && !holds(filter.span, r)));
 }
