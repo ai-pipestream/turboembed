@@ -355,6 +355,7 @@ pub(in crate::lang) fn b_no_less_before_day(v: &[Value], c: &Ctx<'_>) -> Option<
 /// it: `more than 3 hours after 5pm` is after 20:00, and `less than 3
 /// hours after 5pm` is 17:00 to 20:00.
 pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Option<Value> {
+    let raw = duration_of(c, &v[0])?.for_shift();
     let Some((point, d, moved)) = day_move(c, v, after) else { return shifted_point(c, v, more, after) };
     if more {
         let relation = if after { Relation::After } else { Relation::Before };
@@ -365,9 +366,15 @@ pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Opti
         let window = Range::Between { start: point, start_edge: Edge::Start, end: moved, end_edge: Edge::Start };
         return emit(c, TimeValue::Range { range: window, modifier: Modifier::relation(Relation::Before) });
     }
-    // A clock after a named day counts from that day's midnight, shown in the length's
-    // finest unit. Keep mixed calendar and clock lengths separate from whole-day windows.
-    if after && clock_only && d.millis() > 0 && d.millis() % i64::from(MILLI) == 0 {
+    // A clock or exact fractional-day length after a named day counts from its
+    // midnight. Other mixed calendar-and-clock lengths stay out of day windows.
+    // From today a clock part counts from now while a calendar part counts
+    // from the day, so a mixed length from today has no one window.
+    let today = matches!(point.date, DateSpec::Rel { grain: TimeGrain::Day, n: 0 });
+    let day_fraction =
+        !today && raw.parts().iter().any(|&(u, n)| matches!(u, Unit::Day | Unit::Week) && n % MILLI != 0);
+    let clock_window = (clock_only || day_fraction) && d.parts().iter().any(|(u, _)| u.is_clock());
+    if after && clock_window && d.millis() > 0 && d.millis() % i64::from(MILLI) == 0 {
         let shown = match d.finest() {
             Some(Unit::Minute) => Shown::Minute,
             Some(Unit::Second) => Shown::Second,
