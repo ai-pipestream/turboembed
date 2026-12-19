@@ -961,9 +961,8 @@ In what a release holds:
   `turbo-web` and `turbo-zoo-remote` build tonic with
   `tls-aws-lc`, the server and the bridge build tokio-rustls with
   `aws_lc_rs`, and `ureq` 3.6 selects the same provider. A build with
-  TLS needs a C compiler, and on Windows x86_64 NASM unless
-  `AWS_LC_SYS_PREBUILT_NASM=1` is set, which uses the prebuilt objects
-  aws-lc-sys ships; CI and the release builds set it. The aws-lc-rs
+  TLS needs a C compiler; on Windows x86_64 aws-lc-sys uses NASM when it
+  is installed and its prebuilt objects when it is not. The aws-lc-rs
   defaults put the hybrid `X25519MLKEM768` key exchange first, so a TLS
   1.3 handshake offers it and its ClientHello is about 1.2 KB larger;
   the cipher suites are unchanged. The gRPC listener installs aws-lc-rs

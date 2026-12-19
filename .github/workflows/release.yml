@@ -29,10 +29,6 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  # aws-lc-sys (the rustls provider under tonic, tokio-rustls and ureq)
-  # assembles with NASM on Windows x86_64; a runner without NASM uses the
-  # objects the crate ships.
-  AWS_LC_SYS_PREBUILT_NASM: "1"
   TURBO_KSERVE_BUILD_COMMIT: ${{ github.sha }}
   # The toolkit the library is built with: its static runtime is linked
   # in, so this fixes the driver a machine needs (12.x: 525 or newer).
