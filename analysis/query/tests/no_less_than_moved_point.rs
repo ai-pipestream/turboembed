@@ -337,3 +337,38 @@ fn dutch_clock_length_before_a_clock_continued_day_keeps_its_negation() {
         assert_eq!(got, want, "`{query}`");
     }
 }
+
+#[test]
+fn unicode_dash_keeps_negated_comparison() {
+    for (lang, ascii) in [
+        ("en", "no-less than 2 minutes ago"),
+        ("en", "not-less than 3 days ago"),
+        ("en", "no-less than 2 hours from now"),
+        ("es", "no-menos de 2 minutos"),
+        ("en", "not-less than twenty five hours after today"),
+        ("es", "no-menos de veinticinco horas después de hoy"),
+    ] {
+        let analyzer = analyzer(lang);
+        let (expected, free) = rows(&analyzer, ascii);
+        assert_eq!(expected.len(), 1, "{ascii}");
+        assert!(free.is_empty(), "{ascii}");
+        assert_ne!(expected[0].1, QueryComparisonOp::Range, "{ascii}");
+        for dash in ['\u{2010}', '\u{2011}', '\u{2012}', '\u{2013}', '\u{2014}', '\u{2212}', '\u{fe63}', '\u{ff0d}'] {
+            let input = ascii.replacen('-', &dash.to_string(), 1);
+            let mut want = expected.clone();
+            want[0].0.clone_from(&input);
+            assert_eq!(rows(&analyzer, &input), (want, String::new()), "{input}");
+        }
+    }
+}
+
+#[test]
+fn dash_not_glued_to_the_comparator_does_not_flip_it() {
+    let analyzer = analyzer("en");
+    let (expected, _) = rows(&analyzer, "less than 2 minutes ago");
+    assert_eq!(expected[0].1, QueryComparisonOp::Range);
+    for text in ["no \u{2013} less than 2 minutes ago", "note\u{2013}less than 2 minutes ago"] {
+        assert_eq!(rows(&analyzer, text).0, expected, "{text}");
+    }
+    assert!(rows(&analyzer, "no\u{2011}parking").0.is_empty());
+}

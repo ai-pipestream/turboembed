@@ -189,6 +189,16 @@ pub(crate) fn joins_temporal_negation(cue: &str, gap: &str, phrase: &str, dutch:
             .unwrap_or_default();
         return is_negatable_relation(word);
     }
+    if gap.chars().next().is_some_and(|c| {
+        c.len_utf8() == gap.len()
+            && (c == '\u{2212}'
+                || turbo_unicode::category::general_category(c) == turbo_unicode::category::GeneralCategory::Pd)
+    }) {
+        let head = phrase.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
+        return !separator_before_gap
+            && (head.eq_ignore_ascii_case("less") && !cue.eq_ignore_ascii_case("niet")
+                || head.eq_ignore_ascii_case("menos") && cue.eq_ignore_ascii_case("no"));
+    }
     gap.chars().all(|c| same_line_gap_char(c) || CUE_SEPARATORS.contains(&c))
 }
 
