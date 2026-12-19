@@ -2,7 +2,8 @@
 //! A window that omits an endpoint cannot decide whether a pair exists.
 use super::*;
 use std::cell::RefCell;
-use turbo_analysis::{Layer, Spans, TextSpans, ViewId};
+use turbo_analysis::annotate::Writes;
+use turbo_analysis::{Anchor, Document, KeyId, Layer, LayerSplicer, Provenance, Spans, TextSpans, ViewId};
 use turbo_grammar::times::InvertedDayPair;
 
 pub(crate) struct RefusedDays {
@@ -48,46 +49,74 @@ impl Collector {
     }
 }
 
+/// Publish the supplementary layer only for queries with evidence.
+/// The ordinary path has the same single Times output as the public wrapper.
+pub(crate) struct QueryTimes(pub(super) Times, Vec<InvertedDayPair>);
+
+type Both = (Times, RefusedDays);
+
+impl Writes for QueryTimes {
+    const N: usize = Both::N;
+    const DEFAULT_IDS: &'static [KeyId] = Both::DEFAULT_IDS;
+    fn ids(names: &[&'static str]) -> Vec<KeyId> {
+        Both::ids(names)
+    }
+    fn anchors() -> Vec<Anchor> {
+        Both::anchors()
+    }
+    fn splicers() -> Vec<Option<Box<dyn LayerSplicer>>> {
+        Both::splicers()
+    }
+    fn store(self, doc: &mut Document, names: &[&'static str], p: &Provenance) -> Result<(), Error> {
+        if self.1.is_empty() {
+            (self.0,).store(doc, names, p)
+        } else {
+            let layer = RefusedDays::new(self.0.spans.view(), self.1);
+            (self.0, layer).store(doc, names, p)
+        }
+    }
+}
+
 pub(crate) struct PairAware(pub QueryTimeAnnotator);
 
 impl QueryTimeAnnotator {
-    pub(super) fn with_day_pairs(&self, input: Refs<'_, Self>) -> Result<(Times, RefusedDays), Error> {
+    pub(super) fn with_day_pairs(&self, input: Refs<'_, Self>) -> Result<QueryTimes, Error> {
         let (view, tokens, _, date) = input;
         let evidence = Collector::default();
         let mut times = self.windowed(input, &evidence)?;
         let clipped = evidence.clipped.into_inner();
         let pairs = if let Some(pairs) = evidence.whole.into_inner() {
             pairs
-        } else if !clipped.is_empty() || month_context(&self.inner, view, tokens) {
+        } else if !clipped.is_empty() {
             let reference = date.and_then(|d| d.date).map(DateTime::midnight).or(self.reference);
             let (full, pairs) = self.inner.find_with_day_pairs(view.text(), view.id(), reference);
             // A window can end on the number of a clock. Replace only its
             // clipped pair with the readings selected in full context.
-            if !clipped.is_empty() {
-                let mut rows: Vec<_> = full
-                    .spans
-                    .iter()
-                    .filter(|(_, s)| clipped.iter().any(|p| p.overlaps(*s)))
-                    .map(|(i, _)| full.get(i))
-                    .collect();
-                let restored = rows.len();
-                for (i, span) in times.spans.iter() {
-                    if !rows[..restored].iter().any(|r| r.span.overlaps(span)) {
-                        rows.push(times.get(i));
-                    }
+            let mut rows: Vec<_> = full
+                .spans
+                .iter()
+                .filter(|(_, s)| clipped.iter().any(|p| p.overlaps(*s)))
+                .map(|(i, _)| full.get(i))
+                .collect();
+            let restored = rows.len();
+            for (i, span) in times.spans.iter() {
+                if !rows[..restored].iter().any(|r| r.span.overlaps(span)) {
+                    rows.push(times.get(i));
                 }
-                rows.sort_by_key(|r| r.span.start);
-                let mut merged = Times::new(view.id());
-                for row in rows {
-                    merged.push(row);
-                }
-                times = merged;
             }
+            rows.sort_by_key(|r| r.span.start);
+            let mut merged = Times::new(view.id());
+            for row in rows {
+                merged.push(row);
+            }
+            times = merged;
             pairs
+        } else if self.triggers.may_match(view.text(), tokens) {
+            self.inner.find_day_pairs(view.text())
         } else {
             Vec::new()
         };
-        Ok((times, RefusedDays::new(view.id(), pairs)))
+        Ok(QueryTimes(times, pairs))
     }
 }
 
@@ -95,7 +124,7 @@ impl Annotator for PairAware {
     const ID: &'static str = QueryTimeAnnotator::ID;
     const VERSION: &'static str = QueryTimeAnnotator::VERSION;
     type Reads = <QueryTimeAnnotator as Annotator>::Reads;
-    type Writes = (Times, RefusedDays);
+    type Writes = QueryTimes;
 
     fn annotate(&self, input: Refs<'_, Self>) -> Result<Self::Writes, Error> {
         self.0.with_day_pairs(input)
@@ -104,17 +133,6 @@ impl Annotator for PairAware {
     fn config_hash(&self) -> u64 {
         self.0.config_hash()
     }
-}
-
-/// Gate extra context parses using the owning grammar's month vocabulary.
-/// This only opens a chart; it supplies no day, connector or refusal span.
-fn month_context(grammar: &TimeAnnotator, view: &View, tokens: &Tokens) -> bool {
-    tokens.spans.len() >= 2
-        && tokens.spans.iter().any(|(_, span)| {
-            view.text()[span.range()]
-                .split(|c: char| !c.is_alphabetic())
-                .any(|w| !w.is_empty() && with_lowercase(w, |w| grammar.is_month_word(w)))
-        })
 }
 
 pub(crate) struct DutchQueryTime {
@@ -126,12 +144,12 @@ impl Annotator for DutchQueryTime {
     const ID: &'static str = "turbo-query:dutch-times";
     const VERSION: &'static str = QueryTimeAnnotator::VERSION;
     type Reads = (View, Tokens, Option<DocumentDate>);
-    type Writes = (Times, RefusedDays);
+    type Writes = QueryTimes;
 
     fn annotate(&self, (view, _, date): Refs<'_, Self>) -> Result<Self::Writes, Error> {
         let reference = date.and_then(|d| d.date).map(DateTime::midnight).or(self.reference);
         let (times, pairs) = self.grammar.find_with_day_pairs(view.text(), view.id(), reference);
-        Ok((times, RefusedDays::new(view.id(), pairs)))
+        Ok(QueryTimes(times, pairs))
     }
     fn config_hash(&self) -> u64 {
         self.grammar.config_hash()
@@ -141,18 +159,31 @@ impl Annotator for DutchQueryTime {
 /// Other profiles consult the Dutch chart only for calendar refusals.
 pub(crate) struct DutchDayPairs(pub DutchQueryTime);
 
+impl DutchDayPairs {
+    fn cues() -> &'static turbo_grammar::times::DayRangeTriggers {
+        static CUES: std::sync::OnceLock<turbo_grammar::times::DayRangeTriggers> = std::sync::OnceLock::new();
+        CUES.get_or_init(|| TimeAnnotator::dutch_for_queries().day_range_triggers())
+    }
+
+    pub(crate) fn skip(doc: &Document) -> bool {
+        doc.get::<Tokens>().is_some_and(|tokens| !Self::cues().may_match(doc.source(), tokens))
+    }
+}
+
 impl Annotator for DutchDayPairs {
     const ID: &'static str = "turbo-query:dutch-day-pairs";
     const VERSION: &'static str = DutchQueryTime::VERSION;
-    type Reads = <DutchQueryTime as Annotator>::Reads;
+    type Reads = (View, Tokens);
     type Writes = (RefusedDays,);
     fn annotate(&self, input: Refs<'_, Self>) -> Result<Self::Writes, Error> {
-        let (view, tokens, _) = input;
-        if month_context(&self.0.grammar, view, tokens) {
-            Ok((self.0.annotate(input)?.1,))
+        let (view, tokens) = input;
+        // The pipeline's skip predicate applies only to single documents.
+        let pairs = if Self::cues().may_match(view.text(), tokens) {
+            self.0.grammar.find_day_pairs(view.text())
         } else {
-            Ok((RefusedDays::new(view.id(), Vec::new()),))
-        }
+            Vec::new()
+        };
+        Ok((RefusedDays::new(view.id(), pairs),))
     }
     fn config_hash(&self) -> u64 {
         self.0.config_hash()

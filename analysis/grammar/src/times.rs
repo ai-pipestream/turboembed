@@ -52,18 +52,6 @@ impl TimeAnnotator {
         }
     }
 
-    /// Whether this lowercase word names a calendar month or the month unit.
-    pub fn is_month_word(&self, word: &str) -> bool {
-        use crate::lang::en::time::lexicon::{MONTH_U, unit};
-        self.grammar.calendar_categories().is_some_and(|dims| {
-            self.grammar
-                .lexicon()
-                .lookup(word)
-                .iter()
-                .any(|e| e.dim == dims.month || e.dim == dims.unit && e.value == unit(MONTH_U, 1))
-        })
-    }
-
     fn for_queries(grammar: &'static dyn Grammar) -> Self {
         Self { keep_empty_windows: true, ..Self::new(grammar) }
     }
@@ -315,6 +303,8 @@ impl Annotator for TimeAnnotator {
 }
 
 mod find;
+mod triggers;
+pub use triggers::DayRangeTriggers;
 
 #[cfg(test)]
 mod tests {

@@ -116,6 +116,8 @@ pub struct CalendarCategories {
     pub month: Dim,
     pub day: Dim,
     pub unit: Dim,
+    pub join: Dim,
+    pub range: Dim,
 }
 
 /// A word of a grammar's lexicon and the node it seeds.

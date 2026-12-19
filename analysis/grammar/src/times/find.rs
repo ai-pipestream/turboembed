@@ -1,23 +1,55 @@
 use super::*;
+use crate::engine::Mention;
+use crate::time::day_pair::{BackwardsDays, backwards_days};
+
+fn selected_pair(parser: &Parser, mention: &Mention, value: TimeValue) -> Option<InvertedDayPair> {
+    let BackwardsDays::Inverted(month) = backwards_days(value)? else { return None };
+    Some(InvertedDayPair {
+        span: Span::new(mention.start, mention.end),
+        shared_month: month
+            .and_then(|month| crate::time::day_pair::shared_days(parser, mention.node).map(|days| (days, month))),
+        alternative_prefix: crate::time::day_pair::article_prefix(parser, mention),
+    })
+}
 
 impl TimeAnnotator {
-    /// Returns selected mentions and the byte spans of selected, inverted
-    /// same-month day ranges. Both use the coordinates of the input view.
-    pub fn find_with_day_pairs(
+    /// Select the same refusal evidence as `find_with_day_pairs` when
+    /// the caller already has its readings from a narrower time window.
+    /// A chart with no inverted candidate needs no ranking or resolution.
+    pub fn find_day_pairs(&self, text: &str) -> Vec<InvertedDayPair> {
+        let mut parser = self.take_parser();
+        let (mentions, _) = self.select(&mut parser, text, true);
+        let pairs = mentions.iter().filter_map(|m| selected_pair(&parser, m, parser.times().get(&m.value)?)).collect();
+        self.return_parser(parser);
+        pairs
+    }
+
+    fn take_parser(&self) -> Parser {
+        self.pool.lock().ok().and_then(|mut p| p.pop()).unwrap_or_else(|| Parser::new(self.grammar))
+    }
+
+    fn return_parser(&self, parser: Parser) {
+        if let Ok(mut pool) = self.pool.lock() {
+            pool.push(parser);
+        }
+    }
+
+    fn select<'a>(
         &self,
-        text: &str,
-        view: ViewId,
-        reference: Option<DateTime>,
-    ) -> (Times, Vec<InvertedDayPair>) {
-        let mut refused = Vec::new();
-        let mut parser = self.pool.lock().ok().and_then(|mut p| p.pop()).unwrap_or_else(|| Parser::new(self.grammar));
+        parser: &mut Parser,
+        text: &'a str,
+        pairs_only: bool,
+    ) -> (Vec<Mention>, Vec<crate::time::iso::Literal<'a>>) {
         let mut mentions = Vec::new();
         let literals = if self.grammar.iso_datetimes() && crate::time::iso::may_contain(text) {
-            crate::time::iso::parse(&mut parser, text, self.zones)
+            crate::time::iso::parse(parser, text, self.zones)
         } else {
             parser.parse(text);
             Vec::new()
         };
+        if pairs_only && !parser.times().any(|v| matches!(backwards_days(v), Some(BackwardsDays::Inverted(_)))) {
+            return (mentions, literals);
+        }
         if self.zones.is_some() || !literals.is_empty() {
             let offsets = match self.zones {
                 Some(_) => crate::time::zone::signed_offsets(text, parser.lexed()),
@@ -44,6 +76,20 @@ impl TimeAnnotator {
         } else {
             parser.select(text, Output::Time, &mut mentions);
         }
+        (mentions, literals)
+    }
+
+    /// Returns selected mentions and the byte spans of selected, inverted
+    /// same-month day ranges. Both use the coordinates of the input view.
+    pub fn find_with_day_pairs(
+        &self,
+        text: &str,
+        view: ViewId,
+        reference: Option<DateTime>,
+    ) -> (Times, Vec<InvertedDayPair>) {
+        let mut refused = Vec::new();
+        let mut parser = self.take_parser();
+        let (mentions, literals) = self.select(&mut parser, text, false);
         let mut times = Times::new(view);
         let mut timex = String::new();
         let now = reference.unwrap_or_else(neutral);
@@ -53,15 +99,8 @@ impl TimeAnnotator {
                 literal.push(&mut times, &mut timex);
             }
             let Some(value) = parser.times().get(&m.value) else { continue };
-            if let Some(crate::time::day_pair::BackwardsDays::Inverted(month)) =
-                crate::time::day_pair::backwards_days(value)
-            {
-                refused.push(InvertedDayPair {
-                    span: Span::new(m.start, m.end),
-                    shared_month: month
-                        .and_then(|mth| Some((crate::time::day_pair::shared_days(&parser, m.node)?, mth))),
-                    alternative_prefix: crate::time::day_pair::article_prefix(&parser, m),
-                });
+            if let Some(pair) = selected_pair(&parser, m, value) {
+                refused.push(pair);
                 continue;
             }
             let relative = depends_on_reference(&value);
@@ -124,9 +163,7 @@ impl TimeAnnotator {
             Some(region) => crate::time::zone::add_standalone(text, parser.lexed(), times, region, reference),
             None => times,
         };
-        if let Ok(mut pool) = self.pool.lock() {
-            pool.push(parser);
-        }
+        self.return_parser(parser);
         (times, refused)
     }
 }

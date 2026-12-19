@@ -110,7 +110,7 @@ impl Grammar for SpanishTimes {
     }
 
     fn calendar_categories(&self) -> Option<crate::engine::rule::CalendarCategories> {
-        Some(crate::engine::rule::CalendarCategories { month: MONTH, day: MDAY, unit: UNIT })
+        Some(crate::engine::rule::CalendarCategories { month: MONTH, day: MDAY, unit: UNIT, join: TO, range: RANGE })
     }
 
     fn lexicon(&self) -> &Lexicon {

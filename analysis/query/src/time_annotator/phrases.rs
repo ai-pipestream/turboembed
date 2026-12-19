@@ -18,3 +18,31 @@ pub(super) fn build_common_phrases(
     }
     (ranges.into_boxed_slice(), out)
 }
+
+impl QueryTimeAnnotator {
+    pub(super) fn build(
+        mut inner: TimeAnnotator,
+        reference: Option<DateTime>,
+        phrases: &'static [&'static str],
+        is_spanish: bool,
+    ) -> Self {
+        inner = inner.with_inclusive_end_day();
+        if let Some(r) = reference {
+            inner = inner.with_reference(r);
+        }
+        let (phrase_ranges, common_phrases) = build_common_phrases(&inner, phrases, reference);
+        let salt = (phrases.len() as u64) | if is_spanish { 0x8000 } else { 0 };
+        let config_hash = inner.config_hash() ^ salt.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        Self {
+            triggers: inner.day_range_triggers(),
+            inner,
+            reference,
+            phrases,
+            phrase_ranges,
+            common_phrases,
+            is_spanish,
+            und_as_english: false,
+            config_hash,
+        }
+    }
+}

@@ -269,7 +269,10 @@ impl QueryProfileBuilder {
         qb = if matches!(self.default_language.as_str(), "nl" | "nld") {
             qb.step(Bound::new(dutch).write(0, NL_TIMES).write(1, NL_TIMES))
         } else {
-            qb.step(Bound::new(crate::time_annotator::DutchDayPairs(dutch)).write(0, NL_TIMES))
+            qb.step_skip_when(
+                Bound::new(crate::time_annotator::DutchDayPairs(dutch)).write(0, NL_TIMES),
+                Some(crate::time_annotator::DutchDayPairs::skip),
+            )
         };
 
         // Gazetteer candidate detection + population-prior geocoding.
