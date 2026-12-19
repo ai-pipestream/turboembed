@@ -20,20 +20,17 @@
 23	HQ
 23	Head Office
 26	SP Office
-27	Australia
-28	Australia
-29	Australia
-30	Aquila
-31	New York-Newark
-33	H
-33	Hh Noi
-34	Osaka-Kobe
-40	Thorshavn
-48	Moskva
-49	Kiev
-54	Krung Thep
-55	Th nh Pho Ho Chy Minh
-55	Thanh Pho Ho Cha Minh
+27	Aquila
+28	New York-Newark
+30	H
+30	Hh Noi
+31	Osaka-Kobe
+37	Thorshavn
+45	Moskva
+46	Kiev
+51	Krung Thep
+52	Th nh Pho Ho Chy Minh
+52	Thanh Pho Ho Cha Minh
 # turbo:gazetteer-attributes
 1	geonames	2657896	naturalearth	
 1	whosonfirst	101748463	naturalearth	
@@ -101,107 +98,99 @@
 22	wikidata	Q123	sites	
 23	fips	36061	sites	
 23	note	main site	sites	
-27	whosonfirst	1141908439	naturalearth	
-27	wikidata	Q1047169	naturalearth	
-28	geonames	6620748	naturalearth	
-28	whosonfirst	1141908433	naturalearth	
-28	wikidata	Q1315213	naturalearth	
-29	geonames	6620769	naturalearth	
-29	whosonfirst	1141908431	naturalearth	
-29	wikidata	Q1434388	naturalearth	
-30	geonames	3175121	naturalearth	
-30	whosonfirst	101836891	naturalearth	
-30	wikidata	Q3476	naturalearth	
-31	geonames	5128581	naturalearth	
-31	whosonfirst	85977539	naturalearth	
-31	wikidata	Q60	naturalearth	
-32	geonames	3388092	naturalearth	
-32	whosonfirst	101946455	naturalearth	
-32	wikidata	Q3932	naturalearth	
-33	geonames	1581130	naturalearth	
-33	whosonfirst	421177479	naturalearth	
-33	wikidata	Q1858	naturalearth	
-34	geonames	1853909	naturalearth	
-34	whosonfirst	102031439	naturalearth	
-34	wikidata	Q35765	naturalearth	
-35	geonames	1857910	naturalearth	
-35	whosonfirst	102031567	naturalearth	
-35	wikidata	Q34600	naturalearth	
-36	geonames	6325494	naturalearth	
-36	whosonfirst	101737491	naturalearth	
-36	wikidata	Q2145	naturalearth	
-37	geonames	6077243	naturalearth	
-37	whosonfirst	101736545	naturalearth	
-37	wikidata	Q340	naturalearth	
-38	geonames	3688689	naturalearth	
-38	whosonfirst	421186687	naturalearth	
-38	wikidata	Q2841	naturalearth	
-39	geonames	1730025	naturalearth	
-39	whosonfirst	1125905513	naturalearth	
-39	wikidata	Q2933	naturalearth	
-40	geonames	2611396	naturalearth	
-40	whosonfirst	1141908627	naturalearth	
-40	wikidata	Q10704	naturalearth	
-41	geonames	3093133	naturalearth	
-41	whosonfirst	101913783	naturalearth	
-41	wikidata	Q580	naturalearth	
-42	geonames	3201047	naturalearth	
-42	whosonfirst	101797977	naturalearth	
-42	wikidata	Q1722	naturalearth	
-43	geonames	787657	naturalearth	
-43	whosonfirst	101911139	naturalearth	
-43	wikidata	Q129259	naturalearth	
-44	geonames	8334835	naturalearth	
-44	whosonfirst	1141909177	naturalearth	
-44	wikidata	Q46852	naturalearth	
-45	geonames	2692969	naturalearth	
-45	whosonfirst	101752283	naturalearth	
-45	wikidata	Q2211	naturalearth	
-46	geonames	311046	naturalearth	
-46	whosonfirst	890461083	naturalearth	
-46	wikidata	Q35997	naturalearth	
-47	geonames	323786	naturalearth	
-47	whosonfirst	890460453	naturalearth	
-47	wikidata	Q3640	naturalearth	
-48	geonames	524901	naturalearth	
-48	whosonfirst	102003033	naturalearth	
-48	wikidata	Q649	naturalearth	
-49	geonames	703448	naturalearth	
-49	whosonfirst	101752489	naturalearth	
-49	wikidata	Q1899	naturalearth	
-50	geonames	281184	naturalearth	
-50	whosonfirst	421168681	naturalearth	
-50	wikidata	Q1218	naturalearth	
-51	geonames	1816670	naturalearth	
-51	whosonfirst	102027745	naturalearth	
-51	wikidata	Q956	naturalearth	
-52	geonames	1819729	naturalearth	
-52	whosonfirst	890437279	naturalearth	
-52	wikidata	Q8646	naturalearth	
-53	geonames	1835848	naturalearth	
-53	whosonfirst	102026327	naturalearth	
-53	wikidata	Q8684	naturalearth	
-54	geonames	1609350	naturalearth	
-54	whosonfirst	102025263	naturalearth	
-54	wikidata	Q1861	naturalearth	
-55	geonames	1566083	naturalearth	
-55	whosonfirst	421176809	naturalearth	
-55	wikidata	Q1854	naturalearth	
-56	geonames	184745	naturalearth	
-56	whosonfirst	421174401	naturalearth	
-56	wikidata	Q3870	naturalearth	
-57	geonames	344979	naturalearth	
-57	whosonfirst	421170391	naturalearth	
-57	wikidata	Q3624	naturalearth	
-58	geonames	2314302	naturalearth	
-58	whosonfirst	421166913	naturalearth	
-58	wikidata	Q3838	naturalearth	
-59	geonames	2332459	naturalearth	
-59	whosonfirst	890437281	naturalearth	
-59	wikidata	Q8673	naturalearth	
-60	geonames	2357048	naturalearth	
-60	whosonfirst	421168983	naturalearth	
-60	wikidata	Q3777	naturalearth	
+27	geonames	3175121	naturalearth	
+27	whosonfirst	101836891	naturalearth	
+27	wikidata	Q3476	naturalearth	
+28	geonames	5128581	naturalearth	
+28	whosonfirst	85977539	naturalearth	
+28	wikidata	Q60	naturalearth	
+29	geonames	3388092	naturalearth	
+29	whosonfirst	101946455	naturalearth	
+29	wikidata	Q3932	naturalearth	
+30	geonames	1581130	naturalearth	
+30	whosonfirst	421177479	naturalearth	
+30	wikidata	Q1858	naturalearth	
+31	geonames	1853909	naturalearth	
+31	whosonfirst	102031439	naturalearth	
+31	wikidata	Q35765	naturalearth	
+32	geonames	1857910	naturalearth	
+32	whosonfirst	102031567	naturalearth	
+32	wikidata	Q34600	naturalearth	
+33	geonames	6325494	naturalearth	
+33	whosonfirst	101737491	naturalearth	
+33	wikidata	Q2145	naturalearth	
+34	geonames	6077243	naturalearth	
+34	whosonfirst	101736545	naturalearth	
+34	wikidata	Q340	naturalearth	
+35	geonames	3688689	naturalearth	
+35	whosonfirst	421186687	naturalearth	
+35	wikidata	Q2841	naturalearth	
+36	geonames	1730025	naturalearth	
+36	whosonfirst	1125905513	naturalearth	
+36	wikidata	Q2933	naturalearth	
+37	geonames	2611396	naturalearth	
+37	whosonfirst	1141908627	naturalearth	
+37	wikidata	Q10704	naturalearth	
+38	geonames	3093133	naturalearth	
+38	whosonfirst	101913783	naturalearth	
+38	wikidata	Q580	naturalearth	
+39	geonames	3201047	naturalearth	
+39	whosonfirst	101797977	naturalearth	
+39	wikidata	Q1722	naturalearth	
+40	geonames	787657	naturalearth	
+40	whosonfirst	101911139	naturalearth	
+40	wikidata	Q129259	naturalearth	
+41	geonames	8334835	naturalearth	
+41	whosonfirst	1141909177	naturalearth	
+41	wikidata	Q46852	naturalearth	
+42	geonames	2692969	naturalearth	
+42	whosonfirst	101752283	naturalearth	
+42	wikidata	Q2211	naturalearth	
+43	geonames	311046	naturalearth	
+43	whosonfirst	890461083	naturalearth	
+43	wikidata	Q35997	naturalearth	
+44	geonames	323786	naturalearth	
+44	whosonfirst	890460453	naturalearth	
+44	wikidata	Q3640	naturalearth	
+45	geonames	524901	naturalearth	
+45	whosonfirst	102003033	naturalearth	
+45	wikidata	Q649	naturalearth	
+46	geonames	703448	naturalearth	
+46	whosonfirst	101752489	naturalearth	
+46	wikidata	Q1899	naturalearth	
+47	geonames	281184	naturalearth	
+47	whosonfirst	421168681	naturalearth	
+47	wikidata	Q1218	naturalearth	
+48	geonames	1816670	naturalearth	
+48	whosonfirst	102027745	naturalearth	
+48	wikidata	Q956	naturalearth	
+49	geonames	1819729	naturalearth	
+49	whosonfirst	890437279	naturalearth	
+49	wikidata	Q8646	naturalearth	
+50	geonames	1835848	naturalearth	
+50	whosonfirst	102026327	naturalearth	
+50	wikidata	Q8684	naturalearth	
+51	geonames	1609350	naturalearth	
+51	whosonfirst	102025263	naturalearth	
+51	wikidata	Q1861	naturalearth	
+52	geonames	1566083	naturalearth	
+52	whosonfirst	421176809	naturalearth	
+52	wikidata	Q1854	naturalearth	
+53	geonames	184745	naturalearth	
+53	whosonfirst	421174401	naturalearth	
+53	wikidata	Q3870	naturalearth	
+54	geonames	344979	naturalearth	
+54	whosonfirst	421170391	naturalearth	
+54	wikidata	Q3624	naturalearth	
+55	geonames	2314302	naturalearth	
+55	whosonfirst	421166913	naturalearth	
+55	wikidata	Q3838	naturalearth	
+56	geonames	2332459	naturalearth	
+56	whosonfirst	890437281	naturalearth	
+56	wikidata	Q8673	naturalearth	
+57	geonames	2357048	naturalearth	
+57	whosonfirst	421168983	naturalearth	
+57	wikidata	Q3777	naturalearth	
 # turbo:gazetteer-candidates
 7	0
 8	0
@@ -280,56 +269,53 @@
 157	26
 158	26
 159	26
-160	27
-160	28
-160	29
-192	30
-199	31
-200	31
-201	31
-203	32
-204	32
-207	33
-210	34
-211	34
-212	35
-213	36
-214	36
-215	37
-216	38
-217	39
+192	27
+199	28
+200	28
+201	28
+203	29
+204	29
+207	30
+210	31
+211	31
+212	32
+213	33
+214	33
+215	34
+216	35
+217	36
 218	19
-219	40
-222	41
-223	41
-224	41
-225	42
-226	43
-227	43
-228	44
-229	44
-230	44
-232	45
-233	45
-234	46
-235	46
-236	46
-237	46
-238	47
-244	48
-249	49
-250	49
-256	50
-258	51
-261	52
-263	53
-267	54
-268	55
-269	56
-270	57
-272	58
-273	59
-274	60
+219	37
+222	38
+223	38
+224	38
+225	39
+226	40
+227	40
+228	41
+229	41
+230	41
+232	42
+233	42
+234	43
+235	43
+236	43
+237	43
+238	44
+244	45
+249	46
+250	46
+256	47
+258	48
+261	49
+263	50
+267	51
+268	52
+269	53
+270	54
+272	55
+273	56
+274	57
 # turbo:gazetteer-containment
 1	Zurich
 2	Bayern
@@ -355,34 +341,34 @@
 22	Sangamon County
 23	New York
 23	Manhattan
-30	Abruzzo
-31	New York
-33	Thai Nguyen
-34	Osaka
-35	Kyoto
-36	Quebec
-37	Quebec
-38	Bogota
-39	Asuncion
-40	Eysturoyar
-41	Lodz
-42	Dubrovacko-Neretvanska
-43	Nisavski
-44	Iasi
-45	Skane
-46	Izmir
-47	Ankara
-48	Moskva
-49	Kiev
-50	Jerusalem
-51	Beijing
-53	Seoul
-54	Bangkok Metropolis
-56	Nairobi
-57	Addis Ababa
-58	Kinshasa City
-59	Lagos
-60	Kadiogo
+27	Abruzzo
+28	New York
+30	Thai Nguyen
+31	Osaka
+32	Kyoto
+33	Quebec
+34	Quebec
+35	Bogota
+36	Asuncion
+37	Eysturoyar
+38	Lodz
+39	Dubrovacko-Neretvanska
+40	Nisavski
+41	Iasi
+42	Skane
+43	Izmir
+44	Ankara
+45	Moskva
+46	Kiev
+47	Jerusalem
+48	Beijing
+50	Seoul
+51	Bangkok Metropolis
+53	Nairobi
+54	Addis Ababa
+55	Kinshasa City
+56	Lagos
+57	Kadiogo
 # turbo:gazetteer-entries
 sites	paris-lab	Paris	40486da5119ce076	4002d14e3bcd35a8	0	0000000000000000	0000000000000000	0000000000000000	0000000000000000	1	FR	9904000	1	CITY
 naturalearth	1159151271	Zurich	4047b0e3150dae3e	4021189b52007dd4	0	0000000000000000	0000000000000000	0000000000000000	0000000000000000	1	CH	1108000	1	CITY
@@ -411,9 +397,6 @@ sites	hq	Acme Headquarters	40445b3d07c84b5e	c05280624dd2f1aa	0	0000000000000000	
 sites	dateline	Dateline Depot	c030800000000000	4066800000000000	1	4066600000000000	c031000000000000	c066600000000000	c030000000000000	1	FJ	12	1	city
 sites	tiny	Tiny Place	3ff8000000000000	4004000000000000	0	0000000000000000	0000000000000000	0000000000000000	0000000000000000	0		0	0	
 sites	zz	São Paulo Office	c037800000000000	c0474ccccccccccd	0	0000000000000000	0000000000000000	0000000000000000	0000000000000000	0		7	1	ADMIN
-naturalearth	1159146121	Casey Station	c050924f4c6e6d9c	405ba25143bf7271	0	0000000000000000	0000000000000000	0000000000000000	0000000000000000	1	AQ	200	1	CITY
-naturalearth	1159146115	Davis Station	c05131c558644524	40538901e2584f4c	0	0000000000000000	0000000000000000	0000000000000000	0000000000000000	1	AQ	70	1	CITY
-naturalearth	1159146113	Mawson Station	c050e7544bb1af3a	404f700000000000	0	0000000000000000	0000000000000000	0000000000000000	0000000000000000	1	AQ	60	1	CITY
 naturalearth	1159139545	L'Aquila	40452cd9e83e425b	402ac7b0b3919264	0	0000000000000000	0000000000000000	0000000000000000	0000000000000000	1	IT	68503	1	CITY
 naturalearth	1159151575	New York	40445c5c13fd0d06	c0527fb9e060fe48	0	0000000000000000	0000000000000000	0000000000000000	0000000000000000	1	US	19040000	1	CITY
 naturalearth	1159151195	Sao Tome	3fd5991bc5586445	401aeb295e9e1b09	0	0000000000000000	0000000000000000	0000000000000000	0000000000000000	1	ST	88219	1	CITY
@@ -606,7 +589,7 @@ naturalearth	1159151173	Ouagadougou	4028be98dcdb37ca	bff86d3d859c8c93	0	00000000
 1		
 1		
 1		
-3		
+0		
 0		
 0		
 0		
