@@ -13,7 +13,7 @@ use crate::lang_model::{
 };
 use crate::last_verb::is_last_verb_cue;
 use crate::spanish_clock::{
-    bare_hour_follower_end, clock_article_sign, is_standalone_signed_clock, preceding_clock_sign, signed_window_end,
+    bare_hour_follower_end, is_standalone_signed_clock, preceding_clock_sign, signed_window_end,
 };
 
 mod day_pairs;
@@ -330,18 +330,13 @@ impl QueryTimeAnnotator {
             }
             // A negated head after the move word is read with it.
             lo = crate::move_head::move_word_start(text, starts, ends, lo);
-            // A window never ends on a signed article: the grammar must see
-            // the hour and the word after it to tell `> las 5` at the end
-            // of a clause from `> las 5 personas`. It also crosses `y` or `o`
-            // into a following signed `la` or `las` (`lunes > las 3 en punto
-            // y < las 5`).
-            let signed_article = |k: usize| {
-                self.is_spanish && k < n && clock_article_sign(text, starts[k] as usize, ends[k] as usize).is_some()
-            };
-            let is_conj = |k: usize| word(k, "y") || word(k, "o");
-            let joined_signed_bound =
-                |k: usize| (is_conj(k) && signed_article(k + 1)) || (k > 0 && is_conj(k - 1) && signed_article(k));
-            while hi < n && (hi - i <= 4 || after_signed_article(hi) || joined_signed_bound(hi)) && in_time_context(hi)
+            // Keep the hour and its follower to distinguish a clock at the
+            // end of a clause (`> las 5`) from a count (`> las 5 personas`).
+            while hi < n
+                && (hi - i <= 4
+                    || after_signed_article(hi)
+                    || (self.is_spanish && crate::clock_window::joined_bound(text, starts, ends, hi)))
+                && in_time_context(hi)
             {
                 hi += 1;
             }
@@ -350,7 +345,9 @@ impl QueryTimeAnnotator {
             if hi == i + 5 {
                 hi = extend_clock_tail(text, starts, ends, lo, hi, self.is_spanish);
             }
-            hi = crate::clock_window::past_bare_decade(text, starts, ends, hi, self.is_spanish);
+            if self.is_spanish {
+                hi = crate::clock_window::extend_decade_tail(text, starts, ends, i, hi);
+            }
             if let Some(last) = windows.last_mut()
                 && lo <= last.1
             {

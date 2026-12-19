@@ -160,14 +160,24 @@ fn the_elastic_net_rescales_the_point_at_the_end() {
 }
 
 #[test]
-fn chunking_by_threads_changes_only_the_order_of_sums() {
+fn every_thread_count_trains_the_single_threaded_model_bit_for_bit() {
     let index = index();
-    let one = train_model(&index, &QnParams::default(), &mut |_, _| {}).unwrap().0;
-    let params = QnParams { threads: 3, ..QnParams::default() };
-    let three = train_model(&index, &params, &mut |_, _| {}).unwrap().0;
-    assert_eq!(one.all_parameters().len(), three.all_parameters().len());
-    for (a, b) in one.all_parameters().iter().zip(three.all_parameters()) {
-        assert!((a - b).abs() < 1e-6, "{a} vs {b}");
+    for base in [
+        QnParams::default(),
+        QnParams { l1_cost: 0.0, ..QnParams::default() },
+        QnParams { l1_cost: 0.0, l2_cost: 0.0, ..QnParams::default() },
+        QnParams { l2_cost: 0.0, ..QnParams::default() },
+    ] {
+        let mut values = Vec::new();
+        let (one, stop) = train_model(&index, &base, &mut |it, _| values.push(it.value)).unwrap();
+        for threads in [2, 3, 4, 5, 64] {
+            let params = QnParams { threads, ..base };
+            let mut seen = Vec::new();
+            let (model, s) = train_model(&index, &params, &mut |it, _| seen.push(it.value)).unwrap();
+            assert_eq!(s, stop, "threads {threads}");
+            assert_eq!(seen, values, "threads {threads}");
+            assert_eq!(model.all_parameters(), one.all_parameters(), "threads {threads}");
+        }
     }
 }
 
@@ -287,4 +297,22 @@ fn a_stop_criterion_ends_the_run_with_the_model_reached() {
     assert_ne!(stopped.all_parameters(), full.all_parameters());
     // No criterion: the JVM's run.
     assert_eq!(train(&index, &TrainingParameters::new()).unwrap().all_parameters(), full.all_parameters());
+}
+
+#[test]
+fn real_valued_events_train_the_same_model_on_every_thread_count() {
+    let events: Vec<Event> = (0..40)
+        .map(|i| {
+            let context = vec![JavaString::new(&format!("w={}", i % 7)), JavaString::new(&format!("s={}", i % 3))];
+            let values = Some(vec![1.0 + (i % 5) as f32 * 0.25, 0.5 + (i % 2) as f32]);
+            Event::with_values(["a", "b", "c", "d", "e"][i % 5], context, values).unwrap()
+        })
+        .collect();
+    let index = DataIndex::index(&events, &IndexParams::new(IndexerKind::OnePassRealValue, 0, true)).unwrap();
+    let one = train_model(&index, &QnParams::default(), &mut |_, _| {}).unwrap().0;
+    for threads in [2, 3, 7] {
+        let params = QnParams { threads, ..QnParams::default() };
+        let model = train_model(&index, &params, &mut |_, _| {}).unwrap().0;
+        assert_eq!(model.all_parameters(), one.all_parameters(), "threads {threads}");
+    }
 }
