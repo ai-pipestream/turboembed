@@ -410,7 +410,7 @@ directories with a top-level `manifest.json`, which they do not have.
 | `bundle` | Required. The converted package directory: a GLiNER (`gliner.json`), GLiNER2 or GLiREL (`glirel.json`) package. |
 | `name` | Optional. The model name requests use; defaults to the last component of the `bundle` path. |
 | `device` | Required target: `cpu`, `cuda[:N]`, `levelzero[:N]`, `metal[:N]`, `hailo[:N]`, `select`, or a runtime device index. |
-| `precision` | `PRECISION_MODEL` (default) or `PRECISION_EXACT` on CPU, CUDA, Level Zero and Metal; `PRECISION_FASTEST` (F16 linear projections with F32 sums) on CUDA for sealed packages carrying `encoder-bundle/`. Hailo takes `PRECISION_MODEL` (the HEF's I8) and refuses `PRECISION_EXACT` and `PRECISION_FASTEST`. CPU, Level Zero, Metal, and unsealed packages refuse `PRECISION_FASTEST` with `TURBO_E_UNSUPPORTED_OPTION`. |
+| `precision` | `PRECISION_MODEL` (default) or `PRECISION_EXACT` on CPU, CUDA, Level Zero and Metal; `PRECISION_FASTEST` (F16 linear projections with F32 sums) on CUDA and Level Zero for sealed packages carrying `encoder-bundle/`. Hailo takes `PRECISION_MODEL` (the HEF's I8) and refuses `PRECISION_EXACT` and `PRECISION_FASTEST`. CPU, Metal, and unsealed packages refuse `PRECISION_FASTEST` with `TURBO_E_UNSUPPORTED_OPTION`. |
 | `max_batch` | Rows one GLiNER run takes. `0` is one row, not the model's limit. GLiNER2 and GLiREL refuse a value over 1. `fixed_batch` is the frame the backend runs, not a second cap. |
 | `max_seq` | Longest encoder sequence. `0` uses the sequence the model reports. `fixed_seq`, when set, lowers that sequence, and a `max_seq` over it is refused; give `max_seq` explicitly for such a package (see [Sessions and limits in the server](#sessions-and-limits-in-the-server)). |
 | `sessions` | Required, at least 1. How many encoder sessions the package keeps. |
@@ -420,13 +420,11 @@ When `encoder-bundle/` (or `encoder-seal.json`) is present:
 - `device=cpu`, `device=cuda[:N]`, `device=levelzero[:N]`, `device=metal[:N]`
   and `device=select` open the embedded `encoder-bundle/` through the
   backend table at `PRECISION_MODEL` or `PRECISION_EXACT`; `device=cuda[:N]`
-  (and `device=select` when a CUDA accelerator loads the package) also
-  serves `PRECISION_FASTEST` in F16. `device=hailo[:N]` opens it at
-  `PRECISION_MODEL` (the HEF's I8).
-  `PRECISION_EXACT` on Hailo and `PRECISION_FASTEST` on CPU, Level Zero,
-  Metal, or Hailo are refused with `TURBO_E_UNSUPPORTED_OPTION`. Level Zero
-  refuses `PRECISION_FASTEST` until a real Arc B70 parity and per-shape
-  timing receipt exists (`docs/receipts/deberta-fastest-2921/README.md`).
+  and `device=levelzero[:N]` (and `device=select` when either accelerator
+  loads the package) also serve `PRECISION_FASTEST` in F16. `device=hailo[:N]`
+  opens it at `PRECISION_MODEL` (the HEF's I8).
+  `PRECISION_EXACT` on Hailo and `PRECISION_FASTEST` on CPU, Metal, or Hailo
+  are refused with `TURBO_E_UNSUPPORTED_OPTION`.
   Each of these checks the
   required `encoder-seal.json` and matches encoder configuration and weights
   against `encoder/`. A missing seal refuses the load.
@@ -450,7 +448,7 @@ refuse any listed non-CPU device with `TURBO_E_UNSUPPORTED_OPTION`.
 |---|---|---|---|---|
 | `cpu` | F32 | Host CPU | Host CPU | Host CPU |
 | `cuda` | F32 (`MODEL`/`EXACT`), F16 (`FASTEST`) | CUDA GPU | CUDA GPU (F32 or F16) | CUDA GPU (heads and threshold filter; interval decode on host) |
-| `levelzero` | F32 (`MODEL`/`EXACT`); `FASTEST` refused | Intel GPU (Level Zero) | Intel GPU (Level Zero) | Host CPU |
+| `levelzero` | F32 (`MODEL`/`EXACT`), F16 (`FASTEST`) | Intel GPU (Level Zero) | Intel GPU (Level Zero) | Host CPU |
 | `metal` | F32 | Apple GPU (Metal) | Apple GPU (Metal) | Host CPU |
 | `hailo` | I8 HEF | Hailo-10H (sealed HEF in `encoder-bundle/`) | Host CPU | Host CPU |
 | `npu` | Unsupported | Refused (`TURBO_E_UNSUPPORTED_OPTION`) | Not loaded | Not loaded |
@@ -538,13 +536,13 @@ the embedded bundle from the merged encoder using
 `gliner-convert`.
 
 On CPU, CUDA, Level Zero and Metal, `PRECISION_MODEL` and `PRECISION_EXACT`
-both compute the DeBERTa encoder in F32. On CUDA, a sealed package carrying
-`encoder-bundle/` also runs at `PRECISION_FASTEST` with F16 linear weights
-and F32 sums (`DTYPE_F16` in `Capabilities` and `ModelMetadata`). Hailo
-`PRECISION_MODEL` computes in the HEF's I8, and Hailo `PRECISION_EXACT` is
-refused with `TURBO_E_UNSUPPORTED_OPTION`. `PRECISION_FASTEST` is refused
-with `TURBO_E_UNSUPPORTED_OPTION` on CPU, Level Zero, Metal, Hailo, and on
-unsealed packages without `encoder-bundle/`.
+both compute the DeBERTa encoder in F32. On CUDA and Level Zero, a sealed
+package carrying `encoder-bundle/` also runs at `PRECISION_FASTEST` with F16
+linear weights and F32 sums (`DTYPE_F16` in `Capabilities` and
+`ModelMetadata`). Hailo `PRECISION_MODEL` computes in the HEF's I8, and Hailo
+`PRECISION_EXACT` is refused with `TURBO_E_UNSUPPORTED_OPTION`.
+`PRECISION_FASTEST` is refused with `TURBO_E_UNSUPPORTED_OPTION` on CPU,
+Metal, Hailo, and on unsealed packages without `encoder-bundle/`.
 
 As for any other bundle, a precision name `--model` does not know stops
 startup, a `LoadBundle` precision value outside the enum is

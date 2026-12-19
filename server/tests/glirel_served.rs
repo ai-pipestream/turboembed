@@ -256,11 +256,11 @@ async fn unsealed_glirel_package_serves_on_cpu_and_refuses_explicit_accelerator(
 }
 
 /// `PRECISION_FASTEST` runs a sealed GLiREL package's DeBERTa-v2 encoder in
-/// F16 on CUDA alone, as it does a GLiNER package's. An unsealed package runs
-/// on the CPU encoder and refuses it before any device is chosen; a sealed
-/// one refuses it on the CPU, naming the package kind.
+/// F16 on CUDA and Level Zero alone, as it does a GLiNER package's. An unsealed
+/// package runs on the CPU encoder and refuses it before any device is chosen;
+/// a sealed one refuses it on the CPU, naming the package kind.
 #[tokio::test]
-async fn glirel_packages_refuse_fastest_off_cuda_and_without_encoder_bundle() {
+async fn glirel_packages_refuse_fastest_off_cuda_and_levelzero_and_without_encoder_bundle() {
     let server =
         Server::start("127.0.0.1:0".parse().unwrap(), Vec::new(), MAX, Serve { admin: true, ..Serve::default() })
             .await
@@ -271,7 +271,7 @@ async fn glirel_packages_refuse_fastest_off_cuda_and_without_encoder_bundle() {
         (
             "sealed-fastest-cpu",
             fixture::package_with_core(),
-            "(cpu): precision PRECISION_FASTEST: GLiREL packages run at PRECISION_FASTEST on cuda alone",
+            "(cpu): precision PRECISION_FASTEST: GLiREL packages run at PRECISION_FASTEST on cuda and levelzero alone",
         ),
     ] {
         let req = common::load_req(name, pkg.to_str().unwrap(), 1, turbo::TURBO_PRECISION_FASTEST);

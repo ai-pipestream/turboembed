@@ -197,9 +197,8 @@ runtime errors can still stop the load. A package with neither
 
 For packages without `encoder-bundle/` or `encoder-seal.json`, the loader
 refuses `PRECISION_FASTEST` with `TURBO_E_UNSUPPORTED_OPTION` before device
-lookup; sealed packages allow `PRECISION_FASTEST` on `cuda` alone and refuse
-it on every other backend, Level Zero included until a real Level Zero F16
-DeBERTa-v2 receipt exists. With a valid selector
+lookup; sealed packages allow `PRECISION_FASTEST` on `cuda` and `levelzero`
+and refuse it on every other backend. With a valid selector
 and supported precision, named lookup uses the same status rules
 above.
 An out-of-range or detectably shifted index returns `TURBO_E_DEVICE_NOT_FOUND`.

@@ -133,7 +133,11 @@ linear=onednn;forced=
 names `linear` when the environment fixed it. A build without the
 feature, or a device where oneDNN does not open, has one path and reports
 no choices unless the environment names one. A session nothing forces or
-tunes runs oneDNN where it runs, at every precision: on a B70 it is the
+tunes runs oneDNN where it runs, except F32 DeBERTa-v2, which defaults to
+`linear=own` (avoiding a non-deterministic F32 GEMM bug in Intel oneDNN
+v3.9.1 on Arc Pro B70; F16 DeBERTa-v2 at `FASTEST` still defaults to
+`linear=onednn` and `TURBO_LEVELZERO_CHOICES=linear=onednn` remains
+available). On a B70, oneDNN is the
 faster at each precision, row mix and model measured (all-MiniLM-L6-v2,
 bge-small, bge-base, bge-large, at 32 rows of 256 tokens and in mixed
 rows), but for all-MiniLM-L6-v2's mixed rows at FASTEST, where the two
@@ -402,11 +406,14 @@ LayerNorms, while the relative-position table, relative projections, and
 disentangled attention (`deberta_attention_half`,
 `deberta_attention_{32,64,128}_half`) compute scores, softmax, and value sums
 in F32 between F16 QKV and F16 context tensors.
-The kserve server does not serve GLiNER packages at FASTEST on this backend:
-`server/src/state/gliner.rs` refuses `PRECISION_FASTEST` on Level Zero until
-a real Arc B70 parity and per-shape timing receipt exists
-(`docs/receipts/deberta-fastest-2921/README.md`). The core backend keeps the
-FASTEST path for that receipt run.
+The kserve server serves sealed GLiNER, GLiNER2, and GLiREL packages at
+`PRECISION_FASTEST` on Level Zero (`server/src/state/gliner.rs`), backed by
+the Arc Pro B70 parity and per-shape timing receipt
+(`docs/receipts/deberta-fastest-2921/b70-levelzero.md`).
+F32 DeBERTa-v2 (`MODEL` and `EXACT`) defaults to `linear=own` instead of
+oneDNN so Intel oneDNN v3.9.1's non-deterministic F32 GPU GEMM cannot corrupt
+outputs; F16 `FASTEST` stays on `linear=onednn` where it is deterministic
+and faster.
 The CPU encoder (`core/src/deberta`) is the reference. The first
 session makes, beside the fused projections, the relative table
 LayerNormed and each layer's query, key and value projection of it
