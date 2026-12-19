@@ -17,7 +17,9 @@ mod filters;
 use turbo_analysis::Span;
 use turbo_grammar::engine::paragraph_break_in;
 
-pub(crate) use self::currency::{ends_in_priced_fraction, follows_bare_priced_fraction, is_currency_adjacent};
+pub(crate) use self::currency::{
+    ends_in_priced_fraction, follows_bare_priced_fraction, is_currency_adjacent, is_price_sign,
+};
 use self::filters::is_unit_start;
 pub(super) use self::filters::{
     drop_cut_amounts, drop_halved_quantities, drop_hundred_halves, priced_partial_temporal,

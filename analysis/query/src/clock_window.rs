@@ -452,7 +452,7 @@ pub(crate) fn split_before_cues(
             })
         });
         let mut from = lo;
-        for k in (lo + 1..hi).filter(|&k| cut == Some(k) || tail::fraction_after_date(text, starts, ends, k, hi)) {
+        for k in (lo + 1..hi).filter(|&k| cut == Some(k) || tail::date_boundary(text, starts, ends, k, hi)) {
             let (first, end) = triggers(from, k);
             out.push((from, k, first, end));
             from = k;

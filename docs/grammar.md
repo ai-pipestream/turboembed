@@ -803,7 +803,11 @@ where they choose a reading:
   prices nothing, so `¢5 ½ hour ago` is five and a half hours ago. A sign
   right after a year, a date or a clock (`2024€`, `1/2€`, `10:30€`,
   `3pm€`) is no price sign of it: the year, date or clock keeps its
-  reading.
+  reading. A price can also precede a separate date. In `$20 12/5`,
+  `12/5` cannot be the fractional part of a mixed number, so it keeps
+  its date reading. In `$20 1/2`, the proper fraction stays free text.
+  In `before $2.1.2026 ½ hour ago`, `before` applies to the full date
+  and the half-hour move starts after the year.
   A half written before its unit (`half a month`, `a half month`, `medio
   año`, `media semana`, `een halve maand`) is read the same way: `half a
   month ago` and `medio año después de hoy` stay free text, as `0.5
@@ -911,11 +915,6 @@ where they choose a reading:
   Spanish, a half right before a noun it heads in one paragraph is that
   noun's: `5 euros y medio ambiente` is 5 euros and the environment, and
   `80 euros y media pensión` is 80 euros and half board.
-  A number immediately after a supported currency symbol (`$`, `€`, `£`,
-  `¥`, `₹`, `₩`, `₽`, `₺`, `₪`, `฿`, or `₫`) is a price rather than the whole part of a
-  following fraction, so `$5 ½ hour ago`, `€5 ½ hour ago`, `£5 1/2 hour
-  ago`, and suffix forms such as `5$ ½ hour ago` or `5€ ½ hour ago` keep
-  the price and the half-hour move separate.
 - A negated `less than` before a moved point, `no less than` or `not
   less than` (also hyphened, `no-less than`), Spanish `no menos de` and
   Dutch `niet minder dan`, bounds the day the move lands on with that

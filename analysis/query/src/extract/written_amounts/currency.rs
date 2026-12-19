@@ -4,7 +4,7 @@ use super::is_whole;
 /// `€`, `£`, `¥`, `₹`, ...: [`turbo_numeric::money::DEFAULT_SYMBOLS`]).
 /// A currency sign it does not read (`¢`, `₦`) is no price sign: no
 /// price would take the number's place.
-fn is_price_sign(c: char) -> bool {
+pub(crate) fn is_price_sign(c: char) -> bool {
     turbo_numeric::money::DEFAULT_SYMBOLS.iter().any(|&(sign, _)| sign == c)
 }
 
@@ -78,16 +78,18 @@ pub(crate) fn is_currency_adjacent(src: &str, start: usize, end: usize) -> bool 
             && plain_amount(src, start, end))
 }
 
-/// Where a priced `m/n` fraction starting at `start` ends, or `None` if
-/// the preceding amount has no price sign or a third slash field follows.
-fn priced_fraction_end(src: &str, start: usize) -> Option<usize> {
+/// Where a proper fraction after a price ends. The grammar only joins
+/// a positive fraction smaller than one to a whole number. Leave a
+/// separate date (`$20 12/5` or `$20 1/2/2026`) to the time reader.
+fn priced_fraction_end(src: &str, mut start: usize) -> Option<usize> {
+    // A caller can point to either field. Back up by at most one slash.
     if src.get(..start).is_some_and(|before| before.ends_with('/')) {
         let mut numerator = start - 1;
         while src.as_bytes().get(numerator.wrapping_sub(1)).is_some_and(u8::is_ascii_digit) {
             numerator -= 1;
         }
         if numerator < start - 1 {
-            return priced_fraction_end(src, numerator);
+            start = numerator;
         }
     }
     let mut at = start;
@@ -127,7 +129,13 @@ fn priced_fraction_end(src: &str, start: usize) -> Option<usize> {
     while bytes.get(after).is_some_and(u8::is_ascii_digit) {
         after += 1;
     }
-    (after > denom && bytes.get(after) != Some(&b'/')).then_some(after)
+    // Compare significant digits without converting either field to a machine integer.
+    let numerator = src[start..denom - 1].trim_start_matches('0');
+    let denominator = src[denom..after].trim_start_matches('0');
+    (!numerator.is_empty()
+        && (numerator.len(), numerator) < (denominator.len(), denominator)
+        && bytes.get(after) != Some(&b'/'))
+    .then_some(after)
 }
 
 /// Whether a priced `m/n` fraction starts at `start`, with or without a unit.
@@ -197,5 +205,10 @@ mod tests {
             assert!(!ends_in_priced_fraction(src, Span::new(0, end)), "{src:?}");
         }
         assert!(!ends_in_priced_fraction("€5 1/2/2026", Span::new(0, 8)));
+        for src in ["$20 0/2", "$20 1/0", "$20 2/2", "$20 12/05", "$20 1/2/2026"] {
+            assert!(!follows_priced_amount(src, 4), "{src}");
+            assert!(!follows_priced_amount(src, src.find('/').unwrap() + 1), "{src}");
+        }
+        assert!(follows_priced_amount("$20 01/2", 4));
     }
 }
