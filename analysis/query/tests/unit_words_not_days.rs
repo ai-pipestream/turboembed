@@ -184,6 +184,28 @@ fn an_ordinal_after_an_article_keeps_its_day_unless_it_is_a_lone_second() {
     );
 }
 
+/// `a` that ends one paragraph is no article of the `second` opening the
+/// next, so that ordinal keeps its day. One line break stays inside the
+/// phrase, as it does in a grammar mention.
+#[test]
+fn an_article_in_the_paragraph_before_leaves_the_day() {
+    let aug2 = |q: &'static str, free: &'static str| {
+        want(q, vec![("second of august", Range, at("2026-08-02T00:00"), at("2026-08-03T00:00"))], free)
+    };
+    check(&["en", "es"], &[aug2("a\n\nsecond of august", ""), aug2("a\n\n  second of august", "")]);
+    check(
+        &["en"],
+        &[
+            aug2("see a\n\nsecond of august", "see"),
+            want(
+                "a\nsecond of august",
+                vec![("august", Range, at("2026-08-01T00:00"), at("2026-09-01T00:00"))],
+                "second",
+            ),
+        ],
+    );
+}
+
 #[test]
 fn a_real_ordinal_still_names_a_day() {
     let aug2 = |q: &'static str| want(q, vec![(q, Range, at("2026-08-02T00:00"), at("2026-08-03T00:00"))], "");

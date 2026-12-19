@@ -87,16 +87,18 @@ pub(in crate::lang) fn heads_en_period(c: &Ctx<'_>) -> bool {
 }
 
 /// Whether the match is `a second`, a length and never the 2nd: the lone
-/// word `second` after `a`, or glued to it by a dash (`a-second`). A
-/// longer ordinal keeps its day (`a twenty-second of august`), and so
-/// does any other ordinal after an article (`a fourth of july`). The word
-/// `day` after it names the day (`a second day of august`).
+/// word `second` after `a` in the same paragraph, or glued to it by a
+/// dash (`a-second`). A longer ordinal keeps its day (`a twenty-second of
+/// august`), and so does any other ordinal after an article (`a fourth of
+/// july`). The word `day` after it in the same paragraph names the day
+/// (`a second day of august`).
 pub(in crate::lang) fn a_second(c: &Ctx<'_>) -> bool {
     let glued = |i: usize| c.lexeme(i).end == c.lexeme(i + 1).start;
-    if c.end != c.start + 1 || c.word(c.start) != "second" || c.after().is_some_and(|n| c.word(n) == "day") {
+    let day_after = c.after().is_some_and(|n| c.word(n) == "day" && c.joins_previous(n));
+    if c.end != c.start + 1 || c.word(c.start) != "second" || day_after {
         return false;
     }
-    let Some(p) = c.before() else { return false };
+    let Some(p) = c.before().filter(|_| c.joins_previous(c.start)) else { return false };
     c.word(p) == "a"
         || (c.is_punct(p, '-') && glued(p) && p.checked_sub(1).is_some_and(|a| c.word(a) == "a" && glued(a)))
 }
