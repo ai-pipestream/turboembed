@@ -278,8 +278,7 @@ model or use JVM output as expected results.
 - `ParallelNegLogLikelihood` sums each thread's share of the value and of
   the gradient and then adds the shares in thread order, so a run with
   several threads differs from one thread's in the last bits but is
-  reproducible, unlike `GISTrainer`'s. The last chunk takes the remainder
-  of the events (`GISTrainer` spreads it over the first chunks).
+  reproducible. The last chunk takes the remainder of the events.
 - `QNModel.eval(String[], double[])` adds into the array it is given
   without clearing it, so a caller that reuses an output array gets sums
   accumulated across calls; `GISModel` and `PerceptronModel` clear theirs.

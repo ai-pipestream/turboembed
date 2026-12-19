@@ -60,8 +60,8 @@ pub const DEFAULT_GAUSSIAN_SIGMA: f64 = 2.0;
 pub struct GisParams {
     /// `Iterations`, default 100.
     pub iterations: i32,
-    /// `Threads`, default 1: how the events are chunked (see the module
-    /// documentation); every chunk is computed here on one thread.
+    /// `Threads`, default 1: the threads each iteration's expectations are
+    /// computed on. The trained model does not depend on it.
     pub threads: i32,
     pub smoothing: Smoothing,
 }
