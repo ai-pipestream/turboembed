@@ -701,10 +701,14 @@ where they choose a reading:
   12:00, as `next 2 days` starts on 2026-07-15, and `within 1.5 days`
   and `last 1.5 days` run from and up to 2026-07-14 00:00. The TIMEX
   keeps the length as written (`P1.5D`). A length written in hours still
-  moves no day (`36 hours after today` is two mentions, as in
-  Recognizers-Text). A weekday next to a fraction stays its own mention
+  moves no day (`36 hours after today` reads one filter over the whole
+  phrase). A weekday next to a fraction stays its own mention
   (`Sunday 1.5 days after today` is Sunday and 12:00 on 2026-07-15), as
-  it does next to `36 hours`. A strict upper head (`under`, `below`,
+  it does next to `36 hours`. Such a fraction bounds no range of days
+  either: `between Monday and 1.5 days after today` and `entre el lunes
+  y 1,5 días después de hoy` read Monday and 12:00 on 2026-07-15 on
+  their own, where `between Monday and 2 days after today` is the days
+  from 2026-07-13 to 2026-07-16. A strict upper head (`under`, `below`,
   `fewer than`) on such a fraction reads the window `less than` reads
   from now: `in under 1.5 days` and `under 1.5 days from now` run from
   now to 12:00 on 2026-07-15, and `under 1.5 days ago` from 12:00 on
@@ -731,9 +735,16 @@ where they choose a reading:
   days ago and 1.5 days ago` read two filters. After a length the join
   may start a sum instead, so it lists nothing: `in 2 days and 1.5 days
   from now` reads only the first phrase.
-- A length that comes to no whole second reads nothing instead of being
-  cut to whole seconds: `in 1.5 seconds`, `next 0.5 seconds`, `within
-  90.5 seconds` and `less than 1.5 seconds after today` stay free text.
+- Bounds are whole seconds, so a move by a length that comes to no whole
+  number of seconds is refused, never truncated: `1.5 seconds ago`, `in
+  2.5 seconds` and `within 1.5 seconds` read no time. A fraction of a
+  minute or an hour that comes to whole seconds still reads: `1.5 minutes
+  ago` is 23:58:30 when the reference is midnight. The length is checked
+  as a whole, so `1.01 minutes and 1.4 seconds ago` (62 seconds) is
+  23:58:58. In a query, a comparison of a refused length is refused as a
+  whole: `more than 1.5 seconds ago`, `hace menos de 1,5 segundos` and
+  `meer dan 1,5 seconde geleden` read no filter, not even a duration from
+  their first part, and keep the comparison in the free text.
 - The query also leaves fractional lengths with a shared unit in free
   text when the day has no filter of its own. For example, `week` is
   both English and Dutch, so `1,5 week na vandaag` behaves like
