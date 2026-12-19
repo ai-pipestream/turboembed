@@ -149,8 +149,14 @@ impl Grammar for DutchTimes {
             return document;
         }
         let until: crate::engine::Build = crate::lang::en::time::range::b_until_period;
+        let through: crate::engine::Build = range::b_until_including;
         let article = range::b_until_after_article;
-        let builds = [("moded_until", until), ("moded_until_de", article), ("moded_until_het", article)];
+        let builds = [
+            ("moded_until", until),
+            ("moded_until_including", through),
+            ("moded_until_de", article),
+            ("moded_until_het", article),
+        ];
         crate::lang::rebuild_rules(&QUERY_RULES, document, &builds)
     }
 
@@ -333,7 +339,7 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         "moded_from" | "moded_from_de" | "moded_from_het" | "moded_from_hour" | "opening_hours" => {
             not_amount && !matches!(before, Some("minuut" | "minuten" | "min" | "seconde" | "seconden" | "sec"))
         }
-        "moded_until" | "moded_until_de" | "moded_until_het" => before != Some("terug"),
+        "moded_until" | "moded_until_including" | "moded_until_de" | "moded_until_het" => before != Some("terug"),
         "moded_the_start" => before != Some("aan"),
         "dt_clock_date" => !(ctx.word(ctx.start) == "om" && ctx.word(ctx.end - 1) == "vandaag"),
         // A meal alone is no time: `lunch eten`.
@@ -345,12 +351,31 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
             ctx.after().is_none_or(|a| ctx.lexeme(a).kind == Kind::Punct)
         }
         // `de week van 10 april` is the week of a day, `de week 31` the
-        // week numbered.
-        "period_the_unit" => after != Some("van") && ctx.after().is_none_or(|a| ctx.lexeme(a).kind != Kind::Numeral),
+        // week numbered; when the number opens a moved date (`de week 3
+        // dagen vanaf vandaag`), `de week` still stands for this week.
+        "period_the_unit" => {
+            after != Some("van")
+                && ctx.after().is_none_or(|a| {
+                    ctx.lexeme(a).kind != Kind::Numeral
+                        || crate::lang::en::time::date::opens_moved_date(ctx, a, &DUTCH_TIMES, DT, DUR)
+                })
+        }
+        // In `het jaar van vandaag tot vrijdag` the day starts a range.
+        "period_the_unit_het" if after == Some("van") && ctx.joins_previous(ctx.end) => {
+            !ctx.joins_previous(ctx.end + 1)
+                || !DUTCH_TIMES.lexicon().lookup(ctx.word(ctx.end + 1)).iter().any(|e| e.dim == DAYWORD)
+        }
         // A year in words needs `in`: `in tweeduizend twintig`.
         "period_year_spelled" => before == Some("in"),
         _ => true,
     }
+}
+
+/// Whether lexeme `i` opens the end of a `van` range: `tot`, `t/m`, `-`, `~`.
+pub(super) fn opens_range_end(ctx: &Ctx<'_>, i: usize) -> bool {
+    ctx.joins_previous(i)
+        && (matches!(ctx.word(i), "tot" | "-" | "~" | "\u{2013}")
+            || ctx.word(i) == "t" && i + 2 < ctx.lexed.len() && ctx.word(i + 1) == "/" && ctx.word(i + 2) == "m")
 }
 
 #[cfg(test)]

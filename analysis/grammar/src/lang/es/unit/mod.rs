@@ -21,6 +21,38 @@ static RULES: OnceLock<Vec<Rule>> = OnceLock::new();
 /// Words that make a bare `k` after an amount kelvin.
 const HEAT: &[&str] = &["temperatura", "calor", "calentar", "termostato"];
 
+/// Nouns that `medio` or `media` heads in a Spanish phrase, so a half
+/// right before one is the noun's and no amount's: `5 euros y medio
+/// ambiente` is 5 euros and the environment, `80 euros y media pensión`
+/// 80 euros and half board. Written lowercase with accents folded.
+const HALF_NOUNS: &[&str] = &[
+    "ambiente",
+    "beca",
+    "camino",
+    "distancia",
+    "entrada",
+    "jornada",
+    "maraton",
+    "mundo",
+    "oriente",
+    "paga",
+    "pension",
+    "plazo",
+    "precio",
+    "punto",
+    "racion",
+    "siglo",
+    "sueldo",
+    "tarifa",
+    "tiempo",
+];
+
+/// Whether `word`, lowercase with accents folded as the Spanish lexer
+/// writes it, is a noun a half before it heads ([`HALF_NOUNS`]).
+pub(crate) fn half_heads_noun(word: &str) -> bool {
+    HALF_NOUNS.contains(&word)
+}
+
 impl Grammar for SpanishUnits {
     fn name(&self) -> &'static str {
         "es-units"
@@ -33,6 +65,9 @@ impl Grammar for SpanishUnits {
     }
     fn dims(&self) -> u16 {
         UNIT_DIMS
+    }
+    fn unit_dims_from(&self) -> u16 {
+        NUMBER_DIMS
     }
     fn numeral(&self) -> Dim {
         NUMERAL
@@ -56,6 +91,13 @@ impl Grammar for SpanishUnits {
         if output == Output::Number && kelvin_amount::<lexicon::Words>(SPANISH_UNITS.lexicon(), ctx, HEAT) {
             return false;
         }
+        // `y media` before the unit is the half of an hour: `a las 9 y
+        // media %`, `tres y media kilos`. A counted half follows its unit
+        // and agrees with it: `tres kilos y medio`.
+        let half_past = |i: usize| ctx.word(i) == "media" && i > 0 && ctx.word(i - 1) == "y";
+        if matches!(output, Output::Quantity | Output::Percent) && (ctx.start..ctx.end - 1).any(half_past) {
+            return false;
+        }
         if output != Output::Quantity {
             return SPANISH.keep(output, node, ctx);
         }
@@ -75,6 +117,14 @@ impl Grammar for SpanishUnits {
         if matches!(unit, Unit::Age(_))
             && ctx.before().is_some_and(|p| {
                 ctx.word(p) == "menos" || ctx.is_punct(p, '-') && (p == 0 || !super::counts(ctx, p - 1))
+            })
+        {
+            return false;
+        }
+        // Business days are a span of time, never an age: `2 días hábiles`.
+        if matches!(unit, Unit::Age(_))
+            && ctx.after().is_some_and(|a| {
+                matches!(ctx.word(a), "habil" | "habiles" | "laborable" | "laborables" | "laboral" | "laborales")
             })
         {
             return false;
@@ -112,7 +162,11 @@ impl Grammar for SpanishUnits {
                 angle == matches!(unit, Unit::Angle(_))
             }
             Unit::Weight(Weight::Pound) | Unit::Currency(CurrencyUnit::Generic(Generic::Pound))
-                if matches!(ctx.word(ctx.end - 1), "libra" | "libras") =>
+                if matches!(ctx.word(ctx.end - 1), "libra" | "libras")
+                    || ctx.end >= ctx.start + 3
+                        && matches!(ctx.word(ctx.end - 1), "media" | "medio")
+                        && ctx.word(ctx.end - 2) == "y"
+                        && matches!(ctx.word(ctx.end - 3), "libra" | "libras") =>
             {
                 let money = amount.is_some_and(|a| a >= crate::dec::Dec::from_i64(1_000_000))
                     || near(&["precio", "cuesta", "costo", "pago", "pagaron", "pagado", "ingresos", "beneficio"]);
@@ -128,7 +182,7 @@ fn money_token(ctx: &Ctx<'_>, at: usize) -> bool {
     SPANISH_UNITS.lexicon().lookup(ctx.word(at)).iter().any(|e| {
         e.dim == CODE
             || e.dim == RAW
-                && matches!(lexicon::WORDS[e.value as usize].unit, Unit::Currency(_))
+                && matches!(word::<lexicon::Words>(e.value).expect("a unit word entry").unit, Unit::Currency(_))
                 && e.flags & PREFIX != 0
     })
 }

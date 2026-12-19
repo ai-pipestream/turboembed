@@ -152,6 +152,34 @@ fn weeks_quarters_decades_and_holidays() {
 }
 
 #[test]
+fn a_bare_half_is_this_years_until_it_ends_and_open_after() {
+    let half = |half| DateSpec::Half { year: YearRef::Any, half, nearest: true };
+    // In July the first half has ended: this year's is the past reading
+    // and next year's the future one, as for a bare quarter.
+    assert_eq!(
+        show_choice(&dates(half(1), now("2026-07-14T12:00:00")).unwrap()),
+        ["(XXXX-01-01,XXXX-07-01,P6M) 2026-01-01 2026-07-01", "(XXXX-01-01,XXXX-07-01,P6M) 2027-01-01 2027-07-01"]
+    );
+    // A half that holds the reference or starts after it is this year's.
+    for (h, at) in [(2, "2026-07-14T12:00:00"), (2, "2026-03-02T12:00:00"), (2, "2026-12-31T23:00:00")] {
+        assert_eq!(
+            show_choice(&dates(half(h), now(at)).unwrap()),
+            ["(2026-07-01,2027-01-01,P6M) 2026-07-01 2027-01-01"],
+            "{at}"
+        );
+    }
+    for at in ["2026-01-01T00:00:00", "2026-06-30T23:00:00"] {
+        assert_eq!(
+            show_choice(&dates(half(1), now(at)).unwrap()),
+            ["(2026-01-01,2026-07-01,P6M) 2026-01-01 2026-07-01"],
+            "{at}"
+        );
+    }
+    // The first day after the first half ends opens the year.
+    assert_eq!(show_choice(&dates(half(1), now("2026-07-01T00:00:00")).unwrap()).len(), 2);
+}
+
+#[test]
 fn dates_times_and_both() {
     let r = point(Point { date: day(1), time: clock(8, 0, Shown::Minute, Meridiem::Am), ..Point::default() });
     assert_eq!((r.kind, r.grain), (TimeKind::DateTime, TimeGrain::Minute));
@@ -273,8 +301,12 @@ fn extreme_dates_and_invalid_inputs_do_not_overflow_or_invert() {
     let max_now = DateTime::midnight(Date::MAX);
     assert!(dates(DateSpec::Quarter { year: YearRef::Any, quarter: 0 }, now("2019-11-07T00:00:00")).is_none());
     assert!(dates(DateSpec::Quarter { year: YearRef::Any, quarter: 5 }, now("2019-11-07T00:00:00")).is_none());
-    assert!(dates(DateSpec::Half { year: YearRef::Any, half: 0 }, now("2019-11-07T00:00:00")).is_none());
-    assert!(dates(DateSpec::Half { year: YearRef::Any, half: 3 }, now("2019-11-07T00:00:00")).is_none());
+    assert!(
+        dates(DateSpec::Half { year: YearRef::Any, half: 0, nearest: false }, now("2019-11-07T00:00:00")).is_none()
+    );
+    assert!(
+        dates(DateSpec::Half { year: YearRef::Any, half: 3, nearest: false }, now("2019-11-07T00:00:00")).is_none()
+    );
     assert!(dates(DateSpec::Rel { grain: TimeGrain::Decade, n: i16::MAX }, max_now).is_none());
     assert!(dates(DateSpec::Rel { grain: TimeGrain::Decade, n: i16::MIN }, min_now).is_none());
     assert!(dates(DateSpec::Rel { grain: TimeGrain::Month, n: -1 }, min_now).is_none());
@@ -413,4 +445,64 @@ fn an_iso_weekday_outside_its_week_does_not_resolve() {
     for (week, weekday) in [(29, 0), (29, 8), (0, 2), (54, 2)] {
         assert!(at(week, weekday).is_none(), "week {week}, weekday {weekday}");
     }
+}
+
+#[test]
+fn a_fraction_of_days_counts_from_midnight_of_the_day() {
+    let n = now("2016-11-07T09:30:00");
+    let days = Duration::of(Unit::Day, 1500);
+    let moved =
+        TimeValue::Point { point: Point { shift: days, ..Point::date(day(0)) }, modifier: Modifier::NONE, clip: false };
+    let r = resolve(&moved, n).unwrap();
+    assert_eq!((r.kind, r.grain), (TimeKind::DateTime, TimeGrain::Hour));
+    assert_eq!(show(&r), ["2016-11-08T12:00:00 2016-11-08 12:00:00"]);
+    let next = TimeValue::range(Range::Next { length: days, align: TimeGrain::Day });
+    assert_eq!(
+        show(&resolve(&next, n).unwrap()),
+        ["(2016-11-08T00:00:00,2016-11-09T12:00:00,P1.5D) 2016-11-08 00:00:00..2016-11-09 12:00:00"]
+    );
+    let last = TimeValue::range(Range::Next { length: days.negated(), align: TimeGrain::Day });
+    assert_eq!(
+        show(&resolve(&last, n).unwrap()),
+        ["(2016-11-05T12:00:00,2016-11-07T00:00:00,P1.5D) 2016-11-05 12:00:00..2016-11-07 00:00:00"]
+    );
+    let within = TimeValue::range(Range::Within { length: days });
+    assert_eq!(
+        show(&resolve(&within, n).unwrap()),
+        ["(2016-11-07T00:00:00,2016-11-08T12:00:00,P1.5D) 2016-11-07 00:00:00..2016-11-08 12:00:00"]
+    );
+    // A fraction of a month has no exact length: refused, not rounded.
+    let months = Duration::of(Unit::Month, 1500);
+    let moved = TimeValue::Point {
+        point: Point { shift: months, ..Point::date(day(0)) },
+        modifier: Modifier::NONE,
+        clip: false,
+    };
+    assert!(resolve(&moved, n).is_none());
+    assert!(resolve(&TimeValue::range(Range::Next { length: months, align: TimeGrain::Month }), n).is_none());
+    assert!(resolve(&TimeValue::range(Range::Within { length: months }), n).is_none());
+}
+
+#[test]
+fn a_shift_to_no_whole_second_is_refused() {
+    let n = now("2016-11-07T00:00:00");
+    let from_now = |length| TimeValue::Point {
+        point: Point { time: TimeOfDay::Now, shift: length, ..Point::default() },
+        modifier: Modifier::NONE,
+        clip: false,
+    };
+    assert!(resolve(&from_now(Duration::of(Unit::Second, -1500)), n).is_none());
+    assert!(resolve(&from_now(Duration::of(Unit::Minute, 1001)), n).is_none());
+    assert!(resolve(&TimeValue::range(Range::Within { length: Duration::of(Unit::Second, 1500) }), n).is_none());
+    // A fraction of a minute that comes to whole seconds still moves exactly.
+    assert_eq!(
+        show(&resolve(&from_now(Duration::of(Unit::Minute, -1500)), n).unwrap()),
+        ["2016-11-06T23:58:30 2016-11-06 23:58:30"]
+    );
+    // The clock parts are summed before the check: 1.01 minutes and 1.4
+    // seconds is 62 seconds, though neither part is whole on its own.
+    let minutes = Duration::of(Unit::Minute, -1010);
+    let whole = minutes.plus(&Duration::of(Unit::Second, -1400)).unwrap();
+    assert_eq!(show(&resolve(&from_now(whole), n).unwrap()), ["2016-11-06T23:58:58 2016-11-06 23:58:58"]);
+    assert!(resolve(&from_now(minutes.plus(&Duration::of(Unit::Second, -1500)).unwrap()), n).is_none());
 }

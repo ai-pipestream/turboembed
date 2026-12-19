@@ -32,17 +32,34 @@ fn failure(served: &Served, call: &'static str, code: i32, field: u32, message: 
     LoadError { model: served.name.clone(), call, failure: Failure::new(code, field, message), fields: &[] }
 }
 
-fn check_precision(served: &Served, kind: PackageKind, call: &'static str) -> Result<Precision, LoadError> {
+fn check_precision(
+    served: &Served,
+    kind: PackageKind,
+    call: &'static str,
+    has_core: bool,
+) -> Result<Precision, LoadError> {
     match served.config.precision {
         turbo::TURBO_PRECISION_MODEL => Ok(Precision::Model),
         turbo::TURBO_PRECISION_EXACT => Ok(Precision::Exact),
+        turbo::TURBO_PRECISION_FASTEST if has_core => Ok(Precision::Fastest),
+        turbo::TURBO_PRECISION_FASTEST => Err(failure(
+            served,
+            call,
+            TURBO_E_UNSUPPORTED_OPTION,
+            3,
+            format!(
+                "precision PRECISION_FASTEST: {} packages without encoder-bundle run on the CPU encoder at \
+                 PRECISION_MODEL or PRECISION_EXACT",
+                kind.label()
+            ),
+        )),
         other => Err(failure(
             served,
             call,
             TURBO_E_UNSUPPORTED_OPTION,
-            0,
+            3,
             format!(
-                "precision {}: {} packages run at PRECISION_MODEL or PRECISION_EXACT",
+                "precision {}: {} packages run at PRECISION_MODEL, PRECISION_EXACT, or PRECISION_FASTEST",
                 crate::api::names::precision(other),
                 kind.label()
             ),
@@ -163,6 +180,20 @@ fn load_on_device(
         fields: &[],
     })?;
     let backend = crate::api::field(&info.backend);
+    if t.precision == Precision::Fastest && backend != "cuda" {
+        return Err(failure(
+            served,
+            t.call,
+            TURBO_E_UNSUPPORTED_OPTION,
+            3,
+            format!(
+                "device {asked} ({backend}): precision PRECISION_FASTEST: {} packages run at PRECISION_FASTEST \
+                 on cuda alone; {backend} has no F16 DeBERTa-v2 encoder enabled (use PRECISION_MODEL or \
+                 PRECISION_EXACT)",
+                t.kind.label()
+            ),
+        ));
+    }
     let loaded = if t.has_core {
         let options = EncoderOptions {
             device: turbo_analysis_embed::Device::Index(index),
@@ -262,27 +293,22 @@ pub(super) fn load(state: &State, served: &Arc<Served>) -> Result<bool, LoadErro
         PackageKind::Gliner2 => "gliner2_load",
         PackageKind::Glirel => "glirel_load",
     };
-    // A startup load (`served.load_user` is None) checks the server's start
-    // user (`--catalog-user`, else `$USER`), recording missing acceptable
-    // terms for it under `--accept-terms` (the start only, not a config
-    // reload); an accept-first GLiREL package
-    // needs `--catalog-dir` even then. `LoadBundle` checks the request's
-    // `user` (field 12) and never records.
-    if matches!(kind, PackageKind::Glirel) {
-        let (user, field, accept_terms) = match &served.load_user {
-            Some(u) => (u.as_str(), 12, false),
-            None => (state.startup_catalog_user().unwrap_or(""), 0, state.startup_accept_terms()),
-        };
-        crate::catalog::check_glirel(state.catalog.as_ref(), &served.config.bundle, user, field, accept_terms)
-            .map_err(|f| LoadError { model: served.name.clone(), call, failure: f, fields: &[] })?;
+    // A load the server makes itself (`served.load_user` is None) checks
+    // the package's licences for the server's start user (`--catalog-user`,
+    // else `$USER`), recording or admitting missing terms under
+    // `--accept-terms` (the start only, not a config reload). `LoadBundle`
+    // checks the request's `user` and `accept_licences` ahead of the load.
+    if served.load_user.is_none() {
+        let yes = crate::catalog::Yes::start(state.startup_catalog_user().unwrap_or(""), state.startup_accept_terms());
+        crate::catalog::check_load(&state.licence_store(), &served.config.bundle, &yes).map_err(|r| LoadError {
+            model: served.name.clone(),
+            call,
+            failure: r.failure,
+            fields: &[],
+        })?;
     }
-    let target = Target {
-        path,
-        kind,
-        call,
-        has_core: path.join(CORE_BUNDLE_SUBDIR).exists() || path.join(ENCODER_SEAL_FILE).is_file(),
-        precision: check_precision(served, kind, call)?,
-    };
+    let has_core = path.join(CORE_BUNDLE_SUBDIR).exists() || path.join(ENCODER_SEAL_FILE).is_file();
+    let target = Target { path, kind, call, has_core, precision: check_precision(served, kind, call, has_core)? };
     check_max_batch(served, &target)?;
     let rt = state.runtime().map_err(|f| LoadError {
         model: served.name.clone(),

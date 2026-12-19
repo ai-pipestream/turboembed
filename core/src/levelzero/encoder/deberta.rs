@@ -12,7 +12,8 @@
 //! the bucket of every distance its rows can span, made when it is made.
 //! The lookup and attention are deberta_embed and deberta_attention in
 //! encoder.cl; the linear layers, the LayerNorms after them and the
-//! pooling are the BERT encoder's, in F32: FASTEST is refused.
+//! pooling are the BERT encoder's, in F32 or at FASTEST with F16 XMX
+//! linear layers and F32 sums, LayerNorms, softmax and relative rows.
 
 use std::ffi::c_void;
 
@@ -24,9 +25,8 @@ use crate::backend::{
     TURBO_FAMILY_DEBERTA_V2, turbo_backend_model,
 };
 use crate::deberta::{Config, bucket};
-use crate::levelzero::gpu::{Arg, Context, Kernel, LOG_DEBUG, Res, fail, fail_field};
-use crate::status::{INVALID_ARGUMENT, INVALID_STRUCT_SIZE, UNSUPPORTED_OPTION};
-use crate::{TURBO_DTYPE_F32, TURBO_PRECISION_FASTEST};
+use crate::levelzero::gpu::{Arg, Context, Kernel, LOG_DEBUG, Res, fail};
+use crate::status::{INVALID_ARGUMENT, INVALID_STRUCT_SIZE};
 
 /// The tensors before the first layer's, by family.
 pub(super) fn layer_base(d: &turbo_backend_model) -> u32 {
@@ -58,29 +58,6 @@ pub(super) unsafe fn check_load(d: *const turbo_backend_model) -> Res<()> {
         ));
     }
     Config::of_backend(d).check().map_err(|e| fail(INVALID_ARGUMENT, e.message))
-}
-
-/// A session at `precision` on a DeBERTa-v2 model whose weights are stored
-/// in `dtype`: EXACT runs in F32, and MODEL too for F32 weights (the
-/// session refuses MODEL for F16 or BF16 ones); FASTEST is refused, never
-/// run in F32 in its place, naming only the precisions that run the model.
-pub(super) fn check_precision(precision: u32, dtype: u32) -> Res<()> {
-    if precision != TURBO_PRECISION_FASTEST {
-        return Ok(());
-    }
-    let ask = if dtype == TURBO_DTYPE_F32 {
-        "MODEL or EXACT".to_owned()
-    } else {
-        format!("EXACT, as MODEL refuses weights stored in {}", dtype_name(dtype))
-    };
-    Err(fail_field(
-        UNSUPPORTED_OPTION,
-        3,
-        format!(
-            "precision: FASTEST on FAMILY_DEBERTA_V2: the levelzero backend runs a DeBERTa-v2 encoder in F32 \
-             alone; ask for {ask}"
-        ),
-    ))
 }
 
 /// Queries a tiled attention group takes for a head width, and keys a
@@ -138,7 +115,13 @@ pub fn tiled_rows(
 /// is built, its local memory fits the device, every group's relative rows
 /// fit its local rows at sessions of max_seq tokens, and a test has not
 /// forced the general kernel.
-pub(super) fn tiled(c: &Context, d: &turbo_backend_model, max_seq: u32, head_dim: u32) -> Res<Option<(Kernel, u32)>> {
+pub(super) fn tiled(
+    c: &Context,
+    d: &turbo_backend_model,
+    max_seq: u32,
+    head_dim: u32,
+    xmx: bool,
+) -> Res<Option<(Kernel, u32)>> {
     #[cfg(feature = "internals")]
     if GENERAL.load(std::sync::atomic::Ordering::Relaxed) {
         return Ok(None);
@@ -154,7 +137,8 @@ pub(super) fn tiled(c: &Context, d: &turbo_backend_model, max_seq: u32, head_dim
             "rows of {max_seq} tokens reach {reach} relative rows, the tiled kernel stages {room}"
         ));
     }
-    let k = c.kernel(&format!("deberta_attention_{head_dim}"), [queries, 1, 1])?;
+    let suffix = if xmx { "_half" } else { "" };
+    let k = c.kernel(&format!("deberta_attention_{head_dim}{suffix}"), [queries, 1, 1])?;
     let local = k.local_bytes()?;
     if local > c.max_local {
         return general(format!(

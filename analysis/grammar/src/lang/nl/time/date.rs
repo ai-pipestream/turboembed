@@ -19,8 +19,8 @@ use super::super::rules::{STE, suffix_fits};
 use super::super::{INT, ORD};
 use super::lexicon::{self, HOLIDAYS};
 use super::{
-    ABBR, DATE, DAYWORD, DIG, DOM, HOL, HOLIDAY, MD, MDAY, MONTH, MONTHD, PERIOD, QTR, RELW, SEASON, SEP, SHORT, UNIT,
-    WD, WEEKDAY, YEAR,
+    ABBR, DATE, DAYWORD, DIG, DOM, DT, DUR, HOL, HOLIDAY, MD, MDAY, MONTH, MONTHD, PERIOD, QTR, RELW, SEASON, SEP,
+    SHORT, UNIT, WD, WEEKDAY, YEAR,
 };
 
 /// `'18`, `'90`: two digits after an apostrophe.
@@ -165,6 +165,31 @@ fn b_decade(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::b_decade(&v[v.len() - 1..], c)
 }
 
+/// `de week van morgen` contains tomorrow. Before
+/// `tot` or `t/m` the `van` opens a range (`de week van vandaag tot vrijdag`).
+fn b_unit_van_dag(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if c.after().is_some_and(|a| super::opens_range_end(c, a)) {
+        return None;
+    }
+    en::b_period_of_day(v, c)
+}
+
+/// `het decennium 90`, `decennium van 1990`: the decade those digits
+/// name. Two digits other than `00` that a time unit follows count it
+/// instead: `een decennium van 10 jaar`.
+fn b_decennium_digits(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let year = v.last()?;
+    let counts = dig_len(year) == 2 && term(year).0 != 0 && counts_unit(c);
+    (!counts).then(|| en::b_decade(&[*year], c))?
+}
+
+/// Whether a time unit (`jaar`, `jaren`, `dagen`) directly follows the span.
+fn counts_unit(c: &Ctx<'_>) -> bool {
+    c.after().is_some_and(|a| {
+        c.joins_previous(a) && super::DUTCH_TIMES.lexicon().lookup(c.word(a)).iter().any(|e| e.dim == UNIT)
+    })
+}
+
 /// `het decennium van de jaren 90`: the noun before a decade named
 /// another way; any other period after it is refused.
 fn b_decennium_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
@@ -220,8 +245,38 @@ fn b_nth_quarter_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::b_nth_quarter_of(v, c)
 }
 
+/// Whether the word before `jaar tot op heden` picks another year:
+/// `vorig jaar tot op heden` names last year, never the reference year
+/// up to today.
+fn other_year_before(c: &Ctx<'_>) -> bool {
+    c.before().filter(|&p| c.joins_previous(p + 1)).is_some_and(|p| {
+        matches!(
+            c.word(p),
+            "volgende"
+                | "volgend"
+                | "eropvolgende"
+                | "komende"
+                | "komend"
+                | "aankomende"
+                | "aankomend"
+                | "aanstaande"
+                | "vorige"
+                | "vorig"
+                | "laatste"
+                | "voorgaande"
+                | "afgelopen"
+        )
+    })
+}
+
 const fn rr(name: &'static str, dim: crate::engine::Dim, items: &'static [Item], build: crate::engine::Build) -> Rule {
     r(name, dim, 0, items, build)
+}
+
+/// `week 3`: that week of the year, unless the number opens a moved date
+/// (`de week 3 dagen vanaf vandaag`).
+fn b_week_number(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    en::week_number(v, c, &super::DUTCH_TIMES, DT, DUR)
 }
 
 pub(super) static RULES: &[Rule] = &[
@@ -372,7 +427,7 @@ pub(super) static RULES: &[Rule] = &[
     rr("period_same_het", PERIOD, &[word("hetzelfde"), node(UNIT)], en::b_undefined),
     rr("period_that", PERIOD, &[word("dat"), node(UNIT)], en::b_undefined),
     rr("period_that_die", PERIOD, &[word("die"), node(UNIT)], en::b_undefined),
-    rr("period_week_n", PERIOD, &[word("week"), node(DIG)], en::b_week_n),
+    rr("period_week_n", PERIOD, &[word("week"), node(DIG)], b_week_number),
     rr("period_week_n_of", PERIOD, &[word("week"), node(DIG), word("van"), node(PERIOD)], en::b_week_n),
     rr("period_decade", PERIOD, &[word("jaren"), node(DIG)], b_decade),
     rr("period_decade_de", PERIOD, &[word("de"), word("jaren"), node(DIG)], b_decade),
@@ -380,8 +435,13 @@ pub(super) static RULES: &[Rule] = &[
     rr("period_decade_apos_de", PERIOD, &[word("de"), word("jaren"), word("'"), glued(DIG)], b_decade),
     rr("period_decade_spelled", PERIOD, &[word("jaren"), node(INT)], b_decade_spelled),
     rr("period_decade_spelled_de", PERIOD, &[word("de"), word("jaren"), node(INT)], b_decade_spelled),
-    rr("period_decennium", PERIOD, &[word("decennium"), opt_word("van"), node(DIG)], b_decade),
-    rr("period_decennium_het", PERIOD, &[word("het"), word("decennium"), opt_word("van"), node(DIG)], b_decade),
+    rr("period_decennium", PERIOD, &[word("decennium"), opt_word("van"), node(DIG)], b_decennium_digits),
+    rr(
+        "period_decennium_het",
+        PERIOD,
+        &[word("het"), word("decennium"), opt_word("van"), node(DIG)],
+        b_decennium_digits,
+    ),
     rr("period_decennium_of", PERIOD, &[word("decennium"), word("van"), node(PERIOD)], b_decennium_of),
     rr("period_decennium_of_het", PERIOD, &[word("het"), word("decennium"), word("van"), node(PERIOD)], b_decennium_of),
     rr("period_nth_week", PERIOD, &[node(ORD), word("week"), word("van"), node(PERIOD)], en::b_nth_week),
@@ -407,6 +467,8 @@ pub(super) static RULES: &[Rule] = &[
         &[word("de"), word("laatste"), word("week"), word("van"), node(MONTHD)],
         en::b_last_week,
     ),
+    rr("period_the_unit_van_dag", PERIOD, &[word("de"), node(UNIT), word("van"), node(DATE)], b_unit_van_dag),
+    rr("period_het_unit_van_dag", PERIOD, &[word("het"), node(UNIT), word("van"), node(DATE)], b_unit_van_dag),
     rr("period_week_of", PERIOD, &[word("de"), word("week"), word("van"), node(DATE)], en::b_week_of),
     rr(
         "period_week_beginning",
@@ -456,7 +518,7 @@ pub(super) static RULES: &[Rule] = &[
     rr("period_rel_season", PERIOD, &[node(RELW), node(SEASON)], en::b_rel_season),
     rr("period_season_year", PERIOD, &[node(SEASON), opt_word("van"), node(YEAR)], en::b_season_year),
     rr("period_year_to_date", PERIOD, &[word("jaar"), word("tot"), word("op"), word("heden")], |_, c| {
-        emit_date(c, DateSpec::YearToDate)
+        (!other_year_before(c)).then(|| emit_date(c, DateSpec::YearToDate))?
     }),
     rr("period_workweek", PERIOD, &[node(RELW), word("werkweek")], en::b_workweek),
     rr("period_rest_of_week", PERIOD, &[word("rest"), word("van"), word("de"), word("week")], |_, c| {

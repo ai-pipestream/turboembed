@@ -1,9 +1,10 @@
 //! A fraction of a length whose unit one language shares with another
 //! (`week` is English and Dutch) moving a day no grammar reads (`1,5 week
-//! na vandaag`) is refused as a whole, as `1.5 weeks after today` and
-//! `1,5 weken na vandaag` are: the length is not read apart from the day
-//! it moves. A length moving a word that is no day, a whole length, and a
-//! comparison the grammar reads exactly are unchanged.
+//! na vandaag` in the English profile) is refused as a whole: the length
+//! is not read apart from the day it moves. A grammar that reads the day
+//! moves it by the length's exact hours, as `1.5 weeks after today` is
+//! 12:00 on 2026-07-24. A length moving a word that is no day, a whole
+//! length, and a comparison the grammar reads exactly are unchanged.
 
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
@@ -40,29 +41,41 @@ fn rows(analyzer: &OnePassQueryAnalyzer, query: &str) -> (Vec<Row>, String) {
 
 const LANGUAGES: [&str; 3] = ["en", "es", "nl"];
 
-/// Each query has no filter in any profile, and its free text keeps the
-/// length and the day it moves.
+/// Each query has no filter in a profile with no grammar for its day, and
+/// its free text keeps the length and the day it moves. The Dutch profile
+/// reads the Dutch days and every profile reads `today`: there a day or
+/// week fraction moves the day by its exact hours, to the hour it lands
+/// on, and a month fraction still reads nothing.
 #[test]
 fn a_shared_unit_length_moving_an_unread_day_is_refused() {
     let mut failures = Vec::new();
     for language in LANGUAGES {
         let analyzer = analyzer(language);
-        for (query, length, day) in [
-            ("1,5 week na vandaag", "1,5", "vandaag"),
-            ("1,5 WEEK NA VANDAAG", "1,5", "VANDAAG"),
-            ("1,5 week  na vandaag", "1,5", "vandaag"),
-            ("1.5 week na vandaag", "1.5", "vandaag"),
-            ("1,5 week voor vandaag", "1,5", "vandaag"),
-            ("1,5 week na morgen", "1,5", "morgen"),
-            ("1,5 week vanaf vandaag", "1,5", "vandaag"),
-            ("1,5 weken na vandaag", "1,5", "vandaag"),
-            ("1,5 maand na vandaag", "1,5", "vandaag"),
-            ("1,5 dag na vandaag", "1,5", "vandaag"),
-            ("1.5 weeks after today", "1.5", "today"),
+        for (query, length, day, moved) in [
+            ("1,5 week na vandaag", "1,5", "vandaag", Some("2026-07-24T12:00")),
+            ("1,5 WEEK NA VANDAAG", "1,5", "VANDAAG", Some("2026-07-24T12:00")),
+            ("1,5 week  na vandaag", "1,5", "vandaag", Some("2026-07-24T12:00")),
+            ("1,5 week\nna vandaag", "1,5", "vandaag", Some("2026-07-24T12:00")),
+            ("1.5 week na vandaag", "1.5", "vandaag", Some("2026-07-24T12:00")),
+            ("1,5 week voor vandaag", "1,5", "vandaag", Some("2026-07-03T12:00")),
+            ("1,5 week na morgen", "1,5", "morgen", Some("2026-07-25T12:00")),
+            ("1,5 week vanaf vandaag", "1,5", "vandaag", Some("2026-07-24T12:00")),
+            ("1,5 weken na vandaag", "1,5", "vandaag", Some("2026-07-24T12:00")),
+            ("1,5 maand na vandaag", "1,5", "vandaag", None),
+            ("1,5 dag na vandaag", "1,5", "vandaag", Some("2026-07-15T12:00")),
+            ("1.5 weeks after today", "1.5", "today", Some("2026-07-24T12:00")),
         ] {
             let (got, free) = rows(&analyzer, query);
-            if !got.is_empty() || !free.contains(length) || !free.contains(day) {
-                failures.push(format!("{language} {query:?}: got {got:?}, free {free:?}; want no filter"));
+            let moved = moved.filter(|_| language == "nl" || day == "today");
+            let ok = match moved {
+                Some(at) => {
+                    let hour = (query.to_owned(), QueryComparisonOp::Range, Some(local(at)), Some(local(at) + 3600));
+                    got == [hour] && free.is_empty()
+                }
+                None => got.is_empty() && free.contains(length) && free.contains(day),
+            };
+            if !ok {
+                failures.push(format!("{language} {query:?}: got {got:?}, free {free:?}; want {moved:?}"));
             }
         }
     }
@@ -89,9 +102,8 @@ fn a_comparison_before_the_length_is_read_whole_or_refused_whole() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// A length alone, one moving a word that is no day, one on the line
-/// before its relation in a profile with no Dutch grammar, and a whole
-/// length read as before.
+/// A length alone, one moving a word that is no day, and a whole length
+/// read as before.
 #[test]
 fn a_length_moving_no_unread_day_is_unchanged() {
     let mut failures = Vec::new();
@@ -101,7 +113,6 @@ fn a_length_moving_no_unread_day_is_unchanged() {
             ("1,5 week", vec![("1,5 week", None, None)]),
             ("1.5 weeks after the meeting", vec![("1.5 weeks", None, None)]),
             ("1,5 week na de vergadering", vec![("1,5 week", None, None)]),
-            ("1,5 week\nna vandaag", vec![("1,5 week", None, None)]),
         ] {
             let (got, _) = rows(&analyzer, query);
             let got = got.iter().map(|(s, _, a, b)| (s.as_str(), *a, *b)).collect::<Vec<_>>();
@@ -174,7 +185,7 @@ fn inline_separators_keep_the_day_with_its_length() {
         check_surfaces(
             language,
             &[
-                ("1,5 week\u{a0}na vandaag", &[]),
+                ("1,5 week\u{a0}na vandaag", if language == "nl" { &["1,5 week\u{a0}na vandaag"] } else { &[] }),
                 ("1.5 weeks, after vandaag", &[]),
                 ("1.5 weeks - after vandaag", &[]),
                 ("1.5 weeks \u{2013} after vandaag", &[]),
@@ -211,16 +222,25 @@ fn a_decimal_with_only_zeroes_after_the_mark_is_whole() {
 
 #[test]
 fn a_clock_keeps_its_filter_without_a_quantity_for_the_length() {
-    for language in LANGUAGES {
+    for language in ["en", "es"] {
         check_surfaces(language, &[("1,5 week na vandaag 3pm", &["3pm"]), ("1,5 weken na vandaag 3pm", &["3pm"])]);
     }
+    // The Dutch profile reads the day, so the length moves it.
+    check_surfaces(
+        "nl",
+        &[
+            ("1,5 week na vandaag 3pm", &["1,5 week na vandaag", "3pm"]),
+            ("1,5 weken na vandaag 3pm", &["1,5 weken na vandaag", "3pm"]),
+        ],
+    );
 }
 
 #[test]
 fn the_day_in_a_new_sentence_keeps_the_prior_duration() {
     for language in ["en", "es", "nl"] {
         let analyzer = analyzer(language);
-        for separator in [". ", "! ", "? ", "\n", "\u{2029}"] {
+        // One line break joins as a space does (`moved_day_line_break`).
+        for separator in [". ", "! ", "? ", "\n\n", "\u{2029}"] {
             let query = format!("We liggen 1,5 week voor{separator}Morgen beginnen we.");
             let plan = analyzer.analyze(&query).unwrap();
             let duration = plan.filters.first().unwrap_or_else(|| panic!("{language} {query:?}"));
@@ -247,13 +267,19 @@ fn grouping_in_the_integer_part_keeps_the_fraction() {
     check_surfaces(
         "en",
         &[
-            ("1,000.5 days after today", &[]),
-            ("1000.5 days after today", &[]),
+            ("1,000.5 days after today", &["1,000.5 days after today"]),
+            ("1000.5 days after today", &["1000.5 days after today"]),
             ("1,000.0 week na vandaag", &["1,000.0 week"]),
             ("1,0 week na vandaag", &["1,0 week"]),
         ],
     );
-    check_surfaces("nl", &[("1.000,5 week na vandaag", &[]), ("1000,5 week na vandaag", &[])]);
+    check_surfaces(
+        "nl",
+        &[
+            ("1.000,5 week na vandaag", &["1.000,5 week na vandaag"]),
+            ("1000,5 week na vandaag", &["1000,5 week na vandaag"]),
+        ],
+    );
 }
 
 #[test]
@@ -430,9 +456,9 @@ fn halves_of_a_two_week_unit_are_whole_weeks() {
 }
 
 /// An amount whose double is no whole number is a fraction of a week
-/// (`1.25 fortnights` is two and a half weeks), which moves no day:
-/// `1.25 fortnights after today` has no filter, and neither has the
-/// length before a day no grammar reads.
+/// (`1.25 fortnights` is two and a half weeks): before a day no grammar
+/// reads the length has no filter, and `1.25 fortnights after today`
+/// moves today by its exact hours, as `1.5 weeks after today` does.
 #[test]
 fn other_fractions_of_a_two_week_unit_are_still_refused() {
     for language in LANGUAGES {
@@ -455,6 +481,96 @@ fn other_fractions_of_a_two_week_unit_are_still_refused() {
         );
     }
     for language in ["en", "es"] {
-        check_surfaces(language, &[("1.25 fortnights after today", &[]), ("1,25 quincenas después de hoy", &[])]);
+        check_surfaces(
+            language,
+            &[
+                ("1.25 fortnights after today", &["1.25 fortnights after today"]),
+                ("1,25 quincenas después de hoy", &["1,25 quincenas después de hoy"]),
+            ],
+        );
+    }
+}
+
+/// The half after a unit adds to the whole count before it, in every
+/// spelling: `1/4 fortnights and a half` is three quarters of a
+/// fortnight, as `1.5 weeks` is, and no whole number of weeks, while
+/// `1/2 fortnights and a half` is two weeks. A slash or vulgar count
+/// starts at its numerator or symbol, so a refused span holds the
+/// whole amount and a date read from it alone.
+#[test]
+fn a_halved_slash_or_vulgar_count_reads_its_true_total() {
+    for language in LANGUAGES {
+        check_surfaces(
+            language,
+            &[
+                ("1/4 fortnights and a half na vandaag", &[]),
+                ("1/3 fortnights and a half na vandaag", &[]),
+                ("2/3 fortnights and a half na vandaag", &[]),
+                ("1 1/3 fortnights and a half na vandaag", &[]),
+                ("1 1/4 fortnights and a half na vandaag", &[]),
+                ("¼ fortnights and a half na vandaag", &[]),
+                ("¾ fortnights and a half na vandaag", &[]),
+                ("1¼ fortnights and a half na vandaag", &[]),
+                ("1 ¼ fortnights and a half na vandaag", &[]),
+                ("1/4 quincenas y media na vandaag", &[]),
+                ("1/4 months and a half na vandaag", &[]),
+            ],
+        );
+    }
+    let kept = [
+        "1/2 fortnights and a half",
+        "2/4 fortnights and a half",
+        "3/2 fortnights and a half",
+        "½ fortnights and a half",
+        "1½ fortnights and a half",
+        "1 ½ fortnights and a half",
+        "1 1/2 fortnights and a half",
+    ];
+    for language in ["en", "es"] {
+        let cases = kept.map(|s| (format!("{s} na vandaag"), s));
+        let both = cases.iter().map(|(q, s)| (q.as_str(), std::slice::from_ref(s))).collect::<Vec<_>>();
+        check_surfaces(language, &both);
+    }
+    check_surfaces(
+        "nl",
+        &[
+            ("1/2 fortnights and a half na vandaag", &["1/2 fortnights and a half", "na vandaag"]),
+            ("½ fortnights and a half na vandaag", &["½ fortnights and a half", "na vandaag"]),
+            ("1 1/2 fortnights and a half na vandaag", &["1 1/2 fortnights and a half", "na vandaag"]),
+        ],
+    );
+    for language in ["en", "es"] {
+        check_surfaces(
+            language,
+            &[
+                ("1/3 fortnights and a half after today", &[]),
+                ("1/3 months and a half after today", &[]),
+                ("1 1/3 fortnights and a half after today", &[]),
+                ("1/4 months and a half after today", &[]),
+            ],
+        );
+    }
+}
+
+/// A halved fortnight count moves a readable day as its twin in weeks
+/// does: `1/2 fortnights and a half after today` as `2 weeks after
+/// today`, and `1/4 fortnights and a half after today` by the exact
+/// hours of `1.5 weeks after today`.
+#[test]
+fn a_halved_fortnight_count_moves_a_day_as_its_week_twin() {
+    for language in LANGUAGES {
+        let analyzer = analyzer(language);
+        for (query, twin) in [
+            ("1/2 fortnights and a half after today", "2 weeks after today"),
+            ("1/4 fortnights and a half after today", "1.5 weeks after today"),
+        ] {
+            let (got, got_free) = rows(&analyzer, query);
+            let (want, _) = rows(&analyzer, twin);
+            let bounds = |rows: &[Row]| rows.iter().map(|r| (r.1, r.2, r.3)).collect::<Vec<_>>();
+            assert_eq!(bounds(&got), bounds(&want), "{language} {query:?} vs {twin:?}: {got:?}");
+            assert_eq!(got.len(), 1, "{language} {query:?}: {got:?}");
+            assert_eq!(got[0].0, query, "{language} {query:?}");
+            assert!(got_free.is_empty(), "{language} {query:?}: free {got_free:?}");
+        }
     }
 }

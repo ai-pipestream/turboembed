@@ -1,8 +1,7 @@
 //! Model-free script evidence and query lexical helpers.
 
-use turbo_analysis::{Annotator, Bound, Error, ModelRef, Refs, View};
-use turbo_analysis_layers::{Language, LanguageSpans, Money, Numbers, Ordinals, Quantities, Sentences, Tokens};
-use turbo_grammar::{GRAMMAR, GrammarAnnotator};
+use turbo_analysis::{Annotator, Error, ModelRef, Refs, View};
+use turbo_analysis_layers::{Language, LanguageSpans, Sentences, Tokens};
 use turbo_langspan::{NgramDetector, ScriptDetector};
 
 /// Script-only evidence until the trained language head in #1525 is available.
@@ -178,9 +177,9 @@ pub(crate) fn is_es_time_trigger(tok: &str, sole_english: bool) -> bool {
                 | "primavera" | "proxima" | "proximas" | "proximo" | "proximos" | "próxima" | "próximas" | "próximo" | "próximos"
                 | "quincena" | "quincenal" | "quincenales" | "quincenalmente" | "quincenas" | "sab" | "sabado" | "sabados" | "seg"
                 | "segundo" | "segundos" | "segs" | "semana" | "semanal" | "semanales" | "semanalmente" | "semanas" | "semestral"
-                | "semestrales" | "semestralmente" | "semestre" | "semestres"
+                | "semestrales" | "semestralmente" | "semestre" | "semestres" | "siglo" | "siglos"
                 | "siguiente" | "siguientes" | "sábado" | "sábados" | "tarde" | "tardes" | "trimestral" | "trimestrales" | "trimestralmente"
-                | "trimestre" | "trimestres" | "ultima" | "ultimas" | "ultimo" | "ultimos" | "verano" | "vie" | "viernes" | "última"
+                | "trimestre" | "trimestres" | "ultima" | "ultimas" | "ultimo" | "ultimos" | "verano" | "vie" | "viene" | "viernes" | "última"
                 | "últimas" | "último" | "últimos"
         ) || is_es_month(l, sole_english) || (!sole_english && matches!(l, "hr" | "hrs" | "hs" | "min" | "mins"))
     })
@@ -254,7 +253,7 @@ pub(crate) fn is_time_modifier(lower: &str) -> bool {
             | "empezando" | "end" | "entre" | "eod" | "fin" | "final" | "finales" | "fines" | "from" | "greater"
             | "hace" | "hasta" | "hence" | "inicio" | "inicios" | "late" | "later" | "mediados"
             | "mid" | "middle" | "past" | "principios" | "prior" | "pronto" | "que" | "since" | "start" | "starting"
-            | "tan" | "temprano" | "through" | "thru" | "till" | "to" | "until" | "viene" | "within"
+            | "tan" | "temprano" | "through" | "thru" | "til" | "till" | "to" | "until" | "viene" | "within"
     )
 }
 
@@ -294,6 +293,7 @@ pub(crate) fn is_negatable_relation(word: &str) -> bool {
                 | "prior"
                 | "shorter"
                 | "since"
+                | "til"
                 | "till"
                 | "under"
                 | "until"
@@ -321,41 +321,8 @@ pub(crate) fn is_es_determiner(lower: &str) -> bool {
     )
 }
 
-/// Whether `qualifier` is the business-day adjective of `day`.
-///
-/// Singular stays with singular (`día hábil`, `día laborable`, `día
-/// laboral`) and plural with plural. A written count may be glued to the
-/// day (`2días hábiles`). Combining accents are the same words as the
-/// precomposed and plain spellings.
-pub(crate) fn is_es_business_day_qualifier(day: &str, qualifier: &str) -> bool {
-    match (es_day_token(day), es_business_qualifier(qualifier)) {
-        (Some(day_plural), Some(qualifier_plural)) => day_plural == qualifier_plural,
-        _ => false,
-    }
-}
-
-/// `Some(plural)` when `token` is `día` or `días`, or that word with a
-/// leading digit run glued on (`2días`).
-fn es_day_token(token: &str) -> Option<bool> {
-    let rest = token.trim_start_matches(|c: char| c.is_ascii_digit());
-    if rest.is_empty() {
-        return None;
-    }
-    with_lowercase(rest, |rest| match rest {
-        "dia" | "día" | "di\u{0301}a" => Some(false),
-        "dias" | "días" | "di\u{0301}as" => Some(true),
-        _ => None,
-    })
-}
-
-/// `Some(plural)` when `token` is a Spanish business-day adjective.
-fn es_business_qualifier(token: &str) -> Option<bool> {
-    with_lowercase(token, |token| match token {
-        "habil" | "hábil" | "ha\u{0301}bil" | "laborable" | "laboral" => Some(false),
-        "habiles" | "hábiles" | "ha\u{0301}biles" | "laborables" | "laborales" => Some(true),
-        _ => None,
-    })
-}
+mod business_day;
+pub(crate) use business_day::is_es_business_day_qualifier;
 
 /// Whether a token may sit in a time window around a trigger. `no` and
 /// `not` never do: the grammar reads `no later than 3pm` as `before`, so
@@ -379,20 +346,13 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
     {
         return true;
     }
-    // A token joined by an invisible separator enters the window only
-    // when its words are a comparator cue, or a negated head over one
-    // completed by the word just before or after it, by the same test
-    // that keeps such a token whole for the grammar: a joined
-    // comparator head reaches the grammar whole, and joined words
-    // that are no cue do not pull their neighbours into the window.
+    // Keep words joined by an invisible separator in the window only
+    // when they form a comparison, alone or with a neighbouring word.
     if tok.contains(crate::one_pass_filters::CUE_SEPARATORS) && crate::one_pass_filters::cue_parts(tok).len() > 1 {
         let before = text.get(..s).unwrap_or_default().split_whitespace().next_back();
-        let after = text
-            .get(e..)
-            .unwrap_or_default()
-            .split_whitespace()
-            .next()
-            .map(|w| w.trim_end_matches(|c: char| !c.is_alphanumeric()));
+        let after = text.get(e..).unwrap_or_default().split_whitespace().next();
+        // A leading hyphen belongs to the join: `menos-de` reads `de`.
+        let after = after.map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()));
         return crate::one_pass_filters::joined_window_comparison(tok, before, after);
     }
     with_lowercase(tok, |lower| {
@@ -404,7 +364,7 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
                 | "este" | "for" | "from" | "greater" | "hace" | "half" | "hasta" | "hence" | "in" | "la" | "las"
                 | "late" | "later" | "less" | "los" | "media" | "medio" | "menos" | "mid" | "middle" | "more"
                 | "o" | "oclock" | "of" | "on" | "or" | "para" | "past" | "por" | "prior" | "pronto" | "que" | "since"
-                | "start" | "starting" | "tan" | "temprano" | "than" | "the" | "through" | "thru" | "till" | "to" | "un" | "una"
+                | "start" | "starting" | "tan" | "temprano" | "than" | "the" | "through" | "thru" | "til" | "till" | "to" | "un" | "una"
                 | "unas" | "unos"
                 // The words of a comparator head on a value, so the grammar
                 // sees the head the filter step would widen: `over`, `at
@@ -417,9 +377,19 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
                 | "until" | "viene" | "within" | "working" | "y"
                 | "primer" | "primera" | "primero" | "tercer" | "tercera" | "tercero"
         ) || crate::move_head::is_mas(lower) || is_grammar_trigger(lower)
+            // `date` only as the end of `to date`: `current date format`
+            // and `due date` stay search words.
+            || (lower == "date"
+                && text
+                    .get(..s)
+                    .unwrap_or_default()
+                    .split_whitespace()
+                    .next_back()
+                    .is_some_and(|w| w.eq_ignore_ascii_case("to")))
             || glued_bound_suffix(lower)
             || (matches!(lower, "fin" | "fines") && de_semana_follows(text, e))
             || (is_es_number_word(lower) && !spelled_clock_hour(text, s, e))
+            || is_es_ordinal_ctx(lower)
     })
 }
 
@@ -428,6 +398,23 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
 pub(crate) fn glued_bound_suffix(lower: &str) -> bool {
     let Some(at) = lower.find(['\'', '\u{2019}']) else { return false };
     matches!(&lower[..at], "later" | "earlier") && matches!(&lower[at..], "'" | "'s" | "\u{2019}" | "\u{2019}s")
+}
+
+/// Whether a lowercased token continues a Spanish ordinal day inside a
+/// time window: the masculine ordinal words from fifth to thirtieth that
+/// head or continue a day of the month (`el quinto de julio`, `el
+/// trigésimo primero de julio`), and the `º` and `ª` indicators of a
+/// dotted abbreviation (`1.º`, `1.ª`, whose dot the tokenizer drops).
+/// Without them the window stops before the ordinal and the grammar
+/// reads the month alone, or the last word of a compound ordinal alone.
+#[rustfmt::skip]
+pub(crate) fn is_es_ordinal_ctx(lower: &str) -> bool {
+    matches!(
+        lower,
+        "quinto" | "sexto" | "séptimo" | "septimo" | "sétimo" | "setimo" | "octavo" | "noveno" | "nono"
+            | "décimo" | "decimo" | "undécimo" | "undecimo" | "duodécimo" | "duodecimo" | "decimoctavo"
+            | "vigésimo" | "vigesimo" | "trigésimo" | "trigesimo" | "º" | "ª"
+    )
 }
 
 /// Spanish cardinal number words, for durations (`dos horas`, `tres días`).
@@ -525,77 +512,5 @@ pub(crate) fn normalize_language_code(lang: &str) -> String {
         "gre" => "ell".to_owned(),
         "rum" => "ron".to_owned(),
         _ => lower,
-    }
-}
-
-/// Query wrapper around [`GrammarAnnotator`] with pre-warmed parser state and
-/// forwarded configuration hash.
-pub struct QueryGrammarAnnotator {
-    inner: GrammarAnnotator,
-    config_hash: u64,
-}
-
-impl QueryGrammarAnnotator {
-    pub fn english() -> Self {
-        Self::from_inner(GrammarAnnotator::english())
-    }
-
-    pub fn spanish() -> Self {
-        Self::from_inner(GrammarAnnotator::spanish())
-    }
-
-    pub fn dutch() -> Self {
-        Self::from_inner(GrammarAnnotator::dutch())
-    }
-
-    pub fn italian() -> Self {
-        Self::from_inner(GrammarAnnotator::italian())
-    }
-
-    pub fn portuguese() -> Self {
-        Self::from_inner(GrammarAnnotator::portuguese())
-    }
-
-    pub fn for_language(lang: &str) -> Self {
-        match normalize_language_code(lang).as_str() {
-            "spa" | "es" => Self::spanish(),
-            "nld" | "nl" => Self::dutch(),
-            "ita" | "it" => Self::italian(),
-            "por" | "pt" => Self::portuguese(),
-            _ => Self::english(),
-        }
-    }
-
-    fn from_inner(inner: GrammarAnnotator) -> Self {
-        let _ = inner.find("", turbo_analysis::ViewId::SOURCE);
-        let config_hash = inner.config_hash();
-        Self { inner, config_hash }
-    }
-
-    pub fn bound(self) -> Bound<Self> {
-        Bound::new(self).write(0, GRAMMAR).write(1, GRAMMAR).write(3, GRAMMAR)
-    }
-}
-
-impl Annotator for QueryGrammarAnnotator {
-    const ID: &'static str = "turbo-query:grammar";
-    const VERSION: &'static str = GrammarAnnotator::VERSION;
-    type Reads = (View, Tokens);
-    type Writes = (Numbers, Quantities, Ordinals, Money);
-
-    fn annotate(&self, (view, tokens): Refs<'_, Self>) -> Result<Self::Writes, Error> {
-        if !crate::model::has_grammar_trigger(view.text(), tokens) {
-            return Ok((
-                Numbers::new(view.id()),
-                Quantities::new(view.id()),
-                Ordinals::new(view.id()),
-                Money::new(view.id()),
-            ));
-        }
-        self.inner.annotate((view,))
-    }
-
-    fn config_hash(&self) -> u64 {
-        self.config_hash
     }
 }

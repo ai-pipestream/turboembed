@@ -1,5 +1,6 @@
 //! Comparison heads that no filter takes in (`more than`, `más de`,
-//! `meer dan` before a value the grammar bounded without them).
+//! `meer dan` before a value the grammar bounded without them, or before
+//! a length of time it refused to move by).
 //!
 //! The stopword step drops `more`, `than`, `más`, `de`, `meer` and `dan`,
 //! so a head that sits outside every filter would leave the plan without
@@ -15,14 +16,17 @@ use turbo_grammar::time::comparison_cue;
 
 use crate::one_pass_filters::prev_cue_words;
 use crate::one_pass_types::{StructuredFilterPayload, StructuredFilterPlan};
+use crate::refused_comparison::heads_of_refused_lengths;
 
 /// `más` with its accent decomposed.
 const MAS_NFD: &str = "ma\u{0301}s";
 
 /// The source spans of comparison heads that stand right before a
 /// temporal, money or quantity filter, or that begin there and run into
-/// it, without that filter taking them in. A span runs from the head's
-/// first word to the filter's start.
+/// it, without that filter taking them in, and of heads before a
+/// fractional length of time that no filter reads (`more than 1.5
+/// seconds ago`). A span runs from the head's first word to the filter's
+/// or the length's start.
 pub(crate) fn stranded_heads(src: &str, toks: &[Span], filters: &[StructuredFilterPlan]) -> Vec<Span> {
     let mut heads = Vec::new();
     for filter in filters.iter().filter(|f| bounds_a_value(&f.payload)) {
@@ -46,6 +50,8 @@ pub(crate) fn stranded_heads(src: &str, toks: &[Span], filters: &[StructuredFilt
             heads.push(Span::new(before[first].0, filter.span.start));
         }
     }
+    let spans: Vec<Span> = filters.iter().map(|f| f.span).collect();
+    heads.extend(heads_of_refused_lengths(src, toks, &spans));
     heads
 }
 
@@ -64,7 +70,7 @@ fn bounds_a_value(payload: &StructuredFilterPayload) -> bool {
 /// How many words the longest comparison head at the end of `words`
 /// takes: one from the shared cue table, or a comparative and its link
 /// that the grammar reads on a duration.
-fn head_len(words: &[&str]) -> Option<usize> {
+pub(crate) fn head_len(words: &[&str]) -> Option<usize> {
     let cue = comparison_cue(words).map(|(taken, _)| taken);
     let comparative = comparative_head(words);
     cue.max(comparative)

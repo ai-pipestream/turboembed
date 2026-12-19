@@ -426,7 +426,8 @@ fn whole_day_moves_still_bind_the_range() {
 }
 
 /// A window ending in `horas` reaches one word past its end, so it stays
-/// whole: `de hoy a 3 horas después de las 3` keeps its three filters, and
+/// whole: in `de hoy a 3 horas después de las 3` the hours move the clock
+/// after them, 03:00 to 06:00, as `3 horas después de las 5` is 08:00, and
 /// a bare counted clock move is one range.
 #[test]
 fn hours_window_stays_whole() {
@@ -437,8 +438,7 @@ fn hours_window_stays_whole() {
             got,
             vec![
                 moved("hoy", "2026-07-14", "2026-07-15"),
-                eq("3 horas"),
-                clock("después de las 3", QueryComparisonOp::Gt, 3 * 3600)
+                ("3 horas después de las 3".to_owned(), QueryComparisonOp::Range, Some(6 * 3600), Some(7 * 3600)),
             ],
             "{language}"
         );
@@ -464,7 +464,7 @@ fn profile_spans_do_not_overlap() {
         ("desde hoy hasta 9 días después de las 3", &["desde hoy", "9 días", "después de las 3"]),
         ("entre hoy y 9 días después de las 3", &["hoy", "9 días", "después de las 3"]),
         ("de mañana a 2 semanas después de las 15", &["mañana", "2 semanas", "después de las 15"]),
-        ("de hoy a 3 horas después de las 3", &["hoy", "3 horas", "después de las 3"]),
+        ("de hoy a 3 horas después de las 3", &["hoy", "3 horas después de las 3"]),
         ("de hoy a 9 días a partir de hoy", &["de hoy a 9 días a partir de hoy"]),
         ("from today to 9 days after 3pm", &["today", "9 days", "after 3pm"]),
     ];

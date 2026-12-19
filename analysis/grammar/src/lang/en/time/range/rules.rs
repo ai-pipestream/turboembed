@@ -1,6 +1,7 @@
 use super::super::SHIFT_LENGTH;
 use super::*;
 use crate::engine::opt_glued_word;
+use crate::engine::rule::opt_separator;
 
 pub(super) const fn rr(
     name: &'static str,
@@ -40,6 +41,21 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("range_from_to_date", RANGE, &[word("from"), node(DPOINT), node(DATE)], |v, c| {
         (date_of(c, v.last()?) == Some(DateSpec::CurrentDate)).then(|| b_range(v, c))?
     }),
+    // A bare `to date` closes the range its start opens: `May to date`,
+    // `2025 to date`, `last month to date`.
+    rr("range_to_date", RANGE, &[node(DPOINT), node(DATE)], |v, c| {
+        (date_of(c, v.last()?) == Some(DateSpec::CurrentDate) && bare_to_date_start(c, &v[0])).then(|| b_range(v, c))?
+    }),
+    rr("range_month_to_date", RANGE, &[word("month"), node(DATE)], |v, c| {
+        (date_of(c, v.last()?) == Some(DateSpec::CurrentDate)).then(|| b_period_word_to_date(c, TimeGrain::Month))?
+    }),
+    rr("range_week_to_date", RANGE, &[word("week"), node(DATE)], |v, c| {
+        (date_of(c, v.last()?) == Some(DateSpec::CurrentDate)).then(|| b_period_word_to_date(c, TimeGrain::Week))?
+    }),
+    rr("range_quarter_to_date", RANGE, &[word("quarter"), node(DATE)], |v, c| {
+        (date_of(c, v.last()?) == Some(DateSpec::CurrentDate)).then(|| b_period_word_to_date(c, TimeGrain::Quarter))?
+    }),
+    rr("range_moded_to_date", RANGE, &[node(MODED), node(DATE)], b_moded_to_date),
     rr("range_between", RANGE, &[word("between"), node(DPOINT), word("and"), node(DPOINT)], b_range),
     rr("range_between_to", RANGE, &[word("between"), node(DPOINT), node(TO), node(DPOINT)], b_range),
     // Either day may take its article: `from the 1st to the 3rd of july`.
@@ -200,6 +216,12 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
         b_for,
     ),
     rr("range_for_beginning", RANGE, &[node(DUR), word("beginning"), opt_word("on"), node(DPOINT)], b_for),
+    rr(
+        "range_for_starting_the_year_to_date",
+        RANGE,
+        &[node(DUR), word("starting"), opt_word("from"), opt_word("on"), word("the"), node(PERIOD)],
+        b_for_the_year_to_date,
+    ),
     rr("range_for_from", RANGE, &[word("for"), node(DUR), opt_word(","), word("from"), node(DPOINT)], b_for),
     // A comparison head before the span binds it the way it binds
     // before `<length> after <point>`: `less than` is the span itself,
@@ -282,7 +304,15 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr(
         "range_less_after",
         RANGE,
-        &[word("less"), word("than"), node(SHIFT_LENGTH), word("after"), node(DPOINT)],
+        &[
+            word("less"),
+            opt_separator(),
+            opt_glued_word("-"),
+            word("than"),
+            node(SHIFT_LENGTH),
+            word("after"),
+            node(DPOINT),
+        ],
         b_less_after,
     ),
     // `from` moves the same way into the future: `less than 3 days from
@@ -293,6 +323,40 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
         RANGE,
         &[word("less"), word("than"), node(SHIFT_LENGTH), word("from"), node(DPOINT)],
         b_less_after,
+    ),
+    rr(
+        "moded_no_less_after",
+        MODED,
+        &[
+            word("no"),
+            opt_separator(),
+            opt_glued_word("-"),
+            word("less"),
+            opt_separator(),
+            opt_glued_word("-"),
+            word("than"),
+            node(SHIFT_LENGTH),
+            word("after"),
+            node(DPOINT),
+        ],
+        b_no_less_after,
+    ),
+    rr(
+        "moded_not_less_after",
+        MODED,
+        &[
+            word("not"),
+            opt_separator(),
+            opt_glued_word("-"),
+            word("less"),
+            opt_separator(),
+            opt_glued_word("-"),
+            word("than"),
+            node(SHIFT_LENGTH),
+            word("after"),
+            node(DPOINT),
+        ],
+        b_no_less_after,
     ),
     // Bounded and modified points.
     rr("moded_before", MODED, &[word("before"), node(DPOINT)], b_before),
@@ -313,6 +377,11 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     ),
     rr("moded_until", MODED, &[word("until"), node(DPOINT)], b_before),
     rr("moded_till", MODED, &[word("till"), node(DPOINT)], b_before),
+    // A query reads these as `until` before a period named from the
+    // reference; the document grammar has no bound for them.
+    rr("moded_through", MODED, &[word("through"), node(DPOINT)], b_query_only),
+    rr("moded_thru", MODED, &[word("thru"), node(DPOINT)], b_query_only),
+    rr("moded_up_to", MODED, &[word("up"), word("to"), node(DPOINT)], b_query_only),
     rr("moded_after", MODED, &[word("after"), node(DPOINT)], b_after),
     rr("moded_later_than", MODED, &[word("later"), opt_glued_word("-"), word("than"), node(DPOINT)], b_later_than),
     rr(

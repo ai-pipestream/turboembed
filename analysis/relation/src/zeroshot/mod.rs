@@ -9,6 +9,8 @@
 //! overflows. The overflow returns [`RelationError::OverLimit`] if sentence
 //! retries are unavailable or if a one-label sentence prompt still exceeds
 //! the limit. A split-label prompt can score a pair differently.
+//! GLiNER2 also checks sentence predictions against nearby context if
+//! the combined prompt fits, without admitting cross-sentence pairs.
 //! This module owns what
 //! happens around the model: the candidate pairs, the label semantics (a
 //! threshold per label, directed or symmetric, the entity kinds a label
@@ -117,6 +119,13 @@ pub trait RelationScorer: Send + Sync {
     /// The most mentions the model takes in one pass.
     fn max_mentions(&self) -> usize;
 
+    /// When a full prompt overflows, confirm sentence scores with a
+    /// neighboring sentence. Only for scorers that can read context
+    /// without adding more candidate mentions to the prompt.
+    fn confirm_sentence_scores(&self) -> bool {
+        false
+    }
+
     /// Scores pair p, `(head, tail)` indexes into `mentions`, against
     /// label l at `out[p * labels.len() + l]`, a probability in [0, 1].
     /// `out` arrives empty.
@@ -141,6 +150,10 @@ impl<S: RelationScorer> RelationScorer for Arc<S> {
 
     fn max_labels(&self) -> usize {
         (**self).max_labels()
+    }
+
+    fn confirm_sentence_scores(&self) -> bool {
+        (**self).confirm_sentence_scores()
     }
 
     fn max_mentions(&self) -> usize {

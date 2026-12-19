@@ -93,12 +93,27 @@ pub(in crate::lang) fn b_holiday_of_year(v: &[Value], c: &Ctx<'_>) -> Option<Val
     emit_date(c, DateSpec::Holiday { holiday: holiday_of(c, &v[0])?, year: year_of(c, &v[1])? })
 }
 
+/// `last christmas`, `afgelopen kerst`, `aanstaande pasen`: a word that
+/// points back or forward names the last or the next date. A year said
+/// after the holiday names it (`afgelopen kerst 2024` is Christmas 2024):
+/// there the word joins the mention and moves nothing.
 pub(in crate::lang) fn b_holiday_near(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let (n, kind) = term(&v[0]);
-    if !matches!(kind, rel::NEXT | rel::LAST) {
+    let future = crate::lang::en::time::range::direction(&v[0])?;
+    match date_of(c, &v[1])? {
+        DateSpec::Holiday { holiday, year: YearRef::Any } => emit_date(c, DateSpec::HolidayNear { holiday, future }),
+        dated @ DateSpec::Holiday { .. } => emit_date(c, dated),
+        _ => None,
+    }
+}
+
+/// English `hol_near`: `past` before a holiday is most often the
+/// preposition (`stay past easter`), so it makes no `hol_near` reading and
+/// the holiday keeps its bare one.
+pub(in crate::lang) fn b_holiday_near_en(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if term(&v[0]).1 == rel::PAST {
         return None;
     }
-    emit_date(c, DateSpec::HolidayNear { holiday: holiday_of(c, &v[1])?, future: n > 0 })
+    b_holiday_near(v, c)
 }
 
 pub(in crate::lang) fn b_holiday_weekend(v: &[Value], c: &Ctx<'_>) -> Option<Value> {

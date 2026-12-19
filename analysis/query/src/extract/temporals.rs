@@ -3,8 +3,8 @@
 
 use turbo_analysis::{Document, Key, Span};
 use turbo_analysis_layers::{
-    DAY_SECONDS, Money, Origin, Portion, Quantities, Relation, Temporals, TimeGrain, TimeKind, TimeMention, Times,
-    Tokens,
+    DAY_SECONDS, Money, Ordinals, Origin, Portion, Quantities, Relation, Temporals, TimeGrain, TimeKind, TimeMention,
+    Times, Tokens,
 };
 use turbo_grammar::time::zone::{self, Region};
 use turbo_grammar::{GRAMMAR_MONEY, GRAMMAR_PERCENTS};
@@ -83,6 +83,69 @@ fn spanish_day_numbers(src: &str, span: Span) -> bool {
         || suffix[..found.end].chars().any(|c| turbo_unicode::whitespace::is_line_break(c as u32))
 }
 
+/// Whether the surface is ASCII digits with a bare `a`: the Spanish
+/// feminine ordinal ending (`1a`, `2a`), which the English grammar reads
+/// as an a.m. clock (`1a` is 1 a.m.).
+fn digit_a_clock(surface: &str) -> bool {
+    let bytes = surface.as_bytes();
+    bytes.len() >= 2
+        && matches!(bytes[bytes.len() - 1], b'a' | b'A')
+        && bytes[..bytes.len() - 1].iter().all(|b| b.is_ascii_digit())
+}
+
+/// Words after which `<digits>a` is the a.m. clock, in English (`at 5a`,
+/// `from 7a`, `opens 7a`) and in Spanish (`a las 5a`, `desde las 7a`).
+const CLOCK_CUES: &[&str] = &[
+    "a", "after", "around", "at", "before", "by", "closes", "desde", "from", "hasta", "las", "opens", "since", "till",
+    "to", "until",
+];
+
+/// Whether a clock cue stands right before `span` on the same line: a
+/// word of [`CLOCK_CUES`], or `a la` (`a la 1a`). After one, `<digits>a`
+/// keeps the a.m. clock that every profile reads, so the Spanish
+/// ordinal stands down only where nothing calls for a clock.
+fn clock_cue_before(src: &str, span: Span) -> bool {
+    let word_before = |end: usize| {
+        let head = src[..end].trim_end_matches([' ', '\t']);
+        let word = head.rsplit(|c: char| !c.is_alphanumeric()).next().unwrap_or_default();
+        (!word.is_empty()).then(|| (head.len() - word.len(), word))
+    };
+    let Some((at, word)) = word_before(span.start as usize) else { return false };
+    crate::lang_model::with_lowercase(word, |w| CLOCK_CUES.contains(&w))
+        || (word.eq_ignore_ascii_case("la") && word_before(at).is_some_and(|(_, w)| w.eq_ignore_ascii_case("a")))
+}
+
+/// Whether another digit clock follows `span` after `a` or `hasta` (`de
+/// 5a a 7a`, `5a hasta 7p`): the first end of a clock range keeps its
+/// clock as the second, after its cue, does.
+fn clock_range_follows(src: &str, span: Span) -> bool {
+    let mut words = src[span.end as usize..].split([' ', '\t']).filter(|w| !w.is_empty());
+    let clock = |w: &str| {
+        let bytes = w.as_bytes();
+        bytes.len() >= 2
+            && matches!(bytes[bytes.len() - 1], b'a' | b'A' | b'p' | b'P')
+            && bytes[..bytes.len() - 1].iter().all(|b| b.is_ascii_digit())
+    };
+    words.next().is_some_and(|w| w.eq_ignore_ascii_case("a") || w.eq_ignore_ascii_case("hasta"))
+        && words.next().is_some_and(clock)
+}
+
+/// Whether an ordinal mention covers exactly `span`: in a Spanish query
+/// `<digits>a` is the feminine ordinal (`1a edición`, `la 5a`), never
+/// the English a.m. clock on the same bytes.
+fn covered_by_ordinal(doc: &Document, span: Span) -> bool {
+    let Some(ordinals) = doc.get::<Ordinals>() else { return false };
+    let view = ordinals.spans.view();
+    ordinals.spans.iter().any(|(_, raw)| doc.to_source(view, raw) == span)
+}
+
+/// Whether an ordinal indicator follows `span`, after an optional
+/// period: the digits of `la 2.ª quincena` are an ordinal, never an hour.
+fn ordinal_mark_follows(src: &str, span: Span) -> bool {
+    let rest = &src[span.end as usize..];
+    rest.strip_prefix('.').unwrap_or(rest).starts_with(['º', 'ª'])
+}
+
 pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
     let mut candidates: Vec<(u8, QueryFilter)> = Vec::new();
 
@@ -140,6 +203,7 @@ pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
             && !times.spans.is_empty()
         {
             let dutch = time_key.name == NL_TIMES;
+            let english = time_key.name.is_empty();
             let ev = evidence_for(doc, &time_key);
             let view = times.spans.view();
             for (ix, raw_span) in times.spans.iter() {
@@ -149,6 +213,18 @@ pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
                 }
                 let (span, surface) = source_span_and_surface(doc, view, raw_span);
                 if m.kind == TimeKind::TimeRange && spanish_day_numbers(doc.source(), span) {
+                    continue;
+                }
+                if english
+                    && m.kind == TimeKind::Time
+                    && digit_a_clock(&surface)
+                    && covered_by_ordinal(doc, span)
+                    && !clock_cue_before(doc.source(), span)
+                    && !clock_range_follows(doc.source(), span)
+                {
+                    continue;
+                }
+                if m.kind == TimeKind::Time && ordinal_mark_follows(doc.source(), span) {
                     continue;
                 }
                 if is_subspan_of_money_or_quantity(doc, span) {
@@ -220,12 +296,44 @@ pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
     }
 
     let mut filters = select_non_overlapping(candidates);
+    // A bare `to date` adds no filter, and neither does `year to date`
+    // after another kind of year the window hides from the grammar.
+    filters.retain(|f| !bare_to_date(doc.source(), f) && !other_year_to_date(doc.source(), f));
     super::written_amounts::drop_cut_amounts(doc, &mut filters);
+    super::written_amounts::drop_hundred_halves(doc, &mut filters);
     // An unresolved strict window still masks nested quantity readings
     // until the caller has selected quantities.
     filters.retain(|f| !matches!(&f.kind, FilterKind::Temporal(t) if is_unanchored(t) && !strict_window(t)));
     negate_one_sided_bounds(doc, &mut filters);
     filters
+}
+
+/// Whether `text` is these words and no more, each one of its
+/// alternatives in any letter case.
+fn is_phrase(text: &str, phrase: &[&[&str]]) -> bool {
+    let mut words = text.split_whitespace();
+    phrase.iter().all(|any| words.next().is_some_and(|w| any.iter().any(|a| w.eq_ignore_ascii_case(a))))
+        && words.next().is_none()
+}
+
+/// `to date` or `till date` read alone: the reference day as an upper
+/// bound with no start said. `May to date` and `from May 5 to date` are
+/// one filter each, and keep theirs.
+fn bare_to_date(src: &str, filter: &QueryFilter) -> bool {
+    is_phrase(&src[filter.span.range()], &[&["to", "till"], &["date"]])
+}
+
+/// `year to date` after another year of some kind: `last fiscal year to
+/// date`. The grammar refuses the phrase after those words, and the
+/// window hides them from it, so the refusal is made here.
+fn other_year_to_date(src: &str, filter: &QueryFilter) -> bool {
+    const KINDS: &[&str] = &["fiscal", "financial", "tax", "school", "academic", "calendar"];
+    const PICKS: &[&str] = &["last", "previous", "prior", "past", "next", "following", "coming", "upcoming"];
+    let is = |word: Option<&str>, any: &[&str]| word.is_some_and(|w| any.iter().any(|a| w.eq_ignore_ascii_case(a)));
+    let mut before = src[..filter.span.start as usize].split_whitespace().rev();
+    is_phrase(&src[filter.span.range()], &[&["year"], &["to"], &["date"]])
+        && is(before.next(), KINDS)
+        && is(before.next(), PICKS)
 }
 
 fn strict_window(t: &TemporalFilter) -> bool {

@@ -13,6 +13,7 @@
 //! duration, a range, a set or a modified reading. docs/grammar.md lists
 //! what they read.
 
+mod bare_day;
 pub(crate) mod clock;
 pub(crate) mod compared;
 pub(crate) mod compose;
@@ -225,6 +226,8 @@ fn starts_ambiguous(ctx: &Ctx<'_>, dim: Dim) -> bool {
     ENGLISH_TIMES.lexicon().lookup(ctx.word(ctx.start)).iter().any(|e| e.dim == dim && e.flags & AMBIG != 0)
 }
 
+pub use bare_day::{PICKS_DAY, picks_day};
+
 /// Words before which `last` is a verb: `will last`, `shouldn't last`.
 pub const VERB_CUES: &[&str] = &[
     "will", "would", "should", "shall", "can", "could", "may", "might", "must", "to", "t", "not", "does", "did", "do",
@@ -379,12 +382,18 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         "range_next_n" | "range_next_dur" | "range_next_unit" if ctx.word(ctx.start) == "last" => {
             !before.is_some_and(|b| VERB_CUES.contains(&b))
         }
-        // `the year of 2008` is the year 2008; `the week after` is not this week.
-        "period_the_unit" => !matches!(after, Some("of" | "after")),
+        // A following date or name qualifies the period in this paragraph.
+        "period_the_unit" => !matches!(after, Some("of" | "after")) || !ctx.joins_previous(ctx.end),
         // A year in words needs `in`: `in nineteen ninety six`.
         "period_year_spelled" => before == Some("in"),
         _ => true,
     }
+}
+
+/// Whether lexeme `i` is a word that ends a range: `to`, `until`, `-`.
+pub(crate) fn opens_range_end(ctx: &Ctx<'_>, i: usize) -> bool {
+    ctx.joins_previous(i)
+        && matches!(ctx.word(i), "to" | "till" | "til" | "until" | "through" | "thru" | "-" | "~" | "\u{2013}")
 }
 
 /// Whether a mention's leading `<` or `>` is the end of another operator

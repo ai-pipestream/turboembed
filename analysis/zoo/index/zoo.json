@@ -749,6 +749,61 @@
       ]
     },
     {
+      "id": "minishlab-potion-base-8m",
+      "type": "TYPE_ENCODER_BUNDLE",
+      "kind": "KIND_MODEL",
+      "component": "COMPONENT_DENSE_ENCODER",
+      "language": "en",
+      "format": "FORMAT_BUNDLE",
+      "version": "1",
+      "license": "MIT",
+      "license_terms": "https://huggingface.co/minishlab/potion-base-8M/blob/bf8b056651a2c21b8d2565580b8569da283cab23/README.md",
+      "trained_on": [
+        {
+          "name": "allenai/c4 (English), through minishlab/tokenlearn-c4-en-bge-base-v1.5",
+          "license": "ODC-By-1.0",
+          "license_terms": "https://huggingface.co/datasets/allenai/c4"
+        }
+      ],
+      "class": "CLASS_PERMISSIVE",
+      "attribution": "minishlab/potion-base-8M at bf8b056651a2c21b8d2565580b8569da283cab23 (MIT, https://huggingface.co/minishlab/potion-base-8M/blob/bf8b056651a2c21b8d2565580b8569da283cab23/README.md), a Model2Vec static embedding model: 256 dimensions, mean pooling, L2-normalized. Distilled from BAAI/bge-base-en-v1.5 (MIT) over English C4 (ODC-By-1.0, https://huggingface.co/datasets/allenai/c4). Built as a turbo bundle from bundle/recipes/potion/potion-base-8M.json and published in this repository's releases; the manual's default teaching model.",
+      "bundle": {
+        "model": "minishlab/potion-base-8M",
+        "revision": "1",
+        "task": "TASK_EMBED"
+      },
+      "files": [
+        {
+          "path": "manifest.json",
+          "url": "https://github.com/ai-pipestream/turboembed/releases/download/minishlab-potion-base-8m/manifest.json",
+          "size": 14737,
+          "sha256": "246591f84bb828e2482b23f4e22a000b9f0930b96373f357771d625dea35feeb",
+          "sha512": "6b8f5f0b766b1fa16904ea43a7ff575cea1d172a6e67f531dc832b66053500356081154001279bf0f9339fb2ebe11c637f1a7d43ec353837d9c902097a26b8ef"
+        },
+        {
+          "path": "reference/reference.safetensors",
+          "url": "https://github.com/ai-pipestream/turboembed/releases/download/minishlab-potion-base-8m/reference.safetensors",
+          "size": 46356,
+          "sha256": "bed42b43c1f9795cb0b52d22ffa28b5681b80ee743d1c864d995652693289451",
+          "sha512": "1fd12652ec1f7b84ce582a53798f3aa2af9b25b8eabf367d021c5f4eac631e9a085d2744fbe1f1395ac72af4fbeeeb346ad1c1e7c27d6803bc174938c664c3fa"
+        },
+        {
+          "path": "tokenizer.json",
+          "url": "https://github.com/ai-pipestream/turboembed/releases/download/minishlab-potion-base-8m/tokenizer.json",
+          "size": 683666,
+          "sha256": "e67e803f624fb4d67dea1c730d06e1067e1b14d830e2c2202569e3ef0f70bb50",
+          "sha512": "37562ddc614a39edc1e87399c8e914f5b0edcb51867d897960efe03f1e5cd60571e9bdf82abbb0aace65aa120dd0197d04024241bc51e8efcd5f81b05bb79815"
+        },
+        {
+          "path": "weights/model.safetensors",
+          "url": "https://github.com/ai-pipestream/turboembed/releases/download/minishlab-potion-base-8m/model.safetensors",
+          "size": 30236760,
+          "sha256": "f65d0f325faadc1e121c319e2faa41170d3fa07d8c89abd48ca5358d9a223de2",
+          "sha512": "80f95483670267c0734269a7d9214e58f4bf165cf09d96462114d7cbfa1d22dd1ac517201194f0e254d781b544e621d2ceabe1cafd3839390f0e7a9228bad3e5"
+        }
+      ]
+    },
+    {
       "id": "cross-encoder-ms-marco-minilm-l6-v2",
       "kind": "KIND_MODEL",
       "component": "COMPONENT_RERANKER",
@@ -2107,6 +2162,124 @@
           "size": 604836336,
           "sha256": "942c5aca5fa5c4cd0ee8f837ac3c5137c30d29245b876fcfac1597a25c05d9c8",
           "sha512": "e743aa2d2779c6bfff047232562bf8079e4744f4bf4f3a2ea0652a0d822b6fbc828eb80f2e0ee446fdf2b171d444de1227921dd8d334f03f8b7f7c29b4ac8fad"
+        }
+      ]
+    },
+    {
+      "id": "turbo-en-ewt-deps-modernbert-base-lora16-1",
+      "kind": "KIND_HEAD",
+      "component": "COMPONENT_DEPENDENCY_PARSER",
+      "language": "en",
+      "format": "FORMAT_SAFETENSORS",
+      "version": "1",
+      "license": "Apache-2.0",
+      "license_terms": "https://www.apache.org/licenses/LICENSE-2.0",
+      "trained_on": [
+        {
+          "name": "Universal Dependencies English Web Treebank r2.18, deps",
+          "license": "CC-BY-SA-4.0",
+          "license_terms": "https://creativecommons.org/licenses/by-sa/4.0/legalcode"
+        }
+      ],
+      "class": "CLASS_SHARE_ALIKE",
+      "attribution": "Trained on the Universal Dependencies English Web Treebank (Silveira et al., 2014), annotations by The Board of Trustees of The Leland Stanford Junior University, published at https://github.com/UniversalDependencies/UD_English-EWT; used under the Creative Commons Attribution-ShareAlike 4.0 International licence (https://creativecommons.org/licenses/by-sa/4.0/). (deps): test accuracy 0.9134 (baseline 0.3322, ud-en-ewt-deps)",
+      "files": [
+        {
+          "path": "manifest.json",
+          "url": "https://github.com/ai-pipestream/turboembed/releases/download/turbo-en-ewt-deps-modernbert-base-lora16-1/manifest.json",
+          "size": 98272,
+          "sha256": "63f5c41657b37026d2b84fc43f40a8d18c4489a2705bb1f1f5b6bc36b911b7a7",
+          "sha512": "5c073881b958e76c2c0f5288cf7ccd43b204824e68c830b77f88a125d99d7c784d4ea801fddbdc11ea1ec549e9d98879075688e2784238630589d7405fe83d9d"
+        },
+        {
+          "path": "reference/reference.safetensors",
+          "url": "https://github.com/ai-pipestream/turboembed/releases/download/turbo-en-ewt-deps-modernbert-base-lora16-1/reference.safetensors",
+          "size": 430352,
+          "sha256": "f0aa2f78c5a9c5564e48063a09cf016b84c70795188eb52c4a862b294a597755",
+          "sha512": "ad06484372fdda5e914ba5e5b175eb4259bc4f1c5e31fbd101daaa0b650ca377f639016ede341f1a371ef542356dbe9ef49e8f335868e98e045e2b35891d56de"
+        },
+        {
+          "path": "tokenizer.json",
+          "url": "https://github.com/ai-pipestream/turboembed/releases/download/turbo-en-ewt-deps-modernbert-base-lora16-1/tokenizer.json",
+          "size": 2132967,
+          "sha256": "9fd55248d51d33976b324fc11592e28071da7d41e0e9401dfb7082e30574b7b1",
+          "sha512": "115b41a3c59e202fa881d7356e0bf3e848720ebc9add975389216fd4494091048a02cd1cd9f5c1eeaa86ccaa29c3c9fea78e955202e07aedaabbec33559fc5d8"
+        },
+        {
+          "path": "weights/model.safetensors",
+          "url": "https://github.com/ai-pipestream/turboembed/releases/download/turbo-en-ewt-deps-modernbert-base-lora16-1/model.safetensors",
+          "size": 599168736,
+          "sha256": "010b1265544f53bd981e636f76f46bc939c601e62efbdef130c3bfec6476ad4f",
+          "sha512": "becc34907f1a2517ab5f897bab1d9ba83dc0273b26034414fbf22c54c3f38c0cc0e2ac62eebbd3b3682cf5eefc31807bab22becd637e369862275fb945ac3d8e"
+        }
+      ]
+    },
+    {
+      "id": "turbo-en-ewt-syntax-modernbert-base-1",
+      "kind": "KIND_MODEL",
+      "component": "COMPONENT_LEMMATIZER",
+      "language": "en",
+      "format": "FORMAT_SAFETENSORS",
+      "version": "1",
+      "license": "Apache-2.0",
+      "license_terms": "https://www.apache.org/licenses/LICENSE-2.0",
+      "trained_on": [
+        {
+          "name": "Universal Dependencies English Web Treebank r2.18, UPOS",
+          "license": "CC-BY-SA-4.0",
+          "license_terms": "https://creativecommons.org/licenses/by-sa/4.0/legalcode"
+        },
+        {
+          "name": "Universal Dependencies English Web Treebank r2.18, XPOS",
+          "license": "CC-BY-SA-4.0",
+          "license_terms": "https://creativecommons.org/licenses/by-sa/4.0/legalcode"
+        },
+        {
+          "name": "Universal Dependencies English Web Treebank r2.18, FEATS",
+          "license": "CC-BY-SA-4.0",
+          "license_terms": "https://creativecommons.org/licenses/by-sa/4.0/legalcode"
+        },
+        {
+          "name": "Universal Dependencies English Web Treebank r2.18, lemma",
+          "license": "CC-BY-SA-4.0",
+          "license_terms": "https://creativecommons.org/licenses/by-sa/4.0/legalcode"
+        },
+        {
+          "name": "Universal Dependencies English Web Treebank r2.18, deps",
+          "license": "CC-BY-SA-4.0",
+          "license_terms": "https://creativecommons.org/licenses/by-sa/4.0/legalcode"
+        }
+      ],
+      "class": "CLASS_SHARE_ALIKE",
+      "attribution": "Trained on the Universal Dependencies English Web Treebank (Silveira et al., 2014), annotations by The Board of Trustees of The Leland Stanford Junior University, published at https://github.com/UniversalDependencies/UD_English-EWT; used under the Creative Commons Attribution-ShareAlike 4.0 International licence (https://creativecommons.org/licenses/by-sa/4.0/). (upos): test accuracy 0.9302 (baseline 0.8617, ud-en-ewt-upos) | Trained on the Universal Dependencies English Web Treebank (Silveira et al., 2014), annotations by The Board of Trustees of The Leland Stanford Junior University, published at https://github.com/UniversalDependencies/UD_English-EWT; used under the Creative Commons Attribution-ShareAlike 4.0 International licence (https://creativecommons.org/licenses/by-sa/4.0/). (xpos): test accuracy 0.9207 (baseline 0.8381, ud-en-ewt-xpos) | Trained on the Universal Dependencies English Web Treebank (Silveira et al., 2014), annotations by The Board of Trustees of The Leland Stanford Junior University, published at https://github.com/UniversalDependencies/UD_English-EWT; used under the Creative Commons Attribution-ShareAlike 4.0 International licence (https://creativecommons.org/licenses/by-sa/4.0/). (feats): test accuracy 0.9331 (baseline 0.8292, ud-en-ewt-feats) | Trained on the Universal Dependencies English Web Treebank (Silveira et al., 2014), annotations by The Board of Trustees of The Leland Stanford Junior University, published at https://github.com/UniversalDependencies/UD_English-EWT; used under the Creative Commons Attribution-ShareAlike 4.0 International licence (https://creativecommons.org/licenses/by-sa/4.0/). (lemma): test accuracy 0.9564 (baseline 0.9503, ud-en-ewt-lemma) | Trained on the Universal Dependencies English Web Treebank (Silveira et al., 2014), annotations by The Board of Trustees of The Leland Stanford Junior University, published at https://github.com/UniversalDependencies/UD_English-EWT; used under the Creative Commons Attribution-ShareAlike 4.0 International licence (https://creativecommons.org/licenses/by-sa/4.0/). (deps): test accuracy 0.7874 (baseline 0.3322, ud-en-ewt-deps)",
+      "files": [
+        {
+          "path": "manifest.json",
+          "url": "https://github.com/ai-pipestream/turboembed/releases/download/turbo-en-ewt-syntax-modernbert-base-1/manifest.json",
+          "size": 161372,
+          "sha256": "feaf32933529b4e462c23807a263decd8a5e486401da1fda2ff7bf4214c6934e",
+          "sha512": "e4fd2c3980e9b6d892eb45c4fbf17534150e2f95bba0d2257b2a6f8d0d6d77dc567db11add3a91942adb0b775d4214e5759484a30a2ae8f50e0bf332d1d2bcd5"
+        },
+        {
+          "path": "reference/reference.safetensors",
+          "url": "https://github.com/ai-pipestream/turboembed/releases/download/turbo-en-ewt-syntax-modernbert-base-1/reference.safetensors",
+          "size": 430352,
+          "sha256": "f0aa2f78c5a9c5564e48063a09cf016b84c70795188eb52c4a862b294a597755",
+          "sha512": "ad06484372fdda5e914ba5e5b175eb4259bc4f1c5e31fbd101daaa0b650ca377f639016ede341f1a371ef542356dbe9ef49e8f335868e98e045e2b35891d56de"
+        },
+        {
+          "path": "tokenizer.json",
+          "url": "https://github.com/ai-pipestream/turboembed/releases/download/turbo-en-ewt-syntax-modernbert-base-1/tokenizer.json",
+          "size": 2132967,
+          "sha256": "9fd55248d51d33976b324fc11592e28071da7d41e0e9401dfb7082e30574b7b1",
+          "sha512": "115b41a3c59e202fa881d7356e0bf3e848720ebc9add975389216fd4494091048a02cd1cd9f5c1eeaa86ccaa29c3c9fea78e955202e07aedaabbec33559fc5d8"
+        },
+        {
+          "path": "weights/model.safetensors",
+          "url": "https://github.com/ai-pipestream/turboembed/releases/download/turbo-en-ewt-syntax-modernbert-base-1/model.safetensors",
+          "size": 645860984,
+          "sha256": "bf8b64c0f5738d1f9ff27541bb25273eb5720c2f10720c25ab38849658ce418f",
+          "sha512": "3edb58b9d5bc94e70b1ff1ea3be8c3e3368cac1762edeaedae0b70671502911587e1f88f157f92af503e958427717949d43d03d560fd26f84c177b26b651e764"
         }
       ]
     }

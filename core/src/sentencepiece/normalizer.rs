@@ -150,7 +150,7 @@ impl Normalizer {
     /// What the start of `input` becomes, and how many of its bytes that
     /// takes (`NormalizePrefix`).
     #[inline]
-    fn prefix<'a>(&'a self, input: &'a [u8]) -> (&'a [u8], usize) {
+    pub(super) fn prefix<'a>(&'a self, input: &'a [u8]) -> (&'a [u8], usize) {
         if let Some(user) = &self.user
             && let Some(len) = Self::user_match(user, input)
         {

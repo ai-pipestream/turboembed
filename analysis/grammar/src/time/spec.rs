@@ -124,6 +124,12 @@ pub enum DateSpec {
         grain: TimeGrain,
         n: i16,
     },
+    /// The week, month or year that contains a relative day.
+    /// Move by days before choosing the period (`the week of tomorrow`).
+    PeriodOfDay {
+        grain: TimeGrain,
+        days: i16,
+    },
     /// The first Monday through Friday strictly after the reference day.
     NextBusinessDay,
     /// Two weeks from the reference week's Monday, moved by `n` of them.
@@ -187,6 +193,11 @@ pub enum DateSpec {
     Half {
         year: YearRef,
         half: u8,
+        /// A bare half names this year's while it has not ended (it
+        /// contains the reference or starts after it); once it has
+        /// ended the year is open, as for a bare quarter. Set only
+        /// where no year is said.
+        nearest: bool,
     },
     Season {
         year: YearRef,
@@ -243,6 +254,14 @@ pub enum DateSpec {
         days: u8,
         year: YearRef,
     },
+    /// The run of [`Self::HolidayDays`] that starts next after the
+    /// reference, or with `future` false the last one to have ended by it:
+    /// `la próxima semana santa`, `semana santa pasada`.
+    HolidayDaysNear {
+        holiday: Holiday,
+        days: u8,
+        future: bool,
+    },
     /// The weekend adjacent to the holiday's date that [`Self::HolidayNear`]
     /// names: `next Labor Day weekend`, `the weekend of last Easter`.
     HolidayWeekendNear {
@@ -298,14 +317,15 @@ impl DateSpec {
             | DateSpec::CurrentDate
             | DateSpec::NextBusinessDay
             | DateSpec::ShiftedWeekday { .. } => TimeGrain::Day,
-            DateSpec::Rel { grain, .. } | DateSpec::Undefined { grain } => grain,
+            DateSpec::Rel { grain, .. } | DateSpec::PeriodOfDay { grain, .. } | DateSpec::Undefined { grain } => grain,
             DateSpec::Fortnight { .. }
             | DateSpec::Week { .. }
             | DateSpec::MonthWeek { .. }
             | DateSpec::WeekOf { .. }
             | DateSpec::WorkWeek { .. }
             | DateSpec::RestOfWeek
-            | DateSpec::HolidayDays { .. } => TimeGrain::Week,
+            | DateSpec::HolidayDays { .. }
+            | DateSpec::HolidayDaysNear { .. } => TimeGrain::Week,
             DateSpec::HolidayWeekend { .. } | DateSpec::HolidayWeekendNear { .. } => TimeGrain::Weekend,
             DateSpec::Quarter { .. } => TimeGrain::Quarter,
             DateSpec::Half { .. } => TimeGrain::Half,
@@ -320,6 +340,13 @@ impl DateSpec {
     /// Whether the spec names a single day.
     pub fn is_day(self) -> bool {
         self.grain() == Some(TimeGrain::Day) && !matches!(self, DateSpec::YearSlice { .. })
+    }
+
+    /// Whether a length starts on this year period through its first
+    /// day: the year to date, a relative year or a numbered one.
+    pub fn is_year_period(self) -> bool {
+        matches!(self, DateSpec::YearToDate | DateSpec::Rel { grain: TimeGrain::Year, .. })
+            || matches!(self, DateSpec::Cal { month: 0, day: 0, weekday: 0, .. })
     }
 }
 

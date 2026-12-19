@@ -162,6 +162,30 @@
         }
       },
       {
+        "name": "hef-hailo10h-s128",
+        "format": "FORMAT_HEF",
+        "files": [
+          "hailo/model-hailo10h-s128.hef"
+        ],
+        "backends": [
+          "hailo"
+        ],
+        "target": "hailo10h",
+        "fixed_seq": 128,
+        "fixed_batch": 1,
+        "compute_dtype": "DTYPE_I8",
+        "graph_input": "INPUT_EMBEDDINGS",
+        "graph_output": "OUTPUT_HIDDEN_STATES",
+        "host_weights": "weights-f32",
+        "produced_by": {
+          "from": "onnx-f32",
+          "container": "turbo-hailo-dfc@sha256:c7d6ded66be3eb361d6830eb3fa075f39af748224b73a984dfd8696b63d067d2",
+          "inputs": [
+            "calibration/hailo10h-texts.jsonl"
+          ]
+        }
+      },
+      {
         "name": "hef-hailo8-s128",
         "format": "FORMAT_HEF",
         "files": [
@@ -313,6 +337,11 @@
       "path": "all-minilm-l6-v2.calibration.jsonl",
       "to": "calibration/texts.jsonl",
       "sha256": "bde646a9a523e6dbb93315343bd363890ef31510625aee4a2e8c7a6fda65c3b4"
+    },
+    {
+      "path": "bge-base-en-v1.5.hailo10h-calibration.jsonl",
+      "to": "calibration/hailo10h-texts.jsonl",
+      "sha256": "8ca5c0c80ee533af891ddeddca4f5db0c715a96318177f5cbf6a9b299dd1359f"
     }
   ]
 }

@@ -104,6 +104,18 @@ pub(super) fn walk(
                 }
                 return;
             }
+            Item::Separator => {
+                let present = lexed
+                    .lexemes
+                    .get(p)
+                    .is_some_and(|l| crate::engine::lexer::invisible_separator(text, l.start, l.end, l.kind));
+                items = &items[1..];
+                if present {
+                    // The reading without the separator comes first.
+                    walk(chart, lexed, text, items, pos, stack, words, done, done_kids);
+                    pos += 1;
+                }
+            }
         }
     }
 }

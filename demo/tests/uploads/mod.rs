@@ -44,7 +44,7 @@ impl Put {
             None => "Transfer-Encoding: chunked\r\n".into(),
         };
         let head = format!(
-            "PUT /upload{path} HTTP/1.1\r\nHost: demo\r\nConnection: close\r\nContent-Type: {OCTET}\r\n{extra}{framing}\r\n"
+            "PUT /upload{path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Type: {OCTET}\r\n{extra}{framing}\r\n"
         );
         conn.write_all(head.as_bytes()).await.unwrap();
         Put(conn)

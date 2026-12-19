@@ -48,7 +48,7 @@ fn semana_santa_is_holy_week() {
             ("semana santa 2026", "semana santa 2026", "2026-03-29", "2026-04-06"),
             ("la semana santa de 2028", "semana santa de 2028", "2028-04-09", "2028-04-17"),
             ("esta semana santa", "semana santa", "2027-03-21", "2027-03-29"),
-            ("la próxima semana santa", "semana santa", "2027-03-21", "2027-03-29"),
+            ("la próxima semana santa", "próxima semana santa", "2027-03-21", "2027-03-29"),
             // Neighbours keep their reading.
             ("viernes santo", "viernes santo", "2027-03-26", "2027-03-27"),
             ("la semana", "semana", "2026-07-13", "2026-07-20"),
@@ -128,6 +128,73 @@ fn a_weekend_before_santa_stays_the_weekend() {
             if !plan.filters.iter().any(|f| f.surface == place) {
                 misses.push(format!("{lang} {query:?}: no filter on {place:?} in {:?}", plan.filters));
             }
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
+/// A counted or quantified `semana` (`1 semana`, `una semana`, `cada
+/// semana`, `por semana`) is a week of its own, so `santa` after it starts
+/// no Holy Week and a place such as `santa fe` keeps its name, as after
+/// `fin de`.
+#[test]
+fn a_counted_week_before_santa_stays_the_week() {
+    let analyzer = analyzer("es");
+    let mut misses = Vec::new();
+    for (query, week, place) in [
+        ("1 semana santa fe", Some("1 semana"), Some("santa fe")),
+        ("una semana santa cruz", Some("una semana"), Some("santa cruz")),
+        ("cada semana santa clara", Some("cada semana"), Some("santa clara")),
+        ("alquiler por semana santa monica", None, None),
+        ("una semana santa maria", Some("una semana"), Some("santa maria")),
+        ("alquiler una semana santa cruz, barato", Some("una semana"), Some("santa cruz")),
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        let surfaces: Vec<_> = plan.filters.iter().map(|f| f.surface.as_str()).collect();
+        let temporals: Vec<_> = temporal(&analyzer, query).into_iter().map(|(s, _, _)| s).collect();
+        let want: Vec<_> = week.into_iter().map(str::to_owned).collect();
+        if temporals != want || place.is_some_and(|p| !surfaces.contains(&p)) {
+            misses.push(format!("es {query:?}: got {surfaces:?}, want week {week:?} and place {place:?}"));
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
+/// A count, `una`, `cada` or `por` before `semana santa` holds the week
+/// only when a saint's name goes on from `santa` and ends the phrase. A
+/// year, a stop, a conjunction, an adjective or a verb after `santa`, or a
+/// word after the name that can make it a person, leaves Holy Week.
+#[test]
+fn a_counted_holy_week_with_no_place_stays_holy_week() {
+    let analyzer = analyzer("es");
+    let mut misses = Vec::new();
+    for query in [
+        "una semana santa",
+        "1 semana santa",
+        "cada semana santa",
+        "por semana santa",
+        "alquiler por semana santa",
+        "una semana santa, santa fe",
+        "1 semana santa y pascua",
+        "una semana santa en sevilla",
+        "una semana santa tranquila",
+        "una semana santa muy tranquila",
+        "una semana santa inolvidable en roma",
+        "cada semana santa viajamos a la playa",
+        "por semana santa viajamos a madrid",
+        "cada semana santa isabel cocina torrijas",
+        "cada semana santa paula y su familia viajan",
+        "una semana santa cristina se fue",
+        "por semana santa teresa vuelve a casa",
+        "cada semana santa maria viaja a sevilla",
+        "cada semana santa clara viaja a roma",
+        "toda una semana santa maria estuvo enferma",
+        "una semana santa ana y pedro",
+    ] {
+        let got = temporal(&analyzer, query);
+        let first = got.first().map(|(s, a, b)| (s.to_lowercase(), *a, *b));
+        if first != Some(("semana santa".to_string(), day("2027-03-21"), day("2027-03-29"))) {
+            misses.push(format!("es {query:?}: got {got:?}"));
         }
     }
     assert!(misses.is_empty(), "{}", misses.join("\n"));

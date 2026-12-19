@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use turbo_zoo::import::{BundleImport, Described};
-use turbo_zoo::{Artifact, Index};
+use turbo_zoo::{Artifact, Format, Index, Kind, ModelType};
 
 use super::{Found, find};
 
@@ -89,6 +89,34 @@ fn a_zoo_artifact_that_is_no_encoder_bundle_is_refused() {
 }
 
 #[test]
+fn a_bundle_of_heads_in_the_zoo_is_served_by_its_zoo_id() {
+    // `turbo-train-head assemble` lists its bundles as analysis artifacts,
+    // KIND_HEAD or KIND_MODEL in safetensors with the bundle's manifest
+    // among their files (MASC POS, UD English EWT, #4457, #4461).
+    let listed = |id: &str, kind: Kind| {
+        let mut a = entry("tiny-bert-bundle", id);
+        (a.model_type, a.kind, a.format, a.bundle) = (ModelType::AnalysisArtifact, kind, Format::Safetensors, None);
+        a
+    };
+    let mut loose = listed("tiny-loose", Kind::Head);
+    loose.files.retain(|f| f.path.as_str() != "manifest.json");
+    let all =
+        [listed("tiny-head", Kind::Head), listed("tiny-model", Kind::Model), listed("tiny-lexicon", Kind::Lexicon)];
+    let index = Index::parse(Index::to_canonical_json(&[all.as_slice(), &[loose]].concat()).as_bytes()).unwrap();
+    assert_eq!(bundle_id(find("tiny-head", &index, RECIPES)), "tiny-head");
+    assert_eq!(bundle_id(find("tiny-model", &index, RECIPES)), "tiny-model");
+    // Only its zoo id names it: the model id its manifest records names no
+    // encoder bundle of the index.
+    let e = find("turboembed/tiny-bert", &index, &[]).unwrap_err();
+    assert!(e.contains("names no zoo encoder bundle"), "{e}");
+    // A lexicon, or heads listed without the bundle's manifest, are refused.
+    for (id, what) in [("tiny-lexicon", "KIND_LEXICON"), ("tiny-loose", "KIND_HEAD")] {
+        let e = find(id, &index, RECIPES).unwrap_err();
+        assert!(e.contains(what) && e.contains("not an encoder bundle"), "{e}");
+    }
+}
+
+#[test]
 fn a_zoo_artifact_of_the_id_does_not_hide_the_model_the_id_names() {
     // The built-in index's KIND_MODEL entry shares its id with a recipe's
     // last component: the recipe is served.
@@ -130,7 +158,6 @@ fn the_catalogue_names_its_models_by_id_and_by_last_component() {
     for (id, want) in [
         ("bge-small-en-v1.5", "BAAI/bge-small-en-v1.5"),
         ("BAAI/bge-small-en-v1.5", "BAAI/bge-small-en-v1.5"),
-        ("potion-base-8M", "minishlab/potion-base-8M"),
         ("potion-code-16M", "minishlab/potion-code-16M"),
     ] {
         match find(id, &builtin, turbo_bundle::catalogue::MODELS) {
@@ -140,6 +167,19 @@ fn the_catalogue_names_its_models_by_id_and_by_last_component() {
             }
             other => panic!("{id}: {other:?}"),
         }
+    }
+}
+
+/// potion-base-8M has a catalogue recipe and a published bundle in the
+/// built-in index: every name of it serves the published bundle, which
+/// needs no upstream fetch and no sealing.
+#[cfg(feature = "full")]
+#[test]
+fn potion_base_8m_is_served_from_the_bundle_the_index_publishes() {
+    let builtin = Index::builtin();
+    assert!(turbo_bundle::catalogue::recipe("minishlab/potion-base-8M").is_some());
+    for id in ["potion-base-8M", "minishlab/potion-base-8M", "minishlab-potion-base-8m"] {
+        assert_eq!(bundle_id(find(id, &builtin, turbo_bundle::catalogue::MODELS)), "minishlab-potion-base-8m", "{id}");
     }
 }
 

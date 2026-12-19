@@ -96,7 +96,12 @@ fn a_fractional_day_and_hours_form_one_move() {
 fn an_empty_clock_window_does_not_expose_the_day_inside() {
     for lang in ["en", "es"] {
         let a = analyzer(lang);
-        for text in ["menos de 0 horas después de mañana", "less than 0 hours after today"] {
+        for text in [
+            "menos de 0 horas después de mañana",
+            "less than 0 hours after today",
+            "less than 0 minutes after today",
+            "menos de 0 horas después de hoy",
+        ] {
             let plan = a.analyze(text).unwrap();
             assert!(plan.filters.is_empty(), "{text}: {:?}", plan.filters);
         }
