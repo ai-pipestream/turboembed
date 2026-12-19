@@ -13,23 +13,21 @@
 
 use turbo_analysis::{Document, Span};
 
+use super::is_unit;
 use super::refused_shifts::{has_fraction, is_ago, is_amount, is_plain_day, is_relation, is_relation_link};
 use crate::lang_model::with_lowercase;
 use crate::model::{FilterKind, QueryFilter};
-use crate::refused_comparison::is_length_word;
 use crate::one_pass_filters::source_word_spans;
 
 /// How many words a length can take after its upper count: `3 working
 /// days`, `3 días hábiles`.
 const MAX_LENGTH_WORDS: usize = 4;
 
-/// A word of a length after its upper count: a word of a length that
-/// moves a day ([`is_length_word`]), a unit whose fraction has no exact
-/// length (`3 trimestres`), or a day unit whose fraction is exact when
-/// whole seconds (`3 nights`). A clock length is always exact, so the
-/// refusal never takes one.
+/// A word of a length after its upper count: a time unit, a unit whose
+/// fraction has no exact length (`3 trimestres`), or a day unit whose
+/// fraction is exact when whole seconds (`3 nights`).
 fn is_count_length_word(lower: &str) -> bool {
-    is_length_word(lower) || is_inexact_unit(lower) || day_unit_seconds(lower).is_some()
+    is_unit(lower) || is_inexact_unit(lower) || day_unit_seconds(lower).is_some()
 }
 
 /// The word between two counts: `1.5 to 3`, `1,5 a 3`, `1,5 tot 3`,
