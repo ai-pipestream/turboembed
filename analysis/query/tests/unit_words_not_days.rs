@@ -1,0 +1,202 @@
+//! A unit word is never a day of the month. `seconds`, `segundos` and
+//! `tweeden` are plurals, and a plural ordinal is a unit or a denominator,
+//! never a position; `a second` is a length. Real ordinals (`the second of
+//! august`, `2nd of august`, `el segundo de agosto`, `de tweede augustus`)
+//! still name a day.
+
+use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
+
+use QueryComparisonOp::{Gt, Lt, Range};
+
+fn local(s: &str) -> i64 {
+    DateTime::parse(s).unwrap().local_seconds()
+}
+
+fn at(s: &str) -> Option<i64> {
+    Some(local(s))
+}
+
+/// A time of day as the seconds after midnight its bounds carry.
+fn tod(s: &str) -> Option<i64> {
+    Some(local(&format!("1970-01-01T{s}")))
+}
+
+fn analyzer(language: &str) -> OnePassQueryAnalyzer {
+    OnePassQueryAnalyzer::builder()
+        .with_default_language(language)
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap()
+}
+
+type Row = (String, QueryComparisonOp, Option<i64>, Option<i64>);
+
+/// Each filter of `query` as its surface, comparison and bounds, with the
+/// free text left over.
+fn rows(analyzer: &OnePassQueryAnalyzer, query: &str) -> (Vec<Row>, String) {
+    let plan = analyzer.analyze(query).unwrap();
+    let rows = plan
+        .filters
+        .iter()
+        .map(|filter| {
+            let StructuredFilterPayload::Temporal(t) = &filter.payload else {
+                return (format!("{} (not temporal)", filter.surface), filter.comparison, None, None);
+            };
+            (filter.surface.clone(), filter.comparison, t.start_epoch_seconds, t.end_epoch_seconds)
+        })
+        .collect();
+    (rows, plan.free_text)
+}
+
+struct Want {
+    query: &'static str,
+    filters: Vec<(&'static str, QueryComparisonOp, Option<i64>, Option<i64>)>,
+    free: &'static str,
+}
+
+fn want(
+    query: &'static str,
+    filters: Vec<(&'static str, QueryComparisonOp, Option<i64>, Option<i64>)>,
+    free: &'static str,
+) -> Want {
+    Want { query, filters, free }
+}
+
+/// Each query gives the filters and free text wanted in every profile named.
+fn check(languages: &[&str], wants: &[Want]) {
+    let mut failures = Vec::new();
+    for language in languages {
+        let analyzer = analyzer(language);
+        for w in wants {
+            let filters = w.filters.iter().map(|&(s, op, a, b)| (s.to_owned(), op, a, b)).collect();
+            let want = (filters, w.free.to_owned());
+            let got = rows(&analyzer, w.query);
+            if got != want {
+                failures.push(format!("{language} {:?}:\n   got {got:?}\n  want {want:?}", w.query));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn a_counted_second_moves_the_clock() {
+    let moved = |q: &'static str| want(q, vec![(q, Range, tod("17:00:02"), tod("17:00:03"))], "");
+    check(
+        &["en", "es"],
+        &[
+            moved("2 seconds after 5pm"),
+            moved("2 second after 5pm"),
+            moved("2 secs after 5pm"),
+            moved("2 sec after 5pm"),
+            moved("2 Seconds After 5pm"),
+            want("2 seconds before 5pm", vec![("2 seconds before 5pm", Range, tod("16:59:58"), tod("16:59:59"))], ""),
+        ],
+    );
+}
+
+#[test]
+fn a_plural_ordinal_is_no_day() {
+    // The unit word is left as free text and the rest is the bound.
+    let after =
+        |q: &'static str, word: &'static str| want(q, vec![(&q[word.len() + 1..], Gt, tod("17:00:00"), None)], word);
+    check(
+        &["en", "es"],
+        &[
+            after("seconds after 5pm", "seconds"),
+            after("Seconds after 5pm", "Seconds"),
+            after("seconds after 17:00", "seconds"),
+            want("seconds before 5pm", vec![("before 5pm", Lt, None, tod("17:00:00"))], "seconds"),
+            want("seconds\nafter 5pm", vec![("after 5pm", Gt, tod("17:00:00"), None)], "seconds"),
+        ],
+    );
+    check(&["nl"], &[want("tweeden na 17:00", vec![("na 17:00", Gt, tod("17:00:00"), None)], "tweeden")]);
+    check(
+        &["es"],
+        &[want(
+            "segundos de agosto",
+            vec![("agosto", Range, at("2026-08-01T00:00"), at("2026-09-01T00:00"))],
+            "segundos",
+        )],
+    );
+    check(
+        &["en"],
+        &[
+            want(
+                "seconds of august",
+                vec![("august", Range, at("2026-08-01T00:00"), at("2026-09-01T00:00"))],
+                "seconds",
+            ),
+            want(
+                "the seconds week of august",
+                vec![("august", Range, at("2026-08-01T00:00"), at("2026-09-01T00:00"))],
+                "seconds week",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_second_after_an_article_is_no_day() {
+    check(
+        &["en", "es"],
+        &[
+            want("a second after 5pm", vec![("after 5pm", Gt, tod("17:00:00"), None)], "second"),
+            want("a second before 5pm", vec![("before 5pm", Lt, None, tod("17:00:00"))], "second"),
+        ],
+    );
+}
+
+#[test]
+fn a_real_ordinal_still_names_a_day() {
+    let aug2 = |q: &'static str| want(q, vec![(q, Range, at("2026-08-02T00:00"), at("2026-08-03T00:00"))], "");
+    check(
+        &["en", "es", "nl"],
+        &[
+            aug2("the second of august"),
+            aug2("second of august"),
+            aug2("august second"),
+            aug2("2nd of august"),
+            aug2("august 2nd"),
+            want(
+                "the second monday of may",
+                vec![("the second monday of may", Range, at("2027-05-10T00:00"), at("2027-05-11T00:00"))],
+                "",
+            ),
+            want(
+                "the second week of august",
+                vec![("the second week of august", Range, at("2026-08-10T00:00"), at("2026-08-17T00:00"))],
+                "",
+            ),
+            want(
+                "the second at 5pm",
+                vec![("the second at 5pm", Range, at("2026-08-02T17:00"), at("2026-08-02T18:00"))],
+                "",
+            ),
+            want("the second after 5pm", vec![("the second after 5pm", Gt, at("2026-08-02T17:00"), None)], ""),
+        ],
+    );
+    check(
+        &["es"],
+        &[
+            want(
+                "el segundo de agosto",
+                vec![("segundo de agosto", Range, at("2026-08-02T00:00"), at("2026-08-03T00:00"))],
+                "",
+            ),
+            want(
+                "el segundo día de agosto",
+                vec![("segundo día de agosto", Range, at("2026-08-02T00:00"), at("2026-08-03T00:00"))],
+                "",
+            ),
+        ],
+    );
+    check(
+        &["nl"],
+        &[want(
+            "de tweede augustus",
+            vec![("tweede augustus", Range, at("2026-08-02T00:00"), at("2026-08-03T00:00"))],
+            "",
+        )],
+    );
+}

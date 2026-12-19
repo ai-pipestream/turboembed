@@ -159,9 +159,11 @@ pub(in crate::lang) fn year_of(c: &Ctx<'_>, v: &Value) -> Option<YearRef> {
     }
 }
 
+/// The position an ordinal names. A plural (`seconds`, `thirds`,
+/// `segundos`, `tweeden`) is a unit or a denominator, never a position.
 pub(in crate::lang) fn nth(v: &Value) -> Option<u8> {
     match v {
-        Value::Ordinal(o) => u8::try_from(o.value).ok(),
+        Value::Ordinal(o) if !o.has(crate::value::flag::PLURAL) => u8::try_from(o.value).ok(),
         _ => None,
     }
 }
