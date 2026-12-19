@@ -212,13 +212,19 @@ carry them: `bundle/recipes/all-minilm-l6-v2.json`, and
 `bundle/recipes/bge-small-en-v1.5-hailo.json` and
 `bundle/recipes/bge-base-en-v1.5-hailo.json`, each a second build of the
 catalogued BGE recipe with the HEFs and the calibration texts added, so
-that a BGE bundle made by name still needs no compiler image. The BGE-small
-recipe carries only the Hailo-8 and Hailo-8L HEFs. The BGE-base recipe
-also carries a Hailo-10H HEF, `hef-hailo10h-s128`, whose recipe lists
+that a BGE bundle made by name still needs no compiler image. Both also
+carry a Hailo-10H HEF, `hef-hailo10h-s128`, quantized on
+`bundle/recipes/bge-base-en-v1.5.hailo10h-calibration.jsonl`. BGE-small's
+is 8-bit throughout. On a Hailo-10H every reference case reaches a cosine
+of 0.953 or more against the F32 reference, the 65 held-out texts
+described below reach 0.958 or more against the CPU, and
+`hailortcli run2` runs it at 113 frames/s, the same on HailoRT 5.1.1 and
+5.5.0. Quantized on the short MiniLM texts alone, the compiler's emulator
+gave 0.68 on a 128-token passage. With BGE-base's 16-bit layers the
+held-out texts reach 0.975, at 91 frames/s. BGE-base's recipe lists
 `"a16": ["ew_add", "normalization"]`: `hef_compile.py --a16` keeps the
 residual adds and the normalizations at 16-bit activations and weights,
-and the report says `a16=ew_add,normalization`. Its calibration texts
-(`bundle/recipes/bge-base-en-v1.5.hailo10h-calibration.jsonl`) are the
+and the report says `a16=ew_add,normalization`. The calibration texts are the
 MiniLM texts, 30 passages of six of them joined, and eight texts of one
 word or none: quantized on the short texts alone, BGE-base gave a cosine
 as low as 0.59 to the CPU's vectors on held-out sentences and 0.65 on

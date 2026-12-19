@@ -300,6 +300,14 @@ fn a_hef_is_compiled_from_the_export_in_a_pinned_container() {
 }
 
 #[test]
+fn the_16_bit_layer_kinds_are_the_compile_scripts() {
+    let script = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("hailo/hef_compile.py")).unwrap();
+    let kinds = script.lines().find_map(|l| l.strip_prefix("A16_KINDS = (")?.strip_suffix(')')).unwrap();
+    let kinds: Vec<&str> = kinds.split(", ").map(|k| k.trim_matches('"')).collect();
+    assert_eq!(kinds, convert::A16_KINDS);
+}
+
+#[test]
 fn a_recipe_file_that_changed_is_not_staged() {
     let d = scratch("local");
     let r = Recipe::load(&tiny_recipe(&d)).unwrap();

@@ -54,6 +54,19 @@ impl AsRef<PackedInput> for PackedInput {
         self
     }
 }
+// The fast tokenizer strips the input *before* applying the character map.
+// An isolated format character mapped to a space survives as a metaspace
+// piece. SentencePiece strips it after mapping. Preserve genuinely erased
+// words with UNK so first-subword positions still line up.
+pub(crate) fn empty_piece(sp: &SentencePiece, text: &str) -> u32 {
+    if sp.maps_to_spaces(text.trim())
+        && let Some(id) = sp.id("▁")
+    {
+        return id;
+    }
+    sp.unk_id()
+}
+
 /// Reused normalization workspace for prompt labels and document words.
 pub(crate) struct Packer<'a> {
     sp: &'a SentencePiece,
@@ -68,7 +81,7 @@ impl<'a> Packer<'a> {
         self.pieces.clear();
         self.sp.encode_ids(text, &mut self.scratch, &mut self.pieces);
         if self.pieces.is_empty() {
-            self.pieces.push(self.sp.unk_id());
+            self.pieces.push(empty_piece(self.sp, text));
         }
         // Match HF fast-tokenizer byte fallback: fuse a byte run to one UNK.
         let mut used = 0;
