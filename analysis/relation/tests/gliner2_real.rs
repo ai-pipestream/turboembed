@@ -276,3 +276,54 @@ fn release_labelled_relations_include_negative_cases() {
     assert_eq!((tp, fn_), (3, 0));
     assert_eq!(fp, positive.len() - tp + negative.len());
 }
+
+#[test]
+#[ignore = "uses the pinned GLiNER2 checkpoint; run with --release -- --ignored"]
+fn a_question_about_a_place_is_not_residence_and_an_explicit_sibling_survives() {
+    use turbo_analysis::View;
+    use turbo_analysis_layers::Sentences;
+
+    // Force the long-document path. The same neighboring sentence helps
+    // disambiguate the question but can distract from an explicit assertion.
+    let mut text = String::new();
+    let mut sentences = Spans::new(ViewId::SOURCE);
+    let mut append = |sentence: &str| {
+        let start = text.len();
+        text.push_str(sentence);
+        sentences.push(Span::new(start as u32, text.len() as u32));
+        text.push(' ');
+    };
+    for _ in 0..100 {
+        append("The day passed without incident.");
+    }
+    append("Everyone sat down for dinner.");
+    append("Nina, have you heard that the inn in Oslo is for rent?");
+    append("Everyone sat down for dinner.");
+    append("Sophie is taller than her sister Ingrid.");
+    let mut spans = Spans::new(ViewId::SOURCE);
+    for name in ["Nina", "Oslo", "Sophie", "Ingrid"] {
+        let start = text.find(name).unwrap();
+        spans.push(Span::new(start as u32, (start + name.len()) as u32));
+    }
+    let kinds = TagSet::new("kinds", &["person", "location"]);
+    let entities = Entities {
+        spans,
+        tokens: (0..4).map(|i| IxRange::new(i, i + 1)).collect(),
+        kind: ["person", "location", "person", "person"].map(|k| kinds.tag(k).unwrap()).into(),
+        kinds,
+        score: vec![1.0; 4],
+    };
+    let model = model();
+    let names = ["sibling of", "spouse of", "lives in"];
+    assert!(model.prompt(&text, &names).ids.len() > model.context_limit());
+    let config = ZeroShotRelationConfig::new(names.map(RelationLabel::new).into());
+    let annotator = ZeroShotRelationAnnotator::new(config, model).unwrap();
+    let doc = Document::new(text.as_str());
+    let (rel, edges) =
+        annotator.extract(doc.get::<View>().unwrap(), &entities, Some(&Sentences { spans: sentences })).unwrap();
+    let got: Vec<_> = (0..rel.kind.len())
+        .map(|i| (rel.subject[i].get(), rel.kinds.label(rel.kind[i]), rel.object[i].get()))
+        .collect();
+    assert_eq!(got, [(2, "sibling of", 3)]);
+    assert_eq!(edges.score, rel.score);
+}
