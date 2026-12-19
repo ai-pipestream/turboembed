@@ -1,0 +1,93 @@
+//! A counted move in clock units, or by an exact fraction of a day:
+//! `3 to 5 hours from today`, `3 to 5 hours from 5pm`, `3 to 5 hours ago`,
+//! `1.5 to 3 days from today`. Both bounds move the same point. A move
+//! from a day starts at that day's 00:00, from a clock at the clock, and
+//! from `now` at the reference instant. The range runs from where the
+//! earlier bound lands to the end of the unit the later bound lands in:
+//! the end of that hour, minute or second, or of that day when the later
+//! bound moves by whole days. A move in whole days at both ends is a day
+//! range ([`super::moved_days`]).
+
+use super::*;
+
+/// The window from `start` to the end of the unit `end` lands in. `None`
+/// unless both bounds move one point, each by a nonzero length, and the
+/// window is not empty.
+pub(super) fn moved_instant_range(
+    start: &Point,
+    end: &Point,
+    now: DateTime,
+) -> Option<(TimeKind, TimeGrain, Vec<Moment>)> {
+    if start.shift.is_zero() || end.shift.is_zero() || start.date != end.date || start.time != end.time {
+        return None;
+    }
+    let grain = super::super::points::grain(start)?.min(super::super::points::grain(end)?);
+    if let (DateSpec::None, TimeOfDay::Clock(c)) = (start.date, start.time) {
+        return dateless(&c, start, end, grain);
+    }
+    let (a, _) = landing(start, now)?;
+    let (to, to_day) = landing(end, now)?;
+    let b = if to_day { DateTime::midnight(to.date().plus_days(1)?) } else { to.plus_seconds(unit_seconds(end)?)? };
+    if b <= a {
+        return None;
+    }
+    let length = clock_duration(b.local_seconds() - a.local_seconds())?;
+    let timex = Timex::Range(datetime_timex(a), datetime_timex(b), length);
+    let span = Some(Span::Range(Some(Instant::DateTime(a)), Some(Instant::DateTime(b))));
+    Some((TimeKind::DateTimeRange, grain, vec![Moment { timex, span, future: true, first: true, whole_end: false }]))
+}
+
+/// Where a moved point lands, and whether it names a whole day.
+fn landing(p: &Point, now: DateTime) -> Option<(DateTime, bool)> {
+    let (_, moments) = super::super::points::moments(p, now)?;
+    let [moment] = moments.as_slice() else { return None };
+    match moment.span? {
+        Span::Point(Instant::Date(d)) => Some((DateTime::midnight(d), true)),
+        Span::Point(Instant::DateTime(t)) => Some((t, false)),
+        _ => None,
+    }
+}
+
+/// The length of the finest clock unit a bound moves by.
+fn unit_seconds(p: &Point) -> Option<i64> {
+    let unit = p.shift.finest()?;
+    unit.is_clock().then(|| unit.seconds())
+}
+
+/// The seconds a move in clock units covers, when they are whole.
+fn clock_seconds(shift: &Duration) -> Option<i64> {
+    let mut millis = 0i64;
+    for &(unit, n) in shift.parts() {
+        if !unit.is_clock() {
+            return None;
+        }
+        millis = millis.checked_add(unit.seconds().checked_mul(i64::from(n))?)?;
+    }
+    (millis % 1000 == 0).then_some(millis / 1000)
+}
+
+/// A move from a clock with no date: a time-of-day window for each hour
+/// the clock may name, which may cross midnight as `for 3 hours from
+/// 10pm` does.
+fn dateless(c: &Clock, start: &Point, end: &Point, grain: TimeGrain) -> Option<(TimeKind, TimeGrain, Vec<Moment>)> {
+    let (lo, hi) = (clock_seconds(&start.shift)?, clock_seconds(&end.shift)?.checked_add(unit_seconds(end)?)?);
+    if hi <= lo {
+        return None;
+    }
+    let length = clock_duration(hi - lo)?;
+    let (hours, n) = c.hours();
+    let mut out = Vec::new();
+    for (k, &h) in hours[..n].iter().enumerate() {
+        let base = i64::from(c.seconds_at(h));
+        let day = |s: i64| u32::try_from(s.rem_euclid(86_400)).ok();
+        let (st, et) = (day(base + lo)?, day(base + hi)?);
+        let timex = Timex::Range(
+            TimexPoint { date: TimexDate::None, time: TimexTime::seconds(st) },
+            TimexPoint { date: TimexDate::None, time: TimexTime::seconds(et) },
+            length,
+        );
+        let span = Some(Span::Range(Some(Instant::Time(st)), Some(Instant::Time(et))));
+        out.push(Moment { timex, span, future: true, first: k == 0, whole_end: false });
+    }
+    Some((TimeKind::TimeRange, grain, out))
+}

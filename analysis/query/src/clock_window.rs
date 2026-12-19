@@ -439,10 +439,20 @@ pub(crate) fn split_before_cues(
     };
     let mut out = Vec::with_capacity(windows.len());
     for (lo, hi, trig_lo, trig_hi) in windows {
-        let cut = (lo + 1..hi).find(|&k| {
-            cue_at(k, hi)
-                && !moves_duration(lo, k, hi)
-                && (lo + 1..k).any(|j| connector(j, hi) && (lo..j).any(timeish) && (j + 1..k).any(timeish))
+        // Give a counted between phrase before a day part the upper single-move fallback.
+        #[rustfmt::skip]
+        let counted_part = !spanish && lo + 6 < hi && is(lo, &["between"]) && is(lo + 2, &["and"])
+            && token(lo + 1).bytes().any(|b| b.is_ascii_digit()) && token(lo + 3).bytes().any(|b| b.is_ascii_digit())
+            && with_lowercase(token(lo + 4), |w| matches!(w, "hour" | "hours" | "minute" | "minutes" | "second" | "seconds"))
+            && is(lo + 5, &["from", "after", "before"])
+            && (lo + 6..starts.len()).any(|k| is(k, &["morning", "afternoon", "evening", "night"]));
+        let hi = if counted_part { starts.len() } else { hi };
+        let cut = counted_part.then_some(lo + 3).or_else(|| {
+            (lo + 1..hi).find(|&k| {
+                cue_at(k, hi)
+                    && !moves_duration(lo, k, hi)
+                    && (lo + 1..k).any(|j| connector(j, hi) && (lo..j).any(timeish) && (j + 1..k).any(timeish))
+            })
         });
         if let Some(k) = cut {
             let ((a_lo, a_hi), (b_lo, b_hi)) = (triggers(lo, k), triggers(k, hi));
