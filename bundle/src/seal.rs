@@ -274,10 +274,10 @@ fn require_hef_report(recipe: &Recipe, c: &crate::convert::Conversion, reported:
     if recipe.manifest.get("classifier").is_some_and(|v| !v.is_null()) {
         expected_rows.push(("output", Some("classifier_input")));
     }
-    // A report from before the setting existed names no level: it is
-    // checked only for a HEF whose recipe names one.
-    if let Some(kinds) = arg("--a16") {
-        expected_rows.push(("a16", Some(kinds)));
+    // A report from before the setting has no a16 row: one is needed only
+    // when the recipe names layers, and must be empty when it names none.
+    if arg("--a16").is_some() || fields.iter().any(|f| f.as_str().is_some_and(|f| f.starts_with("a16="))) {
+        expected_rows.push(("a16", Some(arg("--a16").unwrap_or(""))));
     }
     for (key, expected) in expected_rows {
         let mut values =
@@ -537,64 +537,4 @@ fn walk(root: &Path, dir: &Path) -> Result<Vec<String>> {
 }
 
 #[cfg(test)]
-mod test {
-    use super::*;
-
-    fn dslim() -> (Recipe, crate::convert::Conversion) {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("recipes/dslim-bert-base-ner-hailo.json");
-        let recipe = Recipe::load(&path).unwrap();
-        let hef = crate::convert::conversions(&recipe)
-            .unwrap()
-            .into_iter()
-            .find(|c| c.script == crate::convert::HEF_COMPILE)
-            .unwrap();
-        (recipe, hef)
-    }
-
-    fn report(recipe: &Recipe, c: &crate::convert::Conversion, output: &str) -> Value {
-        let calibration = &recipe.local.iter().find(|l| l.to == c.inputs[0]).unwrap().sha256;
-        let (pairs, _) = c.args.as_chunks::<2>();
-        let arg = |flag: &str| pairs.iter().find(|[k, _]| k == flag).map(|[_, v]| v.as_str());
-        json!({
-            "tool": "hailo-dataflow-compiler",
-            "container": c.container,
-            "settings": [
-                format!("calibration_sha256={calibration}"),
-                format!("hw_arch={}", arg("--target").unwrap()),
-                format!("seq={}", arg("--seq").unwrap()),
-                format!("heads={}", arg("--heads").unwrap()),
-                format!("compiler_optimization={}", arg("--compiler-optimization").unwrap_or("default")),
-                format!("output={output}"),
-            ],
-        })
-    }
-
-    #[test]
-    fn a_classifier_hef_must_stop_at_the_classifier_input() {
-        let (recipe, hef) = dslim();
-        let refused = require_hef_report(&recipe, &hef, &report(&recipe, &hef, "export")).unwrap_err();
-        assert!(refused.contains("output"), "{refused}");
-        require_hef_report(&recipe, &hef, &report(&recipe, &hef, "classifier_input")).unwrap();
-    }
-
-    #[test]
-    fn a_hef_whose_recipe_names_16_bit_layers_must_report_them() {
-        let (recipe, mut hef) = dslim();
-        hef.args.extend(["--a16".into(), "ew_add,normalization".into()]);
-        let mut r = report(&recipe, &hef, "classifier_input");
-        let refused = require_hef_report(&recipe, &hef, &r).unwrap_err();
-        assert!(refused.contains("a16"), "{refused}");
-        r["settings"].as_array_mut().unwrap().push(json!("a16=ew_add"));
-        let refused = require_hef_report(&recipe, &hef, &r).unwrap_err();
-        assert!(refused.contains("a16"), "{refused}");
-        *r["settings"].as_array_mut().unwrap().last_mut().unwrap() = json!("a16=ew_add,normalization");
-        require_hef_report(&recipe, &hef, &r).unwrap();
-    }
-
-    #[test]
-    fn a_hef_without_a_classifier_may_export() {
-        let (mut recipe, hef) = dslim();
-        recipe.manifest["classifier"] = Value::Null;
-        require_hef_report(&recipe, &hef, &report(&recipe, &hef, "export")).unwrap();
-    }
-}
+mod test;

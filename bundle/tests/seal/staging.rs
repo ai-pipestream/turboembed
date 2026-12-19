@@ -239,6 +239,7 @@ fn staged_hefs_require_the_recipe_calibration_digest_for_every_target() {
         ("all-minilm-l6-v2-npu-s256", "hailo8"),
         ("bge-small-en-v1.5-hailo", "hailo8"),
         ("bge-small-en-v1.5-hailo", "hailo8l"),
+        ("bge-small-en-v1.5-hailo", "hailo10h"),
         ("bge-base-en-v1.5-hailo", "hailo8"),
         ("bge-base-en-v1.5-hailo", "hailo8l"),
         ("bge-base-en-v1.5-hailo", "hailo10h"),
