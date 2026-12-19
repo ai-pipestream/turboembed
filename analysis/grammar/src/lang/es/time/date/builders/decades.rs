@@ -84,11 +84,12 @@ pub(in crate::lang) fn b_years_digits(v: &[Value], c: &Ctx<'_>) -> Option<Value>
 
 /// Whether another four-digit year follows the match in its paragraph,
 /// alone or after a separator sequence: a comma or semicolon, then a
-/// conjunction, either alone, an en or em dash alone, `y`, `o` or
+/// conjunction, either alone, an en or em dash alone, `y`, `e`, `o` or
 /// `ni`, with `y/o` counting as one conjunction: `los años 2020 y
 /// 2021` and `los años 2020, y 2021` list two years, and the first of
-/// them is no decade. After `entre` only a `y` that directly joins
-/// two years, not the `y` of `y/o`, joins them as one range.
+/// them is no decade. The next year may take an article or repeat `año`.
+/// After `entre` only a `y` that directly joins two years, not the `y`
+/// of `y/o`, joins them as one range.
 fn lists_years(c: &Ctx<'_>) -> bool {
     let Some(first) = c.after() else { return false };
     let year = |a: usize| c.raw(a).len() == 4 && c.raw(a).bytes().all(|b| b.is_ascii_digit());
@@ -104,12 +105,15 @@ fn lists_years(c: &Ctx<'_>) -> bool {
     if comma || c.is_punct(a, '\u{2013}') || c.is_punct(a, '\u{2014}') {
         a += 1;
     }
-    if (a == first || comma) && a < c.lexed.len() && matches!(c.word(a), "y" | "o" | "ni") {
+    if (a == first || comma) && a < c.lexed.len() && matches!(c.word(a), "y" | "e" | "o" | "ni") {
         let was_y = c.word(a) == "y";
         a += 1;
         if was_y && a + 1 < c.lexed.len() && c.is_punct(a, '/') && c.word(a + 1) == "o" {
             a += 2;
         }
+    }
+    while a < c.lexed.len() && matches!(c.word(a), "el" | "la" | "año") {
+        a += 1;
     }
     a < c.lexed.len() && (first..=a).all(|i| c.joins_previous(i)) && year(a)
 }

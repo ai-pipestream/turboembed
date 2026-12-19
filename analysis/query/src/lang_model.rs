@@ -389,7 +389,7 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
                 | "ma\u{0301}ximo" | "mi\u{0301}nimo" | "shorter" | "under" | "up"
                 // The part of a period: `eod tomorrow`, `al final de mañana`, `a principios de julio`.
                 | "comienzos" | "eod" | "fin" | "final" | "finales" | "fines" | "inicio" | "inicios" | "mediados" | "principios"
-                | "until" | "viene" | "within" | "working" | "y"
+                | "until" | "viene" | "within" | "working" | "e" | "y"
                 | "primer" | "primera" | "primero" | "tercer" | "tercera" | "tercero"
         ) || crate::move_head::is_mas(lower) || is_grammar_trigger(lower)
             // `date` only as the end of `to date`: `current date format`

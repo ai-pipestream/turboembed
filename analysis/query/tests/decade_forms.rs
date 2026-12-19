@@ -341,15 +341,15 @@ fn a_dutch_decennium_before_dead_digits_reads_nothing() {
 }
 
 /// Years listed after `los años` are those years: the first is no decade
-/// when another four-digit year follows it, alone or after a comma, `y`
-/// or `o`.
+/// when another four-digit year follows it, alone or after a comma, `y`,
+/// `e` or `o`, including an article or `año` before the next year.
 #[test]
 fn spanish_years_in_a_list_read_as_each_year() {
     let year = |y: i32| {
         let (start, end) = (local(&format!("{y}-01-01T00:00")), local(&format!("{}-01-01T00:00", y + 1)));
         (y.to_string(), QueryComparisonOp::Range, Some(start), Some(end))
     };
-    let lists: [(&str, &[i32]); 9] = [
+    let lists: [(&str, &[i32]); 17] = [
         ("los años 2020 y 2021", &[2020, 2021]),
         ("los años 2000, 2001 y 2002", &[2000, 2001, 2002]),
         ("en los años 2010 y 2011 hubo crisis", &[2010, 2011]),
@@ -359,6 +359,14 @@ fn spanish_years_in_a_list_read_as_each_year() {
         ("los años 1990, 2000 y 2010", &[1990, 2000, 2010]),
         ("los años 2020 2021", &[2020, 2021]),
         ("los anos 2020 y 2021", &[2020, 2021]),
+        ("los años 2000 y el 2001", &[2000, 2001]),
+        ("los años 2000 e 2001", &[2000, 2001]),
+        ("los años 2000, el 2001 y el 2002", &[2000, 2001, 2002]),
+        ("los años 1990 y el 1991", &[1990, 1991]),
+        ("los años 2010 y el 2011", &[2010, 2011]),
+        ("los años 2020 y el 2021", &[2020, 2021]),
+        ("durante los años 2000 y el 2001", &[2000, 2001]),
+        ("los años 2000, y el 2001", &[2000, 2001]),
     ];
     let mut misses = Vec::new();
     for lang in ["es", "en", "nl"] {
@@ -369,6 +377,13 @@ fn spanish_years_in_a_list_read_as_each_year() {
             if got != want {
                 misses.push(format!("{lang} {query:?}: got {got:?} free {free:?}, want {want:?}"));
             }
+        }
+        let (got, _) = temporal(&analyzer, "los años 2000 y año 2001");
+        let mut with_noun = vec![year(2000)];
+        let (_, op, start, end) = year(2001);
+        with_noun.push(("año 2001".to_string(), op, start, end));
+        if got != with_noun {
+            misses.push(format!("{lang} repeated año: got {got:?}, want {with_noun:?}"));
         }
     }
     assert!(misses.is_empty(), "\n{}", misses.join("\n"));
