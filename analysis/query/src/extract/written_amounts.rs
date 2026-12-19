@@ -19,9 +19,13 @@
 use turbo_analysis::{Document, Span};
 use turbo_grammar::engine::paragraph_break_in;
 
+use super::halved_money::{hundred, scale_goes_on, scale_power};
 use crate::lang_model::with_lowercase;
 use crate::model::QueryFilter;
 use crate::one_pass_filters::source_word_spans;
+
+mod currency;
+pub(crate) use currency::is_currency_adjacent;
 
 /// An amount before a unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -129,64 +133,15 @@ pub(super) fn is_space(gap: &str) -> bool {
     !gap.is_empty() && joins_words(gap)
 }
 
-/// Whether `c` is a sign the query's money reader reads as a price (`$`,
-/// `€`, `£`, `¥`, `₹`, ...: [`turbo_numeric::money::DEFAULT_SYMBOLS`]).
-/// A currency sign it does not read (`¢`, `₦`) is no price sign: no
-/// price would take the number's place.
-fn is_price_sign(c: char) -> bool {
-    turbo_numeric::money::DEFAULT_SYMBOLS.iter().any(|&(sign, _)| sign == c)
-}
-
-/// Digits with at most one decimal or group mark (`5`, `12.5`, `5,50`),
-/// excluding dotted dates (`2.1.2026`) and suffixed tokens (`3pm`).
-fn is_plain_digits(token: &str) -> bool {
-    let marks = token.bytes().filter(|&b| b == b'.' || b == b',').count();
-    token.bytes().any(|b| b.is_ascii_digit())
-        && token.bytes().all(|b| b.is_ascii_digit() || b == b'.' || b == b',')
-        && marks <= 1
-}
-
-/// Whether the token at `start..end` is an amount a sign before it can
-/// price: plain digits (`5`, `12.5`, `5,50`, `2024`) that open no date or
-/// clock (`1/2/2026`, `10:30`). A sign before any other token (`€3pm`,
-/// `€10:30`, `€1/2/2026`, `€2.1.2026`) leaves it the reading it has alone.
-fn prefix_amount(src: &str, start: usize, end: usize) -> bool {
-    let token = src.get(start..end).unwrap_or_default();
-    is_plain_digits(token) && !src.get(end..).unwrap_or_default().starts_with(['/', ':', '-'])
-}
-
-/// Whether the token at `start..end` is an amount a sign after it can
-/// price: plain digits (`5`, `12.5`, `5,50`) that are no year (`2024`) and
-/// continue no date or clock (`1/2`, `10:30`). A sign after any other
-/// token (`2024€`, `2024-01-02€`, `3pm€`) leaves it the reading it has
-/// alone.
-fn plain_amount(src: &str, start: usize, end: usize) -> bool {
-    let token = src.get(start..end).unwrap_or_default();
-    let year = token.len() == 4 && is_whole(token) && token.parse::<u16>().is_ok_and(|n| (1900..=2099).contains(&n));
-    is_plain_digits(token) && !year && !src.get(..start).unwrap_or_default().ends_with(['/', ':', '-'])
-}
-
-/// Whether a price sign stands immediately before `start` or
-/// immediately after `end` in `src`. Each side prices only a plain
-/// amount of its own, and a sign after `end` prices nothing when a
-/// digit right behind it opens the next amount (`7/4/2026€20`, `3pm€5`).
-pub(crate) fn is_currency_adjacent(src: &str, start: usize, end: usize) -> bool {
-    let mut after = src.get(end..).unwrap_or_default().chars();
-    (src.get(..start).and_then(|s| s.chars().next_back()).is_some_and(is_price_sign) && prefix_amount(src, start, end))
-        || (after.next().is_some_and(is_price_sign)
-            && !after.next().is_some_and(|c| c.is_ascii_digit())
-            && plain_amount(src, start, end))
-}
-
 /// The amount that ends just before word `unit`, with only whitespace and
 /// no paragraph break after it.
 pub(super) fn amount_before(src: &str, toks: &[Span], unit: usize) -> Option<Amount> {
     let word = |k: usize| &src[toks[k].range()];
     let gap = |a: usize, b: usize| &src[toks[a].end as usize..toks[b].start as usize];
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(word(k), f);
-    // A number right beside a price sign (`$`, `€`, `£`, `¥`, etc.) is a
-    // price, which the time window never takes: it is no whole part of the
-    // fraction after it (`$5 1/2 hour ago`, `€5 ½ hour ago`, `5€ 1/2 hour ago`).
+    // A number beside a price sign is a price, which the time window
+    // never takes: it is no whole part of the fraction after it (`$5 1/2
+    // hour ago`, `€5 ½ hour ago`, `5€ 1/2 hour ago`).
     let priced = |k: usize| is_currency_adjacent(src, toks[k].start as usize, toks[k].end as usize);
     let prev = unit.checked_sub(1);
     let tail_start = prev.map_or(0, |p| toks[p].end as usize);
@@ -328,7 +283,7 @@ pub(super) fn half_link(src: &str, toks: &[Span], last: usize) -> Option<usize> 
     if is(last, |w| matches!(w, "medio" | "media")) {
         back(last, |w| w == "y")
     } else if is(last, |w| w == "half") {
-        let article = back(last, |w| matches!(w, "a" | "een"));
+        let article = back(last, |w| matches!(w, "a" | "een" | "één"));
         let link = back(article.unwrap_or(last), |w| matches!(w, "and" | "en"))?;
         let english = is(link, |w| w == "and");
         (!article.is_some_and(|a| is(a, |w| w == "a") != english)).then_some(link)
@@ -452,6 +407,10 @@ fn percent_in_two_words(src: &str, toks: &[Span], link: usize, first: usize) -> 
 /// read it in a quantity of its own (`3 meters and a half square meter`),
 /// or its unit follows it (`3 meter and a half liter`, `3 km y medio
 /// litro`). Then the quantity before it stays.
+///
+/// A quantity with a half right after a hundred or a thousand in its
+/// amount (`a hundred and a half kilometers`) is refused the same way:
+/// [`half_after_hundred`].
 pub(super) fn drop_halved_quantities(doc: &Document, quantities: &mut Vec<QueryFilter>) {
     if quantities.is_empty() {
         return;
@@ -466,10 +425,76 @@ pub(super) fn drop_halved_quantities(doc: &Document, quantities: &mut Vec<QueryF
             let link = toks.partition_point(|t| t.start < q.span.end);
             half_after_span(src, &toks, q.span.end, link)
                 .is_some_and(|half| !read_apart(half) && !unit_follows_half(src, &toks, link, half))
+                || half_after_hundred(src, &toks, q.span)
         })
         .map(|q| q.span)
         .collect();
     quantities.retain(|q| !halved.contains(&q.span));
+}
+
+/// A half word in the English, Spanish or Dutch number grammars: `half`,
+/// `halve`, `medio`, `media`.
+fn is_half_word(lower: &str) -> bool {
+    matches!(lower, "half" | "halve" | "medio" | "media")
+}
+
+/// Whether the words in `span` hold a half right after a hundred or a
+/// thousand: `a hundred and a half`, `a thousand and one half`, `honderd
+/// en een half`, `honderd en een halve`, `tweehonderd en een half`,
+/// `ciento y medio`. The half may be half of the hundred (`ciento y
+/// medio` is 150), so the amount has no reading.
+fn half_after_hundred(src: &str, toks: &[Span], span: Span) -> bool {
+    let first = toks.partition_point(|t| t.end <= span.start);
+    let end = toks.partition_point(|t| t.start < span.end);
+    let is = |k: usize, f: fn(&str) -> bool| with_lowercase(&src[toks[k].range()], f);
+    (first..end).any(|k| {
+        if !is(k, is_half_word) {
+            return false;
+        }
+        let counted = k.checked_sub(1).filter(|&a| is(a, |w| matches!(w, "a" | "one" | "een" | "één")));
+        let link = counted.unwrap_or(k).checked_sub(1).filter(|&l| is(l, |w| matches!(w, "and" | "en" | "y")));
+        link.and_then(|l| l.checked_sub(1)).is_some_and(|w| w >= first && hundred(src, toks, w))
+    })
+}
+
+/// Whether the words in `span`, a time reading, hold a unit with a half
+/// after it and a hundred or a scale in the count before it: `a hundred
+/// days and a half`, `cien días y medio`, `tweehonderd dagen en een half`.
+/// As in money (`three hundred dollars and a half`), the half may be half
+/// of the hundred, so the length has no reading. So does a count that a
+/// hundred or a scale goes on into before the reading (`a hundred - 5
+/// days and a half`, `cien y 5 días y medio`), as in money:
+/// [`scale_goes_on`]. After digits or a count with no hundred it is half
+/// of one unit (`100 days and a half`, `three days and a half`). When the
+/// reading goes on with a unit of time, the half opens that unit and is
+/// its own (`a hundred days and a half hour`).
+fn half_after_scaled_unit(src: &str, toks: &[Span], span: Span) -> bool {
+    let first = toks.partition_point(|t| t.end <= span.start);
+    let end = toks.partition_point(|t| t.start < span.end);
+    let is = |k: usize, f: fn(&str) -> bool| with_lowercase(&src[toks[k].range()], f);
+    let led = scale_goes_on(src, toks, first) == Some(true);
+    (first..end).any(|unit| {
+        (led || (first..unit).any(|k| is(k, |w| scale_power(w).is_some())))
+            && (unit + 1..end.min(unit + 4)).any(|half| {
+                unit_before_half(src, toks, half) == Some(unit)
+                    && !(half + 1 < end && is(half + 1, super::refused_shifts::is_unit))
+            })
+    })
+}
+
+/// Drops the lengths with a half right after a hundred or a thousand
+/// (`a hundred and a half days`) or after the unit of one (`a hundred
+/// days and a half`), which have no reading: [`half_after_hundred`],
+/// [`half_after_scaled_unit`].
+pub(super) fn drop_hundred_halves(doc: &Document, filters: &mut Vec<QueryFilter>) {
+    let src = doc.source();
+    if !filters.iter().any(|f| {
+        f.surface.split(|c: char| !c.is_alphabetic()).any(|w| !w.is_empty() && with_lowercase(w, is_half_word))
+    }) {
+        return;
+    }
+    let toks = source_word_spans(doc);
+    filters.retain(|f| !half_after_hundred(src, &toks, f.span) && !half_after_scaled_unit(src, &toks, f.span));
 }
 
 /// A word that ends a written amount and starts the length's unit:
