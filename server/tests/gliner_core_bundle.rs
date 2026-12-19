@@ -20,8 +20,12 @@ use tonic::Code;
 use turbo::deberta::package::CORE_BUNDLE_SUBDIR;
 use turbo_kserve::api::{Runtime, TURBO_E_BUNDLE_INVALID, TURBO_E_UNSUPPORTED_OPTION, field, version};
 use turbo_kserve::config::{DEFAULT_MAX_MESSAGE_BYTES as MAX, Device, ModelConfig};
+use turbo_kserve::proto::ModelMetadataRequest;
+use turbo_kserve::proto::grpc_inference_service_client::GrpcInferenceServiceClient;
 use turbo_kserve::proto::result::analyze_progressive_event::Event;
-use turbo_kserve::proto::result::{AnalyzePipelineRequest, DeviceBackend, DeviceName, OpenSpanSchema};
+use turbo_kserve::proto::result::{
+    AnalyzePipelineRequest, DeviceBackend, DeviceName, Dtype, OpenSpanSchema, Precision,
+};
 use turbo_kserve::{Serve, Server};
 use turbo_scratch::Scratch;
 
@@ -187,4 +191,99 @@ async fn server_refuses_missing_backend_artifact_with_unsupported_option_naming_
         assert!(err.contains("TURBO_E_UNSUPPORTED_OPTION"), "{err}");
         assert!(err.contains("cpu"), "{err}");
     }
+}
+
+#[tokio::test]
+async fn sealed_packages_serve_at_fastest_in_f16_on_cuda_and_refuse_fastest_on_cpu() {
+    let req_cuda = std::env::var("TURBO_TEST_REQUIRE_CUDA").is_ok_and(|v| !v.is_empty() && v != "0");
+    let (server, mut client) = serve().await;
+    let mut kserve = GrpcInferenceServiceClient::connect(format!("http://{}", server.local_addr())).await.unwrap();
+
+    // CPU always refuses PRECISION_FASTEST on sealed GLiNER and GLiNER2 packages.
+    for (name, pkg_path) in [("gliner-cpu", gliner::package_with_core()), ("gliner2-cpu", gliner2::package_with_core())]
+    {
+        let mut req = load_req(name, pkg_path.to_str().unwrap(), 1, turbo::TURBO_PRECISION_FASTEST);
+        req.device_name = cpu_name();
+        let err = client.load_bundle(req).await.unwrap_err();
+        assert_eq!(refusal(&err), (Code::Unimplemented, TURBO_E_UNSUPPORTED_OPTION), "{err:?}");
+        assert!(err.message().contains("PRECISION_FASTEST"), "{err:?}");
+        assert!(err.message().contains("(cpu): precision PRECISION_FASTEST"), "{err:?}");
+        assert!(err.message().contains("cpu has no F16 DeBERTa-v2 encoder"), "{err:?}");
+    }
+
+    // Sealed packages run at PRECISION_FASTEST on both cuda and levelzero.
+    // The tiny fixture packages use intermediate=48 (not a multiple of 32), so
+    // levelzero accepts PRECISION_FASTEST and falls back to DTYPE_F32 by contract.
+    let req_levelzero = std::env::var("TURBO_TEST_REQUIRE_LEVELZERO").is_ok_and(|v| !v.is_empty() && v != "0");
+    for (backend_name, proto_backend, expected_dtype, expected_dtype_name, required, env_var) in [
+        ("cuda", DeviceBackend::Cuda, Dtype::F16, "DTYPE_F16", req_cuda, "TURBO_TEST_REQUIRE_CUDA"),
+        ("levelzero", DeviceBackend::Levelzero, Dtype::F32, "DTYPE_F32", req_levelzero, "TURBO_TEST_REQUIRE_LEVELZERO"),
+    ] {
+        let Some((_, ord)) = device_available(backend_name) else {
+            if required {
+                panic!("{env_var} set but no {backend_name} device listed ({})", version());
+            }
+            continue;
+        };
+        let gliner_name = format!("gliner-{backend_name}-f16");
+        let gliner2_name = format!("gliner2-{backend_name}-f16");
+        for (name, pkg_path) in
+            [(gliner_name.as_str(), gliner::package_with_core()), (gliner2_name.as_str(), gliner2::package_with_core())]
+        {
+            let mut req = load_req(name, pkg_path.to_str().unwrap(), 1, turbo::TURBO_PRECISION_FASTEST);
+            req.device_name = Some(DeviceName { backend: proto_backend as i32, ordinal: ord });
+            let resp = client.load_bundle(req).await.unwrap().into_inner();
+            let exec = resp.capabilities.unwrap().execution.unwrap();
+            assert_eq!(exec.backend, proto_backend as i32, "{name}");
+            assert_eq!(exec.precision, Precision::Fastest as i32, "{name}");
+            assert_eq!(exec.compute_dtype, expected_dtype as i32, "{name}");
+
+            let meta = kserve
+                .model_metadata(ModelMetadataRequest { name: name.into(), version: String::new() })
+                .await
+                .unwrap()
+                .into_inner();
+            assert_eq!(meta.properties.get("session_info.precision").map(String::as_str), Some("PRECISION_FASTEST"));
+            assert_eq!(
+                meta.properties.get("session_info.compute_dtype").map(String::as_str),
+                Some(expected_dtype_name)
+            );
+            assert_eq!(meta.properties.get("execution.precision").map(String::as_str), Some("PRECISION_FASTEST"));
+            assert_eq!(meta.properties.get("execution.compute_dtype").map(String::as_str), Some(expected_dtype_name));
+        }
+
+        let mut stream = client
+            .analyze_document_progressive(AnalyzePipelineRequest {
+                doc_id: format!("doc-{backend_name}-fastest"),
+                text: "Alice visited Paris.".into(),
+                model: gliner_name,
+                steps: vec![
+                    "turbo-sentdetect:rules".into(),
+                    "turbo-tokenize:uax29-untyped".into(),
+                    "turbo:subwords".into(),
+                    "turbo:gliner".into(),
+                ],
+                open_span: Some(OpenSpanSchema {
+                    labels: vec!["person".into(), "location".into()],
+                    threshold: Some(0.0),
+                    nested: false,
+                    token_windows: false,
+                    prompts: Vec::new(),
+                    ensemble: None,
+                }),
+                ..Default::default()
+            })
+            .await
+            .unwrap()
+            .into_inner();
+        let mut done = false;
+        while let Some(ev) = stream.next().await {
+            if let Some(Event::Complete(_)) = ev.unwrap().event {
+                done = true;
+            }
+        }
+        assert!(done, "progressive inference did not complete on {backend_name} FASTEST");
+    }
+
+    server.stop().await;
 }

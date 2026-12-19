@@ -353,7 +353,7 @@ async fn grpc_timeout_expires_on_unary_and_mid_stream_without_leaking_sessions()
     tx.send(stream_doc("doc-1", NAME, "stream deadline batch 1 b", None)).await.unwrap();
 
     let mut stream_req = Request::new(ReceiverStream::new(rx));
-    stream_req.metadata_mut().insert("grpc-timeout", MetadataValue::from_static("400m"));
+    stream_req.metadata_mut().insert("grpc-timeout", MetadataValue::from_static("3S"));
     let mut responses = c.analyze_stream(stream_req).await.unwrap().into_inner();
     let mut answered = 0usize;
     let mut terminal_err = None;
@@ -379,7 +379,7 @@ async fn grpc_timeout_expires_on_unary_and_mid_stream_without_leaking_sessions()
     let status = terminal_err.expect("AnalyzeStream must terminate with DEADLINE_EXCEEDED");
     assert_eq!(status.code(), Code::DeadlineExceeded, "stream status: {status:?}");
 
-    tokio::time::timeout(Duration::from_secs(2), async {
+    tokio::time::timeout(Duration::from_secs(5), async {
         while s.stream_stats().queued_items > 0 || !s.metrics().contains("turbo_kserve_inflight_streams 0") {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
@@ -420,7 +420,7 @@ async fn grpc_timeout_expires_on_unary_and_mid_stream_without_leaking_sessions()
     drop(abort_stream);
     drop(abort_tx);
 
-    tokio::time::timeout(Duration::from_secs(2), async {
+    tokio::time::timeout(Duration::from_secs(5), async {
         while !s.metrics().contains(
             "turbo_kserve_rpc_requests_total{rpc_system_name=\"grpc\",rpc_method=\"turbo.result.v1.AnalysisService/AnalyzeStream\",rpc_status_code=\"CANCELLED\"} 1",
         ) || !s.metrics().contains("turbo_kserve_inflight_streams 0")

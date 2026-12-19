@@ -2,12 +2,12 @@
 mod numbers;
 mod split;
 pub(crate) mod unit;
+use super::unit_pack::{BASIC_NUMBER as NUM, basic_number_output};
 use crate::engine::{Ctx, Dim, Grammar, Lexicon, Node, NumeralStyle, Output, Rule, WordForms};
 use std::sync::OnceLock;
 const NUMERAL: Dim = Dim(0);
 const WORD: Dim = Dim(1);
 const SCALE: Dim = Dim(4);
-const NUM: Dim = Dim(6);
 const DIMS: u16 = 25;
 struct Italian {
     lexicon: OnceLock<Lexicon>,
@@ -47,7 +47,7 @@ impl Grammar for Italian {
         turbo_analysis_layers::NumberNotation::LatinEu
     }
     fn output(&self, d: Dim) -> Option<Output> {
-        (d == NUM).then_some(Output::Number)
+        basic_number_output(d)
     }
     fn keep(&self, _: Output, _: &Node, _: &Ctx<'_>) -> bool {
         true

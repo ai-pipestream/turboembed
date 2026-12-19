@@ -7,12 +7,16 @@
 
 mod anchor;
 mod decade;
+mod dutch;
+mod less_head;
 mod tail;
 
 use crate::lang_model::{is_despues, is_es_business_day_qualifier, is_es_number_word, with_lowercase};
-use anchor::{is_es_day_picker, is_es_holiday, iso_date_at};
-pub(crate) use decade::{bare_decade, bare_decade_end, past_bare_decade};
-pub(crate) use tail::{extend_clock_tail, finish_head};
+use anchor::{is_es_day_picker, is_es_holiday, iso_date_at, la_opens_holiday, picker_opens_holiday};
+pub(crate) use decade::{bare_decade, bare_decade_end, extend_decade_tail};
+pub(crate) use dutch::splits_dutch_week;
+pub(crate) use less_head::{extend_less_than, extend_menos_head, joined_keeps_negation};
+pub(crate) use tail::{extend_clock_tail, finish_head, include_word_before_day_range, joined_bound, slash_day_trigger};
 
 fn token_at<'a>(text: &'a str, starts: &[u32], ends: &[u32], k: usize) -> &'a str {
     text.get(starts[k] as usize..ends[k] as usize).unwrap_or_default()
@@ -49,20 +53,6 @@ pub(crate) fn peek_after_day(text: &str, starts: &[u32], ends: &[u32], lo: usize
     (is(link - 2, "el") || is(link - 2, "del"))
         && crate::spanish_clock::folded_word_eq(token(link - 1), "dia")
         && !turbo_grammar::engine::lexer::in_address(text, starts[hi] as usize, ends[hi] as usize)
-}
-
-/// Keep `no menos de` together even when a spelled count leaves only
-/// `de` inside the four-token window before the unit.
-pub(crate) fn extend_menos_head(text: &str, starts: &[u32], ends: &[u32], lo: usize) -> usize {
-    let word = |i: usize, w: &str| {
-        let (s, e) = (starts[i] as usize, ends[i] as usize);
-        token_is(text, starts, ends, i, w) && !turbo_grammar::engine::lexer::in_address(text, s, e)
-    };
-    let head = if lo > 0 && word(lo, "de") { lo - 1 } else { lo };
-    if !word(head, "menos") {
-        return lo;
-    }
-    if head > 0 && word(head - 1, "no") { head - 1 } else { head }
 }
 
 /// Extends a Spanish window that stopped at its left reach on the first
@@ -195,29 +185,31 @@ fn spelled_clock_shape(text: &str, starts: &[u32], ends: &[u32], triggers: &[boo
         && crate::spanish_clock::horizontal_gaps(text, starts, ends, i - 2..i)
 }
 
-/// A spelled clock after a cached day phrase opens its own window. This keeps
-/// the day and the minutes together in `hoy a las dos y media`. Whether the
-/// hour counts what follows (`hoy a las dos personas`) or stands at a clause
-/// end before free prose (`hoy a las dos puedes llamarme`) is the grammar's
-/// call: the window shows it the word after the hour, as it already does for
-/// digits (`hoy a las 2 puedes llamarme`).
+/// A spelled clock after a cached day phrase opens its own window (`hoy a las
+/// dos y media`); whether the hour binds the next word is the grammar's call.
 pub(crate) fn spelled_clock_after_day(text: &str, starts: &[u32], ends: &[u32], triggers: &[bool], i: usize) -> bool {
     spelled_clock_shape(text, starts, ends, triggers, i)
 }
 
-/// Whether an hour, in digits or spelled, sits in the five tokens before
-/// `k`, close enough to be the hour a qualifier at `k` belongs to (`3 y
-/// media p. m.`, `las tres p. m.`).
+/// Digit or spelled hour in the five tokens before `k` (`3 y media p. m.`).
 fn hour_before(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
     (k.saturating_sub(5)..k)
         .any(|j| token_has_digit(text, starts, ends, j) || token_is_spelled_hour(text, starts, ends, j))
 }
 
-/// Whether token `k` is a clock qualifier that only counts as time context
-/// next to an hour: a meridiem (`p.m.`, `pm`, and the spaced `p. m.` /
-/// `a. m.`, whose pieces tokenize apart) or, in Spanish, the `punto` of
-/// `en punto`. On their own `p`, `m` and `punto` are ordinary words, so
-/// they stay out of a window with no hour before them.
+/// `no`/`not` before `less`, or `no` before `menos` (spaced or hyphened).
+pub(crate) fn is_negated_less_ctx(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
+    k + 1 < starts.len()
+        && (&text[ends[k] as usize..starts[k + 1] as usize] == "-"
+            || crate::spanish_clock::horizontal_gaps(text, starts, ends, k..k + 1))
+        && with_lowercase(token_at(text, starts, ends, k), |cue| {
+            with_lowercase(token_at(text, starts, ends, k + 1), |next| {
+                matches!((cue, next), ("no" | "not", "less") | ("no", "menos"))
+            })
+        })
+}
+
+/// Meridiem / `en punto` (and Spanish hour-duration cues) only next to an hour.
 pub(crate) fn is_clock_qualifier_ctx(text: &str, starts: &[u32], ends: &[u32], k: usize, spanish: bool) -> bool {
     with_lowercase(token_at(text, starts, ends, k), |lower| match lower {
         "a.m" | "a.m." | "am" | "p.m" | "p.m." | "pm" => hour_before(text, starts, ends, k),
@@ -339,17 +331,14 @@ pub(crate) fn split_before_cues(
         }
     };
     let connectors: &[&str] =
-        if spanish { &["al", "a", "hasta", "y"] } else { &["to", "through", "thru", "till", "until"] };
+        if spanish { &["al", "a", "hasta", "y"] } else { &["to", "through", "thru", "til", "till", "until"] };
     // The `a` of a cue (`a partir de`, `posterior a`, `anterior al`) is
     // not the `a` of a range; the `y` of `una semana y media` stays in the length.
+    let y_media = |j: usize, hi: usize| spanish && is(j, &["y"]) && j + 1 < hi && is(j + 1, &["media", "medio"]);
     let connector = |j: usize, hi: usize| {
         is(j, connectors)
             && !cue_at(j, hi)
-            && !(spanish
-                && is(j, &["y"])
-                && j + 1 < hi
-                && is(j + 1, &["media", "medio"])
-                && with_lowercase(token(j - 1), is_es_duration_unit))
+            && !(y_media(j, hi) && with_lowercase(token(j - 1), is_es_duration_unit))
             && !(spanish && is(j, &["a", "al"]) && is(j - 1, &["posterior", "anterior"]))
     };
     // A cue after `<número> <unidad>` moves that duration. A window ending
@@ -392,17 +381,21 @@ pub(crate) fn split_before_cues(
         }
         // The object follows the cue and its `de`/`a` particle; a plain
         // `el` before a weekday or a day number is not the object itself,
-        // nor is `la` before a holiday (`de la navidad`; `de la 1` is a
-        // clock and `de la mañana` a part of the day), nor the word that
-        // picks which weekday it is (`del próximo lunes`).
+        // nor is `la` before a holiday (`de la navidad`, `de la próxima
+        // navidad`; `de la 1` is a clock and `de la mañana` a part of the
+        // day), nor the word that picks which day it is (`del próximo
+        // lunes`, `próxima navidad`).
         let mut o = if is(cue, &["a"]) { cue + 2 } else { cue + 1 };
         if o < hi && is(o, &["de", "del", "a", "al"]) {
             o += 1;
         }
-        if o < hi && (is(o, &["el"]) || is(o, &["la"]) && o + 1 < hi && with_lowercase(token(o + 1), is_es_holiday)) {
+        if o < hi && (is(o, &["el"]) || la_opens_holiday(text, starts, ends, o, hi)) {
             o += 1;
         }
-        if o + 1 < hi && with_lowercase(token(o), is_es_day_picker) && with_lowercase(token(o + 1), is_es_weekday) {
+        if o + 1 < hi
+            && (with_lowercase(token(o), is_es_day_picker) && with_lowercase(token(o + 1), is_es_weekday)
+                || picker_opens_holiday(text, starts, ends, o, hi))
+        {
             o += 1;
         }
         // A digit object anchors a moved day only as a genuine day number:
@@ -446,10 +439,20 @@ pub(crate) fn split_before_cues(
     };
     let mut out = Vec::with_capacity(windows.len());
     for (lo, hi, trig_lo, trig_hi) in windows {
-        let cut = (lo + 1..hi).find(|&k| {
-            cue_at(k, hi)
-                && !moves_duration(lo, k, hi)
-                && (lo + 1..k).any(|j| connector(j, hi) && (lo..j).any(timeish) && (j + 1..k).any(timeish))
+        // Give a counted between phrase before a day part the upper single-move fallback.
+        #[rustfmt::skip]
+        let counted_part = !spanish && lo + 6 < hi && is(lo, &["between"]) && is(lo + 2, &["and"])
+            && token(lo + 1).bytes().any(|b| b.is_ascii_digit()) && token(lo + 3).bytes().any(|b| b.is_ascii_digit())
+            && with_lowercase(token(lo + 4), |w| matches!(w, "hour" | "hours" | "minute" | "minutes" | "second" | "seconds"))
+            && is(lo + 5, &["from", "after", "before"])
+            && (lo + 6..starts.len()).any(|k| is(k, &["morning", "afternoon", "evening", "night"]));
+        let hi = if counted_part { starts.len() } else { hi };
+        let cut = counted_part.then_some(lo + 3).or_else(|| {
+            (lo + 1..hi).find(|&k| {
+                cue_at(k, hi)
+                    && !moves_duration(lo, k, hi)
+                    && (lo + 1..k).any(|j| connector(j, hi) && (lo..j).any(timeish) && (j + 1..k).any(timeish))
+            })
         });
         if let Some(k) = cut {
             let ((a_lo, a_hi), (b_lo, b_hi)) = (triggers(lo, k), triggers(k, hi));

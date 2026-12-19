@@ -322,6 +322,7 @@ impl DataIndex {
     }
 
     /// `getOutcomeList()[i]`.
+    #[inline]
     pub fn outcome(&self, i: usize) -> u32 {
         self.outcomes[i]
     }
@@ -333,6 +334,7 @@ impl DataIndex {
 
     /// `getNumTimesEventsSeen()[i]`: how many equal events were merged into
     /// this one; 1 everywhere when not sorted.
+    #[inline]
     pub fn seen(&self, i: usize) -> u32 {
         self.seen[i]
     }
@@ -344,6 +346,7 @@ impl DataIndex {
 
     /// `getContexts()[i]`: the predicate ids of unique event `i`, in the
     /// event's order, duplicates kept.
+    #[inline]
     pub fn context(&self, i: usize) -> &[u32] {
         &self.contexts[self.context_starts[i] as usize..self.context_starts[i + 1] as usize]
     }
@@ -371,6 +374,7 @@ impl DataIndex {
     /// `getValues()[i]`: the values of unique event `i`, of its full
     /// context (see the module documentation), or `None` when the indexer
     /// drops values or the event had none.
+    #[inline]
     pub fn values(&self, i: usize) -> Option<&[f32]> {
         let v = self.values.as_ref()?;
         let range = v.starts[i] as usize..v.starts[i + 1] as usize;

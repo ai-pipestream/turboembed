@@ -1,33 +1,18 @@
 //! Built-in first-party [`turbo_analysis::Annotator`] step registration for
 //! `AnalyzeDocumentProgressive` (issues `#1218`, `#1302`, `#1325`).
 
-use std::marker::PhantomData;
-use std::sync::OnceLock;
-
-use turbo_analysis::analyzer::Builder;
-use turbo_analysis::{Analyzer, Bound, Document, Key};
-use turbo_analysis_layers::{
-    Boundaries, Chunks, DocumentDate, Entities, Levels, Money, Quantities, Sentences, Stems, Structure, Subwords,
-    Temporals, Terms, Times, Tokens,
-};
-use turbo_geo::{BundledGazetteer, NameAnnotator, NameFinder};
+use turbo_analysis::{Analyzer, Document};
 use turbo_gliner::ExtractionSchema;
 use turbo_relation::ZeroShotRelationConfig;
-use turbo_sentdetect::RuleSentenceDetector;
-use turbo_stopword_layers::Stopwords;
-use turbo_structure::{StructureAnnotator, Syntax};
-use turbo_tokenize::uax29::UntypedWordTokenizer;
-
-use super::normalize::{
-    NormalizedNameStep, NormalizedSourceStep, NormalizedStructureProjectStep, NormalizedTokensStep,
-};
 
 mod block5;
+mod builtin;
 pub mod heads;
 mod norm;
 mod query;
 mod relations;
 mod rule_entities;
+mod table_sentences;
 
 pub(super) use norm::is_normalizer_step;
 
@@ -66,12 +51,6 @@ fn bad(msg: impl Into<String>) -> Failure {
     Failure::new(TURBO_E_INVALID_ARGUMENT, 0, msg)
 }
 
-fn bundled_name_finder() -> NameFinder<'static> {
-    static IMAGE: OnceLock<Vec<u8>> = OnceLock::new();
-    let bytes = IMAGE.get_or_init(|| BundledGazetteer::get().name_image().expect("bundled gazetteer name image"));
-    NameFinder::from_bytes(bytes).expect("valid bundled name image")
-}
-
 /// Whether `name` is the redact step, the one step a configured profile
 /// fixes a `--pii-policy` for.
 pub(crate) fn takes_policy(name: &str) -> bool {
@@ -103,42 +82,8 @@ pub(super) fn step_needs_embed(name: &str) -> bool {
         )
 }
 
-fn is_structure_project_step(name: &str) -> bool {
-    matches!(name, "turbo-structure:project" | "structure_project")
-}
-
-fn is_structure_blocks_step(name: &str) -> bool {
+pub(super) fn is_structure_blocks_step(name: &str) -> bool {
     matches!(name, "turbo-structure:blocks" | "turbo-structure:structure" | "turbo:structure")
-}
-
-/// Registers any layers already present on `initial_doc` as `given` on `builder`.
-pub(super) fn register_given_layers(mut builder: Builder, initial_doc: &Document) -> Builder {
-    macro_rules! given {
-        ($($L:ty),+) => {
-            $(if initial_doc.present(Key::<$L>::DEFAULT.id()) {
-                builder = builder.given(Key::<$L>::DEFAULT);
-            })+
-        };
-    }
-    given!(
-        Structure,
-        Sentences,
-        Tokens,
-        Entities,
-        Subwords,
-        Terms,
-        Stems,
-        Stopwords,
-        Boundaries,
-        Chunks,
-        Levels,
-        Money,
-        Quantities,
-        Temporals,
-        Times,
-        DocumentDate
-    );
-    builder
 }
 
 mod embed;
@@ -295,22 +240,18 @@ fn compile_pipeline_with(
     let mut step_vec: Vec<&str> = canonical.iter().map(|s| s.as_ref()).collect();
     block5::append_bound_glossary(&mut step_vec, vocabulary);
     query::with_question(&mut step_vec, query.as_ref());
-    let step_names = step_vec.as_slice();
-    let step_names = &heads::expand(step_names, embed_cx.as_ref())?[..];
+    let expanded = heads::expand(step_vec.as_slice(), embed_cx.as_ref())?;
+    let step_names = expanded.as_slice();
     let who = if profile_name.is_empty() { "pipeline".to_string() } else { format!("profile '{profile_name}'") };
     let head_plan = heads::plan(embed_cx.as_ref(), step_names, &who)?;
     let rule_plan = rule_entities::Plan::resolve(initial_doc, step_names)?;
     // The cased branch is built only for a step that reads cased text.
-    let has_cased_reader = step_names.iter().any(|&s| {
-        matches!(s, "turbo-sentdetect:rules" | "turbo:sentences" | "turbo-geo:names" | "turbo:entities")
-            || rule_entities::reads_cased_view(s)
-    });
+    let has_cased_reader =
+        step_names.iter().any(|&s| builtin::reads_cased_view(s) || rule_entities::reads_cased_view(s));
     let mut norm = norm::NormState::new(step_names, has_cased_reader)?;
-    let has_structure_project = step_names.iter().copied().any(is_structure_project_step);
-    let has_structure_blocks = step_names.iter().copied().any(is_structure_blocks_step);
+    let learned_sentences = head_plan.as_ref().is_some_and(|p| p.learned_sentences);
 
-    let mut builder = register_given_layers(Analyzer::builder(), initial_doc);
-
+    let mut builder = block5::register_given_layers(Analyzer::builder(), initial_doc);
     for &name in step_names {
         if name == "turbo:gliner" {
             let (target, schema) = gliner.as_ref().expect("GLiNER step resolved");
@@ -338,14 +279,13 @@ fn compile_pipeline_with(
             builder = plan.add_step(builder, norm.cased_norm_view);
             continue;
         }
-
         let (builder_q, handled_q) = query::add_step(builder, name, query.as_ref());
-        builder = builder_q;
         if handled_q {
+            builder = builder_q;
             continue;
         }
         let (next_builder, handled) =
-            block5::add_step(builder, name, embed_cx.as_ref(), &norm, step_names, redaction, vocabulary)?;
+            block5::add_step(builder_q, name, embed_cx.as_ref(), &norm, step_names, redaction, vocabulary)?;
         let (next_builder, handled) = match handled {
             true => (next_builder, true),
             false => heads::add_step(next_builder, name, head_plan.as_ref()),
@@ -361,74 +301,18 @@ fn compile_pipeline_with(
                 chunk_budget,
             )?,
         };
-        builder = next_builder;
         if handled {
+            builder = next_builder;
             continue;
         }
-
-        builder = match name {
-            "turbo-structure:blocks" | "turbo-structure:structure" | "turbo:structure" => {
-                let ann = StructureAnnotator::new(Syntax::Markdown);
-                if has_structure_project && norm.total_norms > 0 {
-                    builder.step(Bound::new(ann).write(0, "source"))
-                } else if let Some(nv) = norm.active_norm_view {
-                    builder.step(NormalizedSourceStep { annotator: ann, norm_view: nv, _marker: PhantomData })
-                } else {
-                    builder.add(ann)
-                }
-            }
-            "turbo-structure:project" | "structure_project" => {
-                if norm.norm_chain.is_empty() {
-                    return Err(bad("turbo-structure:project requires a preceding normalizer step"));
-                }
-                let (src_name, dst_name) = if has_structure_blocks { ("source", "") } else { ("", "normalized") };
-                builder.step(NormalizedStructureProjectStep {
-                    norm_chain: norm.norm_chain.clone(),
-                    source_name: src_name,
-                    target_name: dst_name,
-                })
-            }
-            "turbo-sentdetect:rules" | "turbo:sentences" => {
-                let ann = RuleSentenceDetector::new("en");
-                if let Some(nv) = norm.cased_norm_view {
-                    builder.step(NormalizedSourceStep { annotator: ann, norm_view: nv, _marker: PhantomData })
-                } else {
-                    builder.add(ann)
-                }
-            }
-            "turbo-tokenize:gliner-words" => {
-                let ann = turbo_tokenize::gliner::GlinerWordTokenizer;
-                if head_plan.as_ref().is_some_and(|p| p.learned_sentences) {
-                    builder.step(Bound::new(ann).read(1, heads::UNREAD_SENTENCES))
-                } else {
-                    builder.add(ann)
-                }
-            }
-            "turbo-tokenize:uax29-untyped" | "turbo:tokens" => {
-                let ann = UntypedWordTokenizer::default();
-                if head_plan.as_ref().is_some_and(|p| p.learned_sentences) {
-                    // The learned sentences read the tokens, not the other way.
-                    builder.step(Bound::new(ann).read(1, heads::UNREAD_SENTENCES))
-                } else if let Some(nv) = norm.active_norm_view {
-                    builder.step(NormalizedTokensStep { annotator: ann, norm_view: nv })
-                } else {
-                    builder.add(ann)
-                }
-            }
-            "turbo-geo:names" | "turbo:entities" => {
-                // Place names are matched as written, like rule sentences.
-                // Beside GLiNER or rule-entity consensus merging, they are the
-                // `places` instance.
-                let instance = rule_entities::Plan::geo_instance(rule_plan.as_ref(), gliner.is_some());
-                let ann = NameAnnotator::new(bundled_name_finder());
-                if let Some(nv) = norm.cased_norm_view {
-                    builder.step(NormalizedNameStep { annotator: ann, norm_view: nv, instance })
-                } else {
-                    builder.step(Bound::new(ann).write(0, instance))
-                }
-            }
-            unknown => return Err(bad(format!("unknown pipeline step '{unknown}'"))),
+        let text_cx = builtin::BuiltinTextCx {
+            initial_doc,
+            norm: &norm,
+            step_names,
+            learned_sentences,
+            geo_instance: rule_entities::Plan::geo_instance(rule_plan.as_ref(), gliner.is_some()),
         };
+        builder = builtin::add_builtin_text_step(next_builder, name, &text_cx)?;
     }
 
     builder.build().map_err(|e| bad(format!("invalid pipeline DAG: {e}")))

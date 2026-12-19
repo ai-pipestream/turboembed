@@ -21,6 +21,19 @@ use crate::annotators::{
 use crate::extract::{DICT_ENTITIES, ES_TIMES, NL_TIMES, REGEX_ENTITIES, extract_query_analysis};
 use crate::model::{QueryAnalysis, QueryCursorNumericAnnotator};
 
+/// The number notation of a profile language, and the one for a numeral
+/// it does not read. Spanish and Dutch group thousands with a dot and
+/// mark decimals with a comma, as their unit grammars read amounts
+/// (`1.200 euros por hora` is 1200 an hour), and a dot that groups
+/// nothing (`1.5`) is the decimal those grammars also read. A notation
+/// set on the builder is the only one.
+fn default_notation(language: &str) -> (NumberNotation, Option<NumberNotation>) {
+    match language {
+        "es" | "spa" | "nl" | "nld" => (NumberNotation::LatinEu, Some(NumberNotation::LatinUs)),
+        _ => (NumberNotation::LatinUs, None),
+    }
+}
+
 fn shared_bundled_gazetteer() -> Arc<BundledGazetteer> {
     static GAZETTEER: OnceLock<Arc<BundledGazetteer>> = OnceLock::new();
     Arc::clone(GAZETTEER.get_or_init(|| Arc::new(BundledGazetteer::parse().expect("valid bundled gazetteer"))))
@@ -32,7 +45,7 @@ type GeoStepInstaller = Box<dyn FnOnce(SequentialBuilder) -> SequentialBuilder +
 pub struct QueryProfileBuilder {
     default_language: String,
     term_form: TermForm,
-    notation: NumberNotation,
+    notation: Option<NumberNotation>,
     reference_datetime: Option<DateTime>,
     span_detector: Option<turbo_langspan::NgramDetector>,
     geo_installer: Option<GeoStepInstaller>,
@@ -51,7 +64,8 @@ impl QueryProfileBuilder {
     /// Creates a builder with default settings:
     /// - fallback language `"en"`,
     /// - [`TermForm::Stem`] lexical indexing,
-    /// - [`NumberNotation::LatinUs`],
+    /// - [`NumberNotation::LatinUs`], or for `es` and `nl` [`NumberNotation::LatinEu`]
+    ///   with `LatinUs` for a numeral it does not read (`1.5`),
     /// - [`BundledGazetteer`] place resolution,
     /// - built-in regex entity patterns (`EMAIL`, `URL`, `USA_PHONE_NUM`, `MGRS`, `DEGREES_MIN_SEC_LAT_LON`),
     /// - model-free [`turbo_langspan::ScriptDetector`].
@@ -61,7 +75,7 @@ impl QueryProfileBuilder {
         Self {
             default_language: "en".to_owned(),
             term_form: TermForm::Stem,
-            notation: NumberNotation::LatinUs,
+            notation: None,
             reference_datetime: None,
             span_detector: None,
             geo_installer: Some(installer),
@@ -89,6 +103,10 @@ impl QueryProfileBuilder {
     ///
     /// Use `nl`, `nld`, or `dut` to enable Dutch time expressions such as
     /// `einde van morgen` in query filters.
+    ///
+    /// This language selects the unit grammar for the entire query. For
+    /// example, English and Dutch accept `3 meter`, Italian accepts `3 metri`,
+    /// and Spanish and Portuguese accept `3 metros`.
     pub fn with_default_language(mut self, lang: impl Into<String>) -> Self {
         self.default_language = crate::lang_model::normalize_language_code(&lang.into());
         self
@@ -101,9 +119,15 @@ impl QueryProfileBuilder {
         self
     }
 
-    /// Sets the [`NumberNotation`] used by numeric, money, and quantity extractors.
+    /// Sets the one [`NumberNotation`] for money and the numeric fallback for
+    /// hour and minute amounts outside the time grammar's range, in place of
+    /// the language's default.
+    ///
+    /// Grammar readings, including measured quantities, use the language selected
+    /// by [`Self::with_default_language`]. For example, `1.500 kg` means 1.5 kg
+    /// in English and 1500 kg in Spanish under either notation.
     pub fn with_number_notation(mut self, notation: NumberNotation) -> Self {
-        self.notation = notation;
+        self.notation = Some(notation);
         self
     }
 
@@ -183,33 +207,42 @@ impl QueryProfileBuilder {
             make_span_detector(),
         );
 
-        // Money, quantity, and calendar temporal extractors in one step.
+        // Money, clock amounts and calendar dates in one step.
+        let (notation, secondary) = match self.notation {
+            Some(notation) => (notation, None),
+            None => default_notation(&self.default_language),
+        };
+        let clock = |notation| {
+            turbo_numeric::QuantityExtractor::with_units(["hour", "hours", "hr", "minute", "minutes", "min"], notation)
+                .expect("valid clock units")
+        };
         let temporal_extractor = match self.reference_datetime {
             Some(dt) => TemporalExtractor::with_reference(dt.date()),
             None => TemporalExtractor::new(),
         };
         qb = qb.step_skip_when(
             Bound::new(QueryCursorNumericAnnotator {
-                money: MoneyExtractor::new(self.notation),
-                quantity: crate::query_quantity_extractor(self.notation),
+                money: MoneyExtractor::new(notation),
+                clock: clock(notation),
+                secondary: secondary.map(|n| (MoneyExtractor::new(n), clock(n))),
                 temporal: temporal_extractor,
             }),
             Some(|doc| !doc.source().bytes().any(|b| b.is_ascii_digit())),
         );
 
-        // Trigger-gated grammar and time chart parsers (English + Spanish).
+        // The profile language's number and unit grammar and
+        // the trigger-gated time chart parsers (English + Spanish).
         // The Spanish annotator only treats an `und` language layer like
         // English-only when the profile default is English; other
         // defaults keep the pure-Spanish reading of ambiguous abbreviations.
         let default_english =
             !matches!(self.default_language.as_str(), "es" | "spa" | "nl" | "nld" | "it" | "ita" | "pt" | "por");
+        let grammar = QueryGrammarAnnotator::for_language(&self.default_language);
+        let skip_grammar = grammar.skip_when();
         let spanish_time = QueryTimeAnnotator::spanish(self.reference_datetime);
         let spanish_time = if default_english { spanish_time.with_und_as_english() } else { spanish_time };
         qb = qb
-            .step_skip_when(
-                QueryGrammarAnnotator::for_language(&self.default_language).bound(),
-                Some(|doc| doc.get::<Tokens>().is_some_and(|t| !crate::model::has_grammar_trigger(doc.source(), t))),
-            )
+            .step_skip_when(grammar.bound(), Some(skip_grammar))
             .add(QueryTimeAnnotator::english(self.reference_datetime))
             .step_skip_when(
                 Bound::new(spanish_time).write(0, ES_TIMES),

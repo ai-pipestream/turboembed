@@ -1,7 +1,7 @@
 //! Full `jackboyla/glirel-large-v0` (`CC-BY-NC-SA-4.0`) checkpoint parity
-//! served through `turbo-kserve` on CPU and on CUDA (`device=cuda:0` and
-//! `device=select`) against all three reference cases in
-//! `analysis/relation/tests/fixtures/glirel/real.json`.
+//! served through `turbo-kserve` on CPU and on CUDA or Level Zero
+//! (`device=<backend>:0` and `device=select`) against all three reference
+//! cases in `analysis/relation/tests/fixtures/glirel/real.json`.
 
 #![cfg(feature = "full")]
 
@@ -100,13 +100,25 @@ async fn real_glirel_package_cpu_and_cuda_parity_on_real_fixture() {
         .unwrap();
 
     let req_cuda = std::env::var("TURBO_TEST_REQUIRE_CUDA").is_ok_and(|v| !v.is_empty() && v != "0");
-    let cuda_info = device_available("cuda");
-    if let Some((_, ord, ref cuda_name)) = cuda_info {
-        let cuda_part = Some(DeviceName { backend: DeviceBackend::Cuda as i32, ordinal: ord });
-        for (name, dev, select) in [("real-cuda", cuda_part, false), ("real-select", None, true)] {
+    let req_l0 = std::env::var("TURBO_TEST_REQUIRE_LEVELZERO").is_ok_and(|v| !v.is_empty() && v != "0");
+    let mut gpu_targets: Vec<(&str, DeviceBackend, u32, String)> = Vec::new();
+    for (name, pb, required) in
+        [("cuda", DeviceBackend::Cuda, req_cuda), ("levelzero", DeviceBackend::Levelzero, req_l0)]
+    {
+        if let Some((_, ord, dev_name)) = device_available(name) {
+            gpu_targets.push((name, pb, ord, dev_name));
+        } else if required {
+            panic!("TURBO_TEST_REQUIRE_{} set but no {name} device listed ({})", name.to_uppercase(), version());
+        }
+    }
+    for (backend_name, pb, ord, dev_name) in &gpu_targets {
+        let gpu_part = Some(DeviceName { backend: *pb as i32, ordinal: *ord });
+        for (model_name, dev, select) in
+            [(format!("real-{backend_name}"), gpu_part, false), (format!("real-select-{backend_name}"), None, true)]
+        {
             let cap = client
                 .load_bundle(LoadBundleRequest {
-                    name: name.into(),
+                    name: model_name,
                     bundle: pkg.to_string_lossy().into_owned(),
                     sessions: 1,
                     device_name: dev,
@@ -120,11 +132,9 @@ async fn real_glirel_package_cpu_and_cuda_parity_on_real_fixture() {
                 .capabilities
                 .unwrap();
             let exec = cap.execution.unwrap();
-            assert_eq!(exec.backend, DeviceBackend::Cuda as i32);
-            assert_eq!(exec.device_name, *cuda_name);
+            assert_eq!(exec.backend, *pb as i32);
+            assert_eq!(exec.device_name, *dev_name);
         }
-    } else if req_cuda {
-        panic!("TURBO_TEST_REQUIRE_CUDA set but no CUDA device listed ({})", version());
     }
 
     let ref_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../analysis/relation/tests/fixtures/glirel/real.json");
@@ -177,13 +187,13 @@ async fn real_glirel_package_cpu_and_cuda_parity_on_real_fixture() {
 
         let (_, cpu_all) = run_relations(&mut client, "real-cpu", seeded.clone(), req_labels(), 0.0, false).await;
         let (_, cpu_all_rows) = extract_rows(&cpu_all.graph);
-        if let Some((_, _, ref cuda_name)) = cuda_info {
-            for target in ["real-cuda", "real-select"] {
-                let (_, gpu_05) = run_relations(&mut client, target, seeded.clone(), req_labels(), 0.5, false).await;
+        for (backend_name, _, _, dev_name) in &gpu_targets {
+            for target in [format!("real-{backend_name}"), format!("real-select-{backend_name}")] {
+                let (_, gpu_05) = run_relations(&mut client, &target, seeded.clone(), req_labels(), 0.5, false).await;
                 let (_, gpu_05_rows) = extract_rows(&gpu_05.graph);
                 assert_eq!(gpu_05_rows.len(), expected.len(), "case {c} {target} vs python");
 
-                let (_, gpu_all) = run_relations(&mut client, target, seeded.clone(), req_labels(), 0.0, false).await;
+                let (_, gpu_all) = run_relations(&mut client, &target, seeded.clone(), req_labels(), 0.0, false).await;
                 let (_, gpu_all_rows) = extract_rows(&gpu_all.graph);
                 assert_eq!(gpu_all_rows.len(), cpu_all_rows.len(), "case {c} {target}");
                 let mut max_diff = 0.0f32;
@@ -194,7 +204,7 @@ async fn real_glirel_package_cpu_and_cuda_parity_on_real_fixture() {
                     assert!(diff <= 1e-4, "case {c} {target}: {} vs {} (diff {diff})", gpu_r.3, cpu_r.3);
                 }
                 eprintln!(
-                    "real glirel-large-v0 case {c} ({target} on {cuda_name}): all_pairs={} above_0.5={} max_abs_diff={max_diff:.3e}",
+                    "real glirel-large-v0 case {c} ({target} on {dev_name}): all_pairs={} above_0.5={} max_abs_diff={max_diff:.3e}",
                     gpu_all_rows.len(),
                     gpu_05_rows.len()
                 );

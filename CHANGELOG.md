@@ -269,6 +269,13 @@ commit before them must be regenerated where a line says
 
 ### Added
 
+- The zoo index lists `minishlab-potion-base-8m`, the potion-base-8M
+  static model as a sealed encoder bundle (`TYPE_ENCODER_BUNDLE`,
+  `CLASS_PERMISSIVE`), its files published in this repository's
+  releases: the workbench installs it with nothing to accept, and
+  `--model id=potion-base-8M` now fetches that bundle instead of
+  sealing the recipe from its upstream files (#4459, docs/zoo.md,
+  docs/licences.md).
 - `LoadBundleRequest.accept_licences` (field 15): the licences the
   person loading a bundle has read and accepts for that load; a refused
   load names each licence still to accept in `turbo-licence` metadata,
@@ -996,6 +1003,20 @@ In what a release holds:
 
 ### Changed
 
+- TLS in the server, the demo and the zoo clients runs on the aws-lc-rs
+  rustls provider; rustls 0.23.48 deprecated `ring`. `turbo-kserve`,
+  `turbo-web` and `turbo-zoo-remote` build tonic with
+  `tls-aws-lc`, the server and the bridge build tokio-rustls with
+  `aws_lc_rs`, and `ureq` 3.6 selects the same provider. A build with
+  TLS needs a C compiler; on Windows x86_64 aws-lc-sys uses NASM when it
+  is installed and its prebuilt objects when it is not. The aws-lc-rs
+  defaults put the hybrid `X25519MLKEM768` key exchange first, so a TLS
+  1.3 handshake offers it and its ClientHello is about 1.2 KB larger;
+  the cipher suites are unchanged. The gRPC listener installs aws-lc-rs
+  as the rustls process default when none is set. A process that
+  installed another default first keeps it for the gRPC listener, the
+  tonic clients and `ureq`, while the HTTP/JSON edge and the demo
+  listener name aws-lc-rs (#4471).
 - A bundle's Universal Dependencies heads read the treebank's words on
   the server when the request runs the bundle's token split head
   (`turbo-tagger:words`, always under `turbo-tagger:heads` and

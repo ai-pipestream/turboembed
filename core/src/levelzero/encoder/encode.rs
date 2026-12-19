@@ -25,9 +25,10 @@ impl Session {
         let base = super::deberta::layer_base(d);
         let layer = |l: u32, r: u32| w[(base + l * TURBO_BERT_LAYER_TENSORS + r) as usize];
         use Arg::*;
-        // Attention on the matrix engines reads F16 projections and writes
-        // an F16 context.
-        let half_attention = matches!(k.attention, Attention::Xmx(..));
+        // Attention on the matrix engines (and DeBERTa-v2 at FASTEST on XMX)
+        // reads F16 projections and writes an F16 context.
+        let xmx = k.linear_dpas.is_some();
+        let half_attention = if k.deberta.is_some() { xmx } else { matches!(k.attention, Attention::Xmx(..)) };
         // With linear=onednn, oneDNN takes the linear layers of a batch
         // past the few-token kernels: at FASTEST in F16 with its own
         // LayerNorm after the projections back to the hidden width, in
@@ -48,7 +49,6 @@ impl Session {
         };
         // Few tokens: a group per token keeps each LayerNorm short.
         let few_tokens = tokens < FEW_TOKENS;
-        let xmx = k.linear_dpas.is_some();
         // A linear layer: `which` of the layer's four weights, for the F16
         // copy at FASTEST, and the F32 weight; in F32 its sums split over
         // its terms into at most `splits` parts, and at FASTEST unsplit,

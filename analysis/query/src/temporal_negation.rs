@@ -25,6 +25,7 @@ pub(crate) fn negate_temporal(
     span: Span,
     op: QueryComparisonOp,
     mut t: TemporalFilter,
+    dutch: bool,
 ) -> (Span, QueryComparisonOp, TemporalFilter) {
     let window = window_side(op, &t);
     let flipped = match window.unwrap_or(op) {
@@ -48,10 +49,12 @@ pub(crate) fn negate_temporal(
         Some(sp)
             if one_sided
                 && !turbo_grammar::engine::lexer::in_address(src, sp.start as usize, sp.end as usize)
+                && (t.kind != TimeKind::Duration || !src[sp.range()].eq_ignore_ascii_case("niet"))
                 && joins_temporal_negation(
                     &src[sp.range()],
                     &src[sp.end as usize..span.start as usize],
                     &src[span.range()],
+                    dutch,
                 ) =>
         {
             if window.is_some() {

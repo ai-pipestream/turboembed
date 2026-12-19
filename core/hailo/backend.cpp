@@ -185,7 +185,12 @@ Device identify(const hailo_device_id_t &id) {
     }
     out.architecture = who.device_architecture;
     const std::string product = counted(who.product_name, who.product_name_length, HAILO_MAX_PRODUCT_NAME_LENGTH);
+    // HailoRT 5.4 deprecates board_name for product_name. The board name
+    // stays as the fallback for a device that reports no product name.
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
     const std::string board = counted(who.board_name, who.board_name_length, HAILO_MAX_BOARD_NAME_LENGTH);
+#pragma GCC diagnostic pop
     out.name = !product.empty() ? product : !board.empty() ? board : a.name;
     char fw[48];
     snprintf(fw, sizeof fw, "%u.%u.%u", who.fw_version.major, who.fw_version.minor, who.fw_version.revision);

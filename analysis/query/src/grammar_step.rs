@@ -1,0 +1,319 @@
+//! The query step that runs the profile language's number and unit
+//! grammar for quantities and percentages.
+
+use std::sync::LazyLock;
+
+use turbo_analysis::{Annotator, Bound, Document, Error, Ix, Refs, Span, View};
+use turbo_analysis_layers::{
+    Money, Numbers, Ordinals, Quantities, QuantityMention, Tokens,
+    unit::{Age, Unit},
+};
+use turbo_grammar::{GRAMMAR, GrammarAnnotator, QuantityWords};
+
+use crate::lang_model::normalize_language_code;
+
+/// The unit grammars a profile can run, each with one parser pool shared
+/// by its steps and their skip checks.
+static GRAMMARS: [LazyLock<GrammarAnnotator>; 5] = [
+    LazyLock::new(GrammarAnnotator::english),
+    LazyLock::new(GrammarAnnotator::spanish),
+    LazyLock::new(GrammarAnnotator::dutch),
+    LazyLock::new(GrammarAnnotator::italian),
+    LazyLock::new(GrammarAnnotator::portuguese),
+];
+
+const ENGLISH: usize = 0;
+const SPANISH: usize = 1;
+const DUTCH: usize = 2;
+const ITALIAN: usize = 3;
+const PORTUGUESE: usize = 4;
+
+/// Each grammar's number and unit words, for the skip check.
+static WORDS: [LazyLock<QuantityWords>; 5] = [
+    LazyLock::new(|| GRAMMARS[0].quantity_words()),
+    LazyLock::new(|| GRAMMARS[1].quantity_words()),
+    LazyLock::new(|| GRAMMARS[2].quantity_words()),
+    LazyLock::new(|| GRAMMARS[3].quantity_words()),
+    LazyLock::new(|| GRAMMARS[4].quantity_words()),
+];
+
+/// Query wrapper around [`GrammarAnnotator`] with pre-warmed parser state and
+/// forwarded configuration hash.
+///
+/// The grammar supplies quantities and percentages, so a
+/// unit word reads in any case (`3 METER`) and in the profile language's
+/// own words (`tres metros`, `drie meter`). Numbers, ordinals and money
+/// are chosen only when the query has a grammar trigger
+/// (`crate::model::has_grammar_trigger`); without one, money stays with
+/// `turbo-numeric`'s money extractor in the cursor step, and a span the
+/// grammar reads as money holds no quantity.
+pub struct QueryGrammarAnnotator {
+    grammar: usize,
+    config_hash: u64,
+}
+
+impl QueryGrammarAnnotator {
+    pub fn english() -> Self {
+        Self::of(ENGLISH)
+    }
+
+    pub fn spanish() -> Self {
+        Self::of(SPANISH)
+    }
+
+    pub fn dutch() -> Self {
+        Self::of(DUTCH)
+    }
+
+    pub fn italian() -> Self {
+        Self::of(ITALIAN)
+    }
+
+    pub fn portuguese() -> Self {
+        Self::of(PORTUGUESE)
+    }
+
+    pub fn for_language(lang: &str) -> Self {
+        match normalize_language_code(lang).as_str() {
+            "spa" | "es" => Self::spanish(),
+            "nld" | "nl" => Self::dutch(),
+            "ita" | "it" => Self::italian(),
+            "por" | "pt" => Self::portuguese(),
+            _ => Self::english(),
+        }
+    }
+
+    fn of(grammar: usize) -> Self {
+        let inner = &*GRAMMARS[grammar];
+        let _ = inner.find("", turbo_analysis::ViewId::SOURCE);
+        Self { grammar, config_hash: inner.config_hash() }
+    }
+
+    pub fn bound(self) -> Bound<Self> {
+        Bound::new(self).write(0, GRAMMAR).write(1, GRAMMAR).write(3, GRAMMAR)
+    }
+
+    /// When the step has nothing to do: the query has no grammar trigger
+    /// and no token in the grammar's unit words follows a number
+    /// ([`follows_a_number`]).
+    pub(crate) fn skip_when(&self) -> fn(&Document) -> bool {
+        [skip::<0>, skip::<1>, skip::<2>, skip::<3>, skip::<4>][self.grammar]
+    }
+}
+
+fn skip<const G: usize>(doc: &Document) -> bool {
+    doc.get::<Tokens>().is_some_and(|t| {
+        !crate::model::has_grammar_trigger(doc.source(), t) && !follows_a_number(doc.source(), t, &WORDS[G])
+    })
+}
+
+/// Whether a unit word of `words` stands beside a number: a token after a
+/// numeric word or a number word, across any punctuation (`3 metros`,
+/// `tres metros`, `½ teaspoon`, `20 (kg)`), a token before one for the
+/// rules that open with their word (`age 87`, `aged 87`), or a symbol the
+/// tokenizer keeps no token for right after a number (`100%`, `85°`,
+/// `las dos %`). Each token is one lookup, and so is each symbol between
+/// tokens; a number word is looked up only beside a unit word.
+fn follows_a_number(text: &str, tokens: &Tokens, words: &QuantityWords) -> bool {
+    let (starts, ends) = tokens.spans.columns();
+    let number = |w: &str| w.chars().any(char::is_numeric) || words.is_number(w);
+    (0..starts.len()).any(|i| {
+        let (start, end) = (starts[i] as usize, ends[i] as usize);
+        let gap = text[end..starts.get(i + 1).map_or(text.len(), |&s| s as usize)].trim_start();
+        // The tokenizer can leave the symbol and adjacent punctuation
+        // together in the gap (`100%, guaranteed`, `85°.`).
+        if let Some(symbol) = gap.chars().next()
+            && words.is_unit(&gap[..symbol.len_utf8()])
+            && number(&text[start..end])
+        {
+            return true;
+        }
+        words.is_unit(&text[start..end]) && {
+            let other = |c: char| !c.is_alphanumeric();
+            number(text[..start].trim_end_matches(other).rsplit(other).next().unwrap_or_default())
+                || number(text[end..].trim_start_matches(other).split(other).next().unwrap_or_default())
+        }
+    })
+}
+
+/// The document age model also accepts bare lengths. A query needs
+/// explicit age evidence local to the matched amount. Otherwise the
+/// length belongs to the time grammar, even if it refuses the shift.
+/// This applies to every part of a compound, including integer parts.
+fn explicit_age(grammar: usize, text: &str, span: Span) -> bool {
+    use crate::one_pass_filters::same_line_gap_char;
+
+    match grammar {
+        // Every English age rule already requires an age marker.
+        ENGLISH => true,
+        // Dutch and Italian grammars include the marker in the match,
+        // including hyphenated forms such as `5-jarige`.
+        DUTCH | ITALIAN => {
+            let word = |c: char| c.is_alphabetic() || turbo_unicode::category::general_category(c).is_mark();
+            let last = text[span.range()].rsplit(|c| !word(c)).next().unwrap_or_default();
+            crate::lang_model::with_lowercase(last, |w| {
+                matches!(w, "oud" | "leeftijd" | "jarige" | "età" | "eta" | "eta\u{300}")
+            })
+        }
+        // The Spanish and Portuguese grammars end at the unit. The
+        // complete suffix must be attached without a clause break.
+        SPANISH | PORTUGUESE => {
+            let tail = &text[span.end as usize..];
+            let Some((de, rest)) = tail.trim_start_matches(same_line_gap_char).split_once(same_line_gap_char) else {
+                return false;
+            };
+            let marker = if grammar == SPANISH { "edad" } else { "idade" };
+            let rest = rest.trim_start_matches(same_line_gap_char);
+            tail.starts_with(same_line_gap_char)
+                && de.eq_ignore_ascii_case("de")
+                && rest.get(..marker.len()).is_some_and(|w| w.eq_ignore_ascii_case(marker))
+                && !rest[marker.len()..].starts_with(|c: char| {
+                    c.is_alphanumeric() || c == '_' || turbo_unicode::category::general_category(c).is_mark()
+                })
+        }
+        _ => false,
+    }
+}
+
+/// Without a grammar trigger, only uppercase storage symbols identify
+/// bytes. Keep a search such as `256 gb ssd` in free text. A trigger like
+/// the joined number and unit in `16gb` keeps the full grammar's reading.
+fn ambiguous_storage(surface: &str) -> bool {
+    matches!(
+        surface.as_bytes(),
+        [.., b'k' | b'm' | b'g' | b't' | b'p', b'b' | b'B'] | [.., b'K' | b'M' | b'G' | b'T' | b'P', b'b']
+    )
+}
+
+/// The query with each decimal digit outside ASCII written as its ASCII
+/// twin (`３ kg` with a fullwidth three, `٣ kg` with an Arabic-Indic one),
+/// and for every byte of that text, and for its end, the byte of the
+/// query it stands for. The grammar's lexer reads ASCII digits only.
+/// `None` when the query has no such digit.
+fn ascii_digits(text: &str) -> Option<(String, Vec<u32>)> {
+    let twin = |c: char| if c.is_ascii() { None } else { turbo_unicode::java::digit(c) };
+    if text.is_ascii() || !text.chars().any(|c| twin(c).is_some()) {
+        return None;
+    }
+    let mut folded = String::with_capacity(text.len());
+    let mut origin = Vec::with_capacity(text.len() + 1);
+    for (at, c) in text.char_indices() {
+        let c = twin(c).map_or(c, |digit| char::from(b'0' + digit));
+        origin.extend(std::iter::repeat_n(at as u32, c.len_utf8()));
+        folded.push(c);
+    }
+    origin.push(text.len() as u32);
+    Some((folded, origin))
+}
+
+/// The quantities read in the text of [`ascii_digits`], at their places
+/// in the query.
+fn at_origin(found: &Quantities, origin: &[u32]) -> Quantities {
+    let mut placed = Quantities::new(found.spans.view());
+    for (i, span) in found.spans.iter() {
+        let span = Span::new(origin[span.start as usize], origin[span.end as usize]);
+        let mention = QuantityMention { span, ..found.get(i) };
+        match found.parsed_unit(i) {
+            Some(unit) => placed.push_with_unit(mention, unit),
+            None => placed.push(mention),
+        };
+    }
+    placed
+}
+
+/// The oldest age a query's `age N` or `aged N` states. Past it the
+/// number is something else (`age 2024 report`) and keeps its own reading.
+const OLDEST_AGE: f64 = 150.0;
+
+/// The words that make the `age` after them an era or a title, not a
+/// person's age (`ice age 2`, `stone age 3 tools`, `dragon age 2`). A
+/// closed list: a word that also describes what is searched for (`new
+/// age 3 toys`) is not in it.
+const ERAS: [&str; 12] =
+    ["atomic", "bronze", "copper", "dark", "dragon", "gilded", "golden", "ice", "iron", "jazz", "space", "stone"];
+
+/// Whether the quantity at `span` opens with the bare word `age` right
+/// after one of [`ERAS`], across spaces alone. A hyphen joins the two
+/// into one word the grammar reads no age in.
+fn after_an_era(text: &str, span: Span) -> bool {
+    let surface = &text[span.range()];
+    let opens = surface.get(..3).is_some_and(|w| w.eq_ignore_ascii_case("age"))
+        && !surface[3..].starts_with(char::is_alphanumeric);
+    let before = text[..span.start as usize].trim_end_matches(' ');
+    let word = before.rsplit(|c: char| !c.is_alphanumeric()).next().unwrap_or_default();
+    opens && crate::lang_model::with_lowercase(word, |w| ERAS.contains(&w))
+}
+
+/// Whether the quantity at `span` is a spelled Spanish half before the
+/// inch sign `in` (`medio in`, `media in`) that joins a unit before it
+/// with `y`, in one paragraph. After `y` that `in` is the English word of
+/// a mixed query (`3 km y medio in length`), as
+/// [`turbo_grammar::lang::half_opens_unit`] reads it, so the half there is
+/// no inch and leaves the quantity before it refused. A half inch with no
+/// `y` before it (`medio in`) still reads.
+fn half_after_y_before_in(text: &str, span: Span) -> bool {
+    let mut words = text[span.range()].split_whitespace();
+    let half = words.next().is_some_and(|w| w.eq_ignore_ascii_case("medio") || w.eq_ignore_ascii_case("media"));
+    let inch = words.next().is_some_and(|w| w.eq_ignore_ascii_case("in")) && words.next().is_none();
+    let before = &text[..span.start as usize];
+    let word = before.trim_end();
+    let gap = &before[word.len()..];
+    let link = word.rsplit(|c: char| !c.is_alphanumeric()).next().is_some_and(|w| w.eq_ignore_ascii_case("y"));
+    half && inch && link && !gap.is_empty() && !turbo_grammar::engine::paragraph_break_in(gap)
+}
+
+fn query_quantities(text: &str, quantities: Quantities, grammar: usize, full: bool) -> Quantities {
+    let ambiguous = |i: Ix<Quantities>, span: Span| {
+        let surface = &text[span.range()];
+        (!full && ambiguous_storage(surface))
+            || grammar == SPANISH && half_after_y_before_in(text, span)
+            || match quantities.parsed_unit(i) {
+                Some(Unit::Age(Age::Unstated)) if quantities.value(i).to_f64() > OLDEST_AGE => true,
+                Some(Unit::Age(Age::Unstated)) if after_an_era(text, span) => true,
+                Some(Unit::Age(_)) => !explicit_age(grammar, text, span),
+                _ => false,
+            }
+    };
+    if !quantities.spans.iter().any(|(i, span)| ambiguous(i, span)) {
+        return quantities;
+    }
+    let mut kept = Quantities::new(quantities.spans.view());
+    for (i, span) in quantities.spans.iter() {
+        if !ambiguous(i, span) {
+            kept.push(quantities.get(i));
+        }
+    }
+    kept
+}
+
+impl Annotator for QueryGrammarAnnotator {
+    const ID: &'static str = "turbo-query:grammar";
+    const VERSION: &'static str = GrammarAnnotator::VERSION;
+    type Reads = (View, Tokens);
+    type Writes = (Numbers, Quantities, Ordinals, Money);
+
+    fn annotate(&self, (view, tokens): Refs<'_, Self>) -> Result<Self::Writes, Error> {
+        let inner = &*GRAMMARS[self.grammar];
+        let full = crate::model::has_grammar_trigger(view.text(), tokens);
+        let (numbers, mut quantities, ordinals, money) = if full {
+            inner.annotate((view,))?
+        } else {
+            let quantities = inner.find_quantities(view.text(), view.id())?;
+            (Numbers::new(view.id()), quantities, Ordinals::new(view.id()), Money::new(view.id()))
+        };
+        // A quantity written with other decimal digits is read in the
+        // query's ASCII twin and keeps its place in the query.
+        if let Some((twin, origin)) = ascii_digits(view.text()) {
+            quantities = at_origin(&inner.find_quantities(&twin, view.id())?, &origin);
+        }
+        Ok((numbers, query_quantities(view.text(), quantities, self.grammar, full), ordinals, money))
+    }
+
+    fn config_hash(&self) -> u64 {
+        self.config_hash
+    }
+}
+
+#[cfg(test)]
+#[path = "grammar_step_tests.rs"]
+mod tests;

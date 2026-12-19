@@ -1388,8 +1388,8 @@ message AnalyzePipelineRequest
   // Client document identifier, echoed in AnalysisStarted.
   string doc_id = 1;
 
-  // Input UTF-8 text to analyze (used when source_bytes, initial_graph and
-  // structure_seed are empty).
+  // Input UTF-8 text to analyze (used when source_bytes, initial_graph,
+  // structure_seed and pipestream_document are empty).
   string text = 2;
 
   // Raw UTF-8 source bytes to analyze (used when non-empty and
@@ -1478,6 +1478,15 @@ message AnalyzePipelineRequest
   // the models they run on (#3523). Required by either step; refused
   // when the steps include neither and no turbo:question.
   optional PipelineQuery query = 20;
+
+  // Binary `ai.pipestream.document.v1.Document` protobuf payload decoded
+  // and seeded into `turbo:structure`, `turbo:tables`, `turbo:layout-boxes`,
+  // `turbo:key-value-pairs`, and `turbo:boilerplate` before the pipeline
+  // runs. Exclusive with `text`, `source_bytes`, `initial_graph`, and
+  // `structure_seed`. When `binding` is omitted and the payload carries a
+  // non-empty `ParseIdentity`, `InputBinding` (`parse_artifact_id` and
+  // 64-hex SHA-256 `parse_artifact_digest`) is derived deterministically.
+  bytes pipestream_document = 21;
 }
 
 // The token budget of the turbo:chunker step, in the tokens of the model

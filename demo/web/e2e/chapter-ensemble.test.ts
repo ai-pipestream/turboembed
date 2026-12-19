@@ -42,10 +42,11 @@ test("Chapter I runs three NER checkpoints, keeps two votes and draws GLiNER2 re
       assert.equal(backend, "hailo");
       await page.check("#analyze-token-windows");
       await page.check("#analyze-verify-english");
-      await page.fill("#analyze-threshold", "0.50");
     }
+    await page.fill("#analyze-threshold", "0.50");
     await page.selectOption("#analyze-relation-model", relation);
-    if (english) await page.fill("#analyze-relation-threshold", "0.50");
+    await page.fill("#analyze-relation-threshold", "0.50");
+    await page.check("#analyze-relation-sentence");
     await page.fill("#analyze-relation-labels", "sibling of, spouse of, lives in");
     await page.selectOption("#sample-document", "pride_and_prejudice.txt");
     await page.selectOption("#sample-length", "chapter");
@@ -90,7 +91,6 @@ test("Chapter I runs three NER checkpoints, keeps two votes and draws GLiNER2 re
     assert.ok(relations.annotations.length);
     if (english) {
       assert.equal(consensus.annotations.length, 33);
-      assert.equal(relations.annotations.length, 6);
       for (const start of [1214, 2480, 2494]) {
         assert.ok(!consensus.annotations.some(a => a.spans.some(s => s.start === start)), "unexpected mention at " + start);
       }
@@ -101,6 +101,33 @@ test("Chapter I runs three NER checkpoints, keeps two votes and draws GLiNER2 re
           && consensus.annotations[r.objectEntity].spans[0].start === 206;
       }), "missing relationship to the first neighbourhood");
     }
+    // Check the saved graph, not just the rendered arrow count. Bennet hears
+    // about a letting. Jane and Lizzy are sisters, despite the comparison.
+    const name = (index: number) => {
+      const value = consensus.annotations[index].value;
+      if (value.case !== "entity") throw new Error("expected an entity endpoint");
+      return value.value.canonical;
+    };
+    // The Hailo-8 English run uses the shorter CPU relation window. It
+    // still predicts the incorrect spouse relation between the sisters.
+    const expected = [
+      ...(english ? ["Jane spouse of Lizzy"] : []),
+      "Lady Lucas spouse of Sir William",
+      "Lizzy sibling of Jane",
+      "Lizzy sibling of Lydia",
+      english ? "man lives in neighbourhood" : "Mr. Bingley lives in neighbourhood",
+    ];
+    const triples = relations.annotations.map(({ value }) => {
+      if (value.case !== "relation") throw new Error("expected a relation");
+      const { subjectEntity, objectEntity, kind } = value.value;
+      return [name(subjectEntity), kind, name(objectEntity)].join(" ");
+    });
+    const edges = graph.layers.find(l => l.id === "turbo:edges<turbo:entities, turbo:entities>" && !l.instance)!;
+    const links = edges.annotations.map(({ value }) => {
+      if (value.case !== "edge") throw new Error("expected a relation edge");
+      const { fromIndex, toIndex, kind } = value.value;
+      return [name(fromIndex), kind, name(toIndex)].join(" ");
+    });
     await page.click("[data-tab=relationships]");
     await page.locator("#relationships-slot .edge").first().waitFor();
     assert.equal(await page.inputValue("#entities-layer"), "turbo:entities#");
@@ -112,6 +139,9 @@ test("Chapter I runs three NER checkpoints, keeps two votes and draws GLiNER2 re
       writeFileSync(prefix + ".json", JSON.stringify({ source, minVotes: 2, placements, mentions: consensus.annotations.length,
         relations: relations.annotations.length, arrows }, null, 2));
     }
+    assert.deepEqual(triples.sort(), expected);
+    assert.deepEqual(links.sort(), expected);
+    assert.deepEqual(arrows.map(title => title.split(", score ")[0]).sort(), expected);
   } finally {
     await browser.close();
   }

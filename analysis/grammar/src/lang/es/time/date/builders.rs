@@ -6,6 +6,9 @@ use crate::lang::es::{
 
 use crate::engine::Grammar;
 
+mod decades;
+pub(super) use decades::*;
+
 /// A relative word made up by a phrase: `que viene` is `next`.
 pub(super) const NEXT: Value = Value::Term { value: 1, flags: rel::NEXT };
 /// `este pasado`: the most recent.
@@ -92,45 +95,6 @@ pub(super) fn b_abbr_dot(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     (term(&v[0]).1 & ABBR != 0).then_some(v[0])
 }
 
-/// A day first and a month second in digits, `27/11`; the other way
-/// round only when the second cannot be a month, `11/27`.
-pub(super) fn b_dm(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    if term(&v[0]).0 == 0 || term(&v[1]).0 == 0 {
-        return None;
-    }
-    en::b_md_slash(&[v[1], v[0]], c)
-}
-
-/// With an explicit `de`, keep the whole date even when the calendar
-/// cannot resolve it. Otherwise `31 de abril de 2026` becomes April 2026.
-/// MDAY already bounds the day to 1..=31. Keep the spelled-day restriction
-/// for ambiguous abbreviations such as `mar`.
-pub(super) fn b_day_de_month(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let (month, flags) = term(&v[2]);
-    if flags & crate::lang::es::time::AMBIG != 0 && term(&v[0]).1 & crate::lang::en::time::SPELLED != 0 {
-        return None;
-    }
-    let month = u8::try_from(month).ok()?;
-    let day = u8::try_from(term(&v[0]).0).ok()?;
-    emit_date(c, DateSpec::Cal { year: YearRef::Any, month, day, weekday: 0 })
-}
-
-/// `9 de 8 de 1971`, `17 del 11`: a month in digits after `de`.
-pub(super) fn b_day_of_month_digits(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let m = en::small(v.last()?)?;
-    ((1..=12).contains(&m)).then(|| en::md(c, m, term(&v[0]).0))?
-}
-
-/// `4-jul-95`: a day, a month name and a year of two or four digits.
-pub(super) fn b_d_mon_y(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    emit_date(c, en::cal(en::numeric_year(&v[4])?, term(&v[2]).0, en::small(&v[0])?, 0)?)
-}
-
-/// `6-jul`, `30-sept`.
-pub(super) fn b_d_mon(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    en::md(c, term(&v[2]).0, en::small(&v[0])?)
-}
-
 /// `abril de 2017`, `abril 2017`; two digits only after a word, as in
 /// `abril del 87`.
 pub(super) fn month_year(c: &Ctx<'_>, month: &Value, year: &Value, said: bool) -> Option<Value> {
@@ -202,10 +166,37 @@ fn reference_period(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::b_period_the(v, c)
 }
 
+/// Whether the numeral at `a` numbers the unit first in `v`, as the
+/// English `numbers_the_unit` asks: a week number a year has (`semana
+/// 31`, read by `b_week_n` within two figures) or a year as `año` takes
+/// one (`año 2008`, a full year of four figures). No rule numbers a
+/// month, so no numeral names `mes`.
+fn numbers_the_unit(v: &[Value], c: &Ctx<'_>, a: usize) -> bool {
+    if c.lexeme(a).kind != Kind::Numeral {
+        return false;
+    }
+    let word = c.word(a);
+    if c.word(c.start) == "quincena" {
+        return false;
+    }
+    match v.first().and_then(en::unit_grain) {
+        Some(TimeGrain::Week) => word.len() <= 2 && word.parse::<u8>().is_ok_and(|n| (1..=53).contains(&n)),
+        Some(TimeGrain::Year) => word.len() == 4 && word.parse::<i64>().is_ok_and(|n| (1000..3000).contains(&n)),
+        _ => false,
+    }
+}
+
 /// In `la semana de mañana`, tomorrow may fall in another week.
-/// Leave the date or name after `de` or `del` to its own rule.
+/// Leave the date or name after `de` or `del` to its own rule. `después`
+/// and a number that numbers the unit go on naming it too, unless the
+/// number opens a moved date beside the current period.
 pub(super) fn b_period_the(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    if c.after().is_some_and(|a| matches!(c.word(a), "de" | "del") && c.joins_previous(a)) {
+    if c.after().is_some_and(|a| {
+        // The lexer folds accents, so `después` reads as `despues`.
+        (matches!(c.word(a), "de" | "del" | "despues")
+            || numbers_the_unit(v, c, a) && !en::opens_moved_date(c, a, &crate::lang::es::time::SPANISH_TIMES, DT, DUR))
+            && c.joins_previous(a)
+    }) {
         return None;
     }
     reference_period(v, c)
@@ -259,30 +250,31 @@ pub(super) fn b_nth_week(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 
 /// `el primer trimestre de 2017`, `el segundo semestre de 2019`.
 pub(super) fn b_nth_part_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    nth_part(c, &v[0], &v[1], en::year_of(c, v.last()?)?)
+    nth_part(c, &v[0], &v[1], en::year_of(c, v.last()?)?, false)
 }
 
 /// `1º trimestre 2020`, `1º trimestre-2019`.
 pub(super) fn b_nth_part_year(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    nth_part(c, &v[0], &v[1], en::full_year(v.last()?)?)
+    nth_part(c, &v[0], &v[1], en::full_year(v.last()?)?, false)
 }
 
 /// `el primer trimestre del año`, `2º semestre`: of no year said.
 pub(super) fn b_nth_part_the_year(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let year = if term(&v[1]).0 == words::unit(words::MONTH_U, 6) { YearRef::Rel(0) } else { YearRef::Any };
-    nth_part(c, &v[0], &v[1], year)
+    nth_part(c, &v[0], &v[1], year, false)
 }
 
 /// `segundo semestre` and `primer trimestre` of no year said, with or
 /// without the article. Before `de` or `del` a quarter is part of what
-/// follows, which longer rules read.
+/// follows, which longer rules read. A bare half names the next one, as
+/// a bare quarter does.
 pub(super) fn b_nth_part_alone(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let quarter = term(&v[1]).0 == words::unit(words::MONTH_U, 3);
     let continues = c.after().is_some_and(|a| matches!(c.word(a), "de" | "del"));
     if quarter && continues {
         return None;
     }
-    b_nth_part_the_year(v, c)
+    nth_part(c, &v[0], &v[1], YearRef::Any, true)
 }
 
 /// Whether a Spanish ordinal heads a period: `el 1º trimestre`.
@@ -290,86 +282,117 @@ pub(super) fn heads_es_period(c: &Ctx<'_>) -> bool {
     en::heads_period(c, crate::lang::es::SPANISH_TIMES.lexicon(), UNIT, &["siglo", "siglos"])
 }
 
-/// A quarter or a half of a year, by its ordinal.
-pub(super) fn nth_part(c: &Ctx<'_>, ord: &Value, unit: &Value, year: YearRef) -> Option<Value> {
+/// A quarter or a half of a year, by its ordinal. A bare half names
+/// the nearest one that has not ended.
+pub(super) fn nth_part(c: &Ctx<'_>, ord: &Value, unit: &Value, year: YearRef, nearest: bool) -> Option<Value> {
     let n = i64::from(en::nth(ord)?);
     match term(unit) {
         (u, 0) if u == words::unit(words::MONTH_U, 3) && (1..=4).contains(&n) => en::quarter(c, year, n),
         (u, 0) if u == words::unit(words::MONTH_U, 6) && (1..=2).contains(&n) => {
-            emit_date(c, DateSpec::Half { year, half: n as u8 })
+            emit_date(c, DateSpec::Half { year, half: n as u8, nearest })
         }
         _ => None,
     }
 }
 
-/// `década de 1990`, `década del 90`: four digits, or two after `del`.
-/// Two after `de` stay apart, as in `una década de 10 años`.
-pub(super) fn b_decade_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let year = v.last()?;
-    match dig_len(year) {
-        4 => en::b_decade(&[*year], c),
-        2 if c.word(c.end - 2) == "del" => en::b_decade(&[*year], c),
-        _ => None,
+/// The `n`th century, as `siglo` counts them from the first.
+fn century(c: &Ctx<'_>, n: i64) -> Option<Value> {
+    (1..=30).contains(&n).then(|| emit_date(c, DateSpec::Century { n: n as u8 }))?
+}
+
+/// `siglo XXI`, `siglo xxi`: a Roman numeral in one case. `Xxi` is no
+/// numeral.
+pub(super) fn b_century_roman(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let raw = c.raw(c.end - 1);
+    let one_case = raw.bytes().all(|b| b.is_ascii_uppercase()) || raw.bytes().all(|b| b.is_ascii_lowercase());
+    one_case.then(|| century(c, term(v.last()?).0))?
+}
+
+/// `el próximo siglo`, `este mes`. Before a number the number reads with
+/// `siglo` instead: `el próximo siglo XXI`, `el próximo siglo veintiuno`
+/// and `el próximo siglo vigésimo primero` are the 21st century, and
+/// `el próximo siglo 31`, `XXXI` or `xxxi` reads nothing. `un` and `una`
+/// there are articles, and `Xxi`, `CIVIL` and `XIIII` are no numerals, as
+/// in `b_century_roman`: `el próximo siglo una nueva era` is the next
+/// century.
+pub(super) fn b_period_rel(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    use crate::lang::es::{ORD_HUND, ORD_SCALE, ORD_TENS, ORD_WORD, counts};
+    let numbered = |a: usize| {
+        let (w, raw) = (c.word(a), c.raw(a));
+        // `mi` and `di` are words before they are numerals.
+        let roman = roman_numeral(raw) && !matches!(w, "mi" | "di");
+        let ordinal = [ORD_WORD, ORD_TENS, ORD_HUND, ORD_SCALE].iter().any(|&d| number_word(c, a, d));
+        roman || ordinal || (counts(c, a) && !matches!(w, "un" | "una"))
+    };
+    if term(v.last()?).0 == words::unit(words::YEAR, 100) && c.after().is_some_and(numbered) {
+        return None;
     }
+    en::b_period_rel(v, c)
 }
 
-/// `los años noventa`, `los años 90`, `los años 00`: a ten in words, or
-/// two written digits read as `the 90s` and `the 00s` are. The teens that
-/// are round tens are words too, `los años veinte`, `los años diez`; any
-/// other teen names no decade.
-pub(super) fn b_years_tens(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let tens = v.last()?;
-    let n = term(tens).0;
-    match dig_len(tens) {
-        0 => (n % 10 == 0 && (10..100).contains(&n))
-            .then(|| emit_date(c, DateSpec::Decade { year: YearRef::Short(n as u8) }))?,
-        2 => en::b_decade(&[*tens], c),
-        _ => None,
+/// Whether `raw` is written as a Roman numeral, all in one case and as
+/// the subtractive rule spells its value: `XXXI` and `cd` are, `CIVIL`,
+/// `XIIII`, `IL` and `Xxi` are not.
+fn roman_numeral(raw: &str) -> bool {
+    const PLACES: [[&str; 9]; 3] = [
+        ["DCCC", "DCC", "CCC", "DC", "CC", "CD", "CM", "C", "D"],
+        ["LXXX", "LXX", "XXX", "LX", "XX", "XL", "XC", "X", "L"],
+        ["VIII", "VII", "III", "VI", "II", "IV", "IX", "I", "V"],
+    ];
+    let one_case = raw.bytes().all(|b| b.is_ascii_uppercase()) || raw.bytes().all(|b| b.is_ascii_lowercase());
+    let upper = raw.to_ascii_uppercase();
+    let mut rest = upper.as_str();
+    for _ in 0..3 {
+        rest = rest.strip_prefix('M').unwrap_or(rest);
     }
-}
-
-/// `los noventa`, `los 90`, `los veinte`: a round ten from twenty with
-/// only its article reads as the decade where the text ends or
-/// punctuation follows it. Anything else after it may be what it counts
-/// (`los noventa días`, `los 90 minutos`, `los noventa libros`) or the
-/// rest of a larger number (`los noventa y dos`, `los noventa mil`), and
-/// `los diez` is far more often a count than the 2010s. The start of a
-/// range whose end is such a decade reads the same: `desde los ochenta
-/// hasta los noventa`, `entre los 80 y los 90`.
-pub(super) fn b_bare_tens(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let ends = phrase_ends(c, c.end) || bare_range_start(c);
-    let digits = c.lexeme(c.end - 1).kind != Kind::Numeral || dig_len(v.last()?) == 2;
-    (ends && digits && term(v.last()?).0 >= 20).then(|| b_years_tens(v, c))?
-}
-
-/// Whether the text ends at lexeme `i` or punctuation that closes a
-/// phrase stands there.
-fn phrase_ends(c: &Ctx<'_>, i: usize) -> bool {
-    i >= c.lexed.len()
-        || c.lexeme(i).kind == Kind::Punct && matches!(c.raw(i), "." | "," | ";" | ":" | "?" | "!" | ")" | "]")
-}
-
-/// Whether the match opens a range to a decade: `desde` or `de` before
-/// it and `hasta` or `a` after it, or `entre` and `y`, then `los años`
-/// and a round ten, or `los` and a round ten from twenty that ends the
-/// phrase.
-fn bare_range_start(c: &Ctx<'_>) -> bool {
-    let (Some(b), Some(a)) = (c.before(), c.after()) else { return false };
-    let joined = matches!((c.word(b), c.word(a)), ("desde" | "de", "hasta" | "a") | ("entre", "y"));
-    let ten = |i: usize| i < c.lexed.len() && round_ten(c, i);
-    let decade = |i: usize| ten(i) && phrase_ends(c, i + 1) || matches!(c.word(i), "anos" | "años") && ten(i + 1);
-    joined && a + 2 < c.lexed.len() && c.word(a + 1) == "los" && decade(a + 2)
-}
-
-/// Whether lexeme `i` is a round ten from twenty, in words or two digits.
-fn round_ten(c: &Ctx<'_>, i: usize) -> bool {
-    match c.lexeme(i).kind {
-        Kind::Numeral => matches!(c.raw(i).as_bytes(), [b'2'..=b'9', b'0']),
-        _ => matches!(
-            c.word(i),
-            "veinte" | "treinta" | "cuarenta" | "cincuenta" | "sesenta" | "setenta" | "ochenta" | "noventa"
-        ),
+    // Each place is written once, as the longest of its nine forms.
+    for place in PLACES {
+        rest = place.iter().find_map(|form| rest.strip_prefix(form)).unwrap_or(rest);
     }
+    one_case && !raw.is_empty() && rest.is_empty()
+}
+
+/// `siglo 21`, without a leading zero.
+pub(super) fn b_century_digits(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let n = v.last()?;
+    (dig_len(n) <= 2 && !dig_zero(n)).then(|| century(c, term(n).0))?
+}
+
+/// Whether lexeme `i` is a Spanish number word of the number grammar's
+/// `dim`, as `uno` is a unit and `primero` an ordinal word.
+fn number_word(c: &Ctx<'_>, i: usize, dim: crate::engine::Dim) -> bool {
+    crate::lang::es::SPANISH.lexicon().lookup(c.word(i)).iter().any(|e| e.dim == dim)
+}
+
+/// `siglo veintiuno`.
+pub(super) fn b_century_spelled(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    // `siglo treinta y uno`: `treinta` alone is only the head of the
+    // number, which the longer match reads whole. A `y` before anything
+    // but a unit joins another mention: `siglo veinte y el siglo XXI`.
+    // `dos` before `mil` is the same head: `siglo dos mil` is no
+    // century. `un` or `una` before a noun is the article, not the
+    // first century: `siglo un cambio`, `siglo una gran guerra`.
+    let after = c.after();
+    let joins_unit = after
+        .is_some_and(|i| c.word(i) == "y" && i + 1 < c.lexed.len() && number_word(c, i + 1, crate::lang::es::UNIT));
+    let scale_head = after.is_some_and(|i| c.word(i) == "mil");
+    let article = c.end - c.start == 2
+        && matches!(c.word(c.end - 1), "un" | "una")
+        && after.is_some_and(|i| c.lexeme(i).kind == Kind::Word);
+    (!joins_unit && !scale_head && !article).then(|| century(c, en::spelled(v.last()?)?))?
+}
+
+/// `siglo vigésimo primero`, read whole: `siglo trigésimo` before
+/// `primero` is only the head of the 31st, so it reads as nothing.
+pub(super) fn b_century_ord(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let head = c.after().is_some_and(|i| number_word(c, i, crate::lang::es::ORD_WORD));
+    (!head).then(|| en::b_century(v, c))?
+}
+
+/// `el 21º siglo`: an ordinal in digits before `siglo`. A spelled one
+/// before it may be the tail of a longer ordinal (`vigésimo primer siglo`).
+pub(super) fn b_ord_century(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    (c.lexeme(c.start).kind == Kind::Numeral).then(|| en::b_century(v, c))?
 }
 
 /// The kind of year a word names: `fiscal`, `escolar`; `calendario` is

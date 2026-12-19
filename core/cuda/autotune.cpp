@@ -51,8 +51,9 @@ Tile canonical_tile(Gemm which, const Shape &base, bool mma, Tile t) {
     const bool narrow = which == GEMM_OUT || which == GEMM_FFN2;
     // A gated MLP's second GEMM sums in F32 at FASTEST (#1632): its inputs
     // reach F16's 65504 (the middle product's clamp) and F16 sums of them
-    // overflow to infinity.
-    if (mma && base.half && which == GEMM_FFN2 && base.gated != GATED_NONE) t = f32_sums_of(t);
+    // overflow to infinity. DeBERTa-v2 keeps F32 GEMM sums at FASTEST across
+    // every linear layer.
+    if (mma && base.half && (base.deberta || (which == GEMM_FFN2 && base.gated != GATED_NONE))) t = f32_sums_of(t);
     if (!mma) {
         // The FMA kernel: F32 operands, or F16 without the tensor cores.
         switch (t) {
@@ -204,7 +205,7 @@ bool tiles_forced(const Choices &c) {
 
 void canonicalize(const Shape &base, Choices *c) {
     const int d = base.hidden / base.heads;
-    const bool mma_attention = base.half && base.tensor_cores && (d == 32 || d == 64);
+    const bool mma_attention = !base.deberta && base.half && base.tensor_cores && (d == 32 || d == 64);
     for (BinChoices &bc : c->bin) {
         for (int g = 0; g < GEMM_COUNT; g++) {
             GemmChoice &gc = bc.gemm[g];

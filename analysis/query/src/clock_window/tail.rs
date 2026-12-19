@@ -6,6 +6,17 @@
 use super::{hour_before, is_clock_qualifier_ctx, token_at, token_has_digit, token_is, token_is_spelled_hour};
 use crate::lang_model::with_lowercase;
 
+/// Cross both the conjunction and the signed article in a pair of
+/// Spanish clock bounds, as in `lunes > las 3 en punto y < las 5`.
+pub(crate) fn joined_bound(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
+    let conjunction = |i| token_is(text, starts, ends, i, "y") || token_is(text, starts, ends, i, "o");
+    let signed_article = |i: usize| {
+        i < starts.len()
+            && crate::spanish_clock::clock_article_sign(text, starts[i] as usize, ends[i] as usize).is_some()
+    };
+    (conjunction(k) && signed_article(k + 1)) || (k > 0 && conjunction(k - 1) && signed_article(k))
+}
+
 /// Extends a window that stopped at its right reach through the tail of a
 /// clock whose hour is inside it, but only when the tail carries a
 /// meridiem or `en punto`: the grammar then sees the qualifier that sets
@@ -109,40 +120,134 @@ pub(crate) fn extend_clock_head(text: &str, starts: &[u32], ends: &[u32], lo: us
     if new_lo < lo && anchored { new_lo } else { lo }
 }
 
-/// Whether the tokens at `o` and `o + 1` are a glued `DD/MM` day-month
-/// date (`15/06`): two short digit runs with the slash between them, one
-/// day for the window reach.
-pub(crate) fn slash_date_at(text: &str, starts: &[u32], ends: &[u32], o: usize) -> bool {
+/// Whether the tokens at `o` and `o + 1` are a glued day and month in
+/// figures (`15/06`, `15-06`): two short digit runs with the separator
+/// between them, day first, the other way round only when the second
+/// cannot be a month (`06/15`), as the grammar reads them. One day for
+/// the window reach.
+pub(crate) fn slash_day_at(text: &str, starts: &[u32], ends: &[u32], o: usize) -> bool {
     let number = |k: usize| {
         let w = &text[starts[k] as usize..ends[k] as usize];
-        if w.len() <= 2 && w.bytes().all(|b| b.is_ascii_digit()) { w.parse::<u16>().ok() } else { None }
+        if w.len() <= 2 && w.bytes().all(|b| b.is_ascii_digit()) { w.parse::<u32>().ok() } else { None }
     };
     o + 1 < starts.len()
-        && &text[ends[o] as usize..starts[o + 1] as usize] == "/"
-        && matches!((number(o), number(o + 1)), (Some(d), Some(m)) if (1..=31).contains(&d) && (1..=12).contains(&m))
+        && matches!(&text[ends[o] as usize..starts[o + 1] as usize], "/" | "-")
+        && matches!(
+            (number(o), number(o + 1)),
+            (Some(d), Some(m))
+                if (1..=31).contains(&d) && (1..=12).contains(&m)
+                    || (1..=12).contains(&d) && (1..=31).contains(&m)
+        )
+}
+
+/// Whether a day, a month and a year in figures start at token `o`
+/// (`15/6/26`), which the tokenizer cuts at its separators: three short
+/// digit runs, the year's two or four figures, day first with the same
+/// fallback as a day and month. One day for the window reach.
+pub(crate) fn dmy_day_at(text: &str, starts: &[u32], ends: &[u32], o: usize, hi: usize) -> bool {
+    let number = |k: usize, most: usize| {
+        let w = &text[starts[k] as usize..ends[k] as usize];
+        if w.len() <= most && w.bytes().all(|b| b.is_ascii_digit()) { w.parse::<u32>().ok() } else { None }
+    };
+    let gap = |k: usize| &text[ends[k] as usize..starts[k + 1] as usize];
+    o + 2 < hi.min(starts.len())
+        && matches!(gap(o), "/" | "-")
+        && matches!(gap(o + 1), "/" | "-")
+        && matches!((number(o, 2), number(o + 1, 2)), (Some(d), Some(m))
+            if (1..=31).contains(&d) && (1..=12).contains(&m)
+                || (1..=12).contains(&d) && (1..=31).contains(&m))
+        && matches!(ends[o + 2] - starts[o + 2], 2 | 4)
+        && text[starts[o + 2] as usize..ends[o + 2] as usize].bytes().all(|b| b.is_ascii_digit())
 }
 
 /// Last token of the day a Spanish range opens with at `lo`: a plain day
-/// stays on itself, while day 31 spelled out (`treinta y uno`) and an ISO
-/// date (`2026-06-15`) run to their third token, and a slash date (`15/06`)
-/// runs to its second.
+/// stays on itself, while day 31 spelled out (`treinta y uno`), an ISO
+/// date (`2026-06-15`) and a day with a short year (`15/6/26`) run to
+/// their third token, and a day and month (`15/06`) runs to its second.
 pub(crate) fn day_range_last(text: &str, starts: &[u32], ends: &[u32], lo: usize) -> usize {
     let spelled_31 = lo + 2 < starts.len()
         && ["treinta", "y", "uno"].iter().enumerate().all(|(j, w)| token_is(text, starts, ends, lo + j, w));
-    if spelled_31 || super::anchor::iso_date_at(text, starts, ends, lo, starts.len()) {
+    if spelled_31
+        || super::anchor::iso_date_at(text, starts, ends, lo, starts.len())
+        || dmy_day_at(text, starts, ends, lo, starts.len())
+    {
         lo + 2
-    } else if slash_date_at(text, starts, ends, lo) {
+    } else if slash_day_at(text, starts, ends, lo) {
         lo + 1
     } else {
         lo
     }
 }
 
+/// Whether token `i` is a figure of a glued slash date (`15/06`): the
+/// date opens a Spanish window of its own, so a range of two dates
+/// (`del 15/06 al 20/07`) reads whole. A hyphen keeps its old triggers:
+/// day pairs (`1-3`) and counts open nothing new. A fraction of a
+/// length (`2 1/4 days`, `1/2 days`) is no date and opens nothing.
+pub(crate) fn slash_day_trigger(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
+    let slash_pair =
+        |o: usize| slash_day_at(text, starts, ends, o) && &text[ends[o] as usize..starts[o + 1] as usize] == "/";
+    let o = if slash_pair(i) {
+        i
+    } else if i > 0 && slash_pair(i - 1) {
+        i - 1
+    } else {
+        return false;
+    };
+    if o > 0 {
+        let before = &text[starts[o - 1] as usize..ends[o - 1] as usize];
+        if !before.is_empty() && before.bytes().all(|b| b.is_ascii_digit()) {
+            return false;
+        }
+    }
+    if o + 2 < starts.len() {
+        let after = &text[starts[o + 2] as usize..ends[o + 2] as usize];
+        if crate::lang_model::with_lowercase(after, |w| {
+            crate::extract::is_unit(w) || matches!(w, "business" | "working")
+        }) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Whether token `k` is a dotted day and month in one token (`15.06`).
+fn dotted_day_at(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
+    let w = &text[starts[k] as usize..ends[k] as usize];
+    w.bytes().filter(|&b| b == b'.').count() == 1
+        && w.split('.').all(|run| !run.is_empty() && run.len() <= 2 && run.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// The start of the word before a window that opens on a date in
+/// figures, so the grammar sees what stands before the figures (`ratio`
+/// in `ratio 16/9 al 31 de julio`, which is no range). A negation stays
+/// out: the filter flips the negated bound itself. Anything else leaves
+/// the window as it was.
+pub(crate) fn include_word_before_day_range(text: &str, starts: &[u32], ends: &[u32], lo: usize) -> usize {
+    let start = starts[lo] as usize;
+    let figure = slash_day_at(text, starts, ends, lo) || dotted_day_at(text, starts, ends, lo);
+    let after_de = lo + 1 < starts.len()
+        && (token_is(text, starts, ends, lo, "de") || token_is(text, starts, ends, lo, "del"))
+        && dotted_day_at(text, starts, ends, lo + 1);
+    if lo == 0
+        || !(figure || after_de)
+        || turbo_grammar::engine::lexer::in_address(text, starts[lo - 1] as usize, ends[lo - 1] as usize)
+    {
+        return start;
+    }
+    let before = &text[starts[lo - 1] as usize..ends[lo - 1] as usize];
+    if before.eq_ignore_ascii_case("no") || before.eq_ignore_ascii_case("not") {
+        return start;
+    }
+    if before.bytes().any(|b| b.is_ascii_alphabetic()) { starts[lo - 1] as usize } else { start }
+}
+
 /// Finishes the head of a window that walked its four-token reach back
 /// from its trigger `i`, and returns the reach it ended with, or `None`
 /// when its time context stopped it first. Day 31 spelled out (`treinta y
-/// uno de julio`) is one day in three words, and a slash (`15/06`) or ISO
-/// (`2026-06-15`) date is one day in two or three tokens, so in a Spanish
+/// uno de julio`) is one day in three words, and a slash (`15/06`), dash
+/// (`15-06`) or dotted (`15.06`) date is one day in one to three tokens,
+/// as is a day with a year (`15/6/26`, `2026-06-15`), so in a Spanish
 /// window each one takes a single token of the reach, as `31` does,
 /// wherever it falls, and the window never stops inside one. A Spanish
 /// window stopped by its reach then goes back to a clock's hour or to a
@@ -167,11 +272,17 @@ pub(crate) fn finish_head(
     let mut days = 0;
     let mut multi = false;
     while days < 4 {
-        // An ISO date wins over a slash date ending at the same token, so
-        // `2026/06/15` steps over all three figures, not just `06/15`.
-        let step = if k >= 3 && (super::anchor::iso_date_at(text, starts, ends, k - 3, k) || spelled_31(k - 3)) {
+        // An ISO date wins over a day with a short year ending at the
+        // same token, which wins over a day and month, so `2026/06/12`
+        // and `15/6/26` step over all three figures, not just `06/12`
+        // or `6/26`.
+        let step = if k >= 3
+            && (super::anchor::iso_date_at(text, starts, ends, k - 3, k)
+                || dmy_day_at(text, starts, ends, k - 3, k)
+                || spelled_31(k - 3))
+        {
             3
-        } else if k >= 2 && slash_date_at(text, starts, ends, k - 2) {
+        } else if k >= 2 && slash_day_at(text, starts, ends, k - 2) {
             2
         } else {
             1

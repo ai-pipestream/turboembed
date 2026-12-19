@@ -104,6 +104,11 @@ pub(super) fn tune(s: &mut Session, t: &mut turbo_backend_tuning) -> Res<()> {
         return Ok(());
     }
     let default = s.linear;
+    let family = unsafe { &*s.model }.desc.family;
+    if !onednn_default(s.half.is_some(), family) {
+        write_choices(&mut t.choices, &line(default, false));
+        return Ok(());
+    }
     let cached = if t.cached.is_null() {
         None
     } else {

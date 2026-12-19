@@ -21,7 +21,7 @@ use crate::one_pass_temporal::enrich_temporal;
 use crate::one_pass_types::{ConvertedMoneyValue, QueryComparisonOp, StructuredFilterPayload, StructuredFilterPlan};
 pub(crate) use joined_cue::{
     CUE_SEPARATORS, cue_parts, joined_comparison, joined_duration_head, joined_duration_head_at_value,
-    joined_window_comparison, words_form_cue,
+    joined_negated_head, joined_window_comparison, words_form_cue,
 };
 
 pub(crate) struct FilterEnricherConfig<'a> {
@@ -137,13 +137,14 @@ fn plan_filter(
     match &f.kind {
         FilterKind::Temporal(t) => {
             let free = places::cue_start(src, toks, base, value_span);
+            let dutch = f.evidence.instance.as_deref() == Some(crate::extract::NL_TIMES);
             let (span, value_span, comparison, adjusted) = if f.evidence.instance.as_deref()
                 == Some(crate::extract::ES_TIMES)
                 && crate::one_pass_temporal::recovered_day(doc, value_span, t)
             {
                 (value_span, value_span, QueryComparisonOp::Range, t.clone())
             } else {
-                enrich_temporal(src, &toks[free..], value_span, t.clone(), unit)?
+                enrich_temporal(src, &toks[free..], value_span, t.clone(), unit, dutch)?
             };
             Some(StructuredFilterPlan {
                 span,
@@ -500,7 +501,7 @@ fn convert_money_ecb(
 }
 
 fn lookup_si_quantity(doc: &Document, val_span: Span, q: &QuantityFilter) -> (String, String, f64) {
-    for key in [Key::<Quantities>::DEFAULT, GRAMMAR_PERCENTS] {
+    for key in [GRAMMAR_PERCENTS, Key::<Quantities>::DEFAULT] {
         let Some(layer) = doc.get_key(&key) else { continue };
         let view = layer.spans.view();
         for (ix, raw) in layer.spans.iter() {
