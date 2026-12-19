@@ -29,7 +29,73 @@ use turbo_kserve::{Serve, Server};
 
 use support::{device_available, extract_rows, graph, label, run_relations};
 
-const SCORE_BOUND: f32 = 1e-4;
+/// Tolerance for probability scores (GLiNER entity scores and GLiNER2
+/// relation scores), both in `[0, 1]`.
+const PROBABILITY_TOLERANCE: f32 = 1e-4;
+/// Tolerance for raw GLiNER logits, which are not probabilities.
+const LOGIT_TOLERANCE: f32 = 1e-4;
+
+/// One served GLiNER row: `(start, end, label, probability, logit)`.
+type GlinerRow = (u32, u32, String, f32, f32);
+
+#[derive(Debug, PartialEq)]
+struct GlinerParity {
+    max_probability_diff: f32,
+    max_logit_diff: f32,
+    near_threshold_decision_divergences: usize,
+}
+
+/// Compares unfiltered served GLiNER rows, as the GLiNER2 and GLiREL
+/// patterns in this suite do. A row whose probability lies within
+/// `PROBABILITY_TOLERANCE` of `threshold` is near-threshold; if the two
+/// sides then disagree on the threshold decision (present on one side
+/// only, or on opposite sides of `threshold`), that is counted as a
+/// near-threshold decision divergence and fails the comparison instead
+/// of being filtered out of either side.
+fn compare_gliner_rows(want: &[GlinerRow], got: &[GlinerRow], threshold: f32) -> Result<GlinerParity, String> {
+    fn key(r: &GlinerRow) -> (u32, u32, &str) {
+        (r.0, r.1, r.2.as_str())
+    }
+    let near = |r: &GlinerRow| (r.3 - threshold).abs() <= PROBABILITY_TOLERANCE;
+    let mut divergences = 0usize;
+    for w in want {
+        match got.iter().find(|g| key(g) == key(w)) {
+            None if near(w) => divergences += 1,
+            Some(g) if (w.3 >= threshold) != (g.3 >= threshold) && (near(w) || near(g)) => divergences += 1,
+            _ => {}
+        }
+    }
+    divergences += got.iter().filter(|g| near(g) && !want.iter().any(|w| key(w) == key(g))).count();
+    if divergences > 0 {
+        return Err(format!(
+            "{divergences} near-threshold decision divergence(s) at threshold {threshold}: want {want:?} vs got {got:?}"
+        ));
+    }
+    if want.len() != got.len() {
+        return Err(format!("row count {} vs {}: want {want:?} vs got {got:?}", want.len(), got.len()));
+    }
+    let mut parity =
+        GlinerParity { max_probability_diff: 0.0, max_logit_diff: 0.0, near_threshold_decision_divergences: 0 };
+    for (w, g) in want.iter().zip(got) {
+        if key(w) != key(g) {
+            return Err(format!("row key {:?} vs {:?}", key(w), key(g)));
+        }
+        if (w.3 >= threshold) != (g.3 >= threshold) {
+            return Err(format!("decision at threshold {threshold} for {:?}: probability {} vs {}", key(w), w.3, g.3));
+        }
+        let dp = (w.3 - g.3).abs();
+        if dp > PROBABILITY_TOLERANCE {
+            return Err(format!("probability diff {dp} for {:?}: {} vs {}", key(w), w.3, g.3));
+        }
+        let dl = (w.4 - g.4).abs();
+        if dl > LOGIT_TOLERANCE {
+            return Err(format!("logit diff {dl} for {:?}: {} vs {}", key(w), w.4, g.4));
+        }
+        parity.max_probability_diff = parity.max_probability_diff.max(dp);
+        parity.max_logit_diff = parity.max_logit_diff.max(dl);
+    }
+    Ok(parity)
+}
 const SENTENCE: &str = "Barack Obama met Angela Merkel in Berlin on 3 May 2015 to discuss the Paris climate accord , \
                         while Apple announced a new iPhone in Cupertino .";
 const TEXT_WORDS: [&str; 8] = ["the", "cat", "sat", "on", "a", "mat", "and", "slept"];
@@ -146,7 +212,7 @@ async fn run_gliner(
     text: &str,
     labels: &[&str],
     threshold: f32,
-) -> Vec<(u32, u32, String, f32, f32)> {
+) -> Vec<GlinerRow> {
     let mut stream = client
         .analyze_document_progressive(AnalyzePipelineRequest {
             doc_id: "real-gliner".into(),
@@ -351,26 +417,19 @@ async fn real_gliner_and_gliner2_served_parity_and_latency() {
 
             // 5 consecutive server-level parity runs for GLiNER and GLiNER2.
             let mut max_g_logit = 0.0f32;
+            let mut max_g_probability = 0.0f32;
+            let mut g_near_threshold_divergences = 0usize;
             let mut max_r_score = 0.0f32;
             for run in 1..=5 {
                 for (shape, text, labels) in &gliner_inputs {
                     let want = run_gliner(&mut client, &g_cpu, text, labels, 0.5).await;
                     for target in [&g_gpu, &g_sel] {
                         let got = run_gliner(&mut client, target, text, labels, 0.5).await;
-                        let far = |v: &[(u32, u32, String, f32, f32)]| -> Vec<(u32, u32, String, f32)> {
-                            v.iter()
-                                .filter(|e| (e.3 - 0.5).abs() >= SCORE_BOUND)
-                                .map(|e| (e.0, e.1, e.2.clone(), e.4))
-                                .collect()
-                        };
-                        let (a, b) = (far(&want), far(&got));
-                        assert_eq!(a.len(), b.len(), "gliner {shape} {target} run {run}: {a:?} vs {b:?}");
-                        for (x, y) in a.iter().zip(&b) {
-                            assert_eq!((x.0, x.1, &x.2), (y.0, y.1, &y.2), "gliner {shape} {target} run {run}");
-                            let d = (x.3 - y.3).abs();
-                            assert!(d <= SCORE_BOUND, "gliner {shape} {target} run {run}: logit diff {d}");
-                            max_g_logit = max_g_logit.max(d);
-                        }
+                        let parity = compare_gliner_rows(&want, &got, 0.5)
+                            .unwrap_or_else(|e| panic!("gliner {shape} {target} run {run}: {e}"));
+                        max_g_probability = max_g_probability.max(parity.max_probability_diff);
+                        max_g_logit = max_g_logit.max(parity.max_logit_diff);
+                        g_near_threshold_divergences += parity.near_threshold_decision_divergences;
                     }
                 }
                 for (idx, (_, labels, seeded)) in cases2.iter().enumerate() {
@@ -388,14 +447,17 @@ async fn real_gliner_and_gliner2_served_parity_and_latency() {
                         for (x, y) in want.iter().zip(&got) {
                             assert_eq!((x.0, x.1, &x.2), (y.0, y.1, &y.2), "gliner2 case {idx} {target} run {run}");
                             let d = (x.3 - y.3).abs();
-                            assert!(d <= SCORE_BOUND, "gliner2 case {idx} {target} run {run}: score diff {d}");
+                            assert!(
+                                d <= PROBABILITY_TOLERANCE,
+                                "gliner2 case {idx} {target} run {run}: probability diff {d}"
+                            );
                             max_r_score = max_r_score.max(d);
                         }
                     }
                 }
             }
             println!(
-                "served parity 5/5 {backend_name} ({dev_name}, {prec_name}): gliner max_logit_diff={max_g_logit:.3e}, gliner2 max_score_diff={max_r_score:.3e}"
+                "served parity 5/5 {backend_name} ({dev_name}, {prec_name}): gliner max_probability_diff={max_g_probability:.3e}, max_logit_diff={max_g_logit:.3e}, near_threshold_decision_divergences={g_near_threshold_divergences}, gliner2 max_probability_diff={max_r_score:.3e}"
             );
 
             // Timing at MODEL precision only (50 reps after 1 warm-up, CPU & GPU interleaved).
@@ -444,4 +506,35 @@ async fn real_gliner_and_gliner2_served_parity_and_latency() {
     }
 
     server.stop().await;
+}
+
+#[cfg(test)]
+mod parity_unit_tests {
+    use super::*;
+
+    fn row(probability: f32, logit: f32) -> GlinerRow {
+        (0, 4, "person".to_owned(), probability, logit)
+    }
+
+    #[test]
+    fn missing_near_threshold_row_is_a_decision_divergence() {
+        // CPU returns 0.50005 at threshold 0.5; a GPU score of 0.49995 is
+        // thresholded out, so the row is missing on that side.
+        let err = compare_gliner_rows(&[row(0.50005, 0.0002)], &[], 0.5).unwrap_err();
+        assert!(err.contains("1 near-threshold decision divergence"), "{err}");
+    }
+
+    #[test]
+    fn opposite_sides_of_threshold_is_a_decision_divergence() {
+        let err = compare_gliner_rows(&[row(0.50005, 0.0002)], &[row(0.49995, -0.0002)], 0.5).unwrap_err();
+        assert!(err.contains("1 near-threshold decision divergence"), "{err}");
+    }
+
+    #[test]
+    fn equal_near_threshold_rows_pass() {
+        let parity = compare_gliner_rows(&[row(0.50005, 0.0002)], &[row(0.50005, 0.0002)], 0.5).unwrap();
+        assert_eq!(parity.near_threshold_decision_divergences, 0);
+        assert_eq!(parity.max_probability_diff, 0.0);
+        assert_eq!(parity.max_logit_diff, 0.0);
+    }
 }

@@ -32,8 +32,13 @@ code 0 before any test ran.
 
 Five consecutive runs at `TURBO_TEST_PRECISION=model` and five consecutive runs
 at `TURBO_TEST_PRECISION=exact` passed across all four library suites and the
-served gRPC suites. Every packed id sequence, entity/relation decision, and
-decoded span matched the CPU path with zero near-threshold divergences.
+served gRPC suites.
+Every packed id sequence, entity/relation decision, and decoded span that
+the comparison covered matched the CPU path. The GLiNER served comparison
+in these historical runs excluded rows within `1e-4` of the `0.5` threshold
+on each side independently, so these runs do not support any claim about
+near-threshold divergences; that claim needs a retake with the unfiltered
+comparison, which counts near-threshold decision divergences explicitly.
 
 ### Library suites
 
@@ -60,7 +65,7 @@ per-part placement in `Capabilities` and `ModelMetadata`:
 
 | Model | Test | Precision | Runs | Largest diff vs CPU | Notes |
 |---|---|---|---|---|---|
-| GLiNER (`turbo:gliner`) | `turbo-kserve --test gliner_real_served` | `model`, `exact` | 5 + 5 | logit `1.93e-5` (`model`), `2.03e-5` (`exact`) | identical entities across `levelzero:0` and `select` |
+| GLiNER (`turbo:gliner`) | `turbo-kserve --test gliner_real_served` | `model`, `exact` | 5 + 5 | logit `1.93e-5` (`model`), `2.03e-5` (`exact`) | entities matched across `levelzero:0` and `select` outside the excluded near-threshold band (see above) |
 | GLiNER2 (`turbo:zero-shot-relations`) | `turbo-kserve --test gliner_real_served` | `model`, `exact` | 5 + 5 | score `0.00e0` | identical relations across `levelzero:0` and `select` |
 | GLiREL (`turbo:zero-shot-relations`) | `turbo-kserve --test glirel_real_served` | `model` | 3 cases x (`levelzero:0`, `select`) | case 0 `3.87e-7` (100 pairs), case 1 `9.84e-7` (60 pairs, 8 > 0.5), case 2 `2.68e-6` (48 pairs, 4 > 0.5) | identical predictions across `levelzero:0` and `select` |
 
@@ -85,7 +90,7 @@ per-part placement in `Capabilities` and `ModelMetadata`:
 The earlier B70 receipt (`docs/gliner.md`) left out the 64-word rows because
 the 64-word encoder p50 had exceeded the 128-word p50 when run without a
 per-shape warm-up on a busy card (~55% render load). With per-shape warm-up
-enabled on current `main` (`7295557679`), the anomaly does not reproduce:
+enabled at the disclosed base commit `7295557679` (not current `main`), the anomaly does not reproduce:
 B70 encoder p50 scales strictly monotonically with packed sequence length
 (`1.45 ms` at 75 ids, `2.76 ms` at 131 ids, `3.15 ms` at 139 ids, `4.11 ms` at
 195 ids, `11.93 ms` at 395 ids, `12.50 ms` at 451 ids).

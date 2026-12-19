@@ -1,8 +1,9 @@
 //! Device proof for config-reload package warming on CUDA and Level Zero
 //! (#4057): reloading a config that replaces GLiNER and GLiNER2 packages with
 //! `sessions=2` warms every encoder session and device head before the swap,
-//! adds zero step-metric counts for the warming passes, shows no cold-start
-//! spike on the first served request after the swap, and refuses a reload
+//! adds zero step-metric counts for the warming passes, reports the measured
+//! first served request latency after the swap (no timing bound is asserted),
+//! and refuses a reload
 //! whose warming pass fails (`max_seq=4`) while the previous GPU registration
 //! keeps serving.
 
@@ -174,6 +175,7 @@ async fn config_reload_warms_gliner_and_gliner2_on_available_gpus() {
         );
 
         // 3. Measure first served request vs subsequent 10 steady requests.
+        //    These latencies are reported below only; no first-vs-steady bound is asserted.
         let g_first = run_gliner_once(&mut client, "gliner").await;
         let mut g_later = Vec::with_capacity(10);
         for _ in 0..10 {

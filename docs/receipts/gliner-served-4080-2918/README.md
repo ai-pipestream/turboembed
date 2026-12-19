@@ -29,8 +29,12 @@ code 0 before any test ran.
 
 Five consecutive runs at `TURBO_TEST_PRECISION=model` and five consecutive runs
 at `TURBO_TEST_PRECISION=exact` passed with identical numbers on every run.
-Every packed id sequence, entity/relation decision, and decoded span matched
-the CPU path with zero near-threshold divergences.
+Every packed id sequence, entity/relation decision, and decoded span that
+the comparison covered matched the CPU path. The GLiNER served comparison
+in these historical runs excluded rows within `1e-4` of the `0.5` threshold
+on each side independently, so these runs do not support any claim about
+near-threshold divergences; that claim needs a retake with the unfiltered
+comparison, which counts near-threshold decision divergences explicitly.
 
 ### Library suites
 
@@ -51,7 +55,7 @@ GLiREL.
 
 | Model | Test | Precision | Runs | Largest diff vs CPU | Notes |
 |---|---|---|---|---|---|
-| GLiNER (`turbo:gliner`) | `turbo-kserve --test gliner_real_served` | `model`, `exact` | 5 + 5 | logit `1.19e-5` | identical entities across `cuda:0` and `select` |
+| GLiNER (`turbo:gliner`) | `turbo-kserve --test gliner_real_served` | `model`, `exact` | 5 + 5 | logit `1.19e-5` | entities matched across `cuda:0` and `select` outside the excluded near-threshold band (see above) |
 | GLiNER2 (`turbo:zero-shot-relations`) | `turbo-kserve --test gliner_real_served` | `model`, `exact` | 5 + 5 | score `0.00e0` | identical relations across `cuda:0` and `select` |
 | GLiREL (`turbo:zero-shot-relations`) | `turbo-kserve --test glirel_real_served` | `model` | 3 cases x (`cuda:0`, `select`) | case 0 `7.90e-7` (100 pairs), case 1 `1.46e-6` (60 pairs, 8 > 0.5), case 2 `5.36e-7` (48 pairs, 4 > 0.5) | identical predictions across `cuda:0` and `select` |
 

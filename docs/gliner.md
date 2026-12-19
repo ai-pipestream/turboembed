@@ -201,10 +201,14 @@ docs/s at 8 rows/run (p50 66.9 ms), with largest logit difference 9.5e-5
 against the CPU package at both `model` and `exact`.
 
 Served gRPC parity, 50-run interleaved library and `AnalyzeDocumentProgressive`
-latency, `device=select` placement read-back, and config-reload warm passes on
-current `main` (`7295557679`, 2026-12-18) are recorded in
+latency, `device=select` placement read-back, and config-reload warm passes at
+the disclosed receipt base `7295557679` (2026-12-18, not current `main`) are
+recorded in
 `docs/receipts/gliner-served-4080-2918/README.md` (RTX 4080 SUPER, CUDA) and
 `docs/receipts/gliner-served-b70-2920/README.md` (Arc Pro B70, Level Zero).
+The GLiNER served-parity comparison in those historical runs excluded
+near-threshold rows on each side, so they support no near-threshold claim
+without a retake using the unfiltered comparison (see the receipts).
 The B70 retake resolves the 64-word rows above: with per-shape warm-up, the
 B70 encoder scales monotonically from 1.45 ms (64w/4l, 75 tokens) and 2.76 ms
 (64w/32l, 131 tokens) to 3.15 ms (128w/4l, 139 tokens) and 11.93 ms (384w/4l,
