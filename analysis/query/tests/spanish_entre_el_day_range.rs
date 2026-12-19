@@ -100,9 +100,11 @@ fn entre_el_reads_as_entre_does() {
 }
 
 /// The single ordinal words the grammar reads as a day, with the day.
-const ORDINALS: [(&str, u8); 24] = [
+const ORDINALS: [(&str, u8); 26] = [
+    ("primer", 1),
     ("primero", 1),
     ("segundo", 2),
+    ("tercer", 3),
     ("tercero", 3),
     ("cuarto", 4),
     ("quinto", 5),
@@ -151,13 +153,15 @@ fn entre_el_takes_an_ordinal_first_day() {
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
 }
 
-/// `cuarto` as either day, capitalised, with a year, and after another
-/// word; an ordinal before a spelled 31.
+/// `cuarto` and the apocopated `primer`/`tercer` in either day position,
+/// capitalised, with a year, after another word, and before a spelled 31.
 #[test]
 fn entre_el_takes_cuarto_as_either_day() {
     let cases = [
         ("entre el cuarto y el 5 de julio", "entre el cuarto y el 5 de julio", "", "2026-07-04", "2026-07-06"),
         ("entre el 1 y el cuarto de julio", "entre el 1 y el cuarto de julio", "", "2026-07-01", "2026-07-05"),
+        ("entre el 1 y el primer de julio", "entre el 1 y el primer de julio", "", "2026-07-01", "2026-07-02"),
+        ("entre el 1 y el tercer de julio", "entre el 1 y el tercer de julio", "", "2026-07-01", "2026-07-04"),
         ("entre el cuarto y 5 de julio", "entre el cuarto y 5 de julio", "", "2026-07-04", "2026-07-06"),
         ("entre 1 y el cuarto de julio", "entre 1 y el cuarto de julio", "", "2026-07-01", "2026-07-05"),
         // The window stops at the spelled 31 and still finds its opener.

@@ -11,7 +11,7 @@ use crate::lang_model::{is_es_day_number, with_lowercase};
 #[rustfmt::skip]
 fn is_day_ordinal(lower: &str) -> bool {
     matches!(lower,
-        "primero" | "tercero" | "cuarto" | "quinto" | "sexto" | "septimo" | "séptimo"
+        "primer" | "primero" | "tercer" | "tercero" | "cuarto" | "quinto" | "sexto" | "septimo" | "séptimo"
             | "setimo" | "sétimo" | "octavo" | "noveno" | "nono" | "decimo" | "décimo" | "undecimo"
             | "undécimo" | "duodecimo" | "duodécimo" | "decimoctavo" | "vigesimo" | "vigésimo"
             | "trigesimo" | "trigésimo"
