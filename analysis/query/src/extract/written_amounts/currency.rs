@@ -27,23 +27,43 @@ fn is_amount(src: &str, start: usize, end: usize) -> bool {
 /// (`€3pm`, `€10:30`, `€1/2/2026`, `€2.1.2026`) leaves it the reading
 /// it has alone.
 fn prefix_amount(src: &str, start: usize, end: usize) -> bool {
-    is_amount(src, start, end) && !src.get(end..).unwrap_or_default().starts_with(['/', ':', '-'])
+    if !is_amount(src, start, end) {
+        return false;
+    }
+    let tail = &src[end..];
+    let Some(right) = tail.strip_prefix('-') else {
+        return !tail.starts_with(['/', ':']);
+    };
+    // Keep the existing dollar price outside the time window in
+    // `$10-12 ½ hour ago`. Other signs keep the full temporal range.
+    // Neither case should split a year-month or a three-field date.
+    if !src[..start].ends_with('$') || is_year(&src[start..end]) {
+        return false;
+    }
+    let rest = right.trim_start_matches(|c: char| c.is_ascii_digit());
+    let second = &right[..right.len() - rest.len()];
+    !second.is_empty() && !rest.starts_with('-') && !is_year(second)
+}
+
+/// Bare year in each date grammar (`b_year_digits` in `turbo-grammar`).
+fn is_year(token: &str) -> bool {
+    token.len() == 4 && is_whole(token) && token.parse::<u16>().is_ok_and(|n| (1000..3000).contains(&n))
 }
 
 /// Whether the token at `start..end` is an amount a sign after it can
 /// price: an amount (`5`, `12.5`, `5,50`) that is no year and continues
-/// no date or clock (`1/2`, `10:30`). A year is what the date grammars
-/// read bare (`b_year_digits` in `turbo-grammar`, shared by en, es and
-/// nl): four digits from 1000 to 2999. A sign after any other token
+/// no date or clock (`1/2`, `10:30`). A sign after any other token
 /// (`2024€`, `1492€`, `2024-01-02€`, `3pm€`) leaves it the reading it
 /// has alone.
 fn plain_amount(src: &str, start: usize, end: usize) -> bool {
     let token = src.get(start..end).unwrap_or_default();
-    let year = token.len() == 4 && is_whole(token) && token.parse::<u16>().is_ok_and(|n| (1000..3000).contains(&n));
     let hhmm = token.len() == 4
         && token.starts_with('0')
         && token.parse::<u16>().is_ok_and(|n| n / 100 <= 23 && n % 100 <= 59);
-    is_amount(src, start, end) && !year && !hhmm && !src.get(..start).unwrap_or_default().ends_with(['/', ':', '-'])
+    is_amount(src, start, end)
+        && !is_year(token)
+        && !hhmm
+        && !src.get(..start).unwrap_or_default().ends_with(['/', ':', '-'])
 }
 
 /// Whether a price sign stands immediately before `start` or
@@ -148,6 +168,14 @@ mod tests {
     use turbo_analysis::Span;
 
     use super::{ends_in_priced_fraction, follows_bare_priced_fraction, follows_priced_amount};
+
+    #[test]
+    fn dollar_ranges_leave_dates_whole() {
+        for (src, first) in [("$2024-01", "2024"), ("$12-2024", "12"), ("$01-02-2024", "01")] {
+            assert!(!super::is_currency_adjacent(src, 1, 1 + first.len()), "{src}");
+        }
+        assert!(super::is_currency_adjacent("$8-9 hours ago", 1, 2));
+    }
 
     #[test]
     fn priced_fractions_cover_both_slash_fields() {

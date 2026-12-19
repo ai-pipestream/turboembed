@@ -792,7 +792,10 @@ where they choose a reading:
   is a price rather than the whole part of a following fraction, so `$5 ½
   hour ago`, `€5 ½ hour ago`, `£5 1/2 hour ago`, and suffix forms such as
   `5$ ½ hour ago` or `5€ ½ hour ago` keep the price and the half-hour move
-  separate. A currency sign the money reader does not read (`¢`, `₦`)
+  separate. In `$10-12 ½ hour ago`, the dollar price `$10` stays separate
+  from `12 ½ hour ago`. With `€` or `£` in the same position, the time
+  range covers all of `10-12 ½ hour ago`.
+  A currency sign the money reader does not read (`¢`, `₦`)
   prices nothing, so `¢5 ½ hour ago` is five and a half hours ago. A sign
   right after a year, a date or a clock (`2024€`, `1/2€`, `10:30€`,
   `3pm€`) is no price sign of it: the year, date or clock keeps its

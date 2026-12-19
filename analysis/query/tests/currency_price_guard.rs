@@ -322,13 +322,13 @@ fn line_and_paragraph_breaks_between_price_or_whole_and_fraction() {
     }
 }
 
-/// A year-month or a range beside a sign keeps its date or range reading.
+/// A year-month or a non-dollar range keeps its date or range reading.
 #[test]
 fn year_month_and_prefixed_ranges_are_not_partial_prices() {
     let january = (Some(local("2024-01-01T00:00:00")), Some(local("2024-02-01T00:00:00")));
     let july = (Some(local("2026-07-01T00:00:00")), Some(local("2026-08-01T00:00:00")));
     let half_ago = (Some(local("2026-07-13T23:30:00")), Some(local("2026-07-14T00:30:00")));
-    let ten_to_twelve_half_ago = (Some(local("2026-07-13T11:30:00")), Some(local("2026-07-13T15:00:00")));
+    let start = Some(local("2026-07-13T11:30:00"));
     for lang in ["en", "es"] {
         let a = analyzer(lang);
         for (query, surface, bounds) in
@@ -345,13 +345,24 @@ fn year_month_and_prefixed_ranges_are_not_partial_prices() {
         ];
         assert_eq!((got, free), (want, String::new()), "{lang}");
     }
-    for query in ["$10-12 ½ hour ago", "€10-12 ½ hour ago", "£10-12 ½ hour ago"] {
+    // A leading dollar price stays outside the following time window.
+    let end = Some(local("2026-07-13T12:30:00"));
+    for lang in ["en", "es", "nl"] {
+        let a = analyzer(lang);
+        for tail in ["12 ½ hour ago", "12 1/2 hour ago"] {
+            let query = format!("$10-{tail}");
+            let time = Kind::Temporal(tail.into(), QueryComparisonOp::Range, start, end);
+            let want = vec![Kind::Money("$10".into(), 10.0), time];
+            assert_eq!(kinds(&a, &query), (want, String::new()), "{lang} {query:?}");
+        }
+    }
+    for query in ["€10-12 ½ hour ago", "£10-12 ½ hour ago"] {
         let (got, free) = kinds(&analyzer("en"), query);
         let want = vec![Kind::Temporal(
             "10-12 ½ hour ago".into(),
             QueryComparisonOp::Range,
-            ten_to_twelve_half_ago.0,
-            ten_to_twelve_half_ago.1,
+            start,
+            Some(local("2026-07-13T15:00:00")),
         )];
         assert_eq!((got, free), (want, String::new()), "{query:?}");
     }
