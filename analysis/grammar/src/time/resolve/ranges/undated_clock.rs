@@ -14,28 +14,27 @@ pub(super) fn for_length(
         return None;
     }
     let seconds = whole_seconds(length.millis())?;
-    let anchored = anchors_length(length);
+    if anchors_length(length) {
+        // Use the same calendar shift and TIMEX duration as an explicit
+        // "today". Months and years have no fixed length in seconds.
+        let date = DateSpec::Rel { grain: TimeGrain::Day, n: 0 };
+        let start = Point { date, ..Point::time(TimeOfDay::Clock(*c)) };
+        return super::for_length(&start, length, now);
+    }
     let (hours, n) = c.hours();
     let mut out = Vec::new();
     for (k, &h) in hours[..n].iter().enumerate() {
         let start = c.seconds_at(h);
-        let (a, b, span) = if anchored {
-            let a = at(now.date(), start)?;
-            let b = a.plus_seconds(seconds)?;
-            (datetime_timex(a), datetime_timex(b), Span::Range(Some(Instant::DateTime(a)), Some(Instant::DateTime(b))))
-        } else {
-            let end = u32::try_from(i64::from(start).checked_add(seconds)?).ok()?;
-            (
-                TimexPoint { date: TimexDate::None, time: clock_timex(h, c) },
-                TimexPoint { date: TimexDate::None, time: TimexTime::seconds(end) },
-                Span::Range(Some(Instant::Time(start)), Some(Instant::Time(end % 86_400))),
-            )
-        };
-        let timex = Timex::Range(a, b, clock_duration(seconds)?);
+        let end = u32::try_from(i64::from(start).checked_add(seconds)?).ok()?;
+        let timex = Timex::Range(
+            TimexPoint { date: TimexDate::None, time: clock_timex(h, c) },
+            TimexPoint { date: TimexDate::None, time: TimexTime::seconds(end) },
+            clock_duration(seconds)?,
+        );
+        let span = Span::Range(Some(Instant::Time(start)), Some(Instant::Time(end % 86_400)));
         out.push(Moment { timex, span: Some(span), future: true, first: k == 0, whole_end: false });
     }
-    let kind = if anchored { TimeKind::DateTimeRange } else { TimeKind::TimeRange };
-    Some((kind, grain, out))
+    Some((TimeKind::TimeRange, grain, out))
 }
 
 pub(in crate::time::resolve) fn anchors_length(length: &Duration) -> bool {
