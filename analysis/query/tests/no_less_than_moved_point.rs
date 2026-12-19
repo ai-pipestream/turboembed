@@ -107,6 +107,8 @@ fn no_less_than_a_move_before_a_point_is_on_or_before_the_day_it_lands_on() {
             ("not-less than 3 days before christmas", Lt, None, after_dec22),
             ("no less than 2 weeks before august 1", Lt, None, Some("2026-07-19T00:00")),
             ("no menos de 3 días antes de navidad", Lt, None, after_dec22),
+            ("no-menos de 3 días antes de navidad", Lt, None, after_dec22),
+            ("no menos-de 3 días antes de navidad", Lt, None, after_dec22),
             ("no menos de 3 dias antes de hoy", Lt, None, Some("2026-07-12T00:00")),
         ],
     );
@@ -225,10 +227,12 @@ fn fractional_negated_moves_keep_their_bounds() {
 fn hyphenated_clock_negation_before_a_day_stays_one_bound() {
     use QueryComparisonOp::Lte;
     check(
-        &["en"],
+        &["en", "es"],
         &[
             ("no-less than 3 hours before today", Lte, None, Some("2026-07-13T21:00")),
             ("not-less than 3 hours before today", Lte, None, Some("2026-07-13T21:00")),
+            ("no-menos de 3 horas antes de navidad", Lte, None, Some("2026-12-24T21:00")),
+            ("no menos-de 3 horas antes de navidad", Lte, None, Some("2026-12-24T21:00")),
         ],
     );
 }
