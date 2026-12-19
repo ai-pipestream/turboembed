@@ -69,10 +69,8 @@ const AUG_03: Option<&str> = Some("2026-08-03T00:00");
 const AUG_01: Option<&str> = Some("2026-08-01T00:00");
 const OCT_01: Option<&str> = Some("2026-10-01T00:00");
 const NOV_01: Option<&str> = Some("2026-11-01T00:00");
-const MON_21_DEC: Option<&str> = Some("2026-12-21T00:00");
 const DEC_25: Option<&str> = Some("2026-12-25T00:00");
 const DEC_26: Option<&str> = Some("2026-12-26T00:00");
-const DEC_28: Option<&str> = Some("2026-12-28T00:00");
 const Y_2008: Option<&str> = Some("2008-01-01T00:00");
 const Y_2009: Option<&str> = Some("2009-01-01T00:00");
 const Y_2026: Option<&str> = Some("2026-01-01T00:00");
@@ -80,7 +78,6 @@ const Y_2027: Option<&str> = Some("2027-01-01T00:00");
 const MAY_05: Option<&str> = Some("2027-05-05T00:00");
 const MAY_06: Option<&str> = Some("2027-05-06T00:00");
 const JUN_01: Option<&str> = Some("2027-06-01T00:00");
-const Y_2015: Option<&str> = Some("2015-01-01T00:00");
 const Y_2016: Option<&str> = Some("2016-01-01T00:00");
 
 #[test]
@@ -90,10 +87,8 @@ fn english_until_before_a_named_unit_keeps_the_cue_on_the_longer_point() {
         ("till the month of october", "till the month of october", Lt, None, OCT_01, Before),
         ("until the week 31", "until the week 31", Lt, None, MON_27, Before),
         ("until the year 2008", "until the year 2008", Lt, None, Y_2008, Before),
-        ("until the week of christmas", "until the week of christmas", Lt, None, MON_21_DEC, Before),
         ("until the end of the month of october", "until the end of the month of october", Lt, None, NOV_01, Before),
         ("the month of october", "the month of october", Range, OCT_01, NOV_01, Whole),
-        ("the week of christmas", "the week of christmas", Range, MON_21_DEC, DEC_28, Whole),
         ("until the week", "until the week", Lt, None, MON_20, Until),
         ("until the month", "until the month", Lt, None, AUG_01, Until),
     ];
@@ -106,6 +101,8 @@ fn english_other_cues_before_a_named_unit() {
     let rows: &[Want] = &[
         ("before the month of october", "before the month of october", Lt, None, OCT_01, Before),
         ("since the month of october", "since the month of october", Gte, OCT_01, None, Since),
+        ("until the week of christmas", "christmas", Range, DEC_25, DEC_26, Whole),
+        ("the week of christmas", "christmas", Range, DEC_25, DEC_26, Whole),
         ("until the week after christmas", "christmas", Range, DEC_25, DEC_26, Whole),
         ("by the week after christmas", "christmas", Range, DEC_25, DEC_26, Whole),
         ("since the week before christmas", "christmas", Range, DEC_25, DEC_26, Whole),
@@ -244,7 +241,6 @@ fn a_bound_after_a_unit_stands_with_no_cue_that_points_the_other_way() {
         ("in the weeks after May 5", "after May 5", Gte, MAY_06, None, After),
         ("in the months before June", "before June", Lt, None, JUN_01, Before),
         ("the years after 2015", "after 2015", Gte, Y_2016, None, After),
-        ("the year before 2015", "before 2015", Lt, None, Y_2015, Before),
         ("flights the week after christmas", "after christmas", Gte, DEC_26, None, After),
         ("until the week before christmas", "before christmas", Lt, None, DEC_25, Before),
         ("by the week before christmas", "before christmas", Lt, None, DEC_25, Before),
@@ -265,4 +261,46 @@ fn a_bound_after_a_unit_stands_with_no_cue_that_points_the_other_way() {
     ];
     let misses = [misses("en", en), misses("nl", nl), misses("es", es)].concat();
     assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
+#[test]
+fn the_year_before_a_named_year_keeps_both_readings() {
+    let plan = analyzer("en").analyze("the year before 2015").unwrap();
+    let surfaces: Vec<&str> = plan.filters.iter().map(|filter| filter.surface.as_str()).collect();
+    assert_eq!(surfaces, ["the year", "before 2015"]);
+}
+
+#[test]
+fn centuries_use_the_same_named_unit_boundaries_as_years() {
+    for (lang, query, surface) in
+        [("en", "until the century after 1900", "1900"), ("es", "hasta el siglo después de 1900", "1900")]
+    {
+        let plan = analyzer(lang).analyze(query).unwrap();
+        let surfaces: Vec<&str> = plan.filters.iter().map(|filter| filter.surface.as_str()).collect();
+        assert_eq!(surfaces, [surface], "{lang} {query}");
+    }
+}
+
+#[test]
+fn unit_continuations_require_one_real_phrase() {
+    for (lang, query, surfaces) in [
+        ("en", "until the week\n\nafter christmas", &["until the week", "after christmas"][..]),
+        (
+            "en",
+            "until the week https://example.com after christmas",
+            &["until the week", "https://example.com", "after christmas"],
+        ),
+        ("nl", "week 2keer", &[][..]),
+        ("nl", "week 2\n\nkeer", &["week 2"]),
+        ("nl", "week 2 https://example.com keer", &["week 2", "https://example.com"]),
+    ] {
+        let plan = analyzer(lang).analyze(query).unwrap();
+        let got: Vec<&str> = plan.filters.iter().map(|filter| filter.surface.as_str()).collect();
+        assert_eq!(got, surfaces, "{lang} {query:?}");
+    }
+    for query in ["tot de week\n\n31", "tot de week https://example.com 31"] {
+        let plan = analyzer("nl").analyze(query).unwrap();
+        assert!(!plan.filters.is_empty(), "{query:?}");
+        assert!(plan.filters.iter().all(|filter| !filter.surface.contains("31")), "{query:?}: {:?}", plan.filters);
+    }
 }

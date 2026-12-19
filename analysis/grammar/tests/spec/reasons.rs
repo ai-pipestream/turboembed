@@ -57,9 +57,6 @@ pub fn reason(language: &str, file: &str, index: usize) -> Option<&'static str> 
         ("English", "DateTimeModel.json", 221) => {
             Some("ambiguous 'Friday 7-6' parsed as a 7-to-6 hour range on Friday rather than July 6")
         }
-        ("English", "DateTimeModel.json", 229 | 725) => {
-            Some("a bare unit before 'before' is not the current period; the naming words keep their own reading")
-        }
         ("English", "DateTimeModel.json", 239 | 240) => {
             Some("ordinal weekday combined with a time range before 'of next month'")
         }

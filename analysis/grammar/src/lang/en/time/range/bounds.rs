@@ -1,5 +1,6 @@
 use super::*;
 use turbo_analysis_layers::Date;
+use crate::engine::Grammar;
 
 pub(super) enum DateCue {
     By,
@@ -18,6 +19,29 @@ impl DateCue {
         let include = whole && (point.date.is_day() || !point.shift.is_zero());
         Some(if include { Relation::Until } else { Relation::Before })
     }
+}
+
+/// Whether the match names a unit and then names which one it is: `the
+/// week 31`, `het jaar 2008`, `the month of october`, or Dutch `tot week
+/// 31` without an article. Relative wording such as `the week after next`
+/// is not one.
+pub(super) fn named_unit_with_tail(c: &Ctx<'_>) -> bool {
+    let unit = |article: &str, word: &str| {
+        let en = crate::lang::en::time::ENGLISH_TIMES.lexicon().lookup(word).iter().any(|e| e.dim == UNIT);
+        let nl =
+            crate::lang::nl::DUTCH_TIMES.lexicon().lookup(word).iter().any(|e| e.dim == crate::lang::nl::time::UNIT);
+        let es =
+            crate::lang::es::SPANISH_TIMES.lexicon().lookup(word).iter().any(|e| e.dim == crate::lang::es::time::UNIT);
+        match article {
+            "the" => en,
+            "de" | "het" => nl,
+            "el" | "la" => es,
+            _ => false,
+        }
+    };
+    let tail = |i: usize| c.lexeme(i).kind == Kind::Numeral || matches!(c.word(i), "of" | "de" | "del" | "van");
+    (c.start + 3 < c.end && unit(c.word(c.start + 1), c.word(c.start + 2)) && tail(c.start + 3))
+        || (c.start + 2 < c.end && c.word(c.start) == "tot" && unit("de", c.word(c.start + 1)) && tail(c.start + 2))
 }
 
 // Connectors.

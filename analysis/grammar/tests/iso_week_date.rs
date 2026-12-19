@@ -368,3 +368,17 @@ fn a_move_that_names_no_date_keeps_the_week_number() {
         assert_eq!(timexes(a, text), pairs(&[want]), "{text:?}");
     }
 }
+
+#[test]
+fn a_week_number_keeps_its_boundaries_before_keer() {
+    for a in [TimeAnnotator::dutch(), TimeAnnotator::dutch_for_queries()] {
+        assert!(rows(&a, "week 2keer").is_empty());
+        for text in ["week 2\n\nkeer", "week 2 https://example.com keer"] {
+            let found = rows(&a, text);
+            assert_eq!(found.len(), 1, "{text}: {found:?}");
+            assert_eq!(found[0].0, "week 2", "{text}: {found:?}");
+        }
+        let found = rows(&a, "week 2 keer");
+        assert!(found.is_empty(), "{found:?}");
+    }
+}

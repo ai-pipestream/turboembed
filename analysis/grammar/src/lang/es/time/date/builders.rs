@@ -165,11 +165,15 @@ fn reference_period(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 
 /// In `la semana de mañana`, tomorrow may fall in another week.
 /// Leave the date or name after `de` or `del` to its own rule. `después`
-/// and a number go on naming the unit too, so the unit stands down.
+/// and a number go on naming the unit too, unless the number opens a
+/// moved date beside the current period.
 pub(super) fn b_period_the(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     if c.after().is_some_and(|a| {
         // The lexer folds accents, so `después` reads as `despues`.
-        (matches!(c.word(a), "de" | "del" | "despues") || c.lexeme(a).kind == Kind::Numeral) && c.joins_previous(a)
+        (matches!(c.word(a), "de" | "del" | "despues")
+            || c.lexeme(a).kind == Kind::Numeral
+                && !en::opens_moved_date(c, a, &crate::lang::es::time::SPANISH_TIMES, DT, DUR))
+            && c.joins_previous(a)
     }) {
         return None;
     }

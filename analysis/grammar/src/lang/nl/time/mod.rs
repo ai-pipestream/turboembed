@@ -361,12 +361,22 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         // `na`, `erna`, `daarna` and a month name go on naming it too,
         // and `het <unit>` stands down the same way.
         "period_the_unit" | "period_the_unit_het" => {
-            after != Some("van")
-                && !matches!(after, Some("na" | "erna" | "daarna"))
+            let duration_after_van = ctx.after().is_some_and(|a| {
+                ctx.word(a) == "van"
+                    && ctx.joins_previous(a)
+                    && a + 2 < ctx.lexed.len()
+                    && ctx.lexeme(a + 1).kind == Kind::Numeral
+                    && (a + 1..=a + 2).all(|i| ctx.joins_previous(i))
+                    && DUTCH_TIMES.lexicon().lookup(ctx.word(a + 2)).iter().any(|e| e.dim == UNIT)
+            });
+            let named_van = ctx.after().is_some_and(|a| ctx.word(a) == "van" && ctx.joins_previous(a));
+            (!named_van || duration_after_van)
                 && ctx.after().is_none_or(|a| {
-                    (ctx.lexeme(a).kind != Kind::Numeral
-                        && !crate::lang::en::time::range::NL_MONTHS.contains(&ctx.word(a)))
-                        || crate::lang::en::time::date::opens_moved_date(ctx, a, &DUTCH_TIMES, DT, DUR)
+                    !ctx.joins_previous(a)
+                        || (!matches!(ctx.word(a), "na" | "erna" | "daarna")
+                            && (ctx.lexeme(a).kind != Kind::Numeral
+                                && !crate::lang::en::time::range::NL_MONTHS.contains(&ctx.word(a))
+                                || crate::lang::en::time::date::opens_moved_date(ctx, a, &DUTCH_TIMES, DT, DUR)))
                 })
         }
         // A bound headed by `na` right after `tot de` or `tot het <unit>`
@@ -374,6 +384,7 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         // bounds: `de dagen na kerst`.
         "moded_after" => {
             !(ctx.start >= 3
+                && (ctx.start - 2..=ctx.start).all(|i| ctx.joins_previous(i))
                 && ctx.word(ctx.start - 3) == "tot"
                 && matches!(ctx.word(ctx.start - 2), "de" | "het")
                 && DUTCH_TIMES.lexicon().lookup(ctx.word(ctx.start - 1)).iter().any(|e| e.dim == UNIT))

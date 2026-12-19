@@ -583,7 +583,8 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         "moded_despues" => {
             let w = |back| ctx.start.checked_sub(back).map(|i| ctx.word(i));
             let unit = w(1).is_some_and(|u| SPANISH_TIMES.lexicon().lookup(u).iter().any(|e| e.dim == UNIT));
-            !(w(3) == Some("hasta") && matches!(w(2), Some("el" | "la")) && unit)
+            let joined = ctx.start >= 2 && (ctx.start - 1..=ctx.start).all(|i| ctx.joins_previous(i));
+            !(joined && w(3) == Some("hasta") && matches!(w(2), Some("el" | "la")) && unit)
         }
         // A trailing relation stays on one line and ends the clause.
         // `y después de` and `o posterior a` open the next mention.

@@ -558,9 +558,8 @@ fn week_counted_times(src: &str, toks: &[Span], val: Span, t: &TemporalFilter) -
     }
     let next = toks.partition_point(|t| t.end <= val.end);
     toks.get(next).is_some_and(|tok| {
-        tok.start > val.end
-            && same_line_whitespace_gap(&src[val.end as usize..tok.start as usize])
-            && with_lowercase(&src[tok.range()], |w| w == "keer")
+        let gap = &src[val.end as usize..tok.start as usize];
+        !gap.is_empty() && same_line_whitespace_gap(gap) && with_lowercase(&src[tok.range()], |w| w == "keer")
     })
 }
 

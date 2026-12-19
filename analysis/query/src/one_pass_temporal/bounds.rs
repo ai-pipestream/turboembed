@@ -159,6 +159,8 @@ const NAMED_UNIT_EN: &[&str] = &[
     "yrs",
     "decade",
     "decades",
+    "century",
+    "centuries",
     "month",
     "months",
     "quarter",
@@ -198,6 +200,8 @@ const NAMED_UNIT_ES: &[&str] = &[
     "decadas",
     "decenio",
     "decenios",
+    "siglo",
+    "siglos",
     "mes",
     "meses",
     "trimestre",
@@ -246,7 +250,8 @@ pub(crate) fn names_bare_unit(src: &str, prefix: &[Span], i: usize) -> bool {
     }
     let (lead, article, unit, cue) = (prefix[i - 3], prefix[i - 2], prefix[i - 1], prefix[i]);
     for (a, b) in [(lead, article), (article, unit), (unit, cue)] {
-        if !src[a.end as usize..b.start as usize].chars().all(char::is_whitespace) {
+        let gap = &src[a.end as usize..b.start as usize];
+        if !gap.chars().all(char::is_whitespace) || turbo_grammar::engine::paragraph_break_in(gap) {
             return false;
         }
     }
