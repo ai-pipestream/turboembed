@@ -22,7 +22,7 @@ pub(crate) static RULES: &[Rule] = &[
     rr("year_digits", YEAR, &[node(DIG)], en::b_year_digits),
     rr("year_short", YEAR, &[node(DIG)], en::b_year_short),
     rr("year_spelled", YEAR, &[node(INT)], en::b_year_spelled),
-    rr("mday_digits", MDAY, &[node(DIG)], en::b_mday_digits),
+    rr("mday_digits", MDAY, &[node(DIG)], b_mday_digits),
     rr("mday_ordinal", MDAY, &[node(ORD)], b_mday_ordinal),
     rr("mday_spelled", MDAY, &[node(INT)], en::b_mday_spelled),
     // A day and a month.
@@ -34,6 +34,7 @@ pub(crate) static RULES: &[Rule] = &[
     rr("md_month_day", MD, &[node(MONTH), node(MDAY)], en::b_md_month_day),
     rr("md_slash", MD, &[node(DIG), glued_word("/"), glued(DIG)], b_dm),
     rr("md_dash", MD, &[node(DIG), glued_word("-"), glued(DIG)], b_dm),
+    rr("md_dot", MD, &[node(NUMERAL)], b_dot),
     rr("md_d_mon", MD, &[node(DIG), glued(SEP), glued(MONTH)], b_d_mon),
     rr("md_el_dia", MD, &[word("el"), word("dia"), node(MD)], en::b_same),
     rr("md_del_dia", MD, &[word("del"), word("dia"), node(MD)], en::b_same),

@@ -92,45 +92,6 @@ pub(super) fn b_abbr_dot(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     (term(&v[0]).1 & ABBR != 0).then_some(v[0])
 }
 
-/// A day first and a month second in digits, `27/11`; the other way
-/// round only when the second cannot be a month, `11/27`.
-pub(super) fn b_dm(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    if term(&v[0]).0 == 0 || term(&v[1]).0 == 0 {
-        return None;
-    }
-    en::b_md_slash(&[v[1], v[0]], c)
-}
-
-/// With an explicit `de`, keep the whole date even when the calendar
-/// cannot resolve it. Otherwise `31 de abril de 2026` becomes April 2026.
-/// MDAY already bounds the day to 1..=31. Keep the spelled-day restriction
-/// for ambiguous abbreviations such as `mar`.
-pub(super) fn b_day_de_month(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let (month, flags) = term(&v[2]);
-    if flags & crate::lang::es::time::AMBIG != 0 && term(&v[0]).1 & crate::lang::en::time::SPELLED != 0 {
-        return None;
-    }
-    let month = u8::try_from(month).ok()?;
-    let day = u8::try_from(term(&v[0]).0).ok()?;
-    emit_date(c, DateSpec::Cal { year: YearRef::Any, month, day, weekday: 0 })
-}
-
-/// `9 de 8 de 1971`, `17 del 11`: a month in digits after `de`.
-pub(super) fn b_day_of_month_digits(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let m = en::small(v.last()?)?;
-    ((1..=12).contains(&m)).then(|| en::md(c, m, term(&v[0]).0))?
-}
-
-/// `4-jul-95`: a day, a month name and a year of two or four digits.
-pub(super) fn b_d_mon_y(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    emit_date(c, en::cal(en::numeric_year(&v[4])?, term(&v[2]).0, en::small(&v[0])?, 0)?)
-}
-
-/// `6-jul`, `30-sept`.
-pub(super) fn b_d_mon(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    en::md(c, term(&v[2]).0, en::small(&v[0])?)
-}
-
 /// `abril de 2017`, `abril 2017`; two digits only after a word, as in
 /// `abril del 87`.
 pub(super) fn month_year(c: &Ctx<'_>, month: &Value, year: &Value, said: bool) -> Option<Value> {

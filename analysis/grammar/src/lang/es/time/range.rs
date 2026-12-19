@@ -19,8 +19,11 @@ use super::{
     MODED, MONTH, MONTHD, PARTD, PERIOD, RANGE, RELW, SHIFT_LENGTH, TO, TPOINT, TRANGE, UNIT, YEAR,
 };
 
+mod bare;
 mod hour_bounds;
 mod invalid_iso;
+
+use bare::{b_bare_range, b_mday_point_range, b_point_mday_range};
 
 pub(super) use hour_bounds::both_hour_bounds;
 use hour_bounds::{b_hour_bound, b_lrange, b_trange, unit_follows};
@@ -275,7 +278,16 @@ static BEFORE_STARTING: &[Rule] = &[
     rr("atpoint_horas", ATPOINT, &[node(ART), node(DIG), word("horas")], b_hour_bound),
     rr("atpoint_h", ATPOINT, &[node(ART), node(DIG), word("h")], b_hour_bound),
     // Date ranges.
-    rr("range", RANGE, &[node(DPOINT), node(TO), node(ADPOINT)], b_range),
+    rr("range", RANGE, &[node(DPOINT), node(TO), node(ADPOINT)], b_bare_range),
+    // A bare day beside a full date: `del 5 al 15/06`, `del 15/06 al 31`.
+    rr("range_mday_point", RANGE, &[node(MDAY), node(TO), node(ADPOINT)], b_mday_point_range),
+    rr("range_point_mday", RANGE, &[node(DPOINT), node(TO), node(MDAY)], b_point_mday_range),
+    rr("range_de_mday_point", RANGE, &[word("de"), node(MDAY), node(TO), node(ADPOINT)], b_mday_point_range),
+    rr("range_de_point_mday", RANGE, &[word("de"), node(DPOINT), node(TO), node(MDAY)], b_point_mday_range),
+    rr("range_del_mday_point", RANGE, &[word("del"), node(MDAY), node(TO), node(ADPOINT)], b_mday_point_range),
+    rr("range_del_point_mday", RANGE, &[word("del"), node(DPOINT), node(TO), node(MDAY)], b_point_mday_range),
+    rr("range_desde_mday_point", RANGE, &[word("desde"), node(MDAY), node(TO), node(ADPOINT)], b_mday_point_range),
+    rr("range_desde_point_mday", RANGE, &[word("desde"), node(DPOINT), node(TO), node(MDAY)], b_point_mday_range),
     rr("range_de", RANGE, &[word("de"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
     rr("range_del", RANGE, &[word("del"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
     rr("range_desde", RANGE, &[word("desde"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
