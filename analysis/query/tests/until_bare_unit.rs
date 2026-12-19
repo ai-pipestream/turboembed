@@ -60,6 +60,7 @@ fn assert_none(lang: &str, queries: &[&str]) {
     }
 }
 
+const MON_13: Option<&str> = Some("2026-07-13T00:00");
 const TUE_14: Option<&str> = Some("2026-07-14T00:00");
 const WED_15: Option<&str> = Some("2026-07-15T00:00");
 const MON_20: Option<&str> = Some("2026-07-20T00:00");
@@ -212,7 +213,7 @@ fn spanish_hasta_before_a_named_unit_keeps_the_cue_on_the_longer_point() {
     ];
     let misses = misses("es", rows);
     assert!(misses.is_empty(), "{}", misses.join("\n"));
-    assert_none("es", &["hasta la semana después", "la semana después", "hasta el mes 10", "el mes 10"]);
+    assert_none("es", &["hasta la semana después", "la semana después"]);
 }
 
 /// A number that names no unit after its article (no rule numbers a
@@ -224,9 +225,35 @@ fn dutch_tot_before_a_number_that_names_no_unit_keeps_the_bound() {
         ("tot de maand 10", "tot de maand", Lt, None, AUG_01, Until),
         ("tot de maand 1", "tot de maand", Lt, None, AUG_01, Until),
         ("tot de week 60", "tot de week", Lt, None, MON_20, Until),
+        ("tot het jaar 200", "tot het jaar", Lt, None, Y_2027, Until),
+        ("het jaar 200", "het jaar", Range, Y_2026, Y_2027, Whole),
     ];
     let misses = misses("nl", rows);
     assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
+/// The Spanish twin: a number no rule numbers the unit with (a month
+/// takes none, no year has week 60, and a year takes four figures) does
+/// not go on naming the unit, so `hasta` and the bare unit keep the
+/// current period, as the Dutch rows do.
+#[test]
+fn spanish_hasta_before_a_number_that_names_no_unit_keeps_the_bound() {
+    let rows: &[Want] = &[
+        ("hasta la semana 60", "hasta la semana", Lt, None, MON_20, Until),
+        ("hasta el mes 10", "hasta el mes", Lt, None, AUG_01, Until),
+        ("hasta el año 200", "hasta el año", Lt, None, Y_2027, Until),
+        ("la semana 60", "semana", Range, MON_13, MON_20, Whole),
+        ("el mes 10", "mes", Range, Some("2026-07-01T00:00"), AUG_01, Whole),
+        ("el año 200", "año", Range, Y_2026, Y_2027, Whole),
+    ];
+    let misses = misses("es", rows);
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+    let plan = analyzer("es").analyze("hasta la semana 60 días").unwrap();
+    assert!(
+        plan.filters.iter().any(|filter| filter.surface == "hasta la semana"),
+        "hasta la semana 60 días: {:?}",
+        plan.filters
+    );
 }
 
 /// `before` or `after` right after `the <unit>` keeps its bound unless a

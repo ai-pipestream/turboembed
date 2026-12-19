@@ -261,6 +261,29 @@ fn is_currency(c: char) -> bool {
     turbo_unicode::category::general_category(c) == turbo_unicode::category::GeneralCategory::Sc
 }
 
+/// Whether the numeral at `a` goes on naming the unit the match ends
+/// in. A unit a rule numbers can judge its number, as the English
+/// `numbers_the_unit` does: a week number a year has (`week 31`,
+/// within two figures), a full year (`jaar 2008`), or a decade's
+/// digits (`decennium 90`); a number none of those rules takes
+/// (`het jaar 200`) names nothing. Any other unit keeps standing down
+/// before a numeral, as `het kwartaal 3` does.
+fn numeral_goes_on(ctx: &Ctx<'_>, a: usize) -> bool {
+    if ctx.lexeme(a).kind != Kind::Numeral || ctx.end == 0 {
+        return false;
+    }
+    let word = ctx.word(a);
+    match ctx.word(ctx.end - 1) {
+        "week" => word.len() <= 2 && word.parse::<u8>().is_ok_and(|n| (1..=53).contains(&n)),
+        "jaar" => word.len() == 4 && word.parse::<i64>().is_ok_and(|n| (1000..3000).contains(&n)),
+        "decennium" => {
+            (word.len() == 2 || word.len() == 4 && !word.starts_with('0'))
+                && word.parse::<i64>().is_ok_and(|n| n % 10 == 0)
+        }
+        _ => true,
+    }
+}
+
 /// Whether a candidate stands as a mention in its context.
 fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
     // Two times on either side of a paragraph break are no single
@@ -358,8 +381,9 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         // `de week van 10 april` is the week of a day, `de week 31` the
         // week numbered; when the number opens a moved date (`de week 3
         // dagen vanaf vandaag`), `de week` still stands for this week.
-        // `na`, `erna`, `daarna` and a month name go on naming it too,
-        // and `het <unit>` stands down the same way.
+        // A number that numbers no unit (`het jaar 200`) names nothing
+        // either. `na`, `erna`, `daarna` and a month name go on naming
+        // it too, and `het <unit>` stands down the same way.
         "period_the_unit" | "period_the_unit_het" => {
             let duration_after_van = ctx.after().is_some_and(|a| {
                 ctx.word(a) == "van"
@@ -374,7 +398,7 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
                 && ctx.after().is_none_or(|a| {
                     !ctx.joins_previous(a)
                         || (!matches!(ctx.word(a), "na" | "erna" | "daarna")
-                            && (ctx.lexeme(a).kind != Kind::Numeral
+                            && (!numeral_goes_on(ctx, a)
                                 && !crate::lang::en::time::range::NL_MONTHS.contains(&ctx.word(a))
                                 || crate::lang::en::time::date::opens_moved_date(ctx, a, &DUTCH_TIMES, DT, DUR)))
                 })

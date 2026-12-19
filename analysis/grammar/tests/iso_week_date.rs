@@ -413,3 +413,38 @@ fn a_bare_unit_keeps_its_reading_across_a_phrase_boundary() {
         }
     }
 }
+
+/// A number no rule numbers the unit with does not go on naming it:
+/// no year has week 60, a month takes no number, and a year takes four
+/// figures. The bare unit keeps the current period it has with no
+/// number after it, cued and uncued, in the document and query
+/// grammars alike.
+#[test]
+fn a_number_that_names_no_unit_leaves_the_bare_unit_its_period() {
+    let spanish = [TimeAnnotator::spanish(), TimeAnnotator::spanish_for_queries()];
+    for a in &spanish {
+        for (text, bare) in [
+            ("hasta la semana 60", "hasta la semana"),
+            ("hasta el mes 10", "hasta el mes"),
+            ("hasta el año 200", "hasta el año"),
+            ("la semana 60", "la semana"),
+            ("el mes 10", "el mes"),
+            ("el año 200", "el año"),
+        ] {
+            let want = rows(a, bare);
+            assert!(!want.is_empty(), "{bare}");
+            assert_eq!(rows(a, text), want, "{text}");
+        }
+        let want = rows(a, "hasta la semana");
+        let found = rows(a, "hasta la semana 60 días");
+        assert_eq!(found.first(), want.first(), "hasta la semana 60 días: {found:?}");
+    }
+    let dutch = [TimeAnnotator::dutch(), TimeAnnotator::dutch_for_queries()];
+    for a in &dutch {
+        for (text, bare) in [("tot het jaar 200", "tot het jaar"), ("het jaar 200", "het jaar")] {
+            let want = rows(a, bare);
+            assert!(!want.is_empty(), "{bare}");
+            assert_eq!(rows(a, text), want, "{text}");
+        }
+    }
+}
