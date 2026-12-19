@@ -164,11 +164,15 @@ fn gap<'a>(src: &'a str, toks: &[Tok], at: usize) -> &'a str {
 }
 
 /// Whether the words from `lo` to `hi` sit in one phrase: no paragraph
-/// break and no sentence end between them.
+/// break and no sentence end between them. A month abbreviation keeps its dot.
 fn phrase_ok(src: &str, toks: &[Tok], lo: usize, hi: usize) -> bool {
     (lo + 1..hi).all(|at| {
         let gap = gap(src, toks, at);
-        !turbo_grammar::engine::rule::gap_has_paragraph_break(gap) && !gap.contains([';', '?', '!'])
+        let abbreviation =
+            month_of(&toks[at - 1].lower).is_some() && gap.strip_prefix('.').is_some_and(|rest| rest.trim().is_empty());
+        !turbo_grammar::engine::rule::gap_has_paragraph_break(gap)
+            && !gap.contains([';', '?', '!'])
+            && (!gap.contains('.') || abbreviation)
     })
 }
 
@@ -185,7 +189,7 @@ fn connector_at(toks: &[Tok], at: usize, allow_and: bool) -> Option<(Lang, usize
         return Some((Lang::Nl, 2));
     }
     Some(match word(at) {
-        "to" | "through" | "thru" | "till" | "until" => (Lang::En, 1),
+        "to" | "through" | "thru" | "till" | "til" | "until" => (Lang::En, 1),
         "tot" => (Lang::Nl, 1),
         "al" | "hasta" => (Lang::Es, 1),
         "and" if allow_and => (Lang::En, 1),
@@ -203,7 +207,7 @@ fn month_after(toks: &[Tok], at: usize) -> Option<(u8, usize)> {
         return Some((month, at + 1));
     }
     let link = toks.get(at).map_or("", |t| t.lower.as_str());
-    if matches!(link, "of" | "de" | "del" | "van")
+    if matches!(link, "of" | "in" | "de" | "del" | "van")
         && let Some(month) = toks.get(at + 1).and_then(|t| month_of(&t.lower))
     {
         return Some((month, at + 2));
@@ -221,19 +225,29 @@ fn second_day(
     at: usize,
     allow_and: bool,
 ) -> Option<(Lang, usize, usize, u8, Option<u8>)> {
+    let word = |k: usize| toks.get(k).map_or("", |t| t.lower.as_str());
     if first + 1 == at
         && toks.get(at).is_some()
-        && matches!(gap(src, toks, at).trim(), "-" | "~" | "\u{2013}" | "\u{2014}")
+        && matches!(gap(src, toks, at).trim(), "-" | "~" | "\u{2013}")
         && let Some((day, next)) = day_at(src, toks, at)
     {
         return Some((Lang::Any, at, next, day, None));
     }
     let (lang, taken) = connector_at(toks, at, allow_and)?;
+    if word(at) == "t" && word(at + 1) == "m" && gap(src, toks, at + 1) != "/" {
+        return None;
+    }
     let mut k = at + taken;
-    let word = |k: usize| toks.get(k).map_or("", |t| t.lower.as_str());
-    if matches!(word(k), "the" | "de" | "el" | "het" | "la")
-        && (day_at(src, toks, k + 1).is_some() || month_of(word(k + 1)).is_some())
-    {
+    let month_first = first > 0 && month_of(word(first - 1)).is_some();
+    let dutch_opener = first > 0 && matches!(word(first - 1), "van" | "tussen")
+        || first > 1 && word(first - 1) == "de" && word(first - 2) == "van";
+    let article = match lang {
+        Lang::En => word(k) == "the",
+        Lang::Es => !month_first && word(k) == "el",
+        Lang::Nl => !month_first && dutch_opener && word(k) == "de",
+        Lang::Any => false,
+    };
+    if article && (day_at(src, toks, k + 1).is_some() || month_of(word(k + 1)).is_some()) {
         k += 1;
     }
     let before = month_of(word(k));
@@ -277,6 +291,14 @@ fn clock_after(src: &str, toks: &[Tok], tail: usize, day: usize, hour: u8, lang:
     }
     let word = first.lower.as_str();
     let next = toks.get(tail + 1).map_or("", |t| t.lower.as_str());
+    let third = toks.get(tail + 2).map_or("", |t| t.lower.as_str());
+    if lang == Lang::En
+        && matches!(word, "hour" | "hours" | "day" | "days" | "week" | "weeks")
+        && next == "from"
+        && third == "now"
+    {
+        return true;
+    }
     if lang != Lang::Nl && (hour <= 12 || hour == 24) {
         if matches!(word, "am" | "pm") {
             return true;
@@ -312,6 +334,11 @@ fn pair_span(
     lang: Lang,
 ) -> Option<Span> {
     if named.is_some_and(|other| other != month) || first_day <= second_day {
+        return None;
+    }
+    let dutch_clock_range =
+        lang == Lang::Nl && first_day <= 24 && second_day <= 24 && start > 0 && toks[start - 1].lower == "van";
+    if dutch_clock_range {
         return None;
     }
     if (month, first_day) == (2, 29) || first_day > days_in(month) || second_day > days_in(month) {
@@ -360,9 +387,12 @@ fn inverted_pairs(src: &str, toks: &[Tok]) -> Vec<Span> {
         if in_numeric_run(src, toks, at) || at > 0 && month_of(word(at - 1)).is_some() {
             continue;
         }
-        // `31 tot 2 december`, `from 20 to 5 May`, `tussen 31 en 2 december`.
+        // `and`, `y` and `en` need the same opener as the grammar.
+        let lead =
+            at.checked_sub(1).filter(|&k| !matches!(word(k), "the" | "de" | "el")).unwrap_or(at.saturating_sub(2));
+        let allow_and = at > 0 && matches!(word(lead), "between" | "entre" | "tussen");
         if let Some((lang, _, second_next, second_day, before)) =
-            second_day(src, toks, first_next - 1, first_next, true)
+            second_day(src, toks, first_next - 1, first_next, allow_and)
         {
             let after = month_after(toks, second_next);
             if let Some(month) = after.map(|(m, _)| m).or(before) {

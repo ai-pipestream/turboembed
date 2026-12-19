@@ -155,6 +155,10 @@ fn a_shared_month_name_reads_nothing_through_another_grammar() {
             ("may twentieth to fifth", "may twentieth fifth"),
             ("may twenty-third to twenty-first", "may twenty third twenty first"),
             ("may 20 to may 5", "may 20 may 5"),
+            ("may 31 til 2", "may 31 til 2"),
+            ("31 to 2 in may", "31 2 may"),
+            ("from 31 to 2 in may", "31 2 may"),
+            ("jul. 31 to 2", "jul 31 2"),
             ("May 31 to 25 pm", "May 31 25 pm"),
             ("May 31 to 2 uur", "May 31 2 uur"),
             ("May 31 to 2:75", "May 31 2 75"),
@@ -178,7 +182,6 @@ fn a_shared_month_name_reads_nothing_through_another_grammar() {
             ("van 31 tot en met 2 december", "31 2 december"),
             ("feb 3 tot 1", "feb 3 1"),
             ("May 31 tot 2", "May 31 2"),
-            ("van 20 tot 5 May", "20 5 May"),
             ("tussen 20 en 5 feb", "tussen 20 5 feb"),
             ("december 31 tot 2:75", "december 31 2 75"),
             ("december 31 tot 25:00", "december 31 25 00"),
@@ -391,4 +394,41 @@ fn equal_forward_and_two_month_ranges_are_unchanged() {
         })
         .collect();
     assert!(misses.is_empty(), "\n{}", misses.join("\n"));
+}
+
+#[test]
+fn grammar_accepted_readings_survive_the_backstop() {
+    let cases: &[(&str, &str, &[&str])] = &[
+        ("en", "july 31 to 2 hours from now", &["july 31", "2 hours from now"]),
+        ("en", "july 31 to 2 days from now", &["july 31 to 2 days from now"]),
+        ("en", "july 31 to 2 weeks from now", &["july 31 to 2 weeks from now"]),
+        ("en", "july 31 to 2 o clock", &["july 31", "2 o clock"]),
+        ("en", "july 31 to 2 o ' clock", &["july 31", "2 o ' clock"]),
+        ("en", "july 31 to 2 o\u{2019} clock", &["july 31", "2 o\u{2019} clock"]),
+        ("nl", "van 20 tot 5 May", &["van 20 tot 5"]),
+        ("nl", "31 en 2 december", &["2 december"]),
+        ("en", "31 and 2 of july", &["2 of july"]),
+        ("es", "31 y 2 de julio", &["2 de julio"]),
+        ("nl", "juli 31 t m 2", &["juli 31"]),
+        ("en", "May 31 T. M. 2", &["May 31"]),
+        ("en", "july 31\u{2014}2", &["july 31"]),
+        ("es", "julio 31 al el 2", &["julio 31"]),
+        ("nl", "juli 31e tot de 2e", &["juli 31e"]),
+        ("nl", "juli 31 tot het 2", &["juli 31"]),
+        ("en", "july 31. to 2", &["july 31"]),
+        ("en", "meet July 31. To 2 people", &["July 31"]),
+        ("nl", "juli 31. tot 2", &["juli 31"]),
+        ("es", "31. al 2 de julio", &["2 de julio"]),
+    ];
+    for &(lang, query, want) in cases {
+        let got = reading(&analyzer(lang), query);
+        let surfaces: Vec<_> = got.0.iter().map(|row| row.0.as_str()).collect();
+        assert_eq!(surfaces, want, "{lang} {query:?}: {got:?}");
+    }
+}
+
+#[test]
+fn invalid_spanish_clock_tails_keep_the_pair_refused() {
+    let wrong = misses("es", &[("julio 31 al 24:01", "julio 31 24 01"), ("julio 31 al 24:30", "julio 31 24 30")]);
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
