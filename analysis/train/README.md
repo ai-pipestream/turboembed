@@ -75,8 +75,9 @@ checksum, index, train; `gis::train` takes an index; `gis::train_model`
 also takes an observer called with the parameters after every iteration.
 The trainer keeps Java's arithmetic: `float` counts and correction
 constant, `f64::ln` and `f64::exp`, the uniform prior, one event at a
-time in the JVM's order, and with `Threads` above one the JVM's chunking of
-the events and order of merging the chunks' sums. `writer::write_gis`
+time in the JVM's order. `Threads` above one computes each iteration's
+expectations on that many threads with every sum in the single-threaded
+order, so every thread count trains the same model. `writer::write_gis`
 produces the `.model` bytes, `package::ModelPackage` the `.bin` around
 them, and `package::sentence_model_package` the sentence detector's
 manifest entries.
@@ -247,15 +248,9 @@ model or use JVM output as expected results.
   keys with characters outside the BMP.
 - `GISTrainer` refuses `Smoothing` with `GaussianSmoothing`
   (`Error::BothSmoothings`) and `Threads` under one (`Error::Threads`).
-- With `Threads` above one `GISTrainer` sums the log likelihood and the
-  expectations per chunk and then across chunks, so a model trained with
-  two threads differs in the last bits from one trained with one. The
-  chunking (`n / threads` events per chunk, the first `n % threads`
-  chunks one longer) and the merge order are ported. The JVM adds the
-  chunks' log likelihoods in the order its threads finish; with two
-  chunks the sum is the same either way, so the two thread goldens are
-  reproducible, and with more it may differ in the last bits from run to
-  run in the JVM itself.
+- `Threads` does not change a GIS model: the expectations are computed
+  on that many threads with every sum in the single-threaded order, so
+  any thread count trains the one-thread model bit for bit.
 - `GISTrainer` stops when the log likelihood falls ("Model Diverging")
   without telling the monitor, so `finishedTraining` then reports the
   requested iteration count with no stop criterion.
@@ -283,8 +278,7 @@ model or use JVM output as expected results.
 - `ParallelNegLogLikelihood` sums each thread's share of the value and of
   the gradient and then adds the shares in thread order, so a run with
   several threads differs from one thread's in the last bits but is
-  reproducible, unlike `GISTrainer`'s. The last chunk takes the remainder
-  of the events (`GISTrainer` spreads it over the first chunks).
+  reproducible. The last chunk takes the remainder of the events.
 - `QNModel.eval(String[], double[])` adds into the array it is given
   without clearing it, so a caller that reuses an output array gets sums
   accumulated across calls; `GISModel` and `PerceptronModel` clear theirs.
