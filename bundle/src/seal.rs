@@ -274,6 +274,11 @@ fn require_hef_report(recipe: &Recipe, c: &crate::convert::Conversion, reported:
     if recipe.manifest.get("classifier").is_some_and(|v| !v.is_null()) {
         expected_rows.push(("output", Some("classifier_input")));
     }
+    // A report from before the setting existed names no level: it is
+    // checked only for a HEF whose recipe names one.
+    if let Some(kinds) = arg("--a16") {
+        expected_rows.push(("a16", Some(kinds)));
+    }
     for (key, expected) in expected_rows {
         let mut values =
             fields.iter().filter_map(|field| field.as_str()?.split_once('=')).filter(|(name, _)| *name == key);
@@ -570,6 +575,20 @@ mod test {
         let refused = require_hef_report(&recipe, &hef, &report(&recipe, &hef, "export")).unwrap_err();
         assert!(refused.contains("output"), "{refused}");
         require_hef_report(&recipe, &hef, &report(&recipe, &hef, "classifier_input")).unwrap();
+    }
+
+    #[test]
+    fn a_hef_whose_recipe_names_16_bit_layers_must_report_them() {
+        let (recipe, mut hef) = dslim();
+        hef.args.extend(["--a16".into(), "ew_add,normalization".into()]);
+        let mut r = report(&recipe, &hef, "classifier_input");
+        let refused = require_hef_report(&recipe, &hef, &r).unwrap_err();
+        assert!(refused.contains("a16"), "{refused}");
+        r["settings"].as_array_mut().unwrap().push(json!("a16=ew_add"));
+        let refused = require_hef_report(&recipe, &hef, &r).unwrap_err();
+        assert!(refused.contains("a16"), "{refused}");
+        *r["settings"].as_array_mut().unwrap().last_mut().unwrap() = json!("a16=ew_add,normalization");
+        require_hef_report(&recipe, &hef, &r).unwrap();
     }
 
     #[test]

@@ -15,6 +15,7 @@ use crate::model::{
 };
 
 mod business_ranges;
+mod halved_money;
 mod refused_shifts;
 mod temporals;
 mod written_amounts;
@@ -47,7 +48,9 @@ pub(crate) fn extract_query_analysis(doc: &Document) -> Result<QueryAnalysis, Er
     let mut filters = Vec::new();
     let mut temporal_filters = temporals::extract_temporals(doc);
     let money_filters = extract_money(doc, &temporal_filters);
-    let quantity_filters = extract_quantities(doc, &temporal_filters, &money_filters);
+    let mut quantity_filters = extract_quantities(doc, &temporal_filters, &money_filters);
+    // A quantity can read the same length when no time filter covers it.
+    refused_shifts::drop_refused_shifts(doc, &mut temporal_filters, &mut quantity_filters);
     // Empty windows also exclude quantities such as "0 hours" inside
     // "less than 0 hours ago". The full phrase stays in free text.
     temporal_filters
@@ -64,6 +67,7 @@ pub(crate) fn extract_query_analysis(doc: &Document) -> Result<QueryAnalysis, Er
     let entity_filters = extract_entities(doc, &filters);
     filters.extend(entity_filters);
     business_ranges::remove_rejected_suffixes(doc, &mut filters);
+    crate::refused_comparison::drop_refused_moves(doc, &mut filters);
 
     filters.sort_by_key(|f| (f.span.start, f.span.end));
 
@@ -195,12 +199,13 @@ fn extract_money(doc: &Document, existing: &[QueryFilter]) -> Vec<QueryFilter> {
             }
         }
     }
+    halved_money::read_halved_money(doc, existing, &mut candidates);
     select_non_overlapping(candidates)
 }
 
 fn extract_quantities(doc: &Document, temporals: &[QueryFilter], money: &[QueryFilter]) -> Vec<QueryFilter> {
     let mut candidates: Vec<(u8, QueryFilter)> = Vec::new();
-    for (priority, key) in [(0u8, Key::<Quantities>::DEFAULT), (1u8, GRAMMAR_PERCENTS)] {
+    for (priority, key) in [(0u8, GRAMMAR_PERCENTS), (1u8, Key::<Quantities>::DEFAULT)] {
         if let Some(quantities) = doc.get_key(&key)
             && !quantities.spans.is_empty()
         {
@@ -213,6 +218,18 @@ fn extract_quantities(doc: &Document, temporals: &[QueryFilter], money: &[QueryF
                 }
                 let q = quantities.get(ix);
                 if joins_a_tm_range(doc.source(), span, q.unit) {
+                    continue;
+                }
+                // The cursor can start at the denominator of `5/6 hours`.
+                // Its span rules out a date but the suffix is no amount.
+                if key.name == Key::<Quantities>::DEFAULT.name
+                    && let Some(before) = doc.source()[..span.start as usize]
+                        .trim_end_matches(crate::one_pass_filters::same_line_gap_char)
+                        .strip_suffix('/')
+                    && before
+                        .trim_end_matches(crate::one_pass_filters::same_line_gap_char)
+                        .ends_with(|c: char| c.is_ascii_digit())
+                {
                     continue;
                 }
                 let decimal_text = quantities.value(ix).to_plain_string();
@@ -238,6 +255,7 @@ fn extract_quantities(doc: &Document, temporals: &[QueryFilter], money: &[QueryF
     }
     let mut filters = select_non_overlapping(candidates);
     written_amounts::drop_cut_amounts(doc, &mut filters);
+    written_amounts::drop_halved_quantities(doc, &mut filters);
     filters
 }
 

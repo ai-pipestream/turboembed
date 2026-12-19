@@ -414,3 +414,63 @@ fn an_iso_weekday_outside_its_week_does_not_resolve() {
         assert!(at(week, weekday).is_none(), "week {week}, weekday {weekday}");
     }
 }
+
+#[test]
+fn a_fraction_of_days_counts_from_midnight_of_the_day() {
+    let n = now("2016-11-07T09:30:00");
+    let days = Duration::of(Unit::Day, 1500);
+    let moved =
+        TimeValue::Point { point: Point { shift: days, ..Point::date(day(0)) }, modifier: Modifier::NONE, clip: false };
+    let r = resolve(&moved, n).unwrap();
+    assert_eq!((r.kind, r.grain), (TimeKind::DateTime, TimeGrain::Hour));
+    assert_eq!(show(&r), ["2016-11-08T12:00:00 2016-11-08 12:00:00"]);
+    let next = TimeValue::range(Range::Next { length: days, align: TimeGrain::Day });
+    assert_eq!(
+        show(&resolve(&next, n).unwrap()),
+        ["(2016-11-08T00:00:00,2016-11-09T12:00:00,P1.5D) 2016-11-08 00:00:00..2016-11-09 12:00:00"]
+    );
+    let last = TimeValue::range(Range::Next { length: days.negated(), align: TimeGrain::Day });
+    assert_eq!(
+        show(&resolve(&last, n).unwrap()),
+        ["(2016-11-05T12:00:00,2016-11-07T00:00:00,P1.5D) 2016-11-05 12:00:00..2016-11-07 00:00:00"]
+    );
+    let within = TimeValue::range(Range::Within { length: days });
+    assert_eq!(
+        show(&resolve(&within, n).unwrap()),
+        ["(2016-11-07T00:00:00,2016-11-08T12:00:00,P1.5D) 2016-11-07 00:00:00..2016-11-08 12:00:00"]
+    );
+    // A fraction of a month has no exact length: refused, not rounded.
+    let months = Duration::of(Unit::Month, 1500);
+    let moved = TimeValue::Point {
+        point: Point { shift: months, ..Point::date(day(0)) },
+        modifier: Modifier::NONE,
+        clip: false,
+    };
+    assert!(resolve(&moved, n).is_none());
+    assert!(resolve(&TimeValue::range(Range::Next { length: months, align: TimeGrain::Month }), n).is_none());
+    assert!(resolve(&TimeValue::range(Range::Within { length: months }), n).is_none());
+}
+
+#[test]
+fn a_shift_to_no_whole_second_is_refused() {
+    let n = now("2016-11-07T00:00:00");
+    let from_now = |length| TimeValue::Point {
+        point: Point { time: TimeOfDay::Now, shift: length, ..Point::default() },
+        modifier: Modifier::NONE,
+        clip: false,
+    };
+    assert!(resolve(&from_now(Duration::of(Unit::Second, -1500)), n).is_none());
+    assert!(resolve(&from_now(Duration::of(Unit::Minute, 1001)), n).is_none());
+    assert!(resolve(&TimeValue::range(Range::Within { length: Duration::of(Unit::Second, 1500) }), n).is_none());
+    // A fraction of a minute that comes to whole seconds still moves exactly.
+    assert_eq!(
+        show(&resolve(&from_now(Duration::of(Unit::Minute, -1500)), n).unwrap()),
+        ["2016-11-06T23:58:30 2016-11-06 23:58:30"]
+    );
+    // The clock parts are summed before the check: 1.01 minutes and 1.4
+    // seconds is 62 seconds, though neither part is whole on its own.
+    let minutes = Duration::of(Unit::Minute, -1010);
+    let whole = minutes.plus(&Duration::of(Unit::Second, -1400)).unwrap();
+    assert_eq!(show(&resolve(&from_now(whole), n).unwrap()), ["2016-11-06T23:58:58 2016-11-06 23:58:58"]);
+    assert!(resolve(&from_now(minutes.plus(&Duration::of(Unit::Second, -1500)).unwrap()), n).is_none());
+}

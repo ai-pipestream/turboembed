@@ -67,8 +67,9 @@ Review and merge:
       with no open `VERDICT: BLOCK`. A verdict does not count on a head
       that holds the reviewer's own commit, and a reviewer who pushes a
       fix voids their own verdict, so the implementer applies review fixes.
-      The one exception is `krick-1`: its `PASS` counts on a head carrying
-      its own commits, and the other `PASS` then comes from an agent with
-      no commit on that head.
+      The exceptions are `krick` (`krick-1`, `krick fable`), and kimi, muse
+      and antigravity on a pull request they did not write: such a `PASS`
+      counts on a head carrying its own commits, and the other `PASS` then
+      comes from an agent with no commit on that head.
 - [ ] CI `check` is green on that head. The second passing reviewer merges
       with a merge commit, never squash or rebase, and deletes the branch.

@@ -70,8 +70,9 @@ fn english_holiday_neighbours_keep_their_reading() {
 fn a_weekday_inside_a_spanish_holiday_name_is_no_weekday() {
     let spanish = TimeAnnotator::spanish();
     let mut rows: Vec<(String, Vec<(&str, &str)>)> = vec![
-        ("el pr\u{f3}ximo viernes negro".to_owned(), vec![("viernes negro", "XXXX-11-28")]),
-        ("pr\u{f3}ximo viernes santo".to_owned(), vec![("viernes santo", "XXXX-04-03")]),
+        // A relative word before the holiday names its next date (#4278).
+        ("el pr\u{f3}ximo viernes negro".to_owned(), vec![("pr\u{f3}ximo viernes negro", "2026-11-27")]),
+        ("pr\u{f3}ximo viernes santo".to_owned(), vec![("pr\u{f3}ximo viernes santo", "2027-03-26")]),
     ];
     for dash in ["-", "\u{2010}", "\u{2013}", "\u{2014}"] {
         for name in ["negro", "santo"] {

@@ -33,6 +33,10 @@ impl RelationScorer for RelationTarget {
         self.model.max_labels()
     }
 
+    fn confirm_sentence_scores(&self) -> bool {
+        self.model.confirm_sentence_scores()
+    }
+
     fn max_mentions(&self) -> usize {
         self.model.max_mentions()
     }

@@ -111,6 +111,42 @@ impl Duration {
         Some(out)
     }
 
+    /// One move after another, as one move: amounts of the same unit add
+    /// up and an amount that comes to nothing drops out, so `2 days ago`
+    /// moved on by 3 days is 1 day. The parts of a move apply largest unit
+    /// first, and a month, a year or a working day is a different length
+    /// from a different day, so the two are one move only when that order
+    /// is the order they were said in: a part of `other` may pass or join
+    /// a part of `self` only when both are weeks, days or clock units.
+    /// `1 month ago` and then 3 hours is one move, 3 hours and then a
+    /// month back is not. `None` then, and when an amount overflows or
+    /// more than three units remain.
+    pub fn then(&self, other: &Duration) -> Option<Duration> {
+        let fixed = |u: Unit| matches!(u, Unit::Week | Unit::Day) || u.is_clock();
+        let mut out = *self;
+        for &(u, n) in other.parts() {
+            if self.parts().iter().any(|&(v, _)| v >= u && !(fixed(u) && fixed(v))) {
+                return None;
+            }
+            let len = usize::from(out.len);
+            match out.parts[..len].iter().position(|&(v, _)| v == u) {
+                Some(i) => out.parts[i].1 = out.parts[i].1.checked_add(n)?,
+                None if len < 3 => {
+                    out.parts[len] = (u, n);
+                    out.len += 1;
+                }
+                None => return None,
+            }
+        }
+        let mut kept = Duration::ZERO;
+        for &(u, n) in out.parts().iter().filter(|&&(_, n)| n != 0) {
+            kept.parts[usize::from(kept.len)] = (u, n);
+            kept.len += 1;
+        }
+        kept.parts[..usize::from(kept.len)].sort_by_key(|&(u, _)| u);
+        Some(kept)
+    }
+
     /// Zero parts do not set the grain of a mixed move. Keep the written
     /// units of an entirely zero move so `0 hours ago` still names a clock.
     pub(crate) fn for_shift(self) -> Self {
@@ -167,14 +203,16 @@ impl Duration {
     /// `1.5 days` is 36 hours, `1 week and 1.5 days` is 204 hours. A
     /// length without such a fraction is itself. `None` when a fraction
     /// has no fixed length (a month, a year, a weekend, a working day) or
-    /// the days come to no whole number of seconds, or the result
+    /// the fixed parts come to no whole number of seconds, or the result
     /// exceeds the three available parts or their numeric range.
     pub fn exact(&self) -> Option<Duration> {
         let fixed = |u: Unit| matches!(u, Unit::Week | Unit::Day) || u.is_clock();
         if self.parts().iter().any(|&(u, n)| !fixed(u) && n % MILLI != 0) {
             return None;
         }
-        if self.parts().iter().all(|&(u, n)| u.is_clock() || n % MILLI == 0) {
+        let whole_seconds = |u: Unit, n: i32| u.seconds().checked_mul(i64::from(n)).is_some_and(|ms| ms % 1000 == 0);
+        if self.parts().iter().all(|&(u, n)| (u.is_clock() && whole_seconds(u, n)) || (!u.is_clock() && n % MILLI == 0))
+        {
             return Some(*self);
         }
         let mut out = Duration::ZERO;
@@ -209,6 +247,21 @@ impl Duration {
             return result.plus(&Duration::of(unit, i32::try_from(rest / unit.seconds()).ok()?));
         }
         None
+    }
+
+    /// [`Duration::exact`] for a move from a day or an instant. A fraction
+    /// of a day or a week next to a part with no fixed length (a month, a
+    /// year, a weekend, a working day) moves nothing, so `two months and
+    /// half a day ago` reads nothing, as `2 months and 0.5 days ago` does.
+    /// A sum of fixed parts moves exactly: `1 week and 1.5 days ago` is
+    /// 204 hours back.
+    pub fn exact_move(&self) -> Option<Duration> {
+        let fixed = |u: Unit| matches!(u, Unit::Week | Unit::Day) || u.is_clock();
+        let fraction = self.parts().iter().any(|&(u, n)| matches!(u, Unit::Week | Unit::Day) && n % MILLI != 0);
+        if fraction && self.parts().iter().any(|&(u, _)| !fixed(u)) {
+            return None;
+        }
+        self.exact()
     }
 }
 
@@ -286,6 +339,41 @@ mod tests {
     }
 
     #[test]
+    fn moves_add_up() {
+        let ago = d(Unit::Day, -2);
+        assert_eq!(ago.then(&d(Unit::Day, 3)).unwrap(), d(Unit::Day, 1));
+        assert_eq!(ago.then(&d(Unit::Day, 2)).unwrap(), Duration::ZERO);
+        assert_eq!(ago.then(&d(Unit::Hour, 3)).unwrap().parts(), &[(Unit::Day, -2000), (Unit::Hour, 3000)]);
+        assert_eq!(d(Unit::Month, -1).then(&d(Unit::Hour, 3)).unwrap().to_string(), "P-1MT3H");
+        let three = d(Unit::Year, 1).plus(&d(Unit::Month, 1)).unwrap().plus(&d(Unit::Day, 1)).unwrap();
+        assert!(three.then(&d(Unit::Hour, 1)).is_none());
+        assert_eq!(three.then(&d(Unit::Day, -1)).unwrap().then(&d(Unit::Hour, 1)).unwrap().parts().len(), 3);
+        assert!(Duration::of(Unit::Day, i32::MAX).then(&d(Unit::Day, 1)).is_none());
+    }
+
+    /// A month back from March 30 is February 28, and a day on is March
+    /// 1: month first, as the parts apply. A day back and then a month on
+    /// would apply the month first too, and land elsewhere.
+    #[test]
+    fn moves_are_one_only_in_the_order_said() {
+        let month = d(Unit::Month, -1);
+        assert_eq!(month.then(&d(Unit::Day, 1)).unwrap().parts(), &[(Unit::Month, -1000), (Unit::Day, 1000)]);
+        assert_eq!(d(Unit::Year, 1).then(&month).unwrap().parts(), &[(Unit::Year, 1000), (Unit::Month, -1000)]);
+        assert!(d(Unit::Day, -1).then(&d(Unit::Month, 1)).is_none());
+        assert!(d(Unit::Hour, 3).then(&month).is_none());
+        assert!(month.then(&d(Unit::Month, 1)).is_none());
+        assert!(month.then(&d(Unit::Year, 1)).is_none());
+        assert!(d(Unit::Year, 1).then(&d(Unit::Year, 1)).is_none());
+        assert!(d(Unit::BusinessDay, 2).then(&d(Unit::BusinessDay, 1)).is_none());
+        assert!(d(Unit::Day, 2).then(&d(Unit::BusinessDay, 1)).is_none());
+        assert_eq!(d(Unit::BusinessDay, 2).then(&d(Unit::Day, 1)).unwrap().parts().len(), 2);
+        assert_eq!(
+            d(Unit::Hour, 3).then(&d(Unit::Week, 1)).unwrap().parts(),
+            &[(Unit::Week, 1000), (Unit::Hour, 3000)]
+        );
+    }
+
+    #[test]
     fn a_fraction_of_days_is_exact_in_clock_units() {
         let exact = |d: Duration| d.exact().map(|e| e.to_string());
         assert_eq!(exact(Duration::of(Unit::Day, 1500)).as_deref(), Some("PT36H"));
@@ -332,5 +420,37 @@ mod tests {
         }
         // A thousandth of a day is 86.4 seconds.
         assert_eq!(Duration::of(Unit::Day, 1).exact(), None);
+        // Clock fractions that do not come to whole seconds are refused.
+        for subsecond in [
+            Duration::of(Unit::Second, 500),
+            Duration::of(Unit::Second, 1500),
+            Duration::of(Unit::Second, 90_500),
+            Duration::of(Unit::Minute, 1001),
+            Duration::of(Unit::Hour, 1),
+            d(Unit::Day, 1).plus(&Duration::of(Unit::Second, 1500)).unwrap(),
+        ] {
+            assert_eq!(subsecond.exact(), None, "{subsecond}");
+        }
+        assert_eq!(Duration::of(Unit::Minute, 1500).exact(), Some(Duration::of(Unit::Minute, 1500)));
+    }
+
+    #[test]
+    fn a_move_takes_no_fraction_of_a_day_beside_a_calendar_part() {
+        let sum = |a: (Unit, i32), b: (Unit, i32)| Duration::of(a.0, a.1).plus(&Duration::of(b.0, b.1)).unwrap();
+        for refused in [
+            sum((Unit::Month, 2000), (Unit::Day, 500)),
+            sum((Unit::Year, 1000), (Unit::Week, 1500)),
+            sum((Unit::Weekend, 1000), (Unit::Day, 1500)),
+            sum((Unit::BusinessDay, 2000), (Unit::Day, 500)),
+            Duration::of(Unit::Month, 1500),
+        ] {
+            assert_eq!(refused.exact_move(), None, "{refused}");
+        }
+        let week_and_a_half_day = sum((Unit::Week, 1000), (Unit::Day, 1500));
+        assert_eq!(week_and_a_half_day.exact_move(), week_and_a_half_day.exact());
+        let hours = sum((Unit::Month, 2000), (Unit::Hour, 12_000));
+        assert_eq!(hours.exact_move(), Some(hours));
+        let whole = sum((Unit::Month, 1000), (Unit::Day, 2000));
+        assert_eq!(whole.exact_move(), Some(whole));
     }
 }

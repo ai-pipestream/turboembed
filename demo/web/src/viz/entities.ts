@@ -125,6 +125,32 @@ export function layout(n: number, edges: { from: number; to: number }[], w: numb
       }
     }
   }
+  // An isolated node on top of an arrow can look like its endpoint.
+  // Move only that node, keeping the linked components and their labels fixed.
+  const linked = new Set(edges.flatMap(({ from, to }) => [from, to]));
+  const clearance = Math.min(52, gap);
+  const clear = (x: number, y: number) => edges.every(({ from, to }) => {
+    const [a, b] = at[from];
+    const dx = at[to][0] - a, dy = at[to][1] - b;
+    const t = Math.max(0, Math.min(1, ((x - a) * dx + (y - b) * dy) / Math.max(1, dx * dx + dy * dy)));
+    return Math.hypot(x - a - t * dx, y - b - t * dy) >= clearance;
+  });
+  at.forEach(([x, y], i) => {
+    if (linked.has(i) || clear(x, y)) return;
+    // Try nearby positions first. In a crowded graph leave the node in
+    // place if moving it would obscure another node or arrow.
+    for (const radius of [gap, gap * 1.5, gap * 2]) {
+      for (let k = 0; k < 12; k++) {
+        const a = x + radius * Math.cos(k * Math.PI / 6);
+        const b = y + radius * Math.sin(k * Math.PI / 6);
+        if (a < pad || a > w - pad || b < pad || b > h - pad) continue;
+        if (at.every(([u, v], j) => j === i || Math.hypot(a - u, b - v) >= gap) && clear(a, b)) {
+          at[i] = [a, b];
+          return;
+        }
+      }
+    }
+  });
   return at;
 }
 
