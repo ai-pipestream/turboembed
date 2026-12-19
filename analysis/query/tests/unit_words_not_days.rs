@@ -6,7 +6,7 @@
 
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
-use QueryComparisonOp::{Eq, Gt, Gte, Lt, Range};
+use QueryComparisonOp::{Eq, Gt, Gte, Lt, Lte, Range};
 
 fn local(s: &str) -> i64 {
     DateTime::parse(s).unwrap().local_seconds()
@@ -246,6 +246,11 @@ fn a_fractional_second_before_a_clock_is_free_text() {
                 vec![("minder dan 1,5 seconde", Lt, None, None), ("voor 17:00", Lt, None, tod("17:00:00"))],
                 "",
             ),
+            want(
+                "> 1,5 seconde voor 17:00",
+                vec![("> 1,5 seconde", Gt, None, None), ("voor 17:00", Lt, None, tod("17:00:00"))],
+                "",
+            ),
         ],
     );
     check(
@@ -298,6 +303,47 @@ fn a_fractional_second_before_a_clock_is_free_text() {
                 vec![("hasta 1,5 segundos", Lt, None, None), ("antes de las 5", Lt, None, tod("05:00:00"))],
                 "",
             ),
+            // A comparison sign compares the length as a cue word does.
+            want(
+                "> 1.5 secs before 5pm",
+                vec![("> 1.5 secs", Gt, None, None), ("before 5pm", Lt, None, tod("17:00:00"))],
+                "",
+            ),
+            want(
+                ">1.5 seconds after 5pm",
+                vec![(">1.5 seconds", Gt, None, None), ("after 5pm", Gt, tod("17:00:00"), None)],
+                "",
+            ),
+            want(
+                "<= 0.5 secs after 17:00",
+                vec![("<= 0.5 secs", Lte, None, None), ("after 17:00", Gt, tod("17:00:00"), None)],
+                "",
+            ),
+            want(
+                "\u{2265} 1/2 secs before noon",
+                vec![("\u{2265} 1/2 secs", Gte, None, None), ("before noon", Lt, None, tod("12:00:00"))],
+                "",
+            ),
+            want(
+                "< half a second before 5pm",
+                vec![("< half a second", Lt, None, None), ("before 5pm", Lt, None, tod("17:00:00"))],
+                "",
+            ),
+            want(
+                "> 1,5 segundos antes de las 5",
+                vec![("> 1,5 segundos", Gt, None, None), ("antes de las 5", Lt, None, tod("05:00:00"))],
+                "",
+            ),
+        ],
+    );
+    // A sign that compares nothing leaves the length uncompared: an
+    // equals sign, a quote marker opening a line, a markup tag.
+    check(
+        &["en"],
+        &[
+            free("= 1.5 secs after 5pm", "1.5 secs 5pm"),
+            free("quote\n> 1.5 secs after 5pm", "quote 1.5 secs 5pm"),
+            free("<b>1.5 secs after 5pm", "b 1.5 secs 5pm"),
         ],
     );
 }

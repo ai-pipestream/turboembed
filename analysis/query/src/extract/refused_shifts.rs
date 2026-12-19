@@ -471,14 +471,18 @@ pub(super) fn drop_refused_shifts(doc: &Document, filters: &mut Vec<QueryFilter>
                 t.start >= first && t.end <= anchor && with_lowercase(&src[t.range()], f)
             };
             // A limit word reads the length as an upper bound too (`until
-            // 1.5 secs before 5pm`, `hasta 1,5 segundos antes de las 5`).
+            // 1.5 secs before 5pm`, `hasta 1,5 segundos antes de las 5`),
+            // and so does a comparison sign, read as the grammar and the
+            // filter step read it (`> 1.5 secs before 5pm`, `<= 1.5 secs`).
             let compared_alone = || {
                 let length = toks.partition_point(|t| t.start < first);
                 let limit = length.checked_sub(1).is_some_and(|k| {
                     with_lowercase(&src[toks[k].range()], |w| matches!(w, "until" | "till" | "by" | "hasta"))
                 });
+                let end = toks[length..].iter().take_while(|t| t.end <= anchor).last().map_or(anchor, |t| t.end);
                 limit
                     || cue_before(src, &toks, length).is_some()
+                    || turbo_grammar::time::comparison_sign(src, first as usize, end as usize).is_some()
                     || filters.iter().any(|g| g.span.start < first && first < g.span.end)
             };
             if clock
