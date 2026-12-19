@@ -3,10 +3,10 @@
 
 mod bounds;
 
-use bounds::{BoundaryKind, anchors_nothing, apply_boundary};
+use bounds::{BoundaryKind, anchors_nothing, apply_boundary, names_bare_unit};
 pub(crate) use bounds::{existing_temporal_op, is_unanchored, recovered_day};
 use turbo_analysis::Span;
-use turbo_analysis_layers::{DAY_SECONDS, Date, Portion, Relation, TimeKind};
+use turbo_analysis_layers::{DAY_SECONDS, Date, Portion, Relation, TimeGrain, TimeKind};
 
 use crate::lang_model::{is_despues, is_negatable_relation, joined_negation, with_lowercase};
 use crate::model::TemporalFilter;
@@ -247,6 +247,9 @@ fn relate_temporal(
     mut t: TemporalFilter,
     unit: Option<Span>,
 ) -> Option<(Span, QueryComparisonOp, TemporalFilter)> {
+    if week_counted_times(src, toks, val_span, &t) {
+        return None;
+    }
     if is_unanchored(&t) {
         return None;
     }
@@ -480,7 +483,10 @@ fn match_directional_cue(
             _ => None,
         };
         if let Some(kind) = two {
-            return Some((s2, kind));
+            let named = kind == BoundaryKind::After && is_despues(&w2) && names_bare_unit(src, prefix, n - 2);
+            if !named {
+                return Some((s2, kind));
+            }
         }
     }
     let one = match w1.as_str() {
@@ -491,6 +497,9 @@ fn match_directional_cue(
         "since" | "from" | "desde" => Some(BoundaryKind::Since),
         _ => None,
     };
+    if matches!(w1.as_str(), "before" | "after") && one.is_some() && names_bare_unit(src, prefix, n - 1) {
+        return None;
+    }
     one.map(|kind| (s1, kind))
 }
 
@@ -545,6 +554,21 @@ fn find_directional_suffix(src: &str, toks: &[Span], val_span: Span, time: TimeK
 
 fn idx_checked(len: usize, back: usize) -> Option<usize> {
     len.checked_sub(back)
+}
+
+/// Whether a numbered week ends in the number `keer` counts: `week 2
+/// keer` says the week twice, so the number is no week.
+fn week_counted_times(src: &str, toks: &[Span], val: Span, t: &TemporalFilter) -> bool {
+    if !matches!(t.grain, TimeGrain::Week)
+        || !src[..val.end as usize].chars().last().is_some_and(|c| c.is_ascii_digit())
+    {
+        return false;
+    }
+    let next = toks.partition_point(|t| t.end <= val.end);
+    toks.get(next).is_some_and(|tok| {
+        let gap = &src[val.end as usize..tok.start as usize];
+        !gap.is_empty() && same_line_whitespace_gap(gap) && with_lowercase(&src[tok.range()], |w| w == "keer")
+    })
 }
 
 #[cfg(test)]

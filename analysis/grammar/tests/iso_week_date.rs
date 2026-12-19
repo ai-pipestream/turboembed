@@ -368,3 +368,83 @@ fn a_move_that_names_no_date_keeps_the_week_number() {
         assert_eq!(timexes(a, text), pairs(&[want]), "{text:?}");
     }
 }
+
+#[test]
+fn a_week_number_keeps_its_boundaries_before_keer() {
+    for a in [TimeAnnotator::dutch(), TimeAnnotator::dutch_for_queries()] {
+        assert!(rows(&a, "week 2keer").is_empty());
+        for text in ["week 2\n\nkeer", "week 2 https://example.com keer"] {
+            let found = rows(&a, text);
+            assert_eq!(found.len(), 1, "{text}: {found:?}");
+            assert_eq!(found[0].0, "week 2", "{text}: {found:?}");
+        }
+        let found = rows(&a, "week 2 keer");
+        assert!(found.is_empty(), "{found:?}");
+    }
+}
+
+/// A bare `the week`, `the day` or `the weekend` stands unless the next
+/// word in the same phrase goes on naming it. An unrelated word across a
+/// paragraph break or a skipped address names nothing, and a naming word
+/// across that boundary names nothing either.
+#[test]
+fn a_bare_unit_keeps_its_reading_across_a_phrase_boundary() {
+    for a in [TimeAnnotator::english(), TimeAnnotator::english_for_queries()] {
+        for (text, surface) in [
+            ("the week\n\nnotes", "the week"),
+            ("the day\n\nnotes", "the day"),
+            ("the weekend\n\nnotes", "the weekend"),
+            ("the week https://example.com notes", "the week"),
+            ("the day https://example.com notes", "the day"),
+            ("the weekend https://example.com notes", "the weekend"),
+            ("the week\n\nafter", "the week"),
+            ("the weekend https://example.com after", "the weekend"),
+        ] {
+            let found = rows(&a, text);
+            assert_eq!(found.len(), 1, "{text:?}: {found:?}");
+            assert_eq!(found[0].0, surface, "{text:?}: {found:?}");
+        }
+        for text in ["the week after", "the day of the meeting", "the weekend after"] {
+            let found = rows(&a, text);
+            assert!(
+                found.iter().all(|row| !matches!(row.0.as_str(), "the week" | "the day" | "the weekend")),
+                "{text:?}: {found:?}"
+            );
+        }
+    }
+}
+
+/// A number no rule numbers the unit with does not go on naming it:
+/// no year has week 60, a month takes no number, and a year takes four
+/// figures. The bare unit keeps the current period it has with no
+/// number after it, cued and uncued, in the document and query
+/// grammars alike.
+#[test]
+fn a_number_that_names_no_unit_leaves_the_bare_unit_its_period() {
+    let spanish = [TimeAnnotator::spanish(), TimeAnnotator::spanish_for_queries()];
+    for a in &spanish {
+        for (text, bare) in [
+            ("hasta la semana 60", "hasta la semana"),
+            ("hasta el mes 10", "hasta el mes"),
+            ("hasta el año 200", "hasta el año"),
+            ("la semana 60", "la semana"),
+            ("el mes 10", "el mes"),
+            ("el año 200", "el año"),
+        ] {
+            let want = rows(a, bare);
+            assert!(!want.is_empty(), "{bare}");
+            assert_eq!(rows(a, text), want, "{text}");
+        }
+        let want = rows(a, "hasta la semana");
+        let found = rows(a, "hasta la semana 60 días");
+        assert_eq!(found.first(), want.first(), "hasta la semana 60 días: {found:?}");
+    }
+    let dutch = [TimeAnnotator::dutch(), TimeAnnotator::dutch_for_queries()];
+    for a in &dutch {
+        for (text, bare) in [("tot het jaar 200", "tot het jaar"), ("het jaar 200", "het jaar")] {
+            let want = rows(a, bare);
+            assert!(!want.is_empty(), "{bare}");
+            assert_eq!(rows(a, text), want, "{text}");
+        }
+    }
+}

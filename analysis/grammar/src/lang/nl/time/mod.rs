@@ -261,6 +261,35 @@ fn is_currency(c: char) -> bool {
     turbo_unicode::category::general_category(c) == turbo_unicode::category::GeneralCategory::Sc
 }
 
+/// Whether the numeral at `a` goes on naming the unit the match ends
+/// in. A unit a rule numbers can judge its number, as the English
+/// `numbers_the_unit` does: a week number a year has (`week 31`,
+/// within two figures), a full year (`jaar 2008`), or a decade's
+/// digits (`decennium 90`); a number none of those rules takes
+/// (`het jaar 200`) names nothing. Any other unit keeps standing down
+/// before a numeral, as `het kwartaal 3` does.
+fn numeral_goes_on(ctx: &Ctx<'_>, a: usize) -> bool {
+    if ctx.lexeme(a).kind != Kind::Numeral || ctx.end == 0 {
+        return false;
+    }
+    let word = ctx.word(a);
+    match ctx.word(ctx.end - 1) {
+        "week" => word.len() <= 2 && word.parse::<u8>().is_ok_and(|n| (1..=53).contains(&n)),
+        "jaar" | "jr" => word.len() == 4 && word.parse::<i64>().is_ok_and(|n| (1000..3000).contains(&n)),
+        "decennium" => {
+            let counts = word.len() == 2
+                && word != "00"
+                && a + 1 < ctx.lexed.len()
+                && ctx.joins_previous(a + 1)
+                && DUTCH_TIMES.lexicon().lookup(ctx.word(a + 1)).iter().any(|e| e.dim == UNIT);
+            !counts
+                && (word.len() == 2 || word.len() == 4 && !word.starts_with('0'))
+                && word.parse::<i64>().is_ok_and(|n| n % 10 == 0)
+        }
+        _ => true,
+    }
+}
+
 /// Whether a candidate stands as a mention in its context.
 fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
     // Two times on either side of a paragraph break are no single
@@ -350,20 +379,45 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         "moded_or_later" | "moded_and_later" | "moded_and_after" | "moded_and_higher" => {
             ctx.after().is_none_or(|a| ctx.lexeme(a).kind == Kind::Punct)
         }
-        // `de week van 10 april` is the week of a day, `de week 31` the
-        // week numbered; when the number opens a moved date (`de week 3
-        // dagen vanaf vandaag`), `de week` still stands for this week.
-        "period_the_unit" => {
-            after != Some("van")
-                && ctx.after().is_none_or(|a| {
-                    ctx.lexeme(a).kind != Kind::Numeral
-                        || crate::lang::en::time::date::opens_moved_date(ctx, a, &DUTCH_TIMES, DT, DUR)
-                })
-        }
         // In `het jaar van vandaag tot vrijdag` the day starts a range.
         "period_the_unit_het" if after == Some("van") && ctx.joins_previous(ctx.end) => {
             !ctx.joins_previous(ctx.end + 1)
                 || !DUTCH_TIMES.lexicon().lookup(ctx.word(ctx.end + 1)).iter().any(|e| e.dim == DAYWORD)
+        }
+        // `de week van 10 april` is the week of a day, `de week 31` the
+        // week numbered; when the number opens a moved date (`de week 3
+        // dagen vanaf vandaag`), `de week` still stands for this week.
+        // A number that numbers no unit (`het jaar 200`) names nothing
+        // either. `na`, `erna`, `daarna` and a month name go on naming
+        // it too, and `het <unit>` stands down the same way.
+        "period_the_unit" | "period_the_unit_het" => {
+            let duration_after_van = ctx.after().is_some_and(|a| {
+                ctx.word(a) == "van"
+                    && ctx.joins_previous(a)
+                    && a + 2 < ctx.lexed.len()
+                    && ctx.lexeme(a + 1).kind == Kind::Numeral
+                    && (a + 1..=a + 2).all(|i| ctx.joins_previous(i))
+                    && DUTCH_TIMES.lexicon().lookup(ctx.word(a + 2)).iter().any(|e| e.dim == UNIT)
+            });
+            let named_van = ctx.after().is_some_and(|a| ctx.word(a) == "van" && ctx.joins_previous(a));
+            (!named_van || duration_after_van)
+                && ctx.after().is_none_or(|a| {
+                    !ctx.joins_previous(a)
+                        || (!matches!(ctx.word(a), "na" | "erna" | "daarna")
+                            && (!numeral_goes_on(ctx, a)
+                                && !crate::lang::en::time::range::NL_MONTHS.contains(&ctx.word(a))
+                                || crate::lang::en::time::date::opens_moved_date(ctx, a, &DUTCH_TIMES, DT, DUR)))
+                })
+        }
+        // A bound headed by `na` right after `tot de` or `tot het <unit>`
+        // names that unit instead of bounding alone. With no `tot` it
+        // bounds: `de dagen na kerst`.
+        "moded_after" => {
+            !(ctx.start >= 3
+                && (ctx.start - 2..=ctx.start).all(|i| ctx.joins_previous(i))
+                && ctx.word(ctx.start - 3) == "tot"
+                && matches!(ctx.word(ctx.start - 2), "de" | "het")
+                && DUTCH_TIMES.lexicon().lookup(ctx.word(ctx.start - 1)).iter().any(|e| e.dim == UNIT))
         }
         // A year in words needs `in`: `in tweeduizend twintig`.
         "period_year_spelled" => before == Some("in"),

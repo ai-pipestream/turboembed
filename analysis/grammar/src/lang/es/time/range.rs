@@ -264,6 +264,9 @@ static BEFORE_STARTING: &[Rule] = &[
     }),
     rr("adpoint", ADPOINT, &[node(DPOINT)], en::b_point),
     rr("adpoint_art", ADPOINT, &[node(ART), node(DPOINT)], |v, c| en::b_point(&v[1..], c)),
+    // `hasta el mes de octubre` keeps its cue on October. Bare `el mes
+    // de octubre` still reads `octubre` alone: ADPOINT never stands out.
+    rr("adpoint_mes_de", ADPOINT, &[word("el"), word("mes"), word("de"), node(MONTHD)], en::b_point),
     rr("adpoint_art_bare", ADPOINT, &[node(HOUR_ART), node(BARE)], |v, c| {
         (!unit_follows(c)).then(|| en::b_point(&v[1..], c))?
     }),

@@ -213,6 +213,7 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
         b_last_week,
     ),
     rr("period_week_of", PERIOD, &[word("the"), word("week"), word("of"), node(DATE)], b_week_of),
+    rr("period_week_of_hol", PERIOD, &[word("the"), word("week"), word("of"), node(HOL)], b_week_of),
     rr("period_week_beginning", PERIOD, &[word("the"), word("week"), word("beginning"), node(DATE)], b_week_of),
     rr(
         "period_week_starting",
