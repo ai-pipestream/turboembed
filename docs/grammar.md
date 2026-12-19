@@ -1119,7 +1119,10 @@ where they choose a reading:
   `1.5 to 3 decades ago` means 15 to 30 years ago and `hace de 1,5 a
   3 semestres` means 9 to 18 months ago. Grouping follows the language
   of the time phrase. `1,200 months` and `1.200 meses` both count 1200
-  months. The hyphen in `twenty-one` belongs to the number.
+  months. For a shared abbreviation like `min`, the connector, opener
+  or relation identifies the language. In `hace de 1.001 a 2.000 min`,
+  the counts are 1001 and 2000. The hyphen in `twenty-one` belongs to
+  the number.
   A slash can also join two fields of a date. A complete date range
   keeps its reading when only one field can be the month, as in
   `7/14 to 3 months from today` and `15/06 a 3 meses después de hoy`.

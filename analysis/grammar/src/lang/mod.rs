@@ -45,11 +45,14 @@ pub fn names_day(first: &str, next: &str) -> bool {
 
 /// The base unit, multiplier and numeral style used for a lowercased
 /// duration word. The three time lexicons use the same unit encoding.
-/// English takes precedence for words shared with Dutch (`week` and
-/// `weekend`), so Dutch context can override the returned style.
+/// Look in the phrase's language first, since `min` belongs to all
+/// three lexicons. Without a language cue, try English first.
 /// A counted range must apply the multiplier before asking whether
 /// the duration is exact: half a decade is five years.
-pub fn counted_time_unit(word: &str) -> Option<(crate::time::Unit, i32, crate::engine::NumeralStyle)> {
+pub fn counted_time_unit(
+    word: &str,
+    language: Option<&str>,
+) -> Option<(crate::time::Unit, i32, crate::engine::NumeralStyle)> {
     let folded: String;
     let word = if word.is_ascii() {
         word
@@ -57,11 +60,14 @@ pub fn counted_time_unit(word: &str) -> Option<(crate::time::Unit, i32, crate::e
         folded = word.chars().map(crate::engine::fold).collect();
         &folded
     };
-    let languages: [(&dyn Grammar, crate::engine::Dim); 3] = [
-        (&en::ENGLISH_TIMES, en::time::UNIT),
-        (&es::SPANISH_TIMES, es::time::UNIT),
-        (&nl::DUTCH_TIMES, nl::time::UNIT),
-    ];
+    let en = (&en::ENGLISH_TIMES as &dyn Grammar, en::time::UNIT);
+    let es = (&es::SPANISH_TIMES as &dyn Grammar, es::time::UNIT);
+    let nl = (&nl::DUTCH_TIMES as &dyn Grammar, nl::time::UNIT);
+    let languages = match language {
+        Some("es") => [es, en, nl],
+        Some("nl") => [nl, en, es],
+        _ => [en, es, nl],
+    };
     languages.into_iter().find_map(|(grammar, dim)| {
         let e = grammar.lexicon().lookup(word).iter().find(|e| e.dim == dim)?;
         let (unit, times) = en::time::duration::unit_of(&crate::Value::Term { value: e.value, flags: e.flags })?;
@@ -179,10 +185,14 @@ mod tests {
             ("kwartier", Unit::Minute, 15, true),
             ("weekend", Unit::Weekend, 1, false),
         ] {
-            let (unit, times, style) = counted_time_unit(word).unwrap();
+            let (unit, times, style) = counted_time_unit(word, None).unwrap();
             assert_eq!((unit, times, style.decimal_comma), (base, scale, comma), "{word}");
         }
-        assert!(counted_time_unit("reports").is_none());
+        for lang in ["en", "es", "nl"] {
+            let (_, _, style) = counted_time_unit("min", Some(lang)).unwrap();
+            assert_eq!(style.decimal_comma, lang != "en");
+        }
+        assert!(counted_time_unit("reports", None).is_none());
     }
 
     #[test]

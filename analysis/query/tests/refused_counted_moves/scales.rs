@@ -14,6 +14,20 @@ fn scaled_and_grouped_counts_keep_the_same_window_as_whole_counts() {
             .build()
             .unwrap();
         for (query, control) in [
+            ("1,001 to 2,000 hr ago", "1001 to 2000 hr ago"),
+            ("1,001 to 2,000 hrs ago", "1001 to 2000 hrs ago"),
+            ("1,001 to 2,000 min ago", "1001 to 2000 min ago"),
+            ("1,001 to 2,000 mins ago", "1001 to 2000 mins ago"),
+            ("1,001 to 2,000 wk ago", "1001 to 2000 wk ago"),
+            ("1,001 to 2,000 sec ago", "1001 to 2000 sec ago"),
+            ("hace de 1.001 a 2.000 hr", "hace de 1001 a 2000 hr"),
+            ("hace de 1.001 a 2.000 hrs", "hace de 1001 a 2000 hrs"),
+            ("hace de 1.001 a 2.000 min", "hace de 1001 a 2000 min"),
+            ("hace de 1.001 a 2.000 mins", "hace de 1001 a 2000 mins"),
+            ("1.001 tot 2.000 min geleden", "1001 tot 2000 min geleden"),
+            ("1.001 tot 2.000 sec geleden", "1001 tot 2000 sec geleden"),
+            ("1.001 tot 2.000 wk geleden", "1001 tot 2000 wk geleden"),
+            ("hace entre 1.001 y 2.000 min", "hace entre 1001 y 2000 min"),
             ("1.5 to 3 decades ago", "15 to 30 years ago"),
             ("1.5 to 3 decades from today", "15 to 30 years from today"),
             ("1/2 to 3 decades ago", "5 to 30 years ago"),
@@ -69,6 +83,27 @@ fn an_inexact_count_stays_free_text_after_scaling_or_reading_a_hyphen() {
             .build()
             .unwrap();
         for query in [
+            "1.001 to 3 hr ago",
+            "1.001 to 3 hrs ago",
+            "1.001 to 3 min ago",
+            "1.001 to 3 mins ago",
+            "1.001 to 3 wk ago",
+            "1.001 to 3 sec ago",
+            "hace de 1,001 a 3 hr",
+            "hace de 1,001 a 3 hrs",
+            "hace de 1,001 a 3 min",
+            "hace de 1,001 a 3 mins",
+            "1,001 tot 3 min geleden",
+            "1,001 tot 3 sec geleden",
+            "1,001 tot 3 wk geleden",
+            "hace de 0,5 a 1 hábil",
+            "de 0,5 a 1 hábil después de hoy",
+            "hace de 0,5 a 1 habil",
+            "hace 1,001-3 min",
+            "1,001-3 min después de hoy",
+            "entre 1,001 y 3 min después de hoy",
+            "tussen 1,001 en 3 sec geleden",
+            "1,001 tot en met 3 sec geleden",
             "1.25 to 3 decades ago",
             "0.005 to 2 centuries ago",
             "hace de 1,2 a 3 semestres",
@@ -104,4 +139,17 @@ fn entre_keeps_a_complete_calendar_range() {
         Some(local("2026-10-15T00:00")),
     )];
     assert_eq!(rows(&analyzer("es"), query), (expected, String::new()));
+}
+
+#[test]
+fn bare_habil_needs_a_numeral() {
+    let a = analyzer("es");
+    let query = "hace de 1 a 2 hábil";
+    let (valid, free) = rows(&a, query);
+    assert_eq!(valid.len(), 1);
+    assert_eq!(valid[0].0, query);
+    assert_eq!(valid[0].1, QueryComparisonOp::Range);
+    assert!(free.is_empty());
+    let (adjective, _) = rows(&a, "de 0,5 a un hábil después de hoy");
+    assert_eq!(adjective, rows(&a, "después de hoy").0);
 }

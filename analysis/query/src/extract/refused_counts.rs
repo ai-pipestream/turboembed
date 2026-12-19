@@ -16,13 +16,13 @@ use turbo_analysis_layers::{TimeKind, Times, Tokens};
 use turbo_grammar::engine::paragraph_break_in;
 use turbo_grammar::lang::counted_time_unit;
 use turbo_grammar::time::Unit;
-use turbo_grammar::{DUTCH_TIMES, Grammar};
+use turbo_grammar::{Grammar, SPANISH_TIMES};
 
 use super::refused_shifts::{
     is_ago, is_part_word, is_plain_day, is_plain_weekend, is_relation, is_relation_link, joins_phrase, weekend_anchor,
 };
 use super::written_amounts::{Amount, amount_ending_at, is_number_word, is_whole, joins_words};
-use crate::lang_model::with_lowercase;
+use crate::lang_model::{is_despues, with_lowercase};
 use crate::model::{FilterKind, QueryFilter};
 use crate::one_pass_filters::source_word_spans;
 use crate::refused_comparison::{has_fraction, inexact_fraction};
@@ -96,6 +96,17 @@ fn count_at(src: &str, toks: &[Span], unit: usize, end: usize) -> Option<Amount>
     Some(Amount { first, start: toks[first].start, fraction: true, halves })
 }
 
+/// The connector usually identifies the grammar. For counts joined by
+/// a dash, use the opener (`hace`) or the relation (`geleden`) instead.
+fn phrase_language(w: &str) -> Option<&'static str> {
+    match w {
+        "tot" | "t" | "en" | "van" | "tussen" | "vanaf" | "na" | "voor" | "geleden" | "gerekend" => Some("nl"),
+        "a" | "al" | "hasta" | "y" | "hace" | "de" | "desde" | "entre" | "antes" => Some("es"),
+        _ if is_despues(w) => Some("es"),
+        _ => None,
+    }
+}
+
 /// Find the two amounts by reading back from their shared unit. The
 /// lower count ends at a word connector or a dash in the token gap.
 fn pair_before(src: &str, toks: &[Span], unit: usize, last_unit: usize) -> Option<(usize, u32)> {
@@ -161,20 +172,6 @@ fn pair_before(src: &str, toks: &[Span], unit: usize, last_unit: usize) -> Optio
     if !lower.fraction && !upper.fraction {
         return None;
     }
-    let (base, times, style) = (unit..=last_unit).find_map(|i| with_lowercase(word(i), counted_time_unit))?;
-    let base = if unit == last_unit { base } else { Unit::BusinessDay };
-    // English and Dutch share `week` and `weekend`. The connector
-    // or the relation then decides which numeral style to use.
-    let dutch = is(unit, |w| matches!(w, "week" | "weekend"))
-        && (connector < u && is(connector, |w| matches!(w, "tot" | "t" | "en"))
-            || last_unit + 1 < toks.len()
-                && is(last_unit + 1, |w| matches!(w, "vanaf" | "na" | "voor" | "geleden" | "gerekend")));
-    let style = if dutch { DUTCH_TIMES.style() } else { style };
-    let inexact =
-        |count: Amount, end| count.fraction && inexact_fraction(&src[count.start as usize..end], base, times, style);
-    if !inexact(lower, end) && !inexact(upper, toks[unit].start as usize) {
-        return None;
-    }
     let mut first = lower.first;
     if between {
         first = first.checked_sub(1).filter(|&k| is(k, is_between))?;
@@ -183,6 +180,30 @@ fn pair_before(src: &str, toks: &[Span], unit: usize, last_unit: usize) -> Optio
     }
     if first > 0 && is(first - 1, |w| w == "hace") {
         first -= 1;
+    }
+    let language = [
+        (connector < u).then_some(connector),
+        (first < lower.first).then_some(first),
+        (last_unit + 1 < toks.len()).then_some(last_unit + 1),
+    ]
+    .into_iter()
+    .flatten()
+    .find_map(|i| with_lowercase(word(i), phrase_language));
+    // Spanish builds bare `hábil` by rule, only after a numeral.
+    // The adjective in `un hábil carpintero` names no duration.
+    let (base, times, style) = if unit == last_unit && is(unit, |w| matches!(w, "hábil" | "habil")) {
+        if !word(unit.checked_sub(1)?).ends_with(|c: char| c.is_ascii_digit()) {
+            return None;
+        }
+        (Unit::BusinessDay, 1, SPANISH_TIMES.style())
+    } else {
+        (unit..=last_unit).find_map(|i| with_lowercase(word(i), |w| counted_time_unit(w, language)))?
+    };
+    let base = if unit == last_unit { base } else { Unit::BusinessDay };
+    let inexact =
+        |count: Amount, end| count.fraction && inexact_fraction(&src[count.start as usize..end], base, times, style);
+    if !inexact(lower, end) && !inexact(upper, toks[unit].start as usize) {
+        return None;
     }
     let start = if first < lower.first { toks[first].start } else { lower.start };
     Some((first, start))
@@ -415,7 +436,8 @@ pub(super) fn drop_refused_counted_moves(doc: &Document, filters: &mut Vec<Query
             return Some(toks[last].end);
         }
         let anchor = toks[last];
-        let clock = with_lowercase(&src[toks[unit].range()], counted_time_unit).is_some_and(|(u, _, _)| u.is_clock());
+        let clock = with_lowercase(&src[toks[unit].range()], |w| counted_time_unit(w, None))
+            .is_some_and(|(u, _, _)| u.is_clock());
         let mut end = anchor.end;
         let anchored = with_lowercase(&src[anchor.range()], |w| matches!(w, "now" | "ahora" | "nu"))
             || filters.iter().any(|f| {
