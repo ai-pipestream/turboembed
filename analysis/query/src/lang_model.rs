@@ -359,7 +359,7 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
         matches!(
             lower,
             "a" | "after" | "ago" | "al" | "an" | "and" | "around" | "as" | "at" | "before" | "beginning" | "between"
-                | "business" | "by" | "circa" | "comenzando" | "como" | "con" | "cuarto" | "date" | "de" | "del" | "dentro"
+                | "business" | "by" | "circa" | "comenzando" | "como" | "con" | "cuarto" | "de" | "del" | "dentro"
                 | "desde" | "during" | "each" | "earlier" | "early" | "el" | "empezando" | "en" | "end" | "entre" | "esta"
                 | "este" | "for" | "from" | "greater" | "hace" | "half" | "hasta" | "hence" | "in" | "la" | "las"
                 | "late" | "later" | "less" | "los" | "media" | "medio" | "menos" | "mid" | "middle" | "more"

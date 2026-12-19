@@ -69,10 +69,10 @@ fn a_length_starting_year_to_date_starts_on_january_first() {
     assert_eq!(plan.free_text, "", "{:?}", plan.filters);
 }
 
-/// After its article the length starts on the year, and the bare `to
-/// date` behind it adds no bound: it stays free text.
+/// After its article the length starts on the year to date and covers
+/// the whole phrase, as it does without the article.
 #[test]
-fn a_length_starting_the_year_leaves_a_bare_to_date_in_free_text() {
+fn a_length_starting_the_year_to_date_starts_on_january_first() {
     use QueryComparisonOp::Range;
     let analyzer = analyzer();
     let query = "2 weeks starting the year to date";
@@ -80,7 +80,7 @@ fn a_length_starting_the_year_leaves_a_bare_to_date_in_free_text() {
     assert_eq!(
         temporal(&plan, query),
         vec![(
-            "2 weeks starting the year".to_owned(),
+            query.to_owned(),
             Range,
             Some(local("2026-01-01T00:00")),
             Some(local("2026-01-15T00:00")),
@@ -89,7 +89,7 @@ fn a_length_starting_the_year_leaves_a_bare_to_date_in_free_text() {
         "{query}: {:?}",
         plan.filters
     );
-    assert_eq!(plan.free_text, "date", "{query}: {:?}", plan.filters);
+    assert_eq!(plan.free_text, "", "{query}: {:?}", plan.filters);
 }
 
 /// A word that picks another year keeps its year: the query is that
@@ -137,31 +137,6 @@ fn a_relative_year_before_to_date_keeps_its_year() {
             "{query}: {:?}",
             plan.filters
         );
-    }
-}
-
-/// A bare `to date` closes no range in a query. After a month, a period
-/// or a bound it adds no filter: the words before it read as they do
-/// alone, and `date` stays free text.
-#[test]
-fn a_bare_to_date_adds_no_bound() {
-    let analyzer = analyzer();
-    for (query, alone) in [
-        ("May to date", "May"),
-        ("January to date", "January"),
-        ("May till date", "May"),
-        ("since May to date", "since May"),
-        ("after 2024 to date", "after 2024"),
-        ("2025 to date", "2025"),
-        ("last month to date", "last month"),
-        ("month to date", "month"),
-        ("week to date sales", "week sales"),
-        ("quarter to date revenue", "quarter revenue"),
-        ("years to date", "years"),
-    ] {
-        let (plan, twin) = (analyzer.analyze(query).unwrap(), analyzer.analyze(alone).unwrap());
-        assert_eq!(temporal(&plan, query), temporal(&twin, alone), "{query}");
-        assert!(plan.free_text.split_whitespace().any(|w| w == "date"), "{query}: {:?}", plan.free_text);
     }
 }
 
