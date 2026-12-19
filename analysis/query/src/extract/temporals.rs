@@ -120,17 +120,27 @@ fn clock_cue_before(src: &str, span: Span) -> bool {
 /// clock as the second, after its cue, does.
 fn clock_range_follows(src: &str, span: Span) -> bool {
     // Punctuation between the first clock and its connector (`5a, a 7a`),
-    // or after the second clock (`de 5a a 7a.`), does not end the range.
-    let punct = |c: char| matches!(c, '.' | ',' | ';' | ':' | '!' | '?' | ')' | ']' | '}');
-    let mut words = src[span.end as usize..].split([' ', '\t']).filter(|w| !w.is_empty() && !w.chars().all(punct));
+    // or a closing quote after the second clock (`de 5a a 7a»`), does
+    // not end the range.
+    let punct =
+        |c: char| matches!(c, '.' | ',' | ';' | ':' | '!' | '?' | ')' | ']' | '}' | '"' | '\'' | '»' | '”' | '’');
+    let mut words = src[span.end as usize..].split([' ', '\t']).filter(|w| !w.is_empty());
     let clock = |w: &str| {
         let bytes = w.trim_end_matches(punct).as_bytes();
-        bytes.len() >= 2
+        // A meridiem clock in the grammar is one or two hour digits up
+        // to 12 (`Clock::new` caps an Am or Pm hour at 12), so `0`,
+        // `00` and `12` stand and `13` and beyond hold no clock.
+        (2..=3).contains(&bytes.len())
             && matches!(bytes[bytes.len() - 1], b'a' | b'A' | b'p' | b'P')
             && bytes[..bytes.len() - 1].iter().all(|b| b.is_ascii_digit())
+            && bytes[..bytes.len() - 1].iter().fold(0u8, |h, b| h * 10 + (b - b'0')) <= 12
     };
-    words.next().is_some_and(|w| w.eq_ignore_ascii_case("a") || w.eq_ignore_ascii_case("hasta"))
-        && words.next().is_some_and(clock)
+    // A punctuation token can sit before the connector, but one after
+    // it (`5a a , 7a`) breaks the second clock's own cue, so the skip
+    // stops at the connector.
+    words.by_ref().find(|w| !w.chars().all(punct)).is_some_and(|w| {
+        (w.eq_ignore_ascii_case("a") || w.eq_ignore_ascii_case("hasta")) && words.next().is_some_and(clock)
+    })
 }
 
 /// Whether an ordinal mention covers exactly `span`: in a Spanish query
