@@ -892,9 +892,11 @@ under annotator `turbo:pipestream-seed`:
   aligned to `turbo:structure` for items from `#/furniture` or furniture
   content layers.
 
-When a named profile (such as `default-v1`, `retrieval-v1`, `minimal-v1`,
-or `annotate-v1`) runs over a seeded document, `turbo-structure:blocks` is
-omitted automatically so the upstream `turbo:structure` layer is preserved.
+When `steps` is empty (under the default step list or a built-in or
+configured profile such as `default-v1`, `retrieval-v1`, `minimal-v1`, or
+`annotate-v1`) on a seeded document, structure-block detection
+(`turbo-structure:blocks`) is omitted automatically so the upstream
+`turbo:structure` layer is preserved.
 When a normalizer runs before `turbo-sentdetect:rules` over a document
 that arrives with table rows (a seeded or initial `turbo:tables` layer),
 rule sentences also end at every table start, row
@@ -910,11 +912,13 @@ the 64-character lowercase hex SHA-256 over canonical
 `AnalyzePipelineRequest.binding` supplied by the caller always takes
 precedence. Structural defects (reference cycles, duplicate DAG visits,
 unreferenced arena items, broken `parent`/`children` links, unresolved or
-unsupported `$ref` targets, out-of-bounds or overlapping table cells,
+unsupported `$ref` targets, out-of-bounds, overflowing, or overlapping table cells,
 non-finite or inverted bounding boxes, bottom-left boxes without a positive
 declared page height, `page_no` below 1, invalid `charspan` bounds,
 one item's boxes mixing entries with and without `charspan`, boxed
-`charspan` ranges on one item that overlap, a table cell
+`charspan` ranges on one item that overlap, multi-page boxed `charspan`
+entries whose `orig` remapping clears a range or that cover no non-whitespace
+item text, a table cell
 bbox with no page declared on its table, row or referenced item, a table
 cell bbox whose row, table and referenced item declare different pages
 (the row's page, else the referenced item's first page, else the table's

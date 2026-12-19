@@ -4,6 +4,7 @@
 
 mod cell_pages;
 mod charspan_overlap;
+mod charspan_remap;
 mod declared_geometry;
 mod grid_and_cells;
 mod merge_from;

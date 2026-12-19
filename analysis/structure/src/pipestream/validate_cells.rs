@@ -253,13 +253,15 @@ fn resolve_span_dim(
 ) -> Result<u8, PipestreamError> {
     let span_i32 = match (has_span, has_end) {
         (true, true) => {
-            if end - start != raw_span {
+            if end.checked_sub(start) != Some(raw_span) {
                 return Err(bad(self_ref, format!("inconsistent {axis}_span {raw_span} vs start {start}..end {end}")));
             }
             raw_span
         }
         (true, false) => raw_span,
-        (false, true) => end - start,
+        (false, true) => end
+            .checked_sub(start)
+            .ok_or_else(|| bad(self_ref, format!("table cell {axis} range {start}..{end} overflows i32")))?,
         (false, false) => 1,
     };
     if !(1..=255).contains(&span_i32) {

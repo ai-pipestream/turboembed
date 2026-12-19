@@ -293,6 +293,45 @@ async fn refuses_conflicting_inputs_and_malformed_pipestream_documents_naming_fi
     );
     assert!(bomb_elapsed.as_millis() < 1_000, "table budget check took {bomb_elapsed:?} (expected < 1000 ms)");
 
+    let mut remap_clear = Wire::default();
+    remap_clear.msg(5, |b| {
+        b.str_val(1, "#/body").bytes_val(3, &ref_msg("#/texts/0"));
+    });
+    remap_clear.msg(7, |bt| {
+        bt.msg(6, |ti| {
+            ti.msg(1, |base| {
+                base.str_val(1, "#/texts/0")
+                    .bytes_val(2, &ref_msg("#/body"))
+                    .int32(4, 1)
+                    .int32(6, 17)
+                    .str_val(8, "1. AA BB CC")
+                    .str_val(9, "AA BB CC")
+                    .msg(7, |p| {
+                        p.int32(1, 1).bytes_val(2, &bbox_msg(5.0, 10.0, 25.0, 30.0, 1)).msg(3, |cs| {
+                            cs.int32(2, 2);
+                        });
+                    })
+                    .msg(7, |p| {
+                        p.int32(1, 2).bytes_val(2, &bbox_msg(30.0, 10.0, 130.0, 30.0, 1)).msg(3, |cs| {
+                            cs.int32(1, 3).int32(2, 8);
+                        });
+                    });
+            });
+        });
+    });
+
+    let mut span_overflow = Wire::default();
+    span_overflow.msg(5, |b| {
+        b.str_val(1, "#/body").bytes_val(3, &ref_msg("#/tables/0"));
+    });
+    span_overflow.msg(9, |t| {
+        t.str_val(1, "#/tables/0").int32(6, 21).msg(12, |d| {
+            d.int32(2, 1).int32(3, 1).msg(1, |c| {
+                c.int32(4, i32::MAX).int32(5, i32::MIN).int32(6, 0).str_val(8, "overflow");
+            });
+        });
+    });
+
     let bad_req = |f: fn(&mut AnalyzePipelineRequest)| {
         let mut r = AnalyzePipelineRequest { pipestream_document: valid.clone(), ..Default::default() };
         f(&mut r);
@@ -310,6 +349,8 @@ async fn refuses_conflicting_inputs_and_malformed_pipestream_documents_naming_fi
         (AnalyzePipelineRequest { pipestream_document: cycle.b, ..Default::default() }, "#/groups/0"),
         (AnalyzePipelineRequest { pipestream_document: table_bomb, ..Default::default() }, "#/tables/2"),
         (AnalyzePipelineRequest { pipestream_document: bbox_overflow, ..Default::default() }, "#/tables/0"),
+        (AnalyzePipelineRequest { pipestream_document: remap_clear.b, ..Default::default() }, "#/texts/0"),
+        (AnalyzePipelineRequest { pipestream_document: span_overflow.b, ..Default::default() }, "#/tables/0"),
     ];
 
     for (req, want) in cases {

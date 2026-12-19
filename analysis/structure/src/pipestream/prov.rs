@@ -53,6 +53,7 @@ pub(super) struct ResolvedProv {
     pub(super) bboxes: Vec<PageBoundingBox>,
     pub(super) charspans: Vec<(u32, u32)>,
     pub(super) entries: Vec<BoxSpanEntry>,
+    pub(super) remap_cleared_charspan: bool,
 }
 
 impl ResolvedProv {
@@ -64,6 +65,7 @@ impl ResolvedProv {
             bboxes: vec![pbox],
             charspans: Vec::new(),
             entries: vec![BoxSpanEntry { bbox: pbox, charspan: None }],
+            remap_cleared_charspan: false,
         }
     }
 
@@ -75,11 +77,13 @@ impl ResolvedProv {
             bboxes: Vec::new(),
             charspans: self.charspans.clone(),
             entries: Vec::new(),
+            remap_cleared_charspan: false,
         }
     }
 
     pub(super) fn strip_charspans(&mut self) {
         self.charspans.clear();
+        self.remap_cleared_charspan = false;
         for e in &mut self.entries {
             e.charspan = None;
         }
@@ -88,6 +92,7 @@ impl ResolvedProv {
     pub(super) fn strip_entries_and_charspans(&mut self) {
         self.charspans.clear();
         self.entries.clear();
+        self.remap_cleared_charspan = false;
     }
 }
 
@@ -123,7 +128,7 @@ pub(super) fn resolve_own_prov(pages: &BTreeMap<i32, PageItem>, prov: &[Provenan
         .first()
         .copied()
         .map(|first| bboxes[1..].iter().copied().filter(|b| b.page == first.page).fold(first, PageBoundingBox::union));
-    ResolvedProv { page, pages: out_pages, bbox, bboxes, charspans, entries }
+    ResolvedProv { page, pages: out_pages, bbox, bboxes, charspans, entries, remap_cleared_charspan: false }
 }
 
 /// Selects the effective raw display string and aligned `orig` reference for an
@@ -139,10 +144,12 @@ pub(super) fn effective_text_and_orig<'a>(text: &'a str, orig: &'a str) -> (&'a 
     }
 }
 
-fn remap_orig_charspans(display: &str, orig: &str, mut entries: Vec<&mut Option<(i32, i32)>>) {
+/// Remaps `orig`-indexed `charspan` slots onto `display`, returning `true` if
+/// any `Some` slot was cleared to `None` because it fell outside `display`.
+fn remap_orig_charspans(display: &str, orig: &str, mut entries: Vec<&mut Option<(i32, i32)>>) -> bool {
     let disp_clean = trim_ws(display);
     if entries.is_empty() || disp_clean.is_empty() || orig.is_empty() || orig == display {
-        return;
+        return false;
     }
     let disp_lead_bytes = disp_clean.as_ptr() as usize - display.as_ptr() as usize;
     let disp_lead_chars = display[..disp_lead_bytes].chars().count();
@@ -150,6 +157,7 @@ fn remap_orig_charspans(display: &str, orig: &str, mut entries: Vec<&mut Option<
     let disp_chars = display.chars().count();
     let orig_chars = orig.chars().count();
     let orig_no_tail = orig.trim_end_matches(|c: char| turbo_unicode::whitespace::is_whitespace(c as u32));
+    let mut cleared = false;
     if let Some((prefix_chars, span_chars, lead_offset)) = orig
         .strip_suffix(display)
         .or_else(|| orig_no_tail.strip_suffix(display))
@@ -157,7 +165,7 @@ fn remap_orig_charspans(display: &str, orig: &str, mut entries: Vec<&mut Option<
         .or_else(|| orig_no_tail.strip_suffix(disp_clean).map(|p| (p.chars().count(), clean_chars, disp_lead_chars)))
     {
         if entries.len() == 1 && disp_chars < orig_chars && *entries[0] == Some((0, disp_chars as i32)) {
-            return;
+            return false;
         }
         for e in entries.iter_mut() {
             let Some((s, end)) = **e else { continue };
@@ -173,13 +181,22 @@ fn remap_orig_charspans(display: &str, orig: &str, mut entries: Vec<&mut Option<
             // `orig_no_tail` ends with `display`/`disp_clean`, so any slice past
             // `prefix_chars + span_chars` is trailing whitespace on `orig`.
             let ne = raw_ne.min(span_chars);
-            **e = if ns < ne { Some(((ns + lead_offset) as i32, (ne + lead_offset) as i32)) } else { None };
+            if ns < ne {
+                **e = Some(((ns + lead_offset) as i32, (ne + lead_offset) as i32));
+            } else {
+                **e = None;
+                cleared = true;
+            }
         }
     } else {
         for e in entries {
-            *e = None;
+            if e.is_some() {
+                *e = None;
+                cleared = true;
+            }
         }
     }
+    cleared
 }
 
 /// Maps charspans counted in `raw_text` onto the item's own text, which is
@@ -212,9 +229,10 @@ pub(super) fn resolve_text_prov(
     }
     let (eff_text, eff_orig) = effective_text_and_orig(text, orig);
     let mut resolved = resolve_own_prov(pages, prov);
-    remap_orig_charspans(eff_text, eff_orig, resolved.entries.iter_mut().map(|e| &mut e.charspan).collect());
+    resolved.remap_cleared_charspan =
+        remap_orig_charspans(eff_text, eff_orig, resolved.entries.iter_mut().map(|e| &mut e.charspan).collect());
     let mut declared: Vec<_> = resolved.charspans.iter().map(|&(s, e)| Some((s as i32, e as i32))).collect();
-    remap_orig_charspans(eff_text, eff_orig, declared.iter_mut().collect());
+    let _ = remap_orig_charspans(eff_text, eff_orig, declared.iter_mut().collect());
     resolved.charspans = declared.into_iter().flatten().map(|(s, e)| (s as u32, e as u32)).collect();
     resolved
 }
@@ -257,11 +275,12 @@ fn gather_subtree_provs(
     active.remove(&target);
 }
 
-fn remap_leaf_charspans(raw_txt: &str, trimmed: &str, entries: &mut [BoxSpanEntry]) {
+fn remap_leaf_charspans(raw_txt: &str, trimmed: &str, entries: &mut [BoxSpanEntry]) -> bool {
     let mut raw_cb: Vec<u32> = raw_txt.char_indices().map(|(b, _)| b as u32).collect();
     raw_cb.push(raw_txt.len() as u32);
     let raw_chars = raw_cb.len() - 1;
     let trim_ptr = trimmed.as_ptr() as usize;
+    let mut cleared = false;
     for e in entries {
         let Some((cs_s, cs_e)) = e.charspan else { continue };
         if cs_s < 0 || cs_e < cs_s || (cs_e as usize) > raw_chars {
@@ -270,12 +289,13 @@ fn remap_leaf_charspans(raw_txt: &str, trimmed: &str, entries: &mut [BoxSpanEntr
         let sub = &raw_txt[raw_cb[cs_s as usize] as usize..raw_cb[cs_e as usize] as usize];
         let clean = trim_ws(sub);
         if clean.is_empty() {
-            e.charspan = None;
+            e.charspan = Some((0, 0));
             continue;
         }
         let clean_ptr = clean.as_ptr() as usize;
         if clean_ptr < trim_ptr || clean_ptr + clean.len() > trim_ptr + trimmed.len() {
             e.charspan = None;
+            cleared = true;
             continue;
         }
         let rel_byte = clean_ptr - trim_ptr;
@@ -283,6 +303,7 @@ fn remap_leaf_charspans(raw_txt: &str, trimmed: &str, entries: &mut [BoxSpanEntr
         let new_e = new_s + clean.chars().count() as i32;
         e.charspan = Some((new_s, new_e));
     }
+    cleared
 }
 
 /// Resolves provenance across a rich cell target (`Text` or recursive `Group`).
@@ -296,7 +317,7 @@ pub(super) fn resolve_cell_target_prov(doc: &RawDocument, target: RefTarget) -> 
         let trimmed = trim_ws(raw_txt);
         let mut resolved = resolve_text_prov(&doc.pages, &base.prov, raw_txt, eff_orig);
         if !resolved.entries.is_empty() {
-            remap_leaf_charspans(raw_txt, trimmed, &mut resolved.entries);
+            resolved.remap_cleared_charspan |= remap_leaf_charspans(raw_txt, trimmed, &mut resolved.entries);
         }
         resolved.charspans = item_local_charspans(raw_txt, &resolved.charspans);
         return resolved;
@@ -305,6 +326,10 @@ pub(super) fn resolve_cell_target_prov(doc: &RawDocument, target: RefTarget) -> 
     let mut flat = Vec::new();
     gather_subtree_provs(doc, target, &mut active, &mut flat);
     resolve_own_prov(&doc.pages, &flat)
+}
+
+fn entries_span_multiple_pages(entries: &[BoxSpanEntry]) -> bool {
+    entries.first().is_some_and(|first| entries[1..].iter().any(|e| e.bbox.page != first.bbox.page))
 }
 
 fn project_charspan_boxes(
@@ -334,7 +359,7 @@ fn project_charspan_boxes(
             }
         }
     }
-    if !entries.iter().all(|e| e.charspan.is_some_and(|(s, end)| s < end)) {
+    if !entries.iter().all(|e| e.charspan.is_some()) {
         return Ok(None);
     }
     let raw_start = raw_text.as_ptr() as usize;
@@ -346,6 +371,9 @@ fn project_charspan_boxes(
     let mut projected = Vec::with_capacity(entries.len());
     for e in entries {
         let Some((cs_s, cs_e)) = e.charspan else { return Ok(None) };
+        if cs_s == cs_e {
+            continue;
+        }
         let raw_sub = &raw_text[char_bytes[cs_s as usize] as usize..char_bytes[cs_e as usize] as usize];
         let clean_sub = trim_ws(raw_sub);
         if clean_sub.is_empty() {
@@ -379,13 +407,16 @@ fn project_charspan_boxes(
         merged.push((s, bb));
         prev_cs = cs;
     }
+    if merged.is_empty() && entries_span_multiple_pages(entries) {
+        return Err(bad(self_ref, "multi-page provenance charspans do not cover any non-whitespace item text"));
+    }
     Ok((!merged.is_empty()).then_some(merged))
 }
 
 /// Records non-overlapping [`LayoutBoxes`] entries for `span` when `prov`
 /// carries actual [`PageBoundingBox`] geometry, never fabricating `(0, 0, 0, 0)`
-/// boxes for page-only provenance and refusing any out-of-range or
-/// overlapping `charspan`.
+/// boxes for page-only provenance and refusing any out-of-range, overlapping,
+/// or unprojectable multi-page `charspan`.
 pub(super) fn record_prov_layout_boxes(
     layout_boxes: &mut LayoutBoxes,
     self_ref: &str,
@@ -396,6 +427,12 @@ pub(super) fn record_prov_layout_boxes(
 ) -> Result<(), PipestreamError> {
     if span.is_empty() || prov.bboxes.is_empty() {
         return Ok(());
+    }
+    if prov.remap_cleared_charspan && entries_span_multiple_pages(&prov.entries) {
+        return Err(bad(
+            self_ref,
+            "multi-page provenance charspan cleared by orig remapping cannot project onto item text",
+        ));
     }
     if let Some(sub_boxes) = project_charspan_boxes(self_ref, span, raw_text, trimmed_text, &prov.entries)? {
         for (sub_span, b) in sub_boxes {
