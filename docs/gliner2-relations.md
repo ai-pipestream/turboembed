@@ -60,6 +60,32 @@ in the gRPC step failure) if sentence retries are unavailable or if a
 one-label sentence prompt still exceeds the limit. A split-label prompt can
 score a pair differently from one pass with all labels.
 
+### Checking ambiguous predictions in long documents
+
+When GLiNER2 has to read a sentence in isolation, it can miss a clue in
+the next sentence. In Chapter I of *Pride and Prejudice*, for example,
+the comparison of Lizzy with Jane and Lydia is followed by a reference
+to Lizzy’s sisters.
+
+During sentence retries, the annotator checks positive predictions in
+questions and pairs that pass the requested thresholds and kind constraints
+for more than one label, in either direction. It scores the same pairs and
+labels once more with one adjacent sentence. It chooses the neighbor with
+fewer entity mentions, preferring the preceding sentence on a tie, and
+skips neighbors with two or more mentions to avoid adding a competing pair.
+Only the original sentence supplies candidate endpoints.
+
+For each affected prediction the lower of the two scores must meet the
+original threshold. Symmetric labels accept support in either direction.
+Extra context can remove a prediction but cannot add one. If no neighbor
+qualifies or the wider prompt exceeds the encoder limit, the original
+sentence scores stand. Other inference errors still fail the step.
+
+This check can cost one extra model pass per ambiguous sentence. It does
+not apply to documents that fit in a single pass, to the standalone
+GLiNER2 decoder, or to GLiREL. The remaining links are model predictions
+and can still be wrong.
+
 ## Conversion, packaging and loading
 
 `turbo-bundle gliner2-convert <encoder-config.json> <gliner2_config.json>

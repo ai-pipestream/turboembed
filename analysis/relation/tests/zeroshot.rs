@@ -342,3 +342,129 @@ fn over_context_sentence_scores_retain_document_entity_indices() {
     let err = ann.extract(view, &e, Some(&s)).err().unwrap();
     assert!(matches!(err, RelationError::OverLimit { limit: "encoder max_sequence", .. }), "{err:?}");
 }
+
+/// The document overflows, but the quoted sentence and its neighbor fit.
+/// An extra mention on the left forces the right context in one test.
+#[derive(Clone)]
+struct ContextProbe {
+    local: [f32; 4],
+    contextual: Result<Vec<f32>, RelationError>,
+    expected: &'static str,
+}
+
+impl turbo_relation::RelationScorer for ContextProbe {
+    fn model_ref(&self) -> Option<turbo_analysis::ModelRef> {
+        None
+    }
+    fn max_labels(&self) -> usize {
+        2
+    }
+    fn max_mentions(&self) -> usize {
+        4
+    }
+    fn confirm_sentence_scores(&self) -> bool {
+        true
+    }
+    fn score(
+        &self,
+        text: &str,
+        mentions: &[turbo_relation::Mention<'_>],
+        pairs: &[(u32, u32)],
+        labels: &[&str],
+        out: &mut Vec<f32>,
+    ) -> Result<(), RelationError> {
+        if text.starts_with("Café.") && text.ends_with("Later.") {
+            return Err(RelationError::OverLimit { limit: "encoder max_sequence", max: 25, got: 32 });
+        }
+        assert_eq!(labels, ["related", "married"]);
+        assert_eq!(pairs, [(0, 1), (1, 0)]);
+        let names: Vec<_> = mentions.iter().map(|m| &text[m.span.start as usize..m.span.end as usize]).collect();
+        assert_eq!(names, ["Ada", "Zoë"]);
+        if text.starts_with('“') && text.ends_with('”') {
+            out.extend(self.local);
+        } else {
+            assert_eq!(text, self.expected);
+            out.extend(self.contextual.clone()?);
+        }
+        Ok(())
+    }
+}
+
+impl ContextProbe {
+    fn run(&self, focus: &str, extra: bool, labels: Vec<RelationLabel>) -> Result<Relations, RelationError> {
+        let text = format!("Café. {focus} Later.");
+        let start = text.find('“').unwrap() as u32;
+        let end = start + focus.len() as u32;
+        let sentences = Sentences { spans: spans(&[(0, start - 1), (start, end), (end + 1, text.len() as u32)]) };
+        let mut ranges = Vec::new();
+        if extra {
+            ranges.push((0, 5, "LOC"));
+        }
+        for name in ["Ada", "Zoë"] {
+            let a = text.find(name).unwrap() as u32;
+            ranges.push((a, a + name.len() as u32, "PERSON"));
+        }
+        let doc = Document::new(text.as_str());
+        let ann = ZeroShotRelationAnnotator::new(ZeroShotRelationConfig::new(labels), Arc::new(self.clone())).unwrap();
+        let (relations, edges) = ann.extract(doc.get::<View>().unwrap(), &entities(&ranges), Some(&sentences))?;
+        assert_eq!(relations.score, edges.score);
+        Ok(relations)
+    }
+}
+
+fn family() -> Vec<RelationLabel> {
+    vec![RelationLabel::new("related"), RelationLabel::new("married")]
+}
+
+#[test]
+fn a_question_requires_support_without_introducing_a_new_relation() {
+    let probe = ContextProbe {
+        local: [0.875, 0.0, 0.0, 0.0],
+        contextual: Ok(vec![0.25, 1.0, 0.0, 0.0]),
+        expected: "Café. “Ada met Zoë?”",
+    };
+    assert!(rows(&probe.run("“Ada met Zoë?”", false, family()).unwrap()).is_empty());
+    // Unrelated context can suppress an explicit assertion. Keep the original score.
+    assert_eq!(rows(&probe.run("“Ada met Zoë.”", false, family()).unwrap()), [row(0, 1, "related", 0.875)]);
+}
+
+#[test]
+fn competing_labels_across_directions_use_the_less_crowded_neighbor() {
+    let probe = ContextProbe {
+        local: [0.75, 0.0, 0.0, 0.625],
+        contextual: Ok(vec![0.0, 0.0, 0.875, 0.25]),
+        expected: "“Ada met Zoë.” Later.",
+    };
+    let mut labels = family();
+    labels[0].symmetric = true;
+    assert_eq!(rows(&probe.run("“Ada met Zoë.”", true, labels).unwrap()), [row(1, 2, "related", 0.75)]);
+    // The reversed contextual prediction cannot confirm a directed label.
+    assert!(rows(&probe.run("“Ada met Zoë.”", true, family()).unwrap()).is_empty());
+    let mut stricter = family();
+    stricter[1].threshold = Some(0.75);
+    let mut restricted = family();
+    restricted[1].domain = Some(vec!["ORG".into()]);
+    for labels in [stricter, restricted] {
+        assert_eq!(rows(&probe.run("“Ada met Zoë.”", true, labels).unwrap()), [row(1, 2, "related", 0.75)]);
+    }
+}
+
+#[test]
+fn only_context_overflow_can_skip_confirmation_and_bad_scores_are_never_hidden() {
+    let mut probe = ContextProbe {
+        local: [0.75, 0.0, 0.0, 0.0],
+        contextual: Err(RelationError::OverLimit { limit: "encoder max_sequence", max: 20, got: 22 }),
+        expected: "Café. “Ada met Zoë?”",
+    };
+    let run = |p: &ContextProbe| p.run("“Ada met Zoë?”", false, family());
+    assert_eq!(rows(&run(&probe).unwrap()), [row(0, 1, "related", 0.75)]);
+    probe.contextual = Err(RelationError::Scorer("device failure".into()));
+    assert!(matches!(run(&probe), Err(RelationError::Scorer(_))));
+    for bad in [vec![0.0], vec![f32::NAN; 4], vec![1.25; 4]] {
+        probe.contextual = Ok(bad);
+        assert!(matches!(run(&probe), Err(RelationError::BadScorerOutput(_))));
+    }
+    probe.local[0] = f32::NAN;
+    probe.contextual = Ok(vec![0.75; 4]);
+    assert!(matches!(run(&probe), Err(RelationError::BadScorerOutput(_))));
+}
