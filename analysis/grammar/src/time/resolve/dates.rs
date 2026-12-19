@@ -410,7 +410,9 @@ pub fn dates(spec: DateSpec, now: DateTime) -> Option<Choice> {
         DateSpec::Quarter { year, quarter } => {
             (1..=4).contains(&quarter).then(|| periods(year, (quarter - 1) * 3 + 1, 3, now))?
         }
-        DateSpec::Half { year, half } => (1..=2).contains(&half).then(|| periods(year, (half - 1) * 6 + 1, 6, now))?,
+        DateSpec::Half { year, half, nearest } => (1..=2)
+            .contains(&half)
+            .then(|| if nearest { nearest_half(half, now) } else { periods(year, (half - 1) * 6 + 1, 6, now) })?,
         DateSpec::Season { year, season } => {
             Some(Choice::one(unresolved(TimexDate::Season { year: year.year(ry), season })))
         }
@@ -565,6 +567,16 @@ fn holiday_weekend(day: Date) -> Option<Dated> {
         timex: DateTimex::Date(TimexDate::Weekend { year, week }),
         span: Some((day.min(sat), end.max(day.plus_days(1)?))),
     })
+}
+
+/// A bare half: this year's while it has not ended, as one concrete
+/// range. Once it has ended the year is open, as it is for a bare
+/// quarter: this year's half is the past reading and next year's the
+/// future one.
+fn nearest_half(half: u8, now: DateTime) -> Option<Choice> {
+    let first_month = (half - 1) * 6 + 1;
+    let ended = (i32::from(now.date().month()) - 1) / 6 > (i32::from(first_month) - 1) / 6;
+    periods(if ended { YearRef::Any } else { YearRef::Rel(0) }, first_month, 6, now)
 }
 
 /// A run of `length` months from `first_month` of a year that may be

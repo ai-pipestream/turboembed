@@ -187,6 +187,11 @@ pub enum DateSpec {
     Half {
         year: YearRef,
         half: u8,
+        /// A bare half names this year's while it has not ended (it
+        /// contains the reference or starts after it); once it has
+        /// ended the year is open, as for a bare quarter. Set only
+        /// where no year is said.
+        nearest: bool,
     },
     Season {
         year: YearRef,
