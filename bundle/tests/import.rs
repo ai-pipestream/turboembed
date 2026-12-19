@@ -23,3 +23,12 @@ mod spm;
 mod tied;
 #[path = "import/tiny.rs"]
 mod tiny;
+
+#[test]
+fn import_help_names_deberta_and_its_tokenizer() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_turbo-bundle")).output().unwrap();
+    let usage = String::from_utf8(output.stderr).unwrap();
+    let import = usage.split("\n  turbo-bundle ").find(|entry| entry.starts_with("import ")).unwrap();
+    assert!(import.contains("DeBERTa-v2"), "{import}");
+    assert!(import.contains("spm.model") && import.contains("tokenizer.json"), "{import}");
+}
