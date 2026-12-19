@@ -237,6 +237,20 @@ pub fn half_fixture(name: &str, s: &Shape, dtype: &'static str) -> Fixture {
     f
 }
 
+/// `fixture` with one linear layer weight past F16's finite maximum (65504),
+/// so F16 conversion overflows and FASTEST takes the F32 path.
+pub fn overflow_fixture(name: &str, s: &Shape) -> Fixture {
+    let mut ws = weights(s);
+    let t = ws
+        .iter_mut()
+        .find(|t| t.name == "encoder.layer.0.intermediate.dense.weight")
+        .expect("layer 0 intermediate weight");
+    t.data[..4].copy_from_slice(&70_000.0_f32.to_le_bytes());
+    let mut f = fixture(name, s);
+    f.weights("weights/model.safetensors", &ws);
+    f
+}
+
 /// What a logging runtime's backends said, as the log callback hands it.
 pub static LOGGED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 

@@ -9,7 +9,7 @@ use super::super::duration::{Duration, MILLI, Unit};
 use super::super::spec::{Clock, DateSpec, Edge, Meridiem, Point, Range, Shown, TimeOfDay, YearRef};
 use super::super::timex::{Timex, TimexDate, TimexPoint, TimexTime, TimexYear};
 use super::dates::{Choice, DateTimex, Dated, dates, plus, relative};
-use super::points::{at, moment, point_timex, shift};
+use super::points::{at, moment, point_timex, shift, whole_seconds};
 use super::{Instant, Moment, Resolution, Resolved, Span, finish};
 
 mod day_windows;
@@ -415,7 +415,7 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
             let mut out = Vec::new();
             for (k, &h) in hours[..n].iter().enumerate() {
                 let st = c.seconds_at(h);
-                let et = i64::from(st).checked_add(length.millis() / 1000)?;
+                let et = i64::from(st).checked_add(whole_seconds(length.millis())?)?;
                 let et = u32::try_from(et).ok()?;
                 let timex = Timex::Range(
                     TimexPoint { date: TimexDate::None, time: clock_timex(h, &c) },

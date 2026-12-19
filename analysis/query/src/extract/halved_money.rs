@@ -7,43 +7,44 @@ use turbo_analysis::{Document, Span};
 use turbo_analysis_layers::{Currency, DecimalRef};
 use turbo_grammar::engine::lexer::{in_address, is_word_char};
 use turbo_grammar::engine::paragraph_break_in;
+use turbo_grammar::{DUTCH, DUTCH_UNITS, ENGLISH_UNITS, Grammar, SPANISH_UNITS};
 use turbo_unicode::category::{GeneralCategory, general_category};
 
 use super::written_amounts::{
-    amount_before, half_after_span, half_link, half_starts_count_at, is_number_word, is_space, is_whole,
+    amount_before, half_after_span, half_link, half_starts_count_at, is_number_word, is_space, is_whole, joins_words,
     unit_before_half, unit_follows_half,
 };
 use crate::lang_model::with_lowercase;
 use crate::model::{FilterKind, MoneyFilter, QueryFilter};
 use crate::one_pass_filters::source_word_spans;
 
-/// A whole integer written in digits, plain (`5`, `120`) or grouped by
-/// thousands (`1,200`, `1.200`, `1,000,000`). Rejects decimals (`3.5`,
-/// `3.0`) and multiplier-suffixed forms (`5M`, `5k`).
+/// A whole integer written in digits, plain (`5`, `120`), grouped by
+/// thousands with one mark (`1,200`, `1.200`, `1\u{202f}200`, `1,000,000`)
+/// or grouped the Indian way with commas (`12,34,567`). Rejects decimals
+/// (`3.5`, `3.0`), mixed marks and multiplier-suffixed forms (`5M`, `5k`).
 fn is_whole_numeral(word: &str) -> bool {
     if is_whole(word) {
         return true;
     }
-    let sep = if word.contains(',') {
-        ','
-    } else if word.contains('.') {
-        '.'
-    } else {
+    let Some(sep) = word.chars().find(|c| !c.is_ascii_digit()) else {
         return false;
     };
-    let mut parts = word.split(sep);
-    let Some(first) = parts.next() else { return false };
-    if first.is_empty() || first.len() > 3 || !is_whole(first) {
+    if !matches!(sep, ',' | '.' | ' ' | '\u{a0}' | '\u{202f}' | '\u{2009}') {
         return false;
     }
-    let mut count = 0usize;
-    for part in parts {
-        if part.len() != 3 || !is_whole(part) {
-            return false;
-        }
-        count += 1;
+    let groups: Vec<&str> = word.split(sep).collect();
+    let Some((last, lead)) = groups.split_last() else {
+        return false;
+    };
+    let Some((first, middle)) = lead.split_first() else {
+        return false;
+    };
+    if last.len() != 3 || groups.iter().any(|g| !is_whole(g)) {
+        return false;
     }
-    count > 0
+    let threes = first.len() <= 3 && middle.iter().all(|g| g.len() == 3);
+    let indian = sep == ',' && first.len() <= 2 && middle.iter().all(|g| g.len() == 2);
+    threes || indian
 }
 
 /// The half after byte offset `after_end`, which may follow a trailing
@@ -180,6 +181,118 @@ fn is_scale_or_mcode(lower: &str) -> bool {
     })
 }
 
+/// The power of ten of a hundred or a scale of the English, Spanish or
+/// Dutch number grammar: 2 for `hundred`, `cien`, `honderd`, 3 for
+/// `thousand`, `mil`, `duizend`. A Dutch number written as one word has
+/// the power of its last part: 2 for `tweehonderd`, 3 for
+/// `honderdduizend`, none for `tweehonderdvijftig`.
+fn scale_power(lower: &str) -> Option<i64> {
+    let power = |word: &str| {
+        [ENGLISH_UNITS.lexicon(), SPANISH_UNITS.lexicon(), DUTCH_UNITS.lexicon()]
+            .into_iter()
+            .find_map(|units| turbo_grammar::scale_power(units, word))
+    };
+    power(lower).or_else(|| {
+        let mut cuts = Vec::new();
+        DUTCH.words().split(lower, &mut cuts);
+        power(lower.get(*cuts.last()? as usize..)?)
+    })
+}
+
+/// Whether word `w` is a hundred or a thousand, below a million: a half
+/// after it may be half of it (`a hundred and a half`, `ciento y medio`),
+/// while after a million it is the million's (`one million and a half`).
+fn hundred(src: &str, toks: &[Span], w: usize) -> bool {
+    with_lowercase(&src[toks[w].range()], scale_power).is_some_and(|p| p < 6)
+}
+
+/// Whether the amount that starts at word `first` goes on before it, so
+/// a candidate from `first` holds only its last part: a numeral or number
+/// word right before it (`1 200 euros`, read from `200`), or a hundred or
+/// a scale before a joining word (`three hundred and 5 dollars`, read
+/// from `5`), a dash gap (`three hundred - 5 dollars`, `hundred-5
+/// dollars`, `hundred--5 dollars`, `hundred - - 5 dollars`) or both
+/// (`hundred and - 5 dollars`), in one paragraph. A negation word right
+/// before `first` opens the amount, which goes on where a signed one does
+/// (`hundred minus 5 dollars`, `hundred and minus 5 dollars`). A count of
+/// its own before a joining word does not go on: `5 and 3 dollars`.
+fn goes_on_before(src: &str, toks: &[Span], first: usize) -> bool {
+    amount_goes_on(src, toks, first, false)
+}
+
+/// [`goes_on_before`] for the amount at word `first`, which a negation
+/// word opens when `signed` is set or `first` is one: then a hundred, a
+/// scale or a number word before it goes on into the count, so the money
+/// from the count after it would drop the sign (`hundred minus 5
+/// dollars`), and a numeral before it is an amount of its own (`5 minus 3
+/// dollars`). Where the grammar reads signed money with its half (`twenty
+/// minus 5 dollars and a half`), its reading holds the sign and stays.
+fn amount_goes_on(src: &str, toks: &[Span], first: usize, signed: bool) -> bool {
+    let word = |k: usize| &src[toks[k].range()];
+    let signed = signed || with_lowercase(word(first), negation);
+    let gap = |a: usize, b: usize| &src[toks[a].end as usize..toks[b].start as usize];
+    let apart = |a: usize, b: usize| {
+        let gap = gap(a, b);
+        !gap.is_empty() && is_space(gap)
+    };
+    let scaled = |k: usize| with_lowercase(word(k), scale_power).is_some();
+    let link = |k: usize| with_lowercase(word(k), |w| matches!(w, "and" | "y" | "en"));
+    let number =
+        |k: usize| with_lowercase(word(k), |w| !matches!(w, "a" | "an" | "een" | "un" | "una") && is_number_word(w));
+    let Some(prev) = first.checked_sub(1) else { return false };
+    // A dash gap after a hundred or a scale refuses like a link word:
+    // `three hundred - 5 dollars and a half`, `hundred-5 dollars and a
+    // half`, `hundred \u{2013} 5`, `hundred--5` and `hundred - - 5` stay
+    // free text, as `three hundred and 5 dollars and a half` does, and so
+    // does a link word and a dash gap (`hundred and - 5`). The gap holds
+    // dashes of any kind, a minus sign among them, glued or spaced, with
+    // no paragraph break, as the grammar walks a run of them.
+    let is_dash = |c: char| general_category(c) == GeneralCategory::Pd || c == '\u{2212}';
+    let g = gap(prev, first);
+    if g.contains(is_dash) {
+        let w = if link(prev) { prev.checked_sub(1).filter(|&p| apart(p, prev)) } else { Some(prev) };
+        return g.split(is_dash).all(joins_words) && w.is_some_and(scaled);
+    }
+    if !apart(prev, first) {
+        return false;
+    }
+    if link(prev) {
+        return prev.checked_sub(1).is_some_and(|p| apart(p, prev) && scaled(p));
+    }
+    if signed {
+        return scaled(prev) || number(prev);
+    }
+    if with_lowercase(word(prev), negation) {
+        return amount_goes_on(src, toks, prev, true);
+    }
+    is_whole_numeral(word(prev)) || number(prev)
+}
+
+/// Whether `lower` is a negation word of the English, Spanish or Dutch
+/// number grammar: `minus`, `negative`, `menos`, `min`.
+fn negation(lower: &str) -> bool {
+    [ENGLISH_UNITS.lexicon(), SPANISH_UNITS.lexicon(), DUTCH_UNITS.lexicon()]
+        .into_iter()
+        .any(|units| turbo_grammar::negation_word(units, lower))
+}
+
+/// Whether `held`, a reading that took in the half after `money`, is that
+/// count and the half, half of one unit at `10^(-unit_shift)` on: it
+/// read the numeral as `money` does (`$1.000 and a half` as 1.5 beside
+/// `$1.000` as 1.000), not as a count of its own (`1.200 euros y medio`
+/// as 1200.5 beside `1.200 euros` as 1.2 with LatinUs set). Sizes past
+/// `u128` are no such reading.
+fn is_count_and_half(money: &MoneyFilter, held: &MoneyFilter, unit_shift: i32) -> bool {
+    let to = money.scale.max(held.scale).max(unit_shift + 1);
+    let at = |coefficient: &str, scale: i32| {
+        let power = 10u128.checked_pow(u32::try_from(to - scale).ok()?)?;
+        coefficient.parse::<u128>().ok()?.checked_mul(power)
+    };
+    let (count, half, held) =
+        (at(&money.coefficient, money.scale), at("5", unit_shift + 1), at(&held.coefficient, held.scale));
+    count.zip(half).and_then(|(count, half)| count.checked_add(half)).is_some_and(|sum| Some(sum) == held)
+}
+
 /// Adds half of one unit at `10^(-unit_shift)` to `money` (which must have
 /// `money.scale <= unit_shift`), keeping `coefficient` canonical (no
 /// leading zero on multi-digit values) and rebuilding `decimal_text`.
@@ -201,8 +314,11 @@ fn add_half_unit(money: &mut MoneyFilter, unit_shift: i32) {
 /// Whether `toks[first..=last]` is a whole count of a single money unit
 /// (no scale word, no `M*` currency code, no preceding fraction, and a
 /// whole numeral or cardinal word right before the unit or at the end).
+/// A hundred is a scale here: the half after `cien euros` may be half of
+/// the hundred, so that count is no whole count either.
 fn is_whole_money_count(src: &str, toks: &[Span], first: usize, last: usize, trailing_symbol: bool) -> bool {
-    if (first..=last).any(|k| with_lowercase(&src[toks[k].range()], is_scale_or_mcode)) {
+    let scaled = |w: &str| is_scale_or_mcode(w) || scale_power(w).is_some();
+    if (first..=last).any(|k| with_lowercase(&src[toks[k].range()], scaled)) {
         return false;
     }
     let after_slash =
@@ -227,11 +343,19 @@ fn is_whole_money_count(src: &str, toks: &[Span], first: usize, last: usize, tra
 /// unit: `5 dollars and a half` is 5.5 dollars, as `5.5 dollars` is, and
 /// `€3 and a half` is 3.5 euros. The candidate takes in the half's words
 /// unless a filter in `existing` reads one of them. The half has one
-/// reading only after a whole count of the unit right before it, so a
-/// candidate with a half after any other amount (`3.5 dollars and a
-/// half`, `5 million dollars and a half`, `$5M and a half`) or after a
-/// rate (`5 dollars per hour and a half`) is refused with every candidate
-/// overlapping it, as is one that ends inside the half (`3 euro en een`).
+/// reading only after a whole count of the unit right before it, in
+/// digits (`1,200` when the money reads twelve hundred) or in words with
+/// no hundred or scale, so a candidate with a half after any other amount
+/// (`3.5 dollars and a half`, `5 million dollars and a half`, `$5M and a
+/// half`, `cien euros y medio`) or after a rate (`5 dollars per hour and
+/// a half`) is refused with every candidate overlapping it, as is one
+/// that ends inside the half (`3 euro en een`) or holds only the end of
+/// its count (`1 200 euros y medio` read from `200`). A half inside the
+/// amount right after a hundred or a thousand (`a hundred and a half
+/// dollars`, `honderd en een half euro`) may be half of the hundred, so
+/// its candidate is refused the same way. A zero with a mark (`0,000`)
+/// takes the half only in a grammar reading, which knows the profile's
+/// marks.
 pub(super) fn read_halved_money(doc: &Document, existing: &[QueryFilter], candidates: &mut Vec<(u8, QueryFilter)>) {
     if candidates.is_empty() {
         return;
@@ -255,6 +379,29 @@ pub(super) fn read_halved_money(doc: &Document, existing: &[QueryFilter], candid
     let opens: Vec<u32> =
         candidates.iter().filter(|(_, f)| matches!(f.kind, FilterKind::Money(_))).map(|(_, f)| f.span.start).collect();
     let mut refused = Vec::new();
+    // A candidate that already holds a half read it by a rule of its own,
+    // with its own reading of the count, unless it read the count as the
+    // refused candidate does ([`is_count_and_half`]).
+    let read: Vec<(Span, Option<MoneyFilter>)> = candidates
+        .iter()
+        .map(|(_, filter)| {
+            let money = match &filter.kind {
+                FilterKind::Money(m) => Some(m.clone()),
+                _ => None,
+            };
+            (filter.span, money)
+        })
+        .collect();
+    // A zero keeps no decimals in its value, so a candidate read from a
+    // zero can say scale 0 where another reading of the same numeral
+    // keeps them: `-0.000 dollars` beside `0.000 dollars` at scale 3.
+    let zero_fractions: Vec<(Span, i32)> = candidates
+        .iter()
+        .filter_map(|(_, filter)| match &filter.kind {
+            FilterKind::Money(m) if m.coefficient == "0" && m.scale > 0 => Some((filter.span, m.scale)),
+            _ => None,
+        })
+        .collect();
     candidates.retain_mut(|(_, filter)| {
         let Some((last, trailing_symbol)) = last_token_of(src, &toks, filter.span) else { return true };
         let first = toks.partition_point(|t| t.end <= filter.span.start);
@@ -271,6 +418,13 @@ pub(super) fn read_halved_money(doc: &Document, existing: &[QueryFilter], candid
             && let Some(u) = unit_before_half(src, &toks, last)
             && u >= first
             && !is_whole_money_count(src, &toks, first, u, false)
+        {
+            refused.push(filter.span);
+            return false;
+        }
+        // A half inside the amount right after a hundred or a thousand
+        // may be half of it: `a hundred and a half dollars`.
+        if (first..=last).any(|k| unit_before_half(src, &toks, k).is_some_and(|w| w >= first && hundred(src, &toks, w)))
         {
             refused.push(filter.span);
             return false;
@@ -297,9 +451,30 @@ pub(super) fn read_halved_money(doc: &Document, existing: &[QueryFilter], candid
         } else {
             with_lowercase(&src[toks[last].range()], minor_unit_shift).unwrap_or(0)
         };
-        let counted = is_whole_money_count(src, &toks, first, last, trailing_symbol);
-        if !counted || money.scale > unit_shift || money.per.is_some() {
-            refused.push(Span::new(filter.span.start, tail.end));
+        let counted =
+            is_whole_money_count(src, &toks, first, last, trailing_symbol) && !goes_on_before(src, &toks, first);
+        let zero_fraction = money.coefficient == "0"
+            && zero_fractions.iter().any(|&(span, scale)| span.overlaps(filter.span) && scale > unit_shift);
+        // A zero with a mark (`0,000`) is a decimal zero or a grouped one
+        // as the profile reads it, which only the grammar knows: unless a
+        // reading that keeps its decimals says so, the half joins it in a
+        // grammar reading only.
+        let zero_mark = money.coefficient == "0"
+            && (first..=last).any(|k| !is_whole(&src[toks[k].range()]) && is_whole_numeral(&src[toks[k].range()]));
+        if !counted || zero_fraction || zero_mark || money.scale > unit_shift || money.per.is_some() {
+            // Where another candidate reads these words with the half and
+            // its own count, this one only gives way: in `1 200 euros y
+            // medio por hora` the candidate from `200` does, and the rate
+            // stays. One that read this count and the half goes with it:
+            // `$1.000 and a half` read as 1.5 beside `$1.000` as 1.000.
+            let whole = Span::new(filter.span.start, tail.end);
+            let own_count = |held: &Option<MoneyFilter>| {
+                zero_mark && !zero_fraction
+                    || !held.as_ref().is_some_and(|held| is_count_and_half(money, held, unit_shift))
+            };
+            if !read.iter().any(|(r, held)| r.contains(whole) && own_count(held)) {
+                refused.push(whole);
+            }
             return false;
         }
         // A zero coefficient loses its sign before we add the half.
@@ -321,5 +496,15 @@ pub(super) fn read_halved_money(doc: &Document, existing: &[QueryFilter], candid
         filter.surface = src[filter.span.range()].to_owned();
         true
     });
-    candidates.retain(|(_, filter)| !refused.iter().any(|r| r.overlaps(filter.span)));
+    // A candidate that holds a refused span and starts before it counted
+    // the unit with a longer count of its own: `1 200 euros y medio` stays
+    // when `200 euros y medio` is refused. One from the same start read
+    // that count, so `$1.000 and a half per hour` goes with `$1.000 and a
+    // half`.
+    let holds = |span: Span, r: Span| span.start < r.start && span.contains(r);
+    // A refused reading across a paragraph break (nl `honderd` and `en 5
+    // euro` joined over one) goes alone: the words after the break keep
+    // their own readings.
+    refused.retain(|r: &Span| !paragraph_break_in(&src[r.range()]));
+    candidates.retain(|(_, filter)| !refused.iter().any(|&r| r.overlaps(filter.span) && !holds(filter.span, r)));
 }

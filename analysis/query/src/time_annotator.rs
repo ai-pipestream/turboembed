@@ -3,6 +3,7 @@
 use turbo_analysis::{Annotator, Error, Ix, Refs, Span, View};
 use turbo_analysis_layers::{DateTime, DocumentDate, Language, Times, Tokens};
 use turbo_grammar::TimeAnnotator;
+use turbo_grammar::engine::lexer::in_address;
 
 use crate::clock_window::{extend_clock_tail, finish_head, is_clock_qualifier_ctx, joined_keeps_negation};
 use crate::lang_model::{
@@ -268,7 +269,7 @@ impl Annotator for QueryTimeAnnotator {
             // Keep a relation attached to a time phrase at the window boundary.
             if lo > 0
                 && reach == Some(i - lo)
-                && !turbo_grammar::engine::lexer::in_address(text, starts[lo - 1] as usize, ends[lo - 1] as usize)
+                && !in_address(text, starts[lo - 1] as usize, ends[lo - 1] as usize)
                 && with_lowercase(token(lo - 1), |w| is_time_modifier(w) && (w != "final" || in_time_context(lo - 1)))
             {
                 lo -= 1;
@@ -280,16 +281,8 @@ impl Annotator for QueryTimeAnnotator {
                 // The connector can land inside the window or just before it.
                 for connector in [lo, lo.saturating_sub(1)] {
                     if connector > 0
-                        && !turbo_grammar::engine::lexer::in_address(
-                            text,
-                            starts[connector] as usize,
-                            ends[connector] as usize,
-                        )
-                        && !turbo_grammar::engine::lexer::in_address(
-                            text,
-                            starts[connector - 1] as usize,
-                            ends[connector - 1] as usize,
-                        )
+                        && !in_address(text, starts[connector] as usize, ends[connector] as usize)
+                        && !in_address(text, starts[connector - 1] as usize, ends[connector - 1] as usize)
                         && with_lowercase(token(connector), |w| match w {
                             "than" => {
                                 with_lowercase(token(connector - 1), |w| matches!(w, "earlier" | "later" | "greater"))

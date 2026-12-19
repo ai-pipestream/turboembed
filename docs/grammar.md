@@ -701,10 +701,14 @@ where they choose a reading:
   12:00, as `next 2 days` starts on 2026-07-15, and `within 1.5 days`
   and `last 1.5 days` run from and up to 2026-07-14 00:00. The TIMEX
   keeps the length as written (`P1.5D`). A length written in hours still
-  moves no day (`36 hours after today` is two mentions, as in
-  Recognizers-Text). A weekday next to a fraction stays its own mention
+  moves no day (`36 hours after today` reads one filter over the whole
+  phrase). A weekday next to a fraction stays its own mention
   (`Sunday 1.5 days after today` is Sunday and 12:00 on 2026-07-15), as
-  it does next to `36 hours`. A strict upper head (`under`, `below`,
+  it does next to `36 hours`. Such a fraction bounds no range of days
+  either: `between Monday and 1.5 days after today` and `entre el lunes
+  y 1,5 días después de hoy` read Monday and 12:00 on 2026-07-15 on
+  their own, where `between Monday and 2 days after today` is the days
+  from 2026-07-13 to 2026-07-16. A strict upper head (`under`, `below`,
   `fewer than`) on such a fraction reads the window `less than` reads
   from now: `in under 1.5 days` and `under 1.5 days from now` run from
   now to 12:00 on 2026-07-15, and `under 1.5 days ago` from 12:00 on
@@ -731,9 +735,16 @@ where they choose a reading:
   days ago and 1.5 days ago` read two filters. After a length the join
   may start a sum instead, so it lists nothing: `in 2 days and 1.5 days
   from now` reads only the first phrase.
-- A length that comes to no whole second reads nothing instead of being
-  cut to whole seconds: `in 1.5 seconds`, `next 0.5 seconds`, `within
-  90.5 seconds` and `less than 1.5 seconds after today` stay free text.
+- Bounds are whole seconds, so a move by a length that comes to no whole
+  number of seconds is refused, never truncated: `1.5 seconds ago`, `in
+  2.5 seconds` and `within 1.5 seconds` read no time. A fraction of a
+  minute or an hour that comes to whole seconds still reads: `1.5 minutes
+  ago` is 23:58:30 when the reference is midnight. The length is checked
+  as a whole, so `1.01 minutes and 1.4 seconds ago` (62 seconds) is
+  23:58:58. In a query, a comparison of a refused length is refused as a
+  whole: `more than 1.5 seconds ago`, `hace menos de 1,5 segundos` and
+  `meer dan 1,5 seconde geleden` read no filter, not even a duration from
+  their first part, and keep the comparison in the free text.
 - The query also leaves fractional lengths with a shared unit in free
   text when the day has no filter of its own. For example, `week` is
   both English and Dutch, so `1,5 week na vandaag` behaves like
@@ -793,39 +804,69 @@ where they choose a reading:
   reads the half as half of its unit, as the decimal (5.5 dollars) does.
   A half after an amount that is no whole count of the unit right before
   it (`3.5 dollars and a half`, `5 million dollars and a half`) or after
-  a rate is refused, and the phrase stays free text. The English,
-  Spanish and Dutch grammars read a count of money and a half themselves
-  (`5 dollars and a half`, `-3 dollars and a half`, `three dollars and a
-  half`, `5 euros y medio`, `3 euro en een half`), where the count is
-  digits, plain or grouped by thousands (`1,200 dollars and a half`,
-  `1.200 euros y medio`), or words below a hundred right before the
-  unit, so a rate after it reads as after its decimal: `5 dollars and a
-  half per hour`, `5 dollars and a half an hour`, `5 euros y medio por
-  hora` and `3 euro en een half per uur` are 5.5 dollars, 5.5 dollars,
-  5.5 euros and 3.5 euros per hour, also with the half on the next line.
-  A half before a percent word is half a percent of its own (`5 dollars
-  and a half percent`), and a half before a scale or dozen word starts a
-  count of its own (`5 dollars and half a dozen eggs`, `5 euros y medio
-  millón`). A half that is another unit's leaves the money as it is: a
-  unit word, a percent of two words (`per cent`, `por ciento`, `por
-  cien` at the end) or a currency or percent sign follows it (`5 dollars
-  and a half liter`, `5 dollars and a half €`, `$5 and a half percent`,
-  `5 euros y medio por ciento`), it starts a count of its own (`$5 and a
-  half dozen eggs`, `$5 and half a liter`), also when the amount took
-  the half in, or a dash and a word follow it in the same paragraph: `5
-  dollars and a half-hour` is 5 dollars and half an hour, and `5 dollars
-  and a half-price` keeps 5 dollars. A dash before a character that
-  starts no word or numeral (`-½`) is no such dash. A sign or a code
-  that opens the next amount is that amount's, spaced or not (`5 dollars
-  and a half $3`, `$5 and a half $ 3`, `3 euro en een half EUR 3`), and
-  a sign that opens none is the half's (`5 dollars and a half %50`).
-  `por cien` before more words is for a hundred of them (`5 euros y
-  medio por cien euros` is 5.5 euros). The grammars read a half before a
-  currency sign with that sign: `50 € and a half £` is 50 euros and half
-  a pound, and `50 € y medio $` is 50 euros and half a dollar. In
-  English, a half before `past` and an hour the clock rules read is the
-  clock's: `5 dollars and a half past six` is 5 dollars and half past
-  six, while `5 dollars and a half past due` keeps 5.5 dollars. In
+  a rate is refused, and the phrase stays free text. A half after a
+  hundred or a scale may be half of it (`ciento y medio` is 150), so
+  money with such a half is refused too, whether the half comes after
+  the unit (`cien euros y medio`, `three hundred dollars and a half`) or
+  inside the number (`a hundred and a half dollars`, `honderd en een
+  half euro`); after a million the half stays the million's (`one
+  million and a half dollars`). A dash of any kind after a hundred, an
+  en or em dash or a minus sign too, or a run of dashes, goes on into
+  the count as `and` does (`three hundred - 5 dollars and a half`,
+  `hundred--5 dollars and a half`, `hundred - - 5 dollars and a half`),
+  and so do `and` and a dash together (`hundred and - 5 dollars and a
+  half`) and a negation word after a hundred (`hundred minus 5 dollars
+  and a half`, `cien y menos 5 euros y medio`, `honderd min 5 euro en
+  een half`): no money takes the half, neither the signed amount nor
+  the count after the sign.
+  A paragraph break ends the count, so the half and a rate after it are
+  the money's again (`hundred and`, a blank line and `5 dollars and a
+  half per hour` is 5.5 dollars per hour), and a sign or a negation word
+  after a number word that is no hundred or scale signs the money
+  (`twenty -5 dollars and a half` is -5.5 dollars). A numeral grouped in
+  threes, or with
+  commas the Indian way, is a whole count as its digits are where the
+  profile reads its mark as grouping: `1,200 dollars and a half` and
+  `1.200 euro en een half` are 1200.5. A zero says the same: `0,000
+  dollars and a half` is 0.5, while `0.000 dollars and a half` and
+  `0,000 euros y medio` in Spanish and Dutch hold a decimal zero and
+  are refused. A currency sign before such a numeral changes nothing:
+  `$1.000 and a half` and `$0.000 and a half` are refused in `en` too,
+  though a number rule reads the numeral and the half as one number. The
+  English, Spanish and Dutch grammars read a count of money and a half
+  themselves (`5 dollars and a half`, `-3 dollars and a half`, `three
+  dollars and a half`, `5 euros y medio`, `3 euro en een half`), where
+  the count is digits, plain or grouped, or words below a hundred right
+  before the unit and not the end of a longer count, so a rate after it
+  reads as after its decimal: `5 dollars and a half per hour`, `5
+  dollars and a half an hour`, `5 euros y medio por hora` and `3 euro en
+  een half per uur` are 5.5 dollars, 5.5 dollars, 5.5 euros and 3.5
+  euros per hour, also with the half on the next line. A count of its
+  own before a joining word is no longer count: `5 and 3 dollars and a
+  half per hour` keeps the rate on 3.5 dollars. A half before a percent
+  word is half a percent of its own (`5 dollars and a half percent`),
+  and a half before a scale or dozen word starts a count of its own (`5
+  dollars and half a dozen eggs`, `5 euros y medio millón`). A half that
+  is another unit's leaves the money as it is: a unit word, a percent of
+  two words (`per cent`, `por ciento`, `por cien` at the end) or a
+  currency or percent sign follows it (`5 dollars and a half liter`, `5
+  dollars and a half €`, `$5 and a half percent`, `5 euros y medio por
+  ciento`), it starts a count of its own (`$5 and a half dozen eggs`,
+  `$5 and half a liter`), also when the amount took the half in, or a
+  dash and a word follow it in the same paragraph: `5 dollars and a
+  half-hour` is 5 dollars and half an hour, and `5 dollars and a
+  half-price` keeps 5 dollars. A dash before a character that starts no
+  word or numeral (`-½`) is no such dash. A sign or a code that opens
+  the next amount is that amount's, spaced or not (`5 dollars and a half
+  $3`, `$5 and a half $ 3`, `3 euro en een half EUR 3`), and a sign that
+  opens none is the half's (`5 dollars and a half %50`). `por cien`
+  before more words is for a hundred of them (`5 euros y medio por cien
+  euros` is 5.5 euros). The grammars read a half before a currency sign
+  in the same paragraph with that sign: `50 € and a half £` is 50 euros
+  and half a pound, and `50 € y medio $` is 50 euros and half a dollar.
+  In English, a half before `past` and an hour the clock rules read is
+  the clock's: `5 dollars and a half past six` is 5 dollars and half
+  past six, while `5 dollars and a half past due` keeps 5.5 dollars. In
   Spanish, a half right before a noun it heads in one paragraph is that
   noun's: `5 euros y medio ambiente` is 5 euros and the environment, and
   `80 euros y media pensión` is 80 euros and half board.

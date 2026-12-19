@@ -9,6 +9,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdlib>
+#include <cuda_fp16.h>
 #include <math_constants.h>
 #include <mutex>
 
@@ -16,10 +17,17 @@ namespace turbo_cuda {
 
 namespace {
 
-constexpr int ROW_BLOCK = 256;
+constexpr int ROW_BLOCK = 128;
 constexpr int ROW_WARPS = ROW_BLOCK / 32;
 /* Threads of a general attention block, a query and head each. */
 constexpr int GENERAL_THREADS = 128;
+
+__device__ __forceinline__ float to_f32(float v) { return v; }
+__device__ __forceinline__ float to_f32(__half v) { return __half2float(v); }
+
+template <typename T> __device__ __forceinline__ T from_f32(float v);
+template <> __device__ __forceinline__ float from_f32<float>(float v) { return v; }
+template <> __device__ __forceinline__ __half from_f32<__half>(float v) { return __float2half_rn(v); }
 
 __device__ __forceinline__ float warp_sum(float v) {
 #pragma unroll
@@ -65,22 +73,33 @@ __device__ void warp_layer_norm(float *row, int n, const float *w, const float *
 
 __global__ void __launch_bounds__(ROW_BLOCK)
     deberta_embed_kernel(const int32_t *rows, const float *word, const float *ln_w, const float *ln_b, float eps,
-                         Packing p, int hidden, float *x) {
+                         Packing p, int hidden, float *x, __half *x16) {
+    extern __shared__ float sm[];
     const Info in = *p.info;
     const int32_t *ids = rows, *mask = rows + (size_t)in.batch * in.seq;
-    const int lane = threadIdx.x & 31;
-    for (int t = blockIdx.x * ROW_WARPS + (threadIdx.x >> 5); t < in.tokens; t += gridDim.x * ROW_WARPS) {
+    const int lane = threadIdx.x & 31, warp = threadIdx.x >> 5;
+    float *buf = sm + (size_t)warp * hidden;
+    for (int t = blockIdx.x * ROW_WARPS + warp; t < in.tokens; t += gridDim.x * ROW_WARPS) {
         const int b = p.tok_row[t], pos = t - p.start[b];
-        const size_t at = (size_t)b * in.seq + pos;
-        float *row = x + (size_t)t * hidden;
+        const size_t at = (size_t)b * in.seq + pos, off = (size_t)t * hidden;
         if (mask[at] == 0) {
-            for (int d = lane; d < hidden; d += 32) row[d] = 0.0f;
+            if (x)
+                for (int d = lane; d < hidden; d += 32) x[off + d] = 0.0f;
+            if (x16)
+                for (int d = lane; d < hidden; d += 32) x16[off + d] = __float2half_rn(0.0f);
             continue;
         }
         const float *w = word + (size_t)ids[at] * hidden;
-        for (int d = lane; d < hidden; d += 32) row[d] = w[d];
+        for (int d = lane; d < hidden; d += 32) buf[d] = w[d];
         __syncwarp();
-        warp_layer_norm(row, hidden, ln_w, ln_b, eps);
+        warp_layer_norm(buf, hidden, ln_w, ln_b, eps);
+        __syncwarp();
+        for (int d = lane; d < hidden; d += 32) {
+            const float v = buf[d];
+            if (x) x[off + d] = v;
+            if (x16) x16[off + d] = __float2half_rn(v);
+        }
+        __syncwarp();
     }
 }
 
@@ -101,13 +120,13 @@ __global__ void __launch_bounds__(256) relative_kernel(const float *x, const flo
     }
 }
 
-__device__ __forceinline__ const float *head_part(const DebertaArgs &a, int which, int head) {
-    return a.qkv + (size_t)(which * a.heads + head) * a.tcap * a.head_dim;
+template <typename T> __device__ __forceinline__ const T *head_part(const DebertaArgs &a, int which, int head) {
+    return static_cast<const T *>(a.qkv) + (size_t)(which * a.heads + head) * a.tcap * a.head_dim;
 }
 
 /* A block per (query, head) of the run, as the Level Zero general kernel:
  * a warp per key, its lanes splitting the head's width. */
-__global__ void __launch_bounds__(GENERAL_THREADS) attention_general_kernel(DebertaArgs a) {
+template <typename T> __global__ void __launch_bounds__(GENERAL_THREADS) attention_general_kernel(DebertaArgs a) {
     extern __shared__ float sm[];
     const Info in = *a.p.info;
     const int hd = a.head_dim, items = in.tokens * a.heads;
@@ -116,11 +135,11 @@ __global__ void __launch_bounds__(GENERAL_THREADS) attention_general_kernel(Debe
     for (int it = blockIdx.x; it < items; it += gridDim.x) {
         const int t = it / a.heads, head = it - t * a.heads;
         const int b = a.p.tok_row[t], s0 = a.p.start[b], len = a.p.len[b], i = t - s0;
-        const float *Q = head_part(a, 0, head), *K = head_part(a, 1, head), *V = head_part(a, 2, head);
+        const T *Q = head_part<T>(a, 0, head), *K = head_part<T>(a, 1, head), *V = head_part<T>(a, 2, head);
         const float *kb = a.p.key_bias + s0;
         const bool live = a.p.key_bias[t] == 0.0f;
         const float *pq = a.pos + head * hd, *pk = a.pos + a.hidden + head * hd;
-        for (int d = tid; d < hd; d += GENERAL_THREADS) qi[d] = Q[(size_t)t * hd + d];
+        for (int d = tid; d < hd; d += GENERAL_THREADS) qi[d] = to_f32(Q[(size_t)t * hd + d]);
         __syncthreads();
         for (int j = warp; j < len; j += warps) {
             if (!live) {
@@ -128,13 +147,14 @@ __global__ void __launch_bounds__(GENERAL_THREADS) attention_general_kernel(Debe
                 continue;
             }
             if (kb[j] != 0.0f) continue;
-            const float *kr = K + (size_t)(s0 + j) * hd;
+            const T *kr = K + (size_t)(s0 + j) * hd;
             const size_t r = (size_t)a.buckets[i - j + a.span] * 3 * a.hidden;
             float c2c = 0.0f, c2p = 0.0f, p2c = 0.0f;
             for (int d = lane; d < hd; d += 32) {
-                c2c = fmaf(qi[d], kr[d], c2c);
+                const float kd = to_f32(kr[d]);
+                c2c = fmaf(qi[d], kd, c2c);
                 c2p = fmaf(qi[d], pk[r + d], c2p);
-                p2c = fmaf(kr[d], pq[r + d], p2c);
+                p2c = fmaf(kd, pq[r + d], p2c);
             }
             c2c = warp_sum(c2c);
             c2p = warp_sum(c2p);
@@ -157,27 +177,27 @@ __global__ void __launch_bounds__(GENERAL_THREADS) attention_general_kernel(Debe
         }
         const float inv = 1.0f / block_reduce<false>(sum, red);
         __syncthreads();
-        float *out = a.ctx + (size_t)t * a.hidden + head * hd;
+        T *out = static_cast<T *>(a.ctx) + (size_t)t * a.hidden + head * hd;
         if (hd <= GENERAL_THREADS) {
             const int groups = GENERAL_THREADS / hd, d = tid % hd, g = tid / hd;
             if (g < groups) {
                 float c = 0.0f;
                 for (int j = g; j < len; j += groups)
-                    if (!live || kb[j] == 0.0f) c = fmaf(score[j] * inv, V[(size_t)(s0 + j) * hd + d], c);
+                    if (!live || kb[j] == 0.0f) c = fmaf(score[j] * inv, to_f32(V[(size_t)(s0 + j) * hd + d]), c);
                 part[g * hd + d] = c;
             }
             __syncthreads();
             if (tid < hd) {
                 float c = 0.0f;
                 for (int gg = 0; gg < groups; gg++) c += part[gg * hd + tid];
-                out[tid] = c;
+                out[tid] = from_f32<T>(c);
             }
         } else {
             for (int d = tid; d < hd; d += GENERAL_THREADS) {
                 float c = 0.0f;
                 for (int j = 0; j < len; j++)
-                    if (!live || kb[j] == 0.0f) c = fmaf(score[j] * inv, V[(size_t)(s0 + j) * hd + d], c);
-                out[d] = c;
+                    if (!live || kb[j] == 0.0f) c = fmaf(score[j] * inv, to_f32(V[(size_t)(s0 + j) * hd + d]), c);
+                out[d] = from_f32<T>(c);
             }
         }
         __syncthreads();
@@ -194,7 +214,8 @@ template <int HD, int QD, int KD> constexpr size_t tiled_smem() {
     return sizeof(float) * (2 * (size_t)KD * HD + 2 * (size_t)(QD + KD - 1) * (HD + 4) + KD);
 }
 
-template <int HD, int QD, int KD> __global__ void __launch_bounds__(QD) attention_tiled_kernel(DebertaArgs a) {
+template <typename T, int HD, int QD, int KD>
+__global__ void __launch_bounds__(QD) attention_tiled_kernel(DebertaArgs a) {
     extern __shared__ __align__(16) float sm[];
     constexpr int PR = HD + 4;
     float *ks = sm, *vs = ks + KD * HD, *pk = vs + KD * HD, *pq = pk + (QD + KD - 1) * PR, *kb = pq + (QD + KD - 1) * PR;
@@ -205,14 +226,14 @@ template <int HD, int QD, int KD> __global__ void __launch_bounds__(QD) attentio
         const int b = it / (a.heads * tiles), head = (it / tiles) % a.heads, i0 = (it % tiles) * QD;
         const int s0 = a.p.start[b], len = a.p.len[b];
         if (i0 >= len) continue;
-        const float *Q = head_part(a, 0, head), *K = head_part(a, 1, head), *V = head_part(a, 2, head);
+        const T *Q = head_part<T>(a, 0, head), *K = head_part<T>(a, 1, head), *V = head_part<T>(a, 2, head);
         const int i = i0 + tid;
         const bool mine = i < len, alive = mine && a.p.key_bias[s0 + i] == 0.0f;
         float q[HD], acc[HD];
-        const float *qr = Q + (size_t)(s0 + (mine ? i : 0)) * HD;
+        const T *qr = Q + (size_t)(s0 + (mine ? i : 0)) * HD;
 #pragma unroll
         for (int d = 0; d < HD; d++) {
-            q[d] = qr[d] * a.scale;
+            q[d] = to_f32(qr[d]) * a.scale;
             acc[d] = 0.0f;
         }
         float m = -CUDART_INF_F, l = 0.0f;
@@ -224,8 +245,8 @@ template <int HD, int QD, int KD> __global__ void __launch_bounds__(QD) attentio
             const int nb = min(QD + KD - 1, a.buckets[max(-a.span, min(a.span, dlo + QD + KD - 2)) + a.span] - blo + 1);
             for (int e = tid; e < n * HD; e += QD) {
                 const int j = e / HD, d = e % HD;
-                ks[e] = K[(size_t)(s0 + j0 + j) * HD + d];
-                vs[e] = V[(size_t)(s0 + j0 + j) * HD + d];
+                ks[e] = to_f32(K[(size_t)(s0 + j0 + j) * HD + d]);
+                vs[e] = to_f32(V[(size_t)(s0 + j0 + j) * HD + d]);
             }
             for (int e = tid; e < nb * HD; e += QD) {
                 const int r = e / HD, d = e % HD;
@@ -269,9 +290,9 @@ template <int HD, int QD, int KD> __global__ void __launch_bounds__(QD) attentio
         }
         if (mine) {
             const float inv = 1.0f / l;
-            float *out = a.ctx + (size_t)(s0 + i) * a.hidden + head * HD;
+            T *out = static_cast<T *>(a.ctx) + (size_t)(s0 + i) * a.hidden + head * HD;
 #pragma unroll
-            for (int d = 0; d < HD; d++) out[d] = acc[d] * inv;
+            for (int d = 0; d < HD; d++) out[d] = from_f32<T>(acc[d] * inv);
         }
     }
 }
@@ -282,15 +303,25 @@ struct Tiled {
     size_t smem;
 };
 
-Tiled tiled_for(int head_dim) {
+template <typename T> Tiled tiled_of(int head_dim) {
     switch (head_dim) {
     case 32:
-        return {reinterpret_cast<const void *>(attention_tiled_kernel<32, 128, 32>), 128, 32, tiled_smem<32, 128, 32>()};
-    case 64: return {reinterpret_cast<const void *>(attention_tiled_kernel<64, 64, 32>), 64, 32, tiled_smem<64, 64, 32>()};
+        return {reinterpret_cast<const void *>(attention_tiled_kernel<T, 32, 128, 32>), 128, 32,
+                tiled_smem<32, 128, 32>()};
+    case 64:
+        return {reinterpret_cast<const void *>(attention_tiled_kernel<T, 64, 64, 32>), 64, 32, tiled_smem<64, 64, 32>()};
     case 128:
-        return {reinterpret_cast<const void *>(attention_tiled_kernel<128, 32, 16>), 32, 16, tiled_smem<128, 32, 16>()};
+        return {reinterpret_cast<const void *>(attention_tiled_kernel<T, 128, 32, 16>), 32, 16,
+                tiled_smem<128, 32, 16>()};
     default: return {nullptr, 0, 0, 0};
     }
+}
+
+Tiled tiled_for(int head_dim, bool half) { return half ? tiled_of<__half>(head_dim) : tiled_of<float>(head_dim); }
+
+const void *general_for(bool half) {
+    return half ? reinterpret_cast<const void *>(attention_general_kernel<__half>)
+                : reinterpret_cast<const void *>(attention_general_kernel<float>);
 }
 
 int capped(long long n, int most) { return (int)(n < 1 ? 1 : n < most ? n : most); }
@@ -309,8 +340,11 @@ uint32_t deberta_bucket(long long d, uint32_t buckets, uint32_t maximum) {
 }
 
 cudaError_t deberta_embed(cudaStream_t s, const int32_t *rows, const float *word, const float *ln_w,
-                          const float *ln_b, float eps, const Packing &p, int hidden, float *x, int grid) {
-    deberta_embed_kernel<<<grid, ROW_BLOCK, 0, s>>>(rows, word, ln_w, ln_b, eps, p, hidden, x);
+                          const float *ln_b, float eps, const Packing &p, int hidden, float *x, uint16_t *x16,
+                          int grid) {
+    const size_t smem = (size_t)ROW_WARPS * hidden * sizeof(float);
+    deberta_embed_kernel<<<grid, ROW_BLOCK, smem, s>>>(rows, word, ln_w, ln_b, eps, p, hidden, x,
+                                                       reinterpret_cast<__half *>(x16));
     return cudaGetLastError();
 }
 
@@ -327,10 +361,10 @@ cudaError_t deberta_relative(cudaStream_t s, const float *x, const float *w, con
     return cudaGetLastError();
 }
 
-size_t deberta_tiled_smem(int head_dim) { return tiled_for(head_dim).smem; }
+size_t deberta_tiled_smem(int head_dim) { return tiled_for(head_dim, false).smem; }
 
 bool deberta_tiled_rows(int head_dim, int seq_cap, const int32_t *buckets, int *reach, int *room) {
-    const Tiled t = tiled_for(head_dim);
+    const Tiled t = tiled_for(head_dim, false);
     if (!t.fn) return false;
     const long long span = seq_cap - 1;
     auto at = [&](long long d) { return (long long)buckets[(d < -span ? -span : d > span ? span : d) + span]; };
@@ -346,10 +380,10 @@ bool deberta_tiled_rows(int head_dim, int seq_cap, const int32_t *buckets, int *
 }
 
 cudaError_t deberta_plan(int head_dim, int batch_cap, int seq_cap, int heads, int sms, size_t smem_optin,
-                         bool general, const int32_t *buckets, DebertaPlan *out) {
+                         bool general, bool half, const int32_t *buckets, DebertaPlan *out) {
     int reach = 0, room = 0;
     const bool has = deberta_tiled_rows(head_dim, seq_cap, buckets, &reach, &room), fits = has && reach <= room;
-    const Tiled t = general || !fits ? Tiled{nullptr, 0, 0, 0} : tiled_for(head_dim);
+    const Tiled t = general || !fits ? Tiled{nullptr, 0, 0, 0} : tiled_for(head_dim, half);
     std::string why;
     if (has && !general && !fits)
         why = "rows of " + std::to_string(seq_cap) + " tokens reach " + std::to_string(reach) +
@@ -368,19 +402,20 @@ cudaError_t deberta_plan(int head_dim, int batch_cap, int seq_cap, int heads, in
     }
     const size_t smem = sizeof(float) * ((size_t)head_dim + seq_cap + GENERAL_THREADS + 32);
     if (smem > smem_optin) return cudaErrorInvalidValue;
-    const void *fn = reinterpret_cast<const void *>(attention_general_kernel);
+    const void *fn = general_for(half);
     // The attribute is the kernel's, for every session: never below the
     // most a session has asked for, so a smaller session made after a
     // larger one leaves the larger one's launches valid. The raise and the
     // set are one step under the lock, so two sessions made at once cannot
     // leave the smaller value set last.
     static std::mutex lock;
-    static size_t most = 0;
+    static size_t most[2] = {0, 0};
     cudaError_t e;
     {
         std::lock_guard<std::mutex> held(lock);
-        most = smem > most ? smem : most;
-        e = cudaFuncSetAttribute(fn, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)most);
+        size_t &m = most[half ? 1 : 0];
+        m = smem > m ? smem : m;
+        e = cudaFuncSetAttribute(fn, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)m);
     }
     int per = 0;
     if (e == cudaSuccess) e = cudaOccupancyMaxActiveBlocksPerMultiprocessor(&per, fn, GENERAL_THREADS, smem);
@@ -390,9 +425,9 @@ cudaError_t deberta_plan(int head_dim, int batch_cap, int seq_cap, int heads, in
     return cudaSuccess;
 }
 
-cudaError_t deberta_attention(cudaStream_t s, const DebertaArgs &a, const DebertaPlan &plan) {
+cudaError_t deberta_attention(cudaStream_t s, const DebertaArgs &a, const DebertaPlan &plan, bool half) {
     void *args[] = {const_cast<DebertaArgs *>(&a)};
-    const void *fn = plan.tiled ? tiled_for(a.head_dim).fn : reinterpret_cast<const void *>(attention_general_kernel);
+    const void *fn = plan.tiled ? tiled_for(a.head_dim, half).fn : general_for(half);
     return cudaLaunchKernel(fn, dim3(plan.grid), dim3(plan.threads), args, plan.smem, s);
 }
 

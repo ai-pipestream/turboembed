@@ -235,3 +235,41 @@ fn money_and_a_half_leaves_a_half_past_an_hour() {
         check(text, &["5 dollars and a half = 5.5 Dollar"]);
     }
 }
+
+#[test]
+fn money_and_a_half_reads_no_end_of_a_count_after_a_minus_sign() {
+    // A minus sign after a hundred goes on into the count, as a dash does,
+    // so no reading takes the half; a minus sign alone signs the money.
+    for text in ["hundred \u{2212} 5 dollars and a half", "hundred \u{2212}5 dollars and a half"] {
+        let got = found(text);
+        assert!(got.iter().all(|m| !m.contains(".5")), "{text}: {got:?}");
+    }
+    check("\u{2212} 5 dollars and a half", &["\u{2212} 5 dollars and a half = -5.5 Dollar"]);
+}
+
+#[test]
+fn money_and_a_half_after_a_count_in_another_paragraph_or_before_a_sign() {
+    // A count before a paragraph break does not go on into the money, so
+    // the half is the money's; a single line break does not end it.
+    for (text, read) in [
+        ("hundred and\n\n5 dollars and a half", "5 dollars and a half = 5.5 Dollar"),
+        ("hundred - -\n\n5 dollars and a half", "5 dollars and a half = 5.5 Dollar"),
+        ("twenty\n\n5 dollars and a half", "5 dollars and a half = 5.5 Dollar"),
+        ("1\n\n200 dollars and a half", "200 dollars and a half = 200.5 Dollar"),
+    ] {
+        check(text, &[read]);
+    }
+    for text in
+        ["hundred and\n5 dollars and a half", "twenty\n5 dollars and a half", "hundred - - 5 dollars and a half"]
+    {
+        let got = found(text);
+        assert!(got.iter().all(|m| !m.contains(".5")), "{text}: {got:?}");
+    }
+    // A sign or negation word after a number word that is no hundred or
+    // scale signs the money; after a hundred it goes on into the count.
+    check("twenty -5 dollars and a half", &["-5 dollars and a half = -5.5 Dollar"]);
+    check("twenty \u{2212}5 dollars and a half", &["\u{2212}5 dollars and a half = -5.5 Dollar"]);
+    check("twenty minus 5 dollars and a half", &["minus 5 dollars and a half = -5.5 Dollar"]);
+    let got = found("hundred -5 dollars and a half");
+    assert!(got.iter().all(|m| !m.contains(".5")), "{got:?}");
+}

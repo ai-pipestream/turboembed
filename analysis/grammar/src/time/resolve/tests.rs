@@ -450,3 +450,27 @@ fn a_fraction_of_days_counts_from_midnight_of_the_day() {
     assert!(resolve(&TimeValue::range(Range::Next { length: months, align: TimeGrain::Month }), n).is_none());
     assert!(resolve(&TimeValue::range(Range::Within { length: months }), n).is_none());
 }
+
+#[test]
+fn a_shift_to_no_whole_second_is_refused() {
+    let n = now("2016-11-07T00:00:00");
+    let from_now = |length| TimeValue::Point {
+        point: Point { time: TimeOfDay::Now, shift: length, ..Point::default() },
+        modifier: Modifier::NONE,
+        clip: false,
+    };
+    assert!(resolve(&from_now(Duration::of(Unit::Second, -1500)), n).is_none());
+    assert!(resolve(&from_now(Duration::of(Unit::Minute, 1001)), n).is_none());
+    assert!(resolve(&TimeValue::range(Range::Within { length: Duration::of(Unit::Second, 1500) }), n).is_none());
+    // A fraction of a minute that comes to whole seconds still moves exactly.
+    assert_eq!(
+        show(&resolve(&from_now(Duration::of(Unit::Minute, -1500)), n).unwrap()),
+        ["2016-11-06T23:58:30 2016-11-06 23:58:30"]
+    );
+    // The clock parts are summed before the check: 1.01 minutes and 1.4
+    // seconds is 62 seconds, though neither part is whole on its own.
+    let minutes = Duration::of(Unit::Minute, -1010);
+    let whole = minutes.plus(&Duration::of(Unit::Second, -1400)).unwrap();
+    assert_eq!(show(&resolve(&from_now(whole), n).unwrap()), ["2016-11-06T23:58:58 2016-11-06 23:58:58"]);
+    assert!(resolve(&from_now(minutes.plus(&Duration::of(Unit::Second, -1500)).unwrap()), n).is_none());
+}

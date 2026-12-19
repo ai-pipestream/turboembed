@@ -970,10 +970,11 @@ void release_model(Model *m) {
 
 const char *dtype_name(uint32_t d) { return d == TURBO_DTYPE_F32 ? "F32" : d == TURBO_DTYPE_F16 ? "F16" : "BF16"; }
 
-/* Whether tensor i is a linear layer's weight, which a GEMM reads. */
-bool gemm_weight(size_t i) {
-    if (i < TURBO_BERT_EMBEDDING_TENSORS) return false;
-    switch ((i - TURBO_BERT_EMBEDDING_TENSORS) % TURBO_BERT_LAYER_TENSORS) {
+/* Whether tensor i (with layer tensors starting at base) is a linear
+ * layer's weight, which a GEMM reads. */
+bool gemm_weight(size_t i, size_t base) {
+    if (i < base) return false;
+    switch ((i - base) % TURBO_BERT_LAYER_TENSORS) {
     case TURBO_BERT_Q_WEIGHT:
     case TURBO_BERT_K_WEIGHT:
     case TURBO_BERT_V_WEIGHT:
@@ -984,7 +985,7 @@ bool gemm_weight(size_t i) {
     }
 }
 
-bool every_tensor(size_t) { return true; }
+bool every_tensor(size_t, size_t) { return true; }
 
 /* Where each tensor keep() takes starts in one allocation of elem-byte
  * values, into at (by tensor index; 0 for the others), and the
@@ -993,7 +994,7 @@ bool every_tensor(size_t) { return true; }
  * their biases, so one GEMM of [3 * hidden, hidden] makes the three
  * projections and their biases are one [3 * hidden] vector. Every copy
  * of the weights is laid out so. */
-size_t lay_out(const std::vector<uint64_t> &counts, size_t elem, bool (*keep)(size_t), std::vector<size_t> &at,
+size_t lay_out(const std::vector<uint64_t> &counts, size_t elem, bool (*keep)(size_t, size_t), std::vector<size_t> &at,
                size_t base = TURBO_BERT_EMBEDDING_TENSORS) {
     static const int order[TURBO_BERT_LAYER_TENSORS] = {
         TURBO_BERT_Q_WEIGHT,        TURBO_BERT_K_WEIGHT,       TURBO_BERT_V_WEIGHT,       TURBO_BERT_Q_BIAS,
@@ -1004,7 +1005,7 @@ size_t lay_out(const std::vector<uint64_t> &counts, size_t elem, bool (*keep)(si
     at.assign(counts.size(), 0);
     size_t total = 0;
     auto place = [&](size_t i, bool next_follows) {
-        if (!keep(i)) return;
+        if (!keep(i, base)) return;
         at[i] = total;
         total += counts[i] * elem;
         if (!next_follows) total = round_up(total, DEVICE_ALIGN);
@@ -1224,17 +1225,17 @@ int32_t f16_weights(Model *m, turbo_error *err) {
     std::lock_guard<std::mutex> g(m->narrow_lock);
     if (m->narrow_tried) return TURBO_OK;
     Context *c = m->ctx;
-    const size_t n = m->counts.size();
+    const size_t n = m->counts.size(), lbase = layer_base(m->desc);
     if (m->desc.dtype == TURBO_DTYPE_F16) {
         const char *base = static_cast<const char *>(m->stored);
         m->f16.assign(n, nullptr);
         for (size_t i = 0; i < n; i++)
-            if (gemm_weight(i)) m->f16[i] = reinterpret_cast<const uint16_t *>(base + m->offsets[i]);
+            if (gemm_weight(i, lbase)) m->f16[i] = reinterpret_cast<const uint16_t *>(base + m->offsets[i]);
         m->narrow_tried = true;
         return TURBO_OK;
     }
     std::vector<size_t> at;
-    size_t total = lay_out(m->counts, 2, gemm_weight, at);
+    size_t total = lay_out(m->counts, 2, gemm_weight, at, lbase);
     const size_t flag_at = total;
     total += DEVICE_ALIGN;
     ON_DEVICE(c->ordinal);
@@ -1247,7 +1248,7 @@ int32_t f16_weights(Model *m, turbo_error *err) {
         int32_t *flag = reinterpret_cast<int32_t *>(dst + flag_at);
         TRY_CUDA(cudaMemsetAsync(flag, 0, sizeof *flag, c->stream), "narrowing the weights to F16");
         for (size_t i = 0; i < n; i++)
-            if (gemm_weight(i))
+            if (gemm_weight(i, lbase))
                 TRY_CUDA(narrow_f16(c->stream, m->f32[i], m->counts[i], reinterpret_cast<uint16_t *>(dst + at[i]),
                                     flag),
                          "narrowing the weights to F16");
@@ -1275,7 +1276,7 @@ int32_t f16_weights(Model *m, turbo_error *err) {
     m->narrowed = narrow;
     m->f16.assign(n, nullptr);
     for (size_t i = 0; i < n; i++)
-        if (gemm_weight(i)) m->f16[i] = reinterpret_cast<const uint16_t *>(dst + at[i]);
+        if (gemm_weight(i, lbase)) m->f16[i] = reinterpret_cast<const uint16_t *>(dst + at[i]);
     return TURBO_OK;
 }
 
@@ -1618,14 +1619,17 @@ bool column_pool_named(bool *forced) {
 }
 
 /* TURBO_CUDA_GELU: an F16 output's GELU, a GeluKind: erf gives erff, poly
- * the fit; unset or tanh, the default's tanh form on the hardware tanh. */
-int gelu_named() {
+ * the fit, tanh the hardware tanh form; unset gives erff for DeBERTa-v2
+ * (whose extraction heads compound GELU differences across 12 to 24 layers)
+ * and the hardware tanh form for BERT. */
+int gelu_named(bool deberta = false) {
     const int o = overridden(gelu_override);
     if (o >= 0) return o;
     const char *v = getenv("TURBO_CUDA_GELU");
     if (v && !strcasecmp(v, "erf")) return GELU_ERF;
     if (v && !strcasecmp(v, "poly")) return GELU_POLY;
-    return GELU_TANH;
+    if (v && !strcasecmp(v, "tanh")) return GELU_TANH;
+    return deberta ? GELU_ERF : GELU_TANH;
 }
 
 /* TURBO_CUDA_RESIDUAL=f32 keeps FASTEST's F32 residual stream, the earlier
@@ -1731,7 +1735,7 @@ const char *precision_name(uint32_t p) {
 /* Whether a session of the shape takes the tensor cores' attention. */
 bool mma_attention(const Shape &base) {
     const int d = base.hidden / base.heads;
-    return base.half && base.tensor_cores && (d == 32 || d == 64);
+    return !base.deberta && base.half && base.tensor_cores && (d == 32 || d == 64);
 }
 
 /* The most keys a row of a session may have for the tensor cores'
@@ -2132,7 +2136,8 @@ int32_t encode(Session &s, int bin, bool taps, turbo_error *err) {
     const bool stream16 = sh.residual16 && !plan.fused_ln;
     if (s.buckets)
         TRY_CUDA(deberta_embed(st, s.rows, w[TURBO_DEBERTA_WORD_EMBEDDINGS], w[TURBO_DEBERTA_EMBEDDINGS_LN_WEIGHT],
-                               w[TURBO_DEBERTA_EMBEDDINGS_LN_BIAS], eps, s.pk, h, s.x, plan.rows_grid),
+                               w[TURBO_DEBERTA_EMBEDDINGS_LN_BIAS], eps, s.pk, h, stream16 ? nullptr : s.x, s.x16,
+                               plan.rows_grid),
                  "the embedding lookup");
     else
         TRY_CUDA(embed_layer_norm(st, s.rows, w[WORD], w[POSITION], w[TOKEN_TYPE], w[EMB_LN_W], w[EMB_LN_B], eps, s.pk,
@@ -2191,10 +2196,12 @@ int32_t encode(Session &s, int bin, bool taps, turbo_error *err) {
             TRY_CUDA(gemm_as(GEMM_QKV, EPI_QKV, g), "the query, key and value projections");
         }
         if (s.buckets) {
-            const DebertaArgs da{static_cast<const float *>(s.qkv), static_cast<float *>(s.att), s.pk, heads, hd, h,
-                                 tcap, (int)s.max_batch, (int)s.max_seq, mo.relative_rows[l], s.buckets,
-                                 (int)s.max_seq - 1, (float)(1.0 / std::sqrt(3.0 * hd))};
-            TRY_CUDA(deberta_attention(st, da, s.deberta), "attention");
+            const DebertaArgs da{s.qkv,      s.att,         s.pk,
+                                 heads,      hd,            h,
+                                 tcap,       (int)s.max_batch, (int)s.max_seq,
+                                 mo.relative_rows[l], s.buckets, (int)s.max_seq - 1,
+                                 (float)(1.0 / std::sqrt(3.0 * hd))};
+            TRY_CUDA(deberta_attention(st, da, s.deberta, half), "attention");
         } else {
             TRY_CUDA(attention(st, aa, sh, plan), "attention");
         }
@@ -2975,9 +2982,8 @@ int32_t open_session(void *model, uint32_t task, uint32_t max_batch, uint32_t ma
         if (precision == TURBO_PRECISION_MODEL && d.dtype != TURBO_DTYPE_F32)
             return refuse_field(err, TURBO_E_UNSUPPORTED_OPTION, 3,
                                 "precision: MODEL computes in the weights' %s, and the cuda backend computes MODEL "
-                                "in F32 only. Use EXACT for F32. FASTEST computes in F16, uses the F32 path when a GEMM "
-                                "weight overflows during F16 conversion (TF32 GEMMs can still be enabled), "
-                                "and is unavailable for DeBERTa-v2",
+                                "in F32 only. Use EXACT for F32. FASTEST computes in F16, and uses the F32 path when a "
+                                "GEMM weight overflows during F16 conversion (TF32 GEMMs can still be enabled)",
                                 dtype_name(d.dtype));
         if ((uint64_t)max_seq + d.position_offset > d.max_positions)
             return refuse_field(err, TURBO_E_UNSUPPORTED_OPTION, 2,
@@ -2994,17 +3000,6 @@ int32_t open_session(void *model, uint32_t task, uint32_t max_batch, uint32_t ma
             return refuse_field(err, TURBO_E_UNSUPPORTED_OPTION, 1, "%u rows of %u tokens is more than one GEMM takes",
                                 max_batch, max_seq);
         const bool deberta = is_deberta(d);
-        // FASTEST's refusal names the precisions that run the model:
-        // EXACT, and MODEL for F32 weights when the session does not select TF32.
-        if (deberta && precision == TURBO_PRECISION_FASTEST && d.dtype != TURBO_DTYPE_F32)
-            return refuse_field(err, TURBO_E_UNSUPPORTED_OPTION, 3,
-                                "precision: FASTEST on FAMILY_DEBERTA_V2: the cuda backend runs a DeBERTa-v2 encoder "
-                                "in F32 alone; ask for EXACT, as MODEL refuses weights stored in %s",
-                                dtype_name(d.dtype));
-        if (deberta && precision == TURBO_PRECISION_FASTEST)
-            return refuse_field(err, TURBO_E_UNSUPPORTED_OPTION, 3,
-                                "precision: FASTEST on FAMILY_DEBERTA_V2: the cuda backend runs a DeBERTa-v2 encoder "
-                                "in F32 alone; ask for EXACT, or MODEL when TF32 is disabled");
         TRY(f32_weights(m, err));
         if (deberta) TRY(relative_rows(m, err));
         bool half = false;
@@ -3038,8 +3033,9 @@ int32_t open_session(void *model, uint32_t task, uint32_t max_batch, uint32_t ma
         base.heads = (int)d.heads;
         base.inter = (int)d.intermediate;
         base.half = half;
-        base.gelu = half ? gelu_named() : GELU_ERF;
-        base.residual16 = half && residual16_named();
+        base.deberta = deberta;
+        base.gelu = half ? gelu_named(deberta) : GELU_ERF;
+        base.residual16 = half && !deberta && residual16_named();
         // The rotary families: the QKV GEMM rotates, the MLP is gated.
         const bool rotary = m->rotary;
         const bool modern = d.family == TURBO_FAMILY_MODERNBERT;
@@ -3054,7 +3050,7 @@ int32_t open_session(void *model, uint32_t task, uint32_t max_batch, uint32_t ma
         // TURBO_CUDA_TF32=1 asks, but at EXACT, F32 FMAs throughout
         // (forced_from_environment).
         base.tensor_cores = major >= 8;
-        base.product16 = half && base.tensor_cores && product16_named();
+        base.product16 = half && !deberta && base.tensor_cores && product16_named();
         base.sms = sms;
         base.smem_optin = (size_t)optin;
         const uint32_t mode = tuning ? tuning->mode : (uint32_t)TURBO_AUTOTUNE_OFF;
@@ -3065,7 +3061,7 @@ int32_t open_session(void *model, uint32_t task, uint32_t max_batch, uint32_t ma
         if (deberta && tf32)
             return refuse_field(err, TURBO_E_UNSUPPORTED_OPTION, 3,
                                 "precision %s: TF32 on FAMILY_DEBERTA_V2: the cuda backend runs a DeBERTa-v2 encoder "
-                                "in F32 FMAs alone",
+                                "in F32 FMAs at MODEL, or F16 at FASTEST",
                                 precision_name(precision));
         char why[TURBO_ERROR_MESSAGE_LEN];
         uint32_t absent = 0;
@@ -3309,7 +3305,7 @@ int32_t open_session(void *model, uint32_t task, uint32_t max_batch, uint32_t ma
             };
             if (deberta)
                 TRY_CUDA(deberta_plan((int)(d.hidden / d.heads), (int)max_batch, (int)max_seq, (int)d.heads, sms,
-                                      (size_t)optin, overridden(deberta_general_override) == 1, table.data(),
+                                      (size_t)optin, overridden(deberta_general_override) == 1, half, table.data(),
                                       &s->deberta),
                          "planning DeBERTa-v2 attention");
             if (deberta) {

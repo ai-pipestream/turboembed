@@ -823,11 +823,16 @@ GPU tests run on a Windows machine with an NVIDIA card.
 
 ### DeBERTa-v2
 
-A `FAMILY_DEBERTA_V2` model runs in F32. MODEL requires weights stored in F32.
-EXACT accepts F32, F16, and BF16 weights and computes in F32.
-FASTEST returns `TURBO_E_UNSUPPORTED_OPTION` on field 3.
-MODEL also returns this error when `TURBO_CUDA_TF32=1` selects TF32
-on a device with compute capability 8.0 or newer.
+A `FAMILY_DEBERTA_V2` model runs in F32 at MODEL and EXACT, and in F16 at
+FASTEST. MODEL requires weights stored in F32; EXACT accepts F32, F16, and BF16
+weights and computes in F32. MODEL returns `TURBO_E_UNSUPPORTED_OPTION` on
+field 3 when `TURBO_CUDA_TF32=1` selects TF32 on a device with compute
+capability 8.0 or newer. At FASTEST the QKV, attention-output, FFN-input, and
+FFN-output GEMMs run in F16 on tensor cores with F32 accumulation, exact `erff`
+GELU in F32, F32 residual stream and LayerNorms, F32 relative-position
+LayerNorm and projections, and F32 disentangled attention (`compute_dtype`
+`TURBO_DTYPE_F16`); if any finite linear weight overflows F16 (`> 65504`), the
+backend logs a warning and computes the session in F32 (`TURBO_DTYPE_F32`).
 Head
 widths go up to 128. The model loads as a BERT does, its layers after the
 six `TURBO_DEBERTA_*` tensors. The first session makes the relative
@@ -851,6 +856,9 @@ in the session's graph.
 bundle at MODEL, within 1e-4 of every value, on the kernel a session
 picks and on the general kernel forced (`use_general_attention`, with
 `internals`), over the shapes and cases of `core/tests/levelzero_deberta.rs`.
+`core/tests/cuda_deberta_fastest.rs` holds FASTEST to the CPU across head
+widths 32, 64, and 128, tiled and general attention, F32/F16/BF16 stored
+weights, token ranges, and F16 linear-weight overflow fallback.
 
 On the RTX 4080 SUPER (2026-10-26, `TURBO_SPEED_RUNS=7`, the
 GLiNER-small-sized model at MODEL, the CPU, an AMD Ryzen 9 9950X3D on all

@@ -67,6 +67,7 @@ pub(crate) fn extract_query_analysis(doc: &Document) -> Result<QueryAnalysis, Er
     let entity_filters = extract_entities(doc, &filters);
     filters.extend(entity_filters);
     business_ranges::remove_rejected_suffixes(doc, &mut filters);
+    crate::refused_comparison::drop_refused_moves(doc, &mut filters);
 
     filters.sort_by_key(|f| (f.span.start, f.span.end));
 

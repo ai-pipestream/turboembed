@@ -160,7 +160,9 @@ fn a_head_with_no_bound_for_the_move_keeps_its_length() {
 
 /// A fraction of a month has no exact span, so it moves no instant and
 /// its amount is no clock: `1.25` in `1.25 months after now` is not
-/// 01:25. The phrase stays free text, as before a move from `now`.
+/// 01:25. The phrase stays free text, as before a move from `now`, and a
+/// comparison head before the refused length stays with it, though its
+/// words are stopwords.
 #[test]
 fn a_length_with_no_exact_span_moves_no_instant() {
     check(
@@ -168,14 +170,14 @@ fn a_length_with_no_exact_span_moves_no_instant() {
         &[
             ("1.25 months after now", vec![], "1.25 months after now"),
             ("at least 1.25 months after now", vec![], "at least 1.25 months after now"),
-            ("over 1.25 months after now", vec![], "1.25 months after now"),
+            ("over 1.25 months after now", vec![], "over 1.25 months after now"),
         ],
     );
     check(
         "en",
         &[
-            ("at least 1.25 months after now", vec![], "least 1.25 months now"),
-            ("over 1.25 months after now", vec![], "1.25 months now"),
+            ("at least 1.25 months after now", vec![], "at least 1.25 months now"),
+            ("over 1.25 months after now", vec![], "over 1.25 months now"),
         ],
     );
 }

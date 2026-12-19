@@ -37,20 +37,30 @@ pub(super) fn at(d: Date, seconds: u32) -> Option<DateTime> {
     DateTime::midnight(d).plus_seconds(i64::from(seconds))
 }
 
-/// `t` moved by `length`, calendar units first.
+/// `t` moved by `length`, calendar units first. Bounds are whole
+/// seconds, so a clock length that comes to no whole number of seconds
+/// (`1.5 seconds`) is refused rather than truncated. The clock parts are
+/// summed before that check: `1.01 minutes and 1.4 seconds` is 62
+/// seconds, though neither part is whole on its own.
 pub(super) fn shift(t: DateTime, length: &Duration) -> Option<DateTime> {
     let mut out = t;
+    let mut clock_millis = 0i64;
     for &(unit, milli) in length.parts() {
         // A clock move can include a fractional day. Its fraction has
         // an exact length in seconds, unlike a fraction of a month.
-        out = if unit.is_clock() || (unit == Unit::Day && milli % MILLI != 0) {
-            out.plus_seconds(unit.seconds().checked_mul(i64::from(milli))? / 1000)?
+        if unit.is_clock() || (unit == Unit::Day && milli % MILLI != 0) {
+            clock_millis = clock_millis.checked_add(unit.seconds().checked_mul(i64::from(milli))?)?;
         } else {
             let d = plus(out.date(), &Duration::of(unit, milli))?;
-            DateTime::at(d, out.second_of_day())?
-        };
+            out = DateTime::at(d, out.second_of_day())?;
+        }
     }
-    Some(out)
+    out.plus_seconds(whole_seconds(clock_millis)?)
+}
+
+/// `millis` in whole seconds, or `None` when it holds a fraction of one.
+pub(super) fn whole_seconds(millis: i64) -> Option<i64> {
+    (millis % 1000 == 0).then_some(millis / 1000)
 }
 
 /// A reading whose end, if any, is a plain end.
