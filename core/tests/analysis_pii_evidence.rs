@@ -1,6 +1,9 @@
 //! C ABI tests for PII evidence facts, detector identity, scores and
 //! detail-gated candidates (`#1941`).
 
+mod c_link;
+
+use c_link::link_turbo;
 use std::ffi::c_char;
 use std::path::PathBuf;
 use std::process::Command;
@@ -348,16 +351,16 @@ fn c_program_reads_evidence_detector_score_and_candidates_from_header() {
     let include_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().unwrap().join("include");
     std::fs::write(&c_src, C_PROGRAM).unwrap();
 
-    let cc_status = Command::new("cc")
-        .args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-o"])
-        .arg(&bin_path)
-        .arg(&c_src)
-        .arg(format!("-I{}", include_dir.display()))
-        .arg(format!("-L{}", lib_dir.display()))
-        .arg("-lturbo")
-        .arg(format!("-Wl,-rpath,{}", lib_dir.display()))
-        .status()
-        .expect("failed to invoke cc");
+    let cc_status = link_turbo(
+        Command::new("cc")
+            .args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-o"])
+            .arg(&bin_path)
+            .arg(&c_src)
+            .arg(format!("-I{}", include_dir.display())),
+        lib_dir,
+    )
+    .status()
+    .expect("failed to invoke cc");
     assert!(cc_status.success(), "C compilation failed");
     let run_status = Command::new(&bin_path).arg(&graph_path).status().expect("failed to run C binary");
     let _ = std::fs::remove_dir_all(&tmp);
