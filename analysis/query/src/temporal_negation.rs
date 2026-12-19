@@ -48,6 +48,7 @@ pub(crate) fn negate_temporal(
         Some(sp)
             if one_sided
                 && !turbo_grammar::engine::lexer::in_address(src, sp.start as usize, sp.end as usize)
+                && (t.kind != TimeKind::Duration || !src[sp.range()].eq_ignore_ascii_case("niet"))
                 && joins_temporal_negation(
                     &src[sp.range()],
                     &src[sp.end as usize..span.start as usize],

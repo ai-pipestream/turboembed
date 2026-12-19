@@ -301,15 +301,32 @@ pub(in crate::lang) fn b_no_less_after(v: &[Value], c: &Ctx<'_>) -> Option<Value
 }
 
 /// `no less than 3 days before christmas` includes the moved day or earlier.
-pub(in crate::lang) fn b_no_less_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+fn no_less_before(v: &[Value], c: &Ctx<'_>, clock: bool) -> Option<Value> {
+    let TimeValue::Point { point, .. } = tval(c, v.last()?)? else { return None };
+    if !point.shift.is_zero() {
+        return None;
+    }
     let less = past_cue_hyphen(c, c.start)?;
     crate::time::comparison::horizontal_gaps(&Ctx { end: less + 1, ..*c }, c.start).then_some(())?;
     past_cue_hyphen(c, less)?;
     let point = match day_move(c, v, false) {
         Some((.., moved)) => moved,
-        None => point_move(c, v, false)?.2,
+        None if clock => point_move(c, v, false)?.2,
+        None => return None,
     };
     emit(c, TimeValue::Point { point, modifier: Modifier::relation(Relation::Until), clip: false })
+}
+
+pub(in crate::lang) fn b_no_less_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    no_less_before(v, c, true)
+}
+
+/// Dutch `niet minder dan` before a clock leaves the head with the length.
+pub(in crate::lang) fn b_no_less_before_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if c.after().is_some_and(|i| c.lexeme(i).kind != Kind::Punct) {
+        return None;
+    }
+    no_less_before(v, c, false)
 }
 
 /// `more than 2 weeks before today`: before the shifted day; `less than

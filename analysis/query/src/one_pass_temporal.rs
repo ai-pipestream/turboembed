@@ -128,7 +128,7 @@ fn after_negation_cue(src: &str, span: Span) -> u32 {
     let text = &src[span.range()];
     let cue_len = text.find(|c: char| !c.is_alphabetic()).unwrap_or(text.len());
     let (cue, rest) = text.split_at(cue_len);
-    if !is_negation_cue(cue) {
+    if !is_bounded_negation_cue(cue) {
         return span.start;
     }
     let mut words = rest.split_whitespace();
@@ -157,8 +157,13 @@ fn after_negation_cue(src: &str, span: Span) -> u32 {
     }
 }
 
-/// The words that negate the bound after them: English `no` and `not`,
-/// and Dutch `niet` (`niet meer dan 3 dagen geleden`).
+/// The words that negate a bound the grammar resolved: English `no` and
+/// `not`, and Dutch `niet` (`niet meer dan 3 dagen geleden`).
+fn is_bounded_negation_cue(cue: &str) -> bool {
+    cue.eq_ignore_ascii_case("no") || cue.eq_ignore_ascii_case("not") || cue.eq_ignore_ascii_case("niet")
+}
+
+/// The words the generic fallback may negate: English `no` and `not`, and Dutch `niet`.
 fn is_negation_cue(cue: &str) -> bool {
     cue.eq_ignore_ascii_case("no") || cue.eq_ignore_ascii_case("not") || cue.eq_ignore_ascii_case("niet")
 }

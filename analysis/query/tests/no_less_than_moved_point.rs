@@ -188,16 +188,47 @@ fn no_less_than_a_move_in_business_days_keeps_its_negation() {
     );
 }
 
-/// A line break between the negation and `less` still joins them into the
-/// one bound, as it does between the other words of the phrase.
+/// A line break leaves the plain `less` window and keeps the negation free.
 #[test]
-fn a_line_break_after_the_negation_keeps_the_whole_bound() {
-    use QueryComparisonOp::Gte;
+fn a_line_break_after_the_negation_leaves_the_plain_window() {
+    use QueryComparisonOp::Range;
+    for (language, query, free) in [
+        ("en", "no\nless than 3 days after christmas", "no"),
+        ("en", "not\nless than 3 days after christmas", "not"),
+        ("nl", "niet\nminder dan 3 uur na vandaag", "niet"),
+    ] {
+        let plan = analyzer(language).analyze(query).unwrap();
+        assert_eq!(plan.free_text, free, "{language} {query:?}");
+        assert_eq!(plan.filters.len(), 1, "{language} {query:?}");
+        assert_eq!(plan.filters[0].comparison, Range, "{language} {query:?}");
+        assert!(!plan.filters[0].surface.contains(free), "{language} {query:?}");
+    }
+}
+
+#[test]
+fn fractional_negated_moves_keep_their_bounds() {
+    use QueryComparisonOp::{Gte, Lte};
+    check(
+        &["en", "es"],
+        &[
+            ("no less than 1.5 days after christmas", Gte, Some("2026-12-26T12:00"), None),
+            ("no less than 1.5 days before christmas", Lte, None, Some("2026-12-23T12:00")),
+            ("not less than 1.5 days before christmas", Lte, None, Some("2026-12-23T12:00")),
+            ("no menos de 1,5 días después de hoy", Gte, Some("2026-07-15T12:00"), None),
+            ("no menos de 1,5 días antes de hoy", Lte, None, Some("2026-07-12T12:00")),
+        ],
+    );
+    check(&["nl"], &[("niet minder dan 1,5 dag voor 25 december", Lte, None, Some("2026-12-23T12:00"))]);
+}
+
+#[test]
+fn hyphenated_clock_negation_before_a_day_stays_one_bound() {
+    use QueryComparisonOp::Lte;
     check(
         &["en"],
         &[
-            ("no\nless than 3 days after christmas", Gte, Some("2026-12-28T00:00"), None),
-            ("not\nless than 3 days after christmas", Gte, Some("2026-12-28T00:00"), None),
+            ("no-less than 3 hours before today", Lte, None, Some("2026-07-13T21:00")),
+            ("not-less than 3 hours before today", Lte, None, Some("2026-07-13T21:00")),
         ],
     );
 }
