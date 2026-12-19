@@ -13,6 +13,8 @@
 //! rerank, extractive QA, token vectors and sparse terms are in
 //! conformance/tasks.rs.
 
+#[path = "conformance/bundles.rs"]
+mod bundles;
 mod common;
 #[path = "qa/common.rs"]
 mod qa_common;
@@ -77,21 +79,6 @@ fn device_backend() -> String {
     field(&info.backend)
 }
 
-/// Whether the device's backend loads FORMAT_SAFETENSORS, the raw weights
-/// the testdata fixtures carry; when it does not (a backend that loads
-/// only compiled artifacts, such as npu), says so for `check`.
-fn loads_raw_weights(check: &str) -> bool {
-    let backend = device_backend();
-    let raw = backend::format_bit(backend::TURBO_FORMAT_SAFETENSORS);
-    if let Some(b) = backend::linked().iter().find(|b| b.name() == backend)
-        && b.formats() & raw == 0
-    {
-        eprintln!("{check}: skipped: the {backend} backend does not load FORMAT_SAFETENSORS");
-        return false;
-    }
-    true
-}
-
 /// The precision TURBO_TEST_PRECISION names, or MODEL.
 fn precision() -> u32 {
     match std::env::var("TURBO_TEST_PRECISION").as_deref() {
@@ -129,7 +116,12 @@ fn the_rotary_bundles_match_upstream() {
 fn a_fixed_shape_refuses_the_cases_it_cannot_hold() {
     // The bundle is the small one's raw weights, which a backend that loads
     // only compiled artifacts never takes; a real bundle covers it there.
-    if !loads_raw_weights("a_fixed_shape_refuses_the_cases_it_cannot_hold") {
+    let backend = device_backend();
+    let raw = backend::format_bit(backend::TURBO_FORMAT_SAFETENSORS);
+    if let Some(b) = backend::linked().iter().find(|b| b.name() == backend)
+        && b.formats() & raw == 0
+    {
+        eprintln!("skipped: the {backend} backend does not load FORMAT_SAFETENSORS");
         return;
     }
     let dir = Scratch::at(std::env::temp_dir().join(format!("turbo-conformance-{}-fixed", std::process::id())));

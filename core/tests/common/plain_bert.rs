@@ -19,7 +19,9 @@ impl PlainBert {
     pub fn new(bundle: &Path) -> PlainBert {
         let m: Value = serde_json::from_slice(&fs::read(bundle.join("manifest.json")).unwrap()).unwrap();
         let a = &m["architecture"];
-        let file = m["artifacts"][0]["files"][0].as_str().unwrap();
+        let raw = m["artifacts"].as_array().unwrap().iter().find(|a| a["format"] == "FORMAT_SAFETENSORS");
+        let raw = raw.unwrap_or_else(|| panic!("{}: no FORMAT_SAFETENSORS artifact to read", bundle.display()));
+        let file = raw["files"][0].as_str().unwrap();
         PlainBert {
             st: St::read(&bundle.join(file)),
             layers: a["layers"].as_u64().unwrap() as usize,
