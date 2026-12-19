@@ -7,27 +7,23 @@ pub(super) trait Objective {
     fn scratch(&self) -> usize {
         0
     }
-    fn chunks(&self) -> usize {
-        1
-    }
-    fn value_at(&self, x: &[f64], scratch: &mut [f64]) -> f64;
-    fn gradient_at(&self, x: &[f64], scratch: &mut [f64], gradient: &mut [f64], chunk: &mut [f64]);
+    fn value_at(&self, x: &[f64], scratch: &mut [f64]) -> crate::error::Result<f64>;
+    /// The gradient at `x`, which the last `value_at` call evaluated with
+    /// the same scratch.
+    fn gradient_at(&self, x: &[f64], scratch: &mut [f64], gradient: &mut [f64]) -> crate::error::Result<()>;
 }
 impl Objective for NegLogLikelihood<'_> {
     fn dimension(&self) -> usize {
         self.dimension
     }
     fn scratch(&self) -> usize {
-        self.num_outcomes
+        NegLogLikelihood::scratch(self)
     }
-    fn chunks(&self) -> usize {
-        self.chunks.len()
-    }
-    fn value_at(&self, x: &[f64], scratch: &mut [f64]) -> f64 {
+    fn value_at(&self, x: &[f64], scratch: &mut [f64]) -> crate::error::Result<f64> {
         self.value_at(x, scratch)
     }
-    fn gradient_at(&self, x: &[f64], scratch: &mut [f64], gradient: &mut [f64], chunk: &mut [f64]) {
-        self.gradient_at(x, scratch, gradient, chunk);
+    fn gradient_at(&self, x: &[f64], scratch: &mut [f64], gradient: &mut [f64]) -> crate::error::Result<()> {
+        self.gradient_at(x, scratch, gradient)
     }
 }
 type Function<'a> = dyn Fn(&[f64], &mut [f64]) -> Result<f64, String> + 'a;
@@ -65,13 +61,14 @@ impl Objective for Cached<'_> {
     fn dimension(&self) -> usize {
         self.dimension
     }
-    fn value_at(&self, x: &[f64], _: &mut [f64]) -> f64 {
+    fn value_at(&self, x: &[f64], _: &mut [f64]) -> crate::error::Result<f64> {
         self.evaluate(x);
-        self.cache.borrow().1
+        Ok(self.cache.borrow().1)
     }
-    fn gradient_at(&self, x: &[f64], _: &mut [f64], out: &mut [f64], _: &mut [f64]) {
+    fn gradient_at(&self, x: &[f64], _: &mut [f64], out: &mut [f64]) -> crate::error::Result<()> {
         self.evaluate(x);
         out.copy_from_slice(&self.cache.borrow().2);
+        Ok(())
     }
 }
 /// Minimize a finite differentiable objective from zero with existing

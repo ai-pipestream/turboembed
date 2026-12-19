@@ -5,6 +5,8 @@
 //! another returns int8 and ubinary codes and checks them itself; a third
 //! calls every analyzer and analysis result function.
 
+#[path = "../c_link/mod.rs"]
+mod c_link;
 #[path = "../common/mod.rs"]
 mod common;
 
@@ -14,6 +16,7 @@ mod header;
 mod program;
 mod quantized;
 
+use c_link::link_turbo;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use turbo_scratch::Scratch;
@@ -73,17 +76,14 @@ fn compile(name: &str, source: &str) -> (Scratch, PathBuf) {
     assert!(lib_dir.join(&lib).exists(), "{lib} is not in {}", lib_dir.display());
     let d = scratch(name);
     std::fs::write(d.join("p.c"), source).unwrap();
-    run(Command::new("cc")
-        .args(["-std=c11", "-Wall", "-Werror", "-o"])
-        .arg(d.join("p"))
-        .arg(d.join("p.c"))
-        .arg("-I")
-        .arg(include())
-        .arg("-L")
-        .arg(&lib_dir)
-        .arg(format!("-Wl,-rpath,{}", lib_dir.display()))
-        .arg("-lturbo")
-        .arg("-lm"));
+    let mut cc = Command::new("cc");
+    cc.args(["-std=c11", "-Wall", "-Werror", "-o"]).arg(d.join("p")).arg(d.join("p.c")).arg("-I").arg(include());
+    link_turbo(&mut cc, &lib_dir);
+    // The MSVC C runtime has the math functions; there is no libm.
+    if !cfg!(target_env = "msvc") {
+        cc.arg("-lm");
+    }
+    run(&mut cc);
     let program = d.join("p");
     (d, program)
 }
