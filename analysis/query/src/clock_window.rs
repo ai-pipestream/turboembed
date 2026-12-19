@@ -185,29 +185,31 @@ fn spelled_clock_shape(text: &str, starts: &[u32], ends: &[u32], triggers: &[boo
         && crate::spanish_clock::horizontal_gaps(text, starts, ends, i - 2..i)
 }
 
-/// A spelled clock after a cached day phrase opens its own window. This keeps
-/// the day and the minutes together in `hoy a las dos y media`. Whether the
-/// hour counts what follows (`hoy a las dos personas`) or stands at a clause
-/// end before free prose (`hoy a las dos puedes llamarme`) is the grammar's
-/// call: the window shows it the word after the hour, as it already does for
-/// digits (`hoy a las 2 puedes llamarme`).
+/// A spelled clock after a cached day phrase opens its own window (`hoy a las
+/// dos y media`); whether the hour binds the next word is the grammar's call.
 pub(crate) fn spelled_clock_after_day(text: &str, starts: &[u32], ends: &[u32], triggers: &[bool], i: usize) -> bool {
     spelled_clock_shape(text, starts, ends, triggers, i)
 }
 
-/// Whether an hour, in digits or spelled, sits in the five tokens before
-/// `k`, close enough to be the hour a qualifier at `k` belongs to (`3 y
-/// media p. m.`, `las tres p. m.`).
+/// Digit or spelled hour in the five tokens before `k` (`3 y media p. m.`).
 fn hour_before(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
     (k.saturating_sub(5)..k)
         .any(|j| token_has_digit(text, starts, ends, j) || token_is_spelled_hour(text, starts, ends, j))
 }
 
-/// Whether token `k` is a clock qualifier that only counts as time context
-/// next to an hour: a meridiem (`p.m.`, `pm`, and the spaced `p. m.` /
-/// `a. m.`, whose pieces tokenize apart) or, in Spanish, the `punto` of
-/// `en punto`. On their own `p`, `m` and `punto` are ordinary words, so
-/// they stay out of a window with no hour before them.
+/// `no`/`not` before `less`, or `no` before `menos` (spaced or hyphened).
+pub(crate) fn is_negated_less_ctx(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
+    k + 1 < starts.len()
+        && (&text[ends[k] as usize..starts[k + 1] as usize] == "-"
+            || crate::spanish_clock::horizontal_gaps(text, starts, ends, k..k + 1))
+        && with_lowercase(token_at(text, starts, ends, k), |cue| {
+            with_lowercase(token_at(text, starts, ends, k + 1), |next| {
+                matches!((cue, next), ("no" | "not", "less") | ("no", "menos"))
+            })
+        })
+}
+
+/// Meridiem / `en punto` (and Spanish hour-duration cues) only next to an hour.
 pub(crate) fn is_clock_qualifier_ctx(text: &str, starts: &[u32], ends: &[u32], k: usize, spanish: bool) -> bool {
     with_lowercase(token_at(text, starts, ends, k), |lower| match lower {
         "a.m" | "a.m." | "am" | "p.m" | "p.m." | "pm" => hour_before(text, starts, ends, k),

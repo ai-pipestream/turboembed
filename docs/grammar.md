@@ -894,6 +894,16 @@ where they choose a reading:
   Spanish, a half right before a noun it heads in one paragraph is that
   noun's: `5 euros y medio ambiente` is 5 euros and the environment, and
   `80 euros y media pensión` is 80 euros and half board.
+- A negated `less than` before a moved point, `no less than` or `not
+  less than` (also hyphened, `no-less than`), Spanish `no menos de` and
+  Dutch `niet minder dan`, bounds the day the move lands on with that
+  day included, as `at least` does: `no less than 3 days after
+  christmas` is on or after 2026-12-28, and `no less than 3 days before
+  christmas` is on or before 2026-12-22. `no more than` before the same
+  point bounds the other side of the same day. In a query the window
+  keeps the `no` or `not` before `less` or `menos` when only spaces or a
+  hyphen part them on one line, so the grammar reads the negation with
+  the comparison.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a
@@ -1258,6 +1268,11 @@ language and direction:
   side of the point between them, with no day in both and none in
   neither: `analysis/query/tests/comparator_partition.rs` checks every
   pair the grammar reads.
+- In a query, Dutch `niet` negates the head after it as `no` and `not`
+  do, with whitespace between them and no hyphen: `niet meer dan 3
+  dagen geleden` is from 2026-07-11 on, as `not more than 3 days ago`
+  is, and `niet minder dan 3 dagen vanaf nu` from 2026-07-17 on.
+  `analysis/query/tests/dutch_negated_heads.rs` checks each Dutch pair.
 - Recognizers-Text starts `less than 3 days after tomorrow` (English
   case 170) and `minder dan 3 dagen na morgen` (Dutch case 148) on
   tomorrow. This grammar leaves tomorrow out, and

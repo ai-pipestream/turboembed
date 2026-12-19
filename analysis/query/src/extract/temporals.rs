@@ -366,7 +366,8 @@ fn negate_one_sided_bounds(doc: &Document, filters: &mut [QueryFilter]) {
             continue;
         };
         if let Some(op) = negatable(t) {
-            let (span, _, negated) = negate_temporal(src, &toks, filter.span, op, t.clone());
+            let dutch = filter.evidence.instance.as_deref() == Some(NL_TIMES);
+            let (span, _, negated) = negate_temporal(src, &toks, filter.span, op, t.clone(), dutch);
             if span != filter.span && span.start >= prev_end {
                 filter.span = span;
                 filter.surface = src[span.range()].to_owned();

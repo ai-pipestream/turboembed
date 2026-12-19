@@ -297,3 +297,21 @@ fn explicit_zero_shifts_name_the_reference_date() {
         ["0 days ago", "in 0 years"].map(|s| (s.to_owned(), String::new(), Some(local("2026-07-14T00:00")), None));
     assert_eq!(rows(&TimeAnnotator::english(), "0 days ago and in 0 years."), expected);
 }
+
+/// A business or working day count moved from a day keeps the negation
+/// on the whole surface: `no less than 3 business days after today` is
+/// one Since mention from the day the move lands on, not the unnegated
+/// range, in the document grammar of each language that reads it.
+#[test]
+fn a_business_day_count_keeps_the_negated_head_whole() {
+    let july17 = Some("2026-07-17T00:00");
+    for (annotator, text) in [
+        (&TimeAnnotator::english(), "no less than 3 business days after today"),
+        (&TimeAnnotator::english(), "no less than 3 working days after today"),
+        (&TimeAnnotator::spanish(), "no menos de 3 días hábiles después de hoy"),
+        (&TimeAnnotator::spanish(), "no menos de 3 días laborables después de hoy"),
+        (&TimeAnnotator::dutch(), "niet minder dan 3 werkdagen na vandaag"),
+    ] {
+        assert_eq!(rows(annotator, text), one(text, "since", july17, None), "{text}");
+    }
+}

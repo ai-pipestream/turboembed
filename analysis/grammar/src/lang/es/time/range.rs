@@ -456,7 +456,8 @@ static BEFORE_STARTING: &[Rule] = &[
     // `más de 3 días después de hoy` bounds the day it lands on, and
     // `menos de 3 días después de hoy` is the days between the point and
     // the moved day, as in English, so `más de 3 días después` does not
-    // read alone.
+    // read alone. `no menos de 3 días después de hoy` is the day the move
+    // lands on or later.
     rr(
         "moded_more_after",
         MODED,
@@ -497,6 +498,24 @@ static BEFORE_STARTING: &[Rule] = &[
         RANGE,
         &[word("menos"), word("de"), node(SHIFT_LENGTH), word("desde"), node(ADPOINT)],
         en::b_less_after,
+    ),
+    rr(
+        "moded_no_less_before",
+        MODED,
+        &[
+            word("no"),
+            opt_separator(),
+            opt_glued_word("-"),
+            word("menos"),
+            opt_separator(),
+            opt_glued_word("-"),
+            word("de"),
+            node(DUR),
+            word("antes"),
+            node(DE),
+            node(ADPOINT),
+        ],
+        en::b_no_less_before,
     ),
     rr("moded_posterior", MODED, &[word("posterior"), node(DE), node(ADPOINT)], en::b_after),
     rr("moded_posterior_a", MODED, &[word("posterior"), word("a"), node(ADPOINT)], en::b_after),
