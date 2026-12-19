@@ -77,7 +77,6 @@ pub(in crate::lang) fn open_day(d: DateSpec) -> bool {
 
 /// A range bound that names a date or a period: the point and the edge
 /// it takes. A day moved by whole days, weeks, months or years is a bound
-<<<<<<< HEAD
 /// too (`9 days from today`); a clock move is not, nor a move by a
 /// fraction (`1.5 days after today` names 12:00 tomorrow, not a day).
 /// There the range declines and each phrase reads on its own, as with

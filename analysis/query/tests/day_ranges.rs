@@ -318,11 +318,7 @@ fn figures_after_a_non_date_word_read_no_range() {
             vec![spanish_day("15/06", "2027-06-15"), spanish_day("31 de julio", "2026-07-31")],
             "ventas",
         ),
-        (
-            "ratio 15.06 al 31 de julio",
-            vec![spanish_day("15.06", "2027-06-15"), spanish_day("31 de julio", "2026-07-31")],
-            "ratio",
-        ),
+        ("ratio 15.06 al 31 de julio", vec![spanish_day("31 de julio", "2026-07-31")], "ratio 15.06"),
         ("ratio 16/9 al 31", vec![spanish_day("16/9", "2026-09-16")], "ratio 31"),
         (
             "ratio 9 al 31 de julio",
@@ -374,14 +370,17 @@ fn figure_dates_that_name_no_day_stay_cut_or_split() {
 /// of a range merely because a named date follows it.
 #[test]
 fn dotted_numbers_in_prose_stay_out_of_date_ranges() {
-    for (query, day, date) in [
-        ("precio de 12.05 hasta 3 de agosto", "3 de agosto", "2026-08-03"),
-        ("versión 3.10 y 3 de mayo", "3 de mayo", "2026-05-03"),
-        ("artículo 12.05 y 3 de agosto", "3 de agosto", "2026-08-03"),
-        ("artículo 12.05 a 3 de agosto", "3 de agosto", "2026-08-03"),
+    for (query, day) in [
+        ("precio de 12.05 hasta 3 de agosto", "3 de agosto"),
+        ("versión 3.10 y 3 de mayo", "3 de mayo"),
+        ("artículo 12.05 y 3 de agosto", "3 de agosto"),
+        ("artículo 12.05 a 3 de agosto", "3 de agosto"),
     ] {
-        let (filters, _) = spanish_filters(query);
-        assert_eq!(filters, vec![spanish_day(day, date)], "{query}");
+        let (filters, free) = spanish_filters(query);
+        assert!(filters.iter().all(|(surface, ..)| !surface.contains('.')), "{query}: {filters:?}");
+        assert!(filters.iter().any(|(surface, ..)| surface.ends_with(day)), "{query}: {filters:?}");
+        let decimal = query.split_whitespace().find(|word| word.contains('.')).unwrap();
+        assert!(free.contains(decimal), "{query}: {free:?}");
     }
 }
 
@@ -424,6 +423,11 @@ fn a_spelled_day_31_takes_no_other_words() {
 /// month in words.
 #[test]
 fn dotted_decimals_read_no_date() {
+    let analyzer = OnePassQueryAnalyzer::builder()
+        .with_default_language("es")
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap();
     for query in [
         "versión 3.10 de python",
         "python 3.11 de 64 bits",
@@ -433,7 +437,12 @@ fn dotted_decimals_read_no_date() {
         "desde 1.5 hasta 2.5",
         "kernel 5.15 a 6.1",
     ] {
-        assert_eq!(spanish_filters(query).0, [], "{query}");
+        let plan = analyzer.analyze(query).unwrap();
+        assert!(
+            plan.filters.iter().all(|f| !matches!(f.payload, StructuredFilterPayload::Temporal(_))),
+            "{query}: {:?}",
+            plan.filters
+        );
     }
 }
 

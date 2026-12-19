@@ -214,8 +214,12 @@ fn dotted_day_at(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
 /// the window as it was.
 pub(crate) fn include_word_before_day_range(text: &str, starts: &[u32], ends: &[u32], lo: usize) -> usize {
     let start = starts[lo] as usize;
+    let figure = slash_day_at(text, starts, ends, lo) || dotted_day_at(text, starts, ends, lo);
+    let after_de = lo + 1 < starts.len()
+        && (token_is(text, starts, ends, lo, "de") || token_is(text, starts, ends, lo, "del"))
+        && dotted_day_at(text, starts, ends, lo + 1);
     if lo == 0
-        || !(slash_day_at(text, starts, ends, lo) || dotted_day_at(text, starts, ends, lo))
+        || !(figure || after_de)
         || turbo_grammar::engine::lexer::in_address(text, starts[lo - 1] as usize, ends[lo - 1] as usize)
     {
         return start;

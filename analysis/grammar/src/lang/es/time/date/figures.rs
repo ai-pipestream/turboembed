@@ -1,4 +1,5 @@
 use super::*;
+use crate::lang::es::time::SPANISH_TIMES;
 
 /// Whether the word after a day and month in figures reads them as a
 /// fraction of a length (`1/2 days`, `1/2 meses`), not a day: the units

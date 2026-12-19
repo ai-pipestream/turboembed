@@ -23,7 +23,7 @@ pub(crate) static RULES: &[Rule] = &[
     rr("year_short", YEAR, &[node(DIG)], en::b_year_short),
     rr("year_spelled", YEAR, &[node(INT)], en::b_year_spelled),
     rr("mday_digits", MDAY, &[node(DIG)], b_mday_digits),
-    rr("mday_ordinal", MDAY, &[node(ORD)], |v, c| (!heads_es_period(c)).then(|| en::b_mday_ordinal(v, c))?),
+    rr("mday_ordinal", MDAY, &[node(ORD)], b_mday_ordinal),
     rr("mday_spelled", MDAY, &[node(INT)], en::b_mday_spelled),
     // A day and a month.
     rr("month_abbr_dot", MONTH, &[node(MONTH), glued_word(".")], b_abbr_dot),
