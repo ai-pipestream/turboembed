@@ -342,3 +342,23 @@ fn entre_and_no_day_number_reads_as_the_words_alone() {
         }
     }
 }
+
+#[test]
+fn day_one_aliases_work_with_an_article_on_either_endpoint() {
+    for language in ["en", "es", "nl"] {
+        let analyzer = analyzer(language);
+        for alias in ["un", "una"] {
+            for article in ["el ", ""] {
+                for (query, end) in [
+                    (format!("entre el {alias} y {article}31 de julio"), "2026-08-01"),
+                    (format!("entre {article}{alias} y el 31 de julio"), "2026-08-01"),
+                    (format!("entre el 1 y {article}{alias} de julio"), "2026-07-02"),
+                ] {
+                    let expected =
+                        vec![(query.clone(), QueryComparisonOp::Range, Some(day("2026-07-01")), Some(day(end)))];
+                    assert_eq!(rows(&analyzer, &query), (expected, String::new()), "{language}: {query}");
+                }
+            }
+        }
+    }
+}

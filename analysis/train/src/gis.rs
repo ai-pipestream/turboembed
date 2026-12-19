@@ -14,12 +14,10 @@
 //! - The order of every sum: the expectations accumulate event by event
 //!   in index order, with the event's count multiplied last
 //!   (`dist * value * seen`), the log likelihood and the correct count
-//!   accumulate over the events, and with `Threads` above one the events
-//!   are cut into the same chunks as the JVM's tasks and each chunk's sums
-//!   are added in task order. The JVM adds the tasks' log likelihoods in
-//!   the order the tasks finish, which is not fixed, so with more than one
-//!   thread the JVM itself does not reproduce its log likelihood bit for
-//!   bit; the parameters do not depend on that order.
+//!   accumulate over the events. `Threads` above one computes each
+//!   iteration's expectations on that many threads without changing the
+//!   order of any sum (see [`threads`]), so every thread count trains the
+//!   same model, bit for bit, as one thread.
 //! - The stopping rules: training stops early when the log likelihood
 //!   falls (OpenNLP logs "Model Diverging"), or when the stop criterion
 //!   says so (by default, a rise under `LLThreshold`), tested from the
@@ -39,6 +37,8 @@ use crate::monitor::{
     TrainingMeasure,
 };
 use crate::params::{DEFAULT_CUTOFF, DEFAULT_ITERATIONS, Key, TrainerType, TrainingParameters};
+
+mod threads;
 
 /// `GISTrainer`'s smoothing: none (the default), the simple kind that
 /// gives every predicate every outcome with `SmoothingObservation` as the
@@ -60,8 +60,8 @@ pub const DEFAULT_GAUSSIAN_SIGMA: f64 = 2.0;
 pub struct GisParams {
     /// `Iterations`, default 100.
     pub iterations: i32,
-    /// `Threads`, default 1: how the events are chunked (see the module
-    /// documentation); every chunk is computed here on one thread.
+    /// `Threads`, default 1: the threads each iteration's expectations are
+    /// computed on. The trained model does not depend on it.
     pub threads: i32,
     pub smoothing: Smoothing,
 }
@@ -228,7 +228,7 @@ pub fn train_model(
     let monitor: &mut dyn ProgressMonitor = config.monitor.as_deref_mut().unwrap_or(&mut default_monitor);
     let stop: &dyn StopCriteria = config.stop.as_deref().unwrap_or(default_stop);
     let mut trainer = Trainer::new(index, params);
-    trainer.find_parameters(params.iterations, monitor, stop, observe);
+    trainer.find_parameters(params.iterations, monitor, stop, observe)?;
     Ok(GisModel {
         outcome_labels: index.outcome_labels().to_vec(),
         pred_labels: index.pred_labels().to_vec(),
@@ -251,15 +251,15 @@ struct Trainer<'i> {
     outcomes: Vec<u32>,
     params: Vec<f64>,
     observed: Vec<f64>,
-    /// One array per thread, each as long as `params`.
-    expects: Vec<Vec<f64>>,
+    /// The model expectations, as long as `params`.
+    expects: Vec<f64>,
     /// `UniformPrior`'s log prior: `StrictMath.log(1.0 / numOutcomes)`.
     log_prior: f64,
 }
 
-/// What `ModelExpectationComputeTask` returns for its chunk of events: the
-/// chunk's log likelihood, the events it counted (each as often as it was
-/// seen) and how many of those the model's best outcome got right.
+/// An iteration's pass over the events: the log likelihood, the events
+/// counted (each as often as it was seen) and how many of those the
+/// model's best outcome got right.
 struct Chunk {
     log_likelihood: f64,
     events: i32,
@@ -314,8 +314,10 @@ impl<'i> Trainer<'i> {
             }
         }
         pattern_starts.push(outcomes.len() as u32);
-        // Checked by train_model, as trainModel checks it.
-        let threads = params.threads as usize;
+        // Checked by train_model, as trainModel checks it. The model does
+        // not depend on the count, so it is bounded by the processors and
+        // the events.
+        let threads = crate::threads::bounded(params.threads as usize, index.num_unique_events());
         Trainer {
             index,
             num_outcomes,
@@ -323,7 +325,7 @@ impl<'i> Trainer<'i> {
             smoothing: params.smoothing,
             correction_constant,
             params: vec![0.0; outcomes.len()],
-            expects: vec![vec![0.0; outcomes.len()]; threads],
+            expects: vec![0.0; outcomes.len()],
             pattern_starts,
             outcomes,
             observed,
@@ -331,6 +333,7 @@ impl<'i> Trainer<'i> {
         }
     }
 
+    #[inline]
     fn pattern_range(&self, p: u32) -> std::ops::Range<usize> {
         self.pattern_starts[p as usize] as usize..self.pattern_starts[p as usize + 1] as usize
     }
@@ -342,10 +345,10 @@ impl<'i> Trainer<'i> {
         monitor: &mut dyn ProgressMonitor,
         stop: &dyn StopCriteria,
         observe: &mut dyn FnMut(i32, &[f64]),
-    ) {
+    ) -> Result<()> {
         let mut prev_ll = 0.0;
         for i in 1..=iterations {
-            let curr_ll = self.next_iteration(i, monitor);
+            let curr_ll = self.next_iteration(i, monitor)?;
             observe(i, &self.params);
             if i > 1 {
                 if prev_ll > curr_ll {
@@ -363,14 +366,17 @@ impl<'i> Trainer<'i> {
             monitor.finished_training(iterations, None);
         }
         monitor.display(true);
+        Ok(())
     }
 
-    /// `ModelExpectationComputeTask.call` over the events `start..start + len`
-    /// into thread `t`'s expectations.
-    fn chunk(&mut self, t: usize, start: usize, len: usize, dist: &mut [f64]) -> Chunk {
+    /// The single threaded pass over every event into the expectations.
+    /// `dist` is a parameter rather than a local so that the compiler
+    /// knows the expectation writes never touch it.
+    #[inline]
+    fn pass(&mut self, dist: &mut [f64]) -> Chunk {
         let index = self.index;
         let mut out = Chunk { log_likelihood: 0.0, events: 0, correct: 0 };
-        for ei in start..start + len {
+        for ei in 0..index.num_unique_events() {
             let context = index.context(ei);
             let values = index.values(ei);
             // UniformPrior.logPrior, then GISModel.eval: sumFeatures and the
@@ -395,7 +401,7 @@ impl<'i> Trainer<'i> {
             let seen_f = f64::from(seen);
             for (j, &p) in context.iter().enumerate() {
                 let range = self.pattern_range(p);
-                let expects = &mut self.expects[t][range.clone()];
+                let expects = &mut self.expects[range.clone()];
                 for (e, &oi) in expects.iter_mut().zip(&self.outcomes[range]) {
                     *e += match values {
                         Some(v) => dist[oi as usize] * f64::from(v[j]) * seen_f,
@@ -420,51 +426,99 @@ impl<'i> Trainer<'i> {
         out
     }
 
-    /// `nextIteration`: the expectations under the current parameters,
-    /// then the parameter update; returns the log likelihood.
-    fn next_iteration(&mut self, iteration: i32, monitor: &mut dyn ProgressMonitor) -> f64 {
-        let n = self.index.num_unique_events();
-        let task_size = n / self.threads;
-        let left_over = n % self.threads;
-        let mut dist = vec![0.0; self.num_outcomes];
-        let mut log_likelihood = 0.0;
-        let mut events = 0;
-        let mut correct = 0;
-        for t in 0..self.threads {
-            let (start, len) =
-                if t < left_over { (t * task_size + t, task_size + 1) } else { (t * task_size + left_over, task_size) };
-            let chunk = self.chunk(t, start, len, &mut dist);
-            events += chunk.events;
-            correct += chunk.correct;
-            log_likelihood += chunk.log_likelihood;
-        }
-        // The other threads' expectations are added into the first's.
-        for t in 1..self.threads {
-            for i in 0..self.params.len() {
-                self.expects[0][i] += self.expects[t][i];
+    /// `GISModel.eval` of event `ei` under the current parameters into
+    /// `dist` (the normalized probabilities), with the event's log
+    /// likelihood term, its count and whether the best outcome is right.
+    #[inline(always)]
+    fn eval(&self, ei: usize, dist: &mut [f64]) -> (f64, i32, bool) {
+        let index = self.index;
+        let context = index.context(ei);
+        let values = index.values(ei);
+        // UniformPrior.logPrior, then sumFeatures and the normalized
+        // exponentials.
+        dist.fill(self.log_prior);
+        for (ci, &p) in context.iter().enumerate() {
+            let value = values.map_or(1.0, |v| f64::from(v[ci]));
+            let range = self.pattern_range(p);
+            for (oid, param) in self.outcomes[range.clone()].iter().zip(&self.params[range]) {
+                dist[*oid as usize] += param * value;
             }
         }
+        let mut normal = 0.0;
+        for d in dist.iter_mut() {
+            *d = d.exp();
+            normal += *d;
+        }
+        for d in dist.iter_mut() {
+            *d /= normal;
+        }
+        let seen = index.seen(ei);
+        let outcome = index.outcome(ei) as usize;
+        // ArrayMath.argmax: the first of the largest.
+        let mut max = 0;
+        for (i, &d) in dist.iter().enumerate().skip(1) {
+            if dist[max] < d {
+                max = i;
+            }
+        }
+        (dist[outcome].ln() * f64::from(seen), seen as i32, max == outcome)
+    }
+
+    /// Event `ei`'s expectations under `dist` added into `expects`, which
+    /// holds the parameters from `offset` on; contexts outside it are
+    /// skipped.
+    #[inline(always)]
+    fn scatter(&self, ei: usize, dist: &[f64], expects: &mut [f64], offset: usize) {
+        let index = self.index;
+        let values = index.values(ei);
+        let seen_f = f64::from(index.seen(ei));
+        let end = offset + expects.len();
+        for (j, &p) in index.context(ei).iter().enumerate() {
+            let range = self.pattern_range(p);
+            if range.start < offset || range.end > end {
+                continue;
+            }
+            let outcomes = &self.outcomes[range.clone()];
+            for (e, &oi) in expects[range.start - offset..range.end - offset].iter_mut().zip(outcomes) {
+                *e += match values {
+                    Some(v) => dist[oi as usize] * f64::from(v[j]) * seen_f,
+                    None => dist[oi as usize] * seen_f,
+                };
+            }
+        }
+    }
+
+    /// `nextIteration`: the expectations under the current parameters,
+    /// then the parameter update; returns the log likelihood, or the error
+    /// of a worker thread the OS could not start.
+    fn next_iteration(&mut self, iteration: i32, monitor: &mut dyn ProgressMonitor) -> Result<f64> {
+        let Chunk { log_likelihood, events, correct } = if self.threads == 1 {
+            self.pass(&mut vec![0.0; self.num_outcomes])
+        } else {
+            let mut expects = std::mem::take(&mut self.expects);
+            let out = self.expectations_on_threads(&mut expects);
+            self.expects = expects;
+            out?
+        };
         for i in 0..self.params.len() {
             let update = match self.smoothing {
                 Smoothing::Gaussian { sigma } => self.gaussian_update(i, sigma),
                 // OpenNLP logs "Model expects == 0" when the model expectation
                 // is zero and divides anyway.
-                _ => (self.observed[i].ln() - self.expects[0][i].ln()) / self.correction_constant,
+                _ => (self.observed[i].ln() - self.expects[i].ln()) / self.correction_constant,
             };
             self.params[i] += update;
-            for expects in &mut self.expects {
-                expects[i] = 0.0;
-            }
+            self.expects[i] = 0.0;
         }
         monitor.finished_iteration(iteration, correct, events, TrainingMeasure::LogLikelihood, log_likelihood);
-        log_likelihood
+        Ok(log_likelihood)
     }
 
     /// `gaussianUpdate`: Newton's method on the penalized update, at most
     /// fifty steps.
     fn gaussian_update(&self, i: usize, sigma: f64) -> f64 {
         let param = self.params[i];
-        let model_value = self.expects[0][i];
+        let model_value = self.expects[i];
         let observed_value = self.observed[i];
         let mut x0 = 0.0;
         for _ in 0..50 {

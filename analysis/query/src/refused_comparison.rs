@@ -16,9 +16,9 @@ mod length;
 
 use turbo_analysis::{Document, Span};
 
+pub(crate) use self::length::is_length_word;
 use self::length::{
-    LangMask, has_fraction, is_es_day_qualifier, is_length_word, is_refused_length, is_unit, is_vulgar_fraction,
-    unit_info,
+    LangMask, has_fraction, is_es_day_qualifier, is_refused_length, is_unit, is_vulgar_fraction, unit_info,
 };
 use crate::model::QueryFilter;
 use crate::one_pass_filters::{same_line_gap_char, source_word_spans};

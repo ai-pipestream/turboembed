@@ -46,7 +46,6 @@ castro
 cayenne
 charlotte
 chester
-china
 circle
 clare
 cleveland
@@ -115,7 +114,6 @@ hughes
 hutchinson
 independence
 jackson
-japan
 jasper
 juarez
 katherine

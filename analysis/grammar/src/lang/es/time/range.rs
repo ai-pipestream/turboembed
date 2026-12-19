@@ -29,10 +29,6 @@ pub(super) use invalid_iso::cued_invalid_iso;
 
 mod counted;
 mod signed;
-#[rustfmt::skip]
-use counted::{
-    COUNTS_A_PARTIR, COUNTS_ANTES, COUNTS_DESPUES, DE_COUNTS_A_PARTIR, DE_COUNTS_ANTES, DE_COUNTS_DESPUES, ENTRE_COUNTS_A_PARTIR, ENTRE_COUNTS_ANTES, ENTRE_COUNTS_DESPUES, HACE_COUNTS, HACE_DE_COUNTS, HACE_ENTRE_COUNTS, counts, counts_back, entre_counts, entre_counts_back, hace_counts, hace_entre_counts,
-};
 
 fn b_approx(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     crate::time::comparison::horizontal_gaps(c, c.start).then_some(())?;
@@ -156,14 +152,23 @@ pub(super) fn rule_parts(query: bool) -> [&'static [Rule]; 3] {
     static BEFORE_QUERY: std::sync::OnceLock<Vec<Rule>> = std::sync::OnceLock::new();
     static AFTER: std::sync::OnceLock<Vec<Rule>> = std::sync::OnceLock::new();
     let (before, starting) = if query {
-        (crate::lang::concat_rules(&BEFORE_QUERY, &[BEFORE_STARTING, bounds::query_rules()]), &QUERY_STARTING[..])
+        (
+            crate::lang::concat_rules(
+                &BEFORE_QUERY,
+                &[BEFORE_COUNTED, counted::RULES, AFTER_COUNTED, bounds::query_rules()],
+            ),
+            &QUERY_STARTING[..],
+        )
     } else {
-        (crate::lang::concat_rules(&BEFORE, &[BEFORE_STARTING, bounds::RULES]), &COMPAT_STARTING[..])
+        (
+            crate::lang::concat_rules(&BEFORE, &[BEFORE_COUNTED, counted::RULES, AFTER_COUNTED, bounds::RULES]),
+            &COMPAT_STARTING[..],
+        )
     };
     [before, starting, crate::lang::concat_rules(&AFTER, &[signed::RULES, AFTER_STARTING])]
 }
 
-static BEFORE_STARTING: &[Rule] = &[
+static BEFORE_COUNTED: &[Rule] = &[
     rr("to_a", TO, &[word("a")], en::b_empty),
     rr("to_al", TO, &[word("al")], en::b_empty),
     rr("to_hasta", TO, &[word("hasta")], en::b_empty),
@@ -293,19 +298,9 @@ static BEFORE_STARTING: &[Rule] = &[
         &[node(MONTH), node(MDAY), node(TO), node(MDAY), opt_word(","), node(YEAR)],
         en::b_month_days,
     ),
-    // A counted move: `de 3 a 5 días después de hoy`.
-    rr("range_counts_despues", RANGE, COUNTS_DESPUES, counts),
-    rr("range_de_counts_despues", RANGE, DE_COUNTS_DESPUES, counts),
-    rr("range_counts_a_partir", RANGE, COUNTS_A_PARTIR, counts),
-    rr("range_de_counts_a_partir", RANGE, DE_COUNTS_A_PARTIR, counts),
-    rr("range_entre_counts_despues", RANGE, ENTRE_COUNTS_DESPUES, entre_counts),
-    rr("range_entre_counts_a_partir", RANGE, ENTRE_COUNTS_A_PARTIR, entre_counts),
-    rr("range_counts_antes", RANGE, COUNTS_ANTES, counts_back),
-    rr("range_de_counts_antes", RANGE, DE_COUNTS_ANTES, counts_back),
-    rr("range_entre_counts_antes", RANGE, ENTRE_COUNTS_ANTES, entre_counts_back),
-    rr("range_hace_counts", RANGE, HACE_COUNTS, hace_counts),
-    rr("range_hace_de_counts", RANGE, HACE_DE_COUNTS, hace_counts),
-    rr("range_hace_entre_counts", RANGE, HACE_ENTRE_COUNTS, hace_entre_counts),
+];
+
+static AFTER_COUNTED: &[Rule] = &[
     // Clock ranges.
     rr("trange", TRANGE, &[node(TPOINT), node(TO), node(ATPOINT)], b_trange),
     rr("trange_de", TRANGE, &[word("de"), node(ATPOINT), node(TO), node(ATPOINT)], b_trange),

@@ -24,7 +24,9 @@ fn is_day_ordinal(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
 fn day(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
     token_has_digit(text, starts, ends, k)
         || is_day_ordinal(text, starts, ends, k)
-        || with_lowercase(token_at(text, starts, ends, k), is_es_day_number)
+        || with_lowercase(token_at(text, starts, ends, k), |word| {
+            matches!(word, "un" | "una") || is_es_day_number(word)
+        })
 }
 
 /// The index of `entre` when the window that starts at `lo` stopped
