@@ -66,12 +66,11 @@ fn an_inverted_pair_the_keep_cannot_see_reads_nothing() {
                 failures.push(format!("{lang} {query:?}: got {got:?}, free {free:?}; want no filter"));
             }
         }
-        // `31 t` can still match as a quantity; no temporal filter may overlap `31 t/m 2 juli`.
-        let plan = analyzer.analyze("van 31 t/m 2 juli 2026").unwrap();
-        let temporals: Vec<_> =
-            plan.filters.iter().filter(|f| matches!(f.payload, StructuredFilterPayload::Temporal(_))).collect();
-        if !temporals.is_empty() {
-            failures.push(format!("{lang} \"van 31 t/m 2 juli 2026\": got temporal {temporals:?}; want none"));
+        // The clipped quantity `31 t` uses bytes owned by the Dutch range.
+        let query = "van 31 t/m 2 juli 2026";
+        let plan = analyzer.analyze(query).unwrap();
+        if !plan.filters.is_empty() || !["31", "2", "juli", "2026"].iter().all(|w| plan.free_text.contains(w)) {
+            failures.push(format!("{lang} {query}: got {:?}, free {:?}", plan.filters, plan.free_text));
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));

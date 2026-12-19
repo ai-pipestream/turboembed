@@ -147,3 +147,21 @@ fn a_refusal_between_two_readings_preserves_source_byte_offsets() {
         }
     }
 }
+
+#[test]
+fn crossing_the_reference_day_does_not_turn_a_reversed_july_pair_into_a_year() {
+    for lang in ["en", "es", "nl"] {
+        for reference in [Date::new(2026, 6, 30).unwrap(), Date::new(2026, 8, 1).unwrap()] {
+            let a = OnePassQueryAnalyzer::builder()
+                .with_default_language(lang)
+                .with_reference_date(reference)
+                .build()
+                .unwrap();
+            for query in ["july 31 to july 2", "del 31 al 2 de julio", "van 31 tot 2 juli"] {
+                let plan = a.analyze(query).unwrap();
+                assert!(plan.filters.is_empty(), "{lang} {reference:?} {query}: {:?}", plan.filters);
+                assert!(plan.free_text.contains("31") && plan.free_text.contains('2'), "{query}: {}", plan.free_text);
+            }
+        }
+    }
+}
