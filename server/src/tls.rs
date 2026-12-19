@@ -17,6 +17,12 @@ pub struct TlsConfig {
 /// Applies `tls` to `builder` when configured, reading the PEM files and
 /// validating the identity and optional client CA root before the server starts
 /// listening.
+///
+/// tonic builds its rustls config from the process default provider, so
+/// this installs aws-lc-rs as that default when the process has none. A
+/// default the embedding application installed earlier is left in place
+/// and the gRPC listener then follows it, while the HTTP/JSON edge
+/// listener names aws-lc-rs itself.
 #[cfg(feature = "tls")]
 pub(crate) fn configure_server(
     builder: tonic::transport::Server,
@@ -32,6 +38,11 @@ pub(crate) fn configure_server(
     if let Some(ca_path) = &tls.client_ca {
         let ca_pem = std::fs::read(ca_path).map_err(|e| format!("--tls-client-ca {}: {e}", ca_path.display()))?;
         cfg = cfg.client_ca_root(tonic::transport::Certificate::from_pem(ca_pem));
+    }
+    use tokio_rustls::rustls::crypto::{CryptoProvider, aws_lc_rs};
+    if CryptoProvider::get_default().is_none() {
+        // Losing a race to another installer still leaves a default.
+        let _ = aws_lc_rs::default_provider().install_default();
     }
     builder.tls_config(cfg).map_err(|e| format!("TLS configuration: {e}"))
 }

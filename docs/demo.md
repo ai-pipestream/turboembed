@@ -233,7 +233,7 @@ Before the allowlist, each call passes three checks
   other than loopback with a write allowed and no token.
 
 With `--tls-cert` and `--tls-key` the demo serves HTTPS (TLS 1.2 and
-1.3, HTTP/1.1, the same ring provider as the server) and plain HTTP is
+1.3, HTTP/1.1, the same aws-lc-rs provider as the server) and plain HTTP is
 not answered. A certificate or key that does not load stops the demo at
 startup. A token sent off loopback without TLS crosses the network in
 the clear; the demo says so when it starts.
