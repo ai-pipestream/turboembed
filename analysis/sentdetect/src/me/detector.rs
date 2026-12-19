@@ -6,16 +6,27 @@ use std::sync::Arc;
 use turbo_analysis::{Annotator, Error, ModelRef, Refs, Span, Spans, View};
 use turbo_analysis_layers::{Confidence, Sentences};
 use turbo_maxent::best_outcome;
+use turbo_unicode::category::general_category;
 use turbo_unicode::java::code_point as java;
+use turbo_unicode::sentence_break::sentence_break;
+use turbo_unicode::{GeneralCategory, SentenceBreak};
 
 use crate::context::{Limits, Lookup, SdContext, Walks};
-use crate::eos::Position;
+use crate::eos::{Position, language_base};
 use crate::features::Features;
 use crate::inventory::{AbbreviationInventories, AbbreviationInventory, Verdict};
 use crate::me::model::SentenceModel;
 use crate::retain::{RETAINED, release};
 use crate::scan::{decode, find_whitespace, skip_whitespace, trim};
 use crate::{WHITESPACE_HASH, check_len, fold_hash};
+
+fn ascii_terminator(cp: u32) -> bool {
+    cp == u32::from(b'!') || cp == u32::from(b'?')
+}
+
+fn unicode_terminator(cp: u32) -> bool {
+    cp >= 0x80 && sentence_break(cp) == SentenceBreak::STerm
+}
 
 /// What became of a candidate the model was asked about.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -96,31 +107,28 @@ pub struct SentenceDetector {
     /// Consulted when the model says split; the bundled inventory of the
     /// model's language by default.
     inventory: AbbreviationInventory,
+    legacy_boundaries: bool,
 }
 
 impl SentenceDetector {
     /// The detector of a model with the bundled abbreviation inventory of
     /// the model's language ([`AbbreviationInventories::for_language`]):
-    /// every class for English, none for a language without one. Use
-    /// [`with_jvm_parity`](Self::with_jvm_parity) to split exactly as
-    /// `SentenceDetectorME` does.
+    /// every class for English, none for a language without one.
     pub fn new(model: impl Into<Arc<SentenceModel>>) -> SentenceDetector {
         let model = model.into();
         let inventory = AbbreviationInventories::for_language(model.language());
-        SentenceDetector { model, inventory }
+        SentenceDetector { model, inventory, legacy_boundaries: false }
     }
 
-    /// The same detector with no abbreviation inventory: its spans,
-    /// probabilities and configuration hash are those of OpenNLP's
-    /// `SentenceDetectorME` with the same model, bit for bit. The JVM
-    /// golden comparisons run in this mode.
+    /// Uses the legacy boundary behavior and no bundled abbreviation inventory.
+    /// Explicit model punctuation is unchanged in either mode.
     pub fn with_jvm_parity(self) -> SentenceDetector {
-        self.with_abbreviations(AbbreviationInventory::EMPTY)
+        SentenceDetector { inventory: AbbreviationInventory::EMPTY, legacy_boundaries: true, ..self }
     }
 
-    /// Whether it splits as `SentenceDetectorME` does: no inventory.
+    /// Whether the legacy boundary policy is enabled without an inventory.
     pub fn is_jvm_parity(&self) -> bool {
-        self.inventory.is_unset()
+        self.legacy_boundaries && self.inventory.is_unset()
     }
 
     /// The same detector with an abbreviation inventory. Where the model
@@ -194,6 +202,8 @@ impl SentenceDetector {
         starts.clear();
         start_probs.clear();
         let bytes = text.as_bytes();
+        let language = language_base(model.language());
+        let unspaced_ascii = ["ja", "jpn", "ar", "ara"].iter().any(|tag| language.eq_ignore_ascii_case(tag));
         // The first whitespace at or after `ws_from` is at `ws_at` (the text
         // length when there is none), kept so that a text without
         // whitespace is not searched to its end at every split.
@@ -203,20 +213,30 @@ impl SentenceDetector {
         let mut index = Position::default();
         for i in 0..enders.len() {
             let cint = enders[i];
-            let after = cint.byte as usize + decode(bytes, cint.byte as usize).1;
-            // A run of end characters with no whitespace inside (z.B.) is
-            // one candidate, at its last character, unless the character
-            // after this one is upper case. The sentence-start whitespace
-            // is always the Unicode set, as in the Java.
+            let (cp, width) = decode(bytes, cint.byte as usize);
+            let after = cint.byte as usize + width;
+            let direct =
+                !self.legacy_boundaries && (unicode_terminator(cp) || (unspaced_ascii && ascii_terminator(cp)));
             if let Some(next) = enders.get(i + 1) {
-                let through = next.byte as usize + decode(bytes, next.byte as usize).1;
-                if find_whitespace(text, after, through) == through {
-                    let upper = after < bytes.len() && {
-                        let cp = decode(bytes, after).0;
-                        cp < 0x1_0000 && java::is_upper_case(cp)
-                    };
-                    if !upper {
-                        continue;
+                if direct {
+                    // Treat an adjacent punctuation run as one candidate at its end.
+                    if next.byte as usize == after {
+                        let following = decode(bytes, after).0;
+                        if ascii_terminator(following) || unicode_terminator(following) {
+                            continue;
+                        }
+                    }
+                } else {
+                    // Keep the existing abbreviation/token grouping for weak marks.
+                    let through = next.byte as usize + decode(bytes, next.byte as usize).1;
+                    if find_whitespace(text, after, through) == through {
+                        let upper = after < bytes.len() && {
+                            let cp = decode(bytes, after).0;
+                            cp < 0x1_0000 && java::is_upper_case(cp)
+                        };
+                        if !upper {
+                            continue;
+                        }
                     }
                 }
             }
@@ -252,7 +272,15 @@ impl SentenceDetector {
                 continue;
             }
             if index.unit != cint.unit {
-                let from = if model.use_token_end() {
+                let from = if direct {
+                    // Keep closing punctuation with the sentence. Do not consume an opening quote.
+                    after
+                        + text[after..]
+                            .chars()
+                            .take_while(|&c| matches!(general_category(c), GeneralCategory::Pe | GeneralCategory::Pf))
+                            .map(char::len_utf8)
+                            .sum::<usize>()
+                } else if model.use_token_end() {
                     if !(ws_from <= after && after <= ws_at) {
                         ws_from = after;
                         ws_at = find_whitespace(text, after, text.len());
@@ -348,11 +376,9 @@ impl Annotator for SentenceDetector {
         PRODUCES
     }
 
-    /// The whitespace definition, and the abbreviation inventory when
-    /// there is one; in JVM parity mode the hash is what it was before
-    /// inventories.
+    /// The whitespace and boundary policy, plus the abbreviation inventory when present.
     fn config_hash(&self) -> u64 {
-        let h = WHITESPACE_HASH;
+        let h = if self.legacy_boundaries { WHITESPACE_HASH } else { fold_hash(WHITESPACE_HASH, 1) };
         if self.inventory.is_unset() { h } else { fold_hash(h, self.inventory.config_hash()) }
     }
 }
@@ -361,6 +387,33 @@ impl Annotator for SentenceDetector {
 mod tests {
     use super::*;
     use turbo_analysis::Document;
+
+    #[test]
+    fn maxent_scores_unspaced_unicode_sentence_ends() {
+        for (language, punctuation, text, sentences) in [
+            ("ja", "。！？!?", "🙂京都です。大阪です。", ["🙂京都です。", "大阪です。"]),
+            ("jpn", "。！？!?", "京都です？！大阪です。", ["京都です？！", "大阪です。"]),
+            ("ja", "。！？!?」", "「京都です。」大阪です。", ["「京都です。」", "大阪です。"]),
+            ("ja", "。！？!?」", "京都です。「大阪です。」", ["京都です。", "「大阪です。」"]),
+            ("ja", "。！？!?", "京都です!大阪です。", ["京都です!", "大阪です。"]),
+            ("ar", ".!?؟۔", "هل وصلت؟نعم.", ["هل وصلت؟", "نعم."]),
+            ("ara", ".!?؟۔", "هل وصلت؟ نعم.", ["هل وصلت؟", "نعم."]),
+        ] {
+            let detector = SentenceDetector::new(SentenceModel::test_model_with(language, punctuation));
+            let mut found = Vec::new();
+            detector.detect(text, &mut found);
+            let found: Vec<_> = found.iter().map(|(s, _)| &text[s.start as usize..s.end as usize]).collect();
+            assert_eq!(found, sentences, "{language}: {text}");
+        }
+    }
+
+    #[test]
+    fn dotted_abbreviations_still_group_before_model_scoring() {
+        let detector = SentenceDetector::new(SentenceModel::test_model_with("de", ".!?"));
+        let mut seen = Vec::new();
+        detector.detect_traced("Das ist z.b. gut.", &mut Scratch::new(), &mut Vec::new(), |c| seen.push(c.at.byte));
+        assert_eq!(seen, [11, 16]);
+    }
 
     #[test]
     fn a_large_document_does_not_pin_its_buffers_to_the_thread() {

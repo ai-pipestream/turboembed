@@ -10,9 +10,30 @@
 
 use std::fmt;
 
-/// The characters `SentenceDetectorFactory` falls back to when a model's
-/// manifest names none: `. ! ?`.
-pub const DEFAULT_EOS: [u16; 3] = [b'.' as u16, b'!' as u16, b'?' as u16];
+/// Common punctuation candidates for an unspecified language.
+pub const DEFAULT_EOS: &str = ".!?؟۔。！？।॥";
+
+/// The punctuation used when training or opening a model without an explicit set.
+/// Language tags may be two or three letters and may carry a region or script.
+pub fn default_eos_characters(language: &str) -> &'static str {
+    let base = language_base(language);
+    let is = |tag: &str| base.eq_ignore_ascii_case(tag);
+    if is("ja") || is("jpn") {
+        "。！？!?」"
+    } else if is("ar") || is("ara") {
+        ".!?؟۔"
+    } else if is("th") || is("tha") {
+        " \n"
+    } else if is("pt") || is("por") {
+        ".?!;:()\u{AB}\u{BB}'\""
+    } else {
+        DEFAULT_EOS
+    }
+}
+
+pub(crate) fn language_base(language: &str) -> &str {
+    language.split(['-', '_']).next().unwrap_or(language)
+}
 
 /// One candidate: the UTF-8 byte offset of an end-of-sentence character
 /// and its UTF-16 index, the position Java reports.
@@ -182,9 +203,9 @@ impl EndOfSentence {
 }
 
 impl Default for EndOfSentence {
-    /// The default set, `. ! ?`.
+    /// The common Unicode punctuation set.
     fn default() -> EndOfSentence {
-        EndOfSentence::new(&DEFAULT_EOS).expect("no surrogates")
+        EndOfSentence::from_chars(DEFAULT_EOS).expect("default punctuation in the BMP")
     }
 }
 
@@ -233,6 +254,6 @@ mod tests {
         assert_eq!(EndOfSentence::from_chars(".\u{1F600}"), Err(SurrogateInSet(0xD83D)));
         assert!(SurrogateInSet(0xDC00).to_string().contains("U+DC00"));
         // Repeats are fine.
-        assert_eq!(EndOfSentence::from_chars("..!?").unwrap(), EndOfSentence::default());
+        assert_eq!(EndOfSentence::from_chars("..!?").unwrap(), EndOfSentence::from_chars(".!?").unwrap());
     }
 }

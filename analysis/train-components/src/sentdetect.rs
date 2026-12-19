@@ -39,16 +39,7 @@ pub const SPLIT: &str = "s";
 /// `SentenceDetectorME.NO_SPLIT`.
 pub const NO_SPLIT: &str = "n";
 
-/// `opennlp.tools.sentdetect.lang.Factory.getEOSCharacters`: the end
-/// characters of a language when a factory is given none.
-pub fn default_eos_characters(language: &str) -> &'static str {
-    match language {
-        "th" | "tha" => " \n",
-        "pt" | "por" => ".?!;:()\u{AB}\u{BB}'\"",
-        "jpn" => "\u{3002}\u{FF01}\u{FF1F}",
-        _ => ".!?",
-    }
-}
+pub use turbo_sentdetect::eos::default_eos_characters;
 
 /// `SentenceDetectorFactory(languageCode, useTokenEnd, abbreviationDictionary,
 /// eosCharacters)` as a training run uses it.
@@ -317,6 +308,52 @@ mod tests {
         }
         assert_eq!(outcomes(&together), "nsnsnsns");
         assert_eq!(together, apart);
+    }
+
+    #[test]
+    fn unicode_end_defaults_are_shared_by_language_aliases() {
+        for language in ["ar", "ara", "ar-EG", "und"] {
+            assert!(default_eos_characters(language).contains('؟'), "{language}");
+        }
+        for language in ["ja", "jpn", "ja-JP", "und"] {
+            assert!(default_eos_characters(language).contains('。'), "{language}");
+        }
+        assert!(default_eos_characters("ja").contains('」'));
+    }
+
+    #[test]
+    fn model_manifest_punctuation_wins_over_unicode_defaults() {
+        use turbo_maxent::ModelFile;
+        use turbo_sentdetect::SentenceModel;
+        use turbo_train::Key;
+
+        let mut params = TrainingParameters::new();
+        params.put(Key::ITERATIONS, 2);
+        params.put(Key::CUTOFF, 0);
+        let stamp = Stamp::at(0);
+        let factory = SentenceDetectorFactory::new("en", true, None, Some(".!?")).unwrap();
+        let trained = train_sentence_model(
+            &samples("Dr. Smith left.\nDid you see him? Yes!\n"),
+            &factory,
+            &params,
+            &mut TrainingConfiguration::default(),
+            stamp,
+        )
+        .unwrap();
+        let original = ModelFile::from_trained_archive(trained.package.to_bytes()).unwrap();
+        let weights = original.entry(MODEL_ENTRY).unwrap();
+        for (lang, mark) in [("ar", '؟'), ("ja", '。'), ("und", '？')] {
+            for spec in [None, Some(""), Some(".!?")] {
+                let mut manifest = stamp.manifest(COMPONENT_NAME, lang);
+                manifest.set(USE_TOKEN_END_KEY, "true");
+                if let Some(spec) = spec {
+                    manifest.set(EOS_CHARACTERS_KEY, spec);
+                }
+                let package = packaged(manifest, vec![(MODEL_ENTRY, weights.to_vec())]).unwrap();
+                let model = SentenceModel::from_trained_archive(package.to_bytes()).unwrap();
+                assert_eq!(model.eos().contains(mark as u16), spec != Some(".!?"), "{lang}: {spec:?}");
+            }
+        }
     }
 
     #[test]
