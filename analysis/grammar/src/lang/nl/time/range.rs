@@ -22,6 +22,10 @@ use super::{
     PARTD, PERIOD, PLURAL, RANGE, RELW, TO, TPOINT, TRANGE, UNIT, YEAR,
 };
 
+mod counted;
+
+pub(super) use counted::RULES as COUNTED_RULES;
+
 /// Two bounds; a day of an open year does not run to a bare year:
 /// `18 nov-2014` is no range.
 fn b_range(v: &[Value], c: &Ctx<'_>) -> Option<Value> {

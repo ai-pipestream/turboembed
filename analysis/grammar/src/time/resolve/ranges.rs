@@ -135,6 +135,7 @@ fn coarse(g: TimeGrain) -> bool {
 }
 
 mod moved_days;
+mod moved_instants;
 
 fn between(
     start: &Point,
@@ -145,7 +146,9 @@ fn between(
 ) -> Option<(TimeKind, TimeGrain, Vec<Moment>)> {
     let start = &yearless::last_before_today(start, end, now);
     if !start.shift.is_zero() || !end.shift.is_zero() {
-        return moved_days::moved_day_range(start, se, end, ee, now).or_else(|| clock_range(start, end, now));
+        return moved_days::moved_day_range(start, se, end, ee, now)
+            .or_else(|| clock_range(start, end, now))
+            .or_else(|| moved_instants::moved_instant_range(start, end, now));
     }
     if let (Some(cs), Some(ce)) = (date_choice(start, now), date_choice(end, now)) {
         let gs = if start.time == TimeOfDay::Now { TimeGrain::Day } else { start.date.grain()? };
