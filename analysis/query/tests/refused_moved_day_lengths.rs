@@ -111,6 +111,11 @@ fn a_refused_length_leaves_the_whole_phrase_as_free_text() {
             ("less than 1.5 months after tomorrow morning", "1.5 months", "morning"),
             ("less than 1.5 months after tomorrow evening", "1.5 months", "evening"),
             ("less than 1.5 months after today morning", "1.5 months", "morning"),
+            ("less than 1.5 months after friday morning", "1.5 months", "morning"),
+            ("less than 1.5 months after christmas morning", "1.5 months", "morning"),
+            ("less than 1.5 months after now", "1.5 months", "now"),
+            ("less than 1.5 hours after now", "1.5 hours", "now"),
+            ("no less than 1.5 months after now", "1.5 months", "now"),
         ],
     );
 }
@@ -192,9 +197,6 @@ fn neighbouring_forms_keep_their_filters() {
     check_rows(&["en", "es"], &want);
 }
 
-/// The phrase may cross one line break, as a grammar mention may, and is
-/// refused as on one line. A paragraph break ends it, so the day after it
-/// still bounds the query.
 /// A comparison whose words before the relation are no length of time,
 /// though the last is a unit word, keeps the filters it has without the
 /// comparison, including the day after `after`.
@@ -210,8 +212,9 @@ fn a_comparison_of_no_length_keeps_its_filters() {
     }
 }
 
-/// A line break ends the phrase, so the day on the next line still
-/// bounds the query.
+/// The phrase may cross one line break, as a grammar mention may, and is
+/// refused as on one line. A paragraph break ends it, so the day after it
+/// still bounds the query.
 #[test]
 fn a_paragraph_break_ends_the_refused_phrase() {
     let after_today = ("after today".to_owned(), QueryComparisonOp::Gte, Some(local("2026-07-15T00:00")), None);
@@ -330,10 +333,11 @@ fn a_fractional_length_before_a_modified_day_keeps_both_filters() {
 /// and the day bound stay.
 #[test]
 fn a_possessive_day_keeps_both_filters() {
-    use QueryComparisonOp::{Gt, Gte, Lt};
+    use QueryComparisonOp::{Gt, Gte, Lt, Range};
     let tomorrow = Some(local("2026-07-15T00:00"));
     let day_after = Some(local("2026-07-16T00:00"));
-    let cases: [(&str, Vec<Row>, &str); 4] = [
+    let morning = ("morning".to_owned(), Range, Some(8 * 3_600), Some(12 * 3_600));
+    let cases: [(&str, Vec<Row>, &str); 5] = [
         (
             "less than 1.5 days after today's meeting",
             vec![("less than 1.5 days".into(), Lt, None, None), ("after today".into(), Gte, tomorrow, None)],
@@ -352,6 +356,15 @@ fn a_possessive_day_keeps_both_filters() {
         (
             "less than 1.5 days after tomorrow's meeting",
             vec![("less than 1.5 days".into(), Lt, None, None), ("after tomorrow".into(), Gte, day_after, None)],
+            "meeting",
+        ),
+        (
+            "less than 1.5 months after tomorrow's morning meeting",
+            vec![
+                ("less than 1.5 months".into(), Lt, None, None),
+                ("after tomorrow".into(), Gte, day_after, None),
+                morning,
+            ],
             "meeting",
         ),
     ];
@@ -430,5 +443,89 @@ fn a_comparison_of_an_amount_keeps_the_day_after_it() {
     ] {
         let plan = analyzer("en").analyze(query).unwrap();
         assert!(plan.filters.iter().any(|f| f.surface == day), "{query}: {:?}", plan.filters);
+    }
+}
+
+/// An exact fractional day or week bound that the grammar already moved a
+/// day by keeps both its moved window and a trailing day-part filter.
+#[test]
+fn an_exact_moved_day_before_a_day_part_keeps_both_filters() {
+    use QueryComparisonOp::{Gte, Lte, Range};
+    let morning = ("morning".to_owned(), Range, Some(8 * 3_600), Some(12 * 3_600));
+    let afternoon = ("afternoon".to_owned(), Range, Some(12 * 3_600), Some(16 * 3_600));
+    let want: [(&str, Vec<Row>); 6] = [
+        (
+            "at most 1.5 days after tomorrow morning",
+            vec![
+                ("at most 1.5 days after tomorrow".into(), Lte, None, Some(local("2026-07-16T12:00"))),
+                morning.clone(),
+            ],
+        ),
+        (
+            "no more than 1.5 days after tomorrow morning",
+            vec![
+                ("no more than 1.5 days after tomorrow".into(), Lte, None, Some(local("2026-07-16T12:00"))),
+                morning.clone(),
+            ],
+        ),
+        (
+            "at most 1.5 days after today afternoon",
+            vec![("at most 1.5 days after today".into(), Lte, None, Some(local("2026-07-15T12:00"))), afternoon],
+        ),
+        (
+            "at most 1.5 weeks after tomorrow morning",
+            vec![
+                ("at most 1.5 weeks after tomorrow".into(), Lte, None, Some(local("2026-07-25T12:00"))),
+                morning.clone(),
+            ],
+        ),
+        (
+            "at most 0.5 days before tomorrow morning",
+            vec![
+                ("at most 0.5 days before tomorrow".into(), Gte, Some(local("2026-07-14T12:00")), None),
+                morning.clone(),
+            ],
+        ),
+        (
+            "at most 1.5 days after friday morning",
+            vec![("at most 1.5 days after friday".into(), Lte, None, Some(local("2026-07-18T12:00"))), morning.clone()],
+        ),
+    ];
+    check_rows(&["en", "es"], &want);
+    check_rows(
+        &["en"],
+        &[(
+            "at most 1.5 days after tomorrow morning and after friday",
+            vec![
+                ("at most 1.5 days after tomorrow".into(), Lte, None, Some(local("2026-07-16T12:00"))),
+                morning,
+                ("after friday".into(), Gte, Some(local("2026-07-18T00:00")), None),
+            ],
+        )],
+    );
+}
+
+/// Whole-valued slash fractions (`4/2`, `2/2`, `4/4`) are whole numbers, so
+/// they keep both their duration reading and the day bound after them.
+#[test]
+fn a_whole_slash_amount_of_quarters_keeps_its_filters() {
+    use QueryComparisonOp::{Eq, Gte, Lt};
+    let after_hoy = ("después de hoy".to_owned(), Gte, Some(local("2026-07-15T00:00")), None);
+    let cases = [
+        ("4/2 quarters después de hoy", "4/2 quarters", Eq, "P6M", 15_552_000_000),
+        ("2/2 quarters después de hoy", "2/2 quarters", Eq, "P3M", 7_776_000_000),
+        ("4/4 quarters después de hoy", "4/4 quarters", Eq, "P3M", 7_776_000_000),
+        ("less than 4/2 quarters después de hoy", "less than 4/2 quarters", Lt, "P6M", 15_552_000_000),
+    ];
+    for language in ["en", "es"] {
+        let a = analyzer(language);
+        for (query, surface, op, timex, ms) in cases {
+            let plan = a.analyze(query).unwrap();
+            assert!(plan.free_text.is_empty(), "{language} {query:?}: free {:?}", plan.free_text);
+            let [first, _] = plan.filters.as_slice() else { panic!("{language} {query:?}: {:?}", plan.filters) };
+            let StructuredFilterPayload::Temporal(t) = &first.payload else { panic!("{language} {query:?}") };
+            assert_eq!((t.value_text.as_str(), t.duration_ms), (timex, Some(ms)), "{language} {query:?}");
+            assert_eq!(rows(&a, query).0, vec![(surface.into(), op, None, None), after_hoy.clone()]);
+        }
     }
 }
