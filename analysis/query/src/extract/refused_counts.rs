@@ -16,9 +16,7 @@ use turbo_analysis_layers::{Times, Tokens};
 use turbo_grammar::engine::paragraph_break_in;
 
 use super::is_unit;
-use super::refused_shifts::{
-    has_fraction, is_ago, is_amount, is_plain_day, is_relation, is_relation_link, joins_phrase,
-};
+use super::refused_shifts::{is_ago, is_plain_day, is_relation, is_relation_link, joins_phrase};
 use crate::lang_model::with_lowercase;
 use crate::model::{FilterKind, QueryFilter};
 use crate::one_pass_filters::source_word_spans;
@@ -371,4 +369,16 @@ pub(super) fn drop_refused_counted_moves(doc: &Document, filters: &mut Vec<Query
         })
         .collect();
     filters.retain(|f| !refused.iter().any(|p| p.start < f.span.end && f.span.start < p.end));
+}
+
+/// A written amount: `3`, `1.5`, `0,001`.
+pub(super) fn is_amount(word: &str) -> bool {
+    word.bytes().any(|b| b.is_ascii_digit()) && word.bytes().all(|b| b.is_ascii_digit() || b == b'.' || b == b',')
+}
+
+/// Whether the text holds a written fraction, a digit, a decimal mark
+/// and a digit: `1.5`, `0,001`. A whole length moves a day exactly, so
+/// only a fraction can be refused.
+pub(super) fn has_fraction(text: &str) -> bool {
+    text.as_bytes().windows(3).any(|w| w[0].is_ascii_digit() && matches!(w[1], b'.' | b',') && w[2].is_ascii_digit())
 }

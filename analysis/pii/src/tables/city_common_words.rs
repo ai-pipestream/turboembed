@@ -7,7 +7,7 @@
 //! The list is the gazetteer's one-token match keys (names and alternate
 //! names) of four letters or
 //! more that are in either of two lists, intersected once and checked in,
-//! so the scanner reads only the 268 keys that collide:
+//! so the scanner reads only the 266 keys that collide:
 //!
 //! - the lower-case entries of SCOWL's `english-words` and
 //!   `american-words` at sizes 10 to 50 (SCOWL 2020.12.07, Kevin
@@ -62,7 +62,7 @@ mod tests {
             })
             .collect();
         let all = keys();
-        assert_eq!(all.len(), 268);
+        assert_eq!(all.len(), 266);
         assert!(all.windows(2).all(|w| w[0] < w[1]), "sorted and unique");
         for &k in all {
             assert!(k.chars().count() >= 4 && !k.contains(' '), "{k:?}");

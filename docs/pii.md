@@ -1156,7 +1156,7 @@ runs `AllStructured` (`RedactionPolicy::opted_in_packs`).
       state scanner reads), not a country's English name (`Luxembourg`,
       `Kuwait`, `Djibouti`), and a one-word name has four letters or more
       and is not in `analysis/pii/src/tables/city_common_words.txt`: the
-      268 one-word gazetteer names that are lower-case words in SCOWL's
+      266 one-word gazetteer names that are lower-case words in SCOWL's
       lists of sizes 10 to 50 or among the 1,000 most frequent first names
       or surnames of the US Census Bureau's 1990 name files (`Mobile`,
       `Reading`, `Price`, `Nice`, `Jackson`, `Florence`, `Austin`), which

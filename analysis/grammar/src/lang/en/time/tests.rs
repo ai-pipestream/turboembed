@@ -395,7 +395,7 @@ fn the_grammar_holds_the_number_rules() {
 #[test]
 fn hyphenated_cues_add_no_rule_that_opens_on_no_or_later() {
     let opening = |first: &str| -> Vec<&str> {
-        range::RULES
+        range::rules()
             .iter()
             .filter(|r| matches!(r.items.first(), Some(Item::Word { text, .. }) if *text == first))
             .map(|r| r.name)

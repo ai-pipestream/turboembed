@@ -19,6 +19,14 @@ three sentence segmenters plus classified abbreviation inventories:
 | `NewlineDetector` (`newline_spans`) | `analysis/sentdetect/src/newline.rs` | Line-oriented sentence splitter writing one sentence per non-blank line into `Sentences` (`turbo:sentences`) |
 | `SentenceDetector` (`SentenceModel`) | `analysis/sentdetect/src/me/mod.rs` | Maximum-entropy end-of-sentence classifier over candidate punctuation positions (`EndOfSentence`) and abbreviation dictionaries, writing `Sentences` (`turbo:sentences`) and `Confidence<Sentences>` |
 
+The maxent detector preserves explicit model punctuation. Without it, the
+trainer and loader share language-aware defaults, including Arabic `؟` and
+Japanese `。！？`. The default detector scores strong Unicode terminators even
+without a following space; if accepted, the split stays after the terminator
+and any immediately following closing punctuation. The model still decides
+whether to split. Changing defaults does not add learned weights to an
+existing archive.
+
 ### Rule and abbreviation-inventory sentence detection
 
 `RuleSentenceDetector` and `RuleSplitter` start from Unicode Standard Annex #29
