@@ -1,7 +1,11 @@
-//! A number right after a currency symbol (`$`, `€`, `£`, `¥`, etc.) is a
-//! price and never the whole part of a following fractional length. Suffix
-//! prices (`5$`, `5€`) stay separate the same way, while a bare number (`5 ½
-//! hour ago`) still reads as a mixed-number length.
+//! A number beside a sign the money reader reads
+//! ([`turbo_numeric::money::DEFAULT_SYMBOLS`]: `$`, `€`, `£`, `¥`, `₹`,
+//! `₩`, `₽`, `₺`, `₪`, `฿`, `₫`) is a price and never the whole part of a
+//! following fractional length. Those eleven are the Unicode `Sc` signs
+//! the money reader maps to a currency; other `Sc` signs (`¢`, `₦`)
+//! price nothing. Suffix prices (`5$`, `5€`) stay separate the same way,
+//! while a bare number (`5 ½ hour ago`) still reads as a mixed-number
+//! length.
 
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
@@ -345,10 +349,86 @@ fn year_month_and_prefixed_ranges_are_not_partial_prices() {
     assert_eq!(free, "12 hour ago");
 }
 
+/// A sign after a bare year outside 1900..=2099 (`1492€`, `2100$`) is
+/// no price sign of it either: the grammars read four-digit years from
+/// 1000 to 2999, so each keeps the year reading it has on its own.
+#[test]
+fn a_sign_after_a_year_outside_1900_to_2099_keeps_its_year() {
+    for lang in ["en", "es", "nl"] {
+        let a = analyzer(lang);
+        for year in [1000, 1492, 1700, 1899, 2100, 2999] {
+            let bounds =
+                (Some(local(&format!("{year}-01-01T00:00:00"))), Some(local(&format!("{}-01-01T00:00:00", year + 1))));
+            for sign in ["$", "€", "£"] {
+                let query = format!("{year}{sign}");
+                let (got, free) = kinds(&a, &query);
+                let want = vec![Kind::Temporal(year.to_string(), QueryComparisonOp::Range, bounds.0, bounds.1)];
+                assert_eq!((got, free), (want, String::new()), "{lang} {query:?}");
+            }
+        }
+    }
+}
+
+/// A grouped prefix amount with two group marks (`€1,000,000`,
+/// `€1.000.000`) is one amount the money reader reads, so the price and
+/// the half hour after it stay apart for every price sign.
+#[test]
+fn grouped_prefix_amounts_with_two_group_marks_stay_prices() {
+    let half_ago = (Some(local("2026-07-13T23:30:00")), Some(local("2026-07-14T00:30:00")));
+    let en = analyzer("en");
+    for &(sign, _) in turbo_numeric::money::DEFAULT_SYMBOLS.iter() {
+        for (price, amount) in [(format!("{sign}1,000,000"), 1_000_000.0), (format!("{sign}1,000,000.50"), 1_000_000.5)]
+        {
+            let query = format!("{price} ½ hour ago");
+            let (got, free) = kinds(&en, &query);
+            let want = vec![
+                Kind::Money(price, amount),
+                Kind::Temporal("½ hour ago".into(), QueryComparisonOp::Range, half_ago.0, half_ago.1),
+            ];
+            assert_eq!((got, free), (want, String::new()), "en {query:?}");
+        }
+    }
+    for lang in ["es", "nl"] {
+        let a = analyzer(lang);
+        for &(sign, _) in turbo_numeric::money::DEFAULT_SYMBOLS.iter() {
+            for (price, amount) in
+                [(format!("{sign}1.000.000"), 1_000_000.0), (format!("{sign}1.000.000,50"), 1_000_000.5)]
+            {
+                let query = format!("{price} ½ hour ago");
+                let (got, free) = kinds(&a, &query);
+                let want = vec![
+                    Kind::Money(price, amount),
+                    Kind::Temporal("½ hour ago".into(), QueryComparisonOp::Range, half_ago.0, half_ago.1),
+                ];
+                assert_eq!((got, free), (want, String::new()), "{lang} {query:?}");
+            }
+        }
+    }
+}
+
+/// The price signs are exactly the `Sc` symbols the money reader maps
+/// to a currency. Every one of them has Unicode general category `Sc`,
+/// and `Sc` signs it does not read price nothing (covered by
+/// `a_sign_the_money_reader_does_not_read_leaves_the_length_whole`).
+#[test]
+fn price_signs_are_the_money_readers_sc_symbols() {
+    for &(sign, _) in turbo_numeric::money::DEFAULT_SYMBOLS.iter() {
+        assert_eq!(turbo_unicode::category::general_category(sign), turbo_unicode::GeneralCategory::Sc, "{sign:?}");
+    }
+    for sign in ['\u{00A2}', '\u{00A4}', '\u{20A6}', '\u{20B1}', '\u{FF04}'] {
+        assert_eq!(turbo_unicode::category::general_category(sign), turbo_unicode::GeneralCategory::Sc, "{sign:?}");
+        assert!(!turbo_numeric::money::DEFAULT_SYMBOLS.iter().any(|&(s, _)| s == sign), "{sign:?}");
+    }
+    let five_half_ago = (Some(local("2026-07-13T18:30:00")), Some(local("2026-07-13T19:30:00")));
+    let (got, free) = kinds(&analyzer("en"), "¤5 ½ hour ago");
+    let want = vec![Kind::Temporal("5 ½ hour ago".into(), QueryComparisonOp::Range, five_half_ago.0, five_half_ago.1)];
+    assert_eq!((got, free), (want, String::new()));
+}
+
 #[test]
 fn four_digit_amounts_outside_year_range_are_prices() {
     let three_pm = (Some(15 * 3600), Some(16 * 3600));
-    for (query, price, amount) in [("1000€ 3pm", "1000€", 1000.0), ("1500€ 3pm", "1500€", 1500.0)] {
+    for (query, price, amount) in [("3000€ 3pm", "3000€", 3000.0), ("9999€ 3pm", "9999€", 9999.0)] {
         let (got, free) = kinds(&analyzer("en"), query);
         let want = vec![
             Kind::Money(price.into(), amount),
