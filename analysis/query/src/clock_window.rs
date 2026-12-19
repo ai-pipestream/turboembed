@@ -6,13 +6,16 @@
 //! range and its cue each keep their own filter.
 
 mod anchor;
+mod day_range;
 mod decade;
 mod dutch;
+mod entre;
 mod less_head;
 mod tail;
 
 use crate::lang_model::{is_despues, is_es_business_day_qualifier, is_es_number_word, with_lowercase};
 use anchor::{is_es_day_picker, is_es_holiday, iso_date_at, la_opens_holiday, picker_opens_holiday};
+pub(crate) use day_range::{extend_day_range_head, token_is_spelled_hour};
 pub(crate) use decade::{bare_decade, bare_decade_end, past_bare_decade};
 pub(crate) use dutch::splits_dutch_week;
 pub(crate) use less_head::{extend_less_than, extend_menos_head, joined_keeps_negation};
@@ -53,47 +56,6 @@ pub(crate) fn peek_after_day(text: &str, starts: &[u32], ends: &[u32], lo: usize
     (is(link - 2, "el") || is(link - 2, "del"))
         && crate::spanish_clock::folded_word_eq(token(link - 1), "dia")
         && !turbo_grammar::engine::lexer::in_address(text, starts[hi] as usize, ends[hi] as usize)
-}
-
-/// Extends a Spanish window that stopped at its left reach on the first
-/// day of a day range (`1 al 3 de julio`) back to the `de` or `del` that
-/// opens the range, as `desde` and `entre` already reach it: the opener
-/// belongs to the range the grammar reads, not to the free text.
-pub(crate) fn extend_day_range_head(text: &str, starts: &[u32], ends: &[u32], lo: usize) -> usize {
-    let day = token_has_digit(text, starts, ends, lo)
-        || token_is(text, starts, ends, lo, "primero")
-        || with_lowercase(token_at(text, starts, ends, lo), crate::lang_model::is_es_day_number);
-    let last = tail::day_range_last(text, starts, ends, lo);
-    let opened = lo > 0
-        && last + 1 < starts.len()
-        && day
-        && with_lowercase(token_at(text, starts, ends, lo - 1), |w| matches!(w, "de" | "del"))
-        && with_lowercase(token_at(text, starts, ends, last + 1), |w| matches!(w, "a" | "al" | "hasta"))
-        && !turbo_grammar::engine::lexer::in_address(text, starts[lo - 1] as usize, ends[lo - 1] as usize);
-    if opened { lo - 1 } else { lo }
-}
-
-/// Whether a Spanish hour is spelled out in token `k` (`tres` in `a las tres
-/// p. m.`).
-fn token_is_spelled_hour(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
-    with_lowercase(token_at(text, starts, ends, k), |l| {
-        matches!(
-            l,
-            "una"
-                | "uno"
-                | "dos"
-                | "tres"
-                | "cuatro"
-                | "cinco"
-                | "seis"
-                | "siete"
-                | "ocho"
-                | "nueve"
-                | "diez"
-                | "once"
-                | "doce"
-        )
-    })
 }
 
 fn is_common_es_phrase(slice: &str) -> bool {
