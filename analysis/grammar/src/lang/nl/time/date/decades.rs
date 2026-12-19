@@ -16,8 +16,8 @@ pub(in crate::lang) fn b_decade(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 /// `het decennium 90`, `decennium van 1990`: the decade those digits
-/// name. Two digits other than `00` that a time unit follows count it
-/// instead: `een decennium van 10 jaar`.
+/// name. A number counting a time unit stays with it, as in
+/// `een decennium van 10 jaar`.
 pub(in crate::lang) fn b_decennium_digits(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let year = v.last()?;
     (!counts_after_decennium(c, c.end - 1)).then(|| en::b_decade(&[*year], c))?

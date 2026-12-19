@@ -35,9 +35,13 @@ pub(in crate::lang) fn b_years_tens(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// range whose end is such a decade reads the same: `desde los ochenta
 /// hasta los noventa`, `entre los 80 y los 90`.
 pub(in crate::lang) fn b_bare_tens(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let last = v.last()?;
+    if dig_len(last) == 4 && c.start >= 4 && decade_pair(c, c.start - 4) {
+        return en::b_decade(&[*last], c);
+    }
     let ends = phrase_ends(c, c.end) || bare_range_start(c);
-    let digits = c.lexeme(c.end - 1).kind != Kind::Numeral || dig_len(v.last()?) == 2;
-    (ends && digits && term(v.last()?).0 >= 20).then(|| b_years_tens(v, c))?
+    let digits = c.lexeme(c.end - 1).kind != Kind::Numeral || dig_len(last) == 2;
+    (ends && digits && term(last).0 >= 20).then(|| b_years_tens(v, c))?
 }
 
 /// Whether the text ends at lexeme `i` or punctuation that closes a
@@ -82,6 +86,22 @@ pub(in crate::lang) fn b_years_digits(v: &[Value], c: &Ctx<'_>) -> Option<Value>
     }
 }
 
+/// In `los años 1990 y los 2000` the second `los` repeats `los años`.
+/// Check the same phrase from either builder so both numbers are decades
+/// or both are years, including when `entre` opens a range.
+fn decade_pair(c: &Ctx<'_>, start: usize) -> bool {
+    let round = |i| matches!(c.raw(i).as_bytes(), [b'1'..=b'9', b'0'..=b'9', b'0'..=b'9', b'0']);
+    start + 5 < c.lexed.len()
+        && c.word(start) == "los"
+        && matches!(c.word(start + 1), "años" | "anos")
+        && round(start + 2)
+        && matches!(c.word(start + 3), "y" | "e" | "o" | "ni")
+        && c.word(start + 4) == "los"
+        && round(start + 5)
+        && phrase_ends(c, start + 6)
+        && (start + 1..=start + 5).all(|i| c.joins_previous(i))
+}
+
 /// A following year makes `los años 2000 y los 2001` a list of years.
 /// Conjunctions include `y o`, `y/o` and `o bien`. The next year may
 /// repeat an article or the singular noun. A new `los años` instead
@@ -93,7 +113,7 @@ fn lists_years(c: &Ctx<'_>) -> bool {
         && c.word(first) == "y"
         && first + 1 < c.lexed.len()
         && year(first + 1);
-    if entre_range {
+    if entre_range || decade_pair(c, c.start) {
         return false;
     }
     let mut a = first;

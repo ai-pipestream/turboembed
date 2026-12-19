@@ -45,12 +45,22 @@ pub(crate) fn extend_decade_tail(text: &str, starts: &[u32], ends: &[u32], trigg
     year_list_end(text, starts, ends, trigger, hi)
 }
 
+/// `los 2000` may repeat `los años` at the end of a pair of decades.
+/// As for `los 90`, let the grammar see what the number might count.
+fn possible_pair_end(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
+    let year = token_at(text, starts, ends, k);
+    k >= 5
+        && matches!(year.as_bytes(), [b'1'..=b'9', b'0'..=b'9', b'0'..=b'9', b'0'])
+        && token_is(text, starts, ends, k - 1, "los")
+        && token_is(text, starts, ends, k - 5, "los")
+}
+
 /// Where a window's text ends. After a bare decade's number it runs on to
 /// the next token or the end of the text, so the grammar sees a sign the
 /// tokens leave out (`los 90 %`, `los 90€`) and refuses the decade there.
 pub(crate) fn bare_decade_end(text: &str, starts: &[u32], ends: &[u32], hi: usize, spanish: bool) -> usize {
     let end = ends[hi - 1] as usize;
-    if !(spanish && bare_decade(text, starts, ends, hi - 1)) {
+    if !(spanish && (bare_decade(text, starts, ends, hi - 1) || possible_pair_end(text, starts, ends, hi - 1))) {
         return end;
     }
     let next = starts.get(hi).map_or(text.len(), |&s| s as usize);
@@ -77,7 +87,8 @@ fn year_list_end(text: &str, starts: &[u32], ends: &[u32], trigger: usize, hi: u
             break;
         }
         if year(k) {
-            return hi.max(k + 1);
+            let peek = k + 1 < starts.len() && possible_pair_end(text, starts, ends, k);
+            return hi.max(k + 1 + usize::from(peek));
         }
         if !with_lowercase(token(k), |w| {
             matches!(w, "y" | "e" | "o" | "ó" | "o\u{301}" | "ni" | "bien" | "/" | "," | ";")

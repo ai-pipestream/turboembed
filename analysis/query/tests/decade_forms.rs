@@ -241,16 +241,25 @@ fn two_digits_after_de_stay_an_amount() {
     assert_eq!(got, want);
 }
 
-/// Dutch two digits after `decennium` are a count, as Spanish two digits
+/// Dutch digits before a time unit are a count, as Spanish two digits
 /// after `de` are: `een decennium van 10 jaar` keeps its two durations,
 /// and the digits never read as a short decade.
 #[test]
-fn dutch_two_digits_after_decennium_stay_a_count() {
+fn dutch_digits_before_a_time_unit_stay_a_count() {
     use QueryComparisonOp::{Eq, Range};
     let analyzer = analyzer("nl");
     let now = (Some(local("2020-01-01T00:00")), Some(local("2030-01-01T00:00")));
     let nineties = (Some(local("1990-01-01T00:00")), Some(local("2000-01-01T00:00")));
-    let cases: [(&str, Vec<Row>); 9] = [
+    let cases: [(&str, Vec<Row>); 12] = [
+        ("het decennium 1990 jaar", vec![("het decennium 1990".to_string(), Range, nineties.0, nineties.1)]),
+        (
+            "het decennium 5 jaar",
+            vec![("het decennium".to_string(), Range, now.0, now.1), ("5 jaar".to_string(), Eq, None, None)],
+        ),
+        (
+            "het decennium 100 jaar",
+            vec![("het decennium".to_string(), Range, now.0, now.1), ("100 jaar".to_string(), Eq, None, None)],
+        ),
         (
             "een decennium van 10 jaar",
             vec![("een decennium".to_string(), Eq, None, None), ("10 jaar".to_string(), Eq, None, None)],
@@ -409,7 +418,14 @@ fn spanish_years_in_wider_lists_read_as_each_year() {
         let (start, end) = (local(&format!("{y}-01-01T00:00")), local(&format!("{}-01-01T00:00", y + 1)));
         (y.to_string(), QueryComparisonOp::Range, Some(start), Some(end))
     };
-    let lists: [(&str, &[i32]); 39] = [
+    let lists: [(&str, &[i32]); 46] = [
+        ("los años 1990 y los 2000 libros", &[1990, 2000]),
+        ("los años 1990 y 2000", &[1990, 2000]),
+        ("los años 1990 y el 2000", &[1990, 2000]),
+        ("los años 1990 y la 2000", &[1990, 2000]),
+        ("los años 1991 y los 2000", &[1991, 2000]),
+        ("entre los años 1991 y los 2000", &[1991, 2000]),
+        ("entre los años 1990 y los 2001", &[1990, 2001]),
         ("los años 2000 o bien el 2001", &[2000, 2001]),
         ("los años 2000 y/o bien los 2001", &[2000, 2001]),
         ("los años 2000 y o ni el 2001", &[2000, 2001]),
@@ -485,6 +501,7 @@ fn a_spanish_round_year_with_no_year_after_it_stays_the_decade() {
     let both = (Some(local("2000-01-01T00:00")), Some(local("2011-01-01T00:00")));
     let yesterday = (Some(local("2026-07-13T00:00")), Some(local("2026-07-14T00:00")));
     let y2001 = (Some(local("2001-01-01T00:00")), Some(local("2002-01-01T00:00")));
+    let y2010 = (Some(local("2010-01-01T00:00")), Some(local("2011-01-01T00:00")));
     check(&["es", "en", "nl"], &[("entre los años 2000 y 2010", "entre los años 2000 y 2010", Range, both)]);
     let decade = ("los años 2000".to_string(), Range, d.0, d.1);
     let mut misses = Vec::new();
@@ -492,6 +509,7 @@ fn a_spanish_round_year_with_no_year_after_it_stays_the_decade() {
         let analyzer = analyzer(lang);
         for (query, rest) in [
             ("los años 2000 y los años 2010", vec![("los años 2010".to_string(), Range, tens.0, tens.1)]),
+            ("los años 2000 y los\n\n2010", vec![("2010".to_string(), Range, y2010.0, y2010.1)]),
             ("los años 2000 y los\n\n2001", vec![("2001".to_string(), Range, y2001.0, y2001.1)]),
             ("los años 2000 y o\n\n2001", vec![("2001".to_string(), Range, y2001.0, y2001.1)]),
             ("los años 2000 y los https://example.com 2001", vec![("2001".to_string(), Range, y2001.0, y2001.1)]),
@@ -514,7 +532,7 @@ fn a_spanish_round_year_with_no_year_after_it_stays_the_decade() {
 
 /// Only a number in the same paragraph takes the running decade away
 /// from `het decennium`: a word after it, or digits after a blank line,
-/// leave it. A two-digit time count is covered separately above.
+/// leave it. A time count is covered separately above.
 /// Other counts like `5 dingen` still suppress the running decade.
 #[test]
 fn a_dutch_decennium_checks_numbers_in_its_own_paragraph() {
@@ -531,10 +549,33 @@ fn a_dutch_decennium_checks_numbers_in_its_own_paragraph() {
             misses.push(format!("nl {query:?}: got {got:?} free {free:?}, want the running decade first"));
         }
     }
-    for query in ["het decennium 3 keer", "het decennium 5 dingen"] {
+    for query in ["het decennium 3 keer", "het decennium 5 dingen", "het decennium 5", "het decennium 100"] {
         let (got, free) = temporal(&analyzer, query);
         if !got.is_empty() {
             misses.push(format!("nl {query:?}: got {got:?} free {free:?}, want no filter"));
+        }
+    }
+    assert!(misses.is_empty(), "\n{}", misses.join("\n"));
+}
+
+/// A repeated `los` can stand for `los años` between two round years.
+#[test]
+fn repeated_los_names_a_pair_of_decades() {
+    use QueryComparisonOp::Range;
+    let start = Some(local("1990-01-01T00:00"));
+    let middle = Some(local("2000-01-01T00:00"));
+    let end = Some(local("2010-01-01T00:00"));
+    let pair = vec![("los años 1990".to_string(), Range, start, middle), ("los 2000".to_string(), Range, middle, end)];
+    let range = "entre los años 1990 y los 2000";
+    let mut misses = Vec::new();
+    for lang in ["es", "en", "nl"] {
+        let a = analyzer(lang);
+        for q in ["los años 1990 y los 2000", "en los años 1990 y los 2000", "los años 1990 y los 2000.", range] {
+            let (got, _) = temporal(&a, q);
+            let expected = if q == range { vec![(range.to_string(), Range, start, end)] } else { pair.clone() };
+            if got != expected {
+                misses.push(format!("{lang} {q:?}: got {got:?}, want {expected:?}"));
+            }
         }
     }
     assert!(misses.is_empty(), "\n{}", misses.join("\n"));

@@ -270,11 +270,13 @@ fn is_currency(c: char) -> bool {
     turbo_unicode::category::general_category(c) == turbo_unicode::category::GeneralCategory::Sc
 }
 
-/// Two digits following `decennium` can count a time unit (`90 jaar`).
-/// The written `00` always names the decade starting in 2000.
+/// A number following `decennium` can count a time unit (`5 jaar`,
+/// `90 jaar`, `100 jaar`). A full decade year and `00` keep their
+/// decade reading even before a unit.
 fn counts_after_decennium(ctx: &Ctx<'_>, a: usize) -> bool {
     let word = ctx.word(a);
-    word.len() == 2
+    let full_decade = word.len() == 4 && !word.starts_with('0') && word.ends_with('0');
+    !full_decade
         && word != "00"
         && ctx.joins_previous(a + 1)
         && DUTCH_TIMES.lexicon().lookup(ctx.word(a + 1)).iter().any(|e| e.dim == UNIT)
