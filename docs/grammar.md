@@ -969,7 +969,30 @@ where they choose a reading:
   the start. As an open upper bound in a query, `until`, `till`,
   `hasta` and `tot` before such a period include it too: `until next
   week`, `hasta la próxima semana` and `tot volgende week` end before
-  07-27, and `until tomorrow` before 07-16. A lower bound stays at the
+  07-27, and `until tomorrow` before 07-16. `through`, `thru`, `up to` and
+  Dutch `tot en met` are the same bound before a whole date, named from the
+  reference or by itself: `through next week` ends before 07-27, `tot en
+  met morgen` before 07-16, `through july 20` and `tot en met 20 juli`
+  before 07-21, `through july` before 08-01, `through friday` before
+  07-18 and `through the week 31` before 08-03. A date that the next
+  words join into a point inside it reads as that point does with no
+  cue: a clock or a part of the day after a day (`through tomorrow 3pm`,
+  `through july 20 at 5pm`, `through friday morning`, `tot en met morgen
+  om vijf`, `tot en met 20 juli 15 uur`), a clock after a day counted
+  from a date (`through 2 weeks from today 3pm`, `tot en met 2 dagen voor
+  vrijdag om 15 uur`), though not a part of the day after one (`through
+  2 weeks from today morning` keeps the bound), and `of` or `after` after an
+  article and a unit with no date of its own (`tot en met de maand van
+  oktober`). Words that do not join keep
+  the bound, as `until` keeps it: `through tomorrow at the office`,
+  `through tomorrow 5`, `through next week after lunch`, `through next
+  month monday` and `through next week morning` end before the period's
+  end and read the rest on its own. A number after an article and a unit
+  goes on naming it only as a week number or a year in four figures
+  (`tot de week 31`, `tot het jaar 2008`), so `tot de maand 10` and `tot en
+  met de maand 10` keep the bound. A bare `to` with no range start before
+  it is a goal, not a bound: `move the meeting to next week` reads `next
+  week` alone, while `from today to next week` stays one range. A lower bound stays at the
   period's start (`from next week` and `since next week` start on 07-20),
   `before next week`, `antes de la próxima semana` and `voor volgende
   week` stay strictly before 07-20, and `next week` on its own is 07-20
