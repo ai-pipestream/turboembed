@@ -74,6 +74,9 @@ fn priced_fraction_end(src: &str, start: usize) -> Option<usize> {
     while let Some(c) = src.get(..at).unwrap_or_default().chars().next_back().filter(|c| c.is_whitespace()) {
         at -= c.len_utf8();
     }
+    if turbo_grammar::engine::paragraph_break_in(&src[at..start]) {
+        return None;
+    }
     let suffix_sign = src.get(..at).and_then(|s| s.chars().next_back()).filter(|&c| is_price_sign(c));
     if let Some(sign) = suffix_sign {
         at -= sign.len_utf8();
@@ -93,21 +96,18 @@ fn priced_fraction_end(src: &str, start: usize) -> Option<usize> {
     }
     let bytes = src.as_bytes();
     let mut after = start;
-    for field in 0..2 {
-        while bytes.get(after).is_some_and(u8::is_ascii_digit) {
-            after += 1;
-        }
-        if field == 0 {
-            if bytes.get(after) != Some(&b'/') {
-                return None;
-            }
-            after += 1;
-        }
-    }
     while bytes.get(after).is_some_and(u8::is_ascii_digit) {
         after += 1;
     }
-    (bytes.get(after) != Some(&b'/')).then_some(after)
+    if after == start || bytes.get(after) != Some(&b'/') {
+        return None;
+    }
+    let denom = after + 1;
+    after = denom;
+    while bytes.get(after).is_some_and(u8::is_ascii_digit) {
+        after += 1;
+    }
+    (after > denom && bytes.get(after) != Some(&b'/')).then_some(after)
 }
 
 /// Whether a priced `m/n` fraction starts at `start`, with or without a unit.
@@ -130,9 +130,24 @@ pub(crate) fn follows_bare_priced_fraction(src: &str, start: usize) -> bool {
     })
 }
 
+/// Whether `span` ends in a priced `m/n` fraction (`$5 1/2`, `€1,000 1/2`,
+/// `$ 1/2` after `5$`), so a grammar money span absorbed a fraction that
+/// follows a separate price.
+pub(crate) fn ends_in_priced_fraction(src: &str, span: turbo_analysis::Span) -> bool {
+    let (start, end) = (span.start as usize, span.end as usize);
+    let bytes = src.as_bytes();
+    let mut denom = end;
+    while denom > start && bytes.get(denom - 1).is_some_and(u8::is_ascii_digit) {
+        denom -= 1;
+    }
+    denom < end && denom > start && bytes.get(denom - 1) == Some(&b'/') && priced_fraction_end(src, denom) == Some(end)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{follows_bare_priced_fraction, follows_priced_amount};
+    use turbo_analysis::Span;
+
+    use super::{ends_in_priced_fraction, follows_bare_priced_fraction, follows_priced_amount};
 
     #[test]
     fn priced_fractions_cover_both_slash_fields() {
@@ -141,6 +156,7 @@ mod tests {
             assert!(follows_priced_amount(src, numerator), "{src:?}");
             assert!(follows_priced_amount(src, src.find('/').unwrap() + 1), "{src:?}");
             assert!(follows_bare_priced_fraction(src, numerator), "{src:?}");
+            assert!(ends_in_priced_fraction(src, Span::new(0, src.len() as u32)), "{src:?}");
         }
         for src in ["5$ 1/2 dag", "€5 1/2 hour ago"] {
             let numerator = src[..src.find('/').unwrap() - 1].rfind(' ').map_or(0, |at| at + 1);
@@ -148,5 +164,10 @@ mod tests {
             assert!(!follows_bare_priced_fraction(src, numerator), "{src:?}");
             assert!(!follows_bare_priced_fraction(src, src.find('/').unwrap() + 1), "{src:?}");
         }
+        assert!(ends_in_priced_fraction("5$ 1/2 at 3pm", Span::new(1, 6)));
+        for (src, end) in [("$5", 2), ("$5/hour", 7), ("$5 1/2 per hour", 15), ("$1/2", 4), ("€5\n\n1/2", 8)] {
+            assert!(!ends_in_priced_fraction(src, Span::new(0, end)), "{src:?}");
+        }
+        assert!(!ends_in_priced_fraction("€5 1/2/2026", Span::new(0, 8)));
     }
 }

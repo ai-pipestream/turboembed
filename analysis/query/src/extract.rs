@@ -176,7 +176,9 @@ fn extract_money(doc: &Document, existing: &[QueryFilter]) -> Vec<QueryFilter> {
             let view = money.spans.view();
             for (ix, raw_span) in money.spans.iter() {
                 let (span, surface) = source_span_and_surface(doc, view, raw_span);
-                if existing.iter().any(|f| f.span.overlaps(span)) {
+                if (key.name == GRAMMAR_MONEY.name && written_amounts::ends_in_priced_fraction(doc.source(), span))
+                    || existing.iter().any(|f| f.span.overlaps(span))
+                {
                     continue;
                 }
                 let m = money.get(ix);

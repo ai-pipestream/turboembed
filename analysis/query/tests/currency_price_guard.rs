@@ -328,6 +328,7 @@ fn year_month_and_prefixed_ranges_are_not_partial_prices() {
     let january = (Some(local("2024-01-01T00:00:00")), Some(local("2024-02-01T00:00:00")));
     let july = (Some(local("2026-07-01T00:00:00")), Some(local("2026-08-01T00:00:00")));
     let half_ago = (Some(local("2026-07-13T23:30:00")), Some(local("2026-07-14T00:30:00")));
+    let ten_to_twelve_half_ago = (Some(local("2026-07-13T11:30:00")), Some(local("2026-07-13T15:00:00")));
     for lang in ["en", "es"] {
         let a = analyzer(lang);
         for (query, surface, bounds) in
@@ -344,9 +345,16 @@ fn year_month_and_prefixed_ranges_are_not_partial_prices() {
         ];
         assert_eq!((got, free), (want, String::new()), "{lang}");
     }
-    let (got, free) = kinds(&analyzer("en"), "€10-12 ½ hour ago");
-    assert_eq!(got, vec![Kind::Money("€10".into(), 10.0)]);
-    assert_eq!(free, "12 hour ago");
+    for query in ["$10-12 ½ hour ago", "€10-12 ½ hour ago", "£10-12 ½ hour ago"] {
+        let (got, free) = kinds(&analyzer("en"), query);
+        let want = vec![Kind::Temporal(
+            "10-12 ½ hour ago".into(),
+            QueryComparisonOp::Range,
+            ten_to_twelve_half_ago.0,
+            ten_to_twelve_half_ago.1,
+        )];
+        assert_eq!((got, free), (want, String::new()), "{query:?}");
+    }
 }
 
 /// A sign after a bare year outside 1900..=2099 (`1492€`, `2100$`) is
@@ -529,21 +537,33 @@ fn priced_fractions_keep_valid_lengths_and_quantities_only() {
             assert!(matches!(got[0], Kind::Money(_, _)), "{lang} {query:?}: {got:?}");
         }
     }
-    for query in ["$5 1/2 sec", "$5 1/2 second", "$5 3/4 second", "5$ 1/2 sec"] {
-        let (got, _) = kinds(&analyzer("en"), query);
-        assert!(got.iter().any(|kind| matches!(kind, Kind::Duration(..))), "{query:?}: {got:?}");
-        assert!(got.iter().any(|kind| matches!(kind, Kind::Money(..))), "{query:?}: {got:?}");
+    for (query, price, amount, length, ms) in [
+        ("$5 1/2 sec", "$5", 5.0, "1/2 sec", 500),
+        ("$5 1/2 second", "$5", 5.0, "1/2 second", 500),
+        ("$5 3/4 second", "$5", 5.0, "3/4 second", 750),
+        ("5$ 1/2 sec", "5$", 5.0, "1/2 sec", 500),
+        ("€1,000 1/2 second", "€1,000", 1000.0, "1/2 second", 500),
+    ] {
+        let (got, free) = kinds(&analyzer("en"), query);
+        let want = vec![Kind::Money(price.into(), amount), Kind::Duration(length.into(), Some(ms))];
+        assert_eq!((got, free), (want, String::new()), "{query:?}");
     }
-    for (query, want) in [("€5 1/2 at 15:00", "15:00"), ("€5 1/2 at 3pm", "3pm"), ("5$ 1/2 at 3pm", "3pm")] {
-        let (got, _) = kinds(&analyzer("en"), query);
-        let surfaces: Vec<&str> = got
-            .iter()
-            .filter_map(|kind| match kind {
-                Kind::Temporal(surface, ..) => Some(surface.as_str()),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(surfaces, [want], "{query:?}: {got:?}");
+    let three_pm = (Some(15 * 3600), Some(16 * 3600));
+    let fifteen = (Some(15 * 3600), Some(15 * 3600 + 60));
+    for (query, price, clock, bounds) in [
+        ("$5 1/2 at 15:00", "$5", "15:00", fifteen),
+        ("€5 1/2 at 15:00", "€5", "15:00", fifteen),
+        ("$5 1/2 at 3pm", "$5", "3pm", three_pm),
+        ("€5 1/2 at 3pm", "€5", "3pm", three_pm),
+        ("5$ 1/2 at 3pm", "5$", "3pm", three_pm),
+        ("$5 1/2 3pm", "$5", "3pm", three_pm),
+    ] {
+        let (got, free) = kinds(&analyzer("en"), query);
+        let want = vec![
+            Kind::Money(price.into(), 5.0),
+            Kind::Temporal(clock.into(), QueryComparisonOp::Range, bounds.0, bounds.1),
+        ];
+        assert_eq!((got, free), (want, "1 2".into()), "{query:?}");
     }
 }
 

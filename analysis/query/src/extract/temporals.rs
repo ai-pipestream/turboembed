@@ -22,7 +22,10 @@ fn is_subspan_of_money_or_quantity(doc: &Document, span: Span) -> bool {
             let view = m.spans.view();
             if m.spans.iter().any(|(_, raw)| {
                 let s = doc.to_source(view, raw);
-                s.overlaps(span) && s.end.saturating_sub(s.start) > span_len
+                s.overlaps(span)
+                    && s.end.saturating_sub(s.start) > span_len
+                    && !(key.name == GRAMMAR_MONEY.name
+                        && super::written_amounts::ends_in_priced_fraction(doc.source(), s))
             }) {
                 return true;
             }
