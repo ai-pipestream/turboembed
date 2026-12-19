@@ -20,7 +20,11 @@
 //! and a whole length reads apart from it. A length whose unit
 //! one language shares with another (`week` is English and Dutch) can
 //! read alone when no filter reads the day it moves at all: `1,5 week na
-//! vandaag`. It is refused the same way.
+//! vandaag`. It is refused the same way. So is a length with a half
+//! after its unit before `ago` or `geleden` when a comma or dash
+//! before the joining word (`1 hour, and a half ago`, `1 maand, en een
+//! half geleden`) keeps the spaced tail reading from holding: neither
+//! the length before the half nor a bare `ago` reads alone.
 
 use turbo_analysis::{Document, Span};
 use turbo_analysis_layers::{Portion, TimeGrain, TimeKind};
@@ -31,11 +35,15 @@ use crate::lang_model::{is_despues, with_lowercase};
 use crate::model::{FilterKind, QueryFilter, TemporalFilter};
 use crate::one_pass_filters::source_word_spans;
 
-use super::written_amounts::{Amount, amount_before, halved_amount, is_vulgar, joins_words, unit_before_half};
+use super::written_amounts::{amount_before, joins_words, unit_before_half};
 
-/// How many words one part of a length can take after its amount: `1.5
-/// business days`, `1,5 días hábiles`.
-const MAX_PART_WORDS: usize = 3;
+mod length;
+
+pub(crate) use length::is_unit;
+use length::{
+    MAX_PART_WORDS, fractional_length_before, is_day_unit, is_joining_word, is_part_word, joins_phrase,
+    tail_unit_before,
+};
 
 fn is_relation(lower: &str) -> bool {
     matches!(lower, "after" | "before" | "from" | "ago" | "antes" | "na" | "voor" | "vanaf") || is_despues(lower)
@@ -70,97 +78,6 @@ fn outer_relation(src: &str, toks: &[Span], inner: usize) -> Option<usize> {
     let outer = if word(before).eq_ignore_ascii_case("the") { before.checked_sub(1)? } else { before };
     let connected = (outer..=inner).all(|i| joins_words(&src[toks[i].end as usize..toks[i + 1].start as usize]));
     (connected && with_lowercase(word(outer), is_relation)).then_some(outer)
-}
-
-/// Whether `gap` holds only whitespace, commas and dashes, so no sentence
-/// ends in it. One line break is part of a phrase, as in a grammar
-/// mention; `phrase_before` and `joins_parts` refuse a paragraph break.
-fn joins_phrase(gap: &str) -> bool {
-    gap.chars().all(|c| c.is_whitespace() || c == ',' || turbo_unicode::props::dash(c))
-}
-
-/// A conjunction joins two parts of a length only if the words
-/// on both sides belong to the same sentence and paragraph.
-fn joins_parts(src: &str, toks: &[Span], k: usize) -> bool {
-    if k == 0 || k + 1 >= toks.len() {
-        return false;
-    }
-    (k - 1..=k).all(|i| {
-        let gap = &src[toks[i].end as usize..toks[i + 1].start as usize];
-        // In “and ½ years” the amount sits in the gap before the unit.
-        let lead = if i == k { gap.trim_end().strip_suffix(is_vulgar).unwrap_or(gap) } else { gap };
-        joins_phrase(lead) && !paragraph_break_in(gap)
-    })
-}
-
-#[test]
-fn conjunction_before_a_fraction_symbol() {
-    // A fraction symbol has no word span of its own. One line break joins
-    // as a space does, and a paragraph break on either side does not.
-    for (gap, joins) in [
-        (" ½ ", true),
-        (" ⅓ ", true),
-        (" ¼ ", true),
-        ("\n½ ", true),
-        (" ½\n", true),
-        (". ½ ", false),
-        ("\n\n½ ", false),
-        (" ½\n\n", false),
-        (" ½! ", false),
-    ] {
-        let src = format!("month and{gap}years");
-        let end = src.len() as u32;
-        let words = [Span::new(0, 5), Span::new(6, 9), Span::new(end - 5, end)];
-        assert_eq!(joins_parts(&src, &words, 1), joins, "{src:?}");
-    }
-}
-
-/// The last word of a length of time, in English, Spanish or Dutch.
-pub(crate) fn is_unit(lower: &str) -> bool {
-    is_clock_unit(lower) || is_day_unit(lower)
-}
-
-#[rustfmt::skip]
-fn is_clock_unit(lower: &str) -> bool {
-    matches!(
-        lower,
-        "second" | "seconds" | "sec" | "secs" | "minute" | "minutes" | "min" | "mins" | "hour" | "hours" | "hr" | "hrs"
-            | "segundo" | "segundos" | "minuto" | "minutos" | "hora" | "horas"
-            | "seconde" | "seconden" | "minuut" | "minuten" | "uur" | "uren"
-    )
-}
-
-/// The last word of a day-or-longer length in English, Spanish or
-/// Dutch. A clock unit is not one: it never reads as a date.
-#[rustfmt::skip]
-fn is_day_unit(lower: &str) -> bool {
-    matches!(
-        lower,
-        "day" | "days" | "week" | "weeks" | "wk" | "wks" | "fortnight" | "fortnights" | "weekend" | "weekends"
-            | "weekday" | "weekdays" | "month" | "months" | "year" | "years" | "yr" | "yrs"
-            | "día" | "días" | "dia" | "dias" | "semana" | "semanas" | "quincena" | "quincenas" | "finde" | "findes"
-            | "mes" | "meses" | "año" | "años" | "hábil" | "hábiles" | "habil" | "habiles"
-            | "dag" | "dagen" | "werkdag" | "werkdagen" | "weken" | "maand" | "maanden" | "jaar" | "jaren"
-    )
-}
-
-/// A unit the grammar stores as two weeks. A whole number of its halves
-/// is whole weeks, which move a day as `3 weeks` does: `1.5 fortnights
-/// after today`, `1 quincena y media después de hoy`.
-fn is_two_week_unit(lower: &str) -> bool {
-    matches!(lower, "fortnight" | "fortnights" | "quincena" | "quincenas")
-}
-
-/// A word of one part of a length after its amount: `1.5 business
-/// days`, `1,5 días hábiles`.
-fn is_part_word(lower: &str) -> bool {
-    is_unit(lower) || matches!(lower, "business" | "working")
-}
-
-/// A word joining two parts of one length: `1 month and 1.5 days`, `1
-/// mes y 1,5 días`, `1 maand en 1,5 dag`.
-fn is_joining_word(lower: &str) -> bool {
-    matches!(lower, "and" | "y" | "en")
 }
 
 /// Whether `cue link` is a comparison the grammar reads before a length:
@@ -290,7 +207,9 @@ fn phrase_before(src: &str, toks: &[Span], start: u32, present: bool) -> Option<
         return None;
     }
     let last = relation.checked_sub(1)?;
-    let unit = unit_before_half(src, toks, last).unwrap_or(last);
+    // A comma or dash before the joining word (`1 hour, and a half
+    // ago`) keeps the half on the length, as a space does.
+    let unit = unit_before_half(src, toks, last).or_else(|| tail_unit_before(src, toks, relation)).unwrap_or(last);
     // A sentence can end before the relation or between the relation
     // and its day: `We liggen 1,5 week voor. Morgen beginnen we.`
     let links = toks.get(last..=at)?;
@@ -344,71 +263,6 @@ fn cue_before(src: &str, toks: &[Span], length: usize) -> Option<u32> {
         _ => turbo_grammar::time::comparison_cue(&words)?.0,
     };
     Some(toks[length - taken].start)
-}
-
-/// The first amount of a length with at least one fractional part.
-/// Walk back through parts joined by `and`, `y` or `en` (`1 month and
-/// 1.5 days`). A length without a joining word is a separate mention
-/// (`2 days 1.5 months after today`). Halves of a unit of two weeks are
-/// whole weeks and no fraction (`1.5 fortnights`).
-fn fractional_length_before(
-    src: &str,
-    toks: &[Span],
-    mut unit: usize,
-    mut halved: bool,
-    clock: bool,
-) -> Option<Amount> {
-    let word = |k: usize| &src[toks[k].range()];
-    // Ignore a joining word separated from either part by a sentence
-    // or paragraph break. The nearest amount still belongs to the move.
-    let word = |k: usize| {
-        let text = word(k);
-        if with_lowercase(text, is_joining_word) && !joins_parts(src, toks, k) { "" } else { text }
-    };
-    let is = |k: usize, f: fn(&str) -> bool| with_lowercase(word(k), f);
-    // The words of one part sit in one sentence: in `version 1.5. Months
-    // after today` the amount ends a sentence, so it is no length of the
-    // unit after it.
-    let inline_after = |k: usize| {
-        src[toks[k].end as usize..toks[k + 1].start as usize]
-            .chars()
-            .all(|c| c.is_whitespace() || turbo_unicode::props::dash(c))
-    };
-    let mut fraction = false;
-    loop {
-        // Back over the unit and the words inside the part to its amount:
-        // `1.5 business days`, `1,5 días hábiles`.
-        let mut part = unit;
-        let amount = if halved {
-            halved_amount(src, toks, unit)
-        } else {
-            loop {
-                if unit - part >= MAX_PART_WORDS || !is(part, is_part_word) {
-                    return None;
-                }
-                if let Some(amount) = amount_before(src, toks, part) {
-                    break amount;
-                }
-                part = part.checked_sub(1)?;
-                if !inline_after(part) {
-                    return None;
-                }
-            }
-        };
-        let whole_weeks = amount.halves && is(unit, is_two_week_unit);
-        fraction |= amount.fraction && !whole_weeks && (clock || is(unit, is_day_unit));
-        let first = amount.first;
-        if first < 2 || !is(first - 1, is_joining_word) {
-            return fraction.then_some(amount);
-        }
-        // An earlier part can also end in a half: “2 días y medio y 1,5 meses”.
-        let last = first - 2;
-        unit = unit_before_half(src, toks, last).unwrap_or(last);
-        if !is(unit, is_unit) {
-            return fraction.then_some(amount);
-        }
-        halved = unit != last;
-    }
 }
 
 /// A length can be followed by its relation or by another part: `1,5 week
@@ -474,16 +328,70 @@ fn is_unit_of_fraction(src: &str, toks: &[Span], filter: &QueryFilter) -> bool {
         || (at + 2..(at + 4).min(toks.len())).any(|last| unit_before_half(src, toks, last) == Some(at))
 }
 
+/// A word after its length that moves it from now with no day after
+/// it: `3 days ago`, `3 dagen geleden`.
+fn is_postposed(lower: &str) -> bool {
+    matches!(lower, "ago" | "geleden")
+}
+
+/// Whether the filter is a length of `unit` that a half tail may follow
+/// on one line: `1 maand` in `1 maand, en een half geleden`. The time
+/// pass takes a day unit, the quantity pass any time unit, as the time
+/// pass refuses a half-tailed length of any unit before `ago`.
+fn may_precede_tail(src: &str, filter: &QueryFilter, unit: fn(&str) -> bool) -> bool {
+    let length = match &filter.kind {
+        FilterKind::Temporal(t) => t.kind == TimeKind::Duration,
+        FilterKind::Quantity(_) => true,
+        _ => false,
+    };
+    if !length {
+        return false;
+    }
+    let last = filter.surface.rsplit(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
+    if !with_lowercase(last, unit) {
+        return false;
+    }
+    let after = src[filter.span.end as usize..].trim_start_matches(|c: char| {
+        crate::one_pass_filters::same_line_gap_char(c) || c == ',' || turbo_unicode::props::dash(c)
+    });
+    let word = after.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
+    with_lowercase(word, is_joining_word)
+}
+
+/// The end of `ago` or `geleden` after a half tail that follows the
+/// length ending at `end` on one line, if any: `1 maand` in `1 maand,
+/// en een half geleden`, where a comma or dash before the joining word
+/// keeps the spaced tail reading from holding.
+fn postposed_after_tail(src: &str, toks: &[Span], end: u32) -> Option<u32> {
+    let unit = toks.partition_point(|t| t.end <= end).checked_sub(1)?;
+    if toks[unit].end != end || !with_lowercase(&src[toks[unit].range()], is_unit) {
+        return None;
+    }
+    (unit + 3..=unit + 4).find_map(|post| {
+        toks.get(post)
+            .filter(|span| {
+                tail_unit_before(src, toks, post) == Some(unit) && with_lowercase(&src[span.range()], is_postposed)
+            })
+            .map(|span| span.end)
+    })
+}
+
 /// Drops the time and quantity filters of a phrase that moves a day by a length
 /// the grammar refuses: the day's own filter, and any filter the length
 /// or the comparison read alone. A length that moves a day no filter
 /// reads (`1,5 week na vandaag`) is refused the same way when the length
 /// is one the grammar refuses to move a day by. A unit of a fractional length
-/// read alone as a date is dropped too.
+/// read alone as a date is dropped too. So is a day-unit length that a
+/// half tail and `ago` or `geleden` follow on one line when a comma or
+/// dash before the joining word keeps the whole phrase from reading
+/// (`1 maand, en een half geleden`), and a quantity of any unit with
+/// such a tail, as the time pass refuses it whatever its unit.
 pub(super) fn drop_refused_shifts(doc: &Document, filters: &mut Vec<QueryFilter>, quantities: &mut Vec<QueryFilter>) {
     let src = doc.source();
     let lone_unit = |f: &QueryFilter| with_lowercase(&f.surface, is_day_unit);
-    let may_move = |f: &QueryFilter| may_follow_relation(src, f) || may_precede_relation(src, f);
+    let may_move = |f: &QueryFilter| {
+        may_follow_relation(src, f) || may_precede_relation(src, f) || may_precede_tail(src, f, is_unit)
+    };
     if !filters.iter().chain(quantities.iter()).any(may_move) && !filters.iter().any(lone_unit) {
         return;
     }
@@ -513,6 +421,15 @@ pub(super) fn drop_refused_shifts(doc: &Document, filters: &mut Vec<QueryFilter>
         let first = phrase_before(src, &toks, day, false)?;
         (first <= f.span.start).then(|| Span::new(first, day))
     }));
-    filters.retain(|f| !refused.iter().any(|phrase| phrase.contains(f.span)));
-    quantities.retain(|f| !refused[unread..].iter().any(|phrase| phrase.contains(f.span)));
+    // A length the punctuated tail strands before `ago` or `geleden`
+    // goes with the tail and the postposed word, as a spaced one does.
+    let tailed: Vec<Span> = filters
+        .iter()
+        .filter(|f| may_precede_tail(src, f, is_day_unit))
+        .chain(quantities.iter().filter(|f| may_precede_tail(src, f, is_unit)))
+        .filter_map(|f| postposed_after_tail(src, &toks, f.span.end).map(|end| Span::new(f.span.start, end)))
+        .collect();
+    let in_any = |spans: &[Span], f: &QueryFilter| spans.iter().any(|phrase| phrase.contains(f.span));
+    filters.retain(|f| !in_any(&refused, f) && !in_any(&tailed, f));
+    quantities.retain(|f| !in_any(&refused[unread..], f) && !in_any(&tailed, f));
 }
