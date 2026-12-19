@@ -1062,14 +1062,50 @@ where they choose a reading:
   number can carry a half (`1 y media semanas después de hoy` reads as
   `1,5 semanas después de hoy`), and an hour length can be a half or
   end in one (`media hora`, `1 y media horas`, `1 hora y media después
-  de las 3`).
+  de las 3`). The unit may be a working day (`5 días hábiles después de
+  hoy`).
 - A counted range of whole days, weeks, months or years moved forward
   from a day runs from the day the lower count lands on to the end of
   the day the upper count lands on: `3 to 5 days from today`, `between 3
   and 5 days after christmas`, `de 3 a 5 días después de hoy` and `entre
   3 y 5 días a partir de hoy`. With today 2026-07-14, `3 to 5 days from
-  today` is 2026-07-17 to the end of 2026-07-19. Counts in hours, a
-  fraction or a lower count above the upper form no such range.
+  today` is 2026-07-17 to the end of 2026-07-19.
+- A counted move back is the mirror window, from the day the upper count
+  lands on to the end of the day the lower count lands on: `3 to 5 days
+  before today`, `3 to 5 days ago`, `de 3 a 5 días antes de hoy`, `hace
+  de 3 a 5 días` and `hace entre 3 y 5 días` are 2026-07-09 to the end
+  of 2026-07-11. A reversed pair (`5 to 3 days from today`) reads as the
+  ordered one.
+- Dutch reads counted moves the same way: `3 tot 5 dagen na vandaag`,
+  `tussen 3 en 5 dagen vanaf vandaag` and `3 tot 5 dagen gerekend vanaf
+  vandaag` are 2026-07-17 to the end of 2026-07-19, `3 tot 5 dagen voor
+  vandaag` and `tussen 3 en 5 dagen geleden` 2026-07-09 to the end of
+  2026-07-11, and `3 tot 5 uur na vandaag` and `3 tot 5 uur geleden`
+  follow the rule for hours below. The connector is `tot`, `tot en met`,
+  `t/m` or a dash. Opened by `van` or `tussen`, counts in `uur` before a
+  moved bound are the clock range (`tussen 15 en 17 uur na maandag` is
+  15:00 to 17:00 and the bound), not a move.
+- A counted move in hours, minutes or seconds follows the rule for one
+  such move: from a day it counts from that day's 00:00, from today
+  from now, from a clock from the clock, and `ago` / `hace` from now.
+  The window ends at the end of the unit the farther count lands in, as
+  a day window ends at the end of its last day: `3 to 5 hours from
+  tomorrow` is 03:00 to 06:00 of 2026-07-15, `3 to 5 hours from 5pm`
+  20:00 to 23:00, `3 to 5 hours before 5pm` 12:00 to 15:00. With the
+  reference at 2026-07-14 15:20, `3 to 5 hours from today` and `de 3 a
+  5 horas después de hoy` are 18:20 to 21:20, as `3 to 5 hours ago` is
+  10:20 to 13:20. A count in days stays a move in days even when its
+  fraction comes to hours: `1.5 to 3 days from today` is still
+  2026-07-15 12:00 to the end of 2026-07-17. A clock moves by clock units only, so `3
+  to 5 days from 5pm` forms no range. `3 to 5 hours from now` uses the
+  reference instant just as `from today` does. Before a part of a day the
+  counted phrase forms no range; the upper single move reads alone, also
+  with `between` (`between 3 and 5 hours from tomorrow morning` leaves
+  `3` free and reads `5 hours from tomorrow morning`).
+- A fractional count moves by its exact length (`Duration::exact`): a
+  fraction of a day or week is that many hours, so `1.5 to 3 days from
+  today` is 2026-07-15T12:00 to the end of 2026-07-17. A fraction of a
+  month, a year or a working day has no exact length and forms no range.
 - The end of a day reached by a move is that day's last second, with
   second grain: `end of 3 days from today`, `end of 2 weeks from
   today`, `end of the day 3 days from today` and `3 days from the end

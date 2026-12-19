@@ -159,7 +159,7 @@ mod secure {
     use tokio::sync::mpsc;
     use tokio::task::JoinHandle;
     use tokio_rustls::TlsAcceptor;
-    use tokio_rustls::rustls::crypto::ring;
+    use tokio_rustls::rustls::crypto::aws_lc_rs;
     use tokio_rustls::rustls::pki_types::pem::PemObject;
     use tokio_rustls::rustls::pki_types::{CertificateDer, PrivateKeyDer};
     use tokio_rustls::rustls::server::WebPkiClientVerifier;
@@ -183,7 +183,7 @@ mod secure {
     /// The server side of TLS 1.2 and 1.3 with `tls`'s certificate. With a
     /// client CA, a client must present a certificate that CA signed.
     pub(super) fn config(tls: &TlsConfig) -> Result<Arc<ServerConfig>, String> {
-        let provider = Arc::new(ring::default_provider());
+        let provider = Arc::new(aws_lc_rs::default_provider());
         let certs = certificates("--tls-cert", &tls.cert)?;
         let key =
             PrivateKeyDer::from_pem_file(&tls.key).map_err(|e| format!("--tls-key {}: {e}", tls.key.display()))?;
