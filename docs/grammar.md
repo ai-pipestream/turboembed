@@ -1072,6 +1072,15 @@ where they choose a reading:
   de 3 a 5 días` and `hace entre 3 y 5 días` are 2026-07-09 to the end
   of 2026-07-11. A reversed pair (`5 to 3 days from today`) reads as the
   ordered one.
+- A counted move opened by `from` or `desde` is the same window, as `from
+  monday to friday` is `monday to friday`: `from 3 to 5 days from today`
+  and `desde 3 a 5 días después de hoy` are 2026-07-17 to the end of
+  2026-07-19, and `from 3 to 5 days ago` is the window back. `from 3 days
+  from today` names one day and stays a lower bound. Before a window
+  that opens with `between` or `entre`, `from` and `desde` keep the
+  reading they have before any such range, a lower bound at its start:
+  `from between 3 and 5 days from today` is 2026-07-17 and later, as
+  `from between monday and friday` is Monday and later.
 - Dutch reads counted moves the same way: `3 tot 5 dagen na vandaag`,
   `tussen 3 en 5 dagen vanaf vandaag` and `3 tot 5 dagen gerekend vanaf
   vandaag` are 2026-07-17 to the end of 2026-07-19, `3 tot 5 dagen voor

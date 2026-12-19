@@ -12,7 +12,13 @@ pub(super) const fn rr(
     r(name, dim, 0, items, build)
 }
 
-pub(in crate::lang::en::time) static RULES: &[Rule] = &[
+/// All English range rules in chart order, with counted-move rules in place.
+pub(in crate::lang::en::time) fn rules() -> &'static [Rule] {
+    static ALL: std::sync::OnceLock<Vec<Rule>> = std::sync::OnceLock::new();
+    crate::lang::concat_rules(&ALL, &[BEFORE_COUNTED, super::counted::RULES, AFTER_COUNTED])
+}
+
+static BEFORE_COUNTED: &[Rule] = &[
     rr("to", TO, &[word("to")], b_empty),
     rr("to_dash", TO, &[word("-")], b_empty),
     rr("to_en_dash", TO, &[word("\u{2013}")], b_empty),
@@ -123,53 +129,9 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
         &[word("from"), node(MONTH), opt_word("the"), node(MDAY), node(TO), opt_word("the"), node(MDAY)],
         b_month_days,
     ),
-    // A counted move: `3 to 5 days from today`.
-    rr(
-        "range_counts_after",
-        RANGE,
-        &[node(AMOUNT), node(TO), node(AMOUNT), node(UNIT), word("after"), node(DPOINT)],
-        |v, c| counted_move(c, &v[0], &v[2], &v[3], v.last()?, false),
-    ),
-    rr(
-        "range_counts_from",
-        RANGE,
-        &[node(AMOUNT), node(TO), node(AMOUNT), node(UNIT), word("from"), node(DPOINT)],
-        |v, c| counted_move(c, &v[0], &v[2], &v[3], v.last()?, false),
-    ),
-    rr(
-        "range_between_counts_after",
-        RANGE,
-        &[word("between"), node(AMOUNT), word("and"), node(AMOUNT), node(UNIT), word("after"), node(DPOINT)],
-        |v, c| counted_move(c, &v[0], &v[1], &v[2], v.last()?, false),
-    ),
-    rr(
-        "range_between_counts_from",
-        RANGE,
-        &[word("between"), node(AMOUNT), word("and"), node(AMOUNT), node(UNIT), word("from"), node(DPOINT)],
-        |v, c| counted_move(c, &v[0], &v[1], &v[2], v.last()?, false),
-    ),
-    // A counted move back: `3 to 5 days before today`, `3 to 5 days ago`.
-    rr(
-        "range_counts_before",
-        RANGE,
-        &[node(AMOUNT), node(TO), node(AMOUNT), node(UNIT), word("before"), node(DPOINT)],
-        |v, c| counted_move(c, &v[0], &v[2], &v[3], v.last()?, true),
-    ),
-    rr(
-        "range_between_counts_before",
-        RANGE,
-        &[word("between"), node(AMOUNT), word("and"), node(AMOUNT), node(UNIT), word("before"), node(DPOINT)],
-        |v, c| counted_move(c, &v[0], &v[1], &v[2], v.last()?, true),
-    ),
-    rr("range_counts_ago", RANGE, &[node(AMOUNT), node(TO), node(AMOUNT), node(UNIT), word("ago")], |v, c| {
-        counted_ago(c, &v[0], &v[2], &v[3])
-    }),
-    rr(
-        "range_between_counts_ago",
-        RANGE,
-        &[word("between"), node(AMOUNT), word("and"), node(AMOUNT), node(UNIT), word("ago")],
-        |v, c| counted_ago(c, &v[0], &v[1], &v[2]),
-    ),
+];
+
+static AFTER_COUNTED: &[Rule] = &[
     // Clock ranges.
     rr("trange", TRANGE, &[node(TPOINT), node(TO), node(TPOINT)], b_trange),
     rr("trange_from", TRANGE, &[word("from"), node(TPOINT), node(TO), node(TPOINT)], b_trange),
