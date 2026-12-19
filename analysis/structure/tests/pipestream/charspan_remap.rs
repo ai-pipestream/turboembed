@@ -6,8 +6,8 @@ use turbo_analysis_layers::{LayoutBoxes, PageBoundingBox};
 use turbo_structure::pipestream::{PipestreamError, seed_document};
 
 use crate::wire_enc::{
-    CellSpec, ProtoBuf, TextBaseSpec, enc_bbox, enc_cell, enc_group, enc_prov_charspan, enc_prov_page, enc_ref,
-    enc_wrapped_text,
+    CellSpec, ProtoBuf, TextBaseSpec, enc_bbox, enc_cell, enc_group, enc_group_parent, enc_prov_charspan,
+    enc_prov_page, enc_ref, enc_wrapped_text,
 };
 
 fn refusal(bytes: Vec<u8>) -> (String, String) {
@@ -80,6 +80,63 @@ fn table_cell_ref_doc(orig: &str, text: &str, prov: &[Vec<u8>], inline_text: &st
                         }),
                     );
                 }
+            });
+    });
+    pb.into_bytes()
+}
+
+fn non_leaf_table_cell_doc(prov: &[Vec<u8>]) -> Vec<u8> {
+    let mut pb = ProtoBuf::new();
+    pb.raw_bytes(5, &enc_group("#/body", 0, 1, &["#/tables/0"]));
+    let parent = TextBaseSpec {
+        parent: Some("#/tables/0"),
+        prov,
+        children: &["#/texts/1"],
+        ..TextBaseSpec::simple("#/texts/0", 17, "AA BB CC")
+    };
+    pb.raw_bytes(7, &enc_wrapped_text(6, &parent, |_| {}));
+    let child = TextBaseSpec { parent: Some("#/texts/0"), ..TextBaseSpec::simple("#/texts/1", 17, "DD") };
+    pb.raw_bytes(7, &enc_wrapped_text(6, &child, |_| {}));
+    pb.msg(9, |t| {
+        t.str_val(1, "#/tables/0")
+            .raw_bytes(2, &enc_ref("#/body"))
+            .raw_bytes(3, &enc_ref("#/texts/0"))
+            .int32(4, 1)
+            .int32(6, 21)
+            .msg(12, |d| {
+                d.int32(2, 1).int32(3, 1);
+                d.raw_bytes(
+                    1,
+                    &enc_cell(&CellSpec {
+                        ref_item: Some("#/texts/0"),
+                        ..CellSpec::new(0, 0, 1, 1, "", false, false, 1)
+                    }),
+                );
+            });
+    });
+    pb.into_bytes()
+}
+
+fn kv_graph_cell_doc(value_ref: &str, texts_and_groups: impl FnOnce(&mut ProtoBuf)) -> Vec<u8> {
+    let mut pb = ProtoBuf::new();
+    pb.raw_bytes(5, &enc_group("#/body", 0, 1, &["#/key_value_items/0"]));
+    texts_and_groups(&mut pb);
+    pb.msg(10, |kv| {
+        kv.str_val(1, "#/key_value_items/0")
+            .raw_bytes(2, &enc_ref("#/body"))
+            .raw_bytes(3, &enc_ref(value_ref))
+            .int32(4, 1)
+            .int32(6, 13)
+            .msg(12, |g| {
+                g.msg(1, |c| {
+                    c.int32(1, 1).int32(2, 0).str_val(3, "Key");
+                });
+                g.msg(1, |c| {
+                    c.int32(1, 2).int32(2, 1).raw_bytes(6, &enc_ref(value_ref));
+                });
+                g.msg(2, |l| {
+                    l.int32(1, 1).int32(2, 0).int32(3, 1);
+                });
             });
     });
     pb.into_bytes()
@@ -230,4 +287,62 @@ fn single_page_unions_page_only_multi_page_and_inline_override_stamps_remain_int
         ),
     );
     assert!(seed_document(&plain.into_bytes()).is_ok());
+}
+
+#[test]
+fn non_leaf_subtree_multi_page_stripped_charspans_are_refused() {
+    let prov = p1_p2_marker_and_body_prov(2);
+
+    // Non-leaf TableCell target: subtree gathering strips the parent charspans.
+    let (self_ref, detail) = refusal(non_leaf_table_cell_doc(&prov));
+    assert_eq!(self_ref, "#/tables/0");
+    assert!(detail.contains("multi-page provenance charspan"), "{detail}");
+
+    // KV GraphCell referencing the same non-leaf Text target.
+    let kv_non_leaf = kv_graph_cell_doc("#/texts/0", |pb| {
+        let parent = TextBaseSpec {
+            parent: Some("#/key_value_items/0"),
+            prov: &prov,
+            children: &["#/texts/1"],
+            ..TextBaseSpec::simple("#/texts/0", 17, "AA BB CC")
+        };
+        pb.raw_bytes(7, &enc_wrapped_text(6, &parent, |_| {}));
+        let child = TextBaseSpec { parent: Some("#/texts/0"), ..TextBaseSpec::simple("#/texts/1", 17, "DD") };
+        pb.raw_bytes(7, &enc_wrapped_text(6, &child, |_| {}));
+    });
+    let (kv_ref, kv_detail) = refusal(kv_non_leaf);
+    assert_eq!(kv_ref, "#/key_value_items/0");
+    assert!(kv_detail.contains("multi-page provenance charspan"), "{kv_detail}");
+
+    // Group GraphCell: leaves on page 1 and page 2 each carry a boxed charspan.
+    let leaf_p1 = [enc_prov_charspan(Some(1), Some(&enc_bbox(5.0, 10.0, 25.0, 30.0, 1)), Some((0, 5)))];
+    let leaf_p2 = [enc_prov_charspan(Some(2), Some(&enc_bbox(30.0, 10.0, 130.0, 30.0, 1)), Some((0, 5)))];
+    let group_doc = kv_graph_cell_doc("#/groups/0", |pb| {
+        pb.raw_bytes(
+            6,
+            &enc_group_parent("#/groups/0", Some("#/key_value_items/0"), 4, 1, &["#/texts/0", "#/texts/1"]),
+        );
+        let t0 = TextBaseSpec {
+            parent: Some("#/groups/0"),
+            prov: &leaf_p1,
+            ..TextBaseSpec::simple("#/texts/0", 17, "AA BB")
+        };
+        pb.raw_bytes(7, &enc_wrapped_text(6, &t0, |_| {}));
+        let t1 = TextBaseSpec {
+            parent: Some("#/groups/0"),
+            prov: &leaf_p2,
+            ..TextBaseSpec::simple("#/texts/1", 17, "CC DD")
+        };
+        pb.raw_bytes(7, &enc_wrapped_text(6, &t1, |_| {}));
+    });
+    let (g_ref, g_detail) = refusal(group_doc);
+    assert_eq!(g_ref, "#/key_value_items/0");
+    assert!(g_detail.contains("multi-page provenance charspan"), "{g_detail}");
+
+    // Valid single-page subtree control keeps the page-1 union over the cell text.
+    let single_page = p1_p2_marker_and_body_prov(1);
+    let (doc, _) = seed_document(&non_leaf_table_cell_doc(&single_page)).expect("single-page subtree seeds");
+    let lb: Vec<_> =
+        doc.get::<LayoutBoxes>().unwrap().iter().map(|b| (&doc.source()[b.span.range()], b.page_box())).collect();
+    assert_eq!(lb, vec![("AA BB CC DD", PageBoundingBox::new(1, 5.0, 10.0, 130.0, 30.0))]);
 }

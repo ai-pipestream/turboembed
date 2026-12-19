@@ -917,8 +917,9 @@ non-finite or inverted bounding boxes, bottom-left boxes without a positive
 declared page height, `page_no` below 1, invalid `charspan` bounds,
 one item's boxes mixing entries with and without `charspan`, boxed
 `charspan` ranges on one item that overlap, multi-page boxed `charspan`
-entries whose `orig` remapping clears a range or that cover no non-whitespace
-item text, a table cell
+entries whose `orig` remapping clears a range, whose leaf-local ranges a
+non-leaf table or graph cell subtree would strip, or that cover no
+non-whitespace item text, a table cell
 bbox with no page declared on its table, row or referenced item, a table
 cell bbox whose row, table and referenced item declare different pages
 (the row's page, else the referenced item's first page, else the table's

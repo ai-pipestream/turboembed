@@ -11,8 +11,8 @@ use super::convert::{Builder, LeafSpec, WalkContext};
 use super::convert_kv::{KvEmit, checkbox_state_text, emit_kv_pair, walk_field_children};
 use super::convert_tables::trim_ws;
 use super::prov::{
-    ResolvedProv, effective_text_and_orig, extract_media_time, furniture_kind, resolve_cell_target_prov,
-    resolve_own_prov, resolve_text_prov,
+    ResolvedProv, effective_text_and_orig, extract_media_time, furniture_kind, has_boxed_nonempty_charspan,
+    resolve_cell_target_prov, resolve_own_prov, resolve_text_prov,
 };
 use super::types::{DocItemLabel, GraphCell, GraphData, GraphLinkLabel, KeyValueItem, ProvenanceItem};
 use super::validate::{RefTarget, collect_cell_target_text, resolve_item_ref};
@@ -162,6 +162,7 @@ fn claim_subtree_boxes(
     target: RefTarget,
     active: &mut BTreeSet<RefTarget>,
     all_fresh: &mut bool,
+    stripped_boxed_charspan: &mut bool,
     mut unclaimed_provs: Option<&mut Vec<ProvenanceItem>>,
 ) {
     if !active.insert(target) || active.len() > 128 {
@@ -179,6 +180,7 @@ fn claim_subtree_boxes(
                 let base = v.base();
                 if fresh && let Some(out) = unclaimed_provs.as_deref_mut() {
                     for p in &base.prov {
+                        *stripped_boxed_charspan |= has_boxed_nonempty_charspan(p);
                         let mut stripped = p.clone();
                         stripped.charspan = None;
                         out.push(stripped);
@@ -186,7 +188,14 @@ fn claim_subtree_boxes(
                 }
                 for c in &base.children {
                     if let Ok(ct) = resolve_item_ref(doc, &base.self_ref, c) {
-                        claim_subtree_boxes(b, ct, active, all_fresh, unclaimed_provs.as_deref_mut());
+                        claim_subtree_boxes(
+                            b,
+                            ct,
+                            active,
+                            all_fresh,
+                            stripped_boxed_charspan,
+                            unclaimed_provs.as_deref_mut(),
+                        );
                     }
                 }
             }
@@ -195,7 +204,14 @@ fn claim_subtree_boxes(
             let g = &doc.groups[i];
             for c in &g.children {
                 if let Ok(ct) = resolve_item_ref(doc, &g.self_ref, c) {
-                    claim_subtree_boxes(b, ct, active, all_fresh, unclaimed_provs.as_deref_mut());
+                    claim_subtree_boxes(
+                        b,
+                        ct,
+                        active,
+                        all_fresh,
+                        stripped_boxed_charspan,
+                        unclaimed_provs.as_deref_mut(),
+                    );
                 }
             }
         }
@@ -211,7 +227,8 @@ impl Builder<'_> {
     pub(super) fn claim_target_boxes(&mut self, target: RefTarget) -> bool {
         let mut active = BTreeSet::new();
         let mut all_fresh = true;
-        claim_subtree_boxes(self, target, &mut active, &mut all_fresh, None);
+        let mut stripped_boxed_charspan = false;
+        claim_subtree_boxes(self, target, &mut active, &mut all_fresh, &mut stripped_boxed_charspan, None);
         all_fresh
     }
 }
@@ -231,13 +248,15 @@ fn select_cell_prov<'p>(
         (false, Some(rt)) => {
             let mut active = BTreeSet::new();
             let mut all_fresh = true;
+            let mut stripped_boxed_charspan = false;
             let mut unclaimed = Vec::new();
-            claim_subtree_boxes(b, rt, &mut active, &mut all_fresh, Some(&mut unclaimed));
+            claim_subtree_boxes(b, rt, &mut active, &mut all_fresh, &mut stripped_boxed_charspan, Some(&mut unclaimed));
             if all_fresh {
                 return &cell.prov;
             }
             if !unclaimed.is_empty() {
                 *stripped_slot = resolve_own_prov(&b.doc.pages, &unclaimed);
+                stripped_slot.remap_cleared_charspan = stripped_boxed_charspan;
             } else {
                 *stripped_slot = cell.prov.without_boxes();
             }

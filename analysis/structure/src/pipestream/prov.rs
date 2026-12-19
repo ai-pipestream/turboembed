@@ -237,11 +237,18 @@ pub(super) fn resolve_text_prov(
     resolved
 }
 
+/// Whether `p` carries a non-empty `charspan` on an actual boxed page entry,
+/// so stripping it loses sub-span geometry rather than an empty marker.
+pub(super) fn has_boxed_nonempty_charspan(p: &ProvenanceItem) -> bool {
+    p.has_page_no && p.page_no >= 1 && p.bbox.is_some() && matches!(p.charspan, Some((s, e)) if s >= 0 && e > s)
+}
+
 fn gather_subtree_provs(
     doc: &RawDocument,
     target: RefTarget,
     active: &mut BTreeSet<RefTarget>,
     out: &mut Vec<ProvenanceItem>,
+    stripped_boxed_charspan: &mut bool,
 ) {
     if !active.insert(target) || active.len() > 128 {
         active.remove(&target);
@@ -252,13 +259,14 @@ fn gather_subtree_provs(
             if let Some(v) = &doc.texts[i].variant {
                 let base = v.base();
                 for p in &base.prov {
+                    *stripped_boxed_charspan |= has_boxed_nonempty_charspan(p);
                     let mut stripped = p.clone();
                     stripped.charspan = None;
                     out.push(stripped);
                 }
                 for c in &base.children {
                     if let Ok(ct) = resolve_item_ref(doc, &base.self_ref, c) {
-                        gather_subtree_provs(doc, ct, active, out);
+                        gather_subtree_provs(doc, ct, active, out, stripped_boxed_charspan);
                     }
                 }
             }
@@ -266,7 +274,7 @@ fn gather_subtree_provs(
         RefTarget::Group(i) => {
             for c in &doc.groups[i].children {
                 if let Ok(ct) = resolve_item_ref(doc, &doc.groups[i].self_ref, c) {
-                    gather_subtree_provs(doc, ct, active, out);
+                    gather_subtree_provs(doc, ct, active, out, stripped_boxed_charspan);
                 }
             }
         }
@@ -324,8 +332,15 @@ pub(super) fn resolve_cell_target_prov(doc: &RawDocument, target: RefTarget) -> 
     }
     let mut active = BTreeSet::new();
     let mut flat = Vec::new();
-    gather_subtree_provs(doc, target, &mut active, &mut flat);
-    resolve_own_prov(&doc.pages, &flat)
+    let mut stripped_boxed_charspan = false;
+    gather_subtree_provs(doc, target, &mut active, &mut flat, &mut stripped_boxed_charspan);
+    // Subtree charspans are leaf-local, so gathering strips them. Record that
+    // loss like a remap clear so multi-page boxes refuse in
+    // `record_prov_layout_boxes` instead of stamping page 1 over all text,
+    // while single-page subtrees still keep their whole-item union.
+    let mut resolved = resolve_own_prov(&doc.pages, &flat);
+    resolved.remap_cleared_charspan = stripped_boxed_charspan;
+    resolved
 }
 
 fn entries_span_multiple_pages(entries: &[BoxSpanEntry]) -> bool {
