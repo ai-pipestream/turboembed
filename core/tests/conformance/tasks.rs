@@ -238,7 +238,9 @@ impl TokenRun {
         desc.max_ranges = mi.max_batch * mi.max_seq;
         let s = Session::create(loaded.m, Some(&desc)).unwrap_or_else(|e| panic!("{e:?}"));
         let si = s.info();
-        let cases = r.ids.into_iter().zip(r.embeddings).filter(|(ids, _)| ids.len() <= si.max_seq as usize).collect();
+        let cases: Vec<_> =
+            r.ids.into_iter().zip(r.embeddings).filter(|(ids, _)| ids.len() <= si.max_seq as usize).collect();
+        assert!(!cases.is_empty(), "{}: no reference case fits the session", dir.display());
         let pad = Tok::create(dir).unwrap().info().pad_id.max(0);
         TokenRun { _loaded: loaded, s, compute_dtype: si.compute_dtype, cases, pad }
     }
@@ -255,6 +257,7 @@ impl TokenRun {
         let o = turbo_embed_options { normalize: TURBO_NORMALIZE_NONE, ..embed_options() };
         self.s.write_ranges(&t.batch(), &ranges, Some(&o))?;
         let mut flat = self.s.run()?.rows().into_iter();
+        assert_eq!(flat.len(), ranges.len(), "one state per token range");
         Ok(rows.iter().map(|ids| flat.by_ref().take(ids.len()).collect()).collect())
     }
 
@@ -267,7 +270,7 @@ impl TokenRun {
         for r in &rows {
             match self.states(std::slice::from_ref(r)) {
                 Ok(mut s) => one.push(s.remove(0)),
-                Err(e) if e.code == status::UNSUPPORTED => {
+                Err(e) if e.code == status::UNSUPPORTED && device_backend() != "npu" => {
                     println!("{check}: skipped: the {} backend: {}", device_backend(), e.message);
                     return None;
                 }

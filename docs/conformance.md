@@ -90,6 +90,19 @@ Token vectors and sparse weights are held, row by row, to the table
 above for the compute dtype the session reports. Rerank scores and QA
 logits are held to the score bounds below instead.
 
+The `hailo` and `npu` backends cannot load the small raw-weight fixtures.
+Extractive QA reports why it is unsupported there. For token vectors and
+sparse weights, the device loads the compiled artifact in `TURBO_TEST_BUNDLE`
+and the f64 BERT encoder reads the same bundle's `FORMAT_SAFETENSORS`
+weights. The NPU requires this bundle and range writes. On Hailo, when
+there is no bundle the reference encoder can read, the checks print the
+reason and skip. A failure to load a selected bundle fails the check.
+
+Backends that load raw weights run the small fixtures and, when given a
+BERT bundle with raw weights, the named bundle too. The additional QA
+check uses a seeded head over the f64 encoder's states for each window
+and checks the resulting logits against the compute dtype table.
+
 | Check | Through | Against |
 |---|---|---|
 | `rerank_scores_match_upstream` | `turbo_rerank_write_pairs`, one pair a write and `max_batch` pairs a write | the transformers scores in `testdata/tiny-rerank-reference` |

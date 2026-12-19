@@ -18,8 +18,7 @@ use crate::common::*;
 static SERIAL: AtomicUsize = AtomicUsize::new(0);
 
 /// Whether the device's backend loads FORMAT_SAFETENSORS.
-pub fn loads_raw_weights() -> bool {
-    let backend = device_backend();
+fn loads_raw_weights(backend: &str) -> bool {
     let raw = backend::format_bit(backend::TURBO_FORMAT_SAFETENSORS);
     backend::linked().iter().find(|b| b.name() == backend).is_none_or(|b| b.formats() & raw != 0)
 }
@@ -43,32 +42,66 @@ fn unreadable(dir: &Path) -> Option<String> {
 }
 
 /// The small testdata bundle where the device loads it, and the bundle
-/// TURBO_TEST_BUNDLE names where the reference encoder reads it. A device
-/// left with neither is a failure that says what to set.
+/// TURBO_TEST_BUNDLE names where the reference encoder reads it.
 pub fn encoder_bundles(check: &str) -> Vec<PathBuf> {
+    let backend = device_backend();
+    select(check, &backend, loads_raw_weights(&backend), named_bundle())
+}
+
+fn select(check: &str, backend: &str, raw: bool, named: Option<PathBuf>) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
-    if loads_raw_weights() {
+    if raw {
         dirs.push(tiny_bundle());
+    } else {
+        println!("{check}: skipped tiny-bert-bundle: the {backend} backend does not load FORMAT_SAFETENSORS");
     }
-    if let Some(dir) = named_bundle() {
+    if let Some(dir) = named {
         match unreadable(&dir) {
             None => dirs.push(dir),
             Some(why) => println!("{check}: {} is not checked here: {why}", dir.display()),
         }
     }
+    // Hailo can check a HEF without raw weights through the pooled
+    // reference cases. The NPU run requires the token and sparse checks.
     assert!(
-        !dirs.is_empty(),
-        "{check}: the {} backend does not load the FORMAT_SAFETENSORS weights of testdata/tiny-bert-bundle; \
+        backend == "hailo" || !dirs.is_empty(),
+        "{check}: the {backend} backend does not load the FORMAT_SAFETENSORS weights of testdata/tiny-bert-bundle; \
          set TURBO_TEST_BUNDLE to a BERT bundle with an artifact for it and FORMAT_SAFETENSORS weights \
-         for the reference encoder",
-        device_backend()
+         for the reference encoder"
     );
     dirs
 }
 
+#[test]
+fn hailo_without_a_reference_bundle_skips_the_raw_fixture() {
+    assert!(select("tokens", "hailo", false, None).is_empty());
+    let rotary = testdata().join("tiny-modernbert-bundle");
+    assert!(select("tokens", "hailo", false, Some(rotary)).is_empty());
+}
+
+#[test]
+fn compiled_backends_select_only_the_named_bert_bundle() {
+    let named = testdata().join("tiny-bert-segment-bundle");
+    for backend in ["npu", "hailo"] {
+        assert_eq!(select("tokens", backend, false, Some(named.clone())), std::slice::from_ref(&named));
+    }
+    assert_eq!(select("tokens", "cpu", true, None), [tiny_bundle()]);
+}
+
+#[test]
+#[should_panic(expected = "set TURBO_TEST_BUNDLE")]
+fn npu_must_have_a_reference_bundle() {
+    select("tokens", "npu", false, None);
+}
+
+#[test]
+#[should_panic(expected = "set TURBO_TEST_BUNDLE")]
+fn npu_must_have_bert_weights_for_the_reference_encoder() {
+    select("tokens", "npu", false, Some(testdata().join("tiny-modernbert-bundle")));
+}
+
 /// An extractive QA bundle made from the BERT bundle `from`: its tokenizer,
-/// its FORMAT_SAFETENSORS weights and the artifacts the device's backend
-/// takes, with a seeded token head in place of a trained one, and
+/// its single FORMAT_SAFETENSORS artifact with a seeded token head, and
 /// testdata/tiny-qa-reference's windowing and cases. Its reference file
 /// holds every window of every case and the head's start and end logits
 /// over the f64 encoder's states (common::PlainBert), which `lengths` and
@@ -86,18 +119,11 @@ impl QaBundle {
     pub fn from(from: &Path, root: &Path) -> QaBundle {
         let m = manifest_of(from);
         let hidden = m["architecture"]["hidden"].as_u64().unwrap() as usize;
-        let backend = device_backend();
-        let raw = raw_artifact(&m).unwrap();
-        let mut artifacts = Vec::new();
+        // QA manifests accept exactly one artifact, even if the source
+        // offers the same backend several ways to run the encoder.
+        let mut weights = m["artifacts"][raw_artifact(&m).unwrap()].clone();
         let tokenizer = m["tokenizer"]["file"].as_str().unwrap_or_else(|| panic!("{}: tokenizer.file", from.display()));
-        let mut keep = vec![tokenizer.to_string()];
-        for (i, a) in m["artifacts"].as_array().unwrap().iter().enumerate() {
-            let takes = a["backends"].as_array().is_some_and(|b| b.iter().any(|n| n == backend.as_str()));
-            if i == raw || takes {
-                keep.extend(a["files"].as_array().unwrap().iter().map(|f| f.as_str().unwrap().to_string()));
-                artifacts.push(a.clone());
-            }
-        }
+        let keep = weights["files"].as_array().unwrap();
         let dir = root.join("target/qa-tests").join(format!(
             "named-{}-{}",
             std::process::id(),
@@ -108,7 +134,7 @@ impl QaBundle {
             .as_array()
             .unwrap()
             .iter()
-            .filter(|f| keep.iter().any(|k| f["path"] == k.as_str()))
+            .filter(|f| f["path"] == tokenizer || keep.contains(&f["path"]))
             .cloned()
             .collect();
         for f in &files {
@@ -182,11 +208,10 @@ impl QaBundle {
         q["task"] = "TASK_EXTRACTIVE_QA".into();
         q["qa"] = spec["qa"].clone();
         q["classifier"] = json!({"kind": "CLASSIFIER_TOKEN", "labels": ["start", "end"]});
-        let raw_kept = artifacts.iter().position(|a| a["format"] == "FORMAT_SAFETENSORS").unwrap();
-        artifacts[raw_kept]["files"].as_array_mut().unwrap().push("weights/head.safetensors".into());
-        artifacts[raw_kept]["tensor_names"]["classifier_weight"] = "qa_outputs.weight".into();
-        artifacts[raw_kept]["tensor_names"]["classifier_bias"] = "qa_outputs.bias".into();
-        q["artifacts"] = artifacts.into();
+        weights["files"].as_array_mut().unwrap().push("weights/head.safetensors".into());
+        weights["tensor_names"]["classifier_weight"] = "qa_outputs.weight".into();
+        weights["tensor_names"]["classifier_bias"] = "qa_outputs.bias".into();
+        q["artifacts"] = vec![weights].into();
         let mut cases = spec["cases"].clone();
         for c in cases.as_array_mut().unwrap() {
             c["prompt_role"] = "PROMPT_NONE".into();
