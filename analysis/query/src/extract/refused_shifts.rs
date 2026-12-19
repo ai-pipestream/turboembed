@@ -233,14 +233,18 @@ fn is_plain_weekend(t: &TemporalFilter) -> bool {
 /// weekend takes one more word after the relation and its links, with
 /// only space on one line between the two: `long` in `after the long
 /// weekend`, `2nd` in `after the 2nd weekend`. A weekend with its own
-/// determiner (`this weekend`) takes none, and Dutch `een` counts the
-/// weekend instead of describing it.
+/// determiner (`this weekend`) takes none, and Dutch `een` or `één`
+/// counts the weekend instead of describing it.
 fn weekend_anchor(src: &str, toks: &[Span], start: u32) -> u32 {
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(&src[toks[k].range()], f);
     let at = toks.partition_point(|t| t.end <= start);
     let Some(word) = at.checked_sub(1).filter(|_| at < toks.len()) else { return start };
     let spaced = crate::one_pass_filters::same_line_whitespace_gap(&src[toks[word].end as usize..start as usize]);
-    if is(at, is_weekend_noun) && spaced && !is(word, |w| w == "een") { toks[word].start } else { start }
+    if is(at, is_weekend_noun) && spaced && !is(word, |w| matches!(w, "een" | "één")) {
+        toks[word].start
+    } else {
+        start
+    }
 }
 
 /// Where the comparison starts when the two words just before the

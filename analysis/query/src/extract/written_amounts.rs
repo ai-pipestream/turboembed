@@ -1,9 +1,8 @@
 //! The written amount of a length just before its unit, read on the
 //! source words and the text between them: `3`, `1.5`, `0,001`, a
 //! fraction `1/2`, a mixed number `1 1/2`, a vulgar fraction `½` or
-//! `1½`, `1 and a half`, `1 y medio`, and a half before the unit, `half
-//! a`, `a half`, bare `half`, `medio`, `media`, `een halve` or `een
-//! half`. The word spans skip the
+//! `1½`, `1 and a half`, `1 y medio`, and a half before the unit, `half a`,
+//! `a half`, bare `half`, `medio`, `media` or `een halve`/`een half`. The word spans skip the
 //! slash and the vulgar fraction, so they are read from the text between
 //! two words. A half can also follow the unit: `a month and a half`, `un
 //! mes y medio`, `een maand en een half`.
@@ -180,10 +179,7 @@ pub(super) fn amount_before(src: &str, toks: &[Span], unit: usize) -> Option<Amo
     }
     if is(p, |w| w == "half") {
         let article = p.checked_sub(1).filter(|&a| is(a, |w| matches!(w, "a" | "een")) && is_space(gap(a, p)));
-        // A bare `half` that opens the phrase or follows `than` is the
-        // amount of the unit after it, as `half a` is: `half week after
-        // the weekend`. After another word it can be the half of a
-        // period (`first half year`, `eerste half jaar`).
+        // A bare `half` opening the phrase or after `than` amounts its unit.
         let Some(article) = article else {
             let opens = p.checked_sub(1).is_none_or(|b| !is_space(gap(b, p)) || is(b, |w| w == "than"));
             return opens.then_some(Amount { start: toks[p].start, first: p, fraction: true, halves: true });

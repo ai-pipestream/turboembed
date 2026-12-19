@@ -123,7 +123,7 @@ fn a_fraction_moving_a_weekend_is_refused() {
 }
 
 /// A whole length, a clock length, a length before the end of a weekend
-/// and a fraction on the line before the weekend read as before: the
+/// and a fraction in the paragraph before the weekend read as before: the
 /// length apart, and the weekend from Monday 2026-07-20 on.
 #[test]
 fn neighbouring_forms_keep_their_filters() {
@@ -139,7 +139,7 @@ fn neighbouring_forms_keep_their_filters() {
                 vec![("more than 2 weeks".to_owned(), Gt, None, None), after_weekend.clone()],
             ),
             ("36 hours after the weekend", vec![("36 hours".to_owned(), Eq, None, None), after_weekend.clone()]),
-            ("1.5 weeks\nafter the weekend", vec![("1.5 weeks".to_owned(), Eq, None, None), after_weekend.clone()]),
+            ("1.5 weeks\n\nafter the weekend", vec![("1.5 weeks".to_owned(), Eq, None, None), after_weekend.clone()]),
             ("1.0 weeks after the weekend", vec![("1.0 weeks".to_owned(), Eq, None, None), after_weekend.clone()]),
             ("2.0 weeks after the weekend", vec![("2.0 weeks".to_owned(), Eq, None, None), after_weekend.clone()]),
             ("after the weekend", vec![after_weekend.clone()]),
@@ -168,9 +168,9 @@ fn a_whole_dutch_length_before_a_weekend_reads_apart() {
 }
 
 /// A word before a weekend that holds its own determiner, a comma
-/// between the word and the weekend, or a line break keeps the fraction
-/// apart from the weekend: only a bare weekend takes one more word into
-/// the phrase.
+/// between the word and the weekend, or a paragraph break keeps the
+/// fraction apart from the weekend: only a bare weekend takes one more
+/// word into the phrase.
 #[test]
 fn a_word_before_a_weekend_that_is_no_part_of_it_reads_apart() {
     let mut failures = Vec::new();
@@ -179,7 +179,7 @@ fn a_word_before_a_weekend_that_is_no_part_of_it_reads_apart() {
         for (query, want) in [
             ("1.5 weeks after the meeting this weekend", ["1.5 weeks", "this weekend"]),
             ("1.5 weeks after the party, weekend", ["1.5 weeks", "weekend"]),
-            ("1.5 weeks\nafter the long weekend", ["1.5 weeks", "weekend"]),
+            ("1.5 weeks\n\nafter the long weekend", ["1.5 weeks", "weekend"]),
         ] {
             let (got, _) = rows(&analyzer, query);
             let got: Vec<&str> = got.iter().map(|(surface, ..)| surface.as_str()).collect();
@@ -257,15 +257,17 @@ fn a_length_before_a_counted_weekend_reads_apart() {
 
 /// Dutch `een weekend` is one weekend, counted or not: the length before
 /// it reads apart in every profile, and `een` is no word that describes
-/// a bare weekend as `lange` is.
+/// a bare weekend as `lange` is. The accented count `één` reads the same.
 #[test]
 fn a_dutch_length_before_een_weekend_reads_apart() {
     for language in LANGUAGES {
-        let weekend = if language == "nl" { "een weekend" } else { "weekend" };
-        for query in ["1,5 week na een weekend", "1,5 week voor een weekend"] {
-            let (got, _) = rows(&analyzer(language), query);
-            let got: Vec<&str> = got.iter().map(|(surface, ..)| surface.as_str()).collect();
-            assert_eq!(got, ["1,5 week", weekend], "{language} {query:?}");
+        for (count, dutch_weekend) in [("een", "een weekend"), ("één", "één weekend")] {
+            let weekend = if language == "nl" { dutch_weekend } else { "weekend" };
+            for query in [format!("1,5 week na {count} weekend"), format!("1,5 week voor {count} weekend")] {
+                let (got, _) = rows(&analyzer(language), &query);
+                let got: Vec<&str> = got.iter().map(|(surface, ..)| surface.as_str()).collect();
+                assert_eq!(got, ["1,5 week", weekend], "{language} {query:?}");
+            }
         }
     }
 }
