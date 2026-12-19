@@ -254,14 +254,31 @@ keeps working on cpu. On a runner with no Intel driver, the workflow
 checks the zip against its SHA-256, that the DLL loads and lists the
 npu and cpu backends in `turbo_version()`, and that the C example below
 embeds two texts into finite vectors. It then starts the extracted
-server on a potion bundle and makes one `ModelInfer` call and one
-chunking call.
+server on a Potion bundle and checks named health, `ModelReady`,
+`ModelInfer` and progressive chunking.
 
-To run the C example, open an x64 Developer PowerShell in the matching
-source checkout. Set `$pkg` to the extracted archive directory containing
-`bin`, `lib` and `include`. On a machine where the CPU is the only
-enumerated device, its index is 0. Placing the executable beside
-`turbo.dll` lets Windows load the packaged library.
+Download the Windows ZIP and its `.zip.sha256` file from the same release
+into an empty directory. For a dry run, unpack the outer Actions artifact
+there first. With the Visual Studio C++ tools installed, open x64
+Developer PowerShell and change to that directory. Verify the ZIP before
+extracting it.
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$zip = @(Get-ChildItem -File -Filter 'turboembed-*-windows-x86_64.zip')
+if ($zip.Count -ne 1) { throw "Expected one Windows archive" }
+$zip = $zip[0]
+$expected = (Get-Content -Raw -LiteralPath "$($zip.FullName).sha256").Split(' ')[0]
+if ((Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256).Hash -ne $expected) { throw "SHA-256 mismatch" }
+Expand-Archive -LiteralPath $zip.FullName -DestinationPath .
+$pkg = Join-Path $PWD $zip.BaseName
+Get-Content "$pkg/BUILD"
+```
+
+In the same shell, change to the root of the source tree at the commit
+in `BUILD`. It supplies `docs/setup/embed.c` and `testdata/tiny-bert-bundle`.
+On a CPU-only machine the device index is 0. Compile beside `turbo.dll`
+so Windows loads the packaged library.
 
 ```powershell
 cl.exe /nologo /std:c11 "/I$pkg/include" docs/setup/embed.c "$pkg/lib/turbo.lib" "/Fe$pkg/bin/embed.exe"
@@ -272,6 +289,35 @@ if ($LASTEXITCODE -ne 0) { throw "embedding failed ($LASTEXITCODE)" }
 
 The example prints `2 vectors of 32 values;` followed by sample values
 and their dot product.
+
+Copy a prepared `potion-base-8M` bundle to `bundles/potion-base-8M` in
+the source tree. To make it elsewhere, run the README quick start's
+`turbo-bundle make` step on a build machine. The ZIP omits the bundler
+and the model. Start the packaged server in the same shell.
+
+```powershell
+& "$pkg/bin/turbo-kserve.exe" --listen 127.0.0.1:8081 --model "bundle=bundles/potion-base-8M,device=cpu,sessions=1"
+```
+
+After the server reports ready, open a second PowerShell in the extracted
+directory containing `bin`. With `grpcurl` on PATH, pass JSON over stdin
+to preserve the quotes. The server supplies the descriptors by reflection.
+
+```powershell
+./bin/turbo-kserve.exe health --addr 127.0.0.1:8081 --service potion-base-8M
+'{"model_name":"potion-base-8M",
+  "inputs":[{"name":"texts","datatype":"BYTES","shape":[2],
+             "contents":{"bytes_contents":["aGVsbG8=","d29ybGQ="]}}]}' |
+    grpcurl -plaintext -d '@' 127.0.0.1:8081 inference.GRPCInferenceService/ModelInfer
+'{"doc_id":"d1","profile":"default-v1","model":"potion-base-8M",
+  "text":"Grid storage grew quickly in Zurich. Batteries got cheaper for transit teams.",
+  "typed_result":{"offsets":"OFFSET_MODE_CODE_POINT"}}' |
+    grpcurl -plaintext -d '@' 127.0.0.1:8081 turbo.result.v1.AnalysisService/AnalyzeDocumentProgressive
+```
+
+Look for `SERVING`, a `vectors` output of shape `["2", "256"]`, then chunks
+and chunk vectors in the typed `complete` result followed by a `receipt`.
+Stop the server with Ctrl+C in its terminal.
 
 ## Images
 
