@@ -135,10 +135,9 @@ fn clock_range_follows(src: &str, span: Span) -> bool {
             && bytes[..bytes.len() - 1].iter().all(|b| b.is_ascii_digit())
             && bytes[..bytes.len() - 1].iter().fold(0u8, |h, b| h * 10 + (b - b'0')) <= 12
     };
-    // A punctuation token can sit before the connector, but one after
-    // it (`5a a , 7a`) breaks the second clock's own cue, so the skip
-    // stops at the connector.
-    words.by_ref().find(|w| !w.chars().all(punct)).is_some_and(|w| {
+    // Only a comma can sit before the connector. Sentence punctuation
+    // and closing quotes or brackets end the first ordinal's phrase.
+    words.by_ref().find(|w| *w != ",").is_some_and(|w| {
         (w.eq_ignore_ascii_case("a") || w.eq_ignore_ascii_case("hasta")) && words.next().is_some_and(clock)
     })
 }
