@@ -163,7 +163,7 @@ impl Grammar for EnglishTimes {
                 compared::IN,
                 duration::RULES,
                 set::RULES,
-                range::RULES,
+                range::rules(),
                 range::HEAD_LOWER,
                 range::HEAD_UPPER,
             ],

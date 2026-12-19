@@ -1845,7 +1845,7 @@ naturalearth;1159132361;Tofino;;49.09862;-125.86212;CA;British Columbia;1655;CIT
 naturalearth;1159132367;Fort William;;56.81648;-5.11208;GB;Highland;9652;CITY;wikidata=Q848909|geonames=2649169|whosonfirst=101872715
 naturalearth;1159132371;Koszalin;;54.20000;16.18333;PL;West Pomeranian;107450;CITY;wikidata=Q62868|geonames=3095049|whosonfirst=101752259
 naturalearth;1159132375;Oymyakon;Oimekon;63.42145;142.76977;RU;Sakha (Yakutia);500;CITY;wikidata=Q192098|whosonfirst=1141906817
-naturalearth;1159132379;Artigas Base;Uruguay;-62.17389;-58.86386;AQ;;60;CITY;wikidata=Q809827|geonames=6620738|whosonfirst=1141906819
+naturalearth;1159132379;Artigas Base;;-62.17389;-58.86386;AQ;;60;CITY;wikidata=Q809827|geonames=6620738|whosonfirst=1141906819
 naturalearth;1159132385;Douliou;Douliu;23.70750;120.54389;TW;Yunlin;106653;CITY;wikidata=Q669566|geonames=1665196|whosonfirst=102026597
 naturalearth;1159132389;Zhongli;Jungli|Jhongli;24.96503;121.21678;TW;Taoyuan;1632616;CITY;wikidata=Q172146|geonames=1677308|whosonfirst=102026747
 naturalearth;1159132393;Keelung;;25.13326;121.73328;TW;Keelung City;500000;CITY;wikidata=Q249996|geonames=1678228|whosonfirst=102026749
@@ -4873,48 +4873,48 @@ naturalearth;1159146067;Dzaoudzi;;-12.78709;45.27500;YT;Moyotte;32057;CITY;wikid
 naturalearth;1159146069;La Romana;;18.41700;-68.96660;DO;La Romana;208437;CITY;wikidata=Q40508|geonames=3500957|whosonfirst=421174429
 naturalearth;1159146071;Mindelo;;16.88376;-25.00001;CV;;70611;CITY;wikidata=Q495547|geonames=3374462|whosonfirst=421203847
 naturalearth;1159146073;Trepassey;;46.73698;-53.36329;CA;Newfoundland and Labrador;398;CITY;wikidata=Q7838668|geonames=6168779|whosonfirst=1141908391
-naturalearth;1159146075;Capitan Arturo Prat Station;Chile;-62.49951;-59.68332;AQ;;41;CITY;wikidata=Q715071|geonames=6620743|whosonfirst=1141908393
-naturalearth;1159146077;Marambio Base;Vicecomodoro Marambio Base|Argentina;-64.23289;-56.65002;AQ;;150;CITY;wikidata=Q141493|geonames=6620767|whosonfirst=1141908395
-naturalearth;1159146079;Zucchelli Station;Formerly Terra Nova Bay|Italy;-74.61919;164.21903;AQ;;80;CITY;wikidata=Q1677142|geonames=6620768|whosonfirst=1141908397
-naturalearth;1159146083;Rothera Station;UK;-67.56478;-68.12354;AQ;;130;CITY;wikidata=Q1635867|whosonfirst=1141908401
-naturalearth;1159146085;Palmer Station;USA;-64.76241;-64.04688;AQ;;46;CITY;wikidata=Q1333903|whosonfirst=890435329
-naturalearth;1159146087;Base Presidente Montalva;Formerly Teniente Rodolfo Marsh Station|Chile;-62.18274;-58.90765;AQ;;150;CITY;wikidata=Q1928160|geonames=6620750|whosonfirst=1141908405
-naturalearth;1159146089;Carlini Base;Formerly Teniente Jubany Station|Argentina;-62.22414;-58.65048;AQ;;60;CITY;wikidata=Q1710747|geonames=6620760|whosonfirst=1141908407
-naturalearth;1159146091;King Sejong Station;South Korea;-62.22485;-58.77160;AQ;;90;CITY;wikidata=Q246364|whosonfirst=1141908409
-naturalearth;1159146093;Great Wall Station;China;-62.21632;-58.96670;AQ;;40;CITY;wikidata=Q1548160|geonames=8521030|whosonfirst=1141908411
-naturalearth;1159146095;Escudero Base;Chile;-62.19496;-58.95267;AQ;;20;CITY;wikidata=Q2714138|whosonfirst=1141908413
+naturalearth;1159146075;Capitan Arturo Prat Station;;-62.49951;-59.68332;AQ;;41;CITY;wikidata=Q715071|geonames=6620743|whosonfirst=1141908393
+naturalearth;1159146077;Marambio Base;Vicecomodoro Marambio Base;-64.23289;-56.65002;AQ;;150;CITY;wikidata=Q141493|geonames=6620767|whosonfirst=1141908395
+naturalearth;1159146079;Zucchelli Station;Formerly Terra Nova Bay;-74.61919;164.21903;AQ;;80;CITY;wikidata=Q1677142|geonames=6620768|whosonfirst=1141908397
+naturalearth;1159146083;Rothera Station;;-67.56478;-68.12354;AQ;;130;CITY;wikidata=Q1635867|whosonfirst=1141908401
+naturalearth;1159146085;Palmer Station;;-64.76241;-64.04688;AQ;;46;CITY;wikidata=Q1333903|whosonfirst=890435329
+naturalearth;1159146087;Base Presidente Montalva;Formerly Teniente Rodolfo Marsh Station;-62.18274;-58.90765;AQ;;150;CITY;wikidata=Q1928160|geonames=6620750|whosonfirst=1141908405
+naturalearth;1159146089;Carlini Base;Formerly Teniente Jubany Station;-62.22414;-58.65048;AQ;;60;CITY;wikidata=Q1710747|geonames=6620760|whosonfirst=1141908407
+naturalearth;1159146091;King Sejong Station;;-62.22485;-58.77160;AQ;;90;CITY;wikidata=Q246364|whosonfirst=1141908409
+naturalearth;1159146093;Great Wall Station;;-62.21632;-58.96670;AQ;;40;CITY;wikidata=Q1548160|geonames=8521030|whosonfirst=1141908411
+naturalearth;1159146095;Escudero Base;;-62.19496;-58.95267;AQ;;20;CITY;wikidata=Q2714138|whosonfirst=1141908413
 naturalearth;1159146097;Elephant Island;;-61.99959;-57.99999;AQ;;6;CITY;whosonfirst=1141908415
-naturalearth;1159146101;Scott Base;New Zealand;-77.84694;166.74910;AQ;;85;CITY;wikidata=Q1136714|geonames=6620787|whosonfirst=1141908419
-naturalearth;1159146103;McMurdo Station;USA;-77.73228;166.86942;AQ;;1000;CITY;wikidata=Q498627|whosonfirst=890418557
-naturalearth;1159146105;Zhongshan Station;Formerly Sun Yat-Sen Station|China;-69.43406;76.33930;AQ;;60;CITY;wikidata=Q197899|geonames=6620792|whosonfirst=1141908423
-naturalearth;1159146107;Vostok Station;Vostok|Russia;-78.46628;106.80003;AQ;;25;CITY;wikidata=Q211014|geonames=6620791|whosonfirst=1141908425
-naturalearth;1159146109;Peter I Island;Norway;-68.79516;-90.58420;AQ;;1;CITY;whosonfirst=1141908427
-naturalearth;1159146111;Mirny Station;Russia;-66.57553;93.00629;AQ;;169;CITY;wikidata=Q646492|whosonfirst=1141908429
-naturalearth;1159146113;Mawson Station;Australia;-67.61452;62.87500;AQ;;60;CITY;wikidata=Q1434388|geonames=6620769|whosonfirst=1141908431
-naturalearth;1159146115;Davis Station;Australia;-68.77767;78.14074;AQ;;70;CITY;wikidata=Q1315213|geonames=6620748|whosonfirst=1141908433
-naturalearth;1159146119;Concordia Research Station;France;-74.66631;124.16704;AQ;;30;CITY;wikidata=Q403127|whosonfirst=1141908437
-naturalearth;1159146121;Casey Station;Australia;-66.28609;110.53621;AQ;;200;CITY;wikidata=Q1047169|whosonfirst=1141908439
-naturalearth;1159146123;Amundsen-Scott South Pole Station;USA;-90.00000;176.99445;AQ;;200;CITY;wikidata=Q243307|geonames=6299995|whosonfirst=1141908441
-naturalearth;1159146125;Wasa Station;Sweden;-73.04961;-13.41671;AQ;;10;CITY;wikidata=Q2280257|geonames=6620790|whosonfirst=1141908443
-naturalearth;1159146127;Troll Station;Norway;-72.01629;2.53332;AQ;;44;CITY;wikidata=Q1082371|geonames=6620459|whosonfirst=1141908445
-naturalearth;1159146129;Svea Station;Sweden;-74.58290;-11.21669;AQ;;10;CITY;wikidata=Q3445731|geonames=6620789|whosonfirst=1141908447
-naturalearth;1159146131;Novolazarevskaya Station;Russia;-71.30124;-11.85021;AQ;;70;CITY;whosonfirst=1141908449
-naturalearth;1159146133;Neumayer Station III;Germany;-70.89040;-7.83844;AQ;;40;CITY;wikidata=Q7933|geonames=6620753|whosonfirst=1141908451
-naturalearth;1159146137;Maitri Station;India;-70.78218;11.73046;AQ;;65;CITY;wikidata=Q626852|geonames=6620766|whosonfirst=1141908455
-naturalearth;1159146139;Halley Station;UK;-76.09226;-26.47416;AQ;;70;CITY;wikidata=Q1571679|geonames=6620756|whosonfirst=1141908457
-naturalearth;1159146141;Belgrano II Base;General Belgrano II Station|Argentina;-77.86632;-34.61668;AQ;;100;CITY;wikidata=Q2357907|geonames=6620739|whosonfirst=1141908459
-naturalearth;1159146143;Sobral Base;Sobral Scientific Base|Argentina;-81.17909;-40.50153;AQ;;40;CITY;wikidata=Q3635566|geonames=6638752|whosonfirst=1141908461
-naturalearth;1159146145;Aboa Station;Finland;-75.04959;-13.41671;AQ;;18;CITY;whosonfirst=1141908463
-naturalearth;1159146147;San Martin Base;Argentina;-68.11632;-67.10000;AQ;;20;CITY;wikidata=Q923120|geonames=6620784|whosonfirst=1141908465
-naturalearth;1159146149;Gen. O'Higgins Base;Base General Bernardo O'Higgins Riquelme|Chile;-63.32842;-57.88959;AQ;;44;CITY;wikidata=Q2318477|whosonfirst=1141908467
-naturalearth;1159146151;Esperanza Base;Esperanza Station|Argentina;-63.37533;-57.02590;AQ;;250;CITY;wikidata=Q1368174|whosonfirst=1141908469
-naturalearth;1159146155;Orcadas Station;Argentina;-60.73290;-44.73330;AQ;;45;CITY;wikidata=Q1440159|geonames=6620777|whosonfirst=1141908473
+naturalearth;1159146101;Scott Base;;-77.84694;166.74910;AQ;;85;CITY;wikidata=Q1136714|geonames=6620787|whosonfirst=1141908419
+naturalearth;1159146103;McMurdo Station;;-77.73228;166.86942;AQ;;1000;CITY;wikidata=Q498627|whosonfirst=890418557
+naturalearth;1159146105;Zhongshan Station;Formerly Sun Yat-Sen Station;-69.43406;76.33930;AQ;;60;CITY;wikidata=Q197899|geonames=6620792|whosonfirst=1141908423
+naturalearth;1159146107;Vostok Station;Vostok;-78.46628;106.80003;AQ;;25;CITY;wikidata=Q211014|geonames=6620791|whosonfirst=1141908425
+naturalearth;1159146109;Peter I Island;;-68.79516;-90.58420;AQ;;1;CITY;whosonfirst=1141908427
+naturalearth;1159146111;Mirny Station;;-66.57553;93.00629;AQ;;169;CITY;wikidata=Q646492|whosonfirst=1141908429
+naturalearth;1159146113;Mawson Station;;-67.61452;62.87500;AQ;;60;CITY;wikidata=Q1434388|geonames=6620769|whosonfirst=1141908431
+naturalearth;1159146115;Davis Station;;-68.77767;78.14074;AQ;;70;CITY;wikidata=Q1315213|geonames=6620748|whosonfirst=1141908433
+naturalearth;1159146119;Concordia Research Station;;-74.66631;124.16704;AQ;;30;CITY;wikidata=Q403127|whosonfirst=1141908437
+naturalearth;1159146121;Casey Station;;-66.28609;110.53621;AQ;;200;CITY;wikidata=Q1047169|whosonfirst=1141908439
+naturalearth;1159146123;Amundsen-Scott South Pole Station;;-90.00000;176.99445;AQ;;200;CITY;wikidata=Q243307|geonames=6299995|whosonfirst=1141908441
+naturalearth;1159146125;Wasa Station;;-73.04961;-13.41671;AQ;;10;CITY;wikidata=Q2280257|geonames=6620790|whosonfirst=1141908443
+naturalearth;1159146127;Troll Station;;-72.01629;2.53332;AQ;;44;CITY;wikidata=Q1082371|geonames=6620459|whosonfirst=1141908445
+naturalearth;1159146129;Svea Station;;-74.58290;-11.21669;AQ;;10;CITY;wikidata=Q3445731|geonames=6620789|whosonfirst=1141908447
+naturalearth;1159146131;Novolazarevskaya Station;;-71.30124;-11.85021;AQ;;70;CITY;whosonfirst=1141908449
+naturalearth;1159146133;Neumayer Station III;;-70.89040;-7.83844;AQ;;40;CITY;wikidata=Q7933|geonames=6620753|whosonfirst=1141908451
+naturalearth;1159146137;Maitri Station;;-70.78218;11.73046;AQ;;65;CITY;wikidata=Q626852|geonames=6620766|whosonfirst=1141908455
+naturalearth;1159146139;Halley Station;;-76.09226;-26.47416;AQ;;70;CITY;wikidata=Q1571679|geonames=6620756|whosonfirst=1141908457
+naturalearth;1159146141;Belgrano II Base;General Belgrano II Station;-77.86632;-34.61668;AQ;;100;CITY;wikidata=Q2357907|geonames=6620739|whosonfirst=1141908459
+naturalearth;1159146143;Sobral Base;Sobral Scientific Base;-81.17909;-40.50153;AQ;;40;CITY;wikidata=Q3635566|geonames=6638752|whosonfirst=1141908461
+naturalearth;1159146145;Aboa Station;;-75.04959;-13.41671;AQ;;18;CITY;whosonfirst=1141908463
+naturalearth;1159146147;San Martin Base;;-68.11632;-67.10000;AQ;;20;CITY;wikidata=Q923120|geonames=6620784|whosonfirst=1141908465
+naturalearth;1159146149;Gen. O'Higgins Base;Base General Bernardo O'Higgins Riquelme;-63.32842;-57.88959;AQ;;44;CITY;wikidata=Q2318477|whosonfirst=1141908467
+naturalearth;1159146151;Esperanza Base;Esperanza Station;-63.37533;-57.02590;AQ;;250;CITY;wikidata=Q1368174|whosonfirst=1141908469
+naturalearth;1159146155;Orcadas Station;;-60.73290;-44.73330;AQ;;45;CITY;wikidata=Q1440159|geonames=6620777|whosonfirst=1141908473
 naturalearth;1159146157;Signy Research Station;South Orkney Islands, UK;-60.63131;-45.60070;AQ;;8;CITY;wikidata=Q1751827|geonames=6638726|whosonfirst=1141908475
 naturalearth;1159146159;Kullorsuaq;;74.57806;-57.22499;GL;;450;CITY;wikidata=Q669016|geonames=3422228|whosonfirst=1141908477
 naturalearth;1159146161;Tasiusaq;;73.36900;-56.05981;GL;;250;CITY;wikidata=Q2086866|geonames=3419378|whosonfirst=1141908479
 naturalearth;1159146163;Kailua-Kona;;19.63814;-155.98771;US;Hawaii;9870;CITY;wikidata=Q627970|geonames=5847504|whosonfirst=85937433
-naturalearth;1159146165;Dumont d'Urville Station;France;-66.77505;139.96368;AQ;;120;CITY;wikidata=Q403901|whosonfirst=890421517
-naturalearth;1159146167;Showa Station;Japan;-69.03039;39.74608;AQ;;60;CITY;wikidata=Q1550784|geonames=6620788|whosonfirst=1141908483
+naturalearth;1159146165;Dumont d'Urville Station;;-66.77505;139.96368;AQ;;120;CITY;wikidata=Q403901|whosonfirst=890421517
+naturalearth;1159146167;Showa Station;;-69.03039;39.74608;AQ;;60;CITY;wikidata=Q1550784|geonames=6620788|whosonfirst=1141908483
 naturalearth;1159146169;Changhua;;24.07340;120.51341;TW;Changhua;750000;CITY;wikidata=Q195215|geonames=1679136|whosonfirst=102026761
 naturalearth;1159146173;Chiayi;Chiai;23.47545;120.43507;TW;Chiayi City;500000;CITY;wikidata=Q249995|geonames=1678836|whosonfirst=102026757
 naturalearth;1159146175;Hsinchu;;24.81679;120.97674;TW;Hsinchu City;750000;CITY;wikidata=Q249994|geonames=1675151|whosonfirst=102026725
