@@ -22,7 +22,7 @@ signature='This issue is opened or updated by `scripts/check-device-nightly-fres
 # Completed non-PR runs on main (newest first).
 runs_json="$(gh api "repos/${repo}/actions/workflows/${workflow}/runs?branch=main&status=completed&per_page=30")"
 mapfile -t main_runs < <(
-  jq -r '.workflow_runs[] | select(.event != "pull_request") | "\(.id) \(.updated_at) \(.head_sha)"' <<<"$runs_json"
+  jq -r '.workflow_runs[] | select(.event != "pull_request") | "\(.id)|\(.updated_at // "")|\(.head_sha)"' <<<"$runs_json"
 )
 
 if [ "${#main_runs[@]}" -eq 0 ]; then
@@ -30,33 +30,50 @@ if [ "${#main_runs[@]}" -eq 0 ]; then
   exit 0
 fi
 
-# Cache jobs JSON per run id so we never fetch the same run twice.
+# Cache jobs JSON per run id in the current shell so we never fetch a run twice.
 declare -A jobs_cache=()
+fetched_jobs=""
 fetch_jobs() {
   local id="$1"
   if [ -z "${jobs_cache[$id]+x}" ]; then
     jobs_cache[$id]="$(gh api "repos/${repo}/actions/runs/${id}/jobs?per_page=100")"
   fi
-  printf '%s' "${jobs_cache[$id]}"
+  fetched_jobs="${jobs_cache[$id]}"
 }
 
 # Determine active lanes. On main, device-nightly.yml skips a lane job only
-# when its runner variable is empty, so any lane whose job in the latest
-# completed main run is not skipped is currently enabled.
+# when its runner variable is empty. For each known lane, inspect the newest
+# completed main run that carries that lane job (walking older runs when the
+# latest run carries no job for the lane), and fail hard if no run in the
+# window names any known device lane.
+known_lanes=(cuda levelzero)
 enabled_lanes=()
 if [ -n "${DEVICE_NIGHTLY_LANES:-}" ]; then
   read -r -a enabled_lanes <<<"$DEVICE_NIGHTLY_LANES"
 else
-  read -r latest_id _ _ <<<"${main_runs[0]}"
-  latest_jobs="$(fetch_jobs "$latest_id")"
-  for lane in cuda levelzero; do
-    conc="$(jq -r --arg l "$lane" '
-      [.jobs[] | select(.name == $l)] | first | .conclusion // "skipped"
-    ' <<<"$latest_jobs")"
-    if [ "$conc" != "skipped" ]; then
-      enabled_lanes+=("$lane")
-    fi
+  named_any_lane=0
+  for lane in "${known_lanes[@]}"; do
+    for entry in "${main_runs[@]}"; do
+      IFS='|' read -r candidate_id _ _ <<<"$entry"
+      [ -n "$candidate_id" ] || continue
+      fetch_jobs "$candidate_id"
+      lane_state="$(jq -r --arg l "$lane" '
+        [.jobs[]? | select(.name == $l)] | first
+        | if . == null then "" else (.conclusion // "unknown") end
+      ' <<<"$fetched_jobs")"
+      if [ -n "$lane_state" ]; then
+        named_any_lane=1
+        if [ "$lane_state" != "skipped" ]; then
+          enabled_lanes+=("$lane")
+        fi
+        break
+      fi
+    done
   done
+  if [ "$named_any_lane" -eq 0 ]; then
+    echo "device-nightly freshness: no completed main run in window named a device lane (${known_lanes[*]})" >&2
+    exit 1
+  fi
 fi
 
 if [ "${#enabled_lanes[@]}" -eq 0 ]; then
@@ -65,39 +82,49 @@ if [ "${#enabled_lanes[@]}" -eq 0 ]; then
 fi
 
 # Find the most recent run whose job for `lane` completed with a verdict
-# (success or failure; skipped/cancelled jobs are not verdicts).
-# Prints "<updated_epoch> <run_id> <head_sha> <conclusion>" or empty.
-latest_verdict() {
-  local lane="$1" entry id updated head conclusion jobs_json epoch
+# (success or failure; skipped/cancelled/timed_out jobs are not verdicts).
+# Sets `verdict` to "<completed_epoch> <run_id> <head_sha> <conclusion>" or "".
+verdict=""
+find_latest_verdict() {
+  local lane="$1" entry id updated head match conclusion completed_at ts epoch
+  verdict=""
   for entry in "${main_runs[@]}"; do
-    read -r id updated head <<<"$entry"
+    IFS='|' read -r id updated head <<<"$entry"
     [ -n "$id" ] || continue
-    jobs_json="$(fetch_jobs "$id")"
-    conclusion="$(jq -r --arg l "$lane" '
-      [.jobs[] | select(.name == $l and (.conclusion == "success" or .conclusion == "failure"))]
-      | first | .conclusion // empty
-    ' <<<"$jobs_json")"
-    if [ -n "$conclusion" ]; then
-      epoch="$(date -u -d "$updated" +%s)"
-      echo "$epoch $id $head $conclusion"
+    fetch_jobs "$id"
+    match="$(jq -r --arg l "$lane" '
+      [.jobs[]? | select(.name == $l and (.conclusion == "success" or .conclusion == "failure"))]
+      | sort_by(.completed_at // "") | last
+      | if . == null then "" else "\(.conclusion)|\(.completed_at // "")" end
+    ' <<<"$fetched_jobs")"
+    if [ -n "$match" ]; then
+      IFS='|' read -r conclusion completed_at <<<"$match"
+      ts="${completed_at:-$updated}"
+      if [ -z "$ts" ]; then
+        echo "device-nightly freshness: missing completion timestamp for ${lane} in run ${id}" >&2
+        exit 1
+      fi
+      epoch="$(date -u -d "$ts" +%s)"
+      verdict="$epoch $id $head $conclusion"
       return 0
     fi
   done
+  return 0
 }
 
 tracked_issue() {
   local prefix="$1"
   gh issue list --repo "$repo" --state open --search "\"${prefix}\" in:title" \
     --json number,title,body --jq "
-      .[] | select(.title | startswith(\"${prefix}\"))
-          | select(.body | contains(\"${signature}\"))
-          | .number" | head -n 1
+      [.[] | select(.title | startswith(\"${prefix}\"))
+           | select(.body | contains(\"${signature}\"))
+           | .number] | first // empty"
 }
 
 for lane in "${enabled_lanes[@]}"; do
   prefix="nightly device suite overdue: ${lane}"
-  verdict="$(latest_verdict "$lane" || true)"
-  existing="$(tracked_issue "$prefix" || true)"
+  find_latest_verdict "$lane"
+  existing="$(tracked_issue "$prefix")"
 
   if [ -n "$verdict" ]; then
     read -r v_epoch v_run v_sha v_conc <<<"$verdict"

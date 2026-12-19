@@ -1018,6 +1018,7 @@ jobs:
           CHECK_RESULT: ${{ needs.check.result }}
         run: scripts/report-main-hourly.sh "$CHECK_RESULT"
       - name: file, comment on or close overdue nightly device suite issues
+        if: always()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: scripts/check-device-nightly-freshness.sh
