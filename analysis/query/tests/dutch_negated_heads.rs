@@ -166,3 +166,32 @@ fn niet_reads_as_no_and_not() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+#[test]
+fn niet_does_not_negate_english_or_spanish_bounds() {
+    use QueryComparisonOp::{Gte, Lt};
+    let profile = |lang| {
+        OnePassQueryAnalyzer::builder()
+            .with_reference_date(Date::new(2026, 7, 14).unwrap())
+            .with_default_language(lang)
+            .build()
+            .unwrap()
+    };
+    let (en, es, nl) = (profile("en"), profile("es"), profile("nl"));
+    let cases = [
+        (&en, "en", "niet before 3pm", Lt, "before 3pm", "niet"),
+        (&en, "en", "niet after tomorrow", Gte, "after tomorrow", "niet"),
+        (&en, "en", "niet more than 3 days ago", Lt, "more than 3 days ago", "niet"),
+        (&es, "es", "niet antes de mañana", Lt, "antes de mañana", "niet"),
+        (&es, "es", "niet antes de las 3pm", Lt, "antes de las 3pm", "niet"),
+        // In the `nl` profile `niet` is a stopword, so it drops from free text;
+        // the English bound still keeps its unnegated op and surface.
+        (&nl, "nl", "niet before 3pm", Lt, "before 3pm", ""),
+    ];
+    for (analyzer, lang, query, want_op, want_surface, want_free) in cases {
+        let plan = analyzer.analyze(query).unwrap();
+        assert_eq!(plan.free_text, want_free, "{lang} `{query}`");
+        let [f] = plan.filters.as_slice() else { panic!("{lang} `{query}`: {:?}", plan.filters) };
+        assert_eq!((f.comparison, f.surface.as_str()), (want_op, want_surface), "{lang} `{query}`");
+    }
+}

@@ -25,6 +25,7 @@ pub(crate) fn negate_temporal(
     span: Span,
     op: QueryComparisonOp,
     mut t: TemporalFilter,
+    dutch: bool,
 ) -> (Span, QueryComparisonOp, TemporalFilter) {
     let window = window_side(op, &t);
     let flipped = match window.unwrap_or(op) {
@@ -53,6 +54,7 @@ pub(crate) fn negate_temporal(
                     &src[sp.range()],
                     &src[sp.end as usize..span.start as usize],
                     &src[span.range()],
+                    dutch,
                 ) =>
         {
             if window.is_some() {

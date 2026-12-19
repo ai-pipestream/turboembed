@@ -232,3 +232,44 @@ fn hyphenated_clock_negation_before_a_day_stays_one_bound() {
         ],
     );
 }
+
+#[test]
+fn dutch_no_less_before_keeps_its_bound_before_trailing_words() {
+    use QueryComparisonOp::{Lt, Lte};
+    let nl = analyzer("nl");
+    for (query, want_op, want_end, want_surface, want_free) in [
+        (
+            "niet minder dan 3 dagen voor kerstmis vliegen",
+            Lt,
+            "2026-12-23T00:00",
+            "niet minder dan 3 dagen voor kerstmis",
+            "vliegen",
+        ),
+        (
+            "niet minder dan 3 dagen voor 25 december boeken",
+            Lt,
+            "2026-12-23T00:00",
+            "niet minder dan 3 dagen voor 25 december",
+            "boeken",
+        ),
+        (
+            "niet minder dan 1,5 dag voor 25 december vliegen",
+            Lte,
+            "2026-12-23T12:00",
+            "niet minder dan 1,5 dag voor 25 december",
+            "vliegen",
+        ),
+        // `om` and `te` are Dutch stopwords, leaving `vliegen` in free text.
+        (
+            "niet minder dan 3 dagen voor kerstmis om te vliegen",
+            Lt,
+            "2026-12-23T00:00",
+            "niet minder dan 3 dagen voor kerstmis",
+            "vliegen",
+        ),
+    ] {
+        let got = rows(&nl, query);
+        let want = (vec![(want_surface.to_owned(), want_op, None, Some(local(want_end)))], want_free.to_owned());
+        assert_eq!(got, want, "`{query}`");
+    }
+}

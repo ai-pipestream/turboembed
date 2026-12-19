@@ -32,6 +32,7 @@ pub(crate) fn enrich_temporal(
     val_span: Span,
     t: TemporalFilter,
     unit: Option<Span>,
+    dutch: bool,
 ) -> Option<(Span, Span, QueryComparisonOp, TemporalFilter)> {
     let mut value_span = val_span;
     if t.kind == TimeKind::Duration && matches!(t.modifier.relation, Relation::More | Relation::Less) {
@@ -50,14 +51,14 @@ pub(crate) fn enrich_temporal(
         // A negated head of the cue table (`not over`, `no more`) is one
         // head on its own, so the whole mention is tried first.
         let whole = value_span;
-        value_span.start = after_negation_cue(src, value_span);
+        value_span.start = after_negation_cue(src, value_span, dutch);
         if let Some(inner) = shifted_threshold(src, toks, whole).or_else(|| shifted_threshold(src, toks, value_span)) {
             value_span = inner;
             t.origin = turbo_analysis_layers::Origin::Relative;
         }
         return Some((span, value_span, op, t));
     }
-    let (span, op, t) = negate_temporal(src, toks, span, op, t);
+    let (span, op, t) = negate_temporal(src, toks, span, op, t, dutch);
     Some((span, value_span, op, t))
 }
 
@@ -124,11 +125,11 @@ pub(crate) fn distance_head(cue: &str, head: &str, than: bool) -> bool {
 
 /// Where a mention starts once a leading `no` or `not` cue, joined to it as
 /// [`joins_temporal_negation`] allows, is left out.
-fn after_negation_cue(src: &str, span: Span) -> u32 {
+fn after_negation_cue(src: &str, span: Span, dutch: bool) -> u32 {
     let text = &src[span.range()];
     let cue_len = text.find(|c: char| !c.is_alphabetic()).unwrap_or(text.len());
     let (cue, rest) = text.split_at(cue_len);
-    if !is_bounded_negation_cue(cue) {
+    if !is_negation_cue(cue, dutch) {
         return span.start;
     }
     let mut words = rest.split_whitespace();
@@ -151,21 +152,16 @@ fn after_negation_cue(src: &str, span: Span) -> u32 {
     if gap.is_empty() {
         return span.start;
     }
-    match !phrase.is_empty() && joins_temporal_negation(cue, gap, phrase) {
+    match !phrase.is_empty() && joins_temporal_negation(cue, gap, phrase, dutch) {
         true => span.end - phrase.len() as u32,
         false => span.start,
     }
 }
 
-/// The words that negate a bound the grammar resolved: English `no` and
-/// `not`, and Dutch `niet` (`niet meer dan 3 dagen geleden`).
-fn is_bounded_negation_cue(cue: &str) -> bool {
-    cue.eq_ignore_ascii_case("no") || cue.eq_ignore_ascii_case("not") || cue.eq_ignore_ascii_case("niet")
-}
-
-/// The words the generic fallback may negate: English `no` and `not`, and Dutch `niet`.
-fn is_negation_cue(cue: &str) -> bool {
-    cue.eq_ignore_ascii_case("no") || cue.eq_ignore_ascii_case("not") || cue.eq_ignore_ascii_case("niet")
+/// The words that negate a temporal bound: English `no` and `not`, and
+/// Dutch `niet` (`niet meer dan 3 dagen geleden`) for Dutch mentions.
+fn is_negation_cue(cue: &str, dutch: bool) -> bool {
+    cue.eq_ignore_ascii_case("no") || cue.eq_ignore_ascii_case("not") || (dutch && cue.eq_ignore_ascii_case("niet"))
 }
 
 /// A hyphen attaches `no` or `not` only to a leading relation word, a
@@ -174,12 +170,12 @@ fn is_negation_cue(cue: &str) -> bool {
 /// with a trailing relation. A separator between the cue and the hyphen
 /// reads as a space, so the hyphen is loose (`no<U+2060>-less` is
 /// `no -less`) and does not join.
-pub(crate) fn joins_temporal_negation(cue: &str, gap: &str, phrase: &str) -> bool {
+pub(crate) fn joins_temporal_negation(cue: &str, gap: &str, phrase: &str, dutch: bool) -> bool {
     // UAX #29 keeps a WORD JOINER or BOM right after the cue in its token.
     let trimmed = cue.trim_end_matches(['\u{2060}', '\u{feff}']);
     let separator_before_gap = trimmed.len() != cue.len();
     let cue = trimmed;
-    if !is_negation_cue(cue) {
+    if !is_negation_cue(cue, dutch) {
         return false;
     }
     if gap == "-" {

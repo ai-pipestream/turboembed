@@ -321,9 +321,17 @@ pub(in crate::lang) fn b_no_less_before(v: &[Value], c: &Ctx<'_>) -> Option<Valu
     no_less_before(v, c, true)
 }
 
-/// Dutch `niet minder dan` before a clock leaves the head with the length.
+/// Dutch `niet minder dan` before a clock (or a day continued by a clock)
+/// leaves the head with the length.
 pub(in crate::lang) fn b_no_less_before_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    if c.after().is_some_and(|i| c.lexeme(i).kind != Kind::Punct) {
+    let clock = duration_of(c, &v[0])?.for_shift().parts().iter().any(|(unit, _)| unit.is_clock());
+    let next = c.after();
+    let clock_next = next.is_some_and(|i| {
+        let w = c.word(i);
+        let after_om = (i + 1 < c.lexed.len()).then(|| c.word(i + 1));
+        (w == "om" && after_om != Some("te")) || w == "rond" || w.starts_with(|ch: char| ch.is_ascii_digit())
+    });
+    if clock && clock_next {
         return None;
     }
     no_less_before(v, c, false)
