@@ -1084,7 +1084,11 @@ where they choose a reading:
   10:20 to 13:20. A count in days stays a move in days even when its
   fraction comes to hours: `1.5 to 3 days from today` is still
   2026-07-15 12:00 to the end of 2026-07-17. A clock moves by clock units only, so `3
-  to 5 days from 5pm` forms no range.
+  to 5 days from 5pm` forms no range. `3 to 5 hours from now` uses the
+  reference instant just as `from today` does. Before a part of a day the
+  counted phrase forms no range; the upper single move reads alone, also
+  with `between` (`between 3 and 5 hours from tomorrow morning` leaves
+  `3` free and reads `5 hours from tomorrow morning`).
 - A fractional count moves by its exact length (`Duration::exact`): a
   fraction of a day or week is that many hours, so `1.5 to 3 days from
   today` is 2026-07-15T12:00 to the end of 2026-07-17. A fraction of a

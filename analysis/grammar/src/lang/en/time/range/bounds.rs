@@ -432,7 +432,7 @@ pub(in crate::lang) fn counted_move(
 ) -> Option<Value> {
     let point = plain(c, point)?;
     let day = point.time == TimeOfDay::None && point.date.is_day();
-    if !point.shift.is_zero() || !(day || matches!(point.time, TimeOfDay::Clock(_))) {
+    if !point.shift.is_zero() || !(day || matches!(point.time, TimeOfDay::Clock(_) | TimeOfDay::Now)) {
         return None;
     }
     // Clock units from a day followed by a part of it (`3 to 5 hours from
@@ -462,16 +462,15 @@ fn counted(c: &Ctx<'_>, lower: &Value, upper: &Value, unit: &Value, point: Point
     if a_flags != 0 || b_flags != 0 {
         return None;
     }
-    let (near, far) = (length(a.min(b), unit)?.exact()?, length(a.max(b), unit)?.exact()?);
-    let clock = |d: &Duration| d.parts().iter().any(|(u, _)| u.is_clock());
-    if point.time != TimeOfDay::None && !(clock(&near) && clock(&far)) {
+    let clock_unit = unit_of(unit)?.0.is_clock();
+    if point.time != TimeOfDay::None && !clock_unit {
         return None;
     }
+    let (near, far) = (length(a.min(b), unit)?.exact()?, length(a.max(b), unit)?.exact()?);
     let (start, end) = if back { (far.negated(), near.negated()) } else { (near, far) };
     // A count in clock units moves as one such move does (`moved_point`),
     // from now when the day is today. A count in days stays a move in
     // days even when its fraction comes to hours (`1.5 to 3 days`).
-    let clock_unit = unit_of(unit)?.0.is_clock();
     let at =
         |shift: Duration| if clock_unit { super::moved_point(point, &shift) } else { Some(Point { shift, ..point }) };
     let (start, end) = (at(start)?, at(end)?);

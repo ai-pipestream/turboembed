@@ -152,7 +152,7 @@ fn a_reversed_or_fractional_count_reads_as_its_window() {
 /// move (`3 hours after tomorrow morning`).
 #[test]
 fn a_counted_move_in_clock_units_stops_before_a_part_of_the_day() {
-    use QueryComparisonOp::{Eq, Gte, Range};
+    use QueryComparisonOp::Range;
     let analyzer = analyzer("en");
     let single = |surface: &str, start: &str, end: &str| {
         (vec![(surface.to_owned(), Range, Some(at(start)), Some(at(end)))], "3".to_owned())
@@ -179,17 +179,57 @@ fn a_counted_move_in_clock_units_stops_before_a_part_of_the_day() {
             single("5 minutes from monday at night", "2026-07-20T20:05", "2026-07-20T20:06"),
         ),
         (
+            "between 3 and 5 hours from tomorrow morning",
+            single("5 hours from tomorrow morning", "2026-07-15T13:00", "2026-07-15T14:00"),
+        ),
+        (
             "between 3 and 5 hours from tomorrow in the morning",
-            (
-                vec![
-                    ("5 hours".to_owned(), Eq, None, None),
-                    ("from tomorrow in the morning".to_owned(), Gte, Some(at("2026-07-15T08:00")), None),
-                ],
-                "3".to_owned(),
-            ),
+            single("5 hours from tomorrow in the morning", "2026-07-15T13:00", "2026-07-15T14:00"),
         ),
     ] {
         let got = rows(&analyzer, query);
         assert_eq!(got, want, "{query:?}");
     }
+}
+
+/// A count in days from a clock forms no window: the clock moves by
+/// clock units only, so the count splits and the nearer count stays free.
+#[test]
+fn a_day_count_from_a_clock_forms_no_window() {
+    use QueryComparisonOp::{Eq, Gte, Range};
+    let analyzer = analyzer("en");
+    let (got, free) = rows(&analyzer, "1.5 to 2.5 days from 5pm");
+    assert_eq!(
+        (got, free),
+        (
+            vec![("2.5 days".to_owned(), Eq, None, None), ("from 5pm".to_owned(), Gte, Some(17 * HOUR), None)],
+            "1.5".to_owned(),
+        ),
+    );
+    let (got, free) = rows(&analyzer, "1.5 to 2.5 days from tomorrow at 5pm");
+    assert_eq!(
+        (got, free),
+        (
+            vec![(
+                "2.5 days from tomorrow at 5pm".to_owned(),
+                Range,
+                Some(at("2026-07-18T05:00")),
+                Some(at("2026-07-18T06:00")),
+            )],
+            "1.5".to_owned(),
+        ),
+    );
+}
+
+#[test]
+fn a_counted_move_in_clock_units_from_now_counts_from_the_reference_instant() {
+    check_with(
+        mid_day,
+        &[
+            ("3 to 5 hours from now", at("2026-07-14T18:20"), at("2026-07-14T21:20")),
+            ("3 to 5 hours after now", at("2026-07-14T18:20"), at("2026-07-14T21:20")),
+            ("3 to 5 hours before now", at("2026-07-14T10:20"), at("2026-07-14T13:20")),
+            ("between 3 and 5 hours from now", at("2026-07-14T18:20"), at("2026-07-14T21:20")),
+        ],
+    );
 }
