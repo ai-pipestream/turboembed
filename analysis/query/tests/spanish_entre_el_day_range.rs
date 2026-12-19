@@ -216,6 +216,47 @@ fn entre_el_takes_cuarto_as_either_day() {
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// Every day form the grammar reads names either day of the range: the
+/// apocopated `primer` and `tercer`, compound and glued ordinals, a
+/// spelled 31 ending in `un` or `una`, and a dotted `1.º`.
+const DAY_FORMS: [(&str, u8); 12] = [
+    ("primer", 1),
+    ("tercer", 3),
+    ("décimo tercero", 13),
+    ("decimo tercero", 13),
+    ("vigésimo primero", 21),
+    ("trigésimo primero", 31),
+    ("vigesimoprimero", 21),
+    ("vigésimoprimero", 21),
+    ("decimotercero", 13),
+    ("treinta y un", 31),
+    ("treinta y una", 31),
+    ("1.º", 1),
+];
+
+#[test]
+fn entre_el_takes_every_day_form_as_either_day() {
+    let mut wrong = Vec::new();
+    for language in ["en", "es", "nl"] {
+        let analyzer = analyzer(language);
+        for (form, d) in DAY_FORMS {
+            let after = if d == 31 { "2026-08-01".to_owned() } else { format!("2026-07-{:02}", d + 1) };
+            let cases = [
+                (format!("entre el {form} y el 31 de julio"), format!("2026-07-{d:02}"), "2026-08-01".to_owned()),
+                (format!("entre el 1 y el {form} de julio"), "2026-07-01".to_owned(), after),
+            ];
+            for (query, start, end) in cases {
+                let row = (query.clone(), QueryComparisonOp::Range, Some(day(&start)), Some(day(&end)));
+                let got = rows(&analyzer, &query);
+                if got != (vec![row.clone()], String::new()) {
+                    wrong.push(format!("{language} {query:?}\n  got:  {got:?}\n  want: [{row:?}]"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// `treinta y uno` with no article after its `y` is one day, the 31st,
 /// with or without `el` before it: never a range from the 30th to the
 /// 1st of the same month a year on. The free text is the Spanish
