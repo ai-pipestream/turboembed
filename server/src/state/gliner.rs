@@ -180,7 +180,7 @@ fn load_on_device(
         fields: &[],
     })?;
     let backend = crate::api::field(&info.backend);
-    if t.precision == Precision::Fastest && backend != "cuda" {
+    if t.precision == Precision::Fastest && !matches!(backend.as_str(), "cuda" | "levelzero") {
         return Err(failure(
             served,
             t.call,
@@ -188,7 +188,7 @@ fn load_on_device(
             3,
             format!(
                 "device {asked} ({backend}): precision PRECISION_FASTEST: {} packages run at PRECISION_FASTEST \
-                 on cuda alone; {backend} has no F16 DeBERTa-v2 encoder enabled (use PRECISION_MODEL or \
+                 on cuda and levelzero alone; {backend} has no F16 DeBERTa-v2 encoder enabled (use PRECISION_MODEL or \
                  PRECISION_EXACT)",
                 t.kind.label()
             ),

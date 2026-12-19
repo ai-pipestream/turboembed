@@ -300,6 +300,43 @@ pub(in crate::lang) fn b_no_less_after(v: &[Value], c: &Ctx<'_>) -> Option<Value
     emit(c, TimeValue::Point { point, modifier: Modifier::relation(Relation::Since), clip: false })
 }
 
+/// `no less than 3 days before christmas` includes the moved day or earlier.
+fn no_less_before(v: &[Value], c: &Ctx<'_>, clock: bool) -> Option<Value> {
+    let TimeValue::Point { point, .. } = tval(c, v.last()?)? else { return None };
+    if !point.shift.is_zero() {
+        return None;
+    }
+    let less = past_cue_hyphen(c, c.start)?;
+    crate::time::comparison::horizontal_gaps(&Ctx { end: less + 1, ..*c }, c.start).then_some(())?;
+    past_cue_hyphen(c, less)?;
+    let point = match day_move(c, v, false) {
+        Some((.., moved)) => moved,
+        None if clock => point_move(c, v, false)?.2,
+        None => return None,
+    };
+    emit(c, TimeValue::Point { point, modifier: Modifier::relation(Relation::Until), clip: false })
+}
+
+pub(in crate::lang) fn b_no_less_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    no_less_before(v, c, true)
+}
+
+/// Dutch `niet minder dan` before a bare clock leaves the head with the
+/// length: a bare `5 uur` is a length as much as a clock. A day moves as
+/// the English head moves it, and a day continued by a clock (`... voor
+/// 25 december om 5 uur`, `... voor morgen om 9 uur`) moves clock and
+/// all, as after `na`. Whatever follows the day, a clock continuation or
+/// a phrase of its own (`3 personen`), the negated head binds the point
+/// it can read: refusing here would leave the length under the
+/// unnegated `minder dan` alone.
+pub(in crate::lang) fn b_no_less_before_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let TimeValue::Point { point, .. } = tval(c, v.last()?)? else { return None };
+    if point.date == DateSpec::None {
+        return no_less_before(v, c, false);
+    }
+    no_less_before(v, c, true)
+}
+
 /// `more than 2 weeks before today`: before the shifted day; `less than
 /// 3 days after tomorrow` and `less than 3 days before christmas` are
 /// the days between the point and the shifted day, neither included. A

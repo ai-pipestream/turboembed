@@ -168,6 +168,7 @@ fn a_decade_written_00_is_the_ten_years_from_2000() {
         &["nl"],
         &[
             ("het decennium 00", "het decennium 00", Range, d),
+            ("het decennium 00 jaar", "het decennium 00", Range, d),
             ("het decennium van 00", "het decennium van 00", Range, d),
             ("decennium 00", "decennium 00", Range, d),
             ("het decennium van de jaren 00", "het decennium van de jaren 00", Range, d),
@@ -249,7 +250,7 @@ fn dutch_two_digits_after_decennium_stay_a_count() {
     let analyzer = analyzer("nl");
     let now = (Some(local("2020-01-01T00:00")), Some(local("2030-01-01T00:00")));
     let nineties = (Some(local("1990-01-01T00:00")), Some(local("2000-01-01T00:00")));
-    let cases: [(&str, Vec<Row>); 7] = [
+    let cases: [(&str, Vec<Row>); 9] = [
         (
             "een decennium van 10 jaar",
             vec![("een decennium".to_string(), Eq, None, None), ("10 jaar".to_string(), Eq, None, None)],
@@ -261,6 +262,14 @@ fn dutch_two_digits_after_decennium_stay_a_count() {
         (
             "het decennium van 20 jaren",
             vec![("het decennium".to_string(), Range, now.0, now.1), ("20 jaren".to_string(), Eq, None, None)],
+        ),
+        (
+            "het decennium 05 jaar",
+            vec![("het decennium".to_string(), Range, now.0, now.1), ("05 jaar".to_string(), Eq, None, None)],
+        ),
+        (
+            "het decennium 20 dagen",
+            vec![("het decennium".to_string(), Range, now.0, now.1), ("20 dagen".to_string(), Eq, None, None)],
         ),
         ("het decennium 90", vec![("het decennium 90".to_string(), Range, nineties.0, nineties.1)]),
         ("het decennium 90 projecten", vec![("het decennium 90".to_string(), Range, nineties.0, nineties.1)]),
@@ -331,7 +340,7 @@ fn a_dutch_decennium_before_dead_digits_reads_nothing() {
     check(&["nl"], &[("het decennium", "het decennium", Range, running), ("het decennium 1995", "1995", Range, y1995)]);
     let analyzer = analyzer("nl");
     let mut misses = Vec::new();
-    for query in ["het decennium 05", "het decennium 0", "het decennium 090"] {
+    for query in ["het decennium 05", "het decennium 0", "het decennium 090", "het decennium 05\n\njaar"] {
         let (got, free) = temporal(&analyzer, query);
         if !got.is_empty() {
             misses.push(format!("nl {query:?}: got {got:?} free {free:?}"));
@@ -484,10 +493,10 @@ fn a_spanish_round_year_with_no_year_after_it_stays_the_decade() {
 
 /// Only a number in the same paragraph takes the running decade away
 /// from `het decennium`: a word after it, or digits after a blank line,
-/// leave it. Any number does, also one that counts something else. Any
-/// other unit keeps its running period before a number.
+/// leave it. A two-digit time count is covered separately above.
+/// Other counts like `5 dingen` still suppress the running decade.
 #[test]
-fn a_dutch_decennium_falls_back_unless_a_number_follows_in_its_paragraph() {
+fn a_dutch_decennium_checks_numbers_in_its_own_paragraph() {
     use QueryComparisonOp::Range;
     let running =
         ("het decennium".to_string(), Range, Some(local("2020-01-01T00:00")), Some(local("2030-01-01T00:00")));

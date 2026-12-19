@@ -66,6 +66,7 @@ async fn progressive_stream_emits_strict_1_based_sequence_and_matches_analyzer_r
         typed_result: None,
         chunk_budget: None,
         query: None,
+        pipestream_document: Vec::new(),
     };
 
     let mut stream = client.analyze_document_progressive(req).await.unwrap().into_inner();
@@ -139,17 +140,7 @@ async fn progressive_stream_emits_strict_1_based_sequence_and_matches_analyzer_r
     server.stop().await;
 }
 
-#[tokio::test]
-async fn progressive_stream_isolates_real_annotator_failure_and_completes_sibling_branches() {
-    let (server, mut client) = serve().await;
-
-    // Build an initial document where `Sentences` sits on ViewId::SOURCE (0)
-    // and `Tokens` sits on a derived view (ViewId(1)). When `turbo-stem:terms`
-    // runs against default View(0) and Tokens(1), it genuinely fails with
-    // `Error::Annotator { annotator: "turbo-stem:terms", detail: "the tokens are in another view" }`,
-    // cascading `Skipped` to `turbo-keywords:yake` while sibling steps
-    // `turbo-structure:blocks` and `turbo:structure-boundaries` succeed.
-    let text = "# Section\n\nAlpha beta gamma.";
+fn build_mismatched_view_doc(text: &str) -> Document {
     let mut init_doc = Document::new(text);
     let mut vb = ViewBuilder::new(text);
     vb.keep(text.len());
@@ -173,7 +164,15 @@ async fn progressive_stream_isolates_real_annotator_failure_and_completes_siblin
             Provenance::by("test:tok"),
         )
         .unwrap();
+    init_doc
+}
 
+#[tokio::test]
+async fn progressive_stream_isolates_real_annotator_failure_and_completes_sibling_branches() {
+    let (server, mut client) = serve().await;
+
+    let text = "# Section\n\nAlpha beta gamma.";
+    let mut init_doc = build_mismatched_view_doc(text);
     let initial_graph = export(&init_doc, codecs()).unwrap().to_bytes().unwrap();
     let steps = vec![
         "turbo-structure:blocks".to_string(),
@@ -203,6 +202,7 @@ async fn progressive_stream_isolates_real_annotator_failure_and_completes_siblin
         typed_result: None,
         chunk_budget: None,
         query: None,
+        pipestream_document: Vec::new(),
     };
 
     let mut stream = client.analyze_document_progressive(req).await.unwrap().into_inner();
@@ -289,6 +289,7 @@ async fn progressive_stream_cancellation_and_validation_refusals() {
         typed_result: None,
         chunk_budget: None,
         query: None,
+        pipestream_document: Vec::new(),
     };
     let mut stream = client.analyze_document_progressive(req).await.unwrap().into_inner();
     let first = stream.next().await.unwrap().unwrap();
@@ -318,6 +319,7 @@ async fn progressive_stream_cancellation_and_validation_refusals() {
         typed_result: None,
         chunk_budget: None,
         query: None,
+        pipestream_document: Vec::new(),
     };
     let err = client.analyze_document_progressive(bad_step_req).await.unwrap_err();
     assert_eq!(err.code(), Code::InvalidArgument);
@@ -345,6 +347,7 @@ async fn progressive_stream_cancellation_and_validation_refusals() {
         typed_result: None,
         chunk_budget: None,
         query: None,
+        pipestream_document: Vec::new(),
     };
     let err = client.analyze_document_progressive(bad_model_req).await.unwrap_err();
     assert_eq!(err.code(), Code::NotFound);

@@ -1,5 +1,5 @@
+use super::super::counts_after_decennium;
 use super::*;
-use crate::lang::nl::DUTCH_TIMES;
 
 /// `jaren negentig`, `jaren nul`: a decade in words. Zero names the ten
 /// years from 2000, as the written `00` does.
@@ -20,14 +20,7 @@ pub(in crate::lang) fn b_decade(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// instead: `een decennium van 10 jaar`.
 pub(in crate::lang) fn b_decennium_digits(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let year = v.last()?;
-    let counts = dig_len(year) == 2 && term(year).0 != 0 && counts_unit(c);
-    (!counts).then(|| en::b_decade(&[*year], c))?
-}
-
-/// Whether a time unit (`jaar`, `jaren`, `dagen`) directly follows the span.
-fn counts_unit(c: &Ctx<'_>) -> bool {
-    c.after()
-        .is_some_and(|a| c.joins_previous(a) && DUTCH_TIMES.lexicon().lookup(c.word(a)).iter().any(|e| e.dim == UNIT))
+    (!counts_after_decennium(c, c.end - 1)).then(|| en::b_decade(&[*year], c))?
 }
 
 /// `het decennium van de jaren 90`: the noun before a decade named
@@ -42,10 +35,15 @@ pub(in crate::lang) fn b_decennium_of(v: &[Value], c: &Ctx<'_>) -> Option<Value>
 /// `het jaar`: the running period. A decade before a number in the same
 /// paragraph reads nothing: the digits name the decade (`het decennium
 /// 1990`), or name no decade and the noun does not fall back to the
-/// running one (`het decennium 05`, `het decennium 3 keer`).
+/// running one (`het decennium 05`, `het decennium 3 keer`). A separate
+/// count such as `90 jaar` leaves the running decade intact.
 pub(in crate::lang) fn b_period_the(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let number_follows = |a: usize| c.lexeme(a).kind == Kind::Numeral && c.joins_previous(a);
-    if en::unit_grain(&v[0]) == Some(TimeGrain::Decade) && c.after().is_some_and(number_follows) {
+    if en::unit_grain(&v[0]) == Some(TimeGrain::Decade)
+        && let Some(a) = c.after()
+        && c.lexeme(a).kind == Kind::Numeral
+        && c.joins_previous(a)
+        && !counts_after_decennium(c, a)
+    {
         return None;
     }
     en::b_period_the(v, c)

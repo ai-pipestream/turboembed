@@ -405,7 +405,7 @@ pub(super) unsafe fn create(
                     ));
                 }
                 Some(l) => l,
-                None => default_linear(c, s.half.as_ref()),
+                None => default_linear(c, s.half.as_ref(), d.family),
             };
             *compute_dtype = if xmx { TURBO_DTYPE_F16 } else { TURBO_DTYPE_F32 };
             *out = Box::into_raw(s) as *mut c_void;
@@ -426,11 +426,19 @@ pub(super) fn onednn_runs(c: &Context, half: Option<&Transposed>) -> bool {
     }
 }
 
+/// Whether oneDNN is eligible for a session's default or autotuned linear
+/// path. F32 DeBERTa-v2 stays on `Linear::Own` because Intel oneDNN v3.9.1's
+/// F32 GPU GEMM produces non-deterministic corruption on Arc Pro B70; F16
+/// FASTEST and explicit `TURBO_LEVELZERO_CHOICES=linear=onednn` remain usable.
+pub(super) fn onednn_default(is_f16: bool, family: u32) -> bool {
+    is_f16 || family != TURBO_FAMILY_DEBERTA_V2
+}
+
 /// The linear layers' kernels of a session nothing forces or tunes:
-/// oneDNN's where it runs, at every precision, as the faster on a B70
-/// (docs/levelzero.md).
-pub(super) fn default_linear(c: &Context, half: Option<&Transposed>) -> Linear {
-    if onednn_runs(c, half) { Linear::Onednn } else { Linear::Own }
+/// oneDNN's where it runs and is eligible (docs/levelzero.md), else the
+/// backend's own kernels.
+pub(super) fn default_linear(c: &Context, half: Option<&Transposed>, family: u32) -> Linear {
+    if onednn_runs(c, half) && onednn_default(half.is_some(), family) { Linear::Onednn } else { Linear::Own }
 }
 
 /// A test's choices line in place of TURBO_LEVELZERO_CHOICES (use_choices).

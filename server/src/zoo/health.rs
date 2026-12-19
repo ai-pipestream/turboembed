@@ -190,7 +190,13 @@ OkXMngyixYtpbo943sbvUhVImQF8XjbomJg9jW5YImO+aafw9kjRg9gW\n\
 
         let cert = CertificateDer::from_pem_slice(TEST_CERT_PEM.as_bytes()).unwrap();
         let key = PrivateKeyDer::from_pem_slice(TEST_KEY_PEM.as_bytes()).unwrap();
-        let tls_cfg = ServerConfig::builder().with_no_client_auth().with_single_cert(vec![cert], key).unwrap();
+        let tls_cfg =
+            ServerConfig::builder_with_provider(Arc::new(tokio_rustls::rustls::crypto::aws_lc_rs::default_provider()))
+                .with_safe_default_protocol_versions()
+                .unwrap()
+                .with_no_client_auth()
+                .with_single_cert(vec![cert], key)
+                .unwrap();
         let acceptor = TlsAcceptor::from(Arc::new(tls_cfg));
         let https_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let https_addr = https_listener.local_addr().unwrap().to_string();

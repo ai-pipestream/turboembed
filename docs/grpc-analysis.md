@@ -775,14 +775,18 @@ Cohere and Jina spelling.
 ## Seeding structure from a parser
 
 A client that already has a document's headings, lists and tables
-(from docling, a Markdown or HTML parser, a PDF layout tool) sends them
-so the chunker cuts along them. `AnalyzePipelineRequest` takes them two
-ways, and both give the same document:
+(from docling, gRParse, a Markdown or HTML parser, a PDF layout tool) sends them
+so the chunker cuts along them. `AnalyzePipelineRequest` takes them three
+ways:
 
 - `initial_graph`: DocumentGraph bytes holding a `turbo:structure`
   layer, which needs the Rust DocumentGraph writer.
 - `structure_seed`: a `StructureSeed` message, the text plus one
   `StructureBlock` per block, which any language with protobuf builds.
+- `pipestream_document`: binary `ai.pipestream.document.v1.Document`
+  protobuf bytes from gRParse or a compatible parser, decoded directly on
+  the server into `turbo:structure`, `turbo:tables`, `turbo:layout-boxes`,
+  `turbo:key-value-pairs`, and `turbo:boilerplate`.
 
 A block names its `kind` (`StructureBlockKind`), its `start` and `end`
 in the request's `offsets` unit (UTF-8 bytes, UTF-16 units as Java
@@ -858,6 +862,78 @@ same structure sent as `initial_graph`, and every refusal above names
 its block. The Java and Python stub clients (`clients/java`,
 `clients/python/smoke_test.py`) send a heading and a list as a seed
 against the release binary and check an overlapping block is refused.
+
+### Seeding from an `ai.pipestream.document.v1.Document`
+
+`AnalyzePipelineRequest.pipestream_document` (field 21) accepts raw binary
+`ai.pipestream.document.v1.Document` protobuf bytes. It is mutually
+exclusive with `AnalyzePipelineRequest.text`,
+`AnalyzePipelineRequest.source_bytes`,
+`AnalyzePipelineRequest.initial_graph`, and
+`AnalyzePipelineRequest.structure_seed`; setting any of those alongside
+`pipestream_document` fails before streaming with `INVALID_ARGUMENT`
+(`TURBO_E_INVALID_ARGUMENT`, field 21) naming the conflicting fields.
+
+The server walks `#/body` and `#/furniture` in reading order, validates
+every `$ref` pointer, hierarchy edge, table grid, bounding box, page
+number, and media timestamp, and seeds five layers on the source view
+under annotator `turbo:pipestream-seed`:
+
+- `turbo:structure`: titles, nested section headers and sections,
+  paragraphs, lists and list items, code blocks, formulas, quotes and
+  admonitions, captions, footnotes, page headers, and page footers.
+- `turbo:tables`: full cell grids (`row_span`, `col_span`, column headers,
+  alignment, and row bounds) from table items and derendered chart
+  metadata so `turbo:chunker`, `turbo:table-boundaries`, and
+  `turbo:table-headers` (`turbo:chunk-table-headers`) preserve atomic rows
+  and governing headers, with any `unplaced_cells` emitted in reading order
+  immediately after the grid.
+- `turbo:layout-boxes`: 1-indexed page numbers and top-left normalized 2D
+  bounding boxes (converting bottom-left coordinates against the declared
+  positive page height, unioning same-page multi-entry boxes, and projecting
+  disjoint `charspan` sub-ranges) in non-overlapping text order.
+- `turbo:key-value-pairs`: key/value spans extracted from key-value and
+  form graphs, form fields, and paired field headings and values.
+- `turbo:boilerplate`: header, footer, navigation, and template flags
+  aligned to `turbo:structure` for items from `#/furniture` or furniture
+  content layers.
+
+When `steps` is empty (under the default step list or a built-in or
+configured profile such as `default-v1`, `retrieval-v1`, `minimal-v1`, or
+`annotate-v1`) on a seeded document, structure-block detection
+(`turbo-structure:blocks`) is omitted automatically so the upstream
+`turbo:structure` layer is preserved.
+When a normalizer runs before `turbo-sentdetect:rules` over a document
+that arrives with table rows (a seeded or initial `turbo:tables` layer),
+rule sentences also end at every table start, row
+start and table end, so no sentence crosses a row; prose outside tables
+keeps its sentences, including lines that wrap.
+When the upstream payload carries a non-empty
+`ai.pipestream.document.v1.ParseIdentity` and
+`AnalyzePipelineRequest.binding` is unset, the server derives
+`InputBinding` deterministically (`InputBinding.parse_artifact_id` naming
+the producer and build, and `InputBinding.parse_artifact_digest` holding
+the 64-character lowercase hex SHA-256 over canonical
+`ai.pipestream.document.v1.ParseIdentity` fields); an explicit
+`AnalyzePipelineRequest.binding` supplied by the caller always takes
+precedence. Structural defects (reference cycles, duplicate DAG visits,
+unreferenced arena items, broken `parent`/`children` links, unresolved or
+unsupported `$ref` targets, out-of-bounds, overflowing, or overlapping table cells,
+non-finite or inverted bounding boxes, bottom-left boxes without a positive
+declared page height, `page_no` below 1, invalid `charspan` bounds,
+one item's boxes mixing entries with and without `charspan`, boxed
+`charspan` ranges on one item that overlap, multi-page boxed `charspan`
+entries whose `orig` remapping clears a range, whose leaf-local ranges a
+non-leaf table or graph cell subtree would strip, or that cover no
+non-whitespace item text, a table cell
+bbox with no page declared on its table, row or referenced item, a table
+cell bbox whose row, table and referenced item declare different pages
+(the row's page, else the referenced item's first page, else the table's
+first page, must be one every declaring level names), a grid
+repeat that differs from its spanning cell, unsupported provenance locators (`byte_range`, `grid`, `line_range`),
+inverted media time ranges, or corrupt protobuf wire bytes) refuse the call before
+streaming with `TURBO_E_INVALID_ARGUMENT` naming field 21 and the offending
+`self_ref`.
 
 ## Capabilities
 
@@ -1093,12 +1169,12 @@ A listed backend without a compatible encoder artifact returns
 `TURBO_E_UNSUPPORTED_OPTION` (`UNIMPLEMENTED`).
 
 Send `TURBO_PRECISION_MODEL` (0, the default), `TURBO_PRECISION_FASTEST` (1,
-for sealed packages on `cuda`), or `TURBO_PRECISION_EXACT` (2)
+for sealed packages on `cuda` and `levelzero`), or `TURBO_PRECISION_EXACT` (2)
 as the numeric `precision`. The legacy CPU encoder computes in F32 and refuses
 `TURBO_PRECISION_FASTEST` with `TURBO_E_UNSUPPORTED_OPTION` (`UNIMPLEMENTED`).
 For a sealed package, the compute dtype depends on the selected encoder session
-(`DTYPE_F16` at `TURBO_PRECISION_FASTEST` on CUDA); requesting
-`TURBO_PRECISION_FASTEST` on CPU, Level Zero, Metal, or Hailo returns
+(`DTYPE_F16` at `TURBO_PRECISION_FASTEST` on CUDA and Level Zero); requesting
+`TURBO_PRECISION_FASTEST` on CPU, Metal, or Hailo returns
 `TURBO_E_UNSUPPORTED_OPTION` (`UNIMPLEMENTED`). Unknown values return
 `TURBO_E_INVALID_ENUM`. See
 [Device and precision in the server](gliner.md#device-and-precision-in-the-server).

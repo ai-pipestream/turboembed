@@ -225,11 +225,11 @@ impl Annotator for QueryTimeAnnotator {
                 {
                     return false;
                 }
-                // Keep the hour in the window so its qualifiers and units
-                // can join it, including a spelled hour before `en punto`
-                // (`a las tres en punto de la tarde`).
+                // Keep the hour in the window so its qualifiers and units can
+                // join it, a spelled hour before `en punto` too.
                 is_time_ctx(text, starts[k] as usize, ends[k] as usize, is_trig[k])
                     || crate::holiday_window::in_phrase(text, starts, ends, k, self.is_spanish)
+                    || crate::clock_window::is_negated_less_ctx(text, starts, ends, k)
                     || (approximate(k) && approximate_time(k + 1))
                     || after_signed_article(k)
                     || (self.is_spanish && k > 0 && word(k, "mismo") && word(k - 1, "ahora"))

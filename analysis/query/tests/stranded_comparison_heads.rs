@@ -114,8 +114,8 @@ fn a_stranded_head_keeps_its_own_words_and_marks_them_stopwords() {
     assert_eq!(plan.free_text, "more than");
     let plan = analyzer("es").analyze("más de hoy").unwrap();
     assert_eq!(plan.free_text, "más de");
-    let plan = analyzer("nl").analyze("niet meer dan 3 dagen na kerstmis").unwrap();
-    assert_eq!(plan.free_text, "niet");
+    let plan = analyzer("nl").analyze("niet meer dan vandaag").unwrap();
+    assert_eq!(plan.free_text, "niet meer dan");
 }
 
 #[test]

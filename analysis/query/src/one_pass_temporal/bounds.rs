@@ -3,6 +3,7 @@
 use turbo_analysis::{Document, Key, Span};
 use turbo_analysis_layers::{Relation, TimeKind, Times};
 
+use crate::lang_model::with_lowercase;
 use crate::model::TemporalFilter;
 use crate::one_pass_types::QueryComparisonOp;
 
@@ -146,4 +147,126 @@ pub(super) fn apply_boundary(t: &mut TemporalFilter, kind: BoundaryKind) -> Quer
             if t.start_inclusive { QueryComparisonOp::Gte } else { QueryComparisonOp::Gt }
         }
     }
+}
+
+/// English and Spanish unit words, as the time lexicons spell them. The
+/// query reads the source unfolded, so the accented and decomposed `día`
+/// forms stand beside `dia`.
+const NAMED_UNIT_EN: &[&str] = &[
+    "year",
+    "years",
+    "yr",
+    "yrs",
+    "decade",
+    "decades",
+    "century",
+    "centuries",
+    "month",
+    "months",
+    "quarter",
+    "quarters",
+    "week",
+    "weeks",
+    "wk",
+    "wks",
+    "fortnight",
+    "fortnights",
+    "weekend",
+    "weekends",
+    "weekday",
+    "weekdays",
+    "day",
+    "days",
+    "night",
+    "nights",
+    "hour",
+    "hours",
+    "hr",
+    "hrs",
+    "minute",
+    "minutes",
+    "min",
+    "mins",
+    "second",
+    "seconds",
+    "sec",
+    "secs",
+];
+const NAMED_UNIT_ES: &[&str] = &[
+    "año",
+    "años",
+    "anos",
+    "decada",
+    "decadas",
+    "decenio",
+    "decenios",
+    "siglo",
+    "siglos",
+    "mes",
+    "meses",
+    "trimestre",
+    "trimestres",
+    "semestre",
+    "semestres",
+    "semana",
+    "semanas",
+    "quincena",
+    "quincenas",
+    "finde",
+    "findes",
+    "dia",
+    "dias",
+    "día",
+    "días",
+    "di\u{301}a",
+    "di\u{301}as",
+    "noche",
+    "noches",
+    "hora",
+    "horas",
+    "hra",
+    "hras",
+    "hr",
+    "hrs",
+    "hs",
+    "minuto",
+    "minutos",
+    "min",
+    "mins",
+    "segundo",
+    "segundos",
+    "seg",
+    "segs",
+];
+
+/// Whether a cue that points the other way, an article and a unit word
+/// stand right before token `i`, so a `before`, `after` or `después de`
+/// cue there names that bare unit instead of bounding alone, as the
+/// grammar guards read it: `until the week after christmas`. With no such
+/// cue it bounds: `the days before christmas`.
+pub(crate) fn names_bare_unit(src: &str, prefix: &[Span], i: usize) -> bool {
+    if i < 3 || i >= prefix.len() {
+        return false;
+    }
+    let (lead, article, unit, cue) = (prefix[i - 3], prefix[i - 2], prefix[i - 1], prefix[i]);
+    for (a, b) in [(lead, article), (article, unit), (unit, cue)] {
+        let gap = &src[a.end as usize..b.start as usize];
+        if !gap.chars().all(char::is_whitespace) || turbo_grammar::engine::paragraph_break_in(gap) {
+            return false;
+        }
+    }
+    let opposite = with_lowercase(&src[cue.range()], |cue| {
+        with_lowercase(&src[lead.range()], |lead| match cue {
+            "before" => matches!(lead, "since" | "after"),
+            _ => matches!(lead, "until" | "till" | "til" | "by" | "before" | "hasta"),
+        })
+    });
+    opposite
+        && with_lowercase(&src[article.range()], |article| {
+            with_lowercase(&src[unit.range()], |unit| match article {
+                "the" => NAMED_UNIT_EN.contains(&unit),
+                "el" | "la" => NAMED_UNIT_ES.contains(&unit),
+                _ => false,
+            })
+        })
 }
