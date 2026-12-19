@@ -125,15 +125,55 @@ struct Cand {
     reserved: bool,
 }
 
+// A shared bit only admits an extra attempt. The ordinary rule walk
+// still checks the exact word, category, glue and value predicates.
+fn category_bit(dim: Dim) -> u64 {
+    1u64.wrapping_shl(u32::from(dim.0))
+}
+
+fn initial(word: &str) -> usize {
+    usize::from(word.as_bytes().first().copied().unwrap_or_default())
+}
+
+fn word_bit(word: &str) -> u64 {
+    1u64.wrapping_shl(initial(word) as u32)
+}
+
+/// What could consume the lexeme after a rule's first child? Include
+/// both branches of each optional word. Zero leaves the rule unfiltered,
+/// including when the entire tail can be absent at the end of input.
+fn continuation(tail: &[Item]) -> u64 {
+    let mut mask = 0;
+    for item in tail {
+        match *item {
+            Item::Node { dim, .. } => return mask | category_bit(dim),
+            Item::Word { text, optional, exact_case: false, .. } => {
+                mask |= word_bit(text);
+                if !optional {
+                    return mask;
+                }
+            }
+            Item::Word { exact_case: true, .. } | Item::Separator => return 0,
+        }
+    }
+    0
+}
+
 /// Parses texts with one grammar, keeping its buffers between texts.
 pub struct Parser {
     grammar: &'static dyn Grammar,
     /// Rules by the category of their first item.
     by_dim: Vec<Vec<u16>>,
+    /// Possible continuations after each rule's first item.
+    continuations: Vec<u64>,
+    /// Word and node categories available at each finished position.
+    starts: Vec<u64>,
     cycle_guard: Vec<bool>,
     /// Rules whose first item is a word, by that word's lowercase form,
     /// sorted.
     by_word: Vec<(String, u16)>,
+    /// Range in by_word for each first byte, including the sentinel end.
+    word_offsets: Box<[u16; 257]>,
     lexed: Lexed,
     chart: Chart,
     times: Interned,
@@ -175,11 +215,21 @@ impl Parser {
             }
         }
         by_word.sort();
+        let mut word_offsets = Box::new([0u16; 257]);
+        for (word, _) in &by_word {
+            word_offsets[initial(word) + 1] += 1;
+        }
+        for i in 1..word_offsets.len() {
+            word_offsets[i] += word_offsets[i - 1];
+        }
         Parser {
             grammar,
             by_dim,
+            continuations: rules.iter().map(|rule| continuation(&rule.items[1..])).collect(),
+            starts: Vec::new(),
             cycle_guard: cycles::guards(rules, usize::from(grammar.dims())),
             by_word,
+            word_offsets,
             lexed: Lexed::default(),
             chart: Chart::default(),
             times: Interned::default(),
@@ -192,6 +242,20 @@ impl Parser {
             shadows: Vec::new(),
             shadowed: Vec::new(),
         }
+    }
+
+    fn word_rules(&self, word: &str) -> std::ops::Range<usize> {
+        let b = initial(word);
+        let begin = usize::from(self.word_offsets[b]);
+        let end = usize::from(self.word_offsets[b + 1]);
+        let lo = begin + self.by_word[begin..end].partition_point(|(k, _)| k.as_str() < word);
+        let hi = lo + self.by_word[lo..end].partition_point(|(k, _)| k.as_str() == word);
+        lo..hi
+    }
+
+    fn can_follow(&self, rule: u16, next: u64) -> bool {
+        let mask = self.continuations[usize::from(rule)];
+        mask == 0 || mask & next != 0
     }
 
     pub fn grammar(&self) -> &'static dyn Grammar {
@@ -217,5 +281,7 @@ mod parse;
 mod select;
 mod storage;
 use storage::{insert, repeats, walk};
+#[cfg(test)]
+mod lookahead_tests;
 #[cfg(test)]
 mod tests;
