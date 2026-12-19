@@ -121,8 +121,10 @@ JVM's `ModelEvaluator` computes. The port keeps the L-BFGS two loop
 recursion with its `NumOfUpdates` corrections, the backtracking line search
 and the constrained one of `L1Cost`, the L2 penalty of `L2Cost`, the four
 stop tests (`QnStop`), the rescaling by `sqrt(1 + L2Cost)` when both costs
-are on, `f64::exp` and `f64::ln` in the log sum of exponentials, and with `Threads`
-above one the JVM's chunks of events and their order of summation.
+are on, and `f64::exp` and `f64::ln` in the log sum of exponentials.
+`Threads` above one computes the objective and its gradient on that many
+threads without changing the order of any sum, so the trained model is the
+same, bit for bit, for every thread count.
 `writer::write_qn` produces the `.model` bytes (`QNModelWriter.persist`:
 the type `QN`, then what a GIS model has without its correction fields).
 
@@ -138,7 +140,7 @@ last iteration and by digest in between, and the written model's bytes.
 The runs stop by the change rate or the evaluation limit; none reaches the
 gradient norm or the minimum step first, so those two tests are checked
 against the Java code only. The runs cover L1 only, L2 only, both costs
-and neither, two and three threads, discarded corrections, and the
+and neither, discarded corrections, and the
 part-of-speech shaped source with many outcomes.
 `tests/roundtrip.rs` reproduces `analysis/maxent/tests/fixtures/models/qn.model`
 byte for byte and trains the QN sentence model of `en-plain.bin`'s events

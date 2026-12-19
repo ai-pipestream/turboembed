@@ -115,17 +115,13 @@ pub(super) struct Minimizer<'f> {
     pub(super) search: Search,
     updates: UpdateInfo,
     direction: Vec<f64>,
-    /// Scratch for the function: one sum per outcome, the gradient, and
-    /// with several threads one chunk's gradient.
-    sums: Vec<f64>,
-    gradient: Vec<f64>,
-    chunk_grad: Vec<f64>,
+    /// Scratch for the function.
+    scratch: Vec<f64>,
 }
 
 impl<'f> Minimizer<'f> {
     pub(super) fn new(function: &'f dyn Objective, params: &QnParams) -> Minimizer<'f> {
         let dimension = function.dimension();
-        let threads = function.chunks();
         Minimizer {
             function,
             params: *params,
@@ -143,20 +139,18 @@ impl<'f> Minimizer<'f> {
             },
             updates: UpdateInfo::new(params.updates as usize, dimension),
             direction: vec![0.0; dimension],
-            sums: vec![0.0; function.scratch()],
-            gradient: vec![0.0; dimension],
-            chunk_grad: if threads > 1 { vec![0.0; dimension] } else { Vec::new() },
+            scratch: vec![0.0; function.scratch()],
         }
     }
 
     fn value_at(&mut self, x: &[f64]) -> f64 {
-        self.function.value_at(x, &mut self.sums)
+        self.function.value_at(x, &mut self.scratch)
     }
 
-    /// The gradient at `x` into `out`.
+    /// The gradient at `x` into `out`; `x` is the point of the last
+    /// `value_at` call.
     fn gradient_at(&mut self, x: &[f64], out: &mut [f64]) {
-        self.function.gradient_at(x, &mut self.sums, &mut self.gradient, &mut self.chunk_grad);
-        out.copy_from_slice(&self.gradient);
+        self.function.gradient_at(x, &mut self.scratch, out);
     }
 
     /// `computePseudoGrad`: the pseudo gradient of the L1 penalized
