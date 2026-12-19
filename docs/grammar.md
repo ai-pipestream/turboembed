@@ -673,7 +673,10 @@ where they choose a reading:
   than N after` or `before <day>` is that many hours: `less than 1.5
   days after today` reads as `less than 36 hours after today`, `más de
   1,5 días después de hoy` is after 12:00 on 2026-07-15, and `no-less
-  than 1.5 days after today` is from 12:00 on 2026-07-15. A fraction of a
+  than 1.5 days after today` is from 12:00 on 2026-07-15. A query reads a
+  digit and a half the same way (`less than 1 and a half days after
+  today`, `more than 2 and a half weeks before today`), as it reads `one
+  and a half`. A fraction of a
   month, a year or a working day has no exact length, and the rule
   refuses it. A query refuses the whole phrase with it: `less than 1.5
   months after today` and `minder dan 1,5 maand na vandaag` stay free
