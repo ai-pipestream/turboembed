@@ -228,7 +228,7 @@ pub fn train_model(
     let monitor: &mut dyn ProgressMonitor = config.monitor.as_deref_mut().unwrap_or(&mut default_monitor);
     let stop: &dyn StopCriteria = config.stop.as_deref().unwrap_or(default_stop);
     let mut trainer = Trainer::new(index, params);
-    trainer.find_parameters(params.iterations, monitor, stop, observe);
+    trainer.find_parameters(params.iterations, monitor, stop, observe)?;
     Ok(GisModel {
         outcome_labels: index.outcome_labels().to_vec(),
         pred_labels: index.pred_labels().to_vec(),
@@ -314,9 +314,10 @@ impl<'i> Trainer<'i> {
             }
         }
         pattern_starts.push(outcomes.len() as u32);
-        // Checked by train_model, as trainModel checks it; more threads
-        // than events would have nothing to do.
-        let threads = (params.threads as usize).min(index.num_unique_events().max(1));
+        // Checked by train_model, as trainModel checks it. The model does
+        // not depend on the count, so it is bounded by the processors and
+        // the events.
+        let threads = crate::threads::bounded(params.threads as usize, index.num_unique_events());
         Trainer {
             index,
             num_outcomes,
@@ -344,10 +345,10 @@ impl<'i> Trainer<'i> {
         monitor: &mut dyn ProgressMonitor,
         stop: &dyn StopCriteria,
         observe: &mut dyn FnMut(i32, &[f64]),
-    ) {
+    ) -> Result<()> {
         let mut prev_ll = 0.0;
         for i in 1..=iterations {
-            let curr_ll = self.next_iteration(i, monitor);
+            let curr_ll = self.next_iteration(i, monitor)?;
             observe(i, &self.params);
             if i > 1 {
                 if prev_ll > curr_ll {
@@ -365,6 +366,7 @@ impl<'i> Trainer<'i> {
             monitor.finished_training(iterations, None);
         }
         monitor.display(true);
+        Ok(())
     }
 
     /// The single threaded pass over every event into the expectations.
@@ -487,15 +489,16 @@ impl<'i> Trainer<'i> {
     }
 
     /// `nextIteration`: the expectations under the current parameters,
-    /// then the parameter update; returns the log likelihood.
-    fn next_iteration(&mut self, iteration: i32, monitor: &mut dyn ProgressMonitor) -> f64 {
+    /// then the parameter update; returns the log likelihood, or the error
+    /// of a worker thread the OS could not start.
+    fn next_iteration(&mut self, iteration: i32, monitor: &mut dyn ProgressMonitor) -> Result<f64> {
         let Chunk { log_likelihood, events, correct } = if self.threads == 1 {
             self.pass(&mut vec![0.0; self.num_outcomes])
         } else {
             let mut expects = std::mem::take(&mut self.expects);
             let out = self.expectations_on_threads(&mut expects);
             self.expects = expects;
-            out
+            out?
         };
         for i in 0..self.params.len() {
             let update = match self.smoothing {
@@ -508,7 +511,7 @@ impl<'i> Trainer<'i> {
             self.expects[i] = 0.0;
         }
         monitor.finished_iteration(iteration, correct, events, TrainingMeasure::LogLikelihood, log_likelihood);
-        log_likelihood
+        Ok(log_likelihood)
     }
 
     /// `gaussianUpdate`: Newton's method on the penalized update, at most

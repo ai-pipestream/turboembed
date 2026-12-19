@@ -10,6 +10,8 @@
 //! the result does not depend on the thread count.
 
 use super::{Chunk, Trainer};
+use crate::error::Result;
+use crate::threads::run_all;
 
 /// Probabilities kept per block: about this many values.
 const BLOCK_VALUES: usize = 1 << 20;
@@ -25,7 +27,7 @@ struct Eval {
 impl Trainer<'_> {
     /// The pass over every event into `expects` (zero on entry), on
     /// `self.threads` threads.
-    pub(super) fn expectations_on_threads(&self, expects: &mut [f64]) -> Chunk {
+    pub(super) fn expectations_on_threads(&self, expects: &mut [f64]) -> Result<Chunk> {
         let n = self.index.num_unique_events();
         let outcomes = self.num_outcomes;
         let block = (BLOCK_VALUES / outcomes.max(1)).max(self.threads).min(n.max(1));
@@ -36,8 +38,8 @@ impl Trainer<'_> {
         let mut first = 0;
         while first < n {
             let len = block.min(n - first);
-            self.eval_block(first, &mut dists[..len * outcomes], &mut evals[..len]);
-            self.scatter_block(first, &dists[..len * outcomes], expects, &ranges);
+            self.eval_block(first, &mut dists[..len * outcomes], &mut evals[..len])?;
+            self.scatter_block(first, &dists[..len * outcomes], expects, &ranges)?;
             for e in &evals[..len] {
                 out.log_likelihood += e.log_likelihood;
                 out.events += e.seen;
@@ -47,47 +49,45 @@ impl Trainer<'_> {
             }
             first += len;
         }
-        out
+        Ok(out)
     }
 
     /// The probabilities and results of the events from `first` on, one
     /// row of `dists` and one entry of `evals` per event.
-    fn eval_block(&self, first: usize, dists: &mut [f64], evals: &mut [Eval]) {
+    fn eval_block(&self, first: usize, dists: &mut [f64], evals: &mut [Eval]) -> Result<()> {
         let outcomes = self.num_outcomes;
         let per_thread = evals.len().div_ceil(self.threads);
-        std::thread::scope(|s| {
-            for (t, (rows, evals)) in
-                dists.chunks_mut(per_thread * outcomes).zip(evals.chunks_mut(per_thread)).enumerate()
-            {
-                s.spawn(move || {
-                    for (i, (dist, e)) in rows.chunks_mut(outcomes).zip(evals.iter_mut()).enumerate() {
-                        let (log_likelihood, seen, correct) = self.eval(first + t * per_thread + i, dist);
-                        *e = Eval { log_likelihood, seen, correct };
-                    }
-                });
+        let parts = dists.chunks_mut(per_thread * outcomes).zip(evals.chunks_mut(per_thread)).enumerate();
+        run_all(parts.map(|(t, (rows, evals))| {
+            move || {
+                for (i, (dist, e)) in rows.chunks_mut(outcomes).zip(evals.iter_mut()).enumerate() {
+                    let (log_likelihood, seen, correct) = self.eval(first + t * per_thread + i, dist);
+                    *e = Eval { log_likelihood, seen, correct };
+                }
             }
-        });
+        }))
     }
 
     /// The expectations of the events from `first` on, `dists` holding
     /// their probabilities, added into `expects` by `ranges` of predicates.
-    fn scatter_block(&self, first: usize, dists: &[f64], expects: &mut [f64], ranges: &[(usize, usize)]) {
+    fn scatter_block(&self, first: usize, dists: &[f64], expects: &mut [f64], ranges: &[(usize, usize)]) -> Result<()> {
         let outcomes = self.num_outcomes;
-        std::thread::scope(|s| {
-            let mut rest = expects;
-            let mut offset = 0;
-            for &(start, end) in ranges {
-                let (part, tail) = std::mem::take(&mut rest).split_at_mut(end - offset);
-                rest = tail;
-                let part = &mut part[start - offset..];
-                offset = end;
-                s.spawn(move || {
-                    for (i, dist) in dists.chunks(outcomes).enumerate() {
-                        self.scatter(first + i, dist, part, start);
-                    }
-                });
+        let mut parts = Vec::with_capacity(ranges.len());
+        let mut rest = expects;
+        let mut offset = 0;
+        for &(start, end) in ranges {
+            let (part, tail) = std::mem::take(&mut rest).split_at_mut(end - offset);
+            rest = tail;
+            parts.push((start, &mut part[start - offset..]));
+            offset = end;
+        }
+        run_all(parts.into_iter().map(|(start, part)| {
+            move || {
+                for (i, dist) in dists.chunks(outcomes).enumerate() {
+                    self.scatter(first + i, dist, part, start);
+                }
             }
-        });
+        }))
     }
 
     /// The parameters cut at predicate boundaries into up to

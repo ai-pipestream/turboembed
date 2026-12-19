@@ -88,6 +88,7 @@ pub mod params;
 pub mod perceptron;
 pub mod qn;
 pub mod text;
+mod threads;
 pub mod trainer;
 pub mod writer;
 
