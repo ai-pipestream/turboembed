@@ -3,8 +3,7 @@
 //! parameter agrees bit for bit after every iteration.
 //!
 //! `QNTrainer` hands the negative log likelihood of the indexed events
-//! (`NegLogLikelihood`, or `ParallelNegLogLikelihood` with `Threads` above
-//! one) to `QNMinimizer`, which wraps it in the L2 penalty, keeps the last
+//! (`NegLogLikelihood`, on `Threads` threads) to `QNMinimizer`, which wraps it in the L2 penalty, keeps the last
 //! `NumOfUpdates` corrections for the two loop recursion, and takes a
 //! backtracking line search step per iteration (`LineSearch`; the
 //! constrained one of Andrew and Gao when `L1Cost` is above zero). It stops

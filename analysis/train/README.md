@@ -15,7 +15,7 @@ starts at events.
 | `params` | `TrainingParameters`, `Parameters`, `AlgorithmType`, `TrainerFactory.TrainerType`, `getTrainerType`, `isValid` |
 | `monitor` | `TrainingProgressMonitor`, `DefaultTrainingProgressMonitor`, `TrainingMeasure`, `StopCriteria`, `LogLikelihoodThresholdBreached`, `IterDeltaAccuracyUnderTolerance`, `TrainingConfiguration` |
 | `gis` | `GISTrainer`, `GISModel`'s data structures, `UniformPrior`, `AbstractEventTrainer.train` |
-| `qn` | `QNTrainer`, `QNMinimizer`, `LineSearch`, `NegLogLikelihood`, `ParallelNegLogLikelihood`, `QNModel`'s data structures |
+| `qn` | `QNTrainer`, `QNMinimizer`, `LineSearch`, `NegLogLikelihood`, `QNModel`'s data structures |
 | `perceptron` | `PerceptronTrainer`, `SimplePerceptronSequenceTrainer`, `SequenceStream.updateContext`, `PerceptronModel`'s data structures and `eval` |
 | `naive_bayes` | `NaiveBayesTrainer`, `NaiveBayesModel`'s data structures and Lidstone-smoothed log-probability evaluation |
 | `liblinear` | the OpenNLP addons' `LiblinearTrainer`, `LiblinearModel` and `LiblinearModelSerializer`, with liblinear-java 2.44's `Linear.train` for `L2R_LR`, `L2R_LR_DUAL` and `L1R_LR`, `saveModel` and `loadModel` |
@@ -282,11 +282,9 @@ model or use JVM output as expected results.
   the two loop recursion runs on copies of the latest correction. The
   aliasing is reproduced (`qn::UpdateInfo` keeps slot indices), since the
   parameters depend on it from iteration `NumOfUpdates + 1` on.
-- `ParallelNegLogLikelihood` sums each thread's share of the value and of
-  the gradient and then adds the shares in thread order, so a run with
-  several threads differs from one thread's in the last bits but is
-  reproducible, unlike `GISTrainer`'s. The last chunk takes the remainder
-  of the events (`GISTrainer` spreads it over the first chunks).
+- `Threads` does not change a QN model: the passes over the events run on
+  that many threads with every sum in the single-threaded order, so any
+  thread count trains the one-thread model bit for bit.
 - `QNModel.eval(String[], double[])` adds into the array it is given
   without clearing it, so a caller that reuses an output array gets sums
   accumulated across calls; `GISModel` and `PerceptronModel` clear theirs.
