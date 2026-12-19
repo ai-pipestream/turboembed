@@ -11,8 +11,8 @@ use crate::load::{RowParser, Scratch, TableFormat, load_bytes};
 use crate::store::{Row, RowAttribute};
 use crate::text::{parse_decimal, parse_long};
 
-/// The bundled table, OpenNLP's `naturalearth-populated-places.txt` byte for
-/// byte (`data/README.md`).
+/// The bundled Natural Earth table with Antarctic country labels removed
+/// from alternate names (`data/README.md`).
 pub const BUNDLED_TABLE: &str = include_str!("../data/naturalearth-populated-places.txt");
 
 /// The file name of the bundled table, as OpenNLP's resource is named.

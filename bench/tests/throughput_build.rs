@@ -98,9 +98,13 @@ fn an_optimized_clean_pushed_cli_records_real_settings_and_grammar_counts() {
 /// Find, lex, parse, parse-units and time mentions over seven repeats
 /// of the number, quantity, money and temporal inputs. Each repeat
 /// includes two reference-date mentions in `relative-count-zero.txt`:
-/// `0 days ago` and `in 0 years`.
+/// `0 days ago` and `in 0 years`. Find and parse-units went from 11137
+/// and 46382 when the English unit grammar learned the default unit
+/// set's time, frequency, power and energy symbols and `mi` (#4119):
+/// each repeat reads 16 more quantities, such as `3 GHz`, `5 kW`,
+/// `500 ms` and `26.2 mi`.
 #[cfg(feature = "grammar")]
-const GRAMMAR_UNITS: [u64; 5] = [11137, 31283, 32711, 46382, 1365];
+const GRAMMAR_UNITS: [u64; 5] = [11249, 31283, 32711, 46718, 1365];
 
 /// The bytes and chars of that text.
 #[cfg(feature = "grammar")]

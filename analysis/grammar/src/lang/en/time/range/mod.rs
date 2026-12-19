@@ -12,7 +12,7 @@ use crate::time::spec::{Clock, DateSpec, Edge, Meridiem, MonthRef, Point, Range,
 use crate::value::Value;
 
 use crate::lang::en::time::date::{month_of, unit_grain};
-use crate::lang::en::time::duration::{duration_of, length};
+use crate::lang::en::time::duration::{duration_of, length, unit_of};
 use crate::lang::en::time::lexicon::rel;
 use crate::lang::en::time::{
     AMOUNT, BARE, CLOCK, CLOCK_WORKING_DUR, DATE, DPOINT, DT, DTP, DUR, HOL, LRANGE, MDAY, MODED, MONTH, MONTHD, PARTD,
@@ -23,8 +23,9 @@ use crate::lang::en::time::{
 mod bounds;
 use bounds::past_cue_hyphen;
 pub(in crate::lang) use bounds::{
-    b_days_of, b_edge_point, b_empty, b_for_the_year_to_date, b_moded_to_date, b_month_days, b_period_word_to_date,
-    b_point, b_range, b_the_decade, b_tpoint, bare_to_date_start, counted_move, days_of, open_day,
+    NL_MONTHS, b_days_of, b_edge_point, b_empty, b_for_the_year_to_date, b_moded_to_date, b_month_days,
+    b_period_word_to_date, b_point, b_range, b_the_decade, b_tpoint, bare_to_date_start, bare_unit_goes_on,
+    counted_ago, counted_move, date_bound, days_of, filled_day_bound, open_day,
 };
 
 mod clocks;
@@ -45,11 +46,12 @@ pub(in crate::lang) use modifiers::{
     b_mid, b_n_next, b_next_dur, b_next_n, b_next_unit, b_since, b_since_after, b_start, b_until, b_until_period,
     b_within, b_within_clock_working_days, b_within_unit_dur, direction, next, signed_bound, this_period,
 };
-use modifiers::{b_later_than, b_no_later_than};
+use modifiers::{b_later_than, b_no_later_than, moved_point};
 
 mod moved_day;
 pub(in crate::lang) use moved_day::{
-    TO_WORDS, b_less_after, b_less_before, b_more_after, b_more_before, b_no_less_after, moved_after, moved_before,
+    TO_WORDS, after_within, b_less_after, b_less_before, b_more_after, b_more_before, b_no_less_after,
+    b_no_less_before, b_no_less_before_day, has_span, moved_after, moved_before,
 };
 
 mod rules;
@@ -58,3 +60,6 @@ pub(super) use rules::RULES;
 mod starting;
 pub(super) use starting::{HEAD_LOWER, HEAD_UPPER};
 use starting::{b_less_starting, b_more_starting};
+
+mod through;
+pub(in crate::lang) use through::{Joiners, NUMBERED, b_query_only, b_through_period, through_period};

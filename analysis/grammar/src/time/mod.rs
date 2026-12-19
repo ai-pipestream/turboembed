@@ -8,6 +8,7 @@ pub(crate) mod comparison;
 pub mod duration;
 pub(crate) mod holding;
 pub(crate) mod iso;
+pub(crate) mod partial;
 pub(crate) mod range_tail;
 pub mod resolve;
 pub mod spec;

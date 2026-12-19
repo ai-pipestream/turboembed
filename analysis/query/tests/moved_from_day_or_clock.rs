@@ -1,10 +1,15 @@
-//! `N <unit> after <point>` and `N <unit> before <point>`, bare or with
-//! `more than` or `less than`, read the same way for every point in both
-//! default profiles. A move in hours, minutes or seconds from a day
+//! `N <unit> after <point>`, `before <point>` and `from <point>`, bare or
+//! with `more than` or `less than`, read the same way for every point in
+//! both default profiles, as do the Spanish `a partir de` and `desde` and
+//! the Dutch `na`, `voor` and `vanaf`. A move in hours, minutes or seconds from a day
 //! (`today`, `tomorrow`, `christmas`, `july 20`, `2 days ago`) starts at
 //! that day's 00:00; a move from a clock (`5pm`, `17:00`, `las 5`) starts
 //! at the clock and stays a time of day. A move in days from a clock with
 //! no date names no day, so it is not read as one mention.
+//!
+//! The reference here is 2026-07-14 at 00:00, where a move from today,
+//! which counts from now, and a move from today's 00:00 coincide;
+//! `sub_day_move_from_today.rs` sets them apart.
 
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
@@ -49,8 +54,13 @@ fn rows(analyzer: &OnePassQueryAnalyzer, query: &str) -> (Vec<Row>, String) {
 
 /// Each query gives the filters wanted and no free text, in both profiles.
 fn check(want: &[(&str, Vec<Row>)]) {
+    check_in(&["en", "es"], want);
+}
+
+/// Each query gives the filters wanted and no free text in each profile.
+fn check_in(languages: &[&str], want: &[(&str, Vec<Row>)]) {
     let mut failures = Vec::new();
-    for language in ["en", "es"] {
+    for &language in languages {
         let analyzer = analyzer(language);
         for (query, filters) in want {
             let want = (filters.clone(), String::new());
@@ -225,21 +235,46 @@ fn no_two_filters_share_a_word() {
             "más de 3 días después de hace 2 días",
             "3 hours after 2 days ago",
             "3 hours from today",
+            "3 hours, from today",
+            "3 hours\nfrom today",
+            "3 hours from today.",
+            "3 hours from 5pm",
+            "3 days from 5pm",
+            "3 horas a partir de hoy",
+            "3 horas desde hoy",
+            "3 horas, desde hoy",
+            "en 3 horas desde hoy",
         ] {
-            let plan = analyzer.analyze(query).unwrap();
-            for (i, a) in plan.filters.iter().enumerate() {
-                for b in &plan.filters[i + 1..] {
-                    let (a, b) = (a.span.range(), b.span.range());
-                    assert!(a.end <= b.start || b.end <= a.start, "{language} {query:?}: {:?}", plan.filters);
-                }
-            }
+            assert_no_shared_word(&analyzer, language, query);
+        }
+    }
+    let analyzer = analyzer("nl");
+    for query in [
+        "3 uur na vandaag",
+        "3 uur, na vandaag",
+        "3 uur\nna vandaag",
+        "3 uur na vandaag.",
+        "3 minuten vanaf vandaag",
+        "3 uur voor 17:00",
+        "3 dagen na 17:00",
+        "voor 3 uur na vandaag",
+    ] {
+        assert_no_shared_word(&analyzer, "nl", query);
+    }
+}
+
+fn assert_no_shared_word(analyzer: &OnePassQueryAnalyzer, language: &str, query: &str) {
+    let plan = analyzer.analyze(query).unwrap();
+    for (i, a) in plan.filters.iter().enumerate() {
+        for b in &plan.filters[i + 1..] {
+            let (a, b) = (a.span.range(), b.span.range());
+            assert!(a.end <= b.start || b.end <= a.start, "{language} {query:?}: {:?}", plan.filters);
         }
     }
 }
 
 /// Dutch shares the `meer dan` and `minder dan` rules, so they move from a
-/// clock and from a moved day too. A bare `3 uur na vandaag` keeps its two
-/// mentions there.
+/// clock and from a moved day too.
 #[test]
 fn dutch_more_and_less_than_move_the_same_way() {
     let analyzer = analyzer("nl");
@@ -257,4 +292,116 @@ fn dutch_more_and_less_than_move_the_same_way() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// `from` moves as `after` does: hours, minutes and seconds from a day
+/// start at its 00:00, from a clock at the clock. Spanish `a partir de`
+/// and `desde` read the same way.
+#[test]
+fn a_move_from_a_point_reads_as_after() {
+    check(&[
+        one("3 hours from today", Range, at("2026-07-14T03:00"), at("2026-07-14T04:00")),
+        one("3 Hours From Today", Range, at("2026-07-14T03:00"), at("2026-07-14T04:00")),
+        one("3 minutes from today", Range, at("2026-07-14T00:03"), at("2026-07-14T00:04")),
+        one("30 seconds from today", Range, at("2026-07-14T00:00:30"), at("2026-07-14T00:00:31")),
+        one("3 hours from tomorrow", Range, at("2026-07-15T03:00"), at("2026-07-15T04:00")),
+        one("3 hours from christmas", Range, at("2026-12-25T03:00"), at("2026-12-25T04:00")),
+        one("3 hours from july 20", Range, at("2026-07-20T03:00"), at("2026-07-20T04:00")),
+        one("3 hours from 2 days ago", Range, at("2026-07-12T03:00"), at("2026-07-12T04:00")),
+        one("3 days from 2 days ago", Range, at("2026-07-15T00:00"), at("2026-07-16T00:00")),
+        one("3 hours from 5pm", Range, tod("20:00"), tod("21:00")),
+        one("3 hours from 17:00", Range, tod("20:00"), tod("21:00")),
+        one("30 minutes from 5pm", Range, tod("17:30"), tod("17:31")),
+        one("3 hours from 10pm", Range, tod("01:00"), tod("02:00")),
+        one("3 hours from tomorrow at 5pm", Range, at("2026-07-15T20:00"), at("2026-07-15T21:00")),
+        one("3 days from today", Range, at("2026-07-17T00:00"), at("2026-07-18T00:00")),
+        one("3 hours from now", Range, at("2026-07-14T03:00"), at("2026-07-14T04:00")),
+        one("for 3 hours from today", Range, at("2026-07-14T00:00"), at("2026-07-14T03:00")),
+        one("for 3 hours from 10pm", Range, tod("22:00"), tod("01:00")),
+        one("3 horas a partir de hoy", Range, at("2026-07-14T03:00"), at("2026-07-14T04:00")),
+        one("3 minutos a partir de hoy", Range, at("2026-07-14T00:03"), at("2026-07-14T00:04")),
+        one("30 segundos a partir de hoy", Range, at("2026-07-14T00:00:30"), at("2026-07-14T00:00:31")),
+        one("3 horas a partir de mañana", Range, at("2026-07-15T03:00"), at("2026-07-15T04:00")),
+        one("3 horas a partir de las 5", Range, tod("08:00"), tod("09:00")),
+        one("3 horas a partir de hace 2 días", Range, at("2026-07-12T03:00"), at("2026-07-12T04:00")),
+        one("3 días a partir de hoy", Range, at("2026-07-17T00:00"), at("2026-07-18T00:00")),
+        one("3 horas desde hoy", Range, at("2026-07-14T03:00"), at("2026-07-14T04:00")),
+        one("3 Horas Desde Hoy", Range, at("2026-07-14T03:00"), at("2026-07-14T04:00")),
+        one("3 minutos desde hoy", Range, at("2026-07-14T00:03"), at("2026-07-14T00:04")),
+        one("3 horas desde mañana", Range, at("2026-07-15T03:00"), at("2026-07-15T04:00")),
+        one("3 horas desde las 5", Range, tod("08:00"), tod("09:00")),
+        one("3 días desde hoy", Range, at("2026-07-17T00:00"), at("2026-07-18T00:00")),
+        one("en 3 horas desde hoy", Range, at("2026-07-14T03:00"), at("2026-07-14T04:00")),
+    ]);
+}
+
+/// Days from a clock with no date name no day after `from` either.
+#[test]
+fn a_day_move_from_a_clock_stays_two_mentions_after_from() {
+    check(&[(
+        "3 days from 5pm",
+        vec![("3 days".to_owned(), Eq, None, None), ("from 5pm".to_owned(), Gte, tod("17:00"), None)],
+    )]);
+}
+
+/// Dutch `na`, `voor` and `vanaf` move as `after`, `before` and `from` do.
+#[test]
+fn dutch_bare_moves_read_as_after() {
+    check_in(
+        &["nl"],
+        &[
+            one("3 uur na vandaag", Range, at("2026-07-14T03:00"), at("2026-07-14T04:00")),
+            one("3 Uur Na Vandaag", Range, at("2026-07-14T03:00"), at("2026-07-14T04:00")),
+            one("3 minuten na vandaag", Range, at("2026-07-14T00:03"), at("2026-07-14T00:04")),
+            one("30 seconden na vandaag", Range, at("2026-07-14T00:00:30"), at("2026-07-14T00:00:31")),
+            one("3 uur na morgen", Range, at("2026-07-15T03:00"), at("2026-07-15T04:00")),
+            one("3 uur na kerstmis", Range, at("2026-12-25T03:00"), at("2026-12-25T04:00")),
+            one("3 uur voor morgen", Range, at("2026-07-14T21:00"), at("2026-07-14T22:00")),
+            one("15 minuten voor volgende maandag", Range, at("2026-07-19T23:45"), at("2026-07-19T23:46")),
+            one("3 minuten vanaf vandaag", Range, at("2026-07-14T00:03"), at("2026-07-14T00:04")),
+            one("3 uur vanaf morgen", Range, at("2026-07-15T03:00"), at("2026-07-15T04:00")),
+            one("3 uur gerekend vanaf vandaag", Range, at("2026-07-14T03:00"), at("2026-07-14T04:00")),
+            one("3 uur na 17:00", Range, tod("20:00"), tod("21:00")),
+            one("3 uur voor 17:00", Range, tod("14:00"), tod("15:00")),
+            one("30 minuten na 17:00", Range, tod("17:30"), tod("17:31")),
+            one("3 uur vanaf 17:00", Range, tod("20:00"), tod("21:00")),
+            one("3 uur na 2 dagen geleden", Range, at("2026-07-12T03:00"), at("2026-07-12T04:00")),
+            one("3 dagen na 2 dagen geleden", Range, at("2026-07-15T00:00"), at("2026-07-16T00:00")),
+            one("3 dagen na vandaag", Range, at("2026-07-17T00:00"), at("2026-07-18T00:00")),
+            one("3 dagen voor vandaag", Range, at("2026-07-11T00:00"), at("2026-07-12T00:00")),
+            one("meer dan 3 uur voor morgen", Lt, None, at("2026-07-14T21:00")),
+            one("minder dan 3 minuten na vandaag", Range, at("2026-07-14T00:00"), at("2026-07-14T00:03")),
+            one("3 uur vanaf nu", Range, at("2026-07-14T03:00"), at("2026-07-14T04:00")),
+            (
+                "3 dagen na 17:00",
+                vec![("3 dagen".to_owned(), Eq, None, None), ("na 17:00".to_owned(), Gt, tod("17:00"), None)],
+            ),
+        ],
+    );
+}
+
+/// `from` before a range connector opens the range, so the words stay a
+/// length and a bound.
+#[test]
+fn a_range_or_a_part_after_the_point_is_not_moved_from() {
+    let length = |s: &str| (s.to_owned(), Eq, None, None);
+    let bound = |s: &str, op, start, end| (s.to_owned(), op, start, end);
+    check(&[
+        (
+            "3 hours from 5pm to 7pm",
+            vec![length("3 hours"), bound("from 5pm to 7pm", Range, tod("17:00"), tod("19:00"))],
+        ),
+        ("3 hours from 5pm - 7pm", vec![length("3 hours"), bound("from 5pm - 7pm", Range, tod("17:00"), tod("19:00"))]),
+        (
+            "3 horas desde las 5 hasta las 7",
+            vec![
+                length("3 horas"),
+                bound("desde las 5", Gte, tod("05:00"), None),
+                bound("hasta las 7", Lt, None, tod("07:00")),
+            ],
+        ),
+    ]);
+    let got = rows(&analyzer("nl"), "3 uur vanaf 17:00 tot 19:00");
+    let want = (vec![length("3 uur"), bound("17:00 tot 19:00", Range, tod("17:00"), tod("19:00"))], "vanaf".to_owned());
+    assert_eq!(got, want);
 }

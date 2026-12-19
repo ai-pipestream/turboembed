@@ -443,6 +443,10 @@ impl RelationScorer for Gliner2Relations {
         64
     }
 
+    fn confirm_sentence_scores(&self) -> bool {
+        true
+    }
+
     fn max_mentions(&self) -> usize {
         usize::MAX
     }

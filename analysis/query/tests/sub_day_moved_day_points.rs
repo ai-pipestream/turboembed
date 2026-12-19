@@ -91,7 +91,10 @@ fn less_than_hours_after_a_day_is_the_span_from_its_start() {
 #[test]
 fn less_than_days_after_a_day_is_the_strict_window() {
     use QueryComparisonOp::Range;
-    check(&[("menos de 3 días después de hoy", Range, Some("2026-07-15T00:00"), Some("2026-07-17T00:00"))]);
+    check(&[
+        ("less than 3 days after today", Range, Some("2026-07-15T00:00"), Some("2026-07-17T00:00")),
+        ("menos de 3 días después de hoy", Range, Some("2026-07-15T00:00"), Some("2026-07-17T00:00")),
+    ]);
     let free = ["less 1 day today", "less than 1 day after today"];
     for (language, free) in ["en", "es"].into_iter().zip(free) {
         let analyzer = analyzer(language);
@@ -360,6 +363,23 @@ fn joined_bare_durations_read_the_duration_alone() {
                 "{language} {query:?}"
             );
         }
+    }
+}
+
+/// A no-less shift the clock cannot show whole is no lower bound: the
+/// rule refuses it instead of truncating the inclusive bound, so no
+/// filter spans the whole query.
+#[test]
+fn a_subsecond_no_less_shift_is_no_lower_bound() {
+    for (language, query) in [
+        ("en", "no less than 1.5 seconds after today"),
+        ("en", "not less than 1.5 seconds after today"),
+        ("en", "no less than 1 day and 1.5 seconds after today"),
+        ("nl", "niet minder dan 1,5 seconde na vandaag"),
+    ] {
+        let analyzer = analyzer(language);
+        let (got, _) = rows(&analyzer, query);
+        assert!(got.iter().all(|(surface, ..)| surface != query), "{language} {query:?}: {got:?}");
     }
 }
 

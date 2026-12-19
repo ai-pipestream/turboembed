@@ -9,6 +9,7 @@
 mod encoder;
 mod gpu;
 pub(crate) mod lstm;
+mod memory;
 #[cfg(feature = "levelzero-onednn")]
 mod onednn;
 mod ze;
@@ -86,11 +87,11 @@ unsafe extern "C" fn device_info(ordinal: u32, out: *mut turbo_device_info, err:
     out.kind = if dev.integrated { TURBO_DEVICE_IGPU } else { TURBO_DEVICE_GPU };
     out.ordinal = ordinal;
     out.unified_memory = dev.integrated as u32;
-    // The size is what the driver lets a context allocate. Only sysman says
-    // what is free, and it counts against a slightly larger size of its
-    // own; without sysman free is unknown.
+    // The size is what the driver lets a context allocate. Free memory is
+    // read from DRM on Linux and Sysman elsewhere, which count against the
+    // full physical VRAM; without either, free is unknown.
     out.memory_total = dev.memory_total;
-    out.memory_free = d.memory_free(dev).map_or(0, |free| free.min(dev.memory_total));
+    out.memory_free = dev.memory.memory_free(&d.api).map_or(0, |free| free.min(dev.memory_total));
     write_str(&mut out.arch, &dev.arch);
     write_str(&mut out.name, &dev.name);
     write_str(&mut out.vendor, &dev.vendor);
@@ -249,9 +250,8 @@ pub(crate) struct Driver {
 pub(crate) struct Device {
     driver: ze::Handle,
     handle: ze::Handle,
-    /// Sysman's memory modules on the device, matched to it by UUID; empty
-    /// when sysman is unavailable.
-    memory_modules: Vec<ze::Handle>,
+    /// Handle for querying live free device memory.
+    memory: memory::Handle,
     integrated: bool,
     memory_total: u64,
     /// The most local memory one work-group may have.
@@ -310,7 +310,7 @@ impl Driver {
         ze::check("zeInitDrivers", unsafe { (api.core.init_drivers)(&mut n, drivers.as_mut_ptr(), &mut desc) })?;
         drivers.truncate(n as usize);
 
-        let sysman = Sysman::open(&api);
+        let memory_probe = memory::Probe::open(&api);
         let mut devices = Vec::new();
         for &drv in &drivers {
             let mut props = ze::DriverProperties { stype: ze::STRUCTURE_TYPE_DRIVER_PROPERTIES, ..Default::default() };
@@ -359,7 +359,7 @@ impl Driver {
                 devices.push(Device {
                     driver: drv,
                     handle: dev,
-                    memory_modules: sysman.as_ref().map_or_else(Vec::new, |s| s.memory_modules(&api, &p.uuid)),
+                    memory: memory_probe.for_device(&api, dev, &p.uuid),
                     integrated: p.flags & ze::DEVICE_PROPERTY_FLAG_INTEGRATED != 0,
                     memory_total: mem.iter().map(|m| m.total_size).sum(),
                     max_local: compute.max_shared_local_memory,
@@ -375,68 +375,6 @@ impl Driver {
         }
         let loader_version = api.loader_version();
         Ok(Some(Driver { api, loader_version, devices }))
-    }
-
-    /// The free bytes now in the device's memory modules. None when sysman
-    /// cannot say.
-    fn memory_free(&self, dev: &Device) -> Option<u64> {
-        let sysman = self.api.sysman.as_ref()?;
-        let mut free = 0u64;
-        for &m in &dev.memory_modules {
-            let mut state = ze::MemState { stype: ze::ZES_STRUCTURE_TYPE_MEM_STATE, ..Default::default() };
-            if unsafe { (sysman.memory_get_state)(m, &mut state) } != 0 {
-                return None;
-            }
-            free += state.free;
-        }
-        (!dev.memory_modules.is_empty()).then_some(free)
-    }
-}
-
-/// Sysman's view of the same devices, for free memory.
-struct Sysman {
-    devices: Vec<ze::Handle>,
-}
-
-impl Sysman {
-    fn open(api: &ze::Api) -> Option<Sysman> {
-        let s = api.sysman.as_ref()?;
-        if unsafe { (s.init)(0) } != 0 {
-            return None;
-        }
-        let drivers = ze::list("zesDriverGet", |n, out| unsafe { (s.driver_get)(n, out) }).ok()?;
-        let mut devices = Vec::new();
-        for drv in drivers {
-            devices.extend(ze::list("zesDeviceGet", |n, out| unsafe { (s.device_get)(drv, n, out) }).ok()?);
-        }
-        Some(Sysman { devices })
-    }
-
-    /// The memory modules on the device with this UUID, not those on the
-    /// host. Empty when sysman does not know the device.
-    fn memory_modules(&self, api: &ze::Api, uuid: &[u8; 16]) -> Vec<ze::Handle> {
-        let Some(s) = api.sysman.as_ref() else {
-            return Vec::new();
-        };
-        let found = self.devices.iter().copied().find(|&d| {
-            let mut p =
-                ze::SysmanDeviceProperties { stype: ze::ZES_STRUCTURE_TYPE_DEVICE_PROPERTIES, ..Default::default() };
-            unsafe { (s.device_get_properties)(d, &mut p) == 0 && p.core.uuid == *uuid }
-        });
-        let Some(dev) = found else {
-            return Vec::new();
-        };
-        let Ok(mems) =
-            ze::list("zesDeviceEnumMemoryModules", |n, out| unsafe { (s.device_enum_memory_modules)(dev, n, out) })
-        else {
-            return Vec::new();
-        };
-        mems.into_iter()
-            .filter(|&m| {
-                let mut p = ze::MemProperties { stype: ze::ZES_STRUCTURE_TYPE_MEM_PROPERTIES, ..Default::default() };
-                unsafe { (s.memory_get_properties)(m, &mut p) == 0 && p.location == ze::ZES_MEM_LOC_DEVICE }
-            })
-            .collect()
     }
 }
 

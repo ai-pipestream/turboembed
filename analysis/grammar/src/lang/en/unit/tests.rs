@@ -156,3 +156,120 @@ fn words_that_are_not_units() {
     check("2 turn signals", &[]);
     check("all of them", &[]);
 }
+
+#[test]
+fn money_and_a_half_leaves_a_half_percent() {
+    check("5 dollars and a half", &["5 dollars and a half = 5.5 Dollar"]);
+    check("5 dollars and a half percent", &["5 dollars = 5 Dollar"]);
+    check("5 dollars and a half %", &["5 dollars = 5 Dollar"]);
+}
+
+#[test]
+fn money_and_a_half_leaves_a_half_after_a_dash() {
+    check("5 dollars and a half-hour", &["5 dollars = 5 Dollar"]);
+    check("5 dollars and a half - hour", &["5 dollars = 5 Dollar"]);
+    check("5 dollars and a half-price", &["5 dollars = 5 Dollar"]);
+    check("5 dollars and a half-dozen eggs", &["5 dollars = 5 Dollar"]);
+    check("5 dollars and a half\u{2014}hour", &["5 dollars = 5 Dollar"]);
+    check("5 dollars and a half\n-hour", &["5 dollars = 5 Dollar"]);
+    // A dash past a paragraph break, or a dash with no word after it, is
+    // not the half's.
+    check("5 dollars and a half\n\n- hour", &["5 dollars and a half = 5.5 Dollar"]);
+    check("5 dollars and a half -\n\nhour", &["5 dollars and a half = 5.5 Dollar"]);
+    check("5 dollars and a half -- thanks", &["5 dollars and a half = 5.5 Dollar"]);
+    check("5 dollars and a half-", &["5 dollars and a half = 5.5 Dollar"]);
+    check("5 dollars and a half -\u{bd}", &["5 dollars and a half = 5.5 Dollar"]);
+}
+
+#[test]
+fn money_and_a_half_not_across_a_web_address() {
+    check("5 dollars https://example.com and a half", &["5 dollars = 5 Dollar"]);
+    check("5 dollars and https://example.com a half", &["5 dollars = 5 Dollar"]);
+    check("5 dollars and a www.example.com half", &["5 dollars = 5 Dollar"]);
+    check("5 dollars user@example.com and a half", &["5 dollars = 5 Dollar"]);
+}
+
+#[test]
+fn money_and_a_half_after_a_grouped_count() {
+    check("1,200 dollars and a half", &["1,200 dollars and a half = 1200.5 Dollar"]);
+    check("1 200 dollars and a half", &["1 200 dollars and a half = 1200.5 Dollar"]);
+    check("1,000,000 dollars and a half", &["1,000,000 dollars and a half = 1000000.5 Dollar"]);
+    // A numeral with a fraction has no half: `1.200` is 1.2 in English.
+    check("1.200 dollars and a half", &["1.200 dollars = 1.2 Dollar"]);
+    check("1,200.00 dollars and a half", &["1,200.00 dollars = 1200 Dollar"]);
+    check("3.0 dollars and a half", &["3.0 dollars = 3 Dollar"]);
+}
+
+#[test]
+fn money_and_a_half_leaves_a_half_before_a_sign() {
+    check("5 dollars and a half €", &["5 dollars = 5 Dollar", "a half € = 0.5 Euro"]);
+    check("5 dollars and a half€", &["5 dollars = 5 Dollar", "a half€ = 0.5 Euro"]);
+    check("5 dollars and a half £", &["5 dollars = 5 Dollar", "a half £ = 0.5 Pound"]);
+    check("50 € and a half £", &["50 € = 50 Euro", "a half £ = 0.5 Pound"]);
+    check("5 dollars and a half \u{2030}", &["5 dollars = 5 Dollar"]);
+    check("5 dollars and a half $ 3", &["5 dollars = 5 Dollar", "a half $ = 0.5 Dollar"]);
+    // A digit glued to the sign starts the next amount, and a sign past a
+    // paragraph break is not the half's.
+    check("5 dollars and a half $3", &["5 dollars and a half = 5.5 Dollar", "$3 = 3 Dollar"]);
+    check("5 dollars and a half\n\n€", &["5 dollars and a half = 5.5 Dollar"]);
+}
+
+#[test]
+fn money_and_a_half_leaves_a_half_past_an_hour() {
+    for text in [
+        "5 dollars and a half past six",
+        "5 dollars and a half past 12",
+        "5 dollars and a half past noon",
+        "5 dollars and a half past mid night",
+        "5 dollars and a half past a dozen",
+    ] {
+        check(text, &["5 dollars = 5 Dollar"]);
+    }
+    for text in [
+        "5 dollars and a half past due",
+        "5 dollars and a half past 25",
+        "5 dollars and a half past 007",
+        "5 dollars and a half\n\npast six",
+        "5 dollars and a half past\n\nsix",
+    ] {
+        check(text, &["5 dollars and a half = 5.5 Dollar"]);
+    }
+}
+
+#[test]
+fn money_and_a_half_reads_no_end_of_a_count_after_a_minus_sign() {
+    // A minus sign after a hundred goes on into the count, as a dash does,
+    // so no reading takes the half; a minus sign alone signs the money.
+    for text in ["hundred \u{2212} 5 dollars and a half", "hundred \u{2212}5 dollars and a half"] {
+        let got = found(text);
+        assert!(got.iter().all(|m| !m.contains(".5")), "{text}: {got:?}");
+    }
+    check("\u{2212} 5 dollars and a half", &["\u{2212} 5 dollars and a half = -5.5 Dollar"]);
+}
+
+#[test]
+fn money_and_a_half_after_a_count_in_another_paragraph_or_before_a_sign() {
+    // A count before a paragraph break does not go on into the money, so
+    // the half is the money's; a single line break does not end it.
+    for (text, read) in [
+        ("hundred and\n\n5 dollars and a half", "5 dollars and a half = 5.5 Dollar"),
+        ("hundred - -\n\n5 dollars and a half", "5 dollars and a half = 5.5 Dollar"),
+        ("twenty\n\n5 dollars and a half", "5 dollars and a half = 5.5 Dollar"),
+        ("1\n\n200 dollars and a half", "200 dollars and a half = 200.5 Dollar"),
+    ] {
+        check(text, &[read]);
+    }
+    for text in
+        ["hundred and\n5 dollars and a half", "twenty\n5 dollars and a half", "hundred - - 5 dollars and a half"]
+    {
+        let got = found(text);
+        assert!(got.iter().all(|m| !m.contains(".5")), "{text}: {got:?}");
+    }
+    // A sign or negation word after a number word that is no hundred or
+    // scale signs the money; after a hundred it goes on into the count.
+    check("twenty -5 dollars and a half", &["-5 dollars and a half = -5.5 Dollar"]);
+    check("twenty \u{2212}5 dollars and a half", &["\u{2212}5 dollars and a half = -5.5 Dollar"]);
+    check("twenty minus 5 dollars and a half", &["minus 5 dollars and a half = -5.5 Dollar"]);
+    let got = found("hundred -5 dollars and a half");
+    assert!(got.iter().all(|m| !m.contains(".5")), "{got:?}");
+}

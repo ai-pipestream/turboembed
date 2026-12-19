@@ -15,10 +15,12 @@ use crate::model::{
 };
 
 mod business_ranges;
+mod halved_money;
 mod refused_shifts;
 mod temporals;
 mod written_amounts;
 
+pub(crate) use refused_shifts::is_unit;
 pub(crate) use written_amounts::include_fraction;
 
 #[cfg(test)]
@@ -66,6 +68,7 @@ pub(crate) fn extract_query_analysis(doc: &Document) -> Result<QueryAnalysis, Er
     let entity_filters = extract_entities(doc, &filters);
     filters.extend(entity_filters);
     business_ranges::remove_rejected_suffixes(doc, &mut filters);
+    crate::refused_comparison::drop_refused_moves(doc, &mut filters);
 
     filters.sort_by_key(|f| (f.span.start, f.span.end));
 
@@ -197,12 +200,13 @@ fn extract_money(doc: &Document, existing: &[QueryFilter]) -> Vec<QueryFilter> {
             }
         }
     }
+    halved_money::read_halved_money(doc, existing, &mut candidates);
     select_non_overlapping(candidates)
 }
 
 fn extract_quantities(doc: &Document, temporals: &[QueryFilter], money: &[QueryFilter]) -> Vec<QueryFilter> {
     let mut candidates: Vec<(u8, QueryFilter)> = Vec::new();
-    for (priority, key) in [(0u8, Key::<Quantities>::DEFAULT), (1u8, GRAMMAR_PERCENTS)] {
+    for (priority, key) in [(0u8, GRAMMAR_PERCENTS), (1u8, Key::<Quantities>::DEFAULT)] {
         if let Some(quantities) = doc.get_key(&key)
             && !quantities.spans.is_empty()
         {
@@ -215,6 +219,18 @@ fn extract_quantities(doc: &Document, temporals: &[QueryFilter], money: &[QueryF
                 }
                 let q = quantities.get(ix);
                 if joins_a_tm_range(doc.source(), span, q.unit) {
+                    continue;
+                }
+                // The cursor can start at the denominator of `5/6 hours`.
+                // Its span rules out a date but the suffix is no amount.
+                if key.name == Key::<Quantities>::DEFAULT.name
+                    && let Some(before) = doc.source()[..span.start as usize]
+                        .trim_end_matches(crate::one_pass_filters::same_line_gap_char)
+                        .strip_suffix('/')
+                    && before
+                        .trim_end_matches(crate::one_pass_filters::same_line_gap_char)
+                        .ends_with(|c: char| c.is_ascii_digit())
+                {
                     continue;
                 }
                 let decimal_text = quantities.value(ix).to_plain_string();

@@ -52,7 +52,13 @@ fn rows(analyzer: &OnePassQueryAnalyzer, query: &str) -> (Vec<Row>, String) {
 
 /// A count and a half of weeks or fortnights before a cue reads as its
 /// decimal form does: the same comparisons and bounds, and either no
-/// filter or one over the whole query.
+/// filter or the decimal form's filters, the one holding the count
+/// running with its cue to the end of the query. That is one filter over
+/// the whole query, except in a range from another day by a fraction of a
+/// day: a fraction bounds no day range (#4007), so `de hoy a 1 y media
+/// semanas después de ayer` reads `hoy` on its own, as `de hoy a 1,5
+/// semanas después de ayer` does, while one and a half fortnights are
+/// three whole weeks and bound the range.
 #[test]
 fn a_count_and_a_half_before_a_cue_reads_as_its_decimal() {
     let mut failures = Vec::new();
@@ -70,9 +76,13 @@ fn a_count_and_a_half_before_a_cue_reads_as_its_decimal() {
         ] {
             let (query, twin) = (template.replace("{}", "1 y media"), template.replace("{}", "1,5"));
             let (got, free) = rows(&analyzer, &query);
-            let (want, _) = rows(&analyzer, &twin);
+            let (want, twin_free) = rows(&analyzer, &twin);
             let bounds = |r: &[Row]| r.iter().map(|&(_, op, s, e)| (op, s, e)).collect::<Vec<_>>();
-            let whole = got.is_empty() || got.len() == 1 && got[0].0 == query && free.is_empty();
+            let surfaces = |r: &[Row]| r.iter().map(|row| row.0.replace("1,5", "1 y media")).collect::<Vec<_>>();
+            let whole = got.is_empty()
+                || (surfaces(&got) == surfaces(&want)
+                    && free == twin_free
+                    && got.iter().any(|row| row.0.contains("1 y media") && query.ends_with(row.0.as_str())));
             if bounds(&got) != bounds(&want) || !whole {
                 failures.push(format!(
                     "{language} {query:?}:\n   got {got:?}, free {free:?}\n  want the bounds of {twin:?}: {want:?}"
@@ -132,11 +142,11 @@ fn an_hour_length_with_a_half_before_a_cue_is_no_error() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// A length in hours with `después de` or `antes de` a clock moves the
-/// clock, as `1 hora después de las 3` does: `1 hora y media después de
-/// las 3` is 04:30, in every spelling of the hour and a half, and no
-/// length reads from now beside a clock of its own. A day range before
-/// the length keeps its filter.
+/// A length in hours with `después de`, `antes de` or `a partir de` a
+/// clock moves the clock, as `1 hora después de las 3` does: `1 hora y
+/// media después de las 3` is 04:30, in every spelling of the hour and a
+/// half, and no length reads from now beside a clock of its own. A day
+/// range before the length keeps its filter.
 #[test]
 fn an_hour_and_a_half_before_a_cue_reads_in_one_window() {
     let analyzer = analyzer("es");
@@ -159,7 +169,9 @@ fn an_hour_and_a_half_before_a_cue_reads_in_one_window() {
             want.into_iter().map(|(s, (a, b))| (s.to_owned(), QueryComparisonOp::Range, a, b)).collect::<Vec<_>>();
         assert_eq!((got, free), (want, String::new()), "{query:?}");
     }
-    // `a partir de` reads as before: a length and a bound.
-    let (got, _) = rows(&analyzer, "1 y media horas a partir de las 3");
-    assert_eq!(got.iter().map(|r| r.0.as_str()).collect::<Vec<_>>(), ["1 y media horas", "a partir de las 3"]);
+    // `a partir de` moves the clock too, as `1 hora a partir de las 3` does.
+    let (got, free) = rows(&analyzer, "1 y media horas a partir de las 3");
+    let (start, end) = hour_from(16_200);
+    let want = vec![("1 y media horas a partir de las 3".to_owned(), QueryComparisonOp::Range, start, end)];
+    assert_eq!((got, free), (want, String::new()));
 }

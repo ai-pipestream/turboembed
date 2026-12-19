@@ -16,9 +16,9 @@ use super::*;
 pub(in crate::lang) const TO_WORDS: &[&str] = &["to", "-", "\u{2013}", "~", "till", "til", "until", "through", "thru"];
 
 /// The words that end an hour said as a bare number: `9 pm`, `9 oclock`,
-/// `9 horas`. `9 o'clock` needs no word here: cut from it, `tomorrow at
-/// 9` is not the reading kept.
-const HOUR_ENDS: &[&str] = &["am", "pm", "oclock", "h", "hora", "horas"];
+/// `9 horas`, `9 uur`. `9 o'clock` needs no word here: cut from it,
+/// `tomorrow at 9` is not the reading kept.
+const HOUR_ENDS: &[&str] = &["am", "pm", "oclock", "h", "hora", "horas", "uur"];
 
 /// Whether the words from `i` on end an hour said as a bare number, the
 /// spelled `9 p.m.` and `9 a m` too.
@@ -28,14 +28,22 @@ fn ends_an_hour(c: &Ctx<'_>, i: usize) -> bool {
     HOUR_ENDS.contains(&c.word(i)) || (matches!(c.word(i), "a" | "p") && dotted)
 }
 
+/// Whether `within`, `binnen` or `dentro de` stands right before the
+/// match. It makes a window of the length alone, so a move that is new
+/// beside the reading with two mentions gives way to it.
+pub(in crate::lang) fn after_within(c: &Ctx<'_>) -> bool {
+    matches!(head_words(c).as_slice(), [.., "within" | "binnen"] | [.., "dentro", "de"])
+}
+
 /// A point moved after or before another, which may be a day already
 /// moved or a clock, as `moved_point` moves it: `3 hours after today` is
-/// 03:00 today, `3 days after 2 days ago` is tomorrow, `3 hours after
+/// three hours from now, `3 days after 2 days ago` is tomorrow, `3 hours after
 /// 5pm` is 20:00.
 ///
 /// A head before the length is never left behind. `more than`, `less
-/// than` and Spanish `más de`, `menos de` reach a moved point through
-/// their own rules, and `within` and `dentro de` make a window of the
+/// than`, Spanish `más de`, `menos de` and Dutch `meer dan`, `minder
+/// dan` (`langer`, `korter`) reach a moved point through their own
+/// rules, and `within`, `dentro de` and `binnen` make a window of the
 /// length alone, so right after one of them only the move that was
 /// always read is built here: whole days from a day with no time of day.
 /// Where the comparison rules build nothing (`less than 3 days and 2
@@ -43,7 +51,8 @@ fn ends_an_hour(c: &Ctx<'_>, i: usize) -> bool {
 /// 3 hours before tomorrow at 9`) the length keeps its comparison and the
 /// point its bound. After any other head that ends in `than` (`no less
 /// than`, `fewer than`) a move from a day at a clock is built too, for
-/// the rule of that head to bound.
+/// the rule of that head to bound. Dutch has no such rule after `niet
+/// minder dan`, so there the head stands alone as `minder dan` does.
 ///
 /// The same holds before one of the range connectors `to`: in `3 hours
 /// after 5pm to 7pm` and `3 hours after tomorrow at 9 to 5pm` the point
@@ -65,11 +74,20 @@ fn moved(c: &Ctx<'_>, d: Duration, base: &Value, to: &[&str]) -> Option<Value> {
     let dated = point.shift.is_zero() && point.date != DateSpec::None && !(clock && point.time == TimeOfDay::None);
     let always = dated && point.time == TimeOfDay::None;
     let lead = head_words(c);
-    let than = matches!(lead.as_slice(), [.., "than"] | [.., "más" | "mas" | "menos", "de"]);
-    let alone = matches!(lead.as_slice(), [.., "within"] | [.., "dentro", "de"])
-        || (matches!(lead.as_slice(), [.., "less" | "more", "than"] | [.., "más" | "mas" | "menos", "de"])
-            && !matches!(lead.as_slice(), ["no" | "not", _, _]));
-    let left_behind = if alone { !always } else { than && !dated };
+    let bare = matches!(
+        lead.as_slice(),
+        [.., "less" | "more", "than"]
+            | [.., "más" | "mas" | "menos", "de"]
+            | [.., "meer" | "langer" | "minder" | "korter", "dan"]
+    );
+    let than = bare || matches!(lead.as_slice(), [.., "than"]);
+    let alone = after_within(c) || (bare && !matches!(lead.as_slice(), ["no" | "not", _, _]));
+    // Dutch `langer dan` and `korter dan` have no rule with a move after
+    // them but `langer dan 3 maanden voor kerstmis`, which reads its own
+    // move, so no move is built after them, the one always read neither:
+    // `langer dan 3 maanden vanaf kerstmis` keeps its head on the length.
+    let length_head = matches!(lead.as_slice(), [.., "langer" | "korter", "dan"]);
+    let left_behind = length_head || if alone { !always } else { than && !dated };
     let next = next_word(c);
     let starts_more =
         next.is_some_and(|w| to.contains(&w)) || c.after().is_some_and(|i| ends_an_hour(c, i)) || clock_goes_on(c);
@@ -104,6 +122,13 @@ fn moved(c: &Ctx<'_>, d: Duration, base: &Value, to: &[&str]) -> Option<Value> {
         return None;
     }
     emit_point(c, moved)
+}
+
+/// Whether the length `v` moves a day to a day: whole units (`3 meses`) or
+/// a length with an exact span (`1,5 días`). A fraction of a month or a
+/// year (`1,5 meses`) has neither, so a move by it lands nowhere.
+pub(in crate::lang) fn has_span(c: &Ctx<'_>, v: &Value) -> bool {
+    duration_of(c, v).is_some_and(|d| d.exact().is_some() || d.parts().iter().all(|&(_, k)| k % MILLI == 0))
 }
 
 /// Whether the head before the match states an upper bound: `at most`,
@@ -184,14 +209,33 @@ pub(super) fn landed(point: Point) -> Point {
     }
 }
 
-fn day_move(c: &Ctx<'_>, v: &[Value]) -> Option<(Point, Duration)> {
-    let d = duration_of(c, &v[0])?.for_shift().exact()?;
-    let TimeValue::Point { point, modifier, clip: false } = tval(c, v.last()?)? else { return None };
-    let point = landed(point);
+pub(super) fn moves_from_now(point: Point, d: &Duration) -> bool {
+    point == Point::date(DateSpec::Rel { grain: TimeGrain::Day, n: 0 })
+        && d.parts().iter().any(|(unit, _)| unit.is_clock())
+}
+
+/// A plain day moved by an exact length: the day it lands on, the exact
+/// length, and the point the move lands on. Only a length written in
+/// clock units moves `today` from now (`3 hours after today`). A fraction
+/// of a day or a week is that many hours from today's 00:00, as from any
+/// other day: `more than 1.5 days after today` is after tomorrow at
+/// 12:00, whatever the time now.
+fn day_move(c: &Ctx<'_>, v: &[Value], after: bool) -> Option<(Point, Duration, Point)> {
+    let written = duration_of(c, &v[0])?.for_shift();
+    let d = written.exact()?;
+    let TimeValue::Point { point: raw, modifier, clip: false } = tval(c, v.last()?)? else { return None };
+    let point = landed(raw);
     if !modifier.is_none() || !point.shift.is_zero() || !point.date.is_day() || point.time != TimeOfDay::None {
         return None;
     }
-    Some((point, d))
+    let shift = if after { d } else { d.negated() };
+    let today = Point::date(DateSpec::Rel { grain: TimeGrain::Day, n: 0 });
+    let moved = if raw == today && !moves_from_now(raw, &written) {
+        Point { shift, ..point }
+    } else {
+        moved_point(raw, &shift)?
+    };
+    Some((point, d, moved))
 }
 
 /// The exact length a point at a clock or `now` moves by. A clock with no
@@ -249,38 +293,88 @@ pub(in crate::lang) fn b_no_less_after(v: &[Value], c: &Ctx<'_>) -> Option<Value
     let less = past_cue_hyphen(c, c.start)?;
     crate::time::comparison::horizontal_gaps(&Ctx { end: less + 1, ..*c }, c.start).then_some(())?;
     past_cue_hyphen(c, less)?;
-    let point = match day_move(c, v) {
-        Some((point, shift)) => Point { shift: shift.exact()?, ..point },
+    let point = match day_move(c, v, true) {
+        Some((.., moved)) => moved,
         None => point_move(c, v, true)?.2,
     };
     emit(c, TimeValue::Point { point, modifier: Modifier::relation(Relation::Since), clip: false })
+}
+
+/// `no less than 3 days before christmas` includes the moved day or earlier.
+fn no_less_before(v: &[Value], c: &Ctx<'_>, clock: bool) -> Option<Value> {
+    let TimeValue::Point { point, .. } = tval(c, v.last()?)? else { return None };
+    if !point.shift.is_zero() {
+        return None;
+    }
+    let less = past_cue_hyphen(c, c.start)?;
+    crate::time::comparison::horizontal_gaps(&Ctx { end: less + 1, ..*c }, c.start).then_some(())?;
+    past_cue_hyphen(c, less)?;
+    let point = match day_move(c, v, false) {
+        Some((.., moved)) => moved,
+        None if clock => point_move(c, v, false)?.2,
+        None => return None,
+    };
+    emit(c, TimeValue::Point { point, modifier: Modifier::relation(Relation::Until), clip: false })
+}
+
+pub(in crate::lang) fn b_no_less_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    no_less_before(v, c, true)
+}
+
+/// Dutch `niet minder dan` before a bare clock leaves the head with the
+/// length: a bare `5 uur` is a length as much as a clock. A day moves as
+/// the English head moves it, and a day continued by a clock (`... voor
+/// 25 december om 5 uur`, `... voor morgen om 9 uur`) moves clock and
+/// all, as after `na`. Whatever follows the day, a clock continuation or
+/// a phrase of its own (`3 personen`), the negated head binds the point
+/// it can read: refusing here would leave the length under the
+/// unnegated `minder dan` alone.
+pub(in crate::lang) fn b_no_less_before_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let TimeValue::Point { point, .. } = tval(c, v.last()?)? else { return None };
+    if point.date == DateSpec::None {
+        return no_less_before(v, c, false);
+    }
+    no_less_before(v, c, true)
 }
 
 /// `more than 2 weeks before today`: before the shifted day; `less than
 /// 3 days after tomorrow` and `less than 3 days before christmas` are
 /// the days between the point and the shifted day, neither included. A
 /// length in hours, minutes or seconds runs from the start of the day:
-/// `less than 3 hours after today` is today from 00:00 to 03:00. A
-/// fraction of a day or a week is that many hours ([`Duration::exact`],
-/// taken in `day_move`): `less than 1.5 days after today` is today from
-/// 00:00 to tomorrow at 12:00. A fraction of a month, a year or a
-/// working day has no exact length, so the rule refuses it.
+/// `less than 3 hours after today` runs from midnight to three hours from
+/// now. A fraction of a day or a week is that many hours
+/// ([`Duration::exact`], taken in `day_move`): `less than 1.5 days after
+/// tomorrow` is tomorrow from 00:00 to the day after at 12:00, and `less
+/// than 1.5 days after today` is today from 00:00 to tomorrow at 12:00,
+/// since only a length written in clock units counts from now. A fraction
+/// of a month, a year or a working day has no exact length, so the rule
+/// refuses it.
 ///
 /// A day already moved by whole days (`2 days ago`) is the day it lands
 /// on and reads as that day does. A clock moves as `moved_point` moves
 /// it: `more than 3 hours after 5pm` is after 20:00, and `less than 3
 /// hours after 5pm` is 17:00 to 20:00.
 pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Option<Value> {
-    let Some((point, d)) = day_move(c, v) else { return shifted_point(c, v, more, after) };
-    let shift = if after { d } else { d.negated() };
-    let moved = Point { shift, ..point };
+    let raw = duration_of(c, &v[0])?.for_shift();
+    let Some((point, d, moved)) = day_move(c, v, after) else { return shifted_point(c, v, more, after) };
     if more {
         let relation = if after { Relation::After } else { Relation::Before };
         return emit(c, TimeValue::Point { point: moved, modifier: Modifier::relation(relation), clip: false });
     }
-    // A clock after a named day counts from that day's midnight, shown in the length's
-    // finest unit. Keep mixed calendar and clock lengths separate from whole-day windows.
-    if after && d.parts().iter().all(|(u, _)| u.is_clock()) && d.millis() > 0 && d.millis() % i64::from(MILLI) == 0 {
+    let clock_only = d.parts().iter().all(|(u, _)| u.is_clock());
+    if after && clock_only && d.millis() > 0 && moved.time == TimeOfDay::Now {
+        let window = Range::Between { start: point, start_edge: Edge::Start, end: moved, end_edge: Edge::Start };
+        return emit(c, TimeValue::Range { range: window, modifier: Modifier::relation(Relation::Before) });
+    }
+    // A clock or exact fractional-day length after a named day counts from its
+    // midnight. Other mixed calendar-and-clock lengths stay out of day windows.
+    // From today a clock part counts from now while a calendar part counts
+    // from the day, so a mixed length from today has no one window.
+    let today = matches!(point.date, DateSpec::Rel { grain: TimeGrain::Day, n: 0 });
+    let day_fraction =
+        !today && raw.parts().iter().any(|&(u, n)| matches!(u, Unit::Day | Unit::Week) && n % MILLI != 0);
+    let clock_window = (clock_only || day_fraction) && d.parts().iter().any(|(u, _)| u.is_clock());
+    if after && clock_window && d.millis() > 0 && d.millis() % i64::from(MILLI) == 0 {
         let shown = match d.finest() {
             Some(Unit::Minute) => Shown::Minute,
             Some(Unit::Second) => Shown::Second,

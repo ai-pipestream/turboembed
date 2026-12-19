@@ -2,10 +2,8 @@
 //! after today`, `less than 1.5 months after today`, `1,5 meses después
 //! de hoy`, `minder dan 1,5 maand na vandaag`, `1.5 years ago`. The
 //! grammar reads a length `after`, `before` or `from` a day (or `ago` or `from now`),
-//! with or without `less than` or `more than` before it, as one mention
-//! or not at all: it refuses a length with no exact span from a day, a
-//! fraction of a month, a year, a weekend or a working day, or days that
-//! come to no whole second. Its parts can still read alone: the day after
+//! with a comparison or not, as one mention or not at all: it refuses a
+//! length with no exact span or days that come to no whole second. Its parts can still read alone: the day after
 //! the relation bounds the query at that day, which excludes the span the
 //! query asks for, a bare `ago` reads as a month, and the length or the
 //! comparison can read as a duration. So when no filter covers the phrase
@@ -13,181 +11,113 @@
 //! refused: its filters are dropped and it stays free text. Only a whole
 //! day with no time is moved: a length before the end of a day reads
 //! apart from it, while a day moved by its own length merges with the
-//! move (`3 days after 2 days ago` is one Range). A length whose unit
+//! move (`3 days after 2 days ago` is one Range). The grammar moves
+//! no weekend, so a fraction moving one (`1.5 weeks after the weekend`)
+//! is refused as before a day, with any comparison before the fraction
+//! and one more word before a bare weekend (`after the long weekend`),
+//! and a whole length reads apart from it. A length whose unit
 //! one language shares with another (`week` is English and Dutch) can
 //! read alone when no filter reads the day it moves at all: `1,5 week na
 //! vandaag`. It is refused the same way.
 
+mod words;
+
 use turbo_analysis::{Document, Span};
-use turbo_analysis_layers::{Portion, TimeGrain, TimeKind};
+use turbo_analysis_layers::{DAY_SECONDS, Portion, Relation, TimeGrain, TimeKind};
 use turbo_grammar::engine::paragraph_break_in;
 use turbo_grammar::lang::names_day;
 
-use crate::lang_model::{is_despues, with_lowercase};
+use crate::lang_model::with_lowercase;
 use crate::model::{FilterKind, QueryFilter, TemporalFilter};
 use crate::one_pass_filters::source_word_spans;
+use crate::refused_comparison::is_length_word;
 
-use super::written_amounts::{Amount, amount_before, halved_amount, is_vulgar, joins_words, unit_before_half};
+pub(crate) use self::words::is_unit;
+use self::words::{
+    MAX_PART_WORDS, has_bare_rule, has_rule, is_comparison, is_day_unit, is_joining_word, is_part_word, is_relation,
+    is_relation_link, is_two_week_unit, is_weekend_noun, joins_parts, joins_phrase, outer_relation,
+    strip_trailing_fraction,
+};
+use super::written_amounts::{Amount, amount_before, halved_amount, joins_words, unit_before_half};
 
-/// How many words one part of a length can take after its amount: `1.5
-/// business days`, `1,5 días hábiles`.
-const MAX_PART_WORDS: usize = 3;
-
-fn is_relation(lower: &str) -> bool {
-    matches!(lower, "after" | "before" | "from" | "ago" | "antes" | "na" | "voor" | "vanaf") || is_despues(lower)
+/// Whether the text immediately after a day span continues as an English
+/// possessive (`today's meeting`, `tomorrow's call`).
+fn is_possessive_suffix(after: &str) -> bool {
+    let Some(rest) = after.strip_prefix('\'').or_else(|| after.strip_prefix('\u{2019}')) else {
+        return false;
+    };
+    let Some(after_s) = rest.strip_prefix(['s', 'S']) else {
+        return false;
+    };
+    !after_s.chars().next().is_some_and(char::is_alphanumeric)
 }
 
-/// A word between a relation and its day: `después de hoy`, `after the
-/// 2026-07-01`, `después de la navidad`.
-fn is_relation_link(lower: &str) -> bool {
-    matches!(lower, "de" | "del" | "the" | "el" | "la" | "het")
+/// Whether `filter` is a standalone part-of-day filter (`morning`,
+/// `afternoon`, `evening`, `night`).
+fn is_bare_day_part(filter: &QueryFilter) -> bool {
+    matches!(&filter.kind, FilterKind::Temporal(t) if t.grain == TimeGrain::PartOfDay)
+        && with_lowercase(&filter.surface, |word| matches!(word, "morning" | "afternoon" | "evening" | "night"))
 }
 
-/// In `after the day after tomorrow` the second `after` belongs to
-/// the date. Find the relation just before that date.
-fn outer_relation(src: &str, toks: &[Span], inner: usize) -> Option<usize> {
-    let word = |k: usize| &src[toks[k].range()];
-    let day = inner.checked_sub(1)?;
-    let last = toks.get(inner + 1)?;
-    if !word(day).eq_ignore_ascii_case("day")
-        || !((word(inner).eq_ignore_ascii_case("after") && src[last.range()].eq_ignore_ascii_case("tomorrow"))
-            || (word(inner).eq_ignore_ascii_case("before") && src[last.range()].eq_ignore_ascii_case("yesterday")))
+/// Whether the filter is a single plain day (not a portion, clock,
+/// multi-day range, duration, set, or possessive day), `now`, `ago`, or a
+/// calendar weekend that a relation word may move.
+fn may_follow_relation(src: &str, filter: &QueryFilter) -> bool {
+    let FilterKind::Temporal(t) = &filter.kind else { return false };
+    let first = filter.surface.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
+    let ago = with_lowercase(first, |w| w == "ago");
+    let present = t.value_text == "PRESENT_REF";
+    let single_day = t.duration_ms.is_none() || t.duration_ms == Some(DAY_SECONDS * 1_000);
+    if !ago
+        && !present
+        && !is_plain_weekend(t)
+        && (!single_day
+            || !matches!(t.modifier.relation, Relation::None | Relation::After | Relation::Before)
+            || is_possessive_suffix(&src[filter.span.end as usize..]))
+    {
+        return false;
+    }
+    let before = src[..filter.span.start as usize].trim_end();
+    let last = before.rsplit(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
+    ago || is_plain_weekend(t)
+        || (present || is_plain_day(t))
+            && (with_lowercase(last, |w| is_relation(w) || is_relation_link(w)) || with_lowercase(first, is_relation))
+}
+
+/// Where the plain, non-possessive day immediately before a bare day-part
+/// filter (`morning` in `less than 1.5 months after tomorrow morning`)
+/// starts, when no moved-day filter already covers that day.
+fn day_anchor_before_part(src: &str, toks: &[Span], filters: &[QueryFilter], filter: &QueryFilter) -> Option<u32> {
+    if !is_bare_day_part(filter) {
+        return None;
+    }
+    let at = toks.partition_point(|t| t.end <= filter.span.start);
+    let day_tok = at.checked_sub(1)?;
+    let day_span = toks[day_tok];
+    if !joins_words(&src[day_span.end as usize..filter.span.start as usize])
+        || is_possessive_suffix(&src[day_span.end as usize..])
     {
         return None;
     }
-    let before = day.checked_sub(1)?;
-    let outer = if word(before).eq_ignore_ascii_case("the") { before.checked_sub(1)? } else { before };
-    let connected = (outer..=inner).all(|i| joins_words(&src[toks[i].end as usize..toks[i + 1].start as usize]));
-    (connected && with_lowercase(word(outer), is_relation)).then_some(outer)
-}
-
-/// Whether `gap` holds only whitespace, commas and dashes, so no sentence
-/// ends in it. One line break is part of a phrase, as in a grammar
-/// mention; `phrase_before` and `joins_parts` refuse a paragraph break.
-fn joins_phrase(gap: &str) -> bool {
-    gap.chars().all(|c| c.is_whitespace() || c == ',' || turbo_unicode::props::dash(c))
-}
-
-/// A conjunction joins two parts of a length only if the words
-/// on both sides belong to the same sentence and paragraph.
-fn joins_parts(src: &str, toks: &[Span], k: usize) -> bool {
-    if k == 0 || k + 1 >= toks.len() {
-        return false;
+    if let Some(day) = filters.iter().find(|d| d.span.end == day_span.end && may_follow_relation(src, d)) {
+        return Some(day.span.start);
     }
-    (k - 1..=k).all(|i| {
-        let gap = &src[toks[i].end as usize..toks[i + 1].start as usize];
-        // In “and ½ years” the amount sits in the gap before the unit.
-        let lead = if i == k { gap.trim_end().strip_suffix(is_vulgar).unwrap_or(gap) } else { gap };
-        joins_phrase(lead) && !paragraph_break_in(gap)
-    })
-}
-
-#[test]
-fn conjunction_before_a_fraction_symbol() {
-    // A fraction symbol has no word span of its own. One line break joins
-    // as a space does, and a paragraph break on either side does not.
-    for (gap, joins) in [
-        (" ½ ", true),
-        (" ⅓ ", true),
-        (" ¼ ", true),
-        ("\n½ ", true),
-        (" ½\n", true),
-        (". ½ ", false),
-        ("\n\n½ ", false),
-        (" ½\n\n", false),
-        (" ½! ", false),
-    ] {
-        let src = format!("month and{gap}years");
-        let end = src.len() as u32;
-        let words = [Span::new(0, 5), Span::new(6, 9), Span::new(end - 5, end)];
-        assert_eq!(joins_parts(&src, &words, 1), joins, "{src:?}");
+    if filters.iter().any(|d| d.span.overlaps(day_span)) {
+        return None;
     }
-}
-
-/// The last word of a length of time, in English, Spanish or Dutch.
-pub(super) fn is_unit(lower: &str) -> bool {
-    is_clock_unit(lower) || is_day_unit(lower)
-}
-
-#[rustfmt::skip]
-fn is_clock_unit(lower: &str) -> bool {
-    matches!(
-        lower,
-        "second" | "seconds" | "sec" | "secs" | "minute" | "minutes" | "min" | "mins" | "hour" | "hours" | "hr" | "hrs"
-            | "segundo" | "segundos" | "minuto" | "minutos" | "hora" | "horas"
-            | "seconde" | "seconden" | "minuut" | "minuten" | "uur" | "uren"
-    )
-}
-
-/// The last word of a day-or-longer length in English, Spanish or
-/// Dutch. A clock unit is not one: it never reads as a date.
-#[rustfmt::skip]
-fn is_day_unit(lower: &str) -> bool {
-    matches!(
-        lower,
-        "day" | "days" | "week" | "weeks" | "wk" | "wks" | "fortnight" | "fortnights" | "weekend" | "weekends"
-            | "weekday" | "weekdays" | "month" | "months" | "year" | "years" | "yr" | "yrs"
-            | "día" | "días" | "dia" | "dias" | "semana" | "semanas" | "quincena" | "quincenas" | "finde" | "findes"
-            | "mes" | "meses" | "año" | "años" | "hábil" | "hábiles" | "habil" | "habiles"
-            | "dag" | "dagen" | "werkdag" | "werkdagen" | "weken" | "maand" | "maanden" | "jaar" | "jaren"
-    )
-}
-
-/// A unit the grammar stores as two weeks. A whole number of its halves
-/// is whole weeks, which move a day as `3 weeks` does: `1.5 fortnights
-/// after today`, `1 quincena y media después de hoy`.
-fn is_two_week_unit(lower: &str) -> bool {
-    matches!(lower, "fortnight" | "fortnights" | "quincena" | "quincenas")
-}
-
-/// A word of one part of a length after its amount: `1.5 business
-/// days`, `1,5 días hábiles`.
-fn is_part_word(lower: &str) -> bool {
-    is_unit(lower) || matches!(lower, "business" | "working")
-}
-
-/// A word joining two parts of one length: `1 month and 1.5 days`, `1
-/// mes y 1,5 días`, `1 maand en 1,5 dag`.
-fn is_joining_word(lower: &str) -> bool {
-    matches!(lower, "and" | "y" | "en")
-}
-
-/// Whether the grammar has a rule for the comparison `cue link` moving a
-/// day by `relation`. `less than 3 days before christmas` has none, so it
-/// is not refused here.
-fn has_rule(cue: &str, link: &str, relation: &str) -> bool {
-    let despues = is_despues(relation);
-    match (cue, link) {
-        ("less", "than") => relation == "after",
-        ("more", "than") => matches!(relation, "after" | "before"),
-        ("menos", "de") => despues,
-        ("más" | "mas", "de") => despues || relation == "antes",
-        ("minder", "dan") => relation == "na",
-        ("meer", "dan") => matches!(relation, "na" | "voor"),
-        ("langer", "dan") => relation == "voor",
-        _ => false,
+    let cur = &src[day_span.range()];
+    if let Some(prev_tok) = day_tok.checked_sub(1) {
+        let prev_span = toks[prev_tok];
+        if !filters.iter().any(|d| d.span.overlaps(prev_span))
+            && joins_words(&src[prev_span.end as usize..day_span.start as usize])
+            && with_lowercase(&src[prev_span.range()], |p| {
+                !names_day(p, "") && with_lowercase(cur, |c| names_day(p, c))
+            })
+        {
+            return Some(prev_span.start);
+        }
     }
-}
-
-/// Whether the grammar moves a day by a length with no comparison before
-/// it through `relation`: `3 months after today`, `3 meses antes de hoy`,
-/// `3 maanden vanaf vandaag`, `3 months ago`. Spanish `desde` has none.
-fn has_bare_rule(relation: &str) -> bool {
-    matches!(relation, "after" | "before" | "from" | "ago" | "antes" | "na" | "voor" | "vanaf") || is_despues(relation)
-}
-
-/// Whether the filter is a day the grammar moves by a length and the
-/// word before it, or its own first word, is a relation word, so it may
-/// be the day of a moved length. A length can also move `now`, and
-/// an isolated `ago` can read as a month.
-fn may_follow_relation(src: &str, filter: &QueryFilter) -> bool {
-    let FilterKind::Temporal(t) = &filter.kind else { return false };
-    let before = src[..filter.span.start as usize].trim_end();
-    let last = before.rsplit(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
-    let first = filter.surface.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
-    let ago = with_lowercase(first, |w| w == "ago");
-    ago || (t.value_text == "PRESENT_REF" || is_plain_day(t))
-        && (with_lowercase(last, |w| is_relation(w) || is_relation_link(w)) || with_lowercase(first, is_relation))
+    with_lowercase(cur, |c| names_day(c, "")).then_some(day_span.start)
 }
 
 /// A whole day can be moved again, including a day described by a
@@ -198,6 +128,45 @@ fn is_plain_day(t: &TemporalFilter) -> bool {
         && matches!(t.kind, TimeKind::Date | TimeKind::DateRange)
 }
 
+/// Whether the filter is a weekend on the calendar: `after the weekend`,
+/// `na het weekend`, `después del fin de semana`. The grammar moves no
+/// weekend by a length, so only a fraction before one is refused, as it
+/// is before a day: a whole length reads apart from it. A count of
+/// weekends (`two weekends`, `2 weekends`) is a length and no weekend.
+fn is_plain_weekend(t: &TemporalFilter) -> bool {
+    t.grain == TimeGrain::Weekend && matches!(t.kind, TimeKind::Date | TimeKind::DateRange)
+}
+
+/// Where the phrase before a weekend filter at `start` ends. A bare
+/// weekend takes one more word after the relation and its links, with
+/// only space on one line between the two: `long` in `after the long
+/// weekend`, `2nd` in `after the 2nd weekend`. A weekend with its own
+/// determiner (`this weekend`) takes none, and Dutch `een` or `één`
+/// counts the weekend instead of describing it.
+fn weekend_anchor(src: &str, toks: &[Span], start: u32) -> u32 {
+    let is = |k: usize, f: fn(&str) -> bool| with_lowercase(&src[toks[k].range()], f);
+    let at = toks.partition_point(|t| t.end <= start);
+    let Some(word) = at.checked_sub(1).filter(|_| at < toks.len()) else { return start };
+    let spaced = crate::one_pass_filters::same_line_whitespace_gap(&src[toks[word].end as usize..start as usize]);
+    if is(at, is_weekend_noun) && spaced && !is(word, |w| matches!(w, "een" | "één")) {
+        toks[word].start
+    } else {
+        start
+    }
+}
+
+/// Where the comparison starts when the two words just before the
+/// phrase at `first` read one, with or without a rule for the relation
+/// after the length: `less than` in `less than 1.5 weeks before the
+/// weekend`.
+fn any_comparison_before(src: &str, toks: &[Span], first: u32) -> Option<u32> {
+    let word = |k: usize| &src[toks[k].range()];
+    let link = toks.partition_point(|t| t.start < first).checked_sub(1)?;
+    let cue = link.checked_sub(1)?;
+    with_lowercase(word(cue), |cue| with_lowercase(word(link), |link| is_comparison(cue, link)))
+        .then(|| toks[cue].start)
+}
+
 /// The filter's own words name a unit of time, as `2 days ago` does.
 fn names_a_unit(filter: &QueryFilter) -> bool {
     filter.surface.split(|c: char| !c.is_alphabetic()).any(|w| with_lowercase(w, is_unit))
@@ -205,8 +174,9 @@ fn names_a_unit(filter: &QueryFilter) -> bool {
 
 /// The start of a fractional length in the same paragraph as the anchor
 /// (one line break is part of the phrase, as in a grammar mention),
-/// including a comparison if the grammar can use it for this relation.
-fn phrase_before(src: &str, toks: &[Span], start: u32, present: bool) -> Option<u32> {
+/// including a comparison if the grammar can use it for this relation,
+/// and whether there is such a comparison.
+fn phrase_before(src: &str, toks: &[Span], start: u32, present: bool) -> Option<(u32, bool)> {
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(&src[toks[k].range()], f);
     let at = toks.partition_point(|t| t.end <= start);
     // The relation is in the filter (`after today`, `ago`) or just before
@@ -229,11 +199,14 @@ fn phrase_before(src: &str, toks: &[Span], start: u32, present: bool) -> Option<
         return None;
     }
     let last = relation.checked_sub(1)?;
-    let unit = unit_before_half(src, toks, last).unwrap_or(last);
+    let (unit_end, trailing_fraction) = strip_trailing_fraction(src, toks, relation);
+    let unit =
+        if trailing_fraction { unit_end.checked_sub(1)? } else { unit_before_half(src, toks, last).unwrap_or(last) };
     // A sentence can end before the relation or between the relation
     // and its day: `We liggen 1,5 week voor. Morgen beginnen we.`
     let links = toks.get(last..=at)?;
     if !is(unit, is_unit)
+        || !(last..=unit).all(|k| is(k, is_length_word))
         || !links.windows(2).all(|pair| joins_phrase(&src[pair[0].end as usize..pair[1].start as usize]))
     {
         return None;
@@ -241,7 +214,7 @@ fn phrase_before(src: &str, toks: &[Span], start: u32, present: bool) -> Option<
     // Clock units move the reference instant, but read separately from
     // a day in phrases like `2.5 hours after today`.
     let clock = present || is(relation, |w| w == "ago");
-    let length = fractional_length_before(src, toks, unit, unit != last, clock)?;
+    let length = fractional_length_before(src, toks, unit, unit != last || trailing_fraction, clock)?;
     // A comparison no rule reads with a move from a day goes with the
     // refused move: `less than half a day before 2 days ago` is free text,
     // as `less than half a day before today` is, not a comparison over
@@ -251,23 +224,47 @@ fn phrase_before(src: &str, toks: &[Span], start: u32, present: bool) -> Option<
     // is no part of it, but the length on its own may still be refused.
     let in_paragraph = |first: &u32| !paragraph_break_in(&src[*first as usize..start as usize]);
     let cue = || (!clock).then(|| cue_before(src, toks, length.first)).flatten().filter(in_paragraph);
-    let bare = || ((clock || is(unit, is_day_unit)) && is(relation, has_bare_rule)).then_some(length.start);
-    comparison_before(src, toks, length.first, relation)
-        .filter(in_paragraph)
-        .or_else(|| bare().filter(in_paragraph).map(|first| cue().unwrap_or(first)))
+    let mixed_day = (length.first..=unit).any(|unit| {
+        is(unit, is_day_unit)
+            && amount_before(src, toks, unit)
+                .is_some_and(|amount| amount.fraction && !(amount.halves && is(unit, is_two_week_unit)))
+    });
+    if let Some(first) = comparison_before(src, toks, length.first, relation).filter(in_paragraph) {
+        return Some((first, true));
+    }
+    let first = ((clock || mixed_day || is(unit, is_day_unit)) && is(relation, has_bare_rule))
+        .then_some(length.start)
+        .filter(in_paragraph)?;
+    let cue = cue();
+    Some((cue.unwrap_or(first), cue.is_some()))
 }
 
 /// Where the comparison starts when the two words just before the length
-/// at `length` read a comparison the grammar has a rule for. A comparison
-/// further back belongs to another mention: `less than 3 kg 1.5 months
-/// after today`.
+/// at `length` read a comparison the grammar has a rule for, including a
+/// negation before it. A comparison further back belongs to another
+/// mention: `less than 3 kg 1.5 months after today`.
 fn comparison_before(src: &str, toks: &[Span], length: usize, relation: usize) -> Option<u32> {
     let word = |k: usize| &src[toks[k].range()];
     let (cue, link) = (length.checked_sub(2)?, length - 1);
-    with_lowercase(word(cue), |cue| {
+    let ruled = with_lowercase(word(cue), |cue| {
         with_lowercase(word(link), |link| with_lowercase(word(relation), |rel| has_rule(cue, link, rel)))
-    })
-    .then(|| toks[cue].start)
+    });
+    if !ruled {
+        return None;
+    }
+    let negated = cue.checked_sub(1).filter(|&neg| {
+        let gap = &src[toks[neg].end as usize..toks[cue].start as usize];
+        (gap == "-" || joins_words(gap))
+            && with_lowercase(word(neg), |neg| {
+                with_lowercase(word(cue), |head| {
+                    matches!(
+                        (neg, head),
+                        ("no" | "not", "less" | "more") | ("no", "menos" | "más" | "mas") | ("niet", "minder" | "meer")
+                    )
+                })
+            })
+    });
+    Some(toks[negated.unwrap_or(cue)].start)
 }
 
 /// Where a comparison cue ends right before the length at `length` starts:
@@ -422,29 +419,43 @@ fn is_unit_of_fraction(src: &str, toks: &[Span], filter: &QueryFilter) -> bool {
 pub(super) fn drop_refused_shifts(doc: &Document, filters: &mut Vec<QueryFilter>, quantities: &mut Vec<QueryFilter>) {
     let src = doc.source();
     let lone_unit = |f: &QueryFilter| with_lowercase(&f.surface, is_day_unit);
-    let may_move = |f: &QueryFilter| may_follow_relation(src, f) || may_precede_relation(src, f);
+    let may_move = |f: &QueryFilter| may_follow_relation(src, f) || is_bare_day_part(f) || may_precede_relation(src, f);
     if !filters.iter().chain(quantities.iter()).any(may_move) && !filters.iter().any(lone_unit) {
         return;
     }
     let toks = source_word_spans(doc);
     filters.retain(|f| !is_unit_of_fraction(src, &toks, f));
-    let mut refused: Vec<Span> = filters
+    // Compared phrases drop quantities inside them. An uncompared large
+    // fractional quantity keeps its own reading (`3000000.5 hours ago`).
+    let phrases: Vec<(Span, bool)> = filters
         .iter()
-        .filter(|f| may_follow_relation(src, f))
         .filter_map(|f| {
             let present = matches!(&f.kind, FilterKind::Temporal(t) if t.value_text == "PRESENT_REF");
-            let first = phrase_before(src, &toks, f.span.start, present)?;
-            (first < f.span.start).then(|| Span::new(first, f.span.end))
+            // The grammar moves no weekend, so any comparison before the
+            // fraction belongs to the refused phrase.
+            let weekend = matches!(&f.kind, FilterKind::Temporal(t) if is_plain_weekend(t));
+            let anchor = if may_follow_relation(src, f) {
+                if weekend { weekend_anchor(src, &toks, f.span.start) } else { f.span.start }
+            } else {
+                day_anchor_before_part(src, &toks, filters, f)?
+            };
+            let (mut first, compared) = phrase_before(src, &toks, anchor, present)?;
+            if weekend {
+                first = any_comparison_before(src, &toks, first).unwrap_or(first);
+            }
+            (first < anchor).then(|| (Span::new(first, f.span.end), compared))
         })
         .collect();
+    let compared: Vec<Span> = phrases.iter().filter_map(|(phrase, compared)| compared.then_some(*phrase)).collect();
+    let mut refused: Vec<Span> = phrases.into_iter().map(|(phrase, _)| phrase).collect();
     // Only unread days can strand a length as a quantity. A filter on
     // `ago` alone can also follow an independent, very large quantity.
     let unread = refused.len();
     refused.extend(filters.iter().chain(quantities.iter()).filter(|f| may_precede_relation(src, f)).filter_map(|f| {
         let day = unread_day_after(src, &toks, filters, f)?;
-        let first = phrase_before(src, &toks, day, false)?;
+        let (first, _) = phrase_before(src, &toks, day, false)?;
         (first <= f.span.start).then(|| Span::new(first, day))
     }));
     filters.retain(|f| !refused.iter().any(|phrase| phrase.contains(f.span)));
-    quantities.retain(|f| !refused[unread..].iter().any(|phrase| phrase.contains(f.span)));
+    quantities.retain(|f| !compared.iter().chain(&refused[unread..]).any(|phrase| phrase.contains(f.span)));
 }

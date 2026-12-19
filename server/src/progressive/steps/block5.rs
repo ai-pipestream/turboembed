@@ -14,12 +14,15 @@ use turbo_abbrev::AbbreviationAnnotator;
 use turbo_analysis::analyzer::Builder;
 use turbo_analysis::annotate::{AnchorUse, Step};
 use turbo_analysis::{Annotator, Bound, Document, Error, Key, KeyId, View, ViewId};
-use turbo_analysis_layers::LayoutBoxes;
+use turbo_analysis_layers::{
+    Boilerplate, Boundaries, ChunkTableHeaders, Chunks, DocumentDate, Entities, KeyValuePairs, LayoutBoxes, Levels,
+    Money, Quantities, Sentences, Stems, Structure, Subwords, Tables, Temporals, Terms, Times, Tokens,
+};
 use turbo_chunker::levels::LevelBuilder;
 use turbo_chunker::terms::TermIndexer;
 use turbo_chunker::{
     ChunkCitationAnnotator, Costs, LayoutBoundaries, LexicalBoundaries, STRUCTURE, StructureBoundaries,
-    WeighLayoutBoundaries,
+    TableBoundaryAnnotator, TableHeaderAnnotator, WeighLayoutBoundaries,
 };
 use turbo_keywords::{Stopwords as KeywordStopwords, YakeAnnotator};
 use turbo_numeric::{DocumentDateSelector, NumberScanner};
@@ -27,6 +30,7 @@ use turbo_pii::rewrite::MaskedView;
 use turbo_pii::{Pack, PiiDetector, PiiRiskScorer};
 use turbo_stem::{Algorithm, StemAnnotator, TermAnnotator};
 use turbo_stopword::{ListChoice, StopwordAnnotator, StopwordLanguage};
+use turbo_stopword_layers::Stopwords;
 use turbo_structure::LayoutProjector;
 
 use super::super::normalize::{check_required_inputs, store_single};
@@ -37,6 +41,41 @@ use crate::pii_policy::{REDACT_STEP, RedactStep, Redaction};
 use crate::proto::result::VocabularyBinding;
 use crate::state::State;
 use crate::vocabulary::{ResolvedVocabulary, VocabularyResolver};
+
+/// Registers any layers already present on `initial_doc` as `given` on `builder`.
+pub(super) fn register_given_layers(mut builder: Builder, initial_doc: &Document) -> Builder {
+    macro_rules! given {
+        ($($L:ty),+) => {
+            $(if initial_doc.present(Key::<$L>::DEFAULT.id()) {
+                builder = builder.given(Key::<$L>::DEFAULT);
+            })+
+        };
+    }
+    given!(
+        Structure,
+        Tables,
+        LayoutBoxes,
+        KeyValuePairs,
+        Boilerplate<Structure>,
+        Sentences,
+        Tokens,
+        Entities,
+        Subwords,
+        Terms,
+        Stems,
+        Stopwords,
+        Boundaries,
+        Chunks,
+        ChunkTableHeaders,
+        Levels,
+        Money,
+        Quantities,
+        Temporals,
+        Times,
+        DocumentDate
+    );
+    builder
+}
 
 /// Whether `name` selects the SaT sentence tier.
 pub(super) fn is_sat_step(name: &str) -> bool {
@@ -106,21 +145,13 @@ pub(super) fn resolve_vocabulary(
     }
 }
 
-/// Adds one block 5 or lexical step to `builder` when `name` names one.
-///
-/// Returns the builder and whether the step was handled here.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn add_step(
+fn add_lexical_or_boundary_step(
     builder: Builder,
     name: &str,
     embed_cx: Option<&EmbedContext>,
-    norm: &NormState,
-    step_names: &[&str],
-    redaction: Option<&Redaction>,
+    has_weigh_layout: bool,
     vocabulary: &ResolvedVocabulary,
 ) -> Result<(Builder, bool), Failure> {
-    let has_weigh_layout =
-        step_names.iter().any(|&s| matches!(s, "turbo:weigh-layout-boundaries" | "weigh_layout_boundaries"));
     let builder = match name {
         _ if is_sat_step(name) => {
             let cx = embed_cx
@@ -159,6 +190,18 @@ pub(super) fn add_step(
         "turbo:lexical-boundaries" => builder.step(LexicalBoundaries::default().bound()),
         "turbo:term-indexer" | "turbo:term-index" => builder.add(TermIndexer),
         "turbo:level-builder" | "turbo:levels" => builder.add(LevelBuilder),
+        _ => return Ok((builder, false)),
+    };
+    Ok((builder, true))
+}
+
+fn add_pii_or_numeric_step(
+    builder: Builder,
+    name: &str,
+    redaction: Option<&Redaction>,
+    cased_norm_view: Option<&'static str>,
+) -> Result<(Builder, bool), Failure> {
+    let builder = match name {
         "turbo-pii:pii" | "turbo:pii" | "pii" => match redaction {
             None => builder.add(PiiDetector::pack(Pack::AllStructured)),
             Some(r) => builder.add(
@@ -181,19 +224,22 @@ pub(super) fn add_step(
             if r.dry_run { builder.add(step.dry_run()) } else { builder.step(step.bound()) }
         }
         "turbo-numeric:numbers" | "turbo:numbers" | "numbers" => builder.add(NumberScanner::default()),
-        _ if super::rule_entities::is_money_step(name) => {
-            super::rule_entities::add_money(builder, norm.cased_norm_view)
-        }
+        _ if super::rule_entities::is_money_step(name) => super::rule_entities::add_money(builder, cased_norm_view),
         _ if super::rule_entities::is_quantities_step(name) => {
-            super::rule_entities::add_quantities(builder, norm.cased_norm_view)
+            super::rule_entities::add_quantities(builder, cased_norm_view)
         }
         _ if super::rule_entities::is_temporal_step(name) => {
-            super::rule_entities::add_temporal(builder, norm.cased_norm_view)
+            super::rule_entities::add_temporal(builder, cased_norm_view)
         }
-        _ if super::rule_entities::is_times_step(name) => {
-            super::rule_entities::add_times(builder, norm.cased_norm_view)
-        }
+        _ if super::rule_entities::is_times_step(name) => super::rule_entities::add_times(builder, cased_norm_view),
         "turbo-numeric:document-date" | "turbo:document-date" | "document-date" => builder.add(DocumentDateSelector),
+        _ => return Ok((builder, false)),
+    };
+    Ok((builder, true))
+}
+
+fn add_layout_or_table_step(builder: Builder, name: &str, norm: &NormState) -> Result<(Builder, bool), Failure> {
+    let builder = match name {
         "turbo-structure:project-layout" | "layout_project" => {
             if norm.norm_chain.is_empty() {
                 return Err(Failure::new(
@@ -217,9 +263,42 @@ pub(super) fn add_step(
         "turbo:chunk-citations" | "chunk_citations" => {
             builder.given(Key::<LayoutBoxes>::DEFAULT).add(ChunkCitationAnnotator)
         }
+        "turbo:table-boundaries" | "table_boundaries" => {
+            builder.given(Key::<Tables>::DEFAULT).add(TableBoundaryAnnotator::default())
+        }
+        "turbo:table-headers" | "table_headers" | "turbo:chunk-table-headers" => {
+            builder.given(Key::<Tables>::DEFAULT).add(TableHeaderAnnotator)
+        }
         _ => return Ok((builder, false)),
     };
     Ok((builder, true))
+}
+
+/// Adds one block 5, lexical, PII, numeric, layout, or table step to `builder`
+/// when `name` names one.
+///
+/// Returns the builder and whether the step was handled here.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn add_step(
+    builder: Builder,
+    name: &str,
+    embed_cx: Option<&EmbedContext>,
+    norm: &NormState,
+    step_names: &[&str],
+    redaction: Option<&Redaction>,
+    vocabulary: &ResolvedVocabulary,
+) -> Result<(Builder, bool), Failure> {
+    let has_weigh_layout =
+        step_names.iter().any(|&s| matches!(s, "turbo:weigh-layout-boundaries" | "weigh_layout_boundaries"));
+    let (builder, handled) = add_lexical_or_boundary_step(builder, name, embed_cx, has_weigh_layout, vocabulary)?;
+    if handled {
+        return Ok((builder, true));
+    }
+    let (builder, handled) = add_pii_or_numeric_step(builder, name, redaction, norm.cased_norm_view)?;
+    if handled {
+        return Ok((builder, true));
+    }
+    add_layout_or_table_step(builder, name, norm)
 }
 
 struct NormalizedLayoutProjectStep {

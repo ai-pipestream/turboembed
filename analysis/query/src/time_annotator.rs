@@ -1,8 +1,9 @@
 //! Trigger-gated query wrapper around [`turbo_grammar::TimeAnnotator`].
 
 use turbo_analysis::{Annotator, Error, Ix, Refs, Span, View};
-use turbo_analysis_layers::{DateTime, DocumentDate, Language, Times, Tokens};
+use turbo_analysis_layers::{DateTime, DocumentDate, Language, TimeGrain, Times, Tokens};
 use turbo_grammar::TimeAnnotator;
+use turbo_grammar::engine::lexer::in_address;
 
 use crate::clock_window::{extend_clock_tail, finish_head, is_clock_qualifier_ctx, joined_keeps_negation};
 use crate::lang_model::{
@@ -183,6 +184,7 @@ impl Annotator for QueryTimeAnnotator {
                         || crate::clock_window::bare_decade(text, starts, ends, idx)
                         || (has_digit && is_standalone_signed_clock(text, starts, ends, idx))
                         || crate::clock_window::spelled_clock_after_day(text, starts, ends, is_trig, idx)
+                        || crate::clock_window::slash_day_trigger(text, starts, ends, idx)
                         || (tok.ends_with(['h', 'H'])
                             && crate::spanish_clock::hour_abbreviation(text, starts, ends, idx))
                 } else {
@@ -223,11 +225,11 @@ impl Annotator for QueryTimeAnnotator {
                 {
                     return false;
                 }
-                // Keep the hour in the window so its qualifiers and units
-                // can join it, including a spelled hour before `en punto`
-                // (`a las tres en punto de la tarde`).
+                // Keep the hour in the window so its qualifiers and units can
+                // join it, a spelled hour before `en punto` too.
                 is_time_ctx(text, starts[k] as usize, ends[k] as usize, is_trig[k])
                     || crate::holiday_window::in_phrase(text, starts, ends, k, self.is_spanish)
+                    || crate::clock_window::is_negated_less_ctx(text, starts, ends, k)
                     || (approximate(k) && approximate_time(k + 1))
                     || after_signed_article(k)
                     || (self.is_spanish && k > 0 && word(k, "mismo") && word(k - 1, "ahora"))
@@ -268,7 +270,7 @@ impl Annotator for QueryTimeAnnotator {
             // Keep a relation attached to a time phrase at the window boundary.
             if lo > 0
                 && reach == Some(i - lo)
-                && !turbo_grammar::engine::lexer::in_address(text, starts[lo - 1] as usize, ends[lo - 1] as usize)
+                && !in_address(text, starts[lo - 1] as usize, ends[lo - 1] as usize)
                 && with_lowercase(token(lo - 1), |w| is_time_modifier(w) && (w != "final" || in_time_context(lo - 1)))
             {
                 lo -= 1;
@@ -280,16 +282,8 @@ impl Annotator for QueryTimeAnnotator {
                 // The connector can land inside the window or just before it.
                 for connector in [lo, lo.saturating_sub(1)] {
                     if connector > 0
-                        && !turbo_grammar::engine::lexer::in_address(
-                            text,
-                            starts[connector] as usize,
-                            ends[connector] as usize,
-                        )
-                        && !turbo_grammar::engine::lexer::in_address(
-                            text,
-                            starts[connector - 1] as usize,
-                            ends[connector - 1] as usize,
-                        )
+                        && !in_address(text, starts[connector] as usize, ends[connector] as usize)
+                        && !in_address(text, starts[connector - 1] as usize, ends[connector - 1] as usize)
                         && with_lowercase(token(connector), |w| match w {
                             "than" => {
                                 with_lowercase(token(connector - 1), |w| matches!(w, "earlier" | "later" | "greater"))
@@ -401,10 +395,12 @@ impl Annotator for QueryTimeAnnotator {
             if byte_lo < start && turbo_grammar::engine::lexer::in_address(text, byte_lo, start) {
                 byte_lo = start;
             }
-            // `o más tarde` sits four tokens after the month, so the window
-            // opens on `05` of `2026-05-15` and the year is left behind.
+            // `o más tarde` sits four tokens after the month: the window opens on `05`, leaving the year behind.
             if byte_lo == start {
                 byte_lo = crate::clock_window::include_iso_year(text, byte_lo);
+                if self.is_spanish {
+                    byte_lo = crate::clock_window::include_word_before_day_range(text, starts, ends, tok_lo);
+                }
             }
             // English reads an equals sign as part of a year. An equals
             // sign belonging to a refused comparison stays outside.
@@ -555,14 +551,14 @@ impl Annotator for QueryTimeAnnotator {
             } else {
                 byte_hi
             };
-            // Retain any glued closing bracket so the grammar can classify
-            // a leading angle sign at this window's edge.
+            // Keep a closing bracket paired with a leading angle sign.
             let parse_end = parse_end + turbo_grammar::time::comparison_suffix_len(&text[parse_end..]);
             let mut emit = |times: &Times, ix: Ix<Times>, from: u32| {
                 let mut m = times.get(ix);
                 let (start, end) = (m.span.start + from, m.span.end + from);
                 // A Spanish clock may extend into the extra word (p. m.).
                 if (if self.is_spanish && !peek_only { start >= byte_hi as u32 } else { end as usize > byte_hi })
+                    || (m.grain == TimeGrain::Week && crate::clock_window::splits_dutch_week(text, starts, ends, end))
                     || crate::holiday_window::dropped_by_weekend(&m, text, starts, ends, start, end)
                 {
                     return;

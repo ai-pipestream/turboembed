@@ -239,8 +239,10 @@ fn staged_hefs_require_the_recipe_calibration_digest_for_every_target() {
         ("all-minilm-l6-v2-npu-s256", "hailo8"),
         ("bge-small-en-v1.5-hailo", "hailo8"),
         ("bge-small-en-v1.5-hailo", "hailo8l"),
+        ("bge-small-en-v1.5-hailo", "hailo10h"),
         ("bge-base-en-v1.5-hailo", "hailo8"),
         ("bge-base-en-v1.5-hailo", "hailo8l"),
+        ("bge-base-en-v1.5-hailo", "hailo10h"),
         ("dslim-bert-base-ner-hailo", "hailo10h"),
     ] {
         let d = scratch(&format!("staged-{recipe_name}-{target}"));
@@ -254,7 +256,21 @@ fn staged_hefs_require_the_recipe_calibration_digest_for_every_target() {
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         fs::write(&file, HEF).unwrap();
         let path = file.with_extension("hef.report.json");
-        let calibration = r.local.iter().find(|l| l.to == artifact["produced_by"]["inputs"][0]).unwrap();
+        // A HEF with calibration texts of its own: the staged tiny recipe
+        // carries that file too, beside the recipe and in the bundle.
+        let input = artifact["produced_by"]["inputs"][0].as_str().unwrap();
+        if !r.local.iter().any(|l| l.to == input) {
+            let own = source.local.iter().find(|l| l.to == input).unwrap();
+            fs::copy(source.dir.join(&own.path), r.dir.join(&own.path)).unwrap();
+            fs::create_dir_all(bundle.join(input).parent().unwrap()).unwrap();
+            fs::copy(source.dir.join(&own.path), bundle.join(input)).unwrap();
+            r.local.push(turbo_bundle::recipe::Local {
+                path: own.path.clone(),
+                to: own.to.clone(),
+                sha256: own.sha256.clone(),
+            });
+        }
+        let calibration = r.local.iter().find(|l| l.to == input).unwrap();
         let digest = calibration.sha256.clone();
         let rows = fs::read_to_string(r.dir.join(&calibration.path)).unwrap().lines().count();
         let mut report = json!({
@@ -280,6 +296,10 @@ fn staged_hefs_require_the_recipe_calibration_digest_for_every_target() {
         assert!(path.is_file());
         let settings = report["settings"].as_array_mut().unwrap();
         settings.push(json!(format!("compiler_optimization={optimization}")));
+        if let Some(kinds) = artifact["produced_by"]["a16"].as_array() {
+            let kinds: Vec<&str> = kinds.iter().map(|k| k.as_str().unwrap()).collect();
+            settings.push(json!(format!("a16={}", kinds.join(","))));
+        }
         settings.push(json!(format!("calibration_sha256={}", "0".repeat(64))));
         write(&report);
         let e = seal::seal_staged(&mut r, &upstream, &bundle).unwrap_err();

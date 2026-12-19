@@ -82,19 +82,23 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
         &[word("the"), word("day"), word("after"), word("next")],
         weekdays::b_day_after_next,
     ),
-    rr("date_day_after_next_bare", DATE, &[word("day"), word("after"), word("next")], weekdays::b_day_after_next),
+    rr("date_day_after_next_bare", DATE, &[word("day"), word("after"), word("next")], |v, c| {
+        (!bare_day::day_is_picked(c)).then(|| weekdays::b_day_after_next(v, c))?
+    }),
     rr("date_the_next_day", DATE, &[word("the"), word("next"), word("day")], |_, c| day_rel(c, 1)),
     rr("date_next_business_day", DATE, &[node(RELW), node(UNIT)], b_next_business_day),
     rr("date_the_next_business_day", DATE, &[word("the"), node(RELW), node(UNIT)], b_next_business_day),
     rr("date_day_after_tomorrow", DATE, &[word("the"), word("day"), word("after"), word("tomorrow")], |_, c| {
         day_rel(c, 2)
     }),
-    rr("date_day_after_tomorrow_bare", DATE, &[word("day"), word("after"), word("tomorrow")], |_, c| day_rel(c, 2)),
+    rr("date_day_after_tomorrow_bare", DATE, &[word("day"), word("after"), word("tomorrow")], |_, c| {
+        (!bare_day::day_is_picked(c)).then(|| day_rel(c, 2))?
+    }),
     rr("date_day_before_yesterday", DATE, &[word("the"), word("day"), word("before"), word("yesterday")], |_, c| {
         day_rel(c, -2)
     }),
     rr("date_day_before_yesterday_bare", DATE, &[word("day"), word("before"), word("yesterday")], |_, c| {
-        day_rel(c, -2)
+        (!bare_day::day_is_picked(c)).then(|| day_rel(c, -2))?
     }),
     rr(
         "date_the_day_of_rel_month",
@@ -172,6 +176,7 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
         emit_date(c, DateSpec::Rel { grain: TimeGrain::Decade, n: term(&v[0]).0 as i16 })
     }),
     rr("period_the_unit", PERIOD, &[word("the"), node(UNIT)], b_period_the),
+    rr("period_the_unit_of_day", PERIOD, &[word("the"), node(UNIT), word("of"), node(DATE)], b_the_unit_of_day),
     rr("period_weekend", PERIOD, &[node(UNIT)], b_weekend),
     rr("period_after_next", PERIOD, &[word("the"), node(UNIT), word("after"), word("next")], b_period_after_next),
     rr("period_same", PERIOD, &[word("same"), node(UNIT)], b_undefined),
@@ -211,6 +216,7 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
         b_last_week,
     ),
     rr("period_week_of", PERIOD, &[word("the"), word("week"), word("of"), node(DATE)], b_week_of),
+    rr("period_week_of_hol", PERIOD, &[word("the"), word("week"), word("of"), node(HOL)], b_week_of),
     rr("period_week_beginning", PERIOD, &[word("the"), word("week"), word("beginning"), node(DATE)], b_week_of),
     rr(
         "period_week_starting",
@@ -369,5 +375,5 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("hol_fathers", HOL, &[word("father"), node(POSS), word("day")], |_, c| hol(c, lexicon::FATHERS)),
     rr("hol_year", HOL, &[node(HOL), opt_word(","), node(YEAR)], b_holiday_year),
     rr("hol_of_year", HOL, &[node(HOL), word("of"), node(PERIOD)], b_holiday_of_year),
-    rr("hol_near", HOL, &[node(RELW), node(HOL)], b_holiday_near),
+    rr("hol_near", HOL, &[node(RELW), node(HOL)], b_holiday_near_en),
 ];

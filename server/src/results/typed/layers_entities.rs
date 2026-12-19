@@ -9,6 +9,7 @@ use turbo_analysis::{Evidence, Groups, Ix, KeyId, Layer, ViewId};
 use turbo_analysis_layers::{AbbreviationForm, Abbreviations, Entities, Matches};
 use turbo_coref::{MentionKind, Mentions, Speakers};
 use turbo_entity_linker::LinkedEntities;
+use turbo_gliner::Decisions;
 use turbo_glossary_layers::GlossaryTerms;
 use turbo_keywords::Keywords;
 use turbo_relation::Relations;
@@ -334,7 +335,12 @@ fn project_entities(cx: &mut ProjectionCx<'_>, key: KeyId) -> TypedLayer {
                     // can delete or collapse its fragments just like the
                     // entity's own spans; nested votes obey the same contract.
                     let vote_spans = cx.project_fragments(ViewId::SOURCE, ev.spans_of(i).iter().copied());
-                    let raw = ev.raw_of(i).filter(|&v| v.is_finite() && (0.0..=1.0).contains(&v));
+                    // Direct GLiNER evidence links to Decisions and stores a raw logit.
+                    // Consensus can name the same producer but carry an actual score.
+                    let raw = ev.raw_of(i).filter(|&v| {
+                        (0.0..=1.0).contains(&v)
+                            && !ev.support_of(i).iter().any(|s| ev.layers[s.layer as usize].layer == Decisions::ID)
+                    });
                     let cal = ev.calibrated_of(i);
                     if probability.is_none() {
                         probability = cal.or(raw);

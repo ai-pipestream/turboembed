@@ -12,6 +12,9 @@ pub mod it;
 pub mod pt;
 
 mod unit_pack;
+mod whole_count;
+
+pub use unit_pack::{negation_word, scale_power};
 
 use std::sync::OnceLock;
 
@@ -108,7 +111,9 @@ pub fn half_starts_count(word: &str, rest: &str) -> bool {
 /// units: the `in` of `3 meters and a half in length` and of `3 km y
 /// medio in length` is no inch, the `all` of `and a half all told` no
 /// currency code, the `of` after an English half not the Spanish `ºF`,
-/// and the `o` of `3 km y medio o más` no degree sign.
+/// and the `o` of `3 km y medio o más` no degree sign. A Spanish half
+/// before a noun it heads is that noun's too, though the noun is no unit:
+/// `5 euros y medio ambiente`, `80 euros y media pensión`.
 pub fn half_opens_unit(link: &str, next: &str) -> bool {
     use crate::engine::{Grammar, fold};
     let next: String = next.chars().flat_map(char::to_lowercase).map(fold).collect();
@@ -126,7 +131,7 @@ pub fn half_opens_unit(link: &str, next: &str) -> bool {
     } else if link.eq_ignore_ascii_case("y") {
         // The Spanish pack lists the inch sign `in`. After a half it is
         // the English word of a mixed query: `3 km y medio in 3 days`.
-        next != "in" && packed(&es::unit::SPANISH_UNITS)
+        (next != "in" && packed(&es::unit::SPANISH_UNITS)) || es::unit::half_heads_noun(&next)
     } else {
         link.eq_ignore_ascii_case("en") && packed(&nl::DUTCH_UNITS)
     }
@@ -165,6 +170,11 @@ mod tests {
             ("y", "of", false),
             ("y", "liter", false),
             ("y", "dos", false),
+            ("y", "ambiente", true),
+            ("Y", "PENSIÓN", true),
+            ("y", "ambientes", false),
+            ("and", "ambiente", false),
+            ("en", "ambiente", false),
             ("en", "liter", true),
             ("en", "ons", true),
             ("en", "uur", true),

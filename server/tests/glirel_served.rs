@@ -255,6 +255,33 @@ async fn unsealed_glirel_package_serves_on_cpu_and_refuses_explicit_accelerator(
     server.stop().await;
 }
 
+/// `PRECISION_FASTEST` runs a sealed GLiREL package's DeBERTa-v2 encoder in
+/// F16 on CUDA and Level Zero alone, as it does a GLiNER package's. An unsealed
+/// package runs on the CPU encoder and refuses it before any device is chosen;
+/// a sealed one refuses it on the CPU, naming the package kind.
+#[tokio::test]
+async fn glirel_packages_refuse_fastest_off_cuda_and_levelzero_and_without_encoder_bundle() {
+    let server =
+        Server::start("127.0.0.1:0".parse().unwrap(), Vec::new(), MAX, Serve { admin: true, ..Serve::default() })
+            .await
+            .unwrap();
+    let mut client = AnalysisServiceClient::connect(format!("http://{}", server.local_addr())).await.unwrap();
+    for (name, pkg, says) in [
+        ("unsealed-fastest", fixture::package(), "precision PRECISION_FASTEST: GLiREL packages without encoder-bundle"),
+        (
+            "sealed-fastest-cpu",
+            fixture::package_with_core(),
+            "(cpu): precision PRECISION_FASTEST: GLiREL packages run at PRECISION_FASTEST on cuda and levelzero alone",
+        ),
+    ] {
+        let req = common::load_req(name, pkg.to_str().unwrap(), 1, turbo::TURBO_PRECISION_FASTEST);
+        let err = client.load_bundle(req).await.unwrap_err();
+        assert_eq!(common::refusal(&err), (Code::Unimplemented, TURBO_E_UNSUPPORTED_OPTION), "{err:?}");
+        assert!(err.message().contains(says), "{name}: {err:?}");
+    }
+    server.stop().await;
+}
+
 #[tokio::test]
 async fn glirel_package_cpu_and_cuda_parity_through_kserve() {
     let pkg = fixture::package_with_core();

@@ -113,7 +113,7 @@ jobs:
           TEST_SCRATCH=$(mktemp -d /tmp/turbo-tree-scratch.XXXXXX)
           scripts/test-in-scratch.sh cargo test --locked -p turbo-bench -p turbo-pins --test tree --no-fail-fast
           rmdir "$TEST_SCRATCH"
-      - name: Hailo session fixture with both supported SDK headers
+      - name: Hailo session fixture with each supported SDK's headers
         run: bash scripts/hailo-host-ci.sh
       - name: repository-wide limit and identifier checks
         run: cargo test --locked -p turbo-analysis --test known_limits --test legacy_layer_ids --test legacy_model_ids
@@ -123,7 +123,9 @@ jobs:
         run: |
           scripts/device-idle-test.sh
           scripts/device-suite-test.sh
+          scripts/device-real-suite-test.sh
           scripts/report-device-nightly-test.sh
+          scripts/check-device-nightly-freshness-test.sh
       - uses: astral-sh/setup-uv@v7
       - name: queued review guard (offline)
         run: uv run --no-project --isolated --managed-python --python 3.13 python -B -m unittest discover -s scripts -p test_queued_review.py
@@ -164,9 +166,10 @@ jobs:
       - name: clippy (server kserve-lite)
         run: cargo clippy -p turbo-kserve --no-default-features --features kserve-lite --all-targets
       # The arm64 machines (aarch64 Linux, Apple silicon) build without
-      # the x86_64 kernels. Checked only: the crates left out reach ring
-      # through ureq or rustls, whose build script needs an aarch64 C
-      # compiler the runner does not have. The server is checked without
+      # the x86_64 kernels. Checked only: the crates left out reach aws-lc-sys
+      # through ureq or rustls, or ring through turbo-eval's AEAD, and
+      # those build scripts need an aarch64 C compiler the runner does not
+      # have. The server is checked without
       # catalog-http, its one way to ureq, as the full build and as the
       # light one (docs/kserve-lite.md), and the zoo client without
       # tls or s3; the docling example's server client depends on the server
@@ -1016,6 +1019,11 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CHECK_RESULT: ${{ needs.check.result }}
         run: scripts/report-main-hourly.sh "$CHECK_RESULT"
+      - name: file, comment on or close overdue nightly device suite issues
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: scripts/check-device-nightly-freshness.sh
 
   # Windows, the host the Intel NPU machines run (#1011). The CPU backend
   # and the host-only NPU build: the CUDA, Metal, Level Zero and Hailo

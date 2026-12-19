@@ -10,7 +10,9 @@ Backend reference: [../cpu.md](../cpu.md).
 - Rust, through rustup (stable).
 - C and C++ compilers (`cc`, `c++`): the test of the C interface
   compiles the header as C11 and C++17 and builds a C program against
-  the library.
+  the library. The server's TLS (aws-lc-rs) compiles C as well; on
+  Windows x86_64 it assembles with NASM when that is installed and uses
+  its prebuilt objects when it is not.
 - Linux, macOS or Windows, any architecture Rust targets.
 
 ```

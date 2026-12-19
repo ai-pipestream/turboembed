@@ -34,6 +34,9 @@ impl Grammar for ItalianUnits {
     fn dims(&self) -> u16 {
         UNIT_DIMS
     }
+    fn unit_dims_from(&self) -> u16 {
+        NUMBER_DIMS
+    }
     fn numeral(&self) -> Dim {
         NUMERAL
     }
@@ -127,7 +130,7 @@ fn money_token(ctx: &Ctx<'_>, at: usize) -> bool {
     ITALIAN_UNITS.lexicon().lookup(ctx.word(at)).iter().any(|e| {
         e.dim == CODE
             || e.dim == RAW
-                && matches!(lexicon::WORDS[e.value as usize].unit, Unit::Currency(_))
+                && matches!(word::<lexicon::Words>(e.value).expect("a unit word entry").unit, Unit::Currency(_))
                 && e.flags & PREFIX != 0
     })
 }

@@ -31,6 +31,9 @@ impl Grammar for DutchUnits {
     fn dims(&self) -> u16 {
         UNIT_DIMS
     }
+    fn unit_dims_from(&self) -> u16 {
+        NUMBER_DIMS
+    }
     fn numeral(&self) -> Dim {
         NUMERAL
     }
@@ -112,7 +115,7 @@ fn money_token(ctx: &Ctx<'_>, at: usize) -> bool {
         e.dim == CODE
             || matches!(ctx.word(at), "$" | "€" | "£" | "元")
             || e.dim == RAW
-                && matches!(lexicon::WORDS[e.value as usize].unit, Unit::Currency(_))
+                && matches!(word::<lexicon::Words>(e.value).expect("a unit word entry").unit, Unit::Currency(_))
                 && e.flags & PREFIX != 0
     })
 }

@@ -17,10 +17,68 @@ use turbo_analysis_layers::{Entities, Sentences, Tokens};
 use turbo_gliner::{Candidate, Decode, ExtractionSchema, GlinerAnnotator, Model, decode, package::Manifest};
 
 /// The largest difference from the CPU path of a logit and of an encoder
-/// row the heads read: the F32 device bound, as tests/device.rs and the
-/// core's device tests hold it.
-const BOUND: f32 = 1e-4;
-const ROW_BOUND: f32 = 1e-4;
+/// row the heads read, and the lowest row cosine: F32 device bounds at
+/// MODEL/EXACT, F16 bounds at FASTEST.
+fn bounds(p: Precision) -> (f32, f32, f64) {
+    if p == Precision::Fastest { (4e-2, 2.5e-2, 0.99999) } else { (1e-4, 1e-4, 0.9999) }
+}
+
+/// Whether `logit` is within `margin` of the logit of the probability
+/// `threshold`: a candidate so near may decode on one side only.
+fn near_threshold(logit: f32, threshold: f32, margin: f32) -> bool {
+    (logit - (threshold / (1.0 - threshold)).ln()).abs() < margin
+}
+
+/// Whether the device's decoded entities `got` are the CPU's `want`, but
+/// for candidates within `margin` in logit of the threshold and, with
+/// `ties`, greedy-NMS ties: an entity decoded on one side only must
+/// overlap one decoded on the other side only whose CPU logit is within
+/// `margin` of its own. `cpu` is every CPU candidate, for the CPU logit of
+/// a device entity. Returns each tie, described.
+fn decoded_alike(
+    cpu: &[Candidate],
+    want: &[Candidate],
+    got: &[Candidate],
+    threshold: f32,
+    margin: f32,
+    ties: bool,
+) -> Result<Vec<String>, String> {
+    let id = |c: &Candidate| (c.start, c.end, c.label);
+    let cpu_logit = |c: &Candidate| cpu.iter().find(|x| id(x) == id(c)).map_or(c.logit, |x| x.logit);
+    let far = |v: &[Candidate]| -> Vec<Candidate> {
+        v.iter().filter(|c| !near_threshold(cpu_logit(c), threshold, margin)).cloned().collect()
+    };
+    let (w, g) = (far(want), far(got));
+    let only = |a: &[Candidate], b: &[Candidate]| -> Vec<Candidate> {
+        a.iter().filter(|c| !b.iter().any(|x| id(x) == id(c))).cloned().collect()
+    };
+    let (only_w, only_g) = (only(&w, &g), only(&g, &w));
+    if only_w.is_empty() && only_g.is_empty() {
+        return Ok(Vec::new());
+    }
+    if !ties {
+        return Err(format!("CPU only {only_w:?}, device only {only_g:?}"));
+    }
+    let mut tied = Vec::new();
+    for (side, mine, theirs) in [("CPU", &only_w, &only_g), ("device", &only_g, &only_w)] {
+        for c in mine.iter() {
+            let rival = theirs
+                .iter()
+                .find(|r| c.start < r.end && r.start < c.end && (cpu_logit(c) - cpu_logit(r)).abs() <= margin);
+            match rival {
+                Some(r) => tied.push(format!(
+                    "{side} {:?} (CPU logit {:.5}) against {:?} (CPU logit {:.5})",
+                    id(c),
+                    cpu_logit(c),
+                    id(r),
+                    cpu_logit(r)
+                )),
+                None => return Err(format!("{side} only {:?} has no NMS rival within {margin} in CPU logit", id(c))),
+            }
+        }
+    }
+    Ok(tied)
+}
 
 /// The backend a TURBO_TEST_REQUIRE_* variable requires, if any.
 fn required() -> Option<&'static str> {
@@ -91,7 +149,8 @@ fn options() -> EncoderOptions {
     let precision = match std::env::var("TURBO_TEST_PRECISION").as_deref() {
         Err(_) | Ok("model") => Precision::Model,
         Ok("exact") => Precision::Exact,
-        Ok(p) => panic!("TURBO_TEST_PRECISION={p}: model or exact"),
+        Ok("fastest") => Precision::Fastest,
+        Ok(p) => panic!("TURBO_TEST_PRECISION={p}: model, exact, or fastest"),
     };
     EncoderOptions { device, precision, ..EncoderOptions::default() }
 }
@@ -149,10 +208,12 @@ fn words(n: usize) -> Vec<&'static str> {
 #[test]
 #[ignore = "needs GLINER_PACKAGE and GLINER_ENCODER_BUNDLE; see docs/gliner.md"]
 fn the_real_checkpoint_on_the_backend_table_scores_as_its_package() {
+    let prec = options().precision;
+    let (bound, row_bound, min_cos) = bounds(prec);
     let (cpu, device) = models();
     let execution = device.execution().unwrap().clone();
     let sentence: Vec<&str> = SENTENCE.split(' ').collect();
-    let (mut worst, mut row_worst, mut lowest) = (0f32, 0f32, 1f64);
+    let (mut worst, mut prob_worst, mut row_worst, mut lowest) = (0f32, 0f32, 0f32, 1f64);
     for (text, labels) in [(sentence.clone(), 4), (sentence, 32), (words(128), 4), (words(384), 32)] {
         let s = schema(labels);
         let p = cpu.pack(&text, &s).unwrap();
@@ -172,22 +233,25 @@ fn the_real_checkpoint_on_the_backend_table_scores_as_its_package() {
         for (a, b) in want.iter().zip(&got) {
             assert_eq!((a.start, a.end, a.label), (b.start, b.end, b.label));
             worst = worst.max((a.logit - b.logit).abs());
+            prob_worst = prob_worst.max((a.score - b.score).abs());
         }
-        // Decoded entities alike, but for a candidate within the bound of
-        // the threshold on either side.
-        let near = |c: &Candidate| (c.score - s.threshold()).abs() < BOUND;
-        let keep = |v: Vec<Candidate>| -> Vec<(usize, usize, usize)> {
-            decode(v, &s).iter().filter(|c| !near(c)).map(|c| (c.start, c.end, c.label)).collect()
-        };
-        assert_eq!(keep(want), keep(got), "{} words, {labels} labels: decoded entities", text.len());
+        // Decoded entities alike, except candidates within `bound` in logit
+        // of the threshold and, at FASTEST, greedy-NMS ties within `bound`.
+        let (dec_w, dec_g) = (decode(want.clone(), &s), decode(got, &s));
+        let ties = prec == Precision::Fastest;
+        let tied = decoded_alike(&want, &dec_w, &dec_g, s.threshold(), bound, ties)
+            .unwrap_or_else(|e| panic!("{} words, {labels} labels: decoded entities: {e}", text.len()));
+        for t in tied {
+            println!("gliner_small-v2.1 NMS tie ({} words, {labels} labels): {t}", text.len());
+        }
     }
     println!(
         "gliner_small-v2.1 on {} {} ({}): marker and first-subword rows: largest difference {row_worst:e}, \
-         lowest cosine {lowest:.9}; largest logit difference {worst:e}",
+         lowest cosine {lowest:.9}; largest logit difference {worst:e}, largest probability difference {prob_worst:e}",
         execution.backend, execution.device, execution.precision
     );
-    assert!(row_worst < ROW_BOUND && lowest >= 0.9999, "rows: {row_worst:e}, cosine {lowest}");
-    assert!(worst < BOUND, "largest logit difference {worst:e}");
+    assert!(row_worst < row_bound && lowest >= min_cos, "rows: {row_worst:e}, cosine {lowest}");
+    assert!(worst < bound, "largest logit difference {worst:e}");
 }
 
 /// The real checkpoint's windows as the rows of one run (#2915): the
@@ -199,6 +263,7 @@ fn the_real_checkpoint_on_the_backend_table_scores_as_its_package() {
 #[ignore = "needs GLINER_PACKAGE with an encoder-bundle; see docs/gliner.md"]
 fn the_real_checkpoint_scores_a_run_of_windows_as_one_window_a_run() {
     let (package, o) = (env_path("GLINER_PACKAGE"), options());
+    let (bound, _, _) = bounds(o.precision);
     let open = |max_batch| Manifest::open_package_on(&package, &EncoderOptions { max_batch, ..o.clone() }).unwrap();
     let (alone, together) = (open(0), open(8));
     let execution = together.execution().expect("the backend table").clone();
@@ -235,9 +300,9 @@ fn the_real_checkpoint_scores_a_run_of_windows_as_one_window_a_run() {
         execution.precision,
         single.len()
     );
-    assert!(worst < BOUND, "largest logit difference {worst:e}");
+    assert!(worst < bound, "largest logit difference {worst:e}");
     for (w, (a, b)) in single.into_iter().zip(run).enumerate() {
-        let near = |c: &Candidate| (c.score - s.threshold()).abs() < BOUND;
+        let near = |c: &Candidate| near_threshold(c.logit, s.threshold(), bound);
         let keep = |v: Vec<Candidate>| -> Vec<(usize, usize, usize)> {
             decode(v, &s).iter().filter(|c| !near(c)).map(|c| (c.start, c.end, c.label)).collect()
         };
@@ -295,6 +360,7 @@ fn inputs(docs: &[(Document, Tokens)]) -> Vec<(&View, &Tokens, Option<&Sentences
 #[ignore = "needs GLINER_PACKAGE with an encoder-bundle; see docs/gliner.md"]
 fn the_real_checkpoint_annotates_short_documents_eight_a_run_as_one_a_run() {
     let (package, o) = (env_path("GLINER_PACKAGE"), options());
+    let (bound, _, _) = bounds(o.precision);
     let open =
         |max_batch| Arc::new(Manifest::open_package_on(&package, &EncoderOptions { max_batch, ..o.clone() }).unwrap());
     let (alone, together) = (open(0), open(8));
@@ -311,14 +377,13 @@ fn the_real_checkpoint_annotates_short_documents_eight_a_run_as_one_a_run() {
     let mut kept = Vec::with_capacity(want.len());
     for (d, (got, (want, want_logits))) in got.into_iter().zip(&want).enumerate() {
         let (got, got_logits) = got.unwrap();
-        // An entity whose score is within the bound of the threshold may
+        // An entity whose logit is within the bound of the threshold's may
         // be kept on one side only; every other is on both, its logit
         // within the bound.
-        let near = |score: f64| (score - f64::from(s.threshold())).abs() < f64::from(BOUND);
         let far = |e: &Entities, logits: &[f32]| -> Vec<(u32, u32, u16, f32)> {
             let (starts, ends) = e.spans.columns();
             (0..e.score.len())
-                .filter(|&i| !near(e.score[i]))
+                .filter(|&i| !near_threshold(logits[i], s.threshold(), bound))
                 .map(|i| (starts[i], ends[i], e.kind[i].0, logits[i]))
                 .collect()
         };
@@ -339,7 +404,7 @@ fn the_real_checkpoint_annotates_short_documents_eight_a_run_as_one_a_run() {
         execution.precision,
         docs.len()
     );
-    assert!(worst < BOUND, "largest logit difference {worst:e}");
+    assert!(worst < bound, "largest logit difference {worst:e}");
     assert!(kept.iter().filter(|&&n| n > 0).count() > docs.len() / 2, "entities in most documents: {kept:?}");
 }
 
@@ -436,4 +501,24 @@ fn real_checkpoint_timing() {
             println!("timing words={n} labels={labels} ids={ids} {backend} ({precision}) encoder: {}", stats(de));
         }
     }
+}
+
+/// A swap of an entity for an overlapping one within the margin is a tie,
+/// and an extra entity the swap lets through is not: the CPU keeps [0,3)
+/// over [0,1) and [1,3); the device, raising [0,1) by 0.02, keeps both
+/// shorter spans.
+#[test]
+fn an_nms_tie_excuses_the_swapped_entity_and_not_an_extra_one() {
+    let c = |start, end, logit: f32| Candidate { start, end, label: 0, logit, score: 1.0 / (1.0 + (-logit).exp()) };
+    let cpu = [c(0, 3, 4.0), c(0, 1, 3.99), c(1, 3, 2.0)];
+    let want = [c(0, 3, 4.0)];
+    assert_eq!(decoded_alike(&cpu, &want, &want, 0.5, 3e-2, true), Ok(Vec::new()));
+    let swapped = [c(0, 1, 4.01)];
+    assert_eq!(decoded_alike(&cpu, &want, &swapped, 0.5, 3e-2, true).map(|t| t.len()), Ok(2));
+    assert!(decoded_alike(&cpu, &want, &swapped, 0.5, 3e-2, false).is_err(), "no ties below FASTEST");
+    let e = decoded_alike(&cpu, &want, &[c(0, 1, 4.01), c(1, 3, 2.0)], 0.5, 3e-2, true).unwrap_err();
+    assert!(e.contains("device only (1, 3, 0)"), "{e}");
+    // A candidate within the margin of the threshold's logit (0) may differ.
+    let edge = [c(5, 6, 0.01)];
+    assert_eq!(decoded_alike(&[c(5, 6, 0.01)], &[], &edge, 0.5, 3e-2, false), Ok(Vec::new()));
 }
