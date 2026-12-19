@@ -66,7 +66,7 @@ enum Inner {
     #[cfg(feature = "cuda")]
     Cuda(super::cuda_gliner::GlinerHead),
     #[cfg(feature = "levelzero")]
-    LevelZero(crate::levelzero::heads::gliner::GlinerHead),
+    LevelZero(Box<crate::levelzero::heads::gliner::GlinerHead>),
 }
 
 /// Validated GLiNER head pipeline placed on a GPU [`Device`].
@@ -197,7 +197,7 @@ impl GlinerHead {
                 span,
             },
         )?;
-        Ok(Self { device, enc_hidden: e, hidden: d, inner: Inner::LevelZero(lz) })
+        Ok(Self { device, enc_hidden: e, hidden: d, inner: Inner::LevelZero(Box::new(lz)) })
     }
 
     #[cfg(feature = "cuda")]

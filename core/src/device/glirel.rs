@@ -31,7 +31,7 @@ enum Inner {
     #[cfg(feature = "cuda")]
     Cuda(super::cuda_glirel::GlirelHead),
     #[cfg(feature = "levelzero")]
-    LevelZero(crate::levelzero::heads::glirel::GlirelHead),
+    LevelZero(Box<crate::levelzero::heads::glirel::GlirelHead>),
 }
 
 /// Validated GLiREL head pipeline placed on a GPU [`Device`].
@@ -97,7 +97,7 @@ impl GlirelHead {
         let lz = crate::levelzero::heads::glirel::GlirelHead::new(
             ordinal, w, &lstm_w, &lstm_u, &lstm_b, &ent0, &ent1, &pair0, &pair1, &pair_fold,
         )?;
-        Ok(Self { device, enc_width: e, width: h, inner: Inner::LevelZero(lz) })
+        Ok(Self { device, enc_width: e, width: h, inner: Inner::LevelZero(Box::new(lz)) })
     }
 
     #[cfg(feature = "cuda")]

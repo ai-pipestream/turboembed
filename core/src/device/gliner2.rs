@@ -65,7 +65,7 @@ enum Inner {
     #[cfg(feature = "cuda")]
     Cuda(super::cuda_gliner2::Gliner2Head),
     #[cfg(feature = "levelzero")]
-    LevelZero(crate::levelzero::heads::gliner2::Gliner2Head),
+    LevelZero(Box<crate::levelzero::heads::gliner2::Gliner2Head>),
 }
 
 /// Validated GLiNER2 head pipeline placed on a GPU [`Device`].
@@ -190,7 +190,7 @@ impl Gliner2Head {
         let fold_w = transpose_f32(w.span_last.weight, d, w.span_first.out_dim);
         let lz =
             crate::levelzero::heads::gliner2::Gliner2Head::new(ordinal, max_pos, w, &pos_gi, &fs_w, &fe_w, &fold_w)?;
-        Ok(Self { device, width: d, max_width: w.max_width, max_pos, inner: Inner::LevelZero(lz) })
+        Ok(Self { device, width: d, max_width: w.max_width, max_pos, inner: Inner::LevelZero(Box::new(lz)) })
     }
 
     #[cfg(feature = "cuda")]

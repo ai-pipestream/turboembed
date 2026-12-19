@@ -754,6 +754,11 @@ jobs:
         run: |
           cargo clippy --locked -p turbo --features levelzero --all-targets -- -D warnings
           cargo test --locked -p turbo --features levelzero --lib levelzero::
+      - name: clippy (cuda, levelzero)
+        env:
+          TURBO_CUDA_ROOT: /usr/local/cuda-${{ env.CUDA_VERSION }}
+          TURBO_CLANG: clang-20
+        run: cargo clippy --locked -p turbo --features cuda,levelzero --all-targets -- -D warnings
 
   # An eval lane: only the hourly run on main (and a start by hand) runs it.
   # Pull requests and the merge queue never wait for a hosted macOS runner,
