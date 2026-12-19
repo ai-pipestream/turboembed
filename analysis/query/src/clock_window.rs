@@ -586,3 +586,15 @@ pub(crate) fn meridiem_ends_at(text: &str, at: usize) -> bool {
     let Some(head) = text.get(..at).and_then(|h| h.strip_suffix(['m', 'M'])) else { return false };
     head.trim_end_matches(['.', ' ']).ends_with(['a', 'A', 'p', 'P'])
 }
+
+/// Whether a list conjunction and optional article reach a following four-digit year.
+pub(crate) fn year_list_tail(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
+    let token = |i| token_at(text, starts, ends, i);
+    let year = |i| i < starts.len() && token(i).len() == 4 && token(i).bytes().all(|b| b.is_ascii_digit());
+    let article = |i| matches!(token(i), "el" | "la" | "año");
+    (year(k) && k > 0 && article(k - 1))
+        || (article(k)
+            && year(k + 1)
+            && (k > 0 && matches!(token(k - 1), "y" | "e" | "o" | "ni")
+                || k >= 3 && token(k - 1) == "o" && token(k - 2) == "/" && token(k - 3) == "y"))
+}

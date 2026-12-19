@@ -365,20 +365,11 @@ impl Annotator for QueryTimeAnnotator {
             let is_conj = |k: usize| word(k, "y") || word(k, "o");
             let joined_signed_bound =
                 |k: usize| (is_conj(k) && signed_article(k + 1)) || (k > 0 && is_conj(k - 1) && signed_article(k));
-            let year = |k: usize| k < n && token(k).len() == 4 && token(k).bytes().all(|b| b.is_ascii_digit());
-            let year_list_year = |k: usize| year(k) && k > 0 && matches!(token(k - 1), "el" | "la" | "año");
-            let year_list_article = |k: usize| {
-                matches!(token(k), "el" | "la" | "año")
-                    && year(k + 1)
-                    && (k > 0 && matches!(token(k - 1), "y" | "e" | "o" | "ni")
-                        || k >= 3 && token(k - 1) == "o" && token(k - 2) == "/" && token(k - 3) == "y")
-            };
             while hi < n
                 && (hi - i <= 4
                     || after_signed_article(hi)
                     || joined_signed_bound(hi)
-                    || year_list_year(hi)
-                    || year_list_article(hi))
+                    || crate::clock_window::year_list_tail(text, starts, ends, hi))
                 && in_time_context(hi)
             {
                 hi += 1;
