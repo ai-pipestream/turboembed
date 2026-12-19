@@ -119,15 +119,27 @@ fn clock_cue_before(src: &str, span: Span) -> bool {
 /// 5a a 7a`, `5a hasta 7p`): the first end of a clock range keeps its
 /// clock as the second, after its cue, does.
 fn clock_range_follows(src: &str, span: Span) -> bool {
+    // Punctuation between the first clock and its connector (`5a, a 7a`),
+    // or a closing quote after the second clock (`de 5a a 7a»`), does
+    // not end the range.
+    let punct =
+        |c: char| matches!(c, '.' | ',' | ';' | ':' | '!' | '?' | ')' | ']' | '}' | '"' | '\'' | '»' | '”' | '’');
     let mut words = src[span.end as usize..].split([' ', '\t']).filter(|w| !w.is_empty());
     let clock = |w: &str| {
-        let bytes = w.as_bytes();
-        bytes.len() >= 2
+        let bytes = w.trim_end_matches(punct).as_bytes();
+        // A meridiem clock in the grammar is one or two hour digits up
+        // to 12 (`Clock::new` caps an Am or Pm hour at 12), so `0`,
+        // `00` and `12` stand and `13` and beyond hold no clock.
+        (2..=3).contains(&bytes.len())
             && matches!(bytes[bytes.len() - 1], b'a' | b'A' | b'p' | b'P')
             && bytes[..bytes.len() - 1].iter().all(|b| b.is_ascii_digit())
+            && bytes[..bytes.len() - 1].iter().fold(0u8, |h, b| h * 10 + (b - b'0')) <= 12
     };
-    words.next().is_some_and(|w| w.eq_ignore_ascii_case("a") || w.eq_ignore_ascii_case("hasta"))
-        && words.next().is_some_and(clock)
+    // Only a comma can sit before the connector. Sentence punctuation
+    // and closing quotes or brackets end the first ordinal's phrase.
+    words.by_ref().find(|w| *w != ",").is_some_and(|w| {
+        (w.eq_ignore_ascii_case("a") || w.eq_ignore_ascii_case("hasta")) && words.next().is_some_and(clock)
+    })
 }
 
 /// Whether an ordinal mention covers exactly `span`: in a Spanish query
@@ -366,7 +378,8 @@ fn negate_one_sided_bounds(doc: &Document, filters: &mut [QueryFilter]) {
             continue;
         };
         if let Some(op) = negatable(t) {
-            let (span, _, negated) = negate_temporal(src, &toks, filter.span, op, t.clone());
+            let dutch = filter.evidence.instance.as_deref() == Some(NL_TIMES);
+            let (span, _, negated) = negate_temporal(src, &toks, filter.span, op, t.clone(), dutch);
             if span != filter.span && span.start >= prev_end {
                 filter.span = span;
                 filter.surface = src[span.range()].to_owned();

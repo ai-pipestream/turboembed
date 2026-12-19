@@ -453,6 +453,7 @@ pub(super) static RULES: &[Rule] = &[
     rr("period_year", PERIOD, &[node(YEAR)], en::b_period_year),
     rr("period_year_spelled", PERIOD, &[node(YEAR)], en::b_period_year_spelled),
     rr("period_year_word", PERIOD, &[word("jaar"), node(YEAR)], en::b_year_word),
+    rr("period_year_word_jr", PERIOD, &[word("jr"), node(YEAR)], en::b_year_word),
     rr("period_eq_year", PERIOD, &[word("="), node(YEAR)], en::b_year_word),
     rr("period_rel", PERIOD, &[node(RELW), node(UNIT)], b_period_rel),
     rr("period_the_unit", PERIOD, &[word("de"), node(UNIT)], en::b_period_the),

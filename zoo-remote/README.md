@@ -87,7 +87,7 @@ manifest against its entry, on the server and in the library.
 - `s3` (default): `s3://`, through turbo-zoo's `http` feature. Without
   it an `s3://` source is refused.
 
-Both reach `ring`, so the arm64 check in CI builds the crate with
+Both reach `aws-lc-rs`, so the arm64 check in CI builds the crate with
 neither.
 
 ## RustFS integration

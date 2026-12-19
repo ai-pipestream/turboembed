@@ -74,6 +74,7 @@ pub fn request(text: &str, profile: &str, steps: &[&str]) -> AnalyzePipelineRequ
         typed_result: None,
         chunk_budget: None,
         query: None,
+        pipestream_document: Vec::new(),
     }
 }
 

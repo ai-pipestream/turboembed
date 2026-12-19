@@ -23,8 +23,8 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal
 # What the tests use of the bridge's own dependencies: gRPC status codes
 # and a direct client, a TLS client, and stream helpers.
 futures-util = { version = "0.3", default-features = false }
-tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
-tonic = { version = "0.14", default-features = false, features = ["transport", "codegen", "channel", "tls-ring"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
+tonic = { version = "0.14", default-features = false, features = ["transport", "codegen", "channel", "tls-aws-lc"] }
 # The tests start the real server in-process and build its messages.
 turbo-kserve = { path = "../server" }
 prost = "0.14"
@@ -38,4 +38,4 @@ turbo-pins = { path = "../analysis/pins" }
 # The digest a dictionary upload's header carries; in-house.
 turbo-sha256 = { path = "../analysis/sha256" }
 # Makes the TLS test CA, certificate and key; already linked through rustls.
-ring = "0.17"
+aws-lc-rs = "1"

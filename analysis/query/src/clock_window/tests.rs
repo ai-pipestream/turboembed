@@ -70,3 +70,12 @@ fn a_cue_after_a_length_with_a_half_does_not_cut_the_window() {
         assert_eq!(windows, want, "{text}");
     }
 }
+
+#[test]
+fn a_counted_between_before_a_day_part_starts_at_the_upper_amount() {
+    let text = "between 3 and 5 hours from tomorrow morning";
+    let (starts, ends) = spans(text);
+    let triggers = [false; 8];
+    let windows = super::split_before_cues(text, &starts, &ends, vec![(0, 7, 3, 7)], &triggers, false);
+    assert_eq!(windows, [(0, 3, 0, 1), (3, 8, 3, 4)]);
+}

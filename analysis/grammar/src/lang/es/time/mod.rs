@@ -575,8 +575,17 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         "clock_bare_h" if ctx.start >= 2 && ctx.word(ctx.start - 2) == "a" && after_article(ctx) => {
             clock::keep_hour_word(node, ctx)
         }
-        // `el año`, `la semana`: the reference's own.
+        // Unit and weekend guards read only within one phrase.
         "period_the_unit" => matches!(before, Some("el" | "la" | "del")) && after != Some("hasta"),
+        "period_el_weekend" | "period_weekend" => {
+            after.is_none_or(|a| !matches!(a, "de" | "del") || !ctx.joins_previous(ctx.end))
+        }
+        "moded_despues" => {
+            let w = |back| ctx.start.checked_sub(back).map(|i| ctx.word(i));
+            let unit = w(1).is_some_and(|u| SPANISH_TIMES.lexicon().lookup(u).iter().any(|e| e.dim == UNIT));
+            let joined = ctx.start >= 3 && (ctx.start - 2..=ctx.start).all(|i| ctx.joins_previous(i));
+            !(joined && w(3) == Some("hasta") && matches!(w(2), Some("el" | "la")) && unit)
+        }
         // A trailing relation stays on one line and ends the clause.
         // `y después de` and `o posterior a` open the next mention.
         "moded_y_mas_tarde" | "moded_o_mas_tarde" | "moded_y_despues" | "moded_o_despues" | "moded_o_posterior" => {
