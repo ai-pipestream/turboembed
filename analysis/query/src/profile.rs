@@ -6,7 +6,7 @@
 use std::sync::{Arc, OnceLock};
 
 use turbo_analysis::{Analyzer, Annotator, Bound, Document, Error, Refs, Span, Spans, View};
-use turbo_analysis_layers::{Date, DateTime, Entities, NumberNotation, Times, Tokens};
+use turbo_analysis_layers::{Date, DateTime, DocumentDate, Entities, NumberNotation, Times, Tokens};
 use turbo_chunker::terms::{IndexedTerms, TermForm, Vocabulary};
 use turbo_geo::{BundledGazetteer, Gazetteer};
 use turbo_glossary::{Case, Glossary, GlossaryAnnotator, GlossaryMatcher, TextMatcher};
@@ -264,10 +264,10 @@ impl QueryProfileBuilder {
         if matches!(self.default_language.as_str(), "nl" | "nld") {
             // A day range takes in its last named day, as `QueryTimeAnnotator`
             // sets for English and Spanish.
-            let mut dutch = TimeAnnotator::dutch_for_queries().with_inclusive_end_day();
-            if let Some(reference) = self.reference_datetime {
-                dutch = dutch.with_reference(reference);
-            }
+            let dutch = DutchQueryTime {
+                inner: TimeAnnotator::dutch_for_queries().with_inclusive_end_day(),
+                reference: self.reference_datetime,
+            };
             qb = qb.step_skip_when(Bound::new(dutch).write(0, NL_TIMES), None);
         }
 
@@ -526,5 +526,35 @@ impl QueryAnalysisProfile {
         let Some(indexed) = doc.get::<IndexedTerms>() else { return Ok(Vec::new()) };
         let terms = indexed.term.iter().filter_map(|slot| slot.map(|ix| vocab.get(ix).to_owned())).collect();
         Ok(terms)
+    }
+}
+
+/// Dutch runs on the entire query, without the English and Spanish
+/// trigger windows. Apply the same counted-range rule to its mentions.
+struct DutchQueryTime {
+    inner: TimeAnnotator,
+    reference: Option<DateTime>,
+}
+
+impl Annotator for DutchQueryTime {
+    const ID: &'static str = "turbo-query:dutch-times";
+    const VERSION: &'static str = env!("TURBO_QUERY_TIME_DIGEST");
+    type Reads = (View, Tokens, Option<DocumentDate>);
+    type Writes = (Times,);
+
+    fn annotate(&self, (view, tokens, date): Refs<'_, Self>) -> Result<(Times,), Error> {
+        let reference = date.and_then(|d| d.date).map(DateTime::midnight).or(self.reference);
+        let end = u32::try_from(view.text().len()).map_err(|_| Error::Annotator {
+            annotator: Self::ID,
+            detail: format!("a text of {} bytes is past the u32 offset range", view.text().len()),
+        })?;
+        let times = crate::extract::find_counted_ranges(view.text(), tokens, Span::new(0, end), |s| {
+            self.inner.find(s, view.id(), reference)
+        });
+        Ok((times,))
+    }
+
+    fn config_hash(&self) -> u64 {
+        self.inner.config_hash() ^ self.reference.map_or(i64::MIN, DateTime::local_seconds) as u64
     }
 }

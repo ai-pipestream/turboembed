@@ -1081,6 +1081,21 @@ where they choose a reading:
   `t/m` or a dash. Opened by `van` or `tussen`, counts in `uur` before a
   moved bound are the clock range (`tussen 15 en 17 uur na maandag` is
   15:00 to 17:00 and the bound), not a move.
+- A counted move by a length with no exact span names no window, and a
+  query refuses the whole phrase: `1.5 to 3 months from today`, `between
+  1.5 and 3 years before today`, `1.5 to 3 working days from today`,
+  `0.001 to 3 days from today`, `de 1,5 a 3 meses después de hoy`,
+  `hace de 1,5 a 3 meses` and `1,5 tot 3 maanden geleden` stay free
+  text, with no filter on the upper count alone. Such a length is a
+  fraction of a month, a year, a weekend or a working day, or days that
+  come to no whole second. A count with a zero fraction is whole
+  (`1.0 to 3 months from today` is a window), and a fraction of a day or
+  a week with an exact length keeps its window (`1.5 to 3 weeks from
+  today` is 2026-07-24 12:00 to the end of 2026-08-04).
+  A separate range keeps both bounds. In `1.5 to 3 months from today
+  until next year` and `1,5 tot 3 maanden vanaf nu tot en met vrijdag`,
+  only the counted length stays free text. The range starts on the
+  reference day.
 - A counted move in hours, minutes or seconds follows the rule for one
   such move: from a day it counts from that day's 00:00, from today
   from now, from a clock from the clock, and `ago` / `hace` from now.

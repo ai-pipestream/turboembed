@@ -37,13 +37,23 @@ use super::written_amounts::{Amount, amount_before, halved_amount, is_vulgar, jo
 /// business days`, `1,5 días hábiles`.
 const MAX_PART_WORDS: usize = 3;
 
-fn is_relation(lower: &str) -> bool {
-    matches!(lower, "after" | "before" | "from" | "ago" | "antes" | "na" | "voor" | "vanaf") || is_despues(lower)
+/// The word that moves a day by a length: `after today`, `después de
+/// hoy`, `na vandaag`, `3 months ago`, `3 maanden geleden`.
+pub(super) fn is_relation(lower: &str) -> bool {
+    is_ago(lower)
+        || matches!(lower, "after" | "before" | "from" | "antes" | "na" | "voor" | "vanaf")
+        || is_despues(lower)
+}
+
+/// The relation that moves today back and takes no day after it: `3
+/// months ago`, `3 maanden geleden`.
+pub(super) fn is_ago(lower: &str) -> bool {
+    matches!(lower, "ago" | "geleden")
 }
 
 /// A word between a relation and its day: `después de hoy`, `after the
 /// 2026-07-01`, `después de la navidad`.
-fn is_relation_link(lower: &str) -> bool {
+pub(super) fn is_relation_link(lower: &str) -> bool {
     matches!(lower, "de" | "del" | "the" | "el" | "la" | "het")
 }
 
@@ -75,7 +85,7 @@ fn outer_relation(src: &str, toks: &[Span], inner: usize) -> Option<usize> {
 /// Whether `gap` holds only whitespace, commas and dashes, so no sentence
 /// ends in it. One line break is part of a phrase, as in a grammar
 /// mention; `phrase_before` and `joins_parts` refuse a paragraph break.
-fn joins_phrase(gap: &str) -> bool {
+pub(super) fn joins_phrase(gap: &str) -> bool {
     gap.chars().all(|c| c.is_whitespace() || c == ',' || turbo_unicode::props::dash(c))
 }
 
@@ -172,6 +182,18 @@ fn is_comparison(cue: &str, link: &str) -> bool {
     )
 }
 
+/// A written amount: `3`, `1.5`, `0,001`.
+pub(super) fn is_amount(word: &str) -> bool {
+    word.bytes().any(|b| b.is_ascii_digit()) && word.bytes().all(|b| b.is_ascii_digit() || b == b'.' || b == b',')
+}
+
+/// Whether the text holds a written fraction, a digit, a decimal mark
+/// and a digit: `1.5`, `0,001`. A whole length moves a day exactly, so
+/// only a fraction can be refused.
+pub(super) fn has_fraction(text: &str) -> bool {
+    text.as_bytes().windows(3).any(|w| w[0].is_ascii_digit() && matches!(w[1], b'.' | b',') && w[2].is_ascii_digit())
+}
+
 /// Whether the grammar has a rule for the comparison `cue link` moving a
 /// day by `relation`. `less than 3 days before christmas` has none, so it
 /// is not refused here.
@@ -214,7 +236,7 @@ fn may_follow_relation(src: &str, filter: &QueryFilter) -> bool {
 
 /// A whole day can be moved again, including a day described by a
 /// relative phrase such as `2 days ago` or `the day after tomorrow`.
-fn is_plain_day(t: &TemporalFilter) -> bool {
+pub(super) fn is_plain_day(t: &TemporalFilter) -> bool {
     t.grain == TimeGrain::Day
         && t.modifier.portion == Portion::Whole
         && matches!(t.kind, TimeKind::Date | TimeKind::DateRange)
@@ -271,7 +293,8 @@ fn phrase_before(src: &str, toks: &[Span], start: u32, present: bool) -> Option<
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(&src[toks[k].range()], f);
     let at = toks.partition_point(|t| t.end <= start);
     // The relation is in the filter (`after today`, `ago`) or just before
-    // it. `ago` takes no day after it: `1.5 months ago today`.
+    // it. `ago` and `geleden` take no day after them: `1.5 months ago
+    // today`.
     let mut relation =
         if toks.get(at).is_some_and(|t| t.start == start) && is(at, is_relation) { at } else { at.checked_sub(1)? };
     for _ in 0..2 {
@@ -285,7 +308,7 @@ fn phrase_before(src: &str, toks: &[Span], start: u32, present: bool) -> Option<
     if !joins_phrase(&src[toks[relation.checked_sub(1)?].end as usize..toks[relation].start as usize]) {
         return None;
     }
-    let ago_before = relation < at && is(relation, |w| w == "ago");
+    let ago_before = relation < at && is(relation, is_ago);
     if ago_before || !is(relation, is_relation) {
         return None;
     }
