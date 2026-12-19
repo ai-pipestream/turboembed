@@ -123,6 +123,7 @@ jobs:
         run: |
           scripts/device-idle-test.sh
           scripts/device-suite-test.sh
+          scripts/device-real-suite-test.sh
           scripts/report-device-nightly-test.sh
       - uses: astral-sh/setup-uv@v7
       - name: queued review guard (offline)
