@@ -1,6 +1,8 @@
 //! The negative log likelihood of the indexed events, with the L2 penalty.
 
+use crate::error::Result;
 use crate::index::DataIndex;
+use crate::threads::run_all;
 
 use super::{QnParams, inner_product, log_sum_of_exps};
 
@@ -8,7 +10,7 @@ use super::{QnParams, inner_product, log_sum_of_exps};
 /// `x[outcome * features + feature]`, with the L2 penalty applied on top.
 ///
 /// With `Threads` above one the work is split across that many threads
-/// (at most one per event), in a way that keeps every sum in the
+/// (at most one per processor and per event), in a way that keeps every sum in the
 /// order the single threaded loops add it, so the value and the gradient
 /// are the same, bit for bit, for every thread count:
 ///
@@ -36,7 +38,7 @@ impl<'i> NegLogLikelihood<'i> {
     pub(super) fn new(index: &'i DataIndex, params: &QnParams) -> NegLogLikelihood<'i> {
         let num_outcomes = index.outcome_labels().len();
         let num_features = index.pred_labels().len();
-        let threads = (params.threads.max(1) as usize).min(index.num_unique_events().max(1));
+        let threads = crate::threads::bounded(params.threads.max(1) as usize, index.num_unique_events());
         NegLogLikelihood {
             index,
             num_outcomes,
@@ -80,31 +82,28 @@ impl<'i> NegLogLikelihood<'i> {
 
     /// Runs `work(first_event, out)` on contiguous ranges of `out`, one
     /// entry per event, one range per thread.
-    fn per_event(&self, out: &mut [f64], work: impl Fn(usize, &mut [f64]) + Sync) {
+    fn per_event(&self, out: &mut [f64], work: impl Fn(usize, &mut [f64]) + Sync) -> Result<()> {
         let size = out.len().div_ceil(self.threads);
-        std::thread::scope(|s| {
-            for (t, part) in out.chunks_mut(size).enumerate() {
-                let work = &work;
-                s.spawn(move || work(t * size, part));
-            }
-        });
+        let work = &work;
+        run_all(out.chunks_mut(size).enumerate().map(|(t, part)| move || work(t * size, part)))
     }
 
     /// The events' log sums of exponentials under `x`, one per event.
-    fn log_sums(&self, x: &[f64], lse: &mut [f64]) {
+    fn log_sums(&self, x: &[f64], lse: &mut [f64]) -> Result<()> {
         self.per_event(lse, |first, part| {
             let mut sums = vec![0.0; self.num_outcomes];
             for (i, out) in part.iter_mut().enumerate() {
                 self.sums(first + i, x, &mut sums);
                 *out = log_sum_of_exps(&sums);
             }
-        });
+        })
     }
 
     /// The negative log likelihood plus the L2 term. With several threads
     /// the scratch keeps each event's log sum of exponentials for the
-    /// `gradient_at` call that follows at the same point.
-    pub(super) fn value_at(&self, x: &[f64], scratch: &mut [f64]) -> f64 {
+    /// `gradient_at` call that follows at the same point. The error is a
+    /// worker thread the OS could not start.
+    pub(super) fn value_at(&self, x: &[f64], scratch: &mut [f64]) -> Result<f64> {
         let mut value = 0.0;
         if self.threads == 1 {
             for ei in 0..self.index.num_unique_events() {
@@ -115,7 +114,7 @@ impl<'i> NegLogLikelihood<'i> {
             }
         } else {
             let (lse, terms) = scratch.split_at_mut(self.index.num_unique_events());
-            self.log_sums(x, lse);
+            self.log_sums(x, lse)?;
             let lse = &*lse;
             self.per_event(terms, |first, part| {
                 for (i, term) in part.iter_mut().enumerate() {
@@ -123,7 +122,7 @@ impl<'i> NegLogLikelihood<'i> {
                     let outcome = self.index.outcome(ei) as usize;
                     *term = (self.sum(ei, outcome, x) - lse[ei]) * f64::from(self.index.seen(ei));
                 }
-            });
+            })?;
             for &term in terms.iter() {
                 value -= term;
             }
@@ -131,14 +130,14 @@ impl<'i> NegLogLikelihood<'i> {
         if self.l2_cost > 0.0 {
             value += self.l2_cost * inner_product(x, x);
         }
-        value
+        Ok(value)
     }
 
     /// The gradient at `x` into `gradient`. It must follow a `value_at`
     /// call at the same `x` with the same scratch, as the minimizer
     /// always calls them: with several threads it reads the log sums
     /// that call left there.
-    pub(super) fn gradient_at(&self, x: &[f64], scratch: &mut [f64], gradient: &mut [f64]) {
+    pub(super) fn gradient_at(&self, x: &[f64], scratch: &mut [f64], gradient: &mut [f64]) -> Result<()> {
         if self.threads == 1 {
             gradient.fill(0.0);
             self.gradient_of_events(x, scratch, gradient);
@@ -147,20 +146,17 @@ impl<'i> NegLogLikelihood<'i> {
                     *g += 2.0 * self.l2_cost * xi;
                 }
             }
-            return;
+            return Ok(());
         }
         let lse = &scratch[..self.index.num_unique_events()];
         let threads = self.threads.min(self.num_outcomes).max(1);
         let rows = self.num_outcomes.div_ceil(threads).max(1);
         let row_len = self.num_features;
         if row_len == 0 {
-            return;
+            return Ok(());
         }
-        std::thread::scope(|s| {
-            for (t, part) in gradient.chunks_mut(rows * row_len).enumerate() {
-                s.spawn(move || self.gradient_of_outcomes(x, lse, t * rows, part));
-            }
-        });
+        let parts = gradient.chunks_mut(rows * row_len).enumerate();
+        run_all(parts.map(|(t, part)| move || self.gradient_of_outcomes(x, lse, t * rows, part)))
     }
 
     /// One thread's gradient over every event in order: the sums, the

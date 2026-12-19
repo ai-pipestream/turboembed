@@ -143,14 +143,14 @@ impl<'f> Minimizer<'f> {
         }
     }
 
-    fn value_at(&mut self, x: &[f64]) -> f64 {
+    fn value_at(&mut self, x: &[f64]) -> Result<f64> {
         self.function.value_at(x, &mut self.scratch)
     }
 
     /// The gradient at `x` into `out`; `x` is the point of the last
     /// `value_at` call.
-    fn gradient_at(&mut self, x: &[f64], out: &mut [f64]) {
-        self.function.gradient_at(x, &mut self.scratch, out);
+    fn gradient_at(&mut self, x: &[f64], out: &mut [f64]) -> Result<()> {
+        self.function.gradient_at(x, &mut self.scratch, out)
     }
 
     /// `computePseudoGrad`: the pseudo gradient of the L1 penalized
@@ -175,8 +175,8 @@ impl<'f> Minimizer<'f> {
         // the search's own buffers.
         let origin = std::mem::take(&mut self.search.next_point);
         let mut grad = std::mem::take(&mut self.search.grad_at_next);
-        let mut value = self.value_at(&origin);
-        self.gradient_at(&origin, &mut grad);
+        let mut value = self.value_at(&origin)?;
+        self.gradient_at(&origin, &mut grad)?;
         if l1 {
             value += self.params.l1_cost * l1_norm(&origin);
             let mut pseudo = std::mem::take(&mut self.search.pseudo_grad);
@@ -247,7 +247,7 @@ impl<'f> Minimizer<'f> {
             for ((n, &x), &d) in next.iter_mut().zip(&self.search.next_point).zip(&self.direction) {
                 *n = x + d * step;
             }
-            let value = self.value_at(&next);
+            let value = self.value_at(&next)?;
             count += 1;
             if value <= self.search.value_at_next + cached * step {
                 value_at_next = value;
@@ -259,7 +259,7 @@ impl<'f> Minimizer<'f> {
             step *= SHRINK;
         }
         let mut grad = std::mem::take(&mut self.search.grad_at_curr);
-        self.gradient_at(&next, &mut grad);
+        self.gradient_at(&next, &mut grad)?;
         self.set_all(step, value_at_next, grad, next, count);
         Ok(())
     }
@@ -286,7 +286,7 @@ impl<'f> Minimizer<'f> {
                     *n = 0.0;
                 }
             }
-            let value = self.value_at(&next) + self.params.l1_cost * l1_norm(&next);
+            let value = self.value_at(&next)? + self.params.l1_cost * l1_norm(&next);
             count += 1;
             let mut dir_gradient = 0.0;
             for ((&n, &x), &pg) in next.iter().zip(&self.search.next_point).zip(&self.search.pseudo_grad) {
@@ -302,7 +302,7 @@ impl<'f> Minimizer<'f> {
             step *= SHRINK;
         }
         let mut grad = std::mem::take(&mut self.search.grad_at_curr);
-        self.gradient_at(&next, &mut grad);
+        self.gradient_at(&next, &mut grad)?;
         self.set_all(step, value_at_next, grad, next, count);
         Ok(())
     }
