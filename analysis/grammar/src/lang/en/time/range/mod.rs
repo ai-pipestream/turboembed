@@ -46,7 +46,7 @@ pub(in crate::lang) use modifiers::{
     b_mid, b_n_next, b_next_dur, b_next_n, b_next_unit, b_since, b_since_after, b_start, b_until, b_until_period,
     b_within, b_within_clock_working_days, b_within_unit_dur, direction, next, signed_bound, this_period,
 };
-use modifiers::{b_later_than, b_no_later_than};
+use modifiers::{b_later_than, b_no_later_than, moved_point};
 
 mod moved_day;
 pub(in crate::lang) use moved_day::{

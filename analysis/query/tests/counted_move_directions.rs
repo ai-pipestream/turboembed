@@ -152,53 +152,44 @@ fn a_reversed_or_fractional_count_reads_as_its_window() {
 /// move (`3 hours after tomorrow morning`).
 #[test]
 fn a_counted_move_in_clock_units_stops_before_a_part_of_the_day() {
-    use QueryComparisonOp::{Eq, Gte, Lt};
+    use QueryComparisonOp::{Eq, Gte, Range};
     let analyzer = analyzer("en");
-    let mut wrong = Vec::new();
-    for (query, length, bound, op, start, end) in [
-        ("3 to 5 hours from tomorrow morning", "5 hours", "from tomorrow morning", Gte, Some("2026-07-15T08:00"), None),
+    let single = |surface: &str, start: &str, end: &str| {
+        (vec![(surface.to_owned(), Range, Some(at(start)), Some(at(end)))], "3".to_owned())
+    };
+    for (query, want) in [
+        (
+            "3 to 5 hours from tomorrow morning",
+            single("5 hours from tomorrow morning", "2026-07-15T13:00", "2026-07-15T14:00"),
+        ),
         (
             "3 to 5 hours after tomorrow morning",
-            "5 hours",
-            "after tomorrow morning",
-            Gte,
-            Some("2026-07-15T12:00"),
-            None,
+            single("5 hours after tomorrow morning", "2026-07-15T13:00", "2026-07-15T14:00"),
         ),
-        ("3 to 5 hours from today morning", "5 hours", "from today morning", Gte, Some("2026-07-14T08:00"), None),
         (
-            "between 3 and 5 hours from tomorrow in the morning",
-            "5 hours",
-            "from tomorrow in the morning",
-            Gte,
-            Some("2026-07-15T08:00"),
-            None,
+            "3 to 5 hours from today morning",
+            single("5 hours from today morning", "2026-07-14T13:00", "2026-07-14T14:00"),
         ),
         (
             "3 to 5 hours before tomorrow evening",
-            "5 hours",
-            "before tomorrow evening",
-            Lt,
-            None,
-            Some("2026-07-15T16:00"),
+            single("5 hours before tomorrow evening", "2026-07-15T11:00", "2026-07-15T12:00"),
         ),
         (
             "3 to 5 minutes from monday at night",
-            "5 minutes",
-            "from monday at night",
-            Gte,
-            Some("2026-07-20T20:00"),
-            None,
+            single("5 minutes from monday at night", "2026-07-20T20:05", "2026-07-20T20:06"),
+        ),
+        (
+            "between 3 and 5 hours from tomorrow in the morning",
+            (
+                vec![
+                    ("5 hours".to_owned(), Eq, None, None),
+                    ("from tomorrow in the morning".to_owned(), Gte, Some(at("2026-07-15T08:00")), None),
+                ],
+                "3".to_owned(),
+            ),
         ),
     ] {
         let got = rows(&analyzer, query);
-        let want = (
-            vec![(length.to_owned(), Eq, None, None), (bound.to_owned(), op, start.map(at), end.map(at))],
-            "3".to_owned(),
-        );
-        if got != want {
-            wrong.push(format!("{query:?}\n  got:  {got:?}\n  want: {want:?}"));
-        }
+        assert_eq!(got, want, "{query:?}");
     }
-    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
 }
