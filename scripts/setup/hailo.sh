@@ -73,7 +73,7 @@ if [ -n "$nodes" ]; then
         if [ -r "$n" ] && [ -w "$n" ]; then ok "$n"
         else
             sub=$(udevadm info -q property -n "$n" 2>/dev/null | sed -n 's/^SUBSYSTEM=//p')
-            missing "$n is not readable and writable by $(id -un) (fix: a udev rule such as SUBSYSTEM==\"${sub:-hailo1x}\", MODE=\"0666\")"
+            missing "$n is not readable and writable by $(id -un) (fix: a udev rule such as SUBSYSTEM==\"${sub:-hailo1x}\", GROUP=\"hailo\", MODE=\"0660\", and add $(id -un) to the hailo group)"
         fi
     done
 else missing "no /dev/hailo* or /dev/h1x-* node"; fi

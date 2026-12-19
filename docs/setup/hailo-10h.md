@@ -69,15 +69,29 @@ files and a reboot are the whole firmware update.
    CLEAN="true"
    AUTOINSTALL="yes"
    ```
-4. The firmware: unpack
-   <https://hailo-hailort.s3.eu-west-2.amazonaws.com/Hailo10H/5.5.0/FW/hailo10h_fw.tar.gz>
-   into `/lib/firmware/hailo/hailo10h/`.
+4. The firmware: download
+   <https://hailo-hailort.s3.eu-west-2.amazonaws.com/Hailo10H/5.5.0/FW/hailo10h_fw.tar.gz>,
+   verify its SHA-256, and unpack it into `/lib/firmware/hailo/hailo10h/`.
+   Hailo publishes no separate checksum file for this release, so the pin
+   below matches the archive served from that URL (37,899,283 bytes,
+   `Last-Modified: Mon, 26 Oct 2026 13:36:19 GMT`,
+   `ETag: "9b4e0efcb085b067c43ed8d35a587cd0-5"`):
+   ```
+   curl -fsSLO https://hailo-hailort.s3.eu-west-2.amazonaws.com/Hailo10H/5.5.0/FW/hailo10h_fw.tar.gz && \
+   printf '4194522c75c4a7dce2c1aebe61c5d8aff2f354b3dde07c466113087394533fca  hailo10h_fw.tar.gz\n' | sha256sum -c - && \
+   sudo mkdir -p /lib/firmware/hailo/hailo10h && \
+   sudo tar -xzf hailo10h_fw.tar.gz -C /lib/firmware/hailo/hailo10h && \
+   rm hailo10h_fw.tar.gz
+   ```
 5. The 5.5.0 driver names the device `/dev/h1x-0` (udev subsystem
    `hailo1x`) and lets only root open it, so HailoRT fails with error 13
-   for anyone else. A rule in `/etc/udev/rules.d/` opens it up, and the
-   `SYMLINK` part keeps `/dev/hailo0` for programs that look for it:
+   for anyone else. Create a `hailo` group (`sudo groupadd -f hailo`), add
+   the user that runs HailoRT (`sudo usermod -aG hailo "$USER"`, then log
+   back in), and add a rule in `/etc/udev/rules.d/` so only that group
+   can open the device. The `SYMLINK` part keeps `/dev/hailo0` for
+   programs that look for it:
    ```
-   SUBSYSTEM=="hailo1x", MODE="0666", SYMLINK+="hailo%n"
+   SUBSYSTEM=="hailo1x", GROUP="hailo", MODE="0660", SYMLINK+="hailo%n"
    ```
 6. Reboot. `hailortcli fw-control identify` then reports
    `Firmware Version: 5.5.0`, and device ids carry a `pci/` prefix
