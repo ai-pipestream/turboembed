@@ -328,17 +328,25 @@ spans at the same threshold and window length. The workbench control
 **Allow NER windows to split long sentences** sends
 `OpenSpanSchema.token_windows` and preserves document offsets across windows.
 
-On a Hailo machine, capture each packed frame twice before fitting a head.
-Pass float32 word rows with shape `[frames, seq, hidden]` and a binary
-`[frames, seq]` mask in the same order as the CPU reference. The capture
-activates the device, checks each HailoRT completion, and publishes the file
-only after the repeated frames match. Keep the generated `chip.npy.json`
-receipt beside `chip.npy`. It records the HEF and states digests and is
-required by both fitting commands.
+Run only the capture step on the Pi. Copy the encoder HEF and two
+C-order NumPy arrays from the reference machine in the same frame order. Use
+little-endian float32 word rows `[frames, seq, hidden]` and a binary mask
+`[frames, seq]` (for example, uint8). Use the native HailoRT library and
+headers for the board. The Rust tool uses a C++17 adapter for HailoRT's
+InferModel API. It needs no Python interpreter, NumPy or Python bindings.
+
+With the board free, run these commands from the workspace root on the Pi.
 
 ```sh
-python bundle/hailo/capture_deberta.py model.hef rows.npy mask.npy chip.npy
+cargo build --locked --release -p turbo-hailo-capture --features hailo
+target/release/turbo-hailo-capture model.hef rows.npy mask.npy chip.npy
 ```
+
+The tool checks each completion and requires two identical, finite
+outputs per frame. It refuses to overwrite either output file. Copy
+`chip.npy` and `chip.npy.json` back to the reference machine together.
+The receipt records the SHA-256 digests of the HEF and states file.
+Run the following fitting and packaging commands on that machine.
 
 The optional head calibration changes only the existing GLiNER token projection.
 Use CPU and physical Hailo encoder states captured from identical packed windows,
