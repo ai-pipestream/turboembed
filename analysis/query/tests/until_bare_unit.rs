@@ -112,3 +112,17 @@ fn spanish_hasta_before_a_named_unit_reads_the_longer_point() {
     let misses = misses("es", rows);
     assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
+
+/// A number that names no unit after its article (no rule numbers a
+/// month, and no year has week 60) does not go on naming it, so `tot`
+/// keeps its bound, as `tot en met` does.
+#[test]
+fn dutch_tot_before_a_number_that_names_no_unit_keeps_the_bound() {
+    let rows: &[Want] = &[
+        ("tot de maand 10", "tot de maand", Lt, None, AUG_01, Until),
+        ("tot de maand 1", "tot de maand", Lt, None, AUG_01, Until),
+        ("tot de week 60", "tot de week", Lt, None, MON_20, Until),
+    ];
+    let misses = misses("nl", rows);
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}

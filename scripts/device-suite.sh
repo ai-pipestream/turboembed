@@ -145,6 +145,7 @@ TURBO_TEST_PRECISION=fastest suite "conformance at FASTEST" -p turbo --features 
 suite "server ($server_build)" -p turbo-kserve --features "$server_build"
 suite "gliner on the device" -p turbo-gliner --features "turbo/$lane" --test device
 suite "relations on the device" -p turbo-relation --features "turbo/$lane" --test device
+suite "schema extraction on the device" -p turbo-schema-extract --features "turbo/$lane" --test device
 suite "tagger heads on the device" -p turbo-tagger --features "turbo/$lane" --test device
 suite "sentence segmentation on the device" -p turbo-sat --features "turbo/$lane" --test device
 suite "classifier heads on the device" -p turbo-analysis-embed --features "turbo/$lane" --test heads_device --test sequence_device

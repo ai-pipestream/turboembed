@@ -138,7 +138,7 @@ pub(super) fn moved_point(point: Point, d: &Duration) -> Option<Point> {
 
 // Modifiers.
 
-fn relate(c: &Ctx<'_>, v: &Value, relation: Relation) -> Option<Value> {
+pub(super) fn relate(c: &Ctx<'_>, v: &Value, relation: Relation) -> Option<Value> {
     let TimeValue::Point { point, modifier, clip } = tval(c, v)? else { return None };
     // A clipped day is still a whole part of it (`after late tomorrow`);
     // a clipped week, month or year stops at the reference.
@@ -214,6 +214,21 @@ pub(in crate::lang) fn b_until_period(v: &[Value], c: &Ctx<'_>) -> Option<Value>
 pub(in crate::lang) fn b_by_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let value = v.last()?;
     relate(c, value, bounds::DateCue::By.relation(c, value)?)
+}
+
+/// Whether a point names a whole calendar period: a date with no clock, no
+/// clock part in its move, no portion and no clip (`None` inside if not).
+/// Inside, whether that period is one day: a day named or counted (`friday`,
+/// `tomorrow`), or any date moved by whole days or longer (`2 weeks from
+/// today`), which lands on one day.
+pub(super) fn whole_date(c: &Ctx<'_>, v: &Value) -> Option<Option<bool>> {
+    let TimeValue::Point { point, modifier, clip } = tval(c, v)? else { return None };
+    let whole = point.date != DateSpec::None
+        && point.time == TimeOfDay::None
+        && !point.shift.parts().iter().any(|(unit, _)| unit.is_clock())
+        && modifier.portion == Portion::Whole
+        && !clip;
+    Some(whole.then(|| point.date.is_day() || !point.shift.is_zero()))
 }
 
 fn is_possessive_mark(c: char) -> bool {

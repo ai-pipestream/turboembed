@@ -24,7 +24,8 @@ mod bounds;
 use bounds::past_cue_hyphen;
 pub(in crate::lang) use bounds::{
     b_days_of, b_edge_point, b_empty, b_for_the_year_to_date, b_moded_to_date, b_month_days, b_period_word_to_date,
-    b_point, b_range, b_the_decade, b_tpoint, bare_to_date_start, counted_move, days_of, open_day,
+    b_point, b_range, b_the_decade, b_tpoint, bare_to_date_start, counted_move, date_bound, days_of, filled_day_bound,
+    open_day,
 };
 
 mod clocks;
@@ -59,3 +60,6 @@ pub(super) use rules::RULES;
 mod starting;
 pub(super) use starting::{HEAD_LOWER, HEAD_UPPER};
 use starting::{b_less_starting, b_more_starting};
+
+mod through;
+pub(in crate::lang) use through::{Joiners, NUMBERED, b_query_only, b_through_period, through_period};

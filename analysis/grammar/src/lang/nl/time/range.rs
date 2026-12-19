@@ -228,6 +228,23 @@ pub(super) fn b_until_after_article(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     after_article(v, c, en::b_until_period)
 }
 
+/// `tot en met volgende week` as the query grammar reads it: the bound of
+/// English `through`, with Dutch weekdays and parts of the day.
+pub(super) fn b_until_including(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let joiners = en::Joiners {
+        lexicon: super::DUTCH_TIMES.lexicon(),
+        weekday: super::WEEKDAY,
+        part: super::PART,
+        month: super::MONTH,
+        hour_words: &[crate::lang::nl::UNIT, crate::lang::nl::TEEN, crate::lang::nl::TENS],
+        numbered: en::NUMBERED,
+        half: &["half"],
+        hour_marks: (&["uur", "u"], 24),
+        dutch: true,
+    };
+    en::through_period(v, c, &joiners)
+}
+
 /// `later op de dag`: the second half of today.
 fn b_later_in_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     if unit_grain(&v[0]) != Some(TimeGrain::Day) || term(&v[0]).1 & PLURAL != 0 {
@@ -362,6 +379,9 @@ pub(super) static RULES: &[Rule] = &[
     rr("moded_before", MODED, &[word("voor"), node(DPOINT)], b_before),
     rr("moded_by", MODED, &[word("tegen"), node(DPOINT)], en::b_before),
     rr("moded_until", MODED, &[word("tot"), node(DPOINT)], en::b_before),
+    // A query reads this as `tot` before a period named from the
+    // reference; the document grammar has no bound for it.
+    rr("moded_until_including", MODED, &[word("tot"), word("en"), word("met"), node(DPOINT)], en::b_query_only),
     rr("moded_no_later_than", MODED, &[word("niet"), word("later"), word("dan"), node(DPOINT)], en::b_until),
     rr("moded_at_the_latest", MODED, &[word("uiterlijk"), node(DPOINT)], en::b_before),
     rr("moded_after", MODED, &[word("na"), node(DPOINT)], en::b_after),

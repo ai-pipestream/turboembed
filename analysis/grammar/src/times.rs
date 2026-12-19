@@ -302,7 +302,7 @@ fn exclusive_end(date: DateSpec, end: i64) -> Option<i64> {
         DateSpec::Quarter { .. } => day()?.plus_months(3)?,
         DateSpec::Half { .. } => day()?.plus_months(6)?,
         DateSpec::Fortnight { .. } => day()?.plus_weeks(2)?,
-        DateSpec::Rel { grain, .. } => match grain {
+        DateSpec::Rel { grain, .. } | DateSpec::PeriodOfDay { grain, .. } => match grain {
             TimeGrain::Week => day()?.plus_weeks(1)?,
             TimeGrain::Weekend => day()?.plus_days(2)?,
             TimeGrain::Month => day()?.plus_months(1)?,

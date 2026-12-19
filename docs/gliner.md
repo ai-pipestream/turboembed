@@ -249,8 +249,10 @@ Each label and input word is encoded independently as the reference's
 pretokenized input does. The pretrained SentencePiece vocabulary is used,
 with the HF fast-tokenizer behavior of joining byte-fallback runs into an
 unknown token. Reserved control-token strings in caller labels or words
-are rejected. A nonempty token erased by SentencePiece normalization receives
-one unknown piece, preserving its source token index. Requests are not silently
+are rejected. An isolated format character mapped to a space (for example
+U+200B) receives the tokenizer's metaspace piece, matching the fast tokenizer.
+A token deleted by the character map still receives one unknown piece to
+preserve its source token index. Requests are not silently
 truncated.
 
 A single native encoder call produces all label and document hidden states.
@@ -669,8 +671,8 @@ contiguous, in the input view, on UTF-8 boundaries, and cover every token.
 When token sentence indices exist, they must agree with those spans.
 
 Without a `Sentences` layer, windows end at token boundaries. A single token
-that cannot fit is refused with its zero-based token index. Tokens erased by
-normalization still occupy an unknown piece, including in later windows.
+that cannot fit is refused with its zero-based token index. The same metaspace and
+unknown-piece rules apply in every window.
 Each window is scored and decoded independently, also when several
 windows share one encoder run (`max_batch`, above). No entity crosses a window
 boundary, and entities near that boundary may differ from a hypothetical

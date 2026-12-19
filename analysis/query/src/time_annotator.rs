@@ -1,7 +1,7 @@
 //! Trigger-gated query wrapper around [`turbo_grammar::TimeAnnotator`].
 
 use turbo_analysis::{Annotator, Error, Ix, Refs, Span, View};
-use turbo_analysis_layers::{DateTime, DocumentDate, Language, Times, Tokens};
+use turbo_analysis_layers::{DateTime, DocumentDate, Language, TimeGrain, Times, Tokens};
 use turbo_grammar::TimeAnnotator;
 use turbo_grammar::engine::lexer::in_address;
 
@@ -184,6 +184,7 @@ impl Annotator for QueryTimeAnnotator {
                         || crate::clock_window::bare_decade(text, starts, ends, idx)
                         || (has_digit && is_standalone_signed_clock(text, starts, ends, idx))
                         || crate::clock_window::spelled_clock_after_day(text, starts, ends, is_trig, idx)
+                        || crate::clock_window::slash_day_trigger(text, starts, ends, idx)
                         || (tok.ends_with(['h', 'H'])
                             && crate::spanish_clock::hour_abbreviation(text, starts, ends, idx))
                 } else {
@@ -394,10 +395,12 @@ impl Annotator for QueryTimeAnnotator {
             if byte_lo < start && turbo_grammar::engine::lexer::in_address(text, byte_lo, start) {
                 byte_lo = start;
             }
-            // `o más tarde` sits four tokens after the month, so the window
-            // opens on `05` of `2026-05-15` and the year is left behind.
+            // `o más tarde` sits four tokens after the month: the window opens on `05`, leaving the year behind.
             if byte_lo == start {
                 byte_lo = crate::clock_window::include_iso_year(text, byte_lo);
+                if self.is_spanish {
+                    byte_lo = crate::clock_window::include_word_before_day_range(text, starts, ends, tok_lo);
+                }
             }
             // English reads an equals sign as part of a year. An equals
             // sign belonging to a refused comparison stays outside.
@@ -548,14 +551,14 @@ impl Annotator for QueryTimeAnnotator {
             } else {
                 byte_hi
             };
-            // Retain any glued closing bracket so the grammar can classify
-            // a leading angle sign at this window's edge.
+            // Keep a closing bracket paired with a leading angle sign.
             let parse_end = parse_end + turbo_grammar::time::comparison_suffix_len(&text[parse_end..]);
             let mut emit = |times: &Times, ix: Ix<Times>, from: u32| {
                 let mut m = times.get(ix);
                 let (start, end) = (m.span.start + from, m.span.end + from);
                 // A Spanish clock may extend into the extra word (p. m.).
                 if (if self.is_spanish && !peek_only { start >= byte_hi as u32 } else { end as usize > byte_hi })
+                    || (m.grain == TimeGrain::Week && crate::clock_window::splits_dutch_week(text, starts, ends, end))
                     || crate::holiday_window::dropped_by_weekend(&m, text, starts, ends, start, end)
                 {
                     return;

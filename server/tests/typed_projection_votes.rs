@@ -12,7 +12,7 @@ use turbo_analysis_layers::{Entities, Tokens};
 use turbo_kserve::proto::result::{InspectDocumentGraphRequest, OffsetMode, typed_annotation::Value};
 use turbo_kserve::results::document::codecs;
 
-fn fixture(name: &'static str, fragments: &[Span], collapse: bool) -> Document {
+fn entities(name: &'static str, fragments: &[Span], collapse: bool) -> Document {
     let mut doc = Document::new("é-😀-z");
     let source = doc.get::<View>().unwrap().clone();
     let mut builder = ViewBuilder::new(source.text());
@@ -46,6 +46,12 @@ fn fixture(name: &'static str, fragments: &[Span], collapse: bool) -> Document {
         Provenance { on: vec![Key::<Tokens>::DEFAULT.id()], ..Provenance::by("test:entity") },
     )
     .unwrap();
+    doc
+}
+
+fn fixture(name: &'static str, fragments: &[Span], collapse: bool) -> Document {
+    let mut doc = entities(name, fragments, collapse);
+    let key = Key::<Entities>::named(name);
     let step = EvidenceStep::new(key);
     let evidence = step.build(&doc).unwrap();
     doc.add(&step.output(), evidence, Provenance { on: vec![key.id()], ..Provenance::by("test:evidence") }).unwrap();
@@ -130,4 +136,38 @@ async fn entity_votes_keep_an_anchor_per_fragment_when_all_are_deleted() {
 #[tokio::test]
 async fn entity_votes_merge_fragments_that_project_onto_the_same_replacement() {
     verify(&[Span::new(0, 2), Span::new(8, 9)], true, [&[(0, 1)], &[(0, 1)], &[(0, 1)]]).await;
+}
+
+#[test]
+fn decision_logits_are_never_vote_probabilities() {
+    use turbo_gliner::{Decisions, GlinerAnnotator};
+    use turbo_kserve::results::typed::{inspect_document_graph, round_trip_typed_document};
+
+    for (name, logit) in [("", 0.0), ("wnut", 0.813911), ("wnut", 1.0), ("", -0.5), ("wnut", 2.0)] {
+        let mut doc = entities(name, &[Span::new(0, 9)], false);
+        let entity = Key::<Entities>::named(name);
+        let decision = Key::<Decisions>::named(name);
+        let mut provenance = Provenance::by("turbo:gliner");
+        provenance.on.push(entity.id());
+        doc.add(&decision, Decisions { logits: vec![logit], threshold: 0.0 }, provenance.clone()).unwrap();
+        let mut evidence = GlinerAnnotator::evidence(&doc, entity, decision).unwrap();
+        assert_eq!(evidence.raw_of(0), Some(f64::from(logit)));
+        evidence.calibrated.push((0, 0.625));
+        provenance.on.push(decision.id());
+        doc.add(&Key::named(name), evidence, provenance).unwrap();
+
+        let typed = inspect_document_graph(&InspectDocumentGraphRequest {
+            graph: export(&doc, codecs()).unwrap().to_bytes().unwrap(),
+            offsets: OffsetMode::Utf16 as i32,
+            ..Default::default()
+        })
+        .unwrap();
+        let layer = typed.layers.iter().find(|l| l.id == Entities::ID && l.instance == name).unwrap();
+        let annotation = &layer.annotations[0];
+        let Some(Value::Entity(e)) = &annotation.value else { panic!("missing entity") };
+        assert_eq!(annotation.probability, Some(0.75));
+        assert_eq!(e.votes[0].calibrated_probability, Some(0.625));
+        assert_eq!(e.votes[0].probability, None, "logit {logit}");
+        assert_eq!(round_trip_typed_document(&typed).unwrap(), typed);
+    }
 }

@@ -220,6 +220,23 @@ impl SentencePiece {
         self.reserved.as_ref().and_then(|r| r.get(piece)).or_else(|| self.trie.get(piece)).unwrap_or(self.unk_id)
     }
 
+    /// Whether the model's character map writes one or more ASCII spaces
+    /// and nothing else, before SentencePiece trims whitespace. This distinguishes
+    /// a mapped separator from a deleted character when both encode to no pieces.
+    pub fn maps_to_spaces(&self, text: &str) -> bool {
+        let mut input = text.as_bytes();
+        let mut space = false;
+        while !input.is_empty() {
+            let (mapped, consumed) = self.normalizer.prefix(input);
+            if mapped.iter().any(|&b| b != b' ') {
+                return false;
+            }
+            space |= !mapped.is_empty();
+            input = &input[consumed..];
+        }
+        space
+    }
+
     /// `text` as the model's normalizer writes it, with where each byte
     /// came from.
     pub fn normalize(&self, text: &str, out: &mut Normalized) {
