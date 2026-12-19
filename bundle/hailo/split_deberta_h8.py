@@ -15,8 +15,11 @@ from onnx import TensorProto, helper
 from onnx.utils import Extractor
 import onnxruntime as ort
 
+from deberta_segments import read_inputs, record_split
+
 
 def split(model, frames, output):
+    export = read_inputs(model, frames)
     graph = onnx.load(model)
     names = [v.name for v in graph.graph.input]
     if names != ["word_rows", "attn_bias", "token_live"] or len(graph.graph.output) != 1:
@@ -73,6 +76,7 @@ def split(model, frames, output):
         maximum = max(maximum, float(ratios.max()))
     np.savez(output / "prefix/frames.npz", **(data | {"reference": intermediate}))
     np.savez(output / "suffix/frames.npz", **(data | {names[0]: intermediate}))
+    record_split(export, output)
     (output / "reconstruction.json").write_text(json.dumps({
         "frames": count, "max_relative_row_error": maximum, "blocks_per_segment": [6, 6],
     }) + "\n")

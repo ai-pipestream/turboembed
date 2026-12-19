@@ -246,6 +246,14 @@ python compile_deberta.py split/suffix/encoder.onnx split/suffix/frames.npz hail
 python package_deberta_segments.py SOURCE_GLINER_PACKAGE prefix-build/model.hef suffix-build/model.hef device
 ```
 
+Keep each generated `encoder.onnx.json` and `model.hef.json` beside its
+artifact. The exporter binds the encoder weights and checkpoint to the
+graph and calibration frames. Splitting assigns one identifier to both
+stages. The compiler records the validated block range, target and HEF
+digest. Packaging requires blocks 1-6 followed by 7-12 from the same
+split, with the source package's weights and checkpoint. Diagnostic
+graphs without export records can be compiled for measurement only.
+
 Use DFC 3.34 for Hailo-8 compilation. The final attention softmax
 subtraction in the suffix needs 16-bit precision. On a board with
 HailoRT 4.23, capture the two stages using the same rows and masks as

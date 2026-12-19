@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import tempfile
 
+from deberta_segments import checkpoint, verify_segment
 from gliner_calibration_binding import digest, ordered_digest
 
 
@@ -20,22 +21,25 @@ def package(source, prefix, suffix, destination, verifier):
         core = out / "encoder-bundle"
         manifest = core / "manifest.json"
         data = json.loads(manifest.read_text())
-        if data["model"]["source"]["commit"] != "443d26d654e0324125a96bebd8e796c14ff2efe6":
-            raise ValueError("expected the tested multilingual v2.1 checkpoint")
         weights = [a["name"] for a in data["artifacts"] if a["format"] == "FORMAT_SAFETENSORS"]
         if len(weights) != 1 or any(a["format"] == "FORMAT_HEF_PAIR" for a in data["artifacts"]):
             raise ValueError("expected a source package with one set of host weights and no HEF pair")
-        names, parts = [], []
-        for path, name in [(prefix, "hailo/prefix.hef"), (suffix, "hailo/suffix.hef")]:
+        identity = checkpoint(data)
+        names, parts, records = [], [], []
+        for stage, path in [("prefix", prefix), ("suffix", suffix)]:
+            name = f"hailo/{stage}.hef"
             target = core / name
             if target.exists() or not path.is_file() or path.stat().st_size == 0:
                 raise ValueError(f"invalid or existing HEF file for {name}")
             target.parent.mkdir(exist_ok=True)
             shutil.copyfile(path, target)
             checksum = digest(target)
+            records.append(verify_segment(path, checksum, stage, identity))
             data["files"].append({"path": name, "size": target.stat().st_size, "sha256": checksum})
             names.append(name)
             parts.append(checksum)
+        if records[0] != records[1]:
+            raise ValueError("expected both compiled stages from the same split")
         a = {"name": "hef-hailo8-s32-pair", "format": "FORMAT_HEF_PAIR", "files": names,
              "backends": ["hailo"], "target": "hailo8", "fixed_seq": 32, "fixed_batch": 1,
              "compute_dtype": "DTYPE_I8", "graph_input": "INPUT_EMBEDDINGS",

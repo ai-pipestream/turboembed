@@ -202,7 +202,7 @@ class AttentionScriptTest(unittest.TestCase):
                     runner.get_hn_dict.return_value = {"layers": layers}
                     runner.compile.return_value = b"test"
                     out = root / f"{target}-{segment}-{len(wide)}-{narrow}"
-                    args = (None, root / "frames.npz", target, out, True, segment)
+                    args = (root / "encoder.onnx", root / "frames.npz", target, out, True, segment)
                     if narrow:
                         name = narrow if narrow in path else f"encoder/add{narrow}"
                         params = layers[name]["quantization_params"]

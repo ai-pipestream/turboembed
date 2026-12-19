@@ -12,6 +12,7 @@ import numpy as np
 import torch
 
 from deberta import FixedEncoder
+from deberta_segments import record_export
 from export_deberta import load
 
 
@@ -59,6 +60,7 @@ def export(bundle, calibration, directory):
                       input_names=["word_rows","attn_bias","token_live"], output_names=["hidden_states"],
                       opset_version=17, dynamo=False)
     np.savez_compressed(directory/"precise.npz", **{k: np.concatenate(v) for k,v in captured.items()})
+    record_export(bundle, directory)
     (directory/"component-errors.json").write_text(json.dumps(failures, indent=2)+"\n")
 
 

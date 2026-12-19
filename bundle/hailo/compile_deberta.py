@@ -13,6 +13,7 @@ import onnx
 import onnxruntime as ort
 from onnxsim import simplify
 
+from deberta_segments import read_inputs, record_compilation
 from hef_compile import MODEL_SCRIPT
 
 
@@ -233,6 +234,7 @@ def compile_model(model, frames_path, target, directory, feed_forward_16=False, 
         if not feed_forward_16 or segment == "suffix":
             raise ValueError("wide prefix residuals require wide feed-forward layers and the first six blocks")
         wide_blocks = list(range(1, 7)) + wide_blocks
+    binding = read_inputs(model, frames_path) if segment in ("prefix", "suffix") else None
     os.environ.setdefault("USER", "turbo")
     directory.mkdir(parents=True, exist_ok=False)
     with np.load(frames_path, allow_pickle=False) as archive:
@@ -282,6 +284,8 @@ def compile_model(model, frames_path, target, directory, feed_forward_16=False, 
                 raise ValueError(f"expected a 16-bit prefix operation at {name}")
     hef = runner.compile()
     (directory / "model.hef").write_bytes(hef)
+    if binding is not None:
+        record_compilation(segment, target, binding, directory / "model.hef")
 
 
 if __name__ == "__main__":
