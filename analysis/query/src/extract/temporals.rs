@@ -121,10 +121,13 @@ fn clock_cue_before(src: &str, span: Span) -> bool {
 fn clock_range_follows(src: &str, span: Span) -> bool {
     let mut words = src[span.end as usize..].split([' ', '\t']).filter(|w| !w.is_empty());
     let clock = |w: &str| {
-        let (hour, mark) = w.split_at(w.len().saturating_sub(1));
-        !hour.is_empty() && hour.bytes().all(|b| b.is_ascii_digit()) && matches!(mark, "a" | "A" | "p" | "P")
+        let bytes = w.as_bytes();
+        bytes.len() >= 2
+            && matches!(bytes[bytes.len() - 1], b'a' | b'A' | b'p' | b'P')
+            && bytes[..bytes.len() - 1].iter().all(|b| b.is_ascii_digit())
     };
-    words.next().is_some_and(|w| matches!(w, "a" | "hasta")) && words.next().is_some_and(clock)
+    words.next().is_some_and(|w| w.eq_ignore_ascii_case("a") || w.eq_ignore_ascii_case("hasta"))
+        && words.next().is_some_and(clock)
 }
 
 /// Whether an ordinal mention covers exactly `span`: in a Spanish query
