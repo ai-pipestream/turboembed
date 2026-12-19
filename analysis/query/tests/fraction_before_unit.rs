@@ -101,3 +101,22 @@ fn a_fraction_with_no_unit_after_it_is_still_a_date() {
         }
     }
 }
+
+/// A full date before a unit is no fraction amount, so it keeps its
+/// reading: a dotted or glued date, and the year a dotted date opens
+/// with, are not dropped for the unit after them.
+#[test]
+fn a_full_date_before_a_unit_is_still_a_date() {
+    for language in ["en", "es", "nl"] {
+        let analyzer = analyzer(language);
+        for (query, date) in
+            [("02.01.2027 days", "02.01.2027"), ("20270102 days after today", "20270102"), ("2027.01.02 days", "2027")]
+        {
+            let (got, _) = rows(&analyzer, query);
+            assert!(
+                got.iter().any(|r| r.0 == date && r.1 == QueryComparisonOp::Range),
+                "{language} {query:?}: {got:?}"
+            );
+        }
+    }
+}

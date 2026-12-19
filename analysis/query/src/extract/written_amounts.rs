@@ -490,10 +490,17 @@ fn ends_on_digit(src: &str, filter: &QueryFilter) -> bool {
 /// after it, so it reads the amount as something else: the slash date
 /// `1/2` in `1/2 días después de hoy`, `hace 1/2 días` or `1/2 dag na
 /// vandaag`. A fraction right before a unit is an amount, never a date.
+/// The amount must hold a fraction and the filter must end where it ends,
+/// so a full date keeps its reading: `02.01.2027 days`, `20270102 days`.
 fn lies_inside(src: &str, toks: &[Span], filter: &QueryFilter) -> bool {
     let unit = toks.partition_point(|t| t.start < filter.span.end);
-    toks.get(unit).is_some_and(|t| with_lowercase(&src[t.range()], is_unit_start))
-        && amount_before(src, toks, unit).is_some_and(|a| a.start <= filter.span.start)
+    let Some(u) = toks.get(unit).filter(|t| with_lowercase(&src[t.range()], is_unit_start)) else { return false };
+    let prev_end = unit.checked_sub(1).map_or(0, |p| toks[p].end as usize);
+    let tail = &src[prev_end..u.start as usize];
+    let end = vulgar_before(tail)
+        .map_or(prev_end, |at| prev_end + at + tail[at..].chars().next().map_or(0, |c| c.len_utf8()));
+    end == filter.span.end as usize
+        && amount_before(src, toks, unit).is_some_and(|a| a.fraction && a.start <= filter.span.start)
 }
 
 /// Whether a joining word follows the filter, so a shorter reading may
