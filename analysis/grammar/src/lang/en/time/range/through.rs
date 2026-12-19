@@ -64,6 +64,9 @@ pub(in crate::lang) struct Joiners<'a> {
     /// The words that follow an hour to make it a clock (`am`, `pm`;
     /// `uur`) and the last hour in figures they follow: `12 pm`, `24 uur`.
     pub hour_marks: (&'a [&'a str], u8),
+    /// Whether the language is Dutch, which scopes duration units, `een`,
+    /// and `de`/`het ... van` to Dutch rules only.
+    pub dutch: bool,
 }
 
 impl Joiners<'_> {
@@ -95,6 +98,7 @@ pub(in crate::lang) fn b_through_period(v: &[Value], c: &Ctx<'_>) -> Option<Valu
         numbered: NUMBERED,
         half: &[],
         hour_marks: (&["am", "pm"], 12),
+        dutch: false,
     };
     through_period(v, c, &joiners)
 }
@@ -154,7 +158,7 @@ fn goes_on(c: &Ctx<'_>, date: DateSpec, shift: Duration, joiners: &Joiners<'_>) 
         // A counted match ending in the hour of a clock is a day and a
         // clock, as below: `a week from monday five pm`.
         let clock = is_clock(c, c.end - 1, joiners) || (date.is_day() && clock_goes_on(c, next, joiners));
-        return (!holiday && counted_from_a_date(c) && clock) || open_duration_continues(c, next, joiners);
+        return (!holiday && counted_from_a_date(c, joiners) && clock) || open_duration_continues(c, next, joiners);
     }
     // The last word of the match is the hour of a clock, not a part of
     // the date: `20 juli 15 uur`, `july 20 5 pm`, `friday five pm`.
@@ -164,6 +168,12 @@ fn goes_on(c: &Ctx<'_>, date: DateSpec, shift: Duration, joiners: &Joiners<'_>) 
     }
     let word = c.word(next);
     if c.end >= 2 && ARTICLES.contains(&c.word(c.end - 2)) {
+        // Mirror `bounds::bare_unit_goes_on` for Dutch `de`/`het ... van`
+        // (`de dag van morgen`, `het weekend van 10 april`). English keeps
+        // its query-layer behavior where `until` re-attaches differently.
+        if joiners.dutch && matches!(date, DateSpec::Rel { n: 0, .. } | DateSpec::Fortnight { n: 0 }) && word == "van" {
+            return true;
+        }
         let of =
             date.grain().is_some_and(|grain| OF_GRAINS.contains(&grain)) && (word == "after" || OF.contains(&word));
         return of || numbers_the_unit(c, date, next, joiners.numbered);
@@ -182,8 +192,11 @@ fn goes_on(c: &Ctx<'_>, date: DateSpec, shift: Duration, joiners: &Joiners<'_>) 
 /// after it as the date would, where a date moved by a counted length
 /// (`2 days from now`, `a day after tomorrow`) takes none.
 fn next_to_a_date(c: &Ctx<'_>) -> bool {
-    (c.start..c.end.saturating_sub(2))
-        .any(|at| c.word(at) == "the" && c.word(at + 1) == "day" && matches!(c.word(at + 2), "after" | "before"))
+    let after_cue = if c.word(c.start) == "up" { c.start + 2 } else { c.start + 1 };
+    after_cue + 2 < c.end
+        && c.word(after_cue) == "the"
+        && c.word(after_cue + 1) == "day"
+        && matches!(c.word(after_cue + 2), "after" | "before")
 }
 
 /// Whether the match counts a day from a date written after the length
@@ -191,8 +204,9 @@ fn next_to_a_date(c: &Ctx<'_>) -> bool {
 /// vrijdag`), where `2 days from now`, `in 2 days` and `3 days ago` are
 /// counted from the reference. The query reads a clock after it with the
 /// date it is counted from: `2 weeks from today 3pm` is one point.
-fn counted_from_a_date(c: &Ctx<'_>) -> bool {
-    (c.start..c.end.saturating_sub(2)).any(|at| unit_rank(c.word(at)).is_some() && FROM.contains(&c.word(at + 1)))
+fn counted_from_a_date(c: &Ctx<'_>, joiners: &Joiners<'_>) -> bool {
+    (c.start..c.end.saturating_sub(2))
+        .any(|at| unit_rank(c.word(at), joiners.dutch).is_some() && FROM.contains(&c.word(at + 1)))
         && !matches!(c.word(c.end - 1), "now" | "nu")
 }
 
@@ -214,24 +228,39 @@ fn clock_goes_on(c: &Ctx<'_>, next: usize, joiners: &Joiners<'_>) -> bool {
 /// take keeps the bound: a clock or a part (`3pm`, `morning`, `5u`), or
 /// a unit no smaller than the open one (`3 days` after `in 2 days`).
 fn open_duration_continues(c: &Ctx<'_>, next: usize, joiners: &Joiners<'_>) -> bool {
-    let Some(open) = unit_rank(c.word(c.end - 1)) else { return false };
-    let count = c.lexeme(next).kind == Kind::Numeral || joiners.names_hour(c, next) || c.word(next) == "een";
-    count && next + 1 < c.lexed.len() && unit_rank(c.word(next + 1)).is_some_and(|tail| tail < open)
+    let Some(open) = unit_rank(c.word(c.end - 1), joiners.dutch) else { return false };
+    let count =
+        c.lexeme(next).kind == Kind::Numeral || joiners.names_hour(c, next) || (joiners.dutch && c.word(next) == "een");
+    count && next + 1 < c.lexed.len() && unit_rank(c.word(next + 1), joiners.dutch).is_some_and(|tail| tail < open)
 }
 
-/// The rank of a duration-unit word, seconds lowest, or `None` for
-/// anything else. `u` is no continuing unit: `5u` is a clock.
-fn unit_rank(word: &str) -> Option<u8> {
-    Some(match word {
-        "second" | "seconds" | "seconde" | "seconden" => 0,
-        "minute" | "minutes" | "minuut" | "minuten" => 1,
-        "hour" | "hours" | "uur" | "uren" => 2,
-        "day" | "days" | "dag" | "dagen" => 3,
-        "week" | "weeks" | "weken" => 4,
-        "month" | "months" | "maand" | "maanden" => 5,
-        "year" | "years" | "jaar" | "jaren" => 6,
-        _ => return None,
-    })
+/// The rank of a duration-unit word in the active language, seconds
+/// lowest, or `None` for anything else. `u` is no continuing unit: `5u` is
+/// a clock.
+fn unit_rank(word: &str, dutch: bool) -> Option<u8> {
+    if dutch {
+        Some(match word {
+            "seconde" | "seconden" => 0,
+            "minuut" | "minuten" => 1,
+            "uur" | "uren" => 2,
+            "dag" | "dagen" => 3,
+            "week" | "weken" => 4,
+            "maand" | "maanden" => 5,
+            "jaar" | "jaren" => 6,
+            _ => return None,
+        })
+    } else {
+        Some(match word {
+            "second" | "seconds" => 0,
+            "minute" | "minutes" => 1,
+            "hour" | "hours" => 2,
+            "day" | "days" => 3,
+            "week" | "weeks" => 4,
+            "month" | "months" => 5,
+            "year" | "years" => 6,
+            _ => return None,
+        })
+    }
 }
 
 /// Whether the number after a bare month is its day (`july 20`), so that

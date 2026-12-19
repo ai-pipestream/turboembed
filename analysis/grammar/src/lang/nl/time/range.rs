@@ -240,6 +240,7 @@ pub(super) fn b_until_including(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
         numbered: en::NUMBERED,
         half: &["half"],
         hour_marks: (&["uur", "u"], 24),
+        dutch: true,
     };
     en::through_period(v, c, &joiners)
 }
