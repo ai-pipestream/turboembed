@@ -141,16 +141,52 @@ fn a_thread_count_under_one_is_refused() {
     }
 }
 
-#[test]
-fn chunking_by_threads_changes_only_the_order_of_sums() {
-    let index = DataIndex::index(&events(), &IndexParams::new(IndexerKind::OnePass, 0, true)).unwrap();
+/// Every parameter after every iteration, for `threads`.
+fn run(index: &DataIndex, params: GisParams) -> Vec<Vec<f64>> {
     let stop = LogLikelihoodThresholdBreached::default();
-    let one = train_model(&index, &GisParams::default(), &mut TrainingConfiguration::default(), &stop, &mut |_, _| {})
-        .unwrap();
-    let params = GisParams { threads: 3, ..GisParams::default() };
-    let three = train_model(&index, &params, &mut TrainingConfiguration::default(), &stop, &mut |_, _| {}).unwrap();
-    for (a, b) in one.all_parameters().iter().zip(three.all_parameters()) {
-        assert!((a - b).abs() < 1e-9, "{a} vs {b}");
+    let mut seen = Vec::new();
+    let model =
+        train_model(index, &params, &mut TrainingConfiguration::default(), &stop, &mut |_, p| seen.push(p.to_vec()))
+            .unwrap();
+    seen.push(model.all_parameters().to_vec());
+    seen
+}
+
+#[test]
+fn every_thread_count_trains_the_single_threaded_model_bit_for_bit() {
+    let index = DataIndex::index(&events(), &IndexParams::new(IndexerKind::OnePass, 0, true)).unwrap();
+    for base in [
+        GisParams::default(),
+        GisParams { smoothing: Smoothing::Simple { observation: 0.1 }, ..GisParams::default() },
+        GisParams { smoothing: Smoothing::Gaussian { sigma: 0.5 }, ..GisParams::default() },
+    ] {
+        let one = run(&index, base);
+        for threads in [2, 3, 4, 7, 64] {
+            assert_eq!(run(&index, GisParams { threads, ..base }), one, "threads {threads}");
+        }
+    }
+}
+
+#[test]
+fn many_outcomes_and_real_values_train_the_same_model_on_every_thread_count() {
+    // 1,200 outcomes keep the blocks of probabilities short, so the pass
+    // crosses several of them.
+    let events: Vec<Event> = (0..3000)
+        .map(|i| {
+            let context = vec![
+                JavaString::new(&format!("w={}", i % 97)),
+                JavaString::new(&format!("s={}", i % 13)),
+                JavaString::new(&format!("o={}", i % 1200)),
+            ];
+            let values = Some(vec![1.0 + (i % 5) as f32 * 0.25, 0.5 + (i % 2) as f32, 1.0]);
+            Event::with_values(format!("o{}", i % 1200), context, values).unwrap()
+        })
+        .collect();
+    let index = DataIndex::index(&events, &IndexParams::new(IndexerKind::OnePassRealValue, 0, true)).unwrap();
+    let base = GisParams { iterations: 3, ..GisParams::default() };
+    let one = run(&index, base);
+    for threads in [2, 5] {
+        assert_eq!(run(&index, GisParams { threads, ..base }), one, "threads {threads}");
     }
 }
 
