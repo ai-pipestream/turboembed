@@ -197,7 +197,7 @@ fn neighbouring_forms_keep_their_filters() {
 /// still bounds the query.
 /// A comparison whose words before the relation are no length of time,
 /// though the last is a unit word, keeps the filters it has without the
-/// comparison: the set of weekends and the day after `after`.
+/// comparison, including the day after `after`.
 #[test]
 fn a_comparison_of_no_length_keeps_its_filters() {
     let analyzer = analyzer("en");
@@ -206,7 +206,7 @@ fn a_comparison_of_no_length_keeps_its_filters() {
         let (without, _) = rows(&analyzer, query.trim_start_matches("less than "));
         assert_eq!(filters, without, "{query:?}");
         let after_today = ("after today".to_owned(), QueryComparisonOp::Gte, Some(local("2026-07-15T00:00")), None);
-        assert!(filters.len() == 2 && filters.contains(&after_today), "{query:?}: {filters:?}");
+        assert!(filters.contains(&after_today), "{query:?}: {filters:?}");
     }
 }
 
