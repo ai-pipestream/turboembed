@@ -18,23 +18,22 @@ impl Words {
     /// ranges without partial overlaps), under which entry `t` equals
     /// [`Self::of_token`]`(Ix::new(t as u32))`.
     pub fn by_token(&self, token_count: usize) -> Vec<IxRange<Words>> {
-        let mut out = vec![IxRange::new(0, 0); token_count];
+        let mut out = Vec::with_capacity(token_count);
         let mut w = 0usize;
         let m = self.tokens.len();
-        while w < m {
+        while w < m && out.len() < token_count {
             let r = self.tokens[w];
             let w_start = w as u32;
             w += 1;
             while w < m && self.tokens[w] == r {
                 w += 1;
             }
-            let range = IxRange::new(w_start, w as u32);
-            let t_start = r.start.get().min(token_count);
-            let t_end = r.end.get().min(token_count);
-            if t_start < t_end {
-                out[t_start..t_end].fill(range);
-            }
+            // A gap before this run has its insertion point at the
+            // first word of the run. Both endpoints advance monotonically.
+            out.resize(r.start.get().min(token_count), IxRange::new(w_start, w_start));
+            out.resize(r.end.get().min(token_count), IxRange::new(w_start, w as u32));
         }
+        out.resize(token_count, IxRange::new(m as u32, m as u32));
         out
     }
 

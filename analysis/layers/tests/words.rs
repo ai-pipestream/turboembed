@@ -308,6 +308,36 @@ fn linear_token_projection_matches_binary_search_and_joins_split_lemmas() {
 }
 
 #[test]
+fn by_token_preserves_word_insertion_points_across_gaps_and_clipped_runs() {
+    let mut words = Words::new();
+    assert!(words.by_token(0).is_empty());
+    assert_eq!(words.by_token(3), [IxRange::new(0, 0); 3]);
+
+    // Token 1 splits into two words. A single word spans tokens 4 and 5.
+    words.push_word(IxRange::new(1, 2), Some("de"), None);
+    words.push_word(IxRange::new(1, 2), Some("el"), None);
+    words.push_word(IxRange::new(4, 6), None, None);
+    words.check().unwrap();
+    let expected = [
+        IxRange::new(0, 0),
+        IxRange::new(0, 2),
+        IxRange::new(2, 2),
+        IxRange::new(2, 2),
+        IxRange::new(2, 3),
+        IxRange::new(2, 3),
+        IxRange::new(3, 3),
+        IxRange::new(3, 3),
+    ];
+    for count in 0..=expected.len() {
+        let ranges = words.by_token(count);
+        assert_eq!(ranges, expected[..count], "token count {count}");
+        for (i, range) in ranges.into_iter().enumerate() {
+            assert_eq!(range, words.of_token(Ix::new(i as u32)));
+        }
+    }
+}
+
+#[test]
 fn project_dependencies_drops_intra_token_arcs_and_prevents_contraction_cycles() {
     let rels = TagSet::new("ud", &["root", "nsubj", "aux", "advmod", "obj"]);
     // Tokens: 0="Acme", 1="didn't" (words 1="did", 2="n't"), 2="acquire", 3="Beta"
