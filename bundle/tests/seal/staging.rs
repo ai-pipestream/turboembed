@@ -240,6 +240,7 @@ fn staged_hefs_require_the_recipe_calibration_digest_for_every_target() {
         ("bge-small-en-v1.5-hailo", "hailo8"),
         ("bge-small-en-v1.5-hailo", "hailo8l"),
         ("bge-small-en-v1.5-hailo", "hailo10h"),
+        ("bge-small-en-v1.5-hailo-s256", "hailo10h"),
         ("bge-base-en-v1.5-hailo", "hailo8"),
         ("bge-base-en-v1.5-hailo", "hailo8l"),
         ("bge-base-en-v1.5-hailo", "hailo10h"),
@@ -248,10 +249,11 @@ fn staged_hefs_require_the_recipe_calibration_digest_for_every_target() {
         let d = scratch(&format!("staged-{recipe_name}-{target}"));
         let (mut r, upstream, bundle) = staged_ir(&d);
         let source = Recipe::load(&root().join(format!("bundle/recipes/{recipe_name}.json"))).unwrap();
-        let name = format!("hef-{target}-s128");
-        let artifact = source.manifest["artifacts"].as_array().unwrap().iter().find(|a| a["name"] == name).unwrap();
+        let artifact = source.manifest["artifacts"].as_array().unwrap().iter().find(|a| a["target"] == target).unwrap();
+        let (name, seq) = (artifact["name"].as_str().unwrap(), artifact["fixed_seq"].as_u64().unwrap());
+        assert_eq!(name, format!("hef-{target}-s{seq}"));
         let artifacts = r.manifest["artifacts"].as_array_mut().unwrap();
-        *artifacts.iter_mut().find(|a| a["name"] == name).unwrap() = artifact.clone();
+        *artifacts.iter_mut().find(|a| a["target"] == target).unwrap() = artifact.clone();
         let file = bundle.join(artifact["files"][0].as_str().unwrap());
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         fs::write(&file, HEF).unwrap();
@@ -278,7 +280,7 @@ fn staged_hefs_require_the_recipe_calibration_digest_for_every_target() {
             "tool_version": if target == "hailo10h" { "5.4.0" } else { "3.34.0" },
             "reproducible": true,
             "container": artifact["produced_by"]["container"],
-            "settings": [format!("hw_arch={target}"), "seq=128", "heads=4", "masked=-100.0", "seed=0",
+            "settings": [format!("hw_arch={target}"), format!("seq={seq}"), "heads=4", "masked=-100.0", "seed=0",
                          format!("calibration_texts={rows}"), "cut_max_abs_diff=3e-6",
                          format!("model_optimization_config(calibration, batch_size=8, calibset_size={rows})")]
         });
