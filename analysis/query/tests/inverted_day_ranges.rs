@@ -157,6 +157,10 @@ fn a_shared_month_name_reads_nothing_through_another_grammar() {
             ("may 20 to may 5", "may 20 may 5"),
             ("May 31 to 25 pm", "May 31 25 pm"),
             ("May 31 to 2 uur", "May 31 2 uur"),
+            ("May 31 to 2:75", "May 31 2 75"),
+            ("May 31 to 25:00", "May 31 25 00"),
+            ("May 31 to 2:60", "May 31 2 60"),
+            ("May 31 to 2.75", "May 31 2.75"),
         ],
     );
     wrong.extend(misses(
@@ -176,6 +180,10 @@ fn a_shared_month_name_reads_nothing_through_another_grammar() {
             ("May 31 tot 2", "May 31 2"),
             ("van 20 tot 5 May", "20 5 May"),
             ("tussen 20 en 5 feb", "tussen 20 5 feb"),
+            ("december 31 tot 2:75", "december 31 2 75"),
+            ("december 31 tot 25:00", "december 31 25 00"),
+            ("december 31 tot 2:60", "december 31 2 60"),
+            ("december 31 tot 2.75", "december 31 2.75"),
         ],
     ));
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
@@ -202,6 +210,61 @@ fn equal_forward_and_two_month_ranges_are_unchanged() {
         ("en", "july 31 to 2 august", (vec![range("july 31 to 2 august", "07-31", "08-03")], String::new())),
         ("en", "august 20 - 25", (vec![range("august 20 - 25", "08-20", "08-26")], String::new())),
         ("en", "july 31 to 2 pm", (vec![range("july 31", "07-31", "08-01"), clock("2 pm", 14 * 3_600)], String::new())),
+        // A valid glued clock on the last day splits the pair, on a
+        // shared month name too; a Dutch dotted clock is its bound.
+        (
+            "en",
+            "May 31 to 2:30",
+            (
+                vec![
+                    (
+                        "May 31".to_owned(),
+                        QueryComparisonOp::Range,
+                        Some(local("2027-05-31T00:00")),
+                        Some(local("2027-06-01T00:00")),
+                    ),
+                    ("2:30".to_owned(), QueryComparisonOp::Range, Some(9_000), Some(9_060)),
+                ],
+                String::new(),
+            ),
+        ),
+        (
+            "en",
+            "May 31 to 24:00",
+            (
+                vec![
+                    (
+                        "May 31".to_owned(),
+                        QueryComparisonOp::Range,
+                        Some(local("2027-05-31T00:00")),
+                        Some(local("2027-06-01T00:00")),
+                    ),
+                    ("24:00".to_owned(), QueryComparisonOp::Range, Some(0), Some(60)),
+                ],
+                String::new(),
+            ),
+        ),
+        (
+            "nl",
+            "december 31 tot 2.30",
+            (
+                vec![("december 31 tot 2.30".to_owned(), QueryComparisonOp::Lt, None, Some(local("2026-12-31T02:30")))],
+                String::new(),
+            ),
+        ),
+        (
+            "nl",
+            "december 31 tot 24:00",
+            (
+                vec![(
+                    "december 31 tot 24:00".to_owned(),
+                    QueryComparisonOp::Lt,
+                    None,
+                    Some(local("2026-12-31T00:00")),
+                )],
+                String::new(),
+            ),
+        ),
         // The same split, forward pair and two months on a shared month name.
         (
             "en",

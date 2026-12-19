@@ -134,6 +134,23 @@ fn in_numeric_run(src: &str, toks: &[Tok], at: usize) -> bool {
         || (digits(at + 1) && toks.get(at + 1).is_some_and(|_| glued(gap(src, toks, at + 1))))
 }
 
+/// Whether digit token `at` is glued only on its right to a digit token
+/// by `:` or `.`, so what follows may be the minute of a clock on the
+/// day (`2:30`, Dutch `2.30`). The caller still lets `clock_after`
+/// validate the hour and minute: a valid clock splits the pair, and
+/// an invalid one (`2:75`, `25:00`, `2.75`) leaves it inverted.
+fn glued_clock_tail(src: &str, toks: &[Tok], at: usize) -> bool {
+    let digits =
+        |k: usize| toks.get(k).is_some_and(|t| !t.lower.is_empty() && t.lower.bytes().all(|b| b.is_ascii_digit()));
+    if !digits(at) || !digits(at + 1) {
+        return false;
+    }
+    if at > 0 && digits(at - 1) && matches!(gap(src, toks, at), "/" | "." | "-" | ":" | "\u{2013}") {
+        return false;
+    }
+    matches!(gap(src, toks, at + 1), ":" | ".")
+}
+
 fn days_in(month: u8) -> u8 {
     match month {
         2 => 29,
@@ -225,7 +242,7 @@ fn second_day(
     } else if before.is_some() {
         return None;
     }
-    if in_numeric_run(src, toks, k) {
+    if in_numeric_run(src, toks, k) && !glued_clock_tail(src, toks, k) {
         return None;
     }
     let (day, next) = day_at(src, toks, k)?;
