@@ -787,6 +787,10 @@ where they choose a reading:
   part of the amount, such as `2 months ago` in `1 1/2 months ago` or
   `3 hours` in `1 1/3 hours ago`. Neither a zero denominator (`1 1/0`)
   nor an improper fraction after a whole number (`1 3/2`) gives a length.
+  A digit fraction right before a length unit is that length's amount
+  and never a date, in every language profile: `1/2 días después de
+  hoy`, `hace 1/2 días` and `1/2 dag na vandaag` read as `0,5 días` and
+  `0,5 dag` do, while `reunión el 1/2` is still February 1 or January 2.
   A half written before its unit (`half a month`, `a half month`, `medio
   año`, `media semana`, `een halve maand`) is read the same way: `half a
   month ago` and `medio año después de hoy` stay free text, as `0.5
