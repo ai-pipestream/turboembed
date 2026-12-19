@@ -119,9 +119,12 @@ fn clock_cue_before(src: &str, span: Span) -> bool {
 /// 5a a 7a`, `5a hasta 7p`): the first end of a clock range keeps its
 /// clock as the second, after its cue, does.
 fn clock_range_follows(src: &str, span: Span) -> bool {
-    let mut words = src[span.end as usize..].split([' ', '\t']).filter(|w| !w.is_empty());
+    // Punctuation between the first clock and its connector (`5a, a 7a`),
+    // or after the second clock (`de 5a a 7a.`), does not end the range.
+    let punct = |c: char| matches!(c, '.' | ',' | ';' | ':' | '!' | '?' | ')' | ']' | '}');
+    let mut words = src[span.end as usize..].split([' ', '\t']).filter(|w| !w.is_empty() && !w.chars().all(punct));
     let clock = |w: &str| {
-        let bytes = w.as_bytes();
+        let bytes = w.trim_end_matches(punct).as_bytes();
         bytes.len() >= 2
             && matches!(bytes[bytes.len() - 1], b'a' | b'A' | b'p' | b'P')
             && bytes[..bytes.len() - 1].iter().all(|b| b.is_ascii_digit())
