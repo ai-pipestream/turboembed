@@ -83,28 +83,33 @@ pub(in crate::lang) fn b_years_digits(v: &[Value], c: &Ctx<'_>) -> Option<Value>
 }
 
 /// Whether another four-digit year follows the match in its paragraph,
-/// alone or after a comma, a semicolon, an en or em dash, `y`, `o` or
-/// `ni`, with `y/o` counting as `y`: `los años 2020 y 2021` lists two
-/// years, and the first of them is no decade. After `entre` only `y`
-/// joins the two as the ends of one range.
+/// alone or after a separator sequence: a comma or semicolon, then a
+/// conjunction, either alone, an en or em dash alone, `y`, `o` or
+/// `ni`, with `y/o` counting as one conjunction: `los años 2020 y
+/// 2021` and `los años 2020, y 2021` list two years, and the first of
+/// them is no decade. After `entre` only a `y` that directly joins
+/// two years, not the `y` of `y/o`, joins them as one range.
 fn lists_years(c: &Ctx<'_>) -> bool {
     let Some(first) = c.after() else { return false };
-    if c.before().is_some_and(|b| c.word(b) == "entre") && c.word(first) == "y" {
+    let year = |a: usize| c.raw(a).len() == 4 && c.raw(a).bytes().all(|b| b.is_ascii_digit());
+    let entre_range = c.before().is_some_and(|b| c.word(b) == "entre")
+        && c.word(first) == "y"
+        && first + 1 < c.lexed.len()
+        && year(first + 1);
+    if entre_range {
         return false;
     }
     let mut a = first;
-    if c.is_punct(a, ',')
-        || c.is_punct(a, ';')
-        || c.is_punct(a, '\u{2013}')
-        || c.is_punct(a, '\u{2014}')
-        || matches!(c.word(a), "y" | "o" | "ni")
-    {
+    let comma = c.is_punct(a, ',') || c.is_punct(a, ';');
+    if comma || c.is_punct(a, '\u{2013}') || c.is_punct(a, '\u{2014}') {
+        a += 1;
+    }
+    if (a == first || comma) && a < c.lexed.len() && matches!(c.word(a), "y" | "o" | "ni") {
         let was_y = c.word(a) == "y";
         a += 1;
         if was_y && a + 1 < c.lexed.len() && c.is_punct(a, '/') && c.word(a + 1) == "o" {
             a += 2;
         }
     }
-    let year = |a: usize| c.raw(a).len() == 4 && c.raw(a).bytes().all(|b| b.is_ascii_digit());
     a < c.lexed.len() && (first..=a).all(|i| c.joins_previous(i)) && year(a)
 }

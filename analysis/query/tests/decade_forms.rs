@@ -375,22 +375,25 @@ fn spanish_years_in_a_list_read_as_each_year() {
 }
 
 /// Years listed after `los años` with wider separators are those years:
-/// a semicolon, an em dash, `ó`, `ni`, `y/o`, and a comma after
-/// `entre`, where only `y` joins a range. An en dash joins the two
-/// years as one range instead.
+/// a semicolon, an em dash, `ó`, `ni`, `y/o`, a comma before a
+/// conjunction, and a comma or `y/o` after `entre`, where only a `y`
+/// that directly joins two years joins a range. An en dash joins the
+/// two years as one range instead.
 #[test]
 fn spanish_years_in_wider_lists_read_as_each_year() {
     let year = |y: i32| {
         let (start, end) = (local(&format!("{y}-01-01T00:00")), local(&format!("{}-01-01T00:00", y + 1)));
         (y.to_string(), QueryComparisonOp::Range, Some(start), Some(end))
     };
-    let lists: [(&str, &[i32]); 6] = [
+    let lists: [(&str, &[i32]); 8] = [
         ("los años 2020; 2021", &[2020, 2021]),
         ("los años 2020\u{2014}2021", &[2020, 2021]),
         ("los años 2020 ó 2021", &[2020, 2021]),
         ("los años 2020 ni 2021", &[2020, 2021]),
         ("los años 2020 y/o 2021", &[2020, 2021]),
         ("entre los años 2020, 2021", &[2020, 2021]),
+        ("los años 2020, y 2021", &[2020, 2021]),
+        ("entre los años 2020 y/o 2021", &[2020, 2021]),
     ];
     let mut misses = Vec::new();
     for lang in ["es", "en", "nl"] {
