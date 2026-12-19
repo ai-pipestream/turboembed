@@ -39,16 +39,7 @@ pub const SPLIT: &str = "s";
 /// `SentenceDetectorME.NO_SPLIT`.
 pub const NO_SPLIT: &str = "n";
 
-/// `opennlp.tools.sentdetect.lang.Factory.getEOSCharacters`: the end
-/// characters of a language when a factory is given none.
-pub fn default_eos_characters(language: &str) -> &'static str {
-    match language {
-        "th" | "tha" => " \n",
-        "pt" | "por" => ".?!;:()\u{AB}\u{BB}'\"",
-        "jpn" => "\u{3002}\u{FF01}\u{FF1F}",
-        _ => ".!?",
-    }
-}
+pub use turbo_sentdetect::eos::default_eos_characters;
 
 /// `SentenceDetectorFactory(languageCode, useTokenEnd, abbreviationDictionary,
 /// eosCharacters)` as a training run uses it.
@@ -320,6 +311,52 @@ mod tests {
     }
 
     #[test]
+    fn unicode_end_defaults_are_shared_by_language_aliases() {
+        for language in ["ar", "ara", "ar-EG", "und"] {
+            assert!(default_eos_characters(language).contains('؟'), "{language}");
+        }
+        for language in ["ja", "jpn", "ja-JP", "und"] {
+            assert!(default_eos_characters(language).contains('。'), "{language}");
+        }
+        assert!(!default_eos_characters("ja").contains('」'));
+    }
+
+    #[test]
+    fn model_manifest_punctuation_wins_over_unicode_defaults() {
+        use turbo_maxent::ModelFile;
+        use turbo_sentdetect::SentenceModel;
+        use turbo_train::Key;
+
+        let mut params = TrainingParameters::new();
+        params.put(Key::ITERATIONS, 2);
+        params.put(Key::CUTOFF, 0);
+        let stamp = Stamp::at(0);
+        let factory = SentenceDetectorFactory::new("en", true, None, Some(".!?")).unwrap();
+        let trained = train_sentence_model(
+            &samples("Dr. Smith left.\nDid you see him? Yes!\n"),
+            &factory,
+            &params,
+            &mut TrainingConfiguration::default(),
+            stamp,
+        )
+        .unwrap();
+        let original = ModelFile::from_trained_archive(trained.package.to_bytes()).unwrap();
+        let weights = original.entry(MODEL_ENTRY).unwrap();
+        for (lang, mark) in [("ar", '؟'), ("ja", '。'), ("und", '？')] {
+            for spec in [None, Some(""), Some(".!?")] {
+                let mut manifest = stamp.manifest(COMPONENT_NAME, lang);
+                manifest.set(USE_TOKEN_END_KEY, "true");
+                if let Some(spec) = spec {
+                    manifest.set(EOS_CHARACTERS_KEY, spec);
+                }
+                let package = packaged(manifest, vec![(MODEL_ENTRY, weights.to_vec())]).unwrap();
+                let model = SentenceModel::from_trained_archive(package.to_bytes()).unwrap();
+                assert_eq!(model.eos().contains(mark as u16), spec != Some(".!?"), "{lang}: {spec:?}");
+            }
+        }
+    }
+
+    #[test]
     fn the_language_decides_the_end_characters_and_the_manifest_always_lists_them() {
         let pt = SentenceDetectorFactory::new("pt", true, None, None).unwrap();
         assert_eq!(pt.eos_string(), ".?!;:()\u{AB}\u{BB}'\"");
@@ -352,5 +389,41 @@ mod tests {
         let s = samples("See Dr. Who.\n");
         let events = sd_events(&s, &f);
         assert!(events[0].context().iter().any(|c| c.as_bytes() == b"xabbrev"));
+    }
+}
+
+#[cfg(test)]
+mod japanese_tests {
+    use super::*;
+    use std::sync::Arc;
+    use turbo_formats::native::SentenceReader;
+    use turbo_sentdetect::{SentenceDetector, SentenceModel};
+    use turbo_train::Key;
+
+    #[test]
+    fn quoted_sentences_split_after_training_and_archive_loading() {
+        let mut params = TrainingParameters::new();
+        params.put(Key::ITERATIONS, 60);
+        params.put(Key::CUTOFF, 0);
+        let factory = SentenceDetectorFactory::new("ja", true, None, None).unwrap();
+        let corpus = "「京都です。」\n「東京です。」\n「大阪です。」\n「奈良です。」\n「神戸です。」\n「札幌です。」\n「仙台です。」\n「広島です。」\n\
+                      京都です。大阪です。\n東京です。大阪です。\n大阪です。\n奈良です。\n神戸です。\n札幌です。\n仙台です。\n広島です。\n";
+        let samples: Vec<_> = SentenceReader::new(corpus).unwrap().map(|s| s.unwrap()).collect();
+        let trained =
+            train_sentence_model(&samples, &factory, &params, &mut TrainingConfiguration::default(), Stamp::at(0))
+                .unwrap();
+        let model = Arc::new(SentenceModel::from_trained_archive(trained.package.to_bytes()).unwrap());
+        let detector = SentenceDetector::new(model);
+        for (text, want) in [
+            ("「京都です。」大阪です。", &["「京都です。」", "大阪です。"][..]),
+            ("「京都です。」東京です。", &["「京都です。」", "東京です。"][..]),
+            ("「京都です。」 大阪です。", &["「京都です。」", "大阪です。"][..]),
+            ("京都です。大阪です。", &["京都です。", "大阪です。"][..]),
+        ] {
+            let mut found = Vec::new();
+            detector.detect(text, &mut found);
+            let got: Vec<_> = found.iter().map(|(span, _)| &text[span.start as usize..span.end as usize]).collect();
+            assert_eq!(got, want, "{text}");
+        }
     }
 }

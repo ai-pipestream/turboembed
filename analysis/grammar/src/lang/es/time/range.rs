@@ -28,10 +28,6 @@ pub(super) use invalid_iso::cued_invalid_iso;
 
 mod counted;
 mod signed;
-#[rustfmt::skip]
-use counted::{
-    COUNTS_A_PARTIR, COUNTS_ANTES, COUNTS_DESPUES, DE_COUNTS_A_PARTIR, DE_COUNTS_ANTES, DE_COUNTS_DESPUES, ENTRE_COUNTS_A_PARTIR, ENTRE_COUNTS_ANTES, ENTRE_COUNTS_DESPUES, HACE_COUNTS, HACE_DE_COUNTS, HACE_ENTRE_COUNTS, counts, counts_back, entre_counts, entre_counts_back, hace_counts, hace_entre_counts,
-};
 
 fn b_approx(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     crate::time::comparison::horizontal_gaps(c, c.start).then_some(())?;
@@ -227,15 +223,27 @@ const QUERY_STARTING: [Rule; 2] = starting_rules(en::b_since);
 /// Keep rule order identical for both consumers; only the starting builders and `hasta` differ.
 /// The signed bounds open the rules after the starting ones.
 pub(super) fn rule_parts(query: bool) -> [&'static [Rule]; 3] {
-    static UNTIL: std::sync::OnceLock<Vec<Rule>> = std::sync::OnceLock::new();
+    static COMPAT_BEFORE: std::sync::OnceLock<Vec<Rule>> = std::sync::OnceLock::new();
+    static QUERY_BEFORE: std::sync::OnceLock<Vec<Rule>> = std::sync::OnceLock::new();
+    static QUERY_AFTER_COUNTED: std::sync::OnceLock<Vec<Rule>> = std::sync::OnceLock::new();
     static AFTER: std::sync::OnceLock<Vec<Rule>> = std::sync::OnceLock::new();
-    let until = || crate::lang::rebuild_rules(&UNTIL, BEFORE_STARTING, &[("moded_hasta", en::b_until_period)]);
-    let (before, starting) =
-        if query { (until(), &QUERY_STARTING[..]) } else { (BEFORE_STARTING, &COMPAT_STARTING[..]) };
+    let (before, starting) = if query {
+        let after_counted =
+            crate::lang::rebuild_rules(&QUERY_AFTER_COUNTED, AFTER_COUNTED, &[("moded_hasta", en::b_until_period)]);
+        (
+            crate::lang::concat_rules(&QUERY_BEFORE, &[BEFORE_COUNTED, counted::RULES, after_counted]),
+            &QUERY_STARTING[..],
+        )
+    } else {
+        (
+            crate::lang::concat_rules(&COMPAT_BEFORE, &[BEFORE_COUNTED, counted::RULES, AFTER_COUNTED]),
+            &COMPAT_STARTING[..],
+        )
+    };
     [before, starting, crate::lang::concat_rules(&AFTER, &[signed::RULES, AFTER_STARTING])]
 }
 
-static BEFORE_STARTING: &[Rule] = &[
+static BEFORE_COUNTED: &[Rule] = &[
     rr("to_a", TO, &[word("a")], en::b_empty),
     rr("to_al", TO, &[word("al")], en::b_empty),
     rr("to_hasta", TO, &[word("hasta")], en::b_empty),
@@ -364,19 +372,9 @@ static BEFORE_STARTING: &[Rule] = &[
         &[node(MONTH), node(MDAY), node(TO), node(MDAY), opt_word(","), node(YEAR)],
         en::b_month_days,
     ),
-    // A counted move: `de 3 a 5 días después de hoy`.
-    rr("range_counts_despues", RANGE, COUNTS_DESPUES, counts),
-    rr("range_de_counts_despues", RANGE, DE_COUNTS_DESPUES, counts),
-    rr("range_counts_a_partir", RANGE, COUNTS_A_PARTIR, counts),
-    rr("range_de_counts_a_partir", RANGE, DE_COUNTS_A_PARTIR, counts),
-    rr("range_entre_counts_despues", RANGE, ENTRE_COUNTS_DESPUES, entre_counts),
-    rr("range_entre_counts_a_partir", RANGE, ENTRE_COUNTS_A_PARTIR, entre_counts),
-    rr("range_counts_antes", RANGE, COUNTS_ANTES, counts_back),
-    rr("range_de_counts_antes", RANGE, DE_COUNTS_ANTES, counts_back),
-    rr("range_entre_counts_antes", RANGE, ENTRE_COUNTS_ANTES, entre_counts_back),
-    rr("range_hace_counts", RANGE, HACE_COUNTS, hace_counts),
-    rr("range_hace_de_counts", RANGE, HACE_DE_COUNTS, hace_counts),
-    rr("range_hace_entre_counts", RANGE, HACE_ENTRE_COUNTS, hace_entre_counts),
+];
+
+static AFTER_COUNTED: &[Rule] = &[
     // Clock ranges.
     rr("trange", TRANGE, &[node(TPOINT), node(TO), node(ATPOINT)], b_trange),
     rr("trange_de", TRANGE, &[word("de"), node(ATPOINT), node(TO), node(ATPOINT)], b_trange),
