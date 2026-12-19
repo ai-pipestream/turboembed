@@ -382,3 +382,34 @@ fn a_week_number_keeps_its_boundaries_before_keer() {
         assert!(found.is_empty(), "{found:?}");
     }
 }
+
+/// A bare `the week`, `the day` or `the weekend` stands unless the next
+/// word in the same phrase goes on naming it. An unrelated word across a
+/// paragraph break or a skipped address names nothing, and a naming word
+/// across that boundary names nothing either.
+#[test]
+fn a_bare_unit_keeps_its_reading_across_a_phrase_boundary() {
+    for a in [TimeAnnotator::english(), TimeAnnotator::english_for_queries()] {
+        for (text, surface) in [
+            ("the week\n\nnotes", "the week"),
+            ("the day\n\nnotes", "the day"),
+            ("the weekend\n\nnotes", "the weekend"),
+            ("the week https://example.com notes", "the week"),
+            ("the day https://example.com notes", "the day"),
+            ("the weekend https://example.com notes", "the weekend"),
+            ("the week\n\nafter", "the week"),
+            ("the weekend https://example.com after", "the weekend"),
+        ] {
+            let found = rows(&a, text);
+            assert_eq!(found.len(), 1, "{text:?}: {found:?}");
+            assert_eq!(found[0].0, surface, "{text:?}: {found:?}");
+        }
+        for text in ["the week after", "the day of the meeting", "the weekend after"] {
+            let found = rows(&a, text);
+            assert!(
+                found.iter().all(|row| !matches!(row.0.as_str(), "the week" | "the day" | "the weekend")),
+                "{text:?}: {found:?}"
+            );
+        }
+    }
+}

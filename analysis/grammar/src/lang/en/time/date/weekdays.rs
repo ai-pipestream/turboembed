@@ -188,12 +188,6 @@ pub(in crate::lang) fn b_month(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     emit_date(c, cal(YearRef::Any, term(&v[0]).0, 0, 0)?)
 }
 
-/// `the month of October`, `de maand van oktober`: the month named
-/// after it.
-pub(in crate::lang) fn b_month_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    emit_point(c, plain(c, v.last()?)?)
-}
-
 pub(in crate::lang) fn b_rel_month(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let (n, kind) = term(&v[0]);
     if !matches!(kind, rel::THIS | rel::NEXT | rel::LAST) {

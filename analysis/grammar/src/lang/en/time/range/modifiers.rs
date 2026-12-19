@@ -207,31 +207,16 @@ pub(in crate::lang) fn b_until(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// from now`). A clock, a move with a clock part or an edge (`until 3 hours
 /// from now`, `until the start of next week`) stays a bound at its start.
 pub(in crate::lang) fn b_until_period(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let whole = whole_date(c, v.last()?)?;
-    let weekday_after = tval(c, v.last()?).is_some_and(|value| {
-        let TimeValue::Point { point, .. } = value else { return false };
+    let value = v.last()?;
+    let weekday_after = tval(c, value).is_some_and(|time| {
+        let TimeValue::Point { point, .. } = time else { return false };
         matches!(point.date, DateSpec::WeekdayRel { .. } | DateSpec::Cal { weekday: 1..=7, .. })
             && c.after().is_some_and(|a| c.word(a) == "after" && c.joins_previous(a))
     });
-    let named = bounds::named_unit_with_tail(c);
-    let whole = matches!(whole, Some(true)) || whole == Some(false) && !named;
-    let whole = whole && !weekday_after;
-    relate(c, v.last()?, if whole { Relation::Until } else { Relation::Before })
-}
-
-/// Whether a point names a whole calendar period: a date with no clock, no
-/// clock part in its move, no portion and no clip (`None` inside if not).
-/// Inside, whether that period is one day: a day named or counted (`friday`,
-/// `tomorrow`), or any date moved by whole days or longer (`2 weeks from
-/// today`), which lands on one day.
-fn whole_date(c: &Ctx<'_>, v: &Value) -> Option<Option<bool>> {
-    let TimeValue::Point { point, modifier, clip } = tval(c, v)? else { return None };
-    let whole = point.date != DateSpec::None
-        && point.time == TimeOfDay::None
-        && !point.shift.parts().iter().any(|(unit, _)| unit.is_clock())
-        && modifier.portion == Portion::Whole
-        && !clip;
-    Some(whole.then(|| point.date.is_day() || !point.shift.is_zero()))
+    if weekday_after {
+        return relate(c, value, Relation::Before);
+    }
+    relate(c, value, bounds::DateCue::Until.relation(c, value)?)
 }
 
 /// The query builder for `by`: a day, named, relative or moved (`by friday`,

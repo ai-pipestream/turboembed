@@ -163,7 +163,6 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("monthd_my", MONTHD, &[node(DIG), glued_word("-"), glued(DIG)], b_my_digits),
     rr("monthd_nth", MONTHD, &[node(ORD), word("month"), word("of"), node(PERIOD)], b_nth_month),
     rr("monthd_the_nth", MONTHD, &[word("the"), node(ORD), word("month"), word("of"), node(PERIOD)], b_nth_month),
-    rr("monthd_the_month_of", MONTHD, &[word("the"), word("month"), word("of"), node(MONTHD)], b_month_of),
     // Periods.
     rr("period_year", PERIOD, &[node(YEAR)], b_period_year),
     rr("period_year_spelled", PERIOD, &[node(YEAR)], b_period_year_spelled),

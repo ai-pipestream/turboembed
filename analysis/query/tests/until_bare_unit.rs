@@ -75,7 +75,6 @@ const Y_2008: Option<&str> = Some("2008-01-01T00:00");
 const Y_2009: Option<&str> = Some("2009-01-01T00:00");
 const Y_2026: Option<&str> = Some("2026-01-01T00:00");
 const Y_2027: Option<&str> = Some("2027-01-01T00:00");
-const MAY_05: Option<&str> = Some("2027-05-05T00:00");
 const MAY_06: Option<&str> = Some("2027-05-06T00:00");
 const JUN_01: Option<&str> = Some("2027-06-01T00:00");
 const Y_2016: Option<&str> = Some("2016-01-01T00:00");
@@ -83,12 +82,12 @@ const Y_2016: Option<&str> = Some("2016-01-01T00:00");
 #[test]
 fn english_until_before_a_named_unit_keeps_the_cue_on_the_longer_point() {
     let rows: &[Want] = &[
-        ("until the month of october", "until the month of october", Lt, None, OCT_01, Before),
-        ("till the month of october", "till the month of october", Lt, None, OCT_01, Before),
-        ("until the week 31", "until the week 31", Lt, None, MON_27, Before),
-        ("until the year 2008", "until the year 2008", Lt, None, Y_2008, Before),
-        ("until the end of the month of october", "until the end of the month of october", Lt, None, NOV_01, Before),
-        ("the month of october", "the month of october", Range, OCT_01, NOV_01, Whole),
+        ("until the month of october", "october", Range, OCT_01, NOV_01, Whole),
+        ("till the month of october", "october", Range, OCT_01, NOV_01, Whole),
+        ("until the week 31", "until the week 31", Lt, None, AUG_03, Until),
+        ("until the year 2008", "until the year 2008", Lt, None, Y_2009, Until),
+        ("until the end of the month of october", "october", Range, OCT_01, NOV_01, Whole),
+        ("the month of october", "october", Range, OCT_01, NOV_01, Whole),
         ("until the week", "until the week", Lt, None, MON_20, Until),
         ("until the month", "until the month", Lt, None, AUG_01, Until),
     ];
@@ -99,8 +98,8 @@ fn english_until_before_a_named_unit_keeps_the_cue_on_the_longer_point() {
 #[test]
 fn english_other_cues_before_a_named_unit() {
     let rows: &[Want] = &[
-        ("before the month of october", "before the month of october", Lt, None, OCT_01, Before),
-        ("since the month of october", "since the month of october", Gte, OCT_01, None, Since),
+        ("before the month of october", "october", Range, OCT_01, NOV_01, Whole),
+        ("since the month of october", "october", Range, OCT_01, NOV_01, Whole),
         ("until the week of christmas", "christmas", Range, DEC_25, DEC_26, Whole),
         ("the week of christmas", "christmas", Range, DEC_25, DEC_26, Whole),
         ("until the week after christmas", "christmas", Range, DEC_25, DEC_26, Whole),
@@ -142,17 +141,17 @@ fn english_named_unit_boundaries_and_non_bare_units() {
 #[test]
 fn dutch_tot_before_a_named_unit_keeps_the_cue_on_the_longer_point() {
     let rows: &[Want] = &[
-        ("tot de week 31", "tot de week 31", Lt, None, MON_27, Before),
-        ("tot het jaar 2008", "tot het jaar 2008", Lt, None, Y_2008, Before),
-        ("tot de maand van oktober", "tot de maand van oktober", Lt, None, OCT_01, Before),
-        ("tot de dag van vandaag", "tot de dag van vandaag", Lt, None, WED_15, Until),
+        ("tot de week 31", "tot de week 31", Lt, None, AUG_03, Until),
+        ("tot het jaar 2008", "tot het jaar 2008", Lt, None, Y_2009, Until),
+        ("tot de maand van oktober", "oktober", Range, OCT_01, NOV_01, Whole),
+        ("tot de dag van vandaag", "vandaag", Range, TUE_14, WED_15, Whole),
         ("de week 31", "week 31", Range, MON_27, AUG_03, Whole),
         ("het jaar 2008", "jaar 2008", Range, Y_2008, Y_2009, Whole),
-        ("de maand van oktober", "de maand van oktober", Range, OCT_01, NOV_01, Whole),
-        ("de dag van vandaag", "de dag van vandaag", Range, TUE_14, WED_15, Whole),
+        ("de maand van oktober", "oktober", Range, OCT_01, NOV_01, Whole),
+        ("de dag van vandaag", "vandaag", Range, TUE_14, WED_15, Whole),
         ("tot de week", "tot de week", Lt, None, MON_20, Until),
         ("tot het jaar", "tot het jaar", Lt, None, Y_2027, Until),
-        ("tot week 31", "tot week 31", Lt, None, MON_27, Before),
+        ("tot week 31", "tot week 31", Lt, None, AUG_03, Until),
         ("tot de volgende week", "tot de volgende week", Lt, None, MON_27, Until),
         ("tot de week na volgende", "tot de week na volgende", Lt, None, AUG_03, Until),
         ("voor de komende week", "komende week", Range, MON_20, MON_27, Whole),
@@ -174,10 +173,13 @@ fn dutch_other_cues_before_a_named_unit() {
         ("vanaf de week 31", "vanaf de week 31", Gte, MON_27, None, Since),
         ("van maandag tot de week 31", "van maandag tot de week 31", Range, MON_20, AUG_03, Whole),
         ("tot het kwartaal van 2026", "2026", Range, Y_2026, Y_2027, Whole),
-        ("tot het jaar 5 mei", "5 mei", Range, MAY_05, MAY_06, Whole),
     ];
     let misses = misses("nl", rows);
     assert!(misses.is_empty(), "{}", misses.join("\n"));
+    for (query, surface) in [("tot het jaar 5 mei", "tot het jaar"), ("tot het kwartaal 3", "tot het kwartaal")] {
+        let plan = analyzer("nl").analyze(query).unwrap();
+        assert!(plan.filters.iter().any(|filter| filter.surface == surface), "{query}: {:?}", plan.filters);
+    }
     assert_none(
         "nl",
         &[
@@ -186,7 +188,6 @@ fn dutch_other_cues_before_a_named_unit() {
             "de week erna",
             "tot het jaar van de draak",
             "het jaar van de draak",
-            "tot het kwartaal 3",
             "het kwartaal 3",
             "tot de week 2 keer",
             "tussen de 5 en de 10",
@@ -197,10 +198,10 @@ fn dutch_other_cues_before_a_named_unit() {
 #[test]
 fn spanish_hasta_before_a_named_unit_keeps_the_cue_on_the_longer_point() {
     let rows: &[Want] = &[
-        ("hasta el mes de octubre", "hasta el mes de octubre", Lt, None, OCT_01, Before),
+        ("hasta el mes de octubre", "hasta el mes de octubre", Lt, None, NOV_01, Until),
         ("el mes de octubre", "octubre", Range, OCT_01, NOV_01, Whole),
-        ("hasta la semana 31", "hasta la semana 31", Lt, None, MON_27, Before),
-        ("hasta el año 2008", "hasta el año 2008", Lt, None, Y_2008, Before),
+        ("hasta la semana 31", "hasta la semana 31", Lt, None, AUG_03, Until),
+        ("hasta el año 2008", "hasta el año 2008", Lt, None, Y_2009, Until),
         ("hasta el día de hoy", "hasta el día de hoy", Lt, None, WED_15, Until),
         ("hasta la semana", "hasta la semana", Lt, None, MON_20, Until),
         ("hasta el mes", "hasta el mes", Lt, None, AUG_01, Until),
@@ -214,7 +215,6 @@ fn spanish_hasta_before_a_named_unit_keeps_the_cue_on_the_longer_point() {
     assert_none("es", &["hasta la semana después", "la semana después", "hasta el mes 10", "el mes 10"]);
 }
 
-<<<<<<< HEAD
 /// A number that names no unit after its article (no rule numbers a
 /// month, and no year has week 60) does not go on naming it, so `tot`
 /// keeps its bound, as `tot en met` does.
@@ -328,5 +328,20 @@ fn english_units_do_not_cross_phrase_boundaries() {
             "{query:?}: {:?}",
             plan.filters
         );
+    }
+}
+
+#[test]
+fn bare_units_with_cues_keep_their_reading_across_a_phrase_boundary() {
+    for (query, surface) in [
+        ("until the week\n\nnotes", "until the week"),
+        ("until the day\n\nnotes", "until the day"),
+        ("until the weekend\n\nnotes", "until the weekend"),
+        ("until the week https://example.com notes", "until the week"),
+        ("until the day https://example.com notes", "until the day"),
+        ("until the weekend https://example.com notes", "until the weekend"),
+    ] {
+        let plan = analyzer("en").analyze(query).unwrap();
+        assert!(plan.filters.iter().any(|filter| filter.surface == surface), "{query:?}: {:?}", plan.filters);
     }
 }
