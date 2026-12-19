@@ -589,3 +589,6 @@ fn a_complete_range_can_start_on_a_day_with_only_one_month_reading() {
         assert_eq!(rows(&analyzer(language), query), (expected, String::new()), "{query}");
     }
 }
+
+#[path = "refused_counted_moves/scales.rs"]
+mod scales;

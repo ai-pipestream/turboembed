@@ -1115,6 +1115,11 @@ where they choose a reading:
   still has no reading. The same refusal covers a weekend anchor
   (`1.5 to 3 months after the weekend`) and a length with more than
   one part (`1.5 to 3 months and 2 days from today`).
+  A count that fits in thousandths is checked in its base unit.
+  `1.5 to 3 decades ago` means 15 to 30 years ago and `hace de 1,5 a
+  3 semestres` means 9 to 18 months ago. Grouping follows the language
+  of the time phrase. `1,200 months` and `1.200 meses` both count 1200
+  months. The hyphen in `twenty-one` belongs to the number.
   A slash can also join two fields of a date. A complete date range
   keeps its reading when only one field can be the month, as in
   `7/14 to 3 months from today` and `15/06 a 3 meses después de hoy`.

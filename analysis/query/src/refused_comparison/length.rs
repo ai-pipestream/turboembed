@@ -1,6 +1,9 @@
 //! Exact rational evaluation of fractional time lengths for
 //! [`super::heads_of_refused_lengths`] and [`super::drop_refused_moves`].
 
+use turbo_grammar::engine::{NumeralStyle, Reading};
+use turbo_grammar::time::{Duration, Unit, duration::MILLI};
+
 use crate::lang_model::{is_es_number_word, with_lowercase};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -250,25 +253,24 @@ fn parse_num_rat(s: &str) -> Option<Rat> {
     Rat::new(s.parse::<i128>().ok()?, 1)
 }
 
-/// A counted move has one shared unit. Calendar units, including
-/// working days, have no fixed length.
-pub(crate) fn unit_seconds(lower: &str) -> Option<i128> {
-    match unit_info(lower)?.0 {
-        UnitKind::Fixed(s) => Some(s),
-        UnitKind::Variable => None,
-    }
-}
-
-/// The caller has already identified a fractional amount. Only the
-/// fractional part matters when checking for a split second. Keep the
-/// last decimal mark, as in `1,234.5`.
-pub(crate) fn inexact_fraction(text: &str, seconds: Option<i128>) -> bool {
+/// A shared unit can stand for several base units. Check the fractional
+/// part in thousandths of the written unit before applying its multiplier.
+pub(crate) fn inexact_fraction(text: &str, unit: Unit, times: i32, style: NumeralStyle) -> bool {
     let text = text.trim_end();
     let tail = text.split_whitespace().next_back().unwrap_or_default();
     let fraction = if tail.contains('/') {
         parse_num_rat(tail)
     } else if let Some(r) = tail.chars().next_back().and_then(vulgar_rat) {
         Some(r)
+    } else if tail.starts_with(|c: char| c.is_ascii_digit()) {
+        // The grammar reads `1,200` as 1200 in English and 1.2 in
+        // Spanish and Dutch. Use its own group and decimal separators.
+        let Reading::One { end, value } = style.read(tail, 0, &mut Vec::new()) else { return true };
+        let Some(milli) = value.shift(3).and_then(|n| n.to_i64()) else { return true };
+        if end != tail.len() {
+            return true;
+        }
+        Rat::new(i128::from(milli % i64::from(MILLI)), i128::from(MILLI))
     } else if let Some((_, digits)) = tail.rsplit_once(['.', ',']) {
         let digits = digits.trim_end_matches('0');
         if digits.is_empty() {
@@ -284,7 +286,12 @@ pub(crate) fn inexact_fraction(text: &str, seconds: Option<i128>) -> bool {
     // b_amount_num must first express the count in thousandths
     // of its unit. Even though a third of an hour has 1200 seconds,
     // the grammar cannot build its amount. Rat is already reduced.
-    fraction.is_none_or(|r| 1000 % r.den != 0 || r.mul_int(seconds.unwrap_or(1)).is_none_or(|s| !s.is_whole()))
+    let Some(r) = fraction else { return true };
+    if i128::from(MILLI) % r.den != 0 {
+        return true;
+    }
+    let milli = (r.num % r.den) * (i128::from(MILLI) / r.den);
+    Duration::of(unit, milli as i32 * times).exact().is_none()
 }
 
 fn has_following_unit(atoms: &[Atom], from: usize) -> bool {

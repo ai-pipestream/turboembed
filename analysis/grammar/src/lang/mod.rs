@@ -43,6 +43,32 @@ pub fn names_day(first: &str, next: &str) -> bool {
     })
 }
 
+/// The base unit, multiplier and numeral style used for a lowercased
+/// duration word. The three time lexicons use the same unit encoding.
+/// English takes precedence for words shared with Dutch (`week` and
+/// `weekend`), so Dutch context can override the returned style.
+/// A counted range must apply the multiplier before asking whether
+/// the duration is exact: half a decade is five years.
+pub fn counted_time_unit(word: &str) -> Option<(crate::time::Unit, i32, crate::engine::NumeralStyle)> {
+    let folded: String;
+    let word = if word.is_ascii() {
+        word
+    } else {
+        folded = word.chars().map(crate::engine::fold).collect();
+        &folded
+    };
+    let languages: [(&dyn Grammar, crate::engine::Dim); 3] = [
+        (&en::ENGLISH_TIMES, en::time::UNIT),
+        (&es::SPANISH_TIMES, es::time::UNIT),
+        (&nl::DUTCH_TIMES, nl::time::UNIT),
+    ];
+    languages.into_iter().find_map(|(grammar, dim)| {
+        let e = grammar.lexicon().lookup(word).iter().find(|e| e.dim == dim)?;
+        let (unit, times) = en::time::duration::unit_of(&crate::Value::Term { value: e.value, flags: e.flags })?;
+        Some((unit, times, grammar.style()))
+    })
+}
+
 /// The lexicon kept in `cell`: made, the first time only, of a number
 /// grammar's `base` entries and the entries `more` gives.
 pub(crate) fn concat_lexicon<'a>(
@@ -141,6 +167,23 @@ pub fn half_opens_unit(link: &str, next: &str) -> bool {
 mod tests {
     use super::*;
     use crate::engine::Dim;
+
+    #[test]
+    fn duration_words_supply_their_base_units_scale_and_numeral_style() {
+        use crate::time::Unit;
+        for (word, base, scale, comma) in [
+            ("decades", Unit::Year, 10, false),
+            ("décadas", Unit::Year, 10, true),
+            ("semestres", Unit::Month, 6, true),
+            ("eeuwen", Unit::Year, 100, true),
+            ("kwartier", Unit::Minute, 15, true),
+            ("weekend", Unit::Weekend, 1, false),
+        ] {
+            let (unit, times, style) = counted_time_unit(word).unwrap();
+            assert_eq!((unit, times, style.decimal_comma), (base, scale, comma), "{word}");
+        }
+        assert!(counted_time_unit("reports").is_none());
+    }
 
     #[test]
     fn the_word_after_a_half_is_a_unit_in_the_joining_words_language() {
