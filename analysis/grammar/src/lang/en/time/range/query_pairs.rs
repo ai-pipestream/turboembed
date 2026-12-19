@@ -97,13 +97,39 @@ fn month_in(grammar: &dyn crate::engine::Grammar, month: crate::engine::Dim, wor
 fn inverted_at(ctx: &Ctx<'_>, w: &DayPairWords, first: usize) -> Option<(usize, usize)> {
     let (from, i) = day(ctx, w, first)?;
     let (mut i, and) = join_end(ctx, w, i)?;
-    if i < ctx.lexed.len() && w.articles.contains(&ctx.word(i)) {
+    if and {
+        let lead =
+            first.checked_sub(1).filter(|&k| !w.articles.contains(&ctx.word(k))).unwrap_or(first.saturating_sub(2));
+        if !matches!(ctx.word(lead), "between" | "entre" | "tussen") {
+            return None;
+        }
+    }
+    let month_first = month_before(ctx, w, first).is_some();
+    let dutch_opener = first > 0 && matches!(ctx.word(first - 1), "van" | "tussen")
+        || first > 1 && ctx.word(first - 1) == "de" && ctx.word(first - 2) == "van";
+    let article = match w.clock_language {
+        ClockLang::En => true,
+        ClockLang::Es => !month_first,
+        ClockLang::Nl => !month_first && dutch_opener,
+    };
+    if article && i < ctx.lexed.len() && w.articles.contains(&ctx.word(i)) {
         i += 1;
     }
     let (to, days_end) = day(ctx, w, i)?;
     let day_value = |day: u8| Value::Term { value: i64::from(day), flags: 0 };
     let pair = Ctx { start: first, end: days_end, ..*ctx };
-    if from <= to || backwards_before_clock(&pair, &day_value(from), &day_value(to), w.clock_language) {
+    let duration_from_now = w.clock_language == ClockLang::En
+        && days_end < ctx.lexed.len()
+        && matches!(ctx.word(days_end), "hour" | "hours" | "day" | "days" | "week" | "weeks")
+        && ctx.word(days_end + 1) == "from"
+        && ctx.word(days_end + 2) == "now";
+    let dutch_clock_range =
+        w.clock_language == ClockLang::Nl && from <= 24 && to <= 24 && first > 0 && ctx.word(first - 1) == "van";
+    if from <= to
+        || duration_from_now
+        || dutch_clock_range
+        || backwards_before_clock(&pair, &day_value(from), &day_value(to), w.clock_language)
+    {
         return None;
     }
     let (start, end) = match (month_before(ctx, w, first), month_after(ctx, w, days_end)) {
@@ -126,7 +152,10 @@ fn inverted_at(ctx: &Ctx<'_>, w: &DayPairWords, first: usize) -> Option<(usize, 
     }
     let end = with_year;
     let pair = Ctx { text: ctx.text, lexed: ctx.lexed, start, end, times: ctx.times, chart: ctx.chart };
-    (!pair.has_paragraph_break()).then_some((start, end))
+    let phrase = (start + 1..end).all(|i| {
+        !matches!(ctx.word(i), ";" | "?" | "!") && (ctx.word(i) != "." || (w.month_number)(ctx.word(i - 1)).is_some())
+    });
+    (phrase && !pair.has_paragraph_break()).then_some((start, end))
 }
 
 /// A day of the month written in digits at `i`, with an ordinal suffix
