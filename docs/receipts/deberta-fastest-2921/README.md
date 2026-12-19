@@ -4,8 +4,8 @@ Device measured: NVIDIA GeForce RTX 4080 SUPER (`sm_89`, driver 620.73.04,
 16,376 MiB VRAM, `TURBO_CUDA_ROOT=/usr`), host AMD Ryzen 9 9950X3D (16 cores,
 32 threads). During the release measurements the GPU SM clock ran at 2,610 MHz
 (memory clock 11,251 MHz, P2, 36.2 C before to 42.8 C after). Live Intel Arc
-Pro B70 (`levelzero`) and Jetson Orin Nano (`sm_87`) measurements remain for
-their hardware runners.
+Pro B70 (`levelzero`) measurements are recorded in [`b70-levelzero.md`](b70-levelzero.md);
+Jetson Orin Nano (`sm_87`) measurements remain for its hardware runner.
 
 ## Computation contract at `TURBO_PRECISION_FASTEST`
 
