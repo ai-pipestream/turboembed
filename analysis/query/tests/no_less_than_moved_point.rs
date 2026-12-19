@@ -273,3 +273,63 @@ fn dutch_no_less_before_keeps_its_bound_before_trailing_words() {
         assert_eq!(got, want, "`{query}`");
     }
 }
+
+/// A clock length before a day continued by a clock binds the whole moved
+/// point (`om 5 uur` belongs to the day), as the English twin and the
+/// Dutch `na` form do. A digit-led or word-led phrase after the day is no
+/// clock continuation, so the plain day bound stands and the phrase stays
+/// free. Neither may drop `niet` and leave an unnegated `minder dan` head.
+#[test]
+fn dutch_clock_length_before_a_clock_continued_day_keeps_its_negation() {
+    use QueryComparisonOp::{Gte, Lte};
+    let nl = analyzer("nl");
+    for (query, want_op, want_start, want_end, want_surface, want_free) in [
+        (
+            "niet minder dan 3 uur voor 25 december om 5 uur",
+            Lte,
+            None,
+            Some("2026-12-25T02:00"),
+            "niet minder dan 3 uur voor 25 december om 5 uur",
+            "",
+        ),
+        (
+            "niet minder dan 3 uur voor 25 december 3 personen",
+            Lte,
+            None,
+            Some("2026-12-24T21:00"),
+            "niet minder dan 3 uur voor 25 december",
+            "3 personen",
+        ),
+        (
+            "niet minder dan 3 uur voor 25 december boeken",
+            Lte,
+            None,
+            Some("2026-12-24T21:00"),
+            "niet minder dan 3 uur voor 25 december",
+            "boeken",
+        ),
+        (
+            "niet minder dan 3 uur na 25 december om 5 uur",
+            Gte,
+            Some("2026-12-25T08:00"),
+            None,
+            "niet minder dan 3 uur na 25 december om 5 uur",
+            "",
+        ),
+        (
+            "niet minder dan 3 uur na 25 december 3 personen",
+            Gte,
+            Some("2026-12-25T03:00"),
+            None,
+            "niet minder dan 3 uur na 25 december",
+            "3 personen",
+        ),
+    ] {
+        let got = rows(&nl, query);
+        let want = (
+            vec![(want_surface.to_owned(), want_op, want_start.map(local), want_end.map(local))],
+            want_free.to_owned(),
+        );
+        assert_eq!(got, want, "`{query}`");
+    }
+}

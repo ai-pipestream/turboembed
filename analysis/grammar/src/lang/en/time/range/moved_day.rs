@@ -321,20 +321,20 @@ pub(in crate::lang) fn b_no_less_before(v: &[Value], c: &Ctx<'_>) -> Option<Valu
     no_less_before(v, c, true)
 }
 
-/// Dutch `niet minder dan` before a clock (or a day continued by a clock)
-/// leaves the head with the length.
+/// Dutch `niet minder dan` before a bare clock leaves the head with the
+/// length: a bare `5 uur` is a length as much as a clock. A day moves as
+/// the English head moves it, and a day continued by a clock (`... voor
+/// 25 december om 5 uur`, `... voor morgen om 9 uur`) moves clock and
+/// all, as after `na`. Whatever follows the day, a clock continuation or
+/// a phrase of its own (`3 personen`), the negated head binds the point
+/// it can read: refusing here would leave the length under the
+/// unnegated `minder dan` alone.
 pub(in crate::lang) fn b_no_less_before_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let clock = duration_of(c, &v[0])?.for_shift().parts().iter().any(|(unit, _)| unit.is_clock());
-    let next = c.after();
-    let clock_next = next.is_some_and(|i| {
-        let w = c.word(i);
-        let after_om = (i + 1 < c.lexed.len()).then(|| c.word(i + 1));
-        (w == "om" && after_om != Some("te")) || w == "rond" || w.starts_with(|ch: char| ch.is_ascii_digit())
-    });
-    if clock && clock_next {
-        return None;
+    let TimeValue::Point { point, .. } = tval(c, v.last()?)? else { return None };
+    if point.date == DateSpec::None {
+        return no_less_before(v, c, false);
     }
-    no_less_before(v, c, false)
+    no_less_before(v, c, true)
 }
 
 /// `more than 2 weeks before today`: before the shifted day; `less than
