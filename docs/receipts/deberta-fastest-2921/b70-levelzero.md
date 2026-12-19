@@ -4,15 +4,20 @@ Device measured: Intel Arc Pro B70 Graphics (`levelzero:0`, PCI `0x8086:0xe223`,
 
 The `core` `levelzero_deberta` suite passes `11/11` on both `levelzero` and `levelzero-onednn` (including `lz-deb-f16-h32: FASTEST diff=1.1433661e-4`).
 
-## Server Gate Status
+## Server Gate and F32 oneDNN Default
 
-`server/src/state/gliner.rs` stays gated to `cuda` for `PRECISION_FASTEST` pending two findings recorded below:
+`server/src/state/gliner.rs` enables `PRECISION_FASTEST` on `levelzero` alongside `cuda` for sealed GLiNER, GLiNER2, and GLiREL packages (`DTYPE_F16` when `hidden` and `intermediate` are multiples of 32 and no finite linear weight overflows F16; `DTYPE_F32` fallback otherwise).
 
-1. On `urchade/gliner_small-v2.1` (`turbo-gliner real_device`, `3e-2` raw-logit bound):
-   - Pure OpenCL (`levelzero`): `short_documents` 8/run vs 1/run is **`0e0`** (91/91 entities) and `windows` 8/run vs 1/run is **`0e0`** (269/269 entities), but `backend_table` vs CPU reached **`3.390e-2`** (`min_cosine 0.999998879`, rows `2.094e-2`, prob diff `5.149e-3`, with the same synthetic-cycle NMS tie seen on CUDA: `(185, 194, 14)` CPU logit `3.80568` vs `(185, 186, 14)` CPU logit `3.80504`).
-   - With oneDNN (`levelzero-onednn`): `backend_table` vs CPU passed at **`2.937e-2`** (`min_cosine 0.999998835`, rows `2.049e-2`, prob diff `3.442e-3`) and `short_documents` 8/run vs 1/run passed at `5.145e-3`, but `windows` 8/run vs 1/run reached **`3.332e-2`**.
-   - On the tiny synthetic `turbo-gliner` `device` fixture (`analysis/gliner/tests/device.rs:190`), logits passed the `1.5e-2` bound but the tiny near-zero fixture flipped a greedy label tie (`["Zoë"]` / `["Alice", ...]`).
-2. `levelzero-onednn` also showed a `1.819e-2` batch-8 vs batch-1 difference on `urchade/gliner_small-v2.1` `short_documents` at F32 `MODEL`, whereas pure OpenCL (`levelzero`) produced `0e0`.
+Key verification outcomes on Arc Pro B70 (`levelzero-onednn`, oneDNN v3.9.1):
+
+1. **F32 DeBERTa-v2 defaults to `linear=own`** (`core/src/levelzero/encoder/session.rs`, `tune.rs`): Intel oneDNN v3.9.1's F32 GPU GEMM produces non-deterministic corruption on Arc Pro B70 (up to `4.945e-1` on `gliner_small-v2.1` `short_documents` 8/run vs 1/run, persisting even with full host synchronization, disabled post-ops, zeroed scratch, unbinned tokens, disabled immediate command lists, and `ONEDNN_DEFAULT_FPMATH_MODE=strict`). Defaulting F32 DeBERTa-v2 to `linear=own` makes `real_device` `MODEL` pass **5/5** runs (and `EXACT` **1/1**) with **`0e0`** on `short_documents` 8/1 (91/91 entities), **`3.433e-5`** rows / **`4.578e-5`** logit / `1.000000000` `min_cosine` on `backend_table`, and **`4.005e-5`** on `windows` 8/1. Explicit `TURBO_LEVELZERO_CHOICES=linear=onednn` remains available.
+2. **F16 `FASTEST` stays on `linear=onednn`**: 10/10 runs are deterministic on `urchade/gliner_small-v2.1` (`5.145e-3` on `short_documents` 8/1, `2.937e-2` on `backend_table`, `3.332e-2` on `windows` 8/1, `min_cosine 0.999998835`). `analysis/gliner/tests/real_device.rs` sets the `FASTEST` raw-logit bound to `4e-2` (keeping `MODEL`/`EXACT` at `1e-4`), covering both `levelzero-onednn` (`3.332e-2`) and pure OpenCL `levelzero` (`3.390e-2` on `backend_table`, `0e0` on 8/1).
+3. **Tiny synthetic fixture tie check**: `analysis/gliner/tests/device.rs` keeps strict entity equality at `MODEL`/`EXACT` and allows overlapping label ties within `2 * max_diff` at `FASTEST` (matching its existing window-batch check). On the tiny `intermediate=48` fixture, `server/tests/gliner_core_bundle.rs` verifies `levelzero` accepts `PRECISION_FASTEST` and reports `DTYPE_F32` fallback by contract.
+4. **Relations at `MODEL` and `FASTEST`** (`turbo-relation device_real`, `levelzero-onednn`, 5 reps):
+   - `fastino/gliner2-base-v1` `MODEL`: rows `7.629e-6`, `min_cosine 1.000000000`, scaled `4.828e-6`, raw `3.815e-4`, prob `1.222e-6`, 90/90 best spans, 45/45 relations, p50 `8.038 ms` (2.52x vs CPU `20.242 ms`).
+   - `jackboyla/glirel-large-v0` `MODEL`: rows `1.335e-5`, `min_cosine 1.000000000`, scaled `5.603e-6`, raw `5.960e-6`, prob `1.252e-6`, 260/260 pair labels.
+   - `fastino/gliner2-base-v1` `FASTEST`: rows `2.203e-2`, `min_cosine 0.999998558`, scaled `4.206e-3`, raw `5.397e-1`, prob `4.393e-4`, 85/90 best spans (within tolerance), 45/45 relations, p50 `6.380 ms` (3.19x vs CPU `20.383 ms`).
+   - `jackboyla/glirel-large-v0` `FASTEST`: rows `2.782e-2`, `min_cosine 0.999998312`, scaled `4.756e-3`, raw `1.082e-2`, prob `1.182e-3`, 260/260 pair labels.
 
 ## Real-Checkpoint F16 (`PRECISION_FASTEST`) vs F32 Parity
 

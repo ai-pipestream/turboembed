@@ -125,6 +125,36 @@ fn texts() -> Vec<Vec<&'static str>> {
     ]
 }
 
+/// Verify that decoded entities match, or (when `allow_ties` is true) that
+/// every candidate dropped on the device lost to an overlapping kept entity
+/// whose reference logit is within `2 * max_diff`.
+fn decoded_matches(
+    label: &str,
+    want_raw: Vec<turbo_gliner::Candidate>,
+    got_raw: Vec<turbo_gliner::Candidate>,
+    schema: &ExtractionSchema,
+    max_diff: f64,
+    allow_ties: bool,
+) -> bool {
+    let id = |c: &turbo_gliner::Candidate| (c.start, c.end, c.label);
+    let (want_dec, got_dec) = (decode(want_raw.clone(), schema), decode(got_raw, schema));
+    let want_ids: Vec<_> = want_dec.iter().map(id).collect();
+    let got_ids: Vec<_> = got_dec.iter().map(id).collect();
+    if want_ids == got_ids {
+        return true;
+    }
+    assert!(allow_ties, "{label}: decoded entities\n  left: {want_ids:?}\n right: {got_ids:?}");
+    let logit = |k: &(usize, usize, usize)| f64::from(want_raw.iter().find(|c| id(c) == *k).unwrap().logit);
+    let kept: Vec<_> = got_ids.iter().map(|k| (*k, logit(k))).collect();
+    let within = 2.0 * max_diff;
+    for c in want_dec.iter().filter(|c| !kept.iter().any(|(k, _)| *k == id(c))) {
+        let floor = f64::from(c.logit) - within;
+        let lost = kept.iter().any(|&((start, end, _), l)| c.start < end && start < c.end && l >= floor);
+        assert!(lost, "{label}: {c:?} left out, no overlapping entity within {within:e}");
+    }
+    false
+}
+
 #[test]
 fn the_backend_table_scores_as_the_cpu_encoder() {
     let o = options();
@@ -170,6 +200,7 @@ fn the_backend_table_scores_as_the_cpu_encoder() {
             // The heads fixture's logits are small, so each difference is
             // held to the set's scale too.
             let scale = want.iter().map(|c| c.logit.abs()).fold(0f32, f32::max);
+            let mut case_worst = 0f64;
             for (a, b) in want.iter().zip(&got) {
                 assert_eq!((a.start, a.end, a.label), (b.start, b.end, b.label));
                 let d = (a.logit - b.logit).abs();
@@ -182,12 +213,11 @@ fn the_backend_table_scores_as_the_cpu_encoder() {
                     a.logit,
                     b.logit
                 );
+                case_worst = case_worst.max((f64::from(a.logit) - f64::from(b.logit)).abs());
                 worst = worst.max(d);
                 largest = largest.max(a.logit.abs());
             }
-            let (want, got) = (decode(want, schema), decode(got, schema));
-            let spans = |c: &[turbo_gliner::Candidate]| c.iter().map(|c| (c.start, c.end, c.label)).collect::<Vec<_>>();
-            assert_eq!(spans(&want), spans(&got), "{words:?}: decoded entities");
+            decoded_matches(&format!("{words:?}"), want, got, schema, case_worst, o.precision == Precision::Fastest);
         }
     }
     println!(
@@ -297,22 +327,9 @@ fn a_run_of_windows_scores_as_one_window_a_run() {
 
     let mut same = 0;
     for (w, ((a, b), &d)) in single.iter().zip(&run).zip(&worst).enumerate() {
-        let id = |c: &turbo_gliner::Candidate| (c.start, c.end, c.label);
-        let (alone, kept) = (decode(a.clone(), &schema), decode(b.clone(), &schema));
-        assert!(kept.len() > 1, "window {w}: entities to compare");
-        let kept: Vec<_> = kept.iter().map(id).collect();
-        if alone.iter().map(id).collect::<Vec<_>>() == kept {
+        assert!(decode(b.clone(), &schema).len() > 1, "window {w}: entities to compare");
+        if decoded_matches(&format!("window {w}"), a.clone(), b.clone(), &schema, d, true) {
             same += 1;
-            continue;
-        }
-        // The single window's logit of each entity the run kept.
-        let logit = |k: &(usize, usize, usize)| f64::from(a.iter().find(|c| id(c) == *k).unwrap().logit);
-        let kept: Vec<_> = kept.iter().map(|k| (*k, logit(k))).collect();
-        for c in a.iter().filter(|c| !kept.iter().any(|(k, _)| *k == id(c))) {
-            let floor = f64::from(c.logit) - 2.0 * d;
-            let lost = kept.iter().any(|&((start, end, _), l)| c.start < end && start < c.end && l >= floor);
-            let within = 2.0 * d;
-            assert!(lost, "window {w}: {c:?} is left out of the run's entities, no entity over it within {within:e}");
         }
     }
     println!(

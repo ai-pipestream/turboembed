@@ -1087,12 +1087,12 @@ A listed backend without a compatible encoder artifact returns
 `TURBO_E_UNSUPPORTED_OPTION` (`UNIMPLEMENTED`).
 
 Send `TURBO_PRECISION_MODEL` (0, the default), `TURBO_PRECISION_FASTEST` (1,
-for sealed packages on `cuda`), or `TURBO_PRECISION_EXACT` (2)
+for sealed packages on `cuda` and `levelzero`), or `TURBO_PRECISION_EXACT` (2)
 as the numeric `precision`. The legacy CPU encoder computes in F32 and refuses
 `TURBO_PRECISION_FASTEST` with `TURBO_E_UNSUPPORTED_OPTION` (`UNIMPLEMENTED`).
 For a sealed package, the compute dtype depends on the selected encoder session
-(`DTYPE_F16` at `TURBO_PRECISION_FASTEST` on CUDA); requesting
-`TURBO_PRECISION_FASTEST` on CPU, Level Zero, Metal, or Hailo returns
+(`DTYPE_F16` at `TURBO_PRECISION_FASTEST` on CUDA and Level Zero); requesting
+`TURBO_PRECISION_FASTEST` on CPU, Metal, or Hailo returns
 `TURBO_E_UNSUPPORTED_OPTION` (`UNIMPLEMENTED`). Unknown values return
 `TURBO_E_INVALID_ENUM`. See
 [Device and precision in the server](gliner.md#device-and-precision-in-the-server).
