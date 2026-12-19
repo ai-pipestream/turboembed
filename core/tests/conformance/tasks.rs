@@ -3,7 +3,8 @@
 //! the device TURBO_TEST_DEVICE names, at TURBO_TEST_PRECISION
 //! (docs/conformance.md, Other outputs). A device whose backend does not
 //! offer the task, or does not offer the range write that token vectors
-//! and sparse terms are read through, is skipped with the reason.
+//! and sparse terms are read through, or does not load the raw weights the
+//! testdata fixtures carry, is skipped with the reason.
 
 use std::path::Path;
 use std::ptr;
@@ -18,7 +19,7 @@ use turbo::sparse::MaxLogPool;
 use turbo::*;
 
 use super::scores::{decision, same_answer, same_order, scale, score_bound, scores_within};
-use super::{device, device_backend, precision};
+use super::{device, device_backend, loads_raw_weights, precision};
 use crate::common::conformance::tolerance;
 use crate::common::*;
 use crate::{qa_common, rerank_common};
@@ -79,7 +80,8 @@ fn report_scores(what: &str, count: usize, compute_dtype: u32, d: f64, bound: f6
 /// testdata/tiny-rerank-reference.
 #[test]
 fn rerank_scores_match_upstream() {
-    if !offered(TURBO_TASK_RERANK, "rerank_scores_match_upstream") {
+    if !offered(TURBO_TASK_RERANK, "rerank_scores_match_upstream") || !loads_raw_weights("rerank_scores_match_upstream")
+    {
         return;
     }
     let f = rerank_common::Fixture::new(root());
@@ -124,7 +126,9 @@ fn rerank_scores_match_upstream() {
 /// the backend puts it (docs/extractive-qa.md).
 #[test]
 fn extractive_qa_logits_match_upstream() {
-    if !offered(TURBO_TASK_EXTRACTIVE_QA, "extractive_qa_logits_match_upstream") {
+    if !offered(TURBO_TASK_EXTRACTIVE_QA, "extractive_qa_logits_match_upstream")
+        || !loads_raw_weights("extractive_qa_logits_match_upstream")
+    {
         return;
     }
     let f = qa_common::Fixture::new(root());
@@ -249,6 +253,9 @@ fn plain_states(plain: &PlainBert, ids: &[i32]) -> Vec<Vec<f32>> {
 /// vector sentence-transformers pooled from the same states.
 #[test]
 fn token_vectors_match_the_reference_encoder_and_pool_to_upstream() {
+    if !loads_raw_weights("token_vectors_match_the_reference_encoder_and_pool_to_upstream") {
+        return;
+    }
     let run = TokenRun::new();
     let Some(ways) = run.all_states("token_vectors_match_the_reference_encoder_and_pool_to_upstream") else { return };
     let plain = PlainBert::new(&tiny_bundle());
@@ -316,6 +323,9 @@ fn sparse_weights(head: &MlmHead, states: &[Vec<f32>]) -> Vec<f32> {
 /// states.
 #[test]
 fn sparse_weights_match_the_reference_encoder() {
+    if !loads_raw_weights("sparse_weights_match_the_reference_encoder") {
+        return;
+    }
     let run = TokenRun::new();
     let Some(ways) = run.all_states("sparse_weights_match_the_reference_encoder") else { return };
     let (plain, head) = (PlainBert::new(&tiny_bundle()), tiny_mlm_head());
