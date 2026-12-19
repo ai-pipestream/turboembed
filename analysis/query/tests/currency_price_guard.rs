@@ -147,21 +147,28 @@ fn a_sign_that_opens_the_next_amount_leaves_the_time_before_it() {
     assert_eq!(got, want);
 }
 
-/// Every sign the money reader reads before an amount is a price sign:
-/// the price and the half hour after it stay apart.
+/// Every sign the money reader reads before or after an amount is a price
+/// sign: the price and the half hour after it stay apart.
 #[test]
 fn every_sign_the_money_reader_reads_is_a_price_sign() {
     let half_ago = (Some(local("2026-07-13T23:30:00")), Some(local("2026-07-14T00:30:00")));
     for lang in ["en", "es", "nl"] {
         let a = analyzer(lang);
         for &(sign, _) in turbo_numeric::money::DEFAULT_SYMBOLS.iter() {
-            let query = format!("{sign}5 ½ hour ago");
-            let (got, free) = kinds(&a, &query);
-            let want = vec![
-                Kind::Money(format!("{sign}5"), 5.0),
-                Kind::Temporal("½ hour ago".into(), QueryComparisonOp::Range, half_ago.0, half_ago.1),
-            ];
-            assert_eq!((got, free), (want, String::new()), "{lang} {query:?}");
+            for (price, fraction) in [
+                (format!("{sign}5"), "½ hour ago"),
+                (format!("{sign}5"), "1/2 hour ago"),
+                (format!("5{sign}"), "½ hour ago"),
+                (format!("5{sign}"), "1/2 hour ago"),
+            ] {
+                let query = format!("{price} {fraction}");
+                let (got, free) = kinds(&a, &query);
+                let want = vec![
+                    Kind::Money(price, 5.0),
+                    Kind::Temporal(fraction.into(), QueryComparisonOp::Range, half_ago.0, half_ago.1),
+                ];
+                assert_eq!((got, free), (want, String::new()), "{lang} {query:?}");
+            }
         }
     }
 }
@@ -240,4 +247,113 @@ fn a_sign_after_a_decimal_amount_prices_it_and_a_dutch_date_stays() {
     let fifth_of_october = (Some(local("2026-10-05T00:00:00")), Some(local("2026-10-06T00:00:00")));
     let want = vec![Kind::Temporal("5-10".into(), QueryComparisonOp::Range, fifth_of_october.0, fifth_of_october.1)];
     assert_eq!((got, free), (want, String::new()));
+}
+
+/// A sign glued before a clock or a date (`€3pm`, `€10:30`, `€1/2/2026`,
+/// `€2.1.2026`) is no price sign of it: the clock or date keeps its
+/// reading without splitting off a partial price, while a bare four-digit
+/// or scaled amount (`€2024`, `€5m`) stays money.
+#[test]
+fn a_sign_before_a_date_or_clock_keeps_its_reading_while_a_bare_amount_stays_money() {
+    let three_pm = (Some(15 * 3600), Some(16 * 3600));
+    let half_past_ten = (Some(10 * 3600 + 30 * 60), Some(10 * 3600 + 31 * 60));
+    let second_of_january_2026 = (Some(local("2026-01-02T00:00:00")), Some(local("2026-01-03T00:00:00")));
+    let second_of_january_2024 = (Some(local("2024-01-02T00:00:00")), Some(local("2024-01-03T00:00:00")));
+    for lang in ["en", "es", "nl"] {
+        let a = analyzer(lang);
+        for (query, surface, (start, end)) in [
+            ("€3pm", "3pm", three_pm),
+            ("£3pm", "3pm", three_pm),
+            ("$3pm", "3pm", three_pm),
+            ("€10:30", "10:30", half_past_ten),
+            ("£10:30", "10:30", half_past_ten),
+            ("$10:30", "10:30", half_past_ten),
+            ("€1/2/2026", "1/2/2026", second_of_january_2026),
+            ("£1/2/2026", "1/2/2026", second_of_january_2026),
+            ("$1/2/2026", "1/2/2026", second_of_january_2026),
+            ("€2.1.2026", "2.1.2026", second_of_january_2026),
+            ("€2024-01-02", "2024-01-02", second_of_january_2024),
+            ("€2024/01/02", "2024/01/02", second_of_january_2024),
+        ] {
+            let (got, free) = kinds(&a, query);
+            let want = vec![Kind::Temporal(surface.into(), QueryComparisonOp::Range, start, end)];
+            assert_eq!((got, free), (want, String::new()), "{lang} {query:?}");
+        }
+        for (query, amount) in
+            [("€2024", 2024.0), ("£2024", 2024.0), ("$2024", 2024.0), ("€5m", 5_000_000.0), ("$5M", 5_000_000.0)]
+        {
+            let (got, free) = kinds(&a, query);
+            assert_eq!((got, free), (vec![Kind::Money(query.into(), amount)], String::new()), "{lang} {query:?}");
+        }
+    }
+}
+
+/// Across one line break a bare whole number still joins the fraction
+/// after it, while a priced number stays apart; a paragraph break splits
+/// even a bare whole number from the fraction.
+#[test]
+fn line_and_paragraph_breaks_between_price_or_whole_and_fraction() {
+    let half_ago = (Some(local("2026-07-13T23:30:00")), Some(local("2026-07-14T00:30:00")));
+    let five_half_ago = (Some(local("2026-07-13T18:30:00")), Some(local("2026-07-13T19:30:00")));
+    for lang in ["en", "es", "nl"] {
+        let a = analyzer(lang);
+        for (query, price, time_surface) in
+            [("€5\n½ hour ago", "€5", "½ hour ago"), ("5€\n1/2 hour ago", "5€", "1/2 hour ago")]
+        {
+            let (got, free) = kinds(&a, query);
+            let want = vec![
+                Kind::Money(price.into(), 5.0),
+                Kind::Temporal(time_surface.into(), QueryComparisonOp::Range, half_ago.0, half_ago.1),
+            ];
+            assert_eq!((got, free), (want, String::new()), "{lang} {query:?}");
+        }
+        let (got, free) = kinds(&a, "5\n½ hour ago");
+        let want =
+            vec![Kind::Temporal("5\n½ hour ago".into(), QueryComparisonOp::Range, five_half_ago.0, five_half_ago.1)];
+        assert_eq!((got, free), (want, String::new()), "{lang} single line break");
+
+        let (got, free) = kinds(&a, "5\n\n½ hour ago");
+        let want = vec![Kind::Temporal("½ hour ago".into(), QueryComparisonOp::Range, half_ago.0, half_ago.1)];
+        assert_eq!((got, free), (want, "5".into()), "{lang} paragraph break");
+    }
+}
+
+/// A year-month or a range beside a sign keeps its date or range reading.
+#[test]
+fn year_month_and_prefixed_ranges_are_not_partial_prices() {
+    let january = (Some(local("2024-01-01T00:00:00")), Some(local("2024-02-01T00:00:00")));
+    let july = (Some(local("2026-07-01T00:00:00")), Some(local("2026-08-01T00:00:00")));
+    let half_ago = (Some(local("2026-07-13T23:30:00")), Some(local("2026-07-14T00:30:00")));
+    for lang in ["en", "es"] {
+        let a = analyzer(lang);
+        for (query, surface, bounds) in
+            [("2024-01€", "2024-01", january), ("2024-1€", "2024-1", january), ("2026-07€", "2026-07", july)]
+        {
+            let (got, free) = kinds(&a, query);
+            let want = vec![Kind::Temporal(surface.into(), QueryComparisonOp::Range, bounds.0, bounds.1)];
+            assert_eq!((got, free), (want, String::new()), "{lang} {query:?}");
+        }
+        let (got, free) = kinds(&a, "2024-01€ ½ hour ago");
+        let want = vec![
+            Kind::Temporal("2024-01".into(), QueryComparisonOp::Range, january.0, january.1),
+            Kind::Temporal("½ hour ago".into(), QueryComparisonOp::Range, half_ago.0, half_ago.1),
+        ];
+        assert_eq!((got, free), (want, String::new()), "{lang}");
+    }
+    let (got, free) = kinds(&analyzer("en"), "€10-12 ½ hour ago");
+    assert_eq!(got, vec![Kind::Money("€10".into(), 10.0)]);
+    assert_eq!(free, "12 hour ago");
+}
+
+#[test]
+fn four_digit_amounts_outside_year_range_are_prices() {
+    let three_pm = (Some(15 * 3600), Some(16 * 3600));
+    for (query, price, amount) in [("1000€ 3pm", "1000€", 1000.0), ("1500€ 3pm", "1500€", 1500.0)] {
+        let (got, free) = kinds(&analyzer("en"), query);
+        let want = vec![
+            Kind::Money(price.into(), amount),
+            Kind::Temporal("3pm".into(), QueryComparisonOp::Range, three_pm.0, three_pm.1),
+        ];
+        assert_eq!((got, free), (want, String::new()), "{query:?}");
+    }
 }
