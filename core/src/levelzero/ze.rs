@@ -15,12 +15,16 @@ pub use crate::ze::{
     string,
 };
 
+#[cfg(not(target_os = "linux"))]
 pub const ZES_STRUCTURE_TYPE_DEVICE_PROPERTIES: u32 = 0x1;
+#[cfg(not(target_os = "linux"))]
 pub const ZES_STRUCTURE_TYPE_MEM_PROPERTIES: u32 = 0xb;
+#[cfg(not(target_os = "linux"))]
 pub const ZES_STRUCTURE_TYPE_MEM_STATE: u32 = 0x1e;
 pub const STRUCTURE_TYPE_DEVICE_COMPUTE_PROPERTIES: u32 = 0x4;
 pub const STRUCTURE_TYPE_DEVICE_MODULE_PROPERTIES: u32 = 0x5;
 pub const STRUCTURE_TYPE_DEVICE_IP_VERSION_EXT: u32 = 0x1_000f;
+pub const STRUCTURE_TYPE_PCI_EXT_PROPERTIES: u32 = 0x1_0008;
 pub const STRUCTURE_TYPE_MEMORY_ALLOCATION_PROPERTIES: u32 = 0x17;
 pub const STRUCTURE_TYPE_KERNEL_PROPERTIES: u32 = 0x1e;
 pub const STRUCTURE_TYPE_KERNEL_MAX_GROUP_SIZE_EXT_PROPERTIES: u32 = 0x1_0013;
@@ -41,6 +45,7 @@ pub const MODULE_FORMAT_IL_SPIRV: u32 = 0;
 pub const INIT_DRIVER_TYPE_FLAG_GPU: u32 = 1;
 pub const DEVICE_TYPE_GPU: u32 = 1;
 pub const DEVICE_PROPERTY_FLAG_INTEGRATED: u32 = 1;
+#[cfg(not(target_os = "linux"))]
 pub const ZES_MEM_LOC_DEVICE: u32 = 1;
 
 #[repr(C)]
@@ -114,6 +119,29 @@ pub struct DeviceIpVersion {
 }
 
 #[repr(C)]
+pub struct PciAddressExt {
+    pub domain: u32,
+    pub bus: u32,
+    pub device: u32,
+    pub function: u32,
+}
+
+#[repr(C)]
+pub struct PciSpeedExt {
+    pub max_bandwidth: i64,
+    pub gen_version: i32,
+    pub width: i32,
+}
+
+#[repr(C)]
+pub struct PciExtProperties {
+    pub stype: u32,
+    pub p_next: *mut c_void,
+    pub address: PciAddressExt,
+    pub max_speed: PciSpeedExt,
+}
+
+#[repr(C)]
 pub struct MemoryAllocationProperties {
     pub stype: u32,
     pub p_next: *mut c_void,
@@ -164,6 +192,7 @@ pub struct KernelProperties {
     pub uuid: [u8; 32],
 }
 
+#[cfg(any(test, not(target_os = "linux")))]
 #[repr(C)]
 pub struct SysmanDeviceProperties {
     pub stype: u32,
@@ -178,6 +207,7 @@ pub struct SysmanDeviceProperties {
     pub driver_version: [c_char; 64],
 }
 
+#[cfg(any(test, not(target_os = "linux")))]
 #[repr(C)]
 pub struct MemProperties {
     pub stype: u32,
@@ -191,6 +221,7 @@ pub struct MemProperties {
     pub num_channels: i32,
 }
 
+#[cfg(any(test, not(target_os = "linux")))]
 #[repr(C)]
 pub struct MemState {
     pub stype: u32,
@@ -215,16 +246,19 @@ zeroed_default!(
     DeviceComputeProperties,
     DeviceModuleProperties,
     MemoryAllocationProperties,
-    SysmanDeviceProperties,
-    MemProperties,
-    MemState
+    PciExtProperties
 );
+#[cfg(any(test, not(target_os = "linux")))]
+zeroed_default!(SysmanDeviceProperties, MemProperties, MemState);
 
 pub struct Api {
     pub core: CoreApi,
     pub device_get_compute_properties: unsafe extern "C" fn(Handle, *mut DeviceComputeProperties) -> Status,
     pub device_get_module_properties: unsafe extern "C" fn(Handle, *mut DeviceModuleProperties) -> Status,
+    #[cfg(target_os = "linux")]
+    pub device_pci_get_properties_ext: Option<unsafe extern "C" fn(Handle, *mut PciExtProperties) -> Status>,
     pub compute: ComputeApi,
+    #[cfg(not(target_os = "linux"))]
     pub sysman: Option<SysmanApi>,
 }
 
@@ -273,6 +307,7 @@ pub struct ComputeApi {
     pub event_query_kernel_timestamp: unsafe extern "C" fn(Handle, *mut [u64; 4]) -> Status,
 }
 
+#[cfg(not(target_os = "linux"))]
 pub struct SysmanApi {
     pub init: unsafe extern "C" fn(u32) -> Status,
     pub driver_get: unsafe extern "C" fn(*mut u32, *mut Handle) -> Status,
@@ -306,6 +341,7 @@ impl Api {
                 core.optional_symbol($name)
             };
         }
+        #[cfg(not(target_os = "linux"))]
         let sysman = (|| {
             Some(SysmanApi {
                 init: opt!("zesInit")?,
@@ -320,6 +356,8 @@ impl Api {
         Ok(Some(Api {
             device_get_compute_properties: sym!("zeDeviceGetComputeProperties"),
             device_get_module_properties: sym!("zeDeviceGetModuleProperties"),
+            #[cfg(target_os = "linux")]
+            device_pci_get_properties_ext: opt!("zeDevicePciGetPropertiesExt"),
             compute: ComputeApi {
                 context_create: core.context_create,
                 context_destroy: core.context_destroy,
@@ -350,6 +388,7 @@ impl Api {
                 event_host_reset: sym!("zeEventHostReset"),
                 event_query_kernel_timestamp: sym!("zeEventQueryKernelTimestamp"),
             },
+            #[cfg(not(target_os = "linux"))]
             sysman,
             core,
         }))
@@ -393,6 +432,9 @@ mod tests {
         assert_eq!(size_of::<SysmanDeviceProperties>(), 776);
         assert_eq!(size_of::<MemProperties>(), 48);
         assert_eq!(size_of::<MemState>(), 40);
+        assert_eq!(size_of::<PciExtProperties>(), 48);
+        assert_eq!(std::mem::offset_of!(PciExtProperties, address), 16);
+        assert_eq!(std::mem::offset_of!(PciExtProperties, max_speed), 32);
         assert_eq!(size_of::<ContextDesc>(), 24);
         assert_eq!(size_of::<ModuleDesc>(), 56);
         assert_eq!(std::mem::offset_of!(ModuleDesc, input_size), 24);
