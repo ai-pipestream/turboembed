@@ -490,3 +490,87 @@ fn other_fractions_of_a_two_week_unit_are_still_refused() {
         );
     }
 }
+
+/// The half after a unit adds to the whole count before it, in every
+/// spelling: `1/4 fortnights and a half` is three quarters of a
+/// fortnight, as `1.5 weeks` is, and no whole number of weeks, while
+/// `1/2 fortnights and a half` is two weeks. A slash or vulgar count
+/// starts at its numerator or symbol, so a refused span holds the
+/// whole amount and a date read from it alone.
+#[test]
+fn a_halved_slash_or_vulgar_count_reads_its_true_total() {
+    for language in LANGUAGES {
+        check_surfaces(
+            language,
+            &[
+                ("1/4 fortnights and a half na vandaag", &[]),
+                ("1/3 fortnights and a half na vandaag", &[]),
+                ("2/3 fortnights and a half na vandaag", &[]),
+                ("1 1/3 fortnights and a half na vandaag", &[]),
+                ("1 1/4 fortnights and a half na vandaag", &[]),
+                ("¼ fortnights and a half na vandaag", &[]),
+                ("¾ fortnights and a half na vandaag", &[]),
+                ("1¼ fortnights and a half na vandaag", &[]),
+                ("1 ¼ fortnights and a half na vandaag", &[]),
+                ("1/4 quincenas y media na vandaag", &[]),
+                ("1/4 months and a half na vandaag", &[]),
+            ],
+        );
+    }
+    let kept = [
+        "1/2 fortnights and a half",
+        "2/4 fortnights and a half",
+        "3/2 fortnights and a half",
+        "½ fortnights and a half",
+        "1½ fortnights and a half",
+        "1 ½ fortnights and a half",
+        "1 1/2 fortnights and a half",
+    ];
+    for language in ["en", "es"] {
+        let cases = kept.map(|s| (format!("{s} na vandaag"), s));
+        let both = cases.iter().map(|(q, s)| (q.as_str(), std::slice::from_ref(s))).collect::<Vec<_>>();
+        check_surfaces(language, &both);
+    }
+    check_surfaces(
+        "nl",
+        &[
+            ("1/2 fortnights and a half na vandaag", &["1/2 fortnights and a half", "na vandaag"]),
+            ("½ fortnights and a half na vandaag", &["½ fortnights and a half", "na vandaag"]),
+            ("1 1/2 fortnights and a half na vandaag", &["1 1/2 fortnights and a half", "na vandaag"]),
+        ],
+    );
+    for language in ["en", "es"] {
+        check_surfaces(
+            language,
+            &[
+                ("1/3 fortnights and a half after today", &[]),
+                ("1/3 months and a half after today", &[]),
+                ("1 1/3 fortnights and a half after today", &[]),
+                ("1/4 months and a half after today", &[]),
+            ],
+        );
+    }
+}
+
+/// A halved fortnight count moves a readable day as its twin in weeks
+/// does: `1/2 fortnights and a half after today` as `2 weeks after
+/// today`, and `1/4 fortnights and a half after today` by the exact
+/// hours of `1.5 weeks after today`.
+#[test]
+fn a_halved_fortnight_count_moves_a_day_as_its_week_twin() {
+    for language in LANGUAGES {
+        let analyzer = analyzer(language);
+        for (query, twin) in [
+            ("1/2 fortnights and a half after today", "2 weeks after today"),
+            ("1/4 fortnights and a half after today", "1.5 weeks after today"),
+        ] {
+            let (got, got_free) = rows(&analyzer, query);
+            let (want, _) = rows(&analyzer, twin);
+            let bounds = |rows: &[Row]| rows.iter().map(|r| (r.1, r.2, r.3)).collect::<Vec<_>>();
+            assert_eq!(bounds(&got), bounds(&want), "{language} {query:?} vs {twin:?}: {got:?}");
+            assert_eq!(got.len(), 1, "{language} {query:?}: {got:?}");
+            assert_eq!(got[0].0, query, "{language} {query:?}");
+            assert!(got_free.is_empty(), "{language} {query:?}: free {got_free:?}");
+        }
+    }
+}
