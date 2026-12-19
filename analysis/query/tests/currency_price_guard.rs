@@ -462,6 +462,46 @@ fn a_fraction_after_a_price_does_not_become_a_date() {
 }
 
 #[test]
+fn priced_fraction_pieces_do_not_recombine_as_dates_or_clocks() {
+    for lang in ["en", "es", "nl"] {
+        let a = analyzer(lang);
+        for &(sign, _) in turbo_numeric::money::DEFAULT_SYMBOLS.iter() {
+            for amount in ["12.5", "1,000", "1,000,000"] {
+                let prefix = format!("{sign}{amount} 1/2");
+                let suffix = (lang == "en").then(|| format!("{amount}{sign} 1/2"));
+                for query in std::iter::once(prefix).chain(suffix) {
+                    let (got, free) = kinds(&a, &query);
+                    assert_eq!(got.len(), 1, "{lang} {query:?}: {got:?}");
+                    assert!(matches!(got[0], Kind::Money(_, _)), "{lang} {query:?}: {got:?}");
+                    assert_eq!(free, "1 2", "{lang} {query:?}: {free:?}");
+                }
+            }
+        }
+        for query in ["5$ 1/2 dag", "5$ 1/2 dagen", "5$ 1/2 maand"] {
+            let (got, free) = kinds(&a, query);
+            assert_eq!(got.len(), 1, "{lang} {query:?}: {got:?}");
+            assert!(matches!(got[0], Kind::Money(_, _)), "{lang} {query:?}: {got:?}");
+            assert!(free.contains('1') && free.contains('2'), "{lang} {query:?}: {free:?}");
+        }
+        for (query, temporal) in [
+            ("€5 1/2 ago", &["ago"][..]),
+            ("€12.5 1/2 3pm", &["3pm"][..]),
+            ("€1,000 1/2 in 3 hours", &["in 3 hours"][..]),
+        ] {
+            let (got, _) = kinds(&a, query);
+            let surfaces: Vec<&str> = got
+                .iter()
+                .filter_map(|kind| match kind {
+                    Kind::Temporal(surface, ..) | Kind::Duration(surface, _) => Some(surface.as_str()),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(surfaces, temporal, "{lang} {query:?}: {got:?}");
+        }
+    }
+}
+
+#[test]
 fn suffix_currency_signs_keep_leading_zero_hhmm_clocks() {
     for lang in ["en", "es"] {
         let a = analyzer(lang);

@@ -545,6 +545,9 @@ pub(super) fn drop_cut_amounts(doc: &Document, filters: &mut Vec<QueryFilter>) {
     // date or clock cannot count toward a later length (`12:30 1/2 hour`).
     let mut previous_end = 0;
     filters.retain(|f| {
+        if follows_priced_amount(src, f.span.start as usize) {
+            return false;
+        }
         if may_end_inside(src, f) && ends_before_half(src, &toks, f.span) {
             return false;
         }

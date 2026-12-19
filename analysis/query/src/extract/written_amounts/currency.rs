@@ -60,6 +60,15 @@ pub(crate) fn is_currency_adjacent(src: &str, start: usize, end: usize) -> bool 
 
 /// Whether the amount immediately before `start` has a price sign on either side.
 pub(crate) fn follows_priced_amount(src: &str, start: usize) -> bool {
+    if src.get(..start).is_some_and(|before| before.ends_with('/')) {
+        let mut numerator = start - 1;
+        while src.as_bytes().get(numerator.wrapping_sub(1)).is_some_and(u8::is_ascii_digit) {
+            numerator -= 1;
+        }
+        if numerator < start - 1 {
+            return follows_priced_amount(src, numerator);
+        }
+    }
     let mut at = start;
     while let Some(c) = src.get(..at).unwrap_or_default().chars().next_back().filter(|c| c.is_whitespace()) {
         at -= c.len_utf8();
@@ -69,7 +78,7 @@ pub(crate) fn follows_priced_amount(src: &str, start: usize) -> bool {
         at -= sign.len_utf8();
     }
     let end = at;
-    while src.as_bytes().get(at.wrapping_sub(1)).is_some_and(u8::is_ascii_digit) {
+    while src.as_bytes().get(at.wrapping_sub(1)).is_some_and(|b| b.is_ascii_digit() || matches!(b, b'.' | b',')) {
         at -= 1;
     }
     if at == end {
@@ -107,5 +116,20 @@ pub(crate) fn follows_priced_amount(src: &str, start: usize) -> bool {
         .split(|c: char| !c.is_alphabetic())
         .next()
         .unwrap_or_default();
-    !crate::extract::is_unit(&word.to_lowercase())
+    !crate::extract::is_clock_unit(&word.to_lowercase())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::follows_priced_amount;
+
+    #[test]
+    fn priced_fractions_cover_both_slash_fields() {
+        for src in ["€12.5 1/2", "€1,000 1/2", "5$ 1/2 dag"] {
+            let numerator = src[..src.find('/').unwrap() - 1].rfind(' ').map_or(0, |at| at + 1);
+            assert!(follows_priced_amount(src, numerator), "{src:?}");
+            assert!(follows_priced_amount(src, src.find('/').unwrap() + 1), "{src:?}");
+        }
+        assert!(!follows_priced_amount("€5 1/2 hour ago", 3));
+    }
 }
