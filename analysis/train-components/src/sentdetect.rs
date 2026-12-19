@@ -318,7 +318,7 @@ mod tests {
         for language in ["ja", "jpn", "ja-JP", "und"] {
             assert!(default_eos_characters(language).contains('。'), "{language}");
         }
-        assert!(default_eos_characters("ja").contains('」'));
+        assert!(!default_eos_characters("ja").contains('」'));
     }
 
     #[test]
@@ -389,5 +389,41 @@ mod tests {
         let s = samples("See Dr. Who.\n");
         let events = sd_events(&s, &f);
         assert!(events[0].context().iter().any(|c| c.as_bytes() == b"xabbrev"));
+    }
+}
+
+#[cfg(test)]
+mod japanese_tests {
+    use super::*;
+    use std::sync::Arc;
+    use turbo_formats::native::SentenceReader;
+    use turbo_sentdetect::{SentenceDetector, SentenceModel};
+    use turbo_train::Key;
+
+    #[test]
+    fn quoted_sentences_split_after_training_and_archive_loading() {
+        let mut params = TrainingParameters::new();
+        params.put(Key::ITERATIONS, 60);
+        params.put(Key::CUTOFF, 0);
+        let factory = SentenceDetectorFactory::new("ja", true, None, None).unwrap();
+        let corpus = "「京都です。」\n「東京です。」\n「大阪です。」\n「奈良です。」\n「神戸です。」\n「札幌です。」\n「仙台です。」\n「広島です。」\n\
+                      京都です。大阪です。\n東京です。大阪です。\n大阪です。\n奈良です。\n神戸です。\n札幌です。\n仙台です。\n広島です。\n";
+        let samples: Vec<_> = SentenceReader::new(corpus).unwrap().map(|s| s.unwrap()).collect();
+        let trained =
+            train_sentence_model(&samples, &factory, &params, &mut TrainingConfiguration::default(), Stamp::at(0))
+                .unwrap();
+        let model = Arc::new(SentenceModel::from_trained_archive(trained.package.to_bytes()).unwrap());
+        let detector = SentenceDetector::new(model);
+        for (text, want) in [
+            ("「京都です。」大阪です。", &["「京都です。」", "大阪です。"][..]),
+            ("「京都です。」東京です。", &["「京都です。」", "東京です。"][..]),
+            ("「京都です。」 大阪です。", &["「京都です。」", "大阪です。"][..]),
+            ("京都です。大阪です。", &["京都です。", "大阪です。"][..]),
+        ] {
+            let mut found = Vec::new();
+            detector.detect(text, &mut found);
+            let got: Vec<_> = found.iter().map(|(span, _)| &text[span.start as usize..span.end as usize]).collect();
+            assert_eq!(got, want, "{text}");
+        }
     }
 }

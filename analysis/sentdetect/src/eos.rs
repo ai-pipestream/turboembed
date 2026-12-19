@@ -19,7 +19,7 @@ pub fn default_eos_characters(language: &str) -> &'static str {
     let base = language_base(language);
     let is = |tag: &str| base.eq_ignore_ascii_case(tag);
     if is("ja") || is("jpn") {
-        "。！？!?」"
+        "。！？!?"
     } else if is("ar") || is("ara") {
         ".!?؟۔"
     } else if is("th") || is("tha") {
