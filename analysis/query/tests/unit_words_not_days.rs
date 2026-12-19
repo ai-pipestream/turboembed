@@ -6,7 +6,7 @@
 
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
-use QueryComparisonOp::{Gt, Lt, Range};
+use QueryComparisonOp::{Eq, Gt, Lt, Range};
 
 fn local(s: &str) -> i64 {
     DateTime::parse(s).unwrap().local_seconds()
@@ -201,6 +201,67 @@ fn an_article_in_the_paragraph_before_leaves_the_day() {
                 "a\nsecond of august",
                 vec![("august", Range, at("2026-08-01T00:00"), at("2026-09-01T00:00"))],
                 "second",
+            ),
+        ],
+    );
+}
+
+/// The grammar moves no clock by a fractional second, so the whole phrase
+/// stays free text, in every spelling of the unit, as `1.5 seconds ago`
+/// does. A clock length of whole seconds still moves the clock, while a
+/// compared length, a day length before a clock with no date, and a
+/// length a sentence break ends read apart from the clock.
+#[test]
+fn a_fractional_second_before_a_clock_is_free_text() {
+    let free = |q: &'static str, free: &'static str| want(q, vec![], free);
+    check(
+        &["en"],
+        &[
+            free("1.5 seconds after 5pm", "1.5 seconds 5pm"),
+            free("1.5 seconds before 5pm", "1.5 seconds 5pm"),
+            free("0.5 seconds after 17:00", "0.5 seconds 17 00"),
+            free("2.5 secs after noon", "2.5 secs noon"),
+            free("1.5 sec after 5pm", "1.5 sec 5pm"),
+            free("half a second after 5pm", "half second 5pm"),
+        ],
+    );
+    check(
+        &["es"],
+        &[
+            free("1.5 seconds after 5pm", "1.5 seconds after 5pm"),
+            free("1,5 segundos antes de las 5", "1,5 segundos 5"),
+        ],
+    );
+    check(
+        &["nl"],
+        &[
+            free("1,5 seconde na 17:00", "1,5 seconde 17 00"),
+            want(
+                "minder dan 1,5 seconde na 17:00",
+                vec![("minder dan 1,5 seconde", Lt, None, None), ("na 17:00", Gt, tod("17:00:00"), None)],
+                "",
+            ),
+        ],
+    );
+    check(
+        &["en", "es", "nl"],
+        &[
+            want("2 seconds after 5pm", vec![("2 seconds after 5pm", Range, tod("17:00:02"), tod("17:00:03"))], ""),
+            want("1.5 minutes after 5pm", vec![("1.5 minutes after 5pm", Range, tod("17:01:30"), tod("17:02:30"))], ""),
+            want(
+                "1.5 days after 5pm",
+                vec![("1.5 days", Eq, None, None), ("after 5pm", Gt, tod("17:00:00"), None)],
+                "",
+            ),
+            want(
+                "1.5 seconds. After 5pm",
+                vec![("1.5 seconds", Eq, None, None), ("After 5pm", Gt, tod("17:00:00"), None)],
+                "",
+            ),
+            want(
+                "less than 1.5 seconds after 5pm",
+                vec![("less than 1.5 seconds", Lt, None, None), ("after 5pm", Gt, tod("17:00:00"), None)],
+                "",
             ),
         ],
     );

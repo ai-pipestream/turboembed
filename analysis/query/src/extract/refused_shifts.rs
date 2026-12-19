@@ -35,7 +35,7 @@ use crate::refused_comparison::is_length_word;
 pub(crate) use self::words::is_unit;
 use self::words::{
     MAX_PART_WORDS, has_bare_rule, has_rule, is_comparison, is_day_unit, is_joining_word, is_part_word, is_relation,
-    is_relation_link, is_two_week_unit, is_weekend_noun, joins_parts, joins_phrase, outer_relation,
+    is_relation_link, is_second_unit, is_two_week_unit, is_weekend_noun, joins_parts, joins_phrase, outer_relation,
     strip_trailing_fraction,
 };
 use super::written_amounts::{Amount, amount_before, halved_amount, joins_words, unit_before_half};
@@ -82,6 +82,21 @@ fn may_follow_relation(src: &str, filter: &QueryFilter) -> bool {
     ago || is_plain_weekend(t)
         || (present || is_plain_day(t))
             && (with_lowercase(last, |w| is_relation(w) || is_relation_link(w)) || with_lowercase(first, is_relation))
+}
+
+/// Whether the filter is a time of day with no date bounded by its own
+/// relation word: `after 5pm`, `na 17:00`, `después de las 5`. The grammar
+/// moves such a clock by a clock length of whole seconds as one mention
+/// (`1.5 minutes after 5pm`), so a fraction of a second left before it
+/// is a move the grammar refused: `1.5 seconds after 5pm`, as `1.5
+/// seconds ago` is.
+fn is_bounded_clock(filter: &QueryFilter) -> bool {
+    let FilterKind::Temporal(t) = &filter.kind else { return false };
+    let first = filter.surface.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
+    matches!(t.kind, TimeKind::Time | TimeKind::TimeRange)
+        && t.grain != TimeGrain::PartOfDay
+        && matches!(t.modifier.relation, Relation::After | Relation::Before)
+        && with_lowercase(first, is_relation)
 }
 
 /// Where the plain, non-possessive day immediately before a bare day-part
@@ -175,8 +190,9 @@ fn names_a_unit(filter: &QueryFilter) -> bool {
 /// The start of a fractional length in the same paragraph as the anchor
 /// (one line break is part of the phrase, as in a grammar mention),
 /// including a comparison if the grammar can use it for this relation,
-/// and whether there is such a comparison.
-fn phrase_before(src: &str, toks: &[Span], start: u32, present: bool) -> Option<(u32, bool)> {
+/// and whether there is such a comparison. `clock` says the anchor is
+/// `now` or a time of day, which a clock unit moves.
+fn phrase_before(src: &str, toks: &[Span], start: u32, clock: bool) -> Option<(u32, bool)> {
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(&src[toks[k].range()], f);
     let at = toks.partition_point(|t| t.end <= start);
     // The relation is in the filter (`after today`, `ago`) or just before
@@ -213,7 +229,7 @@ fn phrase_before(src: &str, toks: &[Span], start: u32, present: bool) -> Option<
     }
     // Clock units move the reference instant, but read separately from
     // a day in phrases like `2.5 hours after today`.
-    let clock = present || is(relation, |w| w == "ago");
+    let clock = clock || is(relation, |w| w == "ago");
     let length = fractional_length_before(src, toks, unit, unit != last || trailing_fraction, clock)?;
     // A comparison no rule reads with a move from a day goes with the
     // refused move: `less than half a day before 2 days ago` is free text,
@@ -419,7 +435,9 @@ fn is_unit_of_fraction(src: &str, toks: &[Span], filter: &QueryFilter) -> bool {
 pub(super) fn drop_refused_shifts(doc: &Document, filters: &mut Vec<QueryFilter>, quantities: &mut Vec<QueryFilter>) {
     let src = doc.source();
     let lone_unit = |f: &QueryFilter| with_lowercase(&f.surface, is_day_unit);
-    let may_move = |f: &QueryFilter| may_follow_relation(src, f) || is_bare_day_part(f) || may_precede_relation(src, f);
+    let may_move = |f: &QueryFilter| {
+        may_follow_relation(src, f) || is_bare_day_part(f) || may_precede_relation(src, f) || is_bounded_clock(f)
+    };
     if !filters.iter().chain(quantities.iter()).any(may_move) && !filters.iter().any(lone_unit) {
         return;
     }
@@ -434,12 +452,30 @@ pub(super) fn drop_refused_shifts(doc: &Document, filters: &mut Vec<QueryFilter>
             // The grammar moves no weekend, so any comparison before the
             // fraction belongs to the refused phrase.
             let weekend = matches!(&f.kind, FilterKind::Temporal(t) if is_plain_weekend(t));
+            let clock = is_bounded_clock(f);
             let anchor = if may_follow_relation(src, f) {
                 if weekend { weekend_anchor(src, &toks, f.span.start) } else { f.span.start }
+            } else if clock {
+                f.span.start
             } else {
                 day_anchor_before_part(src, &toks, filters, f)?
             };
-            let (mut first, compared) = phrase_before(src, &toks, anchor, present)?;
+            let (mut first, compared) = phrase_before(src, &toks, anchor, present || clock)?;
+            // Only a fraction of a second moves a clock by no whole second.
+            // A day length reads apart from a clock with no date (`1.5 days
+            // after 5pm`), and so does a compared length, which bounds the
+            // length and leaves the clock its own bound (`less than 1.5
+            // seconds after 5pm`, `fewer than one and a half hours before 5pm`).
+            let unit = |t: &Span, f: fn(&str) -> bool| {
+                t.start >= first && t.end <= anchor && with_lowercase(&src[t.range()], f)
+            };
+            if clock
+                && (compared
+                    || toks.iter().any(|t| unit(t, is_day_unit))
+                    || !toks.iter().any(|t| unit(t, is_second_unit)))
+            {
+                return None;
+            }
             if weekend {
                 first = any_comparison_before(src, &toks, first).unwrap_or(first);
             }

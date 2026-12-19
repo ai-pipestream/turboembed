@@ -99,6 +99,15 @@ fn is_clock_unit(lower: &str) -> bool {
     )
 }
 
+/// A second in English, Spanish or Dutch: the clock unit whose fraction
+/// comes to no whole second, so the grammar moves no clock by it.
+pub(super) fn is_second_unit(lower: &str) -> bool {
+    matches!(
+        lower,
+        "second" | "seconds" | "sec" | "secs" | "segundo" | "segundos" | "seg" | "segs" | "seconde" | "seconden"
+    )
+}
+
 /// The last word of a day-or-longer length in English, Spanish or
 /// Dutch. A clock unit is not one: it never reads as a date.
 #[rustfmt::skip]
