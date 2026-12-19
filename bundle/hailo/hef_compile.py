@@ -72,7 +72,10 @@ MASKED = -100.0
 # The model script. equalization and matmul correction as Hailo's own
 # MiniLM compile uses them, at optimization level 0 with no compression:
 # on the Hailo-10H, levels 1 and 2, 16-bit layers and quantization-aware
-# finetuning did not come closer to the F32 vectors than this.
+# finetuning did not come closer to MiniLM's F32 vectors than this.
+# --a16 names layer kinds the compiler keeps at 16-bit activations and
+# weights: BGE-base on the Hailo-10H needs its residual adds and
+# normalizations so.
 MODEL_SCRIPT = [
     "model_optimization_config(calibration, batch_size=8, calibset_size={calibset})",
     "pre_quantization_optimization(equalization, policy=enabled)",
@@ -81,6 +84,10 @@ MODEL_SCRIPT = [
     "pre_quantization_optimization(matmul_correction, layers={{matmul*}}, correction_type=zp_comp_block)",
     "model_optimization_config(negative_exponent, layers={{*}}, rank=0)",
 ]
+
+# The layer kinds --a16 takes, as the compiler names a BERT encoder's
+# layers (a kind is every layer whose name starts with it).
+A16_KINDS = ("ew_add", "normalization", "layer_normalization", "softmax", "matmul", "conv")
 
 # The context partition GLiNER's DeBERTa compile uses
 # (compile_deberta.py): buckets of layers, so that every consumer of a
@@ -280,6 +287,7 @@ def main():
     p.add_argument("--seq", type=int, required=True)
     p.add_argument("--heads", type=int, required=True)
     p.add_argument("--compiler-optimization", choices=["default", "max"], default="default")
+    p.add_argument("--a16", default="", help="layer kinds kept at 16 bits, comma-separated: " + ", ".join(A16_KINDS))
     a = p.parse_args()
 
     # The compiler reads USER, which a container run as the caller's uid
@@ -341,7 +349,11 @@ def main():
         runner.optimize({"encoder/input_layer1": rows, "encoder/input_layer2": hailo_bias})
         return runner.compile()
 
+    a16 = [k for k in a.a16.split(",") if k]
+    if any(k not in A16_KINDS for k in a16) or len(set(a16)) != len(a16):
+        sys.exit(f"hef_compile: --a16 {a.a16!r}: distinct layer kinds of {', '.join(A16_KINDS)}")
     script = [line.format(calibset=len(texts)) for line in MODEL_SCRIPT]
+    script += [f"quantization_param({{{k}*}}, precision_mode=a16_w16)" for k in a16]
     if a.compiler_optimization == "max":
         script.append("performance_param(compiler_optimization_level=max)")
     try:
@@ -372,6 +384,7 @@ def main():
             f"seed={SEED}",
             f"calibration_sha256={hashlib.sha256(calibration).hexdigest()}",
             f"compiler_optimization={a.compiler_optimization}",
+            f"a16={','.join(a16)}",
             f"calibration_texts={len(texts)}",
             f"cut_max_abs_diff={worst:.3g}",
             f"output={'classifier_input' if states is not None else 'export'}",

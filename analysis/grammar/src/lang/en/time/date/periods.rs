@@ -6,6 +6,7 @@ pub(in crate::lang) fn unit_grain(v: &Value) -> Option<TimeGrain> {
     Some(match (u & 255, u >> 8) {
         (0, 1) => TimeGrain::Year,
         (0, 10) => TimeGrain::Decade,
+        (0, 100) => TimeGrain::Century,
         (1, 1) => TimeGrain::Month,
         (1, 3) => TimeGrain::Quarter,
         (2, 1) => TimeGrain::Week,
@@ -41,6 +42,34 @@ pub(in crate::lang) fn b_period_rel(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 
 pub(in crate::lang) fn b_period_the(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     period(c, &v[0], 0)
+}
+
+/// `the week of tomorrow`, Dutch `de maand van gisteren`. Only a single
+/// week qualifies. A fortnight also has week grain.
+pub(in crate::lang) fn b_period_of_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let unit = v.first()?;
+    let grain = unit_grain(unit)?;
+    if !matches!(grain, TimeGrain::Week | TimeGrain::Month | TimeGrain::Year)
+        || is_fortnight(unit)
+        || term(unit).1 & PLURAL != 0
+    {
+        return None;
+    }
+    let DateSpec::Rel { grain: TimeGrain::Day, n } = date_of(c, v.last()?)? else {
+        return None;
+    };
+    if n == 0 {
+        return period(c, unit, 0);
+    }
+    emit_date(c, DateSpec::PeriodOfDay { grain, days: n })
+}
+
+/// A following range starts on the day itself, as in `today until Friday`.
+pub(in crate::lang) fn b_the_unit_of_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if c.after().is_some_and(|a| crate::lang::en::time::opens_range_end(c, a)) {
+        return None;
+    }
+    b_period_of_day(v, c)
 }
 
 pub(in crate::lang) fn b_weekend(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
@@ -111,6 +140,11 @@ pub(in crate::lang) fn b_iso_week_day(v: &[Value], c: &Ctx<'_>) -> Option<Value>
 }
 
 pub(in crate::lang) fn b_week_n(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    // `week 2 keer` counts times, so the number is no week. A glued,
+    // next-paragraph or address-separated `keer` is not that complement.
+    if c.after().is_some_and(|a| c.word(a) == "keer" && c.joins_previous(a) && !c.lexeme(a).glued) {
+        return None;
+    }
     let w = small(&v[0])?;
     let year = match v.get(1) {
         Some(y) => year_of(c, y)?,
@@ -245,18 +279,21 @@ pub(in crate::lang) fn b_years_quarter(v: &[Value], c: &Ctx<'_>) -> Option<Value
 
 pub(in crate::lang) fn b_year_half(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let h = small(v.last()?)?;
-    ((1..=2).contains(&h)).then(|| emit_date(c, DateSpec::Half { year: full_year(&v[0])?, half: h as u8 }))?
+    ((1..=2).contains(&h))
+        .then(|| emit_date(c, DateSpec::Half { year: full_year(&v[0])?, half: h as u8, nearest: false }))?
 }
 
 /// `H1 2020`, `h2-2019`: the half before its year.
 pub(in crate::lang) fn b_half_year(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let h = small(&v[0])?;
-    ((1..=2).contains(&h)).then(|| emit_date(c, DateSpec::Half { year: full_year(v.last()?)?, half: h as u8 }))?
+    ((1..=2).contains(&h))
+        .then(|| emit_date(c, DateSpec::Half { year: full_year(v.last()?)?, half: h as u8, nearest: false }))?
 }
 
 pub(in crate::lang) fn b_nth_half_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let h = nth(&v[0])?;
-    ((1..=2).contains(&h)).then(|| emit_date(c, DateSpec::Half { year: year_of(c, &v[1])?, half: h }))?
+    ((1..=2).contains(&h))
+        .then(|| emit_date(c, DateSpec::Half { year: year_of(c, &v[1])?, half: h, nearest: false }))?
 }
 
 pub(in crate::lang) fn b_decade(v: &[Value], c: &Ctx<'_>) -> Option<Value> {

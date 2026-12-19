@@ -83,7 +83,13 @@ fn an_english_head_before_from_bounds_the_moved_point() {
             one("no less than 3 hours from today", Gte, three, None),
             one("no more than 3 hours from today", Lte, None, three),
             one("not more than 3 hours from today", Lte, None, three),
-            one("at most 3 hours from today", Lte, None, three),
+            // An upper head bounds only the far end of a move, so the
+            // length keeps it and the day its bound, as after `after`.
+            (
+                "at most 3 hours from today",
+                vec![length("at most 3 hours", Lte), row("from today", Gte, at("2026-07-14T00:00"), None)],
+                "",
+            ),
             one("less than 3 hours from today", Range, at("2026-07-14T00:00"), three),
             one("more than 3 hours from 5pm", Gt, tod("20:00"), None),
             one("less than 3 hours from 5pm", Range, tod("17:00"), tod("20:00")),
@@ -318,21 +324,18 @@ fn binnen_and_dentro_de_keep_their_window() {
     );
 }
 
-/// Dutch has no rule that bounds a moved point after `niet minder dan N
-/// voor`, so the move does not take `3 uur voor morgen om 9 uur` and
-/// leave the whole head behind: the length keeps its comparison and the
-/// point its bound, as before these rules (`niet` was not read there).
+/// Dutch `niet minder dan N voor` bounds the moved point as `na` does,
+/// a day continued by a clock included, so the move does not take `3 uur
+/// voor morgen om 9 uur` and leave the whole head behind. `niet korter
+/// dan` has no such rule, so there the length keeps its comparison and
+/// the point its bound (`niet` was not read there).
 #[test]
 fn a_negated_dutch_head_is_not_left_behind() {
     let nine = at("2026-07-15T09:00");
     check(
         "nl",
         &[
-            (
-                "niet minder dan 3 uur voor morgen om 9 uur",
-                vec![length("minder dan 3 uur", Lt), row("voor morgen om 9 uur", Lt, None, nine)],
-                "niet",
-            ),
+            one("niet minder dan 3 uur voor morgen om 9 uur", Lte, None, at("2026-07-15T06:00")),
             (
                 "niet korter dan 3 uur voor morgen om 9 uur",
                 vec![length("korter dan 3 uur", Lt), row("voor morgen om 9 uur", Lt, None, nine)],
@@ -365,6 +368,58 @@ fn a_dutch_hour_is_not_cut_from_uur() {
                 "",
             ),
             one("3 dagen na morgen om 9 uur", Range, at("2026-07-18T09:00"), at("2026-07-18T10:00")),
+        ],
+    );
+}
+
+/// A move that lands nowhere or that no rule reads under its head does
+/// not take the length from its head: Spanish `1,5 meses` has no span
+/// from a day, and Dutch has no rule for a point moved after `langer
+/// dan` or `korter dan` but its own `langer dan N voor`. The length keeps
+/// its comparison and the point its bound, so no head is left behind.
+#[test]
+fn a_length_head_with_no_moved_reading_keeps_its_length() {
+    let july = row("desde 2026-07-01", Gte, at("2026-07-01T00:00"), None);
+    check(
+        "es",
+        &[
+            ("menos de 1,5 meses desde 2026-07-01", vec![length("menos de 1,5 meses", Lt), july.clone()], ""),
+            ("más de 1,5 meses desde 2026-07-01", vec![length("más de 1,5 meses", Gt), july.clone()], ""),
+            ("1,5 meses desde 2026-07-01", vec![length("1,5 meses", Eq), july], ""),
+            one("menos de 1,5 días desde 2026-07-01", Range, at("2026-07-01T00:00"), at("2026-07-02T12:00")),
+        ],
+    );
+    let christmas = |s: &str| row(s, Gte, at("2026-12-25T00:00"), None);
+    check(
+        "nl",
+        &[
+            (
+                "langer dan 3 maanden vanaf kerstmis",
+                vec![length("langer dan 3 maanden", Gt), christmas("vanaf kerstmis")],
+                "",
+            ),
+            (
+                "korter dan 3 maanden vanaf kerstmis",
+                vec![length("korter dan 3 maanden", Lt), christmas("vanaf kerstmis")],
+                "",
+            ),
+            (
+                "langer dan 3 maanden na kerstmis",
+                vec![length("langer dan 3 maanden", Gt), row("na kerstmis", Gte, at("2026-12-26T00:00"), None)],
+                "",
+            ),
+            (
+                "korter dan 3 maanden voor kerstmis",
+                vec![length("korter dan 3 maanden", Lt), row("voor kerstmis", Lt, None, at("2026-12-25T00:00"))],
+                "",
+            ),
+            (
+                "langer dan 3 dagen vanaf vandaag",
+                vec![length("langer dan 3 dagen", Gt), row("vanaf vandaag", Gte, at("2026-07-14T00:00"), None)],
+                "",
+            ),
+            // Its own rule reads the move before the day.
+            one("langer dan 3 maanden voor kerstmis", Lt, None, at("2026-09-25T00:00")),
         ],
     );
 }

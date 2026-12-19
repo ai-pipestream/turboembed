@@ -391,18 +391,18 @@ fn the_grammar_holds_the_number_rules() {
 /// rules as optional glued hyphens. A rule of their own that opens on `no`
 /// or `later` is tried at every such word of a document: three of them
 /// cost 1.3% of the instructions of a document with no hyphenated cue.
+/// The rules that open on `no` are each a phrase of its own.
 #[test]
 fn hyphenated_cues_add_no_rule_that_opens_on_no_or_later() {
     let opening = |first: &str| -> Vec<&str> {
-        range::RULES
+        range::rules()
             .iter()
             .filter(|r| matches!(r.items.first(), Some(Item::Word { text, .. }) if *text == first))
             .map(|r| r.name)
             .collect()
     };
-    // Each phrase has one rule for both spellings.
-    assert_eq!(opening("no"), ["moded_no_less_after", "moded_no_later_than"]);
-    assert_eq!(opening("not"), ["moded_not_less_after"]);
+    assert_eq!(opening("no"), ["moded_no_less_after", "moded_no_less_before", "moded_no_later_than"]);
+    assert_eq!(opening("not"), ["moded_not_less_after", "moded_not_less_before"]);
     assert_eq!(opening("later"), ["moded_later_than", "moded_later_in", "moded_later", "moded_later_in_the"]);
 }
 

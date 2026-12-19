@@ -104,6 +104,20 @@ fn periods_and_modifiers() {
     assert_eq!(one("En 1998 nació mi hermana"), "1998|daterange|1998|");
     // The year of `el año anterior a la boda` is the reference's own.
     assert_eq!(one("el año anterior a la boda"), "año|daterange|2024|");
+    // A holiday is related to what follows in the same way; with no
+    // complement the word names the last one.
+    assert_eq!(one("la navidad anterior a la boda"), "navidad|date|XXXX-12-25|");
+    assert_eq!(one("la navidad siguiente al viaje"), "navidad|date|XXXX-12-25|");
+    assert_eq!(one("la navidad anterior"), "navidad anterior|date|2023-12-25|");
+    // A year said after the holiday names it: the relative word joins
+    // the mention and moves nothing.
+    assert_eq!(one("la próxima navidad"), "próxima navidad|date|2024-12-25|");
+    assert_eq!(one("la próxima navidad de 2027"), "próxima navidad de 2027|date|2027-12-25|");
+    assert_eq!(one("el próximo viernes santo de 2028"), "próximo viernes santo de 2028|date|2028-04-14|");
+    assert_eq!(
+        found("la semana santa anterior de 2020", AT),
+        ["semana santa|daterange|(2025-04-13,2025-04-21,P8D)|", "anterior de 2020|daterange|2020|before"]
+    );
 }
 
 #[test]
@@ -172,6 +186,21 @@ fn fin_de_semana_santa_is_the_weekend() {
     );
     assert_eq!(found("fines de semana santa", AT), found("fines de semana", AT));
     assert_eq!(found("fines de semana santa cruz", AT), found("fines de semana", AT));
+}
+
+/// A year after a relative Holy Week names that run: the relative word
+/// joins the mention and moves nothing, as for a single-day holiday.
+#[test]
+fn relative_semana_santa_with_a_year_names_that_run() {
+    let run_2028 = "(2028-04-09,2028-04-17,P8D)";
+    assert_eq!(one("la próxima semana santa de 2028"), format!("próxima semana santa de 2028|daterange|{run_2028}|"));
+    assert_eq!(one("próxima semana santa 2028"), format!("próxima semana santa 2028|daterange|{run_2028}|"));
+    assert_eq!(
+        one("anterior semana santa de 2020"),
+        "anterior semana santa de 2020|daterange|(2020-04-05,2020-04-13,P8D)|"
+    );
+    // `esta` moves nothing and stays outside, with a year as without one.
+    assert_eq!(one("esta semana santa de 2028"), format!("semana santa de 2028|daterange|{run_2028}|"));
 }
 
 #[test]
@@ -282,5 +311,77 @@ fn a_clock_before_por_la_keeps_the_clock_in_the_part() {
     ] {
         let want: Vec<String> = want.iter().map(|row| row.to_string()).collect();
         assert_eq!(found(text, at), want, "{text}");
+    }
+}
+
+#[test]
+fn centuries() {
+    let c21 = "|daterange|(2000-01-01,2100-01-01,P100Y)|";
+    assert_eq!(one("el siglo XXI"), format!("siglo XXI{c21}"));
+    assert_eq!(one("el siglo xxi"), format!("siglo xxi{c21}"));
+    assert_eq!(one("el siglo 21"), format!("siglo 21{c21}"));
+    assert_eq!(one("el siglo veintiuno"), format!("siglo veintiuno{c21}"));
+    assert_eq!(one("el siglo 21º"), format!("siglo 21º{c21}"));
+    assert_eq!(one("el 21º siglo"), format!("21º siglo{c21}"));
+    assert_eq!(one("el siglo XIX"), "siglo XIX|daterange|(1800-01-01,1900-01-01,P100Y)|");
+    assert_eq!(one("antes del siglo XXI"), format!("antes del siglo XXI{c21}before"));
+    // A numeral in mixed case or past the table, a century past the
+    // thirtieth, a leading zero, and a spelled ordinal before `siglo` that
+    // may end a longer one read as nothing.
+    none("el siglo Xxi");
+    none("el siglo XIIII");
+    none("el siglo XXXI");
+    none("el siglo 31");
+    none("el siglo 021");
+    none("el vigésimo primer siglo");
+    none("Luis XIV");
+    // A spelled number or ordinal reads whole: its tens alone are no
+    // century. `y` before another mention is no part of the number.
+    none("el siglo treinta y uno");
+    none("el siglo trigésimo primero");
+    // `un` and `una` before a noun are the article, not the first
+    // century; `dos` before `mil` is the head of two thousand.
+    none("durante el siglo una gran guerra");
+    none("en el siglo un cambio");
+    none("el siglo dos mil");
+    assert_eq!(one("el siglo vigésimo primero"), format!("siglo vigésimo primero{c21}"));
+    let c20 = "|daterange|(1900-01-01,2000-01-01,P100Y)|";
+    assert_eq!(
+        found("el siglo veintiuno y el siglo veinte", AT),
+        [format!("siglo veintiuno{c21}"), format!("siglo veinte{c20}")]
+    );
+}
+
+/// A word after `siglo` holds back a relative century only when it is a
+/// Roman numeral, all in one case and as the subtractive rule spells it.
+/// A numeral past the thirtieth century then reads nothing, in either
+/// case; `mi` and `di` are words.
+#[test]
+fn a_relative_century_before_a_word_that_is_no_numeral() {
+    let next = "el próximo siglo|daterange|(2100-01-01,2200-01-01,P100Y)|";
+    for word in ["CIVIL", "civil", "CDMX", "VVV", "XIIII", "xiiii", "MMMM", "IL", "Xxi", "xXI", "MI", "mi", "DI", "di"]
+    {
+        assert_eq!(found(&format!("el próximo siglo {word}"), AT), [next], "{word}");
+    }
+    for numeral in ["XXXI", "xxxi", "CD", "cd", "MMXXVI", "mmxxvi", "XL", "xl"] {
+        none(&format!("el próximo siglo {numeral}"));
+    }
+}
+
+/// The table holds each numeral as the subtractive rule spells its value.
+#[test]
+fn roman_numerals_spell_their_values() {
+    let spell = |mut n: usize| {
+        let mut s = String::new();
+        for (v, r) in [(10, "x"), (9, "ix"), (5, "v"), (4, "iv"), (1, "i")] {
+            while n >= v {
+                s.push_str(r);
+                n -= v;
+            }
+        }
+        s
+    };
+    for (i, numeral) in lexicon::ROMAN_NUMERALS.iter().enumerate() {
+        assert_eq!(*numeral, spell(i + 1));
     }
 }

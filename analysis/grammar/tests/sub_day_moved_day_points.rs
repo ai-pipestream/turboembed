@@ -321,4 +321,53 @@ fn a_negated_clock_length_is_a_lower_bound() {
         assert_eq!(row.modifier.relation, Relation::Since, "{text}");
         assert_eq!(row.start, seconds(start), "{text}");
     }
+    // English keeps the strict upper edge on the grammar window so the
+    // query negation step flips `no less than` to `>=`.
+    let text = "less than 3 hours after today";
+    let rows = TimeAnnotator::english().find(text, ViewId::SOURCE, DateTime::parse("2026-07-14T00:00"));
+    let mut spans = rows.spans.iter();
+    let (i, span) = spans.next().unwrap();
+    assert!(spans.next().is_none(), "{text}");
+    let row = rows.get(i);
+    assert_eq!(&text[span.range()], text);
+    assert_eq!(row.modifier.relation, Relation::Before, "{text}");
+    assert_eq!(row.start, seconds("2026-07-14T00:00"), "{text}");
+    assert_eq!(row.end, seconds("2026-07-14T03:00"), "{text}");
+}
+
+/// A `not` joined to `menos` stays outside the grammar mention: the
+/// mention is the plain `menos` span, and the query layer extends over
+/// the joined negation to the lower bound.
+#[test]
+fn joined_not_stays_outside_the_grammar_mention() {
+    use turbo_analysis_layers::Relation;
+
+    for text in ["not\u{2060}menos de 3 horas después de hoy", "not\u{2060}menos de 3 horas despues de hoy"] {
+        let rows = TimeAnnotator::spanish().find(text, ViewId::SOURCE, DateTime::parse("2026-07-14T00:00"));
+        let mut spans = rows.spans.iter();
+        let (i, span) = spans.next().unwrap();
+        assert!(spans.next().is_none(), "{text}");
+        let row = rows.get(i);
+        assert_eq!(&text[span.range()], text.strip_prefix("not\u{2060}").unwrap(), "{text}");
+        assert_eq!(row.modifier.relation, Relation::Before, "{text}");
+        assert_eq!(row.start, seconds("2026-07-14T00:00"), "{text}");
+        assert_eq!(row.end, seconds("2026-07-14T03:00"), "{text}");
+    }
+}
+
+/// A no-less shift the clock cannot show whole is no lower bound: the
+/// rule refuses it instead of truncating the inclusive bound, so no
+/// mention spans the whole query.
+#[test]
+fn a_subsecond_no_less_shift_is_no_lower_bound() {
+    for (annotator, text) in [
+        (TimeAnnotator::english(), "no less than 1.5 seconds after today"),
+        (TimeAnnotator::english(), "not less than 1.5 seconds after today"),
+        (TimeAnnotator::english(), "no less than 1 day and 1.5 seconds after today"),
+        (TimeAnnotator::dutch(), "niet minder dan 1,5 seconde na vandaag"),
+    ] {
+        let rows = annotator.find(text, ViewId::SOURCE, DateTime::parse("2026-07-14T00:00"));
+        let whole: Vec<_> = rows.spans.iter().map(|(_, span)| &text[span.range()]).collect();
+        assert!(!whole.contains(&text), "{text}: {whole:?}");
+    }
 }

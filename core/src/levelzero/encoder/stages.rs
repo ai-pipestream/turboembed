@@ -34,6 +34,7 @@ impl Session {
                 Ptr(self.x),
                 Ptr(self.packed_mask),
                 Ptr(self.rows),
+                Ptr(self.xh),
             ];
             return dk.embed.launch(c, q, "the embedding lookup", &args, [tokens, 1, 1]);
         }

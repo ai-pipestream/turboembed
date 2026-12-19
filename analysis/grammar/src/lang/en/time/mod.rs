@@ -13,6 +13,7 @@
 //! duration, a range, a set or a modified reading. docs/grammar.md lists
 //! what they read.
 
+mod bare_day;
 pub(crate) mod clock;
 pub(crate) mod compared;
 pub(crate) mod compose;
@@ -158,7 +159,7 @@ impl Grammar for EnglishTimes {
                 compared::IN,
                 duration::RULES,
                 set::RULES,
-                range::RULES,
+                range::rules(),
                 range::HEAD_LOWER,
                 range::HEAD_UPPER,
             ],
@@ -224,6 +225,8 @@ fn ends_clause(ctx: &Ctx<'_>) -> bool {
 fn starts_ambiguous(ctx: &Ctx<'_>, dim: Dim) -> bool {
     ENGLISH_TIMES.lexicon().lookup(ctx.word(ctx.start)).iter().any(|e| e.dim == dim && e.flags & AMBIG != 0)
 }
+
+pub use bare_day::{PICKS_DAY, picks_day};
 
 /// Words before which `last` is a verb: `will last`, `shouldn't last`.
 pub const VERB_CUES: &[&str] = &[
@@ -366,8 +369,19 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
                 && ctx.after().is_none_or(|a| ctx.lexeme(a).kind == Kind::Punct)
         }
         // `at the end of 2000` is `the end of 2000` without its article.
-        "moded_end_of_the" | "moded_beginning_of_the" | "moded_middle_of_the" | "moded_start_of_the" => {
-            !matches!(before, Some("at" | "from")) && !(before == Some("by") && ctx.word(ctx.end - 1) == "week")
+        // An edge whose unit the next words go on naming stands down, as a
+        // bare unit does.
+        "moded_end_of_the"
+        | "moded_beginning_of_the"
+        | "moded_middle_of_the"
+        | "moded_start_of_the"
+        | "moded_end_of"
+        | "moded_beginning_of"
+        | "moded_middle_of"
+        | "moded_start_of" => {
+            !matches!(before, Some("at" | "from"))
+                && !(before == Some("by") && ctx.word(ctx.end - 1) == "week")
+                && !matches!(after, Some("of" | "after" | "before"))
         }
         "moded_the_eod" => before == Some("at"),
         // The point form is internal to ranges. Its context is checked
@@ -379,12 +393,45 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         "range_next_n" | "range_next_dur" | "range_next_unit" if ctx.word(ctx.start) == "last" => {
             !before.is_some_and(|b| VERB_CUES.contains(&b))
         }
-        // `the year of 2008` is the year 2008; `the week after` is not this week.
-        "period_the_unit" => !matches!(after, Some("of" | "after")),
+        // A following date or name qualifies the period in this paragraph.
+        // `the year before 2015` keeps the current year and its bound apart.
+        "period_the_unit" => {
+            let naming =
+                matches!(after, Some("of" | "after")) || (after == Some("before") && ctx.word(ctx.end - 1) != "year");
+            !naming || ctx.after().is_none_or(|a| !ctx.joins_previous(a))
+        }
+        // `the day of the meeting` and `the weekend after` are not this
+        // day or weekend, with the same phrase boundary as above.
+        "date_the_day" | "period_weekend" => {
+            after.is_none_or(|a| !matches!(a, "of" | "after" | "before") || !ctx.joins_previous(ctx.end))
+        }
+        // A bound headed by `before` or `after` right after `the <unit>`
+        // names that unit under a cue that points the other way (`until
+        // the week after christmas`). With no cue, or one that points
+        // the same way, it bounds alone: `the days before christmas`.
+        // `from` names a source as often as a start (`photos from the
+        // week before christmas`), so it is no cue here.
+        "moded_after" | "moded_after_around" => !cued_unit_before(ctx, &["until", "till", "til", "by", "before"]),
+        "moded_before" | "moded_before_around" => !cued_unit_before(ctx, &["since", "after"]),
         // A year in words needs `in`: `in nineteen ninety six`.
         "period_year_spelled" => before == Some("in"),
         _ => true,
     }
+}
+
+/// Whether lexeme `i` is a word that ends a range: `to`, `until`, `-`.
+pub(crate) fn opens_range_end(ctx: &Ctx<'_>, i: usize) -> bool {
+    ctx.joins_previous(i)
+        && matches!(ctx.word(i), "to" | "till" | "til" | "until" | "through" | "thru" | "-" | "~" | "\u{2013}")
+}
+
+/// Whether one of `cues` and `the <unit>` stand right before the match.
+fn cued_unit_before(ctx: &Ctx<'_>, cues: &[&str]) -> bool {
+    ctx.start >= 3
+        && (ctx.start - 2..=ctx.start).all(|i| ctx.joins_previous(i))
+        && cues.contains(&ctx.word(ctx.start - 3))
+        && ctx.word(ctx.start - 2) == "the"
+        && ENGLISH_TIMES.lexicon().lookup(ctx.word(ctx.start - 1)).iter().any(|e| e.dim == UNIT)
 }
 
 /// Whether a mention's leading `<` or `>` is the end of another operator

@@ -102,13 +102,16 @@ fn a_decimal_count_before_a_unit_is_no_date() {
             "1.5 - 3 days from today",
             "between 1.5 and 3 days from today",
             "1.5 to three days from today",
-            "1.5 days from today",
         ] {
             let (got, free) = rows(&analyzer, query);
             let dated = got.iter().any(|r| r.2.is_some_and(|s| s < day("2026-07-14")));
             let counted = got.iter().any(|r| r.0.contains("1.5") && r.2 == Some(day("2026-07-15") + 12 * 3600));
             assert!(!dated && (free.contains("1.5") || counted), "{language} {query:?}: {got:?}, free {free:?}");
         }
+        let (got, free) = rows(&analyzer, "1.5 days from today");
+        let noon = day("2026-07-15") + 12 * 3600;
+        assert_eq!(got.len(), 1, "{language}: {got:?}");
+        assert_eq!((got[0].2, got[0].3, free.as_str()), (Some(noon), Some(noon + 3600), ""), "{language}: {got:?}");
         let (got, _) = rows(&analyzer, "from 1.5 to 1.10");
         assert_eq!(got.len(), 1, "{language}: {got:?}");
         assert_eq!(got[0].2, Some(day("2026-01-05")), "{language}: {got:?}");

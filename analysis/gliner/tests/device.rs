@@ -2,29 +2,24 @@
 //! tiny DeBERTa-v2 bundle of testdata/tiny-deberta-bundle as the encoder,
 //! with the heads of tests/fixtures and a small SentencePiece model, on the
 //! device TURBO_TEST_DEVICE names (`cpu`, `levelzero`, `cuda`, `metal`; the CPU when
-//! it is not set) at the precision TURBO_TEST_PRECISION names (model, or
-//! exact). Every logit within 1e-4 of the CPU encoder's and within 1e-3 of
-//! the largest logit of its input, the decoded
-//! entities the same. With TURBO_TEST_REQUIRE_CUDA,
+//! it is not set) at the precision TURBO_TEST_PRECISION names (model, exact,
+//! or fastest). Every logit within the precision's bound of the CPU encoder's,
+//! the decoded entities the same. With TURBO_TEST_REQUIRE_CUDA,
 //! TURBO_TEST_REQUIRE_LEVELZERO or TURBO_TEST_REQUIRE_METAL set, the test fails unless it runs there.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
-use turbo::deberta::{
-    Config as EncoderConfig, Encoder,
-    package::{PackageManifest, digest},
-};
-use turbo_analysis::{Annotator, Document, Key, ModelRef, Span, Spans, View, ViewId};
+use turbo::deberta::{Config as EncoderConfig, Encoder};
+use turbo_analysis::ModelRef;
 use turbo_analysis_embed::{Device, EncoderOptions, Precision};
-use turbo_analysis_layers::Tokens;
-use turbo_gliner::{Config, Decode, ExtractionSchema, GlinerAnnotator, Model, decode, package::Manifest};
-use turbo_scratch::Scratch;
+use turbo_gliner::{Config, Decode, ExtractionSchema, Model, decode};
 
-/// The largest logit difference from the CPU encoder: the F32 device bound,
-/// and at most this fraction of the largest logit of the same input.
-const BOUND: f32 = 1e-4;
-const RELATIVE: f32 = 1e-3;
+/// The largest logit difference and relative scale bound from the CPU
+/// encoder: the F32 device bounds at MODEL/EXACT, and at FASTEST the F16
+/// bound the core's DeBERTa-v2 FASTEST tests hold (cuda_deberta_fastest.rs).
+fn bounds(p: Precision) -> (f32, f32) {
+    if p == Precision::Fastest { (1.5e-2, 1.5e-2) } else { (1e-4, 1e-3) }
+}
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -50,7 +45,8 @@ fn options() -> EncoderOptions {
     let precision = match std::env::var("TURBO_TEST_PRECISION").as_deref() {
         Err(_) | Ok("model") => Precision::Model,
         Ok("exact") => Precision::Exact,
-        Ok(p) => panic!("TURBO_TEST_PRECISION={p}: model or exact"),
+        Ok("fastest") => Precision::Fastest,
+        Ok(p) => panic!("TURBO_TEST_PRECISION={p}: model, exact, or fastest"),
     };
     EncoderOptions { device, precision, ..EncoderOptions::default() }
 }
@@ -129,9 +125,40 @@ fn texts() -> Vec<Vec<&'static str>> {
     ]
 }
 
+/// Verify that decoded entities match, or (when `allow_ties` is true) that
+/// every candidate dropped on the device lost to an overlapping kept entity
+/// whose reference logit is within `2 * max_diff`.
+fn decoded_matches(
+    label: &str,
+    want_raw: Vec<turbo_gliner::Candidate>,
+    got_raw: Vec<turbo_gliner::Candidate>,
+    schema: &ExtractionSchema,
+    max_diff: f64,
+    allow_ties: bool,
+) -> bool {
+    let id = |c: &turbo_gliner::Candidate| (c.start, c.end, c.label);
+    let (want_dec, got_dec) = (decode(want_raw.clone(), schema), decode(got_raw, schema));
+    let want_ids: Vec<_> = want_dec.iter().map(id).collect();
+    let got_ids: Vec<_> = got_dec.iter().map(id).collect();
+    if want_ids == got_ids {
+        return true;
+    }
+    assert!(allow_ties, "{label}: decoded entities\n  left: {want_ids:?}\n right: {got_ids:?}");
+    let logit = |k: &(usize, usize, usize)| f64::from(want_raw.iter().find(|c| id(c) == *k).unwrap().logit);
+    let kept: Vec<_> = got_ids.iter().map(|k| (*k, logit(k))).collect();
+    let within = 2.0 * max_diff;
+    for c in want_dec.iter().filter(|c| !kept.iter().any(|(k, _)| *k == id(c))) {
+        let floor = f64::from(c.logit) - within;
+        let lost = kept.iter().any(|&((start, end, _), l)| c.start < end && start < c.end && l >= floor);
+        assert!(lost, "{label}: {c:?} left out, no overlapping entity within {within:e}");
+    }
+    false
+}
+
 #[test]
 fn the_backend_table_scores_as_the_cpu_encoder() {
     let o = options();
+    let (bound, relative) = bounds(o.precision);
     if let Some(b) = required() {
         assert!(!matches!(o.device, Device::Cpu), "{b} is required but TURBO_TEST_DEVICE names no device");
     }
@@ -143,7 +170,12 @@ fn the_backend_table_scores_as_the_cpu_encoder() {
     let cpu = cpu_model();
     assert_eq!(cpu.lstm_device(), turbo::device::Device::Cpu);
     assert_eq!(device.lstm_device(), expected_lstm_device(&execution.backend));
-    assert_eq!(device.lstm_precision(), turbo::device::Precision::Model);
+    let want_lstm_precision = if execution.backend == "cuda" && o.precision == Precision::Fastest {
+        turbo::device::Precision::Fastest
+    } else {
+        turbo::device::Precision::Model
+    };
+    assert_eq!(device.lstm_precision(), want_lstm_precision);
     let schemas = [
         ExtractionSchema::new(vec!["person".into(), "location".into(), "date".into()], 0.0, Decode::Flat).unwrap(),
         ExtractionSchema::new(vec!["organization".into(), "city".into()], 0.4, Decode::Nested).unwrap(),
@@ -161,18 +193,19 @@ fn the_backend_table_scores_as_the_cpu_encoder() {
             let (x, y) = (cpu.states(&p, schema).unwrap(), device.states(&p, schema).unwrap());
             assert_eq!(x.len(), y.len());
             let d = x.iter().zip(&y).map(|(u, v)| (u - v).abs()).fold(0f32, f32::max);
-            assert!(d < BOUND, "{words:?}: encoder rows differ by {d:e}");
+            assert!(d < bound, "{words:?}: encoder rows differ by {d:e}");
             row_worst = row_worst.max(d);
             let (want, got) = (cpu.score_packed(&p, schema).unwrap(), device.score_packed(&p, schema).unwrap());
             assert_eq!(want.len(), got.len());
             // The heads fixture's logits are small, so each difference is
             // held to the set's scale too.
             let scale = want.iter().map(|c| c.logit.abs()).fold(0f32, f32::max);
+            let mut case_worst = 0f64;
             for (a, b) in want.iter().zip(&got) {
                 assert_eq!((a.start, a.end, a.label), (b.start, b.end, b.label));
                 let d = (a.logit - b.logit).abs();
                 assert!(
-                    d < BOUND && d <= RELATIVE * scale,
+                    d < bound && d <= relative * scale,
                     "{words:?}: span {}..{} label {}: {} vs {}",
                     a.start,
                     a.end,
@@ -180,12 +213,11 @@ fn the_backend_table_scores_as_the_cpu_encoder() {
                     a.logit,
                     b.logit
                 );
+                case_worst = case_worst.max((f64::from(a.logit) - f64::from(b.logit)).abs());
                 worst = worst.max(d);
                 largest = largest.max(a.logit.abs());
             }
-            let (want, got) = (decode(want, schema), decode(got, schema));
-            let spans = |c: &[turbo_gliner::Candidate]| c.iter().map(|c| (c.start, c.end, c.label)).collect::<Vec<_>>();
-            assert_eq!(spans(&want), spans(&got), "{words:?}: decoded entities");
+            decoded_matches(&format!("{words:?}"), want, got, schema, case_worst, o.precision == Precision::Fastest);
         }
     }
     println!(
@@ -211,279 +243,6 @@ fn a_bert_bundle_is_not_a_gliner_encoder() {
     assert!(e.contains("not FAMILY_DEBERTA_V2"), "{e}");
 }
 
-fn write_fixture_package(pkg: &Path) -> (PackageManifest, Manifest) {
-    std::fs::create_dir_all(pkg.join("encoder")).unwrap();
-    let enc_weights = std::fs::read(bundle().join("weights/model.safetensors")).unwrap();
-    let heads_bytes = heads();
-    let spm_bytes = spm();
-    let enc_manifest = PackageManifest {
-        version: 1,
-        config: EncoderConfig {
-            hidden: 32,
-            intermediate: 64,
-            heads: 4,
-            layers: 2,
-            vocabulary: 30522,
-            max_sequence: 128,
-            position_buckets: 8,
-            max_relative_positions: 512,
-            layer_norm_eps: 1e-7,
-        },
-        source_repository: "turboembed/tiny-deberta".into(),
-        source_revision: "0000000000000000000000000000000000000001".into(),
-        source_license: "Apache-2.0".into(),
-        weights_sha256: digest(&enc_weights),
-    };
-    let enc_meta = serde_json::to_vec_pretty(&enc_manifest).unwrap();
-    std::fs::write(pkg.join("encoder/deberta.json"), &enc_meta).unwrap();
-    std::fs::write(pkg.join("encoder/weights.safetensors"), &enc_weights).unwrap();
-    std::fs::write(pkg.join("heads.safetensors"), &heads_bytes).unwrap();
-    std::fs::write(pkg.join("spm.model"), &spm_bytes).unwrap();
-    let manifest = Manifest {
-        version: 1,
-        config: config(),
-        encoder_sha256: digest(&enc_meta),
-        heads_sha256: digest(&heads_bytes),
-        tokenizer_sha256: digest(&spm_bytes),
-    };
-    std::fs::write(pkg.join("gliner.json"), serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();
-    (enc_manifest, manifest)
-}
-
-#[test]
-fn manifest_open_on_identity_tracks_the_encoder_bundle_manifest() {
-    let scratch =
-        Scratch::at(std::env::temp_dir().join(format!("turbo-gliner-bundle-identity-{}", std::process::id())));
-    let pkg = scratch.join("package");
-    let encoder = scratch.join("bundle");
-    write_fixture_package(&pkg);
-    let mut manifest = turbo::bundle::Bundle::open(&bundle()).unwrap().manifest;
-    for file in &manifest.files {
-        let dest = encoder.join(&file.path);
-        std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
-        std::fs::copy(bundle().join(&file.path), dest).unwrap();
-    }
-
-    // The same encoder files and GLiNER package, at the same paths. Only
-    // the bundle's declared batch limit changes between the two loads.
-    let options = EncoderOptions { device: Device::Cpu, cpu_threads: 1, ..Default::default() };
-    let mut open = |max_batch| {
-        manifest.embed.as_mut().unwrap().max_batch = max_batch;
-        std::fs::write(encoder.join("manifest.json"), serde_json::to_vec(&manifest).unwrap()).unwrap();
-        let model = Manifest::open_on(&pkg, &encoder, &options).unwrap();
-        model.identity().clone()
-    };
-    let original = open(8);
-    let smaller_batch = open(4);
-    assert_eq!(original.id, smaller_batch.id);
-    assert_eq!(original.revision, smaller_batch.revision);
-    assert_ne!(original.sha256, smaller_batch.sha256);
-    assert_eq!(open(8), original);
-}
-
-#[test]
-fn package_load_refuses_swapped_encoder_roles() {
-    let pkg = Scratch::at(std::env::temp_dir().join(format!("turbo-gliner-role-binding-{}", std::process::id())));
-    let (native, _) = write_fixture_package(&pkg);
-    let weights = std::fs::read(pkg.join("encoder/weights.safetensors")).unwrap();
-    let source = (&*native.source_repository, &*native.source_revision, &*native.source_license);
-    turbo_bundle::deberta::write_core_bundle(&native.config, &weights, &spm(), source, &pkg).unwrap();
-    let options = EncoderOptions { device: Device::Cpu, ..Default::default() };
-    Manifest::open_package_on(&pkg, &options).unwrap();
-
-    let core = pkg.join(turbo::deberta::package::CORE_BUNDLE_SUBDIR);
-    let path = core.join("manifest.json");
-    let mut manifest: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    let names = manifest["artifacts"][0]["tensor_names"].as_object_mut().unwrap();
-    let query = names["q_weight"].clone();
-    let key = names.insert("k_weight".into(), query).unwrap();
-    names.insert("q_weight".into(), key);
-    std::fs::write(path, serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();
-    turbo::deberta::package::write_package_seal(&pkg).unwrap();
-
-    let err = Manifest::open_package_on(&pkg, &options).err().expect("swapped roles must fail");
-    assert_eq!(err.code, turbo::status::BUNDLE_INVALID);
-    assert!(err.message.contains("q_weight") || err.message.contains("k_weight"), "{err}");
-}
-
-/// Builds a checked GLiNER package directory from in-tree fixtures matching
-/// `testdata/tiny-deberta-bundle` and verifies `Manifest::open_on` runs both
-/// the DeBERTa-v2 encoder and the recurrent BiLSTM on the session's device.
-#[test]
-fn manifest_open_on_runs_encoder_and_recurrent_bilstm_on_device() {
-    let o = options();
-    let pkg = Scratch::at(std::env::temp_dir().join(format!("turbo-gliner-pkg-{}", std::process::id())));
-    let (enc_manifest, manifest) = write_fixture_package(&pkg);
-    let cpu = Manifest::load(&pkg).unwrap();
-    let dev = Manifest::open_on(&pkg, &bundle(), &o).unwrap();
-    let exec = dev.execution().expect("backend table execution").clone();
-    if let Some(b) = required() {
-        assert_eq!(exec.backend, b);
-    }
-    assert_eq!(cpu.lstm_device(), turbo::device::Device::Cpu);
-    assert_eq!(dev.lstm_device(), expected_lstm_device(&exec.backend));
-
-    let schema =
-        ExtractionSchema::new(vec!["person".into(), "location".into(), "date".into()], 0.0, Decode::Flat).unwrap();
-    let sample = "Alice visited Paris in May .";
-    let doc = Document::new(sample);
-    let view = doc.require(&Key::<View>::DEFAULT).unwrap();
-    let mut tok_spans = Spans::new(ViewId::SOURCE);
-    let mut start = 0u32;
-    for w in sample.split(' ') {
-        tok_spans.push(Span::new(start, start + w.len() as u32));
-        start += w.len() as u32 + 1;
-    }
-    let toks = Tokens { spans: tok_spans, sentence: None };
-
-    let ann_cpu = GlinerAnnotator::new(Arc::new(cpu), schema.clone());
-    let ann_dev = GlinerAnnotator::new(Arc::new(dev), schema);
-    let (ent_c, dec_c) = ann_cpu.annotate((view, &toks, None)).unwrap();
-    let (ent_d, dec_d) = ann_dev.annotate((view, &toks, None)).unwrap();
-    assert_eq!((ent_c.tokens, ent_c.kind), (ent_d.tokens, ent_d.kind));
-    assert_eq!(dec_c.logits.len(), dec_d.logits.len());
-    for (lc, ld) in dec_c.logits.iter().zip(&dec_d.logits) {
-        assert!((lc - ld).abs() < BOUND, "logit {lc} vs {ld}");
-    }
-
-    // Keep both files' tensors identical while changing the declared native digest.
-    let mut enc_manifest = enc_manifest;
-    enc_manifest.weights_sha256 = "0".repeat(64);
-    let enc_meta = serde_json::to_vec_pretty(&enc_manifest).unwrap();
-    std::fs::write(pkg.join("encoder/deberta.json"), &enc_meta).unwrap();
-    let manifest = Manifest { encoder_sha256: digest(&enc_meta), ..manifest };
-    std::fs::write(pkg.join("gliner.json"), serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();
-
-    let native_err = Manifest::load(&pkg).err().expect("native loader must check the weights digest");
-    assert!(native_err.contains("deberta weights SHA-256 mismatch"), "{native_err}");
-    let external_err =
-        Manifest::open_on(&pkg, &bundle(), &o).err().expect("external loader must check the native weights digest");
-    assert!(external_err.contains("deberta weights SHA-256 mismatch"), "{external_err}");
-}
-
-fn flip_one_tensor_and_reseal(core_bundle: &Path, tensor_name: &str) {
-    let weights_path = core_bundle.join("weights/model.safetensors");
-    let raw = std::fs::read(&weights_path).unwrap();
-    let n = u64::from_le_bytes(raw[..8].try_into().unwrap()) as usize;
-    let hdr: serde_json::Value = serde_json::from_slice(&raw[8..8 + n]).unwrap();
-    let off = hdr[tensor_name]["data_offsets"][0].as_u64().unwrap() as usize + 8 + n;
-    let mut tampered = raw;
-    tampered[off + 3] ^= 0x01;
-    // A new file: the native weights the bundle may share stay as they were.
-    std::fs::remove_file(&weights_path).unwrap();
-    std::fs::write(&weights_path, tampered).unwrap();
-    let mut manifest: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(core_bundle.join("manifest.json")).unwrap()).unwrap();
-    manifest.as_object_mut().unwrap().remove("files");
-    turbo_bundle::seal::seal_manifest(manifest, core_bundle).unwrap();
-}
-
-/// Builds a self-contained GLiNER package carrying `encoder-bundle/` and
-/// `encoder-seal.json`, verifies single-path `Manifest::open_package_on` across
-/// CPU (byte-identical to `Manifest::load`) and the configured device, and
-/// checks 1-tensor weight tamper refusal and missing-backend `UNSUPPORTED_OPTION`.
-#[test]
-fn manifest_open_package_on_loads_from_single_path_and_refuses_tamper_or_missing_backend() {
-    let o = options();
-    let pkg = Scratch::at(std::env::temp_dir().join(format!("turbo-gliner-core-pkg-{}", std::process::id())));
-    std::fs::create_dir_all(pkg.join("encoder")).unwrap();
-    let enc_weights = std::fs::read(bundle().join("weights/model.safetensors")).unwrap();
-    let heads_bytes = heads();
-    let spm_bytes = spm();
-    let enc_cfg = EncoderConfig {
-        hidden: 32,
-        intermediate: 64,
-        heads: 4,
-        layers: 2,
-        vocabulary: 30522,
-        max_sequence: 128,
-        position_buckets: 8,
-        max_relative_positions: 512,
-        layer_norm_eps: 1e-7,
-    };
-    let source = ("turboembed/tiny-deberta", "0000000000000000000000000000000000000001", "Apache-2.0");
-    let enc_manifest = PackageManifest {
-        version: 1,
-        config: enc_cfg.clone(),
-        source_repository: source.0.into(),
-        source_revision: source.1.into(),
-        source_license: source.2.into(),
-        weights_sha256: digest(&enc_weights),
-    };
-    let enc_meta = serde_json::to_vec_pretty(&enc_manifest).unwrap();
-    std::fs::write(pkg.join("encoder/deberta.json"), &enc_meta).unwrap();
-    std::fs::write(pkg.join("encoder/weights.safetensors"), &enc_weights).unwrap();
-    std::fs::write(pkg.join("heads.safetensors"), &heads_bytes).unwrap();
-    std::fs::write(pkg.join("spm.model"), &spm_bytes).unwrap();
-    let manifest = Manifest {
-        version: 1,
-        config: config(),
-        encoder_sha256: digest(&enc_meta),
-        heads_sha256: digest(&heads_bytes),
-        tokenizer_sha256: digest(&spm_bytes),
-    };
-    std::fs::write(pkg.join("gliner.json"), serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();
-    turbo_bundle::deberta::write_core_bundle(&enc_cfg, &enc_weights, &spm_bytes, source, &pkg).unwrap();
-
-    let seal_path = pkg.join(turbo::deberta::package::ENCODER_SEAL_FILE);
-    let seal_bytes = std::fs::read(&seal_path).unwrap();
-    std::fs::remove_file(&seal_path).unwrap();
-    let result = Manifest::open_package_on(&pkg, &EncoderOptions::default());
-    std::fs::write(&seal_path, seal_bytes).unwrap();
-    assert_eq!(result.err().expect("missing seal must fail").code, turbo::status::BUNDLE_NOT_FOUND);
-
-    // CPU single-path load is byte-identical to Manifest::load.
-    let cpu_ref = Manifest::load(&pkg).unwrap();
-    let cpu_pkg = Manifest::open_package_on(&pkg, &EncoderOptions::default()).unwrap();
-    assert_eq!(cpu_pkg.execution().unwrap().backend, "cpu");
-    let schema =
-        ExtractionSchema::new(vec!["person".into(), "location".into(), "date".into()], 0.0, Decode::Flat).unwrap();
-    let words = ["Alice", "visited", "Paris", "in", "May", "."];
-    let p = cpu_ref.pack(&words, &schema).unwrap();
-    assert_eq!(cpu_pkg.states(&p, &schema).unwrap(), cpu_ref.states(&p, &schema).unwrap());
-    assert_eq!(cpu_pkg.score_packed(&p, &schema).unwrap(), cpu_ref.score_packed(&p, &schema).unwrap());
-
-    // Device single-path load works on TURBO_TEST_DEVICE.
-    let dev = Manifest::open_package_on(&pkg, &o).unwrap();
-    let exec = dev.execution().expect("backend table execution");
-    if let Some(b) = required() {
-        assert_eq!(exec.backend, b);
-    }
-
-    let core_dir = pkg.join(turbo::deberta::package::CORE_BUNDLE_SUBDIR);
-    let core_manifest = core_dir.join("manifest.json");
-    let original_manifest = std::fs::read(&core_manifest).unwrap();
-    let mut mismatched: serde_json::Value = serde_json::from_slice(&original_manifest).unwrap();
-    mismatched["architecture"]["layer_norm_eps"] = serde_json::json!(0.01);
-    std::fs::write(&core_manifest, serde_json::to_vec(&mismatched).unwrap()).unwrap();
-    turbo::deberta::package::write_package_seal(&pkg).unwrap();
-    let result = Manifest::open_package_on(&pkg, &EncoderOptions::default());
-    std::fs::write(&core_manifest, original_manifest).unwrap();
-    turbo::deberta::package::write_package_seal(&pkg).unwrap();
-    let err = result.err().expect("different epsilon must fail even with identical weights");
-    assert_eq!(err.code, turbo::status::BUNDLE_INVALID);
-    assert!(err.message.contains("architecture"), "{err}");
-
-    // Remove "cpu" from core bundle artifact backends, re-seal, and verify UNSUPPORTED_OPTION names "cpu".
-    let core_dir = pkg.join(turbo::deberta::package::CORE_BUNDLE_SUBDIR);
-    let mut core_m: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(core_dir.join("manifest.json")).unwrap()).unwrap();
-    core_m["artifacts"][0]["backends"] = serde_json::json!(["cuda"]);
-    core_m.as_object_mut().unwrap().remove("files");
-    turbo_bundle::seal::seal_manifest(core_m, &core_dir).unwrap();
-    turbo::deberta::package::write_package_seal(&pkg).unwrap();
-    let missing = Manifest::open_package_on(&pkg, &EncoderOptions::default()).err().unwrap();
-    assert_eq!(missing.code, turbo::status::UNSUPPORTED_OPTION, "{missing:?}");
-    assert!(missing.message.contains("cpu"), "{missing:?}");
-
-    // Flip 1 tensor in encoder-bundle and re-seal: refused tensor-for-tensor.
-    flip_one_tensor_and_reseal(&core_dir, "encoder.layer.0.output.dense.bias");
-    turbo::deberta::package::write_package_seal(&pkg).unwrap();
-    let tampered = Manifest::open_package_on(&pkg, &o).err().unwrap();
-    assert_eq!(tampered.code, turbo::status::BUNDLE_INVALID, "{tampered:?}");
-    assert!(tampered.message.contains("encoder.layer.0.output.dense.bias"), "{tampered:?}");
-}
-
 /// Windows of several lengths as the rows of one run (#2915), on the
 /// device TURBO_TEST_DEVICE names, against the same windows one a run:
 /// every logit within the device bound. Two sessions each, so the second
@@ -501,6 +260,7 @@ fn manifest_open_package_on_loads_from_single_path_and_refuses_tamper_or_missing
 #[test]
 fn a_run_of_windows_scores_as_one_window_a_run() {
     let o = options();
+    let (bound, relative) = bounds(o.precision);
     let open = |max_batch| {
         let o = EncoderOptions { max_batch, ..o.clone() };
         Model::open_on(&bundle(), &o, config(), &heads(), &spm(), identity()).unwrap().with_sessions(2).unwrap()
@@ -557,7 +317,7 @@ fn a_run_of_windows_scores_as_one_window_a_run() {
             d = d.max((f64::from(a.logit) - f64::from(b.logit)).abs());
         }
         assert!(
-            d < f64::from(BOUND) && d <= f64::from(RELATIVE) * scale,
+            d < f64::from(bound) && d <= f64::from(relative) * scale,
             "window {w}: logits differ by {d:e}, of logits up to {scale:e}"
         );
         worst.push(d);
@@ -567,22 +327,9 @@ fn a_run_of_windows_scores_as_one_window_a_run() {
 
     let mut same = 0;
     for (w, ((a, b), &d)) in single.iter().zip(&run).zip(&worst).enumerate() {
-        let id = |c: &turbo_gliner::Candidate| (c.start, c.end, c.label);
-        let (alone, kept) = (decode(a.clone(), &schema), decode(b.clone(), &schema));
-        assert!(kept.len() > 1, "window {w}: entities to compare");
-        let kept: Vec<_> = kept.iter().map(id).collect();
-        if alone.iter().map(id).collect::<Vec<_>>() == kept {
+        assert!(decode(b.clone(), &schema).len() > 1, "window {w}: entities to compare");
+        if decoded_matches(&format!("window {w}"), a.clone(), b.clone(), &schema, d, true) {
             same += 1;
-            continue;
-        }
-        // The single window's logit of each entity the run kept.
-        let logit = |k: &(usize, usize, usize)| f64::from(a.iter().find(|c| id(c) == *k).unwrap().logit);
-        let kept: Vec<_> = kept.iter().map(|k| (*k, logit(k))).collect();
-        for c in a.iter().filter(|c| !kept.iter().any(|(k, _)| *k == id(c))) {
-            let floor = f64::from(c.logit) - 2.0 * d;
-            let lost = kept.iter().any(|&((start, end, _), l)| c.start < end && start < c.end && l >= floor);
-            let within = 2.0 * d;
-            assert!(lost, "window {w}: {c:?} is left out of the run's entities, no entity over it within {within:e}");
         }
     }
     println!(

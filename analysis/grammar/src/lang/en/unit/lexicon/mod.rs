@@ -8,7 +8,8 @@
 use crate::engine::{Dim, Entry};
 use crate::unit::currency::{CODES, code};
 use crate::unit::{
-    Angle, Area, CurrencyUnit, Generic, Information, Length, Minor, Speed, Temperature, Unit, Volume, Weight,
+    Angle, Area, CurrencyUnit, DurationUnit, Energy, Frequency, Generic, Information, Length, Minor, Power, Speed,
+    Temperature, Unit, Volume, Weight,
 };
 
 use crate::lang::en::unit::{

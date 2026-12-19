@@ -85,6 +85,11 @@ Expected<std::shared_ptr<InferModel>> VDevice::create_infer_model(std::shared_pt
 Expected<std::shared_ptr<InferModel>> VDevice::create_infer_model(Hef, const std::string &) {
     return make_unexpected(HAILO_NOT_IMPLEMENTED);
 }
+#ifdef TURBO_HAILORT_VDEVICE_CREATE_SESSION
+// HailoRT 5.3 adds this virtual. The test defines the macro when the
+// headers declare it, so the fixture still builds with older headers.
+Expected<std::shared_ptr<Session>> VDevice::create_session(uint16_t) const { return make_unexpected(HAILO_NOT_IMPLEMENTED); }
+#endif
 hailo_status VDevice::before_fork() { return HAILO_SUCCESS; }
 hailo_status VDevice::after_fork_in_parent() { return HAILO_SUCCESS; }
 hailo_status VDevice::after_fork_in_child() { return HAILO_SUCCESS; }

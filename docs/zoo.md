@@ -252,7 +252,7 @@ is in that form and a test keeps it there.
 | `.bundle.task` | enum | yes | The manifest's `task`: `TASK_EMBED`, `TASK_RERANK` or `TASK_EXTRACTIVE_QA`. |
 | `.files[]` | message | yes | At least one. |
 | `.files[].path` | path | yes | Where the file goes in the artifact's directory: relative, `/` separated, no empty, `.` or `..` component, no backslash, no control character. Unique in the artifact. |
-| `.files[].url` | https URL | yes | Where it is fetched from. The address must serve the same bytes for as long as the entry exists: a release archive (`archive.apache.org/dist`, not the mirror network, which drops old releases), a repository path at a commit, or an asset of a release of this repository (the models the recipes train, `analysis/train-recipes`). A release asset can be deleted or replaced by the repository's maintainers, so the models releases are made once and their assets are never replaced; a replaced file fails the digests below. |
+| `.files[].url` | https URL | yes | Where it is fetched from. The address must serve the same bytes for as long as the entry exists: a release archive (`archive.apache.org/dist`, not the mirror network, which drops old releases), a repository path at a commit, or an asset of a release of this repository (the models the recipes train, `analysis/train-recipes`, and bundles the bundle tool made from pinned upstream files, such as `minishlab-potion-base-8m`). A release asset can be deleted or replaced by the repository's maintainers, so the models releases are made once and their assets are never replaced; a replaced file fails the digests below. |
 | `.files[].also[]` | https URL | no | Further locations of the same bytes, tried in order after `url` (fetch rule 4), each held to the rule `url` is: a repository path at a commit, never a branch. Only on a `CLASS_PERMISSIVE` artifact: a file fetched after acceptance, or only under its `origin`, has one address, and a further location on it rejects the index. An address that repeats `url` or another entry rejects it too. For a file with a `download` entry a location serves either the compressed bytes or the file itself. Left out when there is none. |
 | `.files[].size` | uint64 | yes | Bytes. |
 | `.files[].sha256` | 64 lowercase hex | yes | Checked as the bundle tool checks files. |
@@ -302,6 +302,12 @@ for any artifact, so a bundle of a model trained on restricted data is
 directory in the cache is the bundle directory, and `turbo-kserve
 --model id=<id>` serves it from there (docs/kserve.md, Serving a model
 by id).
+
+The built-in index lists one encoder bundle, `minishlab-potion-base-8m`:
+the potion-base-8M static model as the bundle tool makes it from its
+recipe, its four files published in this repository's releases. A
+release asset has a flat name, so each file's `url` ends in the file's
+base name while its `path` keeps the bundle's directories.
 
 A bundle of heads that `turbo-train-head assemble` writes is listed as
 an analysis artifact instead (`KIND_HEAD` or `KIND_MODEL` in
@@ -959,11 +965,6 @@ directories:
 ## Left out
 
 - Signatures. Hashes catch corruption; signing belongs to distribution.
-- Encoder bundles in the built-in index. `TYPE_ENCODER_BUNDLE` is the
-  schema of one ("Model types", above), and an index given to the zoo
-  may list them; the built-in index lists none. The bundle tool's
-  recipes and catalogue (docs/bundle.md) make a bundle from its upstream
-  files.
 - Further locations for anything but a permissive artifact. A file of
   any other class has one address (`.files[].also[]`); a whole-index
   mirror rewrites every address to one host with `Mirror`

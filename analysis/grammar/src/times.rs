@@ -204,7 +204,8 @@ impl TimeAnnotator {
             let relative = depends_on_reference(&value);
             let held = if self.include_end_day && reference.is_some() { hold_end(&value, now) } else { None };
             let value = held.unwrap_or(value);
-            let Some(r) = resolve(&value, now) else {
+            let partial = crate::time::partial::reads_part(&parser, text, m.node, &value);
+            let Some(r) = (!partial).then(|| resolve(&value, now)).flatten() else {
                 // An empty strict window owns the whole query phrase. Otherwise
                 // a numeric layer could turn "less than 1 day from today" into
                 // the open-ended bound "from today".
@@ -301,7 +302,7 @@ fn exclusive_end(date: DateSpec, end: i64) -> Option<i64> {
         DateSpec::Quarter { .. } => day()?.plus_months(3)?,
         DateSpec::Half { .. } => day()?.plus_months(6)?,
         DateSpec::Fortnight { .. } => day()?.plus_weeks(2)?,
-        DateSpec::Rel { grain, .. } => match grain {
+        DateSpec::Rel { grain, .. } | DateSpec::PeriodOfDay { grain, .. } => match grain {
             TimeGrain::Week => day()?.plus_weeks(1)?,
             TimeGrain::Weekend => day()?.plus_days(2)?,
             TimeGrain::Month => day()?.plus_months(1)?,

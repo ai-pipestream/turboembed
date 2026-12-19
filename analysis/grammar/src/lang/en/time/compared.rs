@@ -21,8 +21,9 @@ use super::{DT, MODED, SHIFT_LENGTH, emit, r, tval};
 
 /// The cue said by the `n` words at `at`, when the table reads all of
 /// them as one head. The negated Spanish link `no más de` (`no menos
-/// de`) reads as the table reads `no more than` (`no less than`), as the
-/// duration rules read `más de` as `more than`.
+/// de`) and the Dutch `niet meer dan` (`niet minder dan`) read as the
+/// table reads `no more than` (`no less than`), as the duration rules
+/// read `más de` as `more than`.
 pub(crate) fn cue_at(c: &Ctx<'_>, at: usize, n: usize) -> Option<ComparisonCue> {
     let mut words = [""; 3];
     for (k, w) in words.iter_mut().enumerate().take(n) {
@@ -31,6 +32,8 @@ pub(crate) fn cue_at(c: &Ctx<'_>, at: usize, n: usize) -> Option<ComparisonCue> 
     match words {
         ["no", "mas", "de"] => words = ["no", "more", "than"],
         ["no", "menos", "de"] => words = ["no", "less", "than"],
+        ["niet", "meer", "dan"] => words = ["no", "more", "than"],
+        ["niet", "minder", "dan"] => words = ["no", "less", "than"],
         _ => {}
     }
     match comparison_cue(&words[..n])? {
@@ -60,7 +63,20 @@ fn adjacent_date(c: &Ctx<'_>, first: usize) -> bool {
 /// moved day and the point the move starts from ([`strict_window`]).
 fn bound(c: &Ctx<'_>, cue: ComparisonCue, point: Point, past: bool, first: usize) -> Option<Value> {
     let adjacent = adjacent_date(c, first);
-    let point = if adjacent { point } else { Point { shift: point.shift.exact()?, ..point } };
+    // A fraction of a day or a week bounds the exact clock length. A
+    // length with no exact move keeps its words in a node of its own,
+    // which reads nothing, so no part of the phrase reads alone (`under
+    // a month and a half after 2026-07-01` bounds nothing). A strict
+    // upper head keeps the fraction of a day as it is: its window is the
+    // day window `less than` reads, which moves the fraction itself when
+    // it resolves (`in under 1.5 days` runs from now to 12:00 the next
+    // day), and a window from a named day has no fraction to stop at, so
+    // `under 1.5 days after today` reads nothing rather than every time
+    // before 12:00 tomorrow.
+    let exact = point.shift.exact_move().unwrap_or(point.shift);
+    let to_clock = |d: &Duration| d.parts().iter().any(|(u, _)| u.is_clock());
+    let keeps_days = cue == ComparisonCue::Lt && to_clock(&exact) && !to_clock(&point.shift);
+    let point = if adjacent || keeps_days { point } else { Point { shift: exact, ..point } };
     let clock = point.shift.parts().iter().any(|(u, _)| u.is_clock());
     if cue == ComparisonCue::Lt
         && !adjacent
@@ -75,6 +91,20 @@ fn bound(c: &Ctx<'_>, cue: ComparisonCue, point: Point, past: bool, first: usize
         (ComparisonCue::Gte, true) | (ComparisonCue::Lte, false) => Relation::Until,
     };
     emit(c, TimeValue::Point { point, modifier: Modifier::relation(relation), clip: false })
+}
+
+/// Whether a head before the length that moved `point` can bound that
+/// move here: a move one way, the way the move word says (`forward` for
+/// `after` and `from`), as [`moved`] takes it. A point moved back and
+/// then forward (`30 minutes after 2 hours ago`) has no distance for a
+/// head to bound, and neither has one whose two moves cancel into the
+/// other way (`1 hour after 2 hours ago` lands an hour back), which a
+/// head would bound the wrong way.
+pub(crate) fn bounds_a_move(point: &Point, forward: bool) -> bool {
+    let parts = point.shift.parts();
+    !parts.is_empty()
+        && !matches!(point.date, DateSpec::ShiftedWeekday { .. })
+        && parts.iter().all(|&(_, k)| if forward { k >= 0 } else { k <= 0 })
 }
 
 /// The plain point of `v` and whether it was moved into the past, when

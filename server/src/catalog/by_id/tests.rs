@@ -158,7 +158,6 @@ fn the_catalogue_names_its_models_by_id_and_by_last_component() {
     for (id, want) in [
         ("bge-small-en-v1.5", "BAAI/bge-small-en-v1.5"),
         ("BAAI/bge-small-en-v1.5", "BAAI/bge-small-en-v1.5"),
-        ("potion-base-8M", "minishlab/potion-base-8M"),
         ("potion-code-16M", "minishlab/potion-code-16M"),
     ] {
         match find(id, &builtin, turbo_bundle::catalogue::MODELS) {
@@ -168,6 +167,19 @@ fn the_catalogue_names_its_models_by_id_and_by_last_component() {
             }
             other => panic!("{id}: {other:?}"),
         }
+    }
+}
+
+/// potion-base-8M has a catalogue recipe and a published bundle in the
+/// built-in index: every name of it serves the published bundle, which
+/// needs no upstream fetch and no sealing.
+#[cfg(feature = "full")]
+#[test]
+fn potion_base_8m_is_served_from_the_bundle_the_index_publishes() {
+    let builtin = Index::builtin();
+    assert!(turbo_bundle::catalogue::recipe("minishlab/potion-base-8M").is_some());
+    for id in ["potion-base-8M", "minishlab/potion-base-8M", "minishlab-potion-base-8m"] {
+        assert_eq!(bundle_id(find(id, &builtin, turbo_bundle::catalogue::MODELS)), "minishlab-potion-base-8m", "{id}");
     }
 }
 

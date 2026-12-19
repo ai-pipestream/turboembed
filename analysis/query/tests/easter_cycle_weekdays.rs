@@ -67,7 +67,7 @@ fn spanish_easter_cycle_days_read_their_dates() {
             ("misa del jueves\nsanto", "jueves\nsanto", "2027-03-25", "2027-03-26"),
             ("jueves santo 2028", "jueves santo 2028", "2028-04-13", "2028-04-14"),
             ("miércoles de ceniza de 2028", "miércoles de ceniza de 2028", "2028-03-01", "2028-03-02"),
-            ("el próximo jueves santo", "jueves santo", "2027-03-25", "2027-03-26"),
+            ("el próximo jueves santo", "próximo jueves santo", "2027-03-25", "2027-03-26"),
             // Neighbours keep their reading.
             ("viernes santo", "viernes santo", "2027-03-26", "2027-03-27"),
             ("el jueves", "jueves", "2026-07-16", "2026-07-17"),

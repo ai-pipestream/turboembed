@@ -270,6 +270,14 @@ fn a_hef_is_compiled_from_the_export_in_a_pinned_container() {
     let c = write(&|a| a["produced_by"]["compiler_optimization"] = json!("max")).unwrap();
     let hef = c.iter().find(|c| c.name == "hef-hailo10h-s128").unwrap();
     assert_eq!(hef.args[10..], ["--compiler-optimization", "max"]);
+    // a16 is passed on, after compiler_optimization.
+    let c = write(&|a| {
+        a["produced_by"]["compiler_optimization"] = json!("max");
+        a["produced_by"]["a16"] = json!(["ew_add", "normalization"]);
+    })
+    .unwrap();
+    let hef = c.iter().find(|c| c.name == "hef-hailo10h-s128").unwrap();
+    assert_eq!(hef.args[10..], ["--compiler-optimization", "max", "--a16", "ew_add,normalization"]);
     let refused = |edit: &dyn Fn(&mut Value), says: &str| {
         let e = write(edit).unwrap_err();
         assert!(e.contains(says), "{says}: {e}");
@@ -284,7 +292,19 @@ fn a_hef_is_compiled_from_the_export_in_a_pinned_container() {
     refused(&|a| a["fixed_batch"] = json!(4), "fixed_batch 1");
     refused(&|a| a["target"] = json!(""), "names its target");
     refused(&|a| a["produced_by"]["compiler_optimization"] = json!("fast"), "\"max\" or absent");
+    refused(&|a| a["produced_by"]["a16"] = json!([]), "distinct layer kinds");
+    refused(&|a| a["produced_by"]["a16"] = json!(["dense"]), "distinct layer kinds");
+    refused(&|a| a["produced_by"]["a16"] = json!(["ew_add", "ew_add"]), "distinct layer kinds");
+    refused(&|a| a["produced_by"]["a16"] = json!("ew_add"), "distinct layer kinds");
     fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn the_16_bit_layer_kinds_are_the_compile_scripts() {
+    let script = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("hailo/hef_compile.py")).unwrap();
+    let kinds = script.lines().find_map(|l| l.strip_prefix("A16_KINDS = (")?.strip_suffix(')')).unwrap();
+    let kinds: Vec<&str> = kinds.split(", ").map(|k| k.trim_matches('"')).collect();
+    assert_eq!(kinds, convert::A16_KINDS);
 }
 
 #[test]

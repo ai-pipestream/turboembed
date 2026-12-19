@@ -3,10 +3,10 @@
 
 mod bounds;
 
-use bounds::{BoundaryKind, anchors_nothing, apply_boundary};
+use bounds::{BoundaryKind, anchors_nothing, apply_boundary, names_bare_unit};
 pub(crate) use bounds::{existing_temporal_op, is_unanchored, recovered_day};
 use turbo_analysis::Span;
-use turbo_analysis_layers::{DAY_SECONDS, Date, Portion, Relation, TimeKind};
+use turbo_analysis_layers::{DAY_SECONDS, Date, Portion, Relation, TimeGrain, TimeKind};
 
 use crate::lang_model::{is_despues, is_negatable_relation, joined_negation, with_lowercase};
 use crate::model::TemporalFilter;
@@ -32,6 +32,7 @@ pub(crate) fn enrich_temporal(
     val_span: Span,
     t: TemporalFilter,
     unit: Option<Span>,
+    dutch: bool,
 ) -> Option<(Span, Span, QueryComparisonOp, TemporalFilter)> {
     let mut value_span = val_span;
     if t.kind == TimeKind::Duration && matches!(t.modifier.relation, Relation::More | Relation::Less) {
@@ -50,14 +51,14 @@ pub(crate) fn enrich_temporal(
         // A negated head of the cue table (`not over`, `no more`) is one
         // head on its own, so the whole mention is tried first.
         let whole = value_span;
-        value_span.start = after_negation_cue(src, value_span);
+        value_span.start = after_negation_cue(src, value_span, dutch);
         if let Some(inner) = shifted_threshold(src, toks, whole).or_else(|| shifted_threshold(src, toks, value_span)) {
             value_span = inner;
             t.origin = turbo_analysis_layers::Origin::Relative;
         }
         return Some((span, value_span, op, t));
     }
-    let (span, op, t) = negate_temporal(src, toks, span, op, t);
+    let (span, op, t) = negate_temporal(src, toks, span, op, t, dutch);
     Some((span, value_span, op, t))
 }
 
@@ -109,11 +110,14 @@ pub(crate) fn distance_head(cue: &str, head: &str, than: bool) -> bool {
             // `less` and `menos` join `fewer` and `lower`: the grammar
             // reads `no less than` and `no menos de` before a moved
             // point as one head, as it does `no fewer than`. `more`
-            // keeps a negated head after the move word whole
-            // (`in no more than 3 days`). `greater` and `higher` join
-            // them: the grammar reads `no greater than` as one head
-            // too, before a moved point and before a span.
-            return matches!(w, "fewer" | "lower" | "less" | "more" | "menos" | "greater" | "higher");
+            // and Spanish `más` keep a negated head after the move word
+            // whole (`in no more than 3 days`), and the grammar sees the
+            // `no` of `no más de 3 horas antes de las 5` as it sees the
+            // `no` of `no more than`, so no move reads either. `greater`
+            // and `higher` join them: the grammar reads `no greater than`
+            // as one head too, before a moved point and before a span.
+            return matches!(w, "fewer" | "lower" | "less" | "more" | "menos" | "greater" | "higher")
+                || crate::move_head::is_mas(w);
         }
         with_lowercase(cue, |neg| crate::one_pass_filters::words_form_cue(&[neg, w]))
     })
@@ -121,11 +125,11 @@ pub(crate) fn distance_head(cue: &str, head: &str, than: bool) -> bool {
 
 /// Where a mention starts once a leading `no` or `not` cue, joined to it as
 /// [`joins_temporal_negation`] allows, is left out.
-fn after_negation_cue(src: &str, span: Span) -> u32 {
+fn after_negation_cue(src: &str, span: Span, dutch: bool) -> u32 {
     let text = &src[span.range()];
     let cue_len = text.find(|c: char| !c.is_alphabetic()).unwrap_or(text.len());
     let (cue, rest) = text.split_at(cue_len);
-    if !(cue.eq_ignore_ascii_case("no") || cue.eq_ignore_ascii_case("not")) {
+    if !is_negation_cue(cue, dutch) {
         return span.start;
     }
     let mut words = rest.split_whitespace();
@@ -148,27 +152,34 @@ fn after_negation_cue(src: &str, span: Span) -> u32 {
     if gap.is_empty() {
         return span.start;
     }
-    match !phrase.is_empty() && joins_temporal_negation(cue, gap, phrase) {
+    match !phrase.is_empty() && joins_temporal_negation(cue, gap, phrase, dutch) {
         true => span.end - phrase.len() as u32,
         false => span.start,
     }
 }
 
+/// The words that negate a temporal bound: English `no` and `not`, and
+/// Dutch `niet` (`niet meer dan 3 dagen geleden`) for Dutch mentions.
+fn is_negation_cue(cue: &str, dutch: bool) -> bool {
+    cue.eq_ignore_ascii_case("no") || cue.eq_ignore_ascii_case("not") || (dutch && cue.eq_ignore_ascii_case("niet"))
+}
+
 /// A hyphen attaches `no` or `not` only to a leading relation word, a
 /// date relation (`not-before`) or a duration one (`no-more than`).
-/// A date or time can also start a phrase with a trailing relation.
-/// A separator between the cue and the hyphen reads as a space, so the
-/// hyphen is loose (`no<U+2060>-less` is `no -less`) and does not join.
-pub(crate) fn joins_temporal_negation(cue: &str, gap: &str, phrase: &str) -> bool {
+/// Dutch `niet` takes no hyphen. A date or time can also start a phrase
+/// with a trailing relation. A separator between the cue and the hyphen
+/// reads as a space, so the hyphen is loose (`no<U+2060>-less` is
+/// `no -less`) and does not join.
+pub(crate) fn joins_temporal_negation(cue: &str, gap: &str, phrase: &str, dutch: bool) -> bool {
     // UAX #29 keeps a WORD JOINER or BOM right after the cue in its token.
     let trimmed = cue.trim_end_matches(['\u{2060}', '\u{feff}']);
     let separator_before_gap = trimmed.len() != cue.len();
     let cue = trimmed;
-    if !(cue.eq_ignore_ascii_case("no") || cue.eq_ignore_ascii_case("not")) {
+    if !is_negation_cue(cue, dutch) {
         return false;
     }
     if gap == "-" {
-        if separator_before_gap {
+        if separator_before_gap || cue.eq_ignore_ascii_case("niet") {
             return false;
         }
         // A decomposed accent belongs to the relation word.
@@ -236,6 +247,9 @@ fn relate_temporal(
     mut t: TemporalFilter,
     unit: Option<Span>,
 ) -> Option<(Span, QueryComparisonOp, TemporalFilter)> {
+    if week_counted_times(src, toks, val_span, &t) {
+        return None;
+    }
     if is_unanchored(&t) {
         return None;
     }
@@ -469,7 +483,10 @@ fn match_directional_cue(
             _ => None,
         };
         if let Some(kind) = two {
-            return Some((s2, kind));
+            let named = kind == BoundaryKind::After && is_despues(&w2) && names_bare_unit(src, prefix, n - 2);
+            if !named {
+                return Some((s2, kind));
+            }
         }
     }
     let one = match w1.as_str() {
@@ -480,6 +497,9 @@ fn match_directional_cue(
         "since" | "from" | "desde" => Some(BoundaryKind::Since),
         _ => None,
     };
+    if matches!(w1.as_str(), "before" | "after") && one.is_some() && names_bare_unit(src, prefix, n - 1) {
+        return None;
+    }
     one.map(|kind| (s1, kind))
 }
 
@@ -534,6 +554,21 @@ fn find_directional_suffix(src: &str, toks: &[Span], val_span: Span, time: TimeK
 
 fn idx_checked(len: usize, back: usize) -> Option<usize> {
     len.checked_sub(back)
+}
+
+/// Whether a numbered week ends in the number `keer` counts: `week 2
+/// keer` says the week twice, so the number is no week.
+fn week_counted_times(src: &str, toks: &[Span], val: Span, t: &TemporalFilter) -> bool {
+    if !matches!(t.grain, TimeGrain::Week)
+        || !src[..val.end as usize].chars().last().is_some_and(|c| c.is_ascii_digit())
+    {
+        return false;
+    }
+    let next = toks.partition_point(|t| t.end <= val.end);
+    toks.get(next).is_some_and(|tok| {
+        let gap = &src[val.end as usize..tok.start as usize];
+        !gap.is_empty() && same_line_whitespace_gap(gap) && with_lowercase(&src[tok.range()], |w| w == "keer")
+    })
 }
 
 #[cfg(test)]

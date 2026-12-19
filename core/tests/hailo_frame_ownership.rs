@@ -31,6 +31,9 @@ fn link_with_embed(fixture: &str, name: &str) -> (Scratch, std::path::PathBuf) {
     let sdk = std::path::PathBuf::from(std::env::var_os("TURBO_HAILORT_ROOT").expect("set TURBO_HAILORT_ROOT"));
     let include = sdk.join("include").canonicalize().expect("HailoRT SDK include directory");
     assert!(include.join("hailo/hailort.hpp").is_file(), "HailoRT C++ headers not found in {}", include.display());
+    let vdevice_creates_sessions = std::fs::read_to_string(include.join("hailo/vdevice.hpp"))
+        .expect("HailoRT vdevice.hpp")
+        .contains("create_session(");
     let temp = Scratch::at(std::env::temp_dir().join(format!("turbo-hailo-{name}-{}", std::process::id())));
     std::fs::create_dir_all(&temp).unwrap();
     let compile = |source: &str, object: &str, fixture: bool| {
@@ -43,6 +46,11 @@ fn link_with_embed(fixture: &str, name: &str) -> (Scratch, std::path::PathBuf) {
         cxx.arg("-I").arg(core.join("../include")).arg("-I").arg(core.join("hailo"));
         if fixture {
             cxx.arg("-fno-access-control");
+            // HailoRT 5.3 adds the virtual VDevice::create_session, which
+            // libhailort defines; the devices fixture defines it in its place.
+            if vdevice_creates_sessions {
+                cxx.arg("-DTURBO_HAILORT_VDEVICE_CREATE_SESSION");
+            }
         }
         assert!(cxx.arg("-c").arg(core.join(source)).arg("-o").arg(temp.join(object)).status().unwrap().success());
     };

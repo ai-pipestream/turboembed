@@ -28,7 +28,7 @@ fn filter(relation: Relation, (start, end): Bounds) -> TemporalFilter {
 fn negate(src: &str, op: QueryComparisonOp, t: TemporalFilter) -> (Span, QueryComparisonOp, TemporalFilter) {
     let at = src.find("3pm").unwrap() as u32;
     let toks = [Span::new(0, at - 1), Span::new(at, at + 3)];
-    super::negate_temporal(src, &toks, toks[1], op, t)
+    super::negate_temporal(src, &toks, toks[1], op, t, false)
 }
 
 #[test]
@@ -89,14 +89,18 @@ fn only_a_one_sided_bound_after_no_or_not_flips() {
 fn a_hyphen_glued_only_to_a_separator_does_not_join_a_negation() {
     let joins = super::joins_temporal_negation;
     // A hyphen that touches its words joins, with or without a space gap.
-    assert!(joins("no", "-", "less than 3 hours"));
-    assert!(joins("not", "-", "less than 3 hours"));
-    assert!(joins("no", " ", "less than 3 hours"));
+    assert!(joins("no", "-", "less than 3 hours", false));
+    assert!(joins("not", "-", "less than 3 hours", false));
+    assert!(joins("no", " ", "less than 3 hours", false));
+    // Dutch `niet` joins only when `dutch` is true and without a hyphen.
+    assert!(!joins("niet", " ", "before 3pm", false));
+    assert!(joins("niet", " ", "voor kerstmis", true));
+    assert!(!joins("niet", "-", "voor kerstmis", true));
     // A separator reads as a space: before a hyphen it makes the hyphen
     // loose, on its own it joins like a space.
-    assert!(!joins("no\u{2060}", "-", "less than 3 hours"));
-    assert!(!joins("not\u{2060}", "-", "less than 3 hours"));
-    assert!(!joins("no\u{feff}", "-", "less than 3 hours"));
-    assert!(joins("no\u{2060}", " ", "less than 3 hours"));
-    assert!(joins("no", "\u{2060}", "less than 3 hours"));
+    assert!(!joins("no\u{2060}", "-", "less than 3 hours", false));
+    assert!(!joins("not\u{2060}", "-", "less than 3 hours", false));
+    assert!(!joins("no\u{feff}", "-", "less than 3 hours", false));
+    assert!(joins("no\u{2060}", " ", "less than 3 hours", false));
+    assert!(joins("no", "\u{2060}", "less than 3 hours", false));
 }

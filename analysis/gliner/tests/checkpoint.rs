@@ -238,3 +238,33 @@ fn verify_offsets_and_evidence(model: std::sync::Arc<turbo_gliner::Model>) {
     let back = turbo_analysis::export::import(&graph, &codecs).unwrap();
     assert_eq!(back.require(&Key::<Evidence<Entities>>::named("ner")).unwrap().verify(&back), Ok(()));
 }
+
+#[test]
+#[ignore = "loads the local Apache-2.0 GLiNER small-v2.5 checkpoint; see docs/gliner.md"]
+fn small_v2_5_zero_width_name_matches_python() {
+    use turbo_analysis::{Annotator, Document, View};
+    use turbo_gliner::GlinerAnnotator;
+    use turbo_tokenize::gliner::GlinerWordTokenizer;
+
+    let root = std::env::var_os("GLINER_V2_5_PACKAGE").expect("GLINER_V2_5_PACKAGE must name the converted package");
+    let model = Arc::new(Manifest::load(&turbo_pins::require(&root)).unwrap());
+    let schema =
+        ExtractionSchema::new(vec!["person".into(), "organization".into(), "location".into()], 0.8, Decode::Flat)
+            .unwrap();
+    let annotator = GlinerAnnotator::new(model.clone(), schema.clone());
+    // GLiNER 0.2.21 whitespace splitter, small-v2.5 fast tokenizer and SpanDecoder.
+    // The isolated format character is one metaspace piece, not an unknown word.
+    for marker in ['\u{200b}', '\u{feff}', '\u{200d}'] {
+        let doc = Document::new(format!("John{marker} Smith met Alice Johnson in Seattle."));
+        let view = doc.get::<View>().unwrap();
+        let (tokens,) = GlinerWordTokenizer.annotate((view, None)).unwrap();
+        let words: Vec<_> = tokens.spans.iter().map(|(_, s)| &view.text()[s.range()]).collect();
+        let packed = model.pack(&words, &schema).unwrap();
+        let (entities, _) = annotator.annotate((view, &tokens, None)).unwrap();
+        let actual: Vec<_> =
+            entities.spans.iter().enumerate().map(|(i, (_, s))| (s.range(), entities.kind[i].0)).collect();
+        assert_eq!(actual, [(0..13, 0), (18..31, 0), (35..42, 2)]);
+        assert!((entities.score[0] - 0.9928635954856873).abs() < 1e-4);
+        assert_eq!(&packed.ids[packed.words[1]..packed.words[2]], &[507]);
+    }
+}

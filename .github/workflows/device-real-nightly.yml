@@ -1,0 +1,63 @@
+name: device-real-nightly
+
+# Real-checkpoint GLiNER, GLiNER2, GLiREL and schema-extraction parity on
+# real hardware (#2926). Kept separate from device-nightly.yml so the
+# fast nightly device suite keeps its own runner/report contract while
+# real-checkpoint runs (which require sealed packages in the runner's
+# zoo cache) run daily or on PR label `ci:devices-real` and never gate
+# a merge.
+on:
+  schedule:
+    # Target 04:23 in New York in winter; GitHub Actions may start scheduled
+    # runs late. Trigger workflow_dispatch directly when needed.
+    - cron: "23 9 * * *"
+  workflow_dispatch:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+jobs:
+  cuda-real:
+    if: >-
+      vars.TURBO_DEVICE_CUDA != '' && vars.TURBO_DEVICE_REAL_ZOO != '' &&
+      (github.event_name != 'pull_request' ||
+      (github.event.label.name == 'ci:devices-real' && github.event.pull_request.head.repo.fork != true))
+    runs-on: ${{ fromJSON(vars.TURBO_DEVICE_CUDA || '["self-hosted", "turbo-device", "cuda"]') }}
+    timeout-minutes: 180
+    env:
+      DEVICE_IDLE_MAX_MEM_PCT: ${{ vars.TURBO_DEVICE_CUDA_IDLE_MEM_PCT }}
+      DEVICE_IDLE_MAX_UTIL: ${{ vars.TURBO_DEVICE_CUDA_IDLE_UTIL_PCT }}
+      TURBO_ZOO_HOME: ${{ vars.TURBO_DEVICE_REAL_ZOO }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - name: wait for an idle device
+        run: scripts/device-idle.sh cuda
+      - name: real-checkpoint CUDA parity suite
+        run: scripts/device-real-suite.sh cuda
+
+  levelzero-real:
+    if: >-
+      vars.TURBO_DEVICE_LEVELZERO != '' && vars.TURBO_DEVICE_REAL_ZOO != '' &&
+      (github.event_name != 'pull_request' ||
+      (github.event.label.name == 'ci:devices-real' && github.event.pull_request.head.repo.fork != true))
+    runs-on: ${{ fromJSON(vars.TURBO_DEVICE_LEVELZERO || '["self-hosted", "turbo-device", "intel-gpu"]') }}
+    timeout-minutes: 180
+    env:
+      DEVICE_IDLE_MAX_MEM_PCT: ${{ vars.TURBO_DEVICE_LEVELZERO_IDLE_MEM_PCT }}
+      DEVICE_IDLE_MAX_UTIL: ${{ vars.TURBO_DEVICE_LEVELZERO_IDLE_UTIL_PCT }}
+      TURBO_ZOO_HOME: ${{ vars.TURBO_DEVICE_REAL_ZOO }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - name: wait for an idle device
+        run: scripts/device-idle.sh levelzero
+      - name: real-checkpoint Level Zero parity suite
+        run: scripts/device-real-suite.sh levelzero

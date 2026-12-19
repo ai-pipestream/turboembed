@@ -24,14 +24,45 @@ use std::time::Instant;
 
 use device_support::*;
 use serde_json::Value;
-use turbo_relation::encoder::DebertaEncoder;
+use turbo_relation::encoder::{DebertaEncoder, EncoderStates};
+use turbo_relation::gliner2::heads::sigmoid;
 use turbo_relation::{gliner2, glirel};
 
 /// The largest logit difference from the CPU encoder, absolute up to a
 /// logit of 1 and relative above (device_support::worst_scaled): the F32
-/// device bound the encoder itself is held to (#883). The real heads'
-/// logits reach the hundreds, where F32 has no absolute 1e-4.
-const REAL_BOUND: f32 = 1e-4;
+/// device bound at MODEL/EXACT (#883), and 1e-2 at FASTEST (F16).
+fn real_bound() -> f32 {
+    if options().precision == turbo_relation::encoder::Precision::Fastest { 1e-2 } else { BOUND }
+}
+
+fn row_metrics(cpu_enc: &DebertaEncoder, dev_enc: &DebertaEncoder, ids: &[u32]) -> (f32, f64) {
+    let at: Vec<usize> = (0..ids.len()).collect();
+    let (mut a, mut b) = (Vec::new(), Vec::new());
+    cpu_enc.states(ids, &at, &mut a).unwrap();
+    dev_enc.states(ids, &at, &mut b).unwrap();
+    let width = cpu_enc.config().hidden;
+    let mut max_diff = 0.0_f32;
+    let mut min_cos = 1.0_f64;
+    for (x, y) in a.chunks(width).zip(b.chunks(width)) {
+        let (mut dot, mut nx, mut ny) = (0.0_f64, 0.0_f64, 0.0_f64);
+        for (&u, &v) in x.iter().zip(y) {
+            max_diff = max_diff.max((u - v).abs());
+            dot += f64::from(u) * f64::from(v);
+            nx += f64::from(u) * f64::from(u);
+            ny += f64::from(v) * f64::from(v);
+        }
+        if nx > 0.0 && ny > 0.0 {
+            min_cos = min_cos.min(dot / (nx.sqrt() * ny.sqrt()));
+        }
+    }
+    (max_diff, min_cos)
+}
+
+fn raw_and_prob_diff(a: &[f32], b: &[f32]) -> (f32, f32) {
+    a.iter().zip(b).fold((0.0_f32, 0.0_f32), |(dl, dp), (&x, &y)| {
+        if x == y { (dl, dp) } else { (dl.max((x - y).abs()), dp.max((sigmoid(x) - sigmoid(y)).abs())) }
+    })
+}
 
 fn env(name: &str) -> PathBuf {
     turbo_pins::require(std::env::var_os(name).map(PathBuf::from).unwrap_or_else(|| panic!("set {name}")))
@@ -108,8 +139,23 @@ fn gliner2_relations_on_the_real_checkpoint() {
         assert_eq!(a_logits, b_logits);
         (cpu, on)
     };
+    let (cpu_enc, dev_enc) = if std::env::var_os("GLINER2_BUNDLE").is_some() {
+        let (bundle, package) = (env("GLINER2_BUNDLE"), env("GLINER2_PACKAGE"));
+        (package_cpu(&package), bound(&package, &bundle))
+    } else {
+        let pkg = env("GLINER2_PACKAGE");
+        (package_cpu(&pkg.join("encoder")), DebertaEncoder::open(&pkg.join("encoder-bundle"), &options()).unwrap())
+    };
     let cases = cases("gliner2");
-    let (mut worst_seen, mut held, mut found) = (0f32, Vec::new(), 0);
+    let (mut worst_seen, mut raw_worst, mut prob_worst, mut row_worst, mut min_cos) = (0f32, 0f32, 0f32, 0f32, 1f64);
+    for c in &cases {
+        let a = cpu.pass(c["text"].as_str().unwrap(), &strs(&c["labels"])).unwrap();
+        let (rd, rc) = row_metrics(&cpu_enc, &dev_enc, &a.prompt.ids);
+        row_worst = row_worst.max(rd);
+        min_cos = min_cos.min(rc);
+    }
+    let (mut held, mut found) = (Vec::new(), 0);
+    let rb = real_bound();
     for _ in 0..reps() {
         for (k, c) in cases.iter().enumerate() {
             let (text, labels) = (c["text"].as_str().unwrap(), strs(&c["labels"]));
@@ -118,8 +164,11 @@ fn gliner2_relations_on_the_real_checkpoint() {
             for (l, (x, y)) in a.labels.iter().zip(&b.labels).enumerate() {
                 assert_eq!(x.count, y.count, "case {k} label {l}: instance count");
                 let d = worst_scaled(&x.logits, &y.logits, text);
-                assert!(d <= REAL_BOUND, "case {k} label {l}: span logits {d}");
+                assert!(d <= rb, "case {k} label {l}: span logits {d}");
                 worst_seen = worst_seen.max(d);
+                let (rl, rp) = raw_and_prob_diff(&x.logits, &y.logits);
+                raw_worst = raw_worst.max(rl);
+                prob_worst = prob_worst.max(rp);
             }
             let rows = |p: &gliner2::Pass| -> Vec<Vec<f32>> {
                 p.labels.iter().flat_map(|l| l.logits.chunks(size).map(<[f32]>::to_vec)).collect()
@@ -127,7 +176,7 @@ fn gliner2_relations_on_the_real_checkpoint() {
             let (x, y) = (rows(&a), rows(&b));
             let (x, y): (Vec<&[f32]>, Vec<&[f32]>) =
                 (x.iter().map(Vec::as_slice).collect(), y.iter().map(Vec::as_slice).collect());
-            held.extend(same_decisions(&x, &y, REAL_BOUND, text));
+            held.extend(same_decisions(&x, &y, rb, text));
             let ends = |v: Vec<gliner2::Extracted>| {
                 v.into_iter().map(|x| (x.label, x.head.start, x.head.end, x.tail.start, x.tail.end)).collect::<Vec<_>>()
             };
@@ -147,7 +196,10 @@ fn gliner2_relations_on_the_real_checkpoint() {
     );
     let x = on.execution().unwrap().clone();
     let on_name = format!("{} {} ({})", x.backend, x.device, x.precision);
-    println!("gliner2 relations on {on_name}: largest logit difference from the cpu encoder {worst:e}");
+    println!(
+        "gliner2 relations on {on_name}: encoder rows max_abs_diff {row_worst:e}, min_cosine {min_cos:.9}; \
+         largest scaled logit diff {worst:e}, raw logit diff {raw_worst:e}, prob diff {prob_worst:e}"
+    );
     let pass = |m: &gliner2::Gliner2Relations, c: usize| {
         std::hint::black_box(m.pass(cases[c]["text"].as_str().unwrap(), &strs(&cases[c]["labels"])).unwrap());
     };
@@ -185,12 +237,27 @@ fn glirel_on_the_real_checkpoint() {
         );
         [cpu, on]
     };
+    let (cpu_enc, dev_enc) = if std::env::var_os("GLIREL_BUNDLE").is_some() {
+        let (bundle, package) = (env("GLIREL_BUNDLE"), env("GLIREL_PACKAGE"));
+        (package_cpu(&package.join("encoder")), bound(&package.join("encoder"), &bundle))
+    } else {
+        let pkg = env("GLIREL_PACKAGE");
+        (package_cpu(&pkg.join("encoder")), DebertaEncoder::open(&pkg.join("encoder-bundle"), &options()).unwrap())
+    };
     let cases = cases("glirel");
+    let (mut row_worst, mut min_cos, mut raw_worst, mut prob_worst) = (0f32, 1f64, 0f32, 0f32);
+    for c in &cases {
+        let a = cpu.pass(c["text"].as_str().unwrap(), &strs(&c["labels"])).unwrap();
+        let (rd, rc) = row_metrics(&cpu_enc, &dev_enc, &a.prompt().ids);
+        row_worst = row_worst.max(rd);
+        min_cos = min_cos.min(rc);
+    }
     let entities = |c: &Value| -> Vec<(usize, usize)> {
         let e = c["ner"].as_array().unwrap();
         e.iter().map(|e| (e[0].as_u64().unwrap() as usize, e[1].as_u64().unwrap() as usize)).collect()
     };
     let (mut worst_seen, mut held) = (0f32, Vec::new());
+    let rb = real_bound();
     for _ in 0..reps() {
         for (k, c) in cases.iter().enumerate() {
             let (text, labels) = (c["text"].as_str().unwrap(), strs(&c["labels"]));
@@ -200,12 +267,15 @@ fn glirel_on_the_real_checkpoint() {
                 (0..ents.len()).flat_map(|h| (0..ents.len()).filter(move |&t| t != h).map(move |t| (h, t))).collect();
             let (x, y) = (cpu.logits(&a, &ents, &pairs).unwrap(), on.logits(&b, &ents, &pairs).unwrap());
             let d = worst_scaled(&x, &y, text);
-            assert!(d <= REAL_BOUND, "case {k}: relation logits {d}");
+            assert!(d <= rb, "case {k}: relation logits {d}");
             worst_seen = worst_seen.max(d);
+            let (rl, rp) = raw_and_prob_diff(&x, &y);
+            raw_worst = raw_worst.max(rl);
+            prob_worst = prob_worst.max(rp);
             // Each pair's best label.
             let m = labels.len();
             let (p, q): (Vec<&[f32]>, Vec<&[f32]>) = (x.chunks(m).collect(), y.chunks(m).collect());
-            held.extend(same_decisions(&p, &q, REAL_BOUND, text));
+            held.extend(same_decisions(&p, &q, rb, text));
             let (x, y) =
                 (cpu.extract(text, &ents, &labels, 0.5).unwrap(), on.extract(text, &ents, &labels, 0.5).unwrap());
             let keys = |v: Vec<glirel::Extracted>| v.into_iter().map(|r| (r.head, r.tail, r.label)).collect::<Vec<_>>();
@@ -217,7 +287,8 @@ fn glirel_on_the_real_checkpoint() {
     let x = on.execution().unwrap().clone();
     let on_name = format!("{} {} ({})", x.backend, x.device, x.precision);
     println!(
-        "glirel on {on_name}: largest logit difference from the cpu encoder {worst:e}, {} pair labels held",
+        "glirel on {on_name}: encoder rows max_abs_diff {row_worst:e}, min_cosine {min_cos:.9}; \
+         largest scaled logit diff {worst:e}, raw logit diff {raw_worst:e}, prob diff {prob_worst:e}, {} pair labels held",
         held.len()
     );
     let pass = |m: &glirel::GlirelRelations, c: usize| {

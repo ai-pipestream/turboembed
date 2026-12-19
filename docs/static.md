@@ -178,7 +178,11 @@ tokenizer, the table (`model.safetensors`, unchanged), `config.json` and
 the model card. Nothing is downloaded until `fetch` or `make` names the
 model, and files already in `<upstream-dir>` with the pinned hashes are
 used as they are. No model's weights are in this repository or in its
-release archives.
+release archives. potion-base-8M is also published whole, as the bundle
+`make` builds, in a release of its own that the zoo's built-in index
+lists (`minishlab-potion-base-8m`, docs/zoo.md, Model types); the
+workbench installs it from there and `--model id=potion-base-8M` serves
+it.
 
 `fetch` prints the model's licence, and any terms the model carries
 beyond it, before it downloads: every potion model is MIT, and

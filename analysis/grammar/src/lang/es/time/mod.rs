@@ -12,8 +12,6 @@ mod set;
 
 use std::sync::OnceLock;
 
-use lexicon::COUNTED_HOURS;
-
 use crate::engine::{Ctx, Dim, Grammar, Item, Kind, Lexicon, Node, NumeralStyle, Output, Rule, WordForms};
 
 pub(crate) use crate::lang::en::time::{ABBR, AMBIG, PLURAL, SHORT, TONIGHT};
@@ -75,7 +73,9 @@ pub(crate) const ATPOINT: Dim = Dim(NUMBER_DIMS + 42);
 /// Only `la` and `las` introduce an hour written as a bare number.
 const HOUR_ART: Dim = Dim(NUMBER_DIMS + 43);
 pub(crate) const SHIFT_LENGTH: Dim = Dim(NUMBER_DIMS + 44);
-const DIMS: u16 = NUMBER_DIMS + 45;
+/// A Roman numeral, `i` to `xxx`, as a century is written: `siglo XXI`.
+pub(crate) const ROMAN: Dim = Dim(NUMBER_DIMS + 45);
+const DIMS: u16 = NUMBER_DIMS + 46;
 
 /// The dims whose values are times.
 const TIME_OUTPUT: [Dim; 17] =
@@ -110,7 +110,7 @@ impl Grammar for SpanishTimes {
     }
 
     fn lexicon(&self) -> &Lexicon {
-        crate::lang::concat_lexicon(&LEXICON, super::lexicon::ENTRIES, || lexicon::ENTRIES.to_vec())
+        crate::lang::concat_lexicon(&LEXICON, super::lexicon::ENTRIES, lexicon::entries)
     }
 
     fn rules(&self) -> &'static [Rule] {
@@ -340,7 +340,7 @@ fn event_follows(ctx: &Ctx<'_>, adjective: usize) -> bool {
 }
 
 /// Whether the words after the clock `a las 14 horas` count its hours: a
-/// word of [`COUNTED_HOURS`], `antes de` or `luego de`, or `antes` at the
+/// word of [`lexicon::COUNTED_HOURS`], `antes de` or `luego de`, or `antes` at the
 /// end of a phrase or before `y` or `o` (`a las 6 horas antes.`, `antes y
 /// después`). `A las 10 horas luego iremos` keeps the clock.
 fn counts_hours(ctx: &Ctx<'_>) -> bool {
@@ -355,7 +355,7 @@ fn counts_hours(ctx: &Ctx<'_>) -> bool {
         "antes" => next.is_none_or(|n| ctx.lexeme(n).kind == Kind::Punct) || next_is(&["de", "del", "y", "o"]),
         "siguiente" | "siguientes" => event_follows(ctx, a),
         "luego" => next_is(&["de", "del"]),
-        w => COUNTED_HOURS.contains(&w),
+        w => lexicon::COUNTED_HOURS.contains(&w),
     }
 }
 
@@ -536,6 +536,9 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         // `el año anterior a la revolución` relates the year to what
         // follows.
         "period_rel_after" => !matches!(after, Some("a" | "al" | "de" | "del")),
+        // `la navidad anterior a la boda` relates the holiday in the same
+        // way, and `navidad próximo año` opens the next phrase.
+        "hol_after" | "period_semana_santa_rel" => !date::relative_opens_next(ctx),
         "period_art_rel_after" => {
             !matches!(after, Some("a" | "al" | "de" | "del"))
                 && !(ctx.word(ctx.start + 1) == "trimestre" && matches!(before, Some("en" | "para")))
@@ -572,8 +575,17 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         "clock_bare_h" if ctx.start >= 2 && ctx.word(ctx.start - 2) == "a" && after_article(ctx) => {
             clock::keep_hour_word(node, ctx)
         }
-        // `el año`, `la semana`: the reference's own.
+        // Unit and weekend guards read only within one phrase.
         "period_the_unit" => matches!(before, Some("el" | "la" | "del")) && after != Some("hasta"),
+        "period_el_weekend" | "period_weekend" => {
+            after.is_none_or(|a| !matches!(a, "de" | "del") || !ctx.joins_previous(ctx.end))
+        }
+        "moded_despues" => {
+            let w = |back| ctx.start.checked_sub(back).map(|i| ctx.word(i));
+            let unit = w(1).is_some_and(|u| SPANISH_TIMES.lexicon().lookup(u).iter().any(|e| e.dim == UNIT));
+            let joined = ctx.start >= 3 && (ctx.start - 2..=ctx.start).all(|i| ctx.joins_previous(i));
+            !(joined && w(3) == Some("hasta") && matches!(w(2), Some("el" | "la")) && unit)
+        }
         // A trailing relation stays on one line and ends the clause.
         // `y después de` and `o posterior a` open the next mention.
         "moded_y_mas_tarde" | "moded_o_mas_tarde" | "moded_y_despues" | "moded_o_despues" | "moded_o_posterior" => {
