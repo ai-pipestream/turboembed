@@ -9,9 +9,15 @@ use super::super::duration::{Duration, MILLI, Unit};
 use super::super::spec::{Clock, DateSpec, Edge, Meridiem, Point, Range, Shown, TimeOfDay, YearRef};
 use super::super::timex::{Timex, TimexDate, TimexPoint, TimexTime, TimexYear};
 use super::dates::{Choice, DateTimex, Dated, dates, plus, relative};
-use super::points::{at, point_timex, shift};
+use super::points::{at, moment, point_timex, shift, whole_seconds};
 use super::{Instant, Moment, Resolution, Resolved, Span, finish};
 
+mod day_windows;
+mod decades;
+mod from_now;
+mod moved;
+mod period_start;
+mod reference;
 mod toward;
 mod yearless;
 
@@ -46,6 +52,7 @@ pub(super) fn resolve(r: &Range, modifier: Modifier, now: DateTime) -> Option<Re
     {
         resolved.preferred = i;
     }
+    decades::prefer_past(r, &ms, &mut resolved);
     Some(resolved)
 }
 
@@ -136,6 +143,7 @@ fn between(
     ee: Edge,
     now: DateTime,
 ) -> Option<(TimeKind, TimeGrain, Vec<Moment>)> {
+    let start = &yearless::last_before_today(start, end, now);
     if !start.shift.is_zero() || !end.shift.is_zero() {
         return moved_days::moved_day_range(start, se, end, ee, now).or_else(|| clock_range(start, end, now));
     }
@@ -154,7 +162,7 @@ fn date_range(cs: &Choice, se: Edge, gs: TimeGrain, ce: &Choice, ee: Edge, ge: T
             TimexPoint { date: ds, time: TimexTime::None },
             TimexPoint { date: de, time: TimexTime::None },
         );
-        return Some(vec![Moment { timex, span: None, future: true, first: true }]);
+        return Some(vec![Moment { timex, span: None, future: true, first: true, whole_end: false }]);
     }
     let unit = if gs == TimeGrain::Year && ge == TimeGrain::Year && se == Edge::Start && ee == Edge::Start {
         Unit::Year
@@ -167,6 +175,7 @@ fn date_range(cs: &Choice, se: Edge, gs: TimeGrain, ce: &Choice, ee: Edge, ge: T
     let (ps, pe) = (bound(&cs.past, se, gs)?, bound(&ce.past, ee, ge)?);
     let (fs, fe) = (bound(&cs.future, se, gs)?, bound(&ce.future, ee, ge)?);
     let (os, oe) = (open_year(&cs.past), open_year(&ce.past));
+    let holding = |s: Date, e: Date| decades::holding(ce, ee, ge, s, e);
     // A range whose end comes before its start takes the end's later
     // reading in the past and the start's earlier one in the future.
     let [past, future] = if let Some(pairs) = yearless::pairs(cs, se, ce, ee) {
@@ -175,18 +184,20 @@ fn date_range(cs: &Choice, se: Edge, gs: TimeGrain, ce: &Choice, ee: Edge, ge: T
         pairs
     } else {
         [
-            if pe < ps { (ps, bound(&ce.future, ee, ge)?) } else { (ps, pe) },
-            if fe < fs { (bound(&cs.past, se, gs)?, fe) } else { (fs, fe) },
+            if pe < ps && holding(ps, pe).is_none() { (ps, bound(&ce.future, ee, ge)?) } else { (ps, pe) },
+            if fe < fs && holding(fs, fe).is_none() { (bound(&cs.past, se, gs)?, fe) } else { (fs, fe) },
         ]
     };
     let mut out = Vec::with_capacity(2);
     for (is_future, (s, e)) in [(false, past), (true, future)] {
-        if e < s {
-            return None;
-        }
+        let (e, whole_end) = match holding(s, e) {
+            Some(end) => (end, true),
+            None if e < s => return None,
+            None => (e, false),
+        };
         let timex = Timex::Range(day_timex(s, os), day_timex(e, oe), date_duration(s, e, unit)?);
         let span = Some(Span::Range(Some(Instant::Date(s)), Some(Instant::Date(e))));
-        out.push(Moment { timex, span, future: is_future, first: true });
+        out.push(Moment { timex, span, future: is_future, first: true, whole_end });
     }
     Some(out)
 }
@@ -315,7 +326,7 @@ fn clock_timex(h: u8, c: &Clock) -> TimexTime {
 
 fn clock_range(start: &Point, end: &Point, now: DateTime) -> Option<(TimeKind, TimeGrain, Vec<Moment>)> {
     if !start.shift.is_zero() || !end.shift.is_zero() {
-        return now_to_shift(start, end, now);
+        return reference::now_to_shift(start, end, now);
     }
     let today = || DateSpec::Rel { grain: TimeGrain::Day, n: 0 };
     let now_clock = |p: &Point| {
@@ -350,7 +361,7 @@ fn clock_range(start: &Point, end: &Point, now: DateTime) -> Option<(TimeKind, T
             // name the start of the same day.
             let end = if eh == 24 { 86_400 } else { et % 86_400 };
             let span = Some(Span::Range(Some(Instant::Time(st)), Some(Instant::Time(end))));
-            out.push(Moment { timex, span, future: true, first: k == 0 });
+            out.push(Moment { timex, span, future: true, first: k == 0, whole_end: false });
         }
         return Some((TimeKind::TimeRange, grain, out));
     }
@@ -376,26 +387,10 @@ fn clock_range(start: &Point, end: &Point, now: DateTime) -> Option<(TimeKind, T
             let (Timex::Point(sp), Timex::Point(ep)) = (sp, ep) else { return None };
             let timex = Timex::Range(sp, ep, length(st, et)?);
             let span = Some(Span::Range(Some(Instant::DateTime(a)), Some(Instant::DateTime(b))));
-            out.push(Moment { timex, span, future, first: k == 0 });
+            out.push(Moment { timex, span, future, first: k == 0, whole_end: false });
         }
     }
     Some((TimeKind::DateTimeRange, grain, out))
-}
-
-/// `from now until 3 min later`: now to a shifted now.
-fn now_to_shift(start: &Point, end: &Point, now: DateTime) -> Option<(TimeKind, TimeGrain, Vec<Moment>)> {
-    if start.time != TimeOfDay::Now || end.time != TimeOfDay::Now || !start.shift.is_zero() || end.shift.millis() < 0 {
-        return None;
-    }
-    let b = shift(now, &end.shift)?;
-    if b < now {
-        return None;
-    }
-    let end_timex = TimexPoint { date: TimexDate::day(b.date()), time: TimexTime::seconds(b.second_of_day()) };
-    let timex = Timex::Range(TimexPoint { date: TimexDate::Present, time: TimexTime::None }, end_timex, end.shift);
-    let span = Some(Span::Range(Some(Instant::DateTime(now)), Some(Instant::DateTime(b))));
-    let grain = super::points::grain(end)?;
-    Some((TimeKind::DateTimeRange, grain, vec![Moment { timex, span, future: true, first: true }]))
 }
 
 fn datetime_timex(t: DateTime) -> TimexPoint {
@@ -407,7 +402,11 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
         return None;
     }
     let grain = super::points::grain(start)?;
+    if !start.shift.is_zero() {
+        return moved::moved_for(start, length, grain, now);
+    }
     match (start.date, start.time) {
+        (DateSpec::None, TimeOfDay::Now) => from_now::for_length(length, now),
         (DateSpec::None, TimeOfDay::Clock(c)) => {
             if has_working_days(length) {
                 return None;
@@ -416,7 +415,7 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
             let mut out = Vec::new();
             for (k, &h) in hours[..n].iter().enumerate() {
                 let st = c.seconds_at(h);
-                let et = i64::from(st).checked_add(length.millis() / 1000)?;
+                let et = i64::from(st).checked_add(whole_seconds(length.millis())?)?;
                 let et = u32::try_from(et).ok()?;
                 let timex = Timex::Range(
                     TimexPoint { date: TimexDate::None, time: clock_timex(h, &c) },
@@ -424,9 +423,13 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
                     clock_duration(i64::from(et) - i64::from(st))?,
                 );
                 let span = Some(Span::Range(Some(Instant::Time(st)), Some(Instant::Time(et % 86_400))));
-                out.push(Moment { timex, span, future: true, first: k == 0 });
+                out.push(Moment { timex, span, future: true, first: k == 0, whole_end: false });
             }
             Some((TimeKind::TimeRange, grain, out))
+        }
+        // Count from the first day of the period.
+        (date, _) if !date.is_day() => {
+            for_length(&Point { date: period_start::first_day(date, now)?, ..*start }, length, now)
         }
         (date, TimeOfDay::Clock(c)) => {
             let (hours, n) = c.hours();
@@ -449,12 +452,12 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
                         dur,
                     );
                     let span = Some(Span::Range(Some(Instant::DateTime(a)), Some(Instant::DateTime(b))));
-                    out.push(Moment { timex, span, future, first: k == 0 });
+                    out.push(Moment { timex, span, future, first: k == 0, whole_end: false });
                 }
             }
             Some((TimeKind::DateTimeRange, grain, out))
         }
-        (date, TimeOfDay::None) if date.is_day() => {
+        (date, TimeOfDay::None) if date.is_day() || date.is_year_period() => {
             let s = window_day(date, now)?;
             let e = window_end(s, length)?;
             if e < s {
@@ -462,7 +465,7 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
             }
             let timex = Timex::Range(day_timex(s, false), day_timex(e, false), *length);
             let span = Some(Span::Range(Some(Instant::Date(s)), Some(Instant::Date(e))));
-            Some((TimeKind::DateRange, TimeGrain::Day, vec![Moment { timex, span, future: true, first: true }]))
+            Some((TimeKind::DateRange, TimeGrain::Day, vec![moment(timex, span, true, true)]))
         }
         _ => None,
     }
@@ -524,18 +527,16 @@ fn next(length: &Duration, align: TimeGrain, now: DateTime) -> Option<(TimeKind,
     if forward.millis() < 0 {
         return None;
     }
-    let grain = super::unit_grain(length.finest()?);
-    let one = |timex, span| vec![Moment { timex, span: Some(span), future: true, first: true }];
-    if length.parts().iter().any(|(u, _)| u.is_clock()) {
-        let endpoint = shift_relative_clock_range(now, length)?;
-        let (a, b) = if back { (endpoint, now) } else { (now, endpoint) };
-        if b < a {
-            return None;
-        }
-        let timex = Timex::Range(datetime_timex(a), datetime_timex(b), forward);
-        let span = Span::Range(Some(Instant::DateTime(a)), Some(Instant::DateTime(b)));
-        return Some((TimeKind::DateTimeRange, grain, one(timex, span)));
+    if let Some(exact) = day_windows::fraction(&forward)? {
+        // `next 1.5 days` opens on tomorrow as `next 2 days` does.
+        let first = if back { now.date() } else { now.date().plus_days(1)? };
+        return day_windows::window(first, &forward, &exact, back);
     }
+    let one = |timex, span| vec![Moment { timex, span: Some(span), future: true, first: true, whole_end: false }];
+    if length.parts().iter().any(|(u, _)| u.is_clock()) {
+        return day_windows::clock_window(now, &forward, &forward.exact_move()?, back);
+    }
+    let grain = super::unit_grain(length.finest()?);
     let today = now.date();
     let (s, e) = match (align, forward.parts()) {
         (TimeGrain::Quarter | TimeGrain::Decade, _) => {
@@ -572,17 +573,14 @@ fn within(length: &Duration, now: DateTime) -> Option<(TimeKind, TimeGrain, Vec<
     if length.millis() < 0 {
         return None;
     }
-    let grain = super::unit_grain(length.finest()?);
-    let moment = |timex, span| vec![Moment { timex, span: Some(span), future: true, first: true }];
-    if length.parts().iter().any(|(u, _)| u.is_clock()) {
-        let b = shift_relative_clock_range(now, length)?;
-        if b < now {
-            return None;
-        }
-        let timex = Timex::Range(datetime_timex(now), datetime_timex(b), *length);
-        let span = Span::Range(Some(Instant::DateTime(now)), Some(Instant::DateTime(b)));
-        return Some((TimeKind::DateTimeRange, grain, moment(timex, span)));
+    if let Some(exact) = day_windows::fraction(length)? {
+        return day_windows::window(now.date(), length, &exact, false);
     }
+    let moment = |timex, span| vec![Moment { timex, span: Some(span), future: true, first: true, whole_end: false }];
+    if length.parts().iter().any(|(u, _)| u.is_clock()) {
+        return day_windows::clock_window(now, length, &length.exact_move()?, false);
+    }
+    let grain = super::unit_grain(length.finest()?);
     let s = now.date();
     let e = window_end(s, length)?;
     if e < s {

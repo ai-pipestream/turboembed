@@ -159,7 +159,11 @@ fn durations() {
     assert_eq!(one("1 hour and 30 minutes"), "1 hour and 30 minutes|duration|PT1H30M|");
     assert_eq!(one("more than 4 days"), "more than 4 days|duration|P4D|more");
     assert_eq!(one("for 3h"), "3h|duration|PT3H|");
+    assert_eq!(one("a fortnight and a half"), "a fortnight and a half|duration|P3W|");
+    assert_eq!(one("2 fortnights and half"), "2 fortnights and half|duration|P5W|");
     none("wait a second");
+    none("a second attempt");
+    assert_eq!(one("a second and a half"), "a second and a half|duration|PT1.5S|");
 }
 
 #[test]
@@ -237,6 +241,30 @@ fn ranges() {
     assert_eq!(one("next 3 days"), "next 3 days|daterange|(2016-11-08,2016-11-11,P3D)|");
     assert_eq!(one("within 9 months"), "within 9 months|daterange|(2016-11-07,2017-08-07,P9M)|");
     assert_eq!(one("2 weeks starting May 20th"), "2 weeks starting May 20th|daterange|(2016-05-20,2016-06-03,P2W)|");
+    assert_eq!(
+        one("less than 3 days starting tomorrow"),
+        "less than 3 days starting tomorrow|daterange|(2016-11-08,2016-11-11,P3D)|"
+    );
+    assert_eq!(
+        one("more than 3 days starting tomorrow"),
+        "more than 3 days starting tomorrow|daterange|2016-11-11|since"
+    );
+    assert_eq!(
+        one("at most 3 days beginning tomorrow"),
+        "at most 3 days beginning tomorrow|daterange|(2016-11-08,2016-11-11,P3D)|"
+    );
+    assert_eq!(
+        one("at least 2 weeks starting next month"),
+        "at least 2 weeks starting next month|daterange|2016-12-15|since"
+    );
+    // A clock with no day has no end a lower head can state, and the
+    // tail of a declined head is no head: the bare span keeps the words.
+    assert_eq!(one("more than 30 minutes starting 5pm"), "30 minutes starting 5pm|timerange|(T17,T17:30:00,PT30M)|");
+    assert_eq!(one("no less than 2 hours starting noon"), "2 hours starting noon|timerange|(T12,T14:00:00,PT2H)|");
+    assert_eq!(
+        one("orders no more than 3 days starting tomorrow"),
+        "no more than 3 days starting tomorrow|daterange|(2016-11-08,2016-11-11,P3D)|"
+    );
     assert_eq!(one("from 9 for 2.5 hrs"), "from 9 for 2.5 hrs|timerange|(T09,T11:30:00,PT2H30M)|");
     assert_eq!(one("the course will last two hours"), "two hours|duration|PT2H|");
 }
@@ -372,7 +400,9 @@ fn hyphenated_cues_add_no_rule_that_opens_on_no_or_later() {
             .map(|r| r.name)
             .collect()
     };
-    assert_eq!(opening("no"), ["moded_no_later_than"]);
+    // Each phrase has one rule for both spellings.
+    assert_eq!(opening("no"), ["moded_no_less_after", "moded_no_later_than"]);
+    assert_eq!(opening("not"), ["moded_not_less_after"]);
     assert_eq!(opening("later"), ["moded_later_than", "moded_later_in", "moded_later", "moded_later_in_the"]);
 }
 

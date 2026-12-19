@@ -187,9 +187,10 @@ labels) 0.0971 on those ten properties. Pairing only within a sentence
 gives 0.1650 and 0.0751, since most of the corpus's triples join
 entities that never share a sentence. GLiREL, which no serving step runs,
 scores 0.0242 and 0.0219 on the ten properties when the same annotator
-runs it in process. GLiNER2 refuses a document whose
-prompt is over its 512-piece encoder, at either scope, with
-`TURBO_E_CAPACITY`. The record, with each model's quality and
+runs it in process. In this evaluation, GLiNER2 refused prompts over
+its 512-piece encoder limit. The current annotator can retry
+[within-sentence pairs with nearby context](gliner2-relations.md#checking-ambiguous-predictions-in-long-documents).
+The record, with each model's quality and
 redistribution gate, is `analysis/eval/records/relations-1952/README.md`.
 
 Predicate-argument events with N-ary, anchored arguments are in

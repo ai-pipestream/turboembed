@@ -76,7 +76,7 @@ pub use sentiment::{
 pub use sparse::SparseTerms;
 pub use syntax::{
     ChunkTags, Dependencies, DependencyGraph, Entities, Lemmas, PhraseChunks, Phrases, PosTags, Stems, TermSlot, Terms,
-    WordDependencies,
+    WordDependencies, XPOS_INSTANCE,
 };
 pub use tables::{
     ChunkTableContext, ChunkTableHeaders, ColumnAlign, KeyValuePair, KeyValuePairs, TableCell, TableCellRef, Tables,

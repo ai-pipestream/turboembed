@@ -9,12 +9,12 @@ use super::super::timex::{Timex, TimexDate, TimexPoint, TimexTime, TimexYear};
 use super::dates::{DateTimex, Dated, dates, plus};
 use super::{Instant, Moment, Resolved, Span, finish};
 
-/// The grain of a point.
+/// The grain of a point. A shift by a fraction of a day or a week moves
+/// by its exact clock length, so its grain is that length's finest unit.
 pub(super) fn grain(p: &Point) -> Option<TimeGrain> {
-    if !p.shift.is_zero()
-        && (!matches!(p.time, TimeOfDay::Clock(_)) || p.shift.parts().iter().any(|(u, _)| u.is_clock()))
-    {
-        return p.shift.finest().map(super::unit_grain);
+    let by = p.shift.exact_move()?;
+    if !by.is_zero() && (!matches!(p.time, TimeOfDay::Clock(_)) || by.parts().iter().any(|(u, _)| u.is_clock())) {
+        return by.finest().map(super::unit_grain);
     }
     match p.time {
         TimeOfDay::Clock(c) => Some(match c.shown {
@@ -37,24 +37,35 @@ pub(super) fn at(d: Date, seconds: u32) -> Option<DateTime> {
     DateTime::midnight(d).plus_seconds(i64::from(seconds))
 }
 
-/// `t` moved by `length`, calendar units first.
+/// `t` moved by `length`, calendar units first. Bounds are whole
+/// seconds, so a clock length that comes to no whole number of seconds
+/// (`1.5 seconds`) is refused rather than truncated. The clock parts are
+/// summed before that check: `1.01 minutes and 1.4 seconds` is 62
+/// seconds, though neither part is whole on its own.
 pub(super) fn shift(t: DateTime, length: &Duration) -> Option<DateTime> {
     let mut out = t;
+    let mut clock_millis = 0i64;
     for &(unit, milli) in length.parts() {
         // A clock move can include a fractional day. Its fraction has
         // an exact length in seconds, unlike a fraction of a month.
-        out = if unit.is_clock() || (unit == Unit::Day && milli % MILLI != 0) {
-            out.plus_seconds(unit.seconds().checked_mul(i64::from(milli))? / 1000)?
+        if unit.is_clock() || (unit == Unit::Day && milli % MILLI != 0) {
+            clock_millis = clock_millis.checked_add(unit.seconds().checked_mul(i64::from(milli))?)?;
         } else {
             let d = plus(out.date(), &Duration::of(unit, milli))?;
-            DateTime::at(d, out.second_of_day())?
-        };
+            out = DateTime::at(d, out.second_of_day())?;
+        }
     }
-    Some(out)
+    out.plus_seconds(whole_seconds(clock_millis)?)
 }
 
-fn moment(timex: Timex, span: Option<Span>, future: bool, first: bool) -> Moment {
-    Moment { timex, span, future, first }
+/// `millis` in whole seconds, or `None` when it holds a fraction of one.
+pub(super) fn whole_seconds(millis: i64) -> Option<i64> {
+    (millis % 1000 == 0).then_some(millis / 1000)
+}
+
+/// A reading whose end, if any, is a plain end.
+pub(super) fn moment(timex: Timex, span: Option<Span>, future: bool, first: bool) -> Moment {
+    Moment { timex, span, future, first, whole_end: false }
 }
 
 /// The readings of a point and its kind, before any modifier.
@@ -98,9 +109,19 @@ pub(super) fn moments(p: &Point, now: DateTime) -> Option<(TimeKind, Vec<Moment>
     if p.shift.is_zero() {
         return Some((kind, out));
     }
-    // A shift moves the future reading: `2 weeks from January 15`.
-    let base = *out.iter().rev().find(|m| m.future)?;
-    let clock = p.shift.parts().iter().any(|(u, _)| u.is_clock());
+    if kind == TimeKind::Time {
+        return Some((kind, moved_times(&out, &p.shift)?));
+    }
+    // A fraction of a day or a week moves by that many hours, from the
+    // day's 00:00 (`1.5 days after today` is 12:00 tomorrow); a fraction
+    // with no fixed length (`1.5 months`) or beside one (`1 month and 1.5
+    // days`) is refused.
+    let by = p.shift.exact_move()?;
+    // A shift moves the future reading: `2 weeks from January 15`. A bare
+    // hour has two readings on that day (`today at 9`), and the move starts
+    // from the first, the one the point reads as on its own.
+    let base = *out.iter().rev().find(|m| m.future && m.first)?;
+    let clock = by.parts().iter().any(|(u, _)| u.is_clock());
     // A period moves from its start: `in two years since 2011`.
     let from = match base.span? {
         Span::Point(i) | Span::Range(Some(i), _) => i,
@@ -108,9 +129,9 @@ pub(super) fn moments(p: &Point, now: DateTime) -> Option<(TimeKind, Vec<Moment>
     };
     let moved = match from {
         Instant::Date(d) if !clock => {
-            let mut d = plus(d, &p.shift)?;
+            let mut d = plus(d, &by)?;
             if let DateSpec::ShiftedWeekday { weekday: wd, .. } = p.date {
-                d = if p.shift.parts().iter().any(|(u, _)| matches!(u, Unit::Year | Unit::Month)) {
+                d = if by.parts().iter().any(|(u, _)| matches!(u, Unit::Year | Unit::Month)) {
                     d.plus_days((i64::from(wd) - i64::from(d.day_of_week())).rem_euclid(7))?
                 } else {
                     let sun = d.plus_days(-(i64::from(d.day_of_week()) % 7))?;
@@ -120,7 +141,7 @@ pub(super) fn moments(p: &Point, now: DateTime) -> Option<(TimeKind, Vec<Moment>
             // An adjacent day of a fixed holiday keeps the holiday's open
             // year. The selected instant still follows the holiday occurrence.
             let date = match p.date {
-                DateSpec::Holiday { holiday: Holiday::Fixed { .. }, year: YearRef::Any } if matches!(p.shift.parts(), [(Unit::Day, n)] if n.unsigned_abs() == MILLI as u32) => {
+                DateSpec::Holiday { holiday: Holiday::Fixed { .. }, year: YearRef::Any } if matches!(by.parts(), [(Unit::Day, n)] if n.unsigned_abs() == MILLI as u32) => {
                     TimexDate::Ymd { year: TimexYear::Any, month: Some(d.month()), day: Some(d.day()) }
                 }
                 _ => TimexDate::day(d),
@@ -128,12 +149,30 @@ pub(super) fn moments(p: &Point, now: DateTime) -> Option<(TimeKind, Vec<Moment>
             let timex = point_timex(date, TimexTime::None);
             return Some((TimeKind::Date, vec![moment(timex, Some(Span::Point(Instant::Date(d))), true, true)]));
         }
-        Instant::Date(d) => shift(DateTime::midnight(d), &p.shift)?,
-        Instant::DateTime(t) => shift(t, &p.shift)?,
+        Instant::Date(d) => shift(DateTime::midnight(d), &by)?,
+        Instant::DateTime(t) => shift(t, &by)?,
         Instant::Time(_) => return None,
     };
     let timex = point_timex(TimexDate::day(moved.date()), TimexTime::seconds(moved.second_of_day()));
     Some((TimeKind::DateTime, vec![moment(timex, Some(Span::Point(Instant::DateTime(moved))), true, true)]))
+}
+
+/// Each reading of a clock with no date moved by clock units, which
+/// stays a time of day: `3 hours after 10pm` is 01:00, as `for 3 hours
+/// from 10pm` ends at 01:00.
+fn moved_times(readings: &[Moment], length: &Duration) -> Option<Vec<Moment>> {
+    if !length.parts().iter().all(|(u, _)| u.is_clock()) || length.millis() % 1000 != 0 {
+        return None;
+    }
+    let by = length.millis() / 1000;
+    let mut out = Vec::with_capacity(readings.len());
+    for m in readings {
+        let Some(Span::Point(Instant::Time(s))) = m.span else { return None };
+        let moved = u32::try_from((i64::from(s) + by).rem_euclid(86_400)).ok()?;
+        let timex = point_timex(TimexDate::None, TimexTime::seconds(moved));
+        out.push(moment(timex, Some(Span::Point(Instant::Time(moved))), m.future, m.first));
+    }
+    Some(out)
 }
 
 fn push_dated(out: &mut Vec<Moment>, d: Dated, time: TimeOfDay, day: bool, future: bool) -> Option<()> {

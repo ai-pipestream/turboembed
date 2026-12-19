@@ -171,17 +171,13 @@ pub(crate) unsafe extern "C" fn session_open(
     unsafe { create_tuned(model, shape, tuning, compute_dtype, out, err) }
 }
 
-/// The precisions create refuses on `d` before it makes anything: FASTEST
-/// on a DeBERTa-v2 model (deberta::check_precision), and MODEL on weights
-/// stored in F16 or BF16. Each reason names the precisions that run the
-/// model and what they compute it in: EXACT in F32, and FASTEST in F16
+/// The precisions create refuses on `d` before it makes anything: MODEL on
+/// weights stored in F16 or BF16. The reason names the precisions that run
+/// the model and what they compute it in: EXACT in F32, and FASTEST in F16
 /// only where create sets `xmx`, at the widths the matrix engines take
 /// and only while every linear weight stays finite in F16; past that
 /// range FASTEST computes in F32 instead of refusing.
 fn precision_allowed(d: &turbo_backend_model, precision: u32) -> Res<()> {
-    if d.family == TURBO_FAMILY_DEBERTA_V2 {
-        deberta::check_precision(precision, d.dtype)?;
-    }
     if precision == TURBO_PRECISION_MODEL && d.dtype != TURBO_DTYPE_F32 {
         return Err(fail_field(
             UNSUPPORTED_OPTION,
@@ -189,8 +185,7 @@ fn precision_allowed(d: &turbo_backend_model, precision: u32) -> Res<()> {
             format!(
                 "precision: MODEL computes in the weights' {}, and the levelzero backend computes MODEL in F32 \
                  only. Use EXACT for F32. FASTEST uses F16 linear layers when the hidden and intermediate widths \
-                 are multiples of {} and no finite linear weight rounds to F16 infinity, runs in F32 otherwise, and is \
-                 unavailable for DeBERTa-v2",
+                 are multiples of {} and no finite linear weight rounds to F16 infinity, and runs in F32 otherwise",
                 dtype_name(d.dtype),
                 DPAS_K.max(DPAS_TN)
             ),

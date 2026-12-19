@@ -1281,19 +1281,23 @@ __kernel __attribute__((reqd_work_group_size(BLOCK, 1, 1))) void attention_band(
 __kernel __attribute__((reqd_work_group_size(BLOCK, 1, 1))) void deberta_embed(
     __global const int *ids, __global const int *mask, __global const int *rows, int batch,
     __global const float *word, __global const float *ln_w, __global const float *ln_b, float eps, int hidden,
-    __global float *x, __global int *packed_mask, __global int *device_rows) {
+    __global float *x, __global int *packed_mask, __global int *device_rows, __global half *xh) {
     const int t = get_group_id(0), lid = get_local_id(0);
     const int live = mask[t];
     __global float *row = x + (size_t)t * hidden;
+    __global half *half_row = xh ? xh + (size_t)t * hidden : 0;
     if (lid == 0) packed_mask[t] = live;
     if (t < batch && lid < 2) device_rows[2 * t + lid] = rows[2 * t + lid];
     if (live == 0) {
-        for (int d = lid; d < hidden; d += BLOCK) row[d] = 0.0f;
+        for (int d = lid; d < hidden; d += BLOCK) {
+            row[d] = 0.0f;
+            if (half_row) half_row[d] = convert_half(0.0f);
+        }
         return;
     }
     __global const float *wr = word + (size_t)ids[t] * hidden;
     for (int d = lid; d < hidden; d += BLOCK) row[d] = wr[d];
-    layer_norm_row_group(row, hidden, ln_w, ln_b, eps, 0);
+    layer_norm_row_group(row, hidden, ln_w, ln_b, eps, half_row);
 }
 
 /* Each row of x LayerNormed in place, a group a row: the relative table,
@@ -1312,92 +1316,102 @@ __kernel __attribute__((reqd_work_group_size(BLOCK, 1, 1))) void layer_norm_rows
  * bucket and scale 1 / sqrt(3 head_dim); it attends to visible keys alone.
  * A masked query attends evenly to every position of its row, as
  * upstream's mask leaves it, and reads every value. */
-__kernel __attribute__((reqd_work_group_size(BLOCK, 1, 1))) void deberta_attention(
-    __global const float *qkv, __global const int *mask, __global const int *rows, int hidden, int head_dim,
-    float scale, __global float *ctx, __global const float *pos, __global const int *buckets, int span,
-    __local float *sm) {
-    const int i = get_group_id(0), head = get_group_id(1), r = get_num_groups(2) - 1 - get_group_id(2);
-    const int start = rows[2 * r], len = rows[2 * r + 1];
-    if (i >= len) return;
-    __local float *qi = sm;
-    __local float *score = qi + head_dim;
-    __local float *part = score + len;
-    const int lid = get_local_id(0);
-    const int lane = get_sub_group_local_id(), sg = get_sub_group_id();
-    const int lanes = get_max_sub_group_size(), groups_of_lanes = get_num_sub_groups();
-    const int stride = 3 * hidden, col = head * head_dim;
-    __global const int *m = mask + start;
-    __global const float *base = qkv + (size_t)start * stride + col;
-    __global const float *pq = pos + col, *pk = pos + hidden + col;
-    const bool live = m[i] != 0;
-    for (int d = lid; d < head_dim; d += BLOCK) qi[d] = base[(size_t)i * stride + d];
-    barrier(CLK_LOCAL_MEM_FENCE);
-    // A sub-group per key: its lanes split the head's width.
-    for (int j = sg; j < len; j += groups_of_lanes) {
-        if (!live) {
-            if (lane == 0) score[j] = 0.0f;
-            continue;
-        }
-        if (m[j] == 0) continue;
-        __global const float *krow = base + (size_t)j * stride + hidden;
-        const size_t b = (size_t)buckets[i - j + span] * stride;
-        float c2c = 0.0f, c2p = 0.0f, p2c = 0.0f;
-        for (int d = lane; d < head_dim; d += lanes) {
-            c2c += qi[d] * krow[d];
-            c2p += qi[d] * pk[b + d];
-            p2c += krow[d] * pq[b + d];
-        }
-        c2c = sub_group_reduce_add(c2c);
-        c2p = sub_group_reduce_add(c2p);
-        p2c = sub_group_reduce_add(p2c);
-        if (lane == 0) score[j] = (c2c + c2p + p2c) * scale;
+#define DEBERTA_LOAD_F32(p) (*(p))
+#define DEBERTA_STORE_F32(p, v) (*(p) = (v))
+#define DEBERTA_LOAD_F16(p) convert_float(*(p))
+#define DEBERTA_STORE_F16(p, v) (*(p) = convert_half(v))
+
+#define DEBERTA_GENERAL(NAME, T, LOAD1, STORE1)                                                                    \
+    __kernel __attribute__((reqd_work_group_size(BLOCK, 1, 1))) void NAME(                                         \
+        __global const T *qkv, __global const int *mask, __global const int *rows, int hidden, int head_dim,       \
+        float scale, __global T *ctx, __global const float *pos, __global const int *buckets, int span,            \
+        __local float *sm) {                                                                                       \
+        const int i = get_group_id(0), head = get_group_id(1), r = get_num_groups(2) - 1 - get_group_id(2);        \
+        const int start = rows[2 * r], len = rows[2 * r + 1];                                                      \
+        if (i >= len) return;                                                                                      \
+        __local float *qi = sm;                                                                                    \
+        __local float *score = qi + head_dim;                                                                      \
+        __local float *part = score + len;                                                                         \
+        const int lid = get_local_id(0);                                                                           \
+        const int lane = get_sub_group_local_id(), sg = get_sub_group_id();                                        \
+        const int lanes = get_max_sub_group_size(), groups_of_lanes = get_num_sub_groups();                        \
+        const int stride = 3 * hidden, col = head * head_dim;                                                      \
+        __global const int *m = mask + start;                                                                      \
+        __global const T *base = qkv + (size_t)start * stride + col;                                               \
+        __global const float *pq = pos + col, *pk = pos + hidden + col;                                            \
+        const bool live = m[i] != 0;                                                                               \
+        for (int d = lid; d < head_dim; d += BLOCK) qi[d] = LOAD1(base + (size_t)i * stride + d);                  \
+        barrier(CLK_LOCAL_MEM_FENCE);                                                                              \
+        /* A sub-group per key: its lanes split the head's width. */                                               \
+        for (int j = sg; j < len; j += groups_of_lanes) {                                                          \
+            if (!live) {                                                                                           \
+                if (lane == 0) score[j] = 0.0f;                                                                    \
+                continue;                                                                                          \
+            }                                                                                                      \
+            if (m[j] == 0) continue;                                                                               \
+            __global const T *krow = base + (size_t)j * stride + hidden;                                           \
+            const size_t b = (size_t)buckets[i - j + span] * stride;                                               \
+            float c2c = 0.0f, c2p = 0.0f, p2c = 0.0f;                                                              \
+            for (int d = lane; d < head_dim; d += lanes) {                                                         \
+                const float kd = LOAD1(krow + d);                                                                  \
+                c2c += qi[d] * kd;                                                                                 \
+                c2p += qi[d] * pk[b + d];                                                                          \
+                p2c += kd * pq[b + d];                                                                             \
+            }                                                                                                      \
+            c2c = sub_group_reduce_add(c2c);                                                                       \
+            c2p = sub_group_reduce_add(c2p);                                                                       \
+            p2c = sub_group_reduce_add(p2c);                                                                       \
+            if (lane == 0) score[j] = (c2c + c2p + p2c) * scale;                                                   \
+        }                                                                                                          \
+        barrier(CLK_LOCAL_MEM_FENCE);                                                                              \
+        float mx = -INFINITY;                                                                                      \
+        for (int j = lid; j < len; j += BLOCK)                                                                     \
+            if (!live || m[j] != 0) mx = fmax(mx, score[j]);                                                       \
+        mx = work_group_reduce_max(mx);                                                                            \
+        float sum = 0.0f;                                                                                          \
+        for (int j = lid; j < len; j += BLOCK) {                                                                   \
+            float e = 0.0f;                                                                                        \
+            if (!live || m[j] != 0) {                                                                              \
+                e = exp(score[j] - mx);                                                                            \
+                sum += e;                                                                                          \
+            }                                                                                                      \
+            score[j] = e;                                                                                          \
+        }                                                                                                          \
+        sum = work_group_reduce_add(sum);                                                                          \
+        const float inv = 1.0f / sum;                                                                              \
+        barrier(CLK_LOCAL_MEM_FENCE);                                                                              \
+        const size_t at = (size_t)(start + i) * hidden + col;                                                      \
+        if (head_dim <= BLOCK) {                                                                                   \
+            const int groups = BLOCK / head_dim;                                                                   \
+            const int d = lid % head_dim, g = lid / head_dim;                                                      \
+            if (g < groups) {                                                                                      \
+                float c = 0.0f;                                                                                    \
+                for (int j = g; j < len; j += groups) {                                                            \
+                    if (live && m[j] == 0) continue;                                                               \
+                    c += score[j] * inv * LOAD1(base + (size_t)j * stride + 2 * hidden + d);                       \
+                }                                                                                                  \
+                part[g * head_dim + d] = c;                                                                        \
+            }                                                                                                      \
+            barrier(CLK_LOCAL_MEM_FENCE);                                                                          \
+            if (lid < head_dim) {                                                                                  \
+                float c = 0.0f;                                                                                    \
+                for (int gg = 0; gg < groups; gg++) c += part[gg * head_dim + lid];                                \
+                STORE1(ctx + at + lid, c);                                                                         \
+            }                                                                                                      \
+        } else {                                                                                                   \
+            for (int d = lid; d < head_dim; d += BLOCK) {                                                          \
+                float c = 0.0f;                                                                                    \
+                for (int j = 0; j < len; j++) {                                                                    \
+                    if (live && m[j] == 0) continue;                                                               \
+                    c += score[j] * inv * LOAD1(base + (size_t)j * stride + 2 * hidden + d);                       \
+                }                                                                                                  \
+                STORE1(ctx + at + d, c);                                                                           \
+            }                                                                                                      \
+        }                                                                                                          \
     }
-    barrier(CLK_LOCAL_MEM_FENCE);
-    float mx = -INFINITY;
-    for (int j = lid; j < len; j += BLOCK)
-        if (!live || m[j] != 0) mx = fmax(mx, score[j]);
-    mx = work_group_reduce_max(mx);
-    float sum = 0.0f;
-    for (int j = lid; j < len; j += BLOCK) {
-        float e = 0.0f;
-        if (!live || m[j] != 0) {
-            e = exp(score[j] - mx);
-            sum += e;
-        }
-        score[j] = e;
-    }
-    sum = work_group_reduce_add(sum);
-    const float inv = 1.0f / sum;
-    barrier(CLK_LOCAL_MEM_FENCE);
-    const size_t at = (size_t)(start + i) * hidden + col;
-    if (head_dim <= BLOCK) {
-        const int groups = BLOCK / head_dim;
-        const int d = lid % head_dim, g = lid / head_dim;
-        if (g < groups) {
-            float c = 0.0f;
-            for (int j = g; j < len; j += groups) {
-                if (live && m[j] == 0) continue;
-                c += score[j] * inv * base[(size_t)j * stride + 2 * hidden + d];
-            }
-            part[g * head_dim + d] = c;
-        }
-        barrier(CLK_LOCAL_MEM_FENCE);
-        if (lid < head_dim) {
-            float c = 0.0f;
-            for (int gg = 0; gg < groups; gg++) c += part[gg * head_dim + lid];
-            ctx[at + lid] = c;
-        }
-    } else {
-        for (int d = lid; d < head_dim; d += BLOCK) {
-            float c = 0.0f;
-            for (int j = 0; j < len; j++) {
-                if (live && m[j] == 0) continue;
-                c += score[j] * inv * base[(size_t)j * stride + 2 * hidden + d];
-            }
-            ctx[at + d] = c;
-        }
-    }
-}
+
+DEBERTA_GENERAL(deberta_attention, float, DEBERTA_LOAD_F32, DEBERTA_STORE_F32)
+DEBERTA_GENERAL(deberta_attention_half, half, DEBERTA_LOAD_F16, DEBERTA_STORE_F16)
 
 /* The same attention tiled, for head widths 32, 64 and 128: a work-item
  * per query, QD queries of a row and head a group, the query (scaled) and
@@ -1409,10 +1423,10 @@ __kernel __attribute__((reqd_work_group_size(BLOCK, 1, 1))) void deberta_attenti
  * query (the query rows scaled, so all three terms are), each read at
  * its bucket less the block's first. Rows padded by a float4 keep the
  * work-items' reads of different rows off one bank. */
-#define DEBERTA_FLASH(NAME, HD, QD, KD)                                                                            \
+#define DEBERTA_FLASH(NAME, HD, QD, KD, T, LOAD4, STORE4)                                                          \
     __kernel __attribute__((reqd_work_group_size(QD, 1, 1))) void NAME(                                           \
-        __global const float *qkv, __global const int *mask, __global const int *rows, int hidden, float scale,    \
-        __global float *ctx, __global const float *pos, __global const int *buckets, int span) {                   \
+        __global const T *qkv, __global const int *mask, __global const int *rows, int hidden, float scale,        \
+        __global T *ctx, __global const float *pos, __global const int *buckets, int span) {                       \
         __local float4 ks[KD][HD / 4];                                                                             \
         __local float4 vs[KD][HD / 4];                                                                             \
         __local float4 pk[QD + KD - 1][HD / 4 + 1];                                                                \
@@ -1427,9 +1441,9 @@ __kernel __attribute__((reqd_work_group_size(BLOCK, 1, 1))) void deberta_attenti
         const bool mine = i < len;                                                                                 \
         const bool alive = mine && mask[start + i] != 0;                                                           \
         float4 q[HD / 4], acc[HD / 4];                                                                             \
-        __global const float *qrow = qkv + (size_t)(start + (mine ? i : 0)) * stride + col;                        \
+        __global const T *qrow = qkv + (size_t)(start + (mine ? i : 0)) * stride + col;                            \
         __attribute__((opencl_unroll_hint)) for (int d = 0; d < HD / 4; d++) {                                     \
-            q[d] = vload4(d, qrow) * scale;                                                                        \
+            q[d] = LOAD4(d, qrow) * scale;                                                                         \
             acc[d] = (float4)(0.0f);                                                                               \
         }                                                                                                          \
         float m = -INFINITY, l = 0.0f;                                                                             \
@@ -1441,9 +1455,9 @@ __kernel __attribute__((reqd_work_group_size(BLOCK, 1, 1))) void deberta_attenti
             const int nb = min(QD + KD - 1, buckets[clamp(dlo + QD + KD - 2, -span, span) + span] - blo + 1);      \
             for (int e = lid; e < n * (HD / 4); e += QD) {                                                         \
                 const int j = e / (HD / 4), d = e % (HD / 4);                                                      \
-                __global const float *kv = qkv + (size_t)(start + j0 + j) * stride + col;                          \
-                ks[j][d] = vload4(d, kv + hidden);                                                                 \
-                vs[j][d] = vload4(d, kv + 2 * hidden);                                                             \
+                __global const T *kv = qkv + (size_t)(start + j0 + j) * stride + col;                              \
+                ks[j][d] = LOAD4(d, kv + hidden);                                                                  \
+                vs[j][d] = LOAD4(d, kv + 2 * hidden);                                                              \
             }                                                                                                      \
             for (int e = lid; e < nb * (HD / 4); e += QD) {                                                        \
                 const int b = e / (HD / 4), d = e % (HD / 4);                                                      \
@@ -1483,13 +1497,16 @@ __kernel __attribute__((reqd_work_group_size(BLOCK, 1, 1))) void deberta_attenti
         }                                                                                                          \
         if (!mine) return;                                                                                         \
         const float inv = 1.0f / l;                                                                                \
-        __global float *out = ctx + (size_t)(start + i) * hidden + col;                                            \
-        __attribute__((opencl_unroll_hint)) for (int d = 0; d < HD / 4; d++) vstore4(acc[d] * inv, d, out);        \
+        __global T *out = ctx + (size_t)(start + i) * hidden + col;                                                \
+        __attribute__((opencl_unroll_hint)) for (int d = 0; d < HD / 4; d++) STORE4(acc[d] * inv, d, out);         \
     }
 
-DEBERTA_FLASH(deberta_attention_32, 32, 128, 32)
-DEBERTA_FLASH(deberta_attention_64, 64, 64, 32)
-DEBERTA_FLASH(deberta_attention_128, 128, 32, 16)
+DEBERTA_FLASH(deberta_attention_32, 32, 128, 32, float, vload4, vstore4)
+DEBERTA_FLASH(deberta_attention_64, 64, 64, 32, float, vload4, vstore4)
+DEBERTA_FLASH(deberta_attention_128, 128, 32, 16, float, vload4, vstore4)
+DEBERTA_FLASH(deberta_attention_32_half, 32, 128, 32, half, vload_half4, vstore_half4)
+DEBERTA_FLASH(deberta_attention_64_half, 64, 64, 32, half, vload_half4, vstore_half4)
+DEBERTA_FLASH(deberta_attention_128_half, 128, 32, 16, half, vload_half4, vstore_half4)
 
 /* ---- Pooling ----------------------------------------------------------------
  *

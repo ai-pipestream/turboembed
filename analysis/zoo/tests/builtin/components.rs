@@ -22,9 +22,10 @@ fn the_neural_checkpoints_are_found_by_language_and_component() {
     assert_eq!(ids("en", Component::SparseEncoder), ["opensearch-neural-sparse-encoding-v1"]);
     assert_eq!(ids("en", Component::LateInteractionEncoder), ["colbert-ir-colbertv2.0"]);
     assert_eq!(ids("en", Component::Reranker), ["cross-encoder-ms-marco-minilm-l6-v2"]);
+    // The permissive static model first: a lookup prefers the class with nothing to accept.
     assert_eq!(
         ids("en", Component::DenseEncoder),
-        ["baai-bge-small-en-v1.5", "baai-bge-base-en-v1.5", "baai-bge-large-en-v1.5"]
+        ["minishlab-potion-base-8m", "baai-bge-small-en-v1.5", "baai-bge-base-en-v1.5", "baai-bge-large-en-v1.5"]
     );
     assert_eq!(ids("en", Component::AspectSentiment), ["turbo-en-masc-3.0.0-aspect-sentiment-1"]);
     // The retrained head first, so the language lookup picks it; the
@@ -38,6 +39,9 @@ fn the_neural_checkpoints_are_found_by_language_and_component() {
     for language in ["es", "ca", "fi", "it"] {
         assert!(ids(language, Component::DependencyParser).is_empty());
     }
+    // The English syntax models trained on UD English EWT (#4457, #4461).
+    assert_eq!(ids("en", Component::DependencyParser), ["turbo-en-ewt-deps-modernbert-base-lora16-1"]);
+    assert_eq!(ids("en", Component::Lemmatizer), ["turbo-en-ewt-syntax-modernbert-base-1"]);
     assert_eq!(
         ids("en", Component::DocumentCategorizer),
         [
@@ -83,7 +87,15 @@ fn every_listed_model_names_a_component_except_the_tokenizers() {
 fn the_retrieval_encoders_and_the_aspect_heads_keep_their_classes() {
     let index = Index::builtin();
     // MS MARCO keeps the retrieval encoders, dense ones included, and the legacy MiniLM aspect head local-only.
-    assert!(index.find_within("en", Component::DenseEncoder, LicenceClass::Permissive).is_empty());
+    // The one permissive dense encoder is the manual's static model (#4459).
+    assert_eq!(
+        index
+            .find_within("en", Component::DenseEncoder, LicenceClass::Permissive)
+            .iter()
+            .map(|a| a.id.as_str())
+            .collect::<Vec<_>>(),
+        ["minishlab-potion-base-8m"]
+    );
     assert!(index.find_within("en", Component::SparseEncoder, LicenceClass::Permissive).is_empty());
     assert!(index.find_within("en", Component::LateInteractionEncoder, LicenceClass::Permissive).is_empty());
     assert!(index.find_within("en", Component::Reranker, LicenceClass::Permissive).is_empty());

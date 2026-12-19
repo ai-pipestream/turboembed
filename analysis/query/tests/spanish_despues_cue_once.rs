@@ -62,19 +62,21 @@ fn check(want: &[(&str, &[Want<'_>])]) {
 #[test]
 fn the_point_after_a_mention_ending_in_despues_is_read_on_its_own() {
     use QueryComparisonOp::{Gte, Range};
-    const HOY: Want<'static> = ("hoy", "hoy", Range, Some("2026-07-14T00:00"), Some("2026-07-15T00:00"));
     const LAS_5: Want<'static> = ("5", "5", Range, Some("1970-01-01T05:00"), Some("1970-01-01T06:00"));
-    const HACE_2: Want<'static> =
-        ("hace 2 días", "hace 2 días", Range, Some("2026-07-12T00:00"), Some("2026-07-13T00:00"));
+    // A length of hours after a day is one moved point: the despues is part
+    // of it, not the cue of a second mention.
+    let moved = |surface| (surface, surface, Range, Some("2026-07-14T03:00"), Some("2026-07-14T04:00"));
+    // Days after a clock name no day to move from, so `más de 3 días
+    // después` counts from today and the hour is read on its own.
     let more_than_3_days = |surface, value| (surface, value, Gte, Some("2026-07-18T00:00"), None);
-    let three_hours = |surface| (surface, surface, Range, Some("2026-07-14T03:00"), Some("2026-07-14T04:00"));
+    let hace_2 = "más de 3 días después de hace 2 días";
     check(&[
-        ("3 horas después de hoy", &[three_hours("3 horas después"), HOY]),
-        ("3 horas despues de hoy", &[three_hours("3 horas despues"), HOY]),
-        ("3 horas después\nde hoy", &[three_hours("3 horas después"), HOY]),
+        ("3 horas después de hoy", &[moved("3 horas después de hoy")]),
+        ("3 horas despues de hoy", &[moved("3 horas despues de hoy")]),
+        ("3 horas después\nde hoy", &[moved("3 horas después\nde hoy")]),
         ("más de 3 días después de las 5", &[more_than_3_days("más de 3 días después", "3 días"), LAS_5]),
         ("mas de 3 dias despues de las 5", &[more_than_3_days("mas de 3 dias despues", "3 dias"), LAS_5]),
-        ("más de 3 días después de hace 2 días", &[more_than_3_days("más de 3 días después", "3 días"), HACE_2]),
+        (hace_2, &[(hace_2, hace_2, Gte, Some("2026-07-16T00:00"), None)]),
     ]);
 }
 

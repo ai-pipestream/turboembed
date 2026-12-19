@@ -12,10 +12,36 @@ pub mod it;
 pub mod pt;
 
 mod unit_pack;
+mod whole_count;
+
+pub use unit_pack::{negation_word, scale_power};
 
 use std::sync::OnceLock;
 
-use crate::engine::{Entry, Lexicon, Rule};
+use crate::engine::{Entry, Grammar, Lexicon, Rule};
+
+/// Whether these lowercased words name a day in a time lexicon.
+/// A relative word needs a day after it: `volgende maandag` names a
+/// day, while `volgende maand` names a month.
+pub fn names_day(first: &str, next: &str) -> bool {
+    use en::time as english;
+    use es::time as spanish;
+    use nl::time as dutch;
+
+    let languages = [
+        (en::ENGLISH_TIMES.lexicon(), [english::DAYWORD, english::WEEKDAY, english::HOLIDAY], english::RELW),
+        (es::SPANISH_TIMES.lexicon(), [spanish::DAYWORD, spanish::WEEKDAY, spanish::HOLIDAY], spanish::RELW),
+        (nl::DUTCH_TIMES.lexicon(), [dutch::DAYWORD, dutch::WEEKDAY, dutch::HOLIDAY], dutch::RELW),
+    ];
+    languages.iter().any(|(words, days, relative)| {
+        words.lookup(first).iter().any(|entry| {
+            days.contains(&entry.dim)
+                || entry.dim == *relative
+                    && (matches!(next, "day" | "día" | "dia" | "dag")
+                        || words.lookup(next).iter().any(|e| days.contains(&e.dim)))
+        })
+    })
+}
 
 /// The lexicon kept in `cell`: made, the first time only, of a number
 /// grammar's `base` entries and the entries `more` gives.
@@ -53,10 +79,114 @@ pub(crate) fn rebuild_rules(
     })
 }
 
+/// A half can begin a separate count after a duration. In `un año y
+/// medio millón` the year and the half million are independent. Check
+/// the original text since a time window can end just before the scale.
+pub fn half_starts_count(word: &str, rest: &str) -> bool {
+    use crate::engine::{Grammar, fold};
+    let half = word.eq_ignore_ascii_case("half");
+    if !half && !word.eq_ignore_ascii_case("medio") && !word.eq_ignore_ascii_case("media") {
+        return false;
+    }
+    let next =
+        rest.trim_start_matches(|c: char| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32));
+    let next = next.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
+    let next: String = next.chars().flat_map(char::to_lowercase).map(fold).collect();
+    if half {
+        matches!(next.as_str(), "a" | "an")
+            || en::ENGLISH.lexicon().lookup(&next).iter().any(|e| matches!(e.dim, en::SCALE | en::DOZEN))
+            || nl::DUTCH.lexicon().lookup(&next).iter().any(|e| matches!(e.dim, nl::SCALE | nl::DOZEN))
+    } else {
+        // In `medio ambiente`, `medio` is a noun.
+        (word.eq_ignore_ascii_case("medio") && next == "ambiente")
+            || es::SPANISH.lexicon().lookup(&next).iter().any(|e| matches!(e.dim, es::SCALE | es::DOZEN))
+    }
+}
+
+/// Whether the word after a half is the half's own unit, by the unit
+/// words of the joining word's language: `liter` after `and a half`,
+/// `litro` after `y medio`, `liter` after `en een half`. The half is an
+/// amount, so an English unit word stands after it though it is also a
+/// common word (`cup`, `yard`). Other words with another sense are no
+/// units: the `in` of `3 meters and a half in length` and of `3 km y
+/// medio in length` is no inch, the `all` of `and a half all told` no
+/// currency code, the `of` after an English half not the Spanish `ºF`,
+/// and the `o` of `3 km y medio o más` no degree sign. A Spanish half
+/// before a noun it heads is that noun's too, though the noun is no unit:
+/// `5 euros y medio ambiente`, `80 euros y media pensión`.
+pub fn half_opens_unit(link: &str, next: &str) -> bool {
+    use crate::engine::{Grammar, fold};
+    let next: String = next.chars().flat_map(char::to_lowercase).map(fold).collect();
+    let packed = |units: &dyn Grammar| {
+        !unit_pack::needs_degree_sign(&next)
+            && units.lexicon().lookup(&next).iter().any(|e| e.dim.0 >= unit_pack::NUMBER_DIMS)
+    };
+    if link.eq_ignore_ascii_case("and") {
+        use en::unit::{AMBIG, CODE, CURW, DEG, NATION_ONLY, TIMEW, UWORD};
+        let plain = |e: &Entry| {
+            [UWORD, TIMEW, DEG].contains(&e.dim)
+                || [CURW, CODE].contains(&e.dim) && e.flags & (AMBIG | NATION_ONLY) == 0
+        };
+        en::unit::ENGLISH_UNITS.lexicon().lookup(&next).iter().any(plain)
+    } else if link.eq_ignore_ascii_case("y") {
+        // The Spanish pack lists the inch sign `in`. After a half it is
+        // the English word of a mixed query: `3 km y medio in 3 days`.
+        (next != "in" && packed(&es::unit::SPANISH_UNITS)) || es::unit::half_heads_noun(&next)
+    } else {
+        link.eq_ignore_ascii_case("en") && packed(&nl::DUTCH_UNITS)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::engine::Dim;
+
+    #[test]
+    fn the_word_after_a_half_is_a_unit_in_the_joining_words_language() {
+        for (link, next, want) in [
+            ("and", "liter", true),
+            ("AND", "Liters", true),
+            ("and", "hour", true),
+            ("and", "dollars", true),
+            ("and", "degrees", true),
+            ("and", "in", false),
+            ("and", "of", false),
+            ("and", "cups", true),
+            ("and", "pound", true),
+            ("and", "all", false),
+            ("and", "won", false),
+            ("and", "bn", false),
+            ("and", "litro", false),
+            ("and", "two", false),
+            ("y", "litro", true),
+            ("Y", "LIBRA", true),
+            ("y", "año", true),
+            ("y", "hora", true),
+            ("y", "o", false),
+            ("y", "in", false),
+            ("Y", "IN", false),
+            ("y", "pie", true),
+            ("y", "of", false),
+            ("y", "liter", false),
+            ("y", "dos", false),
+            ("y", "ambiente", true),
+            ("Y", "PENSIÓN", true),
+            ("y", "ambientes", false),
+            ("and", "ambiente", false),
+            ("en", "ambiente", false),
+            ("en", "liter", true),
+            ("en", "ons", true),
+            ("en", "uur", true),
+            ("en", "in", false),
+            ("en", "litro", false),
+            ("en", "twee", false),
+            ("or", "liter", false),
+            ("o", "litro", false),
+        ] {
+            assert_eq!(half_opens_unit(link, next), want, "{link} {next}");
+        }
+    }
 
     #[test]
     fn concat_lexicon_holds_both_parts_and_is_made_once() {
