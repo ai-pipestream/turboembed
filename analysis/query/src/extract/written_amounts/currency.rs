@@ -40,7 +40,10 @@ fn prefix_amount(src: &str, start: usize, end: usize) -> bool {
 fn plain_amount(src: &str, start: usize, end: usize) -> bool {
     let token = src.get(start..end).unwrap_or_default();
     let year = token.len() == 4 && is_whole(token) && token.parse::<u16>().is_ok_and(|n| (1000..3000).contains(&n));
-    is_amount(src, start, end) && !year && !src.get(..start).unwrap_or_default().ends_with(['/', ':', '-'])
+    let hhmm = token.len() == 4
+        && token.starts_with('0')
+        && token.parse::<u16>().is_ok_and(|n| n / 100 <= 23 && n % 100 <= 59);
+    is_amount(src, start, end) && !year && !hhmm && !src.get(..start).unwrap_or_default().ends_with(['/', ':', '-'])
 }
 
 /// Whether a price sign stands immediately before `start` or
@@ -53,4 +56,56 @@ pub(crate) fn is_currency_adjacent(src: &str, start: usize, end: usize) -> bool 
         || (after.next().is_some_and(is_price_sign)
             && !after.next().is_some_and(|c| c.is_ascii_digit())
             && plain_amount(src, start, end))
+}
+
+/// Whether the amount immediately before `start` has a price sign on either side.
+pub(crate) fn follows_priced_amount(src: &str, start: usize) -> bool {
+    let mut at = start;
+    while let Some(c) = src.get(..at).unwrap_or_default().chars().next_back().filter(|c| c.is_whitespace()) {
+        at -= c.len_utf8();
+    }
+    let suffix_sign = src.get(..at).and_then(|s| s.chars().next_back()).filter(|&c| is_price_sign(c));
+    if let Some(sign) = suffix_sign {
+        at -= sign.len_utf8();
+    }
+    let end = at;
+    while src.as_bytes().get(at.wrapping_sub(1)).is_some_and(u8::is_ascii_digit) {
+        at -= 1;
+    }
+    if at == end {
+        return false;
+    }
+    let prefix =
+        src.get(..at).and_then(|s| s.chars().next_back()).is_some_and(is_price_sign) && prefix_amount(src, at, end);
+    let suffix = suffix_sign.is_some() && plain_amount(src, at, end);
+    if !(prefix || suffix) {
+        return false;
+    }
+    let bytes = src.as_bytes();
+    let mut after = start;
+    for field in 0..2 {
+        while bytes.get(after).is_some_and(u8::is_ascii_digit) {
+            after += 1;
+        }
+        if field == 0 {
+            if bytes.get(after) != Some(&b'/') {
+                return false;
+            }
+            after += 1;
+        }
+    }
+    while bytes.get(after).is_some_and(u8::is_ascii_digit) {
+        after += 1;
+    }
+    if bytes.get(after) == Some(&b'/') {
+        return false;
+    }
+    let word = src
+        .get(after..)
+        .unwrap_or_default()
+        .trim_start()
+        .split(|c: char| !c.is_alphabetic())
+        .next()
+        .unwrap_or_default();
+    !crate::extract::is_unit(&word.to_lowercase())
 }

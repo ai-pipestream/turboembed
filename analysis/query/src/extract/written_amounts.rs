@@ -25,7 +25,7 @@ use crate::model::QueryFilter;
 use crate::one_pass_filters::source_word_spans;
 
 mod currency;
-pub(crate) use currency::is_currency_adjacent;
+pub(crate) use currency::{follows_priced_amount, is_currency_adjacent};
 
 /// An amount before a unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

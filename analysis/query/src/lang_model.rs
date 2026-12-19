@@ -350,7 +350,9 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
         return true;
     }
     let has_digit = tok.bytes().any(|b| b.is_ascii_digit());
-    if (has_digit && !crate::extract::is_currency_adjacent(text, s, e))
+    if (has_digit
+        && !crate::extract::is_currency_adjacent(text, s, e)
+        && !crate::extract::follows_priced_amount(text, s))
         || tok.chars().all(|c| {
             matches!(c, ':' | '/' | '-' | '.' | ',' | '<' | '>' | '=' | '\u{2264}' | '\u{2265}' | '\u{2a7d}' | '\u{2a7e}')
         })

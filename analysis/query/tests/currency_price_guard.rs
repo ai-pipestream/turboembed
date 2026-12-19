@@ -437,3 +437,46 @@ fn four_digit_amounts_outside_year_range_are_prices() {
         assert_eq!((got, free), (want, String::new()), "{query:?}");
     }
 }
+
+#[test]
+fn a_fraction_after_a_price_does_not_become_a_date() {
+    for lang in ["en", "es", "nl"] {
+        let a = analyzer(lang);
+        for &(sign, _) in turbo_numeric::money::DEFAULT_SYMBOLS.iter() {
+            for (query, surface) in
+                [(format!("{sign}5 1/2"), format!("{sign}5")), (format!("5{sign} 1/2"), format!("5{sign}"))]
+            {
+                let (got, free) = kinds(&a, &query);
+                assert_eq!(got, vec![Kind::Money(surface, 5.0)], "{lang} {query:?}");
+                assert_eq!(free, "1 2", "{lang} {query:?}");
+            }
+        }
+        for (query, free) in [("€5 1/3", "1 3"), ("5$ 1/4", "1 4"), ("€5 1/2 was cheap", "1 2 cheap")] {
+            let (got, left) = kinds(&a, query);
+            assert_eq!(got.len(), 1, "{lang} {query:?}: {got:?}");
+            assert!(matches!(got[0], Kind::Money(_, _)), "{lang} {query:?}: {got:?}");
+            let expected = if query.ends_with("was cheap") && lang == "es" { "1 2 was cheap" } else { free };
+            assert_eq!(left, expected, "{lang} {query:?}");
+        }
+    }
+}
+
+#[test]
+fn suffix_currency_signs_keep_leading_zero_hhmm_clocks() {
+    for lang in ["en", "es"] {
+        let a = analyzer(lang);
+        for &(sign, _) in turbo_numeric::money::DEFAULT_SYMBOLS.iter() {
+            for (digits, seconds) in [("0000", 0), ("0600", 21_600), ("0730", 27_000), ("0959", 35_940)] {
+                let query = format!("{digits}{sign}");
+                let (got, free) = kinds(&a, &query);
+                let want = vec![Kind::Temporal(
+                    digits.to_string(),
+                    QueryComparisonOp::Range,
+                    Some(seconds),
+                    Some(seconds + 60),
+                )];
+                assert_eq!((got, free), (want, String::new()), "{lang} {query:?}");
+            }
+        }
+    }
+}
