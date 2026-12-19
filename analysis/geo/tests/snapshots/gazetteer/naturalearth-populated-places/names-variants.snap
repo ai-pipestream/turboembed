@@ -78,188 +78,170 @@
 878	Pinang
 878	Penang
 880	Burao
-882	Formerly Teniente Rodolfo Marsh Station
-882	Chile
-883	Base General Bernardo O'Higgins Riquelme
-883	Chile
-884	Chile
-885	Chile
-886	UK
-887	USA
-888	Formerly Teniente Jubany Station
-888	Argentina
-889	New Zealand
-890	Russia
-891	Russia
-892	Vostok
-892	Russia
-893	France
-894	USA
-895	Sweden
-896	General Belgrano II Station
-896	Argentina
-898	Japan
-899	Chiai
-911	Termez
-916	Sanhurfa
-918	Puerto Cabezas
-922	Johor Baharu
-922	Johore Bharu
-923	Klang
-925	Novgorod
-925	Nizhniy Novgorod
-926	Matochkin Shar
-930	Ceboksary
-942	Kavache
-946	Ust Olensk
-952	Ch'ongjin
-954	Darhan
-956	Torino
-957	Gyegu
-959	Liuan
-964	Nuremberg
-967	Datong, Shanxi
-968	Tianmen
-969	Yiyang, Hunan
-975	Fushun, Liaoning
-977	Changzhou, Jiangsu
-978	Zhenjiang, Jiangsu
-981	Yichun, Heilongjiang
-987	Nice-Cannes
-989	Frederikshab
-990	Sondrestromfjord
-991	Jakobshavn
-992	Bat'umi
-994	Kostanay
-1004	Fort Myers
-1006	Columbus, Ohio
-1009	Sa'Dah
-1013	Sayhut
-1026	Bamyan
-1028	Homyel'
-1046	Palma De Mallorca
-1054	Pietermaritzburg (Ulundi)
-1056	Merca
-1062	Izevsk
-1076	Melaka
-1086	Al Ghurdaqah
-1087	Koln
-1087	Kaln
-1088	Suining, Sichuan
-1094	Belgaum
-1101	Sokhumi
-1105	Ural'sk
-1111	Sao Cabriel da Cachoeira
-1116	Vila Bela da Santissima Trindade
-1116	Mato Grosso
-1126	Inoucdjouac,Port Harrison
-1130	Baixada Santista
-1140	Formerly Proven
-1140	Proven
-1141	T'ainan
-1144	Nanyang, Henan
-1145	Suzhou, Jiangsu
-1146	Solapur
-1147	Jalandhar
-1150	Saint Paul
-1156	Jacksonville, Florida
-1158	Lvov
-1158	L'viv
-1159	Dnipropetrovsk
-1159	Dnipropetrovs'k
-1160	Buxoro
-1161	Andijon
-1161	Andizhan
-1166	Maradi
-1175	Mount Hagen
-1183	Taejon
-1183	Daejon
-1184	Pusan
-1192	Oaxaca de Juarez
-1203	Puerto Limon
-1210	Shijianzhuang
-1211	Linyi, Shandong
-1219	Bezwada
-1219	Bezawada
-1220	Trivandrum
-1221	Mangalore
-1223	Marseille-Aix-en-Provence
-1225	Los Angeles-Long Beach-Santa Ana
-1228	Misratah
-1229	An Najaf
-1231	Qyzlorda
-1231	Kyzylorda
-1232	Ust'-Kamenogorsk
-1233	Bandar-E Abbas
-1234	Dzhambul
-1237	Grande S
-1237	Grande S o Luss
-1242	Dawson
-1245	San Carlos de Bariloche
-1247	Mazar-e Sharif
-1248	Malange
-1249	Namibe
-1257	Gaza
-1258	Makung
-1259	Bhubaneshwar
-1265	Sevastapol
-1268	Cuzco
-1272	Fes
-1272	F-s
-1272	F
-1275	Kuybyskev
-1276	Muqdisho
-1281	Perm'
-1287	Kota Makassar
-1287	Ujung Pandang
-1289	Ndjamena
-1289	N'Djamnna
-1289	N'Djam-na
-1292	Lumumbashi
-1293	Visakhapatnam
-1296	Bayrut
-1297	Astana
-1298	Benares
-1298	Banaras
-1306	Saint John's
-1307	Beograd
-1311	Phnum Penh
-1312	Wahran
-1315	Nukualofa
-1320	Tampa-St. Petersburg
-1321	H
-1321	Hh Noi
-1322	Sana'a'
-1324	Mecca
-1325	Sankt Peterburg
-1325	Saint Petersburg
-1328	Dongguan, Guangdong
-1328	Guangzhou, Guangdong
-1329	Dongguan, Guangdong
-1332	Al Kuwayt
-1332	Kuwait
-1332	Al Kuwayt (Kuwait City)
-1334	Jinan, Shandong
-1337	Tel Aviv-Yafo
-1337	Tel Aviv-Jaffa
-1338	Madras
-1339	Ahmadabad
-1343	Rangoon
-1344	Denver-Aurora
-1349	rumqi
-1349	Wulumqi
-1349	Cramqi (Wulumqi)
-1350	Osaka-Kobe
-1351	Athinai
-1351	Athenai
-1351	Athnnai
-1352	Wien
-1353	New York-Newark
-1354	Moskva
-1355	Ciudad de M
-1355	Ciudad de Mdxico
-1357	Bombay
-1359	Western Auckland
+884	Formerly Teniente Jubany Station
+889	General Belgrano II Station
+890	Base General Bernardo O'Higgins Riquelme
+893	Chiai
+905	Termez
+910	Sanhurfa
+912	Puerto Cabezas
+916	Johor Baharu
+916	Johore Bharu
+917	Klang
+919	Novgorod
+919	Nizhniy Novgorod
+920	Matochkin Shar
+924	Ceboksary
+936	Kavache
+940	Ust Olensk
+946	Ch'ongjin
+948	Darhan
+950	Torino
+951	Gyegu
+953	Liuan
+958	Nuremberg
+961	Datong, Shanxi
+962	Tianmen
+963	Yiyang, Hunan
+969	Fushun, Liaoning
+971	Changzhou, Jiangsu
+972	Zhenjiang, Jiangsu
+975	Yichun, Heilongjiang
+981	Nice-Cannes
+983	Frederikshab
+984	Sondrestromfjord
+985	Jakobshavn
+986	Bat'umi
+988	Kostanay
+998	Fort Myers
+1000	Columbus, Ohio
+1003	Sa'Dah
+1007	Sayhut
+1020	Bamyan
+1022	Homyel'
+1040	Palma De Mallorca
+1048	Pietermaritzburg (Ulundi)
+1050	Merca
+1056	Izevsk
+1070	Melaka
+1080	Al Ghurdaqah
+1081	Koln
+1081	Kaln
+1082	Suining, Sichuan
+1088	Belgaum
+1095	Sokhumi
+1099	Ural'sk
+1105	Sao Cabriel da Cachoeira
+1110	Vila Bela da Santissima Trindade
+1110	Mato Grosso
+1120	Inoucdjouac,Port Harrison
+1124	Baixada Santista
+1134	Formerly Proven
+1134	Proven
+1135	T'ainan
+1138	Nanyang, Henan
+1139	Suzhou, Jiangsu
+1140	Solapur
+1141	Jalandhar
+1144	Saint Paul
+1150	Jacksonville, Florida
+1152	Lvov
+1152	L'viv
+1153	Dnipropetrovsk
+1153	Dnipropetrovs'k
+1154	Buxoro
+1155	Andijon
+1155	Andizhan
+1160	Maradi
+1169	Mount Hagen
+1177	Taejon
+1177	Daejon
+1178	Pusan
+1186	Oaxaca de Juarez
+1197	Puerto Limon
+1204	Shijianzhuang
+1205	Linyi, Shandong
+1213	Bezwada
+1213	Bezawada
+1214	Trivandrum
+1215	Mangalore
+1217	Marseille-Aix-en-Provence
+1219	Los Angeles-Long Beach-Santa Ana
+1222	Misratah
+1223	An Najaf
+1225	Qyzlorda
+1225	Kyzylorda
+1226	Ust'-Kamenogorsk
+1227	Bandar-E Abbas
+1228	Dzhambul
+1231	Grande S
+1231	Grande S o Luss
+1236	Dawson
+1239	San Carlos de Bariloche
+1241	Mazar-e Sharif
+1242	Malange
+1243	Namibe
+1251	Gaza
+1252	Makung
+1253	Bhubaneshwar
+1259	Sevastapol
+1262	Cuzco
+1266	Fes
+1266	F-s
+1266	F
+1269	Kuybyskev
+1270	Muqdisho
+1275	Perm'
+1281	Kota Makassar
+1281	Ujung Pandang
+1283	Ndjamena
+1283	N'Djamnna
+1283	N'Djam-na
+1286	Lumumbashi
+1287	Visakhapatnam
+1290	Bayrut
+1291	Astana
+1292	Benares
+1292	Banaras
+1300	Saint John's
+1301	Beograd
+1305	Phnum Penh
+1306	Wahran
+1309	Nukualofa
+1314	Tampa-St. Petersburg
+1315	H
+1315	Hh Noi
+1316	Sana'a'
+1318	Mecca
+1319	Sankt Peterburg
+1319	Saint Petersburg
+1322	Dongguan, Guangdong
+1322	Guangzhou, Guangdong
+1323	Dongguan, Guangdong
+1326	Al Kuwayt
+1326	Kuwait
+1326	Al Kuwayt (Kuwait City)
+1328	Jinan, Shandong
+1331	Tel Aviv-Yafo
+1331	Tel Aviv-Jaffa
+1332	Madras
+1333	Ahmadabad
+1337	Rangoon
+1338	Denver-Aurora
+1343	rumqi
+1343	Wulumqi
+1343	Cramqi (Wulumqi)
+1344	Osaka-Kobe
+1345	Athinai
+1345	Athenai
+1345	Athnnai
+1346	Wien
+1347	New York-Newark
+1348	Moskva
+1349	Ciudad de M
+1349	Ciudad de Mdxico
+1351	Bombay
+1353	Western Auckland
 # turbo:gazetteer-attributes
 0	geonames	3443013	naturalearth	
 0	whosonfirst	421199749	naturalearth	
@@ -2815,1422 +2797,1408 @@
 881	geonames	3042030	naturalearth	
 881	whosonfirst	101828603	naturalearth	
 881	wikidata	Q1844	naturalearth	
-882	geonames	6620750	naturalearth	
-882	whosonfirst	1141908405	naturalearth	
-882	wikidata	Q1928160	naturalearth	
-883	whosonfirst	1141908467	naturalearth	
-883	wikidata	Q2318477	naturalearth	
-884	geonames	6620743	naturalearth	
-884	whosonfirst	1141908393	naturalearth	
-884	wikidata	Q715071	naturalearth	
-885	whosonfirst	1141908413	naturalearth	
-885	wikidata	Q2714138	naturalearth	
-886	whosonfirst	1141908401	naturalearth	
-886	wikidata	Q1635867	naturalearth	
-887	whosonfirst	890435329	naturalearth	
-887	wikidata	Q1333903	naturalearth	
-888	geonames	6620760	naturalearth	
-888	whosonfirst	1141908407	naturalearth	
-888	wikidata	Q1710747	naturalearth	
-889	geonames	6620787	naturalearth	
-889	whosonfirst	1141908419	naturalearth	
-889	wikidata	Q1136714	naturalearth	
-890	whosonfirst	1141908429	naturalearth	
-890	wikidata	Q646492	naturalearth	
-891	whosonfirst	1141908449	naturalearth	
-892	geonames	6620791	naturalearth	
-892	whosonfirst	1141908425	naturalearth	
-892	wikidata	Q211014	naturalearth	
-893	whosonfirst	1141908437	naturalearth	
-893	wikidata	Q403127	naturalearth	
-894	geonames	6299995	naturalearth	
-894	whosonfirst	1141908441	naturalearth	
-894	wikidata	Q243307	naturalearth	
-895	geonames	6620789	naturalearth	
-895	whosonfirst	1141908447	naturalearth	
-895	wikidata	Q3445731	naturalearth	
-896	geonames	6620739	naturalearth	
-896	whosonfirst	1141908459	naturalearth	
-896	wikidata	Q2357907	naturalearth	
-897	geonames	3422228	naturalearth	
-897	whosonfirst	1141908477	naturalearth	
-897	wikidata	Q669016	naturalearth	
-898	geonames	6620788	naturalearth	
-898	whosonfirst	1141908483	naturalearth	
-898	wikidata	Q1550784	naturalearth	
-899	geonames	1678836	naturalearth	
-899	whosonfirst	102026757	naturalearth	
-899	wikidata	Q249995	naturalearth	
-900	geonames	5642934	naturalearth	
-900	whosonfirst	1141908491	naturalearth	
-900	wikidata	Q467664	naturalearth	
-901	geonames	5423573	naturalearth	
-901	whosonfirst	85929587	naturalearth	
-901	wikidata	Q989903	naturalearth	
-902	geonames	5780026	naturalearth	
-902	whosonfirst	101727863	naturalearth	
-902	wikidata	Q23443	naturalearth	
-903	geonames	5768233	naturalearth	
-903	whosonfirst	101721605	naturalearth	
-903	wikidata	Q213325	naturalearth	
-904	geonames	4692355	naturalearth	
-904	whosonfirst	101725157	naturalearth	
-904	wikidata	Q959375	naturalearth	
-905	geonames	3572374	naturalearth	
-905	whosonfirst	1141909331	naturalearth	
-905	wikidata	Q867573	naturalearth	
-906	geonames	3648522	naturalearth	
-906	whosonfirst	890440177	naturalearth	
-906	wikidata	Q4709	naturalearth	
-907	geonames	4418478	naturalearth	
-907	whosonfirst	85969861	naturalearth	
-907	wikidata	Q490720	naturalearth	
-908	geonames	5105496	naturalearth	
-908	whosonfirst	85975811	naturalearth	
-908	wikidata	Q25330	naturalearth	
-909	geonames	5871146	naturalearth	
-909	whosonfirst	85915577	naturalearth	
-909	wikidata	Q79849	naturalearth	
-910	geonames	5873776	naturalearth	
-910	whosonfirst	85915769	naturalearth	
-910	wikidata	Q79919	naturalearth	
-911	geonames	1215957	naturalearth	
-911	whosonfirst	890415469	naturalearth	
-911	wikidata	Q491879	naturalearth	
-912	geonames	1566319	naturalearth	
-912	whosonfirst	421176029	naturalearth	
-912	wikidata	Q26581	naturalearth	
-913	geonames	3601782	naturalearth	
-913	whosonfirst	421169093	naturalearth	
-913	wikidata	Q274584	naturalearth	
-914	geonames	3728474	naturalearth	
-914	whosonfirst	421169155	naturalearth	
-914	wikidata	Q216835	naturalearth	
-915	geonames	1246294	naturalearth	
-915	whosonfirst	421173205	naturalearth	
-915	wikidata	Q319366	naturalearth	
-916	geonames	298333	naturalearth	
-916	whosonfirst	101911225	naturalearth	
-916	wikidata	Q133118	naturalearth	
-917	geonames	3937513	naturalearth	
-917	whosonfirst	890442203	naturalearth	
-917	wikidata	Q696074	naturalearth	
-918	geonames	3617154	naturalearth	
-918	whosonfirst	421197893	naturalearth	
-918	wikidata	Q1008456	naturalearth	
-919	geonames	2960316	naturalearth	
-919	whosonfirst	101751765	naturalearth	
-919	wikidata	Q1842	naturalearth	
-920	geonames	777073	naturalearth	
-920	whosonfirst	101814709	naturalearth	
-920	wikidata	Q104379	naturalearth	
-921	geonames	1183880	naturalearth	
-921	whosonfirst	421200425	naturalearth	
-921	wikidata	Q318156	naturalearth	
-922	geonames	1732752	naturalearth	
-922	whosonfirst	102022781	naturalearth	
-922	wikidata	Q231318	naturalearth	
-923	geonames	1732905	naturalearth	
-923	whosonfirst	102022835	naturalearth	
-923	wikidata	Q856003	naturalearth	
-924	geonames	944385	naturalearth	
-924	whosonfirst	101926389	naturalearth	
-924	wikidata	Q503056	naturalearth	
-925	geonames	519336	naturalearth	
-925	whosonfirst	1175613621	naturalearth	
-925	wikidata	Q2235	naturalearth	
-926	whosonfirst	1141908529	naturalearth	
-926	wikidata	Q3851905	naturalearth	
-927	whosonfirst	1141908531	naturalearth	
-927	wikidata	Q3798263	naturalearth	
-928	geonames	1493197	naturalearth	
-928	whosonfirst	102002207	naturalearth	
-928	wikidata	Q6494	naturalearth	
-929	geonames	1496511	naturalearth	
-929	whosonfirst	890479307	naturalearth	
-929	wikidata	Q175470	naturalearth	
-930	geonames	569696	naturalearth	
-930	whosonfirst	102008989	naturalearth	
-930	wikidata	Q5470	naturalearth	
-931	geonames	1497543	naturalearth	
-931	whosonfirst	102002245	naturalearth	
-931	wikidata	Q172637	naturalearth	
-932	geonames	1494114	naturalearth	
-932	whosonfirst	102013205	naturalearth	
-932	wikidata	Q184147	naturalearth	
-933	geonames	286282	naturalearth	
-933	whosonfirst	890443201	naturalearth	
-933	wikidata	Q943270	naturalearth	
-934	whosonfirst	1141908545	naturalearth	
-934	wikidata	Q42157	naturalearth	
-935	geonames	2014833	naturalearth	
-935	whosonfirst	890480823	naturalearth	
-935	wikidata	Q997040	naturalearth	
-936	geonames	2014927	naturalearth	
-936	whosonfirst	102014033	naturalearth	
-936	wikidata	Q196709	naturalearth	
-937	geonames	1512165	naturalearth	
-937	whosonfirst	102013907	naturalearth	
-937	wikidata	Q104232	naturalearth	
-938	whosonfirst	1141908559	naturalearth	
-939	geonames	1507116	naturalearth	
-939	whosonfirst	102002181	naturalearth	
-939	wikidata	Q135482	naturalearth	
-940	geonames	2015833	naturalearth	
-940	whosonfirst	102015059	naturalearth	
-940	wikidata	Q193636	naturalearth	
-941	geonames	2019912	naturalearth	
-941	whosonfirst	102014465	naturalearth	
-941	wikidata	Q159134	naturalearth	
-942	geonames	2023024	naturalearth	
-942	whosonfirst	1141908565	naturalearth	
-942	wikidata	Q5396422	naturalearth	
-943	geonames	2024444	naturalearth	
-943	whosonfirst	1141908567	naturalearth	
-943	wikidata	Q2283318	naturalearth	
-944	whosonfirst	1141908569	naturalearth	
-945	geonames	2015257	naturalearth	
-945	whosonfirst	1141908571	naturalearth	
-945	wikidata	Q16897387	naturalearth	
-946	whosonfirst	1141908581	naturalearth	
-946	wikidata	Q2069721	naturalearth	
-947	geonames	2026643	naturalearth	
-947	whosonfirst	102015229	naturalearth	
-947	wikidata	Q7769	naturalearth	
-948	geonames	2122850	naturalearth	
-948	whosonfirst	102015361	naturalearth	
-948	wikidata	Q173037	naturalearth	
-949	geonames	2127282	naturalearth	
-949	whosonfirst	102015391	naturalearth	
-949	wikidata	Q103406	naturalearth	
-950	geonames	3530580	naturalearth	
-950	whosonfirst	102000959	naturalearth	
-950	wikidata	Q331661	naturalearth	
-951	geonames	3531023	naturalearth	
-951	whosonfirst	102001489	naturalearth	
-951	wikidata	Q459553	naturalearth	
-952	geonames	2044757	naturalearth	
-952	whosonfirst	1141908589	naturalearth	
-952	wikidata	Q109336	naturalearth	
-953	geonames	1515007	naturalearth	
-953	whosonfirst	1141908595	naturalearth	
-953	wikidata	Q943374	naturalearth	
-954	geonames	2031964	naturalearth	
-954	whosonfirst	1141908603	naturalearth	
-954	wikidata	Q235571	naturalearth	
-955	whosonfirst	1141908607	naturalearth	
-956	geonames	3165524	naturalearth	
-956	whosonfirst	101752697	naturalearth	
-956	wikidata	Q495	naturalearth	
-957	geonames	1281105	naturalearth	
-957	whosonfirst	1141908613	naturalearth	
-957	wikidata	Q1558594	naturalearth	
-958	geonames	1817968	naturalearth	
-958	whosonfirst	890515807	naturalearth	
-958	wikidata	Q486149	naturalearth	
-959	geonames	1802206	naturalearth	
-959	whosonfirst	1141908617	naturalearth	
-959	wikidata	Q360702	naturalearth	
-960	geonames	3652941	naturalearth	
-960	whosonfirst	421201383	naturalearth	
-960	wikidata	Q990716	naturalearth	
-961	geonames	3556969	naturalearth	
-961	whosonfirst	890442093	naturalearth	
-961	wikidata	Q244154	naturalearth	
-962	geonames	3671916	naturalearth	
-962	whosonfirst	1141908625	naturalearth	
-962	wikidata	Q335135	naturalearth	
-963	geonames	3537906	naturalearth	
-963	whosonfirst	890444793	naturalearth	
-963	wikidata	Q211590	naturalearth	
-964	geonames	2861650	naturalearth	
-964	whosonfirst	101748543	naturalearth	
-964	wikidata	Q2090	naturalearth	
-965	geonames	1529167	naturalearth	
-965	whosonfirst	1141908637	naturalearth	
-965	wikidata	Q648696	naturalearth	
-966	whosonfirst	1141908641	naturalearth	
-966	wikidata	Q514796	naturalearth	
-967	geonames	2037799	naturalearth	
-967	whosonfirst	102027935	naturalearth	
-967	wikidata	Q72877	naturalearth	
-968	geonames	1805611	naturalearth	
-968	whosonfirst	102027451	naturalearth	
-968	wikidata	Q71323	naturalearth	
-969	geonames	1808316	naturalearth	
-969	whosonfirst	102027545	naturalearth	
-969	wikidata	Q416669	naturalearth	
-970	geonames	1806466	naturalearth	
-970	whosonfirst	102027493	naturalearth	
-970	wikidata	Q426237	naturalearth	
-971	geonames	1797595	naturalearth	
-971	whosonfirst	102027225	naturalearth	
-971	wikidata	Q58560	naturalearth	
-972	geonames	1785294	naturalearth	
-972	whosonfirst	102027815	naturalearth	
-972	wikidata	Q324293	naturalearth	
-973	geonames	1804879	naturalearth	
-973	whosonfirst	102027425	naturalearth	
-973	wikidata	Q208471	naturalearth	
-974	geonames	2036113	naturalearth	
-974	whosonfirst	102027891	naturalearth	
-974	wikidata	Q75203	naturalearth	
-975	geonames	2037355	naturalearth	
-975	whosonfirst	102027929	naturalearth	
-975	wikidata	Q75026	naturalearth	
-976	geonames	1808198	naturalearth	
-976	whosonfirst	102027543	naturalearth	
-976	wikidata	Q332753	naturalearth	
-977	geonames	1815456	naturalearth	
-977	whosonfirst	102027709	naturalearth	
-977	wikidata	Q57970	naturalearth	
-978	geonames	1784642	naturalearth	
-978	whosonfirst	102026897	naturalearth	
-978	wikidata	Q57958	naturalearth	
-979	geonames	2036109	naturalearth	
-979	whosonfirst	890512903	naturalearth	
-979	wikidata	Q92311	naturalearth	
-980	geonames	2037485	naturalearth	
-980	whosonfirst	890512593	naturalearth	
-980	wikidata	Q1001036	naturalearth	
-981	geonames	2033413	naturalearth	
-981	whosonfirst	890516077	naturalearth	
-981	wikidata	Q349976	naturalearth	
-982	geonames	2129101	naturalearth	
-982	whosonfirst	890531855	naturalearth	
-982	wikidata	Q496667	naturalearth	
-983	geonames	2130203	naturalearth	
-983	whosonfirst	890531859	naturalearth	
-983	wikidata	Q191914	naturalearth	
-984	geonames	1252948	naturalearth	
-984	whosonfirst	102028231	naturalearth	
-984	wikidata	Q25563103	naturalearth	
-985	geonames	1279228	naturalearth	
-985	whosonfirst	102031015	naturalearth	
-985	wikidata	Q223517	naturalearth	
-986	geonames	2983990	naturalearth	
-986	whosonfirst	101751181	naturalearth	
-986	wikidata	Q647	naturalearth	
-987	geonames	2990440	naturalearth	
-987	whosonfirst	101749273	naturalearth	
-987	wikidata	Q33959	naturalearth	
-988	geonames	3874997	naturalearth	
-988	whosonfirst	1141908659	naturalearth	
-988	wikidata	Q1909281	naturalearth	
-989	geonames	3421193	naturalearth	
-989	whosonfirst	101870625	naturalearth	
-989	wikidata	Q545767	naturalearth	
-990	geonames	3419714	naturalearth	
-990	whosonfirst	1141908673	naturalearth	
-990	wikidata	Q1007098	naturalearth	
-991	geonames	3423146	naturalearth	
-991	whosonfirst	101870707	naturalearth	
-991	wikidata	Q191047	naturalearth	
-992	geonames	615532	naturalearth	
-992	whosonfirst	421174977	naturalearth	
-992	wikidata	Q25475	naturalearth	
-993	geonames	653272	naturalearth	
-993	whosonfirst	101814517	naturalearth	
-993	wikidata	Q744704	naturalearth	
-994	geonames	1519928	naturalearth	
-994	whosonfirst	421203967	naturalearth	
-994	wikidata	Q488990	naturalearth	
-995	geonames	1522203	naturalearth	
-995	whosonfirst	421175069	naturalearth	
-995	wikidata	Q490643	naturalearth	
-996	geonames	1525988	naturalearth	
-996	whosonfirst	421167457	naturalearth	
-996	wikidata	Q2391391	naturalearth	
-997	geonames	128447	naturalearth	
-997	whosonfirst	1141908689	naturalearth	
-997	wikidata	Q720403	naturalearth	
-998	geonames	1517945	naturalearth	
-998	whosonfirst	421168871	naturalearth	
-998	wikidata	Q848638	naturalearth	
-999	geonames	5024719	naturalearth	
-999	whosonfirst	85968517	naturalearth	
-999	wikidata	Q485708	naturalearth	
-1000	geonames	5325738	naturalearth	
-1000	whosonfirst	85923307	naturalearth	
-1000	wikidata	Q49256	naturalearth	
-1001	geonames	5713587	naturalearth	
-1001	whosonfirst	101716033	naturalearth	
-1001	wikidata	Q671288	naturalearth	
-1002	geonames	4676740	naturalearth	
-1002	whosonfirst	101724157	naturalearth	
-1002	wikidata	Q51693	naturalearth	
-1003	geonames	3629576	naturalearth	
-1003	whosonfirst	421186957	naturalearth	
-1003	wikidata	Q1020279	naturalearth	
-1004	geonames	4155995	naturalearth	
-1004	whosonfirst	85932609	naturalearth	
-1004	wikidata	Q506451	naturalearth	
-1005	geonames	4905687	naturalearth	
-1005	whosonfirst	85940007	naturalearth	
-1005	wikidata	Q233129	naturalearth	
-1006	geonames	4509177	naturalearth	
-1006	whosonfirst	101712381	naturalearth	
-1006	wikidata	Q16567	naturalearth	
-1007	geonames	5122432	naturalearth	
-1007	whosonfirst	85978779	naturalearth	
-1007	wikidata	Q217346	naturalearth	
-1008	whosonfirst	1141908701	naturalearth	
-1008	wikidata	Q430374	naturalearth	
-1009	geonames	71334	naturalearth	
-1009	whosonfirst	1141908707	naturalearth	
-1009	wikidata	Q991395	naturalearth	
-1010	geonames	5872531	naturalearth	
-1010	whosonfirst	1141908711	naturalearth	
-1010	wikidata	Q1866801	naturalearth	
-1011	geonames	5866063	naturalearth	
-1011	whosonfirst	85915751	naturalearth	
-1011	wikidata	Q79422	naturalearth	
-1012	geonames	701822	naturalearth	
-1012	whosonfirst	101752849	naturalearth	
-1012	wikidata	Q37133	naturalearth	
-1013	whosonfirst	1141908727	naturalearth	
-1013	wikidata	Q12217525	naturalearth	
-1014	geonames	1151254	naturalearth	
-1014	whosonfirst	102024177	naturalearth	
-1014	wikidata	Q844430	naturalearth	
-1015	geonames	1587923	naturalearth	
-1015	whosonfirst	890443895	naturalearth	
-1015	wikidata	Q19316	naturalearth	
-1016	geonames	895953	naturalearth	
-1016	whosonfirst	421176941	naturalearth	
-1016	wikidata	Q145470	naturalearth	
-1017	geonames	3406910	naturalearth	
-1017	whosonfirst	101943025	naturalearth	
-1017	wikidata	Q1807313	naturalearth	
-1018	geonames	3459505	naturalearth	
-1018	whosonfirst	101951437	naturalearth	
-1018	wikidata	Q193019	naturalearth	
-1019	geonames	3472766	naturalearth	
-1019	whosonfirst	101947571	naturalearth	
-1019	wikidata	Q818261	naturalearth	
-1020	geonames	6062333	naturalearth	
-1020	whosonfirst	1141908737	naturalearth	
-1020	wikidata	Q402571	naturalearth	
-1021	geonames	5976257	naturalearth	
-1021	whosonfirst	1141908743	naturalearth	
-1021	wikidata	Q718822	naturalearth	
-1022	whosonfirst	1141908745	naturalearth	
-1022	wikidata	Q597458	naturalearth	
-1023	whosonfirst	1141908753	naturalearth	
-1023	wikidata	Q141699	naturalearth	
-1024	whosonfirst	1141908757	naturalearth	
-1024	wikidata	Q147196	naturalearth	
-1025	geonames	3836620	naturalearth	
-1025	whosonfirst	1141908763	naturalearth	
-1025	wikidata	Q1755283	naturalearth	
-1026	geonames	1147242	naturalearth	
-1026	whosonfirst	1141908765	naturalearth	
-1026	wikidata	Q214495	naturalearth	
-1027	geonames	3909234	naturalearth	
-1027	whosonfirst	890440355	naturalearth	
-1027	wikidata	Q35246	naturalearth	
-1028	geonames	627907	naturalearth	
-1028	whosonfirst	421181155	naturalearth	
-1028	wikidata	Q2678	naturalearth	
-1029	geonames	2068110	naturalearth	
-1029	whosonfirst	101941273	naturalearth	
-1029	wikidata	Q1110973	naturalearth	
-1030	geonames	2067086	naturalearth	
-1030	whosonfirst	101937455	naturalearth	
-1030	wikidata	Q1890499	naturalearth	
-1031	geonames	2166309	naturalearth	
-1031	whosonfirst	101930333	naturalearth	
-1031	wikidata	Q581879	naturalearth	
-1032	geonames	2164771	naturalearth	
-1032	whosonfirst	101930485	naturalearth	
-1032	wikidata	Q1025587	naturalearth	
-1033	geonames	2171507	naturalearth	
-1033	whosonfirst	101932379	naturalearth	
-1033	wikidata	Q187861	naturalearth	
-1034	geonames	2075074	naturalearth	
-1034	whosonfirst	1141908797	naturalearth	
-1034	wikidata	Q776796	naturalearth	
-1035	geonames	2146971	naturalearth	
-1035	whosonfirst	1141908809	naturalearth	
-1035	wikidata	Q7710771	naturalearth	
-1036	geonames	2162683	naturalearth	
-1036	whosonfirst	101934591	naturalearth	
-1036	wikidata	Q690795	naturalearth	
-1037	geonames	2644605	naturalearth	
-1037	whosonfirst	101874215	naturalearth	
-1037	wikidata	Q213485	naturalearth	
-1038	geonames	1185188	naturalearth	
-1038	whosonfirst	421193873	naturalearth	
-1038	wikidata	Q994514	naturalearth	
-1039	geonames	1308522	naturalearth	
-1039	whosonfirst	890440013	naturalearth	
-1039	wikidata	Q1360304	naturalearth	
-1040	geonames	2685750	naturalearth	
-1040	whosonfirst	101839541	naturalearth	
-1040	wikidata	Q26515	naturalearth	
-1041	geonames	1610780	naturalearth	
-1041	whosonfirst	102025409	naturalearth	
-1041	wikidata	Q651286	naturalearth	
-1042	geonames	3691148	naturalearth	
-1042	whosonfirst	890445025	naturalearth	
-1042	wikidata	Q827640	naturalearth	
-1043	geonames	3938415	naturalearth	
-1043	whosonfirst	1141908825	naturalearth	
-1043	wikidata	Q1000341	naturalearth	
-1044	whosonfirst	1141908827	naturalearth	
-1045	geonames	2513947	naturalearth	
-1045	whosonfirst	101748167	naturalearth	
-1045	wikidata	Q5831	naturalearth	
-1046	geonames	2512989	naturalearth	
-1046	whosonfirst	101748237	naturalearth	
-1046	wikidata	Q8826	naturalearth	
-1047	geonames	364103	naturalearth	
-1047	whosonfirst	890431203	naturalearth	
-1047	wikidata	Q852528	naturalearth	
-1048	geonames	379062	naturalearth	
-1048	whosonfirst	1141908837	naturalearth	
-1048	wikidata	Q311199	naturalearth	
-1049	geonames	371760	naturalearth	
-1049	whosonfirst	1141908843	naturalearth	
-1049	wikidata	Q587715	naturalearth	
-1050	geonames	369154	naturalearth	
-1050	whosonfirst	1141908847	naturalearth	
-1050	wikidata	Q1992727	naturalearth	
-1051	geonames	990930	naturalearth	
-1051	whosonfirst	101924789	naturalearth	
-1051	wikidata	Q125905	naturalearth	
-1052	whosonfirst	1141908863	naturalearth	
-1052	wikidata	Q541656	naturalearth	
-1053	geonames	986846	naturalearth	
-1053	whosonfirst	101926645	naturalearth	
-1053	wikidata	Q264014	naturalearth	
-1054	geonames	965301	naturalearth	
-1054	whosonfirst	101927867	naturalearth	
-1054	wikidata	Q185591	naturalearth	
-1055	geonames	1045114	naturalearth	
-1055	whosonfirst	421195191	naturalearth	
-1055	wikidata	Q456577	naturalearth	
-1056	geonames	54225	naturalearth	
-1056	whosonfirst	1141908875	naturalearth	
-1056	wikidata	Q657428	naturalearth	
-1057	geonames	4031574	naturalearth	
-1057	whosonfirst	890482091	naturalearth	
-1057	wikidata	Q1014296	naturalearth	
-1058	whosonfirst	1141908879	naturalearth	
-1059	geonames	476062	naturalearth	
-1059	whosonfirst	102002117	naturalearth	
-1059	wikidata	Q111048	naturalearth	
-1060	geonames	576317	naturalearth	
-1060	whosonfirst	102009245	naturalearth	
-1060	wikidata	Q105133	naturalearth	
-1061	geonames	511794	naturalearth	
-1061	whosonfirst	102001931	naturalearth	
-1061	wikidata	Q179387	naturalearth	
-1062	geonames	554840	naturalearth	
-1062	whosonfirst	102008767	naturalearth	
-1062	wikidata	Q5426	naturalearth	
-1063	geonames	286987	naturalearth	
-1063	whosonfirst	890443205	naturalearth	
-1063	wikidata	Q1915327	naturalearth	
-1064	geonames	60019	naturalearth	
-1064	whosonfirst	421197275	naturalearth	
-1064	wikidata	Q1019060	naturalearth	
-1065	geonames	1698829	naturalearth	
-1065	whosonfirst	421204391	naturalearth	
-1065	wikidata	Q2207	naturalearth	
-1066	geonames	55671	naturalearth	
-1066	whosonfirst	421178303	naturalearth	
-1066	wikidata	Q270787	naturalearth	
-1067	geonames	3522343	naturalearth	
-1067	whosonfirst	101991487	naturalearth	
-1067	wikidata	Q2991571	naturalearth	
-1068	geonames	2337639	naturalearth	
-1068	whosonfirst	890434619	naturalearth	
-1068	wikidata	Q587085	naturalearth	
-1069	geonames	3356264	naturalearth	
-1069	whosonfirst	421189849	naturalearth	
-1069	wikidata	Q160884	naturalearth	
-1070	geonames	878281	naturalearth	
-1070	whosonfirst	1141908899	naturalearth	
-1070	wikidata	Q829886	naturalearth	
-1071	whosonfirst	1141908901	naturalearth	
-1071	wikidata	Q842810	naturalearth	
-1072	geonames	1214204	naturalearth	
-1072	whosonfirst	102018381	naturalearth	
-1072	wikidata	Q5979	naturalearth	
-1073	geonames	1636544	naturalearth	
-1073	whosonfirst	102019871	naturalearth	
-1073	wikidata	Q15847	naturalearth	
-1074	geonames	2278158	naturalearth	
-1074	whosonfirst	421178827	naturalearth	
-1074	wikidata	Q269222	naturalearth	
-1075	geonames	184622	naturalearth	
-1075	whosonfirst	421198615	naturalearth	
-1075	wikidata	Q239421	naturalearth	
-1076	geonames	1734759	naturalearth	
-1076	whosonfirst	102023085	naturalearth	
-1076	wikidata	Q61089	naturalearth	
-1077	geonames	1734199	naturalearth	
-1077	whosonfirst	102022935	naturalearth	
-1077	wikidata	Q995163	naturalearth	
-1078	geonames	1733432	naturalearth	
-1078	whosonfirst	102022883	naturalearth	
-1078	wikidata	Q137271	naturalearth	
-1079	geonames	1076105	naturalearth	
-1079	whosonfirst	421167185	naturalearth	
-1079	wikidata	Q492217	naturalearth	
-1080	geonames	1058390	naturalearth	
-1080	whosonfirst	1141908919	naturalearth	
-1080	wikidata	Q1028252	naturalearth	
-1081	geonames	1630789	naturalearth	
-1081	whosonfirst	102019381	naturalearth	
-1081	wikidata	Q14168	naturalearth	
-1082	geonames	1629380	naturalearth	
-1082	whosonfirst	102019247	naturalearth	
-1082	wikidata	Q1708604	naturalearth	
-1083	geonames	3654533	naturalearth	
-1083	whosonfirst	421201387	naturalearth	
-1083	wikidata	Q215080	naturalearth	
-1084	geonames	2315728	naturalearth	
-1084	whosonfirst	421198493	naturalearth	
-1084	wikidata	Q1006116	naturalearth	
-1085	geonames	245338	naturalearth	
-1085	whosonfirst	890451555	naturalearth	
-1085	wikidata	Q451529	naturalearth	
-1086	whosonfirst	1141908933	naturalearth	
-1086	wikidata	Q187284	naturalearth	
-1087	geonames	2886242	naturalearth	
-1087	whosonfirst	101752771	naturalearth	
-1087	wikidata	Q365	naturalearth	
-1088	geonames	1793900	naturalearth	
-1088	whosonfirst	890513755	naturalearth	
-1088	wikidata	Q426644	naturalearth	
-1089	geonames	2315417	naturalearth	
-1089	whosonfirst	421175903	naturalearth	
-1089	wikidata	Q943652	naturalearth	
-1090	geonames	922741	naturalearth	
-1090	whosonfirst	421179973	naturalearth	
-1090	wikidata	Q18780	naturalearth	
-1091	geonames	3381303	naturalearth	
-1091	whosonfirst	1141908943	naturalearth	
-1091	wikidata	Q273312	naturalearth	
-1092	geonames	2298890	naturalearth	
-1092	whosonfirst	421168961	naturalearth	
-1092	wikidata	Q182059	naturalearth	
-1093	geonames	1270668	naturalearth	
-1093	whosonfirst	102030169	naturalearth	
-1093	wikidata	Q3120966	naturalearth	
-1094	geonames	1276533	naturalearth	
-1094	whosonfirst	102030739	naturalearth	
-1094	wikidata	Q270176	naturalearth	
-1095	geonames	2453514	naturalearth	
-1095	whosonfirst	421191913	naturalearth	
-1095	wikidata	Q855986	naturalearth	
-1096	geonames	3877918	naturalearth	
-1096	whosonfirst	102017293	naturalearth	
-1096	wikidata	Q51060	naturalearth	
-1097	geonames	3873775	naturalearth	
-1097	whosonfirst	102017057	naturalearth	
-1097	wikidata	Q4582	naturalearth	
-1098	geonames	2380975	naturalearth	
-1098	whosonfirst	1141908959	naturalearth	
-1098	wikidata	Q94910	naturalearth	
-1099	geonames	2217440	naturalearth	
-1099	whosonfirst	1141908963	naturalearth	
-1099	wikidata	Q192237	naturalearth	
-1100	geonames	88533	naturalearth	
-1100	whosonfirst	421205149	naturalearth	
-1100	wikidata	Q137320	naturalearth	
-1101	geonames	611847	naturalearth	
-1101	whosonfirst	421181479	naturalearth	
-1101	wikidata	Q40811	naturalearth	
-1102	geonames	339219	naturalearth	
-1102	whosonfirst	890441629	naturalearth	
-1102	wikidata	Q755752	naturalearth	
-1103	geonames	336350	naturalearth	
-1103	whosonfirst	421173609	naturalearth	
-1103	wikidata	Q745871	naturalearth	
-1104	geonames	653281	naturalearth	
-1104	whosonfirst	101839183	naturalearth	
-1104	wikidata	Q203619	naturalearth	
-1105	geonames	608668	naturalearth	
-1105	whosonfirst	421168747	naturalearth	
-1105	wikidata	Q487439	naturalearth	
-1106	geonames	610298	naturalearth	
-1106	whosonfirst	1141908983	naturalearth	
-1106	wikidata	Q650715	naturalearth	
-1107	geonames	140463	naturalearth	
-1107	whosonfirst	1141908987	naturalearth	
-1107	wikidata	Q193806	naturalearth	
-1108	geonames	1159301	naturalearth	
-1108	whosonfirst	421177981	naturalearth	
-1108	wikidata	Q140561	naturalearth	
-1109	geonames	2422924	naturalearth	
-1109	whosonfirst	1141908995	naturalearth	
-1109	wikidata	Q891240	naturalearth	
-1110	geonames	3664207	naturalearth	
-1110	whosonfirst	101941611	naturalearth	
-1110	wikidata	Q1793768	naturalearth	
-1111	geonames	3662342	naturalearth	
-1111	whosonfirst	101941549	naturalearth	
-1111	wikidata	Q694840	naturalearth	
-1112	geonames	3394023	naturalearth	
-1112	whosonfirst	101946845	naturalearth	
-1112	wikidata	Q131620	naturalearth	
-1113	whosonfirst	1141909001	naturalearth	
-1114	geonames	3406545	naturalearth	
-1114	whosonfirst	101942917	naturalearth	
-1114	wikidata	Q1813001	naturalearth	
-1115	whosonfirst	1141909007	naturalearth	
-1116	whosonfirst	1141909013	naturalearth	
-1116	wikidata	Q732088	naturalearth	
-1117	geonames	3398379	naturalearth	
-1117	whosonfirst	101944579	naturalearth	
-1117	wikidata	Q1807902	naturalearth	
-1118	geonames	3467577	naturalearth	
-1118	whosonfirst	101947349	naturalearth	
-1118	wikidata	Q1772515	naturalearth	
-1119	geonames	3450063	naturalearth	
-1119	whosonfirst	101948923	naturalearth	
-1119	wikidata	Q1761852	naturalearth	
-1120	geonames	6091143	naturalearth	
-1120	whosonfirst	1141909023	naturalearth	
-1120	wikidata	Q1020012	naturalearth	
-1121	geonames	6071618	naturalearth	
-1121	whosonfirst	890456255	naturalearth	
-1121	wikidata	Q368241	naturalearth	
-1122	geonames	6113365	naturalearth	
-1122	whosonfirst	101740817	naturalearth	
-1122	wikidata	Q590205	naturalearth	
-1123	geonames	6295922	naturalearth	
-1123	whosonfirst	1141909039	naturalearth	
-1123	wikidata	Q501744	naturalearth	
-1124	geonames	6176992	naturalearth	
-1124	whosonfirst	1141909051	naturalearth	
-1124	wikidata	Q1025947	naturalearth	
-1125	geonames	5991055	naturalearth	
-1125	whosonfirst	1141909063	naturalearth	
-1125	wikidata	Q993714	naturalearth	
-1126	geonames	5983577	naturalearth	
-1126	whosonfirst	1141909073	naturalearth	
-1126	wikidata	Q991143	naturalearth	
-1127	geonames	6947098	naturalearth	
-1127	whosonfirst	1141909085	naturalearth	
-1127	wikidata	Q15068820	naturalearth	
-1128	geonames	6111689	naturalearth	
-1128	whosonfirst	1141909087	naturalearth	
-1128	wikidata	Q7230519	naturalearth	
-1129	geonames	3430443	naturalearth	
-1129	whosonfirst	421169047	naturalearth	
-1129	wikidata	Q1022275	naturalearth	
-1130	geonames	3449433	naturalearth	
-1130	whosonfirst	101965655	naturalearth	
-1130	wikidata	Q81882	naturalearth	
-1131	geonames	1142264	naturalearth	
-1131	whosonfirst	421203117	naturalearth	
-1131	wikidata	Q593156	naturalearth	
-1132	geonames	3347939	naturalearth	
-1132	whosonfirst	1141909109	naturalearth	
-1132	wikidata	Q223914	naturalearth	
-1133	geonames	3347719	naturalearth	
-1133	whosonfirst	421176109	naturalearth	
-1133	wikidata	Q618643	naturalearth	
-1134	geonames	2483761	naturalearth	
-1134	whosonfirst	890440309	naturalearth	
-1134	wikidata	Q582905	naturalearth	
-1135	geonames	2475475	naturalearth	
-1135	whosonfirst	890440141	naturalearth	
-1135	wikidata	Q852515	naturalearth	
-1136	geonames	732770	naturalearth	
-1136	whosonfirst	101748905	naturalearth	
-1136	wikidata	Q6509	naturalearth	
-1137	geonames	4562635	naturalearth	
-1137	whosonfirst	101919135	naturalearth	
-1137	wikidata	Q640728	naturalearth	
-1138	whosonfirst	1141909145	naturalearth	
-1138	wikidata	Q614754	naturalearth	
-1139	geonames	921772	naturalearth	
-1139	whosonfirst	421195687	naturalearth	
-1139	wikidata	Q3901	naturalearth	
-1140	geonames	3421005	naturalearth	
-1140	whosonfirst	1141909151	naturalearth	
-1140	wikidata	Q2086923	naturalearth	
-1141	geonames	1668355	naturalearth	
-1141	whosonfirst	102026643	naturalearth	
-1141	wikidata	Q140631	naturalearth	
-1142	geonames	1177662	naturalearth	
-1142	whosonfirst	421182299	naturalearth	
-1142	wikidata	Q243322	naturalearth	
-1143	geonames	1790645	naturalearth	
-1143	whosonfirst	102027043	naturalearth	
-1143	wikidata	Q68744	naturalearth	
-1144	geonames	1799629	naturalearth	
-1144	whosonfirst	102027277	naturalearth	
-1144	wikidata	Q404763	naturalearth	
-1145	geonames	1886760	naturalearth	
-1145	whosonfirst	102027777	naturalearth	
-1145	wikidata	Q42622	naturalearth	
-1146	geonames	1256436	naturalearth	
-1146	whosonfirst	102028657	naturalearth	
-1146	wikidata	Q237847	naturalearth	
-1147	geonames	1268782	naturalearth	
-1147	whosonfirst	102029941	naturalearth	
-1147	wikidata	Q33377	naturalearth	
-1148	geonames	1279017	naturalearth	
-1148	whosonfirst	102030997	naturalearth	
-1148	wikidata	Q201832	naturalearth	
-1149	geonames	1272979	naturalearth	
-1149	whosonfirst	102030401	naturalearth	
-1149	wikidata	Q244159	naturalearth	
-1150	geonames	5045360	naturalearth	
-1150	whosonfirst	85953191	naturalearth	
-1150	wikidata	Q28848	naturalearth	
-1151	geonames	5855927	naturalearth	
-1151	whosonfirst	85937449	naturalearth	
-1151	wikidata	Q216258	naturalearth	
-1152	geonames	5563397	naturalearth	
-1152	whosonfirst	85922749	naturalearth	
-1152	wikidata	Q488702	naturalearth	
-1153	geonames	4280539	naturalearth	
-1153	whosonfirst	85945467	naturalearth	
-1153	wikidata	Q41057	naturalearth	
-1154	geonames	4553433	naturalearth	
-1154	whosonfirst	101714287	naturalearth	
-1154	wikidata	Q44989	naturalearth	
-1155	geonames	4671654	naturalearth	
-1155	whosonfirst	101724577	naturalearth	
-1155	wikidata	Q16559	naturalearth	
-1156	geonames	4160021	naturalearth	
-1156	whosonfirst	85932547	naturalearth	
-1156	wikidata	Q16568	naturalearth	
-1157	geonames	3573890	naturalearth	
-1157	whosonfirst	1141909165	naturalearth	
-1157	wikidata	Q39178	naturalearth	
-1158	geonames	702550	naturalearth	
-1158	whosonfirst	101752483	naturalearth	
-1158	wikidata	Q36036	naturalearth	
-1159	geonames	709930	naturalearth	
-1159	whosonfirst	101752861	naturalearth	
-1159	wikidata	Q48256	naturalearth	
-1160	geonames	1217662	naturalearth	
-1160	whosonfirst	421173627	naturalearth	
-1160	wikidata	Q5764	naturalearth	
-1161	geonames	1514588	naturalearth	
-1161	whosonfirst	421203169	naturalearth	
-1161	wikidata	Q487656	naturalearth	
-1162	geonames	911148	naturalearth	
-1162	whosonfirst	421174121	naturalearth	
-1162	wikidata	Q239580	naturalearth	
-1163	geonames	910111	naturalearth	
-1163	whosonfirst	421173197	naturalearth	
-1163	wikidata	Q1866604	naturalearth	
-1164	geonames	740264	naturalearth	
-1164	whosonfirst	101911033	naturalearth	
-1164	wikidata	Q160450	naturalearth	
-1165	geonames	2440485	naturalearth	
-1165	whosonfirst	421197251	naturalearth	
-1165	wikidata	Q3674	naturalearth	
-1166	geonames	2441291	naturalearth	
-1166	whosonfirst	890439955	naturalearth	
-1166	wikidata	Q664550	naturalearth	
-1167	geonames	1150515	naturalearth	
-1167	whosonfirst	102024111	naturalearth	
-1167	wikidata	Q840951	naturalearth	
-1168	geonames	3693345	naturalearth	
-1168	whosonfirst	890442157	naturalearth	
-1168	wikidata	Q217071	naturalearth	
-1169	geonames	3939459	naturalearth	
-1169	whosonfirst	890442211	naturalearth	
-1169	wikidata	Q468782	naturalearth	
-1170	geonames	2250805	naturalearth	
-1170	whosonfirst	421168951	naturalearth	
-1170	wikidata	Q847677	naturalearth	
-1171	geonames	370737	naturalearth	
-1171	whosonfirst	421179959	naturalearth	
-1171	wikidata	Q220049	naturalearth	
-1172	geonames	3060972	naturalearth	
-1172	whosonfirst	101913495	naturalearth	
-1172	wikidata	Q1780	naturalearth	
-1173	geonames	1002145	naturalearth	
-1173	whosonfirst	101928063	naturalearth	
-1173	wikidata	Q370456	naturalearth	
-1174	geonames	1033356	naturalearth	
-1174	whosonfirst	421203095	naturalearth	
-1174	wikidata	Q323801	naturalearth	
-1175	geonames	2090409	naturalearth	
-1175	whosonfirst	421197897	naturalearth	
-1175	wikidata	Q1017362	naturalearth	
-1176	geonames	3193044	naturalearth	
-1176	whosonfirst	1141909195	naturalearth	
-1176	wikidata	Q23564	naturalearth	
-1177	geonames	554234	naturalearth	
-1177	whosonfirst	102002441	naturalearth	
-1177	wikidata	Q1829	naturalearth	
-1178	geonames	468902	naturalearth	
-1178	whosonfirst	102002681	naturalearth	
-1178	wikidata	Q2423	naturalearth	
-1179	geonames	542420	naturalearth	
-1179	whosonfirst	102008053	naturalearth	
-1179	wikidata	Q3646	naturalearth	
-1180	geonames	472045	naturalearth	
-1180	whosonfirst	102005377	naturalearth	
-1180	wikidata	Q3426	naturalearth	
-1181	geonames	515003	naturalearth	
-1181	whosonfirst	102011079	naturalearth	
-1181	wikidata	Q5337	naturalearth	
-1182	geonames	1503901	naturalearth	
-1182	whosonfirst	102012857	naturalearth	
-1182	wikidata	Q6066	naturalearth	
-1183	geonames	1835235	naturalearth	
-1183	whosonfirst	102026311	naturalearth	
-1183	wikidata	Q20921	naturalearth	
-1184	geonames	1838524	naturalearth	
-1184	whosonfirst	102026353	naturalearth	
-1184	wikidata	Q16520	naturalearth	
-1185	geonames	1707404	naturalearth	
-1185	whosonfirst	1141909201	naturalearth	
-1185	wikidata	Q39738	naturalearth	
-1186	geonames	1512236	naturalearth	
-1186	whosonfirst	102014169	naturalearth	
-1186	wikidata	Q875	naturalearth	
-1187	geonames	2026023	naturalearth	
-1187	whosonfirst	102014497	naturalearth	
-1187	wikidata	Q1003237	naturalearth	
-1188	geonames	2020838	naturalearth	
-1188	whosonfirst	102002315	naturalearth	
-1188	wikidata	Q157493	naturalearth	
-1189	geonames	2022890	naturalearth	
-1189	whosonfirst	102015519	naturalearth	
-1189	wikidata	Q4454	naturalearth	
-1190	geonames	2122614	naturalearth	
-1190	whosonfirst	102015355	naturalearth	
-1190	wikidata	Q177782	naturalearth	
-1191	geonames	4004898	naturalearth	
-1191	whosonfirst	101993983	naturalearth	
-1191	wikidata	Q189138	naturalearth	
-1192	geonames	3522507	naturalearth	
-1192	whosonfirst	101995147	naturalearth	
-1192	wikidata	Q131429	naturalearth	
-1193	geonames	2339354	naturalearth	
-1193	whosonfirst	1125988111	naturalearth	
-1193	wikidata	Q183298	naturalearth	
-1194	geonames	2032007	naturalearth	
-1194	whosonfirst	890442035	naturalearth	
-1194	wikidata	Q822808	naturalearth	
-1195	geonames	3355672	naturalearth	
-1195	whosonfirst	421181465	naturalearth	
-1195	wikidata	Q159325	naturalearth	
-1196	geonames	2462881	naturalearth	
-1196	whosonfirst	890453183	naturalearth	
-1196	wikidata	Q47837	naturalearth	
-1197	geonames	186827	naturalearth	
-1197	whosonfirst	890442923	naturalearth	
-1197	wikidata	Q934149	naturalearth	
-1198	geonames	1529531	naturalearth	
-1198	whosonfirst	1141909219	naturalearth	
-1198	wikidata	Q319114	naturalearth	
-1199	geonames	1816751	naturalearth	
-1199	whosonfirst	890514425	naturalearth	
-1199	wikidata	Q533157	naturalearth	
-1200	geonames	1790840	naturalearth	
-1200	whosonfirst	102027045	naturalearth	
-1200	wikidata	Q571652	naturalearth	
-1201	geonames	1795874	naturalearth	
-1201	whosonfirst	102027171	naturalearth	
-1201	wikidata	Q59107	naturalearth	
-1202	geonames	1625812	naturalearth	
-1202	whosonfirst	102018909	naturalearth	
-1202	wikidata	Q4803	naturalearth	
-1203	geonames	3622247	naturalearth	
-1203	whosonfirst	421172761	naturalearth	
-1203	wikidata	Q30620	naturalearth	
-1204	geonames	3536729	naturalearth	
-1204	whosonfirst	1141909233	naturalearth	
-1204	wikidata	Q117040	naturalearth	
-1205	geonames	3575635	naturalearth	
-1205	whosonfirst	890442101	naturalearth	
-1205	wikidata	Q36281	naturalearth	
-1206	geonames	361320	naturalearth	
-1206	whosonfirst	421168711	naturalearth	
-1206	wikidata	Q203299	naturalearth	
-1207	geonames	1279715	naturalearth	
-1207	whosonfirst	102026787	naturalearth	
-1207	wikidata	Q1211183	naturalearth	
-1208	geonames	1808370	naturalearth	
-1208	whosonfirst	102027553	naturalearth	
-1208	wikidata	Q144663	naturalearth	
-1209	geonames	1789647	naturalearth	
-1209	whosonfirst	102027021	naturalearth	
-1209	wikidata	Q224603	naturalearth	
-1210	geonames	1795270	naturalearth	
-1210	whosonfirst	102027161	naturalearth	
-1210	wikidata	Q58401	naturalearth	
-1211	geonames	1803318	naturalearth	
-1211	whosonfirst	102027371	naturalearth	
-1211	wikidata	Q373346	naturalearth	
-1212	geonames	1856717	naturalearth	
-1212	whosonfirst	102031527	naturalearth	
-1212	wikidata	Q204308	naturalearth	
-1213	geonames	2038067	naturalearth	
-1213	whosonfirst	102027943	naturalearth	
-1213	wikidata	Q570829	naturalearth	
-1214	geonames	2036581	naturalearth	
-1214	whosonfirst	102027905	naturalearth	
-1214	wikidata	Q29003	naturalearth	
-1215	geonames	2037860	naturalearth	
-1215	whosonfirst	102027937	naturalearth	
-1215	wikidata	Q304848	naturalearth	
-1216	geonames	1857910	naturalearth	
-1216	whosonfirst	102031567	naturalearth	
-1216	wikidata	Q34600	naturalearth	
-1217	geonames	214974	naturalearth	
-1217	whosonfirst	890440099	naturalearth	
-1217	wikidata	Q732801	naturalearth	
-1218	geonames	2413876	naturalearth	
-1218	whosonfirst	421167921	naturalearth	
-1218	wikidata	Q3726	naturalearth	
-1219	geonames	1253184	naturalearth	
-1219	whosonfirst	102028271	naturalearth	
-1219	wikidata	Q200017	naturalearth	
-1220	geonames	1254163	naturalearth	
-1220	whosonfirst	102028407	naturalearth	
-1220	wikidata	Q167715	naturalearth	
-1221	geonames	1263780	naturalearth	
-1221	whosonfirst	102029439	naturalearth	
-1221	wikidata	Q127041	naturalearth	
-1222	geonames	1279105	naturalearth	
-1222	whosonfirst	102031005	naturalearth	
-1222	wikidata	Q213014	naturalearth	
-1223	geonames	2995469	naturalearth	
-1223	whosonfirst	101749199	naturalearth	
-1223	wikidata	Q23482	naturalearth	
-1224	geonames	3884373	naturalearth	
-1224	whosonfirst	102017509	naturalearth	
-1224	wikidata	Q14467	naturalearth	
-1225	geonames	5368361	naturalearth	
-1225	whosonfirst	85923517	naturalearth	
-1225	wikidata	Q65	naturalearth	
-1226	geonames	3882428	naturalearth	
-1226	whosonfirst	1141909269	naturalearth	
-1226	wikidata	Q16910	naturalearth	
-1227	geonames	2381291	naturalearth	
-1227	whosonfirst	1141909273	naturalearth	
-1227	wikidata	Q175596	naturalearth	
-1228	geonames	2214846	naturalearth	
-1228	whosonfirst	421168935	naturalearth	
-1228	wikidata	Q131323	naturalearth	
-1229	geonames	98860	naturalearth	
-1229	whosonfirst	421168639	naturalearth	
-1229	wikidata	Q168193	naturalearth	
-1230	geonames	634963	naturalearth	
-1230	whosonfirst	101748431	naturalearth	
-1230	wikidata	Q40840	naturalearth	
-1231	geonames	1519922	naturalearth	
-1231	whosonfirst	421204885	naturalearth	
-1231	wikidata	Q491123	naturalearth	
-1232	geonames	1520316	naturalearth	
-1232	whosonfirst	421167389	naturalearth	
-1232	wikidata	Q162548	naturalearth	
-1233	geonames	141681	naturalearth	
-1233	whosonfirst	1141909283	naturalearth	
-1233	wikidata	Q154814	naturalearth	
-1234	geonames	1516905	naturalearth	
-1234	whosonfirst	890437805	naturalearth	
-1234	wikidata	Q486545	naturalearth	
-1235	geonames	1269633	naturalearth	
-1235	whosonfirst	102030029	naturalearth	
-1235	wikidata	Q200878	naturalearth	
-1236	geonames	2419992	naturalearth	
-1236	whosonfirst	890444425	naturalearth	
-1236	wikidata	Q874317	naturalearth	
-1237	geonames	3388368	naturalearth	
-1237	whosonfirst	101943433	naturalearth	
-1237	wikidata	Q28441	naturalearth	
-1238	geonames	6316881	naturalearth	
-1238	whosonfirst	1141909287	naturalearth	
-1238	wikidata	Q1805608	naturalearth	
-1239	geonames	3465038	naturalearth	
-1239	whosonfirst	101961233	naturalearth	
-1239	wikidata	Q170762	naturalearth	
-1240	geonames	3444914	naturalearth	
-1240	whosonfirst	101949621	naturalearth	
-1240	wikidata	Q22062839	naturalearth	
-1241	geonames	5983720	naturalearth	
-1241	whosonfirst	101735445	naturalearth	
-1241	wikidata	Q2030	naturalearth	
-1242	geonames	6943713	naturalearth	
-1242	whosonfirst	1141909307	naturalearth	
-1242	wikidata	Q372324	naturalearth	
-1243	geonames	5994839	naturalearth	
-1243	whosonfirst	890456227	naturalearth	
-1243	wikidata	Q767147	naturalearth	
-1244	geonames	3164603	naturalearth	
-1244	whosonfirst	101752689	naturalearth	
-1244	wikidata	Q641	naturalearth	
-1245	geonames	3837856	naturalearth	
-1245	whosonfirst	890437287	naturalearth	
-1245	wikidata	Q47772	naturalearth	
-1246	geonames	3467865	naturalearth	
-1246	whosonfirst	101956069	naturalearth	
-1246	wikidata	Q171617	naturalearth	
-1247	geonames	1133616	naturalearth	
-1247	whosonfirst	890443559	naturalearth	
-1247	wikidata	Q130469	naturalearth	
-1248	geonames	2239862	naturalearth	
-1248	whosonfirst	421168947	naturalearth	
-1248	wikidata	Q621001	naturalearth	
-1249	geonames	3347019	naturalearth	
-1249	whosonfirst	421169033	naturalearth	
-1249	wikidata	Q221914	naturalearth	
-1250	geonames	2506999	naturalearth	
-1250	whosonfirst	890440139	naturalearth	
-1250	wikidata	Q45942	naturalearth	
-1251	geonames	933088	naturalearth	
-1251	whosonfirst	421201957	naturalearth	
-1251	wikidata	Q855634	naturalearth	
-1252	geonames	6620339	naturalearth	
-1252	whosonfirst	101937351	naturalearth	
-1252	wikidata	Q1309107	naturalearth	
-1253	geonames	2058430	naturalearth	
-1253	whosonfirst	101936761	naturalearth	
-1253	wikidata	Q706029	naturalearth	
-1254	geonames	2151437	naturalearth	
-1254	whosonfirst	85775745	naturalearth	
-1254	wikidata	Q606162	naturalearth	
-1255	geonames	2165087	naturalearth	
-1255	whosonfirst	1141909327	naturalearth	
-1255	wikidata	Q140075	naturalearth	
-1256	geonames	5881576	naturalearth	
-1256	whosonfirst	101734459	naturalearth	
-1256	wikidata	Q51678	naturalearth	
-1257	geonames	281133	naturalearth	
-1257	whosonfirst	101919639	naturalearth	
-1257	wikidata	Q47492	naturalearth	
-1258	geonames	1672228	naturalearth	
-1258	whosonfirst	890472077	naturalearth	
-1258	wikidata	Q701428	naturalearth	
-1259	geonames	1275817	naturalearth	
-1259	whosonfirst	102030665	naturalearth	
-1259	wikidata	Q171771	naturalearth	
-1260	geonames	1269300	naturalearth	
-1260	whosonfirst	102029983	naturalearth	
-1260	wikidata	Q200054	naturalearth	
-1261	geonames	5821086	naturalearth	
-1261	whosonfirst	101734121	naturalearth	
-1261	wikidata	Q39042	naturalearth	
-1262	geonames	5150529	naturalearth	
-1262	whosonfirst	101712563	naturalearth	
-1262	wikidata	Q37320	naturalearth	
-1263	geonames	5206379	naturalearth	
-1263	whosonfirst	101718805	naturalearth	
-1263	wikidata	Q1342	naturalearth	
-1264	whosonfirst	1141909341	naturalearth	
-1264	wikidata	Q79813	naturalearth	
-1265	geonames	694423	naturalearth	
-1265	whosonfirst	101752787	naturalearth	
-1265	wikidata	Q7525	naturalearth	
-1266	geonames	890299	naturalearth	
-1266	whosonfirst	421201479	naturalearth	
-1266	wikidata	Q3921	naturalearth	
-1267	geonames	232422	naturalearth	
-1267	whosonfirst	421173185	naturalearth	
-1267	wikidata	Q3894	naturalearth	
-1268	geonames	3941584	naturalearth	
-1268	whosonfirst	421186885	naturalearth	
-1268	wikidata	Q5582862	naturalearth	
-1269	geonames	2447938	naturalearth	
-1269	whosonfirst	890445391	naturalearth	
-1269	wikidata	Q320049	naturalearth	
-1270	geonames	3133880	naturalearth	
-1270	whosonfirst	101751927	naturalearth	
-1270	wikidata	Q25804	naturalearth	
-1271	geonames	1035025	naturalearth	
-1271	whosonfirst	421190947	naturalearth	
-1271	wikidata	Q990080	naturalearth	
-1272	geonames	2548885	naturalearth	
-1272	whosonfirst	421190143	naturalearth	
-1272	wikidata	Q80985	naturalearth	
-1273	geonames	618426	naturalearth	
-1273	whosonfirst	101751793	naturalearth	
-1273	wikidata	Q21197	naturalearth	
-1274	geonames	581049	naturalearth	
-1274	whosonfirst	102001943	naturalearth	
-1274	wikidata	Q1851	naturalearth	
-1275	geonames	499099	naturalearth	
-1275	whosonfirst	102011627	naturalearth	
-1275	wikidata	Q894	naturalearth	
-1276	geonames	53654	naturalearth	
-1276	whosonfirst	890449737	naturalearth	
-1276	wikidata	Q2449	naturalearth	
-1277	geonames	3465927	naturalearth	
-1277	whosonfirst	101964197	naturalearth	
-1277	wikidata	Q35381	naturalearth	
-1278	geonames	2051523	naturalearth	
-1278	whosonfirst	890479725	naturalearth	
-1278	wikidata	Q132732	naturalearth	
-1279	geonames	2019184	naturalearth	
-1279	whosonfirst	1141909359	naturalearth	
-1279	wikidata	Q1993488	naturalearth	
-1280	geonames	3533462	naturalearth	
-1280	whosonfirst	101991509	naturalearth	
-1280	wikidata	Q81398	naturalearth	
-1281	geonames	511196	naturalearth	
-1281	whosonfirst	102008455	naturalearth	
-1281	wikidata	Q915	naturalearth	
-1282	geonames	154380	naturalearth	
-1282	whosonfirst	421189827	naturalearth	
-1282	wikidata	Q335548	naturalearth	
-1283	geonames	148730	naturalearth	
-1283	whosonfirst	890435609	naturalearth	
-1283	wikidata	Q2222874	naturalearth	
-1284	geonames	250441	naturalearth	
-1284	whosonfirst	421200421	naturalearth	
-1284	wikidata	Q3805	naturalearth	
-1285	geonames	1807681	naturalearth	
-1285	whosonfirst	102027531	naturalearth	
-1285	wikidata	Q360178	naturalearth	
-1286	geonames	1633070	naturalearth	
-1286	whosonfirst	102019607	naturalearth	
-1286	wikidata	Q8131	naturalearth	
-1287	geonames	1622786	naturalearth	
-1287	whosonfirst	102018665	naturalearth	
-1287	wikidata	Q14634	naturalearth	
-1288	geonames	3652462	naturalearth	
-1288	whosonfirst	421173233	naturalearth	
-1288	wikidata	Q2900	naturalearth	
-1289	geonames	2427123	naturalearth	
-1289	whosonfirst	890440301	naturalearth	
-1289	wikidata	Q3659	naturalearth	
-1290	geonames	1280737	naturalearth	
-1290	whosonfirst	102026807	naturalearth	
-1290	wikidata	Q5869	naturalearth	
-1291	geonames	1856177	naturalearth	
-1291	whosonfirst	102031505	naturalearth	
-1291	wikidata	Q38234	naturalearth	
-1292	geonames	922704	naturalearth	
-1292	whosonfirst	421198057	naturalearth	
-1292	wikidata	Q187593	naturalearth	
-1293	geonames	1253102	naturalearth	
-1293	whosonfirst	102028261	naturalearth	
-1293	wikidata	Q200016	naturalearth	
-1294	geonames	3887127	naturalearth	
-1294	whosonfirst	102017581	naturalearth	
-1294	wikidata	Q14440	naturalearth	
-1295	geonames	2460596	naturalearth	
-1295	whosonfirst	421182167	naturalearth	
-1295	wikidata	Q3703	naturalearth	
-1296	geonames	276781	naturalearth	
-1296	whosonfirst	890442383	naturalearth	
-1296	wikidata	Q3820	naturalearth	
-1297	geonames	1526273	naturalearth	
-1297	whosonfirst	421182469	naturalearth	
-1297	wikidata	Q1520	naturalearth	
-1298	geonames	1253405	naturalearth	
-1298	whosonfirst	102028309	naturalearth	
-1298	wikidata	Q79980	naturalearth	
-1299	geonames	1264521	naturalearth	
-1299	whosonfirst	102029533	naturalearth	
-1299	wikidata	Q228405	naturalearth	
-1300	geonames	3676623	naturalearth	
-1300	whosonfirst	890439981	naturalearth	
-1300	wikidata	Q214913	naturalearth	
-1301	geonames	3663517	naturalearth	
-1301	whosonfirst	101941913	naturalearth	
-1301	wikidata	Q40236	naturalearth	
-1302	geonames	3463237	naturalearth	
-1302	whosonfirst	101958175	naturalearth	
-1302	wikidata	Q132997	naturalearth	
-1303	geonames	6113406	naturalearth	
-1303	whosonfirst	101741099	naturalearth	
-1303	wikidata	Q1015639	naturalearth	
-1304	geonames	6180550	naturalearth	
-1304	whosonfirst	101740697	naturalearth	
-1304	wikidata	Q2058	naturalearth	
-1305	geonames	6325494	naturalearth	
-1305	whosonfirst	101737491	naturalearth	
-1305	wikidata	Q2145	naturalearth	
-1306	geonames	6324733	naturalearth	
-1306	whosonfirst	890456615	naturalearth	
-1306	wikidata	Q2082	naturalearth	
-1307	geonames	792680	naturalearth	
-1307	whosonfirst	890476941	naturalearth	
-1307	wikidata	Q3711	naturalearth	
-1308	geonames	3844421	naturalearth	
-1308	whosonfirst	421200319	naturalearth	
-1308	wikidata	Q44237	naturalearth	
-1309	geonames	3582672	naturalearth	
-1309	whosonfirst	890442105	naturalearth	
-1309	wikidata	Q3043	naturalearth	
-1310	geonames	587084	naturalearth	
-1310	whosonfirst	421174967	naturalearth	
-1310	wikidata	Q9248	naturalearth	
-1311	geonames	1821306	naturalearth	
-1311	whosonfirst	1125853197	naturalearth	
-1311	wikidata	Q1850	naturalearth	
-1312	geonames	2485926	naturalearth	
-1312	whosonfirst	421170449	naturalearth	
-1312	wikidata	Q131818	naturalearth	
-1313	geonames	1252416	naturalearth	
-1313	whosonfirst	890450141	naturalearth	
-1313	wikidata	Q9270	naturalearth	
-1314	geonames	2174003	naturalearth	
-1314	whosonfirst	101934019	naturalearth	
-1314	wikidata	Q34932	naturalearth	
-1315	geonames	4032402	naturalearth	
-1315	whosonfirst	1141909411	naturalearth	
-1315	wikidata	Q38834	naturalearth	
-1316	geonames	3388092	naturalearth	
-1316	whosonfirst	101946455	naturalearth	
-1316	wikidata	Q3932	naturalearth	
-1317	geonames	3174186	naturalearth	
-1317	whosonfirst	101835219	naturalearth	
-1317	wikidata	Q9347	naturalearth	
-1318	geonames	1785286	naturalearth	
-1318	whosonfirst	102026921	naturalearth	
-1318	wikidata	Q198370	naturalearth	
-1319	geonames	5391811	naturalearth	
-1319	whosonfirst	85922227	naturalearth	
-1319	wikidata	Q16552	naturalearth	
-1320	geonames	4174757	naturalearth	
-1320	whosonfirst	85931789	naturalearth	
-1320	wikidata	Q49255	naturalearth	
-1321	geonames	1581130	naturalearth	
-1321	whosonfirst	421177479	naturalearth	
-1321	wikidata	Q1858	naturalearth	
-1322	geonames	71137	naturalearth	
-1322	whosonfirst	421203883	naturalearth	
-1322	wikidata	Q2471	naturalearth	
-1323	geonames	2657896	naturalearth	
-1323	whosonfirst	101748463	naturalearth	
-1323	wikidata	Q72	naturalearth	
-1324	geonames	104515	naturalearth	
-1324	whosonfirst	421204201	naturalearth	
-1324	wikidata	Q5806	naturalearth	
-1325	geonames	498817	naturalearth	
-1325	whosonfirst	1158857531	naturalearth	
-1325	wikidata	Q656	naturalearth	
-1326	geonames	160263	naturalearth	
-1326	whosonfirst	421189813	naturalearth	
-1326	wikidata	Q1960	naturalearth	
-1327	geonames	1804430	naturalearth	
-1327	whosonfirst	102027397	naturalearth	
-1327	wikidata	Q183584	naturalearth	
-1328	geonames	1809858	naturalearth	
-1328	whosonfirst	102027597	naturalearth	
-1328	wikidata	Q16572	naturalearth	
-1329	geonames	1812545	naturalearth	
-1329	whosonfirst	102027633	naturalearth	
-1329	wikidata	Q59218	naturalearth	
-1330	geonames	3674962	naturalearth	
-1330	whosonfirst	890442155	naturalearth	
-1330	wikidata	Q48278	naturalearth	
-1331	geonames	2911298	naturalearth	
-1331	whosonfirst	101748841	naturalearth	
-1331	wikidata	Q1055	naturalearth	
-1332	geonames	285787	naturalearth	
-1332	whosonfirst	421202465	naturalearth	
-1332	wikidata	Q35178	naturalearth	
-1333	geonames	1791247	naturalearth	
-1333	whosonfirst	102027061	naturalearth	
-1333	wikidata	Q11746	naturalearth	
-1334	geonames	1805753	naturalearth	
-1334	whosonfirst	102027459	naturalearth	
-1334	wikidata	Q170247	naturalearth	
-1335	geonames	1862415	naturalearth	
-1335	whosonfirst	102031735	naturalearth	
-1335	wikidata	Q34664	naturalearth	
-1336	geonames	2306104	naturalearth	
-1336	whosonfirst	421168965	naturalearth	
-1336	wikidata	Q3761	naturalearth	
-1337	geonames	293394	naturalearth	
-1337	whosonfirst	1125955239	naturalearth	
-1337	wikidata	Q33935	naturalearth	
-1338	geonames	1264527	naturalearth	
-1338	whosonfirst	102029537	naturalearth	
-1338	wikidata	Q1352	naturalearth	
-1339	geonames	1279233	naturalearth	
-1339	whosonfirst	102031017	naturalearth	
-1339	wikidata	Q1070	naturalearth	
-1340	geonames	2293538	naturalearth	
-1340	whosonfirst	421199985	naturalearth	
-1340	wikidata	Q1515	naturalearth	
-1341	geonames	3450554	naturalearth	
-1341	whosonfirst	101950447	naturalearth	
-1341	wikidata	Q36947	naturalearth	
-1342	geonames	1185241	naturalearth	
-1342	whosonfirst	421181477	naturalearth	
-1342	wikidata	Q1354	naturalearth	
-1343	geonames	1298824	naturalearth	
-1343	whosonfirst	890443751	naturalearth	
-1343	wikidata	Q37995	naturalearth	
-1344	geonames	5419384	naturalearth	
-1344	whosonfirst	85928879	naturalearth	
-1344	wikidata	Q16554	naturalearth	
-1345	geonames	4180439	naturalearth	
-1345	whosonfirst	85936429	naturalearth	
-1345	wikidata	Q23556	naturalearth	
-1346	geonames	1512569	naturalearth	
-1346	whosonfirst	421168855	naturalearth	
-1346	wikidata	Q269	naturalearth	
-1347	geonames	993800	naturalearth	
-1347	whosonfirst	101925753	naturalearth	
-1347	wikidata	Q34647	naturalearth	
-1348	geonames	2950159	naturalearth	
-1348	whosonfirst	101748799	naturalearth	
-1348	wikidata	Q64	naturalearth	
-1349	geonames	1529102	naturalearth	
-1349	whosonfirst	102026823	naturalearth	
-1349	wikidata	Q16959	naturalearth	
-1350	geonames	1853909	naturalearth	
-1350	whosonfirst	102031439	naturalearth	
-1350	wikidata	Q35765	naturalearth	
-1351	geonames	264371	naturalearth	
-1351	whosonfirst	1175612731	naturalearth	
-1351	wikidata	Q1524	naturalearth	
-1352	geonames	2761369	naturalearth	
-1352	whosonfirst	101748073	naturalearth	
-1352	wikidata	Q1741	naturalearth	
-1353	geonames	5128581	naturalearth	
-1353	whosonfirst	85977539	naturalearth	
-1353	wikidata	Q60	naturalearth	
-1354	geonames	524901	naturalearth	
-1354	whosonfirst	102003033	naturalearth	
-1354	wikidata	Q649	naturalearth	
-1355	geonames	3530597	naturalearth	
-1355	whosonfirst	857683023	naturalearth	
-1355	wikidata	Q1489	naturalearth	
-1356	geonames	1642911	naturalearth	
-1356	whosonfirst	102020439	naturalearth	
-1356	wikidata	Q3630	naturalearth	
-1357	geonames	1275339	naturalearth	
-1357	whosonfirst	102030609	naturalearth	
-1357	wikidata	Q1156	naturalearth	
-1358	geonames	1880252	naturalearth	
-1358	whosonfirst	102032341	naturalearth	
-1358	wikidata	Q334	naturalearth	
-1359	geonames	2179867	naturalearth	
-1359	whosonfirst	101916715	naturalearth	
-1359	wikidata	Q782760	naturalearth	
-1360	geonames	2206900	naturalearth	
-1360	whosonfirst	101918595	naturalearth	
-1360	wikidata	Q1349217	naturalearth	
-1361	geonames	2206854	naturalearth	
-1361	whosonfirst	101918451	naturalearth	
-1361	wikidata	Q233467	naturalearth	
-1362	geonames	2186313	naturalearth	
-1362	whosonfirst	101918391	naturalearth	
-1362	wikidata	Q203380	naturalearth	
-1363	geonames	2193733	naturalearth	
-1363	whosonfirst	101914257	naturalearth	
-1363	wikidata	Q37100	naturalearth	
-1364	geonames	6228827	naturalearth	
-1364	whosonfirst	101915171	naturalearth	
-1364	wikidata	Q257417	naturalearth	
-1365	geonames	4032804	naturalearth	
-1365	whosonfirst	1141909451	naturalearth	
-1365	wikidata	Q1809774	naturalearth	
-1366	whosonfirst	1226350405	naturalearth	
-1366	wikidata	Q19881964	naturalearth	
+882	whosonfirst	1141908401	naturalearth	
+882	wikidata	Q1635867	naturalearth	
+883	whosonfirst	890435329	naturalearth	
+883	wikidata	Q1333903	naturalearth	
+884	geonames	6620760	naturalearth	
+884	whosonfirst	1141908407	naturalearth	
+884	wikidata	Q1710747	naturalearth	
+885	geonames	6620787	naturalearth	
+885	whosonfirst	1141908419	naturalearth	
+885	wikidata	Q1136714	naturalearth	
+886	whosonfirst	1141908437	naturalearth	
+886	wikidata	Q403127	naturalearth	
+887	geonames	6299995	naturalearth	
+887	whosonfirst	1141908441	naturalearth	
+887	wikidata	Q243307	naturalearth	
+888	geonames	6620789	naturalearth	
+888	whosonfirst	1141908447	naturalearth	
+888	wikidata	Q3445731	naturalearth	
+889	geonames	6620739	naturalearth	
+889	whosonfirst	1141908459	naturalearth	
+889	wikidata	Q2357907	naturalearth	
+890	whosonfirst	1141908467	naturalearth	
+890	wikidata	Q2318477	naturalearth	
+891	geonames	3422228	naturalearth	
+891	whosonfirst	1141908477	naturalearth	
+891	wikidata	Q669016	naturalearth	
+892	geonames	6620788	naturalearth	
+892	whosonfirst	1141908483	naturalearth	
+892	wikidata	Q1550784	naturalearth	
+893	geonames	1678836	naturalearth	
+893	whosonfirst	102026757	naturalearth	
+893	wikidata	Q249995	naturalearth	
+894	geonames	5642934	naturalearth	
+894	whosonfirst	1141908491	naturalearth	
+894	wikidata	Q467664	naturalearth	
+895	geonames	5423573	naturalearth	
+895	whosonfirst	85929587	naturalearth	
+895	wikidata	Q989903	naturalearth	
+896	geonames	5780026	naturalearth	
+896	whosonfirst	101727863	naturalearth	
+896	wikidata	Q23443	naturalearth	
+897	geonames	5768233	naturalearth	
+897	whosonfirst	101721605	naturalearth	
+897	wikidata	Q213325	naturalearth	
+898	geonames	4692355	naturalearth	
+898	whosonfirst	101725157	naturalearth	
+898	wikidata	Q959375	naturalearth	
+899	geonames	3572374	naturalearth	
+899	whosonfirst	1141909331	naturalearth	
+899	wikidata	Q867573	naturalearth	
+900	geonames	3648522	naturalearth	
+900	whosonfirst	890440177	naturalearth	
+900	wikidata	Q4709	naturalearth	
+901	geonames	4418478	naturalearth	
+901	whosonfirst	85969861	naturalearth	
+901	wikidata	Q490720	naturalearth	
+902	geonames	5105496	naturalearth	
+902	whosonfirst	85975811	naturalearth	
+902	wikidata	Q25330	naturalearth	
+903	geonames	5871146	naturalearth	
+903	whosonfirst	85915577	naturalearth	
+903	wikidata	Q79849	naturalearth	
+904	geonames	5873776	naturalearth	
+904	whosonfirst	85915769	naturalearth	
+904	wikidata	Q79919	naturalearth	
+905	geonames	1215957	naturalearth	
+905	whosonfirst	890415469	naturalearth	
+905	wikidata	Q491879	naturalearth	
+906	geonames	1566319	naturalearth	
+906	whosonfirst	421176029	naturalearth	
+906	wikidata	Q26581	naturalearth	
+907	geonames	3601782	naturalearth	
+907	whosonfirst	421169093	naturalearth	
+907	wikidata	Q274584	naturalearth	
+908	geonames	3728474	naturalearth	
+908	whosonfirst	421169155	naturalearth	
+908	wikidata	Q216835	naturalearth	
+909	geonames	1246294	naturalearth	
+909	whosonfirst	421173205	naturalearth	
+909	wikidata	Q319366	naturalearth	
+910	geonames	298333	naturalearth	
+910	whosonfirst	101911225	naturalearth	
+910	wikidata	Q133118	naturalearth	
+911	geonames	3937513	naturalearth	
+911	whosonfirst	890442203	naturalearth	
+911	wikidata	Q696074	naturalearth	
+912	geonames	3617154	naturalearth	
+912	whosonfirst	421197893	naturalearth	
+912	wikidata	Q1008456	naturalearth	
+913	geonames	2960316	naturalearth	
+913	whosonfirst	101751765	naturalearth	
+913	wikidata	Q1842	naturalearth	
+914	geonames	777073	naturalearth	
+914	whosonfirst	101814709	naturalearth	
+914	wikidata	Q104379	naturalearth	
+915	geonames	1183880	naturalearth	
+915	whosonfirst	421200425	naturalearth	
+915	wikidata	Q318156	naturalearth	
+916	geonames	1732752	naturalearth	
+916	whosonfirst	102022781	naturalearth	
+916	wikidata	Q231318	naturalearth	
+917	geonames	1732905	naturalearth	
+917	whosonfirst	102022835	naturalearth	
+917	wikidata	Q856003	naturalearth	
+918	geonames	944385	naturalearth	
+918	whosonfirst	101926389	naturalearth	
+918	wikidata	Q503056	naturalearth	
+919	geonames	519336	naturalearth	
+919	whosonfirst	1175613621	naturalearth	
+919	wikidata	Q2235	naturalearth	
+920	whosonfirst	1141908529	naturalearth	
+920	wikidata	Q3851905	naturalearth	
+921	whosonfirst	1141908531	naturalearth	
+921	wikidata	Q3798263	naturalearth	
+922	geonames	1493197	naturalearth	
+922	whosonfirst	102002207	naturalearth	
+922	wikidata	Q6494	naturalearth	
+923	geonames	1496511	naturalearth	
+923	whosonfirst	890479307	naturalearth	
+923	wikidata	Q175470	naturalearth	
+924	geonames	569696	naturalearth	
+924	whosonfirst	102008989	naturalearth	
+924	wikidata	Q5470	naturalearth	
+925	geonames	1497543	naturalearth	
+925	whosonfirst	102002245	naturalearth	
+925	wikidata	Q172637	naturalearth	
+926	geonames	1494114	naturalearth	
+926	whosonfirst	102013205	naturalearth	
+926	wikidata	Q184147	naturalearth	
+927	geonames	286282	naturalearth	
+927	whosonfirst	890443201	naturalearth	
+927	wikidata	Q943270	naturalearth	
+928	whosonfirst	1141908545	naturalearth	
+928	wikidata	Q42157	naturalearth	
+929	geonames	2014833	naturalearth	
+929	whosonfirst	890480823	naturalearth	
+929	wikidata	Q997040	naturalearth	
+930	geonames	2014927	naturalearth	
+930	whosonfirst	102014033	naturalearth	
+930	wikidata	Q196709	naturalearth	
+931	geonames	1512165	naturalearth	
+931	whosonfirst	102013907	naturalearth	
+931	wikidata	Q104232	naturalearth	
+932	whosonfirst	1141908559	naturalearth	
+933	geonames	1507116	naturalearth	
+933	whosonfirst	102002181	naturalearth	
+933	wikidata	Q135482	naturalearth	
+934	geonames	2015833	naturalearth	
+934	whosonfirst	102015059	naturalearth	
+934	wikidata	Q193636	naturalearth	
+935	geonames	2019912	naturalearth	
+935	whosonfirst	102014465	naturalearth	
+935	wikidata	Q159134	naturalearth	
+936	geonames	2023024	naturalearth	
+936	whosonfirst	1141908565	naturalearth	
+936	wikidata	Q5396422	naturalearth	
+937	geonames	2024444	naturalearth	
+937	whosonfirst	1141908567	naturalearth	
+937	wikidata	Q2283318	naturalearth	
+938	whosonfirst	1141908569	naturalearth	
+939	geonames	2015257	naturalearth	
+939	whosonfirst	1141908571	naturalearth	
+939	wikidata	Q16897387	naturalearth	
+940	whosonfirst	1141908581	naturalearth	
+940	wikidata	Q2069721	naturalearth	
+941	geonames	2026643	naturalearth	
+941	whosonfirst	102015229	naturalearth	
+941	wikidata	Q7769	naturalearth	
+942	geonames	2122850	naturalearth	
+942	whosonfirst	102015361	naturalearth	
+942	wikidata	Q173037	naturalearth	
+943	geonames	2127282	naturalearth	
+943	whosonfirst	102015391	naturalearth	
+943	wikidata	Q103406	naturalearth	
+944	geonames	3530580	naturalearth	
+944	whosonfirst	102000959	naturalearth	
+944	wikidata	Q331661	naturalearth	
+945	geonames	3531023	naturalearth	
+945	whosonfirst	102001489	naturalearth	
+945	wikidata	Q459553	naturalearth	
+946	geonames	2044757	naturalearth	
+946	whosonfirst	1141908589	naturalearth	
+946	wikidata	Q109336	naturalearth	
+947	geonames	1515007	naturalearth	
+947	whosonfirst	1141908595	naturalearth	
+947	wikidata	Q943374	naturalearth	
+948	geonames	2031964	naturalearth	
+948	whosonfirst	1141908603	naturalearth	
+948	wikidata	Q235571	naturalearth	
+949	whosonfirst	1141908607	naturalearth	
+950	geonames	3165524	naturalearth	
+950	whosonfirst	101752697	naturalearth	
+950	wikidata	Q495	naturalearth	
+951	geonames	1281105	naturalearth	
+951	whosonfirst	1141908613	naturalearth	
+951	wikidata	Q1558594	naturalearth	
+952	geonames	1817968	naturalearth	
+952	whosonfirst	890515807	naturalearth	
+952	wikidata	Q486149	naturalearth	
+953	geonames	1802206	naturalearth	
+953	whosonfirst	1141908617	naturalearth	
+953	wikidata	Q360702	naturalearth	
+954	geonames	3652941	naturalearth	
+954	whosonfirst	421201383	naturalearth	
+954	wikidata	Q990716	naturalearth	
+955	geonames	3556969	naturalearth	
+955	whosonfirst	890442093	naturalearth	
+955	wikidata	Q244154	naturalearth	
+956	geonames	3671916	naturalearth	
+956	whosonfirst	1141908625	naturalearth	
+956	wikidata	Q335135	naturalearth	
+957	geonames	3537906	naturalearth	
+957	whosonfirst	890444793	naturalearth	
+957	wikidata	Q211590	naturalearth	
+958	geonames	2861650	naturalearth	
+958	whosonfirst	101748543	naturalearth	
+958	wikidata	Q2090	naturalearth	
+959	geonames	1529167	naturalearth	
+959	whosonfirst	1141908637	naturalearth	
+959	wikidata	Q648696	naturalearth	
+960	whosonfirst	1141908641	naturalearth	
+960	wikidata	Q514796	naturalearth	
+961	geonames	2037799	naturalearth	
+961	whosonfirst	102027935	naturalearth	
+961	wikidata	Q72877	naturalearth	
+962	geonames	1805611	naturalearth	
+962	whosonfirst	102027451	naturalearth	
+962	wikidata	Q71323	naturalearth	
+963	geonames	1808316	naturalearth	
+963	whosonfirst	102027545	naturalearth	
+963	wikidata	Q416669	naturalearth	
+964	geonames	1806466	naturalearth	
+964	whosonfirst	102027493	naturalearth	
+964	wikidata	Q426237	naturalearth	
+965	geonames	1797595	naturalearth	
+965	whosonfirst	102027225	naturalearth	
+965	wikidata	Q58560	naturalearth	
+966	geonames	1785294	naturalearth	
+966	whosonfirst	102027815	naturalearth	
+966	wikidata	Q324293	naturalearth	
+967	geonames	1804879	naturalearth	
+967	whosonfirst	102027425	naturalearth	
+967	wikidata	Q208471	naturalearth	
+968	geonames	2036113	naturalearth	
+968	whosonfirst	102027891	naturalearth	
+968	wikidata	Q75203	naturalearth	
+969	geonames	2037355	naturalearth	
+969	whosonfirst	102027929	naturalearth	
+969	wikidata	Q75026	naturalearth	
+970	geonames	1808198	naturalearth	
+970	whosonfirst	102027543	naturalearth	
+970	wikidata	Q332753	naturalearth	
+971	geonames	1815456	naturalearth	
+971	whosonfirst	102027709	naturalearth	
+971	wikidata	Q57970	naturalearth	
+972	geonames	1784642	naturalearth	
+972	whosonfirst	102026897	naturalearth	
+972	wikidata	Q57958	naturalearth	
+973	geonames	2036109	naturalearth	
+973	whosonfirst	890512903	naturalearth	
+973	wikidata	Q92311	naturalearth	
+974	geonames	2037485	naturalearth	
+974	whosonfirst	890512593	naturalearth	
+974	wikidata	Q1001036	naturalearth	
+975	geonames	2033413	naturalearth	
+975	whosonfirst	890516077	naturalearth	
+975	wikidata	Q349976	naturalearth	
+976	geonames	2129101	naturalearth	
+976	whosonfirst	890531855	naturalearth	
+976	wikidata	Q496667	naturalearth	
+977	geonames	2130203	naturalearth	
+977	whosonfirst	890531859	naturalearth	
+977	wikidata	Q191914	naturalearth	
+978	geonames	1252948	naturalearth	
+978	whosonfirst	102028231	naturalearth	
+978	wikidata	Q25563103	naturalearth	
+979	geonames	1279228	naturalearth	
+979	whosonfirst	102031015	naturalearth	
+979	wikidata	Q223517	naturalearth	
+980	geonames	2983990	naturalearth	
+980	whosonfirst	101751181	naturalearth	
+980	wikidata	Q647	naturalearth	
+981	geonames	2990440	naturalearth	
+981	whosonfirst	101749273	naturalearth	
+981	wikidata	Q33959	naturalearth	
+982	geonames	3874997	naturalearth	
+982	whosonfirst	1141908659	naturalearth	
+982	wikidata	Q1909281	naturalearth	
+983	geonames	3421193	naturalearth	
+983	whosonfirst	101870625	naturalearth	
+983	wikidata	Q545767	naturalearth	
+984	geonames	3419714	naturalearth	
+984	whosonfirst	1141908673	naturalearth	
+984	wikidata	Q1007098	naturalearth	
+985	geonames	3423146	naturalearth	
+985	whosonfirst	101870707	naturalearth	
+985	wikidata	Q191047	naturalearth	
+986	geonames	615532	naturalearth	
+986	whosonfirst	421174977	naturalearth	
+986	wikidata	Q25475	naturalearth	
+987	geonames	653272	naturalearth	
+987	whosonfirst	101814517	naturalearth	
+987	wikidata	Q744704	naturalearth	
+988	geonames	1519928	naturalearth	
+988	whosonfirst	421203967	naturalearth	
+988	wikidata	Q488990	naturalearth	
+989	geonames	1522203	naturalearth	
+989	whosonfirst	421175069	naturalearth	
+989	wikidata	Q490643	naturalearth	
+990	geonames	1525988	naturalearth	
+990	whosonfirst	421167457	naturalearth	
+990	wikidata	Q2391391	naturalearth	
+991	geonames	128447	naturalearth	
+991	whosonfirst	1141908689	naturalearth	
+991	wikidata	Q720403	naturalearth	
+992	geonames	1517945	naturalearth	
+992	whosonfirst	421168871	naturalearth	
+992	wikidata	Q848638	naturalearth	
+993	geonames	5024719	naturalearth	
+993	whosonfirst	85968517	naturalearth	
+993	wikidata	Q485708	naturalearth	
+994	geonames	5325738	naturalearth	
+994	whosonfirst	85923307	naturalearth	
+994	wikidata	Q49256	naturalearth	
+995	geonames	5713587	naturalearth	
+995	whosonfirst	101716033	naturalearth	
+995	wikidata	Q671288	naturalearth	
+996	geonames	4676740	naturalearth	
+996	whosonfirst	101724157	naturalearth	
+996	wikidata	Q51693	naturalearth	
+997	geonames	3629576	naturalearth	
+997	whosonfirst	421186957	naturalearth	
+997	wikidata	Q1020279	naturalearth	
+998	geonames	4155995	naturalearth	
+998	whosonfirst	85932609	naturalearth	
+998	wikidata	Q506451	naturalearth	
+999	geonames	4905687	naturalearth	
+999	whosonfirst	85940007	naturalearth	
+999	wikidata	Q233129	naturalearth	
+1000	geonames	4509177	naturalearth	
+1000	whosonfirst	101712381	naturalearth	
+1000	wikidata	Q16567	naturalearth	
+1001	geonames	5122432	naturalearth	
+1001	whosonfirst	85978779	naturalearth	
+1001	wikidata	Q217346	naturalearth	
+1002	whosonfirst	1141908701	naturalearth	
+1002	wikidata	Q430374	naturalearth	
+1003	geonames	71334	naturalearth	
+1003	whosonfirst	1141908707	naturalearth	
+1003	wikidata	Q991395	naturalearth	
+1004	geonames	5872531	naturalearth	
+1004	whosonfirst	1141908711	naturalearth	
+1004	wikidata	Q1866801	naturalearth	
+1005	geonames	5866063	naturalearth	
+1005	whosonfirst	85915751	naturalearth	
+1005	wikidata	Q79422	naturalearth	
+1006	geonames	701822	naturalearth	
+1006	whosonfirst	101752849	naturalearth	
+1006	wikidata	Q37133	naturalearth	
+1007	whosonfirst	1141908727	naturalearth	
+1007	wikidata	Q12217525	naturalearth	
+1008	geonames	1151254	naturalearth	
+1008	whosonfirst	102024177	naturalearth	
+1008	wikidata	Q844430	naturalearth	
+1009	geonames	1587923	naturalearth	
+1009	whosonfirst	890443895	naturalearth	
+1009	wikidata	Q19316	naturalearth	
+1010	geonames	895953	naturalearth	
+1010	whosonfirst	421176941	naturalearth	
+1010	wikidata	Q145470	naturalearth	
+1011	geonames	3406910	naturalearth	
+1011	whosonfirst	101943025	naturalearth	
+1011	wikidata	Q1807313	naturalearth	
+1012	geonames	3459505	naturalearth	
+1012	whosonfirst	101951437	naturalearth	
+1012	wikidata	Q193019	naturalearth	
+1013	geonames	3472766	naturalearth	
+1013	whosonfirst	101947571	naturalearth	
+1013	wikidata	Q818261	naturalearth	
+1014	geonames	6062333	naturalearth	
+1014	whosonfirst	1141908737	naturalearth	
+1014	wikidata	Q402571	naturalearth	
+1015	geonames	5976257	naturalearth	
+1015	whosonfirst	1141908743	naturalearth	
+1015	wikidata	Q718822	naturalearth	
+1016	whosonfirst	1141908745	naturalearth	
+1016	wikidata	Q597458	naturalearth	
+1017	whosonfirst	1141908753	naturalearth	
+1017	wikidata	Q141699	naturalearth	
+1018	whosonfirst	1141908757	naturalearth	
+1018	wikidata	Q147196	naturalearth	
+1019	geonames	3836620	naturalearth	
+1019	whosonfirst	1141908763	naturalearth	
+1019	wikidata	Q1755283	naturalearth	
+1020	geonames	1147242	naturalearth	
+1020	whosonfirst	1141908765	naturalearth	
+1020	wikidata	Q214495	naturalearth	
+1021	geonames	3909234	naturalearth	
+1021	whosonfirst	890440355	naturalearth	
+1021	wikidata	Q35246	naturalearth	
+1022	geonames	627907	naturalearth	
+1022	whosonfirst	421181155	naturalearth	
+1022	wikidata	Q2678	naturalearth	
+1023	geonames	2068110	naturalearth	
+1023	whosonfirst	101941273	naturalearth	
+1023	wikidata	Q1110973	naturalearth	
+1024	geonames	2067086	naturalearth	
+1024	whosonfirst	101937455	naturalearth	
+1024	wikidata	Q1890499	naturalearth	
+1025	geonames	2166309	naturalearth	
+1025	whosonfirst	101930333	naturalearth	
+1025	wikidata	Q581879	naturalearth	
+1026	geonames	2164771	naturalearth	
+1026	whosonfirst	101930485	naturalearth	
+1026	wikidata	Q1025587	naturalearth	
+1027	geonames	2171507	naturalearth	
+1027	whosonfirst	101932379	naturalearth	
+1027	wikidata	Q187861	naturalearth	
+1028	geonames	2075074	naturalearth	
+1028	whosonfirst	1141908797	naturalearth	
+1028	wikidata	Q776796	naturalearth	
+1029	geonames	2146971	naturalearth	
+1029	whosonfirst	1141908809	naturalearth	
+1029	wikidata	Q7710771	naturalearth	
+1030	geonames	2162683	naturalearth	
+1030	whosonfirst	101934591	naturalearth	
+1030	wikidata	Q690795	naturalearth	
+1031	geonames	2644605	naturalearth	
+1031	whosonfirst	101874215	naturalearth	
+1031	wikidata	Q213485	naturalearth	
+1032	geonames	1185188	naturalearth	
+1032	whosonfirst	421193873	naturalearth	
+1032	wikidata	Q994514	naturalearth	
+1033	geonames	1308522	naturalearth	
+1033	whosonfirst	890440013	naturalearth	
+1033	wikidata	Q1360304	naturalearth	
+1034	geonames	2685750	naturalearth	
+1034	whosonfirst	101839541	naturalearth	
+1034	wikidata	Q26515	naturalearth	
+1035	geonames	1610780	naturalearth	
+1035	whosonfirst	102025409	naturalearth	
+1035	wikidata	Q651286	naturalearth	
+1036	geonames	3691148	naturalearth	
+1036	whosonfirst	890445025	naturalearth	
+1036	wikidata	Q827640	naturalearth	
+1037	geonames	3938415	naturalearth	
+1037	whosonfirst	1141908825	naturalearth	
+1037	wikidata	Q1000341	naturalearth	
+1038	whosonfirst	1141908827	naturalearth	
+1039	geonames	2513947	naturalearth	
+1039	whosonfirst	101748167	naturalearth	
+1039	wikidata	Q5831	naturalearth	
+1040	geonames	2512989	naturalearth	
+1040	whosonfirst	101748237	naturalearth	
+1040	wikidata	Q8826	naturalearth	
+1041	geonames	364103	naturalearth	
+1041	whosonfirst	890431203	naturalearth	
+1041	wikidata	Q852528	naturalearth	
+1042	geonames	379062	naturalearth	
+1042	whosonfirst	1141908837	naturalearth	
+1042	wikidata	Q311199	naturalearth	
+1043	geonames	371760	naturalearth	
+1043	whosonfirst	1141908843	naturalearth	
+1043	wikidata	Q587715	naturalearth	
+1044	geonames	369154	naturalearth	
+1044	whosonfirst	1141908847	naturalearth	
+1044	wikidata	Q1992727	naturalearth	
+1045	geonames	990930	naturalearth	
+1045	whosonfirst	101924789	naturalearth	
+1045	wikidata	Q125905	naturalearth	
+1046	whosonfirst	1141908863	naturalearth	
+1046	wikidata	Q541656	naturalearth	
+1047	geonames	986846	naturalearth	
+1047	whosonfirst	101926645	naturalearth	
+1047	wikidata	Q264014	naturalearth	
+1048	geonames	965301	naturalearth	
+1048	whosonfirst	101927867	naturalearth	
+1048	wikidata	Q185591	naturalearth	
+1049	geonames	1045114	naturalearth	
+1049	whosonfirst	421195191	naturalearth	
+1049	wikidata	Q456577	naturalearth	
+1050	geonames	54225	naturalearth	
+1050	whosonfirst	1141908875	naturalearth	
+1050	wikidata	Q657428	naturalearth	
+1051	geonames	4031574	naturalearth	
+1051	whosonfirst	890482091	naturalearth	
+1051	wikidata	Q1014296	naturalearth	
+1052	whosonfirst	1141908879	naturalearth	
+1053	geonames	476062	naturalearth	
+1053	whosonfirst	102002117	naturalearth	
+1053	wikidata	Q111048	naturalearth	
+1054	geonames	576317	naturalearth	
+1054	whosonfirst	102009245	naturalearth	
+1054	wikidata	Q105133	naturalearth	
+1055	geonames	511794	naturalearth	
+1055	whosonfirst	102001931	naturalearth	
+1055	wikidata	Q179387	naturalearth	
+1056	geonames	554840	naturalearth	
+1056	whosonfirst	102008767	naturalearth	
+1056	wikidata	Q5426	naturalearth	
+1057	geonames	286987	naturalearth	
+1057	whosonfirst	890443205	naturalearth	
+1057	wikidata	Q1915327	naturalearth	
+1058	geonames	60019	naturalearth	
+1058	whosonfirst	421197275	naturalearth	
+1058	wikidata	Q1019060	naturalearth	
+1059	geonames	1698829	naturalearth	
+1059	whosonfirst	421204391	naturalearth	
+1059	wikidata	Q2207	naturalearth	
+1060	geonames	55671	naturalearth	
+1060	whosonfirst	421178303	naturalearth	
+1060	wikidata	Q270787	naturalearth	
+1061	geonames	3522343	naturalearth	
+1061	whosonfirst	101991487	naturalearth	
+1061	wikidata	Q2991571	naturalearth	
+1062	geonames	2337639	naturalearth	
+1062	whosonfirst	890434619	naturalearth	
+1062	wikidata	Q587085	naturalearth	
+1063	geonames	3356264	naturalearth	
+1063	whosonfirst	421189849	naturalearth	
+1063	wikidata	Q160884	naturalearth	
+1064	geonames	878281	naturalearth	
+1064	whosonfirst	1141908899	naturalearth	
+1064	wikidata	Q829886	naturalearth	
+1065	whosonfirst	1141908901	naturalearth	
+1065	wikidata	Q842810	naturalearth	
+1066	geonames	1214204	naturalearth	
+1066	whosonfirst	102018381	naturalearth	
+1066	wikidata	Q5979	naturalearth	
+1067	geonames	1636544	naturalearth	
+1067	whosonfirst	102019871	naturalearth	
+1067	wikidata	Q15847	naturalearth	
+1068	geonames	2278158	naturalearth	
+1068	whosonfirst	421178827	naturalearth	
+1068	wikidata	Q269222	naturalearth	
+1069	geonames	184622	naturalearth	
+1069	whosonfirst	421198615	naturalearth	
+1069	wikidata	Q239421	naturalearth	
+1070	geonames	1734759	naturalearth	
+1070	whosonfirst	102023085	naturalearth	
+1070	wikidata	Q61089	naturalearth	
+1071	geonames	1734199	naturalearth	
+1071	whosonfirst	102022935	naturalearth	
+1071	wikidata	Q995163	naturalearth	
+1072	geonames	1733432	naturalearth	
+1072	whosonfirst	102022883	naturalearth	
+1072	wikidata	Q137271	naturalearth	
+1073	geonames	1076105	naturalearth	
+1073	whosonfirst	421167185	naturalearth	
+1073	wikidata	Q492217	naturalearth	
+1074	geonames	1058390	naturalearth	
+1074	whosonfirst	1141908919	naturalearth	
+1074	wikidata	Q1028252	naturalearth	
+1075	geonames	1630789	naturalearth	
+1075	whosonfirst	102019381	naturalearth	
+1075	wikidata	Q14168	naturalearth	
+1076	geonames	1629380	naturalearth	
+1076	whosonfirst	102019247	naturalearth	
+1076	wikidata	Q1708604	naturalearth	
+1077	geonames	3654533	naturalearth	
+1077	whosonfirst	421201387	naturalearth	
+1077	wikidata	Q215080	naturalearth	
+1078	geonames	2315728	naturalearth	
+1078	whosonfirst	421198493	naturalearth	
+1078	wikidata	Q1006116	naturalearth	
+1079	geonames	245338	naturalearth	
+1079	whosonfirst	890451555	naturalearth	
+1079	wikidata	Q451529	naturalearth	
+1080	whosonfirst	1141908933	naturalearth	
+1080	wikidata	Q187284	naturalearth	
+1081	geonames	2886242	naturalearth	
+1081	whosonfirst	101752771	naturalearth	
+1081	wikidata	Q365	naturalearth	
+1082	geonames	1793900	naturalearth	
+1082	whosonfirst	890513755	naturalearth	
+1082	wikidata	Q426644	naturalearth	
+1083	geonames	2315417	naturalearth	
+1083	whosonfirst	421175903	naturalearth	
+1083	wikidata	Q943652	naturalearth	
+1084	geonames	922741	naturalearth	
+1084	whosonfirst	421179973	naturalearth	
+1084	wikidata	Q18780	naturalearth	
+1085	geonames	3381303	naturalearth	
+1085	whosonfirst	1141908943	naturalearth	
+1085	wikidata	Q273312	naturalearth	
+1086	geonames	2298890	naturalearth	
+1086	whosonfirst	421168961	naturalearth	
+1086	wikidata	Q182059	naturalearth	
+1087	geonames	1270668	naturalearth	
+1087	whosonfirst	102030169	naturalearth	
+1087	wikidata	Q3120966	naturalearth	
+1088	geonames	1276533	naturalearth	
+1088	whosonfirst	102030739	naturalearth	
+1088	wikidata	Q270176	naturalearth	
+1089	geonames	2453514	naturalearth	
+1089	whosonfirst	421191913	naturalearth	
+1089	wikidata	Q855986	naturalearth	
+1090	geonames	3877918	naturalearth	
+1090	whosonfirst	102017293	naturalearth	
+1090	wikidata	Q51060	naturalearth	
+1091	geonames	3873775	naturalearth	
+1091	whosonfirst	102017057	naturalearth	
+1091	wikidata	Q4582	naturalearth	
+1092	geonames	2380975	naturalearth	
+1092	whosonfirst	1141908959	naturalearth	
+1092	wikidata	Q94910	naturalearth	
+1093	geonames	2217440	naturalearth	
+1093	whosonfirst	1141908963	naturalearth	
+1093	wikidata	Q192237	naturalearth	
+1094	geonames	88533	naturalearth	
+1094	whosonfirst	421205149	naturalearth	
+1094	wikidata	Q137320	naturalearth	
+1095	geonames	611847	naturalearth	
+1095	whosonfirst	421181479	naturalearth	
+1095	wikidata	Q40811	naturalearth	
+1096	geonames	339219	naturalearth	
+1096	whosonfirst	890441629	naturalearth	
+1096	wikidata	Q755752	naturalearth	
+1097	geonames	336350	naturalearth	
+1097	whosonfirst	421173609	naturalearth	
+1097	wikidata	Q745871	naturalearth	
+1098	geonames	653281	naturalearth	
+1098	whosonfirst	101839183	naturalearth	
+1098	wikidata	Q203619	naturalearth	
+1099	geonames	608668	naturalearth	
+1099	whosonfirst	421168747	naturalearth	
+1099	wikidata	Q487439	naturalearth	
+1100	geonames	610298	naturalearth	
+1100	whosonfirst	1141908983	naturalearth	
+1100	wikidata	Q650715	naturalearth	
+1101	geonames	140463	naturalearth	
+1101	whosonfirst	1141908987	naturalearth	
+1101	wikidata	Q193806	naturalearth	
+1102	geonames	1159301	naturalearth	
+1102	whosonfirst	421177981	naturalearth	
+1102	wikidata	Q140561	naturalearth	
+1103	geonames	2422924	naturalearth	
+1103	whosonfirst	1141908995	naturalearth	
+1103	wikidata	Q891240	naturalearth	
+1104	geonames	3664207	naturalearth	
+1104	whosonfirst	101941611	naturalearth	
+1104	wikidata	Q1793768	naturalearth	
+1105	geonames	3662342	naturalearth	
+1105	whosonfirst	101941549	naturalearth	
+1105	wikidata	Q694840	naturalearth	
+1106	geonames	3394023	naturalearth	
+1106	whosonfirst	101946845	naturalearth	
+1106	wikidata	Q131620	naturalearth	
+1107	whosonfirst	1141909001	naturalearth	
+1108	geonames	3406545	naturalearth	
+1108	whosonfirst	101942917	naturalearth	
+1108	wikidata	Q1813001	naturalearth	
+1109	whosonfirst	1141909007	naturalearth	
+1110	whosonfirst	1141909013	naturalearth	
+1110	wikidata	Q732088	naturalearth	
+1111	geonames	3398379	naturalearth	
+1111	whosonfirst	101944579	naturalearth	
+1111	wikidata	Q1807902	naturalearth	
+1112	geonames	3467577	naturalearth	
+1112	whosonfirst	101947349	naturalearth	
+1112	wikidata	Q1772515	naturalearth	
+1113	geonames	3450063	naturalearth	
+1113	whosonfirst	101948923	naturalearth	
+1113	wikidata	Q1761852	naturalearth	
+1114	geonames	6091143	naturalearth	
+1114	whosonfirst	1141909023	naturalearth	
+1114	wikidata	Q1020012	naturalearth	
+1115	geonames	6071618	naturalearth	
+1115	whosonfirst	890456255	naturalearth	
+1115	wikidata	Q368241	naturalearth	
+1116	geonames	6113365	naturalearth	
+1116	whosonfirst	101740817	naturalearth	
+1116	wikidata	Q590205	naturalearth	
+1117	geonames	6295922	naturalearth	
+1117	whosonfirst	1141909039	naturalearth	
+1117	wikidata	Q501744	naturalearth	
+1118	geonames	6176992	naturalearth	
+1118	whosonfirst	1141909051	naturalearth	
+1118	wikidata	Q1025947	naturalearth	
+1119	geonames	5991055	naturalearth	
+1119	whosonfirst	1141909063	naturalearth	
+1119	wikidata	Q993714	naturalearth	
+1120	geonames	5983577	naturalearth	
+1120	whosonfirst	1141909073	naturalearth	
+1120	wikidata	Q991143	naturalearth	
+1121	geonames	6947098	naturalearth	
+1121	whosonfirst	1141909085	naturalearth	
+1121	wikidata	Q15068820	naturalearth	
+1122	geonames	6111689	naturalearth	
+1122	whosonfirst	1141909087	naturalearth	
+1122	wikidata	Q7230519	naturalearth	
+1123	geonames	3430443	naturalearth	
+1123	whosonfirst	421169047	naturalearth	
+1123	wikidata	Q1022275	naturalearth	
+1124	geonames	3449433	naturalearth	
+1124	whosonfirst	101965655	naturalearth	
+1124	wikidata	Q81882	naturalearth	
+1125	geonames	1142264	naturalearth	
+1125	whosonfirst	421203117	naturalearth	
+1125	wikidata	Q593156	naturalearth	
+1126	geonames	3347939	naturalearth	
+1126	whosonfirst	1141909109	naturalearth	
+1126	wikidata	Q223914	naturalearth	
+1127	geonames	3347719	naturalearth	
+1127	whosonfirst	421176109	naturalearth	
+1127	wikidata	Q618643	naturalearth	
+1128	geonames	2483761	naturalearth	
+1128	whosonfirst	890440309	naturalearth	
+1128	wikidata	Q582905	naturalearth	
+1129	geonames	2475475	naturalearth	
+1129	whosonfirst	890440141	naturalearth	
+1129	wikidata	Q852515	naturalearth	
+1130	geonames	732770	naturalearth	
+1130	whosonfirst	101748905	naturalearth	
+1130	wikidata	Q6509	naturalearth	
+1131	geonames	4562635	naturalearth	
+1131	whosonfirst	101919135	naturalearth	
+1131	wikidata	Q640728	naturalearth	
+1132	whosonfirst	1141909145	naturalearth	
+1132	wikidata	Q614754	naturalearth	
+1133	geonames	921772	naturalearth	
+1133	whosonfirst	421195687	naturalearth	
+1133	wikidata	Q3901	naturalearth	
+1134	geonames	3421005	naturalearth	
+1134	whosonfirst	1141909151	naturalearth	
+1134	wikidata	Q2086923	naturalearth	
+1135	geonames	1668355	naturalearth	
+1135	whosonfirst	102026643	naturalearth	
+1135	wikidata	Q140631	naturalearth	
+1136	geonames	1177662	naturalearth	
+1136	whosonfirst	421182299	naturalearth	
+1136	wikidata	Q243322	naturalearth	
+1137	geonames	1790645	naturalearth	
+1137	whosonfirst	102027043	naturalearth	
+1137	wikidata	Q68744	naturalearth	
+1138	geonames	1799629	naturalearth	
+1138	whosonfirst	102027277	naturalearth	
+1138	wikidata	Q404763	naturalearth	
+1139	geonames	1886760	naturalearth	
+1139	whosonfirst	102027777	naturalearth	
+1139	wikidata	Q42622	naturalearth	
+1140	geonames	1256436	naturalearth	
+1140	whosonfirst	102028657	naturalearth	
+1140	wikidata	Q237847	naturalearth	
+1141	geonames	1268782	naturalearth	
+1141	whosonfirst	102029941	naturalearth	
+1141	wikidata	Q33377	naturalearth	
+1142	geonames	1279017	naturalearth	
+1142	whosonfirst	102030997	naturalearth	
+1142	wikidata	Q201832	naturalearth	
+1143	geonames	1272979	naturalearth	
+1143	whosonfirst	102030401	naturalearth	
+1143	wikidata	Q244159	naturalearth	
+1144	geonames	5045360	naturalearth	
+1144	whosonfirst	85953191	naturalearth	
+1144	wikidata	Q28848	naturalearth	
+1145	geonames	5855927	naturalearth	
+1145	whosonfirst	85937449	naturalearth	
+1145	wikidata	Q216258	naturalearth	
+1146	geonames	5563397	naturalearth	
+1146	whosonfirst	85922749	naturalearth	
+1146	wikidata	Q488702	naturalearth	
+1147	geonames	4280539	naturalearth	
+1147	whosonfirst	85945467	naturalearth	
+1147	wikidata	Q41057	naturalearth	
+1148	geonames	4553433	naturalearth	
+1148	whosonfirst	101714287	naturalearth	
+1148	wikidata	Q44989	naturalearth	
+1149	geonames	4671654	naturalearth	
+1149	whosonfirst	101724577	naturalearth	
+1149	wikidata	Q16559	naturalearth	
+1150	geonames	4160021	naturalearth	
+1150	whosonfirst	85932547	naturalearth	
+1150	wikidata	Q16568	naturalearth	
+1151	geonames	3573890	naturalearth	
+1151	whosonfirst	1141909165	naturalearth	
+1151	wikidata	Q39178	naturalearth	
+1152	geonames	702550	naturalearth	
+1152	whosonfirst	101752483	naturalearth	
+1152	wikidata	Q36036	naturalearth	
+1153	geonames	709930	naturalearth	
+1153	whosonfirst	101752861	naturalearth	
+1153	wikidata	Q48256	naturalearth	
+1154	geonames	1217662	naturalearth	
+1154	whosonfirst	421173627	naturalearth	
+1154	wikidata	Q5764	naturalearth	
+1155	geonames	1514588	naturalearth	
+1155	whosonfirst	421203169	naturalearth	
+1155	wikidata	Q487656	naturalearth	
+1156	geonames	911148	naturalearth	
+1156	whosonfirst	421174121	naturalearth	
+1156	wikidata	Q239580	naturalearth	
+1157	geonames	910111	naturalearth	
+1157	whosonfirst	421173197	naturalearth	
+1157	wikidata	Q1866604	naturalearth	
+1158	geonames	740264	naturalearth	
+1158	whosonfirst	101911033	naturalearth	
+1158	wikidata	Q160450	naturalearth	
+1159	geonames	2440485	naturalearth	
+1159	whosonfirst	421197251	naturalearth	
+1159	wikidata	Q3674	naturalearth	
+1160	geonames	2441291	naturalearth	
+1160	whosonfirst	890439955	naturalearth	
+1160	wikidata	Q664550	naturalearth	
+1161	geonames	1150515	naturalearth	
+1161	whosonfirst	102024111	naturalearth	
+1161	wikidata	Q840951	naturalearth	
+1162	geonames	3693345	naturalearth	
+1162	whosonfirst	890442157	naturalearth	
+1162	wikidata	Q217071	naturalearth	
+1163	geonames	3939459	naturalearth	
+1163	whosonfirst	890442211	naturalearth	
+1163	wikidata	Q468782	naturalearth	
+1164	geonames	2250805	naturalearth	
+1164	whosonfirst	421168951	naturalearth	
+1164	wikidata	Q847677	naturalearth	
+1165	geonames	370737	naturalearth	
+1165	whosonfirst	421179959	naturalearth	
+1165	wikidata	Q220049	naturalearth	
+1166	geonames	3060972	naturalearth	
+1166	whosonfirst	101913495	naturalearth	
+1166	wikidata	Q1780	naturalearth	
+1167	geonames	1002145	naturalearth	
+1167	whosonfirst	101928063	naturalearth	
+1167	wikidata	Q370456	naturalearth	
+1168	geonames	1033356	naturalearth	
+1168	whosonfirst	421203095	naturalearth	
+1168	wikidata	Q323801	naturalearth	
+1169	geonames	2090409	naturalearth	
+1169	whosonfirst	421197897	naturalearth	
+1169	wikidata	Q1017362	naturalearth	
+1170	geonames	3193044	naturalearth	
+1170	whosonfirst	1141909195	naturalearth	
+1170	wikidata	Q23564	naturalearth	
+1171	geonames	554234	naturalearth	
+1171	whosonfirst	102002441	naturalearth	
+1171	wikidata	Q1829	naturalearth	
+1172	geonames	468902	naturalearth	
+1172	whosonfirst	102002681	naturalearth	
+1172	wikidata	Q2423	naturalearth	
+1173	geonames	542420	naturalearth	
+1173	whosonfirst	102008053	naturalearth	
+1173	wikidata	Q3646	naturalearth	
+1174	geonames	472045	naturalearth	
+1174	whosonfirst	102005377	naturalearth	
+1174	wikidata	Q3426	naturalearth	
+1175	geonames	515003	naturalearth	
+1175	whosonfirst	102011079	naturalearth	
+1175	wikidata	Q5337	naturalearth	
+1176	geonames	1503901	naturalearth	
+1176	whosonfirst	102012857	naturalearth	
+1176	wikidata	Q6066	naturalearth	
+1177	geonames	1835235	naturalearth	
+1177	whosonfirst	102026311	naturalearth	
+1177	wikidata	Q20921	naturalearth	
+1178	geonames	1838524	naturalearth	
+1178	whosonfirst	102026353	naturalearth	
+1178	wikidata	Q16520	naturalearth	
+1179	geonames	1707404	naturalearth	
+1179	whosonfirst	1141909201	naturalearth	
+1179	wikidata	Q39738	naturalearth	
+1180	geonames	1512236	naturalearth	
+1180	whosonfirst	102014169	naturalearth	
+1180	wikidata	Q875	naturalearth	
+1181	geonames	2026023	naturalearth	
+1181	whosonfirst	102014497	naturalearth	
+1181	wikidata	Q1003237	naturalearth	
+1182	geonames	2020838	naturalearth	
+1182	whosonfirst	102002315	naturalearth	
+1182	wikidata	Q157493	naturalearth	
+1183	geonames	2022890	naturalearth	
+1183	whosonfirst	102015519	naturalearth	
+1183	wikidata	Q4454	naturalearth	
+1184	geonames	2122614	naturalearth	
+1184	whosonfirst	102015355	naturalearth	
+1184	wikidata	Q177782	naturalearth	
+1185	geonames	4004898	naturalearth	
+1185	whosonfirst	101993983	naturalearth	
+1185	wikidata	Q189138	naturalearth	
+1186	geonames	3522507	naturalearth	
+1186	whosonfirst	101995147	naturalearth	
+1186	wikidata	Q131429	naturalearth	
+1187	geonames	2339354	naturalearth	
+1187	whosonfirst	1125988111	naturalearth	
+1187	wikidata	Q183298	naturalearth	
+1188	geonames	2032007	naturalearth	
+1188	whosonfirst	890442035	naturalearth	
+1188	wikidata	Q822808	naturalearth	
+1189	geonames	3355672	naturalearth	
+1189	whosonfirst	421181465	naturalearth	
+1189	wikidata	Q159325	naturalearth	
+1190	geonames	2462881	naturalearth	
+1190	whosonfirst	890453183	naturalearth	
+1190	wikidata	Q47837	naturalearth	
+1191	geonames	186827	naturalearth	
+1191	whosonfirst	890442923	naturalearth	
+1191	wikidata	Q934149	naturalearth	
+1192	geonames	1529531	naturalearth	
+1192	whosonfirst	1141909219	naturalearth	
+1192	wikidata	Q319114	naturalearth	
+1193	geonames	1816751	naturalearth	
+1193	whosonfirst	890514425	naturalearth	
+1193	wikidata	Q533157	naturalearth	
+1194	geonames	1790840	naturalearth	
+1194	whosonfirst	102027045	naturalearth	
+1194	wikidata	Q571652	naturalearth	
+1195	geonames	1795874	naturalearth	
+1195	whosonfirst	102027171	naturalearth	
+1195	wikidata	Q59107	naturalearth	
+1196	geonames	1625812	naturalearth	
+1196	whosonfirst	102018909	naturalearth	
+1196	wikidata	Q4803	naturalearth	
+1197	geonames	3622247	naturalearth	
+1197	whosonfirst	421172761	naturalearth	
+1197	wikidata	Q30620	naturalearth	
+1198	geonames	3536729	naturalearth	
+1198	whosonfirst	1141909233	naturalearth	
+1198	wikidata	Q117040	naturalearth	
+1199	geonames	3575635	naturalearth	
+1199	whosonfirst	890442101	naturalearth	
+1199	wikidata	Q36281	naturalearth	
+1200	geonames	361320	naturalearth	
+1200	whosonfirst	421168711	naturalearth	
+1200	wikidata	Q203299	naturalearth	
+1201	geonames	1279715	naturalearth	
+1201	whosonfirst	102026787	naturalearth	
+1201	wikidata	Q1211183	naturalearth	
+1202	geonames	1808370	naturalearth	
+1202	whosonfirst	102027553	naturalearth	
+1202	wikidata	Q144663	naturalearth	
+1203	geonames	1789647	naturalearth	
+1203	whosonfirst	102027021	naturalearth	
+1203	wikidata	Q224603	naturalearth	
+1204	geonames	1795270	naturalearth	
+1204	whosonfirst	102027161	naturalearth	
+1204	wikidata	Q58401	naturalearth	
+1205	geonames	1803318	naturalearth	
+1205	whosonfirst	102027371	naturalearth	
+1205	wikidata	Q373346	naturalearth	
+1206	geonames	1856717	naturalearth	
+1206	whosonfirst	102031527	naturalearth	
+1206	wikidata	Q204308	naturalearth	
+1207	geonames	2038067	naturalearth	
+1207	whosonfirst	102027943	naturalearth	
+1207	wikidata	Q570829	naturalearth	
+1208	geonames	2036581	naturalearth	
+1208	whosonfirst	102027905	naturalearth	
+1208	wikidata	Q29003	naturalearth	
+1209	geonames	2037860	naturalearth	
+1209	whosonfirst	102027937	naturalearth	
+1209	wikidata	Q304848	naturalearth	
+1210	geonames	1857910	naturalearth	
+1210	whosonfirst	102031567	naturalearth	
+1210	wikidata	Q34600	naturalearth	
+1211	geonames	214974	naturalearth	
+1211	whosonfirst	890440099	naturalearth	
+1211	wikidata	Q732801	naturalearth	
+1212	geonames	2413876	naturalearth	
+1212	whosonfirst	421167921	naturalearth	
+1212	wikidata	Q3726	naturalearth	
+1213	geonames	1253184	naturalearth	
+1213	whosonfirst	102028271	naturalearth	
+1213	wikidata	Q200017	naturalearth	
+1214	geonames	1254163	naturalearth	
+1214	whosonfirst	102028407	naturalearth	
+1214	wikidata	Q167715	naturalearth	
+1215	geonames	1263780	naturalearth	
+1215	whosonfirst	102029439	naturalearth	
+1215	wikidata	Q127041	naturalearth	
+1216	geonames	1279105	naturalearth	
+1216	whosonfirst	102031005	naturalearth	
+1216	wikidata	Q213014	naturalearth	
+1217	geonames	2995469	naturalearth	
+1217	whosonfirst	101749199	naturalearth	
+1217	wikidata	Q23482	naturalearth	
+1218	geonames	3884373	naturalearth	
+1218	whosonfirst	102017509	naturalearth	
+1218	wikidata	Q14467	naturalearth	
+1219	geonames	5368361	naturalearth	
+1219	whosonfirst	85923517	naturalearth	
+1219	wikidata	Q65	naturalearth	
+1220	geonames	3882428	naturalearth	
+1220	whosonfirst	1141909269	naturalearth	
+1220	wikidata	Q16910	naturalearth	
+1221	geonames	2381291	naturalearth	
+1221	whosonfirst	1141909273	naturalearth	
+1221	wikidata	Q175596	naturalearth	
+1222	geonames	2214846	naturalearth	
+1222	whosonfirst	421168935	naturalearth	
+1222	wikidata	Q131323	naturalearth	
+1223	geonames	98860	naturalearth	
+1223	whosonfirst	421168639	naturalearth	
+1223	wikidata	Q168193	naturalearth	
+1224	geonames	634963	naturalearth	
+1224	whosonfirst	101748431	naturalearth	
+1224	wikidata	Q40840	naturalearth	
+1225	geonames	1519922	naturalearth	
+1225	whosonfirst	421204885	naturalearth	
+1225	wikidata	Q491123	naturalearth	
+1226	geonames	1520316	naturalearth	
+1226	whosonfirst	421167389	naturalearth	
+1226	wikidata	Q162548	naturalearth	
+1227	geonames	141681	naturalearth	
+1227	whosonfirst	1141909283	naturalearth	
+1227	wikidata	Q154814	naturalearth	
+1228	geonames	1516905	naturalearth	
+1228	whosonfirst	890437805	naturalearth	
+1228	wikidata	Q486545	naturalearth	
+1229	geonames	1269633	naturalearth	
+1229	whosonfirst	102030029	naturalearth	
+1229	wikidata	Q200878	naturalearth	
+1230	geonames	2419992	naturalearth	
+1230	whosonfirst	890444425	naturalearth	
+1230	wikidata	Q874317	naturalearth	
+1231	geonames	3388368	naturalearth	
+1231	whosonfirst	101943433	naturalearth	
+1231	wikidata	Q28441	naturalearth	
+1232	geonames	6316881	naturalearth	
+1232	whosonfirst	1141909287	naturalearth	
+1232	wikidata	Q1805608	naturalearth	
+1233	geonames	3465038	naturalearth	
+1233	whosonfirst	101961233	naturalearth	
+1233	wikidata	Q170762	naturalearth	
+1234	geonames	3444914	naturalearth	
+1234	whosonfirst	101949621	naturalearth	
+1234	wikidata	Q22062839	naturalearth	
+1235	geonames	5983720	naturalearth	
+1235	whosonfirst	101735445	naturalearth	
+1235	wikidata	Q2030	naturalearth	
+1236	geonames	6943713	naturalearth	
+1236	whosonfirst	1141909307	naturalearth	
+1236	wikidata	Q372324	naturalearth	
+1237	geonames	5994839	naturalearth	
+1237	whosonfirst	890456227	naturalearth	
+1237	wikidata	Q767147	naturalearth	
+1238	geonames	3164603	naturalearth	
+1238	whosonfirst	101752689	naturalearth	
+1238	wikidata	Q641	naturalearth	
+1239	geonames	3837856	naturalearth	
+1239	whosonfirst	890437287	naturalearth	
+1239	wikidata	Q47772	naturalearth	
+1240	geonames	3467865	naturalearth	
+1240	whosonfirst	101956069	naturalearth	
+1240	wikidata	Q171617	naturalearth	
+1241	geonames	1133616	naturalearth	
+1241	whosonfirst	890443559	naturalearth	
+1241	wikidata	Q130469	naturalearth	
+1242	geonames	2239862	naturalearth	
+1242	whosonfirst	421168947	naturalearth	
+1242	wikidata	Q621001	naturalearth	
+1243	geonames	3347019	naturalearth	
+1243	whosonfirst	421169033	naturalearth	
+1243	wikidata	Q221914	naturalearth	
+1244	geonames	2506999	naturalearth	
+1244	whosonfirst	890440139	naturalearth	
+1244	wikidata	Q45942	naturalearth	
+1245	geonames	933088	naturalearth	
+1245	whosonfirst	421201957	naturalearth	
+1245	wikidata	Q855634	naturalearth	
+1246	geonames	6620339	naturalearth	
+1246	whosonfirst	101937351	naturalearth	
+1246	wikidata	Q1309107	naturalearth	
+1247	geonames	2058430	naturalearth	
+1247	whosonfirst	101936761	naturalearth	
+1247	wikidata	Q706029	naturalearth	
+1248	geonames	2151437	naturalearth	
+1248	whosonfirst	85775745	naturalearth	
+1248	wikidata	Q606162	naturalearth	
+1249	geonames	2165087	naturalearth	
+1249	whosonfirst	1141909327	naturalearth	
+1249	wikidata	Q140075	naturalearth	
+1250	geonames	5881576	naturalearth	
+1250	whosonfirst	101734459	naturalearth	
+1250	wikidata	Q51678	naturalearth	
+1251	geonames	281133	naturalearth	
+1251	whosonfirst	101919639	naturalearth	
+1251	wikidata	Q47492	naturalearth	
+1252	geonames	1672228	naturalearth	
+1252	whosonfirst	890472077	naturalearth	
+1252	wikidata	Q701428	naturalearth	
+1253	geonames	1275817	naturalearth	
+1253	whosonfirst	102030665	naturalearth	
+1253	wikidata	Q171771	naturalearth	
+1254	geonames	1269300	naturalearth	
+1254	whosonfirst	102029983	naturalearth	
+1254	wikidata	Q200054	naturalearth	
+1255	geonames	5821086	naturalearth	
+1255	whosonfirst	101734121	naturalearth	
+1255	wikidata	Q39042	naturalearth	
+1256	geonames	5150529	naturalearth	
+1256	whosonfirst	101712563	naturalearth	
+1256	wikidata	Q37320	naturalearth	
+1257	geonames	5206379	naturalearth	
+1257	whosonfirst	101718805	naturalearth	
+1257	wikidata	Q1342	naturalearth	
+1258	whosonfirst	1141909341	naturalearth	
+1258	wikidata	Q79813	naturalearth	
+1259	geonames	694423	naturalearth	
+1259	whosonfirst	101752787	naturalearth	
+1259	wikidata	Q7525	naturalearth	
+1260	geonames	890299	naturalearth	
+1260	whosonfirst	421201479	naturalearth	
+1260	wikidata	Q3921	naturalearth	
+1261	geonames	232422	naturalearth	
+1261	whosonfirst	421173185	naturalearth	
+1261	wikidata	Q3894	naturalearth	
+1262	geonames	3941584	naturalearth	
+1262	whosonfirst	421186885	naturalearth	
+1262	wikidata	Q5582862	naturalearth	
+1263	geonames	2447938	naturalearth	
+1263	whosonfirst	890445391	naturalearth	
+1263	wikidata	Q320049	naturalearth	
+1264	geonames	3133880	naturalearth	
+1264	whosonfirst	101751927	naturalearth	
+1264	wikidata	Q25804	naturalearth	
+1265	geonames	1035025	naturalearth	
+1265	whosonfirst	421190947	naturalearth	
+1265	wikidata	Q990080	naturalearth	
+1266	geonames	2548885	naturalearth	
+1266	whosonfirst	421190143	naturalearth	
+1266	wikidata	Q80985	naturalearth	
+1267	geonames	618426	naturalearth	
+1267	whosonfirst	101751793	naturalearth	
+1267	wikidata	Q21197	naturalearth	
+1268	geonames	581049	naturalearth	
+1268	whosonfirst	102001943	naturalearth	
+1268	wikidata	Q1851	naturalearth	
+1269	geonames	499099	naturalearth	
+1269	whosonfirst	102011627	naturalearth	
+1269	wikidata	Q894	naturalearth	
+1270	geonames	53654	naturalearth	
+1270	whosonfirst	890449737	naturalearth	
+1270	wikidata	Q2449	naturalearth	
+1271	geonames	3465927	naturalearth	
+1271	whosonfirst	101964197	naturalearth	
+1271	wikidata	Q35381	naturalearth	
+1272	geonames	2051523	naturalearth	
+1272	whosonfirst	890479725	naturalearth	
+1272	wikidata	Q132732	naturalearth	
+1273	geonames	2019184	naturalearth	
+1273	whosonfirst	1141909359	naturalearth	
+1273	wikidata	Q1993488	naturalearth	
+1274	geonames	3533462	naturalearth	
+1274	whosonfirst	101991509	naturalearth	
+1274	wikidata	Q81398	naturalearth	
+1275	geonames	511196	naturalearth	
+1275	whosonfirst	102008455	naturalearth	
+1275	wikidata	Q915	naturalearth	
+1276	geonames	154380	naturalearth	
+1276	whosonfirst	421189827	naturalearth	
+1276	wikidata	Q335548	naturalearth	
+1277	geonames	148730	naturalearth	
+1277	whosonfirst	890435609	naturalearth	
+1277	wikidata	Q2222874	naturalearth	
+1278	geonames	250441	naturalearth	
+1278	whosonfirst	421200421	naturalearth	
+1278	wikidata	Q3805	naturalearth	
+1279	geonames	1807681	naturalearth	
+1279	whosonfirst	102027531	naturalearth	
+1279	wikidata	Q360178	naturalearth	
+1280	geonames	1633070	naturalearth	
+1280	whosonfirst	102019607	naturalearth	
+1280	wikidata	Q8131	naturalearth	
+1281	geonames	1622786	naturalearth	
+1281	whosonfirst	102018665	naturalearth	
+1281	wikidata	Q14634	naturalearth	
+1282	geonames	3652462	naturalearth	
+1282	whosonfirst	421173233	naturalearth	
+1282	wikidata	Q2900	naturalearth	
+1283	geonames	2427123	naturalearth	
+1283	whosonfirst	890440301	naturalearth	
+1283	wikidata	Q3659	naturalearth	
+1284	geonames	1280737	naturalearth	
+1284	whosonfirst	102026807	naturalearth	
+1284	wikidata	Q5869	naturalearth	
+1285	geonames	1856177	naturalearth	
+1285	whosonfirst	102031505	naturalearth	
+1285	wikidata	Q38234	naturalearth	
+1286	geonames	922704	naturalearth	
+1286	whosonfirst	421198057	naturalearth	
+1286	wikidata	Q187593	naturalearth	
+1287	geonames	1253102	naturalearth	
+1287	whosonfirst	102028261	naturalearth	
+1287	wikidata	Q200016	naturalearth	
+1288	geonames	3887127	naturalearth	
+1288	whosonfirst	102017581	naturalearth	
+1288	wikidata	Q14440	naturalearth	
+1289	geonames	2460596	naturalearth	
+1289	whosonfirst	421182167	naturalearth	
+1289	wikidata	Q3703	naturalearth	
+1290	geonames	276781	naturalearth	
+1290	whosonfirst	890442383	naturalearth	
+1290	wikidata	Q3820	naturalearth	
+1291	geonames	1526273	naturalearth	
+1291	whosonfirst	421182469	naturalearth	
+1291	wikidata	Q1520	naturalearth	
+1292	geonames	1253405	naturalearth	
+1292	whosonfirst	102028309	naturalearth	
+1292	wikidata	Q79980	naturalearth	
+1293	geonames	1264521	naturalearth	
+1293	whosonfirst	102029533	naturalearth	
+1293	wikidata	Q228405	naturalearth	
+1294	geonames	3676623	naturalearth	
+1294	whosonfirst	890439981	naturalearth	
+1294	wikidata	Q214913	naturalearth	
+1295	geonames	3663517	naturalearth	
+1295	whosonfirst	101941913	naturalearth	
+1295	wikidata	Q40236	naturalearth	
+1296	geonames	3463237	naturalearth	
+1296	whosonfirst	101958175	naturalearth	
+1296	wikidata	Q132997	naturalearth	
+1297	geonames	6113406	naturalearth	
+1297	whosonfirst	101741099	naturalearth	
+1297	wikidata	Q1015639	naturalearth	
+1298	geonames	6180550	naturalearth	
+1298	whosonfirst	101740697	naturalearth	
+1298	wikidata	Q2058	naturalearth	
+1299	geonames	6325494	naturalearth	
+1299	whosonfirst	101737491	naturalearth	
+1299	wikidata	Q2145	naturalearth	
+1300	geonames	6324733	naturalearth	
+1300	whosonfirst	890456615	naturalearth	
+1300	wikidata	Q2082	naturalearth	
+1301	geonames	792680	naturalearth	
+1301	whosonfirst	890476941	naturalearth	
+1301	wikidata	Q3711	naturalearth	
+1302	geonames	3844421	naturalearth	
+1302	whosonfirst	421200319	naturalearth	
+1302	wikidata	Q44237	naturalearth	
+1303	geonames	3582672	naturalearth	
+1303	whosonfirst	890442105	naturalearth	
+1303	wikidata	Q3043	naturalearth	
+1304	geonames	587084	naturalearth	
+1304	whosonfirst	421174967	naturalearth	
+1304	wikidata	Q9248	naturalearth	
+1305	geonames	1821306	naturalearth	
+1305	whosonfirst	1125853197	naturalearth	
+1305	wikidata	Q1850	naturalearth	
+1306	geonames	2485926	naturalearth	
+1306	whosonfirst	421170449	naturalearth	
+1306	wikidata	Q131818	naturalearth	
+1307	geonames	1252416	naturalearth	
+1307	whosonfirst	890450141	naturalearth	
+1307	wikidata	Q9270	naturalearth	
+1308	geonames	2174003	naturalearth	
+1308	whosonfirst	101934019	naturalearth	
+1308	wikidata	Q34932	naturalearth	
+1309	geonames	4032402	naturalearth	
+1309	whosonfirst	1141909411	naturalearth	
+1309	wikidata	Q38834	naturalearth	
+1310	geonames	3388092	naturalearth	
+1310	whosonfirst	101946455	naturalearth	
+1310	wikidata	Q3932	naturalearth	
+1311	geonames	3174186	naturalearth	
+1311	whosonfirst	101835219	naturalearth	
+1311	wikidata	Q9347	naturalearth	
+1312	geonames	1785286	naturalearth	
+1312	whosonfirst	102026921	naturalearth	
+1312	wikidata	Q198370	naturalearth	
+1313	geonames	5391811	naturalearth	
+1313	whosonfirst	85922227	naturalearth	
+1313	wikidata	Q16552	naturalearth	
+1314	geonames	4174757	naturalearth	
+1314	whosonfirst	85931789	naturalearth	
+1314	wikidata	Q49255	naturalearth	
+1315	geonames	1581130	naturalearth	
+1315	whosonfirst	421177479	naturalearth	
+1315	wikidata	Q1858	naturalearth	
+1316	geonames	71137	naturalearth	
+1316	whosonfirst	421203883	naturalearth	
+1316	wikidata	Q2471	naturalearth	
+1317	geonames	2657896	naturalearth	
+1317	whosonfirst	101748463	naturalearth	
+1317	wikidata	Q72	naturalearth	
+1318	geonames	104515	naturalearth	
+1318	whosonfirst	421204201	naturalearth	
+1318	wikidata	Q5806	naturalearth	
+1319	geonames	498817	naturalearth	
+1319	whosonfirst	1158857531	naturalearth	
+1319	wikidata	Q656	naturalearth	
+1320	geonames	160263	naturalearth	
+1320	whosonfirst	421189813	naturalearth	
+1320	wikidata	Q1960	naturalearth	
+1321	geonames	1804430	naturalearth	
+1321	whosonfirst	102027397	naturalearth	
+1321	wikidata	Q183584	naturalearth	
+1322	geonames	1809858	naturalearth	
+1322	whosonfirst	102027597	naturalearth	
+1322	wikidata	Q16572	naturalearth	
+1323	geonames	1812545	naturalearth	
+1323	whosonfirst	102027633	naturalearth	
+1323	wikidata	Q59218	naturalearth	
+1324	geonames	3674962	naturalearth	
+1324	whosonfirst	890442155	naturalearth	
+1324	wikidata	Q48278	naturalearth	
+1325	geonames	2911298	naturalearth	
+1325	whosonfirst	101748841	naturalearth	
+1325	wikidata	Q1055	naturalearth	
+1326	geonames	285787	naturalearth	
+1326	whosonfirst	421202465	naturalearth	
+1326	wikidata	Q35178	naturalearth	
+1327	geonames	1791247	naturalearth	
+1327	whosonfirst	102027061	naturalearth	
+1327	wikidata	Q11746	naturalearth	
+1328	geonames	1805753	naturalearth	
+1328	whosonfirst	102027459	naturalearth	
+1328	wikidata	Q170247	naturalearth	
+1329	geonames	1862415	naturalearth	
+1329	whosonfirst	102031735	naturalearth	
+1329	wikidata	Q34664	naturalearth	
+1330	geonames	2306104	naturalearth	
+1330	whosonfirst	421168965	naturalearth	
+1330	wikidata	Q3761	naturalearth	
+1331	geonames	293394	naturalearth	
+1331	whosonfirst	1125955239	naturalearth	
+1331	wikidata	Q33935	naturalearth	
+1332	geonames	1264527	naturalearth	
+1332	whosonfirst	102029537	naturalearth	
+1332	wikidata	Q1352	naturalearth	
+1333	geonames	1279233	naturalearth	
+1333	whosonfirst	102031017	naturalearth	
+1333	wikidata	Q1070	naturalearth	
+1334	geonames	2293538	naturalearth	
+1334	whosonfirst	421199985	naturalearth	
+1334	wikidata	Q1515	naturalearth	
+1335	geonames	3450554	naturalearth	
+1335	whosonfirst	101950447	naturalearth	
+1335	wikidata	Q36947	naturalearth	
+1336	geonames	1185241	naturalearth	
+1336	whosonfirst	421181477	naturalearth	
+1336	wikidata	Q1354	naturalearth	
+1337	geonames	1298824	naturalearth	
+1337	whosonfirst	890443751	naturalearth	
+1337	wikidata	Q37995	naturalearth	
+1338	geonames	5419384	naturalearth	
+1338	whosonfirst	85928879	naturalearth	
+1338	wikidata	Q16554	naturalearth	
+1339	geonames	4180439	naturalearth	
+1339	whosonfirst	85936429	naturalearth	
+1339	wikidata	Q23556	naturalearth	
+1340	geonames	1512569	naturalearth	
+1340	whosonfirst	421168855	naturalearth	
+1340	wikidata	Q269	naturalearth	
+1341	geonames	993800	naturalearth	
+1341	whosonfirst	101925753	naturalearth	
+1341	wikidata	Q34647	naturalearth	
+1342	geonames	2950159	naturalearth	
+1342	whosonfirst	101748799	naturalearth	
+1342	wikidata	Q64	naturalearth	
+1343	geonames	1529102	naturalearth	
+1343	whosonfirst	102026823	naturalearth	
+1343	wikidata	Q16959	naturalearth	
+1344	geonames	1853909	naturalearth	
+1344	whosonfirst	102031439	naturalearth	
+1344	wikidata	Q35765	naturalearth	
+1345	geonames	264371	naturalearth	
+1345	whosonfirst	1175612731	naturalearth	
+1345	wikidata	Q1524	naturalearth	
+1346	geonames	2761369	naturalearth	
+1346	whosonfirst	101748073	naturalearth	
+1346	wikidata	Q1741	naturalearth	
+1347	geonames	5128581	naturalearth	
+1347	whosonfirst	85977539	naturalearth	
+1347	wikidata	Q60	naturalearth	
+1348	geonames	524901	naturalearth	
+1348	whosonfirst	102003033	naturalearth	
+1348	wikidata	Q649	naturalearth	
+1349	geonames	3530597	naturalearth	
+1349	whosonfirst	857683023	naturalearth	
+1349	wikidata	Q1489	naturalearth	
+1350	geonames	1642911	naturalearth	
+1350	whosonfirst	102020439	naturalearth	
+1350	wikidata	Q3630	naturalearth	
+1351	geonames	1275339	naturalearth	
+1351	whosonfirst	102030609	naturalearth	
+1351	wikidata	Q1156	naturalearth	
+1352	geonames	1880252	naturalearth	
+1352	whosonfirst	102032341	naturalearth	
+1352	wikidata	Q334	naturalearth	
+1353	geonames	2179867	naturalearth	
+1353	whosonfirst	101916715	naturalearth	
+1353	wikidata	Q782760	naturalearth	
+1354	geonames	2206900	naturalearth	
+1354	whosonfirst	101918595	naturalearth	
+1354	wikidata	Q1349217	naturalearth	
+1355	geonames	2206854	naturalearth	
+1355	whosonfirst	101918451	naturalearth	
+1355	wikidata	Q233467	naturalearth	
+1356	geonames	2186313	naturalearth	
+1356	whosonfirst	101918391	naturalearth	
+1356	wikidata	Q203380	naturalearth	
+1357	geonames	2193733	naturalearth	
+1357	whosonfirst	101914257	naturalearth	
+1357	wikidata	Q37100	naturalearth	
+1358	geonames	6228827	naturalearth	
+1358	whosonfirst	101915171	naturalearth	
+1358	wikidata	Q257417	naturalearth	
+1359	geonames	4032804	naturalearth	
+1359	whosonfirst	1141909451	naturalearth	
+1359	wikidata	Q1809774	naturalearth	
+1360	whosonfirst	1226350405	naturalearth	
+1360	wikidata	Q19881964	naturalearth	
 # turbo:gazetteer-candidates
 0	0
 1	0
@@ -7334,1752 +7302,1724 @@
 2979	881
 2980	881
 2981	881
-2982	882
-2982	883
-2982	884
-2982	885
-2983	882
-2983	883
-2983	884
-2983	885
-2984	882
-2984	883
-2984	884
-2984	885
-2985	882
-2985	883
-2985	884
-2985	885
-2986	886
-2987	886
-2988	886
-2989	886
-2990	887
-2991	888
-2992	888
-2993	888
-2994	888
-2995	889
-2996	889
-2997	889
-2998	889
-2999	890
-2999	891
-2999	892
-3000	890
-3000	891
-3000	892
-3001	890
-3001	891
-3001	892
-3002	890
-3002	891
-3002	892
-3003	893
-3004	893
-3005	893
-3006	893
-3007	894
-3008	895
-3009	895
-3010	895
-3011	895
-3012	896
-3013	896
-3014	896
-3015	896
-3016	883
-3017	883
-3018	883
-3019	883
-3020	897
-3021	897
-3022	897
-3023	897
-3024	898
-3025	899
-3026	899
-3027	899
-3028	899
-3029	900
-3030	900
-3031	900
-3032	900
-3033	901
-3034	901
-3035	901
-3036	901
-3037	902
-3038	902
-3039	902
-3040	902
-3041	903
-3042	904
-3042	905
-3043	904
-3043	905
-3044	904
-3044	905
-3045	904
-3045	905
-3046	906
-3047	906
-3048	906
-3049	906
-3050	907
-3051	907
-3052	907
-3053	907
-3054	908
-3055	908
-3056	908
-3057	908
-3058	909
-3059	910
-3060	910
-3061	910
-3062	910
-3063	911
-3064	911
-3065	911
-3066	911
-3067	912
-3068	912
-3069	912
-3070	912
-3071	913
-3072	913
-3073	913
-3074	913
-3075	914
-3076	914
-3077	914
-3078	914
-3079	914
-3080	915
-3081	915
-3082	915
-3083	915
-3084	916
-3085	916
-3086	916
-3087	916
-3088	917
-3089	917
-3090	917
-3091	917
-3092	918
-3093	918
-3094	918
-3095	918
-3096	918
-3097	919
-3098	919
-3099	919
-3100	919
-3101	920
-3102	920
-3103	920
-3104	920
-3105	921
-3106	921
-3107	921
-3108	921
-3109	922
-3110	922
-3111	922
-3112	922
-3113	923
-3114	924
-3115	924
-3116	924
-3117	924
-3118	925
-3119	925
-3120	925
-3121	925
-3122	926
-3123	926
-3124	926
-3125	926
-3126	927
-3127	927
-3128	927
-3129	927
-3130	928
-3131	929
-3132	929
-3133	929
-3134	929
-3135	930
-3136	930
-3137	930
-3138	930
-3139	931
-3140	931
-3141	931
-3142	931
-3143	932
-3144	932
-3145	932
-3146	932
-3147	933
-3148	934
-3149	934
-3150	934
-3151	934
-3152	935
-3153	935
-3154	935
-3155	935
-3156	936
-3157	936
-3158	936
-3159	936
-3160	937
-3161	937
-3162	937
-3163	937
-3164	938
-3165	939
-3166	939
-3167	939
-3168	939
-3169	940
-3170	940
-3171	940
-3172	940
-3173	941
-3174	941
-3175	941
-3176	941
-3177	942
-3178	942
-3179	942
-3180	942
-3181	943
-3182	944
-3183	944
-3184	944
-3185	944
-3186	945
-3187	945
-3188	945
-3189	945
-3190	946
-3191	946
-3192	946
-3193	946
-3194	947
-3195	947
-3196	947
-3197	947
-3198	948
-3199	948
-3200	948
-3201	948
-3202	948
-3203	949
-3204	949
-3205	949
-3206	949
-3207	950
-3208	950
-3209	950
-3210	950
-3211	951
-3212	951
-3213	951
-3214	951
-3215	952
-3216	952
-3217	952
-3218	952
-3219	952
-3220	953
-3221	953
-3222	953
-3223	953
-3224	954
-3225	954
-3226	954
-3227	954
-3228	955
-3229	955
-3230	955
-3231	955
-3232	956
-3233	956
-3234	956
-3235	956
-3236	957
-3237	958
-3238	958
-3239	958
-3240	958
-3241	959
-3242	959
-3243	959
-3244	959
-3245	960
-3246	960
-3247	960
-3248	960
-3249	961
-3250	961
-3251	961
-3252	961
-3253	962
-3254	963
-3255	963
-3256	963
-3257	963
-3258	964
-3259	964
-3260	964
-3261	964
-3262	965
-3263	965
-3264	965
-3265	965
-3266	966
-3267	966
-3268	966
-3269	966
-3270	967
-3271	968
-3272	968
-3273	968
-3274	968
-3275	969
-3276	969
-3277	969
-3278	969
-3279	970
-3280	970
-3281	970
-3282	970
-3283	971
-3284	971
-3285	971
-3286	971
-3287	972
-3288	973
-3289	973
-3290	973
-3291	973
-3292	974
-3293	974
-3294	974
-3295	974
-3296	975
-3297	975
-3298	975
-3299	975
-3300	976
-3301	976
-3302	976
-3303	976
-3304	977
-3305	978
-3306	978
-3307	978
-3308	978
-3309	979
-3310	979
-3311	979
-3312	979
-3313	980
-3314	980
-3315	980
-3316	980
-3317	981
-3318	981
-3319	981
-3320	981
-3321	982
-3322	982
-3323	982
-3324	982
-3325	982
-3326	983
-3327	983
-3328	983
-3329	983
-3330	984
-3331	984
-3332	984
-3333	984
-3334	985
-3335	985
-3336	985
-3337	985
-3338	986
-3339	986
-3340	986
-3341	986
-3342	987
-3343	988
-3344	988
-3345	988
-3346	988
-3347	989
-3348	989
-3349	989
-3350	989
-3351	990
-3352	990
-3353	990
-3354	990
-3355	991
-3356	991
-3357	991
-3358	991
-3359	992
-3360	993
-3361	993
-3362	993
-3363	993
-3364	994
-3365	994
-3366	994
-3367	994
-3368	995
-3369	995
-3370	995
-3371	995
-3372	996
-3373	996
-3374	996
-3375	996
-3376	997
-3377	998
-3378	998
-3379	998
-3380	998
-3381	999
-3382	999
-3383	999
-3384	999
-3385	1000
-3386	1000
-3387	1000
-3388	1000
-3389	1001
-3390	1001
-3391	1001
-3392	1001
-3393	1002
-3394	1003
-3395	1003
-3396	1003
-3397	1003
-3398	1004
-3399	1004
-3400	1004
-3401	1004
-3402	1005
-3403	1005
-3404	1005
-3405	1005
-3406	1006
-3407	1006
-3408	1006
-3409	1006
-3410	1007
-3411	1008
-3412	1008
-3413	1008
-3414	1008
-3415	1009
-3416	1009
-3417	1009
-3418	1009
-3419	1010
-3420	1010
-3421	1010
-3422	1010
-3423	1011
-3424	1011
-3425	1011
-3426	1011
-3427	1012
-3428	1013
-3429	1013
-3430	1013
-3431	1013
-3432	1014
-3433	1014
-3434	1014
-3435	1014
-3436	1015
-3437	1015
-3438	1015
-3439	1015
-3440	1016
-3441	1016
-3442	1016
-3443	1016
-3444	1017
-3445	1017
-3446	1017
-3447	1017
-3448	1017
-3449	1018
-3450	1018
-3451	1018
-3452	1018
-3453	1019
-3454	1019
-3455	1019
-3456	1019
-3457	1020
-3458	1020
-3459	1020
-3460	1020
-3461	1021
-3462	1021
-3463	1021
-3464	1021
-3465	1022
-3466	1023
-3467	1023
-3468	1023
-3469	1023
-3470	1024
-3471	1024
-3472	1024
-3473	1024
-3474	1025
-3475	1025
-3476	1025
-3477	1025
-3478	1026
-3479	1026
-3480	1026
-3481	1026
-3482	1027
-3483	1028
-3484	1028
-3485	1028
-3486	1028
-3487	1029
-3488	1029
-3489	1029
-3490	1029
-3491	1030
-3492	1030
-3493	1030
-3494	1030
-3495	1031
-3496	1031
-3497	1031
-3498	1031
-3499	1032
-3500	1033
-3501	1033
-3502	1033
-3503	1033
-3504	1034
-3505	1034
-3506	1034
-3507	1034
-3508	1035
-3509	1035
-3510	1035
-3511	1035
-3512	1036
-3513	1036
-3514	1036
-3515	1036
-3516	1037
-3517	1038
-3518	1038
-3519	1038
-3520	1038
-3521	1039
-3522	1039
-3523	1039
-3524	1039
-3525	1040
-3526	1040
-3527	1040
-3528	1040
-3529	1041
-3530	1041
-3531	1041
-3532	1041
-3533	1042
-3534	1043
-3535	1043
-3536	1043
-3537	1043
-3538	1044
-3539	1044
-3540	1044
-3541	1044
-3542	1045
-3543	1045
-3544	1045
-3545	1045
-3546	1046
-3547	1046
-3548	1046
-3549	1046
-3550	1047
-3551	1048
-3552	1048
-3553	1048
-3554	1048
-3555	1049
-3556	1049
-3557	1049
-3558	1049
-3559	1050
-3560	1050
-3561	1050
-3562	1050
-3563	1051
-3564	1051
-3565	1051
-3566	1051
-3567	1052
-3568	1052
-3569	1052
-3570	1052
-3571	1052
-3572	1053
-3573	1053
-3574	1053
-3575	1053
-3576	1054
-3577	1054
-3578	1054
-3579	1054
-3580	1055
-3581	1055
-3582	1055
-3583	1055
-3584	1056
-3585	1056
-3586	1056
-3587	1056
-3588	1057
-3589	1058
-3590	1058
-3591	1058
-3592	1058
-3593	1059
-3594	1059
-3595	1059
-3596	1059
-3597	1060
-3598	1060
-3599	1060
-3600	1060
-3601	1061
-3602	1061
-3603	1061
-3604	1061
-3605	1062
-3606	1063
-3607	1063
-3608	1063
-3609	1063
-3610	1064
-3611	1064
-3612	1064
-3613	1064
-3614	1065
-3615	1065
-3616	1065
-3617	1065
-3618	1066
-3619	1066
-3620	1066
-3621	1066
-3622	1067
-3623	1068
-3624	1068
-3625	1068
-3626	1068
-3627	1069
-3628	1069
-3629	1069
-3630	1069
-3631	1070
-3632	1070
-3633	1070
-3634	1070
-3635	1071
-3636	1071
-3637	1071
-3638	1071
-3639	1072
-3640	1073
-3641	1073
-3642	1073
-3643	1073
-3644	1074
-3645	1074
-3646	1074
-3647	1074
-3648	1075
-3649	1075
-3650	1075
-3651	1075
-3652	1076
-3653	1076
-3654	1076
-3655	1076
-3656	1077
-3657	1078
-3658	1078
-3659	1078
-3660	1078
-3661	1079
-3662	1079
-3663	1079
-3664	1079
-3665	1080
-3666	1080
-3667	1080
-3668	1080
-3669	1081
-3670	1081
-3671	1081
-3672	1081
-3673	1082
-3674	1083
-3675	1083
-3676	1083
-3677	1083
-3678	1084
-3679	1084
-3680	1084
-3681	1084
-3682	1085
-3683	1085
-3684	1085
-3685	1085
-3686	1086
-3687	1086
-3688	1086
-3689	1086
-3690	1087
-3691	1087
-3692	1087
-3693	1087
-3694	1087
-3695	1088
-3696	1088
-3697	1088
-3698	1088
-3699	1089
-3700	1089
-3701	1089
-3702	1089
-3703	1090
-3704	1090
-3705	1090
-3706	1090
-3707	1091
-3708	1091
-3709	1091
-3710	1091
-3711	1092
-3712	1093
-3713	1093
-3714	1093
-3715	1093
-3716	1094
-3717	1094
-3718	1094
-3719	1094
-3720	1095
-3721	1095
-3722	1095
-3723	1095
-3724	1096
-3725	1096
-3726	1096
-3727	1096
-3728	1097
-3729	1098
-3730	1098
-3731	1098
-3732	1098
-3733	1099
-3734	1099
-3735	1099
-3736	1099
-3737	1100
-3738	1100
-3739	1100
-3740	1100
-3741	1101
-3742	1101
-3743	1101
-3744	1101
-3745	1102
-3746	1103
-3747	1103
-3748	1103
-3749	1103
-3750	1104
-3751	1104
-3752	1104
-3753	1104
-3754	1105
-3755	1105
-3756	1105
-3757	1105
-3758	1106
-3759	1106
-3760	1106
-3761	1106
-3762	1107
-3763	1108
-3764	1108
-3765	1108
-3766	1108
-3767	1109
-3768	1109
-3769	1109
-3770	1109
-3771	1110
-3772	1110
-3773	1110
-3774	1110
-3775	1111
-3776	1111
-3777	1111
-3778	1111
-3779	1112
-3779	1113
-3780	1114
-3781	1114
-3782	1114
-3783	1114
-3784	1115
-3785	1115
-3786	1115
-3787	1115
-3788	1116
-3789	1116
-3790	1116
-3791	1116
-3792	1117
-3793	1117
-3794	1117
-3795	1117
-3796	1118
-3797	1119
-3798	1119
-3799	1119
-3800	1119
-3801	1120
-3802	1120
-3803	1120
-3804	1120
-3805	1121
-3806	1121
-3807	1121
-3808	1121
-3809	1122
-3810	1122
-3811	1122
-3812	1122
-3813	1123
-3814	1123
-3815	1123
-3816	1123
-3817	1123
-3818	1124
-3819	1124
-3820	1124
-3821	1124
-3822	1125
-3823	1125
-3824	1125
-3825	1125
-3826	1126
-3827	1126
-3828	1126
-3829	1126
-3830	1127
-3831	1127
-3832	1127
-3833	1127
-3834	1128
-3835	1129
-3836	1129
-3837	1129
-3838	1129
-3839	1130
-3840	1130
-3841	1130
-3842	1130
-3843	1131
-3844	1131
-3845	1131
-3846	1131
-3847	1132
-3848	1132
-3849	1132
-3850	1132
-3851	1133
-3852	1134
-3853	1134
-3854	1134
-3855	1134
-3856	1135
-3857	1135
-3858	1135
-3859	1135
-3860	1136
-3861	1136
-3862	1136
-3863	1136
-3864	1137
-3865	1137
-3866	1137
-3867	1137
-3868	1138
-3869	1139
-3870	1139
-3871	1139
-3872	1139
-3873	1140
-3874	1140
-3875	1140
-3876	1140
-3877	1141
-3878	1141
-3879	1141
-3880	1141
-3881	1142
-3882	1142
-3883	1142
-3884	1142
-3885	1143
-3886	1144
-3887	1144
-3888	1144
-3889	1144
-3890	1145
-3891	1145
-3892	1145
-3893	1145
-3894	1146
-3895	1146
-3896	1146
-3897	1146
-3898	1147
-3899	1147
-3900	1147
-3901	1147
-3902	1148
-3903	1149
-3904	1149
-3905	1149
-3906	1149
-3907	1150
-3908	1150
-3909	1150
-3910	1150
-3911	1151
-3912	1151
-3913	1151
-3914	1151
-3915	1152
-3916	1152
-3917	1152
-3918	1152
-3919	1153
-3920	1154
-3921	1154
-3922	1154
-3923	1154
-3924	1155
-3925	1155
-3926	1155
-3927	1155
-3928	1156
-3929	1156
-3930	1156
-3931	1156
-3932	1157
-3933	1157
-3934	1157
-3935	1157
-3936	1158
-3937	1158
-3938	1158
-3939	1158
-3940	1158
-3941	1159
-3942	1159
-3943	1159
-3944	1159
-3945	1160
-3946	1160
-3947	1160
-3948	1160
-3949	1161
-3950	1161
-3951	1161
-3952	1161
-3953	1162
-3954	1162
-3955	1162
-3956	1162
-3957	1163
-3958	1164
-3959	1164
-3960	1164
-3961	1164
-3962	1165
-3962	1166
-3963	1165
-3963	1166
-3964	1165
-3964	1166
-3965	1165
-3965	1166
-3966	1167
-3967	1167
-3968	1167
-3969	1167
-3970	1168
-3971	1168
-3972	1168
-3973	1168
-3974	1169
-3975	1170
-3976	1170
-3977	1170
-3978	1170
-3979	1171
-3980	1171
-3981	1171
-3982	1171
-3983	1172
-3984	1172
-3985	1172
-3986	1172
-3987	1173
-3988	1173
-3989	1173
-3990	1173
-3991	1174
-3992	1175
-3993	1175
-3994	1175
-3995	1175
-3996	1176
-3997	1176
-3998	1176
-3999	1176
-4000	1177
-4001	1177
-4002	1177
-4003	1177
-4004	1178
-4005	1178
-4006	1178
-4007	1178
-4008	1179
-4009	1180
-4010	1180
-4011	1180
-4012	1180
-4013	1181
-4014	1181
-4015	1181
-4016	1181
-4017	1182
-4018	1182
-4019	1182
-4020	1182
-4021	1183
-4022	1183
-4023	1183
-4024	1183
-4025	1184
-4026	1185
-4027	1185
-4028	1185
-4029	1185
-4030	1186
-4031	1186
-4032	1186
-4033	1186
-4034	1187
-4035	1187
-4036	1187
-4037	1187
-4038	1188
-4039	1188
-4040	1188
-4041	1188
-4042	1189
-4043	1190
-4044	1190
-4045	1190
-4046	1190
-4047	1191
-4048	1191
-4049	1191
-4050	1191
-4051	1192
-4052	1192
-4053	1192
-4054	1192
-4055	1193
-4056	1193
-4057	1193
-4058	1193
-4059	1194
-4060	1194
-4061	1194
-4062	1194
-4063	1194
-4064	1195
-4065	1195
-4066	1195
-4067	1195
-4068	1196
-4069	1196
-4070	1196
-4071	1196
-4072	1197
-4073	1197
-4074	1197
-4075	1197
-4076	1198
-4077	1198
-4078	1198
-4079	1198
-4080	1199
-4081	1200
-4082	1200
-4083	1200
-4084	1200
-4085	1201
-4086	1201
-4087	1201
-4088	1201
-4089	1202
-4090	1202
-4091	1202
-4092	1202
-4093	1203
-4094	1203
-4095	1203
-4096	1203
-4097	1204
-4098	1205
-4099	1205
-4100	1205
-4101	1205
-4102	1206
-4103	1206
-4104	1206
-4105	1206
-4106	1207
-4107	1207
-4108	1207
-4109	1207
-4110	1208
-4111	1208
-4112	1208
-4113	1208
-4114	1209
-4115	1210
-4116	1210
-4117	1210
-4118	1210
-4119	1211
-4120	1211
-4121	1211
-4122	1211
-4123	1212
-4124	1212
-4125	1212
-4126	1212
-4127	1213
-4128	1213
-4129	1213
-4130	1213
-4131	1214
-4132	1215
-4133	1215
-4134	1215
-4135	1215
-4136	1216
-4137	1216
-4138	1216
-4139	1216
-4140	1217
-4141	1217
-4142	1217
-4143	1217
-4144	1218
-4145	1218
-4146	1218
-4147	1218
-4148	1219
-4149	1220
-4150	1220
-4151	1220
-4152	1220
-4153	1221
-4154	1221
-4155	1221
-4156	1221
-4157	1222
-4158	1222
-4159	1222
-4160	1222
-4161	1223
-4162	1223
-4163	1223
-4164	1223
-4165	1224
-4166	1225
-4166	1226
-4167	1225
-4167	1226
-4168	1225
-4168	1226
-4169	1225
-4169	1226
-4170	1227
-4171	1227
-4172	1227
-4173	1227
-4174	1228
-4175	1228
-4176	1228
-4177	1228
-4178	1229
-4179	1229
-4180	1229
-4181	1229
-4182	1230
-4183	1230
-4184	1230
-4185	1230
-4186	1230
-4187	1231
-4188	1231
-4189	1231
-4190	1231
-4191	1232
-4192	1232
-4193	1232
-4194	1232
-4195	1233
-4196	1233
-4197	1233
-4198	1233
-4199	1234
-4200	1234
-4201	1234
-4202	1234
-4203	1234
-4204	1235
-4205	1235
-4206	1235
-4207	1235
-4208	1236
-4209	1236
-4210	1236
-4211	1236
-4212	1237
-4213	1237
-4214	1237
-4215	1237
-4216	1238
-4217	1238
-4218	1238
-4219	1238
-4220	1239
-4221	1240
-4222	1240
-4223	1240
-4224	1240
-4225	1241
-4226	1241
-4227	1241
-4228	1241
-4229	1242
-4230	1242
-4231	1242
-4232	1242
-4233	1243
-4234	1243
-4235	1243
-4236	1243
-4237	1244
-4238	1245
-4239	1245
-4240	1245
-4241	1245
-4242	1246
-4243	1246
-4244	1246
-4245	1246
-4246	1247
-4247	1247
-4248	1247
-4249	1247
-4250	1248
-4251	1248
-4252	1248
-4253	1248
-4254	1249
-4255	1250
-4256	1250
-4257	1250
-4258	1250
-4259	1251
-4260	1251
-4261	1251
-4262	1251
-4263	1252
-4264	1252
-4265	1252
-4266	1252
-4267	1253
-4268	1253
-4269	1253
-4270	1253
-4271	1254
-4272	1255
-4273	1255
-4274	1255
-4275	1255
-4276	1256
-4277	1256
-4278	1256
-4279	1256
-4280	1257
-4281	1257
-4282	1257
-4283	1257
-4284	1258
-4285	1258
-4286	1258
-4287	1258
-4288	1259
-4289	1260
-4290	1260
-4291	1260
-4292	1260
-4293	1261
-4294	1261
-4295	1261
-4296	1261
-4297	1262
-4298	1262
-4299	1262
-4300	1262
-4301	1263
-4302	1263
-4303	1263
-4304	1263
-4305	1264
-4306	1264
-4307	1264
-4308	1264
-4309	1264
-4310	1265
-4311	1265
-4312	1265
-4313	1265
-4314	1266
-4315	1266
-4316	1266
-4317	1266
-4318	1267
-4319	1267
-4320	1267
-4321	1267
-4322	1268
-4323	1268
-4324	1268
-4325	1268
-4326	1268
-4327	1269
-4328	1269
-4329	1269
-4330	1269
-4331	1270
-4332	1270
-4333	1270
-4334	1270
-4335	1271
-4336	1271
-4337	1271
-4338	1271
-4339	1272
-4340	1272
-4341	1272
-4342	1272
-4343	1272
-4344	1273
-4345	1273
-4346	1273
-4347	1273
-4348	1274
-4349	1274
-4350	1274
-4351	1274
-4352	1275
-4353	1275
-4354	1275
-4355	1275
-4356	1276
-4357	1276
-4358	1276
-4359	1276
-4360	1277
-4361	1278
-4362	1278
-4363	1278
-4364	1278
-4365	1279
-4366	1279
-4367	1279
-4368	1279
-4369	1280
-4370	1280
-4371	1280
-4372	1280
-4373	1281
-4374	1281
-4375	1281
-4376	1281
-4377	1282
-4378	1283
-4379	1283
-4380	1283
-4381	1283
-4382	1284
-4383	1284
-4384	1284
-4385	1284
-4386	1285
-4387	1285
-4388	1285
-4389	1285
-4390	1286
-4391	1286
-4392	1286
-4393	1286
-4394	1287
-4395	1288
-4396	1288
-4397	1288
-4398	1288
-4399	1289
-4400	1289
-4401	1289
-4402	1289
-4403	1290
-4404	1290
-4405	1290
-4406	1290
-4407	1291
-4408	1291
-4409	1291
-4410	1291
-4411	1292
-4412	1292
-4413	1292
-4414	1292
-4415	1292
-4416	1293
-4417	1293
-4418	1293
-4419	1293
-4420	1294
-4421	1294
-4422	1294
-4423	1294
-4424	1295
-4425	1295
-4426	1295
-4427	1295
-4428	1296
-4429	1296
-4430	1296
-4431	1296
-4432	1296
-4433	1297
-4434	1297
-4435	1297
-4436	1297
-4437	1298
-4438	1298
-4439	1298
-4440	1298
-4441	1299
-4442	1299
-4443	1299
-4444	1299
-4445	1300
-4446	1300
-4447	1300
-4448	1300
-4449	1301
-4450	1302
-4451	1302
-4452	1302
-4453	1302
-4454	1303
-4455	1303
-4456	1303
-4457	1303
-4458	1304
-4459	1304
-4460	1304
-4461	1304
-4462	1305
-4463	1305
-4464	1305
-4465	1305
-4466	1306
-4467	1307
-4468	1307
-4469	1307
-4470	1307
-4471	1308
-4472	1308
-4473	1308
-4474	1308
-4475	1309
-4476	1309
-4477	1309
-4478	1309
-4479	1310
-4480	1310
-4481	1310
-4482	1310
-4483	1311
-4484	1312
-4485	1312
-4486	1312
-4487	1312
-4488	1313
-4489	1313
-4490	1313
-4491	1313
-4492	1314
-4493	1314
-4494	1314
-4495	1314
-4496	1315
-4497	1315
-4498	1315
-4499	1315
-4500	1316
-4501	1317
-4502	1317
-4503	1317
-4504	1317
-4505	1318
-4506	1318
-4507	1318
-4508	1318
-4509	1319
-4510	1319
-4511	1319
-4512	1319
-4513	1320
-4514	1320
-4515	1320
-4516	1320
-4517	1321
-4518	1321
-4519	1321
-4520	1321
-4521	1321
-4522	1322
-4523	1322
-4524	1322
-4525	1322
-4526	1323
-4527	1323
-4528	1323
-4529	1323
-4530	1324
-4531	1324
-4532	1324
-4533	1324
-4534	1325
-4535	1325
-4536	1325
-4537	1325
-4538	1325
-4539	1326
-4540	1326
-4541	1326
-4542	1326
-4543	1327
-4544	1327
-4545	1327
-4546	1327
-4547	1328
-4547	1329
-4548	1328
-4548	1329
-4549	1328
-4549	1329
-4550	1328
-4550	1329
-4551	1330
-4552	1330
-4553	1330
-4554	1330
-4555	1330
-4556	1331
-4557	1331
-4558	1331
-4559	1331
-4560	1332
-4561	1332
-4562	1332
-4563	1332
-4564	1333
-4565	1333
-4566	1333
-4567	1333
-4568	1334
-4569	1334
-4570	1334
-4571	1334
-4572	1334
-4573	1335
-4574	1335
-4575	1335
-4576	1335
-4577	1336
-4578	1336
-4579	1336
-4580	1336
-4581	1337
-4582	1337
-4583	1337
-4584	1337
-4585	1338
-4586	1338
-4587	1338
-4588	1338
-4589	1339
-4590	1340
-4591	1340
-4592	1340
-4593	1340
-4594	1341
-4595	1341
-4596	1341
-4597	1341
-4598	1342
-4599	1342
-4600	1342
-4601	1342
-4602	1343
-4603	1343
-4604	1343
-4605	1343
-4606	1344
-4607	1345
-4608	1345
-4609	1345
-4610	1345
-4611	1346
-4612	1346
-4613	1346
-4614	1346
-4615	1347
-4616	1347
-4617	1347
-4618	1347
-4619	1348
-4620	1348
-4621	1348
-4622	1348
-4623	1349
-4624	1350
-4625	1350
-4626	1350
-4627	1350
-4628	1351
-4629	1351
-4630	1351
-4631	1351
-4632	1352
-4633	1352
-4634	1352
-4635	1352
-4636	1353
-4637	1353
-4638	1353
-4639	1353
-4640	1354
-4641	1355
-4642	1355
-4643	1355
-4644	1355
-4645	1356
-4646	1356
-4647	1356
-4648	1356
-4649	1357
-4650	1357
-4651	1357
-4652	1357
-4653	1358
-4654	1358
-4655	1358
-4656	1358
-4657	1359
-4658	1359
-4659	1359
-4660	1359
-4661	1359
-4662	1360
-4663	1360
-4664	1360
-4665	1360
-4666	1361
-4667	1361
-4668	1361
-4669	1361
-4670	1362
-4671	1362
-4672	1362
-4673	1362
-4674	1363
-4675	1363
-4676	1363
-4677	1363
-4678	1363
-4679	1364
-4680	1364
-4681	1364
-4682	1364
-4683	1365
-4684	1365
-4685	1365
-4686	1365
-4687	1366
-4688	1366
-4689	1366
-4690	1366
+2986	882
+2987	882
+2988	882
+2989	882
+2990	883
+2991	884
+2992	884
+2993	884
+2994	884
+2995	885
+2996	885
+2997	885
+2998	885
+3003	886
+3004	886
+3005	886
+3006	886
+3007	887
+3008	888
+3009	888
+3010	888
+3011	888
+3012	889
+3013	889
+3014	889
+3015	889
+3016	890
+3017	890
+3018	890
+3019	890
+3020	891
+3021	891
+3022	891
+3023	891
+3024	892
+3025	893
+3026	893
+3027	893
+3028	893
+3029	894
+3030	894
+3031	894
+3032	894
+3033	895
+3034	895
+3035	895
+3036	895
+3037	896
+3038	896
+3039	896
+3040	896
+3041	897
+3042	898
+3042	899
+3043	898
+3043	899
+3044	898
+3044	899
+3045	898
+3045	899
+3046	900
+3047	900
+3048	900
+3049	900
+3050	901
+3051	901
+3052	901
+3053	901
+3054	902
+3055	902
+3056	902
+3057	902
+3058	903
+3059	904
+3060	904
+3061	904
+3062	904
+3063	905
+3064	905
+3065	905
+3066	905
+3067	906
+3068	906
+3069	906
+3070	906
+3071	907
+3072	907
+3073	907
+3074	907
+3075	908
+3076	908
+3077	908
+3078	908
+3079	908
+3080	909
+3081	909
+3082	909
+3083	909
+3084	910
+3085	910
+3086	910
+3087	910
+3088	911
+3089	911
+3090	911
+3091	911
+3092	912
+3093	912
+3094	912
+3095	912
+3096	912
+3097	913
+3098	913
+3099	913
+3100	913
+3101	914
+3102	914
+3103	914
+3104	914
+3105	915
+3106	915
+3107	915
+3108	915
+3109	916
+3110	916
+3111	916
+3112	916
+3113	917
+3114	918
+3115	918
+3116	918
+3117	918
+3118	919
+3119	919
+3120	919
+3121	919
+3122	920
+3123	920
+3124	920
+3125	920
+3126	921
+3127	921
+3128	921
+3129	921
+3130	922
+3131	923
+3132	923
+3133	923
+3134	923
+3135	924
+3136	924
+3137	924
+3138	924
+3139	925
+3140	925
+3141	925
+3142	925
+3143	926
+3144	926
+3145	926
+3146	926
+3147	927
+3148	928
+3149	928
+3150	928
+3151	928
+3152	929
+3153	929
+3154	929
+3155	929
+3156	930
+3157	930
+3158	930
+3159	930
+3160	931
+3161	931
+3162	931
+3163	931
+3164	932
+3165	933
+3166	933
+3167	933
+3168	933
+3169	934
+3170	934
+3171	934
+3172	934
+3173	935
+3174	935
+3175	935
+3176	935
+3177	936
+3178	936
+3179	936
+3180	936
+3181	937
+3182	938
+3183	938
+3184	938
+3185	938
+3186	939
+3187	939
+3188	939
+3189	939
+3190	940
+3191	940
+3192	940
+3193	940
+3194	941
+3195	941
+3196	941
+3197	941
+3198	942
+3199	942
+3200	942
+3201	942
+3202	942
+3203	943
+3204	943
+3205	943
+3206	943
+3207	944
+3208	944
+3209	944
+3210	944
+3211	945
+3212	945
+3213	945
+3214	945
+3215	946
+3216	946
+3217	946
+3218	946
+3219	946
+3220	947
+3221	947
+3222	947
+3223	947
+3224	948
+3225	948
+3226	948
+3227	948
+3228	949
+3229	949
+3230	949
+3231	949
+3232	950
+3233	950
+3234	950
+3235	950
+3236	951
+3237	952
+3238	952
+3239	952
+3240	952
+3241	953
+3242	953
+3243	953
+3244	953
+3245	954
+3246	954
+3247	954
+3248	954
+3249	955
+3250	955
+3251	955
+3252	955
+3253	956
+3254	957
+3255	957
+3256	957
+3257	957
+3258	958
+3259	958
+3260	958
+3261	958
+3262	959
+3263	959
+3264	959
+3265	959
+3266	960
+3267	960
+3268	960
+3269	960
+3270	961
+3271	962
+3272	962
+3273	962
+3274	962
+3275	963
+3276	963
+3277	963
+3278	963
+3279	964
+3280	964
+3281	964
+3282	964
+3283	965
+3284	965
+3285	965
+3286	965
+3287	966
+3288	967
+3289	967
+3290	967
+3291	967
+3292	968
+3293	968
+3294	968
+3295	968
+3296	969
+3297	969
+3298	969
+3299	969
+3300	970
+3301	970
+3302	970
+3303	970
+3304	971
+3305	972
+3306	972
+3307	972
+3308	972
+3309	973
+3310	973
+3311	973
+3312	973
+3313	974
+3314	974
+3315	974
+3316	974
+3317	975
+3318	975
+3319	975
+3320	975
+3321	976
+3322	976
+3323	976
+3324	976
+3325	976
+3326	977
+3327	977
+3328	977
+3329	977
+3330	978
+3331	978
+3332	978
+3333	978
+3334	979
+3335	979
+3336	979
+3337	979
+3338	980
+3339	980
+3340	980
+3341	980
+3342	981
+3343	982
+3344	982
+3345	982
+3346	982
+3347	983
+3348	983
+3349	983
+3350	983
+3351	984
+3352	984
+3353	984
+3354	984
+3355	985
+3356	985
+3357	985
+3358	985
+3359	986
+3360	987
+3361	987
+3362	987
+3363	987
+3364	988
+3365	988
+3366	988
+3367	988
+3368	989
+3369	989
+3370	989
+3371	989
+3372	990
+3373	990
+3374	990
+3375	990
+3376	991
+3377	992
+3378	992
+3379	992
+3380	992
+3381	993
+3382	993
+3383	993
+3384	993
+3385	994
+3386	994
+3387	994
+3388	994
+3389	995
+3390	995
+3391	995
+3392	995
+3393	996
+3394	997
+3395	997
+3396	997
+3397	997
+3398	998
+3399	998
+3400	998
+3401	998
+3402	999
+3403	999
+3404	999
+3405	999
+3406	1000
+3407	1000
+3408	1000
+3409	1000
+3410	1001
+3411	1002
+3412	1002
+3413	1002
+3414	1002
+3415	1003
+3416	1003
+3417	1003
+3418	1003
+3419	1004
+3420	1004
+3421	1004
+3422	1004
+3423	1005
+3424	1005
+3425	1005
+3426	1005
+3427	1006
+3428	1007
+3429	1007
+3430	1007
+3431	1007
+3432	1008
+3433	1008
+3434	1008
+3435	1008
+3436	1009
+3437	1009
+3438	1009
+3439	1009
+3440	1010
+3441	1010
+3442	1010
+3443	1010
+3444	1011
+3445	1011
+3446	1011
+3447	1011
+3448	1011
+3449	1012
+3450	1012
+3451	1012
+3452	1012
+3453	1013
+3454	1013
+3455	1013
+3456	1013
+3457	1014
+3458	1014
+3459	1014
+3460	1014
+3461	1015
+3462	1015
+3463	1015
+3464	1015
+3465	1016
+3466	1017
+3467	1017
+3468	1017
+3469	1017
+3470	1018
+3471	1018
+3472	1018
+3473	1018
+3474	1019
+3475	1019
+3476	1019
+3477	1019
+3478	1020
+3479	1020
+3480	1020
+3481	1020
+3482	1021
+3483	1022
+3484	1022
+3485	1022
+3486	1022
+3487	1023
+3488	1023
+3489	1023
+3490	1023
+3491	1024
+3492	1024
+3493	1024
+3494	1024
+3495	1025
+3496	1025
+3497	1025
+3498	1025
+3499	1026
+3500	1027
+3501	1027
+3502	1027
+3503	1027
+3504	1028
+3505	1028
+3506	1028
+3507	1028
+3508	1029
+3509	1029
+3510	1029
+3511	1029
+3512	1030
+3513	1030
+3514	1030
+3515	1030
+3516	1031
+3517	1032
+3518	1032
+3519	1032
+3520	1032
+3521	1033
+3522	1033
+3523	1033
+3524	1033
+3525	1034
+3526	1034
+3527	1034
+3528	1034
+3529	1035
+3530	1035
+3531	1035
+3532	1035
+3533	1036
+3534	1037
+3535	1037
+3536	1037
+3537	1037
+3538	1038
+3539	1038
+3540	1038
+3541	1038
+3542	1039
+3543	1039
+3544	1039
+3545	1039
+3546	1040
+3547	1040
+3548	1040
+3549	1040
+3550	1041
+3551	1042
+3552	1042
+3553	1042
+3554	1042
+3555	1043
+3556	1043
+3557	1043
+3558	1043
+3559	1044
+3560	1044
+3561	1044
+3562	1044
+3563	1045
+3564	1045
+3565	1045
+3566	1045
+3567	1046
+3568	1046
+3569	1046
+3570	1046
+3571	1046
+3572	1047
+3573	1047
+3574	1047
+3575	1047
+3576	1048
+3577	1048
+3578	1048
+3579	1048
+3580	1049
+3581	1049
+3582	1049
+3583	1049
+3584	1050
+3585	1050
+3586	1050
+3587	1050
+3588	1051
+3589	1052
+3590	1052
+3591	1052
+3592	1052
+3593	1053
+3594	1053
+3595	1053
+3596	1053
+3597	1054
+3598	1054
+3599	1054
+3600	1054
+3601	1055
+3602	1055
+3603	1055
+3604	1055
+3605	1056
+3606	1057
+3607	1057
+3608	1057
+3609	1057
+3610	1058
+3611	1058
+3612	1058
+3613	1058
+3614	1059
+3615	1059
+3616	1059
+3617	1059
+3618	1060
+3619	1060
+3620	1060
+3621	1060
+3622	1061
+3623	1062
+3624	1062
+3625	1062
+3626	1062
+3627	1063
+3628	1063
+3629	1063
+3630	1063
+3631	1064
+3632	1064
+3633	1064
+3634	1064
+3635	1065
+3636	1065
+3637	1065
+3638	1065
+3639	1066
+3640	1067
+3641	1067
+3642	1067
+3643	1067
+3644	1068
+3645	1068
+3646	1068
+3647	1068
+3648	1069
+3649	1069
+3650	1069
+3651	1069
+3652	1070
+3653	1070
+3654	1070
+3655	1070
+3656	1071
+3657	1072
+3658	1072
+3659	1072
+3660	1072
+3661	1073
+3662	1073
+3663	1073
+3664	1073
+3665	1074
+3666	1074
+3667	1074
+3668	1074
+3669	1075
+3670	1075
+3671	1075
+3672	1075
+3673	1076
+3674	1077
+3675	1077
+3676	1077
+3677	1077
+3678	1078
+3679	1078
+3680	1078
+3681	1078
+3682	1079
+3683	1079
+3684	1079
+3685	1079
+3686	1080
+3687	1080
+3688	1080
+3689	1080
+3690	1081
+3691	1081
+3692	1081
+3693	1081
+3694	1081
+3695	1082
+3696	1082
+3697	1082
+3698	1082
+3699	1083
+3700	1083
+3701	1083
+3702	1083
+3703	1084
+3704	1084
+3705	1084
+3706	1084
+3707	1085
+3708	1085
+3709	1085
+3710	1085
+3711	1086
+3712	1087
+3713	1087
+3714	1087
+3715	1087
+3716	1088
+3717	1088
+3718	1088
+3719	1088
+3720	1089
+3721	1089
+3722	1089
+3723	1089
+3724	1090
+3725	1090
+3726	1090
+3727	1090
+3728	1091
+3729	1092
+3730	1092
+3731	1092
+3732	1092
+3733	1093
+3734	1093
+3735	1093
+3736	1093
+3737	1094
+3738	1094
+3739	1094
+3740	1094
+3741	1095
+3742	1095
+3743	1095
+3744	1095
+3745	1096
+3746	1097
+3747	1097
+3748	1097
+3749	1097
+3750	1098
+3751	1098
+3752	1098
+3753	1098
+3754	1099
+3755	1099
+3756	1099
+3757	1099
+3758	1100
+3759	1100
+3760	1100
+3761	1100
+3762	1101
+3763	1102
+3764	1102
+3765	1102
+3766	1102
+3767	1103
+3768	1103
+3769	1103
+3770	1103
+3771	1104
+3772	1104
+3773	1104
+3774	1104
+3775	1105
+3776	1105
+3777	1105
+3778	1105
+3779	1106
+3779	1107
+3780	1108
+3781	1108
+3782	1108
+3783	1108
+3784	1109
+3785	1109
+3786	1109
+3787	1109
+3788	1110
+3789	1110
+3790	1110
+3791	1110
+3792	1111
+3793	1111
+3794	1111
+3795	1111
+3796	1112
+3797	1113
+3798	1113
+3799	1113
+3800	1113
+3801	1114
+3802	1114
+3803	1114
+3804	1114
+3805	1115
+3806	1115
+3807	1115
+3808	1115
+3809	1116
+3810	1116
+3811	1116
+3812	1116
+3813	1117
+3814	1117
+3815	1117
+3816	1117
+3817	1117
+3818	1118
+3819	1118
+3820	1118
+3821	1118
+3822	1119
+3823	1119
+3824	1119
+3825	1119
+3826	1120
+3827	1120
+3828	1120
+3829	1120
+3830	1121
+3831	1121
+3832	1121
+3833	1121
+3834	1122
+3835	1123
+3836	1123
+3837	1123
+3838	1123
+3839	1124
+3840	1124
+3841	1124
+3842	1124
+3843	1125
+3844	1125
+3845	1125
+3846	1125
+3847	1126
+3848	1126
+3849	1126
+3850	1126
+3851	1127
+3852	1128
+3853	1128
+3854	1128
+3855	1128
+3856	1129
+3857	1129
+3858	1129
+3859	1129
+3860	1130
+3861	1130
+3862	1130
+3863	1130
+3864	1131
+3865	1131
+3866	1131
+3867	1131
+3868	1132
+3869	1133
+3870	1133
+3871	1133
+3872	1133
+3873	1134
+3874	1134
+3875	1134
+3876	1134
+3877	1135
+3878	1135
+3879	1135
+3880	1135
+3881	1136
+3882	1136
+3883	1136
+3884	1136
+3885	1137
+3886	1138
+3887	1138
+3888	1138
+3889	1138
+3890	1139
+3891	1139
+3892	1139
+3893	1139
+3894	1140
+3895	1140
+3896	1140
+3897	1140
+3898	1141
+3899	1141
+3900	1141
+3901	1141
+3902	1142
+3903	1143
+3904	1143
+3905	1143
+3906	1143
+3907	1144
+3908	1144
+3909	1144
+3910	1144
+3911	1145
+3912	1145
+3913	1145
+3914	1145
+3915	1146
+3916	1146
+3917	1146
+3918	1146
+3919	1147
+3920	1148
+3921	1148
+3922	1148
+3923	1148
+3924	1149
+3925	1149
+3926	1149
+3927	1149
+3928	1150
+3929	1150
+3930	1150
+3931	1150
+3932	1151
+3933	1151
+3934	1151
+3935	1151
+3936	1152
+3937	1152
+3938	1152
+3939	1152
+3940	1152
+3941	1153
+3942	1153
+3943	1153
+3944	1153
+3945	1154
+3946	1154
+3947	1154
+3948	1154
+3949	1155
+3950	1155
+3951	1155
+3952	1155
+3953	1156
+3954	1156
+3955	1156
+3956	1156
+3957	1157
+3958	1158
+3959	1158
+3960	1158
+3961	1158
+3962	1159
+3962	1160
+3963	1159
+3963	1160
+3964	1159
+3964	1160
+3965	1159
+3965	1160
+3966	1161
+3967	1161
+3968	1161
+3969	1161
+3970	1162
+3971	1162
+3972	1162
+3973	1162
+3974	1163
+3975	1164
+3976	1164
+3977	1164
+3978	1164
+3979	1165
+3980	1165
+3981	1165
+3982	1165
+3983	1166
+3984	1166
+3985	1166
+3986	1166
+3987	1167
+3988	1167
+3989	1167
+3990	1167
+3991	1168
+3992	1169
+3993	1169
+3994	1169
+3995	1169
+3996	1170
+3997	1170
+3998	1170
+3999	1170
+4000	1171
+4001	1171
+4002	1171
+4003	1171
+4004	1172
+4005	1172
+4006	1172
+4007	1172
+4008	1173
+4009	1174
+4010	1174
+4011	1174
+4012	1174
+4013	1175
+4014	1175
+4015	1175
+4016	1175
+4017	1176
+4018	1176
+4019	1176
+4020	1176
+4021	1177
+4022	1177
+4023	1177
+4024	1177
+4025	1178
+4026	1179
+4027	1179
+4028	1179
+4029	1179
+4030	1180
+4031	1180
+4032	1180
+4033	1180
+4034	1181
+4035	1181
+4036	1181
+4037	1181
+4038	1182
+4039	1182
+4040	1182
+4041	1182
+4042	1183
+4043	1184
+4044	1184
+4045	1184
+4046	1184
+4047	1185
+4048	1185
+4049	1185
+4050	1185
+4051	1186
+4052	1186
+4053	1186
+4054	1186
+4055	1187
+4056	1187
+4057	1187
+4058	1187
+4059	1188
+4060	1188
+4061	1188
+4062	1188
+4063	1188
+4064	1189
+4065	1189
+4066	1189
+4067	1189
+4068	1190
+4069	1190
+4070	1190
+4071	1190
+4072	1191
+4073	1191
+4074	1191
+4075	1191
+4076	1192
+4077	1192
+4078	1192
+4079	1192
+4080	1193
+4081	1194
+4082	1194
+4083	1194
+4084	1194
+4085	1195
+4086	1195
+4087	1195
+4088	1195
+4089	1196
+4090	1196
+4091	1196
+4092	1196
+4093	1197
+4094	1197
+4095	1197
+4096	1197
+4097	1198
+4098	1199
+4099	1199
+4100	1199
+4101	1199
+4102	1200
+4103	1200
+4104	1200
+4105	1200
+4106	1201
+4107	1201
+4108	1201
+4109	1201
+4110	1202
+4111	1202
+4112	1202
+4113	1202
+4114	1203
+4115	1204
+4116	1204
+4117	1204
+4118	1204
+4119	1205
+4120	1205
+4121	1205
+4122	1205
+4123	1206
+4124	1206
+4125	1206
+4126	1206
+4127	1207
+4128	1207
+4129	1207
+4130	1207
+4131	1208
+4132	1209
+4133	1209
+4134	1209
+4135	1209
+4136	1210
+4137	1210
+4138	1210
+4139	1210
+4140	1211
+4141	1211
+4142	1211
+4143	1211
+4144	1212
+4145	1212
+4146	1212
+4147	1212
+4148	1213
+4149	1214
+4150	1214
+4151	1214
+4152	1214
+4153	1215
+4154	1215
+4155	1215
+4156	1215
+4157	1216
+4158	1216
+4159	1216
+4160	1216
+4161	1217
+4162	1217
+4163	1217
+4164	1217
+4165	1218
+4166	1219
+4166	1220
+4167	1219
+4167	1220
+4168	1219
+4168	1220
+4169	1219
+4169	1220
+4170	1221
+4171	1221
+4172	1221
+4173	1221
+4174	1222
+4175	1222
+4176	1222
+4177	1222
+4178	1223
+4179	1223
+4180	1223
+4181	1223
+4182	1224
+4183	1224
+4184	1224
+4185	1224
+4186	1224
+4187	1225
+4188	1225
+4189	1225
+4190	1225
+4191	1226
+4192	1226
+4193	1226
+4194	1226
+4195	1227
+4196	1227
+4197	1227
+4198	1227
+4199	1228
+4200	1228
+4201	1228
+4202	1228
+4203	1228
+4204	1229
+4205	1229
+4206	1229
+4207	1229
+4208	1230
+4209	1230
+4210	1230
+4211	1230
+4212	1231
+4213	1231
+4214	1231
+4215	1231
+4216	1232
+4217	1232
+4218	1232
+4219	1232
+4220	1233
+4221	1234
+4222	1234
+4223	1234
+4224	1234
+4225	1235
+4226	1235
+4227	1235
+4228	1235
+4229	1236
+4230	1236
+4231	1236
+4232	1236
+4233	1237
+4234	1237
+4235	1237
+4236	1237
+4237	1238
+4238	1239
+4239	1239
+4240	1239
+4241	1239
+4242	1240
+4243	1240
+4244	1240
+4245	1240
+4246	1241
+4247	1241
+4248	1241
+4249	1241
+4250	1242
+4251	1242
+4252	1242
+4253	1242
+4254	1243
+4255	1244
+4256	1244
+4257	1244
+4258	1244
+4259	1245
+4260	1245
+4261	1245
+4262	1245
+4263	1246
+4264	1246
+4265	1246
+4266	1246
+4267	1247
+4268	1247
+4269	1247
+4270	1247
+4271	1248
+4272	1249
+4273	1249
+4274	1249
+4275	1249
+4276	1250
+4277	1250
+4278	1250
+4279	1250
+4280	1251
+4281	1251
+4282	1251
+4283	1251
+4284	1252
+4285	1252
+4286	1252
+4287	1252
+4288	1253
+4289	1254
+4290	1254
+4291	1254
+4292	1254
+4293	1255
+4294	1255
+4295	1255
+4296	1255
+4297	1256
+4298	1256
+4299	1256
+4300	1256
+4301	1257
+4302	1257
+4303	1257
+4304	1257
+4305	1258
+4306	1258
+4307	1258
+4308	1258
+4309	1258
+4310	1259
+4311	1259
+4312	1259
+4313	1259
+4314	1260
+4315	1260
+4316	1260
+4317	1260
+4318	1261
+4319	1261
+4320	1261
+4321	1261
+4322	1262
+4323	1262
+4324	1262
+4325	1262
+4326	1262
+4327	1263
+4328	1263
+4329	1263
+4330	1263
+4331	1264
+4332	1264
+4333	1264
+4334	1264
+4335	1265
+4336	1265
+4337	1265
+4338	1265
+4339	1266
+4340	1266
+4341	1266
+4342	1266
+4343	1266
+4344	1267
+4345	1267
+4346	1267
+4347	1267
+4348	1268
+4349	1268
+4350	1268
+4351	1268
+4352	1269
+4353	1269
+4354	1269
+4355	1269
+4356	1270
+4357	1270
+4358	1270
+4359	1270
+4360	1271
+4361	1272
+4362	1272
+4363	1272
+4364	1272
+4365	1273
+4366	1273
+4367	1273
+4368	1273
+4369	1274
+4370	1274
+4371	1274
+4372	1274
+4373	1275
+4374	1275
+4375	1275
+4376	1275
+4377	1276
+4378	1277
+4379	1277
+4380	1277
+4381	1277
+4382	1278
+4383	1278
+4384	1278
+4385	1278
+4386	1279
+4387	1279
+4388	1279
+4389	1279
+4390	1280
+4391	1280
+4392	1280
+4393	1280
+4394	1281
+4395	1282
+4396	1282
+4397	1282
+4398	1282
+4399	1283
+4400	1283
+4401	1283
+4402	1283
+4403	1284
+4404	1284
+4405	1284
+4406	1284
+4407	1285
+4408	1285
+4409	1285
+4410	1285
+4411	1286
+4412	1286
+4413	1286
+4414	1286
+4415	1286
+4416	1287
+4417	1287
+4418	1287
+4419	1287
+4420	1288
+4421	1288
+4422	1288
+4423	1288
+4424	1289
+4425	1289
+4426	1289
+4427	1289
+4428	1290
+4429	1290
+4430	1290
+4431	1290
+4432	1290
+4433	1291
+4434	1291
+4435	1291
+4436	1291
+4437	1292
+4438	1292
+4439	1292
+4440	1292
+4441	1293
+4442	1293
+4443	1293
+4444	1293
+4445	1294
+4446	1294
+4447	1294
+4448	1294
+4449	1295
+4450	1296
+4451	1296
+4452	1296
+4453	1296
+4454	1297
+4455	1297
+4456	1297
+4457	1297
+4458	1298
+4459	1298
+4460	1298
+4461	1298
+4462	1299
+4463	1299
+4464	1299
+4465	1299
+4466	1300
+4467	1301
+4468	1301
+4469	1301
+4470	1301
+4471	1302
+4472	1302
+4473	1302
+4474	1302
+4475	1303
+4476	1303
+4477	1303
+4478	1303
+4479	1304
+4480	1304
+4481	1304
+4482	1304
+4483	1305
+4484	1306
+4485	1306
+4486	1306
+4487	1306
+4488	1307
+4489	1307
+4490	1307
+4491	1307
+4492	1308
+4493	1308
+4494	1308
+4495	1308
+4496	1309
+4497	1309
+4498	1309
+4499	1309
+4500	1310
+4501	1311
+4502	1311
+4503	1311
+4504	1311
+4505	1312
+4506	1312
+4507	1312
+4508	1312
+4509	1313
+4510	1313
+4511	1313
+4512	1313
+4513	1314
+4514	1314
+4515	1314
+4516	1314
+4517	1315
+4518	1315
+4519	1315
+4520	1315
+4521	1315
+4522	1316
+4523	1316
+4524	1316
+4525	1316
+4526	1317
+4527	1317
+4528	1317
+4529	1317
+4530	1318
+4531	1318
+4532	1318
+4533	1318
+4534	1319
+4535	1319
+4536	1319
+4537	1319
+4538	1319
+4539	1320
+4540	1320
+4541	1320
+4542	1320
+4543	1321
+4544	1321
+4545	1321
+4546	1321
+4547	1322
+4547	1323
+4548	1322
+4548	1323
+4549	1322
+4549	1323
+4550	1322
+4550	1323
+4551	1324
+4552	1324
+4553	1324
+4554	1324
+4555	1324
+4556	1325
+4557	1325
+4558	1325
+4559	1325
+4560	1326
+4561	1326
+4562	1326
+4563	1326
+4564	1327
+4565	1327
+4566	1327
+4567	1327
+4568	1328
+4569	1328
+4570	1328
+4571	1328
+4572	1328
+4573	1329
+4574	1329
+4575	1329
+4576	1329
+4577	1330
+4578	1330
+4579	1330
+4580	1330
+4581	1331
+4582	1331
+4583	1331
+4584	1331
+4585	1332
+4586	1332
+4587	1332
+4588	1332
+4589	1333
+4590	1334
+4591	1334
+4592	1334
+4593	1334
+4594	1335
+4595	1335
+4596	1335
+4597	1335
+4598	1336
+4599	1336
+4600	1336
+4601	1336
+4602	1337
+4603	1337
+4604	1337
+4605	1337
+4606	1338
+4607	1339
+4608	1339
+4609	1339
+4610	1339
+4611	1340
+4612	1340
+4613	1340
+4614	1340
+4615	1341
+4616	1341
+4617	1341
+4618	1341
+4619	1342
+4620	1342
+4621	1342
+4622	1342
+4623	1343
+4624	1344
+4625	1344
+4626	1344
+4627	1344
+4628	1345
+4629	1345
+4630	1345
+4631	1345
+4632	1346
+4633	1346
+4634	1346
+4635	1346
+4636	1347
+4637	1347
+4638	1347
+4639	1347
+4640	1348
+4641	1349
+4642	1349
+4643	1349
+4644	1349
+4645	1350
+4646	1350
+4647	1350
+4648	1350
+4649	1351
+4650	1351
+4651	1351
+4652	1351
+4653	1352
+4654	1352
+4655	1352
+4656	1352
+4657	1353
+4658	1353
+4659	1353
+4660	1353
+4661	1353
+4662	1354
+4663	1354
+4664	1354
+4665	1354
+4666	1355
+4667	1355
+4668	1355
+4669	1355
+4670	1356
+4671	1356
+4672	1356
+4673	1356
+4674	1357
+4675	1357
+4676	1357
+4677	1357
+4678	1357
+4679	1358
+4680	1358
+4681	1358
+4682	1358
+4683	1359
+4684	1359
+4685	1359
+4686	1359
+4687	1360
+4688	1360
+4689	1360
+4690	1360
 # turbo:gazetteer-containment
 0	Colonia
 1	Medenine
@@ -9946,462 +9886,462 @@
 875	Limassol
 876	Gyeonggi-do
 878	Pulau Pinang
-899	Chiayi City
-900	Montana
-901	Colorado
-902	Utah
-903	South Dakota
-904	Texas
-906	Lara
-907	Mississippi
-908	New Jersey
-909	Alaska
-910	Alaska
-911	Surkhandarya
-912	Thai Nguyen
-913	Cortes
-914	Nord
-915	Galle
-916	Sanliurfa
-917	Callao
-918	Atlantico Norte
-919	Luxembourg
-920	Finnmark
-921	Punjab
-922	Johor
-923	Selangor
-924	Gauteng
-925	Novgorod
-926	Arkhangel'sk
-927	Nenets
-928	Yamal-Nenets
-929	Yamal-Nenets
-930	Chuvash
-931	Khanty-Mansiy
-932	Kemerovo
-933	Al Batnah
-934	Daegu
-935	Evenk
-936	Irkutsk
-937	Krasnoyarsk
-938	Taymyr
-939	Taymyr
-940	Amur
-941	Chita
-942	Sakha (Yakutia)
-943	Sakha (Yakutia)
-944	Sakha (Yakutia)
-945	Sakha (Yakutia)
-946	Sakha (Yakutia)
-947	Yevrey
-948	Khabarovsk
-949	Sakhalin
-950	Tamaulipas
-951	Quintana Roo
-952	Hamgyong-bukto
-953	Dzavhan
-954	Selenge
-955	Kamchatka
-956	Piemonte
-957	Gansu
-958	Guizhou
-959	Anhui
-960	Manabi
-961	Holguin
-962	Cauca
-963	Villa Clara
-964	Bayern
-965	Xinjiang Uygur
-966	Shaanxi
-967	Shanxi
-968	Hubei
-969	Hunan
-970	Sichuan
-971	Hebei
-972	Henan
-973	Henan
-974	Liaoning
-975	Liaoning
-976	Shandong
-977	Jiangsu
-978	Jiangsu
-979	Jilin
-980	Nei Mongol
-981	Heilongjiang
-982	Hokkaido
-983	Aomori
-984	Telangana
-985	Maharashtra
-986	Bretagne
-987	Provence-Alpes-Cote-d'Azur
-988	Ais
-989	Kommuneqarfik Sermersooq
-990	Qeqqata Kommunia
-991	Qaasuitsup Kommunia
-992	Ajaria
-993	Lapland
-994	Qostanay
-995	Aqmola
-996	East Kazakhstan
-997	Razavi Khorasan
-998	South Kazakhstan
-999	Minnesota
-1000	California
-1001	Oregon
-1002	Texas
-1003	Falcon
-1004	Florida
-1005	Illinois
-1006	Ohio
-1007	New York
-1008	Amazonas
-1009	Sa`dah
-1010	Alaska
-1011	Alaska
-1012	Donets'k
-1013	Al Mahrah
-1014	Phuket
-1016	North-Western
-1017	Maranhao
-1018	Minas Gerais
-1019	Bahia
-1020	Manitoba
-1021	Northwest Territories
-1022	Barima-Waini
-1023	Quebec
-1024	Neuquen
-1025	Salta
-1026	Bamyan
-1027	Oruro
-1028	Homyel'
-1029	Western Australia
-1030	Western Australia
-1031	New South Wales
-1032	New South Wales
-1033	New South Wales
-1034	Queensland
-1035	Queensland
-1036	Queensland
-1037	Aberdeen
-1038	Rajshahi
-1039	Sagaing
-1040	Jamtland
-1041	Songkhla
-1042	Tumbes
-1043	Moquegua
-1044	Loreto
-1045	Melilla
-1046	Islas Baleares
-1047	Gezira
-1048	Gedarif
-1049	White Nile
-1050	East Equatoria
-1051	Northern Cape
-1052	Nampula
-1053	Orange Free State
-1054	KwaZulu-Natal
-1055	Inhambane
-1056	Shabeellaha Hoose
-1057	Chukchi Autonomous Okrug
-1058	Arkhangel'sk
-1059	Vologda
-1060	Bashkortostan
-1061	Komi
-1062	Udmurt
-1063	Ad Dakhliyah
-1064	Nugaal
-1065	Camarines Sur
-1066	Jubbada Hoose
-1067	Guerrero
-1068	Kwara
-1069	Karas
-1070	Lindi
-1071	Guelmim - Es-Semara
-1072	Sumatera Utara
-1073	Sulawesi Utara
-1074	Grand Bassa
-1075	Rift Valley
-1076	Melaka
-1077	Sabah
-1078	Sabah
-1079	Antsiranana
-1080	Toliary
-1081	Kalimantan Barat
-1082	Nusa Tenggara Timur
-1083	El Oro
-1084	Equateur
-1085	Salamat
-1086	Al Bahr al Ahmar
-1087	Nordrhein-Westfalen
-1088	Sichuan
-1089	Bandundu
-1090	Katanga
-1091	Guinaa
-1092	Ashanti
-1093	Andhra Pradesh
-1094	Karnataka
-1095	Gao
-1096	Coquimbo
-1097	Libertador General Bernardo O'Higgins
-1098	Tiris Zemmour
-1099	Ghadamis
-1100	Ajdabiya
-1101	Abkhazia
-1102	Amhara
-1103	Addis Ababa
-1104	Lapland
-1105	West Kazakhstan
-1106	Mangghystau
-1107	South Khorasan
-1108	Sistan and Baluchestan
-1109	Boke
-1110	Amazonas
-1111	Amazonas
-1112	Rio Grande do Norte
-1113	Amazonas
-1114	Maranhao
-1115	Rondonia
-1116	Mato Grosso
-1117	Ceara
-1118	Bahia
-1119	Bahia
-1120	Manitoba
-1121	Alberta
-1122	British Columbia
-1123	Nunavut
-1124	Yukon
-1125	Ontario
-1126	Quebec
-1127	Newfoundland and Labrador
-1128	Newfoundland and Labrador
-1129	Ciudad de Buenos Aires
-1130	Sao Paulo
-1131	Farah
-1132	Benguela
-1133	Moxico
-1134	Adrar
-1135	Ouargla
-1136	Burgas
-1141	Tainan City
-1142	Punjab
-1143	Fujian
-1144	Henan
-1145	Jiangsu
-1146	Maharashtra
-1147	Punjab
-1148	Uttar Pradesh
-1149	Jharkhand
-1150	Minnesota
-1151	Hawaii
-1152	California
-1153	Kansas
-1154	Oklahoma
-1155	Texas
-1156	Florida
-1157	Port of Spain
-1158	L'viv
-1159	Dnipropetrovs'k
-1160	Bukhoro
-1161	Andijon
-1162	Copperbelt
-1163	Southern
-1164	Samsun
-1165	Niamey
-1166	Maradi
-1167	Surat Thani
-1168	Ucayali
-1169	Junin
-1170	Kaolack
-1171	Upper Nile
-1172	Bratislavsky
-1173	Western Cape
-1174	Nampula
-1175	Western Highlands
-1176	Podgorica
-1177	Kaliningrad
-1178	Yaroslavl'
-1179	Krasnodar
-1180	Voronezh
-1181	Orenburg
-1182	Kemerovo
-1183	Daejeon
-1184	Busan
-1185	Ilocos Norte
-1186	Krasnoyarsk
-1187	Chita
-1188	Sakha (Yakutia)
-1189	Khabarovsk
-1190	Sakhalin
-1191	Sonora
-1192	Oaxaca
-1193	Oyo
-1194	Omnogovi
-1195	Karas
-1196	Laayoune - Boujdour - Sakia El Hamra
-1197	Eastern
-1198	Gansu
-1199	Gansu
-1200	Guangxi
-1201	Guangdong
-1202	Jawa Tengah
-1203	Limon
-1204	Santiago de Cuba
-1205	Saint George
-1206	Al Fayyum
-1207	Xizang
-1208	Hunan
-1209	Sichuan
-1210	Hebei
-1211	Shandong
-1212	Miyazaki
-1213	Nei Mongol
-1214	Heilongjiang
-1215	Heilongjiang
-1216	Kyoto
-1217	Katanga
-1218	Banjul
-1219	Andhra Pradesh
-1220	Kerala
-1221	Karnataka
-1222	Maharashtra
-1223	Provence-Alpes-Cote-d'Azur
-1224	Coquimbo
-1225	California
-1226	Bio-Bio
-1227	Hodh el Gharbi
-1228	Misratah
-1229	An-Najaf
-1230	Pirkanmaa
-1231	Qyzylorda
-1232	East Kazakhstan
-1233	Hormozgan
-1234	Zhambyl
-1235	Madhya Pradesh
-1236	Kankan
-1237	Maranhao
-1238	Mato Grosso
-1239	Mato Grosso
-1240	Bahia
-1241	Nunavut
-1242	Yukon
-1243	Newfoundland and Labrador
-1244	Veneto
-1245	Rio Negro
-1246	Sao Paulo
-1247	Balkh
-1248	Malanje
-1249	Namibe
-1250	Annaba
-1251	Central
-1252	Western Australia
-1253	South Australia
-1254	Queensland
-1255	Queensland
-1258	Penghu
-1259	Orissa
-1260	Jharkhand
-1261	Wyoming
-1262	Ohio
-1263	Pennsylvania
-1264	Alaska
-1265	Crimea
-1266	Harare
-1267	Kampala
-1268	Cusco
-1269	Agadez
-1270	Sor-Trondelag
-1271	Nampula
-1272	Fes - Boulemane
-1273	Chisinau
-1274	Arkhangel'sk
-1275	Samara
-1276	Banaadir
-1277	Colombo
-1278	Irkutsk
-1279	Sakha (Yakutia)
-1280	Guerrero
-1281	Perm'
-1282	Mbeya
-1283	Zanzibar West
-1284	Amman
-1285	Anhui
-1286	Sumatera Selatan
-1287	Sulawesi Selatan
-1288	Pichincha
-1289	Hadjer-Lamis
-1290	Xizang
-1291	Nagasaki
-1292	Katanga
-1293	Andhra Pradesh
-1294	Tarapaca
-1295	Bamako
-1296	Beirut
-1297	Aqmola
-1298	Uttar Pradesh
-1299	Tamil Nadu
-1300	Amazonas
-1301	Amazonas
-1302	Santa Catarina
-1303	British Columbia
-1304	Yukon
-1305	Quebec
-1306	Newfoundland and Labrador
-1307	Grad Beograd
-1308	Mendoza
-1309	Cayo
-1310	Baki
-1311	Phnom Penh
-1312	Oran
-1313	Thimphu
-1314	Queensland
-1318	Shandong
-1319	California
-1320	Florida
-1321	Thai Nguyen
-1322	Amanat Al Asimah
-1323	Zurich
-1324	Makkah
-1325	City of St. Petersburg
-1326	Dar-Es-Salaam
-1327	Gansu
-1328	Guangdong
-1329	Guangdong
-1330	Antioquia
-1331	Hamburg
-1332	Al Kuwayt
-1333	Hubei
-1334	Shandong
-1335	Hiroshima
-1336	Greater Accra
-1337	Tel Aviv
-1338	Tamil Nadu
-1339	Dadra and Nagar Haveli
-1340	Lagunes
-1341	Bahia
-1342	Dhaka
-1343	Yangon
-1344	Colorado
-1345	Georgia
-1346	Tashkent
-1347	Gauteng
-1348	Berlin
-1349	Xinjiang Uygur
-1350	Osaka
-1351	Attiki
-1352	Wien
-1353	New York
-1354	Moskva
-1355	Distrito Federal
-1356	Jakarta Raya
-1357	Maharashtra
-1359	Auckland
-1360	West Coast
-1361	Gisborne
-1362	Gisborne
-1363	Auckland
-1364	Northland
-1365	Chatham Is. aggregation
-1366	Andhra Pradesh
+893	Chiayi City
+894	Montana
+895	Colorado
+896	Utah
+897	South Dakota
+898	Texas
+900	Lara
+901	Mississippi
+902	New Jersey
+903	Alaska
+904	Alaska
+905	Surkhandarya
+906	Thai Nguyen
+907	Cortes
+908	Nord
+909	Galle
+910	Sanliurfa
+911	Callao
+912	Atlantico Norte
+913	Luxembourg
+914	Finnmark
+915	Punjab
+916	Johor
+917	Selangor
+918	Gauteng
+919	Novgorod
+920	Arkhangel'sk
+921	Nenets
+922	Yamal-Nenets
+923	Yamal-Nenets
+924	Chuvash
+925	Khanty-Mansiy
+926	Kemerovo
+927	Al Batnah
+928	Daegu
+929	Evenk
+930	Irkutsk
+931	Krasnoyarsk
+932	Taymyr
+933	Taymyr
+934	Amur
+935	Chita
+936	Sakha (Yakutia)
+937	Sakha (Yakutia)
+938	Sakha (Yakutia)
+939	Sakha (Yakutia)
+940	Sakha (Yakutia)
+941	Yevrey
+942	Khabarovsk
+943	Sakhalin
+944	Tamaulipas
+945	Quintana Roo
+946	Hamgyong-bukto
+947	Dzavhan
+948	Selenge
+949	Kamchatka
+950	Piemonte
+951	Gansu
+952	Guizhou
+953	Anhui
+954	Manabi
+955	Holguin
+956	Cauca
+957	Villa Clara
+958	Bayern
+959	Xinjiang Uygur
+960	Shaanxi
+961	Shanxi
+962	Hubei
+963	Hunan
+964	Sichuan
+965	Hebei
+966	Henan
+967	Henan
+968	Liaoning
+969	Liaoning
+970	Shandong
+971	Jiangsu
+972	Jiangsu
+973	Jilin
+974	Nei Mongol
+975	Heilongjiang
+976	Hokkaido
+977	Aomori
+978	Telangana
+979	Maharashtra
+980	Bretagne
+981	Provence-Alpes-Cote-d'Azur
+982	Ais
+983	Kommuneqarfik Sermersooq
+984	Qeqqata Kommunia
+985	Qaasuitsup Kommunia
+986	Ajaria
+987	Lapland
+988	Qostanay
+989	Aqmola
+990	East Kazakhstan
+991	Razavi Khorasan
+992	South Kazakhstan
+993	Minnesota
+994	California
+995	Oregon
+996	Texas
+997	Falcon
+998	Florida
+999	Illinois
+1000	Ohio
+1001	New York
+1002	Amazonas
+1003	Sa`dah
+1004	Alaska
+1005	Alaska
+1006	Donets'k
+1007	Al Mahrah
+1008	Phuket
+1010	North-Western
+1011	Maranhao
+1012	Minas Gerais
+1013	Bahia
+1014	Manitoba
+1015	Northwest Territories
+1016	Barima-Waini
+1017	Quebec
+1018	Neuquen
+1019	Salta
+1020	Bamyan
+1021	Oruro
+1022	Homyel'
+1023	Western Australia
+1024	Western Australia
+1025	New South Wales
+1026	New South Wales
+1027	New South Wales
+1028	Queensland
+1029	Queensland
+1030	Queensland
+1031	Aberdeen
+1032	Rajshahi
+1033	Sagaing
+1034	Jamtland
+1035	Songkhla
+1036	Tumbes
+1037	Moquegua
+1038	Loreto
+1039	Melilla
+1040	Islas Baleares
+1041	Gezira
+1042	Gedarif
+1043	White Nile
+1044	East Equatoria
+1045	Northern Cape
+1046	Nampula
+1047	Orange Free State
+1048	KwaZulu-Natal
+1049	Inhambane
+1050	Shabeellaha Hoose
+1051	Chukchi Autonomous Okrug
+1052	Arkhangel'sk
+1053	Vologda
+1054	Bashkortostan
+1055	Komi
+1056	Udmurt
+1057	Ad Dakhliyah
+1058	Nugaal
+1059	Camarines Sur
+1060	Jubbada Hoose
+1061	Guerrero
+1062	Kwara
+1063	Karas
+1064	Lindi
+1065	Guelmim - Es-Semara
+1066	Sumatera Utara
+1067	Sulawesi Utara
+1068	Grand Bassa
+1069	Rift Valley
+1070	Melaka
+1071	Sabah
+1072	Sabah
+1073	Antsiranana
+1074	Toliary
+1075	Kalimantan Barat
+1076	Nusa Tenggara Timur
+1077	El Oro
+1078	Equateur
+1079	Salamat
+1080	Al Bahr al Ahmar
+1081	Nordrhein-Westfalen
+1082	Sichuan
+1083	Bandundu
+1084	Katanga
+1085	Guinaa
+1086	Ashanti
+1087	Andhra Pradesh
+1088	Karnataka
+1089	Gao
+1090	Coquimbo
+1091	Libertador General Bernardo O'Higgins
+1092	Tiris Zemmour
+1093	Ghadamis
+1094	Ajdabiya
+1095	Abkhazia
+1096	Amhara
+1097	Addis Ababa
+1098	Lapland
+1099	West Kazakhstan
+1100	Mangghystau
+1101	South Khorasan
+1102	Sistan and Baluchestan
+1103	Boke
+1104	Amazonas
+1105	Amazonas
+1106	Rio Grande do Norte
+1107	Amazonas
+1108	Maranhao
+1109	Rondonia
+1110	Mato Grosso
+1111	Ceara
+1112	Bahia
+1113	Bahia
+1114	Manitoba
+1115	Alberta
+1116	British Columbia
+1117	Nunavut
+1118	Yukon
+1119	Ontario
+1120	Quebec
+1121	Newfoundland and Labrador
+1122	Newfoundland and Labrador
+1123	Ciudad de Buenos Aires
+1124	Sao Paulo
+1125	Farah
+1126	Benguela
+1127	Moxico
+1128	Adrar
+1129	Ouargla
+1130	Burgas
+1135	Tainan City
+1136	Punjab
+1137	Fujian
+1138	Henan
+1139	Jiangsu
+1140	Maharashtra
+1141	Punjab
+1142	Uttar Pradesh
+1143	Jharkhand
+1144	Minnesota
+1145	Hawaii
+1146	California
+1147	Kansas
+1148	Oklahoma
+1149	Texas
+1150	Florida
+1151	Port of Spain
+1152	L'viv
+1153	Dnipropetrovs'k
+1154	Bukhoro
+1155	Andijon
+1156	Copperbelt
+1157	Southern
+1158	Samsun
+1159	Niamey
+1160	Maradi
+1161	Surat Thani
+1162	Ucayali
+1163	Junin
+1164	Kaolack
+1165	Upper Nile
+1166	Bratislavsky
+1167	Western Cape
+1168	Nampula
+1169	Western Highlands
+1170	Podgorica
+1171	Kaliningrad
+1172	Yaroslavl'
+1173	Krasnodar
+1174	Voronezh
+1175	Orenburg
+1176	Kemerovo
+1177	Daejeon
+1178	Busan
+1179	Ilocos Norte
+1180	Krasnoyarsk
+1181	Chita
+1182	Sakha (Yakutia)
+1183	Khabarovsk
+1184	Sakhalin
+1185	Sonora
+1186	Oaxaca
+1187	Oyo
+1188	Omnogovi
+1189	Karas
+1190	Laayoune - Boujdour - Sakia El Hamra
+1191	Eastern
+1192	Gansu
+1193	Gansu
+1194	Guangxi
+1195	Guangdong
+1196	Jawa Tengah
+1197	Limon
+1198	Santiago de Cuba
+1199	Saint George
+1200	Al Fayyum
+1201	Xizang
+1202	Hunan
+1203	Sichuan
+1204	Hebei
+1205	Shandong
+1206	Miyazaki
+1207	Nei Mongol
+1208	Heilongjiang
+1209	Heilongjiang
+1210	Kyoto
+1211	Katanga
+1212	Banjul
+1213	Andhra Pradesh
+1214	Kerala
+1215	Karnataka
+1216	Maharashtra
+1217	Provence-Alpes-Cote-d'Azur
+1218	Coquimbo
+1219	California
+1220	Bio-Bio
+1221	Hodh el Gharbi
+1222	Misratah
+1223	An-Najaf
+1224	Pirkanmaa
+1225	Qyzylorda
+1226	East Kazakhstan
+1227	Hormozgan
+1228	Zhambyl
+1229	Madhya Pradesh
+1230	Kankan
+1231	Maranhao
+1232	Mato Grosso
+1233	Mato Grosso
+1234	Bahia
+1235	Nunavut
+1236	Yukon
+1237	Newfoundland and Labrador
+1238	Veneto
+1239	Rio Negro
+1240	Sao Paulo
+1241	Balkh
+1242	Malanje
+1243	Namibe
+1244	Annaba
+1245	Central
+1246	Western Australia
+1247	South Australia
+1248	Queensland
+1249	Queensland
+1252	Penghu
+1253	Orissa
+1254	Jharkhand
+1255	Wyoming
+1256	Ohio
+1257	Pennsylvania
+1258	Alaska
+1259	Crimea
+1260	Harare
+1261	Kampala
+1262	Cusco
+1263	Agadez
+1264	Sor-Trondelag
+1265	Nampula
+1266	Fes - Boulemane
+1267	Chisinau
+1268	Arkhangel'sk
+1269	Samara
+1270	Banaadir
+1271	Colombo
+1272	Irkutsk
+1273	Sakha (Yakutia)
+1274	Guerrero
+1275	Perm'
+1276	Mbeya
+1277	Zanzibar West
+1278	Amman
+1279	Anhui
+1280	Sumatera Selatan
+1281	Sulawesi Selatan
+1282	Pichincha
+1283	Hadjer-Lamis
+1284	Xizang
+1285	Nagasaki
+1286	Katanga
+1287	Andhra Pradesh
+1288	Tarapaca
+1289	Bamako
+1290	Beirut
+1291	Aqmola
+1292	Uttar Pradesh
+1293	Tamil Nadu
+1294	Amazonas
+1295	Amazonas
+1296	Santa Catarina
+1297	British Columbia
+1298	Yukon
+1299	Quebec
+1300	Newfoundland and Labrador
+1301	Grad Beograd
+1302	Mendoza
+1303	Cayo
+1304	Baki
+1305	Phnom Penh
+1306	Oran
+1307	Thimphu
+1308	Queensland
+1312	Shandong
+1313	California
+1314	Florida
+1315	Thai Nguyen
+1316	Amanat Al Asimah
+1317	Zurich
+1318	Makkah
+1319	City of St. Petersburg
+1320	Dar-Es-Salaam
+1321	Gansu
+1322	Guangdong
+1323	Guangdong
+1324	Antioquia
+1325	Hamburg
+1326	Al Kuwayt
+1327	Hubei
+1328	Shandong
+1329	Hiroshima
+1330	Greater Accra
+1331	Tel Aviv
+1332	Tamil Nadu
+1333	Dadra and Nagar Haveli
+1334	Lagunes
+1335	Bahia
+1336	Dhaka
+1337	Yangon
+1338	Colorado
+1339	Georgia
+1340	Tashkent
+1341	Gauteng
+1342	Berlin
+1343	Xinjiang Uygur
+1344	Osaka
+1345	Attiki
+1346	Wien
+1347	New York
+1348	Moskva
+1349	Distrito Federal
+1350	Jakarta Raya
+1351	Maharashtra
+1353	Auckland
+1354	West Coast
+1355	Gisborne
+1356	Gisborne
+1357	Auckland
+1358	Northland
+1359	Chatham Is. aggregation
+1360	Andhra Pradesh
 # turbo:gazetteer-entries
 naturalearth	1159112629	Colonia del Sacramento	c0413c221426fe72	c04ceb05faebc409	0	0000000000000000	0000000000000000	0000000000000000	0000000000000000	1	UY	21714	1	CITY
 naturalearth	1159112749	Medenine	4040b33333333333	4024d559b3d07c85	0	0000000000000000	0000000000000000	0000000000000000	0000000000000000	1	TN	61705	1	CITY
@@ -11285,21 +11225,15 @@ naturalearth	1159149765	George Town	4015a789613d31ba	4059151465e89225	0	00000000
 naturalearth	1159146033	George Town	40334b74bc6a7efa	c05457c7cd898b2f	0	0000000000000000	0000000000000000	0000000000000000	0000000000000000	1	KY	4268	1	CITY
 naturalearth	1159146047	Burco	40230a708ede54b5	4046c51eb851eb85	0	0000000000000000	0000000000000000	0000000000000000	0000000000000000	0		106593	1	CITY
 naturalearth	1159146061	Vaduz	4047911dbca9691a	40230888f861a60d	0	0000000000000000	0000000000000000	0000000000000000	0000000000000000	1	LI	36281	1	CITY
-naturalearth	1159146087	Base Presidente Montalva	c04f17640639d5e5	c04d742de00d1b71	0	0000000000000000	0000000000000000	0000000000000000	0000000000000000	1	AQ	150	1	CITY
-naturalearth	1159146149	Gen. O'Higgins Base	c04faa09aaa3ad19	c04cf1de15ca6ca0	0	0000000000000000	0000000000000000	0000000000000000	0000000000000000	1	AQ	44	1	CITY
-naturalearth	1159146075	Capitan Arturo Prat Station	c04f3feff1950332	c04dd777079e59f3	0	0000000000000000	0000000000000000	0000000000000000	0000000000000000	1	AQ	41	1	CITY
-naturalearth	1159146095	Escudero Base	c04f18f47304039b	c04d79f1172ef0ae	0	0000000000000000	0000000000000000	0000000000000000	0000000000000000	1	AQ	20	1	CITY
 naturalearth	1159146083	Rothera Station	c050e4255b035bd5	c05107e81450efdd	0	0000000000000000	0000000000000000	0000000000000000	0000000000000000	1	AQ	130	1	CITY
 naturalearth	1159146085	Palmer Station	c05030cb5350092d	c050030014f8b589	0	0000000000000000	0000000000000000	0000000000000000	0000000000000000	1	AQ	46	1	CITY
 naturalearth	1159146089	Carlini Base	c04f1cb09e98dcdb	c04d5342edbb59de	0	0000000000000000	0000000000000000	0000000000000000	0000000000000000	1	AQ	60	1	CITY
 naturalearth	1159146101	Scott Base	c053763443d46b27	4064d7f8a0902de0	0	0000000000000000	0000000000000000	0000000000000000	0000000000000000	1	AQ	85	1	CITY
-naturalearth	1159146111	Mirny Station	c050a4d57bc7f77b	405740670e2c12ae	0	0000000000000000	0000000000000000	0000000000000000	0000000000000000	1	AQ	169	1	CITY
-naturalearth	1159146131	Novolazarevskaya Station	c051d34784230fd0	c027b34eb9a176de	0	0000000000000000	0000000000000000	0000000000000000	0000000000000000	1	AQ	70	1	CITY
-naturalearth	1159146107	Vostok Station	c0539dd78811b1d9	405ab333b1077469	0	0000000000000000	0000000000000000	0000000000000000	0000000000000000	1	AQ	25	1	CITY
 naturalearth	1159146119	Concordia Research Station	c052aaa4d2b2bfdb	405f0ab0c88a47ed	0	0000000000000000	0000000000000000	0000000000000000	0000000000000000	1	AQ	30	1	CITY
 naturalearth	1159146123	Amundsen-Scott South Pole Station	c056800000000000	40661fd288ce703b	0	0000000000000000	0000000000000000	0000000000000000	0000000000000000	1	AQ	200	1	CITY
 naturalearth	1159146129	Svea Station	c052a54e3bcd35a8	c0266ef1fddebd90	0	0000000000000000	0000000000000000	0000000000000000	0000000000000000	1	AQ	10	1	CITY
 naturalearth	1159146141	Belgrano II Base	c0537771c970f7ba	c0414eef5ec80c74	0	0000000000000000	0000000000000000	0000000000000000	0000000000000000	1	AQ	100	1	CITY
+naturalearth	1159146149	Gen. O'Higgins Base	c04faa09aaa3ad19	c04cf1de15ca6ca0	0	0000000000000000	0000000000000000	0000000000000000	0000000000000000	1	AQ	44	1	CITY
 naturalearth	1159146159	Kullorsuaq	4052a4feef5ec80c	c04c9ccc78e9f6a9	0	0000000000000000	0000000000000000	0000000000000000	0000000000000000	1	GL	450	1	CITY
 naturalearth	1159146167	Showa Station	c05141f1e8e60807	4043df7f8ca8198f	0	0000000000000000	0000000000000000	0000000000000000	0000000000000000	1	AQ	60	1	CITY
 naturalearth	1159146173	Chiayi	403779b71758e219	405e1bd82fd75e20	0	0000000000000000	0000000000000000	0000000000000000	0000000000000000	1	TW	500000	1	CITY
@@ -14753,10 +14687,10 @@ naturalearth	1730025037	Amaravati	4030889df1172ef1	4054218e757928e1	0	0000000000
 1		
 1		
 1		
-4		
-4		
-4		
-4		
+0		
+0		
+0		
+0		
 1		
 1		
 1		
@@ -14770,10 +14704,10 @@ naturalearth	1730025037	Amaravati	4030889df1172ef1	4054218e757928e1	0	0000000000
 1		
 1		
 1		
-3		
-3		
-3		
-3		
+0		
+0		
+0		
+0		
 1		
 1		
 1		

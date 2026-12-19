@@ -153,7 +153,7 @@ pub(super) fn is_unit(lower: &str) -> bool {
 /// and a half`, `un par de`, `een paar`, `business`). A length with any
 /// other word (`5 reports on weekends`) is no length of time.
 #[rustfmt::skip]
-pub(super) fn is_length_word(lower: &str) -> bool {
+pub(crate) fn is_length_word(lower: &str) -> bool {
     !lower.chars().any(char::is_alphabetic)
         || is_unit(lower)
         || is_es_number_word(lower)

@@ -3,11 +3,10 @@
 use turbo_analysis::{Document, Span};
 
 use super::{
-    amount_before, half_after_span, halved_amount, is_unit_start, is_vulgar, unit_before_half, unit_follows_half,
-    vulgar_before,
+    amount_before, half_after_span, halved_amount, is_vulgar, unit_before_half, unit_follows_half, vulgar_before,
 };
 use crate::extract::halved_money::{hundred, scale_goes_on, scale_power};
-use crate::extract::refused_shifts;
+use crate::extract::refused_shifts::is_unit;
 use crate::lang_model::with_lowercase;
 use crate::model::{FilterKind, QueryFilter};
 use crate::one_pass_filters::source_word_spans;
@@ -89,8 +88,7 @@ fn half_after_scaled_unit(src: &str, toks: &[Span], span: Span) -> bool {
     (first..end).any(|unit| {
         (led || (first..unit).any(|k| is(k, |w| scale_power(w).is_some())))
             && (unit + 1..end.min(unit + 4)).any(|half| {
-                unit_before_half(src, toks, half) == Some(unit)
-                    && !(half + 1 < end && is(half + 1, refused_shifts::is_unit))
+                unit_before_half(src, toks, half) == Some(unit) && !(half + 1 < end && is(half + 1, is_unit))
             })
     })
 }
@@ -108,6 +106,12 @@ pub(in crate::extract) fn drop_hundred_halves(doc: &Document, filters: &mut Vec<
     }
     let toks = source_word_spans(doc);
     filters.retain(|f| !half_after_hundred(src, &toks, f.span) && !half_after_scaled_unit(src, &toks, f.span));
+}
+
+/// A word that ends a written amount and starts the length's unit:
+/// `days`, `business days`.
+pub(super) fn is_unit_start(lower: &str) -> bool {
+    is_unit(lower) || matches!(lower, "business" | "working")
 }
 
 /// A denominator, the fraction of a mixed number, or the unit alone. The
@@ -154,7 +158,7 @@ fn followed_by_joining_word(src: &str, filter: &QueryFilter) -> bool {
 /// In `last week and half a dozen refunds`, the half starts a new phrase.
 fn ends_before_half(src: &str, toks: &[Span], span: Span) -> bool {
     let unit = toks.partition_point(|t| t.end < span.end);
-    if !toks.get(unit).is_some_and(|t| t.end == span.end && with_lowercase(&src[t.range()], refused_shifts::is_unit)) {
+    if !toks.get(unit).is_some_and(|t| t.end == span.end && with_lowercase(&src[t.range()], is_unit)) {
         return false;
     }
     let amount = halved_amount(src, toks, unit);
