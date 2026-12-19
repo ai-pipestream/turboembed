@@ -158,7 +158,7 @@ fn ordinal_mark_follows(src: &str, span: Span) -> bool {
     rest.strip_prefix('.').unwrap_or(rest).starts_with(['º', 'ª'])
 }
 
-pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
+pub(super) fn extract_temporals(doc: &Document, pairs: &[super::day_pairs::Refusal]) -> Vec<QueryFilter> {
     let mut candidates: Vec<(u8, QueryFilter)> = Vec::new();
 
     let temp_key = Key::<Temporals>::DEFAULT;
@@ -307,6 +307,7 @@ pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
         }
     }
 
+    super::day_pairs::arbitrate(pairs, &mut candidates);
     let mut filters = select_non_overlapping(candidates);
     // A bare `to date` adds no filter, and neither does `year to date`
     // after another kind of year the window hides from the grammar.

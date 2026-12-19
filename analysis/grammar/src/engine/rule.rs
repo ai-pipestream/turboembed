@@ -111,6 +111,13 @@ pub struct Rule {
     pub build: Build,
 }
 
+/// Calendar categories used to identify month words and the day children of a range.
+pub struct CalendarCategories {
+    pub month: Dim,
+    pub day: Dim,
+    pub unit: Dim,
+}
+
 /// A word of a grammar's lexicon and the node it seeds.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
@@ -338,6 +345,11 @@ pub trait Grammar: Send + Sync + 'static {
     fn name(&self) -> &'static str;
 
     fn lexicon(&self) -> &Lexicon;
+
+    /// The categories a time grammar uses for calendar day ranges.
+    fn calendar_categories(&self) -> Option<CalendarCategories> {
+        None
+    }
 
     fn rules(&self) -> &'static [Rule];
 

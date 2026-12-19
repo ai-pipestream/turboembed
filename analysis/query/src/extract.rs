@@ -15,6 +15,7 @@ use crate::model::{
 };
 
 mod business_ranges;
+mod day_pairs;
 mod halved_money;
 mod refused_shifts;
 mod temporals;
@@ -47,9 +48,11 @@ fn source_span_and_surface(doc: &Document, view: ViewId, span: Span) -> (Span, S
 pub(crate) fn extract_query_analysis(doc: &Document) -> Result<QueryAnalysis, Error> {
     let language = extract_language(doc);
     let mut filters = Vec::new();
-    let mut temporal_filters = temporals::extract_temporals(doc);
+    let pairs = day_pairs::from_document(doc);
+    let mut temporal_filters = temporals::extract_temporals(doc, &pairs);
     let money_filters = extract_money(doc, &temporal_filters);
     let mut quantity_filters = extract_quantities(doc, &temporal_filters, &money_filters);
+    quantity_filters.retain(|f| !pairs.iter().any(|p| p.span.contains(f.span)));
     // A quantity can read the same length when no time filter covers it.
     refused_shifts::drop_refused_shifts(doc, &mut temporal_filters, &mut quantity_filters);
     // Empty windows also exclude quantities such as "0 hours" inside

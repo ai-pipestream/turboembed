@@ -243,9 +243,9 @@ impl QueryProfileBuilder {
         let spanish_time = if default_english { spanish_time.with_und_as_english() } else { spanish_time };
         qb = qb
             .step_skip_when(grammar.bound(), Some(skip_grammar))
-            .add(QueryTimeAnnotator::english(self.reference_datetime))
+            .add(crate::time_annotator::PairAware(QueryTimeAnnotator::english(self.reference_datetime)))
             .step_skip_when(
-                Bound::new(spanish_time).write(0, ES_TIMES),
+                Bound::new(crate::time_annotator::PairAware(spanish_time)).write(0, ES_TIMES).write(1, ES_TIMES),
                 Some(|doc| {
                     doc.source().is_ascii()
                         && doc
@@ -255,21 +255,22 @@ impl QueryProfileBuilder {
                             let (starts, ends) = toks.spans.columns();
                             let text = doc.source();
                             starts.iter().zip(ends).all(|(&s, &e)| {
-                                !crate::lang_model::is_es_time_trigger(&text[s as usize..e as usize], true)
+                                !crate::lang_model::is_es_time_trigger(&text[s as usize..e as usize], false)
                             })
                         })
                 }),
             );
 
-        if matches!(self.default_language.as_str(), "nl" | "nld") {
-            // A day range takes in its last named day, as `QueryTimeAnnotator`
-            // sets for English and Spanish.
-            let mut dutch = TimeAnnotator::dutch_for_queries().with_inclusive_end_day();
-            if let Some(reference) = self.reference_datetime {
-                dutch = dutch.with_reference(reference);
-            }
-            qb = qb.step_skip_when(Bound::new(dutch).write(0, NL_TIMES), None);
+        let mut dutch = TimeAnnotator::dutch_for_queries().with_inclusive_end_day();
+        if let Some(reference) = self.reference_datetime {
+            dutch = dutch.with_reference(reference);
         }
+        let dutch = crate::time_annotator::DutchQueryTime { grammar: dutch, reference: self.reference_datetime };
+        qb = if matches!(self.default_language.as_str(), "nl" | "nld") {
+            qb.step(Bound::new(dutch).write(0, NL_TIMES).write(1, NL_TIMES))
+        } else {
+            qb.step(Bound::new(crate::time_annotator::DutchDayPairs(dutch)).write(0, NL_TIMES))
+        };
 
         // Gazetteer candidate detection + population-prior geocoding.
         if let Some(installer) = self.geo_installer.take() {

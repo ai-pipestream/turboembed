@@ -16,24 +16,9 @@ use crate::spanish_clock::{
     bare_hour_follower_end, clock_article_sign, is_standalone_signed_clock, preceding_clock_sign, signed_window_end,
 };
 
-fn build_common_phrases(
-    inner: &TimeAnnotator,
-    phrases: &'static [&'static str],
-    reference: Option<DateTime>,
-) -> (Box<[(u32, u32)]>, Times) {
-    let mut ranges = Vec::with_capacity(phrases.len());
-    let mut out = Times::new(turbo_analysis::ViewId::SOURCE);
-    for &p in phrases {
-        let start = out.spans.len() as u32;
-        let times = inner.find(p, turbo_analysis::ViewId::SOURCE, reference);
-        for (ix, _) in times.spans.iter() {
-            out.push(times.get(ix));
-        }
-        let end = out.spans.len() as u32;
-        ranges.push((start, end));
-    }
-    (ranges.into_boxed_slice(), out)
-}
+mod day_pairs;
+mod phrases;
+pub(crate) use day_pairs::{DutchDayPairs, DutchQueryTime, PairAware, RefusedDays};
 
 /// Query wrapper around [`TimeAnnotator`] with pre-warmed parser state and
 /// forwarded configuration hash covering both the grammar language and reference [`DateTime`].
@@ -74,7 +59,7 @@ impl QueryTimeAnnotator {
         if let Some(r) = reference {
             inner = inner.with_reference(r);
         }
-        let (phrase_ranges, common_phrases) = build_common_phrases(&inner, phrases, reference);
+        let (phrase_ranges, common_phrases) = phrases::build_common_phrases(&inner, phrases, reference);
         let salt = (phrases.len() as u64) | if is_spanish { 0x8000 } else { 0 };
         let config_hash = inner.config_hash() ^ salt.wrapping_mul(0x9e37_79b9_7f4a_7c15);
         Self {
@@ -99,7 +84,21 @@ impl Annotator for QueryTimeAnnotator {
     type Reads = (View, Tokens, Option<Language>, Option<DocumentDate>);
     type Writes = (Times,);
 
-    fn annotate(&self, (view, tokens, lang, doc_date): Refs<'_, Self>) -> Result<(Times,), Error> {
+    fn annotate(&self, input: Refs<'_, Self>) -> Result<(Times,), Error> {
+        Ok((self.with_day_pairs(input)?.0,))
+    }
+
+    fn config_hash(&self) -> u64 {
+        self.config_hash
+    }
+}
+
+impl QueryTimeAnnotator {
+    fn windowed(
+        &self,
+        (view, tokens, lang, doc_date): Refs<'_, Self>,
+        evidence: &day_pairs::Collector,
+    ) -> Result<Times, Error> {
         let text = view.text();
         if u32::try_from(text.len()).is_err() {
             return Err(Error::Annotator {
@@ -110,7 +109,7 @@ impl Annotator for QueryTimeAnnotator {
         let (starts, ends) = tokens.spans.columns();
         let n = starts.len();
         if n == 0 {
-            return Ok((Times::new(view.id()),));
+            return Ok(Times::new(view.id()));
         }
         let sole_english = self.is_spanish && lang.is_some_and(|l| l.code.len() == 1 && l.code.get(0) == "eng");
         let english_ago = self.und_as_english && lang.is_some_and(|l| l.code.len() == 1 && l.code.get(0) == "und");
@@ -196,7 +195,7 @@ impl Annotator for QueryTimeAnnotator {
             is_trig[idx] = trig;
         }
         if !any_trigger {
-            return Ok((Times::new(view.id()),));
+            return Ok(Times::new(view.id()));
         }
 
         // The word right after a signed `la` or `las` can spell the hour.
@@ -566,7 +565,13 @@ impl Annotator for QueryTimeAnnotator {
                 m.span = Span::new(start, end);
                 out.push(m);
             };
-            let find = |input: &str| self.inner.find(input, view.id(), r);
+            let find = |input: &str| {
+                let (times, pairs) = self.inner.find_with_day_pairs(input, view.id(), r);
+                if input == &text[offset as usize..parse_end] {
+                    evidence.record(pairs, offset, input.len() == text.len());
+                }
+                times
+            };
             let mut sub = crate::move_head::find_comparisons(&text[offset as usize..parse_end], find);
             if !self.is_spanish {
                 let window = Span::new(offset, parse_end as u32);
@@ -586,10 +591,6 @@ impl Annotator for QueryTimeAnnotator {
                 }
             }
         }
-        Ok((out,))
-    }
-
-    fn config_hash(&self) -> u64 {
-        self.config_hash
+        Ok(out)
     }
 }

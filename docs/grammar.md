@@ -291,6 +291,11 @@ where they choose a reading:
   (`to date him`, `to date night`) suppresses both the standalone node
   and its use inside a larger time expression. These lexical checks are
   conservative; they do not perform general syntactic tagging.
+- Two descending days of the same month, such as `July 31 to 2`,
+  `del 31 al 2 de julio` and `van 31 tot 2 juli`, produce no date
+  filter. The selected range owns its endpoints and any attached year
+  across query languages. An independent time still produces a filter,
+  as does a clock that uses the second number (`July 31 to 2 pm`).
 - A yearless range with February 29 at either endpoint pairs both dates
   around the same leap-day occurrence. A range crossing December takes
   the neighboring year for its other endpoint; inclusive edges apply

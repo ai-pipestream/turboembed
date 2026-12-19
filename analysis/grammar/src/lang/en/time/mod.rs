@@ -143,6 +143,10 @@ impl Grammar for EnglishTimes {
         if self.query { "en-query-times" } else { "en-times" }
     }
 
+    fn calendar_categories(&self) -> Option<crate::engine::rule::CalendarCategories> {
+        Some(crate::engine::rule::CalendarCategories { month: MONTH, day: MDAY, unit: UNIT })
+    }
+
     fn lexicon(&self) -> &Lexicon {
         crate::lang::concat_lexicon(&LEXICON, super::lexicon::ENTRIES, || lexicon::ENTRIES.to_vec())
     }
