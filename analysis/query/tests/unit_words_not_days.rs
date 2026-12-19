@@ -336,12 +336,31 @@ fn a_fractional_second_before_a_clock_is_free_text() {
             ),
         ],
     );
-    // A sign that compares nothing leaves the length uncompared: an
-    // equals sign, a quote marker opening a line, a markup tag.
+    // A standalone equals sign states the length exactly, apart from the
+    // clock, as on main.
+    check(
+        &["en", "es", "nl"],
+        &[
+            want(
+                "= 1.5 secs after 5pm",
+                vec![("1.5 secs", Eq, None, None), ("after 5pm", Gt, tod("17:00:00"), None)],
+                "",
+            ),
+            want(
+                "=1.5 seconds before 5pm",
+                vec![("1.5 seconds", Eq, None, None), ("before 5pm", Lt, None, tod("17:00:00"))],
+                "",
+            ),
+        ],
+    );
+    // A sign that compares nothing leaves the length uncompared: a doubled
+    // or negated equals sign, a quote marker opening a line, a markup tag.
     check(
         &["en"],
         &[
-            free("= 1.5 secs after 5pm", "1.5 secs 5pm"),
+            free("== 1.5 secs after 5pm", "1.5 secs 5pm"),
+            free("!= 1.5 secs after 5pm", "1.5 secs 5pm"),
+            free("=\n\n1.5 secs after 5pm", "1.5 secs 5pm"),
             free("quote\n> 1.5 secs after 5pm", "quote 1.5 secs 5pm"),
             free("<b>1.5 secs after 5pm", "b 1.5 secs 5pm"),
         ],
