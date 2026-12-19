@@ -6,7 +6,9 @@
 //! come to no whole second. A counted move the grammar reads exactly
 //! keeps its window.
 
-use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
+use turbo_query::{
+    Date, DateTime, OnePassQueryAnalyzer, QueryAnalysisProfile, QueryComparisonOp, StructuredFilterPayload,
+};
 
 fn local(s: &str) -> i64 {
     DateTime::parse(s).unwrap().local_seconds()
@@ -67,13 +69,25 @@ fn a_refused_counted_move_leaves_the_whole_phrase_as_free_text() {
             ("0.001 to 3 days from today", ["0.001", "3 days", "today"]),
             ("1.5 TO 3 MONTHS FROM TODAY", ["1.5", "3 MONTHS", "TODAY"]),
             ("1.5-3 months from today", ["1.5", "3 months", "today"]),
+            ("1.5 to 3 months\nfrom today", ["1.5", "3 months", "today"]),
             ("sales 1.5 to 3 months from today", ["sales", "3 months", "today"]),
             ("de 1,5 a 3 meses después de hoy", ["1,5", "3 meses", "hoy"]),
             ("1,5 a 3 meses antes de hoy", ["1,5", "3 meses", "hoy"]),
             ("entre 1,5 y 3 meses después de hoy", ["1,5", "3 meses", "hoy"]),
             ("de 1,5 a 3 meses a partir de hoy", ["1,5", "3 meses", "hoy"]),
+            ("de 1,5 a 3 meses desde ahora", ["1,5", "3 meses", "ahora"]),
+            ("de 1,5 a 3 meses a partir de ahora", ["1,5", "3 meses", "ahora"]),
+            ("de 1,5 a 3 meses después de ahora", ["1,5", "3 meses", "ahora"]),
             ("hace de 1,5 a 3 meses", ["1,5", "3 meses", ""]),
             ("1,5 tot 3 maanden geleden", ["1,5", "3 maanden", "geleden"]),
+            ("1,5 tot en met 3 maanden geleden", ["1,5", "3 maanden", "geleden"]),
+            ("1,5 t/m 3 maanden geleden", ["1,5", "3 maanden", "geleden"]),
+            ("1,5 t / m 3 maanden geleden", ["1,5", "3 maanden", "geleden"]),
+            ("1,5 tot 3 maanden gerekend vanaf vandaag", ["1,5", "3 maanden", "vandaag"]),
+            ("tussen 1,5 en 3 maanden gerekend vanaf vandaag", ["1,5", "3 maanden", "vandaag"]),
+            ("1,5 tot 3 maanden vanaf nu", ["1,5", "3 maanden", ""]),
+            ("1,5 tot 3 maanden na nu", ["1,5", "3 maanden", ""]),
+            ("1,5 tot 3 maanden gerekend vanaf nu", ["1,5", "3 maanden", ""]),
             ("tussen 1,5 en 3 maanden geleden", ["1,5", "3 maanden", "geleden"]),
             ("1,5 tot 3 werkdagen geleden", ["1,5", "3 werkdagen", "geleden"]),
             ("1,5 tot 3 kwartalen geleden", ["1,5", "3 kwartalen", "geleden"]),
@@ -113,6 +127,16 @@ fn an_exact_counted_move_keeps_its_window() {
             let want = vec![(query.to_owned(), QueryComparisonOp::Range, Some(local(start)), Some(local(end)))];
             assert_eq!(rows(&analyzer, query), (want, String::new()), "{language} {query}");
         }
+    }
+    let nl = analyzer("nl");
+    for (query, start, end) in [
+        ("1,5 tot 3 dagen na vandaag", "2026-07-15T12:00", "2026-07-18T00:00"),
+        ("1,5 tot en met 3 dagen geleden", "2026-07-11T00:00", "2026-07-12T13:00"),
+        ("1,5 t/m 3 dagen geleden", "2026-07-11T00:00", "2026-07-12T13:00"),
+        ("1,5 tot 3 dagen gerekend vanaf vandaag", "2026-07-15T12:00", "2026-07-18T00:00"),
+    ] {
+        let want = vec![(query.to_owned(), QueryComparisonOp::Range, Some(local(start)), Some(local(end)))];
+        assert_eq!(rows(&nl, query), (want, String::new()), "nl {query}");
     }
 }
 
@@ -158,14 +182,169 @@ fn a_counted_length_before_a_clock_keeps_the_reading() {
     assert_eq!(got, want);
 }
 
-/// A counted length before a day that opens an `until` range is no moved
-/// day: both bounds keep their filters.
+/// A counted length before a day or `now` that opens a range is no moved
+/// day: the range bounds keep their filters.
 #[test]
 fn a_counted_length_before_an_open_range_keeps_the_bounds() {
-    let (rows, free) = rows(&analyzer("en"), "1.5 to 3 months from today until next week");
+    let en = analyzer("en");
+    let (got, free) = rows(&en, "1.5 to 3 months from today until next week");
     let want = vec![
         ("from today".to_owned(), QueryComparisonOp::Gte, Some(local("2026-07-14T00:00")), None),
         ("until next week".to_owned(), QueryComparisonOp::Lt, None, Some(local("2026-07-27T00:00"))),
     ];
-    assert_eq!((rows, free.as_str()), (want, "1.5 3 months"));
+    assert_eq!((got, free.as_str()), (want, "1.5 3 months"));
+
+    let (got, free) = rows(&en, "1.5 to 3 months from now until next year");
+    let (control, _) = rows(&en, "from now until next year");
+    assert_eq!(got, control);
+    let want = vec![(
+        "from now until next year".to_owned(),
+        QueryComparisonOp::Range,
+        Some(local("2026-07-14T00:00")),
+        Some(local("2028-01-01T00:00")),
+    )];
+    assert_eq!((got, free.as_str()), (want, "1.5 3 months"));
+
+    let (got, free) = rows(&en, "1.5 to 3 months from now until next week");
+    let (control, _) = rows(&en, "from now until next week");
+    assert_eq!(got, control);
+    let want = vec![(
+        "from now until next week".to_owned(),
+        QueryComparisonOp::Range,
+        Some(local("2026-07-14T00:00")),
+        Some(local("2026-07-27T00:00")),
+    )];
+    assert_eq!((got, free.as_str()), (want, "1.5 3 months"));
+
+    let (got, free) = rows(&en, "1.5 to 3 months from today to 2026-08-01");
+    let (control, _) = rows(&en, "3 to 5 months from today to 2026-08-01");
+    assert_eq!(got, control);
+    assert_eq!(
+        (got, free.as_str()),
+        (
+            vec![
+                ("from today".to_owned(), QueryComparisonOp::Gte, Some(local("2026-07-14T00:00")), None),
+                (
+                    "2026-08-01".to_owned(),
+                    QueryComparisonOp::Range,
+                    Some(local("2026-08-01T00:00")),
+                    Some(local("2026-08-02T00:00")),
+                ),
+            ],
+            "1.5 3 months",
+        )
+    );
+
+    let (got, free) = rows(&en, "1.5 to 3 months from today through 2026-08-01");
+    let (control, _) = rows(&en, "3 to 5 months from today through 2026-08-01");
+    assert_eq!((got, free.as_str()), (control, "1.5 3 months"));
+
+    let (got, free) = rows(&en, "1.5 to 3 months from today thru 2026-08-01");
+    let (control, _) = rows(&en, "3 to 5 months from today thru 2026-08-01");
+    assert_eq!((got, free.as_str()), (control, "1.5 3 months thru"));
+
+    let es = analyzer("es");
+    for (query, tail) in [
+        ("de 1,5 a 3 meses desde ahora hasta mañana", "desde ahora hasta mañana"),
+        ("de 1,5 a 3 meses desde hoy al 20 de julio", "desde hoy al 20 de julio"),
+    ] {
+        let (got, free) = rows(&es, query);
+        let (control, _) = rows(&es, tail);
+        assert_eq!((got, free.as_str()), (control, "1,5 3 meses"), "{query}");
+    }
+
+    let nl = analyzer("nl");
+    for (query, tail) in [
+        ("1,5 tot 3 maanden na nu tot volgende week", "na nu tot volgende week"),
+        ("1,5 tot 3 maanden na nu tot en met vrijdag", "na nu tot en met vrijdag"),
+        ("1,5 tot 3 maanden na nu t/m vrijdag", "na nu t/m vrijdag"),
+    ] {
+        let (got, free) = rows(&nl, query);
+        let (control, _) = rows(&nl, tail);
+        assert_eq!((got, free.as_str()), (control, "1,5 3 maanden"), "{query}");
+    }
+
+    // A non-temporal destination after `to` (`to boston`) is no time range:
+    // the fractional counted move is still refused while the place stands.
+    for (query, anchor) in
+        [("1.5 to 3 months from today to boston", "today"), ("1.5 to 3 months from now to boston", "now")]
+    {
+        let (got, free) = rows(&en, query);
+        assert!(got.iter().all(|r| r.0.ends_with("(not temporal)")), "{query}: got={got:?}, free={free:?}");
+        assert!(got.iter().any(|r| r.0.starts_with("boston")), "{query}: got={got:?}");
+        assert!(free.contains("1.5") && free.contains("3 months") && free.contains(anchor), "{query}: free={free:?}");
+    }
+}
+
+/// A sentence or paragraph break after the counted length separates two
+/// mentions: the date clause after the break keeps its filter.
+#[test]
+fn a_sentence_break_inside_a_counted_phrase_preserves_the_following_date() {
+    let en = analyzer("en");
+    for query in [
+        "1.5 to 3 months. From today",
+        "1.5 to 3 months! From today",
+        "1.5 to 3 months? From today",
+        "1.5 to 3 months\n\nFrom today",
+    ] {
+        let (got, free) = rows(&en, query);
+        let want = vec![
+            ("3 months".to_owned(), QueryComparisonOp::Eq, None, None),
+            ("From today".to_owned(), QueryComparisonOp::Gte, Some(local("2026-07-14T00:00")), None),
+        ];
+        assert_eq!((got, free.as_str()), (want, "1.5"), "{query:?}");
+    }
+
+    let es = analyzer("es");
+    for query in ["de 1,5 a 3 meses. Desde hoy", "de 1,5 a 3 meses! Desde hoy", "de 1,5 a 3 meses\n\nDesde hoy"] {
+        let (got, free) = rows(&es, query);
+        let want = vec![
+            ("3 meses".to_owned(), QueryComparisonOp::Eq, None, None),
+            ("Desde hoy".to_owned(), QueryComparisonOp::Gte, Some(local("2026-07-14T00:00")), None),
+        ];
+        assert_eq!((got, free.as_str()), (want, "1,5"), "{query:?}");
+    }
+
+    let nl = analyzer("nl");
+    for query in
+        ["1,5 tot 3 maanden. Vanaf vandaag", "1,5 tot 3 maanden? Vanaf vandaag", "1,5 tot 3 maanden\n\nVanaf vandaag"]
+    {
+        let (got, free) = rows(&nl, query);
+        let want = vec![
+            ("3 maanden".to_owned(), QueryComparisonOp::Eq, None, None),
+            ("Vanaf vandaag".to_owned(), QueryComparisonOp::Gte, Some(local("2026-07-14T00:00")), None),
+        ];
+        assert_eq!((got, free.as_str()), (want, "1,5"), "{query:?}");
+    }
+}
+
+/// [`QueryAnalysisProfile`] applies the same counted-move refusal and range
+/// preservation as [`OnePassQueryAnalyzer`].
+#[test]
+fn query_analysis_profile_matches_counted_move_refusal() {
+    let en = QueryAnalysisProfile::builder()
+        .with_default_language("en")
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap();
+    assert_eq!(en.analyze("1.5 to 3 months from now until next year").unwrap().filters.len(), 1);
+    assert_eq!(en.analyze("1.5 to 3 months. From today").unwrap().filters.len(), 2);
+
+    let es = QueryAnalysisProfile::builder()
+        .with_default_language("es")
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap();
+    assert!(es.analyze("de 1,5 a 3 meses desde ahora").unwrap().filters.is_empty());
+
+    let nl = QueryAnalysisProfile::builder()
+        .with_default_language("nl")
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap();
+    for query in
+        ["1,5 tot en met 3 maanden geleden", "1,5 t/m 3 maanden geleden", "1,5 tot 3 maanden gerekend vanaf vandaag"]
+    {
+        assert!(nl.analyze(query).unwrap().filters.is_empty(), "{query}");
+    }
 }

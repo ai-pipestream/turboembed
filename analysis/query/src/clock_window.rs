@@ -341,20 +341,13 @@ pub(crate) fn split_before_cues(
             && !(y_media(j, hi) && with_lowercase(token(j - 1), is_es_duration_unit))
             && !(spanish && is(j, &["a", "al"]) && is(j - 1, &["posterior", "anterior"]))
     };
-    // A cue after `<número> <unidad>` moves that duration. A window ending
-    // in `horas` reaches one word past its end (so `3 horas diarias` reads
-    // as a duration), which would swallow a cut cue (`de hoy a 3 horas
-    // después de las 3`): the window stays whole, as it did before the
-    // moved-day cut. Minutes and seconds never bind a day range either, so
-    // a cue after them always cuts. A whole-day move binds the range only
-    // when the cue's object anchors the move (`de hoy a 9 días a partir de
-    // hoy`, `de 3 a 5 días después de ayer`, `a partir del lunes`): the
-    // duration is then the range's end, not a day range before the cue. A
-    // clock object
-    // (`después de las 3`, `a partir de las 15`, `después de 15:30`,
-    // `después de 3:30 pm`) or a bare period (`después de julio`,
-    // `después de 2026`) keeps the cut, so the day range and the cue each
-    // get their own filter instead of two overlapping spans.
+    // A cue after `<número> <unidad>` moves that duration. A window ending in
+    // `horas` reaches one word past its end (`3 horas diarias`), so it stays
+    // whole (`de hoy a 3 horas después de las 3`). Minutes and seconds never
+    // bind a day range. A whole-day move binds the range only when the cue's
+    // object anchors the move (`de hoy a 9 días a partir de hoy`, `a partir
+    // del lunes`); a clock object (`después de las 3`) or bare period
+    // (`después de julio`, `después de 2026`) keeps the cut.
     let moves_duration = |lo: usize, cue: usize, hi: usize| {
         // A working-day unit ends in its qualifier: `5 días hábiles`.
         let working = cue >= lo + 2 && is_es_business_day_qualifier(token(cue - 2), token(cue - 1));
@@ -447,13 +440,16 @@ pub(crate) fn split_before_cues(
             && is(lo + 5, &["from", "after", "before"])
             && (lo + 6..starts.len()).any(|k| is(k, &["morning", "afternoon", "evening", "night"]));
         let hi = if counted_part { starts.len() } else { hi };
-        let cut = counted_part.then_some(lo + 3).or_else(|| {
-            (lo + 1..hi).find(|&k| {
-                cue_at(k, hi)
-                    && !moves_duration(lo, k, hi)
-                    && (lo + 1..k).any(|j| connector(j, hi) && (lo..j).any(timeish) && (j + 1..k).any(timeish))
-            })
-        });
+        let cut = counted_part
+            .then_some(lo + 3)
+            .or_else(|| crate::extract::refused_counted_now_range_cut(text, starts, ends, lo, hi))
+            .or_else(|| {
+                (lo + 1..hi).find(|&k| {
+                    cue_at(k, hi)
+                        && !moves_duration(lo, k, hi)
+                        && (lo + 1..k).any(|j| connector(j, hi) && (lo..j).any(timeish) && (j + 1..k).any(timeish))
+                })
+            });
         if let Some(k) = cut {
             let ((a_lo, a_hi), (b_lo, b_hi)) = (triggers(lo, k), triggers(k, hi));
             out.extend([(lo, k, a_lo, a_hi), (k, hi, b_lo, b_hi)]);

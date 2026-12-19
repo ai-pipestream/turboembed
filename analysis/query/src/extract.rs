@@ -21,6 +21,7 @@ mod refused_shifts;
 mod temporals;
 mod written_amounts;
 
+pub(crate) use refused_counts::refused_counted_now_range_cut;
 pub(crate) use refused_shifts::is_unit;
 pub(crate) use written_amounts::include_fraction;
 

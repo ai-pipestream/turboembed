@@ -85,7 +85,7 @@ fn outer_relation(src: &str, toks: &[Span], inner: usize) -> Option<usize> {
 /// Whether `gap` holds only whitespace, commas and dashes, so no sentence
 /// ends in it. One line break is part of a phrase, as in a grammar
 /// mention; `phrase_before` and `joins_parts` refuse a paragraph break.
-fn joins_phrase(gap: &str) -> bool {
+pub(super) fn joins_phrase(gap: &str) -> bool {
     gap.chars().all(|c| c.is_whitespace() || c == ',' || turbo_unicode::props::dash(c))
 }
 

@@ -12,9 +12,12 @@
 //! text.
 
 use turbo_analysis::{Document, Span};
+use turbo_grammar::engine::paragraph_break_in;
 
 use super::is_unit;
-use super::refused_shifts::{has_fraction, is_ago, is_amount, is_plain_day, is_relation, is_relation_link};
+use super::refused_shifts::{
+    has_fraction, is_ago, is_amount, is_plain_day, is_relation, is_relation_link, joins_phrase,
+};
 use crate::lang_model::with_lowercase;
 use crate::model::{FilterKind, QueryFilter};
 use crate::one_pass_filters::source_word_spans;
@@ -118,8 +121,9 @@ fn inexact(src: &str, toks: &[Span], counts: [&str; 2], upper: usize, unit: usiz
 
 /// The counted pair whose upper count is token `upper`, with where it
 /// starts: its opener (`from`, `between`, `de`, `entre`, `hace`) or its
-/// lower count. The counts are joined by a word (`1.5 to 3`, `between
-/// 1.5 and 3`) or by a hyphen, which is no token (`1.5-3`).
+/// lower count. The counts are joined by a connector (`1.5 to 3`, `1,5
+/// tot en met 3`, `1,5 t/m 3`, `between 1.5 and 3`) or by a hyphen,
+/// which is no token (`1.5-3`).
 fn pair_at<'s>(src: &'s str, toks: &[Span], upper: usize) -> Option<(usize, [&'s str; 2])> {
     let word = |k: usize| &src[toks[k].range()];
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(word(k), f);
@@ -127,13 +131,28 @@ fn pair_at<'s>(src: &'s str, toks: &[Span], upper: usize) -> Option<(usize, [&'s
         return None;
     }
     let gap = src[toks[upper - 1].end as usize..toks[upper].start as usize].trim();
-    let hyphen = matches!(gap, "-" | "\u{2013}" | "~");
-    let lower = if hyphen { upper - 1 } else { upper.checked_sub(2)? };
-    if !is_amount(word(lower)) {
+    let (lower, between) = if matches!(gap, "-" | "\u{2013}" | "~") {
+        (upper - 1, false)
+    } else if upper >= 4
+        && is(upper - 3, |w| w == "tot")
+        && is(upper - 2, |w| w == "en")
+        && is(upper - 1, |w| w == "met")
+    {
+        (upper - 4, false)
+    } else if upper >= 3
+        && is(upper - 2, |w| w == "t")
+        && is(upper - 1, |w| w == "m")
+        && src[toks[upper - 2].end as usize..toks[upper - 1].start as usize].trim() == "/"
+    {
+        (upper - 3, false)
+    } else if upper >= 2 && is(upper - 1, |w| matches!(w, "and" | "y" | "en")) {
+        (upper - 2, true)
+    } else if upper >= 2 && is(upper - 1, is_connector) {
+        (upper - 2, false)
+    } else {
         return None;
-    }
-    let between = !hyphen && is(upper - 1, |w| matches!(w, "and" | "y" | "en"));
-    if !hyphen && !between && !is(upper - 1, is_connector) {
+    };
+    if !is_amount(word(lower)) {
         return None;
     }
     let mut first = lower;
@@ -148,32 +167,137 @@ fn pair_at<'s>(src: &'s str, toks: &[Span], upper: usize) -> Option<(usize, [&'s
     Some((first, [word(lower), word(upper)]))
 }
 
-/// Where the counted move whose upper count is at `upper` ends: the end of
-/// the day after its relation (`from today`, `después de hoy`, `a partir
-/// de hoy`), the end of `ago` or `geleden`, or the end of the length after
-/// `hace`.
-fn move_end(src: &str, toks: &[Span], first: usize, upper: usize) -> Option<(usize, u32)> {
+/// The unit and last token of the counted move whose upper count is at
+/// `upper`: the anchor after its relation (`from today`, `después de hoy`,
+/// `a partir de hoy`, `desde ahora`, `gerekend vanaf vandaag`), `ago` or
+/// `geleden`, or the unit after `hace`.
+fn move_end(src: &str, toks: &[Span], first: usize, upper: usize) -> Option<(usize, usize)> {
     let is = |k: usize, f: fn(&str) -> bool| toks.get(k).is_some_and(|t| with_lowercase(&src[t.range()], f));
     let length = (upper + 1..toks.len()).take(MAX_LENGTH_WORDS).take_while(|&k| is(k, is_count_length_word));
     let unit = length.last()?;
     if is(first, |w| w == "hace") {
-        return Some((unit, toks[unit].end));
+        return Some((unit, unit));
     }
     let mut at = unit + 1;
-    if is(at, |w| w == "a") && is(at + 1, |w| w == "partir") {
+    if (is(at, |w| w == "a") && is(at + 1, |w| w == "partir"))
+        || (is(at, |w| w == "gerekend") && is(at + 1, |w| w == "vanaf"))
+    {
         at += 1;
-    } else if !is(at, is_relation) {
+    } else if !is(at, |w| w == "desde" || is_relation(w)) {
         return None;
     }
     if is(at, is_ago) {
-        return Some((unit, toks[at].end));
+        return Some((unit, at));
     }
     for _ in 0..2 {
         if is(at + 1, is_relation_link) {
             at += 1;
         }
     }
-    Some((unit, toks.get(at + 1)?.end))
+    (at + 1 < toks.len()).then_some((unit, at + 1))
+}
+
+/// Whether adjacent tokens in `first..=last` sit in one sentence and one
+/// paragraph, allowing `~` before `upper` and `/` inside `t/m`.
+fn inline_phrase(src: &str, toks: &[Span], first: usize, upper: usize, last: usize) -> bool {
+    !paragraph_break_in(&src[toks[first].start as usize..toks[last].end as usize])
+        && (first..last).all(|k| {
+            let gap = &src[toks[k].end as usize..toks[k + 1].start as usize];
+            joins_phrase(gap)
+                || (k + 1 == upper && gap.trim() == "~")
+                || (k + 2 == upper && gap.trim() == "/" && src[toks[k].range()].eq_ignore_ascii_case("t"))
+        })
+}
+
+/// The end token of a range connector right after token `k` in the same
+/// sentence and paragraph.
+fn connector_after(src: &str, toks: &[Span], k: usize) -> Option<usize> {
+    let same_clause = |i: usize| {
+        toks.get(i + 1).is_some_and(|next| {
+            let gap = &src[toks[i].end as usize..next.start as usize];
+            joins_phrase(gap) && !paragraph_break_in(gap)
+        })
+    };
+    if !same_clause(k) {
+        return None;
+    }
+    let is = |i: usize, f: fn(&str) -> bool| toks.get(i).is_some_and(|t| with_lowercase(&src[t.range()], f));
+    if is(k + 1, |w| w == "tot")
+        && same_clause(k + 1)
+        && is(k + 2, |w| w == "en")
+        && same_clause(k + 2)
+        && is(k + 3, |w| w == "met")
+    {
+        return Some(k + 3);
+    }
+    if is(k + 1, |w| w == "t") && is(k + 2, |w| w == "m") {
+        let slash = &src[toks[k + 1].end as usize..toks[k + 2].start as usize];
+        if !paragraph_break_in(slash) && slash.chars().all(|c| c.is_whitespace() || c == '/') && slash.contains('/') {
+            return Some(k + 2);
+        }
+    }
+    is(k + 1, is_connector).then_some(k + 1)
+}
+
+/// Whether the anchor at `at` opens a temporal range (`from now until next
+/// year`, `from today to 2026-08-01`) rather than moving a single day.
+fn opens_range(src: &str, toks: &[Span], filters: &[QueryFilter], relation: u32, at: usize) -> bool {
+    let has_bound_after = |conn: usize| {
+        let mut bound = conn + 1;
+        while bound < toks.len() && bound <= conn + 2 && with_lowercase(&src[toks[bound].range()], is_relation_link) {
+            bound += 1;
+        }
+        let Some(target) = toks.get(bound) else { return false };
+        let connected = (conn..bound).all(|i| {
+            let gap = &src[toks[i].end as usize..toks[i + 1].start as usize];
+            joins_phrase(gap) && !paragraph_break_in(gap)
+        });
+        connected
+            && filters.iter().any(|f| {
+                matches!(f.kind, FilterKind::Temporal(_))
+                    && f.span.start >= relation
+                    && f.span.end > toks[conn].end
+                    && f.span.start <= target.start
+            })
+    };
+    if connector_after(src, toks, at).is_some_and(has_bound_after) {
+        return true;
+    }
+    let anchor = toks[at];
+    filters.iter().any(|f| {
+        matches!(f.kind, FilterKind::Temporal(_))
+            && f.span.start >= relation
+            && f.span.start <= anchor.start
+            && anchor.end < f.span.end
+            && (at + 1..toks.len())
+                .take_while(|&k| toks[k].end <= f.span.end)
+                .any(|k| connector_after(src, toks, k).is_some_and(has_bound_after))
+    })
+}
+
+/// Where to cut a time window so an inexact counted length (`1.5 to 3
+/// months`) cannot swallow a `from now` or `a partir de ahora` range start.
+pub(crate) fn refused_counted_now_range_cut(
+    src: &str,
+    starts: &[u32],
+    ends: &[u32],
+    lo: usize,
+    hi: usize,
+) -> Option<usize> {
+    if lo >= hi || !has_fraction(&src[starts[lo] as usize..ends[hi - 1] as usize]) {
+        return None;
+    }
+    let toks: Vec<Span> = starts[..hi].iter().zip(&ends[..hi]).map(|(&s, &e)| Span::new(s, e)).collect();
+    (lo..hi).find_map(|upper| {
+        let (first, counts) = pair_at(src, &toks, upper)?;
+        let (unit, last) = move_end(src, &toks, first, upper)?;
+        (last > unit + 1
+            && inexact(src, &toks, counts, upper, unit)
+            && inline_phrase(src, &toks, first, upper, last)
+            && with_lowercase(&src[toks[last].range()], |w| matches!(w, "now" | "ahora" | "nu"))
+            && connector_after(src, &toks, last).is_some_and(|conn| conn + 1 < hi))
+        .then_some(unit + 1)
+    })
 }
 
 /// Drops every filter that touches a counted move by a length the grammar
@@ -184,46 +308,35 @@ pub(super) fn drop_refused_counted_moves(doc: &Document, filters: &mut Vec<Query
         return;
     }
     let toks = source_word_spans(doc);
-    let line_break = |c: char| turbo_unicode::whitespace::is_line_break(c as u32);
     // After `hace` or before `ago` the move has no day; otherwise a time
     // filter must read the words from the relation on, so `1.5 to 3 months
     // from boston` moves no day and keeps its place.
-    let moves_a_day = |unit: usize, end: u32| {
-        let relation = toks.get(unit + 1).map_or(end, |t| t.start.min(end));
-        let ago = toks.get(unit + 1).is_some_and(|t| with_lowercase(&src[t.range()], is_ago));
-        if relation == end || ago {
-            return true;
+    let refused_end = |unit: usize, last: usize| -> Option<u32> {
+        if last <= unit + 1 {
+            return Some(toks[last].end);
         }
-        // The anchor is the token ending at `end`: it moves the day only
-        // when a plain whole day covers it. A `now` anchor still moves
-        // it, since the move is relative to the anchor date.
-        let anchor = toks.iter().rposition(|t| t.end == end).and_then(|i| toks.get(i).map(|t| (i, t)));
-        let Some((at, anchor)) = anchor else { return false };
-        if with_lowercase(&src[anchor.range()], |w| w == "now") {
-            return true;
+        let anchor = toks[last];
+        let day_or_now = with_lowercase(&src[anchor.range()], |w| matches!(w, "now" | "ahora" | "nu"))
+            || filters.iter().any(|f| {
+                let FilterKind::Temporal(t) = &f.kind else { return false };
+                (is_plain_day(t) || t.value_text == "PRESENT_REF")
+                    && f.span.start <= anchor.start
+                    && anchor.end <= f.span.end
+            });
+        if !day_or_now {
+            return None;
         }
-        // An anchor opening an `until`/`till` range keeps its bound:
-        // `1.5 to 3 months from today until next week` is a window, not
-        // a moved day.
-        let opens_range =
-            toks.get(at + 1).is_some_and(|t| with_lowercase(&src[t.range()], |w| matches!(w, "until" | "till")));
-        if opens_range {
-            return false;
-        }
-        filters.iter().any(|f| {
-            let FilterKind::Temporal(t) = &f.kind else { return false };
-            is_plain_day(t) && f.span.start <= anchor.start && anchor.end <= f.span.end
-        })
+        let relation = toks[unit + 1].start;
+        Some(if opens_range(src, &toks, filters, relation, last) { toks[unit].end } else { toks[last].end })
     };
     let refused: Vec<Span> = (0..toks.len())
         .filter_map(|upper| {
             let (first, counts) = pair_at(src, &toks, upper)?;
-            let (unit, end) = move_end(src, &toks, first, upper)?;
-            let phrase = Span::new(toks[first].start, end);
-            (inexact(src, &toks, counts, upper, unit)
-                && moves_a_day(unit, end)
-                && !src[phrase.range()].contains(line_break))
-            .then_some(phrase)
+            let (unit, last) = move_end(src, &toks, first, upper)?;
+            if !inexact(src, &toks, counts, upper, unit) || !inline_phrase(src, &toks, first, upper, last) {
+                return None;
+            }
+            refused_end(unit, last).map(|end| Span::new(toks[first].start, end))
         })
         .collect();
     filters.retain(|f| !refused.iter().any(|p| p.start < f.span.end && f.span.start < p.end));
