@@ -336,16 +336,24 @@ fn a_fractional_second_before_a_clock_is_free_text() {
             ),
         ],
     );
-    // A standalone equals sign states the length exactly, apart from the
-    // clock, as on main.
+    // An equality or inequality sign states the length as a value, apart
+    // from the clock, as on main. Main reads no inequality, so `!=` and
+    // `<>` keep its plain length.
+    let stated = |q: &'static str, length: &'static str| {
+        want(q, vec![(length, Eq, None, None), ("after 5pm", Gt, tod("17:00:00"), None)], "")
+    };
     check(
         &["en", "es", "nl"],
         &[
-            want(
-                "= 1.5 secs after 5pm",
-                vec![("1.5 secs", Eq, None, None), ("after 5pm", Gt, tod("17:00:00"), None)],
-                "",
-            ),
+            stated("= 1.5 secs after 5pm", "1.5 secs"),
+            stated("== 1.5 secs after 5pm", "1.5 secs"),
+            stated("=== 1.5 secs after 5pm", "1.5 secs"),
+            stated("!= 1.5 secs after 5pm", "1.5 secs"),
+            stated("!==1.5 secs after 5pm", "1.5 secs"),
+            stated("\u{2260} 1.5 secs after 5pm", "1.5 secs"),
+            stated("<> 1.5 secs after 5pm", "1.5 secs"),
+            stated("=< 1.5 secs after 5pm", "1.5 secs"),
+            stated("=> 1.5 secs after 5pm", "1.5 secs"),
             want(
                 "=1.5 seconds before 5pm",
                 vec![("1.5 seconds", Eq, None, None), ("before 5pm", Lt, None, tod("17:00:00"))],
@@ -353,14 +361,18 @@ fn a_fractional_second_before_a_clock_is_free_text() {
             ),
         ],
     );
-    // A sign that compares nothing leaves the length uncompared: a doubled
-    // or negated equals sign, a quote marker opening a line, a markup tag.
+    // Anything else before the length leaves it uncompared: a sign on
+    // the line before, an approximation (as `about`), an arrow, a quote
+    // marker opening a line, a markup tag.
     check(
         &["en"],
         &[
-            free("== 1.5 secs after 5pm", "1.5 secs 5pm"),
-            free("!= 1.5 secs after 5pm", "1.5 secs 5pm"),
             free("=\n\n1.5 secs after 5pm", "1.5 secs 5pm"),
+            free("!=\n1.5 secs after 5pm", "1.5 secs 5pm"),
+            free("~ 1.5 secs after 5pm", "1.5 secs 5pm"),
+            free("about 1.5 secs after 5pm", "1.5 secs 5pm"),
+            free("-> 1.5 secs after 5pm", "1.5 secs 5pm"),
+            free(">> 1.5 secs after 5pm", "1.5 secs 5pm"),
             free("quote\n> 1.5 secs after 5pm", "quote 1.5 secs 5pm"),
             free("<b>1.5 secs after 5pm", "b 1.5 secs 5pm"),
         ],

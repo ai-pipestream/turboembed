@@ -108,6 +108,18 @@ pub(super) fn is_second_unit(lower: &str) -> bool {
     )
 }
 
+/// Whether an equality or inequality sign ends `before` on its last
+/// line: a run of `=`, `!`, `<`, `>` and `\u{2260}` holding an equals
+/// sign (`=`, `==`, `!=`, `=<`) or a `\u{2260}`, or `<>`. The sign states
+/// the value after it, so a length there is no move (`= 1.5 secs after
+/// 5pm`, `!= 1.5 secs after 5pm`).
+pub(super) fn ends_in_equality_sign(before: &str) -> bool {
+    let line =
+        before.trim_end_matches(|c: char| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32));
+    let run = &line[line.trim_end_matches(['=', '!', '<', '>', '\u{2260}']).len()..];
+    run.contains(['=', '\u{2260}']) || run.ends_with("<>")
+}
+
 /// The last word of a day-or-longer length in English, Spanish or
 /// Dutch. A clock unit is not one: it never reads as a date.
 #[rustfmt::skip]

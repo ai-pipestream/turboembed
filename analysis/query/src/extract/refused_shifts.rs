@@ -34,9 +34,9 @@ use crate::refused_comparison::is_length_word;
 
 pub(crate) use self::words::is_unit;
 use self::words::{
-    MAX_PART_WORDS, has_bare_rule, has_rule, is_comparison, is_day_unit, is_joining_word, is_part_word, is_relation,
-    is_relation_link, is_second_unit, is_two_week_unit, is_weekend_noun, joins_parts, joins_phrase, outer_relation,
-    strip_trailing_fraction,
+    MAX_PART_WORDS, ends_in_equality_sign, has_bare_rule, has_rule, is_comparison, is_day_unit, is_joining_word,
+    is_part_word, is_relation, is_relation_link, is_second_unit, is_two_week_unit, is_weekend_noun, joins_parts,
+    joins_phrase, outer_relation, strip_trailing_fraction,
 };
 use super::written_amounts::{Amount, amount_before, halved_amount, joins_words, unit_before_half};
 
@@ -474,8 +474,8 @@ pub(super) fn drop_refused_shifts(doc: &Document, filters: &mut Vec<QueryFilter>
             // 1.5 secs before 5pm`, `hasta 1,5 segundos antes de las 5`),
             // and so does a comparison sign, read as the grammar and the
             // filter step read it (`> 1.5 secs before 5pm`, `<= 1.5 secs`).
-            // A standalone equals sign states the length as a value of its
-            // own (`= 1.5 secs after 5pm`), as one before a year does.
+            // An equality or inequality sign states the length as a value
+            // of its own (`= 1.5 secs after 5pm`, `!= 1.5 secs`).
             let compared_alone = || {
                 let length = toks.partition_point(|t| t.start < first);
                 let limit = length.checked_sub(1).is_some_and(|k| {
@@ -485,7 +485,7 @@ pub(super) fn drop_refused_shifts(doc: &Document, filters: &mut Vec<QueryFilter>
                 limit
                     || cue_before(src, &toks, length).is_some()
                     || turbo_grammar::time::comparison_sign(src, first as usize, end as usize).is_some()
-                    || turbo_grammar::time::year_equality_prefix(&src[..first as usize]).is_some()
+                    || ends_in_equality_sign(&src[..first as usize])
                     || filters.iter().any(|g| g.span.start < first && first < g.span.end)
             };
             if clock
