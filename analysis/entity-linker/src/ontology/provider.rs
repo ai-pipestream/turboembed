@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use turbo::manifest::PromptRole;
 use turbo_matcher::FuzzyMatchPolicy;
-use turbo_vector_index::{Space, VectorIndex};
+use turbo_vector_index::{Metric, Normalization, Space, VectorIndex};
 
 use crate::kb::{KbEntity, KnowledgeBase};
 use crate::providers::{CatalogProvider, KbProvider, RawCandidate};
@@ -401,11 +401,28 @@ impl KbProvider for OntologyProvider {
     }
 
     fn fingerprint(&self) -> u64 {
+        let space = self.vector_index.space();
         let mut h = turbo_analysis::Fnv1a::with_seed(self.kb.fingerprint());
-        h.u32(self.options.min_dense_similarity.to_bits());
-        h.u64(self.options.dense_top_k as u64);
-        h.u64(self.vector_index.len() as u64);
-        h.u32(self.vector_index.space().dim);
+        h.f32(self.options.min_dense_similarity);
+        h.usize(self.options.dense_top_k);
+        h.u8(match self.options.concept_prompt {
+            PromptRole::None => 0,
+            PromptRole::Query => 1,
+            PromptRole::Document => 2,
+        });
+        h.usize(self.vector_index.len());
+        h.u32(space.dim);
+        h.str(&space.model.id);
+        h.str(&space.model.revision);
+        h.str(&space.model.sha256);
+        h.u8(match space.normalization {
+            Normalization::Unit => 1,
+            Normalization::None => 0,
+        });
+        h.u8(match self.vector_index.metric() {
+            Metric::Dot => 0,
+            Metric::Cosine => 1,
+        });
         h.finish()
     }
 }

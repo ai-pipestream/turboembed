@@ -101,7 +101,8 @@ impl<'a> TurtleParser<'a> {
             self.pos -= 1;
         }
         let Some(pfx) = prefix_part else {
-            return self.err(format!("unexpected token near '{}'", &self.src[start..self.pos.min(start + 24)]));
+            let preview: String = self.src[start..self.pos].chars().take(24).collect();
+            return self.err(format!("unexpected token near '{preview}'"));
         };
         let Some(ns) = self.prefixes.get(&pfx) else {
             return self.err(format!("undefined prefix '{pfx}:'"));
@@ -119,12 +120,20 @@ impl<'a> TurtleParser<'a> {
         };
         let mut text = String::new();
         if let Some(delim) = triple {
+            let q_byte = delim.as_bytes()[0];
+            let q_char = q_byte as char;
             self.pos += 3;
             loop {
                 if self.pos >= self.src.len() {
                     return self.err("unclosed triple-quoted literal");
                 }
                 if self.rest().starts_with(delim) {
+                    let mut trailing = 0usize;
+                    while trailing < 2 && self.rest().as_bytes().get(3) == Some(&q_byte) {
+                        self.pos += 1;
+                        text.push(q_char);
+                        trailing += 1;
+                    }
                     self.pos += 3;
                     break;
                 }
@@ -205,16 +214,19 @@ impl<'a> TurtleParser<'a> {
             _ => return self.err(format!("expected \\uXXXX or \\UXXXXXXXX, found '\\{kind}'")),
         };
         self.pos += 1;
-        let Some(hex) = self.rest().get(..digits) else {
+        let hex: String = self.rest().chars().take(digits).collect();
+        if hex.chars().count() < digits {
             return self.err("truncated unicode escape");
-        };
-        let code =
-            u32::from_str_radix(hex, 16).ok().and_then(char::from_u32).ok_or_else(|| SchemeError::ParseError {
+        }
+        let code = (hex.bytes().all(|b| b.is_ascii_hexdigit()))
+            .then(|| u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32))
+            .flatten()
+            .ok_or_else(|| SchemeError::ParseError {
                 format: SchemeFormat::Turtle,
                 line: self.line(),
                 detail: format!("invalid unicode scalar '\\{kind}{hex}'"),
             })?;
-        self.pos += digits;
+        self.pos += hex.len();
         Ok(code)
     }
 }

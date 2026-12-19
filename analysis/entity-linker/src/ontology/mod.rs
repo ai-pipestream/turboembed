@@ -52,7 +52,7 @@ impl SchemeFormat {
             && (trimmed.starts_with("<?xml")
                 || trimmed.starts_with("<!DOCTYPE")
                 || trimmed.starts_with("<!--")
-                || trimmed[1..].chars().next().is_some_and(|c| c.is_alphabetic() || c == '_'))
+                || trimmed.get(1..).and_then(|s| s.chars().next()).is_some_and(|c| c.is_alphabetic() || c == '_'))
         {
             return Self::RdfXml;
         }
@@ -63,8 +63,8 @@ impl SchemeFormat {
             }
             if l.starts_with("@prefix")
                 || l.starts_with("@base")
-                || l.len() >= 7 && l[..7].eq_ignore_ascii_case("prefix ")
-                || l.len() >= 5 && l[..5].eq_ignore_ascii_case("base ")
+                || l.get(..7).is_some_and(|s| s.eq_ignore_ascii_case("prefix "))
+                || l.get(..5).is_some_and(|s| s.eq_ignore_ascii_case("base "))
                 || l.starts_with('<')
             {
                 return Self::Turtle;

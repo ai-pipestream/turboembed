@@ -21,7 +21,6 @@ pub(super) struct TurtleParser<'a> {
     pub(super) pos: usize,
     pub(super) base: Option<String>,
     pub(super) prefixes: HashMap<String, String>,
-    next_blank: usize,
     builder: SchemeBuilder,
 }
 
@@ -36,7 +35,6 @@ pub(super) fn read_turtle(bytes: &[u8], options: &SchemeReadOptions) -> Result<C
         pos: 0,
         base: options.base_iri.clone(),
         prefixes: HashMap::new(),
-        next_blank: 0,
         builder: SchemeBuilder::default(),
     };
     parser.parse_document()?;
@@ -45,7 +43,7 @@ pub(super) fn read_turtle(bytes: &[u8], options: &SchemeReadOptions) -> Result<C
 
 impl<'a> TurtleParser<'a> {
     pub(super) fn line(&self) -> usize {
-        self.src[..self.pos.min(self.src.len())].bytes().filter(|&b| b == b'\n').count() + 1
+        self.src.as_bytes()[..self.pos.min(self.src.len())].iter().filter(|&&b| b == b'\n').count() + 1
     }
 
     pub(super) fn err<T>(&self, detail: impl Into<String>) -> Result<T, SchemeError> {
@@ -74,12 +72,6 @@ impl<'a> TurtleParser<'a> {
                 break;
             }
         }
-    }
-
-    fn fresh_blank(&mut self) -> String {
-        let id = format!("_:b{}", self.next_blank);
-        self.next_blank += 1;
-        id
     }
 
     fn parse_document(&mut self) -> Result<(), SchemeError> {
@@ -179,7 +171,7 @@ impl<'a> TurtleParser<'a> {
 
     fn parse_blank_property_list(&mut self) -> Result<String, SchemeError> {
         self.expect_char('[')?;
-        let bnode = self.fresh_blank();
+        let bnode = self.builder.fresh_blank();
         self.skip_ws_and_comments();
         if self.peek() == Some(']') {
             self.pos += 1;
@@ -282,7 +274,7 @@ impl<'a> TurtleParser<'a> {
             self.skip_ws_and_comments();
             if self.peek() == Some(')') {
                 self.pos += 1;
-                return Ok(Term::Blank(self.fresh_blank()));
+                return Ok(Term::Blank(self.builder.fresh_blank()));
             }
             if self.pos >= self.src.len() {
                 return self.err("unclosed RDF collection '('");

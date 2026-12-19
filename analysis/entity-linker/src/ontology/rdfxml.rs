@@ -18,7 +18,6 @@ struct ScopeCtx {
 
 struct RdfXmlReader<'a> {
     xml: Xml<'a>,
-    next_blank: usize,
     builder: SchemeBuilder,
 }
 
@@ -28,11 +27,8 @@ pub(super) fn read_rdfxml(bytes: &[u8], options: &SchemeReadOptions) -> Result<C
         line: 1,
         detail: e.to_string(),
     })?;
-    let mut reader = RdfXmlReader {
-        xml: Xml::new(text, base_offset as usize, RDF_NS),
-        next_blank: 0,
-        builder: SchemeBuilder::default(),
-    };
+    let mut reader =
+        RdfXmlReader { xml: Xml::new(text, base_offset as usize, RDF_NS), builder: SchemeBuilder::default() };
     let root_ctx = ScopeCtx { base: options.base_iri.clone(), lang: None };
     reader.parse_root(root_ctx)?;
     reader.builder.finish(options)
@@ -49,12 +45,6 @@ impl<'a> RdfXmlReader<'a> {
 
     fn err<T>(&self, line: u32, detail: impl Into<String>) -> Result<T, SchemeError> {
         Err(SchemeError::ParseError { format: SchemeFormat::RdfXml, line: line as usize, detail: detail.into() })
-    }
-
-    fn fresh_blank(&mut self) -> String {
-        let id = format!("_:b{}", self.next_blank);
-        self.next_blank += 1;
-        id
     }
 
     fn child_ctx(parent: &ScopeCtx, start: &Start<'_>) -> ScopeCtx {
@@ -129,7 +119,7 @@ impl<'a> RdfXmlReader<'a> {
         } else if let Some(node_id) = Self::rdf_attr(start, "nodeID") {
             format!("_:{node_id}")
         } else {
-            self.fresh_blank()
+            self.builder.fresh_blank()
         };
 
         let mut saw_skos = false;
@@ -203,7 +193,7 @@ impl<'a> RdfXmlReader<'a> {
 
         let parse_type = Self::rdf_attr(prop, "parseType");
         if parse_type == Some("Resource") {
-            let bnode = self.fresh_blank();
+            let bnode = self.builder.fresh_blank();
             let mut b_skos = false;
             let mut b_owl = false;
             loop {

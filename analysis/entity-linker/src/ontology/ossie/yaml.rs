@@ -64,7 +64,7 @@ fn parse_seq(lines: &[Line<'_>], idx: &mut usize, seq_indent: usize) -> Result<Y
             break;
         }
         let num = line.num;
-        let after_dash = line.content[1..].trim_start_matches(' ');
+        let after_dash = line.content.strip_prefix('-').unwrap_or("").trim_start_matches(' ');
         if after_dash.is_empty() {
             *idx += 1;
             if *idx < lines.len() && lines[*idx].indent > seq_indent {
@@ -251,13 +251,14 @@ fn unquote_scalar(line: usize, s: &str) -> Result<String, SchemeError> {
                     Some('/') => out.push('/'),
                     Some('u') => {
                         let hex: String = chars.by_ref().take(4).collect();
-                        let ch = u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32).ok_or_else(|| {
-                            SchemeError::ParseError {
+                        let ch = (hex.len() == 4 && hex.bytes().all(|b| b.is_ascii_hexdigit()))
+                            .then(|| u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32))
+                            .flatten()
+                            .ok_or_else(|| SchemeError::ParseError {
                                 format: SchemeFormat::OssieYaml,
                                 line,
                                 detail: format!("invalid unicode escape '\\u{hex}'"),
-                            }
-                        })?;
+                            })?;
                         out.push(ch);
                     }
                     Some(other) => return yaml_err(line, format!("unsupported YAML escape '\\{other}'")),

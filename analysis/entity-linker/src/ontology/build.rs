@@ -177,12 +177,19 @@ struct RawNode {
 #[derive(Default)]
 pub(super) struct SchemeBuilder {
     scheme_iri: Option<String>,
+    next_blank: usize,
     order: Vec<String>,
     nodes: HashMap<String, RawNode>,
     declared_blocks: HashSet<String>,
 }
 
 impl SchemeBuilder {
+    pub(super) fn fresh_blank(&mut self) -> String {
+        let id = format!("_:b{}", self.next_blank);
+        self.next_blank += 1;
+        id
+    }
+
     pub(super) fn set_scheme_id_if_unset(&mut self, id: &str) {
         let trimmed = id.trim();
         if self.scheme_iri.is_none() && !trimmed.is_empty() && !trimmed.starts_with("_:") {

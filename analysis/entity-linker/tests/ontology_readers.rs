@@ -7,10 +7,10 @@ mod common;
 use std::sync::Arc;
 
 use common::TempDir;
-use turbo_analysis::ModelRef;
+use turbo_analysis::{Annotator, ModelRef};
 use turbo_entity_linker::{
-    ConceptProviderOptions, OntologyProvider, SchemeError, SchemeFormat, SchemeReadOptions, read_scheme,
-    read_scheme_path,
+    ConceptProviderOptions, EntityLinker, KbProvider, OntologyProvider, SchemeError, SchemeFormat, SchemeReadOptions,
+    read_scheme, read_scheme_path,
 };
 use turbo_vector_index::{IndexBuilder, Metric, Normalization, Space};
 
@@ -372,4 +372,106 @@ fn validates_scheme_ids_iris_provider_options_and_index_alignment() {
         OntologyProvider::from_vector_index(valid_scheme, mismatched_meta, ConceptProviderOptions::default()),
         Err(SchemeError::IndexError { .. })
     ));
+}
+
+#[test]
+fn sniff_and_ossie_yaml_handle_leading_multibyte_utf8_without_panicking() {
+    assert_eq!(SchemeFormat::sniff("नाम: Pump".as_bytes()), SchemeFormat::OssieYaml);
+    assert_eq!(SchemeFormat::sniff("éééa: 1".as_bytes()), SchemeFormat::OssieYaml);
+    assert_eq!(SchemeFormat::sniff("नाम".as_bytes()), SchemeFormat::Turtle);
+    assert_eq!(SchemeFormat::sniff("ééé".as_bytes()), SchemeFormat::Turtle);
+    assert_eq!(SchemeFormat::sniff("<नाम/>".as_bytes()), SchemeFormat::RdfXml);
+
+    let yaml = "नाम: पम्प मेटाडेटा\nname: https://vocab.example.org/hi-scheme\nontology:\n  - नाम_कुंजी: अतिरिक्त\n    name: पम्प प्रणाली\n    iri: https://vocab.example.org/hi#Pump\n    aliases: [केन्द्रापसारक पम्प, éééa]\n    description: उच्च दबाव द्रव पम्प।\n";
+    let tmp = TempDir::new("utf8-sniff");
+    let path = tmp.write("pump.scheme", yaml.as_bytes());
+    let scheme = read_scheme_path(&path, &SchemeReadOptions::new()).expect("UTF-8 Ossie YAML sniffed and parsed");
+    assert_eq!(scheme.scheme_id(), "https://vocab.example.org/hi-scheme");
+    let pump = scheme.concept_by_iri("https://vocab.example.org/hi#Pump").unwrap();
+    assert_eq!(pump.canonical_label(), "पम्प प्रणाली");
+    assert_eq!(pump.alt_labels.len(), 2);
+}
+
+#[test]
+fn turtle_parse_errors_truncate_multibyte_utf8_tokens_safely() {
+    for bad in [
+        "aéééééééééééé .",
+        "नामनामनामनामनामनामनामनाम .",
+        "🚀🚀🚀🚀🚀🚀🚀🚀 .",
+        "@prefix skos: <http://www.w3.org/2004/02/skos/core#> .\n<https://e.org/s> a skos:ConceptScheme .\n<https://e.org/c> a skos:Concept ; skos:prefLabel \"\\u0ééa\" .",
+        "@prefix skos: <http://www.w3.org/2004/02/skos/core#> .\n<https://e.org/s> a skos:ConceptScheme .\n<https://e.org/c> a skos:Concept ; skos:prefLabel \"\\u+041\" .",
+    ] {
+        let err = read_scheme(bad.as_bytes(), SchemeFormat::Turtle, &SchemeReadOptions::new()).unwrap_err();
+        assert!(matches!(err, SchemeError::ParseError { format: SchemeFormat::Turtle, .. }), "{bad} -> {err:?}");
+    }
+}
+
+#[test]
+fn turtle_triple_quoted_literals_preserve_trailing_embedded_quotes() {
+    let ttl = r#"
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix ex: <https://vocab.example.org/quotes#> .
+
+ex:Scheme a skos:ConceptScheme .
+
+ex:QuotedConcept a skos:Concept ;
+    skos:prefLabel '''single 'quote''''@en ;
+    skos:altLabel '''two ''quotes'''''@en ;
+    skos:hiddenLabel """two ""double quotes"""""@en ;
+    skos:definition """definition ending with "quote""""@en .
+"#;
+
+    let scheme =
+        read_scheme(ttl.as_bytes(), SchemeFormat::Turtle, &SchemeReadOptions::new()).expect("valid long quotes");
+    let c = scheme.concept_by_iri("https://vocab.example.org/quotes#QuotedConcept").unwrap();
+    assert_eq!(c.canonical_label(), "single 'quote'");
+    assert_eq!(c.alt_labels[0].text, "two ''quotes''");
+    assert_eq!(c.hidden_labels[0].text, "two \"\"double quotes\"\"");
+    assert_eq!(c.definitions[0].text, "definition ending with \"quote\"");
+
+    let illegal_six_quotes = "@prefix skos: <http://www.w3.org/2004/02/skos/core#> .\n\
+                              <https://e.org/s> a skos:ConceptScheme .\n\
+                              <https://e.org/c> a skos:Concept ; skos:prefLabel \"\"\"abc\"\"\"\"\"\" .";
+    assert!(matches!(
+        read_scheme(illegal_six_quotes.as_bytes(), SchemeFormat::Turtle, &SchemeReadOptions::new()),
+        Err(SchemeError::ParseError { format: SchemeFormat::Turtle, .. })
+    ));
+}
+
+#[test]
+fn ontology_provider_fingerprint_distinguishes_model_identity_and_normalization() {
+    let ttl = "@prefix skos: <http://www.w3.org/2004/02/skos/core#> .\n\
+               <https://e.org/s> a skos:ConceptScheme .\n\
+               <https://e.org/c> a skos:Concept ; skos:prefLabel \"Valve\"@en .";
+    let scheme = read_scheme(ttl.as_bytes(), SchemeFormat::Turtle, &SchemeReadOptions::new()).unwrap();
+
+    let build_provider = |id: &str, revision: &str, sha256: &str, norm: Normalization| {
+        let model = ModelRef { id: id.into(), revision: revision.into(), sha256: sha256.into() };
+        let space = Space::new(model, 2, norm);
+        let mut builder = IndexBuilder::new(space, Metric::Cosine).unwrap();
+        builder.push(&[1.0, 0.0], 0u32).unwrap();
+        OntologyProvider::from_vector_index(
+            scheme.clone(),
+            Arc::new(builder.build()),
+            ConceptProviderOptions::default(),
+        )
+        .unwrap()
+    };
+
+    let variants = [
+        build_provider("enc-a", "r1", "sha-111", Normalization::Unit),
+        build_provider("enc-b", "r1", "sha-111", Normalization::Unit),
+        build_provider("enc-a", "r2", "sha-111", Normalization::Unit),
+        build_provider("enc-a", "r1", "sha-222", Normalization::Unit),
+        build_provider("enc-a", "r1", "sha-111", Normalization::None),
+    ];
+
+    for i in 0..variants.len() {
+        for j in (i + 1)..variants.len() {
+            assert_ne!(variants[i].fingerprint(), variants[j].fingerprint(), "pair ({i}, {j}) collided");
+            let h_i = EntityLinker::new().add_provider(variants[i].clone()).config_hash();
+            let h_j = EntityLinker::new().add_provider(variants[j].clone()).config_hash();
+            assert_ne!(h_i, h_j, "EntityLinker::config_hash collided for pair ({i}, {j})");
+        }
+    }
 }
