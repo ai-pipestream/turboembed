@@ -110,7 +110,7 @@ fn check_no_quantity(languages: &[&str], want: &[NoQtyRow<'_>]) {
 
 #[test]
 fn a_refused_dutch_length_keeps_no_quantity() {
-    use QueryComparisonOp::{Gte, Range};
+    use QueryComparisonOp::Range;
     let three_pm = || ("3pm".to_owned(), Range, Some(54_000), Some(57_600));
     // An exact fractional length moves its day as one temporal filter:
     // a week and a half on from today at midday, a day and a half on
@@ -198,25 +198,10 @@ fn a_refused_dutch_length_keeps_no_quantity() {
             vec![("1,5 week na vandaag", "temporal"), ("3pm", "temporal")],
             vec![week_and_a_half_on("1,5 week na vandaag"), three_pm()],
         ),
-        // A weekend anchor is no day, so the length and the weekend bound
-        // keep their own filters, and no quantity reads the length.
-        (
-            "1,5 week na het weekend 3pm",
-            vec![("1,5 week", "temporal"), ("na het weekend", "temporal"), ("3pm", "temporal")],
-            vec![
-                ("1,5 week".into(), QueryComparisonOp::Eq, None, None),
-                ("na het weekend".into(), Gte, Some(local("2026-07-20T00:00")), None),
-                three_pm(),
-            ],
-        ),
-        (
-            "een week en een half na het weekend",
-            vec![("een week en een half", "temporal"), ("na het weekend", "temporal")],
-            vec![
-                ("een week en een half".into(), QueryComparisonOp::Eq, None, None),
-                ("na het weekend".into(), Gte, Some(local("2026-07-20T00:00")), None),
-            ],
-        ),
+        // A fraction moving a weekend is refused whole with it, leaving
+        // any neighbouring clock filter and keeping no quantity.
+        ("1,5 week na het weekend 3pm", vec![("3pm", "temporal")], vec![three_pm()]),
+        ("een week en een half na het weekend", vec![], vec![]),
     ];
     check_no_quantity(&["nl"], &want);
 }
