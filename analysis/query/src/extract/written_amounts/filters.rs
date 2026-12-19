@@ -128,6 +128,22 @@ fn ends_on_digit(src: &str, filter: &QueryFilter) -> bool {
         && src[..filter.span.end as usize].ends_with(|c: char| c.is_ascii_digit())
 }
 
+/// Whether word `unit` right after an amount starts the length's unit.
+/// `business` or `working` does so only before `day` or `days`: `1/2
+/// business days`, not `1/2 business meeting`. A Spanish day qualifier
+/// does so only after its day word: `días laborales`, not `1/2 laboral`.
+fn starts_length_unit(src: &str, toks: &[Span], unit: usize) -> bool {
+    let is = |k: usize, f: fn(&str) -> bool| toks.get(k).is_some_and(|t| with_lowercase(&src[t.range()], f));
+    if is(unit, |w| matches!(w, "business" | "working")) {
+        return is(unit + 1, |w| matches!(w, "day" | "days"))
+            && super::joins_words(&src[toks[unit].end as usize..toks[unit + 1].start as usize]);
+    }
+    let qualifier = |w: &str| {
+        matches!(w, "laboral" | "laborales" | "laborable" | "laborables" | "hábil" | "hábiles" | "habil" | "habiles")
+    };
+    is(unit, is_unit) && !is(unit, qualifier)
+}
+
 /// Whether the filter lies inside the written amount of the unit right
 /// after it, so it reads the amount as something else: the slash date
 /// `1/2` in `1/2 días después de hoy`, `hace 1/2 días` or `1/2 dag na
@@ -136,7 +152,7 @@ fn ends_on_digit(src: &str, filter: &QueryFilter) -> bool {
 /// so a full date keeps its reading: `02.01.2027 days`, `20270102 days`.
 fn lies_inside(src: &str, toks: &[Span], filter: &QueryFilter) -> bool {
     let unit = toks.partition_point(|t| t.start < filter.span.end);
-    let Some(u) = toks.get(unit).filter(|t| with_lowercase(&src[t.range()], is_unit_start)) else { return false };
+    let Some(u) = toks.get(unit).filter(|_| starts_length_unit(src, toks, unit)) else { return false };
     let prev_end = unit.checked_sub(1).map_or(0, |p| toks[p].end as usize);
     let tail = &src[prev_end..u.start as usize];
     let end = vulgar_before(tail)

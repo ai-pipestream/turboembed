@@ -120,3 +120,69 @@ fn a_full_date_before_a_unit_is_still_a_date() {
         }
     }
 }
+
+/// A slash date or a Dutch clock time before `business` or `working`
+/// keeps its reading unless `day` or `days` follows: `1/2 business
+/// meeting`, `1/2 working lunch`. A Spanish day qualifier keeps the
+/// date before it unless a day word comes first: `1/2 laboral`.
+#[test]
+fn a_date_before_a_word_that_only_qualifies_a_unit_is_still_a_date() {
+    for language in ["en", "es", "nl"] {
+        let analyzer = analyzer(language);
+        for query in [
+            "1/2 business",
+            "1/2 business meeting",
+            "1/2 business report",
+            "meeting on 1/2 business review",
+            "on 1/2 business meeting",
+            "1/2 working",
+            "1/2 working from home",
+            "1/2 working lunch",
+            "1/2 working group",
+            "3/4 business meeting",
+            "3/4 working session",
+            "3/2 business meeting",
+            "1/2
+business meeting",
+            "$5 1/2 business meeting",
+            "1/2 laboral",
+            "reunión 1/2 laboral",
+            "1/2 laborable",
+            "1/2 laborales",
+        ] {
+            let (got, _) = rows(&analyzer, query);
+            assert!(
+                got.iter().any(|r| r.0.ends_with("1/2") || r.0.ends_with("3/4") || r.0.ends_with("3/2")),
+                "{language} {query:?}: {got:?}"
+            );
+        }
+    }
+    let analyzer = analyzer("nl");
+    for (query, clock) in [("02.01 business meeting", "02.01"), ("02.01 working from home", "02.01")] {
+        let (got, _) = rows(&analyzer, query);
+        assert!(got.iter().any(|r| r.0 == clock), "nl {query:?}: {got:?}");
+    }
+}
+
+/// `business days`, `working days` and a Spanish day word with its
+/// qualifier are still lengths, so a fraction before them is no date.
+#[test]
+fn a_fraction_before_business_or_working_days_is_still_a_length() {
+    for language in ["en", "es", "nl"] {
+        let analyzer = analyzer(language);
+        for query in [
+            "1/2 business days",
+            "1/2 business days after today",
+            "1/2 working days after today",
+            "1/2 business day",
+            "1/2 días laborales después de hoy",
+            "1/2 días hábiles después de hoy",
+        ] {
+            let (got, _) = rows(&analyzer, query);
+            assert!(
+                !got.iter().any(|r| r.0 == "1/2" && r.1 == QueryComparisonOp::Range),
+                "{language} {query:?}: {got:?}"
+            );
+        }
+    }
+}
