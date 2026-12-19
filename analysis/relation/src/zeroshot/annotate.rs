@@ -336,7 +336,7 @@ fn config_hash(c: &ZeroShotRelationConfig, model: Option<ModelRef>, confirm: boo
         }
     }
     if confirm {
-        h.str("sentence-context-v1");
+        h.str("sentence-context-v2");
     }
     h.finish()
 }

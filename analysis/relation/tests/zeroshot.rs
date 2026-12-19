@@ -424,6 +424,9 @@ fn a_question_requires_support_without_introducing_a_new_relation() {
         expected: "Café. “Ada met Zoë?”",
     };
     assert!(rows(&probe.run("“Ada met Zoë?”", false, family()).unwrap()).is_empty());
+    // Detecting an extra entity before the question must not switch
+    // its context from the lead-in to a possible reply.
+    assert!(rows(&probe.run("“Ada met Zoë?”", true, family()).unwrap()).is_empty());
     // Unrelated context can suppress an explicit assertion. Keep the original score.
     assert_eq!(rows(&probe.run("“Ada met Zoë.”", false, family()).unwrap()), [row(0, 1, "related", 0.875)]);
 }

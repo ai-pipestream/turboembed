@@ -19,10 +19,7 @@ impl Schema<'_> {
     /// A question need not assert a fact. Two different labels for the
     /// same pair may be compatible, so check them rather than choosing a
     /// winner. Count only labels the schema would actually emit.
-    fn uncertain(&self, sentence: &str, group: &[Candidate], scores: &[f32]) -> BTreeSet<(u32, u32)> {
-        let question = sentence
-            .trim_end_matches(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '”' | '’' | '»' | ')' | ']'))
-            .ends_with(['?', '？', '؟']);
+    fn uncertain(&self, question: bool, group: &[Candidate], scores: &[f32]) -> BTreeSet<(u32, u32)> {
         let mut first = BTreeMap::new();
         let mut check = BTreeSet::new();
         let labels = &self.config.labels;
@@ -103,9 +100,12 @@ pub(super) fn score(
             group.iter().map(|&(_, h, t)| Ok((remap(h)?, remap(t)?))).collect::<Result<Vec<_>, RelationError>>()?;
         let sentence = &text[span.start as usize..span.end as usize];
         let mut scores = score_labels(scorer, sentence, &local, &local_pairs, &labels)?;
+        let question = sentence
+            .trim_end_matches(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '”' | '’' | '»' | ')' | ']'))
+            .ends_with(['?', '？', '؟']);
         if scorer.confirm_sentence_scores()
-            && let Some(context) = context_span(sentences, mentions, i, span)
-            && let uncertain = schema.uncertain(sentence, &group, &scores)
+            && let Some(context) = context_span(sentences, mentions, i, span, question)
+            && let uncertain = schema.uncertain(question, &group, &scores)
             && !uncertain.is_empty()
         {
             let shift = span.start - context.start;
@@ -132,10 +132,19 @@ pub(super) fn score(
     Ok(())
 }
 
-/// Choose one neighboring sentence with the fewest distracting mentions,
-/// preferring preceding context on ties. A second pair can compete for
-/// GLiNER2's head/tail slots, so don't add a neighbor with two mentions.
-fn context_span(sentences: &Sentences, mentions: &[Mention<'_>], i: usize, focus: Span) -> Option<Span> {
+/// A reply can repeat a question's premise without asserting it. Use the
+/// lead-in when available, independent of how many entities NER detected
+/// there. For competing labels, avoid introducing another pair of mentions.
+fn context_span(
+    sentences: &Sentences,
+    mentions: &[Mention<'_>],
+    i: usize,
+    focus: Span,
+    question: bool,
+) -> Option<Span> {
+    if question && i > 0 {
+        return Some(Span::new(sentences.spans.get(Ix::new((i - 1) as u32)).start, focus.end));
+    }
     [i.checked_sub(1), (i + 1 < sentences.spans.len()).then_some(i + 1)]
         .into_iter()
         .flatten()

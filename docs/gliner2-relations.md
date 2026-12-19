@@ -70,10 +70,12 @@ to Lizzy’s sisters.
 During sentence retries, the annotator checks positive predictions in
 questions and pairs that pass the requested thresholds and kind constraints
 for more than one label, in either direction. It scores the same pairs and
-labels once more with one adjacent sentence. It chooses the neighbor with
-fewer entity mentions, preferring the preceding sentence on a tie, and
-skips neighbors with two or more mentions to avoid adding a competing pair.
-Only the original sentence supplies candidate endpoints.
+labels once more with one adjacent sentence. For a question, it uses the
+preceding sentence when available. A reply can repeat the premise without
+confirming it. For other sentences, or a question at the start of the
+document, it chooses the neighbor with fewer entity mentions, preferring
+the preceding sentence on a tie and skipping neighbors with two or more
+mentions. Only the original sentence supplies candidate endpoints.
 
 For each affected prediction the lower of the two scores must meet the
 original threshold. Symmetric labels accept support in either direction.
