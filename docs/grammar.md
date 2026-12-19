@@ -814,50 +814,63 @@ where they choose a reading:
   the unit (`cien euros y medio`, `three hundred dollars and a half`) or
   inside the number (`a hundred and a half dollars`, `honderd en een
   half euro`); after a million the half stays the million's (`one
-  million and a half dollars`). A dash of any kind after a hundred, an
-  en or em dash or a minus sign too, or a run of dashes, goes on into
-  the count as `and` does (`three hundred - 5 dollars and a half`,
-  `hundred--5 dollars and a half`, `hundred - - 5 dollars and a half`),
-  and so do `and` and a dash together (`hundred and - 5 dollars and a
-  half`) and a negation word after a hundred (`hundred minus 5 dollars
-  and a half`, `cien y menos 5 euros y medio`, `honderd min 5 euro en
-  een half`): no money takes the half, neither the signed amount nor
-  the count after the sign.
-  A paragraph break ends the count, so the half and a rate after it are
-  the money's again (`hundred and`, a blank line and `5 dollars and a
-  half per hour` is 5.5 dollars per hour), and a sign or a negation word
-  after a number word that is no hundred or scale signs the money
-  (`twenty -5 dollars and a half` is -5.5 dollars). A numeral grouped in
-  threes, or with
-  commas the Indian way, is a whole count as its digits are where the
-  profile reads its mark as grouping: `1,200 dollars and a half` and
-  `1.200 euro en een half` are 1200.5. A zero says the same: `0,000
-  dollars and a half` is 0.5, while `0.000 dollars and a half` and
-  `0,000 euros y medio` in Spanish and Dutch hold a decimal zero and
-  are refused. A currency sign before such a numeral changes nothing:
-  `$1.000 and a half` and `$0.000 and a half` are refused in `en` too,
-  though a number rule reads the numeral and the half as one number. The
-  English, Spanish and Dutch grammars read a count of money and a half
-  themselves (`5 dollars and a half`, `-3 dollars and a half`, `three
-  dollars and a half`, `5 euros y medio`, `3 euro en een half`), where
-  the count is digits, plain or grouped, or words below a hundred right
-  before the unit and not the end of a longer count, so a rate after it
-  reads as after its decimal: `5 dollars and a half per hour`, `5
-  dollars and a half an hour`, `5 euros y medio por hora` and `3 euro en
-  een half per uur` are 5.5 dollars, 5.5 dollars, 5.5 euros and 3.5
-  euros per hour, also with the half on the next line. A count of its
-  own before a joining word is no longer count: `5 and 3 dollars and a
-  half per hour` keeps the rate on 3.5 dollars. A half before a percent
-  word is half a percent of its own (`5 dollars and a half percent`),
-  and a half before a scale or dozen word starts a count of its own (`5
-  dollars and half a dozen eggs`, `5 euros y medio millón`). A half that
-  is another unit's leaves the money as it is: a unit word, a percent of
-  two words (`per cent`, `por ciento`, `por cien` at the end) or a
-  currency or percent sign follows it (`5 dollars and a half liter`, `5
-  dollars and a half €`, `$5 and a half percent`, `5 euros y medio por
-  ciento`), it starts a count of its own (`$5 and a half dozen eggs`,
-  `$5 and half a liter`), also when the amount took the half in, or a
-  dash and a word follow it in the same paragraph: `5 dollars and a
+  million and a half dollars`). A quantity or a length with a half right
+  after a hundred or a thousand has no reading either (`a hundred and a
+  half kilometers`, `honderd en een half uur`, `a thousand and a half
+  meters`), while after a million, a count with no hundred or digits the
+  half is read (`one million and a half kilometers` is 1500000 km, `100
+  and a half kilometers` 100.5 km). A length whose unit has the half
+  after it is refused the same way when its count holds a hundred or a
+  scale (`a hundred days and a half`, `cien días y medio`, `honderd
+  dagen en een half`), as money is; after digits or a count with no
+  hundred the half is half of one unit (`100 days and a half`, `three
+  days and a half`), and a half that opens the next unit is that unit's
+  (`a hundred days and a half hour`). A dash of any kind after a
+  hundred, an en or em dash or a minus sign too, or a run of dashes,
+  goes on into the count as `and` does (`three hundred - 5 dollars and a
+  half`, `hundred--5 dollars and a half`, `hundred - - 5 dollars and a
+  half`), and before a length too (`a hundred - 5 days and a half` and
+  `cien y 5 días y medio` have no reading). So do `and` and a dash
+  together (`hundred and - 5 dollars and a half`, `a hundred and - 5
+  days and a half`) and a negation word after a hundred before money
+  (`hundred minus 5 dollars and a half`, `cien y menos 5 euros y medio`,
+  `honderd min 5 euro en een half`): no money takes the half, neither
+  the signed amount nor the count after the sign. A paragraph break
+  ends the count, so the half and a rate after it are the money's again
+  (`hundred and`, a blank line and `5 dollars and a half per hour` is
+  5.5 dollars per hour), and a sign or a negation word after a number word that is
+  no hundred or scale signs the money (`twenty -5 dollars and a half`
+  is -5.5 dollars). A numeral
+  grouped in threes, or with commas the Indian way, is a whole count as
+  its digits are
+  where the profile reads its mark as grouping: `1,200 dollars and a
+  half` and `1.200 euro en een half` are 1200.5. A zero says the same:
+  `0,000 dollars and a half` is 0.5, while `0.000 dollars and a half`
+  and `0,000 euros y medio` in Spanish and Dutch hold a decimal zero
+  and are refused. A currency sign before such a numeral changes
+  nothing: `$1.000 and a half` and `$0.000 and a half` are refused in
+  `en` too, though a number rule reads the numeral and the half as one
+  number. The English, Spanish and Dutch grammars read a count of money
+  and a half themselves (`5 dollars and a half`, `-3 dollars and a
+  half`, `three dollars and a half`, `5 euros y medio`, `3 euro en een
+  half`), where the count is digits, plain or grouped, or words below a
+  hundred right before the unit and not the end of a longer count, so a
+  rate after it reads as after its decimal: `5 dollars and a half per
+  hour`, `5 dollars and a half an hour`, `5 euros y medio por hora` and
+  `3 euro en een half per uur` are 5.5 dollars, 5.5 dollars, 5.5 euros
+  and 3.5 euros per hour, also with the half on the next line. A count
+  of its own before a joining word is no longer count: `5 and 3 dollars
+  and a half per hour` keeps the rate on 3.5 dollars. A half before a
+  percent word is half a percent of its own (`5 dollars and a half
+  percent`), and a half before a scale or dozen word starts a count of
+  its own (`5 dollars and half a dozen eggs`, `5 euros y medio millón`).
+  A half that is another unit's leaves the money as it is: a unit word,
+  a percent of two words (`per cent`, `por ciento`, `por cien` at the
+  end) or a currency or percent sign follows it (`5 dollars and a half
+  liter`, `5 dollars and a half €`, `$5 and a half percent`, `5 euros y
+  medio por ciento`), it starts a count of its own (`$5 and a half dozen
+  eggs`, `$5 and half a liter`), also when the amount took the half in,
+  or a dash and a word follow it in the same paragraph: `5 dollars and a
   half-hour` is 5 dollars and half an hour, and `5 dollars and a
   half-price` keeps 5 dollars. A dash before a character that starts no
   word or numeral (`-½`) is no such dash. A sign or a code that opens
