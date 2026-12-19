@@ -16,6 +16,7 @@ use crate::model::{
 
 mod business_ranges;
 mod halved_money;
+mod inverted_pairs;
 mod refused_shifts;
 mod temporals;
 mod written_amounts;
@@ -52,6 +53,7 @@ pub(crate) fn extract_query_analysis(doc: &Document) -> Result<QueryAnalysis, Er
     let mut quantity_filters = extract_quantities(doc, &temporal_filters, &money_filters);
     // A quantity can read the same length when no time filter covers it.
     refused_shifts::drop_refused_shifts(doc, &mut temporal_filters, &mut quantity_filters);
+    inverted_pairs::drop_inverted_pair_fragments(doc, &mut temporal_filters);
     // Empty windows also exclude quantities such as "0 hours" inside
     // "less than 0 hours ago". The full phrase stays in free text.
     temporal_filters

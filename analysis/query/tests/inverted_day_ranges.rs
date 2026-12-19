@@ -136,6 +136,51 @@ fn an_inverted_dutch_day_range_reads_nothing() {
     assert!(misses.is_empty(), "\n{}", misses.join("\n"));
 }
 
+/// A month name shared with another language in the same profile reads
+/// nothing through that grammar either: the Spanish grammar shares
+/// `may` and `feb` with English, and the English grammar shares the
+/// Dutch `december`, `april`, `september` and `november`. With and
+/// without a tail after the last day.
+#[test]
+fn a_shared_month_name_reads_nothing_through_another_grammar() {
+    let mut wrong = misses(
+        "en",
+        &[
+            ("May 31 to 2", "May 31 2"),
+            ("May 31 to 2 people", "May 31 2 people"),
+            ("May 31 to 2 a meeting", "May 31 2 meeting"),
+            ("feb 3 to 1", "feb 3 1"),
+            ("from 20 to 5 May", "20 5 May"),
+            ("between 20 and 5 feb", "20 5 feb"),
+            ("may twentieth to fifth", "may twentieth fifth"),
+            ("may twenty-third to twenty-first", "may twenty third twenty first"),
+            ("may 20 to may 5", "may 20 may 5"),
+            ("May 31 to 25 pm", "May 31 25 pm"),
+            ("May 31 to 2 uur", "May 31 2 uur"),
+        ],
+    );
+    wrong.extend(misses(
+        "nl",
+        &[
+            ("december 31 tot 2", "december 31 2"),
+            ("april 30 tot 2", "april 30 2"),
+            ("september 30 tot 2", "september 30 2"),
+            ("november 30 tot 2", "november 30 2"),
+            ("van 31 tot 2 december", "31 2 december"),
+            ("tussen 31 en 2 december", "tussen 31 2 december"),
+            ("december 31 tot 2 u", "december 31 2"),
+            ("december 31 tot 2 pm", "december 31 2 pm"),
+            ("december 31 tot en met 2", "december 31 2"),
+            ("van 31 tot en met 2 december", "31 2 december"),
+            ("feb 3 tot 1", "feb 3 1"),
+            ("May 31 tot 2", "May 31 2"),
+            ("van 20 tot 5 May", "20 5 May"),
+            ("tussen 20 en 5 feb", "tussen 20 5 feb"),
+        ],
+    ));
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
 /// Equal days, forward days and a range naming both months keep their
 /// readings. A clock after the last day (`july 31 to 2 pm`) is no day pair:
 /// the date and the clock read as two filters.
@@ -157,6 +202,39 @@ fn equal_forward_and_two_month_ranges_are_unchanged() {
         ("en", "july 31 to 2 august", (vec![range("july 31 to 2 august", "07-31", "08-03")], String::new())),
         ("en", "august 20 - 25", (vec![range("august 20 - 25", "08-20", "08-26")], String::new())),
         ("en", "july 31 to 2 pm", (vec![range("july 31", "07-31", "08-01"), clock("2 pm", 14 * 3_600)], String::new())),
+        // The same split, forward pair and two months on a shared month name.
+        (
+            "en",
+            "May 31 to 2 pm",
+            (
+                vec![
+                    (
+                        "May 31".to_owned(),
+                        QueryComparisonOp::Range,
+                        Some(local("2027-05-31T00:00")),
+                        Some(local("2027-06-01T00:00")),
+                    ),
+                    clock("2 pm", 14 * 3_600),
+                ],
+                String::new(),
+            ),
+        ),
+        ("en", "May 2 to 31", (vec![range("May 2 to 31", "05-02", "06-01")], String::new())),
+        ("en", "May 31 to 2 June", (vec![range("May 31 to 2 June", "05-31", "06-03")], String::new())),
+        ("en", "from 5 to 20 May", (vec![range("from 5 to 20 May", "05-05", "05-21")], String::new())),
+        (
+            "en",
+            "May 31 and 2 tickets",
+            (
+                vec![(
+                    "May 31".to_owned(),
+                    QueryComparisonOp::Range,
+                    Some(local("2027-05-31T00:00")),
+                    Some(local("2027-06-01T00:00")),
+                )],
+                "2 tickets".to_owned(),
+            ),
+        ),
         ("en", "july 31 and 2 tickets", (vec![range("july 31", "07-31", "08-01")], "2 tickets".to_owned())),
         // A lone letter that is no clock leaves the pair inverted, and
         // Dutch `en` after a month and day is a list, not a range.
