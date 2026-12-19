@@ -348,3 +348,112 @@ fn query_analysis_profile_matches_counted_move_refusal() {
         assert!(nl.analyze(query).unwrap().filters.is_empty(), "{query}");
     }
 }
+
+#[test]
+fn inexact_counts_preserve_day_and_present_ranges() {
+    let mut failures = Vec::new();
+    for (language, prefix, residual, tails) in [
+        (
+            "en",
+            "1.5 to 3 months",
+            "1.5 3 months",
+            &[
+                "from today until next year",
+                "from today through next year",
+                "from today to next year",
+                "from today until 2027",
+                "from today to 2027",
+                "from today until friday",
+                "from today until january",
+                "from tomorrow until next year",
+                "from yesterday until next year",
+            ][..],
+        ),
+        (
+            "nl",
+            "1,5 tot 3 maanden",
+            "1,5 3 maanden",
+            &[
+                "vanaf nu tot en met vrijdag",
+                "vanaf nu t/m vrijdag",
+                "vanaf nu tot volgende week",
+                "vanaf nu tot volgend jaar",
+                "vanaf vandaag tot en met vrijdag",
+                "vanaf vandaag tot volgend jaar",
+            ][..],
+        ),
+    ] {
+        let analyzer = analyzer(language);
+        let profile = QueryAnalysisProfile::builder()
+            .with_default_language(language)
+            .with_reference_date(Date::new(2026, 7, 14).unwrap())
+            .build()
+            .unwrap();
+        for tail in tails {
+            let query = format!("{prefix} {tail}");
+            let (got, free) = rows(&analyzer, &query);
+            let (control, _) = rows(&analyzer, tail);
+            let plan = profile.analyze(&query).unwrap();
+            let expected = profile.analyze(tail).unwrap();
+            if control.is_empty()
+                || got != control
+                || free != residual
+                || plan.filters.len() != expected.filters.len()
+                || !plan
+                    .filters
+                    .iter()
+                    .zip(&expected.filters)
+                    .all(|(a, b)| a.kind == b.kind && a.surface == b.surface && query[a.span.range()] == a.surface)
+            {
+                failures.push(format!("{query}: got {got:?}, free {free:?}, expected {control:?}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn dutch_ranges_keep_source_spans_and_use_the_document_date_first() {
+    use turbo_analysis::{Annotator, Document, Key, Provenance};
+    use turbo_analysis_layers::{DocumentDate, Times};
+    use turbo_query::QueryTimeAnnotator;
+
+    let profile = |day| {
+        QueryAnalysisProfile::builder()
+            .with_default_language("nl")
+            .with_reference_date(Date::new(2026, 7, day).unwrap())
+            .build()
+            .unwrap()
+    };
+    let query = "café 1,5 tot 3 maanden vanaf nu t/m vrijdag en 1,5 tot 3 maanden vanaf vandaag tot volgend jaar";
+    let key = Key::<Times>::named("nl");
+    let configured = profile(14);
+    let (first, _) = configured.analyze_document(query).unwrap();
+    let (second, _) = profile(15).analyze_document(query).unwrap();
+    let prov = first.provenance(key.id()).unwrap();
+    assert_eq!(prov.version, QueryTimeAnnotator::VERSION);
+    assert_ne!(prov.config, second.provenance(key.id()).unwrap().config);
+
+    let mut dated = Document::new(query);
+    let date = DocumentDate { date: Some(Date::new(2026, 7, 15).unwrap()), mention: None };
+    dated.add(&Key::DEFAULT, date, Provenance::by("test")).unwrap();
+    configured.query_analyzer().run(std::slice::from_mut(&mut dated)).pop().unwrap().unwrap();
+    for (doc, start) in [(&first, "2026-07-14T00:00"), (&second, "2026-07-15T00:00"), (&dated, "2026-07-15T00:00")] {
+        let times = doc.get_key(&key).unwrap();
+        let ranges: Vec<_> = times
+            .spans
+            .iter()
+            .filter_map(|(i, span)| {
+                let m = times.get(i);
+                Some((&query[span.range()], m.start?, m.end?))
+            })
+            .collect();
+        assert_eq!(
+            ranges,
+            [
+                ("vanaf nu t/m vrijdag", local(start), local("2026-07-18T00:00")),
+                ("vanaf vandaag tot volgend jaar", local(start), local("2028-01-01T00:00")),
+            ]
+        );
+    }
+}

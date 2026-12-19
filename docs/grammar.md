@@ -1092,6 +1092,10 @@ where they choose a reading:
   (`1.0 to 3 months from today` is a window), and a fraction of a day or
   a week with an exact length keeps its window (`1.5 to 3 weeks from
   today` is 2026-07-24 12:00 to the end of 2026-08-04).
+  A separate range keeps both bounds. In `1.5 to 3 months from today
+  until next year` and `1,5 tot 3 maanden vanaf nu tot en met vrijdag`,
+  only the counted length stays free text. The range starts on the
+  reference day.
 - A counted move in hours, minutes or seconds follows the rule for one
   such move: from a day it counts from that day's 00:00, from today
   from now, from a clock from the clock, and `ago` / `hace` from now.

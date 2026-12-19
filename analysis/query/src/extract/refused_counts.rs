@@ -12,6 +12,7 @@
 //! text.
 
 use turbo_analysis::{Document, Span};
+use turbo_analysis_layers::{Times, Tokens};
 use turbo_grammar::engine::paragraph_break_in;
 
 use super::is_unit;
@@ -275,29 +276,59 @@ fn opens_range(src: &str, toks: &[Span], filters: &[QueryFilter], relation: u32,
     })
 }
 
-/// Where to cut a time window so an inexact counted length (`1.5 to 3
-/// months`) cannot swallow a `from now` or `a partir de ahora` range start.
-pub(crate) fn refused_counted_now_range_cut(
-    src: &str,
-    starts: &[u32],
-    ends: &[u32],
-    lo: usize,
-    hi: usize,
-) -> Option<usize> {
-    if lo >= hi || !has_fraction(&src[starts[lo] as usize..ends[hi - 1] as usize]) {
-        return None;
+/// A range like `from today until next year` can be read as starting
+/// three months late, or disappear if that puts the start past the end.
+/// Split before the relation so both bounds resolve against the original
+/// reference. The English cursor already supplies separate day bounds
+/// when the grammar leaves them alone. Preserve those readings.
+pub(crate) fn find_counted_ranges(text: &str, tokens: &Tokens, window: Span, find: impl Fn(&str) -> Times) -> Times {
+    let src = &text[window.range()];
+    if !has_fraction(src) {
+        return find(src);
     }
-    let toks: Vec<Span> = starts[..hi].iter().zip(&ends[..hi]).map(|(&s, &e)| Span::new(s, e)).collect();
-    (lo..hi).find_map(|upper| {
-        let (first, counts) = pair_at(src, &toks, upper)?;
-        let (unit, last) = move_end(src, &toks, first, upper)?;
-        (last > unit + 1
-            && inexact(src, &toks, counts, upper, unit)
-            && inline_phrase(src, &toks, first, upper, last)
-            && with_lowercase(&src[toks[last].range()], |w| matches!(w, "now" | "ahora" | "nu"))
-            && connector_after(src, &toks, last).is_some_and(|conn| conn + 1 < hi))
-        .then_some(unit + 1)
-    })
+    let (starts, ends) = tokens.spans.columns();
+    let lo = starts.partition_point(|&s| s < window.start);
+    let hi = ends.partition_point(|&e| e <= window.end);
+    let toks: Vec<Span> = (lo..hi).map(|i| Span::new(starts[i], ends[i])).collect();
+    let mut original = None;
+    let mut cuts = Vec::new();
+    for upper in 0..toks.len() {
+        let Some((first, counts)) = pair_at(text, &toks, upper) else { continue };
+        let Some((unit, last)) = move_end(text, &toks, first, upper) else { continue };
+        if last <= unit + 1
+            || !inexact(text, &toks, counts, upper, unit)
+            || !inline_phrase(text, &toks, first, upper, last)
+        {
+            continue;
+        }
+        let Some(conn) = connector_after(text, &toks, last) else { continue };
+        if conn + 1 >= toks.len() {
+            continue;
+        }
+        let cut = toks[unit + 1].start - window.start;
+        if with_lowercase(&text[toks[last].range()], |w| matches!(w, "today" | "tomorrow" | "yesterday")) {
+            let parsed = original.get_or_insert_with(|| find(src));
+            if !parsed.spans.iter().any(|(_, s)| s.start < cut && s.end > toks[conn].end - window.start) {
+                continue;
+            }
+        }
+        cuts.push(cut);
+    }
+    if cuts.is_empty() {
+        return original.unwrap_or_else(|| find(src));
+    }
+    let mut out = Times::new(tokens.spans.view());
+    let mut start = 0;
+    for end in cuts.into_iter().chain([window.end - window.start]) {
+        let times = find(&src[start as usize..end as usize]);
+        for (ix, span) in times.spans.iter() {
+            let mut m = times.get(ix);
+            m.span = Span::new(span.start + start, span.end + start);
+            out.push(m);
+        }
+        start = end;
+    }
+    out
 }
 
 /// Drops every filter that touches a counted move by a length the grammar
