@@ -280,8 +280,8 @@ fn negation(lower: &str) -> bool {
 /// count and the half, half of one unit at `10^(-unit_shift)` on: it
 /// read the numeral as `money` does (`$1.000 and a half` as 1.5 beside
 /// `$1.000` as 1.000), not as a count of its own (`1.200 euros y medio`
-/// as 1200.5 beside `1.200 euros` as 1.2). Sizes past `u128` are no such
-/// reading.
+/// as 1200.5 beside `1.200 euros` as 1.2 with LatinUs set). Sizes past
+/// `u128` are no such reading.
 fn is_count_and_half(money: &MoneyFilter, held: &MoneyFilter, unit_shift: i32) -> bool {
     let to = money.scale.max(held.scale).max(unit_shift + 1);
     let at = |coefficient: &str, scale: i32| {
