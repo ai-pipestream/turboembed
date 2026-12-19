@@ -439,6 +439,10 @@ where they choose a reading:
   navidad` is before December 22. `menos de 3 días después de hoy` is
   the span from today to three days on, as `less than 3 days after
   christmas` is.
+- An undated clock followed or preceded by a duration of at least 24
+  hours anchors on the reference date, so its end retains the day offset.
+  With today 2026-07-14, `for 1.5 days from 5pm` runs from 2026-07-14
+  17:00 to 2026-07-16 05:00. Shorter durations remain clock-only windows.
 - `N <hours, minutes or seconds> starting <day>`, `beginning <day>` and
   `for N hours from <day>` also run from that day's 00:00: with today
   2026-07-14, `for 2 hours starting tomorrow` is 2026-07-15 00:00 to

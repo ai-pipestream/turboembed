@@ -114,6 +114,15 @@ fn whole_seconds_still_read() {
     ]);
 }
 
+#[test]
+fn a_multi_day_length_from_an_undated_clock_uses_the_reference_day() {
+    use QueryComparisonOp::Range;
+    check(&[
+        ("for 1.5 days from 5pm", Range, Some("2026-07-14T17:00"), Some("2026-07-16T05:00")),
+        ("from 5pm for 24 hours", Range, Some("2026-07-14T17:00"), Some("2026-07-15T17:00")),
+    ]);
+}
+
 /// A length is checked as a whole: `1.01 minutes and 1.4 seconds` is 62
 /// seconds, though neither part is a whole number of seconds on its own,
 /// so it moves, with a date and without one.
