@@ -52,8 +52,7 @@ fn has_count_fraction(src: &str) -> bool {
 /// shared unit, as in `a quarter to three months`.
 fn count_at(src: &str, toks: &[Span], unit: usize, end: usize) -> Option<Amount> {
     if let Some(amount) = amount_ending_at(src, toks, unit, end) {
-        // The tail of a full date like `1/2/2026` is not a slash fraction.
-        return (!src[..amount.start as usize].ends_with('/')).then_some(amount);
+        return Some(amount);
     }
     let word = |k: usize| &src[toks[k].range()];
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(word(k), f);
@@ -124,7 +123,22 @@ fn pair_before(src: &str, toks: &[Span], unit: usize, seconds: Option<i128>) -> 
         }
         (connector, toks[connector].start as usize, between)
     };
-    let lower = count_at(src, toks, connector, end)?;
+    let mut lower = count_at(src, toks, connector, end)?;
+    // In `2026-07-01 1/2 months ago` the last dash belongs to the
+    // date. If a real pair follows it (`01 1/2 to 3 months ago`), read
+    // the lower count again without the date or clock's last digits.
+    if src[..lower.start as usize]
+        .strip_suffix(['-', '/', ':'])
+        .is_some_and(|s| s.ends_with(|c: char| c.is_ascii_digit()))
+    {
+        let after = toks[lower.first].end as usize;
+        if after >= end || !src[after..end].starts_with(char::is_whitespace) {
+            return None;
+        }
+        let skip = lower.first + 1;
+        lower = count_at(src, &toks[skip..], connector - skip, end)?;
+        lower.first += skip;
+    }
     let inexact = |count: Amount, end| count.fraction && inexact_fraction(&src[count.start as usize..end], seconds);
     if !inexact(lower, end) && !inexact(upper, toks[unit].start as usize) {
         return None;

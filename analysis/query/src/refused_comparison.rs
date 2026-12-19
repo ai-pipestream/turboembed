@@ -18,7 +18,7 @@ use turbo_analysis::{Document, Span};
 
 use self::length::{LangMask, is_es_day_qualifier, is_refused_length, is_unit, is_vulgar_fraction, unit_info};
 pub(crate) use self::length::{has_fraction, inexact_fraction, is_length_word, unit_seconds};
-use crate::model::QueryFilter;
+use crate::model::{FilterKind, QueryFilter};
 use crate::one_pass_filters::{same_line_gap_char, source_word_spans};
 use crate::stranded_head::head_len;
 
@@ -208,5 +208,13 @@ pub(crate) fn drop_refused_moves(doc: &Document, filters: &mut Vec<QueryFilter>)
             (!filters.iter().any(|f| f.span.contains(span))).then_some(span)
         })
         .collect();
-    filters.retain(|f| !refused.iter().any(|span| span.contains(f.span)));
+    // A numeral in a full date cannot supply the integer part of
+    // `½ months ago`. Both the hyphens in `2026-07-01` and the dots in
+    // `01.07.2026` can occur inside the length scan.
+    let date_before_fraction = |f: &QueryFilter| {
+        matches!(&f.kind, FilterKind::Temporal(t) if t.grain == turbo_analysis_layers::TimeGrain::Day)
+            && f.surface.matches(['-', '.', '/']).count() == 2
+            && src[f.span.end as usize..].trim_start().starts_with(is_vulgar_fraction)
+    };
+    filters.retain(|f| !refused.iter().any(|span| span.contains(f.span)) || date_before_fraction(f));
 }
