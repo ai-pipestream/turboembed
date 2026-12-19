@@ -21,7 +21,7 @@ mod temporals;
 mod written_amounts;
 
 pub(crate) use refused_shifts::is_unit;
-pub(crate) use written_amounts::include_fraction;
+pub(crate) use written_amounts::{follows_bare_priced_fraction, include_fraction, is_currency_adjacent};
 
 #[cfg(test)]
 use temporals::filter_bounds;
@@ -176,7 +176,9 @@ fn extract_money(doc: &Document, existing: &[QueryFilter]) -> Vec<QueryFilter> {
             let view = money.spans.view();
             for (ix, raw_span) in money.spans.iter() {
                 let (span, surface) = source_span_and_surface(doc, view, raw_span);
-                if existing.iter().any(|f| f.span.overlaps(span)) {
+                if (key.name == GRAMMAR_MONEY.name && written_amounts::ends_in_priced_fraction(doc.source(), span))
+                    || existing.iter().any(|f| f.span.overlaps(span))
+                {
                     continue;
                 }
                 let m = money.get(ix);

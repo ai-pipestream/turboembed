@@ -787,6 +787,19 @@ where they choose a reading:
   part of the amount, such as `2 months ago` in `1 1/2 months ago` or
   `3 hours` in `1 1/3 hours ago`. Neither a zero denominator (`1 1/0`)
   nor an improper fraction after a whole number (`1 3/2`) gives a length.
+  A number immediately after a price sign (`$`, `€`, `£`, `¥`, or another
+  sign the query's money reader reads: `₹`, `₩`, `₽`, `₺`, `₪`, `฿`, `₫`)
+  is a price rather than the whole part of a following fraction, so `$5 ½
+  hour ago`, `€5 ½ hour ago`, `£5 1/2 hour ago`, and suffix forms such as
+  `5$ ½ hour ago` or `5€ ½ hour ago` keep the price and the half-hour move
+  separate. In `$10-12 ½ hour ago`, the dollar price `$10` stays separate
+  from `12 ½ hour ago`. With `€` or `£` in the same position, the time
+  range covers all of `10-12 ½ hour ago`.
+  A currency sign the money reader does not read (`¢`, `₦`)
+  prices nothing, so `¢5 ½ hour ago` is five and a half hours ago. A sign
+  right after a year, a date or a clock (`2024€`, `1/2€`, `10:30€`,
+  `3pm€`) is no price sign of it: the year, date or clock keeps its
+  reading.
   A half written before its unit (`half a month`, `a half month`, `medio
   año`, `media semana`, `een halve maand`) is read the same way: `half a
   month ago` and `medio año después de hoy` stay free text, as `0.5
@@ -894,6 +907,11 @@ where they choose a reading:
   Spanish, a half right before a noun it heads in one paragraph is that
   noun's: `5 euros y medio ambiente` is 5 euros and the environment, and
   `80 euros y media pensión` is 80 euros and half board.
+  A number immediately after a supported currency symbol (`$`, `€`, `£`,
+  `¥`, `₹`, `₩`, `₽`, `₺`, `₪`, `฿`, or `₫`) is a price rather than the whole part of a
+  following fraction, so `$5 ½ hour ago`, `€5 ½ hour ago`, `£5 1/2 hour
+  ago`, and suffix forms such as `5$ ½ hour ago` or `5€ ½ hour ago` keep
+  the price and the half-hour move separate.
 - A negated `less than` before a moved point, `no less than` or `not
   less than` (also hyphened, `no-less than`), Spanish `no menos de` and
   Dutch `niet minder dan`, bounds the day the move lands on with that
