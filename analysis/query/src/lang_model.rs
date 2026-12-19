@@ -238,7 +238,22 @@ pub(crate) fn is_numeric_time_token(text: &str, s: usize, e: usize) -> bool {
     }
     let prev = text.as_bytes().get(s.wrapping_sub(1)).copied().unwrap_or(b' ');
     let next = text.as_bytes().get(e).copied().unwrap_or(b' ');
-    matches!(prev, b':' | b'/' | b'-' | b'.') || matches!(next, b':' | b'/' | b'-' | b'.')
+    matches!(prev, b':' | b'/' | b'-' | b'.') || matches!(next, b':' | b'/' | b'-' | b'.') || half_follows(&text[e..])
+}
+
+/// Whether `and a half` or `and half` follows, so the number before it
+/// is a length's amount as `1.5` or `one` is: `less than 1 and a half
+/// days after today`. The grammar reads the half across a line break as
+/// it does after `one`, so the words may be on two lines.
+fn half_follows(after: &str) -> bool {
+    let mut words = after.split_whitespace();
+    let mut next = || words.next().unwrap_or_default();
+    if !with_lowercase(next(), |w| w == "and") {
+        return false;
+    }
+    let word = next();
+    with_lowercase(word, |w| w == "half")
+        || with_lowercase(word, |w| w == "a") && with_lowercase(next(), |w| w == "half")
 }
 
 /// Whether a lowercased token modifies a time expression's
@@ -389,6 +404,7 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
             || glued_bound_suffix(lower)
             || (matches!(lower, "fin" | "fines") && de_semana_follows(text, e))
             || (is_es_number_word(lower) && !spelled_clock_hour(text, s, e))
+            || is_es_ordinal_ctx(lower)
     })
 }
 
@@ -397,6 +413,23 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
 pub(crate) fn glued_bound_suffix(lower: &str) -> bool {
     let Some(at) = lower.find(['\'', '\u{2019}']) else { return false };
     matches!(&lower[..at], "later" | "earlier") && matches!(&lower[at..], "'" | "'s" | "\u{2019}" | "\u{2019}s")
+}
+
+/// Whether a lowercased token continues a Spanish ordinal day inside a
+/// time window: the masculine ordinal words from fifth to thirtieth that
+/// head or continue a day of the month (`el quinto de julio`, `el
+/// trigésimo primero de julio`), and the `º` and `ª` indicators of a
+/// dotted abbreviation (`1.º`, `1.ª`, whose dot the tokenizer drops).
+/// Without them the window stops before the ordinal and the grammar
+/// reads the month alone, or the last word of a compound ordinal alone.
+#[rustfmt::skip]
+pub(crate) fn is_es_ordinal_ctx(lower: &str) -> bool {
+    matches!(
+        lower,
+        "quinto" | "sexto" | "séptimo" | "septimo" | "sétimo" | "setimo" | "octavo" | "noveno" | "nono"
+            | "décimo" | "decimo" | "undécimo" | "undecimo" | "duodécimo" | "duodecimo" | "decimoctavo"
+            | "vigésimo" | "vigesimo" | "trigésimo" | "trigesimo" | "º" | "ª"
+    )
 }
 
 /// Spanish cardinal number words, for durations (`dos horas`, `tres días`).

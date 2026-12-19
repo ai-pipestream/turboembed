@@ -13,7 +13,11 @@
 //! refused: its filters are dropped and it stays free text. Only a whole
 //! day with no time is moved: a length before the end of a day reads
 //! apart from it, while a day moved by its own length merges with the
-//! move (`3 days after 2 days ago` is one Range). A length whose unit
+//! move (`3 days after 2 days ago` is one Range). The grammar moves
+//! no weekend, so a fraction moving one (`1.5 weeks after the weekend`)
+//! is refused as before a day, with any comparison before the fraction
+//! and one more word before a bare weekend (`after the long weekend`),
+//! and a whole length reads apart from it. A length whose unit
 //! one language shares with another (`week` is English and Dutch) can
 //! read alone when no filter reads the day it moves at all: `1,5 week na
 //! vandaag`. It is refused the same way. So is a length with a half
@@ -45,6 +49,13 @@ fn is_relation(lower: &str) -> bool {
 /// 2026-07-01`, `después de la navidad`.
 fn is_relation_link(lower: &str) -> bool {
     matches!(lower, "de" | "del" | "the" | "el" | "la" | "het")
+}
+
+/// The first word of an English or Dutch weekend filter with no
+/// determiner of its own: `weekend` in `after the long weekend`, not
+/// `this weekend`.
+fn is_weekend_noun(lower: &str) -> bool {
+    matches!(lower, "weekend" | "weekends")
 }
 
 /// In `after the day after tomorrow` the second `after` belongs to
@@ -159,7 +170,7 @@ fn conjunction_before_a_fraction_symbol() {
 }
 
 /// The last word of a length of time, in English, Spanish or Dutch.
-pub(super) fn is_unit(lower: &str) -> bool {
+pub(crate) fn is_unit(lower: &str) -> bool {
     is_clock_unit(lower) || is_day_unit(lower)
 }
 
@@ -206,6 +217,15 @@ fn is_joining_word(lower: &str) -> bool {
     matches!(lower, "and" | "y" | "en")
 }
 
+/// Whether `cue link` is a comparison the grammar reads before a length:
+/// `less than`, `menos de`, `meer dan`.
+fn is_comparison(cue: &str, link: &str) -> bool {
+    matches!(
+        (cue, link),
+        ("less" | "more", "than") | ("menos" | "más" | "mas", "de") | ("minder" | "meer" | "langer", "dan")
+    )
+}
+
 /// Whether the grammar has a rule for the comparison `cue link` moving a
 /// day by `relation`. `less than 3 days before christmas` has none, so it
 /// is not refused here.
@@ -232,16 +252,18 @@ fn has_bare_rule(relation: &str) -> bool {
 
 /// Whether the filter is a day the grammar moves by a length and the
 /// word before it, or its own first word, is a relation word, so it may
-/// be the day of a moved length. A length can also move `now`, and
-/// an isolated `ago` can read as a month.
+/// be the day of a moved length. A length can also move `now`, an
+/// isolated `ago` can read as a month, and the relation of a whole
+/// weekend may stand one more word back (`after the long weekend`).
 fn may_follow_relation(src: &str, filter: &QueryFilter) -> bool {
     let FilterKind::Temporal(t) = &filter.kind else { return false };
     let before = src[..filter.span.start as usize].trim_end();
     let last = before.rsplit(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
     let first = filter.surface.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
     let ago = with_lowercase(first, |w| w == "ago");
-    ago || (t.value_text == "PRESENT_REF" || is_plain_day(t))
-        && (with_lowercase(last, |w| is_relation(w) || is_relation_link(w)) || with_lowercase(first, is_relation))
+    ago || is_plain_weekend(t)
+        || (t.value_text == "PRESENT_REF" || is_plain_day(t))
+            && (with_lowercase(last, |w| is_relation(w) || is_relation_link(w)) || with_lowercase(first, is_relation))
 }
 
 /// A whole day can be moved again, including a day described by a
@@ -250,6 +272,45 @@ fn is_plain_day(t: &TemporalFilter) -> bool {
     t.grain == TimeGrain::Day
         && t.modifier.portion == Portion::Whole
         && matches!(t.kind, TimeKind::Date | TimeKind::DateRange)
+}
+
+/// Whether the filter is a weekend on the calendar: `after the weekend`,
+/// `na het weekend`, `después del fin de semana`. The grammar moves no
+/// weekend by a length, so only a fraction before one is refused, as it
+/// is before a day: a whole length reads apart from it. A count of
+/// weekends (`two weekends`, `2 weekends`) is a length and no weekend.
+fn is_plain_weekend(t: &TemporalFilter) -> bool {
+    t.grain == TimeGrain::Weekend && matches!(t.kind, TimeKind::Date | TimeKind::DateRange)
+}
+
+/// Where the phrase before a weekend filter at `start` ends. A bare
+/// weekend takes one more word after the relation and its links, with
+/// only space on one line between the two: `long` in `after the long
+/// weekend`, `2nd` in `after the 2nd weekend`. A weekend with its own
+/// determiner (`this weekend`) takes none, and Dutch `een` or `één`
+/// counts the weekend instead of describing it.
+fn weekend_anchor(src: &str, toks: &[Span], start: u32) -> u32 {
+    let is = |k: usize, f: fn(&str) -> bool| with_lowercase(&src[toks[k].range()], f);
+    let at = toks.partition_point(|t| t.end <= start);
+    let Some(word) = at.checked_sub(1).filter(|_| at < toks.len()) else { return start };
+    let spaced = crate::one_pass_filters::same_line_whitespace_gap(&src[toks[word].end as usize..start as usize]);
+    if is(at, is_weekend_noun) && spaced && !is(word, |w| matches!(w, "een" | "één")) {
+        toks[word].start
+    } else {
+        start
+    }
+}
+
+/// Where the comparison starts when the two words just before the
+/// phrase at `first` read one, with or without a rule for the relation
+/// after the length: `less than` in `less than 1.5 weeks before the
+/// weekend`.
+fn any_comparison_before(src: &str, toks: &[Span], first: u32) -> Option<u32> {
+    let word = |k: usize| &src[toks[k].range()];
+    let link = toks.partition_point(|t| t.start < first).checked_sub(1)?;
+    let cue = link.checked_sub(1)?;
+    with_lowercase(word(cue), |cue| with_lowercase(word(link), |link| is_comparison(cue, link)))
+        .then(|| toks[cue].start)
 }
 
 /// The filter's own words name a unit of time, as `2 days ago` does.
@@ -543,7 +604,14 @@ pub(super) fn drop_refused_shifts(doc: &Document, filters: &mut Vec<QueryFilter>
         .filter(|f| may_follow_relation(src, f))
         .filter_map(|f| {
             let present = matches!(&f.kind, FilterKind::Temporal(t) if t.value_text == "PRESENT_REF");
-            let first = phrase_before(src, &toks, f.span.start, present)?;
+            // The grammar moves no weekend, so any comparison before the
+            // fraction belongs to the refused phrase.
+            let weekend = matches!(&f.kind, FilterKind::Temporal(t) if is_plain_weekend(t));
+            let anchor = if weekend { weekend_anchor(src, &toks, f.span.start) } else { f.span.start };
+            let mut first = phrase_before(src, &toks, anchor, present)?;
+            if weekend {
+                first = any_comparison_before(src, &toks, first).unwrap_or(first);
+            }
             (first < f.span.start).then(|| Span::new(first, f.span.end))
         })
         .collect();

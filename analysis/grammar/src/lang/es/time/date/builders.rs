@@ -92,45 +92,6 @@ pub(super) fn b_abbr_dot(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     (term(&v[0]).1 & ABBR != 0).then_some(v[0])
 }
 
-/// A day first and a month second in digits, `27/11`; the other way
-/// round only when the second cannot be a month, `11/27`.
-pub(super) fn b_dm(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    if term(&v[0]).0 == 0 || term(&v[1]).0 == 0 {
-        return None;
-    }
-    en::b_md_slash(&[v[1], v[0]], c)
-}
-
-/// With an explicit `de`, keep the whole date even when the calendar
-/// cannot resolve it. Otherwise `31 de abril de 2026` becomes April 2026.
-/// MDAY already bounds the day to 1..=31. Keep the spelled-day restriction
-/// for ambiguous abbreviations such as `mar`.
-pub(super) fn b_day_de_month(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let (month, flags) = term(&v[2]);
-    if flags & crate::lang::es::time::AMBIG != 0 && term(&v[0]).1 & crate::lang::en::time::SPELLED != 0 {
-        return None;
-    }
-    let month = u8::try_from(month).ok()?;
-    let day = u8::try_from(term(&v[0]).0).ok()?;
-    emit_date(c, DateSpec::Cal { year: YearRef::Any, month, day, weekday: 0 })
-}
-
-/// `9 de 8 de 1971`, `17 del 11`: a month in digits after `de`.
-pub(super) fn b_day_of_month_digits(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let m = en::small(v.last()?)?;
-    ((1..=12).contains(&m)).then(|| en::md(c, m, term(&v[0]).0))?
-}
-
-/// `4-jul-95`: a day, a month name and a year of two or four digits.
-pub(super) fn b_d_mon_y(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    emit_date(c, en::cal(en::numeric_year(&v[4])?, term(&v[2]).0, en::small(&v[0])?, 0)?)
-}
-
-/// `6-jul`, `30-sept`.
-pub(super) fn b_d_mon(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    en::md(c, term(&v[2]).0, en::small(&v[0])?)
-}
-
 /// `abril de 2017`, `abril 2017`; two digits only after a word, as in
 /// `abril del 87`.
 pub(super) fn month_year(c: &Ctx<'_>, month: &Value, year: &Value, said: bool) -> Option<Value> {
@@ -202,10 +163,37 @@ fn reference_period(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::b_period_the(v, c)
 }
 
+/// Whether the numeral at `a` numbers the unit first in `v`, as the
+/// English `numbers_the_unit` asks: a week number a year has (`semana
+/// 31`, read by `b_week_n` within two figures) or a year as `año` takes
+/// one (`año 2008`, a full year of four figures). No rule numbers a
+/// month, so no numeral names `mes`.
+fn numbers_the_unit(v: &[Value], c: &Ctx<'_>, a: usize) -> bool {
+    if c.lexeme(a).kind != Kind::Numeral {
+        return false;
+    }
+    let word = c.word(a);
+    if c.word(c.start) == "quincena" {
+        return false;
+    }
+    match v.first().and_then(en::unit_grain) {
+        Some(TimeGrain::Week) => word.len() <= 2 && word.parse::<u8>().is_ok_and(|n| (1..=53).contains(&n)),
+        Some(TimeGrain::Year) => word.len() == 4 && word.parse::<i64>().is_ok_and(|n| (1000..3000).contains(&n)),
+        _ => false,
+    }
+}
+
 /// In `la semana de mañana`, tomorrow may fall in another week.
-/// Leave the date or name after `de` or `del` to its own rule.
+/// Leave the date or name after `de` or `del` to its own rule. `después`
+/// and a number that numbers the unit go on naming it too, unless the
+/// number opens a moved date beside the current period.
 pub(super) fn b_period_the(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    if c.after().is_some_and(|a| matches!(c.word(a), "de" | "del") && c.joins_previous(a)) {
+    if c.after().is_some_and(|a| {
+        // The lexer folds accents, so `después` reads as `despues`.
+        (matches!(c.word(a), "de" | "del" | "despues")
+            || numbers_the_unit(v, c, a) && !en::opens_moved_date(c, a, &crate::lang::es::time::SPANISH_TIMES, DT, DUR))
+            && c.joins_previous(a)
+    }) {
         return None;
     }
     reference_period(v, c)
@@ -259,30 +247,31 @@ pub(super) fn b_nth_week(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 
 /// `el primer trimestre de 2017`, `el segundo semestre de 2019`.
 pub(super) fn b_nth_part_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    nth_part(c, &v[0], &v[1], en::year_of(c, v.last()?)?)
+    nth_part(c, &v[0], &v[1], en::year_of(c, v.last()?)?, false)
 }
 
 /// `1º trimestre 2020`, `1º trimestre-2019`.
 pub(super) fn b_nth_part_year(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    nth_part(c, &v[0], &v[1], en::full_year(v.last()?)?)
+    nth_part(c, &v[0], &v[1], en::full_year(v.last()?)?, false)
 }
 
 /// `el primer trimestre del año`, `2º semestre`: of no year said.
 pub(super) fn b_nth_part_the_year(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let year = if term(&v[1]).0 == words::unit(words::MONTH_U, 6) { YearRef::Rel(0) } else { YearRef::Any };
-    nth_part(c, &v[0], &v[1], year)
+    nth_part(c, &v[0], &v[1], year, false)
 }
 
 /// `segundo semestre` and `primer trimestre` of no year said, with or
 /// without the article. Before `de` or `del` a quarter is part of what
-/// follows, which longer rules read.
+/// follows, which longer rules read. A bare half names the next one, as
+/// a bare quarter does.
 pub(super) fn b_nth_part_alone(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let quarter = term(&v[1]).0 == words::unit(words::MONTH_U, 3);
     let continues = c.after().is_some_and(|a| matches!(c.word(a), "de" | "del"));
     if quarter && continues {
         return None;
     }
-    b_nth_part_the_year(v, c)
+    nth_part(c, &v[0], &v[1], YearRef::Any, true)
 }
 
 /// Whether a Spanish ordinal heads a period: `el 1º trimestre`.
@@ -290,13 +279,14 @@ pub(super) fn heads_es_period(c: &Ctx<'_>) -> bool {
     en::heads_period(c, crate::lang::es::SPANISH_TIMES.lexicon(), UNIT, &["siglo", "siglos"])
 }
 
-/// A quarter or a half of a year, by its ordinal.
-pub(super) fn nth_part(c: &Ctx<'_>, ord: &Value, unit: &Value, year: YearRef) -> Option<Value> {
+/// A quarter or a half of a year, by its ordinal. A bare half names
+/// the nearest one that has not ended.
+pub(super) fn nth_part(c: &Ctx<'_>, ord: &Value, unit: &Value, year: YearRef, nearest: bool) -> Option<Value> {
     let n = i64::from(en::nth(ord)?);
     match term(unit) {
         (u, 0) if u == words::unit(words::MONTH_U, 3) && (1..=4).contains(&n) => en::quarter(c, year, n),
         (u, 0) if u == words::unit(words::MONTH_U, 6) && (1..=2).contains(&n) => {
-            emit_date(c, DateSpec::Half { year, half: n as u8 })
+            emit_date(c, DateSpec::Half { year, half: n as u8, nearest })
         }
         _ => None,
     }

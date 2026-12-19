@@ -1,7 +1,8 @@
 //! The words after a Spanish move cue that the cue cut reads past to find
 //! the day the move starts from: the article of a holiday (`de la
-//! navidad`), the word that picks which weekday is meant (`del próximo
-//! lunes`), and a date in figures (`de 2026-07-20`).
+//! navidad`, `de la próxima navidad`), the word that picks which day is
+//! meant (`del próximo lunes`, `próxima navidad`), and a date in figures
+//! (`de 2026-07-20`).
 
 /// A holiday of one word, which may follow `la`: `después de la navidad`.
 pub(super) fn is_es_holiday(lower: &str) -> bool {
@@ -12,6 +13,44 @@ pub(super) fn is_es_holiday(lower: &str) -> bool {
 /// lunes`, `este viernes`, `el pasado lunes`.
 pub(super) fn is_es_day_picker(lower: &str) -> bool {
     matches!(lower, "este" | "pasado" | "proximo" | "próximo" | "siguiente")
+}
+
+/// A word before a holiday that picks which one is meant, as the grammar
+/// reads it: `la próxima navidad`, `el pasado halloween`, `la última
+/// navidad`. `este` and `esta` are not among them: the grammar reads no
+/// `esta navidad` as a dated day, so the cue cut stays before it.
+#[rustfmt::skip]
+fn is_es_holiday_picker(lower: &str) -> bool {
+    matches!(
+        lower,
+        "anterior" | "pasada" | "pasado" | "proxima" | "proximo" | "próxima" | "próximo" | "siguiente"
+            | "ultima" | "ultimo" | "última" | "último"
+    )
+}
+
+/// Whether `la` at `o` opens a holiday, with or without a picking word
+/// between them: `de la navidad`, `de la próxima navidad`.
+pub(super) fn la_opens_holiday(text: &str, starts: &[u32], ends: &[u32], o: usize, hi: usize) -> bool {
+    use crate::lang_model::with_lowercase;
+    if o >= hi {
+        return false;
+    }
+    let at = |k: usize| &text[starts[k] as usize..ends[k] as usize];
+    if !with_lowercase(at(o), |w| w == "la") {
+        return false;
+    }
+    if o + 1 < hi && with_lowercase(at(o + 1), is_es_holiday) {
+        return true;
+    }
+    o + 2 < hi && with_lowercase(at(o + 1), is_es_holiday_picker) && with_lowercase(at(o + 2), is_es_holiday)
+}
+
+/// Whether a picking word at `o` opens a holiday: `próxima navidad`.
+pub(super) fn picker_opens_holiday(text: &str, starts: &[u32], ends: &[u32], o: usize, hi: usize) -> bool {
+    use crate::lang_model::with_lowercase;
+    o + 1 < hi
+        && with_lowercase(&text[starts[o] as usize..ends[o] as usize], is_es_holiday_picker)
+        && with_lowercase(&text[starts[o + 1] as usize..ends[o + 1] as usize], is_es_holiday)
 }
 
 /// Whether a date in figures starts at token `o` and ends before `hi`:

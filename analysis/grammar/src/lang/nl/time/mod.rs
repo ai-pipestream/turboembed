@@ -143,14 +143,29 @@ impl Grammar for DutchTimes {
     fn rules(&self) -> &'static [Rule] {
         let document = crate::lang::concat_rules(
             &RULES,
-            &[DUTCH.rules(), clock::RULES, date::RULES, compose::RULES, duration::RULES, set::RULES, range::RULES],
+            &[
+                DUTCH.rules(),
+                clock::RULES,
+                date::RULES,
+                compose::RULES,
+                duration::RULES,
+                set::RULES,
+                range::RULES,
+                range::COUNTED_RULES,
+            ],
         );
         if !self.query {
             return document;
         }
         let until: crate::engine::Build = crate::lang::en::time::range::b_until_period;
+        let through: crate::engine::Build = range::b_until_including;
         let article = range::b_until_after_article;
-        let builds = [("moded_until", until), ("moded_until_de", article), ("moded_until_het", article)];
+        let builds = [
+            ("moded_until", until),
+            ("moded_until_including", through),
+            ("moded_until_de", article),
+            ("moded_until_het", article),
+        ];
         crate::lang::rebuild_rules(&QUERY_RULES, document, &builds)
     }
 
@@ -255,6 +270,35 @@ fn is_currency(c: char) -> bool {
     turbo_unicode::category::general_category(c) == turbo_unicode::category::GeneralCategory::Sc
 }
 
+/// Whether the numeral at `a` goes on naming the unit the match ends
+/// in. A unit a rule numbers can judge its number, as the English
+/// `numbers_the_unit` does: a week number a year has (`week 31`,
+/// within two figures), a full year (`jaar 2008`), or a decade's
+/// digits (`decennium 90`); a number none of those rules takes
+/// (`het jaar 200`) names nothing. Any other unit keeps standing down
+/// before a numeral, as `het kwartaal 3` does.
+fn numeral_goes_on(ctx: &Ctx<'_>, a: usize) -> bool {
+    if ctx.lexeme(a).kind != Kind::Numeral || ctx.end == 0 {
+        return false;
+    }
+    let word = ctx.word(a);
+    match ctx.word(ctx.end - 1) {
+        "week" => word.len() <= 2 && word.parse::<u8>().is_ok_and(|n| (1..=53).contains(&n)),
+        "jaar" | "jr" => word.len() == 4 && word.parse::<i64>().is_ok_and(|n| (1000..3000).contains(&n)),
+        "decennium" => {
+            let counts = word.len() == 2
+                && word != "00"
+                && a + 1 < ctx.lexed.len()
+                && ctx.joins_previous(a + 1)
+                && DUTCH_TIMES.lexicon().lookup(ctx.word(a + 1)).iter().any(|e| e.dim == UNIT);
+            !counts
+                && (word.len() == 2 || word.len() == 4 && !word.starts_with('0'))
+                && word.parse::<i64>().is_ok_and(|n| n % 10 == 0)
+        }
+        _ => true,
+    }
+}
+
 /// Whether a candidate stands as a mention in its context.
 fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
     // Two times on either side of a paragraph break are no single
@@ -333,7 +377,7 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         "moded_from" | "moded_from_de" | "moded_from_het" | "moded_from_hour" | "opening_hours" => {
             not_amount && !matches!(before, Some("minuut" | "minuten" | "min" | "seconde" | "seconden" | "sec"))
         }
-        "moded_until" | "moded_until_de" | "moded_until_het" => before != Some("terug"),
+        "moded_until" | "moded_until_including" | "moded_until_de" | "moded_until_het" => before != Some("terug"),
         "moded_the_start" => before != Some("aan"),
         "dt_clock_date" => !(ctx.word(ctx.start) == "om" && ctx.word(ctx.end - 1) == "vandaag"),
         // A meal alone is no time: `lunch eten`.
@@ -344,20 +388,57 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         "moded_or_later" | "moded_and_later" | "moded_and_after" | "moded_and_higher" => {
             ctx.after().is_none_or(|a| ctx.lexeme(a).kind == Kind::Punct)
         }
+        // In `het jaar van vandaag tot vrijdag` the day starts a range.
+        "period_the_unit_het" if after == Some("van") && ctx.joins_previous(ctx.end) => {
+            !ctx.joins_previous(ctx.end + 1)
+                || !DUTCH_TIMES.lexicon().lookup(ctx.word(ctx.end + 1)).iter().any(|e| e.dim == DAYWORD)
+        }
         // `de week van 10 april` is the week of a day, `de week 31` the
         // week numbered; when the number opens a moved date (`de week 3
         // dagen vanaf vandaag`), `de week` still stands for this week.
-        "period_the_unit" => {
-            after != Some("van")
+        // A number that numbers no unit (`het jaar 200`) names nothing
+        // either. `na`, `erna`, `daarna` and a month name go on naming
+        // it too, and `het <unit>` stands down the same way.
+        "period_the_unit" | "period_the_unit_het" => {
+            let duration_after_van = ctx.after().is_some_and(|a| {
+                ctx.word(a) == "van"
+                    && ctx.joins_previous(a)
+                    && a + 2 < ctx.lexed.len()
+                    && ctx.lexeme(a + 1).kind == Kind::Numeral
+                    && (a + 1..=a + 2).all(|i| ctx.joins_previous(i))
+                    && DUTCH_TIMES.lexicon().lookup(ctx.word(a + 2)).iter().any(|e| e.dim == UNIT)
+            });
+            let named_van = ctx.after().is_some_and(|a| ctx.word(a) == "van" && ctx.joins_previous(a));
+            (!named_van || duration_after_van)
                 && ctx.after().is_none_or(|a| {
-                    ctx.lexeme(a).kind != Kind::Numeral
-                        || crate::lang::en::time::date::opens_moved_date(ctx, a, &DUTCH_TIMES, DT, DUR)
+                    !ctx.joins_previous(a)
+                        || (!matches!(ctx.word(a), "na" | "erna" | "daarna")
+                            && (!numeral_goes_on(ctx, a)
+                                && !crate::lang::en::time::range::NL_MONTHS.contains(&ctx.word(a))
+                                || crate::lang::en::time::date::opens_moved_date(ctx, a, &DUTCH_TIMES, DT, DUR)))
                 })
+        }
+        // A bound headed by `na` right after `tot de` or `tot het <unit>`
+        // names that unit instead of bounding alone. With no `tot` it
+        // bounds: `de dagen na kerst`.
+        "moded_after" => {
+            !(ctx.start >= 3
+                && (ctx.start - 2..=ctx.start).all(|i| ctx.joins_previous(i))
+                && ctx.word(ctx.start - 3) == "tot"
+                && matches!(ctx.word(ctx.start - 2), "de" | "het")
+                && DUTCH_TIMES.lexicon().lookup(ctx.word(ctx.start - 1)).iter().any(|e| e.dim == UNIT))
         }
         // A year in words needs `in`: `in tweeduizend twintig`.
         "period_year_spelled" => before == Some("in"),
         _ => true,
     }
+}
+
+/// Whether lexeme `i` opens the end of a `van` range: `tot`, `t/m`, `-`, `~`.
+pub(super) fn opens_range_end(ctx: &Ctx<'_>, i: usize) -> bool {
+    ctx.joins_previous(i)
+        && (matches!(ctx.word(i), "tot" | "-" | "~" | "\u{2013}")
+            || ctx.word(i) == "t" && i + 2 < ctx.lexed.len() && ctx.word(i + 1) == "/" && ctx.word(i + 2) == "m")
 }
 
 #[cfg(test)]

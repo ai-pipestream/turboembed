@@ -102,8 +102,15 @@ fn zero_piece_tokens_keep_word_positions() {
         let words = ["Alice", control, "\u{FEFF}", "Smith"];
         let packed = model.pack(&words, &schema).unwrap();
         assert_eq!(packed.words.len(), words.len());
-        assert_eq!(packed.ids[packed.words[1]], sp.unk_id());
-        assert_eq!(packed.ids[packed.words[2]], sp.unk_id());
+        // The format characters normalize to a space before trimming. BEL is deleted.
+        let space = sp.id("▁").unwrap();
+        let expected = if control == "\u{0007}" { sp.unk_id() } else { space };
+        assert_eq!(packed.ids[packed.words[1]], expected);
+        assert_eq!(packed.ids[packed.words[2]], space);
+        let doc = Document::new(control);
+        let pieces = GlinerSubwords::new(model.clone()).pieces(doc.get::<View>().unwrap()).unwrap();
+        assert_eq!(pieces.ids, [expected as i32]);
+        assert_eq!(pieces.spans.columns(), (&[0][..], &[control.len() as u32][..]));
         assert_eq!(packed.words[2], packed.words[1] + 1);
         assert_eq!(packed.words[3], packed.words[2] + 1);
         let scores = model.score_packed(&packed, &schema).unwrap();

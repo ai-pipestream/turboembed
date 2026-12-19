@@ -354,3 +354,20 @@ fn joined_not_stays_outside_the_grammar_mention() {
         assert_eq!(row.end, seconds("2026-07-14T03:00"), "{text}");
     }
 }
+
+/// A no-less shift the clock cannot show whole is no lower bound: the
+/// rule refuses it instead of truncating the inclusive bound, so no
+/// mention spans the whole query.
+#[test]
+fn a_subsecond_no_less_shift_is_no_lower_bound() {
+    for (annotator, text) in [
+        (TimeAnnotator::english(), "no less than 1.5 seconds after today"),
+        (TimeAnnotator::english(), "not less than 1.5 seconds after today"),
+        (TimeAnnotator::english(), "no less than 1 day and 1.5 seconds after today"),
+        (TimeAnnotator::dutch(), "niet minder dan 1,5 seconde na vandaag"),
+    ] {
+        let rows = annotator.find(text, ViewId::SOURCE, DateTime::parse("2026-07-14T00:00"));
+        let whole: Vec<_> = rows.spans.iter().map(|(_, span)| &text[span.range()]).collect();
+        assert!(!whole.contains(&text), "{text}: {whole:?}");
+    }
+}

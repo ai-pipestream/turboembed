@@ -673,7 +673,10 @@ where they choose a reading:
   than N after` or `before <day>` is that many hours: `less than 1.5
   days after today` reads as `less than 36 hours after today`, `más de
   1,5 días después de hoy` is after 12:00 on 2026-07-15, and `no-less
-  than 1.5 days after today` is from 12:00 on 2026-07-15. A fraction of a
+  than 1.5 days after today` is from 12:00 on 2026-07-15. A query reads a
+  digit and a half the same way (`less than 1 and a half days after
+  today`, `more than 2 and a half weeks before today`), as it reads `one
+  and a half`. A fraction of a
   month, a year or a working day has no exact length, and the rule
   refuses it. A query refuses the whole phrase with it: `less than 1.5
   months after today` and `minder dan 1,5 maand na vandaag` stay free
@@ -760,6 +763,14 @@ where they choose a reading:
   `1 1/2 fortnights na vandaag`, `1 quincena y media na vandaag`, as
   `1.5 fortnights after today` is the day three weeks after today);
   `1.25 fortnights na vandaag` stays free text.
+- The grammar moves no weekend by a length, so a query refuses a
+  fraction moving a weekend the same way: `1.5 weeks after the
+  weekend`, `1,5 week na het weekend`, `less than 1.5 weeks before the
+  weekend` and `1.5 weeks after the long weekend` stay free text. A
+  whole length before a weekend (`2 weeks`, `1.0 weeks`) still reads
+  apart from it, and so does a length before a counted weekend (`1.5
+  weeks after two weekends`, `1,5 week na een weekend`, `1,5 week na
+  één weekend`).
 - A mixed number or written fraction (`1 1/2 months`, `1/2 day`,
   `1½ months`, `1 and a half months`, `1 y medio meses`) follows the
   same rules as a decimal length. A half can also follow the unit, as
@@ -896,6 +907,16 @@ where they choose a reading:
   Spanish, a half right before a noun it heads in one paragraph is that
   noun's: `5 euros y medio ambiente` is 5 euros and the environment, and
   `80 euros y media pensión` is 80 euros and half board.
+- A negated `less than` before a moved point, `no less than` or `not
+  less than` (also hyphened, `no-less than`), Spanish `no menos de` and
+  Dutch `niet minder dan`, bounds the day the move lands on with that
+  day included, as `at least` does: `no less than 3 days after
+  christmas` is on or after 2026-12-28, and `no less than 3 days before
+  christmas` is on or before 2026-12-22. `no more than` before the same
+  point bounds the other side of the same day. In a query the window
+  keeps the `no` or `not` before `less` or `menos` when only spaces or a
+  hyphen part them on one line, so the grammar reads the negation with
+  the comparison.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a
@@ -982,7 +1003,30 @@ where they choose a reading:
   the start. As an open upper bound in a query, `until`, `till`,
   `hasta` and `tot` before such a period include it too: `until next
   week`, `hasta la próxima semana` and `tot volgende week` end before
-  07-27, and `until tomorrow` before 07-16. A lower bound stays at the
+  07-27, and `until tomorrow` before 07-16. `through`, `thru`, `up to` and
+  Dutch `tot en met` are the same bound before a whole date, named from the
+  reference or by itself: `through next week` ends before 07-27, `tot en
+  met morgen` before 07-16, `through july 20` and `tot en met 20 juli`
+  before 07-21, `through july` before 08-01, `through friday` before
+  07-18 and `through the week 31` before 08-03. A date that the next
+  words join into a point inside it reads as that point does with no
+  cue: a clock or a part of the day after a day (`through tomorrow 3pm`,
+  `through july 20 at 5pm`, `through friday morning`, `tot en met morgen
+  om vijf`, `tot en met 20 juli 15 uur`), a clock after a day counted
+  from a date (`through 2 weeks from today 3pm`, `tot en met 2 dagen voor
+  vrijdag om 15 uur`), though not a part of the day after one (`through
+  2 weeks from today morning` keeps the bound), and `of` or `after` after an
+  article and a unit with no date of its own (`tot en met de maand van
+  oktober`). Words that do not join keep
+  the bound, as `until` keeps it: `through tomorrow at the office`,
+  `through tomorrow 5`, `through next week after lunch`, `through next
+  month monday` and `through next week morning` end before the period's
+  end and read the rest on its own. A number after an article and a unit
+  goes on naming it only as a week number or a year in four figures
+  (`tot de week 31`, `tot het jaar 2008`), so `tot de maand 10` and `tot en
+  met de maand 10` keep the bound. A bare `to` with no range start before
+  it is a goal, not a bound: `move the meeting to next week` reads `next
+  week` alone, while `from today to next week` stays one range. A lower bound stays at the
   period's start (`from next week` and `since next week` start on 07-20),
   `before next week`, `antes de la próxima semana` and `voor volgende
   week` stay strictly before 07-20, and `next week` on its own is 07-20
@@ -1027,14 +1071,50 @@ where they choose a reading:
   number can carry a half (`1 y media semanas después de hoy` reads as
   `1,5 semanas después de hoy`), and an hour length can be a half or
   end in one (`media hora`, `1 y media horas`, `1 hora y media después
-  de las 3`).
+  de las 3`). The unit may be a working day (`5 días hábiles después de
+  hoy`).
 - A counted range of whole days, weeks, months or years moved forward
   from a day runs from the day the lower count lands on to the end of
   the day the upper count lands on: `3 to 5 days from today`, `between 3
   and 5 days after christmas`, `de 3 a 5 días después de hoy` and `entre
   3 y 5 días a partir de hoy`. With today 2026-07-14, `3 to 5 days from
-  today` is 2026-07-17 to the end of 2026-07-19. Counts in hours, a
-  fraction or a lower count above the upper form no such range.
+  today` is 2026-07-17 to the end of 2026-07-19.
+- A counted move back is the mirror window, from the day the upper count
+  lands on to the end of the day the lower count lands on: `3 to 5 days
+  before today`, `3 to 5 days ago`, `de 3 a 5 días antes de hoy`, `hace
+  de 3 a 5 días` and `hace entre 3 y 5 días` are 2026-07-09 to the end
+  of 2026-07-11. A reversed pair (`5 to 3 days from today`) reads as the
+  ordered one.
+- Dutch reads counted moves the same way: `3 tot 5 dagen na vandaag`,
+  `tussen 3 en 5 dagen vanaf vandaag` and `3 tot 5 dagen gerekend vanaf
+  vandaag` are 2026-07-17 to the end of 2026-07-19, `3 tot 5 dagen voor
+  vandaag` and `tussen 3 en 5 dagen geleden` 2026-07-09 to the end of
+  2026-07-11, and `3 tot 5 uur na vandaag` and `3 tot 5 uur geleden`
+  follow the rule for hours below. The connector is `tot`, `tot en met`,
+  `t/m` or a dash. Opened by `van` or `tussen`, counts in `uur` before a
+  moved bound are the clock range (`tussen 15 en 17 uur na maandag` is
+  15:00 to 17:00 and the bound), not a move.
+- A counted move in hours, minutes or seconds follows the rule for one
+  such move: from a day it counts from that day's 00:00, from today
+  from now, from a clock from the clock, and `ago` / `hace` from now.
+  The window ends at the end of the unit the farther count lands in, as
+  a day window ends at the end of its last day: `3 to 5 hours from
+  tomorrow` is 03:00 to 06:00 of 2026-07-15, `3 to 5 hours from 5pm`
+  20:00 to 23:00, `3 to 5 hours before 5pm` 12:00 to 15:00. With the
+  reference at 2026-07-14 15:20, `3 to 5 hours from today` and `de 3 a
+  5 horas después de hoy` are 18:20 to 21:20, as `3 to 5 hours ago` is
+  10:20 to 13:20. A count in days stays a move in days even when its
+  fraction comes to hours: `1.5 to 3 days from today` is still
+  2026-07-15 12:00 to the end of 2026-07-17. A clock moves by clock units only, so `3
+  to 5 days from 5pm` forms no range. `3 to 5 hours from now` uses the
+  reference instant just as `from today` does. Before a part of a day the
+  counted phrase forms no range; the upper single move reads alone, also
+  with `between` (`between 3 and 5 hours from tomorrow morning` leaves
+  `3` free and reads `5 hours from tomorrow morning`).
+- A fractional count moves by its exact length (`Duration::exact`): a
+  fraction of a day or week is that many hours, so `1.5 to 3 days from
+  today` is 2026-07-15T12:00 to the end of 2026-07-17. A fraction of a
+  month, a year or a working day has no exact length and forms no range.
 - The end of a day reached by a move is that day's last second, with
   second grain: `end of 3 days from today`, `end of 2 weeks from
   today`, `end of the day 3 days from today` and `3 days from the end
@@ -1237,6 +1317,11 @@ language and direction:
   side of the point between them, with no day in both and none in
   neither: `analysis/query/tests/comparator_partition.rs` checks every
   pair the grammar reads.
+- In a query, Dutch `niet` negates the head after it as `no` and `not`
+  do, with whitespace between them and no hyphen: `niet meer dan 3
+  dagen geleden` is from 2026-07-11 on, as `not more than 3 days ago`
+  is, and `niet minder dan 3 dagen vanaf nu` from 2026-07-17 on.
+  `analysis/query/tests/dutch_negated_heads.rs` checks each Dutch pair.
 - Recognizers-Text starts `less than 3 days after tomorrow` (English
   case 170) and `minder dan 3 dagen na morgen` (Dutch case 148) on
   tomorrow. This grammar leaves tomorrow out, and

@@ -1,8 +1,8 @@
 //! The written amount of a length just before its unit, read on the
 //! source words and the text between them: `3`, `1.5`, `0,001`, a
 //! fraction `1/2`, a mixed number `1 1/2`, a vulgar fraction `½` or
-//! `1½`, `1 and a half`, `1 y medio`, and a half before the unit, `half
-//! a`, `a half`, `medio`, `media` or `een halve`. The word spans skip the
+//! `1½`, `1 and a half`, `1 y medio`, and a half before the unit, `half a`,
+//! `a half`, bare `half`, `medio`, `media` or `een halve`/`een half`. The word spans skip the
 //! slash and the vulgar fraction, so they are read from the text between
 //! two words. A half can also follow the unit: `a month and a half`, `un
 //! mes y medio`, `een maand en een half`.
@@ -178,7 +178,12 @@ pub(super) fn amount_before(src: &str, toks: &[Span], unit: usize) -> Option<Amo
         });
     }
     if is(p, |w| w == "half") {
-        let article = p.checked_sub(1).filter(|&a| is(a, |w| matches!(w, "a" | "een")) && is_space(gap(a, p)))?;
+        let article = p.checked_sub(1).filter(|&a| is(a, |w| matches!(w, "a" | "een")) && is_space(gap(a, p)));
+        // A bare `half` opening the phrase or after `than` amounts its unit.
+        let Some(article) = article else {
+            let opens = p.checked_sub(1).is_none_or(|b| !is_space(gap(b, p)) || is(b, |w| w == "than"));
+            return opens.then_some(Amount { start: toks[p].start, first: p, fraction: true, halves: true });
+        };
         let english = is(article, |w| w == "a");
         let is_link: fn(&str) -> bool = if english { |w| w == "and" } else { |w| w == "en" };
         let link = article.checked_sub(1).filter(|&n| is(n, is_link) && is_space(gap(n, article)));
@@ -292,18 +297,42 @@ pub(super) fn unit_before_half(src: &str, toks: &[Span], last: usize) -> Option<
 
 /// Where the amount of a unit with a half after it starts: at its digit
 /// or written amount (`1 month and a half`, `a month and a half`, `un mes
-/// y medio`), or at the unit when it has none (`month and a half`).
+/// y medio`), or at the unit when it has none (`month and a half`). A
+/// slash or vulgar count is read whole, as in [`amount_before`]: twice
+/// its total is whole only when twice the fraction is.
 pub(super) fn halved_amount(src: &str, toks: &[Span], unit: usize) -> Amount {
-    let counted = unit.checked_sub(1).filter(|&p| {
-        let gap = &src[toks[p].end as usize..toks[unit].start as usize];
-        is_space(gap) && (is_number(&src[toks[p].range()]) || with_lowercase(&src[toks[p].range()], is_number_word))
-    });
+    let word = |k: usize| &src[toks[k].range()];
+    let gap = |a: usize, b: usize| &src[toks[a].end as usize..toks[b].start as usize];
+    let priced = |k: usize| src[..toks[k].start as usize].ends_with('$');
+    let prev = unit.checked_sub(1);
+    let tail_start = prev.map_or(0, |p| toks[p].end as usize);
+    let tail = &src[tail_start..toks[unit].start as usize];
+    if let Some(at) = vulgar_before(tail) {
+        let whole = prev.filter(|&p| is_whole(word(p)) && !priced(p) && joins_words(&tail[..at]));
+        let halves = tail[at..].starts_with('½');
+        return match whole {
+            Some(p) => Amount { start: toks[p].start, first: p, fraction: true, halves },
+            None => Amount {
+                start: u32::try_from(tail_start + at).unwrap_or(toks[unit].start),
+                first: unit,
+                fraction: true,
+                halves,
+            },
+        };
+    }
+    let counted =
+        prev.filter(|&p| is_space(gap(p, unit)) && (is_number(word(p)) || with_lowercase(word(p), is_number_word)));
+    if let Some(p) = counted.filter(|&p| is_whole(word(p)))
+        && let Some(numerator) = p.checked_sub(1).filter(|&n| is_whole(word(n)) && gap(n, p) == "/")
+    {
+        let whole =
+            numerator.checked_sub(1).filter(|&w| is_whole(word(w)) && !priced(w) && is_space(gap(w, numerator)));
+        let first = whole.unwrap_or(numerator);
+        return Amount { start: toks[first].start, first, fraction: true, halves: is_halves(word(numerator), word(p)) };
+    }
     let first = counted.unwrap_or(unit);
     // The half after the unit adds to its count: `1.25 weeks and a half`.
-    let halves = counted.is_none_or(|p| {
-        let count = &src[toks[p].range()];
-        !has_decimal(count) || has_half(count)
-    });
+    let halves = counted.is_none_or(|p| !has_decimal(word(p)) || has_half(word(p)));
     Amount { start: toks[first].start, first, fraction: true, halves }
 }
 
@@ -549,6 +578,9 @@ fn a_half_or_a_written_count_before_its_unit() {
         ("2 en een half jaar", Some(("2", true))),
         ("eerste halve maand", None),
         ("eerste half jaar", None),
+        ("half week", Some(("half", true))),
+        ("than half week", Some(("half", true))),
+        ("first half week", None),
         ("two months", Some(("two", false))),
         ("twenty one days", Some(("twenty", false))),
         ("a day", Some(("a", false))),

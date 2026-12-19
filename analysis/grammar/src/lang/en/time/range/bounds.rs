@@ -1,18 +1,5 @@
 use super::*;
-
-/// Whether the match ends in a bare `the <unit>` that the next word goes
-/// on naming, so the bound declines and the longer point reads alone.
-fn bare_unit_goes_on(date: DateSpec, c: &Ctx<'_>) -> bool {
-    if !matches!(date, DateSpec::Rel { n: 0, .. } | DateSpec::Fortnight { n: 0 }) || c.end < 2 {
-        return false;
-    }
-    let Some(next) = c.after() else { return false };
-    match c.word(c.end - 2) {
-        "the" => matches!(c.word(next), "of" | "after"),
-        "de" | "het" => c.word(next) == "van" || c.lexeme(next).kind == Kind::Numeral,
-        _ => false,
-    }
-}
+use turbo_analysis_layers::Date;
 
 pub(super) enum DateCue {
     Until,
@@ -67,6 +54,70 @@ pub(in crate::lang) fn b_edge_point(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     (m.relation == Relation::None && matches!(m.portion, Portion::Start | Portion::Mid | Portion::End)).then_some(v[0])
 }
 
+/// Dutch month words that name a bare `de` or `het` unit after it: full
+/// names and unambiguous abbreviations, as the Dutch month lexicon spells
+/// them. The Dutch keep guard reads the same list.
+pub(in crate::lang) const NL_MONTHS: &[&str] = &[
+    "januari",
+    "februari",
+    "maart",
+    "april",
+    "mei",
+    "juni",
+    "juli",
+    "augustus",
+    "september",
+    "oktober",
+    "november",
+    "december",
+    "feb",
+    "febr",
+    "mrt",
+    "apr",
+    "jun",
+    "jul",
+    "aug",
+    "sep",
+    "sept",
+    "okt",
+    "nov",
+    "dec",
+];
+
+/// Whether the match ends in a bare unit of the reference that the next
+/// word goes on naming, so a bound declines and the longer point reads
+/// with the cue or alone. The article names the language: `the` takes
+/// `of`, `after` and `before`; `de` and `het` take `van`, `na`, `erna`,
+/// `daarna`, a number and a month name; `el` and `la` take `de`, `del`,
+/// `después` and a number. `el fin de semana` ends in `de semana`, so
+/// it is recognized before the article.
+pub(in crate::lang) fn bare_unit_goes_on(date: DateSpec, c: &Ctx<'_>) -> bool {
+    if !matches!(date, DateSpec::Rel { n: 0, .. } | DateSpec::Fortnight { n: 0 }) || c.end < 2 {
+        return false;
+    }
+    let Some(next) = c.after().filter(|&next| c.joins_previous(next)) else { return false };
+    let exact = match date.grain() {
+        Some(TimeGrain::Year) => c.word(next).parse::<i64>().is_ok_and(|year| (1000..3000).contains(&year)),
+        Some(TimeGrain::Week) => c.word(next).len() <= 2,
+        _ => true,
+    };
+    let numbered =
+        c.word(c.end - 1) != "quincena" && exact && super::through::numbers_the_unit(c, date, next, super::NUMBERED);
+    // The Spanish lexer folds accents, so `después` reads as `despues`.
+    let spanish_after = || numbered || matches!(c.word(next), "de" | "del" | "despues");
+    if c.word(c.end - 2) == "de" && c.end >= 4 && c.word(c.end - 3) == "fin" && c.word(c.end - 4) == "el" {
+        return spanish_after();
+    }
+    match c.word(c.end - 2) {
+        "the" => matches!(c.word(next), "of" | "after" | "before"),
+        "de" | "het" => {
+            numbered || matches!(c.word(next), "van" | "na" | "erna" | "daarna") || NL_MONTHS.contains(&c.word(next))
+        }
+        "el" | "la" => spanish_after(),
+        _ => false,
+    }
+}
+
 // Date ranges.
 
 /// A day of an open month, `the 21st`, which is a time only after `on`.
@@ -80,8 +131,18 @@ pub(in crate::lang) fn open_day(d: DateSpec) -> bool {
 /// fraction (`1.5 days after today` names 12:00 tomorrow, not a day).
 /// There the range declines and each phrase reads on its own, as with
 /// `36 hours after today`: `between Monday and 1.5 days after today`.
-pub(super) fn date_bound(c: &Ctx<'_>, v: &Value) -> Option<(Point, Edge)> {
+pub(in crate::lang) fn date_bound(c: &Ctx<'_>, v: &Value) -> Option<(Point, Edge)> {
     let TimeValue::Point { point, modifier, clip: false } = tval(c, v)? else { return None };
+    if open_day(point.date) {
+        return None;
+    }
+    bound_edge(&point, &modifier).map(|edge| (point, edge))
+}
+
+/// The edge a bound point takes once its date is known to name a day.
+/// A bare day takes its month from the other bound first, so this runs
+/// after that fill.
+fn bound_edge(point: &Point, modifier: &Modifier) -> Option<Edge> {
     let moved_day = point.time == TimeOfDay::None
         && point.date.is_day()
         && point.shift.is_whole()
@@ -93,17 +154,66 @@ pub(super) fn date_bound(c: &Ctx<'_>, v: &Value) -> Option<(Point, Edge)> {
         (DateSpec::None, TimeOfDay::Now) | (_, TimeOfDay::None) => {}
         _ => return None,
     }
-    if matches!(point.date, DateSpec::Undefined { .. }) || open_day(point.date) {
+    if matches!(point.date, DateSpec::Undefined { .. }) {
         return None;
     }
-    let edge = match modifier.portion {
-        Portion::Whole => Edge::Start,
-        Portion::Start => Edge::ExplicitStart,
-        Portion::Mid => Edge::Mid,
-        Portion::End => Edge::End,
-        _ => return None,
+    match modifier.portion {
+        Portion::Whole => Some(Edge::Start),
+        Portion::Start => Some(Edge::ExplicitStart),
+        Portion::Mid => Some(Edge::Mid),
+        Portion::End => Some(Edge::End),
+        _ => None,
+    }
+}
+
+/// Whether the month and day name a real date in the year `year`
+/// pins them to. A year the text leaves open is tested in a leap year,
+/// as an impossible date is; a relative year keeps its own leap years
+/// unknown, so February 29 never takes one.
+fn bound_day_fits(year: YearRef, month: u8, day: u8) -> bool {
+    if (month, day) == (2, 29) {
+        return match year {
+            YearRef::Abs(y) => Date::new(i32::from(y), 2, 29).is_some(),
+            // Both occurrences have to exist: 1900 was no leap year.
+            YearRef::Short(y) => y % 4 == 0 && y != 0,
+            YearRef::Any => true,
+            YearRef::Rel(_) => false,
+        };
+    }
+    let year = match year {
+        YearRef::Abs(y) => i32::from(y),
+        YearRef::Short(y) => 2000 + i32::from(y),
+        YearRef::Any | YearRef::Rel(_) => 2000,
     };
-    Some((point, edge))
+    Date::new(year, month, day).is_some()
+}
+
+/// A bare day bound with its month filled from a full date on the other
+/// side: `del 5 al 15/06` starts on June 5. A day the other month has
+/// not falls in the month beside it (`del 15/06 al 31` ends on July 31),
+/// which always keeps the range forward. A day that fits neither month,
+/// or that runs the range backward, binds nothing, as before.
+fn filled_day(other: DateSpec, day: u8, first: bool) -> Option<DateSpec> {
+    let DateSpec::Cal { year, month: m @ 1..=12, day: dd @ 1..=31, .. } = other else { return None };
+    if bound_day_fits(year, m, day) {
+        let forward = if first { day <= dd } else { day >= dd };
+        return forward.then_some(DateSpec::Cal { year, month: m, day, weekday: 0 });
+    }
+    let month = if first { m - 1 } else { m + 1 };
+    bound_day_fits(year, month, day).then_some(DateSpec::Cal { year, month, day, weekday: 0 })
+}
+
+/// A bare day bound filled from the full date on the other side, with
+/// the edge it takes. Only a bare day fills; any other bound `date_bound`
+/// refuses still binds nothing.
+pub(in crate::lang) fn filled_day_bound(c: &Ctx<'_>, v: &Value, other: DateSpec, first: bool) -> Option<(Point, Edge)> {
+    let TimeValue::Point { mut point, modifier, clip: false } = tval(c, v)? else { return None };
+    if !open_day(point.date) {
+        return None;
+    }
+    let DateSpec::Cal { day, .. } = point.date else { return None };
+    point.date = filled_day(other, day, first)?;
+    bound_edge(&point, &modifier).map(|edge| (point, edge))
 }
 
 /// The start's year, when the text gives it only with the end: `May to
@@ -124,6 +234,22 @@ pub(super) fn with_end_year(start: DateSpec, end: DateSpec) -> DateSpec {
         _ => return start,
     };
     DateSpec::Cal { year, month, day, weekday }
+}
+
+/// The end's year, when the text gives it only with the start: `from
+/// June 15 2026 to July 3` ends in 2026. A backward end keeps its own
+/// roll (`from June 15 2026 to January 3` ends in 2027), as does
+/// February 29 without a leap year to name.
+pub(super) fn with_start_year(end: DateSpec, start: DateSpec) -> DateSpec {
+    let DateSpec::Cal { month: em @ 1..=12, day: ed @ 1..=31, .. } = end else { return end };
+    if !matches!(end, DateSpec::Cal { year: YearRef::Any, .. }) {
+        return end;
+    }
+    let DateSpec::Cal { year, month: sm @ 1..=12, day: sd @ 1..=31, .. } = start else { return end };
+    if matches!(year, YearRef::Any) || (em, ed) < (sm, sd) || !bound_day_fits(year, em, ed) {
+        return end;
+    }
+    DateSpec::Cal { year, month: em, day: ed, weekday: 0 }
 }
 
 /// A weekday that ends a range falls in the start's week: `from next
@@ -172,15 +298,19 @@ pub(super) fn between(c: &Ctx<'_>, a: &Value, b: &Value) -> Option<Value> {
         let range = Range::Between { start: s, start_edge: Edge::Start, end: e, end_edge: Edge::Start };
         return emit(c, TimeValue::range(range));
     }
-    let (mut sp, se) = date_bound(c, a)?;
-    let (mut ep, ee) = date_bound(c, b)?;
+    let (mut sp, se) = date_bound(c, a).or_else(|| filled_day_bound(c, a, date_of(c, b)?, true))?;
+    let (mut ep, ee) = date_bound(c, b).or_else(|| filled_day_bound(c, b, date_of(c, a)?, false))?;
     sp.date = with_end_year(sp.date, ep.date);
+    ep.date = with_start_year(ep.date, sp.date);
     ep.date = in_start_week(sp.date, ep.date);
     let range = Range::Between { start: sp, start_edge: se, end: ep, end_edge: ee };
     emit(c, TimeValue::range(range))
 }
 
 pub(in crate::lang) fn b_range(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if date_of(c, v.last()?).is_some_and(|end| bare_unit_goes_on(end, c)) {
+        return None;
+    }
     between(c, &v[0], v.last()?)
 }
 
@@ -281,33 +411,69 @@ pub(in crate::lang) fn b_month_days(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     emit(c, TimeValue::range(range))
 }
 
-/// `3 to 5 days from today`, `de 3 a 5 días después de hoy`: the days
-/// from the day the lower count moves to to the day the upper count moves
-/// to, each count in the one unit, from a plain day. Whole counts only,
-/// never a length with a clock part: a count in hours, a fraction or a
-/// reversed pair names no range here. Yearless named dates take their own
-/// upcoming occurrence, as the single move reads them.
+/// `3 to 5 days from today`, `3 to 5 days before today`, `de 3 a 5 días
+/// después de hoy`: the window from where the nearer count moves the point
+/// to the end of where the farther one does, or the mirror window for a
+/// move back (`before`, `antes de`). Each count is in the one unit. A
+/// reversed pair (`5 to 3 days`) reads as the ordered one. A fraction
+/// moves by its exact length ([`Duration::exact`]: `1.5 days` is 36
+/// hours), and one with no fixed length (`1.5 months`) names no range. A
+/// day moves by any unit, a move in clock units from it starting at its
+/// 00:00, or from now when the day is today (`3 to 5 hours from today`);
+/// a clock moves by clock units only. Yearless named dates take their
+/// own upcoming occurrence, as the single move reads them.
 pub(in crate::lang) fn counted_move(
     c: &Ctx<'_>,
     lower: &Value,
     upper: &Value,
     unit: &Value,
     point: &Value,
+    back: bool,
 ) -> Option<Value> {
-    let ((low, low_flags), (high, high_flags)) = (term(lower), term(upper));
-    let whole = |n: i64| n % i64::from(MILLI) == 0;
-    if low_flags != 0 || high_flags != 0 || !whole(low) || !whole(high) || low > high {
-        return None;
-    }
-    let (lower, upper) = (length(low, unit)?, length(high, unit)?);
-    if upper.parts().iter().any(|(u, _)| u.is_clock()) {
-        return None;
-    }
     let point = plain(c, point)?;
-    if point.time != TimeOfDay::None || !point.date.is_day() || !point.shift.is_zero() {
+    let day = point.time == TimeOfDay::None && point.date.is_day();
+    if !point.shift.is_zero() || !(day || matches!(point.time, TimeOfDay::Clock(_) | TimeOfDay::Now)) {
         return None;
     }
-    let (start, end) = (Point { shift: lower, ..point }, Point { shift: upper, ..point });
+    // Clock units from a day followed by a part of it (`3 to 5 hours from
+    // tomorrow morning`) do not start at its 00:00, as one such move does
+    // not (`3 hours after tomorrow morning`).
+    if day && unit_of(unit)?.0.is_clock() && super::modifiers::part_of_day_follows(c) {
+        return None;
+    }
+    counted(c, lower, upper, unit, point, back)
+}
+
+/// `3 to 5 days ago`, `hace de 3 a 5 días`: a counted move back from
+/// today, or from now in clock units, as `5 days ago` and `5 hours ago`
+/// move.
+pub(in crate::lang) fn counted_ago(c: &Ctx<'_>, lower: &Value, upper: &Value, unit: &Value) -> Option<Value> {
+    let clock = unit_of(unit)?.0.is_clock();
+    let point = if clock {
+        Point { time: TimeOfDay::Now, ..Point::default() }
+    } else {
+        Point::date(DateSpec::Rel { grain: TimeGrain::Day, n: 0 })
+    };
+    counted(c, lower, upper, unit, point, true)
+}
+
+fn counted(c: &Ctx<'_>, lower: &Value, upper: &Value, unit: &Value, point: Point, back: bool) -> Option<Value> {
+    let ((a, a_flags), (b, b_flags)) = (term(lower), term(upper));
+    if a_flags != 0 || b_flags != 0 {
+        return None;
+    }
+    let clock_unit = unit_of(unit)?.0.is_clock();
+    if point.time != TimeOfDay::None && !clock_unit {
+        return None;
+    }
+    let (near, far) = (length(a.min(b), unit)?.exact()?, length(a.max(b), unit)?.exact()?);
+    let (start, end) = if back { (far.negated(), near.negated()) } else { (near, far) };
+    // A count in clock units moves as one such move does (`moved_point`),
+    // from now when the day is today. A count in days stays a move in
+    // days even when its fraction comes to hours (`1.5 to 3 days`).
+    let at =
+        |shift: Duration| if clock_unit { super::moved_point(point, &shift) } else { Some(Point { shift, ..point }) };
+    let (start, end) = (at(start)?, at(end)?);
     emit(c, TimeValue::range(Range::Between { start, start_edge: Edge::Start, end, end_edge: Edge::Start }))
 }
 
