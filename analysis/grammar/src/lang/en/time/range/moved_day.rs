@@ -366,9 +366,13 @@ pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Opti
         let window = Range::Between { start: point, start_edge: Edge::Start, end: moved, end_edge: Edge::Start };
         return emit(c, TimeValue::Range { range: window, modifier: Modifier::relation(Relation::Before) });
     }
-    // A clock or exact fractional-day length after a named day counts from
-    // its midnight. Other mixed calendar-and-clock lengths stay out of day windows.
-    let day_fraction = raw.parts().iter().any(|&(u, n)| matches!(u, Unit::Day | Unit::Week) && n % MILLI != 0);
+    // A clock or exact fractional-day length after a named day counts from its
+    // midnight. Other mixed calendar-and-clock lengths stay out of day windows.
+    // From today a clock part counts from now while a calendar part counts
+    // from the day, so a mixed length from today has no one window.
+    let today = matches!(point.date, DateSpec::Rel { grain: TimeGrain::Day, n: 0 });
+    let day_fraction =
+        !today && raw.parts().iter().any(|&(u, n)| matches!(u, Unit::Day | Unit::Week) && n % MILLI != 0);
     let clock_window = (clock_only || day_fraction) && d.parts().iter().any(|(u, _)| u.is_clock());
     if after && clock_window && d.millis() > 0 && d.millis() % i64::from(MILLI) == 0 {
         let shown = match d.finest() {
