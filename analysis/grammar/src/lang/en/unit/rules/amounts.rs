@@ -80,7 +80,7 @@ pub(super) fn b_major_half(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     if temporal_after || count_after || clock_after_half(ctx) {
         return None;
     }
-    money_and_half(v, ctx, "and", ENGLISH_UNITS.lexicon())
+    money_and_half(v, ctx, "and", ENGLISH_UNITS.lexicon(), ENGLISH_UNITS.style())
 }
 
 /// Whether `past` and an hour follow the half in one paragraph, so the

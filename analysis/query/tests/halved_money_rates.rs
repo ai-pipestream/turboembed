@@ -178,11 +178,9 @@ fn a_rate_after_a_halved_money_amount_matches_its_twin_in_every_profile() {
 }
 
 /// A half after a rate, a half after an amount that is no whole count
-/// (a fraction or a scale), a half past a paragraph break and a half
-/// before another unit or a percent word are unchanged: refused, or the
-/// half and the rate words left apart from the money. A half after a
-/// written hundred joins the money as it does with no rate after it, and
-/// the rate words stay apart.
+/// (a fraction, a scale or a hundred), a half past a paragraph break and
+/// a half before another unit or a percent word are unchanged: refused,
+/// or the half and the rate words left apart from the money.
 #[test]
 fn neighbouring_forms_are_unchanged() {
     let mut failures = Vec::new();
@@ -190,7 +188,7 @@ fn neighbouring_forms_are_unchanged() {
         ("en", "5 dollars per hour and a half", 0, "5 dollars per hour half"),
         ("en", "3.5 dollars and a half per hour", 0, "3.5 dollars half per hour"),
         ("en", "5 million dollars and a half per hour", 0, "5 million dollars half per hour"),
-        ("en", "three hundred dollars and a half per hour", 1, "per hour"),
+        ("en", "three hundred dollars and a half per hour", 0, "three hundred dollars half per hour"),
         ("en", "5 dollars\n\nand a half per hour", 1, "half per hour"),
         ("en", "5 dollars and\n\na half per hour", 1, "half per hour"),
         ("en", "5 dollars and a\n\nhalf per hour", 1, "half per hour"),
@@ -205,7 +203,7 @@ fn neighbouring_forms_are_unchanged() {
         ("nl", "3 euro per uur en een half", 0, "3 euro per uur half"),
         ("nl", "3,5 euro en een half per uur", 0, "3,5 euro half per uur"),
         ("nl", "3 miljoen euro en een half per uur", 0, "3 miljoen euro half per uur"),
-        ("nl", "honderd euro en een half per uur", 1, "per uur"),
+        ("nl", "honderd euro en een half per uur", 0, "honderd euro half per uur"),
         ("nl", "3 euro\n\nen een half per uur", 1, "half per uur"),
         ("nl", "3 euro en een half liter per uur", 2, "per uur"),
     ] {

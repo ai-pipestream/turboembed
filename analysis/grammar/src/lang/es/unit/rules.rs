@@ -114,7 +114,7 @@ fn half(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     if heads_noun {
         return None;
     }
-    unit_pack::money_and_half(v, ctx, "y", SPANISH_UNITS.lexicon())
+    unit_pack::money_and_half(v, ctx, "y", SPANISH_UNITS.lexicon(), SPANISH_UNITS.style())
 }
 fn fixed_currency(code: &str) -> Option<Value> {
     Some(Value::Unit(code_unit(code)?))

@@ -165,7 +165,7 @@ pub(super) const RULES: &[Rule] = &[
         "nl_unit_money_half",
         QTY,
         &[node_if(QTY, unit_pack::whole_money), word("en"), opt_word("een"), word("half")],
-        |v, ctx| unit_pack::money_and_half(v, ctx, "en", DUTCH_UNITS.lexicon()),
+        |v, ctx| unit_pack::money_and_half(v, ctx, "en", DUTCH_UNITS.lexicon(), DUTCH_UNITS.style()),
     ),
     r("nl_unit_money_rate", QTY, &[node(QTY), word("per"), node(TIME)], money_rate::<Words>),
     r("nl_unit_money_rate_slash", QTY, &[node(QTY), word("/"), node(TIME)], money_rate::<Words>),
