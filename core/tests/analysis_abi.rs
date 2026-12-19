@@ -1,6 +1,9 @@
 //! Integration tests for the in-process analysis C ABI (`turbo_analyzer`
 //! and `turbo_analysis_result`) and `turbo_last_error_message`.
 
+mod c_link;
+
+use c_link::link_turbo;
 use std::ffi::CStr;
 use turbo_scratch::Scratch;
 
@@ -481,15 +484,12 @@ fn c_caller_compiled_with_frozen_legacy_descriptor_links_and_runs_rule_tasks() {
     std::fs::create_dir_all(&scratch).unwrap();
     let (src, bin) = (scratch.join("legacy_caller.c"), scratch.join("legacy_caller"));
     std::fs::write(&src, FROZEN_LEGACY_C_CALLER).unwrap();
-    let cc = Command::new("cc")
-        .args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-o"])
-        .args([&bin, &src])
-        .arg("-L")
-        .arg(&lib_dir)
-        .arg(format!("-Wl,-rpath,{}", lib_dir.display()))
-        .arg("-lturbo")
-        .output()
-        .unwrap();
+    let cc = link_turbo(
+        Command::new("cc").args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-o"]).args([&bin, &src]),
+        &lib_dir,
+    )
+    .output()
+    .unwrap();
     assert!(cc.status.success(), "cc failed:\n{}", String::from_utf8_lossy(&cc.stderr));
     let run = Command::new(&bin).output().unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stdout));
