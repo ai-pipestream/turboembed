@@ -1109,7 +1109,18 @@ where they choose a reading:
   maanden vanaf vandaag`. A count with a zero fraction is whole
   (`1.0 to 3 months from today` is a window), and a fraction of a day or
   a week with an exact length keeps its window (`1.5 to 3 weeks from
-  today` is 2026-07-24 12:00 to the end of 2026-08-04).
+  today` is 2026-07-24 12:00 to the end of 2026-08-04). Each count must
+  fit in thousandths of its unit before the grammar converts it to
+  seconds. A third of an hour has 1200 seconds, but `1/3 to 3 hours ago`
+  still has no reading. The same refusal covers a weekend anchor
+  (`1.5 to 3 months after the weekend`) and a length with more than
+  one part (`1.5 to 3 months and 2 days from today`).
+  A slash can also join two fields of a date. A complete date range
+  keeps its reading when only one field can be the month, as in
+  `7/14 to 3 months from today` and `15/06 a 3 meses después de hoy`.
+  With two possible months, the counted move takes the fraction
+  (`1/2 to 3 months from today`). A full date with its year, such as
+  `1/2/2026`, stays a date.
   A separate range keeps both bounds. In `1.5 to 3 months from today
   until next year` and `1,5 tot 3 maanden vanaf nu tot en met vrijdag`,
   only the counted length stays free text. The range starts on the

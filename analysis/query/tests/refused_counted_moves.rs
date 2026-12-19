@@ -353,6 +353,7 @@ fn query_analysis_profile_matches_counted_move_refusal() {
 fn inexact_counts_preserve_day_and_present_ranges() {
     let mut failures = Vec::new();
     for (language, prefix, residual, tails) in [
+        ("en", "1.5 to 3 months and 2 days", "1.5 3 months 2 days", &["from today until next year"][..]),
         ("en", "½ to 3 months", "3 months", &["from today until next year"][..]),
         ("en", "1/2 to 3 months", "1 2 3 months", &["from today until next year"][..]),
         ("en", "two and a half to four months", "two half four months", &["from today until next year"][..]),
@@ -512,6 +513,35 @@ fn inexact_written_counts_and_split_seconds_keep_neither_bound() {
             "1/2 tot 3 maanden geleden",
             "1,5 tot 3 seconden geleden",
             "0,001 tot 3 uur vanaf vandaag",
+            "1.5 to 3 months after the weekend",
+            "1.5 to 3 months after the long weekend",
+            "de 1,5 a 3 meses después del fin de semana",
+            "1,5 tot 3 maanden na het weekend",
+            "1.5 to 3 months and 2 days from today",
+            "1.5 to 3 months and two days ago",
+            "1.5 to 3 months and 2 days and 2 hours from today",
+            "de 1,5 a 3 meses y 2 días después de hoy",
+            "1,5 tot 3 maanden en 2 dagen vanaf vandaag",
+            "1,5 tot 3 maanden en 2 dagen geleden",
+            "1/3 to 3 hours ago",
+            "5/6 to 3 hours from now",
+            "⅓ to 3 days from today",
+            "1/7 to 3 weeks from today",
+            "0.0625 to 3 days from today",
+            "1 to 5/3 hours ago",
+            "1 to 1⅓ days from today",
+            "1 to 3.0625 days from today",
+            "de 1/3 a 3 horas después de hoy",
+            "de 1 a 5/3 horas después de hoy",
+            "de ⅓ a 3 días después de hoy",
+            "de 0,0625 a 3 días después de hoy",
+            "1/3 tot 3 uur geleden",
+            "1 tot 5/3 uur geleden",
+            "⅓ tot 3 dagen vanaf vandaag",
+            "1 tot 3,0625 dagen vanaf vandaag",
+            "3/4 to 3 months from today",
+            "1/2 a 3 meses después de hoy",
+            "15.06 a 3 meses después de hoy",
         ] {
             let (got, free) = rows(&a, query);
             let plan = p.analyze(query).unwrap();
@@ -530,6 +560,8 @@ fn inexact_written_counts_and_split_seconds_keep_neither_bound() {
 fn exact_written_counts_still_move_the_day() {
     let en = analyzer("en");
     for (query, start, end) in [
+        ("1/4 to 3 hours from today", "2026-07-14T00:15", "2026-07-14T04:00"),
+        ("1/8 to 3 hours from today", "2026-07-14T00:07:30", "2026-07-14T04:00"),
         ("1/2/2026 to 3 months from today", "2026-01-02T00:00", "2026-10-15T00:00"),
         ("½ to 3 days from today", "2026-07-14T12:00", "2026-07-18T00:00"),
         ("1/2 to 3 days from today", "2026-07-14T12:00", "2026-07-18T00:00"),
@@ -541,5 +573,19 @@ fn exact_written_counts_still_move_the_day() {
     ] {
         let want = vec![(query.to_owned(), QueryComparisonOp::Range, Some(local(start)), Some(local(end)))];
         assert_eq!(rows(&en, query), (want, String::new()), "{query}");
+    }
+}
+
+#[test]
+fn a_complete_range_can_start_on_a_day_with_only_one_month_reading() {
+    for (language, query, first) in [
+        ("en", "7/14 to 3 months from today", "2026-07-14T00:00"),
+        ("en", "2/15 to 3 months from today", "2026-02-15T00:00"),
+        ("es", "15/06 a 3 meses después de hoy", "2026-06-15T00:00"),
+        ("es", "de 15/06 a 3 meses después de hoy", "2026-06-15T00:00"),
+    ] {
+        let bounds = (Some(local(first)), Some(local("2026-10-15T00:00")));
+        let expected = vec![(query.to_owned(), QueryComparisonOp::Range, bounds.0, bounds.1)];
+        assert_eq!(rows(&analyzer(language), query), (expected, String::new()), "{query}");
     }
 }

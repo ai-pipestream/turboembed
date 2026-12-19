@@ -15,7 +15,9 @@ use turbo_analysis::{Document, Span};
 use turbo_analysis_layers::{TimeKind, Times, Tokens};
 use turbo_grammar::engine::paragraph_break_in;
 
-use super::refused_shifts::{is_ago, is_part_word, is_plain_day, is_relation, is_relation_link, joins_phrase};
+use super::refused_shifts::{
+    is_ago, is_part_word, is_plain_day, is_plain_weekend, is_relation, is_relation_link, joins_phrase, weekend_anchor,
+};
 use super::written_amounts::{Amount, amount_ending_at, is_number_word, is_whole, joins_words};
 use crate::lang_model::with_lowercase;
 use crate::model::{FilterKind, QueryFilter};
@@ -183,15 +185,40 @@ fn move_end(src: &str, toks: &[Span], first: usize, unit: usize) -> Option<usize
     (at + 1 < toks.len()).then_some(at + 1)
 }
 
+/// A unit can have a qualifier on either side, as in `business days`
+/// and `días hábiles`.
+fn unit_end(src: &str, toks: &[Span], from: usize) -> Option<usize> {
+    (from..toks.len())
+        .take(MAX_LENGTH_WORDS)
+        .take_while(|&k| with_lowercase(&src[toks[k].range()], is_part_word))
+        .last()
+}
+
+/// Continue through any joined lengths of the upper move, as in
+/// `1.5 to 3 months and 2 days from today`. A conjunction followed by
+/// anything other than an amount and its unit starts another phrase.
+fn joined_unit(src: &str, toks: &[Span], unit: usize) -> Option<usize> {
+    let link = toks.get(unit + 1)?;
+    if !with_lowercase(&src[link.range()], |w| matches!(w, "and" | "y" | "en")) {
+        return None;
+    }
+    let first = unit + 2;
+    let next = (first..toks.len()).take(MAX_LENGTH_WORDS + 1).find(|&k| {
+        with_lowercase(&src[toks[k].range()], is_part_word)
+            && count_at(src, toks, k, toks[k].start as usize).is_some_and(|a| a.first == first)
+    })?;
+    unit_end(src, toks, next)
+}
+
 /// Start byte, final unit word and anchor of an inexact counted move.
 /// The amounts have their own rules for joining words and fractions.
 fn refused_move(src: &str, toks: &[Span], from: usize) -> Option<(u32, usize, usize)> {
-    let unit = (from..toks.len())
-        .take(MAX_LENGTH_WORDS)
-        .take_while(|&k| with_lowercase(&src[toks[k].range()], is_part_word))
-        .last()?;
+    let mut unit = unit_end(src, toks, from)?;
     let seconds = if from == unit { with_lowercase(&src[toks[unit].range()], unit_seconds) } else { None };
     let (first, start) = pair_before(src, toks, from, seconds)?;
+    while let Some(next) = joined_unit(src, toks, unit) {
+        unit = next;
+    }
     let last = move_end(src, toks, first, unit)?;
     if paragraph_break_in(&src[start as usize..toks[last].end as usize])
         || !(from..last).all(|k| joins_phrase(&src[toks[k].end as usize..toks[k + 1].start as usize]))
@@ -318,6 +345,25 @@ pub(crate) fn find_counted_ranges(text: &str, tokens: &Tokens, window: Span, fin
     out
 }
 
+/// A slash can mark a day as well as a fraction. Keep a range the
+/// grammar resolved across both dates if exactly one field can be the
+/// month (`7/14`, `15/06`). In a counted pair, `1/2` stays a fraction.
+fn calendar_range(src: &str, phrase: Span, f: &QueryFilter) -> bool {
+    let FilterKind::Temporal(t) = &f.kind else { return false };
+    if !f.span.contains(phrase)
+        || t.kind != TimeKind::DateRange
+        || t.start_epoch_seconds.is_none()
+        || t.end_epoch_seconds.is_none()
+    {
+        return false;
+    }
+    let Some(first) = src[phrase.range()].split_whitespace().find(|w| !with_lowercase(w, is_opener)) else {
+        return false;
+    };
+    let Some((a, b)) = first.split_once('/') else { return false };
+    matches!((a.parse::<u8>(), b.parse::<u8>()), (Ok(1..=12), Ok(13..=31)) | (Ok(13..=31), Ok(1..=12)))
+}
+
 /// Drops every filter that touches a counted move by a length the grammar
 /// refuses, so the phrase stays free text.
 pub(super) fn drop_refused_counted_moves(doc: &Document, filters: &mut Vec<QueryFilter>) {
@@ -335,9 +381,17 @@ pub(super) fn drop_refused_counted_moves(doc: &Document, filters: &mut Vec<Query
         }
         let anchor = toks[last];
         let clock = with_lowercase(&src[toks[unit].range()], unit_seconds).is_some_and(|s| s < 86_400);
+        let mut end = anchor.end;
         let anchored = with_lowercase(&src[anchor.range()], |w| matches!(w, "now" | "ahora" | "nu"))
             || filters.iter().any(|f| {
                 let FilterKind::Temporal(t) = &f.kind else { return false };
+                if is_plain_weekend(t)
+                    && weekend_anchor(src, &toks, f.span.start) <= anchor.start
+                    && anchor.end <= f.span.end
+                {
+                    end = f.span.end;
+                    return true;
+                }
                 (is_plain_day(t)
                     || t.value_text == "PRESENT_REF"
                     || clock
@@ -352,7 +406,7 @@ pub(super) fn drop_refused_counted_moves(doc: &Document, filters: &mut Vec<Query
             return None;
         }
         let relation = toks[unit + 1].start;
-        Some(if opens_range(src, &toks, filters, relation, last) { toks[unit].end } else { toks[last].end })
+        Some(if opens_range(src, &toks, filters, relation, last) { toks[unit].end } else { end })
     };
     let refused: Vec<Span> = (0..toks.len())
         .filter_map(|from| {
@@ -360,5 +414,5 @@ pub(super) fn drop_refused_counted_moves(doc: &Document, filters: &mut Vec<Query
             refused_end(unit, last).map(|end| Span::new(start, end))
         })
         .collect();
-    filters.retain(|f| !refused.iter().any(|p| p.start < f.span.end && f.span.start < p.end));
+    filters.retain(|f| !refused.iter().any(|p| p.overlaps(f.span) && !calendar_range(src, *p, f)));
 }

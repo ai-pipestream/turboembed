@@ -281,7 +281,10 @@ pub(crate) fn inexact_fraction(text: &str, seconds: Option<i128>) -> bool {
             _ => Rat::new(1, 2),
         })
     };
-    fraction.and_then(|r| r.mul_int(seconds.unwrap_or(1))).is_none_or(|r| !r.is_whole())
+    // b_amount_num must first express the count in thousandths
+    // of its unit. Even though a third of an hour has 1200 seconds,
+    // the grammar cannot build its amount. Rat is already reduced.
+    fraction.is_none_or(|r| 1000 % r.den != 0 || r.mul_int(seconds.unwrap_or(1)).is_none_or(|s| !s.is_whole()))
 }
 
 fn has_following_unit(atoms: &[Atom], from: usize) -> bool {
