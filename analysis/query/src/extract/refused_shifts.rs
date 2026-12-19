@@ -464,13 +464,26 @@ pub(super) fn drop_refused_shifts(doc: &Document, filters: &mut Vec<QueryFilter>
             // Only a fraction of a second moves a clock by no whole second.
             // A day length reads apart from a clock with no date (`1.5 days
             // after 5pm`), and so does a compared length, which bounds the
-            // length and leaves the clock its own bound (`less than 1.5
-            // seconds after 5pm`, `fewer than one and a half hours before 5pm`).
+            // length and leaves the clock its own bound: `less than 1.5
+            // seconds before 5pm`, `al menos 1,5 segundos antes de las 5`,
+            // `fewer than one and a half hours before 5pm`.
             let unit = |t: &Span, f: fn(&str) -> bool| {
                 t.start >= first && t.end <= anchor && with_lowercase(&src[t.range()], f)
             };
+            // A limit word reads the length as an upper bound too (`until
+            // 1.5 secs before 5pm`, `hasta 1,5 segundos antes de las 5`).
+            let compared_alone = || {
+                let length = toks.partition_point(|t| t.start < first);
+                let limit = length.checked_sub(1).is_some_and(|k| {
+                    with_lowercase(&src[toks[k].range()], |w| matches!(w, "until" | "till" | "by" | "hasta"))
+                });
+                limit
+                    || cue_before(src, &toks, length).is_some()
+                    || filters.iter().any(|g| g.span.start < first && first < g.span.end)
+            };
             if clock
                 && (compared
+                    || compared_alone()
                     || toks.iter().any(|t| unit(t, is_day_unit))
                     || !toks.iter().any(|t| unit(t, is_second_unit)))
             {

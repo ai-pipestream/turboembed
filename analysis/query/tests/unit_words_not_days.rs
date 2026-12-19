@@ -6,7 +6,7 @@
 
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
-use QueryComparisonOp::{Eq, Gt, Lt, Range};
+use QueryComparisonOp::{Eq, Gt, Gte, Lt, Range};
 
 fn local(s: &str) -> i64 {
     DateTime::parse(s).unwrap().local_seconds()
@@ -241,6 +241,11 @@ fn a_fractional_second_before_a_clock_is_free_text() {
                 vec![("minder dan 1,5 seconde", Lt, None, None), ("na 17:00", Gt, tod("17:00:00"), None)],
                 "",
             ),
+            want(
+                "minder dan 1,5 seconde voor 17:00",
+                vec![("minder dan 1,5 seconde", Lt, None, None), ("voor 17:00", Lt, None, tod("17:00:00"))],
+                "",
+            ),
         ],
     );
     check(
@@ -261,6 +266,36 @@ fn a_fractional_second_before_a_clock_is_free_text() {
             want(
                 "less than 1.5 seconds after 5pm",
                 vec![("less than 1.5 seconds", Lt, None, None), ("after 5pm", Gt, tod("17:00:00"), None)],
+                "",
+            ),
+            want(
+                "less than 1.5 seconds before 5pm",
+                vec![("less than 1.5 seconds", Lt, None, None), ("before 5pm", Lt, None, tod("17:00:00"))],
+                "",
+            ),
+            want(
+                "at least 1.5 secs after 5pm",
+                vec![("at least 1.5 secs", Gte, None, None), ("after 5pm", Gt, tod("17:00:00"), None)],
+                "",
+            ),
+            want(
+                "until 1.5 secs before 5pm",
+                vec![("until 1.5 secs", Lt, None, None), ("before 5pm", Lt, None, tod("17:00:00"))],
+                "",
+            ),
+            want(
+                "menos de 1,5 segundos antes de las 5",
+                vec![("menos de 1,5 segundos", Lt, None, None), ("antes de las 5", Lt, None, tod("05:00:00"))],
+                "",
+            ),
+            want(
+                "al menos 1,5 segundos antes de las 5",
+                vec![("al menos 1,5 segundos", Gte, None, None), ("antes de las 5", Lt, None, tod("05:00:00"))],
+                "",
+            ),
+            want(
+                "hasta 1,5 segundos antes de las 5",
+                vec![("hasta 1,5 segundos", Lt, None, None), ("antes de las 5", Lt, None, tod("05:00:00"))],
                 "",
             ),
         ],
