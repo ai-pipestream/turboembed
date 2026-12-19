@@ -20,8 +20,8 @@ mod refused_shifts;
 mod temporals;
 mod written_amounts;
 
-pub(crate) use refused_shifts::{is_clock_unit, is_unit};
-pub(crate) use written_amounts::{follows_priced_amount, include_fraction, is_currency_adjacent};
+pub(crate) use refused_shifts::is_unit;
+pub(crate) use written_amounts::{follows_bare_priced_fraction, include_fraction, is_currency_adjacent};
 
 #[cfg(test)]
 use temporals::filter_bounds;

@@ -1,31 +1,23 @@
-//! The written amount of a length just before its unit, read on the
-//! source words and the text between them: `3`, `1.5`, `0,001`, a
-//! fraction `1/2`, a mixed number `1 1/2`, a vulgar fraction `½` or
-//! `1½`, `1 and a half`, `1 y medio`, and a half before the unit, `half a`,
-//! `a half`, bare `half`, `medio`, `media` or `een halve`/`een half`. The word spans skip the
-//! slash and the vulgar fraction, so they are read from the text between
-//! two words. A half can also follow the unit: `a month and a half`, `un
-//! mes y medio`, `een maand en een half`.
+//! The written amount before a length's unit: digits, slash or vulgar
+//! fractions, written counts, and halves before or after the unit. Word
+//! spans skip slash and vulgar symbols, so those are read from the text
+//! between words. A half can follow the unit: `a month and a half`.
 //!
-//! A quantity whose unit has a half after it is refused: `3 meter` is not
-//! the amount of `3 meter en een half`. Money reads the half as half of
-//! its unit, in `halved_money`: `5 dollars and a half` is 5.5 dollars.
-//!
-//! A time or quantity filter that starts inside such an amount reads only its
-//! last part as the length: `2 months ago` in `1 1/2 months ago`, `3/2
-//! days after today` in `1 3/2 days after today`. It is dropped, so the
-//! phrase stays free text.
+//! A quantity with a half after its unit is refused, while money reads
+//! half of its unit. A filter starting inside an amount reads only its
+//! last part, such as `2 months ago` in `1 1/2 months ago`, and is dropped.
 
 use turbo_analysis::{Document, Span};
+use turbo_analysis_layers::TimeKind;
 use turbo_grammar::engine::paragraph_break_in;
 
 use super::halved_money::{hundred, scale_goes_on, scale_power};
 use crate::lang_model::with_lowercase;
-use crate::model::QueryFilter;
+use crate::model::{FilterKind, QueryFilter};
 use crate::one_pass_filters::source_word_spans;
 
 mod currency;
-pub(crate) use currency::{follows_priced_amount, is_currency_adjacent};
+pub(crate) use currency::{follows_bare_priced_fraction, follows_priced_amount, is_currency_adjacent};
 
 /// An amount before a unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,16 +74,12 @@ fn is_halves(numerator: &str, denominator: &str) -> bool {
 
 #[test]
 fn halves_of_a_slash_fraction() {
-    for (numerator, denominator, halves) in [
-        ("1", "2", true),
-        ("3", "2", true),
-        ("2", "4", true),
-        ("0", "2", true),
-        ("1", "3", false),
-        ("3", "4", false),
-        ("1", "0", false),
-        ("18446744073709551615", "2", false),
-    ] {
+    #[rustfmt::skip]
+    let cases = [
+        ("1", "2", true), ("3", "2", true), ("2", "4", true), ("0", "2", true),
+        ("1", "3", false), ("3", "4", false), ("1", "0", false), ("18446744073709551615", "2", false),
+    ];
+    for (numerator, denominator, halves) in cases {
         assert_eq!(is_halves(numerator, denominator), halves, "{numerator}/{denominator}");
     }
 }
@@ -228,17 +216,14 @@ pub(super) fn is_number_word(lower: &str) -> bool {
     crate::lang_model::is_es_number_word(base)
         || matches!(
             base,
-            "zero" | "a" | "an" | "one" | "two" | "three" | "four" | "five" | "six" | "seven" | "eight" | "nine"
-                | "ten" | "eleven" | "twelve" | "thirteen" | "fourteen" | "fifteen" | "sixteen" | "seventeen"
-                | "eighteen" | "nineteen" | "twenty" | "thirty" | "forty" | "fifty" | "sixty" | "seventy"
-                | "eighty" | "ninety" | "hundred" | "thousand" | "million" | "billion"
-                | "un" | "una" | "doscientos" | "doscientas" | "trescientos" | "trescientas" | "cuatrocientos"
-                | "cuatrocientas" | "quinientos" | "quinientas" | "seiscientos" | "seiscientas" | "setecientos"
-                | "setecientas" | "ochocientos" | "ochocientas" | "novecientos" | "novecientas"
-                | "nul" | "een" | "één" | "twee" | "drie" | "vier" | "vijf" | "zes" | "zeven" | "acht"
-                | "negen" | "tien" | "elf" | "twaalf" | "dertien" | "veertien" | "vijftien" | "zestien"
-                | "zeventien" | "achttien" | "negentien" | "twintig" | "dertig" | "veertig" | "vijftig"
-                | "zestig" | "zeventig" | "tachtig" | "negentig" | "honderd"
+            "zero" | "a" | "an" | "one" | "two" | "three" | "four" | "five" | "six" | "seven" | "eight" | "nine" | "ten"
+                | "eleven" | "twelve" | "thirteen" | "fourteen" | "fifteen" | "sixteen" | "seventeen" | "eighteen" | "nineteen"
+                | "twenty" | "thirty" | "forty" | "fifty" | "sixty" | "seventy" | "eighty" | "ninety" | "hundred" | "thousand" | "million" | "billion"
+                | "un" | "una" | "doscientos" | "doscientas" | "trescientos" | "trescientas" | "cuatrocientos" | "cuatrocientas"
+                | "quinientos" | "quinientas" | "seiscientos" | "seiscientas" | "setecientos" | "setecientas" | "ochocientos" | "ochocientas" | "novecientos" | "novecientas"
+                | "nul" | "een" | "één" | "twee" | "drie" | "vier" | "vijf" | "zes" | "zeven" | "acht" | "negen" | "tien" | "elf" | "twaalf"
+                | "dertien" | "veertien" | "vijftien" | "zestien" | "zeventien" | "achttien" | "negentien" | "twintig" | "dertig" | "veertig"
+                | "vijftig" | "zestig" | "zeventig" | "tachtig" | "negentig" | "honderd"
         )
         || is_nl_compound_cardinal(base)
 }
@@ -247,9 +232,7 @@ pub(super) fn is_number_word(lower: &str) -> bool {
 /// `tweehonderd`), excluding scale compounds like `duizend` or `miljoen`.
 #[rustfmt::skip]
 fn is_nl_compound_cardinal(lower: &str) -> bool {
-    const SUFFIXES: &[&str] = &[
-        "twintig", "dertig", "veertig", "vijftig", "zestig", "zeventig", "tachtig", "negentig", "honderd",
-    ];
+    const SUFFIXES: &[&str] = &["twintig", "dertig", "veertig", "vijftig", "zestig", "zeventig", "tachtig", "negentig", "honderd"];
     SUFFIXES.iter().any(|s| lower.len() > s.len() && lower.ends_with(s))
 }
 
@@ -534,6 +517,15 @@ fn ends_before_half(src: &str, toks: &[Span], span: Span) -> bool {
         && (unit + 2..toks.len().min(unit + 4)).any(|last| unit_before_half(src, toks, last) == Some(unit))
 }
 
+/// Whether a temporal filter is an invalid partial date or subsecond
+/// duration that starts in a priced `m/n` fraction.
+pub(super) fn priced_partial_temporal(src: &str, filter: &QueryFilter) -> bool {
+    let FilterKind::Temporal(t) = &filter.kind else { return false };
+    let partial = matches!(t.kind, TimeKind::Date | TimeKind::DateTime) && t.value_text.starts_with("XXXX-");
+    let subsecond = t.kind == TimeKind::Duration && t.duration_ms.is_some_and(|ms| ms % 1000 != 0);
+    (partial || subsecond) && follows_priced_amount(src, filter.span.start as usize)
+}
+
 /// Drop a time or quantity filter that reads only part of a fraction.
 pub(super) fn drop_cut_amounts(doc: &Document, filters: &mut Vec<QueryFilter>) {
     let src = doc.source();
@@ -545,7 +537,7 @@ pub(super) fn drop_cut_amounts(doc: &Document, filters: &mut Vec<QueryFilter>) {
     // date or clock cannot count toward a later length (`12:30 1/2 hour`).
     let mut previous_end = 0;
     filters.retain(|f| {
-        if follows_priced_amount(src, f.span.start as usize) {
+        if priced_partial_temporal(src, f) {
             return false;
         }
         if may_end_inside(src, f) && ends_before_half(src, &toks, f.span) {

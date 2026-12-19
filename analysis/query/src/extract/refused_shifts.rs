@@ -121,7 +121,7 @@ pub(crate) fn is_unit(lower: &str) -> bool {
 }
 
 #[rustfmt::skip]
-pub(crate) fn is_clock_unit(lower: &str) -> bool {
+fn is_clock_unit(lower: &str) -> bool {
     matches!(
         lower,
         "second" | "seconds" | "sec" | "secs" | "minute" | "minutes" | "min" | "mins" | "hour" | "hours" | "hr" | "hrs"

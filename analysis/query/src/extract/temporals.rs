@@ -307,7 +307,7 @@ pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
         }
     }
 
-    candidates.retain(|(_, f)| !super::written_amounts::follows_priced_amount(doc.source(), f.span.start as usize));
+    candidates.retain(|(_, f)| !super::written_amounts::priced_partial_temporal(doc.source(), f));
     let mut filters = select_non_overlapping(candidates);
     // A bare `to date` adds no filter, and neither does `year to date`
     // after another kind of year the window hides from the grammar.

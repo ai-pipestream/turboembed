@@ -502,6 +502,36 @@ fn priced_fraction_pieces_do_not_recombine_as_dates_or_clocks() {
 }
 
 #[test]
+fn priced_fractions_keep_valid_lengths_and_quantities_only() {
+    for (lang, query, fragment) in [
+        ("en", "before $5 1/2 month", "1/2"),
+        ("en", "on $5 3/4 year", "3/4"),
+        ("en", "after $12.5 1/4 day was cheap", "1/4"),
+        ("nl", "€12.5 1/2 dag", "1/2"),
+    ] {
+        let (got, _) = kinds(&analyzer(lang), query);
+        assert!(
+            got.iter().any(|kind| matches!(kind, Kind::Duration(surface, ..) if surface.contains(fragment))),
+            "{lang} {query:?}: {got:?}"
+        );
+    }
+    for (query, fragment) in [("$1,000.50 1/2 kg", "1/2 kg"), ("€12.5 1/2 meters", "1/2 meters")] {
+        let (got, _) = kinds(&analyzer("en"), query);
+        assert!(
+            got.iter().any(|kind| matches!(kind, Kind::Other(surface) if surface.contains(fragment))),
+            "{query:?}: {got:?}"
+        );
+    }
+    for lang in ["en", "es", "nl"] {
+        for query in ["€5 1/3 hora", "5$ 1/3 hora", "€5 1/3 minuut", "€5 1/3 hrs", "€5 1/3 sec", "5$ 1/2 sec"] {
+            let (got, _) = kinds(&analyzer(lang), query);
+            assert_eq!(got.len(), 1, "{lang} {query:?}: {got:?}");
+            assert!(matches!(got[0], Kind::Money(_, _)), "{lang} {query:?}: {got:?}");
+        }
+    }
+}
+
+#[test]
 fn suffix_currency_signs_keep_leading_zero_hhmm_clocks() {
     for lang in ["en", "es"] {
         let a = analyzer(lang);
