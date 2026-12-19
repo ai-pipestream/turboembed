@@ -7,6 +7,14 @@ pub(super) fn b_unit_word(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
         return None;
     }
     let mut u = UNITS[i as usize].unit;
+    // An SI prefix's case is its meaning here (`MW`, `mW`), so these
+    // symbols stand only as the shared unit table writes them.
+    if f & ABBR != 0
+        && matches!(u, Unit::Duration(_) | Unit::Frequency(_) | Unit::Power(_) | Unit::Energy(_))
+        && Unit::from_symbol(written) != Some(u)
+    {
+        return None;
+    }
     if f & BITCASE != 0
         && let Unit::Information(x) = u
     {

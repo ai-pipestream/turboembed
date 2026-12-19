@@ -1,7 +1,8 @@
 //! DeBERTa-v2 on CUDA against the CPU backend on the same bundle, as
 //! tests/levelzero_deberta.rs holds Level Zero:
 //! the tiny model of tests/deberta_load.rs and one at GLiNER-small's size,
-//! each value within 1e-4 of the CPU's at MODEL; and FASTEST refused.
+//! each value within 1e-4 of the CPU's at MODEL; FASTEST F16 tests live in
+//! tests/cuda_deberta_fastest.rs.
 //!
 //! Built with the `cuda` feature only. TURBO_TEST_DEVICE=cuda runs the
 //! tests on the first cuda device; without it they say they were skipped,
@@ -384,15 +385,15 @@ fn compute_capability_major(ordinal: u32) -> i32 {
     major
 }
 
-/// FASTEST is always refused. MODEL selects TF32 when requested on
-/// compute capability 8 and above, and stays in F32 on earlier devices.
+/// FASTEST computes in F16 on tensor cores with F32 sums. MODEL refuses TF32
+/// on compute capability 8 and above, and stays in F32 on earlier devices.
 #[test]
-fn fastest_is_refused_on_a_deberta_model() {
+fn model_refuses_tf32_while_fastest_runs_f16() {
     let _t = turn();
-    let Some(ordinal) = device("fastest_is_refused_on_a_deberta_model") else { return };
+    let Some(ordinal) = device("model_refuses_tf32_while_fastest_runs_f16") else { return };
     let major = compute_capability_major(ordinal);
     println!("cuda:{ordinal} compute capability major {major}");
-    let f = fixture("cu-deberta-fastest", &TINY);
+    let f = fixture("cu-deberta-precisions", &TINY);
     let g = on_gpu(&f);
     turbo::cuda::use_tf32(Some(true));
     let fastest = Session::create(g.m, Some(&session_desc(4, 64, TURBO_PRECISION_FASTEST)));
@@ -401,10 +402,11 @@ fn fastest_is_refused_on_a_deberta_model() {
     turbo::cuda::use_tf32(Some(false));
     let model = Session::create(g.m, Some(&session_desc(4, 64, TURBO_PRECISION_MODEL)));
     turbo::cuda::use_tf32(None);
-    let e = fastest.err().unwrap();
-    assert_eq!((e.code, e.field), (status::UNSUPPORTED_OPTION, 3), "{e:?}");
-    assert!(e.is(status::UNSUPPORTED_OPTION, "FASTEST on FAMILY_DEBERTA_V2"), "{e:?}");
-    assert!(e.message.ends_with("ask for EXACT, or MODEL when TF32 is disabled"), "{e:?}");
+    let fast_info = fastest.unwrap().info();
+    assert_eq!(fast_info.precision, TURBO_PRECISION_FASTEST);
+    assert_eq!(fast_info.compute_dtype, TURBO_DTYPE_F16);
+    assert!(!field(&fast_info.choices).contains("ctk"), "{}", field(&fast_info.choices));
+    assert!(!field(&fast_info.choices).contains("mma"), "{}", field(&fast_info.choices));
     let assert_f32_model = |info: turbo_session_info| {
         assert_eq!(info.precision, TURBO_PRECISION_MODEL);
         assert_eq!(info.compute_dtype, TURBO_DTYPE_F32);
@@ -420,33 +422,22 @@ fn fastest_is_refused_on_a_deberta_model() {
     assert_f32_model(model.unwrap().info());
 }
 
-/// FASTEST's refusal names EXACT, with MODEL as an option for F32 weights
-/// when TF32 is disabled. For F16 or BF16 weights it names EXACT alone. MODEL
-/// also refuses half weights, saying FASTEST is unavailable for the family. EXACT runs
-/// those in F32.
+/// MODEL refuses F16 and BF16 weights, naming EXACT for F32 and FASTEST for
+/// F16. EXACT runs half weights in F32 and FASTEST runs them in F16.
 #[test]
-fn the_refusals_name_the_precisions_that_run_the_weights() {
+fn half_weights_refuse_model_and_run_at_exact_and_fastest() {
     let _t = turn();
-    let Some(_) = device("the_refusals_name_the_precisions_that_run_the_weights") else { return };
-    let fastest = "precision: FASTEST on FAMILY_DEBERTA_V2: the cuda backend runs a DeBERTa-v2 encoder in F32 \
-                   alone; ask for ";
-    let g = on_gpu(&fixture("cu-deberta-asks-F32", &TINY));
-    let e = Session::create(g.m, Some(&session_desc(4, 64, TURBO_PRECISION_FASTEST))).err().unwrap();
-    assert_eq!((e.code, e.field), (status::UNSUPPORTED_OPTION, 3), "{e:?}");
-    assert!(e.message.ends_with(&format!("{fastest}EXACT, or MODEL when TF32 is disabled")), "{e:?}");
+    let Some(_) = device("half_weights_refuse_model_and_run_at_exact_and_fastest") else { return };
     for dtype in ["F16", "BF16"] {
         let g = on_gpu(&half_fixture(&format!("cu-deberta-asks-{dtype}"), &TINY, dtype));
-        let e = Session::create(g.m, Some(&session_desc(4, 64, TURBO_PRECISION_FASTEST))).err().unwrap();
-        assert_eq!((e.code, e.field), (status::UNSUPPORTED_OPTION, 3), "{e:?}");
-        let ask = format!("{fastest}EXACT, as MODEL refuses weights stored in {dtype}");
-        assert!(e.message.ends_with(&ask), "{e:?}");
         let e = Session::create(g.m, Some(&session_desc(4, 64, TURBO_PRECISION_MODEL))).err().unwrap();
         assert_eq!((e.code, e.field), (status::UNSUPPORTED_OPTION, 3), "{e:?}");
         assert!(e.message.contains(&format!("MODEL computes in the weights' {dtype}, ")), "{e:?}");
-        assert!(e.message.contains(". Use EXACT for F32. "), "{e:?}");
-        assert!(e.message.ends_with(", and is unavailable for DeBERTa-v2"), "{e:?}");
+        assert!(e.message.contains(". Use EXACT for F32. FASTEST computes in F16"), "{e:?}");
         let exact = Session::create(g.m, Some(&session_desc(4, 64, TURBO_PRECISION_EXACT))).unwrap();
         assert_eq!(exact.info().compute_dtype, TURBO_DTYPE_F32, "{dtype}");
+        let fastest = Session::create(g.m, Some(&session_desc(4, 64, TURBO_PRECISION_FASTEST))).unwrap();
+        assert_eq!(fastest.info().compute_dtype, TURBO_DTYPE_F16, "{dtype}");
     }
 }
 

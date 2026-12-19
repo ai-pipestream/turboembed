@@ -104,6 +104,20 @@ fn periods_and_modifiers() {
     assert_eq!(one("En 1998 nació mi hermana"), "1998|daterange|1998|");
     // The year of `el año anterior a la boda` is the reference's own.
     assert_eq!(one("el año anterior a la boda"), "año|daterange|2024|");
+    // A holiday is related to what follows in the same way; with no
+    // complement the word names the last one.
+    assert_eq!(one("la navidad anterior a la boda"), "navidad|date|XXXX-12-25|");
+    assert_eq!(one("la navidad siguiente al viaje"), "navidad|date|XXXX-12-25|");
+    assert_eq!(one("la navidad anterior"), "navidad anterior|date|2023-12-25|");
+    // A year said after the holiday names it: the relative word joins
+    // the mention and moves nothing.
+    assert_eq!(one("la próxima navidad"), "próxima navidad|date|2024-12-25|");
+    assert_eq!(one("la próxima navidad de 2027"), "próxima navidad de 2027|date|2027-12-25|");
+    assert_eq!(one("el próximo viernes santo de 2028"), "próximo viernes santo de 2028|date|2028-04-14|");
+    assert_eq!(
+        found("la semana santa anterior de 2020", AT),
+        ["semana santa|daterange|(2025-04-13,2025-04-21,P8D)|", "anterior de 2020|daterange|2020|before"]
+    );
 }
 
 #[test]
@@ -172,6 +186,21 @@ fn fin_de_semana_santa_is_the_weekend() {
     );
     assert_eq!(found("fines de semana santa", AT), found("fines de semana", AT));
     assert_eq!(found("fines de semana santa cruz", AT), found("fines de semana", AT));
+}
+
+/// A year after a relative Holy Week names that run: the relative word
+/// joins the mention and moves nothing, as for a single-day holiday.
+#[test]
+fn relative_semana_santa_with_a_year_names_that_run() {
+    let run_2028 = "(2028-04-09,2028-04-17,P8D)";
+    assert_eq!(one("la próxima semana santa de 2028"), format!("próxima semana santa de 2028|daterange|{run_2028}|"));
+    assert_eq!(one("próxima semana santa 2028"), format!("próxima semana santa 2028|daterange|{run_2028}|"));
+    assert_eq!(
+        one("anterior semana santa de 2020"),
+        "anterior semana santa de 2020|daterange|(2020-04-05,2020-04-13,P8D)|"
+    );
+    // `esta` moves nothing and stays outside, with a year as without one.
+    assert_eq!(one("esta semana santa de 2028"), format!("semana santa de 2028|daterange|{run_2028}|"));
 }
 
 #[test]

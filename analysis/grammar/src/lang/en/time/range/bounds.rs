@@ -76,11 +76,15 @@ pub(in crate::lang) fn open_day(d: DateSpec) -> bool {
 
 /// A range bound that names a date or a period: the point and the edge
 /// it takes. A day moved by whole days, weeks, months or years is a bound
-/// too (`9 days from today`); a clock move is not.
+/// too (`9 days from today`); a clock move is not, nor a move by a
+/// fraction (`1.5 days after today` names 12:00 tomorrow, not a day).
+/// There the range declines and each phrase reads on its own, as with
+/// `36 hours after today`: `between Monday and 1.5 days after today`.
 pub(super) fn date_bound(c: &Ctx<'_>, v: &Value) -> Option<(Point, Edge)> {
     let TimeValue::Point { point, modifier, clip: false } = tval(c, v)? else { return None };
     let moved_day = point.time == TimeOfDay::None
         && point.date.is_day()
+        && point.shift.is_whole()
         && point.shift.parts().iter().all(|(unit, _)| !unit.is_clock());
     if !(point.shift.is_zero() || moved_day) || modifier.relation != Relation::None {
         return None;
@@ -229,11 +233,16 @@ pub(in crate::lang) fn b_moded_to_date(v: &[Value], c: &Ctx<'_>) -> Option<Value
 }
 
 /// `2 weeks starting the year to date`: the length starts on January 1
-/// and covers the whole phrase, as without the article.
+/// and covers the whole phrase, as without the article. A comparison
+/// before a clock length compares the length, as before any other period
+/// (`less than 2 hours starting the year to date`).
 pub(in crate::lang) fn b_for_the_year_to_date(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let length = duration_of(c, &v[0])?;
     let TimeValue::Point { point, modifier, clip: false } = tval(c, v.last()?)? else { return None };
     if !modifier.is_none() || !point.shift.is_zero() || point.date != DateSpec::YearToDate {
+        return None;
+    }
+    if compares_the_length(c, point, &length) {
         return None;
     }
     emit(c, TimeValue::range(Range::For { start: point, length }))
@@ -300,4 +309,27 @@ pub(in crate::lang) fn counted_move(
     }
     let (start, end) = (Point { shift: lower, ..point }, Point { shift: upper, ..point });
     emit(c, TimeValue::range(Range::Between { start, start_edge: Edge::Start, end, end_edge: Edge::Start }))
+}
+
+/// The lexeme after the cue word at `at`, past a hyphen when one follows
+/// it and past any invisible separator lexemes (U+200B, U+2060, U+FEFF),
+/// which join a negation to its relation word like the hyphen does. The
+/// rule's item takes only a hyphen glued to the cue word or a separator;
+/// the word after a hyphen must be glued to it too, so `later- than` is
+/// no cue.
+pub(super) fn past_cue_hyphen(c: &Ctx<'_>, at: usize) -> Option<usize> {
+    let mut i = at + 1;
+    while c
+        .lexed
+        .lexemes
+        .get(i)
+        .is_some_and(|l| crate::engine::lexer::invisible_separator(c.text, l.start, l.end, l.kind))
+    {
+        i += 1;
+    }
+    if !c.is_punct(i, '-') {
+        return Some(i);
+    }
+    // A separator before the hyphen leaves it touching the separator, not the cue.
+    (i == at + 1 && c.lexeme(i + 1).glued).then_some(i + 1)
 }

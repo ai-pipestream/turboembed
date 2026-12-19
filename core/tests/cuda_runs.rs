@@ -307,8 +307,8 @@ fn half_weights_compute_from_one_shared_copy_per_dtype() {
         assert_eq!((e.code, e.field), (UNSUPPORTED_OPTION, 3), "{dtype}: {e:?}");
         let why = format!(
             "precision: MODEL computes in the weights' {dtype}, and the cuda backend computes MODEL in F32 only. Use \
-             EXACT for F32. FASTEST computes in F16, uses the F32 path when a GEMM weight overflows during F16 \
-             conversion (TF32 GEMMs can still be enabled), and is unavailable for DeBERTa-v2"
+             EXACT for F32. FASTEST computes in F16, and uses the F32 path when a GEMM weight overflows during F16 \
+             conversion (TF32 GEMMs can still be enabled)"
         );
         assert!(e.message.ends_with(&why), "{dtype}: {e:?}");
         assert!(unsafe { model_converted_weights(l.m) }.is_none(), "a refused session makes no copy");

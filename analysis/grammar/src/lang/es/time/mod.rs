@@ -451,10 +451,7 @@ fn ends_reading(ctx: &Ctx<'_>, i: usize) -> bool {
             for (k, item) in rule.items.iter().enumerate() {
                 let Item::Word { text, .. } = item else { continue };
                 let rest = &rule.items[k + 1..];
-                let last = rest.iter().all(|item| match item {
-                    Item::Word { text, optional, .. } => *optional || !text.chars().any(char::is_alphanumeric),
-                    Item::Node { .. } => false,
-                });
+                let last = rest.iter().all(Item::may_trail);
                 if last || matches!(rest.first(), Some(Item::Word { text: "a", .. } | Item::Node { dim: TO, .. })) {
                     words.push(text.to_lowercase());
                 }
@@ -539,6 +536,9 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         // `el año anterior a la revolución` relates the year to what
         // follows.
         "period_rel_after" => !matches!(after, Some("a" | "al" | "de" | "del")),
+        // `la navidad anterior a la boda` relates the holiday in the same
+        // way, and `navidad próximo año` opens the next phrase.
+        "hol_after" | "period_semana_santa_rel" => !date::relative_opens_next(ctx),
         "period_art_rel_after" => {
             !matches!(after, Some("a" | "al" | "de" | "del"))
                 && !(ctx.word(ctx.start + 1) == "trimestre" && matches!(before, Some("en" | "para")))

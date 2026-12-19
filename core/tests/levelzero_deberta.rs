@@ -20,7 +20,9 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::Instant;
 
 use common::*;
-use deberta_common::{HEADS_32, HEADS_128, SMALL, STEEP_200, STEEP_300, Shape, TINY, fixture, half_fixture};
+use deberta_common::{
+    HEADS_32, HEADS_128, SMALL, STEEP_200, STEEP_300, Shape, TINY, fixture, half_fixture, overflow_fixture,
+};
 use turbo::*;
 
 /// The largest difference allowed from the CPU: the F32 device bound.
@@ -288,47 +290,63 @@ fn a_fallback_to_the_general_kernel_is_logged() {
     println!("a_fallback_to_the_general_kernel_is_logged: {line}");
 }
 
-/// FASTEST is refused, naming the precision and the family; it never runs
-/// in F32 in its place.
+/// FASTEST runs in F16 when hidden and intermediate widths are multiples of 32
+/// and no linear weight overflows F16, and falls back to F32 otherwise.
 #[test]
-fn fastest_is_refused_on_a_deberta_model() {
+fn fastest_runs_f16_at_aligned_widths_and_falls_back_otherwise() {
     let _t = turn();
-    let Some(_) = device("fastest_is_refused_on_a_deberta_model") else { return };
-    let f = fixture("lz-deberta-fastest", &TINY);
-    let g = on_gpu(&f);
-    let e = Session::create(g.m, Some(&session_desc(4, 64, TURBO_PRECISION_FASTEST))).err().unwrap();
-    assert!(e.is(status::UNSUPPORTED_OPTION, "FASTEST on FAMILY_DEBERTA_V2"), "{e:?}");
-    let exact = Session::create(g.m, Some(&session_desc(4, 64, TURBO_PRECISION_EXACT))).unwrap();
-    assert_eq!(exact.info().compute_dtype, TURBO_DTYPE_F32);
+    let Some(_) = device("fastest_runs_f16_at_aligned_widths_and_falls_back_otherwise") else { return };
+    // TINY has hidden 8 and intermediate 16 (< 32): FASTEST runs in F32.
+    let tiny = on_gpu(&fixture("lz-deberta-fastest-tiny", &TINY));
+    let s = Session::create(tiny.m, Some(&session_desc(4, 64, TURBO_PRECISION_FASTEST))).unwrap();
+    assert_eq!(s.info().compute_dtype, TURBO_DTYPE_F32);
+
+    // Aligned shapes (multiples of 32) run in F16 across tiled and general attention.
+    for (tag, shape, seq_cap) in [
+        ("lz-deb-f16-h32", &HEADS_32, 128u32),
+        ("lz-deb-f16-small", &SMALL, 256),
+        ("lz-deb-f16-h128", &HEADS_128, 128),
+        ("lz-deb-f16-steep", &STEEP_300, 512),
+    ] {
+        let f = fixture(tag, shape);
+        let (g, c) = (on_gpu(&f), f.load().unwrap());
+        let gs = Session::create(g.m, Some(&session_desc(4, seq_cap, TURBO_PRECISION_FASTEST))).unwrap();
+        let cs = Session::create(c.m, Some(&session_desc(4, seq_cap, TURBO_PRECISION_EXACT))).unwrap();
+        assert_eq!(gs.info().compute_dtype, TURBO_DTYPE_F16, "{tag}");
+        let t = rows(&[9, 37, (seq_cap as usize).min(160)], &[1], &[(2, 5)]);
+        gs.write_tokens(&t.batch(), None).unwrap();
+        cs.write_tokens(&t.batch(), None).unwrap();
+        let d = worst(&gs.run().unwrap().rows(), &cs.run().unwrap().rows());
+        println!("{tag}: FASTEST diff={d:e}");
+        assert!(d < 1.5e-2, "{tag}: {d:e}");
+    }
+
+    // Overflowing linear weight (> 65504) logs a warning and falls back to F32.
+    let over = deberta_common::load_logged(&overflow_fixture("lz-deb-over", &HEADS_32), |rt| {
+        first_of(rt, "levelzero").expect("a levelzero device")
+    });
+    let os = Session::create(over.m, Some(&session_desc(4, 64, TURBO_PRECISION_FASTEST))).unwrap();
+    assert_eq!(os.info().compute_dtype, TURBO_DTYPE_F32);
+    let logged = deberta_common::LOGGED.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    assert!(logged.iter().any(|l| l.contains("rounds to F16 infinity; FASTEST computes it in F32")), "{logged:?}");
 }
 
-/// FASTEST's refusal names the precisions that run the model: MODEL or
-/// EXACT for F32 weights, and EXACT alone for F16 or BF16 ones, which MODEL
-/// refuses too, saying FASTEST is unavailable for the family. EXACT runs
-/// those in F32.
+/// MODEL refuses F16 and BF16 weights, naming EXACT for F32 and FASTEST for
+/// F16; EXACT and FASTEST both accept half weights.
 #[test]
-fn the_refusals_name_the_precisions_that_run_the_weights() {
+fn half_weights_refuse_model_and_run_at_exact_and_fastest() {
     let _t = turn();
-    let Some(_) = device("the_refusals_name_the_precisions_that_run_the_weights") else { return };
-    let fastest = "precision: FASTEST on FAMILY_DEBERTA_V2: the levelzero backend runs a DeBERTa-v2 encoder in F32 \
-                   alone; ask for ";
-    let g = on_gpu(&fixture("lz-deberta-asks-F32", &TINY));
-    let e = Session::create(g.m, Some(&session_desc(4, 64, TURBO_PRECISION_FASTEST))).err().unwrap();
-    assert_eq!((e.code, e.field), (status::UNSUPPORTED_OPTION, 3), "{e:?}");
-    assert!(e.message.ends_with(&format!("{fastest}MODEL or EXACT")), "{e:?}");
+    let Some(_) = device("half_weights_refuse_model_and_run_at_exact_and_fastest") else { return };
     for dtype in ["F16", "BF16"] {
         let g = on_gpu(&half_fixture(&format!("lz-deberta-asks-{dtype}"), &TINY, dtype));
-        let e = Session::create(g.m, Some(&session_desc(4, 64, TURBO_PRECISION_FASTEST))).err().unwrap();
-        assert_eq!((e.code, e.field), (status::UNSUPPORTED_OPTION, 3), "{e:?}");
-        let ask = format!("{fastest}EXACT, as MODEL refuses weights stored in {dtype}");
-        assert!(e.message.ends_with(&ask), "{e:?}");
         let e = Session::create(g.m, Some(&session_desc(4, 64, TURBO_PRECISION_MODEL))).err().unwrap();
         assert_eq!((e.code, e.field), (status::UNSUPPORTED_OPTION, 3), "{e:?}");
         assert!(e.message.contains(&format!("MODEL computes in the weights' {dtype}, ")), "{e:?}");
-        assert!(e.message.contains(". Use EXACT for F32. "), "{e:?}");
-        assert!(e.message.ends_with(", and is unavailable for DeBERTa-v2"), "{e:?}");
+        assert!(e.message.contains(". Use EXACT for F32. FASTEST uses F16 linear layers"), "{e:?}");
         let exact = Session::create(g.m, Some(&session_desc(4, 64, TURBO_PRECISION_EXACT))).unwrap();
         assert_eq!(exact.info().compute_dtype, TURBO_DTYPE_F32, "{dtype}");
+        let fastest = Session::create(g.m, Some(&session_desc(4, 64, TURBO_PRECISION_FASTEST))).unwrap();
+        assert_eq!(fastest.info().compute_dtype, TURBO_DTYPE_F32, "{dtype} TINY (< 32)");
     }
 }
 

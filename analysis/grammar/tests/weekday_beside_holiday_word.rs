@@ -124,9 +124,11 @@ fn a_glued_hyphen_a_space_and_a_line_break_still_make_the_name() {
             ("viernes negro", &[("viernes negro", "XXXX-11-28")]),
             ("viernes\nsanto", &[("viernes\nsanto", "XXXX-04-03")]),
             // The weekday does not leave the name for the words before it.
-            ("el pr\u{f3}ximo viernes negro", &[("viernes negro", "XXXX-11-28")]),
-            ("pr\u{f3}ximo viernes santo", &[("viernes santo", "XXXX-04-03")]),
-            ("pr\u{f3}ximo viernes\nsanto", &[("viernes\nsanto", "XXXX-04-03")]),
+            ("el pr\u{f3}ximo viernes negro", &[("pr\u{f3}ximo viernes negro", "2026-11-27")]),
+            ("pr\u{f3}ximo viernes santo", &[("pr\u{f3}ximo viernes santo", "2027-03-26")]),
+            ("pr\u{f3}ximo viernes\nsanto", &[("pr\u{f3}ximo viernes\nsanto", "2027-03-26")]),
+            // Nor for a clock that would take the weekday alone.
+            ("a las 9 del viernes santo", &[("9", "T09"), ("viernes santo", "XXXX-04-03")]),
         ],
     );
 }
@@ -239,7 +241,7 @@ fn a_spanish_weekday_keeps_its_day_when_the_name_breaks_off_at_a_paragraph() {
             ("martes-de-carnaval", &[]),
             ("domingo-de-ramos", &[]),
             ("mi\u{e9}rcoles\u{2013}de\u{2013}ceniza", &[]),
-            ("el pr\u{f3}ximo martes de carnaval", &[("martes de carnaval", "XXXX-02-17")]),
+            ("el pr\u{f3}ximo martes de carnaval", &[("pr\u{f3}ximo martes de carnaval", "2027-02-09")]),
             ("martes de\ncarnaval", &[("martes de\ncarnaval", "XXXX-02-17")]),
         ],
     );

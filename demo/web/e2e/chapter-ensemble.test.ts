@@ -24,7 +24,10 @@ test("Chapter I runs three NER checkpoints, keeps two votes and draws GLiNER2 re
     for (const name of others) await page.check(`#ensemble-members input[value="${name}"]`);
     await page.fill("#ensemble-quorum", "2");
     await page.fill("#analyze-labels", "person, location");
+    await page.fill("#analyze-threshold", "0.50");
     await page.selectOption("#analyze-relation-model", relation);
+    await page.fill("#analyze-relation-threshold", "0.50");
+    await page.check("#analyze-relation-sentence");
     await page.fill("#analyze-relation-labels", "sibling of, spouse of, lives in");
     await page.selectOption("#sample-document", "pride_and_prejudice.txt");
     await page.selectOption("#sample-length", "chapter");
@@ -61,7 +64,30 @@ test("Chapter I runs three NER checkpoints, keeps two votes and draws GLiNER2 re
         a.spans.some(span => mention.spans.some(m => span.start < m.end && m.start < span.end))));
       assert.ok(votes.length >= 2, "a consensus mention needs at least two distinct voters");
     }
-    assert.ok(relations.annotations.length);
+    // Check the saved graph, not just the rendered arrow count. Bennet hears
+    // about a letting. Jane and Lizzy are sisters, despite the comparison.
+    const name = (index: number) => {
+      const value = consensus.annotations[index].value;
+      if (value.case !== "entity") throw new Error("expected an entity endpoint");
+      return value.value.canonical;
+    };
+    const expected = [
+      "Lady Lucas spouse of Sir William",
+      "Lizzy sibling of Jane",
+      "Lizzy sibling of Lydia",
+      "Mr. Bingley lives in neighbourhood",
+    ];
+    const triples = relations.annotations.map(({ value }) => {
+      if (value.case !== "relation") throw new Error("expected a relation");
+      const { subjectEntity, objectEntity, kind } = value.value;
+      return [name(subjectEntity), kind, name(objectEntity)].join(" ");
+    });
+    const edges = graph.layers.find(l => l.id === "turbo:edges<turbo:entities, turbo:entities>" && !l.instance)!;
+    const links = edges.annotations.map(({ value }) => {
+      if (value.case !== "edge") throw new Error("expected a relation edge");
+      const { fromIndex, toIndex, kind } = value.value;
+      return [name(fromIndex), kind, name(toIndex)].join(" ");
+    });
     await page.click("[data-tab=relationships]");
     await page.locator("#relationships-slot .edge").first().waitFor();
     assert.equal(await page.inputValue("#entities-layer"), "turbo:entities#");
@@ -73,6 +99,9 @@ test("Chapter I runs three NER checkpoints, keeps two votes and draws GLiNER2 re
       writeFileSync(prefix + ".json", JSON.stringify({ source, minVotes: 2, placements, mentions: consensus.annotations.length,
         relations: relations.annotations.length, arrows }, null, 2));
     }
+    assert.deepEqual(triples.sort(), expected);
+    assert.deepEqual(links.sort(), expected);
+    assert.deepEqual(arrows.map(title => title.split(", score ")[0]).sort(), expected);
   } finally {
     await browser.close();
   }

@@ -243,6 +243,14 @@ pub enum DateSpec {
         days: u8,
         year: YearRef,
     },
+    /// The run of [`Self::HolidayDays`] that starts next after the
+    /// reference, or with `future` false the last one to have ended by it:
+    /// `la próxima semana santa`, `semana santa pasada`.
+    HolidayDaysNear {
+        holiday: Holiday,
+        days: u8,
+        future: bool,
+    },
     /// The weekend adjacent to the holiday's date that [`Self::HolidayNear`]
     /// names: `next Labor Day weekend`, `the weekend of last Easter`.
     HolidayWeekendNear {
@@ -305,7 +313,8 @@ impl DateSpec {
             | DateSpec::WeekOf { .. }
             | DateSpec::WorkWeek { .. }
             | DateSpec::RestOfWeek
-            | DateSpec::HolidayDays { .. } => TimeGrain::Week,
+            | DateSpec::HolidayDays { .. }
+            | DateSpec::HolidayDaysNear { .. } => TimeGrain::Week,
             DateSpec::HolidayWeekend { .. } | DateSpec::HolidayWeekendNear { .. } => TimeGrain::Weekend,
             DateSpec::Quarter { .. } => TimeGrain::Quarter,
             DateSpec::Half { .. } => TimeGrain::Half,

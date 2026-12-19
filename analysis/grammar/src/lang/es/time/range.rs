@@ -6,6 +6,7 @@
 
 use turbo_analysis_layers::{Portion, Relation, TimeGrain};
 
+use crate::engine::rule::opt_separator;
 use crate::engine::{Build, Ctx, Dim, Item, Parser, Rule, node, opt_glued_word, opt_word, word};
 use crate::lang::en::time::date::unit_grain;
 use crate::lang::en::time::range::{self as en, signed_bound};
@@ -200,16 +201,15 @@ const fn rr(name: &'static str, dim: crate::engine::Dim, items: &'static [Item],
     r(name, dim, 0, items, build)
 }
 
+// `no menos de 3 horas después de hoy` and its joinings: a separator or
+// hyphen in either gap.
+#[rustfmt::skip]
 const NO_LESS_AFTER: &[Item] = &[
-    word("no"),
-    opt_glued_word("-"),
-    word("menos"),
-    word("de"),
-    node(SHIFT_LENGTH),
-    word("despues"),
-    node(DE),
-    node(ADPOINT),
+    word("no"), opt_separator(), opt_glued_word("-"), word("menos"), opt_separator(), opt_glued_word("-"), word("de"), node(SHIFT_LENGTH),
+    word("despues"), node(DE), node(ADPOINT),
 ];
+#[rustfmt::skip]
+const LESS_AFTER: &[Item] = &[word("menos"), opt_separator(), opt_glued_word("-"), word("de"), node(SHIFT_LENGTH), word("despues"), node(DE), node(ADPOINT)];
 const NO_LESS_SINCE: &[Item] =
     &[word("no"), opt_glued_word("-"), word("menos"), word("de"), node(SHIFT_LENGTH), word("desde"), node(ADPOINT)];
 const MENOS_DE_ANTES: &[Item] =
@@ -463,12 +463,7 @@ static BEFORE_STARTING: &[Rule] = &[
         &[word("mas"), word("de"), node(SHIFT_LENGTH), word("antes"), node(DE), node(ADPOINT)],
         en::b_more_before,
     ),
-    rr(
-        "range_less_after",
-        RANGE,
-        &[word("menos"), word("de"), node(SHIFT_LENGTH), word("despues"), node(DE), node(ADPOINT)],
-        en::b_less_after,
-    ),
+    rr("range_less_after", RANGE, LESS_AFTER, en::b_less_after),
     rr(
         "range_less_from",
         RANGE,
@@ -477,8 +472,7 @@ static BEFORE_STARTING: &[Rule] = &[
     ),
     // After a head, `desde` can only count the days since the point, so it
     // moves the point forward as `a partir de` does: `más de 3 días desde
-    // hoy`. Bare, `3 días desde hoy` can name three days from today and
-    // stays a duration and a bound.
+    // hoy`. Bare, `3 días desde hoy` moves the same way (`dt_since`).
     rr(
         "moded_more_since",
         MODED,

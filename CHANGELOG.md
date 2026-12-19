@@ -269,6 +269,13 @@ commit before them must be regenerated where a line says
 
 ### Added
 
+- The zoo index lists `minishlab-potion-base-8m`, the potion-base-8M
+  static model as a sealed encoder bundle (`TYPE_ENCODER_BUNDLE`,
+  `CLASS_PERMISSIVE`), its files published in this repository's
+  releases: the workbench installs it with nothing to accept, and
+  `--model id=potion-base-8M` now fetches that bundle instead of
+  sealing the recipe from its upstream files (#4459, docs/zoo.md,
+  docs/licences.md).
 - `LoadBundleRequest.accept_licences` (field 15): the licences the
   person loading a bundle has read and accepts for that load; a refused
   load names each licence still to accept in `turbo-licence` metadata,

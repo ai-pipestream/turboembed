@@ -110,6 +110,13 @@ impl RelationScorer for RelationPackage {
         }
     }
 
+    fn confirm_sentence_scores(&self) -> bool {
+        match self {
+            Self::Gliner2(m) => m.confirm_sentence_scores(),
+            Self::Glirel(m) => m.confirm_sentence_scores(),
+        }
+    }
+
     fn max_mentions(&self) -> usize {
         match self {
             Self::Gliner2(m) => m.max_mentions(),

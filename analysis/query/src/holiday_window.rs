@@ -112,7 +112,8 @@ fn other_calendar(text: &str, starts: &[u32], ends: &[u32], first: usize, end: u
 
 /// Whether the holiday name on tokens `first..end` is joined to a weekend:
 /// `labor day weekend`, `labor day 2025 weekend`, `the weekend of (next)
-/// labor day`, `fin de semana de año nuevo`, `finde del día del trabajo`.
+/// labor day`, `fin de semana de año nuevo`, `finde del día del trabajo`,
+/// `fin de semana de la navidad`.
 fn joined_to_weekend(text: &str, starts: &[u32], ends: &[u32], first: usize, end: usize, spanish: bool) -> bool {
     let is =
         |i: usize, words: &[&str]| i < starts.len() && words.iter().any(|w| word_eq(token(text, starts, ends, i), w));
@@ -122,7 +123,10 @@ fn joined_to_weekend(text: &str, starts: &[u32], ends: &[u32], first: usize, end
         // the whole `fin de semana`.
         let weekend =
             |i: usize| is(i, &["finde"]) || (i >= 2 && is(i, &["semana"]) && is(i - 1, &["de"]) && is(i - 2, &["fin"]));
-        before(1).is_some_and(|i| is(i, &["de", "del"])) && before(2).is_some_and(weekend)
+        // `de la <name>` too: the grammar takes the article after `de`.
+        let article = usize::from(before(1).is_some_and(|i| is(i, &["la"])));
+        let de: &[&str] = if article == 1 { &["de"] } else { &["de", "del"] };
+        before(1 + article).is_some_and(|i| is(i, de)) && before(2 + article).is_some_and(weekend)
     } else {
         let is_year = |i: usize| {
             i < starts.len() && {
@@ -135,6 +139,34 @@ fn joined_to_weekend(text: &str, starts: &[u32], ends: &[u32], first: usize, end
         is(after, &["weekend"])
             || of_at.is_some_and(|o| is(o, &["of"]) && o.checked_sub(1).is_some_and(|w| is(w, &["weekend"])))
     }
+}
+
+/// Whether a relative word stands next to the Spanish holiday name on
+/// tokens `first..end`: `el próximo año nuevo`, `año nuevo pasado`, `año
+/// nuevo que viene`. With it the name is the holiday's last or next date,
+/// as the grammar reads it, and not the coming year. The grammar takes the
+/// plural words too (`año nuevo pasados`). `anterior a` and `siguiente a`
+/// relate the name to what follows and do not count. Only white space may
+/// lie between the name and the word, or between the word and its
+/// complement: a comma or a full stop starts another clause.
+fn relative_next_to(text: &str, starts: &[u32], ends: &[u32], first: usize, end: usize) -> bool {
+    #[rustfmt::skip]
+    const RELATIVE: &[&str] = &[
+        "proximo", "proxima", "proximos", "proximas", "pasado", "pasada", "pasados", "pasadas",
+        "ultimo", "ultima", "ultimos", "ultimas", "anterior", "anteriores", "siguiente", "siguientes",
+    ];
+    let is =
+        |i: usize, words: &[&str]| i < starts.len() && words.iter().any(|w| word_eq(token(text, starts, ends, i), w));
+    let joined = |i: usize| {
+        i + 1 < starts.len()
+            && text.get(ends[i] as usize..starts[i + 1] as usize).is_some_and(|gap| gap.trim().is_empty())
+    };
+    let relates = is(end, &["anterior", "anteriores", "siguiente", "siguientes"])
+        && joined(end)
+        && is(end + 1, &["a", "al", "de", "del"]);
+    first.checked_sub(1).is_some_and(|i| is(i, RELATIVE) && joined(i))
+        || (is(end, RELATIVE) && joined(end - 1) && !relates)
+        || (is(end, &["que"]) && is(end + 1, &["viene"]) && joined(end - 1) && joined(end))
 }
 
 /// Whether token `k` leads a holiday's weekday: the `cyber` of `cyber
@@ -154,7 +186,7 @@ fn leads_holiday_weekday(text: &str, starts: &[u32], ends: &[u32], k: usize) -> 
 /// Whether token `k` is a word of a holiday name, English or with
 /// `spanish` Spanish, or leads a holiday's weekday. A name of
 /// [`WEEKEND_ONLY`] counts only when the tokens around it join it to a
-/// weekend.
+/// weekend or, in Spanish, to a relative word.
 pub(crate) fn in_holiday_name(text: &str, starts: &[u32], ends: &[u32], k: usize, spanish: bool) -> bool {
     if leads_holiday_weekday(text, starts, ends, k) {
         return true;
@@ -167,7 +199,9 @@ pub(crate) fn in_holiday_name(text: &str, starts: &[u32], ends: &[u32], k: usize
                 end <= starts.len()
                     && name.iter().enumerate().all(|(j, w)| word_eq(token(text, starts, ends, first + j), w))
                     && !other_calendar(text, starts, ends, first, end, spanish)
-                    && (!WEEKEND_ONLY.contains(name) || joined_to_weekend(text, starts, ends, first, end, spanish))
+                    && (!WEEKEND_ONLY.contains(name)
+                        || joined_to_weekend(text, starts, ends, first, end, spanish)
+                        || (spanish && relative_next_to(text, starts, ends, first, end)))
             })
         })
     })
@@ -199,12 +233,14 @@ pub(crate) fn weekend_of_day(text: &str, starts: &[u32], ends: &[u32], start: u3
 }
 
 /// Whether token `k` stays in a time window for the phrase around it: a
-/// clock's qualifier, a word of a holiday name, or a saint's name after a
-/// counted `semana santa` ([`place_after_counted_week`]). One call, so the
-/// window walk tests them on one line.
+/// clock's qualifier, a word of a holiday name, a word that picks the day
+/// of `day before <date>` ([`crate::day_window::picks_adjacent_day`]), or a
+/// saint's name after a counted `semana santa` ([`place_after_counted_week`]).
+/// One call, so the window walk tests them all on one line.
 pub(crate) fn in_phrase(text: &str, starts: &[u32], ends: &[u32], k: usize, spanish: bool) -> bool {
     crate::clock_window::is_clock_qualifier_ctx(text, starts, ends, k, spanish)
         || in_holiday_name(text, starts, ends, k, spanish)
+        || crate::day_window::picks_adjacent_day(text, starts, ends, k)
         || spanish && place_after_counted_week(text, starts, ends, k)
 }
 

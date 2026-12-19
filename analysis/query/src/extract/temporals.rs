@@ -83,7 +83,7 @@ fn spanish_day_numbers(src: &str, span: Span) -> bool {
         || suffix[..found.end].chars().any(|c| turbo_unicode::whitespace::is_line_break(c as u32))
 }
 
-pub(super) fn extract_temporals(doc: &Document) -> (Vec<QueryFilter>, Vec<Span>) {
+pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
     let mut candidates: Vec<(u8, QueryFilter)> = Vec::new();
 
     let temp_key = Key::<Temporals>::DEFAULT;
@@ -224,12 +224,12 @@ pub(super) fn extract_temporals(doc: &Document) -> (Vec<QueryFilter>, Vec<Span>)
     // after another kind of year the window hides from the grammar.
     filters.retain(|f| !bare_to_date(doc.source(), f) && !other_year_to_date(doc.source(), f));
     super::written_amounts::drop_cut_amounts(doc, &mut filters);
-    let refused = super::refused_shifts::drop_refused_shifts(doc, &mut filters);
+    super::written_amounts::drop_hundred_halves(doc, &mut filters);
     // An unresolved strict window still masks nested quantity readings
     // until the caller has selected quantities.
     filters.retain(|f| !matches!(&f.kind, FilterKind::Temporal(t) if is_unanchored(t) && !strict_window(t)));
     negate_one_sided_bounds(doc, &mut filters);
-    (filters, refused)
+    filters
 }
 
 /// Whether `text` is these words and no more, each one of its

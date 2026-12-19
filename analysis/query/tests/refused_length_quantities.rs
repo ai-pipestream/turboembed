@@ -1,8 +1,11 @@
 //! A fractional length that moves a day no filter reads is refused with
-//! that day, so no quantity filter may read the length back: `1,5 weken
-//! na vandaag 3pm` keeps `3pm` only, and `een week en een half na
-//! vandaag` keeps no filter. Both default profiles read the rows the
-//! same way, and whole lengths next to them still move the day.
+//! that day, so no quantity filter may read the length back: `1,5
+//! maanden na vandaag 3pm` keeps `3pm` only. A fraction of a day or a
+//! week is exact in hours, so a grammar that reads the day moves it
+//! whole (`1,5 weken na vandaag` is the hour 2026-07-24T12:00), while a
+//! profile with no grammar for the day refuses it whole. Both default
+//! profiles read the rows the same way, and whole lengths next to them
+//! still move the day.
 
 use turbo_query::{
     Date, DateTime, OnePassQueryAnalyzer, QueryAnalysisProfile, QueryComparisonOp, StructuredFilterPayload,
@@ -109,36 +112,85 @@ fn check_no_quantity(languages: &[&str], want: &[NoQtyRow<'_>]) {
 fn a_refused_dutch_length_keeps_no_quantity() {
     use QueryComparisonOp::{Gte, Range};
     let three_pm = || ("3pm".to_owned(), Range, Some(54_000), Some(57_600));
+    // A day or week fraction moves the day by its exact hours, to the
+    // hour it lands on. A month or year fraction has no exact span, so
+    // its rows below keep `3pm` only.
+    let moved = |surface: &str, at: &str| (surface.to_owned(), Range, Some(local(at)), Some(local(at) + 3600));
     let want = vec![
-        ("een week en een half na vandaag", vec![], vec![]),
-        ("EEN WEEK EN EEN HALF NA VANDAAG", vec![], vec![]),
+        (
+            "een week en een half na vandaag",
+            vec![("een week en een half na vandaag", "temporal")],
+            vec![moved("een week en een half na vandaag", "2026-07-24T12:00")],
+        ),
+        (
+            "EEN WEEK EN EEN HALF NA VANDAAG",
+            vec![("EEN WEEK EN EEN HALF NA VANDAAG", "temporal")],
+            vec![moved("EEN WEEK EN EEN HALF NA VANDAAG", "2026-07-24T12:00")],
+        ),
         ("een maand en een half na vandaag", vec![], vec![]),
         (
             "1,5 WEKEN NA VANDAAG 3PM",
-            vec![("3PM", "temporal")],
-            vec![("3PM".into(), Range, Some(54_000), Some(57_600))],
+            vec![("1,5 WEKEN NA VANDAAG", "temporal"), ("3PM", "temporal")],
+            vec![moved("1,5 WEKEN NA VANDAAG", "2026-07-24T12:00"), ("3PM".into(), Range, Some(54_000), Some(57_600))],
         ),
-        ("1,5 weken na vandaag 3pm", vec![("3pm", "temporal")], vec![three_pm()]),
+        (
+            "1,5 weken na vandaag 3pm",
+            vec![("1,5 weken na vandaag", "temporal"), ("3pm", "temporal")],
+            vec![moved("1,5 weken na vandaag", "2026-07-24T12:00"), three_pm()],
+        ),
         ("1,5 maand na vandaag 3pm", vec![("3pm", "temporal")], vec![three_pm()]),
         ("1,5 maanden na vandaag 3pm", vec![("3pm", "temporal")], vec![three_pm()]),
         ("1,5 jaar na vandaag 3pm", vec![("3pm", "temporal")], vec![three_pm()]),
-        ("1,5 dag na vandaag 3pm", vec![("3pm", "temporal")], vec![three_pm()]),
-        ("1,5 dagen na vandaag 3pm", vec![("3pm", "temporal")], vec![three_pm()]),
-        ("1,5 weken na maandag 3pm", vec![("3pm", "temporal")], vec![three_pm()]),
-        ("1,5 weken na volgende maandag 3pm", vec![("3pm", "temporal")], vec![three_pm()]),
-        ("1,5 weken geleden 3pm", vec![("3pm", "temporal")], vec![three_pm()]),
-        ("over 1,5 weken 3pm", vec![("3pm", "temporal")], vec![three_pm()]),
-        ("verslag 1,5 weken na vandaag 3pm", vec![("3pm", "temporal")], vec![three_pm()]),
+        (
+            "1,5 dag na vandaag 3pm",
+            vec![("1,5 dag na vandaag", "temporal"), ("3pm", "temporal")],
+            vec![moved("1,5 dag na vandaag", "2026-07-15T12:00"), three_pm()],
+        ),
+        (
+            "1,5 dagen na vandaag 3pm",
+            vec![("1,5 dagen na vandaag", "temporal"), ("3pm", "temporal")],
+            vec![moved("1,5 dagen na vandaag", "2026-07-15T12:00"), three_pm()],
+        ),
+        (
+            "1,5 weken na maandag 3pm",
+            vec![("1,5 weken na maandag", "temporal"), ("3pm", "temporal")],
+            vec![moved("1,5 weken na maandag", "2026-07-30T12:00"), three_pm()],
+        ),
+        (
+            "1,5 weken na volgende maandag 3pm",
+            vec![("1,5 weken na volgende maandag", "temporal"), ("3pm", "temporal")],
+            vec![moved("1,5 weken na volgende maandag", "2026-07-30T12:00"), three_pm()],
+        ),
+        (
+            "1,5 weken geleden 3pm",
+            vec![("1,5 weken geleden", "temporal"), ("3pm", "temporal")],
+            vec![moved("1,5 weken geleden", "2026-07-03T12:00"), three_pm()],
+        ),
+        (
+            "over 1,5 weken 3pm",
+            vec![("over 1,5 weken", "temporal"), ("3pm", "temporal")],
+            vec![moved("over 1,5 weken", "2026-07-24T12:00"), three_pm()],
+        ),
+        (
+            "verslag 1,5 weken na vandaag 3pm",
+            vec![("1,5 weken na vandaag", "temporal"), ("3pm", "temporal")],
+            vec![moved("1,5 weken na vandaag", "2026-07-24T12:00"), three_pm()],
+        ),
         // A sentence break after the day does not bring the length back.
-        ("1,5 weken na vandaag. 3pm", vec![("3pm", "temporal")], vec![three_pm()]),
+        (
+            "1,5 weken na vandaag. 3pm",
+            vec![("1,5 weken na vandaag", "temporal"), ("3pm", "temporal")],
+            vec![moved("1,5 weken na vandaag", "2026-07-24T12:00"), three_pm()],
+        ),
         // An inline comma still joins the length to its day.
         ("1,5 weken, na vandaag, 3pm", vec![("3pm", "temporal")], vec![three_pm()]),
-        // The singular shared-unit week keeps its duration reading, which
-        // is no quantity, next to the neighbouring clock.
+        // The singular shared-unit week moves the day by its exact
+        // hours in the Dutch profile, as the plural does. The profiles
+        // with no Dutch grammar refuse it whole (see the joined test).
         (
             "1,5 week na vandaag 3pm",
-            vec![("1,5 week", "temporal"), ("3pm", "temporal")],
-            vec![("1,5 week".into(), QueryComparisonOp::Eq, None, None), three_pm()],
+            vec![("1,5 week na vandaag", "temporal"), ("3pm", "temporal")],
+            vec![moved("1,5 week na vandaag", "2026-07-24T12:00"), three_pm()],
         ),
         // A weekend anchor is no day, so the length and the weekend bound
         // keep their own filters, and no quantity reads the length.
@@ -169,10 +221,19 @@ fn a_refused_dutch_length_keeps_no_quantity() {
 fn a_refused_spanish_length_keeps_no_quantity() {
     use QueryComparisonOp::Range;
     let three_pm = || ("3pm".to_owned(), Range, Some(54_000), Some(57_600));
+    let moved = |surface: &str, at: &str| (surface.to_owned(), Range, Some(local(at)), Some(local(at) + 3600));
     let want = vec![
         ("1,5 meses después de hoy 3pm", vec![("3pm", "temporal")], vec![three_pm()]),
-        ("1,5 semanas después de hoy 3pm", vec![("3pm", "temporal")], vec![three_pm()]),
-        ("hace 1,5 semanas 3pm", vec![("3pm", "temporal")], vec![three_pm()]),
+        (
+            "1,5 semanas después de hoy 3pm",
+            vec![("1,5 semanas después de hoy 3pm", "temporal")],
+            vec![moved("1,5 semanas después de hoy 3pm", "2026-07-25T03:00")],
+        ),
+        (
+            "hace 1,5 semanas 3pm",
+            vec![("hace 1,5 semanas", "temporal"), ("3pm", "temporal")],
+            vec![moved("hace 1,5 semanas", "2026-07-03T12:00"), three_pm()],
+        ),
     ];
     check_no_quantity(&["es"], &want);
 }
@@ -224,10 +285,23 @@ fn neighbouring_forms_keep_their_filters() {
         ),
     ];
     check_no_quantity(&["nl"], &want);
+    let moved = |surface: &str, at: &str| (surface.to_owned(), Range, Some(local(at)), Some(local(at) + 3600));
     let english = vec![
-        ("1.5 weeks after today 3pm", vec![("3pm", "temporal")], vec![three_pm()]),
-        ("1.5 weeks after monday 3pm", vec![("3pm", "temporal")], vec![three_pm()]),
-        ("1.5 weeks ago 3pm", vec![("3pm", "temporal")], vec![three_pm()]),
+        (
+            "1.5 weeks after today 3pm",
+            vec![("1.5 weeks after today 3pm", "temporal")],
+            vec![moved("1.5 weeks after today 3pm", "2026-07-25T03:00")],
+        ),
+        (
+            "1.5 weeks after monday 3pm",
+            vec![("1.5 weeks after monday 3pm", "temporal")],
+            vec![moved("1.5 weeks after monday 3pm", "2026-07-31T03:00")],
+        ),
+        (
+            "1.5 weeks ago 3pm",
+            vec![("1.5 weeks ago", "temporal"), ("3pm", "temporal")],
+            vec![moved("1.5 weeks ago", "2026-07-03T12:00"), three_pm()],
+        ),
     ];
     check_no_quantity(&["en"], &english);
 }
@@ -267,4 +341,42 @@ fn an_age_over_a_fractional_length_keeps_its_quantity() {
             vec![("3pm".to_owned(), QueryComparisonOp::Range, Some(54_000), Some(57_600))],
         )],
     );
+}
+
+/// A joined length the grammar reads only in part is refused as a
+/// whole: in `1,5 dagen en 1 week na vandaag` the moved day reads only
+/// `1 week na vandaag`, so no fragment of the length, and no quantity,
+/// survives either. Its twin in the other order reads whole, and the
+/// singular shared-unit length stays free text where no grammar reads
+/// its day.
+#[test]
+fn a_joined_length_reads_whole_or_stays_free_text() {
+    use QueryComparisonOp::Range;
+    let three_pm = || ("3pm".to_owned(), Range, Some(54_000), Some(57_600));
+    let moved = |surface: &str, at: &str| (surface.to_owned(), Range, Some(local(at)), Some(local(at) + 3600));
+    let dutch = vec![
+        ("1,5 dagen en 1 week na vandaag 3pm", vec![("3pm", "temporal")], vec![three_pm()]),
+        (
+            "1 week en 1,5 dagen na vandaag 3pm",
+            vec![("1 week en 1,5 dagen na vandaag", "temporal"), ("3pm", "temporal")],
+            vec![moved("1 week en 1,5 dagen na vandaag", "2026-07-22T12:00"), three_pm()],
+        ),
+        ("1,5 weken en 2 maanden na vandaag 3pm", vec![("3pm", "temporal")], vec![three_pm()]),
+        ("2 maanden en 1,5 weken na vandaag 3pm", vec![("3pm", "temporal")], vec![three_pm()]),
+        (
+            "1,5 week en 2 dagen na vandaag 3pm",
+            vec![("1,5 week en 2 dagen na vandaag", "temporal"), ("3pm", "temporal")],
+            vec![moved("1,5 week en 2 dagen na vandaag", "2026-07-26T12:00"), three_pm()],
+        ),
+        ("2 dagen en 1,5 week na vandaag 3pm", vec![("3pm", "temporal")], vec![three_pm()]),
+    ];
+    check_no_quantity(&["nl"], &dutch);
+    let unread = vec![
+        ("1,5 week na vandaag 3pm", vec![("3pm", "temporal")], vec![three_pm()]),
+        ("1,5 week en 2 dagen na vandaag 3pm", vec![("3pm", "temporal")], vec![three_pm()]),
+        ("2 dagen en 1,5 week na vandaag 3pm", vec![("3pm", "temporal")], vec![three_pm()]),
+        ("1,5 weken en 2 dagen na vandaag 3pm", vec![("3pm", "temporal")], vec![three_pm()]),
+        ("2 weken en 1,5 dagen na vandaag 3pm", vec![("3pm", "temporal")], vec![three_pm()]),
+    ];
+    check_no_quantity(&["en", "es"], &unread);
 }
