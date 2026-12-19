@@ -78,10 +78,42 @@ pub(crate) fn is_currency_adjacent(src: &str, start: usize, end: usize) -> bool 
             && plain_amount(src, start, end))
 }
 
+struct PricedFraction {
+    end: usize,
+    unit_fraction: bool,
+}
+
+impl PricedFraction {
+    fn next_word<'a>(&self, src: &'a str) -> &'a str {
+        src[self.end..].trim_start().split(|c: char| !c.is_alphabetic()).next().unwrap_or_default()
+    }
+
+    // A digit fraction has no joining word to select a language. Check
+    // the same three unit lexicons as a half after "and", "y" or "en".
+    fn has_unit(&self, src: &str) -> bool {
+        let rest = &src[self.end..];
+        let tail = rest.trim_start();
+        if turbo_grammar::engine::paragraph_break_in(&rest[..rest.len() - tail.len()]) {
+            return false;
+        }
+        if super::super::halved_money::sign_after(src, self.end as u32) {
+            // A sign that opens the next price belongs to that amount.
+            return !tail
+                .strip_prefix(is_price_sign)
+                .is_some_and(|s| s.trim_start().as_bytes().first().is_some_and(u8::is_ascii_digit));
+        }
+        let word = self.next_word(src);
+        !word.is_empty()
+            && (crate::lang_model::with_lowercase(word, |w| {
+                super::is_unit_start(w) || super::is_percent_word(w) || matches!(w, "per" | "por")
+            }) || ["and", "y", "en"].iter().any(|link| turbo_grammar::lang::half_opens_unit(link, word)))
+    }
+}
+
 /// Where a proper fraction after a price ends. The grammar only joins
 /// a positive fraction smaller than one to a whole number. Leave a
 /// separate date (`$20 12/5` or `$20 1/2/2026`) to the time reader.
-fn priced_fraction_end(src: &str, mut start: usize) -> Option<usize> {
+fn priced_fraction(src: &str, mut start: usize) -> Option<PricedFraction> {
     // A caller can point to either field. Back up by at most one slash.
     if src.get(..start).is_some_and(|before| before.ends_with('/')) {
         let mut numerator = start - 1;
@@ -135,26 +167,22 @@ fn priced_fraction_end(src: &str, mut start: usize) -> Option<usize> {
     (!numerator.is_empty()
         && (numerator.len(), numerator) < (denominator.len(), denominator)
         && bytes.get(after) != Some(&b'/'))
-    .then_some(after)
+    .then_some(PricedFraction { end: after, unit_fraction: numerator == "1" })
 }
 
-/// Whether a priced `m/n` fraction starts at `start`, with or without a unit.
+/// Keep unit fractions (`1/n`) and fractions followed by a unit out
+/// of partial dates. Otherwise let the date grammar decide whether
+/// the calendar reading is valid, even when the pair can be a fraction.
 pub(crate) fn follows_priced_amount(src: &str, start: usize) -> bool {
-    priced_fraction_end(src, start).is_some()
+    priced_fraction(src, start).is_some_and(|fraction| fraction.unit_fraction || fraction.has_unit(src))
 }
 
-/// Whether a bare priced `m/n` fraction starts at `start`, with no unit or
-/// other word after it except the standalone-clock cue `at`.
+/// A unit fraction after a price stays free text before a separate
+/// clock. A date such as `3/4` can pair with the clock instead.
 pub(crate) fn follows_bare_priced_fraction(src: &str, start: usize) -> bool {
-    priced_fraction_end(src, start).is_some_and(|after| {
-        let word = src
-            .get(after..)
-            .unwrap_or_default()
-            .trim_start()
-            .split(|c: char| !c.is_alphabetic())
-            .next()
-            .unwrap_or_default();
-        word.is_empty() || word.eq_ignore_ascii_case("at")
+    priced_fraction(src, start).is_some_and(|fraction| {
+        let word = fraction.next_word(src);
+        fraction.unit_fraction && (word.is_empty() || word.eq_ignore_ascii_case("at"))
     })
 }
 
@@ -168,7 +196,10 @@ pub(crate) fn ends_in_priced_fraction(src: &str, span: turbo_analysis::Span) -> 
     while denom > start && bytes.get(denom - 1).is_some_and(u8::is_ascii_digit) {
         denom -= 1;
     }
-    denom < end && denom > start && bytes.get(denom - 1) == Some(&b'/') && priced_fraction_end(src, denom) == Some(end)
+    denom < end
+        && denom > start
+        && bytes.get(denom - 1) == Some(&b'/')
+        && priced_fraction(src, denom).is_some_and(|f| f.end == end)
 }
 
 #[cfg(test)]

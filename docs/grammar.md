@@ -803,9 +803,15 @@ where they choose a reading:
   prices nothing, so `¢5 ½ hour ago` is five and a half hours ago. A sign
   right after a year, a date or a clock (`2024€`, `1/2€`, `10:30€`,
   `3pm€`) is no price sign of it: the year, date or clock keeps its
-  reading. A price can also precede a separate date. In `$20 12/5`,
-  `12/5` cannot be the fractional part of a mixed number, so it keeps
-  its date reading. In `$20 1/2`, the proper fraction stays free text.
+  reading.
+  After a price, a slash pair can be a date or a fraction. A unit fraction
+  (a numerator of one and a larger denominator) stays a fraction. In
+  `$20 1/2 at 3pm`, `1/2` stays free text and the clock stands alone.
+  A proper fraction followed by a unit also keeps its fractional reading,
+  as in `$5 3/4 second`, `€12.5 3/4 kg` and `$5 3/4 per hour`. Otherwise
+  the calendar rules can read a valid date, as in `$20 3/4`, `$20 12/25`
+  and `$20 12/5`. A clock can join that date in `$20 3/4 at 3pm`.
+  A third field makes the year explicit, as in `$20 1/2/2026`.
   In `before $2.1.2026 ½ hour ago`, `before` applies to the full date
   and the half-hour move starts after the year.
   A half written before its unit (`half a month`, `a half month`, `medio
