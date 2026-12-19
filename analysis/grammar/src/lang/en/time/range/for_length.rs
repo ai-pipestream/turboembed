@@ -123,6 +123,27 @@ pub(in crate::lang) fn opens_inside_a_length(c: &Ctx<'_>) -> bool {
     c.word(i) == "half" || (c.word(i) == "and" && i.checked_sub(1).is_some_and(amount)) || continues_a_length(c)
 }
 
+/// In `between 7/14 and 3 months from today`, the month and day
+/// open the range. The number before `and` belongs to the date, so
+/// the full duration can move the other end. Keep `1/2` as a fraction
+/// when both fields could be months.
+fn follows_slash_date(v: &[Value], c: &Ctx<'_>) -> bool {
+    let Some(start) = c.start.checked_sub(5) else { return false };
+    if c.word(start) != "between" || !c.is_punct(start + 2, '/') || c.word(start + 4) != "and" {
+        return false;
+    }
+    let (a, b) = (c.raw(start + 1), c.raw(start + 3));
+    if a.len() > 2 || b.len() > 2 || !(start + 1..=c.start).all(|i| c.joins_previous(i)) {
+        return false;
+    }
+    let (Ok(a), Ok(b)) = (a.parse::<i64>(), b.parse::<i64>()) else { return false };
+    let (m, d) = (a.min(b), a.max(b));
+    (1..=12).contains(&m)
+        && d > 12
+        && super::super::date::cal(YearRef::Any, m, d, 0).is_some()
+        && duration_of(c, &v[0]).and_then(|length| length.exact_move()).is_some()
+}
+
 /// Whether the move matched at `c` by the length `v[0]` is only a tail
 /// that moves nothing ([`opens_inside_a_length`]). The last part of a
 /// joined length with no exact length is no such tail (`1.5 years` in `1
@@ -130,7 +151,7 @@ pub(in crate::lang) fn opens_inside_a_length(c: &Ctx<'_>) -> bool {
 /// move keeps the whole phrase in free text as it does alone, where
 /// declining it would read the parts and the day apart.
 pub(in crate::lang) fn moves_only_a_tail(v: &[Value], c: &Ctx<'_>) -> bool {
-    opens_inside_a_length(c) && !(continues_a_length(c) && has_no_exact_length(v, c))
+    opens_inside_a_length(c) && !follows_slash_date(v, c) && !(continues_a_length(c) && has_no_exact_length(v, c))
 }
 
 /// Whether the length `v[0]` has a fraction with no fixed length: of a

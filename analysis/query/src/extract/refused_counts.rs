@@ -19,7 +19,8 @@ use turbo_grammar::time::Unit;
 use turbo_grammar::{Grammar, SPANISH_TIMES};
 
 use super::refused_shifts::{
-    is_ago, is_part_word, is_plain_day, is_plain_weekend, is_relation, is_relation_link, joins_phrase, weekend_anchor,
+    is_ago, is_part_word, is_plain_day, is_plain_weekend, is_relation, is_relation_link, joins_phrase, unread_day,
+    weekend_anchor,
 };
 use super::written_amounts::{Amount, amount_ending_at, is_number_word, is_whole, joins_words};
 use crate::lang_model::{is_despues, with_lowercase};
@@ -416,7 +417,8 @@ fn calendar_range(src: &str, phrase: Span, f: &QueryFilter) -> bool {
     else {
         return false;
     };
-    let Some((a, b)) = first.split_once('/') else { return false };
+    let date = first.split(['-', '\u{2013}', '~']).next().unwrap_or_default();
+    let Some((a, b)) = date.split_once('/') else { return false };
     matches!((a.parse::<u8>(), b.parse::<u8>()), (Ok(1..=12), Ok(13..=31)) | (Ok(13..=31), Ok(1..=12)))
 }
 
@@ -428,18 +430,27 @@ pub(super) fn drop_refused_counted_moves(doc: &Document, filters: &mut Vec<Query
         return;
     }
     let toks = source_word_spans(doc);
-    // After `hace` or before `ago` the move has no day; otherwise a time
-    // filter must read the words from the relation on, so `1.5 to 3 months
-    // from boston` moves no day and keeps its place.
-    let refused_end = |unit: usize, last: usize| -> Option<u32> {
+    // After `hace` or before `ago` the move has no day. Otherwise the
+    // grammar must recognize the anchor, so `1.5 to 3 months from boston`
+    // moves no day and keeps its place.
+    let refused_end = |from: usize, unit: usize, last: usize| -> Option<u32> {
         if last <= unit + 1 {
             return Some(toks[last].end);
         }
         let anchor = toks[last];
-        let clock = with_lowercase(&src[toks[unit].range()], |w| counted_time_unit(w, None))
-            .is_some_and(|(u, _, _)| u.is_clock());
+        // A clock on its own can anchor only clock units. A day can
+        // still move by a mixed length and resolve to a date and time.
+        let is_clock = |i: usize| {
+            with_lowercase(&src[toks[i].range()], |w| counted_time_unit(w, None)).is_some_and(|(u, _, _)| u.is_clock())
+        };
+        let clock = is_clock(unit);
+        let clock_only =
+            clock && (from..unit).all(|i| !with_lowercase(&src[toks[i].range()], counted_part) || is_clock(i));
         let mut end = anchor.end;
         let anchored = with_lowercase(&src[anchor.range()], |w| matches!(w, "now" | "ahora" | "nu"))
+            // In `between 7/14 and 3.5 months from today` the refused
+            // upper move has already taken the filter for `today`.
+            || unread_day(src, &toks, filters, last).is_some()
             || filters.iter().any(|f| {
                 let FilterKind::Temporal(t) = &f.kind else { return false };
                 if is_plain_weekend(t)
@@ -451,11 +462,8 @@ pub(super) fn drop_refused_counted_moves(doc: &Document, filters: &mut Vec<Query
                 }
                 (is_plain_day(t)
                     || t.value_text == "PRESENT_REF"
-                    || clock
-                        && matches!(
-                            t.kind,
-                            TimeKind::Time | TimeKind::TimeRange | TimeKind::DateTime | TimeKind::DateTimeRange
-                        ))
+                    || clock_only && matches!(t.kind, TimeKind::Time | TimeKind::TimeRange)
+                    || clock && matches!(t.kind, TimeKind::DateTime | TimeKind::DateTimeRange))
                     && f.span.start <= anchor.start
                     && anchor.end <= f.span.end
             });
@@ -468,7 +476,7 @@ pub(super) fn drop_refused_counted_moves(doc: &Document, filters: &mut Vec<Query
     let refused: Vec<Span> = (0..toks.len())
         .filter_map(|from| {
             let (start, unit, last) = refused_move(src, &toks, from)?;
-            refused_end(unit, last).map(|end| Span::new(start, end))
+            refused_end(from, unit, last).map(|end| Span::new(start, end))
         })
         .collect();
     filters.retain(|f| !refused.iter().any(|p| p.overlaps(f.span) && !calendar_range(src, *p, f)));

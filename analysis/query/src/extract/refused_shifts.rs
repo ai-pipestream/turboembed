@@ -384,6 +384,11 @@ fn unread_day_after(src: &str, toks: &[Span], filters: &[QueryFilter], filter: &
     while day < toks.len() && day <= relation + 2 && is(day, is_relation_link) {
         day += 1;
     }
+    unread_day(src, toks, filters, day)
+}
+
+/// The day at `day` when the grammar knows its name but no filter covers it.
+pub(super) fn unread_day(src: &str, toks: &[Span], filters: &[QueryFilter], day: usize) -> Option<u32> {
     let word = *toks.get(day)?;
     if filters.iter().any(|f| f.span.overlaps(word)) {
         return None;

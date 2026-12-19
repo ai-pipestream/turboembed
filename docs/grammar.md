@@ -1126,9 +1126,13 @@ where they choose a reading:
   A slash can also join two fields of a date. A complete date range
   keeps its reading when only one field can be the month, as in
   `7/14 to 3 months from today` and `15/06 a 3 meses después de hoy`.
-  With two possible months, the counted move takes the fraction
-  (`1/2 to 3 months from today`). A full date with its year, such as
-  `1/2/2026`, stays a date.
+  `7/14-3 months from today` and `between 7/14 and 3 months from today`
+  keep the same range. With two possible months, the counted move
+  takes the fraction (`1/2 to 3 months from today`). A full date with
+  its year, such as `1/2/2026`, stays a date.
+  A clock alone can anchor a move in clock units. In `1.5 to 3 months
+  and 30 minutes before 5pm`, the separate length and clock bound
+  stand because the length includes months.
   A separate range keeps both bounds. In `1.5 to 3 months from today
   until next year` and `1,5 tot 3 maanden vanaf nu tot en met vrijdag`,
   only the counted length stays free text. The range starts on the

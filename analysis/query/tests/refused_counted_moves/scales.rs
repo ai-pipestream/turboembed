@@ -116,7 +116,16 @@ fn an_inexact_count_stays_free_text_after_scaling_or_reading_a_hyphen() {
             "0,001 tot 3 week geleden",
             "1.5 to twenty-one months from today",
             "1.5 to thirty-two months from today",
-            "between 7/14 and 3 months from today",
+            "between 1/2 and 3 months from today",
+            "1/2-3 months from today",
+            "7/14-3.5 months from today",
+            "between 7/14 and 3.5 months from today",
+            "between 7/14 and 3.5 years after tomorrow",
+            "7/14 to 3.5 months from today",
+            "entre 15/06 y 3,5 meses después de hoy",
+            "1.5 to 3 months and 30 minutes from today",
+            "1.5 to 3 months and 30 minutes ago",
+            "0.001 to 3 hours and 30 minutes before 5pm",
             "entre 1/2 y 3 meses después de hoy",
         ] {
             let (got, free) = rows(&a, query);
@@ -152,4 +161,114 @@ fn bare_habil_needs_a_numeral() {
     assert!(free.is_empty());
     let (adjective, _) = rows(&a, "de 0,5 a un hábil después de hoy");
     assert_eq!(adjective, rows(&a, "después de hoy").0);
+}
+
+#[test]
+fn an_unambiguous_slash_date_opens_the_same_window_across_connectors() {
+    let mut failures = Vec::new();
+    for language in LANGUAGES {
+        let a = analyzer(language);
+        let p = QueryAnalysisProfile::builder()
+            .with_default_language(language)
+            .with_reference_date(Date::new(2026, 7, 14).unwrap())
+            .build()
+            .unwrap();
+        for (day, first) in [("7/14", "2026-07-14T00:00"), ("2/15", "2026-02-15T00:00")] {
+            let control = p.analyze(&format!("{day} to 3 months from today")).unwrap();
+            assert_eq!(control.filters.len(), 1);
+            for prefix in [
+                format!("{day}-3"),
+                format!("{day}- 3"),
+                format!("{day} -3"),
+                format!("{day} - 3"),
+                format!("{day}\u{2013}3"),
+                format!("{day}~3"),
+                format!("between {day} and 3"),
+                format!("BETWEEN {day} AND 3"),
+            ] {
+                let query = format!("{prefix} months from today");
+                let expected = vec![(
+                    query.clone(),
+                    QueryComparisonOp::Range,
+                    Some(local(first)),
+                    Some(local("2026-10-15T00:00")),
+                )];
+                let (got, free) = rows(&a, &query);
+                let plan = p.analyze(&query).unwrap();
+                if got != expected
+                    || !free.is_empty()
+                    || plan.filters.len() != 1
+                    || plan.filters[0].kind != control.filters[0].kind
+                    || plan.filters[0].surface != query
+                    || query[plan.filters[0].span.range()] != query
+                {
+                    failures.push(format!(
+                        "{language} {query}: got {got:?}, free {free:?}, profile {} filters",
+                        plan.filters.len()
+                    ));
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn a_clock_does_not_anchor_a_duration_with_calendar_units() {
+    let mut failures = Vec::new();
+    for language in LANGUAGES {
+        let a = analyzer(language);
+        let p = QueryAnalysisProfile::builder()
+            .with_default_language(language)
+            .with_reference_date(Date::new(2026, 7, 14).unwrap())
+            .build()
+            .unwrap();
+        for tail in [
+            "3 months and 30 minutes before 5pm",
+            "3 months and 30 minutes after 5pm",
+            "3 months and 30 minutes from 5pm",
+            "3 months and 2 hours and 30 minutes before 5pm",
+            "3 years and 30 minutes before 5pm",
+        ] {
+            let query = format!("1.5 to {tail}");
+            let (got, free) = rows(&a, &query);
+            let expected = rows(&a, tail).0;
+            let plan = p.analyze(&query).unwrap();
+            let control = p.analyze(tail).unwrap();
+            if expected.len() != 2
+                || got != expected
+                || !free.contains("1.5")
+                || plan.filters.len() != 2
+                || !plan
+                    .filters
+                    .iter()
+                    .zip(&control.filters)
+                    .all(|(f, c)| f.kind == c.kind && f.surface == c.surface && query[f.span.range()] == f.surface)
+            {
+                failures.push(format!("{language} {query}: got {got:?}, expected {expected:?}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn a_slash_range_after_a_multibyte_prefix_keeps_its_original_surface() {
+    let query = "café between 7/14 and 3 months from today and 30 dollars";
+    let p = QueryAnalysisProfile::builder()
+        .with_default_language("en")
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap();
+    let plan = p.analyze(query).unwrap();
+    let surfaces: Vec<_> = plan
+        .filters
+        .iter()
+        .map(|f| {
+            assert_eq!(f.surface, query[f.span.range()]);
+            f.surface.as_str()
+        })
+        .collect();
+    assert_eq!(surfaces, ["between 7/14 and 3 months from today", "30 dollars"]);
+    assert_eq!(plan.free_text, "café");
 }
