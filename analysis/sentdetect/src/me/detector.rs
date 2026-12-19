@@ -28,6 +28,61 @@ fn unicode_terminator(cp: u32) -> bool {
     cp >= 0x80 && sentence_break(cp) == SentenceBreak::STerm
 }
 
+/// Whether the apostrophe at byte `at` sits inside a word, as in `don't`,
+/// and so opens and closes no quotation.
+fn is_word_apostrophe(text: &str, at: usize) -> bool {
+    let before = text[..at].chars().next_back();
+    let after = text[at + 1..].chars().next();
+    before.is_some_and(char::is_alphanumeric) && after.is_some_and(char::is_alphanumeric)
+}
+
+/// Advances the ASCII quotation state over `text[from..to]`: each `"` and
+/// each `'` outside a word alternates between opening and closing, so a
+/// set flag means the next such mark closes a quotation already open.
+fn advance_quote_state(text: &str, from: usize, to: usize, double_open: &mut bool, single_open: &mut bool) {
+    for (off, c) in text[from..to].char_indices() {
+        match c {
+            '"' => *double_open = !*double_open,
+            '\'' if !is_word_apostrophe(text, from + off) => *single_open = !*single_open,
+            _ => {}
+        }
+    }
+}
+
+/// The end of the closing punctuation right after a direct terminator at
+/// `after`: `Pe`/`Pf` marks, plus an ASCII quote that closes a quotation
+/// the quote state has open. An opening ASCII quote and an apostrophe
+/// inside a word stay with the sentence that follows.
+fn direct_boundary_end(
+    text: &str,
+    after: usize,
+    quote_scan: &mut usize,
+    double_open: &mut bool,
+    single_open: &mut bool,
+) -> usize {
+    advance_quote_state(text, *quote_scan, after, double_open, single_open);
+    let mut end = after;
+    for c in text[after..].chars() {
+        let closes = match c {
+            '"' if *double_open => {
+                *double_open = false;
+                true
+            }
+            '\'' if *single_open && !is_word_apostrophe(text, end) => {
+                *single_open = false;
+                true
+            }
+            _ => matches!(general_category(c), GeneralCategory::Pe | GeneralCategory::Pf),
+        };
+        if !closes {
+            break;
+        }
+        end += c.len_utf8();
+    }
+    *quote_scan = end;
+    end
+}
+
 /// What became of a candidate the model was asked about.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Decision {
@@ -208,6 +263,10 @@ impl SentenceDetector {
         // length when there is none), kept so that a text without
         // whitespace is not searched to its end at every split.
         let (mut ws_from, mut ws_at) = (usize::MAX, 0);
+        // The ASCII quotation state up to `quote_scan`, advanced in step
+        // with the candidates so a direct split can tell a closing ASCII
+        // quote from an opening one.
+        let (mut quote_scan, mut double_open, mut single_open) = (0, false, false);
 
         // The start of the current segment, just after the last split.
         let mut index = Position::default();
@@ -274,12 +333,7 @@ impl SentenceDetector {
             if index.unit != cint.unit {
                 let from = if direct {
                     // Keep closing punctuation with the sentence. Do not consume an opening quote.
-                    after
-                        + text[after..]
-                            .chars()
-                            .take_while(|&c| matches!(general_category(c), GeneralCategory::Pe | GeneralCategory::Pf))
-                            .map(char::len_utf8)
-                            .sum::<usize>()
+                    direct_boundary_end(text, after, &mut quote_scan, &mut double_open, &mut single_open)
                 } else if model.use_token_end() {
                     if !(ws_from <= after && after <= ws_at) {
                         ws_from = after;
@@ -404,6 +458,30 @@ mod tests {
             detector.detect(text, &mut found);
             let found: Vec<_> = found.iter().map(|(s, _)| &text[s.start as usize..s.end as usize]).collect();
             assert_eq!(found, sentences, "{language}: {text}");
+        }
+    }
+
+    #[test]
+    fn ascii_closing_quotes_stay_with_the_sentence_they_close() {
+        for (language, punctuation, text, spans) in [
+            ("ja", "。！？!?", "\"京都です。\"大阪です。", vec![Span::new(0, 17), Span::new(17, 32)]),
+            ("ja", "。！？!?", "'京都です。'大阪です。", vec![Span::new(0, 17), Span::new(17, 32)]),
+            ("ja", "。！？!?", "京都です。\"大阪です。\"", vec![Span::new(0, 15), Span::new(15, 32)]),
+            ("ar", ".!?؟۔", "\"هل وصلت؟\"نعم.", vec![Span::new(0, 17), Span::new(17, 24)]),
+            ("ar", ".!?؟۔", "'هل وصلت؟'نعم.", vec![Span::new(0, 17), Span::new(17, 24)]),
+            ("ar", ".!?؟۔", "هل وصلت؟\"نعم؟\"", vec![Span::new(0, 15), Span::new(15, 25)]),
+            (
+                "ja",
+                "。！？!?",
+                "don't stop。'大阪です。'次です。",
+                vec![Span::new(0, 13), Span::new(13, 30), Span::new(30, 42)],
+            ),
+        ] {
+            let detector = SentenceDetector::new(SentenceModel::test_model_with(language, punctuation));
+            let mut found = Vec::new();
+            detector.detect(text, &mut found);
+            let got: Vec<Span> = found.iter().map(|&(s, _)| s).collect();
+            assert_eq!(got, spans, "{language}: {text}");
         }
     }
 
