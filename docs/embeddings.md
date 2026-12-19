@@ -28,7 +28,10 @@ linear projection head (`core/src/projection.rs`), and a CPU DeBERTa-v3
 encoder (`core/src/deberta/`, [deberta.md](deberta.md)) used by the
 GLiNER, GLiNER2 and GLiREL extractors. Classification heads carried in a
 bundle (`core/src/head.rs`) serve the analysis crates' token tagging and
-document classification.
+document classification, while `turbo-analysis-embed` pools sentence,
+chunk, subword, and entity-mention vectors (`EntityVectors`) on the device
+for downstream indexing and ontology concept linking
+([entity-graph.md](entity-graph.md)).
 
 ## Supported hardware
 

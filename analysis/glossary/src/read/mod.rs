@@ -4,7 +4,7 @@
 mod delimited;
 mod tbx;
 mod write;
-mod xml;
+pub mod xml;
 
 use turbo_analysis::Span;
 use turbo_glossary_layers::Glossary;
@@ -30,10 +30,14 @@ const BOM: &[u8] = b"\xEF\xBB\xBF";
 
 /// The text of `bytes` without a byte order mark, and the number of bytes
 /// the mark took. Anything that is not UTF-8 is refused.
-fn decode(bytes: &[u8]) -> Result<(&str, u32), ReadError> {
+pub fn decode_utf8(bytes: &[u8]) -> Result<(&str, u32), ReadError> {
     let base = if bytes.starts_with(BOM) { BOM.len() } else { 0 };
     match std::str::from_utf8(&bytes[base..]) {
         Ok(text) => Ok((text, base as u32)),
         Err(e) => Err(ReadError::Utf8 { offset: base + e.valid_up_to() }),
     }
+}
+
+fn decode(bytes: &[u8]) -> Result<(&str, u32), ReadError> {
+    decode_utf8(bytes)
 }

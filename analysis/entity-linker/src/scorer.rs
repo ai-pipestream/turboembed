@@ -261,7 +261,7 @@ pub fn context_overlap_score(
 /// `"Abraham Lincoln"`) inherit the cluster anchor's candidate and type evidence.
 pub(crate) fn propagate_coref_candidates(
     clusters: &[Vec<usize>],
-    mention_texts: &[String],
+    mention_texts: &[&str],
     raw_per_mention: &mut [Vec<RawCandidate>],
     type_scores: &mut [Vec<f64>],
     coref_boost: &mut [HashMap<(String, String), f64>],
@@ -321,7 +321,7 @@ pub(crate) fn propagate_coref_candidates(
                     raw_per_mention[m_idx][pos].alias_prior.max(anchor_cand.alias_prior);
             } else {
                 let mut inherited = anchor_cand.clone();
-                inherited.matched_alias = mention_texts[m_idx].clone();
+                inherited.matched_alias = mention_texts[m_idx].to_owned();
                 raw_per_mention[m_idx].push(inherited);
                 type_scores[m_idx].push(anchor_ts);
             }

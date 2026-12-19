@@ -200,15 +200,15 @@ impl Annotator for EntityLinker {
         let text = view.text();
         let provider_refs: Vec<&dyn KbProvider> = self.providers.iter().map(AsRef::as_ref).collect();
 
-        // Extract surface text and NER kind for each entity
-        let mut mention_texts = Vec::with_capacity(n);
-        let mut ner_kinds = Vec::with_capacity(n);
+        // Borrow surface text and NER kind for each entity without copying
+        let mut mention_texts: Vec<&str> = Vec::with_capacity(n);
+        let mut ner_kinds: Vec<&str> = Vec::with_capacity(n);
         for i in 0..n {
             let ix = Ix::<Entities>::new(i as u32);
             let span = entities.spans.get(ix);
             // Spans were checked by `check_inputs`; `get` keeps this panic-free regardless.
-            mention_texts.push(text.get(span.start as usize..span.end as usize).unwrap_or_default().to_owned());
-            ner_kinds.push(entities.kinds.label(entities.kind[i]).to_owned());
+            mention_texts.push(text.get(span.start as usize..span.end as usize).unwrap_or_default());
+            ner_kinds.push(entities.kinds.label(entities.kind[i]));
         }
 
         // Precompute local and document context term sets per entity
@@ -235,7 +235,7 @@ impl Annotator for EntityLinker {
             let mut cands = Vec::new();
             for p in &self.providers {
                 let mut pc = p.generate_candidates_with_policy(
-                    &mention_texts[i],
+                    mention_texts[i],
                     qvec,
                     self.config.max_candidates_per_provider,
                     self.config.fuzzy_threshold,
@@ -243,7 +243,7 @@ impl Annotator for EntityLinker {
                 );
                 cands.append(&mut pc);
             }
-            let ts: Vec<f64> = cands.iter().map(|c| type_compatibility(&ner_kinds[i], &c.entity_types)).collect();
+            let ts: Vec<f64> = cands.iter().map(|c| type_compatibility(ner_kinds[i], &c.entity_types)).collect();
             raw_per_mention.push(cands);
             type_scores.push(ts);
         }
@@ -330,7 +330,7 @@ impl Annotator for EntityLinker {
                     let nil_key = if let Some(g) = entity_to_coref_group[i] {
                         format!("coref:{g}")
                     } else {
-                        let f = fold_alias(&mention_texts[i]);
+                        let f = fold_alias(mention_texts[i]);
                         if f.is_empty() { format!("span:{i}") } else { format!("surf:{f}") }
                     };
                     let cluster_id = *nil_key_to_cluster.entry(nil_key).or_insert_with(|| {
@@ -341,7 +341,7 @@ impl Annotator for EntityLinker {
                     out.kb_id.push(None);
                     out.provider_id.push(String::new());
                     out.canonical_name.push(String::new());
-                    out.matched_alias.push(mention_texts[i].clone());
+                    out.matched_alias.push(mention_texts[i].to_owned());
                     out.score.push(top_score);
                     out.nil_reason.push(Some(reason));
                     out.nil_cluster.push(Some(cluster_id));
