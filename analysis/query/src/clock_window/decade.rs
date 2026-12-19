@@ -52,3 +52,15 @@ pub(crate) fn bare_decade_end(text: &str, starts: &[u32], ends: &[u32], hi: usiz
     let next = starts.get(hi).map_or(text.len(), |&s| s as usize);
     end + text[end..next].trim_end().len()
 }
+
+/// Whether a list conjunction and optional article reach a following four-digit year.
+pub(crate) fn year_list_tail(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
+    let token = |i| token_at(text, starts, ends, i);
+    let year = |i| i < starts.len() && token(i).len() == 4 && token(i).bytes().all(|b| b.is_ascii_digit());
+    let article = |i| with_lowercase(token(i), |word| matches!(word, "el" | "la" | "año"));
+    (year(k) && k > 0 && article(k - 1))
+        || (article(k)
+            && year(k + 1)
+            && k > 0
+            && with_lowercase(token(k - 1), |word| matches!(word, "y" | "e" | "o" | "ni")))
+}

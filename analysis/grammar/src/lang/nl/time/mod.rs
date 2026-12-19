@@ -270,6 +270,16 @@ fn is_currency(c: char) -> bool {
     turbo_unicode::category::general_category(c) == turbo_unicode::category::GeneralCategory::Sc
 }
 
+/// Two digits following `decennium` can count a time unit (`90 jaar`).
+/// The written `00` always names the decade starting in 2000.
+fn counts_after_decennium(ctx: &Ctx<'_>, a: usize) -> bool {
+    let word = ctx.word(a);
+    word.len() == 2
+        && word != "00"
+        && ctx.joins_previous(a + 1)
+        && DUTCH_TIMES.lexicon().lookup(ctx.word(a + 1)).iter().any(|e| e.dim == UNIT)
+}
+
 /// Whether the numeral at `a` goes on naming the unit the match ends
 /// in. A unit a rule numbers can judge its number, as the English
 /// `numbers_the_unit` does: a week number a year has (`week 31`,
@@ -286,12 +296,7 @@ fn numeral_goes_on(ctx: &Ctx<'_>, a: usize) -> bool {
         "week" => word.len() <= 2 && word.parse::<u8>().is_ok_and(|n| (1..=53).contains(&n)),
         "jaar" | "jr" => word.len() == 4 && word.parse::<i64>().is_ok_and(|n| (1000..3000).contains(&n)),
         "decennium" => {
-            let counts = word.len() == 2
-                && word != "00"
-                && a + 1 < ctx.lexed.len()
-                && ctx.joins_previous(a + 1)
-                && DUTCH_TIMES.lexicon().lookup(ctx.word(a + 1)).iter().any(|e| e.dim == UNIT);
-            !counts
+            !counts_after_decennium(ctx, a)
                 && (word.len() == 2 || word.len() == 4 && !word.starts_with('0'))
                 && word.parse::<i64>().is_ok_and(|n| n % 10 == 0)
         }

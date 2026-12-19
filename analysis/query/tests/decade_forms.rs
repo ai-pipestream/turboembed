@@ -1,8 +1,9 @@
 //! A decade named through its noun reads as the decade: Spanish `la
-//! década de los 90`, `la década del noventa`, `el decenio de 1990`, and
-//! Dutch `het decennium 1990`, `het decennium van de jaren 90`. A year
-//! that names no decade keeps its year reading, and `00` is the decade
-//! from 2000 in every form.
+//! década de los 90`, `la década del noventa`, `el decenio de 1990`,
+//! `los años 2000`, and Dutch `het decennium 1990`, `het decennium van
+//! de jaren 90`, `de jaren nul`. A year that names no decade keeps its
+//! year reading, and `00` is the decade from 2000 in every form. A bare
+//! `het decennium` before digits that name no decade reads nothing.
 
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
@@ -167,6 +168,7 @@ fn a_decade_written_00_is_the_ten_years_from_2000() {
         &["nl"],
         &[
             ("het decennium 00", "het decennium 00", Range, d),
+            ("het decennium 00 jaar", "het decennium 00", Range, d),
             ("het decennium van 00", "het decennium van 00", Range, d),
             ("decennium 00", "decennium 00", Range, d),
             ("het decennium van de jaren 00", "het decennium van de jaren 00", Range, d),
@@ -248,7 +250,7 @@ fn dutch_two_digits_after_decennium_stay_a_count() {
     let analyzer = analyzer("nl");
     let now = (Some(local("2020-01-01T00:00")), Some(local("2030-01-01T00:00")));
     let nineties = (Some(local("1990-01-01T00:00")), Some(local("2000-01-01T00:00")));
-    let cases: [(&str, Vec<Row>); 7] = [
+    let cases: [(&str, Vec<Row>); 9] = [
         (
             "een decennium van 10 jaar",
             vec![("een decennium".to_string(), Eq, None, None), ("10 jaar".to_string(), Eq, None, None)],
@@ -261,7 +263,14 @@ fn dutch_two_digits_after_decennium_stay_a_count() {
             "het decennium van 20 jaren",
             vec![("het decennium".to_string(), Range, now.0, now.1), ("20 jaren".to_string(), Eq, None, None)],
         ),
-        // Two digits that no time unit follows still name the decade.
+        (
+            "het decennium 05 jaar",
+            vec![("het decennium".to_string(), Range, now.0, now.1), ("05 jaar".to_string(), Eq, None, None)],
+        ),
+        (
+            "het decennium 20 dagen",
+            vec![("het decennium".to_string(), Range, now.0, now.1), ("20 dagen".to_string(), Eq, None, None)],
+        ),
         ("het decennium 90", vec![("het decennium 90".to_string(), Range, nineties.0, nineties.1)]),
         ("het decennium 90 projecten", vec![("het decennium 90".to_string(), Range, nineties.0, nineties.1)]),
         ("decennium 90 euro", vec![("decennium 90".to_string(), Range, nineties.0, nineties.1)]),
@@ -272,6 +281,239 @@ fn dutch_two_digits_after_decennium_stay_a_count() {
         let (got, free) = temporal(&analyzer, query);
         if got != want {
             misses.push(format!("nl {query:?}: got {got:?} free {free:?}, want {want:?}"));
+        }
+    }
+    assert!(misses.is_empty(), "\n{}", misses.join("\n"));
+}
+
+/// `nul` names the ten years from 2000, as the written `00` does: `de
+/// jaren nul`, bare `jaren nul`, and after `het decennium van`.
+#[test]
+fn a_dutch_decade_named_nul_is_the_ten_years_from_2000() {
+    use QueryComparisonOp::{Gte, Lt, Range};
+    let d = (Some(local("2000-01-01T00:00")), Some(local("2010-01-01T00:00")));
+    check(
+        &["nl"],
+        &[
+            ("de jaren nul", "de jaren nul", Range, d),
+            ("jaren nul", "jaren nul", Range, d),
+            ("De Jaren Nul", "De Jaren Nul", Range, d),
+            ("het decennium van de jaren nul", "het decennium van de jaren nul", Range, d),
+            ("het decennium van jaren nul", "het decennium van jaren nul", Range, d),
+            ("sinds de jaren nul", "sinds de jaren nul", Gte, (d.0, None)),
+            ("voor de jaren nul", "voor de jaren nul", Lt, (None, d.0)),
+        ],
+    );
+}
+
+/// `los años 2000` names the decade, as `de jaren 2000` and `la década
+/// de 2000` do. A four-digit year that names no decade stays a year.
+#[test]
+fn a_spanish_years_with_a_round_year_reads_as_the_decade() {
+    use QueryComparisonOp::{Gte, Lt, Range};
+    let d = (Some(local("2000-01-01T00:00")), Some(local("2010-01-01T00:00")));
+    let n = nineties();
+    let y1995 = (Some(local("1995-01-01T00:00")), Some(local("1996-01-01T00:00")));
+    check(
+        &["es", "en"],
+        &[
+            ("los años 2000", "los años 2000", Range, d),
+            ("los años 1990", "los años 1990", Range, n),
+            ("los anos 2000", "los anos 2000", Range, d),
+            ("Los Años 2000", "Los Años 2000", Range, d),
+            ("desde los años 2000", "desde los años 2000", Gte, (d.0, None)),
+            ("antes de los años 2000", "antes de los años 2000", Lt, (None, d.0)),
+            ("los años 1995", "1995", Range, y1995),
+        ],
+    );
+}
+
+/// `het decennium` before digits that name no decade reads nothing: the
+/// bare noun no longer falls back to the running decade there. Alone it
+/// still reads as the running decade, and a real year after it still
+/// reads as that year.
+#[test]
+fn a_dutch_decennium_before_dead_digits_reads_nothing() {
+    use QueryComparisonOp::Range;
+    let running = (Some(local("2020-01-01T00:00")), Some(local("2030-01-01T00:00")));
+    let y1995 = (Some(local("1995-01-01T00:00")), Some(local("1996-01-01T00:00")));
+    check(&["nl"], &[("het decennium", "het decennium", Range, running), ("het decennium 1995", "1995", Range, y1995)]);
+    let analyzer = analyzer("nl");
+    let mut misses = Vec::new();
+    for query in ["het decennium 05", "het decennium 0", "het decennium 090", "het decennium 05\n\njaar"] {
+        let (got, free) = temporal(&analyzer, query);
+        if !got.is_empty() {
+            misses.push(format!("nl {query:?}: got {got:?} free {free:?}"));
+        }
+    }
+    assert!(misses.is_empty(), "\n{}", misses.join("\n"));
+}
+
+/// Years listed after `los años` are those years: the first is no decade
+/// when another four-digit year follows it, alone or after a comma, `y`,
+/// `e` or `o`, including an article or `año` before the next year.
+#[test]
+fn spanish_years_in_a_list_read_as_each_year() {
+    let year = |y: i32| {
+        let (start, end) = (local(&format!("{y}-01-01T00:00")), local(&format!("{}-01-01T00:00", y + 1)));
+        (y.to_string(), QueryComparisonOp::Range, Some(start), Some(end))
+    };
+    let lists: [(&str, &[i32]); 17] = [
+        ("los años 2020 y 2021", &[2020, 2021]),
+        ("los años 2000, 2001 y 2002", &[2000, 2001, 2002]),
+        ("en los años 2010 y 2011 hubo crisis", &[2010, 2011]),
+        ("durante los años 2000 y 2001", &[2000, 2001]),
+        ("los años 2000 o 2001", &[2000, 2001]),
+        ("los años 2020, 2021", &[2020, 2021]),
+        ("los años 1990, 2000 y 2010", &[1990, 2000, 2010]),
+        ("los años 2020 2021", &[2020, 2021]),
+        ("los anos 2020 y 2021", &[2020, 2021]),
+        ("los años 2000 y el 2001", &[2000, 2001]),
+        ("los años 2000 e 2001", &[2000, 2001]),
+        ("los años 2000, el 2001 y el 2002", &[2000, 2001, 2002]),
+        ("los años 1990 y el 1991", &[1990, 1991]),
+        ("los años 2010 y el 2011", &[2010, 2011]),
+        ("los años 2020 y el 2021", &[2020, 2021]),
+        ("durante los años 2000 y el 2001", &[2000, 2001]),
+        ("los años 2000, y el 2001", &[2000, 2001]),
+    ];
+    let mut misses = Vec::new();
+    for lang in ["es", "en", "nl"] {
+        let analyzer = analyzer(lang);
+        for (query, years) in lists {
+            let want: Vec<Row> = years.iter().map(|&y| year(y)).collect();
+            let (got, free) = temporal(&analyzer, query);
+            if got != want {
+                misses.push(format!("{lang} {query:?}: got {got:?} free {free:?}, want {want:?}"));
+            }
+        }
+        let (got, _) = temporal(&analyzer, "los años 2000 y año 2001");
+        let mut with_noun = vec![year(2000)];
+        let (_, op, start, end) = year(2001);
+        with_noun.push(("año 2001".to_string(), op, start, end));
+        if got != with_noun {
+            misses.push(format!("{lang} repeated año: got {got:?}, want {with_noun:?}"));
+        }
+    }
+    assert!(misses.is_empty(), "\n{}", misses.join("\n"));
+}
+
+/// Years listed after `los años` with wider separators are those years:
+/// a semicolon, an em dash, `ó`, `ni`, `y/o`, a comma before a
+/// conjunction, and a comma or `y/o` after `entre`, where only a `y`
+/// that directly joins two years joins a range. An en dash joins the
+/// two years as one range instead.
+#[test]
+fn spanish_years_in_wider_lists_read_as_each_year() {
+    let year = |y: i32| {
+        let (start, end) = (local(&format!("{y}-01-01T00:00")), local(&format!("{}-01-01T00:00", y + 1)));
+        (y.to_string(), QueryComparisonOp::Range, Some(start), Some(end))
+    };
+    let lists: [(&str, &[i32]); 21] = [
+        ("los años 2020; 2021", &[2020, 2021]),
+        ("los años 2020\u{2014}2021", &[2020, 2021]),
+        ("los años 2020 ó 2021", &[2020, 2021]),
+        ("los años 2020 ni 2021", &[2020, 2021]),
+        ("los años 2020 y/o 2021", &[2020, 2021]),
+        ("entre los años 2020, 2021", &[2020, 2021]),
+        ("los años 2020, y 2021", &[2020, 2021]),
+        ("entre los años 2020 y/o 2021", &[2020, 2021]),
+        ("los años 2000 y/o el 2001", &[2000, 2001]),
+        ("los años 2000 y/o la 2001", &[2000, 2001]),
+        ("los años 2000, y/o el 2001", &[2000, 2001]),
+        ("los años 2000; y/o el 2001", &[2000, 2001]),
+        ("los años 1990 y/o el 1991", &[1990, 1991]),
+        ("los años 2020 y/o el 2021", &[2020, 2021]),
+        ("entre los años 2000 y/o el 2010", &[2000, 2010]),
+        ("los años 2000 y/o El 2001", &[2000, 2001]),
+        ("los años 2000 y/o La 2001", &[2000, 2001]),
+        ("los años 2000 y/o EL 2001", &[2000, 2001]),
+        ("los años 2000 y/O El 2001", &[2000, 2001]),
+        ("LOS AÑOS 2000 Y/O EL 2001", &[2000, 2001]),
+        ("Los Años 2000 Y/O El 2001", &[2000, 2001]),
+    ];
+    let mut misses = Vec::new();
+    for lang in ["es", "en", "nl"] {
+        let analyzer = analyzer(lang);
+        for (query, years) in lists {
+            let want: Vec<Row> = years.iter().map(|&y| year(y)).collect();
+            let (got, free) = temporal(&analyzer, query);
+            if got != want {
+                misses.push(format!("{lang} {query:?}: got {got:?} free {free:?}, want {want:?}"));
+            }
+        }
+    }
+    assert!(misses.is_empty(), "\n{}", misses.join("\n"));
+    check(
+        &["es", "en", "nl"],
+        &[(
+            "los años 2020\u{2013}2021",
+            "2020\u{2013}2021",
+            QueryComparisonOp::Range,
+            (Some(local("2020-01-01T00:00")), Some(local("2022-01-01T00:00"))),
+        )],
+    );
+}
+
+/// A round year after `los años` is still the decade when no year
+/// follows it in its paragraph: before a second `los años`, two digits
+/// or a word, also a time word of four letters, and before a year after
+/// a blank line. After `entre` the two years are the ends of one range.
+#[test]
+fn a_spanish_round_year_with_no_year_after_it_stays_the_decade() {
+    use QueryComparisonOp::Range;
+    let d = (Some(local("2000-01-01T00:00")), Some(local("2010-01-01T00:00")));
+    let tens = (Some(local("2010-01-01T00:00")), Some(local("2020-01-01T00:00")));
+    let both = (Some(local("2000-01-01T00:00")), Some(local("2011-01-01T00:00")));
+    let yesterday = (Some(local("2026-07-13T00:00")), Some(local("2026-07-14T00:00")));
+    let y2001 = (Some(local("2001-01-01T00:00")), Some(local("2002-01-01T00:00")));
+    check(&["es", "en", "nl"], &[("entre los años 2000 y 2010", "entre los años 2000 y 2010", Range, both)]);
+    let decade = ("los años 2000".to_string(), Range, d.0, d.1);
+    let mut misses = Vec::new();
+    for lang in ["es", "en", "nl"] {
+        let analyzer = analyzer(lang);
+        for (query, rest) in [
+            ("los años 2000 y los años 2010", vec![("los años 2010".to_string(), Range, tens.0, tens.1)]),
+            ("los años 2000 y 90", vec![]),
+            ("los años 2000 y algo", vec![]),
+            ("los años 2000\n\n2001 fue distinto", vec![("2001".to_string(), Range, y2001.0, y2001.1)]),
+            ("los años 2000,\n\n2001 fue distinto", vec![("2001".to_string(), Range, y2001.0, y2001.1)]),
+            ("los años 2000\n\ny 2001 fue distinto", vec![("2001".to_string(), Range, y2001.0, y2001.1)]),
+            ("los años 2000 y ayer", vec![("ayer".to_string(), Range, yesterday.0, yesterday.1)]),
+        ] {
+            let want: Vec<Row> = std::iter::once(decade.clone()).chain(rest).collect();
+            let (got, free) = temporal(&analyzer, query);
+            if got != want {
+                misses.push(format!("{lang} {query:?}: got {got:?} free {free:?}, want {want:?}"));
+            }
+        }
+    }
+    assert!(misses.is_empty(), "\n{}", misses.join("\n"));
+}
+
+/// Only a number in the same paragraph takes the running decade away
+/// from `het decennium`: a word after it, or digits after a blank line,
+/// leave it. A two-digit time count is covered separately above.
+/// Other counts like `5 dingen` still suppress the running decade.
+#[test]
+fn a_dutch_decennium_checks_numbers_in_its_own_paragraph() {
+    use QueryComparisonOp::Range;
+    let running =
+        ("het decennium".to_string(), Range, Some(local("2020-01-01T00:00")), Some(local("2030-01-01T00:00")));
+    let year = (Some(local("2026-01-01T00:00")), Some(local("2027-01-01T00:00")));
+    check(&["nl"], &[("het jaar 5", "het jaar", Range, year)]);
+    let analyzer = analyzer("nl");
+    let mut misses = Vec::new();
+    for query in ["het decennium was goed", "het decennium\n\n1990 was goed", "het decennium\n\n5 dingen"] {
+        let (got, free) = temporal(&analyzer, query);
+        if got.first() != Some(&running) {
+            misses.push(format!("nl {query:?}: got {got:?} free {free:?}, want the running decade first"));
+        }
+    }
+    for query in ["het decennium 3 keer", "het decennium 5 dingen"] {
+        let (got, free) = temporal(&analyzer, query);
+        if !got.is_empty() {
+            misses.push(format!("nl {query:?}: got {got:?} free {free:?}, want no filter"));
         }
     }
     assert!(misses.is_empty(), "\n{}", misses.join("\n"));
