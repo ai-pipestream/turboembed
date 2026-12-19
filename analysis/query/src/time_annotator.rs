@@ -359,8 +359,7 @@ impl Annotator for QueryTimeAnnotator {
             while hi < n
                 && (hi - i <= 4
                     || after_signed_article(hi)
-                    || (self.is_spanish && crate::clock_window::joined_bound(text, starts, ends, hi))
-                    || crate::clock_window::year_list_tail(text, starts, ends, hi))
+                    || (self.is_spanish && crate::clock_window::joined_bound(text, starts, ends, hi)))
                 && in_time_context(hi)
             {
                 hi += 1;
@@ -370,7 +369,9 @@ impl Annotator for QueryTimeAnnotator {
             if hi == i + 5 {
                 hi = extend_clock_tail(text, starts, ends, lo, hi, self.is_spanish);
             }
-            hi = crate::clock_window::past_bare_decade(text, starts, ends, hi, self.is_spanish);
+            if self.is_spanish {
+                hi = crate::clock_window::extend_decade_tail(text, starts, ends, i, hi);
+            }
             if let Some(last) = windows.last_mut()
                 && lo <= last.1
             {

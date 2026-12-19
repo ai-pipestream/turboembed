@@ -92,3 +92,32 @@ fn a_fresh_parse_gives_the_same_index() {
     }
     assert_eq!(fresh.key_count(), shared.key_count());
 }
+
+#[test]
+fn antarctic_aliases_exclude_country_labels() {
+    for row in BUNDLED_TABLE.lines().filter(|line| !line.starts_with('#')) {
+        let fields: Vec<_> = row.split(';').collect();
+        if fields[6] == "AQ" {
+            for alias in fields[3].split('|').filter(|s| !s.is_empty()) {
+                assert!(
+                    turbo_geo::english_country(alias).is_none()
+                        && !alias.eq_ignore_ascii_case("USA")
+                        && !alias.eq_ignore_ascii_case("UK"),
+                    "{} has country alias {alias}",
+                    fields[2]
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn zucchelli_station_keeps_its_local_name() {
+    let g = BundledGazetteer::get();
+    assert!(g.lookup("Italy").is_empty());
+    let station = g.by_id("naturalearth", "1159146079").unwrap();
+    assert_eq!(station.name(), "Zucchelli Station");
+    assert_eq!(station.country_code(), Some("AQ"));
+    assert_eq!(g.lookup("Zucchelli Station"), [station]);
+    assert_eq!(g.lookup("Formerly Terra Nova Bay"), [station]);
+}

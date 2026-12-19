@@ -89,6 +89,8 @@ pub enum Error {
     /// `GISTrainer` refuses a `Threads` value below one
     /// (`IllegalArgumentException`).
     Threads(i32),
+    /// The OS could not start a training thread; the text is its error.
+    ThreadSpawn(String),
     /// `QNTrainer` and `QNMinimizer` refuse a count that is not positive:
     /// `NumOfUpdates`, `MaxFctEval`, `Threads` or `Iterations`
     /// (`IllegalArgumentException`).
@@ -173,6 +175,7 @@ impl fmt::Display for Error {
             Error::Properties(e) => write!(f, "parameters file: {e}"),
             Error::BothSmoothings => f.write_str("Cannot set both Gaussian smoothing and Simple smoothing"),
             Error::Threads(n) => write!(f, "threads must be at least one or greater but is {n}!"),
+            Error::ThreadSpawn(e) => write!(f, "could not start a training thread: {e}"),
             Error::NotPositive { key, value } => {
                 write!(f, "parameter {key} must be positive but is {value} (IllegalArgumentException)")
             }

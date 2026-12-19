@@ -82,14 +82,10 @@ pub(in crate::lang) fn b_years_digits(v: &[Value], c: &Ctx<'_>) -> Option<Value>
     }
 }
 
-/// Whether another four-digit year follows the match in its paragraph,
-/// alone or after a separator sequence: a comma or semicolon, then a
-/// conjunction, either alone, an en or em dash alone, `y`, `e`, `o` or
-/// `ni`, with `y/o` counting as one conjunction: `los años 2020 y
-/// 2021` and `los años 2020, y 2021` list two years, and the first of
-/// them is no decade. The next year may take an article or repeat `año`.
-/// After `entre` only a `y` that directly joins two years, not the `y`
-/// of `y/o`, joins them as one range.
+/// A following year makes `los años 2000 y los 2001` a list of years.
+/// Conjunctions include `y o`, `y/o` and `o bien`. The next year may
+/// repeat an article or the singular noun. A new `los años` instead
+/// starts another decade. Only a direct `entre ... y YEAR` joins a range.
 fn lists_years(c: &Ctx<'_>) -> bool {
     let Some(first) = c.after() else { return false };
     let year = |a: usize| c.raw(a).len() == 4 && c.raw(a).bytes().all(|b| b.is_ascii_digit());
@@ -101,18 +97,18 @@ fn lists_years(c: &Ctx<'_>) -> bool {
         return false;
     }
     let mut a = first;
-    let comma = c.is_punct(a, ',') || c.is_punct(a, ';');
-    if comma || c.is_punct(a, '\u{2013}') || c.is_punct(a, '\u{2014}') {
+    if c.is_punct(a, ',') || c.is_punct(a, ';') || c.is_punct(a, '\u{2013}') || c.is_punct(a, '\u{2014}') {
         a += 1;
     }
-    if (a == first || comma) && a < c.lexed.len() && matches!(c.word(a), "y" | "e" | "o" | "ni") {
-        let was_y = c.word(a) == "y";
+    while a < c.lexed.len() && matches!(c.word(a), "y" | "e" | "o" | "ni") {
+        let link = c.word(a);
         a += 1;
-        if was_y && a + 1 < c.lexed.len() && c.is_punct(a, '/') && c.word(a + 1) == "o" {
-            a += 2;
+        let slash = link == "y" && a + 1 < c.lexed.len() && c.is_punct(a, '/') && c.word(a + 1) == "o";
+        if slash || (link == "o" && a < c.lexed.len() && c.word(a) == "bien") {
+            a += 1;
         }
     }
-    while a < c.lexed.len() && matches!(c.word(a), "el" | "la" | "año") {
+    while a < c.lexed.len() && matches!(c.word(a), "el" | "la" | "los" | "las" | "año" | "ano") {
         a += 1;
     }
     a < c.lexed.len() && (first..=a).all(|i| c.joins_previous(i)) && year(a)

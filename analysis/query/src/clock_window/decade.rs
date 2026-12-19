@@ -1,6 +1,5 @@
-//! A bare Spanish decade, `los noventa` or `los 90`: the round ten after
-//! `los` that opens a window, and how far that window runs so the grammar
-//! sees what follows the number.
+//! Spanish decades and year lists. Give the grammar the words following
+//! `los 90` or `los años 2000` to distinguish counts, decades and years.
 
 use super::{token_at, token_is};
 use crate::lang_model::with_lowercase;
@@ -34,11 +33,16 @@ pub(crate) fn bare_decade(text: &str, starts: &[u32], ends: &[u32], k: usize) ->
     tens && k > 0 && token_is(text, starts, ends, k - 1, "los")
 }
 
-/// A window that ends on a bare decade's number takes the token after it,
-/// so the grammar sees whether the number counts that word (`los noventa
-/// libros`) or ends the phrase (`los noventa`).
-pub(crate) fn past_bare_decade(text: &str, starts: &[u32], ends: &[u32], hi: usize, spanish: bool) -> usize {
-    if spanish && hi < starts.len() && bare_decade(text, starts, ends, hi - 1) { hi + 1 } else { hi }
+/// Keep a following year in a list, or one token after a bare decade
+/// so the grammar can tell a count (`los noventa libros`) from a decade.
+pub(crate) fn extend_decade_tail(text: &str, starts: &[u32], ends: &[u32], trigger: usize, hi: usize) -> usize {
+    if hi == starts.len() {
+        return hi;
+    }
+    if bare_decade(text, starts, ends, hi - 1) {
+        return hi + 1;
+    }
+    year_list_end(text, starts, ends, trigger, hi)
 }
 
 /// Where a window's text ends. After a bare decade's number it runs on to
@@ -53,14 +57,34 @@ pub(crate) fn bare_decade_end(text: &str, starts: &[u32], ends: &[u32], hi: usiz
     end + text[end..next].trim_end().len()
 }
 
-/// Whether a list conjunction and optional article reach a following four-digit year.
-pub(crate) fn year_list_tail(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
+/// A year after `los años 2000` can lie past the window's usual reach,
+/// as in `y/o los 2001`. Include the whole list tail for the grammar to
+/// judge. A repeated plural noun starts a fresh phrase instead.
+fn year_list_end(text: &str, starts: &[u32], ends: &[u32], trigger: usize, hi: usize) -> usize {
     let token = |i| token_at(text, starts, ends, i);
-    let year = |i| i < starts.len() && token(i).len() == 4 && token(i).bytes().all(|b| b.is_ascii_digit());
-    let article = |i| with_lowercase(token(i), |word| matches!(word, "el" | "la" | "año"));
-    (year(k) && k > 0 && article(k - 1))
-        || (article(k)
-            && year(k + 1)
-            && k > 0
-            && with_lowercase(token(k - 1), |word| matches!(word, "y" | "e" | "o" | "ni")))
+    let year = |i| token(i).len() == 4 && token(i).bytes().all(|b| b.is_ascii_digit());
+    if trigger == 0
+        || hi <= trigger + 1
+        || trigger + 2 >= starts.len()
+        || !token_is(text, starts, ends, trigger - 1, "los")
+        || !with_lowercase(token(trigger), |w| matches!(w, "años" | "anos"))
+        || !year(trigger + 1)
+    {
+        return hi;
+    }
+    for k in trigger + 2..starts.len() {
+        if k >= hi && turbo_grammar::engine::lexer::in_address(text, starts[k] as usize, ends[k] as usize) {
+            break;
+        }
+        if year(k) {
+            return hi.max(k + 1);
+        }
+        if !with_lowercase(token(k), |w| {
+            matches!(w, "y" | "e" | "o" | "ó" | "o\u{301}" | "ni" | "bien" | "/" | "," | ";")
+                || matches!(w, "el" | "la" | "los" | "las" | "año" | "ano" | "an\u{303}o")
+        }) {
+            break;
+        }
+    }
+    hi
 }

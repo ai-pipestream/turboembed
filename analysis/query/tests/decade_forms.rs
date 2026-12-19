@@ -409,7 +409,25 @@ fn spanish_years_in_wider_lists_read_as_each_year() {
         let (start, end) = (local(&format!("{y}-01-01T00:00")), local(&format!("{}-01-01T00:00", y + 1)));
         (y.to_string(), QueryComparisonOp::Range, Some(start), Some(end))
     };
-    let lists: [(&str, &[i32]); 21] = [
+    let lists: [(&str, &[i32]); 39] = [
+        ("los años 2000 o bien el 2001", &[2000, 2001]),
+        ("los años 2000 y/o bien los 2001", &[2000, 2001]),
+        ("los años 2000 y o ni el 2001", &[2000, 2001]),
+        ("los anos 2000 y el ano 2001", &[2000, 2001]),
+        ("los años 2000 y los 2001", &[2000, 2001]),
+        ("los años 2000 y ano 2001", &[2000, 2001]),
+        ("los años 2020 y o 2021", &[2020, 2021]),
+        ("entre los años 2000 y los 2001", &[2000, 2001]),
+        ("entre los años 2000 y ano 2001", &[2000, 2001]),
+        ("entre los años 2020 y o 2021", &[2020, 2021]),
+        ("los años 2000 y/o los 2001", &[2000, 2001]),
+        ("los años 2000 y/o ano 2001", &[2000, 2001]),
+        ("los años 2020 y o el 2021", &[2020, 2021]),
+        ("LOS AÑOS 2000 Y/O LOS 2001", &[2000, 2001]),
+        ("los años 2020 y ó el 2021", &[2020, 2021]),
+        ("los años 2020 y las 2021", &[2020, 2021]),
+        ("los años 2020, y o los 2021", &[2020, 2021]),
+        ("los años 2020, y / o el 2021", &[2020, 2021]),
         ("los años 2020; 2021", &[2020, 2021]),
         ("los años 2020\u{2014}2021", &[2020, 2021]),
         ("los años 2020 ó 2021", &[2020, 2021]),
@@ -474,6 +492,9 @@ fn a_spanish_round_year_with_no_year_after_it_stays_the_decade() {
         let analyzer = analyzer(lang);
         for (query, rest) in [
             ("los años 2000 y los años 2010", vec![("los años 2010".to_string(), Range, tens.0, tens.1)]),
+            ("los años 2000 y los\n\n2001", vec![("2001".to_string(), Range, y2001.0, y2001.1)]),
+            ("los años 2000 y o\n\n2001", vec![("2001".to_string(), Range, y2001.0, y2001.1)]),
+            ("los años 2000 y los https://example.com 2001", vec![("2001".to_string(), Range, y2001.0, y2001.1)]),
             ("los años 2000 y 90", vec![]),
             ("los años 2000 y algo", vec![]),
             ("los años 2000\n\n2001 fue distinto", vec![("2001".to_string(), Range, y2001.0, y2001.1)]),
