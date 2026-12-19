@@ -366,6 +366,23 @@ fn joined_bare_durations_read_the_duration_alone() {
     }
 }
 
+/// A no-less shift the clock cannot show whole is no lower bound: the
+/// rule refuses it instead of truncating the inclusive bound, so no
+/// filter spans the whole query.
+#[test]
+fn a_subsecond_no_less_shift_is_no_lower_bound() {
+    for (language, query) in [
+        ("en", "no less than 1.5 seconds after today"),
+        ("en", "not less than 1.5 seconds after today"),
+        ("en", "no less than 1 day and 1.5 seconds after today"),
+        ("nl", "niet minder dan 1,5 seconde na vandaag"),
+    ] {
+        let analyzer = analyzer(language);
+        let (got, _) = rows(&analyzer, query);
+        assert!(got.iter().all(|(surface, ..)| surface != query), "{language} {query:?}: {got:?}");
+    }
+}
+
 /// The profile API runs the same pipeline: each comparator-gap joining
 /// is one Since-bound filter over the whole query there too, and the
 /// spaced and hyphen-only controls read the same.

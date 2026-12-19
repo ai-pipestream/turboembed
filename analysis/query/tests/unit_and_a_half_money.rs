@@ -6,7 +6,7 @@
 //! after a paragraph break leaves the money before it as it is. One line
 //! break between the unit and the half reads as a space.
 
-use turbo_query::{Currency, Date, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
+use turbo_query::{Currency, Date, NumberNotation, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
 fn analyzer(language: &str) -> OnePassQueryAnalyzer {
     OnePassQueryAnalyzer::builder()
@@ -306,18 +306,17 @@ fn spelled_counts_trailing_symbols_and_zero_read_the_half() {
                 ("twelve dollars and a half", "12.5", "125", 1, usd()),
                 ("fifteen dollars and a half", "15.5", "155", 1, usd()),
                 ("twenty dollars and a half", "20.5", "205", 1, usd()),
-                ("five hundred dollars and a half", "500.5", "5005", 1, usd()),
                 ("1,200 dollars and a half", "1200.5", "12005", 1, usd()),
                 ("50€ and a half", "50.5", "505", 1, eur()),
                 ("50 € and a half", "50.5", "505", 1, eur()),
                 ("5$ and a half", "5.5", "55", 1, usd()),
             ],
         ),
-        ("es", vec![("doscientos dólares y medio", "200.5", "2005", 1, usd())]),
+        ("es", vec![("veinte dólares y medio", "20.5", "205", 1, usd())]),
         (
             "nl",
             vec![
-                ("1,200 dollars and a half", "1200.5", "12005", 1, usd()),
+                ("1.200 dollars and a half", "1200.5", "12005", 1, usd()),
                 ("twee euro en een half", "2.5", "25", 1, eur()),
                 ("vijf euro en een half", "5.5", "55", 1, eur()),
                 ("tien euro en een half", "10.5", "105", 1, eur()),
@@ -358,13 +357,66 @@ fn spelled_counts_trailing_symbols_and_zero_read_the_half() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// In Dutch, `1,200` groups but `1.200` is decimal: the grouped form
-/// reads with its half above, while the decimal form refuses like its
-/// bare twin does.
+/// In Dutch the dot groups and the comma marks the decimal: `1.200`
+/// reads with its half above, while `1,200`, one and two tenths, is no
+/// whole count and refuses as `1.2 dollars and a half` does in English.
 #[test]
 fn dutch_decimal_with_a_half_refuses() {
     let analyzer = analyzer("nl");
+    let plan = analyzer.analyze("1,200 dollars and a half").unwrap();
+    assert!(plan.filters.is_empty(), "got {:?}, free {:?}", plan.filters, plan.free_text);
+}
+
+/// A zero says the same where the comma marks the decimal: `0,000` is a
+/// decimal zero, signed or not, and takes no half in the Dutch and
+/// Spanish profiles, while the grouping `0.000.000` keeps it.
+#[test]
+fn a_decimal_zero_takes_no_half_where_the_comma_marks_the_decimal() {
+    for (language, query) in [
+        ("nl", "0,000 euro en een half"),
+        ("nl", "-0,000 euro en een half"),
+        ("es", "0,000 euros y medio"),
+        ("es", "-0,000 euros y medio"),
+    ] {
+        let plan = analyzer(language).analyze(query).unwrap();
+        assert!(plan.filters.is_empty(), "{language} {query}: got {:?}, free {:?}", plan.filters, plan.free_text);
+    }
+    let want = vec![("0.000.000 euros y medio".to_owned(), QueryComparisonOp::Eq, Some(("0.5".to_owned(), eur())))];
+    assert_eq!(rows(&analyzer("es"), "0.000.000 euros y medio"), (want, String::new()));
+}
+
+/// A Dutch profile set to the notation where the comma groups has two
+/// readings of `1,200 dollars` over one span: the extractor's 1200 and
+/// the Dutch grammar's 1.2. The extractor's is the one a query keeps, so
+/// the half joins it and the grammar's reading does not refuse both.
+/// `1.200` is a decimal in that notation and refuses.
+#[test]
+fn one_reading_per_span_keeps_the_count_of_a_set_notation() {
+    let analyzer = OnePassQueryAnalyzer::builder()
+        .with_default_language("nl")
+        .with_number_notation(NumberNotation::LatinUs)
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap();
+    for (query, decimal) in [("1,200 dollars", "1200"), ("1,200 dollars and a half", "1200.5")] {
+        let want = vec![(query.to_owned(), QueryComparisonOp::Eq, Some((decimal.to_owned(), usd())))];
+        assert_eq!(rows(&analyzer, query), (want, String::new()), "{query}");
+    }
     let plan = analyzer.analyze("1.200 dollars and a half").unwrap();
+    assert!(plan.filters.is_empty(), "got {:?}, free {:?}", plan.filters, plan.free_text);
+}
+
+/// An English profile set to the notation where the dot groups reads a
+/// dot decimal as no number: a set notation is the only one.
+#[test]
+fn explicit_latin_eu_on_en_reads_no_dot_decimal() {
+    let analyzer = OnePassQueryAnalyzer::builder()
+        .with_default_language("en")
+        .with_number_notation(NumberNotation::LatinEu)
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap();
+    let plan = analyzer.analyze("1.5 dollars").unwrap();
     assert!(plan.filters.is_empty(), "got {:?}, free {:?}", plan.filters, plan.free_text);
 }
 

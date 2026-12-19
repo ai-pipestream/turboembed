@@ -66,3 +66,13 @@ test("an entity named twice in one sentence is counted once for that sentence", 
   const pairs = together(all, of, [{ start: 0, end: 25 }, { start: 25, end: 50 }]);
   assert.deepEqual(pairs, [{ from: 0, to: 1, count: 1 }]);
 });
+
+test("an unrelated node stays clear of the arrow and its label in the chapter graph", () => {
+  const edges = [{ from: 1, to: 4 }, { from: 10, to: 9 }, { from: 2, to: 11 }, { from: 2, to: 12 }];
+  const at = layout(13, edges, 640, 420, 46);
+  const [x, y] = at[3];
+  const [a, b] = at[1];
+  const dx = at[4][0] - a, dy = at[4][1] - b;
+  const t = Math.max(0, Math.min(1, ((x - a) * dx + (y - b) * dy) / (dx * dx + dy * dy)));
+  assert.ok(Math.hypot(x - a - t * dx, y - b - t * dy) > 40);
+});

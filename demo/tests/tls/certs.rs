@@ -1,12 +1,12 @@
 //! The test CA and the localhost certificate and key, made when the tests
-//! run so no private key is committed. ECDSA P-256 on ring, which the
+//! run so no private key is committed. ECDSA P-256 on aws-lc-rs, which the
 //! demo already links; the X.509 DER is written out by hand.
 
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-use ring::rand::SystemRandom;
-use ring::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair};
+use aws_lc_rs::rand::SystemRandom;
+use aws_lc_rs::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair};
 
 /// The directory holding `ca.pem`, `cert.pem` and `key.pem`, written once
 /// per test binary under cargo's scratch directory for integration tests.
@@ -43,7 +43,7 @@ pub fn dir() -> &'static PathBuf {
 
 fn key(rng: &SystemRandom) -> (Vec<u8>, EcdsaKeyPair) {
     let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, rng).unwrap();
-    let pair = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, pkcs8.as_ref(), rng).unwrap();
+    let pair = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, pkcs8.as_ref()).unwrap();
     (pkcs8.as_ref().to_vec(), pair)
 }
 

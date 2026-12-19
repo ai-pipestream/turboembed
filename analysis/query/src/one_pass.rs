@@ -94,8 +94,10 @@ impl OnePassQueryBuilder {
         self
     }
 
-    /// Sets the [`NumberNotation`] for money and the numeric fallback for
-    /// hour and minute amounts outside the time grammar's range.
+    /// Sets the one [`NumberNotation`] for money and the numeric fallback for
+    /// hour and minute amounts outside the time grammar's range, in place of
+    /// the language's default (`LatinEu` with a `LatinUs` second reading for
+    /// `es` and `nl`, `LatinUs` otherwise).
     ///
     /// Grammar readings, including measured quantities, use the language selected
     /// by [`Self::with_default_language`]. For example, `1.500 kg` means 1.5 kg

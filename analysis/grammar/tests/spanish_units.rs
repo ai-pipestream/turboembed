@@ -292,6 +292,12 @@ fn spanish_money_and_a_half_leaves_a_half_before_a_noun_it_heads() {
 }
 
 #[test]
+fn spanish_money_and_a_half_reads_no_end_of_a_count_after_a_minus_sign() {
+    let got = quantities("cien \u{2212} 5 euros y medio");
+    assert!(got.iter().all(|(_, v, _)| v.fract() == 0.0), "{got:?}");
+}
+
+#[test]
 fn spanish_money_and_a_half_not_across_a_web_address() {
     for text in [
         "5 euros https://example.com y medio",

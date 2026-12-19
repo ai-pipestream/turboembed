@@ -20,6 +20,7 @@ mod refused_shifts;
 mod temporals;
 mod written_amounts;
 
+pub(crate) use refused_shifts::is_unit;
 pub(crate) use written_amounts::include_fraction;
 
 #[cfg(test)]
@@ -67,6 +68,7 @@ pub(crate) fn extract_query_analysis(doc: &Document) -> Result<QueryAnalysis, Er
     let entity_filters = extract_entities(doc, &filters);
     filters.extend(entity_filters);
     business_ranges::remove_rejected_suffixes(doc, &mut filters);
+    crate::refused_comparison::drop_refused_moves(doc, &mut filters);
 
     filters.sort_by_key(|f| (f.span.start, f.span.end));
 

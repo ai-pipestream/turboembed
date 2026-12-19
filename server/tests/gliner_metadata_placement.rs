@@ -16,12 +16,16 @@ mod glirel_fixture;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use tokio_stream::StreamExt as _;
 use tonic::Code;
 use turbo::deberta::package::PackageManifest;
 use turbo_kserve::api::{Runtime, TURBO_E_BUNDLE_NOT_FOUND, TURBO_E_INVALID_STATE, field, version};
 use turbo_kserve::config::{DEFAULT_MAX_MESSAGE_BYTES as MAX, Device, ModelConfig};
 use turbo_kserve::proto::grpc_inference_service_client::GrpcInferenceServiceClient;
-use turbo_kserve::proto::result::{CapabilitiesRequest, DeviceBackend, DeviceKind, DeviceName, ExecutionParts};
+use turbo_kserve::proto::result::analyze_progressive_event::Event;
+use turbo_kserve::proto::result::{
+    AnalyzePipelineRequest, CapabilitiesRequest, DeviceBackend, DeviceKind, DeviceName, ExecutionParts, OpenSpanSchema,
+};
 use turbo_kserve::proto::{ModelInferRequest, ModelMetadataRequest};
 use turbo_kserve::{Serve, Server};
 use turbo_scratch::Scratch;
@@ -158,6 +162,40 @@ async fn check_package_placement(exp: PackageExpectation<'_>) {
         Some(TURBO_E_BUNDLE_NOT_FOUND.to_string().as_str())
     );
 
+    if exp.want_task == "TASK_OPEN_SPAN" {
+        let mut stream = analysis
+            .analyze_document_progressive(AnalyzePipelineRequest {
+                doc_id: format!("{}-smoke", exp.name),
+                text: "Alice met Bob in Berlin.".into(),
+                model: exp.name.into(),
+                steps: vec![
+                    "turbo-sentdetect:rules".into(),
+                    "turbo-tokenize:uax29-untyped".into(),
+                    "turbo:subwords".into(),
+                    "turbo:gliner".into(),
+                ],
+                open_span: Some(OpenSpanSchema {
+                    labels: vec!["person".into(), "location".into()],
+                    threshold: Some(0.0),
+                    nested: false,
+                    prompts: Vec::new(),
+                    token_windows: false,
+                    ensemble: None,
+                }),
+                ..Default::default()
+            })
+            .await
+            .unwrap()
+            .into_inner();
+        let mut completed = false;
+        while let Some(ev) = stream.next().await {
+            if let Some(Event::Complete(_)) = ev.unwrap().event {
+                completed = true;
+            }
+        }
+        assert!(completed, "{}: turbo:gliner step did not complete", exp.name);
+    }
+
     s.stop().await;
 }
 
@@ -253,6 +291,53 @@ async fn model_metadata_and_placement_on_cpu_and_cuda_devices() {
         .await;
     } else if req_cuda {
         panic!("TURBO_TEST_REQUIRE_CUDA set but no CUDA device listed ({})", version());
+    }
+
+    let req_l0 = std::env::var("TURBO_TEST_REQUIRE_LEVELZERO").is_ok_and(|v| !v.is_empty() && v != "0");
+    if let Some((_, ord, l0_name)) = device_available("levelzero") {
+        let l0_part = Some(DeviceName { backend: DeviceBackend::Levelzero as i32, ordinal: ord });
+        let l0_parts = ExecutionParts { encoder: l0_part, recurrent: l0_part, heads: l0_part };
+        // GLiNER: encoder, word BiLSTM, and projection/span heads all on Level Zero.
+        check_package_placement(PackageExpectation {
+            name: "gliner-levelzero",
+            pkg_path: &gliner_fixture::package_with_core(),
+            device_name: l0_part,
+            select: false,
+            want_backend: DeviceBackend::Levelzero,
+            want_kind: DeviceKind::Gpu,
+            want_device_name: &l0_name,
+            want_parts: l0_parts,
+            want_task: "TASK_OPEN_SPAN",
+        })
+        .await;
+        // GLiNER2: encoder, count GRU / query transformer, and span heads all on Level Zero.
+        check_package_placement(PackageExpectation {
+            name: "gliner2-levelzero",
+            pkg_path: &gliner2_fixture::package_with_core(),
+            device_name: l0_part,
+            select: false,
+            want_backend: DeviceBackend::Levelzero,
+            want_kind: DeviceKind::Gpu,
+            want_device_name: &l0_name,
+            want_parts: l0_parts,
+            want_task: "TASK_RELATION",
+        })
+        .await;
+        // GLiREL: encoder, word BiLSTM, and span-marker/pair heads all on Level Zero.
+        check_package_placement(PackageExpectation {
+            name: "glirel-levelzero",
+            pkg_path: &glirel_fixture::package_with_core(),
+            device_name: l0_part,
+            select: false,
+            want_backend: DeviceBackend::Levelzero,
+            want_kind: DeviceKind::Gpu,
+            want_device_name: &l0_name,
+            want_parts: l0_parts,
+            want_task: "TASK_RELATION",
+        })
+        .await;
+    } else if req_l0 {
+        panic!("TURBO_TEST_REQUIRE_LEVELZERO set but no Level Zero device listed ({})", version());
     }
 }
 

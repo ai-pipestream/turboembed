@@ -1,6 +1,6 @@
 //! Device placement and execution for GLiREL heads: word BiLSTM via
 //! [`turbo::device::lstm::Lstm`] across all GPU backends and full head
-//! pipeline via [`turbo::device::glirel::GlirelHead`] on CUDA.
+//! pipeline via [`turbo::device::glirel::GlirelHead`] on CUDA and Level Zero.
 
 use turbo::device::glirel::{GlirelHead, GlirelWeights, Work as GlirelWork};
 use turbo::device::lstm::{Lstm, Weights as LstmWeights};

@@ -60,6 +60,34 @@ in the gRPC step failure) if sentence retries are unavailable or if a
 one-label sentence prompt still exceeds the limit. A split-label prompt can
 score a pair differently from one pass with all labels.
 
+### Checking ambiguous predictions in long documents
+
+When GLiNER2 has to read a sentence in isolation, it can miss a clue in
+the next sentence. In Chapter I of *Pride and Prejudice*, for example,
+the comparison of Lizzy with Jane and Lydia is followed by a reference
+to Lizzy’s sisters.
+
+During sentence retries, the annotator checks positive predictions in
+questions and pairs that pass the requested thresholds and kind constraints
+for more than one label, in either direction. It scores the same pairs and
+labels once more with one adjacent sentence. For a question, it uses the
+preceding sentence when available. A reply can repeat the premise without
+confirming it. For other sentences, or a question at the start of the
+document, it chooses the neighbor with fewer entity mentions, preferring
+the preceding sentence on a tie and skipping neighbors with two or more
+mentions. Only the original sentence supplies candidate endpoints.
+
+For each affected prediction the lower of the two scores must meet the
+original threshold. Symmetric labels accept support in either direction.
+Extra context can remove a prediction but cannot add one. If no neighbor
+qualifies or the wider prompt exceeds the encoder limit, the original
+sentence scores stand. Other inference errors still fail the step.
+
+This check can cost one extra model pass per ambiguous sentence. It does
+not apply to documents that fit in a single pass, to the standalone
+GLiNER2 decoder, or to GLiREL. The remaining links are model predictions
+and can still be wrong.
+
 ## Conversion, packaging and loading
 
 `turbo-bundle gliner2-convert <encoder-config.json> <gliner2_config.json>
@@ -119,14 +147,15 @@ requiring tensor-for-tensor equality with `encoder/`. A missing backend
 artifact returns `TURBO_E_UNSUPPORTED_OPTION` naming the backend; any
 weight mismatch is refused as invalid. Only the rows the heads read come
 back from the device, as one-token ranges of the range write: each word's
-first subword and the label markers. On CUDA, `count_pred`, the
+first subword and the label markers. On CUDA and Level Zero, `count_pred`, the
 `count_lstm_v2` GRU and two-layer query transformer, boundary MLPs and
 factored span scoring execute on that GPU (`turbo::device::gliner2`,
 `recurrent_device()`, `heads_device()`,
-`docs/receipts/device-heads-2924/README.md`), cutting a 257-word, 16-label
-pass on an RTX 4080 SUPER from 87.8 ms to 13.9 ms at p50 (largest scaled
-logit difference 9.4e-6 against the CPU encoder). On Level Zero, Metal and
-Hailo the heads stay on the host. `execution()` names where the encoder ran.
+`docs/receipts/device-heads-2924/README.md`,
+`docs/receipts/device-heads-2924/b70-levelzero.md`), cutting a 257-word,
+16-label pass on an RTX 4080 SUPER from 87.8 ms to 13.9 ms at p50 (largest
+scaled logit difference 9.4e-6 against the CPU encoder). On Metal and Hailo
+the heads stay on the host. `execution()` names where the encoder ran.
 `DebertaEncoder::open_bound` and `Gliner2Relations::load_with` remain
 available when passing an external conformance bundle built from
 `bundle/recipes/gliner2-base-v1-encoder.json`.

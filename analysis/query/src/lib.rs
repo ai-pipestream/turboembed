@@ -28,12 +28,14 @@ mod lang_model;
 mod last_verb;
 pub mod model;
 mod move_head;
+mod notation_fallback;
 pub mod one_pass;
 mod one_pass_filters;
 mod one_pass_temporal;
 pub mod one_pass_types;
 mod possessive;
 pub mod profile;
+mod refused_comparison;
 mod roman;
 mod spanish_clock;
 mod stranded_head;
@@ -329,6 +331,9 @@ impl SequentialBuilder {
 pub(crate) struct QueryCursorNumericAnnotator {
     pub(crate) money: turbo_numeric::MoneyExtractor,
     pub(crate) clock: turbo_numeric::QuantityExtractor,
+    /// The notation for a numeral `money` and `clock` do not read:
+    /// [`notation_fallback`].
+    pub(crate) secondary: Option<(turbo_numeric::MoneyExtractor, turbo_numeric::QuantityExtractor)>,
     pub(crate) temporal: turbo_numeric::TemporalExtractor,
 }
 
@@ -431,7 +436,7 @@ impl turbo_analysis::Annotator for QueryCursorNumericAnnotator {
             let sub_text: &str = owned.as_deref().unwrap_or(sub_text);
             if money_cue {
                 let mut sm = turbo_analysis_layers::Money::new(view.id());
-                self.money.scan(sub_text, &mut sm);
+                notation_fallback::scan_money(&self.money, self.secondary.as_ref().map(|s| &s.0), sub_text, &mut sm);
                 for (ix, sp) in sm.spans.iter() {
                     let m = sm.get(ix);
                     money.push_with_per(
@@ -442,7 +447,8 @@ impl turbo_analysis::Annotator for QueryCursorNumericAnnotator {
             }
             if sub_text.contains("hour") || sub_text.contains("min") || sub_text.contains("hr") {
                 let mut found = turbo_analysis_layers::Quantities::new(view.id());
-                self.clock.scan(sub_text, &mut found);
+                let secondary = self.secondary.as_ref().map(|s| &s.1);
+                notation_fallback::scan_quantities(&self.clock, secondary, sub_text, &mut found);
                 for (ix, sp) in found.spans.iter() {
                     // The numeric reader always emits percentages. Leave
                     // those to the language grammar even in a clock query.
@@ -474,8 +480,10 @@ impl turbo_analysis::Annotator for QueryCursorNumericAnnotator {
     }
 
     fn config_hash(&self) -> u64 {
+        let secondary = self.secondary.as_ref().map_or([0, 0], |(m, q)| [m.config_hash(), q.config_hash()]);
         [self.money.config_hash(), self.clock.config_hash(), self.temporal.config_hash()]
             .into_iter()
+            .chain(secondary)
             .fold(turbo_analysis::Fnv1a::new(), |mut h, v| {
                 h.u64(v);
                 h

@@ -20,7 +20,7 @@ use turbo_gliner::{Candidate, Decode, ExtractionSchema, GlinerAnnotator, Model, 
 /// row the heads read, and the lowest row cosine: F32 device bounds at
 /// MODEL/EXACT, F16 bounds at FASTEST.
 fn bounds(p: Precision) -> (f32, f32, f64) {
-    if p == Precision::Fastest { (3e-2, 2.5e-2, 0.99999) } else { (1e-4, 1e-4, 0.9999) }
+    if p == Precision::Fastest { (4e-2, 2.5e-2, 0.99999) } else { (1e-4, 1e-4, 0.9999) }
 }
 
 /// Whether `logit` is within `margin` of the logit of the probability

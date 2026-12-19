@@ -35,3 +35,11 @@ fn the_refusals_name_the_precisions_that_run_the_model() {
         }
     }
 }
+
+#[test]
+fn onednn_default_skips_only_f32_deberta_v2() {
+    assert!(onednn_default(false, TURBO_FAMILY_BERT));
+    assert!(onednn_default(true, TURBO_FAMILY_BERT));
+    assert!(!onednn_default(false, TURBO_FAMILY_DEBERTA_V2));
+    assert!(onednn_default(true, TURBO_FAMILY_DEBERTA_V2));
+}

@@ -18,7 +18,7 @@ Stage-by-stage profiling on the RTX 4080 SUPER showed that once the DeBERTa-v3 e
    - `GlirelHead` (`core/cuda/glirel.cu`): runs projection, BiLSTM, label marker mean + prompt MLP, entity `SpanMarkerV1` gather/MLP, and factored `[pairs, labels]` scoring. `GlirelRelations::extract` and `RelationScorer::score` execute `GlirelHead::run_full` to keep intermediate word BiLSTM and label representations on the GPU with zero host round-trips.
 4. **Lock-free-during-compute workspace pooling & placement reporting**:
    - Each loaded model pools up to `32` reusable device `Work` handles (`MAX_SESSIONS_PER_MODEL = 32`), each owning a private `cudaStreamNonBlocking` stream and grow-only device buffers. Mutex locks are held only for `Vec::pop` and `Vec::push`, never across kernel launches or stream synchronization.
-   - `ExecutionParts` in `turbo-kserve` reports `encoder=cuda:N recurrent=cuda:N heads=cuda:N` for GLiNER and GLiNER2 packages on CUDA (`heads=cpu:0` on Level Zero, Metal, Hailo, and CPU).
+   - `ExecutionParts` in `turbo-kserve` reports `encoder=<backend>:N recurrent=<backend>:N heads=<backend>:N` for GLiNER, GLiNER2 and GLiREL packages on CUDA and Level Zero (`heads=cpu:0` on Metal, Hailo, and CPU).
 
 ## F32 Numerical Parity (`<= 1e-4`)
 

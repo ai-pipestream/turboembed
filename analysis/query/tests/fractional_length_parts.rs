@@ -246,6 +246,51 @@ fn a_fraction_listed_after_another_time_phrase_still_moves() {
     }
 }
 
+/// muse's rows on #4007: a fraction of a day names an hour, not a day,
+/// so it bounds no day range. The range declines and each phrase reads
+/// on its own, as with `36 hours after today` in its place; before, the
+/// range took the whole query and read nothing. A move by whole days
+/// still bounds the range.
+#[test]
+fn a_fraction_of_a_day_bounds_no_day_range() {
+    let after_today = (Some(local("2026-07-15T12:00")), Some(local("2026-07-15T13:00")));
+    let monday = (Some(local("2026-07-20T00:00")), Some(local("2026-07-21T00:00")));
+    let friday = (Some(local("2026-07-17T00:00")), Some(local("2026-07-18T00:00")));
+    let mut failures = missing(
+        &PROFILES,
+        &[
+            ("between Monday and 1.5 days after today", "Monday", monday),
+            ("between Monday and 1.5 days after today", "1.5 days after today", after_today),
+            ("from Monday to 1.5 days after today", "1.5 days after today", after_today),
+            ("Monday - 1.5 days after today", "Monday", monday),
+            ("Monday - 1.5 days after today", "1.5 days after today", after_today),
+            ("between 1.5 days after today and Friday", "1.5 days after today", after_today),
+            ("between 1.5 days after today and Friday", "Friday", friday),
+        ],
+    );
+    failures.extend(missing(
+        &["es"],
+        &[
+            ("entre el lunes y 1,5 días después de hoy", "lunes", monday),
+            ("entre el lunes y 1,5 días después de hoy", "1,5 días después de hoy", after_today),
+            ("del lunes a 1,5 días después de hoy", "1,5 días después de hoy", after_today),
+        ],
+    ));
+    failures.extend(missing(
+        &["nl"],
+        &[
+            ("tussen maandag en 1,5 dag na vandaag", "maandag", monday),
+            ("tussen maandag en 1,5 dag na vandaag", "1,5 dag na vandaag", after_today),
+            ("van maandag tot 1,5 dag na vandaag", "maandag", monday),
+        ],
+    ));
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    use QueryComparisonOp::Range;
+    check(&PROFILES, &[("between Monday and 2 days after today", Range, "2026-07-13T00:00", "2026-07-17T00:00")]);
+    check(&["es"], &[("entre el lunes y 2 días después de hoy", Range, "2026-07-13T00:00", "2026-07-17T00:00")]);
+    check(&["nl"], &[("tussen maandag en 2 dagen na vandaag", Range, "2026-07-13T00:00", "2026-07-17T00:00")]);
+}
+
 /// muse's rows on #4005: a strict upper head (`under`, `below`, `fewer
 /// than`) on a fraction of a day or a week reads the window `less than`
 /// reads from now, and nothing from a named day, which has no fraction to

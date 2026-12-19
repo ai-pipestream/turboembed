@@ -37,7 +37,7 @@ impl<S: RelationScorer> ZeroShotRelationAnnotator<S> {
         check(&config, &scorer)?;
         let names: Vec<&str> = config.labels.iter().map(|l| l.name.as_str()).collect();
         let kinds = TagSet::new("relation", &names);
-        let hash = config_hash(&config, scorer.model_ref());
+        let hash = config_hash(&config, scorer.model_ref(), scorer.confirm_sentence_scores());
         Ok(ZeroShotRelationAnnotator { config, scorer, kinds, hash })
     }
 
@@ -103,7 +103,15 @@ impl<S: RelationScorer> ZeroShotRelationAnnotator<S> {
             let result = self.scorer.score(view.text(), &mentions, &pairs, &names, &mut out);
             match (result, sentences.filter(|_| self.config.within_sentence)) {
                 (Err(RelationError::OverLimit { limit: "encoder max_sequence", .. }), Some(sentences)) => {
-                    super::windows::score(&self.scorer, view.text(), &mentions, &pairs, &names, sentences, &mut out)?;
+                    super::windows::score(
+                        &self.scorer,
+                        view.text(),
+                        &mentions,
+                        &pairs,
+                        super::windows::Schema { config: &self.config, kinds: &kinds },
+                        sentences,
+                        &mut out,
+                    )?;
                 }
                 (result, _) => result?,
             }
@@ -176,7 +184,7 @@ impl<S: RelationScorer> ZeroShotRelationAnnotator<S> {
 /// set. `admits(l, h, t)` is a
 /// mask test, and `any(h, t)` whether some label admits the pair in some
 /// order it allows.
-struct Kinds {
+pub(super) struct Kinds {
     words: usize,
     /// Mention i's head and tail label sets, `words` words each.
     head: Vec<u64>,
@@ -225,7 +233,7 @@ impl Kinds {
         Ok(Kinds { words, head: mh, tail: mt, symmetric })
     }
 
-    fn admits(&self, l: usize, h: usize, t: usize) -> bool {
+    pub(super) fn admits(&self, l: usize, h: usize, t: usize) -> bool {
         let (w, bit) = (l / 64, 1u64 << (l % 64));
         self.head[h * self.words + w] & self.tail[t * self.words + w] & bit != 0
     }
@@ -297,7 +305,7 @@ fn sentence_of(mentions: &[Mention<'_>], sentences: Option<&Sentences>) -> Vec<O
         .collect()
 }
 
-fn config_hash(c: &ZeroShotRelationConfig, model: Option<ModelRef>) -> u64 {
+fn config_hash(c: &ZeroShotRelationConfig, model: Option<ModelRef>, confirm: bool) -> u64 {
     let mut h = turbo_analysis::Fnv1a::new();
     for (s, v) in [(c.threshold.to_bits(), 0u8), (c.within_sentence as u64, 1), (c.max_labels as u64, 2)] {
         h.u8(v).u64(s);
@@ -326,6 +334,9 @@ fn config_hash(c: &ZeroShotRelationConfig, model: Option<ModelRef>) -> u64 {
                 h.str(s);
             });
         }
+    }
+    if confirm {
+        h.str("sentence-context-v2");
     }
     h.finish()
 }

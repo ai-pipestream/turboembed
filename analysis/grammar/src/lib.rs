@@ -50,6 +50,7 @@ pub use lang::ja::{JAPANESE_UNITS, JapaneseUnits};
 pub use lang::nl::{DUTCH, DUTCH_TIMES, DUTCH_UNITS, Dutch, DutchTimes, DutchUnits};
 pub use lang::pt::unit::{PORTUGUESE_UNITS, PortugueseUnits};
 pub use lang::zh::{CHINESE_UNITS, ChineseUnits};
+pub use lang::{negation_word, scale_power};
 pub use quantity_words::QuantityWords;
 pub use times::TimeAnnotator;
 pub use unit::{CurrencyUnit, Measure, Unit};

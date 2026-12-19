@@ -9,7 +9,7 @@ use super::super::duration::{Duration, MILLI, Unit};
 use super::super::spec::{Clock, DateSpec, Edge, Meridiem, Point, Range, Shown, TimeOfDay, YearRef};
 use super::super::timex::{Timex, TimexDate, TimexPoint, TimexTime, TimexYear};
 use super::dates::{Choice, DateTimex, Dated, dates, plus, relative};
-use super::points::{at, moment, point_timex, shift};
+use super::points::{at, moment, point_timex, shift, whole_seconds};
 use super::{Instant, Moment, Resolution, Resolved, Span, finish};
 
 mod day_windows;
@@ -135,6 +135,7 @@ fn coarse(g: TimeGrain) -> bool {
 }
 
 mod moved_days;
+mod moved_instants;
 
 fn between(
     start: &Point,
@@ -145,7 +146,9 @@ fn between(
 ) -> Option<(TimeKind, TimeGrain, Vec<Moment>)> {
     let start = &yearless::last_before_today(start, end, now);
     if !start.shift.is_zero() || !end.shift.is_zero() {
-        return moved_days::moved_day_range(start, se, end, ee, now).or_else(|| clock_range(start, end, now));
+        return moved_days::moved_day_range(start, se, end, ee, now)
+            .or_else(|| clock_range(start, end, now))
+            .or_else(|| moved_instants::moved_instant_range(start, end, now));
     }
     if let (Some(cs), Some(ce)) = (date_choice(start, now), date_choice(end, now)) {
         let gs = if start.time == TimeOfDay::Now { TimeGrain::Day } else { start.date.grain()? };
@@ -415,7 +418,7 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
             let mut out = Vec::new();
             for (k, &h) in hours[..n].iter().enumerate() {
                 let st = c.seconds_at(h);
-                let et = i64::from(st).checked_add(length.millis() / 1000)?;
+                let et = i64::from(st).checked_add(whole_seconds(length.millis())?)?;
                 let et = u32::try_from(et).ok()?;
                 let timex = Timex::Range(
                     TimexPoint { date: TimexDate::None, time: clock_timex(h, &c) },

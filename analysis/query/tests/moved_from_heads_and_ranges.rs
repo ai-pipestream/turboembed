@@ -324,21 +324,18 @@ fn binnen_and_dentro_de_keep_their_window() {
     );
 }
 
-/// Dutch has no rule that bounds a moved point after `niet minder dan N
-/// voor`, so the move does not take `3 uur voor morgen om 9 uur` and
-/// leave the whole head behind: the length keeps its comparison and the
-/// point its bound, as before these rules (`niet` was not read there).
+/// Dutch `niet minder dan N voor` bounds the moved point as `na` does,
+/// a day continued by a clock included, so the move does not take `3 uur
+/// voor morgen om 9 uur` and leave the whole head behind. `niet korter
+/// dan` has no such rule, so there the length keeps its comparison and
+/// the point its bound (`niet` was not read there).
 #[test]
 fn a_negated_dutch_head_is_not_left_behind() {
     let nine = at("2026-07-15T09:00");
     check(
         "nl",
         &[
-            (
-                "niet minder dan 3 uur voor morgen om 9 uur",
-                vec![length("minder dan 3 uur", Lt), row("voor morgen om 9 uur", Lt, None, nine)],
-                "niet",
-            ),
+            one("niet minder dan 3 uur voor morgen om 9 uur", Lte, None, at("2026-07-15T06:00")),
             (
                 "niet korter dan 3 uur voor morgen om 9 uur",
                 vec![length("korter dan 3 uur", Lt), row("voor morgen om 9 uur", Lt, None, nine)],

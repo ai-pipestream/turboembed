@@ -3,7 +3,7 @@
 
 use turbo_analysis_layers::{Date, DateTime, Modifier, Portion, Relation, TimeGrain, TimeKind};
 
-use super::super::duration::{Duration, MILLI, Unit};
+use super::super::duration::{Duration, MILLI, SECONDS_PER_DAY, Unit};
 use super::super::spec::{DateSpec, Holiday, Point, Shown, TimeOfDay, YearRef};
 use super::super::timex::{Timex, TimexDate, TimexPoint, TimexTime, TimexYear};
 use super::dates::{DateTimex, Dated, dates, plus};
@@ -37,20 +37,30 @@ pub(super) fn at(d: Date, seconds: u32) -> Option<DateTime> {
     DateTime::midnight(d).plus_seconds(i64::from(seconds))
 }
 
-/// `t` moved by `length`, calendar units first.
+/// `t` moved by `length`, calendar units first. Bounds are whole
+/// seconds, so a clock length that comes to no whole number of seconds
+/// (`1.5 seconds`) is refused rather than truncated. The clock parts are
+/// summed before that check: `1.01 minutes and 1.4 seconds` is 62
+/// seconds, though neither part is whole on its own.
 pub(super) fn shift(t: DateTime, length: &Duration) -> Option<DateTime> {
     let mut out = t;
+    let mut clock_millis = 0i64;
     for &(unit, milli) in length.parts() {
         // A clock move can include a fractional day. Its fraction has
         // an exact length in seconds, unlike a fraction of a month.
-        out = if unit.is_clock() || (unit == Unit::Day && milli % MILLI != 0) {
-            out.plus_seconds(unit.seconds().checked_mul(i64::from(milli))? / 1000)?
+        if unit.is_clock() || (unit == Unit::Day && milli % MILLI != 0) {
+            clock_millis = clock_millis.checked_add(unit.seconds().checked_mul(i64::from(milli))?)?;
         } else {
             let d = plus(out.date(), &Duration::of(unit, milli))?;
-            DateTime::at(d, out.second_of_day())?
-        };
+            out = DateTime::at(d, out.second_of_day())?;
+        }
     }
-    Some(out)
+    out.plus_seconds(whole_seconds(clock_millis)?)
+}
+
+/// `millis` in whole seconds, or `None` when it holds a fraction of one.
+pub(super) fn whole_seconds(millis: i64) -> Option<i64> {
+    (millis % 1000 == 0).then_some(millis / 1000)
 }
 
 /// A reading whose end, if any, is a plain end.
@@ -151,14 +161,14 @@ pub(super) fn moments(p: &Point, now: DateTime) -> Option<(TimeKind, Vec<Moment>
 /// stays a time of day: `3 hours after 10pm` is 01:00, as `for 3 hours
 /// from 10pm` ends at 01:00.
 fn moved_times(readings: &[Moment], length: &Duration) -> Option<Vec<Moment>> {
-    if !length.parts().iter().all(|(u, _)| u.is_clock()) || length.millis() % 1000 != 0 {
+    if !length.parts().iter().all(|(u, _)| u.is_clock()) || length.millis() % i64::from(MILLI) != 0 {
         return None;
     }
-    let by = length.millis() / 1000;
+    let by = length.millis() / i64::from(MILLI);
     let mut out = Vec::with_capacity(readings.len());
     for m in readings {
         let Some(Span::Point(Instant::Time(s))) = m.span else { return None };
-        let moved = u32::try_from((i64::from(s) + by).rem_euclid(86_400)).ok()?;
+        let moved = u32::try_from((i64::from(s) + by).rem_euclid(SECONDS_PER_DAY)).ok()?;
         let timex = point_timex(TimexDate::None, TimexTime::seconds(moved));
         out.push(moment(timex, Some(Span::Point(Instant::Time(moved))), m.future, m.first));
     }
@@ -218,7 +228,9 @@ fn push_dated(out: &mut Vec<Moment>, d: Dated, time: TimeOfDay, day: bool, futur
 fn relative_year(spec: DateSpec) -> bool {
     matches!(
         spec,
-        DateSpec::Rel { grain: TimeGrain::Year, .. } | DateSpec::Cal { year: YearRef::Rel(_), month: 0, day: 0, .. }
+        DateSpec::Rel { grain: TimeGrain::Year, .. }
+            | DateSpec::PeriodOfDay { grain: TimeGrain::Year, .. }
+            | DateSpec::Cal { year: YearRef::Rel(_), month: 0, day: 0, .. }
     )
 }
 
