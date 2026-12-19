@@ -7,12 +7,14 @@
 
 mod anchor;
 mod decade;
+mod dutch;
 mod less_head;
 mod tail;
 
 use crate::lang_model::{is_despues, is_es_business_day_qualifier, is_es_number_word, with_lowercase};
 use anchor::{is_es_day_picker, is_es_holiday, iso_date_at, la_opens_holiday, picker_opens_holiday};
 pub(crate) use decade::{bare_decade, bare_decade_end, past_bare_decade};
+pub(crate) use dutch::splits_dutch_week;
 pub(crate) use less_head::{extend_less_than, extend_menos_head, joined_keeps_negation};
 pub(crate) use tail::{extend_clock_tail, finish_head};
 
@@ -330,14 +332,11 @@ pub(crate) fn split_before_cues(
         if spanish { &["al", "a", "hasta", "y"] } else { &["to", "through", "thru", "til", "till", "until"] };
     // The `a` of a cue (`a partir de`, `posterior a`, `anterior al`) is
     // not the `a` of a range; the `y` of `una semana y media` stays in the length.
+    let y_media = |j: usize, hi: usize| spanish && is(j, &["y"]) && j + 1 < hi && is(j + 1, &["media", "medio"]);
     let connector = |j: usize, hi: usize| {
         is(j, connectors)
             && !cue_at(j, hi)
-            && !(spanish
-                && is(j, &["y"])
-                && j + 1 < hi
-                && is(j + 1, &["media", "medio"])
-                && with_lowercase(token(j - 1), is_es_duration_unit))
+            && !(y_media(j, hi) && with_lowercase(token(j - 1), is_es_duration_unit))
             && !(spanish && is(j, &["a", "al"]) && is(j - 1, &["posterior", "anterior"]))
     };
     // A cue after `<número> <unidad>` moves that duration. A window ending
