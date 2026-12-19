@@ -19,7 +19,7 @@ futures-util = { version = "0.3", default-features = false }
 # The lessons of the Learn area, rendered to pages.
 turbo-manual = { path = "../turbo-manual" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
-# TLS for the listener, on ring like the server's.
-tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+# TLS for the listener, on aws-lc-rs like the server's.
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
 # A gRPC client of turbo-kserve only: the bridge does not link the library.
-tonic = { version = "0.14", default-features = false, features = ["transport", "codegen", "channel", "tls-ring"] }
+tonic = { version = "0.14", default-features = false, features = ["transport", "codegen", "channel", "tls-aws-lc"] }

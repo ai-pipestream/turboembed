@@ -45,10 +45,8 @@ at load when all layers fit in 1 GiB, and otherwise per call for the reached
 rows, with the same bits. Sealed `FAMILY_DEBERTA_V2` core bundles also run on
 the CUDA, Level Zero, and Metal device backends (`docs/cuda.md`,
 `docs/levelzero.md`, `docs/metal.md`), including F16 linear projections at
-`TURBO_PRECISION_FASTEST` on CUDA with F32 accumulation,
-LayerNorm, softmax, and relative-position terms. The Level Zero FASTEST
-kernels exist in the core, but the server refuses `PRECISION_FASTEST` on
-Level Zero until a real device receipt exists
+`TURBO_PRECISION_FASTEST` on CUDA and Level Zero with F32 accumulation,
+LayerNorm, softmax, and relative-position terms
 (`docs/receipts/deberta-fastest-2921/README.md`).
 
 ## Threads and batches

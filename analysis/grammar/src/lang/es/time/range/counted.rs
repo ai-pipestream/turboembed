@@ -1,6 +1,7 @@
 //! Counted moves: `de 3 a 5 días después de hoy`, `entre 3 y 5 días a
-//! partir de hoy`. The range runs from the day the lower count moves to
-//! to the day the upper count moves to.
+//! partir de hoy`, `de 3 a 5 días antes de hoy`, `hace de 3 a 5 días`. The
+//! range runs from where the nearer count moves the point to the end of
+//! where the farther one does, or the mirror window for a move back.
 
 use crate::engine::{Ctx, Item, node, word};
 use crate::lang::en::time::range as en;
@@ -30,12 +31,45 @@ pub(super) const ENTRE_COUNTS_A_PARTIR: &[Item] = &[
     node(ADPOINT),
 ];
 
+pub(super) const COUNTS_ANTES: &[Item] =
+    &[node(AMOUNT), node(TO), node(AMOUNT), node(UNIT), word("antes"), node(DE), node(ADPOINT)];
+pub(super) const DE_COUNTS_ANTES: &[Item] =
+    &[word("de"), node(AMOUNT), node(TO), node(AMOUNT), node(UNIT), word("antes"), node(DE), node(ADPOINT)];
+pub(super) const ENTRE_COUNTS_ANTES: &[Item] =
+    &[word("entre"), node(AMOUNT), word("y"), node(AMOUNT), node(UNIT), word("antes"), node(DE), node(ADPOINT)];
+pub(super) const HACE_COUNTS: &[Item] = &[word("hace"), node(AMOUNT), node(TO), node(AMOUNT), node(UNIT)];
+pub(super) const HACE_DE_COUNTS: &[Item] =
+    &[word("hace"), word("de"), node(AMOUNT), node(TO), node(AMOUNT), node(UNIT)];
+pub(super) const HACE_ENTRE_COUNTS: &[Item] =
+    &[word("hace"), word("entre"), node(AMOUNT), word("y"), node(AMOUNT), node(UNIT)];
+
 /// `de 3 a 5 días después de hoy`: the counts around the connector.
 pub(super) fn counts(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    en::counted_move(c, &v[0], &v[2], &v[3], v.last()?)
+    en::counted_move(c, &v[0], &v[2], &v[3], v.last()?, false)
 }
 
 /// `entre 3 y 5 días después de hoy`: the counts around `y`.
 pub(super) fn entre_counts(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    en::counted_move(c, &v[0], &v[1], &v[2], v.last()?)
+    en::counted_move(c, &v[0], &v[1], &v[2], v.last()?, false)
+}
+
+/// `de 3 a 5 días antes de hoy`: the counts around the connector, back.
+pub(super) fn counts_back(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    en::counted_move(c, &v[0], &v[2], &v[3], v.last()?, true)
+}
+
+/// `entre 3 y 5 días antes de hoy`: the counts around `y`, back.
+pub(super) fn entre_counts_back(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    en::counted_move(c, &v[0], &v[1], &v[2], v.last()?, true)
+}
+
+/// `hace 3 a 5 días`, `hace de 3 a 5 días`: back from today, or from now
+/// in clock units.
+pub(super) fn hace_counts(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    en::counted_ago(c, &v[0], &v[2], &v[3])
+}
+
+/// `hace entre 3 y 5 días`.
+pub(super) fn hace_entre_counts(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    en::counted_ago(c, &v[0], &v[1], &v[2])
 }

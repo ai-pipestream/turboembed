@@ -13,6 +13,7 @@
 //! Markdown blocks and tables are parsed by [`turbo_markdown_parser`].
 
 mod kv;
+pub mod pipestream;
 mod project;
 mod table_grid;
 

@@ -166,6 +166,7 @@ async fn each_named_profile_runs_from_single_request_and_produces_exact_listed_l
             typed_result: None,
             chunk_budget: None,
             query: None,
+            pipestream_document: Vec::new(),
         };
         let mut stream = client.analyze_document_progressive(req).await.unwrap().into_inner();
         let mut events = Vec::new();
@@ -213,145 +214,16 @@ async fn each_named_profile_runs_from_single_request_and_produces_exact_listed_l
     server.stop().await;
 }
 
-#[tokio::test]
-async fn missing_bundle_for_profile_is_refused_naming_the_missing_bundle() {
-    // 1. Server with zero loaded models refuses `default-v1` naming `TASK_EMBED`.
-    let (empty_server, mut empty_client) = serve_models(Vec::new()).await;
-    let err = empty_client
-        .analyze_document_progressive(AnalyzePipelineRequest {
-            binding: None,
-            doc_id: "no-embed".into(),
-            text: "Hello world.".into(),
-            source_bytes: Vec::new(),
-            offsets: OffsetMode::Utf8 as i32,
-            profile: "default-v1".into(),
-            steps: Vec::new(),
-            model: String::new(),
-            initial_graph: Vec::new(),
-            structure_seed: None,
-            pii_output: None,
-            operation_key: String::new(),
-            pii_redaction: None,
-            open_span: None,
-            relations: None,
-            relation_model: String::new(),
-            vocabulary: None,
-            typed_result: None,
-            chunk_budget: None,
-            query: None,
-        })
-        .await
-        .unwrap_err();
-    assert_eq!(err.code(), Code::NotFound);
-    assert!(err.message().contains("TASK_EMBED"), "expected 'TASK_EMBED' in refusal: {}", err.message());
-    empty_server.stop().await;
-
-    // 2. Server with `tiny-bert-bundle` (no MLM head) refuses `retrieval-v1` naming `embed.sparse`.
-    let (dense_server, mut dense_client) = serve().await;
-    let err = dense_client
-        .analyze_document_progressive(AnalyzePipelineRequest {
-            binding: None,
-            doc_id: "no-sparse".into(),
-            text: "Hello world.".into(),
-            source_bytes: Vec::new(),
-            offsets: OffsetMode::Utf8 as i32,
-            profile: "retrieval-v1".into(),
-            steps: Vec::new(),
-            model: String::new(),
-            initial_graph: Vec::new(),
-            structure_seed: None,
-            pii_output: None,
-            operation_key: String::new(),
-            pii_redaction: None,
-            open_span: None,
-            relations: None,
-            relation_model: String::new(),
-            vocabulary: None,
-            typed_result: None,
-            chunk_budget: None,
-            query: None,
-        })
-        .await
-        .unwrap_err();
-    assert_eq!(err.code(), Code::NotFound);
-    assert!(err.message().contains("embed.sparse"), "expected 'embed.sparse' in refusal: {}", err.message());
-
-    // 3. Requesting an unloaded model name with `default-v1` names both the model and `TASK_EMBED`.
-    let err = dense_client
-        .analyze_document_progressive(AnalyzePipelineRequest {
-            binding: None,
-            doc_id: "missing-named-model".into(),
-            text: "Hello world.".into(),
-            source_bytes: Vec::new(),
-            offsets: OffsetMode::Utf8 as i32,
-            profile: "default-v1".into(),
-            steps: Vec::new(),
-            model: "nonexistent-embed-bundle".into(),
-            initial_graph: Vec::new(),
-            structure_seed: None,
-            pii_output: None,
-            operation_key: String::new(),
-            pii_redaction: None,
-            open_span: None,
-            relations: None,
-            relation_model: String::new(),
-            vocabulary: None,
-            typed_result: None,
-            chunk_budget: None,
-            query: None,
-        })
-        .await
-        .unwrap_err();
-    assert_eq!(err.code(), Code::NotFound);
-    assert!(err.message().contains("nonexistent-embed-bundle"), "got: {}", err.message());
-    assert!(err.message().contains("TASK_EMBED"), "got: {}", err.message());
-
-    dense_server.stop().await;
-}
-
-#[tokio::test]
-async fn end_to_end_normalize_tokenize_subwords_chunk_embed_projects_bidirectional_source_offsets() {
-    let splade = splade_bundle("e2e-norm");
-    let models = vec![ModelConfig {
-        bundle: splade.0.to_str().unwrap().to_string(),
-        name: Some("splade-embed".into()),
-        device: Device::Index(0),
-        precision: 0,
-        max_batch: 8,
-        max_seq: 64,
-        sessions: 1,
-    }];
-    let (server, mut client) = serve_models(models).await;
-
-    // Contains multi-byte UTF-8, surrogate-pair emoji (U+1F680), NFKC ligature (U+FB01 -> "fi"),
-    // zero-width space (U+200B), and collapsed whitespace runs.
-    let source_text = "# Caf\u{00E9} \u{1F680} Report\n\nThe \u{FB01}rst\u{200B}   flight from Paris to Tokyo landed safely.   Second sentence with na\u{00EF}ve r\u{00E9}sum\u{00E9} data.\n";
-
-    let steps = vec![
-        "turbo-structure:blocks".into(),
-        "turbo:normalize".into(),
-        "turbo-structure:project".into(),
-        "turbo-sentdetect:rules".into(),
-        "turbo-tokenize:uax29-untyped".into(),
-        "turbo-geo:names".into(),
-        "turbo:subwords".into(),
-        "turbo:structure-boundaries".into(),
-        "turbo:chunker".into(),
-        "turbo:level-builder".into(),
-        "turbo:sentence-vectors".into(),
-        "turbo:chunk-vectors".into(),
-        "turbo:sparse".into(),
-    ];
-
-    let req = AnalyzePipelineRequest {
+fn profile_req(doc_id: &str, text: &str, profile: &str, model: &str, steps: Vec<String>) -> AnalyzePipelineRequest {
+    AnalyzePipelineRequest {
         binding: None,
-        doc_id: "doc-norm-e2e".into(),
-        text: source_text.into(),
+        doc_id: doc_id.into(),
+        text: text.into(),
         source_bytes: Vec::new(),
         offsets: OffsetMode::Utf8 as i32,
-        profile: String::new(),
+        profile: profile.into(),
         steps,
-        model: "splade-embed".into(),
+        model: model.into(),
         initial_graph: Vec::new(),
         structure_seed: None,
         pii_output: None,
@@ -364,67 +236,60 @@ async fn end_to_end_normalize_tokenize_subwords_chunk_embed_projects_bidirection
         typed_result: None,
         chunk_budget: None,
         query: None,
-    };
-
-    let mut stream = client.analyze_document_progressive(req).await.unwrap().into_inner();
-    let mut events = Vec::new();
-    while let Some(ev) = stream.next().await {
-        events.push(ev.unwrap());
+        pipestream_document: Vec::new(),
     }
+}
 
-    let Some(Event::Complete(complete)) = &events[events.len() - 2].event else {
-        panic!("expected Complete event");
-    };
-    assert_eq!(complete.views.len(), 2, "expected SOURCE view and normalized child view");
+#[tokio::test]
+async fn missing_bundle_for_profile_is_refused_naming_the_missing_bundle() {
+    // 1. Server with zero loaded models refuses `default-v1` naming `TASK_EMBED`.
+    let (empty_server, mut empty_client) = serve_models(Vec::new()).await;
+    let err = empty_client
+        .analyze_document_progressive(profile_req("no-embed", "Hello world.", "default-v1", "", Vec::new()))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), Code::NotFound);
+    assert!(err.message().contains("TASK_EMBED"), "expected 'TASK_EMBED' in refusal: {}", err.message());
+    empty_server.stop().await;
 
-    let graph = DocumentGraph::from_bytes(&complete.graph).unwrap();
-    let doc = import(&graph, codecs()).unwrap();
-    let norm_view = doc.get_key(&Key::<View>::named("normalized")).unwrap();
-    assert_eq!(norm_view.parent(), Some(ViewId::SOURCE));
-    assert!(
-        norm_view.text().contains("first flight"),
-        "NFKC + Invisible + Whitespace normalized: {:?}",
-        norm_view.text()
-    );
+    // 2. Server with `tiny-bert-bundle` (no MLM head) refuses `retrieval-v1` naming `embed.sparse`.
+    let (dense_server, mut dense_client) = serve().await;
+    let err = dense_client
+        .analyze_document_progressive(profile_req("no-sparse", "Hello world.", "retrieval-v1", "", Vec::new()))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), Code::NotFound);
+    assert!(err.message().contains("embed.sparse"), "expected 'embed.sparse' in refusal: {}", err.message());
 
-    let sents = doc.get::<Sentences>().unwrap();
-    let toks = doc.get::<Tokens>().unwrap();
-    let subs = doc.get::<Subwords>().unwrap();
-    let ents = doc.get::<Entities>().unwrap();
-    let chunks = doc.get::<Chunks>().unwrap();
-    let levels = doc.get::<Levels>().unwrap();
-    let sent_vecs = doc.get::<Vectors<Sentences>>().unwrap();
-    let chunk_vecs = doc.get::<Vectors<Chunks>>().unwrap();
-    let sparse = doc.get::<SparseTerms<View>>().unwrap();
+    // 3. Requesting an unloaded model name with `default-v1` names both the model and `TASK_EMBED`.
+    let err = dense_client
+        .analyze_document_progressive(profile_req(
+            "missing-named-model",
+            "Hello world.",
+            "default-v1",
+            "nonexistent-embed-bundle",
+            Vec::new(),
+        ))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), Code::NotFound);
+    assert!(err.message().contains("nonexistent-embed-bundle"), "got: {}", err.message());
+    assert!(err.message().contains("TASK_EMBED"), "got: {}", err.message());
 
-    assert_eq!(sents.spans.view(), ViewId::SOURCE);
-    assert_eq!(toks.spans.view(), ViewId::SOURCE);
-    assert_eq!(subs.spans.view(), ViewId::SOURCE);
-    assert_eq!(ents.spans.view(), ViewId::SOURCE);
-    assert_eq!(chunks.spans.view(), ViewId::SOURCE);
-    assert_eq!(levels.spans.view(), ViewId::SOURCE);
-    assert_eq!(sent_vecs.len(), sents.len());
-    assert_eq!(chunk_vecs.len(), chunks.len());
-    assert_eq!(sparse.len(), 1);
+    dense_server.stop().await;
+}
 
-    // Verify bi-directional projection between ViewId::SOURCE and normalized child view.
-    let norm_toks = doc.project_layer(toks, norm_view.id()).unwrap();
-    let roundtrip_toks = doc.project_layer(&norm_toks, ViewId::SOURCE).unwrap();
-    assert_eq!(roundtrip_toks.len(), toks.len());
-    for i in 0..toks.len() {
-        let ix = Ix::new(i as u32);
-        let sp = toks.spans.get(ix);
-        assert_eq!(roundtrip_toks.spans.get(ix), sp);
-        assert!(source_text.get(sp.range()).is_some());
-    }
-
-    // Verify InspectDocumentGraph and RoundTripTypedDocument across UTF-8, UTF-16, and CodePoint modes.
-    let offsets_table = doc.offsets(ViewId::SOURCE);
+async fn verify_typed_offset_round_trips(
+    client: &mut common::Analysis,
+    graph_bytes: &[u8],
+    source_text: &str,
+    offsets_table: &turbo_analysis::OffsetTable,
+) {
     for mode in [OffsetMode::Utf8, OffsetMode::Utf16, OffsetMode::CodePoint] {
         let typed = client
             .inspect_document_graph(InspectDocumentGraphRequest {
                 doc_id: "doc-norm-e2e".into(),
-                graph: complete.graph.clone().into(),
+                graph: graph_bytes.to_vec(),
                 view: 0,
                 offsets: mode as i32,
                 pii_output: None,
@@ -470,6 +335,88 @@ async fn end_to_end_normalize_tokenize_subwords_chunk_embed_projects_bidirection
         let echoed = client.round_trip_typed_document(typed.clone()).await.unwrap().into_inner();
         assert_eq!(echoed, typed);
     }
+}
 
+#[tokio::test]
+async fn end_to_end_normalize_tokenize_subwords_chunk_embed_projects_bidirectional_source_offsets() {
+    let splade = splade_bundle("e2e-norm");
+    let models = vec![ModelConfig {
+        bundle: splade.0.to_str().unwrap().to_string(),
+        name: Some("splade-embed".into()),
+        device: Device::Index(0),
+        precision: 0,
+        max_batch: 8,
+        max_seq: 64,
+        sessions: 1,
+    }];
+    let (server, mut client) = serve_models(models).await;
+
+    let source_text = "# Caf\u{00E9} \u{1F680} Report\n\nThe \u{FB01}rst\u{200B}   flight from Paris to Tokyo landed safely.   Second sentence with na\u{00EF}ve r\u{00E9}sum\u{00E9} data.\n";
+    let steps = vec![
+        "turbo-structure:blocks".into(),
+        "turbo:normalize".into(),
+        "turbo-structure:project".into(),
+        "turbo-sentdetect:rules".into(),
+        "turbo-tokenize:uax29-untyped".into(),
+        "turbo-geo:names".into(),
+        "turbo:subwords".into(),
+        "turbo:structure-boundaries".into(),
+        "turbo:chunker".into(),
+        "turbo:level-builder".into(),
+        "turbo:sentence-vectors".into(),
+        "turbo:chunk-vectors".into(),
+        "turbo:sparse".into(),
+    ];
+
+    let req = profile_req("doc-norm-e2e", source_text, "", "splade-embed", steps);
+    let mut stream = client.analyze_document_progressive(req).await.unwrap().into_inner();
+    let mut events = Vec::new();
+    while let Some(ev) = stream.next().await {
+        events.push(ev.unwrap());
+    }
+
+    let Some(Event::Complete(complete)) = &events[events.len() - 2].event else {
+        panic!("expected Complete event");
+    };
+    assert_eq!(complete.views.len(), 2, "expected SOURCE view and normalized child view");
+
+    let graph = DocumentGraph::from_bytes(&complete.graph).unwrap();
+    let doc = import(&graph, codecs()).unwrap();
+    let norm_view = doc.get_key(&Key::<View>::named("normalized")).unwrap();
+    assert_eq!(norm_view.parent(), Some(ViewId::SOURCE));
+    assert!(norm_view.text().contains("first flight"), "normalized: {:?}", norm_view.text());
+
+    let sents = doc.get::<Sentences>().unwrap();
+    let toks = doc.get::<Tokens>().unwrap();
+    let subs = doc.get::<Subwords>().unwrap();
+    let ents = doc.get::<Entities>().unwrap();
+    let chunks = doc.get::<Chunks>().unwrap();
+    let levels = doc.get::<Levels>().unwrap();
+    let sent_vecs = doc.get::<Vectors<Sentences>>().unwrap();
+    let chunk_vecs = doc.get::<Vectors<Chunks>>().unwrap();
+    let sparse = doc.get::<SparseTerms<View>>().unwrap();
+
+    assert_eq!(sents.spans.view(), ViewId::SOURCE);
+    assert_eq!(toks.spans.view(), ViewId::SOURCE);
+    assert_eq!(subs.spans.view(), ViewId::SOURCE);
+    assert_eq!(ents.spans.view(), ViewId::SOURCE);
+    assert_eq!(chunks.spans.view(), ViewId::SOURCE);
+    assert_eq!(levels.spans.view(), ViewId::SOURCE);
+    assert_eq!(sent_vecs.len(), sents.len());
+    assert_eq!(chunk_vecs.len(), chunks.len());
+    assert_eq!(sparse.len(), 1);
+
+    let norm_toks = doc.project_layer(toks, norm_view.id()).unwrap();
+    let roundtrip_toks = doc.project_layer(&norm_toks, ViewId::SOURCE).unwrap();
+    assert_eq!(roundtrip_toks.len(), toks.len());
+    for i in 0..toks.len() {
+        let ix = Ix::new(i as u32);
+        let sp = toks.spans.get(ix);
+        assert_eq!(roundtrip_toks.spans.get(ix), sp);
+        assert!(source_text.get(sp.range()).is_some());
+    }
+
+    let offsets_table = doc.offsets(ViewId::SOURCE);
+    verify_typed_offset_round_trips(&mut client, &complete.graph, source_text, offsets_table).await;
     server.stop().await;
 }

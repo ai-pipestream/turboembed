@@ -156,10 +156,25 @@ fn a_half_opening_a_length_of_another_unit_is_its_own() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// In English a sum of two halves keeps its first part: `half a day and
+/// half a week ago` keeps `half a day`, as `0.5 days and 0.5 weeks ago`
+/// keeps `0.5 days`.
+#[test]
+fn a_sum_of_two_halves_keeps_its_first_part_in_english() {
+    let analyzer = analyzer("en");
+    for (query, surface, free) in [
+        ("half a day and half a week ago", "half a day", "half week ago"),
+        ("0.5 days and 0.5 weeks ago", "0.5 days", "0.5 weeks ago"),
+    ] {
+        let want = vec![(surface.to_owned(), QueryComparisonOp::Eq, None, None)];
+        assert_eq!(rows(&analyzer, query), (want, free.to_owned()), "{query}");
+    }
+}
+
 /// A sum of lengths is refused as a whole when one part is a half and
-/// another has a half or a written count of its own: no part is cut out
-/// and a bare `ago` is not a month, as with `0.5 days and 0.5 weeks ago`
-/// and `2 months and 0.5 days ago`.
+/// another opens with a written count or ends with a half: no part is cut
+/// out and a bare `ago` is not a month, as with `2 months and 0.5 days
+/// ago`.
 #[test]
 fn a_sum_with_a_half_or_a_written_count_is_refused() {
     check_refused(&[
