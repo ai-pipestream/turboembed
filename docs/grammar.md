@@ -677,11 +677,15 @@ where they choose a reading:
   digit and a half the same way (`less than 1 and a half days after
   today`, `more than 2 and a half weeks before today`), as it reads `one
   and a half`. A fraction of a
-  month, a year or a working day has no exact length, and the rule
-  refuses it. A query refuses the whole phrase with it: `less than 1.5
-  months after today` and `minder dan 1,5 maand na vandaag` stay free
-  text, with no bound read from the day or duration read from the
-  length alone.
+  month, a quarter, a year, a working day or a weekday has no exact
+  length, and the rule refuses it. A query refuses the whole phrase
+  with it: `less than 1.5 months after today` and `minder dan 1,5
+  maand na vandaag` stay free text, with no bound read from the day or
+  duration read from the length alone. Words that are no length of
+  time, and a whole length the day cannot take, keep their own
+  filters: `less than 5 reports on weekends after today` still reads
+  the weekends and `after today`, and `more than 3 days after the end
+  of the day` reads the duration and the day end.
 - A query refuses a written fraction of a day unit that moves a day with
   no comparison before it the same way, when the grammar does not read
   the phrase: `1.5 months after today`, `0.001 days before today`, `1.5
