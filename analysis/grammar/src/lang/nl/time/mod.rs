@@ -354,10 +354,22 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
                         || crate::lang::en::time::date::opens_moved_date(ctx, a, &DUTCH_TIMES, DT, DUR)
                 })
         }
+        // In `het jaar van vandaag tot vrijdag` the day starts a range.
+        "period_the_unit_het" if after == Some("van") && ctx.joins_previous(ctx.end) => {
+            !ctx.joins_previous(ctx.end + 1)
+                || !DUTCH_TIMES.lexicon().lookup(ctx.word(ctx.end + 1)).iter().any(|e| e.dim == DAYWORD)
+        }
         // A year in words needs `in`: `in tweeduizend twintig`.
         "period_year_spelled" => before == Some("in"),
         _ => true,
     }
+}
+
+/// Whether lexeme `i` opens the end of a `van` range: `tot`, `t/m`, `-`, `~`.
+pub(super) fn opens_range_end(ctx: &Ctx<'_>, i: usize) -> bool {
+    ctx.joins_previous(i)
+        && (matches!(ctx.word(i), "tot" | "-" | "~" | "\u{2013}")
+            || ctx.word(i) == "t" && i + 2 < ctx.lexed.len() && ctx.word(i + 1) == "/" && ctx.word(i + 2) == "m")
 }
 
 #[cfg(test)]

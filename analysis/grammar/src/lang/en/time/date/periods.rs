@@ -44,6 +44,34 @@ pub(in crate::lang) fn b_period_the(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     period(c, &v[0], 0)
 }
 
+/// `the week of tomorrow`, Dutch `de maand van gisteren`. Only a single
+/// week qualifies. A fortnight also has week grain.
+pub(in crate::lang) fn b_period_of_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let unit = v.first()?;
+    let grain = unit_grain(unit)?;
+    if !matches!(grain, TimeGrain::Week | TimeGrain::Month | TimeGrain::Year)
+        || is_fortnight(unit)
+        || term(unit).1 & PLURAL != 0
+    {
+        return None;
+    }
+    let DateSpec::Rel { grain: TimeGrain::Day, n } = date_of(c, v.last()?)? else {
+        return None;
+    };
+    if n == 0 {
+        return period(c, unit, 0);
+    }
+    emit_date(c, DateSpec::PeriodOfDay { grain, days: n })
+}
+
+/// A following range starts on the day itself, as in `today until Friday`.
+pub(in crate::lang) fn b_the_unit_of_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if c.after().is_some_and(|a| crate::lang::en::time::opens_range_end(c, a)) {
+        return None;
+    }
+    b_period_of_day(v, c)
+}
+
 pub(in crate::lang) fn b_weekend(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     (unit_grain(&v[0]) == Some(TimeGrain::Weekend)).then(|| period(c, &v[0], 0))?
 }
