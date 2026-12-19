@@ -59,3 +59,6 @@ pub(super) use rules::RULES;
 mod starting;
 pub(super) use starting::{HEAD_LOWER, HEAD_UPPER};
 use starting::{b_less_starting, b_more_starting};
+
+mod through;
+pub(in crate::lang) use through::{Joiners, NUMBERED, b_query_only, b_through_period, through_period};

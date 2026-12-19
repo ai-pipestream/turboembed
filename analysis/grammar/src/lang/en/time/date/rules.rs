@@ -173,6 +173,7 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
         emit_date(c, DateSpec::Rel { grain: TimeGrain::Decade, n: term(&v[0]).0 as i16 })
     }),
     rr("period_the_unit", PERIOD, &[word("the"), node(UNIT)], b_period_the),
+    rr("period_the_unit_of_day", PERIOD, &[word("the"), node(UNIT), word("of"), node(DATE)], b_the_unit_of_day),
     rr("period_weekend", PERIOD, &[node(UNIT)], b_weekend),
     rr("period_after_next", PERIOD, &[word("the"), node(UNIT), word("after"), word("next")], b_period_after_next),
     rr("period_same", PERIOD, &[word("same"), node(UNIT)], b_undefined),

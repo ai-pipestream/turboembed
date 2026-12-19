@@ -165,6 +165,15 @@ fn b_decade(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::b_decade(&v[v.len() - 1..], c)
 }
 
+/// `de week van morgen` contains tomorrow. Before
+/// `tot` or `t/m` the `van` opens a range (`de week van vandaag tot vrijdag`).
+fn b_unit_van_dag(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if c.after().is_some_and(|a| super::opens_range_end(c, a)) {
+        return None;
+    }
+    en::b_period_of_day(v, c)
+}
+
 /// `het decennium 90`, `decennium van 1990`: the decade those digits
 /// name. Two digits other than `00` that a time unit follows count it
 /// instead: `een decennium van 10 jaar`.
@@ -458,6 +467,8 @@ pub(super) static RULES: &[Rule] = &[
         &[word("de"), word("laatste"), word("week"), word("van"), node(MONTHD)],
         en::b_last_week,
     ),
+    rr("period_the_unit_van_dag", PERIOD, &[word("de"), node(UNIT), word("van"), node(DATE)], b_unit_van_dag),
+    rr("period_het_unit_van_dag", PERIOD, &[word("het"), node(UNIT), word("van"), node(DATE)], b_unit_van_dag),
     rr("period_week_of", PERIOD, &[word("de"), word("week"), word("van"), node(DATE)], en::b_week_of),
     rr(
         "period_week_beginning",
