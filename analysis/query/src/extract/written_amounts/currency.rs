@@ -116,10 +116,17 @@ pub(crate) fn follows_priced_amount(src: &str, start: usize) -> bool {
 }
 
 /// Whether a bare priced `m/n` fraction starts at `start`, with no unit or
-/// other word after it whose own grammar reading should be preserved.
+/// other word after it except the standalone-clock cue `at`.
 pub(crate) fn follows_bare_priced_fraction(src: &str, start: usize) -> bool {
     priced_fraction_end(src, start).is_some_and(|after| {
-        !src.get(after..).unwrap_or_default().trim_start().chars().next().is_some_and(char::is_alphabetic)
+        let word = src
+            .get(after..)
+            .unwrap_or_default()
+            .trim_start()
+            .split(|c: char| !c.is_alphabetic())
+            .next()
+            .unwrap_or_default();
+        word.is_empty() || word.eq_ignore_ascii_case("at")
     })
 }
 

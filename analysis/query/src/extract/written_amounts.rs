@@ -517,13 +517,12 @@ fn ends_before_half(src: &str, toks: &[Span], span: Span) -> bool {
         && (unit + 2..toks.len().min(unit + 4)).any(|last| unit_before_half(src, toks, last) == Some(unit))
 }
 
-/// Whether a temporal filter is an invalid partial date or subsecond
-/// duration that starts in a priced `m/n` fraction.
+/// Whether a temporal filter is an invalid partial date that starts in a
+/// priced `m/n` fraction.
 pub(super) fn priced_partial_temporal(src: &str, filter: &QueryFilter) -> bool {
     let FilterKind::Temporal(t) = &filter.kind else { return false };
     let partial = matches!(t.kind, TimeKind::Date | TimeKind::DateTime) && t.value_text.starts_with("XXXX-");
-    let subsecond = t.kind == TimeKind::Duration && t.duration_ms.is_some_and(|ms| ms % 1000 != 0);
-    (partial || subsecond) && follows_priced_amount(src, filter.span.start as usize)
+    partial && follows_priced_amount(src, filter.span.start as usize)
 }
 
 /// Drop a time or quantity filter that reads only part of a fraction.

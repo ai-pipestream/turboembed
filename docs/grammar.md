@@ -904,8 +904,8 @@ where they choose a reading:
   Spanish, a half right before a noun it heads in one paragraph is that
   noun's: `5 euros y medio ambiente` is 5 euros and the environment, and
   `80 euros y media pensión` is 80 euros and half board.
-  A number immediately after a currency symbol (`$`, `€`, `£`, `¥`, or any
-  Unicode `Sc` symbol) is a price rather than the whole part of a
+  A number immediately after a supported currency symbol (`$`, `€`, `£`,
+  `¥`, `₹`, `₩`, `₽`, `₺`, `₪`, `฿`, or `₫`) is a price rather than the whole part of a
   following fraction, so `$5 ½ hour ago`, `€5 ½ hour ago`, `£5 1/2 hour
   ago`, and suffix forms such as `5$ ½ hour ago` or `5€ ½ hour ago` keep
   the price and the half-hour move separate.

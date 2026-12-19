@@ -523,11 +523,27 @@ fn priced_fractions_keep_valid_lengths_and_quantities_only() {
         );
     }
     for lang in ["en", "es", "nl"] {
-        for query in ["€5 1/3 hora", "5$ 1/3 hora", "€5 1/3 minuut", "€5 1/3 hrs", "€5 1/3 sec", "5$ 1/2 sec"] {
+        for query in ["€5 1/3 hora", "5$ 1/3 hora", "€5 1/3 minuut", "€5 1/3 hrs", "€5 1/3 sec"] {
             let (got, _) = kinds(&analyzer(lang), query);
             assert_eq!(got.len(), 1, "{lang} {query:?}: {got:?}");
             assert!(matches!(got[0], Kind::Money(_, _)), "{lang} {query:?}: {got:?}");
         }
+    }
+    for query in ["$5 1/2 sec", "$5 1/2 second", "$5 3/4 second", "5$ 1/2 sec"] {
+        let (got, _) = kinds(&analyzer("en"), query);
+        assert!(got.iter().any(|kind| matches!(kind, Kind::Duration(..))), "{query:?}: {got:?}");
+        assert!(got.iter().any(|kind| matches!(kind, Kind::Money(..))), "{query:?}: {got:?}");
+    }
+    for (query, want) in [("€5 1/2 at 15:00", "15:00"), ("€5 1/2 at 3pm", "3pm"), ("5$ 1/2 at 3pm", "3pm")] {
+        let (got, _) = kinds(&analyzer("en"), query);
+        let surfaces: Vec<&str> = got
+            .iter()
+            .filter_map(|kind| match kind {
+                Kind::Temporal(surface, ..) => Some(surface.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(surfaces, [want], "{query:?}: {got:?}");
     }
 }
 
