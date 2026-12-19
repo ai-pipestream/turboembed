@@ -143,7 +143,16 @@ impl Grammar for DutchTimes {
     fn rules(&self) -> &'static [Rule] {
         let document = crate::lang::concat_rules(
             &RULES,
-            &[DUTCH.rules(), clock::RULES, date::RULES, compose::RULES, duration::RULES, set::RULES, range::RULES],
+            &[
+                DUTCH.rules(),
+                clock::RULES,
+                date::RULES,
+                compose::RULES,
+                duration::RULES,
+                set::RULES,
+                range::RULES,
+                range::COUNTED_RULES,
+            ],
         );
         if !self.query {
             return document;
