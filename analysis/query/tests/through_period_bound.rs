@@ -262,6 +262,8 @@ fn a_period_the_next_words_go_on_naming_reads_as_with_no_cue() {
         ("tot en met de week 31", "de week 31"),
         ("tot en met het jaar 2008", "het jaar 2008"),
         ("tot en met de maand van oktober", "de maand van oktober"),
+        ("tot en met de dag van morgen", "de dag van morgen"),
+        ("tot en met het weekend van 10 april", "het weekend van 10 april"),
         ("tot en met morgen 15 uur", "morgen 15 uur"),
         ("tot en met morgen om vijf", "morgen om vijf"),
         ("tot en met morgen na 15:00", "morgen na 15:00"),
@@ -408,6 +410,14 @@ fn a_period_the_next_words_do_not_join_keeps_the_bound() {
         ("2 weeks from today after 3pm", "2026-07-29"),
         ("a day after tomorrow morning", "2026-07-17"),
         ("2 days before christmas 3pm", "2026-12-24"),
+        // A foreign duration unit or article does not continue an open duration.
+        ("in 2 days 3 uren", "2026-07-17"),
+        ("in 2 days een hour", "2026-07-17"),
+        ("in 2 days 30 minuten", "2026-07-17"),
+        // A nested `the day before`/`after` does not make a counted move take a part of the day.
+        ("2 days before the day before yesterday morning", "2026-07-11"),
+        ("2 days before the day after tomorrow morning", "2026-07-15"),
+        ("a week after the day before friday morning", "2026-07-24"),
         // The day next to a holiday takes none, as the holiday takes none.
         ("the day after christmas 3pm", "2026-12-27"),
     ];
@@ -449,6 +459,9 @@ fn a_period_the_next_words_do_not_join_keeps_the_bound() {
         ("over 2 dagen om 3 uur", "2026-07-17"),
         ("over 2 dagen half 4", "2026-07-17"),
         ("over 2 dagen 5u", "2026-07-17"),
+        // A foreign duration unit does not continue an open duration.
+        ("over 2 dagen 3 hours", "2026-07-17"),
+        ("over 2 dagen 30 minutes", "2026-07-17"),
         ("2 weken na vandaag ochtend", "2026-07-29"),
         ("2 weken na vandaag 's middags", "2026-07-29"),
     ];
