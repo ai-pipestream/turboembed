@@ -150,7 +150,8 @@ fn a_second_after_an_article_is_no_day() {
 }
 
 /// Only the lone word `second` after `a` is a length: a longer ordinal,
-/// or another ordinal after an article, still names its day.
+/// another ordinal after an article, or `a second` before `day`, still
+/// names its day.
 #[test]
 fn an_ordinal_after_an_article_keeps_its_day_unless_it_is_a_lone_second() {
     let day = |q: &'static str, surface: &'static str, from: &'static str, to: &'static str| {
@@ -166,6 +167,11 @@ fn an_ordinal_after_an_article_keeps_its_day_unless_it_is_a_lone_second() {
             day("a thirty-first of august", "thirty-first of august", "2026-08-31T00:00", "2026-09-01T00:00"),
             day("a twenty-third of may", "twenty-third of may", "2027-05-23T00:00", "2027-05-24T00:00"),
             day("a fourth of july", "fourth of july", "2027-07-04T00:00", "2027-07-05T00:00"),
+            day("a second day of august", "second day of august", "2026-08-02T00:00", "2026-08-03T00:00"),
+            day("A second Day of August", "second Day of August", "2026-08-02T00:00", "2026-08-03T00:00"),
+            day("a-second day of august", "second day of august", "2026-08-02T00:00", "2026-08-03T00:00"),
+            day("a second day of the month", "second day of the month", "2026-07-02T00:00", "2026-07-03T00:00"),
+            day("a second day of next month", "second day of next month", "2026-08-02T00:00", "2026-08-03T00:00"),
         ],
     );
     check(
@@ -173,6 +179,7 @@ fn an_ordinal_after_an_article_keeps_its_day_unless_it_is_a_lone_second() {
         &[
             day("on a twenty-second of august", "twenty-second of august", "2026-08-22T00:00", "2026-08-23T00:00"),
             day("an eighth of may", "eighth of may", "2027-05-08T00:00", "2027-05-09T00:00"),
+            day("on a second day of august", "second day of august", "2026-08-02T00:00", "2026-08-03T00:00"),
         ],
     );
 }
