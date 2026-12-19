@@ -143,6 +143,36 @@ fn a_second_after_an_article_is_no_day() {
         &[
             want("a second after 5pm", vec![("after 5pm", Gt, tod("17:00:00"), None)], "second"),
             want("a second before 5pm", vec![("before 5pm", Lt, None, tod("17:00:00"))], "second"),
+            want("A second after 5pm", vec![("after 5pm", Gt, tod("17:00:00"), None)], "second"),
+            want("a-second after 5pm", vec![("after 5pm", Gt, tod("17:00:00"), None)], "second"),
+        ],
+    );
+}
+
+/// Only the lone word `second` after `a` is a length: a longer ordinal,
+/// or another ordinal after an article, still names its day.
+#[test]
+fn an_ordinal_after_an_article_keeps_its_day_unless_it_is_a_lone_second() {
+    let day = |q: &'static str, surface: &'static str, from: &'static str, to: &'static str| {
+        want(q, vec![(surface, Range, at(from), at(to))], "")
+    };
+    check(
+        &["en", "es"],
+        &[
+            day("a twenty-second of august", "twenty-second of august", "2026-08-22T00:00", "2026-08-23T00:00"),
+            day("a twenty second of august", "twenty second of august", "2026-08-22T00:00", "2026-08-23T00:00"),
+            day("a twenty-first of august", "twenty-first of august", "2026-08-21T00:00", "2026-08-22T00:00"),
+            day("a twenty first of august", "twenty first of august", "2026-08-21T00:00", "2026-08-22T00:00"),
+            day("a thirty-first of august", "thirty-first of august", "2026-08-31T00:00", "2026-09-01T00:00"),
+            day("a twenty-third of may", "twenty-third of may", "2027-05-23T00:00", "2027-05-24T00:00"),
+            day("a fourth of july", "fourth of july", "2027-07-04T00:00", "2027-07-05T00:00"),
+        ],
+    );
+    check(
+        &["en"],
+        &[
+            day("on a twenty-second of august", "twenty-second of august", "2026-08-22T00:00", "2026-08-23T00:00"),
+            day("an eighth of may", "eighth of may", "2027-05-08T00:00", "2027-05-09T00:00"),
         ],
     );
 }

@@ -86,6 +86,20 @@ pub(in crate::lang) fn heads_en_period(c: &Ctx<'_>) -> bool {
     heads_period(c, ENGLISH_TIMES.lexicon(), UNIT, &["century", "centuries", "half"])
 }
 
+/// Whether the match is `a second`, a length and never the 2nd: the lone
+/// word `second` after `a`, or glued to it by a dash (`a-second`). A
+/// longer ordinal keeps its day (`a twenty-second of august`), and so
+/// does any other ordinal after an article (`a fourth of july`).
+pub(in crate::lang) fn a_second(c: &Ctx<'_>) -> bool {
+    let glued = |i: usize| c.lexeme(i).end == c.lexeme(i + 1).start;
+    if c.end != c.start + 1 || c.word(c.start) != "second" {
+        return false;
+    }
+    let Some(p) = c.before() else { return false };
+    c.word(p) == "a"
+        || (c.is_punct(p, '-') && glued(p) && p.checked_sub(1).is_some_and(|a| c.word(a) == "a" && glued(a)))
+}
+
 /// `2th`, `21th`: digits and any ordinal ending.
 pub(in crate::lang) fn b_mday_suffix(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     let d = term(&v[0]).0;
