@@ -800,10 +800,13 @@ where they choose a reading:
   stays alone (`1 hour, and a half ago` in English keeps `1 hour` and
   leaves `half ago` free, and Dutch `1 uur, en een half geleden` keeps
   `1 uur`), and when it reads as a quantity it is dropped whole
-  (`1 hour, and a half ago` in `es` and `nl`). A tail split by a
-  sentence break,
-  or one that mixes `een` with `and` or `a` with `en`, is no half of
-  the length, so the length before it still reads.
+  (`1 hour, and a half ago` in `es` and `nl`). A tail that mixes `een`
+  with `and` or `a` with `en` is no half of the length, so the length
+  before it still reads; a sentence break inside the tail likewise
+  keeps the length before `geleden` or in English before `ago`, while
+  in `es` and `nl` a trailing half within the same paragraph before
+  `ago` still refuses the whole phrase rather than reading bare `ago`
+  as a month.
   The query keeps a leading fraction with its unit, so `½ hours ago`
   reads as `0.5 hours ago`. When the grammar cannot move the day or
   the reference time by that amount, the phrase stays free text.

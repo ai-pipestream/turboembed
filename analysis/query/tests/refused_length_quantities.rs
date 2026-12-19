@@ -129,6 +129,7 @@ fn a_refused_dutch_length_keeps_no_quantity() {
             vec![week_and_a_half_on("EEN WEEK EN EEN HALF NA VANDAAG")],
         ),
         ("een maand en een half na vandaag", vec![], vec![]),
+        ("een maand. En een half na vandaag", vec![], vec![]),
         (
             "1,5 WEKEN NA VANDAAG 3PM",
             vec![("1,5 WEKEN NA VANDAAG", "temporal"), ("3PM", "temporal")],
@@ -217,6 +218,7 @@ fn a_refused_spanish_length_keeps_no_quantity() {
     let moved = |s: &str, start: &str, end: &str| (s.to_owned(), Range, Some(local(start)), Some(local(end)));
     let want = vec![
         ("1,5 meses después de hoy 3pm", vec![("3pm", "temporal")], vec![three_pm()]),
+        ("un mes. Y medio después de hoy", vec![], vec![]),
         ("hace 1,5 meses 3pm", vec![("3pm", "temporal")], vec![three_pm()]),
         (
             "1,5 semanas después de hoy 3pm",

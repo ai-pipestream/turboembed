@@ -200,15 +200,6 @@ fn phrase_before(src: &str, toks: &[Span], start: u32, present: bool) -> Option<
     }
     let last = relation.checked_sub(1)?;
     let (unit_end, trailing_fraction) = strip_trailing_fraction(src, toks, relation);
-    if trailing_fraction {
-        let unit = unit_end.checked_sub(1)?;
-        if !(unit..relation).all(|k| {
-            let gap = &src[toks[k].end as usize..toks[k + 1].start as usize];
-            joins_phrase(gap) && !paragraph_break_in(gap)
-        }) {
-            return None;
-        }
-    }
     let unit =
         if trailing_fraction { unit_end.checked_sub(1)? } else { unit_before_half(src, toks, last).unwrap_or(last) };
     // A sentence can end before the relation or between the relation
