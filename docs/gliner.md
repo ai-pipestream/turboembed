@@ -30,14 +30,14 @@ the backend table, on the device `EncoderOptions` names: cpu, cuda,
 levelzero or metal. One run a window, and only the rows the heads read
 come back: a one-token range at each `<<ENT>>` marker and each word's first
 subword, through the range write, unnormalized, as SaT reads its tokens. On
-CUDA the projection, prompt MLP, word-level BiLSTM, boundary MLPs, factored
-span scoring and threshold candidate compaction run on that GPU
+CUDA and Level Zero the projection, prompt MLP, word-level BiLSTM, boundary
+MLPs, factored span scoring and threshold candidate compaction run on that GPU
 (`turbo::device::gliner`, `Model::heads_device`), leaving only packing and
-greedy interval resolution on the host. On Level Zero and Metal the recurrent
-word-level BiLSTM runs on that GPU (`turbo::device::lstm`,
-`Model::lstm_device`), while linear projections, span scoring, packing and
-decoding stay on the host; the longest sequence is the session's, and
-`Model::execution` names where the encoder ran.
+greedy interval resolution on the host. On Metal the recurrent word-level
+BiLSTM runs on that GPU (`turbo::device::lstm`, `Model::lstm_device`), while
+linear projections, span scoring, packing and decoding stay on the host; the
+longest sequence is the session's, and `Model::execution` names where the
+encoder ran.
 `analysis/gliner/tests/device.rs` holds a device to the CPU encoder on
 `testdata/tiny-deberta-bundle` (every logit within 1e-4, and 1e-3 of its
 input's largest, the packed ids and decoded entities the same): on the Arc
@@ -198,7 +198,9 @@ On `real_checkpoint_short_documents_timing` (64 short documents, 20 timed
 batches, using device-side threshold compaction in `annotate_batch`), the
 RTX 4080 SUPER reaches 519.9 docs/s at 1 row/run (p50 123.2 ms) and 955.8
 docs/s at 8 rows/run (p50 66.9 ms), with largest logit difference 9.5e-5
-against the CPU package at both `model` and `exact`.
+against the CPU package at both `model` and `exact`. Corresponding Arc Pro B70
+Level Zero device-head parity and timing figures are in
+`docs/receipts/device-heads-2924/b70-levelzero.md`.
 
 Served gRPC parity, 50-run interleaved library and `AnalyzeDocumentProgressive`
 latency, `device=select` placement read-back, and config-reload warm passes at
@@ -462,17 +464,17 @@ refuse any listed non-CPU device with `TURBO_E_UNSUPPORTED_OPTION`.
 |---|---|---|---|---|
 | `cpu` | F32 | Host CPU | Host CPU | Host CPU |
 | `cuda` | F32 (`MODEL`/`EXACT`), F16 (`FASTEST`) | CUDA GPU | CUDA GPU (F32 or F16) | CUDA GPU (heads and threshold filter; interval decode on host) |
-| `levelzero` | F32 (`MODEL`/`EXACT`), F16 (`FASTEST`) | Intel GPU (Level Zero) | Intel GPU (Level Zero) | Host CPU |
+| `levelzero` | F32 (`MODEL`/`EXACT`), F16 (`FASTEST`) | Intel GPU (Level Zero) | Intel GPU (Level Zero) | Intel GPU (Level Zero) (heads and threshold filter; interval decode on host) |
 | `metal` | F32 | Apple GPU (Metal) | Apple GPU (Metal) | Host CPU |
 | `hailo` | I8 HEF | Hailo-10H (sealed HEF in `encoder-bundle/`) | Host CPU | Host CPU |
 | `npu` | Unsupported | Refused (`TURBO_E_UNSUPPORTED_OPTION`) | Not loaded | Not loaded |
 
-The BiLSTM column is GLiNER's word-level layer. On `cuda`, GLiNER2's
-`count_lstm_v2` recurrent query generator and span heads also run on the
-CUDA GPU (`execution.parts` reports `cuda:N` for `encoder`, `recurrent` and
-`heads`), while on `levelzero`, `metal` and `hailo` GLiNER2's count layer
+The BiLSTM column is GLiNER's word-level layer. On `cuda` and `levelzero`,
+GLiNER2's `count_lstm_v2` recurrent query generator and span heads also run on
+that GPU (`execution.parts` reports `cuda:N` or `levelzero:N` for `encoder`,
+`recurrent` and `heads`), while on `metal` and `hailo` GLiNER2's count layer
 and heads stay on the host; a GLiNER2 run is one row. GLiREL's word BiLSTM
-and heads follow its own placement ([GLiREL relations](glirel-relations.md)),
+and heads also run on `cuda` and `levelzero` ([GLiREL relations](glirel-relations.md)),
 and a GLiREL run is also one row. An `npu` request is refused at load, so
 its BiLSTM and heads do not run.
 

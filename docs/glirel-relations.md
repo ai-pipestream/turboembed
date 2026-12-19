@@ -149,14 +149,15 @@ naming the backend; any weight mismatch is refused as invalid.
 available when passing an external conformance core bundle (such as one
 built from `bundle/recipes/glirel-large-v0-encoder.json`). Only the rows
 the heads read come back from the device, as one-token ranges of the range
-write: each word's first subword and the label markers. On CUDA, projection,
+write: each word's first subword and the label markers. On CUDA and Level Zero, projection,
 the word-level BiLSTM, prompt MLP, entity `SpanMarkerV1` and factored
 pair-by-label scoring execute on that GPU (`turbo::device::glirel`,
 `recurrent_device()`, `heads_device()`,
-`docs/receipts/device-heads-2924/README.md`), cutting a 257-word, 32-entity
-(992-pair), 16-label extraction on an RTX 4080 SUPER from 61.5 ms to 20.1 ms
-at p50 (largest scaled logit difference 6.6e-6 against the CPU encoder). On
-Level Zero and Metal the word BiLSTM runs on that GPU through
+`docs/receipts/device-heads-2924/README.md`,
+`docs/receipts/device-heads-2924/b70-levelzero.md`), cutting a 257-word,
+32-entity (992-pair), 16-label extraction on an RTX 4080 SUPER from 61.5 ms to
+20.1 ms at p50 (largest scaled logit difference 6.6e-6 against the CPU
+encoder). On Metal the word BiLSTM runs on that GPU through
 `turbo::device::lstm` while projections and pair scoring stay on the host.
 `execution()` names where the encoder ran.
 

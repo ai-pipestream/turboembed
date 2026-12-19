@@ -49,22 +49,26 @@ impl Context {
     /// tiles and the attention need the large one and spill without it. A
     /// driver that refuses the flag builds without it.
     pub(super) fn build(&self) -> Result<Handle, String> {
-        match self.build_with(c"-ze-intel-enable-auto-large-GRF-mode") {
+        self.build_spirv(SPIRV, "encoder")
+    }
+
+    pub(crate) fn build_spirv(&self, spirv: &[u8], label: &str) -> Result<Handle, String> {
+        match self.build_spirv_with(spirv, label, c"-ze-intel-enable-auto-large-GRF-mode") {
             Ok(h) => Ok(h),
             Err(e) => {
                 self.say(LOG_WARNING, &format!("{e}; building without the flag"));
-                self.build_with(c"")
+                self.build_spirv_with(spirv, label, c"")
             }
         }
     }
 
-    pub(super) fn build_with(&self, flags: &std::ffi::CStr) -> Result<Handle, String> {
+    fn build_spirv_with(&self, spirv: &[u8], label: &str, flags: &std::ffi::CStr) -> Result<Handle, String> {
         let desc = ze::ModuleDesc {
             stype: ze::STRUCTURE_TYPE_MODULE_DESC,
             p_next: std::ptr::null(),
             format: ze::MODULE_FORMAT_IL_SPIRV,
-            input_size: SPIRV.len(),
-            input: SPIRV.as_ptr(),
+            input_size: spirv.len(),
+            input: spirv.as_ptr(),
             build_flags: flags.as_ptr(),
             constants: std::ptr::null(),
         };
@@ -72,10 +76,17 @@ impl Context {
         let rc = unsafe { (self.api.module_create)(self.handle, self.device, &desc, &mut handle, &mut log) };
         let text = self.build_log(log);
         if rc != 0 {
-            return Err(format!("levelzero: building the encoder's kernels failed with 0x{rc:08x}: {text}"));
+            return Err(format!("levelzero: building the {label}'s kernels failed with 0x{rc:08x}: {text}"));
         }
-        self.say(LOG_DEBUG, &format!("levelzero device {}: the encoder's kernels are built", self.ordinal));
+        self.say(LOG_DEBUG, &format!("levelzero device {}: the {label}'s kernels are built", self.ordinal));
         Ok(handle)
+    }
+
+    /// Releases a module handle built by [`Self::build_spirv`].
+    pub(crate) fn destroy_module(&self, module: Handle) {
+        if !module.is_null() {
+            unsafe { (self.api.module_destroy)(module) };
+        }
     }
 
     /// The build log's text, released after reading. Empty when there is
@@ -99,6 +110,11 @@ impl Context {
     /// A kernel from the encoder's module, with its work-group size set.
     pub fn kernel(&self, name: &str, group: [u32; 3]) -> Res<Kernel> {
         let module = self.module()?;
+        self.kernel_in(module, name, group)
+    }
+
+    /// A kernel from `module`, with its work-group size set.
+    pub fn kernel_in(&self, module: Handle, name: &str, group: [u32; 3]) -> Res<Kernel> {
         let cname = CString::new(name).map_err(|_| fail(RUNTIME, "a kernel name holds a NUL"))?;
         let desc = ze::KernelDesc {
             stype: ze::STRUCTURE_TYPE_KERNEL_DESC,

@@ -296,7 +296,8 @@ async fn model_metadata_and_placement_on_cpu_and_cuda_devices() {
     let req_l0 = std::env::var("TURBO_TEST_REQUIRE_LEVELZERO").is_ok_and(|v| !v.is_empty() && v != "0");
     if let Some((_, ord, l0_name)) = device_available("levelzero") {
         let l0_part = Some(DeviceName { backend: DeviceBackend::Levelzero as i32, ordinal: ord });
-        // GLiNER: encoder and word BiLSTM on Level Zero, heads on CPU.
+        let l0_parts = ExecutionParts { encoder: l0_part, recurrent: l0_part, heads: l0_part };
+        // GLiNER: encoder, word BiLSTM, and projection/span heads all on Level Zero.
         check_package_placement(PackageExpectation {
             name: "gliner-levelzero",
             pkg_path: &gliner_fixture::package_with_core(),
@@ -305,11 +306,11 @@ async fn model_metadata_and_placement_on_cpu_and_cuda_devices() {
             want_backend: DeviceBackend::Levelzero,
             want_kind: DeviceKind::Gpu,
             want_device_name: &l0_name,
-            want_parts: ExecutionParts { encoder: l0_part, recurrent: l0_part, heads: cpu_part },
+            want_parts: l0_parts,
             want_task: "TASK_OPEN_SPAN",
         })
         .await;
-        // GLiNER2: encoder on Level Zero, count GRU and span heads on CPU.
+        // GLiNER2: encoder, count GRU / query transformer, and span heads all on Level Zero.
         check_package_placement(PackageExpectation {
             name: "gliner2-levelzero",
             pkg_path: &gliner2_fixture::package_with_core(),
@@ -318,11 +319,11 @@ async fn model_metadata_and_placement_on_cpu_and_cuda_devices() {
             want_backend: DeviceBackend::Levelzero,
             want_kind: DeviceKind::Gpu,
             want_device_name: &l0_name,
-            want_parts: ExecutionParts { encoder: l0_part, recurrent: cpu_part, heads: cpu_part },
+            want_parts: l0_parts,
             want_task: "TASK_RELATION",
         })
         .await;
-        // GLiREL: encoder and word BiLSTM on Level Zero, span/pair heads on CPU.
+        // GLiREL: encoder, word BiLSTM, and span-marker/pair heads all on Level Zero.
         check_package_placement(PackageExpectation {
             name: "glirel-levelzero",
             pkg_path: &glirel_fixture::package_with_core(),
@@ -331,7 +332,7 @@ async fn model_metadata_and_placement_on_cpu_and_cuda_devices() {
             want_backend: DeviceBackend::Levelzero,
             want_kind: DeviceKind::Gpu,
             want_device_name: &l0_name,
-            want_parts: ExecutionParts { encoder: l0_part, recurrent: l0_part, heads: cpu_part },
+            want_parts: l0_parts,
             want_task: "TASK_RELATION",
         })
         .await;
