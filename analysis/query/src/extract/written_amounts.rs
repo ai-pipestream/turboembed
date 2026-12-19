@@ -1,8 +1,8 @@
 //! The written amount of a length just before its unit, read on the
 //! source words and the text between them: `3`, `1.5`, `0,001`, a
 //! fraction `1/2`, a mixed number `1 1/2`, a vulgar fraction `½` or
-//! `1½`, `1 and a half`, `1 y medio`, and a half before the unit, `half
-//! a`, `a half`, `medio`, `media` or `een halve`. The word spans skip the
+//! `1½`, `1 and a half`, `1 y medio`, and a half before the unit, `half a`,
+//! `a half`, bare `half`, `medio`, `media` or `een halve`/`een half`. The word spans skip the
 //! slash and the vulgar fraction, so they are read from the text between
 //! two words. A half can also follow the unit: `a month and a half`, `un
 //! mes y medio`, `een maand en een half`.
@@ -178,7 +178,12 @@ pub(super) fn amount_before(src: &str, toks: &[Span], unit: usize) -> Option<Amo
         });
     }
     if is(p, |w| w == "half") {
-        let article = p.checked_sub(1).filter(|&a| is(a, |w| matches!(w, "a" | "een")) && is_space(gap(a, p)))?;
+        let article = p.checked_sub(1).filter(|&a| is(a, |w| matches!(w, "a" | "een")) && is_space(gap(a, p)));
+        // A bare `half` opening the phrase or after `than` amounts its unit.
+        let Some(article) = article else {
+            let opens = p.checked_sub(1).is_none_or(|b| !is_space(gap(b, p)) || is(b, |w| w == "than"));
+            return opens.then_some(Amount { start: toks[p].start, first: p, fraction: true, halves: true });
+        };
         let english = is(article, |w| w == "a");
         let is_link: fn(&str) -> bool = if english { |w| w == "and" } else { |w| w == "en" };
         let link = article.checked_sub(1).filter(|&n| is(n, is_link) && is_space(gap(n, article)));
@@ -573,6 +578,9 @@ fn a_half_or_a_written_count_before_its_unit() {
         ("2 en een half jaar", Some(("2", true))),
         ("eerste halve maand", None),
         ("eerste half jaar", None),
+        ("half week", Some(("half", true))),
+        ("than half week", Some(("half", true))),
+        ("first half week", None),
         ("two months", Some(("two", false))),
         ("twenty one days", Some(("twenty", false))),
         ("a day", Some(("a", false))),
