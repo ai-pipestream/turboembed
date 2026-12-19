@@ -6,7 +6,18 @@ pub(crate) fn token_is_spelled_hour(text: &str, starts: &[u32], ends: &[u32], k:
     with_lowercase(token_at(text, starts, ends, k), |l| {
         matches!(
             l,
-            "una" | "uno" | "dos" | "tres" | "cuatro" | "cinco" | "seis" | "siete" | "ocho" | "nueve" | "diez" | "once"
+            "una"
+                | "uno"
+                | "dos"
+                | "tres"
+                | "cuatro"
+                | "cinco"
+                | "seis"
+                | "siete"
+                | "ocho"
+                | "nueve"
+                | "diez"
+                | "once"
                 | "doce"
         )
     })
