@@ -128,7 +128,7 @@ pub(super) fn is_two_week_unit(lower: &str) -> bool {
 
 /// A word of one part of a length after its amount: `1.5 business
 /// days`, `1,5 días hábiles`.
-pub(super) fn is_part_word(lower: &str) -> bool {
+pub(in crate::extract) fn is_part_word(lower: &str) -> bool {
     is_unit(lower) || matches!(lower, "business" | "working")
 }
 

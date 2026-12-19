@@ -12,29 +12,23 @@
 //! text.
 
 use turbo_analysis::{Document, Span};
-use turbo_analysis_layers::{Times, Tokens};
+use turbo_analysis_layers::{TimeKind, Times, Tokens};
 use turbo_grammar::engine::paragraph_break_in;
 
-use super::is_unit;
-use super::refused_shifts::{is_ago, is_plain_day, is_relation, is_relation_link, joins_phrase};
+use super::refused_shifts::{is_ago, is_part_word, is_plain_day, is_relation, is_relation_link, joins_phrase};
+use super::written_amounts::{Amount, amount_ending_at, is_number_word, is_whole, joins_words};
 use crate::lang_model::with_lowercase;
 use crate::model::{FilterKind, QueryFilter};
 use crate::one_pass_filters::source_word_spans;
+use crate::refused_comparison::{has_fraction, inexact_fraction, unit_seconds};
 
 /// How many words a length can take after its upper count: `3 working
 /// days`, `3 días hábiles`.
 const MAX_LENGTH_WORDS: usize = 4;
 
-/// A word of a length after its upper count: a time unit, a unit whose
-/// fraction has no exact length (`3 trimestres`), or a day unit whose
-/// fraction is exact when whole seconds (`3 nights`).
-fn is_count_length_word(lower: &str) -> bool {
-    is_unit(lower) || is_inexact_unit(lower) || day_unit_seconds(lower).is_some()
-}
-
 /// The word between two counts: `1.5 to 3`, `1,5 a 3`, `1,5 tot 3`,
 /// `1.5 until 3`.
-fn is_connector(lower: &str) -> bool {
+pub(super) fn is_connector(lower: &str) -> bool {
     matches!(lower, "to" | "through" | "thru" | "until" | "till" | "til" | "~" | "a" | "al" | "hasta" | "tot")
 }
 
@@ -48,113 +42,94 @@ fn is_opener(lower: &str) -> bool {
     matches!(lower, "from" | "de" | "desde" | "van")
 }
 
-/// A unit whose fraction has no exact length: a month, a year, a weekend
-/// or a working day.
-#[rustfmt::skip]
-fn is_inexact_unit(lower: &str) -> bool {
-    matches!(
-        lower,
-        "month" | "months" | "year" | "years" | "yr" | "yrs" | "weekend" | "weekends" | "weekday" | "weekdays"
-            | "business" | "working" | "quarter" | "quarters"
-            | "mes" | "meses" | "año" | "años" | "finde" | "findes" | "trimestre" | "trimestres" | "semestre"
-            | "semestres" | "hábil" | "hábiles" | "habil" | "habiles" | "laborable" | "laborables" | "laboral"
-            | "laborales"
-            | "maand" | "maanden" | "jaar" | "jaren" | "werkdag" | "werkdagen" | "kwartaal" | "kwartalen"
-            | "weekenden" | "weekdag" | "weekdagen" | "jr" | "mnd"
-    )
+/// A decimal mark may also open a count: `.5 to 3 months`.
+fn has_count_fraction(src: &str) -> bool {
+    has_fraction(src) || src.as_bytes().windows(2).any(|w| matches!(w[0], b'.' | b',') && w[1].is_ascii_digit())
 }
 
-/// The seconds in one day unit, whose fraction is exact when it comes to
-/// whole seconds.
-fn day_unit_seconds(lower: &str) -> Option<u128> {
-    match lower {
-        "day" | "days" | "día" | "días" | "dia" | "dias" | "dag" | "dagen" => Some(86_400),
-        "week" | "weeks" | "wk" | "wks" | "semana" | "semanas" | "weken" => Some(7 * 86_400),
-        "night" | "nights" | "nacht" | "nachten" => Some(86_400),
-        "fortnight" | "fortnights" | "quincena" | "quincenas" => Some(14 * 86_400),
-        _ => None,
+/// In a pair the connector distinguishes a bare half from a clock
+/// reading. A quarter with an article also counts a fraction of the
+/// shared unit, as in `a quarter to three months`.
+fn count_at(src: &str, toks: &[Span], unit: usize, end: usize) -> Option<Amount> {
+    if let Some(amount) = amount_ending_at(src, toks, unit, end) {
+        // The tail of a full date like `1/2/2026` is not a slash fraction.
+        return (!src[..amount.start as usize].ends_with('/')).then_some(amount);
     }
-}
-
-/// The digits after the decimal mark: the last separator when both are
-/// present (`1,234.5`), else the single one.
-fn fraction_part(amount: &str) -> Option<&str> {
-    let mark = match (amount.rfind('.'), amount.rfind(',')) {
-        (Some(dot), Some(comma)) => dot.max(comma),
-        (Some(dot), None) => dot,
-        (None, Some(comma)) => comma,
-        (None, None) => return None,
-    };
-    Some(&amount[mark + 1..])
-}
-
-/// Whether a written fraction of a day unit comes to no whole second:
-/// `0.001 days` is 86.4 seconds. A fraction with more digits than the
-/// arithmetic holds is no whole second either.
-fn splits_a_second(amount: &str, seconds: u128) -> bool {
-    let Some(fraction) = fraction_part(amount) else { return false };
-    let Ok(digits) = u32::try_from(fraction.len()) else { return true };
-    let (Some(scale), Ok(value)) = (10u128.checked_pow(digits), fraction.parse::<u128>()) else { return true };
-    value.checked_mul(seconds).is_none_or(|v| v % scale != 0)
-}
-
-/// Whether a written amount has a fraction other than zero: `1.5`, not
-/// `1.0`, which is a whole count.
-fn is_fractional(amount: &str) -> bool {
-    has_fraction(amount) && fraction_part(amount).is_some_and(|f| f.bytes().any(|b| b != b'0'))
-}
-
-/// Whether the counts, in the length from `upper` to `unit`, have no
-/// exact length.
-fn inexact(src: &str, toks: &[Span], counts: [&str; 2], upper: usize, unit: usize) -> bool {
-    let word = |k: usize| &src[toks[k].range()];
-    if !counts.iter().any(|c| is_fractional(c)) {
-        return false;
-    }
-    if (upper + 1..=unit).any(|k| with_lowercase(word(k), is_inexact_unit)) {
-        return true;
-    }
-    let Some(seconds) = with_lowercase(word(unit), day_unit_seconds) else { return false };
-    counts.iter().any(|c| splits_a_second(c, seconds))
-}
-
-/// The counted pair whose upper count is token `upper`, with where it
-/// starts: its opener (`from`, `between`, `de`, `entre`, `hace`) or its
-/// lower count. The counts are joined by a connector (`1.5 to 3`, `1,5
-/// tot en met 3`, `1,5 t/m 3`, `between 1.5 and 3`) or by a hyphen,
-/// which is no token (`1.5-3`).
-fn pair_at<'s>(src: &'s str, toks: &[Span], upper: usize) -> Option<(usize, [&'s str; 2])> {
     let word = |k: usize| &src[toks[k].range()];
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(word(k), f);
-    if !is_amount(word(upper)) || upper == 0 {
+    let prev = |k: usize| k.checked_sub(1).filter(|&j| joins_words(&src[toks[j].end as usize..toks[k].start as usize]));
+    let p = unit.checked_sub(1)?;
+    if !joins_words(&src[toks[p].end as usize..end]) {
         return None;
     }
-    let gap = src[toks[upper - 1].end as usize..toks[upper].start as usize].trim();
-    let (lower, between) = if matches!(gap, "-" | "\u{2013}" | "~") {
-        (upper - 1, false)
-    } else if upper >= 4
-        && is(upper - 3, |w| w == "tot")
-        && is(upper - 2, |w| w == "en")
-        && is(upper - 1, |w| w == "met")
-    {
-        (upper - 4, false)
-    } else if upper >= 3
-        && is(upper - 2, |w| w == "t")
-        && is(upper - 1, |w| w == "m")
-        && src[toks[upper - 2].end as usize..toks[upper - 1].start as usize].trim() == "/"
-    {
-        (upper - 3, false)
-    } else if upper >= 2 && is(upper - 1, |w| matches!(w, "and" | "y" | "en")) {
-        (upper - 2, true)
-    } else if upper >= 2 && is(upper - 1, is_connector) {
-        (upper - 2, false)
+    let halves = is(p, |w| w == "half");
+    let mut first = if halves {
+        p
+    } else if is(p, |w| matches!(w, "quarter" | "cuarto" | "kwart")) {
+        prev(p).filter(|&i| is(i, |w| matches!(w, "a" | "un" | "een")))?
     } else {
         return None;
     };
-    if !is_amount(word(lower)) {
+    if let Some(link) = prev(first).filter(|&i| is(i, |w| matches!(w, "and" | "y" | "en")))
+        && let Some(n) = prev(link).filter(|&i| is_whole(word(i)) || is(i, is_number_word))
+    {
+        first = n;
+    }
+    Some(Amount { first, start: toks[first].start, fraction: true, halves })
+}
+
+/// Find the two amounts by reading back from their shared unit. The
+/// lower count ends at a word connector or a dash in the token gap.
+fn pair_before(src: &str, toks: &[Span], unit: usize, seconds: Option<i128>) -> Option<(usize, u32)> {
+    let word = |k: usize| &src[toks[k].range()];
+    let is = |k: usize, f: fn(&str) -> bool| with_lowercase(word(k), f);
+    let mut upper = count_at(src, toks, unit, toks[unit].start as usize)?;
+    // The English article in the shared cardinal table also spells
+    // the Spanish connector: `de 1,5 a tres meses`.
+    if !upper.fraction
+        && upper.first + 1 < unit
+        && let Some(link) = (upper.first..unit - 1).rev().find(|&k| is(k, |w| w == "a"))
+    {
+        upper.first = link + 1;
+        upper.start = toks[upper.first].start;
+    }
+    let u = upper.first;
+    let before = u.checked_sub(1).map_or(0, |p| toks[p].end as usize);
+    let gap = &src[before..upper.start as usize];
+    let (connector, end, between) = if let Some(left) = gap.trim_end().strip_suffix(['-', '\u{2013}', '~']) {
+        (u, before + left.len(), false)
+    } else {
+        let last = u.checked_sub(1)?;
+        let between = is(last, |w| matches!(w, "and" | "y" | "en"));
+        let connector = if u >= 3 && is(u - 3, |w| w == "tot") && is(u - 2, |w| w == "en") && is(last, |w| w == "met") {
+            u - 3
+        } else if u >= 2
+            && is(u - 2, |w| w == "t")
+            && is(last, |w| w == "m")
+            && src[toks[u - 2].end as usize..toks[last].start as usize].trim() == "/"
+        {
+            u - 2
+        } else if between || is(last, is_connector) {
+            last
+        } else {
+            return None;
+        };
+        if !joins_words(gap)
+            || (connector..last).any(|k| {
+                let gap = &src[toks[k].end as usize..toks[k + 1].start as usize];
+                !joins_words(gap) && gap.trim() != "/"
+            })
+        {
+            return None;
+        }
+        (connector, toks[connector].start as usize, between)
+    };
+    let lower = count_at(src, toks, connector, end)?;
+    let inexact = |count: Amount, end| count.fraction && inexact_fraction(&src[count.start as usize..end], seconds);
+    if !inexact(lower, end) && !inexact(upper, toks[unit].start as usize) {
         return None;
     }
-    let mut first = lower;
+    let mut first = lower.first;
     if between {
         first = first.checked_sub(1).filter(|&k| is(k, is_between))?;
     } else if first > 0 && is(first - 1, is_opener) {
@@ -163,19 +138,17 @@ fn pair_at<'s>(src: &'s str, toks: &[Span], upper: usize) -> Option<(usize, [&'s
     if first > 0 && is(first - 1, |w| w == "hace") {
         first -= 1;
     }
-    Some((first, [word(lower), word(upper)]))
+    let start = if first < lower.first { toks[first].start } else { lower.start };
+    Some((first, start))
 }
 
-/// The unit and last token of the counted move whose upper count is at
-/// `upper`: the anchor after its relation (`from today`, `después de hoy`,
+/// The final word of the move is the anchor after its relation (`from today`, `después de hoy`,
 /// `a partir de hoy`, `desde ahora`, `gerekend vanaf vandaag`), `ago` or
 /// `geleden`, or the unit after `hace`.
-fn move_end(src: &str, toks: &[Span], first: usize, upper: usize) -> Option<(usize, usize)> {
+fn move_end(src: &str, toks: &[Span], first: usize, unit: usize) -> Option<usize> {
     let is = |k: usize, f: fn(&str) -> bool| toks.get(k).is_some_and(|t| with_lowercase(&src[t.range()], f));
-    let length = (upper + 1..toks.len()).take(MAX_LENGTH_WORDS).take_while(|&k| is(k, is_count_length_word));
-    let unit = length.last()?;
     if is(first, |w| w == "hace") {
-        return Some((unit, unit));
+        return Some(unit);
     }
     let mut at = unit + 1;
     if (is(at, |w| w == "a") && is(at + 1, |w| w == "partir"))
@@ -186,26 +159,32 @@ fn move_end(src: &str, toks: &[Span], first: usize, upper: usize) -> Option<(usi
         return None;
     }
     if is(at, is_ago) {
-        return Some((unit, at));
+        return Some(at);
     }
     for _ in 0..2 {
         if is(at + 1, is_relation_link) {
             at += 1;
         }
     }
-    (at + 1 < toks.len()).then_some((unit, at + 1))
+    (at + 1 < toks.len()).then_some(at + 1)
 }
 
-/// Whether adjacent tokens in `first..=last` sit in one sentence and one
-/// paragraph, allowing `~` before `upper` and `/` inside `t/m`.
-fn inline_phrase(src: &str, toks: &[Span], first: usize, upper: usize, last: usize) -> bool {
-    !paragraph_break_in(&src[toks[first].start as usize..toks[last].end as usize])
-        && (first..last).all(|k| {
-            let gap = &src[toks[k].end as usize..toks[k + 1].start as usize];
-            joins_phrase(gap)
-                || (k + 1 == upper && gap.trim() == "~")
-                || (k + 2 == upper && gap.trim() == "/" && src[toks[k].range()].eq_ignore_ascii_case("t"))
-        })
+/// Start byte, final unit word and anchor of an inexact counted move.
+/// The amounts have their own rules for joining words and fractions.
+fn refused_move(src: &str, toks: &[Span], from: usize) -> Option<(u32, usize, usize)> {
+    let unit = (from..toks.len())
+        .take(MAX_LENGTH_WORDS)
+        .take_while(|&k| with_lowercase(&src[toks[k].range()], is_part_word))
+        .last()?;
+    let seconds = if from == unit { with_lowercase(&src[toks[unit].range()], unit_seconds) } else { None };
+    let (first, start) = pair_before(src, toks, from, seconds)?;
+    let last = move_end(src, toks, first, unit)?;
+    if paragraph_break_in(&src[start as usize..toks[last].end as usize])
+        || !(from..last).all(|k| joins_phrase(&src[toks[k].end as usize..toks[k + 1].start as usize]))
+    {
+        return None;
+    }
+    Some((start, unit, last))
 }
 
 /// The end token of a range connector right after token `k` in the same
@@ -281,7 +260,7 @@ fn opens_range(src: &str, toks: &[Span], filters: &[QueryFilter], relation: u32,
 /// when the grammar leaves them alone. Preserve those readings.
 pub(crate) fn find_counted_ranges(text: &str, tokens: &Tokens, window: Span, find: impl Fn(&str) -> Times) -> Times {
     let src = &text[window.range()];
-    if !has_fraction(src) {
+    if !has_count_fraction(src) {
         return find(src);
     }
     let (starts, ends) = tokens.spans.columns();
@@ -290,13 +269,9 @@ pub(crate) fn find_counted_ranges(text: &str, tokens: &Tokens, window: Span, fin
     let toks: Vec<Span> = (lo..hi).map(|i| Span::new(starts[i], ends[i])).collect();
     let mut original = None;
     let mut cuts = Vec::new();
-    for upper in 0..toks.len() {
-        let Some((first, counts)) = pair_at(text, &toks, upper) else { continue };
-        let Some((unit, last)) = move_end(text, &toks, first, upper) else { continue };
-        if last <= unit + 1
-            || !inexact(text, &toks, counts, upper, unit)
-            || !inline_phrase(text, &toks, first, upper, last)
-        {
+    for from in 0..toks.len() {
+        let Some((_, unit, last)) = refused_move(text, &toks, from) else { continue };
+        if last <= unit + 1 {
             continue;
         }
         let Some(conn) = connector_after(text, &toks, last) else { continue };
@@ -333,7 +308,7 @@ pub(crate) fn find_counted_ranges(text: &str, tokens: &Tokens, window: Span, fin
 /// refuses, so the phrase stays free text.
 pub(super) fn drop_refused_counted_moves(doc: &Document, filters: &mut Vec<QueryFilter>) {
     let src = doc.source();
-    if filters.is_empty() || !has_fraction(src) {
+    if filters.is_empty() || !has_count_fraction(src) {
         return;
     }
     let toks = source_word_spans(doc);
@@ -345,40 +320,31 @@ pub(super) fn drop_refused_counted_moves(doc: &Document, filters: &mut Vec<Query
             return Some(toks[last].end);
         }
         let anchor = toks[last];
-        let day_or_now = with_lowercase(&src[anchor.range()], |w| matches!(w, "now" | "ahora" | "nu"))
+        let clock = with_lowercase(&src[toks[unit].range()], unit_seconds).is_some_and(|s| s < 86_400);
+        let anchored = with_lowercase(&src[anchor.range()], |w| matches!(w, "now" | "ahora" | "nu"))
             || filters.iter().any(|f| {
                 let FilterKind::Temporal(t) = &f.kind else { return false };
-                (is_plain_day(t) || t.value_text == "PRESENT_REF")
+                (is_plain_day(t)
+                    || t.value_text == "PRESENT_REF"
+                    || clock
+                        && matches!(
+                            t.kind,
+                            TimeKind::Time | TimeKind::TimeRange | TimeKind::DateTime | TimeKind::DateTimeRange
+                        ))
                     && f.span.start <= anchor.start
                     && anchor.end <= f.span.end
             });
-        if !day_or_now {
+        if !anchored {
             return None;
         }
         let relation = toks[unit + 1].start;
         Some(if opens_range(src, &toks, filters, relation, last) { toks[unit].end } else { toks[last].end })
     };
     let refused: Vec<Span> = (0..toks.len())
-        .filter_map(|upper| {
-            let (first, counts) = pair_at(src, &toks, upper)?;
-            let (unit, last) = move_end(src, &toks, first, upper)?;
-            if !inexact(src, &toks, counts, upper, unit) || !inline_phrase(src, &toks, first, upper, last) {
-                return None;
-            }
-            refused_end(unit, last).map(|end| Span::new(toks[first].start, end))
+        .filter_map(|from| {
+            let (start, unit, last) = refused_move(src, &toks, from)?;
+            refused_end(unit, last).map(|end| Span::new(start, end))
         })
         .collect();
     filters.retain(|f| !refused.iter().any(|p| p.start < f.span.end && f.span.start < p.end));
-}
-
-/// A written amount: `3`, `1.5`, `0,001`.
-pub(super) fn is_amount(word: &str) -> bool {
-    word.bytes().any(|b| b.is_ascii_digit()) && word.bytes().all(|b| b.is_ascii_digit() || b == b'.' || b == b',')
-}
-
-/// Whether the text holds a written fraction, a digit, a decimal mark
-/// and a digit: `1.5`, `0,001`. A whole length moves a day exactly, so
-/// only a fraction can be refused.
-pub(super) fn has_fraction(text: &str) -> bool {
-    text.as_bytes().windows(3).any(|w| w[0].is_ascii_digit() && matches!(w[1], b'.' | b',') && w[2].is_ascii_digit())
 }

@@ -34,10 +34,10 @@ use crate::refused_comparison::is_length_word;
 
 pub(crate) use self::words::is_unit;
 use self::words::{
-    MAX_PART_WORDS, has_bare_rule, has_rule, is_comparison, is_day_unit, is_joining_word, is_part_word,
-    is_two_week_unit, is_weekend_noun, joins_parts, outer_relation, strip_trailing_fraction,
+    MAX_PART_WORDS, has_bare_rule, has_rule, is_comparison, is_day_unit, is_joining_word, is_two_week_unit,
+    is_weekend_noun, joins_parts, outer_relation, strip_trailing_fraction,
 };
-pub(super) use self::words::{is_ago, is_relation, is_relation_link, joins_phrase};
+pub(super) use self::words::{is_ago, is_part_word, is_relation, is_relation_link, joins_phrase};
 use super::written_amounts::{Amount, amount_before, halved_amount, joins_words, unit_before_half};
 
 /// Whether the text immediately after a day span continues as an English

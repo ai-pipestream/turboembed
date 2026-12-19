@@ -176,7 +176,7 @@ pub(crate) fn is_length_word(lower: &str) -> bool {
 }
 
 /// Fast precheck for whether `text` may hold a fractional length.
-pub(super) fn has_fraction(text: &str) -> bool {
+pub(crate) fn has_fraction(text: &str) -> bool {
     let decimal = |w: &[u8]| w[0].is_ascii_digit() && matches!(w[1], b'.' | b',' | b'/') && w[2].is_ascii_digit();
     let fraction_word = |w: &str| {
         with_lowercase(w, |w| {
@@ -248,6 +248,40 @@ fn parse_num_rat(s: &str) -> Option<Rat> {
         return Rat::new(whole.checked_mul(den)?.checked_add(frac)?, den);
     }
     Rat::new(s.parse::<i128>().ok()?, 1)
+}
+
+/// A counted move has one shared unit. Calendar units, including
+/// working days, have no fixed length.
+pub(crate) fn unit_seconds(lower: &str) -> Option<i128> {
+    match unit_info(lower)?.0 {
+        UnitKind::Fixed(s) => Some(s),
+        UnitKind::Variable => None,
+    }
+}
+
+/// The caller has already identified a fractional amount. Only the
+/// fractional part matters when checking for a split second. Keep the
+/// last decimal mark, as in `1,234.5`.
+pub(crate) fn inexact_fraction(text: &str, seconds: Option<i128>) -> bool {
+    let text = text.trim_end();
+    let tail = text.split_whitespace().next_back().unwrap_or_default();
+    let fraction = if tail.contains('/') {
+        parse_num_rat(tail)
+    } else if let Some(r) = tail.chars().next_back().and_then(vulgar_rat) {
+        Some(r)
+    } else if let Some((_, digits)) = tail.rsplit_once(['.', ',']) {
+        let digits = digits.trim_end_matches('0');
+        if digits.is_empty() {
+            return false;
+        }
+        digits.parse().ok().and_then(|n| Rat::new(n, 10i128.checked_pow(digits.len().try_into().ok()?)?))
+    } else {
+        with_lowercase(tail, |w| match w {
+            "quarter" | "kwart" | "cuarto" => Rat::new(1, 4),
+            _ => Rat::new(1, 2),
+        })
+    };
+    fraction.and_then(|r| r.mul_int(seconds.unwrap_or(1))).is_none_or(|r| !r.is_whole())
 }
 
 fn has_following_unit(atoms: &[Atom], from: usize) -> bool {

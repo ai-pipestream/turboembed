@@ -353,6 +353,9 @@ fn query_analysis_profile_matches_counted_move_refusal() {
 fn inexact_counts_preserve_day_and_present_ranges() {
     let mut failures = Vec::new();
     for (language, prefix, residual, tails) in [
+        ("en", "½ to 3 months", "3 months", &["from today until next year"][..]),
+        ("en", "1/2 to 3 months", "1 2 3 months", &["from today until next year"][..]),
+        ("en", "two and a half to four months", "two half four months", &["from today until next year"][..]),
         (
             "en",
             "1.5 to 3 months",
@@ -455,5 +458,88 @@ fn dutch_ranges_keep_source_spans_and_use_the_document_date_first() {
                 ("vanaf vandaag tot volgend jaar", local(start), local("2028-01-01T00:00")),
             ]
         );
+    }
+}
+
+/// A decimal, a number word and a fraction can occupy either end of a
+/// pair. A clock count follows the same whole-second rule as a day count.
+#[test]
+fn inexact_written_counts_and_split_seconds_keep_neither_bound() {
+    let mut failures = Vec::new();
+    for language in LANGUAGES {
+        let a = analyzer(language);
+        let p = QueryAnalysisProfile::builder()
+            .with_default_language(language)
+            .with_reference_date(Date::new(2026, 7, 14).unwrap())
+            .build()
+            .unwrap();
+        for query in [
+            "two and a half to four months from today",
+            "two and half to four months from today",
+            "a quarter to three months from today",
+            "one and a quarter to three months from today",
+            ".5 to 3 months from today",
+            "two and a half to 4.5 quarters from today",
+            "one and a half to 3 months from today",
+            "1.5 to three months from today",
+            "one to two and a half months from today",
+            "between two and a half and four months from today",
+            "½ to 3 months from today",
+            "1½ to three months from today",
+            "a half to 3 months from today",
+            "1/2 to 3 months from today",
+            "1 1/2 to three months from today",
+            "three to 7/2 months from today",
+            "two and a half to four months ago",
+            "1.5 to three business days from today",
+            "0.001 to 3 hours from today",
+            "0.001 to 3 minutes after today",
+            "1.5 to 3 seconds from today",
+            "1/2 to 3 seconds from now",
+            "two and a half to four seconds ago",
+            "de 1,5 a tres meses después de hoy",
+            "de uno y medio a tres meses después de hoy",
+            "de un cuarto a tres meses después de hoy",
+            "entre uno y medio y tres meses después de hoy",
+            "de 1/2 a 3 meses después de hoy",
+            "de 0,001 a 3 horas después de hoy",
+            "de 1,5 a 3 segundos después de hoy",
+            "anderhalf tot 3 maanden vanaf vandaag",
+            "anderhalve tot drie maanden geleden",
+            "een kwart tot drie maanden geleden",
+            "1,5 tot drie maanden geleden",
+            "tussen een en een half en drie maanden geleden",
+            "1/2 tot 3 maanden geleden",
+            "1,5 tot 3 seconden geleden",
+            "0,001 tot 3 uur vanaf vandaag",
+        ] {
+            let (got, free) = rows(&a, query);
+            let plan = p.analyze(query).unwrap();
+            if !got.is_empty() || !plan.filters.is_empty() || free.is_empty() || plan.free_text.is_empty() {
+                failures.push(format!(
+                    "{language} {query:?}: got {got:?}, free {free:?}, profile {} filters",
+                    plan.filters.len()
+                ));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn exact_written_counts_still_move_the_day() {
+    let en = analyzer("en");
+    for (query, start, end) in [
+        ("1/2/2026 to 3 months from today", "2026-01-02T00:00", "2026-10-15T00:00"),
+        ("½ to 3 days from today", "2026-07-14T12:00", "2026-07-18T00:00"),
+        ("1/2 to 3 days from today", "2026-07-14T12:00", "2026-07-18T00:00"),
+        ("two and a half to four days from today", "2026-07-16T12:00", "2026-07-19T00:00"),
+        ("1.5 to three weeks from today", "2026-07-24T12:00", "2026-08-05T00:00"),
+        ("three to five months from today", "2026-10-14T00:00", "2026-12-15T00:00"),
+        ("1.5 to 3 minutes from today", "2026-07-14T00:01:30", "2026-07-14T00:04:00"),
+        ("1.0 to 3 seconds from today", "2026-07-14T00:00:01", "2026-07-14T00:00:04"),
+    ] {
+        let want = vec![(query.to_owned(), QueryComparisonOp::Range, Some(local(start)), Some(local(end)))];
+        assert_eq!(rows(&en, query), (want, String::new()), "{query}");
     }
 }

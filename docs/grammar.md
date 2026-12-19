@@ -1100,8 +1100,13 @@ where they choose a reading:
   `0.001 to 3 days from today`, `de 1,5 a 3 meses después de hoy`,
   `hace de 1,5 a 3 meses` and `1,5 tot 3 maanden geleden` stay free
   text, with no filter on the upper count alone. Such a length is a
-  fraction of a month, a year, a weekend or a working day, or days that
-  come to no whole second. A count with a zero fraction is whole
+  fraction of a month, a year, a weekend or a working day, or a length
+  that comes to no whole second (`0.001 to 3 hours from today`,
+  `1.5 to 3 seconds from today`). Either count can be in words or
+  figures. The same rule covers `two and a half to four months from
+  today`, `½ to 3 months from today`, `1/2 to 3 months from today`,
+  `de uno y medio a tres meses después de hoy` and `anderhalf tot 3
+  maanden vanaf vandaag`. A count with a zero fraction is whole
   (`1.0 to 3 months from today` is a window), and a fraction of a day or
   a week with an exact length keeps its window (`1.5 to 3 weeks from
   today` is 2026-07-24 12:00 to the end of 2026-08-04).
