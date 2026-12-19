@@ -200,7 +200,7 @@ fn hour_before(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
 /// `no`/`not` before `less`, or `no` before `menos` (spaced or hyphened).
 pub(crate) fn is_negated_less_ctx(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
     k + 1 < starts.len()
-        && (&text[ends[k] as usize..starts[k + 1] as usize] == "-"
+        && (crate::one_pass_temporal::comparison_dash_gap(&text[ends[k] as usize..starts[k + 1] as usize])
             || crate::spanish_clock::horizontal_gaps(text, starts, ends, k..k + 1))
         && with_lowercase(token_at(text, starts, ends, k), |cue| {
             with_lowercase(token_at(text, starts, ends, k + 1), |next| {

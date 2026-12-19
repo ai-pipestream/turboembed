@@ -201,13 +201,13 @@ const fn rr(name: &'static str, dim: crate::engine::Dim, items: &'static [Item],
 // hyphen in either gap.
 #[rustfmt::skip]
 const NO_LESS_AFTER: &[Item] = &[
-    word("no"), opt_separator(), opt_glued_word("-"), word("menos"), opt_separator(), opt_glued_word("-"), word("de"), node(SHIFT_LENGTH),
+    word("no"), opt_separator(), Item::GluedDash, word("menos"), opt_separator(), opt_glued_word("-"), word("de"), node(SHIFT_LENGTH),
     word("despues"), node(DE), node(ADPOINT),
 ];
 #[rustfmt::skip]
 const LESS_AFTER: &[Item] = &[word("menos"), opt_separator(), opt_glued_word("-"), word("de"), node(SHIFT_LENGTH), word("despues"), node(DE), node(ADPOINT)];
 const NO_LESS_SINCE: &[Item] =
-    &[word("no"), opt_glued_word("-"), word("menos"), word("de"), node(SHIFT_LENGTH), word("desde"), node(ADPOINT)];
+    &[word("no"), Item::GluedDash, word("menos"), word("de"), node(SHIFT_LENGTH), word("desde"), node(ADPOINT)];
 const MENOS_DE_ANTES: &[Item] =
     &[word("menos"), word("de"), node(SHIFT_LENGTH), word("antes"), node(DE), node(ADPOINT)];
 const COMENZANDO: &[Item] = &[word("comenzando"), opt_word("el"), node(ADPOINT)];
@@ -509,7 +509,7 @@ static AFTER_COUNTED: &[Rule] = &[
         &[
             word("no"),
             opt_separator(),
-            opt_glued_word("-"),
+            Item::GluedDash,
             word("menos"),
             opt_separator(),
             opt_glued_word("-"),

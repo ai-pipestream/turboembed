@@ -340,24 +340,44 @@ fn dutch_clock_length_before_a_clock_continued_day_keeps_its_negation() {
 
 #[test]
 fn unicode_dash_keeps_negated_comparison() {
+    use turbo_unicode::category::{GeneralCategory, general_category};
+    // U+058A can remain in the negation token. Others are gaps between tokens.
+    let dashes: Vec<_> = (char::MIN..=char::MAX)
+        .filter(|&c| c != '-' && (c == '\u{2212}' || general_category(c) == GeneralCategory::Pd))
+        .collect();
     for (lang, ascii) in [
         ("en", "no-less than 2 minutes ago"),
         ("en", "not-less than 3 days ago"),
         ("en", "no-less than 2 hours from now"),
         ("es", "no-menos de 2 minutos"),
+        ("en", "no-less than 3 days after christmas"),
+        ("en", "not-less than 2 weeks before today"),
+        ("en", "no-less than 3 business days after christmas"),
+        ("en", "no-less than 2 minutes before 3pm"),
+        ("es", "no-menos de 3 días después de navidad"),
+        ("es", "no-menos de 3 días antes de navidad"),
+        ("es", "no-menos de 3 días hábiles después de hoy"),
         ("en", "not-less than twenty five hours after today"),
         ("es", "no-menos de veinticinco horas después de hoy"),
     ] {
         let analyzer = analyzer(lang);
-        let (expected, free) = rows(&analyzer, ascii);
-        assert_eq!(expected.len(), 1, "{ascii}");
-        assert!(free.is_empty(), "{ascii}");
-        assert_ne!(expected[0].1, QueryComparisonOp::Range, "{ascii}");
-        for dash in ['\u{2010}', '\u{2011}', '\u{2012}', '\u{2013}', '\u{2014}', '\u{2212}', '\u{fe63}', '\u{ff0d}'] {
+        let plan = analyzer.analyze(ascii).unwrap();
+        assert_eq!(plan.filters.len(), 1, "{ascii}");
+        assert!(plan.free_text.is_empty(), "{ascii}");
+        let expected = &plan.filters[0];
+        assert_ne!(expected.comparison, QueryComparisonOp::Range, "{ascii}");
+        for dash in &dashes {
             let input = ascii.replacen('-', &dash.to_string(), 1);
-            let mut want = expected.clone();
-            want[0].0.clone_from(&input);
-            assert_eq!(rows(&analyzer, &input), (want, String::new()), "{input}");
+            let got = analyzer.analyze(&input).unwrap();
+            assert_eq!(got.filters.len(), 1, "{input}");
+            assert!(got.free_text.is_empty(), "{input}");
+            let filter = &got.filters[0];
+            assert_eq!(filter.surface, input);
+            assert_eq!(&input[filter.span.range()], input);
+            assert_eq!(&input[filter.value_span.range()], &ascii[expected.value_span.range()], "{input}");
+            assert_eq!(filter.comparison, expected.comparison, "{input}");
+            // Compare duration_ms and inclusivity as well as both bounds.
+            assert_eq!(filter.payload, expected.payload, "{input}");
         }
     }
 }
@@ -369,6 +389,11 @@ fn dash_not_glued_to_the_comparator_does_not_flip_it() {
     assert_eq!(expected[0].1, QueryComparisonOp::Range);
     for text in ["no \u{2013} less than 2 minutes ago", "note\u{2013}less than 2 minutes ago"] {
         assert_eq!(rows(&analyzer, text).0, expected, "{text}");
+    }
+    let (plain, _) = rows(&analyzer, "less than 3 days after christmas");
+    for prefix in ["no \u{2013}", "no\u{2013} ", "not\u{2013}\u{2013}", "no\n\u{2013}", "note\u{2013}"] {
+        let text = format!("{prefix}less than 3 days after christmas");
+        assert_eq!(rows(&analyzer, &text).0, plain, "{text}");
     }
     assert!(rows(&analyzer, "no\u{2011}parking").0.is_empty());
 }
