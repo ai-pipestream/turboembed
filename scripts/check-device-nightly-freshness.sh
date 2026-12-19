@@ -19,15 +19,31 @@ cutoff_epoch=$((now_epoch - max_age_hours * 3600))
 
 signature='This issue is opened or updated by `scripts/check-device-nightly-freshness.sh` from `.github/workflows/ci.yml`.'
 
-# Completed non-PR runs on main (newest first).
+# Completed non-PR runs on main (newest first). Capture the jq output so
+# its exit status is checked: a malformed or schema-changed payload (not
+# valid JSON, or workflow_runs missing / not an array) must fail closed
+# rather than look like an empty window inside a process substitution.
 runs_json="$(gh api "repos/${repo}/actions/workflows/${workflow}/runs?branch=main&status=completed&per_page=30")"
-mapfile -t main_runs < <(
-  jq -r '.workflow_runs[] | select(.event != "pull_request") | "\(.id)|\(.updated_at // "")|\(.head_sha)"' <<<"$runs_json"
-)
+if ! runs_lines="$(jq -r '
+  if type != "object" or (.workflow_runs | type) != "array"
+  then error("workflow_runs is missing or not an array")
+  else .workflow_runs[] | select(.event != "pull_request")
+       | "\(.id)|\(.updated_at // "")|\(.head_sha)"
+  end
+' <<<"$runs_json")"; then
+  echo "device-nightly freshness: malformed runs payload for ${workflow} (workflow_runs missing or not an array)" >&2
+  exit 1
+fi
+main_runs=()
+if [ -n "$runs_lines" ]; then
+  mapfile -t main_runs <<<"$runs_lines"
+fi
 
+# The device-nightly workflow exists, so an empty completed non-PR window
+# means main has no hardware verdict at all. Fail closed.
 if [ "${#main_runs[@]}" -eq 0 ]; then
-  echo "device-nightly freshness: no completed non-PR runs on main"
-  exit 0
+  echo "device-nightly freshness: no completed non-PR runs on main in window for ${workflow}" >&2
+  exit 1
 fi
 
 # Cache jobs JSON per run id in the current shell so we never fetch a run twice.
@@ -81,15 +97,19 @@ if [ "${#enabled_lanes[@]}" -eq 0 ]; then
   exit 0
 fi
 
-# Find the most recent run whose job for `lane` completed with a verdict
-# (success or failure; skipped/cancelled/timed_out jobs are not verdicts).
+# Find the verdict with the maximum validated job completion time across
+# all runs for `lane` (success or failure; skipped/cancelled/timed_out jobs
+# are not verdicts). Run listing order is not job completion order, so the
+# first listed run with a verdict is not necessarily the latest one.
+# A verdict job with a missing or malformed completed_at fails closed; it
+# never falls back to the run updated_at.
 # Sets `verdict` to "<completed_epoch> <run_id> <head_sha> <conclusion>" or "".
 verdict=""
 find_latest_verdict() {
-  local lane="$1" entry id updated head match conclusion completed_at ts epoch
+  local lane="$1" entry id _updated head match conclusion completed_at epoch best_epoch=-1
   verdict=""
   for entry in "${main_runs[@]}"; do
-    IFS='|' read -r id updated head <<<"$entry"
+    IFS='|' read -r id _updated head <<<"$entry"
     [ -n "$id" ] || continue
     fetch_jobs "$id"
     match="$(jq -r --arg l "$lane" '
@@ -99,14 +119,18 @@ find_latest_verdict() {
     ' <<<"$fetched_jobs")"
     if [ -n "$match" ]; then
       IFS='|' read -r conclusion completed_at <<<"$match"
-      ts="${completed_at:-$updated}"
-      if [ -z "$ts" ]; then
-        echo "device-nightly freshness: missing completion timestamp for ${lane} in run ${id}" >&2
+      if [ -z "${completed_at:-}" ]; then
+        echo "device-nightly freshness: missing completed_at for ${lane} in run ${id}" >&2
         exit 1
       fi
-      epoch="$(date -u -d "$ts" +%s)"
-      verdict="$epoch $id $head $conclusion"
-      return 0
+      if ! epoch="$(date -u -d "$completed_at" +%s 2>/dev/null)"; then
+        echo "device-nightly freshness: malformed completed_at '${completed_at}' for ${lane} in run ${id}" >&2
+        exit 1
+      fi
+      if [ "$epoch" -gt "$best_epoch" ]; then
+        best_epoch="$epoch"
+        verdict="$epoch $id $head $conclusion"
+      fi
     fi
   done
   return 0
