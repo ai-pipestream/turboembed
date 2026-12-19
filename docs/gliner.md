@@ -448,7 +448,7 @@ refuse any listed non-CPU device with `TURBO_E_UNSUPPORTED_OPTION`.
 |---|---|---|---|---|
 | `cpu` | F32 | Host CPU | Host CPU | Host CPU |
 | `cuda` | F32 (`MODEL`/`EXACT`), F16 (`FASTEST`) | CUDA GPU | CUDA GPU (F32 or F16) | CUDA GPU (heads and threshold filter; interval decode on host) |
-| `levelzero` | F32 (`MODEL`/`EXACT`); `FASTEST` refused | Intel GPU (Level Zero) | Intel GPU (Level Zero) | Host CPU |
+| `levelzero` | F32 (`MODEL`/`EXACT`); `FASTEST` refused | Intel GPU (Level Zero) | Intel GPU (Level Zero) | Intel GPU (Level Zero) (heads and threshold filter; interval decode on host) |
 | `metal` | F32 | Apple GPU (Metal) | Apple GPU (Metal) | Host CPU |
 | `hailo` | I8 HEF | Hailo-10H (sealed HEF in `encoder-bundle/`) | Host CPU | Host CPU |
 | `npu` | Unsupported | Refused (`TURBO_E_UNSUPPORTED_OPTION`) | Not loaded | Not loaded |

@@ -95,6 +95,6 @@ On `device_real` (3 short parity texts, `DEVICE_REPS=20`), `Gliner2Relations::pa
 
 On `device_real` (3 short parity texts, `DEVICE_REPS=20`), `GlirelRelations::pass` dropped from `p50 8.464 ms` to **`p50 6.151 ms`** (`model`) / **`6.041 ms`** (`exact`).
 
-## Remaining Scope for #2924
+## Arc Pro B70 (`levelzero`)
 
-- Intel Arc Pro B70 (`levelzero`) head kernels and stage-by-stage timing receipt remain to be implemented and measured on an Arc Pro B70 host (GLiREL's BiLSTM is already wired onto `turbo::device::lstm::Lstm` for `LevelZero` and `Metal`).
+Intel Arc Pro B70 (`levelzero`) head kernels, verification fixes, parity, and timing results are recorded in [`b70-levelzero.md`](b70-levelzero.md).

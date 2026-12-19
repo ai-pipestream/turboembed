@@ -104,11 +104,15 @@ fn injected() -> Result<()> {
 
 /// `r`, after waiting for what the queue holds when it is an error; a
 /// queue that cannot be waited for loses the context.
-fn settle<T>(ctx: &Ctx, q: &mut gpu::Queue, r: Result<T>) -> Result<T> {
-    if r.is_err() && ctx.c.sync(q).is_err() {
-        ctx.lost.store(true, Ordering::Relaxed);
+pub(super) fn settle_queue<T>(c: &gpu::Context, lost: &AtomicBool, q: &mut gpu::Queue, r: Result<T>) -> Result<T> {
+    if r.is_err() && c.sync(q).is_err() {
+        lost.store(true, Ordering::Relaxed);
     }
     r
+}
+
+fn settle<T>(ctx: &Ctx, q: &mut gpu::Queue, r: Result<T>) -> Result<T> {
+    settle_queue(&ctx.c, &ctx.lost, q, r)
 }
 
 /// Device memory of one context, freed with it.

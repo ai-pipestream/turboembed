@@ -8,7 +8,7 @@ use super::Device;
 use super::lstm::Weights as LstmDirWeights;
 pub use super::span_common::LinearWeights;
 use super::span_common::{checked_add_i32, checked_mul_i32, to_i32};
-#[cfg(feature = "cuda")]
+#[cfg(any(feature = "cuda", feature = "levelzero"))]
 use super::span_common::{concat_bilstm_dirs, split_two_columns, transpose_f32};
 use crate::cpu::lstm as cpu_lstm;
 use crate::status::{Error, INVALID_ARGUMENT, INVALID_SHAPE, Result, UNSUPPORTED};
@@ -61,21 +61,31 @@ pub struct GlinerWeights<'a> {
     pub span: SpanWeights<'a>,
 }
 
+#[cfg(any(feature = "cuda", feature = "levelzero"))]
+enum Inner {
+    #[cfg(feature = "cuda")]
+    Cuda(super::cuda_gliner::GlinerHead),
+    #[cfg(feature = "levelzero")]
+    LevelZero(crate::levelzero::heads::gliner::GlinerHead),
+}
+
 /// Validated GLiNER head pipeline placed on a GPU [`Device`].
 pub struct GlinerHead {
     device: Device,
     enc_hidden: usize,
     hidden: usize,
-    #[cfg(feature = "cuda")]
-    cuda: super::cuda_gliner::GlinerHead,
+    #[cfg(any(feature = "cuda", feature = "levelzero"))]
+    inner: Inner,
 }
 
-/// Reusable non-blocking CUDA stream and high-water-mark device buffers.
+/// Reusable device stream/queue state and high-water-mark buffers.
 #[derive(Default)]
 pub struct Work {
     #[cfg(feature = "cuda")]
     cuda: super::cuda_gliner::Work,
-    #[cfg(feature = "cuda")]
+    #[cfg(feature = "levelzero")]
+    levelzero: crate::levelzero::heads::gliner::Work,
+    #[cfg(any(feature = "cuda", feature = "levelzero"))]
     compact: Vec<CompactCandidate>,
 }
 
@@ -131,8 +141,63 @@ impl GlinerHead {
         match device {
             #[cfg(feature = "cuda")]
             Device::Cuda(ordinal) => Self::new_cuda(device, ordinal, weights),
+            #[cfg(feature = "levelzero")]
+            Device::LevelZero(ordinal) => Self::new_levelzero(device, ordinal, weights),
             _ => Err(Error::new(UNSUPPORTED, format!("gliner head: device {device:?} is not supported"))),
         }
+    }
+
+    #[cfg(feature = "levelzero")]
+    fn new_levelzero(device: Device, ordinal: u32, w: &GlinerWeights<'_>) -> Result<Self> {
+        use crate::levelzero::heads::gliner::{GlinerHead as LzHead, GlinerInit, MarkerInit, SpanInit, TokenInit};
+
+        let (e, d) = (w.enc_hidden, w.hidden);
+        let (lstm_w, lstm_u, lstm_b) = concat_bilstm_dirs(&w.lstm_fwd, &w.lstm_rev);
+        let prompt = match &w.prompt {
+            PromptWeights::Mlp { first, last } => Some((*first, *last)),
+            PromptWeights::Identity => None,
+        };
+        let (fs_vec, fe_vec, fold_vec): (Vec<f32>, Vec<f32>, Vec<f32>);
+        let span = match &w.span {
+            SpanWeights::Marker { start_first, start_last, end_first, end_last, out_first, out_last } => {
+                (fs_vec, fe_vec) = split_two_columns(out_first.weight, out_first.out_dim, d);
+                fold_vec =
+                    out_last.as_ref().map(|last| transpose_f32(last.weight, d, out_first.out_dim)).unwrap_or_default();
+                let fold_and_last_b = out_last.as_ref().map(|last| (fold_vec.as_slice(), last.bias));
+                SpanInit::Marker(MarkerInit {
+                    start_first: *start_first,
+                    start_last: *start_last,
+                    end_first: *end_first,
+                    end_last: *end_last,
+                    first_start_w: &fs_vec,
+                    first_end_w: &fe_vec,
+                    first_b: out_first.bias,
+                    fold_and_last_b,
+                    boundary_inter: start_first.out_dim,
+                    span_inter: out_first.out_dim,
+                })
+            }
+            SpanWeights::Token { proj_token, proj_label, out_first, out_last } => SpanInit::Token(TokenInit {
+                proj_token: *proj_token,
+                proj_label: *proj_label,
+                out_first: *out_first,
+                out_last: *out_last,
+            }),
+        };
+        let lz = LzHead::new(
+            ordinal,
+            GlinerInit {
+                enc_hidden: e,
+                hidden: d,
+                projection: w.projection,
+                prompt,
+                lstm_w: &lstm_w,
+                lstm_u: &lstm_u,
+                lstm_b: &lstm_b,
+                span,
+            },
+        )?;
+        Ok(Self { device, enc_hidden: e, hidden: d, inner: Inner::LevelZero(lz) })
     }
 
     #[cfg(feature = "cuda")]
@@ -199,7 +264,7 @@ impl GlinerHead {
         };
         let _marker_storage = fill_span_desc(&w.span, d, &mut desc)?;
         let cuda = CudaHead::from_raw_desc(ordinal, desc)?;
-        Ok(Self { device, enc_hidden: e, hidden: d, cuda })
+        Ok(Self { device, enc_hidden: e, hidden: d, inner: Inner::Cuda(cuda) })
     }
 
     pub fn device(&self) -> Device {
@@ -235,17 +300,32 @@ impl GlinerHead {
         if out_logits.len() != want || out_scores.len() != want {
             return Err(Error::new(INVALID_SHAPE, "gliner head: output buffer length mismatch"));
         }
-        #[cfg(feature = "cuda")]
+        #[cfg(any(feature = "cuda", feature = "levelzero"))]
         {
-            self.cuda.run_all(
-                super::cuda_gliner::RunAll { states, pairs, n_labels, n_words, out_logits, out_scores },
-                &mut work.cuda,
-            )
+            match &self.inner {
+                #[cfg(feature = "cuda")]
+                Inner::Cuda(cuda) => cuda.run_all(
+                    super::cuda_gliner::RunAll { states, pairs, n_labels, n_words, out_logits, out_scores },
+                    &mut work.cuda,
+                ),
+                #[cfg(feature = "levelzero")]
+                Inner::LevelZero(lz) => lz.run_all(
+                    crate::levelzero::heads::gliner::RunAll {
+                        states,
+                        pairs,
+                        n_labels,
+                        n_words,
+                        out_logits,
+                        out_scores,
+                    },
+                    &mut work.levelzero,
+                ),
+            }
         }
-        #[cfg(not(feature = "cuda"))]
+        #[cfg(not(any(feature = "cuda", feature = "levelzero")))]
         {
             let _ = work;
-            unreachable!("no non-CUDA GlinerHead backend exists")
+            unreachable!("no GPU GlinerHead backend exists")
         }
     }
 
@@ -265,7 +345,7 @@ impl GlinerHead {
             return Err(Error::new(INVALID_ARGUMENT, "gliner head: threshold must be finite and in [0, 1]"));
         }
         let (_num_spans, total) = self.check_inputs(states, n_labels, n_words, pairs)?;
-        #[cfg(feature = "cuda")]
+        #[cfg(any(feature = "cuda", feature = "levelzero"))]
         {
             if total == 0 {
                 return Ok(&[]);
@@ -275,38 +355,53 @@ impl GlinerHead {
                 work.compact.resize(init_cap, CompactCandidate::default());
             }
             let cap = work.compact.len().min(total);
-            let found = self.cuda.run_threshold(
-                super::cuda_gliner::RunThreshold {
-                    states,
-                    pairs,
-                    n_labels,
-                    n_words,
-                    threshold,
-                    compact_out: &mut work.compact[..cap],
-                },
-                &mut work.cuda,
-            )?;
+            let Work {
+                compact,
+                #[cfg(feature = "cuda")]
+                    cuda: cuda_work,
+                #[cfg(feature = "levelzero")]
+                    levelzero: lz_work,
+            } = work;
+            let mut run_once = |buf: &mut [CompactCandidate]| -> Result<usize> {
+                match &self.inner {
+                    #[cfg(feature = "cuda")]
+                    Inner::Cuda(cuda) => cuda.run_threshold(
+                        super::cuda_gliner::RunThreshold {
+                            states,
+                            pairs,
+                            n_labels,
+                            n_words,
+                            threshold,
+                            compact_out: buf,
+                        },
+                        cuda_work,
+                    ),
+                    #[cfg(feature = "levelzero")]
+                    Inner::LevelZero(lz) => lz.run_threshold(
+                        crate::levelzero::heads::gliner::RunThreshold {
+                            states,
+                            pairs,
+                            n_labels,
+                            n_words,
+                            threshold,
+                            compact_out: buf,
+                        },
+                        lz_work,
+                    ),
+                }
+            };
+            let found = run_once(&mut compact[..cap])?;
             if found > cap {
-                work.compact.resize(found, CompactCandidate::default());
-                let rerun = self.cuda.run_threshold(
-                    super::cuda_gliner::RunThreshold {
-                        states,
-                        pairs,
-                        n_labels,
-                        n_words,
-                        threshold,
-                        compact_out: &mut work.compact[..found],
-                    },
-                    &mut work.cuda,
-                )?;
-                return Ok(&work.compact[..rerun.min(found)]);
+                compact.resize(found, CompactCandidate::default());
+                let rerun = run_once(&mut compact[..found])?;
+                return Ok(&compact[..rerun.min(found)]);
             }
-            Ok(&work.compact[..found])
+            Ok(&compact[..found])
         }
-        #[cfg(not(feature = "cuda"))]
+        #[cfg(not(any(feature = "cuda", feature = "levelzero")))]
         {
             let _ = (total, work);
-            unreachable!("no non-CUDA GlinerHead backend exists")
+            unreachable!("no GPU GlinerHead backend exists")
         }
     }
 }

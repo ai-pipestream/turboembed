@@ -288,11 +288,13 @@ impl Encoder {
     }
 
     /// Where the F32 span and relation head ops (`turbo::device::{gliner,
-    /// gliner2, glirel}`) run beside this session: on CUDA when this session
-    /// runs on CUDA, or on the CPU for backends without device head kernels.
+    /// gliner2, glirel}`) run beside this session: on CUDA or Level Zero when
+    /// this session runs on one of them, or on the CPU for backends without
+    /// device head kernels.
     pub fn device_heads_target(&self) -> turbo::device::Device {
         match self.info.execution.backend.as_str() {
             "cuda" => turbo::device::Device::Cuda(self.device.ordinal),
+            "levelzero" => turbo::device::Device::LevelZero(self.device.ordinal),
             _ => turbo::device::Device::Cpu,
         }
     }

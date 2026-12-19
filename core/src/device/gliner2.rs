@@ -3,7 +3,7 @@
 
 use super::Device;
 use super::span_common::{LinearWeights, check_finite_slice, checked_add_i32, checked_mul_i32, to_i32};
-#[cfg(feature = "cuda")]
+#[cfg(any(feature = "cuda", feature = "levelzero"))]
 use super::span_common::{split_two_columns, transpose_f32};
 use crate::status::{Error, INVALID_SHAPE, Result, UNSUPPORTED};
 
@@ -60,34 +60,44 @@ pub struct TaskOutput {
     pub logits: Vec<f32>,
 }
 
+#[cfg(any(feature = "cuda", feature = "levelzero"))]
+enum Inner {
+    #[cfg(feature = "cuda")]
+    Cuda(super::cuda_gliner2::Gliner2Head),
+    #[cfg(feature = "levelzero")]
+    LevelZero(crate::levelzero::heads::gliner2::Gliner2Head),
+}
+
 /// Validated GLiNER2 head pipeline placed on a GPU [`Device`].
 pub struct Gliner2Head {
     device: Device,
     width: usize,
     max_width: usize,
     max_pos: usize,
-    #[cfg(feature = "cuda")]
-    cuda: super::cuda_gliner2::Gliner2Head,
+    #[cfg(any(feature = "cuda", feature = "levelzero"))]
+    inner: Inner,
 }
 
-/// Reusable non-blocking CUDA stream and scratch storage across calls.
+/// Reusable device stream/queue state and scratch storage across calls.
 #[derive(Default)]
 pub struct Work {
     #[cfg(feature = "cuda")]
     cuda: super::cuda_gliner2::Work,
-    #[cfg(feature = "cuda")]
+    #[cfg(feature = "levelzero")]
+    levelzero: crate::levelzero::heads::gliner2::Work,
+    #[cfg(any(feature = "cuda", feature = "levelzero"))]
     p_rows: Vec<f32>,
-    #[cfg(feature = "cuda")]
+    #[cfg(any(feature = "cuda", feature = "levelzero"))]
     field_rows: Vec<f32>,
-    #[cfg(feature = "cuda")]
+    #[cfg(any(feature = "cuda", feature = "levelzero"))]
     field_counts: Vec<i32>,
-    #[cfg(feature = "cuda")]
+    #[cfg(any(feature = "cuda", feature = "levelzero"))]
     instance_caps: Vec<i32>,
-    #[cfg(feature = "cuda")]
+    #[cfg(any(feature = "cuda", feature = "levelzero"))]
     counts: Vec<i32>,
-    #[cfg(feature = "cuda")]
+    #[cfg(any(feature = "cuda", feature = "levelzero"))]
     instances: Vec<i32>,
-    #[cfg(feature = "cuda")]
+    #[cfg(any(feature = "cuda", feature = "levelzero"))]
     logits: Vec<f32>,
 }
 
@@ -144,7 +154,7 @@ impl Gliner2Weights<'_> {
     }
 }
 
-#[cfg(feature = "cuda")]
+#[cfg(any(feature = "cuda", feature = "levelzero"))]
 fn preproject_positions(positions: &[f32], max_pos: usize, d: usize, gru_ih: &LinearWeights<'_>) -> Vec<f32> {
     let mut out = vec![0.0f32; max_pos * 3 * d];
     for t in 0..max_pos {
@@ -166,8 +176,21 @@ impl Gliner2Head {
         match device {
             #[cfg(feature = "cuda")]
             Device::Cuda(ordinal) => Self::new_cuda(device, ordinal, max_pos, weights),
+            #[cfg(feature = "levelzero")]
+            Device::LevelZero(ordinal) => Self::new_levelzero(device, ordinal, max_pos, weights),
             _ => Err(Error::new(UNSUPPORTED, format!("gliner2 head: device {device:?} is not supported"))),
         }
+    }
+
+    #[cfg(feature = "levelzero")]
+    fn new_levelzero(device: Device, ordinal: u32, max_pos: usize, w: &Gliner2Weights<'_>) -> Result<Self> {
+        let d = w.width;
+        let pos_gi = preproject_positions(w.positions, max_pos, d, &w.gru_ih);
+        let (fs_w, fe_w) = split_two_columns(w.span_first.weight, w.span_first.out_dim, d);
+        let fold_w = transpose_f32(w.span_last.weight, d, w.span_first.out_dim);
+        let lz =
+            crate::levelzero::heads::gliner2::Gliner2Head::new(ordinal, max_pos, w, &pos_gi, &fs_w, &fe_w, &fold_w)?;
+        Ok(Self { device, width: d, max_width: w.max_width, max_pos, inner: Inner::LevelZero(lz) })
     }
 
     #[cfg(feature = "cuda")]
@@ -239,7 +262,7 @@ impl Gliner2Head {
             span_inter: to_i32("gliner2", "span_inter", w.span_first.out_dim)?,
         };
         let cuda = CudaHead::from_raw_desc(ordinal, desc)?;
-        Ok(Self { device, width: d, max_width: w.max_width, max_pos, cuda })
+        Ok(Self { device, width: d, max_width: w.max_width, max_pos, inner: Inner::Cuda(cuda) })
     }
 
     pub fn device(&self) -> Device {
@@ -267,7 +290,7 @@ impl Gliner2Head {
         if tasks.is_empty() {
             return Ok(Vec::new());
         }
-        #[cfg(feature = "cuda")]
+        #[cfg(any(feature = "cuda", feature = "levelzero"))]
         {
             work.p_rows.clear();
             work.field_rows.clear();
@@ -286,22 +309,41 @@ impl Gliner2Head {
             if work.logits.len() < max_floats {
                 work.logits.resize(max_floats, 0.0);
             }
-            self.cuda.run(
-                super::cuda_gliner2::RunReq {
-                    words,
-                    n_words,
-                    total_fields: checked.total_fields,
-                    max_queries: checked.max_queries,
-                    p_rows: &work.p_rows,
-                    field_rows: &work.field_rows,
-                    task_field_counts: &work.field_counts,
-                    task_instance_caps: &work.instance_caps,
-                    out_counts: &mut work.counts,
-                    out_instances: &mut work.instances,
-                    out_logits: &mut work.logits[..max_floats],
-                },
-                &mut work.cuda,
-            )?;
+            match &self.inner {
+                #[cfg(feature = "cuda")]
+                Inner::Cuda(cuda) => cuda.run(
+                    super::cuda_gliner2::RunReq {
+                        words,
+                        n_words,
+                        total_fields: checked.total_fields,
+                        max_queries: checked.max_queries,
+                        p_rows: &work.p_rows,
+                        field_rows: &work.field_rows,
+                        task_field_counts: &work.field_counts,
+                        task_instance_caps: &work.instance_caps,
+                        out_counts: &mut work.counts,
+                        out_instances: &mut work.instances,
+                        out_logits: &mut work.logits[..max_floats],
+                    },
+                    &mut work.cuda,
+                )?,
+                #[cfg(feature = "levelzero")]
+                Inner::LevelZero(lz) => lz.run(
+                    crate::levelzero::heads::gliner2::RunReq {
+                        words,
+                        n_words,
+                        total_fields: checked.total_fields,
+                        p_rows: &work.p_rows,
+                        field_rows: &work.field_rows,
+                        task_field_counts: &work.field_counts,
+                        task_instance_caps: &work.instance_caps,
+                        out_counts: &mut work.counts,
+                        out_instances: &mut work.instances,
+                        out_logits: &mut work.logits[..max_floats],
+                    },
+                    &mut work.levelzero,
+                )?,
+            }
 
             let mut out = Vec::with_capacity(tasks.len());
             let mut cursor = 0usize;
@@ -320,11 +362,11 @@ impl Gliner2Head {
             }
             Ok(out)
         }
-        #[cfg(not(feature = "cuda"))]
+        #[cfg(not(any(feature = "cuda", feature = "levelzero")))]
         {
             let CheckedGliner2Run { num_spans, total_fields, max_queries, max_floats } = checked;
             let _ = (num_spans, total_fields, max_queries, max_floats, work);
-            unreachable!("no non-CUDA Gliner2Head backend exists")
+            unreachable!("no GPU Gliner2Head backend exists")
         }
     }
 }
@@ -333,6 +375,7 @@ impl Gliner2Head {
 struct CheckedGliner2Run {
     num_spans: usize,
     total_fields: usize,
+    #[cfg_attr(not(feature = "cuda"), allow(dead_code))]
     max_queries: usize,
     max_floats: usize,
 }
