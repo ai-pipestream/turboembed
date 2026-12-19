@@ -94,10 +94,15 @@ fn b_hour_range(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// `volgende maand van 4-23`: two days of the month said first.
 fn b_month_days(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     // `juli van 31 tot 2 uur`: the last number is an hour, so no pair of days.
-    if en::backwards_before_clock(c, &v[1], &v[v.len() - 1]) {
+    if en::backwards_before_clock(c, &v[1], &v[v.len() - 1], en::ClockLang::Nl) {
         return None;
     }
     en::days_of(c, &v[1], &v[v.len() - 1], &v[0])
+}
+
+/// `juli 31 tot 2 u`: two days of a named month under Dutch clock rules.
+fn b_named_month_days(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    en::b_month_days_in(v, c, en::ClockLang::Nl)
 }
 
 /// Two clocks in a part of the day.
@@ -319,7 +324,7 @@ pub(super) static RULES: &[Rule] = &[
         en::b_days_of,
     ),
     rr("range_month_days_of", RANGE, &[node(DPOINT), word("van"), node(MDAY), node(TO), node(MDAY)], b_month_days),
-    rr("range_month_days", RANGE, &[node(super::MONTH), node(MDAY), node(TO), node(MDAY)], en::b_month_days),
+    rr("range_month_days", RANGE, &[node(super::MONTH), node(MDAY), node(TO), node(MDAY)], b_named_month_days),
     rr("range_year", RANGE, &[node(RANGE), word("in"), node(YEAR)], b_range_year),
     rr("range_year_van", RANGE, &[node(RANGE), word("van"), node(YEAR)], b_range_year),
     // Clock ranges.

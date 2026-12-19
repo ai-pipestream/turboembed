@@ -200,6 +200,10 @@ pub(super) fn desde_range_reservation(parser: &Parser, id: u32, ctx: &Ctx<'_>) -
     overlaps_since.then(|| ctx.lexeme(ctx.end - 1).end)
 }
 
+fn b_month_days(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    en::b_month_days_in(v, c, en::ClockLang::Es)
+}
+
 const fn rr(name: &'static str, dim: crate::engine::Dim, items: &'static [Item], build: crate::engine::Build) -> Rule {
     r(name, dim, 0, items, build)
 }
@@ -357,12 +361,12 @@ static BEFORE_STARTING: &[Rule] = &[
         &[word("desde"), word("el"), node(MDAY), node(TO), opt_word("el"), node(MDAY), node(DE), node(DPOINT)],
         days_of,
     ),
-    rr("range_month_days", RANGE, &[node(MONTH), node(MDAY), node(TO), node(MDAY)], en::b_month_days),
+    rr("range_month_days", RANGE, &[node(MONTH), node(MDAY), node(TO), node(MDAY)], b_month_days),
     rr(
         "range_month_days_year",
         RANGE,
         &[node(MONTH), node(MDAY), node(TO), node(MDAY), opt_word(","), node(YEAR)],
-        en::b_month_days,
+        b_month_days,
     ),
     // A counted move: `de 3 a 5 días después de hoy`.
     rr("range_counts_despues", RANGE, COUNTS_DESPUES, counts),

@@ -60,6 +60,18 @@ const ENGLISH: &[&str] = &[
     "july 31 to 2.",
     "july 31 to 2:",
     "july 31 to 2 a meeting",
+    "july 31 to 2 a.",
+    "july 31 to 2 o big clock",
+    // Invalid hours and foreign marks are no clock or duration in English.
+    "july 31 to 25 pm",
+    "july 31 to 13 pm",
+    "july 31 to 2:75",
+    "july 31 to 2:5",
+    "july 31 to 25:00",
+    "july 31 to 25 o'clock",
+    "july 31 to 2 uur",
+    "july 31 to 2 hs",
+    "july 31 to 2 horas",
 ];
 
 const SPANISH: &[&str] = &[
@@ -76,6 +88,9 @@ const SPANISH: &[&str] = &[
     "del tres al uno de julio",
     "del 30mo al 2do de julio",
     "del 31.º al 2.º de julio",
+    "julio 31 al 2 uur",
+    "julio 31 al 2 o'clock",
+    "julio 31 al 24:01",
 ];
 
 const DUTCH: &[&str] = &[
@@ -91,6 +106,12 @@ const DUTCH: &[&str] = &[
     "juli 31 tot 2 u",
     "van twintig tot vijf mei",
     "volgende maand van 31 tot 2",
+    "juli 31 tot 2 pm",
+    "juli 31 tot 2 a m",
+    "juli 31 tot 2 hs",
+    "juli 31 tot 2 horas",
+    "juli 31 tot 2 hrs",
+    "juli 31 tot 2 o'clock",
 ];
 
 #[test]
@@ -142,22 +163,38 @@ fn a_clock_after_the_last_number_is_no_day_pair() {
     for (text, date, clock) in [
         ("july 31 to 2 pm", "july 31", "2 pm"),
         ("july 31 to 2pm", "july 31", "2pm"),
+        ("july 31 to 24 pm", "july 31", "24 pm"),
         ("july 31 to 2 a.m.", "july 31", "2 a.m."),
         ("july 31 to 2 a m", "july 31", "2 a m"),
         ("july 31 to 2 p m", "july 31", "2 p m"),
         ("july 31 to 2 o'clock", "july 31", "2 o'clock"),
+        ("july 31 to 2 o clock", "july 31", "2 o clock"),
+        ("july 31 to 2 oclock", "july 31", "2 oclock"),
+        ("july 31 to 2 o ' clock", "july 31", "2 o ' clock"),
+        ("july 31 to 2 hrs", "july 31", "2 hrs"),
     ] {
         for annotator in grammars("en") {
             let surfaces: Vec<String> = rows(&annotator, text).into_iter().map(|(surface, ..)| surface).collect();
             assert_eq!(surfaces, [date, clock], "{text}");
         }
     }
+    for annotator in grammars("es") {
+        let surfaces: Vec<String> =
+            rows(&annotator, "julio 31 al 2 hs").into_iter().map(|(surface, ..)| surface).collect();
+        assert_eq!(surfaces, ["julio 31", "2 hs"]);
+    }
+    for annotator in grammars("nl") {
+        let got = rows(&annotator, "juli 31 tot 2 uur");
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert_eq!(got[0].0, "juli 31 tot 2 uur");
+    }
 }
 
 /// Words that only look like a day pair keep their reading: Dutch `met`
 /// and a slash join no two days, a first day the month does not have
 /// (`feb 30 to 28`) stays the unresolved range it is on main, and a pair
-/// from February 29 keeps its leap pairing.
+/// from February 29 keeps its leap pairing (including before a tail that
+/// is no clock).
 #[test]
 fn what_is_no_day_pair_keeps_its_reading() {
     for text in ["juli 31 met 2 vrienden", "juli 31 / 2"] {
@@ -170,5 +207,18 @@ fn what_is_no_day_pair_keeps_its_reading() {
         // A pair that starts on the leap day runs to the next year's February.
         let text = "february 29 to february 28";
         assert_eq!(rows(&annotator, text), [(text.to_owned(), day("2028-02-29"), day("2029-02-28"))]);
+        for tail in ["pm", "am", ":30", " o'clock"] {
+            let text =
+                if tail.starts_with(':') { format!("feb 29 to 28{tail}") } else { format!("feb 29 to 28 {tail}") };
+            let text = text.replace("  ", " ");
+            let pair = "feb 29 to 28";
+            assert_eq!(rows(&annotator, &text), [(pair.to_owned(), day("2028-02-29"), day("2029-02-28"))], "{text}");
+        }
+    }
+    for annotator in grammars("es") {
+        assert_eq!(
+            rows(&annotator, "febrero 29 al 28 pm"),
+            [("febrero 29 al 28".to_owned(), day("2028-02-29"), day("2029-02-28"))]
+        );
     }
 }

@@ -71,6 +71,7 @@ fn an_inverted_spanish_day_range_reads_nothing() {
             ("del 31 de julio al 2 de julio", "31 julio 2 julio"),
             ("del veinte al cinco de mayo", "veinte cinco mayo"),
             ("del 30mo al 2do de julio", "30mo 2do julio"),
+            ("julio 31 al 2 uur", "julio 31 2 uur"),
         ],
     );
     assert!(misses.is_empty(), "\n{}", misses.join("\n"));
@@ -100,6 +101,15 @@ fn an_inverted_english_day_range_reads_nothing() {
             ("july 31 to july 2", "july 31 july 2"),
             ("july 10 to july 1", "july 10 july 1"),
             ("july 31 to 2.", "july 31 2"),
+            ("july 31 to 2 a.", "july 31 2"),
+            ("july 31 to 2 o big clock", "july 31 2 o big clock"),
+            ("july 31 to 25 pm", "july 31 25 pm"),
+            ("july 31 to 13 pm", "july 31 13 pm"),
+            ("july 31 to 2:75", "july 31 2 75"),
+            ("july 31 to 2:5", "july 31 2 5"),
+            ("july 31 to 25:00", "july 31 25 00"),
+            ("july 31 to 25 o'clock", "july 31 25 o'clock"),
+            ("july 31 to 2 uur", "july 31 2 uur"),
         ],
     );
     assert!(misses.is_empty(), "\n{}", misses.join("\n"));
@@ -168,6 +178,56 @@ fn equal_forward_and_two_month_ranges_are_unchanged() {
         ),
         // A first day the month does not have is no day of a pair.
         ("en", "feb 30 to 28", (vec![], "feb 30 28".to_owned())),
+        // A leap-day pair keeps its reading before a tail that is no clock.
+        (
+            "en",
+            "feb 29 to 28 pm",
+            (
+                vec![(
+                    "feb 29 to 28".to_owned(),
+                    QueryComparisonOp::Range,
+                    Some(local("2028-02-29T00:00")),
+                    Some(local("2029-03-01T00:00")),
+                )],
+                "pm".to_owned(),
+            ),
+        ),
+        (
+            "en",
+            "feb 29 to 28:30",
+            (
+                vec![(
+                    "feb 29 to 28".to_owned(),
+                    QueryComparisonOp::Range,
+                    Some(local("2028-02-29T00:00")),
+                    Some(local("2029-03-01T00:00")),
+                )],
+                "30".to_owned(),
+            ),
+        ),
+        (
+            "es",
+            "febrero 29 al 28 pm",
+            (
+                vec![(
+                    "febrero 29 al 28".to_owned(),
+                    QueryComparisonOp::Range,
+                    Some(local("2028-02-29T00:00")),
+                    Some(local("2029-03-01T00:00")),
+                )],
+                "pm".to_owned(),
+            ),
+        ),
+        (
+            "en",
+            "july 31 to 2 oclock",
+            (vec![range("july 31", "07-31", "08-01"), clock("2 oclock", 2 * 3_600)], String::new()),
+        ),
+        (
+            "en",
+            "july 31 to 24 pm",
+            (vec![range("july 31", "07-31", "08-01"), clock("24 pm", 12 * 3_600)], String::new()),
+        ),
         ("en", "from 1 to 3 july", (vec![range("from 1 to 3 july", "07-01", "07-04")], String::new())),
         ("en", "between 1 and 3 july", (vec![range("between 1 and 3 july", "07-01", "07-04")], String::new())),
         ("nl", "juli 31 en 2 kaarten", (vec![range("juli 31", "07-31", "08-01")], "2 kaarten".to_owned())),

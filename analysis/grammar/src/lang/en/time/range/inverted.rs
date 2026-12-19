@@ -14,47 +14,101 @@ use crate::engine::{Ctx, Kind};
 use super::term;
 use crate::value::Value;
 
-/// Words after a number that make it a clock, in the three languages
-/// that share the day-pair builders. A lone letter counts only as part
-/// of a clock ([`clock_after`]).
-const CLOCK_WORDS: &[&str] = &["am", "pm", "hs", "hrs", "horas", "uur"];
-
-/// Letters that open a meridiem: `2 a.m.`, `2p`, `2 p m`.
-const MERIDIEM_LETTERS: &[&str] = &["a", "p"];
-
-/// Letters that are an hour mark only glued to their number: `2h`, `2u`.
-const GLUED_HOUR_MARKS: &[&str] = &["h", "u"];
-
-/// Whether the pair `first`, `last` runs backwards with a clock right
-/// after the match, so the last number is an hour and not a day.
-pub(in crate::lang) fn backwards_before_clock(c: &Ctx<'_>, first: &Value, last: &Value) -> bool {
-    term(first).0 > term(last).0 && clock_after(c, c.end)
+/// The grammar whose clock and duration rules apply after the last number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::lang) enum ClockLang {
+    En,
+    Es,
+    Nl,
 }
 
-/// A clock mark at lexeme `i`, right after a number: `2pm`, `2 pm`,
-/// `2:30`, `2.30`, `2 uur`, `2u`. A lone letter is a clock only as part
-/// of one: `a` and `p` glued to the number (`2p`) or before `m` or a
-/// glued dot (`2 a.m.`, `2 a m`), `h` and `u` glued to the number, `o`
-/// before `clock` (`2 o'clock`), so `july 31 to 2 a meeting` and `juli
-/// 31 tot 2 u` keep their day pair. A colon or a dot is a clock only
-/// with digits glued after it, so the full stop of `july 31 to 2.` is
-/// none.
-fn clock_after(c: &Ctx<'_>, i: usize) -> bool {
-    let n = c.lexed.len();
-    if i >= n {
+/// Whether the pair `first`, `last` runs backwards with a clock or duration
+/// mark valid for `lang` and the hour `last` right after the match, so the
+/// last number is not a day of the month.
+pub(in crate::lang) fn backwards_before_clock(c: &Ctx<'_>, first: &Value, last: &Value, lang: ClockLang) -> bool {
+    let (Ok(first), Ok(last)) = (u8::try_from(term(first).0), u8::try_from(term(last).0)) else {
+        return false;
+    };
+    first > last && clock_after(c, c.end, last, lang)
+}
+
+/// Whether `hour` is accepted with `am` / `pm` (`0..=12`, or `24` which `hm`
+/// folds to `0` before `with_meridiem`).
+fn meridiem_hour(hour: u8) -> bool {
+    hour <= 12 || hour == 24
+}
+
+/// Two ASCII minute digits `00..=59` right at lexeme `i`.
+fn two_digit_minute(c: &Ctx<'_>, i: usize) -> Option<u8> {
+    if i >= c.lexed.len() || !c.lexeme(i).glued || c.lexeme(i).kind != Kind::Numeral {
+        return None;
+    }
+    let raw = c.raw(i);
+    (raw.len() == 2 && raw.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| raw.parse::<u8>().ok())
+        .flatten()
+        .filter(|&m| m <= 59)
+}
+
+/// Whether `2 a.m.`, `2 a m`, `2p` at `i` forms a meridiem for `lang`.
+fn meridiem_after(c: &Ctx<'_>, i: usize, hour: u8, lang: ClockLang) -> bool {
+    if lang == ClockLang::Nl || !meridiem_hour(hour) {
         return false;
     }
-    let glued = |j: usize| j < n && c.lexeme(j).glued;
+    let n = c.lexed.len();
     let word = c.word(i);
-    if MERIDIEM_LETTERS.contains(&word) {
-        return glued(i) || i + 1 < n && (c.word(i + 1) == "m" || glued(i + 1) && c.punct(i + 1) == Some('.'));
+    if matches!(word, "am" | "pm") {
+        return true;
     }
-    if GLUED_HOUR_MARKS.contains(&word) {
-        return glued(i);
+    if matches!(word, "a" | "p") {
+        if lang == ClockLang::En && c.lexeme(i).glued {
+            return true;
+        }
+        return i + 1 < n
+            && (c.word(i + 1) == "m"
+                || c.lexeme(i + 1).glued && c.punct(i + 1) == Some('.') && i + 2 < n && c.word(i + 2) == "m");
     }
-    if word == "o" {
-        return (i + 1..n.min(i + 3)).any(|j| glued(j) && c.word(j) == "clock");
+    false
+}
+
+/// Whether `2 o'clock`, `2 o clock`, `2 o ' clock`, `2 oclock` follows in English.
+fn oclock_after(c: &Ctx<'_>, i: usize, hour: u8) -> bool {
+    if hour > 24 {
+        return false;
     }
-    CLOCK_WORDS.contains(&word)
-        || glued(i) && matches!(c.punct(i), Some(':' | '.')) && glued(i + 1) && c.lexeme(i + 1).kind == Kind::Numeral
+    let n = c.lexed.len();
+    let word = c.word(i);
+    if word == "oclock" {
+        return true;
+    }
+    word == "o"
+        && ((i + 1 < n && c.word(i + 1) == "clock")
+            || (i + 2 < n && matches!(c.word(i + 1), "'" | "\u{2019}") && c.word(i + 2) == "clock"))
+}
+
+/// A clock or duration mark at lexeme `i`, right after a day-sized number:
+/// validated against the grammar rules of `lang` so invalid hours (`25 pm`,
+/// `13 pm`, `2:75`, `2:5`, `25:00`, `25 o'clock`), foreign marks (`july 31 to
+/// 2 uur`), and sentence punctuation (`july 31 to 2.`) never stand the pair down.
+fn clock_after(c: &Ctx<'_>, i: usize, hour: u8, lang: ClockLang) -> bool {
+    if i >= c.lexed.len() {
+        return false;
+    }
+    let glued = c.lexeme(i).glued;
+    let word = c.word(i);
+    if glued && c.punct(i) == Some(':') {
+        return two_digit_minute(c, i + 1)
+            .is_some_and(|min| hour <= 24 && (lang != ClockLang::Es || hour != 24 || min == 0));
+    }
+    if glued && c.punct(i) == Some('.') && lang == ClockLang::Nl {
+        return hour <= 23 && two_digit_minute(c, i + 1).is_some();
+    }
+    if meridiem_after(c, i, hour, lang) {
+        return true;
+    }
+    match lang {
+        ClockLang::En => oclock_after(c, i, hour) || word == "hrs" || (word == "h" && glued),
+        ClockLang::Es => matches!(word, "hs" | "hrs" | "horas") || (word == "h" && glued),
+        ClockLang::Nl => word == "uur" || (word == "u" && glued && hour <= 24),
+    }
 }

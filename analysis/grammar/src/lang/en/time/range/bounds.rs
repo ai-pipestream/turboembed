@@ -347,8 +347,13 @@ pub(in crate::lang) fn b_days_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 
 /// `November 18-19`, `april 9th through 17th`, with a year after.
 pub(in crate::lang) fn b_month_days(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    b_month_days_in(v, c, super::inverted::ClockLang::En)
+}
+
+/// [`b_month_days`] with the clock and duration rules of `lang`.
+pub(in crate::lang) fn b_month_days_in(v: &[Value], c: &Ctx<'_>, lang: super::inverted::ClockLang) -> Option<Value> {
     // `july 31 to 2 pm`: the last number is an hour, so no pair of days.
-    if v.len() == 4 && super::inverted::backwards_before_clock(c, &v[1], &v[3]) {
+    if v.len() == 4 && super::inverted::backwards_before_clock(c, &v[1], &v[3], lang) {
         return None;
     }
     let month = u8::try_from(term(&v[0]).0).ok()?;
