@@ -69,7 +69,7 @@ impl AuthFlags {
     }
 }
 
-fn read_token_file(flag: &str, path: &str) -> Result<String, String> {
+pub(super) fn read_token_file(flag: &str, path: &str) -> Result<String, String> {
     let p = path.trim();
     if p.is_empty() {
         return Err(format!("{flag} path must not be empty"));

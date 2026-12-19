@@ -66,6 +66,7 @@ and no live server; see each README):
 - [examples/pgvector](examples/pgvector/README.md): DP chunking, single-pass range vectors and SPLADE sparse terms (`SparseAnnotator`) for PostgreSQL `pgvector` hybrid RRF
 - [examples/qdrant](examples/qdrant/README.md): direct passage dense vectors and calibrated `u8`-quantized SPLADE sparse impacts (`SparseAnnotator` + `ImpactQuantizer`) for Qdrant hybrid prefetch + RRF
 - [examples/opensearch](examples/opensearch/README.md): BM25 + SPLADE `rank_features` + `knn_vector` hybrid projection paired with a live in-process `turbo-kserve` `RerankAndHighlight` gRPC call
+- [examples/manual](examples/manual/README.md): each Run button of the [manual](manual/SUMMARY.md) as a Rust program that makes the same gRPC call against a running `turbo-kserve`
 
 ## Scope and non-goals
 
@@ -275,7 +276,8 @@ layers (structure, topic shift, coreference, discourse) as integer
 costs and finds the cheapest segmentation by dynamic programming, so
 the same document gives the same chunks on every machine
 ([chunker-cut-identity.md](docs/chunker-cut-identity.md),
-[chunker-text-signals.md](docs/chunker-text-signals.md)). It also holds
+[chunker-text-signals.md](docs/chunker-text-signals.md),
+[chunker-size-weight.md](docs/chunker-size-weight.md)). It also holds
 the BM25 posting index.
 
 `turbo-vector-index` (`analysis/vector-index`) is an exact in-memory
@@ -333,10 +335,19 @@ an adapter over a gRPC call under the same TLS and bearer tokens
 ([http-json.md](docs/http-json.md)). It is off by default, and services
 inside the system call gRPC.
 
-`turbo-kserve-demo` (`demo/`) is a small web page and a Connect protocol
-proxy, protobuf only, in front of a running server for trying
-embeddings, precision tiers and analysis from a browser
-([demo.md](docs/demo.md)).
+The workbench is a small web page and a Connect protocol bridge,
+protobuf only, for trying embeddings, precision tiers and analysis from
+a browser ([demo.md](docs/demo.md)). The server serves it itself on a
+second port when asked:
+
+```
+turbo-kserve --listen 127.0.0.1:8081 --model bundle=/models/bge-small-en-v1.5,device=cpu,sessions=2 \
+    --workbench-listen 127.0.0.1:8080
+```
+
+then open `http://127.0.0.1:8080`. `turbo-kserve-demo` (`demo/`) is the
+same page as a binary of its own, in front of a server running
+elsewhere.
 
 ## Training and evaluation
 
@@ -394,12 +405,13 @@ grpcurl -plaintext -d '{"model_name": "potion-base-8M",
 
 For `AnalyzeDocumentProgressive`, `AnalyzeStream`, and Python client calls against that running server, follow [docs/grpc-quickstart.md](docs/grpc-quickstart.md).
 
-Without building: a release archive carries `libturbo`, `turbo-kserve`
-and the headers, and the same example and server run from it on a
-machine that has never built the tree. The example's source, the test
-bundle and the proto files are not in the archive;
-[setup/release-archive.md](docs/setup/release-archive.md) has the steps
-from unpacking to a first `ModelInfer` call and a first chunking call.
+To use the prebuilt library and server, follow the
+[Linux and macOS archive guide](docs/setup/release-archive.md) or the
+[Windows x86_64 ZIP guide](docs/release.md#what-the-windows-archive-holds).
+Both start with the checksum and cover the C example, `ModelInfer` and
+chunking. Get the example and test bundle from the matching source tree.
+The `grpcurl` examples use reflection and need no local proto files.
+To serve Potion without a Rust build, bring a prepared bundle.
 
 `scripts/setup/check.sh` reports what a machine is missing for each
 backend, and each backend script installs it with `--install`
@@ -476,10 +488,11 @@ Clients in other languages are generated from `server/proto`
 | `bench/` | `turbo-bench`, reference and peer programs, and the repository hygiene tests |
 | `benchmarks/records/` | committed benchmark records |
 | `server/` | `turbo-kserve` and its protos |
-| `demo/` | `turbo-kserve-demo` |
+| `demo/` | `turbo-kserve-demo`, and the workbench page's sources |
+| `turbo-web/` | `turbo-web`: the workbench page and its Connect bridge, linked by `turbo-kserve-demo` and by the server's `workbench` feature |
 | `clients/` | Python and Java gRPC stubs and the Java in-process bindings (Client libraries, above) |
 | `zoo-remote/` | `turbo-zoo-remote`, remote model sources for the zoo |
-| `examples/` | example programs (`examples/docling`, `examples/pgvector`, `examples/qdrant`, `examples/opensearch`) |
+| `examples/` | example programs (`examples/docling`, `examples/pgvector`, `examples/qdrant`, `examples/opensearch`, `examples/manual`) |
 | `scripts/` | machine setup (`scripts/setup/`), web build and end-to-end scripts, and stub packaging |
 | `analysis/core`, `analysis/layers` | the document model, views, alignments and shared layer types |
 | `analysis/unicode`, `analysis/encoding`, `analysis/zstd`, `analysis/normalize` | text input and normalization |
@@ -501,7 +514,7 @@ crate table.
 
 The rules every change follows are in [AGENTS.md](AGENTS.md). Among
 them: no regex crate (pattern work goes through `turbo-matcher`), no
-external NLP dependencies, every Rust file under 600 lines, model
+external NLP dependencies, every Rust file at most 600 lines, model
 settings in the bundle rather than in code, and no result called working
 until it has run on the real device. Pull requests run formatting, Clippy, tree
 checks and Windows lint. CI tests the crates that own the changed files
@@ -520,6 +533,10 @@ neither ever gates a merge.
 
 ## Documentation
 
+New to TurboEmbed? Start with the [manual](manual/SUMMARY.md): short
+lessons that each make one real call and explain what comes back. The
+pages below are the reference.
+
 | Area | Pages |
 |---|---|
 | Library and backends | [embeddings.md](docs/embeddings.md), [cpu.md](docs/cpu.md), [cuda.md](docs/cuda.md), [levelzero.md](docs/levelzero.md), [npu.md](docs/npu.md), [metal.md](docs/metal.md), [hailo.md](docs/hailo.md), [autotune.md](docs/autotune.md), [conformance.md](docs/conformance.md) |
@@ -532,9 +549,10 @@ neither ever gates a merge.
 | Numbers, dates and PII | [grammar.md](docs/grammar.md), [grammar-units.md](docs/grammar-units.md), [grammar-units-chinese.md](docs/grammar-units-chinese.md), [grammar-units-japanese.md](docs/grammar-units-japanese.md), [numbers.md](docs/numbers.md), [money.md](docs/money.md), [quantities.md](docs/quantities.md), [temporal.md](docs/temporal.md), [pii.md](docs/pii.md) |
 | Neural extraction and graphs | [neural-annotators.md](docs/neural-annotators.md), [namefind-dl.md](docs/namefind-dl.md), [gliner.md](docs/gliner.md), [schema-extract.md](docs/schema-extract.md), [gliner2-relations.md](docs/gliner2-relations.md), [glirel-relations.md](docs/glirel-relations.md), [relation.md](docs/relation.md), [dependency-matcher.md](docs/dependency-matcher.md), [events.md](docs/events.md), [modality.md](docs/modality.md), [entity-graph.md](docs/entity-graph.md), [entity-salience.md](docs/entity-salience.md), [discourse.md](docs/discourse.md) |
 | Classification and calibration | [dense-classifier.md](docs/dense-classifier.md), [model-routing.md](docs/model-routing.md), [calibration.md](docs/calibration.md) |
-| Chunking and retrieval | [chunker-cut-identity.md](docs/chunker-cut-identity.md), [chunker-text-signals.md](docs/chunker-text-signals.md), [keywords.md](docs/keywords.md), [turboquant.md](docs/turboquant.md), [splate.md](docs/splate.md), [quality-consumers.md](docs/quality-consumers.md) |
+| Chunking and retrieval | [chunker-cut-identity.md](docs/chunker-cut-identity.md), [chunker-text-signals.md](docs/chunker-text-signals.md), [chunker-size-weight.md](docs/chunker-size-weight.md), [keywords.md](docs/keywords.md), [turboquant.md](docs/turboquant.md), [splate.md](docs/splate.md), [quality-consumers.md](docs/quality-consumers.md) |
 | Training and evaluation | [cut-artifact-storage.md](docs/cut-artifact-storage.md), [encrypted-artifacts.md](docs/encrypted-artifacts.md), [eval-long-documents.md](docs/eval-long-documents.md), [bpe-trainer.md](docs/bpe-trainer.md), [namefinder-crf-evaluation.md](docs/namefinder-crf-evaluation.md), [lemma-case-evaluation.md](docs/lemma-case-evaluation.md) |
 | Server and demo | [integration.md](docs/integration.md), [grpc.md](docs/grpc.md), [grpc-quickstart.md](docs/grpc-quickstart.md), [kserve.md](docs/kserve.md), [kserve-lite.md](docs/kserve-lite.md), [grpc-analysis.md](docs/grpc-analysis.md), [grpc-inspect.md](docs/grpc-inspect.md), [grpc-search.md](docs/grpc-search.md), [grpc-sink.md](docs/grpc-sink.md), [grpc-catalog.md](docs/grpc-catalog.md), [grpc-training.md](docs/grpc-training.md), [grpc-vocabulary.md](docs/grpc-vocabulary.md), [http-json.md](docs/http-json.md), [demo.md](docs/demo.md) |
+| Manual | [manual/SUMMARY.md](manual/SUMMARY.md) (the lessons), [manual.md](docs/manual.md) (how lessons are written and checked) |
 | Releases | [release.md](docs/release.md) |
 
 ## License

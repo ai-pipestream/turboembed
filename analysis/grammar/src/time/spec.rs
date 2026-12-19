@@ -243,6 +243,14 @@ pub enum DateSpec {
         days: u8,
         year: YearRef,
     },
+    /// The run of [`Self::HolidayDays`] that starts next after the
+    /// reference, or with `future` false the last one to have ended by it:
+    /// `la próxima semana santa`, `semana santa pasada`.
+    HolidayDaysNear {
+        holiday: Holiday,
+        days: u8,
+        future: bool,
+    },
     /// The weekend adjacent to the holiday's date that [`Self::HolidayNear`]
     /// names: `next Labor Day weekend`, `the weekend of last Easter`.
     HolidayWeekendNear {
@@ -305,7 +313,8 @@ impl DateSpec {
             | DateSpec::WeekOf { .. }
             | DateSpec::WorkWeek { .. }
             | DateSpec::RestOfWeek
-            | DateSpec::HolidayDays { .. } => TimeGrain::Week,
+            | DateSpec::HolidayDays { .. }
+            | DateSpec::HolidayDaysNear { .. } => TimeGrain::Week,
             DateSpec::HolidayWeekend { .. } | DateSpec::HolidayWeekendNear { .. } => TimeGrain::Weekend,
             DateSpec::Quarter { .. } => TimeGrain::Quarter,
             DateSpec::Half { .. } => TimeGrain::Half,
@@ -320,6 +329,13 @@ impl DateSpec {
     /// Whether the spec names a single day.
     pub fn is_day(self) -> bool {
         self.grain() == Some(TimeGrain::Day) && !matches!(self, DateSpec::YearSlice { .. })
+    }
+
+    /// Whether a length starts on this year period through its first
+    /// day: the year to date, a relative year or a numbered one.
+    pub fn is_year_period(self) -> bool {
+        matches!(self, DateSpec::YearToDate | DateSpec::Rel { grain: TimeGrain::Year, .. })
+            || matches!(self, DateSpec::Cal { month: 0, day: 0, weekday: 0, .. })
     }
 }
 

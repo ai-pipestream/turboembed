@@ -20,7 +20,8 @@
 //! files or the checkpoint; it loads the HEF, the IR and the safetensors.
 //! In the recipe an F16 file's and an IR's `produced_by` names only
 //! `from`, with optional `calibration` for an embeddings IR. A HEF names `from`,
-//! `container` and `inputs`, and may name `compiler_optimization`, and
+//! `container` and `inputs`, and may name `compiler_optimization` and
+//! `a16`, and
 //! the weights' names `upstream` (the checkpoint's upstream path, fetched
 //! and not carried) and may name `dtype` and `container`. The rest comes
 //! from the run: what the container reports, the container itself, the
@@ -41,6 +42,9 @@ pub const ONNX_F16: &str = "/onnx_f16.py";
 
 /// The script in the Dataflow Compiler image that makes a HEF.
 pub const HEF_COMPILE: &str = "/hef_compile.py";
+
+/// The layer kinds `produced_by.a16` may name: hef_compile.py's A16_KINDS.
+pub const A16_KINDS: [&str; 6] = ["ew_add", "normalization", "layer_normalization", "softmax", "matmul", "conv"];
 
 /// The script in the reference image that writes a PyTorch checkpoint's
 /// tensors as a safetensors file.
@@ -122,14 +126,17 @@ pub fn conversions(recipe: &Recipe) -> Result<Vec<Conversion>> {
         keys.sort_unstable();
         let (hef, weights) = (a["format"] == "FORMAT_HEF", a["format"] == "FORMAT_SAFETENSORS");
         if hef {
-            keys.retain(|k| *k != "compiler_optimization");
+            keys.retain(|k| *k != "compiler_optimization" && *k != "a16");
         } else if a["format"] == "FORMAT_OPENVINO_IR" && a["graph_input"] == "INPUT_EMBEDDINGS" {
             keys.retain(|k| *k != "calibration");
         } else if weights {
             keys.retain(|k| *k != "dtype" && *k != "container");
         }
         let (named, names) = if hef {
-            (&["container", "from", "inputs"][..], "from, container and inputs, and optionally compiler_optimization")
+            (
+                &["container", "from", "inputs"][..],
+                "from, container and inputs, and optionally compiler_optimization and a16",
+            )
         } else if weights {
             (&["upstream"][..], "upstream, and optionally dtype and container")
         } else {
@@ -331,7 +338,9 @@ fn ir_conversion(
 /// tokens and one row, compiled in a pinned container on one file of
 /// calibration texts. `produced_by.compiler_optimization` "max" has the
 /// compiler search for the fastest allocation of the graph on the device
-/// instead of the first that fits.
+/// instead of the first that fits. `produced_by.a16` lists layer kinds the
+/// compiler keeps at 16-bit activations and weights (`ew_add`,
+/// `normalization`, `layer_normalization`, `softmax`, `matmul`, `conv`).
 fn hef_conversion(
     recipe: &Recipe,
     a: &Value,
@@ -371,6 +380,28 @@ fn hef_conversion(
         Some(v) if v == "max" => Some("max"),
         Some(v) => return Err(refuse(&format!("produced_by.compiler_optimization is \"max\" or absent, not {v}"))),
     };
+    let a16 = match pb.get("a16") {
+        None => None,
+        Some(v) => {
+            let kinds: Option<Vec<&str>> = v.as_array().map(|l| l.iter().filter_map(Value::as_str).collect());
+            match kinds {
+                Some(k)
+                    if !k.is_empty()
+                        && k.len() == v.as_array().unwrap().len()
+                        && k.iter().all(|k| A16_KINDS.contains(k))
+                        && k.iter().enumerate().all(|(i, x)| !k[..i].contains(x)) =>
+                {
+                    Some(k.join(","))
+                }
+                _ => {
+                    return Err(refuse(&format!(
+                        "produced_by.a16 lists distinct layer kinds of {}, not {v}",
+                        A16_KINDS.join(", ")
+                    )));
+                }
+            }
+        }
+    };
     let mut args = vec![
         "--tokenizer".into(),
         format!("/bundle/{tokenizer}"),
@@ -385,6 +416,9 @@ fn hef_conversion(
     ];
     if let Some(o) = optimization {
         args.extend(["--compiler-optimization".into(), o.into()]);
+    }
+    if let Some(k) = a16 {
+        args.extend(["--a16".into(), k]);
     }
     Ok(Conversion {
         name: name.to_owned(),

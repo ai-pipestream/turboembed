@@ -161,8 +161,8 @@ impl Kernels {
             deberta: match deberta {
                 Some((d, max_seq)) => Some(Deberta {
                     embed: c.kernel("deberta_embed", row)?,
-                    general: c.kernel("deberta_attention", row)?,
-                    tiled: super::deberta::tiled(c, d, max_seq, head_dim)?,
+                    general: c.kernel(if xmx { "deberta_attention_half" } else { "deberta_attention" }, row)?,
+                    tiled: super::deberta::tiled(c, d, max_seq, head_dim, xmx)?,
                 }),
                 None => None,
             },

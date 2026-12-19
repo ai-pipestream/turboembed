@@ -204,7 +204,8 @@ impl TimeAnnotator {
             let relative = depends_on_reference(&value);
             let held = if self.include_end_day && reference.is_some() { hold_end(&value, now) } else { None };
             let value = held.unwrap_or(value);
-            let Some(r) = resolve(&value, now) else {
+            let partial = crate::time::partial::reads_part(&parser, text, m.node, &value);
+            let Some(r) = (!partial).then(|| resolve(&value, now)).flatten() else {
                 // An empty strict window owns the whole query phrase. Otherwise
                 // a numeric layer could turn "less than 1 day from today" into
                 // the open-ended bound "from today".
@@ -237,6 +238,16 @@ impl TimeAnnotator {
                     if self.include_end_day && r.kind == TimeKind::DateRange && end.time == TimeOfDay::None =>
                 {
                     Some((end.date, end_edge))
+                }
+                // `year to date` ends on the reference day, which its
+                // numeric end takes in like any day endpoint.
+                TimeValue::Point { point, .. }
+                    if self.include_end_day
+                        && r.kind == TimeKind::DateRange
+                        && point.time == TimeOfDay::None
+                        && matches!(point.date, DateSpec::YearToDate) =>
+                {
+                    Some((DateSpec::CurrentDate, Edge::Start))
                 }
                 _ => None,
             };

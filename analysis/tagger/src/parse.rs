@@ -12,9 +12,9 @@ use turbo::manifest::HeadKind;
 use turbo::status::Error as CoreError;
 use turbo_analysis::{Annotator, Error, Execution, Fnv1a, Ix, Layer, ModelRef, Refs, TagSet, View};
 use turbo_analysis_embed::EncoderOptions;
-use turbo_analysis_layers::{Dependencies, Sentences, Subwords, Tag, Tokens};
+use turbo_analysis_layers::{Dependencies, Sentences, Subwords, Tag, Tokens, WordOrTokenAnchor};
 
-use crate::annotate::{HeadRunner, find_head, model_ref, open_words, refuse};
+use crate::annotate::{HeadRunner, find_head, model_ref, open_words, outside, refuse};
 use crate::words::WordEncoder;
 
 pub use turbo::head::run::Parse;
@@ -89,7 +89,7 @@ impl DependencyParser {
         let features = words.token_features(view, tokens, &seqs, subwords, pooling)?;
         drop(words);
         let parses = parse_with(&self.parser, &features, None).map_err(|e| e.to_string())?;
-        dep_layer(tokens, &seqs, &parses, &self.relations)
+        dep_layer(tokens.spans.len(), "token", &seqs, &parses, &self.relations)
     }
 }
 
@@ -119,14 +119,15 @@ impl Annotator for DependencyParser {
 
 pub(crate) use turbo::head::run::parse_sequences_language as parse_with;
 
-/// The dependency layer from each sequence's parse.
-pub(crate) fn dep_layer(
-    tokens: &Tokens,
+/// The dependency layer from each sequence's parse, over the `n` tokens
+/// or words (`what`) the sequences index.
+pub(crate) fn dep_layer<A: WordOrTokenAnchor>(
+    n: usize,
+    what: &str,
     seqs: &[Vec<usize>],
     parses: &[Parse],
     relations: &Arc<TagSet>,
-) -> Result<Dependencies<Tokens>, String> {
-    let n = tokens.spans.len();
+) -> Result<Dependencies<A>, String> {
     let (mut head, mut relation) = (vec![None; n], vec![Tag(0); n]);
     let mut seen = vec![false; n];
     for (s, p) in seqs.iter().zip(parses) {
@@ -138,7 +139,7 @@ pub(crate) fn dep_layer(
         }
     }
     if seen.iter().any(|s| !s) {
-        return Err("a token lies outside every sentence".into());
+        return Err(outside(what));
     }
     Ok(Dependencies { head, relation, relations: relations.clone() })
 }

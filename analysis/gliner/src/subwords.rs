@@ -41,7 +41,8 @@ impl GlinerSubwords {
             previous_byte = byte;
         }
         if fused.is_empty() && !view.text().is_empty() {
-            fused.push((self.model.tokenizer.unk_id(), 0, view.text().len() as u32));
+            let id = crate::packing::empty_piece(&self.model.tokenizer, view.text());
+            fused.push((id, 0, view.text().len() as u32));
         }
         let text = view.text();
         let mut spans = Spans::new(view.id());

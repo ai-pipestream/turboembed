@@ -3,7 +3,8 @@
  * A DeBERTa-v2 model's kernels on the CUDA backend (TURBO_FAMILY_DEBERTA_V2):
  * the parts that differ from the BERT encoder, held to the CPU encoder
  * (core/src/deberta), which is the reference. The linear layers, the
- * LayerNorms after them and the pooling are the BERT encoder's, in F32.
+ * LayerNorms after them and the pooling are the BERT encoder's, in F32 or
+ * at FASTEST with F16 GEMM operands and F32 sums, LayerNorms and softmax.
  *
  * The relative table is LayerNormed once a model, then put through each
  * layer's fused Q|K|V projection (shared keys): rows of [3 * hidden], the
@@ -26,10 +27,12 @@
 
 namespace turbo_cuda {
 
-/* x[t] = LayerNorm(word[ids]) times the token's mask, for every packed
- * token: a masked position is zero. No position or type rows. */
+/* x[t] (and x16[t] in F16 when x16 is set) = LayerNorm(word[ids]) times the
+ * token's mask, for every packed token: a masked position is zero. No
+ * position or type rows. */
 cudaError_t deberta_embed(cudaStream_t s, const int32_t *rows, const float *word, const float *ln_w,
-                          const float *ln_b, float eps, const Packing &p, int hidden, float *x, int grid);
+                          const float *ln_b, float eps, const Packing &p, int hidden, float *x, uint16_t *x16,
+                          int grid);
 
 /* Each of rows rows of x, hidden wide, LayerNormed in place. */
 cudaError_t deberta_layer_norm_rows(cudaStream_t s, float *x, const float *w, const float *b, float eps, int rows,
@@ -40,12 +43,12 @@ cudaError_t deberta_layer_norm_rows(cudaStream_t s, float *x, const float *w, co
 cudaError_t deberta_relative(cudaStream_t s, const float *x, const float *w, const float *bias, int rows, int n_out,
                              int n_in, float *out);
 
-/* What attention reads: the QKV GEMM's head-major output, F32; the context
- * it writes, [tokens, hidden]; the packing; the layer's relative rows; the
- * session's buckets. */
+/* What attention reads: the QKV GEMM's head-major output, F32 or F16; the
+ * context it writes, [tokens, hidden], in the same dtype; the packing; the
+ * layer's F32 relative rows; the session's buckets. */
 struct DebertaArgs {
-    const float *qkv;
-    float *ctx;
+    const void *qkv;
+    void *ctx;
     Packing p;
     int heads, head_dim, hidden, tcap, batch_cap, seq_cap;
     const float *pos;
@@ -69,7 +72,7 @@ struct DebertaPlan {
     std::string why;
 };
 cudaError_t deberta_plan(int head_dim, int batch_cap, int seq_cap, int heads, int sms, size_t smem_optin,
-                         bool general, const int32_t *buckets, DebertaPlan *out);
+                         bool general, bool half, const int32_t *buckets, DebertaPlan *out);
 
 /* The most relative rows the tiled kernel at head_dim reaches at any query
  * tile and key block of rows of seq_cap tokens, from the session's buckets
@@ -80,7 +83,7 @@ bool deberta_tiled_rows(int head_dim, int seq_cap, const int32_t *buckets, int *
 /* The shared memory the tiled kernel at head_dim takes, 0 for a width with
  * none. */
 size_t deberta_tiled_smem(int head_dim);
-cudaError_t deberta_attention(cudaStream_t s, const DebertaArgs &a, const DebertaPlan &plan);
+cudaError_t deberta_attention(cudaStream_t s, const DebertaArgs &a, const DebertaPlan &plan, bool half);
 
 /* HF make_log_bucket_position plus the table's offset, as
  * core/src/deberta/math.rs computes it: the row of distance d. */

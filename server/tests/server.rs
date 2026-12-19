@@ -67,7 +67,8 @@ async fn model_metadata() {
         "127.0.0.1:0".parse().unwrap(),
         vec![model(&src, 2), ModelConfig { name: Some("classified".into()), ..model(&dir, 1) }],
         MAX,
-        Serve::default(),
+        // A CC BY-SA model loads only after a yes (#4527).
+        Serve { accept_terms: true, ..Serve::default() },
     )
     .await
     .unwrap();

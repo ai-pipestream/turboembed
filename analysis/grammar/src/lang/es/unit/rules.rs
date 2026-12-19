@@ -93,11 +93,28 @@ fn hundredths(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     }) {
         return None;
     }
+    // A count that starts with a half is no count of hundredths: `5
+    // euros y media docena` is 5 euros and half a dozen, not 5.06.
+    if ((ctx.start + 1)..ctx.end).any(|i| matches!(ctx.word(i), "medio" | "media")) {
+        return None;
+    }
     quantity(q.value().checked_add(n.shift(-2)?)?, q.unit())
 }
 fn amount_scale(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     let exponent = v[2].term()?.0;
     quantity(v[0].num()?.value.shift(exponent as i32)?, v[1].unit()?)
+}
+/// `5 euros y medio`, `cinco dolares y medio`: 5.5 euros or dollars. A
+/// half before a noun it heads in the same paragraph is the noun's: `5
+/// euros y medio ambiente` is 5 euros and the environment.
+fn half(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
+    let heads_noun = ctx.after().is_some_and(|a| {
+        ctx.lexeme(a).kind == Kind::Word && ctx.joins_previous(a) && super::half_heads_noun(ctx.word(a))
+    });
+    if heads_noun {
+        return None;
+    }
+    unit_pack::money_and_half(v, ctx, "y", SPANISH_UNITS.lexicon(), SPANISH_UNITS.style())
 }
 fn fixed_currency(code: &str) -> Option<Value> {
     Some(Value::Unit(code_unit(code)?))
@@ -163,6 +180,8 @@ pub(super) const RULES: &[Rule] = &[
     r("es_unit_money_con", QTY, &[node_if(QTY, whole_money), word("con"), node(NUM), node_if(UNIT, minor)], hundredths),
     r("es_unit_money_bare", QTY, &[node_if(QTY, whole_money), opt_word("y"), node(NUM)], hundredths),
     r("es_unit_money_bare_con", QTY, &[node_if(QTY, whole_money), word("con"), node(NUM)], hundredths),
+    r("es_unit_money_half", QTY, &[node_if(QTY, unit_pack::whole_money), word("y"), word("medio")], half),
+    r("es_unit_money_half_fem", QTY, &[node_if(QTY, unit_pack::whole_money), word("y"), word("media")], half),
     r("es_unit_money_rate", QTY, &[node(QTY), word("por"), node(TIME)], money_rate::<Words>),
     r("es_unit_money_rate_slash", QTY, &[node(QTY), word("/"), node(TIME)], money_rate::<Words>),
     r("es_unit_compound", QTY, &[node(QTY), opt_word("y"), node(QTY)], compound),

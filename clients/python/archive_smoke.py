@@ -63,7 +63,10 @@ def main(package, bundle):
             process = subprocess.Popen([server, "--listen", "127.0.0.1:0", "--model", model],
                                        cwd=work, stdout=stream, stderr=subprocess.STDOUT)
             try:
-                exercise(serving_endpoint(process, log))
+                address = serving_endpoint(process, log)
+                subprocess.run([server, "health", "--addr", address, "--service", MODEL],
+                               cwd=work, check=True, timeout=10)
+                exercise(address)
             finally:
                 if process.poll() is None:
                     process.terminate()

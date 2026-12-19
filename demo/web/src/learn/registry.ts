@@ -1,0 +1,16 @@
+// Every live block a lesson may place, by the name the lesson writes:
+// `turbo run NAME` is a recipe, `turbo figure NAME` a figure. The names
+// here are the rows of manual/blocks.md and no others, which a test
+// holds (test/learn-registry.test.ts): a block is added in both places.
+
+import type { Figure, Recipe } from "./contract.js";
+import { embed } from "./runs/embed.js";
+
+export const RUNS: Record<string, Recipe> = { embed };
+
+export const FIGURES: Record<string, Figure> = {};
+
+/** Every block as blocks.md writes it: `run embed`, `figure cuts`. */
+export function names(): string[] {
+  return [...Object.keys(RUNS).map((n) => `run ${n}`), ...Object.keys(FIGURES).map((n) => `figure ${n}`)].sort();
+}

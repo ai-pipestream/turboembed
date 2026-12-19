@@ -6,6 +6,7 @@
 // The light build reaches only part of this module (lib.rs).
 #![cfg_attr(not(feature = "full"), allow(dead_code, unused_imports))]
 
+mod devices;
 mod execution;
 
 pub(crate) use execution::{Placement, backend_str, format_device_name};
@@ -89,11 +90,37 @@ fn lite_serves(path: &str) -> bool {
     }
 }
 
+/// Probe at most once per RPC. A failed probe returns an empty listing
+/// and leaves the cache cold for the next call. In particular, never
+/// retry that read on the async worker building the response.
+pub(crate) async fn rpc_listing(state: &std::sync::Arc<State>) -> api::Result<CapabilitiesResponse> {
+    rpc_listing_with(state, devices::detected).await
+}
+
+async fn rpc_listing_with(
+    state: &std::sync::Arc<State>,
+    read: impl FnOnce(&State) -> devices::Detected + Send + 'static,
+) -> api::Result<CapabilitiesResponse> {
+    let found = if devices::ready(state) {
+        read(state)
+    } else {
+        let state = state.clone();
+        tokio::task::spawn_blocking(move || read(&state))
+            .await
+            .map_err(|e| Failure::new(api::TURBO_E_INTERNAL, 0, format!("device probe task failed: {e}")))?
+    };
+    with_devices(state, found)
+}
+
 /// The capability listing as it is now: every loaded bundle, the limits,
 /// the profiles, what the runtime logged, and the calls this server
 /// answers. It is what the Capabilities rpc answers in both builds, and
 /// what the JSON edge's model list is read from.
 pub(crate) fn listing(state: &State) -> api::Result<CapabilitiesResponse> {
+    with_devices(state, devices::detected(state))
+}
+
+fn with_devices(state: &State, found: devices::Detected) -> api::Result<CapabilitiesResponse> {
     let mut bundles = Vec::new();
     for m in state.listing() {
         if let Some(loaded) = m.loaded.get() {
@@ -117,7 +144,7 @@ pub(crate) fn listing(state: &State) -> api::Result<CapabilitiesResponse> {
             ));
         }
     }
-    // No runtime yet, before the first load: nothing was logged.
+    // No runtime only when it could not be created: nothing was logged.
     let (runtime_warnings, runtime_warnings_dropped) =
         state.runtime.get().map(|rt| rt.log().warnings()).unwrap_or_default();
     Ok(CapabilitiesResponse {
@@ -132,6 +159,8 @@ pub(crate) fn listing(state: &State) -> api::Result<CapabilitiesResponse> {
         runtime_warnings,
         runtime_warnings_dropped,
         methods: state.methods.clone(),
+        devices: found.devices,
+        backends: found.backends,
     })
 }
 
@@ -371,6 +400,7 @@ mod tests {
             device_name: None,
             user: String::new(),
             vocabulary: None,
+            accept_licences: Vec::new(),
         }
     }
 
@@ -405,5 +435,36 @@ mod tests {
         let l = server_limits();
         assert_eq!(l.max_sessions_per_model, MAX_SESSIONS_PER_MODEL);
         assert_eq!(l.max_loaded_models, MAX_LOADED_MODELS as u32);
+    }
+
+    #[tokio::test]
+    async fn a_failed_device_read_is_retried_only_by_the_next_rpc() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let state = Arc::new(State::new(vec![], vec![]));
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let worker = std::thread::current().id();
+        for expected in 0..=1 {
+            let count = attempts.clone();
+            let reply = rpc_listing_with(&state, move |_| {
+                assert_ne!(worker, std::thread::current().id());
+                // A failed runtime read returns an empty, uncached listing.
+                let mut found = devices::Detected::default();
+                if count.fetch_add(1, Ordering::SeqCst) > 0 {
+                    found.devices.push(crate::proto::result::DetectedDevice {
+                        device_name: "second read".into(),
+                        ..Default::default()
+                    });
+                }
+                found
+            })
+            .await
+            .unwrap();
+            assert_eq!(attempts.load(Ordering::SeqCst), expected + 1);
+            assert_eq!(reply.devices.len(), expected);
+            if expected == 1 {
+                assert_eq!(reply.devices[0].device_name, "second read");
+            }
+        }
     }
 }
