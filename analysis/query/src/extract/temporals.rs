@@ -146,7 +146,7 @@ fn ordinal_mark_follows(src: &str, span: Span) -> bool {
     rest.strip_prefix('.').unwrap_or(rest).starts_with(['º', 'ª'])
 }
 
-pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
+pub(super) fn extract_temporals(doc: &Document, pairs: &[InvertedDayPair]) -> Vec<QueryFilter> {
     let mut candidates: Vec<(u8, QueryFilter)> = Vec::new();
 
     let temp_key = Key::<Temporals>::DEFAULT;
@@ -295,7 +295,7 @@ pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
         }
     }
 
-    drop_on_inverted_day_pairs(doc, &mut candidates);
+    drop_on_inverted_day_pairs(&mut candidates, pairs);
     let mut filters = select_non_overlapping(candidates);
     // A bare `to date` adds no filter, and neither does `year to date`
     // after another kind of year the window hides from the grammar.
@@ -337,6 +337,26 @@ fn other_year_to_date(src: &str, filter: &QueryFilter) -> bool {
         && is(before.next(), PICKS)
 }
 
+pub(super) struct InvertedDayPair {
+    language: &'static str,
+    pub(super) span: Span,
+    pub(super) first_end: u32,
+}
+
+/// Finds inverted day pairs once for temporal and quantity extraction.
+pub(super) fn inverted_day_pairs(doc: &Document) -> Vec<InvertedDayPair> {
+    let mut pairs = Vec::new();
+    let mut lexed = turbo_grammar::engine::Lexed::default();
+    turbo_grammar::inverted_day_pairs(doc.source(), &mut lexed, |language, span, first_end| {
+        pairs.push(InvertedDayPair {
+            language,
+            span: Span::new(span.start as u32, span.end as u32),
+            first_end: first_end as u32,
+        });
+    });
+    pairs
+}
+
 /// Drops every candidate that overlaps an inverted day pair in the whole
 /// query (`between the 31st and the 2nd of next month`, `del 31 al 2 de
 /// julio de 2026`). The resolver refuses the complete pair, but a
@@ -345,23 +365,15 @@ fn other_year_to_date(src: &str, filter: &QueryFilter) -> bool {
 /// (Spanish `a` or `once` in `may 20 a 3 day trip`, `may 20 - once a
 /// week`) drops only a reading that lies inside the pair after its first
 /// day, so the date before it and a phrase that runs past it stay.
-fn drop_on_inverted_day_pairs(doc: &Document, candidates: &mut Vec<(u8, QueryFilter)>) {
-    if candidates.is_empty() {
-        return;
-    }
-    let mut pairs: Vec<(&str, u32, u32, u32)> = Vec::new();
-    let mut lexed = turbo_grammar::engine::Lexed::default();
-    turbo_grammar::inverted_day_pairs(doc.source(), &mut lexed, |language, span, first_end| {
-        pairs.push((language, span.start as u32, first_end as u32, span.end as u32));
-    });
+fn drop_on_inverted_day_pairs(candidates: &mut Vec<(u8, QueryFilter)>, pairs: &[InvertedDayPair]) {
     candidates.retain(|(_, f)| {
         // The time grammar that read `f`: English for the default times
         // layer, none for the language-free temporal layer.
         let language = (f.evidence.layer_id == Times::ID).then(|| f.evidence.instance.as_deref().unwrap_or("en"));
-        !pairs.iter().any(|&(pair, start, first_end, end)| {
-            f.span.start < end
-                && start < f.span.end
-                && (language == Some(pair) || first_end <= f.span.start && f.span.end <= end)
+        !pairs.iter().any(|pair| {
+            f.span.start < pair.span.end
+                && pair.span.start < f.span.end
+                && (language == Some(pair.language) || pair.first_end <= f.span.start && f.span.end <= pair.span.end)
         })
     });
 }

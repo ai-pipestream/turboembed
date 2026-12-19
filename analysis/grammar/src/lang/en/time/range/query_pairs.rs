@@ -5,7 +5,7 @@ use core::ops::Range;
 
 use turbo_analysis_layers::Date;
 
-use super::backwards_before_clock;
+use super::{ClockLang, backwards_before_clock};
 use crate::engine::{Chart, Ctx, Grammar, Interned, Kind, Lexed};
 use crate::value::Value;
 
@@ -24,6 +24,8 @@ struct DayPairWords {
     of: &'static [&'static str],
     /// The month as a unit, after a word or two: `of next month`.
     month: &'static str,
+    /// The grammar whose clock rules apply after the last day.
+    clock_language: ClockLang,
     /// The number of a named month.
     month_number: fn(&str) -> Option<u8>,
     /// A day spelled out at a lexeme, and the lexeme after it.
@@ -39,6 +41,7 @@ static ENGLISH: DayPairWords = DayPairWords {
     ordinals: &["st", "nd", "rd", "th"],
     of: &["of", "in"],
     month: "month",
+    clock_language: ClockLang::En,
     month_number: |w| month_in(&crate::lang::en::ENGLISH_TIMES, crate::lang::en::time::MONTH, w),
     spelled: |_, _| None,
 };
@@ -50,6 +53,7 @@ static SPANISH: DayPairWords = DayPairWords {
     ordinals: &["º", "ª", "o", "ro"],
     of: &["de", "del"],
     month: "mes",
+    clock_language: ClockLang::Es,
     month_number: |w| month_in(&crate::lang::es::SPANISH_TIMES, crate::lang::es::time::MONTH, w),
     spelled: spanish_day,
 };
@@ -61,6 +65,7 @@ static DUTCH: DayPairWords = DayPairWords {
     ordinals: &["e", "ste", "de"],
     of: &["van"],
     month: "maand",
+    clock_language: ClockLang::Nl,
     month_number: |w| month_in(&crate::lang::nl::DUTCH_TIMES, crate::lang::nl::time::MONTH, w),
     spelled: |_, _| None,
 };
@@ -98,7 +103,7 @@ fn inverted_at(ctx: &Ctx<'_>, w: &DayPairWords, first: usize) -> Option<(usize, 
     let (to, days_end) = day(ctx, w, i)?;
     let day_value = |day: u8| Value::Term { value: i64::from(day), flags: 0 };
     let pair = Ctx { start: first, end: days_end, ..*ctx };
-    if from <= to || backwards_before_clock(&pair, &day_value(from), &day_value(to)) {
+    if from <= to || backwards_before_clock(&pair, &day_value(from), &day_value(to), w.clock_language) {
         return None;
     }
     let (start, end) = match (month_before(ctx, w, first), month_after(ctx, w, days_end)) {
@@ -126,13 +131,24 @@ fn inverted_at(ctx: &Ctx<'_>, w: &DayPairWords, first: usize) -> Option<(usize, 
 
 /// A day of the month written in digits at `i`, with an ordinal suffix
 /// glued to it, or spelled out, and the lexeme after it. Not the minutes
-/// of a clock or a decimal (`10:31`, `1.31`).
+/// of a clock, a decimal, or the last field of an ISO date.
 fn day(ctx: &Ctx<'_>, w: &DayPairWords, i: usize) -> Option<(u8, usize)> {
     if i >= ctx.lexed.len() {
         return None;
     }
     if ctx.lexeme(i).kind != Kind::Numeral {
         return (w.spelled)(ctx, i);
+    }
+    let iso_day = i >= 4
+        && ctx.lexeme(i).glued
+        && ctx.punct(i - 1) == Some('-')
+        && ctx.lexeme(i - 2).kind == Kind::Numeral
+        && ctx.lexeme(i - 2).glued
+        && ctx.punct(i - 3) == Some('-')
+        && ctx.lexeme(i - 4).kind == Kind::Numeral
+        && ctx.word(i - 4).len() == 4;
+    if iso_day {
+        return None;
     }
     if i > 0 && ctx.lexeme(i).glued && matches!(ctx.punct(i - 1), Some(':' | '.' | ',' | '/')) {
         return None;

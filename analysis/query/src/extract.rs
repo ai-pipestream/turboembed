@@ -48,9 +48,15 @@ fn source_span_and_surface(doc: &Document, view: ViewId, span: Span) -> (Span, S
 pub(crate) fn extract_query_analysis(doc: &Document) -> Result<QueryAnalysis, Error> {
     let language = extract_language(doc);
     let mut filters = Vec::new();
-    let mut temporal_filters = temporals::extract_temporals(doc);
+    let inverted_day_pairs = temporals::inverted_day_pairs(doc);
+    let mut temporal_filters = temporals::extract_temporals(doc, &inverted_day_pairs);
     let money_filters = extract_money(doc, &temporal_filters);
     let mut quantity_filters = extract_quantities(doc, &temporal_filters, &money_filters);
+    quantity_filters.retain(|f| {
+        !inverted_day_pairs
+            .iter()
+            .any(|pair| pair.span.overlaps(f.span) && pair.first_end <= f.span.start && f.span.end <= pair.span.end)
+    });
     // A quantity can read the same length when no time filter covers it.
     refused_shifts::drop_refused_shifts(doc, &mut temporal_filters, &mut quantity_filters);
     inverted_pairs::drop_inverted_pair_fragments(doc, &mut temporal_filters);
