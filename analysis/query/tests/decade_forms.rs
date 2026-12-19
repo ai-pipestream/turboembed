@@ -400,7 +400,7 @@ fn spanish_years_in_wider_lists_read_as_each_year() {
         let (start, end) = (local(&format!("{y}-01-01T00:00")), local(&format!("{}-01-01T00:00", y + 1)));
         (y.to_string(), QueryComparisonOp::Range, Some(start), Some(end))
     };
-    let lists: [(&str, &[i32]); 8] = [
+    let lists: [(&str, &[i32]); 15] = [
         ("los años 2020; 2021", &[2020, 2021]),
         ("los años 2020\u{2014}2021", &[2020, 2021]),
         ("los años 2020 ó 2021", &[2020, 2021]),
@@ -409,6 +409,13 @@ fn spanish_years_in_wider_lists_read_as_each_year() {
         ("entre los años 2020, 2021", &[2020, 2021]),
         ("los años 2020, y 2021", &[2020, 2021]),
         ("entre los años 2020 y/o 2021", &[2020, 2021]),
+        ("los años 2000 y/o el 2001", &[2000, 2001]),
+        ("los años 2000 y/o la 2001", &[2000, 2001]),
+        ("los años 2000, y/o el 2001", &[2000, 2001]),
+        ("los años 2000; y/o el 2001", &[2000, 2001]),
+        ("los años 1990 y/o el 1991", &[1990, 1991]),
+        ("los años 2020 y/o el 2021", &[2020, 2021]),
+        ("entre los años 2000 y/o el 2010", &[2000, 2010]),
     ];
     let mut misses = Vec::new();
     for lang in ["es", "en", "nl"] {
