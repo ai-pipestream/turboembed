@@ -105,7 +105,56 @@ static void *open_context(uint32_t ordinal) {
 static FrameReservations &frames_of(void *context) { return static_cast<Context *>(context)->device->frames; }
 static bool reclaims(void *context) { return static_cast<Context *>(context)->device->reclaims_refusals; }
 
+static void pair_descriptors() {
+    turbo_backend_tensor tensors[TURBO_DEBERTA_EMBEDDING_TENSORS]{};
+    tensors[TURBO_DEBERTA_WORD_EMBEDDINGS].dtype = TURBO_DTYPE_F32;
+    tensors[TURBO_BERT_WORD_EMBEDDINGS].dtype = TURBO_DTYPE_F32;
+    turbo_backend_model pair{};
+    pair.struct_size = sizeof(pair);
+    pair.format = TURBO_FORMAT_HEF_PAIR;
+    pair.graph_input = TURBO_INPUT_EMBEDDINGS;
+    pair.graph_output = TURBO_OUTPUT_HIDDEN_STATES;
+    pair.compute_dtype = TURBO_DTYPE_I8;
+    pair.fixed_batch = 1;
+    pair.fixed_seq = 32;
+    pair.family = TURBO_FAMILY_DEBERTA_V2;
+    pair.tensors = tensors;
+    pair.tensor_count = TURBO_DEBERTA_EMBEDDING_TENSORS;
+    pair.layers = pair.heads = 12;
+    pair.hidden = 768;
+    pair.artifact = "prefix";
+    pair.artifact2 = "suffix";
+    pair.artifact_bytes = pair.artifact2_bytes = 6;
+    turbo_hailo::ModelDesc model{};
+    turbo_error err{};
+    assert(describe_model(&pair, model, &err) == TURBO_OK && model.token_live);
+    auto rejects = [&](auto change) {
+        auto bad = pair;
+        change(bad);
+        assert(describe_model(&bad, model, &err) == TURBO_E_BUNDLE_INVALID);
+        assert(std::string(err.message) == "invalid two-part DeBERTa encoder");
+    };
+    rejects([](auto &d) { d.layers = 11; });
+    rejects([](auto &d) { d.fixed_seq = 31; });
+    rejects([](auto &d) { d.hidden = 756; });
+    rejects([](auto &d) { d.heads = 8; });
+    rejects([](auto &d) { d.struct_size = offsetof(turbo_backend_model, artifact2_bytes); });
+    rejects([](auto &d) { d.artifact2 = nullptr; });
+    rejects([](auto &d) { d.artifact2_bytes = 0; });
+    rejects([](auto &d) {
+        d.family = TURBO_FAMILY_BERT;
+        d.tensor_count = TURBO_BERT_EMBEDDING_TENSORS;
+    });
+    pair.format = TURBO_FORMAT_HEF;
+    pair.artifact2 = nullptr;
+    pair.artifact2_bytes = 0;
+    assert(describe_model(&pair, model, &err) == TURBO_OK);
+}
+
 int main() {
+    pair_descriptors();
+    const auto formats = TURBO_FORMAT_BIT(TURBO_FORMAT_HEF) | TURBO_FORMAT_BIT(TURBO_FORMAT_HEF_PAIR);
+    assert(turbo_hailo_backend.formats == formats);
     uint32_t devices = 0;
     turbo_error err{};
     assert(device_count(&devices, &err) == TURBO_OK && devices == 3);

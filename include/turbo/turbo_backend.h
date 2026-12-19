@@ -204,6 +204,7 @@ extern "C" {
 #define TURBO_FORMAT_HEF         3   /* a Hailo compiled graph: one file, as artifact */
 #define TURBO_FORMAT_GGUF        4
 #define TURBO_FORMAT_ONNX        5
+#define TURBO_FORMAT_HEF_PAIR    6   /* two ordered Hailo-8 DeBERTa encoder stages */
 #define TURBO_FORMAT_BIT(f) (1u << ((f) - 1u))
 
 /* Where an artifact's graph starts and stops (docs/bundle.md,
@@ -285,6 +286,9 @@ typedef struct turbo_backend_tensor {
  *                       usual order, for the lookup the backend does on
  *                       the host; with TOKEN_IDS, tensors is NULL and
  *                       tensor_count 0.
+ *   FORMAT_HEF_PAIR     artifact holds blocks 1 through 6, artifact2 holds
+ *                       blocks 7 through 12; both take embedding rows.
+ *                       The second receives the first stage's hidden states.
  *   FORMAT_OPENVINO_IR  artifact is the first file's bytes (the IR's xml)
  *                       and artifact2 the second's (its weights, the
  *                       .bin), both as hashed. tensors is as for a HEF:
@@ -327,7 +331,7 @@ typedef struct turbo_backend_model {
                                      the backend runs as many frames as a batch needs */
     const void *artifact;         /* the compiled artifact's bytes; NULL for raw weights */
     uint64_t    artifact_bytes;
-    const void *artifact2;        /* a second file's bytes: an OpenVINO IR's weights (.bin);
+    const void *artifact2;        /* a second file's bytes: IR weights or the second HEF;
                                      NULL for every one-file format */
     uint64_t    artifact2_bytes;
     /* A token head, which only a backend whose table sets token_head is

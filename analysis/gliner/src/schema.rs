@@ -21,6 +21,7 @@ pub struct ExtractionSchema {
     threshold: f32,
     mode: Decode,
     pub(crate) token_windows: bool,
+    pub(crate) verify_english_mentions: bool,
 }
 impl ExtractionSchema {
     pub fn new(labels: Vec<String>, threshold: f32, mode: Decode) -> Result<Self, String> {
@@ -67,13 +68,31 @@ impl ExtractionSchema {
                 }
             }
         }
-        Ok(Self { labels, prompts, threshold, mode, token_windows: false })
+        Ok(Self { labels, prompts, threshold, mode, token_windows: false, verify_english_mentions: false })
     }
 
     /// Allow the document annotator to pack tokens across sentence boundaries.
     pub fn with_token_windows(mut self, enabled: bool) -> Self {
         self.token_windows = enabled;
+        if !enabled {
+            self.verify_english_mentions = false;
+        }
         self
+    }
+
+    /// Recheck pronoun-led and temporal-context mentions before casting a vote.
+    pub fn with_english_mention_verification(mut self, enabled: bool) -> Result<Self, String> {
+        if enabled
+            && (!self.token_windows
+                || self.labels.len() != 2
+                || !self.labels.iter().any(|s| s == "person")
+                || !self.labels.iter().any(|s| s == "location")
+                || self.prompts != self.labels)
+        {
+            return Err("English mention verification requires token windows, labels person and location, and no custom prompts".into());
+        }
+        self.verify_english_mentions = enabled;
+        Ok(self)
     }
 
     pub fn labels(&self) -> &[String] {

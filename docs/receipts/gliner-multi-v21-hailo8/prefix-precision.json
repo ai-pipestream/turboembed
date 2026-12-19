@@ -1,0 +1,1398 @@
+{
+  "qualified": false,
+  "sequence_length": 32,
+  "frames": 640,
+  "calibration_frames": 128,
+  "tokens": 18850,
+  "token_260_count": 2807,
+  "absolute_tolerance": 0.0001,
+  "relative_tolerance": 0.0001,
+  "repeats_per_frame_per_stage": 2,
+  "compiler_source": "e20f8354b879645ff75994a13e9d70b6ae303b97",
+  "baseline_source": "2dd056a62c0934257ceeb1f8d7155019ee240513",
+  "sha256": {
+    "rows.npy": "70048728a5f9fbb58088c69cdb080cd0fe5f2c79a7db3a46ff7094c2f1309558",
+    "mask.npy": "1819e6f61a1dc82a10a1e562f520999b2171ade9e6c2c7a5b1f4d3cdb153d1ba",
+    "teacher.npy": "4418bf278c25e19e5730a27e9acd0a1574b61cc5a70341cbee6146c5ce452776",
+    "calibration.jsonl": "9ffad8ea951c0c302fb956e807586cef89aa7b7b0dc91b51439e972e1b2094ca",
+    "fp32_block6": "23c0f83754c90c94c0be46c6bce5860ba41dead775a191dcf0a7067d0beacaad",
+    "prefix_graph": "4a3a5adc0dd6540776bffe00bcbe6338f7ba2bdb1c2de6e6b1f3eeaae0ac29dc",
+    "prefix_frames": "edabd5b53076f747f4dcee487f3206443f72e7b1c682fafe7ec5090d19a56049",
+    "capture": "5d1f3f212e36f4cd13965193d9b1da2e14ddfe841db236c30726723089be85f3"
+  },
+  "sdk_probes": [
+    63,
+    615,
+    569,
+    297,
+    425,
+    58,
+    360,
+    0,
+    127,
+    512,
+    639,
+    1,
+    2,
+    3,
+    4,
+    545,
+    561,
+    577,
+    593,
+    609,
+    625,
+    638,
+    600
+  ],
+  "sdk_point_positions_first_seven": [
+    7,
+    27,
+    11,
+    6,
+    25,
+    18,
+    8
+  ],
+  "measurements": {
+    "hailo10h": {
+      "runtime_and_firmware": "5.1.1",
+      "dfc": "5.4.0",
+      "board_count": 1,
+      "kernel": "6.18.65+rpt-rpi-2712",
+      "blocks_per_stage": [
+        6,
+        5,
+        1
+      ],
+      "baseline": {
+        "mid": {
+          "all": {
+            "frames": 640,
+            "tokens": 18850,
+            "median": 0.98316609,
+            "p05": 0.95490155,
+            "worst": 0.37215733,
+            "max_abs": 13.58153725,
+            "bad_frames": 640,
+            "bad_components": 14458132,
+            "bad_frames_including_padding": 640,
+            "bad_components_including_padding": 15707905
+          },
+          "outside_calibration": {
+            "frames": 512,
+            "tokens": 15094,
+            "median": 0.98313308,
+            "p05": 0.95426908,
+            "worst": 0.37215733,
+            "max_abs": 13.58153725,
+            "bad_frames": 512,
+            "bad_components": 11577153,
+            "bad_frames_including_padding": 512,
+            "bad_components_including_padding": 12566252
+          },
+          "hef_sha256": "3737abf4af745ed927466a01e7b4dc1641feb8cacf1be5957cc0fc51230647e8",
+          "states_sha256": "a1c4b3142ebd605af3fb2d0baf5883e55507da1c0d24f4f8f614a7e92fa1e72c",
+          "below_090": 214,
+          "id260_below_090": 171,
+          "worst_frame": 373,
+          "position": 10,
+          "token": 260,
+          "peak_lane": 539
+        },
+        "full": {
+          "all": {
+            "frames": 640,
+            "tokens": 18850,
+            "median": 0.97809487,
+            "p05": 0.95090279,
+            "worst": 0.67304701,
+            "max_abs": 9.98860931,
+            "bad_frames": 640,
+            "bad_components": 14464921,
+            "bad_frames_including_padding": 640,
+            "bad_components_including_padding": 15715755
+          },
+          "outside_calibration": {
+            "frames": 512,
+            "tokens": 15094,
+            "median": 0.97805566,
+            "p05": 0.95106499,
+            "worst": 0.68755374,
+            "max_abs": 9.98860931,
+            "bad_frames": 512,
+            "bad_components": 11582695,
+            "bad_frames_including_padding": 512,
+            "bad_components_including_padding": 12572584
+          },
+          "hef_sha256": "a876683c332dcc5c3f4df9b059672a709d83872051a4b2ad7ce906c4e6f226d8",
+          "states_sha256": "f4c4b2f9e9aa1741f2d28a68434e650292dce27209909850bb98ef86fe847174",
+          "below_090": 146,
+          "id260_below_090": 102,
+          "worst_frame": 63,
+          "position": 7,
+          "token": 260,
+          "peak_lane": 546
+        },
+        "head": {
+          "all": {
+            "frames": 640,
+            "tokens": 18850,
+            "median": 0.9783713,
+            "p05": 0.96100722,
+            "worst": 0.15674145,
+            "max_abs": 5.66543818,
+            "bad_frames": 640,
+            "bad_components": 14457585,
+            "bad_frames_including_padding": 640,
+            "bad_components_including_padding": 15708278
+          },
+          "outside_calibration": {
+            "frames": 512,
+            "tokens": 15094,
+            "median": 0.97837223,
+            "p05": 0.96075922,
+            "worst": 0.16213814,
+            "max_abs": 5.66543818,
+            "bad_frames": 512,
+            "bad_components": 11576835,
+            "bad_frames_including_padding": 512,
+            "bad_components_including_padding": 12566569
+          },
+          "hef_sha256": "1e4487a0f34b92d0385454f999c4984cd4d6b9ed9bd5d97f7b464c06a8c06ded",
+          "states_sha256": "02efd247e56987bf685328edfc85d330e641d6eda5bce6bda513cda291f53829",
+          "below_090": 299,
+          "id260_below_090": 299,
+          "worst_frame": 21,
+          "position": 6,
+          "token": 260,
+          "peak_lane": 541
+        }
+      },
+      "sdk_baseline": [
+        {
+          "key": "normalization3",
+          "median": 0.99213429,
+          "min": 0.97675159,
+          "points": [
+            0.98778583,
+            0.98813972,
+            0.98732359,
+            0.99285898,
+            0.98746577,
+            0.98682556,
+            0.98835431
+          ]
+        },
+        {
+          "key": "normalization10",
+          "median": 0.98836257,
+          "min": 0.97401192,
+          "points": [
+            0.99558431,
+            0.99573862,
+            0.99446473,
+            0.98414181,
+            0.99469071,
+            0.99641688,
+            0.99195664
+          ]
+        },
+        {
+          "key": "normalization11",
+          "median": 0.98013586,
+          "min": 0.87587597,
+          "points": [
+            0.94141927,
+            0.97850172,
+            0.89058705,
+            0.97710928,
+            0.96541032,
+            0.97578404,
+            0.94255784
+          ]
+        },
+        {
+          "key": "normalization12",
+          "median": 0.98514688,
+          "min": 0.91354201,
+          "points": [
+            0.93582495,
+            0.9896283,
+            0.92211048,
+            0.98245962,
+            0.98454644,
+            0.98746527,
+            0.93900422
+          ]
+        },
+        {
+          "key": "normalization13",
+          "median": 0.97858905,
+          "min": 0.17598485,
+          "points": [
+            0.74860292,
+            0.9795003,
+            0.34946453,
+            0.97727262,
+            0.89441716,
+            0.98960662,
+            0.32959947
+          ]
+        }
+      ],
+      "sdk_residual": [
+        {
+          "key": "normalization3",
+          "median": 0.9955417,
+          "min": 0.98054548,
+          "points": [
+            0.98877712,
+            0.9891227,
+            0.98812772,
+            0.99478416,
+            0.98811608,
+            0.98796518,
+            0.98898305
+          ]
+        },
+        {
+          "key": "normalization10",
+          "median": 0.991471,
+          "min": 0.97291005,
+          "points": [
+            0.99505557,
+            0.99647646,
+            0.99561345,
+            0.98790782,
+            0.99537549,
+            0.99234006,
+            0.99605322
+          ]
+        },
+        {
+          "key": "normalization11",
+          "median": 0.98861351,
+          "min": 0.73861057,
+          "points": [
+            0.93331598,
+            0.98567166,
+            0.90169109,
+            0.98494562,
+            0.98442563,
+            0.81499018,
+            0.98459767
+          ]
+        },
+        {
+          "key": "normalization12",
+          "median": 0.99029799,
+          "min": 0.86617895,
+          "points": [
+            0.96378404,
+            0.98817711,
+            0.93128067,
+            0.98822367,
+            0.9909467,
+            0.86617895,
+            0.98569661
+          ]
+        },
+        {
+          "key": "normalization13",
+          "median": 0.98620009,
+          "min": 0.18067567,
+          "points": [
+            0.72090013,
+            0.88742793,
+            0.35660829,
+            0.9838537,
+            0.98247955,
+            0.18067567,
+            0.97678081
+          ]
+        }
+      ],
+      "sdk_path": [
+        {
+          "key": "normalization3",
+          "median": 0.99964544,
+          "min": 0.99813648,
+          "points": [
+            0.99941153,
+            0.99953866,
+            0.99908457,
+            0.99945338,
+            0.9998177,
+            0.99961561,
+            0.99958278
+          ]
+        },
+        {
+          "key": "normalization10",
+          "median": 0.99729241,
+          "min": 0.99101165,
+          "points": [
+            0.99790798,
+            0.99842267,
+            0.99802807,
+            0.99704723,
+            0.99832019,
+            0.99889886,
+            0.99800715
+          ]
+        },
+        {
+          "key": "normalization11",
+          "median": 0.99658689,
+          "min": 0.88897399,
+          "points": [
+            0.95075985,
+            0.99286919,
+            0.99220298,
+            0.99596938,
+            0.99524718,
+            0.98874162,
+            0.98570307
+          ]
+        },
+        {
+          "key": "normalization12",
+          "median": 0.99648081,
+          "min": 0.89855699,
+          "points": [
+            0.93530885,
+            0.99386477,
+            0.99426293,
+            0.99595723,
+            0.99700258,
+            0.99265766,
+            0.98328068
+          ]
+        },
+        {
+          "key": "normalization13",
+          "median": 0.99566032,
+          "min": 0.21716942,
+          "points": [
+            0.75021002,
+            0.9763092,
+            0.99423323,
+            0.99549192,
+            0.99710503,
+            0.99392457,
+            0.95591147
+          ]
+        }
+      ],
+      "fp32_prefix": {
+        "capture_seconds_per_stage": [
+          [
+            24.852,
+            10.07
+          ]
+        ],
+        "mid": {
+          "all": {
+            "frames": 640,
+            "tokens": 18850,
+            "median": 0.98734019,
+            "p05": 0.96840931,
+            "worst": 0.88681373,
+            "max_abs": 8.36946678,
+            "bad_frames": 640,
+            "bad_components": 14456198,
+            "bad_frames_including_padding": 640,
+            "bad_components_including_padding": 15705686
+          },
+          "outside_calibration": {
+            "frames": 512,
+            "tokens": 15094,
+            "median": 0.98733487,
+            "p05": 0.96837889,
+            "worst": 0.88681373,
+            "max_abs": 8.36946678,
+            "bad_frames": 512,
+            "bad_components": 11575629,
+            "bad_frames_including_padding": 512,
+            "bad_components_including_padding": 12564549
+          },
+          "hef_sha256": "3737abf4af745ed927466a01e7b4dc1641feb8cacf1be5957cc0fc51230647e8",
+          "states_sha256": "c4db1dd9e27710bf19e04623719495b874b223614004d5b3235e20bc69527938",
+          "below_090": 3,
+          "id260_below_090": 0,
+          "worst_frame": 282,
+          "position": 2,
+          "token": 2986,
+          "peak_lane": 539,
+          "change_vs_baseline": {
+            "better": 15312,
+            "worse": 3538,
+            "lost": 1,
+            "recovered": 212,
+            "max_drop": 0.07136327
+          }
+        },
+        "full": {
+          "all": {
+            "frames": 640,
+            "tokens": 18850,
+            "median": 0.98317814,
+            "p05": 0.96472442,
+            "worst": 0.74229003,
+            "max_abs": 5.61361361,
+            "bad_frames": 640,
+            "bad_components": 14463372,
+            "bad_frames_including_padding": 640,
+            "bad_components_including_padding": 15714145
+          },
+          "outside_calibration": {
+            "frames": 512,
+            "tokens": 15094,
+            "median": 0.98314321,
+            "p05": 0.96454914,
+            "worst": 0.74229003,
+            "max_abs": 5.61361361,
+            "bad_frames": 512,
+            "bad_components": 11581414,
+            "bad_frames_including_padding": 512,
+            "bad_components_including_padding": 12571283
+          },
+          "hef_sha256": "a876683c332dcc5c3f4df9b059672a709d83872051a4b2ad7ce906c4e6f226d8",
+          "states_sha256": "959cf842bb75f2bcf0074460c2ce62e02665b2edea31ced0535b55e036f05b35",
+          "below_090": 22,
+          "id260_below_090": 1,
+          "worst_frame": 512,
+          "position": 31,
+          "token": 2,
+          "peak_lane": 546,
+          "change_vs_baseline": {
+            "better": 14010,
+            "worse": 4840,
+            "lost": 19,
+            "recovered": 143,
+            "max_drop": 0.15891575
+          }
+        }
+      },
+      "residual": {
+        "capture_seconds_per_stage": [
+          [
+            28.643,
+            24.763,
+            9.934
+          ]
+        ],
+        "head": {
+          "all": {
+            "frames": 640,
+            "tokens": 18850,
+            "median": 0.98624258,
+            "p05": 0.9724166,
+            "worst": 0.10529341,
+            "max_abs": 5.66543818,
+            "bad_frames": 640,
+            "bad_components": 14454018,
+            "bad_frames_including_padding": 640,
+            "bad_components_including_padding": 15704077
+          },
+          "outside_calibration": {
+            "frames": 512,
+            "tokens": 15094,
+            "median": 0.98623841,
+            "p05": 0.97254543,
+            "worst": 0.10529341,
+            "max_abs": 5.66543818,
+            "bad_frames": 512,
+            "bad_components": 11573967,
+            "bad_frames_including_padding": 512,
+            "bad_components_including_padding": 12563239
+          },
+          "hef_sha256": "1763b8e5d7f8cab53bef1fefa39d80c12e55787e3719d870b6e32c1a918ea0ee",
+          "states_sha256": "73fcffacbd23e59c90540bfba4ba35986a5c5a5f53343eb574ebcdb80e368d6c",
+          "below_090": 277,
+          "id260_below_090": 277,
+          "worst_frame": 234,
+          "position": 21,
+          "token": 260,
+          "peak_lane": 541,
+          "change_vs_baseline": {
+            "better": 17388,
+            "worse": 1462,
+            "lost": 135,
+            "recovered": 157,
+            "max_drop": 0.88687708
+          }
+        },
+        "mid": {
+          "all": {
+            "frames": 640,
+            "tokens": 18850,
+            "median": 0.98436467,
+            "p05": 0.95670484,
+            "worst": 0.41290451,
+            "max_abs": 12.08119869,
+            "bad_frames": 640,
+            "bad_components": 14457632,
+            "bad_frames_including_padding": 640,
+            "bad_components_including_padding": 15707522
+          },
+          "outside_calibration": {
+            "frames": 512,
+            "tokens": 15094,
+            "median": 0.98436221,
+            "p05": 0.95585622,
+            "worst": 0.42545072,
+            "max_abs": 12.08119869,
+            "bad_frames": 512,
+            "bad_components": 11576791,
+            "bad_frames_including_padding": 512,
+            "bad_components_including_padding": 12565942
+          },
+          "hef_sha256": "3737abf4af745ed927466a01e7b4dc1641feb8cacf1be5957cc0fc51230647e8",
+          "states_sha256": "ed088b47dec95a8be1e8b4fd5a7cf52fe3a68bf3a98ac9317b8adb09e83abc0e",
+          "below_090": 178,
+          "id260_below_090": 158,
+          "worst_frame": 63,
+          "position": 19,
+          "token": 260,
+          "peak_lane": 539,
+          "change_vs_baseline": {
+            "better": 11151,
+            "worse": 7699,
+            "lost": 110,
+            "recovered": 146,
+            "max_drop": 0.5679443
+          }
+        },
+        "full": {
+          "all": {
+            "frames": 640,
+            "tokens": 18850,
+            "median": 0.9795035,
+            "p05": 0.95308375,
+            "worst": 0.53782798,
+            "max_abs": 9.91618347,
+            "bad_frames": 640,
+            "bad_components": 14464534,
+            "bad_frames_including_padding": 640,
+            "bad_components_including_padding": 15715372
+          },
+          "outside_calibration": {
+            "frames": 512,
+            "tokens": 15094,
+            "median": 0.97942716,
+            "p05": 0.9527065,
+            "worst": 0.60627005,
+            "max_abs": 9.13083267,
+            "bad_frames": 512,
+            "bad_components": 11582335,
+            "bad_frames_including_padding": 512,
+            "bad_components_including_padding": 12572247
+          },
+          "hef_sha256": "a876683c332dcc5c3f4df9b059672a709d83872051a4b2ad7ce906c4e6f226d8",
+          "states_sha256": "ea5f127b75e121e2d50d3497ef82b6ad2d227190b42cbb2e555281a83f1d1b6b",
+          "below_090": 157,
+          "id260_below_090": 105,
+          "worst_frame": 47,
+          "position": 22,
+          "token": 260,
+          "peak_lane": 546,
+          "change_vs_baseline": {
+            "better": 10628,
+            "worse": 8222,
+            "lost": 114,
+            "recovered": 103,
+            "max_drop": 0.41138099
+          }
+        },
+        "script_sha256": "dbba14c62ed2cd044e0cc3d5c990cd5c49e261d8556fb9ebdb263b332611f78a"
+      },
+      "path": {
+        "capture_seconds_per_stage": [
+          [
+            28.898,
+            24.873,
+            9.907
+          ]
+        ],
+        "head": {
+          "all": {
+            "frames": 640,
+            "tokens": 18850,
+            "median": 0.99563376,
+            "p05": 0.98884689,
+            "worst": 0.16735481,
+            "max_abs": 5.66853428,
+            "bad_frames": 640,
+            "bad_components": 14427118,
+            "bad_frames_including_padding": 640,
+            "bad_components_including_padding": 15675090
+          },
+          "outside_calibration": {
+            "frames": 512,
+            "tokens": 15094,
+            "median": 0.99564311,
+            "p05": 0.98876144,
+            "worst": 0.16735481,
+            "max_abs": 5.66853428,
+            "bad_frames": 512,
+            "bad_components": 11552434,
+            "bad_frames_including_padding": 512,
+            "bad_components_including_padding": 12539979
+          },
+          "hef_sha256": "719f50f8bd31ef863a970ff5eebb8c6ea303f07b40b37e0d3ad33b7876222098",
+          "states_sha256": "01673145038a4622c2779c6e545d693ddbf130c1a0ce684d4cf47ad4c4ed2d38",
+          "below_090": 206,
+          "id260_below_090": 206,
+          "worst_frame": 486,
+          "position": 24,
+          "token": 260,
+          "peak_lane": 541,
+          "change_vs_baseline": {
+            "better": 18594,
+            "worse": 256,
+            "lost": 116,
+            "recovered": 209,
+            "max_drop": 0.77952938
+          }
+        },
+        "mid": {
+          "all": {
+            "frames": 640,
+            "tokens": 18850,
+            "median": 0.98615582,
+            "p05": 0.96237451,
+            "worst": 0.39603549,
+            "max_abs": 12.01663017,
+            "bad_frames": 640,
+            "bad_components": 14456973,
+            "bad_frames_including_padding": 640,
+            "bad_components_including_padding": 15706518
+          },
+          "outside_calibration": {
+            "frames": 512,
+            "tokens": 15094,
+            "median": 0.98615003,
+            "p05": 0.96218601,
+            "worst": 0.45002959,
+            "max_abs": 12.01663017,
+            "bad_frames": 512,
+            "bad_components": 11576256,
+            "bad_frames_including_padding": 512,
+            "bad_components_including_padding": 12565193
+          },
+          "hef_sha256": "3737abf4af745ed927466a01e7b4dc1641feb8cacf1be5957cc0fc51230647e8",
+          "states_sha256": "c36471d2a4bf9a5912fd7ee1b0dcdc7bf7ee8fbe4fec4a0df62351e49edb848d",
+          "below_090": 134,
+          "id260_below_090": 125,
+          "worst_frame": 47,
+          "position": 22,
+          "token": 260,
+          "peak_lane": 539,
+          "change_vs_baseline": {
+            "better": 13687,
+            "worse": 5163,
+            "lost": 88,
+            "recovered": 168,
+            "max_drop": 0.59057398
+          }
+        },
+        "full": {
+          "all": {
+            "frames": 640,
+            "tokens": 18850,
+            "median": 0.98168486,
+            "p05": 0.96060831,
+            "worst": 0.55220723,
+            "max_abs": 10.51528454,
+            "bad_frames": 640,
+            "bad_components": 14463883,
+            "bad_frames_including_padding": 640,
+            "bad_components_including_padding": 15714556
+          },
+          "outside_calibration": {
+            "frames": 512,
+            "tokens": 15094,
+            "median": 0.98158082,
+            "p05": 0.96006533,
+            "worst": 0.639847,
+            "max_abs": 10.51528454,
+            "bad_frames": 512,
+            "bad_components": 11581750,
+            "bad_frames_including_padding": 512,
+            "bad_components_including_padding": 12571535
+          },
+          "hef_sha256": "a876683c332dcc5c3f4df9b059672a709d83872051a4b2ad7ce906c4e6f226d8",
+          "states_sha256": "2cda41d8cdb8c1a103b8604c64709fa7466e82d24cd9a71454a199fa3e435cb9",
+          "below_090": 109,
+          "id260_below_090": 81,
+          "worst_frame": 47,
+          "position": 22,
+          "token": 260,
+          "peak_lane": 546,
+          "change_vs_baseline": {
+            "better": 12647,
+            "worse": 6203,
+            "lost": 81,
+            "recovered": 118,
+            "max_drop": 0.39700174
+          }
+        },
+        "script_sha256": "0035bb430cc61af42d422ac59c832e833453d09d89531034a3c42133401a9af8"
+      }
+    },
+    "hailo8": {
+      "runtime_and_firmware": "4.23.0",
+      "dfc": "3.34.0",
+      "board_count": 2,
+      "kernel": "6.18.65+rpt-rpi-2712",
+      "blocks_per_stage": [
+        6,
+        6
+      ],
+      "baseline": {
+        "full": {
+          "all": {
+            "frames": 640,
+            "tokens": 18850,
+            "median": 0.97203161,
+            "p05": 0.93669619,
+            "worst": 0.55879148,
+            "max_abs": 11.01591873,
+            "bad_frames": 640,
+            "bad_components": 14465846,
+            "bad_frames_including_padding": 640,
+            "bad_components_including_padding": 15716801
+          },
+          "outside_calibration": {
+            "frames": 512,
+            "tokens": 15094,
+            "median": 0.97192677,
+            "p05": 0.93623811,
+            "worst": 0.55879148,
+            "max_abs": 9.93427849,
+            "bad_frames": 512,
+            "bad_components": 11583383,
+            "bad_frames_including_padding": 512,
+            "bad_components_including_padding": 12573366
+          },
+          "hef_sha256": "65ecc9c606be2ee18e8d2aed74dee3d5a4b0ba33833c67ee1752bd419809d3ec",
+          "states_sha256": "aaeaa1b906db1641c1b807a2a174985742a479300ceadc404f96d32490d6f6bb",
+          "below_090": 242,
+          "id260_below_090": 124,
+          "worst_frame": 297,
+          "position": 6,
+          "token": 272,
+          "peak_lane": 546
+        },
+        "head": {
+          "all": {
+            "frames": 640,
+            "tokens": 18850,
+            "median": 0.97395204,
+            "p05": 0.95557062,
+            "worst": 0.14121329,
+            "max_abs": 5.68608046,
+            "bad_frames": 640,
+            "bad_components": 14459015,
+            "bad_frames_including_padding": 640,
+            "bad_components_including_padding": 15709688
+          },
+          "outside_calibration": {
+            "frames": 512,
+            "tokens": 15094,
+            "median": 0.97390835,
+            "p05": 0.95537962,
+            "worst": 0.14121329,
+            "max_abs": 5.63787174,
+            "bad_frames": 512,
+            "bad_components": 11577949,
+            "bad_frames_including_padding": 512,
+            "bad_components_including_padding": 12567774
+          },
+          "hef_sha256": "730f2ec3d4c9105a1960d92769c281e837f09b871e1d15641b7cebc2eae5d9a7",
+          "states_sha256": "4a9fb08591fdb6677857ac73db82fc8ea1e4f6baf29ad9f7e74fef2c05b2ad91",
+          "below_090": 277,
+          "id260_below_090": 276,
+          "worst_frame": 615,
+          "position": 5,
+          "token": 260,
+          "peak_lane": 541
+        }
+      },
+      "sdk_baseline": [
+        {
+          "key": "normalization3",
+          "median": 0.99197537,
+          "min": 0.97654502,
+          "points": [
+            0.98794876,
+            0.98785354,
+            0.98749668,
+            0.99277004,
+            0.98756181,
+            0.98739568,
+            0.9886857
+          ]
+        },
+        {
+          "key": "normalization10",
+          "median": 0.98685249,
+          "min": 0.97016513,
+          "points": [
+            0.99470174,
+            0.99546162,
+            0.99436476,
+            0.98495672,
+            0.99365378,
+            0.99631247,
+            0.99556577
+          ]
+        },
+        {
+          "key": "normalization11",
+          "median": 0.9766797,
+          "min": 0.80428673,
+          "points": [
+            0.94357868,
+            0.96698108,
+            0.91311172,
+            0.97425227,
+            0.89960439,
+            0.97882372,
+            0.97954545
+          ]
+        },
+        {
+          "key": "normalization12",
+          "median": 0.9830423,
+          "min": 0.92723451,
+          "points": [
+            0.93263472,
+            0.97436944,
+            0.93830194,
+            0.9791328,
+            0.92723451,
+            0.98888529,
+            0.98881808
+          ]
+        },
+        {
+          "key": "normalization13",
+          "median": 0.97350392,
+          "min": 0.34281245,
+          "points": [
+            0.74762133,
+            0.5115324,
+            0.3653814,
+            0.9766644,
+            0.34281245,
+            0.99047871,
+            0.98808304
+          ]
+        }
+      ],
+      "sdk_residual": [
+        {
+          "key": "normalization3",
+          "median": 0.99524252,
+          "min": 0.98116029,
+          "points": [
+            0.9886649,
+            0.98851738,
+            0.98835094,
+            0.99435541,
+            0.9884929,
+            0.9883439,
+            0.98904445
+          ]
+        },
+        {
+          "key": "normalization10",
+          "median": 0.99001895,
+          "min": 0.97759521,
+          "points": [
+            0.99591555,
+            0.9958986,
+            0.99547116,
+            0.98620104,
+            0.99516135,
+            0.99545594,
+            0.99501934
+          ]
+        },
+        {
+          "key": "normalization11",
+          "median": 0.9848476,
+          "min": 0.76608821,
+          "points": [
+            0.95951376,
+            0.94278658,
+            0.9488582,
+            0.9793558,
+            0.97633431,
+            0.88780371,
+            0.94162402
+          ]
+        },
+        {
+          "key": "normalization12",
+          "median": 0.98843338,
+          "min": 0.88863355,
+          "points": [
+            0.97869749,
+            0.95064025,
+            0.95949722,
+            0.98551618,
+            0.98315763,
+            0.90879081,
+            0.92665328
+          ]
+        },
+        {
+          "key": "normalization13",
+          "median": 0.9818121,
+          "min": 0.20374715,
+          "points": [
+            0.73511784,
+            0.48927914,
+            0.39201357,
+            0.97976358,
+            0.81240724,
+            0.20374715,
+            0.23482134
+          ]
+        }
+      ],
+      "sdk_path": [
+        {
+          "key": "normalization3",
+          "median": 0.99894503,
+          "min": 0.98465355,
+          "points": [
+            0.99909779,
+            0.99910296,
+            0.99922312,
+            0.99852143,
+            0.99893524,
+            0.9988305,
+            0.99882707
+          ]
+        },
+        {
+          "key": "normalization10",
+          "median": 0.99564698,
+          "min": 0.99109224,
+          "points": [
+            0.99784547,
+            0.99811388,
+            0.99832135,
+            0.99532075,
+            0.99758234,
+            0.99887148,
+            0.99841007
+          ]
+        },
+        {
+          "key": "normalization11",
+          "median": 0.99306677,
+          "min": 0.94409893,
+          "points": [
+            0.99079042,
+            0.99041662,
+            0.99256399,
+            0.99375683,
+            0.98322188,
+            0.99493804,
+            0.97201426
+          ]
+        },
+        {
+          "key": "normalization12",
+          "median": 0.99452099,
+          "min": 0.95028177,
+          "points": [
+            0.99547774,
+            0.99436775,
+            0.99498608,
+            0.99497954,
+            0.99195718,
+            0.99705211,
+            0.95028177
+          ]
+        },
+        {
+          "key": "normalization13",
+          "median": 0.99107719,
+          "min": 0.53502338,
+          "points": [
+            0.96869216,
+            0.94865096,
+            0.99714793,
+            0.99148266,
+            0.99141155,
+            0.99902556,
+            0.59405462
+          ]
+        }
+      ],
+      "fp32_prefix": {
+        "capture_seconds_per_stage": [
+          [
+            162.328
+          ],
+          [
+            167.248
+          ]
+        ],
+        "full": {
+          "all": {
+            "frames": 640,
+            "tokens": 18850,
+            "median": 0.97783039,
+            "p05": 0.9548571,
+            "worst": 0.74783532,
+            "max_abs": 5.39194775,
+            "bad_frames": 640,
+            "bad_components": 14464711,
+            "bad_frames_including_padding": 640,
+            "bad_components_including_padding": 15715514
+          },
+          "outside_calibration": {
+            "frames": 512,
+            "tokens": 15094,
+            "median": 0.97786203,
+            "p05": 0.95489575,
+            "worst": 0.74783532,
+            "max_abs": 5.36747265,
+            "bad_frames": 512,
+            "bad_components": 11582457,
+            "bad_frames_including_padding": 512,
+            "bad_components_including_padding": 12572351
+          },
+          "hef_sha256": "65ecc9c606be2ee18e8d2aed74dee3d5a4b0ba33833c67ee1752bd419809d3ec",
+          "states_sha256": "1ec187c01ab735264a6fb69b85b96cead8388f16c4b4d60c4a222771b3ec1212",
+          "below_090": 60,
+          "id260_below_090": 2,
+          "worst_frame": 402,
+          "position": 30,
+          "token": 2,
+          "peak_lane": 424,
+          "change_vs_baseline": {
+            "better": 13671,
+            "worse": 5179,
+            "lost": 50,
+            "recovered": 232,
+            "max_drop": 0.23047793
+          }
+        }
+      },
+      "residual": {
+        "capture_seconds_per_stage": [
+          [
+            163.552,
+            160.992
+          ],
+          [
+            173.947,
+            167.293
+          ]
+        ],
+        "head": {
+          "all": {
+            "frames": 640,
+            "tokens": 18850,
+            "median": 0.98146926,
+            "p05": 0.9664376,
+            "worst": 0.13841563,
+            "max_abs": 5.58604717,
+            "bad_frames": 640,
+            "bad_components": 14456339,
+            "bad_frames_including_padding": 640,
+            "bad_components_including_padding": 15706784
+          },
+          "outside_calibration": {
+            "frames": 512,
+            "tokens": 15094,
+            "median": 0.98145074,
+            "p05": 0.96617961,
+            "worst": 0.13841563,
+            "max_abs": 5.58604717,
+            "bad_frames": 512,
+            "bad_components": 11575850,
+            "bad_frames_including_padding": 512,
+            "bad_components_including_padding": 12565484
+          },
+          "hef_sha256": "aa80633ef158b0cc1c724416ea41f1c856b9b03b06f3940ab6536c6ba16f14f3",
+          "states_sha256": "1b8412f2518a5a77e5369d7dc74d7714597eb1d7f0667b1d740d17b630a396b2",
+          "below_090": 283,
+          "id260_below_090": 283,
+          "worst_frame": 333,
+          "position": 11,
+          "token": 260,
+          "peak_lane": 541,
+          "change_vs_baseline": {
+            "better": 17098,
+            "worse": 1752,
+            "lost": 154,
+            "recovered": 148,
+            "max_drop": 0.84778809
+          }
+        },
+        "full": {
+          "all": {
+            "frames": 640,
+            "tokens": 18850,
+            "median": 0.97347655,
+            "p05": 0.94111854,
+            "worst": 0.55928674,
+            "max_abs": 9.98860836,
+            "bad_frames": 640,
+            "bad_components": 14465833,
+            "bad_frames_including_padding": 640,
+            "bad_components_including_padding": 15716838
+          },
+          "outside_calibration": {
+            "frames": 512,
+            "tokens": 15094,
+            "median": 0.97334474,
+            "p05": 0.94087315,
+            "worst": 0.55928674,
+            "max_abs": 9.98860836,
+            "bad_frames": 512,
+            "bad_components": 11583392,
+            "bad_frames_including_padding": 512,
+            "bad_components_including_padding": 12573470
+          },
+          "hef_sha256": "65ecc9c606be2ee18e8d2aed74dee3d5a4b0ba33833c67ee1752bd419809d3ec",
+          "states_sha256": "79fe7fa1b6059ab1a63eada9e970b0f602e58bd373504a8f584d88fc8c267d98",
+          "below_090": 229,
+          "id260_below_090": 112,
+          "worst_frame": 239,
+          "position": 29,
+          "token": 260,
+          "peak_lane": 546,
+          "change_vs_baseline": {
+            "better": 10496,
+            "worse": 8354,
+            "lost": 159,
+            "recovered": 172,
+            "max_drop": 0.32666919
+          }
+        },
+        "script_sha256": "79b2ca12fee42e9467a06c642f22ed10a9085124ccffa216856903e6f06eb70f"
+      },
+      "path": {
+        "capture_seconds_per_stage": [
+          [
+            163.296,
+            161.179
+          ],
+          [
+            163.049,
+            160.391
+          ]
+        ],
+        "head": {
+          "all": {
+            "frames": 640,
+            "tokens": 18850,
+            "median": 0.99069252,
+            "p05": 0.98292029,
+            "worst": 0.13002514,
+            "max_abs": 5.7682972,
+            "bad_frames": 640,
+            "bad_components": 14438437,
+            "bad_frames_including_padding": 640,
+            "bad_components_including_padding": 15688222
+          },
+          "outside_calibration": {
+            "frames": 512,
+            "tokens": 15094,
+            "median": 0.9906804,
+            "p05": 0.98286171,
+            "worst": 0.13002514,
+            "max_abs": 5.7682972,
+            "bad_frames": 512,
+            "bad_components": 11561575,
+            "bad_frames_including_padding": 512,
+            "bad_components_including_padding": 12550680
+          },
+          "hef_sha256": "7f660fc024bed69e7b633e595d71d89615b74c51bf7a94e5c9c8e920c5f366a9",
+          "states_sha256": "9f68cb8464caa893906b5486baf0fefcb2dd9a315929b334b4850727285d77b5",
+          "below_090": 188,
+          "id260_below_090": 188,
+          "worst_frame": 317,
+          "position": 27,
+          "token": 260,
+          "peak_lane": 541,
+          "change_vs_baseline": {
+            "better": 18620,
+            "worse": 230,
+            "lost": 109,
+            "recovered": 198,
+            "max_drop": 0.85711838
+          }
+        },
+        "full": {
+          "all": {
+            "frames": 640,
+            "tokens": 18850,
+            "median": 0.97543856,
+            "p05": 0.94594875,
+            "worst": 0.62232096,
+            "max_abs": 10.46744061,
+            "bad_frames": 640,
+            "bad_components": 14465508,
+            "bad_frames_including_padding": 640,
+            "bad_components_including_padding": 15716386
+          },
+          "outside_calibration": {
+            "frames": 512,
+            "tokens": 15094,
+            "median": 0.97537533,
+            "p05": 0.94602008,
+            "worst": 0.62232096,
+            "max_abs": 10.46744061,
+            "bad_frames": 512,
+            "bad_components": 11583159,
+            "bad_frames_including_padding": 512,
+            "bad_components_including_padding": 12573139
+          },
+          "hef_sha256": "65ecc9c606be2ee18e8d2aed74dee3d5a4b0ba33833c67ee1752bd419809d3ec",
+          "states_sha256": "ab5398622ee4a0009b5540f6a8cd358bc34d32779d13bec2af2cd430e5c7d012",
+          "below_090": 169,
+          "id260_below_090": 88,
+          "worst_frame": 274,
+          "position": 28,
+          "token": 260,
+          "peak_lane": 546,
+          "change_vs_baseline": {
+            "better": 11873,
+            "worse": 6977,
+            "lost": 129,
+            "recovered": 202,
+            "max_drop": 0.33296666
+          }
+        },
+        "script_sha256": "b02598f1dfef4a260edebad40438be5fe71e3e21986152509ecba73d171ba46c"
+      },
+      "path_narrow_output": {
+        "capture_seconds_per_stage": [
+          [
+            162.764,
+            160.379
+          ],
+          [
+            167.412,
+            164.95
+          ]
+        ],
+        "head": {
+          "all": {
+            "frames": 640,
+            "tokens": 18850,
+            "median": 0.9887657,
+            "p05": 0.98070486,
+            "worst": 0.12568378,
+            "max_abs": 5.85697269,
+            "bad_frames": 640,
+            "bad_components": 14451618,
+            "bad_frames_including_padding": 640,
+            "bad_components_including_padding": 15701470
+          },
+          "outside_calibration": {
+            "frames": 512,
+            "tokens": 15094,
+            "median": 0.98874976,
+            "p05": 0.9806628,
+            "worst": 0.12568378,
+            "max_abs": 5.85697269,
+            "bad_frames": 512,
+            "bad_components": 11572100,
+            "bad_frames_including_padding": 512,
+            "bad_components_including_padding": 12561296
+          },
+          "hef_sha256": "a849895b1090c073665fdfd9e3af9d34d4ff453772afb79ee387b041ae0ea982",
+          "states_sha256": "ed0501d2b82db42bdb9d29d82e16a3dd930640950b412207052811b1c9072389",
+          "below_090": 194,
+          "id260_below_090": 194,
+          "worst_frame": 317,
+          "position": 27,
+          "token": 260,
+          "peak_lane": 541,
+          "change_vs_baseline": {
+            "better": 18547,
+            "worse": 303,
+            "lost": 111,
+            "recovered": 194,
+            "max_drop": 0.85733461
+          }
+        },
+        "full": {
+          "all": {
+            "frames": 640,
+            "tokens": 18850,
+            "median": 0.97448827,
+            "p05": 0.94448161,
+            "worst": 0.57633427,
+            "max_abs": 9.49882698,
+            "bad_frames": 640,
+            "bad_components": 14465625,
+            "bad_frames_including_padding": 640,
+            "bad_components_including_padding": 15716621
+          },
+          "outside_calibration": {
+            "frames": 512,
+            "tokens": 15094,
+            "median": 0.97449233,
+            "p05": 0.94401677,
+            "worst": 0.57633427,
+            "max_abs": 9.49882698,
+            "bad_frames": 512,
+            "bad_components": 11583214,
+            "bad_frames_including_padding": 512,
+            "bad_components_including_padding": 12573289
+          },
+          "hef_sha256": "65ecc9c606be2ee18e8d2aed74dee3d5a4b0ba33833c67ee1752bd419809d3ec",
+          "states_sha256": "21bb3e602627308b90a16314b86fcba0b9dbffc74e20a971f42fb957b5297762",
+          "below_090": 189,
+          "id260_below_090": 90,
+          "worst_frame": 248,
+          "position": 30,
+          "token": 2,
+          "peak_lane": 546,
+          "change_vs_baseline": {
+            "better": 11288,
+            "worse": 7562,
+            "lost": 146,
+            "recovered": 199,
+            "max_drop": 0.36896764
+          }
+        },
+        "script_sha256": "2b5ecb791523af23be11307d6eda5d3ea1fc3afde41118529abcdac3768c5958"
+      }
+    }
+  },
+  "failed_mapping": {
+    "architecture": "hailo8",
+    "input": "a16_w16_a16",
+    "stage": "input layout conversion before embedding LayerNorm",
+    "script_sha256": "cba0716f48a4a2a1018978baa0231ab9bd6dcb0b289037f715e72ab0e1907c58",
+    "sdk_block6": {
+      "key": "normalization13",
+      "median": 0.99169599,
+      "min": 0.3730521,
+      "points": [
+        0.98656667,
+        0.95145182,
+        0.3730521,
+        0.99190169,
+        0.40865499,
+        0.99753977,
+        0.99848717
+      ]
+    }
+  }
+}

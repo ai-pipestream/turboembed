@@ -192,7 +192,7 @@ class Session {
      * write, [batch, output_dim], a row's vector at the row's index;
      * after write_ranges, [count, output_dim], a range's vector at the
      * range's index. h2d and d2h count the frames' bytes. */
-    Failure run(float *out, uint64_t &h2d, uint64_t &d2h);
+    Failure run(float *out, uint64_t &h2d, uint64_t &d2h, const float *previous = nullptr, bool all_states = false);
 
     /* Detaches remaining jobs under the VDevice lock. Their frame buffers stay
      * reserved until HailoRT reports completion. */
@@ -201,7 +201,7 @@ class Session {
     uint32_t normalize() const { return rows_.normalize; }
 
   private:
-    void fill(Slot &slot, uint32_t row);
+    void fill(Slot &slot, uint32_t row, const float *previous);
     void pool(const Slot &slot, float *out);
     void mean(const Slot &slot, const int32_t *mask, uint32_t start, uint32_t end);
     void put_vector(float *dst);

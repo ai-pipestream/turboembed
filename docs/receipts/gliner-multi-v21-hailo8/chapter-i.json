@@ -1,0 +1,2289 @@
+{
+  "chapter": "Pride and Prejudice, Chapter I",
+  "offsets": "UTF-16 code units, end exclusive",
+  "target": "person 171..174 (man) lives in location 206..219 (neighbourhood)",
+  "source_sha256": "a28d11d0a51026a9377f51bf90887a028b24ef686379ce80ff4d8cd4170a768b",
+  "labels": [
+    "person",
+    "location"
+  ],
+  "relation_labels": [
+    "sibling of",
+    "spouse of",
+    "lives in"
+  ],
+  "score_cutoffs": {
+    "ner": 0.5,
+    "relations": 0.5
+  },
+  "quorum": 2,
+  "relation_model": "GLiNER2 base v1, CPU, S128",
+  "timing": "Chromium Analyze click to inspected graph. First click warm-up, median of three measured clicks. CPU-32, CPU-64 and 10H are earlier Raspberry Pi 5 runs. CPU-32 uses three 32-position windows. All other runs use 64/32/32 unless explicitly named all S32. The fresh Pi 5 CPU-32 run also used 32/32/32.",
+  "compiler": "Hailo DFC 3.34.0, HailoRT 4.23",
+  "execution": {
+    "scope": "Confirmed ties, centered small v2.5, final build. Hashes identify archived launcher inputs. Board-side binary digests, firmware and exact source revisions were not recorded.",
+    "accelerator": "Hailo-8",
+    "firmware": null,
+    "server_source_commit": null,
+    "workbench_source_commit": null,
+    "server_sha256": "c2fdd238fa9e6bfa2d29761bd5e8245d7039784d83e8c9d9aac4257bb667b72a",
+    "workbench_sha256": "1f215dae53dbd58e05d4a43d2a8b3e7a8bfbd74f050a7493e0c488c3b07320a8",
+    "browser_driver_sha256": "b309a2fe0249a7bae5180efcc01fbb2da07586913bdbe4a2c30161e7d36633b7",
+    "boards": [
+      {
+        "board": "Raspberry Pi 5 Model B Rev 1.1",
+        "graph_sha256": "09af67dff00390641a6dad31bea3495f834d51ba083351a0bda27238ee46ce7a",
+        "restored_minilm_log_sha256": "ecfa3730ce40258f67ca4ee19ab255f75003023c68369de80e8d29146c12f21a",
+        "restored_minilm": [
+          {
+            "model": "minilm-cpu",
+            "batch": 1,
+            "identical_calls": 2,
+            "dimensions": 384
+          },
+          {
+            "model": "minilm-cpu",
+            "batch": 32,
+            "identical_calls": 2,
+            "dimensions": 384
+          },
+          {
+            "model": "minilm-hailo8",
+            "batch": 1,
+            "identical_calls": 2,
+            "dimensions": 384
+          },
+          {
+            "model": "minilm-hailo8",
+            "batch": 32,
+            "identical_calls": 2,
+            "dimensions": 384
+          }
+        ]
+      },
+      {
+        "board": "Raspberry Pi Compute Module 5 Rev 1.0",
+        "graph_sha256": "e552356850a6762f05227c2b3937617b46f083020c7f8d7d0d2e9f20da3e84f2",
+        "restored_minilm_log_sha256": "88482461ac0ce377838d4964ce145c56ddab26ffd658da6d7fd94f4f74c9b9cd",
+        "restored_minilm": [
+          {
+            "model": "minilm-cpu",
+            "batch": 1,
+            "identical_calls": 2,
+            "dimensions": 384
+          },
+          {
+            "model": "minilm-cpu",
+            "batch": 32,
+            "identical_calls": 2,
+            "dimensions": 384
+          },
+          {
+            "model": "minilm-hailo8",
+            "batch": 1,
+            "identical_calls": 2,
+            "dimensions": 384
+          },
+          {
+            "model": "minilm-hailo8",
+            "batch": 32,
+            "identical_calls": 2,
+            "dimensions": 384
+          }
+        ]
+      }
+    ]
+  },
+  "split_validation": {
+    "frames": 128,
+    "max_relative_row_error": 8.79836588865146e-05,
+    "blocks_per_segment": [
+      6,
+      6
+    ],
+    "native_atol": 0.001,
+    "native_rtol": 0.001,
+    "stages": [
+      {
+        "segment": "prefix",
+        "hef_sha256": "7c346c6ce6faf0d4a1e07abd79f0af049fdc55e97fa9327d2b6cbc8420313718",
+        "frames_npz_sha256": "5884427064d7cdf2e733632559562d9858479d242bef6a757b954c1377b21e49",
+        "ort_drift_sha256": "0fed97107c2bece1e3a3e25076236822b9bd4955384a7f89123fd8a4a9cd0634",
+        "fp32_components_outside_tolerance": 0,
+        "native_npy_sha256": "39fb5f0eafbf391c416b7cc3e358b18ff7283ff321ebb4c905e4cebc029402d3",
+        "native_max_absolute_error": 0.00013589859008789062,
+        "native_components_outside_tolerance": 0
+      },
+      {
+        "segment": "suffix",
+        "hef_sha256": "071b6653222abf61d5188e1bb360f5d647753edc789d45ca9bb6aa056ac17a6e",
+        "frames_npz_sha256": "ec27c5b0773f94711d6e2156d8fdd60193144a28097700908e39753c9db2cc99",
+        "ort_drift_sha256": "75095f27e6a2c743fbccbee60d4de598d00b8f2ecc437027b9cc12798ccfc6f9",
+        "fp32_components_outside_tolerance": 942,
+        "native_npy_sha256": "65641502e3368f0786771b06c9afd07316414b8948d3516c4a89ef401b26e39b",
+        "native_max_absolute_error": 0.0009837746620178223,
+        "native_components_outside_tolerance": 0
+      }
+    ]
+  },
+  "encoders": [
+    "GLiNER small v2.1",
+    "GLiNER small v2.5",
+    "GLiNER multilingual v2.1"
+  ],
+  "capture": {
+    "pair": {
+      "component_hef_sha256": [
+        "7c346c6ce6faf0d4a1e07abd79f0af049fdc55e97fa9327d2b6cbc8420313718",
+        "071b6653222abf61d5188e1bb360f5d647753edc789d45ca9bb6aa056ac17a6e"
+      ],
+      "hef_sha256": "e235f1a7fc1b227fdd2d974de748bfb79f8eef419a9c9afbecde2c54428175b5",
+      "intermediate_states_sha256": "b575d6fe2c49e52bcdfaa3e12db6f195aed4f1d26394b6260a59fe019bbb0e98",
+      "states_sha256": "9f81ac261da598ccfa3ee80be9f084b78c86bcb16147e82d87f89f66a1dbaa5d",
+      "projected_test_spans": {
+        "common": 12,
+        "found": 34,
+        "reference": 51,
+        "f1": 0.2823529411764706
+      },
+      "prose_projected_test_spans": {
+        "common": 54,
+        "found": 88,
+        "reference": 109,
+        "f1": 0.5482233502538071
+      }
+    },
+    "hybrid": {
+      "component_hef_sha256": [
+        "99abec657c598d828898eae5f10d5028f5ebf396a5cb99cd30231536f517bf64",
+        "071b6653222abf61d5188e1bb360f5d647753edc789d45ca9bb6aa056ac17a6e"
+      ],
+      "hef_sha256": "4e6bd56f8927e50216cce9238f952a2d8f13d3191e8824802fd3df797e6c68d7",
+      "intermediate_states_sha256": "8e59bcd4fc8b0fe320887c65db320f0dd12a1b4430b903287a97d46df3c67a5d",
+      "states_sha256": "75ff6017471adb0672f24335c43a8308496c3fde8ce5760cb22f5c0d69ed2094",
+      "projected_test_spans": {
+        "common": 22,
+        "found": 33,
+        "reference": 51,
+        "f1": 0.5238095238095238
+      }
+    },
+    "pair16": {
+      "component_hef_sha256": [
+        "99abec657c598d828898eae5f10d5028f5ebf396a5cb99cd30231536f517bf64",
+        "c39f2a968d9abc10a0d95f1304f979dcaf05bcebcf2c0e98484e69abcf662a1c"
+      ],
+      "hef_sha256": "66a1fc8d5bf18c90f68fb432d148cd1eb7fdc9c927380d0d6edcea3b52609218",
+      "intermediate_states_sha256": "8e59bcd4fc8b0fe320887c65db320f0dd12a1b4430b903287a97d46df3c67a5d",
+      "states_sha256": "a9c2b177b52ca44b5adcdea8ae0dc143b183eb8da162c7b0fc3c5fa7a9edeea8",
+      "projected_test_spans": {
+        "common": 37,
+        "found": 48,
+        "reference": 51,
+        "f1": 0.7474747474747475
+      }
+    }
+  },
+  "runs": [
+    {
+      "name": "CPU-32",
+      "graph_sha256": "cf9263c9afd6a1bb37e02841c2ca9b9661f0ddb8679cd8bea7db2cf1d6ee869a",
+      "mentions": 54,
+      "directed_edges": 6,
+      "target_score": 0.9980847835540771,
+      "supported_by_two": 19,
+      "supported_by_three": 35,
+      "voters": [
+        {
+          "checkpoint": "urchade/gliner_small-v2.1",
+          "backend": "cpu",
+          "device": "Raspberry Pi 5 Model B Rev 1.1",
+          "votes": 58,
+          "person_171_174": null,
+          "location_206_219": 0.628436803817749
+        },
+        {
+          "checkpoint": "gliner-community/gliner_small-v2.5",
+          "backend": "cpu",
+          "device": "Raspberry Pi 5 Model B Rev 1.1",
+          "votes": 48,
+          "person_171_174": 0.7378785610198975,
+          "location_206_219": 0.5776727795600891
+        },
+        {
+          "checkpoint": "urchade/gliner_multi-v2.1",
+          "backend": "cpu",
+          "device": "Raspberry Pi 5 Model B Rev 1.1",
+          "votes": 57,
+          "person_171_174": 0.8679695725440979,
+          "location_206_219": 0.8535082936286926
+        }
+      ],
+      "click_to_graph_ms": [
+        17876.39,
+        17850.2,
+        17599.43,
+        17640.38
+      ],
+      "warm_median_ms": 17640.38,
+      "compared_with": {
+        "CPU-64": {
+          "mentions": {
+            "matching": 47,
+            "additional": 7,
+            "missing": 2
+          },
+          "edges": {
+            "matching": 6,
+            "additional": 0,
+            "missing": 1
+          }
+        },
+        "10H": {
+          "mentions": {
+            "matching": 42,
+            "additional": 12,
+            "missing": 0
+          },
+          "edges": {
+            "matching": 6,
+            "additional": 0,
+            "missing": 0
+          }
+        }
+      }
+    },
+    {
+      "name": "CPU-64",
+      "graph_sha256": "2e47b95ffbabb0ad30de7655562e23db552641725bdce4fa4e8bbb486a9a0b28",
+      "mentions": 49,
+      "directed_edges": 7,
+      "target_score": 0.9980847835540771,
+      "supported_by_two": 21,
+      "supported_by_three": 28,
+      "voters": [
+        {
+          "checkpoint": "urchade/gliner_small-v2.1",
+          "backend": "cpu",
+          "device": "Raspberry Pi 5 Model B Rev 1.1",
+          "votes": 47,
+          "person_171_174": null,
+          "location_206_219": 0.6096712350845337
+        },
+        {
+          "checkpoint": "gliner-community/gliner_small-v2.5",
+          "backend": "cpu",
+          "device": "Raspberry Pi 5 Model B Rev 1.1",
+          "votes": 48,
+          "person_171_174": 0.7378785610198975,
+          "location_206_219": 0.5776727795600891
+        },
+        {
+          "checkpoint": "urchade/gliner_multi-v2.1",
+          "backend": "cpu",
+          "device": "Raspberry Pi 5 Model B Rev 1.1",
+          "votes": 57,
+          "person_171_174": 0.8679695725440979,
+          "location_206_219": 0.8535082936286926
+        }
+      ],
+      "click_to_graph_ms": [
+        17166.97,
+        17283.56,
+        17007.05,
+        17077.03
+      ],
+      "warm_median_ms": 17077.03,
+      "compared_with": {
+        "CPU-32": {
+          "mentions": {
+            "matching": 47,
+            "additional": 2,
+            "missing": 7
+          },
+          "edges": {
+            "matching": 6,
+            "additional": 1,
+            "missing": 0
+          }
+        },
+        "10H": {
+          "mentions": {
+            "matching": 40,
+            "additional": 9,
+            "missing": 2
+          },
+          "edges": {
+            "matching": 6,
+            "additional": 1,
+            "missing": 0
+          }
+        }
+      }
+    },
+    {
+      "name": "10H",
+      "graph_sha256": "5dc38947dd08e79fb64ef199985930fc0bb7506a1d4c64babef36ea148659642",
+      "mentions": 42,
+      "directed_edges": 6,
+      "target_score": 0.9980847835540771,
+      "supported_by_two": 18,
+      "supported_by_three": 24,
+      "voters": [
+        {
+          "checkpoint": "urchade/gliner_small-v2.1",
+          "backend": "hailo",
+          "device": "Hailo-10H",
+          "votes": 46,
+          "person_171_174": null,
+          "location_206_219": 0.6119096279144287
+        },
+        {
+          "checkpoint": "gliner-community/gliner_small-v2.5",
+          "backend": "hailo",
+          "device": "Hailo-10H",
+          "votes": 44,
+          "person_171_174": 0.6824945211410522,
+          "location_206_219": null
+        },
+        {
+          "checkpoint": "urchade/gliner_multi-v2.1",
+          "backend": "hailo",
+          "device": "Hailo-10H",
+          "votes": 52,
+          "person_171_174": 0.5662719011306763,
+          "location_206_219": 0.765721321105957
+        }
+      ],
+      "click_to_graph_ms": [
+        22429.93,
+        22618.32,
+        22487.96,
+        22506.65
+      ],
+      "warm_median_ms": 22506.65,
+      "compared_with": {
+        "CPU-32": {
+          "mentions": {
+            "matching": 42,
+            "additional": 0,
+            "missing": 12
+          },
+          "edges": {
+            "matching": 6,
+            "additional": 0,
+            "missing": 0
+          }
+        },
+        "CPU-64": {
+          "mentions": {
+            "matching": 40,
+            "additional": 2,
+            "missing": 9
+          },
+          "edges": {
+            "matching": 6,
+            "additional": 0,
+            "missing": 1
+          }
+        }
+      }
+    },
+    {
+      "name": "Pi 5 CPU",
+      "graph_sha256": "ea027f98aa30e31ef307bd3b80fd41faad4e7ae901136b50da342a486c3c8370",
+      "mentions": 49,
+      "directed_edges": 7,
+      "target_score": 0.9980847835540771,
+      "supported_by_two": 21,
+      "supported_by_three": 28,
+      "voters": [
+        {
+          "checkpoint": "urchade/gliner_small-v2.1",
+          "backend": "cpu",
+          "device": "Raspberry Pi 5 Model B Rev 1.1",
+          "votes": 47,
+          "person_171_174": null,
+          "location_206_219": 0.6096712350845337
+        },
+        {
+          "checkpoint": "gliner-community/gliner_small-v2.5",
+          "backend": "cpu",
+          "device": "Raspberry Pi 5 Model B Rev 1.1",
+          "votes": 48,
+          "person_171_174": 0.7378785610198975,
+          "location_206_219": 0.5776727795600891
+        },
+        {
+          "checkpoint": "urchade/gliner_multi-v2.1",
+          "backend": "cpu",
+          "device": "Raspberry Pi 5 Model B Rev 1.1",
+          "votes": 57,
+          "person_171_174": 0.8679695725440979,
+          "location_206_219": 0.8535082936286926
+        }
+      ],
+      "click_to_graph_ms": [
+        17308.65,
+        16696.19,
+        16648.16,
+        16679.15
+      ],
+      "warm_median_ms": 16679.15,
+      "compared_with": {
+        "CPU-32": {
+          "mentions": {
+            "matching": 47,
+            "additional": 2,
+            "missing": 7
+          },
+          "edges": {
+            "matching": 6,
+            "additional": 1,
+            "missing": 0
+          }
+        },
+        "CPU-64": {
+          "mentions": {
+            "matching": 49,
+            "additional": 0,
+            "missing": 0
+          },
+          "edges": {
+            "matching": 7,
+            "additional": 0,
+            "missing": 0
+          }
+        },
+        "10H": {
+          "mentions": {
+            "matching": 40,
+            "additional": 9,
+            "missing": 2
+          },
+          "edges": {
+            "matching": 6,
+            "additional": 1,
+            "missing": 0
+          }
+        }
+      }
+    },
+    {
+      "name": "CM5 CPU",
+      "graph_sha256": "e82210c76ce05c978596e0f1bd20a874cfe4e7aaea6719698967ecbbcb1c797d",
+      "mentions": 49,
+      "directed_edges": 7,
+      "target_score": 0.9980847835540771,
+      "supported_by_two": 21,
+      "supported_by_three": 28,
+      "voters": [
+        {
+          "checkpoint": "urchade/gliner_small-v2.1",
+          "backend": "cpu",
+          "device": "Raspberry Pi Compute Module 5 Rev 1.0",
+          "votes": 47,
+          "person_171_174": null,
+          "location_206_219": 0.6096712350845337
+        },
+        {
+          "checkpoint": "gliner-community/gliner_small-v2.5",
+          "backend": "cpu",
+          "device": "Raspberry Pi Compute Module 5 Rev 1.0",
+          "votes": 48,
+          "person_171_174": 0.7378785610198975,
+          "location_206_219": 0.5776727795600891
+        },
+        {
+          "checkpoint": "urchade/gliner_multi-v2.1",
+          "backend": "cpu",
+          "device": "Raspberry Pi Compute Module 5 Rev 1.0",
+          "votes": 57,
+          "person_171_174": 0.8679695725440979,
+          "location_206_219": 0.8535082936286926
+        }
+      ],
+      "click_to_graph_ms": [
+        16760.64,
+        17032.56,
+        16567.86,
+        16609.73
+      ],
+      "warm_median_ms": 16609.73,
+      "compared_with": {
+        "CPU-32": {
+          "mentions": {
+            "matching": 47,
+            "additional": 2,
+            "missing": 7
+          },
+          "edges": {
+            "matching": 6,
+            "additional": 1,
+            "missing": 0
+          }
+        },
+        "CPU-64": {
+          "mentions": {
+            "matching": 49,
+            "additional": 0,
+            "missing": 0
+          },
+          "edges": {
+            "matching": 7,
+            "additional": 0,
+            "missing": 0
+          }
+        },
+        "10H": {
+          "mentions": {
+            "matching": 40,
+            "additional": 9,
+            "missing": 2
+          },
+          "edges": {
+            "matching": 6,
+            "additional": 1,
+            "missing": 0
+          }
+        }
+      }
+    },
+    {
+      "name": "Pi 5 CPU-32",
+      "graph_sha256": "de2062c989368581c2e7edf16efc35ff57aa42192d53aba41ee56334d7c02c34",
+      "mentions": 54,
+      "directed_edges": 6,
+      "target_score": 0.9980847835540771,
+      "supported_by_two": 19,
+      "supported_by_three": 35,
+      "voters": [
+        {
+          "checkpoint": "urchade/gliner_small-v2.1",
+          "backend": "cpu",
+          "device": "Raspberry Pi 5 Model B Rev 1.1",
+          "votes": 58,
+          "person_171_174": null,
+          "location_206_219": 0.628436803817749
+        },
+        {
+          "checkpoint": "gliner-community/gliner_small-v2.5",
+          "backend": "cpu",
+          "device": "Raspberry Pi 5 Model B Rev 1.1",
+          "votes": 48,
+          "person_171_174": 0.7378785610198975,
+          "location_206_219": 0.5776727795600891
+        },
+        {
+          "checkpoint": "urchade/gliner_multi-v2.1",
+          "backend": "cpu",
+          "device": "Raspberry Pi 5 Model B Rev 1.1",
+          "votes": 57,
+          "person_171_174": 0.8679695725440979,
+          "location_206_219": 0.8535082936286926
+        }
+      ],
+      "click_to_graph_ms": [
+        17372.17,
+        17019.55,
+        17228.63,
+        17118.08
+      ],
+      "warm_median_ms": 17118.08,
+      "compared_with": {
+        "CPU-32": {
+          "mentions": {
+            "matching": 54,
+            "additional": 0,
+            "missing": 0
+          },
+          "edges": {
+            "matching": 6,
+            "additional": 0,
+            "missing": 0
+          }
+        },
+        "CPU-64": {
+          "mentions": {
+            "matching": 47,
+            "additional": 7,
+            "missing": 2
+          },
+          "edges": {
+            "matching": 6,
+            "additional": 0,
+            "missing": 1
+          }
+        },
+        "10H": {
+          "mentions": {
+            "matching": 42,
+            "additional": 12,
+            "missing": 0
+          },
+          "edges": {
+            "matching": 6,
+            "additional": 0,
+            "missing": 0
+          }
+        }
+      }
+    },
+    {
+      "name": "Pi 5 | prose projection and confirmed ties, centered small v2.5",
+      "graph_sha256": "09af67dff00390641a6dad31bea3495f834d51ba083351a0bda27238ee46ce7a",
+      "mentions": 36,
+      "directed_edges": 6,
+      "target_score": 0.9980847835540771,
+      "supported_by_two": 11,
+      "supported_by_three": 25,
+      "voters": [
+        {
+          "checkpoint": "urchade/gliner_small-v2.1",
+          "backend": "hailo",
+          "device": "Hailo-8",
+          "votes": 38,
+          "person_171_174": null,
+          "location_206_219": null
+        },
+        {
+          "checkpoint": "gliner-community/gliner_small-v2.5",
+          "backend": "hailo",
+          "device": "Hailo-8",
+          "votes": 42,
+          "person_171_174": 0.507154107093811,
+          "location_206_219": 0.8846139311790466
+        },
+        {
+          "checkpoint": "urchade/gliner_multi-v2.1",
+          "backend": "hailo",
+          "device": "Hailo-8",
+          "votes": 56,
+          "person_171_174": 0.6801880598068237,
+          "location_206_219": 0.5354943871498108
+        }
+      ],
+      "click_to_graph_ms": [
+        41065.43,
+        40862,
+        40922.22,
+        40929.21
+      ],
+      "warm_median_ms": 40922.22,
+      "compared_with": {
+        "CPU-32": {
+          "mentions": {
+            "matching": 33,
+            "additional": 3,
+            "missing": 21
+          },
+          "edges": {
+            "matching": 6,
+            "additional": 0,
+            "missing": 0
+          }
+        },
+        "CPU-64": {
+          "mentions": {
+            "matching": 32,
+            "additional": 4,
+            "missing": 17
+          },
+          "edges": {
+            "matching": 6,
+            "additional": 0,
+            "missing": 1
+          }
+        },
+        "10H": {
+          "mentions": {
+            "matching": 32,
+            "additional": 4,
+            "missing": 10
+          },
+          "edges": {
+            "matching": 6,
+            "additional": 0,
+            "missing": 0
+          }
+        },
+        "Pi 5 | prose projection, centered small v2.5 and multilingual": {
+          "mentions": {
+            "matching": 34,
+            "additional": 2,
+            "missing": 1
+          },
+          "edges": {
+            "matching": 5,
+            "additional": 1,
+            "missing": 1
+          }
+        }
+      }
+    },
+    {
+      "name": "CM5 | prose projection and confirmed ties, centered small v2.5",
+      "graph_sha256": "e552356850a6762f05227c2b3937617b46f083020c7f8d7d0d2e9f20da3e84f2",
+      "mentions": 36,
+      "directed_edges": 6,
+      "target_score": 0.9980847835540771,
+      "supported_by_two": 11,
+      "supported_by_three": 25,
+      "voters": [
+        {
+          "checkpoint": "urchade/gliner_small-v2.1",
+          "backend": "hailo",
+          "device": "HAILO-8 AI ACC M.2 M KEY MODULE EXT TEMP",
+          "votes": 38,
+          "person_171_174": null,
+          "location_206_219": null
+        },
+        {
+          "checkpoint": "gliner-community/gliner_small-v2.5",
+          "backend": "hailo",
+          "device": "HAILO-8 AI ACC M.2 M KEY MODULE EXT TEMP",
+          "votes": 42,
+          "person_171_174": 0.507154107093811,
+          "location_206_219": 0.8846139311790466
+        },
+        {
+          "checkpoint": "urchade/gliner_multi-v2.1",
+          "backend": "hailo",
+          "device": "HAILO-8 AI ACC M.2 M KEY MODULE EXT TEMP",
+          "votes": 56,
+          "person_171_174": 0.6801880598068237,
+          "location_206_219": 0.5354943871498108
+        }
+      ],
+      "click_to_graph_ms": [
+        40959.66,
+        40979.13,
+        40984.44,
+        40951.22
+      ],
+      "warm_median_ms": 40979.13,
+      "compared_with": {
+        "CPU-32": {
+          "mentions": {
+            "matching": 33,
+            "additional": 3,
+            "missing": 21
+          },
+          "edges": {
+            "matching": 6,
+            "additional": 0,
+            "missing": 0
+          }
+        },
+        "CPU-64": {
+          "mentions": {
+            "matching": 32,
+            "additional": 4,
+            "missing": 17
+          },
+          "edges": {
+            "matching": 6,
+            "additional": 0,
+            "missing": 1
+          }
+        },
+        "10H": {
+          "mentions": {
+            "matching": 32,
+            "additional": 4,
+            "missing": 10
+          },
+          "edges": {
+            "matching": 6,
+            "additional": 0,
+            "missing": 0
+          }
+        },
+        "Pi 5 | prose projection and confirmed ties, centered small v2.5": {
+          "mentions": {
+            "matching": 36,
+            "additional": 0,
+            "missing": 0
+          },
+          "edges": {
+            "matching": 6,
+            "additional": 0,
+            "missing": 0
+          }
+        },
+        "CM5 | prose projection, centered small v2.5 and multilingual": {
+          "mentions": {
+            "matching": 34,
+            "additional": 2,
+            "missing": 1
+          },
+          "edges": {
+            "matching": 5,
+            "additional": 1,
+            "missing": 1
+          }
+        }
+      }
+    },
+    {
+      "name": "Pi 5 | confirmed ties, centered small v2.5, final build",
+      "graph_sha256": "09af67dff00390641a6dad31bea3495f834d51ba083351a0bda27238ee46ce7a",
+      "mentions": 36,
+      "directed_edges": 6,
+      "target_score": 0.9980847835540771,
+      "supported_by_two": 11,
+      "supported_by_three": 25,
+      "voters": [
+        {
+          "checkpoint": "urchade/gliner_small-v2.1",
+          "backend": "hailo",
+          "device": "Hailo-8",
+          "votes": 38,
+          "person_171_174": null,
+          "location_206_219": null
+        },
+        {
+          "checkpoint": "gliner-community/gliner_small-v2.5",
+          "backend": "hailo",
+          "device": "Hailo-8",
+          "votes": 42,
+          "person_171_174": 0.507154107093811,
+          "location_206_219": 0.8846139311790466
+        },
+        {
+          "checkpoint": "urchade/gliner_multi-v2.1",
+          "backend": "hailo",
+          "device": "Hailo-8",
+          "votes": 56,
+          "person_171_174": 0.6801880598068237,
+          "location_206_219": 0.5354943871498108
+        }
+      ],
+      "click_to_graph_ms": [
+        41002.57,
+        40897.49,
+        40742.85,
+        40634.03
+      ],
+      "warm_median_ms": 40742.85,
+      "compared_with": {
+        "CPU-32": {
+          "mentions": {
+            "matching": 33,
+            "additional": 3,
+            "missing": 21
+          },
+          "edges": {
+            "matching": 6,
+            "additional": 0,
+            "missing": 0
+          }
+        },
+        "CPU-64": {
+          "mentions": {
+            "matching": 32,
+            "additional": 4,
+            "missing": 17
+          },
+          "edges": {
+            "matching": 6,
+            "additional": 0,
+            "missing": 1
+          }
+        },
+        "10H": {
+          "mentions": {
+            "matching": 32,
+            "additional": 4,
+            "missing": 10
+          },
+          "edges": {
+            "matching": 6,
+            "additional": 0,
+            "missing": 0
+          }
+        },
+        "Pi 5 | prose projection, centered small v2.5 and multilingual": {
+          "mentions": {
+            "matching": 34,
+            "additional": 2,
+            "missing": 1
+          },
+          "edges": {
+            "matching": 5,
+            "additional": 1,
+            "missing": 1
+          }
+        }
+      }
+    },
+    {
+      "name": "CM5 | confirmed ties, centered small v2.5, final build",
+      "graph_sha256": "e552356850a6762f05227c2b3937617b46f083020c7f8d7d0d2e9f20da3e84f2",
+      "mentions": 36,
+      "directed_edges": 6,
+      "target_score": 0.9980847835540771,
+      "supported_by_two": 11,
+      "supported_by_three": 25,
+      "voters": [
+        {
+          "checkpoint": "urchade/gliner_small-v2.1",
+          "backend": "hailo",
+          "device": "HAILO-8 AI ACC M.2 M KEY MODULE EXT TEMP",
+          "votes": 38,
+          "person_171_174": null,
+          "location_206_219": null
+        },
+        {
+          "checkpoint": "gliner-community/gliner_small-v2.5",
+          "backend": "hailo",
+          "device": "HAILO-8 AI ACC M.2 M KEY MODULE EXT TEMP",
+          "votes": 42,
+          "person_171_174": 0.507154107093811,
+          "location_206_219": 0.8846139311790466
+        },
+        {
+          "checkpoint": "urchade/gliner_multi-v2.1",
+          "backend": "hailo",
+          "device": "HAILO-8 AI ACC M.2 M KEY MODULE EXT TEMP",
+          "votes": 56,
+          "person_171_174": 0.6801880598068237,
+          "location_206_219": 0.5354943871498108
+        }
+      ],
+      "click_to_graph_ms": [
+        41082.72,
+        41005.88,
+        40996.93,
+        40934.79
+      ],
+      "warm_median_ms": 40996.93,
+      "compared_with": {
+        "CPU-32": {
+          "mentions": {
+            "matching": 33,
+            "additional": 3,
+            "missing": 21
+          },
+          "edges": {
+            "matching": 6,
+            "additional": 0,
+            "missing": 0
+          }
+        },
+        "CPU-64": {
+          "mentions": {
+            "matching": 32,
+            "additional": 4,
+            "missing": 17
+          },
+          "edges": {
+            "matching": 6,
+            "additional": 0,
+            "missing": 1
+          }
+        },
+        "10H": {
+          "mentions": {
+            "matching": 32,
+            "additional": 4,
+            "missing": 10
+          },
+          "edges": {
+            "matching": 6,
+            "additional": 0,
+            "missing": 0
+          }
+        },
+        "Pi 5 | confirmed ties, centered small v2.5, final build": {
+          "mentions": {
+            "matching": 36,
+            "additional": 0,
+            "missing": 0
+          },
+          "edges": {
+            "matching": 6,
+            "additional": 0,
+            "missing": 0
+          }
+        },
+        "CM5 | prose projection, centered small v2.5 and multilingual": {
+          "mentions": {
+            "matching": 34,
+            "additional": 2,
+            "missing": 1
+          },
+          "edges": {
+            "matching": 5,
+            "additional": 1,
+            "missing": 1
+          }
+        }
+      }
+    },
+    {
+      "name": "Pi 5 | prose projection, centered small v2.5 and multilingual",
+      "graph_sha256": "c7435a77f6a6e55013f3a6027430a30f71ffb9bcc21afe66190b8186cf68709a",
+      "mentions": 35,
+      "directed_edges": 6,
+      "target_score": null,
+      "supported_by_two": 10,
+      "supported_by_three": 25,
+      "voters": [
+        {
+          "checkpoint": "urchade/gliner_small-v2.1",
+          "backend": "hailo",
+          "device": "Hailo-8",
+          "votes": 38,
+          "person_171_174": null,
+          "location_206_219": null
+        },
+        {
+          "checkpoint": "gliner-community/gliner_small-v2.5",
+          "backend": "hailo",
+          "device": "Hailo-8",
+          "votes": 42,
+          "person_171_174": 0.507154107093811,
+          "location_206_219": 0.8846139311790466
+        },
+        {
+          "checkpoint": "urchade/gliner_multi-v2.1",
+          "backend": "hailo",
+          "device": "Hailo-8",
+          "votes": 55,
+          "person_171_174": null,
+          "location_206_219": 0.5354943871498108
+        }
+      ],
+      "click_to_graph_ms": [
+        38085.97,
+        38013.57,
+        38003.15,
+        37878.01
+      ],
+      "warm_median_ms": 38003.15,
+      "compared_with": {
+        "CPU-32": {
+          "mentions": {
+            "matching": 31,
+            "additional": 4,
+            "missing": 23
+          },
+          "edges": {
+            "matching": 5,
+            "additional": 1,
+            "missing": 1
+          }
+        },
+        "CPU-64": {
+          "mentions": {
+            "matching": 30,
+            "additional": 5,
+            "missing": 19
+          },
+          "edges": {
+            "matching": 5,
+            "additional": 1,
+            "missing": 2
+          }
+        },
+        "10H": {
+          "mentions": {
+            "matching": 30,
+            "additional": 5,
+            "missing": 12
+          },
+          "edges": {
+            "matching": 5,
+            "additional": 1,
+            "missing": 1
+          }
+        }
+      }
+    },
+    {
+      "name": "CM5 | prose projection, centered small v2.5 and multilingual",
+      "graph_sha256": "01e90106ba7c09602a6d969f417424649d68867bd690fc2725fa87b88a819173",
+      "mentions": 35,
+      "directed_edges": 6,
+      "target_score": null,
+      "supported_by_two": 10,
+      "supported_by_three": 25,
+      "voters": [
+        {
+          "checkpoint": "urchade/gliner_small-v2.1",
+          "backend": "hailo",
+          "device": "HAILO-8 AI ACC M.2 M KEY MODULE EXT TEMP",
+          "votes": 38,
+          "person_171_174": null,
+          "location_206_219": null
+        },
+        {
+          "checkpoint": "gliner-community/gliner_small-v2.5",
+          "backend": "hailo",
+          "device": "HAILO-8 AI ACC M.2 M KEY MODULE EXT TEMP",
+          "votes": 42,
+          "person_171_174": 0.507154107093811,
+          "location_206_219": 0.8846139311790466
+        },
+        {
+          "checkpoint": "urchade/gliner_multi-v2.1",
+          "backend": "hailo",
+          "device": "HAILO-8 AI ACC M.2 M KEY MODULE EXT TEMP",
+          "votes": 55,
+          "person_171_174": null,
+          "location_206_219": 0.5354943871498108
+        }
+      ],
+      "click_to_graph_ms": [
+        38079.59,
+        38369.42,
+        38152.83,
+        38365.13
+      ],
+      "warm_median_ms": 38365.13,
+      "compared_with": {
+        "CPU-32": {
+          "mentions": {
+            "matching": 31,
+            "additional": 4,
+            "missing": 23
+          },
+          "edges": {
+            "matching": 5,
+            "additional": 1,
+            "missing": 1
+          }
+        },
+        "CPU-64": {
+          "mentions": {
+            "matching": 30,
+            "additional": 5,
+            "missing": 19
+          },
+          "edges": {
+            "matching": 5,
+            "additional": 1,
+            "missing": 2
+          }
+        },
+        "10H": {
+          "mentions": {
+            "matching": 30,
+            "additional": 5,
+            "missing": 12
+          },
+          "edges": {
+            "matching": 5,
+            "additional": 1,
+            "missing": 1
+          }
+        },
+        "Pi 5 | prose projection, centered small v2.5 and multilingual": {
+          "mentions": {
+            "matching": 35,
+            "additional": 0,
+            "missing": 0
+          },
+          "edges": {
+            "matching": 6,
+            "additional": 0,
+            "missing": 0
+          }
+        }
+      }
+    },
+    {
+      "name": "Pi 5 | wider first six blocks, centered small v2.5 and multilingual",
+      "graph_sha256": "778a7270e2dd8fd7caa58ddc67c2e71f448575d82fbe076f70a58f086e181722",
+      "mentions": 32,
+      "directed_edges": 5,
+      "target_score": null,
+      "supported_by_two": 9,
+      "supported_by_three": 23,
+      "voters": [
+        {
+          "checkpoint": "urchade/gliner_small-v2.1",
+          "backend": "hailo",
+          "device": "Hailo-8",
+          "votes": 38,
+          "person_171_174": null,
+          "location_206_219": null
+        },
+        {
+          "checkpoint": "gliner-community/gliner_small-v2.5",
+          "backend": "hailo",
+          "device": "Hailo-8",
+          "votes": 42,
+          "person_171_174": 0.507154107093811,
+          "location_206_219": 0.8846139311790466
+        },
+        {
+          "checkpoint": "urchade/gliner_multi-v2.1",
+          "backend": "hailo",
+          "device": "Hailo-8",
+          "votes": 40,
+          "person_171_174": null,
+          "location_206_219": null
+        }
+      ],
+      "click_to_graph_ms": [
+        44305.12,
+        44196.12,
+        44069.4,
+        44106.72
+      ],
+      "warm_median_ms": 44106.72,
+      "compared_with": {
+        "CPU-32": {
+          "mentions": {
+            "matching": 30,
+            "additional": 2,
+            "missing": 24
+          },
+          "edges": {
+            "matching": 5,
+            "additional": 0,
+            "missing": 1
+          }
+        },
+        "CPU-64": {
+          "mentions": {
+            "matching": 29,
+            "additional": 3,
+            "missing": 20
+          },
+          "edges": {
+            "matching": 5,
+            "additional": 0,
+            "missing": 2
+          }
+        },
+        "10H": {
+          "mentions": {
+            "matching": 29,
+            "additional": 3,
+            "missing": 13
+          },
+          "edges": {
+            "matching": 5,
+            "additional": 0,
+            "missing": 1
+          }
+        }
+      }
+    },
+    {
+      "name": "CM5 | wider first six blocks, centered small v2.5 and multilingual",
+      "graph_sha256": "294d25af2be9ea8d0007e23aa38ea87295e8fca30c835d4c62579be6f7f5c6c4",
+      "mentions": 32,
+      "directed_edges": 5,
+      "target_score": null,
+      "supported_by_two": 9,
+      "supported_by_three": 23,
+      "voters": [
+        {
+          "checkpoint": "urchade/gliner_small-v2.1",
+          "backend": "hailo",
+          "device": "HAILO-8 AI ACC M.2 M KEY MODULE EXT TEMP",
+          "votes": 38,
+          "person_171_174": null,
+          "location_206_219": null
+        },
+        {
+          "checkpoint": "gliner-community/gliner_small-v2.5",
+          "backend": "hailo",
+          "device": "HAILO-8 AI ACC M.2 M KEY MODULE EXT TEMP",
+          "votes": 42,
+          "person_171_174": 0.507154107093811,
+          "location_206_219": 0.8846139311790466
+        },
+        {
+          "checkpoint": "urchade/gliner_multi-v2.1",
+          "backend": "hailo",
+          "device": "HAILO-8 AI ACC M.2 M KEY MODULE EXT TEMP",
+          "votes": 40,
+          "person_171_174": null,
+          "location_206_219": null
+        }
+      ],
+      "click_to_graph_ms": [
+        44198.82,
+        44292.6,
+        44235,
+        44176.62
+      ],
+      "warm_median_ms": 44235,
+      "compared_with": {
+        "CPU-32": {
+          "mentions": {
+            "matching": 30,
+            "additional": 2,
+            "missing": 24
+          },
+          "edges": {
+            "matching": 5,
+            "additional": 0,
+            "missing": 1
+          }
+        },
+        "CPU-64": {
+          "mentions": {
+            "matching": 29,
+            "additional": 3,
+            "missing": 20
+          },
+          "edges": {
+            "matching": 5,
+            "additional": 0,
+            "missing": 2
+          }
+        },
+        "10H": {
+          "mentions": {
+            "matching": 29,
+            "additional": 3,
+            "missing": 13
+          },
+          "edges": {
+            "matching": 5,
+            "additional": 0,
+            "missing": 1
+          }
+        },
+        "Pi 5 | wider first six blocks, centered small v2.5 and multilingual": {
+          "mentions": {
+            "matching": 32,
+            "additional": 0,
+            "missing": 0
+          },
+          "edges": {
+            "matching": 5,
+            "additional": 0,
+            "missing": 0
+          }
+        }
+      }
+    },
+    {
+      "name": "Pi 5 | wider feed-forward layers, centered multilingual",
+      "graph_sha256": "827e0eb7d162aee4f18d6e78d7216a9613f0186f3e1ec11248822b5a53aa3459",
+      "mentions": 42,
+      "directed_edges": 7,
+      "target_score": null,
+      "supported_by_two": 19,
+      "supported_by_three": 23,
+      "voters": [
+        {
+          "checkpoint": "urchade/gliner_small-v2.1",
+          "backend": "hailo",
+          "device": "Hailo-8",
+          "votes": 38,
+          "person_171_174": null,
+          "location_206_219": null
+        },
+        {
+          "checkpoint": "gliner-community/gliner_small-v2.5",
+          "backend": "hailo",
+          "device": "Hailo-8",
+          "votes": 44,
+          "person_171_174": 0.5141034722328186,
+          "location_206_219": 0.8846139311790466
+        },
+        {
+          "checkpoint": "urchade/gliner_multi-v2.1",
+          "backend": "hailo",
+          "device": "Hailo-8",
+          "votes": 52,
+          "person_171_174": 0.5933752059936523,
+          "location_206_219": null
+        }
+      ],
+      "click_to_graph_ms": [
+        46350.44,
+        46696.9,
+        47045.17,
+        46711.71
+      ],
+      "warm_median_ms": 46711.71,
+      "compared_with": {
+        "CPU-32": {
+          "mentions": {
+            "matching": 38,
+            "additional": 4,
+            "missing": 16
+          },
+          "edges": {
+            "matching": 5,
+            "additional": 2,
+            "missing": 1
+          }
+        },
+        "CPU-64": {
+          "mentions": {
+            "matching": 36,
+            "additional": 6,
+            "missing": 13
+          },
+          "edges": {
+            "matching": 5,
+            "additional": 2,
+            "missing": 2
+          }
+        },
+        "10H": {
+          "mentions": {
+            "matching": 34,
+            "additional": 8,
+            "missing": 8
+          },
+          "edges": {
+            "matching": 5,
+            "additional": 2,
+            "missing": 1
+          }
+        }
+      }
+    },
+    {
+      "name": "CM5 | wider feed-forward layers, centered multilingual",
+      "graph_sha256": "52fcfb177622df87cbf892a86a10529d5b15d03df961ed40e00ca3e40bb38905",
+      "mentions": 42,
+      "directed_edges": 7,
+      "target_score": null,
+      "supported_by_two": 19,
+      "supported_by_three": 23,
+      "voters": [
+        {
+          "checkpoint": "urchade/gliner_small-v2.1",
+          "backend": "hailo",
+          "device": "HAILO-8 AI ACC M.2 M KEY MODULE EXT TEMP",
+          "votes": 38,
+          "person_171_174": null,
+          "location_206_219": null
+        },
+        {
+          "checkpoint": "gliner-community/gliner_small-v2.5",
+          "backend": "hailo",
+          "device": "HAILO-8 AI ACC M.2 M KEY MODULE EXT TEMP",
+          "votes": 44,
+          "person_171_174": 0.5141034722328186,
+          "location_206_219": 0.8846139311790466
+        },
+        {
+          "checkpoint": "urchade/gliner_multi-v2.1",
+          "backend": "hailo",
+          "device": "HAILO-8 AI ACC M.2 M KEY MODULE EXT TEMP",
+          "votes": 52,
+          "person_171_174": 0.5933752059936523,
+          "location_206_219": null
+        }
+      ],
+      "click_to_graph_ms": [
+        46645.31,
+        47159.22,
+        46837.12,
+        47104.3
+      ],
+      "warm_median_ms": 47104.3,
+      "compared_with": {
+        "CPU-32": {
+          "mentions": {
+            "matching": 38,
+            "additional": 4,
+            "missing": 16
+          },
+          "edges": {
+            "matching": 5,
+            "additional": 2,
+            "missing": 1
+          }
+        },
+        "CPU-64": {
+          "mentions": {
+            "matching": 36,
+            "additional": 6,
+            "missing": 13
+          },
+          "edges": {
+            "matching": 5,
+            "additional": 2,
+            "missing": 2
+          }
+        },
+        "10H": {
+          "mentions": {
+            "matching": 34,
+            "additional": 8,
+            "missing": 8
+          },
+          "edges": {
+            "matching": 5,
+            "additional": 2,
+            "missing": 1
+          }
+        },
+        "Pi 5 | wider feed-forward layers, centered multilingual": {
+          "mentions": {
+            "matching": 42,
+            "additional": 0,
+            "missing": 0
+          },
+          "edges": {
+            "matching": 7,
+            "additional": 0,
+            "missing": 0
+          }
+        }
+      }
+    }
+  ],
+  "confirmed_differences": {
+    "CPU-32": {
+      "mentions": {
+        "matching": 33,
+        "extra": [
+          [
+            "location",
+            [
+              [
+                1214,
+                1224,
+                "Michaelmas"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                2480,
+                2481,
+                "I"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                2494,
+                2495,
+                "I"
+              ]
+            ]
+          ]
+        ],
+        "missing": [
+          [
+            "person",
+            [
+              [
+                47,
+                57,
+                "single man"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                111,
+                115,
+                "wife"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                697,
+                705,
+                "his wife"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                1214,
+                1224,
+                "Michaelmas"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                1557,
+                1565,
+                "his wife"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                1821,
+                1824,
+                "you"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                1892,
+                1895,
+                "You"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                1921,
+                1924,
+                "you"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                1997,
+                2000,
+                "you"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                2158,
+                2159,
+                "I"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                2251,
+                2254,
+                "she"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                2799,
+                2802,
+                "you"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                2931,
+                2934,
+                "you"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                3565,
+                3568,
+                "You"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                3712,
+                3715,
+                "you"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                3822,
+                3823,
+                "I"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                3829,
+                3832,
+                "you"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                4041,
+                4048,
+                "my dear"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                4345,
+                4348,
+                "She"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                4431,
+                4434,
+                "she"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                4453,
+                4456,
+                "she"
+              ]
+            ]
+          ]
+        ]
+      },
+      "edges": {
+        "matching": 6,
+        "extra": [],
+        "missing": []
+      }
+    },
+    "CPU-64": {
+      "mentions": {
+        "matching": 32,
+        "extra": [
+          [
+            "location",
+            [
+              [
+                1214,
+                1224,
+                "Michaelmas"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                2480,
+                2481,
+                "I"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                2494,
+                2495,
+                "I"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                4355,
+                4360,
+                "woman"
+              ]
+            ]
+          ]
+        ],
+        "missing": [
+          [
+            "person",
+            [
+              [
+                47,
+                57,
+                "single man"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                111,
+                115,
+                "wife"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                701,
+                705,
+                "wife"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                1214,
+                1224,
+                "Michaelmas"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                1561,
+                1565,
+                "wife"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                1821,
+                1824,
+                "you"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                1892,
+                1895,
+                "You"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                1921,
+                1924,
+                "you"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                1997,
+                2000,
+                "you"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                2158,
+                2159,
+                "I"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                2799,
+                2802,
+                "you"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                2931,
+                2934,
+                "you"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                3712,
+                3715,
+                "you"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                3829,
+                3832,
+                "you"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                4041,
+                4048,
+                "my dear"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                4431,
+                4434,
+                "she"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                4453,
+                4456,
+                "she"
+              ]
+            ]
+          ]
+        ]
+      },
+      "edges": {
+        "matching": 6,
+        "extra": [],
+        "missing": [
+          [
+            [
+              "person",
+              [
+                [
+                  1536,
+                  1546,
+                  "Mr. Bennet"
+                ]
+              ]
+            ],
+            "spouse of",
+            [
+              "person",
+              [
+                [
+                  1561,
+                  1565,
+                  "wife"
+                ]
+              ]
+            ]
+          ]
+        ]
+      }
+    },
+    "10H": {
+      "mentions": {
+        "matching": 32,
+        "extra": [
+          [
+            "location",
+            [
+              [
+                1214,
+                1224,
+                "Michaelmas"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                2480,
+                2481,
+                "I"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                2494,
+                2495,
+                "I"
+              ]
+            ]
+          ],
+          [
+            "location",
+            [
+              [
+                3920,
+                3933,
+                "neighbourhood"
+              ]
+            ]
+          ]
+        ],
+        "missing": [
+          [
+            "person",
+            [
+              [
+                47,
+                57,
+                "single man"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                1821,
+                1824,
+                "you"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                1892,
+                1895,
+                "You"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                1921,
+                1924,
+                "you"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                1997,
+                2000,
+                "you"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                2158,
+                2159,
+                "I"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                3565,
+                3568,
+                "You"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                3712,
+                3715,
+                "you"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                3829,
+                3832,
+                "you"
+              ]
+            ]
+          ],
+          [
+            "person",
+            [
+              [
+                4431,
+                4434,
+                "she"
+              ]
+            ]
+          ]
+        ]
+      },
+      "edges": {
+        "matching": 6,
+        "extra": [],
+        "missing": []
+      }
+    }
+  },
+  "confirmed_relationships": [
+    {
+      "subject": [
+        171,
+        174,
+        "man"
+      ],
+      "predicate": "lives in",
+      "object": [
+        206,
+        219,
+        "neighbourhood"
+      ]
+    },
+    {
+      "subject": [
+        389,
+        399,
+        "Mr. Bennet"
+      ],
+      "predicate": "lives in",
+      "object": [
+        453,
+        469,
+        "Netherfield Park"
+      ]
+    },
+    {
+      "subject": [
+        2618,
+        2628,
+        "Lady Lucas"
+      ],
+      "predicate": "spouse of",
+      "object": [
+        2602,
+        2613,
+        "Sir William"
+      ]
+    },
+    {
+      "subject": [
+        3116,
+        3121,
+        "Lizzy"
+      ],
+      "predicate": "sibling of",
+      "object": [
+        3204,
+        3208,
+        "Jane"
+      ]
+    },
+    {
+      "subject": [
+        3116,
+        3121,
+        "Lizzy"
+      ],
+      "predicate": "sibling of",
+      "object": [
+        3239,
+        3244,
+        "Lydia"
+      ]
+    },
+    {
+      "subject": [
+        3204,
+        3208,
+        "Jane"
+      ],
+      "predicate": "spouse of",
+      "object": [
+        3116,
+        3121,
+        "Lizzy"
+      ]
+    }
+  ],
+  "files": {
+    "centered-chapter-i.graph": "ee63e5fb7f4d9d9f09a5b2ac0fe53d784174ee695ba2eebe14ee12661e6ba597",
+    "cm5-confirmed-chapter-i.graph": "e552356850a6762f05227c2b3937617b46f083020c7f8d7d0d2e9f20da3e84f2",
+    "confirmed-relations.png": "835a6895b101a75a2042e2ddff4aa9c4b91bc3ce2369b5116a0a2c1f07310275",
+    "confirmed-workbench.png": "c51672adadf1b24aa6231f08d4fa26a0297d650b373e4aa93e145c484e9c9456",
+    "grouped-mentions.png": "262e8fe5eeabaf3a937a5b211f9984b9bb2adba2728cc901c5f80b18f4f9ecea",
+    "matched-centered-chapter-i.graph": "c7435a77f6a6e55013f3a6027430a30f71ffb9bcc21afe66190b8186cf68709a",
+    "pi5-confirmed-chapter-i.graph": "09af67dff00390641a6dad31bea3495f834d51ba083351a0bda27238ee46ce7a",
+    "wider-centered-chapter-i.graph": "827e0eb7d162aee4f18d6e78d7216a9613f0186f3e1ec11248822b5a53aa3459"
+  }
+}

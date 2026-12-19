@@ -67,6 +67,9 @@ impl GlinerAnnotator {
     /// Creates an annotator over a loaded [`OpenSpanModel`] (`HEAD_OPEN_SPAN`),
     /// pre-encoding and normalizing the label embeddings in `schema`.
     pub fn from_open_span(model: Arc<OpenSpanModel>, schema: ExtractionSchema) -> Result<Self, String> {
+        if schema.verify_english_mentions {
+            return Err("English mention verification requires a GLiNER DeBERTa checkpoint".into());
+        }
         let label_states = model.embed_labels(schema.prompts())?;
         let labels: Vec<_> = schema.labels().iter().map(String::as_str).collect();
         let kinds = TagSet::new("turbo:gliner-types", &labels);
@@ -184,12 +187,20 @@ impl Annotator for GlinerAnnotator {
             Engine::Deberta(m) => (serde_json::to_vec(m.config()).expect("finite validated config"), m.identity()),
             Engine::OpenSpan { model, .. } => (model.config_bytes().to_vec(), model.identity()),
         };
+        let centered = self.schema.token_windows
+            && matches!(&self.engine, Engine::Deberta(m) if m.window_policy != crate::hailo_projection::WindowPolicy::Direct);
+        let confirm = self.schema.token_windows
+            && matches!(&self.engine, Engine::Deberta(m) if m.window_policy == crate::hailo_projection::WindowPolicy::ConfirmTies);
         let schema_hash = config_hash(
             &config,
             self.schema.labels(),
             self.schema.prompts(),
             self.schema.threshold(),
-            self.schema.mode() as u8 | (u8::from(self.schema.token_windows) << 1),
+            self.schema.mode() as u8
+                | (u8::from(self.schema.token_windows) << 1)
+                | (u8::from(centered) << 2)
+                | (u8::from(confirm) << 3)
+                | (u8::from(self.schema.verify_english_mentions) << 4),
             identity,
         );
         let Engine::Deberta(model) = &self.engine else { return schema_hash };
@@ -232,6 +243,9 @@ impl Annotator for GlinerAnnotator {
             }
         };
         run_batch(DebertaBatch { annotator: self, model, inputs, work: crate::heads::Work::default() })
+            .into_iter()
+            .map(Result::flatten)
+            .collect()
     }
 }
 
@@ -242,10 +256,17 @@ struct DebertaBatch<'a, 'd> {
     work: crate::heads::Work,
 }
 
+// A centered proposal needs context from adjacent windows. Keep the
+// ordinary single-pass path streaming and defer only document-wide work.
+enum DocumentOutput {
+    Direct(Entities, Decisions),
+    Deferred(Vec<Window>, Vec<Vec<Candidate>>),
+}
+
 impl BatchDriver for DebertaBatch<'_, '_> {
     type Window = Window;
-    type Acc = (Entities, Decisions);
-    type Output = (Entities, Decisions);
+    type Acc = DocumentOutput;
+    type Output = Result<(Entities, Decisions), Error>;
     type Error = Error;
 
     fn doc_count(&self) -> usize {
@@ -260,27 +281,50 @@ impl BatchDriver for DebertaBatch<'_, '_> {
         self.annotator.windows(self.model, self.inputs[doc])
     }
 
-    fn init(&mut self, doc: usize, _window_count: usize) -> Self::Acc {
-        let (view, _, _) = self.inputs[doc];
-        self.annotator.empty_outputs(view)
+    fn init(&mut self, doc: usize, count: usize) -> Self::Acc {
+        let schema = &self.annotator.schema;
+        if schema.verify_english_mentions || (self.centered() && count > 1) {
+            return DocumentOutput::Deferred(Vec::with_capacity(count), Vec::with_capacity(count));
+        }
+        let (entities, decisions) = self.annotator.empty_outputs(self.inputs[doc].0);
+        DocumentOutput::Direct(entities, decisions)
     }
 
     fn fold(&mut self, doc: usize, acc: &mut Self::Acc, window: Window, candidates: Vec<Candidate>) {
-        let (_, tokens, _) = self.inputs[doc];
-        self.annotator.append_window(tokens, window, candidates, acc);
+        match acc {
+            DocumentOutput::Direct(entities, decisions) => {
+                let decoded = crate::decode(candidates, &self.annotator.schema);
+                append(self.inputs[doc].1, window.tokens.start, decoded, entities, decisions);
+            }
+            DocumentOutput::Deferred(windows, scores) => {
+                windows.push(window);
+                scores.push(candidates);
+            }
+        }
     }
 
-    fn finish(&mut self, _doc: usize, acc: Self::Acc) -> Self::Output {
-        acc
+    fn finish(&mut self, doc: usize, acc: Self::Acc) -> Self::Output {
+        let (windows, scores) = match acc {
+            DocumentOutput::Direct(e, d) => return Ok((e, d)),
+            DocumentOutput::Deferred(windows, scores) => (windows, scores),
+        };
+        let (view, tokens, _) = self.inputs[doc];
+        let schema = &self.annotator.schema;
+        let mut mentions = decode_windows(self.model, schema, &windows, scores, &mut self.work)
+            .map_err(|detail| self.score_error(detail))?;
+        if schema.verify_english_mentions {
+            crate::english_verify::verify(self.model, schema, view, tokens, &mut self.work, &mut mentions)
+                .map_err(GlinerAnnotator::refused)?;
+        }
+        let (mut entities, mut decisions) = self.annotator.empty_outputs(view);
+        append(tokens, 0, mentions, &mut entities, &mut decisions);
+        Ok((entities, decisions))
     }
 
     fn score(&mut self, packed: &[&PackedInput]) -> Result<Vec<Vec<Candidate>>, String> {
-        self.model.score_batch_for(
-            packed,
-            &self.annotator.schema,
-            Some(self.annotator.schema.threshold()),
-            &mut self.work,
-        )
+        // Centered windows propose candidates below the final threshold.
+        let threshold = (!self.centered()).then(|| self.annotator.schema.threshold());
+        self.model.score_batch_for(packed, &self.annotator.schema, threshold, &mut self.work)
     }
 
     fn score_error(&mut self, detail: String) -> Error {
@@ -302,13 +346,16 @@ impl GlinerAnnotator {
         let sentences = if self.schema.token_windows { None } else { sentences };
         // An input over a limit goes on as the limit and two counts, which
         // a server may pass to its caller; any other refusal is a detail.
-        let refused = |r: Refusal| match r {
+        crate::window::pack_windows(model, &self.schema, view, tokens, sentences).map_err(Self::refused)
+    }
+
+    fn refused(r: Refusal) -> Error {
+        match r {
             Refusal::Tokens { got } => Error::over_limit(Self::ID, "max_tokens", MAX_TOKENS, got),
             Refusal::Sequence { max, got } => Error::over_limit(Self::ID, "encoder max_sequence", max, got),
             Refusal::Prompt { max, got } => Error::over_limit(Self::ID, "label prompt max_sequence", max, got),
             Refusal::Other(detail) => Error::Annotator { annotator: Self::ID, detail },
-        };
-        crate::window::pack_windows(model, &self.schema, view, tokens, sentences).map_err(refused)
+        }
     }
 
     fn empty_outputs(&self, view: &View) -> (Entities, Decisions) {
@@ -323,26 +370,77 @@ impl GlinerAnnotator {
             Decisions { logits: Vec::new(), threshold: self.schema.threshold() },
         )
     }
+}
 
-    /// Appends one window's decoded entities and raw logits onto `outputs`.
-    fn append_window(
-        &self,
-        tokens: &Tokens,
-        window: Window,
-        candidates: Vec<Candidate>,
-        (entities, decisions): &mut (Entities, Decisions),
-    ) {
-        let (starts, ends) = tokens.spans.columns();
-        for c in crate::decode(candidates, &self.schema) {
-            let start = window.tokens.start + c.start;
-            let end = window.tokens.start + c.end;
-            entities.spans.push(Span::new(starts[start], ends[end - 1]));
-            entities.tokens.push(IxRange::new(start as u32, end as u32));
-            entities.kind.push(Tag(c.label as u16));
-            entities.score.push(c.score as f64);
-            decisions.logits.push(c.logit);
-        }
+impl DebertaBatch<'_, '_> {
+    fn centered(&self) -> bool {
+        self.annotator.schema.token_windows && self.model.window_policy != crate::hailo_projection::WindowPolicy::Direct
     }
+}
+
+fn append(
+    tokens: &Tokens,
+    offset: usize,
+    candidates: Vec<Candidate>,
+    entities: &mut Entities,
+    decisions: &mut Decisions,
+) {
+    let (starts, ends) = tokens.spans.columns();
+    for c in candidates {
+        let start = offset + c.start;
+        let end = offset + c.end;
+        entities.spans.push(Span::new(starts[start], ends[end - 1]));
+        entities.tokens.push(IxRange::new(start as u32, end as u32));
+        entities.kind.push(Tag(c.label as u16));
+        entities.score.push(c.score as f64);
+        decisions.logits.push(c.logit);
+    }
+}
+
+/// Decode one document after the initial batched encoder pass. Empty rows
+/// keep the positions and surrounding context of skipped verification windows.
+fn decode_windows(
+    model: &Model,
+    schema: &ExtractionSchema,
+    windows: &[Window],
+    scored: Vec<Vec<Candidate>>,
+    work: &mut crate::heads::Work,
+) -> Result<Vec<Candidate>, String> {
+    assert_eq!(windows.len(), scored.len(), "one candidate list per window");
+    if model.window_policy != crate::hailo_projection::WindowPolicy::Direct && schema.token_windows && windows.len() > 1
+    {
+        return crate::centered::score(model, schema, windows, work, scored);
+    }
+    let mut out = Vec::new();
+    for (w, raw) in windows.iter().zip(scored) {
+        out.extend(crate::decode(raw, schema).into_iter().map(|mut c| {
+            c.start += w.tokens.start;
+            c.end += w.tokens.start;
+            c
+        }));
+    }
+    Ok(out)
+}
+
+pub(super) fn predict(
+    model: &Model,
+    schema: &ExtractionSchema,
+    windows: &[Window],
+    work: &mut crate::heads::Work,
+    selected: Option<&[bool]>,
+) -> Result<Vec<Candidate>, String> {
+    let scored = windows
+        .iter()
+        .enumerate()
+        .map(|(i, w)| {
+            if selected.is_some_and(|s| !s[i]) {
+                Ok(Vec::new())
+            } else {
+                model.score_packed_with_work(&w.packed, schema, work)
+            }
+        })
+        .collect::<Result<_, _>>()?;
+    decode_windows(model, schema, windows, scored, work)
 }
 
 /// FNV-1a over the model config's JSON, the schema's labels, threshold
