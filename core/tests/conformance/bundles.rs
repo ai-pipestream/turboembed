@@ -89,7 +89,8 @@ impl QaBundle {
         let backend = device_backend();
         let raw = raw_artifact(&m).unwrap();
         let mut artifacts = Vec::new();
-        let mut keep = vec!["tokenizer.json".to_string()];
+        let tokenizer = m["tokenizer"]["file"].as_str().unwrap_or_else(|| panic!("{}: tokenizer.file", from.display()));
+        let mut keep = vec![tokenizer.to_string()];
         for (i, a) in m["artifacts"].as_array().unwrap().iter().enumerate() {
             let takes = a["backends"].as_array().is_some_and(|b| b.iter().any(|n| n == backend.as_str()));
             if i == raw || takes {
