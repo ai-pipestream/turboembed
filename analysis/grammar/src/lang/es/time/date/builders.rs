@@ -173,6 +173,9 @@ fn numbers_the_unit(v: &[Value], c: &Ctx<'_>, a: usize) -> bool {
         return false;
     }
     let word = c.word(a);
+    if c.word(c.start) == "quincena" {
+        return false;
+    }
     match v.first().and_then(en::unit_grain) {
         Some(TimeGrain::Week) => word.len() <= 2 && word.parse::<u8>().is_ok_and(|n| (1..=53).contains(&n)),
         Some(TimeGrain::Year) => word.len() == 4 && word.parse::<i64>().is_ok_and(|n| (1000..3000).contains(&n)),

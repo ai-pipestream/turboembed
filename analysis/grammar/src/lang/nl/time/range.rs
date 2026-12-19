@@ -211,7 +211,8 @@ fn b_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// (`de week 31`, `het jaar 2008`).
 fn article_point(c: &Ctx<'_>, at: usize) -> (bool, bool) {
     let relative = super::DUTCH_TIMES.lexicon().lookup(c.word(at)).iter().any(|e| e.dim == RELW);
-    let numbered = matches!(c.word(at), "week" | "jaar") && at + 1 < c.end && c.lexeme(at + 1).kind == Kind::Numeral;
+    let numbered =
+        matches!(c.word(at), "week" | "jaar" | "jr") && at + 1 < c.end && c.lexeme(at + 1).kind == Kind::Numeral;
     (relative, numbered)
 }
 

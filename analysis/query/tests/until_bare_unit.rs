@@ -202,6 +202,8 @@ fn spanish_hasta_before_a_named_unit_keeps_the_cue_on_the_longer_point() {
         ("hasta el mes de octubre", "hasta el mes de octubre", Lt, None, NOV_01, Until),
         ("el mes de octubre", "octubre", Range, OCT_01, NOV_01, Whole),
         ("hasta la semana 31", "hasta la semana 31", Lt, None, AUG_03, Until),
+        ("hasta la quincena 15", "hasta la quincena", Lt, None, MON_27, Until),
+        ("la quincena 15", "quincena", Range, MON_13, MON_27, Whole),
         ("hasta el año 2008", "hasta el año 2008", Lt, None, Y_2009, Until),
         ("hasta el día de hoy", "hasta el día de hoy", Lt, None, WED_15, Until),
         ("hasta la semana", "hasta la semana", Lt, None, MON_20, Until),
@@ -225,8 +227,13 @@ fn dutch_tot_before_a_number_that_names_no_unit_keeps_the_bound() {
         ("tot de maand 10", "tot de maand", Lt, None, AUG_01, Until),
         ("tot de maand 1", "tot de maand", Lt, None, AUG_01, Until),
         ("tot de week 60", "tot de week", Lt, None, MON_20, Until),
+        ("tot de week 031", "tot de week", Lt, None, MON_20, Until),
         ("tot het jaar 200", "tot het jaar", Lt, None, Y_2027, Until),
+        ("tot het jaar 3000", "tot het jaar", Lt, None, Y_2027, Until),
+        ("tot het jaar 0999", "tot het jaar", Lt, None, Y_2027, Until),
         ("het jaar 200", "het jaar", Range, Y_2026, Y_2027, Whole),
+        ("het jr 200", "het jr", Range, Y_2026, Y_2027, Whole),
+        ("tot het jr 2020", "tot het jr 2020", Lt, None, Some("2021-01-01T00:00"), Until),
     ];
     let misses = misses("nl", rows);
     assert!(misses.is_empty(), "{}", misses.join("\n"));
@@ -242,6 +249,9 @@ fn spanish_hasta_before_a_number_that_names_no_unit_keeps_the_bound() {
         ("hasta la semana 60", "hasta la semana", Lt, None, MON_20, Until),
         ("hasta el mes 10", "hasta el mes", Lt, None, AUG_01, Until),
         ("hasta el año 200", "hasta el año", Lt, None, Y_2027, Until),
+        ("hasta el año 3000", "hasta el año", Lt, None, Y_2027, Until),
+        ("hasta el año 0999", "hasta el año", Lt, None, Y_2027, Until),
+        ("hasta la semana 031", "hasta la semana", Lt, None, MON_20, Until),
         ("la semana 60", "semana", Range, MON_13, MON_20, Whole),
         ("el mes 10", "mes", Range, Some("2026-07-01T00:00"), AUG_01, Whole),
         ("el año 200", "año", Range, Y_2026, Y_2027, Whole),
@@ -371,4 +381,11 @@ fn bare_units_with_cues_keep_their_reading_across_a_phrase_boundary() {
         let plan = analyzer("en").analyze(query).unwrap();
         assert!(plan.filters.iter().any(|filter| filter.surface == surface), "{query:?}: {:?}", plan.filters);
     }
+}
+
+#[test]
+fn dutch_decade_before_a_count_unit_keeps_the_decade_and_count() {
+    let plan = analyzer("nl").analyze("het decennium 90 jaar").unwrap();
+    let surfaces: Vec<_> = plan.filters.iter().map(|filter| filter.surface.as_str()).collect();
+    assert_eq!(surfaces, ["het decennium", "90 jaar"], "{:?}", plan.filters);
 }

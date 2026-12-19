@@ -96,7 +96,13 @@ pub(in crate::lang) fn bare_unit_goes_on(date: DateSpec, c: &Ctx<'_>) -> bool {
         return false;
     }
     let Some(next) = c.after().filter(|&next| c.joins_previous(next)) else { return false };
-    let numbered = super::through::numbers_the_unit(c, date, next, super::NUMBERED);
+    let exact = match date.grain() {
+        Some(TimeGrain::Year) => c.word(next).parse::<i64>().is_ok_and(|year| (1000..3000).contains(&year)),
+        Some(TimeGrain::Week) => c.word(next).len() <= 2,
+        _ => true,
+    };
+    let numbered =
+        c.word(c.end - 1) != "quincena" && exact && super::through::numbers_the_unit(c, date, next, super::NUMBERED);
     // The Spanish lexer folds accents, so `después` reads as `despues`.
     let spanish_after = || numbered || matches!(c.word(next), "de" | "del" | "despues");
     if c.word(c.end - 2) == "de" && c.end >= 4 && c.word(c.end - 3) == "fin" && c.word(c.end - 4) == "el" {

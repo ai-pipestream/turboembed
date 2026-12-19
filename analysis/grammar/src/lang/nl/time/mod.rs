@@ -275,9 +275,15 @@ fn numeral_goes_on(ctx: &Ctx<'_>, a: usize) -> bool {
     let word = ctx.word(a);
     match ctx.word(ctx.end - 1) {
         "week" => word.len() <= 2 && word.parse::<u8>().is_ok_and(|n| (1..=53).contains(&n)),
-        "jaar" => word.len() == 4 && word.parse::<i64>().is_ok_and(|n| (1000..3000).contains(&n)),
+        "jaar" | "jr" => word.len() == 4 && word.parse::<i64>().is_ok_and(|n| (1000..3000).contains(&n)),
         "decennium" => {
-            (word.len() == 2 || word.len() == 4 && !word.starts_with('0'))
+            let counts = word.len() == 2
+                && word != "00"
+                && a + 1 < ctx.lexed.len()
+                && ctx.joins_previous(a + 1)
+                && DUTCH_TIMES.lexicon().lookup(ctx.word(a + 1)).iter().any(|e| e.dim == UNIT);
+            !counts
+                && (word.len() == 2 || word.len() == 4 && !word.starts_with('0'))
                 && word.parse::<i64>().is_ok_and(|n| n % 10 == 0)
         }
         _ => true,
