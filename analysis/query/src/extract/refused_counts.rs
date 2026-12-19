@@ -424,7 +424,7 @@ fn calendar_range(src: &str, phrase: Span, f: &QueryFilter) -> bool {
 
 /// Drops every filter that touches a counted move by a length the grammar
 /// refuses, so the phrase stays free text.
-pub(super) fn drop_refused_counted_moves(doc: &Document, filters: &mut Vec<QueryFilter>) {
+pub(super) fn drop_refused_counted_moves(doc: &Document, filters: &mut Vec<QueryFilter>, shifts: &[Span]) {
     let src = doc.source();
     if filters.is_empty() || !has_count_fraction(src) {
         return;
@@ -448,8 +448,10 @@ pub(super) fn drop_refused_counted_moves(doc: &Document, filters: &mut Vec<Query
             clock && (from..unit).all(|i| !with_lowercase(&src[toks[i].range()], counted_part) || is_clock(i));
         let mut end = anchor.end;
         let anchored = with_lowercase(&src[anchor.range()], |w| matches!(w, "now" | "ahora" | "nu"))
-            // In `between 7/14 and 3.5 months from today` the refused
-            // upper move has already taken the filter for `today`.
+            // A refused upper move can take its own day filter with it
+            // (`3.5 months after July 15`). Use its original span before
+            // checking for a day word that had no filter at all.
+            || shifts.iter().any(|s| s.start <= toks[from].start && anchor.end <= s.end)
             || unread_day(src, &toks, filters, last).is_some()
             || filters.iter().any(|f| {
                 let FilterKind::Temporal(t) = &f.kind else { return false };

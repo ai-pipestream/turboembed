@@ -1123,13 +1123,22 @@ where they choose a reading:
   or relation identifies the language. In `hace de 1.001 a 2.000 min`,
   the counts are 1001 and 2000. The hyphen in `twenty-one` belongs to
   the number.
-  A slash can also join two fields of a date. A complete date range
-  keeps its reading when only one field can be the month, as in
-  `7/14 to 3 months from today` and `15/06 a 3 meses después de hoy`.
-  `7/14-3 months from today` and `between 7/14 and 3 months from today`
-  keep the same range. With two possible months, the counted move
-  takes the fraction (`1/2 to 3 months from today`). A full date with
-  its year, such as `1/2/2026`, stays a date.
+  A slash count takes precedence when both counts give an exact
+  window. In `between 7/14 and 3 days from today`, `7/14` means
+  `1/2`. The window starts at noon on July 14. With weeks it starts
+  at noon on July 17, and with decades it starts five years from
+  today. To start at midnight on July 14, write `July 14 to 3 days
+  from today` or `7/14/2026 to 3 days from today`.
+  Half a month has no exact length. Here the grammar can still
+  read a complete calendar range when only one slash field can be
+  the month. `7/14 to 3 months from today`, `7/14-3 months from today`
+  and `between 7/14 and 3 months from today` all run from July 14
+  through October 14. The same rule applies to `15/06 a 3 meses
+  después de hoy`. With two possible months, `1/2 to 3 months from
+  today` stays free text. An inexact upper count also leaves the
+  entire phrase in free text (`between 7/14 and 3.5 months after
+  July 15`). A full date with its year, such as `1/2/2026`, stays
+  a date.
   A clock alone can anchor a move in clock units. In `1.5 to 3 months
   and 30 minutes before 5pm`, the separate length and clock bound
   stand because the length includes months.

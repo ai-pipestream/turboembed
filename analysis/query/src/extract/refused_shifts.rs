@@ -420,13 +420,18 @@ fn is_unit_of_fraction(src: &str, toks: &[Span], filter: &QueryFilter) -> bool {
 /// or the comparison read alone. A length that moves a day no filter
 /// reads (`1,5 week na vandaag`) is refused the same way when the length
 /// is one the grammar refuses to move a day by. A unit of a fractional length
-/// read alone as a date is dropped too.
-pub(super) fn drop_refused_shifts(doc: &Document, filters: &mut Vec<QueryFilter>, quantities: &mut Vec<QueryFilter>) {
+/// read alone as a date is dropped too. Keep the spans for counted
+/// moves whose upper end includes a day removed here.
+pub(super) fn drop_refused_shifts(
+    doc: &Document,
+    filters: &mut Vec<QueryFilter>,
+    quantities: &mut Vec<QueryFilter>,
+) -> Vec<Span> {
     let src = doc.source();
     let lone_unit = |f: &QueryFilter| with_lowercase(&f.surface, is_day_unit);
     let may_move = |f: &QueryFilter| may_follow_relation(src, f) || is_bare_day_part(f) || may_precede_relation(src, f);
     if !filters.iter().chain(quantities.iter()).any(may_move) && !filters.iter().any(lone_unit) {
-        return;
+        return Vec::new();
     }
     let toks = source_word_spans(doc);
     filters.retain(|f| !is_unit_of_fraction(src, &toks, f));
@@ -463,4 +468,5 @@ pub(super) fn drop_refused_shifts(doc: &Document, filters: &mut Vec<QueryFilter>
     }));
     filters.retain(|f| !refused.iter().any(|phrase| phrase.contains(f.span)));
     quantities.retain(|f| !compared.iter().chain(&refused[unread..]).any(|phrase| phrase.contains(f.span)));
+    refused
 }

@@ -120,6 +120,10 @@ fn an_inexact_count_stays_free_text_after_scaling_or_reading_a_hyphen() {
             "1/2-3 months from today",
             "7/14-3.5 months from today",
             "between 7/14 and 3.5 months from today",
+            "between 7/14 and 3.5 months from 2026-07-14",
+            "between 7/14 and 3.5 months from 7/14/2026",
+            "between 7/14 and 3.5 months after July 15",
+            "between 7/14 and 3.5 months after July 15, 2026",
             "between 7/14 and 3.5 years after tomorrow",
             "7/14 to 3.5 months from today",
             "entre 15/06 y 3,5 meses después de hoy",
@@ -271,4 +275,69 @@ fn a_slash_range_after_a_multibyte_prefix_keeps_its_original_surface() {
         .collect();
     assert_eq!(surfaces, ["between 7/14 and 3 months from today", "30 dollars"]);
     assert_eq!(plan.free_text, "café");
+}
+
+#[test]
+fn an_exact_slash_count_keeps_its_window_even_when_it_can_name_a_day() {
+    for language in LANGUAGES {
+        let a = analyzer(language);
+        let p = QueryAnalysisProfile::builder()
+            .with_default_language(language)
+            .with_reference_date(Date::new(2026, 7, 14).unwrap())
+            .build()
+            .unwrap();
+        let check = |query: String, start: &str, end: &str| {
+            let bounds = (Some(local(start)), Some(local(end)));
+            let (got, free) = rows(&a, &query);
+            assert_eq!(got, [(query.clone(), QueryComparisonOp::Range, bounds.0, bounds.1)], "{language} {query}");
+            assert!(free.is_empty(), "{language} {query}: {free}");
+            let plan = p.analyze(&query).unwrap();
+            assert_eq!(plan.filters.len(), 1, "{language} {query}");
+            let f = &plan.filters[0];
+            let turbo_query::FilterKind::Temporal(t) = &f.kind else { panic!("{language} {query}") };
+            assert_eq!((t.start_epoch_seconds, t.end_epoch_seconds), bounds, "{language} {query}");
+            assert_eq!(f.surface, query);
+            assert_eq!(&query[f.span.range()], query);
+            assert!(plan.free_text.is_empty(), "{language} {query}");
+        };
+        for (unit, start, end) in [
+            ("days", "2026-07-14T12:00", "2026-07-18T00:00"),
+            ("weeks", "2026-07-17T12:00", "2026-08-05T00:00"),
+            ("decades", "2031-07-14T00:00", "2056-07-15T00:00"),
+        ] {
+            for count in ["7/14", "1/2"] {
+                check(format!("between {count} and 3 {unit} from today"), start, end);
+                check(format!("{count} to 3 {unit} from today"), start, end);
+            }
+            for day in ["July 14", "7/14/2026"] {
+                check(format!("{day} to 3 {unit} from today"), "2026-07-14T00:00", end);
+            }
+        }
+    }
+}
+
+#[test]
+fn an_independent_range_or_clock_after_the_upper_count_keeps_its_filters() {
+    for language in LANGUAGES {
+        let a = analyzer(language);
+        let p = QueryAnalysisProfile::builder()
+            .with_default_language(language)
+            .with_reference_date(Date::new(2026, 7, 14).unwrap())
+            .build()
+            .unwrap();
+        let range = "from 2026-07-14 until 2026-09-14";
+        for (ending, expected) in [
+            (range, vec![range]),
+            ("after 5pm", vec!["7/14", "3.5 months", "after 5pm"]),
+            ("from Boston", vec!["7/14", "3.5 months", "Boston"]),
+        ] {
+            let query = format!("between 7/14 and 3.5 months {ending}");
+            let one = a.analyze(&query).unwrap();
+            let plan = p.analyze(&query).unwrap();
+            let surfaces = one.filters.iter().map(|f| f.surface.as_str()).collect::<Vec<_>>();
+            assert_eq!(surfaces, expected, "{language} {query}");
+            let surfaces = plan.filters.iter().map(|f| f.surface.as_str()).collect::<Vec<_>>();
+            assert_eq!(surfaces, expected, "{language} {query}");
+        }
+    }
 }
