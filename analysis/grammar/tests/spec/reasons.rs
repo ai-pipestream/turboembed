@@ -206,7 +206,7 @@ pub fn reason(language: &str, file: &str, index: usize) -> Option<&'static str> 
             "'nulde' is refused: an ordinal counted from the start is 1 or more, as English 'zeroth' and Spanish '0º'",
         ),
 
-        // Dutch DateTime (573 / 605)
+        // Dutch DateTime (570 / 605)
         ("Dutch", "DateTimeModel.json", 66) => {
             Some("'rond 11 uur' carries Mod=approx in the grammar whereas upstream omits Mod")
         }

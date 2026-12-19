@@ -304,3 +304,29 @@ fn unit_continuations_require_one_real_phrase() {
         assert!(plan.filters.iter().all(|filter| !filter.surface.contains("31")), "{query:?}: {:?}", plan.filters);
     }
 }
+
+#[test]
+fn spanish_cues_and_weekends_do_not_cross_phrase_boundaries() {
+    for query in ["hasta\n\nel mes después de navidad", "hasta https://example.com el mes después de navidad"] {
+        let plan = analyzer("es").analyze(query).unwrap();
+        assert!(
+            plan.filters.iter().any(|filter| filter.surface == "después de navidad"),
+            "{query:?}: {:?}",
+            plan.filters
+        );
+    }
+    let plan = analyzer("es").analyze("el fin de semana https://example.com del 20 de julio").unwrap();
+    assert!(plan.filters.iter().any(|filter| filter.surface == "el fin de semana"), "{:?}", plan.filters);
+}
+
+#[test]
+fn english_units_do_not_cross_phrase_boundaries() {
+    for query in ["until the weekend\n\nafter", "until the weekend https://example.com after"] {
+        let plan = analyzer("en").analyze(query).unwrap();
+        assert!(
+            plan.filters.iter().any(|filter| filter.surface == "until the weekend"),
+            "{query:?}: {:?}",
+            plan.filters
+        );
+    }
+}

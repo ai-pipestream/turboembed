@@ -396,14 +396,14 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         // A following date or name qualifies the period in this paragraph.
         // `the year before 2015` keeps the current year and its bound apart.
         "period_the_unit" => {
-            (!matches!(after, Some("of" | "after"))
-                && (after != Some("before") || ctx.word(ctx.end - 1) == "year"))
-                || !ctx.joins_previous(ctx.end)
+            ctx.after().is_none_or(|a| ctx.joins_previous(a))
+                && !matches!(after, Some("of" | "after"))
+                && (after != Some("before") || ctx.word(ctx.end - 1) == "year")
         }
         // `the day of the meeting` and `the weekend after` are not this
         // day or weekend.
         "date_the_day" | "period_weekend" => {
-            !matches!(after, Some("of" | "after" | "before")) || !ctx.joins_previous(ctx.end)
+            ctx.after().is_none_or(|a| ctx.joins_previous(a)) && !matches!(after, Some("of" | "after" | "before"))
         }
         // A bound headed by `before` or `after` right after `the <unit>`
         // names that unit under a cue that points the other way (`until
