@@ -400,26 +400,28 @@ pub(crate) fn find_counted_ranges(text: &str, tokens: &Tokens, window: Span, fin
     out
 }
 
-/// A slash can mark a day as well as a fraction. Keep a range the
-/// grammar resolved across both dates if exactly one field can be the
-/// month (`7/14`, `15/06`). In a counted pair, `1/2` stays a fraction.
-fn calendar_range(src: &str, phrase: Span, f: &QueryFilter) -> bool {
-    let FilterKind::Temporal(t) = &f.kind else { return false };
-    if !f.span.contains(phrase)
-        || t.kind != TimeKind::DateRange
-        || t.start_epoch_seconds.is_none()
-        || t.end_epoch_seconds.is_none()
-    {
-        return false;
+/// A slash can join the fields of a date when only one of them
+/// can be the month. The grammar can resolve a complete date range,
+/// or read the day separately (`1/16` and `3 hours from today`).
+/// Only an actual date filter at the lower end rules out the counted
+/// move. With two possible months, `1/2` stays a fraction.
+fn calendar_reading(src: &str, phrase: Span, filters: &[QueryFilter]) -> Option<Span> {
+    let text = &src[phrase.range()];
+    let first = text.split_whitespace().find(|w| !with_lowercase(w, |s| is_opener(s) || is_between(s)))?;
+    let date = first.split(['-', '\u{2013}', '~']).next()?;
+    let (a, b) = date.split_once('/')?;
+    if !matches!((a.parse::<u8>(), b.parse::<u8>()), (Ok(1..=12), Ok(13..=31)) | (Ok(13..=31), Ok(1..=12))) {
+        return None;
     }
-    let Some(first) =
-        src[phrase.range()].split_whitespace().find(|w| !with_lowercase(w, |s| is_opener(s) || is_between(s)))
-    else {
-        return false;
-    };
-    let date = first.split(['-', '\u{2013}', '~']).next().unwrap_or_default();
-    let Some((a, b)) = date.split_once('/') else { return false };
-    matches!((a.parse::<u8>(), b.parse::<u8>()), (Ok(1..=12), Ok(13..=31)) | (Ok(13..=31), Ok(1..=12)))
+    let start = phrase.start + text.find(date)? as u32;
+    let lower = Span::new(start, start + date.len() as u32);
+    filters.iter().find_map(|f| {
+        let FilterKind::Temporal(t) = &f.kind else { return None };
+        t.start_epoch_seconds?;
+        let range = f.span.contains(phrase) && t.kind == TimeKind::DateRange && t.end_epoch_seconds.is_some();
+        let day = f.span.contains(lower) && f.span.end == lower.end && is_plain_day(t);
+        (range || day).then_some(f.span)
+    })
 }
 
 /// Drops every filter that touches a counted move by a length the grammar
@@ -478,8 +480,15 @@ pub(super) fn drop_refused_counted_moves(doc: &Document, filters: &mut Vec<Query
     let refused: Vec<Span> = (0..toks.len())
         .filter_map(|from| {
             let (start, unit, last) = refused_move(src, &toks, from)?;
-            refused_end(from, unit, last).map(|end| Span::new(start, end))
+            let phrase = Span::new(start, refused_end(from, unit, last)?);
+            if let Some(date) = calendar_reading(src, phrase, filters) {
+                // When the relation opens another range, keep the date
+                // and both bounds. Only the length between them is refused.
+                return (last > unit + 1 && phrase.end == toks[unit].end && date.end < phrase.end)
+                    .then(|| Span::new(date.end, phrase.end));
+            }
+            Some(phrase)
         })
         .collect();
-    filters.retain(|f| !refused.iter().any(|p| p.overlaps(f.span) && !calendar_range(src, *p, f)));
+    filters.retain(|f| !refused.iter().any(|p| p.overlaps(f.span)));
 }

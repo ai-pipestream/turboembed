@@ -126,7 +126,8 @@ pub(in crate::lang) fn opens_inside_a_length(c: &Ctx<'_>) -> bool {
 /// In `between 7/14 and 3 months from today`, the month and day
 /// open the range. The number before `and` belongs to the date, so
 /// the full duration can move the other end. Keep `1/2` as a fraction
-/// when both fields could be months.
+/// when both fields could be months. A `before` move can put the end
+/// before the date, so it keeps its independent readings.
 fn follows_slash_date(v: &[Value], c: &Ctx<'_>) -> bool {
     let Some(start) = c.start.checked_sub(5) else { return false };
     if c.word(start) != "between" || !c.is_punct(start + 2, '/') || c.word(start + 4) != "and" {
@@ -150,8 +151,10 @@ fn follows_slash_date(v: &[Value], c: &Ctx<'_>) -> bool {
 /// month and 1.5 years after today`): no move reads it, so its refused
 /// move keeps the whole phrase in free text as it does alone, where
 /// declining it would read the parts and the day apart.
-pub(in crate::lang) fn moves_only_a_tail(v: &[Value], c: &Ctx<'_>) -> bool {
-    opens_inside_a_length(c) && !follows_slash_date(v, c) && !(continues_a_length(c) && has_no_exact_length(v, c))
+pub(in crate::lang) fn moves_only_a_tail(v: &[Value], c: &Ctx<'_>, forward: bool) -> bool {
+    opens_inside_a_length(c)
+        && !(forward && follows_slash_date(v, c))
+        && !(continues_a_length(c) && has_no_exact_length(v, c))
 }
 
 /// Whether the length `v[0]` has a fraction with no fixed length: of a

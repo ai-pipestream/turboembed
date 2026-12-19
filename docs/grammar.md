@@ -1135,10 +1135,13 @@ where they choose a reading:
   and `between 7/14 and 3 months from today` all run from July 14
   through October 14. The same rule applies to `15/06 a 3 meses
   después de hoy`. With two possible months, `1/2 to 3 months from
-  today` stays free text. An inexact upper count also leaves the
-  entire phrase in free text (`between 7/14 and 3.5 months after
-  July 15`). A full date with its year, such as `1/2/2026`, stays
-  a date.
+  today` stays free text.
+  The grammar can also read an unambiguous slash date on its own.
+  In `between 7/14 and 3.5 months after July 15`, July 14 keeps its
+  day filter and the inexact move stays free text. In `1/16 to 3 hours
+  from today`, January 16 and the three-hour shift keep their separate
+  readings. A date must have its own filter to stand alone. A full
+  date with its year, such as `1/2/2026`, stays a date.
   A clock alone can anchor a move in clock units. In `1.5 to 3 months
   and 30 minutes before 5pm`, the separate length and clock bound
   stand because the length includes months.

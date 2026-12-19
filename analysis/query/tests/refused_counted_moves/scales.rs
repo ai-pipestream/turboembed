@@ -118,15 +118,11 @@ fn an_inexact_count_stays_free_text_after_scaling_or_reading_a_hyphen() {
             "1.5 to thirty-two months from today",
             "between 1/2 and 3 months from today",
             "1/2-3 months from today",
+            "1/2 to 3.5 months from today",
+            "between 1/2 and 3.5 months after July 15",
+            "1/3 to 3 hours from today",
+            "1/2 tot 3 maanden vanaf vandaag",
             "7/14-3.5 months from today",
-            "between 7/14 and 3.5 months from today",
-            "between 7/14 and 3.5 months from 2026-07-14",
-            "between 7/14 and 3.5 months from 7/14/2026",
-            "between 7/14 and 3.5 months after July 15",
-            "between 7/14 and 3.5 months after July 15, 2026",
-            "between 7/14 and 3.5 years after tomorrow",
-            "7/14 to 3.5 months from today",
-            "entre 15/06 y 3,5 meses después de hoy",
             "1.5 to 3 months and 30 minutes from today",
             "1.5 to 3 months and 30 minutes ago",
             "0.001 to 3 hours and 30 minutes before 5pm",
@@ -327,7 +323,7 @@ fn an_independent_range_or_clock_after_the_upper_count_keeps_its_filters() {
             .unwrap();
         let range = "from 2026-07-14 until 2026-09-14";
         for (ending, expected) in [
-            (range, vec![range]),
+            (range, vec!["7/14", range]),
             ("after 5pm", vec!["7/14", "3.5 months", "after 5pm"]),
             ("from Boston", vec!["7/14", "3.5 months", "Boston"]),
         ] {
@@ -340,4 +336,82 @@ fn an_independent_range_or_clock_after_the_upper_count_keeps_its_filters() {
             assert_eq!(surfaces, expected, "{language} {query}");
         }
     }
+}
+
+#[test]
+fn a_separate_slash_date_keeps_its_day_and_any_independent_filters() {
+    type Bound<'a> = (&'a str, Option<&'a str>, Option<&'a str>);
+    let july = ("7/14", Some("2026-07-14T00:00"), Some("2026-07-15T00:00"));
+    let june = ("15/06", Some("2027-06-15T00:00"), Some("2027-06-16T00:00"));
+    let january = ("1/16", Some("2027-01-16T00:00"), Some("2027-01-17T00:00"));
+    let mut failures = Vec::new();
+    for language in LANGUAGES {
+        let a = analyzer(language);
+        let p = QueryAnalysisProfile::builder()
+            .with_default_language(language)
+            .with_reference_date(Date::new(2026, 7, 14).unwrap())
+            .build()
+            .unwrap();
+        let mut check = |query: &str, expected: &[Bound<'_>]| {
+            let one = a.analyze(query).unwrap();
+            let plan = p.analyze(query).unwrap();
+            let matches = |surface: &str, span: &str, start, end, &(s, lo, hi): &Bound<'_>| {
+                surface == s && span == s && start == lo.map(local) && end == hi.map(local)
+            };
+            if one.filters.len() != expected.len()
+                || plan.filters.len() != expected.len()
+                || !one.filters.iter().zip(expected).all(|(f, e)| {
+                    let turbo_query::StructuredFilterPayload::Temporal(t) = &f.payload else { return false };
+                    matches(&f.surface, &query[f.span.range()], t.start_epoch_seconds, t.end_epoch_seconds, e)
+                })
+                || !plan.filters.iter().zip(expected).all(|(f, e)| {
+                    let turbo_query::FilterKind::Temporal(t) = &f.kind else { return false };
+                    matches(&f.surface, &query[f.span.range()], t.start_epoch_seconds, t.end_epoch_seconds, e)
+                })
+            {
+                failures.push(format!(
+                    "{language} {query}: got {:?}, profile {} filters",
+                    rows(&a, query).0,
+                    plan.filters.len()
+                ));
+            }
+        };
+        for query in [
+            "between 7/14 and 3.5 months from today",
+            "between 7/14 and 1.5 months from today",
+            "between 7/14 and 3.5 months from 2026-07-14",
+            "between 7/14 and 3.5 months from 7/14/2026",
+            "between 7/14 and 3.5 months after July 15",
+            "between 7/14 and 3.5 months after July 15, 2026",
+            "between 7/14 and 3.5 years after tomorrow",
+            "7/14 to 3.5 months from today",
+            "7/14~3.5 months from today",
+        ] {
+            check(query, &[july]);
+        }
+        check("entre 15/06 y 3,5 meses después de hoy", &[june]);
+        check("desde 15/06 hasta 3,5 meses después de hoy", &[("desde 15/06", Some("2027-06-15T00:00"), None)]);
+        check(
+            "between 7/14 and 3 months ago",
+            &[july, ("3 months ago", Some("2026-04-01T00:00"), Some("2026-05-01T00:00"))],
+        );
+        check(
+            "between 7/14 and 3 months before today",
+            &[july, ("3 months", None, None), ("before today", None, Some("2026-07-14T00:00"))],
+        );
+        check(
+            "1/16 to 3 hours from today",
+            &[january, ("3 hours from today", Some("2026-07-14T03:00"), Some("2026-07-14T04:00"))],
+        );
+        for prefix in ["15/06 tot", "15/06 tot en met", "15/06 t/m", "van 15/06 tot", "tussen 15/06 en"] {
+            let query = format!("{prefix} 3 maanden vanaf vandaag");
+            if language == "nl" {
+                check(&query, &[(&query, Some("2026-06-15T00:00"), Some("2026-10-15T00:00"))]);
+            } else {
+                check(&query, &[june]);
+            }
+            check(&format!("{prefix} 3,5 maanden vanaf vandaag"), &[june]);
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
