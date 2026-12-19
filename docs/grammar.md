@@ -786,10 +786,18 @@ where they choose a reading:
   of it reads alone, neither the length before the half nor a bare
   `ago` as a month. Every part of a longer length reads or is refused
   with it (`1 maand en 1 week en een half geleden`), a spelled amount
-  reads as its digits do (`two weeks and a half ago`), and a comma or
-  dash before the joining word keeps the half on the length, as a
-  space does (`1 month, and a half ago`, `1 hour, and a half ago`,
-  `1 maand, en een half geleden`). A tail split by a sentence break,
+  reads as its digits do (`two weeks and a half ago`). For a day-unit
+  length, a comma or dash before the joining word refuses the whole
+  phrase before `ago` or `geleden` (`1 month, and a half ago`,
+  `1 week, and a half ago`, `1 week - and a half ago`,
+  `1 maand, en een half geleden`, `1 maand - en een half geleden`).
+  For a clock unit, a comma or dash before the joining word does not
+  attach the half: when the length reads as a temporal duration it
+  stays alone (`1 hour, and a half ago` in English keeps `1 hour` and
+  leaves `half ago` free, and Dutch `1 uur, en een half geleden` keeps
+  `1 uur`), and when it reads as a quantity it is dropped whole
+  (`1 hour, and a half ago` in `es` and `nl`). A tail split by a
+  sentence break,
   or one that mixes `een` with `and` or `a` with `en`, is no half of
   the length, so the length before it still reads.
   The query keeps a leading fraction with its unit, so `½ hours ago`
