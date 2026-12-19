@@ -125,6 +125,7 @@ jobs:
           scripts/device-suite-test.sh
           scripts/device-real-suite-test.sh
           scripts/report-device-nightly-test.sh
+          scripts/check-device-nightly-freshness-test.sh
       - uses: astral-sh/setup-uv@v7
       - name: queued review guard (offline)
         run: uv run --no-project --isolated --managed-python --python 3.13 python -B -m unittest discover -s scripts -p test_queued_review.py
@@ -1017,6 +1018,11 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CHECK_RESULT: ${{ needs.check.result }}
         run: scripts/report-main-hourly.sh "$CHECK_RESULT"
+      - name: file, comment on or close overdue nightly device suite issues
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: scripts/check-device-nightly-freshness.sh
 
   # Windows, the host the Intel NPU machines run (#1011). The CPU backend
   # and the host-only NPU build: the CUDA, Metal, Level Zero and Hailo
