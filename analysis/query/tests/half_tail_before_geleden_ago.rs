@@ -176,6 +176,11 @@ fn a_punctuated_half_tail_before_ago_or_geleden_is_refused() {
         &LANGUAGES,
         &[
             ("1 month, and a half ago", "month", "ago"),
+            ("1 month,\nand a half ago", "month", "ago"),
+            ("1 month, and\na half ago", "month", "ago"),
+            ("1 month, and a\nhalf ago", "month", "ago"),
+            ("1 month, and a half\nago", "month", "ago"),
+            ("1 week -\nand a half ago", "week", "ago"),
             ("1 week, and a half ago", "week", "ago"),
             ("1 week - and a half ago", "week", "ago"),
             ("1 month and 1 week, and a half ago", "month", "ago"),
