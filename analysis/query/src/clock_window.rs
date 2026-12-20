@@ -574,14 +574,14 @@ fn minute_word(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
         || with_lowercase(token_at(text, starts, ends, k), crate::lang_model::is_es_number_word)
 }
 
-/// Whether a token with a digit or a spelled Spanish number word holds
-/// token `i`, directly or across a hyphen, slash, dot or `de`:
-/// `15 de ago`, `quince de ago`, `ago 2025`, `01-ago-2025`.
+/// A digit or a spelled day holds `ago` in a Spanish date (`15 de ago`,
+/// `ago 2025`). The denominator in `€5 1/2 ago` supplies no day.
 pub(crate) fn beside_number(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
     let tok = |k: usize| &text[starts[k] as usize..ends[k] as usize];
     let joiner = |k: usize| matches!(tok(k), "-" | "/" | ".") || with_lowercase(tok(k), |w| w == "de" || w == "del");
     let number = |k: usize| {
-        tok(k).bytes().any(|b| b.is_ascii_digit()) || with_lowercase(tok(k), crate::lang_model::is_es_day_number)
+        token_has_digit(text, starts, ends, k) && !crate::extract::follows_priced_amount(text, starts[k] as usize)
+            || with_lowercase(tok(k), crate::lang_model::is_es_day_number)
     };
     (0..i).rev().find(|&k| !joiner(k)).is_some_and(number)
         || (i + 1..starts.len()).find(|&k| !joiner(k)).is_some_and(number)

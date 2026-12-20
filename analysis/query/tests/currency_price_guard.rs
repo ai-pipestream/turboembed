@@ -503,7 +503,7 @@ fn priced_fraction_pieces_do_not_recombine_as_dates_or_clocks() {
             assert!(free.contains('1') && free.contains('2'), "{lang} {query:?}: {free:?}");
         }
         for (query, temporal) in [
-            ("€5 1/2 ago", &["ago"][..]),
+            ("€5 1/2 ago", if lang == "en" { &[][..] } else { &["ago"][..] }),
             ("€12.5 1/2 3pm", &["3pm"][..]),
             ("€1,000 1/2 in 3 hours", &["in 3 hours"][..]),
         ] {
