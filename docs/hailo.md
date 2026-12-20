@@ -290,6 +290,15 @@ compiler image, calibration and precision together, so these runs do not
 isolate their individual effects. These accuracy results establish no
 throughput or capability rating for that build.
 
+The sealed S128 bundle with manifest
+`c577e36f5221b467f3806e553ee59f5be3b440031fdd416d04f96c45a8c75fca`
+contains the 218-text HEF above. A second compile gave a different HEF
+digest, so the manifest records the conversion as non-reproducible.
+On Hailo-10H with firmware 5.1.1, single-row and full-batch writes gave
+the same minimum cosines to four decimal places for token vectors
+(0.9672), pooled vectors (0.9737) and sparse weights (0.9925). The
+ninth case exceeds 128 tokens and returned the expected capacity error.
+
 ### MiniLM throughput measurements
 
 The Hailo-10H measurements below use the 180-text HEF (Raspberry Pi 5,
