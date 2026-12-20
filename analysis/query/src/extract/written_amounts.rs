@@ -14,13 +14,20 @@
 //! the amount reads it as something else: the slash date `1/2` in `1/2
 //! días después de hoy`. Both are dropped, so the phrase stays free text.
 
+mod currency;
 mod filters;
 
 use turbo_analysis::Span;
 use turbo_grammar::engine::paragraph_break_in;
 
+pub(super) use self::currency::drop_cut_priced_ranges;
+pub(crate) use self::currency::{
+    ends_in_priced_fraction, follows_bare_priced_fraction, follows_priced_amount, is_currency_adjacent, is_price_sign,
+};
 use self::filters::is_unit_start;
-pub(super) use self::filters::{drop_cut_amounts, drop_halved_quantities, drop_hundred_halves};
+pub(super) use self::filters::{
+    drop_cut_amounts, drop_halved_quantities, drop_hundred_halves, priced_partial_temporal,
+};
 use crate::lang_model::with_lowercase;
 
 /// An amount before a unit.
@@ -149,10 +156,10 @@ pub(super) fn amount_ending_at(src: &str, toks: &[Span], unit: usize, end: usize
     let word = |k: usize| &src[toks[k].range()];
     let gap = |a: usize, b: usize| &src[toks[a].end as usize..toks[b].start as usize];
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(word(k), f);
-    // A number right after `$` is a price, which the time window never
-    // takes: it is no whole part of the fraction after it (`$5 1/2 hour
-    // ago`, `$5 ½ hour ago`).
-    let priced = |k: usize| src[..toks[k].start as usize].ends_with('$');
+    // A number beside a price sign is a price, which the time window
+    // never takes: it is no whole part of the fraction after it (`$5 1/2
+    // hour ago`, `€5 ½ hour ago`, `5€ 1/2 hour ago`).
+    let priced = |k: usize| is_currency_adjacent(src, toks[k].start as usize, toks[k].end as usize);
     let prev = unit.checked_sub(1);
     let tail_start = prev.map_or(0, |p| toks[p].end as usize);
     let tail = &src[tail_start..end];
@@ -336,7 +343,7 @@ pub(super) fn unit_before_half(src: &str, toks: &[Span], last: usize) -> Option<
 pub(super) fn halved_amount(src: &str, toks: &[Span], unit: usize) -> Amount {
     let word = |k: usize| &src[toks[k].range()];
     let gap = |a: usize, b: usize| &src[toks[a].end as usize..toks[b].start as usize];
-    let priced = |k: usize| src[..toks[k].start as usize].ends_with('$');
+    let priced = |k: usize| is_currency_adjacent(src, toks[k].start as usize, toks[k].end as usize);
     let prev = unit.checked_sub(1);
     let tail_start = prev.map_or(0, |p| toks[p].end as usize);
     let tail = &src[tail_start..toks[unit].start as usize];

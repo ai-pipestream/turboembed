@@ -314,7 +314,17 @@ fn relate_temporal(
     }
     // A directional word or sign, also across a determiner (`<= the 1990s`),
     // makes a one-sided bound; an operand that anchors nothing stands down.
-    if let Some((cue_start, kind)) = find_directional_cue(src, toks, val_span, &t) {
+    // Look past the price sign the time window left outside a numeric
+    // date or clock. Keep the original value span and source offsets.
+    let mut operand = val_span;
+    if matches!(t.kind, TimeKind::Date | TimeKind::DateRange | TimeKind::Time | TimeKind::DateTime)
+        && src.as_bytes().get(operand.start as usize).is_some_and(u8::is_ascii_digit)
+        && let Some(sign) =
+            src[..operand.start as usize].chars().next_back().filter(|&c| crate::extract::is_price_sign(c))
+    {
+        operand.start -= sign.len_utf8() as u32;
+    }
+    if let Some((cue_start, kind)) = find_directional_cue(src, toks, operand, &t) {
         if t.kind == TimeKind::Duration && t.duration_ms.is_none() {
             return Some((val_span, QueryComparisonOp::Eq, t));
         }
@@ -334,7 +344,7 @@ fn relate_temporal(
         return Some((Span::new(val_span.start, cue_end), op, t));
     }
     let mut span = val_span;
-    if let (Some((sp1, w1)), _, _) = prev_tokens(src, toks, val_span.start)
+    if let (Some((sp1, w1)), _, _) = prev_tokens(src, toks, operand.start)
         && matches!(w1.to_ascii_lowercase().as_str(), "in" | "during" | "on")
     {
         // An ISO timestamp is a self-contained literal in the document grammar.

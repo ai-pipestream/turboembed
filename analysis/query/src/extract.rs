@@ -23,7 +23,9 @@ mod written_amounts;
 
 pub(crate) use refused_counts::find_counted_ranges;
 pub(crate) use refused_shifts::is_unit;
-pub(crate) use written_amounts::include_fraction;
+pub(crate) use written_amounts::{
+    follows_bare_priced_fraction, follows_priced_amount, include_fraction, is_currency_adjacent, is_price_sign,
+};
 
 #[cfg(test)]
 use temporals::filter_bounds;
@@ -64,6 +66,7 @@ pub(crate) fn extract_query_analysis(doc: &Document) -> Result<QueryAnalysis, Er
     filters.extend(temporal_filters);
     filters.extend(money_filters);
     filters.extend(quantity_filters);
+    written_amounts::drop_cut_priced_ranges(doc.source(), &mut filters);
     filters.extend(place_filters);
     filters.extend(glossary_filters);
 
@@ -179,7 +182,9 @@ fn extract_money(doc: &Document, existing: &[QueryFilter]) -> Vec<QueryFilter> {
             let view = money.spans.view();
             for (ix, raw_span) in money.spans.iter() {
                 let (span, surface) = source_span_and_surface(doc, view, raw_span);
-                if existing.iter().any(|f| f.span.overlaps(span)) {
+                if (key.name == GRAMMAR_MONEY.name && written_amounts::ends_in_priced_fraction(doc.source(), span))
+                    || existing.iter().any(|f| f.span.overlaps(span))
+                {
                     continue;
                 }
                 let m = money.get(ix);

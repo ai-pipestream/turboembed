@@ -795,6 +795,39 @@ where they choose a reading:
   and never a date, in every language profile: `1/2 días después de
   hoy`, `hace 1/2 días` and `1/2 dag na vandaag` read as `0,5 días` and
   `0,5 dag` do, while `reunión el 1/2` is still February 1 or January 2.
+  A number immediately after a price sign (`$`, `€`, `£`, `¥`, or another
+  sign the query's money reader reads: `₹`, `₩`, `₽`, `₺`, `₪`, `฿`, `₫`)
+  is a price rather than the whole part of a following fraction, so `$5 ½
+  hour ago`, `€5 ½ hour ago`, `£5 1/2 hour ago`, and suffix forms such as
+  `5$ ½ hour ago` or `5€ ½ hour ago` keep the price and the half-hour move
+  separate. In `$10-12 ½ hour ago`, the dollar price `$10` stays separate
+  from `12 ½ hour ago`. With `€` or `£` in the same position, the time
+  range covers all of `10-12 ½ hour ago`.
+  A currency sign the money reader does not read (`¢`, `₦`)
+  prices nothing, so `¢5 ½ hour ago` is five and a half hours ago. A sign
+  right after a year, a date or a clock (`2024€`, `1/2€`, `10:30€`,
+  `3pm€`) is no price sign of it: the year, date or clock keeps its
+  reading.
+  After a price, a slash pair can be a date or a fraction. A bare
+  `1/n` favors a fraction when both fields could be a month, as in
+  `$20 1/2` and `$20 1/12`. In `$20 1/2 at 3pm`, `1/2` stays free
+  text and the clock stands alone. In `$5 1/2 business meeting`, the
+  word `business` stands alone as a qualifier, so `1/2` keeps its date
+  reading. In `$5 1/2 business days`, it belongs to the length.
+  A proper fraction before a unit cannot become a date. The query
+  reads the duration in `$5 3/4 second` and the rate in `$5 3/4 per hour`.
+  It extracts 0.0625 kg from `€12.5 1/16 kg` but leaves `1/16 kg` in
+  free text after the whole price in `$20 1/16 kg`.
+  Two fractions can share the unit, as in
+  `1/2-3/4 hours`. If the query cannot read the whole range, it leaves
+  the range in free text. For example, `$20 1/2-3/4 kg` gives only $20.
+  The calendar rules can read a day above 12 (`$20 1/16`), a padded
+  date (`$20 01/02`), a date with its year (`$20 1/2 2026`, `$20 1/2, 2026`,
+  `$20 1/2/2026`) or a date range (`$20 1/2-1/5`, `$20 1/2~3/4`). Other valid dates such as `$20 3/4`,
+  `$20 12/25` and `$20 12/5` also keep their reading. A clock can join
+  the date in `$20 3/4 at 3pm`.
+  In `before $2.1.2026 ½ hour ago`, `before` applies to the full date
+  and the half-hour move starts after the year.
   A half written before its unit (`half a month`, `a half month`, `medio
   año`, `media semana`, `een halve maand`) is read the same way: `half a
   month ago` and `medio año después de hoy` stay free text, as `0.5
