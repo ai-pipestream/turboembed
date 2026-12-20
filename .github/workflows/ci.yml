@@ -1,72 +1,58 @@
-name: Windows MSVC CUDA server and analysis tests
+name: Check standalone QA selection and MiniLM on Windows MSVC
 on:
   workflow_dispatch:
 permissions:
   contents: read
+env:
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
 jobs:
-  link:
-    runs-on: windows-2022
+  cpu:
+    runs-on: windows-latest
     timeout-minutes: 50
-    env:
-      CUDA_VERSION: '12.8'
-      TURBO_CUDA_ARCH: '89'
-      CARGO_PROFILE_RELEASE_OPT_LEVEL: '0'
-      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '256'
-      CARGO_INCREMENTAL: '0'
-      RUSTFLAGS: '-D warnings'
-      TURBO_TEST_REQUIRE_CUDA: '1'
-      TURBO_TEST_DEVICE: cuda
     steps:
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
         with:
-          ref: d4082afade59bbf48d341d2a347be6f77b411d55
+          ref: 647e3a1182d236bbd619b5e8733141bb7b9acf68
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: ilammy/msvc-dev-cmd@v1
-      - name: Verify the toolkit components for CUDA
+      - uses: dtolnay/rust-toolchain@1.98
+        with:
+          components: clippy
+      - name: Platform
         run: |
-          $ErrorActionPreference = 'Stop'
           git rev-parse HEAD
           rustc -vV
-          Get-CimInstance Win32_OperatingSystem | Select-Object Caption,Version,BuildNumber
           Get-CimInstance Win32_Processor | Select-Object Name
-          $base = "https://developer.download.nvidia.com/compute/cuda/redist"
-          $manifest = Invoke-RestMethod "$base/redistrib_$env:CUDA_VERSION.0.json"
-          $root = "$env:RUNNER_TEMP\cuda"
-          New-Item -ItemType Directory -Force $root | Out-Null
-          foreach ($c in "cuda_nvcc", "cuda_cudart", "cuda_cccl") {
-            $a = $manifest.$c.'windows-x86_64'
-            if (!$a.relative_path -or !$a.sha256) { throw "No manifest entry for $c" }
-            $zip = "$env:RUNNER_TEMP\$c.zip"
-            curl.exe -fLSs --retry 3 "$base/$($a.relative_path)" -o $zip
-            if ($LASTEXITCODE -or (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower() -ne $a.sha256) { throw "SHA-256 mismatch for $c" }
-            Write-Host "Verified $c" $a.sha256
-            Expand-Archive $zip "$env:RUNNER_TEMP\unpacked" -Force
-            $dir = Get-ChildItem "$env:RUNNER_TEMP\unpacked" -Directory | Where-Object Name -like "$c-*"
-            Copy-Item "$($dir.FullName)\*" $root -Recurse -Force
-          }
-          foreach ($file in "bin/nvcc.exe", "lib/x64/cudart_static.lib") {
-            if (!(Test-Path "$root/$file")) { throw "Missing $file" }
-          }
-          & "$root\bin\nvcc.exe" --version
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          "TURBO_CUDA_ROOT=$root" >> $env:GITHUB_ENV
-          "$root\bin" >> $env:GITHUB_PATH
-      - name: Link the Windows server and analysis device tests
+      - name: Verify the sealed MiniLM release
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $linker = (Get-Command link.exe).Source
-          Write-Host $linker
-          if (!$linker.Contains('MSVC')) { throw "Expected the MSVC linker" }
-          cargo test --locked --release --no-run -p turbo-kserve --features cuda --test device_placement
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          foreach ($crate in 'turbo-gliner','turbo-relation','turbo-schema-extract','turbo-tagger','turbo-sat') {
-            cargo test --locked --release --no-run -p $crate --features turbo/cuda --test device
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $tag = 'minilm-npu-token-ids-f16-febfed530b66'
+          $hashes = @{
+            z01 = '6453d8d3c94e9c8ba0d5b0ec6983ba9770ad89bd12239828e6582903b6d3814c'
+            z02 = 'c99c374dc743c5d165a103f1f208342b50ca367fb22a41c6ef645d98d4372ef6'
+            zip = 'dce6a761626ae5c0368911a4fd011370282e2b13a9e8321d54f0153eddd89ba2'
           }
-          cargo test --locked --release --no-run -p turbo-analysis-embed --features turbo/cuda --test heads_device --test sequence_device
+          Set-Location $env:RUNNER_TEMP
+          foreach ($ext in $hashes.Keys) {
+            $file = "$tag.$ext"
+            curl.exe -fsSL --retry 3 "https://github.com/ai-pipestream/turboembed/releases/download/$tag/$file" -o $file
+            if ($LASTEXITCODE -or (Get-FileHash $file).Hash -ne $hashes[$ext]) { throw "Bad part $file" }
+            Write-Host "Verified $file"
+          }
+          7z x -y "$tag.zip" -omodel
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cargo test --locked --release --no-run -p turbo-postag --features turbo/cuda --test bilstm_device
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $manifest = @(Get-ChildItem model -Filter manifest.json -Recurse | Where-Object { (Get-FileHash $_.FullName).Hash -eq 'da08a0f9f04985288e22252d16dd05ad277570913d03456527b93669603b07ec' })
+          if ($manifest.Count -ne 1) { throw 'Missing or ambiguous MiniLM manifest' }
+          "TURBO_TEST_BUNDLE=$($manifest[0].DirectoryName)" >> $env:GITHUB_ENV
+      - name: Select the device for QA and compare logits
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked -p turbo --features npu --lib probe_failure_tests
+          cargo test --locked -p turbo --features npu --test qa_inference
+          TURBO_TEST_DEVICE=0 TURBO_TEST_PRECISION=model cargo test --locked -p turbo --features npu --test conformance -- --include-ignored --nocapture
+      - name: Lint
+        run: cargo clippy --locked -p turbo --features npu --lib --test conformance --test qa_inference -- -D warnings
+
