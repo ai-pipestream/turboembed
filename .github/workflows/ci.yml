@@ -1199,28 +1199,7 @@ jobs:
         with:
           key: windows-cuda
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: ilammy/msvc-dev-cmd@v1
-      # NVIDIA's redistributable archives for the compiler, the runtime
-      # and the CCCL headers, each checked against the release manifest's
-      # SHA-256, unpacked into one toolkit root.
-      - name: the CUDA toolkit (nvcc, the runtime's headers and static library)
-        run: |
-          $base = "https://developer.download.nvidia.com/compute/cuda/redist"
-          $manifest = Invoke-RestMethod "$base/redistrib_$env:CUDA_VERSION.0.json"
-          $root = "$env:RUNNER_TEMP\cuda"
-          New-Item -ItemType Directory -Force $root | Out-Null
-          foreach ($c in "cuda_nvcc", "cuda_cudart", "cuda_cccl") {
-            $a = $manifest.$c.'windows-x86_64'
-            $zip = "$env:RUNNER_TEMP\$c.zip"
-            Invoke-WebRequest "$base/$($a.relative_path)" -OutFile $zip
-            if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLower() -ne $a.sha256) { "${c}: SHA-256 mismatch"; exit 1 }
-            Expand-Archive $zip "$env:RUNNER_TEMP\unpacked" -Force
-            $dir = Get-ChildItem "$env:RUNNER_TEMP\unpacked" -Directory | Where-Object Name -like "$c-*"
-            Copy-Item "$($dir.FullName)\*" $root -Recurse -Force
-          }
-          & "$root\bin\nvcc.exe" --version
-          if ($LASTEXITCODE) { exit 1 }
-          "TURBO_CUDA_ROOT=$root" >> $env:GITHUB_ENV
+      - uses: ./.github/actions/windows-cuda
       - name: clippy (cuda)
         run: cargo clippy --locked --release -p turbo --features cuda --all-targets -- -D warnings
       # LNK4098 is a second C runtime in the link (cudart_static.lib asks

@@ -1,7 +1,7 @@
 name: release
 
 # A tag v<version> publishes Linux x86_64 (cpu, cuda and npu), macOS
-# arm64 Metal, Linux aarch64 CPU, Windows x86_64 (cpu and npu) and
+# arm64 Metal, Linux aarch64 CPU, Windows x86_64 (cpu, cuda and npu) and
 # Android CPU archives with headers (the Android one holds the JNI
 # binding's libraries alone), plus turbo-kserve images on GHCR
 # (docs/release.md). workflow_dispatch builds and checks archives and
@@ -365,11 +365,10 @@ jobs:
             ${{ steps.package.outputs.name }}.BUILD
           if-no-files-found: error
 
-  # The cpu and npu backends, with the MSVC toolchain: turbo.dll, its import
-  # library, and the server, in a zip. The npu backend opens ze_loader.dll at
-  # run time, so a runner without Intel's NPU driver still loads.
+  # CUDA 12.8 supports the MSVC in Visual Studio 2022. The static CUDA
+  # runtime and dynamically opened NPU loader allow CPU-only installs.
   windows-x86_64:
-    runs-on: windows-latest
+    runs-on: windows-2022
     defaults:
       run:
         shell: bash
@@ -380,8 +379,15 @@ jobs:
         run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.98
-      - name: build
-        run: cargo build --locked --release -p turbo -p turbo-kserve --features npu
+      - uses: ./.github/actions/windows-cuda
+      - name: build the library and server
+        shell: pwsh
+        run: |
+          $log = cargo build --locked --release -p turbo -p turbo-kserve --features cuda,npu 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          $log
+          if ($code) { exit $code }
+          if ($log -match 'LNK4098') { throw "Conflicting C runtimes in the Windows build" }
       - name: the server starts
         run: |
           set +e; target/release/turbo-kserve.exe --listen 127.0.0.1:0 2> "$RUNNER_TEMP/usage"; rc=$?; set -e
@@ -400,11 +406,14 @@ jobs:
           cp LICENSE "$name/licenses/LICENSE"
           cp NOTICE "$name/licenses/NOTICE"
           cmp NOTICE "$name/licenses/NOTICE"
+          cp core/cuda/cutlass/LICENSE.txt "$name/licenses/CUTLASS-LICENSE.txt"
           cp docs/release.md "$name/README.md"
           {
             echo "turboembed ${tag}, commit ${GITHUB_SHA}"
-            echo "windows x86_64 (MSVC), cpu and npu backends; bin/turbo-kserve.exe, the gRPC server, with the same"
+            echo "windows x86_64 (MSVC), cpu, cuda and npu backends; bin/turbo-kserve.exe, the gRPC server, with the same"
             echo "built with rustc $(rustc --version | cut -d' ' -f2) for $(rustc -vV | sed -n 's/^host: //p')"
+            echo "CUDA ${CUDA_VERSION}, machine code for sm ${TURBO_CUDA_ARCH}, and PTX for the last"
+            echo "driver: any that supports CUDA ${CUDA_VERSION%%.*}.x"
           } > "$name/BUILD"
           7z a -tzip "$name.zip" "$name" > /dev/null
           sha256sum "$name.zip" > "$name.zip.sha256"
@@ -421,14 +430,22 @@ jobs:
           Expand-Archive "$env:ARCHIVE.zip" -DestinationPath $env:RUNNER_TEMP
           $pkg = Join-Path $env:RUNNER_TEMP $env:ARCHIVE
           if (!(Test-Path -LiteralPath "$pkg/bin/turbo.dll" -PathType Leaf)) { throw "archive is missing bin/turbo.dll" }
-          $vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
-          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-          if (!$vs) { throw "vswhere found no Visual Studio installation with the VC x64 tools" }
-          & "$vs/Common7/Tools/Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          $build = Get-Content -LiteralPath "$pkg/BUILD"
+          if ($build -cnotcontains "CUDA $env:CUDA_VERSION, machine code for sm $env:TURBO_CUDA_ARCH, and PTX for the last") {
+            throw "The Windows BUILD file is missing the CUDA version or architectures"
+          }
+          $license = Get-FileHash "$pkg/licenses/CUTLASS-LICENSE.txt"
+          if ($license.Hash -ne (Get-FileHash core/cuda/cutlass/LICENSE.txt).Hash) { throw "CUTLASS license mismatch" }
+          foreach ($file in "turbo.dll", "turbo-kserve.exe") {
+            $deps = dumpbin /dependents "$pkg/bin/$file" | Out-String
+            if ($LASTEXITCODE) { throw "dumpbin failed for $file" }
+            $deps
+            if ($deps -match 'cudart|cublas|ze_loader') { throw "Unexpected accelerator DLL dependency in $file" }
+          }
           cl.exe /nologo /std:c11 /W4 /WX "/I$pkg/include" scripts/release-devices.c "$pkg/lib/turbo.lib" "/Fe$pkg/bin/release-devices.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (!(Test-Path -LiteralPath "$pkg/bin/release-devices.exe" -PathType Leaf)) { throw "the device probe did not build" }
-          & "$pkg/bin/release-devices.exe" "npu cpu"
+          & "$pkg/bin/release-devices.exe" "cuda npu cpu"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
           # The probe above requires device 0 to be the sole CPU device.

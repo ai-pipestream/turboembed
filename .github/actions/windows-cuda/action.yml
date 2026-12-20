@@ -1,0 +1,25 @@
+name: Windows CUDA toolkit
+description: Verify and install nvcc, the static runtime and CCCL for the job's CUDA_VERSION
+runs:
+  using: composite
+  steps:
+    - uses: ilammy/msvc-dev-cmd@v1
+    - name: Install the Windows CUDA toolkit
+      shell: pwsh
+      run: |
+        $base = "https://developer.download.nvidia.com/compute/cuda/redist"
+        $manifest = Invoke-RestMethod "$base/redistrib_$env:CUDA_VERSION.0.json"
+        $root = "$env:RUNNER_TEMP\cuda"
+        New-Item -ItemType Directory -Force $root | Out-Null
+        foreach ($c in "cuda_nvcc", "cuda_cudart", "cuda_cccl") {
+          $a = $manifest.$c.'windows-x86_64'
+          $zip = "$env:RUNNER_TEMP\$c.zip"
+          Invoke-WebRequest "$base/$($a.relative_path)" -OutFile $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLower() -ne $a.sha256) { "${c}: SHA-256 mismatch"; exit 1 }
+          Expand-Archive $zip "$env:RUNNER_TEMP\unpacked" -Force
+          $dir = Get-ChildItem "$env:RUNNER_TEMP\unpacked" -Directory | Where-Object Name -like "$c-*"
+          Copy-Item "$($dir.FullName)\*" $root -Recurse -Force
+        }
+        & "$root\bin\nvcc.exe" --version
+        if ($LASTEXITCODE) { exit 1 }
+        "TURBO_CUDA_ROOT=$root" >> $env:GITHUB_ENV

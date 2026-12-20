@@ -10,8 +10,8 @@ each with its SHA-256:
 - `turboembed-v<version>-macos-arm64.tar.gz`: the metal and cpu backends,
   for Apple silicon.
 - `turboembed-v<version>-linux-aarch64.tar.gz`: the cpu backend.
-- `turboembed-v<version>-windows-x86_64.zip`: the cpu and npu backends, built
-  with MSVC.
+- `turboembed-v<version>-windows-x86_64.zip`: the cpu, cuda and npu backends,
+  built with MSVC.
 - `turboembed-v<version>-android.tar.gz`: the cpu backend as
   `jniLibs/arm64-v8a/libturbo.so` and `jniLibs/x86_64/libturbo.so`, built
   with the Android NDK at API level 26, for the JNI binding
@@ -234,26 +234,32 @@ machine with an accelerator builds the backend it has from the tree
 ## What the Windows archive holds
 
 ```
-bin/turbo.dll              the library: the cpu and npu backends
+bin/turbo.dll              the library: the cpu, cuda and npu backends
 bin/turbo-kserve.exe       the gRPC server (docs/grpc.md), the same backends linked in
 lib/turbo.lib              turbo.dll's import library, for the MSVC linker
 include/turbo/turbo.h      the C interface; the design
 include/turbo/turbo_backend.h
 licenses/LICENSE           Apache-2.0
 licenses/NOTICE            notices for included third-party material
-BUILD                      the commit and the compiler
+licenses/CUTLASS-LICENSE.txt   BSD-3-Clause license for CUTLASS
+BUILD                      the commit, compiler, CUDA version and GPU architectures
 README.md                  this file
 ```
+
+The library and server link the CUDA runtime statically. For GPU use,
+install an NVIDIA driver compatible with the CUDA version in `BUILD`.
+The toolkit is only needed to build from source.
 
 `turbo.dll` links the C runtime dynamically: a machine needs the Visual
 C++ redistributable (2015 or later), which most already have. The npu
 backend opens `ze_loader.dll` at run time, so a machine needs Intel's
 NPU driver package (which installs the loader) to find a device
 (docs/npu.md). A machine without the loader lists no npu device and
-keeps working on cpu. On a runner with no Intel driver, the workflow
-checks the zip against its SHA-256, that the DLL loads and lists the
-npu and cpu backends in `turbo_version()`, and that the C example below
-embeds two texts into finite vectors. It then starts the extracted
+keeps working on cpu. On a runner without accelerator drivers, the
+workflow checks the ZIP digest, the CUTLASS license and the library and
+server imports. It loads the DLL, checks that `turbo_version()` lists
+cuda, npu and cpu, and runs the C example below to embed two texts
+into finite vectors. It then starts the extracted
 server on a Potion bundle and checks named health, `ModelReady`,
 `ModelInfer` and progressive chunking.
 
@@ -424,8 +430,8 @@ or an NPU. The workflow checks that each library builds, that the Linux
 x86_64 one links no CUDA or Level Zero library dynamically and lists
 the cuda and npu backends in `turbo_version()`, that the macOS one
 links only system libraries and lists the metal backend in
-`turbo_version()`, that the Windows one lists the npu and cpu backends
-in `turbo_version()` and still loads without Intel's driver, and that
+`turbo_version()`, that the Windows one lists cuda, npu and cpu
+in `turbo_version()` and loads without accelerator drivers, and that
 the header compiles as C11 and C++17.
 
 What runs, and how fast, is what the records under `benchmarks/records/`
@@ -449,8 +455,8 @@ their cells say EXPERIMENTAL until a record names them.
 ## Other platforms
 
 The archives are Linux x86_64 and aarch64, macOS arm64 and Windows
-x86_64. Linux x86_64 carries the cuda and npu backends, macOS arm64 the
-metal backend, and Windows x86_64 the npu backend. A Jetson
+x86_64. Linux and Windows x86_64 carry the cuda and npu backends.
+macOS arm64 carries the metal backend. A Jetson
 (aarch64 with JetPack's CUDA) or any other machine builds from the tree
 with the toolkit it has:
 

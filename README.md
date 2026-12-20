@@ -437,7 +437,7 @@ each with its SHA-256 sum ([release.md](docs/release.md),
 | `linux-x86_64.tar.gz` | CPU, CUDA and NPU | `lib/libturbo.so`, `bin/turbo-kserve`, the C headers |
 | `macos-arm64.tar.gz` | Metal and CPU | `lib/libturbo.dylib`, `bin/turbo-kserve`, the C headers |
 | `linux-aarch64.tar.gz` | CPU | `lib/libturbo.so`, `bin/turbo-kserve`, the C headers |
-| `windows-x86_64.zip` | CPU and NPU, built with MSVC | `bin/turbo.dll`, `lib/turbo.lib`, `bin/turbo-kserve.exe`, the C headers |
+| `windows-x86_64.zip` | CPU, CUDA and NPU, built with MSVC | `bin/turbo.dll`, `lib/turbo.lib`, `bin/turbo-kserve.exe`, the C headers |
 | `android.tar.gz` | CPU | `jniLibs/arm64-v8a/libturbo.so` and `jniLibs/x86_64/libturbo.so` for the JNI binding |
 | `turboembed-proto-v<version>.tar.gz` | none | the `server/proto/*.proto` definitions and `buf.yaml` |
 
