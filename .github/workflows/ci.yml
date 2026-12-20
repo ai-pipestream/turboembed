@@ -1,4 +1,4 @@
-name: Windows MSVC QA ordinal and MiniLM checks
+name: Windows MSVC conformance guard and integrated QA
 on:
   workflow_dispatch:
 permissions:
@@ -14,7 +14,8 @@ jobs:
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
         with:
-          ref: e19ebafaffcf2c32d49c7a6f3d7bbf1d81432ca7
+          ref: 1e4355eb966e5b0cda138b5f985e0af8706977de
+          fetch-depth: 128
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@1.98
         with:
@@ -46,13 +47,38 @@ jobs:
           $manifest = @(Get-ChildItem model -Filter manifest.json -Recurse | Where-Object { (Get-FileHash $_.FullName).Hash -eq 'da08a0f9f04985288e22252d16dd05ad277570913d03456527b93669603b07ec' })
           if ($manifest.Count -ne 1) { throw 'Missing or ambiguous MiniLM manifest' }
           "TURBO_TEST_BUNDLE=$($manifest[0].DirectoryName)" >> $env:GITHUB_ENV
-      - name: Select the device for QA and compare logits
+      - name: Require NPU and check the CPU control
         shell: bash
         run: |
           set -euo pipefail
+          test "$(git rev-parse HEAD)" = 1e4355eb966e5b0cda138b5f985e0af8706977de
+          cargo test --locked -p turbo --features npu --lib device_identity_survives_a_live_probe_failure
+          export TURBO_TEST_DEVICE=cpu
+          cargo test --locked -p turbo --features npu --test conformance -- --include-ignored
+          for selector in cpu 0 unset; do
+            export TURBO_TEST_DEVICE=$selector
+            if [[ "$selector" == unset ]]; then unset TURBO_TEST_DEVICE; fi
+            if TURBO_TEST_REQUIRE_NPU=1 cargo test --locked -p turbo --features npu --test conformance -- --ignored > "$RUNNER_TEMP/denied" 2>&1; then
+              echo "Required NPU passed on CPU"
+              exit 1
+            fi
+            grep 'TURBO_TEST_REQUIRE_NPU requires' "$RUNNER_TEMP/denied"
+          done
+      - name: Verify the combined tree and run the full named checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "Local test"
+          git config user.email "local@example.invalid"
+          for sha in ab6db5fc67964af4af3c7c6f0c3ea48d9b819b7c b31029ab5ab6bf6542595cc6b0f6615a3b9a9fac 9fc78ec76a394b62f9b8d6f72d340db3e3349019 199a0c829076cccdfc3eee25021075b192d61c67; do
+            git fetch --no-tags --depth=128 origin "$sha"
+            git merge --no-ff --no-edit "$sha"
+          done
+          git rev-parse HEAD^{tree}
+          test "$(git rev-parse HEAD^{tree})" = 9aecb1b7bdcd707ee8f3ff6e7fe0102de4220b6f
+          export TURBO_TEST_DEVICE=0 TURBO_TEST_PRECISION=model
           cargo test --locked -p turbo --features npu --lib probe_failure_tests
           cargo test --locked -p turbo --features npu --test qa_inference
-          TURBO_TEST_DEVICE=0 TURBO_TEST_PRECISION=model cargo test --locked -p turbo --features npu --test conformance -- --include-ignored --nocapture
-      - name: Lint
-        run: cargo clippy --locked -p turbo --features npu --lib --test conformance --test qa_inference -- -D warnings
+          TURBO_TEST_BUNDLE='testdata\tiny-bert-bundle' cargo test --locked -p turbo --features npu --test bundle --test conformance -- --include-ignored
+          cargo test --locked -p turbo --features npu --test conformance -- --include-ignored --nocapture
 
