@@ -15,7 +15,11 @@ type Filter = (&'static str, QueryComparisonOp, Option<i64>, Option<i64>);
 
 /// A time of day as the seconds after midnight its bounds carry.
 fn tod(s: &str) -> Option<i64> {
-    Some(DateTime::parse(&format!("1970-01-01T{s}")).unwrap().local_seconds())
+    at(&format!("1970-01-01T{s}"))
+}
+
+fn at(s: &str) -> Option<i64> {
+    Some(DateTime::parse(s).unwrap().local_seconds())
 }
 
 fn len(text: &'static str) -> Filter {
@@ -107,6 +111,13 @@ fn a_fraction_reads_apart_where_a_whole_length_moves_no_clock() {
         &[
             ("1 minute 1,5 seconde after 5pm", apart("1 minute", "1,5 seconde"), ""),
             ("between 0.5 sec and\n\n1.5 secs after 5pm", apart("0.5 sec", "1.5 secs"), "between and"),
+            // `binnen` takes a whole length as a window of its own.
+            (
+                "binnen 2 sec na 17:00",
+                vec![("binnen 2 sec", Range, at("2026-07-14T00:00:00"), at("2026-07-14T00:00:02")), after("na 17:00")],
+                "",
+            ),
+            ("binnen 1,5 sec na 17:00", vec![len("1,5 sec"), after("na 17:00")], "binnen"),
         ],
     );
 }
