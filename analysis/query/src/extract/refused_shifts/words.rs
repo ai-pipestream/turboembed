@@ -150,6 +150,14 @@ pub(super) fn ends_in_equality_word(words: &[&str]) -> bool {
     matches!(words, [.., "equals"] | [.., "equal", "to"] | [.., "igual", "a"] | [.., "gelijk", "aan"])
 }
 
+/// Whether lowercase words before a length end in the link of a range
+/// of lengths: `to` or Spanish `a` right after an amount or a unit
+/// (`0.5 secs to 1.5 secs`, `de 0,5 a 1,5 segundos`). The length is one
+/// end of the range, a value of its own.
+pub(super) fn ends_in_range_link(words: &[&str]) -> bool {
+    matches!(words, [.., end, "to" | "a"] if is_unit(end) || end.starts_with(|c: char| c.is_ascii_digit()))
+}
+
 /// A word that only stresses a value already stated: `= exactly 1.5
 /// secs`, `= exactamente`, `= precies`. Alone it states nothing.
 pub(super) fn is_exact_word(lower: &str) -> bool {
@@ -159,11 +167,13 @@ pub(super) fn is_exact_word(lower: &str) -> bool {
 /// Whether lowercase words before a length end in a limit or a bound
 /// that no comparison rule reads with a move: `until`, `hasta`, Dutch
 /// `tot`, `minstens`, `hooguit`, `ten minste`, `op zijn minst`, Spanish
-/// `como mucho`, `a lo sumo`. Each bounds the length on its own.
+/// `como mucho`, `a lo sumo`, and the opening of a range, `between`,
+/// `entre`, `tussen`. Each bounds the length on its own.
 pub(super) fn ends_in_limit(words: &[&str]) -> bool {
     matches!(
         words,
         [.., "until" | "till" | "by" | "hasta" | "máximo" | "maximo" | "mínimo" | "minimo"]
+            | [.., "between" | "entre" | "tussen"]
             | [.., "tot" | "uiterlijk" | "minstens" | "hoogstens" | "maximaal" | "minimaal" | "hooguit"]
             | [.., "ten", "minste" | "hoogste"]
             | [.., "op", "zijn", "minst" | "hoogst"]

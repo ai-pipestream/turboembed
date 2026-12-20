@@ -440,13 +440,30 @@ fn a_fractional_second_before_a_clock_is_free_text() {
             voor("= precies 1,5 seconde voor 17:00", "precies"),
         ],
     );
-    // Anything else before the length leaves it uncompared: a sign on
-    // the line before, an approximation (as `about`, also after a sign),
-    // an exactness word alone, a plain verb, an arrow, a quote marker
-    // opening a line, a markup tag.
+    // Anything else before the length leaves it uncompared: a sign or a
+    // word on the line before or past punctuation, an approximation (as
+    // `about`, also after a sign), an exactness word alone, a plain verb,
+    // an arrow, a quote marker opening a line, a markup tag.
+    check(&["es"], &[free("hasta\n\n1,5 segundos antes de las 17:00", "1,5 segundos 17 00")]);
+    check(
+        &["nl"],
+        &[
+            free("ten\nminste 1,5 seconde voor 17:00", "ten minste 1,5 seconde 17 00"),
+            free("minstens. 1,5 seconde voor 17:00", "minstens 1,5 seconde 17 00"),
+        ],
+    );
     check(
         &["en"],
         &[
+            free("equals\n\n1.5 secs after 5pm", "equals 1.5 secs 5pm"),
+            free("equals. 1.5 secs after 5pm", "equals 1.5 secs 5pm"),
+            free("equals, 1.5 secs after 5pm", "equals 1.5 secs 5pm"),
+            free("equal. to 1.5 secs after 5pm", "equal 1.5 secs 5pm"),
+            free("= exactly, 1.5 secs after 5pm", "exactly 1.5 secs 5pm"),
+            free("by. 1.5 secs after 5pm", "1.5 secs 5pm"),
+            free("until\n1.5 secs after 5pm", "1.5 secs 5pm"),
+            free("until\n\n1.5 secs after 5pm", "1.5 secs 5pm"),
+            free("at least\n\n1.5 secs after 5pm", "least 1.5 secs 5pm"),
             free("exactly 1.5 secs after 5pm", "exactly 1.5 secs 5pm"),
             free("= exactly\n\n1.5 secs after 5pm", "exactly 1.5 secs 5pm"),
             free("=\nexactly 1.5 secs after 5pm", "exactly 1.5 secs 5pm"),
@@ -461,6 +478,54 @@ fn a_fractional_second_before_a_clock_is_free_text() {
             free("quote\n> 1.5 secs after 5pm", "quote 1.5 secs 5pm"),
             free("<b>1.5 secs after 5pm", "b 1.5 secs 5pm"),
         ],
+    );
+}
+
+/// A length that ends a range of lengths is a value of its own, as on
+/// main: `between`, `entre`, `tussen` open the range, and `to` or
+/// Spanish `a` after an amount links its two ends.
+#[test]
+fn a_range_of_lengths_reads_apart_from_the_clock() {
+    let len = |text: &'static str| (text, Eq, None, None);
+    let after = ("after 5pm", Gt, tod("17:00:00"), None);
+    check(
+        &["en"],
+        &[
+            want("between 0.5 secs and 1.5 secs after 5pm", vec![len("0.5 secs"), len("1.5 secs"), after], ""),
+            want(
+                "from 0.5 secs to 1.5 secs after 5pm",
+                vec![("from 0.5 secs", Gte, None, None), len("1.5 secs"), after],
+                "",
+            ),
+            want(
+                "0.5 secs to 1.5 secs before 5pm",
+                vec![len("0.5 secs"), len("1.5 secs"), ("before 5pm", Lt, None, tod("17:00:00"))],
+                "",
+            ),
+        ],
+    );
+    check(
+        &["es"],
+        &[
+            want(
+                "entre 0,5 seg y 1,5 seg después de las 5",
+                vec![len("0,5 seg"), len("1,5 seg"), ("después de las 5", Gt, tod("05:00:00"), None)],
+                "",
+            ),
+            want(
+                "de 0,5 seg a 1,5 seg antes de las 17:00",
+                vec![len("0,5 seg"), len("1,5 seg"), ("antes de las 17:00", Lt, None, tod("17:00:00"))],
+                "",
+            ),
+        ],
+    );
+    check(
+        &["nl"],
+        &[want(
+            "tussen 0,5 seconde en 1,5 seconde na 17:00",
+            vec![len("0,5 seconde"), len("1,5 seconde"), ("na 17:00", Gt, tod("17:00:00"), None)],
+            "tussen",
+        )],
     );
 }
 

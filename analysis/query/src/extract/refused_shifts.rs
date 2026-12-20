@@ -34,9 +34,9 @@ use crate::refused_comparison::is_length_word;
 
 pub(crate) use self::words::is_unit;
 use self::words::{
-    MAX_PART_WORDS, ends_in_equality_sign, ends_in_equality_word, ends_in_limit, has_bare_rule, has_rule,
-    is_comparison, is_day_unit, is_exact_word, is_joining_word, is_second_unit, is_two_week_unit, is_weekend_noun,
-    joins_parts, outer_relation, strip_trailing_fraction,
+    MAX_PART_WORDS, ends_in_equality_sign, ends_in_equality_word, ends_in_limit, ends_in_range_link, has_bare_rule,
+    has_rule, is_comparison, is_day_unit, is_exact_word, is_joining_word, is_second_unit, is_two_week_unit,
+    is_weekend_noun, joins_parts, outer_relation, strip_trailing_fraction,
 };
 pub(super) use self::words::{is_ago, is_part_word, is_relation, is_relation_link, joins_phrase};
 use super::written_amounts::{Amount, amount_before, halved_amount, joins_words, unit_before_half};
@@ -488,25 +488,36 @@ pub(super) fn drop_refused_shifts(
             // filter step read it (`> 1.5 secs before 5pm`, `<= 1.5 secs`).
             // An equality or inequality sign or word states the length as a
             // value of its own (`= 1.5 secs after 5pm`, `!= 1.5 secs`,
-            // `equals 1.5 secs`), also with `exactly` between them on one
-            // line (`= exactly 1.5 secs`).
+            // `equals 1.5 secs`), also with `exactly` between them (`=
+            // exactly 1.5 secs`), and so does a range of lengths (`between
+            // 0.5 and 1.5 secs`, `from 0.5 secs to 1.5 secs`). Words count
+            // only on the length's line, joined to it by spaces, as signs
+            // do: `equals. 1.5 secs` and `until\n\n1.5 secs` state nothing.
             let compared_alone = || {
+                let spaced = |gap: &str| {
+                    gap.chars().all(|c| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32))
+                };
                 let mut length = toks.partition_point(|t| t.start < first);
                 let mut start = first as usize;
                 if let Some(t) = length.checked_sub(1).map(|i| toks[i])
                     && with_lowercase(&src[t.range()], is_exact_word)
-                    && src[t.end as usize..start].chars().all(|c| !turbo_unicode::whitespace::is_line_break(c as u32))
+                    && spaced(&src[t.end as usize..start])
                 {
                     length -= 1;
                     start = t.start as usize;
                 }
-                let words: Vec<String> =
-                    toks[length.saturating_sub(3)..length].iter().map(|t| src[t.range()].to_lowercase()).collect();
+                let next = |k: usize| if k == length { start } else { toks[k].start as usize };
+                let mut from = length;
+                while from + 3 > length && from > 0 && spaced(&src[toks[from - 1].end as usize..next(from)]) {
+                    from -= 1;
+                }
+                let words: Vec<String> = toks[from..length].iter().map(|t| src[t.range()].to_lowercase()).collect();
                 let words: Vec<&str> = words.iter().map(String::as_str).collect();
                 let end = toks[length..].iter().take_while(|t| t.end <= anchor).last().map_or(anchor, |t| t.end);
                 ends_in_limit(&words)
                     || ends_in_equality_word(&words)
-                    || cue_before(src, &toks, length).is_some()
+                    || ends_in_range_link(&words)
+                    || cue_before(src, &toks[from..], length - from).is_some()
                     || turbo_grammar::time::comparison_sign(src, start, end as usize).is_some()
                     || ends_in_equality_sign(&src[..start])
                     || filters.iter().any(|g| g.span.start < first && first < g.span.end)
