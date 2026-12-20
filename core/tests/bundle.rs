@@ -4,16 +4,18 @@
 
 mod common;
 
-use std::path::PathBuf;
+use std::path::Path;
 
 use common::*;
 use serde_json::Value;
 use turbo::*;
 
-fn dir() -> PathBuf {
-    turbo_pins::require(std::path::PathBuf::from(
-        std::env::var_os("TURBO_TEST_BUNDLE").expect("TURBO_TEST_BUNDLE is not set"),
-    ))
+#[test]
+fn relative_and_absolute_paths_load_the_same_pinned_bundle() {
+    let absolute = tiny_bundle().canonicalize().unwrap();
+    assert_eq!(pinned_bundle(&absolute), absolute);
+    let relative = Path::new("testdata").join("tiny-bert-bundle");
+    assert_eq!(pinned_bundle(&relative).canonicalize().unwrap(), absolute);
 }
 
 #[test]
@@ -21,7 +23,7 @@ fn dir() -> PathBuf {
 fn a_real_bundle_loads_and_matches_its_reference_ids() {
     // turbo_tokenizer_create runs loader rules 1 to 5, which include
     // encoding every reference case and comparing the ids exactly.
-    let tok = Tok::create(&dir()).unwrap_or_else(|e| panic!("{e:?}"));
+    let tok = Tok::create(&required_bundle()).unwrap_or_else(|e| panic!("{e:?}"));
     let info = tok.info();
     assert!(info.vocab_size > 0 && info.max_seq > 0);
 }
@@ -29,7 +31,7 @@ fn a_real_bundle_loads_and_matches_its_reference_ids() {
 #[test]
 #[ignore = "needs a real bundle directory in TURBO_TEST_BUNDLE"]
 fn a_real_bundle_loads_on_the_cpu_as_its_manifest_says() {
-    let dir = dir();
+    let dir = required_bundle();
     let bytes = std::fs::read(dir.join("manifest.json")).unwrap();
     let m: Value = serde_json::from_slice(&bytes).unwrap();
     let hash = |path: &Value| {

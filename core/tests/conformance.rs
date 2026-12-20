@@ -23,24 +23,14 @@ mod scores;
 #[path = "conformance/tasks.rs"]
 mod tasks;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::ptr;
 use turbo_scratch::Scratch;
 
+use common::configured_bundle as named_bundle;
 use common::*;
 use serde_json::Value;
 use turbo::*;
-
-/// TURBO_TEST_BUNDLE, a relative path read from the workspace root (cargo
-/// runs tests in the package directory), or None.
-fn named_bundle() -> Option<PathBuf> {
-    let p = PathBuf::from(std::env::var_os("TURBO_TEST_BUNDLE")?);
-    Some(turbo_pins::require(if p.is_absolute() {
-        p
-    } else {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(p)
-    }))
-}
 
 fn bundle() -> PathBuf {
     named_bundle().unwrap_or_else(tiny_bundle)
@@ -138,5 +128,5 @@ fn a_fixed_shape_refuses_the_cases_it_cannot_hold() {
 #[test]
 #[ignore = "needs a real bundle directory in TURBO_TEST_BUNDLE"]
 fn a_real_bundle_matches_its_reference() {
-    conformance::check(&named_bundle().expect("TURBO_TEST_BUNDLE is not set"), device, precision());
+    conformance::check(&required_bundle(), device, precision());
 }
