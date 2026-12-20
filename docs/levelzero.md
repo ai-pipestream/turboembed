@@ -63,10 +63,25 @@ machine uses the [npu backend](npu.md#windows-notes). Finding the loader
 or listing the NPU alone does not confirm that an Arc GPU can run the
 encoder. Check the GPU requirements above.
 
-In PowerShell, with clang 20 or newer on the path:
+Some Windows builds of clang 20 and newer omit SPIR-V.
+Check for `spirv64` in `clang.exe --print-targets`. Without it, the
+kernel build can fail with `Unknown command line argument
+'--spirv-ext=+SPV_INTEL_subgroups'`.
+
+For a compiler with that target, install [MSYS2](https://www.msys2.org/)
+and install clang in its CLANG64 shell.
+
+```sh
+pacman -S --needed mingw-w64-clang-x86_64-clang
+```
+
+In PowerShell, set `TURBO_CLANG` to that compiler, adjusting the path
+to the MSYS2 installation. The build uses this compiler for the OpenCL kernels.
+Keep the MSVC Rust toolchain for the library and server.
 
 ```powershell
-$env:TURBO_CLANG = "clang.exe"
+$env:TURBO_CLANG = Join-Path $env:SystemDrive "msys64\clang64\bin\clang.exe"
+& $env:TURBO_CLANG --print-targets | Select-String spirv64
 $env:TURBO_TEST_DEVICE = "levelzero"
 $env:TURBO_TEST_REQUIRE_LEVELZERO = "1"
 cargo build --locked -p turbo --release --features levelzero
