@@ -385,6 +385,14 @@ fn a_fractional_second_before_a_clock_is_free_text() {
             stated("<> 1.5 secs after 5pm", "1.5 secs"),
             stated("=< 1.5 secs after 5pm", "1.5 secs"),
             stated("=> 1.5 secs after 5pm", "1.5 secs"),
+            stated("\u{ff1d} 1.5 secs after 5pm", "1.5 secs"),
+            stated("\u{ff1d}1.5 secs after 5pm", "1.5 secs"),
+            stated("\u{2261} 1.5 secs after 5pm", "1.5 secs"),
+            stated("\u{2262} 1.5 secs after 5pm", "1.5 secs"),
+            stated("\u{ff01}\u{ff1d} 1.5 secs after 5pm", "1.5 secs"),
+            stated("\u{ff1c} 1.5 secs after 5pm", "1.5 secs"),
+            stated("\u{ff1e} 1/2 secs after 5pm", "1/2 secs"),
+            stated("\u{2266} 0.5 secs after 5pm", "0.5 secs"),
             want(
                 "=1.5 seconds before 5pm",
                 vec![("1.5 seconds", Eq, None, None), ("before 5pm", Lt, None, tod("17:00:00"))],
@@ -392,12 +400,58 @@ fn a_fractional_second_before_a_clock_is_free_text() {
             ),
         ],
     );
+    // An equality word states the length as an equals sign does, and an
+    // exactness word after either on one line only stresses it.
+    let worded = |q: &'static str, free: &'static str| {
+        want(q, vec![("1.5 secs", Eq, None, None), ("after 5pm", Gt, tod("17:00:00"), None)], free)
+    };
+    check(
+        &["en", "es", "nl"],
+        &[
+            worded("equals 1.5 secs after 5pm", "equals"),
+            worded("= exactly 1.5 secs after 5pm", "exactly"),
+            worded("== exactly 1.5 secs after 5pm", "exactly"),
+            worded("equals exactly 1.5 secs after 5pm", "equals exactly"),
+            worded("= precisely 1.5 secs after 5pm", "precisely"),
+            want(
+                "= exactly 1.5 secs before 5pm",
+                vec![("1.5 secs", Eq, None, None), ("before 5pm", Lt, None, tod("17:00:00"))],
+                "exactly",
+            ),
+        ],
+    );
+    check(
+        &["en"],
+        &[worded("equal to 1.5 secs after 5pm", "equal"), worded("is equal to 1.5 secs after 5pm", "equal")],
+    );
+    check(
+        &["es"],
+        &[
+            antes("igual a 1,5 segundos antes de las 17:00", "igual"),
+            antes("es igual a 1,5 segundos antes de las 17:00", "igual"),
+            antes("= exactamente 1,5 segundos antes de las 17:00", "exactamente"),
+        ],
+    );
+    check(
+        &["nl"],
+        &[
+            voor("gelijk aan 1,5 seconde voor 17:00", "gelijk"),
+            voor("is gelijk aan 1,5 seconde voor 17:00", "gelijk"),
+            voor("= precies 1,5 seconde voor 17:00", "precies"),
+        ],
+    );
     // Anything else before the length leaves it uncompared: a sign on
-    // the line before, an approximation (as `about`), an arrow, a quote
-    // marker opening a line, a markup tag.
+    // the line before, an approximation (as `about`, also after a sign),
+    // an exactness word alone, a plain verb, an arrow, a quote marker
+    // opening a line, a markup tag.
     check(
         &["en"],
         &[
+            free("exactly 1.5 secs after 5pm", "exactly 1.5 secs 5pm"),
+            free("= exactly\n\n1.5 secs after 5pm", "exactly 1.5 secs 5pm"),
+            free("=\nexactly 1.5 secs after 5pm", "exactly 1.5 secs 5pm"),
+            free("= about 1.5 secs after 5pm", "1.5 secs 5pm"),
+            free("is 1.5 secs after 5pm", "1.5 secs 5pm"),
             free("=\n\n1.5 secs after 5pm", "1.5 secs 5pm"),
             free("!=\n1.5 secs after 5pm", "1.5 secs 5pm"),
             free("~ 1.5 secs after 5pm", "1.5 secs 5pm"),
