@@ -67,6 +67,7 @@ In PowerShell, with clang 20 or newer on the path:
 
 ```powershell
 $env:TURBO_CLANG = "clang.exe"
+$env:TURBO_TEST_DEVICE = "levelzero"
 $env:TURBO_TEST_REQUIRE_LEVELZERO = "1"
 cargo build --locked -p turbo --release --features levelzero
 cargo test --locked -p turbo --features levelzero --test levelzero devices::listed_devices_match_the_driver -- --nocapture
