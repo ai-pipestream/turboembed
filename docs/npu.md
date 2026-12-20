@@ -522,9 +522,10 @@ artifact and the reference IDs and lengths. Keep GLiREL and the
 converted IR local under its [licence](glirel-relations.md).
 
 ```sh
-python -m unittest bundle.reference.test_deberta_ir
+python -m unittest bundle.reference.test_deberta_ir bundle.reference.test_deberta_probe
 python -m bundle.reference.deberta_ir "$bundle" "$output/s256" --seq 256
 python -m bundle.reference.deberta_ir "$bundle" "$output/s512" --seq 512
+sha256sum "$output"/s{256,512}/cpu.json
 ```
 
 Each run fixes the batch at one and folds the relative position indices
@@ -539,22 +540,43 @@ bundle must exercise both padded and full frames. The GLiNER row gates
 in `analysis/gliner/tests/real_device.rs` apply here too, with maximum
 absolute difference below 0.025 and minimum cosine at least 0.99999.
 
-A successful run writes a new directory with `model.xml`, `model.bin`
-and `cpu.json`. The receipt records the model, manifest and IR digests,
-shape, OpenVINO version and per-case differences. It covers CPU
-conversion only. To probe the compiler on Windows, run the following
-in each output directory with OpenVINO installed.
+Each output directory contains the IR (`model.xml` and `model.bin`),
+the packed IDs and upstream F32 live rows (`cases.npz`), and a CPU
+receipt (`cpu.json`). The receipt records the model, shape, OpenVINO
+version, per-case differences and SHA-256 digests of the manifest,
+IR and replay data. Keep the two receipt digests from the exporter
+separately. Treat replay data like the model weights.
+
+### Probe the Intel driver on Windows
+
+Copy each complete output directory to the Windows host. From the
+repository root, use Python 3.12 with the reference versions of
+OpenVINO and NumPy. Repeat for each shape with its own digest and
+new report and log filenames.
 
 ```powershell
-Get-FileHash model.xml, model.bin -Algorithm SHA256
-python -c "import openvino as ov; m = ov.Core().compile_model('model.xml', 'NPU'); print(m.get_property('EXECUTION_DEVICES'))"
+python -m pip install openvino==2026.3.0 numpy==2.5.3
+$sha = Read-Host 'SHA-256 of s256/cpu.json from the exporter'
+python -m bundle.reference.deberta_probe .\s256 .\s256.json --cpu-sha256 $sha *> .\s256.log
+if ($LASTEXITCODE -ne 0) { throw 'Inspect s256.json and s256.log' }
 ```
 
-Check the digests against `cpu.json` and retain the device, driver and
-compiler versions and the full compiler log, including any rejected
-operator. This probe uses the OpenVINO plugin. The production packages
-still refuse the NPU. Level Zero loading, package selection, windowing,
-device timings and served parity remain unverified for these encoders.
+The probe verifies all three files against the trusted CPU receipt.
+It selects the Intel driver compiler, bypasses driver caching for
+compilation and checks the compiler version and execution device on
+both the fresh model and its reimported blob. The report includes the
+host OS, driver and compiler versions, compile and in-memory import
+times, and live-row differences for each case. The host CPU (F32 hint)
+and both NPU runs use the first full frame for five warm-ups followed
+by 50 synchronous calls. The median and 95th percentile include input
+and output handling.
+
+Keep the JSON and full log together, including any refused operator.
+A missing NPU, compiler substitution, failed import or live rows outside
+the CPU limits cause a nonzero exit. The CPU limits are a diagnostic
+check pending measurement of device-specific bounds. This probe does
+not test Level Zero loading, logits, decoding or serving. The production
+packages still refuse the NPU for these encoders.
 
 ## Windows notes
 

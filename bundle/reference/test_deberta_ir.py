@@ -6,8 +6,10 @@ import tempfile
 import unittest
 
 import numpy as np
+import openvino as ov
 
 from bundle.reference.deberta_ir import digest, export, metrics
+from bundle.reference.deberta_probe import read_export, measure
 
 BUNDLE = Path(__file__).resolve().parents[2] / "testdata/tiny-deberta-bundle"
 
@@ -29,6 +31,11 @@ class DebertaIrTest(unittest.TestCase):
             self.assertEqual(rows[0]["length"], 2)
             self.assertLess(max(row["max_abs"] for row in rows), 0.025)
             self.assertGreaterEqual(min(row["min_cosine"] for row in rows), 0.99999)
+            core = ov.Core()
+            graph, cases = read_export(core, out, digest(out / "cpu.json"), {})
+            result = {}
+            measure(core.compile_model(graph, "CPU", {"INFERENCE_PRECISION_HINT": "f32"}), cases, result)
+            self.assertEqual(result["cases"], rows)
             with self.assertRaises(FileExistsError):
                 export(BUNDLE, out, 64)
 
