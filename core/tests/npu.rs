@@ -277,8 +277,6 @@ impl Drop for Ctx {
     }
 }
 
-/// A buffer is driver-allocated host memory and exports as its host
-/// address; any other placement is refused.
 /// An extractive QA bundle is one FORMAT_SAFETENSORS artifact (manifest
 /// rule), which the npu backend does not load, so the task is refused
 /// with that reason rather than offered and then failing at model_load.
@@ -300,6 +298,8 @@ fn extractive_qa_and_rerank_are_refused_with_the_reason() {
     }
 }
 
+/// A buffer is driver-allocated host memory and exports as its host
+/// address; any other placement is refused.
 #[test]
 fn buffers_are_host_memory_the_device_reads() {
     let rt = Rt::new();
