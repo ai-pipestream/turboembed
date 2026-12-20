@@ -1,45 +1,39 @@
-name: Windows Intel host probe for 2175
+name: Windows host checks for 2434 and 4610
 on:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  intel:
+  windows:
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 40
     env:
       CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
       RUSTFLAGS: -D warnings
     steps:
       - run: git config --global core.autocrlf false
-      - uses: actions/checkout@v7
-        with:
-          ref: 9fc78ec76a394b62f9b8d6f72d340db3e3349019
-          persist-credentials: false
       - uses: dtolnay/rust-toolchain@1.98
         with:
           components: clippy
-      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e
-        id: msys
+      - uses: actions/checkout@v7
         with:
-          msystem: CLANG64
-          install: mingw-w64-clang-x86_64-clang
-          cache: false
-      - name: Windows toolchain
-        run: |
-          git rev-parse HEAD
-          rustc -Vv
-          $clang = Join-Path "${{ steps.msys.outputs.msys2-location }}" 'clang64\bin\clang.exe'
-          & $clang --version
-          & $clang --print-targets
-          "TURBO_CLANG=$clang" >> $env:GITHUB_ENV
-      - name: Build the Level Zero library
-        run: cargo build --locked -p turbo --features levelzero --release
-      - name: Build both Intel backends with the server
-        run: cargo build --locked -p turbo -p turbo-kserve --features turbo/levelzero,turbo/npu --release
-      - name: Check the host and caller tests
-        run: cargo clippy --locked -p turbo --features levelzero,npu --all-targets -- -D warnings
-      - name: Run host unit tests
-        run: cargo test --locked -p turbo --features levelzero,npu --lib
-      - name: Link device tests without running them
-        run: cargo test --locked -p turbo --features levelzero,npu --test levelzero --test levelzero_debug_keys --test levelzero_page_faults --test npu --no-run
+          ref: a5161016ee03706dd15b869497a9518292628b4a
+          path: example
+          persist-credentials: false
+      - name: C ABI including CPU after simulated NPU
+        working-directory: example
+        run: cargo test --locked -p turbo --test abi
+      - uses: actions/checkout@v7
+        with:
+          ref: a16b374fb8ca54f0e2d69c565ee306205f74a684
+          path: qa
+          persist-credentials: false
+      - name: QA tests on the Windows host
+        working-directory: qa
+        env:
+          TURBO_TEST_DEVICE: cpu
+        run: cargo test --locked -p turbo --features npu --lib --test qa_decode --test qa_inference --test models --test conformance
+      - name: Check NPU caller code on MSVC
+        working-directory: qa
+        run: cargo clippy --locked -p turbo --features npu --all-targets -- -D warnings
