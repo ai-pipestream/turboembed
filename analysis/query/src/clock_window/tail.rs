@@ -6,6 +6,17 @@
 use super::{hour_before, is_clock_qualifier_ctx, token_at, token_has_digit, token_is, token_is_spelled_hour};
 use crate::lang_model::with_lowercase;
 
+/// Cross both the conjunction and the signed article in a pair of
+/// Spanish clock bounds, as in `lunes > las 3 en punto y < las 5`.
+pub(crate) fn joined_bound(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
+    let conjunction = |i| token_is(text, starts, ends, i, "y") || token_is(text, starts, ends, i, "o");
+    let signed_article = |i: usize| {
+        i < starts.len()
+            && crate::spanish_clock::clock_article_sign(text, starts[i] as usize, ends[i] as usize).is_some()
+    };
+    (conjunction(k) && signed_article(k + 1)) || (k > 0 && conjunction(k - 1) && signed_article(k))
+}
+
 /// Extends a window that stopped at its right reach through the tail of a
 /// clock whose hour is inside it, but only when the tail carries a
 /// meridiem or `en punto`: the grammar then sees the qualifier that sets

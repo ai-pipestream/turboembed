@@ -92,6 +92,26 @@ impl PricedFraction {
         src[self.end..].trim_start().split(|c: char| !c.is_alphabetic()).next().unwrap_or_default()
     }
 
+    // The date check runs before filter selection. It must agree with
+    // the later length check on a day qualifier that stands alone.
+    fn before_standalone_qualifier(&self, src: &str) -> bool {
+        let gap = &src[self.end..];
+        let tail = gap.trim_start();
+        if !super::is_space(&gap[..gap.len() - tail.len()]) {
+            return false;
+        }
+        let word = self.next_word(src);
+        crate::lang_model::with_lowercase(word, |w| {
+            super::filters::standalone_qualifier(w, || {
+                let rest = &tail[word.len()..];
+                let after = rest.trim_start();
+                let next = after.split(|c: char| !c.is_alphanumeric()).next().unwrap_or_default();
+                super::is_space(&rest[..rest.len() - after.len()])
+                    && (next.eq_ignore_ascii_case("day") || next.eq_ignore_ascii_case("days"))
+            })
+        })
+    }
+
     // In "1/2-3/4 hours" and "1/16 to 3/4 months", the unit
     // after the second slash count belongs to the pair.
     fn shared_unit_range(&self, src: &str) -> Option<Span> {
@@ -109,8 +129,10 @@ impl PricedFraction {
         };
         let start = src.len() - upper.trim_start().len();
         let upper = proper_fraction(src, start)?;
-        (!turbo_grammar::engine::paragraph_break_in(&src[self.end..start]) && upper.has_unit(src))
-            .then_some(Span::new(self.start as u32, upper.end as u32))
+        (!turbo_grammar::engine::paragraph_break_in(&src[self.end..start])
+            && !upper.before_standalone_qualifier(src)
+            && upper.has_unit(src))
+        .then_some(Span::new(self.start as u32, upper.end as u32))
     }
 
     // A digit fraction has no joining word to select a language. Check
@@ -225,7 +247,8 @@ fn proper_fraction(src: &str, start: usize) -> Option<PricedFraction> {
 /// the calendar reading is valid, even when the pair can be a fraction.
 pub(crate) fn follows_priced_amount(src: &str, start: usize) -> bool {
     priced_fraction(src, start).is_some_and(|fraction| {
-        fraction.ambiguous_unit_fraction || fraction.has_unit(src) || fraction.shared_unit_range(src).is_some()
+        !fraction.before_standalone_qualifier(src)
+            && (fraction.ambiguous_unit_fraction || fraction.has_unit(src) || fraction.shared_unit_range(src).is_some())
     })
 }
 

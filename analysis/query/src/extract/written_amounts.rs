@@ -8,8 +8,11 @@
 //! the amount of `3 meter en een half`. Money reads the half as half of
 //! its unit, in `halved_money`: `5 dollars and a half` is 5.5 dollars.
 //!
-//! A filter starting inside an amount reads only its last part, such as
-//! `2 months ago` in `1 1/2 months ago`. It is dropped as free text.
+//! A time or quantity filter that starts inside such an amount reads only its
+//! last part as the length: `2 months ago` in `1 1/2 months ago`, `3/2
+//! days after today` in `1 3/2 days after today`. One that lies inside
+//! the amount reads it as something else: the slash date `1/2` in `1/2
+//! días después de hoy`. Both are dropped, so the phrase stays free text.
 
 mod currency;
 mod filters;

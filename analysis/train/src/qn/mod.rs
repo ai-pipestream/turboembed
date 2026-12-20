@@ -3,8 +3,7 @@
 //! parameter agrees bit for bit after every iteration.
 //!
 //! `QNTrainer` hands the negative log likelihood of the indexed events
-//! (`NegLogLikelihood`, or `ParallelNegLogLikelihood` with `Threads` above
-//! one) to `QNMinimizer`, which wraps it in the L2 penalty, keeps the last
+//! (`NegLogLikelihood`, on `Threads` threads) to `QNMinimizer`, which wraps it in the L2 penalty, keeps the last
 //! `NumOfUpdates` corrections for the two loop recursion, and takes a
 //! backtracking line search step per iteration (`LineSearch`; the
 //! constrained one of Andrew and Gao when `L1Cost` is above zero). It stops
@@ -18,11 +17,10 @@
 //!
 //! - Every sum in the order the loops add it: an event's sums over its
 //!   context in context order, the log likelihood and the gradient over
-//!   the events in index order, and with `Threads` above one the events
-//!   cut into the JVM's chunks (`n / threads` each, the last one taking the
-//!   rest) with each chunk's sums added in chunk order. Unlike `GISTrainer`,
-//!   the JVM adds the chunks in a fixed order here, so a run with several
-//!   threads is reproducible there too.
+//!   the events in index order. `Threads` above one runs the passes over
+//!   the events on that many threads without changing the order of any
+//!   sum, so every thread count trains the same model, bit for bit, as
+//!   one thread does (see [`objective`]).
 //! - `f64::exp` and `f64::ln` in the log sum
 //!   of exponentials; `sqrt` is IEEE 754's in both.
 //! - A value from an `OnePassRealValue` index is read at the context
@@ -83,8 +81,8 @@ const SHRINK: f64 = 0.5;
 pub struct QnParams {
     /// `Iterations`, default 100.
     pub iterations: i32,
-    /// `Threads`, default 1: how the events are chunked (see the module
-    /// documentation); every chunk is computed here on one thread.
+    /// `Threads`, default 1: the threads the objective and its gradient
+    /// are computed on. The trained model does not depend on it.
     pub threads: i32,
     /// `L1Cost`, default 0.1.
     pub l1_cost: f64,

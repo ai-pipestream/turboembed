@@ -164,3 +164,19 @@ fn dutch_shift_after_a_suffix_price_keeps_the_fraction() {
         }
     }
 }
+
+#[test]
+fn day_qualifiers_after_a_price_need_a_day_word() {
+    for (price, pair, qualifier, start, end) in [
+        ("€20", "1/2", "working lunch", "2027-01-02T00:00", "2027-01-03T00:00"),
+        ("5€", "3/4", "laboral", "2027-03-04T00:00", "2027-03-05T00:00"),
+        ("£12.5", "1/16", "hábiles", "2027-01-16T00:00", "2027-01-17T00:00"),
+        ("20$", "1/2", "business report", "2027-01-02T00:00", "2027-01-03T00:00"),
+        ("$5", "1/2-3/4", "business meeting", "2026-01-02T00:00", "2026-03-05T00:00"),
+    ] {
+        check(&format!("{price} {pair} {qualifier}"), &[(price.into(), None, None), date(pair, start, end)]);
+    }
+    for phrase in ["1/2 working days after today", "1/2 días hábiles después de hoy", "1/2\n\nbusiness meeting"] {
+        check(&format!("$20 {phrase}"), &[price()]);
+    }
+}

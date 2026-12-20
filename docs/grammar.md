@@ -791,6 +791,10 @@ where they choose a reading:
   part of the amount, such as `2 months ago` in `1 1/2 months ago` or
   `3 hours` in `1 1/3 hours ago`. Neither a zero denominator (`1 1/0`)
   nor an improper fraction after a whole number (`1 3/2`) gives a length.
+  A digit fraction right before a length unit is that length's amount
+  and never a date, in every language profile: `1/2 días después de
+  hoy`, `hace 1/2 días` and `1/2 dag na vandaag` read as `0,5 días` and
+  `0,5 dag` do, while `reunión el 1/2` is still February 1 or January 2.
   A number immediately after a price sign (`$`, `€`, `£`, `¥`, or another
   sign the query's money reader reads: `₹`, `₩`, `₽`, `₺`, `₪`, `฿`, `₫`)
   is a price rather than the whole part of a following fraction, so `$5 ½
@@ -807,9 +811,14 @@ where they choose a reading:
   After a price, a slash pair can be a date or a fraction. A bare
   `1/n` favors a fraction when both fields could be a month, as in
   `$20 1/2` and `$20 1/12`. In `$20 1/2 at 3pm`, `1/2` stays free
-  text and the clock stands alone. A proper fraction followed by a
-  unit keeps its fractional reading, as in `$5 3/4 second`, `€12.5 1/16 kg`
-  and `$5 3/4 per hour`. Two fractions can share the unit, as in
+  text and the clock stands alone. In `$5 1/2 business meeting`, the
+  word `business` stands alone as a qualifier, so `1/2` keeps its date
+  reading. In `$5 1/2 business days`, it belongs to the length.
+  A proper fraction before a unit cannot become a date. The query
+  reads the duration in `$5 3/4 second` and the rate in `$5 3/4 per hour`.
+  It extracts 0.0625 kg from `€12.5 1/16 kg` but leaves `1/16 kg` in
+  free text after the whole price in `$20 1/16 kg`.
+  Two fractions can share the unit, as in
   `1/2-3/4 hours`. If the query cannot read the whole range, it leaves
   the range in free text. For example, `$20 1/2-3/4 kg` gives only $20.
   The calendar rules can read a day above 12 (`$20 1/16`), a padded
