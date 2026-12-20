@@ -1,4 +1,4 @@
-name: Windows host checks for 2434 and 4610
+name: Windows offline driver probe tests for 4637
 on:
   workflow_dispatch:
 permissions:
@@ -6,34 +6,15 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 40
-    env:
-      CARGO_PROFILE_TEST_DEBUG: '0'
-      CARGO_PROFILE_DEV_DEBUG: '0'
-      RUSTFLAGS: -D warnings
+    timeout-minutes: 20
     steps:
-      - run: git config --global core.autocrlf false
-      - uses: dtolnay/rust-toolchain@1.98
-        with:
-          components: clippy
       - uses: actions/checkout@v7
         with:
-          ref: a5161016ee03706dd15b869497a9518292628b4a
-          path: example
+          ref: 0e2707da9b76449e27eb6a09d1203d00c1a3392a
           persist-credentials: false
-      - name: C ABI including CPU after simulated NPU
-        working-directory: example
-        run: cargo test --locked -p turbo --test abi
-      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v5
         with:
-          ref: a16b374fb8ca54f0e2d69c565ee306205f74a684
-          path: qa
-          persist-credentials: false
-      - name: QA tests on the Windows host
-        working-directory: qa
-        env:
-          TURBO_TEST_DEVICE: cpu
-        run: cargo test --locked -p turbo --features npu --lib --test qa_decode --test qa_inference --test models --test conformance
-      - name: Check NPU caller code on MSVC
-        working-directory: qa
-        run: cargo clippy --locked -p turbo --features npu --all-targets -- -D warnings
+          python-version: '3.12'
+      - run: python -m pip install openvino==2026.3.0 numpy==2.5.3
+      - run: python -c "import openvino as ov; print(ov.get_version(), ov.Core().available_devices)"
+      - run: python -m unittest -v bundle.reference.test_deberta_probe
