@@ -1168,6 +1168,9 @@ where they choose a reading:
   range starts three months after tomorrow and runs through the
   following Friday. In `entre 15/06 y 3 meses después de hoy a las
   16:00`, the calendar range and the clock stand separately.
+  The clock gives no clue about the date at the other end.
+  In `entre 1/2 y 3 meses después de hoy a las 16:00`, only the
+  clock produces a filter. The fractional move stays free text.
   A clock alone can anchor a move in clock units. In `1.5 to 3 months
   and 30 minutes before 5pm`, the separate length and clock bound
   stand because the length includes months.

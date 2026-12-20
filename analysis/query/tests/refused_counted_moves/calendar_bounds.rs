@@ -147,8 +147,8 @@ fn a_spanish_clock_after_a_date_range_stays_separate() {
         for (date, first, clock, seconds) in [
             ("15/06", "2026-06-15T00:00", "16:00", 60),
             ("01/02", "2026-02-01T00:00", "08:30", 60),
-            ("2/3", "2026-03-02T00:00", "4pm", 3600),
-            ("3/4", "2026-04-03T00:00", "4pm", 3600),
+            ("15/06", "2026-06-15T00:00", "4pm", 3600),
+            ("01/02", "2026-02-01T00:00", "4pm", 3600),
         ] {
             let range = format!("entre {date} y 3 meses después de hoy");
             let start = Some(local(first));
@@ -160,6 +160,36 @@ fn a_spanish_clock_after_a_date_range_stays_separate() {
                 &[(&range, Range, start, end), (clock, Range, lo, hi)],
                 &[(&range, start, end), (clock, lo, hi)],
             );
+        }
+    })
+}
+
+#[test]
+fn a_clock_does_not_turn_a_fraction_of_a_month_into_a_date() {
+    profiles(|q| {
+        for count in ["1/2", "2/3", "3/4", "0.5", "½"] {
+            let phrase = format!("entre {count} y 3 meses después de hoy");
+            for suffix in ["", " a la casa", " a la venta", " a las reuniones", " a la mañana"] {
+                q.check(&format!("{phrase}{suffix}"), &[], &[]);
+            }
+            for (cue, clock, time, seconds) in [
+                ("a las", "4pm", "16:00", 3600),
+                ("a las", "16:00", "16:00", 60),
+                ("a la", "1", "01:00", 3600),
+                ("a las", "08:30", "08:30", 60),
+                ("a la", "una", "01:00", 3600),
+                ("a las", "cuatro", "04:00", 3600),
+            ] {
+                let start = local(&format!("1970-01-01T{time}"));
+                let (lo, hi) = (Some(start), Some(start + seconds));
+                let query = format!("{phrase} {cue} {clock}");
+                q.check(&query, &[(clock, Range, lo, hi)], &[(clock, lo, hi)]);
+                assert!(q.one.analyze(&query).unwrap().free_text.contains("meses"));
+                assert!(q.profile.analyze(&query).unwrap().free_text.contains("meses"));
+                if clock == "16:00" {
+                    q.check(&format!("{phrase}, {cue} {clock}"), &[(clock, Range, lo, hi)], &[(clock, lo, hi)]);
+                }
+            }
         }
     })
 }
