@@ -2,10 +2,11 @@
 //! `NormalizationProfiles`) and [`TermAnnotator`], the pipeline step that
 //! writes [`Terms`] (`turbo:terms`) aligned to `turbo:tokens`.
 
+use std::borrow::Cow;
 use std::sync::{Arc, OnceLock};
 
-use turbo_analysis::{Annotator, Error, Layer, Refs, View};
-use turbo_analysis_layers::{Language, Lemmas, PosTags, Strs, Terms, Tokens};
+use turbo_analysis::{Annotator, Error, IxRange, Layer, Refs, View};
+use turbo_analysis_layers::{Language, Lemmas, PosTags, Strs, Terms, Tokens, WordLemmas, WordPosTags, Words};
 use turbo_langdetect::NgramModel;
 use turbo_normalize::{AccentFold, GermanUmlauts};
 use turbo_unicode::java::code_point::is_whitespace as is_java_whitespace;
@@ -227,8 +228,9 @@ struct ProfileAnalyzers {
 }
 
 /// Pipeline step that reads `turbo:tokens` (and optionally `turbo:language`,
-/// `turbo:pos`, and `turbo:lemmas`) and writes [`Terms`] (`turbo:terms`),
-/// aligned to `turbo:tokens`.
+/// `turbo:pos` or `turbo:pos<turbo:words>`, and `turbo:lemmas` or
+/// `turbo:lemmas<turbo:words>` via `turbo:words`) and writes [`Terms`]
+/// (`turbo:terms`), aligned to `turbo:tokens`.
 #[derive(Clone, Debug)]
 pub struct TermAnnotator {
     choice: AnalyzerChoice,
@@ -285,12 +287,65 @@ impl TermAnnotator {
     }
 }
 
+fn resolve_word_ranges(
+    text: &str,
+    tokens: &Tokens,
+    use_word_pos: bool,
+    use_word_lemmas: bool,
+    words: Option<&Words>,
+    word_pos: Option<&WordPosTags>,
+    word_lemmas: Option<&WordLemmas>,
+) -> Result<Option<Vec<IxRange<Words>>>, Error> {
+    if !use_word_pos && !use_word_lemmas {
+        return Ok(None);
+    }
+    let Some(w) = words else {
+        return Err(Error::Annotator {
+            annotator: TermAnnotator::ID,
+            detail: "word-anchored tags or lemmas require turbo:words".into(),
+        });
+    };
+    w.check_against(text, tokens).map_err(|detail| Error::Annotator { annotator: TermAnnotator::ID, detail })?;
+    let m = w.len();
+    if use_word_pos && let Some(wp) = word_pos {
+        if wp.len() != m {
+            return Err(Error::Annotator {
+                annotator: TermAnnotator::ID,
+                detail: format!("word pos has {} items, words has {m}", wp.len()),
+            });
+        }
+        wp.check().map_err(|detail| Error::Annotator { annotator: TermAnnotator::ID, detail })?;
+    }
+    if use_word_lemmas
+        && let Some(wl) = word_lemmas
+        && wl.len() != m
+    {
+        return Err(Error::Annotator {
+            annotator: TermAnnotator::ID,
+            detail: format!("word lemmas has {} items, words has {m}", wl.len()),
+        });
+    }
+    Ok(Some(w.by_token(tokens.spans.len())))
+}
+
 impl Annotator for TermAnnotator {
     const ID: &'static str = "turbo-stem:terms";
-    type Reads = (View, Tokens, Option<Language>, Option<PosTags>, Option<Lemmas>);
+    type Reads = (
+        View,
+        Tokens,
+        Option<Language>,
+        Option<PosTags>,
+        Option<Lemmas>,
+        Option<Words>,
+        Option<WordPosTags>,
+        Option<WordLemmas>,
+    );
     type Writes = (Terms,);
 
-    fn annotate(&self, (view, tokens, language, pos, lemmas): Refs<'_, Self>) -> Result<(Terms,), Error> {
+    fn annotate(
+        &self,
+        (view, tokens, language, pos, lemmas, words, word_pos, word_lemmas): Refs<'_, Self>,
+    ) -> Result<(Terms,), Error> {
         if tokens.spans.view() != view.id() {
             return Err(Error::Annotator { annotator: Self::ID, detail: "the tokens are in another view".into() });
         }
@@ -312,14 +367,18 @@ impl Annotator for TermAnnotator {
             });
         }
 
-        let analyzer = self.resolve_analyzer(language);
         let text = view.text();
         let (starts, ends) = tokens.spans.columns();
+        let use_word_pos = pos.is_none() && word_pos.is_some();
+        let use_word_lemmas = lemmas.is_none() && word_lemmas.is_some();
+        let word_ranges =
+            resolve_word_ranges(text, tokens, use_word_pos, use_word_lemmas, words, word_pos, word_lemmas)?;
 
+        let analyzer = self.resolve_analyzer(language);
         let mut surface = Strs::default();
         let mut folded = Strs::default();
         let mut stem_col = analyzer.has_stemmer().then(Strs::default);
-        let mut lemma_col = (lemmas.is_some() || analyzer.has_lemmatizer()).then(Strs::default);
+        let mut lemma_col = (lemmas.is_some() || use_word_lemmas || analyzer.has_lemmatizer()).then(Strs::default);
 
         for (i, (&start, &end)) in starts.iter().zip(ends).enumerate() {
             let token = (start <= end).then(|| text.get(start as usize..end as usize)).flatten().ok_or_else(|| {
@@ -328,9 +387,19 @@ impl Annotator for TermAnnotator {
                     detail: format!("token {i} span {start}..{end} is not a valid slice of a {}-byte view", text.len()),
                 }
             })?;
-            let pos_tag = pos.map(|p| p.tagset.label(p.tags[i]));
+            let range = word_ranges.as_ref().map(|r| r[i]);
+            let pos_tag = match (pos, word_pos, words, range) {
+                (Some(p), _, _, _) => Some(p.tagset.label(p.tags[i])),
+                (None, Some(wp), Some(w), Some(r)) => w.token_pos_label(r, wp),
+                _ => None,
+            };
+            let doc_lemma: Option<Cow<'_, str>> = match (lemmas, word_lemmas, words, range) {
+                (Some(dl), _, _, _) => Some(Cow::Borrowed(dl.lemma.get(i))),
+                (None, Some(wl), Some(w), Some(r)) => w.token_lemma(r, wl),
+                _ => None,
+            };
             let (folded_tok, stem_tok, lemma_tok) = analyzer
-                .analyze_for_annotator(token, pos_tag, lemmas.is_some())
+                .analyze_for_annotator(token, pos_tag, doc_lemma.is_some())
                 .map_err(|e| Error::Annotator { annotator: Self::ID, detail: e.to_string() })?;
 
             surface.push(token);
@@ -339,10 +408,12 @@ impl Annotator for TermAnnotator {
                 stems.push(s);
             }
             if let Some(lemma_out) = &mut lemma_col {
-                if let Some(doc_lemmas) = lemmas {
-                    lemma_out.push(doc_lemmas.lemma.get(i));
+                if let Some(l) = &doc_lemma {
+                    lemma_out.push(l);
                 } else if let Some(l) = &lemma_tok {
                     lemma_out.push(l);
+                } else {
+                    lemma_out.push(token);
                 }
             }
         }

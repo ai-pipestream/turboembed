@@ -3,13 +3,15 @@
 //! or lemmas when the document holds no graph.
 
 use std::any::TypeId;
+use std::borrow::Cow;
 
-use turbo_analysis::{Ix, Key, Layer};
-use turbo_analysis_layers::{Lemmas, Stems, TokenGraph, Tokens};
+use turbo_analysis::{Ix, IxRange, Key, Layer};
+use turbo_analysis_layers::{Lemmas, Stems, TokenGraph, Tokens, WordLemmas, Words};
 
 use super::entities::token_arc_kind_str;
 use super::{Failure, SearchProjCx};
 use crate::proto::result::{SearchLexicalToken, SearchSentenceRow};
+use crate::results::typed::is_aligned_to;
 
 fn find_sentence_index(sentences: &[SearchSentenceRow], span_start: u32) -> Option<u32> {
     if sentences.is_empty() {
@@ -17,6 +19,24 @@ fn find_sentence_index(sentences: &[SearchSentenceRow], span_start: u32) -> Opti
     }
     let idx = sentences.partition_point(|s| s.span_end <= span_start);
     sentences.get(idx).filter(|s| span_start >= s.span_start && span_start < s.span_end).map(|s| s.index)
+}
+
+fn kept_word_lemmas<'a>(
+    cx: &'a SearchProjCx<'_>,
+    tokens: &Tokens,
+    view_text: &str,
+) -> Option<(&'a Words, &'a WordLemmas, Vec<IxRange<Words>>)> {
+    let tok_key = Key::<Tokens>::DEFAULT.id();
+    let words_key = Key::<Words>::DEFAULT.id();
+    let wl_key = Key::<WordLemmas>::DEFAULT.id();
+    let words = cx.kept::<Words>().filter(|w| {
+        w.tokens_key.id() == tok_key
+            && cx.doc.made_on(words_key).contains(&tok_key)
+            && w.check_against(view_text, tokens).is_ok()
+    })?;
+    let wl =
+        cx.kept::<WordLemmas>().filter(|wl| wl.len() == words.len() && is_aligned_to(cx.doc, wl_key, words_key))?;
+    Some((words, wl, words.by_token(tokens.len())))
 }
 
 pub(super) fn project_lexical_tokens(
@@ -54,14 +74,19 @@ pub(super) fn project_lexical_tokens(
         let lemmas = cx.kept::<Lemmas>();
         let view = tokens.spans.view();
         let view_text = cx.doc.text(view);
+        let word_lemmas = if lemmas.is_none() { kept_word_lemmas(cx, tokens, view_text) } else { None };
         for i in 0..tokens.len() {
             let span = tokens.spans.get(Ix::new(i as u32));
-            let term = if let Some(s) = stems.filter(|s| i < s.len()) {
-                s.stem.get(i)
+            let term: Cow<'_, str> = if let Some(s) = stems.filter(|s| i < s.len()) {
+                Cow::Borrowed(s.stem.get(i))
             } else if let Some(l) = lemmas.filter(|l| i < l.len()) {
-                l.lemma.get(i)
+                Cow::Borrowed(l.lemma.get(i))
+            } else if let Some((words, wl, ranges)) = &word_lemmas
+                && let Some(lemma) = words.token_lemma(ranges[i], wl)
+            {
+                lemma
             } else {
-                view_text.get(span.range()).unwrap_or_default()
+                Cow::Borrowed(view_text.get(span.range()).unwrap_or_default())
             };
             if term.is_empty() {
                 continue;
@@ -74,7 +99,7 @@ pub(super) fn project_lexical_tokens(
                 .or_else(|| find_sentence_index(sentences, span_start));
             out.push(SearchLexicalToken {
                 instance: String::new(),
-                term: term.to_owned(),
+                term: term.into_owned(),
                 pos: i as u32,
                 pos_len: 1,
                 span_start,

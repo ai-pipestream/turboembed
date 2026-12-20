@@ -2,17 +2,19 @@
 //! for `SearchDocumentProjection` (`#2345`).
 
 use std::any::TypeId;
+use std::borrow::Cow;
 
 use turbo_analysis::{Annotator, Document, Ix, IxRange, Key, Layer, Span, View, ViewId};
 use turbo_analysis_layers::{
     Dependencies, Entities, EpistemicStatus, Modality, ModalityPolarity, ModalityTag, TokenArcKind, Tokens,
+    WordDependencies, Words,
 };
 use turbo_entity_linker::LinkedEntities;
 use turbo_relation::ModalityAnnotator;
 
 use super::{Failure, SearchProjCx};
 use crate::proto::result::{SearchEntityPolarities, SearchLinkedEntity};
-use crate::results::typed::aligned_key;
+use crate::results::typed::{aligned_key, is_aligned_to};
 use crate::results::wire_names;
 
 pub(crate) fn token_arc_kind_str(k: TokenArcKind) -> &'static str {
@@ -34,16 +36,40 @@ fn find_view(doc: &Document, view_id: ViewId) -> Option<&View> {
         .find_map(|k| doc.get_key(&Key::<View>::named(k.name)).filter(|v| v.id() == view_id))
 }
 
+/// Resolves token-level dependencies from kept `Dependencies<Tokens>`, or by
+/// contracting kept `WordDependencies` (`Dependencies<Words>`) over kept
+/// `Words`, dropping intra-token arcs.
+fn resolve_token_dependencies<'a>(cx: &'a SearchProjCx<'_>) -> Option<Cow<'a, Dependencies>> {
+    let tokens = cx.kept::<Tokens>()?;
+    let tok_key = Key::<Tokens>::DEFAULT.id();
+    if let Some(deps) = cx
+        .kept::<Dependencies>()
+        .filter(|d| d.head.len() == tokens.len() && is_aligned_to(cx.doc, Key::<Dependencies>::DEFAULT.id(), tok_key))
+    {
+        return Some(Cow::Borrowed(deps));
+    }
+    let words_key = Key::<Words>::DEFAULT.id();
+    let wd_key = Key::<WordDependencies>::DEFAULT.id();
+    let view_text = cx.doc.text(tokens.spans.view());
+    let words = cx.kept::<Words>().filter(|w| {
+        w.tokens_key.id() == tok_key
+            && cx.doc.made_on(words_key).contains(&tok_key)
+            && w.check_against(view_text, tokens).is_ok()
+    })?;
+    let word_deps =
+        cx.kept::<WordDependencies>().filter(|d| d.len() == words.len() && is_aligned_to(cx.doc, wd_key, words_key))?;
+    words.project_dependencies(tokens.len(), word_deps).ok().map(Cow::Owned)
+}
+
 /// The kept modality layer, or one made here from the kept tokens and
 /// dependencies when none may leave; a cue is quoted from its view, so
 /// only layers the disclosure lets leave are read.
-fn resolve_modality_layer(cx: &SearchProjCx<'_>) -> Option<Modality> {
+fn resolve_modality_layer(cx: &SearchProjCx<'_>, deps: Option<&Dependencies>) -> Option<Modality> {
     if let Some(m) = cx.kept::<Modality>() {
         return Some(m.clone());
     }
     let tokens = cx.kept::<Tokens>()?;
     let view = find_view(cx.doc, tokens.spans.view())?;
-    let deps = cx.kept::<Dependencies>();
     ModalityAnnotator::new().annotate((view, tokens, deps)).ok().map(|(m,)| m)
 }
 
@@ -72,11 +98,12 @@ fn token_under(deps: &Dependencies, mut tok: usize, ancestor: usize) -> bool {
 /// `Negated`, leaving sibling arguments (such as `nsubj` `"Acme Corp"`) affirmed.
 fn nominal_det_excludes_entity(
     cx: &SearchProjCx<'_>,
+    deps: Option<&Dependencies>,
     modality_view: ViewId,
     cue_span: Span,
     ent_tokens: IxRange<Tokens>,
 ) -> bool {
-    let (Some(tokens), Some(deps)) = (cx.kept::<Tokens>(), cx.kept::<Dependencies>()) else {
+    let (Some(tokens), Some(deps)) = (cx.kept::<Tokens>(), deps) else {
         return false;
     };
     if tokens.spans.view() != modality_view || deps.head.len() != tokens.len() {
@@ -108,6 +135,7 @@ fn nominal_det_excludes_entity(
 fn classify_entity_modality(
     cx: &SearchProjCx<'_>,
     modality: Option<&Modality>,
+    deps: Option<&Dependencies>,
     ent_view: ViewId,
     ent_span: Span,
     ent_tokens: IxRange<Tokens>,
@@ -129,7 +157,7 @@ fn classify_entity_modality(
     let mut resolved_cue = cue;
     if polarity == ModalityPolarity::Negated
         && let Some(c_span) = cue
-        && nominal_det_excludes_entity(cx, m_view, c_span, ent_tokens)
+        && nominal_det_excludes_entity(cx, deps, m_view, c_span, ent_tokens)
     {
         polarity = ModalityPolarity::Affirmed;
         resolved_cue = None;
@@ -146,7 +174,8 @@ fn classify_entity_modality(
 }
 
 pub(crate) fn project_entities(cx: &SearchProjCx<'_>) -> Result<SearchEntityPolarities, Failure> {
-    let modality = resolve_modality_layer(cx);
+    let deps = resolve_token_dependencies(cx);
+    let modality = resolve_modality_layer(cx, deps.as_deref());
     let mut affirmed = Vec::new();
     let mut negated = Vec::new();
     let mut uncertain = Vec::new();
@@ -181,7 +210,7 @@ pub(crate) fn project_entities(cx: &SearchProjCx<'_>) -> Result<SearchEntityPola
                 _ => (None, String::new(), surface.to_owned(), surface.to_owned(), ents.score[i]),
             };
             let (polarity, epistemic, cue) =
-                classify_entity_modality(cx, modality.as_ref(), view, span, ents.tokens[i]);
+                classify_entity_modality(cx, modality.as_ref(), deps.as_deref(), view, span, ents.tokens[i]);
             let item = SearchLinkedEntity {
                 entity_index: i as u32,
                 span_start,

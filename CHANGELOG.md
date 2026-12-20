@@ -1153,6 +1153,18 @@ In what a release holds:
 
 ### Fixed
 
+- `ProjectSearchDocument`, `InspectDocumentWindow` and `turbo-stem:terms`
+  now read the word-anchored tagging layers (`turbo:pos<turbo:words>`,
+  `turbo:lemmas<turbo:words>`, `turbo:dependencies<turbo:words>`) over
+  `turbo:words` when a request runs a bundle's token split head and no
+  token-anchored layer of the same kind is present: one-word tokens take
+  their word's lemma and tag, split tokens join their words' non-empty
+  lemmas in order with a single space, word dependency arcs contract onto
+  their owning tokens with intra-token arcs dropped for entity modality
+  and negation scoping, and `InspectDocumentWindow` labels one-word
+  tokens from `WordPosTags` while showing split tokens' words on
+  `turbo:tokens` and `turbo:words` (docs/grpc-analysis.md,
+  docs/grpc-inspect.md, #4496).
 - `FormatDocument` `conllu` no longer writes empty LEMMA, UPOS, FEATS,
   HEAD and DEPREL columns for a graph that has a `turbo:words` layer
   beside token-anchored tags, lemmas or dependencies (a bundle with a
