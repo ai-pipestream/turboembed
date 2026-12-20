@@ -53,7 +53,7 @@ pub fn device_available(backend: &str) -> Option<(u32, u32, String)> {
 
 pub fn label(name: &str, domain: &str, range: &str) -> OpenRelationLabel {
     let opt = |s: &str| if s.is_empty() { Vec::new() } else { vec![s.to_owned()] };
-    OpenRelationLabel { name: name.into(), threshold: None, symmetric: false, domain: opt(domain), range: opt(range) }
+    OpenRelationLabel { name: name.into(), domain: opt(domain), range: opt(range), ..Default::default() }
 }
 
 pub async fn run_relations(

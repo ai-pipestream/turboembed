@@ -167,6 +167,7 @@ impl Layer for PrecisionCandidates {
             if c.kind.0 as usize >= self.kinds.len() {
                 return Err(format!("precision candidate {i} has an unknown kind"));
             }
+            self.kinds.check_concepts()?;
             if !c.logit.is_finite() || !c.score.is_finite() {
                 return Err(format!("precision candidate {i} has a nonfinite score"));
             }
@@ -232,6 +233,20 @@ impl turbo_analysis::Evidenced for PrecisionCandidates {
             support.push(Support { layer: decisions, start: at, end: at + 1 });
             support.push(Support { layer: tokens, start: range.start.get() as u32, end: range.end.get() as u32 });
             row.push(support.len() as u32);
+        }
+    }
+
+    fn evidence_concepts(&self, iri: &mut Vec<(u32, String)>, scheme: &mut Vec<(u32, String)>) {
+        if !self.kinds.has_concepts() {
+            return;
+        }
+        for (i, &tag) in self.kind.iter().enumerate() {
+            if let Some(v) = self.kinds.iri(tag) {
+                iri.push((i as u32, v.to_owned()));
+            }
+            if let Some(v) = self.kinds.scheme(tag) {
+                scheme.push((i as u32, v.to_owned()));
+            }
         }
     }
 }

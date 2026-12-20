@@ -1,7 +1,7 @@
 use super::*;
 
 pub(super) fn validate_annotation(ctx: &LayerCtx, i: usize, ann: &TypedAnnotation) -> Result<(), Failure> {
-    let LayerCtx { text, offsetter, known_models, token_len, ref target_bounds, layer_len, lid, .. } = *ctx;
+    let LayerCtx { text, offsetter, known_models, token_len, layer_len, lid, .. } = *ctx;
     if let Some(mref) = &ann.model_ref {
         check_model_ref(known_models, &format!("{lid}[{i}].model_ref"), mref)?;
     }
@@ -55,22 +55,42 @@ pub(super) fn validate_annotation(ctx: &LayerCtx, i: usize, ann: &TypedAnnotatio
             check_head_in_range("phrase", lid, i, ph.head_token, ph.token_start, ph.token_end)?;
             check_parent("phrase", lid, i, ph.parent_index)?;
         }
-        Value::Entity(ent) => {
-            check_token_range(token_len, "entity", lid, i, ent.token_start, ent.token_end)?;
-            for (v_ix, vote) in ent.votes.iter().enumerate() {
-                if let Some(vm) = &vote.model_ref {
-                    check_model_ref(known_models, &format!("{lid}[{i}].votes[{v_ix}]"), vm)?;
-                }
-                if let Some(vp) = vote.probability {
-                    check_prob("vote.probability", lid, i, vp)?;
-                }
-                if let Some(vc) = vote.calibrated_probability {
-                    check_prob("vote.calibrated_probability", lid, i, vc)?;
-                }
-                // Votes are evidence in source coordinates, whatever view the layer is on.
-                check_spans(offsetter, text, lid, i, &vote.spans, ctx.view == 0)?;
-            }
+        other => validate_entity_and_more(ctx, i, ann, &spans, other)?,
+    }
+    Ok(())
+}
+
+fn validate_entity(ctx: &LayerCtx, i: usize, ent: &crate::proto::result::EntityAnnotation) -> Result<(), Failure> {
+    let LayerCtx { text, offsetter, known_models, token_len, lid, .. } = *ctx;
+    check_token_range(token_len, "entity", lid, i, ent.token_start, ent.token_end)?;
+    check_concept(&format!("{lid}[{i}]"), ent.iri.as_deref(), ent.scheme.as_deref())?;
+    for (v_ix, vote) in ent.votes.iter().enumerate() {
+        if let Some(vm) = &vote.model_ref {
+            check_model_ref(known_models, &format!("{lid}[{i}].votes[{v_ix}]"), vm)?;
         }
+        if let Some(vp) = vote.probability {
+            check_prob("vote.probability", lid, i, vp)?;
+        }
+        if let Some(vc) = vote.calibrated_probability {
+            check_prob("vote.calibrated_probability", lid, i, vc)?;
+        }
+        check_concept(&format!("{lid}[{i}].votes[{v_ix}]"), vote.iri.as_deref(), vote.scheme.as_deref())?;
+        // Votes are evidence in source coordinates, whatever view the layer is on.
+        check_spans(offsetter, text, lid, i, &vote.spans, ctx.view == 0)?;
+    }
+    Ok(())
+}
+
+fn validate_entity_and_more(
+    ctx: &LayerCtx,
+    i: usize,
+    ann: &TypedAnnotation,
+    spans: &[Span],
+    val: &Value,
+) -> Result<(), Failure> {
+    let LayerCtx { token_len, ref target_bounds, layer_len, lid, .. } = *ctx;
+    match val {
+        Value::Entity(ent) => validate_entity(ctx, i, ent)?,
         Value::Dependency(dep) => {
             check_aligned_index("target_index", lid, i, dep.target_index, layer_len)?;
             if dep.head_index.is_some_and(|h| (h as usize) >= layer_len) {
@@ -94,6 +114,7 @@ pub(super) fn validate_annotation(ctx: &LayerCtx, i: usize, ann: &TypedAnnotatio
             if relation.subject_entity == relation.object_entity {
                 return Err(bad(format!("{lid}[{i}] relation has identical subject and object")));
             }
+            check_concept(&format!("{lid}[{i}]"), relation.iri.as_deref(), relation.scheme.as_deref())?;
         }
         Value::CorefMention(cm) => {
             shared::target(ctx, "turbo:sentences", cm.sentence_index)?;
@@ -146,6 +167,20 @@ pub(super) fn validate_annotation(ctx: &LayerCtx, i: usize, ann: &TypedAnnotatio
                 check_nonneg(name, lid, i, v)?;
             }
         }
+        other => validate_sentiment_and_assets(ctx, i, ann, spans, other)?,
+    }
+    Ok(())
+}
+
+fn validate_sentiment_and_assets(
+    ctx: &LayerCtx,
+    i: usize,
+    ann: &TypedAnnotation,
+    spans: &[Span],
+    val: &Value,
+) -> Result<(), Failure> {
+    let LayerCtx { token_len, layer_len, lid, .. } = *ctx;
+    match val {
         Value::Opinion(op) => {
             check_token_range(token_len, "opinion", lid, i, op.token_start, op.token_end)?;
             if !op.polarity.is_finite() || !op.intensity.is_finite() || op.intensity < 0.0 {
@@ -206,6 +241,20 @@ pub(super) fn validate_annotation(ctx: &LayerCtx, i: usize, ann: &TypedAnnotatio
                 return Err(bad(format!("{lid}[{i}] vector values length {} != dim {}", v.values.len(), v.dim)));
             }
         }
+        other => validate_structure_and_tail(ctx, i, ann, spans, other)?,
+    }
+    Ok(())
+}
+
+fn validate_structure_and_tail(
+    ctx: &LayerCtx,
+    i: usize,
+    ann: &TypedAnnotation,
+    spans: &[Span],
+    val: &Value,
+) -> Result<(), Failure> {
+    let LayerCtx { text, ref target_bounds, layer_len, lid, .. } = *ctx;
+    match val {
         Value::Chunk(ch) => {
             if ch.sentence_start > ch.sentence_end {
                 return Err(bad(format!(
@@ -277,5 +326,15 @@ pub(super) fn validate_annotation(ctx: &LayerCtx, i: usize, ann: &TypedAnnotatio
         _ => {}
     }
 
+    Ok(())
+}
+
+pub(super) fn check_concept(where_at: &str, iri: Option<&str>, scheme: Option<&str>) -> Result<(), Failure> {
+    if let Some(iri) = iri {
+        turbo_analysis::iri::check_absolute_iri(iri).map_err(|e| bad(format!("{where_at}.iri: {e}")))?;
+    }
+    if let Some(scheme) = scheme {
+        turbo_analysis::iri::check_scheme_id(scheme).map_err(|e| bad(format!("{where_at}.scheme: {e}")))?;
+    }
     Ok(())
 }

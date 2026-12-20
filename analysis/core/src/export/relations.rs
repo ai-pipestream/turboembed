@@ -13,6 +13,7 @@ impl<From: Layer, To: Layer> LayerCodec for Edges<From, To> {
             w.u32(u32::from(edge.kind.0));
             w.f64(edge.score);
         }
+        put_tagset_concepts(&mut w, &self.kinds)?;
         Ok(w.finish())
     }
 
@@ -42,6 +43,7 @@ impl<From: Layer, To: Layer> LayerCodec for Edges<From, To> {
             }
             rows.push(Edge::new(Ix::new(a), Ix::new(b), kind, score));
         }
+        let kinds = get_tagset_concepts(&mut r, kinds)?;
         if !r.is_done() {
             return Err(malformed("trailing bytes in an edges payload"));
         }
@@ -71,6 +73,7 @@ impl<From: Layer, To: Layer> LayerCodec for Edges<From, To> {
                 _ => remap.push(None),
             }
         }
+        let kinds = get_tagset_concepts(&mut r, kinds)?;
         if !r.is_done() {
             return Err(malformed("trailing bytes in an edges payload being sliced"));
         }
@@ -85,6 +88,7 @@ impl<From: Layer, To: Layer> LayerCodec for Edges<From, To> {
             w.u32(kind);
             w.f64(score);
         }
+        put_tagset_concepts(&mut w, &kinds)?;
         Ok(Some((w.finish(), remap)))
     }
 }
