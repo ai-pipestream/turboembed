@@ -29,6 +29,12 @@ TURBO_TEST_BUNDLE=<bundle-dir> TURBO_TEST_DEVICE=<device> \
   (docs/metal.md), `--features hailo` for `hailo` (docs/hailo.md),
   `--features npu` for `npu` (docs/npu.md), whose bundle must carry an
   OpenVINO IR artifact listing `npu` in its `backends`.
+- `TURBO_TEST_REQUIRE_<BACKEND>`: a nonempty value other than `0`
+  requires an explicit `TURBO_TEST_DEVICE` on that backend. A runtime
+  index must resolve to that backend too. With `TURBO_TEST_REQUIRE_NPU=1`,
+  set `TURBO_TEST_DEVICE=npu` and name an IR bundle. Clear the
+  requirement before a CPU comparison. Naming an unavailable device
+  fails even with the requirement unset.
 - `TURBO_TEST_PRECISION`: the session's precision, `model`, `fastest`
   or `exact`. Unset, `model`. The tolerance is the one for the compute
   dtype the session reports, so `fastest` on a backend that computes it

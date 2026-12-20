@@ -687,10 +687,11 @@ backend that finds no device has run nothing on one.
 was skipped, for a host that has no Hailo device.
 
 ```
-export TURBO_TEST_REQUIRE_HAILO=1
+# The full suite includes CPU conformance on the bundled fixtures.
+env -u TURBO_TEST_REQUIRE_HAILO -u TURBO_TEST_DEVICE -u TURBO_TEST_BUNDLE \
+    cargo test -p turbo --features hailo
 
-# Everything, with the Hailo-only tests in core/tests/hailo.rs:
-cargo test -p turbo --features hailo
+export TURBO_TEST_REQUIRE_HAILO=1
 
 # The Hailo-only tests, with a bundle that has a HEF for the device, and
 # conformance on it (docs/conformance.md):

@@ -951,7 +951,7 @@ export TURBO_TEST_REQUIRE_METAL=1
 # buffers, weights), metal_runs.rs (the encoder's vectors), metal_ranges.rs
 # (late pooling, limits, the largest shape) and metal_f16.rs (FASTEST's
 # F16 linear layers and their choices):
-cargo test -p turbo --features metal
+TURBO_TEST_DEVICE=metal cargo test -p turbo --features metal
 
 # The runs and FASTEST's tests, with what they print (the largest
 # difference from the f64 encoder and the CPU, each choice's lowest

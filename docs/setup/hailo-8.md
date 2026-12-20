@@ -61,9 +61,11 @@ it. `scripts/setup/bundle-tool.sh --hailo` reports the wheel it finds in
 ## Conformance
 
 ```
-export TURBO_TEST_REQUIRE_HAILO=1
+# The full suite includes CPU conformance on the bundled fixtures.
+env -u TURBO_TEST_REQUIRE_HAILO -u TURBO_TEST_DEVICE -u TURBO_TEST_BUNDLE \
+    cargo test -p turbo --features hailo     # the listing test checks each board's arch against its PCI id
 
-cargo test -p turbo --features hailo     # the listing test checks each board's arch against its PCI id
+export TURBO_TEST_REQUIRE_HAILO=1
 TURBO_TEST_BUNDLE=<bundle with a hailo8 HEF> TURBO_TEST_DEVICE=hailo \
     cargo test --release -p turbo --features hailo --test conformance -- --include-ignored --nocapture
 ```

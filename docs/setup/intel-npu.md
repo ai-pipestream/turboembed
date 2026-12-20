@@ -74,9 +74,11 @@ with both runs the token-id IR.
 ## Conformance
 
 ```
-export TURBO_TEST_REQUIRE_NPU=1
+# The full suite includes CPU conformance on the bundled fixtures.
+env -u TURBO_TEST_REQUIRE_NPU -u TURBO_TEST_DEVICE -u TURBO_TEST_BUNDLE \
+    cargo test -p turbo --features npu
 
-cargo test -p turbo --features npu
+export TURBO_TEST_REQUIRE_NPU=1
 TURBO_TEST_BUNDLE=models/bundles/all-minilm-l6-v2 \
     cargo test -p turbo --features npu --test npu -- --include-ignored
 TURBO_TEST_BUNDLE=models/bundles/all-minilm-l6-v2 TURBO_TEST_DEVICE=npu \

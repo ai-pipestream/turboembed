@@ -557,10 +557,11 @@ lets such a test pass with a line saying it was skipped, for a host
 that has no NPU.
 
 ```
-export TURBO_TEST_REQUIRE_NPU=1
+# The full suite includes CPU conformance on the bundled fixtures.
+env -u TURBO_TEST_REQUIRE_NPU -u TURBO_TEST_DEVICE -u TURBO_TEST_BUNDLE \
+    cargo test -p turbo --features npu
 
-# Everything, with the NPU-only tests in core/tests/npu.rs:
-cargo test -p turbo --features npu
+export TURBO_TEST_REQUIRE_NPU=1
 
 # The NPU-only tests, with a bundle that has an OpenVINO IR whose
 # backends lists npu, and conformance on it (docs/conformance.md):
@@ -582,6 +583,21 @@ Pooling and normalize stay on the host. The loader takes the first
 `npu` artifact, so a bundle that lists `openvino-f16` first still
 reports lookup on the device. A seal that drops that artifact, or
 lists `openvino-embeddings-f16` first, reports lookup on the host.
+
+On Windows, run the full suite in a fresh PowerShell session before
+setting the NPU requirement for conformance. The device-specific tests
+still fail if no NPU is present. The full suite also checks the CPU on
+fixtures that have no NPU artifact.
+
+```powershell
+cargo test --locked -p turbo --features npu
+$env:TURBO_TEST_BUNDLE = Read-Host 'Path to the sealed NPU bundle'
+$env:TURBO_TEST_REQUIRE_NPU = '1'
+$env:TURBO_TEST_DEVICE = 'npu'
+cargo test --locked -p turbo --features npu --test conformance -- --include-ignored --nocapture
+```
+
+Use a separate shell for the CPU comparison.
 
 ## Host-only blocker
 
