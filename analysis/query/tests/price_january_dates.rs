@@ -11,7 +11,11 @@ fn date(surface: &str, start: &str, end: &str) -> Row {
 }
 
 fn check(query: &str, expected: &[Row]) {
-    for language in ["en", "es", "nl"] {
+    check_languages(query, expected, &["en", "es", "nl"]);
+}
+
+fn check_languages(query: &str, expected: &[Row], languages: &[&str]) {
+    for &language in languages {
         let reference = Date::new(2026, 7, 14).unwrap();
         let plan = OnePassQueryAnalyzer::builder()
             .with_default_language(language)
@@ -123,5 +127,40 @@ fn a_date_shaped_fraction_keeps_its_quantity() {
         assert_eq!(&query[price.span.range()], "€12.5");
         assert_eq!(&query[weight.span.range()], "1/16 kg");
         assert!(matches!(weight.payload, StructuredFilterPayload::Quantity { si_value_f64: 0.0625, .. }));
+    }
+}
+
+#[test]
+fn comma_before_the_year_keeps_the_date() {
+    check("$20 1/2, 2026", &[price(), date("1/2, 2026", "2026-01-02T00:00", "2026-01-03T00:00")]);
+    check("$20 1/2, 2026 at 3pm", &[price(), date("1/2, 2026 at 3pm", "2026-01-02T15:00", "2026-01-02T16:00")]);
+}
+
+#[test]
+fn a_shared_unit_does_not_turn_an_endpoint_into_a_filter() {
+    for pair in
+        ["1/2-3/4 kg", "1/2 - 3/4 kg", "1/2~3/4 kg", "1/2 to 3/4 kg", "1/2-1/16 km", "1/2-3/4%", "1/2-3/4 hours"]
+    {
+        check(&format!("$20 {pair}"), &[price()]);
+    }
+}
+
+#[test]
+fn tilde_between_dates_keeps_the_range() {
+    for pair in ["1/2~3/4", "1/2 ~ 3/4"] {
+        check(&format!("$20 {pair}"), &[price(), date(pair, "2026-01-02T00:00", "2026-03-05T00:00")]);
+    }
+}
+
+#[test]
+fn dutch_shift_after_a_suffix_price_keeps_the_fraction() {
+    for price in ["5€", "5$", "5,50€"] {
+        for movement in ["1/2 uur geleden", "½ uur geleden"] {
+            check_languages(
+                &format!("{price} {movement}"),
+                &[(price.into(), None, None), date(movement, "2026-07-13T23:30", "2026-07-14T00:30")],
+                &["nl"],
+            );
+        }
     }
 }

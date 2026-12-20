@@ -810,10 +810,11 @@ where they choose a reading:
   text and the clock stands alone. A proper fraction followed by a
   unit keeps its fractional reading, as in `$5 3/4 second`, `€12.5 1/16 kg`
   and `$5 3/4 per hour`. Two fractions can share the unit, as in
-  `1/2-3/4 hours`.
+  `1/2-3/4 hours`. If the query cannot read the whole range, it leaves
+  the range in free text. For example, `$20 1/2-3/4 kg` gives only $20.
   The calendar rules can read a day above 12 (`$20 1/16`), a padded
-  date (`$20 01/02`), a date with its year (`$20 1/2 2026`, `$20 1/2/2026`)
-  or a date range (`$20 1/2-1/5`). Other valid dates such as `$20 3/4`,
+  date (`$20 01/02`), a date with its year (`$20 1/2 2026`, `$20 1/2, 2026`,
+  `$20 1/2/2026`) or a date range (`$20 1/2-1/5`, `$20 1/2~3/4`). Other valid dates such as `$20 3/4`,
   `$20 12/25` and `$20 12/5` also keep their reading. A clock can join
   the date in `$20 3/4 at 3pm`.
   In `before $2.1.2026 ½ hour ago`, `before` applies to the full date

@@ -17,6 +17,7 @@ mod filters;
 use turbo_analysis::Span;
 use turbo_grammar::engine::paragraph_break_in;
 
+pub(super) use self::currency::drop_cut_priced_ranges;
 pub(crate) use self::currency::{
     ends_in_priced_fraction, follows_bare_priced_fraction, follows_priced_amount, is_currency_adjacent, is_price_sign,
 };

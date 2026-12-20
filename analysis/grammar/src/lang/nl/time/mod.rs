@@ -351,15 +351,16 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>, query: bool) -> bool {
         // In a query like `5,50€ 1/2/2026` the sign closes the price.
         // A separate full date keeps its Dutch day and month order,
         // including when the date opens a longer match with a clock.
+        // A duration can also open a shift: 5€ 1/2 uur geleden.
         let after_price = query
             && !start.glued
             && ctx.lexeme(p).glued
             && p > 0
             && ctx.lexeme(p - 1).kind == Kind::Numeral
-            && ctx.nodes_at(ctx.start, DATE).any(|date| {
+            && (ctx.nodes_at(ctx.start, DATE).any(|date| {
                 date.end <= node.end
                     && matches!(rule_name(rules, date), "date_dmy_slash" | "date_dmy_dash" | "date_dmy_dot")
-            });
+            }) || (node.dim == DT && ctx.nodes_at(ctx.start, DUR).any(|duration| duration.end < node.end)));
         if !after_price {
             return false;
         }

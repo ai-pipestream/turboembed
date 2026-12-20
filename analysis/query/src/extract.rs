@@ -64,6 +64,7 @@ pub(crate) fn extract_query_analysis(doc: &Document) -> Result<QueryAnalysis, Er
     filters.extend(temporal_filters);
     filters.extend(money_filters);
     filters.extend(quantity_filters);
+    written_amounts::drop_cut_priced_ranges(doc.source(), &mut filters);
     filters.extend(place_filters);
     filters.extend(glossary_filters);
 
