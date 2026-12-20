@@ -532,7 +532,7 @@ pub(super) fn past_cue_hyphen(c: &Ctx<'_>, at: usize) -> Option<usize> {
     {
         i += 1;
     }
-    if !c.is_punct(i, '-') {
+    if !c.raw(i).starts_with(crate::engine::lexer::comparison_dash) {
         return Some(i);
     }
     // A separator before the hyphen leaves it touching the separator, not the cue.

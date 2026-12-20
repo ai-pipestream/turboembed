@@ -153,7 +153,7 @@ fn continuation(tail: &[Item]) -> u64 {
                     return mask;
                 }
             }
-            Item::Word { exact_case: true, .. } | Item::Separator => return 0,
+            Item::Word { exact_case: true, .. } | Item::Separator | Item::GluedDash => return 0,
         }
     }
     0

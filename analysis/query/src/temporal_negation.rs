@@ -41,10 +41,19 @@ pub(crate) fn negate_temporal(
     // A joined relation starts inside the same token as its negation.
     let idx = toks.partition_point(|token| token.end <= span.start);
     let joined = toks.get(idx).filter(|token| token.start < span.start).and_then(|token| {
+        // Some dashes (e.g. U+058A) stay inside the token. Leave the
+        // dash in the gap so the same cue and relation checks apply.
+        let prefix = &src[token.start as usize..span.start as usize];
+        if let Some(cue) = prefix.strip_suffix(turbo_grammar::engine::lexer::comparison_dash) {
+            return Some(Span::new(token.start, token.start + cue.len() as u32));
+        }
         let offset = joined_negation(&src[token.range()])?;
         (token.start as usize + offset == span.start as usize).then_some(Span::new(token.start, span.start))
     });
-    let preceding = joined.or_else(|| toks[..idx].last().copied());
+    let preceding = joined.or_else(|| match &toks[..idx] {
+        [.., cue, dash] if crate::one_pass_temporal::comparison_dash_gap(&src[dash.range()]) => Some(*cue),
+        prior => prior.last().copied(),
+    });
     match preceding {
         Some(sp)
             if one_sided

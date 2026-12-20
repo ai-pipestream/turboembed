@@ -1,17 +1,23 @@
-//! `turbo-zoo`: list, accept licences for, and fetch the zoo's artifacts.
+//! `turbo-zoo`: list, search, accept licences for, and fetch the zoo's artifacts.
 
+use std::path::Path;
 use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use turbo_zoo::{
-    Acceptances, Home, Index, Licence, LicenceClass, LocalOnlyReason, Policy, Requirement, Sha256, Sha512, Sources,
-    UserId, Zoo, ZooError,
+    Acceptances, Artifact, Home, Index, Licence, LicenceClass, LocalOnlyReason, Policy, Requirement, Sha256, Sha512,
+    Sources, UserId, Zoo, ZooError,
 };
 
 mod import_cmd;
+mod search_cmd;
 
 const USAGE: &str = "usage: turbo-zoo [--index <zoo.json>] <command>
   list                 the artifacts the zoo may fetch, with class and licences
+  search [<query>...] [options]
+                       search ids, titles and descriptions with facet counts,
+                       filters (--component, --language, --class, --task, --device),
+                       paging (--limit, --offset), --all-revisions and --json
   show <id>            one artifact: licences, training data, files
   accept <licence> [<terms>] [--yes]
                        show the text of a licence (SPDX id, as `show` prints it), and
@@ -62,9 +68,6 @@ fn requirement(licence: Licence, terms: Option<&str>) -> Result<Requirement, Str
 }
 
 /// The licence `accept` or `revoke` names, if it is one a user can accept.
-/// A refused or permissive licence is named as such before anything about
-/// its text, which a refused `LicenseRef-` one does not have; `verb` is the
-/// command, for the message about a permissive one.
 fn acceptable(licence: &str, verb: &str) -> Result<Licence, String> {
     let licence: Licence = licence.parse()?;
     if let Some(reason) = licence.refusal() {
@@ -74,6 +77,95 @@ fn acceptable(licence: &str, verb: &str) -> Result<Licence, String> {
         return Err(format!("{licence} is {}: there is nothing to {verb}", LicenceClass::Permissive));
     }
     Ok(licence)
+}
+
+fn show_artifact(a: &Artifact) {
+    println!("id: {}\nkind: {}\nformat: {}\nversion: {}", a.id, a.kind, a.format, a.version);
+    if let Some(title) = &a.title {
+        println!("title: {title}");
+    }
+    if let Some(desc) = &a.description {
+        println!("description: {desc}");
+    }
+    if let Some(c) = a.component {
+        println!("component: {c}");
+    }
+    if let Some(l) = &a.language {
+        println!("language: {l}");
+    }
+    if let Some(tier) = a.device_tier {
+        println!("device_tier: {tier}");
+    }
+    println!("class: {}", a.class);
+    if let Some(b) = &a.bundle {
+        println!("type: {} of {} revision {} for {}", a.model_type, b.model, b.revision, b.task);
+    }
+    println!("license: {} ({})", a.license, a.license_terms);
+    for t in &a.trained_on {
+        println!("trained on: {} under {} ({})", t.name, t.license, t.license_terms);
+    }
+    if let Some(attr) = &a.attribution {
+        println!("attribution: {attr}");
+    }
+    for r in a.licences_to_accept(Policy::default()) {
+        println!("accept first: {} {}", r.licence, r.text);
+    }
+    if let Some(o) = &a.origin {
+        println!("origin: {o} (every file's address lies under it; redirects are followed over HTTPS only)");
+    }
+    let mut reasons: Vec<LocalOnlyReason> = Vec::new();
+    for reason in a.licences().filter_map(Licence::local_only) {
+        if !reasons.contains(&reason) {
+            println!("local only: {}", reason.terms());
+            println!("local only: {}", reason.policy());
+            reasons.push(reason);
+        }
+    }
+    for f in &a.files {
+        println!("file: {} {} bytes sha256 {} from {}", f.path, f.size, f.sha256, f.url);
+        for u in &f.also {
+            println!("file: {} also from {u}", f.path);
+        }
+    }
+}
+
+fn accept_cmd(accept_path: &Path, licence: &str, rest: &[&str]) -> Result<(), String> {
+    let yes = rest.contains(&"--yes");
+    let terms: Vec<&str> = rest.iter().copied().filter(|a| *a != "--yes").collect();
+    if terms.len() > 1 {
+        return Err(USAGE.into());
+    }
+    let r = requirement(acceptable(licence, "accept")?, terms.first().copied())?;
+    println!("{}: read the text at {}", r.licence, r.text);
+    if let Some(reason) = r.licence.local_only() {
+        println!("{}", reason.terms());
+        println!("{}", reason.policy());
+    }
+    if !yes {
+        return Err(
+            "nothing recorded: once you have read the text and accept it, run the same command again with --yes".into(),
+        );
+    }
+    let user = UserId::from_env()?;
+    let mut acc = Acceptances::load(accept_path).map_err(|e| e.to_string())?;
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|e| e.to_string())?.as_secs();
+    acc.accept_terms(&user, &r, now).map_err(|e| e.to_string())?;
+    acc.save(accept_path).map_err(|e| e.to_string())?;
+    println!("{user} accepts {}", r.licence);
+    Ok(())
+}
+
+fn revoke_cmd(accept_path: &Path, licence: &str, rest: &[&str]) -> Result<(), String> {
+    let r = requirement(acceptable(licence, "revoke")?, rest.first().copied())?;
+    let user = UserId::from_env()?;
+    let mut acc = Acceptances::load(accept_path).map_err(|e| e.to_string())?;
+    if acc.revoke(&user, &r) {
+        acc.save(accept_path).map_err(|e| e.to_string())?;
+        println!("{user} no longer accepts {r}");
+    } else {
+        println!("{user} had not accepted {r}");
+    }
+    Ok(())
 }
 
 fn run(mut args: Vec<String>) -> Result<(), String> {
@@ -101,8 +193,7 @@ fn run(mut args: Vec<String>) -> Result<(), String> {
         Index::builtin()
     };
     let e = |e: ZooError| e.to_string();
-    let home = Home::from_env().ok_or("set TURBO_ZOO_HOME or HOME")?;
-    let accept_path = home.acceptances();
+    let home = || Home::from_env().ok_or_else(|| "set TURBO_ZOO_HOME or HOME".to_owned());
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         ["list"] => {
             for a in index.list() {
@@ -111,86 +202,15 @@ fn run(mut args: Vec<String>) -> Result<(), String> {
             }
             Ok(())
         }
+        ["search", rest @ ..] => search_cmd::run(&index, rest),
         ["show", id] => {
-            let a = index.get(id).map_err(e)?;
-            println!("id: {}\nkind: {}\nformat: {}\nversion: {}", a.id, a.kind, a.format, a.version);
-            if let Some(c) = a.component {
-                println!("component: {c}");
-            }
-            if let Some(l) = &a.language {
-                println!("language: {l}");
-            }
-            println!("class: {}", a.class);
-            if let Some(b) = &a.bundle {
-                println!("type: {} of {} revision {} for {}", a.model_type, b.model, b.revision, b.task);
-            }
-            println!("license: {} ({})", a.license, a.license_terms);
-            for t in &a.trained_on {
-                println!("trained on: {} under {} ({})", t.name, t.license, t.license_terms);
-            }
-            if let Some(attr) = &a.attribution {
-                println!("attribution: {attr}");
-            }
-            for r in a.licences_to_accept(Policy::default()) {
-                println!("accept first: {} {}", r.licence, r.text);
-            }
-            if let Some(o) = &a.origin {
-                println!("origin: {o} (every file's address lies under it; redirects are followed over HTTPS only)");
-            }
-            let mut reasons: Vec<LocalOnlyReason> = Vec::new();
-            for reason in a.licences().filter_map(Licence::local_only) {
-                if !reasons.contains(&reason) {
-                    println!("local only: {}", reason.terms());
-                    println!("local only: {}", reason.policy());
-                    reasons.push(reason);
-                }
-            }
-            for f in &a.files {
-                println!("file: {} {} bytes sha256 {} from {}", f.path, f.size, f.sha256, f.url);
-                for u in &f.also {
-                    println!("file: {} also from {u}", f.path);
-                }
-            }
+            show_artifact(index.get(id).map_err(e)?);
             Ok(())
         }
-        ["accept", licence, rest @ ..] => {
-            let yes = rest.contains(&"--yes");
-            let terms: Vec<&str> = rest.iter().copied().filter(|a| *a != "--yes").collect();
-            if terms.len() > 1 {
-                return Err(USAGE.into());
-            }
-            let r = requirement(acceptable(licence, "accept")?, terms.first().copied())?;
-            println!("{}: read the text at {}", r.licence, r.text);
-            if let Some(reason) = r.licence.local_only() {
-                println!("{}", reason.terms());
-                println!("{}", reason.policy());
-            }
-            if !yes {
-                return Err("nothing recorded: once you have read the text and accept it, run the same command \
-                            again with --yes"
-                    .into());
-            }
-            let user = UserId::from_env()?;
-            let mut acc = Acceptances::load(&accept_path).map_err(e)?;
-            let now = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|e| e.to_string())?.as_secs();
-            acc.accept_terms(&user, &r, now).map_err(e)?;
-            acc.save(&accept_path).map_err(e)?;
-            println!("{user} accepts {}", r.licence);
-            Ok(())
-        }
-        ["revoke", licence, rest @ ..] if rest.len() <= 1 => {
-            let r = requirement(acceptable(licence, "revoke")?, rest.first().copied())?;
-            let user = UserId::from_env()?;
-            let mut acc = Acceptances::load(&accept_path).map_err(e)?;
-            if acc.revoke(&user, &r) {
-                acc.save(&accept_path).map_err(e)?;
-                println!("{user} no longer accepts {r}");
-            } else {
-                println!("{user} had not accepted {r}");
-            }
-            Ok(())
-        }
+        ["accept", licence, rest @ ..] => accept_cmd(&home()?.acceptances(), licence, rest),
+        ["revoke", licence, rest @ ..] if rest.len() <= 1 => revoke_cmd(&home()?.acceptances(), licence, rest),
         ["accepted"] => {
+            let accept_path = home()?.acceptances();
             let user = UserId::from_env()?;
             for a in Acceptances::load(&accept_path).map_err(e)?.iter().filter(|a| a.user == user) {
                 println!("{}\t{}\t{}", a.license, a.accepted_at, a.license_text);
@@ -198,12 +218,11 @@ fn run(mut args: Vec<String>) -> Result<(), String> {
             Ok(())
         }
         ["fetch", id] => {
+            let home = home()?;
+            let accept_path = home.acceptances();
             let user = UserId::from_env()?;
-            // A file at a registry's blob address is asked for again with
-            // the anonymous token the registry wants.
             let transport = Sources::https();
             let zoo = Zoo::new(index, home.artifacts(), Policy::default(), &transport);
-            // The acceptance file is read only for an artifact that needs it.
             let fetched = zoo.fetch_with(id, &user, || Acceptances::load(&accept_path)).map_err(e)?;
             for f in &fetched.files {
                 println!("{}", f.display());

@@ -121,6 +121,14 @@ pub fn is_word_char(c: char) -> bool {
     turbo_unicode::props::alphabetic(c) || turbo_unicode::category::general_category(c).is_mark()
 }
 
+/// A dash joining a negated comparison: dash punctuation or a minus sign.
+pub fn comparison_dash(c: char) -> bool {
+    c == '-'
+        || c == '\u{2212}'
+        || (!c.is_ascii()
+            && turbo_unicode::category::general_category(c) == turbo_unicode::category::GeneralCategory::Pd)
+}
+
 /// Whether the lexeme `start..end` of `kind` is one of the invisible
 /// separator characters U+200B, U+2060 or U+FEFF. The query tokenizer can
 /// keep such a character inside a word token, and the grammar lexer cuts

@@ -38,6 +38,8 @@ pub enum Item {
     /// U+2060 or U+FEFF), which reads like the whitespace it replaces:
     /// `no<U+2060>less` is `no less`. See [`super::lexer::invisible_separator`].
     Separator,
+    /// An optional dash punctuation or minus sign touching both neighbours.
+    GluedDash,
 }
 
 pub const fn node(dim: Dim) -> Item {
@@ -94,7 +96,7 @@ impl Item {
         match self {
             Item::Word { text, optional, .. } => *optional || !text.chars().any(char::is_alphanumeric),
             Item::Node { .. } => false,
-            Item::Separator => true,
+            Item::Separator | Item::GluedDash => true,
         }
     }
 }

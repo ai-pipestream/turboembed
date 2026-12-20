@@ -226,10 +226,10 @@ produced it. See [benchmarks.md](benchmarks.md).
 # Build the library with the backend for your hardware
 cargo build --release -p turbo --features cuda    # or levelzero, npu, metal, hailo; omit for CPU only
 
-# Build and run the C example against the bundled test model
+# Run the bundled test model on the CPU. Use a listed device index to select an accelerator.
 cc -std=c11 -I include docs/setup/embed.c -L target/release -lturbo \
     -Wl,-rpath,$PWD/target/release -o embed
-./embed testdata/tiny-bert-bundle 0 model
+./embed testdata/tiny-bert-bundle cpu model
 ```
 
 Each setup page has a check script under `scripts/setup/` that reports

@@ -324,7 +324,7 @@ static AFTER_COUNTED: &[Rule] = &[
         &[
             word("no"),
             opt_separator(),
-            opt_glued_word("-"),
+            Item::GluedDash,
             word("less"),
             opt_separator(),
             opt_glued_word("-"),
@@ -341,7 +341,7 @@ static AFTER_COUNTED: &[Rule] = &[
         &[
             word("not"),
             opt_separator(),
-            opt_glued_word("-"),
+            Item::GluedDash,
             word("less"),
             opt_separator(),
             opt_glued_word("-"),
@@ -358,7 +358,7 @@ static AFTER_COUNTED: &[Rule] = &[
         &[
             word("no"),
             opt_separator(),
-            opt_glued_word("-"),
+            Item::GluedDash,
             word("less"),
             opt_separator(),
             opt_glued_word("-"),
@@ -375,7 +375,7 @@ static AFTER_COUNTED: &[Rule] = &[
         &[
             word("not"),
             opt_separator(),
-            opt_glued_word("-"),
+            Item::GluedDash,
             word("less"),
             opt_separator(),
             opt_glued_word("-"),

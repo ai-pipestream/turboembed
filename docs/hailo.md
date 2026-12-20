@@ -208,15 +208,19 @@ are compiled from the upstream ONNX export by Hailo's Dataflow Compiler,
 in a container built locally, on the calibration texts the recipe
 carries. MiniLM on Hailo-8 uses `all-minilm-l6-v2.hailo8-calibration.jsonl`
 under `bundle/recipes/`. It includes the original 180 short texts and 23
-longer concatenations of those texts for the 128-token encoder. The other
-targets use `all-minilm-l6-v2.calibration.jsonl`. Three recipes
-carry them: `bundle/recipes/all-minilm-l6-v2.json`, and
+longer concatenations of those texts for the 128-token encoder. Hailo-8L
+uses `all-minilm-l6-v2.calibration.jsonl`. Both MiniLM recipes use the
+218 texts in `bge-base-en-v1.5.hailo10h-calibration.jsonl` for Hailo-10H.
+They keep the S128 frame and use 16-bit residual adds and normalizations
+with `compiler_optimization` set to `"max"`.
+
+The MiniLM recipes are `bundle/recipes/all-minilm-l6-v2.json` and
+`bundle/recipes/all-minilm-l6-v2-npu-s256.json`. The BGE recipes
 `bundle/recipes/bge-small-en-v1.5-hailo.json` and
-`bundle/recipes/bge-base-en-v1.5-hailo.json`, each a second build of the
-catalogued BGE recipe with the HEFs and the calibration texts added, so
-that a BGE bundle made by name still needs no compiler image. Both also
-carry a Hailo-10H HEF, `hef-hailo10h-s128`, quantized on
-`bundle/recipes/bge-base-en-v1.5.hailo10h-calibration.jsonl`. BGE-small's
+`bundle/recipes/bge-base-en-v1.5-hailo.json` add HEFs and calibration
+texts to the catalogued BGE recipes, so a BGE bundle made by name still
+needs no compiler image. Both BGE recipes use the same 218 texts for
+their Hailo-10H HEFs. BGE-small's
 is 8-bit throughout. On a Hailo-10H every reference case reaches a cosine
 of 0.953 or more against the F32 reference, the 65 held-out texts
 described below reach 0.958 or more against the CPU, and
@@ -261,14 +265,74 @@ A HEF is compiled for one architecture (`target`) and a fixed frame:
 with `TURBO_E_CAPACITY`. The backend loads the HEF whose `target` is the
 device's `arch`.
 
-On the Hailo-10H (Raspberry Pi 5, HailoRT 5.1.1, firmware 5.1.1),
-all-MiniLM-L6-v2 is compiled in I8 from the upstream ONNX cut at the
-word-embedding gather and the attention mask (128 tokens) by the
-Dataflow Compiler 5.4.0 with
-`compiler_optimization` `"max"`, with a minimum cosine of 0.937 to the
-F32 reference vectors, over the tier's floor of 0.93. The table below
+### MiniLM token accuracy on Hailo-10H
+
+The eight reference cases that fit S128 gave 181 live tokens. The table
+compares the HailoRT InferModel output for each token with the f64 BERT
+encoder at `c58652726352e000a60adfcb275408f411f236aa`. All three builds
+used the same word embeddings and attention biases prepared from MiniLM
+manifest `e57c4f36` by `bench/reference/hailort_reference.py`. This is
+a conformance check. The 218 calibration texts include reference cases
+0 and 1 (the empty string and the quick brown fox sentence). The
+118-token case is absent from calibration.
+
+| Calibration texts | Explicit `a16` settings | HEF SHA-256 prefix | Minimum token cosine | Tokens below 0.93 |
+|---:|---|---|---:|---:|
+| 180 | None | `4032905b` | 0.83537848 | 28 |
+| 203 | None | `cb1b6b2d` | 0.86729947 | 19 |
+| 218 | `ew_add`, `normalization` | `ba9ace8e` | 0.96720147 | 0 |
+
+The 180-text HEF gave identical live states through InferModel, single-row
+range writes and full batches. All 28 misses occurred in the 118-token
+case, whose mean-pooled cosine was 0.97491109. The error was already
+present in the HEF output before pooling. The 218-text build changed the
+compiler image, calibration and precision together, so these runs do not
+isolate their individual effects. These accuracy results establish no
+throughput or capability rating for that build.
+
+The sealed S128 bundle with manifest
+`c577e36f5221b467f3806e553ee59f5be3b440031fdd416d04f96c45a8c75fca`
+contains the 218-text HEF above. A second compile gave a different HEF
+digest, so the manifest records the conversion as non-reproducible.
+On Hailo-10H with firmware 5.1.1, single-row and full-batch writes gave
+the same minimum cosines to four decimal places for token vectors
+(0.9672), pooled vectors (0.9737) and sparse weights (0.9925). The
+ninth case exceeds 128 tokens and returned the expected capacity error.
+
+### MiniLM single-frame latency on Hailo-10H
+
+Both MiniLM recipes use `compiler_optimization` set to `"max"` for the
+218-text Hailo-10H conversion. The compiler spends more time placing
+the graph on the device. The resulting HEF `f2dcbcd5` returned the
+same FP32 output bytes as the default allocation (`ba9ace8e`) for all
+eight S128 inputs.
+
+On a Raspberry Pi 5 with HailoRT and firmware 5.1.1, each pass warmed
+up with 8 frames and timed 240 synchronous InferModel calls. The second
+pass reversed the order of the HEFs. Times exclude configuration and
+input preparation. These are single-frame measurements, separate from
+the burst throughput measurements below.
+
+| HEF | Calibration texts | p50, ms (two passes) | p95, ms (two passes) |
+|---|---:|---:|---:|
+| `4032905b` | 180 | 12.52, 12.54 | 12.86, 12.88 |
+| `ba9ace8e` | 218 | 14.97, 14.93 | 15.30, 15.15 |
+| `f2dcbcd5` | 218 | 13.63, 13.76 | 14.27, 14.29 |
+
+The 180-text HEF is faster but misses the token accuracy floor on 28
+tokens. The optimized 218-text bundle has manifest
+`3beb33a01117e3690519873db3b00c511cd0b6d1c4dd843cfe801e99eb8f33f9`.
+
+### MiniLM throughput measurements
+
+The Hailo-10H measurements below use the 180-text HEF (Raspberry Pi 5,
+HailoRT 5.1.1, firmware 5.1.1). Dataflow Compiler 5.4.0 compiled
+all-MiniLM-L6-v2 in I8 from the upstream ONNX cut at the word-embedding
+gather and the attention mask (128 tokens). With `compiler_optimization`
+set to `"max"`, the minimum cosine against the pooled F32 reference
+vectors was 0.937, over the tier's floor of 0.93. The table below
 predates frame verification. See the [verified MiniLM measurements](benchmarks.md#verified-minilm-on-hailo-10h-2026-12-07)
-for current batch-32 performance. Only the verified
+for batch-32 performance of the 180-text build. Only the verified
 burst-32 records back the Hailo-10H Model and Fastest capabilities.
 Historical measurements through the
 library (one session, `TURBO_PRECISION_MODEL`, mean pooling, normalized;
@@ -687,10 +751,11 @@ backend that finds no device has run nothing on one.
 was skipped, for a host that has no Hailo device.
 
 ```
-export TURBO_TEST_REQUIRE_HAILO=1
+# The full suite includes CPU conformance on the bundled fixtures.
+env -u TURBO_TEST_REQUIRE_HAILO -u TURBO_TEST_DEVICE -u TURBO_TEST_BUNDLE \
+    cargo test -p turbo --features hailo
 
-# Everything, with the Hailo-only tests in core/tests/hailo.rs:
-cargo test -p turbo --features hailo
+export TURBO_TEST_REQUIRE_HAILO=1
 
 # The Hailo-only tests, with a bundle that has a HEF for the device, and
 # conformance on it (docs/conformance.md):

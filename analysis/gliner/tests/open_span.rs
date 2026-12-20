@@ -213,7 +213,10 @@ fn open_span_loads_from_zoo_by_id_and_language_and_builtin_index_pins_permissive
         component: Some(Component::EntityExtractor),
         language: Some("en".parse().unwrap()),
         format: Format::Safetensors,
+        device_tier: None,
         version: "1".into(),
+        title: None,
+        description: None,
         license: Licence::Apache2,
         license_terms: "https://www.apache.org/licenses/LICENSE-2.0".parse().unwrap(),
         trained_on: vec![TrainingData {

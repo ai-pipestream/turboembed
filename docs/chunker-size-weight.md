@@ -21,8 +21,8 @@ divided by the target.
 
 | Caller | Size weight |
 | --- | --- |
-| `AnalyzePipeline` (`turbo:chunker`, with or without `chunk_budget`) | 1,000 |
-| `ProjectChunks` with `strategy_budgets` | each `BudgetSpec.size_weight`, as set |
+| `AnalyzeDocumentProgressive` (`AnalyzePipelineRequest`, `turbo:chunker`) | `ChunkBudget.size_weight` when non-zero; 1,000 when 0 or `chunk_budget` is unset |
+| `ProjectChunks` with `strategy_budgets` | each `BudgetSpec.size_weight`, as set (0 is 0) |
 | `ProjectChunks` strategy matrix with no budgets listed | 1,000 |
 | `turbo-eval` (`--size-weight`) and its committed chunker records | 1,000 |
 
@@ -30,7 +30,7 @@ The pipeline used to pass twice the target. That value grows with the
 target: at a target of 32 it is 64, under a fifth of a paragraph
 boundary, and the target hardly pulls; at a target of 4,096 it is 8,192,
 eight sentence boundaries. The measurement below compares it with the
-1,000 the pipeline passes now.
+1,000 default the pipeline passes now.
 
 ## Measured on the Qasper test split
 

@@ -107,7 +107,7 @@ fn the_request_becomes_the_progressive_call_over_the_chunking_steps() {
     let asked = ChunksRequest { max_tokens: 64, offsets: OffsetMode::CodePoint, embeddings: false, ..request() };
     let asked = asked.into_grpc();
     assert_eq!(asked.steps, without);
-    assert_eq!(asked.chunk_budget, Some(ChunkBudget { max_tokens: 64, target_tokens: 0 }));
+    assert_eq!(asked.chunk_budget, Some(ChunkBudget { max_tokens: 64, target_tokens: 0, size_weight: 0 }));
     let code_point = OffsetMode::CodePoint as i32;
     assert_eq!(
         (asked.offsets, asked.typed_result),
@@ -118,7 +118,7 @@ fn the_request_becomes_the_progressive_call_over_the_chunking_steps() {
     let typed_result = Some(TypedResultOptions { view: 0, offsets: OffsetMode::Utf8 as i32, chunk_text: true });
     assert_eq!(text, AnalyzePipelineRequest { typed_result, ..plain });
     let target = ChunksRequest { target_tokens: 40, ..request() }.into_grpc();
-    assert_eq!(target.chunk_budget, Some(ChunkBudget { max_tokens: 0, target_tokens: 40 }));
+    assert_eq!(target.chunk_budget, Some(ChunkBudget { max_tokens: 0, target_tokens: 40, size_weight: 0 }));
 }
 
 fn chunk(start: u32, end: u32, model_tokens: u32, over_budget: bool) -> TypedAnnotation {
