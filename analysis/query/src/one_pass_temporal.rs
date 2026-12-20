@@ -197,9 +197,7 @@ pub(crate) fn joins_temporal_negation(cue: &str, gap: &str, phrase: &str, dutch:
     }
     if comparison_dash_gap(gap) {
         let head = phrase.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
-        return !separator_before_gap
-            && (head.eq_ignore_ascii_case("less") && !cue.eq_ignore_ascii_case("niet")
-                || head.eq_ignore_ascii_case("menos") && cue.eq_ignore_ascii_case("no"));
+        return !separator_before_gap && turbo_grammar::time::negated_less(cue, head);
     }
     gap.chars().all(|c| same_line_gap_char(c) || CUE_SEPARATORS.contains(&c))
 }

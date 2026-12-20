@@ -350,6 +350,12 @@ fn unicode_dash_keeps_negated_comparison() {
         ("en", "not-less than 3 days ago"),
         ("en", "no-less than 2 hours from now"),
         ("es", "no-menos de 2 minutos"),
+        ("es", "no-menos de 2min"),
+        ("es", "no-menos\u{2060}de 2min"),
+        ("en", "not-less\u{2060}than 2 minutes"),
+        ("es", "no-menos-de 2 minutos"),
+        ("en", "not-less-than 2 minutes"),
+        ("en", "no-less than 2min"),
         ("en", "no-less than 3 days after christmas"),
         ("en", "not-less than 2 weeks before today"),
         ("en", "no-less than 3 business days after christmas"),
@@ -379,6 +385,21 @@ fn unicode_dash_keeps_negated_comparison() {
             // Compare duration_ms and inclusivity as well as both bounds.
             assert_eq!(filter.payload, expected.payload, "{input}");
         }
+    }
+}
+
+#[test]
+fn unicode_dash_preserves_both_filters_before_another_shift() {
+    let analyzer = analyzer("en");
+    let input = "no-less than 3 days before 2 days ago";
+    let (mut expected, free) = rows(&analyzer, input);
+    assert_eq!(expected.len(), 2);
+    assert_eq!(expected[0].1, QueryComparisonOp::Gte);
+    assert_eq!(expected[1].1, QueryComparisonOp::Lt);
+    for dash in ['\u{2013}', '\u{058a}', '\u{3030}', '\u{2212}'] {
+        let text = input.replacen('-', &dash.to_string(), 1);
+        expected[0].0 = format!("no{dash}less than 3 days");
+        assert_eq!(rows(&analyzer, &text), (expected.clone(), free.clone()), "{text}");
     }
 }
 
