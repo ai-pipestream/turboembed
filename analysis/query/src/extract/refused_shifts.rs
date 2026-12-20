@@ -34,9 +34,9 @@ use crate::refused_comparison::is_length_word;
 
 pub(crate) use self::words::is_unit;
 use self::words::{
-    MAX_PART_WORDS, ends_in_equality_sign, has_bare_rule, has_rule, is_comparison, is_day_unit, is_joining_word,
-    is_part_word, is_relation, is_relation_link, is_second_unit, is_two_week_unit, is_weekend_noun, joins_parts,
-    joins_phrase, outer_relation, strip_trailing_fraction,
+    MAX_PART_WORDS, ends_in_equality_sign, ends_in_limit, has_bare_rule, has_rule, is_comparison, is_day_unit,
+    is_joining_word, is_part_word, is_relation, is_relation_link, is_second_unit, is_two_week_unit, is_weekend_noun,
+    joins_parts, joins_phrase, outer_relation, strip_trailing_fraction,
 };
 use super::written_amounts::{Amount, amount_before, halved_amount, joins_words, unit_before_half};
 
@@ -470,17 +470,18 @@ pub(super) fn drop_refused_shifts(doc: &Document, filters: &mut Vec<QueryFilter>
             let unit = |t: &Span, f: fn(&str) -> bool| {
                 t.start >= first && t.end <= anchor && with_lowercase(&src[t.range()], f)
             };
-            // A limit word reads the length as an upper bound too (`until
-            // 1.5 secs before 5pm`, `hasta 1,5 segundos antes de las 5`),
+            // A limit or bound word reads the length on its own too (`until
+            // 1.5 secs before 5pm`, `hasta 1,5 segundos antes de las 5`,
+            // `minstens 1,5 seconde voor 17:00`, `a lo sumo 1,5 segundos`),
             // and so does a comparison sign, read as the grammar and the
             // filter step read it (`> 1.5 secs before 5pm`, `<= 1.5 secs`).
             // An equality or inequality sign states the length as a value
             // of its own (`= 1.5 secs after 5pm`, `!= 1.5 secs`).
             let compared_alone = || {
                 let length = toks.partition_point(|t| t.start < first);
-                let limit = length.checked_sub(1).is_some_and(|k| {
-                    with_lowercase(&src[toks[k].range()], |w| matches!(w, "until" | "till" | "by" | "hasta"))
-                });
+                let words: Vec<String> =
+                    toks[length.saturating_sub(3)..length].iter().map(|t| src[t.range()].to_lowercase()).collect();
+                let limit = ends_in_limit(&words.iter().map(String::as_str).collect::<Vec<_>>());
                 let end = toks[length..].iter().take_while(|t| t.end <= anchor).last().map_or(anchor, |t| t.end);
                 limit
                     || cue_before(src, &toks, length).is_some()

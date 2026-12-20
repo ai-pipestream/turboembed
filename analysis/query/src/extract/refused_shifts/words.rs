@@ -120,6 +120,22 @@ pub(super) fn ends_in_equality_sign(before: &str) -> bool {
     run.contains(['=', '\u{2260}']) || run.ends_with("<>")
 }
 
+/// Whether lowercase words before a length end in a limit or a bound
+/// that no comparison rule reads with a move: `until`, `hasta`, Dutch
+/// `tot`, `minstens`, `hooguit`, `ten minste`, `op zijn minst`, Spanish
+/// `como mucho`, `a lo sumo`. Each bounds the length on its own.
+pub(super) fn ends_in_limit(words: &[&str]) -> bool {
+    matches!(
+        words,
+        [.., "until" | "till" | "by" | "hasta" | "máximo" | "maximo" | "mínimo" | "minimo"]
+            | [.., "tot" | "uiterlijk" | "minstens" | "hoogstens" | "maximaal" | "minimaal" | "hooguit"]
+            | [.., "ten", "minste" | "hoogste"]
+            | [.., "op", "zijn", "minst" | "hoogst"]
+            | [.., "como", "mucho"]
+            | [.., "a", "lo", "sumo" | "más" | "mas"]
+    )
+}
+
 /// The last word of a day-or-longer length in English, Spanish or
 /// Dutch. A clock unit is not one: it never reads as a date.
 #[rustfmt::skip]

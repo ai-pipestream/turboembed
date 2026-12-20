@@ -253,6 +253,37 @@ fn a_fractional_second_before_a_clock_is_free_text() {
             ),
         ],
     );
+    // A Dutch or Spanish limit or bound word that no comparison rule reads
+    // still keeps the length apart from the clock, as on main.
+    let voor = |q: &'static str, free: &'static str| {
+        want(q, vec![("1,5 seconde", Eq, None, None), ("voor 17:00", Lt, None, tod("17:00:00"))], free)
+    };
+    check(
+        &["nl"],
+        &[
+            voor("maximaal 1,5 seconde voor 17:00", "maximaal"),
+            voor("hooguit 1,5 seconde voor 17:00", "hooguit"),
+            voor("ten minste 1,5 seconde voor 17:00", "ten minste"),
+            voor("op zijn minst 1,5 seconde voor 17:00", "minst"),
+            voor("tot 1,5 seconde voor 17:00", ""),
+            voor("uiterlijk 1,5 seconde voor 17:00", "uiterlijk"),
+            want(
+                "minstens 1,5 seconde na 17:00",
+                vec![("1,5 seconde", Eq, None, None), ("na 17:00", Gt, tod("17:00:00"), None)],
+                "minstens",
+            ),
+        ],
+    );
+    let antes = |q: &'static str, free: &'static str| {
+        want(q, vec![("1,5 segundos", Eq, None, None), ("antes de las 17:00", Lt, None, tod("17:00:00"))], free)
+    };
+    check(
+        &["es"],
+        &[
+            antes("como mucho 1,5 segundos antes de las 17:00", ""),
+            antes("a lo sumo 1,5 segundos antes de las 17:00", "sumo"),
+        ],
+    );
     check(
         &["en", "es", "nl"],
         &[
