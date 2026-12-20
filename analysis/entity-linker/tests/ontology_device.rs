@@ -11,13 +11,13 @@ static RUN_SERIAL: Mutex<()> = Mutex::new(());
 
 use common::{TempDir, doc_with_names};
 use turbo::manifest::PromptRole;
-use turbo_analysis::{Analyzer, Document, Execution, Ix, Key, View};
+use turbo_analysis::{Analyzer, Document, Execution, Ix, IxRange, Key, Span, Spans, TagSet, View, ViewId};
 use turbo_analysis_embed::{
     Device, EncoderOptions, EntityVectors, Precision, SubwordAnnotator, VectorAnnotator, VectorOptions, forwarded_rows,
 };
 use turbo_analysis_layers::{Entities, Sentences, Tokens, Vectors};
 use turbo_entity_linker::{
-    ConceptEncoder, ConceptProviderOptions, EntityLinker, KbProvider, LinkedEntities, OntologyProvider,
+    ConceptEncoder, ConceptProviderOptions, EntityLinker, KbProvider, LinkedEntities, OntologyProvider, SchemeError,
     SchemeReadOptions,
 };
 
@@ -318,5 +318,79 @@ ontology:
         assert_eq!(linked.get(Ix::new(0)).kb_id, Some("https://vocab.example.org/net#Quic"));
         assert_eq!(linked.get(Ix::new(1)).kb_id, Some("https://vocab.example.org/net#Protocol"));
         assert!(linked.get(Ix::new(0)).candidates[0].coherence_score > 0.50);
+    }
+}
+
+#[test]
+fn concept_encoder_refuses_discontinuous_and_malformed_entity_mentions() {
+    let _guard = RUN_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (dev_opts, _) = device_and_cpu_options();
+    // Use tiny-nomic-bundle (max_batch = 8) so a discontinuous entity in batch 2
+    // also proves validation runs before any batch is forwarded on the device.
+    let mut enc = ConceptEncoder::open(&tiny_nomic_bundle(), &dev_opts).unwrap();
+    let _ = check_execution_bound(enc.execution());
+    assert_eq!(enc.max_batch(), 8);
+
+    let text = "Zoë saw the Solar unrelated words panel work.";
+    let doc = Document::new(text);
+    let view = doc.require(&Key::<View>::DEFAULT).unwrap();
+    let kinds = TagSet::new("ner", &["CONCEPT"]);
+    let tag = kinds.tag("CONCEPT").unwrap();
+    let build_ents = |spans: Spans<Entities>, score: f64| {
+        let n = spans.len();
+        Entities {
+            spans,
+            tokens: vec![IxRange::<Tokens>::new(0, 1); n],
+            kind: vec![tag; n],
+            kinds: Arc::clone(&kinds),
+            score: vec![score; n],
+        }
+    };
+
+    // 1. Discontinuous entity in batch 1 and in batch 2 (index 9, past max_batch=8)
+    let mut disc_first = Spans::<Entities>::new(ViewId::SOURCE);
+    disc_first.try_push_fragments(&[Span::new(13, 18), Span::new(35, 40)]).unwrap();
+    let mut disc_second_batch = Spans::<Entities>::new(ViewId::SOURCE);
+    for _ in 0..9 {
+        disc_second_batch.push(Span::new(13, 18));
+    }
+    disc_second_batch.try_push_fragments(&[Span::new(13, 18), Span::new(35, 40)]).unwrap();
+
+    for ents in [build_ents(disc_first, 1.0), build_ents(disc_second_batch, 1.0)] {
+        let err = enc
+            .embed_mentions(view, &ents, PromptRole::Query)
+            .err()
+            .expect("discontinuous entity mentions must be refused instead of embedding gap text");
+        match err {
+            SchemeError::EncodeError { detail } => {
+                assert!(detail.contains("discontinuous"), "expected discontinuous mention error, got: {detail}");
+            }
+            other => panic!("expected SchemeError::EncodeError, got {other:?}"),
+        }
+        assert_eq!(enc.batches_forwarded(), 0, "no device forward pass may run when validation fails");
+    }
+
+    // 2. Out-of-bounds, mid-UTF-8 codepoint, inverted, NaN-scored, and wrong-view Entities
+    let mut oob = Spans::<Entities>::new(ViewId::SOURCE);
+    oob.push(Span::new(13, 999));
+    let mut mid_utf8 = Spans::<Entities>::new(ViewId::SOURCE);
+    mid_utf8.push(Span::new(0, 3)); // 'ë' occupies bytes 2..4 in "Zoë"
+    let mut inverted = Spans::<Entities>::new(ViewId::SOURCE);
+    inverted.push(Span { start: 18, end: 13 });
+    let mut ok_span = Spans::<Entities>::new(ViewId::SOURCE);
+    ok_span.push(Span::new(13, 18));
+    let mut wrong_view = Spans::<Entities>::new(ViewId(9));
+    wrong_view.push(Span::new(13, 18));
+
+    for (label, ents) in [
+        ("out-of-bounds span", build_ents(oob, 1.0)),
+        ("mid-UTF-8 span", build_ents(mid_utf8, 1.0)),
+        ("inverted span", build_ents(inverted, 1.0)),
+        ("NaN score", build_ents(ok_span, f64::NAN)),
+        ("wrong view", build_ents(wrong_view, 1.0)),
+    ] {
+        let err = enc.embed_mentions(view, &ents, PromptRole::Query).err().expect(label);
+        assert!(matches!(err, SchemeError::EncodeError { .. }), "{label}: {err:?}");
+        assert_eq!(enc.batches_forwarded(), 0, "{label}: no device batch should run");
     }
 }

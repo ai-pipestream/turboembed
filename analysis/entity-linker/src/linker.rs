@@ -1,14 +1,15 @@
 //! [`EntityLinker`] annotator and standalone disambiguation engine.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use turbo_analysis::{Annotator, Document, Error, Groups, Ix, Key, Layer, Provenance, Refs, View};
+use turbo_analysis::{Annotator, Document, Error, Groups, Ix, Key, Layer, Provenance, Refs, Spans, View};
 use turbo_analysis_layers::{Entities, Sentences, Tokens, Vectors};
 use turbo_coref::Mentions;
 use turbo_vector_index::{Normalization, Space};
 
-use crate::layer::{LinkedEntities, NilReason};
+use crate::layer::{CandidateLink, LinkedEntities, NilReason};
 use crate::providers::{KbProvider, RawCandidate};
 use crate::scorer::{
     LinkerConfig, context_overlap_score, propagate_coref_candidates, score_all_mentions, type_compatibility,
@@ -190,7 +191,7 @@ impl Annotator for EntityLinker {
     fn annotate(&self, input: Refs<'_, Self>) -> Result<Self::Writes, Error> {
         self.config.validate().map_err(|detail| Error::Annotator { annotator: Self::ID, detail })?;
         let (view, entities, sentences, tokens, mentions, mention_groups, entity_groups, entity_vectors) = input;
-        crate::validate::check_inputs(view, entities, sentences, tokens)?;
+        crate::validate::check_inputs(view, entities, sentences, tokens, entity_vectors)?;
 
         let n = entities.len();
         if n == 0 {
@@ -200,14 +201,13 @@ impl Annotator for EntityLinker {
         let text = view.text();
         let provider_refs: Vec<&dyn KbProvider> = self.providers.iter().map(AsRef::as_ref).collect();
 
-        // Borrow surface text and NER kind for each entity without copying
-        let mut mention_texts: Vec<&str> = Vec::with_capacity(n);
+        // Borrow continuous surface slices directly from `view.text()`; only join
+        // fragments when an entity mention is discontinuous so gap tokens are excluded.
+        let mut mention_texts: Vec<Cow<'_, str>> = Vec::with_capacity(n);
         let mut ner_kinds: Vec<&str> = Vec::with_capacity(n);
         for i in 0..n {
             let ix = Ix::<Entities>::new(i as u32);
-            let span = entities.spans.get(ix);
-            // Spans were checked by `check_inputs`; `get` keeps this panic-free regardless.
-            mention_texts.push(text.get(span.start as usize..span.end as usize).unwrap_or_default());
+            mention_texts.push(mention_surface(text, &entities.spans, ix));
             ner_kinds.push(entities.kinds.label(entities.kind[i]));
         }
 
@@ -235,7 +235,7 @@ impl Annotator for EntityLinker {
             let mut cands = Vec::new();
             for p in &self.providers {
                 let mut pc = p.generate_candidates_with_policy(
-                    mention_texts[i],
+                    &mention_texts[i],
                     qvec,
                     self.config.max_candidates_per_provider,
                     self.config.fuzzy_threshold,
@@ -272,87 +272,122 @@ impl Annotator for EntityLinker {
         }
 
         // Step 4: Score all candidates with coherence and apply NIL threshold
-        let mut all_scored =
+        let all_scored =
             score_all_mentions(&self.config, &raw_per_mention, &type_scores, &context_scores, &coref_boost);
-
-        // Build coref cluster lookup for NIL clustering
-        let mut entity_to_coref_group: Vec<Option<usize>> = vec![None; n];
-        for (g_idx, members) in clusters.iter().enumerate() {
-            for &m in members {
-                if m < n {
-                    entity_to_coref_group[m] = Some(g_idx);
-                }
-            }
-        }
-        let mut nil_key_to_cluster: HashMap<String, u32> = HashMap::new();
-        let mut next_nil_cluster = 0u32;
-
-        let mut out = LinkedEntities::with_capacity(n);
-        for i in 0..n {
-            let had_candidates = !raw_per_mention[i].is_empty();
-            let had_type_compatible = type_scores[i].iter().any(|&ts| ts >= self.config.min_type_compatibility);
-            let mut cands = std::mem::take(&mut all_scored[i]);
-
-            let resolved = cands
-                .iter()
-                .find(|c| c.type_score >= self.config.min_type_compatibility && c.score >= self.config.nil_threshold)
-                .cloned();
-            let top_score = cands
-                .iter()
-                .find(|c| c.type_score >= self.config.min_type_compatibility)
-                .or_else(|| cands.first())
-                .map_or(0.0, |c| c.score);
-
-            if self.config.top_k > 0 && cands.len() > self.config.top_k {
-                cands.truncate(self.config.top_k);
-            } else if self.config.top_k == 0 {
-                cands.clear();
-            }
-
-            match resolved {
-                Some(best) => {
-                    out.kb_id.push(Some(best.kb_id));
-                    out.provider_id.push(best.provider_id);
-                    out.canonical_name.push(best.canonical_name);
-                    out.matched_alias.push(best.matched_alias);
-                    out.score.push(best.score);
-                    out.nil_reason.push(None);
-                    out.nil_cluster.push(None);
-                }
-                None => {
-                    let reason = if !had_candidates {
-                        NilReason::NoCandidates
-                    } else if !had_type_compatible {
-                        NilReason::TypeIncompatible
-                    } else {
-                        NilReason::BelowThreshold
-                    };
-                    let nil_key = if let Some(g) = entity_to_coref_group[i] {
-                        format!("coref:{g}")
-                    } else {
-                        let f = fold_alias(mention_texts[i]);
-                        if f.is_empty() { format!("span:{i}") } else { format!("surf:{f}") }
-                    };
-                    let cluster_id = *nil_key_to_cluster.entry(nil_key).or_insert_with(|| {
-                        let id = next_nil_cluster;
-                        next_nil_cluster += 1;
-                        id
-                    });
-                    out.kb_id.push(None);
-                    out.provider_id.push(String::new());
-                    out.canonical_name.push(String::new());
-                    out.matched_alias.push(mention_texts[i].to_owned());
-                    out.score.push(top_score);
-                    out.nil_reason.push(Some(reason));
-                    out.nil_cluster.push(Some(cluster_id));
-                }
-            }
-            out.candidates.push(cands);
-        }
-
+        let out = assemble_linked_entities(
+            &self.config,
+            &mention_texts,
+            &raw_per_mention,
+            &type_scores,
+            &clusters,
+            all_scored,
+        );
         out.check().map_err(|detail| Error::Annotator { annotator: Self::ID, detail })?;
         Ok((out,))
     }
+}
+
+fn mention_surface<'a>(text: &'a str, spans: &Spans<Entities>, ix: Ix<Entities>) -> Cow<'a, str> {
+    if !spans.is_discontinuous(ix) {
+        let span = spans.get(ix);
+        return Cow::Borrowed(text.get(span.start as usize..span.end as usize).unwrap_or_default());
+    }
+    let mut joined = String::new();
+    for frag in spans.fragments(ix) {
+        let part = text.get(frag.start as usize..frag.end as usize).unwrap_or_default().trim();
+        if !part.is_empty() {
+            if !joined.is_empty() {
+                joined.push(' ');
+            }
+            joined.push_str(part);
+        }
+    }
+    Cow::Owned(joined)
+}
+
+fn assemble_linked_entities(
+    config: &LinkerConfig,
+    mention_texts: &[Cow<'_, str>],
+    raw_per_mention: &[Vec<RawCandidate>],
+    type_scores: &[Vec<f64>],
+    clusters: &[Vec<usize>],
+    mut all_scored: Vec<Vec<CandidateLink>>,
+) -> LinkedEntities {
+    let n = mention_texts.len();
+    let mut entity_to_coref_group: Vec<Option<usize>> = vec![None; n];
+    for (g_idx, members) in clusters.iter().enumerate() {
+        for &m in members {
+            if m < n {
+                entity_to_coref_group[m] = Some(g_idx);
+            }
+        }
+    }
+    let mut nil_key_to_cluster: HashMap<String, u32> = HashMap::new();
+    let mut next_nil_cluster = 0u32;
+
+    let mut out = LinkedEntities::with_capacity(n);
+    for i in 0..n {
+        let had_candidates = !raw_per_mention[i].is_empty();
+        let had_type_compatible = type_scores[i].iter().any(|&ts| ts >= config.min_type_compatibility);
+        let mut cands = std::mem::take(&mut all_scored[i]);
+
+        let resolved = cands
+            .iter()
+            .find(|c| c.type_score >= config.min_type_compatibility && c.score >= config.nil_threshold)
+            .cloned();
+        let top_score = cands
+            .iter()
+            .find(|c| c.type_score >= config.min_type_compatibility)
+            .or_else(|| cands.first())
+            .map_or(0.0, |c| c.score);
+
+        if config.top_k > 0 && cands.len() > config.top_k {
+            cands.truncate(config.top_k);
+        } else if config.top_k == 0 {
+            cands.clear();
+        }
+
+        match resolved {
+            Some(best) => {
+                out.kb_id.push(Some(best.kb_id));
+                out.provider_id.push(best.provider_id);
+                out.canonical_name.push(best.canonical_name);
+                out.matched_alias.push(best.matched_alias);
+                out.score.push(best.score);
+                out.nil_reason.push(None);
+                out.nil_cluster.push(None);
+            }
+            None => {
+                let reason = if !had_candidates {
+                    NilReason::NoCandidates
+                } else if !had_type_compatible {
+                    NilReason::TypeIncompatible
+                } else {
+                    NilReason::BelowThreshold
+                };
+                let nil_key = if let Some(g) = entity_to_coref_group[i] {
+                    format!("coref:{g}")
+                } else {
+                    let f = fold_alias(&mention_texts[i]);
+                    if f.is_empty() { format!("span:{i}") } else { format!("surf:{f}") }
+                };
+                let cluster_id = *nil_key_to_cluster.entry(nil_key).or_insert_with(|| {
+                    let id = next_nil_cluster;
+                    next_nil_cluster += 1;
+                    id
+                });
+                out.kb_id.push(None);
+                out.provider_id.push(String::new());
+                out.canonical_name.push(String::new());
+                out.matched_alias.push(mention_texts[i].as_ref().to_owned());
+                out.score.push(top_score);
+                out.nil_reason.push(Some(reason));
+                out.nil_cluster.push(Some(cluster_id));
+            }
+        }
+        out.candidates.push(cands);
+    }
+    out
 }
 
 fn build_context_sets(
@@ -370,8 +405,11 @@ fn build_context_sets(
     for i in 0..n {
         let ix = Ix::<Entities>::new(i as u32);
         let ent_span = entities.spans.get(ix);
-        let ent_text = text.get(ent_span.start as usize..ent_span.end as usize).unwrap_or_default();
-        let ent_terms: HashSet<String> = extract_context_terms(ent_text).into_iter().collect();
+        let ent_terms: HashSet<String> = entities
+            .spans
+            .fragments(ix)
+            .flat_map(|f| extract_context_terms(text.get(f.start as usize..f.end as usize).unwrap_or_default()))
+            .collect();
 
         // Local context: surrounding sentence if available, else token window, else character window
         let local_slice = if let Some(sents) = sentences
@@ -431,13 +469,14 @@ fn extract_entity_clusters(
                     if e_ix.get() < n_entities && !group.contains(&e_ix.get()) {
                         group.push(e_ix.get());
                     }
-                } else if ments.spans.view() == entities.spans.view() {
-                    let m_span = ments.spans.get(m_ix);
-                    if let Some((e_ix, _)) = entities.spans.iter().find(|(_, es)| *es == m_span)
-                        && !group.contains(&e_ix.get())
-                    {
-                        group.push(e_ix.get());
-                    }
+                } else if ments.spans.view() == entities.spans.view()
+                    && let Some((e_ix, _)) = entities
+                        .spans
+                        .iter()
+                        .find(|(e_ix, _)| entities.spans.fragments(*e_ix).eq(ments.spans.fragments(m_ix)))
+                    && !group.contains(&e_ix.get())
+                {
+                    group.push(e_ix.get());
                 }
             }
             if group.len() >= 2 {

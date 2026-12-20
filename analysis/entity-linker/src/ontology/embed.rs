@@ -102,17 +102,17 @@ impl ConceptEncoder {
     /// Embeds all [`Entities`] mention spans of `view` on the device in batched
     /// forward passes (`max_batch` rows per run), borrowing mention slices directly
     /// from `view.text()` without intermediate string copies.
+    ///
+    /// Refuses discontinuous multi-fragment [`Entities`] spans and out-of-bounds
+    /// or malformed layers with [`SchemeError::EncodeError`] before running any
+    /// forward pass on the device.
     pub fn embed_mentions(
         &mut self,
         view: &View,
         entities: &Entities,
         prompt: PromptRole,
     ) -> Result<Vectors<Entities>, SchemeError> {
-        if entities.spans.view() != view.id() {
-            return Err(SchemeError::EncodeError {
-                detail: format!("Entities view {:?} does not match View {:?}", entities.spans.view(), view.id()),
-            });
-        }
+        validate_mention_entities(view, entities)?;
         let info = self.encoder.info().clone();
         let dim = info.dim as usize;
         let n = entities.len();
@@ -136,9 +136,7 @@ impl ConceptEncoder {
             for i in start..end {
                 let ix = Ix::<Entities>::new(i as u32);
                 let sp = entities.spans.get(ix);
-                let slice = text.get(sp.start as usize..sp.end as usize).ok_or_else(|| SchemeError::EncodeError {
-                    detail: format!("entity {i} span {}..{} is outside view of {} bytes", sp.start, sp.end, text.len()),
-                })?;
+                let slice = text.get(sp.start as usize..sp.end as usize).unwrap_or_default();
                 if slice.trim().is_empty() {
                     empty.push(ix);
                     continue;
@@ -167,6 +165,38 @@ impl ConceptEncoder {
         }
         Ok(Vectors::new(info.dim, data, empty, self.model.clone()))
     }
+}
+
+fn validate_mention_entities(view: &View, entities: &Entities) -> Result<(), SchemeError> {
+    if entities.spans.view() != view.id() {
+        return Err(SchemeError::EncodeError {
+            detail: format!("Entities view {:?} does not match View {:?}", entities.spans.view(), view.id()),
+        });
+    }
+    entities.check().map_err(|e| SchemeError::EncodeError { detail: format!("invalid Entities layer: {e}") })?;
+    let text = view.text();
+    for (ix, sp) in entities.spans.iter() {
+        if entities.spans.is_discontinuous(ix) {
+            return Err(SchemeError::EncodeError {
+                detail: format!(
+                    "entity {} has discontinuous mention spans, which cannot be embedded as a contiguous slice",
+                    ix.get()
+                ),
+            });
+        }
+        if text.get(sp.start as usize..sp.end as usize).is_none() {
+            return Err(SchemeError::EncodeError {
+                detail: format!(
+                    "entity {} span {}..{} is not a valid UTF-8 range in view of {} bytes",
+                    ix.get(),
+                    sp.start,
+                    sp.end,
+                    text.len()
+                ),
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Embeds `scheme` using an existing [`Encoder`], [`Tokenizer`], and [`ModelRef`].
