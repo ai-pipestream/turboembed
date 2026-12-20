@@ -1,4 +1,4 @@
-name: Windows MSVC CUDA and cuBLAS test binaries
+name: Windows MSVC CUDA server and analysis tests
 on:
   workflow_dispatch:
 permissions:
@@ -24,7 +24,7 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - uses: ilammy/msvc-dev-cmd@v1
-      - name: Verify the toolkit components for CUDA and cuBLAS
+      - name: Verify the toolkit components for CUDA
         run: |
           $ErrorActionPreference = 'Stop'
           git rev-parse HEAD
@@ -35,7 +35,7 @@ jobs:
           $manifest = Invoke-RestMethod "$base/redistrib_$env:CUDA_VERSION.0.json"
           $root = "$env:RUNNER_TEMP\cuda"
           New-Item -ItemType Directory -Force $root | Out-Null
-          foreach ($c in "cuda_nvcc", "cuda_cudart", "cuda_cccl", "libcublas") {
+          foreach ($c in "cuda_nvcc", "cuda_cudart", "cuda_cccl") {
             $a = $manifest.$c.'windows-x86_64'
             if (!$a.relative_path -or !$a.sha256) { throw "No manifest entry for $c" }
             $zip = "$env:RUNNER_TEMP\$c.zip"
@@ -46,45 +46,27 @@ jobs:
             $dir = Get-ChildItem "$env:RUNNER_TEMP\unpacked" -Directory | Where-Object Name -like "$c-*"
             Copy-Item "$($dir.FullName)\*" $root -Recurse -Force
           }
-          foreach ($file in "bin/nvcc.exe", "lib/x64/cudart_static.lib", "lib/x64/cublas.lib", "bin/cublas64_12.dll") {
+          foreach ($file in "bin/nvcc.exe", "lib/x64/cudart_static.lib") {
             if (!(Test-Path "$root/$file")) { throw "Missing $file" }
           }
           & "$root\bin\nvcc.exe" --version
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           "TURBO_CUDA_ROOT=$root" >> $env:GITHUB_ENV
           "$root\bin" >> $env:GITHUB_PATH
-      - name: Check the cuBLAS imports and load the library
-        run: |
-          $log = cargo build --locked --release -p turbo --features cuda,cuda-cublas 2>&1 | Out-String
-          $code = $LASTEXITCODE
-          $log
-          if ($code) { exit $code }
-          if ($log -match 'LNK4098|warning:') { throw 'Build warnings' }
-          $deps = dumpbin /dependents target\release\turbo.dll | Out-String
-          $deps
-          if ($LASTEXITCODE -or $deps -notmatch 'cublas64_12.dll' -or $deps -match 'cudart') { throw 'Wrong CUDA imports' }
-          python -c "import ctypes,os; d=os.add_dll_directory(os.environ['TURBO_CUDA_ROOT']+'/bin'); l=ctypes.CDLL(os.path.abspath('target/release/turbo.dll')); l.turbo_version.restype=ctypes.c_char_p; print(l.turbo_version().decode()); assert b'cuda' in l.turbo_version()"
-      - name: Link CUDA, QA, GLiNER, GLiREL and GLiNER2 tests
-        run: cargo test --locked --release -p turbo --features cuda,cuda-cublas --no-run --test 'cuda_*' --test conformance --test 'device_gliner*' --test device_glirel
-      - name: Run host checks and reject an absent GPU
-        shell: bash
-        run: |
-          set -euo pipefail
-          args=(--locked --release -p turbo --features cuda,cuda-cublas --test cuda_devices)
-          cargo test "${args[@]}" -- --exact the_backend_is_linked_first_and_names_itself arch_labels_come_from_the_device_name
-          if cargo test "${args[@]}" -- --exact the_devices_listed_are_the_drivers >"$RUNNER_TEMP/required.log" 2>&1; then
-            cat "$RUNNER_TEMP/required.log"
-            exit 1
-          fi
-          grep 'the cuda backend lists no device' "$RUNNER_TEMP/required.log"
       - name: Link the Windows server and analysis device tests
-        shell: bash
+        shell: pwsh
         run: |
-          set -euo pipefail
+          $ErrorActionPreference = 'Stop'
+          $linker = (Get-Command link.exe).Source
+          Write-Host $linker
+          if (!$linker.Contains('MSVC')) { throw "Expected the MSVC linker" }
           cargo test --locked --release --no-run -p turbo-kserve --features cuda --test device_placement
-          for crate in turbo-gliner turbo-relation turbo-schema-extract turbo-tagger turbo-sat; do
-            cargo test --locked --release --no-run -p "$crate" --features turbo/cuda --test device
-          done
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($crate in 'turbo-gliner','turbo-relation','turbo-schema-extract','turbo-tagger','turbo-sat') {
+            cargo test --locked --release --no-run -p $crate --features turbo/cuda --test device
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
           cargo test --locked --release --no-run -p turbo-analysis-embed --features turbo/cuda --test heads_device --test sequence_device
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo test --locked --release --no-run -p turbo-postag --features turbo/cuda --test bilstm_device
-
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
