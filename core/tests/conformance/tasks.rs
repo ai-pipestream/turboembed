@@ -221,7 +221,7 @@ fn qa_against_the_reference_encoder(from: &Path) {
 /// session and its tokenizer's pad id, for the checks that read every
 /// token's final hidden state through turbo_embed_write_ranges.
 struct TokenRun {
-    _loaded: Loaded,
+    loaded: Loaded,
     s: Session,
     compute_dtype: u32,
     cases: Vec<(Vec<i32>, Vec<f32>)>,
@@ -242,7 +242,7 @@ impl TokenRun {
             r.ids.into_iter().zip(r.embeddings).filter(|(ids, _)| ids.len() <= si.max_seq as usize).collect();
         assert!(!cases.is_empty(), "{}: no reference case fits the session", dir.display());
         let pad = Tok::create(dir).unwrap().info().pad_id.max(0);
-        TokenRun { _loaded: loaded, s, compute_dtype: si.compute_dtype, cases, pad }
+        TokenRun { loaded, s, compute_dtype: si.compute_dtype, cases, pad }
     }
 
     /// Every token's state of the `rows`, unnormalized and at full width,
@@ -289,10 +289,49 @@ fn plain_states(plain: &PlainBert, ids: &[i32]) -> Vec<Vec<f32>> {
     plain.hidden_states(ids, &mask, &types).iter().map(|r| r.iter().map(|&v| v as f32).collect()).collect()
 }
 
+/// Each range contains one live token, so there is no batch padding
+/// in `states`. Pool the raw device outputs before applying normalization.
+fn pool_states(states: &[Vec<f32>], pooling: u32, normalize: u32) -> Vec<f32> {
+    let mut row = match pooling {
+        TURBO_POOLING_CLS => states[0].clone(),
+        TURBO_POOLING_LAST => states.last().unwrap().clone(),
+        TURBO_POOLING_MEAN => {
+            let mut mean = vec![0f32; states[0].len()];
+            for state in states {
+                mean.iter_mut().zip(state).for_each(|(m, v)| *m += v / states.len() as f32);
+            }
+            mean
+        }
+        _ => panic!("unknown model pooling {pooling}"),
+    };
+    match normalize {
+        TURBO_NORMALIZE_NONE => {}
+        TURBO_NORMALIZE_L2 => {
+            let n = row.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-12);
+            row.iter_mut().for_each(|v| *v /= n);
+        }
+        _ => panic!("unknown model normalization {normalize}"),
+    }
+    row
+}
+
+#[test]
+fn token_pooling_applies_the_model_normalization_after_pooling() {
+    let states = [vec![6.0, 0.0], vec![1.0, 3.0], vec![5.0, 5.0], vec![0.0, 8.0]];
+    for (pooling, raw, unit) in [
+        (TURBO_POOLING_CLS, [6.0, 0.0], [1.0, 0.0]),
+        (TURBO_POOLING_LAST, [0.0, 8.0], [0.0, 1.0]),
+        (TURBO_POOLING_MEAN, [3.0, 4.0], [0.6, 0.8]),
+    ] {
+        assert_eq!(pool_states(&states, pooling, TURBO_NORMALIZE_NONE), raw);
+        assert_eq!(pool_states(&states, pooling, TURBO_NORMALIZE_L2), unit);
+    }
+}
+
 /// Token vectors: every token's final hidden state through
 /// turbo_embed_write_ranges, against the f64 encoder over the bundle's
-/// weights (common::PlainBert); and their mean, normalized, against the
-/// vector sentence-transformers pooled from the same states.
+/// weights (common::PlainBert); and the model's pooling and normalization
+/// of those states against the upstream sentence vector.
 #[test]
 fn token_vectors_match_the_reference_encoder_and_pool_to_upstream() {
     let check = "token_vectors_match_the_reference_encoder_and_pool_to_upstream";
@@ -306,6 +345,7 @@ fn token_vectors_of(dir: &Path, check: &str) {
     let Some(ways) = run.all_states(check) else { return };
     let plain = PlainBert::new(dir);
     let dt = run.compute_dtype;
+    let model = run.loaded.info();
     for (way, states) in ["one row a write", "full batches"].iter().zip(&ways) {
         let (mut tokens, mut pooled) = ((1.0f64, 0.0f64), (1.0f64, 0.0f64));
         for (i, ((ids, upstream), got)) in run.cases.iter().zip(states).enumerate() {
@@ -313,13 +353,8 @@ fn token_vectors_of(dir: &Path, check: &str) {
                 let (c, d) = within(&format!("{way}, case {i}, token {p}"), g, &w, dt);
                 tokens = (tokens.0.min(c), tokens.1.max(d));
             }
-            let mut mean = vec![0f32; got[0].len()];
-            for g in got {
-                mean.iter_mut().zip(g).for_each(|(m, v)| *m += v / got.len() as f32);
-            }
-            let n = mean.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-12);
-            mean.iter_mut().for_each(|v| *v /= n);
-            let (c, d) = within(&format!("{way}, case {i}, pooled"), &mean, upstream, dt);
+            let row = pool_states(got, model.pooling, model.normalize);
+            let (c, d) = within(&format!("{way}, case {i}, pooled"), &row, upstream, dt);
             pooled = (pooled.0.min(c), pooled.1.max(d));
         }
         report(
