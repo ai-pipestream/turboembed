@@ -167,7 +167,7 @@ async fn progressive_multipage_body_interleaved_furniture_and_1_to_k_graph_succe
             offsets: OffsetMode::Utf8 as i32,
             model: common::NAME.into(),
             steps,
-            chunk_budget: Some(ChunkBudget { max_tokens: 60, target_tokens: 45 }),
+            chunk_budget: Some(ChunkBudget { max_tokens: 60, target_tokens: 45, size_weight: 0 }),
             typed_result: Some(TypedResultOptions { view: 0, offsets: OffsetMode::Utf8 as i32, chunk_text: true }),
             pipestream_document: payload,
             ..Default::default()
