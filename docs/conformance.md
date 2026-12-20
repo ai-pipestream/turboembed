@@ -89,6 +89,10 @@ device and at the same precision (`core/tests/conformance/tasks.rs`).
 Token vectors and sparse weights are held, row by row, to the table
 above for the compute dtype the session reports. Rerank scores and QA
 logits are held to the score bounds below instead.
+The extractive QA, token vector and sparse checks load a generated
+bundle that carries only weights-f32. On the `hailo` and `npu` backends,
+which cannot load it, they print the reason and are skipped; on any other
+backend a missing artifact fails them.
 
 | Check | Through | Against |
 |---|---|---|

@@ -15,6 +15,7 @@ use turbo::mlm::MlmHead;
 use turbo::qa::{ExtractiveQa, QaOptions, WindowLogits};
 use turbo::safetensors::{Dtype, File};
 use turbo::sparse::MaxLogPool;
+use turbo::status::BUNDLE_NO_ARTIFACT;
 use turbo::*;
 
 use super::scores::{decision, same_answer, same_order, scale, score_bound, scores_within};
@@ -43,6 +44,21 @@ fn offered(task: u32, check: &str) -> bool {
         return false;
     }
     true
+}
+
+/// The generated fixture in `dir` loaded on the device. It carries only
+/// weights-f32, which the hailo and npu backends do not load; there this
+/// is None, having said why. On every other device a missing artifact
+/// fails the check.
+fn load(dir: &Path, check: &str) -> Option<Loaded> {
+    match Loaded::load_on(dir, device) {
+        Ok(l) => Some(l),
+        Err(e) if e.code == BUNDLE_NO_ARTIFACT && matches!(device_backend().as_str(), "hailo" | "npu") => {
+            println!("{check}: skipped: the {} backend cannot load the fixture: {}", device_backend(), e.message);
+            None
+        }
+        Err(e) => panic!("{e:?}"),
+    }
 }
 
 /// `got` against `want` under the tolerance for `compute_dtype`, the
@@ -134,7 +150,7 @@ fn extractive_qa_logits_match_upstream() {
     let cases: Vec<(&str, &str)> =
         bundle.manifest.reference.cases.iter().map(|c| (c.text.as_str(), c.context.as_deref().unwrap())).collect();
     // The compute dtype a session at this precision reports on the device.
-    let l = Loaded::load_on(&f.dir, device).unwrap_or_else(|e| panic!("{e:?}"));
+    let Some(l) = load(&f.dir, "extractive_qa_logits_match_upstream") else { return };
     let dtype = Session::create(l.m, Some(&session_desc(0, 0, precision()))).unwrap().info().compute_dtype;
     let bound = score_bound(&device_backend(), dtype);
     for max_batch in [1, 0] {
@@ -185,11 +201,12 @@ struct TokenRun {
 }
 
 impl TokenRun {
-    fn new() -> TokenRun {
+    /// None when the device cannot load the small bundle.
+    fn new(check: &str) -> Option<TokenRun> {
         let dir = tiny_bundle();
         let m: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join("manifest.json")).unwrap()).unwrap();
         let r = Reference::read(&dir, &m);
-        let loaded = Loaded::load_on(&dir, device).unwrap_or_else(|e| panic!("{e:?}"));
+        let loaded = load(&dir, check)?;
         let mi = loaded.info();
         let mut desc = session_desc(0, 0, precision());
         desc.max_ranges = mi.max_batch * mi.max_seq;
@@ -197,7 +214,7 @@ impl TokenRun {
         let si = s.info();
         let cases = r.ids.into_iter().zip(r.embeddings).filter(|(ids, _)| ids.len() <= si.max_seq as usize).collect();
         let pad = Tok::create(&dir).unwrap().info().pad_id.max(0);
-        TokenRun { _loaded: loaded, s, compute_dtype: si.compute_dtype, cases, pad }
+        Some(TokenRun { _loaded: loaded, s, compute_dtype: si.compute_dtype, cases, pad })
     }
 
     /// Every token's state of the `rows`, unnormalized and at full width,
@@ -249,7 +266,7 @@ fn plain_states(plain: &PlainBert, ids: &[i32]) -> Vec<Vec<f32>> {
 /// vector sentence-transformers pooled from the same states.
 #[test]
 fn token_vectors_match_the_reference_encoder_and_pool_to_upstream() {
-    let run = TokenRun::new();
+    let Some(run) = TokenRun::new("token_vectors_match_the_reference_encoder_and_pool_to_upstream") else { return };
     let Some(ways) = run.all_states("token_vectors_match_the_reference_encoder_and_pool_to_upstream") else { return };
     let plain = PlainBert::new(&tiny_bundle());
     let dt = run.compute_dtype;
@@ -316,7 +333,7 @@ fn sparse_weights(head: &MlmHead, states: &[Vec<f32>]) -> Vec<f32> {
 /// states.
 #[test]
 fn sparse_weights_match_the_reference_encoder() {
-    let run = TokenRun::new();
+    let Some(run) = TokenRun::new("sparse_weights_match_the_reference_encoder") else { return };
     let Some(ways) = run.all_states("sparse_weights_match_the_reference_encoder") else { return };
     let (plain, head) = (PlainBert::new(&tiny_bundle()), tiny_mlm_head());
     let want: Vec<Vec<f32>> =
