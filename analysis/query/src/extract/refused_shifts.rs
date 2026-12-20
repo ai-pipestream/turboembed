@@ -477,7 +477,9 @@ pub(super) fn drop_refused_shifts(
             // A day length reads apart from a clock with no date (`1.5 days
             // after 5pm`), and so do joined parts, which move no clock even
             // when whole (`1 sec and 2 minutes after 5pm`, `0.5 sec and 1.5
-            // minutes after 5pm`), and a compared length, which bounds the
+            // minutes after 5pm`): a joining word with a unit on both sides,
+            // not one amount (`one and a half seconds`, `un segundo y
+            // medio`), and a compared length, which bounds the
             // length and leaves the clock its own bound: `less than 1.5
             // seconds before 5pm`, `al menos 1,5 segundos antes de las 5`,
             // `fewer than one and a half hours before 5pm`.
@@ -536,7 +538,12 @@ pub(super) fn drop_refused_shifts(
                 && (compared
                     || compared_alone()
                     || !read()
-                    || toks.iter().any(|t| unit(t, is_day_unit) || unit(t, is_joining_word))
+                    || toks.iter().any(|t| unit(t, is_day_unit))
+                    || toks.iter().any(|j| {
+                        unit(j, is_joining_word)
+                            && toks.iter().any(|t| t.end <= j.start && unit(t, is_unit))
+                            && toks.iter().any(|t| t.start >= j.end && unit(t, is_unit))
+                    })
                     || toks
                         .iter()
                         .find(|t| unit(t, is_second_unit))

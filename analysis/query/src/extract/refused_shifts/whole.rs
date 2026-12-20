@@ -27,9 +27,11 @@ const CONTEXT_WORDS: usize = 8;
 
 /// Whether a time grammar the query ran reads one moved time from `2`
 /// written in place of the amount of the length from `first`. The probe
-/// keeps the source from the gap before the length's second `unit` word
-/// to the end of the clock phrase at `end`, and a few words before the
-/// length as context. The time must reach the relation at `anchor`.
+/// keeps the length's second `unit` word with the gap before it, the
+/// source after the length's last word (a half after the unit, as in `un
+/// segundo y medio`, is amount) to the end of the clock phrase at `end`,
+/// and a few words before the length as context. The time must reach the
+/// relation at `anchor`.
 pub(super) fn whole_moves(doc: &Document, toks: &[Span], first: u32, unit: Span, anchor: u32, end: u32) -> bool {
     let src = doc.source();
     let opening = toks.partition_point(|t| t.start < first);
@@ -37,7 +39,9 @@ pub(super) fn whole_moves(doc: &Document, toks: &[Span], first: u32, unit: Span,
     let amount = toks.partition_point(|t| t.start < unit.start);
     let gap = toks[..amount].last().filter(|t| t.start >= first).map_or(unit.start, |t| t.end) as usize;
     let space = if gap == unit.start as usize { " " } else { "" };
-    let probe = format!("{}2{space}{}", &src[from..first as usize], &src[gap..end as usize]);
+    let last = toks[amount..].iter().take_while(|t| t.end <= anchor).last().map_or(unit.end, |t| t.end) as usize;
+    let probe =
+        format!("{}2{space}{}{}", &src[from..first as usize], &src[gap..unit.end as usize], &src[last..end as usize]);
     let two = first as usize - from;
     let relation = probe.len() - (end - anchor) as usize;
     let grammars: [(Key<Times>, &TimeAnnotator); 3] =

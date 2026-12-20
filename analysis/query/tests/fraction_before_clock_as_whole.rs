@@ -153,4 +153,15 @@ fn a_fraction_stays_free_text_where_a_whole_length_moves_the_clock() {
         ],
     );
     check(&["nl"], &[("1 minuut en\n\n0,5 seconde na 17:00", vec![len("1 minuut")], "0,5 seconde 17 00")]);
+    // One amount with a half joined in is no join of two parts: the
+    // whole `2 seconds after 5pm` moves the clock.
+    check(
+        &["en"],
+        &[
+            ("one and a half seconds after 5pm", vec![], "one half seconds 5pm"),
+            ("a second and a half after 5pm", vec![], "second half 5pm"),
+        ],
+    );
+    check(&["es"], &[("un segundo y medio antes de las 17:00", vec![], "segundo medio 17 00")]);
+    check(&["nl"], &[("een seconde en een half na 17:00", vec![], "seconde half 17 00")]);
 }
