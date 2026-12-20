@@ -316,7 +316,9 @@ fn a_spelled_thirty_one_after_entre_is_one_day() {
 /// `treinta y dos` through `treinta y nueve` name no day, so `entre`
 /// opens no range over them: the phrase reads as it does with no
 /// `entre`. A digit 30 before `y uno`, or an article after the `y`, makes
-/// no spelled number: those stay the two days `el 30 y el 1` are.
+/// no spelled number: those stay the two days `el 30 y el 1` are, a
+/// range in one month whose first day comes after its last, which reads
+/// nothing (`inverted_day_ranges.rs`).
 #[test]
 fn entre_and_no_day_number_reads_as_the_words_alone() {
     let bounds = |analyzer: &OnePassQueryAnalyzer, query: &str| {
@@ -324,20 +326,21 @@ fn entre_and_no_day_number_reads_as_the_words_alone() {
         rows.into_iter().map(|r| (r.1, r.2, r.3)).collect::<Vec<_>>()
     };
     let two_days = "entre el 30 y el 1 de julio";
-    let mut pairs: Vec<(String, String)> =
+    // Each phrase, the phrase it reads as, and whether that reads a time.
+    let mut pairs: Vec<(String, String, bool)> =
         ["entre 30 y uno de julio", "entre el 30 y uno de julio", "entre treinta y el uno de julio"]
-            .map(|q| (q.to_owned(), two_days.to_owned()))
+            .map(|q| (q.to_owned(), two_days.to_owned(), false))
             .into();
     for unit in ["dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve"] {
         let alone = format!("treinta y {unit} de julio");
-        pairs.push((format!("entre el {alone}"), alone.clone()));
-        pairs.push((format!("entre {alone}"), alone));
+        pairs.push((format!("entre el {alone}"), alone.clone(), true));
+        pairs.push((format!("entre {alone}"), alone, true));
     }
     for language in ["en", "es", "nl"] {
         let analyzer = analyzer(language);
-        for (with_entre, twin) in &pairs {
+        for (with_entre, twin, reads) in &pairs {
             let got = bounds(&analyzer, with_entre);
-            assert!(!got.is_empty(), "{language} {with_entre:?}");
+            assert_eq!(!got.is_empty(), *reads, "{language} {with_entre:?}");
             assert_eq!(got, bounds(&analyzer, twin), "{language} {with_entre:?}");
         }
     }

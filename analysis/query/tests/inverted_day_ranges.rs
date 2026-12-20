@@ -64,6 +64,9 @@ fn an_inverted_spanish_day_range_reads_nothing() {
             ("desde 31 a 2 de julio", "31 2 julio"),
             ("desde el 31 al 2 de julio", "31 2 julio"),
             ("entre 31 y 2 de julio", "31 2 julio"),
+            // `entre` takes an article on either day (#4190).
+            ("entre 31 y el 2 de julio", "31 2 julio"),
+            ("entre el 31 y el 2 de julio", "31 2 julio"),
             ("del 30 al 2 de julio", "30 2 julio"),
             ("julio 31 al 2", "julio 31 2"),
             ("del 31 al 2 del próximo mes", "31 2 próximo mes"),
