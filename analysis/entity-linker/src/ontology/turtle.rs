@@ -22,6 +22,7 @@ pub(super) struct TurtleParser<'a> {
     pub(super) base: Option<String>,
     pub(super) prefixes: HashMap<String, String>,
     builder: SchemeBuilder,
+    depth: usize,
 }
 
 pub(super) fn read_turtle(bytes: &[u8], options: &SchemeReadOptions) -> Result<ConceptScheme, SchemeError> {
@@ -36,6 +37,7 @@ pub(super) fn read_turtle(bytes: &[u8], options: &SchemeReadOptions) -> Result<C
         base: options.base_iri.clone(),
         prefixes: HashMap::new(),
         builder: SchemeBuilder::default(),
+        depth: 0,
     };
     parser.parse_document()?;
     parser.builder.finish(options)
@@ -151,22 +153,17 @@ impl<'a> TurtleParser<'a> {
 
     fn parse_triples_statement(&mut self) -> Result<(), SchemeError> {
         self.skip_ws_and_comments();
-        if self.peek() == Some('[') {
-            let bnode = self.parse_blank_property_list()?;
-            self.skip_ws_and_comments();
-            if self.peek() != Some('.') {
-                self.parse_predicate_object_list(&bnode, false)?;
-            }
-            self.expect_char('.')
-        } else {
-            let subj = match self.parse_term()? {
-                Term::Iri(iri) => iri,
-                Term::Blank(b) => b,
-                Term::Literal { .. } => return self.err("literal cannot be a triple subject"),
-            };
-            self.parse_predicate_object_list(&subj, true)?;
-            self.expect_char('.')
+        let blank_property_list = self.peek() == Some('[');
+        let subj = match self.parse_term()? {
+            Term::Iri(iri) => iri,
+            Term::Blank(b) => b,
+            Term::Literal { .. } => return self.err("literal cannot be a triple subject"),
+        };
+        self.skip_ws_and_comments();
+        if !blank_property_list || self.peek() != Some('.') {
+            self.parse_predicate_object_list(&subj, !blank_property_list)?;
         }
+        self.expect_char('.')
     }
 
     fn parse_blank_property_list(&mut self) -> Result<String, SchemeError> {
@@ -248,21 +245,41 @@ impl<'a> TurtleParser<'a> {
             self.pos += 1;
             return Ok(RDF_TYPE.to_owned());
         }
-        match self.parse_term()? {
-            Term::Iri(iri) => Ok(iri),
-            _ => self.err("predicate must be an IRI or 'a'"),
+        self.parse_named_iri("predicate must be an IRI or 'a'")
+    }
+
+    // A verb or a datatype suffix accepts an IRI, never an arbitrary nested term.
+    fn parse_named_iri(&mut self, message: &str) -> Result<String, SchemeError> {
+        self.skip_ws_and_comments();
+        if self.peek() == Some('<') {
+            self.parse_iriref()
+        } else if let Term::Iri(iri) = self.parse_pname_or_boolean()? {
+            Ok(iri)
+        } else {
+            self.err(message)
         }
     }
 
-    pub(super) fn parse_term(&mut self) -> Result<Term, SchemeError> {
+    fn parse_term(&mut self) -> Result<Term, SchemeError> {
         self.skip_ws_and_comments();
         match self.peek() {
             Some('<') => Ok(Term::Iri(self.parse_iriref()?)),
-            Some('[') => Ok(Term::Blank(self.parse_blank_property_list()?)),
-            Some('(') => self.parse_collection(),
+            Some(open @ ('[' | '(')) => {
+                if self.depth == super::MAX_NESTING {
+                    return self.err("Turtle nesting exceeds maximum depth");
+                }
+                self.depth += 1;
+                let term = if open == '[' {
+                    self.parse_blank_property_list().map(Term::Blank)
+                } else {
+                    self.parse_collection()
+                };
+                self.depth -= 1;
+                term
+            }
             Some('"' | '\'') => self.parse_string_literal(),
             Some('_') if self.rest().starts_with("_:") => self.parse_blank_label(),
-            Some(c) if c.is_ascii_digit() || matches!(c, '+' | '-') => self.parse_number_literal(),
+            Some(c) if c.is_ascii_digit() || matches!(c, '+' | '-' | '.') => self.parse_number_literal(),
             Some(_) => self.parse_pname_or_boolean(),
             None => self.err("unexpected end of Turtle input"),
         }

@@ -4,11 +4,11 @@
 use turbo_glossary::decode_utf8;
 use turbo_glossary::xml::{Event, Start, Xml};
 
-use super::build::{OWL_CLASS, RDF_NS, RDF_TYPE, RDFS_CLASS, SKOS_CONCEPT, SchemeBuilder, resolve_iri};
-use super::{ConceptScheme, SchemeError, SchemeFormat, SchemeReadOptions};
+use super::build::{OWL_CLASS, RDF_NS, RDF_TYPE, RDFS_CLASS, SKOS_CONCEPT, SchemeBuilder};
+use super::iri::resolve_iri;
+use super::{ConceptScheme, MAX_NESTING, SchemeError, SchemeFormat, SchemeReadOptions};
 
 const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
-const MAX_XML_DEPTH: usize = 64;
 
 #[derive(Clone, Default)]
 struct ScopeCtx {
@@ -109,7 +109,7 @@ impl<'a> RdfXmlReader<'a> {
     }
 
     fn parse_node_element(&mut self, start: &Start<'_>, ctx: &ScopeCtx, depth: usize) -> Result<String, SchemeError> {
-        if depth > MAX_XML_DEPTH {
+        if depth > MAX_NESTING {
             return self.err(start.line, "RDF/XML nesting exceeds maximum depth");
         }
         let subject = if let Some(about) = Self::rdf_attr(start, "about") {
@@ -172,7 +172,7 @@ impl<'a> RdfXmlReader<'a> {
         saw_skos: &mut bool,
         saw_owl: &mut bool,
     ) -> Result<(), SchemeError> {
-        if depth > MAX_XML_DEPTH {
+        if depth > MAX_NESTING {
             return self.err(prop.line, "RDF/XML nesting exceeds maximum depth");
         }
         let Some(pred_iri) = Self::expanded_iri(prop.ns.as_deref(), prop.local) else {

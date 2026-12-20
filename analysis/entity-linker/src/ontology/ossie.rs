@@ -10,8 +10,9 @@ use turbo_glossary::decode_utf8;
 use self::yaml::{YamlVal, lex_lines, parse_node, yaml_err};
 use super::build::{
     SKOS_ALT_LABEL, SKOS_BROADER, SKOS_DEFINITION, SKOS_HIDDEN_LABEL, SKOS_NARROWER, SKOS_PREF_LABEL, SKOS_RELATED,
-    SchemeBuilder, has_iri_scheme, resolve_iri,
+    SchemeBuilder, has_iri_scheme,
 };
+use super::iri::resolve_iri;
 use super::{ConceptScheme, SchemeError, SchemeFormat, SchemeReadOptions};
 
 pub(super) fn read_ossie_yaml(bytes: &[u8], options: &SchemeReadOptions) -> Result<ConceptScheme, SchemeError> {
@@ -27,7 +28,10 @@ pub(super) fn read_ossie_yaml(bytes: &[u8], options: &SchemeReadOptions) -> Resu
         return Err(SchemeError::EmptyScheme { scheme_id: id.to_owned() });
     }
     let mut idx = 0;
-    let root = parse_node(&lines, &mut idx, lines[0].indent)?;
+    let root = parse_node(&lines, &mut idx, lines[0].indent, 0)?;
+    if let Some(line) = lines.get(idx) {
+        return yaml_err(line.num, "unexpected trailing YAML content");
+    }
     build_ossie_scheme(root, options)
 }
 

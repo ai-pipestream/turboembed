@@ -4,10 +4,13 @@
 
 mod build;
 mod embed;
+mod iri;
 mod ossie;
 mod provider;
 mod rdfxml;
 mod turtle;
+
+const MAX_NESTING: usize = 64;
 
 use std::fmt;
 use std::path::Path;
@@ -165,9 +168,9 @@ pub struct Concept {
 }
 
 impl Concept {
-    /// Primary display label for this concept.
+    /// Primary display label, or the IRI for an unvalidated concept with no label.
     pub fn canonical_label(&self) -> &str {
-        &self.pref_labels[0].text
+        self.pref_labels.first().map_or(self.iri.as_str(), |label| label.text.as_str())
     }
 
     /// Canonical passage text embedded by the dense encoder at load time:

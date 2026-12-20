@@ -81,35 +81,6 @@ pub(super) fn has_iri_scheme(raw: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
 }
 
-/// Resolves a possibly relative IRI reference against an optional `base` IRI.
-pub(super) fn resolve_iri(base: Option<&str>, raw: &str) -> String {
-    if has_iri_scheme(raw) {
-        return raw.to_owned();
-    }
-    let Some(base) = base.filter(|b| !b.is_empty()) else {
-        return raw.to_owned();
-    };
-    let base_no_frag = base.split('#').next().unwrap_or(base);
-    if raw.is_empty() {
-        return base_no_frag.to_owned();
-    }
-    if raw.starts_with('#') {
-        return format!("{base_no_frag}{raw}");
-    }
-    if raw.starts_with('/')
-        && let Some(scheme_end) = base_no_frag.find("://")
-    {
-        let after_scheme = &base_no_frag[scheme_end + 3..];
-        let authority_end = after_scheme.find('/').map_or(base_no_frag.len(), |i| scheme_end + 3 + i);
-        return format!("{}{raw}", &base_no_frag[..authority_end]);
-    }
-    if let Some(slash) = base_no_frag.rfind('/') {
-        format!("{}{raw}", &base_no_frag[..=slash])
-    } else {
-        format!("{base_no_frag}/{raw}")
-    }
-}
-
 /// Returns the priority rank (`0..requested.len()`) of `lang` against `requested`,
 /// or `Some(0)` when `requested` is empty.
 pub(super) fn lang_rank(requested: &[String], lang: Option<&str>) -> Option<usize> {

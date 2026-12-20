@@ -41,12 +41,18 @@ pub(super) fn lex_lines(src: &str) -> Result<Vec<Line<'_>>, SchemeError> {
     Ok(out)
 }
 
-pub(super) fn parse_node(lines: &[Line<'_>], idx: &mut usize, min_indent: usize) -> Result<YamlVal, SchemeError> {
+pub(super) fn parse_node(
+    lines: &[Line<'_>],
+    idx: &mut usize,
+    min_indent: usize,
+    depth: usize,
+) -> Result<YamlVal, SchemeError> {
     let cur = &lines[*idx];
+    check_depth(cur.num, depth)?;
     if cur.content == "-" || cur.content.starts_with("- ") {
-        parse_seq(lines, idx, cur.indent)
+        parse_seq(lines, idx, cur.indent, depth)
     } else if split_key_value(cur.content).is_some() {
-        parse_map(lines, idx, cur.indent)
+        parse_map(lines, idx, cur.indent, depth)
     } else if cur.indent >= min_indent {
         let val = parse_inline_value(cur.num, cur.content)?;
         *idx += 1;
@@ -56,7 +62,7 @@ pub(super) fn parse_node(lines: &[Line<'_>], idx: &mut usize, min_indent: usize)
     }
 }
 
-fn parse_seq(lines: &[Line<'_>], idx: &mut usize, seq_indent: usize) -> Result<YamlVal, SchemeError> {
+fn parse_seq(lines: &[Line<'_>], idx: &mut usize, seq_indent: usize, depth: usize) -> Result<YamlVal, SchemeError> {
     let mut items = Vec::new();
     while *idx < lines.len() && lines[*idx].indent == seq_indent {
         let line = &lines[*idx];
@@ -69,19 +75,20 @@ fn parse_seq(lines: &[Line<'_>], idx: &mut usize, seq_indent: usize) -> Result<Y
             *idx += 1;
             if *idx < lines.len() && lines[*idx].indent > seq_indent {
                 let child_indent = lines[*idx].indent;
-                items.push((num, parse_node(lines, idx, child_indent)?));
+                items.push((num, parse_node(lines, idx, child_indent, depth + 1)?));
             } else {
                 items.push((num, YamlVal::Scalar(String::new())));
             }
         } else if let Some((k, v_rest)) = split_key_value(after_dash) {
+            check_depth(num, depth + 1)?;
             let item_map_indent = seq_indent + 2;
-            let key = unquote_scalar(num, k)?;
+            let key = map_key(num, k)?;
             *idx += 1;
-            let first_val = parse_value_after_colon(lines, idx, num, seq_indent + 1, v_rest)?;
+            let first_val = parse_value_after_colon(lines, idx, num, seq_indent + 1, v_rest, depth + 1)?;
             let mut entries = vec![(key, num, first_val)];
             if *idx < lines.len() && lines[*idx].indent >= item_map_indent {
                 let sub_indent = lines[*idx].indent;
-                if let YamlVal::Map(more) = parse_map(lines, idx, sub_indent)? {
+                if let YamlVal::Map(more) = parse_map(lines, idx, sub_indent, depth + 1)? {
                     entries.extend(more);
                 }
             }
@@ -95,7 +102,7 @@ fn parse_seq(lines: &[Line<'_>], idx: &mut usize, seq_indent: usize) -> Result<Y
     Ok(YamlVal::Seq(items))
 }
 
-fn parse_map(lines: &[Line<'_>], idx: &mut usize, map_indent: usize) -> Result<YamlVal, SchemeError> {
+fn parse_map(lines: &[Line<'_>], idx: &mut usize, map_indent: usize, depth: usize) -> Result<YamlVal, SchemeError> {
     let mut entries = Vec::new();
     while *idx < lines.len() && lines[*idx].indent == map_indent {
         let line = &lines[*idx];
@@ -106,9 +113,9 @@ fn parse_map(lines: &[Line<'_>], idx: &mut usize, map_indent: usize) -> Result<Y
             return yaml_err(line.num, format!("expected 'key: value', found '{}'", line.content));
         };
         let num = line.num;
-        let key = unquote_scalar(num, raw_key)?;
+        let key = map_key(num, raw_key)?;
         *idx += 1;
-        let val = parse_value_after_colon(lines, idx, num, map_indent, v_rest)?;
+        let val = parse_value_after_colon(lines, idx, num, map_indent, v_rest, depth)?;
         entries.push((key, num, val));
     }
     Ok(YamlVal::Map(entries))
@@ -120,6 +127,7 @@ fn parse_value_after_colon(
     line_num: usize,
     parent_indent: usize,
     v_rest: &str,
+    depth: usize,
 ) -> Result<YamlVal, SchemeError> {
     let trimmed = strip_inline_comment(v_rest).trim();
     if matches!(trimmed, "|" | "|-" | "|+" | ">" | ">-" | ">+") {
@@ -139,11 +147,25 @@ fn parse_value_after_colon(
     if trimmed.is_empty() {
         if *idx < lines.len() && lines[*idx].indent > parent_indent {
             let child_indent = lines[*idx].indent;
-            return parse_node(lines, idx, child_indent);
+            return parse_node(lines, idx, child_indent, depth + 1);
         }
         return Ok(YamlVal::Scalar(String::new()));
     }
     parse_inline_value(line_num, v_rest)
+}
+
+fn check_depth(line: usize, depth: usize) -> Result<(), SchemeError> {
+    if depth > super::super::MAX_NESTING {
+        return yaml_err(line, "YAML nesting exceeds maximum depth");
+    }
+    Ok(())
+}
+
+fn map_key(line: usize, raw: &str) -> Result<String, SchemeError> {
+    if raw.trim() == "<<" {
+        return yaml_err(line, "unsupported YAML merge key");
+    }
+    unquote_scalar(line, raw)
 }
 
 fn split_key_value(s: &str) -> Option<(&str, &str)> {
@@ -272,6 +294,12 @@ fn unquote_scalar(line: usize, s: &str) -> Result<String, SchemeError> {
     }
     if let Some(inner) = t.strip_prefix('\'').and_then(|x| x.strip_suffix('\'')) {
         return Ok(inner.replace("''", "'"));
+    }
+    if t.starts_with(['&', '*']) {
+        return yaml_err(line, "unsupported YAML anchor or alias");
+    }
+    if t.starts_with(['{', '[']) {
+        return yaml_err(line, "unsupported YAML flow collection in scalar position");
     }
     Ok(t.to_owned())
 }

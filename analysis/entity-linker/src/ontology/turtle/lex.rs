@@ -1,6 +1,6 @@
 //! Low-level IRI, blank-node, prefixed-name, and literal scanning for [`super::TurtleParser`].
 
-use super::super::build::resolve_iri;
+use super::super::iri::resolve_iri;
 use super::super::{SchemeError, SchemeFormat};
 use super::{Term, TurtleParser};
 
@@ -50,8 +50,8 @@ impl<'a> TurtleParser<'a> {
         if token.ends_with('.') {
             token = &token[..token.len() - 1];
         }
-        if token.is_empty() {
-            return self.err("expected numeric literal");
+        if !valid_number(token) {
+            return self.err("invalid Turtle numeric literal");
         }
         self.pos += token.len();
         Ok(Term::Literal { text: token.to_owned(), lang: None })
@@ -168,17 +168,19 @@ impl<'a> TurtleParser<'a> {
                 .find(|&(_, c)| !(c.is_ascii_alphanumeric() || c == '-'))
                 .map_or(self.rest().len(), |(i, _)| i);
             let tag = &self.rest()[..end];
-            if tag.is_empty() {
-                return self.err("empty language tag after '@'");
+            let mut parts = tag.split('-');
+            if !parts
+                .next()
+                .is_some_and(|primary| !primary.is_empty() && primary.bytes().all(|b| b.is_ascii_alphabetic()))
+                || !parts.all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_alphanumeric()))
+            {
+                return self.err("invalid Turtle language tag after '@'");
             }
             self.pos += end;
             lang = Some(tag.to_owned());
         } else if self.rest().starts_with("^^") {
             self.pos += 2;
-            match self.parse_term()? {
-                Term::Iri(_) => {}
-                _ => return self.err("expected datatype IRI after '^^'"),
-            }
+            self.parse_named_iri("expected datatype IRI after '^^'")?;
         }
         Ok(Term::Literal { text, lang })
     }
@@ -228,5 +230,28 @@ impl<'a> TurtleParser<'a> {
             })?;
         self.pos += hex.len();
         Ok(code)
+    }
+}
+
+// Turtle INTEGER, DECIMAL and DOUBLE productions validate the spelling,
+// not the range of the host's numeric types. Keep the lexical form.
+fn valid_number(token: &str) -> bool {
+    fn unsigned(s: &str) -> &str {
+        s.strip_prefix(['+', '-']).unwrap_or(s)
+    }
+    fn digits(s: &str) -> bool {
+        !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
+    }
+    let unsigned_token = unsigned(token);
+    let (mantissa, has_exp) = match unsigned_token.split_once(['e', 'E']) {
+        Some((m, e)) if digits(unsigned(e)) => (m, true),
+        Some(_) => return false,
+        None => (unsigned_token, false),
+    };
+    match mantissa.split_once('.') {
+        Some((whole, frac)) => {
+            (whole.is_empty() || digits(whole)) && (digits(frac) || (has_exp && frac.is_empty() && digits(whole)))
+        }
+        None => digits(mantissa),
     }
 }
