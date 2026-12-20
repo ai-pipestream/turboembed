@@ -592,3 +592,6 @@ fn a_complete_range_can_start_on_a_day_with_only_one_month_reading() {
 
 #[path = "refused_counted_moves/scales.rs"]
 mod scales;
+
+#[path = "refused_counted_moves/calendar_bounds.rs"]
+mod calendar_bounds;

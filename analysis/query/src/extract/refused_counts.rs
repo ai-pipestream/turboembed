@@ -108,9 +108,17 @@ fn phrase_language(w: &str) -> Option<&'static str> {
     }
 }
 
+struct CountPair {
+    first: usize,
+    start: u32,
+    upper_inexact: bool,
+    lower: Span,
+    base: Unit,
+}
+
 /// Find the two amounts by reading back from their shared unit. The
 /// lower count ends at a word connector or a dash in the token gap.
-fn pair_before(src: &str, toks: &[Span], unit: usize, last_unit: usize) -> Option<(usize, u32, bool)> {
+fn pair_before(src: &str, toks: &[Span], unit: usize, last_unit: usize) -> Option<CountPair> {
     let word = |k: usize| &src[toks[k].range()];
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(word(k), f);
     let mut upper = count_at(src, toks, unit, toks[unit].start as usize)?;
@@ -208,7 +216,9 @@ fn pair_before(src: &str, toks: &[Span], unit: usize, last_unit: usize) -> Optio
         return None;
     }
     let start = if first < lower.first { toks[first].start } else { lower.start };
-    Some((first, start, upper_inexact))
+    let amount = src[lower.start as usize..end].trim_end();
+    let lower = Span::new(lower.start, lower.start + amount.len() as u32);
+    Some(CountPair { first, start, upper_inexact, lower, base })
 }
 
 /// The final word of the move is the anchor after its relation (`from today`, `después de hoy`,
@@ -267,29 +277,25 @@ fn joined_unit(src: &str, toks: &[Span], unit: usize) -> Option<usize> {
     unit_end(src, toks, next)
 }
 
-/// Record which end is inexact because the lower amount can turn
-/// out to be a calendar date after the grammar runs.
 struct RefusedMove {
-    start: u32,
+    pair: CountPair,
     unit: usize,
     last: usize,
-    upper_inexact: bool,
 }
 
-/// The amounts have their own rules for joining words and fractions.
 fn refused_move(src: &str, toks: &[Span], from: usize) -> Option<RefusedMove> {
     let mut unit = unit_end(src, toks, from)?;
-    let (first, start, upper_inexact) = pair_before(src, toks, from, unit)?;
+    let pair = pair_before(src, toks, from, unit)?;
     while let Some(next) = joined_unit(src, toks, unit) {
         unit = next;
     }
-    let last = move_end(src, toks, first, unit)?;
-    if paragraph_break_in(&src[start as usize..toks[last].end as usize])
+    let last = move_end(src, toks, pair.first, unit)?;
+    if paragraph_break_in(&src[pair.start as usize..toks[last].end as usize])
         || !(from..last).all(|k| joins_phrase(&src[toks[k].end as usize..toks[k + 1].start as usize]))
     {
         return None;
     }
-    Some(RefusedMove { start, unit, last, upper_inexact })
+    Some(RefusedMove { unit, last, pair })
 }
 
 /// The end token of a range connector right after token `k` in the same
@@ -358,6 +364,16 @@ fn opens_range(src: &str, toks: &[Span], filters: &[QueryFilter], relation: u32,
     })
 }
 
+/// In Spanish `a las` introduces a clock. Splitting at `después`
+/// would detach that clock from a date range that has both bounds.
+fn clock_after(src: &str, toks: &[Span], last: usize) -> Option<Span> {
+    let [at, article, clock, ..] = toks.get(last + 1..)? else { return None };
+    (src[at.range()].eq_ignore_ascii_case("a")
+        && with_lowercase(&src[article.range()], |w| matches!(w, "la" | "las"))
+        && (last..last + 3).all(|i| joins_words(&src[toks[i].end as usize..toks[i + 1].start as usize])))
+    .then_some(*clock)
+}
+
 /// A range like `from today until next year` can be read as starting
 /// three months late, or disappear if that puts the start past the end.
 /// Split before the relation so both bounds resolve against the original
@@ -375,7 +391,7 @@ pub(crate) fn find_counted_ranges(text: &str, tokens: &Tokens, window: Span, fin
     let mut original = None;
     let mut cuts = Vec::new();
     for from in 0..toks.len() {
-        let Some(RefusedMove { unit, last, .. }) = refused_move(text, &toks, from) else { continue };
+        let Some(RefusedMove { unit, last, pair }) = refused_move(text, &toks, from) else { continue };
         if last <= unit + 1 {
             continue;
         }
@@ -383,7 +399,31 @@ pub(crate) fn find_counted_ranges(text: &str, tokens: &Tokens, window: Span, fin
         if conn + 1 >= toks.len() {
             continue;
         }
+        let clock = clock_after(text, &toks, last).is_some();
+        let date = calendar_start(text, &toks, &pair, clock);
+        if clock && matches!(date, Some(CalendarStart::Slash | CalendarStart::RangeOnly)) {
+            continue;
+        }
         let cut = toks[unit + 1].start - window.start;
+        // In `7/14 to 3 months after tomorrow until Friday` the
+        // duration moves the start of a second range. Keep it when
+        // the grammar reads the slash date and this range separately.
+        if !pair.upper_inexact
+            && matches!(date, Some(CalendarStart::Slash))
+            && with_lowercase(&text[toks[unit + 1].range()], |w| w == "after" || w == "na" || is_despues(w))
+        {
+            let parsed = original.get_or_insert_with(|| find(src));
+            let day = Span::new(pair.lower.start - window.start, pair.lower.end - window.start);
+            if parsed.spans.iter().any(|(ix, s)| {
+                s.contains(day)
+                    && s.end == day.end
+                    && matches!(parsed.get(ix).kind, TimeKind::Date | TimeKind::DateRange)
+            }) && parsed.spans.iter().any(|(ix, s)| {
+                s.start < cut && s.end > toks[conn].end - window.start && parsed.get(ix).kind == TimeKind::DateRange
+            }) {
+                continue;
+            }
+        }
         if with_lowercase(&text[toks[last].range()], |w| matches!(w, "today" | "tomorrow" | "yesterday")) {
             let parsed = original.get_or_insert_with(|| find(src));
             if !parsed.spans.iter().any(|(_, s)| s.start < cut && s.end > toks[conn].end - window.start) {
@@ -429,40 +469,47 @@ fn date_cue(src: &str, toks: &[Span], start: u32) -> bool {
     })
 }
 
-/// Keep only dates the grammar read as a range or a day at the lower
-/// end. A slash with two possible months needs padding (`01/02`) or
-/// a cue to distinguish the date from the count `1/2`.
-fn calendar_reading(src: &str, toks: &[Span], phrase: Span, filters: &[QueryFilter]) -> Option<Span> {
-    let text = &src[phrase.range()];
-    let first = text.split_whitespace().find(|w| !with_lowercase(w, |s| is_opener(s) || is_between(s)))?;
-    let date = first.split(['-', '\u{2013}', '~']).next()?;
-    let start = phrase.start + text.find(date)? as u32;
-    let lower = Span::new(start, start + date.len() as u32);
-    let slash = if let Some((a, b)) = date.split_once('/') {
-        let (x, y) = (a.parse::<u8>().ok()?, b.parse::<u8>().ok()?);
-        let padded = |field: &str| field.len() == 2 && field.starts_with('0');
-        match (x.min(y), x.max(y)) {
-            (1..=12, 13..=31) => true,
-            (1..=12, 1..=12) if padded(a) || padded(b) || date_cue(src, toks, start) => true,
-            _ => return None,
-        }
-    } else {
-        // A day number can end a named date: `July 14 to 3.5 months
-        // from today`. The filter must start before the number.
-        if !date.bytes().all(|b| b.is_ascii_digit()) {
-            return None;
-        }
-        false
+/// An unmarked slash with two possible months needs a complete
+/// day range and either a day unit or a separate clock.
+enum CalendarStart {
+    Slash,
+    RangeOnly,
+    Number,
+}
+
+fn calendar_start(src: &str, toks: &[Span], pair: &CountPair, clock: bool) -> Option<CalendarStart> {
+    let date = &src[pair.lower.range()];
+    let Some((a, b)) = date.split_once('/') else {
+        return date.bytes().all(|b| b.is_ascii_digit()).then_some(CalendarStart::Number);
     };
+    let (x, y) = (a.parse::<u8>().ok()?, b.parse::<u8>().ok()?);
+    let padded = |field: &str| field.len() == 2 && field.starts_with('0');
+    match (x.min(y), x.max(y)) {
+        (1..=12, 13..=31) => Some(CalendarStart::Slash),
+        (1..=12, 1..=12) if padded(a) || padded(b) || date_cue(src, toks, pair.lower.start) => {
+            Some(CalendarStart::Slash)
+        }
+        (1..=12, 1..=12) if !pair.upper_inexact && (pair.base == Unit::Day || clock) => Some(CalendarStart::RangeOnly),
+        _ => None,
+    }
+}
+
+/// Comparisons can have just one bound (`before 01/02`). A full
+/// calendar range can also start after its opener when the opener
+/// and the range belong to different languages (`desde 01/02 to ...`).
+fn calendar_reading(date: CalendarStart, lower: Span, end: u32, filters: &[QueryFilter]) -> Option<Span> {
     filters.iter().find_map(|f| {
         let FilterKind::Temporal(t) = &f.kind else { return None };
-        t.start_epoch_seconds?;
-        let range = slash
-            && f.span.contains(phrase)
+        t.start_epoch_seconds.or(t.end_epoch_seconds)?;
+        let range = !matches!(date, CalendarStart::Number)
+            && f.span.contains(Span::new(lower.start, end))
             && t.kind == TimeKind::DateRange
-            && (t.end_epoch_seconds.is_some() || f.span.start < phrase.start);
-        let day =
-            (slash || f.span.start < start) && f.span.contains(lower) && f.span.end == lower.end && is_plain_day(t);
+            && (t.start_epoch_seconds.is_some() && t.end_epoch_seconds.is_some() || f.span.start < lower.start);
+        let day = !matches!(date, CalendarStart::RangeOnly)
+            && (matches!(date, CalendarStart::Slash) || f.span.start < lower.start)
+            && f.span.contains(lower)
+            && f.span.end == lower.end
+            && is_plain_day(t);
         (range || day).then_some(f.span)
     })
 }
@@ -522,13 +569,22 @@ pub(super) fn drop_refused_counted_moves(doc: &Document, filters: &mut Vec<Query
     };
     let refused: Vec<Span> = (0..toks.len())
         .filter_map(|from| {
-            let RefusedMove { start, unit, last, upper_inexact } = refused_move(src, &toks, from)?;
-            let phrase = Span::new(start, refused_end(from, unit, last)?);
-            if let Some(date) = calendar_reading(src, &toks, phrase, filters) {
+            let RefusedMove { unit, last, pair } = refused_move(src, &toks, from)?;
+            let phrase = Span::new(pair.start, refused_end(from, unit, last)?);
+            let clock = clock_after(src, &toks, last).is_some_and(|clock| {
+                filters.iter().any(|f| {
+                    matches!(&f.kind, FilterKind::Temporal(t) if t.kind == TimeKind::Time) && f.span.contains(clock)
+                })
+            });
+            let date = calendar_start(src, &toks, &pair, clock);
+            if let Some(date) = date.and_then(|d| calendar_reading(d, pair.lower, phrase.end, filters)) {
                 // When the relation opens another range, keep the date
                 // and both bounds. A separate duration such as `3 months`
                 // can also stand unless it is itself inexact.
-                return (upper_inexact && last > unit + 1 && phrase.end == toks[unit].end && date.end < phrase.end)
+                return (pair.upper_inexact
+                    && last > unit + 1
+                    && phrase.end == toks[unit].end
+                    && date.end < phrase.end)
                     .then(|| Span::new(date.end, phrase.end));
             }
             Some(phrase)

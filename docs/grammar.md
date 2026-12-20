@@ -1133,6 +1133,10 @@ where they choose a reading:
   at noon on July 17, and with decades it starts five years from
   today. To start at midnight on July 14, write `July 14 to 3 days
   from today` or `7/14/2026 to 3 days from today`.
+  When the fraction does not fit in thousandths and the unit is days,
+  a complete calendar range can still stand. `2/3 to 3 days from today`
+  runs from February 3 through July 17. A clock unit does not supply
+  this date cue. `1/3 to 3 hours from today` stays free text.
   Half a month has no exact length. Here the grammar can still
   read a calendar range when only one slash field can be the month.
   `7/14 to 3 months from today`, `7/14-3 months from today`
@@ -1143,6 +1147,8 @@ where they choose a reading:
   text. A leading zero or a date cue can distinguish a calendar
   reading. `01/02 to 3 months from today` and `reports dated 1/2 to
   3 months from today` both keep the January 2 to October 14 range.
+  A comparison can have just one bound. In `before 01/02 to 3.5
+  months from today`, the date still means before January 2.
   A plain `from` also opens a counted move, so `from 1/2 to 3 months
   from today` stays free text.
   The grammar can also read an unambiguous slash date on its own.
@@ -1158,6 +1164,10 @@ where they choose a reading:
   January 3 keeps its clock. In `between 7/14 and 3 months from
   today until next Friday`, the last range runs from today through
   next Friday. July 14 and the three months stand separately.
+  In `7/14 to 3 months after tomorrow until Friday`, the second
+  range starts three months after tomorrow and runs through the
+  following Friday. In `entre 15/06 y 3 meses después de hoy a las
+  16:00`, the calendar range and the clock stand separately.
   A clock alone can anchor a move in clock units. In `1.5 to 3 months
   and 30 minutes before 5pm`, the separate length and clock bound
   stand because the length includes months.
