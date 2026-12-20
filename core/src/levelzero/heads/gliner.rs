@@ -1,14 +1,13 @@
 //! GLiNER markerV0 and token-level head pipeline on Level Zero (#2924).
 
-use std::mem::ManuallyDrop;
 use std::sync::Arc;
 
 pub(crate) use super::gliner_types::{GlinerInit, MarkerInit, RunAll, RunThreshold, SpanInit, TokenInit, Work};
 use super::gliner_types::{PromptMlp, SpanMode};
-use super::gpu::{Arg, Kernel};
+use super::gpu::Arg;
 use super::{
-    BAD_ACTIVATION, BAD_INPUT, BAD_RECURRENT, BAD_SCORE, CommonKernels, HeadCtx, Mem, bytes, context, copy_h2d_staged,
-    drop_kernel, error, load_kernel, settle, to_i32,
+    BAD_ACTIVATION, BAD_INPUT, BAD_RECURRENT, BAD_SCORE, CommonKernels, HeadCtx, HeadKernel, Mem, bytes, context,
+    copy_h2d_staged, error, load_kernel, settle, to_i32,
 };
 use crate::device::gliner::CompactCandidate;
 use crate::status::Result;
@@ -16,9 +15,9 @@ use crate::status::Result;
 pub(crate) struct GlinerHead {
     ctx: Arc<HeadCtx>,
     common: CommonKernels,
-    build_tok_feat: ManuallyDrop<Kernel>,
-    reduce_tok_spans: ManuallyDrop<Kernel>,
-    compact: ManuallyDrop<Kernel>,
+    build_tok_feat: HeadKernel,
+    reduce_tok_spans: HeadKernel,
+    compact: HeadKernel,
     enc_hidden: i32,
     hidden: i32,
     proj_w: Mem,
@@ -28,15 +27,6 @@ pub(crate) struct GlinerHead {
     lstm_u: Mem,
     lstm_b: Mem,
     mode: SpanMode,
-}
-
-impl Drop for GlinerHead {
-    fn drop(&mut self) {
-        self.common.drop_with(&self.ctx);
-        drop_kernel(&self.ctx, &mut self.build_tok_feat);
-        drop_kernel(&self.ctx, &mut self.reduce_tok_spans);
-        drop_kernel(&self.ctx, &mut self.compact);
-    }
 }
 
 fn up(ctx: &Arc<HeadCtx>, s: &[f32]) -> Result<Mem> {

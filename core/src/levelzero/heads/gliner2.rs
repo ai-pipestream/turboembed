@@ -1,14 +1,13 @@
 //! GLiNER2 `count_lstm_v2` query generator and factored `SpanMarkerV0` span
 //! scorer on Level Zero (#2924).
 
-use std::mem::ManuallyDrop;
 use std::sync::Arc;
 
 use super::gliner2_types::{LayerBuf, up, upload_layer};
 pub(crate) use super::gliner2_types::{RunReq, Work};
-use super::gpu::{Arg, Kernel};
+use super::gpu::Arg;
 use super::{
-    BAD_ACTIVATION, BAD_INPUT, BAD_SCORE, CommonKernels, HeadCtx, Mem, bytes, context, copy_h2d_staged, drop_kernel,
+    BAD_ACTIVATION, BAD_INPUT, BAD_SCORE, CommonKernels, HeadCtx, HeadKernel, Mem, bytes, context, copy_h2d_staged,
     error, load_kernel, settle, to_i32,
 };
 use crate::device::gliner2::Gliner2Weights;
@@ -19,12 +18,12 @@ const ATTENTION_HEADS: i32 = 4;
 pub(crate) struct Gliner2Head {
     ctx: Arc<HeadCtx>,
     common: CommonKernels,
-    argmax_counts: ManuallyDrop<Kernel>,
-    gru_fields: ManuallyDrop<Kernel>,
-    instance_mha: ManuallyDrop<Kernel>,
-    residual_ln: ManuallyDrop<Kernel>,
-    concat_rows: ManuallyDrop<Kernel>,
-    build_pairs: ManuallyDrop<Kernel>,
+    argmax_counts: HeadKernel,
+    gru_fields: HeadKernel,
+    instance_mha: HeadKernel,
+    residual_ln: HeadKernel,
+    concat_rows: HeadKernel,
+    build_pairs: HeadKernel,
     width: i32,
     max_width: i32,
     count_inter: i32,
@@ -66,18 +65,6 @@ pub(crate) struct Gliner2Head {
     first_bias: Mem,
     fold_w: Mem,
     last_b: Mem,
-}
-
-impl Drop for Gliner2Head {
-    fn drop(&mut self) {
-        self.common.drop_with(&self.ctx);
-        drop_kernel(&self.ctx, &mut self.argmax_counts);
-        drop_kernel(&self.ctx, &mut self.gru_fields);
-        drop_kernel(&self.ctx, &mut self.instance_mha);
-        drop_kernel(&self.ctx, &mut self.residual_ln);
-        drop_kernel(&self.ctx, &mut self.concat_rows);
-        drop_kernel(&self.ctx, &mut self.build_pairs);
-    }
 }
 
 impl Gliner2Head {

@@ -190,27 +190,77 @@ pub(super) unsafe fn copy_h2d_staged(
     Ok(())
 }
 
+/// The module that owns a head's kernels. Tests can fail a load without a GPU.
+trait KernelSource {
+    type Kernel;
+
+    fn create(&self, name: &str, group: [u32; 3]) -> Result<Self::Kernel>;
+    fn lost(&self) -> bool;
+}
+
+impl KernelSource for HeadCtx {
+    type Kernel = Kernel;
+
+    fn create(&self, name: &str, group: [u32; 3]) -> Result<Kernel> {
+        self.c.kernel_in(self.module, name, group).map_err(error)
+    }
+
+    fn lost(&self) -> bool {
+        self.lost.load(Ordering::Relaxed)
+    }
+}
+
+/// Own each handle from the moment it loads, including while later kernels
+/// or weights are still being acquired. Keep the module alive until release.
+struct HeadKernel<C: KernelSource = HeadCtx> {
+    kernel: Option<C::Kernel>,
+    ctx: Arc<C>,
+}
+
+fn load_kernel<C: KernelSource>(ctx: &Arc<C>, name: &str, group: [u32; 3]) -> Result<HeadKernel<C>> {
+    Ok(HeadKernel { kernel: Some(ctx.create(name, group)?), ctx: ctx.clone() })
+}
+
+impl std::ops::Deref for HeadKernel {
+    type Target = Kernel;
+
+    fn deref(&self) -> &Kernel {
+        self.kernel.as_ref().expect("kernel is present until drop")
+    }
+}
+
+impl<C: KernelSource> Drop for HeadKernel<C> {
+    fn drop(&mut self) {
+        // A failed queue wait can leave a kernel in flight. Otherwise the
+        // kernel field drops normally, before the reference to its module.
+        if self.ctx.lost() {
+            std::mem::forget(self.kernel.take());
+        }
+    }
+}
+
 /// Core reusable kernels shared by GLiNER, GLiNER2, and GLiREL heads.
-pub(super) struct CommonKernels {
-    pub zero_u32: ManuallyDrop<Kernel>,
-    pub check_finite: ManuallyDrop<Kernel>,
-    pub gemm: ManuallyDrop<Kernel>,
-    pub score_factored: ManuallyDrop<Kernel>,
-    pub bilstm_step: ManuallyDrop<Kernel>,
+struct CommonKernels<C: KernelSource = HeadCtx> {
+    zero_u32: HeadKernel<C>,
+    check_finite: HeadKernel<C>,
+    gemm: HeadKernel<C>,
+    score_factored: HeadKernel<C>,
+    bilstm_step: HeadKernel<C>,
+}
+
+impl<C: KernelSource> CommonKernels<C> {
+    fn load(ctx: &Arc<C>) -> Result<Self> {
+        Ok(Self {
+            zero_u32: load_kernel(ctx, "head_zero_u32", [128, 1, 1])?,
+            check_finite: load_kernel(ctx, "head_check_finite", [256, 1, 1])?,
+            gemm: load_kernel(ctx, "head_gemm_nt_f32", [16, 16, 1])?,
+            score_factored: load_kernel(ctx, "head_score_factored_pairs", [16, 16, 1])?,
+            bilstm_step: load_kernel(ctx, "head_bilstm_step", [16, 8, 1])?,
+        })
+    }
 }
 
 impl CommonKernels {
-    pub fn load(ctx: &HeadCtx) -> Result<Self> {
-        let k = |name: &str, group: [u32; 3]| ctx.c.kernel_in(ctx.module, name, group).map(ManuallyDrop::new);
-        Ok(Self {
-            zero_u32: k("head_zero_u32", [128, 1, 1]).map_err(error)?,
-            check_finite: k("head_check_finite", [256, 1, 1]).map_err(error)?,
-            gemm: k("head_gemm_nt_f32", [16, 16, 1]).map_err(error)?,
-            score_factored: k("head_score_factored_pairs", [16, 16, 1]).map_err(error)?,
-            bilstm_step: k("head_bilstm_step", [16, 8, 1]).map_err(error)?,
-        })
-    }
-
     pub fn zero_u32(&self, ctx: &HeadCtx, q: &mut gpu::Queue, dst: u64, count: u64) -> Result<()> {
         if count == 0 {
             return Ok(());
@@ -399,26 +449,78 @@ impl CommonKernels {
         }
         Ok(())
     }
+}
 
-    pub fn drop_with(&mut self, ctx: &HeadCtx) {
-        if !ctx.lost.load(Ordering::Relaxed) {
-            unsafe {
-                ManuallyDrop::drop(&mut self.zero_u32);
-                ManuallyDrop::drop(&mut self.check_finite);
-                ManuallyDrop::drop(&mut self.gemm);
-                ManuallyDrop::drop(&mut self.score_factored);
-                ManuallyDrop::drop(&mut self.bilstm_step);
-            }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+
+    struct CountedKernel<'a>(&'a AtomicUsize);
+
+    impl Drop for CountedKernel<'_> {
+        fn drop(&mut self) {
+            self.0.fetch_add(1, Ordering::Relaxed);
         }
     }
-}
 
-pub(super) fn load_kernel(ctx: &HeadCtx, name: &str, group: [u32; 3]) -> Result<ManuallyDrop<Kernel>> {
-    ctx.c.kernel_in(ctx.module, name, group).map(ManuallyDrop::new).map_err(error)
-}
+    struct Source<'a> {
+        released: &'a AtomicUsize,
+        fail_on: &'static str,
+        lost: AtomicBool,
+    }
 
-pub(super) fn drop_kernel(ctx: &HeadCtx, k: &mut ManuallyDrop<Kernel>) {
-    if !ctx.lost.load(Ordering::Relaxed) {
-        unsafe { ManuallyDrop::drop(k) };
+    impl<'a> KernelSource for Source<'a> {
+        type Kernel = CountedKernel<'a>;
+
+        fn create(&self, name: &str, _: [u32; 3]) -> Result<Self::Kernel> {
+            if name == self.fail_on {
+                return Err(Error::new(DEVICE_UNAVAILABLE, "injected kernel load failure"));
+            }
+            Ok(CountedKernel(self.released))
+        }
+
+        fn lost(&self) -> bool {
+            self.lost.load(Ordering::Relaxed)
+        }
+    }
+
+    #[test]
+    fn partial_common_load_releases_each_acquired_kernel() {
+        let released = AtomicUsize::new(0);
+        let ctx = Arc::new(Source { released: &released, fail_on: "head_bilstm_step", lost: AtomicBool::new(false) });
+        assert!(CommonKernels::load(&ctx).is_err());
+        assert_eq!(released.load(Ordering::Relaxed), 4);
+        assert_eq!(Arc::strong_count(&ctx), 1);
+    }
+
+    #[test]
+    fn later_head_load_failure_releases_common_and_private_kernels() {
+        fn build(ctx: &Arc<Source<'_>>) -> Result<()> {
+            let _common = CommonKernels::load(ctx)?;
+            let _first = load_kernel(ctx, "head_build_token_features", [256, 1, 1])?;
+            let _second = load_kernel(ctx, "head_reduce_token_spans", [256, 1, 1])?;
+            Ok(())
+        }
+        let released = AtomicUsize::new(0);
+        let ctx =
+            Arc::new(Source { released: &released, fail_on: "head_reduce_token_spans", lost: AtomicBool::new(false) });
+        for attempt in 1..=2 {
+            assert!(build(&ctx).is_err());
+            assert_eq!(released.load(Ordering::Relaxed), 6 * attempt);
+            assert_eq!(Arc::strong_count(&ctx), 1);
+        }
+    }
+
+    #[test]
+    fn lost_queue_retains_potentially_in_flight_kernels() {
+        let released = AtomicUsize::new(0);
+        let ctx = Arc::new(Source { released: &released, fail_on: "", lost: AtomicBool::new(false) });
+        let common = CommonKernels::load(&ctx).unwrap();
+        let private = load_kernel(&ctx, "head_compact_candidates", [256, 1, 1]).unwrap();
+        ctx.lost.store(true, Ordering::Relaxed);
+        drop((common, private));
+        assert_eq!(released.load(Ordering::Relaxed), 0);
+        assert_eq!(Arc::strong_count(&ctx), 1);
     }
 }

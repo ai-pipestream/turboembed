@@ -1,13 +1,12 @@
 //! GLiREL projection, BiLSTM, entity `SpanMarkerV1`, and pair-by-label scoring
 //! head pipeline on Level Zero (#2924).
 
-use std::mem::ManuallyDrop;
 use std::sync::Arc;
 
-use super::gpu::{Arg, Kernel};
+use super::gpu::Arg;
 use super::{
-    BAD_ACTIVATION, BAD_INPUT, BAD_RECURRENT, BAD_SCORE, CommonKernels, Grown, HeadCtx, Mem, bytes, context,
-    copy_h2d_staged, drop_kernel, error, load_kernel, settle, to_i32,
+    BAD_ACTIVATION, BAD_INPUT, BAD_RECURRENT, BAD_SCORE, CommonKernels, Grown, HeadCtx, HeadKernel, Mem, bytes,
+    context, copy_h2d_staged, error, load_kernel, settle, to_i32,
 };
 use crate::device::glirel::GlirelWeights;
 use crate::status::Result;
@@ -15,9 +14,9 @@ use crate::status::Result;
 pub(crate) struct GlirelHead {
     ctx: Arc<HeadCtx>,
     common: CommonKernels,
-    mean_pairs: ManuallyDrop<Kernel>,
-    gather_entities: ManuallyDrop<Kernel>,
-    add_bias_relu: ManuallyDrop<Kernel>,
+    mean_pairs: HeadKernel,
+    gather_entities: HeadKernel,
+    add_bias_relu: HeadKernel,
     enc_width: i32,
     width: i32,
     prompt_inter: i32,
@@ -52,15 +51,6 @@ pub(crate) struct GlirelHead {
     pair_bias: Mem,
     pair_fold_w: Mem,
     pair_last_b: Mem,
-}
-
-impl Drop for GlirelHead {
-    fn drop(&mut self) {
-        self.common.drop_with(&self.ctx);
-        drop_kernel(&self.ctx, &mut self.mean_pairs);
-        drop_kernel(&self.ctx, &mut self.gather_entities);
-        drop_kernel(&self.ctx, &mut self.add_bias_relu);
-    }
 }
 
 #[derive(Default)]
