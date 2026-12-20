@@ -11,13 +11,14 @@
 //! and 24 rows of 4096 tokens keep the device for about eleven seconds
 //! on an Arc Pro B70.
 //!
-//! Built with the `levelzero` feature only. TURBO_TEST_DEVICE=levelzero
+//! The job timeout comes from the Linux xe driver.
+//! Built on Linux with the `levelzero` feature only. TURBO_TEST_DEVICE=levelzero
 //! runs the test on the first levelzero device; without it the test says it
 //! was skipped. A test told to use one fails when the backend lists none,
 //! unless TURBO_TEST_REQUIRE_LEVELZERO=0 lets it skip; with
 //! TURBO_TEST_REQUIRE_LEVELZERO=1 a test not told to use one fails too.
 
-#![cfg(feature = "levelzero")]
+#![cfg(all(feature = "levelzero", target_os = "linux"))]
 
 mod common;
 #[path = "common/rotary.rs"]
