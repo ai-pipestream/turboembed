@@ -1,6 +1,9 @@
 //! Exact rational evaluation of fractional time lengths for
 //! [`super::heads_of_refused_lengths`] and [`super::drop_refused_moves`].
 
+use turbo_grammar::engine::{NumeralStyle, Reading};
+use turbo_grammar::time::{Duration, Unit, duration::MILLI};
+
 use crate::lang_model::{is_es_number_word, with_lowercase};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -176,7 +179,7 @@ pub(crate) fn is_length_word(lower: &str) -> bool {
 }
 
 /// Fast precheck for whether `text` may hold a fractional length.
-pub(super) fn has_fraction(text: &str) -> bool {
+pub(crate) fn has_fraction(text: &str) -> bool {
     let decimal = |w: &[u8]| w[0].is_ascii_digit() && matches!(w[1], b'.' | b',' | b'/') && w[2].is_ascii_digit();
     let fraction_word = |w: &str| {
         with_lowercase(w, |w| {
@@ -248,6 +251,47 @@ fn parse_num_rat(s: &str) -> Option<Rat> {
         return Rat::new(whole.checked_mul(den)?.checked_add(frac)?, den);
     }
     Rat::new(s.parse::<i128>().ok()?, 1)
+}
+
+/// A shared unit can stand for several base units. Check the fractional
+/// part in thousandths of the written unit before applying its multiplier.
+pub(crate) fn inexact_fraction(text: &str, unit: Unit, times: i32, style: NumeralStyle) -> bool {
+    let text = text.trim_end();
+    let tail = text.split_whitespace().next_back().unwrap_or_default();
+    let fraction = if tail.contains('/') {
+        parse_num_rat(tail)
+    } else if let Some(r) = tail.chars().next_back().and_then(vulgar_rat) {
+        Some(r)
+    } else if tail.starts_with(|c: char| c.is_ascii_digit()) {
+        // The grammar reads `1,200` as 1200 in English and 1.2 in
+        // Spanish and Dutch. Use its own group and decimal separators.
+        let Reading::One { end, value } = style.read(tail, 0, &mut Vec::new()) else { return true };
+        let Some(milli) = value.shift(3).and_then(|n| n.to_i64()) else { return true };
+        if end != tail.len() {
+            return true;
+        }
+        Rat::new(i128::from(milli % i64::from(MILLI)), i128::from(MILLI))
+    } else if let Some((_, digits)) = tail.rsplit_once(['.', ',']) {
+        let digits = digits.trim_end_matches('0');
+        if digits.is_empty() {
+            return false;
+        }
+        digits.parse().ok().and_then(|n| Rat::new(n, 10i128.checked_pow(digits.len().try_into().ok()?)?))
+    } else {
+        with_lowercase(tail, |w| match w {
+            "quarter" | "kwart" | "cuarto" => Rat::new(1, 4),
+            _ => Rat::new(1, 2),
+        })
+    };
+    // b_amount_num must first express the count in thousandths
+    // of its unit. Even though a third of an hour has 1200 seconds,
+    // the grammar cannot build its amount. Rat is already reduced.
+    let Some(r) = fraction else { return true };
+    if i128::from(MILLI) % r.den != 0 {
+        return true;
+    }
+    let milli = (r.num % r.den) * (i128::from(MILLI) / r.den);
+    Duration::of(unit, milli as i32 * times).exact().is_none()
 }
 
 fn has_following_unit(atoms: &[Atom], from: usize) -> bool {

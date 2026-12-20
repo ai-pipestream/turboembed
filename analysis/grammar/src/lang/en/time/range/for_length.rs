@@ -123,14 +123,65 @@ pub(in crate::lang) fn opens_inside_a_length(c: &Ctx<'_>) -> bool {
     c.word(i) == "half" || (c.word(i) == "and" && i.checked_sub(1).is_some_and(amount)) || continues_a_length(c)
 }
 
+/// In `between 7/14 and 3 months from today`, the month and day
+/// open the range. The number before `and` belongs to the date, so
+/// the full duration can move the other end. Keep `1/2` as a fraction
+/// when both fields could be months. A `before` move can put the end
+/// before the date, so it keeps its independent readings.
+fn follows_slash_date(v: &[Value], c: &Ctx<'_>) -> bool {
+    let Some(start) = c.start.checked_sub(5) else { return false };
+    if c.word(start) != "between" || !c.is_punct(start + 2, '/') || c.word(start + 4) != "and" {
+        return false;
+    }
+    let (a, b) = (c.raw(start + 1), c.raw(start + 3));
+    if a.len() > 2 || b.len() > 2 || !(start + 1..=c.start).all(|i| c.joins_previous(i)) {
+        return false;
+    }
+    let (Ok(a), Ok(b)) = (a.parse::<i64>(), b.parse::<i64>()) else { return false };
+    let (m, d) = (a.min(b), a.max(b));
+    (1..=12).contains(&m)
+        && d > 12
+        && super::super::date::cal(YearRef::Any, m, d, 0).is_some()
+        && v.last().and_then(|v| plain(c, v)).is_some_and(|p| p.time == TimeOfDay::None && p.date.is_day())
+        && !cuts_a_time(c)
+        && duration_of(c, &v[0])
+            .and_then(|length| length.exact_move())
+            .is_some_and(|d| d.parts().iter().all(|(u, _)| !u.is_clock()))
+}
+
+/// A day alone can close the calendar range. If the chart already
+/// reads a longer time at that day, keep its clock or part of day
+/// attached (`January 3 at 4pm`, `January 3 by 4pm`, `tomorrow evening`).
+/// A range connector can also carry the day on to a later bound
+/// (`from today until next Friday`) before that range is in the chart.
+fn cuts_a_time(c: &Ctx<'_>) -> bool {
+    if c.after().is_some_and(|i| c.joins_previous(i) && TO_WORDS.contains(&c.word(i))) {
+        return true;
+    }
+    // A further time following a short link (`by Friday`, `and
+    // before July 15`) also keeps the two readings independent.
+    // Non-temporal phrases such as `and 30 dollars` can follow a range.
+    if (c.end..c.lexed.len()).take(4).take_while(|&i| c.joins_previous(i)).any(|i| {
+        [DATE, DPOINT, DT, DTP, MODED, CLOCK, RANGE].into_iter().any(|dim| c.nodes_at(i, dim).next().is_some())
+    }) {
+        return true;
+    }
+    (c.start + 1..c.end).any(|i| {
+        matches!(c.word(i - 1), "from" | "after")
+            && [DT, DTP, MODED].into_iter().any(|dim| c.nodes_at(i, dim).any(|n| n.end as usize > c.end))
+    })
+}
+
 /// Whether the move matched at `c` by the length `v[0]` is only a tail
 /// that moves nothing ([`opens_inside_a_length`]). The last part of a
 /// joined length with no exact length is no such tail (`1.5 years` in `1
 /// month and 1.5 years after today`): no move reads it, so its refused
 /// move keeps the whole phrase in free text as it does alone, where
 /// declining it would read the parts and the day apart.
-pub(in crate::lang) fn moves_only_a_tail(v: &[Value], c: &Ctx<'_>) -> bool {
-    opens_inside_a_length(c) && !(continues_a_length(c) && has_no_exact_length(v, c))
+pub(in crate::lang) fn moves_only_a_tail(v: &[Value], c: &Ctx<'_>, forward: bool) -> bool {
+    opens_inside_a_length(c)
+        && !(forward && follows_slash_date(v, c))
+        && !(continues_a_length(c) && has_no_exact_length(v, c))
 }
 
 /// Whether the length `v[0]` has a fraction with no fixed length: of a

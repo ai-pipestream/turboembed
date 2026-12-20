@@ -71,3 +71,19 @@ fn a_counted_move_from_a_yearless_named_date_uses_its_own_occurrence() {
         );
     }
 }
+
+#[test]
+fn a_slash_date_and_a_moved_day_can_bound_a_range() {
+    let annotator = TimeAnnotator::english_for_queries();
+    for (text, timex) in [
+        ("between 7/14 and 3 months from today", "(XXXX-07-14,2026-10-14,P92D)"),
+        ("between 7/14 and 3 months after today", "(XXXX-07-14,2026-10-14,P92D)"),
+        ("between 7/14 and 3 days from today", "(2026-07-14T12:00:00,2026-07-18T00:00:00,PT84H)"),
+        ("between 7/14 and 3 weeks from today", "(2026-07-17T12:00:00,2026-08-05T00:00:00,PT444H)"),
+        ("between 7/14 and 3 decades from today", "(2031-07-14,2056-07-14,P9132D)"),
+    ] {
+        let rows = annotator.find(text, ViewId::SOURCE, DateTime::parse("2026-07-14T00:00"));
+        let mentions = rows.spans.iter().map(|(i, span)| (&text[span.range()], rows.get(i).timex)).collect::<Vec<_>>();
+        assert_eq!(mentions, [(text, timex)], "{text}");
+    }
+}
