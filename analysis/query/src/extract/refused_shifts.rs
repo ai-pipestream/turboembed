@@ -524,9 +524,14 @@ pub(super) fn drop_refused_shifts(
                     || ends_in_equality_sign(&src[..start])
                     || filters.iter().any(|g| g.span.start < first && first < g.span.end)
             };
+            // A length the profile reads as no length is no move in it, and
+            // the clock keeps its bound (`1,5 seconde after 5pm` in English).
+            let read =
+                || filters.iter().chain(quantities.iter()).any(|g| first <= g.span.start && g.span.end <= anchor);
             if clock
                 && (compared
                     || compared_alone()
+                    || !read()
                     || toks.iter().any(|t| unit(t, is_day_unit) || unit(t, is_joining_word))
                     || !toks.iter().any(|t| unit(t, is_second_unit)))
             {

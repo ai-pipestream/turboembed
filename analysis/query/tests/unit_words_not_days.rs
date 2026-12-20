@@ -485,9 +485,10 @@ fn a_fractional_second_before_a_clock_is_free_text() {
 /// main: `between`, `entre`, `tussen` open the range, and `to` or
 /// Spanish `a` after an amount links its two ends. Joined parts move no
 /// clock even when whole (`1 sec and 2 minutes after 5pm`), so they read
-/// apart too. A part after a sentence stop stands alone.
+/// apart too. A part after a sentence stop stands alone. A length the
+/// profile does not read moves nothing, and the clock keeps its bound.
 #[test]
-fn a_range_of_lengths_or_joined_parts_read_apart_from_the_clock() {
+fn a_range_a_join_or_an_unread_length_keeps_the_clock() {
     let len = |text: &'static str| (text, Eq, None, None);
     let before = |text: &'static str| (text, Lt, None, tod("17:00:00"));
     let after = ("after 5pm", Gt, tod("17:00:00"), None);
@@ -504,6 +505,14 @@ fn a_range_of_lengths_or_joined_parts_read_apart_from_the_clock() {
             want("0.5 sec and 1.5 minutes after 5pm", vec![len("0.5 sec"), len("1.5 minutes"), after], ""),
             want("1 minute and 0.5 secs before 5pm", vec![len("1 minute and 0.5 secs"), before("before 5pm")], ""),
             want("between 0.5 secs and. 1.5 secs after 5pm", vec![len("0.5 secs")], "1.5 secs 5pm"),
+            want(
+                "from 0.5 sec and 1.5 secs after 5pm",
+                vec![("from 0.5 sec", Gte, None, None), len("1.5 secs"), after],
+                "",
+            ),
+            want("1 minute 1,5 seconde after 5pm", vec![len("1 minute"), after], "1,5 seconde"),
+            want("1,5 seconde after 5pm", vec![after], "1,5 seconde"),
+            want("within 1.5 secs after 5pm", vec![after], "within 1.5 secs"),
         ],
     );
     let antes = before("antes de las 17:00");
