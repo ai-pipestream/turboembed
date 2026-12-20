@@ -203,6 +203,7 @@
           "inputs": [
             "calibration/hailo10h-texts.jsonl"
           ],
+          "compiler_optimization": "max",
           "a16": [
             "ew_add",
             "normalization"

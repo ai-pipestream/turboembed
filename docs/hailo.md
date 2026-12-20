@@ -212,7 +212,7 @@ longer concatenations of those texts for the 128-token encoder. Hailo-8L
 uses `all-minilm-l6-v2.calibration.jsonl`. Both MiniLM recipes use the
 218 texts in `bge-base-en-v1.5.hailo10h-calibration.jsonl` for Hailo-10H.
 They keep the S128 frame and use 16-bit residual adds and normalizations
-with the compiler's default optimization.
+with `compiler_optimization` set to `"max"`.
 
 The MiniLM recipes are `bundle/recipes/all-minilm-l6-v2.json` and
 `bundle/recipes/all-minilm-l6-v2-npu-s256.json`. The BGE recipes
@@ -298,6 +298,30 @@ On Hailo-10H with firmware 5.1.1, single-row and full-batch writes gave
 the same minimum cosines to four decimal places for token vectors
 (0.9672), pooled vectors (0.9737) and sparse weights (0.9925). The
 ninth case exceeds 128 tokens and returned the expected capacity error.
+
+### MiniLM single-frame latency on Hailo-10H
+
+Both MiniLM recipes use `compiler_optimization` set to `"max"` for the
+218-text Hailo-10H conversion. The compiler spends more time placing
+the graph on the device. The resulting HEF `f2dcbcd5` returned the
+same FP32 output bytes as the default allocation (`ba9ace8e`) for all
+eight S128 inputs.
+
+On a Raspberry Pi 5 with HailoRT and firmware 5.1.1, each pass warmed
+up with 8 frames and timed 240 synchronous InferModel calls. The second
+pass reversed the order of the HEFs. Times exclude configuration and
+input preparation. These are single-frame measurements, separate from
+the burst throughput measurements below.
+
+| HEF | Calibration texts | p50, ms (two passes) | p95, ms (two passes) |
+|---|---:|---:|---:|
+| `4032905b` | 180 | 12.52, 12.54 | 12.86, 12.88 |
+| `ba9ace8e` | 218 | 14.97, 14.93 | 15.30, 15.15 |
+| `f2dcbcd5` | 218 | 13.63, 13.76 | 14.27, 14.29 |
+
+The 180-text HEF is faster but misses the token accuracy floor on 28
+tokens. The optimized 218-text bundle has manifest
+`3beb33a01117e3690519873db3b00c511cd0b6d1c4dd843cfe801e99eb8f33f9`.
 
 ### MiniLM throughput measurements
 
