@@ -80,6 +80,13 @@ fn a_fraction_reads_apart_where_a_whole_length_moves_no_clock() {
             ("2 hours 1,5 seg before 5pm", vec![len("2 hours"), len("1,5 seg"), before("before 5pm")], ""),
             ("1 minute, 1,5 seg after 5pm", vec![len("1 minute"), len("1,5 seg"), after("after 5pm")], ""),
             ("0.5 sec, 0.5 secs after 5pm", vec![len("0.5 sec"), len("0.5 secs"), after("after 5pm")], ""),
+            // A comma or a dash between the length and the relation.
+            ("2 secs, after 5pm", vec![len("2 secs"), after("after 5pm")], ""),
+            ("1.5 secs, after 5pm", vec![len("1.5 secs"), after("after 5pm")], ""),
+            ("1.5 secs-after 5pm", vec![len("1.5 secs"), after("after 5pm")], ""),
+            ("1.5 secs - after 5pm", vec![len("1.5 secs"), after("after 5pm")], ""),
+            ("1,5 seg-antes de las 17:00", vec![len("1,5 seg"), before("antes de las 17:00")], ""),
+            ("1,5 seg, antes de las 17:00", vec![len("1,5 seg"), before("antes de las 17:00")], ""),
         ],
     );
     let apart = |first: &'static str, second: &'static str| vec![len(first), len(second), after("after 5pm")];
@@ -118,6 +125,8 @@ fn a_fraction_reads_apart_where_a_whole_length_moves_no_clock() {
                 "",
             ),
             ("binnen 1,5 sec na 17:00", vec![len("1,5 sec"), after("na 17:00")], "binnen"),
+            ("1,5 sec-na 17:00", vec![len("1,5 sec"), after("na 17:00")], ""),
+            ("1,5 seconde, na 17:00", vec![len("1,5 seconde"), after("na 17:00")], ""),
         ],
     );
 }
@@ -126,7 +135,15 @@ fn a_fraction_reads_apart_where_a_whole_length_moves_no_clock() {
 fn a_fraction_stays_free_text_where_a_whole_length_moves_the_clock() {
     let moved = ("2 secs after 5pm", Range, tod("17:00:02"), tod("17:00:03"));
     check(&["en"], &[("1 minute; 2 secs after 5pm", vec![len("1 minute"), moved], "")]);
-    check(&["en"], &[("1 minute; 0.5 secs after 5pm", vec![len("1 minute")], "0.5 secs 5pm")]);
+    check(
+        &["en"],
+        &[
+            ("1 minute; 0.5 secs after 5pm", vec![len("1 minute")], "0.5 secs 5pm"),
+            // A line break keeps the move of a whole length.
+            ("2 secs\nafter 5pm", vec![("2 secs\nafter 5pm", Range, tod("17:00:02"), tod("17:00:03"))], ""),
+            ("1.5 secs\nafter 5pm", vec![], "1.5 secs 5pm"),
+        ],
+    );
     check(
         &["es"],
         &[

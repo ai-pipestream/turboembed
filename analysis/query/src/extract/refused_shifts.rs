@@ -540,7 +540,7 @@ pub(super) fn drop_refused_shifts(
                     || toks
                         .iter()
                         .find(|t| unit(t, is_second_unit))
-                        .is_none_or(|u| !whole::whole_moves(doc, first, *u, anchor, f.span.end)))
+                        .is_none_or(|u| !whole::whole_moves(doc, &toks, first, *u, anchor, f.span.end)))
             {
                 return None;
             }
