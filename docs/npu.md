@@ -511,6 +511,51 @@ that the IR compiled on AI Boost (`cut_max_abs_diff` 0.00451,
 `turbo-bundle verify` exited 0). Verify and conformance passed. The
 LOOKUP stage re-run is the receipt in `5717dc5`.
 
+### DeBERTa-v2 encoder preflight
+
+For GLiNER small v2.1, GLiNER2 base v1 and GLiREL large v0, run
+`bundle/reference/deberta_ir.py` from the repository root in the
+[reference image](../bundle/reference/Dockerfile). Mount the repository
+and the verified encoder bundle read-only and give the output its own
+writable parent directory. The bundle needs a single F32 safetensors
+artifact and the reference IDs and lengths. Keep GLiREL and the
+converted IR local under its [licence](glirel-relations.md).
+
+```sh
+python -m unittest bundle.reference.test_deberta_ir
+python -m bundle.reference.deberta_ir "$bundle" "$output/s256" --seq 256
+python -m bundle.reference.deberta_ir "$bundle" "$output/s512" --seq 512
+```
+
+Each run fixes the batch at one and folds the relative position indices
+into constants for both attention terms in every layer. The ONNX step
+keeps the mask within the driver's opset 11 limit. The saved IR takes
+I32 `input_ids` and `attention_mask`, keeps F32 weights and returns F16
+`last_hidden_state`. The script reloads the saved XML and BIN on the
+OpenVINO CPU plugin with the F32 hint. It compares every live row with
+the upstream PyTorch CPU encoder on the same unpadded IDs. Short cases
+test padding, and longer cases use their first `fixed_seq` IDs. The
+bundle must exercise both padded and full frames. The GLiNER row gates
+in `analysis/gliner/tests/real_device.rs` apply here too, with maximum
+absolute difference below 0.025 and minimum cosine at least 0.99999.
+
+A successful run writes a new directory with `model.xml`, `model.bin`
+and `cpu.json`. The receipt records the model, manifest and IR digests,
+shape, OpenVINO version and per-case differences. It covers CPU
+conversion only. To probe the compiler on Windows, run the following
+in each output directory with OpenVINO installed.
+
+```powershell
+Get-FileHash model.xml, model.bin -Algorithm SHA256
+python -c "import openvino as ov; m = ov.Core().compile_model('model.xml', 'NPU'); print(m.get_property('EXECUTION_DEVICES'))"
+```
+
+Check the digests against `cpu.json` and retain the device, driver and
+compiler versions and the full compiler log, including any rejected
+operator. This probe uses the OpenVINO plugin. The production packages
+still refuse the NPU. Level Zero loading, package selection, windowing,
+device timings and served parity remain unverified for these encoders.
+
 ## Windows notes
 
 The machine this backend is for first (an Arrow Lake laptop with Intel
