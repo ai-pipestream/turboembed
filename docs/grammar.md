@@ -1130,18 +1130,30 @@ where they choose a reading:
   today. To start at midnight on July 14, write `July 14 to 3 days
   from today` or `7/14/2026 to 3 days from today`.
   Half a month has no exact length. Here the grammar can still
-  read a complete calendar range when only one slash field can be
-  the month. `7/14 to 3 months from today`, `7/14-3 months from today`
+  read a calendar range when only one slash field can be the month.
+  `7/14 to 3 months from today`, `7/14-3 months from today`
   and `between 7/14 and 3 months from today` all run from July 14
   through October 14. The same rule applies to `15/06 a 3 meses
-  después de hoy`. With two possible months, `1/2 to 3 months from
-  today` stays free text.
+  después de hoy`.
+  With two possible months, `1/2 to 3 months from today` stays free
+  text. A leading zero or a date cue can distinguish a calendar
+  reading. `01/02 to 3 months from today` and `reports dated 1/2 to
+  3 months from today` both keep the January 2 to October 14 range.
+  A plain `from` also opens a counted move, so `from 1/2 to 3 months
+  from today` stays free text.
   The grammar can also read an unambiguous slash date on its own.
   In `between 7/14 and 3.5 months after July 15`, July 14 keeps its
   day filter and the inexact move stays free text. In `1/16 to 3 hours
   from today`, January 16 and the three-hour shift keep their separate
   readings. A date must have its own filter to stand alone. A full
-  date with its year, such as `1/2/2026`, stays a date.
+  date with its year, such as `1/2/2026`, stays a date. The day in
+  `July 14 to 3.5 months from today` belongs to July, so the filter
+  for July 14 also stays. A calendar range that opens with `between`
+  takes a moved day as its other end only when the move reads a
+  date alone. In `between 7/14 and 3 months after January 3 at 4pm`,
+  January 3 keeps its clock. In `between 7/14 and 3 months from
+  today until next Friday`, the last range runs from today through
+  next Friday. July 14 and the three months stand separately.
   A clock alone can anchor a move in clock units. In `1.5 to 3 months
   and 30 minutes before 5pm`, the separate length and clock bound
   stand because the length includes months.

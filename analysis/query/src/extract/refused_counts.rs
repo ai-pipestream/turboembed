@@ -14,7 +14,7 @@
 use turbo_analysis::{Document, Span};
 use turbo_analysis_layers::{TimeKind, Times, Tokens};
 use turbo_grammar::engine::paragraph_break_in;
-use turbo_grammar::lang::counted_time_unit;
+use turbo_grammar::lang::{counted_time_unit, names_day};
 use turbo_grammar::time::Unit;
 use turbo_grammar::{Grammar, SPANISH_TIMES};
 
@@ -110,7 +110,7 @@ fn phrase_language(w: &str) -> Option<&'static str> {
 
 /// Find the two amounts by reading back from their shared unit. The
 /// lower count ends at a word connector or a dash in the token gap.
-fn pair_before(src: &str, toks: &[Span], unit: usize, last_unit: usize) -> Option<(usize, u32)> {
+fn pair_before(src: &str, toks: &[Span], unit: usize, last_unit: usize) -> Option<(usize, u32, bool)> {
     let word = |k: usize| &src[toks[k].range()];
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(word(k), f);
     let mut upper = count_at(src, toks, unit, toks[unit].start as usize)?;
@@ -203,11 +203,12 @@ fn pair_before(src: &str, toks: &[Span], unit: usize, last_unit: usize) -> Optio
     let base = if unit == last_unit { base } else { Unit::BusinessDay };
     let inexact =
         |count: Amount, end| count.fraction && inexact_fraction(&src[count.start as usize..end], base, times, style);
-    if !inexact(lower, end) && !inexact(upper, toks[unit].start as usize) {
+    let upper_inexact = inexact(upper, toks[unit].start as usize);
+    if !upper_inexact && !inexact(lower, end) {
         return None;
     }
     let start = if first < lower.first { toks[first].start } else { lower.start };
-    Some((first, start))
+    Some((first, start, upper_inexact))
 }
 
 /// The final word of the move is the anchor after its relation (`from today`, `después de hoy`,
@@ -266,11 +267,19 @@ fn joined_unit(src: &str, toks: &[Span], unit: usize) -> Option<usize> {
     unit_end(src, toks, next)
 }
 
-/// Start byte, final unit word and anchor of an inexact counted move.
+/// Record which end is inexact because the lower amount can turn
+/// out to be a calendar date after the grammar runs.
+struct RefusedMove {
+    start: u32,
+    unit: usize,
+    last: usize,
+    upper_inexact: bool,
+}
+
 /// The amounts have their own rules for joining words and fractions.
-fn refused_move(src: &str, toks: &[Span], from: usize) -> Option<(u32, usize, usize)> {
+fn refused_move(src: &str, toks: &[Span], from: usize) -> Option<RefusedMove> {
     let mut unit = unit_end(src, toks, from)?;
-    let (first, start) = pair_before(src, toks, from, unit)?;
+    let (first, start, upper_inexact) = pair_before(src, toks, from, unit)?;
     while let Some(next) = joined_unit(src, toks, unit) {
         unit = next;
     }
@@ -280,7 +289,7 @@ fn refused_move(src: &str, toks: &[Span], from: usize) -> Option<(u32, usize, us
     {
         return None;
     }
-    Some((start, unit, last))
+    Some(RefusedMove { start, unit, last, upper_inexact })
 }
 
 /// The end token of a range connector right after token `k` in the same
@@ -366,7 +375,7 @@ pub(crate) fn find_counted_ranges(text: &str, tokens: &Tokens, window: Span, fin
     let mut original = None;
     let mut cuts = Vec::new();
     for from in 0..toks.len() {
-        let Some((_, unit, last)) = refused_move(text, &toks, from) else { continue };
+        let Some(RefusedMove { unit, last, .. }) = refused_move(text, &toks, from) else { continue };
         if last <= unit + 1 {
             continue;
         }
@@ -400,26 +409,60 @@ pub(crate) fn find_counted_ranges(text: &str, tokens: &Tokens, window: Span, fin
     out
 }
 
-/// A slash can join the fields of a date when only one of them
-/// can be the month. The grammar can resolve a complete date range,
-/// or read the day separately (`1/16` and `3 hours from today`).
-/// Only an actual date filter at the lower end rules out the counted
-/// move. With two possible months, `1/2` stays a fraction.
-fn calendar_reading(src: &str, phrase: Span, filters: &[QueryFilter]) -> Option<Span> {
+/// An explicit cue on the same phrase can disambiguate `on 1/2`
+/// or `dated 1/2`. A plain `from` can also introduce a counted move.
+fn date_cue(src: &str, toks: &[Span], start: u32) -> bool {
+    let mut end = start as usize;
+    let mut preceding = toks[..toks.partition_point(|s| s.end <= start)].iter().rev();
+    let mut previous = || {
+        let span = preceding.next()?;
+        let joins = joins_words(&src[span.end as usize..end]);
+        end = span.start as usize;
+        joins.then(|| &src[span.range()])
+    };
+    let Some(word) = previous() else { return false };
+    if word.eq_ignore_ascii_case("of") {
+        return previous().is_some_and(|w| w.eq_ignore_ascii_case("as"));
+    }
+    with_lowercase(word, |w| {
+        matches!(w, "dated" | "on" | "since" | "fecha" | "fechado" | "fechada" | "op" | "sinds") || names_day(w, "")
+    })
+}
+
+/// Keep only dates the grammar read as a range or a day at the lower
+/// end. A slash with two possible months needs padding (`01/02`) or
+/// a cue to distinguish the date from the count `1/2`.
+fn calendar_reading(src: &str, toks: &[Span], phrase: Span, filters: &[QueryFilter]) -> Option<Span> {
     let text = &src[phrase.range()];
     let first = text.split_whitespace().find(|w| !with_lowercase(w, |s| is_opener(s) || is_between(s)))?;
     let date = first.split(['-', '\u{2013}', '~']).next()?;
-    let (a, b) = date.split_once('/')?;
-    if !matches!((a.parse::<u8>(), b.parse::<u8>()), (Ok(1..=12), Ok(13..=31)) | (Ok(13..=31), Ok(1..=12))) {
-        return None;
-    }
     let start = phrase.start + text.find(date)? as u32;
     let lower = Span::new(start, start + date.len() as u32);
+    let slash = if let Some((a, b)) = date.split_once('/') {
+        let (x, y) = (a.parse::<u8>().ok()?, b.parse::<u8>().ok()?);
+        let padded = |field: &str| field.len() == 2 && field.starts_with('0');
+        match (x.min(y), x.max(y)) {
+            (1..=12, 13..=31) => true,
+            (1..=12, 1..=12) if padded(a) || padded(b) || date_cue(src, toks, start) => true,
+            _ => return None,
+        }
+    } else {
+        // A day number can end a named date: `July 14 to 3.5 months
+        // from today`. The filter must start before the number.
+        if !date.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        false
+    };
     filters.iter().find_map(|f| {
         let FilterKind::Temporal(t) = &f.kind else { return None };
         t.start_epoch_seconds?;
-        let range = f.span.contains(phrase) && t.kind == TimeKind::DateRange && t.end_epoch_seconds.is_some();
-        let day = f.span.contains(lower) && f.span.end == lower.end && is_plain_day(t);
+        let range = slash
+            && f.span.contains(phrase)
+            && t.kind == TimeKind::DateRange
+            && (t.end_epoch_seconds.is_some() || f.span.start < phrase.start);
+        let day =
+            (slash || f.span.start < start) && f.span.contains(lower) && f.span.end == lower.end && is_plain_day(t);
         (range || day).then_some(f.span)
     })
 }
@@ -479,12 +522,13 @@ pub(super) fn drop_refused_counted_moves(doc: &Document, filters: &mut Vec<Query
     };
     let refused: Vec<Span> = (0..toks.len())
         .filter_map(|from| {
-            let (start, unit, last) = refused_move(src, &toks, from)?;
+            let RefusedMove { start, unit, last, upper_inexact } = refused_move(src, &toks, from)?;
             let phrase = Span::new(start, refused_end(from, unit, last)?);
-            if let Some(date) = calendar_reading(src, phrase, filters) {
+            if let Some(date) = calendar_reading(src, &toks, phrase, filters) {
                 // When the relation opens another range, keep the date
-                // and both bounds. Only the length between them is refused.
-                return (last > unit + 1 && phrase.end == toks[unit].end && date.end < phrase.end)
+                // and both bounds. A separate duration such as `3 months`
+                // can also stand unless it is itself inexact.
+                return (upper_inexact && last > unit + 1 && phrase.end == toks[unit].end && date.end < phrase.end)
                     .then(|| Span::new(date.end, phrase.end));
             }
             Some(phrase)
