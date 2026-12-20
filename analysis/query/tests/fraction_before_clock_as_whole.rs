@@ -34,6 +34,11 @@ fn before(text: &'static str) -> Filter {
     (text, Lt, None, tod("17:00:00"))
 }
 
+/// A second clock after the relation's: the hour from 7pm.
+fn seven() -> Filter {
+    ("7pm", Range, tod("19:00:00"), tod("20:00:00"))
+}
+
 /// Each query gives the filters and free text wanted in every profile
 /// named; every failure is reported at once.
 fn check(languages: &[&str], wants: &[(&str, Vec<Filter>, &str)]) {
@@ -87,6 +92,10 @@ fn a_fraction_reads_apart_where_a_whole_length_moves_no_clock() {
             ("1.5 secs - after 5pm", vec![len("1.5 secs"), after("after 5pm")], ""),
             ("1,5 seg-antes de las 17:00", vec![len("1,5 seg"), before("antes de las 17:00")], ""),
             ("1,5 seg, antes de las 17:00", vec![len("1,5 seg"), before("antes de las 17:00")], ""),
+            // A clock going on after the relation's clock.
+            ("1.5 secs before 5pm\u{2013}7pm", vec![len("1.5 secs"), before("before 5pm"), seven()], ""),
+            ("1.5 secs after 5pm 7pm", vec![len("1.5 secs"), after("after 5pm"), seven()], ""),
+            ("1.5 secs before 5pm\u{2013}7", vec![len("1.5 secs"), before("before 5pm")], "7"),
         ],
     );
     let apart = |first: &'static str, second: &'static str| vec![len(first), len(second), after("after 5pm")];
@@ -109,6 +118,11 @@ fn a_fraction_reads_apart_where_a_whole_length_moves_no_clock() {
             (
                 "1 minuto y\n\n0,5 seg antes de las 17:00",
                 vec![len("1 minuto"), len("0,5 seg"), before("antes de las 17:00")],
+                "",
+            ),
+            (
+                "1,5 seg antes de 17:00 a 19:00",
+                vec![len("1,5 seg"), before("antes de 17:00"), ("19:00", Range, tod("19:00:00"), tod("19:01:00"))],
                 "",
             ),
         ],
@@ -153,6 +167,15 @@ fn a_fraction_stays_free_text_where_a_whole_length_moves_the_clock() {
         ],
     );
     check(&["nl"], &[("1 minuut en\n\n0,5 seconde na 17:00", vec![len("1 minuut")], "0,5 seconde 17 00")]);
+    // A plain clock, and a second clock left apart by the whole length's
+    // move (`2 secs before 5pm and 7pm`).
+    check(
+        &["en"],
+        &[
+            ("1.5 secs before 5pm", vec![], "1.5 secs 5pm"),
+            ("1.5 secs before 5pm and 7pm", vec![seven()], "1.5 secs 5pm"),
+        ],
+    );
     // One amount with a half joined in is no join of two parts: the
     // whole `2 seconds after 5pm` moves the clock.
     check(

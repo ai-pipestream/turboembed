@@ -19,10 +19,11 @@ static ENGLISH: LazyLock<TimeAnnotator> = LazyLock::new(TimeAnnotator::english_f
 static SPANISH: LazyLock<TimeAnnotator> = LazyLock::new(TimeAnnotator::spanish_for_queries);
 static DUTCH: LazyLock<TimeAnnotator> = LazyLock::new(TimeAnnotator::dutch_for_queries);
 
-/// Words kept before the length as the context the grammar reads: enough
-/// for a length or a range opening before it, and a bound on the text
-/// each probe parses, so a query with many such phrases parses each in
-/// its own short window.
+/// Words kept before the length and after the clock as the context the
+/// grammar reads: enough for a length or a range opening before it, or a
+/// range of clocks going on after it (`5pm\u{2013}7pm`), and a bound on
+/// the text each probe parses, so a query with many such phrases parses
+/// each in its own short window.
 const CONTEXT_WORDS: usize = 8;
 
 /// Whether a time grammar the query ran reads one moved time from `2`
@@ -30,8 +31,8 @@ const CONTEXT_WORDS: usize = 8;
 /// keeps the length's second `unit` word with the gap before it, the
 /// source after the length's last word (a half after the unit, as in `un
 /// segundo y medio`, is amount) to the end of the clock phrase at `end`,
-/// and a few words before the length as context. The time must reach the
-/// relation at `anchor`.
+/// and a few words before the length and after the clock as context. The
+/// time must reach the relation at `anchor`.
 pub(super) fn whole_moves(doc: &Document, toks: &[Span], first: u32, unit: Span, anchor: u32, end: u32) -> bool {
     let src = doc.source();
     let opening = toks.partition_point(|t| t.start < first);
@@ -40,10 +41,12 @@ pub(super) fn whole_moves(doc: &Document, toks: &[Span], first: u32, unit: Span,
     let gap = toks[..amount].last().filter(|t| t.start >= first).map_or(unit.start, |t| t.end) as usize;
     let space = if gap == unit.start as usize { " " } else { "" };
     let last = toks[amount..].iter().take_while(|t| t.end <= anchor).last().map_or(unit.end, |t| t.end) as usize;
-    let probe =
-        format!("{}2{space}{}{}", &src[from..first as usize], &src[gap..unit.end as usize], &src[last..end as usize]);
+    let after = toks.partition_point(|t| t.start < end);
+    let to = toks.get(after + CONTEXT_WORDS - 1).map_or(src.len(), |t| t.end as usize);
+    let head = format!("{}2{space}{}", &src[from..first as usize], &src[gap..unit.end as usize]);
     let two = first as usize - from;
-    let relation = probe.len() - (end - anchor) as usize;
+    let relation = head.len() + (anchor as usize - last);
+    let probe = format!("{head}{}", &src[last..to]);
     let grammars: [(Key<Times>, &TimeAnnotator); 3] =
         [(Key::DEFAULT, &ENGLISH), (Key::named(ES_TIMES), &SPANISH), (Key::named(NL_TIMES), &DUTCH)];
     grammars.iter().filter(|(key, _)| doc.get_key(key).is_some()).any(|(_, grammar)| {
