@@ -362,3 +362,28 @@ fn day_one_aliases_work_with_an_article_on_either_endpoint() {
         }
     }
 }
+
+/// A yearless February 29 pairs with February 28 of the next year
+/// (docs/grammar.md). That pairing is no descent, so an article or a
+/// spelled day keeps the bare form's range and its whole surface.
+#[test]
+fn a_february_29_pair_reads_the_same_leap_range_in_every_form() {
+    let bare = "entre 29 y 28 de febrero";
+    for language in ["en", "es", "nl"] {
+        let analyzer = analyzer(language);
+        let want = |query: &str| {
+            let row = (query.to_owned(), QueryComparisonOp::Range, Some(day("2028-02-29")), Some(day("2029-03-01")));
+            (vec![row], String::new())
+        };
+        assert_eq!(rows(&analyzer, bare), want(bare), "{language}");
+        for query in [
+            "entre el 29 y el 28 de febrero",
+            "entre el 29 y 28 de febrero",
+            "entre 29 y el 28 de febrero",
+            "entre veintinueve y veintiocho de febrero",
+            "entre el veintinueve y el veintiocho de febrero",
+        ] {
+            assert_eq!(rows(&analyzer, query), want(query), "{language} {query}");
+        }
+    }
+}

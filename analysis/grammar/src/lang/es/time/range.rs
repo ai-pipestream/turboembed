@@ -79,15 +79,22 @@ fn entre_days_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
         return None;
     }
     let range = days_of(v, c)?;
-    // Days that descend in one month make a range only as two bare
-    // digits (`entre 31 y 2 de julio`), which the query then refuses
-    // whole. With an article or a day in words, `entre` builds nothing
-    // and the last day keeps its own reading: `entre 31 y el 2 de julio`
-    // reads `2 de julio`, and `entre 30 y uno de julio` reads as `entre
-    // el 30 y el 1 de julio` does.
-    let digits = |i: usize| c.word(i).bytes().all(|b| b.is_ascii_digit());
-    let bare = c.end - c.start >= 4 && digits(c.start + 1) && c.word(c.start + 2) == "y" && digits(c.start + 3);
-    if !bare && tval(c, &range).and_then(crate::time::day_pair::backwards_days).is_some() {
+    // Days that descend in one month build no `entre` range when either
+    // day takes an article or the last is `uno` after `y`, so the last
+    // day keeps its own reading: `entre 31 y el 2 de julio` reads `2 de
+    // julio`, and `entre 30 y uno de julio` reads as `entre el 30 y el 1
+    // de julio` does. Any other descending pair (`entre 31 y 2 de julio`,
+    // `entre 31 y dos de julio`) is the range the query refuses whole.
+    // The February 29 pairing is no descent.
+    let article =
+        c.word(c.start + 1) == "el" || (c.start + 1..c.end - 1).any(|i| c.word(i) == "y" && c.word(i + 1) == "el");
+    let uno = (c.start + 1..c.end.saturating_sub(2))
+        .any(|i| c.word(i) == "y" && matches!(c.word(i + 1), "uno" | "un" | "una") && c.word(i + 2) == "de");
+    let descends = matches!(
+        tval(c, &range).and_then(crate::time::day_pair::backwards_days),
+        Some(crate::time::day_pair::BackwardsDays::Inverted(_))
+    );
+    if descends && (article || uno) {
         return None;
     }
     Some(range)
