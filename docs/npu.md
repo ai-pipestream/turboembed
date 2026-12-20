@@ -551,8 +551,8 @@ python -c "import openvino as ov; m = ov.Core().compile_model('model.xml', 'NPU'
 Check the digests against `cpu.json` and retain the device, driver and
 compiler versions and the full compiler log, including any rejected
 operator. This probe uses the OpenVINO plugin. The production packages
-still refuse the NPU. Issues #2922 and #3933 track the Level Zero load,
-package selection, windowing, device timings and served parity.
+still refuse the NPU. Level Zero loading, package selection, windowing,
+device timings and served parity remain unverified for these encoders.
 
 ## Windows notes
 
