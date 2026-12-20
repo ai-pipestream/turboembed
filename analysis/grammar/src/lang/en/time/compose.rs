@@ -261,6 +261,15 @@ pub(in crate::lang::en::time) fn head_words<'a>(c: &Ctx<'a>) -> Vec<&'a str> {
             }
             break;
         }
+        if i > 0
+            && i + 1 < c.lexed.len()
+            && c.lexeme(i).glued
+            && c.lexeme(i + 1).glued
+            && c.punct(i).is_some_and(crate::engine::lexer::comparison_dash)
+            && crate::time::negated_less(c.word(i - 1), c.word(i + 1))
+        {
+            continue;
+        }
         // A hyphen or an invisible separator can join the words of a
         // head. Any other punctuation ends the head.
         if !matches!(c.punct(i), Some('-' | '\u{200b}' | '\u{2060}' | '\u{feff}')) {
