@@ -375,7 +375,7 @@ test bundle in `testdata/`:
 cargo build --release -p turbo                    # add --features cuda, levelzero, npu, metal or hailo
 cc -std=c11 -I include docs/setup/embed.c -L target/release -lturbo \
     -Wl,-rpath,$PWD/target/release -o embed
-./embed testdata/tiny-bert-bundle 0 model
+./embed testdata/tiny-bert-bundle cpu model
 ```
 
 Build a bundle and serve it over gRPC. A potion static model needs no

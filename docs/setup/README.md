@@ -71,8 +71,12 @@ texts and reads the vectors back.
 cargo build --release -p turbo
 cc -std=c11 -I include docs/setup/embed.c -L target/release -lturbo \
     -Wl,-rpath,$PWD/target/release -o embed
-./embed testdata/tiny-bert-bundle 0 model
+./embed testdata/tiny-bert-bundle cpu model
 ```
+
+The example lists devices and selects the first CPU reported by
+`turbo_runtime_device_info`. Pass a decimal device index in place of
+`cpu` to request that device explicitly.
 
 The calls, in order: `turbo_runtime_create`, `turbo_context_create` on a
 device index, `turbo_model_load` on a bundle directory,

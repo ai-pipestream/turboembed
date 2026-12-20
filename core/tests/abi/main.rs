@@ -12,6 +12,7 @@ mod common;
 
 mod analyzer;
 mod constants;
+mod embed_example;
 mod header;
 mod program;
 mod quantized;
