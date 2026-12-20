@@ -1,59 +1,58 @@
-name: Check required NPU conformance on a Windows CPU
+name: Windows MSVC QA ordinal and MiniLM checks
 on:
   workflow_dispatch:
 permissions:
   contents: read
+env:
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
 jobs:
-  guard:
+  cpu:
     runs-on: windows-latest
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - version: main
-            commit: ab6db5fc67964af4af3c7c6f0c3ea48d9b819b7c
-          - version: fixed
-            commit: ce677342b205f247cadd8931eac6b8efbb1343f8
-    env:
-      CARGO_PROFILE_TEST_DEBUG: '0'
-      CARGO_PROFILE_DEV_DEBUG: '0'
-      RUSTFLAGS: -D warnings
-      VERSION: ${{ matrix.version }}
+    timeout-minutes: 50
     steps:
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
         with:
-          ref: ${{ matrix.commit }}
+          ref: e19ebafaffcf2c32d49c7a6f3d7bbf1d81432ca7
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@1.98
         with:
           components: clippy
-      - name: Control and required backend
+      - name: Platform
+        run: |
+          git rev-parse HEAD
+          rustc -vV
+          Get-CimInstance Win32_Processor | Select-Object Name
+      - name: Verify the sealed MiniLM release
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = 'minilm-npu-token-ids-f16-febfed530b66'
+          $hashes = @{
+            z01 = '6453d8d3c94e9c8ba0d5b0ec6983ba9770ad89bd12239828e6582903b6d3814c'
+            z02 = 'c99c374dc743c5d165a103f1f208342b50ca367fb22a41c6ef645d98d4372ef6'
+            zip = 'dce6a761626ae5c0368911a4fd011370282e2b13a9e8321d54f0153eddd89ba2'
+          }
+          Set-Location $env:RUNNER_TEMP
+          foreach ($ext in $hashes.Keys) {
+            $file = "$tag.$ext"
+            curl.exe -fsSL --retry 3 "https://github.com/ai-pipestream/turboembed/releases/download/$tag/$file" -o $file
+            if ($LASTEXITCODE -or (Get-FileHash $file).Hash -ne $hashes[$ext]) { throw "Bad part $file" }
+            Write-Host "Verified $file"
+          }
+          7z x -y "$tag.zip" -omodel
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $manifest = @(Get-ChildItem model -Filter manifest.json -Recurse | Where-Object { (Get-FileHash $_.FullName).Hash -eq 'da08a0f9f04985288e22252d16dd05ad277570913d03456527b93669603b07ec' })
+          if ($manifest.Count -ne 1) { throw 'Missing or ambiguous MiniLM manifest' }
+          "TURBO_TEST_BUNDLE=$($manifest[0].DirectoryName)" >> $env:GITHUB_ENV
+      - name: Select the device for QA and compare logits
         shell: bash
         run: |
           set -euo pipefail
-          git rev-parse HEAD
-          export TURBO_TEST_BUNDLE="$(cygpath -w "$PWD/testdata/tiny-bert-bundle")"
-          export TURBO_TEST_REQUIRE_NPU=0 TURBO_TEST_DEVICE=cpu
-          cargo test --locked -p turbo --features npu --test conformance -- --include-ignored
-          export TURBO_TEST_REQUIRE_NPU=1
-          for selector in unset cpu 0; do
-            if [[ "$selector" = unset ]]; then unset TURBO_TEST_DEVICE; else export TURBO_TEST_DEVICE="$selector"; fi
-            echo "Testing selector $selector with required NPU"
-            log="$RUNNER_TEMP/$selector.log"
-            rc=0
-            cargo test --locked -p turbo --features npu --test conformance -- --ignored --nocapture >"$log" 2>&1 || rc=$?
-            cat "$log"
-            if [[ "$VERSION" = main ]]; then
-              test "$rc" = 0
-              grep -F '1 passed; 0 failed' "$log"
-            else
-              test "$rc" != 0
-              grep -F 'TURBO_TEST_REQUIRE_NPU requires a npu device' "$log"
-              grep -F '0 passed; 1 failed' "$log"
-            fi
-          done
-      - name: Check conformance target
-        run: cargo clippy --locked -p turbo --features npu --test conformance -- -D warnings
+          cargo test --locked -p turbo --features npu --lib probe_failure_tests
+          cargo test --locked -p turbo --features npu --test qa_inference
+          TURBO_TEST_DEVICE=0 TURBO_TEST_PRECISION=model cargo test --locked -p turbo --features npu --test conformance -- --include-ignored --nocapture
+      - name: Lint
+        run: cargo clippy --locked -p turbo --features npu --lib --test conformance --test qa_inference -- -D warnings
 
