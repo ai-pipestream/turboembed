@@ -20,7 +20,8 @@ use std::collections::{HashMap, HashSet};
 use turbo_analysis::{Document, Key, KeyId, Layer, View, ViewId};
 use turbo_analysis_layers::{
     Aspects, Boilerplate, Categories, Chunks, Containment, Dependencies, DocumentDate, Entities, Lemmas, Modality,
-    Money, Pii, Quantities, Sentences, SpanQuality, Stems, Temporals, TextQuality, Times, TokenGraph, Tokens,
+    Money, MorphFeatures, Pii, PosTags, Quantities, Sentences, SpanQuality, Stems, Temporals, TextQuality, Times,
+    TokenGraph, Tokens, WordDependencies, WordLemmas, WordPosTags, Words,
 };
 use turbo_entity_linker::LinkedEntities;
 use turbo_geo::Locations;
@@ -64,14 +65,21 @@ fn own<L: Layer>(doc: &Document, out: &mut HashMap<KeyId, ViewId>) {
 fn own_views(doc: &Document) -> HashMap<KeyId, ViewId> {
     let mut views = HashMap::new();
     own::<Tokens>(doc, &mut views);
+    own::<Words>(doc, &mut views);
     own::<Sentences>(doc, &mut views);
     own::<Chunks>(doc, &mut views);
     own::<TokenGraph>(doc, &mut views);
+    own::<PosTags>(doc, &mut views);
+    own::<WordPosTags>(doc, &mut views);
+    own::<MorphFeatures<Tokens>>(doc, &mut views);
+    own::<MorphFeatures<Words>>(doc, &mut views);
     own::<Stems>(doc, &mut views);
     own::<Lemmas>(doc, &mut views);
+    own::<WordLemmas>(doc, &mut views);
     own::<Entities>(doc, &mut views);
     own::<LinkedEntities>(doc, &mut views);
     own::<Dependencies>(doc, &mut views);
+    own::<WordDependencies>(doc, &mut views);
     own::<Modality>(doc, &mut views);
     own::<Money>(doc, &mut views);
     own::<Quantities>(doc, &mut views);

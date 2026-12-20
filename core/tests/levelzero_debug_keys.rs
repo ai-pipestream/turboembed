@@ -28,6 +28,8 @@ fn a_caller_s_debug_keys_are_kept() {
     assert!(std::env::var_os("EnableRecoverablePageFaults").is_none(), "the caller's environment was changed");
     // On a box with a loader the backend has decided, and says why.
     if let Some(f) = turbo::ze::page_faults_peek() {
-        assert_eq!(*f, turbo::ze::Faults::CallersKeys("0".into()));
+        let expected =
+            if cfg!(windows) { turbo::ze::Faults::NotHere } else { turbo::ze::Faults::CallersKeys("0".into()) };
+        assert_eq!(*f, expected);
     }
 }

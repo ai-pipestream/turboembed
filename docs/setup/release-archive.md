@@ -193,8 +193,8 @@ toolkit checks matter only for building.
 ## When to build instead
 
 The archives are Linux x86_64 with cpu, cuda and npu, macOS arm64 with
-metal and cpu, and Linux aarch64 with cpu. A Windows x86_64 archive
-carries cpu and npu the same way ([../release.md](../release.md)).
+metal and cpu, and Linux aarch64 with cpu. The Windows x86_64 archive
+carries cpu, cuda and npu ([../release.md](../release.md)).
 Every other setup (Jetson, Intel GPU, Hailo, an Intel Mac) builds from
 the tree, as its page says, and so does a CUDA build with `cuda-cublas`
 or for a single architecture.

@@ -236,7 +236,10 @@ is in that form and a test keeps it there.
 | `.component` | enum | no | The component a model serves: `COMPONENT_LEMMATIZER`, `COMPONENT_TOKENIZER`, `COMPONENT_SENTENCE_DETECTOR`, `COMPONENT_POS`, `COMPONENT_NAME_FINDER`, `COMPONENT_CHUNKER`, `COMPONENT_PARSER`, `COMPONENT_LANGUAGE_DETECTOR`, `COMPONENT_DOCUMENT_CATEGORIZER`, `COMPONENT_ENTITY_EXTRACTOR` (GLiNER), `COMPONENT_SCHEMA_EXTRACTOR` (GLiNER2), `COMPONENT_RELATION_EXTRACTOR` (GLiREL), `COMPONENT_EXTRACTIVE_QA`, `COMPONENT_ZERO_SHOT_CATEGORIZER` (an NLI cross-encoder), `COMPONENT_DEPENDENCY_PARSER`, `COMPONENT_COREFERENCE_RESOLVER` (mentions grouped into chains by an antecedent-ranking head), `COMPONENT_DENSE_ENCODER` (one pooled vector per text, the BGE v1.5 encoders), `COMPONENT_SPARSE_ENCODER` (SPLADE term weights), `COMPONENT_LATE_INTERACTION_ENCODER` (ColBERT token vectors), `COMPONENT_RERANKER` (one relevance score per query and passage pair, from a cross-encoder), `COMPONENT_PII_DETECTOR` (personally identifiable information spans, `turbo:pii`) and `COMPONENT_ASPECT_SENTIMENT` (aspect spans with a polarity each). Every listed model names one, except a tokenizer fetched beside a model by id. |
 | `.language` | string | no | A language tag: two or three lowercase letters, then optional `-` subtags of one to eight letters or digits. Absent for a multilingual artifact. |
 | `.format` | enum | yes | `FORMAT_SAFETENSORS`, `FORMAT_CONLLU`, `FORMAT_TEXT`, `FORMAT_TSV`, `FORMAT_CSV`, `FORMAT_PARQUET`, `FORMAT_ZIP`, `FORMAT_TAR_BZ2`, `FORMAT_PYTORCH` (a `torch.save` checkpoint in its zip form, read without running its pickle), `FORMAT_SENTENCEPIECE` (an `spm.model` with the model's `config.json`), `FORMAT_HEAD` (a binary classifier head over an encoder, `TEVH`, `TIVH` or `THEAD001`), `FORMAT_BUNDLE` (a sealed bundle directory, docs/bundle.md, whatever format each of its files has), or a packaged `.bin` archive. |
+| `.device_tier` | enum | no | Target hardware tier: `TIER_EDGE`, `TIER_CPU`, `TIER_GPU`, `TIER_NPU` or `TIER_HAILO`. Derived from compiled device files or total byte size when left out ("Searching the index", below). |
 | `.version` | string | yes | The publisher's version. Not empty. |
+| `.title` | string | no | Short display title. Not empty, no leading or trailing whitespace, no control character. Derived from `.bundle.model`, `.attribution`, `.component` or `.id` when left out. |
+| `.description` | string | no | Plain one-line summary of what the artifact computes or holds, under the same rule as `.title`. Derived from the component or kind purpose, `.trained_on` and `.attribution` when left out. |
 | `.license` | SPDX string | yes | The artifact's own licence. |
 | `.license_terms` | https URL | yes | Where the artifact's publisher states that licence. |
 | `.trained_on[]` | message | yes | What the artifact was trained or derived from; empty for an artifact made from no data (a dataset, a hand-written lexicon). |
@@ -913,6 +916,71 @@ the model from the registry alone
 the directory `TURBO_TEST_ZOO_CACHE` names when that is set: a later run
 takes the weights from there, verified against the index, and downloads
 only the small files again, so each run still reads the registry.
+
+## Searching the index
+
+`turbo-zoo search [<query>...] [options]` queries the local index (`Index::builtin()`,
+or `--index <zoo.json>`) without calling a service. External Rust clients run the
+same query engine through `Index::search(&SearchQuery) -> SearchResults`
+(`analysis/zoo/src/search.rs`).
+
+### Text matching and ranking
+
+A free-text `<query>` is split on Unicode whitespace and case-folded in pure
+Rust (ASCII fast path, plus full Unicode lower-upper-lower folding so `ß`/`ẞ`/`SS`,
+dotted `İ` and Greek final sigma `ς`/`σ` compare equal). Every query term must
+appear in at least one of the entry's `id`, effective `title`
+(`Artifact::effective_title`), or effective `description`
+(`Artifact::effective_description`). An empty or omitted `<query>` matches every
+listed entry that passes the active filters.
+
+Matches are ranked deterministically:
+
+1. Exact `id` match, then `id` prefix match, then all terms matched in `id`.
+2. Exact `title` match, then `title` prefix match, then all terms matched in `title`.
+3. Summed per-term field weights (`id` above `title` above `description`) and
+   token-boundary alignment scores.
+4. Lexicographical `id` tie-breaking.
+
+### Filters and facet dimensions
+
+Every filter narrows the matched set before facet aggregation and paging. On the
+command line, enum filters accept either the canonical index constant or the
+lowercase shorthand without its prefix:
+
+| Flag | Rust field | Values |
+|---|---|---|
+| `--component <value>` | `SearchQuery::component` | Any `Component` (`COMPONENT_POS` or `pos`, `COMPONENT_DENSE_ENCODER` or `dense-encoder`, and the rest of `.component`). |
+| `--language <tag>`, `--lang <tag>` | `SearchQuery::language` | Any valid `Language` tag (`en`, `es`, `ca`, `fi`, `it`, `mul`). |
+| `--class <value>`, `--licence <value>`, `--license <value>` | `SearchQuery::licence_class` | Any `LicenceClass` (`CLASS_PERMISSIVE` or `permissive`, `CLASS_LGPL` or `lgpl`, `CLASS_SHARE_ALIKE` or `share-alike`, `CLASS_GPL` or `gpl`, `CLASS_LOCAL_ONLY` or `local-only`, `CLASS_REFUSED` or `refused`). |
+| `--task <value>` | `SearchQuery::task` | `ZooTask` (`Artifact::zoo_task`): `TASK_EMBED` (`embed`), `TASK_RERANK` (`rerank`), `TASK_EXTRACTIVE_QA` (`extractive-qa`), `TASK_CLASSIFICATION` (`classification`), `TASK_EXTRACTION` (`extraction`), `TASK_SYNTAX` (`syntax`), `TASK_SEGMENTATION` (`segmentation`), `TASK_LEXICON` (`lexicon`), `TASK_DATASET` (`dataset`). Derived from `.bundle.task` when present, else from `.component`, `.kind` and `.format`. |
+| `--device <value>`, `--device-tier <value>` | `SearchQuery::device_tier` | `DeviceTier` (`Artifact::effective_device_tier`): explicit `.device_tier` when recorded; otherwise `None` for `KIND_DATASET`, `TIER_HAILO` (`hailo`) when any file ends in `.hef`, `TIER_NPU` (`npu`) when any file is OpenVINO IR (`openvino/...` or `.xml`), `TIER_EDGE` (`edge`) up to 64 MiB (`EDGE_TIER_MAX_BYTES`), `TIER_CPU` (`cpu`) above 64 MiB up to 768 MiB (`CPU_TIER_MAX_BYTES`), and `TIER_GPU` (`gpu`) above 768 MiB. |
+| `--all-revisions` | `SearchQuery::all_revisions` | Boolean (`false` by default). By default, superseded revisions in the same series (older `bundle.revision` builds of the same model, task and device tier, older numeric `<stem>-<n>` versions, or entries superseded by a `<id>-revision-<date>` revision) are hidden from both results and facet counts. Passing `--all-revisions` includes every revision. |
+
+`SearchResults::facets` (`SearchFacets`) reports counts across all five
+dimensions (`component`, `language`, `licence_class`, `task`, `device_tier`)
+over the full unpaged matched set, ordered by descending count and tie-broken
+by canonical constant or tag order. Values with zero matches are omitted.
+
+### Paging and output formats
+
+- `--limit <n>` (`SearchQuery::limit`, default `20`, `DEFAULT_SEARCH_LIMIT`):
+  maximum number of entries returned on the page. The CLI requires `n >= 1`; in
+  the Rust API, `limit == 0` performs a count-and-facets-only query returning
+  an empty `items` slice alongside `total` and `facets`.
+- `--offset <n>` (`SearchQuery::offset`, default `0`): zero-based index of the
+  first returned item. An offset at or past `total` returns an empty `items`
+  slice while keeping `total` and `facets` for the full matched set.
+- Human output prints the page header (`showing 1..20 of 52 results`,
+  `0 results`, or `showing 0 of N results (offset M)`), two lines per matched
+  entry (`id`, class, language, component or kind, task, device tier, version,
+  followed by indented title and summary), and the `facets:` block.
+- `--json` serializes `SearchResults` as pretty JSON (`total`, `offset`,
+  `limit`, canonical `items` entries, and `facets` lists of `{"value", "count"}`
+  objects).
+- Unknown flags, duplicate flags, missing values, invalid enum or language
+  values, and invalid `--limit` or `--offset` integers exit non-zero with a
+  diagnostic on standard error.
 
 ## Reading the index from external clients
 

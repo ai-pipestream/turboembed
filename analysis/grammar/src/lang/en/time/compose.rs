@@ -261,6 +261,15 @@ pub(in crate::lang::en::time) fn head_words<'a>(c: &Ctx<'a>) -> Vec<&'a str> {
             }
             break;
         }
+        if i > 0
+            && i + 1 < c.lexed.len()
+            && c.lexeme(i).glued
+            && c.lexeme(i + 1).glued
+            && c.punct(i).is_some_and(crate::engine::lexer::comparison_dash)
+            && crate::time::negated_less(c.word(i - 1), c.word(i + 1))
+        {
+            continue;
+        }
         // A hyphen or an invisible separator can join the words of a
         // head. Any other punctuation ends the head.
         if !matches!(c.punct(i), Some('-' | '\u{200b}' | '\u{2060}' | '\u{feff}')) {
@@ -447,11 +456,11 @@ pub(crate) fn b_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// (`half an hour`, `1 day and 3 hours`) moves nothing: the whole length
 /// keeps its own reading.
 fn b_moved_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    (!super::range::moves_only_a_tail(v, c)).then(|| super::range::moved_after(v, c, super::range::TO_WORDS))?
+    (!super::range::moves_only_a_tail(v, c, true)).then(|| super::range::moved_after(v, c, super::range::TO_WORDS))?
 }
 
 fn b_moved_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    (!super::range::moves_only_a_tail(v, c)).then(|| super::range::moved_before(v, c, super::range::TO_WORDS))?
+    (!super::range::moves_only_a_tail(v, c, false)).then(|| super::range::moved_before(v, c, super::range::TO_WORDS))?
 }
 
 fn with_shifted_weekday(c: &Ctx<'_>, wd_v: &Value, dt_v: &Value) -> Option<Value> {

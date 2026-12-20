@@ -11,13 +11,19 @@ use super::super::written_amounts::{is_vulgar, joins_words};
 /// business days`, `1,5 días hábiles`.
 pub(super) const MAX_PART_WORDS: usize = 3;
 
-pub(super) fn is_relation(lower: &str) -> bool {
-    matches!(lower, "after" | "before" | "from" | "ago" | "antes" | "na" | "voor" | "vanaf") || is_despues(lower)
+pub(in crate::extract) fn is_ago(lower: &str) -> bool {
+    matches!(lower, "ago" | "geleden")
+}
+
+pub(in crate::extract) fn is_relation(lower: &str) -> bool {
+    is_ago(lower)
+        || matches!(lower, "after" | "before" | "from" | "antes" | "na" | "voor" | "vanaf")
+        || is_despues(lower)
 }
 
 /// A word between a relation and its day: `después de hoy`, `after the
 /// 2026-07-01`, `después de la navidad`.
-pub(super) fn is_relation_link(lower: &str) -> bool {
+pub(in crate::extract) fn is_relation_link(lower: &str) -> bool {
     matches!(lower, "de" | "del" | "the" | "el" | "la" | "het")
 }
 
@@ -49,7 +55,7 @@ pub(super) fn outer_relation(src: &str, toks: &[Span], inner: usize) -> Option<u
 /// Whether `gap` holds only whitespace, commas and dashes, so no sentence
 /// ends in it. One line break is part of a phrase, as in a grammar
 /// mention; `phrase_before` and `joins_parts` refuse a paragraph break.
-pub(super) fn joins_phrase(gap: &str) -> bool {
+pub(in crate::extract) fn joins_phrase(gap: &str) -> bool {
     gap.chars().all(|c| c.is_whitespace() || c == ',' || turbo_unicode::props::dash(c))
 }
 
@@ -122,7 +128,7 @@ pub(super) fn is_two_week_unit(lower: &str) -> bool {
 
 /// A word of one part of a length after its amount: `1.5 business
 /// days`, `1,5 días hábiles`.
-pub(super) fn is_part_word(lower: &str) -> bool {
+pub(in crate::extract) fn is_part_word(lower: &str) -> bool {
     is_unit(lower) || matches!(lower, "business" | "working")
 }
 
