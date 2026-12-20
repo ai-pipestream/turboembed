@@ -430,21 +430,24 @@ jobs:
           Expand-Archive "$env:ARCHIVE.zip" -DestinationPath $env:RUNNER_TEMP
           $pkg = Join-Path $env:RUNNER_TEMP $env:ARCHIVE
           if (!(Test-Path -LiteralPath "$pkg/bin/turbo.dll" -PathType Leaf)) { throw "archive is missing bin/turbo.dll" }
+          cl.exe /nologo /std:c11 /W4 /WX "/I$pkg/include" scripts/release-devices.c "$pkg/lib/turbo.lib" "/Fe$pkg/bin/release-devices.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (!(Test-Path -LiteralPath "$pkg/bin/release-devices.exe" -PathType Leaf)) { throw "the device probe did not build" }
           $build = Get-Content -LiteralPath "$pkg/BUILD"
           if ($build -cnotcontains "CUDA $env:CUDA_VERSION, machine code for sm $env:TURBO_CUDA_ARCH, and PTX for the last") {
             throw "The Windows BUILD file is missing the CUDA version or architectures"
           }
-          $license = Get-FileHash "$pkg/licenses/CUTLASS-LICENSE.txt"
-          if ($license.Hash -ne (Get-FileHash core/cuda/cutlass/LICENSE.txt).Hash) { throw "CUTLASS license mismatch" }
+          # A sparse checkout of the examples omits the CUDA sources.
+          $expectedLicense = git rev-parse --verify HEAD:core/cuda/cutlass/LICENSE.txt
+          if ($LASTEXITCODE) { throw "Cannot find the CUTLASS license in the release commit" }
+          $license = git hash-object --no-filters -- "$pkg/licenses/CUTLASS-LICENSE.txt"
+          if ($LASTEXITCODE -or $license -cne $expectedLicense) { throw "CUTLASS license mismatch" }
           foreach ($file in "turbo.dll", "turbo-kserve.exe") {
             $deps = dumpbin /dependents "$pkg/bin/$file" | Out-String
             if ($LASTEXITCODE) { throw "dumpbin failed for $file" }
             $deps
             if ($deps -match 'cudart|cublas|ze_loader') { throw "Unexpected accelerator DLL dependency in $file" }
           }
-          cl.exe /nologo /std:c11 /W4 /WX "/I$pkg/include" scripts/release-devices.c "$pkg/lib/turbo.lib" "/Fe$pkg/bin/release-devices.exe"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (!(Test-Path -LiteralPath "$pkg/bin/release-devices.exe" -PathType Leaf)) { throw "the device probe did not build" }
           & "$pkg/bin/release-devices.exe" "cuda npu cpu"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
