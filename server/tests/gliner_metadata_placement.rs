@@ -180,6 +180,7 @@ async fn check_package_placement(exp: PackageExpectation<'_>) {
                     nested: false,
                     prompts: Vec::new(),
                     token_windows: false,
+                    verify_english_mentions: false,
                     ensemble: None,
                 }),
                 ..Default::default()

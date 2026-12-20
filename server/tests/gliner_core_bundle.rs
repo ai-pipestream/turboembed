@@ -268,6 +268,7 @@ async fn sealed_packages_serve_at_fastest_in_f16_on_cuda_and_refuse_fastest_on_c
                     threshold: Some(0.0),
                     nested: false,
                     token_windows: false,
+                    verify_english_mentions: false,
                     prompts: Vec::new(),
                     ensemble: None,
                 }),

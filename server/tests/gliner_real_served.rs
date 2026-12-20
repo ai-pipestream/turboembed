@@ -224,6 +224,7 @@ async fn run_gliner(
                 threshold: Some(threshold),
                 nested: false,
                 token_windows: false,
+                verify_english_mentions: false,
                 prompts: Vec::new(),
                 ensemble: None,
             }),
