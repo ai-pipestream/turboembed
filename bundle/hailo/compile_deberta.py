@@ -49,15 +49,21 @@ def translate(model, frames, target, directory):
 
 
 def feed_forward_script(layers):
-    names = []
+    ops = ("intermediate/dense/MatMul", "feed_forward/dense/MatMul")
+    expected = {f"/layers.{block}/{op}" for block in range(6) for op in ops}
+    projections = {}
     for name, layer in layers.items():
         if layer["type"] != "conv":
             continue
-        if any(part in source for source in layer.get("original_names", ())
-               for part in ("/intermediate/dense/", "/feed_forward/dense/")):
-            names.append(name.rsplit("/", 1)[-1])
-    if len(names) != 12:
-        raise ValueError(f"expected two feed-forward projections per block of DeBERTa small, found {len(names)}")
+        for source in layer.get("original_names", ()):
+            if source not in expected:
+                continue
+            if source in projections:
+                raise ValueError(f"duplicate feed-forward projection for {source}")
+            projections[source] = name.rsplit("/", 1)[-1]
+    names = list(projections.values())
+    if projections.keys() != expected or len(set(names)) != len(expected):
+        raise ValueError("expected distinct feed-forward projections in all six DeBERTa blocks")
     return [f"quantization_param({name}, precision_mode=a16_w16)" for name in names] + [
         "context_switch_param(auto_partition_to_buckets=true, berkitizer_min_size=16, "
         "berkitizer_bucket_size=64, slotter_chances=3)"
