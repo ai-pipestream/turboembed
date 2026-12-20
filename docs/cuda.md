@@ -1012,7 +1012,7 @@ export TURBO_TEST_DEVICE=cuda
 # Everything, with the CUDA-only tests in core/tests/cuda_*.rs. The checks
 # against cuBLAS (the GEMMs against its products, the F16 sums, the GEMMs
 # handed to it) run with cuda-cublas, and say they were skipped without:
-cargo test -p turbo --features cuda,cuda-cublas
+TURBO_TEST_DEVICE=cuda cargo test -p turbo --features cuda,cuda-cublas
 
 # The CUDA-only tests, with what they print (the device, the largest
 # difference from the f64 encoder and the CPU), in release too for the

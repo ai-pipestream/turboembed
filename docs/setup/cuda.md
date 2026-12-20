@@ -98,7 +98,7 @@ TURBO_TEST_BUNDLE=models/bundles/bge-small-en-v1.5 \
     --ignored --nocapture --exact the_largest_shape_of_a_real_bundle_matches_the_cpu
 
 # everything, with the cuBLAS checks
-cargo test -p turbo --features cuda,cuda-cublas
+TURBO_TEST_DEVICE=cuda cargo test -p turbo --features cuda,cuda-cublas
 ```
 
 For the full set of CUDA tests, including the DeBERTa comparison with a
