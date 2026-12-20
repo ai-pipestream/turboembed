@@ -87,13 +87,16 @@ checked by the same job. Playwright 1.63.0, pinned beside them, is a
 development dependency of the page's browser run only
 (`scripts/e2e-web.sh`); nothing built or released links it.
 
-Before upload, the Linux and Windows x86_64 jobs unpack their archives and
+Before publication, the Linux and Windows x86_64 jobs unpack their archives and
 compile a C probe against the shipped header and library. The probe checks the
 linked backend list, creates a runtime, and requires exactly one device with CPU
 kind and backend. A runtime warning or error fails the check, including a driver
 probe failure that would otherwise leave just the CPU in the list. Linux runs
 the probe in a stock Ubuntu 24.04 container with no host accelerator devices or
-drivers. Windows runs it on the standard hosted x86_64 runner. Accelerator
+drivers. A fresh Windows x86_64 runner downloads the ZIP and the test
+model from the build job. It compiles the C example against the extracted
+headers and import library and runs the packaged server without building
+TurboEmbed. The test model is excluded from release assets. Accelerator
 enumeration and inference on equipped hosts require separate hardware runs.
 
 Running the workflow by hand (`workflow_dispatch`) is the dry run: it
