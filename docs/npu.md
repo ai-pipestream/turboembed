@@ -499,7 +499,9 @@ bundle that contains both still loads the token-id IR. To run the
 gather, seal a copy of the recipe that drops the `openvino-f16`
 artifact (or lists the embeddings artifact first and keeps both files).
 `seal` copies `weights/model.safetensors`, which is the host table.
-Point `TURBO_TEST_BUNDLE` at that directory.
+Set `TURBO_TEST_BUNDLE` to an absolute path or a path relative to the
+workspace root. The NPU, native NPU and conformance tests all use that
+directory, even when Cargo starts in a member crate.
 
 Hardware records that seal. Commit `5717dc5` records the
 embeddings-sealed MiniLM on intel-npu: the npu tests passed 10,

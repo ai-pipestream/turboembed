@@ -2,16 +2,9 @@ use super::*;
 
 // ---- A bundle with an OpenVINO IR ------------------------------------------------
 
-/// TURBO_TEST_BUNDLE: a bundle with an OpenVINO IR whose artifacts[]
-/// backends lists "npu".
-fn ir_bundle() -> std::path::PathBuf {
-    turbo_pins::require(std::path::PathBuf::from(
-        std::env::var_os("TURBO_TEST_BUNDLE").expect("TURBO_TEST_BUNDLE is not set"),
-    ))
-}
-
 fn on_npu() -> Loaded {
-    Loaded::load_on(&ir_bundle(), |rt| first_of(rt, "npu").expect("an npu device")).unwrap_or_else(|e| panic!("{e:?}"))
+    Loaded::load_on(&required_bundle(), |rt| first_of(rt, "npu").expect("an npu device"))
+        .unwrap_or_else(|e| panic!("{e:?}"))
 }
 
 /// LOOKUP for the artifact this load reported. The hash is the one
@@ -54,7 +47,7 @@ fn a_session_computes_in_the_compiled_dtype_and_exact_is_refused() {
 #[ignore = "needs an Intel NPU and TURBO_TEST_BUNDLE with an OpenVINO IR for it"]
 fn a_run_reports_its_frames_and_where_each_stage_ran() {
     let l = on_npu();
-    let lookup = lookup_stage_for(&ir_bundle(), &field(&l.info().artifact_sha256));
+    let lookup = lookup_stage_for(&required_bundle(), &field(&l.info().artifact_sha256));
     let s = Session::create(l.m, Some(&session_desc(4, 0, TURBO_PRECISION_MODEL))).unwrap();
     let seq = s.info().max_seq as u64;
     let dim = l.info().dim as u64;
@@ -99,7 +92,7 @@ fn two_models_on_one_context_run_at_once() {
     let rt = Rt::new();
     let d = rt.npu().first().copied().expect("an npu device");
     let ctx = Ctx::create(&rt, d);
-    let path = ir_bundle();
+    let path = required_bundle();
     let load = || {
         let mut m = ptr::null_mut();
         let mut err = new_error();
@@ -185,7 +178,7 @@ fn ranges_match_rows_pooled_on_the_host() {
     d.max_ranges = 8;
     let s = Session::create(l.m, Some(&d)).unwrap();
 
-    let tok = Tok::create(&ir_bundle()).unwrap_or_else(|e| panic!("{e:?}"));
+    let tok = Tok::create(&required_bundle()).unwrap_or_else(|e| panic!("{e:?}"));
     let texts = [
         "Late pooling encodes a document once and pools each chunk from it.",
         "a short row",
