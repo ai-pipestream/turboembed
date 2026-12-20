@@ -108,6 +108,13 @@ bundle, and so did the strict device run of
 `analysis/embed/tests/dispatch.rs`. HEFs that ran on 5.1.1 (that bundle's
 and Hailo's ResNet-50) ran unchanged.
 
+The calibrated S128 bundle that [conformance.md](../conformance.md) names
+for the Hailo-10H (manifest `3beb33a0`, compiled for 5.1.1) also ran
+unchanged on 5.5.0. Both commands under [Conformance](#conformance)
+passed with it, and the minimum cosines matched the 5.1.1 run to four
+decimal places: 0.9672 over 181 token vectors, 0.9737 pooled and 0.9925
+for sparse weights, for single rows and full batches alike.
+
 ## Build
 
 On the Pi:
