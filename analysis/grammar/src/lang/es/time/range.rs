@@ -78,7 +78,19 @@ fn entre_days_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     if term(&v[0]).0 == 30 && c.word(first) == "treinta" && unit {
         return None;
     }
-    days_of(v, c)
+    let range = days_of(v, c)?;
+    // Days that descend in one month make a range only as two bare
+    // digits (`entre 31 y 2 de julio`), which the query then refuses
+    // whole. With an article or a day in words, `entre` builds nothing
+    // and the last day keeps its own reading: `entre 31 y el 2 de julio`
+    // reads `2 de julio`, and `entre 30 y uno de julio` reads as `entre
+    // el 30 y el 1 de julio` does.
+    let digits = |i: usize| c.word(i).bytes().all(|b| b.is_ascii_digit());
+    let bare = c.end - c.start >= 4 && digits(c.start + 1) && c.word(c.start + 2) == "y" && digits(c.start + 3);
+    if !bare && tval(c, &range).and_then(crate::time::day_pair::backwards_days).is_some() {
+        return None;
+    }
+    Some(range)
 }
 
 /// `5 próximos años`, `2 días siguientes`: a count, a unit and the
