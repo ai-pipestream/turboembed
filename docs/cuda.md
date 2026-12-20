@@ -999,8 +999,15 @@ skipped without it, so a green run with neither variable set is not a
 full device run. `TURBO_TEST_REQUIRE_CUDA=1` fails those tests when
 `TURBO_TEST_DEVICE` is not set; set both on a GPU machine.
 
-```
+Set `BUNDLE` to the absolute path of a sealed embedding bundle such as
+MiniLM or ModernBERT. Set `DEBERTA` to the absolute path of the
+`encoder-bundle` directory in a GLiNER package such as
+`urchade/gliner_small-v2.1`. The DeBERTa comparison runs batches of up to
+eight rows of 512 tokens. MiniLM's 256-token limit is too short.
+
+```sh
 export TURBO_TEST_REQUIRE_CUDA=1
+export TURBO_TEST_DEVICE=cuda
 
 # Everything, with the CUDA-only tests in core/tests/cuda_*.rs. The checks
 # against cuBLAS (the GEMMs against its products, the F16 sums, the GEMMs
@@ -1013,23 +1020,29 @@ cargo test -p turbo --features cuda,cuda-cublas
 cargo test --release -p turbo --features cuda --test 'cuda_*' -- --nocapture
 
 # Conformance on the small sealed bundle (docs/conformance.md):
-TURBO_TEST_DEVICE=cuda cargo test --release -p turbo --features cuda --test conformance -- --nocapture
+cargo test --release -p turbo --features cuda --test conformance -- --nocapture
 # ... at FASTEST (F16, held to the F16 bound) and EXACT:
-TURBO_TEST_DEVICE=cuda TURBO_TEST_PRECISION=fastest \
+TURBO_TEST_PRECISION=fastest \
     cargo test --release -p turbo --features cuda --test conformance -- --nocapture
-TURBO_TEST_DEVICE=cuda TURBO_TEST_PRECISION=exact \
+TURBO_TEST_PRECISION=exact \
     cargo test --release -p turbo --features cuda --test conformance -- --nocapture
 
 # On a real bundle, made with turbo-bundle (bundle/README.md): conformance,
 # and one run at the bundle's max_batch x max_seq against the CPU.
-TURBO_TEST_BUNDLE=<bundle-dir> TURBO_TEST_DEVICE=cuda \
+TURBO_TEST_BUNDLE="$BUNDLE" \
     cargo test --release -p turbo --features cuda --test conformance -- --include-ignored --nocapture
-TURBO_TEST_BUNDLE=<bundle-dir> \
-    cargo test --release -p turbo --features cuda --test 'cuda_*' -- --include-ignored --nocapture
+TURBO_TEST_BUNDLE="$BUNDLE" \
+    cargo test --release -p turbo --features cuda --test 'cuda_*' -- --include-ignored --nocapture \
+    --skip real_bundle_f16_vs_f32_parity_memory_and_speed
+
+# Run the DeBERTa comparison once with the matching encoder.
+TURBO_TEST_BUNDLE="$DEBERTA" \
+    cargo test --release -p turbo --features cuda --test cuda_deberta_fastest -- \
+    --ignored --nocapture --exact real_bundle_f16_vs_f32_parity_memory_and_speed
 
 # Conformance again with its sessions tuned (tests/common's session_desc
 # asks for tuning ON), at each precision as above:
-TURBO_TEST_TUNING=1 TURBO_TEST_DEVICE=cuda \
+TURBO_TEST_TUNING=1 \
     cargo test --release -p turbo --features cuda --test conformance -- --nocapture
 ```
 
