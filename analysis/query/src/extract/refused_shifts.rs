@@ -20,6 +20,7 @@
 //! read alone when no filter reads the day it moves at all: `1,5 week na
 //! vandaag`. It is refused the same way.
 
+mod whole;
 mod words;
 
 use turbo_analysis::{Document, Span};
@@ -526,6 +527,9 @@ pub(super) fn drop_refused_shifts(
             };
             // A length the profile reads as no length is no move in it, and
             // the clock keeps its bound (`1,5 seconde after 5pm` in English).
+            // Nor is a fraction where the grammar would not move the clock
+            // by a whole length in its place (`1,5 segundos after 5pm`, `0.5
+            // sec, 0.5 secs after 5pm`): it reads apart as a whole one does.
             let read =
                 || filters.iter().chain(quantities.iter()).any(|g| first <= g.span.start && g.span.end <= anchor);
             if clock
@@ -533,7 +537,10 @@ pub(super) fn drop_refused_shifts(
                     || compared_alone()
                     || !read()
                     || toks.iter().any(|t| unit(t, is_day_unit) || unit(t, is_joining_word))
-                    || !toks.iter().any(|t| unit(t, is_second_unit)))
+                    || toks
+                        .iter()
+                        .find(|t| unit(t, is_second_unit))
+                        .is_none_or(|u| !whole::whole_moves(doc, first, *u, anchor, f.span.end)))
             {
                 return None;
             }
