@@ -162,7 +162,7 @@ fn hour_before(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
 /// `no`/`not` before `less`, or `no` before `menos` (spaced or hyphened).
 pub(crate) fn is_negated_less_ctx(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
     k + 1 < starts.len()
-        && (&text[ends[k] as usize..starts[k + 1] as usize] == "-"
+        && (crate::one_pass_temporal::comparison_dash_gap(&text[ends[k] as usize..starts[k + 1] as usize])
             || crate::spanish_clock::horizontal_gaps(text, starts, ends, k..k + 1))
         && with_lowercase(token_at(text, starts, ends, k), |cue| {
             with_lowercase(token_at(text, starts, ends, k + 1), |next| {
@@ -264,12 +264,9 @@ fn token_is_meridiem(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool
             && token_is(text, starts, ends, k + 1, "m")
 }
 
-/// Splits a window before a relation cue that follows a day range
-/// (`monday to friday as late as 3pm`, `del lunes al viernes a partir de
-/// las 3`), so the range and the cue each get a filter, as `no later than`
-/// does. In one window the grammar reads the range's last day with the cue
-/// (`friday as late as 3pm`) and leaves the range's start alone (`from
-/// monday`): two filters that no instant satisfies.
+/// Split a day range from its following cue (`monday to friday as late as
+/// 3pm`) and a dotted date from a fractional length. In one window the
+/// grammar can take the last day or year as part of the next filter.
 pub(crate) fn split_before_cues(
     text: &str,
     starts: &[u32],
@@ -416,12 +413,14 @@ pub(crate) fn split_before_cues(
                     && (lo + 1..k).any(|j| connector(j, hi) && (lo..j).any(timeish) && (j + 1..k).any(timeish))
             })
         });
-        if let Some(k) = cut {
-            let ((a_lo, a_hi), (b_lo, b_hi)) = (triggers(lo, k), triggers(k, hi));
-            out.extend([(lo, k, a_lo, a_hi), (k, hi, b_lo, b_hi)]);
-        } else {
-            out.push((lo, hi, trig_lo, trig_hi));
+        let mut from = lo;
+        for k in (lo + 1..hi).filter(|&k| cut == Some(k) || tail::date_boundary(text, starts, ends, k, hi)) {
+            let (first, end) = triggers(from, k);
+            out.push((from, k, first, end));
+            from = k;
         }
+        let (first, end) = if from == lo { (trig_lo, trig_hi) } else { triggers(from, hi) };
+        out.push((from, hi, first, end));
     }
     out
 }
@@ -537,14 +536,14 @@ fn minute_word(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
         || with_lowercase(token_at(text, starts, ends, k), crate::lang_model::is_es_number_word)
 }
 
-/// Whether a token with a digit or a spelled Spanish number word holds
-/// token `i`, directly or across a hyphen, slash, dot or `de`:
-/// `15 de ago`, `quince de ago`, `ago 2025`, `01-ago-2025`.
+/// A digit or a spelled day holds `ago` in a Spanish date (`15 de ago`,
+/// `ago 2025`). The denominator in `€5 1/2 ago` supplies no day.
 pub(crate) fn beside_number(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
     let tok = |k: usize| &text[starts[k] as usize..ends[k] as usize];
     let joiner = |k: usize| matches!(tok(k), "-" | "/" | ".") || with_lowercase(tok(k), |w| w == "de" || w == "del");
     let number = |k: usize| {
-        tok(k).bytes().any(|b| b.is_ascii_digit()) || with_lowercase(tok(k), crate::lang_model::is_es_day_number)
+        token_has_digit(text, starts, ends, k) && !crate::extract::follows_priced_amount(text, starts[k] as usize)
+            || with_lowercase(tok(k), crate::lang_model::is_es_day_number)
     };
     (0..i).rev().find(|&k| !joiner(k)).is_some_and(number)
         || (i + 1..starts.len()).find(|&k| !joiner(k)).is_some_and(number)

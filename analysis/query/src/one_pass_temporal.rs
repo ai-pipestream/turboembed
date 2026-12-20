@@ -68,7 +68,8 @@ fn shifted_threshold(src: &str, toks: &[Span], span: Span) -> Option<Span> {
     let first = toks.partition_point(|t| t.end <= span.start);
     let end = toks.partition_point(|t| t.end <= span.end);
     let words = toks.get(first..end)?;
-    let word = |token: &Span| &src[token.range()];
+    // A negation can share a token with the relation (U+058A).
+    let word = |token: &Span| &src[token.start.max(span.start) as usize..token.end as usize];
     let (comparison, tail) = match words {
         [head, rest @ ..] if with_lowercase(word(head), crate::move_head::is_move_word) => (rest, 0),
         [.., last] => (
@@ -141,8 +142,8 @@ fn after_negation_cue(src: &str, span: Span, dutch: bool) -> u32 {
     }
     // UAX #29 keeps a WORD JOINER or BOM right after the cue in its token.
     let joined = rest.trim_start_matches(['\u{2060}', '\u{feff}']);
-    let (gap, phrase) = match joined.strip_prefix('-') {
-        Some(phrase) => ("-", phrase),
+    let (gap, phrase) = match joined.strip_prefix(turbo_grammar::engine::lexer::comparison_dash) {
+        Some(phrase) => (&joined[..joined.len() - phrase.len()], phrase),
         None => {
             let phrase = rest
                 .trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '\u{200b}' | '\u{2060}' | '\u{feff}'));
@@ -162,6 +163,11 @@ fn after_negation_cue(src: &str, span: Span, dutch: bool) -> u32 {
 /// Dutch `niet` (`niet meer dan 3 dagen geleden`) for Dutch mentions.
 fn is_negation_cue(cue: &str, dutch: bool) -> bool {
     cue.eq_ignore_ascii_case("no") || cue.eq_ignore_ascii_case("not") || (dutch && cue.eq_ignore_ascii_case("niet"))
+}
+
+/// Exactly one dash, glued to both words.
+pub(crate) fn comparison_dash_gap(gap: &str) -> bool {
+    gap.strip_prefix(turbo_grammar::engine::lexer::comparison_dash) == Some("")
 }
 
 /// A hyphen attaches `no` or `not` only to a leading relation word, a
@@ -188,6 +194,10 @@ pub(crate) fn joins_temporal_negation(cue: &str, gap: &str, phrase: &str, dutch:
             .next()
             .unwrap_or_default();
         return is_negatable_relation(word);
+    }
+    if comparison_dash_gap(gap) {
+        let head = phrase.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
+        return !separator_before_gap && turbo_grammar::time::negated_less(cue, head);
     }
     gap.chars().all(|c| same_line_gap_char(c) || CUE_SEPARATORS.contains(&c))
 }
@@ -314,7 +324,17 @@ fn relate_temporal(
     }
     // A directional word or sign, also across a determiner (`<= the 1990s`),
     // makes a one-sided bound; an operand that anchors nothing stands down.
-    if let Some((cue_start, kind)) = find_directional_cue(src, toks, val_span, &t) {
+    // Look past the price sign the time window left outside a numeric
+    // date or clock. Keep the original value span and source offsets.
+    let mut operand = val_span;
+    if matches!(t.kind, TimeKind::Date | TimeKind::DateRange | TimeKind::Time | TimeKind::DateTime)
+        && src.as_bytes().get(operand.start as usize).is_some_and(u8::is_ascii_digit)
+        && let Some(sign) =
+            src[..operand.start as usize].chars().next_back().filter(|&c| crate::extract::is_price_sign(c))
+    {
+        operand.start -= sign.len_utf8() as u32;
+    }
+    if let Some((cue_start, kind)) = find_directional_cue(src, toks, operand, &t) {
         if t.kind == TimeKind::Duration && t.duration_ms.is_none() {
             return Some((val_span, QueryComparisonOp::Eq, t));
         }
@@ -334,7 +354,7 @@ fn relate_temporal(
         return Some((Span::new(val_span.start, cue_end), op, t));
     }
     let mut span = val_span;
-    if let (Some((sp1, w1)), _, _) = prev_tokens(src, toks, val_span.start)
+    if let (Some((sp1, w1)), _, _) = prev_tokens(src, toks, operand.start)
         && matches!(w1.to_ascii_lowercase().as_str(), "in" | "during" | "on")
     {
         // An ISO timestamp is a self-contained literal in the document grammar.

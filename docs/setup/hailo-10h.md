@@ -152,12 +152,14 @@ directory to the Pi.
 ## Conformance
 
 ```
-export TURBO_TEST_REQUIRE_HAILO=1
+# The full suite includes CPU conformance on the bundled fixtures.
+env -u TURBO_TEST_REQUIRE_HAILO -u TURBO_TEST_DEVICE -u TURBO_TEST_BUNDLE \
+    cargo test -p turbo --features hailo
 
-cargo test -p turbo --features hailo
-TURBO_TEST_BUNDLE=models/bundles/all-minilm-l6-v2 \
+export TURBO_TEST_REQUIRE_HAILO=1
+TURBO_TEST_BUNDLE="$PWD/models/bundles/all-minilm-l6-v2" \
     cargo test --release -p turbo --features hailo --test hailo -- --include-ignored --nocapture
-TURBO_TEST_BUNDLE=models/bundles/all-minilm-l6-v2 TURBO_TEST_DEVICE=hailo \
+TURBO_TEST_BUNDLE="$PWD/models/bundles/all-minilm-l6-v2" TURBO_TEST_DEVICE=hailo \
     cargo test --release -p turbo --features hailo --test conformance -- --include-ignored --nocapture
 ```
 

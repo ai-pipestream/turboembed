@@ -160,7 +160,9 @@ impl Annotator for QueryTimeAnnotator {
             let (s, e) = (s as usize, e as usize);
             let Some(tok) = text.get(s..e) else { continue };
             let has_digit = tok.bytes().any(|b| b.is_ascii_digit());
-            let is_currency_num = has_digit && text.as_bytes().get(s.wrapping_sub(1)) == Some(&b'$');
+            let is_currency_num = has_digit
+                && (crate::extract::is_currency_adjacent(text, s, e)
+                    || crate::extract::follows_bare_priced_fraction(text, s));
             let num_time =
                 !self.is_spanish && !is_currency_num && (is_numeric_time_token(text, s, e) || (n <= 6 && has_digit));
             let ago_is_english = ago_is_english_at(idx);
@@ -564,9 +566,11 @@ impl Annotator for QueryTimeAnnotator {
                 out.push(m);
             };
             let find = |input: &str| self.inner.find(input, view.id(), r);
-            let mut sub = crate::move_head::find_comparisons(&text[offset as usize..parse_end], find);
+            let window = Span::new(offset, parse_end as u32);
+            let mut sub = crate::extract::find_counted_ranges(text, tokens, window, |s| {
+                crate::move_head::find_comparisons(s, find)
+            });
             if !self.is_spanish {
-                let window = Span::new(offset, parse_end as u32);
                 sub = crate::possessive::separate_duration(text, starts, ends, window, &sub, find).unwrap_or(sub);
             }
             for (ix, span) in sub.spans.iter() {

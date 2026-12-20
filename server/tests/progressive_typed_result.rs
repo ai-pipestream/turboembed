@@ -196,13 +196,13 @@ async fn chunk_tokens(c: &mut Analysis, profile: &str, budget: Option<ChunkBudge
 async fn a_chunk_budget_is_the_chunkers_under_a_profile() {
     let (s, mut c) = serve().await;
     let default = chunk_tokens(&mut c, "default-v1", None).await.unwrap();
-    let budget = ChunkBudget { max_tokens: 24, target_tokens: 0 };
+    let budget = ChunkBudget { max_tokens: 24, target_tokens: 0, size_weight: 0 };
     let cut = chunk_tokens(&mut c, "default-v1", Some(budget)).await.unwrap();
     assert!(default.iter().any(|&tokens| tokens > 24), "the default budget is wider: {default:?}");
     assert!(!cut.is_empty() && cut.iter().all(|&tokens| tokens <= 24), "{cut:?}");
     assert!(cut.len() > default.len(), "{} chunks, {} by default", cut.len(), default.len());
     // Both fields 0 is the budget left out.
-    let zeros = ChunkBudget { max_tokens: 0, target_tokens: 0 };
+    let zeros = ChunkBudget { max_tokens: 0, target_tokens: 0, size_weight: 0 };
     assert_eq!(chunk_tokens(&mut c, "default-v1", Some(zeros)).await.unwrap(), default);
     let e = chunk_tokens(&mut c, "minimal-v1", Some(budget)).await.expect_err("a budget with no chunker was served");
     assert_eq!(e.code(), tonic::Code::InvalidArgument, "{e:?}");
@@ -235,7 +235,7 @@ fn chunked(offsets: OffsetMode, chunk_text: bool, pii_output: Option<PiiOutputOp
         text: CHUNKED.into(),
         offsets: offsets as i32,
         steps: steps.into_iter().map(String::from).collect(),
-        chunk_budget: Some(ChunkBudget { max_tokens: 24, target_tokens: 0 }),
+        chunk_budget: Some(ChunkBudget { max_tokens: 24, target_tokens: 0, size_weight: 0 }),
         pii_output,
         typed_result: Some(TypedResultOptions { view: 0, offsets: offsets as i32, chunk_text }),
         ..Default::default()

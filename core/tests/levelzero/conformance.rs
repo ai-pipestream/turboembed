@@ -1,16 +1,5 @@
 use super::*;
 
-/// TURBO_TEST_BUNDLE, a relative path read from the workspace root, as
-/// tests/conformance.rs reads it.
-fn named_bundle() -> Option<std::path::PathBuf> {
-    let p = std::path::PathBuf::from(std::env::var_os("TURBO_TEST_BUNDLE")?);
-    Some(turbo_pins::require(if p.is_absolute() {
-        p
-    } else {
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(p)
-    }))
-}
-
 /// One run at the session's largest shape, max_batch rows of max_seq
 /// tokens, on the device and on the CPU: every row's cosine reaches
 /// 0.9999. Rows are full or end early, so the padding is exercised too.
@@ -198,7 +187,7 @@ fn the_largest_shape_matches_the_cpu() {
 #[ignore = "needs a real bundle directory in TURBO_TEST_BUNDLE"]
 fn the_largest_shape_of_a_real_bundle_matches_the_cpu() {
     let _t = turn();
-    let dir = named_bundle().expect("TURBO_TEST_BUNDLE is not set");
+    let dir = required_bundle();
     let Some(_) = gpu_device("the_largest_shape_of_a_real_bundle_matches_the_cpu") else { return };
     largest_shape_matches_the_cpu(&dir);
 }
@@ -223,7 +212,7 @@ fn the_reference_cases_match_upstream() {
 #[ignore = "needs a real bundle directory in TURBO_TEST_BUNDLE"]
 fn the_reference_cases_of_a_real_bundle_match_upstream() {
     let _t = turn();
-    let dir = named_bundle().expect("TURBO_TEST_BUNDLE is not set");
+    let dir = required_bundle();
     let Some(_) = gpu_device("the_reference_cases_of_a_real_bundle_match_upstream") else { return };
     reference_cases_match_upstream(&dir);
 }
@@ -236,7 +225,7 @@ fn the_reference_cases_of_a_real_bundle_match_upstream() {
 #[ignore = "measures; needs a real bundle directory in TURBO_TEST_BUNDLE; run with --ignored --nocapture"]
 fn the_profile_of_a_real_bundle() {
     let _t = turn();
-    let dir = named_bundle().expect("TURBO_TEST_BUNDLE is not set");
+    let dir = required_bundle();
     let Some(_) = gpu_device("the_profile_of_a_real_bundle") else { return };
     // The log's lines, kept to check the profile names oneDNN's work.
     static LOG: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());

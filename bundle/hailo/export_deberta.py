@@ -17,8 +17,6 @@ from safetensors.torch import load_file
 from tokenizers import Tokenizer
 from transformers import DebertaV2Config, DebertaV2Model
 
-from deberta import FixedEncoder
-
 
 def verified(bundle, manifest, name):
     root = bundle.resolve()
@@ -35,8 +33,7 @@ def verified(bundle, manifest, name):
     return file
 
 
-def load(bundle):
-    manifest = json.loads((bundle / "manifest.json").read_text())
+def load_encoder(bundle, manifest):
     arch = manifest["architecture"]
     if (arch["family"] != "FAMILY_DEBERTA_V2" or arch["position_embedding"] != "POSITION_RELATIVE"
             or arch["activation"] != "ACTIVATION_GELU_ERF" or arch["token_types"] != 0):
@@ -54,12 +51,20 @@ def load(bundle):
     (name,) = artifact["files"]
     model = DebertaV2Model(cfg).eval()
     model.load_state_dict(load_file(verified(bundle, manifest, name)), strict=True)
+    return model
+
+
+def load(bundle):
+    manifest = json.loads((bundle / "manifest.json").read_text())
+    model = load_encoder(bundle, manifest)
     tokenizer = Tokenizer.from_file(str(verified(bundle, manifest, manifest["tokenizer"]["file"])))
     return model, tokenizer
 
 
 @torch.no_grad()
 def export(bundle, calibration, out, seq, frames=None):
+    from deberta import FixedEncoder
+
     model, tokenizer = load(bundle)
     fixed = FixedEncoder(model, seq).eval()
     tokenizer.enable_truncation(seq)

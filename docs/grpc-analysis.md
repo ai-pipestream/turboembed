@@ -84,13 +84,13 @@ asks for it with `return_text`.
 A request may set `chunk_budget` (`ChunkBudget`, field 19) to size the
 chunks `turbo:chunker` cuts, under listed steps or a profile:
 `max_tokens` is the most tokens of the model's one chunk may hold (0 is
-the model's window) and `target_tokens` the size the chunker aims for
-(0 is half of `max_tokens`). Unset, the chunker's budget is the model's
-own, as before. The pipeline's size weight, what a chunk pays for being
-a whole target off, is 1,000 at every target, the cost of one sentence
-boundary, and is not a field of the request;
+the model's window), `target_tokens` is the size the chunker aims for
+(0 is half of `max_tokens`), and `ChunkBudget.size_weight` (field 3) is
+what a chunk pays for being a whole target off, in boundary cost units
+(0 is 1,000, the cost of one sentence boundary, at every target;
 [chunker-size-weight.md](chunker-size-weight.md) has the measurement
-behind it. A `max_tokens` over the model's window, one no larger
+behind that default). Unset, the chunker's budget is the model's
+own, as before. A `max_tokens` over the model's window, one no larger
 than the special and prompt tokens every row carries, and a
 `target_tokens` over `max_tokens` are `TURBO_E_INVALID_ARGUMENT` naming
 field 19 before anything runs, and so is a budget on a pipeline whose
@@ -306,30 +306,45 @@ tokens in both cases. A sentence whose words split no token gives the
 same rows either way, value for value, and costs no second encoder read;
 only a sentence with a split word is read again by its words.
 
-Two limits hold in both cases. A word always lies inside a search token,
+One limit holds in both cases. A word always lies inside a search token,
 and the search tokenizer writes no token for a punctuation mark, so the
 heads see no punctuation words: a treebank-trained parser reads
 `She did n't answer` where its treebank had `She did n't answer .`, and
 its scores on gold treebank words (the scores a model's catalog entry
-quotes) are an upper bound on what the server gives. And three readers
-take the token-anchored layers only, so on a request that ran the split
-head they find none of the heads' answers:
+quotes) are an upper bound on what the server gives.
 
-- `turbo-stem:terms` reads `PosTags` and `Lemmas` when they are there.
-  Its terms layer then carries no lemma column, also for
-  `turbo-keywords:yake`, which reads those terms.
-- The search projection (`SearchDocumentProjection`) reads `Lemmas` and
-  `Dependencies<Tokens>`, so its terms are the tokens' surface text.
-- `InspectDocumentWindow` labels a token with its `PosTags` tag, so its
-  tokens are labelled `token`.
+Readers that index or display search tokens project the word-anchored
+layers onto `Tokens` when no token-anchored layer of the same kind is
+present:
 
-A pipeline that needs the heads' lemmas in its terms on such a bundle
-names the head steps one by one without `turbo-tagger:words`.
+- **Lemmas (`SearchDocumentProjection` and `turbo-stem:terms`)**: a
+  search token covered by one word takes that word's `WordLemmas` lemma;
+  a split token covered by two or more words joins its words' non-empty
+  lemmas in word order with a single ASCII space (`didn't` becomes
+  `do not`, `del` becomes `de el`). When `turbo-stem:terms` feeds a
+  part-of-speech tag from `WordPosTags` to an analyzer lemmatizer, a
+  one-word token takes its word's tag and a split token takes its first
+  word's tag.
+- **Dependencies (`SearchDocumentProjection`)**: `WordDependencies` arcs
+  map from words to their owning search tokens, dropping arcs whose
+  dependent and head lie inside the same token. When multiple words of a
+  split token have arcs leaving the token, the word nearest the
+  word-tree root (ties broken by the first word of the token) supplies
+  the token's external or root governor, keeping the projected graph an
+  acyclic forest for modality and negation scoping.
+- **Document window (`InspectDocumentWindow`)**: a one-word
+  `turbo:tokens` item takes its word's `WordPosTags` tag and probability,
+  a split token lists its words in order (`form/tag` joined by spaces, or
+  forms joined by spaces without tags), and `turbo:words` items mark each
+  syntactic word over its byte subspan or token span.
 
 `server/tests/progressive_heads_words.rs` holds the word-anchored layers
-to the trainer's read of the same word forms, field for field, and
+to the trainer's read of the same word forms, field for field,
 `server/tests/progressive_heads_conllu.rs` holds the CoNLL-U export of
-`She didn't answer the second question.` to one row a word.
+`She didn't answer the second question.` to one row a word, and
+`server/tests/progressive_heads_word_readers.rs` holds the served search
+projection, document window and `turbo-stem:terms` output over a split
+head.
 
 #### Language-specific tags
 
