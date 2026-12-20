@@ -82,6 +82,15 @@ tolerance.
 the small bundle with its artifact fixed at 32 tokens, so the capacity
 path is exercised on every build.
 
+For MiniLM S128 on Hailo-10H, set `TURBO_TEST_BUNDLE` to the sealed
+bundle with manifest SHA-256
+`3beb33a01117e3690519873db3b00c511cd0b6d1c4dd843cfe801e99eb8f33f9`.
+It includes the raw BERT weights for the reference encoder and a HEF
+calibrated on 218 texts with 16-bit residual adds and normalization.
+On the benchmark bundle with manifest prefix `e57c4f36`, 28 of 181
+tokens score below the 0.93 cosine minimum. A benchmark pin identifies
+the input used for timing. It does not certify token accuracy.
+
 ## Other outputs
 
 The same run checks the outputs besides pooled vectors, on the same
