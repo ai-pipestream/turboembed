@@ -3,12 +3,28 @@ mod common;
 use std::{collections::BTreeMap, path::Path};
 use turbo::{
     bundle::Bundle,
-    qa::{Answer, DecodeOptions, ExtractiveQa, windows},
+    qa::{Answer, DecodeOptions, ExtractiveQa, QaOptions, windows},
     safetensors::{Dtype, File},
     tokenizer::Tokenizer,
 };
 fn fixture() -> common::Fixture {
     common::Fixture::new(Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap())
+}
+
+#[test]
+fn qa_device_ordinal_is_explicit() {
+    let f = fixture();
+    let open =
+        |name: &str| ExtractiveQa::open_with(&f.dir, &QaOptions { backend: Some(name.into()), ..Default::default() });
+    for name in ["cpu", "cpu:0"] {
+        let info = open(name).unwrap().device_info().unwrap();
+        assert_eq!(info.kind, turbo::TURBO_DEVICE_CPU);
+        assert_eq!(info.ordinal, 0);
+    }
+    assert_eq!(open("cpu:1").err().unwrap().code, turbo::status::DEVICE_NOT_FOUND);
+    for name in [":0", "cpu:", "cpu:+0", "cpu:-1", "cpu: 0", "cpu:0:1", "cpu:4294967296"] {
+        assert_eq!(open(name).err().unwrap().code, turbo::status::INVALID_ARGUMENT, "{name}");
+    }
 }
 
 #[test]
