@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 mod layers;
 #[cfg(test)]
 mod tests;
+mod words;
 
 use turbo_analysis::{Document, Ix, Layer, Span, Spans, View, ViewId};
 use turbo_analysis_layers::{Categories, EmotionDimension, EmotionLayer, Incivility, Language, Regions, Tag};
@@ -105,6 +106,35 @@ fn ordered_range<L>(spans: &Spans<L>, window: Span) -> std::ops::Range<usize> {
     first..last.max(first)
 }
 
+fn push_clipped_span(
+    out: &mut Vec<ClippedFrag>,
+    frag: Span,
+    window: Span,
+    identity: (&str, &str),
+    item: u32,
+    label: String,
+    score: f64,
+) -> Result<(), Failure> {
+    let s = frag.start.max(window.start);
+    let e = frag.end.min(window.end);
+    if s < e {
+        if out.len() as u64 >= MAX_FRAGMENTS {
+            return Err(over("max_fragments", "clipped window fragments", out.len() as u64 + 1));
+        }
+        out.push(ClippedFrag {
+            span: Span::new(s, e),
+            ann: SegmentAnnotationProto {
+                layer: identity.0.to_owned(),
+                instance: identity.1.to_owned(),
+                item,
+                label,
+                score,
+            },
+        });
+    }
+    Ok(())
+}
+
 fn push_clipped_item<L>(
     out: &mut Vec<ClippedFrag>,
     spans: &Spans<L>,
@@ -116,23 +146,7 @@ fn push_clipped_item<L>(
 ) -> Result<(), Failure> {
     let ix = Ix::<L>::new(idx as u32);
     for frag in spans.fragments(ix) {
-        let s = frag.start.max(window.start);
-        let e = frag.end.min(window.end);
-        if s < e {
-            if out.len() as u64 >= MAX_FRAGMENTS {
-                return Err(over("max_fragments", "clipped window fragments", out.len() as u64 + 1));
-            }
-            out.push(ClippedFrag {
-                span: Span::new(s, e),
-                ann: SegmentAnnotationProto {
-                    layer: identity.0.to_owned(),
-                    instance: identity.1.to_owned(),
-                    item: idx as u32,
-                    label: label.clone(),
-                    score,
-                },
-            });
-        }
+        push_clipped_span(out, frag, window, identity, idx as u32, label.clone(), score)?;
     }
     Ok(())
 }

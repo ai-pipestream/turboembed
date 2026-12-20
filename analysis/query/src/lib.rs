@@ -190,7 +190,7 @@ impl turbo_analysis::Annotator for QueryTermAnnotator {
             }
             turbo_analysis_layers::Terms { surface, folded, stem: stem_col, lemma: None }
         } else {
-            self.inner.annotate((view, tokens, language, None, None))?.0
+            self.inner.annotate((view, tokens, language, None, None, None, None, None))?.0
         };
         let form = effective_term_form(self.term_form, &terms);
         let (vocab, indexed) = turbo_chunker::terms::NormalizedTermIndexer { form }.annotate((&terms, tokens))?;

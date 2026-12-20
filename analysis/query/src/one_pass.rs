@@ -378,7 +378,8 @@ impl OnePassQueryAnalyzer {
 
         let clean_tokens = Tokens { spans: clean_spans, sentence: None };
         let field_lang = if cf.spec.language.is_some() { None } else { lang };
-        let (ling_terms,) = cf.term_annotator.annotate((active_view, &clean_tokens, field_lang, None, None))?;
+        let (ling_terms,) =
+            cf.term_annotator.annotate((active_view, &clean_tokens, field_lang, None, None, None, None, None))?;
         let form = crate::effective_term_form(cf.spec.term_form, &ling_terms);
         let (vocab, indexed) = NormalizedTermIndexer { form }.annotate((&ling_terms, &clean_tokens))?;
         let (stopwords,) = cf.stopwords.annotate((active_view, &clean_tokens, field_lang))?;
@@ -491,7 +492,7 @@ impl OnePassQueryAnalyzer {
             FieldTokenizerKind::Word => self.word_tok.annotate((syn_view, None))?.0,
             FieldTokenizerKind::Whitespace => self.ws_tok.annotate((syn_view, None))?.0,
         };
-        let (ling,) = cf.term_annotator.annotate((syn_view, &syn_tokens, field_lang, None, None))?;
+        let (ling,) = cf.term_annotator.annotate((syn_view, &syn_tokens, field_lang, None, None, None, None, None))?;
         let form = crate::effective_term_form(cf.spec.term_form, &ling);
         let (vocab, indexed) = NormalizedTermIndexer { form }.annotate((&ling, &syn_tokens))?;
         Ok(indexed.term.iter().filter_map(|slot| slot.map(|ix| vocab.get(ix).to_owned())).collect())

@@ -15,8 +15,9 @@ use turbo_analysis::analyzer::Builder;
 use turbo_analysis::annotate::{AnchorUse, Step};
 use turbo_analysis::{Annotator, Bound, Document, Error, Key, KeyId, View, ViewId};
 use turbo_analysis_layers::{
-    Boilerplate, Boundaries, ChunkTableHeaders, Chunks, DocumentDate, Entities, KeyValuePairs, LayoutBoxes, Levels,
-    Money, Quantities, Sentences, Stems, Structure, Subwords, Tables, Temporals, Terms, Times, Tokens,
+    Boilerplate, Boundaries, ChunkTableHeaders, Chunks, Dependencies, DocumentDate, Entities, KeyValuePairs,
+    LayoutBoxes, Lemmas, Levels, Money, MorphFeatures, PosTags, Quantities, Sentences, Stems, Structure, Subwords,
+    Tables, Temporals, Terms, Times, Tokens, WordDependencies, WordLemmas, WordPosTags, Words,
 };
 use turbo_chunker::levels::LevelBuilder;
 use turbo_chunker::terms::TermIndexer;
@@ -59,6 +60,15 @@ pub(super) fn register_given_layers(mut builder: Builder, initial_doc: &Document
         Boilerplate<Structure>,
         Sentences,
         Tokens,
+        Words,
+        PosTags,
+        WordPosTags,
+        Lemmas,
+        WordLemmas,
+        Dependencies<Tokens>,
+        WordDependencies,
+        MorphFeatures<Tokens>,
+        MorphFeatures<Words>,
         Entities,
         Subwords,
         Terms,

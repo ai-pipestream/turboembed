@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use turbo_analysis::{Analyzer, Document, Ix, Key, Provenance, Span, Spans, ViewId};
-use turbo_analysis_layers::TermSlot;
+use turbo_analysis::{Analyzer, Document, Ix, IxRange, Key, Provenance, Span, Spans, Tag, TagSet, ViewId};
+use turbo_analysis_layers::{TermSlot, WordLemmas, WordPosTags, Words};
 use turbo_unicode::Script;
 
 use super::*;
@@ -179,14 +179,14 @@ fn term_annotator_rejects_invalid_token_spans_without_panicking() {
     let mut oob_spans = Spans::new(ViewId::SOURCE);
     oob_spans.push(Span::new(0, 99));
     let oob_tokens = Tokens { spans: oob_spans, sentence: None };
-    let err = annotator.annotate((view, &oob_tokens, None, None, None)).err().unwrap();
+    let err = annotator.annotate((view, &oob_tokens, None, None, None, None, None, None)).err().unwrap();
     assert!(err.to_string().contains("not a valid slice"), "unexpected error: {err}");
 
     // Mid-codepoint UTF-8 boundary ('é' is bytes 3..5 in "café").
     let mut mid_spans = Spans::new(ViewId::SOURCE);
     mid_spans.push(Span::new(0, 4));
     let mid_tokens = Tokens { spans: mid_spans, sentence: None };
-    let err = annotator.annotate((view, &mid_tokens, None, None, None)).err().unwrap();
+    let err = annotator.annotate((view, &mid_tokens, None, None, None, None, None, None)).err().unwrap();
     assert!(err.to_string().contains("not a valid slice"), "unexpected error: {err}");
 }
 
@@ -212,8 +212,89 @@ fn term_annotator_with_lemma_dimension_uses_doc_lemmas_without_requiring_pos_or_
     let lemmas = Lemmas { lemma: lemma_strs };
 
     // pos is None, but lemmas is Some(&lemmas): should succeed without MissingPosTag.
-    let (terms,) = annotator.annotate((view, &tokens, None, None, Some(&lemmas))).unwrap();
+    let (terms,) = annotator.annotate((view, &tokens, None, None, Some(&lemmas), None, None, None)).unwrap();
     assert_eq!(terms.get(Ix::new(0)), TermSlot { surface: "Was", folded: "was", stem: None, lemma: Some("be") });
+}
+
+#[test]
+fn term_annotator_reads_word_anchored_lemmas_and_pos_tags_for_one_word_and_split_tokens() {
+    let text = "Zoë didn't answer";
+    let mut doc = Document::new(text);
+    let mut tok_spans = Spans::new(ViewId::SOURCE);
+    tok_spans.push(Span::new(0, 4)); // "Zoë"
+    tok_spans.push(Span::new(5, 11)); // "didn't"
+    tok_spans.push(Span::new(12, 18)); // "answer"
+    doc.add(&Key::DEFAULT, Tokens { spans: tok_spans, sentence: None }, Provenance::by("tok")).unwrap();
+
+    let mut words = Words::new();
+    words.push_token(Ix::new(0));
+    words.push_word(IxRange::new(1, 2), None, Some(Span::new(5, 8)));
+    words.push_word(IxRange::new(1, 2), None, Some(Span::new(8, 11)));
+    words.push_token(Ix::new(2));
+    doc.add(&Key::DEFAULT, words, Provenance::by("split")).unwrap();
+
+    let upos = TagSet::new("upos", &["PROPN", "AUX", "PART", "VERB"]);
+    doc.add(
+        &Key::DEFAULT,
+        WordPosTags { tagset: upos, tags: vec![Tag(0), Tag(1), Tag(2), Tag(3)], prob: None },
+        Provenance::by("pos"),
+    )
+    .unwrap();
+
+    let mut word_lemma = Strs::default();
+    for s in ["Zoë", "do", "not", "answer"] {
+        word_lemma.push(s);
+    }
+    doc.add(&Key::DEFAULT, WordLemmas { lemma: word_lemma }, Provenance::by("lemma")).unwrap();
+
+    let pipeline = Analyzer::builder()
+        .given(Key::<View>::DEFAULT)
+        .given(Key::<Tokens>::DEFAULT)
+        .given(Key::<Words>::DEFAULT)
+        .given(Key::<WordPosTags>::DEFAULT)
+        .given(Key::<WordLemmas>::DEFAULT)
+        .add(TermAnnotator::for_language("eng").unwrap())
+        .build()
+        .unwrap();
+    let status = pipeline.run(std::slice::from_mut(&mut doc));
+    assert_eq!(status[0], Ok(()));
+
+    let terms = doc.get::<Terms>().unwrap();
+    assert_eq!(terms.check(), Ok(()));
+    assert_eq!(
+        terms.get(Ix::new(0)),
+        TermSlot { surface: "Zoë", folded: "zoe", stem: Some("zoe"), lemma: Some("Zoë") }
+    );
+    assert_eq!(
+        terms.get(Ix::new(1)),
+        TermSlot { surface: "didn't", folded: "didn't", stem: Some("didn't"), lemma: Some("do not") }
+    );
+    assert_eq!(
+        terms.get(Ix::new(2)),
+        TermSlot { surface: "answer", folded: "answer", stem: Some("answer"), lemma: Some("answer") }
+    );
+
+    // Without WordLemmas, an analyzer with a lemmatizer receives WordPosTags (first word's tag on split tokens).
+    let analyzer = TermAnalyzer::builder()
+        .case_fold()
+        .unwrap()
+        .lemmatize(|tok: &str, tag: &str| Some(format!("{tok}:{tag}")))
+        .build();
+    let view = doc.get::<View>().unwrap();
+    let tokens = doc.get::<Tokens>().unwrap();
+    let words = doc.get::<Words>().unwrap();
+    let wpos = doc.get::<WordPosTags>().unwrap();
+    let (via_pos,) =
+        TermAnnotator::new(analyzer).annotate((view, tokens, None, None, None, Some(words), Some(wpos), None)).unwrap();
+    assert_eq!(via_pos.get(Ix::new(0)).lemma, Some("zoë:PROPN"));
+    assert_eq!(via_pos.get(Ix::new(1)).lemma, Some("didn't:AUX"));
+    assert_eq!(via_pos.get(Ix::new(2)).lemma, Some("answer:VERB"));
+
+    // Direct call with WordLemmas and missing Words is refused cleanly.
+    let wlemmas = doc.get::<WordLemmas>().unwrap();
+    let err =
+        TermAnnotator::default().annotate((view, tokens, None, None, None, None, None, Some(wlemmas))).err().unwrap();
+    assert!(err.to_string().contains("require turbo:words"), "{err}");
 }
 
 #[test]

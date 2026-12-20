@@ -261,11 +261,10 @@ impl QueryProfileBuilder {
                 }),
             );
 
-        let mut dutch = TimeAnnotator::dutch_for_queries().with_inclusive_end_day();
-        if let Some(reference) = self.reference_datetime {
-            dutch = dutch.with_reference(reference);
-        }
-        let dutch = crate::time_annotator::DutchQueryTime { grammar: dutch, reference: self.reference_datetime };
+        let dutch = crate::time_annotator::DutchQueryTime {
+            grammar: TimeAnnotator::dutch_for_queries().with_inclusive_end_day(),
+            reference: self.reference_datetime,
+        };
         qb = if matches!(self.default_language.as_str(), "nl" | "nld") {
             qb.step(Bound::new(dutch).write(0, NL_TIMES).write(1, NL_TIMES))
         } else {

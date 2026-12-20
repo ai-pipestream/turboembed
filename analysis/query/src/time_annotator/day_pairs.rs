@@ -146,13 +146,28 @@ impl Annotator for DutchQueryTime {
     type Reads = (View, Tokens, Option<DocumentDate>);
     type Writes = QueryTimes;
 
-    fn annotate(&self, (view, _, date): Refs<'_, Self>) -> Result<Self::Writes, Error> {
+    fn annotate(&self, (view, tokens, date): Refs<'_, Self>) -> Result<Self::Writes, Error> {
         let reference = date.and_then(|d| d.date).map(DateTime::midnight).or(self.reference);
-        let (times, pairs) = self.grammar.find_with_day_pairs(view.text(), view.id(), reference);
+        let text = view.text();
+        let end = u32::try_from(text.len()).map_err(|_| Error::Annotator {
+            annotator: Self::ID,
+            detail: format!("a text of {} bytes is past the u32 offset range", text.len()),
+        })?;
+        // Counted moves can split the query into slices. Only the uncut
+        // chart can supply day pairs in the coordinates of the whole view.
+        let whole = std::cell::OnceCell::new();
+        let times = crate::extract::find_counted_ranges(text, tokens, Span::new(0, end), |s| {
+            let (times, pairs) = self.grammar.find_with_day_pairs(s, view.id(), reference);
+            if s.len() == text.len() {
+                let _ = whole.set(pairs);
+            }
+            times
+        });
+        let pairs = whole.into_inner().unwrap_or_else(|| self.grammar.find_day_pairs(text));
         Ok(QueryTimes(times, pairs))
     }
     fn config_hash(&self) -> u64 {
-        self.grammar.config_hash()
+        self.grammar.config_hash() ^ self.reference.map_or(i64::MIN, DateTime::local_seconds) as u64
     }
 }
 
