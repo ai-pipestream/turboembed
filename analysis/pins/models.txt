@@ -73,6 +73,7 @@ blobs/sha256/5c6a9f6a04563236ce9b3f07c9fde9618c3ecea6a8c8df377ec66c599d186662  b
 blobs/sha256/d5877f3f1087c39095e3363927a37df73679b6e5fcd685008f36ffe4ee591ab6  bundle  nomic-ai/nomic-embed-text-v1.5 (first recorded in benchmarks/records/m2.metal.embed.fastest-dense.b8.nomic-embed-text-v1-5-d5877f3f.4cc4468fe7e1.json)
 blobs/sha256/0f17adc4b795ed27bbe59ec88d35d37bf10f25af15f07b09f3249e5c1001b6d3  bundle  sentence-transformers/all-MiniLM-L6-v2 (first recorded in analysis/eval/records/bm25-document/arguana.json)
 blobs/sha256/2d16573646925a45fcd353dd485c50429b552986e88b6f470702908eb1b53817  bundle  sentence-transformers/all-MiniLM-L6-v2 (first recorded in analysis/eval/records/heldout-hybrid-955/heldout-hybrid-955.json)
+blobs/sha256/3beb33a01117e3690519873db3b00c511cd0b6d1c4dd843cfe801e99eb8f33f9  bundle  sentence-transformers/all-MiniLM-L6-v2 (Hailo-10H S128 max compiler optimization, docs/hailo.md, #4616)
 blobs/sha256/3c305237a79d0b4bcae9513683b2373c84190d8a2d96941aacb25e035c30b9ea  bundle  sentence-transformers/all-MiniLM-L6-v2 (first recorded in benchmarks/ranges/m2.metal.ranges.fastest.all-minilm-l6-v2-3c305237.1b452912e881.json)
 blobs/sha256/7fe901c239aadde712292259deb7f98ee68772ab16d573030728da90008cd125  bundle  sentence-transformers/all-MiniLM-L6-v2 (earlier eval records, replaced under #1652)
 blobs/sha256/a8cbd482abd96cee824791f9ad59a84d8a69b3f44c5a168bfc07a8ddb972e2b0  bundle  sentence-transformers/all-MiniLM-L6-v2 (first recorded in benchmarks/records/b70.levelzero.embed.exact-dense.all-minilm-l6-v2-a8cbd482.176d0ce81418.json)

@@ -369,7 +369,7 @@ fn minilm_uses_each_targets_calibration_and_precision() {
                     hef.container.as_deref(),
                     Some("turbo-hailo-dfc@sha256:c7d6ded66be3eb361d6830eb3fa075f39af748224b73a984dfd8696b63d067d2")
                 );
-                assert_eq!(hef.args[10..], ["--a16", "ew_add,normalization"]);
+                assert_eq!(hef.args[10..], ["--compiler-optimization", "max", "--a16", "ew_add,normalization"]);
             } else {
                 assert_eq!(hef.args[10..], ["--compiler-optimization", "max"]);
             }
