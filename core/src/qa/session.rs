@@ -12,9 +12,9 @@ use std::{path::Path, ptr};
 /// Where and how an [`ExtractiveQa`] session runs.
 #[derive(Clone, Debug)]
 pub struct QaOptions {
-    /// The backend to run on, by its name in `turbo_device_info.backend`
-    /// ("cpu", "cuda", ...): its first device. `None` takes the device
-    /// `turbo_runtime_select` picks for the task.
+    /// A backend name such as `cuda` selects its first listed device.
+    /// Use `cuda:1` for ordinal 1 on that backend. An unavailable ordinal
+    /// is an error. `None` uses `turbo_runtime_select` for the task.
     pub backend: Option<String>,
     /// `TURBO_PRECISION_*`.
     pub precision: u32,
@@ -97,7 +97,7 @@ impl ExtractiveQa {
         unsafe {
             check(turbo_runtime_create(&rt_desc, &mut s.runtime, &mut e), &e)?;
             let device = match &o.backend {
-                Some(name) => crate::runtime_backend_device(s.runtime, name)?,
+                Some(name) => crate::runtime(s.runtime)?.inner.named_device(name)?,
                 None => {
                     let mut device = 0;
                     let rt = s.runtime;

@@ -90,6 +90,26 @@ impl Runtime {
         Err(Error::new(status::DEVICE_NOT_FOUND, format!("no {backend} device is listed among {n}")))
     }
 
+    /// A bare backend picks its first listed device. An explicit ordinal
+    /// must match even when a failed probe left a gap in the listing.
+    pub(crate) fn named_device(&self, name: &str) -> Result<u32> {
+        let Some((backend, number)) = name.split_once(':') else {
+            return self.backend_device(name);
+        };
+        let invalid = || Error::new(INVALID_ARGUMENT, format!("expected backend:ordinal, got {name:?}"));
+        if backend.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(invalid());
+        }
+        let ordinal = number.parse::<u32>().map_err(|_| invalid())?;
+        if let Some(i) = self.devices.iter().position(|d| d.backend.name() == backend && d.ordinal == ordinal) {
+            return Ok(i as u32);
+        }
+        if let Some(why) = self.device_probe_failure(backend, ordinal) {
+            return Err(Error::new(status::DEVICE_UNAVAILABLE, format!("{name} is unavailable: {why}")));
+        }
+        Err(Error::new(status::DEVICE_NOT_FOUND, format!("no device named {name} is listed")))
+    }
+
     /// The (device, task, precision) cell. The backend says what it has
     /// built; SUPPORTED needs a benchmark record compiled into this build
     /// that backs it (record.rs, docs/benchmarks.md), and then its numbers

@@ -203,6 +203,15 @@ the build before it; the record is
 turbo-bench qa --bundle <bundle> --questions dev-v2.0.json --device cuda --precision exact
 ```
 
+## Choosing a device in Rust
+
+`ExtractiveQa::open` runs on the CPU. With `ExtractiveQa::open_with`, set
+`QaOptions.backend` to `Some("cuda".into())` for the first listed CUDA device
+or `Some("cuda:1".into())` for CUDA ordinal 1. The ordinal belongs to the
+backend. It can differ from the index in the runtime's device list. If the
+requested ordinal is missing or failed its probe, opening the session fails.
+Use `None` to let the runtime select a device for the task.
+
 ## What is still missing
 
 The capability query checks the compiled QA records. A matching timing
