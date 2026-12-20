@@ -13,6 +13,8 @@ use super::points::{at, moment, point_timex, shift, whole_seconds};
 use super::{Instant, Moment, Resolution, Resolved, Span, finish};
 
 mod day_windows;
+mod undated_clock;
+pub(super) use undated_clock::anchors_length as anchors_undated_length;
 mod decades;
 mod from_now;
 mod moved;
@@ -410,26 +412,7 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
     }
     match (start.date, start.time) {
         (DateSpec::None, TimeOfDay::Now) => from_now::for_length(length, now),
-        (DateSpec::None, TimeOfDay::Clock(c)) => {
-            if has_working_days(length) {
-                return None;
-            }
-            let (hours, n) = c.hours();
-            let mut out = Vec::new();
-            for (k, &h) in hours[..n].iter().enumerate() {
-                let st = c.seconds_at(h);
-                let et = i64::from(st).checked_add(whole_seconds(length.millis())?)?;
-                let et = u32::try_from(et).ok()?;
-                let timex = Timex::Range(
-                    TimexPoint { date: TimexDate::None, time: clock_timex(h, &c) },
-                    TimexPoint { date: TimexDate::None, time: TimexTime::seconds(et) },
-                    clock_duration(i64::from(et) - i64::from(st))?,
-                );
-                let span = Some(Span::Range(Some(Instant::Time(st)), Some(Instant::Time(et % 86_400))));
-                out.push(Moment { timex, span, future: true, first: k == 0, whole_end: false });
-            }
-            Some((TimeKind::TimeRange, grain, out))
-        }
+        (DateSpec::None, TimeOfDay::Clock(c)) => undated_clock::for_length(&c, length, grain, now),
         // Count from the first day of the period.
         (date, _) if !date.is_day() => {
             for_length(&Point { date: period_start::first_day(date, now)?, ..*start }, length, now)

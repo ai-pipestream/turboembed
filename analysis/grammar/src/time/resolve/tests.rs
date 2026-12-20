@@ -398,6 +398,15 @@ fn stretches_from_the_reference() {
         length: Duration::units(Unit::Hour, 2).unwrap(),
     });
     assert_eq!(show(&resolve(&cross_midnight, n).unwrap()), ["(T23,T01:00:00,PT2H) 23:00:00..01:00:00"]);
+    assert!(!depends_on_reference(&cross_midnight));
+    let window = |minutes| {
+        TimeValue::range(Range::For {
+            start: Point::time(clock(5, 0, Shown::Hour, Meridiem::Pm)),
+            length: Duration::units(Unit::Minute, minutes).unwrap(),
+        })
+    };
+    assert!(!depends_on_reference(&window(1439)));
+    assert!(depends_on_reference(&window(1440)));
     assert!(depends_on_reference(&next));
 }
 
