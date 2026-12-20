@@ -1,4 +1,4 @@
-name: Check standalone QA selection and MiniLM on Windows MSVC
+name: Verify compiled QA manifest and device selection on Windows MSVC
 on:
   workflow_dispatch:
 permissions:
@@ -14,7 +14,7 @@ jobs:
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
         with:
-          ref: 647e3a1182d236bbd619b5e8733141bb7b9acf68
+          ref: 0cf5903c418821a99448a4c1db2a7159bf5112f2
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@1.98
         with:
@@ -51,6 +51,7 @@ jobs:
         run: |
           set -euo pipefail
           cargo test --locked -p turbo --features npu --lib probe_failure_tests
+          cargo test --locked -p turbo --features npu --lib qa_on_the_npu
           cargo test --locked -p turbo --features npu --test qa_inference
           TURBO_TEST_DEVICE=0 TURBO_TEST_PRECISION=model cargo test --locked -p turbo --features npu --test conformance -- --include-ignored --nocapture
       - name: Lint
