@@ -483,10 +483,13 @@ fn a_fractional_second_before_a_clock_is_free_text() {
 
 /// A length that ends a range of lengths is a value of its own, as on
 /// main: `between`, `entre`, `tussen` open the range, and `to` or
-/// Spanish `a` after an amount links its two ends.
+/// Spanish `a` after an amount links its two ends. Joined parts move no
+/// clock even when whole (`1 sec and 2 minutes after 5pm`), so they read
+/// apart too. A part after a sentence stop stands alone.
 #[test]
-fn a_range_of_lengths_reads_apart_from_the_clock() {
+fn a_range_of_lengths_or_joined_parts_read_apart_from_the_clock() {
     let len = |text: &'static str| (text, Eq, None, None);
+    let before = |text: &'static str| (text, Lt, None, tod("17:00:00"));
     let after = ("after 5pm", Gt, tod("17:00:00"), None);
     check(
         &["en"],
@@ -497,35 +500,36 @@ fn a_range_of_lengths_reads_apart_from_the_clock() {
                 vec![("from 0.5 secs", Gte, None, None), len("1.5 secs"), after],
                 "",
             ),
-            want(
-                "0.5 secs to 1.5 secs before 5pm",
-                vec![len("0.5 secs"), len("1.5 secs"), ("before 5pm", Lt, None, tod("17:00:00"))],
-                "",
-            ),
+            want("0.5 secs to 1.5 secs before 5pm", vec![len("0.5 secs"), len("1.5 secs"), before("before 5pm")], ""),
+            want("0.5 sec and 1.5 minutes after 5pm", vec![len("0.5 sec"), len("1.5 minutes"), after], ""),
+            want("1 minute and 0.5 secs before 5pm", vec![len("1 minute and 0.5 secs"), before("before 5pm")], ""),
+            want("between 0.5 secs and. 1.5 secs after 5pm", vec![len("0.5 secs")], "1.5 secs 5pm"),
         ],
     );
+    let antes = before("antes de las 17:00");
     check(
         &["es"],
         &[
+            want("de 0,5 seg a 1,5 seg antes de las 17:00", vec![len("0,5 seg"), len("1,5 seg"), antes], ""),
+            want("0,5 seg y 1,5 seg antes de las 17:00", vec![len("0,5 seg"), len("1,5 seg"), antes], ""),
             want(
                 "entre 0,5 seg y 1,5 seg después de las 5",
                 vec![len("0,5 seg"), len("1,5 seg"), ("después de las 5", Gt, tod("05:00:00"), None)],
                 "",
             ),
-            want(
-                "de 0,5 seg a 1,5 seg antes de las 17:00",
-                vec![len("0,5 seg"), len("1,5 seg"), ("antes de las 17:00", Lt, None, tod("17:00:00"))],
-                "",
-            ),
         ],
     );
+    let na = ("na 17:00", Gt, tod("17:00:00"), None);
     check(
         &["nl"],
-        &[want(
-            "tussen 0,5 seconde en 1,5 seconde na 17:00",
-            vec![len("0,5 seconde"), len("1,5 seconde"), ("na 17:00", Gt, tod("17:00:00"), None)],
-            "tussen",
-        )],
+        &[
+            want(
+                "tussen 0,5 seconde en 1,5 seconde na 17:00",
+                vec![len("0,5 seconde"), len("1,5 seconde"), na],
+                "tussen",
+            ),
+            want("1 minuut en 0,5 seconde na 17:00", vec![len("1 minuut en 0,5 seconde"), na], ""),
+        ],
     );
 }
 

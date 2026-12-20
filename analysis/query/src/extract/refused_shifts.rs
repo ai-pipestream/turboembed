@@ -474,7 +474,9 @@ pub(super) fn drop_refused_shifts(
             let (mut first, compared) = phrase_before(src, &toks, anchor, present || clock)?;
             // Only a fraction of a second moves a clock by no whole second.
             // A day length reads apart from a clock with no date (`1.5 days
-            // after 5pm`), and so does a compared length, which bounds the
+            // after 5pm`), and so do joined parts, which move no clock even
+            // when whole (`1 sec and 2 minutes after 5pm`, `0.5 sec and 1.5
+            // minutes after 5pm`), and a compared length, which bounds the
             // length and leaves the clock its own bound: `less than 1.5
             // seconds before 5pm`, `al menos 1,5 segundos antes de las 5`,
             // `fewer than one and a half hours before 5pm`.
@@ -525,7 +527,7 @@ pub(super) fn drop_refused_shifts(
             if clock
                 && (compared
                     || compared_alone()
-                    || toks.iter().any(|t| unit(t, is_day_unit))
+                    || toks.iter().any(|t| unit(t, is_day_unit) || unit(t, is_joining_word))
                     || !toks.iter().any(|t| unit(t, is_second_unit)))
             {
                 return None;
