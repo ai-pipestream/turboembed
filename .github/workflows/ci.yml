@@ -1110,10 +1110,7 @@ jobs:
       # hide another's.
       - name: test
         shell: bash
-        run: >-
-          cargo test $PACKAGES --no-fail-fast --
-          --skip a_program_that_fails_is_a_reason_and_docker_failing_is_an_error
-          --skip the_two_runs_make_one_measured_reference
+        run: cargo test $PACKAGES --no-fail-fast
 
   # Optimized as in the Linux fuzz job, with debug assertions and
   # overflow checks kept on.

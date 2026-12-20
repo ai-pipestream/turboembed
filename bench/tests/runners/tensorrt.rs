@@ -202,26 +202,43 @@ const TRTEXEC_FAILED: &str = "\
 
 #[test]
 fn a_program_that_fails_is_a_reason_and_docker_failing_is_an_error() {
-    // A real process that prints trtexec's failure and exits 1, as trtexec
-    // does in its container; docker passes the code on.
+    // Use a native process so the exit codes and output reach the runner
+    // unchanged, including on Windows without a POSIX shell.
+    let root = scratch("runner-exit");
+    let exe = root.join(format!("runner{}", std::env::consts::EXE_SUFFIX));
+    let source = root.join("runner.rs");
+    std::fs::write(
+        &source,
+        r#"fn main() {
+    let mut args = std::env::args().skip(1);
+    let code = args.next().unwrap().parse().unwrap();
+    print!("{}", args.next().unwrap());
+    eprint!("{}", args.next().unwrap());
+    std::process::exit(code);
+}"#,
+    )
+    .unwrap();
+    let built = std::process::Command::new("rustc").arg(&source).arg("-o").arg(&exe).output().unwrap();
+    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+    let command = |code: i32, out: &str, err: &str| strings(&[exe.to_str().unwrap(), &code.to_string(), out, err]);
     let mut log = docker::Log::default();
-    let argv = strings(&["sh", "-c", "printf '%s' \"$0\"; exit 1", TRTEXEC_FAILED]);
-    let ran = log.run_program(&argv, strings(&["trtexec"]), &tensorrt::ERROR_TAGS).unwrap();
+    let ran = log.run_program(&command(1, TRTEXEC_FAILED, ""), strings(&["trtexec"]), &tensorrt::ERROR_TAGS).unwrap();
     let why = "exited with code 1: [TRT] ITensor::getDimensions: Error Code 4: API Usage Error (/Sub: \
                ElementWiseOperation SUB must have same input types. But they are of types Half and Float.)";
     assert_eq!(ran, docker::Ran::Failed(why.into()));
     assert_eq!(log.commands, [strings(&["trtexec"])], "the command is recorded");
 
     // Success gives the output; docker's own codes and no error line.
-    let ok = log.run_program(&strings(&["sh", "-c", "echo fine"]), vec![], &tensorrt::ERROR_TAGS).unwrap();
+    let ok = log.run_program(&command(0, "fine\n", ""), vec![], &tensorrt::ERROR_TAGS).unwrap();
     assert_eq!(ok, docker::Ran::Done("fine\n".into()));
     for code in [125, 126, 127] {
-        let e = log.run_program(&strings(&["sh", "-c", &format!("exit {code}")]), vec![], &[]).unwrap_err();
-        assert!(e.contains(&format!("exit status: {code}")), "{e}");
+        let e = log.run_program(&command(code, "", ""), vec![], &[]).unwrap_err();
+        let label = if cfg!(windows) { "exit code" } else { "exit status" };
+        assert!(e.contains(&format!("({label}: {code})")), "{e}");
     }
-    let bare = log.run_program(&strings(&["sh", "-c", "echo; echo last words >&2; exit 3"]), vec![], &[]).unwrap();
+    let bare = log.run_program(&command(3, "\n", "last words\n"), vec![], &[]).unwrap();
     assert_eq!(bare, docker::Ran::Failed("exited with code 3: last words".into()));
-    let silent = log.run_program(&strings(&["sh", "-c", "exit 2"]), vec![], &[]).unwrap();
+    let silent = log.run_program(&command(2, "", ""), vec![], &[]).unwrap();
     assert_eq!(silent, docker::Ran::Failed("exited with code 2: no output".into()));
     assert_eq!(
         docker::failure(
