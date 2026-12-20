@@ -1,84 +1,133 @@
-name: Windows MSVC conformance guard and integrated QA
+name: Clean Windows runner with the CUDA ZIP
 on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 env:
-  CARGO_PROFILE_DEV_DEBUG: '0'
-  CARGO_PROFILE_TEST_DEBUG: '0'
+  CUDA_VERSION: "12.8"
+  TURBO_CUDA_ARCH: "75,80,86,89,90,100,120"
 jobs:
-  cpu:
+  windows-x86_64-check:
     runs-on: windows-latest
-    timeout-minutes: 50
+    permissions:
+      contents: read
+      actions: read
     steps:
-      - run: git config --global core.autocrlf false
-      - uses: actions/checkout@v7
+      - name: keep line endings as committed
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
         with:
-          ref: 1e4355eb966e5b0cda138b5f985e0af8706977de
-          fetch-depth: 128
+          ref: 557da4c46e8b8cc727ed794f139de3e991ca9b4c
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@1.98
+          sparse-checkout: |
+            clients/python
+            docs/setup
+            scripts
+            server/proto
+            testdata/tiny-bert-bundle
+      - uses: actions/download-artifact@v4
         with:
-          components: clippy
-      - name: Platform
+          run-id: 50564109064
+          github-token: ${{ github.token }}
+          name: turboembed-codex-2453-windows-cuda-archive-windows-x86_64
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 50565133459
+          github-token: ${{ github.token }}
+          name: windows-potion-fixture
+          path: ${{ runner.temp }}/potion-smoke/potion-base-8M
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: enumerate devices and embed two texts from the archive on the driverless Windows runner
+        shell: pwsh
+        env:
+          ARCHIVE: turboembed-codex-2453-windows-cuda-archive-windows-x86_64
         run: |
-          git rev-parse HEAD
-          rustc -vV
-          Get-CimInstance Win32_Processor | Select-Object Name
-      - name: Verify the sealed MiniLM release
+          $ErrorActionPreference = 'Stop'
+          if (Test-Path "core/cuda/cutlass/LICENSE.txt") { throw "expected a sparse checkout" }
+          if (Test-Path "target") { throw "unexpected build directory" }
+          if ((Get-FileHash "$env:ARCHIVE.zip").Hash -ne "166ee624d711549b0c26399fde67e1d7dd2c120f120deeb1df7d0c3aaf3d130c") { throw "wrong CUDA artifact" }
+          Write-Host "Verified pinned CUDA archive on a sparse checkout"
+          $expected = (Get-Content -Raw "$env:ARCHIVE.zip.sha256").Split(' ')[0]
+          if ((Get-FileHash "$env:ARCHIVE.zip" -Algorithm SHA256).Hash -ne $expected) { throw "archive SHA-256 mismatch" }
+          Expand-Archive "$env:ARCHIVE.zip" -DestinationPath $env:RUNNER_TEMP
+          $pkg = Join-Path $env:RUNNER_TEMP $env:ARCHIVE
+          if (!(Test-Path -LiteralPath "$pkg/bin/turbo.dll" -PathType Leaf)) { throw "archive is missing bin/turbo.dll" }
+          cl.exe /nologo /std:c11 /W4 /WX "/I$pkg/include" scripts/release-devices.c "$pkg/lib/turbo.lib" "/Fe$pkg/bin/release-devices.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (!(Test-Path -LiteralPath "$pkg/bin/release-devices.exe" -PathType Leaf)) { throw "the device probe did not build" }
+          $build = Get-Content -LiteralPath "$pkg/BUILD"
+          if ($build -cnotcontains "CUDA $env:CUDA_VERSION, machine code for sm $env:TURBO_CUDA_ARCH, and PTX for the last") {
+            throw "The Windows BUILD file is missing the CUDA version or architectures"
+          }
+          # A sparse checkout of the examples omits the CUDA sources.
+          $expectedLicense = git rev-parse --verify HEAD:core/cuda/cutlass/LICENSE.txt
+          if ($LASTEXITCODE) { throw "Cannot find the CUTLASS license in the release commit" }
+          $license = git hash-object --no-filters -- "$pkg/licenses/CUTLASS-LICENSE.txt"
+          if ($LASTEXITCODE -or $license -cne $expectedLicense) { throw "CUTLASS license mismatch" }
+          foreach ($file in "turbo.dll", "turbo-kserve.exe") {
+            $deps = dumpbin /dependents "$pkg/bin/$file" | Out-String
+            if ($LASTEXITCODE) { throw "dumpbin failed for $file" }
+            $deps
+            if ($deps -match 'cudart|cublas|ze_loader') { throw "Unexpected accelerator DLL dependency in $file" }
+          }
+          & "$pkg/bin/release-devices.exe" "cuda npu cpu"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          # Run the same CPU command as the Windows quick start.
+          cl.exe /nologo /std:c11 "/I$pkg/include" docs/setup/embed.c "$pkg/lib/turbo.lib" "/Fe$pkg/bin/embed.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $output = & "$pkg/bin/embed.exe" testdata/tiny-bert-bundle cpu model
+          $rc = $LASTEXITCODE
+          $output
+          if ($rc -ne 0) { exit $rc }
+          $vectors = @(@($output) -cmatch '^2 vectors of 32 values;')
+          if ($vectors.Count -ne 1) { throw "unexpected tiny BERT output shape" }
+          # The dot product covers every value of both vectors, so one NaN or infinity anywhere shows here.
+          if ($vectors[0] -match 'nan|inf') { throw "non-finite tiny BERT output: $($vectors[0])" }
+
+          $stderr = New-TemporaryFile
+          try {
+            $process = Start-Process -FilePath "$pkg/bin/embed.exe" -ArgumentList 'testdata/tiny-bert-bundle', '4294967296', 'model' -NoNewWindow -Wait -PassThru -RedirectStandardError $stderr.FullName
+            $usage = @(Get-Content -LiteralPath $stderr.FullName)
+            $usage
+            if ($process.ExitCode -ne 2 -or !($usage -cmatch '^usage: ')) { throw "overflowing device index must print usage and exit 2 (got $($process.ExitCode))" }
+          } finally {
+            Remove-Item -LiteralPath $stderr.FullName
+          }
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: serve the pinned Potion bundle from the extracted Windows archive
+        shell: pwsh
+        timeout-minutes: 15
+        env:
+          ARCHIVE: turboembed-codex-2453-windows-cuda-archive-windows-x86_64
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $work = Join-Path $env:RUNNER_TEMP "potion-smoke"
+          $model = Join-Path $work "potion-base-8M"
+          python -m pip install grpcio==1.85.0 grpcio-tools==1.85.0 protobuf==7.36.2
+          $wheel = python clients/python/build_wheel.py --proto-dir server/proto --out-dir "$work/wheel"
+          python -m pip install --no-deps $wheel
+          python clients/python/archive_smoke.py "$env:RUNNER_TEMP/$env:ARCHIVE" $model
+
+
+      - name: Reject a changed license after testing the original
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $tag = 'minilm-npu-token-ids-f16-febfed530b66'
-          $hashes = @{
-            z01 = '6453d8d3c94e9c8ba0d5b0ec6983ba9770ad89bd12239828e6582903b6d3814c'
-            z02 = 'c99c374dc743c5d165a103f1f208342b50ca367fb22a41c6ef645d98d4372ef6'
-            zip = 'dce6a761626ae5c0368911a4fd011370282e2b13a9e8321d54f0153eddd89ba2'
+          $pkg = Join-Path $env:RUNNER_TEMP "turboembed-codex-2453-windows-cuda-archive-windows-x86_64"
+          Add-Content "$pkg/licenses/CUTLASS-LICENSE.txt" "changed for a negative test"
+          try {
+            $expectedLicense = git rev-parse --verify HEAD:core/cuda/cutlass/LICENSE.txt
+            if ($LASTEXITCODE) { throw "Cannot find the CUTLASS license in the release commit" }
+            $license = git hash-object --no-filters -- "$pkg/licenses/CUTLASS-LICENSE.txt"
+            if ($LASTEXITCODE -or $license -cne $expectedLicense) { throw "CUTLASS license mismatch" }
+          } catch {
+            if ($_.Exception.Message -ne "CUTLASS license mismatch") { throw }
+            Write-Host "Rejected the changed license"
+            exit 0
           }
-          Set-Location $env:RUNNER_TEMP
-          foreach ($ext in $hashes.Keys) {
-            $file = "$tag.$ext"
-            curl.exe -fsSL --retry 3 "https://github.com/ai-pipestream/turboembed/releases/download/$tag/$file" -o $file
-            if ($LASTEXITCODE -or (Get-FileHash $file).Hash -ne $hashes[$ext]) { throw "Bad part $file" }
-            Write-Host "Verified $file"
-          }
-          7z x -y "$tag.zip" -omodel
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $manifest = @(Get-ChildItem model -Filter manifest.json -Recurse | Where-Object { (Get-FileHash $_.FullName).Hash -eq 'da08a0f9f04985288e22252d16dd05ad277570913d03456527b93669603b07ec' })
-          if ($manifest.Count -ne 1) { throw 'Missing or ambiguous MiniLM manifest' }
-          "TURBO_TEST_BUNDLE=$($manifest[0].DirectoryName)" >> $env:GITHUB_ENV
-      - name: Require NPU and check the CPU control
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = 1e4355eb966e5b0cda138b5f985e0af8706977de
-          cargo test --locked -p turbo --features npu --lib device_identity_survives_a_live_probe_failure
-          export TURBO_TEST_DEVICE=cpu
-          cargo test --locked -p turbo --features npu --test conformance -- --include-ignored
-          for selector in cpu 0 unset; do
-            export TURBO_TEST_DEVICE=$selector
-            if [[ "$selector" == unset ]]; then unset TURBO_TEST_DEVICE; fi
-            if TURBO_TEST_REQUIRE_NPU=1 cargo test --locked -p turbo --features npu --test conformance -- --ignored > "$RUNNER_TEMP/denied" 2>&1; then
-              echo "Required NPU passed on CPU"
-              exit 1
-            fi
-            grep 'TURBO_TEST_REQUIRE_NPU requires' "$RUNNER_TEMP/denied"
-          done
-      - name: Verify the combined tree and run the full named checks
-        shell: bash
-        run: |
-          set -euo pipefail
-          git config user.name "Local test"
-          git config user.email "local@example.invalid"
-          for sha in ab6db5fc67964af4af3c7c6f0c3ea48d9b819b7c b31029ab5ab6bf6542595cc6b0f6615a3b9a9fac 9fc78ec76a394b62f9b8d6f72d340db3e3349019 199a0c829076cccdfc3eee25021075b192d61c67; do
-            git fetch --no-tags --depth=128 origin "$sha"
-            git merge --no-ff --no-edit "$sha"
-          done
-          git rev-parse HEAD^{tree}
-          test "$(git rev-parse HEAD^{tree})" = 9aecb1b7bdcd707ee8f3ff6e7fe0102de4220b6f
-          export TURBO_TEST_DEVICE=0 TURBO_TEST_PRECISION=model
-          cargo test --locked -p turbo --features npu --lib probe_failure_tests
-          cargo test --locked -p turbo --features npu --test qa_inference
-          TURBO_TEST_BUNDLE='testdata\tiny-bert-bundle' cargo test --locked -p turbo --features npu --test bundle --test conformance -- --include-ignored
-          cargo test --locked -p turbo --features npu --test conformance -- --include-ignored --nocapture
-
+          throw "Accepted the modified license"
