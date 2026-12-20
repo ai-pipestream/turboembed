@@ -1068,7 +1068,10 @@ class WiringTests(unittest.TestCase):
 
     def test_pr_signal_serializes_writers_for_the_same_pr_or_fork_head(self):
         text = (self.ROOT / ".github/workflows/approval-gate.yml").read_text()
-        group = " ".join(text.split("group: >-", 1)[-1].split("cancel-in-progress:", 1)[0].split())
+        concurrency = text.split("    concurrency:\n", 1)[1].split("    runs-on:", 1)[0]
+        self.assertIn("      queue: max\n", concurrency)
+        self.assertNotIn("cancel-in-progress: true", concurrency)
+        group = " ".join(concurrency.split("group: >-", 1)[-1].split("queue:", 1)[0].split())
         self.assertIn("github.event.pull_request.number || github.event.issue.number", group)
         self.assertIn("github.event.workflow_run.pull_requests[0].number ||", group)
         self.assertIn("github.event.workflow_run.head_repository.id, github.event.workflow_run.head_sha", group)
