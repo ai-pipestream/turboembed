@@ -880,7 +880,7 @@ class RunTests(unittest.TestCase):
             "path": ".github/workflows/approval-pr.yml",
             "head_repository": {"id": 12, "owner": {"login": "dev"}},
             "head_branch": "feat/x", "head_sha": HEAD,
-            "pull_requests": [{"number": 100, "head": {"sha": HEAD}}],
+            "pull_requests": [{"number": 100, "head": {"sha": HEAD, "ref": "feat/x", "repo": {"id": 12}}}],
             "display_title": "PR #999",  # The PR controls the run title.
         }
         run.update(changes)
@@ -897,6 +897,18 @@ class RunTests(unittest.TestCase):
             with self.subTest(changes=changes, comments=len(comments)), mock_api(pr, comments, open_prs=[pr]):
                 rc, posted = self.run_event(self.signal(), ["--event", "--status"], merge_queue_head_sha=lambda n: None)
                 self.assertEqual((rc, posted), (0, [(HEAD, approved)]))
+
+    def test_lookup_error_fails_only_an_attested_pr_head(self):
+        for signal, expected in [
+            (self.signal(), [(HEAD, False)]),
+            (self.signal(pull_requests=[]), []),
+            (self.signal(head_sha=OLD), []),
+            (self.signal(head_branch="other"), []),
+            (self.signal(head_repository={"id": 13, "owner": {"login": "dev"}}), []),
+        ]:
+            with self.subTest(signal=signal):
+                broken = mock.Mock(side_effect=TimeoutError("lookup failed"))
+                self.assertEqual(self.run_event(signal, ["--event", "--status"], get_all=broken), (2, expected))
 
     def test_fork_signal_without_links_requires_one_exact_source(self):
         pr = make_pr()
@@ -1053,6 +1065,14 @@ class WiringTests(unittest.TestCase):
         self.assertIn("pull_request_review:", text)
         self.assertIn("merge_group:", text)
         self.assertNotIn("\n  pull_request:", text)
+
+    def test_pr_signal_serializes_writers_for_the_same_pr_or_fork_head(self):
+        text = (self.ROOT / ".github/workflows/approval-gate.yml").read_text()
+        group = " ".join(text.split("group: >-", 1)[-1].split("cancel-in-progress:", 1)[0].split())
+        self.assertIn("github.event.pull_request.number || github.event.issue.number", group)
+        self.assertIn("github.event.workflow_run.pull_requests[0].number ||", group)
+        self.assertIn("github.event.workflow_run.head_repository.id, github.event.workflow_run.head_sha", group)
+        self.assertNotIn("workflow_run.id", group)
 
     def test_pr_signal_has_no_access_or_checkout(self):
         text = (self.ROOT / ".github/workflows/approval-pr.yml").read_text()

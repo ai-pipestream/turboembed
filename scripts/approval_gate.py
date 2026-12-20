@@ -663,7 +663,7 @@ def merge_group_prs(event: dict) -> list[tuple[int, str]]:
     return found
 
 
-def signaled_pr(event: dict) -> dict | None:
+def signaled_pr(event: dict, target: list[str]) -> dict | None:
     """Resolve a PR update using GitHub's run metadata, never the PR-controlled title or artifacts."""
     run = event["workflow_run"]
     paths = {run.get("path"), (event.get("workflow") or {}).get("path")} - {None}
@@ -683,14 +683,28 @@ def signaled_pr(event: dict) -> dict | None:
     if not (source.get("id") and owner and branch and sha):
         return None
 
+    def same_source(tip: dict) -> bool:
+        return (
+            (tip.get("repo") or {}).get("id") == source["id"]
+            and tip.get("ref") == branch
+            and tip.get("sha") == sha
+        )
+
     # GitHub can omit the PR links for a fork. Require one live match on
     # the exact source even then. A delayed run cannot select an old head.
     links = run.get("pull_requests") or []
     head = urllib.parse.urlencode({"head": f"{owner}:{branch}"})
+    try:
+        candidates = get_all(f"repos/{REPO}/pulls?state=open&{head}")
+    except Exception:
+        # An API outage during a draft or base change must not leave a
+        # previous success on a head GitHub has already linked to this run.
+        if len(links) == 1 and same_source(links[0]["head"]):
+            target.append(sha)
+        raise
     matches = []
-    for pr in get_all(f"repos/{REPO}/pulls?state=open&{head}"):
-        tip = pr["head"]
-        if (tip.get("repo") or {}).get("id") != source["id"] or tip["ref"] != branch or tip["sha"] != sha:
+    for pr in candidates:
+        if not same_source(pr["head"]):
             continue
         if links and not any(link["number"] == pr["number"] and link["head"]["sha"] == sha for link in links):
             continue
@@ -721,7 +735,7 @@ def run(argv: list[str], target: list[str]) -> int:
             if not checks:
                 raise RuntimeError("the merge group maps to no pull request")
         else:
-            pr = signaled_pr(event) if "workflow_run" in event else event.get("pull_request")
+            pr = signaled_pr(event, target) if "workflow_run" in event else event.get("pull_request")
             if not pr and "pull_request" in (event.get("issue") or {}):
                 pr = get(f"repos/{REPO}/pulls/{event['issue']['number']}")
             if not pr:

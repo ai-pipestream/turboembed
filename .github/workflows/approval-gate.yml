@@ -34,14 +34,21 @@ permissions:
   pull-requests: read
   statuses: write
 
-concurrency:
-  group: approval-gate-${{ github.event.pull_request.number || github.event.issue.number || github.event.merge_group.head_sha || github.event.workflow_run.id }}
-  cancel-in-progress: false
-
 jobs:
   evaluate:
     name: approval-gate-evaluate
-    if: github.event_name != 'issue_comment' || github.event.issue.pull_request
+    if: >-
+      (github.event_name != 'issue_comment' || github.event.issue.pull_request) &&
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'))
+    # Serialize with reviews and comments on the linked PR. Fork runs
+    # without a link still serialize draft and base changes at one head.
+    concurrency:
+      group: >-
+        approval-gate-${{ github.event.pull_request.number || github.event.issue.number ||
+          github.event.merge_group.head_sha || github.event.workflow_run.pull_requests[0].number ||
+          format('source-{0}-{1}', github.event.workflow_run.head_repository.id, github.event.workflow_run.head_sha) }}
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
