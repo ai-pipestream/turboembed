@@ -804,14 +804,18 @@ where they choose a reading:
   right after a year, a date or a clock (`2024€`, `1/2€`, `10:30€`,
   `3pm€`) is no price sign of it: the year, date or clock keeps its
   reading.
-  After a price, a slash pair can be a date or a fraction. A unit fraction
-  (a numerator of one and a larger denominator) stays a fraction. In
-  `$20 1/2 at 3pm`, `1/2` stays free text and the clock stands alone.
-  A proper fraction followed by a unit also keeps its fractional reading,
-  as in `$5 3/4 second`, `€12.5 3/4 kg` and `$5 3/4 per hour`. Otherwise
-  the calendar rules can read a valid date, as in `$20 3/4`, `$20 12/25`
-  and `$20 12/5`. A clock can join that date in `$20 3/4 at 3pm`.
-  A third field makes the year explicit, as in `$20 1/2/2026`.
+  After a price, a slash pair can be a date or a fraction. A bare
+  `1/n` favors a fraction when both fields could be a month, as in
+  `$20 1/2` and `$20 1/12`. In `$20 1/2 at 3pm`, `1/2` stays free
+  text and the clock stands alone. A proper fraction followed by a
+  unit keeps its fractional reading, as in `$5 3/4 second`, `€12.5 1/16 kg`
+  and `$5 3/4 per hour`. Two fractions can share the unit, as in
+  `1/2-3/4 hours`.
+  The calendar rules can read a day above 12 (`$20 1/16`), a padded
+  date (`$20 01/02`), a date with its year (`$20 1/2 2026`, `$20 1/2/2026`)
+  or a date range (`$20 1/2-1/5`). Other valid dates such as `$20 3/4`,
+  `$20 12/25` and `$20 12/5` also keep their reading. A clock can join
+  the date in `$20 3/4 at 3pm`.
   In `before $2.1.2026 ½ hour ago`, `before` applies to the full date
   and the half-hour move starts after the year.
   A half written before its unit (`half a month`, `a half month`, `medio

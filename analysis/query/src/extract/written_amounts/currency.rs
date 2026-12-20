@@ -80,12 +80,32 @@ pub(crate) fn is_currency_adjacent(src: &str, start: usize, end: usize) -> bool 
 
 struct PricedFraction {
     end: usize,
-    unit_fraction: bool,
+    ambiguous_unit_fraction: bool,
 }
 
 impl PricedFraction {
     fn next_word<'a>(&self, src: &'a str) -> &'a str {
         src[self.end..].trim_start().split(|c: char| !c.is_alphabetic()).next().unwrap_or_default()
+    }
+
+    // In "1/2-3/4 hours" and "1/16 to 3/4 months", the unit
+    // after the second slash count belongs to the pair.
+    fn shares_unit(&self, src: &str) -> bool {
+        let rest = src[self.end..].trim_start();
+        let upper = if let Some(tail) = rest.strip_prefix(turbo_unicode::props::dash) {
+            tail
+        } else {
+            let Some((link, tail)) = rest.split_once(char::is_whitespace) else { return false };
+            if !crate::lang_model::with_lowercase(link, |w| {
+                matches!(w, "to" | "through" | "thru" | "until" | "till" | "til" | "~" | "a" | "al" | "hasta" | "tot")
+            }) {
+                return false;
+            }
+            tail
+        };
+        let start = src.len() - upper.trim_start().len();
+        !turbo_grammar::engine::paragraph_break_in(&src[self.end..start])
+            && proper_fraction(src, start).is_some_and(|count| count.has_unit(src))
     }
 
     // A digit fraction has no joining word to select a language. Check
@@ -148,6 +168,10 @@ fn priced_fraction(src: &str, mut start: usize) -> Option<PricedFraction> {
     if !(prefix || suffix) {
         return None;
     }
+    proper_fraction(src, start)
+}
+
+fn proper_fraction(src: &str, start: usize) -> Option<PricedFraction> {
     let bytes = src.as_bytes();
     let mut after = start;
     while bytes.get(after).is_some_and(u8::is_ascii_digit) {
@@ -162,27 +186,46 @@ fn priced_fraction(src: &str, mut start: usize) -> Option<PricedFraction> {
         after += 1;
     }
     // Compare significant digits without converting either field to a machine integer.
-    let numerator = src[start..denom - 1].trim_start_matches('0');
-    let denominator = src[denom..after].trim_start_matches('0');
+    let first = &src[start..denom - 1];
+    let second = &src[denom..after];
+    let numerator = first.trim_start_matches('0');
+    let denominator = second.trim_start_matches('0');
+    // A bare 1/n favors a fraction while both fields could be a month.
+    // A day above 12 or written with padding gives evidence for a date.
+    let dated = second.len() == 2
+        && (first.starts_with('0') || second.starts_with('0') || matches!(second.parse::<u8>(), Ok(13..=31)));
     (!numerator.is_empty()
         && (numerator.len(), numerator) < (denominator.len(), denominator)
         && bytes.get(after) != Some(&b'/'))
-    .then_some(PricedFraction { end: after, unit_fraction: numerator == "1" })
+    .then_some(PricedFraction { end: after, ambiguous_unit_fraction: numerator == "1" && !dated })
 }
 
-/// Keep unit fractions (`1/n`) and fractions followed by a unit out
+/// Keep ambiguous unit fractions and fractions followed by a unit out
 /// of partial dates. Otherwise let the date grammar decide whether
 /// the calendar reading is valid, even when the pair can be a fraction.
 pub(crate) fn follows_priced_amount(src: &str, start: usize) -> bool {
-    priced_fraction(src, start).is_some_and(|fraction| fraction.unit_fraction || fraction.has_unit(src))
+    priced_fraction(src, start)
+        .is_some_and(|fraction| fraction.ambiguous_unit_fraction || fraction.has_unit(src) || fraction.shares_unit(src))
 }
 
-/// A unit fraction after a price stays free text before a separate
-/// clock. A date such as `3/4` can pair with the clock instead.
+/// An ambiguous `1/n` favors a fraction, even before a separate clock.
+/// Allow the calendar grammar to read a likely date (`1/16`, `01/02`),
+/// a pair followed by a year, or a range with two dates.
 pub(crate) fn follows_bare_priced_fraction(src: &str, start: usize) -> bool {
     priced_fraction(src, start).is_some_and(|fraction| {
+        let rest = src[fraction.end..].trim_start();
+        if rest.starts_with(turbo_unicode::props::dash) {
+            return fraction.shares_unit(src);
+        }
+        if !fraction.ambiguous_unit_fraction {
+            return false;
+        }
+        let year = rest.split(|c: char| !c.is_ascii_digit()).next().unwrap_or_default();
+        if is_year(year) {
+            return false;
+        }
         let word = fraction.next_word(src);
-        fraction.unit_fraction && (word.is_empty() || word.eq_ignore_ascii_case("at"))
+        word.is_empty() || word.eq_ignore_ascii_case("at")
     })
 }
 
