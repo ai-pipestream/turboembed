@@ -8,8 +8,11 @@
 //! the amount of `3 meter en een half`. Money reads the half as half of
 //! its unit, in `halved_money`: `5 dollars and a half` is 5.5 dollars.
 //!
-//! A filter starting inside an amount reads only its last part, such as
-//! `2 months ago` in `1 1/2 months ago`. It is dropped as free text.
+//! A time or quantity filter that starts inside such an amount reads only its
+//! last part as the length: `2 months ago` in `1 1/2 months ago`, `3/2
+//! days after today` in `1 3/2 days after today`. One that lies inside
+//! the amount reads it as something else: the slash date `1/2` in `1/2
+//! días después de hoy`. Both are dropped, so the phrase stays free text.
 
 mod filters;
 
@@ -108,9 +111,11 @@ pub(super) fn joins_words(gap: &str) -> bool {
 }
 
 /// The tokenizer skips the fraction in `½ hours`. Include it when the
-/// time window opens on the unit so the grammar sees the entire length.
+/// time window opens on the unit or a connector in `½ to 3 days`.
 pub(crate) fn include_fraction(src: &str, start: usize, word: &str) -> usize {
-    vulgar_before(&src[..start]).filter(|_| with_lowercase(word, is_unit_start)).unwrap_or(start)
+    vulgar_before(&src[..start])
+        .filter(|_| with_lowercase(word, |w| is_unit_start(w) || super::refused_counts::is_connector(w)))
+        .unwrap_or(start)
 }
 
 fn vulgar_before(text: &str) -> Option<usize> {
@@ -135,6 +140,12 @@ pub(super) fn is_space(gap: &str) -> bool {
 /// The amount that ends just before word `unit`, with only whitespace and
 /// no paragraph break after it.
 pub(super) fn amount_before(src: &str, toks: &[Span], unit: usize) -> Option<Amount> {
+    amount_ending_at(src, toks, unit, toks[unit].start as usize)
+}
+
+/// As above, but the boundary may be a dash between counts rather
+/// than the start of the next token.
+pub(super) fn amount_ending_at(src: &str, toks: &[Span], unit: usize, end: usize) -> Option<Amount> {
     let word = |k: usize| &src[toks[k].range()];
     let gap = |a: usize, b: usize| &src[toks[a].end as usize..toks[b].start as usize];
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(word(k), f);
@@ -144,7 +155,7 @@ pub(super) fn amount_before(src: &str, toks: &[Span], unit: usize) -> Option<Amo
     let priced = |k: usize| src[..toks[k].start as usize].ends_with('$');
     let prev = unit.checked_sub(1);
     let tail_start = prev.map_or(0, |p| toks[p].end as usize);
-    let tail = &src[tail_start..toks[unit].start as usize];
+    let tail = &src[tail_start..end];
     if let Some(at) = vulgar_before(tail) {
         // A vulgar fraction may start a paragraph: the whole number
         // before it then belongs to the paragraph before.

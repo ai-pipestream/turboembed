@@ -15,7 +15,7 @@ starts at events.
 | `params` | `TrainingParameters`, `Parameters`, `AlgorithmType`, `TrainerFactory.TrainerType`, `getTrainerType`, `isValid` |
 | `monitor` | `TrainingProgressMonitor`, `DefaultTrainingProgressMonitor`, `TrainingMeasure`, `StopCriteria`, `LogLikelihoodThresholdBreached`, `IterDeltaAccuracyUnderTolerance`, `TrainingConfiguration` |
 | `gis` | `GISTrainer`, `GISModel`'s data structures, `UniformPrior`, `AbstractEventTrainer.train` |
-| `qn` | `QNTrainer`, `QNMinimizer`, `LineSearch`, `NegLogLikelihood`, `ParallelNegLogLikelihood`, `QNModel`'s data structures |
+| `qn` | `QNTrainer`, `QNMinimizer`, `LineSearch`, `NegLogLikelihood`, `QNModel`'s data structures |
 | `perceptron` | `PerceptronTrainer`, `SimplePerceptronSequenceTrainer`, `SequenceStream.updateContext`, `PerceptronModel`'s data structures and `eval` |
 | `naive_bayes` | `NaiveBayesTrainer`, `NaiveBayesModel`'s data structures and Lidstone-smoothed log-probability evaluation |
 | `liblinear` | the OpenNLP addons' `LiblinearTrainer`, `LiblinearModel` and `LiblinearModelSerializer`, with liblinear-java 2.44's `Linear.train` for `L2R_LR`, `L2R_LR_DUAL` and `L1R_LR`, `saveModel` and `loadModel` |
@@ -75,8 +75,9 @@ checksum, index, train; `gis::train` takes an index; `gis::train_model`
 also takes an observer called with the parameters after every iteration.
 The trainer keeps Java's arithmetic: `float` counts and correction
 constant, `f64::ln` and `f64::exp`, the uniform prior, one event at a
-time in the JVM's order, and with `Threads` above one the JVM's chunking of
-the events and order of merging the chunks' sums. `writer::write_gis`
+time in the JVM's order. `Threads` above one computes each iteration's
+expectations on that many threads with every sum in the single-threaded
+order, so every thread count trains the same model. `writer::write_gis`
 produces the `.model` bytes, `package::ModelPackage` the `.bin` around
 them, and `package::sentence_model_package` the sentence detector's
 manifest entries.
@@ -121,8 +122,10 @@ JVM's `ModelEvaluator` computes. The port keeps the L-BFGS two loop
 recursion with its `NumOfUpdates` corrections, the backtracking line search
 and the constrained one of `L1Cost`, the L2 penalty of `L2Cost`, the four
 stop tests (`QnStop`), the rescaling by `sqrt(1 + L2Cost)` when both costs
-are on, `f64::exp` and `f64::ln` in the log sum of exponentials, and with `Threads`
-above one the JVM's chunks of events and their order of summation.
+are on, and `f64::exp` and `f64::ln` in the log sum of exponentials.
+`Threads` above one computes the objective and its gradient on that many
+threads without changing the order of any sum, so the trained model is the
+same, bit for bit, for every thread count.
 `writer::write_qn` produces the `.model` bytes (`QNModelWriter.persist`:
 the type `QN`, then what a GIS model has without its correction fields).
 
@@ -138,7 +141,7 @@ last iteration and by digest in between, and the written model's bytes.
 The runs stop by the change rate or the evaluation limit; none reaches the
 gradient norm or the minimum step first, so those two tests are checked
 against the Java code only. The runs cover L1 only, L2 only, both costs
-and neither, two and three threads, discarded corrections, and the
+and neither, discarded corrections, and the
 part-of-speech shaped source with many outcomes.
 `tests/roundtrip.rs` reproduces `analysis/maxent/tests/fixtures/models/qn.model`
 byte for byte and trains the QN sentence model of `en-plain.bin`'s events
@@ -247,15 +250,9 @@ model or use JVM output as expected results.
   keys with characters outside the BMP.
 - `GISTrainer` refuses `Smoothing` with `GaussianSmoothing`
   (`Error::BothSmoothings`) and `Threads` under one (`Error::Threads`).
-- With `Threads` above one `GISTrainer` sums the log likelihood and the
-  expectations per chunk and then across chunks, so a model trained with
-  two threads differs in the last bits from one trained with one. The
-  chunking (`n / threads` events per chunk, the first `n % threads`
-  chunks one longer) and the merge order are ported. The JVM adds the
-  chunks' log likelihoods in the order its threads finish; with two
-  chunks the sum is the same either way, so the two thread goldens are
-  reproducible, and with more it may differ in the last bits from run to
-  run in the JVM itself.
+- `Threads` does not change a GIS model: the expectations are computed
+  on that many threads with every sum in the single-threaded order, so
+  any thread count trains the one-thread model bit for bit.
 - `GISTrainer` stops when the log likelihood falls ("Model Diverging")
   without telling the monitor, so `finishedTraining` then reports the
   requested iteration count with no stop criterion.
@@ -280,11 +277,9 @@ model or use JVM output as expected results.
   the two loop recursion runs on copies of the latest correction. The
   aliasing is reproduced (`qn::UpdateInfo` keeps slot indices), since the
   parameters depend on it from iteration `NumOfUpdates + 1` on.
-- `ParallelNegLogLikelihood` sums each thread's share of the value and of
-  the gradient and then adds the shares in thread order, so a run with
-  several threads differs from one thread's in the last bits but is
-  reproducible, unlike `GISTrainer`'s. The last chunk takes the remainder
-  of the events (`GISTrainer` spreads it over the first chunks).
+- `Threads` does not change a QN model: the passes over the events run on
+  that many threads with every sum in the single-threaded order, so any
+  thread count trains the one-thread model bit for bit.
 - `QNModel.eval(String[], double[])` adds into the array it is given
   without clearing it, so a caller that reuses an output array gets sums
   accumulated across calls; `GISModel` and `PerceptronModel` clear theirs.

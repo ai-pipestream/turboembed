@@ -35,9 +35,10 @@ use crate::refused_comparison::is_length_word;
 pub(crate) use self::words::is_unit;
 use self::words::{
     MAX_PART_WORDS, ends_in_equality_sign, ends_in_limit, has_bare_rule, has_rule, is_comparison, is_day_unit,
-    is_joining_word, is_part_word, is_relation, is_relation_link, is_second_unit, is_two_week_unit, is_weekend_noun,
-    joins_parts, joins_phrase, outer_relation, strip_trailing_fraction,
+    is_joining_word, is_second_unit, is_two_week_unit, is_weekend_noun, joins_parts, outer_relation,
+    strip_trailing_fraction,
 };
+pub(super) use self::words::{is_ago, is_part_word, is_relation, is_relation_link, joins_phrase};
 use super::written_amounts::{Amount, amount_before, halved_amount, joins_words, unit_before_half};
 
 /// Whether the text immediately after a day span continues as an English
@@ -137,7 +138,7 @@ fn day_anchor_before_part(src: &str, toks: &[Span], filters: &[QueryFilter], fil
 
 /// A whole day can be moved again, including a day described by a
 /// relative phrase such as `2 days ago` or `the day after tomorrow`.
-fn is_plain_day(t: &TemporalFilter) -> bool {
+pub(super) fn is_plain_day(t: &TemporalFilter) -> bool {
     t.grain == TimeGrain::Day
         && t.modifier.portion == Portion::Whole
         && matches!(t.kind, TimeKind::Date | TimeKind::DateRange)
@@ -148,7 +149,7 @@ fn is_plain_day(t: &TemporalFilter) -> bool {
 /// weekend by a length, so only a fraction before one is refused, as it
 /// is before a day: a whole length reads apart from it. A count of
 /// weekends (`two weekends`, `2 weekends`) is a length and no weekend.
-fn is_plain_weekend(t: &TemporalFilter) -> bool {
+pub(super) fn is_plain_weekend(t: &TemporalFilter) -> bool {
     t.grain == TimeGrain::Weekend && matches!(t.kind, TimeKind::Date | TimeKind::DateRange)
 }
 
@@ -158,7 +159,7 @@ fn is_plain_weekend(t: &TemporalFilter) -> bool {
 /// weekend`, `2nd` in `after the 2nd weekend`. A weekend with its own
 /// determiner (`this weekend`) takes none, and Dutch `een` or `één`
 /// counts the weekend instead of describing it.
-fn weekend_anchor(src: &str, toks: &[Span], start: u32) -> u32 {
+pub(super) fn weekend_anchor(src: &str, toks: &[Span], start: u32) -> u32 {
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(&src[toks[k].range()], f);
     let at = toks.partition_point(|t| t.end <= start);
     let Some(word) = at.checked_sub(1).filter(|_| at < toks.len()) else { return start };
@@ -210,7 +211,7 @@ fn phrase_before(src: &str, toks: &[Span], start: u32, clock: bool) -> Option<(u
     if !joins_phrase(&src[toks[relation.checked_sub(1)?].end as usize..toks[relation].start as usize]) {
         return None;
     }
-    let ago_before = relation < at && is(relation, |w| w == "ago");
+    let ago_before = relation < at && is(relation, is_ago);
     if ago_before || !is(relation, is_relation) {
         return None;
     }
@@ -229,7 +230,7 @@ fn phrase_before(src: &str, toks: &[Span], start: u32, clock: bool) -> Option<(u
     }
     // Clock units move the reference instant, but read separately from
     // a day in phrases like `2.5 hours after today`.
-    let clock = clock || is(relation, |w| w == "ago");
+    let clock = clock || is(relation, is_ago);
     let length = fractional_length_before(src, toks, unit, unit != last || trailing_fraction, clock)?;
     // A comparison no rule reads with a move from a day goes with the
     // refused move: `less than half a day before 2 days ago` is free text,
@@ -400,6 +401,11 @@ fn unread_day_after(src: &str, toks: &[Span], filters: &[QueryFilter], filter: &
     while day < toks.len() && day <= relation + 2 && is(day, is_relation_link) {
         day += 1;
     }
+    unread_day(src, toks, filters, day)
+}
+
+/// The day at `day` when the grammar knows its name but no filter covers it.
+pub(super) fn unread_day(src: &str, toks: &[Span], filters: &[QueryFilter], day: usize) -> Option<u32> {
     let word = *toks.get(day)?;
     if filters.iter().any(|f| f.span.overlaps(word)) {
         return None;
@@ -431,15 +437,20 @@ fn is_unit_of_fraction(src: &str, toks: &[Span], filter: &QueryFilter) -> bool {
 /// or the comparison read alone. A length that moves a day no filter
 /// reads (`1,5 week na vandaag`) is refused the same way when the length
 /// is one the grammar refuses to move a day by. A unit of a fractional length
-/// read alone as a date is dropped too.
-pub(super) fn drop_refused_shifts(doc: &Document, filters: &mut Vec<QueryFilter>, quantities: &mut Vec<QueryFilter>) {
+/// read alone as a date is dropped too. Keep the spans for counted
+/// moves whose upper end includes a day removed here.
+pub(super) fn drop_refused_shifts(
+    doc: &Document,
+    filters: &mut Vec<QueryFilter>,
+    quantities: &mut Vec<QueryFilter>,
+) -> Vec<Span> {
     let src = doc.source();
     let lone_unit = |f: &QueryFilter| with_lowercase(&f.surface, is_day_unit);
     let may_move = |f: &QueryFilter| {
         may_follow_relation(src, f) || is_bare_day_part(f) || may_precede_relation(src, f) || is_bounded_clock(f)
     };
     if !filters.iter().chain(quantities.iter()).any(may_move) && !filters.iter().any(lone_unit) {
-        return;
+        return Vec::new();
     }
     let toks = source_word_spans(doc);
     filters.retain(|f| !is_unit_of_fraction(src, &toks, f));
@@ -515,4 +526,5 @@ pub(super) fn drop_refused_shifts(doc: &Document, filters: &mut Vec<QueryFilter>
     }));
     filters.retain(|f| !refused.iter().any(|phrase| phrase.contains(f.span)));
     quantities.retain(|f| !compared.iter().chain(&refused[unread..]).any(|phrase| phrase.contains(f.span)));
+    refused
 }

@@ -791,6 +791,10 @@ where they choose a reading:
   part of the amount, such as `2 months ago` in `1 1/2 months ago` or
   `3 hours` in `1 1/3 hours ago`. Neither a zero denominator (`1 1/0`)
   nor an improper fraction after a whole number (`1 3/2`) gives a length.
+  A digit fraction right before a length unit is that length's amount
+  and never a date, in every language profile: `1/2 días después de
+  hoy`, `hace 1/2 días` and `1/2 dag na vandaag` read as `0,5 días` and
+  `0,5 dag` do, while `reunión el 1/2` is still February 1 or January 2.
   A half written before its unit (`half a month`, `a half month`, `medio
   año`, `media semana`, `een halve maand`) is read the same way: `half a
   month ago` and `medio año después de hoy` stay free text, as `0.5
@@ -1094,6 +1098,73 @@ where they choose a reading:
   `t/m` or a dash. Opened by `van` or `tussen`, counts in `uur` before a
   moved bound are the clock range (`tussen 15 en 17 uur na maandag` is
   15:00 to 17:00 and the bound), not a move.
+- A counted move by a length with no exact span names no window, and a
+  query refuses the whole phrase: `1.5 to 3 months from today`, `between
+  1.5 and 3 years before today`, `1.5 to 3 working days from today`,
+  `0.001 to 3 days from today`, `de 1,5 a 3 meses después de hoy`,
+  `hace de 1,5 a 3 meses` and `1,5 tot 3 maanden geleden` stay free
+  text, with no filter on the upper count alone. Such a length is a
+  fraction of a month, a year, a weekend or a working day, or a length
+  that comes to no whole second (`0.001 to 3 hours from today`,
+  `1.5 to 3 seconds from today`). Either count can be in words or
+  figures. The same rule covers `two and a half to four months from
+  today`, `½ to 3 months from today`, `1/2 to 3 months from today`,
+  `de uno y medio a tres meses después de hoy` and `anderhalf tot 3
+  maanden vanaf vandaag`. A count with a zero fraction is whole
+  (`1.0 to 3 months from today` is a window), and a fraction of a day or
+  a week with an exact length keeps its window (`1.5 to 3 weeks from
+  today` is 2026-07-24 12:00 to the end of 2026-08-04). Each count must
+  fit in thousandths of its unit before the grammar converts it to
+  seconds. A third of an hour has 1200 seconds, but `1/3 to 3 hours ago`
+  still has no reading. The same refusal covers a weekend anchor
+  (`1.5 to 3 months after the weekend`) and a length with more than
+  one part (`1.5 to 3 months and 2 days from today`).
+  A count that fits in thousandths is checked in its base unit.
+  `1.5 to 3 decades ago` means 15 to 30 years ago and `hace de 1,5 a
+  3 semestres` means 9 to 18 months ago. Grouping follows the language
+  of the time phrase. `1,200 months` and `1.200 meses` both count 1200
+  months. For a shared abbreviation like `min`, the connector, opener
+  or relation identifies the language. In `hace de 1.001 a 2.000 min`,
+  the counts are 1001 and 2000. The hyphen in `twenty-one` belongs to
+  the number.
+  A slash count takes precedence when both counts give an exact
+  window. In `between 7/14 and 3 days from today`, `7/14` means
+  `1/2`. The window starts at noon on July 14. With weeks it starts
+  at noon on July 17, and with decades it starts five years from
+  today. To start at midnight on July 14, write `July 14 to 3 days
+  from today` or `7/14/2026 to 3 days from today`.
+  Half a month has no exact length. Here the grammar can still
+  read a calendar range when only one slash field can be the month.
+  `7/14 to 3 months from today`, `7/14-3 months from today`
+  and `between 7/14 and 3 months from today` all run from July 14
+  through October 14. The same rule applies to `15/06 a 3 meses
+  después de hoy`.
+  With two possible months, `1/2 to 3 months from today` stays free
+  text. A leading zero or a date cue can distinguish a calendar
+  reading. `01/02 to 3 months from today` and `reports dated 1/2 to
+  3 months from today` both keep the January 2 to October 14 range.
+  A plain `from` also opens a counted move, so `from 1/2 to 3 months
+  from today` stays free text.
+  The grammar can also read an unambiguous slash date on its own.
+  In `between 7/14 and 3.5 months after July 15`, July 14 keeps its
+  day filter and the inexact move stays free text. In `1/16 to 3 hours
+  from today`, January 16 and the three-hour shift keep their separate
+  readings. A date must have its own filter to stand alone. A full
+  date with its year, such as `1/2/2026`, stays a date. The day in
+  `July 14 to 3.5 months from today` belongs to July, so the filter
+  for July 14 also stays. A calendar range that opens with `between`
+  takes a moved day as its other end only when the move reads a
+  date alone. In `between 7/14 and 3 months after January 3 at 4pm`,
+  January 3 keeps its clock. In `between 7/14 and 3 months from
+  today until next Friday`, the last range runs from today through
+  next Friday. July 14 and the three months stand separately.
+  A clock alone can anchor a move in clock units. In `1.5 to 3 months
+  and 30 minutes before 5pm`, the separate length and clock bound
+  stand because the length includes months.
+  A separate range keeps both bounds. In `1.5 to 3 months from today
+  until next year` and `1,5 tot 3 maanden vanaf nu tot en met vrijdag`,
+  only the counted length stays free text. The range starts on the
+  reference day.
 - A counted move in hours, minutes or seconds follows the rule for one
   such move: from a day it counts from that day's 00:00, from today
   from now, from a clock from the clock, and `ago` / `hace` from now.

@@ -57,10 +57,9 @@
 //!   ([`Error::StringTooLong`]).
 //! - `TrainingParameters.serialize` fails on a parameter put as a number
 //!   or a boolean ([`Error::SerializeType`]).
-//! - `GISTrainer` with `Threads` above one sums the log likelihood and the
-//!   expectations per chunk of events and then across chunks, so its
-//!   results differ in the last bits from one thread's; the chunking is
-//!   ported and the sums are in the JVM's order.
+//! - `GISTrainer` with `Threads` above one runs its expectations on that
+//!   many threads with every sum in the single-threaded order, so its
+//!   model is the one-thread model bit for bit.
 //! - `ModelParameterChunker` measures the chunks of a string over 65535
 //!   bytes in standard UTF-8 and writes them in modified UTF-8, and stops
 //!   at a lone surrogate, dropping the rest of the string ([`writer`][]).
@@ -89,6 +88,7 @@ pub mod params;
 pub mod perceptron;
 pub mod qn;
 pub mod text;
+mod threads;
 pub mod trainer;
 pub mod writer;
 
