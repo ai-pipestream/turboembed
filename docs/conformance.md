@@ -32,7 +32,8 @@ TURBO_TEST_BUNDLE=<bundle-dir> TURBO_TEST_DEVICE=<device> \
 - `TURBO_TEST_REQUIRE_<BACKEND>`: a nonempty value other than `0`
   requires an explicit `TURBO_TEST_DEVICE` on that backend. A runtime
   index must resolve to that backend too. With `TURBO_TEST_REQUIRE_NPU=1`,
-  set `TURBO_TEST_DEVICE=npu` and name an IR bundle. Clear the
+  set `TURBO_TEST_DEVICE=npu` and name a BERT bundle with an NPU IR
+  and `FORMAT_SAFETENSORS` weights for the reference encoder. Clear the
   requirement before a CPU comparison. Naming an unavailable device
   fails even with the requirement unset.
 - `TURBO_TEST_PRECISION`: the session's precision, `model`, `fastest`

@@ -96,7 +96,7 @@ TURBO_TEST_BUNDLE=models/bundles/bge-small-en-v1.5 \
     cargo test --release -p turbo --features cuda --test 'cuda_*' -- --include-ignored --nocapture
 
 # everything, with the cuBLAS checks
-cargo test -p turbo --features cuda,cuda-cublas
+TURBO_TEST_DEVICE=cuda cargo test -p turbo --features cuda,cuda-cublas
 ```
 
 `scripts/device-suite.sh cuda` runs the whole device suite the nightly

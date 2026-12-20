@@ -556,6 +556,11 @@ that finds no NPU has run nothing on one. `TURBO_TEST_REQUIRE_NPU=0`
 lets such a test pass with a line saying it was skipped, for a host
 that has no NPU.
 
+For conformance, use a sealed BERT bundle with an NPU IR and
+`FORMAT_SAFETENSORS` weights. The reference encoder needs the weights
+to check token vectors and sparse terms. Use the absolute bundle path
+for the commands below.
+
 ```
 # The full suite includes CPU conformance on the bundled fixtures.
 env -u TURBO_TEST_REQUIRE_NPU -u TURBO_TEST_DEVICE -u TURBO_TEST_BUNDLE \
@@ -591,7 +596,7 @@ fixtures that have no NPU artifact.
 
 ```powershell
 cargo test --locked -p turbo --features npu
-$env:TURBO_TEST_BUNDLE = Read-Host 'Path to the sealed NPU bundle'
+$env:TURBO_TEST_BUNDLE = Read-Host 'Absolute path to the sealed NPU bundle'
 $env:TURBO_TEST_REQUIRE_NPU = '1'
 $env:TURBO_TEST_DEVICE = 'npu'
 cargo test --locked -p turbo --features npu --test conformance -- --include-ignored --nocapture
