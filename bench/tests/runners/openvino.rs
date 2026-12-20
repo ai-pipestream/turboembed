@@ -230,7 +230,9 @@ fn the_two_runs_make_one_measured_reference() {
     assert!(!shape.contains("[2,8]"), "{shape}");
     // The frame directory is mounted at /work, so the request stays one
     // [1, seq] file and the recorded mount names the case.
-    assert!(argv.iter().any(|s| s.contains("src=/w/frame-1,dst=/work")), "{argv:?}");
+    // The host path as the host writes it: /w/frame-1, or /w\\frame-1 on Windows.
+    let mount = format!("src={},dst=/work", Rows::frame_dir(Path::new("/w"), 1).display());
+    assert!(argv.iter().any(|s| s.contains(&mount)), "{argv:?}");
     assert!(argv.iter().any(|s| s.contains("input_ids:/work/input_ids.bin")), "{argv:?}");
     let one = |latency: f64, duration: f64| openvino::Report {
         version: "2026.5.0".into(),

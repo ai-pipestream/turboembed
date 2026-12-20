@@ -200,12 +200,28 @@ const TRTEXEC_FAILED: &str = "\
 &&&& FAILED TensorRT.trtexec [TensorRT v110201] [b3] # trtexec --onnx=/bundle/onnx/model-f16.onnx --stronglyTyped
 ";
 
+/// A real process that writes `out` to its standard output and `err` to
+/// its standard error, byte for byte from files in `dir`, and exits
+/// `code`: through sh, or cmd on Windows, which has no sh.
+fn program(dir: &Path, name: &str, out: &str, err: &str, code: i32) -> Vec<String> {
+    let (o, e) = (dir.join(format!("{name}.out")), dir.join(format!("{name}.err")));
+    std::fs::write(&o, out).unwrap();
+    std::fs::write(&e, err).unwrap();
+    let (o, e, code) = (o.display().to_string(), e.display().to_string(), code.to_string());
+    if cfg!(windows) {
+        strings(&["cmd", "/D", "/C", "type", &o, "&", "type", &e, "1>&2", "&", "exit", "/b", &code])
+    } else {
+        strings(&["sh", "-c", "cat \"$1\"; cat \"$2\" >&2; exit \"$3\"", "sh", &o, &e, &code])
+    }
+}
+
 #[test]
 fn a_program_that_fails_is_a_reason_and_docker_failing_is_an_error() {
+    let dir = scratch("trt-program");
     // A real process that prints trtexec's failure and exits 1, as trtexec
     // does in its container; docker passes the code on.
     let mut log = docker::Log::default();
-    let argv = strings(&["sh", "-c", "printf '%s' \"$0\"; exit 1", TRTEXEC_FAILED]);
+    let argv = program(&dir, "trtexec", TRTEXEC_FAILED, "", 1);
     let ran = log.run_program(&argv, strings(&["trtexec"]), &tensorrt::ERROR_TAGS).unwrap();
     let why = "exited with code 1: [TRT] ITensor::getDimensions: Error Code 4: API Usage Error (/Sub: \
                ElementWiseOperation SUB must have same input types. But they are of types Half and Float.)";
@@ -213,15 +229,18 @@ fn a_program_that_fails_is_a_reason_and_docker_failing_is_an_error() {
     assert_eq!(log.commands, [strings(&["trtexec"])], "the command is recorded");
 
     // Success gives the output; docker's own codes and no error line.
-    let ok = log.run_program(&strings(&["sh", "-c", "echo fine"]), vec![], &tensorrt::ERROR_TAGS).unwrap();
+    let ok = log.run_program(&program(&dir, "fine", "fine\n", "", 0), vec![], &tensorrt::ERROR_TAGS).unwrap();
     assert_eq!(ok, docker::Ran::Done("fine\n".into()));
+    // How the standard library shows an exit code: "exit status" on Unix,
+    // "exit code" on Windows.
+    let shown = if cfg!(windows) { "exit code" } else { "exit status" };
     for code in [125, 126, 127] {
-        let e = log.run_program(&strings(&["sh", "-c", &format!("exit {code}")]), vec![], &[]).unwrap_err();
-        assert!(e.contains(&format!("exit status: {code}")), "{e}");
+        let e = log.run_program(&program(&dir, "docker", "", "", code), vec![], &[]).unwrap_err();
+        assert!(e.contains(&format!("{shown}: {code}")), "{e}");
     }
-    let bare = log.run_program(&strings(&["sh", "-c", "echo; echo last words >&2; exit 3"]), vec![], &[]).unwrap();
+    let bare = log.run_program(&program(&dir, "bare", "\n", "last words\n", 3), vec![], &[]).unwrap();
     assert_eq!(bare, docker::Ran::Failed("exited with code 3: last words".into()));
-    let silent = log.run_program(&strings(&["sh", "-c", "exit 2"]), vec![], &[]).unwrap();
+    let silent = log.run_program(&program(&dir, "silent", "", "", 2), vec![], &[]).unwrap();
     assert_eq!(silent, docker::Ran::Failed("exited with code 2: no output".into()));
     assert_eq!(
         docker::failure(
