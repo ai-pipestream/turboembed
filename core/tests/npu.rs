@@ -277,29 +277,35 @@ impl Drop for Ctx {
     }
 }
 
-/// A buffer is driver-allocated host memory and exports as its host
-/// address; any other placement is refused.
-/// An extractive QA bundle is one FORMAT_SAFETENSORS artifact (manifest
-/// rule), which the npu backend does not load, so the task is refused
-/// with that reason rather than offered and then failing at model_load.
-/// Rerank is refused too, with its own reason.
+/// The NPU runs the encoder, with the QA span head on the host.
+/// No QA benchmark backs a SUPPORTED cell. Reranking remains unavailable.
 #[test]
-fn extractive_qa_and_rerank_are_refused_with_the_reason() {
+fn extractive_qa_is_experimental_and_rerank_is_refused() {
     let rt = Rt::new();
-    let Some(d) = npu_device(&rt, "extractive_qa_and_rerank_are_refused_with_the_reason") else { return };
-    for (task, says) in [(TURBO_TASK_EXTRACTIVE_QA, "raw safetensors"), (TURBO_TASK_RERANK, "rerank has run on")] {
-        for (p, label) in PRECISIONS {
-            let mut c: turbo_capability = unsafe { std::mem::zeroed() };
-            c.struct_size = size_of::<turbo_capability>() as u32;
-            assert_eq!(unsafe { turbo_runtime_capability(rt.0, d, task, p, &mut c, ptr::null_mut()) }, 0);
-            let why = field(&c.reason);
-            assert_eq!(c.status, backend::TURBO_CAP_UNSUPPORTED, "task {task}, {label}: {why}");
-            assert_eq!((c.dtype, c.options_honored), (0, 0), "task {task}, {label}");
-            assert!(why.contains(says), "task {task}, {label}: {why}");
-        }
+    let Some(d) = npu_device(&rt, "extractive_qa_is_experimental_and_rerank_is_refused") else { return };
+    let cap = |task, p| {
+        let mut c: turbo_capability = unsafe { std::mem::zeroed() };
+        c.struct_size = size_of::<turbo_capability>() as u32;
+        assert_eq!(unsafe { turbo_runtime_capability(rt.0, d, task, p, &mut c, ptr::null_mut()) }, 0);
+        c
+    };
+    for (p, label) in PRECISIONS {
+        let qa = cap(TURBO_TASK_EXTRACTIVE_QA, p);
+        assert_eq!(qa.status, backend::TURBO_CAP_EXPERIMENTAL, "{label}: {}", field(&qa.reason));
+        assert_eq!(qa.dtype, TURBO_DTYPE_F16);
+        assert!(field(&qa.benchmark).is_empty());
+        let rerank = cap(TURBO_TASK_RERANK, p);
+        assert_eq!(rerank.status, backend::TURBO_CAP_UNSUPPORTED, "{label}: {}", field(&rerank.reason));
+        assert_eq!((rerank.dtype, rerank.options_honored), (0, 0));
+        assert!(field(&rerank.reason).contains("rerank has run on"));
     }
+    let exact = cap(TURBO_TASK_EXTRACTIVE_QA, TURBO_PRECISION_EXACT);
+    assert_eq!((exact.status, exact.dtype, exact.options_honored), (backend::TURBO_CAP_UNSUPPORTED, 0, 0));
+    assert!(field(&exact.reason).contains("EXACT"));
 }
 
+/// A buffer is driver-allocated host memory and exports as its host
+/// address; any other placement is refused.
 #[test]
 fn buffers_are_host_memory_the_device_reads() {
     let rt = Rt::new();

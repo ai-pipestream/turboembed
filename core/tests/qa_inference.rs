@@ -132,3 +132,69 @@ fn long_window_length_cannot_override_interior_context() {
     };
     assert_eq!(answers[0].bytes, answer_start..text.len());
 }
+
+/// The files here exercise manifest validation and artifact selection only.
+/// Device conformance runs the sealed IR with the same host head path.
+fn with_ir() -> common::Fixture {
+    use serde_json::json;
+    let mut f = fixture();
+    for path in ["encoder.xml", "encoder.bin"] {
+        let bytes = b"fixture";
+        std::fs::write(f.dir.join(path), bytes).unwrap();
+        f.manifest["files"].as_array_mut().unwrap().push(json!({
+            "path": path, "size": bytes.len(), "sha256": turbo::bundle::sha256_hex(bytes)
+        }));
+    }
+    f.manifest["artifacts"].as_array_mut().unwrap().insert(
+        0,
+        json!({
+            "name": "encoder", "format": "FORMAT_OPENVINO_IR", "files": ["encoder.xml", "encoder.bin"],
+            "backends": ["npu"], "compute_dtype": "DTYPE_F16", "fixed_batch": 1, "fixed_seq": 128,
+            "graph_input": "INPUT_TOKEN_IDS", "graph_output": "OUTPUT_HIDDEN_STATES"
+        }),
+    );
+    f.save();
+    f
+}
+
+#[test]
+fn qa_ir_uses_the_raw_span_head_and_does_not_replace_cpu_weights() {
+    use turbo::backend::{TURBO_FORMAT_OPENVINO_IR, TURBO_FORMAT_SAFETENSORS, format_bit};
+    let mut f = with_ir();
+    let bundle = Bundle::open(&f.dir).unwrap();
+    let choose = |b: &Bundle, backend, format| turbo::model::choose(&b.manifest, backend, format_bit(format), "");
+    assert_eq!(choose(&bundle, "npu", TURBO_FORMAT_OPENVINO_IR).unwrap(), 0);
+    assert_eq!(choose(&bundle, "cpu", TURBO_FORMAT_SAFETENSORS).unwrap(), 1);
+    let mut qa = ExtractiveQa::open(&f.dir, 1).unwrap();
+    assert!(!qa.logits("Where?", "A café in Montréal.").unwrap().is_empty());
+    f.manifest["artifacts"].as_array_mut().unwrap().remove(0);
+    f.save();
+    let raw = Bundle::open(&f.dir).unwrap();
+    assert_eq!(choose(&raw, "npu", TURBO_FORMAT_OPENVINO_IR).unwrap_err().code, turbo::status::BUNDLE_NO_ARTIFACT);
+}
+
+#[test]
+fn qa_ir_needs_token_states_room_for_the_window_and_one_raw_head() {
+    use serde_json::json;
+    let mut f = with_ir();
+    let valid = f.manifest.clone();
+    for (field, value) in [
+        ("fixed_seq", json!(23)),
+        ("graph_input", json!("INPUT_EMBEDDINGS")),
+        ("graph_output", json!("OUTPUT_EMBEDDINGS")),
+        ("backends", json!(["hailo"])),
+        ("format", json!("FORMAT_ONNX")),
+    ] {
+        f.manifest = valid.clone();
+        f.manifest["artifacts"][0][field] = value;
+        f.save();
+        assert!(Bundle::open(&f.dir).is_err(), "{field}");
+    }
+    let mut other = valid["artifacts"][1].clone();
+    other["name"] = json!("another-head");
+    for artifacts in [json!([valid["artifacts"][0]]), json!([valid["artifacts"][0], valid["artifacts"][1], other])] {
+        f.manifest["artifacts"] = artifacts;
+        f.save();
+        assert!(Bundle::open(&f.dir).is_err());
+    }
+}

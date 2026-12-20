@@ -2,12 +2,11 @@
 
 `TASK_EXTRACTIVE_QA` runs a two-output token head over joint question/context
 inputs. `turbo::qa::ExtractiveQa` loads the bundle, produces window logits, and
-returns either calibrated abstention or ranked byte spans. It runs on any
-backend that offers range writes (`embed_write_ranges`) and loads
-`FORMAT_SAFETENSORS`: the CPU and CUDA are measured below. The capability cell
-reports EXPERIMENTAL on devices that run QA. A QA bundle is one raw safetensors
-artifact, so a backend that loads only compiled artifacts (the NPU's OpenVINO
-IR, Hailo's HEF) reports UNSUPPORTED with that reason.
+returns either calibrated abstention or ranked byte spans. It uses range
+writes (`embed_write_ranges`) to read logits or token states. The CPU and CUDA
+are measured below. The NPU accepts a token-ID OpenVINO IR encoder at MODEL
+and FASTEST, with the span head on the host. Its QA cell is EXPERIMENTAL.
+EXACT and Hailo QA remain UNSUPPORTED.
 The committed records time the library and omit a reference program's p50,
 so the cell reports a zero speed ratio.
 
@@ -33,6 +32,42 @@ IDs, padding, dimensions, and finite logits. Bundle verification also executes
 the CPU model and compares every logit with absolute tolerance `1e-4`.
 `bundle/reference/qa_reference.py` generates these tensors from Hugging Face
 `AutoModelForQuestionAnswering` in the pinned reference container.
+
+### NPU encoder and host span head
+
+A QA bundle can add a `FORMAT_OPENVINO_IR` artifact for `["npu"]` and the
+`FORMAT_ONNX` source named by its `produced_by.from`. Keep the ONNX source's
+`backends` empty. The IR takes `INPUT_TOKEN_IDS` and returns
+`OUTPUT_HIDDEN_STATES`. For BERT the graph needs `token_type_ids` so the
+context can use segment 1. An embeddings-input graph cannot represent
+these segments. Set `qa.max_seq` at or below `fixed_seq`. The NPU runs as
+many fixed-size frames as the window batch needs.
+
+The NPU path reads one unnormalized hidden state per live token and applies
+the span head from the sole raw artifact on the host. The runtime reports
+capability per device. An explicit NPU request on a raw-only QA bundle
+fails with `TURBO_E_BUNDLE_NO_ARTIFACT`. The CPU continues to load the raw
+encoder and head even if the IR comes first.
+
+To check this path on Windows, set `TURBO_TEST_BUNDLE` to the absolute
+directory of the pinned MiniLM token-ID NPU bundle from [npu.md](npu.md).
+Run in PowerShell from the source root.
+
+```powershell
+$env:TURBO_TEST_DEVICE = 'npu'
+$env:TURBO_TEST_REQUIRE_NPU = '1'
+$env:TURBO_TEST_PRECISION = 'model'
+cargo test --locked --release -p turbo --features npu --test conformance extractive_qa_logits_match_upstream -- --nocapture
+```
+
+The fixture recipe in `core/tests/conformance/bundles.rs` copies the
+tokenizer, weights, token-ID IR and its source export from the sealed
+bundle. It adds a deterministic two-output head and uses the cases and
+24-token windows of `testdata/tiny-qa-reference`. Its reference logits
+come from the same head over the f64 BERT encoder with both segment IDs.
+The check prints the selected IR hash and compares every logit with one
+window per run and with the model's batch limit. This untrained head
+checks inference arithmetic only.
 
 ## Windows and answer decoding
 
