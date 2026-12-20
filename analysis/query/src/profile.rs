@@ -507,10 +507,17 @@ impl QueryAnalysisProfile {
 
     /// Analyzes `query` and returns both the layered [`Document`] and the extracted [`QueryAnalysis`].
     pub fn analyze_document(&self, query: &str) -> Result<(Document, QueryAnalysis), Error> {
-        let mut doc = Document::new(query);
-        self.query_analyzer.run(std::slice::from_mut(&mut doc)).into_iter().next().expect("single document result")?;
+        let doc = self.annotate_query(query)?;
         let analysis = extract_query_analysis(&doc)?;
         Ok((doc, analysis))
+    }
+
+    /// Run the shared pipeline without materializing a second set of lexical
+    /// results when the one-pass planner builds its own per-field terms.
+    pub(crate) fn annotate_query(&self, query: &str) -> Result<Document, Error> {
+        let mut doc = Document::new(query);
+        self.query_analyzer.run(std::slice::from_mut(&mut doc)).into_iter().next().expect("single document result")?;
+        Ok(doc)
     }
 
     /// Runs the paired document-side lexical pipeline on `text` and returns

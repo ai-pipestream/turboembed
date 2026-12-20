@@ -45,8 +45,8 @@ fn source_span_and_surface(doc: &Document, view: ViewId, span: Span) -> (Span, S
     (src_span, surface)
 }
 
-pub(crate) fn extract_query_analysis(doc: &Document) -> Result<QueryAnalysis, Error> {
-    let language = extract_language(doc);
+/// Return the accepted filters in source order for both query planners.
+pub(crate) fn extract_filters(doc: &Document) -> Vec<QueryFilter> {
     let mut filters = Vec::new();
     let pairs = day_pairs::from_document(doc);
     let mut temporal_filters = temporals::extract_temporals(doc, &pairs);
@@ -74,6 +74,12 @@ pub(crate) fn extract_query_analysis(doc: &Document) -> Result<QueryAnalysis, Er
     crate::refused_comparison::drop_refused_moves(doc, &mut filters);
 
     filters.sort_by_key(|f| (f.span.start, f.span.end));
+    filters
+}
+
+pub(crate) fn extract_query_analysis(doc: &Document) -> Result<QueryAnalysis, Error> {
+    let language = extract_language(doc);
+    let filters = extract_filters(doc);
 
     let tokens = doc.get::<Tokens>();
     let ling_terms = doc.get::<LinguisticTerms>();
@@ -141,7 +147,7 @@ pub(crate) fn extract_query_analysis(doc: &Document) -> Result<QueryAnalysis, Er
     })
 }
 
-fn extract_language(doc: &Document) -> Option<LanguageEvidence> {
+pub(crate) fn extract_language(doc: &Document) -> Option<LanguageEvidence> {
     let lang_key = Key::<Language>::DEFAULT;
     let lang = doc.get_key(&lang_key)?;
     let (best_code, best_score) = lang.best()?;
