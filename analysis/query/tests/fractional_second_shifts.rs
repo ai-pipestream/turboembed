@@ -125,6 +125,31 @@ fn a_multi_day_length_from_an_undated_clock_uses_the_reference_day() {
 }
 
 #[test]
+fn fractional_weeks_from_a_clock_keep_their_full_length_in_either_order() {
+    for language in ["en", "es", "nl"] {
+        let analyzer = analyzer(language);
+        for (weeks, days, end) in [
+            ("0.5 weeks", "3.5 days", "2026-07-18T05:00"),
+            ("1.5 weeks", "10.5 days", "2026-07-25T05:00"),
+            ("1.25 weeks", "8.75 days", "2026-07-23T11:00"),
+            ("0.5 weeks and 1 day", "4.5 days", "2026-07-19T05:00"),
+        ] {
+            for length in [weeks, days] {
+                for query in [format!("for {length} from 5pm"), format!("from 5pm for {length}")] {
+                    let expected =
+                        (query.clone(), QueryComparisonOp::Range, Some(local("2026-07-14T17:00")), Some(local(end)));
+                    assert_eq!(rows(&analyzer, &query), (vec![expected], String::new()), "{language} {query}");
+                }
+            }
+        }
+    }
+    check_refused(
+        &["en", "es", "nl"],
+        &[("for 1.001 weeks from 5pm", "1.001 weeks"), ("from 5pm for 1.001 weeks", "1.001 weeks")],
+    );
+}
+
+#[test]
 fn an_implicit_start_day_uses_the_same_calendar_as_today() {
     for language in ["en", "es", "nl"] {
         for (year, month, day, length, end) in [

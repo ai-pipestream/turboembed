@@ -19,6 +19,12 @@ pub(super) fn for_length(
         // "today". Months and years have no fixed length in seconds.
         let date = DateSpec::Rel { grain: TimeGrain::Day, n: 0 };
         let start = Point { date, ..Point::time(TimeOfDay::Clock(*c)) };
+        // A calendar shift accepts only whole weeks. Convert a week
+        // fraction and any accompanying fixed units to an exact clock
+        // length before applying the shift.
+        if length.parts().iter().any(|&(unit, n)| unit == Unit::Week && n % MILLI != 0) {
+            return super::for_length(&start, &length.exact_move()?, now);
+        }
         return super::for_length(&start, length, now);
     }
     let (hours, n) = c.hours();
