@@ -372,6 +372,8 @@ jobs:
     defaults:
       run:
         shell: bash
+    outputs:
+      archive: ${{ steps.package.outputs.name }}
     steps:
       # The records core/build.rs embeds are read byte for byte; a checkout
       # with core.autocrlf would rewrite their line endings.
@@ -419,10 +421,56 @@ jobs:
           sha256sum "$name.zip" > "$name.zip.sha256"
           cp "$name/BUILD" "$name.BUILD"
           echo "name=$name" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: |
+            ${{ steps.package.outputs.name }}.zip
+            ${{ steps.package.outputs.name }}.zip.sha256
+            ${{ steps.package.outputs.name }}.BUILD
+          if-no-files-found: error
+      - name: prepare the quick start model for the clean runner
+        shell: pwsh
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP "potion-smoke"
+          cargo run --locked --release -p turbo-bundle -- make minishlab/potion-base-8M "$work/upstream" "$work/potion-base-8M"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-potion-fixture
+          path: ${{ runner.temp }}/potion-smoke/potion-base-8M/
+          retention-days: 1
+          if-no-files-found: error
+
+  # Use a fresh machine with no target directory, build products or
+  # compiler environment carried over from the packaging job.
+  windows-x86_64-check:
+    needs: windows-x86_64
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - name: keep line endings as committed
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            clients/python
+            docs/setup
+            scripts
+            server/proto
+            testdata/tiny-bert-bundle
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.windows-x86_64.outputs.archive }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-potion-fixture
+          path: ${{ runner.temp }}/potion-smoke/potion-base-8M
+      - uses: ilammy/msvc-dev-cmd@v1
       - name: enumerate devices and embed two texts from the archive on the driverless Windows runner
         shell: pwsh
         env:
-          ARCHIVE: ${{ steps.package.outputs.name }}
+          ARCHIVE: ${{ needs.windows-x86_64.outputs.archive }}
         run: |
           $ErrorActionPreference = 'Stop'
           $expected = (Get-Content -Raw "$env:ARCHIVE.zip.sha256").Split(' ')[0]
@@ -479,25 +527,16 @@ jobs:
         shell: pwsh
         timeout-minutes: 15
         env:
-          ARCHIVE: ${{ steps.package.outputs.name }}
+          ARCHIVE: ${{ needs.windows-x86_64.outputs.archive }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
           $work = Join-Path $env:RUNNER_TEMP "potion-smoke"
           $model = Join-Path $work "potion-base-8M"
-          cargo run --locked --release -p turbo-bundle -- make minishlab/potion-base-8M "$work/upstream" $model
           python -m pip install grpcio==1.85.0 grpcio-tools==1.85.0 protobuf==7.36.2
           $wheel = python clients/python/build_wheel.py --proto-dir server/proto --out-dir "$work/wheel"
           python -m pip install --no-deps $wheel
           python clients/python/archive_smoke.py "$env:RUNNER_TEMP/$env:ARCHIVE" $model
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ${{ steps.package.outputs.name }}
-          path: |
-            ${{ steps.package.outputs.name }}.zip
-            ${{ steps.package.outputs.name }}.zip.sha256
-            ${{ steps.package.outputs.name }}.BUILD
-          if-no-files-found: error
 
   # The cpu backend for Android, through the NDK the runner carries: the
   # JNI binding's libturbo.so for the arm64-v8a and x86_64 ABIs at API
@@ -754,11 +793,11 @@ jobs:
         needs.linux-x86_64.result == 'success' &&
         needs.macos-arm64-check.result == 'success' &&
         needs.linux-aarch64.result == 'success' &&
-        needs.windows-x86_64.result == 'success' &&
+        needs.windows-x86_64-check.result == 'success' &&
         needs.android.result == 'success' &&
         needs.proto-and-stubs.result == 'success' &&
         needs.image-manifest.result == 'success' }}
-    needs: [linux-x86_64, macos-arm64-check, linux-aarch64, windows-x86_64, android, proto-and-stubs, image-manifest]
+    needs: [linux-x86_64, macos-arm64-check, linux-aarch64, windows-x86_64-check, android, proto-and-stubs, image-manifest]
     runs-on: ubuntu-24.04
     steps:
       # The script that publishes.
@@ -768,6 +807,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: dist
+          pattern: '!windows-potion-fixture'
           merge-multiple: true
       # A tag with a pre-release suffix is published as a pre-release. A
       # full release is published without Latest, and Latest is then put
