@@ -212,7 +212,7 @@ longer concatenations of those texts for the 128-token encoder. Hailo-8L
 uses `all-minilm-l6-v2.calibration.jsonl`. Both MiniLM recipes use the
 218 texts in `bge-base-en-v1.5.hailo10h-calibration.jsonl` for Hailo-10H.
 They keep the S128 frame and use 16-bit residual adds and normalizations
-with the compiler's default optimization.
+with `compiler_optimization` set to `"max"`.
 
 The MiniLM recipes are `bundle/recipes/all-minilm-l6-v2.json` and
 `bundle/recipes/all-minilm-l6-v2-npu-s256.json`. The BGE recipes
@@ -304,7 +304,8 @@ ninth case exceeds 128 tokens and returned the expected capacity error.
 Both MiniLM recipes use `compiler_optimization` set to `"max"` for the
 218-text Hailo-10H conversion. The compiler spends more time placing
 the graph on the device. The resulting HEF `f2dcbcd5` returned the
-same FP32 output bytes as `ba9ace8e` for all eight S128 inputs.
+same FP32 output bytes as the default allocation (`ba9ace8e`) for all
+eight S128 inputs.
 
 On a Raspberry Pi 5 with HailoRT and firmware 5.1.1, each pass warmed
 up with 8 frames and timed 240 synchronous InferModel calls. The second
