@@ -12,6 +12,7 @@ fn a_sealed_bundle_loads_through_the_core() {
     assert_eq!(
         paths,
         [
+            "calibration/hailo10h-texts.jsonl",
             "calibration/hailo8-texts.jsonl",
             "calibration/texts.jsonl",
             "hailo/model-hailo10h-s128.hef",
@@ -64,7 +65,7 @@ fn a_sealed_bundle_loads_through_the_core() {
     let pb = &hef["produced_by"];
     assert_eq!(pb["tool"], "hailo-dataflow-compiler");
     assert!(pb["container"].as_str().unwrap().starts_with("turbo-hailo-dfc@sha256:"));
-    assert_eq!(pb["inputs"], json!(["calibration/texts.jsonl"]));
+    assert_eq!(pb["inputs"], json!(["calibration/hailo10h-texts.jsonl"]));
     assert_eq!(pb["args"], json!(["onnx/model.onnx", "hailo/model-hailo10h-s128.hef", "hw_arch=hailo10h", "seq=128"]));
     // The loader opens it as a machine would.
     seal::verify(&bundle).unwrap();

@@ -58,7 +58,7 @@ fn a_staged_ir_seals_from_the_image_the_report_names() {
         ])
     );
     let paths: Vec<&str> = m["files"].as_array().unwrap().iter().map(|f| f["path"].as_str().unwrap()).collect();
-    assert!(!paths.contains(&"calibration/texts.jsonl"), "the HEF's texts are not carried when the HEF is omitted");
+    assert!(!paths.iter().any(|p| p.starts_with("calibration/")), "no staged HEF needs calibration texts");
     assert!(!bundle.join("openvino/report.json").exists(), "the report is not a bundle file");
     assert!(!bundle.join("reference/report.json").exists());
     fs::remove_dir_all(d).unwrap();
@@ -306,6 +306,14 @@ fn staged_hefs_require_the_recipe_calibration_digest_for_every_target() {
         assert!(e.contains("calibration_sha256"), "{e}");
         *report["settings"].as_array_mut().unwrap().last_mut().unwrap() = json!(format!("calibration_sha256={digest}"));
 
+        if artifact["produced_by"]["a16"].is_array() {
+            let mut missing = report.clone();
+            missing["settings"].as_array_mut().unwrap().retain(|v| !v.as_str().unwrap().starts_with("a16="));
+            write(&missing);
+            let e = seal::seal_staged(&mut r, &upstream, &bundle).unwrap_err();
+            assert!(e.contains("a16"), "{recipe_name}/{target}: {e}");
+            assert!(path.is_file());
+        }
         write(&report);
         seal::seal_staged(&mut r, &upstream, &bundle).unwrap_or_else(|e| panic!("{recipe_name}/{target}: {e}"));
         seal::verify(&bundle).unwrap();
