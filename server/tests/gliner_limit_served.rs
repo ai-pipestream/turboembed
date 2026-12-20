@@ -64,14 +64,7 @@ async fn refused(
             "turbo:subwords".into(),
             "turbo:gliner".into(),
         ],
-        open_span: Some(OpenSpanSchema {
-            labels,
-            threshold: Some(0.0),
-            nested: false,
-            prompts: Vec::new(),
-            token_windows: false,
-            ensemble: None,
-        }),
+        open_span: Some(OpenSpanSchema { labels, threshold: Some(0.0), ..Default::default() }),
         ..Default::default()
     };
     let mut stream = client.analyze_document_progressive(request).await.unwrap().into_inner();

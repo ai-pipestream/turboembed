@@ -31,6 +31,16 @@ impl Relations {
         let r = i.get();
         (self.subject[r], self.object[r], self.kinds.label(self.kind[r]), self.score[r])
     }
+
+    /// Concept IRI carried by relation `i`'s label, when present.
+    pub fn iri(&self, i: Ix<Relations>) -> Option<&str> {
+        self.kinds.iri(self.kind[i.get()])
+    }
+
+    /// Concept-scheme identifier carried by relation `i`'s label, when present.
+    pub fn scheme(&self, i: Ix<Relations>) -> Option<&str> {
+        self.kinds.scheme(self.kind[i.get()])
+    }
 }
 
 impl Layer for Relations {
@@ -63,6 +73,7 @@ impl Layer for Relations {
         if self.kind.iter().any(|k| k.0 as usize >= self.kinds.len()) {
             return Err(format!("a kind outside {}", self.kinds.name));
         }
+        self.kinds.check_concepts()?;
         if let Some(i) = (0..n).find(|&i| self.subject[i] == self.object[i]) {
             return Err(format!("relation {i} has itself as subject and object"));
         }

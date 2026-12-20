@@ -311,3 +311,120 @@ fn open_span_ranks_by_raw_logit_and_agrees_with_core_under_saturated_scores_and_
     assert_eq!(kept_overlap.len(), 1);
     assert_eq!((kept_overlap[0].start, kept_overlap[0].end, kept_overlap[0].label), (1, 3, 1));
 }
+
+#[test]
+fn open_span_schema_validates_and_propagates_concept_iris_across_schemes() {
+    use turbo_analysis::export::{DocumentGraph, export, import};
+    use turbo_analysis::{Evidence, TagConcept, TagSet};
+    use turbo_gliner::{PrecisionCandidates, register_codecs};
+
+    // Invalid IRIs, invalid schemes, and exact (label, iri, scheme) duplicates are refused.
+    for bad_iri in ["", "/relative", "Pump", "http://exa mple.org/a", "https://example.org/%2G", "http:///x"] {
+        let err = ExtractionSchema::with_concepts(
+            vec!["Pump".into()],
+            vec!["Pump".into()],
+            vec![TagConcept::new(Some(bad_iri), Some("iso"))],
+            0.5,
+            Decode::Flat,
+        )
+        .unwrap_err();
+        assert!(err.contains("IRI") || err.contains("scheme") || err.contains("empty"), "{bad_iri}: {err}");
+    }
+    assert!(
+        ExtractionSchema::with_concepts(
+            vec!["Pump".into()],
+            vec!["Pump".into()],
+            vec![TagConcept::new(Some("https://example.org/Pump"), Some("bad\tscheme"))],
+            0.5,
+            Decode::Flat,
+        )
+        .is_err()
+    );
+    assert!(
+        ExtractionSchema::with_concepts(
+            vec!["Pump".into(), "Pump".into()],
+            vec!["centrifugal pump".into(), "hydraulic pump".into()],
+            vec![
+                TagConcept::new(Some("https://example.org/Pump"), Some("iso")),
+                TagConcept::new(Some("https://example.org/Pump"), Some("iso")),
+            ],
+            0.5,
+            Decode::Flat,
+        )
+        .is_err()
+    );
+
+    // Same surface label name ("Pump") from two distinct schemes is admitted and disambiguated.
+    let concepts = vec![
+        TagConcept::new(Some("https://data.15926.org/rdl/RDS416834"), Some("iso-15926")),
+        TagConcept::new(Some("http://www.w3.org/2004/02/skos/core#Concept"), Some("skos")),
+        TagConcept::new(Some("https://example.org/概念/場所"), None::<&str>),
+    ];
+    let schema = ExtractionSchema::with_concepts(
+        vec!["Pump".into(), "Pump".into(), "Place".into()],
+        vec!["person".into(), "human person".into(), "geographic location".into()],
+        concepts.clone(),
+        0.0,
+        Decode::Nested,
+    )
+    .unwrap();
+
+    let dir = open_span_bundle("concepts");
+    let annotator = GlinerAnnotator::open_bundle(&dir, Some("open_ner"), &EncoderOptions::default(), schema).unwrap();
+    let mut doc = Document::new(TEXT);
+    let (toks, sents) = tokens_and_sentences(TEXT);
+    doc.add(&Key::<Sentences>::DEFAULT, sents, Provenance::by("fixture:sentences")).unwrap();
+    doc.add(&Key::<Tokens>::DEFAULT, toks, Provenance::by("fixture:tokens")).unwrap();
+    let pipeline = Analyzer::builder()
+        .given(Key::<Tokens>::DEFAULT)
+        .given(Key::<Sentences>::DEFAULT)
+        .step(Bound::new(annotator))
+        .build()
+        .unwrap();
+    let mut docs = vec![doc];
+    for r in pipeline.run(&mut docs) {
+        r.unwrap();
+    }
+    let mut doc = docs.pop().unwrap();
+    let ev = GlinerAnnotator::evidence(&doc, Key::<Entities>::DEFAULT, Key::<Decisions>::DEFAULT).unwrap();
+    ev.verify(&doc).unwrap();
+    let entities = doc.require(&Key::<Entities>::DEFAULT).unwrap();
+    assert!(!entities.is_empty());
+    assert_eq!(entities.kinds.concepts(), concepts.as_slice());
+    for i in 0..entities.len() {
+        let ix = Ix::new(i as u32);
+        let want = &concepts[entities.kind[i].0 as usize];
+        assert_eq!(entities.iri(ix), want.iri.as_deref());
+        assert_eq!(entities.scheme(ix), want.scheme.as_deref());
+        assert_eq!(ev.iri_of(i), want.iri.as_deref());
+        assert_eq!(ev.scheme_of(i), want.scheme.as_deref());
+    }
+    let mut ev_p = Provenance::by("turbo:gliner");
+    ev_p.reads.push(Key::<Entities>::DEFAULT.id());
+    ev_p.reads.push(Key::<Decisions>::DEFAULT.id());
+    doc.add(&Key::<Evidence<Entities>>::DEFAULT, ev, ev_p).unwrap();
+
+    // PrecisionCandidates layer also preserves TagSet concepts across DocumentGraph export/import.
+    let mut cands = PrecisionCandidates::new(
+        ViewId::SOURCE,
+        TagSet::try_with_concepts("cands", &["Pump", "Pump", "Place"], concepts.clone()).unwrap(),
+    );
+    cands.spans.push(Span::new(0, 3));
+    cands.original_spans.push(Span::new(0, 3));
+    cands.tokens.push(turbo_analysis::IxRange::new(0, 1));
+    cands.original_tokens.push(turbo_analysis::IxRange::new(0, 1));
+    cands.kind.push(turbo_analysis::Tag(0));
+    cands.logits.push(1.25);
+    cands.score.push(0.77);
+    cands.decision.push(turbo_gliner::PrecisionDecision::Accepted);
+    let mut cand_p = Provenance::by("test:cands");
+    cand_p.reads.push(Key::<Tokens>::DEFAULT.id());
+    doc.add(&Key::<PrecisionCandidates>::DEFAULT, cands, cand_p).unwrap();
+
+    let mut reg = turbo_analysis_layers::export::codecs();
+    register_codecs(&mut reg);
+    let bytes = export(&doc, &reg).unwrap().to_bytes().unwrap();
+    let restored = import(&DocumentGraph::from_bytes(&bytes).unwrap(), &reg).unwrap();
+    let got_cands = restored.require(&Key::<PrecisionCandidates>::DEFAULT).unwrap();
+    assert_eq!(got_cands.kinds.concepts(), concepts.as_slice());
+}

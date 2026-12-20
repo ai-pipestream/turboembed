@@ -1540,19 +1540,41 @@ message TypedResultOptions
 // Open-label entity extraction over a converted GLiNER package.
 message OpenSpanSchema
 {
-  // One to 32 distinct, non-empty labels, each at most 128 UTF-8 bytes.
+  // One to 32 non-empty labels, each at most 128 UTF-8 bytes. Exclusive with
+  // `label_specs`.
   repeated string labels = 1;
   // Score threshold in [0, 1]. Unset uses 0.5.
   optional float threshold = 2;
   // False selects flat decoding; true permits non-crossing nested spans.
   bool nested = 3;
   // Optional parallel aliases, descriptions, or annotation guidelines for
-  // the model prompt. Empty uses labels; otherwise one prompt per label.
+  // the model prompt when `labels` is used. Empty uses labels; otherwise one
+  // prompt per label. Exclusive with `label_specs`.
   repeated string prompts = 4;
   // The selected model casts the first vote. The default entity layer holds consensus.
   EntityEnsemble ensemble = 5;
   // Allow a long sentence to span encoder windows. All document token offsets are preserved.
   bool token_windows = 6;
+  // Structured entity labels carrying optional prompt text, concept IRI, and
+  // scheme identifier. Exclusive with `labels` and `prompts`.
+  repeated OpenSpanLabel label_specs = 7;
+}
+
+// One entity label for OpenSpanSchema, with optional prompt text and ontology
+// concept identity.
+message OpenSpanLabel
+{
+  // Non-empty entity label, at most 128 UTF-8 bytes.
+  string name = 1;
+  // Optional alias, description, or annotation guideline for the model prompt;
+  // unset uses `name`.
+  optional string prompt = 2;
+  // Optional absolute concept IRI (RFC 3987) copied onto every entity and
+  // evidence row this label produces.
+  optional string iri = 3;
+  // Optional concept scheme identifier copied onto every entity and evidence
+  // row this label produces.
+  optional string scheme = 4;
 }
 
 message EntityEnsemble
@@ -1579,10 +1601,16 @@ message OpenRelationLabel
   optional float threshold = 2;
   // Score both directions and emit one relation.
   bool symmetric = 3;
-  // Allowed subject entity kinds; empty permits any.
+  // Allowed subject entity kinds or concept IRIs; empty permits any.
   repeated string domain = 4;
-  // Allowed object entity kinds; empty permits any.
+  // Allowed object entity kinds or concept IRIs; empty permits any.
   repeated string range = 5;
+  // Optional absolute concept IRI (RFC 3987) copied onto every relation and
+  // evidence row this label produces.
+  optional string iri = 6;
+  // Optional concept scheme identifier copied onto every relation and evidence
+  // row this label produces.
+  optional string scheme = 7;
 }
 
 // The kind of one structure block, the `turbo:structure` block kinds.

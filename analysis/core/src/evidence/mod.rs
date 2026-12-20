@@ -82,6 +82,10 @@ pub struct Evidence<L> {
     pub calibrated: Vec<(u32, f64)>,
     /// Why a component declined to commit to a result.
     pub abstention: Vec<(u32, String)>,
+    /// Optional absolute concept IRIs (RFC 3987), sparse `(record, iri)`.
+    pub iri: Vec<(u32, String)>,
+    /// Optional concept-scheme identifiers, sparse `(record, scheme)`.
+    pub scheme: Vec<(u32, String)>,
     /// The layer instances support ranges point into, shared as the
     /// producers are.
     pub layers: Arc<Vec<LayerRef>>,
@@ -105,6 +109,8 @@ impl<L> Clone for Evidence<L> {
             raw: self.raw.clone(),
             calibrated: self.calibrated.clone(),
             abstention: self.abstention.clone(),
+            iri: self.iri.clone(),
+            scheme: self.scheme.clone(),
             layers: self.layers.clone(),
             support_row: self.support_row.clone(),
             support: self.support.clone(),
@@ -124,6 +130,8 @@ impl<L> Default for Evidence<L> {
             raw: Vec::new(),
             calibrated: Vec::new(),
             abstention: Vec::new(),
+            iri: Vec::new(),
+            scheme: Vec::new(),
             layers: Arc::default(),
             support_row: vec![0],
             support: Vec::new(),
@@ -181,6 +189,16 @@ impl<L> Evidence<L> {
         sparse(&self.abstention, i).map(String::as_str)
     }
 
+    /// Record i's concept IRI, if its label carried one.
+    pub fn iri_of(&self, i: usize) -> Option<&str> {
+        sparse(&self.iri, i).map(String::as_str)
+    }
+
+    /// Record i's concept-scheme identifier, if its label carried one.
+    pub fn scheme_of(&self, i: usize) -> Option<&str> {
+        sparse(&self.scheme, i).map(String::as_str)
+    }
+
     /// The columns hold together: one row start per record and one past
     /// the last span and support, rows in order, every producer and
     /// support layer inside its table, support ranges forward, the sparse
@@ -229,11 +247,19 @@ impl<L> Evidence<L> {
         sparse_rows(self.raw.iter().map(|e| e.0), n, "raw score")?;
         sparse_rows(self.calibrated.iter().map(|e| e.0), n, "calibrated score")?;
         sparse_rows(self.abstention.iter().map(|e| e.0), n, "abstention")?;
+        sparse_rows(self.iri.iter().map(|e| e.0), n, "concept IRI")?;
+        sparse_rows(self.scheme.iter().map(|e| e.0), n, "concept scheme")?;
         if let Some(r) = self.raw.iter().find(|r| !r.1.is_finite()) {
             return Err(format!("a raw score that is not finite: {}", r.1));
         }
         if let Some(c) = self.calibrated.iter().find(|c| !(0.0..=1.0).contains(&c.1)) {
             return Err(format!("a calibrated score outside [0, 1]: {}", c.1));
+        }
+        for (_, iri) in &self.iri {
+            crate::iri::check_absolute_iri(iri)?;
+        }
+        for (_, scheme) in &self.scheme {
+            crate::iri::check_scheme_id(scheme)?;
         }
         Ok(())
     }
@@ -425,6 +451,16 @@ impl<L: Layer> Layer for Evidence<L> {
         h.usize(self.support.len());
         for s in &self.support {
             h.u32(s.layer).u32(s.start).u32(s.end);
+        }
+        if !self.iri.is_empty() || !self.scheme.is_empty() {
+            h.usize(self.iri.len());
+            for (r, s) in &self.iri {
+                h.u32(*r).str(s);
+            }
+            h.usize(self.scheme.len());
+            for (r, s) in &self.scheme {
+                h.u32(*r).str(s);
+            }
         }
         Some(h.finish())
     }

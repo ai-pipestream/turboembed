@@ -295,7 +295,7 @@ impl OpenSpanModel {
 
     /// Scores `words` against `schema` and returns decoded [`Candidate`] spans.
     pub fn predict(&self, words: &[&str], schema: &ExtractionSchema) -> Result<Vec<Candidate>, String> {
-        let label_states = self.embed_labels(schema.labels())?;
+        let label_states = self.embed_labels(schema.prompts())?;
         let candidates = self.score_words(words, &label_states)?;
         Ok(decode(candidates, schema))
     }

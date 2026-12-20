@@ -30,7 +30,8 @@ use std::sync::Arc;
 use turbo_analysis::annotate::{AnchorUse, Step};
 use turbo_analysis::export::LayerRef;
 use turbo_analysis::{
-    Document, Error, Evidence, FilterRule, Ix, Key, KeyId, Layer, Producer, Provenance, Span, Spans, Support,
+    Document, Error, Evidence, Evidenced as _, FilterRule, Ix, Key, KeyId, Layer, Producer, Provenance, Span, Spans,
+    Support,
 };
 use turbo_analysis_layers::{Entities, Tokens};
 
@@ -96,6 +97,8 @@ struct Candidate<'a> {
     span: Span,
     discontinuous: bool,
     label: &'a str,
+    iri: Option<&'a str>,
+    scheme: Option<&'a str>,
     score: f64,
 }
 
@@ -151,13 +154,16 @@ pub fn consensus(layers: &[&Entities], policy: EntityMergePolicy) -> Result<Cons
         for e in 0..layer.spans.len() {
             let ix = Ix::new(e as u32);
             let r = layer.tokens[e];
+            let t = layer.kind[e];
             candidates.push(Candidate {
                 vote: Vote { input: l as u32, entity: e as u32 },
                 start: r.start.get(),
                 end: r.end.get(),
                 span: layer.spans.get(ix),
                 discontinuous: layer.spans.is_discontinuous(ix),
-                label: layer.kinds.label(layer.kind[e]),
+                label: layer.kinds.label(t),
+                iri: layer.kinds.iri(t),
+                scheme: layer.kinds.scheme(t),
                 score: layer.score[e],
             });
         }
@@ -172,32 +178,26 @@ pub fn consensus(layers: &[&Entities], policy: EntityMergePolicy) -> Result<Cons
         (if priority { c.vote.input } else { 0 }, std::cmp::Reverse(Score(c.score)), c.vote.input, c.vote.entity)
     });
     let mut kept = group(layers, &candidates, &order, matches!(policy, EntityMergePolicy::RawUnion), priority);
-    match policy {
-        EntityMergePolicy::RawUnion => {}
-        // Priority eligibility is checked before grouping so a rejected
-        // winner cannot consume candidates that are still usable.
-        EntityMergePolicy::PriorityFallback => {}
-        EntityMergePolicy::Consensus { min_votes, overlap_rule } => {
-            let voters = |g: &[usize]| {
-                let mut inputs: Vec<u32> = g.iter().map(|&c| candidates[c].vote.input).collect();
-                inputs.sort_unstable();
-                inputs.dedup();
-                inputs.len()
-            };
-            kept.retain(|(g, _)| voters(g) >= min_votes.get() as usize);
-            let mut spans: Spans<Entities> = Spans::with_capacity(view, kept.len());
-            for (_, w) in &kept {
-                let v = candidates[*w].vote;
-                spans.push(layers[v.input as usize].spans.get(Ix::new(v.entity)));
-            }
-            let scores: Vec<f64> = kept.iter().map(|(_, w)| candidates[*w].score).collect();
-            let mut keep = vec![false; kept.len()];
-            for ix in spans.filter(Some(&scores), overlap_rule) {
-                keep[ix.get()] = true;
-            }
-            let mut k = keep.iter();
-            kept.retain(|_| *k.next().expect("one flag per group"));
+    if let EntityMergePolicy::Consensus { min_votes, overlap_rule } = policy {
+        let voters = |g: &[usize]| {
+            let mut inputs: Vec<u32> = g.iter().map(|&c| candidates[c].vote.input).collect();
+            inputs.sort_unstable();
+            inputs.dedup();
+            inputs.len()
+        };
+        kept.retain(|(g, _)| voters(g) >= min_votes.get() as usize);
+        let mut spans: Spans<Entities> = Spans::with_capacity(view, kept.len());
+        for (_, w) in &kept {
+            let v = candidates[*w].vote;
+            spans.push(layers[v.input as usize].spans.get(Ix::new(v.entity)));
         }
+        let scores: Vec<f64> = kept.iter().map(|(_, w)| candidates[*w].score).collect();
+        let mut keep = vec![false; kept.len()];
+        for ix in spans.filter(Some(&scores), overlap_rule) {
+            keep[ix.get()] = true;
+        }
+        let mut k = keep.iter();
+        kept.retain(|_| *k.next().expect("one flag per group"));
     }
     kept.sort_by_key(|(_, w)| {
         let c = &candidates[*w];
@@ -227,7 +227,10 @@ pub fn consensus(layers: &[&Entities], policy: EntityMergePolicy) -> Result<Cons
             out.entities.spans.push(layer.spans.get(ix));
         }
         out.entities.tokens.push(layer.tokens[c.vote.entity as usize]);
-        out.entities.kind.push(kinds.tag(c.label).expect("every label is in the union"));
+        let (iri, scheme) = resolved_concept(&candidates, c, &g, priority);
+        out.entities
+            .kind
+            .push(kinds.tag_with_concept(c.label, iri, scheme).expect("every label concept is in the union"));
         out.entities.score.push(g.iter().map(|&i| candidates[i].score).fold(c.score, f64::max));
         let mut votes: Vec<Vote> = g.iter().map(|&i| candidates[i].vote).collect();
         votes.sort_by_key(|v| (v.input, v.entity));
@@ -285,6 +288,9 @@ fn group(
             if x.label != win.label || x.start > win.end {
                 break;
             }
+            if !concepts_compatible(win, x, priority) {
+                continue;
+            }
             let votes = if exact { (x.start, x.end) == (win.start, win.end) } else { overlaps(layers, x, win) };
             // Every candidate from the first recognizer must survive,
             // including its nested or overlapping entities.
@@ -300,6 +306,31 @@ fn group(
         groups.push((members, w));
     }
     groups
+}
+
+fn concepts_compatible(win: &Candidate<'_>, x: &Candidate<'_>, priority: bool) -> bool {
+    (x.iri, x.scheme) == (win.iri, win.scheme)
+        || (priority && ((win.iri.is_none() && win.scheme.is_none()) || (x.iri.is_none() && x.scheme.is_none())))
+}
+
+fn resolved_concept<'a>(
+    candidates: &[Candidate<'a>],
+    win: &Candidate<'a>,
+    group: &[usize],
+    priority: bool,
+) -> (Option<&'a str>, Option<&'a str>) {
+    if !priority || win.iri.is_some() || win.scheme.is_some() {
+        return (win.iri, win.scheme);
+    }
+    let mut agreed = None;
+    for m in group.iter().map(|&idx| &candidates[idx]).filter(|m| m.iri.is_some() || m.scheme.is_some()) {
+        match agreed {
+            None => agreed = Some((m.iri, m.scheme)),
+            Some(prev) if prev == (m.iri, m.scheme) => {}
+            Some(_) => return (None, None),
+        }
+    }
+    agreed.unwrap_or((None, None))
 }
 
 /// Writes the consensus of `inputs`, in priority order, to `output`, and
@@ -375,6 +406,7 @@ impl ConsensusEntityMerger {
             }
         }
         ev.support_row = merged.vote_row;
+        merged.entities.evidence_concepts(&mut ev.iri, &mut ev.scheme);
         Ok((merged.entities, ev))
     }
 

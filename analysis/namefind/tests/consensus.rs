@@ -350,3 +350,96 @@ fn priority_fallback_keeps_disjoint_sub_token_entities_on_straddling_token() {
     assert_eq!(c_single.entities.spans.get(turbo_analysis::Ix::new(0)), Span::new(0, 10));
     assert_eq!(c_single.entities.spans.get(turbo_analysis::Ix::new(1)), Span::new(11, 20));
 }
+
+#[test]
+fn consensus_propagates_concept_iris_and_separates_same_name_labels_across_schemes() {
+    use turbo_analysis::{Ix, TagConcept};
+
+    // Text: "Pump Alpha and Pump Beta" (5 tokens).
+    let text = "Pump Alpha and Pump Beta";
+    let tok_ranges = [(0, 4), (5, 10), (11, 14), (15, 19), (20, 24)];
+    let iso = TagConcept::new(Some("https://data.15926.org/rdl/RDS416834"), Some("iso-15926"));
+    let iec = TagConcept::new(Some("http://example.org/iec#Pump"), Some("iec-61987"));
+
+    let voter_layer = |second_concept: TagConcept, s0: f64, s1: f64| {
+        let kinds = TagSet::try_with_concepts("ner", &["Pump", "Pump"], vec![iso.clone(), second_concept]).unwrap();
+        let mut spans = Spans::new(ViewId::SOURCE);
+        spans.push(Span::new(0, 10));
+        spans.push(Span::new(15, 24));
+        Entities {
+            spans,
+            tokens: vec![IxRange::new(0, 2), IxRange::new(3, 5)],
+            kind: vec![Tag(0), Tag(1)],
+            kinds,
+            score: vec![s0, s1],
+        }
+    };
+
+    // Both voters agree on "Pump Alpha" as ISO Pump; on "Pump Beta", voter 1 emits ISO Pump
+    // while voter 2 emits IEC Pump (same surface label "Pump", different concept IRI/scheme).
+    let mut doc = Document::new(text);
+    let mut tok_spans = Spans::new(ViewId::SOURCE);
+    for (a, b) in tok_ranges {
+        tok_spans.push(Span::new(a, b));
+    }
+    doc.add(&Key::DEFAULT, Tokens { spans: tok_spans, sentence: None }, Provenance::by("test:tokens")).unwrap();
+    for (name, second, s0, s1) in [("v1", iso.clone(), 0.85, 0.90), ("v2", iec.clone(), 0.95, 0.88)] {
+        let p =
+            Provenance { reads: vec![Key::<Tokens>::DEFAULT.id()], model: Some(model(name)), ..Provenance::by(name) };
+        doc.add(&Key::named(name), voter_layer(second, s0, s1), p).unwrap();
+    }
+
+    // Under min_votes = 2, only "Pump Alpha" (ISO Pump) reaches quorum; "Pump Beta" has 1 vote per scheme.
+    let quorum =
+        EntityMergePolicy::Consensus { min_votes: NonZeroU32::new(2).unwrap(), overlap_rule: FilterRule::HighestScore };
+    let merger = ConsensusEntityMerger::new(vec![Key::named("v1"), Key::named("v2")], Key::named("quorum"), quorum);
+    let union_merger = ConsensusEntityMerger::new(
+        vec![Key::named("v1"), Key::named("v2")],
+        Key::named("union"),
+        EntityMergePolicy::RawUnion,
+    );
+    let analyzer = Analyzer::builder()
+        .given(Key::<Tokens>::DEFAULT)
+        .given(Key::<Entities>::named("v1"))
+        .given(Key::<Entities>::named("v2"))
+        .step(merger)
+        .step(union_merger)
+        .build()
+        .unwrap();
+    let mut docs = vec![doc];
+    for r in analyzer.run(&mut docs) {
+        r.unwrap();
+    }
+    let doc = &docs[0];
+
+    let q_ent = doc.get_key(&Key::<Entities>::named("quorum")).unwrap();
+    assert_eq!(rows(q_ent), [(0, 2, "Pump", 0.95)]);
+    assert_eq!(q_ent.iri(Ix::new(0)), Some("https://data.15926.org/rdl/RDS416834"));
+    assert_eq!(q_ent.scheme(Ix::new(0)), Some("iso-15926"));
+    let q_ev = doc.get_key(&Key::<Evidence<Entities>>::named("quorum")).unwrap();
+    q_ev.verify(doc).unwrap();
+    assert_eq!(q_ev.iri_of(0), Some("https://data.15926.org/rdl/RDS416834"));
+    assert_eq!(q_ev.scheme_of(0), Some("iso-15926"));
+
+    // Under RawUnion, "Pump Beta" keeps both distinct concepts with their respective IRIs and schemes.
+    let u_ent = doc.get_key(&Key::<Entities>::named("union")).unwrap();
+    assert_eq!(u_ent.score.len(), 3);
+    let triples: Vec<(&str, Option<&str>, Option<&str>)> = (0..u_ent.score.len())
+        .map(|i| {
+            let ix = Ix::new(i as u32);
+            (u_ent.kinds.label(u_ent.kind[i]), u_ent.iri(ix), u_ent.scheme(ix))
+        })
+        .collect();
+    assert_eq!(
+        triples,
+        [
+            ("Pump", Some("https://data.15926.org/rdl/RDS416834"), Some("iso-15926")),
+            ("Pump", Some("https://data.15926.org/rdl/RDS416834"), Some("iso-15926")),
+            ("Pump", Some("http://example.org/iec#Pump"), Some("iec-61987")),
+        ]
+    );
+    let u_ev = doc.get_key(&Key::<Evidence<Entities>>::named("union")).unwrap();
+    u_ev.verify(doc).unwrap();
+    assert_eq!(u_ev.iri_of(2), Some("http://example.org/iec#Pump"));
+    assert_eq!(u_ev.scheme_of(2), Some("iec-61987"));
+}
