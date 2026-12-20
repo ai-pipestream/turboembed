@@ -141,6 +141,34 @@ fn extractive_qa_logits_match_upstream() {
     }
 }
 
+/// Capture the identity at model load. The QA session creates its own
+/// runtime, where the same index can point to a different device.
+fn load_qa_model(path: &Path) -> (Loaded, &'static str, u32) {
+    let mut selected = None;
+    let loaded = Loaded::load_on(path, |rt| {
+        let index = device(rt);
+        selected = Some(unsafe { runtime_device_identity(rt, index) }.unwrap());
+        index
+    })
+    .unwrap_or_else(|e| panic!("{e:?}"));
+    let (backend, ordinal) = selected.unwrap();
+    (loaded, backend, ordinal)
+}
+
+fn open_qa(path: &Path, backend: &str, ordinal: u32, max_batch: u32) -> (ExtractiveQa, turbo_device_info) {
+    let o = QaOptions {
+        backend: Some(format!("{backend}:{ordinal}")),
+        precision: precision(),
+        max_batch,
+        ..Default::default()
+    };
+    let qa = ExtractiveQa::open_with(path, &o).unwrap_or_else(|e| panic!("{e:?}"));
+    let info = qa.device_info().unwrap();
+    assert_eq!(field(&info.backend), backend);
+    assert_eq!(info.ordinal, ordinal);
+    (qa, info)
+}
+
 /// The tiny QA fixture against the transformers logits of
 /// testdata/tiny-qa-reference.
 fn qa_against_transformers() {
@@ -151,12 +179,12 @@ fn qa_against_transformers() {
     let cases: Vec<(&str, &str)> =
         bundle.manifest.reference.cases.iter().map(|c| (c.text.as_str(), c.context.as_deref().unwrap())).collect();
     // The compute dtype a session at this precision reports on the device.
-    let l = Loaded::load_on(&f.dir, device).unwrap_or_else(|e| panic!("{e:?}"));
+    let (l, backend, ordinal) = load_qa_model(&f.dir);
     let dtype = Session::create(l.m, Some(&session_desc(0, 0, precision()))).unwrap().info().compute_dtype;
-    let bound = score_bound(&device_backend(), dtype);
+    drop(l);
+    let bound = score_bound(backend, dtype);
     for max_batch in [1, 0] {
-        let o = QaOptions { backend: Some(device_backend()), precision: precision(), max_batch, ..Default::default() };
-        let mut qa = ExtractiveQa::open_with(&f.dir, &o).unwrap_or_else(|e| panic!("{e:?}"));
+        let (mut qa, _) = open_qa(&f.dir, backend, ordinal, max_batch);
         let got = qa.logits_many(&cases).unwrap();
         let flat: Vec<f32> =
             got.iter().flatten().flat_map(|w| w.start.iter().zip(&w.end).flat_map(|(&s, &e)| [s, e])).collect();
@@ -199,19 +227,21 @@ fn qa_against_the_reference_encoder(from: &Path) {
     let bundle = Bundle::open(&qa_bundle.dir).unwrap();
     let cases: Vec<(&str, &str)> =
         bundle.manifest.reference.cases.iter().map(|c| (c.text.as_str(), c.context.as_deref().unwrap())).collect();
-    let l = Loaded::load_on(&qa_bundle.dir, device).unwrap_or_else(|e| panic!("{e:?}"));
+    let (l, backend, ordinal) = load_qa_model(&qa_bundle.dir);
     let dtype = Session::create(l.m, Some(&session_desc(0, 0, precision()))).unwrap().info().compute_dtype;
     drop(l);
     for max_batch in [1, 0] {
-        let o = QaOptions { backend: Some(device_backend()), precision: precision(), max_batch, ..Default::default() };
-        let mut qa = ExtractiveQa::open_with(&qa_bundle.dir, &o).unwrap_or_else(|e| panic!("{e:?}"));
-        let device_name = field(&qa.device_info().unwrap().name);
+        let (mut qa, info) = open_qa(&qa_bundle.dir, backend, ordinal, max_batch);
+        let device_name = field(&info.name);
         let got = qa.logits_many(&cases).unwrap();
         let lengths: Vec<usize> = got.iter().flatten().map(|w| w.start.len()).collect();
         assert_eq!(lengths, qa_bundle.lengths, "the windows and their tokens");
         let flat: Vec<f32> =
             got.iter().flatten().flat_map(|w| w.start.iter().zip(&w.end).flat_map(|(&s, &e)| [s, e])).collect();
         let what = format!("extractive QA over {}, max_batch {max_batch}, on {device_name}", from.display());
+        let bound = score_bound(backend, dtype);
+        let score_diff = scores_within(&what, &flat, &qa_bundle.logits, bound);
+        report_scores(&what, flat.len(), dtype, score_diff, bound);
         let worst = within(&what, &flat, &qa_bundle.logits, dtype);
         report(&what, format!("{} windows, {} logits", lengths.len(), flat.len()), dtype, worst);
     }
