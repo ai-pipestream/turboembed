@@ -906,6 +906,10 @@ In what a release holds:
   margin between them. `Chunker::fill_and_cut` is the library call. The
   comment on `SearchChunkRow.cut_margin` now says it holds the chunk's
   cost, not a margin (docs/grpc-inspect.md) (#4492).
+- `ChunkBudget.size_weight` (field 3) on `AnalyzePipelineRequest`: sets
+  the `turbo:chunker` size weight in boundary cost units; 0 keeps the
+  1,000 default (docs/grpc-analysis.md, docs/chunker-size-weight.md)
+  (#4520).
 - The zoo index lists two English bundles on `answerdotai/ModernBERT-base`
   trained on UD English EWT r2.18, share-alike and fetched from this
   repository's releases only after the user accepts CC BY-SA 4.0:
