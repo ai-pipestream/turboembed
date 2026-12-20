@@ -50,7 +50,7 @@ fn bundle() -> PathBuf {
 /// Check the backend at the selected runtime index, even for a numeric selector.
 fn select_device(
     named: Option<&str>,
-    backends: &[impl AsRef<str>],
+    backends: &[&str],
     required: impl IntoIterator<Item = &'static str>,
 ) -> Result<u32, String> {
     let name = named.unwrap_or("cpu");
@@ -58,21 +58,19 @@ fn select_device(
         Ok(index) => index as usize,
         Err(_) => backends
             .iter()
-            .position(|backend| backend.as_ref() == name)
+            .position(|&backend| backend == name)
             .ok_or_else(|| format!("TURBO_TEST_DEVICE={name}: no device of that backend is listed"))?,
     };
-    let actual = backends.get(index).ok_or_else(|| format!("TURBO_TEST_DEVICE={name}: no such device index"))?;
+    let &actual = backends.get(index).ok_or_else(|| format!("TURBO_TEST_DEVICE={name}: no such device index"))?;
     for backend in required {
-        turbo_pins::check_test_device(named.map(|_| actual.as_ref()), Some(backend))?;
+        turbo_pins::check_test_device(named.map(|_| actual), Some(backend))?;
     }
     Ok(index as u32)
 }
 
-fn backend_at(rt: *mut turbo_runtime, index: u32) -> String {
-    let mut info: turbo_device_info = unsafe { std::mem::zeroed() };
-    info.struct_size = size_of::<turbo_device_info>() as u32;
-    assert_eq!(unsafe { turbo_runtime_device_info(rt, index, &mut info, ptr::null_mut()) }, 0);
-    field(&info.backend)
+// A fresh memory query on an unrelated adapter can fail after enumeration.
+fn backend_at(rt: *mut turbo_runtime, index: u32) -> &'static str {
+    unsafe { runtime_device_identity(rt, index) }.unwrap().0
 }
 
 fn device(rt: *mut turbo_runtime) -> u32 {
@@ -92,7 +90,7 @@ fn device_backend() -> String {
     assert_eq!(unsafe { turbo_runtime_create(ptr::null(), &mut rt, ptr::null_mut()) }, 0);
     let backend = backend_at(rt, device(rt));
     unsafe { turbo_runtime_release(rt) };
-    backend
+    backend.to_owned()
 }
 
 #[test]
