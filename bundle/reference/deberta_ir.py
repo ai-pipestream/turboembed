@@ -4,7 +4,6 @@ Run from the repository root as python -m bundle.reference.deberta_ir BUNDLE OUT
 The receipt covers OpenVINO CPU only. The Windows NPU must compile the saved IR separately.
 """
 import argparse
-import hashlib
 import json
 from pathlib import Path
 import tempfile
@@ -17,6 +16,7 @@ from transformers.models.deberta_v2.modeling_deberta_v2 import build_relative_po
 
 from bundle.hailo.export_deberta import load_encoder, verified
 from . import onnx_to_openvino_ir as ir
+from .deberta_rows import differences, digest, frame, validate_ports, within_cpu_limits
 
 
 class StaticEncoder(torch.nn.Module):
@@ -34,22 +34,8 @@ class StaticEncoder(torch.nn.Module):
                                   output_hidden_states=False).last_hidden_state
 
 
-def digest(path):
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
-
-
 def validate_graph(graph, cfg, seq):
-    if graph.is_dynamic() or len(graph.inputs) != 2 or len(graph.outputs) != 1:
-        raise ValueError("expected two fixed inputs and one fixed output")
-    if {port.any_name for port in graph.inputs} != {"input_ids", "attention_mask"}:
-        raise ValueError("expected token ids and attention mask")
-    for port in graph.inputs:
-        if list(port.shape) != [1, seq] or port.element_type != ov.Type.i32:
-            raise ValueError("expected fixed I32 [1, seq] inputs")
-    port = graph.output()
-    if list(port.shape) != [1, seq, cfg.hidden_size] or port.element_type != ov.Type.f16:
-        raise ValueError("expected fixed F16 [1, seq, hidden] output")
+    validate_ports(graph, cfg.hidden_size, seq)
     gathers = [node for node in graph.get_ordered_ops() if node.get_type_name() == "GatherElements"]
     if len(gathers) != 2 * cfg.num_hidden_layers or any(
         node.input_value(1).get_node().get_type_name() != "Constant" for node in gathers
@@ -58,23 +44,15 @@ def validate_graph(graph, cfg, seq):
 
 
 def metrics(expected, actual):
-    if expected.shape != actual.shape or not np.isfinite(expected).all() or not np.isfinite(actual).all():
-        raise ValueError("hidden states differ in shape or contain nonfinite values")
-    a, b = expected.astype(np.float64), actual.astype(np.float64)
-    norms = np.linalg.norm(a, axis=-1) * np.linalg.norm(b, axis=-1)
-    if np.any(norms == 0):
-        raise ValueError("zero hidden state on a live row")
-    worst = float(np.abs(a - b).max())
-    lowest = float(((a * b).sum(axis=-1) / norms).min())
-    # Existing real-device GLiNER row gates (analysis/gliner/tests/real_device.rs).
-    if worst >= 0.025 or lowest < 0.99999:
-        raise ValueError(f"hidden states differ: max abs {worst}, min cosine {lowest}")
-    return {"max_abs": worst, "min_cosine": lowest}
+    row = differences(expected, actual)
+    if not within_cpu_limits(row):
+        raise ValueError(f"hidden states differ: {row}")
+    return row
 
 
-def check_rows(model, compiled, reference, seq):
+def check_rows(model, compiled, reference, seq, cases):
     # Replay the bundle's packed IDs. Longer cases exercise a full frame.
-    checks = []
+    checks, packed, rows = [], [], []
     for ids, length in zip(reference["ids"], reference["lengths"], strict=True):
         if not 1 <= length <= len(ids):
             raise ValueError("invalid reference length")
@@ -82,13 +60,14 @@ def check_rows(model, compiled, reference, seq):
         tokens = np.array(ids[:n], dtype=np.int32)[None, :]
         expected = model(input_ids=torch.from_numpy(tokens),
                          attention_mask=torch.ones(1, n, dtype=torch.int32)).last_hidden_state.numpy()
-        inputs = {"input_ids": np.pad(tokens, ((0, 0), (0, seq - n))),
-                  "attention_mask": (np.arange(seq)[None, :] < n).astype(np.int32)}
-        actual = compiled(inputs)[0]
+        packed.append(tokens[0])
+        rows.append(expected[0])
+        actual = compiled(frame(tokens[0], seq))[0]
         checks.append({"length": n, **metrics(expected, actual[:, :n])})
     lengths = {row["length"] for row in checks}
     if seq not in lengths or len(lengths) < 2:
         raise ValueError("need both padded and full reference cases")
+    np.savez(cases, ids=np.concatenate(packed), expected=np.concatenate(rows))
     return checks
 
 
@@ -121,12 +100,13 @@ def export(bundle, out, seq):
         loaded = ov.Core().read_model(str(xml))
         validate_graph(loaded, model.config, seq)
         cpu = ov.compile_model(loaded, "CPU", ir.CHECK_COMPILE)
-        checks = check_rows(model, cpu, reference, seq)
+        cases = saved / "cases.npz"
+        checks = check_rows(model, cpu, reference, seq, cases)
         receipt = {
             "device": "CPU", "openvino": ov.get_version(), "model": manifest["model"]["id"],
             "manifest_sha256": digest(manifest_path), "fixed_batch": 1, "fixed_seq": seq,
             "highest_opset": highest, "xml_sha256": digest(xml), "bin_sha256": digest(xml.with_suffix(".bin")),
-            "cases": checks,
+            "cases_sha256": digest(cases), "cases": checks,
         }
         (saved / "cpu.json").write_text(json.dumps(receipt, indent=2, allow_nan=False) + "\n", encoding="utf-8")
         saved.rename(out)
