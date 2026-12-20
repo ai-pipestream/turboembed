@@ -267,8 +267,7 @@ device's `arch`.
 
 ### MiniLM token accuracy on Hailo-10H
 
-For [#4613](https://github.com/ai-pipestream/turboembed/issues/4613),
-the eight reference cases that fit S128 gave 181 live tokens. The table
+The eight reference cases that fit S128 gave 181 live tokens. The table
 compares the HailoRT InferModel output for each token with the f64 BERT
 encoder at `c58652726352e000a60adfcb275408f411f236aa`. All three builds
 used the same word embeddings and attention biases prepared from MiniLM
