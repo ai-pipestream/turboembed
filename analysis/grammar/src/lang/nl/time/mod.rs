@@ -202,7 +202,7 @@ impl Grammar for DutchTimes {
     }
 
     fn keep(&self, output: Output, node: &Node, ctx: &Ctx<'_>) -> bool {
-        output == Output::Time && keep(self.rules(), node, ctx)
+        output == Output::Time && keep(self.rules(), node, ctx, self.query)
     }
 }
 
@@ -300,7 +300,7 @@ fn numeral_goes_on(ctx: &Ctx<'_>, a: usize) -> bool {
 }
 
 /// Whether a candidate stands as a mention in its context.
-fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
+fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>, query: bool) -> bool {
     // Two times on either side of a paragraph break are no single
     // mention, as in the English and Spanish keeps.
     if ctx.has_paragraph_break() {
@@ -344,9 +344,25 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
     }
     // Not money: `$12 december`.
     let start = ctx.lexeme(ctx.start);
-    if (start.glued || start.kind == Kind::Numeral) && ctx.before().and_then(|p| ctx.punct(p)).is_some_and(is_currency)
+    if (start.glued || start.kind == Kind::Numeral)
+        && let Some(p) = ctx.before()
+        && ctx.punct(p).is_some_and(is_currency)
     {
-        return false;
+        // In a query like `5,50€ 1/2/2026` the sign closes the price.
+        // A separate full date keeps its Dutch day and month order,
+        // including when the date opens a longer match with a clock.
+        let after_price = query
+            && !start.glued
+            && ctx.lexeme(p).glued
+            && p > 0
+            && ctx.lexeme(p - 1).kind == Kind::Numeral
+            && ctx.nodes_at(ctx.start, DATE).any(|date| {
+                date.end <= node.end
+                    && matches!(rule_name(rules, date), "date_dmy_slash" | "date_dmy_dash" | "date_dmy_dot")
+            });
+        if !after_price {
+            return false;
+        }
     }
     let not_amount = !matches!(after, Some("%" | "procent" | "per" | "euro" | "dollar" | "cent" | "€" | "$"));
     match rule_name(rules, node) {

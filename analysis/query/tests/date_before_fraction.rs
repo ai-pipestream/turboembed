@@ -240,3 +240,61 @@ fn slash_pairs_after_prices_respect_units_and_the_next_price() {
     assert_eq!(&query[money.span.range()], query);
     assert!(matches!(money.payload, StructuredFilterPayload::Money { amount_f64: 5.75, .. }));
 }
+
+#[test]
+fn explicit_year_keeps_dutch_date_order_after_a_suffix_price() {
+    let analyzer = analyzer("nl");
+    for (price, amount, date, start, end) in [
+        ("5,50€", 5.5, "1/2/2026", "2026-02-01T00:00:00", "2026-02-02T00:00:00"),
+        ("20$", 20.0, "1/2/2026", "2026-02-01T00:00:00", "2026-02-02T00:00:00"),
+        ("5£", 5.0, "12-03-1985", "1985-03-12T00:00:00", "1985-03-13T00:00:00"),
+        ("5€", 5.0, "12/03/1985 10:00", "1985-03-12T10:00:00", "1985-03-12T10:01:00"),
+        ("5€", 5.0, "1.2.2026", "2026-02-01T00:00:00", "2026-02-02T00:00:00"),
+    ] {
+        let query = format!("{price} {date}");
+        let plan = analyzer.analyze(&query).unwrap();
+        let [money, day] = plan.filters.as_slice() else {
+            panic!("{query}: {:?}", plan.filters);
+        };
+        assert_eq!(&query[money.span.range()], price);
+        assert!(matches!(money.payload, StructuredFilterPayload::Money { amount_f64, .. } if amount_f64 == amount));
+        assert_eq!(&query[day.span.range()], date);
+        let StructuredFilterPayload::Temporal(t) = &day.payload else {
+            panic!("{query}: {day:?}");
+        };
+        assert_eq!((t.start_epoch_seconds, t.end_epoch_seconds), (local(start), local(end)), "{query}");
+        assert!(plan.free_text.is_empty(), "{query}");
+    }
+}
+
+#[test]
+fn price_magnitude_does_not_decide_between_a_fraction_and_a_date() {
+    for language in ["en", "es", "nl"] {
+        let analyzer = analyzer(language);
+        for (price, amount) in [("$5", 5.0), ("$20", 20.0)] {
+            for (tail, day) in [
+                ("1/2", None),
+                ("3/4", Some("2027-03-04T00:00:00")),
+                ("on 1/2", Some(if language == "nl" { "2027-02-01T00:00:00" } else { "2027-01-02T00:00:00" })),
+                ("1/2/2026", Some(if language == "nl" { "2026-02-01T00:00:00" } else { "2026-01-02T00:00:00" })),
+            ] {
+                let query = format!("{price} {tail}");
+                let plan = analyzer.analyze(&query).unwrap();
+                let [money, rest @ ..] = plan.filters.as_slice() else { panic!("{language} {query}") };
+                assert_eq!(&query[money.span.range()], price);
+                assert!(
+                    matches!(money.payload, StructuredFilterPayload::Money { amount_f64, .. } if amount_f64 == amount)
+                );
+                if let Some(day) = day {
+                    let [date] = rest else { panic!("{language} {query}: {rest:?}") };
+                    let StructuredFilterPayload::Temporal(t) = &date.payload else { panic!("{query}: {date:?}") };
+                    assert_eq!(t.start_epoch_seconds, local(day), "{language} {query}");
+                    assert!(plan.free_text.is_empty(), "{language} {query}");
+                } else {
+                    assert!(rest.is_empty(), "{language} {query}: {rest:?}");
+                    assert_eq!(plan.free_text, "1 2", "{language} {query}");
+                }
+            }
+        }
+    }
+}
