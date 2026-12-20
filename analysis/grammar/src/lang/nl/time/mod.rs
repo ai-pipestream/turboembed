@@ -136,6 +136,10 @@ impl Grammar for DutchTimes {
         if self.query { "nl-query-times" } else { "nl-times" }
     }
 
+    fn calendar_categories(&self) -> Option<crate::engine::rule::CalendarCategories> {
+        Some(crate::engine::rule::CalendarCategories { month: MONTH, day: MDAY, unit: UNIT, join: TO, range: RANGE })
+    }
+
     fn lexicon(&self) -> &Lexicon {
         crate::lang::concat_lexicon(&self.lexicon, super::lexicon::ENTRIES, || lexicon::ENTRIES.to_vec())
     }

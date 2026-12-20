@@ -92,7 +92,16 @@ static BEFORE_COUNTED: &[Rule] = &[
     rr(
         "range_from_days_of",
         RANGE,
-        &[word("from"), opt_word("the"), node(MDAY), node(TO), opt_word("the"), node(MDAY), word("of"), node(DPOINT)],
+        &[
+            word("from"),
+            opt_word("the"),
+            node(MDAY),
+            node(TO),
+            opt_word("the"),
+            node(MDAY),
+            opt_word("of"),
+            node(DPOINT),
+        ],
         b_days_of,
     ),
     rr(
@@ -111,23 +120,24 @@ static BEFORE_COUNTED: &[Rule] = &[
             word("and"),
             opt_word("the"),
             node(MDAY),
-            word("of"),
+            opt_word("of"),
             node(DPOINT),
         ],
         b_days_of,
     ),
-    rr("range_month_days", RANGE, &[node(MONTH), node(MDAY), node(TO), opt_word("the"), node(MDAY)], b_month_days),
-    rr(
-        "range_month_days_year",
-        RANGE,
-        &[node(MONTH), node(MDAY), node(TO), node(MDAY), opt_word(","), node(YEAR)],
-        b_month_days,
-    ),
+    rr("range_month_days", RANGE, bounds::RANGE_MONTH_DAYS, b_month_days),
+    rr("range_month_days_year", RANGE, bounds::RANGE_MONTH_DAYS_YEAR, b_month_days),
     rr(
         "range_from_month_days",
         RANGE,
         &[word("from"), node(MONTH), opt_word("the"), node(MDAY), node(TO), opt_word("the"), node(MDAY)],
         b_month_days,
+    ),
+    rr(
+        "range_date_day_in_month",
+        RANGE,
+        &[node(DPOINT), node(TO), node(MDAY), word("in"), node(DPOINT)],
+        bounds::day_in_month,
     ),
 ];
 

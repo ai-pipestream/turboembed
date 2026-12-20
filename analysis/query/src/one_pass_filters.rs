@@ -16,7 +16,7 @@ use turbo_grammar::GRAMMAR_PERCENTS;
 use turbo_numeric::money::{Decimal, EcbRates, FxRates};
 
 use crate::extract::{DICT_ENTITIES, REGEX_ENTITIES};
-use crate::model::{FilterKind, PlaceFilter, QuantityFilter, QueryAnalysis, QueryFilter};
+use crate::model::{FilterKind, PlaceFilter, QuantityFilter, QueryFilter};
 use crate::one_pass_temporal::{comparison_dash_gap, enrich_temporal};
 use crate::one_pass_types::{ConvertedMoneyValue, QueryComparisonOp, StructuredFilterPayload, StructuredFilterPlan};
 pub(crate) use joined_cue::{
@@ -31,19 +31,17 @@ pub(crate) struct FilterEnricherConfig<'a> {
 
 pub(crate) fn build_structured_filters(
     doc: &Document,
-    base: &QueryAnalysis,
+    base: &[QueryFilter],
+    src_tokens: &[Span],
     cfg: &FilterEnricherConfig<'_>,
 ) -> Result<Vec<StructuredFilterPlan>, Error> {
     let src = doc.source();
-    let src_tokens = source_word_spans(doc);
     let linked_by_span = link_entity_spans(doc, cfg.entity_linker)?;
-    let mut order: Vec<&QueryFilter> = base.filters.iter().collect();
-    order.sort_by_key(|f| (f.span.start, f.span.end));
-    let mut out: Vec<StructuredFilterPlan> = Vec::with_capacity(order.len());
+    let mut out: Vec<StructuredFilterPlan> = Vec::with_capacity(base.len());
 
-    for f in order {
-        let unit = article_unit_word(src, &src_tokens, out.last());
-        let Some(plan) = plan_filter(doc, f, &src_tokens, base, &linked_by_span, cfg, unit) else { continue };
+    for f in base {
+        let unit = article_unit_word(src, src_tokens, out.last());
+        let Some(plan) = plan_filter(doc, f, src_tokens, base, &linked_by_span, cfg, unit) else { continue };
         // A cue word can already be the last word of the filter before
         // it (`a min 3 days`, `3 min 5 kg`). Only one of them keeps it.
         // A place, glossary or entity mention owns nothing here: a cue
@@ -61,7 +59,7 @@ pub(crate) fn build_structured_filters(
             out.push(plan);
             continue;
         };
-        if article_unit(src, &src_tokens, prev, plan.span.start) {
+        if article_unit(src, src_tokens, prev, plan.span.start) {
             out.pop();
             out.push(plan);
         } else {
@@ -127,7 +125,7 @@ fn plan_filter(
     doc: &Document,
     f: &QueryFilter,
     toks: &[Span],
-    base: &QueryAnalysis,
+    base: &[QueryFilter],
     linked_by_span: &LinkedSpanMap,
     cfg: &FilterEnricherConfig<'_>,
     unit: Option<Span>,

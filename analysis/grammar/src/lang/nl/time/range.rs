@@ -309,7 +309,7 @@ pub(super) static RULES: &[Rule] = &[
     rr(
         "range_from_days_of",
         RANGE,
-        &[word("van"), node(MDAY), node(TO), node(MDAY), opt_word("van"), node(DPOINT)],
+        &[word("van"), opt_word("de"), node(MDAY), node(TO), opt_word("de"), node(MDAY), opt_word("van"), node(DPOINT)],
         en::b_days_of,
     ),
     rr(
@@ -334,7 +334,18 @@ pub(super) static RULES: &[Rule] = &[
         en::b_days_of,
     ),
     rr("range_month_days_of", RANGE, &[node(DPOINT), word("van"), node(MDAY), node(TO), node(MDAY)], b_month_days),
-    rr("range_month_days", RANGE, &[node(super::MONTH), node(MDAY), node(TO), node(MDAY)], en::b_month_days),
+    rr(
+        "range_month_days",
+        RANGE,
+        &[node(super::MONTH), opt_word("."), node(MDAY), node(TO), node(MDAY)],
+        en::b_month_days,
+    ),
+    rr(
+        "range_month_article_days",
+        RANGE,
+        &[node(super::MONTH), word("de"), node(MDAY), node(TO), word("de"), node(MDAY)],
+        en::b_month_days,
+    ),
     rr("range_year", RANGE, &[node(RANGE), word("in"), node(YEAR)], b_range_year),
     rr("range_year_van", RANGE, &[node(RANGE), word("van"), node(YEAR)], b_range_year),
     // Clock ranges.

@@ -183,6 +183,9 @@ fn pattern(p: &Point) -> Option<TimexPoint> {
 /// Resolves `value` against the reference `now`, or gives none when the
 /// value names nothing a reading can hold.
 pub fn resolve(value: &TimeValue, now: DateTime) -> Option<Resolved> {
+    if matches!(super::day_pair::backwards_days(*value), Some(super::day_pair::BackwardsDays::Inverted(_))) {
+        return None;
+    }
     match *value {
         TimeValue::Point { point, modifier, clip } => points::resolve(&point, modifier, clip, now),
         TimeValue::Range { range, modifier } => ranges::resolve(&range, modifier, now),
