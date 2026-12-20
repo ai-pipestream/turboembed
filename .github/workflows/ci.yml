@@ -9,7 +9,7 @@ env:
   CARGO_PROFILE_TEST_DEBUG: '0'
 jobs:
   cpu:
-    runs-on: windows-latest
+    runs-on: windows-2022
     timeout-minutes: 165
     steps:
       - name: Confirm an Intel processor before starting the build
