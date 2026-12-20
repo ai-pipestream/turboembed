@@ -277,18 +277,21 @@ Get-Content "$pkg/BUILD"
 
 In the same shell, change to the root of the source tree at the commit
 in `BUILD`. It supplies `docs/setup/embed.c` and `testdata/tiny-bert-bundle`.
-On a CPU-only machine the device index is 0. Compile beside `turbo.dll`
-so Windows loads the packaged library.
+Compile beside `turbo.dll` so Windows loads the packaged library.
+Use `cpu` because the tiny BERT bundle has no NPU artifact. On a machine
+with an Intel NPU, device 0 can be the NPU and device 1 the CPU.
 
 ```powershell
 cl.exe /nologo /std:c11 "/I$pkg/include" docs/setup/embed.c "$pkg/lib/turbo.lib" "/Fe$pkg/bin/embed.exe"
 if ($LASTEXITCODE -ne 0) { throw "compiling embed.c failed ($LASTEXITCODE)" }
-& "$pkg/bin/embed.exe" testdata/tiny-bert-bundle 0 model
+& "$pkg/bin/embed.exe" testdata/tiny-bert-bundle cpu model
 if ($LASTEXITCODE -ne 0) { throw "embedding failed ($LASTEXITCODE)" }
 ```
 
-The example prints `2 vectors of 32 values;` followed by sample values
-and their dot product.
+The example lists the devices, prints the CPU index it selected, then
+prints `2 vectors of 32 values;` followed by sample values and their dot
+product. If the runtime reports no CPU, the command fails. A numeric
+index in place of `cpu` requests exactly that device.
 
 Copy a prepared `potion-base-8M` bundle to `bundles/potion-base-8M` in
 the source tree. To make it elsewhere, run the README quick start's

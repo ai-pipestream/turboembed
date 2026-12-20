@@ -431,10 +431,10 @@ jobs:
           & "$pkg/bin/release-devices.exe" "npu cpu"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-          # The probe above requires device 0 to be the sole CPU device.
+          # Run the same CPU command as the Windows quick start.
           cl.exe /nologo /std:c11 "/I$pkg/include" docs/setup/embed.c "$pkg/lib/turbo.lib" "/Fe$pkg/bin/embed.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $output = & "$pkg/bin/embed.exe" testdata/tiny-bert-bundle 0 model
+          $output = & "$pkg/bin/embed.exe" testdata/tiny-bert-bundle cpu model
           $rc = $LASTEXITCODE
           $output
           if ($rc -ne 0) { exit $rc }
