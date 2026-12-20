@@ -133,6 +133,16 @@ impl Runtime {
                     TURBO_TASK_RERANK if !b.runs_rerank() => {
                         Some("rerank has run on the CPU, CUDA, Level Zero and Metal only")
                     }
+                    // A QA bundle is one FORMAT_SAFETENSORS artifact
+                    // (manifest/qa.rs), so a backend that loads only
+                    // compiled artifacts has nothing to load for it.
+                    TURBO_TASK_EXTRACTIVE_QA
+                        if b.formats() & backend::format_bit(backend::TURBO_FORMAT_SAFETENSORS) == 0 =>
+                    {
+                        Some(
+                            "extractive QA bundles carry raw safetensors weights alone, which this backend does not load",
+                        )
+                    }
                     TURBO_TASK_EXTRACTIVE_QA
                         if b.name() != "cpu" && backend::offered!(b, embed_write_ranges).is_err() =>
                     {

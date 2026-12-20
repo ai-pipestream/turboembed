@@ -13,6 +13,8 @@
 //! rerank, extractive QA, token vectors and sparse terms are in
 //! conformance/tasks.rs.
 
+#[path = "conformance/bundles.rs"]
+mod bundles;
 mod common;
 #[path = "qa/common.rs"]
 mod qa_common;

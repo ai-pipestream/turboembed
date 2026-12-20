@@ -3,8 +3,11 @@
 `TASK_EXTRACTIVE_QA` runs a two-output token head over joint question/context
 inputs. `turbo::qa::ExtractiveQa` loads the bundle, produces window logits, and
 returns either calibrated abstention or ranked byte spans. It runs on any
-backend that offers range writes (`embed_write_ranges`): the CPU and CUDA are
-measured below. The capability cell reports EXPERIMENTAL on devices that run QA.
+backend that offers range writes (`embed_write_ranges`) and loads
+`FORMAT_SAFETENSORS`: the CPU and CUDA are measured below. The capability cell
+reports EXPERIMENTAL on devices that run QA. A QA bundle is one raw safetensors
+artifact, so a backend that loads only compiled artifacts (the NPU's OpenVINO
+IR, Hailo's HEF) reports UNSUPPORTED with that reason.
 The committed records time the library and omit a reference program's p50,
 so the cell reports a zero speed ratio.
 
