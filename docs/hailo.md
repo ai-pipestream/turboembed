@@ -227,7 +227,27 @@ described below reach 0.958 or more against the CPU, and
 `hailortcli run2` runs it at 113 frames/s, the same on HailoRT 5.1.1 and
 5.5.0. Quantized on the short MiniLM texts alone, the compiler's emulator
 gave 0.68 on a 128-token passage. With BGE-base's 16-bit layers the
-held-out texts reach 0.975, at 91 frames/s. BGE-base's recipe lists
+held-out texts reach 0.975, at 91 frames/s.
+
+`bundle/recipes/bge-small-en-v1.5-hailo-s256.json` is BGE-small for longer
+texts: its one HEF, `hef-hailo10h-s256`, takes 256 tokens and is 8-bit
+throughout. It is a recipe of its own because the loader takes the first
+artifact for the device's `target`, so a bundle runs one frame length. Its
+calibration texts
+(`bundle/recipes/bge-small-en-v1.5.hailo10h-s256-calibration.jsonl`) are
+the 128-token HEF's and 30 passages of 36 MiniLM texts joined, so that
+every position is calibrated. On a Hailo-10H with HailoRT 5.1.1 (nDCG@10
+by `turbo-eval`, 1,406 queries, the CPU held to the same token limit):
+
+| HEF | worst reference case | `run2` frames/s | ArguAna, Hailo-10H | ArguAna, CPU F32 | embedding ArguAna |
+|---|---|---|---|---|---|
+| `hef-hailo10h-s128` | 0.953 | 113 | 0.519 | 0.538 | 100 s |
+| `hef-hailo10h-s256` | 0.965 | 59 | 0.593 | 0.609 | 168 s |
+
+The chunks were at most 126 and 254 tokens. The 256-token HEF costs about
+twice as much per frame, so short texts run faster on the 128-token one.
+
+BGE-base's recipe lists
 `"a16": ["ew_add", "normalization"]`: `hef_compile.py --a16` keeps the
 residual adds and the normalizations at 16-bit activations and weights,
 and the report says `a16=ew_add,normalization`. The calibration texts are the
@@ -392,17 +412,25 @@ spans at the same threshold and window length. The workbench control
 **Allow NER windows to split long sentences** sends
 `OpenSpanSchema.token_windows` and preserves document offsets across windows.
 
-On a Hailo machine, capture each packed frame twice before fitting a head.
-Pass float32 word rows with shape `[frames, seq, hidden]` and a binary
-`[frames, seq]` mask in the same order as the CPU reference. The capture
-activates the device, checks each HailoRT completion, and publishes the file
-only after the repeated frames match. Keep the generated `chip.npy.json`
-receipt beside `chip.npy`. It records the HEF and states digests and is
-required by both fitting commands.
+Run only the capture step on the Pi. Copy the encoder HEF and two
+C-order NumPy arrays from the reference machine in the same frame order. Use
+little-endian float32 word rows `[frames, seq, hidden]` and a binary mask
+`[frames, seq]` (for example, uint8). Use the native HailoRT library and
+headers for the board. The Rust tool uses a C++17 adapter for HailoRT's
+InferModel API. It needs no Python interpreter, NumPy or Python bindings.
+
+With the board free, run these commands from the workspace root on the Pi.
 
 ```sh
-python bundle/hailo/capture_deberta.py model.hef rows.npy mask.npy chip.npy
+cargo build --locked --release -p turbo-hailo-capture --features hailo
+target/release/turbo-hailo-capture model.hef rows.npy mask.npy chip.npy
 ```
+
+The tool checks each completion and requires two identical, finite
+outputs per frame. It refuses to overwrite either output file. Copy
+`chip.npy` and `chip.npy.json` back to the reference machine together.
+The receipt records the SHA-256 digests of the HEF and states file.
+Run the following fitting and packaging commands on that machine.
 
 The optional head calibration changes only the existing GLiNER token projection.
 Use CPU and physical Hailo encoder states captured from identical packed windows,
