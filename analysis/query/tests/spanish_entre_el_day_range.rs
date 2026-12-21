@@ -396,7 +396,7 @@ fn a_february_29_pair_reads_the_same_leap_range_in_every_form() {
 fn a_february_29_pair_with_a_year_keeps_the_year_on_one_date() {
     for language in ["en", "es", "nl"] {
         let analyzer = analyzer(language);
-        for year in [" de 2032", " 2032", " del 2032", ", 2032", " del 32"] {
+        for year in [" de 2032", " 2032", " del 2032", ", 2032", ", de 2032", ", del 2032", " del 32"] {
             for days in ["entre 29 y 28", "entre veintinueve y veintiocho"] {
                 let query = format!("{days} de febrero{year}");
                 assert_eq!(rows(&analyzer, &query).0, Vec::new(), "{language} {query}");
