@@ -142,7 +142,7 @@ fn plan_filter(
             {
                 (value_span, value_span, QueryComparisonOp::Range, t.clone())
             } else {
-                enrich_temporal(src, &toks[free..], value_span, t.clone(), unit, dutch, base)?
+                enrich_temporal(src, &toks[free..], value_span, t.clone(), unit, dutch)?
             };
             Some(StructuredFilterPlan {
                 span,

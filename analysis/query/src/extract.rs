@@ -49,12 +49,6 @@ fn source_span_and_surface(doc: &Document, view: ViewId, span: Span) -> (Span, S
     (src_span, surface)
 }
 
-/// A written count independent of a unit. Articles can count a unit
-/// (`a day`), but by themselves can also just introduce prose.
-pub(crate) fn is_count_word(lower: &str) -> bool {
-    !matches!(lower, "a" | "an" | "un" | "una" | "een") && written_amounts::is_number_word(lower)
-}
-
 /// Return the accepted filters in source order for both query planners.
 pub(crate) fn extract_filters(doc: &Document) -> Vec<QueryFilter> {
     let mut filters = Vec::new();

@@ -39,7 +39,7 @@ fn a_duration_without_a_length_cannot_supply_a_threshold() {
     let unresolved = TemporalFilter { duration_ms: None, ..duration.clone() };
     let amount = Span::new(6, 13);
     let tokens = [Span::new(2, 5), Span::new(6, 7), Span::new(8, 13)];
-    let got = super::relate_temporal("> the 3 hours", &tokens, amount, unresolved.clone(), None, &[]);
+    let got = super::relate_temporal("> the 3 hours", &tokens, amount, unresolved.clone(), None);
     assert_eq!(got, Some((amount, QueryComparisonOp::Eq, unresolved)));
 }
 

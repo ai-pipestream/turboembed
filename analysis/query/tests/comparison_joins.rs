@@ -69,6 +69,8 @@ fn duration_comma_keeps_the_spaced_bound() {
         ("es", "al menos", "3 días", Gte),
         ("es", "por lo menos", "3 días", Gte),
         ("en", "less than", "3 days", QueryComparisonOp::Lt),
+        ("en", "fewer than", "3 days", QueryComparisonOp::Lt),
+        ("en", "not at least", "3 days", QueryComparisonOp::Lt),
         ("en", "more than", "3 days", QueryComparisonOp::Gt),
         ("en", "no fewer than", "3 days", Gte),
         ("en", "minimum", "3 days", Gte),
@@ -180,6 +182,17 @@ fn a_comma_keeps_a_trailing_qualifier_with_its_own_value() {
         ("en", "5 guests maximum, 3 days notice", "3 days"),
         ("es", "5 personas como máximo, 3 días", "3 días"),
         ("en", "five guests maximum, 3 days notice", "3 days"),
+        ("en", "an adult maximum, 3 days notice", "3 days"),
+        ("es", "una persona como máximo, 3 días", "3 días"),
+        ("en", "a guest at most, 3 days notice", "3 days"),
+        ("es", "un invitado como máximo, 3 días", "3 días"),
+        ("en", "a dozen guests maximum, 3 days notice", "3 days"),
+        ("en", "a few guests at most, 3 days delivery", "3 days"),
+        ("en", "several guests maximum, 3 days notice", "3 days"),
+        ("es", "una docena de personas como máximo, 3 días", "3 días"),
+        ("es", "varias personas como máximo, 3 días", "3 días"),
+        ("es", "varias personas como mínimo, 3 días", "3 días"),
+        ("en", "equipment rental maximum, 3 days notice", "3 days"),
         ("es", "cinco personas como máximo, 3 días", "3 días"),
         ("en", "an hour of setup minimum, 3 days notice", "3 days"),
         ("en", "$9.50 service fee at most, 3 days delivery", "3 days"),
@@ -198,7 +211,7 @@ fn a_comma_keeps_a_trailing_qualifier_with_its_own_value() {
 }
 
 #[test]
-fn punctuation_and_direct_coordinators_can_start_a_new_bound() {
+fn a_request_preposition_or_clause_boundary_can_start_a_new_bound() {
     for query in [
         "we need at least, 3 days",
         "2 hours, at least, 3 days",
@@ -210,6 +223,10 @@ fn punctuation_and_direct_coordinators_can_start_a_new_bound() {
         "5 guests maximum, we need at least, 3 days",
         "2.5 hours notice: at least, 3 days",
         "we need a reservation for at least, 3 days",
+        "book 2 rooms for at least, 3 days",
+        "2 guests need at least, 3 days",
+        "a family requires at least, 3 days",
+        "3 rooms. at least, 3 days",
     ] {
         let plan = analyzer("en").analyze(query).unwrap();
         let last = plan.filters.last().unwrap();
@@ -218,6 +235,9 @@ fn punctuation_and_direct_coordinators_can_start_a_new_bound() {
     }
     for query in [
         "5 personas y como mínimo, 3 días",
+        "reservar por como mínimo, 3 días",
+        "reservar 2 habitaciones durante como mínimo, 3 días",
+        "4 personas necesitan como mínimo, 3 días",
         "2 horas de antelación o como mínimo, 3 días",
         "1,5 horas de antelación. Como mínimo, 3 días",
     ] {

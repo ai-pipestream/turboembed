@@ -5,7 +5,7 @@
 use turbo_analysis::Span;
 
 use crate::lang_model::with_lowercase;
-use crate::model::{FilterKind, QueryFilter, TemporalFilter};
+use crate::model::TemporalFilter;
 use crate::one_pass_types::QueryComparisonOp;
 
 /// Invisible separators that can join the words of a cue inside one
@@ -168,61 +168,38 @@ pub(crate) fn joined_negated_head(token: &str, after: Option<&str>) -> bool {
 /// this out of numeric widening: a price or quantity in a list is its
 /// own value. Single-word prepositions and abbreviated units such as
 /// `min` in `3 min, 3 days` do not start this reading.
-pub(crate) fn comma_duration_cue(
-    src: &str,
-    toks: &[Span],
-    value: Span,
-    base: &[QueryFilter],
-) -> Option<(Span, QueryComparisonOp)> {
+pub(crate) fn comma_duration_cue(src: &str, toks: &[Span], value: Span) -> Option<(Span, QueryComparisonOp)> {
     let before = src[..value.start as usize].trim_end_matches(super::same_line_gap_char).strip_suffix(',')?;
     let (start, cue) = duration_head(src, toks, before.len() as u32)?;
     let span = Span::new(start, value.end);
     if src[span.range()].chars().any(|c| turbo_unicode::whitespace::is_line_break(c as u32)) {
         return None;
     }
-    (!follows_value(src, toks, base, start)).then_some((span, super::cue_op(cue)))
+    starts_duration_phrase(src, toks, start).then_some((span, super::cue_op(cue)))
 }
 
-/// `3 days notice minimum, 2 hours setup` leaves the qualifier with the
-/// first value. A direct coordinator (`or at least,`) starts a new bound.
-fn follows_value(src: &str, toks: &[Span], base: &[QueryFilter], start: u32) -> bool {
-    if super::prev_tokens(src, toks, start)
-        .0
-        .is_some_and(|(_, word)| with_lowercase(word, |w| matches!(w, "or" | "and" | "but" | "o" | "y" | "pero")))
-    {
-        return false;
-    }
-
-    // Scan back only to the nearest clause boundary. Every candidate
-    // has a comma after its head, so successive searches do not overlap.
-    let prior = &src[..start as usize];
-    let from = prior
-        .char_indices()
-        .rev()
-        .find_map(|(i, c)| {
-            if matches!(c, ',' | '.' | ':')
-                && prior[..i].ends_with(char::is_numeric)
-                && prior[i + 1..].starts_with(char::is_numeric)
-            {
-                return None;
-            }
-            (matches!(c, ',' | '.' | ';' | ':' | '!' | '?') || turbo_unicode::whitespace::is_line_break(c as u32))
-                .then_some(i + c.len_utf8())
+/// Cross a comma only when the head starts a phrase. After an ordinary
+/// noun it can qualify that noun (`an adult maximum, 3 days notice`).
+/// A preposition or request can introduce a duration regardless of
+/// earlier counts (`book 2 rooms for at least, 3 days`).
+fn starts_duration_phrase(src: &str, toks: &[Span], start: u32) -> bool {
+    let before = src[..start as usize].trim_end_matches(super::same_line_gap_char);
+    if before.is_empty()
+        || before.ends_with(|c| {
+            matches!(c, ',' | '.' | ';' | ':' | '!' | '?' | '(' | '[')
+                || turbo_unicode::whitespace::is_line_break(c as u32)
         })
-        .unwrap_or(0);
-    // Raw filters are sorted by source start. A price, quantity or
-    // duration can own a qualifier even with a noun phrase in between.
-    let first = base.partition_point(|f| (f.span.start as usize) < from);
-    if base[first..].iter().take_while(|f| f.span.start < start).any(|f| {
-        f.span.end <= start
-            && matches!(f.kind, FilterKind::Temporal(_) | FilterKind::Money(_) | FilterKind::Quantity(_))
-    }) {
+    {
         return true;
     }
-    // A count without a recognized unit (`five guests`) has no filter.
-    prior[from..].split(|c: char| !c.is_alphanumeric()).any(|word| {
-        !word.is_empty() && (word.chars().all(char::is_numeric) || with_lowercase(word, crate::extract::is_count_word))
-    })
+    let Some((span, word)) = super::prev_tokens(src, toks, start).0 else { return false };
+    span.end < start
+        && with_lowercase(word, |w| {
+            matches!(w, "or" | "and" | "but" | "o" | "y" | "pero")
+                || matches!(w, "for" | "por" | "durante" | "para" | "no" | "not")
+                || matches!(w, "need" | "needs" | "require" | "requires")
+                || matches!(w, "necesito" | "necesita" | "necesitamos" | "necesitan" | "requiere" | "requieren")
+        })
 }
 
 fn duration_head(src: &str, toks: &[Span], end: u32) -> Option<(u32, turbo_grammar::time::ComparisonCue)> {
@@ -259,7 +236,7 @@ fn duration_head(src: &str, toks: &[Span], end: u32) -> Option<(u32, turbo_gramm
             | ["al", "menos"]
             | ["como", _]
             | ["por", "lo", "menos"]
-            | ["less" | "more", "than"]
+            | ["less" | "more" | "fewer", "than"]
     )
     .then_some((words[start].0.start, cue))
 }

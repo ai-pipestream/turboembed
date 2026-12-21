@@ -9,7 +9,7 @@ use turbo_analysis::Span;
 use turbo_analysis_layers::{DAY_SECONDS, Date, Portion, Relation, TimeGrain, TimeKind};
 
 use crate::lang_model::{is_despues, is_negatable_relation, joined_negation, with_lowercase};
-use crate::model::{QueryFilter, TemporalFilter};
+use crate::model::TemporalFilter;
 use crate::one_pass_filters::{
     CUE_SEPARATORS, prev_tokens, same_line_gap_char, same_line_whitespace_gap, widen_numeric_cue,
 };
@@ -33,7 +33,6 @@ pub(crate) fn enrich_temporal(
     t: TemporalFilter,
     unit: Option<Span>,
     dutch: bool,
-    base: &[QueryFilter],
 ) -> Option<(Span, Span, QueryComparisonOp, TemporalFilter)> {
     let mut value_span = val_span;
     if t.kind == TimeKind::Duration && matches!(t.modifier.relation, Relation::More | Relation::Less) {
@@ -45,7 +44,7 @@ pub(crate) fn enrich_temporal(
     }
     let already_bounded = t.start_epoch_seconds.is_some() != t.end_epoch_seconds.is_some()
         || existing_temporal_op(&t) == Some(QueryComparisonOp::Range);
-    let (span, op, mut t) = relate_temporal(src, toks, val_span, t, unit, base)?;
+    let (span, op, mut t) = relate_temporal(src, toks, val_span, t, unit)?;
     if already_bounded {
         // The query profile already folded a leading negation cue into the
         // mention; the value span starts after it, as for an unnegated bound.
@@ -257,7 +256,6 @@ fn relate_temporal(
     val_span: Span,
     mut t: TemporalFilter,
     unit: Option<Span>,
-    base: &[QueryFilter],
 ) -> Option<(Span, QueryComparisonOp, TemporalFilter)> {
     if week_counted_times(src, toks, val_span, &t) {
         return None;
@@ -281,9 +279,11 @@ fn relate_temporal(
                 return Some((Span::new(cue_span.start + offset as u32, val_span.end), op, t));
             }
         }
-        // A head joined into one token (`longer<U+2060>than`) or glued
-        // to its value carries its connector inside. Both helpers
-        // decline negations and whole-token comparison cues.
+        // A head joined into one token (`longer<U+2060>than 3 days`,
+        // `much<U+2060>longer<U+2060>than 3 days`) or glued to its value
+        // (`longer<U+2060>than<U+2060>3 days`) carries its connector
+        // inside; both checks run whenever the spaced pair did not
+        // match; negation and whole-token cues decline in the helper.
         let neg = prev.1.map(|(_, word)| word);
         if let (Some((sp, word)), _, _) = prev {
             let parts: Vec<(u32, &str)> = crate::one_pass_filters::cue_parts(word)
@@ -300,7 +300,7 @@ fn relate_temporal(
         {
             return Some((span, op, t));
         }
-        let (span, op) = crate::one_pass_filters::comma_duration_cue(src, toks, val_span, base)
+        let (span, op) = crate::one_pass_filters::comma_duration_cue(src, toks, val_span)
             .unwrap_or_else(|| widen_numeric_cue(src, toks, val_span, unit));
         if op != QueryComparisonOp::Eq {
             // A sign (`< 3 hours`) also names the relation; a cue word leaves it.
