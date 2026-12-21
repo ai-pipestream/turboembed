@@ -113,6 +113,8 @@ fn a_comma_ends_an_ambiguous_clause_before_a_duration() {
         "the show is not over, 3 days",
         "wait no more, 3 days delivery",
         "no less, 3 days",
+        "no minimum, 3 days notice",
+        "no maximum, 3 days notice",
         "up to, 3 days",
         "not above, 3 days",
         "no over, 3 days",

@@ -196,7 +196,7 @@ fn starts_duration_phrase(src: &str, toks: &[Span], start: u32) -> bool {
     span.end < start
         && with_lowercase(word, |w| {
             matches!(w, "or" | "and" | "but" | "o" | "y" | "pero")
-                || matches!(w, "for" | "por" | "durante" | "para" | "no" | "not")
+                || matches!(w, "for" | "por" | "durante" | "para" | "not")
                 || matches!(w, "need" | "needs" | "require" | "requires")
                 || matches!(w, "necesito" | "necesita" | "necesitamos" | "necesitan" | "requiere" | "requieren")
         })

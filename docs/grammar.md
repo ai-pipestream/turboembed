@@ -1461,7 +1461,7 @@ language and direction:
   without the comma. A comma still separates two durations (`3 min, 3
   days`) or ends a clause (`the show is not over, 3 days`). To cross
   the comma, the comparison must start a clause or follow a conjunction,
-  duration preposition, negation or request, as in `book 2 rooms for
+  duration preposition, `not` or request, as in `book 2 rooms for
   at least, 3 days`. In `an adult maximum, 3 days notice` and `3 days
   notice minimum, 2 hours setup` the next duration stays bare. With
   commas on both sides (`2 hours, at least, 3 days`), the comparison
