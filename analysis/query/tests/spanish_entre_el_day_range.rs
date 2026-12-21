@@ -362,3 +362,102 @@ fn day_one_aliases_work_with_an_article_on_either_endpoint() {
         }
     }
 }
+
+/// A yearless February 29 pairs with February 28 of the next year
+/// (docs/grammar.md). That pairing is no descent, so an article or a
+/// spelled day keeps the bare form's range and its whole surface.
+#[test]
+fn a_february_29_pair_reads_the_same_leap_range_in_every_form() {
+    let bare = "entre 29 y 28 de febrero";
+    for language in ["en", "es", "nl"] {
+        let analyzer = analyzer(language);
+        let want = |query: &str| {
+            let row = (query.to_owned(), QueryComparisonOp::Range, Some(day("2028-02-29")), Some(day("2029-03-01")));
+            (vec![row], String::new())
+        };
+        assert_eq!(rows(&analyzer, bare), want(bare), "{language}");
+        for query in [
+            "entre el 29 y el 28 de febrero",
+            "entre el 29 y 28 de febrero",
+            "entre 29 y el 28 de febrero",
+            "entre veintinueve y veintiocho de febrero",
+            "entre el veintinueve y el veintiocho de febrero",
+        ] {
+            assert_eq!(rows(&analyzer, query), want(query), "{language} {query}");
+        }
+    }
+}
+
+/// With a year the February 29 pair is an inverted range, refused whole
+/// in its bare form. With an article the last day keeps its own reading
+/// and takes the year: one filter, never a yearless leap range beside a
+/// separate year. A year with no February 29 has no pairing at all.
+#[test]
+fn a_february_29_pair_with_a_year_keeps_the_year_on_one_date() {
+    for language in ["en", "es", "nl"] {
+        let analyzer = analyzer(language);
+        for year in [" de 2032", " 2032", " del 2032", ", 2032", ", de 2032", ", del 2032", " del 32"] {
+            for days in ["entre 29 y 28", "entre veintinueve y veintiocho"] {
+                let query = format!("{days} de febrero{year}");
+                assert_eq!(rows(&analyzer, &query).0, Vec::new(), "{language} {query}");
+            }
+            for days in ["entre el 29 y el 28", "entre el 29 y 28", "entre 29 y el 28"] {
+                let query = format!("{days} de febrero{year}");
+                let row = (
+                    format!("28 de febrero{year}"),
+                    QueryComparisonOp::Range,
+                    Some(day("2032-02-28")),
+                    Some(day("2032-02-29")),
+                );
+                assert_eq!(rows(&analyzer, &query).0, vec![row], "{language} {query}");
+            }
+        }
+        // The month takes `, de <year>` as the day does.
+        let month =
+            ("febrero, de 2032".to_owned(), QueryComparisonOp::Range, Some(day("2032-02-01")), Some(day("2032-03-01")));
+        assert_eq!(rows(&analyzer, "febrero, de 2032").0, vec![month], "{language}");
+        for (days, last) in
+            [("entre 29 y 28", "28"), ("entre el 29 y el 28", "28"), ("entre veintinueve y veintiocho", "veintiocho")]
+        {
+            let query = format!("{days} de febrero de 2026");
+            let row = (
+                format!("{last} de febrero de 2026"),
+                QueryComparisonOp::Range,
+                Some(day("2026-02-28")),
+                Some(day("2026-03-01")),
+            );
+            assert_eq!(rows(&analyzer, &query).0, vec![row], "{language} {query}");
+        }
+    }
+}
+
+/// A number the month does not take as its year leaves the yearless leap
+/// range whole, beside its own filter.
+#[test]
+fn a_february_29_pair_keeps_its_range_beside_a_quantity_or_a_clock() {
+    for language in ["en", "es", "nl"] {
+        let analyzer = analyzer(language);
+        for days in ["entre el 29 y el 28", "entre 29 y el 28", "entre 29 y 28"] {
+            let range = format!("{days} de febrero");
+            for (tail, other) in [(" 10 kg", "10 kg"), (" 12:30", "12:30"), (" a las 12:30", "12:30")] {
+                let query = format!("{range}{tail}");
+                let surfaces: Vec<_> =
+                    analyzer.analyze(&query).unwrap().filters.into_iter().map(|f| f.surface).collect();
+                assert_eq!(surfaces, [range.as_str(), other], "{language} {query}");
+            }
+        }
+    }
+}
+
+/// `uno` after `y` falls back before `del` as before `de`: the phrase
+/// reads as its article twin does.
+#[test]
+fn a_trailing_uno_before_del_reads_as_its_article_twin() {
+    let bounds = |rows: Vec<Row>| rows.into_iter().map(|r| (r.1, r.2, r.3)).collect::<Vec<_>>();
+    for language in ["en", "es", "nl"] {
+        let analyzer = analyzer(language);
+        let twin = bounds(rows(&analyzer, "entre el 30 y el 1 del próximo mes").0);
+        assert!(!twin.is_empty(), "{language}");
+        assert_eq!(bounds(rows(&analyzer, "entre 30 y uno del próximo mes").0), twin, "{language}");
+    }
+}

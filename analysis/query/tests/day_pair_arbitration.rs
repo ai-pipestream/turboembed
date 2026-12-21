@@ -70,6 +70,8 @@ fn partial_connectors_and_foreign_months_leave_the_baseline_dates_and_clocks() {
         ("es", "31 ~ el 2 de julio", &["2 de julio"]),
         ("es", "31 al el 2 de julio", &["2 de julio"]),
         ("es", "entre 31 y el 2 de julio", &["2 de julio"]),
+        ("es", "entre el 31 y el 2 de julio", &["2 de julio"]),
+        ("es", "entre el 31 y 2 de julio", &["2 de julio"]),
         ("es", "dec 31 ~ el 24 de julio", &["dec 31", "24 de julio"]),
         ("es", "may 20 \u{2013} 5 juli", &["may 20"]),
         ("es", "julio 31 \u{2013} 2", &["julio 31"]),
