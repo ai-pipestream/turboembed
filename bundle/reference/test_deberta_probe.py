@@ -39,15 +39,34 @@ class ProbeTest(unittest.TestCase):
             "FULL_DEVICE_NAME": "test NPU", npu.driver_version: 12, npu.compiler_version: 34,
         }[key]
         self.fresh = self.device()
-        self.cached = self.device()
+        self.cached = self.imported()
         self.cpu_model = self.device()
         self.core.compile_model.side_effect = [self.fresh, self.cpu_model]
         self.core.import_model.return_value = self.cached
 
+    @staticmethod
+    def properties(devices="NPU", compiler=npu.CompilerType.DRIVER, version=34):
+        values = {"EXECUTION_DEVICES": devices, npu.compiler_version: version}
+        if compiler is not None:
+            values[npu.compiler_type] = compiler
+
+        def get_property(key):
+            if key not in values:
+                # What OpenVINO 2026.5 raises for NPU_COMPILER_TYPE on a reimported blob.
+                raise RuntimeError(f"Unsupported configuration key: {key}")
+            return values[key]
+        return get_property
+
     def device(self):
         device = MagicMock()
-        device.get_property.side_effect = {"EXECUTION_DEVICES": "NPU", npu.compiler_type: npu.CompilerType.DRIVER,
-                                           npu.compiler_version: 34}.__getitem__
+        device.get_property.side_effect = self.properties()
+        return device
+
+    def imported(self):
+        # A reimported blob reports its device and compiler version, but not
+        # the compiler type: that belongs to the compile the blob came from.
+        device = MagicMock()
+        device.get_property.side_effect = self.properties(compiler=None)
         return device
 
     def invoke(self, sha=None):
@@ -137,7 +156,7 @@ class ProbeTest(unittest.TestCase):
             with self.subTest(devices=devices, compiler=compiler, version=version):
                 self.core.compile_model.return_value = self.fresh
                 self.core.compile_model.side_effect = None
-                self.fresh.get_property.side_effect = [devices, compiler, version]
+                self.fresh.get_property.side_effect = self.properties(devices, compiler, version)
                 with self.assertRaises(ValueError):
                     self.invoke()
                 self.assertEqual(self.read()["status"], "failed")
@@ -150,9 +169,22 @@ class ProbeTest(unittest.TestCase):
 
     def test_changed_cached_device(self):
         self.fresh.side_effect = self.predict
-        self.cached.get_property.side_effect = [["NPU.1"], npu.CompilerType.DRIVER, 34]
+        self.cached.get_property.side_effect = self.properties(["NPU.1"], None)
         with self.assertRaisesRegex(ValueError, "changed execution device"):
             self.invoke()
+        self.cached.assert_not_called()
+
+    def test_reject_cached_fallback(self):
+        for devices, version in [(["CPU", "NPU"], 34), (["NPU"], 99)]:
+            with self.subTest(devices=devices, version=version):
+                self.core.compile_model.side_effect = [self.fresh, self.cpu_model]
+                self.fresh.side_effect = self.predict
+                self.cached.get_property.side_effect = self.properties(devices, None, version)
+                with self.assertRaises(ValueError):
+                    self.invoke()
+                report = self.read()
+                self.assertEqual((report["status"], report["stage"]), ("failed", "import"))
+                self.output.unlink()
         self.cached.assert_not_called()
 
     def test_cached_output_drift(self):
