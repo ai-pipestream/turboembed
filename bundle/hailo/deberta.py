@@ -73,6 +73,8 @@ class RelativeScore(nn.Module):
 
 
 class Attention(nn.Module):
+    fixed_shifts = False
+
     def __init__(self, block, rel_embeddings, offsets):
         super().__init__()
         attention = block.attention.self
@@ -81,12 +83,19 @@ class Attention(nn.Module):
         self.query = attention.query_proj
         self.key = attention.key_proj
         self.value = attention.value_proj
+        if self.fixed_shifts:
+            identity = torch.eye(32).expand(1, self.heads, -1, -1).contiguous()
+            self.register_buffer("identity", identity)
         # Relative position projections are constants for a fixed checkpoint.
         # c2p uses (i-j); p2c uses (j-i) and transposes the resulting scores.
         center = attention.pos_ebd_size
         for name, proj, source, direction in (("c2p", self.key, self.query, 1),
                                               ("p2c", self.query, self.key, -1)):
             indices = (center + direction * offsets).clamp(0, 2 * center - 1)
+            if self.fixed_shifts:
+                table = proj(rel_embeddings[:2 * center].unsqueeze(0))[0][indices]
+                setattr(self, name, ShiftedScores(table.reshape(-1, self.heads, self.width)))
+                continue
             vectors = proj(rel_embeddings[indices]).reshape(-1, self.heads, self.width)
             # Fuse the per-head constant dot into the content projection. The
             # compiler recognizes a 2D Linear weight, unlike a batched MatMul
@@ -102,7 +111,7 @@ class Attention(nn.Module):
     def heads_of(self, x):
         return x.reshape(1, -1, self.heads, self.width).transpose(1, 2)
 
-    def forward(self, x, bias, live):
+    def attention_only(self, x, bias, live):
         q, k, v = (self.heads_of(proj(x)) for proj in (self.query, self.key, self.value))
         scale = math.sqrt(3 * self.width)
         length = x.shape[1]
@@ -114,8 +123,68 @@ class Attention(nn.Module):
         # An excluded query has uniform attention in the upstream encoder.
         prob = torch.softmax((scores + bias) * query_live, dim=-1)
         context = torch.matmul(prob, v).transpose(1, 2).reshape_as(x)
-        attention = self.output(context, x)
+        return self.output(context, x)
+
+    def forward(self, x, bias, live):
+        attention = self.attention_only(x, bias, live)
         return self.feed_forward(self.intermediate(attention), attention)
+
+
+class FixedShift(nn.Module):
+    """Select one bit of the per-query displacement without a dynamic gather."""
+
+    def __init__(self, heads, length, bit):
+        super().__init__()
+        distance = 1 << bit
+        move = ((length - 1 - torch.arange(length)) & distance).bool()
+        self.register_buffer("move", move.float().view(1, length, 1).repeat(1, 1, heads * length * 2))
+        self.register_buffer("stay", 1 - self.move)
+        permutation = torch.eye(2 * length).roll(-distance, 0)
+        self.register_buffer("shifter", torch.block_diag(*([permutation] * heads)))
+
+    def forward(self, scores):
+        shifted = nn.functional.linear(scores, self.shifter)
+        return self.stay * scores + self.move * shifted
+
+
+class ShiftedScores(nn.Module):
+    """Read a fixed relative-position table with conditional shifts."""
+
+    def __init__(self, vectors):
+        super().__init__()
+        self.length = (len(vectors) + 1) // 2
+        self.heads = vectors.shape[1]
+        if len(vectors) != 63:
+            raise ValueError("fixed shifts require a 32-token relative-position table")
+        padded = nn.functional.pad(vectors.transpose(0, 1), (0, 0, 0, 1))
+        self.register_buffer("weight", torch.block_diag(*padded.unbind(0)))
+        self.register_buffer("offset", None)
+        self.shifts = nn.ModuleList(FixedShift(self.heads, self.length, bit) for bit in range(5))
+        select = torch.eye(2 * self.length)[:self.length]
+        self.register_buffer("select", torch.block_diag(*([select] * self.heads)))
+
+    def forward(self, projected):
+        scores = nn.functional.linear(projected, self.weight, self.offset)
+        for shift in self.shifts:
+            scores = shift(scores)
+        sliced = nn.functional.linear(scores, self.select)
+        return sliced.view(1, self.length, self.heads, self.length).transpose(1, 2)
+
+
+class ShiftedAttention(Attention):
+    fixed_shifts = True
+
+    def attention_only(self, x, bias, live):
+        q, k, v = (proj(x) for proj in (self.query, self.key, self.value))
+        flags = live[:, :, :self.heads * 32].reshape(1, 32, self.heads, 32).transpose(1, 2)
+        scale = math.sqrt(3 * self.width)
+        c2p = self.c2p(q)
+        p2c = torch.matmul(flags * self.identity, self.p2c(k).transpose(-1, -2))
+        scores = torch.matmul(self.heads_of(q), self.heads_of(k).transpose(-2, -1) / scale)
+        scores = scores + (c2p / scale + p2c / scale)
+        prob = torch.softmax((scores + bias) * flags, dim=-1)
+        context = torch.matmul(prob, self.heads_of(v)).transpose(1, 2).reshape_as(x)
+        return self.output(context, x)
 
 
 def validated_config(model, length):
@@ -131,9 +200,12 @@ def validated_config(model, length):
 
 class FixedEncoder(nn.Module):
     @torch.no_grad()
-    def __init__(self, model, length):
+    def __init__(self, model, length, *, fixed_shifts=False, cut_final_feed_forward=False):
         super().__init__()
         cfg = validated_config(model, length)
+        if fixed_shifts and length != 32:
+            raise ValueError("fixed shifts require a 32-token encoder")
+        self.cut_final_feed_forward = cut_final_feed_forward
         self.live_width = max(cfg.hidden_size, cfg.num_attention_heads * length)
         self.embedding_norm = model.embeddings.LayerNorm
         positions = torch.empty(1, length, 1)
@@ -141,12 +213,15 @@ class FixedEncoder(nn.Module):
                                           max_position=model.encoder.max_relative_positions).squeeze(0)
         offsets = torch.cat((buckets[1:, 0].flip(0), buckets[0]))
         relative = model.encoder.get_rel_embedding()
-        self.layers = nn.ModuleList(Attention(block, relative, offsets) for block in model.encoder.layer)
+        attention = ShiftedAttention if fixed_shifts else Attention
+        self.layers = nn.ModuleList(attention(block, relative, offsets) for block in model.encoder.layer)
 
     def forward(self, word_rows, attn_bias, live):
         x = self.embedding_norm(word_rows) * live[..., :word_rows.shape[-1]]
-        for layer in self.layers:
+        for layer in self.layers[:-1] if self.cut_final_feed_forward else self.layers:
             x = layer(x, attn_bias, live)
+        if self.cut_final_feed_forward:
+            return self.layers[-1].attention_only(x, attn_bias, live)
         return x
 
 

@@ -62,16 +62,20 @@ def load(bundle):
 
 
 @torch.no_grad()
-def export(bundle, calibration, out, seq, frames=None, *, gather_relative=False, cut_final_feed_forward=False):
+def export(bundle, calibration, out, seq, frames=None, *, gather_relative=False, fixed_shifts=False,
+           cut_final_feed_forward=False):
     from deberta import FixedEncoder, GatherEncoder
 
     model, tokenizer = load(bundle)
+    if gather_relative and fixed_shifts:
+        raise ValueError("gather and fixed-shift encoders are mutually exclusive")
     if gather_relative:
         fixed = GatherEncoder(model, seq, cut_final_feed_forward=cut_final_feed_forward).eval()
-    elif cut_final_feed_forward:
-        raise ValueError("cutting the final feed-forward stage requires the gather encoder")
     else:
-        fixed = FixedEncoder(model, seq).eval()
+        if cut_final_feed_forward and not fixed_shifts:
+            raise ValueError("cutting the final feed-forward stage requires gather or fixed shifts")
+        fixed = FixedEncoder(model, seq, fixed_shifts=fixed_shifts,
+                             cut_final_feed_forward=cut_final_feed_forward).eval()
     tokenizer.enable_truncation(seq)
     captured = {k: [] for k in ("word_rows", "attn_bias", "token_live", "reference")} if frames else None
     count = 0
@@ -138,8 +142,10 @@ if __name__ == "__main__":
     parser.add_argument("--frames", type=Path, help="write compiler calibration inputs and reference states (.npz)")
     parser.add_argument("--gather-relative", action="store_true",
                         help="use constant relative-position gathers instead of Fourier projections")
+    parser.add_argument("--fixed-shifts", action="store_true",
+                        help="use fixed conditional shifts for the S32 relative-position lookup")
     parser.add_argument("--cut-final-feed-forward", action="store_true",
                         help="end after the final attention output and leave the last feed-forward stage on the host")
     args = parser.parse_args()
     export(args.bundle, args.calibration, args.out, args.seq, args.frames, gather_relative=args.gather_relative,
-           cut_final_feed_forward=args.cut_final_feed_forward)
+           fixed_shifts=args.fixed_shifts, cut_final_feed_forward=args.cut_final_feed_forward)
