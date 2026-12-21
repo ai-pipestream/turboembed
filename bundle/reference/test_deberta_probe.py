@@ -10,7 +10,7 @@ import openvino as ov
 from openvino.properties import intel_npu as npu
 
 from .deberta_probe import probe
-from .deberta_rows import digest
+from .deberta_rows import digest, failed_cpu_limits, within_cpu_limits
 
 
 class ProbeTest(unittest.TestCase):
@@ -187,6 +187,43 @@ class ProbeTest(unittest.TestCase):
                 self.output.unlink()
         self.cached.assert_not_called()
 
+    def test_case_limits(self):
+        for error, cosine, failed in [
+            (0.024, 0.99999, []),
+            (0.025, 1, ["max_abs"]),
+            (0.008, 0.99998, ["min_cosine"]),
+            (0.07115, 0.9999839, ["max_abs", "min_cosine"]),
+            (float("nan"), float("nan"), ["max_abs", "min_cosine"]),
+        ]:
+            row = {"max_abs": error, "min_cosine": cosine}
+            with self.subTest(row=row):
+                self.assertEqual(failed_cpu_limits(row), failed)
+                self.assertEqual(within_cpu_limits(row), not failed)
+
+    def test_zero_output_keeps_case(self):
+        self.fresh.side_effect = [[np.array([[[2], [0]]], np.float16)], [np.zeros((1, 2, 1), np.float16)]]
+        with self.assertRaisesRegex(ValueError, "zero hidden state"):
+            self.invoke()
+        report = self.read()
+        self.assertEqual((report["status"], report["stage"]), ("failed", "fresh inference"))
+        good, bad = report["fresh"]["cases"]
+        self.assertEqual(good["failed_limits"], [])
+        self.assertEqual((bad["case"], bad["length"]), (2, 2))
+        self.assertGreaterEqual(bad["inference_ms"], 0)
+        self.assertNotIn("failed_limits", bad)
+        self.assertNotIn("within_cpu_limits", report["fresh"])
+
+    def test_driver_error_keeps_case(self):
+        self.fresh.side_effect = RuntimeError("DEVICE_LOST")
+        with self.assertRaisesRegex(RuntimeError, "DEVICE_LOST"):
+            self.invoke()
+        report = self.read()
+        self.assertEqual(report["error"], "DEVICE_LOST")
+        case, = report["fresh"]["cases"]
+        self.assertEqual((case["case"], case["length"]), (1, 1))
+        self.assertGreaterEqual(case["inference_ms"], 0)
+        self.assertNotIn("max_abs", case)
+
     def test_cached_output_drift(self):
         self.fresh.side_effect = self.cpu_model.side_effect = self.predict
         self.cached.return_value = [np.ones((1, 2, 1), np.float16)]
@@ -194,6 +231,8 @@ class ProbeTest(unittest.TestCase):
             self.invoke()
         report = self.read()
         self.assertFalse(report["cached"]["within_cpu_limits"])
+        self.assertEqual(report["cached"]["cases"][0]["failed_limits"], ["max_abs"])
+        self.assertEqual(report["fresh"]["cases"][0]["failed_limits"], [])
         self.assertTrue(report["fresh"]["within_cpu_limits"])
 
 

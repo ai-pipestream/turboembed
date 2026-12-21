@@ -10,7 +10,7 @@ import numpy as np
 import openvino as ov
 from openvino.properties import intel_npu as npu
 
-from .deberta_rows import differences, digest, frame, validate_ports, within_cpu_limits
+from .deberta_rows import differences, digest, failed_cpu_limits, frame, validate_ports, within_cpu_limits
 
 
 def read_export(core, root, cpu_sha256, report):
@@ -56,13 +56,20 @@ def timed(operation):
 
 def measure(compiled, cases, result):
     rows = result["cases"] = []
-    for inputs, expected in cases:
+    for index, (inputs, expected) in enumerate(cases, 1):
         n = len(expected)
-        actual = compiled(inputs)[0]
+        row = {"case": index, "length": n}
+        rows.append(row)
+        start = time.perf_counter_ns()
+        try:
+            actual = compiled(inputs)[0]
+        finally:
+            row["inference_ms"] = (time.perf_counter_ns() - start) / 1e6
         if actual.shape != (1, inputs["input_ids"].size, expected.shape[1]) or actual.dtype != np.float16:
             raise ValueError("unexpected hidden-state output")
-        rows.append({"length": n, **differences(expected, actual[0, :n])})
-    result["within_cpu_limits"] = all(within_cpu_limits(row) for row in rows)
+        row.update(differences(expected, actual[0, :n]))
+        row["failed_limits"] = failed_cpu_limits(row)
+    result["within_cpu_limits"] = not any(row["failed_limits"] for row in rows)
     full = next(inputs for inputs, expected in cases if inputs["input_ids"].size == len(expected))
     for _ in range(5):
         compiled(full)

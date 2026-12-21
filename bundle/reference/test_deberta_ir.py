@@ -35,7 +35,11 @@ class DebertaIrTest(unittest.TestCase):
             graph, cases = read_export(core, out, digest(out / "cpu.json"), {})
             result = {}
             measure(core.compile_model(graph, "CPU", {"INFERENCE_PRECISION_HINT": "f32"}), cases, result)
-            self.assertEqual(result["cases"], rows)
+            self.assertTrue(result["within_cpu_limits"])
+            for i, (actual, expected) in enumerate(zip(result["cases"], rows, strict=True), 1):
+                elapsed = actual["inference_ms"]
+                self.assertGreaterEqual(elapsed, 0)
+                self.assertEqual(actual, {**expected, "case": i, "inference_ms": elapsed, "failed_limits": []})
             with self.assertRaises(FileExistsError):
                 export(BUNDLE, out, 64)
 

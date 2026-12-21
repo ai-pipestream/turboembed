@@ -575,6 +575,14 @@ and both NPU runs use the first full frame for five warm-ups followed
 by 50 synchronous calls. The median and 95th percentile include input
 and output handling.
 
+Read `cases` separately for `fresh`, `cached` and `cpu`. Match inputs by
+`case` (starting at 1), since several inputs can have the same length.
+Each completed comparison lists the metrics that missed their limits in
+`failed_limits`. An empty list means both passed. A driver exception or
+an invalid output such as a zero live row leaves the failing case and its
+`inference_ms` in the report without a verdict. This wall time includes
+host work and cannot establish whether the driver reset the device.
+
 Keep the JSON and full log together, including any refused operator.
 A missing NPU, compiler substitution, failed import or live rows outside
 the CPU limits cause a nonzero exit. The CPU limits are a diagnostic
