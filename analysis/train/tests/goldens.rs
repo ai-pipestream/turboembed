@@ -87,15 +87,12 @@ fn java_string(field: &str) -> JavaString {
     JavaString::from_utf16(&units)
 }
 
-/// FNV-1a over 64-bit words.
-struct Digest(u64);
-
-impl Digest {
-    fn add(&mut self, values: &[f64]) {
-        for v in values {
-            self.0 = (self.0 ^ v.to_bits()).wrapping_mul(0x100_0000_01b3);
-        }
-    }
+/// The first eight bytes of the SHA-256 of the values, each as the eight
+/// bytes of its bits, big endian.
+fn digest(steps: &[Vec<f64>]) -> u64 {
+    let bytes: Vec<u8> = steps.iter().flatten().flat_map(|v| v.to_bits().to_be_bytes()).collect();
+    let hash = turbo_goldens::sha256(&bytes);
+    u64::from_be_bytes(hash.0[..8].try_into().unwrap())
 }
 
 /// Trains the run of `path`; `None` when it is not a GIS or QN run. Of
@@ -163,12 +160,8 @@ fn train(path: &Path) -> Option<Outcome> {
     if !trained {
         return Some(Outcome::Refused);
     }
-    let mut digest = Digest(0xcbf2_9ce4_8422_2325);
-    for step in &steps {
-        digest.add(step);
-    }
     let first_sum = steps.first().map_or(0.0, |step| step.iter().sum());
-    Some(Outcome::Trained { iterations: steps.len(), first_sum, digest: digest.0 })
+    Some(Outcome::Trained { iterations: steps.len(), first_sum, digest: digest(&steps) })
 }
 
 fn line(run: &str, outcome: &Outcome) -> String {
