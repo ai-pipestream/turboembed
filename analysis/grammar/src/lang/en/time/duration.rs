@@ -156,10 +156,48 @@ pub(crate) fn b_dur_sum(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     }
     let (a, b) = (duration_of(c, &v[0])?, duration_of(c, &v[1])?);
     // Largest unit first: `1 hour and 30 minutes`, not `30 minutes 1 hour`.
-    if a.finest()? >= b.parts().first()?.0 {
+    // Two parts in one unit read apart as two lengths, except under one
+    // comparison head, where they can only be the one length it compares
+    // (`less than 2 days and 3 days` is a 5-day length, not a 2-day one).
+    let (finest, first) = (a.finest()?, b.parts().first()?.0);
+    let headed = super::compose::compared_length(c) || crate::time::partial::headed(c);
+    if finest > first || (finest == first && !(headed && same_unit_word(v, c))) {
         return None;
     }
-    emit_duration(c, a.plus(&b)?, Modifier::NONE)
+    emit_duration(c, a.summed(&b)?, Modifier::NONE)
+}
+
+/// Whether the two parts of a sum state their shared unit with the same
+/// unit word, singular or plural (`2 days and 3 days`, `1 day and 3
+/// days`), so the second part is more of the same stated length. A
+/// different word for the unit keeps its own reading: `3 months and a
+/// quarter` is the and-a-quarter fraction, not 6 months.
+fn same_unit_word(v: &[Value], c: &Ctx<'_>) -> bool {
+    let second = (c.start + 1..c.end)
+        .rev()
+        .find(|&pos| c.chart.starting_at(pos).any(|(_, n)| n.end as usize == c.end && n.value == v[1]));
+    let Some(mut first) = second else { return false };
+    while first > c.start && (matches!(c.word(first - 1), "and" | "y" | "en") || c.is_punct(first - 1, ',')) {
+        first -= 1;
+    }
+    if first == c.start {
+        return false;
+    }
+    if c.word(first - 1) == c.word(c.end - 1) {
+        return true;
+    }
+    let stated = |w: &str| {
+        [
+            super::ENGLISH_TIMES.lexicon(),
+            crate::lang::es::time::SPANISH_TIMES.lexicon(),
+            crate::lang::nl::time::DUTCH_TIMES.lexicon(),
+        ]
+        .into_iter()
+        .flat_map(|lexicon| lexicon.lookup(w).iter().filter(|e| e.dim == UNIT).map(|e| e.value))
+        .collect::<Vec<_>>()
+    };
+    let (a, b) = (stated(c.word(first - 1)), stated(c.word(c.end - 1)));
+    a.iter().any(|value| b.contains(value))
 }
 
 /// `one hour and a half`: a fraction more of the duration's one unit.

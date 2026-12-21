@@ -114,6 +114,26 @@ impl Duration {
         Some(out)
     }
 
+    /// The sum of two durations stated largest unit first, adding the
+    /// amounts where the two share a unit: `2 days and 3 days` under one
+    /// comparison head is 5 days. `None` when an amount overflows or
+    /// more than three units remain.
+    pub fn summed(&self, other: &Duration) -> Option<Duration> {
+        let mut out = *self;
+        for &(u, n) in other.parts() {
+            match out.parts[..usize::from(out.len)].iter().position(|&(v, _)| v == u) {
+                Some(i) => out.parts[i].1 = out.parts[i].1.checked_add(n)?,
+                None if out.len < 3 => {
+                    out.parts[usize::from(out.len)] = (u, n);
+                    out.len += 1;
+                }
+                None => return None,
+            }
+        }
+        out.parts[..usize::from(out.len)].sort_by_key(|&(u, _)| u);
+        Some(out)
+    }
+
     /// One move after another, as one move: amounts of the same unit add
     /// up and an amount that comes to nothing drops out, so `2 days ago`
     /// moved on by 3 days is 1 day. The parts of a move apply largest unit
@@ -331,6 +351,11 @@ mod tests {
         assert_eq!(d(Unit::Weekend, 3).millis() / 1000, 518_400);
         assert_eq!(Duration::of(Unit::Second, 123_450).millis(), 123_450);
         assert!(d(Unit::Day, 1).plus(&d(Unit::Day, 2)).is_none());
+        assert_eq!(d(Unit::Day, 2).summed(&d(Unit::Day, 3)).unwrap().to_string(), "P5D");
+        assert_eq!(d(Unit::Hour, 1).summed(&d(Unit::Minute, 30)).unwrap().to_string(), "PT1H30M");
+        let week_days = d(Unit::Week, 1).summed(&d(Unit::Day, 2)).unwrap().summed(&d(Unit::Day, 3)).unwrap();
+        assert_eq!(week_days.to_string(), "P1W5D");
+        assert!(Duration::of(Unit::Day, i32::MAX).summed(&d(Unit::Day, 1)).is_none());
         let three = d(Unit::Year, 1).plus(&d(Unit::Month, 1)).unwrap().plus(&d(Unit::Day, 1)).unwrap();
         assert!(three.plus(&d(Unit::Hour, 1)).is_none());
         assert_eq!(d(Unit::Day, 2).negated().parts(), &[(Unit::Day, -2000)]);

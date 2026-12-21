@@ -67,7 +67,7 @@ pub(crate) fn reads_part(parser: &Parser, text: &str, node: u32, value: &TimeVal
 /// `hoogstens`, `como mucho`).
 ///
 /// [`compared_duration`]: crate::lang::en::time::compose::compared_duration
-fn headed(c: &Ctx<'_>) -> bool {
+pub(crate) fn headed(c: &Ctx<'_>) -> bool {
     if crate::lang::en::time::compose::compared_duration(c) {
         return true;
     }
