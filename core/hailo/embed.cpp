@@ -373,20 +373,21 @@ Failure Session::write_ranges(const Rows &r, const turbo_token_range *ranges, ui
 
 /* Row row's frame: each token's word row, quantized as it is written, the
  * pad id's row past the written length, and the bias from the mask. */
-void Session::fill(Slot &slot, uint32_t row) {
+void Session::fill(Slot &slot, uint32_t row, const float *previous) {
     auto &frames = *slot.buffers;
     const ModelDesc &d = model_->desc();
     const Stream &rs = model_->rows(), &bs = model_->bias();
     const int32_t *ids = &ids_[(size_t)row * max_seq_];
     const int32_t *mask = &mask_[(size_t)row * max_seq_];
-    for (uint32_t t = 0; t < rows_.seq; t++) {
-        const float *w = d.word_table + (size_t)ids[t] * d.hidden;
+    const uint32_t copied = previous ? d.seq : rows_.seq;
+    for (uint32_t t = 0; t < copied; t++) {
+        const float *w = previous ? previous + (size_t)t * d.hidden : d.word_table + (size_t)ids[t] * d.hidden;
         for (uint32_t h = 0; h < d.hidden; h++) put(rs, frames.rows.data(), (size_t)t * d.hidden + h, w[h]);
     }
     // Padding repeats the first word row. Copy its quantized bytes, as a
     // short request can leave most of a fixed window unused.
     const size_t row_bytes = (size_t)d.hidden * rs.element_bytes;
-    for (uint32_t t = rows_.seq; t < d.seq; ++t)
+    for (uint32_t t = copied; t < d.seq; ++t)
         std::memcpy(frames.rows.data() + t * row_bytes, frames.rows.data(), row_bytes);
     if (d.token_live) {
         const Stream &ls = model_->live();
@@ -483,7 +484,7 @@ Session::~Session() {
     slots_.clear();
 }
 
-Failure Session::run(float *out, uint64_t &h2d, uint64_t &d2h) {
+Failure Session::run(float *out, uint64_t &h2d, uint64_t &d2h, const float *previous, bool all_states) {
     std::lock_guard<std::recursive_mutex> g(model_->runs());
     if (unusable_)
         return fail(TURBO_E_INVALID_STATE, broken_.empty() ? "a Hailo run failed; release the session" : broken_);
@@ -553,7 +554,13 @@ Failure Session::run(float *out, uint64_t &h2d, uint64_t &d2h) {
                 return;
             }
         }
-        pool(s, out);
+        if (all_states) {
+            const auto &d = model_->desc();
+            const auto &stream = model_->hidden();
+            for (size_t j = 0; j < (size_t)d.seq * d.hidden; ++j) out[j] = get(stream, hidden.data(), j);
+        } else {
+            pool(s, out);
+        }
     };
     const uint64_t frames = uint64_t(rows_.batch) * copies;
     uint64_t completed = 0;
@@ -561,7 +568,7 @@ Failure Session::run(float *out, uint64_t &h2d, uint64_t &d2h) {
         Slot &s = *slots_[frame % slots_.size()];
         if (s.busy) finish(completed++);
         if (failed) break;
-        fill(s, static_cast<uint32_t>(frame / copies));
+        fill(s, static_cast<uint32_t>(frame / copies), previous);
         // Different initial bytes expose untouched output on repeated transfers.
         if (copies == 2)
             std::memset(s.buffers->hidden.data(), frame % 2 ? 0x55 : 0xaa, s.buffers->hidden.size());

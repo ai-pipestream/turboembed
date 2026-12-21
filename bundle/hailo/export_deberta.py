@@ -61,16 +61,7 @@ def load(bundle):
     return model, tokenizer
 
 
-@torch.no_grad()
-def export(bundle, calibration, out, seq, frames=None):
-    from deberta import FixedEncoder
-
-    model, tokenizer = load(bundle)
-    fixed = FixedEncoder(model, seq).eval()
-    tokenizer.enable_truncation(seq)
-    captured = {k: [] for k in ("word_rows", "attn_bias", "token_live", "reference")} if frames else None
-    count = 0
-    largest = 0.
+def calibration_inputs(model, tokenizer, calibration, seq):
     with calibration.open(encoding="utf-8") as samples:
         for line in samples:
             if not line.strip():
@@ -89,21 +80,48 @@ def export(bundle, calibration, out, seq, frames=None):
             length = len(ids)
             tokens = torch.tensor([ids + [0] * (seq - length)], dtype=torch.long)
             live = torch.arange(seq).unsqueeze(0) < length
-            rows = model.embeddings.word_embeddings(tokens)
-            masks = [live]
-            if not count:
-                masks.extend([torch.ones_like(live), torch.zeros_like(live), torch.arange(seq)[None, :] % 2 == 0])
-            for i, mask in enumerate(masks):
-                bias = ((mask.float() - 1) * 100)[:, None, None, :].expand(1, model.config.num_attention_heads, seq, seq).contiguous()
-                reference = model(input_ids=tokens, attention_mask=mask.long()).last_hidden_state
-                token_live = mask.float().unsqueeze(-1).expand(-1, -1, fixed.live_width).contiguous()
-                actual = fixed(rows, bias, token_live)
-                torch.testing.assert_close(actual, reference, rtol=1e-4, atol=1e-4)
-                largest = max(largest, (actual - reference).abs().max().item())
-                if captured is not None and i == 0:
-                    for key, tensor in zip(captured, (rows, bias, token_live, reference)):
-                        captured[key].append(tensor.numpy())
-            count += 1
+            yield tokens, live
+
+
+@torch.no_grad()
+def export(bundle, calibration, out, seq, frames=None, *, fixed_shifts=False, condition_block12=None):
+    from deberta import FixedEncoder
+
+    model, tokenizer = load(bundle)
+    tokenizer.enable_truncation(seq)
+    fixed = FixedEncoder(model, seq, fixed_shifts=fixed_shifts).eval()
+    if condition_block12:
+        if not fixed_shifts or condition_block12 not in ("center", "balance"):
+            raise ValueError("block 12 conditioning requires fixed shifts and center or balance")
+        states = None
+        if condition_block12 == "balance":
+            # Fit only on unmodified calibration passages. Boundary masks
+            # remain independent checks against the original checkpoint.
+            hidden = [model(input_ids=tokens, attention_mask=live.long(), output_hidden_states=True)
+                      .hidden_states[11] for tokens, live in calibration_inputs(model, tokenizer, calibration, seq)]
+            if not hidden:
+                raise ValueError("at least one calibration passage is required")
+            states = torch.cat(hidden)
+        fixed.layers[11] = fixed.layers[11].conditioned(fixed.layers[10].feed_forward.LayerNorm, states)
+    captured = {k: [] for k in ("word_rows", "attn_bias", "token_live", "reference")} if frames else None
+    count = 0
+    largest = 0.
+    for tokens, live in calibration_inputs(model, tokenizer, calibration, seq):
+        rows = model.embeddings.word_embeddings(tokens)
+        masks = [live]
+        if not count:
+            masks.extend([torch.ones_like(live), torch.zeros_like(live), torch.arange(seq)[None, :] % 2 == 0])
+        for i, mask in enumerate(masks):
+            bias = ((mask.float() - 1) * 100)[:, None, None, :].expand(1, model.config.num_attention_heads, seq, seq).contiguous()
+            reference = model(input_ids=tokens, attention_mask=mask.long()).last_hidden_state
+            token_live = mask.float().unsqueeze(-1).expand(-1, -1, fixed.live_width).contiguous()
+            actual = fixed(rows, bias, token_live)
+            torch.testing.assert_close(actual, reference, rtol=1e-4, atol=1e-4)
+            largest = max(largest, (actual - reference).abs().max().item())
+            if captured is not None and i == 0:
+                for key, tensor in zip(captured, (rows, bias, token_live, reference)):
+                    captured[key].append(tensor.numpy())
+        count += 1
     if not count:
         raise ValueError("at least one calibration passage is required")
     print(f"{count} passages plus boundary masks, max absolute hidden-state error {largest:g}")
@@ -120,5 +138,10 @@ if __name__ == "__main__":
     parser.add_argument("out", type=Path)
     parser.add_argument("--seq", type=int, required=True)
     parser.add_argument("--frames", type=Path, help="write compiler calibration inputs and reference states (.npz)")
+    parser.add_argument("--fixed-shifts", action="store_true",
+                        help="experimental multilingual S32 relative scores with fixed shifts")
+    parser.add_argument("--condition-block12", choices=("center", "balance"),
+                        help="experimental block 12 key and relative score conditioning with --fixed-shifts")
     args = parser.parse_args()
-    export(args.bundle, args.calibration, args.out, args.seq, args.frames)
+    export(args.bundle, args.calibration, args.out, args.seq, args.frames, fixed_shifts=args.fixed_shifts,
+           condition_block12=args.condition_block12)

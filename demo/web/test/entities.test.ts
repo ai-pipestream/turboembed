@@ -18,8 +18,8 @@ test("a canonical name gathers different spellings and names the entity", () => 
 
 test("relations between mentions become edges between entities, counted once per pair and kind", () => {
   const of = [0, 1, 0, 2];
-  const edges = link([{ subject: 0, object: 1, kind: "works for", score: 0.6 }, { subject: 2, object: 1, kind: "works for", score: 0.9 }, { subject: 0, object: 2, kind: "is" }, { subject: 3, object: 9, kind: "lost" }], of);
-  assert.deepEqual(edges, [{ from: 0, to: 1, kind: "works for", support: 2, score: 0.9 }]);
+  const edges = link([{ subject: 0, object: 1, kind: "works for", score: 0.6 }, { subject: 2, object: 1, kind: "works for", score: 0.9 }, { subject: 0, object: 2, kind: "is", score: 0.6 }, { subject: 2, object: 0, kind: "is", score: 0.8 }, { subject: 2, object: 2, kind: "invalid" }, { subject: 3, object: 9, kind: "lost" }], of);
+  assert.deepEqual(edges, [{ from: 0, to: 1, kind: "works for", support: 2, score: 0.9 }, { from: 0, to: 0, kind: "is", support: 2, score: 0.8 }]);
 });
 
 test("the layout is the same each time, inside its box, with linked nodes nearer than unlinked ones", () => {

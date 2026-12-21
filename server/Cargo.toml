@@ -22,6 +22,11 @@ required-features = ["full"]
 name = "relations_corpus"
 required-features = ["full"]
 
+# The graph comparison uses the full document codec registry.
+[[example]]
+name = "compare_ner_graphs"
+required-features = ["full"]
+
 [dependencies]
 turbo = { path = "../core" }
 # The analysis result kinds the wire messages carry, and their layer

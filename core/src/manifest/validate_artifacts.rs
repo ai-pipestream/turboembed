@@ -22,13 +22,28 @@ impl Manifest {
                 fits(&at(&format!("backends[{j}]")), b, 32)?;
             }
             fits(&at("target"), &a.target, 32)?;
-            if a.format == Format::Hef {
+            if matches!(a.format, Format::Hef | Format::HefPair) {
                 if a.target.is_empty() {
                     return Err(invalid(format!("manifest.json: {}: required for a compiled HEF", at("target"))));
                 }
-                // The core hands a backend a HEF as one block of bytes, over
-                // the architecture raw weights would describe.
-                if a.files.len() != 1 {
+                if a.format == Format::HefPair {
+                    if a.files.len() != 2
+                        || self.file(&a.files[0]).sha256 == self.file(&a.files[1]).sha256
+                        || a.target != "hailo8"
+                        || self.architecture.as_ref().map(|c| (c.family, c.layers, c.hidden, c.heads))
+                            != Some((Family::DebertaV2, 12, 768, 12))
+                        || a.compute_dtype != Some(Dtype::I8)
+                        || a.fixed_seq != 32
+                        || a.fixed_batch != 1
+                        || a.backends != ["hailo"]
+                        || a.graph_input != GraphInput::Embeddings
+                        || a.graph_output != GraphOutput::HiddenStates
+                    {
+                        return Err(invalid(
+                            "expected two distinct ordered Hailo-8 HEFs for the twelve-block S32 DeBERTa encoder",
+                        ));
+                    }
+                } else if a.files.len() != 1 {
                     return Err(invalid(format!("manifest.json: {}: a HEF is one file", at("files"))));
                 }
                 if a.compute_dtype.is_none() {

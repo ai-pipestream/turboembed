@@ -146,3 +146,160 @@ fn rejects_unsupported_or_overflowing_arrays() {
         assert!(npy::Array::open(&path).is_err());
     }
 }
+
+struct OffsetFake {
+    delta: f32,
+    mode: Mode,
+    calls: usize,
+}
+
+impl Encoder for OffsetFake {
+    fn bias_width(&self) -> usize {
+        4
+    }
+
+    fn run(&mut self, words: &[f32], _bias: &[f32], _flags: &[f32], out: &mut [f32]) -> io::Result<()> {
+        self.calls += 1;
+        for (dst, &src) in out.iter_mut().zip(words) {
+            *dst = src + self.delta;
+        }
+        if self.calls == 4 {
+            match self.mode {
+                Mode::CallbackFailure => return Err(io::Error::other("suffix callback failed")),
+                Mode::Changed => out[0] += 1.,
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn finish(self) -> io::Result<()> {
+        assert_eq!(self.calls, 4);
+        if matches!(self.mode, Mode::FinishFailure) {
+            return Err(io::Error::other("suffix deactivate failed"));
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn pair_suffix_consumes_prefix_output_and_failures_publish_nothing() {
+    let tmp = fixture();
+    let dir = tmp.path();
+    fs::write(dir.join("prefix"), b"prefix-hef").unwrap();
+    fs::write(dir.join("suffix"), b"suffix-hef").unwrap();
+    let dest = dir.join("pair.npy");
+
+    for mode in [Mode::CallbackFailure, Mode::Changed, Mode::FinishFailure] {
+        let err = capture_pair(
+            &dir.join("prefix"),
+            &dir.join("suffix"),
+            &dir.join("rows"),
+            &dir.join("mask"),
+            &dest,
+            |hef, seq, hidden| {
+                assert_eq!((seq, hidden), (2, 3));
+                match hef.as_slice() {
+                    b"prefix-hef" => Ok(OffsetFake { delta: 1.0, mode: Mode::Good, calls: 0 }),
+                    b"suffix-hef" => Ok(OffsetFake { delta: 2.0, mode, calls: 0 }),
+                    other => panic!("unexpected hef {other:?}"),
+                }
+            },
+        )
+        .unwrap_err();
+        assert!(!err.to_string().is_empty());
+        assert!(!dest.exists());
+        assert!(!dir.join("pair.npy.json").exists());
+    }
+
+    // Identical prefix and suffix HEF digests are refused without publishing.
+    let dup = capture_pair(
+        &dir.join("prefix"),
+        &dir.join("prefix"),
+        &dir.join("rows"),
+        &dir.join("mask"),
+        &dest,
+        |_, _, _| Ok(OffsetFake { delta: 1.0, mode: Mode::Good, calls: 0 }),
+    )
+    .unwrap_err();
+    assert!(dup.to_string().contains("two distinct HEF digests"), "{dup}");
+    assert!(!dest.exists());
+    assert!(!dir.join("pair.npy.json").exists());
+
+    capture_pair(
+        &dir.join("prefix"),
+        &dir.join("suffix"),
+        &dir.join("rows"),
+        &dir.join("mask"),
+        &dest,
+        |hef, seq, hidden| {
+            assert_eq!((seq, hidden), (2, 3));
+            match hef.as_slice() {
+                b"prefix-hef" => Ok(OffsetFake { delta: 1.0, mode: Mode::Good, calls: 0 }),
+                b"suffix-hef" => Ok(OffsetFake { delta: 2.0, mode: Mode::Good, calls: 0 }),
+                other => panic!("unexpected hef {other:?}"),
+            }
+        },
+    )
+    .unwrap();
+
+    let mid_bytes: Vec<u8> = (0..12).flat_map(|i| ((i as f32) + 1.0).to_le_bytes()).collect();
+    let end_bytes: Vec<u8> = (0..12).flat_map(|i| ((i as f32) + 3.0).to_le_bytes()).collect();
+    let expected_mid = array("<f4", "2, 2, 3", &mid_bytes);
+    let expected_end = array("<f4", "2, 2, 3", &end_bytes);
+    assert_eq!(fs::read(&dest).unwrap(), expected_end);
+
+    let prefix_hex = sha256(b"prefix-hef").to_hex();
+    let suffix_hex = sha256(b"suffix-hef").to_hex();
+    let pair_hex = sha256(format!("{prefix_hex}{suffix_hex}").as_bytes()).to_hex();
+    let reversed_hex = sha256(format!("{suffix_hex}{prefix_hex}").as_bytes()).to_hex();
+    assert_ne!(pair_hex, reversed_hex);
+    assert_eq!(
+        fs::read_to_string(dir.join("pair.npy.json")).unwrap(),
+        format!(
+            r#"{{"component_hef_sha256": ["{prefix_hex}", "{suffix_hex}"], "hef_sha256": "{pair_hex}", "intermediate_states_sha256": "{}", "states_sha256": "{}"}}"#,
+            sha256(&expected_mid).to_hex(),
+            sha256(&expected_end).to_hex(),
+        )
+    );
+
+    let exists = capture_pair(
+        &dir.join("prefix"),
+        &dir.join("suffix"),
+        &dir.join("rows"),
+        &dir.join("mask"),
+        &dest,
+        |_, _, _| Ok(OffsetFake { delta: 1.0, mode: Mode::Good, calls: 0 }),
+    )
+    .unwrap_err();
+    assert_eq!(exists.kind(), io::ErrorKind::AlreadyExists);
+}
+
+#[test]
+fn cli_parser_supports_optional_suffix_and_rejects_malformed_flags() {
+    let args = |items: &[&str]| parse_args(items.iter().map(OsString::from));
+    assert_eq!(
+        args(&["a.hef", "r.npy", "m.npy", "o.npy"]),
+        Some(CliArgs {
+            hef: "a.hef".into(),
+            suffix: None,
+            rows: "r.npy".into(),
+            mask: "m.npy".into(),
+            output: "o.npy".into(),
+        })
+    );
+    assert_eq!(
+        args(&["p.hef", "r.npy", "m.npy", "o.npy", "--suffix", "s.hef"]),
+        Some(CliArgs {
+            hef: "p.hef".into(),
+            suffix: Some("s.hef".into()),
+            rows: "r.npy".into(),
+            mask: "m.npy".into(),
+            output: "o.npy".into(),
+        })
+    );
+    assert_eq!(args(&["p.hef", "r.npy", "m.npy"]), None);
+    assert_eq!(args(&["p.hef", "r.npy", "m.npy", "o.npy", "--suffix"]), None);
+    assert_eq!(args(&["p.hef", "r.npy", "m.npy", "o.npy", "--suffix", "a.hef", "--suffix", "b.hef"]), None);
+    assert_eq!(args(&["p.hef", "r.npy", "m.npy", "o.npy", "--unknown"]), None);
+}

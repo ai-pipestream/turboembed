@@ -57,7 +57,10 @@ pub(super) fn open_span(schema: Option<&OpenSpanSchema>) -> Result<Option<Extrac
                 )
             };
             built
-                .map(|s| s.with_token_windows(schema.token_windows))
+                .and_then(|s| {
+                    s.with_token_windows(schema.token_windows)
+                        .with_english_mention_verification(schema.verify_english_mentions)
+                })
                 .map_err(|error| Failure::new(TURBO_E_INVALID_ARGUMENT, OPEN_SPAN_FIELD, format!("open_span: {error}")))
         })
         .transpose()

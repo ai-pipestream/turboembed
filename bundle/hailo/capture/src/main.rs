@@ -2,15 +2,20 @@ use std::ffi::{CStr, c_char, c_int, c_void};
 use std::io;
 use turbo_hailo_capture::Encoder;
 
-use std::{env, path::PathBuf, process::ExitCode};
+use std::{env, process::ExitCode};
 
 fn main() -> ExitCode {
-    let args: Vec<_> = env::args_os().skip(1).map(PathBuf::from).collect();
-    let [hef, rows, mask, output] = args.as_slice() else {
-        eprintln!("usage: turbo-hailo-capture MODEL.hef ROWS.npy MASK.npy STATES.npy");
+    let Some(args) = turbo_hailo_capture::parse_args(env::args_os().skip(1)) else {
+        eprintln!("usage: turbo-hailo-capture MODEL.hef ROWS.npy MASK.npy STATES.npy [--suffix SUFFIX.hef]");
         return ExitCode::from(2);
     };
-    match turbo_hailo_capture::capture(hef, rows, mask, output, Device::open) {
+    let result = match &args.suffix {
+        Some(suffix) => {
+            turbo_hailo_capture::capture_pair(&args.hef, suffix, &args.rows, &args.mask, &args.output, Device::open)
+        }
+        None => turbo_hailo_capture::capture(&args.hef, &args.rows, &args.mask, &args.output, Device::open),
+    };
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("capture failed: {error}");

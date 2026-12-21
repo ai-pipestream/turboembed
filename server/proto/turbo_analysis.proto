@@ -1562,6 +1562,9 @@ message OpenSpanSchema
   // Structured entity labels carrying optional prompt text, concept IRI, and
   // scheme identifier. Exclusive with `labels` and `prompts`.
   repeated OpenSpanLabel label_specs = 7;
+  // English GLiNER token windows with the person and location labels only.
+  // Recheck selected mentions with the same checkpoint before ensemble voting.
+  bool verify_english_mentions = 8;
 }
 
 // One entity label for OpenSpanSchema, with optional prompt text and ontology

@@ -62,7 +62,7 @@ pub fn choose(m: &Manifest, backend: &str, formats: u32, arch: &str) -> Result<u
             format!("target {} is not this device's {arch}", a.target)
         } else if formats & format_bit(a.format.value()) == 0 {
             format!("{} is not a format the {backend} backend loads", enum_name(a.format))
-        } else if !matches!(a.format, Format::Safetensors | Format::Hef | Format::OpenvinoIr) {
+        } else if !matches!(a.format, Format::Safetensors | Format::Hef | Format::HefPair | Format::OpenvinoIr) {
             format!("{} is not a format this build hands a backend", enum_name(a.format))
         } else if let Err(e) = &runs {
             e.message.clone()
@@ -257,10 +257,10 @@ impl Weights {
                 let hef = bundle.read_verified_aligned(&art.files[0])?;
                 (Some(hef), None, if art.graph_input == GraphInput::Embeddings { host } else { None })
             }
-            Format::OpenvinoIr => {
-                let xml = bundle.read_verified_aligned(&art.files[0])?;
-                let bin = bundle.read_verified_aligned(&art.files[1])?;
-                (Some(xml), Some(bin), if art.graph_input == GraphInput::Embeddings { host } else { None })
+            Format::HefPair | Format::OpenvinoIr => {
+                let first = bundle.read_verified_aligned(&art.files[0])?;
+                let second = bundle.read_verified_aligned(&art.files[1])?;
+                (Some(first), Some(second), if art.graph_input == GraphInput::Embeddings { host } else { None })
             }
             f => return Err(Error::new(INTERNAL, format!("artifact {:?}: the core hands on no {f:?}", art.name))),
         };
@@ -327,9 +327,9 @@ impl Weights {
             relative: a.relative.map_or([0, 0], |r| [r.position_buckets, r.max_relative_positions]),
             layer_norm_eps: a.layer_norm_eps,
             digests: match art.format {
-                Format::Hef | Format::OpenvinoIr => {
+                Format::Hef | Format::HefPair | Format::OpenvinoIr => {
                     let at = |i: usize| art.files.get(i).map_or([0; 32], |f| digest(&m.file(f).sha256));
-                    [at(0), if art.format == Format::OpenvinoIr { at(1) } else { [0; 32] }]
+                    [at(0), if matches!(art.format, Format::OpenvinoIr | Format::HefPair) { at(1) } else { [0; 32] }]
                 }
                 _ => [[0; 32]; 2],
             },

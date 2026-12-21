@@ -6,6 +6,7 @@ The checkpoint's host reference supplies the weights. Only shared-key
 disentangled attention with both relative terms is implemented.
 """
 import math
+from copy import deepcopy
 
 import torch
 from torch import nn
@@ -31,7 +32,7 @@ class RelativeScore(nn.Module):
         cosine, sine = phase.cos(), phase.sin()
         basis = torch.cat([cosine, sine], dim=1) * (2.0 / offsets)
         basis[:, 0] *= 0.5  # DC occurs once in the real Fourier series.
-        basis = basis.float()
+        basis = basis.to(weight.dtype)
 
         def projection(table):
             linear = nn.Linear(hidden, heads * self.length)
@@ -42,7 +43,7 @@ class RelativeScore(nn.Module):
         self.cos_coeff = projection(basis[:, :self.length])
         self.sin_coeff = projection(basis[:, self.length:])
         for name, values in (("cos", cosine), ("sin", sine)):
-            at_key = values[:self.length].float()
+            at_key = values[:self.length].to(weight.dtype)
             self.register_buffer(name + "_shift", at_key.flip(0).repeat(1, heads)[None, :, :])
             if transposed:
                 self.register_buffer(name + "_phase", at_key.repeat(1, heads)[None, :, :])
@@ -72,7 +73,55 @@ class RelativeScore(nn.Module):
         return self.by_head(scores)
 
 
+class FixedShift(nn.Module):
+    """Select one bit of the per-query displacement without a dynamic gather."""
+
+    def __init__(self, heads, length, bit):
+        super().__init__()
+        distance = 1 << bit
+        move = ((length - 1 - torch.arange(length)) & distance).bool()
+        self.register_buffer("move", move.float().view(1, length, 1).repeat(1, 1, heads * length * 2))
+        self.register_buffer("stay", 1 - self.move)
+        permutation = torch.eye(2 * length).roll(-distance, 0)
+        self.register_buffer("shifter", torch.block_diag(*([permutation] * heads)))
+
+    def forward(self, scores):
+        shifted = nn.functional.linear(scores, self.shifter)
+        return self.stay * scores + self.move * shifted
+
+
+class ShiftedScores(nn.Module):
+    """Keep the upstream dot product separate from the relative-position lookup.
+
+    Each head has 63 offsets and a padding lane. After five conditional shifts,
+    query i reads columns 31-i through 62-i. No selected column wraps around.
+    DFC accepts fixed 2D projections in place of a batched constant MatMul.
+    """
+
+    def __init__(self, vectors):
+        super().__init__()
+        self.length = (len(vectors) + 1) // 2
+        self.heads = vectors.shape[1]
+        if len(vectors) != 63:
+            raise ValueError("fixed shifts require a 32-token relative-position table")
+        padded = nn.functional.pad(vectors.transpose(0, 1), (0, 0, 0, 1))
+        self.register_buffer("weight", torch.block_diag(*padded.unbind(0)))
+        self.register_buffer("offset", None)
+        self.shifts = nn.ModuleList(FixedShift(self.heads, self.length, bit) for bit in range(5))
+        select = torch.eye(2 * self.length)[:self.length]
+        self.register_buffer("select", torch.block_diag(*([select] * self.heads)))
+
+    def forward(self, projected):
+        scores = nn.functional.linear(projected, self.weight, self.offset)
+        for shift in self.shifts:
+            scores = shift(scores)
+        sliced = nn.functional.linear(scores, self.select)
+        return sliced.view(1, self.length, self.heads, self.length).transpose(1, 2)
+
+
 class Attention(nn.Module):
+    fixed_shifts = False
+
     def __init__(self, block, rel_embeddings, offsets):
         super().__init__()
         attention = block.attention.self
@@ -83,10 +132,18 @@ class Attention(nn.Module):
         self.value = attention.value_proj
         # Relative position projections are constants for a fixed checkpoint.
         # c2p uses (i-j); p2c uses (j-i) and transposes the resulting scores.
+        if self.fixed_shifts:
+            identity = torch.eye(32).expand(1, self.heads, -1, -1).contiguous()
+            self.register_buffer("identity", identity)
         center = attention.pos_ebd_size
         for name, proj, source, direction in (("c2p", self.key, self.query, 1),
                                               ("p2c", self.query, self.key, -1)):
             indices = (center + direction * offsets).clamp(0, 2 * center - 1)
+            if self.fixed_shifts:
+                # Project the full table before indexing, in the same order as Transformers.
+                table = proj(rel_embeddings[:2 * center].unsqueeze(0))[0][indices]
+                setattr(self, name, ShiftedScores(table.reshape(-1, self.heads, self.width)))
+                continue
             vectors = proj(rel_embeddings[indices]).reshape(-1, self.heads, self.width)
             # Fuse the per-head constant dot into the content projection. The
             # compiler recognizes a 2D Linear weight, unlike a batched MatMul
@@ -118,9 +175,113 @@ class Attention(nn.Module):
         return self.feed_forward(self.intermediate(attention), attention)
 
 
+def balanced_basis(q, k):
+    """Balance per-head second moments without changing the dot product."""
+    width = q.shape[-1]
+    if width & (width - 1):
+        raise ValueError("balancing requires a power-of-two head width")
+    eye = torch.eye(width, dtype=q.dtype, device=q.device)
+
+    def root(x):
+        # Regularize rank-deficient heads, including constant calibration rows.
+        return torch.linalg.cholesky(x.mT @ x / x.shape[1] + 1e-7 * eye)
+
+    left, right = root(q), root(k)
+    u, s, _ = torch.linalg.svd(left.mT @ right)
+    basis = torch.linalg.solve(left.mT, u) * s.sqrt().unsqueeze(1)
+    # Spread dominant singular directions over the lanes with an orthogonal
+    # Hadamard matrix. The stored projections absorb the entire transform.
+    h = eye[:1, :1]
+    while len(h) < width:
+        h = torch.cat((torch.cat((h, h), 1), torch.cat((h, -h), 1)), 0) / math.sqrt(2)
+    return basis @ h
+
+
+def change_basis(projection, positions, transform):
+    heads, width, _ = transform.shape
+    weight = projection.weight
+    weight.copy_((transform @ weight.view(heads, width, -1)).reshape_as(weight))
+    bias = projection.bias
+    bias.copy_((transform @ bias.view(heads, width, 1)).flatten())
+    # Relative scores must consume the inverse transform in the same head.
+    table = positions.weight.view(heads, -1, heads, width)
+    for i, inverse in enumerate(torch.linalg.inv(transform)):
+        table[i, :, i].copy_(table[i, :, i] @ inverse)
+
+
+class ShiftedAttention(Attention):
+    fixed_shifts = True
+
+    @torch.no_grad()
+    def conditioned(self, previous_norm, calibration=None):
+        """Return a copy for the block immediately following this LayerNorm.
+
+        In exact arithmetic x = beta + gamma * z, where sum(z) = 0.
+        Rounding x restores a spurious component in the 1/gamma direction.
+        Remove that direction from the key weights before quantization.
+        """
+        if self.p2c.offset is not None:
+            raise ValueError("attention already conditioned")
+        gamma = previous_norm.weight.double()
+        beta = previous_norm.bias.double()
+        if (gamma == 0).any() or not torch.isfinite(gamma).all() or not torch.isfinite(beta).all():
+            raise ValueError("expected finite LayerNorm parameters and nonzero scale")
+        normal = gamma.reciprocal()
+        normal = normal / normal.norm()
+        result = deepcopy(self).double()
+        key = result.key
+        along = key.weight @ normal
+        key.weight.sub_(torch.outer(along, normal))
+        key.bias.add_(along * (normal @ beta))
+
+        # Subtract a constant from all keys. QK changes by a row constant,
+        # but the position-to-content term needs that constant at each offset.
+        if calibration is None:
+            center = key(beta)
+        else:
+            if (calibration.ndim != 3 or calibration.shape[1:] != (32, self.heads * self.width)
+                    or not len(calibration) or not torch.isfinite(calibration).all()):
+                raise ValueError("expected finite block 11 states for S32 calibration")
+            rows = calibration.double()
+            q, k = (p(rows).reshape(-1, self.heads, self.width).transpose(0, 1)
+                    for p in (result.query, key))
+            center = k.mean(1, keepdim=True)
+            basis = balanced_basis(q, k - center)
+            center = center.flatten()
+        key.bias.sub_(center)
+        result.p2c.offset = result.p2c.weight @ center
+
+        # Skip each head's unused padding lane. Centering the other rows
+        # removes another per-query constant before softmax.
+        table = result.c2p.weight.view(self.heads, 2 * self.c2p.length, -1)
+        table[:, :-1].sub_(table[:, :-1].mean(1, keepdim=True))
+        if calibration is not None:
+            # Q M and K M^-T have the original product for any input.
+            change_basis(result.query, result.c2p, basis.mT)
+            change_basis(key, result.p2c, torch.linalg.inv(basis))
+        return result.to(self.key.weight.dtype)
+
+    def heads_of(self, x):
+        return x.reshape(1, 32, self.heads, self.width).transpose(1, 2)
+
+    def forward(self, x, bias, live):
+        q, k, v = (proj(x) for proj in (self.query, self.key, self.value))
+        flags = live[:, :, :self.heads * 32].reshape(1, 32, self.heads, 32).transpose(1, 2)
+        scale = math.sqrt(3 * self.width)
+        c2p = self.c2p(q)
+        # An explicit identity product keeps DFC from dropping the square transpose.
+        p2c = torch.matmul(flags * self.identity, self.p2c(k).transpose(-1, -2))
+        scores = torch.matmul(self.heads_of(q), self.heads_of(k).transpose(-2, -1) / scale)
+        scores = scores + (c2p / scale + p2c / scale)
+        prob = torch.softmax((scores + bias) * flags, dim=-1)
+        context = torch.matmul(prob, self.heads_of(v)).transpose(1, 2).reshape_as(x)
+        attention = self.output(context, x)
+        return self.feed_forward(self.intermediate(attention), attention)
+
+
 class FixedEncoder(nn.Module):
     @torch.no_grad()
-    def __init__(self, model, length):
+    def __init__(self, model, length, *, fixed_shifts=False):
         super().__init__()
         cfg = model.config
         if not 2 <= length <= cfg.max_position_embeddings:
@@ -129,6 +290,8 @@ class FixedEncoder(nn.Module):
                 or cfg.position_biased_input or cfg.type_vocab_size or getattr(cfg, "conv_kernel_size", 0)
                 or getattr(cfg, "embedding_size", cfg.hidden_size) != cfg.hidden_size):
             raise ValueError("unsupported DeBERTa encoder configuration")
+        if fixed_shifts and (length, cfg.num_hidden_layers, cfg.hidden_size, cfg.num_attention_heads) != (32, 12, 768, 12):
+            raise ValueError("fixed shifts require the S32 multilingual encoder")
         self.live_width = max(cfg.hidden_size, cfg.num_attention_heads * length)
         self.embedding_norm = model.embeddings.LayerNorm
         positions = torch.empty(1, length, 1)
@@ -136,7 +299,8 @@ class FixedEncoder(nn.Module):
                                           max_position=model.encoder.max_relative_positions).squeeze(0)
         offsets = torch.cat((buckets[1:, 0].flip(0), buckets[0]))
         relative = model.encoder.get_rel_embedding()
-        self.layers = nn.ModuleList(Attention(block, relative, offsets) for block in model.encoder.layer)
+        attention = ShiftedAttention if fixed_shifts else Attention
+        self.layers = nn.ModuleList(attention(block, relative, offsets) for block in model.encoder.layer)
 
     def forward(self, word_rows, attn_bias, live):
         x = self.embedding_norm(word_rows) * live[..., :word_rows.shape[-1]]

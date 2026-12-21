@@ -68,6 +68,7 @@ pub const TURBO_FORMAT_OPENVINO_IR: u32 = 2;
 pub const TURBO_FORMAT_HEF: u32 = 3;
 pub const TURBO_FORMAT_GGUF: u32 = 4;
 pub const TURBO_FORMAT_ONNX: u32 = 5;
+pub const TURBO_FORMAT_HEF_PAIR: u32 = 6;
 
 /// TURBO_FORMAT_BIT: format `f`'s bit in turbo_backend.formats.
 pub const fn format_bit(f: u32) -> u32 {
