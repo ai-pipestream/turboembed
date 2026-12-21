@@ -1,0 +1,153 @@
+//! Hyphens and invisible separators inside Dutch negated comparisons and
+//! the comma separating a duration from its comparison cue.
+
+use QueryComparisonOp::{Eq, Gte, Lte};
+use turbo_query::{
+    Date, DateTime, OnePassQueryAnalyzer, QueryAnalysisProfile, QueryComparisonOp, StructuredFilterPayload,
+};
+
+fn reference() -> Date {
+    Date::new(2026, 7, 14).unwrap()
+}
+
+fn analyzer(lang: &str) -> OnePassQueryAnalyzer {
+    OnePassQueryAnalyzer::builder().with_default_language(lang).with_reference_date(reference()).build().unwrap()
+}
+
+#[test]
+fn dutch_joined_comparisons_keep_the_negation_and_direction() {
+    let analyzer = analyzer("nl");
+    let profile =
+        QueryAnalysisProfile::builder().with_default_language("nl").with_reference_date(reference()).build().unwrap();
+    let at = |s| Some(DateTime::parse(s).unwrap().local_seconds());
+    let past = at("2026-07-13T21:00");
+    let future = at("2026-07-14T03:00");
+    let gaps = [" ", "-", "\u{2060}", "\u{200b}", "\u{feff}", "\u{2060}\u{2060}"];
+    for (head, direction, op, start, end) in [
+        ("minder", "na", Gte, future, None),
+        ("minder", "vanaf", Gte, future, None),
+        ("minder", "voor", Lte, None, past),
+        ("meer", "na", Lte, None, future),
+        ("meer", "vanaf", Lte, None, future),
+        ("meer", "voor", Gte, past, None),
+        ("meer", "geleden", Gte, past, None),
+        ("minder", "geleden", Lte, None, past),
+    ] {
+        for a in gaps {
+            for b in gaps {
+                let anchor = if direction == "geleden" { "" } else { " vandaag" };
+                let value = format!("{head}{b}dan 3 uur {direction}{anchor}");
+                let query = format!("niet{a}{value}");
+                let plan = analyzer.analyze(&query).unwrap();
+                let result = profile.analyze(&query).unwrap();
+                let [f] = plan.filters.as_slice() else { panic!("{query:?}: {:?}", plan.filters) };
+                let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query:?}: {f:?}") };
+                assert_eq!((f.comparison, t.start_epoch_seconds, t.end_epoch_seconds), (op, start, end), "{query:?}");
+                assert_eq!(&query[f.span.range()], query);
+                assert_eq!(f.surface, query);
+                assert_eq!(&query[f.value_span.range()], value);
+                assert!(plan.free_text.is_empty(), "{query:?}");
+                let rows = result.temporal_filters().collect::<Vec<_>>();
+                let [(filter, time)] = rows.as_slice() else { panic!("{query:?}: {rows:?}") };
+                assert_eq!(filter.span, f.span);
+                assert_eq!(filter.surface, query);
+                assert_eq!(*time, t);
+                assert!(result.free_text.is_empty());
+            }
+        }
+    }
+}
+
+#[test]
+fn duration_comma_keeps_the_spaced_bound() {
+    for (lang, head, value, op) in [
+        ("en", "como minimo", "3 days", Gte),
+        ("es", "como mínimo", "3 días", Gte),
+        ("es", "como máximo", "3 días", Lte),
+        ("es", "no más de", "3 días", Lte),
+        ("es", "no menos de", "3 días", Gte),
+        ("es", "al menos", "3 días", Gte),
+        ("en", "minimum", "3 days", Gte),
+        ("en", "at least", "3 days", Gte),
+        ("en", "at most", "3 days", Lte),
+        ("en", "no less than", "3 days", Gte),
+        ("en", "no more than", "3 days", Lte),
+        ("es", "como mínimo", "1,5 horas", Gte),
+    ] {
+        let a = analyzer(lang);
+        for gap in [" ", ", ", ",", " , "] {
+            let query = format!("{head}{gap}{value}");
+            let plan = a.analyze(&query).unwrap();
+            let [f] = plan.filters.as_slice() else { panic!("{query:?}: {:?}", plan.filters) };
+            let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query:?}: {f:?}") };
+            assert_eq!(f.comparison, op, "{query:?}");
+            assert_eq!(f.surface, query);
+            assert_eq!(&query[f.span.range()], query);
+            assert_eq!(&query[f.value_span.range()], value);
+            assert_eq!(t.duration_ms, Some(if value.starts_with('3') { 259200000 } else { 5400000 }));
+            assert!(plan.free_text.is_empty(), "{query:?}");
+        }
+    }
+}
+
+#[test]
+fn a_comma_does_not_join_prose_or_a_list_to_a_duration() {
+    let a = analyzer("en");
+    for query in [
+        "at least,, 3 days",
+        "at least; 3 days",
+        "at least\n, 3 days",
+        "at least,\n3 days",
+        "at least once, 3 days",
+        "the show is over, 3 days",
+        "3 min, 3 days",
+        "at least, $3",
+        "at least, 3 kg",
+    ] {
+        let plan = a.analyze(query).unwrap();
+        assert!(!plan.filters.is_empty(), "{query:?}");
+        assert!(
+            plan.filters.iter().all(|f| f.comparison == Eq && !f.surface.contains(',')),
+            "{query:?}: {:?}",
+            plan.filters
+        );
+    }
+}
+
+#[test]
+fn niet_does_not_cross_a_line_or_a_loose_hyphen() {
+    let a = analyzer("nl");
+    for head in ["minder", "meer"] {
+        for query in [
+            format!("niet\n{head} dan 3 uur na vandaag"),
+            format!("niet {head}\ndan 3 uur na vandaag"),
+            format!("niet {head} dan\n3 uur na vandaag"),
+            format!("niet -{head} dan 3 uur na vandaag"),
+            format!("niet- {head} dan 3 uur na vandaag"),
+            format!("niet {head}- dan 3 uur na vandaag"),
+        ] {
+            let plan = a.analyze(&query).unwrap();
+            assert!(plan.filters.iter().all(|f| !f.surface.starts_with("niet")), "{query:?}: {:?}", plan.filters);
+        }
+    }
+}
+
+#[test]
+fn joined_calendar_moves_keep_the_inclusive_day() {
+    use QueryComparisonOp::Lt;
+    let a = analyzer("nl");
+    let at = |s| Some(DateTime::parse(s).unwrap().local_seconds());
+    for (query, op, start, end) in [
+        ("niet-meer-dan 3 dagen vanaf nu", Lt, None, at("2026-07-18T00:00")),
+        ("niet-minder-dan 3 dagen vanaf nu", Gte, at("2026-07-17T00:00"), None),
+        ("niet-meer-dan 3 dagen na kerstmis", Lt, None, at("2026-12-29T00:00")),
+        ("niet-meer-dan 3 dagen voor kerstmis", Gte, at("2026-12-22T00:00"), None),
+    ] {
+        let plan = a.analyze(query).unwrap();
+        let [f] = plan.filters.as_slice() else { panic!("{query:?}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query:?}: {f:?}") };
+        assert_eq!((f.comparison, t.start_epoch_seconds, t.end_epoch_seconds), (op, start, end), "{query:?}");
+        assert_eq!(f.surface, query);
+        assert!(plan.free_text.is_empty());
+    }
+}

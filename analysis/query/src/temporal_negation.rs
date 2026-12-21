@@ -108,3 +108,25 @@ fn window_side(op: QueryComparisonOp, t: &TemporalFilter) -> Option<QueryCompari
         _ => None,
     }
 }
+
+/// A Dutch movement comparison must share a line through the start of
+/// the amount. The grammar can leave `niet` before an unnegated window
+/// when the line ends between `minder` and `dan`.
+pub(super) fn dutch_gap(gap: &str, phrase: &str, separator_before_gap: bool) -> bool {
+    use crate::one_pass_filters::{CUE_SEPARATORS, same_line_gap_char};
+    let sep = |c| same_line_gap_char(c) || CUE_SEPARATORS.contains(&c);
+    let head = phrase.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
+    let comparison = head.eq_ignore_ascii_case("minder") || head.eq_ignore_ascii_case("meer");
+    if !gap.chars().all(sep)
+        && !(comparison && !separator_before_gap && crate::one_pass_temporal::comparison_dash_gap(gap))
+    {
+        return false;
+    }
+    if !comparison {
+        return true;
+    }
+    let rest = &phrase[head.len()..];
+    let link = rest.strip_prefix('-').unwrap_or_else(|| rest.trim_start_matches(sep));
+    link.get(..3).is_some_and(|w| w.eq_ignore_ascii_case("dan"))
+        && link[3..].trim_start_matches(sep).starts_with(|c: char| !c.is_whitespace())
+}

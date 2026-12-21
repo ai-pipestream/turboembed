@@ -20,8 +20,8 @@ use crate::model::{FilterKind, PlaceFilter, QuantityFilter, QueryFilter};
 use crate::one_pass_temporal::{comparison_dash_gap, enrich_temporal};
 use crate::one_pass_types::{ConvertedMoneyValue, QueryComparisonOp, StructuredFilterPayload, StructuredFilterPlan};
 pub(crate) use joined_cue::{
-    CUE_SEPARATORS, cue_parts, joined_comparison, joined_duration_head, joined_duration_head_at_value,
-    joined_negated_head, joined_window_comparison, words_form_cue,
+    CUE_SEPARATORS, comma_duration_cue, cue_parts, joined_comparison, joined_duration_head,
+    joined_duration_head_at_value, joined_negated_head, joined_window_comparison, words_form_cue,
 };
 
 pub(crate) struct FilterEnricherConfig<'a> {

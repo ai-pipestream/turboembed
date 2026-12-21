@@ -163,3 +163,24 @@ pub(crate) fn joined_negated_head(token: &str, after: Option<&str>) -> bool {
     matches!(words.as_slice(), [cue, rel] if matches!(cue.as_str(), "no" | "not")
         && ((rel == "less" && link_is("than")) || (rel == "menos" && link_is("de"))))
 }
+
+/// One comma may set off a complete comparison from a duration. Keep
+/// this out of numeric widening: a price or quantity in a list is its
+/// own value. Single-word prepositions and abbreviated units such as
+/// `min` in `3 min, 3 days` do not start this reading.
+pub(crate) fn comma_duration_cue(src: &str, toks: &[Span], value: Span) -> Option<(Span, QueryComparisonOp)> {
+    let before = src[..value.start as usize].trim_end_matches(super::same_line_gap_char).strip_suffix(',')?;
+    let (last, prev, first) = super::prev_tokens(src, toks, before.len() as u32);
+    let words: Vec<_> = [first, prev, last].into_iter().flatten().map(|(sp, w)| (sp, w.to_lowercase())).collect();
+    let lower: Vec<_> = words.iter().map(|(_, w)| w.as_str()).collect();
+    let (n, cue) = match lower.as_slice() {
+        [.., head, "de"] if crate::move_head::is_mas(head) => (2, turbo_grammar::time::ComparisonCue::Gt),
+        [.., "menos", "de"] => (2, turbo_grammar::time::ComparisonCue::Lt),
+        _ => turbo_grammar::time::comparison_cue(&lower)?,
+    };
+    if n == 1 && !matches!(lower.last(), Some(&"minimum" | &"maximum")) {
+        return None;
+    }
+    let start = words[words.len() - n].0.start;
+    Some((Span::new(start, value.end), super::cue_op(cue)))
+}

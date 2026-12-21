@@ -1445,11 +1445,18 @@ language and direction:
   side of the point between them, with no day in both and none in
   neither: `analysis/query/tests/comparator_partition.rs` checks every
   pair the grammar reads.
-- In a query, Dutch `niet` negates the head after it as `no` and `not`
-  do, with whitespace between them and no hyphen: `niet meer dan 3
-  dagen geleden` is from 2026-07-11 on, as `not more than 3 days ago`
-  is, and `niet minder dan 3 dagen vanaf nu` from 2026-07-17 on.
-  `analysis/query/tests/dutch_negated_heads.rs` checks each Dutch pair.
+- In Dutch, `niet meer dan 3 dagen geleden` is from 2026-07-11 on, as
+  `not more than 3 days ago` is, and `niet minder dan 3 dagen vanaf nu`
+  is from 2026-07-17 on. Inside either head before a move from a day
+  with `na`, `vanaf` or `voor`, or a move with `geleden`, a glued hyphen
+  or invisible separator (U+200B, U+2060 or U+FEFF) can join the words
+  on one line. `niet-minder-dan 3 uur na vandaag` includes 03:00 and
+  later times. `analysis/query/tests/dutch_negated_heads.rs` checks the
+  bounds and `analysis/query/tests/comparison_joins.rs` checks the joins.
+- On a bare duration, the one-pass query plan accepts a single comma
+  after a comparison on the same line. `como mínimo, 3 días` and
+  `at least, 3 days` keep the three-day lower bound. A comma between
+  two durations (`3 min, 3 days`) still separates their values.
 - Recognizers-Text starts `less than 3 days after tomorrow` (English
   case 170) and `minder dan 3 dagen na morgen` (Dutch case 148) on
   tomorrow. This grammar leaves tomorrow out, and

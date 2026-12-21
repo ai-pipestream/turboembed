@@ -170,12 +170,9 @@ pub(crate) fn comparison_dash_gap(gap: &str) -> bool {
     gap.strip_prefix(turbo_grammar::engine::lexer::comparison_dash) == Some("")
 }
 
-/// A hyphen attaches `no` or `not` only to a leading relation word, a
-/// date relation (`not-before`) or a duration one (`no-more than`).
-/// Dutch `niet` takes no hyphen. A date or time can also start a phrase
-/// with a trailing relation. A separator between the cue and the hyphen
-/// reads as a space, so the hyphen is loose (`no<U+2060>-less` is
-/// `no -less`) and does not join.
+/// A hyphen attaches `no` or `not` only to a leading relation word
+/// (`not-before`, `no-more than`), Dutch `niet` to `minder` or `meer`.
+/// A separator before the hyphen leaves it loose (`no<U+2060>-less`).
 pub(crate) fn joins_temporal_negation(cue: &str, gap: &str, phrase: &str, dutch: bool) -> bool {
     // UAX #29 keeps a WORD JOINER or BOM right after the cue in its token.
     let trimmed = cue.trim_end_matches(['\u{2060}', '\u{feff}']);
@@ -184,8 +181,11 @@ pub(crate) fn joins_temporal_negation(cue: &str, gap: &str, phrase: &str, dutch:
     if !is_negation_cue(cue, dutch) {
         return false;
     }
+    if cue.eq_ignore_ascii_case("niet") {
+        return crate::temporal_negation::dutch_gap(gap, phrase, separator_before_gap);
+    }
     if gap == "-" {
-        if separator_before_gap || cue.eq_ignore_ascii_case("niet") {
+        if separator_before_gap {
             return false;
         }
         // A decomposed accent belongs to the relation word.
@@ -300,7 +300,8 @@ fn relate_temporal(
         {
             return Some((span, op, t));
         }
-        let (span, op) = widen_numeric_cue(src, toks, val_span, unit);
+        let (span, op) = crate::one_pass_filters::comma_duration_cue(src, toks, val_span)
+            .unwrap_or_else(|| widen_numeric_cue(src, toks, val_span, unit));
         if op != QueryComparisonOp::Eq {
             // A sign (`< 3 hours`) also names the relation; a cue word leaves it.
             if let Some((at, relation)) =

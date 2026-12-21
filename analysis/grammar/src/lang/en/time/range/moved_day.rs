@@ -281,6 +281,45 @@ fn point_move(c: &Ctx<'_>, v: &[Value], after: bool) -> Option<(Point, Duration,
     Some((point, d, moved))
 }
 
+/// A Dutch negated head stays on one line through `dan` and the start
+/// of the duration. A hyphen in either gap must touch both words.
+fn negated_head(c: &Ctx<'_>) -> Option<usize> {
+    let head = past_cue_hyphen(c, c.start)?;
+    let link = past_cue_hyphen(c, head)?;
+    let end = if c.word(c.start) == "niet" { link + 2 } else { head + 1 };
+    crate::time::comparison::horizontal_gaps(&Ctx { end, ..*c }, c.start).then_some(head)
+}
+
+/// `niet minder dan 3 uur geleden` includes the instant three hours
+/// ago and earlier times. `niet meer dan` includes it and later times.
+pub(in crate::lang) fn b_niet_ago(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let head = negated_head(c)?;
+    crate::time::comparison::horizontal_gaps(c, c.start).then_some(())?;
+    let point = crate::lang::en::time::compose::moved_from_now(duration_of(c, &v[0])?, true);
+    let relation = if c.word(head) == "meer" { Relation::Since } else { Relation::Until };
+    emit(c, TimeValue::Point { point, modifier: Modifier::relation(relation), clip: false })
+}
+
+/// `niet meer dan` reverses the strict comparison at a moved day. As
+/// with spaced `niet meer dan`, a bare clock keeps its own bound.
+fn no_more_day(v: &[Value], c: &Ctx<'_>, after: bool) -> Option<Value> {
+    negated_head(c)?;
+    let (_, _, point) = day_move(c, v, after).or_else(|| {
+        // `vanaf nu` moves from now. A bare clock is a separate bound.
+        point_move(c, v, after).filter(|(base, _, _)| base.time == TimeOfDay::Now)
+    })?;
+    let relation = if after { Relation::Until } else { Relation::Since };
+    emit(c, TimeValue::Point { point, modifier: Modifier::relation(relation), clip: false })
+}
+
+pub(in crate::lang) fn b_no_more_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    no_more_day(v, c, true)
+}
+
+pub(in crate::lang) fn b_no_more_before_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    no_more_day(v, c, false)
+}
+
 /// `no less than 3 hours after today`, `no-less-than 3 days after today`,
 /// `no menos de 3 horas después de hoy`, in every joining the rules admit.
 /// From a clock the bound starts at the moved clock: `no less than 3
@@ -290,9 +329,7 @@ fn point_move(c: &Ctx<'_>, v: &[Value], after: bool) -> Option<(Point, Duration,
 /// many hours, as in [`shifted`]: `no less than 1.5 days after today` is
 /// from tomorrow at 12:00.
 pub(in crate::lang) fn b_no_less_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let less = past_cue_hyphen(c, c.start)?;
-    crate::time::comparison::horizontal_gaps(&Ctx { end: less + 1, ..*c }, c.start).then_some(())?;
-    past_cue_hyphen(c, less)?;
+    negated_head(c)?;
     let point = match day_move(c, v, true) {
         Some((.., moved)) => moved,
         None => point_move(c, v, true)?.2,
@@ -306,9 +343,7 @@ fn no_less_before(v: &[Value], c: &Ctx<'_>, clock: bool) -> Option<Value> {
     if !point.shift.is_zero() {
         return None;
     }
-    let less = past_cue_hyphen(c, c.start)?;
-    crate::time::comparison::horizontal_gaps(&Ctx { end: less + 1, ..*c }, c.start).then_some(())?;
-    past_cue_hyphen(c, less)?;
+    negated_head(c)?;
     let point = match day_move(c, v, false) {
         Some((.., moved)) => moved,
         None if clock => point_move(c, v, false)?.2,
