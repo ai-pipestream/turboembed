@@ -70,7 +70,7 @@ fn an_english_head_bounds_the_moved_point() {
         ("at least 3 days after christmas", "since", Some("2026-12-28T00:00"), None),
         ("at most 2 weeks from today", "until", None, Some("2026-07-28T00:00")),
         ("under 2 weeks from today", "", Some("2026-07-15T00:00"), Some("2026-07-28T00:00")),
-        ("under 3 days ago", "after", back3, Some("2026-07-15T00:00")),
+        ("under 3 days ago", "after", back3, Some("2026-07-14T00:00")),
         ("at most 3 days before christmas", "since", Some("2026-12-22T00:00"), None),
         ("AT MOST 3 DAYS AGO", "since", back3, None),
         // `less than` reaches a named point in both directions: the
@@ -194,7 +194,7 @@ fn a_head_after_the_move_word_bounds_the_moved_point() {
     let ahead3 = Some("2026-07-17T00:00");
     let back3 = Some("2026-07-11T00:00");
     let window3 = Some("2026-07-14T00:00");
-    let back_window3 = Some("2026-07-15T00:00");
+    let back_window3 = Some("2026-07-14T00:00");
     for (text, modifier, start, end) in [
         // The reading these follow.
         ("in more than 3 days", "after", ahead3, None),
@@ -223,7 +223,7 @@ fn a_head_after_the_move_word_bounds_the_moved_point() {
         ("en al menos 3 días", "since", ahead3, None),
         ("en un máximo de 3 días", "until", None, ahead3),
         // A strict upper head is the window `hace menos de 3 días`
-        // reads: from the day after the moved day through today.
+        // reads: from the instant the move lands on to the reference one.
         ("hace menos de 3 días", "after", back3, back_window3),
         ("hace under 3 días", "after", back3, back_window3),
         ("Hace Al Menos 3 Días", "until", None, back3),

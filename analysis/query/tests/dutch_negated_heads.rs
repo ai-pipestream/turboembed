@@ -65,13 +65,16 @@ fn quarters(first: &str, last: &str) -> Vec<i64> {
 #[test]
 fn each_dutch_head_and_its_niet_negation_split_their_side_of_the_point() {
     let past = || days("2026-05-01T00:00:00", "2026-07-14T00:00:00");
+    // The side of a strict geleden window ends at the reference
+    // instant, so its noons run to the day before it.
+    let past_to_now = || days("2026-05-01T00:00:00", "2026-07-13T00:00:00");
     let future = || days("2026-07-14T00:00:00", "2026-09-30T00:00:00");
     let after_christmas = || days("2026-12-26T00:00:00", "2027-02-28T00:00:00");
     let before_christmas = || days("2026-11-01T00:00:00", "2026-12-24T00:00:00");
     let noon = |s: &str| at(s) + 12 * HOUR;
     let pairs = [
         ("meer dan 3 dagen geleden", "niet meer dan 3 dagen geleden", noon("2026-07-11T00:00:00"), past()),
-        ("minder dan 3 dagen geleden", "niet minder dan 3 dagen geleden", noon("2026-07-11T00:00:00"), past()),
+        ("minder dan 3 dagen geleden", "niet minder dan 3 dagen geleden", at("2026-07-11T00:00:00"), past_to_now()),
         ("meer dan 2 weken geleden", "niet meer dan 2 weken geleden", noon("2026-06-30T00:00:00"), past()),
         ("meer dan 3 dagen vanaf nu", "niet meer dan 3 dagen vanaf nu", noon("2026-07-17T00:00:00"), future()),
         ("minder dan 3 dagen vanaf nu", "niet minder dan 3 dagen vanaf nu", noon("2026-07-17T00:00:00"), future()),
@@ -143,7 +146,7 @@ fn niet_reads_as_no_and_not() {
     let upper = |s: &str, op| (op, None, Some(at(s)), true, op == Lte);
     let rows = [
         ("niet meer dan 3 dagen geleden", "not more than 3 days ago", lower("2026-07-11T00:00:00", Gte)),
-        ("niet minder dan 3 dagen geleden", "no less than 3 days ago", upper("2026-07-12T00:00:00", Lt)),
+        ("niet minder dan 3 dagen geleden", "no less than 3 days ago", upper("2026-07-11T00:00:00", Lte)),
         ("niet minder dan 3 uur geleden", "no less than 3 hours ago", upper("2026-07-13T21:00:00", Lte)),
         ("niet meer dan 3 dagen vanaf nu", "no more than 3 days from now", upper("2026-07-18T00:00:00", Lt)),
         ("niet minder dan 3 dagen vanaf nu", "no less than 3 days from now", lower("2026-07-17T00:00:00", Gte)),

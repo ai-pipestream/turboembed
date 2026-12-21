@@ -11,7 +11,7 @@
 use turbo_analysis_layers::{Modifier, Relation};
 
 use crate::engine::{Ctx, Rule, node, word};
-use crate::time::spec::{DateSpec, Point, Range, TimeOfDay};
+use crate::time::spec::{Clock, DateSpec, Meridiem, Point, Range, Shown, TimeOfDay};
 use crate::time::{ComparisonCue, Duration, TimeValue, comparison_cue};
 use crate::value::Value;
 
@@ -90,6 +90,20 @@ fn bound(c: &Ctx<'_>, cue: ComparisonCue, point: Point, past: bool, first: usize
         (ComparisonCue::Lte, true) | (ComparisonCue::Gte, false) => Relation::Since,
         (ComparisonCue::Gte, true) | (ComparisonCue::Lte, false) => Relation::Until,
     };
+    // The inclusive head on a move into the past from now is bounded
+    // at the instant the move lands on, as a fractional length's move
+    // is, not at the end of the day it lands on: `no less than 2 days
+    // ago` meets the strict `less than 2 days ago` window at the
+    // instant two days back. A move from a named day, `today` said in
+    // any of the three languages included, keeps its day bound, and
+    // so do the other heads, whose bounds already fall on the moved
+    // day's first instant or, into the future, on its last one.
+    let said_today = (first..c.end).any(|i| matches!(c.word(i), "hoy" | "vandaag"));
+    let point = if past && cue == ComparisonCue::Gte && !clock && !said_today && from_now(c, first, &point, false) {
+        Point { time: TimeOfDay::Clock(Clock::new(0, 0, 0, Shown::Second, Meridiem::Day)?), ..point }
+    } else {
+        point
+    };
     emit(c, TimeValue::Point { point, modifier: Modifier::relation(relation), clip: false })
 }
 
@@ -153,13 +167,19 @@ pub(crate) fn b_greater_than(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// the two. A clock move from a named point, or a move from a point that
 /// is no day, makes no day window, so the head keeps its strict bound on
 /// the moved point, which its negation meets.
-fn strict_window(c: &Ctx<'_>, first: usize, point: Point, past: bool, clock: bool) -> Option<TimeValue> {
-    let from_now = if clock {
+/// Whether `point` is a move from the reference instant rather than
+/// from a named day: a clock move from `now`, or a calendar move from
+/// the reference day with no `today` said.
+fn from_now(c: &Ctx<'_>, first: usize, point: &Point, clock: bool) -> bool {
+    if clock {
         point.time == TimeOfDay::Now && point.date == DateSpec::default()
     } else {
         point.time == TimeOfDay::None && point.date == today() && !(first..c.end).any(|i| c.word(i) == "today")
-    };
-    if from_now {
+    }
+}
+
+fn strict_window(c: &Ctx<'_>, first: usize, point: Point, past: bool, clock: bool) -> Option<TimeValue> {
+    if from_now(c, first, &point, clock) {
         let relation = if past { Relation::After } else { Relation::Before };
         return Some(TimeValue::Point { point, modifier: Modifier::relation(relation), clip: true });
     }
