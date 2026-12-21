@@ -4,7 +4,9 @@
 //! a release timing interleaved against the CPU path.
 //!
 //! The device is TURBO_TEST_DEVICE (cuda, levelzero, metal, or any with
-//! :N); without it, or with cpu, the tests say they were skipped.
+//! :N); without it, or with cpu, the tests say they were skipped. Naming
+//! the NPU or Hailo, which have no device BiLSTM, skips them with that
+//! reason; they never run on the CPU in its place.
 //! TURBO_TEST_REQUIRE_CUDA, TURBO_TEST_REQUIRE_LEVELZERO and
 //! TURBO_TEST_REQUIRE_METAL do not choose the device: set to anything but
 //! 0, the tests fail unless TURBO_TEST_DEVICE names a device of that
@@ -20,13 +22,40 @@ use turbo::device::Device;
 use turbo_analysis::Annotator;
 use turbo_postag::neural::BilstmPosTagger;
 
-fn device() -> Option<Device> {
+/// The GPU TURBO_TEST_DEVICE names, None when it names none or the CPU, or
+/// Err with the backend when it names one with no device BiLSTM (the NPU,
+/// Hailo).
+fn selected() -> Result<Option<Device>, &'static str> {
     let named = std::env::var("TURBO_TEST_DEVICE").ok();
     let required = turbo_pins::device_required(&["cuda", "levelzero", "metal"]);
-    turbo_pins::check_test_device(named.as_deref(), required).unwrap_or_else(|e| panic!("{e}"));
-    let name = named?;
-    let device = Device::parse(&name).unwrap_or_else(|e| panic!("TURBO_TEST_DEVICE={name}: {}", e.message));
-    (device != Device::Cpu).then_some(device)
+    let name = match turbo_pins::op_test_device(named.as_deref(), required).unwrap_or_else(|e| panic!("{e}")) {
+        turbo_pins::OpDevice::NotABackend(backend) => return Err(backend),
+        turbo_pins::OpDevice::Run(None) => return Ok(None),
+        turbo_pins::OpDevice::Run(Some(name)) => name,
+    };
+    let device = Device::parse(name).unwrap_or_else(|e| panic!("TURBO_TEST_DEVICE={name}: {}", e.message));
+    Ok((device != Device::Cpu).then_some(device))
+}
+
+fn skip(backend: &str) {
+    println!("skipped: TURBO_TEST_DEVICE names the {backend} backend, which has no device BiLSTM tagger");
+}
+
+/// The GPU to test on, or None, having said why the test is skipped: no GPU
+/// is named, or the named backend has no device BiLSTM. The tests then run
+/// nothing, never the CPU in its place.
+fn device() -> Option<Device> {
+    match selected() {
+        Ok(Some(device)) => Some(device),
+        Ok(None) => {
+            println!("skipped: TURBO_TEST_DEVICE names no GPU");
+            None
+        }
+        Err(backend) => {
+            skip(backend);
+            None
+        }
+    }
 }
 
 fn on(device: Device, m: &turbo_postag::neural::BilstmPosModel) -> BilstmPosTagger {
@@ -35,10 +64,7 @@ fn on(device: Device, m: &turbo_postag::neural::BilstmPosModel) -> BilstmPosTagg
 
 #[test]
 fn device_emissions_match_the_cpu() {
-    let Some(device) = device() else {
-        println!("skipped: TURBO_TEST_DEVICE names no GPU");
-        return;
-    };
+    let Some(device) = device() else { return };
     for (seed, stacked, crf) in [(1, false, true), (2, true, true), (3, false, false)] {
         let m = model(seed, stacked, crf);
         let (cpu, gpu) = (BilstmPosTagger::new(m.clone()), on(device, &m));
@@ -55,10 +81,7 @@ fn device_emissions_match_the_cpu() {
 
 #[test]
 fn a_sentence_tags_the_same_alone_and_in_a_batch_on_the_device() {
-    let Some(device) = device() else {
-        println!("skipped: TURBO_TEST_DEVICE names no GPU");
-        return;
-    };
+    let Some(device) = device() else { return };
     let m = model(4, true, true);
     let batch = sentences(4, 16);
     let together = on(device, &m).best_sequences(&batch).unwrap();
@@ -70,10 +93,7 @@ fn a_sentence_tags_the_same_alone_and_in_a_batch_on_the_device() {
 
 #[test]
 fn each_backend_hashes_apart_and_the_same_every_time() {
-    let Some(device) = device() else {
-        println!("skipped: TURBO_TEST_DEVICE names no GPU");
-        return;
-    };
+    let Some(device) = device() else { return };
     let m = model(6, false, true);
     let hashes = [
         BilstmPosTagger::new(m.clone()).config_hash(),
@@ -102,7 +122,10 @@ fn summary(v: &mut [f64]) -> String {
 #[test]
 #[ignore = "timing; run in release on an idle machine with a quiet GPU"]
 fn device_tagger_timing() {
-    let device = device().expect("set TURBO_TEST_DEVICE to a GPU");
+    let device = match selected() {
+        Err(backend) => return skip(backend),
+        Ok(device) => device.expect("set TURBO_TEST_DEVICE to a GPU"),
+    };
     let reps: usize = std::env::var("BILSTM_REPS").ok().and_then(|v| v.parse().ok()).unwrap_or(30);
     for stacked in [false, true] {
         let m = model(5, stacked, true);
@@ -144,10 +167,7 @@ fn device_tagger_timing() {
 #[test]
 fn fastest_stays_near_model_and_hashes_apart() {
     use turbo::device::Precision;
-    let Some(device) = device() else {
-        println!("skipped: TURBO_TEST_DEVICE names no GPU");
-        return;
-    };
+    let Some(device) = device() else { return };
     if let Device::LevelZero(_) | Device::Metal(_) = device {
         let m = model(7, false, true);
         assert!(BilstmPosTagger::on_device_at(m, device, Precision::Fastest).is_err(), "FASTEST on {device:?}");
