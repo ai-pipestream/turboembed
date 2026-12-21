@@ -192,14 +192,14 @@ impl Trainer<'_> {
         let mut shares = Vec::with_capacity(want as usize);
         let mut share = Share { first: 0, end: 0, offset: 0 };
         let mut before = 0u64;
-        for p in 0..predicates {
+        for (p, &start) in self.pattern_starts[..predicates].iter().enumerate() {
             // Cut before this predicate once the shares so far have their
             // part of the work.
             let made = shares.len() as u64 + 1;
             if p > share.first && made < want && before >= made * total / want {
                 share.end = p;
                 shares.push(share);
-                share = Share { first: p, end: 0, offset: self.pattern_starts[p] as usize };
+                share = Share { first: p, end: 0, offset: start as usize };
             }
             before += work(p);
         }
