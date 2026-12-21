@@ -61,7 +61,7 @@ fn spelled_counts_match_digit_moves_in_both_query_apis() {
 fn a_spelled_move_keeps_its_original_source_span_and_strict_bound() {
     let (analyzer, _) = analyzers("es");
     let phrase = "más de dos mil horas después de hoy";
-    let query = format!("café {phrase} azul");
+    let query = format!("café {phrase} informes");
     let plan = analyzer.analyze(&query).unwrap();
     let [f] = plan.filters.as_slice() else { panic!("{:?}", plan.filters) };
     assert_eq!(&query[f.span.range()], phrase);
@@ -71,5 +71,21 @@ fn a_spelled_move_keeps_its_original_source_span_and_strict_bound() {
     assert_eq!(t.start_epoch_seconds, Some(midnight + 2000 * 3600));
     assert!(!t.start_inclusive);
     assert_eq!(t.end_epoch_seconds, None);
-    assert_eq!(plan.free_text, "café azul");
+    assert_eq!(plan.free_text, "café informes");
+}
+
+#[test]
+fn counts_do_not_cross_boundaries_or_turn_other_nouns_into_lengths() {
+    let (analyzer, profile) = analyzers("es");
+    for query in ["hace dos mil informes", "a las quince horas", "hace ciento veinte y cinco archivos"] {
+        assert!(analyzer.analyze(query).unwrap().filters.is_empty(), "{query}");
+        assert!(profile.analyze(query).unwrap().filters.is_empty(), "{query}");
+    }
+    for query in
+        ["hace dos, mil horas", "hace dos\n\nmil horas", "hace dos informes mil horas", "hace dos mil mil horas"]
+    {
+        let plan = analyzer.analyze(query).unwrap();
+        assert!(plan.filters.iter().all(|f| !f.surface.contains("dos")), "{query}: {:?}", plan.filters);
+        assert!(plan.free_text.contains("dos"), "{query}");
+    }
 }

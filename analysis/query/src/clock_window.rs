@@ -37,6 +37,39 @@ fn token_has_digit(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
     token_at(text, starts, ends, k).bytes().any(|b| b.is_ascii_digit())
 }
 
+/// A spelled count takes one position before a Spanish duration unit,
+/// leaving the usual room for `hace`, `más de` or `no menos de`. Keep
+/// `y` only between number words. The grammar checks their order and value.
+pub(crate) fn duration_count_start(text: &str, starts: &[u32], ends: &[u32], unit: usize) -> usize {
+    let token = |i| token_at(text, starts, ends, i);
+    if unit == 0 || !with_lowercase(token(unit), |w| crate::extract::is_unit(&compose_es_accents(w))) {
+        return unit;
+    }
+    let cardinal = |i| {
+        with_lowercase(token(i), |w| {
+            if w.is_ascii() {
+                turbo_grammar::lang::es::is_cardinal_word(w)
+            } else {
+                turbo_grammar::lang::es::is_number_word(&compose_es_accents(w))
+            }
+        }) && !turbo_grammar::engine::lexer::in_address(text, starts[i] as usize, ends[i] as usize)
+    };
+    let mut start = unit;
+    while start > 0 {
+        let mut prev = start - 1;
+        if start < unit && prev > 0 && token(prev).eq_ignore_ascii_case("y") {
+            prev -= 1;
+        }
+        if !cardinal(prev) || !(prev..start).all(|i| text[ends[i] as usize..starts[i + 1] as usize].trim().is_empty()) {
+            break;
+        }
+        start = prev;
+    }
+    // A single familiar number still goes through the clock check in
+    // `is_time_ctx` (`a las quince horas`).
+    if start + 1 == unit && with_lowercase(token(start), is_es_number_word) { unit } else { start }
+}
+
 /// A query window can hide a number word (`mil`, `primero`) or a name
 /// (`padre`) after `el día de` or `del día del`, past an optional article.
 /// Let the grammar see that word as context only.

@@ -186,7 +186,10 @@ impl QueryTimeAnnotator {
             if !trigger {
                 continue;
             }
-            let (mut lo, mut hi) = (i, i + 1);
+            let mut lo =
+                if self.is_spanish { crate::clock_window::duration_count_start(text, starts, ends, i) } else { i };
+            let left_anchor = lo + usize::from(lo < i);
+            let mut hi = i + 1;
             let token = |k: usize| &text[starts[k] as usize..ends[k] as usize];
             let in_time_context = |k: usize| {
                 if turbo_grammar::engine::lexer::in_address(text, starts[k] as usize, ends[k] as usize) {
@@ -225,7 +228,7 @@ impl QueryTimeAnnotator {
                         && crate::lang_model::is_es_business_day_qualifier(token(k - 1), token(k))
             };
             while lo > 0
-                && i - lo < 4
+                && left_anchor - lo < 4
                 && (in_time_context(lo - 1)
                     // A determiner before `mañana` starts `la mañana`, the morning.
                     || (self.is_spanish
@@ -246,10 +249,10 @@ impl QueryTimeAnnotator {
             }
             // A Spanish window stopped by its reach in the middle of a
             // clock (`en punto de la tarde`) goes back to the clock's hour.
-            let reach = finish_head(self.is_spanish, text, starts, ends, &mut lo, i, &in_time_context);
+            let reach = finish_head(self.is_spanish, text, starts, ends, &mut lo, left_anchor, &in_time_context);
             // Keep a relation attached to a time phrase at the window boundary.
             if lo > 0
-                && reach == Some(i - lo)
+                && reach == Some(left_anchor - lo)
                 && !in_address(text, starts[lo - 1] as usize, ends[lo - 1] as usize)
                 && with_lowercase(token(lo - 1), |w| is_time_modifier(w) && (w != "final" || in_time_context(lo - 1)))
             {
