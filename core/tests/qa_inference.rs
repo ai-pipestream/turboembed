@@ -214,3 +214,69 @@ fn qa_ir_needs_token_states_room_for_the_window_and_one_raw_head() {
         assert!(Bundle::open(&f.dir).is_err());
     }
 }
+
+#[test]
+fn qa_accepts_only_the_ir_source_as_a_non_executable_onnx_export() {
+    use serde_json::json;
+    let mut f = with_ir();
+    let bytes = b"export";
+    std::fs::write(f.dir.join("encoder.onnx"), bytes).unwrap();
+    f.manifest["files"].as_array_mut().unwrap().push(json!({
+        "path": "encoder.onnx", "size": bytes.len(), "sha256": turbo::bundle::sha256_hex(bytes)
+    }));
+    f.manifest["artifacts"][0]["produced_by"] = json!({
+        "tool": "openvino.save_model", "tool_version": "2026.3", "container": "test",
+        "from": "source", "inputs": ["encoder.onnx"], "reproducible": false
+    });
+    f.manifest["artifacts"].as_array_mut().unwrap().push(json!({
+        "name": "source", "format": "FORMAT_ONNX", "files": ["encoder.onnx"], "backends": [],
+        "graph_input": "INPUT_TOKEN_IDS", "graph_output": "OUTPUT_HIDDEN_STATES"
+    }));
+    f.save();
+    Bundle::open(&f.dir).unwrap();
+    let valid = f.manifest.clone();
+    let reject = |f: &common::Fixture| {
+        f.save();
+        let err = Bundle::open(&f.dir).err().expect("invalid QA source");
+        assert_eq!(err.code, turbo::status::BUNDLE_INVALID);
+        assert!(err.message.contains("ONNX source"), "{err}");
+    };
+    f.manifest["artifacts"][2]["backends"] = json!(["npu"]);
+    reject(&f);
+    f.manifest = valid;
+    f.manifest["artifacts"][0].as_object_mut().unwrap().remove("produced_by");
+    reject(&f);
+}
+
+#[cfg(feature = "npu")]
+#[test]
+fn bert_qa_checks_the_selected_ir_for_segment_ids_before_loading_the_driver() {
+    use turbo::model::Weights;
+    let mut f = with_ir();
+    for has_types in [false, true] {
+        let mut xml = String::from("<net><layers>");
+        for name in ["input_ids", "attention_mask", "token_type_ids"] {
+            if name == "token_type_ids" && !has_types {
+                continue;
+            }
+            xml.push_str(&format!(
+                r#"<layer name="{name}" type="Parameter"><data shape="1,128" element_type="i64"/></layer>"#
+            ));
+        }
+        xml.push_str(r#"<layer name="states" type="Result"><input><port precision="FP16"><dim>1</dim><dim>128</dim><dim>32</dim></port></input></layer></layers></net>"#);
+        std::fs::write(f.dir.join("encoder.xml"), &xml).unwrap();
+        let file = f.manifest["files"].as_array_mut().unwrap().iter_mut().find(|x| x["path"] == "encoder.xml").unwrap();
+        file["size"] = xml.len().into();
+        file["sha256"] = turbo::bundle::sha256_hex(xml.as_bytes()).into();
+        f.save();
+        let bundle = Bundle::open(&f.dir).unwrap();
+        if has_types {
+            Weights::load(&bundle, 0).unwrap();
+        } else {
+            let err = Weights::load(&bundle, 0).err().expect("BERT QA requires segment IDs");
+            assert_eq!(err.code, turbo::status::BUNDLE_INVALID);
+            assert!(err.message.contains("qa:") && err.message.contains("token_type_ids"), "{err}");
+            ExtractiveQa::open(&f.dir, 1).unwrap();
+        }
+    }
+}

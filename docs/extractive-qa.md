@@ -39,7 +39,9 @@ A QA bundle can add a `FORMAT_OPENVINO_IR` artifact for `["npu"]` and the
 `FORMAT_ONNX` source named by its `produced_by.from`. Keep the ONNX source's
 `backends` empty. The IR takes `INPUT_TOKEN_IDS` and returns
 `OUTPUT_HIDDEN_STATES`. For BERT the graph needs `token_type_ids` so the
-context can use segment 1. An embeddings-input graph cannot represent
+context can use segment 1. When loading the NPU encoder, the runtime
+checks the IR inputs before compilation and returns `TURBO_E_BUNDLE_INVALID`
+if this input is missing. An embeddings-input graph cannot represent
 these segments. Set `qa.max_seq` at or below `fixed_seq`. The NPU runs as
 many fixed-size frames as the window batch needs.
 
