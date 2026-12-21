@@ -647,6 +647,11 @@ TURBO_TEST_BUNDLE=<bundle-dir> \
     cargo test -p turbo --features npu --test npu -- --include-ignored
 TURBO_TEST_BUNDLE=<bundle-dir> TURBO_TEST_DEVICE=npu \
     cargo test -p turbo --features npu --test conformance -- --include-ignored
+# The whole crate with the NPU named: the NPU tests run on it, and the
+# GPU-only device tests (device_lstm, device_mlm, head_bilstm_device) say
+# the npu backend has no form of their op and were skipped:
+TURBO_TEST_BUNDLE=<bundle-dir> TURBO_TEST_DEVICE=npu \
+    cargo test -p turbo --features npu
 # The NATIVE graph against the compiled IR, and the blob cache, with
 # each load's steps and times (add --release for representative times):
 TURBO_TEST_BUNDLE=<bundle-dir> \
