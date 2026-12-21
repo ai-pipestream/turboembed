@@ -50,9 +50,40 @@ pub fn check_test_device(named: Option<&str>, required: Option<&str>) -> Result<
     }
 }
 
+/// Backends that run only the model graphs compiled for them, with no
+/// form of the ops in `turbo::device` (the LSTM, the MLM head, the span
+/// heads).
+pub const GRAPH_ONLY_BACKENDS: [&str; 2] = ["npu", "hailo"];
+
+/// Where a test of the ops in `turbo::device` runs.
+#[derive(Debug, PartialEq, Eq)]
+pub enum OpDevice<'a> {
+    /// On the device `TURBO_TEST_DEVICE` names, or the CPU when it names
+    /// none.
+    Run(Option<&'a str>),
+    /// Nowhere: `TURBO_TEST_DEVICE` names one of [`GRAPH_ONLY_BACKENDS`],
+    /// which has no form of these ops. The test says so and runs nothing,
+    /// so the whole suite can run with the NPU or Hailo named; it never
+    /// runs the op on the CPU in its place.
+    NotABackend(&'static str),
+}
+
+/// The device a test of the ops in `turbo::device` runs on: the device
+/// `named` by `TURBO_TEST_DEVICE`, held first to the `required` backend
+/// as [`check_test_device`] holds it, so a required GPU backend still
+/// refuses the NPU and Hailo.
+pub fn op_test_device<'a>(named: Option<&'a str>, required: Option<&str>) -> Result<OpDevice<'a>, String> {
+    check_test_device(named, required)?;
+    let backend = named.map(|name| name.split(':').next().unwrap_or(name));
+    Ok(match backend.and_then(|b| GRAPH_ONLY_BACKENDS.iter().copied().find(|&g| g == b)) {
+        Some(graph_only) => OpDevice::NotABackend(graph_only),
+        None => OpDevice::Run(named),
+    })
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{check_test_device, required, skip_allowed, variable};
+    use super::{OpDevice, check_test_device, op_test_device, required, skip_allowed, variable};
 
     #[test]
     fn only_zero_lets_a_device_test_skip() {
@@ -88,6 +119,30 @@ mod tests {
         for other in ["cpu", "levelzero", "metal:0", "cudax", ""] {
             let e = check_test_device(Some(other), Some("cuda")).unwrap_err();
             assert_eq!(e, format!("TURBO_TEST_REQUIRE_CUDA requires a cuda device, and TURBO_TEST_DEVICE={other}"));
+        }
+    }
+
+    #[test]
+    fn a_graph_only_backend_runs_no_device_op_unless_a_gpu_is_required() {
+        // nothing required: the NPU and Hailo backends have no device op, the rest run
+        for (named, backend) in [("npu", "npu"), ("npu:0", "npu"), ("hailo", "hailo"), ("hailo:1", "hailo")] {
+            assert_eq!(op_test_device(Some(named), None), Ok(OpDevice::NotABackend(backend)), "{named}");
+        }
+        for named in ["cpu", "cuda", "cuda:1", "levelzero", "metal:0"] {
+            assert_eq!(op_test_device(Some(named), None), Ok(OpDevice::Run(Some(named))), "{named}");
+        }
+        assert_eq!(op_test_device(None, None), Ok(OpDevice::Run(None)));
+        // a name that only starts like a backend is run, so Device::parse refuses it
+        for named in ["npux", "hailo8", "gpu", ""] {
+            assert_eq!(op_test_device(Some(named), None), Ok(OpDevice::Run(Some(named))), "{named}");
+        }
+        // a required GPU backend still refuses the NPU and Hailo, as any other device
+        for gpu in ["cuda", "levelzero", "metal"] {
+            for named in ["npu", "hailo:0"] {
+                let e = op_test_device(Some(named), Some(gpu)).unwrap_err();
+                assert_eq!(e, check_test_device(Some(named), Some(gpu)).unwrap_err(), "{gpu} {named}");
+            }
+            assert_eq!(op_test_device(Some(gpu), Some(gpu)), Ok(OpDevice::Run(Some(gpu))));
         }
     }
 }
