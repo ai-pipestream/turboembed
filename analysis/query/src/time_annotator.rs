@@ -7,9 +7,8 @@ use turbo_grammar::engine::lexer::in_address;
 
 use crate::clock_window::{extend_clock_tail, finish_head, is_clock_qualifier_ctx, joined_keeps_negation};
 use crate::lang_model::{
-    COMMON_EN_TIME_PHRASES, COMMON_ES_TIME_PHRASES, glued_bound_suffix, is_en_time_trigger, is_es_determiner,
-    is_es_time_trigger, is_numeric_time_token, is_time_ctx, is_time_modifier, joined_negation, signed_window_start,
-    with_lowercase,
+    COMMON_EN_TIME_PHRASES, COMMON_ES_TIME_PHRASES, is_en_time_trigger, is_es_determiner, is_es_time_trigger,
+    is_numeric_time_token, is_time_ctx, is_time_modifier, joined_negation, signed_window_start, with_lowercase,
 };
 use crate::last_verb::is_last_verb_cue;
 use crate::spanish_clock::{
@@ -523,15 +522,7 @@ impl QueryTimeAnnotator {
             } else if !self.is_spanish
                 && byte_hi < text.len()
                 && tok_hi >= tok_lo + 2
-                && with_lowercase(token(tok_hi - 2), |head| {
-                    // `April 31 kg` ends a range on April. Show the unit,
-                    // including a trailing sign such as `%` outside Tokens.
-                    let tail = token(tok_hi - 1);
-                    tail == "31" && turbo_grammar::lang::impossible_month_day(head, tail)
-                        || tok_hi < n
-                            && head == "or"
-                            && with_lowercase(tail, |s| matches!(s, "earlier" | "later") || glued_bound_suffix(s))
-                })
+                && crate::clock_window::peek_after_english_pair(token(tok_hi - 2), token(tok_hi - 1), tok_hi < n)
             {
                 ends.get(tok_hi).map_or(text.len(), |&end| end as usize)
             } else if self.is_spanish

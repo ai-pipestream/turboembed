@@ -514,6 +514,20 @@ pub(crate) fn english_unit_before_ago(text: &str, starts: &[u32], ends: &[u32], 
         })
 }
 
+/// Let the English grammar inspect the next word after `or earlier` or
+/// `or later`. For `April 31 kg` also show the unit, even when it is a
+/// trailing sign such as `%` outside Tokens: the range can end on April.
+pub(crate) fn peek_after_english_pair(head: &str, tail: &str, has_next_token: bool) -> bool {
+    with_lowercase(head, |head| {
+        tail == "31" && turbo_grammar::lang::impossible_month_day(head, tail)
+            || has_next_token
+                && head == "or"
+                && with_lowercase(tail, |s| {
+                    matches!(s, "earlier" | "later") || crate::lang_model::glued_bound_suffix(s)
+                })
+    })
+}
+
 /// A digit or a spelled day holds `ago` in a Spanish date (`15 de ago`,
 /// `ago 2025`). The denominator in `€5 1/2 ago` supplies no day.
 pub(crate) fn beside_number(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
