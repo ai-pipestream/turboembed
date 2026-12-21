@@ -158,7 +158,9 @@ fn multiword_counts_form_one_duration() {
         let text = format!("{words} horas");
         assert_eq!(one(&text), format!("{text}|duration|PT{hours}H|"));
     }
-    assert_eq!(one("a las veinte y cinco"), "veinte y cinco|time|T20:05|");
+    assert_eq!(one("a las dos y cinco"), "dos y cinco|time|T02:05|");
+    assert_eq!(one("a las veinte y cinco minutos"), "cinco minutos|duration|PT5M|");
+    assert_eq!(one("entre veinte y cinco horas"), "cinco horas|duration|PT5H|");
     for text in ["diecinueve y cinco horas", "veinte y diez horas", "veinte y cero horas", "veinte, y cinco horas"] {
         assert!(found(text, AT).iter().all(|m| !m.starts_with(text)), "{text}");
     }

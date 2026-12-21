@@ -42,7 +42,7 @@ fn token_has_digit(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
 /// `y` only between number words. The grammar checks their order and value.
 pub(crate) fn duration_count_start(text: &str, starts: &[u32], ends: &[u32], unit: usize) -> usize {
     let token = |i| token_at(text, starts, ends, i);
-    if unit == 0 || !with_lowercase(token(unit), |w| crate::extract::is_unit(&compose_es_accents(w))) {
+    if unit == 0 || !with_lowercase(token(unit), crate::extract::is_unit) {
         return unit;
     }
     let cardinal = |i| {
@@ -54,13 +54,19 @@ pub(crate) fn duration_count_start(text: &str, starts: &[u32], ends: &[u32], uni
             }
         }) && !turbo_grammar::engine::lexer::in_address(text, starts[i] as usize, ends[i] as usize)
     };
+    let joins = |i: usize| {
+        let gap = &text[ends[i] as usize..starts[i + 1] as usize];
+        gap.trim().is_empty() && !turbo_grammar::engine::paragraph_break_in(gap)
+    };
+    // Bound the look-back even on repeated number words. A duration's
+    // i32 thousandths fit at most two million and two smaller groups.
     let mut start = unit;
-    while start > 0 {
+    while start > 0 && unit - start < 14 {
         let mut prev = start - 1;
         if start < unit && prev > 0 && token(prev).eq_ignore_ascii_case("y") {
             prev -= 1;
         }
-        if !cardinal(prev) || !(prev..start).all(|i| text[ends[i] as usize..starts[i + 1] as usize].trim().is_empty()) {
+        if !cardinal(prev) || !(prev..start).all(joins) {
             break;
         }
         start = prev;

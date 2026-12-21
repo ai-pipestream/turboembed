@@ -32,7 +32,7 @@ mod table;
 pub use table::RULES;
 
 /// In a length, allow the separated spelling `veinte y cinco` alongside
-/// `veinticinco`. Only twenty of the TEEN words takes a unit. Build the
+/// `veinticinco`. Only `veinte` among the TEEN words takes a unit. Build the
 /// same INT as `treinta y cinco` so hundreds and scales compose normally.
 pub(super) const DURATION_TWENTIES: Rule = table::r(
     "int_duration_twenty_unit",
@@ -40,13 +40,13 @@ pub(super) const DURATION_TWENTIES: Rule = table::r(
     0,
     &[node_if(TEEN, |v| term(v).0 == 20), word("y"), node_if(UNIT, unit_1_to_9)],
     |v, c| {
-        let next = c.word(c.after()?);
-        let entries = super::SPANISH_TIMES.lexicon().lookup(next);
-        if super::time::after_article(c)
-            || !(next == "h" || entries.iter().any(|e| matches!(e.dim, super::time::UNIT | SCALE)))
-        {
+        // `y` can instead join an hour to its minutes or two range bounds.
+        if super::time::after_article(c) || c.before().is_some_and(|i| c.word(i) == "entre") {
             return None;
         }
-        b_tens_unit(v, c)
+        let next = c.word(c.after()?);
+        let entries = super::SPANISH_TIMES.lexicon().lookup(next);
+        (next == "h" || entries.iter().any(|e| matches!(e.dim, super::time::UNIT | SCALE)))
+            .then(|| b_tens_unit(v, c))?
     },
 );

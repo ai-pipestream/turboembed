@@ -15,7 +15,6 @@ fn analyzers(language: &str) -> (OnePassQueryAnalyzer, QueryAnalysisProfile) {
 
 #[test]
 fn spelled_counts_match_digit_moves_in_both_query_apis() {
-    let mut misses = Vec::new();
     for language in ["es", "en"] {
         let (analyzer, profile) = analyzers(language);
         for (words, digits, phrase) in [
@@ -27,6 +26,11 @@ fn spelled_counts_match_digit_moves_in_both_query_apis() {
             ("treinta y cinco", "35", "hace N minutos"),
             ("doscientas treinta y dos", "232", "no menos de N horas después de hoy"),
             ("dos mil trescientos cuarenta y siete", "2347", "hace N minutos"),
+            ("dos mil ciento veintido\u{301}s", "2122", "hace N segundos"),
+            ("dos mil y cinco", "2005", "hace N días"),
+            ("veinte y cinco mil", "25000", "hace N minutos"),
+            ("dos mil", "2000", "N horas"),
+            ("dos mil", "2000", "hace N horas y treinta minutos"),
             ("DOS MIL CIENTO VEINTICINCO", "2125", "ma\u{301}s de N horas despue\u{301}s de hoy"),
         ] {
             let query = phrase.replace('N', words);
@@ -35,26 +39,27 @@ fn spelled_counts_match_digit_moves_in_both_query_apis() {
             let control = analyzer.analyze(&twin).unwrap();
             let [expected] = control.filters.as_slice() else { panic!("{language} {twin}: {:?}", control.filters) };
             assert_eq!(expected.surface, twin);
-            let StructuredFilterPayload::Temporal(t) = &expected.payload else { panic!("{twin}: {expected:?}") };
+            assert!(matches!(expected.payload, StructuredFilterPayload::Temporal(_)), "{twin}");
             let value = twin[expected.value_span.range()].replace(digits, words);
+            let [f] = plan.filters.as_slice() else { panic!("{language} {query}: {:?}", plan.filters) };
+            assert_eq!(f.surface, query);
+            assert_eq!(query[f.span.range()], query, "{language} {query}");
+            assert_eq!(query[f.value_span.range()], value, "{language} {query}");
+            assert_eq!(f.comparison, expected.comparison, "{language} {query}");
+            assert_eq!(f.payload, expected.payload, "{language} {query}");
+            assert!(plan.free_text.is_empty() && plan.residual_terms.is_empty(), "{language} {query}");
+
             let raw = profile.analyze(&query).unwrap();
             let digit_raw = profile.analyze(&twin).unwrap();
             let [raw_expected] = digit_raw.filters.as_slice() else { panic!("{twin}: {:?}", digit_raw.filters) };
-            if !(matches!(plan.filters.as_slice(), [f] if f.surface == query && query[f.span.range()] == query
-                && query[f.value_span.range()] == value && f.comparison == expected.comparison
-                && f.payload == StructuredFilterPayload::Temporal(t.clone()))
-                && plan.free_text.is_empty()
-                && plan.residual_terms.is_empty()
-                && matches!(raw.filters.as_slice(), [f] if matches!(f.kind, FilterKind::Temporal(_))
-                    && f.kind == raw_expected.kind && f.surface == raw_expected.surface.replace(digits, words)
-                    && query[f.span.range()] == f.surface)
-                && raw.free_text == digit_raw.free_text)
-            {
-                misses.push(format!("{language} {query:?}: {:?}, free {:?}", plan.filters, plan.free_text));
-            }
+            let [f] = raw.filters.as_slice() else { panic!("{language} {query}: {:?}", raw.filters) };
+            assert!(matches!(f.kind, FilterKind::Temporal(_)), "{language} {query}");
+            assert_eq!(f.kind, raw_expected.kind, "{language} {query}");
+            assert_eq!(f.surface, raw_expected.surface.replace(digits, words), "{language} {query}");
+            assert_eq!(query[f.span.range()], f.surface, "{language} {query}");
+            assert_eq!(raw.free_text, digit_raw.free_text, "{language} {query}");
         }
     }
-    assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
 
 #[test]
@@ -81,6 +86,9 @@ fn counts_do_not_cross_boundaries_or_turn_other_nouns_into_lengths() {
         assert!(analyzer.analyze(query).unwrap().filters.is_empty(), "{query}");
         assert!(profile.analyze(query).unwrap().filters.is_empty(), "{query}");
     }
+    let money = analyzer.analyze("hace dos mil dólares").unwrap();
+    assert!(matches!(money.filters.as_slice(), [f] if f.surface == "dos mil dólares"
+        && matches!(f.payload, StructuredFilterPayload::Money { .. })));
     for query in
         ["hace dos, mil horas", "hace dos\n\nmil horas", "hace dos informes mil horas", "hace dos mil mil horas"]
     {
