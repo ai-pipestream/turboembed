@@ -12,6 +12,7 @@ const OCTET: &str = "application/octet-stream";
 async fn limited(message: usize, stream: u64) -> (Server, SocketAddr) {
     let workbench = Workbench { allow: allow(&[SINK]), ..Workbench::new(loopback()) };
     let serve = Serve {
+        admin: true,
         workbench: Some(workbench),
         max_stream_bytes: Some(stream),
         sink_receiver: Some(SinkReceiver::new(|_| {})),
