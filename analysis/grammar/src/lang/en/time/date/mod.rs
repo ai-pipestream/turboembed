@@ -27,6 +27,7 @@ pub(in crate::lang) use calendar::{
     b_ymd, b_ymd_spaced, b_yyyymmdd, cal, ends_dotted_range, full_year, heads_en_period, heads_period, md,
     numeric_year, small, spelled, year_digits,
 };
+pub(super) use calendar::{clipped_range, impossible_named_day};
 
 mod weekdays;
 use weekdays::b_next_business_day;

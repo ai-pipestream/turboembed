@@ -523,10 +523,12 @@ impl QueryTimeAnnotator {
             } else if !self.is_spanish
                 && tok_hi < n
                 && tok_hi >= tok_lo + 2
-                && with_lowercase(token(tok_hi - 2), |connector| {
-                    with_lowercase(token(tok_hi - 1), |suffix| {
-                        connector == "or" && (matches!(suffix, "earlier" | "later") || glued_bound_suffix(suffix))
-                    })
+                && with_lowercase(token(tok_hi - 2), |head| {
+                    // `April 31 kg` ends a range on April. Show the unit.
+                    let tail = token(tok_hi - 1);
+                    tail == "31" && turbo_grammar::lang::impossible_month_day(head, tail)
+                        || head == "or"
+                            && with_lowercase(tail, |s| matches!(s, "earlier" | "later") || glued_bound_suffix(s))
                 })
             {
                 ends[tok_hi] as usize

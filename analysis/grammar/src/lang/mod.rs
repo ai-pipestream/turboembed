@@ -174,6 +174,14 @@ pub fn half_starts_count(word: &str, rest: &str) -> bool {
     }
 }
 
+/// An unambiguous currency or a unit after an English count.
+pub(crate) fn english_count_unit(word: &str) -> bool {
+    use en::unit::{AMBIG, CODE, CURW, DEG, NATION_ONLY, TIMEW, UWORD};
+    en::unit::ENGLISH_UNITS.lexicon().lookup(word).iter().any(|e| {
+        [UWORD, TIMEW, DEG].contains(&e.dim) || [CURW, CODE].contains(&e.dim) && e.flags & (AMBIG | NATION_ONLY) == 0
+    })
+}
+
 /// Whether the word after a half is the half's own unit, by the unit
 /// words of the joining word's language: `liter` after `and a half`,
 /// `litro` after `y medio`, `liter` after `en een half`. The half is an
@@ -193,12 +201,7 @@ pub fn half_opens_unit(link: &str, next: &str) -> bool {
             && units.lexicon().lookup(&next).iter().any(|e| e.dim.0 >= unit_pack::NUMBER_DIMS)
     };
     if link.eq_ignore_ascii_case("and") {
-        use en::unit::{AMBIG, CODE, CURW, DEG, NATION_ONLY, TIMEW, UWORD};
-        let plain = |e: &Entry| {
-            [UWORD, TIMEW, DEG].contains(&e.dim)
-                || [CURW, CODE].contains(&e.dim) && e.flags & (AMBIG | NATION_ONLY) == 0
-        };
-        en::unit::ENGLISH_UNITS.lexicon().lookup(&next).iter().any(plain)
+        english_count_unit(&next)
     } else if link.eq_ignore_ascii_case("y") {
         // The Spanish pack lists the inch sign `in`. After a half it is
         // the English word of a mixed query: `3 km y medio in 3 days`.

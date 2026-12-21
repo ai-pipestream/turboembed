@@ -124,6 +124,54 @@ pub(super) fn day_fits(month: i64, day: i64) -> bool {
     (1..=max).contains(&day)
 }
 
+/// Keep the unresolved endpoint, including its own year, ahead of a
+/// range that would hide its valid neighbour. A bare February 29 can
+/// still resolve in a leap year. Do not change numeric date selection.
+pub(in crate::lang::en::time) fn impossible_named_day(c: &Ctx<'_>, value: &Value) -> bool {
+    let Some(DateSpec::Cal { year, month: 2, day: day @ 29..=30, .. }) = date_of(c, value) else { return false };
+    let year = if let YearRef::Abs(y) = year { i32::from(y) } else { 2000 };
+    turbo_analysis_layers::Date::new(year, 2, day).is_none()
+        && (c.start..c.end).any(|i| ENGLISH_TIMES.lexicon().lookup(c.word(i)).iter().any(|e| e.dim == MONTH))
+}
+
+/// Day 31 of a short month never builds a DATE. Don't select a range
+/// ending on that month or starting on just its month or year: let the
+/// chart return the other endpoint independently.
+pub(in crate::lang::en::time) fn clipped_range(c: &Ctx<'_>, value: &Value) -> bool {
+    use crate::lang::impossible_month_day;
+    use crate::time::spec::Range;
+    let Some(TimeValue::Range { range: Range::Between { start, end, .. }, .. }) = c.time_of(value) else {
+        return false;
+    };
+    if matches!(end.date, DateSpec::Cal { day: 0, month: 1.., .. }) && c.joins_previous(c.end) {
+        let month = c.end - 1;
+        let dot = c.is_punct(c.end, '.')
+            && ENGLISH_TIMES.lexicon().lookup(c.word(month)).iter().any(|e| e.dim == MONTH && e.flags & ABBR != 0);
+        let day = c.end + usize::from(dot);
+        if c.joins_previous(day) && impossible_month_day(c.word(month), c.word(day)) {
+            // The number may instead start a duration, quantity or the
+            // next date (`between March and April 31 May 2026`).
+            return !c.joins_previous(day + 1)
+                || !(crate::lang::english_count_unit(c.word(day + 1))
+                    || matches!(c.word(day + 1), "%" | "°")
+                    || c.chart.starting_at(day).any(|(_, n)| n.dim == DATE || n.dim == super::super::DUR));
+        }
+    }
+    if !matches!(start.date, DateSpec::Cal { day: 0, .. }) || !c.joins_previous(c.start) {
+        return false;
+    }
+    let mut prev = c.start - 1;
+    if c.lexeme(c.start).kind != Kind::Numeral {
+        return impossible_month_day(c.word(c.start), c.word(prev));
+    }
+    if c.is_punct(prev, ',') && c.joins_previous(prev) {
+        prev -= 1;
+    }
+    c.joins_previous(prev)
+        && (impossible_month_day(c.word(prev - 1), c.word(prev))
+            || impossible_month_day(c.word(prev), c.word(prev - 1)))
+}
+
 pub(in crate::lang) fn cal(year: YearRef, month: i64, day: i64, weekday: u8) -> Option<DateSpec> {
     (month == 0 || day == 0 || day_fits(month, day)).then_some(())?;
     Some(DateSpec::Cal { year, month: u8::try_from(month).ok()?, day: u8::try_from(day).ok()?, weekday })

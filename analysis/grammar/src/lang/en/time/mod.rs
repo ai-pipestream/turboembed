@@ -205,44 +205,14 @@ impl Grammar for EnglishTimes {
     fn keep(&self, output: Output, node: &Node, ctx: &Ctx<'_>) -> bool {
         output == Output::Time
             && keep(self.rules(), node, ctx)
-            && !(self.query && node.dim == RANGE && broken_calendar_range(ctx, &node.value))
+            && !(self.query && node.dim == RANGE && date::clipped_range(ctx, &node.value))
     }
-}
 
-/// Let the chart select the endpoints independently. Once it takes a
-/// range, query extraction cannot recover a day unique to this grammar.
-/// `Feb 30` builds an unresolved day, but `April 31` can leave a range
-/// ending on `April` or starting on just the month or trailing year.
-fn broken_calendar_range(c: &Ctx<'_>, value: &Value) -> bool {
-    use crate::lang::impossible_month_day;
-    use crate::time::spec::Range;
-    let Some(TimeValue::Range { range: Range::Between { start, end, .. }, .. }) = c.time_of(value) else {
-        return false;
-    };
-    let impossible = |date| {
-        let DateSpec::Cal { year, month: month @ 1.., day: day @ 29..=31, .. } = date else { return false };
-        let year = if let YearRef::Abs(y) = year { i32::from(y) } else { 2000 };
-        turbo_analysis_layers::Date::new(year, month, day).is_none()
-    };
-    if (impossible(start.date) || impossible(end.date))
-        && (c.start..c.end).any(|i| ENGLISH_TIMES.lexicon().lookup(c.word(i)).iter().any(|e| e.dim == MONTH))
-    {
-        return true;
+    fn reserve_time(&self, parser: &crate::engine::Parser, id: u32, ctx: &Ctx<'_>) -> Option<u32> {
+        let node = &parser.chart().nodes[id as usize];
+        (self.query && node.dim == DATE && date::impossible_named_day(ctx, &node.value))
+            .then(|| ctx.lexeme(ctx.end - 1).end)
     }
-    if matches!(end.date, DateSpec::Cal { day: 0, .. })
-        && c.joins_previous(c.end)
-        && impossible_month_day(c.word(c.end - 1), c.word(c.end))
-    {
-        return true;
-    }
-    if !matches!(start.date, DateSpec::Cal { day: 0, .. }) || !c.joins_previous(c.start) {
-        return false;
-    }
-    let prev = c.start - 1;
-    impossible_month_day(c.word(c.start), c.word(prev))
-        || (c.lexeme(c.start).kind == Kind::Numeral
-            && c.joins_previous(prev)
-            && impossible_month_day(c.word(prev - 1), c.word(prev)))
 }
 
 /// Words that make a bare `may` a month: `in May`, `since May`.
