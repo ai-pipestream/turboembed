@@ -1445,11 +1445,27 @@ language and direction:
   side of the point between them, with no day in both and none in
   neither: `analysis/query/tests/comparator_partition.rs` checks every
   pair the grammar reads.
-- In a query, Dutch `niet` negates the head after it as `no` and `not`
-  do, with whitespace between them and no hyphen: `niet meer dan 3
-  dagen geleden` is from 2026-07-11 on, as `not more than 3 days ago`
-  is, and `niet minder dan 3 dagen vanaf nu` from 2026-07-17 on.
-  `analysis/query/tests/dutch_negated_heads.rs` checks each Dutch pair.
+- In Dutch, `niet meer dan 3 dagen geleden` is from 2026-07-11 on, as
+  `not more than 3 days ago` is, and `niet minder dan 3 dagen vanaf nu`
+  is from 2026-07-17 on. Inside either head before a move from a day
+  with `na`, `vanaf` or `voor`, or a move with `geleden`, a glued hyphen
+  or invisible separator (U+200B, U+2060 or U+FEFF) can join the words
+  on one line. After `dan` the move may cross one line break, as
+  other moves may. `niet-minder-dan 3 uur na vandaag` includes 03:00
+  and later times. `analysis/query/tests/dutch_negated_heads.rs` checks the
+  bounds and `analysis/query/tests/comparison_joins.rs` checks the joins.
+- On a bare duration, the one-pass query plan accepts a single comma
+  after a complete comparison on the same line. `como mínimo, 3 días`
+  and `at least, 3 days` keep the three-day lower bound. The query
+  profile returns the same bare duration in these examples with and
+  without the comma. A comma still separates two durations (`3 min, 3
+  days`) or ends a clause (`the show is not over, 3 days`). To cross
+  the comma, the comparison must start a clause or follow a conjunction,
+  duration preposition, `not` or request, as in `book 2 rooms for
+  at least, 3 days`. In `an adult maximum, 3 days notice` and `3 days
+  notice minimum, 2 hours setup` the next duration stays bare. With
+  commas on both sides (`2 hours, at least, 3 days`), the comparison
+  starts a clause and belongs to the three days.
 - Recognizers-Text starts `less than 3 days after tomorrow` (English
   case 170) and `minder dan 3 dagen na morgen` (Dutch case 148) on
   tomorrow. This grammar leaves tomorrow out, and
