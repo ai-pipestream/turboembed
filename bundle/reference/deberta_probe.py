@@ -70,19 +70,32 @@ def measure(compiled, cases, result):
     result.update(warmup=5, runs=len(times), p50_ms=float(np.median(times)), p95_ms=float(np.percentile(times, 95)))
 
 
-def check_driver(compiled, result, version):
+def check_device(compiled, result, version):
+    """One NPU runs the model, built by the driver compiler of `version`.
+
+    A reimported blob answers only this: it reports its compiler version but
+    no compiler type (OpenVINO 2026.5 refuses that key on it), since the type
+    belongs to the compile that made the blob, checked by `check_driver`.
+    """
     devices = compiled.get_property("EXECUTION_DEVICES")
     # The Intel plugin can return a single string for this property.
     if isinstance(devices, str):
         devices = [devices]
     result["devices"] = devices
-    compiler = compiled.get_property(npu.compiler_type)
-    result["compiler"] = str(compiler)
     result["compiler_version"] = compiled.get_property(npu.compiler_version)
     if len(devices) != 1 or not re.fullmatch(r"NPU(?:\.[0-9]+)?", devices[0]):
         raise ValueError(f"unexpected execution devices {devices}")
-    if compiler != npu.CompilerType.DRIVER or result["compiler_version"] != version:
-        raise ValueError("driver compiler or version mismatch")
+    if result["compiler_version"] != version:
+        raise ValueError("compiler version mismatch")
+
+
+def check_driver(compiled, result, version):
+    """A fresh compile: `check_device`, and the driver compiled it, not the plugin."""
+    check_device(compiled, result, version)
+    compiler = compiled.get_property(npu.compiler_type)
+    result["compiler"] = str(compiler)
+    if compiler != npu.CompilerType.DRIVER:
+        raise ValueError(f"compiled by {compiler}, not the driver compiler")
 
 
 def run(core, root, report):
@@ -112,7 +125,7 @@ def run(core, root, report):
     report["stage"] = "import"
     cached = report["cached"] = {}
     model, cached["import_ms"] = timed(lambda: core.import_model(blob, "NPU", config))
-    check_driver(model, cached, version)
+    check_device(model, cached, version)
     if cached["devices"] != fresh["devices"]:
         raise ValueError("cached model changed execution device")
     report["stage"] = "cached inference"

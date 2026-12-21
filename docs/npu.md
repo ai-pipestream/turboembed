@@ -550,12 +550,14 @@ separately. Treat replay data like the model weights.
 ### Probe the Intel driver on Windows
 
 Copy each complete output directory to the Windows host. From the
-repository root, use Python 3.12 with the reference versions of
-OpenVINO and NumPy. Repeat for each shape with its own digest and
+repository root, use Python 3.12 with OpenVINO 2026.5.1 and NumPy 2.5.5,
+the newest releases the probe has run with on the driver. The reference
+image stays on OpenVINO 2026.3.0 for exporting, and each receipt records
+the version that wrote it. Repeat for each shape with its own digest and
 new report and log filenames.
 
 ```powershell
-python -m pip install openvino==2026.3.0 numpy==2.5.3
+python -m pip install openvino==2026.5.1 numpy==2.5.5
 $sha = Read-Host 'SHA-256 of s256/cpu.json from the exporter'
 python -m bundle.reference.deberta_probe .\s256 .\s256.json --cpu-sha256 $sha *> .\s256.log
 if ($LASTEXITCODE -ne 0) { throw 'Inspect s256.json and s256.log' }
@@ -564,7 +566,9 @@ if ($LASTEXITCODE -ne 0) { throw 'Inspect s256.json and s256.log' }
 The probe verifies all three files against the trusted CPU receipt.
 It selects the Intel driver compiler, bypasses driver caching for
 compilation and checks the compiler version and execution device on
-both the fresh model and its reimported blob. The report includes the
+both the fresh model and its reimported blob. It reads the compiler
+type on the fresh model only, since a reimported blob does not report
+one and keeps the compile it came from. The report includes the
 host OS, driver and compiler versions, compile and in-memory import
 times, and live-row differences for each case. The host CPU (F32 hint)
 and both NPU runs use the first full frame for five warm-ups followed
