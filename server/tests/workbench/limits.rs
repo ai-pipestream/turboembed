@@ -102,3 +102,28 @@ async fn uploads_obey_the_frame_and_stream_limits() {
     }
     s.stop().await;
 }
+
+// A low reply cap on a second bridge exercises the gRPC decoder without
+// manufacturing a reply over the server's 256 MiB floor.
+#[tokio::test]
+async fn a_reply_limit_applies_to_both_connect_protocols_and_uploads() {
+    let (s, _) = limited(48, 80).await;
+    let options = turbo_web::Options {
+        allow: allow(&[SINK]),
+        limits: turbo_web::Limits { max_reply_bytes: 1, ..Default::default() },
+        ..Default::default()
+    };
+    let d = turbo_web::Demo::start_with(loopback(), &format!("http://{}", s.local_addr()), options).await.unwrap();
+    let at = d.local_addr();
+    let r = call(at, "POST", LIVE, &[("Content-Type", UNARY)], b"").await;
+    assert_eq!(r.status, 400);
+    assert!(seen(&r).2.contains("out_of_range") && seen(&r).2.contains("limit is: 1 bytes"));
+    let r = call(at, "POST", LIVE, &[("Content-Type", STREAM)], &envelope(b"")).await;
+    assert_eq!((r.status, r.body[0]), (200, 2));
+    assert!(seen(&r).2.contains("out_of_range") && seen(&r).2.contains("limit is: 1 bytes"));
+    let r = call(at, "PUT", &format!("/upload{SINK}"), &[("Content-Type", OCTET)], &item(1, 5)).await;
+    assert_eq!((r.status, r.header("grpc-status")), (400, Some("11")));
+    assert!(r.header("grpc-message").unwrap().contains("limit is: 1 bytes"));
+    d.stop().await;
+    s.stop().await;
+}
