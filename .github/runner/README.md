@@ -19,6 +19,20 @@ label off the hourly, merge queue and device runners.
 Fork PRs stay on hosted Ubuntu. Use `gh variable delete TURBO_CI_PR` to
 return same-repository PRs to hosted Ubuntu.
 
+## Short pull request jobs
+
+For same-repository PRs, give `changes`, `shortcuts` and `check` runners
+of their own. Use the runner image with Python 3 for test selection.
+Keep the label separate from test, merge, hourly and device pools.
+Bring the runners online before setting the variable.
+
+    gh variable set TURBO_CI_PR_GATE --body '["self-hosted", "turbo-pr-gate"]'
+
+Check the assigned labels in the Actions job list. A configured pool
+with no online runners leaves jobs waiting. Delete `TURBO_CI_PR_GATE`
+before taking the pool offline to send new runs to hosted Ubuntu.
+Fork PRs use hosted Ubuntu throughout.
+
 ## Reserving runners for the merge queue
 
 Set `LABELS=turbo-merge,x86-64` in the environment files of 3 services.
