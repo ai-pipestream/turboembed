@@ -192,6 +192,20 @@ pub(crate) fn is_clock_qualifier_ctx(text: &str, starts: &[u32], ends: &[u32], k
     })
 }
 
+/// A four-token window after a cue can take just the second year in
+/// `desde YYYY-MM-DD, YYYY-MM-DD`. Stop before the comma so the first
+/// date cannot take that year as its own. The numeric cursor reads the
+/// second date independently. Either date can be malformed.
+pub(crate) fn splits_iso_list(text: &str, starts: &[u32], ends: &[u32], hi: usize) -> bool {
+    let gap = |i: usize| &text[ends[i] as usize..starts[i + 1] as usize];
+    let digits = |i: usize, n| {
+        let s = token_at(text, starts, ends, i);
+        s.len() == n && s.bytes().all(|b| b.is_ascii_digit())
+    };
+    let iso = |i: usize| digits(i, 4) && gap(i) == "-" && digits(i + 1, 2) && gap(i + 1) == "-" && digits(i + 2, 2);
+    hi >= 4 && hi + 1 < starts.len() && gap(hi - 2).trim() == "," && iso(hi - 4) && iso(hi - 1)
+}
+
 /// The year of an ISO calendar date when `start` is its month or day.
 /// A window that opens on `05` of `2026-05-15 o más tarde` would otherwise
 /// read `05-15` and leave `2026` out of the mention.
