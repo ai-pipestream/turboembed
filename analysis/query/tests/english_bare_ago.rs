@@ -269,3 +269,25 @@ fn a_priced_fraction_cannot_supply_the_day_of_august() {
         }
     }
 }
+
+/// After an English duration unit the word is the English `ago` in every
+/// profile, even where its amount went to a price: it reads no August in
+/// the Spanish or Dutch profile either. A day number or a year beside it
+/// still holds the Spanish date, and a bare `ago` in a Spanish profile
+/// still reads as August.
+#[test]
+fn ago_after_an_english_unit_reads_no_august_after_a_price() {
+    let reference = Date::new(2026, 7, 14).unwrap();
+    for lang in ["es", "nl"] {
+        let analyzer =
+            OnePassQueryAnalyzer::builder().with_default_language(lang).with_reference_date(reference).build().unwrap();
+        for query in ["½ $5 hour ago", "½ €5 hour ago", "½ £5 hour ago", "$5 hour ago", "hour ago", "hours ago"] {
+            assert_eq!(temporal_surfaces(&analyzer, query), Vec::<String>::new(), "{lang} {query}");
+        }
+        assert_eq!(temporal_values(&analyzer, "15 ago"), ["XXXX-08-15"], "{lang}");
+        assert_eq!(temporal_values(&analyzer, "ago 2025"), ["2025-08"], "{lang}");
+    }
+    let es = es_analyzer();
+    assert_eq!(temporal_surfaces(&es, "ago"), ["ago"]);
+    assert_eq!(temporal_surfaces(&es, "notas de ago"), ["ago"]);
+}

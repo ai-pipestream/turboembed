@@ -90,11 +90,13 @@ impl QueryTimeAnnotator {
         }
         let sole_english = self.is_spanish && lang.is_some_and(|l| l.code.len() == 1 && l.code.get(0) == "eng");
         let english_ago = self.und_as_english && lang.is_some_and(|l| l.code.len() == 1 && l.code.get(0) == "und");
-        // Keep bare `ago` out of Spanish windows in English-default und text, except in dates.
+        // Keep English `ago` out of Spanish windows, except in dates: bare in
+        // English-default und text, or after an English unit in any profile.
         let ago_is_english_at = |idx: usize| {
-            english_ago
-                && with_lowercase(&text[starts[idx] as usize..ends[idx] as usize], |l| l == "ago")
+            with_lowercase(&text[starts[idx] as usize..ends[idx] as usize], |l| l == "ago")
                 && !crate::clock_window::beside_number(text, starts, ends, idx)
+                && (english_ago
+                    || (self.is_spanish && crate::clock_window::english_unit_before_ago(text, starts, ends, idx)))
         };
         let doc_ref = doc_date.and_then(|d| d.date).map(DateTime::midnight);
         let r = doc_ref.or(self.reference);

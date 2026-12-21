@@ -464,6 +464,41 @@ fn minute_word(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
         || with_lowercase(token_at(text, starts, ends, k), crate::lang_model::is_es_number_word)
 }
 
+/// Whether the token before `ago` at `i` is an English duration unit in
+/// the same paragraph (`hour ago`, `2 hours ago`): the word is then the
+/// English `ago`, never the Spanish month abbreviation, in every
+/// profile. A Spanish date holds `ago` with a day or a year instead
+/// (`15 de ago`, `ago 2025`), never with an English unit.
+pub(crate) fn english_unit_before_ago(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
+    let Some(prev) = i.checked_sub(1) else { return false };
+    !turbo_grammar::engine::paragraph_break_in(&text[ends[prev] as usize..starts[i] as usize])
+        && with_lowercase(&text[starts[prev] as usize..ends[prev] as usize], |w| {
+            matches!(
+                w,
+                "second"
+                    | "seconds"
+                    | "sec"
+                    | "secs"
+                    | "minute"
+                    | "minutes"
+                    | "min"
+                    | "mins"
+                    | "hour"
+                    | "hours"
+                    | "hr"
+                    | "hrs"
+                    | "day"
+                    | "days"
+                    | "week"
+                    | "weeks"
+                    | "month"
+                    | "months"
+                    | "year"
+                    | "years"
+            )
+        })
+}
+
 /// A digit or a spelled day holds `ago` in a Spanish date (`15 de ago`,
 /// `ago 2025`). The denominator in `€5 1/2 ago` supplies no day.
 pub(crate) fn beside_number(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
