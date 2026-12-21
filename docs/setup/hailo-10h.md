@@ -52,7 +52,9 @@ files and a reboot are the whole firmware update.
    sudo ldconfig
    ```
    This installs `libhailort.so.5.5.0`, the headers and `hailortcli`. It
-   installs no Python bindings (`hailo_platform`).
+   installs no Python bindings (`hailo_platform`). The Rust
+   [DeBERTa capture tool](../hailo.md#gliner-small-v21-encoder)
+   runs with this installation.
 3. The driver, from <https://github.com/hailo-ai/hailort-drivers> at tag
    `v5.5.0`. `make pcie` builds `hailo1x_pci.ko` for the running kernel
    and `sudo make install` installs it. That release has no DKMS target,
