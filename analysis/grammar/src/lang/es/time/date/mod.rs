@@ -294,16 +294,20 @@ pub(super) fn b_holiday_weekend_de_la(v: &[Value], c: &Ctx<'_>) -> Option<Value>
 /// the relative word before the weekend points at the holiday's own
 /// weekend, as `next christmas weekend` does, so `próximo` and
 /// `siguiente` name the next one and `pasado`, `anterior` and `último`
-/// the last one. `este` joins the mention and moves nothing, and so
-/// does any relative word when the holiday carries its year (`el
-/// próximo fin de semana de navidad de 2027`).
+/// the last one. `este` names the reference year's weekend, even after
+/// that holiday has passed, as `this September` names the reference's
+/// year. Any relative word moves nothing when the holiday carries its
+/// year (`el próximo fin de semana de navidad de 2027`).
 pub(super) fn holiday_weekend_near(c: &Ctx<'_>, rel: &Value, hol: &Value) -> Option<Value> {
     let (holiday, year) = match crate::lang::en::time::date_of(c, hol)? {
         DateSpec::Holiday { holiday, year } => (holiday, year),
         _ => return None,
     };
-    if year != YearRef::Any || term(rel).1 == rel::THIS {
+    if year != YearRef::Any {
         return emit_date(c, DateSpec::HolidayWeekend { holiday, year });
+    }
+    if term(rel).1 == rel::THIS {
+        return emit_date(c, DateSpec::HolidayWeekend { holiday, year: YearRef::Rel(0) });
     }
     let future = crate::lang::en::time::range::direction(rel)?;
     emit_date(c, DateSpec::HolidayWeekendNear { holiday, future })

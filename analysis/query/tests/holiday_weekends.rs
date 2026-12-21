@@ -4,7 +4,9 @@
 //! reference's own weekend. A weekend named by a day the grammar does not
 //! know as a holiday is refused. Reference date Tuesday 2026-07-14.
 
-use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
+use turbo_query::{
+    Date, DateTime, FilterKind, OnePassQueryAnalyzer, QueryAnalysisProfile, QueryComparisonOp, StructuredFilterPayload,
+};
 
 fn analyzer(lang: &str) -> OnePassQueryAnalyzer {
     OnePassQueryAnalyzer::builder()
@@ -456,6 +458,73 @@ fn a_relative_word_before_a_spanish_holiday_weekend_names_one_weekend() {
         let plan = es.analyze(query).unwrap();
         if !plan.free_text.is_empty() || plan.filters.len() != 1 {
             found.push(format!("es {query:?}: filters {:?}, free {:?}", plan.filters, plan.free_text));
+        }
+    }
+    assert!(found.is_empty(), "{}", found.join("\n"));
+}
+
+/// The temporal filters of `query` under the profile API, as surfaces
+/// and bounds.
+fn profile_temporal(profile: &QueryAnalysisProfile, query: &str) -> Vec<(String, Option<i64>, Option<i64>)> {
+    let analysis = profile.analyze(query).unwrap_or_else(|e| panic!("{query}: {e:?}"));
+    analysis
+        .filters
+        .iter()
+        .filter_map(|f| {
+            let FilterKind::Temporal(t) = &f.kind else { return None };
+            Some((f.surface.clone(), t.start_epoch_seconds, t.end_epoch_seconds))
+        })
+        .collect()
+}
+
+/// `este` before a holiday weekend names the reference year's holiday
+/// weekend, even after that holiday has passed (#4699): Easter 2026 is
+/// April 5, so its weekend is April 4 to 6, the span the explicit-year
+/// reading of the same holiday gives. A written year still wins, and
+/// `proximo` and `pasado` still move to the next and last weekend.
+#[test]
+fn este_before_a_spanish_holiday_weekend_names_the_reference_year() {
+    let july: &[(&str, &str, &str)] = &[
+        ("este fin de semana del día del trabajo", "2026-05-01", "2026-05-04"),
+        ("este fin de semana de pascua", "2026-04-04", "2026-04-06"),
+        ("este fin de semana de la pascua", "2026-04-04", "2026-04-06"),
+        ("este finde de pascua", "2026-04-04", "2026-04-06"),
+        ("este fin de semana de navidad", "2026-12-25", "2026-12-28"),
+        ("este fin de semana de navidad de 2027", "2027-12-25", "2027-12-27"),
+        ("este fin de semana de pascua de 2027", "2027-03-27", "2027-03-29"),
+        ("el próximo fin de semana del día del trabajo", "2027-05-01", "2027-05-03"),
+        ("el pasado fin de semana de pascua", "2026-04-04", "2026-04-06"),
+    ];
+    let december: &[(&str, &str, &str)] = &[
+        ("este fin de semana de navidad", "2026-12-25", "2026-12-28"),
+        ("el próximo fin de semana de navidad", "2027-12-25", "2027-12-27"),
+        ("el pasado fin de semana de navidad", "2026-12-25", "2026-12-28"),
+    ];
+    let mut found = Vec::new();
+    for (reference, rows) in [(Date::new(2026, 7, 14).unwrap(), july), (Date::new(2026, 12, 29).unwrap(), december)] {
+        for lang in ["en", "es"] {
+            let one_pass = OnePassQueryAnalyzer::builder()
+                .with_default_language(lang)
+                .with_reference_date(reference)
+                .build()
+                .unwrap();
+            let profile = QueryAnalysisProfile::builder()
+                .with_default_language(lang)
+                .with_reference_date(reference)
+                .build()
+                .unwrap();
+            for &(query, start, end) in rows {
+                let want = vec![(query.to_owned(), QueryComparisonOp::Range, day(start), day(end))];
+                let got = temporal(&one_pass, query);
+                if got != want {
+                    found.push(format!("one-pass {lang} {query:?}: got {got:?}, want {want:?}"));
+                }
+                let want_profile = vec![(query.to_owned(), day(start), day(end))];
+                let got_profile = profile_temporal(&profile, query);
+                if got_profile != want_profile {
+                    found.push(format!("profile {lang} {query:?}: got {got_profile:?}, want {want_profile:?}"));
+                }
+            }
         }
     }
     assert!(found.is_empty(), "{}", found.join("\n"));
