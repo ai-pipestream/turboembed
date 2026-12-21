@@ -146,6 +146,24 @@ fn durations_shifts_and_sets() {
     none("Lo leí en el diario");
 }
 
+#[test]
+fn multiword_counts_form_one_duration() {
+    for (words, hours) in [
+        ("dos mil", 2000),
+        ("ciento veinte y cinco", 125),
+        ("veinte y una", 21),
+        ("doscientas treinta y dos", 232),
+        ("dos mil ciento veinte y nueve", 2129),
+    ] {
+        let text = format!("{words} horas");
+        assert_eq!(one(&text), format!("{text}|duration|PT{hours}H|"));
+    }
+    assert_eq!(one("a las veinte y cinco"), "veinte y cinco|time|T20:05|");
+    for text in ["diecinueve y cinco horas", "veinte y diez horas", "veinte y cero horas", "veinte, y cinco horas"] {
+        assert!(found(text, AT).iter().all(|m| !m.starts_with(text)), "{text}");
+    }
+}
+
 /// `fin de semana` is the weekend, never the end of this week; `fin de
 /// mes` and `fin de la semana` stay ends.
 #[test]
