@@ -215,13 +215,7 @@ pub(super) static RULES: &[Rule] = &[
     // Shifts.
     rr("dt_in", DT, &[word("en"), node(SHIFT_LENGTH)], en::b_in),
     rr("dt_ago", DT, &[word("hace"), node(SHIFT_LENGTH)], b_ago),
-    rr("dt_later", DT, &[node(SHIFT_LENGTH), word("despues")], |v, c| {
-        // With an object the cue means "after <object>", not a standalone "later".
-        if c.after().is_some_and(|i| matches!(c.word(i), "de" | "del") && c.joins_previous(i)) {
-            return None;
-        }
-        en::b_later(v, c)
-    }),
+    rr("dt_later", DT, &[node(SHIFT_LENGTH), word("despues")], en::b_later),
     rr("dt_from_now", DT, &[node(SHIFT_LENGTH), word("a"), word("partir"), word("de"), word("ahora")], en::b_later),
     rr("dt_after", DT, &[node(SHIFT_LENGTH), word("despues"), node(DE), node(DATE)], b_moved_after),
     rr("dt_from", DT, &[node(SHIFT_LENGTH), word("a"), word("partir"), node(DE), node(DATE)], b_moved_after),
