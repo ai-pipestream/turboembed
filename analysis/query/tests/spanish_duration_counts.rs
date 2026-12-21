@@ -82,18 +82,21 @@ fn a_spelled_move_keeps_its_original_source_span_and_strict_bound() {
 #[test]
 fn counts_do_not_cross_boundaries_or_turn_other_nouns_into_lengths() {
     let (analyzer, profile) = analyzers("es");
-    for query in ["hace dos mil informes", "a las quince horas", "hace ciento veinte y cinco archivos"] {
+    for query in [
+        "hace dos mil informes",
+        "a las quince horas",
+        "hace ciento veinte y cinco archivos",
+        "hace dos, mil horas",
+        "hace dos\n\nmil horas",
+        "hace dos informes mil horas",
+    ] {
         assert!(analyzer.analyze(query).unwrap().filters.is_empty(), "{query}");
         assert!(profile.analyze(query).unwrap().filters.is_empty(), "{query}");
     }
     let money = analyzer.analyze("hace dos mil dólares").unwrap();
     assert!(matches!(money.filters.as_slice(), [f] if f.surface == "dos mil dólares"
         && matches!(f.payload, StructuredFilterPayload::Money { .. })));
-    for query in
-        ["hace dos, mil horas", "hace dos\n\nmil horas", "hace dos informes mil horas", "hace dos mil mil horas"]
-    {
-        let plan = analyzer.analyze(query).unwrap();
-        assert!(plan.filters.iter().all(|f| !f.surface.contains("dos")), "{query}: {:?}", plan.filters);
-        assert!(plan.free_text.contains("dos"), "{query}");
-    }
+    let plan = analyzer.analyze("hace dos mil mil horas").unwrap();
+    assert!(plan.filters.iter().all(|f| !f.surface.contains("dos")), "{:?}", plan.filters);
+    assert!(plan.free_text.contains("dos"));
 }

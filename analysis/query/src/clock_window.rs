@@ -42,7 +42,7 @@ fn token_has_digit(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
 /// `y` only between number words. The grammar checks their order and value.
 pub(crate) fn duration_count_start(text: &str, starts: &[u32], ends: &[u32], unit: usize) -> usize {
     let token = |i| token_at(text, starts, ends, i);
-    if unit == 0 || !with_lowercase(token(unit), crate::extract::is_unit) {
+    if unit < 2 || !with_lowercase(token(unit), crate::extract::is_unit) {
         return unit;
     }
     let cardinal = |i| {
@@ -71,9 +71,9 @@ pub(crate) fn duration_count_start(text: &str, starts: &[u32], ends: &[u32], uni
         }
         start = prev;
     }
-    // A single familiar number still goes through the clock check in
-    // `is_time_ctx` (`a las quince horas`).
-    if start + 1 == unit && with_lowercase(token(start), is_es_number_word) { unit } else { start }
+    // Single words keep the usual window checks: `a las quince horas`
+    // is no duration, and `mil` in `el día de mil horas` is context only.
+    if unit - start >= 2 { start } else { unit }
 }
 
 /// A query window can hide a number word (`mil`, `primero`) or a name
