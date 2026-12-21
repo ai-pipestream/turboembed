@@ -106,7 +106,7 @@ uint16_t configure_burst(InferModel &infer, Execution mode) {
 class Model {
   public:
     /* The HEF configured on vdevice, checked against desc: two inputs, the
-     * rows [seq, hidden] and the bias [seq, heads * seq], and one output
+     * rows [seq, hidden] and the bias [seq, heads * seq] or [heads * seq], and one output
      * [seq, hidden]. The lock serializes model and session lifecycles and
      * runs across every model sharing the vdevice; direct activates and
      * deactivates the configured model per run (Hailo-10H).

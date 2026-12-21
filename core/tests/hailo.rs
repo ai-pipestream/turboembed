@@ -377,8 +377,9 @@ fn a_run_reports_its_frames_and_where_each_stage_ran() {
     assert_eq!((info.batch as u64, info.dim, info.compute_dtype), (n, hidden as u32, TURBO_DTYPE_I8));
     assert_eq!(info.placement, TURBO_PLACE_HOST);
     assert_eq!(field(&info.backend), "hailo");
-    // Per row: the rows [seq, hidden] and the bias [seq, heads * seq], each
-    // at least a byte an element, and the hidden states [seq, hidden] back.
+    // Per row: the rows [seq, hidden] and the bias ([seq, heads * seq], or
+    // one row of it), each at least a byte an element, and the hidden
+    // states [seq, hidden] back.
     assert!(info.h2d_bytes >= n * seq * hidden && info.h2d_bytes.is_multiple_of(n), "{}", info.h2d_bytes);
     assert!(info.d2h_bytes >= n * seq * hidden, "{}", info.d2h_bytes);
     assert_eq!((info.host_allocs, info.device_allocs), (0, 0));
