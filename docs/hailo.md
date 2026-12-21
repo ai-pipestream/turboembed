@@ -343,6 +343,18 @@ The 180-text HEF is faster but misses the token accuracy floor on 28
 tokens. The optimized 218-text bundle has manifest
 `3beb33a01117e3690519873db3b00c511cd0b6d1c4dd843cfe801e99eb8f33f9`.
 
+The same board was then moved to HailoRT, driver and firmware 5.5.0 and
+measured again the same day, with the same script, inputs and HEFs. For
+each HEF the eight output arrays were byte for byte the same on both
+releases. 5.5.0 is 0.1 to 0.2 ms a frame faster at p50, which is within
+the difference between two passes.
+
+| HEF | 5.1.1 p50, ms (two passes) | 5.5.0 p50, ms (two passes) | 5.5.0 p95, ms (two passes) |
+|---|---:|---:|---:|
+| `4032905b` | 12.52, 12.58 | 12.36, 12.55 | 12.66, 12.87 |
+| `ba9ace8e` | 14.99, 14.93 | 14.81, 14.68 | 15.03, 15.27 |
+| `f2dcbcd5` | 13.56, 13.66 | 13.38, 13.59 | 13.76, 14.14 |
+
 ### MiniLM throughput measurements
 
 The Hailo-10H measurements below use the 180-text HEF (Raspberry Pi 5,
