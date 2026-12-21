@@ -14,17 +14,13 @@
 
 mod common;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Barrier};
 
 use common::{Loaded, first_of};
 
 fn bundle() -> PathBuf {
-    turbo_pins::require(
-        std::env::var_os("TURBO_TEST_BUNDLE")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../testdata/tiny-bert-bundle")),
-    )
+    common::configured_bundle().unwrap_or_else(|| turbo_pins::require(common::tiny_bundle()))
 }
 
 fn gpu(rt: *mut turbo::turbo_runtime) -> u32 {

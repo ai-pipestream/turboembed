@@ -5,7 +5,7 @@ use turbo_analysis_layers::TimeKind;
 
 use super::prev_tokens;
 use crate::lang_model::with_lowercase;
-use crate::model::{FilterKind, QueryAnalysis, QueryFilter};
+use crate::model::{FilterKind, QueryFilter};
 
 /// A prior mention owns its words. A bare place candidate may be part
 /// of the comparison itself (`Como mínimo`). A location phrase such as
@@ -13,9 +13,8 @@ use crate::model::{FilterKind, QueryAnalysis, QueryFilter};
 /// article unit owns nothing: its unit word is only its article's count,
 /// so a comparator head after it may still read that word (`a min 3
 /// days`), and the yield in `build_structured_filters` drops the unit.
-pub(super) fn cue_start(src: &str, toks: &[Span], base: &QueryAnalysis, value: Span) -> usize {
+pub(super) fn cue_start(src: &str, toks: &[Span], base: &[QueryFilter], value: Span) -> usize {
     let floor = base
-        .filters
         .iter()
         .filter(|f| f.span.end <= value.start)
         .filter(|f| !matches!(f.kind, FilterKind::Place(_)) || explicit_location(src, toks, f.span))

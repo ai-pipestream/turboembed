@@ -101,11 +101,7 @@ async fn single_bundle_path_serves_gliner_and_gliner2_on_cpu_and_available_gpus(
                 open_span: Some(OpenSpanSchema {
                     labels: vec!["person".into(), "location".into()],
                     threshold: Some(0.0),
-                    nested: false,
-                    token_windows: false,
-                    verify_english_mentions: false,
-                    prompts: Vec::new(),
-                    ensemble: None,
+                    ..Default::default()
                 }),
                 ..Default::default()
             })
@@ -266,11 +262,7 @@ async fn sealed_packages_serve_at_fastest_in_f16_on_cuda_and_refuse_fastest_on_c
                 open_span: Some(OpenSpanSchema {
                     labels: vec!["person".into(), "location".into()],
                     threshold: Some(0.0),
-                    nested: false,
-                    token_windows: false,
-                    verify_english_mentions: false,
-                    prompts: Vec::new(),
-                    ensemble: None,
+                    ..Default::default()
                 }),
                 ..Default::default()
             })

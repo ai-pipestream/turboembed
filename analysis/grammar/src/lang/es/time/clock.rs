@@ -474,3 +474,26 @@ pub(super) static RULES: &[Rule] = &[
     rr("clock_part_at", CLOCK, &[node(PARTD), word("a"), word("las"), node(CLOCK)], en::b_part_clock),
     rr("clock_part_at_bare", CLOCK, &[node(PARTD), word("a"), word("las"), node(BARE)], en::b_part_clock),
 ];
+
+/// Whether the hour at `hour` (after `la` or `las` at `hour - 1`) is the
+/// number one.
+pub(super) fn is_hour_one(ctx: &Ctx<'_>, hour: usize) -> bool {
+    match ctx.lexeme(hour).kind {
+        Kind::Numeral => {
+            let raw = ctx.raw(hour);
+            raw.bytes().all(|b| b.is_ascii_digit()) && raw.parse::<u16>().is_ok_and(|h| h == 1)
+        }
+        Kind::Word => matches!(ctx.word(hour), "un" | "uno" | "una"),
+        _ => false,
+    }
+}
+
+/// Whether the hour at `hour` is written as `una` or `1` (the singular
+/// hour form after `la`).
+pub(super) fn is_singular_one(ctx: &Ctx<'_>, hour: usize) -> bool {
+    match ctx.lexeme(hour).kind {
+        Kind::Numeral => ctx.raw(hour) == "1",
+        Kind::Word => ctx.word(hour) == "una",
+        _ => false,
+    }
+}

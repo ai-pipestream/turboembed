@@ -19,7 +19,10 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("year_pairs", YEAR, &[node(INT), node(INT)], b_year_pairs),
     // Days of the month.
     rr("mday_digits", MDAY, &[node(DIG)], b_mday_digits),
-    rr("mday_ordinal", MDAY, &[node(ORD)], |v, c| (!heads_en_period(c)).then(|| b_mday_ordinal(v, c))?),
+    // `a second` names a length. An ordinal before a period names that period.
+    rr("mday_ordinal", MDAY, &[node(ORD)], |v, c| {
+        (!heads_en_period(c) && !a_second(c)).then(|| b_mday_ordinal(v, c))?
+    }),
     rr("mday_suffix", MDAY, &[node(DIG), glued(ORD_SUFFIX)], |v, c| {
         (!heads_en_period(c)).then(|| b_mday_suffix(v, c))?
     }),

@@ -34,6 +34,10 @@ pub const BY_PATH: &[(&str, &str)] = &[
         "a second build of BAAI/bge-small-en-v1.5 with the Hailo HEFs, which reads a calibration file beside the recipe",
     ),
     (
+        "bge-small-en-v1.5-hailo-s256.json",
+        "a build of BAAI/bge-small-en-v1.5 with a 256-token Hailo-10H HEF, which reads a calibration file beside the recipe",
+    ),
+    (
         "bge-base-en-v1.5-hailo.json",
         "a second build of BAAI/bge-base-en-v1.5 with the Hailo HEFs, which reads a calibration file beside the recipe",
     ),

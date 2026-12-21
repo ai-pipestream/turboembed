@@ -20,7 +20,7 @@ use turbo_analysis::Ix;
 pub use turbo_analysis::{
     Alternative, Alternatives, ConditionalAnnotator, ConditionalStep, Edge, Edges, FilterAnnotator, FilterRule,
     FilterableLayer, FragmentError, Fragments, Groups, LayerStatus, ModeSet, NBest, Overlap, ProjectView,
-    ProjectableLayer, SpanFilter, SplitMode, Tag, TagSet, TextSpans, filter_spans, retain_aligned_anchor,
+    ProjectableLayer, SpanFilter, SplitMode, Tag, TagConcept, TagSet, TextSpans, filter_spans, retain_aligned_anchor,
 };
 
 pub use abbreviations::{AbbreviationForm, Abbreviations, DEFINITION, MENTION, abbreviation_links};

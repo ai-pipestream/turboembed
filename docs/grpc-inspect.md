@@ -51,6 +51,18 @@ When both filter fields are supplied, a layer must match both constraints.
 Unknown pairs produce no annotations. Text, offsets, summary metadata,
 document chips and heatmaps retain the same behavior as `filter_layers`.
 
+`turbo:tokens` annotations take their label and score from a bound
+`PosTags` layer, or from bound `Words` and `WordPosTags` layers when
+`PosTags` is absent: a one-word token carries its word's tag and
+probability (or `token` when untagged), and a split token lists its words
+in order (`form/tag` joined by spaces with the minimum word probability
+when tagged, or forms joined by spaces otherwise). `turbo:words`
+annotations cover each syntactic word's byte subspan when present or its
+surface token span otherwise, carrying the word's `WordPosTags` tag when
+its form equals the span slice (`form/tag` when an expanded form differs
+from the slice, such as `de/ADP` and `el/DET` over `del`) and `word` (or
+the expanded form) when untagged.
+
 ### Heatmaps
 
 Heatmaps come from `turbo_analysis_layers::DocumentHeatmap::build_instances`.

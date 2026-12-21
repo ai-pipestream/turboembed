@@ -20,6 +20,7 @@
 //! read alone when no filter reads the day it moves at all: `1,5 week na
 //! vandaag`. It is refused the same way.
 
+mod whole;
 mod words;
 
 use turbo_analysis::{Document, Span};
@@ -34,10 +35,11 @@ use crate::refused_comparison::is_length_word;
 
 pub(crate) use self::words::is_unit;
 use self::words::{
-    MAX_PART_WORDS, has_bare_rule, has_rule, is_comparison, is_day_unit, is_joining_word, is_part_word, is_relation,
-    is_relation_link, is_two_week_unit, is_weekend_noun, joins_parts, joins_phrase, outer_relation,
-    strip_trailing_fraction,
+    MAX_PART_WORDS, ends_in_equality_sign, ends_in_equality_word, ends_in_limit, ends_in_range_link, has_bare_rule,
+    has_rule, is_comparison, is_day_unit, is_exact_word, is_joining_word, is_second_unit, is_two_week_unit,
+    is_weekend_noun, joins_parts, outer_relation, strip_trailing_fraction,
 };
+pub(super) use self::words::{is_ago, is_part_word, is_relation, is_relation_link, joins_phrase};
 use super::written_amounts::{Amount, amount_before, halved_amount, joins_words, unit_before_half};
 
 /// Whether the text immediately after a day span continues as an English
@@ -84,6 +86,21 @@ fn may_follow_relation(src: &str, filter: &QueryFilter) -> bool {
             && (with_lowercase(last, |w| is_relation(w) || is_relation_link(w)) || with_lowercase(first, is_relation))
 }
 
+/// Whether the filter is a time of day with no date bounded by its own
+/// relation word: `after 5pm`, `na 17:00`, `después de las 5`. The grammar
+/// moves such a clock by a clock length of whole seconds as one mention
+/// (`1.5 minutes after 5pm`), so a fraction of a second left before it
+/// is a move the grammar refused: `1.5 seconds after 5pm`, as `1.5
+/// seconds ago` is.
+fn is_bounded_clock(filter: &QueryFilter) -> bool {
+    let FilterKind::Temporal(t) = &filter.kind else { return false };
+    let first = filter.surface.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
+    matches!(t.kind, TimeKind::Time | TimeKind::TimeRange)
+        && t.grain != TimeGrain::PartOfDay
+        && matches!(t.modifier.relation, Relation::After | Relation::Before)
+        && with_lowercase(first, is_relation)
+}
+
 /// Where the plain, non-possessive day immediately before a bare day-part
 /// filter (`morning` in `less than 1.5 months after tomorrow morning`)
 /// starts, when no moved-day filter already covers that day.
@@ -122,7 +139,7 @@ fn day_anchor_before_part(src: &str, toks: &[Span], filters: &[QueryFilter], fil
 
 /// A whole day can be moved again, including a day described by a
 /// relative phrase such as `2 days ago` or `the day after tomorrow`.
-fn is_plain_day(t: &TemporalFilter) -> bool {
+pub(super) fn is_plain_day(t: &TemporalFilter) -> bool {
     t.grain == TimeGrain::Day
         && t.modifier.portion == Portion::Whole
         && matches!(t.kind, TimeKind::Date | TimeKind::DateRange)
@@ -133,7 +150,7 @@ fn is_plain_day(t: &TemporalFilter) -> bool {
 /// weekend by a length, so only a fraction before one is refused, as it
 /// is before a day: a whole length reads apart from it. A count of
 /// weekends (`two weekends`, `2 weekends`) is a length and no weekend.
-fn is_plain_weekend(t: &TemporalFilter) -> bool {
+pub(super) fn is_plain_weekend(t: &TemporalFilter) -> bool {
     t.grain == TimeGrain::Weekend && matches!(t.kind, TimeKind::Date | TimeKind::DateRange)
 }
 
@@ -143,7 +160,7 @@ fn is_plain_weekend(t: &TemporalFilter) -> bool {
 /// weekend`, `2nd` in `after the 2nd weekend`. A weekend with its own
 /// determiner (`this weekend`) takes none, and Dutch `een` or `één`
 /// counts the weekend instead of describing it.
-fn weekend_anchor(src: &str, toks: &[Span], start: u32) -> u32 {
+pub(super) fn weekend_anchor(src: &str, toks: &[Span], start: u32) -> u32 {
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(&src[toks[k].range()], f);
     let at = toks.partition_point(|t| t.end <= start);
     let Some(word) = at.checked_sub(1).filter(|_| at < toks.len()) else { return start };
@@ -175,8 +192,9 @@ fn names_a_unit(filter: &QueryFilter) -> bool {
 /// The start of a fractional length in the same paragraph as the anchor
 /// (one line break is part of the phrase, as in a grammar mention),
 /// including a comparison if the grammar can use it for this relation,
-/// and whether there is such a comparison.
-fn phrase_before(src: &str, toks: &[Span], start: u32, present: bool) -> Option<(u32, bool)> {
+/// and whether there is such a comparison. `clock` says the anchor is
+/// `now` or a time of day, which a clock unit moves.
+fn phrase_before(src: &str, toks: &[Span], start: u32, clock: bool) -> Option<(u32, bool)> {
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(&src[toks[k].range()], f);
     let at = toks.partition_point(|t| t.end <= start);
     // The relation is in the filter (`after today`, `ago`) or just before
@@ -194,7 +212,7 @@ fn phrase_before(src: &str, toks: &[Span], start: u32, present: bool) -> Option<
     if !joins_phrase(&src[toks[relation.checked_sub(1)?].end as usize..toks[relation].start as usize]) {
         return None;
     }
-    let ago_before = relation < at && is(relation, |w| w == "ago");
+    let ago_before = relation < at && is(relation, is_ago);
     if ago_before || !is(relation, is_relation) {
         return None;
     }
@@ -213,7 +231,7 @@ fn phrase_before(src: &str, toks: &[Span], start: u32, present: bool) -> Option<
     }
     // Clock units move the reference instant, but read separately from
     // a day in phrases like `2.5 hours after today`.
-    let clock = present || is(relation, |w| w == "ago");
+    let clock = clock || is(relation, is_ago);
     let length = fractional_length_before(src, toks, unit, unit != last || trailing_fraction, clock)?;
     // A comparison no rule reads with a move from a day goes with the
     // refused move: `less than half a day before 2 days ago` is free text,
@@ -384,6 +402,11 @@ fn unread_day_after(src: &str, toks: &[Span], filters: &[QueryFilter], filter: &
     while day < toks.len() && day <= relation + 2 && is(day, is_relation_link) {
         day += 1;
     }
+    unread_day(src, toks, filters, day)
+}
+
+/// The day at `day` when the grammar knows its name but no filter covers it.
+pub(super) fn unread_day(src: &str, toks: &[Span], filters: &[QueryFilter], day: usize) -> Option<u32> {
     let word = *toks.get(day)?;
     if filters.iter().any(|f| f.span.overlaps(word)) {
         return None;
@@ -415,13 +438,20 @@ fn is_unit_of_fraction(src: &str, toks: &[Span], filter: &QueryFilter) -> bool {
 /// or the comparison read alone. A length that moves a day no filter
 /// reads (`1,5 week na vandaag`) is refused the same way when the length
 /// is one the grammar refuses to move a day by. A unit of a fractional length
-/// read alone as a date is dropped too.
-pub(super) fn drop_refused_shifts(doc: &Document, filters: &mut Vec<QueryFilter>, quantities: &mut Vec<QueryFilter>) {
+/// read alone as a date is dropped too. Keep the spans for counted
+/// moves whose upper end includes a day removed here.
+pub(super) fn drop_refused_shifts(
+    doc: &Document,
+    filters: &mut Vec<QueryFilter>,
+    quantities: &mut Vec<QueryFilter>,
+) -> Vec<Span> {
     let src = doc.source();
     let lone_unit = |f: &QueryFilter| with_lowercase(&f.surface, is_day_unit);
-    let may_move = |f: &QueryFilter| may_follow_relation(src, f) || is_bare_day_part(f) || may_precede_relation(src, f);
+    let may_move = |f: &QueryFilter| {
+        may_follow_relation(src, f) || is_bare_day_part(f) || may_precede_relation(src, f) || is_bounded_clock(f)
+    };
     if !filters.iter().chain(quantities.iter()).any(may_move) && !filters.iter().any(lone_unit) {
-        return;
+        return Vec::new();
     }
     let toks = source_word_spans(doc);
     filters.retain(|f| !is_unit_of_fraction(src, &toks, f));
@@ -434,12 +464,93 @@ pub(super) fn drop_refused_shifts(doc: &Document, filters: &mut Vec<QueryFilter>
             // The grammar moves no weekend, so any comparison before the
             // fraction belongs to the refused phrase.
             let weekend = matches!(&f.kind, FilterKind::Temporal(t) if is_plain_weekend(t));
+            let clock = is_bounded_clock(f);
             let anchor = if may_follow_relation(src, f) {
                 if weekend { weekend_anchor(src, &toks, f.span.start) } else { f.span.start }
+            } else if clock {
+                f.span.start
             } else {
                 day_anchor_before_part(src, &toks, filters, f)?
             };
-            let (mut first, compared) = phrase_before(src, &toks, anchor, present)?;
+            let (mut first, compared) = phrase_before(src, &toks, anchor, present || clock)?;
+            // Only a fraction of a second moves a clock by no whole second.
+            // A day length reads apart from a clock with no date (`1.5 days
+            // after 5pm`), and so do joined parts, which move no clock even
+            // when whole (`1 sec and 2 minutes after 5pm`, `0.5 sec and 1.5
+            // minutes after 5pm`): a joining word with a unit on both sides,
+            // not one amount (`one and a half seconds`, `un segundo y
+            // medio`), and a compared length, which bounds the
+            // length and leaves the clock its own bound: `less than 1.5
+            // seconds before 5pm`, `al menos 1,5 segundos antes de las 5`,
+            // `fewer than one and a half hours before 5pm`.
+            let unit = |t: &Span, f: fn(&str) -> bool| {
+                t.start >= first && t.end <= anchor && with_lowercase(&src[t.range()], f)
+            };
+            // A limit or bound word reads the length on its own too (`until
+            // 1.5 secs before 5pm`, `hasta 1,5 segundos antes de las 5`,
+            // `minstens 1,5 seconde voor 17:00`, `a lo sumo 1,5 segundos`),
+            // and so does a comparison sign, read as the grammar and the
+            // filter step read it (`> 1.5 secs before 5pm`, `<= 1.5 secs`).
+            // An equality or inequality sign or word states the length as a
+            // value of its own (`= 1.5 secs after 5pm`, `!= 1.5 secs`,
+            // `equals 1.5 secs`), also with `exactly` between them (`=
+            // exactly 1.5 secs`), and so does a range of lengths (`between
+            // 0.5 and 1.5 secs`, `from 0.5 secs to 1.5 secs`). Words count
+            // only on the length's line, joined to it by spaces, as signs
+            // do: `equals. 1.5 secs` and `until\n\n1.5 secs` state nothing.
+            let compared_alone = || {
+                let spaced = |gap: &str| {
+                    gap.chars().all(|c| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32))
+                };
+                let mut length = toks.partition_point(|t| t.start < first);
+                let mut start = first as usize;
+                if let Some(t) = length.checked_sub(1).map(|i| toks[i])
+                    && with_lowercase(&src[t.range()], is_exact_word)
+                    && spaced(&src[t.end as usize..start])
+                {
+                    length -= 1;
+                    start = t.start as usize;
+                }
+                let next = |k: usize| if k == length { start } else { toks[k].start as usize };
+                let mut from = length;
+                while from + 3 > length && from > 0 && spaced(&src[toks[from - 1].end as usize..next(from)]) {
+                    from -= 1;
+                }
+                let words: Vec<String> = toks[from..length].iter().map(|t| src[t.range()].to_lowercase()).collect();
+                let words: Vec<&str> = words.iter().map(String::as_str).collect();
+                let end = toks[length..].iter().take_while(|t| t.end <= anchor).last().map_or(anchor, |t| t.end);
+                ends_in_limit(&words)
+                    || ends_in_equality_word(&words)
+                    || ends_in_range_link(&words)
+                    || cue_before(src, &toks[from..], length - from).is_some()
+                    || turbo_grammar::time::comparison_sign(src, start, end as usize).is_some()
+                    || ends_in_equality_sign(&src[..start])
+                    || filters.iter().any(|g| g.span.start < first && first < g.span.end)
+            };
+            // A length the profile reads as no length is no move in it, and
+            // the clock keeps its bound (`1,5 seconde after 5pm` in English).
+            // Nor is a fraction where the grammar would not move the clock
+            // by a whole length in its place (`1,5 segundos after 5pm`, `0.5
+            // sec, 0.5 secs after 5pm`): it reads apart as a whole one does.
+            let read =
+                || filters.iter().chain(quantities.iter()).any(|g| first <= g.span.start && g.span.end <= anchor);
+            if clock
+                && (compared
+                    || compared_alone()
+                    || !read()
+                    || toks.iter().any(|t| unit(t, is_day_unit))
+                    || toks.iter().any(|j| {
+                        unit(j, is_joining_word)
+                            && toks.iter().any(|t| t.end <= j.start && unit(t, is_unit))
+                            && toks.iter().any(|t| t.start >= j.end && unit(t, is_unit))
+                    })
+                    || toks
+                        .iter()
+                        .find(|t| unit(t, is_second_unit))
+                        .is_none_or(|u| !whole::whole_moves(doc, &toks, first, *u, anchor, f.span.end)))
+            {
+                return None;
+            }
             if weekend {
                 first = any_comparison_before(src, &toks, first).unwrap_or(first);
             }
@@ -458,4 +569,5 @@ pub(super) fn drop_refused_shifts(doc: &Document, filters: &mut Vec<QueryFilter>
     }));
     filters.retain(|f| !refused.iter().any(|phrase| phrase.contains(f.span)));
     quantities.retain(|f| !compared.iter().chain(&refused[unread..]).any(|phrase| phrase.contains(f.span)));
+    refused
 }

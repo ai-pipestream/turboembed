@@ -3,8 +3,11 @@
 `TASK_EXTRACTIVE_QA` runs a two-output token head over joint question/context
 inputs. `turbo::qa::ExtractiveQa` loads the bundle, produces window logits, and
 returns either calibrated abstention or ranked byte spans. It runs on any
-backend that offers range writes (`embed_write_ranges`): the CPU and CUDA are
-measured below. The capability cell reports EXPERIMENTAL on devices that run QA.
+backend that offers range writes (`embed_write_ranges`) and loads
+`FORMAT_SAFETENSORS`: the CPU and CUDA are measured below. The capability cell
+reports EXPERIMENTAL on devices that run QA. A QA bundle is one raw safetensors
+artifact, so a backend that loads only compiled artifacts (the NPU's OpenVINO
+IR, Hailo's HEF) reports UNSUPPORTED with that reason.
 The committed records time the library and omit a reference program's p50,
 so the cell reports a zero speed ratio.
 
@@ -164,6 +167,15 @@ the build before it; the record is
 ```sh
 turbo-bench qa --bundle <bundle> --questions dev-v2.0.json --device cuda --precision exact
 ```
+
+## Choosing a device in Rust
+
+`ExtractiveQa::open` runs on the CPU. With `ExtractiveQa::open_with`, set
+`QaOptions.backend` to `Some("cuda".into())` for the first listed CUDA device
+or `Some("cuda:1".into())` for CUDA ordinal 1. The ordinal belongs to the
+backend. It can differ from the index in the runtime's device list. If the
+requested ordinal is missing or failed its probe, opening the session fails.
+Use `None` to let the runtime select a device for the task.
 
 ## What is still missing
 

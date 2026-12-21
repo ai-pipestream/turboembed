@@ -114,12 +114,16 @@ fn zero_devices_without_failure_stays_device_not_found() {
 #[test]
 fn lookup_only_reports_the_requested_ordinals_probe() {
     unsafe extern "C" fn count(out: *mut u32, _err: *mut turbo_error) -> i32 {
-        unsafe { *out = 3 };
+        unsafe { *out = 4 };
         status::OK
     }
     unsafe extern "C" fn info(ordinal: u32, out: *mut turbo_device_info, err: *mut turbo_error) -> i32 {
-        if ordinal == 0 {
-            return unsafe { (crate::cpu::BACKEND.device_info)(0, out, err) };
+        if ordinal == 0 || ordinal == 3 {
+            let rc = unsafe { (crate::cpu::BACKEND.device_info)(0, out, err) };
+            if rc == status::OK {
+                unsafe { (*out).ordinal = ordinal };
+            }
+            return rc;
         }
         unsafe { backend::refuse(err, status::DEVICE_UNAVAILABLE, &format!("ordinal {ordinal} failed")) }
     }
@@ -133,12 +137,19 @@ fn lookup_only_reports_the_requested_ordinals_probe() {
     let mut inner = empty_runtime(&warnings);
     inner.enumerate_backends(&[&PARTIAL]).unwrap();
     assert_eq!(inner.backend_device("cuda"), Ok(0));
+    assert_eq!(inner.named_device("cuda"), Ok(0));
+    assert_eq!(inner.named_device("cuda:0"), Ok(0));
+    assert_eq!(inner.named_device("cuda:3"), Ok(1));
+    assert_eq!(inner.named_device("cuda:4").unwrap_err().code, status::DEVICE_NOT_FOUND);
     for ordinal in [0, 3] {
         assert_eq!(inner.device_probe_failure("cuda", ordinal), None);
     }
     for ordinal in [1, 2] {
         let expected = format!("cuda backend, device_info: ordinal {ordinal} failed");
         assert_eq!(inner.device_probe_failure("cuda", ordinal), Some(expected.as_str()));
+        let err = inner.named_device(&format!("cuda:{ordinal}")).unwrap_err();
+        assert_eq!(err.code, status::DEVICE_UNAVAILABLE);
+        assert!(err.message.contains(&expected), "{err:?}");
     }
 }
 

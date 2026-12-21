@@ -142,6 +142,7 @@ impl<L: CategoryScope> LayerCodec for Categories<L> {
         put_tags(&mut w, &self.category)?;
         put_selected(&mut w, &self.selected, &self.selected_end)?;
         put_f64s(&mut w, &self.scores)?;
+        put_tagset_concepts(&mut w, &self.categories)?;
         Ok(w.finish())
     }
     fn import(data: &[u8], _cx: &mut ImportCx, _doc: &Document) -> Result<Self, ExportError> {
@@ -154,6 +155,7 @@ impl<L: CategoryScope> LayerCodec for Categories<L> {
             category.len().checked_mul(categories.len()).ok_or_else(|| malformed("a score count that overflows"))?;
         want_len(scores.len(), want, "scores")?;
         want_len(selected.len(), category.len(), "selected label sets")?;
+        let categories = get_tagset_concepts(&mut r, categories)?;
         done(&r, "categories")?;
         let mut out = Categories::with_capacity(categories, category.len());
         let k = out.categories.len();

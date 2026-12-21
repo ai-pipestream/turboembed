@@ -47,6 +47,7 @@ pub(super) fn record(
     if let Some(p) = record.calibrated_probability {
         check_prob("evidence calibrated probability", ctx.lid, i, p)?;
     }
+    annotation::check_concept(&format!("{}[{i}]", ctx.lid), record.iri.as_deref(), record.scheme.as_deref())?;
     for support in &record.support {
         let len = ctx
             .layer_lengths

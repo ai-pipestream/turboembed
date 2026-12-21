@@ -75,11 +75,7 @@ async fn run_gliner_once(client: &mut AnalysisServiceClient<tonic::transport::Ch
             open_span: Some(OpenSpanSchema {
                 labels: vec!["person".into(), "location".into()],
                 threshold: Some(0.5),
-                nested: false,
-                token_windows: false,
-                verify_english_mentions: false,
-                prompts: Vec::new(),
-                ensemble: None,
+                ..Default::default()
             }),
             ..Default::default()
         })

@@ -449,10 +449,12 @@ fn config_hash(values: &[u32]) -> u64 {
 }
 
 mod codes;
+mod entities;
 mod execute;
 mod steps;
 mod tokens;
 pub use codes::{VectorCodesProvider, VectorCodesStep};
+pub use entities::EntityVectors;
 pub use execute::{Planned, Shape};
 pub use steps::{ChunkVectors, Embedder, SentenceChunkVectors, SentenceVectors, SubwordVectors, VectorsProvider};
 pub use tokens::ContextualTokens;

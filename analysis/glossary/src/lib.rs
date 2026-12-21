@@ -109,7 +109,10 @@ pub use lattice::{GlossaryLatticeAnnotator, emit_glossary_lattice};
 pub use mapped::MappedFile;
 pub use mapped::{ImageBuf, ImageError, MappedGlossaryMatcher, MappedGlossaryWriter, Scratch};
 pub use matcher::{GlossaryMatcher, MatchInput};
-pub use read::{DelimitedReader, Delimiter, FirstRecord, GlossaryFile, TbxDialect, TbxReader, WriteError, write_tbx};
+pub use read::{
+    DelimitedReader, Delimiter, FirstRecord, GlossaryFile, TbxDialect, TbxReader, WriteError, decode_utf8, write_tbx,
+    xml,
+};
 pub use select::{Candidate, GlossaryMatch, intersects, merge, select};
 pub use text::{Case, TextMatcher};
 pub use token::{TokenMatcher, TokenValue};

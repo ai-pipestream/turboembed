@@ -1,13 +1,16 @@
-//! Filter cleanup for cut fractional amounts, trailing halves on quantities,
-//! and ambiguous halves after hundreds or scales.
+//! Filter-dropping passes for incomplete or ambiguous written amounts.
 
 use turbo_analysis::{Document, Span};
+use turbo_analysis_layers::TimeKind;
 
-use super::{amount_before, half_after_span, halved_amount, is_vulgar, unit_before_half, unit_follows_half};
+use super::currency::follows_priced_amount;
+use super::{
+    amount_before, half_after_span, halved_amount, is_vulgar, unit_before_half, unit_follows_half, vulgar_before,
+};
 use crate::extract::halved_money::{hundred, scale_goes_on, scale_power};
 use crate::extract::refused_shifts::is_unit;
 use crate::lang_model::with_lowercase;
-use crate::model::QueryFilter;
+use crate::model::{FilterKind, QueryFilter};
 use crate::one_pass_filters::source_word_spans;
 
 /// Drops the quantities with a half after them and no paragraph break
@@ -120,8 +123,57 @@ fn may_start_inside(src: &str, filter: &QueryFilter) -> bool {
     before.ends_with(|c: char| c == '/' || c.is_ascii_digit() || is_vulgar(c))
 }
 
-/// Check for a joining word before collecting the source spans.
-fn may_end_inside(src: &str, filter: &QueryFilter) -> bool {
+/// Whether the filter ends at a digit, so it may be the amount of a unit
+/// after it: `1/2` in `1/2 días`.
+fn ends_on_digit(src: &str, filter: &QueryFilter) -> bool {
+    matches!(filter.kind, FilterKind::Temporal(_))
+        && src[..filter.span.end as usize].ends_with(|c: char| c.is_ascii_digit())
+}
+
+/// A day qualifier alone leaves a preceding slash date intact. English
+/// `business` and `working` only open a length before `day` or `days`.
+/// Spanish day qualifiers belong after the day word.
+pub(super) fn standalone_qualifier(word: &str, day_follows: impl FnOnce() -> bool) -> bool {
+    match word {
+        "business" | "working" => !day_follows(),
+        "laboral" | "laborales" | "laborable" | "laborables" | "hábil" | "hábiles" | "habil" | "habiles" => true,
+        _ => false,
+    }
+}
+
+fn starts_length_unit(src: &str, toks: &[Span], unit: usize) -> bool {
+    let Some(word) = toks.get(unit) else { return false };
+    with_lowercase(&src[word.range()], |w| {
+        is_unit_start(w)
+            && !standalone_qualifier(w, || {
+                toks.get(unit + 1).is_some_and(|next| {
+                    with_lowercase(&src[next.range()], |n| matches!(n, "day" | "days"))
+                        && super::joins_words(&src[word.end as usize..next.start as usize])
+                })
+            })
+    })
+}
+
+/// Whether the filter lies inside the written amount of the unit right
+/// after it, so it reads the amount as something else: the slash date
+/// `1/2` in `1/2 días después de hoy`, `hace 1/2 días` or `1/2 dag na
+/// vandaag`. A fraction right before a unit is an amount, never a date.
+/// The amount must hold a fraction and the filter must end where it ends,
+/// so a full date keeps its reading: `02.01.2027 days`, `20270102 days`.
+fn lies_inside(src: &str, toks: &[Span], filter: &QueryFilter) -> bool {
+    let unit = toks.partition_point(|t| t.start < filter.span.end);
+    let Some(u) = toks.get(unit).filter(|_| starts_length_unit(src, toks, unit)) else { return false };
+    let prev_end = unit.checked_sub(1).map_or(0, |p| toks[p].end as usize);
+    let tail = &src[prev_end..u.start as usize];
+    let end = vulgar_before(tail)
+        .map_or(prev_end, |at| prev_end + at + tail[at..].chars().next().map_or(0, |c| c.len_utf8()));
+    end == filter.span.end as usize
+        && amount_before(src, toks, unit).is_some_and(|a| a.fraction && a.start <= filter.span.start)
+}
+
+/// Whether a joining word follows the filter, so a shorter reading may
+/// stop before `and a half`, `y medio` or `en een half`.
+fn followed_by_joining_word(src: &str, filter: &QueryFilter) -> bool {
     let after = src[filter.span.end as usize..].trim_start();
     let link = after.split(char::is_whitespace).next().unwrap_or_default();
     ["and", "y", "en"].iter().any(|w| link.eq_ignore_ascii_case(w))
@@ -141,10 +193,19 @@ fn ends_before_half(src: &str, toks: &[Span], span: Span) -> bool {
         && (unit + 2..toks.len().min(unit + 4)).any(|last| unit_before_half(src, toks, last) == Some(unit))
 }
 
-/// Drop a time or quantity filter that reads only part of a fraction.
+/// Whether a temporal filter is an invalid partial date that starts in a
+/// priced `m/n` fraction.
+pub(in crate::extract) fn priced_partial_temporal(src: &str, filter: &QueryFilter) -> bool {
+    let FilterKind::Temporal(t) = &filter.kind else { return false };
+    let partial = matches!(t.kind, TimeKind::Date | TimeKind::DateTime) && t.value_text.starts_with("XXXX-");
+    partial && follows_priced_amount(src, filter.span.start as usize)
+}
+
+/// Drop a time or quantity filter that reads only part of a fraction, and
+/// a temporal one that lies inside the amount of the unit after it.
 pub(in crate::extract) fn drop_cut_amounts(doc: &Document, filters: &mut Vec<QueryFilter>) {
     let src = doc.source();
-    if !filters.iter().any(|f| may_start_inside(src, f) || may_end_inside(src, f)) {
+    if !filters.iter().any(|f| may_start_inside(src, f) || followed_by_joining_word(src, f) || ends_on_digit(src, f)) {
         return;
     }
     let toks = source_word_spans(doc);
@@ -152,14 +213,20 @@ pub(in crate::extract) fn drop_cut_amounts(doc: &Document, filters: &mut Vec<Que
     // date or clock cannot count toward a later length (`12:30 1/2 hour`).
     let mut previous_end = 0;
     filters.retain(|f| {
-        if may_end_inside(src, f) && ends_before_half(src, &toks, f.span) {
+        if priced_partial_temporal(src, f) {
+            return false;
+        }
+        if followed_by_joining_word(src, f) && ends_before_half(src, &toks, f.span) {
             return false;
         }
         let boundary = std::mem::replace(&mut previous_end, f.span.end);
+        let toks = &toks[toks.partition_point(|t| t.end <= boundary)..];
+        if ends_on_digit(src, f) && lies_inside(src, toks, f) {
+            return false;
+        }
         if !may_start_inside(src, f) {
             return true;
         }
-        let toks = &toks[toks.partition_point(|t| t.end <= boundary)..];
         // The filter starts on a word, or on a fraction symbol, which
         // has no word span: `½ hours ago` in `3000000 ½ hours ago`.
         let at = toks.partition_point(|t| t.start < f.span.start);

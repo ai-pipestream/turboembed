@@ -260,7 +260,8 @@ HailoRT 4.23, capture the two stages using the same rows and masks as
 the CPU teacher. Each hardware frame must repeat exactly in both stages.
 
 ```sh
-python capture_deberta.py prefix.hef rows.npy mask.npy chip.npy --suffix suffix.hef
+cargo build --locked --release -p turbo-hailo-capture --features hailo
+target/release/turbo-hailo-capture prefix.hef rows.npy mask.npy chip.npy --suffix suffix.hef
 ```
 
 Fit the projection with `calibrate_gliner_projection.py` and

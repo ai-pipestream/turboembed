@@ -42,6 +42,21 @@ pub fn testdata() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../testdata")
 }
 
+/// Cargo starts integration tests in the crate directory. A relative
+/// TURBO_TEST_BUNDLE names the same workspace path as in conformance.
+pub fn pinned_bundle(path: &Path) -> PathBuf {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    turbo_pins::require(root.join(path))
+}
+
+pub fn configured_bundle() -> Option<PathBuf> {
+    std::env::var_os("TURBO_TEST_BUNDLE").map(|path| pinned_bundle(Path::new(&path)))
+}
+
+pub fn required_bundle() -> PathBuf {
+    configured_bundle().expect("TURBO_TEST_BUNDLE is not set")
+}
+
 pub fn upstream_tokenizer_json() -> PathBuf {
     testdata().join("all-minilm-l6-v2/tokenizer.json")
 }

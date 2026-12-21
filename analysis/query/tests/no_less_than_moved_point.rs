@@ -337,3 +337,84 @@ fn dutch_clock_length_before_a_clock_continued_day_keeps_its_negation() {
         assert_eq!(got, want, "`{query}`");
     }
 }
+
+#[test]
+fn unicode_dash_keeps_negated_comparison() {
+    use turbo_unicode::category::{GeneralCategory, general_category};
+    // U+058A can remain in the negation token. Others are gaps between tokens.
+    let dashes: Vec<_> = (char::MIN..=char::MAX)
+        .filter(|&c| c != '-' && (c == '\u{2212}' || general_category(c) == GeneralCategory::Pd))
+        .collect();
+    for (lang, ascii) in [
+        ("en", "no-less than 2 minutes ago"),
+        ("en", "not-less than 3 days ago"),
+        ("en", "no-less than 2 hours from now"),
+        ("es", "no-menos de 2 minutos"),
+        ("es", "no-menos de 2min"),
+        ("es", "no-menos\u{2060}de 2min"),
+        ("en", "not-less\u{2060}than 2 minutes"),
+        ("es", "no-menos-de 2 minutos"),
+        ("en", "not-less-than 2 minutes"),
+        ("en", "no-less than 2min"),
+        ("en", "no-less than 3 days after christmas"),
+        ("en", "not-less than 2 weeks before today"),
+        ("en", "no-less than 3 business days after christmas"),
+        ("en", "no-less than 2 minutes before 3pm"),
+        ("es", "no-menos de 3 días después de navidad"),
+        ("es", "no-menos de 3 días antes de navidad"),
+        ("es", "no-menos de 3 días hábiles después de hoy"),
+        ("en", "not-less than twenty five hours after today"),
+        ("es", "no-menos de veinticinco horas después de hoy"),
+    ] {
+        let analyzer = analyzer(lang);
+        let plan = analyzer.analyze(ascii).unwrap();
+        assert_eq!(plan.filters.len(), 1, "{ascii}");
+        assert!(plan.free_text.is_empty(), "{ascii}");
+        let expected = &plan.filters[0];
+        assert_ne!(expected.comparison, QueryComparisonOp::Range, "{ascii}");
+        for dash in &dashes {
+            let input = ascii.replacen('-', &dash.to_string(), 1);
+            let got = analyzer.analyze(&input).unwrap();
+            assert_eq!(got.filters.len(), 1, "{input}");
+            assert!(got.free_text.is_empty(), "{input}");
+            let filter = &got.filters[0];
+            assert_eq!(filter.surface, input);
+            assert_eq!(&input[filter.span.range()], input);
+            assert_eq!(&input[filter.value_span.range()], &ascii[expected.value_span.range()], "{input}");
+            assert_eq!(filter.comparison, expected.comparison, "{input}");
+            // Compare duration_ms and inclusivity as well as both bounds.
+            assert_eq!(filter.payload, expected.payload, "{input}");
+        }
+    }
+}
+
+#[test]
+fn unicode_dash_preserves_both_filters_before_another_shift() {
+    let analyzer = analyzer("en");
+    let input = "no-less than 3 days before 2 days ago";
+    let (mut expected, free) = rows(&analyzer, input);
+    assert_eq!(expected.len(), 2);
+    assert_eq!(expected[0].1, QueryComparisonOp::Gte);
+    assert_eq!(expected[1].1, QueryComparisonOp::Lt);
+    for dash in ['\u{2013}', '\u{058a}', '\u{3030}', '\u{2212}'] {
+        let text = input.replacen('-', &dash.to_string(), 1);
+        expected[0].0 = format!("no{dash}less than 3 days");
+        assert_eq!(rows(&analyzer, &text), (expected.clone(), free.clone()), "{text}");
+    }
+}
+
+#[test]
+fn dash_not_glued_to_the_comparator_does_not_flip_it() {
+    let analyzer = analyzer("en");
+    let (expected, _) = rows(&analyzer, "less than 2 minutes ago");
+    assert_eq!(expected[0].1, QueryComparisonOp::Range);
+    for text in ["no \u{2013} less than 2 minutes ago", "note\u{2013}less than 2 minutes ago"] {
+        assert_eq!(rows(&analyzer, text).0, expected, "{text}");
+    }
+    let (plain, _) = rows(&analyzer, "less than 3 days after christmas");
+    for prefix in ["no \u{2013}", "no\u{2013} ", "not\u{2013}\u{2013}", "no\n\u{2013}", "note\u{2013}"] {
+        let text = format!("{prefix}less than 3 days after christmas");
+        assert_eq!(rows(&analyzer, &text).0, plain, "{text}");
+    }
+    assert!(rows(&analyzer, "no\u{2011}parking").0.is_empty());
+}

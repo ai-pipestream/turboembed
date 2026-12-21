@@ -1,4 +1,4 @@
-use turbo_analysis::Fnv1a;
+use turbo_analysis::{Fnv1a, TagConcept};
 
 /// Request limits are enforced before tokenization or candidate allocation.
 pub const MAX_LABELS: usize = 32;
@@ -18,6 +18,7 @@ pub enum Decode {
 pub struct ExtractionSchema {
     labels: Vec<String>,
     prompts: Vec<String>,
+    concepts: Vec<TagConcept>,
     threshold: f32,
     mode: Decode,
     pub(crate) token_windows: bool,
@@ -37,26 +38,49 @@ impl ExtractionSchema {
         threshold: f32,
         mode: Decode,
     ) -> Result<Self, String> {
+        Self::with_concepts(labels, prompts, Vec::new(), threshold, mode)
+    }
+
+    /// Builds an [`ExtractionSchema`] whose parallel `concepts` attach an
+    /// optional validated RFC 3987 absolute IRI and scheme identifier to each
+    /// label. An empty `concepts` list attaches none.
+    pub fn with_concepts(
+        labels: Vec<String>,
+        prompts: Vec<String>,
+        mut concepts: Vec<TagConcept>,
+        threshold: f32,
+        mode: Decode,
+    ) -> Result<Self, String> {
         if labels.is_empty() || labels.len() > MAX_LABELS {
             return Err("max_labels limit: 1..=32".into());
         }
         if labels.len() != prompts.len() {
             return Err("each entity label needs exactly one prompt".into());
         }
+        if !concepts.is_empty() && concepts.len() != labels.len() {
+            return Err("each entity label needs at most one concept entry".into());
+        }
         if !threshold.is_finite() || !(0.0..=1.0).contains(&threshold) {
             return Err("threshold must be finite in [0,1]".into());
         }
+        for c in &concepts {
+            c.check()?;
+        }
+        if concepts.iter().all(TagConcept::is_empty) {
+            concepts.clear();
+        }
+        let concept_at = |idx: usize| concepts.get(idx).filter(|c| !c.is_empty());
         for (i, (label, prompt)) in labels.iter().zip(&prompts).enumerate() {
             if label.trim().is_empty() || label.len() > MAX_LABEL_BYTES {
                 return Err("max_label_bytes limit: nonempty, <=128 bytes".into());
             }
-            if labels[..i].contains(label) {
+            if (0..i).any(|j| &labels[j] == label && concept_at(j) == concept_at(i)) {
                 return Err("duplicate entity label".into());
             }
             if prompt.trim().is_empty() || prompt.len() > MAX_PROMPT_BYTES {
                 return Err("max_prompt_bytes limit: nonempty, <=4096 bytes".into());
             }
-            if prompts[..i].contains(prompt) {
+            if (0..i).any(|j| &prompts[j] == prompt && concept_at(j) == concept_at(i)) {
                 return Err("duplicate entity prompt".into());
             }
             for text in [label, prompt] {
@@ -68,7 +92,7 @@ impl ExtractionSchema {
                 }
             }
         }
-        Ok(Self { labels, prompts, threshold, mode, token_windows: false, verify_english_mentions: false })
+        Ok(Self { labels, prompts, concepts, threshold, mode, token_windows: false, verify_english_mentions: false })
     }
 
     /// Allow the document annotator to pack tokens across sentence boundaries.
@@ -103,6 +127,14 @@ impl ExtractionSchema {
         &self.prompts
     }
 
+    pub fn concepts(&self) -> &[TagConcept] {
+        &self.concepts
+    }
+
+    pub fn has_concepts(&self) -> bool {
+        !self.concepts.is_empty()
+    }
+
     pub fn threshold(&self) -> f32 {
         self.threshold
     }
@@ -111,19 +143,45 @@ impl ExtractionSchema {
         self.mode
     }
 
-    /// Stable fingerprint of the output labels, prompt text, threshold, and mode.
+    /// Stable fingerprint of the output labels, prompt text, concept bindings,
+    /// threshold, and mode.
     pub fn digest(&self) -> String {
-        Self::digest_parts(&self.labels, &self.prompts, self.threshold, self.mode)
+        Self::digest_parts_with_concepts(&self.labels, &self.prompts, &self.concepts, self.threshold, self.mode)
     }
 
     /// Fingerprint a full schema independently of the per-batch model label limit.
     pub fn digest_parts(labels: &[String], prompts: &[String], threshold: f32, mode: Decode) -> String {
+        Self::digest_parts_with_concepts(labels, prompts, &[], threshold, mode)
+    }
+
+    fn digest_parts_with_concepts(
+        labels: &[String],
+        prompts: &[String],
+        concepts: &[TagConcept],
+        threshold: f32,
+        mode: Decode,
+    ) -> String {
         let mut h = Fnv1a::new();
         h.bytes(&(labels.len() as u64).to_le_bytes()).bytes(&(prompts.len() as u64).to_le_bytes());
         for text in labels.iter().chain(prompts) {
             h.bytes(&(text.len() as u64).to_le_bytes()).bytes(text.as_bytes());
         }
         h.bytes(&(threshold + 0.0).to_bits().to_le_bytes()).bytes(&[mode as u8]);
+        if concepts.iter().any(|c| !c.is_empty()) {
+            h.bytes(&(concepts.len() as u64).to_le_bytes());
+            for c in concepts {
+                for opt in [&c.iri, &c.scheme] {
+                    match opt {
+                        None => {
+                            h.u8(0);
+                        }
+                        Some(v) => {
+                            h.u8(1).bytes(&(v.len() as u64).to_le_bytes()).bytes(v.as_bytes());
+                        }
+                    }
+                }
+            }
+        }
         format!("{:016x}", h.finish())
     }
 }

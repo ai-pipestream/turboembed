@@ -19,7 +19,13 @@ pub(crate) fn cue_parts(token: &str) -> Vec<(usize, &str)> {
     let mut parts = Vec::new();
     let mut offset = 0;
     for part in token.split(CUE_SEPARATORS) {
-        if !part.is_empty() {
+        // U+058A can keep both words of a negated head in one part.
+        if let Some((cue, head)) = part.split_once(turbo_grammar::engine::lexer::comparison_dash)
+            && turbo_grammar::time::negated_less(cue, head)
+        {
+            parts.push((offset, cue));
+            parts.push((offset + part.len() - head.len(), head));
+        } else if !part.is_empty() {
             parts.push((offset, part));
         }
         offset += part.len() + token[offset + part.len()..].chars().next().map_or(0, char::len_utf8);

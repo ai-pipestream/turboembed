@@ -2413,17 +2413,20 @@ dependencies = [
 name = "turbo-entity-linker"
 version = "0.1.0"
 dependencies = [
+ "turbo",
  "turbo-analysis",
  "turbo-analysis-embed",
  "turbo-analysis-layers",
  "turbo-chunker",
  "turbo-coref",
  "turbo-geo",
+ "turbo-glossary",
  "turbo-glossary-layers",
  "turbo-matcher",
  "turbo-maxent",
  "turbo-namefind",
  "turbo-normalize",
+ "turbo-pins",
  "turbo-sentdetect",
  "turbo-tokenize",
  "turbo-unicode",
@@ -2672,6 +2675,15 @@ dependencies = [
  "turbo-formats",
  "turbo-normalize",
  "turbo-structure",
+]
+
+[[package]]
+name = "turbo-hailo-capture"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "tempfile",
+ "turbo-sha256",
 ]
 
 [[package]]

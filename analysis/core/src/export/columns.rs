@@ -119,6 +119,60 @@ pub fn get_tagset(r: &mut Reader<'_>) -> Result<Arc<TagSet>, ExportError> {
     Ok(TagSet::new(&name, &labels))
 }
 
+/// Appends the optional per-label `(iri, scheme)` table of `kinds` when at
+/// least one label carries a concept IRI or scheme identifier; writes zero
+/// bytes otherwise so concept-free layers keep their canonical byte layout.
+pub fn put_tagset_concepts(w: &mut Writer, kinds: &TagSet) -> Result<(), ExportError> {
+    if !kinds.has_concepts() {
+        return Ok(());
+    }
+    for i in 0..kinds.len() {
+        let t = Tag(u16::try_from(i).map_err(|_| malformed("a tag set longer than a u16 can index"))?);
+        match kinds.iri(t) {
+            None => w.u8(0),
+            Some(iri) => {
+                w.u8(1);
+                w.str(iri)?;
+            }
+        }
+        match kinds.scheme(t) {
+            None => w.u8(0),
+            Some(scheme) => {
+                w.u8(1);
+                w.str(scheme)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Reads an optional trailing per-label `(iri, scheme)` table written by
+/// [`put_tagset_concepts`], validating every IRI against RFC 3987 and
+/// refusing an all-empty non-canonical trailing table.
+pub fn get_tagset_concepts(r: &mut Reader<'_>, kinds: Arc<TagSet>) -> Result<Arc<TagSet>, ExportError> {
+    if r.is_done() || kinds.is_empty() {
+        return Ok(kinds);
+    }
+    let read_opt = |r: &mut Reader<'_>, what: &str| -> Result<Option<Box<str>>, ExportError> {
+        match r.u8()? {
+            0 => Ok(None),
+            1 => Ok(Some(r.string()?.into_boxed_str())),
+            b => Err(malformed(format!("a {what} flag of {b}"))),
+        }
+    };
+    let mut concepts = Vec::with_capacity(kinds.len());
+    for _ in 0..kinds.len() {
+        let iri = read_opt(r, "concept IRI")?;
+        let scheme = read_opt(r, "concept scheme")?;
+        concepts.push(TagConcept { iri, scheme });
+    }
+    if concepts.iter().all(TagConcept::is_empty) {
+        return Err(malformed("an empty trailing concept table in a tag set payload"));
+    }
+    let labels: Vec<&str> = kinds.labels().iter().map(Box::as_ref).collect();
+    TagSet::try_with_concepts(&kinds.name, &labels, concepts).map_err(malformed)
+}
+
 /// A column of `u32`s: its length, then each value.
 pub fn put_u32s(w: &mut Writer, values: &[u32]) -> Result<(), ExportError> {
     w.usize(values.len())?;

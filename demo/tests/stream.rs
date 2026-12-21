@@ -198,34 +198,27 @@ async fn document_graph_matches_between_connect_and_grpc() {
         open_span: Some(OpenSpanSchema {
             labels: vec!["person".into(), "organization".into(), "location".into()],
             threshold: Some(0.8),
-            nested: false,
-            token_windows: false,
-            verify_english_mentions: false,
-            prompts: Vec::new(),
-            ensemble: None,
+            ..Default::default()
         }),
         relations: Some(OpenRelationSchema {
             labels: vec![
                 OpenRelationLabel {
                     name: "founded".into(),
-                    threshold: None,
-                    symmetric: false,
                     domain: vec!["person".into()],
                     range: vec!["organization".into()],
+                    ..Default::default()
                 },
                 OpenRelationLabel {
                     name: "works for".into(),
-                    threshold: None,
-                    symmetric: false,
                     domain: vec!["person".into()],
                     range: vec!["organization".into()],
+                    ..Default::default()
                 },
                 OpenRelationLabel {
                     name: "located in".into(),
-                    threshold: None,
-                    symmetric: false,
                     domain: vec!["organization".into()],
                     range: vec!["location".into()],
+                    ..Default::default()
                 },
             ],
             threshold: Some(0.5),
