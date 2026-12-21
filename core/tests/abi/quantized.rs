@@ -3,7 +3,7 @@
 //! the model's dim and at a declared narrower width, and computes the
 //! codes it expects from the f32 run itself, with turbo.h's formulas.
 
-use std::process::Command;
+use crate::c_link::c_program;
 
 use crate::common::*;
 use crate::{compile, run};
@@ -132,7 +132,7 @@ fn a_c_program_gets_the_int8_and_ubinary_codes_it_computes_itself() {
     let mut model = Fixture::model("c-quantized-model");
     model.manifest["embed"]["output_dims"] = serde_json::json!([4]);
     model.write();
-    let out = run(Command::new(&program).arg(&model.dir));
+    let out = run(c_program(&program).arg(&model.dir));
     let line = |what: &str, w: u32| {
         format!(
             "{what} {w}: f32 dtype 12 dim {w} bytes {}; int8 dtype 6 dim {w} bytes {} same 1; \
