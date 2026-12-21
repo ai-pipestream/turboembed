@@ -5,8 +5,12 @@ file; it loads the HEF this writes.
 
 The HEF takes what the hailo backend gives it (docs/bundle.md, "Graph
 inputs"): the word-embedding rows the ids select, [seq, hidden], and an
-additive attention bias per head, [heads, seq, seq] as the graph has it,
-0 for a key the mask keeps and MASKED for one it drops. It gives the last
+additive attention bias per head, 0 for a key the mask keeps and MASKED
+for one it drops: [heads, seq, seq] as the graph has it, or for the
+targets in ROW_BIAS_TARGETS one row of keys, [heads, 1, seq], which the
+device repeats over the queries. Every query sees the same keys, so the
+output is the same, and a bias the size of the scores costs MiniLM at 128
+tokens on a Hailo-10H 5 ms a frame (docs/hailo.md). It gives the last
 layer's hidden states, [seq, hidden]. Everything between the gather and
 the output is in the HEF: the position and token type add, the
 embeddings LayerNorm and every layer.
@@ -68,6 +72,12 @@ from tokenizers import Tokenizer
 # The bias for a dropped key: exp(-100) underflows to 0 in the softmax.
 # The hailo backend writes the same value (core/hailo/embed.cpp).
 MASKED = -100.0
+
+# The targets whose HEF takes one row of bias a head, [heads, 1, seq],
+# instead of the scores' [heads, seq, seq]. Measured on the Hailo-10H with
+# Dataflow Compiler 5.4.0 only: the Hailo-8's compiler is another major
+# version.
+ROW_BIAS_TARGETS = ("hailo10h",)
 
 # The model script. equalization and matmul correction as Hailo's own
 # MiniLM compile uses them, at optimization level 0 with no compression:
@@ -192,8 +202,9 @@ def hidden_output(model, name, hidden):
     return model
 
 
-def cut(model, seq, hidden, heads):
-    """The export with word_rows and attn_bias as its inputs, fixed at [1, seq]."""
+def cut(model, seq, hidden, heads, queries):
+    """The export with word_rows and attn_bias as its inputs, fixed at [1, seq].
+    queries is the bias's query axis: seq, or 1 for one row of keys."""
     g = model.graph
     word = word_gather(g)
     table = next(t for t in g.initializer if t.name == word.input[0])
@@ -208,7 +219,7 @@ def cut(model, seq, hidden, heads):
         value = np.ones((1, seq), np.int64) if name == "attention_mask" else np.zeros((1, seq), np.int64)
         g.initializer.append(numpy_helper.from_array(value, name))
     g.input.append(helper.make_tensor_value_info("word_rows", TensorProto.FLOAT, [1, seq, hidden]))
-    g.input.append(helper.make_tensor_value_info("attn_bias", TensorProto.FLOAT, [1, heads, seq, seq]))
+    g.input.append(helper.make_tensor_value_info("attn_bias", TensorProto.FLOAT, [1, heads, queries, seq]))
     for n in g.node:
         for k, i in enumerate(n.input):
             if i == word.output[0]:
@@ -222,7 +233,7 @@ def cut(model, seq, hidden, heads):
     return simplified, numpy_helper.to_array(table)
 
 
-def frames(tok, table, texts, seq, heads):
+def frames(tok, table, texts, seq, heads, queries):
     """Each text's word rows, per-head bias and mask, as the backend makes them."""
     rows, bias, masks = [], [], []
     for t in texts:
@@ -231,7 +242,7 @@ def frames(tok, table, texts, seq, heads):
         m = np.array(e.attention_mask)
         rows.append(table[ids][None].astype(np.float32))
         keys = np.where(m == 1, 0.0, MASKED).astype(np.float32)
-        bias.append(np.broadcast_to(keys, (heads, seq, seq)).astype(np.float32))
+        bias.append(np.broadcast_to(keys, (heads, queries, seq)).astype(np.float32))
         masks.append(m)
     return np.stack(rows), np.stack(bias), np.stack(masks)
 
@@ -327,20 +338,21 @@ def main():
         source = "/tmp/hidden.onnx"
         onnx.save(export, source)
         export = onnx.load(source)
-    cut_model, table = cut(export, a.seq, hidden, a.heads)
+    queries = 1 if a.target in ROW_BIAS_TARGETS else a.seq
+    cut_model, table = cut(export, a.seq, hidden, a.heads, queries)
     cut_path = "/tmp/cut.onnx"
     onnx.save(cut_model, cut_path)
 
-    rows, bias, masks = frames(tok, table, texts, a.seq, a.heads)
+    rows, bias, masks = frames(tok, table, texts, a.seq, a.heads, queries)
     worst = check_cut(source, cut_path, tok, texts, rows, bias, masks)
 
     fmt = {
         "word_rows": [Dims.BATCH, Dims.WIDTH, Dims.CHANNELS],
         "attn_bias": [Dims.BATCH, Dims.GROUPS, Dims.WIDTH, Dims.CHANNELS],
     }
-    # The compiler's layout of the bias: [seq, heads * seq], each query's
-    # keys once per head.
-    hailo_bias = bias.transpose(0, 2, 1, 3).reshape(len(texts), 1, a.seq, a.heads * a.seq)
+    # The compiler's layout of the bias: [queries, heads * seq], each
+    # query's keys once per head.
+    hailo_bias = bias.transpose(0, 2, 1, 3).reshape(len(texts), 1, queries, a.heads * a.seq)
 
     def build(script):
         runner = ClientRunner(hw_arch=a.target)
@@ -381,6 +393,7 @@ def main():
             f"seq={a.seq}",
             f"heads={a.heads}",
             f"masked={MASKED!r}",
+            f"bias_queries={queries}",
             f"seed={SEED}",
             f"calibration_sha256={hashlib.sha256(calibration).hexdigest()}",
             f"compiler_optimization={a.compiler_optimization}",
