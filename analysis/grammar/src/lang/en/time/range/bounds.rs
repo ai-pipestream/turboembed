@@ -216,6 +216,12 @@ pub(in crate::lang) fn filled_day_bound(c: &Ctx<'_>, v: &Value, other: DateSpec,
     bound_edge(&point, &modifier).map(|edge| (point, edge))
 }
 
+/// A descending pair of real days in one month keeps the written year
+/// so the chart can refuse it. Keep the established February 29 pairing.
+fn descending_days(year: YearRef, start: (u8, u8), end: (u8, u8)) -> bool {
+    start.0 == end.0 && start.1 > end.1 && end.1 > 0 && start != (2, 29) && bound_day_fits(year, start.0, start.1)
+}
+
 /// The start's year, when the text gives it only with the end: `May to
 /// Oct 2020`, `Nov-Feb 2017` (the November before).
 pub(super) fn with_end_year(start: DateSpec, end: DateSpec) -> DateSpec {
@@ -227,7 +233,7 @@ pub(super) fn with_end_year(start: DateSpec, end: DateSpec) -> DateSpec {
     if month == 0 || em == 0 {
         return start;
     }
-    let before = (month, day) > (em, ed);
+    let before = (month, day) > (em, ed) && !descending_days(year, (month, day), (em, ed));
     let year = match year {
         YearRef::Abs(y) => YearRef::Abs(if before { y - 1 } else { y }),
         YearRef::Rel(n) => YearRef::Rel(if before { n - 1 } else { n }),
@@ -246,7 +252,10 @@ pub(super) fn with_start_year(end: DateSpec, start: DateSpec) -> DateSpec {
         return end;
     }
     let DateSpec::Cal { year, month: sm @ 1..=12, day: sd @ 1..=31, .. } = start else { return end };
-    if matches!(year, YearRef::Any) || (em, ed) < (sm, sd) || !bound_day_fits(year, em, ed) {
+    if matches!(year, YearRef::Any)
+        || (em, ed) < (sm, sd) && !descending_days(year, (sm, sd), (em, ed))
+        || !bound_day_fits(year, em, ed)
+    {
         return end;
     }
     DateSpec::Cal { year, month: em, day: ed, weekday: 0 }
@@ -398,8 +407,38 @@ pub(in crate::lang) fn b_days_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     days_of(c, &v[0], &v[v.len() - 2], v.last()?)
 }
 
+/// A date followed by a day in a named month: both month mentions
+/// belong to the same range in `May 31 to 2 in May`.
+pub(super) fn day_in_month(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let (year, MonthRef::Abs(month)) = month_of(c, &v[3])? else { return None };
+    let day = u8::try_from(term(&v[2]).0).ok()?;
+    let end = crate::lang::en::time::emit_date(c, DateSpec::Cal { year, month, day, weekday: 0 })?;
+    between(c, &v[0], &end)
+}
+
+pub(super) const RANGE_MONTH_DAYS: &[Item] =
+    &[node(MONTH), opt_word("."), opt_word(","), opt_word("the"), node(MDAY), node(TO), opt_word("the"), node(MDAY)];
+
+pub(super) const RANGE_MONTH_DAYS_YEAR: &[Item] = &[
+    node(MONTH),
+    opt_word("."),
+    opt_word(","),
+    opt_word("the"),
+    node(MDAY),
+    node(TO),
+    opt_word("the"),
+    node(MDAY),
+    opt_word(","),
+    opt_word("in"),
+    node(YEAR),
+];
+
 /// `November 18-19`, `april 9th through 17th`, with a year after.
 pub(in crate::lang) fn b_month_days(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    // A dot belongs to a month abbreviation; a full name ends the sentence.
+    if c.is_punct(c.start + 1, '.') && term(&v[0]).1 & crate::lang::en::time::ABBR == 0 {
+        return None;
+    }
     let month = u8::try_from(term(&v[0]).0).ok()?;
     let year = match v.get(4) {
         Some(y) => year_ref(y),
@@ -493,7 +532,7 @@ pub(super) fn past_cue_hyphen(c: &Ctx<'_>, at: usize) -> Option<usize> {
     {
         i += 1;
     }
-    if !c.is_punct(i, '-') {
+    if !c.raw(i).starts_with(crate::engine::lexer::comparison_dash) {
         return Some(i);
     }
     // A separator before the hyphen leaves it touching the separator, not the cue.

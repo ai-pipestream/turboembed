@@ -29,15 +29,20 @@ impl Parser {
         self.chart.head.clear();
         self.chart.head.resize(n, NONE);
         self.times.clear();
+        self.starts.resize(n + 1, 0);
+        self.starts[n] = 0;
         let rules = self.grammar.rules();
         for s in (0..n).rev() {
             let first = self.chart.nodes.len();
             self.seed(s);
             let w = self.lexed.word(s);
-            let lo = self.by_word.partition_point(|(k, _)| k.as_str() < w);
-            let hi = lo + self.by_word[lo..].partition_point(|(k, _)| k.as_str() == w);
-            for k in lo..hi {
-                self.complete(text, rules, self.by_word[k].1, s, None);
+            let mut starts = word_bit(w);
+            let next = self.starts[s + 1];
+            for k in self.word_rules(w) {
+                let r = self.by_word[k].1;
+                if self.can_follow(r, next) {
+                    self.complete(text, rules, r, s, None);
+                }
             }
             let mut cursor = first;
             while cursor < self.chart.nodes.len() {
@@ -47,11 +52,18 @@ impl Parser {
                 if dim == Dim::DEAD {
                     continue;
                 }
+                starts |= category_bit(dim);
+                // Nonempty children always end at a position already
+                // completed by this right-to-left pass.
+                let next = self.starts[self.chart.nodes[id as usize].end as usize];
                 for k in 0..self.by_dim[usize::from(dim.0)].len() {
                     let r = self.by_dim[usize::from(dim.0)][k];
-                    self.complete(text, rules, r, s, Some(id));
+                    if self.can_follow(r, next) {
+                        self.complete(text, rules, r, s, Some(id));
+                    }
                 }
             }
+            self.starts[s] = starts;
         }
     }
 

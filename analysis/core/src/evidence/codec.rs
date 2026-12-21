@@ -76,6 +76,15 @@ impl<L: Layer> LayerCodec for Evidence<L> {
             w.u32(s.start);
             w.u32(s.end);
         }
+        if !self.iri.is_empty() || !self.scheme.is_empty() {
+            for column in [&self.iri, &self.scheme] {
+                w.usize(column.len())?;
+                for (i, v) in column {
+                    w.u32(*i);
+                    w.str(v)?;
+                }
+            }
+        }
         Ok(w.finish())
     }
 
@@ -118,6 +127,18 @@ impl<L: Layer> LayerCodec for Evidence<L> {
         for _ in 0..r.usize()? {
             support.push(Support { layer: r.u32()?, start: r.u32()?, end: r.u32()? });
         }
+        let (mut iri, mut scheme) = (Vec::new(), Vec::new());
+        if !r.is_done() {
+            for _ in 0..r.usize()? {
+                iri.push((r.u32()?, r.string()?));
+            }
+            for _ in 0..r.usize()? {
+                scheme.push((r.u32()?, r.string()?));
+            }
+            if iri.is_empty() && scheme.is_empty() {
+                return Err(ExportError::Malformed("empty trailing concept columns in an evidence payload".into()));
+            }
+        }
         if !r.is_done() {
             return Err(ExportError::Malformed("trailing bytes in an evidence payload".into()));
         }
@@ -133,6 +154,8 @@ impl<L: Layer> LayerCodec for Evidence<L> {
             raw,
             calibrated,
             abstention,
+            iri,
+            scheme,
             layers: Arc::new(layers),
             support_row,
             support,

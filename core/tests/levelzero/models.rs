@@ -122,8 +122,7 @@ fn half_weights_compute_in_f32_from_one_shared_copy() {
         let why = format!(
             "precision: MODEL computes in the weights' {dtype}, and the levelzero backend computes MODEL in F32 \
              only. Use EXACT for F32. FASTEST uses F16 linear layers when the hidden and intermediate widths are \
-             multiples of 32 and no finite linear weight rounds to F16 infinity, runs in F32 otherwise, and is unavailable for \
-             DeBERTa-v2"
+             multiples of 32 and no finite linear weight rounds to F16 infinity, and runs in F32 otherwise"
         );
         assert!(e.message.ends_with(&why), "{dtype}: {e:?}");
         assert!(unsafe { model_converted_weights(l.m) }.is_none(), "a refused session makes no copy");

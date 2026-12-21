@@ -75,10 +75,7 @@ async fn gliner_step_named(server: SocketAddr, model: &str, text: &str) -> bool 
         open_span: Some(OpenSpanSchema {
             labels: vec!["person".into(), "location".into()],
             threshold: Some(0.0),
-            nested: false,
-            prompts: Vec::new(),
-            token_windows: false,
-            ensemble: None,
+            ..Default::default()
         }),
         ..Default::default()
     };

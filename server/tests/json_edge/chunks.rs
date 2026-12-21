@@ -62,7 +62,11 @@ fn grpc_request(
         model: model.into(),
         offsets: offsets as i32,
         steps: steps.into_iter().map(String::from).collect(),
-        chunk_budget: (budget != (0, 0)).then_some(ChunkBudget { max_tokens: budget.0, target_tokens: budget.1 }),
+        chunk_budget: (budget != (0, 0)).then_some(ChunkBudget {
+            max_tokens: budget.0,
+            target_tokens: budget.1,
+            ..Default::default()
+        }),
         typed_result: Some(TypedResultOptions { view: 0, offsets: offsets as i32, chunk_text: false }),
         ..Default::default()
     }

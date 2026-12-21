@@ -64,33 +64,27 @@ async fn entities_and_neural_relations_share_one_graph() {
             open_span: Some(OpenSpanSchema {
                 labels: vec!["person".into(), "organization".into(), "location".into()],
                 threshold: Some(0.8),
-                nested: false,
-                prompts: Vec::new(),
-                token_windows: false,
-                ensemble: None,
+                ..Default::default()
             }),
             relations: Some(OpenRelationSchema {
                 labels: vec![
                     OpenRelationLabel {
                         name: "founded".into(),
-                        threshold: None,
-                        symmetric: false,
                         domain: vec!["person".into()],
                         range: vec!["organization".into()],
+                        ..Default::default()
                     },
                     OpenRelationLabel {
                         name: "works for".into(),
-                        threshold: None,
-                        symmetric: false,
                         domain: vec!["person".into()],
                         range: vec!["organization".into()],
+                        ..Default::default()
                     },
                     OpenRelationLabel {
                         name: "located in".into(),
-                        threshold: None,
-                        symmetric: false,
                         domain: vec!["organization".into()],
                         range: vec!["location".into()],
+                        ..Default::default()
                     },
                 ],
                 threshold: Some(0.5),

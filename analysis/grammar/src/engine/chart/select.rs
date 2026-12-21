@@ -135,6 +135,7 @@ impl Parser {
             });
         }
         if output == Output::Time {
+            yield_to_endpoint_readings(&self.chart, &self.times, &mut self.cands);
             cut_range_tails(&self.chart.nodes, lex, &self.times, &mut self.cands);
         }
         let nodes = &self.chart.nodes;
@@ -233,4 +234,54 @@ fn cut_range_tails(nodes: &[Node], lex: &[Lexeme], times: &Interned, cands: &mut
     if dropped {
         cands.retain(|c| c.id != NONE);
     }
+}
+
+/// A day-sized number can instead start a clock, duration or shifted date.
+/// Let the owning grammar's kept candidate consume that endpoint when it
+/// continues beyond the putative last day. A later, separate clock has
+/// no shared lexeme and cannot displace a refusal.
+fn yield_to_endpoint_readings(chart: &Chart, times: &Interned, candidates: &mut Vec<Cand>) {
+    use crate::time::day_pair::{BackwardsDays, backwards_days};
+    use crate::time::spec::{DateSpec, TimeOfDay, TimeValue};
+    for i in 0..candidates.len() {
+        let range = candidates[i];
+        let Some(order) = times.get(&range.value).and_then(backwards_days) else { continue };
+        if range.id == NONE {
+            continue;
+        }
+        if let Some(other) = candidates.iter().find(|other| {
+            other.id != NONE
+                && range.start < other.start
+                && other.start < range.end
+                && range.end < other.end
+                && match times.get(&other.value) {
+                    Some(TimeValue::Point { point, .. }) => {
+                        point.date == DateSpec::None && point.time != TimeOfDay::None || !point.shift.is_zero()
+                    }
+                    Some(TimeValue::Duration { .. }) => matches!(order, BackwardsDays::Inverted(_)),
+                    _ => false,
+                }
+        }) {
+            // The competitor takes the second day. Neither its month on
+            // its own nor a shorter range ending on that month survives
+            // (`july 31 to july 2 pm`). The first date remains eligible.
+            let right = chart
+                .children(range.id)
+                .iter()
+                .map(|&id| &chart.nodes[id as usize])
+                .find(|n| n.start <= other.first && other.first < n.end)
+                .map_or(other.first, |n| n.start);
+            for fragment in candidates.iter_mut() {
+                if fragment.id != NONE
+                    && range.start <= fragment.start
+                    && fragment.end <= range.end
+                    && chart.nodes[fragment.id as usize].end > right
+                {
+                    fragment.id = NONE;
+                }
+            }
+            candidates[i].id = NONE;
+        }
+    }
+    candidates.retain(|c| c.id != NONE);
 }

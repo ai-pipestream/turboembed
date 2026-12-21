@@ -15,13 +15,18 @@ use crate::model::{
 };
 
 mod business_ranges;
+mod day_pairs;
 mod halved_money;
+mod refused_counts;
 mod refused_shifts;
 mod temporals;
 mod written_amounts;
 
+pub(crate) use refused_counts::find_counted_ranges;
 pub(crate) use refused_shifts::is_unit;
-pub(crate) use written_amounts::include_fraction;
+pub(crate) use written_amounts::{
+    follows_bare_priced_fraction, follows_priced_amount, include_fraction, is_currency_adjacent, is_price_sign,
+};
 
 #[cfg(test)]
 use temporals::filter_bounds;
@@ -44,14 +49,16 @@ fn source_span_and_surface(doc: &Document, view: ViewId, span: Span) -> (Span, S
     (src_span, surface)
 }
 
-pub(crate) fn extract_query_analysis(doc: &Document) -> Result<QueryAnalysis, Error> {
-    let language = extract_language(doc);
+/// Return the accepted filters in source order for both query planners.
+pub(crate) fn extract_filters(doc: &Document) -> Vec<QueryFilter> {
     let mut filters = Vec::new();
-    let mut temporal_filters = temporals::extract_temporals(doc);
+    let pairs = day_pairs::from_document(doc);
+    let mut temporal_filters = temporals::extract_temporals(doc, &pairs);
     let money_filters = extract_money(doc, &temporal_filters);
     let mut quantity_filters = extract_quantities(doc, &temporal_filters, &money_filters);
+    quantity_filters.retain(|f| !pairs.iter().any(|p| p.span.contains(f.span)));
     // A quantity can read the same length when no time filter covers it.
-    refused_shifts::drop_refused_shifts(doc, &mut temporal_filters, &mut quantity_filters);
+    let refused = refused_shifts::drop_refused_shifts(doc, &mut temporal_filters, &mut quantity_filters);
     // Empty windows also exclude quantities such as "0 hours" inside
     // "less than 0 hours ago". The full phrase stays in free text.
     temporal_filters
@@ -62,6 +69,7 @@ pub(crate) fn extract_query_analysis(doc: &Document) -> Result<QueryAnalysis, Er
     filters.extend(temporal_filters);
     filters.extend(money_filters);
     filters.extend(quantity_filters);
+    written_amounts::drop_cut_priced_ranges(doc.source(), &mut filters);
     filters.extend(place_filters);
     filters.extend(glossary_filters);
 
@@ -69,8 +77,15 @@ pub(crate) fn extract_query_analysis(doc: &Document) -> Result<QueryAnalysis, Er
     filters.extend(entity_filters);
     business_ranges::remove_rejected_suffixes(doc, &mut filters);
     crate::refused_comparison::drop_refused_moves(doc, &mut filters);
+    refused_counts::drop_refused_counted_moves(doc, &mut filters, &refused);
 
     filters.sort_by_key(|f| (f.span.start, f.span.end));
+    filters
+}
+
+pub(crate) fn extract_query_analysis(doc: &Document) -> Result<QueryAnalysis, Error> {
+    let language = extract_language(doc);
+    let filters = extract_filters(doc);
 
     let tokens = doc.get::<Tokens>();
     let ling_terms = doc.get::<LinguisticTerms>();
@@ -138,7 +153,7 @@ pub(crate) fn extract_query_analysis(doc: &Document) -> Result<QueryAnalysis, Er
     })
 }
 
-fn extract_language(doc: &Document) -> Option<LanguageEvidence> {
+pub(crate) fn extract_language(doc: &Document) -> Option<LanguageEvidence> {
     let lang_key = Key::<Language>::DEFAULT;
     let lang = doc.get_key(&lang_key)?;
     let (best_code, best_score) = lang.best()?;
@@ -176,7 +191,9 @@ fn extract_money(doc: &Document, existing: &[QueryFilter]) -> Vec<QueryFilter> {
             let view = money.spans.view();
             for (ix, raw_span) in money.spans.iter() {
                 let (span, surface) = source_span_and_surface(doc, view, raw_span);
-                if existing.iter().any(|f| f.span.overlaps(span)) {
+                if (key.name == GRAMMAR_MONEY.name && written_amounts::ends_in_priced_fraction(doc.source(), span))
+                    || existing.iter().any(|f| f.span.overlaps(span))
+                {
                     continue;
                 }
                 let m = money.get(ix);

@@ -38,6 +38,8 @@ pub enum Item {
     /// U+2060 or U+FEFF), which reads like the whitespace it replaces:
     /// `no<U+2060>less` is `no less`. See [`super::lexer::invisible_separator`].
     Separator,
+    /// An optional dash punctuation or minus sign touching both neighbours.
+    GluedDash,
 }
 
 pub const fn node(dim: Dim) -> Item {
@@ -94,7 +96,7 @@ impl Item {
         match self {
             Item::Word { text, optional, .. } => *optional || !text.chars().any(char::is_alphanumeric),
             Item::Node { .. } => false,
-            Item::Separator => true,
+            Item::Separator | Item::GluedDash => true,
         }
     }
 }
@@ -109,6 +111,15 @@ pub struct Rule {
     /// readings of the same text.
     pub weight: i16,
     pub build: Build,
+}
+
+/// Calendar categories used to identify month words and the day children of a range.
+pub struct CalendarCategories {
+    pub month: Dim,
+    pub day: Dim,
+    pub unit: Dim,
+    pub join: Dim,
+    pub range: Dim,
 }
 
 /// A word of a grammar's lexicon and the node it seeds.
@@ -338,6 +349,11 @@ pub trait Grammar: Send + Sync + 'static {
     fn name(&self) -> &'static str;
 
     fn lexicon(&self) -> &Lexicon;
+
+    /// The categories a time grammar uses for calendar day ranges.
+    fn calendar_categories(&self) -> Option<CalendarCategories> {
+        None
+    }
 
     fn rules(&self) -> &'static [Rule];
 

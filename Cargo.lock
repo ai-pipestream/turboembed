@@ -2678,6 +2678,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "turbo-hailo-capture"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "tempfile",
+ "turbo-sha256",
+]
+
+[[package]]
 name = "turbo-hunspell"
 version = "0.1.0"
 dependencies = [

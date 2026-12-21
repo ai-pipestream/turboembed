@@ -151,10 +151,9 @@ async fn run(
 fn label(name: &str, domain: &str, range: &str) -> OpenRelationLabel {
     OpenRelationLabel {
         name: name.into(),
-        threshold: None,
-        symmetric: false,
         domain: vec![domain.into()],
         range: vec![range.into()],
+        ..Default::default()
     }
 }
 

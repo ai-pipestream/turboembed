@@ -132,7 +132,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let reference = Segmentation::new(n, gold)?;
         sentence_count += n;
         token_count += tokens.spans.len();
-        let (forms,) = term_step.annotate((view, &tokens, None, None, None))?;
+        let (forms,) = term_step.annotate((view, &tokens, None, None, None, None, None, None))?;
         let structure = turbo_structure::detect(view.text(), turbo_structure::Syntax::Plain, ViewId::SOURCE);
         let (base,) = StructureBoundaries { costs: Costs::default() }.annotate((&sentences, Some(&structure)))?;
         let (lex,) = lexical.annotate((view, &sentences, &tokens, &forms))?;

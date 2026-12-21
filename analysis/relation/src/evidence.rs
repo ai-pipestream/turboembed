@@ -52,4 +52,18 @@ impl Evidenced for Relations {
             row.push(support.len() as u32);
         }
     }
+
+    fn evidence_concepts(&self, iri: &mut Vec<(u32, String)>, scheme: &mut Vec<(u32, String)>) {
+        if !self.kinds.has_concepts() {
+            return;
+        }
+        for (i, &tag) in self.kind.iter().enumerate() {
+            if let Some(v) = self.kinds.iri(tag) {
+                iri.push((i as u32, v.to_owned()));
+            }
+            if let Some(v) = self.kinds.scheme(tag) {
+                scheme.push((i as u32, v.to_owned()));
+            }
+        }
+    }
 }

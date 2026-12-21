@@ -426,10 +426,20 @@ fn a_date_or_clock_cannot_supply_the_whole_part_of_a_fraction() {
             }
         }
     }
-    for duration in ["1/2 months ago", "1 3/2 hours ago"] {
-        let query = format!("2026-07-01 {duration}");
-        assert_eq!(rows(&analyzer, &query).0, rows(&analyzer, "2026-07-01").0);
+    for prior in ["2026-07-01", "07-01-2026", "07/01/2026", "07/01", "12:30"] {
+        let expected = rows(&analyzer, prior).0;
+        assert_eq!(expected.len(), 1, "{prior}");
+        assert_eq!(expected[0].0, prior);
+        for duration in
+            ["1/2 months ago", "1 3/2 hours ago", "½ months ago", "1/2 to 3 months ago", "½ to 3 months ago"]
+        {
+            let query = format!("{prior} {duration}");
+            assert_eq!(rows(&analyzer, &query).0, expected, "{query}");
+        }
     }
+    let dotted = rows(&analyzer, "07.01.2026").0;
+    assert_eq!(dotted[0].0, "07.01.2026");
+    assert_eq!(rows(&analyzer, "07.01.2026 1 3/2 hours ago").0, dotted);
     check_refused(&["en", "es"], &[("1 3/2 hours ago", "hours", "")]);
 }
 

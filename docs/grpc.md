@@ -30,8 +30,8 @@ bundle at the same tier (docs/conformance.md).
 
 The Linux x86_64 release archive (docs/release.md) carries
 `bin/turbo-kserve`, built with the cpu, cuda and npu backends. The
-Windows x86_64 archive carries `bin/turbo-kserve.exe` with the cpu and
-npu backends. From the tree:
+Windows x86_64 archive carries `bin/turbo-kserve.exe` with the same
+backends. From the tree:
 
 ```
 cargo build --release -p turbo-kserve                    # cpu

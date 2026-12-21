@@ -41,6 +41,10 @@ impl Interned {
         }
     }
 
+    pub(crate) fn any(&self, predicate: impl FnMut(TimeValue) -> bool) -> bool {
+        self.0.borrow().values.iter().copied().any(predicate)
+    }
+
     pub fn len(&self) -> usize {
         self.0.borrow().values.len()
     }

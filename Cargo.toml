@@ -2,6 +2,7 @@
 members = [
     "core",
     "bundle",
+    "bundle/hailo/capture",
     "trainer",
     "trainer/recipes",
     "bench",

@@ -53,6 +53,10 @@ pub trait Evidenced: Layer {
     ) {
         row.resize(self.len() + 1, 0);
     }
+
+    /// Optional per-item concept IRIs and scheme identifiers copied onto each
+    /// aligned evidence record.
+    fn evidence_concepts(&self, _iri: &mut Vec<(u32, String)>, _scheme: &mut Vec<(u32, String)>) {}
 }
 
 /// The instance of `T` a layer was made on, from its provenance, in the
@@ -112,6 +116,8 @@ impl<L: Evidenced> EvidenceStep<L> {
             raw: Vec::new(),
             calibrated: Vec::new(),
             abstention: Vec::new(),
+            iri: Vec::new(),
+            scheme: Vec::new(),
             layers: Arc::clone(&shared.empty),
             support_row: vec![0],
             support: Vec::new(),
@@ -134,6 +140,7 @@ impl<L: Evidenced> EvidenceStep<L> {
             }
         }
         layer.raw_scores(provenance, &mut ev.raw);
+        layer.evidence_concepts(&mut ev.iri, &mut ev.scheme);
         shared.keys.clear();
         layer.evidence_support(provenance, &mut shared.keys, &mut ev.support_row, &mut ev.support);
         compact(&mut ev.support_row, ev.support.len(), n);

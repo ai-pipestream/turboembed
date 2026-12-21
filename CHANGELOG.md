@@ -906,6 +906,10 @@ In what a release holds:
   margin between them. `Chunker::fill_and_cut` is the library call. The
   comment on `SearchChunkRow.cut_margin` now says it holds the chunk's
   cost, not a margin (docs/grpc-inspect.md) (#4492).
+- `ChunkBudget.size_weight` (field 3) on `AnalyzePipelineRequest`: sets
+  the `turbo:chunker` size weight in boundary cost units; 0 keeps the
+  1,000 default (docs/grpc-analysis.md, docs/chunker-size-weight.md)
+  (#4520).
 - The zoo index lists two English bundles on `answerdotai/ModernBERT-base`
   trained on UD English EWT r2.18, share-alike and fetched from this
   repository's releases only after the user accepts CC BY-SA 4.0:
@@ -1153,6 +1157,18 @@ In what a release holds:
 
 ### Fixed
 
+- `ProjectSearchDocument`, `InspectDocumentWindow` and `turbo-stem:terms`
+  now read the word-anchored tagging layers (`turbo:pos<turbo:words>`,
+  `turbo:lemmas<turbo:words>`, `turbo:dependencies<turbo:words>`) over
+  `turbo:words` when a request runs a bundle's token split head and no
+  token-anchored layer of the same kind is present: one-word tokens take
+  their word's lemma and tag, split tokens join their words' non-empty
+  lemmas in order with a single space, word dependency arcs contract onto
+  their owning tokens with intra-token arcs dropped for entity modality
+  and negation scoping, and `InspectDocumentWindow` labels one-word
+  tokens from `WordPosTags` while showing split tokens' words on
+  `turbo:tokens` and `turbo:words` (docs/grpc-analysis.md,
+  docs/grpc-inspect.md, #4496).
 - `FormatDocument` `conllu` no longer writes empty LEMMA, UPOS, FEATS,
   HEAD and DEPREL columns for a graph that has a `turbo:words` layer
   beside token-anchored tags, lemmas or dependencies (a bundle with a

@@ -3,7 +3,10 @@
 //! the device TURBO_TEST_DEVICE names, at TURBO_TEST_PRECISION
 //! (docs/conformance.md, Other outputs). A device whose backend does not
 //! offer the task, or does not offer the range write that token vectors
-//! and sparse terms are read through, is skipped with the reason.
+//! and sparse terms are read through, is skipped with the reason. The
+//! extractive QA, token vector and sparse checks run on the bundles
+//! bundles.rs names: the small testdata bundle, and on a backend that
+//! loads only compiled artifacts the bundle TURBO_TEST_BUNDLE names.
 
 use std::path::Path;
 use std::ptr;
@@ -17,6 +20,7 @@ use turbo::safetensors::{Dtype, File};
 use turbo::sparse::MaxLogPool;
 use turbo::*;
 
+use super::bundles::{QaBundle, encoder_bundles};
 use super::scores::{decision, same_answer, same_order, scale, score_bound, scores_within};
 use super::{device, device_backend, precision};
 use crate::common::conformance::tolerance;
@@ -124,9 +128,50 @@ fn rerank_scores_match_upstream() {
 /// the backend puts it (docs/extractive-qa.md).
 #[test]
 fn extractive_qa_logits_match_upstream() {
-    if !offered(TURBO_TASK_EXTRACTIVE_QA, "extractive_qa_logits_match_upstream") {
+    let check = "extractive_qa_logits_match_upstream";
+    if !offered(TURBO_TASK_EXTRACTIVE_QA, check) {
         return;
     }
+    for dir in encoder_bundles(check) {
+        if dir == tiny_bundle() {
+            qa_against_transformers();
+        } else {
+            qa_against_the_reference_encoder(&dir);
+        }
+    }
+}
+
+/// Capture the identity at model load. The QA session creates its own
+/// runtime, where the same index can point to a different device.
+fn load_qa_model(path: &Path) -> (Loaded, &'static str, u32) {
+    let mut selected = None;
+    let loaded = Loaded::load_on(path, |rt| {
+        let index = device(rt);
+        selected = Some(unsafe { runtime_device_identity(rt, index) }.unwrap());
+        index
+    })
+    .unwrap_or_else(|e| panic!("{e:?}"));
+    let (backend, ordinal) = selected.unwrap();
+    (loaded, backend, ordinal)
+}
+
+fn open_qa(path: &Path, backend: &str, ordinal: u32, max_batch: u32) -> (ExtractiveQa, turbo_device_info) {
+    let o = QaOptions {
+        backend: Some(format!("{backend}:{ordinal}")),
+        precision: precision(),
+        max_batch,
+        ..Default::default()
+    };
+    let qa = ExtractiveQa::open_with(path, &o).unwrap_or_else(|e| panic!("{e:?}"));
+    let info = qa.device_info().unwrap();
+    assert_eq!(field(&info.backend), backend);
+    assert_eq!(info.ordinal, ordinal);
+    (qa, info)
+}
+
+/// The tiny QA fixture against the transformers logits of
+/// testdata/tiny-qa-reference.
+fn qa_against_transformers() {
     let f = qa_common::Fixture::new(root());
     let bundle = Bundle::open(&f.dir).unwrap();
     let bytes = bundle.read_verified(&bundle.manifest.reference.file).unwrap();
@@ -134,12 +179,12 @@ fn extractive_qa_logits_match_upstream() {
     let cases: Vec<(&str, &str)> =
         bundle.manifest.reference.cases.iter().map(|c| (c.text.as_str(), c.context.as_deref().unwrap())).collect();
     // The compute dtype a session at this precision reports on the device.
-    let l = Loaded::load_on(&f.dir, device).unwrap_or_else(|e| panic!("{e:?}"));
+    let (l, backend, ordinal) = load_qa_model(&f.dir);
     let dtype = Session::create(l.m, Some(&session_desc(0, 0, precision()))).unwrap().info().compute_dtype;
-    let bound = score_bound(&device_backend(), dtype);
+    drop(l);
+    let bound = score_bound(backend, dtype);
     for max_batch in [1, 0] {
-        let o = QaOptions { backend: Some(device_backend()), precision: precision(), max_batch, ..Default::default() };
-        let mut qa = ExtractiveQa::open_with(&f.dir, &o).unwrap_or_else(|e| panic!("{e:?}"));
+        let (mut qa, _) = open_qa(&f.dir, backend, ordinal, max_batch);
         let got = qa.logits_many(&cases).unwrap();
         let flat: Vec<f32> =
             got.iter().flatten().flat_map(|w| w.start.iter().zip(&w.end).flat_map(|(&s, &e)| [s, e])).collect();
@@ -173,11 +218,40 @@ fn extractive_qa_logits_match_upstream() {
     }
 }
 
+/// A QA bundle made from the named bundle (bundles.rs, QaBundle): the
+/// device's start and end logits for every window of every case, one
+/// window a run and as many as the session takes, against the seeded head
+/// over the f64 encoder's states of the same windows.
+fn qa_against_the_reference_encoder(from: &Path) {
+    let qa_bundle = QaBundle::from(from, root());
+    let bundle = Bundle::open(&qa_bundle.dir).unwrap();
+    let cases: Vec<(&str, &str)> =
+        bundle.manifest.reference.cases.iter().map(|c| (c.text.as_str(), c.context.as_deref().unwrap())).collect();
+    let (l, backend, ordinal) = load_qa_model(&qa_bundle.dir);
+    let dtype = Session::create(l.m, Some(&session_desc(0, 0, precision()))).unwrap().info().compute_dtype;
+    drop(l);
+    for max_batch in [1, 0] {
+        let (mut qa, info) = open_qa(&qa_bundle.dir, backend, ordinal, max_batch);
+        let device_name = field(&info.name);
+        let got = qa.logits_many(&cases).unwrap();
+        let lengths: Vec<usize> = got.iter().flatten().map(|w| w.start.len()).collect();
+        assert_eq!(lengths, qa_bundle.lengths, "the windows and their tokens");
+        let flat: Vec<f32> =
+            got.iter().flatten().flat_map(|w| w.start.iter().zip(&w.end).flat_map(|(&s, &e)| [s, e])).collect();
+        let what = format!("extractive QA over {}, max_batch {max_batch}, on {device_name}", from.display());
+        let bound = score_bound(backend, dtype);
+        let score_diff = scores_within(&what, &flat, &qa_bundle.logits, bound);
+        report_scores(&what, flat.len(), dtype, score_diff, bound);
+        let worst = within(&what, &flat, &qa_bundle.logits, dtype);
+        report(&what, format!("{} windows, {} logits", lengths.len(), flat.len()), dtype, worst);
+    }
+}
+
 /// The small bundle's reference cases that fit the session, with the
 /// session and its tokenizer's pad id, for the checks that read every
 /// token's final hidden state through turbo_embed_write_ranges.
 struct TokenRun {
-    _loaded: Loaded,
+    loaded: Loaded,
     s: Session,
     compute_dtype: u32,
     cases: Vec<(Vec<i32>, Vec<f32>)>,
@@ -185,19 +259,20 @@ struct TokenRun {
 }
 
 impl TokenRun {
-    fn new() -> TokenRun {
-        let dir = tiny_bundle();
+    fn new(dir: &Path) -> TokenRun {
         let m: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join("manifest.json")).unwrap()).unwrap();
-        let r = Reference::read(&dir, &m);
-        let loaded = Loaded::load_on(&dir, device).unwrap_or_else(|e| panic!("{e:?}"));
+        let r = Reference::read(dir, &m);
+        let loaded = Loaded::load_on(dir, device).unwrap_or_else(|e| panic!("{e:?}"));
         let mi = loaded.info();
         let mut desc = session_desc(0, 0, precision());
         desc.max_ranges = mi.max_batch * mi.max_seq;
         let s = Session::create(loaded.m, Some(&desc)).unwrap_or_else(|e| panic!("{e:?}"));
         let si = s.info();
-        let cases = r.ids.into_iter().zip(r.embeddings).filter(|(ids, _)| ids.len() <= si.max_seq as usize).collect();
-        let pad = Tok::create(&dir).unwrap().info().pad_id.max(0);
-        TokenRun { _loaded: loaded, s, compute_dtype: si.compute_dtype, cases, pad }
+        let cases: Vec<_> =
+            r.ids.into_iter().zip(r.embeddings).filter(|(ids, _)| ids.len() <= si.max_seq as usize).collect();
+        assert!(!cases.is_empty(), "{}: no reference case fits the session", dir.display());
+        let pad = Tok::create(dir).unwrap().info().pad_id.max(0);
+        TokenRun { loaded, s, compute_dtype: si.compute_dtype, cases, pad }
     }
 
     /// Every token's state of the `rows`, unnormalized and at full width,
@@ -212,6 +287,7 @@ impl TokenRun {
         let o = turbo_embed_options { normalize: TURBO_NORMALIZE_NONE, ..embed_options() };
         self.s.write_ranges(&t.batch(), &ranges, Some(&o))?;
         let mut flat = self.s.run()?.rows().into_iter();
+        assert_eq!(flat.len(), ranges.len(), "one state per token range");
         Ok(rows.iter().map(|ids| flat.by_ref().take(ids.len()).collect()).collect())
     }
 
@@ -224,7 +300,7 @@ impl TokenRun {
         for r in &rows {
             match self.states(std::slice::from_ref(r)) {
                 Ok(mut s) => one.push(s.remove(0)),
-                Err(e) if e.code == status::UNSUPPORTED => {
+                Err(e) if e.code == status::UNSUPPORTED && device_backend() != "npu" => {
                     println!("{check}: skipped: the {} backend: {}", device_backend(), e.message);
                     return None;
                 }
@@ -243,16 +319,63 @@ fn plain_states(plain: &PlainBert, ids: &[i32]) -> Vec<Vec<f32>> {
     plain.hidden_states(ids, &mask, &types).iter().map(|r| r.iter().map(|&v| v as f32).collect()).collect()
 }
 
+/// Each range contains one live token, so there is no batch padding
+/// in `states`. Pool the raw device outputs before applying normalization.
+fn pool_states(states: &[Vec<f32>], pooling: u32, normalize: u32) -> Vec<f32> {
+    let mut row = match pooling {
+        TURBO_POOLING_CLS => states[0].clone(),
+        TURBO_POOLING_LAST => states.last().unwrap().clone(),
+        TURBO_POOLING_MEAN => {
+            let mut mean = vec![0f32; states[0].len()];
+            for state in states {
+                mean.iter_mut().zip(state).for_each(|(m, v)| *m += v / states.len() as f32);
+            }
+            mean
+        }
+        _ => panic!("unknown model pooling {pooling}"),
+    };
+    match normalize {
+        TURBO_NORMALIZE_NONE => {}
+        TURBO_NORMALIZE_L2 => {
+            let n = row.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-12);
+            row.iter_mut().for_each(|v| *v /= n);
+        }
+        _ => panic!("unknown model normalization {normalize}"),
+    }
+    row
+}
+
+#[test]
+fn token_pooling_applies_the_model_normalization_after_pooling() {
+    let states = [vec![6.0, 0.0], vec![1.0, 3.0], vec![5.0, 5.0], vec![0.0, 8.0]];
+    for (pooling, raw, unit) in [
+        (TURBO_POOLING_CLS, [6.0, 0.0], [1.0, 0.0]),
+        (TURBO_POOLING_LAST, [0.0, 8.0], [0.0, 1.0]),
+        (TURBO_POOLING_MEAN, [3.0, 4.0], [0.6, 0.8]),
+    ] {
+        assert_eq!(pool_states(&states, pooling, TURBO_NORMALIZE_NONE), raw);
+        assert_eq!(pool_states(&states, pooling, TURBO_NORMALIZE_L2), unit);
+    }
+}
+
 /// Token vectors: every token's final hidden state through
 /// turbo_embed_write_ranges, against the f64 encoder over the bundle's
-/// weights (common::PlainBert); and their mean, normalized, against the
-/// vector sentence-transformers pooled from the same states.
+/// weights (common::PlainBert); and the model's pooling and normalization
+/// of those states against the upstream sentence vector.
 #[test]
 fn token_vectors_match_the_reference_encoder_and_pool_to_upstream() {
-    let run = TokenRun::new();
-    let Some(ways) = run.all_states("token_vectors_match_the_reference_encoder_and_pool_to_upstream") else { return };
-    let plain = PlainBert::new(&tiny_bundle());
+    let check = "token_vectors_match_the_reference_encoder_and_pool_to_upstream";
+    for dir in encoder_bundles(check) {
+        token_vectors_of(&dir, check);
+    }
+}
+
+fn token_vectors_of(dir: &Path, check: &str) {
+    let run = TokenRun::new(dir);
+    let Some(ways) = run.all_states(check) else { return };
+    let plain = PlainBert::new(dir);
     let dt = run.compute_dtype;
+    let model = run.loaded.info();
     for (way, states) in ["one row a write", "full batches"].iter().zip(&ways) {
         let (mut tokens, mut pooled) = ((1.0f64, 0.0f64), (1.0f64, 0.0f64));
         for (i, ((ids, upstream), got)) in run.cases.iter().zip(states).enumerate() {
@@ -260,31 +383,36 @@ fn token_vectors_match_the_reference_encoder_and_pool_to_upstream() {
                 let (c, d) = within(&format!("{way}, case {i}, token {p}"), g, &w, dt);
                 tokens = (tokens.0.min(c), tokens.1.max(d));
             }
-            let mut mean = vec![0f32; got[0].len()];
-            for g in got {
-                mean.iter_mut().zip(g).for_each(|(m, v)| *m += v / got.len() as f32);
-            }
-            let n = mean.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-12);
-            mean.iter_mut().for_each(|v| *v /= n);
-            let (c, d) = within(&format!("{way}, case {i}, pooled"), &mean, upstream, dt);
+            let row = pool_states(got, model.pooling, model.normalize);
+            let (c, d) = within(&format!("{way}, case {i}, pooled"), &row, upstream, dt);
             pooled = (pooled.0.min(c), pooled.1.max(d));
         }
         report(
-            &format!("token vectors, {way}"),
+            &format!("token vectors of {}, {way}", dir.display()),
             format!("{} tokens", states.iter().map(Vec::len).sum::<usize>()),
             dt,
             tokens,
         );
-        report(&format!("token vectors pooled, {way}"), format!("{} rows", states.len()), dt, pooled);
+        report(
+            &format!("token vectors pooled of {}, {way}", dir.display()),
+            format!("{} rows", states.len()),
+            dt,
+            pooled,
+        );
     }
 }
 
-/// An MLM head on the small bundle's hidden width, its decoder tied to
-/// the word embeddings as BERT ties it, with seeded transform values: the
-/// small bundle has no trained head, and the head's arithmetic is held to
-/// numpy in core/tests/mlm.rs.
-fn tiny_mlm_head() -> MlmHead {
-    let st = St::read(&tiny_bundle().join("weights/model.safetensors"));
+/// An MLM head on the bundle's hidden width, its decoder tied to the word
+/// embeddings as BERT ties it, with seeded transform values: the bundles
+/// have no trained head, and the head's arithmetic is held to numpy in
+/// core/tests/mlm.rs. The transform's values are spread out, not a ramp:
+/// a ramp makes every output of the transform nearly the same, and the
+/// layer norm after it then magnifies the encoder's last-bit differences
+/// (on a 384-wide encoder, four times past the bound).
+fn tiny_mlm_head(dir: &Path) -> MlmHead {
+    let m: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join("manifest.json")).unwrap()).unwrap();
+    let raw = super::bundles::raw_artifact(&m).unwrap();
+    let st = St::read(&dir.join(m["artifacts"][raw]["files"][0].as_str().unwrap()));
     let shape = st.shape("embeddings.word_embeddings.weight");
     let (vocab, hidden) = (shape[0], shape[1]);
     let line = |lo: f32, hi: f32, n: usize| -> Vec<f32> {
@@ -293,12 +421,18 @@ fn tiny_mlm_head() -> MlmHead {
     MlmHead::new(
         hidden,
         vocab,
-        Linear::new(hidden, hidden, line(-0.2, 0.3, hidden * hidden), line(-0.1, 0.1, hidden)).unwrap(),
+        Linear::new(hidden, hidden, spread(hidden * hidden, 2.0 / (hidden as f32).sqrt()), line(-0.1, 0.1, hidden))
+            .unwrap(),
         vec![1.0; hidden],
         vec![0.0; hidden],
         1e-12,
         Linear::new(hidden, vocab, st.f32s("embeddings.word_embeddings.weight"), line(-0.05, 0.05, vocab)).unwrap(),
     )
+}
+
+/// `n` seeded values in [-scale/2, scale/2), with no run of them in order.
+fn spread(n: usize, scale: f32) -> Vec<f32> {
+    (0..n).map(|k| ((k * 7919 % 1009) as f32 / 1009.0 - 0.5) * scale).collect()
 }
 
 /// The SPLADE max-log pool of `states` through `head`.
@@ -316,9 +450,16 @@ fn sparse_weights(head: &MlmHead, states: &[Vec<f32>]) -> Vec<f32> {
 /// states.
 #[test]
 fn sparse_weights_match_the_reference_encoder() {
-    let run = TokenRun::new();
-    let Some(ways) = run.all_states("sparse_weights_match_the_reference_encoder") else { return };
-    let (plain, head) = (PlainBert::new(&tiny_bundle()), tiny_mlm_head());
+    let check = "sparse_weights_match_the_reference_encoder";
+    for dir in encoder_bundles(check) {
+        sparse_weights_of(&dir, check);
+    }
+}
+
+fn sparse_weights_of(dir: &Path, check: &str) {
+    let run = TokenRun::new(dir);
+    let Some(ways) = run.all_states(check) else { return };
+    let (plain, head) = (PlainBert::new(dir), tiny_mlm_head(dir));
     let want: Vec<Vec<f32>> =
         run.cases.iter().map(|(ids, _)| sparse_weights(&head, &plain_states(&plain, ids))).collect();
     for (way, states) in ["one row a write", "full batches"].iter().zip(&ways) {
@@ -330,7 +471,7 @@ fn sparse_weights_match_the_reference_encoder() {
             worst = (worst.0.min(c), worst.1.max(d));
         }
         report(
-            &format!("sparse weights, {way}"),
+            &format!("sparse weights of {}, {way}", dir.display()),
             format!("{} rows of {} terms", want.len(), head.vocab),
             run.compute_dtype,
             worst,

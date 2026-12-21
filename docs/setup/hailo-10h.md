@@ -52,7 +52,9 @@ files and a reboot are the whole firmware update.
    sudo ldconfig
    ```
    This installs `libhailort.so.5.5.0`, the headers and `hailortcli`. It
-   installs no Python bindings (`hailo_platform`).
+   installs no Python bindings (`hailo_platform`). The Rust
+   [DeBERTa capture tool](../hailo.md#gliner-small-v21-encoder)
+   runs with this installation.
 3. The driver, from <https://github.com/hailo-ai/hailort-drivers> at tag
    `v5.5.0`. `make pcie` builds `hailo1x_pci.ko` for the running kernel
    and `sudo make install` installs it. That release has no DKMS target,
@@ -108,6 +110,13 @@ bundle, and so did the strict device run of
 `analysis/embed/tests/dispatch.rs`. HEFs that ran on 5.1.1 (that bundle's
 and Hailo's ResNet-50) ran unchanged.
 
+The calibrated S128 bundle that [conformance.md](../conformance.md) names
+for the Hailo-10H (manifest `3beb33a0`, compiled for 5.1.1) also ran
+unchanged on 5.5.0. Both commands under [Conformance](#conformance)
+passed with it, and the minimum cosines matched the 5.1.1 run to four
+decimal places: 0.9672 over 181 token vectors, 0.9737 pooled and 0.9925
+for sparse weights, for single rows and full batches alike.
+
 ## Build
 
 On the Pi:
@@ -152,12 +161,14 @@ directory to the Pi.
 ## Conformance
 
 ```
-export TURBO_TEST_REQUIRE_HAILO=1
+# The full suite includes CPU conformance on the bundled fixtures.
+env -u TURBO_TEST_REQUIRE_HAILO -u TURBO_TEST_DEVICE -u TURBO_TEST_BUNDLE \
+    cargo test -p turbo --features hailo
 
-cargo test -p turbo --features hailo
-TURBO_TEST_BUNDLE=models/bundles/all-minilm-l6-v2 \
+export TURBO_TEST_REQUIRE_HAILO=1
+TURBO_TEST_BUNDLE="$PWD/models/bundles/all-minilm-l6-v2" \
     cargo test --release -p turbo --features hailo --test hailo -- --include-ignored --nocapture
-TURBO_TEST_BUNDLE=models/bundles/all-minilm-l6-v2 TURBO_TEST_DEVICE=hailo \
+TURBO_TEST_BUNDLE="$PWD/models/bundles/all-minilm-l6-v2" TURBO_TEST_DEVICE=hailo \
     cargo test --release -p turbo --features hailo --test conformance -- --include-ignored --nocapture
 ```
 
