@@ -41,6 +41,15 @@ def differences(expected, actual):
     return {"max_abs": worst, "min_cosine": lowest}
 
 
-def within_cpu_limits(row):
+def failed_cpu_limits(row):
     # GLiNER live-row limits in analysis/gliner/tests/real_device.rs.
-    return row["max_abs"] < 0.025 and row["min_cosine"] >= 0.99999
+    failed = []
+    if not row["max_abs"] < 0.025:
+        failed.append("max_abs")
+    if not row["min_cosine"] >= 0.99999:
+        failed.append("min_cosine")
+    return failed
+
+
+def within_cpu_limits(row):
+    return not failed_cpu_limits(row)
