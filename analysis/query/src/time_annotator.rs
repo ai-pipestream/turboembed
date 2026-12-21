@@ -110,7 +110,7 @@ impl QueryTimeAnnotator {
         let word = |i: usize, w: &str| text[starts[i] as usize..ends[i] as usize].eq_ignore_ascii_case(w);
         let approximate = |i: usize| self.is_spanish && crate::spanish_clock::approximate_cue(text, starts, ends, i);
         // Keep `cerca de las dos y media`, but reject `cerca de las dos personas`.
-        let approximate_time = |i: usize| {
+        let approximate_time = |i: usize, triggers: &[bool]| {
             if !(i > 0 && approximate(i - 1)) {
                 return false;
             }
@@ -123,6 +123,7 @@ impl QueryTimeAnnotator {
                 || is_es_time_trigger(&text[starts[i + 2] as usize..ends[i + 2] as usize], sole_english)
                 || is_time_ctx(text, starts[after] as usize, ends[after] as usize, false)
                 || is_clock_qualifier_ctx(text, starts, ends, after, true)
+                || crate::clock_window::approximate_after_day(text, starts, ends, triggers, i)
         };
         let is_clock_en_punto = |k: usize| {
             k >= 2
@@ -150,18 +151,19 @@ impl QueryTimeAnnotator {
                             || crate::clock_window::spelled_day_after_clock(text, starts, ends, idx, sole_english)
                             || joined_negation(tok).is_some_and(|at| is_es_time_trigger(&tok[at..], sole_english))))
                         || crate::spanish_clock::spaced_hour(text, starts, ends, idx)
-                        || crate::clock_window::spelled_meridiem_hour(text, starts, ends, idx)
+                        || crate::clock_window::qualified_hour(text, starts, ends, idx)
                         || crate::spanish_clock::joined_hour(tok)
                         || (has_digit && crate::clock_window::dotted_hour(tok))
                         || crate::spanish_clock::glued_hour_unit(tok)
                         || crate::spanish_clock::hour_unit_half(text, starts, ends, idx)
                         || crate::spanish_clock::clock_half(text, starts, ends, idx, sole_english)
                         || crate::spanish_clock::range_hour(text, starts, ends, idx)
-                        || approximate_time(idx)
+                        || approximate_time(idx, is_trig)
+                        || (tok.eq_ignore_ascii_case("man\u{303}ana") && approximate(idx + 1))
                         || is_clock_en_punto(idx)
                         || crate::clock_window::bare_decade(text, starts, ends, idx)
                         || (has_digit && is_standalone_signed_clock(text, starts, ends, idx))
-                        || crate::clock_window::spelled_clock_after_day(text, starts, ends, is_trig, idx)
+                        || crate::clock_window::article_clock(text, starts, ends, is_trig, idx)
                         || crate::clock_window::slash_day_trigger(text, starts, ends, idx)
                         || (tok.ends_with(['h', 'H'])
                             && crate::spanish_clock::hour_abbreviation(text, starts, ends, idx))
@@ -208,7 +210,7 @@ impl QueryTimeAnnotator {
                 is_time_ctx(text, starts[k] as usize, ends[k] as usize, is_trig[k])
                     || crate::holiday_window::in_phrase(text, starts, ends, k, self.is_spanish)
                     || crate::clock_window::is_negated_less_ctx(text, starts, ends, k)
-                    || (approximate(k) && approximate_time(k + 1))
+                    || (approximate(k) && approximate_time(k + 1, is_trig))
                     || after_signed_article(k)
                     || (self.is_spanish && k > 0 && word(k, "mismo") && word(k - 1, "ahora"))
                     || (!self.is_spanish && crate::possessive::ends_counted_quarter(text, starts, ends, k))

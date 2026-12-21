@@ -233,24 +233,13 @@ fn token_in_address(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool 
     i < starts.len() && turbo_grammar::engine::lexer::in_address(text, starts[i] as usize, ends[i] as usize)
 }
 
-/// Where the whitespace chunk holding token `i` starts. A window that must
-/// not read into the chunk stops here, so the grammar keeps the clock the
-/// document reads with the chunk skipped.
-fn address_chunk_start(text: &str, starts: &[u32], i: usize) -> usize {
-    let at = starts[i] as usize;
-    text[..at]
-        .rfind(|c: char| turbo_unicode::whitespace::is_whitespace(c as u32))
-        .map_or(0, |ws| ws + text[ws..].chars().next().map_or(0, char::len_utf8))
-}
-
 /// The token after a bare `la` or `las` hour, so a query window can show
 /// the grammar `2 personas` and `2, personas`. A colon clock (`2:00`) and
 /// a dotted clock (`14.45`) are already explicit and stay put. When the
 /// hour is the last token, a following `%` is still included. In a range
 /// (`entre las 2 y las 3 personas`) the word after the last bound decides
-/// every bound, so the window reads through to it. A follower inside a
-/// web-address chunk the document lexer skips binds nothing: the window
-/// stops before the chunk, as the document reads it.
+/// every bound, so the window reads through to it. Show the grammar a
+/// whole address chunk so it can skip it and see any actual noun beyond.
 pub(crate) fn bare_hour_follower_end(text: &str, starts: &[u32], ends: &[u32], tok_hi: usize) -> Option<usize> {
     let word = |i: usize| &text[starts[i] as usize..ends[i] as usize];
     let is = |i: usize, w: &str| word(i).eq_ignore_ascii_case(w);
@@ -264,46 +253,39 @@ pub(crate) fn bare_hour_follower_end(text: &str, starts: &[u32], ends: &[u32], t
         && (is(hour + 1, "y") || is(hour + 1, "a") || is(hour + 1, "hasta"))
         && (is(hour + 2, "la") || is(hour + 2, "las"))
         && is_bare_hour_token(word(hour + 3))
+        && !token_in_address(text, starts, ends, hour + 1)
+        && !token_in_address(text, starts, ends, hour + 3)
     {
         hour += 3;
     }
     let link = hour + 1;
-    let follower = spelled_minute_follower(text, starts, ends, hour);
-    let zone = follower.unwrap_or(link);
-    if let Some(end) = zone_end(text, starts, ends, zone)
+    let mut noun = if token_in_address(text, starts, ends, link) {
+        link
+    } else {
+        spelled_minute_follower(text, starts, ends, hour).unwrap_or(link)
+    };
+    while token_in_address(text, starts, ends, noun) {
+        noun += 1;
+    }
+    if let Some(end) = zone_end(text, starts, ends, noun)
         && end >= ends[tok_hi - 1] as usize
     {
         return Some(end);
     }
-    // A spelled percent is two tokens; the grammar needs both.
-    if link + 1 < ends.len() && is(link, "por") && (is(link + 1, "ciento") || is(link + 1, "cien")) {
-        return Some(ends[link + 1] as usize);
-    }
-    if link + 1 < ends.len() && is(link, "por") && is(link + 1, "favor") {
-        return Some(starts.get(link + 2).map_or(text.len(), |&start| start as usize));
-    }
-    if let Some(noun) = follower {
-        // A spelled percent after the minutes is two tokens; show both.
-        if noun + 1 >= tok_hi
-            && noun + 1 < ends.len()
-            && is(noun, "por")
-            && (is(noun + 1, "ciento") || is(noun + 1, "cien"))
-        {
+    // A spelled percent is two tokens. The grammar needs both.
+    if noun + 1 >= tok_hi && noun + 1 < ends.len() && is(noun, "por") {
+        if is(noun + 1, "ciento") || is(noun + 1, "cien") {
             return Some(ends[noun + 1] as usize);
         }
-        if noun < tok_hi {
-            return None;
+        if is(noun + 1, "favor") {
+            return Some(starts.get(noun + 2).map_or(text.len(), |&start| start as usize));
         }
-        if token_in_address(text, starts, ends, noun) {
-            return Some(address_chunk_start(text, starts, noun));
-        }
-        return Some(ends.get(noun).map_or(text.len(), |&e| e as usize));
     }
-    if link < tok_hi {
+    if noun < tok_hi {
         return None;
     }
-    if token_in_address(text, starts, ends, link) {
-        return Some(address_chunk_start(text, starts, link));
+    if noun > link {
+        return Some(ends.get(noun).map_or(text.len(), |&e| e as usize));
     }
     if let Some(end) = ends.get(link) {
         return Some(*end as usize);
@@ -322,7 +304,7 @@ pub(crate) fn bare_hour_follower_end(text: &str, starts: &[u32], ends: &[u32], t
 /// y cinco`). The unsigned and signed windows both end a spelled
 /// minute phrase here, so a percent or counted noun after the minutes
 /// sits at the index this returns on either path.
-fn spelled_minute_follower(text: &str, starts: &[u32], ends: &[u32], hour: usize) -> Option<usize> {
+pub(crate) fn spelled_minute_follower(text: &str, starts: &[u32], ends: &[u32], hour: usize) -> Option<usize> {
     let is = |i: usize, w: &str| {
         starts.get(i).is_some_and(|&start| text[start as usize..ends[i] as usize].eq_ignore_ascii_case(w))
     };
@@ -339,9 +321,9 @@ fn spelled_minute_follower(text: &str, starts: &[u32], ends: &[u32], hour: usize
 /// A bare hour in digits (`2`, `14`) or words (`dos`, `doce`).
 pub(crate) fn is_bare_hour_token(tok: &str) -> bool {
     if tok.bytes().all(|b| b.is_ascii_digit()) {
-        return (1..=2).contains(&tok.len()) && tok.parse::<u16>().is_ok_and(|h| h <= 23);
+        return (1..=2).contains(&tok.len()) && tok.parse::<u16>().is_ok_and(|h| h <= 24);
     }
-    ["una", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez", "once", "doce"]
+    ["una", "uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez", "once", "doce"]
         .iter()
         .any(|hour| tok.eq_ignore_ascii_case(hour))
 }
@@ -584,7 +566,7 @@ pub(crate) fn approximate_cue(text: &str, starts: &[u32], ends: &[u32], i: usize
     !count && !choice && !second_bound
 }
 
-fn is_day_part(token: &str) -> bool {
+pub(crate) fn is_day_part(token: &str) -> bool {
     ["mañana", "tarde", "noche", "madrugada"].iter().any(|part| folded_word_eq(token, part))
 }
 
