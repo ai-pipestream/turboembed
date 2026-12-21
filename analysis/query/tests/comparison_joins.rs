@@ -173,6 +173,20 @@ fn a_comma_keeps_a_trailing_qualifier_with_its_own_value() {
         ("en", "20 kg maximum, 3 days delivery", "3 days"),
         ("en", "2 hours no-less-than, 3 days notice", "3 days"),
         ("en", "5 maximum, 3 days notice", "3 days"),
+        ("en", "3 days notice minimum, 2 hours setup", "2 hours"),
+        ("en", "3 days notice at least, 2 hours setup", "2 hours"),
+        ("es", "48 horas de antelación como mínimo, 2 noches", "2 noches"),
+        ("es", "3 días de antelación como mínimo, 2 horas", "2 horas"),
+        ("en", "5 guests maximum, 3 days notice", "3 days"),
+        ("es", "5 personas como máximo, 3 días", "3 días"),
+        ("en", "five guests maximum, 3 days notice", "3 days"),
+        ("es", "cinco personas como máximo, 3 días", "3 días"),
+        ("en", "an hour of setup minimum, 3 days notice", "3 days"),
+        ("en", "$9.50 service fee at most, 3 days delivery", "3 days"),
+        ("es", "1,5 kg de equipaje como mínimo, 3 días", "3 días"),
+        ("en", "5.25 credit points minimum, 3 days notice", "3 days"),
+        ("en", "5 guests and staff maximum, 3 days notice", "3 days"),
+        ("es", "2 horas y media de antelación como mínimo, 3 días", "3 días"),
     ] {
         let plan = analyzer(lang).analyze(query).unwrap();
         let last = plan.filters.last().unwrap();
@@ -181,11 +195,36 @@ fn a_comma_keeps_a_trailing_qualifier_with_its_own_value() {
         assert_eq!(last.value_span, last.span);
         assert_eq!(&query[last.span.range()], surface);
     }
-    for query in ["we need at least, 3 days", "2 hours, at least, 3 days", "2 hours or at least, 3 days"] {
+}
+
+#[test]
+fn punctuation_and_direct_coordinators_can_start_a_new_bound() {
+    for query in [
+        "we need at least, 3 days",
+        "2 hours, at least, 3 days",
+        "2 hours or at least, 3 days",
+        "3 days notice and at least, 3 days",
+        "5 guests maximum. We need at least, 3 days",
+        "5 guests maximum; we need at least, 3 days",
+        "5 guests maximum\nat least, 3 days",
+        "5 guests maximum, we need at least, 3 days",
+        "2.5 hours notice: at least, 3 days",
+        "we need a reservation for at least, 3 days",
+    ] {
         let plan = analyzer("en").analyze(query).unwrap();
         let last = plan.filters.last().unwrap();
         assert_eq!(last.surface, "at least, 3 days", "{query:?}");
         assert_eq!(last.comparison, Gte);
+    }
+    for query in [
+        "5 personas y como mínimo, 3 días",
+        "2 horas de antelación o como mínimo, 3 días",
+        "1,5 horas de antelación. Como mínimo, 3 días",
+    ] {
+        let plan = analyzer("es").analyze(query).unwrap();
+        let last = plan.filters.last().unwrap();
+        assert_eq!(last.comparison, Gte, "{query:?}");
+        assert_eq!(&query[last.value_span.range()], "3 días");
     }
 }
 

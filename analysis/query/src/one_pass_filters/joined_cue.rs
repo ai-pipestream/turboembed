@@ -5,7 +5,7 @@
 use turbo_analysis::Span;
 
 use crate::lang_model::with_lowercase;
-use crate::model::TemporalFilter;
+use crate::model::{FilterKind, QueryFilter, TemporalFilter};
 use crate::one_pass_types::QueryComparisonOp;
 
 /// Invisible separators that can join the words of a cue inside one
@@ -172,27 +172,57 @@ pub(crate) fn comma_duration_cue(
     src: &str,
     toks: &[Span],
     value: Span,
-    base: &[crate::model::QueryFilter],
+    base: &[QueryFilter],
 ) -> Option<(Span, QueryComparisonOp)> {
-    use crate::model::FilterKind;
     let before = src[..value.start as usize].trim_end_matches(super::same_line_gap_char).strip_suffix(',')?;
     let (start, cue) = duration_head(src, toks, before.len() as u32)?;
     let span = Span::new(start, value.end);
     if src[span.range()].chars().any(|c| turbo_unicode::whitespace::is_line_break(c as u32)) {
         return None;
     }
-    // A trailing qualifier in `2 hours maximum, 3 days notice` belongs
-    // to the first value. A price, quantity or plain count can own it too.
-    let prior = src[..start as usize].trim_end_matches(super::same_line_gap_char);
-    if prior.ends_with(char::is_numeric)
-        || base.iter().any(|f| {
-            f.span.end as usize == prior.len()
-                && matches!(f.kind, FilterKind::Temporal(_) | FilterKind::Money(_) | FilterKind::Quantity(_))
-        })
+    (!follows_value(src, toks, base, start)).then_some((span, super::cue_op(cue)))
+}
+
+/// `3 days notice minimum, 2 hours setup` leaves the qualifier with the
+/// first value. A direct coordinator (`or at least,`) starts a new bound.
+fn follows_value(src: &str, toks: &[Span], base: &[QueryFilter], start: u32) -> bool {
+    if super::prev_tokens(src, toks, start)
+        .0
+        .is_some_and(|(_, word)| with_lowercase(word, |w| matches!(w, "or" | "and" | "but" | "o" | "y" | "pero")))
     {
-        return None;
+        return false;
     }
-    Some((span, super::cue_op(cue)))
+
+    // Scan back only to the nearest clause boundary. Every candidate
+    // has a comma after its head, so successive searches do not overlap.
+    let prior = &src[..start as usize];
+    let from = prior
+        .char_indices()
+        .rev()
+        .find_map(|(i, c)| {
+            if matches!(c, ',' | '.' | ':')
+                && prior[..i].ends_with(char::is_numeric)
+                && prior[i + 1..].starts_with(char::is_numeric)
+            {
+                return None;
+            }
+            (matches!(c, ',' | '.' | ';' | ':' | '!' | '?') || turbo_unicode::whitespace::is_line_break(c as u32))
+                .then_some(i + c.len_utf8())
+        })
+        .unwrap_or(0);
+    // Raw filters are sorted by source start. A price, quantity or
+    // duration can own a qualifier even with a noun phrase in between.
+    let first = base.partition_point(|f| (f.span.start as usize) < from);
+    if base[first..].iter().take_while(|f| f.span.start < start).any(|f| {
+        f.span.end <= start
+            && matches!(f.kind, FilterKind::Temporal(_) | FilterKind::Money(_) | FilterKind::Quantity(_))
+    }) {
+        return true;
+    }
+    // A count without a recognized unit (`five guests`) has no filter.
+    prior[from..].split(|c: char| !c.is_alphanumeric()).any(|word| {
+        !word.is_empty() && (word.chars().all(char::is_numeric) || with_lowercase(word, crate::extract::is_count_word))
+    })
 }
 
 fn duration_head(src: &str, toks: &[Span], end: u32) -> Option<(u32, turbo_grammar::time::ComparisonCue)> {

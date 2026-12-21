@@ -1460,8 +1460,10 @@ language and direction:
   profile returns the same bare duration in these examples with and
   without the comma. A comma still separates two durations (`3 min, 3
   days`) or ends a clause (`the show is not over, 3 days`). A qualifier
-  after a value stays with that value. In `2 hours maximum, 3 days
-  notice`, the second duration has no upper bound.
+  after a value in the same clause stays with that value, including
+  `3 days notice minimum, 2 hours setup` and `5 guests maximum, 3 days
+  notice`. A direct coordinator can start the next comparison
+  (`2 hours or at least, 3 days`).
 - Recognizers-Text starts `less than 3 days after tomorrow` (English
   case 170) and `minder dan 3 dagen na morgen` (Dutch case 148) on
   tomorrow. This grammar leaves tomorrow out, and

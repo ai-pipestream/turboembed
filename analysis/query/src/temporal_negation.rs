@@ -127,5 +127,5 @@ pub(super) fn dutch_gap(gap: &str, phrase: &str, separator_before_gap: bool) -> 
     }
     let rest = &phrase[head.len()..];
     let link = rest.strip_prefix('-').unwrap_or_else(|| rest.trim_start_matches(sep));
-    link.get(..3).is_some_and(|w| w.eq_ignore_ascii_case("dan"))
+    link.split(|c: char| !c.is_alphabetic()).next().is_some_and(|w| w.eq_ignore_ascii_case("dan"))
 }
