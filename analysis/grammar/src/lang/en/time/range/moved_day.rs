@@ -91,7 +91,13 @@ fn moved(c: &Ctx<'_>, d: Duration, base: &Value, to: &[&str]) -> Option<Value> {
     let next = next_word(c);
     let starts_more =
         next.is_some_and(|w| to.contains(&w)) || c.after().is_some_and(|i| ends_an_hour(c, i)) || clock_goes_on(c);
-    if left_behind || (!always && starts_more) {
+    // A range that would start at this move's own anchor day forms
+    // nothing (`36 hours after today to tomorrow` is no range from
+    // today), so a move from a plain day stands before a connector
+    // as it stands alone. A move from a clock still leaves the
+    // range after it its start (`3 hours after 5pm to 7pm`).
+    let plain_day = point.time == TimeOfDay::None && point.date.is_day() && point.shift.is_zero();
+    if left_behind || (!always && starts_more && !plain_day) {
         return None;
     }
     // An upper head (`at most`, `under`, `no more than`) bounds the far

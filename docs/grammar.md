@@ -493,6 +493,11 @@ where they choose a reading:
   days after tomorrow at 9 pm to friday` does not move `tomorrow at 9`
   and leave `pm` in the free text. A move in whole days from a day
   still starts a range, as in `3 days after christmas to january 5`.
+  A clock length or a fraction of a day from a plain day is the other
+  way round: the move stands and no range starts at its anchor day,
+  so `36 hours after today to tomorrow` and `1.5 days after today
+  through tomorrow` read as the moved point and the end bound on
+  their own, not as a range from today.
 - `N <unit> from <point>`, Spanish `a partir de <punto>` and
   `desde <punto>`, and Dutch `na`, `voor` and `vanaf` move the same way:
   `3 minutes from tomorrow`, `3 minutos desde mañana` and `3 minuten

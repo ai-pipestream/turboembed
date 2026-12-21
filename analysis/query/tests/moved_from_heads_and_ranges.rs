@@ -180,19 +180,22 @@ fn a_dutch_point_that_starts_a_range_is_not_moved() {
             ("3 uur voor 17:00 t/m 19:00", vec![length("3 uur", Eq), clocks("17:00 t/m 19:00")], ""),
             ("3 uur na 17:00 tot 19:00", vec![length("3 uur", Eq), clocks("17:00 tot 19:00")], ""),
             ("30 minuten na 17:00 tot 19:00", vec![length("30 minuten", Eq), clocks("17:00 tot 19:00")], ""),
+            // A day that anchors a move starts no range (#4558): the
+            // moved point and the end bound read on their own. A
+            // clock that starts one still does, as the rows above do.
             (
                 "3 uur voor vandaag tot morgen",
                 vec![
-                    length("3 uur", Eq),
-                    row("vandaag tot morgen", Range, at("2026-07-14T00:00"), at("2026-07-16T00:00")),
+                    row("3 uur voor vandaag", Range, at("2026-07-13T21:00"), at("2026-07-13T22:00")),
+                    row("tot morgen", Lt, None, at("2026-07-16T00:00")),
                 ],
                 "",
             ),
             (
                 "3 uur na vandaag tot morgen",
                 vec![
-                    length("3 uur", Eq),
-                    row("vandaag tot morgen", Range, at("2026-07-14T00:00"), at("2026-07-16T00:00")),
+                    row("3 uur na vandaag", Range, at("2026-07-14T03:00"), at("2026-07-14T04:00")),
+                    row("tot morgen", Lt, None, at("2026-07-16T00:00")),
                 ],
                 "",
             ),

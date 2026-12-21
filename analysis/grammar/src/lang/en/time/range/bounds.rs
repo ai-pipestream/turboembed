@@ -1,3 +1,4 @@
+use super::move_anchor::starts_at_move_anchor;
 use super::*;
 use turbo_analysis_layers::Date;
 
@@ -283,6 +284,9 @@ pub(super) fn time_bound(c: &Ctx<'_>, v: &Value) -> Option<Point> {
 }
 
 pub(super) fn between(c: &Ctx<'_>, a: &Value, b: &Value) -> Option<Value> {
+    if starts_at_move_anchor(c, a) {
+        return None;
+    }
     if let (Some(s), Some(e)) = (plain(c, a), plain(c, b)) {
         let now_to_shift = s.date == DateSpec::None
             && s.time == TimeOfDay::Now
