@@ -170,6 +170,7 @@ impl QueryTimeAnnotator {
                 } else {
                     num_time
                         || is_en_time_trigger(tok)
+                        || phrases::present_phrase_end(text, starts, ends, idx)
                         || crate::possessive::heads_counted_quarter(text, starts, ends, idx)
                 };
             any_trigger |= trig;
@@ -213,6 +214,7 @@ impl QueryTimeAnnotator {
                     || (approximate(k) && approximate_time(k + 1, is_trig))
                     || after_signed_article(k)
                     || (self.is_spanish && k > 0 && word(k, "mismo") && word(k - 1, "ahora"))
+                    || (!self.is_spanish && phrases::in_present_phrase(text, starts, ends, k))
                     || (!self.is_spanish && crate::possessive::ends_counted_quarter(text, starts, ends, k))
                     || (self.is_spanish && crate::roman::numeral_after_siglo(text, starts, ends, k))
                     || (self.is_spanish
@@ -429,6 +431,9 @@ impl QueryTimeAnnotator {
                                     let w = &text[starts[k] as usize..ends[k] as usize];
                                     w.bytes().any(|b| b.is_ascii_digit())
                                         || crate::holiday_window::changes_cached(text, starts, ends, k, self.is_spanish)
+                                        // `right now` is one point, not the cached `now`.
+                                        || (!self.is_spanish && k + 1 == trig_lo && w.eq_ignore_ascii_case("right")
+                                            && token(trig_lo).eq_ignore_ascii_case("now"))
                                         // `la mañana` is the morning, not the cached tomorrow.
                                         || self.is_spanish && k + 1 == trig_lo && with_lowercase(w, is_es_determiner)
                                         // `will last ...` is a verb + duration, not a cached past range.

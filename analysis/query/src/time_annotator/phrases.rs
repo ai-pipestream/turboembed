@@ -1,5 +1,37 @@
 use super::*;
 
+fn word_at(text: &str, starts: &[u32], ends: &[u32], k: usize, w: &str) -> bool {
+    text[starts[k] as usize..ends[k] as usize].eq_ignore_ascii_case(w)
+}
+
+/// Whether token `k` ends an English present phrase the grammar reads
+/// as `now` (`at the moment`, `at present`, `at this time`, `at the
+/// present time`). No word of these opens a window on its own, so the
+/// last word triggers one, as `ahora` does for `ahora mismo`.
+pub(super) fn present_phrase_end(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
+    let at = |j: usize, w: &str| word_at(text, starts, ends, j, w);
+    (at(k, "moment") && k >= 2 && at(k - 1, "the") && at(k - 2, "at"))
+        || (at(k, "present") && k >= 1 && at(k - 1, "at"))
+        || (at(k, "time")
+            && ((k >= 2 && at(k - 1, "this") && at(k - 2, "at"))
+                || (k >= 3 && at(k - 1, "present") && at(k - 2, "the") && at(k - 3, "at"))))
+}
+
+/// Whether token `k` sits in an English present phrase, so a window
+/// keeps it with the phrase: `right` before `now` (the English
+/// counterpart of `mismo` after `ahora`), `present` in `at the present
+/// time`, or the phrase's last word.
+pub(super) fn in_present_phrase(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
+    present_phrase_end(text, starts, ends, k)
+        || (word_at(text, starts, ends, k, "right")
+            && k + 1 < starts.len()
+            && word_at(text, starts, ends, k + 1, "now"))
+        || (word_at(text, starts, ends, k, "present")
+            && k >= 2
+            && word_at(text, starts, ends, k - 1, "the")
+            && word_at(text, starts, ends, k - 2, "at"))
+}
+
 pub(super) fn build_common_phrases(
     inner: &TimeAnnotator,
     phrases: &'static [&'static str],
