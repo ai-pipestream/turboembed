@@ -8,8 +8,8 @@ use turbo_grammar::engine::lexer::in_address;
 use crate::clock_window::{extend_clock_tail, finish_head, is_clock_qualifier_ctx, joined_keeps_negation};
 use crate::lang_model::{
     COMMON_EN_TIME_PHRASES, COMMON_ES_TIME_PHRASES, glued_bound_suffix, is_en_time_trigger, is_es_determiner,
-    is_es_time_trigger, is_numeric_time_token, is_time_ctx, is_time_modifier, joined_negation, signed_window_start,
-    with_lowercase,
+    is_es_time_trigger, is_numeric_time_token, is_time_ctx, is_time_modifier, joined_negation, second_article_start,
+    signed_window_start, with_lowercase,
 };
 use crate::last_verb::is_last_verb_cue;
 use crate::spanish_clock::{
@@ -334,6 +334,8 @@ impl QueryTimeAnnotator {
             }
             // A negated head after the move word is read with it.
             lo = crate::move_head::move_word_start(text, starts, ends, lo);
+            // Keep `a full` before `second` so the grammar sees the article.
+            lo = second_article_start(text, starts, ends, lo);
             // Keep the hour and its follower to distinguish a clock at the
             // end of a clause (`> las 5`) from a count (`> las 5 personas`).
             while hi < n

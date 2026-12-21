@@ -87,20 +87,35 @@ pub(in crate::lang) fn heads_en_period(c: &Ctx<'_>) -> bool {
 }
 
 /// Whether the match is `a second`, a length and never the 2nd: the lone
-/// word `second` after `a` in the same paragraph, or glued to it by a
-/// dash (`a-second`). A longer ordinal keeps its day (`a twenty-second of
-/// august`), and so does any other ordinal after an article (`a fourth of
-/// july`). The word `day` after it in the same paragraph names the day
-/// (`a second day of august`).
+/// word `second` after an indefinite article in the same paragraph. A
+/// longer ordinal keeps its day (`a twenty-second of august`), and so
+/// does any other ordinal after an article (`a fourth of july`). The
+/// word `day` after it in the same paragraph names the day (`a second
+/// day of august`).
 pub(in crate::lang) fn a_second(c: &Ctx<'_>) -> bool {
-    let glued = |i: usize| c.lexeme(i).end == c.lexeme(i + 1).start;
     let day_after = c.after().is_some_and(|n| c.word(n) == "day" && c.joins_previous(n));
-    if c.end != c.start + 1 || c.word(c.start) != "second" || day_after {
-        return false;
-    }
+    c.end == c.start + 1 && c.word(c.start) == "second" && !day_after && indefinite_before(c)
+}
+
+/// Whether the match is `a 2nd`, the numeric spelling of `a second`: the
+/// digits `2` after an indefinite article in the same paragraph. The
+/// word `day` after it names the day, as it does after `second`.
+pub(in crate::lang) fn a_2nd(c: &Ctx<'_>) -> bool {
+    let day_after = c.after().is_some_and(|n| c.word(n) == "day" && c.joins_previous(n));
+    matches!(c.raw(c.start), "2" | "02") && !day_after && indefinite_before(c)
+}
+
+/// Whether an indefinite article stands before the match in its own
+/// paragraph: directly (`a second`), glued to it by a dash (`a-second`),
+/// or across one adjective that sizes a length (`a full second`).
+fn indefinite_before(c: &Ctx<'_>) -> bool {
+    let glued = |i: usize| c.lexeme(i).end == c.lexeme(i + 1).start;
+    let article = |i: usize| matches!(c.word(i), "a" | "an");
     let Some(p) = c.before().filter(|_| c.joins_previous(c.start)) else { return false };
-    c.word(p) == "a"
+    article(p)
         || (c.is_punct(p, '-') && glued(p) && p.checked_sub(1).is_some_and(|a| c.word(a) == "a" && glued(a)))
+        || (crate::lang::sizes_a_second(c.word(p))
+            && p.checked_sub(1).is_some_and(|a| article(a) && c.joins_previous(p)))
 }
 
 /// `2th`, `21th`: digits and any ordinal ending.
