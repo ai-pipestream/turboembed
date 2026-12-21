@@ -13,7 +13,9 @@ mod entre;
 mod less_head;
 mod tail;
 
-use crate::lang_model::{is_despues, is_es_business_day_qualifier, is_es_number_word, with_lowercase};
+use crate::lang_model::{
+    compose_es_accents, is_despues, is_es_business_day_qualifier, is_es_number_word, with_lowercase,
+};
 use anchor::{is_es_day_picker, is_es_holiday, iso_date_at, la_opens_holiday, picker_opens_holiday};
 pub(crate) use day_range::{extend_day_range_head, token_is_spelled_hour};
 pub(crate) use decade::{bare_decade, bare_decade_end, extend_decade_tail};
@@ -225,13 +227,11 @@ pub(crate) fn include_iso_year(text: &str, start: usize) -> usize {
 /// hoy`); the range bound refuses a clock move.
 fn is_es_duration_unit(lower: &str) -> bool {
     matches!(
-        lower,
+        compose_es_accents(lower).as_ref(),
         "dia"
             | "día"
-            | "di\u{0301}a"
             | "dias"
             | "días"
-            | "di\u{0301}as"
             | "semana"
             | "semanas"
             | "quincena"
@@ -250,7 +250,7 @@ fn is_es_duration_unit(lower: &str) -> bool {
 /// A weekday a moved day anchors to: `a partir del lunes`.
 fn is_es_weekday(lower: &str) -> bool {
     matches!(
-        lower,
+        compose_es_accents(lower).as_ref(),
         "domingo" | "jueves" | "lunes" | "martes" | "miércoles" | "miercoles" | "sábado" | "sabado" | "viernes"
     )
 }
@@ -378,10 +378,10 @@ pub(crate) fn split_before_cues(
         };
         o < hi
             && (with_lowercase(token(o), |w| {
-                matches!(w, "ahora" | "anteayer" | "ayer" | "hoy" | "mañana")
+                matches!(compose_es_accents(w).as_ref(), "ahora" | "anteayer" | "ayer" | "hoy" | "mañana")
                     || is_es_weekday(w)
                     || crate::lang_model::is_es_day_number(w)
-                    || w == "pasado" && o + 1 < hi && is(o + 1, &["mañana"])
+                    || w == "pasado" && o + 1 < hi && with_lowercase(token(o + 1), |w| compose_es_accents(w) == "mañana")
                     // A holiday anchors the move like a day (`después de
                     // navidad`), the words the grammar holds as holidays.
                     || is_es_holiday(w)

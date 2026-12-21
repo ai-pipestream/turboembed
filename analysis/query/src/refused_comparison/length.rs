@@ -158,7 +158,7 @@ pub(super) fn is_unit(lower: &str) -> bool {
 #[rustfmt::skip]
 pub(crate) fn is_length_word(lower: &str) -> bool {
     !lower.chars().any(char::is_alphabetic)
-        || is_unit(lower)
+        || is_unit(&crate::lang_model::compose_es_accents(lower))
         || is_es_number_word(lower)
         || matches!(
             lower,
@@ -327,7 +327,7 @@ pub(super) fn is_refused_length(text: &str) -> bool {
     if !has_fraction(text) {
         return false;
     }
-    let atoms = tokenize_length(text);
+    let atoms = tokenize_length(&crate::lang_model::compose_es_accents(text));
     let mut cur_amount: Option<Rat> = None;
     let mut business_qual = false;
     let mut after_conj = false;
