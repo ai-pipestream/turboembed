@@ -345,7 +345,11 @@ impl QueryTimeAnnotator {
             // A window stopped by its reach still takes the tail of a
             // clock inside it (`en punto`, a meridiem past the reach).
             if hi == i + 5 {
-                hi = extend_clock_tail(text, starts, ends, lo, hi, self.is_spanish);
+                if self.is_spanish && crate::clock_window::splits_iso_list(text, starts, ends, hi) {
+                    hi -= 1;
+                } else {
+                    hi = extend_clock_tail(text, starts, ends, lo, hi, self.is_spanish);
+                }
             }
             if self.is_spanish {
                 hi = crate::clock_window::extend_decade_tail(text, starts, ends, i, hi);
