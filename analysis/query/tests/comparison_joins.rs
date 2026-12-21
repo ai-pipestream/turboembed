@@ -98,6 +98,7 @@ fn a_comma_does_not_join_prose_or_a_list_to_a_duration() {
         "at least; 3 days",
         "at least\n, 3 days",
         "at least,\n3 days",
+        "at least, 3\ndays",
         "at least once, 3 days",
         "the show is over, 3 days",
         "3 min, 3 days",
@@ -117,16 +118,24 @@ fn a_comma_does_not_join_prose_or_a_list_to_a_duration() {
 #[test]
 fn niet_does_not_cross_a_line_or_a_loose_hyphen() {
     let a = analyzer("nl");
+    let profile =
+        QueryAnalysisProfile::builder().with_default_language("nl").with_reference_date(reference()).build().unwrap();
     for head in ["minder", "meer"] {
         for query in [
             format!("niet\n{head} dan 3 uur na vandaag"),
             format!("niet {head}\ndan 3 uur na vandaag"),
             format!("niet {head} dan\n3 uur na vandaag"),
+            format!("niet-{head}-dan 3\nuur na vandaag"),
+            format!("niet-{head}-dan 3 uur\nna vandaag"),
+            format!("niet-{head}-dan 3 uur na\nvandaag"),
+            format!("niet {head} dan 3 uur\u{2028}na vandaag"),
             format!("niet -{head} dan 3 uur na vandaag"),
             format!("niet- {head} dan 3 uur na vandaag"),
             format!("niet {head}- dan 3 uur na vandaag"),
         ] {
             let plan = a.analyze(&query).unwrap();
+            let result = profile.analyze(&query).unwrap();
+            assert!(result.temporal_filters().all(|(f, _)| !f.surface.starts_with("niet")), "{query:?}");
             assert!(plan.filters.iter().all(|f| !f.surface.starts_with("niet")), "{query:?}: {:?}", plan.filters);
         }
     }

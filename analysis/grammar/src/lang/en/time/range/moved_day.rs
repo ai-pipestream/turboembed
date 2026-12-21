@@ -281,12 +281,12 @@ fn point_move(c: &Ctx<'_>, v: &[Value], after: bool) -> Option<(Point, Duration,
     Some((point, d, moved))
 }
 
-/// A Dutch negated head stays on one line through `dan` and the start
-/// of the duration. A hyphen in either gap must touch both words.
+/// A Dutch negated move stays on one line. A hyphen in either gap
+/// of the head must touch both words.
 fn negated_head(c: &Ctx<'_>) -> Option<usize> {
     let head = past_cue_hyphen(c, c.start)?;
-    let link = past_cue_hyphen(c, head)?;
-    let end = if c.word(c.start) == "niet" { link + 2 } else { head + 1 };
+    past_cue_hyphen(c, head)?;
+    let end = if c.word(c.start) == "niet" { c.end } else { head + 1 };
     crate::time::comparison::horizontal_gaps(&Ctx { end, ..*c }, c.start).then_some(head)
 }
 
@@ -294,7 +294,6 @@ fn negated_head(c: &Ctx<'_>) -> Option<usize> {
 /// ago and earlier times. `niet meer dan` includes it and later times.
 pub(in crate::lang) fn b_niet_ago(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let head = negated_head(c)?;
-    crate::time::comparison::horizontal_gaps(c, c.start).then_some(())?;
     let point = crate::lang::en::time::compose::moved_from_now(duration_of(c, &v[0])?, true);
     let relation = if c.word(head) == "meer" { Relation::Since } else { Relation::Until };
     emit(c, TimeValue::Point { point, modifier: Modifier::relation(relation), clip: false })

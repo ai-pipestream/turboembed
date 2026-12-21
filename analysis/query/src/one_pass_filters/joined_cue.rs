@@ -170,6 +170,9 @@ pub(crate) fn joined_negated_head(token: &str, after: Option<&str>) -> bool {
 /// `min` in `3 min, 3 days` do not start this reading.
 pub(crate) fn comma_duration_cue(src: &str, toks: &[Span], value: Span) -> Option<(Span, QueryComparisonOp)> {
     let before = src[..value.start as usize].trim_end_matches(super::same_line_gap_char).strip_suffix(',')?;
+    if src[value.range()].chars().any(|c| turbo_unicode::whitespace::is_line_break(c as u32)) {
+        return None;
+    }
     let (last, prev, first) = super::prev_tokens(src, toks, before.len() as u32);
     let words: Vec<_> = [first, prev, last].into_iter().flatten().map(|(sp, w)| (sp, w.to_lowercase())).collect();
     let lower: Vec<_> = words.iter().map(|(_, w)| w.as_str()).collect();
