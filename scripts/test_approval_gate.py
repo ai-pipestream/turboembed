@@ -1077,6 +1077,24 @@ class WiringTests(unittest.TestCase):
         self.assertIn("github.event.workflow_run.head_repository.id, github.event.workflow_run.head_sha", group)
         self.assertNotIn("workflow_run.id", group)
 
+    def test_only_same_repository_approval_events_use_the_short_job_pool(self):
+        workflows = self.ROOT / ".github/workflows"
+        head = "github.event.pull_request.head.repo.full_name == github.repository"
+        source = "github.event.workflow_run.head_repository.full_name == github.repository"
+        pool = "vars.TURBO_CI_PR_GATE && fromJSON(vars.TURBO_CI_PR_GATE) || 'ubuntu-24.04'"
+        conditions = {
+            "approval-pr.yml": head,
+            "approval-gate.yml": (
+                f"((github.event_name == 'pull_request_review' && {head}) || "
+                f"(github.event_name == 'workflow_run' && {source}))"
+            ),
+        }
+        for name, condition in conditions.items():
+            with self.subTest(workflow=name):
+                workflow = (workflows / name).read_text()
+                runners = [line.strip() for line in workflow.splitlines() if line.strip().startswith("runs-on:")]
+                self.assertEqual(runners, ["runs-on: ${{ " + condition + " && " + pool + " }}"])
+
     def test_pr_signal_has_no_access_or_checkout(self):
         text = (self.ROOT / ".github/workflows/approval-pr.yml").read_text()
         self.assertIn("name: Approval PR update", text)
