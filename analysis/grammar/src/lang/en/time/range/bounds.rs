@@ -129,8 +129,9 @@ pub(in crate::lang) fn open_day(d: DateSpec) -> bool {
 /// it takes. A day moved by whole days, weeks, months or years is a bound
 /// too (`9 days from today`); a clock move is not, nor a move by a
 /// fraction (`1.5 days after today` names 12:00 tomorrow, not a day).
-/// There the range declines and each phrase reads on its own, as with
-/// `36 hours after today`: `between Monday and 1.5 days after today`.
+/// A whole-hour fraction bounds the range at its instant instead
+/// ([`fractional_between`]), while `36 hours after today` still
+/// declines and each phrase reads on its own.
 pub(in crate::lang) fn date_bound(c: &Ctx<'_>, v: &Value) -> Option<(Point, Edge)> {
     let TimeValue::Point { point, modifier, clip: false } = tval(c, v)? else { return None };
     if open_day(point.date) {
@@ -312,14 +313,13 @@ fn fractional_bound(c: &Ctx<'_>, v: &Value) -> Option<Point> {
 
 /// A range between a plain day and a bound moved by a fraction of a
 /// day: `between Monday and 1.5 days after today`. The plain bound
-/// must name its day on its own, as the resolver of such a range
-/// requires, so a range this builds always resolves.
+/// must name its day on its own, as the resolver requires; `now`
+/// names no day, so it never bounds one. Order needs a reference, so
+/// an inverted candidate resolves to nothing, its bounds on their own.
 fn fractional_between(c: &Ctx<'_>, a: &Value, b: &Value) -> Option<Value> {
     let plain_day = |v: &Value| {
         let (point, edge) = date_bound(c, v)?;
-        (matches!(edge, Edge::Start | Edge::ExplicitStart)
-            && point.shift.is_zero()
-            && (point.date.is_day() || point.time == TimeOfDay::Now))
+        (matches!(edge, Edge::Start | Edge::ExplicitStart) && point.shift.is_zero() && point.date.is_day())
             .then_some((point, edge))
     };
     let (mut sp, se, mut ep, ee) = match (fractional_bound(c, a), fractional_bound(c, b)) {

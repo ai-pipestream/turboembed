@@ -52,20 +52,19 @@ pub(super) fn day_instant_range(
     ee: Edge,
     now: DateTime,
 ) -> Option<(TimeKind, TimeGrain, Vec<Moment>)> {
-    let (frac, day, frac_is_start) = if fractional_landing(start, now).is_some() {
-        (start, end, true)
-    } else if fractional_landing(end, now).is_some() {
-        (end, start, false)
+    let (frac, day, frac_is_start, landed) = if let Some(landed) = fractional_landing(start, now) {
+        (start, end, true, landed)
     } else {
-        return None;
+        (end, start, false, fractional_landing(end, now)?)
     };
     if !matches!(if frac_is_start { se } else { ee }, Edge::Start | Edge::ExplicitStart)
         || !matches!(if frac_is_start { ee } else { se }, Edge::Start | Edge::ExplicitStart)
     {
         return None;
     }
-    let landed = fractional_landing(frac, now)?;
-    if !day.shift.is_zero() || !(day.date.is_day() || day.time == TimeOfDay::Now) {
+    // `now` names no day: flooring it to midnight would move the
+    // range before the reference instant, so it bounds no such range.
+    if !day.shift.is_zero() || !day.date.is_day() {
         return None;
     }
     let choice = date_choice(day, now)?;

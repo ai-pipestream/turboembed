@@ -1,6 +1,62 @@
 use super::*;
 use crate::engine::Mention;
 use crate::time::day_pair::{BackwardsDays, backwards_days};
+use crate::time::duration::MILLI;
+use crate::time::spec::Point;
+
+/// Whether `point` moves by a fraction of a calendar unit, the moved
+/// bound of a day-instant range (`1.5 days after today`).
+fn moves_by_fraction(point: &Point) -> bool {
+    !point.shift.is_zero()
+        && point.shift.parts().iter().all(|(unit, _)| !unit.is_clock())
+        && point.shift.parts().iter().any(|(_, n)| n % MILLI != 0)
+}
+
+/// Whether `value` is a range between a plain day and a bound moved by
+/// such a fraction. Only the reference can say whether it runs
+/// forward, so an inverted one resolves to nothing; its bounds then
+/// read on their own, as they did before such ranges formed (#4007).
+fn is_fractional_between(value: &TimeValue) -> bool {
+    let TimeValue::Range { range: Range::Between { start, end, .. }, modifier } = value else { return false };
+    modifier.is_none() && moves_by_fraction(start) != moves_by_fraction(end)
+}
+
+/// Writes the two bound mentions of a fractional range that did not
+/// resolve, each with its own reading over its own words.
+#[allow(clippy::too_many_arguments)]
+fn push_declined_bounds(
+    parser: &Parser,
+    text: &str,
+    mention: &Mention,
+    reference: Option<DateTime>,
+    now: DateTime,
+    times: &mut Times,
+    timex: &mut String,
+) {
+    let chart = parser.chart();
+    let kids = chart.children(mention.node);
+    let (Some(&first), Some(&last)) = (kids.first(), kids.last()) else { return };
+    if first == last {
+        return;
+    }
+    let lex = &parser.lexed().lexemes;
+    for kid in [first, last] {
+        let node = &chart.nodes[kid as usize];
+        let Some(value) = parser.times().get(&node.value) else { continue };
+        if !matches!(value, TimeValue::Point { .. }) {
+            continue;
+        }
+        if crate::time::partial::reads_part(parser, text, kid, &value) {
+            continue;
+        }
+        let Some(r) = resolve(&value, now) else { continue };
+        let (s, e) = (node.start as usize, node.end as usize);
+        let (Some(head), Some(tail)) = (lex.get(s), e.checked_sub(1).and_then(|i| lex.get(i))) else { continue };
+        let reading = Reading { relative: depends_on_reference(&value), unresolved: false };
+        let reading = Reading { unresolved: reading.relative && reference.is_none(), ..reading };
+        push(times, Span::new(head.start, tail.end), &r, reading, None, None, timex);
+    }
+}
 
 fn selected_pair(parser: &Parser, mention: &Mention, value: TimeValue) -> Option<InvertedDayPair> {
     let BackwardsDays::Inverted(month) = backwards_days(value)? else { return None };
@@ -111,6 +167,9 @@ impl TimeAnnotator {
                 // An empty strict window owns the whole query phrase. Otherwise
                 // a numeric layer could turn "less than 1 day from today" into
                 // the open-ended bound "from today".
+                if is_fractional_between(&value) {
+                    push_declined_bounds(&parser, text, m, reference, now, &mut times, &mut timex);
+                }
                 if self.keep_empty_windows && matches!(value, TimeValue::Range { range: Range::Toward { .. }, .. }) {
                     times.push(TimeMention {
                         span: Span::new(m.start, m.end),

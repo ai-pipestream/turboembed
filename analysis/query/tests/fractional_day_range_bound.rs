@@ -117,3 +117,78 @@ fn a_bound_the_range_cannot_take_leaves_both_mentions() {
         assert!(got.iter().any(|(surface, ..)| surface == "Monday"), "{query}: Monday lost in {got:?}");
     }
 }
+
+/// An inverted fractional range candidate declines to its two
+/// standalone filters, as on main under #4007, instead of the built
+/// span shadowing both when the resolver rejects it.
+#[test]
+fn an_inverted_fractional_bound_keeps_both_filters() {
+    let cases: &[(&str, &str, &str, &str)] = &[
+        ("en", "between tomorrow and 0.5 days after today", "tomorrow", "0.5 days after today"),
+        ("en", "between Monday and 1.5 days ago", "Monday", "1.5 days ago"),
+        ("en", "between Monday and 1.5 days before today", "Monday", "1.5 days before today"),
+        ("en", "between 1.5 days after today and last Monday", "1.5 days after today", "last Monday"),
+        ("en", "between next Monday and 1.5 days after today", "next Monday", "1.5 days after today"),
+        ("en", "between 1.5 days after today and today", "1.5 days after today", "today"),
+        ("en", "between 1.5 days after today and yesterday", "1.5 days after today", "yesterday"),
+        ("en", "between 1.5 days after today and 2026-07-10", "1.5 days after today", "2026-07-10"),
+        ("es", "entre mañana y 0,5 días después de hoy", "mañana", "0,5 días después de hoy"),
+        ("nl", "tussen morgen en 0,5 dagen na vandaag", "morgen", "0,5 dagen na vandaag"),
+        ("es", "entre el próximo lunes y 1,5 días después de hoy", "próximo lunes", "1,5 días después de hoy"),
+        ("nl", "tussen volgende maandag en 1,5 dagen na vandaag", "volgende maandag", "1,5 dagen na vandaag"),
+    ];
+    let mut failures = Vec::new();
+    for &(language, query, plain, moved) in cases {
+        let (got, _) = rows(&analyzer(language), query);
+        let temporal: Vec<_> = got.iter().filter(|(surface, ..)| !surface.ends_with("(not temporal)")).collect();
+        if temporal.len() != 2
+            || got.iter().any(|(surface, ..)| surface == query)
+            || !got.iter().any(|(surface, ..)| surface.contains(plain))
+            || !got.iter().any(|(surface, ..)| surface.contains(moved))
+        {
+            failures.push(format!("{language} {query:?}: got {got:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    // The tomorrow row keeps the July 14 12:00-13:00 filter main preserves.
+    use QueryComparisonOp::Range as R;
+    let (got, _) = rows(&analyzer("en"), "between tomorrow and 0.5 days after today");
+    assert!(
+        got.contains(&(
+            "0.5 days after today".to_owned(),
+            R,
+            Some(at("2026-07-14T12:00:00")),
+            Some(at("2026-07-14T13:00:00"))
+        )),
+        "{got:?}"
+    );
+    assert!(
+        got.contains(&("tomorrow".to_owned(), R, Some(at("2026-07-15T00:00:00")), Some(at("2026-07-16T00:00:00")))),
+        "{got:?}"
+    );
+}
+
+/// `now` at a non-midnight reference is no plain day bound, and an
+/// unrelated filter beside a declined range still survives.
+#[test]
+fn a_now_bound_and_a_price_control_survive() {
+    let dated = OnePassQueryAnalyzer::builder()
+        .with_default_language("en")
+        .with_reference_datetime(DateTime::parse("2026-07-14T17:51:43").unwrap())
+        .build()
+        .unwrap();
+    for query in [
+        "between now and 0.5 days after today",
+        "between 0.5 days after today and now",
+        "between 1.5 days after today and now",
+    ] {
+        let (got, _) = rows(&dated, query);
+        assert_eq!(got.len(), 2, "{query}: {got:?}");
+        assert!(got.iter().all(|(surface, ..)| surface != query), "{query}: read as one range {got:?}");
+        assert!(got.iter().any(|(surface, ..)| surface == "now"), "{query}: now lost in {got:?}");
+    }
+    let (got, _) = rows(&analyzer("en"), "from tomorrow to 0.5 days after today price above $100");
+    assert!(got.iter().any(|(surface, ..)| surface.contains("$100") || surface.contains("100")), "price lost: {got:?}");
+    assert!(got.iter().any(|(surface, ..)| surface.contains("0.5 days after today")), "moved bound lost: {got:?}");
+    assert!(got.iter().any(|(surface, ..)| surface.contains("tomorrow")), "plain bound lost: {got:?}");
+}

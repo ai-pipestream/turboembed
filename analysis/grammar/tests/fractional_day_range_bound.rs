@@ -76,3 +76,90 @@ fn an_unresolvable_bound_keeps_both_mentions() {
         )]
     );
 }
+
+fn mentions_at(annotator: &TimeAnnotator, text: &str, reference: &str) -> Vec<(String, Option<i64>, Option<i64>)> {
+    let rows = annotator.find(text, ViewId::SOURCE, Some(DateTime::parse(reference).unwrap()));
+    assert_eq!(rows.check(), Ok(()), "{text}");
+    rows.spans
+        .iter()
+        .map(|(ix, span)| {
+            let m = rows.get(ix);
+            (text[span.range()].to_string(), m.start, m.end)
+        })
+        .collect()
+}
+
+/// An inverted fractional range candidate must decline so both
+/// standalone mentions survive, as on main under #4007. Building the
+/// Between span first shadows both mentions when the resolver then
+/// rejects the backward range.
+#[test]
+fn an_inverted_fractional_bound_keeps_both_mentions() {
+    let cases: &[(&TimeAnnotator, &str, &str, &str)] = &[
+        (&TimeAnnotator::english(), "between tomorrow and 0.5 days after today", "tomorrow", "0.5 days after today"),
+        (&TimeAnnotator::english(), "between Monday and 1.5 days ago", "Monday", "1.5 days ago"),
+        (&TimeAnnotator::english(), "between Monday and 1.5 days before today", "Monday", "1.5 days before today"),
+        (
+            &TimeAnnotator::english(),
+            "between 1.5 days after today and last Monday",
+            "1.5 days after today",
+            "last Monday",
+        ),
+        (
+            &TimeAnnotator::english(),
+            "between next Monday and 1.5 days after today",
+            "next Monday",
+            "1.5 days after today",
+        ),
+        (&TimeAnnotator::english(), "between 1.5 days after today and today", "1.5 days after today", "today"),
+        (&TimeAnnotator::english(), "between 1.5 days after today and yesterday", "1.5 days after today", "yesterday"),
+        (
+            &TimeAnnotator::english(),
+            "between 1.5 days after today and 2026-07-10",
+            "1.5 days after today",
+            "2026-07-10",
+        ),
+        (&TimeAnnotator::spanish(), "entre mañana y 0,5 días después de hoy", "mañana", "0,5 días después de hoy"),
+        (&TimeAnnotator::dutch(), "tussen morgen en 0,5 dagen na vandaag", "morgen", "0,5 dagen na vandaag"),
+        (
+            &TimeAnnotator::spanish(),
+            "entre el próximo lunes y 1,5 días después de hoy",
+            "próximo lunes",
+            "1,5 días después de hoy",
+        ),
+        (
+            &TimeAnnotator::dutch(),
+            "tussen volgende maandag en 1,5 dagen na vandaag",
+            "volgende maandag",
+            "1,5 dagen na vandaag",
+        ),
+    ];
+    for (annotator, text, plain, moved) in cases {
+        let got = mentions(annotator, text);
+        assert_eq!(got.len(), 2, "{text}: {got:?}");
+        assert!(got.iter().all(|(surface, ..)| surface != text), "{text}: read as one range {got:?}");
+        assert!(got.iter().any(|(surface, ..)| surface.contains(plain)), "{text}: plain bound lost in {got:?}");
+        assert!(got.iter().any(|(surface, ..)| surface.contains(moved)), "{text}: moved bound lost in {got:?}");
+    }
+    // The tomorrow row keeps the July 14 midday point main preserves.
+    let got = mentions(&TimeAnnotator::english(), "between tomorrow and 0.5 days after today");
+    assert!(got.contains(&("0.5 days after today".to_string(), Some(at("2026-07-14T12:00:00")), None)), "{got:?}");
+}
+
+/// `now` is no plain day bound of the fractional path: flooring it
+/// to midnight would read a range wholly before a non-midnight
+/// reference. Both orders keep their standalone mentions.
+#[test]
+fn a_now_bound_keeps_both_mentions_at_a_non_midnight_reference() {
+    let english = TimeAnnotator::english();
+    for text in [
+        "between now and 0.5 days after today",
+        "between 0.5 days after today and now",
+        "between 1.5 days after today and now",
+    ] {
+        let got = mentions_at(&english, text, "2026-07-14T17:51:43");
+        assert_eq!(got.len(), 2, "{text}: {got:?}");
+        assert!(got.iter().all(|(surface, ..)| surface != text), "{text}: read as one range {got:?}");
+        assert!(got.iter().any(|(surface, ..)| surface == "now"), "{text}: now lost in {got:?}");
+    }
+}

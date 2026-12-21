@@ -722,11 +722,14 @@ where they choose a reading:
   moves no day (`36 hours after today` reads one filter over the whole
   phrase). A weekday next to a fraction stays its own mention
   (`Sunday 1.5 days after today` is Sunday and 12:00 on 2026-07-15), as
-  it does next to `36 hours`. Such a fraction bounds no range of days
-  either: `between Monday and 1.5 days after today` and `entre el lunes
-  y 1,5 días después de hoy` read Monday and 12:00 on 2026-07-15 on
-  their own, where `between Monday and 2 days after today` is the days
-  from 2026-07-13 to 2026-07-16. A strict upper head (`under`, `below`,
+  it does next to `36 hours`. Such a fraction bounds a range of days
+  at the instant it lands on: `between Monday and 1.5 days after today`
+  and `entre el lunes y 1,5 días después de hoy` run from 2026-07-13
+  to the end of that hour, 2026-07-15 13:00, where `between Monday and
+  2 days after today` is the days from 2026-07-13 to 2026-07-16. An
+  inverted candidate (`between tomorrow and 0.5 days after today`)
+  reads as its two mentions on their own instead, and `now` never
+  bounds such a range. A strict upper head (`under`, `below`,
   `fewer than`) on such a fraction reads the window `less than` reads
   from now: `in under 1.5 days` and `under 1.5 days from now` run from
   now to 12:00 on 2026-07-15, and `under 1.5 days ago` from 12:00 on
