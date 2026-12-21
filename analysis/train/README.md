@@ -77,7 +77,13 @@ The trainer keeps Java's arithmetic: `float` counts and correction
 constant, `f64::ln` and `f64::exp`, the uniform prior, one event at a
 time in the JVM's order. `Threads` above one computes each iteration's
 expectations on that many threads with every sum in the single-threaded
-order, so every thread count trains the same model. `writer::write_gis`
+order, so every thread count trains the same model: the events'
+probabilities are computed over ranges of events, then each thread adds
+them into its own predicates' expectations from a list of the events each
+predicate occurs in, and the parameter update runs on the threads too.
+`tests/gis_plain.rs` holds every parameter after every iteration to loops
+that take one event, one predicate and one outcome at a time, bit for
+bit, for one to four threads and each smoothing. `writer::write_gis`
 produces the `.model` bytes, `package::ModelPackage` the `.bin` around
 them, and `package::sentence_model_package` the sentence detector's
 manifest entries.
@@ -125,7 +131,15 @@ stop tests (`QnStop`), the rescaling by `sqrt(1 + L2Cost)` when both costs
 are on, and `f64::exp` and `f64::ln` in the log sum of exponentials.
 `Threads` above one computes the objective and its gradient on that many
 threads without changing the order of any sum, so the trained model is the
-same, bit for bit, for every thread count.
+same, bit for bit, for every thread count. The objective reads a copy of
+the point laid out feature by feature, where the parameters an event's
+feature needs for every outcome are neighbours, and collects the gradient
+in that layout; the minimizer makes each update of the L-BFGS direction in
+the pass of the inner product that follows it, and a trial point of the
+constrained line search in the pass of its two sums. No sum changes its
+order by any of this: `src/qn/order_tests.rs` holds the value, the
+gradient, the direction and the trial point to the plain loops, bit for
+bit.
 `writer::write_qn` produces the `.model` bytes (`QNModelWriter.persist`:
 the type `QN`, then what a GIS model has without its correction fields).
 

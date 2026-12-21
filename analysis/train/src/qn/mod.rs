@@ -52,6 +52,8 @@ pub use generic::minimize_objective;
 mod minimizer;
 mod objective;
 #[cfg(test)]
+mod order_tests;
+#[cfg(test)]
 mod tests;
 
 use minimizer::Minimizer;

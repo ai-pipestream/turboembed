@@ -250,11 +250,16 @@ struct Trainer<'i> {
     pattern_starts: Vec<u32>,
     outcomes: Vec<u32>,
     params: Vec<f64>,
+    /// The observed expectations: with the Gaussian prior the counts, and
+    /// otherwise their logarithms, which is all the update reads of them.
     observed: Vec<f64>,
     /// The model expectations, as long as `params`.
     expects: Vec<f64>,
     /// `UniformPrior`'s log prior: `StrictMath.log(1.0 / numOutcomes)`.
     log_prior: f64,
+    /// Where each predicate occurs, made by the first pass on several
+    /// threads.
+    occurrences: std::sync::OnceLock<threads::Occurrences>,
 }
 
 /// An iteration's pass over the events: the log likelihood, the events
@@ -264,6 +269,26 @@ struct Chunk {
     log_likelihood: f64,
     events: i32,
     correct: i32,
+}
+
+/// An event's terms added to one predicate's expectations: the
+/// probability of each of the predicate's `outcomes`, times the
+/// predicate's value in the event when it has one, times the event's
+/// count. A predicate with every outcome has them in order, so its
+/// expectations line up with `dist`.
+#[inline(always)]
+fn add_expectations(expects: &mut [f64], outcomes: &[u32], dist: &[f64], value: Option<f64>, seen: f64) {
+    if expects.len() == dist.len() {
+        match value {
+            Some(v) => expects.iter_mut().zip(dist).for_each(|(e, &d)| *e += d * v * seen),
+            None => expects.iter_mut().zip(dist).for_each(|(e, &d)| *e += d * seen),
+        }
+    } else {
+        match value {
+            Some(v) => expects.iter_mut().zip(outcomes).for_each(|(e, &oi)| *e += dist[oi as usize] * v * seen),
+            None => expects.iter_mut().zip(outcomes).for_each(|(e, &oi)| *e += dist[oi as usize] * seen),
+        }
+    }
 }
 
 impl<'i> Trainer<'i> {
@@ -314,6 +339,11 @@ impl<'i> Trainer<'i> {
             }
         }
         pattern_starts.push(outcomes.len() as u32);
+        if !matches!(params.smoothing, Smoothing::Gaussian { .. }) {
+            for o in observed.iter_mut() {
+                *o = o.ln();
+            }
+        }
         // Checked by train_model, as trainModel checks it. The model does
         // not depend on the count, so it is bounded by the processors and
         // the events.
@@ -330,12 +360,30 @@ impl<'i> Trainer<'i> {
             outcomes,
             observed,
             log_prior: (1.0 / num_outcomes as f64).ln(),
+            occurrences: std::sync::OnceLock::new(),
         }
     }
 
     #[inline]
     fn pattern_range(&self, p: u32) -> std::ops::Range<usize> {
         self.pattern_starts[p as usize] as usize..self.pattern_starts[p as usize + 1] as usize
+    }
+
+    /// Predicate `p`'s parameters times `value` added to its outcomes'
+    /// entries of `sums`. A predicate with every outcome has them in
+    /// order, so its parameters line up with `sums`.
+    #[inline(always)]
+    fn add_parameters(&self, p: u32, value: f64, sums: &mut [f64]) {
+        let range = self.pattern_range(p);
+        if range.len() == sums.len() {
+            for (sum, param) in sums.iter_mut().zip(&self.params[range]) {
+                *sum += param * value;
+            }
+        } else {
+            for (oid, param) in self.outcomes[range.clone()].iter().zip(&self.params[range]) {
+                sums[*oid as usize] += param * value;
+            }
+        }
     }
 
     /// `findParameters`.
@@ -384,10 +432,7 @@ impl<'i> Trainer<'i> {
             dist.fill(self.log_prior);
             for (ci, &p) in context.iter().enumerate() {
                 let value = values.map_or(1.0, |v| f64::from(v[ci]));
-                let range = self.pattern_range(p);
-                for (oid, param) in self.outcomes[range.clone()].iter().zip(&self.params[range]) {
-                    dist[*oid as usize] += param * value;
-                }
+                self.add_parameters(p, value, dist);
             }
             let mut normal = 0.0;
             for d in dist.iter_mut() {
@@ -402,12 +447,7 @@ impl<'i> Trainer<'i> {
             for (j, &p) in context.iter().enumerate() {
                 let range = self.pattern_range(p);
                 let expects = &mut self.expects[range.clone()];
-                for (e, &oi) in expects.iter_mut().zip(&self.outcomes[range]) {
-                    *e += match values {
-                        Some(v) => dist[oi as usize] * f64::from(v[j]) * seen_f,
-                        None => dist[oi as usize] * seen_f,
-                    };
-                }
+                add_expectations(expects, &self.outcomes[range], dist, values.map(|v| f64::from(v[j])), seen_f);
             }
             let outcome = index.outcome(ei) as usize;
             out.log_likelihood += dist[outcome].ln() * seen_f;
@@ -439,10 +479,7 @@ impl<'i> Trainer<'i> {
         dist.fill(self.log_prior);
         for (ci, &p) in context.iter().enumerate() {
             let value = values.map_or(1.0, |v| f64::from(v[ci]));
-            let range = self.pattern_range(p);
-            for (oid, param) in self.outcomes[range.clone()].iter().zip(&self.params[range]) {
-                dist[*oid as usize] += param * value;
-            }
+            self.add_parameters(p, value, dist);
         }
         let mut normal = 0.0;
         for d in dist.iter_mut() {
@@ -464,30 +501,6 @@ impl<'i> Trainer<'i> {
         (dist[outcome].ln() * f64::from(seen), seen as i32, max == outcome)
     }
 
-    /// Event `ei`'s expectations under `dist` added into `expects`, which
-    /// holds the parameters from `offset` on; contexts outside it are
-    /// skipped.
-    #[inline(always)]
-    fn scatter(&self, ei: usize, dist: &[f64], expects: &mut [f64], offset: usize) {
-        let index = self.index;
-        let values = index.values(ei);
-        let seen_f = f64::from(index.seen(ei));
-        let end = offset + expects.len();
-        for (j, &p) in index.context(ei).iter().enumerate() {
-            let range = self.pattern_range(p);
-            if range.start < offset || range.end > end {
-                continue;
-            }
-            let outcomes = &self.outcomes[range.clone()];
-            for (e, &oi) in expects[range.start - offset..range.end - offset].iter_mut().zip(outcomes) {
-                *e += match values {
-                    Some(v) => dist[oi as usize] * f64::from(v[j]) * seen_f,
-                    None => dist[oi as usize] * seen_f,
-                };
-            }
-        }
-    }
-
     /// `nextIteration`: the expectations under the current parameters,
     /// then the parameter update; returns the log likelihood, or the error
     /// of a worker thread the OS could not start.
@@ -500,41 +513,55 @@ impl<'i> Trainer<'i> {
             self.expects = expects;
             out?
         };
-        for i in 0..self.params.len() {
-            let update = match self.smoothing {
-                Smoothing::Gaussian { sigma } => self.gaussian_update(i, sigma),
-                // OpenNLP logs "Model expects == 0" when the model expectation
-                // is zero and divides anyway.
-                _ => (self.observed[i].ln() - self.expects[i].ln()) / self.correction_constant,
-            };
-            self.params[i] += update;
-            self.expects[i] = 0.0;
+        if self.threads == 1 {
+            update(self.smoothing, self.correction_constant, &mut self.params, &mut self.expects, &self.observed);
+        } else {
+            self.update_on_threads()?;
         }
         monitor.finished_iteration(iteration, correct, events, TrainingMeasure::LogLikelihood, log_likelihood);
         Ok(log_likelihood)
     }
+}
 
-    /// `gaussianUpdate`: Newton's method on the penalized update, at most
-    /// fifty steps.
-    fn gaussian_update(&self, i: usize, sigma: f64) -> f64 {
-        let param = self.params[i];
-        let model_value = self.expects[i];
-        let observed_value = self.observed[i];
-        let mut x0 = 0.0;
-        for _ in 0..50 {
-            let tmp = model_value * (self.correction_constant * x0).exp();
-            let f = tmp + (param + x0) / sigma - observed_value;
-            let fp = tmp * self.correction_constant + 1.0 / sigma;
-            if fp == 0.0 {
-                break;
+/// The end of `nextIteration` for a run of parameters: each moves by its
+/// update and its expectation returns to zero. `observed` holds what
+/// the trainer's `observed` holds for them.
+fn update(smoothing: Smoothing, constant: f64, params: &mut [f64], expects: &mut [f64], observed: &[f64]) {
+    match smoothing {
+        Smoothing::Gaussian { sigma } => {
+            for ((param, expect), &observed) in params.iter_mut().zip(expects.iter_mut()).zip(observed) {
+                *param += gaussian_update(*param, *expect, observed, constant, sigma);
+                *expect = 0.0;
             }
-            let x = x0 - f / fp;
-            if (x - x0).abs() < 0.000001 {
-                x0 = x;
-                break;
-            }
-            x0 = x;
         }
-        x0
+        // OpenNLP logs "Model expects == 0" when the model expectation
+        // is zero and divides anyway.
+        _ => {
+            for ((param, expect), &log_observed) in params.iter_mut().zip(expects.iter_mut()).zip(observed) {
+                *param += (log_observed - expect.ln()) / constant;
+                *expect = 0.0;
+            }
+        }
     }
+}
+
+/// `gaussianUpdate`: Newton's method on the penalized update, at most
+/// fifty steps.
+fn gaussian_update(param: f64, model_value: f64, observed_value: f64, correction_constant: f64, sigma: f64) -> f64 {
+    let mut x0 = 0.0;
+    for _ in 0..50 {
+        let tmp = model_value * (correction_constant * x0).exp();
+        let f = tmp + (param + x0) / sigma - observed_value;
+        let fp = tmp * correction_constant + 1.0 / sigma;
+        if fp == 0.0 {
+            break;
+        }
+        let x = x0 - f / fp;
+        if (x - x0).abs() < 0.000001 {
+            x0 = x;
+            break;
+        }
+        x0 = x;
+    }
+    x0
 }
