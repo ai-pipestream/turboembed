@@ -1,6 +1,7 @@
 //! `opennlp.tools.ml.maxent.quasinewton`: the L-BFGS maxent trainer behind
-//! `Algorithm=MAXENT_QN`, computed as the JVM computes it so that every
-//! parameter agrees bit for bit after every iteration.
+//! `Algorithm=MAXENT_QN`, computed in the order the JVM computes it. The
+//! JVM's `StrictMath` is not reproduced: `exp` and `ln` are the
+//! platform's, so a parameter can differ from the JVM's in its last bits.
 //!
 //! `QNTrainer` hands the negative log likelihood of the indexed events
 //! (`NegLogLikelihood`, on `Threads` threads) to `QNMinimizer`, which wraps it in the L2 penalty, keeps the last

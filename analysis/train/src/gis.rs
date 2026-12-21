@@ -1,6 +1,8 @@
 //! `opennlp.tools.ml.maxent.GISTrainer`: generalized iterative scaling,
-//! the trainer behind `Algorithm=MAXENT`, computed as the JVM computes
-//! it so that every parameter agrees bit for bit after every iteration.
+//! the trainer behind `Algorithm=MAXENT`, computed in the order the JVM
+//! computes it. The JVM's `StrictMath` is not reproduced: `exp` and `ln`
+//! are the platform's, so a parameter can differ from the JVM's in its
+//! last bits.
 //!
 //! What the port keeps from the Java code, because the numbers depend on
 //! it:
