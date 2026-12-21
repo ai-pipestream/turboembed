@@ -114,14 +114,16 @@ pub(crate) fn rebuild_rules(
 /// A half can begin a separate count after a duration. In `un año y
 /// medio millón` the year and the half million are independent. Check
 /// the original text since a time window can end just before the scale.
+/// One line break after the half reads as a space, as it does inside a
+/// grammar mention; a paragraph break starts nothing.
 pub fn half_starts_count(word: &str, rest: &str) -> bool {
     use crate::engine::{Grammar, fold};
     let half = word.eq_ignore_ascii_case("half");
     if !half && !word.eq_ignore_ascii_case("medio") && !word.eq_ignore_ascii_case("media") {
         return false;
     }
-    let next =
-        rest.trim_start_matches(|c: char| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32));
+    let run = rest.len() - rest.trim_start().len();
+    let next = if crate::engine::paragraph_break_in(&rest[..run]) { "" } else { &rest[run..] };
     let next = next.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
     let next: String = next.chars().flat_map(char::to_lowercase).map(fold).collect();
     if half {
