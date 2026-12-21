@@ -130,7 +130,13 @@ pub(super) fn day_fits(month: i64, day: i64) -> bool {
 pub(in crate::lang::en::time) fn impossible_named_day(c: &Ctx<'_>, value: &Value) -> bool {
     let Some(DateSpec::Cal { year, month: 2, day: day @ 29..=30, .. }) = date_of(c, value) else { return false };
     let year = if let YearRef::Abs(y) = year { i32::from(y) } else { 2000 };
+    // Away from a range leave the usual competition with other dates
+    // and lengths alone (`May 30 Feb`, `Feb 30 days`).
+    let join = |i| c.word(i) == "and" || c.chart.starting_at(i).any(|(_, n)| n.dim == super::super::TO);
+    // A bare second day in `Feb 30 to 28` cannot stand on its own.
+    let other_date = |i| c.chart.starting_at(i).any(|(_, n)| matches!(n.dim, DATE | MONTHD));
     turbo_analysis_layers::Date::new(year, 2, day).is_none()
+        && (c.before().is_some_and(join) || c.after().is_some_and(|i| join(i) && other_date(i + 1)))
         && (c.start..c.end).any(|i| ENGLISH_TIMES.lexicon().lookup(c.word(i)).iter().any(|e| e.dim == MONTH))
 }
 

@@ -438,13 +438,16 @@ fn named_months_do_not_claim_numbers_already_used_elsewhere() {
     for (query, surfaces, free) in [
         ("April 31 kg", &["April", "31 kg"][..], ""),
         ("April 31 days", &["April", "31 days"], ""),
+        ("Feb 30 days", &["Feb", "30 days"], ""),
         ("between March and April 31 kg", &["between March and April", "31 kg"], ""),
+        ("between March and April 31%", &["between March and April", "31%"], ""),
         ("between March and April 31 May 2026", &["between March and April", "31 May 2026"], ""),
         ("April 31 USD", &["April", "31 USD"], ""),
         ("April 31.5", &["April"], "31.5"),
         ("10:31 April", &["10:31", "April"], ""),
         ("April 31 May 2026", &["April", "31 May 2026"], ""),
         ("May 31 April", &["May 31", "April"], ""),
+        ("May 30 Feb", &["May 30", "Feb"], ""),
         ("April 31 at 10:31", &["10:31"], "April 31"),
         ("April 31 and 3 kg", &["3 kg"], "April 31"),
     ] {

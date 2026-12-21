@@ -52,6 +52,9 @@ pub(super) fn drop_impossible_months(doc: &Document, filters: &mut Vec<QueryFilt
     use super::written_amounts::{is_space, is_whole, joins_words};
     use crate::lang_model::with_lowercase;
 
+    if filters.is_empty() {
+        return;
+    }
     let Some(tokens) = doc.get::<Tokens>() else { return };
     let view = tokens.spans.view();
     let text = doc.text(view);
@@ -71,7 +74,7 @@ pub(super) fn drop_impossible_months(doc: &Document, filters: &mut Vec<QueryFilt
         }
         let impossible = |month: usize, day: usize| {
             let day_word = word(day);
-            if !day_word.starts_with('3') || day_word.len() > 4 {
+            if day_word.len() > 4 || !day_word.as_bytes().first().is_some_and(u8::is_ascii_digit) {
                 return false;
             }
             let number = doc.to_source(view, Span::new(starts[day], ends[day]));
@@ -89,7 +92,7 @@ pub(super) fn drop_impossible_months(doc: &Document, filters: &mut Vec<QueryFilt
             && (is_space(gap(after)) || word(last).len() <= 4 && gap(after).strip_prefix('.').is_some_and(joins_words))
             && impossible(last, after)
         {
-            rejected.push(f.span);
+            rejected.push(i);
             // Only the adjacent bare year belongs to this date. A new
             // clause, a complete ISO date or another month stays intact.
             if let Some(year) = filters.get(i + 1)
@@ -99,7 +102,7 @@ pub(super) fn drop_impossible_months(doc: &Document, filters: &mut Vec<QueryFilt
                 && starts.get(after + 1) == Some(&doc.from_source(view, year.span).start)
                 && joins_words(gap(after + 1).strip_prefix(',').unwrap_or(gap(after + 1)))
             {
-                rejected.push(year.span);
+                rejected.push(i + 1);
             }
         } else if first > 0 && is_space(gap(first)) {
             let mut day = first - 1;
@@ -110,12 +113,20 @@ pub(super) fn drop_impossible_months(doc: &Document, filters: &mut Vec<QueryFilt
                 day -= 1;
             }
             if impossible(first, day) {
-                rejected.push(f.span);
+                rejected.push(i);
             }
         }
     }
     if !rejected.is_empty() {
-        filters.retain(|f| rejected.binary_search_by_key(&f.span.start, |s| s.start).is_err());
+        // Filter indices are already in order. Other layers (such as a
+        // glossary hit) can share a calendar reading's source span.
+        let mut rejected = rejected.into_iter().peekable();
+        let mut index = 0;
+        filters.retain(|_| {
+            let keep = rejected.next_if_eq(&index).is_none();
+            index += 1;
+            keep
+        });
     }
 }
 

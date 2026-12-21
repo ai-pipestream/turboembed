@@ -521,17 +521,19 @@ impl QueryTimeAnnotator {
             } else if event_anchor || self.is_spanish && (word(tok_hi - 1, "hora") || word(tok_hi - 1, "horas")) {
                 ends.get(tok_hi + 1).map_or(text.len(), |&end| end as usize)
             } else if !self.is_spanish
-                && tok_hi < n
+                && byte_hi < text.len()
                 && tok_hi >= tok_lo + 2
                 && with_lowercase(token(tok_hi - 2), |head| {
-                    // `April 31 kg` ends a range on April. Show the unit.
+                    // `April 31 kg` ends a range on April. Show the unit,
+                    // including a trailing sign such as `%` outside Tokens.
                     let tail = token(tok_hi - 1);
                     tail == "31" && turbo_grammar::lang::impossible_month_day(head, tail)
-                        || head == "or"
+                        || tok_hi < n
+                            && head == "or"
                             && with_lowercase(tail, |s| matches!(s, "earlier" | "later") || glued_bound_suffix(s))
                 })
             {
-                ends[tok_hi] as usize
+                ends.get(tok_hi).map_or(text.len(), |&end| end as usize)
             } else if self.is_spanish
                 && let Some(end) = bare_hour_follower_end(text, starts, ends, tok_hi)
             {
