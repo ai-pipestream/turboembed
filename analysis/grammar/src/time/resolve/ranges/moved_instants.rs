@@ -38,6 +38,69 @@ pub(super) fn moved_instant_range(
     Some((TimeKind::DateTimeRange, grain, vec![Moment { timex, span, future: true, first: true, whole_end: false }]))
 }
 
+/// A day range with one bound moved by a fraction of a day or a week
+/// that comes to a whole number of hours: `between Monday and 1.5
+/// days after today`. The moved bound names no day, so the range
+/// runs to the end of the hour it lands in, as the window between two
+/// moved instants does. A fraction that is no whole number of hours,
+/// and a move in clock units (`36 hours after today`), name no such
+/// bound and decline.
+pub(super) fn day_instant_range(
+    start: &Point,
+    se: Edge,
+    end: &Point,
+    ee: Edge,
+    now: DateTime,
+) -> Option<(TimeKind, TimeGrain, Vec<Moment>)> {
+    let (frac, day, frac_is_start) = if fractional_landing(start, now).is_some() {
+        (start, end, true)
+    } else if fractional_landing(end, now).is_some() {
+        (end, start, false)
+    } else {
+        return None;
+    };
+    if !matches!(if frac_is_start { se } else { ee }, Edge::Start | Edge::ExplicitStart)
+        || !matches!(if frac_is_start { ee } else { se }, Edge::Start | Edge::ExplicitStart)
+    {
+        return None;
+    }
+    let landed = fractional_landing(frac, now)?;
+    if !day.shift.is_zero() || !(day.date.is_day() || day.time == TimeOfDay::Now) {
+        return None;
+    }
+    let choice = date_choice(day, now)?;
+    let mut out = Vec::new();
+    for (future, dated) in [(false, &choice.past), (true, &choice.future)] {
+        let (day_start, day_end) = dated.span?;
+        let (a, b) = if frac_is_start {
+            (landed, DateTime::midnight(day_end))
+        } else {
+            (DateTime::midnight(day_start), landed.plus_seconds(3_600)?)
+        };
+        if b <= a {
+            continue;
+        }
+        let length = clock_duration(b.local_seconds() - a.local_seconds())?;
+        let timex = Timex::Range(datetime_timex(a), datetime_timex(b), length);
+        let span = Some(Span::Range(Some(Instant::DateTime(a)), Some(Instant::DateTime(b))));
+        out.push(Moment { timex, span, future, first: true, whole_end: false });
+    }
+    (!out.is_empty()).then_some((TimeKind::DateTimeRange, super::super::points::grain(frac)?, out))
+}
+
+/// Where a bound moved by a fraction of a calendar unit lands, when
+/// the move comes to a whole number of hours.
+fn fractional_landing(p: &Point, now: DateTime) -> Option<DateTime> {
+    if p.shift.is_zero()
+        || p.shift.parts().iter().any(|(u, _)| u.is_clock())
+        || !p.shift.parts().iter().any(|(_, n)| n % MILLI != 0)
+    {
+        return None;
+    }
+    let (t, whole_day) = landing(p, now)?;
+    (!whole_day && t.second_of_day() % 3_600 == 0).then_some(t)
+}
+
 /// Where a moved point lands, and whether it names a whole day.
 fn landing(p: &Point, now: DateTime) -> Option<(DateTime, bool)> {
     let (_, moments) = super::super::points::moments(p, now)?;
