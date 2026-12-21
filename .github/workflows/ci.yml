@@ -19,7 +19,7 @@ jobs:
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
         with:
-          ref: 56fa69e1225beb744ff9ba3cc8c00468906bef5f
+          ref: 4a4a30c3749ebf1b8f22e173db5d4326bafcfaa4
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -30,7 +30,11 @@ jobs:
           rustc -vV
           Get-CimInstance Win32_Processor | Format-List Name
       - name: Shared target with C callers then doccat doctests
-        run: cargo test --locked -p turbo -p turbo-doccat --no-fail-fast -- c_program c_caller c_library_uses
+        run: cargo test --locked -p turbo -p turbo-doccat --no-fail-fast -- c_program c_caller c_library_has
+      - name: CPU fixture with NPU enabled on the outer build
+        env:
+          TURBO_TEST_REQUIRE_NPU: "0"
+        run: cargo test --locked -p turbo --features npu --test abi --test analysis_abi --test analysis_pii_evidence --no-fail-fast
       - name: Check both example outputs
         run: |
           cargo build --locked -p turbo-sentdetect -p turbo-zstd --examples
