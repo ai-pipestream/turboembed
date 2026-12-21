@@ -77,6 +77,8 @@ fn refused_fractions_do_not_leave_denominator_filters() {
         "1 1/0 meters",
         "０/０ kg",
         "1//2 km",
+        "1 / / 2 mm",
+        "1⁄2 mm",
         "1/-2 kg",
         "1/2.5 liters",
         "1 / 2 meters",
@@ -108,7 +110,9 @@ fn other_filters_keep_their_own_spans() {
         ("1/2%", &["1/2%"]),
         ("1/2 M", &["1/2"]),
         ("2 m2 / 3 mm", &["2 m2", "3 mm"]),
+        ("x2 / 3 mm", &["3 mm"]),
         ("20 / 1/2 kg", &["1/2 kg"]),
+        ("20 / 1 1/2 kg", &["1 1/2 kg"]),
         ("1/\n\n2 kg", &["2 kg"]),
     ] {
         let plan = planner.analyze(query).unwrap();

@@ -302,16 +302,26 @@ fn cut_physical_amount(src: &str, span: Span, unit: &str) -> Option<Span> {
     use crate::one_pass_filters::same_line_gap_char as gap;
     use turbo_unicode::java::is_digit;
 
+    let slash = |c| matches!(c, '/' | '⁄' | '∕' | '／');
     let before = src[..span.start as usize].trim_end_matches(gap);
     let before = before.strip_suffix(['+', '-', '−']).unwrap_or(before).trim_end_matches(gap);
-    let left = before.strip_suffix('/')?.trim_end_matches('/').trim_end_matches(gap);
+    let left = before.strip_suffix(slash)?.trim_end_matches(|c| slash(c) || gap(c));
     if !left.ends_with(is_digit) {
         return None;
     }
+    let prefix = left.trim_end_matches(is_digit);
     let amount = src[span.range()].trim_start_matches(['+', '-', '−']).trim_start_matches(gap);
-    // A quantity that opens with a fraction of its own (`20 / 1/2 kg`)
-    // or a word (`20 / two meters`) does not start at a denominator.
-    if !amount.starts_with(is_digit) || amount.trim_start_matches(is_digit).starts_with('/') {
+    let rest = amount.trim_start_matches(is_digit);
+    if rest.len() == amount.len() || rest.starts_with('/') {
+        return None;
+    }
+    // With a spaced separator, a label (`x2 / 3 mm`) and a complete
+    // mixed number (`20 / 1 1/2 kg`) are independent. With no space,
+    // `2 1/2 kg` in `1/2 1/2 kg` still opens at a denominator.
+    if src[left.len()..span.start as usize].contains(gap)
+        && (prefix.ends_with(char::is_alphabetic)
+            || rest.trim_start_matches(gap).trim_start_matches(is_digit).starts_with('/'))
+    {
         return None;
     }
     match Unit::from_symbol(unit)? {
@@ -324,7 +334,7 @@ fn cut_physical_amount(src: &str, span: Span, unit: &str) -> Option<Span> {
         | Unit::Frequency(_)
         | Unit::Power(_)
         | Unit::Energy(_)
-        | Unit::Temperature(_) => Some(Span::new(left.trim_end_matches(is_digit).len() as u32, span.end)),
+        | Unit::Temperature(_) => Some(Span::new(prefix.len() as u32, span.end)),
         _ => None,
     }
 }
