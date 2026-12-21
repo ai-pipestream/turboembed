@@ -68,12 +68,15 @@ class FixedEncoderTest(unittest.TestCase):
                 handle = model.encoder.layer[-1].attention.register_forward_hook(
                     lambda module, args, output: captured.append(output[0]),
                 )
-                model(input_ids=ids, attention_mask=mask)
+                expected = model(input_ids=ids, attention_mask=mask).last_hidden_state
                 handle.remove()
                 live = mask.float().unsqueeze(-1).expand(-1, -1, fixed.live_width)
                 bias = ((mask.float() - 1) * 100)[:, None, None, :].expand(1, 4, length, length)
                 actual = fixed(rows, bias, live)
                 torch.testing.assert_close(actual, captured[0], rtol=0, atol=0)
+                layer = model.encoder.layer[-1]
+                restored = layer.output(layer.intermediate(actual), actual)
+                torch.testing.assert_close(restored, expected, rtol=0, atol=0)
 
 
 if __name__ == "__main__":
