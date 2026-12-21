@@ -416,6 +416,13 @@ python bundle/hailo/export_deberta.py "$bundle" calibration.jsonl encoder.onnx -
 python bundle/hailo/compile_deberta.py encoder.onnx frames.npz hailo10h build
 ```
 
+For the twelve-block multilingual encoder, `--gather-relative` uses the
+checkpoint's constant relative-position gathers. Adding
+`--cut-final-feed-forward` ends the graph after the final attention output.
+The caller must then apply the final block's intermediate and output modules
+on the host before the GLiNER projection. This cut requires separate DFC and
+device qualification; it is not the final hidden state by itself.
+
 The export compares the lowered encoder to the original on each passage.
 The compiler checks the simplified ONNX and Hailo's floating-point graph
 against the saved reference states before quantization. Score the resulting
