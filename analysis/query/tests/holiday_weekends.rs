@@ -374,40 +374,89 @@ fn spanish_holiday_weekends_with_an_article_resolve_to_the_holidays_weekend() {
     assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
 
-/// A relative word heading the weekend keeps it the relative weekend, and
-/// the holiday reads apart, as main reads these and as `el próximo fin de
-/// semana de navidad` reads without the article: the article opens no way
-/// to leave the relative word over. Past a paragraph break the word heads
-/// nothing, and the holiday's weekend stays one filter.
+/// A relative word heading the weekend points at the holiday's own
+/// weekend before `de la` too, as it does before `de`: one filter, with
+/// the relative word inside it. Past a paragraph break the word heads
+/// nothing, and the holiday's weekend stays one filter without it.
 #[test]
-fn a_relative_word_heading_the_weekend_keeps_it_before_de_la() {
-    let (next, past, this) = (("2026-07-25", "2026-07-27"), ("2026-07-11", "2026-07-13"), ("2026-07-18", "2026-07-20"));
-    let navidad = ("navidad", "2026-12-25", "2026-12-26");
-    type Filters<'a> = &'a [(&'a str, &'a str, &'a str)];
-    let rows: &[(&str, Filters)] = &[
-        ("el próximo fin de semana de la navidad", &[("el próximo fin de semana", next.0, next.1), navidad]),
-        ("próximo fin de semana de la navidad", &[("próximo fin de semana", next.0, next.1), navidad]),
-        ("el próximo finde de la navidad", &[("el próximo finde", next.0, next.1), navidad]),
-        ("el siguiente fin de semana de la navidad", &[("el siguiente fin de semana", next.0, next.1), navidad]),
-        ("el pasado fin de semana de la navidad", &[("el pasado fin de semana", past.0, past.1), navidad]),
-        ("este fin de semana de la navidad", &[("este fin de semana", this.0, this.1), navidad]),
+fn a_relative_word_heading_the_weekend_names_the_holidays_weekend_before_de_la() {
+    let rows: &[(&str, &str, &str, &str)] = &[
         (
-            "el próximo fin de semana de la pascua",
-            &[("el próximo fin de semana", next.0, next.1), ("pascua", "2027-03-28", "2027-03-29")],
+            "el próximo fin de semana de la navidad",
+            "el próximo fin de semana de la navidad",
+            "2026-12-25",
+            "2026-12-28",
         ),
-        ("el próximo\n\nfin de semana de la navidad", &[("fin de semana de la navidad", "2026-12-25", "2026-12-28")]),
+        ("próximo fin de semana de la navidad", "próximo fin de semana de la navidad", "2026-12-25", "2026-12-28"),
+        ("el próximo finde de la navidad", "el próximo finde de la navidad", "2026-12-25", "2026-12-28"),
+        (
+            "el siguiente fin de semana de la navidad",
+            "el siguiente fin de semana de la navidad",
+            "2026-12-25",
+            "2026-12-28",
+        ),
+        ("el pasado fin de semana de la navidad", "el pasado fin de semana de la navidad", "2025-12-25", "2025-12-29"),
+        ("este fin de semana de la navidad", "este fin de semana de la navidad", "2026-12-25", "2026-12-28"),
+        ("el próximo fin de semana de la pascua", "el próximo fin de semana de la pascua", "2027-03-27", "2027-03-29"),
+        ("el próximo\n\nfin de semana de la navidad", "fin de semana de la navidad", "2026-12-25", "2026-12-28"),
     ];
-    let mut misses = Vec::new();
-    for lang in ["en", "es"] {
-        let analyzer = analyzer(lang);
-        for &(query, filters) in rows {
-            let want: Vec<Row> =
-                filters.iter().map(|&(s, a, b)| (s.to_owned(), QueryComparisonOp::Range, day(a), day(b))).collect();
-            let got = temporal(&analyzer, query);
-            if got != want {
-                misses.push(format!("{lang} {query:?}: got {got:?}, want {want:?}"));
-            }
+    let misses: Vec<String> = ["en", "es"].iter().flat_map(|lang| misses(lang, rows)).collect();
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
+/// A relative word before `fin de semana de <holiday>` names that
+/// holiday's next or last weekend in one filter, as `next christmas
+/// weekend` and `last christmas weekend` do: `próximo` and `siguiente`
+/// the next one, `pasado`, `anterior` and `último` the last one, and
+/// `este` this year's. No relative word is left over as free text, and
+/// no second filter stands beside the weekend. A year said after the
+/// holiday names its weekend, with the relative word moving nothing.
+const SPANISH_RELATIVE: &[(&str, &str, &str, &str)] = &[
+    ("el próximo fin de semana de navidad", "el próximo fin de semana de navidad", "2026-12-25", "2026-12-28"),
+    ("próximo fin de semana de navidad", "próximo fin de semana de navidad", "2026-12-25", "2026-12-28"),
+    ("El Próximo Fin De Semana De Navidad", "El Próximo Fin De Semana De Navidad", "2026-12-25", "2026-12-28"),
+    ("el siguiente fin de semana de navidad", "el siguiente fin de semana de navidad", "2026-12-25", "2026-12-28"),
+    ("el pasado fin de semana de navidad", "el pasado fin de semana de navidad", "2025-12-25", "2025-12-29"),
+    ("el último fin de semana de navidad", "el último fin de semana de navidad", "2025-12-25", "2025-12-29"),
+    ("el anterior fin de semana de navidad", "el anterior fin de semana de navidad", "2025-12-25", "2025-12-29"),
+    ("este fin de semana de navidad", "este fin de semana de navidad", "2026-12-25", "2026-12-28"),
+    (
+        "el próximo fin de semana del día del trabajo",
+        "el próximo fin de semana del día del trabajo",
+        "2027-05-01",
+        "2027-05-03",
+    ),
+    (
+        "el último fin de semana del día del trabajo",
+        "el último fin de semana del día del trabajo",
+        "2026-05-01",
+        "2026-05-04",
+    ),
+    ("el próximo fin de semana de año nuevo", "el próximo fin de semana de año nuevo", "2027-01-01", "2027-01-04"),
+    ("el próximo fin de semana de pascua", "el próximo fin de semana de pascua", "2027-03-27", "2027-03-29"),
+    ("el próximo finde de navidad", "el próximo finde de navidad", "2026-12-25", "2026-12-28"),
+    ("próximo finde de navidad", "próximo finde de navidad", "2026-12-25", "2026-12-28"),
+    ("el pasado finde de navidad", "el pasado finde de navidad", "2025-12-25", "2025-12-29"),
+    ("el próximo fin de semana\nde navidad", "el próximo fin de semana\nde navidad", "2026-12-25", "2026-12-28"),
+    (
+        "el próximo fin de semana de navidad de 2027",
+        "el próximo fin de semana de navidad de 2027",
+        "2027-12-25",
+        "2027-12-27",
+    ),
+];
+
+#[test]
+fn a_relative_word_before_a_spanish_holiday_weekend_names_one_weekend() {
+    let mut found: Vec<String> = ["en", "es"].iter().flat_map(|lang| misses(lang, SPANISH_RELATIVE)).collect();
+    let es = analyzer("es");
+    for query in
+        ["el próximo fin de semana de navidad", "el pasado fin de semana de navidad", "este fin de semana de navidad"]
+    {
+        let plan = es.analyze(query).unwrap();
+        if !plan.free_text.is_empty() || plan.filters.len() != 1 {
+            found.push(format!("es {query:?}: filters {:?}, free {:?}", plan.filters, plan.free_text));
         }
     }
-    assert!(misses.is_empty(), "{}", misses.join("\n"));
+    assert!(found.is_empty(), "{}", found.join("\n"));
 }

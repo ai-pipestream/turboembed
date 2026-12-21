@@ -280,13 +280,33 @@ pub(super) fn relative_opens_next(ctx: &Ctx<'_>) -> bool {
 /// `fin de semana de la <holiday>` and `finde de la <holiday>` as the
 /// holiday's weekend, unless a relative word heads the weekend in the
 /// same paragraph (`el próximo fin de semana de la navidad`): then the
-/// relative weekend and the holiday read apart, as main reads them, and
-/// the relative word is never left over.
+/// relative rules below name the holiday's weekend in its direction,
+/// and this shorter reading stands down so the relative word is never
+/// left over.
 pub(super) fn b_holiday_weekend_de_la(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let heads = c.before().is_some_and(|b| {
         c.joins_previous(c.start) && super::SPANISH_TIMES.lexicon().lookup(c.word(b)).iter().any(|e| e.dim == RELW)
     });
     if heads { None } else { en::b_holiday_weekend(v, c) }
+}
+
+/// `el próximo fin de semana de navidad`, `este finde de la navidad`:
+/// the relative word before the weekend points at the holiday's own
+/// weekend, as `next christmas weekend` does, so `próximo` and
+/// `siguiente` name the next one and `pasado`, `anterior` and `último`
+/// the last one. `este` joins the mention and moves nothing, and so
+/// does any relative word when the holiday carries its year (`el
+/// próximo fin de semana de navidad de 2027`).
+pub(super) fn holiday_weekend_near(c: &Ctx<'_>, rel: &Value, hol: &Value) -> Option<Value> {
+    let (holiday, year) = match crate::lang::en::time::date_of(c, hol)? {
+        DateSpec::Holiday { holiday, year } => (holiday, year),
+        _ => return None,
+    };
+    if year != YearRef::Any || term(rel).1 == rel::THIS {
+        return emit_date(c, DateSpec::HolidayWeekend { holiday, year });
+    }
+    let future = crate::lang::en::time::range::direction(rel)?;
+    emit_date(c, DateSpec::HolidayWeekendNear { holiday, future })
 }
 
 /// Whether a relative word agrees in gender and number with the unit or
