@@ -24,15 +24,23 @@ fn cued(ctx: &Ctx<'_>) -> bool {
     false
 }
 
-/// A cue cannot rescue the range fallback for a fully invalid ISO
-/// date. A valid date, a partial date, and a lenient day the calendar
-/// rolls (`2026-02-30`, a day-grain point) are not this shape.
+/// A cue cannot turn an invalid ISO day into a range or attach a
+/// second year to a full date. A lenient day the calendar rolls
+/// (`2026-02-30`, a day-grain point) is not a range.
 pub(in crate::lang::es::time) fn cued_invalid_iso(ctx: &Ctx<'_>, node: &Node) -> bool {
     if !matches!(tval(ctx, &node.value), Some(TimeValue::Range { .. })) || !cued(ctx) {
         return false;
     }
+    // A full ISO day already names its year. A comma and another year
+    // after it cannot complete the day as a range. In a query that year
+    // can also be the beginning of the next date or timestamp.
+    let comma_year = ctx.end >= ctx.start + 7
+        && ctx.is_punct(ctx.end - 2, ',')
+        && ctx.word(ctx.end - 1).len() == 4
+        && ctx.word(ctx.end - 1).bytes().all(|b| b.is_ascii_digit());
+    let end = if comma_year { ctx.end - 2 } else { ctx.end };
     let mut tail = String::new();
-    for i in (ctx.start..ctx.end).rev() {
+    for i in (ctx.start..end).rev() {
         let word = ctx.word(i);
         if word.is_empty() || !word.bytes().all(|b| b.is_ascii_digit() || b == b'-') {
             break;
@@ -43,7 +51,8 @@ pub(in crate::lang::es::time) fn cued_invalid_iso(ctx: &Ctx<'_>, node: &Node) ->
     let full = matches!(
         (fields.next(), fields.next(), fields.next(), fields.next()),
         (Some(y), Some(m), Some(d), None)
-            if y.len() == 4 && y.bytes().chain(m.bytes()).chain(d.bytes()).all(|b| b.is_ascii_digit())
+            if y.len() == 4 && (!comma_year || (m.len() == 2 && d.len() == 2))
+                && y.bytes().chain(m.bytes()).chain(d.bytes()).all(|b| b.is_ascii_digit())
     );
-    full && turbo_analysis_layers::Date::parse(&tail).is_none()
+    full && (comma_year || turbo_analysis_layers::Date::parse(&tail).is_none())
 }

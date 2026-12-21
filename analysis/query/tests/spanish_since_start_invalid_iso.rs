@@ -195,3 +195,42 @@ fn adjacent_clauses_and_decimal_amounts_stay_separate() {
     assert!(matches!(&price.payload, StructuredFilterPayload::Money { raw, .. } if raw.decimal_text == "50.25"));
     assert!(plan.free_text.is_empty());
 }
+
+#[test]
+fn a_following_year_or_timestamp_is_a_separate_operand() {
+    let local = |s| Some(DateTime::parse(s).unwrap().local_seconds());
+    for (tail, start, end) in [
+        ("2026", "2026-01-01T00:00", "2027-01-01T00:00"),
+        ("2026-12-01T10:30Z", "2026-12-01T10:30", "2026-12-01T10:31"),
+        // Query bounds use local seconds. The offset stays on the timestamp.
+        ("2027-12-02T11:45:00-05:00", "2027-12-02T11:45:00", "2027-12-02T11:45:01"),
+        ("2026-12-02 12:30", "2026-12-02T12:30", "2026-12-02T12:31"),
+    ] {
+        let second = (tail.to_owned(), QueryComparisonOp::Range, Relation::None, local(start), local(end));
+        let invalid = format!("desde 2026-13-01, {tail}");
+        assert_eq!(document(&invalid), [tail], "{invalid}");
+        assert_eq!(bounds(&invalid), (vec![second.clone()], "2026 13 01".to_owned()), "{invalid}");
+
+        let valid = format!("desde 2026-12-01, {tail}");
+        let first = ("desde 2026-12-01".to_owned(), QueryComparisonOp::Gte, Relation::Since, december(1), None);
+        assert_eq!(document(&valid), ["desde 2026-12-01", tail], "{valid}");
+        assert_eq!(bounds(&valid), (vec![first, second], String::new()), "{valid}");
+    }
+}
+
+#[test]
+fn an_invalid_timestamp_does_not_supply_a_year() {
+    let text = "desde 2026-13-01, 2026-12-01T99:99Z";
+    assert!(document(text).is_empty());
+    assert_eq!(bounds(text), (vec![], "2026 13 01 2026 12 01T99 99Z".to_owned()));
+}
+
+#[test]
+fn four_digits_followed_by_currency_remain_an_amount() {
+    let text = "desde 2026-13-01, 2027 USD";
+    let plan = analyzer().analyze(text).unwrap();
+    let [amount] = plan.filters.as_slice() else { panic!("{:?}", plan.filters) };
+    assert_eq!(amount.surface, "2027 USD");
+    assert!(matches!(&amount.payload, StructuredFilterPayload::Money { raw, .. } if raw.decimal_text == "2027"));
+    assert_eq!(plan.free_text, "2026 13 01");
+}
