@@ -105,6 +105,83 @@ fn is_clock_unit(lower: &str) -> bool {
     )
 }
 
+/// A second in English, Spanish or Dutch: the clock unit whose fraction
+/// comes to no whole second, so the grammar moves no clock by it.
+pub(super) fn is_second_unit(lower: &str) -> bool {
+    matches!(
+        lower,
+        "second" | "seconds" | "sec" | "secs" | "segundo" | "segundos" | "seg" | "segs" | "seconde" | "seconden"
+    )
+}
+
+/// The signs a run before a value can hold: ASCII `=`, `!`, `<`, `>`,
+/// the equality and inequality signs beyond ASCII and their fullwidth
+/// forms.
+const SIGNS: [char; 17] = [
+    '=', '!', '<', '>', '\u{2260}', '\u{2261}', '\u{2262}', '\u{2264}', '\u{2265}', '\u{2266}', '\u{2267}', '\u{2a7d}',
+    '\u{2a7e}', '\u{ff01}', '\u{ff1c}', '\u{ff1d}', '\u{ff1e}',
+];
+
+/// The signs of [`SIGNS`] that state or bound the value after them
+/// wherever they stand. ASCII `<`, `>` and `!` are left out: alone they
+/// can open a tag, a quote or an arrow, or end a sentence.
+const STATING: [char; 13] = [
+    '=', '\u{2260}', '\u{2261}', '\u{2262}', '\u{2264}', '\u{2265}', '\u{2266}', '\u{2267}', '\u{2a7d}', '\u{2a7e}',
+    '\u{ff1c}', '\u{ff1d}', '\u{ff1e}',
+];
+
+/// Whether an equality or inequality sign ends `before` on its last
+/// line: a run of [`SIGNS`] holding an equals sign (`=`, `==`, `!=`,
+/// `=<`, fullwidth `\u{ff1d}`), another sign beyond ASCII (`\u{2260}`,
+/// `\u{2261}`, fullwidth `\u{ff1c}`), or `<>`. The sign states the value
+/// after it, so a length there is no move (`= 1.5 secs after 5pm`, `!=
+/// 1.5 secs after 5pm`).
+pub(super) fn ends_in_equality_sign(before: &str) -> bool {
+    let line =
+        before.trim_end_matches(|c: char| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32));
+    let run = &line[line.trim_end_matches(SIGNS).len()..];
+    run.contains(STATING) || run.ends_with("<>")
+}
+
+/// Whether lowercase words before a length end in a word that states
+/// it as a value: `equals`, `equal to`, Spanish `igual a`, Dutch
+/// `gelijk aan`, as an equals sign does.
+pub(super) fn ends_in_equality_word(words: &[&str]) -> bool {
+    matches!(words, [.., "equals"] | [.., "equal", "to"] | [.., "igual", "a"] | [.., "gelijk", "aan"])
+}
+
+/// Whether lowercase words before a length end in the link of a range
+/// of lengths: `to` or Spanish `a` right after an amount or a unit
+/// (`0.5 secs to 1.5 secs`, `de 0,5 a 1,5 segundos`). The length is one
+/// end of the range, a value of its own.
+pub(super) fn ends_in_range_link(words: &[&str]) -> bool {
+    matches!(words, [.., end, "to" | "a"] if is_unit(end) || end.starts_with(|c: char| c.is_ascii_digit()))
+}
+
+/// A word that only stresses a value already stated: `= exactly 1.5
+/// secs`, `= exactamente`, `= precies`. Alone it states nothing.
+pub(super) fn is_exact_word(lower: &str) -> bool {
+    matches!(lower, "exactly" | "precisely" | "exactamente" | "precisamente" | "precies" | "exact")
+}
+
+/// Whether lowercase words before a length end in a limit or a bound
+/// that no comparison rule reads with a move: `until`, `hasta`, Dutch
+/// `tot`, `minstens`, `hooguit`, `ten minste`, `op zijn minst`, Spanish
+/// `como mucho`, `a lo sumo`, and the opening of a range, `between`,
+/// `entre`, `tussen`. Each bounds the length on its own.
+pub(super) fn ends_in_limit(words: &[&str]) -> bool {
+    matches!(
+        words,
+        [.., "until" | "till" | "by" | "hasta" | "máximo" | "maximo" | "mínimo" | "minimo"]
+            | [.., "between" | "entre" | "tussen"]
+            | [.., "tot" | "uiterlijk" | "minstens" | "hoogstens" | "maximaal" | "minimaal" | "hooguit"]
+            | [.., "ten", "minste" | "hoogste"]
+            | [.., "op", "zijn", "minst" | "hoogst"]
+            | [.., "como", "mucho"]
+            | [.., "a", "lo", "sumo" | "más" | "mas"]
+    )
+}
+
 /// The last word of a day-or-longer length in English, Spanish or
 /// Dutch. A clock unit is not one: it never reads as a date.
 #[rustfmt::skip]
