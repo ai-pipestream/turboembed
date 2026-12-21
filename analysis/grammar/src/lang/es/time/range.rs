@@ -85,15 +85,24 @@ fn entre_days_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     // julio`, and `entre 30 y uno de julio` reads as `entre el 30 y el 1
     // de julio` does. Any other descending pair (`entre 31 y 2 de julio`,
     // `entre 31 y dos de julio`) is the range the query refuses whole.
-    // The February 29 pairing is no descent.
+    // The yearless February 29 pairing is no descent.
     let article =
         c.word(c.start + 1) == "el" || (c.start + 1..c.end - 1).any(|i| c.word(i) == "y" && c.word(i + 1) == "el");
     let uno = (c.start + 1..c.end.saturating_sub(2))
         .any(|i| c.word(i) == "y" && matches!(c.word(i + 1), "uno" | "un" | "una") && c.word(i + 2) == "de");
-    let descends = matches!(
-        tval(c, &range).and_then(crate::time::day_pair::backwards_days),
-        Some(crate::time::day_pair::BackwardsDays::Inverted(_))
-    );
+    use crate::time::day_pair::{BackwardsDays, backwards_days};
+    // A year after the match belongs to the date, so a yearless leap
+    // pairing that stops short of it (`entre el 29 y el 28 de febrero de
+    // 2032`) builds nothing either and the year stays on the last day.
+    let year_follows = || {
+        let at = c.end + usize::from(c.after().is_some_and(|i| matches!(c.word(i), "de" | "del")));
+        at < c.lexed.len() && c.nodes_at(at, YEAR).next().is_some()
+    };
+    let descends = match tval(c, &range).and_then(backwards_days) {
+        Some(BackwardsDays::Inverted(_)) => true,
+        Some(BackwardsDays::Leap) => year_follows(),
+        None => false,
+    };
     if descends && (article || uno) {
         return None;
     }

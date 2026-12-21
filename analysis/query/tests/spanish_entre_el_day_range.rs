@@ -387,3 +387,42 @@ fn a_february_29_pair_reads_the_same_leap_range_in_every_form() {
         }
     }
 }
+
+/// With a year the February 29 pair is an inverted range, refused whole
+/// in its bare form. With an article the last day keeps its own reading
+/// and takes the year: one filter, never a yearless leap range beside a
+/// separate year. A year with no February 29 has no pairing at all.
+#[test]
+fn a_february_29_pair_with_a_year_keeps_the_year_on_one_date() {
+    for language in ["en", "es", "nl"] {
+        let analyzer = analyzer(language);
+        for year in [" de 2032", " 2032", " del 2032"] {
+            for days in ["entre 29 y 28", "entre veintinueve y veintiocho"] {
+                let query = format!("{days} de febrero{year}");
+                assert_eq!(rows(&analyzer, &query).0, Vec::new(), "{language} {query}");
+            }
+            for days in ["entre el 29 y el 28", "entre el 29 y 28", "entre 29 y el 28"] {
+                let query = format!("{days} de febrero{year}");
+                let row = (
+                    format!("28 de febrero{year}"),
+                    QueryComparisonOp::Range,
+                    Some(day("2032-02-28")),
+                    Some(day("2032-02-29")),
+                );
+                assert_eq!(rows(&analyzer, &query).0, vec![row], "{language} {query}");
+            }
+        }
+        for (days, last) in
+            [("entre 29 y 28", "28"), ("entre el 29 y el 28", "28"), ("entre veintinueve y veintiocho", "veintiocho")]
+        {
+            let query = format!("{days} de febrero de 2026");
+            let row = (
+                format!("{last} de febrero de 2026"),
+                QueryComparisonOp::Range,
+                Some(day("2026-02-28")),
+                Some(day("2026-03-01")),
+            );
+            assert_eq!(rows(&analyzer, &query).0, vec![row], "{language} {query}");
+        }
+    }
+}
