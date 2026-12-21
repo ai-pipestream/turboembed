@@ -241,3 +241,36 @@ fn the_noun_after_the_last_hour_still_refuses_the_clock() {
         es.check(text, &[], None);
     }
 }
+
+/// The day must open the same clock window with either spelling. The
+/// prefix and the day have different byte lengths in NFC and NFD.
+#[test]
+fn decomposed_days_keep_approximate_clocks_and_source_spans() {
+    let es = Spanish::new();
+    for (prefix, day) in [("café", "mañana"), ("cafe\u{301}", "man\u{303}ana"), ("cafe\u{301}", "MAN\u{303}ANA")] {
+        for cue in ["cerca", "alrededor"] {
+            let clock = format!("{day} {cue} de las dos");
+            for before in ["", "esta "] {
+                for (tail, start, width) in [("", 7200, 3600), (" y media", 9000, 60)] {
+                    let surface = format!("{clock}{tail}");
+                    es.check(
+                        &format!("{prefix}: {before}{surface} puedes llamarme"),
+                        &[(&surface, TODAY + 86400 + start, width)],
+                        Some(&format!("{prefix} puedes llamarme")),
+                    );
+                    es.check(
+                        &format!("{prefix}: {before}{surface} https://x.example/info llamar"),
+                        &[(&surface, TODAY + 86400 + start, width)],
+                        None,
+                    );
+                }
+            }
+            es.check(&format!("{prefix}: {clock} personas"), &[(day, TODAY + 86400, 86400)], None);
+            es.check(
+                &format!("{prefix}: esta {clock} personas"),
+                &[(&format!("esta {day}"), TODAY + 28800, 14400)],
+                None,
+            );
+        }
+    }
+}

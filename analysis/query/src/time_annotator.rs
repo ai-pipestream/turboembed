@@ -159,6 +159,7 @@ impl QueryTimeAnnotator {
                         || crate::spanish_clock::clock_half(text, starts, ends, idx, sole_english)
                         || crate::spanish_clock::range_hour(text, starts, ends, idx)
                         || approximate_time(idx, is_trig)
+                        || (tok.eq_ignore_ascii_case("man\u{303}ana") && approximate(idx + 1))
                         || is_clock_en_punto(idx)
                         || crate::clock_window::bare_decade(text, starts, ends, idx)
                         || (has_digit && is_standalone_signed_clock(text, starts, ends, idx))
