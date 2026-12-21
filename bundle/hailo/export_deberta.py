@@ -62,11 +62,16 @@ def load(bundle):
 
 
 @torch.no_grad()
-def export(bundle, calibration, out, seq, frames=None):
-    from deberta import FixedEncoder
+def export(bundle, calibration, out, seq, frames=None, *, gather_relative=False, cut_final_feed_forward=False):
+    from deberta import FixedEncoder, GatherEncoder
 
     model, tokenizer = load(bundle)
-    fixed = FixedEncoder(model, seq).eval()
+    if gather_relative:
+        fixed = GatherEncoder(model, seq, cut_final_feed_forward=cut_final_feed_forward).eval()
+    elif cut_final_feed_forward:
+        raise ValueError("cutting the final feed-forward stage requires the gather encoder")
+    else:
+        fixed = FixedEncoder(model, seq).eval()
     tokenizer.enable_truncation(seq)
     captured = {k: [] for k in ("word_rows", "attn_bias", "token_live", "reference")} if frames else None
     count = 0
@@ -95,7 +100,18 @@ def export(bundle, calibration, out, seq, frames=None):
                 masks.extend([torch.ones_like(live), torch.zeros_like(live), torch.arange(seq)[None, :] % 2 == 0])
             for i, mask in enumerate(masks):
                 bias = ((mask.float() - 1) * 100)[:, None, None, :].expand(1, model.config.num_attention_heads, seq, seq).contiguous()
-                reference = model(input_ids=tokens, attention_mask=mask.long()).last_hidden_state
+                if cut_final_feed_forward:
+                    attention = []
+                    handle = model.encoder.layer[-1].attention.register_forward_hook(
+                        lambda module, args, output: attention.append(output[0]),
+                    )
+                    try:
+                        model(input_ids=tokens, attention_mask=mask.long())
+                    finally:
+                        handle.remove()
+                    reference = attention[0]
+                else:
+                    reference = model(input_ids=tokens, attention_mask=mask.long()).last_hidden_state
                 token_live = mask.float().unsqueeze(-1).expand(-1, -1, fixed.live_width).contiguous()
                 actual = fixed(rows, bias, token_live)
                 torch.testing.assert_close(actual, reference, rtol=1e-4, atol=1e-4)
@@ -120,5 +136,10 @@ if __name__ == "__main__":
     parser.add_argument("out", type=Path)
     parser.add_argument("--seq", type=int, required=True)
     parser.add_argument("--frames", type=Path, help="write compiler calibration inputs and reference states (.npz)")
+    parser.add_argument("--gather-relative", action="store_true",
+                        help="use constant relative-position gathers instead of Fourier projections")
+    parser.add_argument("--cut-final-feed-forward", action="store_true",
+                        help="end after the final attention output and leave the last feed-forward stage on the host")
     args = parser.parse_args()
-    export(args.bundle, args.calibration, args.out, args.seq, args.frames)
+    export(args.bundle, args.calibration, args.out, args.seq, args.frames, gather_relative=args.gather_relative,
+           cut_final_feed_forward=args.cut_final_feed_forward)

@@ -118,17 +118,22 @@ class Attention(nn.Module):
         return self.feed_forward(self.intermediate(attention), attention)
 
 
+def validated_config(model, length):
+    cfg = model.config
+    if not 2 <= length <= cfg.max_position_embeddings:
+        raise ValueError("fixed length must be at least two and within the checkpoint position limit")
+    if (not cfg.relative_attention or not cfg.share_att_key or set(cfg.pos_att_type) != {"p2c", "c2p"}
+            or cfg.position_biased_input or cfg.type_vocab_size or getattr(cfg, "conv_kernel_size", 0)
+            or getattr(cfg, "embedding_size", cfg.hidden_size) != cfg.hidden_size):
+        raise ValueError("unsupported DeBERTa encoder configuration")
+    return cfg
+
+
 class FixedEncoder(nn.Module):
     @torch.no_grad()
     def __init__(self, model, length):
         super().__init__()
-        cfg = model.config
-        if not 2 <= length <= cfg.max_position_embeddings:
-            raise ValueError("fixed length must be at least two and within the checkpoint position limit")
-        if (not cfg.relative_attention or not cfg.share_att_key or set(cfg.pos_att_type) != {"p2c", "c2p"}
-                or cfg.position_biased_input or cfg.type_vocab_size or getattr(cfg, "conv_kernel_size", 0)
-                or getattr(cfg, "embedding_size", cfg.hidden_size) != cfg.hidden_size):
-            raise ValueError("unsupported DeBERTa encoder configuration")
+        cfg = validated_config(model, length)
         self.live_width = max(cfg.hidden_size, cfg.num_attention_heads * length)
         self.embedding_norm = model.embeddings.LayerNorm
         positions = torch.empty(1, length, 1)
@@ -143,3 +148,36 @@ class FixedEncoder(nn.Module):
         for layer in self.layers:
             x = layer(x, attn_bias, live)
         return x
+
+
+class GatherEncoder(nn.Module):
+    """Run the checkpoint encoder with constant relative positions and mask semantics."""
+
+    @torch.no_grad()
+    def __init__(self, model, length, cut_final_feed_forward=False):
+        super().__init__()
+        cfg = validated_config(model, length)
+        self.model = model
+        self.cut_final_feed_forward = cut_final_feed_forward
+        self.live_width = max(cfg.hidden_size, cfg.num_attention_heads * length)
+        positions = torch.empty(1, length, 1)
+        buckets = build_relative_position(positions, positions, bucket_size=cfg.position_buckets,
+                                          max_position=model.encoder.max_relative_positions)
+        self.register_buffer("buckets", buckets)
+
+    def forward(self, word_rows, attn_bias, live):
+        x = self.model.embeddings.LayerNorm(word_rows) * live[..., :word_rows.shape[-1]]
+        length = word_rows.shape[1]
+        heads = self.model.config.num_attention_heads
+        query_live = live[..., :heads * length].reshape(1, length, heads, length).transpose(1, 2)
+        attention_mask = (attn_bias == 0).to(word_rows.dtype) * query_live
+        if self.cut_final_feed_forward:
+            encoder = self.model.encoder
+            rel_embeddings = encoder.get_rel_embedding()
+            for layer in encoder.layer[:-1]:
+                x, _ = layer(x, attention_mask, relative_pos=self.buckets, rel_embeddings=rel_embeddings,
+                             output_attentions=False)
+            return encoder.layer[-1].attention(x, attention_mask, relative_pos=self.buckets,
+                                               rel_embeddings=rel_embeddings, output_attentions=False)[0]
+        return self.model.encoder(x, attention_mask, relative_pos=self.buckets,
+                                  output_hidden_states=False).last_hidden_state
