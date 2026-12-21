@@ -35,6 +35,30 @@ pub fn season_before_year(word: &str, link: Option<&str>) -> bool {
     })
 }
 
+/// A day number the named month cannot hold in any year. Use the time
+/// lexicons' lowercase month spellings, including their abbreviations.
+/// February 29 without a year can still resolve to the next leap day.
+pub fn impossible_month_day(month: &str, day: &str) -> bool {
+    let day = match day {
+        "30" | "30th" => 30,
+        "31" | "31st" => 31,
+        _ => return false,
+    };
+    [
+        (&en::ENGLISH_TIMES as &dyn Grammar, en::time::MONTH),
+        (&es::SPANISH_TIMES, es::time::MONTH),
+        (&nl::DUTCH_TIMES, nl::time::MONTH),
+    ]
+    .iter()
+    .any(|(grammar, dim)| {
+        grammar
+            .lexicon()
+            .lookup(month)
+            .iter()
+            .any(|entry| entry.dim == *dim && turbo_analysis_layers::Date::new(2000, entry.value as u8, day).is_none())
+    })
+}
+
 /// Whether these lowercased words name a day in a time lexicon.
 /// A relative word needs a day after it: `volgende maandag` names a
 /// day, while `volgende maand` names a month.

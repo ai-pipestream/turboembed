@@ -45,6 +45,80 @@ fn season_year(src: &str, span: Span) -> bool {
         && !turbo_grammar::engine::lexer::in_address(src, before.len(), before.len() + season.len())
 }
 
+/// A shorter reading can survive in any of the time layers, including a
+/// numeric `April 2026` inside `31 April 2026`. Look only beside selected
+/// months, after dates, clocks and amounts have claimed their numbers.
+pub(super) fn drop_impossible_months(doc: &Document, filters: &mut Vec<QueryFilter>) {
+    use super::written_amounts::{is_space, is_whole, joins_words};
+    use crate::lang_model::with_lowercase;
+
+    let Some(tokens) = doc.get::<Tokens>() else { return };
+    let view = tokens.spans.view();
+    let text = doc.text(view);
+    let (starts, ends) = tokens.spans.columns();
+    let word = |i: usize| &text[starts[i] as usize..ends[i] as usize];
+    let gap = |i: usize| &text[ends[i - 1] as usize..starts[i] as usize];
+    let mut rejected = Vec::new();
+    for (i, f) in filters.iter().enumerate() {
+        if !matches!(&f.kind, FilterKind::Temporal(t) if t.kind == TimeKind::DateRange && t.grain == TimeGrain::Month) {
+            continue;
+        }
+        let span = doc.from_source(view, f.span);
+        let first = starts.partition_point(|&s| s < span.start);
+        let after = ends.partition_point(|&e| e <= span.end);
+        if first >= after {
+            continue;
+        }
+        let impossible = |month: usize, day: usize| {
+            let day_word = word(day);
+            if !day_word.starts_with('3') || day_word.len() > 4 {
+                return false;
+            }
+            let number = doc.to_source(view, Span::new(starts[day], ends[day]));
+            let neighbor = if day < first { i.checked_sub(1) } else { Some(i + 1) };
+            if neighbor.and_then(|j| filters.get(j)).is_some_and(|other| other.span.overlaps(number)) {
+                return false;
+            }
+            with_lowercase(word(month), |m| {
+                with_lowercase(day_word, |d| turbo_grammar::lang::impossible_month_day(m, d))
+            })
+        };
+        // A modifier can be part of the month span (`around April`).
+        let last = after - 1;
+        if after < starts.len()
+            && (is_space(gap(after)) || word(last).len() <= 4 && gap(after).strip_prefix('.').is_some_and(joins_words))
+            && impossible(last, after)
+        {
+            rejected.push(f.span);
+            // Only the adjacent bare year belongs to this date. A new
+            // clause, a complete ISO date or another month stays intact.
+            if let Some(year) = filters.get(i + 1)
+                && matches!(&year.kind, FilterKind::Temporal(t) if t.grain == TimeGrain::Year)
+                && year.surface.len() == 4
+                && is_whole(&year.surface)
+                && starts.get(after + 1) == Some(&doc.from_source(view, year.span).start)
+                && joins_words(gap(after + 1).strip_prefix(',').unwrap_or(gap(after + 1)))
+            {
+                rejected.push(year.span);
+            }
+        } else if first > 0 && is_space(gap(first)) {
+            let mut day = first - 1;
+            if day > 0
+                && (word(day).eq_ignore_ascii_case("of") || word(day).eq_ignore_ascii_case("de"))
+                && is_space(gap(day))
+            {
+                day -= 1;
+            }
+            if impossible(first, day) {
+                rejected.push(f.span);
+            }
+        }
+    }
+    if !rejected.is_empty() {
+        filters.retain(|f| rejected.binary_search_by_key(&f.span.start, |s| s.start).is_err());
+    }
+}
+
 fn is_subspan_of_money_or_quantity(doc: &Document, span: Span) -> bool {
     let span_len = span.end.saturating_sub(span.start);
     for key in [Key::<Money>::DEFAULT, GRAMMAR_MONEY] {

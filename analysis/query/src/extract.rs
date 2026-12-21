@@ -82,6 +82,7 @@ pub(crate) fn extract_filters(doc: &Document) -> Vec<QueryFilter> {
     refused_counts::drop_refused_counted_moves(doc, &mut filters, &refused);
 
     filters.sort_by_key(|f| (f.span.start, f.span.end));
+    temporals::drop_impossible_months(doc, &mut filters);
     filters
 }
 
