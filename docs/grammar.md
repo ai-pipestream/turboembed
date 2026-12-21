@@ -1454,9 +1454,11 @@ language and direction:
   later times. `analysis/query/tests/dutch_negated_heads.rs` checks the
   bounds and `analysis/query/tests/comparison_joins.rs` checks the joins.
 - On a bare duration, the one-pass query plan accepts a single comma
-  after a comparison on the same line. `como mínimo, 3 días` and
-  `at least, 3 days` keep the three-day lower bound. A comma between
-  two durations (`3 min, 3 days`) still separates their values.
+  after a complete comparison on the same line. `como mínimo, 3 días`
+  and `at least, 3 days` keep the three-day lower bound. The query
+  profile returns the same bare duration in these examples with and
+  without the comma. A comma still separates two durations (`3 min, 3
+  days`) or ends a clause (`the show is not over, 3 days`).
 - Recognizers-Text starts `less than 3 days after tomorrow` (English
   case 170) and `minder dan 3 dagen na morgen` (Dutch case 148) on
   tomorrow. This grammar leaves tomorrow out, and

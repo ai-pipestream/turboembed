@@ -176,14 +176,23 @@ pub(crate) fn comma_duration_cue(src: &str, toks: &[Span], value: Span) -> Optio
     let (last, prev, first) = super::prev_tokens(src, toks, before.len() as u32);
     let words: Vec<_> = [first, prev, last].into_iter().flatten().map(|(sp, w)| (sp, w.to_lowercase())).collect();
     let lower: Vec<_> = words.iter().map(|(_, w)| w.as_str()).collect();
+    // The shared table also accepts clauses that can end at a comma
+    // (`the show is not over, 3 days`, `wait no more, 3 days delivery`).
+    // Only carry complete duration heads across it.
     let (n, cue) = match lower.as_slice() {
-        [.., head, "de"] if crate::move_head::is_mas(head) => (2, turbo_grammar::time::ComparisonCue::Gt),
-        [.., "menos", "de"] => (2, turbo_grammar::time::ComparisonCue::Lt),
-        _ => turbo_grammar::time::comparison_cue(&lower)?,
+        ["no", head, "de"] if crate::move_head::is_mas(head) => (3, turbo_grammar::time::ComparisonCue::Lte),
+        _ => turbo_grammar::time::comparison_cue(&lower).filter(|(n, _)| {
+            matches!(
+                &lower[lower.len() - n..],
+                ["minimum" | "maximum"]
+                    | ["at", "least" | "most"]
+                    | ["al", "menos"]
+                    | ["como", _]
+                    | ["no" | "not", "less" | "more", "than"]
+                    | ["no", "menos", "de"]
+            )
+        })?,
     };
-    if n == 1 && !matches!(lower.last(), Some(&"minimum" | &"maximum")) {
-        return None;
-    }
     let start = words[words.len() - n].0.start;
     Some((Span::new(start, value.end), super::cue_op(cue)))
 }

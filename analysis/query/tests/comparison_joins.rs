@@ -68,6 +68,9 @@ fn duration_comma_keeps_the_spaced_bound() {
         ("es", "no menos de", "3 días", Gte),
         ("es", "al menos", "3 días", Gte),
         ("en", "minimum", "3 days", Gte),
+        ("en", "maximum", "3 days", Lte),
+        ("en", "not less than", "3 days", Gte),
+        ("en", "not more than", "3 days", Lte),
         ("en", "at least", "3 days", Gte),
         ("en", "at most", "3 days", Lte),
         ("en", "no less than", "3 days", Gte),
@@ -87,6 +90,55 @@ fn duration_comma_keeps_the_spaced_bound() {
             assert_eq!(t.duration_ms, Some(if value.starts_with('3') { 259200000 } else { 5400000 }));
             assert!(plan.free_text.is_empty(), "{query:?}");
         }
+    }
+}
+
+#[test]
+fn a_comma_ends_an_ambiguous_clause_before_a_duration() {
+    let a = analyzer("en");
+    for query in [
+        "the show is not over, 3 days",
+        "wait no more, 3 days delivery",
+        "no less, 3 days",
+        "up to, 3 days",
+        "not above, 3 days",
+        "no over, 3 days",
+        "not under, 3 days",
+        "no below, 3 days",
+    ] {
+        let plan = a.analyze(query).unwrap();
+        let [f] = plan.filters.as_slice() else { panic!("{query:?}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query:?}: {f:?}") };
+        assert_eq!(f.comparison, Eq, "{query:?}");
+        assert_eq!(f.surface, "3 days");
+        assert_eq!(&query[f.span.range()], "3 days");
+        assert_eq!(f.value_span, f.span);
+        assert_eq!(t.duration_ms, Some(259200000));
+    }
+}
+
+// The profile exposes the grammar duration. For these comparison cues
+// the one-pass plan adds the bound, with or without a comma.
+#[test]
+fn duration_profile_keeps_the_same_value_with_or_without_a_comma() {
+    for (lang, head, value) in [("es", "como mínimo", "3 días"), ("en", "at least", "3 days")] {
+        let profile = QueryAnalysisProfile::builder()
+            .with_default_language(lang)
+            .with_reference_date(reference())
+            .build()
+            .unwrap();
+        let spaced = profile.analyze(&format!("{head} {value}")).unwrap();
+        let query = format!("{head}, {value}");
+        let result = profile.analyze(&query).unwrap();
+        let rows = result.temporal_filters().collect::<Vec<_>>();
+        let [(filter, time)] = rows.as_slice() else { panic!("{query:?}: {rows:?}") };
+        assert_eq!(filter.surface, value);
+        assert_eq!(&query[filter.span.range()], value);
+        assert_eq!(time.duration_ms, Some(259200000));
+        let expected = spaced.temporal_filters().collect::<Vec<_>>();
+        let [(bare, duration)] = expected.as_slice() else { panic!("{query:?}: {expected:?}") };
+        assert_eq!(bare.surface, value);
+        assert_eq!(time, duration);
     }
 }
 
@@ -145,6 +197,8 @@ fn niet_does_not_cross_a_line_or_a_loose_hyphen() {
 fn joined_calendar_moves_keep_the_inclusive_day() {
     use QueryComparisonOp::Lt;
     let a = analyzer("nl");
+    let profile =
+        QueryAnalysisProfile::builder().with_default_language("nl").with_reference_date(reference()).build().unwrap();
     let at = |s| Some(DateTime::parse(s).unwrap().local_seconds());
     for (query, op, start, end) in [
         ("niet-meer-dan 3 dagen vanaf nu", Lt, None, at("2026-07-18T00:00")),
@@ -158,5 +212,12 @@ fn joined_calendar_moves_keep_the_inclusive_day() {
         assert_eq!((f.comparison, t.start_epoch_seconds, t.end_epoch_seconds), (op, start, end), "{query:?}");
         assert_eq!(f.surface, query);
         assert!(plan.free_text.is_empty());
+        let result = profile.analyze(query).unwrap();
+        let rows = result.temporal_filters().collect::<Vec<_>>();
+        let [(filter, time)] = rows.as_slice() else { panic!("{query:?}: {rows:?}") };
+        assert_eq!(filter.span, f.span);
+        assert_eq!(filter.surface, query);
+        assert_eq!(*time, t);
+        assert!(result.free_text.is_empty());
     }
 }
