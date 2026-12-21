@@ -221,7 +221,8 @@ fn duration_suffix(src: &str, toks: &[Span], span: Span) -> Option<(Span, QueryC
     }
     let op = with_lowercase(&src[link.range()], |link| {
         with_lowercase(&src[cue.range()], |cue| match (link, cue) {
-            ("or", "more") | ("o", "más" | "mas") => Some(QueryComparisonOp::Gte),
+            ("or", "more") => Some(QueryComparisonOp::Gte),
+            ("o", w) if crate::move_head::is_mas(w) => Some(QueryComparisonOp::Gte),
             ("or", "less") | ("o", "menos") => Some(QueryComparisonOp::Lte),
             _ => None,
         })

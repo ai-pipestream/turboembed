@@ -129,7 +129,7 @@ fn refused_lengths(src: &str, toks: &[Span], lower: &[String]) -> Vec<RefusedLen
 }
 
 fn lowercase(src: &str, toks: &[Span]) -> Vec<String> {
-    toks.iter().map(|t| src[t.range()].to_lowercase()).collect()
+    toks.iter().map(|t| crate::lang_model::compose_es_accents(&src[t.range()]).to_lowercase()).collect()
 }
 
 /// The last word of the longest length of time that starts at word

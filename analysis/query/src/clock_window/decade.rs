@@ -77,7 +77,7 @@ fn year_list_end(text: &str, starts: &[u32], ends: &[u32], trigger: usize, hi: u
         || hi <= trigger + 1
         || trigger + 2 >= starts.len()
         || !token_is(text, starts, ends, trigger - 1, "los")
-        || !with_lowercase(token(trigger), |w| matches!(w, "años" | "anos"))
+        || !with_lowercase(token(trigger), |w| matches!(super::compose_es_accents(w).as_ref(), "años" | "anos"))
         || !year(trigger + 1)
     {
         return hi;

@@ -234,7 +234,7 @@ impl QueryTimeAnnotator {
                             ends[lo - 1] as usize,
                         )
                         && with_lowercase(token(lo - 1), is_es_determiner)
-                        && with_lowercase(token(i), |word| word == "mañana")))
+                        && with_lowercase(token(i), |w| crate::lang_model::compose_es_accents(w) == "mañana")))
             {
                 lo -= 1;
             }
