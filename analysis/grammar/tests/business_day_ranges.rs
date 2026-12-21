@@ -208,3 +208,51 @@ fn bare_weekday_ends_resolve_from_the_next_business_day() {
         assert_eq!(row.end, seconds(&format!("{end}T00:00")));
     }
 }
+
+#[test]
+fn a_decimal_count_is_not_the_calendar_start_of_a_business_day_move() {
+    let annotator = TimeAnnotator::english();
+    let reference = DateTime::parse("2026-07-14T00:00");
+    let seconds = |s| DateTime::parse(s).map(DateTime::local_seconds);
+    for (phrase, surface, timex, start, end) in [
+        ("1.5 to 3 business days from today", "3 business days from today", "2026-07-17", "2026-07-17T00:00", None),
+        ("1.5 to 3 working days from today", "3 working days from today", "2026-07-17", "2026-07-17T00:00", None),
+        (
+            "1.5 to three working days from today",
+            "three working days from today",
+            "2026-07-17",
+            "2026-07-17T00:00",
+            None,
+        ),
+        (
+            "1 to 3 working days from today",
+            "1 to 3 working days from today",
+            "(2026-07-15,2026-07-17,P2D)",
+            "2026-07-15T00:00",
+            Some("2026-07-17T00:00"),
+        ),
+        ("1.5 to 3.7", "1.5 to 3.7", "(XXXX-01-05,XXXX-03-07,P61D)", "2026-01-05T00:00", Some("2026-03-07T00:00")),
+        (
+            "1.5 to twenty three business days from today",
+            "twenty three business days from today",
+            "2026-08-14",
+            "2026-08-14T00:00",
+            None,
+        ),
+        ("on 1.5 to 3 business\n\ndays", "1.5", "XXXX-01-05", "2027-01-05T00:00", None),
+        ("on 1.5 to 3 business https://example.com/ days", "1.5", "XXXX-01-05", "2027-01-05T00:00", None),
+        ("on 1.5 to 3 business meetings", "1.5", "XXXX-01-05", "2027-01-05T00:00", None),
+        ("on 1.5\n\nbusiness days are different", "1.5", "XXXX-01-05", "2027-01-05T00:00", None),
+    ] {
+        let found = annotator.find(phrase, ViewId::SOURCE, reference);
+        let actual: Vec<_> = found
+            .spans
+            .iter()
+            .map(|(i, s)| {
+                let r = found.get(i);
+                (&phrase[s.range()], r.timex, r.start, r.end)
+            })
+            .collect();
+        assert_eq!(actual, [(surface, timex, seconds(start), end.and_then(seconds))], "{phrase}");
+    }
+}

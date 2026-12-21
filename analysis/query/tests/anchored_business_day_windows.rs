@@ -20,3 +20,49 @@ fn anchored_business_day_windows_preserve_the_full_phrase() {
         assert_eq!(temporal.end_epoch_seconds, DateTime::parse(end).map(DateTime::local_seconds));
     }
 }
+
+#[test]
+fn counted_business_day_windows_require_whole_counts_in_both_query_apis() {
+    let reference = Date::new(2026, 7, 14).unwrap();
+    for language in ["en", "es", "nl"] {
+        let analyzer = OnePassQueryAnalyzer::builder()
+            .with_default_language(language)
+            .with_reference_date(reference)
+            .build()
+            .unwrap();
+        let profile = turbo_query::QueryAnalysisProfile::builder()
+            .with_default_language(language)
+            .with_reference_date(reference)
+            .build()
+            .unwrap();
+        for unit in ["business", "working"] {
+            let phrase = format!("1.5 to 3 {unit} days from today");
+            let one = analyzer.analyze(&phrase).unwrap();
+            let other = profile.analyze(&phrase).unwrap();
+            assert!(one.filters.is_empty() && other.filters.is_empty(), "{language} {phrase}");
+            for free in [one.free_text, other.free_text] {
+                assert!(
+                    free.contains("1.5") && free.contains(&format!("3 {unit} days")) && free.contains("today"),
+                    "{language} {phrase}: {free}"
+                );
+            }
+
+            let phrase = format!("1 to 3 {unit} days from today");
+            let one = analyzer.analyze(&phrase).unwrap();
+            let other = profile.analyze(&phrase).unwrap();
+            let [filter] = one.filters.as_slice() else { panic!("{language} {phrase}: {:?}", one.filters) };
+            let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{filter:?}") };
+            assert_eq!(filter.comparison, QueryComparisonOp::Range);
+            assert_eq!(other.filters.len(), 1, "{language} {phrase}");
+            let (f, u) = other.temporal_filters().next().unwrap();
+            for (span, surface, start, end) in [
+                (filter.span, &filter.surface, t.start_epoch_seconds, t.end_epoch_seconds),
+                (f.span, &f.surface, u.start_epoch_seconds, u.end_epoch_seconds),
+            ] {
+                assert_eq!((&phrase[span.range()], surface.as_str()), (phrase.as_str(), phrase.as_str()), "{language}");
+                assert_eq!(start, DateTime::parse("2026-07-15T00:00").map(DateTime::local_seconds));
+                assert_eq!(end, DateTime::parse("2026-07-18T00:00").map(DateTime::local_seconds));
+            }
+        }
+    }
+}

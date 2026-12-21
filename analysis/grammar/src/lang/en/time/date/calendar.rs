@@ -186,23 +186,11 @@ pub(super) fn dot_md(raw: &str) -> Option<(i64, i64)> {
     ((1..=12).contains(&m) && day_fits(m, d)).then_some((m, d))
 }
 
-/// Whether lexeme `i` is a duration unit word: `days`, `weeks`.
-fn unit_at(c: &Ctx<'_>, i: usize) -> bool {
-    use crate::engine::Grammar;
-    i < c.lexed.len() && super::super::ENGLISH_TIMES.lexicon().lookup(c.word(i)).iter().any(|e| e.dim == UNIT)
-}
-
-/// Whether lexeme `i` is a number, in digits or in words.
-fn number_at(c: &Ctx<'_>, i: usize) -> bool {
-    use crate::engine::Grammar;
-    i < c.lexed.len()
-        && (c.lexeme(i).kind == Kind::Numeral || !crate::lang::en::ENGLISH.lexicon().lookup(c.word(i)).is_empty())
-}
-
 /// Whether the decimal that ends at `end` counts a unit: `1.5 days`, or
 /// the lower end of a counted range, `1.5 to 3 days`, `1.5 - 3 days`,
 /// `between 1.5 and 3 days`.
-fn counts_unit(c: &Ctx<'_>, end: usize) -> bool {
+fn counts_unit(c: &Ctx<'_>) -> bool {
+    let end = c.end;
     let connector = |i: usize| {
         i < c.lexed.len()
             && matches!(
@@ -210,14 +198,23 @@ fn counts_unit(c: &Ctx<'_>, end: usize) -> bool {
                 "to" | "-" | "\u{2013}" | "~" | "through" | "thru" | "till" | "til" | "until" | "and"
             )
     };
-    unit_at(c, end) || (connector(end) && number_at(c, end + 1) && unit_at(c, end + 2))
+    // The chart to the right is complete. Read a whole UNIT, including
+    // `business days` and `working days`, rather than guessing from its
+    // first word. A calendar date in another paragraph is independent.
+    let unit_at = |i| {
+        c.nodes_at(i, UNIT).any(|unit| {
+            let span = Ctx { end: unit.end as usize, ..*c };
+            !span.has_paragraph_break() && !span.has_skipped_address()
+        })
+    };
+    unit_at(end) || (connector(end) && c.nodes_at(end + 1, AMOUNT).any(|amount| unit_at(amount.end as usize)))
 }
 
 pub(in crate::lang) fn b_md_dot(_: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    if counts_unit(c, c.end) {
+    let (m, d) = dot_md(c.raw(c.start))?;
+    if counts_unit(c) {
         return None;
     }
-    let (m, d) = dot_md(c.raw(c.start))?;
     md(c, m, d)
 }
 
