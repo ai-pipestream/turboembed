@@ -211,6 +211,38 @@ pub(crate) fn slash_day_trigger(text: &str, starts: &[u32], ends: &[u32], i: usi
     true
 }
 
+/// A price sign inside a window hides a date or clock from its cue
+/// (`before $2.1.2026` leaves only `2026`). Start a window on the
+/// numeric token just as at the beginning of a query. The comparison
+/// reader can then apply the cue to the complete date or clock.
+///
+/// A dotted date is one query token. The grammar sees its year as a
+/// separate numeral and can turn `2.1.2026 ½ hour ago` into a move of
+/// 2026.5 hours. Cut before the fraction so each gets its own reading.
+pub(super) fn date_boundary(text: &str, starts: &[u32], ends: &[u32], k: usize, hi: usize) -> bool {
+    let token = |i| token_at(text, starts, ends, i);
+    let start = starts[k] as usize;
+    if token(k).as_bytes().first().is_some_and(u8::is_ascii_digit)
+        && text[..start].ends_with(crate::extract::is_price_sign)
+        && !crate::extract::is_currency_adjacent(text, start, ends[k] as usize)
+    {
+        return true;
+    }
+    let date = token(k - 1);
+    let Some((day_month, year)) = date.rsplit_once('.') else { return false };
+    let Some((day, month)) = day_month.split_once('.') else { return false };
+    let digits = |w: &str| !w.is_empty() && w.bytes().all(|b| b.is_ascii_digit());
+    if !matches!(year.len(), 2 | 4) || !digits(year) || ![day, month].iter().all(|w| w.len() <= 2 && digits(w)) {
+        return false;
+    }
+    crate::extract::include_fraction(text, start, token(k)) < start
+        || k + 2 < hi
+            && digits(token(k))
+            && &text[ends[k] as usize..starts[k + 1] as usize] == "/"
+            && digits(token(k + 1))
+            && with_lowercase(token(k + 2), crate::extract::is_unit)
+}
+
 /// Whether token `k` is a dotted day and month in one token (`15.06`).
 fn dotted_day_at(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
     let w = &text[starts[k] as usize..ends[k] as usize];

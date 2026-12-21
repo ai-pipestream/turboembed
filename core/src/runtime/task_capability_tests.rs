@@ -115,3 +115,24 @@ fn an_unavailable_encoder_cannot_inherit_a_supported_rerank_cell() {
     assert_eq!(cap.speed_ratio, 0.0);
     assert!(cstr(&cap.benchmark).is_empty());
 }
+
+#[test]
+fn extractive_qa_is_unsupported_on_a_backend_that_loads_no_raw_weights() {
+    static COMPILED_ONLY: backend::turbo_backend = backend::turbo_backend {
+        name: c"compiled".as_ptr(),
+        formats: backend::format_bit(backend::TURBO_FORMAT_OPENVINO_IR),
+        ..crate::cpu::BACKEND
+    };
+    assert!(COMPILED_ONLY.embed_write_ranges.is_some(), "the range write is offered, so only the format refuses");
+    for precision in [TURBO_PRECISION_MODEL, TURBO_PRECISION_FASTEST, TURBO_PRECISION_EXACT] {
+        let cap = report(&COMPILED_ONLY, ARCH, GPU, TURBO_TASK_EXTRACTIVE_QA, precision);
+        assert_eq!(cap.status, backend::TURBO_CAP_UNSUPPORTED, "{}", cstr(&cap.reason));
+        assert_eq!((cap.dtype, cap.options_honored), (0, 0));
+        assert_eq!(
+            cstr(&cap.reason),
+            "extractive QA bundles carry raw safetensors weights alone, which this backend does not load"
+        );
+        let embed = report(&COMPILED_ONLY, ARCH, GPU, TURBO_TASK_EMBED, precision);
+        assert_eq!(embed.status, backend::TURBO_CAP_EXPERIMENTAL, "{}", cstr(&embed.reason));
+    }
+}

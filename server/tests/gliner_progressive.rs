@@ -127,10 +127,7 @@ fn request(text: &str, with_gliner: bool) -> AnalyzePipelineRequest {
         open_span: with_gliner.then(|| OpenSpanSchema {
             labels: vec!["person".into(), "location".into()],
             threshold: Some(0.0),
-            nested: false,
-            prompts: Vec::new(),
-            token_windows: false,
-            ensemble: None,
+            ..Default::default()
         }),
         ..Default::default()
     }
@@ -165,14 +162,7 @@ async fn over_skipped_tokens(also: Option<turbo_analysis::KeyId>) -> DocumentGra
             initial_graph,
             model: "gliner".into(),
             steps: vec!["turbo-tokenize:uax29-untyped".into(), "turbo:gliner".into()],
-            open_span: Some(OpenSpanSchema {
-                labels: vec!["person".into()],
-                threshold: None,
-                nested: false,
-                prompts: Vec::new(),
-                token_windows: false,
-                ensemble: None,
-            }),
+            open_span: Some(OpenSpanSchema { labels: vec!["person".into()], ..Default::default() }),
             ..Default::default()
         },
     )
@@ -372,14 +362,7 @@ async fn case_fold_projects_tokens_and_gliner_validates_its_schema() {
     assert_eq!(error.code(), tonic::Code::InvalidArgument);
     assert!(error.message().contains("turbo:gliner requires model to name a converted GLiNER package"));
     let mut unexpected = request("Ann", false);
-    unexpected.open_span = Some(OpenSpanSchema {
-        labels: vec!["person".into()],
-        threshold: None,
-        nested: false,
-        prompts: Vec::new(),
-        token_windows: false,
-        ensemble: None,
-    });
+    unexpected.open_span = Some(OpenSpanSchema { labels: vec!["person".into()], ..Default::default() });
     let error = client.analyze_document_progressive(unexpected).await.unwrap_err();
     assert_eq!(error.code(), tonic::Code::InvalidArgument);
     assert!(error.message().contains("turbo:gliner"));
@@ -430,10 +413,7 @@ async fn real_package_builds_the_complete_analysis_graph() {
             open_span: Some(OpenSpanSchema {
                 labels: vec!["person".into(), "organization".into(), "location".into()],
                 threshold: Some(0.8),
-                nested: false,
-                prompts: Vec::new(),
-                token_windows: false,
-                ensemble: None,
+                ..Default::default()
             }),
             pii_output: Some(PiiOutputOptions { full_text: true, ..Default::default() }),
             ..Default::default()

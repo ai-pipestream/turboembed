@@ -18,7 +18,7 @@
 use std::cmp::Ordering;
 use std::sync::Arc;
 
-use turbo_analysis::{Annotator, Error, FilterRule, Layer, Refs, Spans};
+use turbo_analysis::{Annotator, Error, FilterRule, Layer, Refs, Spans, TagConcept};
 use turbo_analysis_layers::{Entities, Tag, TagSet};
 
 /// The order entity types keep when names are merged: `String.compareTo`
@@ -95,18 +95,27 @@ pub(crate) fn union_kinds(layers: &[&Entities]) -> Result<Arc<TagSet>, String> {
         }
         layer.check().map_err(|detail| format!("entity layer {l}: {detail}"))?;
     }
-    let labels: Vec<&str> =
-        layers.iter().flat_map(|l| (0..l.kinds.len()).map(|i| l.kinds.label(Tag(i as u16)))).collect();
-    let mut unique: Vec<&str> = Vec::with_capacity(labels.len());
-    for label in labels {
-        if !unique.contains(&label) {
-            unique.push(label);
+    let entries: Vec<(&str, Option<&str>, Option<&str>)> = layers
+        .iter()
+        .flat_map(|l| {
+            (0..l.kinds.len()).map(move |i| {
+                let t = Tag(i as u16);
+                (l.kinds.label(t), l.kinds.iri(t), l.kinds.scheme(t))
+            })
+        })
+        .collect();
+    let mut unique: Vec<(&str, Option<&str>, Option<&str>)> = Vec::with_capacity(entries.len());
+    for entry in entries {
+        if !unique.contains(&entry) {
+            unique.push(entry);
         }
     }
     if unique.len() > u16::MAX as usize + 1 {
         return Err("more than 65536 entity types".into());
     }
-    Ok(TagSet::new(&first.kinds.name, &unique))
+    let names: Vec<&str> = unique.iter().map(|&(n, _, _)| n).collect();
+    let concepts: Vec<TagConcept> = unique.iter().map(|&(_, iri, scheme)| TagConcept::new(iri, scheme)).collect();
+    TagSet::try_with_concepts(&first.kinds.name, &names, concepts)
 }
 
 /// The entities of `layers` taken together, as `drop_overlapping` leaves
@@ -146,7 +155,12 @@ pub fn merge(layers: &[&Entities]) -> Result<Entities, String> {
             out.spans.push(layer.spans.get(ix));
         }
         out.tokens.push(layer.tokens[e]);
-        out.kind.push(kinds.tag(layer.kinds.label(layer.kind[e])).expect("every label is in the union"));
+        let t = layer.kind[e];
+        out.kind.push(
+            kinds
+                .tag_with_concept(layer.kinds.label(t), layer.kinds.iri(t), layer.kinds.scheme(t))
+                .expect("every label is in the union"),
+        );
         out.score.push(layer.score[e]);
     }
     Ok(out)

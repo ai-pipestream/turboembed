@@ -40,8 +40,7 @@ Verdict formats, in an issue comment or a submitted review:
 Usage:
   approval_gate.py --pr N [--head SHA]     check one PR (exit 0 approved, 1 not)
   approval_gate.py --merge-group           check the PRs in a merge_group event
-  approval_gate.py --event                 check a pull_request, issue_comment or
-                                           pull_request_review event
+  approval_gate.py --event                 check a PR signal, comment or review event
 Add --status to post commit status "approval-gate" on the checked sha (needs
 statuses: write; the exit is then 0 once the status is posted, whatever it
 says), --json for machine output and --git-dir PATH for a clone in which
@@ -58,11 +57,13 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 REPO = os.environ.get("GITHUB_REPOSITORY", "ai-pipestream/turboembed")
 API = os.environ.get("GITHUB_API_URL", "https://api.github.com")
 CONTEXT = "approval-gate"
+SIGNAL_PATH = ".github/workflows/approval-pr.yml"
 NEED = 2
 
 SHA = r"[0-9a-f]{40}(?![0-9a-f])"
@@ -662,6 +663,58 @@ def merge_group_prs(event: dict) -> list[tuple[int, str]]:
     return found
 
 
+def signaled_pr(event: dict, target: list[str]) -> dict | None:
+    """Resolve a PR update using GitHub's run metadata, never the PR-controlled title or artifacts."""
+    run = event["workflow_run"]
+    paths = {run.get("path"), (event.get("workflow") or {}).get("path")} - {None}
+    if (
+        event.get("action") != "completed"
+        or (event.get("repository") or {}).get("full_name") != REPO
+        or run.get("event") != "pull_request"
+        or run.get("conclusion") != "success"
+        or paths != {SIGNAL_PATH}
+    ):
+        return None
+
+    source = run.get("head_repository") or {}
+    owner = (source.get("owner") or {}).get("login")
+    branch = run.get("head_branch")
+    sha = run.get("head_sha")
+    if not (source.get("id") and owner and branch and sha):
+        return None
+
+    def same_source(tip: dict) -> bool:
+        return (
+            (tip.get("repo") or {}).get("id") == source["id"]
+            and tip.get("ref") == branch
+            and tip.get("sha") == sha
+        )
+
+    # GitHub can omit the PR links for a fork. Require one live match on
+    # the exact source even then. A delayed run cannot select an old head.
+    links = run.get("pull_requests") or []
+    head = urllib.parse.urlencode({"head": f"{owner}:{branch}"})
+    try:
+        candidates = get_all(f"repos/{REPO}/pulls?state=open&{head}")
+    except Exception:
+        # An API outage during a draft or base change must not leave a
+        # previous success on a head GitHub has already linked to this run.
+        if len(links) == 1 and same_source(links[0]["head"]):
+            target.append(sha)
+        raise
+    matches = []
+    for pr in candidates:
+        if not same_source(pr["head"]):
+            continue
+        if links and not any(link["number"] == pr["number"] and link["head"]["sha"] == sha for link in links):
+            continue
+        matches.append(pr)
+    if len(matches) != 1:
+        print(f"approval-gate: PR signal matched {len(matches)} open pull requests at this head")
+        return None
+    return matches[0]
+
+
 def run(argv: list[str], target: list[str]) -> int:
     """Checks what the arguments name. `target` receives the sha the status
     goes on as soon as it is known, so a failure later can still be posted
@@ -682,7 +735,7 @@ def run(argv: list[str], target: list[str]) -> int:
             if not checks:
                 raise RuntimeError("the merge group maps to no pull request")
         else:
-            pr = event.get("pull_request") or {}
+            pr = signaled_pr(event, target) if "workflow_run" in event else event.get("pull_request")
             if not pr and "pull_request" in (event.get("issue") or {}):
                 pr = get(f"repos/{REPO}/pulls/{event['issue']['number']}")
             if not pr:

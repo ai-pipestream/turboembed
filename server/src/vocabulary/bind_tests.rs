@@ -293,7 +293,9 @@ fn learned_stopwords_preserve_composition_and_yake_uses_folded_terms() {
     let mut code = Strs::default();
     code.push("en");
     let language = Language { code, score: vec![1.0] };
-    let (terms,) = turbo_stem::TermAnnotator::default().annotate((view, tokens, Some(&language), None, None)).unwrap();
+    let (terms,) = turbo_stem::TermAnnotator::default()
+        .annotate((view, tokens, Some(&language), None, None, None, None, None))
+        .unwrap();
     assert_eq!(terms.folded.get(0), "cafe");
     let yake = bound.yake_annotator();
     let entries = yake.inner.extractor().stopwords();

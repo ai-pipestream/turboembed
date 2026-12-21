@@ -18,12 +18,6 @@ use std::time::{Duration, Instant};
 use common::*;
 use turbo::*;
 
-fn bundle() -> std::path::PathBuf {
-    turbo_pins::require(std::path::PathBuf::from(
-        std::env::var_os("TURBO_TEST_BUNDLE").expect("TURBO_TEST_BUNDLE is not set"),
-    ))
-}
-
 fn ms(d: Duration) -> f64 {
     d.as_secs_f64() * 1e3
 }
@@ -35,7 +29,7 @@ fn ms(d: Duration) -> f64 {
 fn timed_load(name: &str, native: bool) -> (Loaded, &'static str) {
     turbo::npu::set_native(Some(native));
     let t = Instant::now();
-    let l = Loaded::load_on(&bundle(), |rt| first_of(rt, "npu").expect("an npu device"))
+    let l = Loaded::load_on(&required_bundle(), |rt| first_of(rt, "npu").expect("an npu device"))
         .unwrap_or_else(|e| panic!("{e:?}"));
     let total = t.elapsed();
     let from = turbo::npu::last_load().expect("a load on this thread");

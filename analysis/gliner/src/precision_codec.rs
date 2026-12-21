@@ -1,4 +1,6 @@
-use turbo_analysis::export::{ExportError, ImportCx, LayerCodec, Reader, Writer};
+use turbo_analysis::export::{
+    ExportError, ImportCx, LayerCodec, Reader, Writer, get_tagset_concepts, put_tagset_concepts,
+};
 use turbo_analysis::{Document, IxRange, Layer, Span, TagSet, ViewId};
 use turbo_analysis_layers::{CustomKinds, Tokens};
 
@@ -130,6 +132,7 @@ impl LayerCodec for PrecisionCandidates {
             put_decision(&mut w, self.decision[i]);
         }
         put_kinds(&mut w, &self.kinds)?;
+        put_tagset_concepts(&mut w, &self.kinds)?;
         Ok(w.finish())
     }
 
@@ -155,7 +158,8 @@ impl LayerCodec for PrecisionCandidates {
             out.score.push(r.f64()?);
             out.decision.push(get_decision(&mut r, &out.custom_kinds)?);
         }
-        out.kinds = get_kinds(&mut r)?;
+        let kinds = get_kinds(&mut r)?;
+        out.kinds = get_tagset_concepts(&mut r, kinds)?;
         if !r.is_done() {
             return Err(ExportError::Malformed("trailing precision payload bytes".into()));
         }

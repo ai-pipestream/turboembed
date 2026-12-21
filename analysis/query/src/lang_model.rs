@@ -350,8 +350,9 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
         return true;
     }
     let has_digit = tok.bytes().any(|b| b.is_ascii_digit());
-    let is_currency_num = has_digit && text.as_bytes().get(s.wrapping_sub(1)) == Some(&b'$');
-    if (has_digit && !is_currency_num)
+    if (has_digit
+        && !crate::extract::is_currency_adjacent(text, s, e)
+        && !crate::extract::follows_bare_priced_fraction(text, s))
         || tok.chars().all(|c| {
             matches!(c, ':' | '/' | '-' | '.' | ',' | '<' | '>' | '=' | '\u{2264}' | '\u{2265}' | '\u{2a7d}' | '\u{2a7e}')
         })
@@ -418,10 +419,12 @@ pub(crate) fn glued_bound_suffix(lower: &str) -> bool {
 /// Whether a lowercased token continues a Spanish ordinal day inside a
 /// time window: the masculine ordinal words from fifth to thirtieth that
 /// head or continue a day of the month (`el quinto de julio`, `el
-/// trigésimo primero de julio`), and the `º` and `ª` indicators of a
-/// dotted abbreviation (`1.º`, `1.ª`, whose dot the tokenizer drops).
-/// Without them the window stops before the ordinal and the grammar
-/// reads the month alone, or the last word of a compound ordinal alone.
+/// trigésimo primero de julio`), the glued compound the grammar splits
+/// into those words (`vigesimoprimero`), and the `º` and `ª` indicators
+/// of a dotted abbreviation (`1.º`, `1.ª`, whose dot the tokenizer
+/// drops). Without them the window stops before the ordinal and the
+/// grammar reads the month alone, or the last word of a compound
+/// ordinal alone.
 #[rustfmt::skip]
 pub(crate) fn is_es_ordinal_ctx(lower: &str) -> bool {
     matches!(
@@ -429,7 +432,7 @@ pub(crate) fn is_es_ordinal_ctx(lower: &str) -> bool {
         "quinto" | "sexto" | "séptimo" | "septimo" | "sétimo" | "setimo" | "octavo" | "noveno" | "nono"
             | "décimo" | "decimo" | "undécimo" | "undecimo" | "duodécimo" | "duodecimo" | "decimoctavo"
             | "vigésimo" | "vigesimo" | "trigésimo" | "trigesimo" | "º" | "ª"
-    )
+    ) || (lower.len() > 9 && !lower.ends_with(['a', 's']) && turbo_grammar::lang::es::is_ordinal_word(lower))
 }
 
 /// Spanish cardinal number words, for durations (`dos horas`, `tres días`).

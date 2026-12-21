@@ -57,3 +57,54 @@ clusters, on six short documents (13 gold pairs), one with a tagger error
 
 The fixture is small and hand-built; it shows the merges complement each
 other, not how they do on any corpus.
+
+## Ontology concept linking
+
+`OntologyProvider` (in `turbo-entity-linker`) links `Entities` mentions to
+concept IRIs in an external concept scheme or ontology loaded from a path
+or byte slice the caller supplies (no ontology datasets are bundled):
+
+- **SKOS** (Turtle and RDF/XML): `skos:prefLabel`, `skos:altLabel`,
+  `skos:hiddenLabel`, `skos:definition`, `skos:broader`, `skos:narrower`,
+  `skos:related`, and BCP 47 language tags (`@lang`, `xml:lang`).
+- **OWL classes** (Turtle and RDF/XML): `owl:Class` and `rdfs:Class`
+  subjects with `rdfs:label`, `skos:definition` (or `rdfs:comment`), and
+  named `rdfs:subClassOf` parents.
+- **Apache Ossie YAML**: `name` (or `concept`), `iri` (or `IRI`, with
+  `prefixes` expansion), `description`, `aliases`, `extends`, and
+  `relationships`.
+
+`SchemeReadOptions` validates every loaded scheme strictly and refuses by
+name:
+
+- duplicate concept IRIs (`SchemeError::DuplicateConceptIri`);
+- a concept with no preferred label (`SchemeError::MissingLabel`);
+- a concept with no preferred label matching a requested language filter
+  (`SchemeError::NoLabelInRequestedLanguages`).
+
+At load time, `ConceptEncoder` embeds each concept's canonical passage
+(preferred labels, distinct alternative labels, and definitions) on the
+configured device (CPU or GPU) in batched forward passes and stores the
+vectors in `turbo-vector-index` (`VectorIndex`). `broader`, `narrower`,
+`related`, and `subClassOf` links are symmetrized across the scheme into
+`related_ids` for document-level coherence scoring.
+
+During analysis, `EntityVectors` (in `turbo-analysis-embed`) pools
+`Vectors<Entities>` on the device from the document's `Subwords` windows
+via `turbo_embed_write_ranges`, and `EntityLinker` queries
+`OntologyProvider` in place with no device transfers during linking.
+Candidates come from both normalized alias lookup and dense
+nearest-neighbour search, carrying the concept IRI as `kb_id`, the scheme
+identifier as `provider_id`, and exact cosine similarity in
+`vector_score`.
+
+`analysis/entity-linker/tests/ontology_eval.rs` evaluates 44 mentions (exact
+labels, acronyms, surface-divergent paraphrases, polysemous aliases, and
+out-of-domain `NIL` distractors) against a 32-concept W3C SOSA, DCAT, and
+clean-energy SKOS Turtle scheme:
+
+| Mode | Encoder | P | R | F1 |
+| --- | --- | --- | --- | --- |
+| alias match alone | none | 1.000 | 0.650 | 0.788 |
+| hybrid (alias + dense + coherence) | deterministic CI index | 1.000 | 1.000 | 1.000 |
+| hybrid (alias + dense + coherence) | `nomic-ai/nomic-embed-text-v1.5` (CUDA) | 0.950 | 0.950 | 0.950 |

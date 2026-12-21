@@ -2,11 +2,10 @@
  *
  *   cc -std=c11 -I include docs/setup/embed.c -L target/release -lturbo \
  *      -Wl,-rpath,$PWD/target/release -o embed
- *   ./embed testdata/tiny-bert-bundle 0 model
+ *   ./embed testdata/tiny-bert-bundle cpu model
  *
- * Arguments: the bundle directory, a runtime device index (as
- * `turbo_runtime_device_info` lists them; the CPU is the last), and a
- * tier: model, fastest or exact. */
+ * Arguments: the bundle directory, cpu or a runtime device index, and
+ * a tier: model, fastest or exact. */
 #include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -31,15 +30,22 @@ static int tier(const char *s, uint32_t *precision) {
     return 1;
 }
 
-int main(int argc, char **argv) {
-    /* The device index is decimal digits only: no sign, no spaces, no wrap past 32 bits. */
+/* Decimal digits only: no sign, no spaces, no wrap past 32 bits. */
+static int device_index(const char *s, uint32_t *index) {
+    if (*s < '0' || *s > '9') return 0;
     char *end = NULL;
     errno = 0;
-    unsigned long device = argc == 4 ? strtoul(argv[2], &end, 10) : 0;
-    uint32_t precision = 0;
-    if (argc != 4 || !tier(argv[3], &precision) || argv[2][0] < '0' || argv[2][0] > '9' || *end != '\0' ||
-        errno == ERANGE || device != (uint32_t)device) {
-        fprintf(stderr, "usage: %s <bundle-dir> <device> <model|fastest|exact>\n", argv[0]);
+    unsigned long value = strtoul(s, &end, 10);
+    if (*end != '\0' || errno == ERANGE || value != (uint32_t)value) return 0;
+    *index = (uint32_t)value;
+    return 1;
+}
+
+int main(int argc, char **argv) {
+    int cpu = argc == 4 && !strcmp(argv[2], "cpu");
+    uint32_t device = UINT32_MAX, precision = 0;
+    if (argc != 4 || !tier(argv[3], &precision) || (!cpu && !device_index(argv[2], &device))) {
+        fprintf(stderr, "usage: %s <bundle-dir> <cpu|device-index> <model|fastest|exact>\n", argv[0]);
         return 2;
     }
     printf("library: %s\n", turbo_version());
@@ -62,9 +68,18 @@ int main(int argc, char **argv) {
         turbo_device_info info = {.struct_size = sizeof info};
         if (check(turbo_runtime_device_info(rt, i, &info, &err), &err, "turbo_runtime_device_info")) goto done;
         printf("device %u: %s (%s)\n", i, info.name, info.arch);
+        if (cpu && device == UINT32_MAX && info.kind == TURBO_DEVICE_CPU && !strcmp(info.backend, "cpu"))
+            device = i;
+    }
+    if (cpu) {
+        if (device == UINT32_MAX) {
+            fprintf(stderr, "no CPU device reported by the runtime\n");
+            goto done;
+        }
+        printf("selected CPU device %u\n", device);
     }
 
-    if (check(turbo_context_create(rt, (uint32_t)device, &ctx, &err), &err, "turbo_context_create")) goto done;
+    if (check(turbo_context_create(rt, device, &ctx, &err), &err, "turbo_context_create")) goto done;
     if (check(turbo_model_load(ctx, text(argv[1]), &model, &err), &err, "turbo_model_load")) goto done;
 
     /* 0 for max_batch and max_seq: the model's. */

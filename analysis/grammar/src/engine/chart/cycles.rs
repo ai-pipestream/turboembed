@@ -13,7 +13,7 @@ pub(super) fn guards(rules: &[Rule], dims: usize) -> Vec<bool> {
             for item in r.items {
                 match item {
                     Item::Node { dim, .. } if input.is_none() => input = Some(usize::from(dim.0)),
-                    Item::Word { optional: true, .. } | Item::Separator => {}
+                    Item::Word { optional: true, .. } | Item::Separator | Item::GluedDash => {}
                     _ => return None,
                 }
             }
