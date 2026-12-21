@@ -91,12 +91,21 @@ fn entre_days_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let uno = (c.start + 1..c.end.saturating_sub(2))
         .any(|i| c.word(i) == "y" && matches!(c.word(i + 1), "uno" | "un" | "una") && c.word(i + 2) == "de");
     use crate::time::day_pair::{BackwardsDays, backwards_days};
-    // A year after the match belongs to the date, so a yearless leap
-    // pairing that stops short of it (`entre el 29 y el 28 de febrero de
-    // 2032`) builds nothing either and the year stays on the last day.
+    // A year the grammar attaches to the month belongs to the date
+    // (`de febrero de 2032`, `de febrero, 2032`, `de febrero en 2032`), so
+    // a yearless leap pairing that stops short of it builds nothing either
+    // and the year stays on the last day. A number the month does not take
+    // as its year (`de febrero 10 kg`, `de febrero 12:30`) leaves the
+    // pairing alone.
     let year_follows = || {
-        let at = c.end + usize::from(c.after().is_some_and(|i| matches!(c.word(i), "de" | "del")));
-        at < c.lexed.len() && c.nodes_at(at, YEAR).next().is_some()
+        let dated = |n: &crate::engine::Node| {
+            matches!(c.time_of(&n.value), Some(TimeValue::Point { point, .. })
+                if matches!(point.date, DateSpec::Cal { year: YearRef::Abs(_) | YearRef::Short(_), .. }))
+        };
+        (c.start + 1..c.end).any(|p| {
+            c.nodes_at(p, MONTHD).any(|n| n.end as usize == c.end)
+                && c.nodes_at(p, MONTHD).any(|n| n.end as usize > c.end && dated(n))
+        })
     };
     let descends = match tval(c, &range).and_then(backwards_days) {
         Some(BackwardsDays::Inverted(_)) => true,

@@ -396,7 +396,7 @@ fn a_february_29_pair_reads_the_same_leap_range_in_every_form() {
 fn a_february_29_pair_with_a_year_keeps_the_year_on_one_date() {
     for language in ["en", "es", "nl"] {
         let analyzer = analyzer(language);
-        for year in [" de 2032", " 2032", " del 2032"] {
+        for year in [" de 2032", " 2032", " del 2032", ", 2032", " del 32"] {
             for days in ["entre 29 y 28", "entre veintinueve y veintiocho"] {
                 let query = format!("{days} de febrero{year}");
                 assert_eq!(rows(&analyzer, &query).0, Vec::new(), "{language} {query}");
@@ -423,6 +423,24 @@ fn a_february_29_pair_with_a_year_keeps_the_year_on_one_date() {
                 Some(day("2026-03-01")),
             );
             assert_eq!(rows(&analyzer, &query).0, vec![row], "{language} {query}");
+        }
+    }
+}
+
+/// A number the month does not take as its year leaves the yearless leap
+/// range whole, beside its own filter.
+#[test]
+fn a_february_29_pair_keeps_its_range_beside_a_quantity_or_a_clock() {
+    for language in ["en", "es", "nl"] {
+        let analyzer = analyzer(language);
+        for days in ["entre el 29 y el 28", "entre 29 y el 28", "entre 29 y 28"] {
+            let range = format!("{days} de febrero");
+            for (tail, other) in [(" 10 kg", "10 kg"), (" 12:30", "12:30"), (" a las 12:30", "12:30")] {
+                let query = format!("{range}{tail}");
+                let surfaces: Vec<_> =
+                    analyzer.analyze(&query).unwrap().filters.into_iter().map(|f| f.surface).collect();
+                assert_eq!(surfaces, [range.as_str(), other], "{language} {query}");
+            }
         }
     }
 }
