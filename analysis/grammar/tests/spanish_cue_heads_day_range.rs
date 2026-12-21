@@ -89,3 +89,28 @@ fn paragraph_break_keeps_the_despues_move_and_the_day_range_separate() {
         &[("más de 3 días después", "2026-07-17"), ("del lunes hasta el viernes", RANGE)],
     );
 }
+
+/// The duration cannot take just the first word of a following `después de`
+/// phrase as "later". The object owns the cue, even across one soft line break.
+#[test]
+fn clock_owns_despues_with_a_complement() {
+    for gap in [" ", "\n"] {
+        let cue = format!("después{gap}de 3 en punto");
+        check_both(&format!("de hoy a 9 días {cue}"), &[("hoy", "2026-07-14"), ("9 días", "P9D"), (&cue, "T03")]);
+    }
+}
+
+/// A standalone "later" can end a phrase; a date or a shifted clock can still
+/// supply a real anchor. A different paragraph does not introduce an object.
+#[test]
+fn standalone_later_and_anchored_moves_still_bind() {
+    check_both("9 días después", &[("9 días después", "2026-07-23")]);
+    for gap in ["\n\n", "\u{2029}"] {
+        check_both(
+            &format!("9 días después{gap}de 3 en punto"),
+            &[("9 días después", "2026-07-23"), ("3 en punto", "T03")],
+        );
+    }
+    check_both("9 días después del 10 de julio", &[("9 días después del 10 de julio", "2027-07-19")]);
+    check_both("3 horas después de las 3", &[("3 horas después de las 3", "T06:00:00")]);
+}
