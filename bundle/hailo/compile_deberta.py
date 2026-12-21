@@ -95,7 +95,8 @@ def bert_recipe(group):
     return lines
 
 
-def compile_model(model, frames_path, target, directory, feed_forward_16=False, recipe_group="baseline"):
+def compile_model(model, frames_path, target, directory, feed_forward_16=False, recipe_group="baseline",
+                  translate_only=False):
     if feed_forward_16 and target != "hailo10h":
         raise ValueError("the mixed 16-bit recipe requires a Hailo-10H target")
     if feed_forward_16 and recipe_group in ("c", "d"):
@@ -120,6 +121,9 @@ def compile_model(model, frames_path, target, directory, feed_forward_16=False, 
     if actual.shape != (count, 1, seq, hidden):
         raise ValueError(f"unexpected DFC hidden-state shape {actual.shape}")
     np.testing.assert_allclose(actual[:, 0], frames["reference"], rtol=1e-3, atol=1e-3, equal_nan=False)
+    np.save(directory / "native.npy", actual[:, 0])
+    if translate_only:
+        return
     lines = [line.format(calibset=count) for line in MODEL_SCRIPT]
     if feed_forward_16:
         lines.extend(feed_forward_script(runner.get_hn_dict()["layers"]))
@@ -143,5 +147,8 @@ if __name__ == "__main__":
                         help="use 16-bit feed-forward projections in the six-block Hailo-10H encoder")
     parser.add_argument("--recipe-group", choices=RECIPE_ORDER, default="baseline",
                         help="add BERT recipe settings cumulatively through this group")
+    parser.add_argument("--translate-only", action="store_true",
+                        help="save DFC-native outputs and stop before model optimization")
     args = parser.parse_args()
-    compile_model(args.model, args.frames, args.target, args.output_directory, args.feed_forward_16, args.recipe_group)
+    compile_model(args.model, args.frames, args.target, args.output_directory, args.feed_forward_16, args.recipe_group,
+                  args.translate_only)
