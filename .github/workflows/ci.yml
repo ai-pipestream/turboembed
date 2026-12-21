@@ -14,7 +14,7 @@ jobs:
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
         with:
-          ref: 0cf5903c418821a99448a4c1db2a7159bf5112f2
+          ref: caf6536e07766678dad2f731cd1f3aab5d60d7e8
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@1.98
         with:
@@ -57,3 +57,31 @@ jobs:
       - name: Lint
         run: cargo clippy --locked -p turbo --features npu --lib --test conformance --test qa_inference -- -D warnings
 
+      - name: Verify the sealed QA graph through the model loader without inference
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --exit-code
+          cat >>core/tests/conformance/tasks.rs <<'RS'
+
+          #[test]
+          fn check_sealed_minilm_qa_ir() {
+              let dir = super::named_bundle().unwrap();
+              let qa = QaBundle::from(&dir, root());
+              let bundle = Bundle::open(&qa.dir).unwrap();
+              let m = &bundle.manifest;
+              let i = m.artifacts.iter().position(|a| a.format == manifest::Format::OpenvinoIr).unwrap();
+              let art = &m.artifacts[i];
+              let source = &art.produced_by.as_ref().unwrap().from;
+              assert!(m.artifacts.iter().any(|a| a.format == manifest::Format::Onnx && &a.name == source && a.backends.is_empty()));
+              let sha = model::artifact_sha256(m, art);
+              assert_eq!(sha, "112c32a4a0f65bd43d2b88daeb3c4748cbead511fff7e7065f9f58bdc429499d");
+              let weights = model::Weights::load(&bundle, i).unwrap();
+              let tensors = weights.tensors();
+              let desc = weights.desc(&tensors);
+              assert_eq!((desc.fixed_batch, desc.fixed_seq), (1, 128));
+              assert_eq!(weights.artifact().unwrap(), std::fs::read(dir.join(&art.files[0])).unwrap());
+              println!("{} from {} {sha}, {} x {}, xml {} bytes, bin {} bytes", art.name, source, desc.fixed_batch, desc.fixed_seq, desc.artifact_bytes, desc.artifact2_bytes);
+          }
+          RS
+          cargo test --locked -p turbo --features npu --test conformance tasks::check_sealed_minilm_qa_ir -- --exact --nocapture
