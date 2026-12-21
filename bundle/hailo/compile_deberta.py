@@ -64,9 +64,42 @@ def feed_forward_script(layers):
     ]
 
 
-def compile_model(model, frames_path, target, directory, feed_forward_16=False):
+BERT_RECIPE_GROUPS = {
+    "a": (
+        "pre_quantization_optimization(layer_norm_decomposition, equalization=disabled, "
+        "bit_decomposition_mode=uniform_precision)",
+        "quantization_param({ew_add*}, precision_mode=a16_w16)",
+    ),
+    "b": ("post_quantization_optimization(finetune, policy=enabled, batch_size=2)",),
+    "c": (
+        "allocator_param(enable_unite_soft_blocks_optimization=False, enable_automatic_wgq=fast, "
+        "enable_automatic_features_chunks=True, automatic_l4_portals=False, automatic_ddr=False, "
+        "automatic_reshapes=disabled, disable_row_per_cut=False, enable_auto_spatial_reshapes=True, "
+        "enable_fixer=max_adjcents, enable_partial_row_buffers=disabled, enable_post_split_average_buffers=False, "
+        "splitter_timeout=400, timeout=3600)",
+        "resources_param(max_compute_16bit_utilization=1.0, max_compute_utilization=0.9, "
+        "max_control_utilization=1.0, max_memory_utilization=0.85)",
+        "context_switch_param(mode=enabled, slotter_chances=200, toposort_mode=pushdown)",
+    ),
+    "d": ("performance_param(compiler_optimization_level=1, optimize_for_batch=1)",),
+}
+RECIPE_ORDER = ("baseline", "a", "b", "c", "d")
+
+
+def bert_recipe(group):
+    if group not in RECIPE_ORDER:
+        raise ValueError(f"unknown BERT recipe group {group}")
+    lines = []
+    for name in RECIPE_ORDER[1 : RECIPE_ORDER.index(group) + 1]:
+        lines.extend(BERT_RECIPE_GROUPS[name])
+    return lines
+
+
+def compile_model(model, frames_path, target, directory, feed_forward_16=False, recipe_group="baseline"):
     if feed_forward_16 and target != "hailo10h":
         raise ValueError("the mixed 16-bit recipe requires a Hailo-10H target")
+    if feed_forward_16 and recipe_group in ("c", "d"):
+        raise ValueError("feed-forward bucketing cannot be combined with the BERT context-switch recipe")
     os.environ.setdefault("USER", "turbo")
     directory.mkdir(parents=True, exist_ok=False)
     with np.load(frames_path, allow_pickle=False) as archive:
@@ -90,6 +123,7 @@ def compile_model(model, frames_path, target, directory, feed_forward_16=False):
     lines = [line.format(calibset=count) for line in MODEL_SCRIPT]
     if feed_forward_16:
         lines.extend(feed_forward_script(runner.get_hn_dict()["layers"]))
+    lines.extend(bert_recipe(recipe_group))
     script = "\n".join(lines)
     (directory / "model.alls").write_text(script)
     runner.load_model_script(script)
@@ -107,5 +141,7 @@ if __name__ == "__main__":
     parser.add_argument("output_directory", type=Path, help="new directory for intermediate stages and HEF")
     parser.add_argument("--feed-forward-16", action="store_true",
                         help="use 16-bit feed-forward projections in the six-block Hailo-10H encoder")
+    parser.add_argument("--recipe-group", choices=RECIPE_ORDER, default="baseline",
+                        help="add BERT recipe settings cumulatively through this group")
     args = parser.parse_args()
-    compile_model(args.model, args.frames, args.target, args.output_directory, args.feed_forward_16)
+    compile_model(args.model, args.frames, args.target, args.output_directory, args.feed_forward_16, args.recipe_group)
