@@ -45,8 +45,10 @@ pub(crate) static RULES: &[Rule] = &[
     rr("date_md", DATE, &[node(MD)], en::b_same),
     rr("date_wd", DATE, &[node(WD)], en::b_same),
     rr("date_dom", DATE, &[node(DOM)], en::b_same),
-    rr("date_md_year", DATE, &[node(MD), opt_word(","), node(YEAR)], en::b_md_year),
-    rr("date_md_de_year", DATE, &[node(MD), opt_word(","), node(DE), node(YEAR)], en::b_md_year),
+    rr("date_md_year", DATE, &[node(MD), opt_word(","), node(YEAR)], |v, c| md_year(c, v, false)),
+    rr("date_md_de_year", DATE, &[node(MD), opt_word(","), node(DE), node(YEAR)], |v, c| md_year(c, v, true)),
+    rr("date_md_en_year", DATE, &[node(MD), word("en"), node(YEAR)], |v, c| md_year(c, v, true)),
+    rr("date_md_sep_year", DATE, &[node(MD), glued(SEP), glued(YEAR)], md_sep_year),
     rr("date_dmy_slash", DATE, &[node(DIG), glued_word("/"), glued(DIG), glued_word("/"), glued(DIG)], |v, c| {
         en::b_dmy(&[v[0], v[1], v[2]], c)
     }),
