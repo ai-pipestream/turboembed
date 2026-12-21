@@ -78,7 +78,45 @@ fn entre_days_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     if term(&v[0]).0 == 30 && c.word(first) == "treinta" && unit {
         return None;
     }
-    days_of(v, c)
+    let range = days_of(v, c)?;
+    // Days that descend in one month build no `entre` range when either
+    // day takes an article or the last is `uno` after `y`, so the last
+    // day keeps its own reading: `entre 31 y el 2 de julio` reads `2 de
+    // julio`, and `entre 30 y uno de julio` reads as `entre el 30 y el 1
+    // de julio` does. Any other descending pair (`entre 31 y 2 de julio`,
+    // `entre 31 y dos de julio`) is the range the query refuses whole.
+    // The yearless February 29 pairing is no descent.
+    let article =
+        c.word(c.start + 1) == "el" || (c.start + 1..c.end - 1).any(|i| c.word(i) == "y" && c.word(i + 1) == "el");
+    let uno = (c.start + 1..c.end.saturating_sub(2)).any(|i| {
+        c.word(i) == "y" && matches!(c.word(i + 1), "uno" | "un" | "una") && matches!(c.word(i + 2), "de" | "del")
+    });
+    use crate::time::day_pair::{BackwardsDays, backwards_days};
+    // A year the grammar attaches to the month belongs to the date
+    // (`de febrero de 2032`, `de febrero, 2032`, `de febrero en 2032`), so
+    // a yearless leap pairing that stops short of it builds nothing either
+    // and the year stays on the last day. A number the month does not take
+    // as its year (`de febrero 10 kg`, `de febrero 12:30`) leaves the
+    // pairing alone.
+    let year_follows = || {
+        let dated = |n: &crate::engine::Node| {
+            matches!(c.time_of(&n.value), Some(TimeValue::Point { point, .. })
+                if matches!(point.date, DateSpec::Cal { year: YearRef::Abs(_) | YearRef::Short(_), .. }))
+        };
+        (c.start + 1..c.end).any(|p| {
+            c.nodes_at(p, MONTHD).any(|n| n.end as usize == c.end)
+                && c.nodes_at(p, MONTHD).any(|n| n.end as usize > c.end && dated(n))
+        })
+    };
+    let descends = match tval(c, &range).and_then(backwards_days) {
+        Some(BackwardsDays::Inverted(_)) => true,
+        Some(BackwardsDays::Leap) => year_follows(),
+        None => false,
+    };
+    if descends && (article || uno) {
+        return None;
+    }
+    Some(range)
 }
 
 /// `5 próximos años`, `2 días siguientes`: a count, a unit and the
