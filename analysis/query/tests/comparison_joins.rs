@@ -67,12 +67,23 @@ fn duration_comma_keeps_the_spaced_bound() {
         ("es", "no más de", "3 días", Lte),
         ("es", "no menos de", "3 días", Gte),
         ("es", "al menos", "3 días", Gte),
+        ("es", "por lo menos", "3 días", Gte),
+        ("en", "less than", "3 days", QueryComparisonOp::Lt),
+        ("en", "more than", "3 days", QueryComparisonOp::Gt),
+        ("en", "no fewer than", "3 days", Gte),
         ("en", "minimum", "3 days", Gte),
         ("en", "maximum", "3 days", Lte),
         ("en", "not less than", "3 days", Gte),
         ("en", "not more than", "3 days", Lte),
         ("en", "at least", "3 days", Gte),
         ("en", "at most", "3 days", Lte),
+        ("en", "at\u{2060}least", "3 days", Gte),
+        ("en", "at\u{feff}most", "3 days", Lte),
+        ("en", "no-less-than", "3 days", Gte),
+        ("en", "not-more-than", "3 days", Lte),
+        ("en", "no\u{200b}less than", "3 days", Gte),
+        ("es", "no-menos-de", "3 días", Gte),
+        ("es", "como\u{2060}mínimo", "3 días", Gte),
         ("en", "no less than", "3 days", Gte),
         ("en", "no more than", "3 days", Lte),
         ("es", "como mínimo", "1,5 horas", Gte),
@@ -105,6 +116,14 @@ fn a_comma_ends_an_ambiguous_clause_before_a_duration() {
         "no over, 3 days",
         "not under, 3 days",
         "no below, 3 days",
+        "the show is not-over, 3 days",
+        "no\u{2060}more, 3 days",
+        "at-least, 3 days",
+        "at\u{200b}least, 3 days",
+        "no\nless-than, 3 days",
+        "no-less\nthan, 3 days",
+        "no\u{2060}-less-than, 3 days",
+        "no-\u{2060}less-than, 3 days",
     ] {
         let plan = a.analyze(query).unwrap();
         let [f] = plan.filters.as_slice() else { panic!("{query:?}: {:?}", plan.filters) };
@@ -143,6 +162,34 @@ fn duration_profile_keeps_the_same_value_with_or_without_a_comma() {
 }
 
 #[test]
+fn a_comma_keeps_a_trailing_qualifier_with_its_own_value() {
+    for (lang, query, surface) in [
+        ("en", "2 hours maximum, 3 days notice", "3 days"),
+        ("en", "2 hours at least, 3 days notice", "3 days"),
+        ("en", "2 hours at\u{2060}least, 3 days notice", "3 days"),
+        ("es", "2 horas como mínimo, 3 días de antelación", "3 días"),
+        ("es", "2 horas como máximo, 3 días", "3 días"),
+        ("en", "$9 at most, 3 days delivery", "3 days"),
+        ("en", "20 kg maximum, 3 days delivery", "3 days"),
+        ("en", "2 hours no-less-than, 3 days notice", "3 days"),
+        ("en", "5 maximum, 3 days notice", "3 days"),
+    ] {
+        let plan = analyzer(lang).analyze(query).unwrap();
+        let last = plan.filters.last().unwrap();
+        assert_eq!(last.surface, surface, "{query:?}");
+        assert_eq!(last.comparison, Eq);
+        assert_eq!(last.value_span, last.span);
+        assert_eq!(&query[last.span.range()], surface);
+    }
+    for query in ["we need at least, 3 days", "2 hours, at least, 3 days", "2 hours or at least, 3 days"] {
+        let plan = analyzer("en").analyze(query).unwrap();
+        let last = plan.filters.last().unwrap();
+        assert_eq!(last.surface, "at least, 3 days", "{query:?}");
+        assert_eq!(last.comparison, Gte);
+    }
+}
+
+#[test]
 fn a_comma_does_not_join_prose_or_a_list_to_a_duration() {
     let a = analyzer("en");
     for query in [
@@ -168,6 +215,49 @@ fn a_comma_does_not_join_prose_or_a_list_to_a_duration() {
 }
 
 #[test]
+fn a_move_after_a_dutch_head_may_cross_one_line_break() {
+    let a = analyzer("nl");
+    let profile =
+        QueryAnalysisProfile::builder().with_default_language("nl").with_reference_date(reference()).build().unwrap();
+    let shifted = Some(DateTime::parse("2026-07-14T03:00").unwrap().local_seconds());
+    for (head, op, start, end) in [("minder", Gte, shifted, None), ("meer", Lte, None, shifted)] {
+        for gap in [" ", "-", "\u{2060}"] {
+            for tail in [
+                "\n3 uur na vandaag",
+                " 3\nuur na vandaag",
+                " 3 uur\nna vandaag",
+                " 3 uur na\nvandaag",
+                " 3 uur\r\nna vandaag",
+                " 3 uur\u{2028}na vandaag",
+            ] {
+                let value = format!("{head}{gap}dan{tail}");
+                let query = format!("niet{gap}{value}");
+                let plan = a.analyze(&query).unwrap();
+                let [f] = plan.filters.as_slice() else { panic!("{query:?}: {:?}", plan.filters) };
+                let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query:?}: {f:?}") };
+                assert_eq!((f.comparison, t.start_epoch_seconds, t.end_epoch_seconds), (op, start, end), "{query:?}");
+                assert_eq!(f.surface, query);
+                assert_eq!(&query[f.span.range()], query);
+                assert_eq!(&query[f.value_span.range()], value);
+                assert!(plan.free_text.is_empty(), "{query:?}");
+                let result = profile.analyze(&query).unwrap();
+                let rows = result.temporal_filters().collect::<Vec<_>>();
+                let [(filter, time)] = rows.as_slice() else { panic!("{query:?}: {rows:?}") };
+                assert_eq!(filter.span, f.span);
+                assert_eq!(filter.surface, query);
+                assert_eq!(*time, t);
+                assert!(result.free_text.is_empty());
+            }
+            let paragraph = format!("niet{gap}{head}{gap}dan 3 uur\n\nna vandaag");
+            let plan = a.analyze(&paragraph).unwrap();
+            assert!(plan.filters.iter().all(|f| !f.surface.contains('\n')));
+            let result = profile.analyze(&paragraph).unwrap();
+            assert!(result.temporal_filters().all(|(f, _)| !f.surface.contains('\n')));
+        }
+    }
+}
+
+#[test]
 fn niet_does_not_cross_a_line_or_a_loose_hyphen() {
     let a = analyzer("nl");
     let profile =
@@ -176,11 +266,6 @@ fn niet_does_not_cross_a_line_or_a_loose_hyphen() {
         for query in [
             format!("niet\n{head} dan 3 uur na vandaag"),
             format!("niet {head}\ndan 3 uur na vandaag"),
-            format!("niet {head} dan\n3 uur na vandaag"),
-            format!("niet-{head}-dan 3\nuur na vandaag"),
-            format!("niet-{head}-dan 3 uur\nna vandaag"),
-            format!("niet-{head}-dan 3 uur na\nvandaag"),
-            format!("niet {head} dan 3 uur\u{2028}na vandaag"),
             format!("niet -{head} dan 3 uur na vandaag"),
             format!("niet- {head} dan 3 uur na vandaag"),
             format!("niet {head}- dan 3 uur na vandaag"),

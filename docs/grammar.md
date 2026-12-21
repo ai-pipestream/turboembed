@@ -1450,15 +1450,18 @@ language and direction:
   is from 2026-07-17 on. Inside either head before a move from a day
   with `na`, `vanaf` or `voor`, or a move with `geleden`, a glued hyphen
   or invisible separator (U+200B, U+2060 or U+FEFF) can join the words
-  on one line. `niet-minder-dan 3 uur na vandaag` includes 03:00 and
-  later times. `analysis/query/tests/dutch_negated_heads.rs` checks the
+  on one line. After `dan` the move may cross one line break, as
+  other moves may. `niet-minder-dan 3 uur na vandaag` includes 03:00
+  and later times. `analysis/query/tests/dutch_negated_heads.rs` checks the
   bounds and `analysis/query/tests/comparison_joins.rs` checks the joins.
 - On a bare duration, the one-pass query plan accepts a single comma
   after a complete comparison on the same line. `como mínimo, 3 días`
   and `at least, 3 days` keep the three-day lower bound. The query
   profile returns the same bare duration in these examples with and
   without the comma. A comma still separates two durations (`3 min, 3
-  days`) or ends a clause (`the show is not over, 3 days`).
+  days`) or ends a clause (`the show is not over, 3 days`). A qualifier
+  after a value stays with that value. In `2 hours maximum, 3 days
+  notice`, the second duration has no upper bound.
 - Recognizers-Text starts `less than 3 days after tomorrow` (English
   case 170) and `minder dan 3 dagen na morgen` (Dutch case 148) on
   tomorrow. This grammar leaves tomorrow out, and

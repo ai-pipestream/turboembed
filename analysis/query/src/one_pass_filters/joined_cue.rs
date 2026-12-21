@@ -168,31 +168,68 @@ pub(crate) fn joined_negated_head(token: &str, after: Option<&str>) -> bool {
 /// this out of numeric widening: a price or quantity in a list is its
 /// own value. Single-word prepositions and abbreviated units such as
 /// `min` in `3 min, 3 days` do not start this reading.
-pub(crate) fn comma_duration_cue(src: &str, toks: &[Span], value: Span) -> Option<(Span, QueryComparisonOp)> {
+pub(crate) fn comma_duration_cue(
+    src: &str,
+    toks: &[Span],
+    value: Span,
+    base: &[crate::model::QueryFilter],
+) -> Option<(Span, QueryComparisonOp)> {
+    use crate::model::FilterKind;
     let before = src[..value.start as usize].trim_end_matches(super::same_line_gap_char).strip_suffix(',')?;
-    if src[value.range()].chars().any(|c| turbo_unicode::whitespace::is_line_break(c as u32)) {
+    let (start, cue) = duration_head(src, toks, before.len() as u32)?;
+    let span = Span::new(start, value.end);
+    if src[span.range()].chars().any(|c| turbo_unicode::whitespace::is_line_break(c as u32)) {
         return None;
     }
-    let (last, prev, first) = super::prev_tokens(src, toks, before.len() as u32);
-    let words: Vec<_> = [first, prev, last].into_iter().flatten().map(|(sp, w)| (sp, w.to_lowercase())).collect();
+    // A trailing qualifier in `2 hours maximum, 3 days notice` belongs
+    // to the first value. A price, quantity or plain count can own it too.
+    let prior = src[..start as usize].trim_end_matches(super::same_line_gap_char);
+    if prior.ends_with(char::is_numeric)
+        || base.iter().any(|f| {
+            f.span.end as usize == prior.len()
+                && matches!(f.kind, FilterKind::Temporal(_) | FilterKind::Money(_) | FilterKind::Quantity(_))
+        })
+    {
+        return None;
+    }
+    Some((span, super::cue_op(cue)))
+}
+
+fn duration_head(src: &str, toks: &[Span], end: u32) -> Option<(u32, turbo_grammar::time::ComparisonCue)> {
+    use turbo_grammar::time::{ComparisonCue, comparison_cue};
+    // Negated heads accept the same glued hyphens and invisible
+    // separators as widen_negated_cue. Require the whole head and link
+    // word to leave prose like `wait no more,` alone.
+    let joined = super::prev_cue_words(src, toks, end);
+    let parts: Vec<_> = joined.iter().map(|(_, word)| word.as_str()).collect();
+    if matches!(parts.as_slice(), ["no" | "not", _, "than"] | ["no", "menos", "de"])
+        && let Some((3, cue)) = comparison_cue(&parts)
+        && super::negation_gap_joins(src, (joined[0].0, parts[0]), joined[1].0)
+    {
+        return Some((joined[0].0, cue));
+    }
+    // Spanish `no más de` is read as three separate words.
+    if let (Some((_, link)), Some((_, head)), Some((sp, neg))) = super::prev_tokens(src, toks, end)
+        && link.eq_ignore_ascii_case("de")
+        && neg.eq_ignore_ascii_case("no")
+        && with_lowercase(head, crate::move_head::is_mas)
+    {
+        return Some((sp.start, ComparisonCue::Lte));
+    }
+    // Use the spaced comparison's token boundaries. A hyphen in
+    // `at-least` does not join these words.
+    let words = super::numeric_cue_words(src, toks, end);
     let lower: Vec<_> = words.iter().map(|(_, w)| w.as_str()).collect();
-    // The shared table also accepts clauses that can end at a comma
-    // (`the show is not over, 3 days`, `wait no more, 3 days delivery`).
-    // Only carry complete duration heads across it.
-    let (n, cue) = match lower.as_slice() {
-        ["no", head, "de"] if crate::move_head::is_mas(head) => (3, turbo_grammar::time::ComparisonCue::Lte),
-        _ => turbo_grammar::time::comparison_cue(&lower).filter(|(n, _)| {
-            matches!(
-                &lower[lower.len() - n..],
-                ["minimum" | "maximum"]
-                    | ["at", "least" | "most"]
-                    | ["al", "menos"]
-                    | ["como", _]
-                    | ["no" | "not", "less" | "more", "than"]
-                    | ["no", "menos", "de"]
-            )
-        })?,
-    };
-    let start = words[words.len() - n].0.start;
-    Some((Span::new(start, value.end), super::cue_op(cue)))
+    let (n, cue) = comparison_cue(&lower)?;
+    let start = words.len() - n;
+    matches!(
+        &lower[start..],
+        ["minimum" | "maximum"]
+            | ["at", "least" | "most"]
+            | ["al", "menos"]
+            | ["como", _]
+            | ["por", "lo", "menos"]
+            | ["less" | "more", "than"]
+    )
+    .then_some((words[start].0.start, cue))
 }

@@ -142,7 +142,7 @@ fn plan_filter(
             {
                 (value_span, value_span, QueryComparisonOp::Range, t.clone())
             } else {
-                enrich_temporal(src, &toks[free..], value_span, t.clone(), unit, dutch)?
+                enrich_temporal(src, &toks[free..], value_span, t.clone(), unit, dutch, base)?
             };
             Some(StructuredFilterPlan {
                 span,
@@ -371,6 +371,22 @@ fn widen_negated_cue(src: &str, toks: &[Span], val_span: Span) -> Option<(Span, 
     Some((Span::new(words[first].0, val_span.end), cue_op(cue)))
 }
 
+fn numeric_cue_words(src: &str, toks: &[Span], end: u32) -> Vec<(Span, String)> {
+    let (p1, p2, p3) = prev_tokens(src, toks, end);
+    // Split each word on the invisible separators, as the negated path
+    // does: a head joined into one token (`at<U+2060>least`) is a cue
+    // its parts spell, not a word the table cannot know.
+    [p3, p2, p1]
+        .into_iter()
+        .flatten()
+        .flat_map(|(sp, w)| {
+            cue_parts(w).into_iter().map(move |(at, part)| {
+                (Span::new(sp.start + at as u32, sp.start + (at + part.len()) as u32), part.to_lowercase())
+            })
+        })
+        .collect()
+}
+
 /// Where the operand starts when a comparison head widens a numeric or
 /// temporal value. `unit` is the word of an article unit planned just
 /// before the value (`a min`): it admits the shared `min of` head
@@ -387,19 +403,7 @@ pub(crate) fn widen_numeric_cue(
     if let Some(negated) = widen_negated_cue(src, toks, val_span) {
         return negated;
     }
-    let (p1, p2, p3) = prev_tokens(src, toks, val_span.start);
-    // Split each word on the invisible separators, as the negated path
-    // does: a head joined into one token (`at<U+2060>least`) is a cue
-    // its parts spell, not a word the table cannot know.
-    let prev: Vec<(Span, String)> = [p3, p2, p1]
-        .into_iter()
-        .flatten()
-        .flat_map(|(sp, w)| {
-            cue_parts(w).into_iter().map(move |(at, part)| {
-                (Span::new(sp.start + at as u32, sp.start + (at + part.len()) as u32), part.to_lowercase())
-            })
-        })
-        .collect();
+    let prev = numeric_cue_words(src, toks, val_span.start);
     let strs: Vec<&str> = prev.iter().map(|(_, w)| w.as_str()).collect();
     if let Some((taken, cue)) = turbo_grammar::time::comparison_cue(&strs)
         && let Some((sp, _)) = prev.get(prev.len() - taken)

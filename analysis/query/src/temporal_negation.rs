@@ -109,7 +109,7 @@ fn window_side(op: QueryComparisonOp, t: &TemporalFilter) -> Option<QueryCompari
     }
 }
 
-/// A Dutch movement comparison must share a line. The grammar can
+/// A Dutch comparison head must share a line. The grammar can
 /// leave `niet` before an unnegated window when the line ends between
 /// `minder` and `dan`.
 pub(super) fn dutch_gap(gap: &str, phrase: &str, separator_before_gap: bool) -> bool {
@@ -125,5 +125,7 @@ pub(super) fn dutch_gap(gap: &str, phrase: &str, separator_before_gap: bool) -> 
     if !comparison {
         return true;
     }
-    !phrase.chars().any(|c| turbo_unicode::whitespace::is_line_break(c as u32))
+    let rest = &phrase[head.len()..];
+    let link = rest.strip_prefix('-').unwrap_or_else(|| rest.trim_start_matches(sep));
+    link.get(..3).is_some_and(|w| w.eq_ignore_ascii_case("dan"))
 }

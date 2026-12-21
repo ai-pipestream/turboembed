@@ -281,12 +281,12 @@ fn point_move(c: &Ctx<'_>, v: &[Value], after: bool) -> Option<(Point, Duration,
     Some((point, d, moved))
 }
 
-/// A Dutch negated move stays on one line. A hyphen in either gap
-/// of the head must touch both words.
+/// Keep the Dutch comparison through `dan` on one line. The length and
+/// its anchor can then cross one line break like any other move.
 fn negated_head(c: &Ctx<'_>) -> Option<usize> {
     let head = past_cue_hyphen(c, c.start)?;
-    past_cue_hyphen(c, head)?;
-    let end = if c.word(c.start) == "niet" { c.end } else { head + 1 };
+    let link = past_cue_hyphen(c, head)?;
+    let end = if c.word(c.start) == "niet" { link + 1 } else { head + 1 };
     crate::time::comparison::horizontal_gaps(&Ctx { end, ..*c }, c.start).then_some(head)
 }
 
