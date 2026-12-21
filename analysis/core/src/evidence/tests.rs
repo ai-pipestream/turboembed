@@ -46,6 +46,8 @@ fn evidence(producer: Producer, spans: &[(u32, u32)]) -> Evidence<Marks> {
         raw: (0..n).map(|i| (i, 0.5)).collect(),
         calibrated: Vec::new(),
         abstention: Vec::new(),
+        iri: Vec::new(),
+        scheme: Vec::new(),
         layers: Arc::new(vec![LayerRef { layer: "test:marks".into(), instance: String::new() }]),
         support_row: (0..=n).collect(),
         support: (0..n).map(|i| Support { layer: 0, start: i, end: i + 1 }).collect(),

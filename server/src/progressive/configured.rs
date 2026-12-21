@@ -216,10 +216,13 @@ fn check(state: &State, at: usize, p: &ProfileConfig) -> Result<ServedProfile, S
     } else {
         None
     };
-    let relations = has("turbo:zero-shot-relations").then(|| {
+    let relations = if has("turbo:zero-shot-relations") {
         let label = OpenRelationLabel { name: "related".into(), ..Default::default() };
         config::relations(Some(&OpenRelationSchema { labels: vec![label], ..Default::default() }))
-    });
+            .map_err(|f| fail(&f.message))?
+    } else {
+        None
+    };
     let redaction = p.policy().map(|id| named_policy(state, id)).transpose().map_err(|f| fail(&f.message))?;
     // A stand-in query, with the models the profile fixes, for the query steps.
     let query = ["turbo:question", "turbo:rerank", "turbo:extractive-qa"].into_iter().any(has).then(|| PipelineQuery {
@@ -231,7 +234,7 @@ fn check(state: &State, at: usize, p: &ProfileConfig) -> Result<ServedProfile, S
         redaction: redaction.as_ref(),
         query: query.as_ref(),
         open_span,
-        relations: relations.flatten(),
+        relations,
         relation_model: p.model(ModelSlot::Relation).unwrap_or(""),
         ..StepOptions::default()
     };

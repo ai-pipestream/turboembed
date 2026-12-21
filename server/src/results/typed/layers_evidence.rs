@@ -24,6 +24,8 @@ fn project<L: CategoryScope>(cx: &mut ProjectionCx<'_>, key: KeyId) -> TypedLaye
                         raw_score: evidence.raw_of(i),
                         calibrated_probability: evidence.calibrated_of(i),
                         abstention: evidence.abstention_of(i).map(ToOwned::to_owned),
+                        iri: evidence.iri_of(i).map(ToOwned::to_owned),
+                        scheme: evidence.scheme_of(i).map(ToOwned::to_owned),
                         support: evidence
                             .support_of(i)
                             .iter()

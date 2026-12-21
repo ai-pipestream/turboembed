@@ -11,10 +11,22 @@ use super::{token_at, token_is};
 pub(super) fn token_joins_to(text: &str, starts: &[u32], ends: &[u32], k: usize, want: &[&str]) -> bool {
     let token = &text[starts[k] as usize..ends[k] as usize];
     let parts: Vec<&str> = token
-        .split(|c: char| crate::one_pass_filters::CUE_SEPARATORS.contains(&c) || c == '-')
+        .split(|c: char| {
+            crate::one_pass_filters::CUE_SEPARATORS.contains(&c) || turbo_grammar::engine::lexer::comparison_dash(c)
+        })
         .filter(|p| !p.is_empty())
         .collect();
     parts.len() == want.len() && parts.iter().zip(want).all(|(part, word)| part.eq_ignore_ascii_case(word))
+}
+
+/// U+3030 can be a token of its own between the two words.
+fn before_head(text: &str, starts: &[u32], ends: &[u32], head: usize) -> Option<usize> {
+    if head >= 2 && crate::one_pass_temporal::comparison_dash_gap(&text[ends[head - 2] as usize..starts[head] as usize])
+    {
+        Some(head - 2)
+    } else {
+        head.checked_sub(1)
+    }
 }
 
 /// A negated lower bound must reach the grammar intact even when the
@@ -25,8 +37,11 @@ pub(super) fn token_joins_to(text: &str, starts: &[u32], ends: &[u32], k: usize,
 pub(crate) fn extend_less_than(text: &str, starts: &[u32], ends: &[u32], lo: usize) -> usize {
     let word = |i, w| token_is(text, starts, ends, i, w);
     let less = if lo > 0 && word(lo, "than") { lo - 1 } else { lo };
-    if less == 0 {
-        return lo;
+    if lo > less
+        && (token_joins_to(text, starts, ends, less, &["no", "less"])
+            || token_joins_to(text, starts, ends, less, &["not", "less"]))
+    {
+        return less;
     }
     // One token can hold the whole head (`no-less-than`,
     // `no<U+2060>less<U+2060>than`): the negation is already inside it.
@@ -40,14 +55,14 @@ pub(crate) fn extend_less_than(text: &str, starts: &[u32], ends: &[u32], lo: usi
     if !joined_head {
         return lo;
     }
-    let neg = less - 1;
+    let Some(neg) = before_head(text, starts, ends, less) else { return lo };
     // The negation: `no`/`not` spaced before the head, or one token
     // with `less` (`no-less`, `no<U+2060>less`), in either joining.
     let neg_joins = token_joins_to(text, starts, ends, neg, &["no", "less"])
         || token_joins_to(text, starts, ends, neg, &["not", "less"]);
     let gap = &text[ends[neg] as usize..starts[less] as usize];
     let joined = neg_joins
-        || gap == "-"
+        || crate::one_pass_temporal::comparison_dash_gap(gap)
         || (!gap.is_empty()
             && gap.chars().all(|c| {
                 crate::one_pass_filters::CUE_SEPARATORS.contains(&c)
@@ -78,13 +93,13 @@ pub(crate) fn extend_menos_head(text: &str, starts: &[u32], ends: &[u32], lo: us
         return head;
     }
     if word(head, "menos") {
-        return if head > 0 && word(head - 1, "no") { head - 1 } else { head };
+        return before_head(text, starts, ends, head).filter(|&neg| word(neg, "no")).unwrap_or(head);
     }
     if token_joins_to(text, starts, ends, head, &["no", "menos"]) {
         return head;
     }
-    if head > 0 && token_joins_to(text, starts, ends, head, &["menos", "de"]) && word(head - 1, "no") {
-        return head - 1;
+    if token_joins_to(text, starts, ends, head, &["menos", "de"]) {
+        return before_head(text, starts, ends, head).filter(|&neg| word(neg, "no")).unwrap_or(lo);
     }
     lo
 }

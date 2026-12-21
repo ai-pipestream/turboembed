@@ -5,7 +5,7 @@
 
 use turbo_analysis::evidence::read_of;
 use turbo_analysis::{
-    Document, Error, Evidenced, Ix, Key, KeyId, Layer, Provenance, Span, Spans, Support, View, ViewId,
+    Document, Error, Evidenced, Ix, Key, KeyId, Layer, Provenance, Span, Spans, Support, Tag, TagSet, View, ViewId,
 };
 
 use crate::{Categories, CategoryScope, Chunks, Entities, Sentences, Structure, Tokens};
@@ -67,6 +67,24 @@ impl Evidenced for Entities {
             end: t.end.get() as u32,
         }));
     }
+
+    fn evidence_concepts(&self, iri: &mut Vec<(u32, String)>, scheme: &mut Vec<(u32, String)>) {
+        tag_concepts(&self.kinds, &self.kind, iri, scheme);
+    }
+}
+
+fn tag_concepts(kinds: &TagSet, tags: &[Tag], iri: &mut Vec<(u32, String)>, scheme: &mut Vec<(u32, String)>) {
+    if !kinds.has_concepts() {
+        return;
+    }
+    for (i, &tag) in tags.iter().enumerate() {
+        if let Some(v) = kinds.iri(tag) {
+            iri.push((i as u32, v.to_owned()));
+        }
+        if let Some(v) = kinds.scheme(tag) {
+            scheme.push((i as u32, v.to_owned()));
+        }
+    }
 }
 
 /// `(item, score of its best category)` for every item.
@@ -98,6 +116,10 @@ impl Evidenced for Categories<View> {
     fn raw_scores(&self, _: &Provenance, out: &mut Vec<(u32, f64)>) {
         best(self, out);
     }
+
+    fn evidence_concepts(&self, iri: &mut Vec<(u32, String)>, scheme: &mut Vec<(u32, String)>) {
+        tag_concepts(&self.categories, &self.category, iri, scheme);
+    }
 }
 
 /// The categories of units with spans: each unit's own spans, in the
@@ -118,6 +140,10 @@ macro_rules! unit_categories {
 
             fn raw_scores(&self, _: &Provenance, out: &mut Vec<(u32, f64)>) {
                 best(self, out);
+            }
+
+            fn evidence_concepts(&self, iri: &mut Vec<(u32, String)>, scheme: &mut Vec<(u32, String)>) {
+                tag_concepts(&self.categories, &self.category, iri, scheme);
             }
         }
     )*};

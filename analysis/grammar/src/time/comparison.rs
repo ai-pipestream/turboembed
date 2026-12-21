@@ -6,6 +6,14 @@ use turbo_analysis_layers::Relation;
 
 use crate::TimeAnnotator;
 
+/// The two words that can take a glued Unicode dash in a negated
+/// comparison, in English and Spanish.
+pub fn negated_less(cue: &str, head: &str) -> bool {
+    let no = cue.eq_ignore_ascii_case("no");
+    (head.eq_ignore_ascii_case("less") && (no || cue.eq_ignore_ascii_case("not")))
+        || (head.eq_ignore_ascii_case("menos") && no)
+}
+
 fn line_break(c: char) -> bool {
     turbo_unicode::whitespace::is_line_break(c as u32)
 }

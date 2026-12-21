@@ -641,6 +641,8 @@ message EntityVote
   optional double probability = 4;
   optional double calibrated_probability = 5;
   optional string abstention = 6;
+  optional string iri = 7;
+  optional string scheme = 8;
 }
 
 message SentenceAnnotation
@@ -746,6 +748,8 @@ message EntityAnnotation
   string canonical = 5;
   optional string kb_id = 6;
   repeated EntityVote votes = 7;
+  optional string iri = 8;
+  optional string scheme = 9;
 }
 
 message RelationAnnotation
@@ -754,6 +758,8 @@ message RelationAnnotation
   string kind = 2;
   uint32 subject_entity = 3;
   uint32 object_entity = 4;
+  optional string iri = 5;
+  optional string scheme = 6;
 }
 
 message CorefMentionAnnotation
@@ -2092,6 +2098,8 @@ message EvidenceAnnotation
   optional double calibrated_probability = 3;
   optional string abstention = 4;
   repeated EvidenceSupport support = 5;
+  optional string iri = 6;
+  optional string scheme = 7;
 }
 
 // One strongly-typed annotation in a TypedLayer.

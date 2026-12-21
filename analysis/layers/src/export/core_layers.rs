@@ -272,6 +272,7 @@ impl LayerCodec for Entities {
         put_tagset(&mut w, &self.kinds)?;
         put_tags(&mut w, &self.kind)?;
         put_f64s(&mut w, &self.score)?;
+        put_tagset_concepts(&mut w, &self.kinds)?;
         Ok(w.finish())
     }
     fn import(data: &[u8], cx: &mut ImportCx, _doc: &Document) -> Result<Self, ExportError> {
@@ -284,6 +285,7 @@ impl LayerCodec for Entities {
         want_len(tokens.len(), spans.len(), "token ranges")?;
         want_len(kind.len(), spans.len(), "kinds")?;
         want_len(score.len(), spans.len(), "scores")?;
+        let kinds = get_tagset_concepts(&mut r, kinds)?;
         done(&r, "entities")?;
         Ok(Entities { spans, tokens, kind, kinds, score })
     }

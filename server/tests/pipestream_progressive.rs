@@ -154,7 +154,7 @@ async fn full_pipeline_round_trips_all_seeded_layers_and_offset_modes() {
                 model: common::NAME.into(),
                 steps: steps.clone(),
                 pii_output: full_pii,
-                chunk_budget: Some(ChunkBudget { max_tokens: 18, target_tokens: 10 }),
+                chunk_budget: Some(ChunkBudget { max_tokens: 18, target_tokens: 10, size_weight: 0 }),
                 typed_result: Some(TypedResultOptions { view: 0, offsets: mode as i32, chunk_text: true }),
                 pipestream_document: payload.clone(),
                 ..Default::default()

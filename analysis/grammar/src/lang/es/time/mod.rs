@@ -109,6 +109,10 @@ impl Grammar for SpanishTimes {
         if self.query { "es-query-times" } else { "es-times" }
     }
 
+    fn calendar_categories(&self) -> Option<crate::engine::rule::CalendarCategories> {
+        Some(crate::engine::rule::CalendarCategories { month: MONTH, day: MDAY, unit: UNIT, join: TO, range: RANGE })
+    }
+
     fn lexicon(&self) -> &Lexicon {
         crate::lang::concat_lexicon(&LEXICON, super::lexicon::ENTRIES, lexicon::entries)
     }
@@ -188,29 +192,6 @@ pub(crate) fn after_article(ctx: &Ctx<'_>) -> bool {
     ctx.before().is_some_and(|p| matches!(ctx.word(p), "las" | "la"))
 }
 
-/// Whether the hour at `hour` (after `la` or `las` at `hour - 1`) is the
-/// number one.
-fn is_hour_one(ctx: &Ctx<'_>, hour: usize) -> bool {
-    match ctx.lexeme(hour).kind {
-        Kind::Numeral => {
-            let raw = ctx.raw(hour);
-            raw.bytes().all(|b| b.is_ascii_digit()) && raw.parse::<u16>().is_ok_and(|h| h == 1)
-        }
-        Kind::Word => matches!(ctx.word(hour), "un" | "uno" | "una"),
-        _ => false,
-    }
-}
-
-/// Whether the hour at `hour` is written as `una` or `1` (the singular
-/// hour form after `la`).
-fn is_singular_one(ctx: &Ctx<'_>, hour: usize) -> bool {
-    match ctx.lexeme(hour).kind {
-        Kind::Numeral => ctx.raw(hour) == "1",
-        Kind::Word => ctx.word(hour) == "una",
-        _ => false,
-    }
-}
-
 /// `Las dos personas` and `la una persona` count when the hour and noun
 /// agree in number. An unfamiliar or disagreeing word can start a clause or
 /// agenda entry (`a las tres puedes llamarme`, `a las 10 reunión`), so keep
@@ -227,8 +208,8 @@ pub(super) fn counted_noun_at(ctx: &Ctx<'_>, hour: usize, noun: usize) -> bool {
         return zone::on_line(ctx.text, ctx.lexeme(noun - 1).end as usize, zone::Region::Unspecified).is_none();
     }
     match ctx.word(hour - 1) {
-        "las" => !is_hour_one(ctx, hour) && lexicon::PLURAL_COUNTED_NOUNS.contains(&word),
-        "la" => is_singular_one(ctx, hour) && lexicon::SINGULAR_COUNTED_NOUNS.contains(&word),
+        "las" => !clock::is_hour_one(ctx, hour) && lexicon::PLURAL_COUNTED_NOUNS.contains(&word),
+        "la" => clock::is_singular_one(ctx, hour) && lexicon::SINGULAR_COUNTED_NOUNS.contains(&word),
         _ => false,
     }
 }

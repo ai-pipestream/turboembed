@@ -19,7 +19,7 @@ then says `0.1.0 levelzero cpu`. Its devices come before the CPU's.
   `-fintegrated-objemitter` (Ubuntu 24.04's `clang-20` builds it, and
   clang 21). Nothing of Level Zero is needed at build
   time without `levelzero-onednn`.
-- To run: the Level Zero loader (`libze_loader.so.1`, 1.10 or newer) and
+- To run on Linux: the Level Zero loader (`libze_loader.so.1`, 1.10 or newer) and
   Intel's GPU driver for it (`libze_intel_gpu.so.1`, the compute runtime,
   at Level Zero 1.9 or newer for in-order immediate lists), with the
   kernel's `xe` or `i915` driver bound to the GPU and
@@ -54,6 +54,46 @@ cargo build -p turbo --release --features levelzero
 The driver builds the SPIR-V for the device the first time a context
 needs a kernel, when a model or session is made; that build is not part
 of any run.
+
+### Windows
+
+Install the Intel graphics driver for the GPU. The backend opens
+`ze_loader.dll` and asks for GPU drivers. An Intel NPU on the same
+machine uses the [npu backend](npu.md#windows-notes). Finding the loader
+or listing the NPU alone does not confirm that an Arc GPU can run the
+encoder. Check the GPU requirements above.
+
+Some Windows builds of clang 20 and newer omit SPIR-V.
+Check for `spirv64` in `clang.exe --print-targets`. Without it, the
+kernel build can fail with `Unknown command line argument
+'--spirv-ext=+SPV_INTEL_subgroups'`.
+
+For a compiler with that target, install [MSYS2](https://www.msys2.org/)
+and install clang in its CLANG64 shell.
+
+```sh
+pacman -S --needed mingw-w64-clang-x86_64-clang
+```
+
+In PowerShell, set `TURBO_CLANG` to that compiler, adjusting the path
+to the MSYS2 installation. The build uses this compiler for the OpenCL kernels.
+Keep the MSVC Rust toolchain for the library and server.
+
+```powershell
+$env:TURBO_CLANG = Join-Path $env:SystemDrive "msys64\clang64\bin\clang.exe"
+& $env:TURBO_CLANG --print-targets | Select-String spirv64
+$env:TURBO_TEST_DEVICE = "levelzero"
+$env:TURBO_TEST_REQUIRE_LEVELZERO = "1"
+cargo build --locked -p turbo --release --features levelzero
+cargo test --locked -p turbo --features levelzero --test levelzero devices::listed_devices_match_the_driver -- --nocapture
+cargo test --locked -p turbo --features levelzero
+```
+
+The device test compares the PCI IDs from the loader with the backend
+listing. It prints each GPU name, architecture, loader and driver
+versions. The free memory field is zero when Sysman cannot report it.
+The Windows driver reads its debug settings from the registry. The
+backend leaves those settings alone.
 
 ### oneDNN for the linear layers
 
@@ -180,8 +220,8 @@ a layer: own <ms> ms, onednn <ms> ms)`.
   `runtime_version`, and the driver's as `driver_version` (Intel's
   packing of it, `1.3.37020`, else the number the driver reports).
   `memory_total` is the device memory a context may allocate;
-  `memory_free` is read on each call through sysman, and is 0 (unknown)
-  where sysman is not available. `arch`, the label benchmark records are
+  `memory_free` is read on each call through DRM on Linux and Sysman
+  elsewhere. A value of 0 can mean the reading is unavailable. `arch`, the label benchmark records are
   filed under, is from the PCI device id: `b70` for 0xe223, and
   `intel-<id>` for a device not named yet.
 - **Capability.** Embed is EXPERIMENTAL at every precision, honoring
