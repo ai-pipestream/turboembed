@@ -227,7 +227,27 @@ described below reach 0.958 or more against the CPU, and
 `hailortcli run2` runs it at 113 frames/s, the same on HailoRT 5.1.1 and
 5.5.0. Quantized on the short MiniLM texts alone, the compiler's emulator
 gave 0.68 on a 128-token passage. With BGE-base's 16-bit layers the
-held-out texts reach 0.975, at 91 frames/s. BGE-base's recipe lists
+held-out texts reach 0.975, at 91 frames/s.
+
+`bundle/recipes/bge-small-en-v1.5-hailo-s256.json` is BGE-small for longer
+texts: its one HEF, `hef-hailo10h-s256`, takes 256 tokens and is 8-bit
+throughout. It is a recipe of its own because the loader takes the first
+artifact for the device's `target`, so a bundle runs one frame length. Its
+calibration texts
+(`bundle/recipes/bge-small-en-v1.5.hailo10h-s256-calibration.jsonl`) are
+the 128-token HEF's and 30 passages of 36 MiniLM texts joined, so that
+every position is calibrated. On a Hailo-10H with HailoRT 5.1.1 (nDCG@10
+by `turbo-eval`, 1,406 queries, the CPU held to the same token limit):
+
+| HEF | worst reference case | `run2` frames/s | ArguAna, Hailo-10H | ArguAna, CPU F32 | embedding ArguAna |
+|---|---|---|---|---|---|
+| `hef-hailo10h-s128` | 0.953 | 113 | 0.519 | 0.538 | 100 s |
+| `hef-hailo10h-s256` | 0.965 | 59 | 0.593 | 0.609 | 168 s |
+
+The chunks were at most 126 and 254 tokens. The 256-token HEF costs about
+twice as much per frame, so short texts run faster on the 128-token one.
+
+BGE-base's recipe lists
 `"a16": ["ew_add", "normalization"]`: `hef_compile.py --a16` keeps the
 residual adds and the normalizations at 16-bit activations and weights,
 and the report says `a16=ew_add,normalization`. The calibration texts are the
