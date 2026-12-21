@@ -317,3 +317,15 @@ device.
 
 A lane's whole server test set needs about 75 GB of the runner's work
 volume, so give a device runner 100 GB or more.
+
+## Approval jobs
+
+`TURBO_CI_PR_GATE` can also select the runners for PR update signals,
+submitted or edited reviews, dismissals and completed signal runs.
+Only events that identify this repository as the PR source use the pool.
+Comments lack that information. They run on hosted Ubuntu, as do fork
+events, merge group approval checks and runs with the variable unset.
+
+The signal needs only a shell. Approval evaluation needs Git and Python 3.
+Use isolated single-job runners. The evaluator posts commit statuses and
+reads the approval script from the default branch.
