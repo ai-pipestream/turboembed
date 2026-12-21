@@ -66,8 +66,8 @@ pub use sparse_impact::{
 };
 pub use subwords::{SubwordAnnotator, SubwordsProvider, align};
 pub use vectors::{
-    ChunkVectors, ContextualTokens, Embedder, Input, Output, SentenceChunkVectors, SentenceVectors, SubwordVectors,
-    VectorAnnotator, VectorCodesProvider, VectorCodesStep, VectorOptions, VectorsProvider,
+    ChunkVectors, ContextualTokens, Embedder, EntityVectors, Input, Output, SentenceChunkVectors, SentenceVectors,
+    SubwordVectors, VectorAnnotator, VectorCodesProvider, VectorCodesStep, VectorOptions, VectorsProvider,
 };
 pub use voronoi::{VoronoiCentroids, VoronoiOptions, train_voronoi_centroids};
 

@@ -170,3 +170,14 @@ fn the_billion_laughs_stop() {
     let err = events(&src).unwrap_err();
     assert!(err.to_string().contains("too many entity expansions"), "{err}");
 }
+
+#[test]
+fn multibyte_utf8_in_doctype_comments_pis_and_names() {
+    let src = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\
+               <?लक्ष्य नाम=\"पम्प\"?>\
+               <!DOCTYPE मूल [<!ENTITY शब्द \"ऊर्जा भण्डारण\"><!ATTLIST मूल गुण CDATA \"ééé\">]>\
+               <!-- टिप्पणी: ééé नाम -->\
+               <मूल xmlns=\"urn:test\" गुण=\"&शब्द;\"><इकाई xml:lang=\"hi\">&शब्द; 🚀</इकाई></मूल>";
+    let got = events(src).unwrap();
+    assert_eq!(got, ["<मूल true None None>", "<इकाई true None Some(\"hi\")>", "ऊर्जा भण्डारण 🚀", "</>", "</>"]);
+}

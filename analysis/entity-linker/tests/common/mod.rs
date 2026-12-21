@@ -3,8 +3,42 @@
 
 #![allow(dead_code)]
 
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use turbo_analysis::{Document, Ix, IxRange, Key, Provenance, Span, Spans, TagSet, ViewId};
 use turbo_analysis_layers::{Entities, Sentences, Tokens};
+
+static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// RAII temporary directory automatically cleaned up on drop.
+pub struct TempDir(PathBuf);
+
+impl TempDir {
+    pub fn new(prefix: &str) -> Self {
+        let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("turbo-el-{prefix}-{}-{seq}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create temp test dir");
+        Self(dir)
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.0
+    }
+
+    pub fn write(&self, file_name: &str, contents: &[u8]) -> PathBuf {
+        let p = self.0.join(file_name);
+        std::fs::write(&p, contents).expect("write temp fixture file");
+        p
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
 
 pub fn spans_of<L>(view: ViewId, items: impl IntoIterator<Item = Span>) -> Spans<L> {
     let mut s = Spans::new(view);
