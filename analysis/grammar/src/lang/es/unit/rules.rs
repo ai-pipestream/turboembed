@@ -1,7 +1,7 @@
 use super::*;
 use crate::dec::Dec;
 use crate::engine::{Build, Item, glued, glued_word, node, node_if, opt_glued_word, opt_word, word};
-use crate::lang::es::{NUM, SCALE};
+use crate::lang::es::{NUM, SCALE, counts};
 use crate::unit::{Area, Minor, Volume};
 use lexicon::Words;
 
@@ -29,21 +29,38 @@ fn minor(v: &Value) -> bool {
 fn whole_money(v: &Value) -> bool {
     matches!(v, Value::Quantity(q) if matches!(q.unit(), Unit::Currency(c) if c.has_hundredths()) && q.value().is_integer() && !q.value().is_negative())
 }
+fn non_negative(v: &Value) -> bool {
+    v.num().is_some_and(|n| !n.value.is_negative())
+}
+/// Whether `menos` at the match's first lexeme opens a negation, as
+/// `b_neg_word` asks before a number: not after another number, nor
+/// in `al menos` or `lo menos`.
+fn menos_opens(ctx: &Ctx<'_>) -> bool {
+    ctx.before().is_none_or(|p| !(counts(ctx, p) || matches!(ctx.word(p), "al" | "lo")))
+}
 fn prefix_amount(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
-    let w = ctx.word(ctx.start);
+    prefix_amount_at(v, ctx, ctx.start, false)
+}
+/// `menos €5`: `menos` before prefix money negates it, as it does
+/// before the number in `menos 5 euros`.
+fn neg_prefix_amount(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
+    menos_opens(ctx).then(|| prefix_amount_at(v, ctx, ctx.start + 1, true))?
+}
+fn prefix_amount_at(v: &[Value], ctx: &Ctx<'_>, at: usize, negated: bool) -> Option<Value> {
+    let w = ctx.word(at);
     let unit = v[0].unit()?;
     let symbol = matches!(w, "$" | "€" | "£" | "¥");
     let coded = SPANISH_UNITS.lexicon().lookup(w).iter().any(|e| e.dim == CODE);
-    let composite = matches!(unit, Unit::Currency(CurrencyUnit::Code(_)))
-        && ctx.start + 1 < ctx.end
-        && ctx.word(ctx.start + 1) == "$";
+    let composite =
+        matches!(unit, Unit::Currency(CurrencyUnit::Code(_))) && at + 1 < ctx.end && ctx.word(at + 1) == "$";
     let named = lexicon::WORDS.iter().any(|x| x.word == w && x.unit == unit && x.flags & PREFIX != 0)
-        && ctx.start + 1 < ctx.end
-        && !matches!(ctx.word(ctx.start + 1), "un" | "una");
+        && at + 1 < ctx.end
+        && !matches!(ctx.word(at + 1), "un" | "una");
     if !(symbol || coded || composite || named) {
         return None;
     }
-    quantity(v[1].num()?.value, unit)
+    let value = v[1].num()?.value;
+    quantity(if negated { value.negated() } else { value }, unit)
 }
 fn square(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     let Unit::Length(l) = v[0].unit()? else { return None };
@@ -170,6 +187,12 @@ pub(super) const RULES: &[Rule] = &[
     r("es_unit_amount", QTY, &[node(NUM), opt_word("de"), node(UNIT)], amount),
     r("es_unit_hyphen", QTY, &[node(NUM), glued_word("-"), glued(UNIT)], amount),
     r("es_unit_money_before", QTY, &[node_if(UNIT, currency), node(NUM)], prefix_amount),
+    r(
+        "es_unit_money_neg_before",
+        QTY,
+        &[word("menos"), node_if(UNIT, currency), node_if(NUM, non_negative)],
+        neg_prefix_amount,
+    ),
     r("es_unit_money_scale", QTY, &[node(NUM), node_if(UNIT, currency), node(SCALE)], amount_scale),
     r(
         "es_unit_money_compound",

@@ -17,6 +17,21 @@ pub(super) fn b_unit_amount(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     quantity(num(&v[1]).value, unit(&v[0]))
 }
 
+/// `minus $5`, `negative USD 5`: a negation word before prefix money
+/// negates it, as it does before the number in `minus 5 dollars`.
+pub(super) fn b_neg_unit_amount(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
+    quantity(num(&v[2]).value.negated(), unit(&v[1]))
+}
+
+/// `minus $3.5m`: the negated glued multiplier form.
+pub(super) fn b_neg_unit_amount_multiplier(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
+    let value = num(&v[2]).value;
+    if value.is_negative() {
+        return None;
+    }
+    quantity(value.checked_mul(pow10(term(&v[3]).0)?)?.negated(), unit(&v[1]))
+}
+
 /// `$3.5m`, `€2bn`.
 pub(super) fn b_unit_amount_multiplier(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     quantity(num(&v[1]).value.checked_mul(pow10(term(&v[2]).0)?)?, unit(&v[0]))

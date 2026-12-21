@@ -1,7 +1,7 @@
 use super::*;
 use crate::dec::Dec;
 use crate::engine::{Build, Item, glued, glued_word, node, node_if, opt_word, word};
-use crate::lang::nl::{NUM, SCALE};
+use crate::lang::nl::{NEG_WORD, NUM, SCALE};
 use crate::unit::{Angle, Area, CurrencyUnit, Generic, Volume};
 use crate::value::Quantity;
 use lexicon::Words;
@@ -51,16 +51,28 @@ fn with_unit(mut value: Dec, unit: Unit, ctx: &Ctx<'_>) -> Option<Value> {
     }
     quantity(value, unit)
 }
+fn non_negative(v: &Value) -> bool {
+    v.num().is_some_and(|n| !n.value.is_negative())
+}
 fn prefix_amount(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
-    let w = ctx.word(ctx.start);
-    let unit = v[0].unit()?;
+    prefix_amount_at(&v[0], &v[1], ctx, ctx.start, false)
+}
+/// `min € 5`, `negatief €5`: a negation word before prefix money
+/// negates it, as it does before the number in `min 5 euro`.
+fn neg_prefix_amount(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
+    prefix_amount_at(&v[1], &v[2], ctx, ctx.start + 1, true)
+}
+fn prefix_amount_at(unit_v: &Value, num_v: &Value, ctx: &Ctx<'_>, at: usize, negated: bool) -> Option<Value> {
+    let w = ctx.word(at);
+    let unit = unit_v.unit()?;
     let named = lexicon::WORDS.iter().any(|x| x.word == w && x.unit == unit && x.flags & PREFIX != 0);
     let coded = DUTCH_UNITS.lexicon().lookup(w).iter().any(|e| e.dim == CODE);
     let symbol = matches!(w, "$" | "€" | "£" | "元");
     if !(named || coded || symbol) {
         return None;
     }
-    quantity(v[1].num()?.value, unit)
+    let value = num_v.num()?.value;
+    quantity(if negated { value.negated() } else { value }, unit)
 }
 fn square(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     let Unit::Length(l) = v[0].unit()? else { return None };
@@ -153,6 +165,12 @@ pub(super) const RULES: &[Rule] = &[
     }),
     r("nl_unit_hyphen", QTY, &[node(NUM), glued_word("-"), glued(UNIT)], amount),
     r("nl_unit_money_before", QTY, &[node_if(UNIT, currency), node(NUM)], prefix_amount),
+    r(
+        "nl_unit_money_neg_before",
+        QTY,
+        &[node(NEG_WORD), node_if(UNIT, currency), node_if(NUM, non_negative)],
+        neg_prefix_amount,
+    ),
     r("nl_unit_money_scale", QTY, &[node(NUM), node_if(UNIT, currency), node(SCALE)], amount_scale),
     r(
         "nl_unit_money_compound",
