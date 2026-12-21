@@ -36,9 +36,16 @@ fn is_subspan_of_money_or_quantity(doc: &Document, span: Span) -> bool {
             let view = q.spans.view();
             if q.spans.iter().any(|(ix, raw)| {
                 let s = doc.to_source(view, raw);
-                s.overlaps(span)
-                    && s.end.saturating_sub(s.start) > span_len
-                    && !joins_a_tm_range(doc.source(), s, q.get(ix).unit)
+                if !s.overlaps(span) {
+                    return false;
+                }
+                // A refused fraction still masks a date inside its amount
+                // (`1/0 m`). Its suffix must not hide a longer date starting
+                // before the numerator (`1/2/2026 meters`).
+                if let Some(full) = super::cut_physical_amount(doc.source(), s, q.unit(ix)) {
+                    return full.contains(span);
+                }
+                s.end.saturating_sub(s.start) > span_len && !joins_a_tm_range(doc.source(), s, q.unit(ix))
             }) {
                 return true;
             }

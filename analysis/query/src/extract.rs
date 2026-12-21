@@ -2,7 +2,9 @@
 //! from an analyzed [`Document`].
 
 use turbo_analysis::{Document, Error, Ix, Key, Layer, Span, ViewId};
-use turbo_analysis_layers::{Entities, Language, LanguageSpans, Money, Quantities, Terms as LinguisticTerms, Tokens};
+use turbo_analysis_layers::{
+    Entities, Language, LanguageSpans, Money, Quantities, Terms as LinguisticTerms, Tokens, unit::Unit,
+};
 use turbo_chunker::terms::{IndexedTerms, Vocabulary};
 use turbo_geo::Locations;
 use turbo_glossary_layers::GlossaryTerms;
@@ -272,9 +274,59 @@ fn extract_quantities(doc: &Document, temporals: &[QueryFilter], money: &[QueryF
         }
     }
     let mut filters = select_non_overlapping(candidates);
+    let mut previous_end = 0;
+    filters.retain(|filter| {
+        let FilterKind::Quantity(q) = &filter.kind else { return true };
+        if let Some(full) = cut_physical_amount(doc.source(), filter.span, &q.unit)
+            // A slash can separate independent values: `$5 / 2 meters`,
+            // `1/2 / 3 mm` (a date), or `2 m2 / 3 mm`.
+            && full.start >= previous_end
+            && !temporals.iter().chain(money).any(|f| f.span.overlaps(full))
+        {
+            return false;
+        }
+        previous_end = filter.span.end;
+        true
+    });
     written_amounts::drop_cut_amounts(doc, &mut filters);
     written_amounts::drop_halved_quantities(doc, &mut filters);
     filters
+}
+
+/// The unit grammar already reads `1/2 mm` and `1 1/2 meters` with the
+/// full amount and its SI conversion. When it refuses the fraction, e.g.
+/// `1/0 mm`, it can still start a new quantity at the denominator. Return
+/// the span including the missing numerator, without re-parsing the unit
+/// words or mistaking the slash in a speed symbol for an amount separator.
+fn cut_physical_amount(src: &str, span: Span, unit: &str) -> Option<Span> {
+    use crate::one_pass_filters::same_line_gap_char as gap;
+    use turbo_unicode::java::is_digit;
+
+    let before = src[..span.start as usize].trim_end_matches(gap);
+    let before = before.strip_suffix(['+', '-', '−']).unwrap_or(before).trim_end_matches(gap);
+    let left = before.strip_suffix('/')?.trim_end_matches('/').trim_end_matches(gap);
+    if !left.ends_with(is_digit) {
+        return None;
+    }
+    let amount = src[span.range()].trim_start_matches(['+', '-', '−']).trim_start_matches(gap);
+    // A quantity that opens with a fraction of its own (`20 / 1/2 kg`)
+    // or a word (`20 / two meters`) does not start at a denominator.
+    if !amount.starts_with(is_digit) || amount.trim_start_matches(is_digit).starts_with('/') {
+        return None;
+    }
+    match Unit::from_symbol(unit)? {
+        Unit::Length(_)
+        | Unit::Area(_)
+        | Unit::Volume(_)
+        | Unit::Weight(_)
+        | Unit::Speed(_)
+        | Unit::Angle(_)
+        | Unit::Frequency(_)
+        | Unit::Power(_)
+        | Unit::Energy(_)
+        | Unit::Temperature(_) => Some(Span::new(left.trim_end_matches(is_digit).len() as u32, span.end)),
+        _ => None,
+    }
 }
 
 /// The text after a `t/m` gap: leading whitespace with no paragraph
