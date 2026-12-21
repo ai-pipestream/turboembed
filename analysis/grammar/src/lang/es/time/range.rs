@@ -88,8 +88,9 @@ fn entre_days_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     // The yearless February 29 pairing is no descent.
     let article =
         c.word(c.start + 1) == "el" || (c.start + 1..c.end - 1).any(|i| c.word(i) == "y" && c.word(i + 1) == "el");
-    let uno = (c.start + 1..c.end.saturating_sub(2))
-        .any(|i| c.word(i) == "y" && matches!(c.word(i + 1), "uno" | "un" | "una") && c.word(i + 2) == "de");
+    let uno = (c.start + 1..c.end.saturating_sub(2)).any(|i| {
+        c.word(i) == "y" && matches!(c.word(i + 1), "uno" | "un" | "una") && matches!(c.word(i + 2), "de" | "del")
+    });
     use crate::time::day_pair::{BackwardsDays, backwards_days};
     // A year the grammar attaches to the month belongs to the date
     // (`de febrero de 2032`, `de febrero, 2032`, `de febrero en 2032`), so

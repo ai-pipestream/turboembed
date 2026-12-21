@@ -412,6 +412,10 @@ fn a_february_29_pair_with_a_year_keeps_the_year_on_one_date() {
                 assert_eq!(rows(&analyzer, &query).0, vec![row], "{language} {query}");
             }
         }
+        // The month takes `, de <year>` as the day does.
+        let month =
+            ("febrero, de 2032".to_owned(), QueryComparisonOp::Range, Some(day("2032-02-01")), Some(day("2032-03-01")));
+        assert_eq!(rows(&analyzer, "febrero, de 2032").0, vec![month], "{language}");
         for (days, last) in
             [("entre 29 y 28", "28"), ("entre el 29 y el 28", "28"), ("entre veintinueve y veintiocho", "veintiocho")]
         {
@@ -442,5 +446,18 @@ fn a_february_29_pair_keeps_its_range_beside_a_quantity_or_a_clock() {
                 assert_eq!(surfaces, [range.as_str(), other], "{language} {query}");
             }
         }
+    }
+}
+
+/// `uno` after `y` falls back before `del` as before `de`: the phrase
+/// reads as its article twin does.
+#[test]
+fn a_trailing_uno_before_del_reads_as_its_article_twin() {
+    let bounds = |rows: Vec<Row>| rows.into_iter().map(|r| (r.1, r.2, r.3)).collect::<Vec<_>>();
+    for language in ["en", "es", "nl"] {
+        let analyzer = analyzer(language);
+        let twin = bounds(rows(&analyzer, "entre el 30 y el 1 del próximo mes").0);
+        assert!(!twin.is_empty(), "{language}");
+        assert_eq!(bounds(rows(&analyzer, "entre 30 y uno del próximo mes").0), twin, "{language}");
     }
 }
