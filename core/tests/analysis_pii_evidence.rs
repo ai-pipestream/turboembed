@@ -359,7 +359,7 @@ fn c_program_reads_evidence_detector_score_and_candidates_from_header() {
     .status()
     .expect("failed to invoke cc");
     assert!(cc_status.success(), "C compilation failed");
-    let run_status = Command::new(&bin_path).arg(&graph_path).status().expect("failed to run C binary");
+    let run_status = c_link::c_program(&bin_path).arg(&graph_path).status().expect("failed to run C binary");
     let _ = std::fs::remove_dir_all(&tmp);
     assert!(run_status.success(), "C PII evidence binary exited with status {run_status}");
 }

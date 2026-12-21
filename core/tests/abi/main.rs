@@ -45,12 +45,12 @@ fn run(cmd: &mut Command) -> String {
 }
 
 #[test]
-fn c_library_uses_the_test_profiles_dependencies() {
+fn c_library_has_a_separate_target_for_both_cargo_layouts() {
     for test in ["debug/deps/abi-test", "debug/build/turbo/abc/out/abi-test"] {
-        assert_eq!(c_link::library_dir(Path::new(test)), Path::new("debug/deps"));
+        assert_eq!(c_link::fixture_dir(Path::new(test)), Path::new("c-abi/debug"));
     }
     let test = Path::new("build/project/target/release/deps/abi-test");
-    assert_eq!(c_link::library_dir(test), Path::new("build/project/target/release/deps"));
+    assert_eq!(c_link::fixture_dir(test), Path::new("build/project/target/c-abi/release"));
 }
 
 /// `source` built as a C11 program linked against libturbo as it is now,

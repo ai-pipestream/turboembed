@@ -471,7 +471,7 @@ fn c_caller_compiled_with_frozen_legacy_descriptor_links_and_runs_rule_tasks() {
         .output()
         .unwrap();
     assert!(cc.status.success(), "cc failed:\n{}", String::from_utf8_lossy(&cc.stderr));
-    let run = Command::new(&bin).output().unwrap();
+    let run = c_link::c_program(&bin).output().unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stdout));
     let stdout = String::from_utf8(run.stdout).unwrap().replace("\r\n", "\n");
     assert_eq!(stdout, format!("size={TURBO_ANALYZER_DESC_SIZE_V1} sentences=2 tokens=8\n"));
