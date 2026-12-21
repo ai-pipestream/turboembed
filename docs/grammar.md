@@ -685,11 +685,20 @@ where they choose a reading:
   and `starting FY2027`. A season's year stays in the query text:
   `summer 2020`, `verano de 2020` and `zomer van 2020` do not filter
   on all of 2020, regardless of the default language.
-- A fraction of a day or a week in `less than`, `no less than` or `more
-  than N after` or `before <day>` is that many hours: `less than 1.5
+- A fraction of a day or a week in `less than`, `no less than`, `more
+  than` or a cue head (`under`, `below`, `fewer than`, `at most`, `at
+  least`, `over` and their kin) `N after` or `before <day>` is that
+  many hours, and the same span written in clock units bounds the same
+  moved instant under a cue head: `less than 1.5
   days after today` reads as `less than 36 hours after today`, `más de
   1,5 días después de hoy` is after 12:00 on 2026-07-15, and `no-less
-  than 1.5 days after today` is from 12:00 on 2026-07-15. A query reads a
+  than 1.5 days after today` is from 12:00 on 2026-07-15. `under 1.5
+  days after christmas` and `under 36 hours after christmas` are both
+  before 12:00 on 2026-12-26, and `at most 36 hours after christmas`
+  is that instant or earlier, as `at most 1.5 days after christmas`
+  is. From today a written clock length still counts from now, so an
+  upper cue head there keeps the length and the day bound apart, and a
+  strict upper head on a fraction from today still reads nothing. A query reads a
   digit and a half the same way (`less than 1 and a half days after
   today`, `more than 2 and a half weeks before today`), as it reads `one
   and a half`. A fraction of a

@@ -63,19 +63,20 @@ fn adjacent_date(c: &Ctx<'_>, first: usize) -> bool {
 /// moved day and the point the move starts from ([`strict_window`]).
 fn bound(c: &Ctx<'_>, cue: ComparisonCue, point: Point, past: bool, first: usize) -> Option<Value> {
     let adjacent = adjacent_date(c, first);
-    // A fraction of a day or a week bounds the exact clock length. A
-    // length with no exact move keeps its words in a node of its own,
-    // which reads nothing, so no part of the phrase reads alone (`under
-    // a month and a half after 2026-07-01` bounds nothing). A strict
-    // upper head keeps the fraction of a day as it is: its window is the
-    // day window `less than` reads, which moves the fraction itself when
-    // it resolves (`in under 1.5 days` runs from now to 12:00 the next
-    // day), and a window from a named day has no fraction to stop at, so
-    // `under 1.5 days after today` reads nothing rather than every time
-    // before 12:00 tomorrow.
+    // A fraction of a day or a week bounds the exact clock length, as
+    // the same span written in clock units does: `under 1.5 days after
+    // christmas` and `under 36 hours after christmas` bound the same
+    // moved instant. A length with no exact move keeps its words in a
+    // node of its own, which reads nothing, so no part of the phrase
+    // reads alone (`under a month and a half after 2026-07-01` bounds
+    // nothing).
     let exact = point.shift.exact_move().unwrap_or(point.shift);
+    // From today a strict upper head keeps the fraction of a day as
+    // it is, as before: its day window has no fraction to stop at, so
+    // `under 1.5 days after today` still reads nothing, where a
+    // fraction from any other day bounds its exact instant.
     let to_clock = |d: &Duration| d.parts().iter().any(|(u, _)| u.is_clock());
-    let keeps_days = cue == ComparisonCue::Lt && to_clock(&exact) && !to_clock(&point.shift);
+    let keeps_days = cue == ComparisonCue::Lt && to_clock(&exact) && !to_clock(&point.shift) && point.date == today();
     let point = if adjacent || keeps_days { point } else { Point { shift: exact, ..point } };
     let clock = point.shift.parts().iter().any(|(u, _)| u.is_clock());
     if cue == ComparisonCue::Lt
@@ -154,11 +155,11 @@ pub(crate) fn b_greater_than(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// is no day, makes no day window, so the head keeps its strict bound on
 /// the moved point, which its negation meets.
 fn strict_window(c: &Ctx<'_>, first: usize, point: Point, past: bool, clock: bool) -> Option<TimeValue> {
-    let from_now = if clock {
-        point.time == TimeOfDay::Now && point.date == DateSpec::default()
-    } else {
-        point.time == TimeOfDay::None && point.date == today() && !(first..c.end).any(|i| c.word(i) == "today")
-    };
+    // From now, said or not: a written clock length moves the instant
+    // now, and a fraction of a day taken exact moves today at 00:00,
+    // the same instant when the words do not name today.
+    let from_now = (point.time == TimeOfDay::Now && point.date == DateSpec::default())
+        || (point.time == TimeOfDay::None && point.date == today() && !(first..c.end).any(|i| c.word(i) == "today"));
     if from_now {
         let relation = if past { Relation::After } else { Relation::Before };
         return Some(TimeValue::Point { point, modifier: Modifier::relation(relation), clip: true });

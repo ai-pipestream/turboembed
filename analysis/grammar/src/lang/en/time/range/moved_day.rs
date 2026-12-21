@@ -2,7 +2,7 @@
 //! `less than 3 hours after today`, `no less than 3 days after today`.
 
 use crate::lang::en::time::compared::bounds_a_move;
-use crate::lang::en::time::compose::head_words;
+use crate::lang::en::time::compose::{head_words, today};
 use crate::lang::en::time::emit_point;
 use crate::time::duration::{MILLI, Unit};
 use crate::time::{ComparisonCue, comparison_cue};
@@ -87,7 +87,17 @@ fn moved(c: &Ctx<'_>, d: Duration, base: &Value, to: &[&str]) -> Option<Value> {
     // move, so no move is built after them, the one always read neither:
     // `langer dan 3 maanden vanaf kerstmis` keeps its head on the length.
     let length_head = matches!(lead.as_slice(), [.., "langer" | "korter", "dan"]);
-    let left_behind = length_head || if alone { !always } else { than && !dated };
+    // A clock or exact fractional move from a plain day is built for a
+    // cue head to bound whole, as the same move written in days is: the
+    // head's rule bounds the moved instant, so `under 36 hours after
+    // christmas` reads as `under 1.5 days after christmas` does. A
+    // negated head keeps its own rule's move, and a move from a clock
+    // or a part of a day keeps the split below. Today is no plain day
+    // here: a written clock length from today counts from now, not
+    // from its 00:00, and keeps the split that anchor has always had.
+    let plain_day = point.date.is_day() && point.time == TimeOfDay::None && point.date != today();
+    let negated = lead.first().is_some_and(|w| matches!(*w, "no" | "not" | "niet"));
+    let left_behind = length_head || if alone { !always } else { than && !dated && !(plain_day && !negated) };
     let next = next_word(c);
     let starts_more =
         next.is_some_and(|w| to.contains(&w)) || c.after().is_some_and(|i| ends_an_hour(c, i)) || clock_goes_on(c);
@@ -99,7 +109,7 @@ fn moved(c: &Ctx<'_>, d: Duration, base: &Value, to: &[&str]) -> Option<Value> {
     // the move starts from. The move that was always read keeps the
     // reading of the head's rule (`at most 2 days after today`); after
     // any other move the length keeps its head and the point its bound.
-    if !alone && !always && upper_head(&lead) {
+    if !alone && !always && !plain_day && upper_head(&lead) {
         return None;
     }
     // Hours from a day followed by a part of it or a clock (`3 hours after
