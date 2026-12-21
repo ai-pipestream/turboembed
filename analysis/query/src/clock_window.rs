@@ -130,27 +130,61 @@ fn cached_day_phrase_at(text: &str, starts: &[u32], ends: &[u32], triggers: &[bo
     true
 }
 
-/// Whether `i` is a spelled hour after `<cached day phrase> a la(s)` on one
-/// line, with an optional comma hugging the day phrase.
-fn spelled_clock_shape(text: &str, starts: &[u32], ends: &[u32], triggers: &[bool], i: usize) -> bool {
-    if i < 3
-        || !cached_day_phrase_at(text, starts, ends, triggers, i - 3)
-        || !token_is(text, starts, ends, i - 2, "a")
-        || !(token_is(text, starts, ends, i - 1, "la") || token_is(text, starts, ends, i - 1, "las"))
-        || !token_is_spelled_hour(text, starts, ends, i)
-    {
+/// An hour at a clause end (`a las dos`) or two bare bounds (`entre
+/// las 2 y las 3`) open a window without a day. Show the grammar any
+/// following prose so it can reject a count. Leave explicit clocks,
+/// units, choices and dates to their own triggers.
+pub(crate) fn article_clock(text: &str, starts: &[u32], ends: &[u32], triggers: &[bool], i: usize) -> bool {
+    use crate::spanish_clock::{horizontal_gaps, hour_unit, is_bare_hour_token};
+    let is = |k, word| token_is(text, starts, ends, k, word);
+    let hour = |k: usize| (is(k - 1, "la") || is(k - 1, "las")) && is_bare_hour_token(token_at(text, starts, ends, k));
+    let in_address = |k: usize| turbo_grammar::engine::lexer::in_address(text, starts[k] as usize, ends[k] as usize);
+    if i < 2 || !hour(i) || !horizontal_gaps(text, starts, ends, i - 2..i) || in_address(i - 2) {
         return false;
     }
-    let after_day = &text[ends[i - 3] as usize..starts[i - 2] as usize];
-    let gap = after_day.strip_prefix(',').unwrap_or(after_day);
-    gap.chars().all(|c| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32))
-        && crate::spanish_clock::horizontal_gaps(text, starts, ends, i - 2..i)
+    let last = if is(i - 2, "a") {
+        // A spelled clock must override the cached day even if another
+        // time word follows it.
+        if i >= 3
+            && !token_has_digit(text, starts, ends, i)
+            && cached_day_phrase_at(text, starts, ends, triggers, i - 3)
+        {
+            let after_day = &text[ends[i - 3] as usize..starts[i - 2] as usize];
+            let gap = after_day.strip_prefix(',').unwrap_or(after_day);
+            if gap.chars().all(|c| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32)) {
+                return true;
+            }
+        }
+        i
+    } else if is(i - 2, "entre")
+        && i + 3 < starts.len()
+        && is(i + 1, "y")
+        && hour(i + 3)
+        && horizontal_gaps(text, starts, ends, i..i + 3)
+        && !in_address(i + 3)
+    {
+        i + 3
+    } else {
+        return false;
+    };
+    let next = last + 1;
+    next == starts.len()
+        || in_address(next)
+        || (!hour_unit(token_at(text, starts, ends, next))
+            && !is(next, "o")
+            && !is(next, "del")
+            && (last != i || !is(next, "de"))
+            && !matches!(text.as_bytes().get(ends[last] as usize..), Some([b':', b'0'..=b'9', ..])))
 }
 
-/// A spelled clock after a cached day phrase opens its own window (`hoy a las
-/// dos y media`); whether the hour binds the next word is the grammar's call.
-pub(crate) fn spelled_clock_after_day(text: &str, starts: &[u32], ends: &[u32], triggers: &[bool], i: usize) -> bool {
-    spelled_clock_shape(text, starts, ends, triggers, i)
+/// Keep the connector of `hoy cerca de las dos` with the cached day.
+/// The grammar distinguishes free prose from a noun after the clock.
+pub(crate) fn approximate_after_day(text: &str, starts: &[u32], ends: &[u32], triggers: &[bool], i: usize) -> bool {
+    i >= 2
+        && i + 2 < starts.len()
+        && crate::spanish_clock::is_bare_hour_token(token_at(text, starts, ends, i + 2))
+        && crate::spanish_clock::horizontal_gaps(text, starts, ends, i - 1..i + 2)
+        && cached_day_phrase_at(text, starts, ends, triggers, i - 2)
 }
 
 /// Digit or spelled hour in the five tokens before `k` (`3 y media p. m.`).
@@ -491,23 +525,25 @@ pub(crate) fn spelled_day_after_clock(
     horizontal_gaps(text, starts, ends, last..end)
 }
 
-/// A bare hour word a meridiem completes, in the clock-before-day order
-/// where the day cannot introduce the window: `dos pm`, `dos p. m.`,
-/// `dos p m`, minuted (`dos y cuarto p. m.`). The hour opens the window;
-/// the qualifier check carries the meridiem, and the grammar composes
-/// the clock with a day after it.
-pub(crate) fn spelled_meridiem_hour(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
+/// A qualifier can sit beyond the window's reach after minutes. Open
+/// on the hour so `dos y cuarto de la tarde`, like `dos y cuarto p. m.`,
+/// keeps both its minutes and any day that follows.
+pub(crate) fn qualified_hour(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
     if i + 1 >= starts.len() || !crate::spanish_clock::is_bare_hour_token(token_at(text, starts, ends, i)) {
         return false;
     }
-    // A minute phrase (`y cuarto`, `y media`, `menos diez`) may sit
-    // between the hour and its meridiem.
-    let mut at = i + 1;
-    if at + 1 < starts.len()
-        && (token_is(text, starts, ends, at, "y") || token_is(text, starts, ends, at, "menos"))
-        && minute_word(text, starts, ends, at + 1)
+    let at = crate::spanish_clock::spelled_minute_follower(text, starts, ends, i)
+        .filter(|_| i + 2 < starts.len() && minute_word(text, starts, ends, i + 2))
+        .unwrap_or(i + 1);
+    if at > i + 1
+        && at + 2 < starts.len()
+        && token_is(text, starts, ends, at, "de")
+        && token_is(text, starts, ends, at + 1, "la")
+        && crate::spanish_clock::is_day_part(token_at(text, starts, ends, at + 2))
+        && crate::spanish_clock::horizontal_gaps(text, starts, ends, i..at + 2)
+        && !turbo_grammar::engine::lexer::in_address(text, starts[at + 2] as usize, ends[at + 2] as usize)
     {
-        at += 2;
+        return true;
     }
     let mut seen = String::new();
     for k in at..(at + 4).min(starts.len()) {
