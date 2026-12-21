@@ -168,6 +168,10 @@ extension exports the compiled blob, a load initializes that blob as a
   is not used to keep a record from matching.
   `EXACT` is UNSUPPORTED: a compiled graph computes in the dtype its
   IR fixed, never F32 throughout.
+  Extractive QA is EXPERIMENTAL at MODEL and FASTEST. It uses a
+  token-ID encoder and computes the span head on the host. The embed
+  records do not qualify the QA cell. See
+  [extractive-qa.md](extractive-qa.md) for the bundle and check.
 - **Contexts.** A context is a Level Zero context on the device and one
   in-order immediate command list, used under the context's lock.
 - **Buffers.** `HOST` only: memory the driver allocated

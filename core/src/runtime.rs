@@ -153,15 +153,14 @@ impl Runtime {
                     TURBO_TASK_RERANK if !b.runs_rerank() => {
                         Some("rerank has run on the CPU, CUDA, Level Zero and Metal only")
                     }
-                    // A QA bundle is one FORMAT_SAFETENSORS artifact
-                    // (manifest/qa.rs), so a backend that loads only
-                    // compiled artifacts has nothing to load for it.
+                    // Capability is per device. Rule 6 still requires an
+                    // actual IR in the selected QA bundle for the NPU.
                     TURBO_TASK_EXTRACTIVE_QA
-                        if b.formats() & backend::format_bit(backend::TURBO_FORMAT_SAFETENSORS) == 0 =>
+                        if b.formats() & backend::format_bit(backend::TURBO_FORMAT_SAFETENSORS) == 0
+                            && !(b.name() == "npu"
+                                && b.formats() & backend::format_bit(backend::TURBO_FORMAT_OPENVINO_IR) != 0) =>
                     {
-                        Some(
-                            "extractive QA bundles carry raw safetensors weights alone, which this backend does not load",
-                        )
+                        Some("extractive QA needs raw safetensors weights or an NPU OpenVINO IR encoder")
                     }
                     TURBO_TASK_EXTRACTIVE_QA
                         if b.name() != "cpu" && backend::offered!(b, embed_write_ranges).is_err() =>
