@@ -1189,7 +1189,7 @@ In what a release holds:
   client generated before this reads the kind as an unknown number. A
   document graph records such a failure as a new error record, which an
   older reader refuses (docs/grpc.md, Flags; docs/gliner.md, Sessions
-  and limits in the server).
+  and limits in the server) (#4776).
 
 ### Fixed
 
