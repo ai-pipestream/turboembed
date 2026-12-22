@@ -281,6 +281,29 @@ fn bundle_with_head(head_dir: &Path, dst: &Path) {
     fs::write(dst.join("manifest.json"), serde_json::to_vec_pretty(&m).unwrap()).unwrap();
 }
 
+/// Compare the trained head's corpus-token test with the public pipeline's
+/// lexical tokenizer, and with an explicit tokenizer that retains the marks
+/// on this fixture. This is a coverage diagnostic, not a golden prediction
+/// for the lexical-token path: that prediction may improve.
+fn check_sentence_head_tokenizer_coverage(tagger: &SentenceTagger, view: &View, gold: &[Span]) {
+    let (lexical,) = turbo_tokenize::uax29::UntypedWordTokenizer::default().annotate((view, None)).unwrap();
+    let (marked,) = turbo_tokenize::gliner::GlinerWordTokenizer.annotate((view, None)).unwrap();
+    let forms = |tokens: &Tokens| tokens.spans.iter().map(|(_, span)| &view.text()[span.range()]).collect::<Vec<_>>();
+    // Both tokenizers are public options. On this fixture, only the
+    // punctuation-preserving one exposes the starts and ends from training.
+    assert_eq!(forms(&lexical), ["Vamos", "al", "café"].repeat(gold.len()));
+    assert_eq!(forms(&marked), ["¿", "Vamos", "al", "café", "."].repeat(gold.len()));
+    let (lexical_result,) = tagger.annotate((view, &lexical, None)).unwrap();
+    let (marked_result,) = tagger.annotate((view, &marked, None)).unwrap();
+    let observed: Vec<_> = lexical_result.spans.iter().map(|(_, span)| span).collect();
+    eprintln!("sentence head tokenizer coverage: gold={gold:?} lexical={observed:?}");
+    assert_eq!(
+        marked_result.spans.iter().map(|(_, span)| span).collect::<Vec<_>>(),
+        gold,
+        "the same head on the punctuation-preserving fixture tokens"
+    );
+}
+
 #[test]
 fn train_sentences_decreases_loss_is_deterministic_and_loads_into_sentence_tagger() {
     let data = scratch("data");
@@ -341,6 +364,7 @@ fn train_sentences_decreases_loss_is_deterministic_and_loads_into_sentence_tagge
     let (sents,) = tagger.annotate((view, &toks, None)).unwrap();
     let got: Vec<Span> = sents.spans.iter().map(|(_, s)| s).collect();
     assert_eq!(got, d0.sentences, "exact byte offsets on non-ASCII text through SentenceTagger");
+    check_sentence_head_tokenizer_coverage(&tagger, view, &d0.sentences);
     let _ = predict(&sb, std::slice::from_ref(d0), &[vec![0.0; d0.words.len() * 32]]).unwrap();
     let _ = boundary::sentences(&[false, true]).unwrap();
 

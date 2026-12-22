@@ -431,3 +431,36 @@ checkpoints". In short: the SaT checkpoints are MIT, the `-sm` ones
 subject to their training data (above); GLiNER v2, v2.1 and v2.5 and
 NuNER Zero are Apache-2.0 or MIT; `urchade/gliner_small` (v1) and the
 other v0 and v1 GLiNER models are CC BY-NC 4.0 and are not used.
+
+### Sentence head input coverage
+
+A trained sentence head predicts a last token, so its decoded span ends
+at that token's original source offset. Corpus-derived token spans can
+include punctuation that default pipeline search tokens omit. Correct
+decoding on the corpus-token stream and unchanged held-out scores do not
+establish coverage on deployed tokens.
+
+The tiny deterministic training fixture demonstrates the distinction. Its
+four sentences repeat `¿Vamos al café.`, separated by spaces and a newline.
+The learned head on corpus tokens emits source byte spans `[0,17)`,
+`[18,35)`, `[36,53)`, and `[54,71)`. The default pipeline tokenizer
+`turbo-tokenize:uax29-untyped` drops all eight punctuation tokens. The
+same head read on those tokens emitted `[2,70)` in this experiment.
+The test prints the observed lexical-token result, rather than freezing it
+as a desired prediction. As a positive control, the explicit
+`turbo-tokenize:gliner-words` tokenizer matches the five training forms
+on this particular fixture and the same head restores all four spans.
+
+```sh
+cargo test --locked -p turbo-trainer-recipes --test sentences \
+  train_sentences_decreases_loss_is_deterministic_and_loads_into_sentence_tagger \
+  -- --nocapture
+```
+
+This is a local native reproduction with the tokenizer used in default
+served requests, not a gRPC result or a recommendation to replace the
+default tokenizer. The explicit alternative uses different word boundaries
+for contractions, CJK text, and combining marks. A future sentence-head
+input mode needs a shared, versioned training and inference token contract
+without changing the search-token layer or retroactively changing prior
+head receipts.
