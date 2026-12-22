@@ -290,6 +290,21 @@ jobs:
           target/debug/turbo-kserve health --addr 127.0.0.1:18089
           TURBO_GRADLE_CENTRAL_MIRROR=1 bash scripts/package-proto-stubs.sh v0.1.0 "$RUNNER_TEMP/proto-stubs-dist" 127.0.0.1:18089
           ls -la "$RUNNER_TEMP/proto-stubs-dist"
+      # scripts/check-release-server.sh runs only in release.yml, which pull
+      # requests do not run. Here it serves the tiny bundle from this job's
+      # build and must reach its metrics and refuse a commit that no build
+      # carries, leaving no temporary directory behind.
+      - name: the release server check scrapes a real server and refuses a wrong commit
+        run: |
+          scratch="$RUNNER_TEMP/release-server-tmp"
+          mkdir -p "$scratch"
+          if TMPDIR="$scratch" bash scripts/check-release-server.sh target/debug/turbo-kserve \
+              "$PWD/testdata/tiny-bert-bundle" 0000000000000000000000000000000000000000 2> "$RUNNER_TEMP/release-server.err"; then
+            echo "check-release-server.sh passed a commit no build carries"; exit 1
+          fi
+          cat "$RUNNER_TEMP/release-server.err"
+          grep -q '^Unexpected build info: turbo_kserve_build_info{version="[^"]*",commit="[^"]*"} 1$' "$RUNNER_TEMP/release-server.err"
+          if [ -n "$(ls -A "$scratch")" ]; then echo "check-release-server.sh left files in its temporary directory"; exit 1; fi
       - uses: actions/setup-go@v6
         with:
           go-version: '1.25.x'
