@@ -1,11 +1,12 @@
-//! A fraction of a second before a time of day with no date is a move
-//! the grammar refuses, so it stays free text, only where the grammar
-//! moves the clock by a whole length written in its place. Where a whole
-//! length reads apart from the clock, the fraction reads apart too, as
-//! its own length beside the clock's bound: written in another language
-//! than the relation (`1,5 segundos after 5pm`), after a length it does
-//! not join (`0.5 sec, 0.5 secs after 5pm`), or after a paragraph break
-//! that ends the move (`1 minute and` then `0.5 secs after 5pm`).
+//! A fraction of a second before a time of day with no date reads as a
+//! whole length written in its place. Where the whole length moves the
+//! clock, the fraction moves it too, to the second it lands in (`1.5
+//! secs after 5pm` is the second from 17:00:01). Where a whole length
+//! reads apart from the clock, the fraction reads apart too, as its own
+//! length beside the clock's bound: written in another language than
+//! the relation (`1,5 segundos after 5pm`), after a length it does not
+//! join (`0.5 sec, 0.5 secs after 5pm`), or after a paragraph break that
+//! ends the move (`1 minute and` then `0.5 secs after 5pm`).
 
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
@@ -145,46 +146,77 @@ fn a_fraction_reads_apart_where_a_whole_length_moves_no_clock() {
     );
 }
 
+/// The second a fraction moves the clock to: `1.5 secs after 5pm` lands
+/// at 17:00:01.5, in the second from 17:00:01.
+fn moved(text: &'static str, second: &str) -> Filter {
+    let start = tod(second).unwrap();
+    (text, Range, Some(start), Some(start + 1))
+}
+
 #[test]
-fn a_fraction_stays_free_text_where_a_whole_length_moves_the_clock() {
-    let moved = ("2 secs after 5pm", Range, tod("17:00:02"), tod("17:00:03"));
-    check(&["en"], &[("1 minute; 2 secs after 5pm", vec![len("1 minute"), moved], "")]);
+fn a_fraction_moves_the_clock_where_a_whole_length_does() {
+    check(&["en"], &[("1 minute; 2 secs after 5pm", vec![len("1 minute"), moved("2 secs after 5pm", "17:00:02")], "")]);
     check(
         &["en"],
         &[
-            ("1 minute; 0.5 secs after 5pm", vec![len("1 minute")], "0.5 secs 5pm"),
-            // A line break keeps the move of a whole length.
-            ("2 secs\nafter 5pm", vec![("2 secs\nafter 5pm", Range, tod("17:00:02"), tod("17:00:03"))], ""),
-            ("1.5 secs\nafter 5pm", vec![], "1.5 secs 5pm"),
+            ("1 minute; 0.5 secs after 5pm", vec![len("1 minute"), moved("0.5 secs after 5pm", "17:00:00")], ""),
+            // A line break keeps the move, of a whole length or a fraction.
+            ("2 secs\nafter 5pm", vec![moved("2 secs\nafter 5pm", "17:00:02")], ""),
+            ("1.5 secs\nafter 5pm", vec![moved("1.5 secs\nafter 5pm", "17:00:01")], ""),
         ],
     );
     check(
         &["es"],
         &[
-            ("1 minute; 0.5 secs after 5pm", vec![len("1 minute")], "0.5 secs after 5pm"),
-            ("0,5 seg, 0,5 seg antes de las 17:00", vec![len("0,5 seg")], "0,5 seg 17 00"),
-            ("1 minute 1,5 seg antes de las 17:00", vec![len("1 minute")], "1,5 seg 17 00"),
+            ("1 minute; 0.5 secs after 5pm", vec![len("1 minute"), moved("0.5 secs after 5pm", "17:00:00")], ""),
+            (
+                "0,5 seg, 0,5 seg antes de las 17:00",
+                vec![len("0,5 seg"), moved("0,5 seg antes de las 17:00", "16:59:59")],
+                "",
+            ),
+            (
+                "1 minute 1,5 seg antes de las 17:00",
+                vec![len("1 minute"), moved("1,5 seg antes de las 17:00", "16:59:58")],
+                "",
+            ),
         ],
     );
-    check(&["nl"], &[("1 minuut en\n\n0,5 seconde na 17:00", vec![len("1 minuut")], "0,5 seconde 17 00")]);
-    // A plain clock, and a second clock left apart by the whole length's
-    // move (`2 secs before 5pm and 7pm`).
+    check(
+        &["nl"],
+        &[(
+            "1 minuut en\n\n0,5 seconde na 17:00",
+            vec![len("1 minuut"), moved("0,5 seconde na 17:00", "17:00:00")],
+            "",
+        )],
+    );
+    // A plain clock, and a second clock left apart by the move (`2 secs
+    // before 5pm and 7pm`).
     check(
         &["en"],
         &[
-            ("1.5 secs before 5pm", vec![], "1.5 secs 5pm"),
-            ("1.5 secs before 5pm and 7pm", vec![seven()], "1.5 secs 5pm"),
+            ("1.5 secs before 5pm", vec![moved("1.5 secs before 5pm", "16:59:58")], ""),
+            ("1.5 secs before 5pm and 7pm", vec![moved("1.5 secs before 5pm", "16:59:58"), seven()], ""),
         ],
     );
-    // One amount with a half joined in is no join of two parts: the
-    // whole `2 seconds after 5pm` moves the clock.
+    // One amount with a half joined in is no join of two parts: it moves
+    // the clock as the whole `2 seconds after 5pm` does.
     check(
         &["en"],
         &[
-            ("one and a half seconds after 5pm", vec![], "one half seconds 5pm"),
-            ("a second and a half after 5pm", vec![], "second half 5pm"),
+            ("one and a half seconds after 5pm", vec![moved("one and a half seconds after 5pm", "17:00:01")], ""),
+            ("a second and a half after 5pm", vec![moved("a second and a half after 5pm", "17:00:01")], ""),
         ],
     );
-    check(&["es"], &[("un segundo y medio antes de las 17:00", vec![], "segundo medio 17 00")]);
-    check(&["nl"], &[("een seconde en een half na 17:00", vec![], "seconde half 17 00")]);
+    check(
+        &["es"],
+        &[(
+            "un segundo y medio antes de las 17:00",
+            vec![moved("un segundo y medio antes de las 17:00", "16:59:58")],
+            "",
+        )],
+    );
+    check(
+        &["nl"],
+        &[("een seconde en een half na 17:00", vec![moved("een seconde en een half na 17:00", "17:00:01")], "")],
+    );
 }

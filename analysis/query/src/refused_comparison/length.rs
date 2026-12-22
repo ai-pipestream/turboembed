@@ -319,10 +319,12 @@ fn apply_trailing_fraction(r: Rat, unit: UnitKind, total: &mut Rat, refused_var:
 }
 
 /// Whether `text` evaluates to a length that the grammar refuses to move
-/// by: either a fraction of a variable calendar unit (`1.5 months`,
-/// `1.5 business days`) or fixed-length parts whose total comes to no
-/// whole number of seconds (`1.5 seconds`, `1.01 minutes and 1.5
-/// seconds`, `1 day and 1.5 seconds`, `a quarter second`).
+/// by or to open a window of: either a fraction of a variable calendar
+/// unit (`1.5 months`, `1.5 business days`), which moves nothing, or
+/// fixed-length parts whose total comes to no whole number of seconds
+/// (`1.5 seconds`, `1.01 minutes and 1.5 seconds`, `1 day and 1.5
+/// seconds`, `a quarter second`), which opens no window and moves a point
+/// only to the second it lands in.
 pub(super) fn is_refused_length(text: &str) -> bool {
     if !has_fraction(text) {
         return false;

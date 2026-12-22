@@ -493,15 +493,24 @@ fn a_fraction_of_days_counts_from_midnight_of_the_day() {
 }
 
 #[test]
-fn a_shift_to_no_whole_second_is_refused() {
+fn a_shift_to_no_whole_second_reads_the_second_it_lands_in() {
     let n = now("2016-11-07T00:00:00");
     let from_now = |length| TimeValue::Point {
         point: Point { time: TimeOfDay::Now, shift: length, ..Point::default() },
         modifier: Modifier::NONE,
         clip: false,
     };
-    assert!(resolve(&from_now(Duration::of(Unit::Second, -1500)), n).is_none());
-    assert!(resolve(&from_now(Duration::of(Unit::Minute, 1001)), n).is_none());
+    // Bounds are whole seconds: the point is the second that holds the
+    // instant, never the one after it, and the TIMEX keeps the fraction.
+    assert_eq!(
+        show(&resolve(&from_now(Duration::of(Unit::Second, -1500)), n).unwrap()),
+        ["2016-11-06T23:59:58.5 2016-11-06 23:59:58"]
+    );
+    assert_eq!(
+        show(&resolve(&from_now(Duration::of(Unit::Minute, 1001)), n).unwrap()),
+        ["2016-11-07T00:01:00.06 2016-11-07 00:01:00"]
+    );
+    // A window has no end inside a second.
     assert!(resolve(&TimeValue::range(Range::Within { length: Duration::of(Unit::Second, 1500) }), n).is_none());
     // A fraction of a minute that comes to whole seconds still moves exactly.
     assert_eq!(
@@ -513,5 +522,8 @@ fn a_shift_to_no_whole_second_is_refused() {
     let minutes = Duration::of(Unit::Minute, -1010);
     let whole = minutes.plus(&Duration::of(Unit::Second, -1400)).unwrap();
     assert_eq!(show(&resolve(&from_now(whole), n).unwrap()), ["2016-11-06T23:58:58 2016-11-06 23:58:58"]);
-    assert!(resolve(&from_now(minutes.plus(&Duration::of(Unit::Second, -1500)).unwrap()), n).is_none());
+    assert_eq!(
+        show(&resolve(&from_now(minutes.plus(&Duration::of(Unit::Second, -1500)).unwrap()), n).unwrap()),
+        ["2016-11-06T23:58:57.9 2016-11-06 23:58:57"]
+    );
 }
