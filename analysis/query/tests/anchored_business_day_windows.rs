@@ -176,15 +176,19 @@ fn a_dashed_comment_keeps_the_deadline_in_both_query_apis() {
     let date = Date::new(2026, 7, 14).unwrap();
     let analyzer = OnePassQueryAnalyzer::builder().with_reference_date(date).build().unwrap();
     let profile = turbo_query::QueryAnalysisProfile::with_reference_date(date);
-    let text = "Submit by 5.12 - three business days before the deadline.";
-    let plan = analyzer.analyze(text).unwrap();
-    let analysis = profile.analyze(text).unwrap();
-    let filter = &plan.filters[0];
-    let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{filter:?}") };
-    let (f, u) = analysis.temporal_filters().next().unwrap();
-    for (span, time) in [(filter.span, t), (f.span, u)] {
-        assert_eq!(&text[span.range()], "by 5.12");
-        assert_eq!(time.start_epoch_seconds, None);
-        assert_eq!(time.end_epoch_seconds, DateTime::parse("2027-05-13T00:00").map(DateTime::local_seconds));
+    for (text, expected, until) in [
+        ("Submit by 5.12 - three business days before the deadline.", "by 5.12", "2027-05-13T00:00"),
+        ("Submit by 5.25 - three business days before the deadline.", "by 5.25", "2027-05-26T00:00"),
+    ] {
+        let plan = analyzer.analyze(text).unwrap();
+        let analysis = profile.analyze(text).unwrap();
+        let filter = &plan.filters[0];
+        let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{filter:?}") };
+        let (f, u) = analysis.temporal_filters().next().unwrap();
+        for (span, time) in [(filter.span, t), (f.span, u)] {
+            assert_eq!(&text[span.range()], expected);
+            assert_eq!(time.start_epoch_seconds, None);
+            assert_eq!(time.end_epoch_seconds, DateTime::parse(until).map(DateTime::local_seconds));
+        }
     }
 }

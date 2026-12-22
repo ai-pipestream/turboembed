@@ -299,6 +299,26 @@ fn a_following_duration_cannot_erase_a_date_or_the_end_of_a_range() {
     for (text, date, start, end) in [
         ("Errors started after 5.12 - several days of logs are missing.", "after 5.12", may, None),
         ("before 5.12 - a few days of downtime", "before 5.12", None, may),
+        ("Submit by 5.25 - three business days before the deadline.", "by 5.25", None, seconds("2027-05-25T00:00")),
+        ("by 5.25 - ten business days before the deadline", "by 5.25", None, seconds("2027-05-25T00:00")),
+        (
+            "Down since 5.25 until two business days ago.",
+            "5.25 until two business days ago",
+            seconds("2026-05-25T00:00"),
+            seconds("2026-07-10T00:00"),
+        ),
+        (
+            "Down since 5.5 until a few days ago.",
+            "5.5 until a few days ago",
+            seconds("2026-05-05T00:00"),
+            seconds("2026-07-11T00:00"),
+        ),
+        (
+            "since 5.5 until ten business days ago",
+            "5.5 until ten business days ago",
+            seconds("2026-05-05T00:00"),
+            seconds("2026-06-30T00:00"),
+        ),
         ("by 5.12 - ten business days of logs", "by 5.12", None, may),
         ("Submit by 5.12 - three business days before the deadline.", "by 5.12", None, may),
         (
@@ -393,6 +413,8 @@ fn an_explicit_range_can_start_on_a_date_and_end_at_a_relative_point() {
         ("from 5.12 to several days ago", "2026-05-12", "2026-07-11"),
         ("between 5.12 and a few days ago", "2026-05-12", "2026-07-11"),
         ("from 5.12 to a few days after 5.20", "2027-05-12", "2027-05-23"),
+        ("from 5.25 until two business days from today", "2026-05-25", "2026-07-16"),
+        ("5.25 to several business days later", "2026-05-25", "2026-07-17"),
         ("from 5.12 until a few days from today", "2026-05-12", "2026-07-17"),
         ("from 5.12 until two business days from today", "2026-05-12", "2026-07-16"),
         ("between 5.12 and a few days from now", "2026-05-12", "2026-07-17"),

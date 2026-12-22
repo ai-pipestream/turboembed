@@ -234,11 +234,14 @@ fn counts_unit(c: &Ctx<'_>) -> bool {
     // A moved point can also end an explicit calendar range, as in
     // "from 5.12 until seven business days ago". Its magnitude says
     // nothing about the month. Use the range syntax and the anchor.
+    if before == Some("since") {
+        return false;
+    }
     let opener = matches!(before, Some("from" | "between"));
     let explicit = opener
-        || matches!(before, Some("since" | "on" | "by" | "until" | "till"))
+        || matches!(before, Some("on" | "by" | "until" | "till"))
         || matches!(c.word(end), "until" | "through" | "thru" | "till" | "til");
-    let date_comment = dash && matches!(before, Some("on" | "since"));
+    let date_comment = dash && before == Some("on");
     // dot_md has already verified that both fields are ASCII digits.
     let Some((whole, part)) = c.raw(c.start).split_once('.') else { return false };
     let lower = crate::dec::Dec::from_digits(whole.as_bytes(), part.as_bytes());
@@ -248,24 +251,29 @@ fn counts_unit(c: &Ctx<'_>) -> bool {
         let i = amount.end as usize;
         let unit_start = if i < c.lexed.len() && c.is_punct(i, '-') && c.lexeme(i).glued { i + 1 } else { i };
         let vague = amount.dim == AMOUNT && term(&amount.value).1 & crate::lang::en::time::duration::VAGUE != 0;
+        // Compare actual values even for halves and quarters. AMOUNT
+        // stores thousandths, including the estimate for "a few".
+        let upper = if amount.dim == AMOUNT {
+            crate::dec::Dec::new(i128::from(term(&amount.value).0), 3)
+        } else {
+            amount.value.num().map(|n| n.value)
+        };
+        if !upper.is_some_and(|n| n.is_zero() || n > lower) || (!fraction && (explicit || vague)) {
+            return false;
+        }
         c.nodes_at(unit_start, UNIT).any(|unit| {
             let tail = unit.end as usize;
             let span = Ctx { end: tail, ..*c };
             if span.has_paragraph_break() || span.has_skipped_address() {
                 return false;
             }
-            // Without an explicit opener an ascending numeric pair
-            // supports a count reading. Compare the complete decimals.
-            // A written half or quarter also works with vague amounts.
-            let ascending = !explicit && amount.value.num().is_some_and(|n| n.value > lower || n.value.is_zero());
-            if !fraction && !ascending {
-                return false;
-            }
             let mut moves = c.nodes_at(amount_start, DT).filter(|dt| dt.end as usize > tail);
             let Some(point) = moves.next() else {
                 // A spaced dash can introduce a separate comment, as
                 // in "after 5.12 - several days of logs are missing".
-                return !(date_comment || dash && vague);
+                let deadline =
+                    before == Some("by") && tail < c.lexed.len() && matches!(c.word(tail), "before" | "after" | "of");
+                return !(date_comment || dash && (vague || deadline));
             };
             // Only a relative day or the present instant supplies a
             // count anchor here. Named dates, holidays and modified

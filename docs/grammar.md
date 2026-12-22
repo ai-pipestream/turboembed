@@ -1150,7 +1150,8 @@ where they choose a reading:
   suggests counts. An explicit range such as `from … to` or `between … and`,
   a deadline or an `until` bound favors a date. With a relative anchor
   such as `from today` or `later`, a written half or quarter can still
-  indicate a count. With a named holiday or calendar date as the anchor,
+  indicate a count when the upper amount is larger. A zero shift keeps
+  the reference day. A `since` bound keeps the date. With a named holiday or calendar date as the anchor,
   the dotted start keeps its date reading. For example,
   `between 1.5 and 3 business days later` keeps only the move, while
   `from 5.05 to 3 business days from today` starts on May 5. With `ago`,
