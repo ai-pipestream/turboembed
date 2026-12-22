@@ -1,6 +1,6 @@
-//! Context for the ambiguous adverbial phrase `to date`.
+//! Context for ambiguous English time expressions.
 
-use super::{Ctx, Kind};
+use super::{Ctx, DATE, ENGLISH_QUERY_TIMES, Grammar, HOL, Kind, MONTHD, PERIOD, Value};
 
 // Verbs licensing a to-infinitive, rather than a retrospective adjunct.
 const INFINITIVE: &[&str] = &[
@@ -196,4 +196,22 @@ pub(super) fn adverbial_to_date(c: &Ctx<'_>) -> bool {
                     | "totaled"
             )
     })
+}
+
+/// In a query, "at this time tomorrow" qualifies the date, not the reference
+/// instant. Refuse the point while building the chart so a duration cannot
+/// consume it first. Reuse the date's own context checks (e.g. "may be").
+pub(super) fn unqualified_this_time(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if let Some(mut a) = c.after().filter(|&a| c.joins_previous(a)) {
+        if c.word(a) == "on" && a + 1 < c.lexed.len() && c.joins_previous(a + 1) {
+            a += 1;
+        }
+        if c.chart.starting_at(a).any(|(_, n)| {
+            matches!(n.dim, DATE | HOL | MONTHD | PERIOD)
+                && super::keep(ENGLISH_QUERY_TIMES.rules(), n, &Ctx { start: a, end: n.end as usize, ..*c })
+        }) {
+            return None;
+        }
+    }
+    super::compose::b_now(v, c)
 }

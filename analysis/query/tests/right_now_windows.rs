@@ -180,3 +180,70 @@ fn no_two_filters_share_a_word() {
         }
     }
 }
+
+/// A following date qualifies "this time": do not add a second, incompatible
+/// filter for the reference instant, or start an attached length today.
+#[test]
+fn date_qualified_time_does_not_add_an_unqualified_now() {
+    use turbo_query::QueryAnalysisProfile;
+    let reference = DateTime::parse("2026-07-14T17:51:43").unwrap();
+    let one = OnePassQueryAnalyzer::builder().with_reference_datetime(reference).build().unwrap();
+    let profile = QueryAnalysisProfile::with_reference_datetime(reference);
+    let mut failures = Vec::new();
+    for (q, date, start, end, length) in [
+        ("at this time tomorrow", "tomorrow", "2026-07-15T00:00", "2026-07-16T00:00", false),
+        ("at this time on Friday", "Friday", "2026-07-17T00:00", "2026-07-18T00:00", false),
+        ("at this time", "at this time", "2026-07-14T17:51:43", "2026-07-14T17:51:44", false),
+        ("at this time last trains depart", "at this time", "2026-07-14T17:51:43", "2026-07-14T17:51:44", false),
+        ("right now", "right now", "2026-07-14T17:51:43", "2026-07-14T17:51:44", false),
+        (
+            "2 hours starting right now",
+            "2 hours starting right now",
+            "2026-07-14T17:51:43",
+            "2026-07-14T19:51:43",
+            false,
+        ),
+        (
+            "2 hours starting at the moment",
+            "2 hours starting at the moment",
+            "2026-07-14T17:51:43",
+            "2026-07-14T19:51:43",
+            false,
+        ),
+        ("photos at this time last year", "last year", "2025-01-01T00:00", "2026-01-01T00:00", false),
+        ("2 hours starting at this time tomorrow", "tomorrow", "2026-07-15T00:00", "2026-07-16T00:00", true),
+    ] {
+        let one_result = one.analyze(q).unwrap();
+        let profile_result = profile.analyze(q).unwrap();
+        let one_rows: Vec<_> = one_result
+            .filters
+            .iter()
+            .map(|f| {
+                assert_eq!(&q[f.span.range()], f.surface);
+                let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{q}: {f:?}") };
+                (f.surface.as_str(), t.start_epoch_seconds, t.end_epoch_seconds)
+            })
+            .collect();
+        let profile_rows: Vec<_> = profile_result
+            .temporal_filters()
+            .map(|(f, t)| {
+                assert_eq!(&q[f.span.range()], f.surface);
+                (f.surface.as_str(), t.start_epoch_seconds, t.end_epoch_seconds)
+            })
+            .collect();
+        assert_eq!(profile_rows.len(), profile_result.filters.len(), "{q}");
+        // One-pass includes the date preposition in its selected span.
+        let one_surface = if q == "at this time on Friday" { "on Friday" } else { date };
+        for (api, got, surface) in [("one-pass", one_rows, one_surface), ("profile", profile_rows, date)] {
+            let mut want = Vec::new();
+            if length {
+                want.push(("2 hours", None, None));
+            }
+            want.push((surface, Some(local(start)), Some(local(end))));
+            if got != want {
+                failures.push(format!("{api}: {q:?} got {got:?}, wanted {want:?}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
