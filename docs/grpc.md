@@ -228,6 +228,12 @@ it names.
 | One call's request in all | 2 GiB, `--max-stream-bytes` | every call |
 | One frame of a client stream | 4 MiB recommended (`config::FRAME_BYTES`) | the client |
 
+The [workbench in the server](demo.md#in-the-server) uses the same
+`--max-message-bytes`, derived reply limit and `--max-stream-bytes`
+for its Connect calls and uploads. The standalone `turbo-kserve-demo`
+uses the defaults above. See [Uploads](demo.md#uploads) for the space
+reserved for wrapping a frame.
+
 Each refusal is `RESOURCE_EXHAUSTED` with no `turbo-code`; a reply over
 its limit is not sent. Past one message, a request goes as a client
 stream: `IndexDocuments`, `ImportDictionary`, `LearnVocabulary`,
