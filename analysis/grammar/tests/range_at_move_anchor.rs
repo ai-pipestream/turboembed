@@ -78,3 +78,57 @@ fn plain_ranges_still_form() {
         assert_eq!(got, vec![(text.to_string(), Some(at(start)), Some(at(end)))], "{text}");
     }
 }
+
+/// Vague amounts and prefixed relations guard the anchor at the
+/// document level too. The query trigger inventory omits `few` by
+/// design, so these rows live here beside the other document rows.
+#[test]
+fn vague_and_prefixed_moves_keep_their_mentions() {
+    let cases: &[Case<'_>] = &[
+        (
+            &TimeAnnotator::english(),
+            "36 hours from today to tomorrow",
+            &[("36 hours from today", "2026-07-15T12:00:00"), ("tomorrow", "2026-07-15T00:00:00")],
+        ),
+        (
+            &TimeAnnotator::english(),
+            "36h after today to tomorrow",
+            &[("36h after today", "2026-07-15T12:00:00"), ("tomorrow", "2026-07-15T00:00:00")],
+        ),
+        (
+            &TimeAnnotator::english(),
+            "few hours after today to tomorrow",
+            &[("few hours after today", "2026-07-14T03:00:00"), ("tomorrow", "2026-07-15T00:00:00")],
+        ),
+        (
+            &TimeAnnotator::english(),
+            "a few hours after today to tomorrow",
+            &[("a few hours after today", "2026-07-14T03:00:00"), ("tomorrow", "2026-07-15T00:00:00")],
+        ),
+        (
+            &TimeAnnotator::english(),
+            "several hours after today to tomorrow",
+            &[("several hours after today", "2026-07-14T03:00:00"), ("tomorrow", "2026-07-15T00:00:00")],
+        ),
+        (
+            &TimeAnnotator::spanish(),
+            "doce horas después de hoy hasta mañana",
+            &[("doce horas después de hoy", "2026-07-14T12:00:00"), ("hasta mañana", "")],
+        ),
+        (
+            &TimeAnnotator::spanish(),
+            "36 horas a partir de hoy hasta mañana",
+            &[("36 horas a partir de hoy", "2026-07-15T12:00:00"), ("hasta mañana", "")],
+        ),
+        (
+            &TimeAnnotator::dutch(),
+            "twaalf uur na vandaag tot morgen",
+            &[("twaalf uur na vandaag", "2026-07-14T12:00:00"), ("tot morgen", "")],
+        ),
+    ];
+    for (annotator, text, want) in cases {
+        let want: Vec<(String, Option<i64>)> =
+            want.iter().map(|(s, t)| (s.to_string(), (!t.is_empty()).then(|| at(t)))).collect();
+        assert_eq!(mentions(annotator, text), want, "{text}");
+    }
+}

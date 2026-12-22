@@ -1,7 +1,95 @@
 //! Whether a range would start at the anchor day of a move right
 //! before it (#4558).
 
+use crate::engine::Grammar as _;
+
 use super::*;
+
+/// The class of a duration unit word, from the time lexicons.
+#[derive(Clone, Copy, PartialEq)]
+enum UnitClass {
+    Clock,
+    DayWeek,
+    Calendar,
+}
+
+/// The class of the unit the lexicons name `word`, if any. A glued
+/// letter (`36h`) is a unit by the letter rules, not by a lexicon.
+fn unit_class(word: &str) -> Option<UnitClass> {
+    let letter = match word {
+        "h" => return Some(UnitClass::Clock),
+        "d" | "w" => return Some(UnitClass::DayWeek),
+        "y" => return Some(UnitClass::Calendar),
+        _ => word,
+    };
+    let _ = letter;
+    let entries = |lexicon: &crate::engine::Lexicon, unit: crate::engine::Dim| {
+        lexicon.lookup(word).iter().find(|e| e.dim == unit).map(|e| e.value & 0xff)
+    };
+    let index = entries(crate::lang::en::time::ENGLISH_TIMES.lexicon(), UNIT)
+        .or_else(|| entries(crate::lang::es::time::SPANISH_TIMES.lexicon(), crate::lang::es::time::UNIT))
+        .or_else(|| entries(crate::lang::nl::time::DUTCH_TIMES.lexicon(), crate::lang::nl::time::UNIT))?;
+    // Unit indexes in the time lexicons: day 6, week 2, then the
+    // clock units from hour 7 on.
+    Some(match index {
+        7.. => UnitClass::Clock,
+        2 | 6 => UnitClass::DayWeek,
+        _ => UnitClass::Calendar,
+    })
+}
+
+/// Whether `word` is a number word in a language lexicon (ones,
+/// teens, tens, hundreds, scales and dozens share dims 0 to 5, and
+/// fraction words dim 10, in all three), an article amount, or a
+/// vague amount word of the duration rules (`few`, `varios`,
+/// `enkele`, a `couple`, `un par`, `een paar`).
+fn is_amount_word(c: &Ctx<'_>, i: usize) -> bool {
+    if c.lexeme(i).kind == Kind::Numeral {
+        return true;
+    }
+    let word = c.word(i);
+    let lexicons = [
+        crate::lang::en::time::ENGLISH_TIMES.lexicon(),
+        crate::lang::es::time::SPANISH_TIMES.lexicon(),
+        crate::lang::nl::time::DUTCH_TIMES.lexicon(),
+    ];
+    if lexicons.iter().any(|lexicon| lexicon.lookup(word).iter().any(|e| e.dim.0 <= 5 || e.dim.0 == 10)) {
+        return true;
+    }
+    matches!(
+        word,
+        "a" | "an"
+            | "few"
+            | "some"
+            | "several"
+            | "couple"
+            | "unos"
+            | "unas"
+            | "algunos"
+            | "algunas"
+            | "varios"
+            | "varias"
+            | "par"
+            | "paar"
+            | "wat"
+            | "enige"
+            | "enkele"
+            | "meerdere"
+            | "aantal"
+    )
+}
+
+/// Whether `word` states a fraction (`half`, `media`): a fraction
+/// word in a language lexicon (dim 10 in all three).
+fn is_fraction_word(word: &str) -> bool {
+    let lexicons = [
+        crate::lang::en::time::ENGLISH_TIMES.lexicon(),
+        crate::lang::es::time::SPANISH_TIMES.lexicon(),
+        crate::lang::nl::time::DUTCH_TIMES.lexicon(),
+    ];
+    lexicons.iter().any(|lexicon| lexicon.lookup(word).iter().any(|e| e.dim.0 == 10))
+        || matches!(word, "half" | "halve" | "medio" | "media" | "mitad")
+}
 
 /// Whether the match's first bound is the anchor of a move right
 /// before it: `<amount> <unit> after|before|from <day> to ...`, and
@@ -10,6 +98,11 @@ use super::*;
 /// range would start at the day the move starts from, not at the
 /// moved point, so it forms nothing and the moved point and the end
 /// bound read on their own.
+///
+/// The first bound is found after any range opener the match itself
+/// consumed (`from`, `desde`, `a partir de`): that opener is the
+/// move's relation in `36 hours from today to tomorrow`, so looking
+/// only before the match would see the unit instead.
 pub(super) fn starts_at_move_anchor(c: &Ctx<'_>, a: &Value) -> bool {
     // Only a plain day can be the anchor: a bound that is itself
     // moved (`2 days ago` in `3 hours before 2 days ago to
@@ -17,90 +110,73 @@ pub(super) fn starts_at_move_anchor(c: &Ctx<'_>, a: &Value) -> bool {
     if !plain(c, a).is_some_and(|p| p.shift.is_zero() && p.time == TimeOfDay::None && p.date.is_day()) {
         return false;
     }
-    const UNITS: &[&str] = &[
-        "second", "seconds", "minute", "minutes", "hour", "hours", "day", "days", "week", "weeks", "month", "months",
-        "year", "years", "segundo", "segundos", "minuto", "minutos", "hora", "horas", "dia", "dias", "semana",
-        "semanas", "mes", "meses", "ano", "anos", "seconde", "seconden", "minuut", "minuten", "uur", "uren", "dag",
-        "dagen", "weken", "maand", "maanden", "jaar", "jaren",
-    ];
-    const AMOUNTS: &[&str] = &[
-        "a",
-        "an",
-        "half",
-        "one",
-        "two",
-        "three",
-        "four",
-        "five",
-        "six",
-        "seven",
-        "eight",
-        "nine",
-        "ten",
-        "eleven",
-        "twelve",
-        "thirteen",
-        "fourteen",
-        "fifteen",
-        "sixteen",
-        "seventeen",
-        "eighteen",
-        "nineteen",
-        "twenty",
-        "thirty",
-        "forty",
-        "fifty",
-        "sixty",
-        "seventy",
-        "eighty",
-        "ninety",
-        "hundred",
-        "thousand",
-        "dozen",
-        "un",
-        "una",
-        "uno",
-        "dos",
-        "tres",
-        "cuatro",
-        "cinco",
-        "seis",
-        "siete",
-        "ocho",
-        "nueve",
-        "diez",
-        "medio",
-        "media",
-        "mitad",
-        "een",
-        "twee",
-        "drie",
-        "vier",
-        "vijf",
-        "zes",
-        "zeven",
-        "acht",
-        "negen",
-        "tien",
-        "halve",
-    ];
-    if !c.joins_previous(c.start) {
+    // A `desde` range is no anchor: a Spanish `desde` move gives
+    // way to the range after its point by design, so the range the
+    // match opens with `desde` keeps its reading beside the length.
+    if c.word(c.start) == "desde" {
         return false;
     }
-    let Some(mut relation) = c.before() else { return false };
-    // The Spanish link after the relation (`después de hoy`).
+    let bound = if c.start + 2 < c.lexed.len()
+        && c.word(c.start) == "a"
+        && c.word(c.start + 1) == "partir"
+        && matches!(c.word(c.start + 2), "de" | "del")
+    {
+        c.start + 3
+    } else if matches!(
+        c.word(c.start),
+        "from" | "between" | "de" | "del" | "desde" | "entre" | "van" | "vanaf" | "tussen"
+    ) {
+        c.start + 1
+    } else {
+        c.start
+    };
+    let Some(mut relation) = bound.checked_sub(1) else { return false };
+    // The Spanish link after the relation (`después de hoy`), and
+    // the `a partir de` relation it may close.
+    let mut relation_start = relation;
     if matches!(c.word(relation), "de" | "del") {
         let Some(prev) = relation.checked_sub(1) else { return false };
         relation = prev;
+        relation_start = prev;
+        if c.word(relation) == "partir" {
+            let Some(a_word) = relation.checked_sub(1).filter(|&i| c.word(i) == "a") else { return false };
+            relation_start = a_word;
+        }
     }
-    if !matches!(
-        c.word(relation),
-        "after" | "before" | "from" | "despues" | "antes" | "desde" | "na" | "voor" | "vanaf"
-    ) {
+    if c.word(relation) != "partir"
+        && !matches!(
+            c.word(relation),
+            "after" | "before" | "from" | "despues" | "antes" | "desde" | "na" | "voor" | "vanaf"
+        )
+    {
         return false;
     }
-    let Some(unit) = relation.checked_sub(1) else { return false };
-    let Some(amount) = unit.checked_sub(1) else { return false };
+    let Some(unit) = relation_start.checked_sub(1) else { return false };
+    // A glued amount and letter may share one lexeme (`36h`).
+    let raw = c.raw(unit);
+    let glued = raw.len() > 1
+        && raw.bytes().next().is_some_and(|b| b.is_ascii_digit())
+        && matches!(raw.bytes().last(), Some(b'h' | b'H' | b'd' | b'D' | b'w' | b'W' | b'y' | b'Y'));
+    let (class, amount) = if glued {
+        let letter = raw[raw.len() - 1..].to_ascii_lowercase();
+        let Some(class) = unit_class(&letter) else { return false };
+        (class, unit)
+    } else {
+        let Some(class) = unit_class(c.word(unit)) else { return false };
+        let Some(mut amount) = unit.checked_sub(1) else { return false };
+        // The link of a couple (`a couple of hours`, `un par de horas`).
+        if matches!(c.word(amount), "of" | "de") {
+            let Some(prev) = amount.checked_sub(1) else { return false };
+            amount = prev;
+        }
+        (class, amount)
+    };
+    if !is_amount_word(c, amount) {
+        return false;
+    }
+    if !(amount + 1..=bound).all(|i| c.joins_previous(i)) {
+        return false;
+    }
     // A comparison head before the length (`más de 3 días después
     // del lunes hasta el viernes`) keeps the length as a duration
     // beside the range from the anchor day, as it always has.
@@ -108,27 +184,22 @@ pub(super) fn starts_at_move_anchor(c: &Ctx<'_>, a: &Value) -> bool {
         "de", "than", "dan", "more", "less", "fewer", "lower", "higher", "greater", "under", "below", "over", "above",
         "least", "most", "mas", "menos", "minimo", "maximo", "meer", "minder", "langer", "korter",
     ];
-    if amount.checked_sub(1).is_some_and(|head| HEAD_WORDS.contains(&c.word(head))) {
+    let mut head = amount;
+    while head > 0 && (is_amount_word(c, head - 1) || matches!(c.word(head - 1), "and" | "y" | "en")) {
+        head -= 1;
+    }
+    if head.checked_sub(1).is_some_and(|h| HEAD_WORDS.contains(&c.word(h))) {
         return false;
     }
     // Only a move the day-range reading cannot take as its start is
     // guarded: a clock length, or a fraction of a day or a week. A
     // whole calendar length (`3 months after tomorrow until next
     // friday`) keeps the arbitration it has.
-    const CLOCK_UNITS: &[&str] = &[
-        "second", "seconds", "minute", "minutes", "hour", "hours", "segundo", "segundos", "minuto", "minutos", "hora",
-        "horas", "seconde", "seconden", "minuut", "minuten", "uur", "uren",
-    ];
-    const FRACTION_WORDS: &[&str] = &["half", "halve", "medio", "media", "mitad"];
     let decimal_amount =
         c.lexeme(amount).kind == Kind::Numeral && c.raw(amount).bytes().any(|b| b == b'.' || b == b',');
-    const DAY_WEEKS: &[&str] =
-        &["day", "days", "week", "weeks", "dia", "dias", "semana", "semanas", "dag", "dagen", "weken"];
-    let fractional = DAY_WEEKS.contains(&c.word(unit))
+    let fractional = class == UnitClass::DayWeek
         && (decimal_amount
-            || FRACTION_WORDS.contains(&c.word(amount))
-            || amount.checked_sub(1).is_some_and(|w| FRACTION_WORDS.contains(&c.word(w))));
-    (CLOCK_UNITS.contains(&c.word(unit)) || fractional)
-        && UNITS.contains(&c.word(unit))
-        && (c.lexeme(amount).kind == Kind::Numeral || AMOUNTS.contains(&c.word(amount)))
+            || is_fraction_word(c.word(amount))
+            || amount.checked_sub(1).is_some_and(|w| is_fraction_word(c.word(w))));
+    class == UnitClass::Clock || fractional
 }

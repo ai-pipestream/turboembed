@@ -213,7 +213,6 @@ fn a_dutch_point_that_starts_a_range_is_not_moved() {
 #[test]
 fn til_and_thru_keep_the_range_after_from() {
     let clocks = |s: &str| row(s, Range, tod("17:00"), tod("19:00"));
-    let days = |s: &str| row(s, Range, at("2026-07-14T00:00"), at("2026-07-16T00:00"));
     check(
         "en",
         &[
@@ -221,8 +220,26 @@ fn til_and_thru_keep_the_range_after_from() {
             ("3 hours from 5pm till 7pm", vec![length("3 hours", Eq), clocks("from 5pm till 7pm")], ""),
             ("3 hours from 5pm thru 7pm", vec![length("3 hours", Eq), clocks("from 5pm thru 7pm")], ""),
             ("3 hours from 5pm through 7pm", vec![length("3 hours", Eq), clocks("from 5pm through 7pm")], ""),
-            ("3 hours from today til tomorrow", vec![length("3 hours", Eq), days("from today til tomorrow")], ""),
-            ("3 hours from today thru tomorrow", vec![length("3 hours", Eq), days("from today thru tomorrow")], ""),
+            // A day range after `from` is the move anchor shape of
+            // #4558 with every connector, so the moved point and the
+            // end bound read on their own, as with `to`. (Changed pin:
+            // these rows once kept the range from the anchor day.)
+            (
+                "3 hours from today til tomorrow",
+                vec![
+                    row("3 hours from today", Range, at("2026-07-14T03:00"), at("2026-07-14T04:00")),
+                    row("tomorrow", Range, at("2026-07-15T00:00"), at("2026-07-16T00:00")),
+                ],
+                "til",
+            ),
+            (
+                "3 hours from today thru tomorrow",
+                vec![
+                    row("3 hours from today", Range, at("2026-07-14T03:00"), at("2026-07-14T04:00")),
+                    row("thru tomorrow", Lt, None, at("2026-07-16T00:00")),
+                ],
+                "",
+            ),
             // A trailing connector still keeps the point from moving.
             ("3 hours from 5pm til", vec![length("3 hours", Eq), row("from 5pm", Gte, tod("17:00"), None)], "til"),
             ("3 hours from 5pm till", vec![length("3 hours", Eq), row("from 5pm", Gte, tod("17:00"), None)], "till"),

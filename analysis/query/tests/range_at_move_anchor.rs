@@ -167,3 +167,90 @@ fn plain_ranges_keep_their_readings() {
         ]
     );
 }
+
+fn both(language: &str, query: &str) -> Vec<Row> {
+    let got = rows(&analyzer(language), query);
+    let profile = turbo_query::QueryAnalysisProfile::builder()
+        .with_default_language(language)
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap();
+    let result = profile.analyze(query).unwrap();
+    let prof: Vec<_> = result
+        .temporal_filters()
+        .map(|(f, t)| (f.surface.clone(), t.start_epoch_seconds, t.end_epoch_seconds))
+        .collect();
+    let want: Vec<_> = got.iter().map(|(s, _, a, b)| (s.clone(), *a, *b)).collect();
+    assert_eq!(prof, want, "{language} {query:?} profile disagrees with one pass");
+    got
+}
+
+/// The relation inside a prefixed range, word amounts past ten,
+/// abbreviated units and vague amounts guard the anchor too.
+#[test]
+fn prefixed_word_and_abbreviated_moves_read_on_their_own() {
+    let tomorrow = range("tomorrow", "2026-07-15T00:00:00", "2026-07-16T00:00:00");
+    let moved36 = |surface: &str| range(surface, "2026-07-15T12:00:00", "2026-07-15T13:00:00");
+    for (language, query, want) in [
+        ("en", "36 hours from today to tomorrow", vec![moved36("36 hours from today"), tomorrow.clone()]),
+        ("en", "1.5 days from today to tomorrow", vec![moved36("1.5 days from today"), tomorrow.clone()]),
+        ("en", "36h after today to tomorrow", vec![moved36("36h after today"), tomorrow.clone()]),
+        ("en", "36 hrs after today to tomorrow", vec![moved36("36 hrs after today"), tomorrow.clone()]),
+        (
+            "en",
+            "a couple of hours after today to tomorrow",
+            vec![
+                range("a couple of hours after today", "2026-07-14T02:00:00", "2026-07-14T03:00:00"),
+                tomorrow.clone(),
+            ],
+        ),
+        (
+            "nl",
+            "twaalf uur na vandaag tot morgen",
+            vec![
+                range("twaalf uur na vandaag", "2026-07-14T12:00:00", "2026-07-14T13:00:00"),
+                ("tot morgen".to_owned(), QueryComparisonOp::Lt, None, Some(at("2026-07-16T00:00:00"))),
+            ],
+        ),
+    ] {
+        assert_eq!(both(language, query), want, "{language} {query}");
+    }
+    for (language, query, moved) in [
+        (
+            "es",
+            "doce horas después de hoy hasta mañana",
+            range("doce horas después de hoy", "2026-07-14T12:00:00", "2026-07-14T13:00:00"),
+        ),
+        (
+            "es",
+            "36 horas a partir de hoy hasta mañana",
+            range("36 horas a partir de hoy", "2026-07-15T12:00:00", "2026-07-15T13:00:00"),
+        ),
+    ] {
+        let got = both(language, query);
+        assert!(got.contains(&moved), "{language} {query}: moved point lost in {got:?}");
+        assert!(
+            !got.iter().any(|(_, op, _, _)| matches!(
+                op,
+                QueryComparisonOp::Gt | QueryComparisonOp::Gte | QueryComparisonOp::Eq
+            )),
+            "{language} {query}: bare or open bound in {got:?}"
+        );
+    }
+    // A Spanish `desde` move gives way to the range after its point
+    // by design, so the length and the `desde` range stand together.
+    assert_eq!(
+        both("es", "36 horas desde hoy hasta mañana"),
+        vec![
+            ("36 horas".to_owned(), QueryComparisonOp::Eq, None, None),
+            range("desde hoy hasta mañana", "2026-07-14T00:00:00", "2026-07-16T00:00:00"),
+        ]
+    );
+    // Controls on both APIs: the plain prefixed range and a clock range.
+    assert_eq!(
+        both("en", "from today to tomorrow"),
+        vec![range("from today to tomorrow", "2026-07-14T00:00:00", "2026-07-16T00:00:00")]
+    );
+    let (got, _) = (rows(&analyzer("en"), "3pm to 5pm"), ());
+    assert_eq!(got.len(), 1, "3pm to 5pm: {got:?}");
+}
