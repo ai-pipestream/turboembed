@@ -19,12 +19,13 @@ use crate::device_nightly::{jobs, key, uncommented};
 const WORKFLOW: &str = ".github/workflows/release.yml";
 const REPORT: &str = "report-release-dry-run";
 /// The jobs the report does not need, each with why.
-const NOT_LANES: [(&str, &str); 5] = [
+const NOT_LANES: [(&str, &str); 6] = [
     ("macos-arm64", "macos-arm64-check stands for it"),
     ("macos-arm64-abandoned", "macos-arm64-check stands for it"),
     ("macos-arm64-retry", "macos-arm64-check stands for it"),
     ("image-manifest", "it runs on a tag only"),
     ("publish", "it runs on a tag only"),
+    ("pypi", "it runs only after a successful tag publish"),
 ];
 
 fn read(path: &str) -> String {
@@ -65,6 +66,13 @@ fn the_report_needs_every_lane_of_the_dry_run() {
         let when = key(job(&jobs, id), "if");
         assert!(when.contains("github.event_name == 'push'"), "{id} no longer runs on a tag only: {when}");
     }
+    let pypi = job(&jobs, "pypi");
+    assert_eq!(needs(&key(pypi, "needs")), ["publish"]);
+    assert_eq!(
+        key(pypi, "if"),
+        "${{ github.event_name == 'push' && github.ref_type == 'tag' && needs.publish.result == 'success' }}",
+        "PyPI must not run during a dry run or before a successful tag publish"
+    );
 }
 
 #[test]

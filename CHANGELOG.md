@@ -867,6 +867,12 @@ In what a release holds:
   tokens, TLS and mutual TLS, priority lanes and deadlines on every call.
   It requires `turboembed-proto` of the same version and runs no model in
   the Python process (#3733).
+- The release uploads both Python wheels to PyPI once the GitHub
+  release is published, `turboembed-proto` and then `turboembed`, through
+  trusted publishing, and checks that PyPI holds the bytes it built. The
+  wheels carry core metadata 2.4 (`License-Expression`, `License-File`
+  under `.dist-info/licenses/`), which PyPI requires for licence files,
+  and every build checks them as PyPI checks an upload (#4722).
 - The model zoo image, `server/Dockerfile.zoo`, with its docker compose
   file and RustFS, built from the tree; the release does not publish it
   (docs/zoo-container.md) (#1685, #1692).
