@@ -88,3 +88,56 @@ fn calendar_anchor_before_a_separate_clock_still_moves_the_range() {
     );
     assert_eq!((time.start_epoch_seconds, time.end_epoch_seconds, time.start_inclusive), (Some(12_600), None, false));
 }
+
+#[test]
+fn complete_clock_ranges_do_not_compete_with_after() {
+    let date = Date::new(2026, 7, 14).unwrap();
+    let profile =
+        QueryAnalysisProfile::builder().with_default_language("es").with_reference_date(date).build().unwrap();
+    let analyzer =
+        OnePassQueryAnalyzer::builder().with_default_language("es").with_reference_date(date).build().unwrap();
+    let days = "de hoy a 9 días después";
+    for (clock, start, end) in [("de 3 y media a 5 y media", 12600, 19800), ("de 9 y media a 14", 34200, 50400)] {
+        let query = format!("{days} {clock}");
+        let plan = analyzer.analyze(&query).unwrap();
+        let analysis = profile.analyze(&query).unwrap();
+        check_spans(&query, plan.filters.iter().map(|f| (f.span, f.surface.as_str())), &[days, clock]);
+        check_spans(&query, analysis.filters.iter().map(|f| (f.span, f.surface.as_str())), &[days, clock]);
+        assert!(plan.free_text.is_empty() && analysis.free_text.is_empty());
+        for (i, (lo, hi)) in [(1783987200, 1784851200), (start, end)].into_iter().enumerate() {
+            assert_eq!(plan.filters[i].comparison, QueryComparisonOp::Range);
+            let StructuredFilterPayload::Temporal(t) = &plan.filters[i].payload else { panic!("{query}") };
+            let (_, pt) = analysis.temporal_filters().nth(i).unwrap();
+            for time in [t, pt] {
+                assert_eq!((time.start_epoch_seconds, time.end_epoch_seconds), (Some(lo), Some(hi)), "{query}");
+            }
+        }
+    }
+}
+
+#[test]
+fn starting_from_preserves_the_strict_clock_bound() {
+    let date = Date::new(2026, 7, 14).unwrap();
+    let text = "a partir de hoy hasta 9 días después de 3 en punto";
+    let one = OnePassQueryAnalyzer::builder().with_default_language("es").with_reference_date(date).build().unwrap();
+    let other = QueryAnalysisProfile::builder().with_default_language("es").with_reference_date(date).build().unwrap();
+    let plan = one.analyze(text).unwrap();
+    let analysis = other.analyze(text).unwrap();
+    let bound = "después de 3 en punto";
+    check_spans(
+        text,
+        plan.filters.iter().map(|f| (f.span, f.surface.as_str())),
+        &["a partir de hoy", "hasta 9 días", bound],
+    );
+    check_spans(
+        text,
+        analysis.filters.iter().map(|f| (f.span, f.surface.as_str())),
+        &["a partir de hoy", "9 días", bound],
+    );
+    assert_eq!(plan.filters[2].comparison, QueryComparisonOp::Gt);
+    let StructuredFilterPayload::Temporal(t) = &plan.filters[2].payload else { panic!("{text}") };
+    for time in [t, analysis.temporal_filters().nth(2).unwrap().1] {
+        assert!(!time.start_inclusive);
+        assert_eq!((time.start_epoch_seconds, time.end_epoch_seconds), (Some(10800), None));
+    }
+}

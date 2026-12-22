@@ -114,3 +114,23 @@ fn standalone_later_and_anchored_moves_still_bind() {
     check_both("9 días después del 10 de julio", &[("9 días después del 10 de julio", "2027-07-19")]);
     check_both("3 horas después de las 3", &[("3 horas después de las 3", "T06:00:00")]);
 }
+
+#[test]
+fn a_full_clock_range_after_later_keeps_both_endpoints() {
+    let date = "de hoy a 9 días después";
+    for (clock, timex) in [
+        ("de 3 y media a 5 y media", "(T03:30,T05:30,PT2H)"),
+        ("de 9 y media a 14", "(T09:30,T14,PT4H30M)"),
+        ("de 3 pm a 5 pm", "(T15,T17,PT2H)"),
+    ] {
+        check_both(&format!("{date} {clock}"), &[(date, "(2026-07-14,2026-07-23,P9D)"), (clock, timex)]);
+    }
+}
+
+#[test]
+fn starting_from_keeps_the_after_relation_on_one_clock() {
+    check_both(
+        "a partir de hoy hasta 9 días después de 3 en punto",
+        &[("a partir de hoy", "2026-07-14"), ("9 días", "P9D"), ("después de 3 en punto", "T03")],
+    );
+}

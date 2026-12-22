@@ -5,7 +5,7 @@ use crate::engine::{Chart, Ctx, Rule};
 use crate::time::TimeValue;
 use crate::time::spec::{DateSpec, TimeOfDay};
 
-use super::super::{MODED, RANGE, keep, rule_name};
+use super::super::{MODED, RANGE, TRANGE, keep, rule_name};
 
 /// A complete date range ends in `<duration> después` ("N days later").
 /// Follow its final child, so unrelated uses of `después` do not compete.
@@ -37,20 +37,24 @@ pub(in crate::lang::es::time) fn takes_clock_cue(ctx: &Ctx<'_>, rules: &[Rule]) 
                 if point.date == DateSpec::None && matches!(point.time, TimeOfDay::Clock(_)))
             && keep(rules, n, &Ctx { start: cue, end: n.end as usize, ..*ctx })
     });
-    owns_clock
-        && (0..=ctx.start).rev().any(|p| {
-            ctx.chart.starting_at(p).any(|(id, n)| {
-                if n.dim != RANGE
-                    || n.end as usize != ctx.end
-                    || !matches!(
-                        rule_name(rules, n),
-                        "range" | "range_de" | "range_del" | "range_desde" | "range_entre" | "range_entre_to"
-                    )
-                {
-                    return false;
-                }
-                let range = Ctx { start: p, ..*ctx };
-                ends_in_later(ctx.chart, rules, id) && !range.has_paragraph_break() && !range.has_skipped_address()
-            })
+    if !owns_clock {
+        return false;
+    }
+    // In `9 días después de 9 y media a 14`, the second `de`
+    // opens a complete clock range. Keep both ranges even when the
+    // shorter reading of the clock with `después` would win by length.
+    if ctx.nodes_at(cue + 1, TRANGE).any(|n| keep(rules, n, &Ctx { start: cue + 1, end: n.end as usize, ..*ctx })) {
+        return false;
+    }
+    // Check the final child, independently of how the day range began
+    // (`a partir de`, `desde`, `entre`, ...).
+    (0..=ctx.start).rev().any(|p| {
+        ctx.chart.starting_at(p).any(|(id, n)| {
+            if n.dim != RANGE || n.end as usize != ctx.end {
+                return false;
+            }
+            let range = Ctx { start: p, ..*ctx };
+            ends_in_later(ctx.chart, rules, id) && !range.has_paragraph_break() && !range.has_skipped_address()
         })
+    })
 }
