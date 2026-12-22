@@ -109,3 +109,21 @@ fn conjunction_joins_counts_only_after_between() {
     assert!(analyzer.analyze(pair).unwrap().filters.is_empty());
     assert!(profile.analyze(pair).unwrap().filters.is_empty());
 }
+
+#[test]
+fn after_a_duration_range_does_not_create_an_open_date_bound() {
+    let date = Date::new(2026, 7, 14).unwrap();
+    let analyzer = OnePassQueryAnalyzer::builder().with_reference_date(date).build().unwrap();
+    let profile = turbo_query::QueryAnalysisProfile::with_reference_date(date);
+    let text = "Symptoms improve after 1.5 - 3 days of treatment.";
+    let plan = analyzer.analyze(text).unwrap();
+    let analysis = profile.analyze(text).unwrap();
+    let [filter] = plan.filters.as_slice() else { panic!("{:?}", plan.filters) };
+    let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{filter:?}") };
+    assert_eq!(analysis.filters.len(), 1);
+    let (f, u) = analysis.temporal_filters().next().unwrap();
+    for (span, time) in [(filter.span, t), (f.span, u)] {
+        assert_eq!(&text[span.range()], "3 days");
+        assert_eq!((time.start_epoch_seconds, time.end_epoch_seconds), (None, None));
+    }
+}

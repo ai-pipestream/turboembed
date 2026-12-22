@@ -186,18 +186,15 @@ pub(super) fn dot_md(raw: &str) -> Option<(i64, i64)> {
     ((1..=12).contains(&m) && day_fits(m, d)).then_some((m, d))
 }
 
-/// Whether the decimal that ends at `end` counts a unit: `1.5 days`, or
+fn range_connector(word: &str) -> bool {
+    matches!(word, "to" | "-" | "–" | "~" | "through" | "thru" | "till" | "til" | "until" | "and")
+}
+
+/// Whether the decimal that ends at `c.end` counts a unit: `1.5 days`, or
 /// the lower end of a counted range, `1.5 to 3 days`, `1.5 - 3 days`,
 /// `between 1.5 and 3 days`.
 fn counts_unit(c: &Ctx<'_>) -> bool {
     let end = c.end;
-    let connector = |i: usize| {
-        i < c.lexed.len()
-            && matches!(
-                c.word(i),
-                "to" | "-" | "\u{2013}" | "~" | "through" | "thru" | "till" | "til" | "until" | "and"
-            )
-    };
     // The chart to the right is complete. Read a whole UNIT, including
     // `business days` and `working days`, rather than guessing from its
     // first word. A calendar date in another paragraph is independent.
@@ -212,27 +209,49 @@ fn counts_unit(c: &Ctx<'_>) -> bool {
     }
     // Only `between` pairs counts across `and`. A conjunction can
     // follow any date, including the end of a dotted range.
-    if !connector(end) {
+    if end >= c.lexed.len() || !range_connector(c.word(end)) {
         return false;
     }
     let before = c.before().map(|i| c.word(i));
     if c.word(end) == "and" && before != Some("between") {
         return false;
     }
-    // A spaced dash can introduce prose (`on 5.12 - several days
-    // of downtime`). If the right side is itself a moved point, do
-    // not turn the count into the start of a calendar range.
+    // A spaced dash can introduce a comment after a date. Preserve
+    // single-word counts ("after 1.5 - 3 days of treatment"). Extend
+    // that reading to longer counts only if they form a moved point.
     let dash = matches!(c.word(end), "-" | "–") && !c.lexeme(end).glued;
-    let date_cue = matches!(before, Some("on" | "since" | "before" | "after" | "until" | "by"));
-    let moved = dash && c.nodes_at(end + 1, DT).next().is_some();
-    // Zero is a valid shift but not a positive AMOUNT. A duration
-    // can also join the count to its unit with a hyphen.
-    let after_count = |i| unit_at(i) || (i < c.lexed.len() && c.word(i) == "-" && unit_at(i + 1));
+    if dash && ends_dotted_range(c) {
+        return false;
+    }
+    let after_count =
+        |i| unit_at(i) || (i < c.lexed.len() && c.is_punct(i, '-') && c.lexeme(i).glued && unit_at(i + 1));
+    // A zero shift has a NUM node but no positive AMOUNT.
     c.nodes_at(end + 1, AMOUNT).chain(c.nodes_at(end + 1, crate::lang::en::NUM)).any(|amount| {
+        let i = amount.end as usize;
+        if !after_count(i) {
+            return false;
+        }
+        if !dash {
+            return true;
+        }
         let vague = amount.dim == AMOUNT && term(&amount.value).1 & crate::lang::en::time::duration::VAGUE != 0;
-        let prose = if moved { date_cue && vague } else { date_cue || vague };
-        !(dash && prose) && after_count(amount.end as usize)
+        let simple = i == end + 2 && !vague && c.nodes_at(i, UNIT).any(|u| u.end as usize == i + 1);
+        simple || ((!vague || before.is_none()) && c.nodes_at(end + 1, DT).any(|dt| dt.end as usize > i))
     })
+}
+
+/// A second dotted date already closes a range before a spaced dash.
+/// The earlier date has not been added to the chart yet.
+pub(in crate::lang) fn ends_dotted_range(c: &Ctx<'_>) -> bool {
+    let i = c.start;
+    if i < 2 || !range_connector(c.word(i - 1)) || (c.word(i - 1) == "and" && (i < 3 || c.word(i - 3) != "between")) {
+        return false;
+    }
+    let range = Ctx { start: i - 2, end: i + 1, ..*c };
+    dot_md(c.raw(i - 2)).is_some()
+        && dot_md(c.raw(i)).is_some()
+        && !range.has_paragraph_break()
+        && !range.has_skipped_address()
 }
 
 pub(in crate::lang) fn b_md_dot(_: &[Value], c: &Ctx<'_>) -> Option<Value> {

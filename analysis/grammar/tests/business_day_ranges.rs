@@ -333,3 +333,35 @@ fn a_spaced_dash_before_a_moved_point_still_connects_counts() {
         assert!(spans.next().is_none());
     }
 }
+
+#[test]
+fn a_spaced_dash_can_separate_a_duration_from_a_complete_date_range() {
+    let annotator = TimeAnnotator::english();
+    let reference = DateTime::parse("2026-07-14T00:00");
+    for tail in
+        ["weekdays only", "two business days of downtime", "a few days later it was fixed", "two business days later"]
+    {
+        let text = format!("from 5.1 to 5.3 - {tail}");
+        let rows = annotator.find(&text, ViewId::SOURCE, reference);
+        let (i, span) = rows.spans.iter().next().unwrap_or_else(|| panic!("{text}"));
+        let row = rows.get(i);
+        assert_eq!(&text[span.range()], "from 5.1 to 5.3", "{text}");
+        assert_eq!(row.start, DateTime::parse("2026-05-01T00:00").map(DateTime::local_seconds));
+        assert_eq!(row.end, DateTime::parse("2026-05-03T00:00").map(DateTime::local_seconds));
+    }
+}
+
+#[test]
+fn a_preposition_does_not_turn_a_duration_count_into_january_fifth() {
+    let annotator = TimeAnnotator::english();
+    for (text, tail) in [
+        ("Symptoms improve after 1.5 - 3 days of treatment.", "3 days"),
+        ("before 1.5 - 3 hours", "3 hours"),
+        ("by 1.5 - 3 days", "3 days"),
+        ("on 1.5 – 3 days", "3 days"),
+    ] {
+        let rows = annotator.find(text, ViewId::SOURCE, DateTime::parse("2026-07-14T00:00"));
+        let actual: Vec<_> = rows.spans.iter().map(|(i, s)| (&text[s.range()], rows.get(i).kind)).collect();
+        assert_eq!(actual, [(tail, TimeKind::Duration)], "{text}");
+    }
+}
