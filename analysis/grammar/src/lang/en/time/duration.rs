@@ -151,20 +151,123 @@ pub(crate) fn b_zero_shift(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 pub(crate) fn b_dur_sum(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    dur_sum_of_own_words(v, c, HeadWords::English, super::ENGLISH_TIMES.lexicon(), UNIT)
+}
+
+/// Which language's comparison heads may license a same-unit sum in a
+/// grammar: only heads that grammar and the query layer state as a
+/// comparison on the summed length itself.
+#[derive(Copy, Clone)]
+pub(crate) enum HeadWords {
+    English,
+    Spanish,
+    Dutch,
+}
+
+/// A sum of two lengths, in the grammar whose `words` lexicon and
+/// `unit` dimension are given.
+pub(crate) fn dur_sum_of_own_words(
+    v: &[Value],
+    c: &Ctx<'_>,
+    heads: HeadWords,
+    words: &Lexicon,
+    unit: Dim,
+) -> Option<Value> {
     if c.has_paragraph_break() {
         return None;
     }
     let (a, b) = (duration_of(c, &v[0])?, duration_of(c, &v[1])?);
     // Largest unit first: `1 hour and 30 minutes`, not `30 minutes 1 hour`.
     // Two parts in one unit read apart as two lengths, except under one
-    // comparison head, where they can only be the one length it compares
-    // (`less than 2 days and 3 days` is a 5-day length, not a 2-day one).
+    // comparison head of this grammar's own language joined to the sum,
+    // where they can only be the one length it compares (`less than
+    // 2 days and 3 days` is a 5-day length, not a 2-day one).
     let (finest, first) = (a.finest()?, b.parts().first()?.0);
-    let headed = super::compose::compared_length(c) || crate::time::partial::headed(c);
-    if finest > first || (finest == first && !(headed && same_unit_word(v, c))) {
+    let headed = scoped_head(c, heads);
+    if finest > first || (finest == first && !(headed && same_unit_word(v, c, words, unit))) {
         return None;
     }
     emit_duration(c, a.summed(&b)?, Modifier::NONE)
+}
+
+/// Whether a comparison head of `heads` stands joined right before the
+/// sum, with no paragraph break and no skipped address between the head
+/// and the first length or inside the head. A head the grammar and the
+/// query layer cannot state on the summed length (Dutch `minstens`,
+/// Spanish `como mucho`, a head of another language) licenses nothing,
+/// and neither does a `within` range head.
+fn scoped_head(c: &Ctx<'_>, heads: HeadWords) -> bool {
+    let Some(before) = c.before() else { return false };
+    let first = if matches!(c.punct(before), Some('<' | '>' | '=' | '\u{2264}' | '\u{2265}')) {
+        before
+    } else {
+        let (words, starts) = head_words_at(c);
+        let Some(taken) = head_taken(&words, heads) else { return false };
+        starts[starts.len() - taken]
+    };
+    let joined = Ctx { start: first, end: c.start + 1, ..*c };
+    !joined.has_paragraph_break() && !joined.has_skipped_address()
+}
+
+/// How many of the words before the sum a scoping head of `heads`
+/// takes, when one ends there.
+fn head_taken(words: &[&str], heads: HeadWords) -> Option<usize> {
+    const SPANISH: &[&str] = &["al", "como", "de", "lo", "mas", "maximo", "menos", "minimo", "más", "por", "un"];
+    match heads {
+        HeadWords::English => {
+            if let Some((taken, _)) = crate::time::comparison_cue(words) {
+                let cue = &words[words.len() - taken..];
+                if !cue.iter().any(|w| SPANISH.contains(w)) {
+                    return Some(taken);
+                }
+            }
+            words.last().is_some_and(|w| *w == "than").then(|| words.len().min(2))
+        }
+        HeadWords::Spanish => {
+            if let Some((taken, _)) = crate::time::comparison_cue(words) {
+                let cue = &words[words.len() - taken..];
+                if cue.iter().any(|w| SPANISH.contains(w)) {
+                    return Some(taken);
+                }
+            }
+            matches!(words, [.., "más" | "mas" | "menos", "de"]).then_some(2)
+        }
+        HeadWords::Dutch => matches!(words, [.., "meer" | "minder", "dan"]).then_some(2),
+    }
+}
+
+/// Up to three words right before the match, oldest first, with the
+/// lexeme each starts at, as `compose::head_words` walks them.
+fn head_words_at<'a>(c: &Ctx<'a>) -> (Vec<&'a str>, Vec<usize>) {
+    let (mut words, mut starts) = (Vec::new(), Vec::new());
+    let mut i = c.start;
+    while i > 0 && words.len() < 3 {
+        i -= 1;
+        if c.lexeme(i).is_alnum() {
+            let w = c.word(i);
+            if w.chars().next().is_some_and(char::is_alphabetic) {
+                words.push(w);
+                starts.push(i);
+                continue;
+            }
+            break;
+        }
+        if i > 0
+            && i + 1 < c.lexed.len()
+            && c.lexeme(i).glued
+            && c.lexeme(i + 1).glued
+            && c.punct(i).is_some_and(crate::engine::lexer::comparison_dash)
+            && crate::time::negated_less(c.word(i - 1), c.word(i + 1))
+        {
+            continue;
+        }
+        if !matches!(c.punct(i), Some('-' | '\u{200b}' | '\u{2060}' | '\u{feff}')) {
+            break;
+        }
+    }
+    words.reverse();
+    starts.reverse();
+    (words, starts)
 }
 
 /// Whether the two parts of a sum state their shared unit with the same
@@ -172,7 +275,7 @@ pub(crate) fn b_dur_sum(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// days`), so the second part is more of the same stated length. A
 /// different word for the unit keeps its own reading: `3 months and a
 /// quarter` is the and-a-quarter fraction, not 6 months.
-fn same_unit_word(v: &[Value], c: &Ctx<'_>) -> bool {
+fn same_unit_word(v: &[Value], c: &Ctx<'_>, words: &Lexicon, unit: Dim) -> bool {
     let second = (c.start + 1..c.end)
         .rev()
         .find(|&pos| c.chart.starting_at(pos).any(|(_, n)| n.end as usize == c.end && n.value == v[1]));
@@ -186,15 +289,10 @@ fn same_unit_word(v: &[Value], c: &Ctx<'_>) -> bool {
     if c.word(first - 1) == c.word(c.end - 1) {
         return true;
     }
+    // The singular and the plural state one word (PLURAL apart), but
+    // another word of the unit (a night for a day) does not.
     let stated = |w: &str| {
-        [
-            super::ENGLISH_TIMES.lexicon(),
-            crate::lang::es::time::SPANISH_TIMES.lexicon(),
-            crate::lang::nl::time::DUTCH_TIMES.lexicon(),
-        ]
-        .into_iter()
-        .flat_map(|lexicon| lexicon.lookup(w).iter().filter(|e| e.dim == UNIT).map(|e| e.value))
-        .collect::<Vec<_>>()
+        words.lookup(w).iter().filter(|e| e.dim == unit).map(|e| (e.value, e.flags & !PLURAL)).collect::<Vec<_>>()
     };
     let (a, b) = (stated(c.word(first - 1)), stated(c.word(c.end - 1)));
     a.iter().any(|value| b.contains(value))

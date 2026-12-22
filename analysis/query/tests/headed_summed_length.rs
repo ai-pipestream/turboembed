@@ -158,9 +158,8 @@ fn every_head_scopes_over_the_summed_length() {
     }
     // The lower heads bind the starting span itself, as they do for the
     // single length: on or after the end of the 5 days from the morning.
-    for (query, op, _) in [sum("more than", Gt), sum("at least", Gte), sum("over", Gt)] {
+    for (query, ..) in [sum("more than", Gt), sum("at least", Gte), sum("over", Gt)] {
         let row = (query.to_owned(), QueryComparisonOp::Gte, Some(local("2026-07-20T08:00")), None, None);
-        let _ = op;
         want.push((query, vec![row], ""));
     }
     let want: Vec<(&str, Vec<Row>, &str)> = want.iter().map(|(q, r, f)| (*q, r.clone(), *f)).collect();
@@ -339,6 +338,134 @@ fn spanish_and_dutch_heads_scope_over_the_sum() {
     );
 }
 
+/// Dutch heads the query layer carries no comparison for (`minstens`,
+/// `hoogstens`, `ten minste`, `ten hoogste`, `maximaal`, `minimaal`) do
+/// not license the sum: collapsing the parts would turn the inequality
+/// into an exact 5-day equality with the head left free, so the parts
+/// stay the two lengths they are on main.
+#[test]
+fn unmapped_dutch_heads_stay_two_lengths() {
+    use QueryComparisonOp::Eq;
+    for head in ["minstens", "hoogstens", "ten minste", "ten hoogste", "maximaal", "minimaal"] {
+        let query = format!("{head} 2 dagen en 3 dagen");
+        assert_eq!(
+            rows(&analyzer("nl"), &query),
+            (vec![length("2 dagen", Eq, 2), length("3 dagen", Eq, 3)], head.to_owned()),
+            "{query:?}",
+        );
+    }
+}
+
+/// A `within` head is a range head, not a comparison: it keeps binding
+/// only the first part, as `compared_length` has always kept it apart
+/// and as `dentro de` and `binnen` already read (issue #4689 tracks the
+/// within sum on its own).
+#[test]
+fn within_heads_stay_split_in_every_language() {
+    use QueryComparisonOp::{Eq, Range};
+    check(
+        &["en"],
+        &[
+            (
+                "within 2 days and 3 days",
+                vec![
+                    span("within 2 days", Range, "2026-07-14T00:00", Some("2026-07-16T00:00"), Some(2)),
+                    length("3 days", Eq, 3),
+                ],
+                "",
+            ),
+            (
+                "within next 2 days and 3 days",
+                vec![
+                    span("within next 2 days", Range, "2026-07-14T00:00", Some("2026-07-16T00:00"), Some(2)),
+                    length("3 days", Eq, 3),
+                ],
+                "",
+            ),
+            (
+                "within the next 2 days and 3 days",
+                vec![
+                    span("within the next 2 days", Range, "2026-07-14T00:00", Some("2026-07-16T00:00"), Some(2)),
+                    length("3 days", Eq, 3),
+                ],
+                "",
+            ),
+        ],
+    );
+    check(
+        &["es"],
+        &[(
+            "dentro de 2 días y 3 días",
+            vec![
+                span("dentro de 2 días", Range, "2026-07-14T00:00", Some("2026-07-16T00:00"), Some(2)),
+                length("3 días", Eq, 3),
+            ],
+            "",
+        )],
+    );
+    check(
+        &["nl"],
+        &[(
+            "binnen 2 dagen en 3 dagen",
+            vec![
+                span("binnen 2 dagen", Range, "2026-07-14T00:00", Some("2026-07-16T00:00"), Some(2)),
+                length("3 dagen", Eq, 3),
+            ],
+            "",
+        )],
+    );
+}
+
+/// Days and nights count in the same unit but are different unit words,
+/// so they never sum together. Nights and nights still do.
+#[test]
+fn days_and_nights_never_sum() {
+    use QueryComparisonOp::{Eq, Lt};
+    check(
+        &["en"],
+        &[
+            ("less than 2 days and 3 nights", vec![length("less than 2 days", Lt, 2), length("3 nights", Eq, 3)], ""),
+            ("less than 2 nights and 3 nights", vec![length("less than 2 nights and 3 nights", Lt, 5)], ""),
+            ("less than 1 night and 3 nights", vec![length("less than 1 night and 3 nights", Lt, 4)], ""),
+        ],
+    );
+    check(
+        &["es"],
+        &[("menos de 2 días y 3 noches", vec![length("menos de 2 días", Lt, 2), length("3 noches", Eq, 3)], "")],
+    );
+    check(
+        &["nl"],
+        &[(
+            "minder dan 2 dagen en 3 nachten",
+            vec![length("minder dan 2 dagen", Lt, 2), length("3 nachten", Eq, 3)],
+            "",
+        )],
+    );
+}
+
+/// A head in another paragraph does not join the length, so it cannot
+/// license the sum: the parts stay two equalities and the head stays
+/// free text.
+#[test]
+fn a_head_in_another_paragraph_does_not_sum() {
+    use QueryComparisonOp::Eq;
+    check(
+        &["en"],
+        &[
+            ("less than\n\n2 days and 3 days", vec![length("2 days", Eq, 2), length("3 days", Eq, 3)], "less than"),
+            ("less\n\nthan 2 days and 3 days", vec![length("2 days", Eq, 2), length("3 days", Eq, 3)], "less than"),
+        ],
+    );
+    // The Spanish profile leaves the English join in free text too.
+    check(
+        &["es"],
+        &[
+            ("less than\n\n2 days and 3 days", vec![length("2 days", Eq, 2), length("3 days", Eq, 3)], "less than and"),
+            ("less\n\nthan 2 days and 3 days", vec![length("2 days", Eq, 2), length("3 days", Eq, 3)], "less than and"),
+        ],
+    );
+}
+
 /// The document grammar sums the same-unit parts under the head and
 /// keeps them apart without one.
 #[test]
@@ -365,6 +492,43 @@ fn the_grammar_sums_under_a_head_only() {
         [
             ("2 days".to_owned(), "P2D".to_owned(), Some(2 * DAY_MS)),
             ("3 days".to_owned(), "P3D".to_owned(), Some(3 * DAY_MS)),
+        ],
+    );
+}
+
+/// A head of another language, an unmapped head of the grammar's own
+/// language, and a head in another paragraph give the grammar no
+/// comparison to state on a sum, so each stays two lengths. The Dutch
+/// `langer dan` and `korter dan` heads also stay split, as they did
+/// before this change.
+#[test]
+fn the_grammar_keeps_unscoped_heads_apart() {
+    use QueryComparisonOp::{Eq, Gt, Lt};
+    use turbo_grammar::TimeAnnotator;
+    let reference = DateTime::parse("2026-07-14T00:00").unwrap();
+    let two = |annotator: TimeAnnotator, q: &str, first: &str, second: &str| {
+        let annotator = annotator.with_reference(reference);
+        let times = annotator.find(q, turbo_analysis::ViewId::SOURCE, Some(reference));
+        let found: Vec<_> = times
+            .spans
+            .iter()
+            .map(|(ix, _)| {
+                let m = times.get(ix);
+                (q[m.span.start as usize..m.span.end as usize].to_owned(), m.timex.to_owned())
+            })
+            .collect();
+        assert_eq!(found, [(first.to_owned(), "P2D".to_owned()), (second.to_owned(), "P3D".to_owned())], "{q:?}");
+    };
+    two(TimeAnnotator::english_for_queries(), "minder dan 2 days and 3 days", "2 days", "3 days");
+    two(TimeAnnotator::english_for_queries(), "menos de 2 days and 3 days", "2 days", "3 days");
+    two(TimeAnnotator::english_for_queries(), "less than\n\n2 days and 3 days", "2 days", "3 days");
+    two(TimeAnnotator::spanish_for_queries(), "como mucho 2 días y 3 días", "2 días", "3 días");
+    two(TimeAnnotator::dutch_for_queries(), "minstens 2 dagen en 3 dagen", "2 dagen", "3 dagen");
+    check(
+        &["nl"],
+        &[
+            ("langer dan 2 dagen en 3 dagen", vec![length("langer dan 2 dagen", Gt, 2), length("3 dagen", Eq, 3)], ""),
+            ("korter dan 2 dagen en 3 dagen", vec![length("korter dan 2 dagen", Lt, 2), length("3 dagen", Eq, 3)], ""),
         ],
     );
 }

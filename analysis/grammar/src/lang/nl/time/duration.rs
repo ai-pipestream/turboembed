@@ -16,6 +16,11 @@ fn b_dur_and_half(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::and_half_of_own_unit(v, c, super::DUTCH_TIMES.lexicon(), UNIT)
 }
 
+/// A sum under a Dutch comparison head, stated in Dutch unit words.
+fn b_dur_sum(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    en::dur_sum_of_own_words(v, c, en::HeadWords::Dutch, super::DUTCH_TIMES.lexicon(), UNIT)
+}
+
 const fn rr(name: &'static str, dim: crate::engine::Dim, items: &'static [Item], build: crate::engine::Build) -> Rule {
     r(name, dim, 0, items, build)
 }
@@ -37,7 +42,7 @@ pub(super) static RULES: &[Rule] = &[
     rr("dur_whole_de", DUR, &[word("de"), word("hele"), node(UNIT)], en::b_dur_one),
     rr("dur_whole_all_the", DUR, &[word("heel"), word("de"), node(UNIT)], en::b_dur_one),
     rr("dur_another", DUR, &[word("andere"), node(UNIT)], en::b_dur_one),
-    rr("dur_sum", DUR, &[node(DUR), opt_word(","), opt_word("en"), node(DUR)], en::b_dur_sum),
+    rr("dur_sum", DUR, &[node(DUR), opt_word(","), opt_word("en"), node(DUR)], b_dur_sum),
     rr("dur_and_half", DUR, &[node(DUR), word("en"), opt_word("een"), word("half")], b_dur_and_half),
     rr("dur_and_quarter", DUR, &[node(DUR), word("en"), word("een"), word("kwart")], en::b_dur_and_quarter),
     rr("dur_more", DUR, &[word("meer"), word("dan"), node(DUR)], en::b_more),
