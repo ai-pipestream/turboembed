@@ -48,6 +48,7 @@ fn english_dozen_counts_stay_out_of_the_money() {
             ("5 dollars and a half dozen", "5 dollars", 5.0, "USD", "half dozen"),
             ("5 dollars and half a dozen", "5 dollars", 5.0, "USD", "half dozen"),
             ("5 dollars and a dozen", "5 dollars", 5.0, "USD", "dozen"),
+            ("$5 a dozen", "$5", 5.0, "USD", "dozen"),
             ("5 dollars and two dozen", "5 dollars", 5.0, "USD", "two dozen"),
             ("5 dollars a half dozen", "5 dollars", 5.0, "USD", "half dozen"),
             ("5 dollars and a half dozen eggs", "5 dollars", 5.0, "USD", "half dozen eggs"),

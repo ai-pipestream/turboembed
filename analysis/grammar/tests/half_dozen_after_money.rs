@@ -32,6 +32,7 @@ fn english_dozen_counts_do_not_fold() {
             ("5 dollars and a half dozen", "5 dollars", 5.0),
             ("5 dollars and half a dozen", "5 dollars", 5.0),
             ("5 dollars and a dozen", "5 dollars", 5.0),
+            ("5 dollars a dozen", "5 dollars", 5.0),
             ("5 dollars and two dozen", "5 dollars", 5.0),
             ("5 dollars and six", "5 dollars and six", 5.06),
             ("15 dollars fifty", "15 dollars fifty", 15.5),
