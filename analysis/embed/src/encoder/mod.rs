@@ -16,7 +16,7 @@ mod info;
 mod session_run;
 pub use info::{Device, EncoderInfo, EncoderOptions, Precision, SessionPlacement};
 use info::{build_encoder_info, dtype_name, session_desc_for};
-pub use session_run::{SessionRun, SessionRunStatus, SessionRuns};
+pub use session_run::{Admitted, RunGate, SessionRun, SessionRunStatus, SessionRuns};
 
 /// A borrowed `turbo_session` handle returned to its pool when dropped.
 pub trait PooledSession {
