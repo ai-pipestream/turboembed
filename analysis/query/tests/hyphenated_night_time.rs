@@ -136,3 +136,46 @@ fn no_two_filters_share_a_word() {
         }
     }
 }
+
+#[test]
+fn relative_nighttime_uses_the_calendar_day_in_both_query_apis() {
+    let one = analyzer("en");
+    let profile = turbo_query::QueryAnalysisProfile::with_reference_date(Date::new(2026, 7, 14).unwrap());
+    for (relative, day) in [("last", "2026-07-13"), ("this", "2026-07-14"), ("next", "2026-07-15")] {
+        let bounds = (Some(local(&format!("{day}T00:00"))), Some(local(&format!("{day}T08:00"))));
+        for spelling in ["nighttime", "night-time"] {
+            let phrase = format!("{relative} {spelling}");
+            let query = format!("photos {phrase}");
+            let plan = one.analyze(&query).unwrap();
+            let [f] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+            assert_eq!(&query[f.span.range()], phrase, "{query}");
+            assert_eq!(f.surface, phrase, "{query}");
+            assert_eq!(f.comparison, QueryComparisonOp::Range, "{query}");
+            let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query}: {:?}", f.payload) };
+            assert_eq!((t.start_epoch_seconds, t.end_epoch_seconds), bounds, "{query}");
+            assert_eq!(plan.free_text, "photos", "{query}");
+
+            let analysis = profile.analyze(&query).unwrap();
+            assert_eq!(analysis.filters.len(), 1, "{query}");
+            let (f, t) = analysis.temporal_filters().next().unwrap();
+            assert_eq!(&query[f.span.range()], phrase, "{query}");
+            assert_eq!(f.surface, phrase, "{query}");
+            assert_eq!((t.start_epoch_seconds, t.end_epoch_seconds), bounds, "{query}");
+            assert_eq!(analysis.free_text, "photos", "{query}");
+        }
+    }
+}
+
+#[test]
+fn the_document_grammar_keeps_the_relative_word_with_nighttime() {
+    let annotator = turbo_grammar::TimeAnnotator::english();
+    for (relative, day) in [("last", "2026-07-13"), ("this", "2026-07-14"), ("next", "2026-07-15")] {
+        for spelling in ["nighttime", "night-time"] {
+            let phrase = format!("{relative} {spelling}");
+            let text = format!("photos {phrase}");
+            let result = annotator.find(&text, turbo_analysis::ViewId::SOURCE, DateTime::parse("2026-07-14T00:00"));
+            let mentions: Vec<_> = result.spans.iter().map(|(i, s)| (&text[s.range()], result.get(i).timex)).collect();
+            assert_eq!(mentions, [(phrase.as_str(), format!("{day}TNT").as_str())], "{text}");
+        }
+    }
+}
