@@ -48,6 +48,8 @@ fn an_english_head_bounds_the_moved_point() {
         ("less than 0 days ago", "after", None, None),
         ("less than 0 hours ago", "after", None, None),
         ("more than 0 days ago", "before", None, Some("2026-07-14T00:00")),
+        ("no less than 0 days ago", "until", None, Some("2026-07-14T00:00")),
+        ("at least 0 days ago", "until", None, Some("2026-07-14T00:00")),
         ("in more than 0 days", "after", Some("2026-07-14T00:00"), None),
         ("more than 1 week and 0 hours ago", "before", None, Some("2026-07-07T00:00")),
         ("greater than 0 days ago", "before", None, Some("2026-07-14T00:00")),
@@ -289,6 +291,32 @@ fn an_ago_tail_after_in_keeps_the_past_reading() {
         let want = vec![(surface.to_string(), modifier.to_string(), start.map(local), end.map(local))];
         assert_eq!(rows(&english, text), want, "{text}");
     }
+}
+
+/// An inclusive past head on a zero-length calendar move bounds at the
+/// reference instant, not at midnight of the reference day, while a
+/// nonzero move keeps the first instant of the moved day and the strict
+/// window of a zero move stays empty.
+#[test]
+fn a_zero_length_move_keeps_the_reference_instant() {
+    let reference = DateTime::parse("2026-07-14T15:00:00").unwrap();
+    let now = Some(reference.local_seconds());
+    let at = |text: &str| -> Vec<(String, String, Option<i64>, Option<i64>)> {
+        let rows = TimeAnnotator::english().find(text, ViewId::SOURCE, Some(reference));
+        assert_eq!(rows.check(), Ok(()), "{text}");
+        rows.spans
+            .iter()
+            .map(|(ix, span)| {
+                let r = rows.get(ix);
+                (text[span.range()].to_string(), r.modifier.to_string(), r.start, r.end)
+            })
+            .collect()
+    };
+    let until = |text: &str, end: Option<i64>| vec![(text.to_string(), "until".to_string(), None, end)];
+    assert_eq!(at("no less than 0 days ago"), until("no less than 0 days ago", now));
+    assert_eq!(at("at least 0 days ago"), until("at least 0 days ago", now));
+    assert_eq!(at("no less than 3 days ago"), until("no less than 3 days ago", Some(local("2026-07-11T00:00"))));
+    assert_eq!(at("less than 0 days ago"), vec![("less than 0 days ago".to_string(), "after".to_string(), None, None)]);
 }
 
 #[test]

@@ -2,7 +2,7 @@
 
 #![cfg(feature = "full")]
 
-use turbo_analysis::ViewId;
+use turbo_analysis::{Layer, ViewId};
 use turbo_analysis_layers::{DateTime, Relation};
 use turbo_grammar::TimeAnnotator;
 use turbo_kserve::config::DEFAULT_MAX_MESSAGE_BYTES;
@@ -221,6 +221,9 @@ async fn relative_comparisons_keep_bounds_and_utf16_offsets() {
     for (lang, phrase, value, op, start, end, ms) in [
         ("en", "more than 4 days ago", "4 days", "lt", None, Some(july_10), None),
         ("en", "less than 3 days ago", "3 days", "range", Some(july_11), Some(july_14), Some(259_200_000)),
+        // A zero-length move bounds at the reference instant, which the
+        // date-only reference makes midnight here.
+        ("en", "no less than 0 days ago", "0 days", "lte", None, Some(july_14), None),
         ("en", "less than 4 days later", "4 days", "range", Some(july_14), Some(july_18), Some(345_600_000)),
         ("en", "in more than 3 days", "3 days", "gte", Some(july_18), None, None),
         ("es", "hace más de 4 días", "4 días", "lt", None, Some(july_10), None),
@@ -252,4 +255,28 @@ async fn relative_comparisons_keep_bounds_and_utf16_offsets() {
         assert_eq!((f.value_span_start, f.value_span_end), offsets(value), "{query}");
     }
     server.stop().await;
+}
+
+/// An inclusive past head on a zero-length calendar move bounds at the
+/// reference instant, not at midnight of the reference day. AnalyzeQuery
+/// takes a date-only reference, where midnight and now coincide, so this
+/// pins the document annotation path, whose full datetime reference sets
+/// a non-midnight now.
+#[test]
+fn zero_length_move_bounds_at_the_reference_instant() {
+    let english = TimeAnnotator::english();
+    let reference = DateTime::parse("2026-07-14T15:00").unwrap();
+    let now = reference.local_seconds();
+    let july_11 = DateTime::parse("2026-07-11T00:00").unwrap().local_seconds();
+    for (text, end) in
+        [("no less than 0 days ago", now), ("at least 0 days ago", now), ("no less than 3 days ago", july_11)]
+    {
+        let doc = english.find(text, ViewId::SOURCE, Some(reference));
+        assert_eq!(doc.check(), Ok(()), "{text}");
+        let [(ix, span)]: [_; 1] = doc.spans.iter().collect::<Vec<_>>().try_into().unwrap();
+        assert_eq!(&text[span.range()], text);
+        let mention = doc.get(ix);
+        assert_eq!(mention.modifier.relation, Relation::Until, "{text}");
+        assert_eq!((mention.start, mention.end), (None, Some(end)), "{text}");
+    }
 }

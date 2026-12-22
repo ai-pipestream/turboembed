@@ -108,10 +108,17 @@ fn bound(c: &Ctx<'_>, cue: ComparisonCue, point: Point, past: bool, first: usize
 }
 
 /// The moved point at its first instant, for an inclusive past head on
-/// a calendar move from now. Clock moves already land on an instant.
+/// a calendar move from now. Clock moves already land on an instant. A
+/// zero-length move never leaves the instant it starts from, the
+/// reference one, so it reads as `now`, not as midnight of the
+/// reference day.
 pub(crate) fn at_moved_instant(point: Point) -> Option<Point> {
-    if point.shift.parts().iter().any(|(u, _)| u.is_clock()) {
+    let parts = point.shift.parts();
+    if parts.iter().any(|(u, _)| u.is_clock()) {
         return Some(point);
+    }
+    if parts.iter().all(|&(_, k)| k == 0) {
+        return Some(Point { date: DateSpec::None, time: TimeOfDay::Now, ..point });
     }
     Some(Point { time: TimeOfDay::Clock(Clock::new(0, 0, 0, Shown::Second, Meridiem::Day)?), ..point })
 }
