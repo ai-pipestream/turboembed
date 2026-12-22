@@ -126,10 +126,10 @@ pub(super) fn opens_word(ctx: &Ctx<'_>) -> bool {
 
 /// Whether `menos` before a number makes it negative: not after another
 /// number (`siete menos cuarto`), nor in `al menos`, `lo menos`, `por lo
-/// menos`.
+/// menos` or `no menos` (no less than).
 pub(super) fn menos_opens(ctx: &Ctx<'_>) -> bool {
     let Some(p) = ctx.before() else { return true };
-    !(counts(ctx, p) || matches!(ctx.word(p), "al" | "lo"))
+    !(counts(ctx, p) || matches!(ctx.word(p), "al" | "lo" | "no" | "ni"))
 }
 
 // Integers.

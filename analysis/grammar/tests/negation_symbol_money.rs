@@ -24,6 +24,28 @@ fn whole(grammar: &'static dyn Grammar, cases: &[(&str, f64)]) {
     }
 }
 
+/// The quantities of `text`, skipping a unit that stands alone.
+fn amounts(grammar: &'static dyn Grammar, text: &str) -> Vec<(String, f64)> {
+    let mut parser = Parser::new(grammar);
+    parser.parse(text);
+    let mut matches = Vec::new();
+    parser.select(text, Output::Quantity, &mut matches);
+    matches
+        .iter()
+        .filter_map(|m| match m.value {
+            Value::Quantity(q) => Some((text[m.start as usize..m.end as usize].to_owned(), q.value().to_f64())),
+            _ => None,
+        })
+        .collect()
+}
+
+fn split(grammar: &'static dyn Grammar, cases: &[(&str, &[(&str, f64)])]) {
+    for &(text, want) in cases {
+        let want: Vec<(String, f64)> = want.iter().map(|&(s, a)| (s.to_owned(), a)).collect();
+        assert_eq!(amounts(grammar, text), want, "{text}");
+    }
+}
+
 #[test]
 fn english_prefix_money_takes_a_negation_word() {
     whole(
@@ -57,6 +79,59 @@ fn spanish_prefix_money_takes_menos() {
     );
     // `al menos` opens no negation, as `b_neg_word` already refuses it.
     assert_eq!(quantities(&SPANISH_UNITS, "al menos €5"), [("€5".to_owned(), 5.0)], "al menos");
+}
+
+/// A half before a unit of its own stays with that unit, as after word
+/// money: `minus $5 and a half dollars` is -5 dollars and a separate
+/// half dollar, never -5.5 over the longer span.
+#[test]
+fn a_half_before_its_own_unit_splits_from_negated_prefix_money() {
+    split(
+        &ENGLISH_UNITS,
+        &[
+            ("minus $5 and a half dollars", &[("minus $5", -5.0), ("a half dollars", 0.5)]),
+            ("negative $5 and a half dollars", &[("negative $5", -5.0), ("a half dollars", 0.5)]),
+            ("minus 5 dollars and a half dollars", &[("minus 5 dollars", -5.0), ("a half dollars", 0.5)]),
+            ("minus $5 and a half liter", &[("minus $5", -5.0), ("a half liter", 0.5)]),
+            ("5 and a half liter", &[("5 and a half liter", 5.5)]),
+            ("minus $5 and a half", &[("minus $5 and a half", -5.5)]),
+        ],
+    );
+    split(
+        &SPANISH_UNITS,
+        &[
+            ("menos €5 y medio litro", &[("menos €5", -5.0), ("medio litro", 0.5)]),
+            ("menos 5 euros y medio litro", &[("menos 5 euros", -5.0), ("medio litro", 0.5)]),
+            ("menos €5 y medio", &[("menos €5 y medio", -5.5)]),
+        ],
+    );
+    split(
+        &DUTCH_UNITS,
+        &[
+            ("min €5 en een half", &[("min €5 en een half", -5.5)]),
+            ("min €5 één", &[("min €5", -5.0)]),
+            ("min 5 euro één", &[("min 5 euro", -5.0)]),
+            ("negatief €5 één", &[("negatief €5", -5.0)]),
+            ("€5 één", &[("€5 één", 5.01)]),
+        ],
+    );
+}
+
+/// `no menos` (no less than) opens no negation, for symbol money or
+/// word money, as `al menos` does not.
+#[test]
+fn spanish_no_menos_opens_no_negation() {
+    split(
+        &SPANISH_UNITS,
+        &[
+            ("no menos €5", &[("€5", 5.0)]),
+            ("no menos 5 euros", &[("5 euros", 5.0)]),
+            ("ni menos €5", &[("€5", 5.0)]),
+            ("ni menos 5 euros", &[("5 euros", 5.0)]),
+            ("menos €5", &[("menos €5", -5.0)]),
+            ("menos 5 euros", &[("menos 5 euros", -5.0)]),
+        ],
+    );
 }
 
 #[test]

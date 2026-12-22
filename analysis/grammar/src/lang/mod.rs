@@ -169,6 +169,70 @@ pub fn half_opens_unit(link: &str, next: &str) -> bool {
     }
 }
 
+/// Whether a match ending in a half (`$5 and a half`, `€5 y medio`,
+/// `€5 en een half`) holds a half that belongs to what follows, as
+/// [`unit_pack::money_and_half`] asks after word money: a unit of its
+/// own after the half (`a half dollars`), a count the half opens
+/// (`a half dozen`, `half a liter`), a percent (`a half percent`,
+/// `een half procent`, `medio por ciento`), a currency or per mille
+/// sign glued after it in one paragraph, or a dash joining it to the
+/// next word (`a half-hour`). Prefix money that took the half in with
+/// its number must refuse that reading, so the shorter amount and the
+/// half with its unit both stand.
+pub(crate) fn half_ends_before_own_unit(ctx: &crate::engine::Ctx<'_>, link: &str) -> bool {
+    use crate::engine::Kind;
+    use turbo_unicode::category::{GeneralCategory, general_category};
+    let Some(last) = ctx.end.checked_sub(1) else { return false };
+    let half = ctx.word(last);
+    if !matches!(half, "half" | "medio" | "media") {
+        return false;
+    }
+    let Some(after) = ctx.after() else { return false };
+    let sign_after = ctx.punct(after).is_some_and(|c| general_category(c) == GeneralCategory::Sc || c == '\u{2030}')
+        && ctx.joins_previous(after)
+        && !(after + 1 < ctx.lexed.len() && ctx.lexeme(after + 1).glued && ctx.lexeme(after + 1).kind == Kind::Numeral);
+    let dash_after = ctx.punct(after).is_some_and(|c| general_category(c) == GeneralCategory::Pd)
+        && ctx.joins_previous(after)
+        && after + 1 < ctx.lexed.len()
+        && ctx.joins_previous(after + 1)
+        && ctx.lexeme(after + 1).kind != Kind::Punct;
+    if sign_after || dash_after || ctx.is_punct(after, '%') && ctx.joins_previous(after) {
+        return true;
+    }
+    if ctx.lexeme(after).kind != Kind::Word {
+        return false;
+    }
+    let next = ctx.word(after);
+    let percent = matches!(next, "percent" | "percents" | "percentage" | "percentages" | "procent" | "procenten")
+        || next == "per" && after + 1 < ctx.lexed.len() && ctx.word(after + 1) == "cent"
+        || next == "por"
+            && after + 1 < ctx.lexed.len()
+            && matches!(ctx.word(after + 1), "ciento" | "cien")
+            && !(ctx.word(after + 1) == "cien"
+                && after + 2 < ctx.lexed.len()
+                && half_opens_unit(link, ctx.word(after + 2)));
+    percent
+        || half_opens_unit(link, ctx.raw(after))
+        || half_starts_count(half, &ctx.text[ctx.lexeme(last).end as usize..])
+}
+
+/// Whether a count with a half in it (`5 y medio` in `5 y medio
+/// litro`) is the count of prefix money right before it, a currency
+/// sign or code ending where the count starts (`€5 y medio litro`,
+/// `USD 5 and a half liter`): that count is the money's, so reading
+/// it again with the unit after the half would spend it twice. The
+/// money and the half with its unit are the two amounts there.
+pub(crate) fn half_count_is_prefix_money(ctx: &crate::engine::Ctx<'_>) -> bool {
+    use crate::engine::Kind;
+    use turbo_unicode::category::{GeneralCategory, general_category};
+    let half_inside = (ctx.start + 1..ctx.end).any(|i| matches!(ctx.word(i), "half" | "medio" | "media"));
+    let Some(before) = ctx.before() else { return false };
+    let sign = ctx.punct(before).is_some_and(|c| general_category(c) == GeneralCategory::Sc);
+    let coded = ctx.lexeme(before).kind == Kind::Word
+        && crate::unit::currency::CODES.iter().any(|(code, _)| *code == ctx.word(before));
+    half_inside && (sign || coded)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -6,7 +6,9 @@
 //! never a minimum; English `min` keeps its minimum reading.
 //! Reference date 2026-07-14.
 
-use turbo_query::{Date, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
+use turbo_query::{
+    Date, FilterKind, OnePassQueryAnalyzer, QueryAnalysisProfile, QueryComparisonOp, StructuredFilterPayload,
+};
 
 fn analyzer(language: &str) -> OnePassQueryAnalyzer {
     OnePassQueryAnalyzer::builder()
@@ -154,6 +156,116 @@ fn symbol_and_word_spellings_agree() {
         };
         assert_eq!((filter.surface.as_str(), *si_value_f64, plan.free_text.as_str()), (query, -5.0, ""), "{query}");
     }
+}
+
+/// Every filter of `query` as (surface, comparison, reading), with the
+/// free text. A reading is the amount for money, the SI value for a
+/// quantity, and the duration in milliseconds for a duration.
+fn filters(analyzer: &OnePassQueryAnalyzer, query: &str) -> (Vec<(String, QueryComparisonOp, f64)>, String) {
+    let plan = analyzer.analyze(query).unwrap();
+    let rows = plan
+        .filters
+        .iter()
+        .map(|f| {
+            let value = match &f.payload {
+                StructuredFilterPayload::Money { amount_f64, .. } => *amount_f64,
+                StructuredFilterPayload::Quantity { si_value_f64, .. } => *si_value_f64,
+                StructuredFilterPayload::Temporal(t) => t.duration_ms.unwrap_or_default() as f64,
+                other => panic!("{query}: {other:?}"),
+            };
+            (f.surface.clone(), f.comparison, value)
+        })
+        .collect();
+    (rows, plan.free_text)
+}
+
+type SplitCase<'a> = (&'a str, &'a [(&'a str, QueryComparisonOp, f64)], &'a str);
+
+fn split_rows(analyzer: &OnePassQueryAnalyzer, cases: &[SplitCase<'_>]) {
+    for &(query, want, free) in cases {
+        let want: Vec<(String, QueryComparisonOp, f64)> =
+            want.iter().map(|&(s, op, v)| (s.to_owned(), op, v)).collect();
+        assert_eq!(filters(analyzer, query), (want, free.to_owned()), "{query}");
+    }
+}
+
+use QueryComparisonOp::{Eq, Gte};
+
+/// A half before a unit of its own is that unit's, as after word money:
+/// the symbol form splits into the negated amount and the half, where
+/// the bare halved form stays one negated amount.
+#[test]
+fn a_half_before_its_own_unit_splits_from_negated_symbol_money() {
+    split_rows(
+        &analyzer("en"),
+        &[
+            ("minus $5 and a half dollars", &[("minus $5", Eq, -5.0), ("a half dollars", Eq, 0.5)], ""),
+            ("negative $5 and a half dollars", &[("negative $5", Eq, -5.0), ("a half dollars", Eq, 0.5)], ""),
+            ("minus 5 dollars and a half dollars", &[("minus 5 dollars", Eq, -5.0), ("a half dollars", Eq, 0.5)], ""),
+            ("minus $5 and a half hour", &[("minus $5", Eq, -5.0), ("a half hour", Eq, 1_800_000.0)], ""),
+            ("minus $5 and a half liter", &[("minus $5", Eq, -5.0), ("a half liter", Eq, 0.0005)], ""),
+            ("minus $5 and a half", &[("minus $5 and a half", Eq, -5.5)], ""),
+        ],
+    );
+    split_rows(
+        &analyzer("es"),
+        &[
+            ("menos €5 y medio litro", &[("menos €5", Eq, -5.0), ("medio litro", Eq, 0.0005)], ""),
+            ("menos 5 euros y medio litro", &[("menos 5 euros", Eq, -5.0), ("medio litro", Eq, 0.0005)], ""),
+            ("menos €5 y medio", &[("menos €5 y medio", Eq, -5.5)], ""),
+        ],
+    );
+    split_rows(
+        &analyzer("nl"),
+        &[
+            ("min €5 en een half uur", &[("min €5", Eq, -5.0), ("een half uur", Eq, 1_800_000.0)], ""),
+            ("min 5 euro en een half uur", &[("min 5 euro", Eq, -5.0), ("een half uur", Eq, 1_800_000.0)], ""),
+            ("min €5 en een half procent", &[("min €5", Eq, -5.0), ("een half procent", Eq, 0.5)], ""),
+            ("min 5 euro en een half procent", &[("min 5 euro", Eq, -5.0), ("een half procent", Eq, 0.5)], ""),
+            ("min €5 en een half", &[("min €5 en een half", Eq, -5.5)], ""),
+        ],
+    );
+}
+
+/// A bare cents count after Dutch money a negation word opens does not
+/// take the amount back unsigned: `min €5 één` is the signed -5 with
+/// `één` free, through both query APIs. The grammar still reads plain
+/// `€5 één` as 5.01, as the grammar suite pins.
+#[test]
+fn a_dutch_cents_count_does_not_unsigned_negated_money() {
+    let nl = analyzer("nl");
+    assert_eq!(money(&nl, "min €5 één"), (("min €5".to_owned(), Eq, -5.0, "EUR".to_owned()), "één".to_owned()));
+    let profile = QueryAnalysisProfile::builder()
+        .with_default_language("nl")
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap();
+    let analysis = profile.analyze("min €5 één").unwrap();
+    let rows: Vec<_> = analysis
+        .filters
+        .iter()
+        .map(|f| {
+            let FilterKind::Money(m) = &f.kind else { panic!("{f:?}") };
+            (f.surface.clone(), m.decimal_text.clone())
+        })
+        .collect();
+    assert_eq!((rows, analysis.free_text.as_str()), (vec![("min €5".to_owned(), "-5".to_owned())], "één"));
+}
+
+/// Spanish `no menos` (no less than) is a minimum for symbol money and
+/// word money alike, never a negative amount.
+#[test]
+fn spanish_no_menos_stays_a_minimum() {
+    let es = analyzer("es");
+    for (query, amount, currency) in
+        [("no menos €5", 5.0, "EUR"), ("no menos 5 euros", 5.0, "EUR"), ("no menos $5 y medio", 5.5, "USD")]
+    {
+        assert_eq!(money(&es, query), ((query.to_owned(), Gte, amount, currency.to_owned()), String::new()), "{query}");
+    }
+    assert_eq!(
+        money(&es, "no menos de €5"),
+        (("no menos de €5".to_owned(), Gte, 5.0, "EUR".to_owned()), String::new())
+    );
 }
 
 /// A Dutch minimum said in full keeps its current reading: `minimaal`

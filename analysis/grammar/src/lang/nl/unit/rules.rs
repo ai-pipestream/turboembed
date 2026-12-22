@@ -31,6 +31,11 @@ fn whole_money(v: &Value) -> bool {
     matches!(v, Value::Quantity(q) if matches!(q.unit(), Unit::Currency(c) if c.has_hundredths()) && (q.value().is_integer() || cny_tenths(*q)) && !q.value().is_negative())
 }
 fn amount(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
+    // The count of prefix money is spent there: `€5 en een half liter`
+    // is no 5.5 liters.
+    if crate::lang::half_count_is_prefix_money(ctx) {
+        return None;
+    }
     with_unit(v[0].num()?.value, v[1].unit()?, ctx)
 }
 fn with_unit(mut value: Dec, unit: Unit, ctx: &Ctx<'_>) -> Option<Value> {
@@ -63,6 +68,11 @@ fn neg_prefix_amount(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     prefix_amount_at(&v[1], &v[2], ctx, ctx.start + 1, true)
 }
 fn prefix_amount_at(unit_v: &Value, num_v: &Value, ctx: &Ctx<'_>, at: usize, negated: bool) -> Option<Value> {
+    // A half the number took in before a unit of its own is that
+    // unit's: `min €5 en een half uur` splits as its word twin does.
+    if crate::lang::half_ends_before_own_unit(ctx, "en") {
+        return None;
+    }
     let w = ctx.word(at);
     let unit = unit_v.unit()?;
     let named = lexicon::WORDS.iter().any(|x| x.word == w && x.unit == unit && x.flags & PREFIX != 0);
@@ -115,6 +125,13 @@ fn hundredths(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
         DUTCH_UNITS.lexicon().lookup(ctx.word(i)).iter().any(|e| matches!(e.dim, RAW | CODE | TIME | SCALE))
             || matches!(ctx.word(i), "keer" | "personen" | "half" | "halve")
     }) {
+        return None;
+    }
+    // A bare cents count after money a negation word opens does not
+    // read the amount back unsigned: in `min €5 één` the signed
+    // `min €5` stands and `één` is no cent, as [`whole_money`] already
+    // refuses the signed amount a cents reading of its own.
+    if v.get(2).is_none() && ctx.before().is_some_and(|p| matches!(ctx.word(p), "min" | "negatief")) {
         return None;
     }
     if n >= Dec::from_i64(1).shift(exponent)? || !q.value().is_integer() && (exponent != 2 || n >= Dec::from_i64(10)) {

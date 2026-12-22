@@ -34,9 +34,9 @@ fn non_negative(v: &Value) -> bool {
 }
 /// Whether `menos` at the match's first lexeme opens a negation, as
 /// `b_neg_word` asks before a number: not after another number, nor
-/// in `al menos` or `lo menos`.
+/// in `al menos`, `lo menos` or `no menos` (no less than).
 fn menos_opens(ctx: &Ctx<'_>) -> bool {
-    ctx.before().is_none_or(|p| !(counts(ctx, p) || matches!(ctx.word(p), "al" | "lo")))
+    ctx.before().is_none_or(|p| !(counts(ctx, p) || matches!(ctx.word(p), "al" | "lo" | "no" | "ni")))
 }
 fn prefix_amount(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     prefix_amount_at(v, ctx, ctx.start, false)
@@ -47,6 +47,11 @@ fn neg_prefix_amount(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     menos_opens(ctx).then(|| prefix_amount_at(v, ctx, ctx.start + 1, true))?
 }
 fn prefix_amount_at(v: &[Value], ctx: &Ctx<'_>, at: usize, negated: bool) -> Option<Value> {
+    // A half the number took in before a unit of its own is that
+    // unit's: `menos €5 y medio litro` splits as its word twin does.
+    if crate::lang::half_ends_before_own_unit(ctx, "y") {
+        return None;
+    }
     let w = ctx.word(at);
     let unit = v[0].unit()?;
     let symbol = matches!(w, "$" | "€" | "£" | "¥");
@@ -61,6 +66,15 @@ fn prefix_amount_at(v: &[Value], ctx: &Ctx<'_>, at: usize, negated: bool) -> Opt
     }
     let value = v[1].num()?.value;
     quantity(if negated { value.negated() } else { value }, unit)
+}
+/// A count and its unit, where the count is no prefix money's: in
+/// `€5 y medio litro` the 5 is spent on the money, so there is no
+/// 5.5 liters.
+fn plain_amount(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
+    if crate::lang::half_count_is_prefix_money(ctx) {
+        return None;
+    }
+    amount(v, ctx)
 }
 fn square(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     let Unit::Length(l) = v[0].unit()? else { return None };
@@ -184,7 +198,7 @@ pub(super) const RULES: &[Rule] = &[
     r("es_unit_scale_letter", UNIT, &[node_if(UNIT, degree), node(SCALE_WORD)], letter_scale),
     r("es_unit_rate", UNIT, &[node(UNIT), word("por"), node(TIME)], speed::<Words>),
     r("es_unit_rate_slash", UNIT, &[node(UNIT), word("/"), node(TIME)], speed::<Words>),
-    r("es_unit_amount", QTY, &[node(NUM), opt_word("de"), node(UNIT)], amount),
+    r("es_unit_amount", QTY, &[node(NUM), opt_word("de"), node(UNIT)], plain_amount),
     r("es_unit_hyphen", QTY, &[node(NUM), glued_word("-"), glued(UNIT)], amount),
     r("es_unit_money_before", QTY, &[node_if(UNIT, currency), node(NUM)], prefix_amount),
     r(

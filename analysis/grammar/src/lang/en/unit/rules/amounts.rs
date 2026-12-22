@@ -9,17 +9,33 @@ use crate::lang::unit_pack::money_and_half;
 
 // Quantities.
 
-pub(super) fn b_amount_unit(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
+pub(super) fn b_amount_unit(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
+    // The count of prefix money is spent there: `$5 and a half liter`
+    // is no 5.5 liters.
+    if crate::lang::half_count_is_prefix_money(ctx) {
+        return None;
+    }
     quantity(num(&v[0]).value, unit(&v[1]))
 }
 
-pub(super) fn b_unit_amount(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
+pub(super) fn b_unit_amount(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
+    // A half the number took in before a unit of its own is that
+    // unit's: `$5 and a half dollars` is $5 and a half dollars.
+    if crate::lang::half_ends_before_own_unit(ctx, "and") {
+        return None;
+    }
     quantity(num(&v[1]).value, unit(&v[0]))
 }
 
 /// `minus $5`, `negative USD 5`: a negation word before prefix money
 /// negates it, as it does before the number in `minus 5 dollars`.
-pub(super) fn b_neg_unit_amount(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
+/// The halved number refuses a half before its own unit, as in
+/// [`b_unit_amount`], so `minus $5 and a half dollars` splits as its
+/// word twin does.
+pub(super) fn b_neg_unit_amount(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
+    if crate::lang::half_ends_before_own_unit(ctx, "and") {
+        return None;
+    }
     quantity(num(&v[2]).value.negated(), unit(&v[1]))
 }
 
