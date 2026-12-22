@@ -263,17 +263,20 @@ fn counts_unit(c: &Ctx<'_>) -> bool {
             // reading unless the spelling signals a half or quarter.
             // Compare the spelling so May 05 is distinct from 5.5.
             let fraction = c.raw(c.start).ends_with(".5") || c.raw(c.start).ends_with(".25");
-            match c.word(tail) {
-                "from" | "after" | "before" | "later" => {
-                    fraction
-                        && !matches!(
-                            crate::lang::en::time::plain(c, &point.value).map(|p| p.date),
-                            Some(DateSpec::Cal { month: 1.., .. })
-                        )
+            // Only a relative day or the present instant supplies a
+            // count anchor here. Named dates, holidays and modified
+            // periods all keep the calendar reading.
+            let relative = crate::lang::en::time::plain(c, &point.value).is_some_and(|p| {
+                matches!(p.date, DateSpec::Rel { grain: TimeGrain::Day, .. } | DateSpec::CurrentDate)
+                    || matches!(p.time, crate::time::spec::TimeOfDay::Now)
+            });
+            fraction
+                && relative
+                && match c.word(tail) {
+                    "from" | "after" | "before" | "later" => true,
+                    "ago" => !date_comment && !explicit,
+                    _ => false,
                 }
-                "ago" => dash && !date_comment && !explicit,
-                _ => false,
-            }
         })
     })
 }
