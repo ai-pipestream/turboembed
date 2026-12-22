@@ -32,6 +32,12 @@ pub(super) fn in_present_phrase(text: &str, starts: &[u32], ends: &[u32], k: usi
             && word_at(text, starts, ends, k - 2, "at"))
 }
 
+/// Whether token `k` is the `right` of a `right now` whose `now` opens
+/// the window at `next`: the phrase is one point, not the cached `now`.
+pub(super) fn right_before_now(text: &str, starts: &[u32], ends: &[u32], k: usize, next: usize) -> bool {
+    k + 1 == next && word_at(text, starts, ends, k, "right") && word_at(text, starts, ends, next, "now")
+}
+
 pub(super) fn build_common_phrases(
     inner: &TimeAnnotator,
     phrases: &'static [&'static str],

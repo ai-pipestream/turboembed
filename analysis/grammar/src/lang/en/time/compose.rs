@@ -500,7 +500,7 @@ pub(crate) fn b_dt_weekday(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// plain point; a query keeps `around` approx on the named grain.
 pub(super) fn query_rule(rule: &Rule) -> Rule {
     let build: crate::engine::Build = match rule.name {
-        "dt_at_this_time" => super::context::unqualified_this_time,
+        "dt_at_this_time" | "dt_at_the_moment" | "dt_at_the_present_time" => super::context::unqualified_present,
         "dt_date_around_clock" | "dt_date_around_bare" => b_date_around,
         "dt_dtp_around_clock" | "dt_dtp_around_bare" => b_dtp_around,
         "moded_until" | "moded_till" => super::range::b_until_period,

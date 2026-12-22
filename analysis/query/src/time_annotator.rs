@@ -431,9 +431,7 @@ impl QueryTimeAnnotator {
                                     let w = &text[starts[k] as usize..ends[k] as usize];
                                     w.bytes().any(|b| b.is_ascii_digit())
                                         || crate::holiday_window::changes_cached(text, starts, ends, k, self.is_spanish)
-                                        // `right now` is one point, not the cached `now`.
-                                        || (!self.is_spanish && k + 1 == trig_lo && w.eq_ignore_ascii_case("right")
-                                            && token(trig_lo).eq_ignore_ascii_case("now"))
+                                        || (!self.is_spanish && phrases::right_before_now(text, starts, ends, k, trig_lo))
                                         // `la mañana` is the morning, not the cached tomorrow.
                                         || self.is_spanish && k + 1 == trig_lo && with_lowercase(w, is_es_determiner)
                                         // `will last ...` is a verb + duration, not a cached past range.

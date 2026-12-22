@@ -247,3 +247,35 @@ fn date_qualified_time_does_not_add_an_unqualified_now() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+/// Any following time mention that joins the phrase qualifies it, not
+/// only a bare date: an `in` prefix before a year or month and an ago
+/// form leave only that mention, with no contradicting now filter. A
+/// following `of` is no present phrase at all (`at this time of year`
+/// is the season, `at the moment of impact` an event), where the bare
+/// phrases still read as now.
+#[test]
+fn every_joining_qualifier_and_a_following_of_refuse_the_present() {
+    let want_rows: &[(&str, Vec<Row>)] = &[
+        ("photos at this time 2 years ago", vec![range("2 years ago", "2024-01-01T00:00", "2025-01-01T00:00")]),
+        ("at this time in 2020", vec![range("in 2020", "2020-01-01T00:00", "2021-01-01T00:00")]),
+        ("at this time in march", vec![range("in march", "2027-03-01T00:00", "2027-04-01T00:00")]),
+        ("at this time tomorrow", vec![range("tomorrow", "2026-07-15T00:00", "2026-07-16T00:00")]),
+        ("at this time of year", Vec::new()),
+        ("at the moment of impact", Vec::new()),
+        ("at the present time of year", Vec::new()),
+        ("at this time", vec![range("at this time", "2026-07-14T00:00:00", "2026-07-14T00:00:01")]),
+        ("at the moment", vec![range("at the moment", "2026-07-14T00:00:00", "2026-07-14T00:00:01")]),
+    ];
+    let mut failures = Vec::new();
+    for language in ["en", "es"] {
+        let analyzer = analyzer(language);
+        for (query, want) in want_rows {
+            let (got, _) = rows(&analyzer, query);
+            if &got != want {
+                failures.push(format!("{language} {query:?}:\n   got {got:?}\n  want {want:?}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}

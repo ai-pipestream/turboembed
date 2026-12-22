@@ -1,6 +1,6 @@
 //! Context for ambiguous English time expressions.
 
-use super::{Ctx, DATE, ENGLISH_QUERY_TIMES, Grammar, HOL, Kind, MONTHD, PERIOD, Value};
+use super::{Ctx, DATE, DT, ENGLISH_QUERY_TIMES, Grammar, HOL, Kind, MONTHD, PERIOD, Value};
 
 // Verbs licensing a to-infinitive, rather than a retrospective adjunct.
 const INFINITIVE: &[&str] = &[
@@ -198,18 +198,27 @@ pub(super) fn adverbial_to_date(c: &Ctx<'_>) -> bool {
     })
 }
 
-/// In a query, "at this time tomorrow" qualifies the date, not the reference
-/// instant. Refuse the point while building the chart so a duration cannot
-/// consume it first. Reuse the date's own context checks (e.g. "may be").
-pub(super) fn unqualified_this_time(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    if let Some(mut a) = c.after().filter(|&a| c.joins_previous(a)) {
-        if c.word(a) == "on" && a + 1 < c.lexed.len() && c.joins_previous(a + 1) {
-            a += 1;
+/// In a query, a present phrase with a time mention joining it names
+/// that mention's time, not the reference instant ("at this time
+/// tomorrow", "at this time in 2020", "photos at this time 2 years
+/// ago"), and one with `of` after it is no present at all ("at this
+/// time of year", "at the moment of impact"). Refuse the point while
+/// building the chart so a duration cannot consume it first. Reuse
+/// the date's own context checks (e.g. "may be").
+pub(super) fn unqualified_present(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if let Some(a) = c.after().filter(|&a| c.joins_previous(a)) {
+        if c.word(a) == "of" {
+            return None;
         }
-        if c.chart.starting_at(a).any(|(_, n)| {
-            matches!(n.dim, DATE | HOL | MONTHD | PERIOD)
-                && super::keep(ENGLISH_QUERY_TIMES.rules(), n, &Ctx { start: a, end: n.end as usize, ..*c })
-        }) {
+        let qualifies = |a: usize| {
+            c.chart.starting_at(a).any(|(_, n)| {
+                matches!(n.dim, DATE | HOL | MONTHD | PERIOD | DT)
+                    && super::keep(ENGLISH_QUERY_TIMES.rules(), n, &Ctx { start: a, end: n.end as usize, ..*c })
+            })
+        };
+        let after_prefix =
+            matches!(c.word(a), "on" | "in") && a + 1 < c.lexed.len() && c.joins_previous(a + 1) && qualifies(a + 1);
+        if qualifies(a) || after_prefix {
             return None;
         }
     }
