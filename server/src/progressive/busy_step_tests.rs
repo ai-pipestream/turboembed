@@ -1,6 +1,6 @@
 //! A step whose ask for a session finds its model's queue full (#4726).
 //! The ask is refused with `TURBO_E_BUSY`, and the step says so: its
-//! `StepFailed` event, the layers it could not write and the scrape's
+//! `step_failed` event, the layers it could not write and the scrape's
 //! step count all carry `TURBO_E_BUSY`, as a unary call refused by the
 //! same queue does. The same call is served once the queue has room.
 
@@ -14,6 +14,7 @@ use tokio_stream::StreamExt as _;
 use turbo_analysis_embed::encoder::RunGate;
 
 use super::cache::CallScope;
+use super::steps::heads::group::tests::fixture as heads;
 use crate::api::TURBO_E_BUSY;
 use crate::config::{DEFAULT_MAX_MESSAGE_BYTES as MAX, Device, ModelConfig};
 use crate::metrics::package_tests::{gliner, gliner2};
@@ -114,16 +115,11 @@ fn assert_refused_for_now(server: &Server, failed: &[AnalysisStepFailure], step:
     assert!(server.metrics().lines().any(|line| line == counted), "{counted} in\n{}", server.metrics());
 }
 
-/// With an embedding model's one session held and its queue full of
-/// waiting asks, an embedding step is refused for now. Once the queue
-/// has emptied the same call is served.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn an_embedding_step_refused_by_a_full_queue_fails_busy() {
-    let tiny = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../testdata/tiny-bert-bundle");
-    let server = serve(tiny).await;
-    let request =
-        || AnalyzePipelineRequest { model: "model".into(), ..request(&["turbo:subwords"], "turbo:sentence-vectors") };
-
+/// With the one session of `server`'s model held and its queue full of
+/// waiting asks, the call of `request` has its last step, `step`,
+/// refused for now. Once the queue has emptied the same call is served.
+async fn refused_then_served(server: Server, request: AnalyzePipelineRequest, step: &str) {
+    let request = || AnalyzePipelineRequest { model: "model".into(), ..request.clone() };
     let held = server.hold("model").unwrap();
     // Each waiting ask gives the session back as soon as it is given it.
     let waiting: Vec<_> = (0..MAX_QUEUE_DEPTH)
@@ -135,7 +131,7 @@ async fn an_embedding_step_refused_by_a_full_queue_fails_busy() {
     wait_for_a_full_queue(|| server.priority_queue_depths("model").unwrap()).await;
 
     let (failed, _) = call(server.local_addr(), request()).await;
-    assert_refused_for_now(&server, &failed, "turbo:sentence-vectors", "turbo:sentence-vectors");
+    assert_refused_for_now(&server, &failed, step, step);
     assert_eq!(server.priority_queue_depths("model").unwrap(), (0, MAX_QUEUE_DEPTH), "the refused ask joined no lane");
 
     drop(held);
@@ -144,6 +140,23 @@ async fn an_embedding_step_refused_by_a_full_queue_fails_busy() {
     }
     assert_eq!(call(server.local_addr(), request()).await, (Vec::new(), true), "the same call, with room to wait");
     server.stop().await;
+}
+
+/// An embedding step asks its model's queue for the session.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_embedding_step_refused_by_a_full_queue_fails_busy() {
+    let tiny = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../testdata/tiny-bert-bundle");
+    let step = "turbo:sentence-vectors";
+    refused_then_served(serve(tiny).await, request(&["turbo:subwords"], step), step).await;
+}
+
+/// A tagging head step reads the model's shared word encoder, which
+/// asks the same queue (#4756).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_tagging_head_step_refused_by_a_full_queue_fails_busy() {
+    let heads = heads::bundle("busy-step", |_| {});
+    let step = "turbo-tagger:pos";
+    refused_then_served(serve(heads.to_path_buf()).await, request(&[], step), step).await;
 }
 
 /// The one session of `lanes` held and its queue full of waiting asks:

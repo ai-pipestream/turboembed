@@ -28,7 +28,7 @@ impl DebertaEncoder {
     pub fn warm(&self, ids: &[u32], at: &[usize], out: &mut Vec<f32>) -> Result<(), Error> {
         let t = match self {
             DebertaEncoder::Cpu(e) => {
-                return EncoderStates::states(&**e, ids, at, out).map_err(|m| Error::new(INTERNAL, m));
+                return EncoderStates::states(&**e, ids, at, out).map_err(|m| Error::new(INTERNAL, m.detail));
             }
             DebertaEncoder::Table(t) => t,
         };

@@ -305,7 +305,7 @@ impl Model {
                     out.extend_from_slice(&h.data()[at * h.width()..(at + 1) * h.width()]);
                 }
             }
-            Backend::Table(t, _) => t.states(&[p], &mut out)?,
+            Backend::Table(t, _) => t.states(&[p], &mut out).map_err(|failure| failure.detail)?,
         }
         Ok(out)
     }
@@ -350,7 +350,7 @@ impl Model {
                 self.heads.score_for(h.data(), h.width(), &p.prompts, &p.words, self.config.max_width, threshold, work)
             }
             Backend::Table(..) => {
-                let mut scored = self.score_batch_for(&[p], schema, threshold, work)?;
+                let mut scored = self.score_batch_for(&[p], schema, threshold, work).map_err(|f| f.detail)?;
                 Ok(scored.pop().unwrap_or_default())
             }
         }
@@ -373,7 +373,7 @@ impl Model {
         schema: &ExtractionSchema,
         work: &mut heads::Work,
     ) -> Result<Vec<Vec<Candidate>>, String> {
-        Ok(self.score_batch_for(packed, schema, None, work)?)
+        self.score_batch_for(packed, schema, None, work).map_err(|failure| failure.detail)
     }
     /// A failure says whether it was only a run gate's refusal for now.
     pub(crate) fn score_batch_for(

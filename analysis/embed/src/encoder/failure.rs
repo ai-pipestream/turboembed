@@ -32,6 +32,12 @@ pub struct RunFailure {
 }
 
 impl RunFailure {
+    /// A run's core failure `e`, in the core's own words: refused for
+    /// now when its status is `BUSY`.
+    pub fn of(e: &CoreError) -> Self {
+        Self { detail: e.to_string(), busy: e.code == BUSY }
+    }
+
     /// A refused ask for a session, worded `{what}: no session for the
     /// run: {the refusal}`.
     pub fn refused(what: &str, e: &CoreError) -> Self {
@@ -66,12 +72,6 @@ impl From<&str> for RunFailure {
     }
 }
 
-impl From<RunFailure> for String {
-    fn from(failure: RunFailure) -> String {
-        failure.detail
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -89,14 +89,16 @@ mod tests {
 
         let refused = RunFailure::refused("gliner encoder bundle", &busy);
         assert_eq!(refused.detail, "gliner encoder bundle: no session for the run: the bulk queue is full");
-        assert_eq!(refused.clone().into_error("turbo:gliner"), Error::Busy { annotator: "turbo:gliner" });
-        assert_eq!(String::from(refused), "gliner encoder bundle: no session for the run: the bulk queue is full");
+        assert_eq!(refused.to_string(), refused.detail);
+        assert_eq!(refused.into_error("turbo:gliner"), Error::Busy { annotator: "turbo:gliner" });
+        assert_eq!(RunFailure::of(&busy), RunFailure { detail: busy.to_string(), busy: true });
+        assert_eq!(RunFailure::of(&cancelled), RunFailure { detail: cancelled.to_string(), busy: false });
 
         // A cancelled wait is no refusal for now, and neither is text
         // that only reads like one.
         let ended = RunFailure::refused("gliner encoder bundle", &cancelled);
         assert!(!ended.busy);
-        let worded = RunFailure::from(String::from(RunFailure::refused("x", &CoreError::new(BUSY, "full"))));
+        let worded = RunFailure::from(RunFailure::refused("x", &CoreError::new(BUSY, "full")).detail);
         assert_eq!(
             worded.into_error("turbo:gliner"),
             Error::Annotator { annotator: "turbo:gliner", detail: "x: no session for the run: full".into() }
