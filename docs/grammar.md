@@ -682,7 +682,9 @@ where they choose a reading:
   minutes starting march` is 2027-03-01 00:00 to 00:30, the next March
   1, as `30 minutes starting march 1` is. A season or fiscal year has no dates to start on,
   so the rule is refused and `2 weeks starting FY2027` reads as `2 weeks`
-  and `starting FY2027`.
+  and `starting FY2027`. A season's year stays in the query text:
+  `summer 2020`, `verano de 2020` and `zomer van 2020` do not filter
+  on all of 2020, regardless of the default language.
 - A fraction of a day or a week in `less than`, `no less than` or `more
   than N after` or `before <day>` is that many hours: `less than 1.5
   days after today` reads as `less than 36 hours after today`, `más de
