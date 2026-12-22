@@ -126,6 +126,28 @@ pub fn bundle(name: &str, edit: impl FnOnce(&mut Value)) -> Scratch {
     dir
 }
 
+/// Overwrites the tensors `{prefix}.{name}` of a bundle [`bundle`] built
+/// with the values in `tensors` (a head trained in the test in place of
+/// its seeded values), and the manifest's size and digest of the file.
+pub fn set_tensors(dir: &Path, prefix: &str, tensors: &[(String, Vec<f32>)]) {
+    let path = dir.join("weights/model.safetensors");
+    let mut weights = fs::read(&path).unwrap();
+    let n = u64::from_le_bytes(weights[..8].try_into().unwrap()) as usize;
+    let header: serde_json::Map<String, Value> = serde_json::from_slice(&weights[8..8 + n]).unwrap();
+    for (name, values) in tensors {
+        let at = &header[&format!("{prefix}.{name}")]["data_offsets"];
+        let (start, end) = (at[0].as_u64().unwrap() as usize, at[1].as_u64().unwrap() as usize);
+        assert_eq!(end - start, values.len() * 4, "{prefix}.{name}");
+        let bytes: Vec<u8> = values.iter().flat_map(|v| v.to_le_bytes()).collect();
+        weights[8 + n + start..8 + n + end].copy_from_slice(&bytes);
+    }
+    fs::write(&path, &weights).unwrap();
+    let mut m: Value = serde_json::from_slice(&fs::read(dir.join("manifest.json")).unwrap()).unwrap();
+    let w = m["files"].as_array_mut().unwrap().iter_mut().find(|f| f["path"] == "weights/model.safetensors").unwrap();
+    w["sha256"] = json!(sha256_hex(&weights));
+    fs::write(dir.join("manifest.json"), serde_json::to_vec_pretty(&m).unwrap()).unwrap();
+}
+
 /// A relation classifier head over entities of `types` (every type when
 /// empty), as the tagger crate's tests spell it.
 pub fn relation_head(types: &[&str]) -> Value {
