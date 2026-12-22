@@ -1,6 +1,6 @@
 use super::*;
 use crate::engine::lexer::Lexeme;
-use crate::time::range_tail::{RangeTail, range_tail};
+use crate::time::range_tail::{RangeHead, RangeTail, range_head, range_tail};
 use turbo_analysis::Span;
 
 impl Parser {
@@ -137,6 +137,7 @@ impl Parser {
         if output == Output::Time {
             yield_to_endpoint_readings(&self.chart, &self.times, &mut self.cands);
             cut_range_tails(&self.chart.nodes, lex, &self.times, &mut self.cands);
+            cut_range_heads(&self.chart.nodes, lex, &self.times, &mut self.cands);
         }
         let nodes = &self.chart.nodes;
         // Reserved candidates are taken before all others.
@@ -174,7 +175,7 @@ impl Parser {
             } else {
                 out.push(Mention {
                     start: cand.start,
-                    end: lex[node.end as usize - 1].end,
+                    end: cand.end.min(lex[node.end as usize - 1].end),
                     value: cand.value,
                     node: cand.id,
                 });
@@ -233,6 +234,38 @@ fn cut_range_tails(nodes: &[Node], lex: &[Lexeme], times: &Interned, cands: &mut
     }
     if dropped {
         cands.retain(|c| c.id != NONE);
+    }
+}
+
+/// Gives the first day of each candidate day range back to the range
+/// when a longer bound candidate starts before the range and reads that
+/// day with a time of day (`after 3pm, july 1 to july 5`). The bound then
+/// ends before the range and keeps only its time, with its cue
+/// ([`range_head`]), so the whole range survives beside it.
+fn cut_range_heads(nodes: &[Node], lex: &[Lexeme], times: &Interned, cands: &mut [Cand]) {
+    for i in 0..cands.len() {
+        if cands[i].id == NONE {
+            continue;
+        }
+        let reading = &nodes[cands[i].id as usize];
+        let Some(value) = times.get(&reading.value) else { continue };
+        for j in 0..cands.len() {
+            if cands[j].reserved {
+                continue;
+            }
+            let Some(range) = nodes.get(cands[j].id as usize) else { continue };
+            if !(reading.start < range.start && range.start < reading.end) {
+                continue;
+            }
+            let Some(days) = times.get(&range.value) else { continue };
+            let RangeHead::Rest(rest) = range_head(days, value) else { continue };
+            let last = (cands[i].first..range.start).rev().find(|&k| lex[k as usize].kind != Kind::Punct);
+            let Some(last) = last else { continue };
+            let cand = &mut cands[i];
+            cand.end = lex[last as usize].end;
+            cand.value = times.intern(rest);
+            break;
+        }
     }
 }
 
