@@ -13,6 +13,7 @@ mod dutch;
 mod entre;
 mod less_head;
 mod tail;
+mod year_pair;
 
 use crate::lang_model::{
     compose_es_accents, is_despues, is_es_business_day_qualifier, is_es_number_word, with_lowercase,
@@ -24,6 +25,7 @@ pub(crate) use decade::{bare_decade, bare_decade_end, extend_decade_tail};
 pub(crate) use dutch::splits_dutch_week;
 pub(crate) use less_head::{extend_less_than, extend_menos_head, joined_keeps_negation};
 pub(crate) use tail::{extend_clock_tail, finish_head, include_word_before_day_range, joined_bound, slash_day_trigger};
+pub(crate) use year_pair::spanish_year;
 
 fn token_at<'a>(text: &'a str, starts: &[u32], ends: &[u32], k: usize) -> &'a str {
     text.get(starts[k] as usize..ends[k] as usize).unwrap_or_default()
@@ -33,26 +35,9 @@ fn token_is(text: &str, starts: &[u32], ends: &[u32], k: usize, word: &str) -> b
     token_at(text, starts, ends, k).eq_ignore_ascii_case(word)
 }
 
-/// Bare years do not normally open Spanish windows. Keep a year with
-/// its quarter or range frame, without making every `de` a trigger.
-pub(crate) fn spanish_year(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
-    let token = |k| token_at(text, starts, ends, k);
-    let year = |k| token(k).len() == 4 && token(k).bytes().all(|b| b.is_ascii_digit());
-    if !year(i) {
-        return false;
-    }
-    let quarter = |k| matches!(token(k).as_bytes(), [b't' | b'T', b'1'..=b'4']);
-    if (i > 0 && quarter(i - 1)) || (i + 1 < starts.len() && quarter(i + 1)) {
-        return true;
-    }
-    if i == 0 || i + 2 >= starts.len() || !year(i + 2) {
-        return false;
-    }
-    let is = |k, word| token_is(text, starts, ends, k, word);
-    ((is(i - 1, "de") || is(i - 1, "del")) && (is(i + 1, "a") || is(i + 1, "al")))
-        || (is(i - 1, "entre") && is(i + 1, "y"))
-}
-
+/// Bare years do not normally open Spanish windows: [`spanish_year`]
+/// keeps a year with its quarter or range frame, without making every
+/// `de` a trigger.
 fn token_has_digit(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
     token_at(text, starts, ends, k).bytes().any(|b| b.is_ascii_digit())
 }

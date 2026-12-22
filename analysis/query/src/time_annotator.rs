@@ -98,6 +98,7 @@ impl QueryTimeAnnotator {
         };
         let doc_ref = doc_date.and_then(|d| d.date).map(DateTime::midnight);
         let r = doc_ref.or(self.reference);
+        let ref_year = i64::from(r.map(|d| d.date().year()).unwrap_or(1970));
 
         let mut stack_trig = [false; 64];
         let mut heap_trig = Vec::new();
@@ -162,7 +163,9 @@ impl QueryTimeAnnotator {
                         || (tok.eq_ignore_ascii_case("man\u{303}ana") && approximate(idx + 1))
                         || is_clock_en_punto(idx)
                         || crate::clock_window::bare_decade(text, starts, ends, idx)
-                        || (has_digit && !is_currency_num && crate::clock_window::spanish_year(text, starts, ends, idx))
+                        || (has_digit
+                            && !is_currency_num
+                            && crate::clock_window::spanish_year(text, starts, ends, idx, ref_year))
                         || (has_digit && is_standalone_signed_clock(text, starts, ends, idx))
                         || crate::clock_window::article_clock(text, starts, ends, is_trig, idx)
                         || crate::clock_window::slash_day_trigger(text, starts, ends, idx)
