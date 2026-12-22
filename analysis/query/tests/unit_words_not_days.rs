@@ -6,7 +6,7 @@
 
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
-use QueryComparisonOp::{Eq, Gt, Gte, Lt, Lte, Range};
+use QueryComparisonOp::{Eq, Gt, Gte, Lt, Range};
 
 fn local(s: &str) -> i64 {
     DateTime::parse(s).unwrap().local_seconds()
@@ -206,36 +206,74 @@ fn an_article_in_the_paragraph_before_leaves_the_day() {
     );
 }
 
-/// The grammar moves no clock by a fractional second, so the whole phrase
-/// stays free text, in every spelling of the unit, as `1.5 seconds ago`
-/// does. A clock length of whole seconds still moves the clock, while a
-/// compared length, a day length before a clock with no date, and a
-/// length a sentence break ends read apart from the clock.
+/// `free` with each number masked, so a length and its whole twin leave
+/// the same free text.
+fn masked(free: &str) -> String {
+    let mut out = String::new();
+    let mut chars = free.chars().peekable();
+    while let Some(c) = chars.next() {
+        if !c.is_ascii_digit() {
+            out.push(c);
+            continue;
+        }
+        while chars.peek().is_some_and(|&d| d.is_ascii_digit() || matches!(d, '.' | ',' | '/')) {
+            chars.next();
+        }
+        out.push('#');
+    }
+    out
+}
+
+/// Each query reads as its twin, the query with `from` written `to`, in
+/// every profile named: the same comparisons and bounds, and the same
+/// free text once numbers are masked. Each twin is a whole length that
+/// lands in the same second, so the pair names one second.
+fn check_twins(languages: &[&str], twins: &[(&str, &str, &str)]) {
+    let mut failures = Vec::new();
+    for language in languages {
+        let analyzer = analyzer(language);
+        let shape = |query: &str| {
+            let (filters, free) = rows(&analyzer, query);
+            (filters.into_iter().map(|(_, op, a, b)| (op, a, b)).collect::<Vec<_>>(), masked(&free))
+        };
+        for &(query, from, to) in twins {
+            let twin = query.replacen(from, to, 1);
+            let (got, read) = (shape(query), shape(&twin));
+            if got != read || got.0.is_empty() {
+                failures.push(format!("{language} {query:?}:\n   got {got:?}\n  twin {twin:?} {read:?}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// The grammar moves a clock by a fraction of a second to the second that
+/// holds the moved instant, so a fraction before a clock reads as the
+/// whole length that lands in the same second, in every spelling of the
+/// unit: `1.5 seconds after 5pm` is 17:00:01, as `1 seconds after 5pm`
+/// is, and `1.5 seconds before 5pm` is 16:59:58, as `2 seconds before
+/// 5pm` is. A compared length, a day length before a clock with no date,
+/// and a length a sentence break ends read apart from the clock, as whole
+/// ones do; a strict upper head reads a window, which has no end inside a
+/// second, so it keeps the length apart from the clock.
 #[test]
-fn a_fractional_second_before_a_clock_is_free_text() {
-    let free = |q: &'static str, free: &'static str| want(q, vec![], free);
-    check(
+fn a_fractional_second_before_a_clock_reads_as_its_whole_twin() {
+    check_twins(
         &["en"],
         &[
-            free("1.5 seconds after 5pm", "1.5 seconds 5pm"),
-            free("1.5 seconds before 5pm", "1.5 seconds 5pm"),
-            free("0.5 seconds after 17:00", "0.5 seconds 17 00"),
-            free("2.5 secs after noon", "2.5 secs noon"),
-            free("1.5 sec after 5pm", "1.5 sec 5pm"),
-            free("half a second after 5pm", "half second 5pm"),
+            ("1.5 seconds after 5pm", "1.5", "1"),
+            ("1.5 seconds before 5pm", "1.5", "2"),
+            ("0.5 seconds after 17:00", "0.5", "0"),
+            ("2.5 secs after noon", "2.5", "2"),
+            ("1.5 sec after 5pm", "1.5", "1"),
+            ("half a second after 5pm", "half a second", "0 seconds"),
         ],
     );
-    check(
-        &["es"],
-        &[
-            free("1.5 seconds after 5pm", "1.5 seconds after 5pm"),
-            free("1,5 segundos antes de las 5", "1,5 segundos 5"),
-        ],
-    );
+    check_twins(&["es"], &[("1.5 seconds after 5pm", "1.5", "1"), ("1,5 segundos antes de las 5", "1,5", "2")]);
+    check_twins(&["nl"], &[("1,5 seconde na 17:00", "1,5", "1"), ("> 1,5 seconde voor 17:00", "1,5", "2")]);
     check(
         &["nl"],
         &[
-            free("1,5 seconde na 17:00", "1,5 seconde 17 00"),
             want(
                 "minder dan 1,5 seconde na 17:00",
                 vec![("minder dan 1,5 seconde", Lt, None, None), ("na 17:00", Gt, tod("17:00:00"), None)],
@@ -246,43 +284,27 @@ fn a_fractional_second_before_a_clock_is_free_text() {
                 vec![("minder dan 1,5 seconde", Lt, None, None), ("voor 17:00", Lt, None, tod("17:00:00"))],
                 "",
             ),
-            want(
-                "> 1,5 seconde voor 17:00",
-                vec![("> 1,5 seconde", Gt, None, None), ("voor 17:00", Lt, None, tod("17:00:00"))],
-                "",
-            ),
         ],
     );
     // A Dutch or Spanish limit or bound word that no comparison rule reads
-    // still keeps the length apart from the clock, as on main.
-    let voor = |q: &'static str, free: &'static str| {
-        want(q, vec![("1,5 seconde", Eq, None, None), ("voor 17:00", Lt, None, tod("17:00:00"))], free)
-    };
-    check(
+    // stays free text, and the length moves the clock as a whole one does.
+    let voor = |q| (q, "1,5", "2");
+    check_twins(
         &["nl"],
         &[
-            voor("maximaal 1,5 seconde voor 17:00", "maximaal"),
-            voor("hooguit 1,5 seconde voor 17:00", "hooguit"),
-            voor("ten minste 1,5 seconde voor 17:00", "ten minste"),
-            voor("op zijn minst 1,5 seconde voor 17:00", "minst"),
-            voor("tot 1,5 seconde voor 17:00", ""),
-            voor("uiterlijk 1,5 seconde voor 17:00", "uiterlijk"),
-            want(
-                "minstens 1,5 seconde na 17:00",
-                vec![("1,5 seconde", Eq, None, None), ("na 17:00", Gt, tod("17:00:00"), None)],
-                "minstens",
-            ),
+            voor("maximaal 1,5 seconde voor 17:00"),
+            voor("hooguit 1,5 seconde voor 17:00"),
+            voor("ten minste 1,5 seconde voor 17:00"),
+            voor("op zijn minst 1,5 seconde voor 17:00"),
+            voor("tot 1,5 seconde voor 17:00"),
+            voor("uiterlijk 1,5 seconde voor 17:00"),
+            ("minstens 1,5 seconde na 17:00", "1,5", "1"),
         ],
     );
-    let antes = |q: &'static str, free: &'static str| {
-        want(q, vec![("1,5 segundos", Eq, None, None), ("antes de las 17:00", Lt, None, tod("17:00:00"))], free)
-    };
-    check(
+    let antes = |q| (q, "1,5", "2");
+    check_twins(
         &["es"],
-        &[
-            antes("como mucho 1,5 segundos antes de las 17:00", ""),
-            antes("a lo sumo 1,5 segundos antes de las 17:00", "sumo"),
-        ],
+        &[antes("como mucho 1,5 segundos antes de las 17:00"), antes("a lo sumo 1,5 segundos antes de las 17:00")],
     );
     check(
         &["en", "es", "nl"],
@@ -310,185 +332,125 @@ fn a_fractional_second_before_a_clock_is_free_text() {
                 "",
             ),
             want(
-                "at least 1.5 secs after 5pm",
-                vec![("at least 1.5 secs", Gte, None, None), ("after 5pm", Gt, tod("17:00:00"), None)],
-                "",
-            ),
-            want(
-                "until 1.5 secs before 5pm",
-                vec![("until 1.5 secs", Lt, None, None), ("before 5pm", Lt, None, tod("17:00:00"))],
-                "",
-            ),
-            want(
                 "menos de 1,5 segundos antes de las 5",
                 vec![("menos de 1,5 segundos", Lt, None, None), ("antes de las 5", Lt, None, tod("05:00:00"))],
                 "",
             ),
-            want(
-                "al menos 1,5 segundos antes de las 5",
-                vec![("al menos 1,5 segundos", Gte, None, None), ("antes de las 5", Lt, None, tod("05:00:00"))],
-                "",
-            ),
-            want(
-                "hasta 1,5 segundos antes de las 5",
-                vec![("hasta 1,5 segundos", Lt, None, None), ("antes de las 5", Lt, None, tod("05:00:00"))],
-                "",
-            ),
-            // A comparison sign compares the length as a cue word does.
-            want(
-                "> 1.5 secs before 5pm",
-                vec![("> 1.5 secs", Gt, None, None), ("before 5pm", Lt, None, tod("17:00:00"))],
-                "",
-            ),
-            want(
-                ">1.5 seconds after 5pm",
-                vec![(">1.5 seconds", Gt, None, None), ("after 5pm", Gt, tod("17:00:00"), None)],
-                "",
-            ),
-            want(
-                "<= 0.5 secs after 17:00",
-                vec![("<= 0.5 secs", Lte, None, None), ("after 17:00", Gt, tod("17:00:00"), None)],
-                "",
-            ),
-            want(
-                "\u{2265} 1/2 secs before noon",
-                vec![("\u{2265} 1/2 secs", Gte, None, None), ("before noon", Lt, None, tod("12:00:00"))],
-                "",
-            ),
-            want(
-                "< half a second before 5pm",
-                vec![("< half a second", Lt, None, None), ("before 5pm", Lt, None, tod("17:00:00"))],
-                "",
-            ),
-            want(
-                "> 1,5 segundos antes de las 5",
-                vec![("> 1,5 segundos", Gt, None, None), ("antes de las 5", Lt, None, tod("05:00:00"))],
-                "",
-            ),
         ],
     );
-    // An equality or inequality sign states the length as a value, apart
-    // from the clock, as on main. Main reads no inequality, so `!=` and
-    // `<>` keep its plain length.
-    let stated = |q: &'static str, length: &'static str| {
-        want(q, vec![(length, Eq, None, None), ("after 5pm", Gt, tod("17:00:00"), None)], "")
-    };
-    check(
+    // A bound word or a comparison sign bounds the second the moved clock
+    // lands in, as it bounds a whole length's.
+    check_twins(
         &["en", "es", "nl"],
         &[
-            stated("= 1.5 secs after 5pm", "1.5 secs"),
-            stated("== 1.5 secs after 5pm", "1.5 secs"),
-            stated("=== 1.5 secs after 5pm", "1.5 secs"),
-            stated("!= 1.5 secs after 5pm", "1.5 secs"),
-            stated("!==1.5 secs after 5pm", "1.5 secs"),
-            stated("\u{2260} 1.5 secs after 5pm", "1.5 secs"),
-            stated("<> 1.5 secs after 5pm", "1.5 secs"),
-            stated("=< 1.5 secs after 5pm", "1.5 secs"),
-            stated("=> 1.5 secs after 5pm", "1.5 secs"),
-            stated("\u{ff1d} 1.5 secs after 5pm", "1.5 secs"),
-            stated("\u{ff1d}1.5 secs after 5pm", "1.5 secs"),
-            stated("\u{2261} 1.5 secs after 5pm", "1.5 secs"),
-            stated("\u{2262} 1.5 secs after 5pm", "1.5 secs"),
-            stated("\u{ff01}\u{ff1d} 1.5 secs after 5pm", "1.5 secs"),
-            stated("\u{ff1c} 1.5 secs after 5pm", "1.5 secs"),
-            stated("\u{ff1e} 1/2 secs after 5pm", "1/2 secs"),
-            stated("\u{2266} 0.5 secs after 5pm", "0.5 secs"),
-            want(
-                "=1.5 seconds before 5pm",
-                vec![("1.5 seconds", Eq, None, None), ("before 5pm", Lt, None, tod("17:00:00"))],
-                "",
-            ),
+            ("at least 1.5 secs after 5pm", "1.5", "1"),
+            ("until 1.5 secs before 5pm", "1.5", "2"),
+            ("al menos 1,5 segundos antes de las 5", "1,5", "2"),
+            ("hasta 1,5 segundos antes de las 5", "1,5", "2"),
+            ("> 1.5 secs before 5pm", "1.5", "2"),
+            (">1.5 seconds after 5pm", "1.5", "1"),
+            ("<= 0.5 secs after 17:00", "0.5", "0"),
+            ("\u{2265} 1/2 secs before noon", "1/2", "1"),
+            ("< half a second before 5pm", "half a second", "1 second"),
+            ("> 1,5 segundos antes de las 5", "1,5", "2"),
         ],
     );
-    // An equality word states the length as an equals sign does, and an
-    // exactness word after either on one line only stresses it.
-    let worded = |q: &'static str, free: &'static str| {
-        want(q, vec![("1.5 secs", Eq, None, None), ("after 5pm", Gt, tod("17:00:00"), None)], free)
-    };
-    check(
+    // An equality or inequality sign, an equality word and an exactness
+    // word read as they do before a whole length.
+    let after = |q| (q, "1.5", "1");
+    check_twins(
         &["en", "es", "nl"],
         &[
-            worded("equals 1.5 secs after 5pm", "equals"),
-            worded("= exactly 1.5 secs after 5pm", "exactly"),
-            worded("== exactly 1.5 secs after 5pm", "exactly"),
-            worded("equals exactly 1.5 secs after 5pm", "equals exactly"),
-            worded("= precisely 1.5 secs after 5pm", "precisely"),
-            want(
-                "= exactly 1.5 secs before 5pm",
-                vec![("1.5 secs", Eq, None, None), ("before 5pm", Lt, None, tod("17:00:00"))],
-                "exactly",
-            ),
+            after("= 1.5 secs after 5pm"),
+            after("== 1.5 secs after 5pm"),
+            after("=== 1.5 secs after 5pm"),
+            after("!= 1.5 secs after 5pm"),
+            after("!==1.5 secs after 5pm"),
+            after("\u{2260} 1.5 secs after 5pm"),
+            after("<> 1.5 secs after 5pm"),
+            after("=< 1.5 secs after 5pm"),
+            after("=> 1.5 secs after 5pm"),
+            after("\u{ff1d} 1.5 secs after 5pm"),
+            after("\u{ff1d}1.5 secs after 5pm"),
+            after("\u{2261} 1.5 secs after 5pm"),
+            after("\u{2262} 1.5 secs after 5pm"),
+            after("\u{ff01}\u{ff1d} 1.5 secs after 5pm"),
+            after("\u{ff1c} 1.5 secs after 5pm"),
+            ("\u{ff1e} 1/2 secs after 5pm", "1/2", "0"),
+            ("\u{2266} 0.5 secs after 5pm", "0.5", "0"),
+            ("=1.5 seconds before 5pm", "1.5", "2"),
+            after("equals 1.5 secs after 5pm"),
+            after("= exactly 1.5 secs after 5pm"),
+            after("== exactly 1.5 secs after 5pm"),
+            after("equals exactly 1.5 secs after 5pm"),
+            after("= precisely 1.5 secs after 5pm"),
+            ("= exactly 1.5 secs before 5pm", "1.5", "2"),
         ],
     );
-    check(
-        &["en"],
-        &[worded("equal to 1.5 secs after 5pm", "equal"), worded("is equal to 1.5 secs after 5pm", "equal")],
-    );
-    check(
+    check_twins(&["en"], &[after("equal to 1.5 secs after 5pm"), after("is equal to 1.5 secs after 5pm")]);
+    check_twins(
         &["es"],
         &[
-            antes("igual a 1,5 segundos antes de las 17:00", "igual"),
-            antes("es igual a 1,5 segundos antes de las 17:00", "igual"),
-            antes("= exactamente 1,5 segundos antes de las 17:00", "exactamente"),
+            antes("igual a 1,5 segundos antes de las 17:00"),
+            antes("es igual a 1,5 segundos antes de las 17:00"),
+            antes("= exactamente 1,5 segundos antes de las 17:00"),
+            antes("hasta\n\n1,5 segundos antes de las 17:00"),
         ],
     );
-    check(
+    check_twins(
         &["nl"],
         &[
-            voor("gelijk aan 1,5 seconde voor 17:00", "gelijk"),
-            voor("is gelijk aan 1,5 seconde voor 17:00", "gelijk"),
-            voor("= precies 1,5 seconde voor 17:00", "precies"),
+            voor("gelijk aan 1,5 seconde voor 17:00"),
+            voor("is gelijk aan 1,5 seconde voor 17:00"),
+            voor("= precies 1,5 seconde voor 17:00"),
+            voor("ten\nminste 1,5 seconde voor 17:00"),
+            voor("minstens. 1,5 seconde voor 17:00"),
         ],
     );
-    // Anything else before the length leaves it uncompared: a sign or a
-    // word on the line before or past punctuation, an approximation (as
-    // `about`, also after a sign), an exactness word alone, a plain verb,
-    // an arrow, a quote marker opening a line, a markup tag.
-    check(&["es"], &[free("hasta\n\n1,5 segundos antes de las 17:00", "1,5 segundos 17 00")]);
-    check(
-        &["nl"],
-        &[
-            free("ten\nminste 1,5 seconde voor 17:00", "ten minste 1,5 seconde 17 00"),
-            free("minstens. 1,5 seconde voor 17:00", "minstens 1,5 seconde 17 00"),
-        ],
-    );
-    check(
+    // Anything else before the length, on the line before or past
+    // punctuation, an approximation, a plain verb, an arrow, a quote
+    // marker opening a line or a markup tag, leaves the move as it leaves
+    // a whole one.
+    check_twins(
         &["en"],
         &[
-            free("equals\n\n1.5 secs after 5pm", "equals 1.5 secs 5pm"),
-            free("equals. 1.5 secs after 5pm", "equals 1.5 secs 5pm"),
-            free("equals, 1.5 secs after 5pm", "equals 1.5 secs 5pm"),
-            free("equal. to 1.5 secs after 5pm", "equal 1.5 secs 5pm"),
-            free("= exactly, 1.5 secs after 5pm", "exactly 1.5 secs 5pm"),
-            free("by. 1.5 secs after 5pm", "1.5 secs 5pm"),
-            free("until\n1.5 secs after 5pm", "1.5 secs 5pm"),
-            free("until\n\n1.5 secs after 5pm", "1.5 secs 5pm"),
-            free("at least\n\n1.5 secs after 5pm", "least 1.5 secs 5pm"),
-            free("exactly 1.5 secs after 5pm", "exactly 1.5 secs 5pm"),
-            free("= exactly\n\n1.5 secs after 5pm", "exactly 1.5 secs 5pm"),
-            free("=\nexactly 1.5 secs after 5pm", "exactly 1.5 secs 5pm"),
-            free("= about 1.5 secs after 5pm", "1.5 secs 5pm"),
-            free("is 1.5 secs after 5pm", "1.5 secs 5pm"),
-            free("=\n\n1.5 secs after 5pm", "1.5 secs 5pm"),
-            free("!=\n1.5 secs after 5pm", "1.5 secs 5pm"),
-            free("~ 1.5 secs after 5pm", "1.5 secs 5pm"),
-            free("about 1.5 secs after 5pm", "1.5 secs 5pm"),
-            free("-> 1.5 secs after 5pm", "1.5 secs 5pm"),
-            free(">> 1.5 secs after 5pm", "1.5 secs 5pm"),
-            free("quote\n> 1.5 secs after 5pm", "quote 1.5 secs 5pm"),
-            free("<b>1.5 secs after 5pm", "b 1.5 secs 5pm"),
+            after("equals\n\n1.5 secs after 5pm"),
+            after("equals. 1.5 secs after 5pm"),
+            after("equals, 1.5 secs after 5pm"),
+            after("equal. to 1.5 secs after 5pm"),
+            after("= exactly, 1.5 secs after 5pm"),
+            after("by. 1.5 secs after 5pm"),
+            after("until\n1.5 secs after 5pm"),
+            after("until\n\n1.5 secs after 5pm"),
+            after("at least\n\n1.5 secs after 5pm"),
+            after("exactly 1.5 secs after 5pm"),
+            after("= exactly\n\n1.5 secs after 5pm"),
+            after("=\nexactly 1.5 secs after 5pm"),
+            after("= about 1.5 secs after 5pm"),
+            after("is 1.5 secs after 5pm"),
+            after("=\n\n1.5 secs after 5pm"),
+            after("!=\n1.5 secs after 5pm"),
+            after("~ 1.5 secs after 5pm"),
+            after("about 1.5 secs after 5pm"),
+            after("-> 1.5 secs after 5pm"),
+            after(">> 1.5 secs after 5pm"),
+            after("quote\n> 1.5 secs after 5pm"),
+            after("<b>1.5 secs after 5pm"),
         ],
     );
 }
 
-/// A length that ends a range of lengths is a value of its own, as on
-/// main: `between`, `entre`, `tussen` open the range, and `to` or
-/// Spanish `a` after an amount links its two ends. Joined parts move no
-/// clock even when whole (`1 sec and 2 minutes after 5pm`), so they read
-/// apart too. A part after a sentence stop stands alone. A length the
-/// profile does not read moves nothing, and the clock keeps its bound.
+/// A fraction of a second in a range or a join of lengths reads as a
+/// whole length there does. `between` and `entre` keep both ends apart
+/// from the clock, while the end after `to`, the end after `tussen` and a
+/// clock length joined by `and` move the clock to the second it lands in.
+/// Joined parts with the larger unit last move no clock even when whole
+/// (`1 sec and 2 minutes after 5pm`), so they read apart. A part after a
+/// sentence stop stands alone and moves the clock. A length the profile
+/// does not read moves nothing, and a window keeps the length apart, so
+/// the clock keeps its bound.
 #[test]
-fn a_range_a_join_or_an_unread_length_keeps_the_clock() {
+fn a_range_or_a_join_reads_a_fraction_as_a_whole_length_there() {
     let len = |text: &'static str| (text, Eq, None, None);
     let before = |text: &'static str| (text, Lt, None, tod("17:00:00"));
     let after = ("after 5pm", Gt, tod("17:00:00"), None);
@@ -498,13 +460,28 @@ fn a_range_a_join_or_an_unread_length_keeps_the_clock() {
             want("between 0.5 secs and 1.5 secs after 5pm", vec![len("0.5 secs"), len("1.5 secs"), after], ""),
             want(
                 "from 0.5 secs to 1.5 secs after 5pm",
-                vec![("from 0.5 secs", Gte, None, None), len("1.5 secs"), after],
+                vec![
+                    ("from 0.5 secs", Gte, None, None),
+                    ("1.5 secs after 5pm", Range, tod("17:00:01"), tod("17:00:02")),
+                ],
                 "",
             ),
-            want("0.5 secs to 1.5 secs before 5pm", vec![len("0.5 secs"), len("1.5 secs"), before("before 5pm")], ""),
+            want(
+                "0.5 secs to 1.5 secs before 5pm",
+                vec![len("0.5 secs"), ("1.5 secs before 5pm", Range, tod("16:59:58"), tod("16:59:59"))],
+                "",
+            ),
             want("0.5 sec and 1.5 minutes after 5pm", vec![len("0.5 sec"), len("1.5 minutes"), after], ""),
-            want("1 minute and 0.5 secs before 5pm", vec![len("1 minute and 0.5 secs"), before("before 5pm")], ""),
-            want("between 0.5 secs and. 1.5 secs after 5pm", vec![len("0.5 secs")], "1.5 secs 5pm"),
+            want(
+                "1 minute and 0.5 secs before 5pm",
+                vec![("1 minute and 0.5 secs before 5pm", Range, tod("16:58:59"), tod("16:59:00"))],
+                "",
+            ),
+            want(
+                "between 0.5 secs and. 1.5 secs after 5pm",
+                vec![len("0.5 secs"), ("1.5 secs after 5pm", Range, tod("17:00:01"), tod("17:00:02"))],
+                "",
+            ),
             want(
                 "from 0.5 sec and 1.5 secs after 5pm",
                 vec![("from 0.5 sec", Gte, None, None), len("1.5 secs"), after],
@@ -528,16 +505,19 @@ fn a_range_a_join_or_an_unread_length_keeps_the_clock() {
             ),
         ],
     );
-    let na = ("na 17:00", Gt, tod("17:00:00"), None);
     check(
         &["nl"],
         &[
             want(
                 "tussen 0,5 seconde en 1,5 seconde na 17:00",
-                vec![len("0,5 seconde"), len("1,5 seconde"), na],
+                vec![len("0,5 seconde"), ("1,5 seconde na 17:00", Range, tod("17:00:01"), tod("17:00:02"))],
                 "tussen",
             ),
-            want("1 minuut en 0,5 seconde na 17:00", vec![len("1 minuut en 0,5 seconde"), na], ""),
+            want(
+                "1 minuut en 0,5 seconde na 17:00",
+                vec![("1 minuut en 0,5 seconde na 17:00", Range, tod("17:01:00"), tod("17:01:01"))],
+                "",
+            ),
         ],
     );
 }

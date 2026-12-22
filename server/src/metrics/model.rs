@@ -127,11 +127,25 @@ impl ModelMetrics {
     }
 }
 
+/// One served model at a scrape: its name, its series, and the asks
+/// waiting in its interactive and bulk lanes right now.
+pub(super) struct Scraped {
+    pub(super) name: String,
+    series: std::sync::Arc<ModelMetrics>,
+    waiting: (usize, usize),
+}
+
+impl Scraped {
+    pub(super) fn new(name: &str, series: &std::sync::Arc<ModelMetrics>, waiting: (usize, usize)) -> Self {
+        Self { name: name.to_owned(), series: std::sync::Arc::clone(series), waiting }
+    }
+}
+
 /// Every model's series, family by family. `plain_rows` holds the batches
 /// that ran no model (`AnalyzeStream` document graphs).
-pub(super) fn render(out: &mut Expo, models: &[(String, std::sync::Arc<ModelMetrics>)], plain_rows: &BatchHist) {
+pub(super) fn render(out: &mut Expo, scraped: &[Scraped], plain_rows: &BatchHist) {
     let models: Vec<(String, &ModelMetrics)> =
-        models.iter().map(|(name, m)| (format!("model=\"{}\"", escaped(name)), &**m)).collect();
+        scraped.iter().map(|m| (format!("model=\"{}\"", escaped(&m.name)), &*m.series)).collect();
 
     out.family(
         "turbo_kserve_model_session_requests_total",
@@ -151,6 +165,18 @@ pub(super) fn render(out: &mut Expo, models: &[(String, std::sync::Arc<ModelMetr
                 }
             }
         });
+    }
+
+    out.family(
+        "turbo_kserve_model_queue_depth",
+        Kind::Gauge,
+        "Asks waiting for a session of the model right now, by priority lane.",
+    );
+    for ((label, _), m) in models.iter().zip(scraped) {
+        for (lane, waiting) in [(Lane::Interactive, m.waiting.0), (Lane::Bulk, m.waiting.1)] {
+            let labels = format!("{label},priority=\"{}\"", lane.name());
+            out.sample("turbo_kserve_model_queue_depth", &labels, waiting);
+        }
     }
 
     out.family(
@@ -235,8 +261,9 @@ mod tests {
     use super::*;
 
     fn rendered(models: &[(String, Arc<ModelMetrics>)]) -> String {
+        let scraped: Vec<Scraped> = models.iter().map(|(name, m)| Scraped::new(name, m, (0, 0))).collect();
         let mut out = Expo::new(Format::Text);
-        render(&mut out, models, &BatchHist::default());
+        render(&mut out, &scraped, &BatchHist::default());
         out.finish()
     }
 
@@ -271,9 +298,29 @@ mod tests {
         ] {
             assert!(out.lines().any(|l| l == line), "no {line} in\n{out}");
         }
-        // A lane nothing asked in has no series, and no model-less batch ran.
-        assert!(!out.contains("model=\"fast\",priority=\"bulk\""), "{out}");
+        // A lane nothing asked in has no ask or wait series, only its
+        // gauge of waiting asks, and no model-less batch ran.
+        let bulk: Vec<&str> = out.lines().filter(|l| l.contains("model=\"fast\",priority=\"bulk\"")).collect();
+        assert_eq!(bulk, ["turbo_kserve_model_queue_depth{model=\"fast\",priority=\"bulk\"} 0"], "{out}");
         assert!(!out.contains("model=\"\""), "{out}");
+    }
+
+    /// The asks waiting in each lane are a gauge per model and lane, there
+    /// at zero too.
+    #[test]
+    fn the_waiting_asks_of_each_lane_are_a_gauge_per_model() {
+        let scraped = [Scraped::new("busy", &Arc::default(), (3, 1)), Scraped::new("quiet", &Arc::default(), (0, 0))];
+        let mut out = Expo::new(Format::Text);
+        render(&mut out, &scraped, &BatchHist::default());
+        let out = out.finish();
+        for line in [
+            "turbo_kserve_model_queue_depth{model=\"busy\",priority=\"interactive\"} 3",
+            "turbo_kserve_model_queue_depth{model=\"busy\",priority=\"bulk\"} 1",
+            "turbo_kserve_model_queue_depth{model=\"quiet\",priority=\"interactive\"} 0",
+            "turbo_kserve_model_queue_depth{model=\"quiet\",priority=\"bulk\"} 0",
+        ] {
+            assert!(out.lines().any(|l| l == line), "no {line} in\n{out}");
+        }
     }
 
     /// A stream batch's grant is counted at the take and its wait reported

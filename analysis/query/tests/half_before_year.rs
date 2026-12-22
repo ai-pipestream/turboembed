@@ -86,12 +86,50 @@ fn a_range_between_halves_before_their_years_is_one_range() {
 /// neither bound, and its words stay in the free text.
 #[test]
 fn a_season_gives_no_filter() {
-    for lang in ["en", "es"] {
+    let mut misses = Vec::new();
+    for lang in ["en", "es", "nl"] {
         let analyzer = analyzer(lang);
-        for query in ["summer 2020", "from summer 2020 to fall 2020", "from summer to fall"] {
+        for query in [
+            "summer 2020",
+            "from summer 2020 to fall 2020",
+            "from summer to fall",
+            "Winter of 2020",
+            "verano de 2020",
+            "desde el verano de 2020 hasta el otoño de 2020",
+            "oton\u{303}o de 2020",
+            "zomer 2020",
+            "voorjaar van 2020",
+            "van zomer 2020 tot herfst 2020",
+        ] {
             let plan = analyzer.analyze(query).unwrap();
-            assert!(plan.filters.is_empty(), "{lang} {query:?}: {}", shown(&plan));
-            assert!(plan.free_text.contains("summer"), "{lang} {query:?}: {}", shown(&plan));
+            let content = |w: &&str| w.len() >= 4 && !matches!(*w, "from" | "desde" | "hasta");
+            if !plan.filters.is_empty()
+                || !query.split_whitespace().filter(content).eq(plan.free_text.split_whitespace().filter(content))
+            {
+                misses.push(format!("{lang} {query:?}: {}", shown(&plan)));
+            }
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
+#[test]
+fn only_the_seasons_own_year_is_unbound() {
+    for lang in ["en", "es", "nl"] {
+        let analyzer = analyzer(lang);
+        for query in [
+            "zomer 2019, reports 2020",
+            "verano\n\n2020",
+            "midsummer 2020",
+            "winter. 2020",
+            "https://example.org/zomer 2020",
+        ] {
+            let plan = analyzer.analyze(query).unwrap();
+            let mut dates = plan.filters.iter().filter(|f| matches!(f.payload, StructuredFilterPayload::Temporal(_)));
+            let f = dates.next().unwrap_or_else(|| panic!("{lang} {query}: {}", shown(&plan)));
+            assert!(dates.next().is_none(), "{lang} {query}: {}", shown(&plan));
+            assert_eq!(f.surface, "2020", "{lang} {query}");
+            assert_eq!(&query[f.span.range()], "2020");
         }
     }
 }

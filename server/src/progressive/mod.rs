@@ -59,7 +59,7 @@ pub use profiles::{
 };
 pub(crate) use steps::{
     CHUNKING_STEPS, DEFAULT_STEPS, MINIMAL_STEPS, StepOptions, compile_analyzer_with_state, compile_pipeline,
-    served_encoder_options, takes_policy,
+    is_query_requirement, served_encoder_options, takes_policy,
 };
 pub use steps::{
     Models, PLACES, compile_analyzer, compile_analyzer_with_models, compile_analyzer_with_redaction, heads,

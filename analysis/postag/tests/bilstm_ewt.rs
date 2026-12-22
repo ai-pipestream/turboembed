@@ -154,12 +154,22 @@ fn bilstm_crf_on_ud_english_ewt() {
 /// (cuda, levelzero or metal) tags as the CPU packed path does, word for
 /// word. On CUDA, FASTEST (F16 weights) is within 0.1 accuracy points of
 /// MODEL and gives MODEL's tag on at least 99.9% of the words; on Level
-/// Zero and Metal, which have no FASTEST, it must be refused.
+/// Zero and Metal, which have no FASTEST, it must be refused. Naming the
+/// NPU or Hailo, which have no device BiLSTM, skips it.
 #[test]
 #[ignore = "needs UD English EWT and TURBO_TEST_DEVICE; see the README"]
 fn device_tiers_on_ud_english_ewt() {
     use turbo::device::{Device, Precision};
-    let device = Device::parse(&env("TURBO_TEST_DEVICE")).unwrap();
+    let named = env("TURBO_TEST_DEVICE");
+    let required = turbo_pins::device_required(&["cuda", "levelzero", "metal"]);
+    let name = match turbo_pins::op_test_device(Some(&named), required).unwrap_or_else(|e| panic!("{e}")) {
+        turbo_pins::OpDevice::NotABackend(backend) => {
+            println!("skipped: TURBO_TEST_DEVICE names the {backend} backend, which has no device BiLSTM tagger");
+            return;
+        }
+        turbo_pins::OpDevice::Run(name) => name.expect("a named device"),
+    };
+    let device = Device::parse(name).unwrap_or_else(|e| panic!("TURBO_TEST_DEVICE={name}: {}", e.message));
     let model = model();
     let test = conllu(&env("TURBO_UD_EWT_TEST"));
     let cpu = BilstmPosTagger::new(model.clone());

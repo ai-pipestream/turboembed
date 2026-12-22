@@ -10,7 +10,9 @@
 //!   `produced_by.inputs` names;
 //! - the raw weights as safetensors, from an upstream PyTorch checkpoint
 //!   (`pytorch_model.bin`) for a model that ships no safetensors file, in
-//!   the reference container: every tensor as stored, and nothing else;
+//!   the reference container: every tensor as stored, a tied key with its
+//!   own bytes, and nothing else but the tied aliases the recipe leaves
+//!   out;
 //! - a static-shape OpenVINO IR (two files, the xml then its weights)
 //!   from the upstream F32 export, for the npu backend, in the reference
 //!   container: the Intel NPU driver's compiler builds the graph from it
@@ -23,7 +25,8 @@
 //! `container` and `inputs`, and may name `compiler_optimization` and
 //! `a16`, and
 //! the weights' names `upstream` (the checkpoint's upstream path, fetched
-//! and not carried) and may name `dtype` and `container`. The rest comes
+//! and not carried) and may name `dtype`, `container` and `tied_left_out`
+//! (tied aliases the bundle never reads, left out). The rest comes
 //! from the run: what the container reports, the container itself, the
 //! files and settings, and whether a second run gave the same bytes.
 
@@ -130,7 +133,7 @@ pub fn conversions(recipe: &Recipe) -> Result<Vec<Conversion>> {
         } else if a["format"] == "FORMAT_OPENVINO_IR" && a["graph_input"] == "INPUT_EMBEDDINGS" {
             keys.retain(|k| *k != "calibration");
         } else if weights {
-            keys.retain(|k| *k != "dtype" && *k != "container");
+            keys.retain(|k| !["dtype", "container", "tied_left_out"].contains(k));
         }
         let (named, names) = if hef {
             (
@@ -138,7 +141,7 @@ pub fn conversions(recipe: &Recipe) -> Result<Vec<Conversion>> {
                 "from, container and inputs, and optionally compiler_optimization and a16",
             )
         } else if weights {
-            (&["upstream"][..], "upstream, and optionally dtype and container")
+            (&["upstream"][..], "upstream, and optionally dtype, container and tied_left_out")
         } else {
             (&["from"][..], "only from")
         };
@@ -219,13 +222,18 @@ fn weights_conversion(recipe: &Recipe, a: &Value, name: &str, pb: &Value) -> Res
             Some(c.to_owned())
         }
     };
-    let args = match pb.get("dtype") {
+    let mut args = match pb.get("dtype") {
         None => Vec::new(),
         Some(d) if d.as_str() == Some("DTYPE_F32") => vec!["float32".to_owned()],
         Some(d) => {
             return Err(refuse(&format!("produced_by.dtype {d} is not DTYPE_F32, the one cast the conversion makes")));
         }
     };
+    let left_out = tied_left_out(a, pb).map_err(|e| refuse(&e))?;
+    if !left_out.is_empty() && path.ends_with(".safetensors") {
+        return Err(refuse("produced_by.tied_left_out names tied keys, which a safetensors file does not hold"));
+    }
+    args.extend(left_out.into_iter().map(|k| format!("tied_left_out={k}")));
     Ok(Conversion {
         name: name.to_owned(),
         file: one_file(a, name)?,
@@ -238,6 +246,29 @@ fn weights_conversion(recipe: &Recipe, a: &Value, name: &str, pb: &Value) -> Res
         inputs: Vec::new(),
         args,
     })
+}
+
+/// `produced_by.tied_left_out`: keys of the checkpoint tied to another
+/// key (one storage), which the weights leave out rather than write with
+/// their own copy of its bytes, as `turbo-bundle import` leaves out an
+/// alias the bundle never reads. Distinct names, none of them one
+/// `tensor_names` reads; bin_to_safetensors.py checks that each is tied
+/// to a key it writes.
+fn tied_left_out(a: &Value, pb: &Value) -> Result<Vec<String>> {
+    let Some(v) = pb.get("tied_left_out") else { return Ok(Vec::new()) };
+    let list = "produced_by.tied_left_out is a list of tensor names";
+    let mut out: Vec<String> = Vec::new();
+    for n in v.as_array().filter(|n| !n.is_empty()).ok_or(list)? {
+        let n = n.as_str().filter(|n| !n.is_empty()).ok_or(list)?;
+        if out.iter().any(|k| k == n) {
+            return Err(format!("produced_by.tied_left_out names {n} twice"));
+        }
+        if a["tensor_names"].as_object().is_some_and(|t| t.values().any(|p| crate::import::covers(p, n))) {
+            return Err(format!("produced_by.tied_left_out names {n}, which tensor_names reads"));
+        }
+        out.push(n.to_owned());
+    }
+    Ok(out)
 }
 
 /// An embeddings cut names its staged calibration file. Older recipes

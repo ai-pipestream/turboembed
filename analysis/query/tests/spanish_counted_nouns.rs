@@ -76,7 +76,7 @@ fn a_query_counted_noun_does_not_keep_the_bare_hour() {
     keeps_clock("lunes a la una personas");
     keeps_clock("hoy a las 10 y media reunión");
     keeps_clock("lunes a las 10 y media reunión");
-    assert_eq!(surfaces(&analyzer, "Martes: a las 9 reunión, a las 11 tarea"), ["Martes", "9"]);
+    assert_eq!(surfaces(&analyzer, "Martes: a las 9 reunión, a las 11 tarea"), ["Martes", "9", "11"]);
     keeps_clock("lunes a las 2:00 personas");
     keeps_clock("hoy a las 14.45 personas");
     keeps_clock("hoy a las 2, personas");

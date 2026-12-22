@@ -20,6 +20,21 @@ use std::sync::OnceLock;
 
 use crate::engine::{Entry, Grammar, Lexicon, Rule};
 
+/// Whether a lowercased season and optional link can qualify a year.
+/// A query may see a bare year even when the season's language is inactive.
+pub fn season_before_year(word: &str, link: Option<&str>) -> bool {
+    [
+        (&en::ENGLISH_TIMES as &dyn Grammar, en::time::SEASON, "of"),
+        (&es::SPANISH_TIMES, es::time::SEASON, "de"),
+        (&nl::DUTCH_TIMES, nl::time::SEASON, "van"),
+    ]
+    .into_iter()
+    .any(|(grammar, dim, connector)| {
+        link.is_none_or(|w| w.eq_ignore_ascii_case(connector))
+            && grammar.lexicon().lookup(word).iter().any(|entry| entry.dim == dim)
+    })
+}
+
 /// Whether these lowercased words name a day in a time lexicon.
 /// A relative word needs a day after it: `volgende maandag` names a
 /// day, while `volgende maand` names a month.

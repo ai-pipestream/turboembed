@@ -218,8 +218,6 @@ const NAMED_UNIT_ES: &[&str] = &[
     "dias",
     "día",
     "días",
-    "di\u{301}a",
-    "di\u{301}as",
     "noche",
     "noches",
     "hora",
@@ -265,7 +263,7 @@ pub(crate) fn names_bare_unit(src: &str, prefix: &[Span], i: usize) -> bool {
         && with_lowercase(&src[article.range()], |article| {
             with_lowercase(&src[unit.range()], |unit| match article {
                 "the" => NAMED_UNIT_EN.contains(&unit),
-                "el" | "la" => NAMED_UNIT_ES.contains(&unit),
+                "el" | "la" => NAMED_UNIT_ES.contains(&crate::lang_model::compose_es_accents(unit).as_ref()),
                 _ => false,
             })
         })

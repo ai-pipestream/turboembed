@@ -10,6 +10,7 @@ import openvino as ov
 
 from bundle.reference.deberta_ir import digest, export, metrics
 from bundle.reference.deberta_probe import read_export, measure
+from bundle.reference.deberta_stages import StagedEncoder, finite_mask, split_encoder
 
 BUNDLE = Path(__file__).resolve().parents[2] / "testdata/tiny-deberta-bundle"
 
@@ -19,6 +20,8 @@ class DebertaIrTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "s64"
             export(BUNDLE, out, 64)
+            # The entire export should be movable immediately after validation.
+            out = out.rename(out.with_name("published"))
             receipt = json.loads((out / "cpu.json").read_bytes())
             self.assertEqual(receipt["device"], "CPU")
             self.assertEqual(receipt["fixed_seq"], 64)
@@ -35,9 +38,60 @@ class DebertaIrTest(unittest.TestCase):
             graph, cases = read_export(core, out, digest(out / "cpu.json"), {})
             result = {}
             measure(core.compile_model(graph, "CPU", {"INFERENCE_PRECISION_HINT": "f32"}), cases, result)
-            self.assertEqual(result["cases"], rows)
+            self.assertTrue(result["within_cpu_limits"])
+            for i, (actual, expected) in enumerate(zip(result["cases"], rows, strict=True), 1):
+                elapsed = actual["inference_ms"]
+                self.assertGreaterEqual(elapsed, 0)
+                self.assertEqual(actual, {**expected, "case": i, "inference_ms": elapsed, "failed_limits": []})
             with self.assertRaises(FileExistsError):
                 export(BUNDLE, out, 64)
+
+    def test_staged_encoder_keeps_padded_and_full_frames(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "s64"
+            export(BUNDLE, out, 64)
+            core = ov.Core()
+            graph, cases = read_export(core, out, digest(out / "cpu.json"), {})
+            for size in (0, -1, 2):
+                with self.subTest(size=size), self.assertRaises(ValueError):
+                    split_encoder(graph, size)
+            stages = split_encoder(graph, 1)
+            self.assertEqual(len(stages), 2)
+            options = {"INFERENCE_PRECISION_HINT": "f32"}
+            intact = core.compile_model(graph, "CPU", options)
+            models = [core.compile_model(stage, "CPU", options) for stage in stages]
+            cached = [core.import_model(model.export_model().getvalue(), "CPU", options) for model in models]
+            for parts in (models, cached):
+                receipts = [{}, {}]
+                encoder = StagedEncoder(parts, receipts)
+                for feed, expected in cases:
+                    output = encoder(feed)[0]
+                    np.testing.assert_array_equal(output, intact(feed)[0])
+                    metrics(expected, output[0, :len(expected)])
+                for receipt in receipts:
+                    self.assertGreaterEqual(receipt["max_inference_ms"], 0)
+
+    def test_mask_survives_half_precision_and_preserves_reference(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "s64"
+            export(BUNDLE, out, 64)
+            core = ov.Core()
+            graph, cases = read_export(core, out, digest(out / "cpu.json"), {})
+            candidate = finite_mask(graph)
+            for model, dtype in ((graph, np.float32), (candidate, np.float16)):
+                masks = [node.input_value(0).get_node().input_value(1).get_node().data.item()
+                         for node in model.get_ordered_ops() if node.get_type_name() == "Softmax"]
+                self.assertEqual(masks, [np.finfo(dtype).min] * 2)
+            with self.assertRaisesRegex(ValueError, "unexpected attention mask"):
+                finite_mask(candidate)
+            for precision in ("f32", "f16"):
+                options = {"INFERENCE_PRECISION_HINT": precision}
+                parts = [core.compile_model(stage, "CPU", options) for stage in split_encoder(candidate, 1)]
+                encoder = StagedEncoder(parts, [{}, {}])
+                for feed, expected in cases:
+                    output = encoder(feed)[0]
+                    self.assertTrue(np.isfinite(output).all())
+                    metrics(expected, output[0, :len(expected)])
 
     def test_refuse_invalid_shape_and_tampered_reference(self):
         with tempfile.TemporaryDirectory() as tmp:

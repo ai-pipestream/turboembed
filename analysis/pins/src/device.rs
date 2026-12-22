@@ -71,14 +71,23 @@ pub enum OpDevice<'a> {
 /// The device a test of the ops in `turbo::device` runs on: the device
 /// `named` by `TURBO_TEST_DEVICE`, held first to the `required` backend
 /// as [`check_test_device`] holds it, so a required GPU backend still
-/// refuses the NPU and Hailo.
+/// refuses the NPU and Hailo. A malformed ordinal is an error even
+/// when the backend cannot run this operation.
 pub fn op_test_device<'a>(named: Option<&'a str>, required: Option<&str>) -> Result<OpDevice<'a>, String> {
     check_test_device(named, required)?;
-    let backend = named.map(|name| name.split(':').next().unwrap_or(name));
-    Ok(match backend.and_then(|b| GRAPH_ONLY_BACKENDS.iter().copied().find(|&g| g == b)) {
-        Some(graph_only) => OpDevice::NotABackend(graph_only),
-        None => OpDevice::Run(named),
-    })
+    let Some(name) = named else { return Ok(OpDevice::Run(None)) };
+    let (backend, ordinal) = name.split_once(':').map_or((name, None), |(b, n)| (b, Some(n)));
+    let Some(graph_only) = GRAPH_ONLY_BACKENDS.into_iter().find(|&g| g == backend) else {
+        return Ok(OpDevice::Run(named));
+    };
+    if let Some(n) = ordinal
+        && (!n.bytes().all(|b| b.is_ascii_digit()) || n.parse::<u32>().is_err())
+    {
+        return Err(format!(
+            "TURBO_TEST_DEVICE={name}: expected {backend} or {backend}:N with an unsigned 32-bit index"
+        ));
+    }
+    Ok(OpDevice::NotABackend(graph_only))
 }
 
 #[cfg(test)]
@@ -119,6 +128,19 @@ mod tests {
         for other in ["cpu", "levelzero", "metal:0", "cudax", ""] {
             let e = check_test_device(Some(other), Some("cuda")).unwrap_err();
             assert_eq!(e, format!("TURBO_TEST_REQUIRE_CUDA requires a cuda device, and TURBO_TEST_DEVICE={other}"));
+        }
+    }
+
+    #[test]
+    fn only_valid_graph_device_selectors_can_skip_op_tests() {
+        for backend in ["npu", "hailo"] {
+            for suffix in ["", "+1", "-1", "no", "1:2", " 0", "0 ", "4294967296"] {
+                let name = format!("{backend}:{suffix}");
+                let err = op_test_device(Some(&name), None).unwrap_err();
+                assert!(err.contains(&format!("TURBO_TEST_DEVICE={name}")), "{err}");
+            }
+            let name = format!("{backend}:{}", u32::MAX);
+            assert_eq!(op_test_device(Some(&name), None), Ok(OpDevice::NotABackend(backend)));
         }
     }
 

@@ -77,6 +77,7 @@ blobs/sha256/2d16573646925a45fcd353dd485c50429b552986e88b6f470702908eb1b53817  b
 blobs/sha256/3beb33a01117e3690519873db3b00c511cd0b6d1c4dd843cfe801e99eb8f33f9  bundle  sentence-transformers/all-MiniLM-L6-v2 (Hailo-10H S128 max compiler optimization, docs/hailo.md, #4616)
 blobs/sha256/3c305237a79d0b4bcae9513683b2373c84190d8a2d96941aacb25e035c30b9ea  bundle  sentence-transformers/all-MiniLM-L6-v2 (first recorded in benchmarks/ranges/m2.metal.ranges.fastest.all-minilm-l6-v2-3c305237.1b452912e881.json)
 blobs/sha256/7fe901c239aadde712292259deb7f98ee68772ab16d573030728da90008cd125  bundle  sentence-transformers/all-MiniLM-L6-v2 (earlier eval records, replaced under #1652)
+blobs/sha256/95b891c032d691559e724d25ac71b75bf7c90434bb3286931bef7ff63857e6cb  bundle  sentence-transformers/all-MiniLM-L6-v2 (Hailo-10H S128 one-row attention bias, docs/hailo.md, #4616)
 blobs/sha256/a8cbd482abd96cee824791f9ad59a84d8a69b3f44c5a168bfc07a8ddb972e2b0  bundle  sentence-transformers/all-MiniLM-L6-v2 (first recorded in benchmarks/records/b70.levelzero.embed.exact-dense.all-minilm-l6-v2-a8cbd482.176d0ce81418.json)
 blobs/sha256/aa4fe6835aad81378f69103998c05aab05b3170c72b2536c230d016979ff9c27  bundle  sentence-transformers/all-MiniLM-L6-v2 (first recorded in analysis/embed/tests/aspect_masc_support/release.json)
 blobs/sha256/c577e36f5221b467f3806e553ee59f5be3b440031fdd416d04f96c45a8c75fca  bundle  sentence-transformers/all-MiniLM-L6-v2 (Hailo-10H S128 token conformance, docs/hailo.md, #4613)
@@ -245,3 +246,4 @@ blobs/sha256/867431b1ddfd21d61f157948ee77d37311a4af74c95444f02cc64a00eace4d9c  b
 blobs/sha256/d881cb60e4c6f300c76c21b28824b37f6a397dc52eb3aa1d21d9e41956238f04  bundle  dslim/bert-base-NER revision 1, source d1a3e8f1, from bundle/recipes/dslim-bert-base-ner-hailo.json, for the namefind-dl device test on the Hailo-10H
 blobs/sha256/dd73330bc8bef5bc0f1b9c7b6c004cfbf6713fa1dadcc03a6238a159b6ddc3b7  bundle  Nemotron-PII BIO PII head refitted with shared-name sentences (candidate turbo-en-nemotron-pii-modernbert-base-2, not released; corpus nemotron-pii-names, #2398), for analysis/tagger/tests/pii_places_person.rs and pii_shared_name_sentences.rs (4080 machine)
 blobs/sha256/4f56e01e6b5e60859a7391cd907a6f50eef3bad0cc64aaf4b12e0737c9a5dba9  bundle  sentence-transformers/all-MiniLM-L6-v2 Hailo-8 S128 long-passage calibration (#3236)
+blobs/sha256/db765c26659e79ee95e603cddc6b932172cc07a9d0803725a441d7ff21da34f1  bundle  sentence-transformers/all-MiniLM-L6-v2 (Hailo-10H S128 one-row attention bias, Dataflow Compiler 5.5.0, docs/hailo.md, #4616)

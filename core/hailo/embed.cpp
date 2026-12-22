@@ -3,7 +3,9 @@
  * embed.h's model and session. The attention bias is the HEF's own
  * convention and never leaves this file: 0 for a key the mask keeps and
  * MASKED for one it drops, the same value for every head and every query,
- * laid out [query, head * key] as the HEF takes it.
+ * laid out [query, head * key] as the HEF takes it. A HEF compiled with
+ * one row of keys, [head * key], has the device repeat it over the
+ * queries; an older one takes every query's row.
  */
 
 #include "embed.h"
@@ -187,7 +189,7 @@ Failure Model::load(hailort::VDevice &vdevice, const ModelDesc &desc, std::recur
     const size_t rows = (size_t)desc.seq * desc.hidden, bias = (size_t)desc.seq * desc.heads * desc.seq;
     // The inputs are told apart by the names the compiler gives them in the
     // order the graph declares them (bundle/hailo/hef_compile.py): the rows
-    // [seq, hidden] first, then the bias [seq, heads * seq]. Their sizes
+    // [seq, hidden] first, then the bias [seq, heads * seq] or one row of it. Their sizes
     // alone do not tell them apart when heads * seq is hidden (MiniLM at 32
     // tokens), so each is checked against the size its name implies.
     for (const auto &name : inputs) {
@@ -202,7 +204,15 @@ Failure Model::load(hailort::VDevice &vdevice, const ModelDesc &desc, std::recur
         if (!in) return hailort_failed(in.status(), "input " + name);
         // One live flag per token, repeated across the lanes used by the
         // embedding mask and the [heads, query, key] relative attention mask.
-        const size_t elements = is_live ? std::max(rows, bias) : (is_rows ? rows : bias);
+        size_t elements = is_live ? std::max(rows, bias) : (is_rows ? rows : bias);
+        // A BERT HEF takes the bias for every query, or one row of keys the
+        // device repeats over the queries (bundle/hailo/hef_compile.py).
+        // The frame's size says which, at 8 or 16 bits an element.
+        const size_t row_bias = (size_t)desc.heads * desc.seq;
+        if (is_bias && !desc.token_live && desc.seq > 2) {
+            const size_t frame = in->get_frame_size();
+            if (frame == row_bias || frame == 2 * row_bias) elements = row_bias;
+        }
         Failure e = describe(*in, name, elements, is_live ? m->live_ : (is_rows ? m->rows_ : m->bias_),
                              desc.token_live ? desc.seq : 0);
         if (e) return e;
@@ -407,9 +417,11 @@ void Session::fill(Slot &slot, uint32_t row) {
     const size_t head_bytes = (size_t)d.seq * bs.element_bytes;
     for (uint32_t head = 1; head < d.heads; ++head)
         std::memcpy(frames.bias.data() + head * head_bytes, frames.bias.data(), head_bytes);
-    // Every query sees the same keys: the first query's bias, copied.
+    // Every query sees the same keys: the first query's bias, copied as
+    // many times as the HEF's frame holds a row (once, or once a query).
     const size_t line = keys * bs.element_bytes;
-    for (uint32_t q = 1; q < d.seq; q++) std::memcpy(frames.bias.data() + q * line, frames.bias.data(), line);
+    const size_t queries = bs.frame_bytes / line;
+    for (size_t q = 1; q < queries; q++) std::memcpy(frames.bias.data() + q * line, frames.bias.data(), line);
     slot.row = row;
 }
 
