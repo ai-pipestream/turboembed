@@ -462,7 +462,7 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         return false;
     }
     // A cue does not rescue a fully invalid ISO date (`desde 2026-13-01`).
-    if range::cued_invalid_iso(ctx, node) {
+    if range::cued_invalid_iso(ctx, node) || range::takes_clock_cue(ctx, rules) {
         return false;
     }
     let before = ctx.before().map(|p| ctx.word(p));

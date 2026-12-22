@@ -20,7 +20,7 @@ use super::super::cache::{CallScope, ScopedAnnotator, current_scope};
 use crate::api::{Failure, TURBO_E_BUNDLE_NOT_FOUND, TURBO_E_INVALID_ARGUMENT, field};
 use crate::deadline::Deadline;
 use crate::proto::result::PipelineQuery;
-use crate::results::MAX_RERANK_ITEMS;
+use crate::results::{MAX_RERANK_ITEMS, one_zero};
 use crate::state::{Loaded, State};
 use crate::stream::Shared;
 
@@ -93,6 +93,39 @@ pub(super) fn resolve(
     }))
 }
 
+/// The query tasks a profile's `required_bundles` may list, each with the
+/// task it names.
+pub(super) const REQUIREMENTS: [(&str, u32); 2] =
+    [("TASK_RERANK", TURBO_TASK_RERANK), ("TASK_EXTRACTIVE_QA", TURBO_TASK_EXTRACTIVE_QA)];
+
+/// Checks the query tasks `profile` requires: a task is met by the model
+/// its step runs on, and with no such step by any served model of it.
+pub(super) fn check_required(
+    state: Option<&State>,
+    required: &[&str],
+    plan: Option<&QueryPlan>,
+    profile: &str,
+) -> Result<(), Failure> {
+    let stepped = [plan.is_some_and(|p| p.rerank.is_some()), plan.is_some_and(|p| p.qa.is_some())];
+    for ((bundle, task), stepped) in REQUIREMENTS.into_iter().zip(stepped) {
+        if stepped || !required.contains(&bundle) || first_served(state, task).is_some() {
+            continue;
+        }
+        let who = match profile {
+            "" => "pipeline".to_string(),
+            name => format!("profile '{name}'"),
+        };
+        let msg = format!("{who} requires bundle '{bundle}', which is not loaded");
+        return Err(Failure::new(TURBO_E_BUNDLE_NOT_FOUND, 0, msg));
+    }
+    Ok(())
+}
+
+/// The first served model of `task`.
+fn first_served(state: Option<&State>, task: u32) -> Option<Arc<Loaded>> {
+    state?.listing().into_iter().filter_map(|m| m.loaded.get().cloned()).find(|l| l.task == task)
+}
+
 /// The served model of `task` named `name`, or the first served one when
 /// `name` is empty.
 fn target(state: Option<&State>, name: &str, task: u32, bundle: &str) -> Result<Target, Failure> {
@@ -101,12 +134,7 @@ fn target(state: Option<&State>, name: &str, task: u32, bundle: &str) -> Result<
     };
     let state = state.ok_or_else(missing)?;
     let loaded = if name.is_empty() {
-        state
-            .listing()
-            .into_iter()
-            .filter_map(|m| m.loaded.get().cloned())
-            .find(|l| l.task == task)
-            .ok_or_else(missing)?
+        first_served(Some(state), task).ok_or_else(missing)?
     } else {
         let (_, loaded) = state.ready(name, "")?;
         if loaded.task != task {
@@ -211,7 +239,7 @@ impl Annotator for RerankStep {
             })
             .collect::<Option<Vec<&str>>>()
             .ok_or_else(|| failure(RERANK_STEP, "a chunk span is outside the view or splits UTF-8"))?;
-        let scores = if passages.is_empty() {
+        let mut scores = if passages.is_empty() {
             Vec::new()
         } else {
             let loaded = &self.target.loaded;
@@ -232,7 +260,7 @@ impl Annotator for RerankStep {
             .map_err(|f| failure(RERANK_STEP, f.message))?
             .logits
         };
-        let order = best_first(&scores);
+        let order = best_first(&mut scores);
         let out = Reranked {
             source: Key::DEFAULT,
             items: order.iter().map(|&i| items[i]).collect(),
@@ -249,8 +277,13 @@ impl Annotator for RerankStep {
 /// `total_cmp` is a total order, so a NaN from the model cannot break the
 /// sort (`partial_cmp` treating NaN as equal to everything is not an
 /// order, and the standard sort may panic on it); `Layer::check` then
-/// refuses the non-finite score.
-fn best_first(scores: &[f32]) -> Vec<usize> {
+/// refuses the non-finite score. Each score is read through
+/// [`one_zero`] in place first, so a chunk scored `-0.0` ties one scored
+/// `0.0`, as `RerankAndHighlight` orders and reports them.
+fn best_first(scores: &mut [f32]) -> Vec<usize> {
+    for s in scores.iter_mut() {
+        *s = one_zero(*s);
+    }
     let mut order: Vec<usize> = (0..scores.len()).collect();
     order.sort_by(|&a, &b| scores[b].total_cmp(&scores[a]).then(a.cmp(&b)));
     order
@@ -289,8 +322,17 @@ mod tests {
 
     #[test]
     fn best_first_orders_by_score_with_ties_in_text_order() {
-        assert_eq!(best_first(&[0.5, 2.0, 0.5, -1.0, 2.0]), [1, 4, 0, 2, 3]);
-        assert!(best_first(&[]).is_empty());
+        assert_eq!(best_first(&mut [0.5, 2.0, 0.5, -1.0, 2.0]), [1, 4, 0, 2, 3]);
+        assert!(best_first(&mut []).is_empty());
+    }
+
+    #[test]
+    fn scores_of_zero_are_a_tie_whatever_their_sign() {
+        // total_cmp alone puts 0.0 ahead of -0.0, giving [1, 3, 0, 2].
+        let mut scores = [-0.0, 0.0, -0.0, 0.0];
+        assert_eq!(best_first(&mut scores), [0, 1, 2, 3]);
+        assert!(scores.iter().all(|s| s.to_bits() == 0), "each zero reads 0.0: {scores:?}");
+        assert_eq!(best_first(&mut [-0.0, 1.0, 0.0, -1.0]), [1, 0, 2, 3]);
     }
 
     #[test]
@@ -298,8 +340,9 @@ mod tests {
         // Every seventh score NaN among a few hundred: a comparator that
         // calls NaN equal to everything is not a total order, and the
         // standard sort panics on most such inputs of this size.
-        let scores: Vec<f32> = (0..300u32).map(|i| if i % 7 == 0 { f32::NAN } else { (i * 37 % 101) as f32 }).collect();
-        let order = best_first(&scores);
+        let mut scores: Vec<f32> =
+            (0..300u32).map(|i| if i % 7 == 0 { f32::NAN } else { (i * 37 % 101) as f32 }).collect();
+        let order = best_first(&mut scores);
         let mut seen = order.clone();
         seen.sort_unstable();
         assert_eq!(seen, (0..scores.len()).collect::<Vec<_>>(), "every chunk exactly once");

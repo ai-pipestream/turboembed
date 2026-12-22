@@ -3,7 +3,8 @@
 //! the whole view's tokens as one sequence of words (in windows when it
 //! is longer than a row, words.rs); [`WordTagger`] writes the syntactic
 //! words layer from a HEAD_TOKEN_SPLIT head (`_`, substring splits and
-//! fusional splits). [`SpanTagger`] (span.rs) shares their encoder path.
+//! fusional splits, and a mark for each punctuation mark the tokens leave
+//! out). [`SpanTagger`] (span.rs) shares their encoder path.
 //!
 //! Every sentence runs from its first word's start to its last word's
 //! end, so its offsets are the tokens' own.
@@ -219,6 +220,8 @@ impl WordTagger {
     /// Each token's syntactic words over the view's tokens: a 1-to-1 word
     /// when `_` keeps the token whole, byte subspans when the split words
     /// tile the token's bytes, or explicit forms for fusional contractions.
+    /// Punctuation marks and symbols outside the tokens are words too,
+    /// each a mark in the gap it lies in.
     pub fn words(
         &self,
         view: &View,
@@ -284,7 +287,9 @@ pub(crate) fn split_with(
     Ok(out)
 }
 
-/// The syntactic words layer from each sequence's decoded words.
+/// The syntactic words layer from each sequence's decoded words, with a
+/// mark for each punctuation mark and symbol the tokens leave out
+/// (`Words::from_splits_and_marks`).
 pub(crate) fn word_layer(
     view: &View,
     tokens: &Tokens,
@@ -298,5 +303,5 @@ pub(crate) fn word_layer(
         }
     }
     let split = of.into_iter().collect::<Option<Vec<_>>>().ok_or("a token lies outside every sentence")?;
-    Words::from_splits(view.text(), tokens, &split)
+    Words::from_splits_and_marks(view.text(), tokens, &split)
 }

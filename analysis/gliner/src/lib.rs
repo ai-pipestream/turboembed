@@ -167,6 +167,17 @@ impl Model {
         }
         Ok(self)
     }
+    /// The same model with `gate` in front of its core encoder sessions:
+    /// each call's encoder run asks it for leave first, so the host
+    /// bounds how long a call waits for a session, and a refused run is
+    /// that call's error. The warming pass asks no gate. The CPU encoder
+    /// itself holds no session, so it is returned as it is.
+    pub fn with_run_gate(mut self, gate: std::sync::Arc<dyn turbo_analysis_embed::encoder::RunGate>) -> Self {
+        if let Backend::Table(table, _) = &mut self.encoder {
+            table.set_run_gate(gate);
+        }
+        self
+    }
     pub fn config(&self) -> &Config {
         &self.config
     }

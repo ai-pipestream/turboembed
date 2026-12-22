@@ -2,7 +2,9 @@
 # Runs the real scripts/report-device-nightly.sh against local Actions and
 # issue answers and checks what it files: a bug with the commit range for
 # a lane whose suite failed, a separate issue for a lane that gave no
-# verdict, and nothing for a lane that passed or was switched off.
+# verdict, and nothing for a lane that passed or was switched off. A lane
+# that passed closes its own open bug, and a lane that gave a verdict
+# closes its own open "did not run" issue.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -59,14 +61,29 @@ gh() {
       done
       [ "$state" = open ] || { echo "gh: issue search in state $state" >&2; return 1; }
       # OPEN_ISSUES holds lines of "number title-prefix" for the open issues.
-      local found='[]' number prefix
+      # Each is the reporter's own, but for the numbers in BY_A_PERSON
+      # (opened by a contributor under the same title) and in UNSIGNED
+      # (opened by another workflow, without the reporter's signature).
+      local found='[]' number prefix login body
       while read -r number prefix; do
         [ -n "$number" ] || continue
         if [ "$search" = "\"$prefix\" in:title" ]; then
-          found="$(jq -nc --argjson n "$number" --arg t "$prefix at 0d119556fabc" '[{number: $n, title: $t}]')"
+          login=app/github-actions
+          body='- Run: an earlier run
+
+This issue is opened or updated by the `report` job in `.github/workflows/device-nightly.yml`.'
+          case " ${BY_A_PERSON:-} " in *" $number "*) login=a-contributor ;; esac
+          case " ${UNSIGNED:-} " in *" $number "*) body='- Run: an earlier run' ;; esac
+          found="$(jq -c --argjson n "$number" --arg t "$prefix at 0d119556fabc" --arg a "$login" --arg b "$body" \
+            '. + [{number: $n, title: $t, author: {login: $a}, body: $b}]' <<<"$found")"
         fi
       done <<<"${OPEN_ISSUES:-}"
       jq -r "$filter" <<<"$found"
+      ;;
+    'issue close')
+      local number="$3"
+      while [ "$1" != --comment ]; do shift; done
+      printf 'CLOSE #%s\n%s\nEND\n' "$number" "$2" >>"$CALLS"
       ;;
     'issue comment')
       local number="$3"
@@ -130,6 +147,15 @@ count() {
     exit 1
   fi
 }
+closes() {
+  local got
+  got="$(grep -c -e '^CLOSE ' "$CALLS" || true)"
+  if [ "$got" != "$2" ]; then
+    echo "$1: expected $2 closed issues, got $got" >&2
+    cat "$CALLS" >&2
+    exit 1
+  fi
+}
 url=https://github.com/ai-pipestream/turboembed
 
 # A failed suite is a bug that names the range since the lane's own last
@@ -137,6 +163,7 @@ url=https://github.com/ai-pipestream/turboembed
 t='cuda failed'
 report "$(needs "$(lane failure failed)" "$(lane success passed)")"
 count "$t" 1
+closes "$t" 0
 has "$t" 'CREATE nightly device suite failed: cuda at 5b46acb87abc'
 has "$t" 'LABELS area:ci type:bug hw:cuda'
 has "$t" "The nightly \`cuda\` device suite failed on real hardware on main at \`$sha\`."
@@ -154,13 +181,18 @@ has "$t" "- First failing commit range: \`a80000000000..5b46acb87abc\` ($url/com
 has "$t" "- First failing commit range: \`a70000000000..5b46acb87abc\` ($url/compare/$pass7...$sha)"
 
 # With the lane's bug already open, a later failure is a comment on it.
+# The failure is a verdict, so the lane's "did not run" issue is closed.
 t='cuda failed again'
 OPEN_ISSUES='3601 nightly device suite failed: cuda
-3602 nightly device suite did not run: cuda' report "$(needs "$(lane failure failed)" "$(lane success passed)")"
+3602 nightly device suite did not run: cuda
+3603 nightly device suite did not run: levelzero' report "$(needs "$(lane failure failed)" "$(lane skipped)")"
 count "$t" 1
 has "$t" 'COMMENT #3601'
 has "$t" "A later nightly run of the \`cuda\` device suite failed at \`$sha\`."
 has "$t" "- Last passing run of this lane: \`$pass7\` ($url/actions/runs/907)"
+closes "$t" 1
+has "$t" 'CLOSE #3602'
+has "$t" "The nightly \`cuda\` device suite ran again on main at \`$sha\` and failed."
 
 # No passing run on record: the bug says so and still gets filed.
 t='never passed'
@@ -203,11 +235,60 @@ has "$t" 'COMMENT #3602'
 has "$t" "The nightly \`cuda\` device suite gave no verdict at \`$sha\`: the job ended before the suite gave a verdict (no runner took it, the setup failed, or it was cancelled)."
 has "$t" 'CREATE nightly device suite did not run: levelzero at 5b46acb87abc'
 lacks "$t" 'COMMENT #3601'
+closes "$t" 0
 
 # A lane that passed, or was switched off, files nothing.
 t='nothing to report'
 report "$(needs "$(lane success passed)" "$(lane skipped)")"
 count "$t" 0
+closes "$t" 0
+
+# A lane that passed closes its own bug and its own "did not run" issue,
+# each with this run as the evidence. The other lane's issues stay open:
+# a lane that is switched off gave no verdict.
+t='cuda passed again'
+OPEN_ISSUES='3601 nightly device suite failed: cuda
+3602 nightly device suite did not run: cuda
+3603 nightly device suite failed: levelzero
+3604 nightly device suite did not run: levelzero' report "$(needs "$(lane success passed)" "$(lane skipped)")"
+count "$t" 0
+closes "$t" 2
+has "$t" 'CLOSE #3601'
+has "$t" "The nightly \`cuda\` device suite passed on real hardware on main at \`$sha\`."
+has "$t" "- Run: $url/actions/runs/910"
+has "$t" 'Closed by the `report` job in `.github/workflows/device-nightly.yml`. A later failure opens a new issue.'
+has "$t" 'CLOSE #3602'
+has "$t" "The nightly \`cuda\` device suite ran again on main at \`$sha\` and passed."
+has "$t" 'Closed by the `report` job in `.github/workflows/device-nightly.yml`. A later night without a verdict opens a new issue.'
+
+# Both lanes pass: each closes its own.
+t='both passed again'
+OPEN_ISSUES='3601 nightly device suite failed: cuda
+3603 nightly device suite failed: levelzero' report "$(needs "$(lane success passed)" "$(lane success passed)")"
+count "$t" 0
+closes "$t" 2
+has "$t" 'CLOSE #3601'
+has "$t" 'CLOSE #3603'
+has "$t" "The nightly \`levelzero\` device suite passed on real hardware on main at \`$sha\`."
+
+# A night without a verdict closes nothing: the bug stays open, and the
+# "did not run" issue gets its comment.
+t='cuda busy with its bug open'
+OPEN_ISSUES='3601 nightly device suite failed: cuda
+3602 nightly device suite did not run: cuda' report "$(needs "$(lane failure busy)" "$(lane skipped)")"
+count "$t" 1
+has "$t" 'COMMENT #3602'
+closes "$t" 0
+
+# Only the reporter's own issues are closed: not one a contributor opened
+# under the same title, and not one without the reporter's signature.
+t='copied titles stay open'
+BY_A_PERSON='3601' UNSIGNED='3602' OPEN_ISSUES='3601 nightly device suite failed: cuda
+3602 nightly device suite failed: cuda
+3605 nightly device suite failed: cuda' report "$(needs "$(lane success passed)" "$(lane skipped)")"
+count "$t" 0
+closes "$t" 1
+has "$t" 'CLOSE #3605'
 
 # A gh failure aborts the report; so does a result the script does not know.
 expect_fail() {
@@ -217,6 +298,7 @@ expect_fail() {
     exit 1
   fi
   count "$1" 0
+  closes "$1" 0
 }
 expect_fail 'the runs API fails' "$(needs "$(lane failure failed)" "$(lane success passed)")" api-fail
 expect_fail 'a lane has an unknown result' "$(needs "$(lane neutral)" "$(lane success passed)")"

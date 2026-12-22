@@ -61,7 +61,8 @@ pub(crate) fn prepare<'a, A: WordOrTokenAnchor>(
         let Some(lemmas) = lemmas else {
             return Err(fail("a pattern restricts the pivot lemma but no lemmas layer was given".into()));
         };
-        if let Some(w) = words.iter().find(|w| w.tokens.start.get() >= lemmas.lemma.len()) {
+        // A mark is in no token and has no lemma to miss.
+        if let Some(w) = words.iter().find(|w| !w.tokens.is_empty() && w.tokens.start.get() >= lemmas.lemma.len()) {
             return Err(fail(format!("no lemma for token {}", w.tokens.start.get())));
         }
     }

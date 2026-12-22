@@ -130,6 +130,10 @@ fn rerank_scores_match_upstream() {
 fn extractive_qa_logits_match_upstream() {
     let check = "extractive_qa_logits_match_upstream";
     if !offered(TURBO_TASK_EXTRACTIVE_QA, check) {
+        assert!(
+            device_backend() != "npu" || precision() == TURBO_PRECISION_EXACT,
+            "the NPU must offer extractive QA at MODEL and FASTEST"
+        );
         return;
     }
     for dir in encoder_bundles(check) {
@@ -228,6 +232,13 @@ fn qa_against_the_reference_encoder(from: &Path) {
     let cases: Vec<(&str, &str)> =
         bundle.manifest.reference.cases.iter().map(|c| (c.text.as_str(), c.context.as_deref().unwrap())).collect();
     let (l, backend, ordinal) = load_qa_model(&qa_bundle.dir);
+    if backend == "npu" {
+        let m = &bundle.manifest;
+        let ir = m.artifacts.iter().find(|a| a.format == manifest::Format::OpenvinoIr).expect("NPU QA needs an IR");
+        let hash = model::artifact_sha256(m, ir);
+        assert_eq!(field(&l.info().artifact_sha256), hash);
+        println!("QA encoder: {} ({}x{}, sha256 {hash}), host span head", ir.name, ir.fixed_batch, ir.fixed_seq);
+    }
     let dtype = Session::create(l.m, Some(&session_desc(0, 0, precision()))).unwrap().info().compute_dtype;
     drop(l);
     for max_batch in [1, 0] {
