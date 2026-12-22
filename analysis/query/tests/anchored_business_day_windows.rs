@@ -157,3 +157,16 @@ fn an_ambiguous_mixed_range_does_not_create_a_partial_filter() {
     assert!(analysis.filters.is_empty());
     assert_eq!((&*plan.free_text, &*analysis.free_text), ("5.12 days ago", "5.12 days ago"));
 }
+
+#[test]
+fn later_does_not_pair_a_decimal_with_a_calendar_date_in_either_query_api() {
+    let date = Date::new(2026, 7, 14).unwrap();
+    let analyzer = OnePassQueryAnalyzer::builder().with_reference_date(date).build().unwrap();
+    let profile = turbo_query::QueryAnalysisProfile::with_reference_date(date);
+    let text = "between 1.5 and 3 business days later";
+    let plan = analyzer.analyze(text).unwrap();
+    let analysis = profile.analyze(text).unwrap();
+    assert!(plan.filters.is_empty());
+    assert!(analysis.filters.is_empty());
+    assert_eq!((&*plan.free_text, &*analysis.free_text), ("1.5 3 business days later", "1.5 3 business days later"));
+}

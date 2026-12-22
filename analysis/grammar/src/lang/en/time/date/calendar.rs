@@ -247,9 +247,9 @@ fn counts_unit(c: &Ctx<'_>) -> bool {
             if span.has_paragraph_break() || span.has_skipped_address() {
                 return false;
             }
-            // A move anchored on a relative day is a count for all
-            // connectors. A concrete date in "from 5.12 to a few days
-            // after 5.20" is instead evidence for a calendar interval.
+            // Bare numeric pairs default to counts. An opener, a
+            // vague amount or a date followed by a comment can also
+            // introduce a calendar interval.
             if !explicit && !vague && !date_comment {
                 return true;
             }
@@ -259,11 +259,18 @@ fn counts_unit(c: &Ctx<'_>) -> bool {
                 // in "after 5.12 - several days of logs are missing".
                 return !(date_comment || dash && vague);
             };
+            // For an ambiguous compound unit prefer the calendar
+            // reading unless the spelling signals a half or quarter.
+            // Compare the spelling so May 05 is distinct from 5.5.
+            let fraction = c.raw(c.start).ends_with(".5") || c.raw(c.start).ends_with(".25");
             match c.word(tail) {
-                "from" | "after" | "before" => !matches!(
-                    crate::lang::en::time::plain(c, &point.value).map(|p| p.date),
-                    Some(DateSpec::Cal { month: 1.., .. })
-                ),
+                "from" | "after" | "before" | "later" => {
+                    fraction
+                        && !matches!(
+                            crate::lang::en::time::plain(c, &point.value).map(|p| p.date),
+                            Some(DateSpec::Cal { month: 1.., .. })
+                        )
+                }
                 "ago" => dash && !date_comment && !explicit,
                 _ => false,
             }
