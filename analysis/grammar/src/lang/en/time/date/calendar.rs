@@ -212,9 +212,6 @@ fn counts_unit(c: &Ctx<'_>) -> bool {
     }
     let before = c.before().map(|i| c.word(i));
     let dash = matches!(c.word(end), "-" | "–") && !c.lexeme(end).glued;
-    if dash && ends_dotted_range(c) {
-        return false;
-    }
     // Preserve the original one-word rule, including "a day" and
     // descending counts. A spelled number can have a lexicon entry
     // without a standalone NUM node.
@@ -225,6 +222,11 @@ fn counts_unit(c: &Ctx<'_>) -> bool {
         && c.nodes_at(end + 2, UNIT).any(|u| u.end as usize == end + 3)
     {
         return true;
+    }
+    // Preserve an already complete dotted range only after ruling
+    // out shared units, as in "rose from 1.5 to 2.5 - 3 hours".
+    if dash && ends_dotted_range(c) {
+        return false;
     }
     // Beyond simple shared units ("after 1.5 and 3 hours"), require
     // "between" for "and". Otherwise a following duration can erase
@@ -273,11 +275,20 @@ fn counts_unit(c: &Ctx<'_>) -> bool {
             }
             let mut moves = c.nodes_at(amount_start, DT).filter(|dt| dt.end as usize > tail);
             let Some(point) = moves.next() else {
-                // A qualifier on an independent duration can follow a
-                // date bound ("before 2.15 - three business days before
-                // the deadline"). The qualifier is not a shift anchor.
-                let qualified = tail < c.lexed.len() && matches!(c.word(tail), "before" | "after" | "of");
-                return !(date_comment || dash && (vague || qualified));
+                // A spaced dash can introduce an independent comment.
+                // Prefer a date unless the first number looks like a
+                // half or quarter and the second is a definite count.
+                if !dash {
+                    return true;
+                }
+                // A query window may end immediately after the unit,
+                // before the rest of a deadline comment is visible.
+                if matches!(before, Some("before" | "than")) {
+                    return false;
+                }
+                let continued = tail < c.lexed.len() && c.lexeme(tail).is_alnum();
+                let elapsed = before == Some("after") && continued && c.word(tail) == "of";
+                return fraction && !vague && !date_comment && (!continued || elapsed);
             };
             // Only a relative day or the present instant supplies a
             // count anchor here. Named dates, holidays and modified

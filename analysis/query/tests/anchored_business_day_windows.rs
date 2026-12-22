@@ -130,6 +130,8 @@ fn after_a_duration_range_does_not_create_an_open_date_bound() {
     let profile = turbo_query::QueryAnalysisProfile::with_reference_date(date);
     for (text, expected) in [
         ("Samples were collected after 1.5 and 3 hours of treatment.", "3 hours"),
+        ("Wait times rose from 1.5 to 2.5 - 3 hours.", "3 hours"),
+        ("Refunds arrive after 1.5 - 3 business days of processing.", "3 business days"),
         ("Symptoms return after 1.5 and 3 days.", "3 days"),
         ("Symptoms improve after 1.5 - 3 days of treatment.", "3 days"),
         ("Refunds arrive after 1.5 - 2.5 business days.", "2.5 business days"),
@@ -186,6 +188,8 @@ fn a_dashed_comment_keeps_the_deadline_in_both_query_apis() {
             "no later than 2.15",
             "2027-02-16T00:00",
         ),
+        ("Submit before 2.15 - three business days are needed for review.", "before 2.15", "2027-02-15T00:00"),
+        ("Submit before 2.5 - three business days are needed for review.", "before 2.5", "2027-02-05T00:00"),
         ("Submit by 5.25 - three business days before the deadline.", "by 5.25", "2027-05-26T00:00"),
     ] {
         let plan = analyzer.analyze(text).unwrap();
