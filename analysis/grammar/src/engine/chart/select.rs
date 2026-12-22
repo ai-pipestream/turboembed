@@ -1,6 +1,6 @@
 use super::*;
 use crate::engine::lexer::Lexeme;
-use crate::time::range_tail::{RangeTail, range_tail};
+use crate::time::range_tail::{RangeTail, is_day_range, range_tail};
 use turbo_analysis::Span;
 
 impl Parser {
@@ -196,6 +196,23 @@ impl Parser {
 /// own end bound ([`range_tail`]). A range the grammar reserved
 /// ([`Grammar::reserve_time`]) settles the time after it itself.
 fn cut_range_tails(nodes: &[Node], lex: &[Lexeme], times: &Interned, cands: &mut Vec<Cand>) {
+    // Only a day range cuts a reading, and it holds the reading's start,
+    // so each reading looks only at the day ranges that start at most
+    // `longest` lexemes before it. A long document holds many candidates
+    // and few day ranges.
+    let mut ranges: Vec<(u32, u32, usize)> = (0..cands.len())
+        .filter(|&j| !cands[j].reserved && cands[j].id != NONE)
+        .filter_map(|j| {
+            let range = &nodes[cands[j].id as usize];
+            times.get(&range.value).is_some_and(is_day_range).then_some((range.start, range.end, j))
+        })
+        .collect();
+    if ranges.is_empty() {
+        return;
+    }
+    ranges.sort_unstable();
+    let longest = ranges.iter().map(|&(start, end, _)| end - start).max().unwrap_or(0);
+    let mut found = Vec::new();
     let mut dropped = false;
     for i in 0..cands.len() {
         if cands[i].id == NONE {
@@ -203,14 +220,23 @@ fn cut_range_tails(nodes: &[Node], lex: &[Lexeme], times: &Interned, cands: &mut
         }
         let reading = &nodes[cands[i].id as usize];
         let Some(value) = times.get(&reading.value) else { continue };
-        for j in 0..cands.len() {
-            if cands[j].reserved {
+        let before = ranges.partition_point(|&(start, _, _)| start < reading.start);
+        let near = ranges[..before].iter().rev().take_while(|&&(start, _, _)| start + longest > reading.start);
+        found.clear();
+        for &(_, end, j) in near {
+            #[cfg(test)]
+            tests::LOOKS.set(tests::LOOKS.get() + 1);
+            if reading.start < end && end < reading.end {
+                found.push(j);
+            }
+        }
+        // The first range in candidate order settles the reading.
+        found.sort_unstable();
+        for &j in &found {
+            if cands[j].id == NONE {
                 continue;
             }
-            let Some(range) = nodes.get(cands[j].id as usize) else { continue };
-            if !(range.start < reading.start && reading.start < range.end && range.end < reading.end) {
-                continue;
-            }
+            let range = &nodes[cands[j].id as usize];
             let Some(days) = times.get(&range.value) else { continue };
             match range_tail(days, value) {
                 RangeTail::Keep => continue,
@@ -284,4 +310,38 @@ fn yield_to_endpoint_readings(chart: &Chart, times: &Interned, candidates: &mut 
         }
     }
     candidates.retain(|c| c.id != NONE);
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use crate::TimeAnnotator;
+    use turbo_analysis::ViewId;
+
+    thread_local! {
+        /// Day ranges that `cut_range_tails` looked at on this thread.
+        pub(super) static LOOKS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    /// The mentions in `lines` copies of one line, and the day ranges
+    /// looked at for them.
+    fn looks(lines: usize) -> (usize, usize) {
+        let text = "monday to friday at 5pm, > 2016 and 14 july.\n".repeat(lines);
+        LOOKS.set(0);
+        let times = TimeAnnotator::english().find(&text, ViewId::SOURCE, None);
+        (times.spans.len(), LOOKS.get())
+    }
+
+    /// A reading looks only at the day ranges that can hold its start, so
+    /// the work grows with the document, not with its square.
+    #[test]
+    fn a_reading_looks_only_at_the_day_ranges_near_it() {
+        let (one, _) = looks(1);
+        let (short, short_looks) = looks(100);
+        let (long, long_looks) = looks(400);
+        assert_eq!((short, long), (100 * one, 400 * one));
+        assert!(short_looks > 0);
+        assert!(long_looks <= 4 * short_looks, "{short_looks} looks for 100 lines, {long_looks} for 400");
+    }
 }
