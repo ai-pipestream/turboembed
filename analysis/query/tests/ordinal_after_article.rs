@@ -85,6 +85,11 @@ fn a_numeric_second_after_an_article_is_no_day() {
         &[
             ("an 2nd after 5pm", vec![("after 5pm", Gt, tod("17:00:00"), None)], "2nd"),
             ("a 2nd of august", vec![("august", Range, at("2026-08-01T00:00"), at("2026-09-01T00:00"))], "2nd"),
+            // Every ordinal ending of 2 refuses its day, as `2nd` does,
+            // so the misspellings `2th` and `2st` refuse bare as well.
+            ("a 2th of august", vec![("august", Range, at("2026-08-01T00:00"), at("2026-09-01T00:00"))], "2th"),
+            ("a 2st of august", vec![("august", Range, at("2026-08-01T00:00"), at("2026-09-01T00:00"))], "2st"),
+            ("a 2rd of august", vec![("august", Range, at("2026-08-01T00:00"), at("2026-09-01T00:00"))], "2rd"),
         ],
     );
 }
@@ -119,6 +124,14 @@ fn an_adjective_between_the_article_and_second_is_still_no_day() {
             no_day("a quick second after 5pm", "quick second"),
             no_day("a mere second after 5pm", "mere second"),
             no_day("a full 2nd after 5pm", "full 2nd"),
+            // Misspelled endings size a second as `2nd` does: the
+            // grammar refuses any ordinal ending on the digits 2, so
+            // the article must reach it with the adjective too.
+            no_day("a full 2th after 5pm", "full 2th"),
+            no_day("a full 2st after 5pm", "full 2st"),
+            no_day("a full 2rd after 5pm", "full 2rd"),
+            no_day("a full 02th after 5pm", "full 02th"),
+            ("a FULL 2TH AFTER 5PM", vec![("AFTER 5PM", Gt, tod("17:00:00"), None)], "FULL 2TH"),
             ("a full second before 5pm", vec![("before 5pm", Lt, None, tod("17:00:00"))], "full second"),
         ],
     );
@@ -242,6 +255,40 @@ fn the_profile_agrees_on_the_wider_spellings() {
         assert_eq!((&profile_rows, analysis.free_text.as_str()), (&want, free), "{query} profile");
         assert_eq!((one_pass_rows, one_pass.1.as_str()), (want, free), "{query} one pass");
     }
+}
+
+/// Only the digits 2 with an ordinal ending refuse after an article
+/// and its adjective: a longer ordinal keeps its day, so does the
+/// zero-padded `002nd` (whose raw spelling the grammar accepts), a
+/// definite article keeps its day, and a trailing word that is no
+/// ordinal ending (`2pm`, `2abc`) never pulls the article.
+#[test]
+fn only_the_second_with_an_ordinal_ending_refuses_with_an_adjective() {
+    check(
+        &["en"],
+        &[
+            ("a full 21st after 5pm", vec![("21st after 5pm", Gt, at("2026-07-21T17:00"), None)], "full"),
+            ("a full 22nd after 5pm", vec![("22nd after 5pm", Gt, at("2026-07-22T17:00"), None)], "full"),
+            ("a full 002nd after 5pm", vec![("002nd after 5pm", Gt, at("2026-08-02T17:00"), None)], "full"),
+            ("the 2th after 5pm", vec![("the 2th after 5pm", Gt, at("2026-08-02T17:00"), None)], ""),
+            (
+                "a full 2pm after 5pm",
+                vec![("2pm", Range, tod("14:00:00"), tod("15:00:00")), ("after 5pm", Gt, tod("17:00:00"), None)],
+                "full",
+            ),
+            ("a full 2abc after 5pm", vec![("after 5pm", Gt, tod("17:00:00"), None)], "full 2abc"),
+        ],
+    );
+    // A `th` ending is no Spanish ordinal, so the misspelling names
+    // no day in Spanish either; the month stands alone, as in English.
+    check(
+        &["es"],
+        &[(
+            "un solo 2th de agosto",
+            vec![("agosto", Range, at("2026-08-01T00:00"), at("2026-09-01T00:00"))],
+            "solo 2th",
+        )],
+    );
 }
 
 /// A dash-glued `an` is the article, as glued `a` is: `an-2nd` and
