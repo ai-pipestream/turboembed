@@ -121,20 +121,24 @@ class ProbeTest(unittest.TestCase):
         self.assertNotIn("execution_mode", result)
         self.assertNotIn("precise_layers", result)
 
-    def test_marked_layers_compile_in_accuracy_mode(self):
+    def marked(self, default_blob=None):
+        """A marked export on a simulated driver. `default_blob` is what its default-mode compile exports."""
         save_marked(ov.Core(), self.graph, ["sum"], self.root / "model.xml")
         self.cpu.update(xml_sha256=digest(self.root / "model.xml"), bin_sha256=digest(self.root / "model.bin"))
         core = ov.Core()
         compiles = []
+        cpu = core.compile_model(self.graph, "CPU")
+        blob = cpu.export_model().getvalue()
 
         def compile_model(graph, device, options):
             if device == "CPU":
                 return core.compile_model(graph, device, options)
             compiles.append((options, precise_layers(graph)))
-            cpu = core.compile_model(graph, "CPU")
-            self.fresh.side_effect = cpu
-            self.fresh.export_model.side_effect = cpu.export_model
-            return self.fresh
+            model = self.device()
+            model.side_effect = cpu
+            kept = "EXECUTION_MODE_HINT" in options or default_blob is None
+            model.export_model.return_value.getvalue.return_value = blob if kept else default_blob
+            return model
 
         def import_model(blob, device, options):
             # A blob keeps the mode it was compiled with.
@@ -144,12 +148,32 @@ class ProbeTest(unittest.TestCase):
 
         self.core.compile_model.side_effect = compile_model
         self.core.import_model.side_effect = import_model
+        return compiles
+
+    def test_marked_layers_compile_in_accuracy_mode(self):
+        compiles = self.marked(default_blob=b"what the default mode builds")
         self.invoke()
-        self.assertEqual(compiles, [({"NPU_COMPILER_TYPE": npu.CompilerType.DRIVER, "NPU_BYPASS_UMD_CACHING": True,
-                                      "EXECUTION_MODE_HINT": hint.ExecutionMode.ACCURACY}, ["sum"])])
+        plain = {"NPU_COMPILER_TYPE": npu.CompilerType.DRIVER, "NPU_BYPASS_UMD_CACHING": True}
+        self.assertEqual(compiles, [(plain, ["sum"]),
+                                    ({**plain, "EXECUTION_MODE_HINT": hint.ExecutionMode.ACCURACY}, ["sum"])])
         report = self.read()
         self.assertEqual((report["status"], report["precise_layers"], report["execution_mode"]),
                          ("measured", 1, "ACCURACY"))
+        self.assertEqual(report["default_mode"]["marked_stages"], [True])
+        self.assertEqual(report["default_mode"]["compiler"], str(npu.CompilerType.DRIVER))
+        self.assertNotEqual(report["default_mode"]["blob_sha256"], report["fresh"]["blob_sha256"])
+
+    def test_a_compiler_that_ignores_the_marks_is_refused(self):
+        # The same blob in both modes: the marks changed nothing.
+        self.marked()
+        with self.assertRaisesRegex(ValueError, "ignored the precision marks"):
+            self.invoke()
+        report = self.read()
+        self.assertEqual((report["status"], report["stage"]), ("failed", "export"))
+        self.assertEqual(report["default_mode"]["blob_sha256"], report["fresh"]["blob_sha256"])
+        self.assertIn("within_cpu_limits", report["fresh"])
+        self.assertNotIn("cached", report)
+        self.core.import_model.assert_not_called()
 
     def test_replay_each_stage_after_import(self):
         tail = self.device()

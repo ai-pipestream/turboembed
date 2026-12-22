@@ -11,7 +11,7 @@ from openvino import opset8 as ops
 from .deberta_f16 import half_precision
 from .deberta_rows import digest, frame, precise_layers
 from .deberta_stages import finite_mask
-from .deberta_stream import MARK, export, find_stream, lift_stream, mark_layers, save_marked
+from .deberta_stream import LEGACY, MARK, export, find_stream, lift_stream, mark_layers, marked_layers, save_marked
 
 SEQ, HIDDEN = 4, 8
 F32 = {"INFERENCE_PRECISION_HINT": "f32"}
@@ -115,7 +115,11 @@ class StreamTest(unittest.TestCase):
         xml = self.root / "model.xml"
         loaded = save_marked(ov.Core(), graph, names, xml)
         self.assertEqual(sorted(precise_layers(loaded)), sorted(names))
-        self.assertEqual(xml.read_text(encoding="utf-8").count(f'name="{MARK["name"]}"'), len(names))
+        # Both spellings, so a compiler that looks only for the older one finds it.
+        self.assertEqual([sorted(found) for found in marked_layers(xml)], [sorted(names)] * 2)
+        text = xml.read_text(encoding="utf-8")
+        self.assertEqual([text.count(f'<attribute name="{mark["name"]}"') for mark in (MARK, LEGACY)],
+                         [len(names)] * 2)
         # The probe compiles a masked copy.
         self.assertEqual(sorted(precise_layers(finite_mask(loaded))), sorted(names))
         self.assertEqual(precise_layers(graph), [])
@@ -164,6 +168,8 @@ class StreamTest(unittest.TestCase):
         self.assertEqual((receipt["xml_sha256"], receipt["bin_sha256"]),
                          (digest(out / "model.xml"), digest(out / "model.bin")))
         self.assertEqual(len(precise_layers(ov.Core().read_model(str(out / "model.xml")))), 14)
+        self.assertEqual(receipt["mark_spellings"], ["DisablePrecisionConversion", "precise"])
+        self.assertEqual([len(found) for found in marked_layers(out / "model.xml")], [14, 14])
         for key in ("cases", "f16_cases", "parent_f16_cases"):
             self.assertEqual([row["length"] for row in receipt[key]], [2, SEQ])
         self.assertTrue(all(row["failed_limits"] == [] for row in receipt["f16_cases"]))

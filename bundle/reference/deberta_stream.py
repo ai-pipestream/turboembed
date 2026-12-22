@@ -15,7 +15,11 @@ it that:
   [1, seq, hidden, 1], so the opset2 MVN
   the compiler imports directly can normalise the hidden axis, and no
   reshape sits between two stream layers (an unmarked reshape is F16),
-* each of those layers carries the DisablePrecisionConversion mark.
+* each of those layers carries the mark that keeps it out of F16, in
+  both spellings OpenVINO has had for it. A compiler before 8.3 looks
+  only for the older one, `precise`, and OpenVINO from 2026.3 writes
+  only the newer one, DisablePrecisionConversion, so this export writes
+  the file itself.
 
 The branches (attention and feed-forward) stay in F16 on the accelerator.
 The new CPU receipt identifies the parent export and records the emulated
@@ -41,6 +45,9 @@ from .deberta_stages import finite_mask
 
 # OpenVINO's own attribute: do not convert this layer to F16 from any type.
 MARK = {"name": "DisablePrecisionConversion", "version": "0", "value": "dynamic:f16"}
+# The same mark as OpenVINO wrote it before 2026.3. Later versions read it
+# and never write it.
+LEGACY = {"name": "precise", "version": "0"}
 
 
 def _is_constant(value):
@@ -172,8 +179,18 @@ def lift_stream(source, layers):
     return graph, names
 
 
+def marked_layers(xml):
+    """The layers of a saved IR that carry each spelling of the mark: (newer, older)."""
+    spelled = {MARK["name"]: [], LEGACY["name"]: []}
+    for layer in ET.parse(xml).getroot().iter("layer"):
+        for entry in layer.iterfind("rt_info/attribute"):
+            if entry.get("name") in spelled:
+                spelled[entry.get("name")].append(layer.get("name"))
+    return spelled[MARK["name"]], spelled[LEGACY["name"]]
+
+
 def mark_layers(xml, names):
-    """Mark the named layers of a saved IR so the NPU compiler keeps them in F32."""
+    """Mark the named layers of a saved IR, in both spellings, so the NPU compiler keeps them in F32."""
     tree = ET.parse(xml)
     wanted = set(names)
     found = []
@@ -184,8 +201,9 @@ def mark_layers(xml, names):
         info = layer.find("rt_info")
         if info is None:
             info = ET.SubElement(layer, "rt_info")
-        if any(entry.get("name") == MARK["name"] for entry in info):
+        if any(entry.get("name") in (MARK["name"], LEGACY["name"]) for entry in info):
             raise ValueError(f"layer {layer.get('name')} is already marked")
+        ET.SubElement(info, "attribute", LEGACY)
         ET.SubElement(info, "attribute", MARK)
     if sorted(found) != sorted(wanted) or len(wanted) != len(names):
         raise ValueError("each marked layer must name exactly one layer of the IR")
@@ -194,12 +212,11 @@ def mark_layers(xml, names):
 
 def save_marked(core, graph, names, xml):
     """Write `graph` to `xml` with `names` marked, and return it as OpenVINO reads it back."""
-    with tempfile.TemporaryDirectory(dir=xml.parent) as tmp:
-        draft = Path(tmp) / "model.xml"
-        ov.serialize(graph, str(draft))
-        mark_layers(draft, names)
-        # OpenVINO writes the final file, so the mark has its own spelling.
-        ov.serialize(core.read_model(str(draft)), str(xml))
+    ov.serialize(graph, str(xml))
+    # The last write is this one: OpenVINO would keep only the newer spelling.
+    mark_layers(xml, names)
+    if any(sorted(found) != sorted(names) for found in marked_layers(xml)):
+        raise ValueError("the saved IR does not carry both spellings of every mark")
     loaded = core.read_model(str(xml))
     if sorted(precise_layers(loaded)) != sorted(names):
         raise ValueError("this OpenVINO did not keep the precision marks")
@@ -258,7 +275,8 @@ def export(source, out, cpu_sha256):
         receipt.update(parent_cpu_sha256=cpu_sha256.lower(), parent_xml_sha256=receipt["xml_sha256"],
                        parent_bin_sha256=receipt["bin_sha256"], device="CPU", openvino=ov.get_version(),
                        highest_opset=highest, xml_sha256=digest(xml), bin_sha256=digest(xml.with_suffix(".bin")),
-                       cases=checks, precise_layers=len(names), f16_cases=emulated, parent_f16_cases=before)
+                       cases=checks, precise_layers=len(names), mark_spellings=[MARK["name"], LEGACY["name"]],
+                       f16_cases=emulated, parent_f16_cases=before)
         (saved / "cpu.json").write_text(json.dumps(receipt, indent=2, allow_nan=False) + "\n", encoding="utf-8")
         saved.rename(out)
     return receipt

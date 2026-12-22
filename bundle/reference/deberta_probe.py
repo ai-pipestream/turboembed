@@ -1,5 +1,6 @@
 """Replay a verified static DeBERTa export with the Intel NPU driver compiler."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import platform
@@ -140,6 +141,10 @@ def build(core, sources, config, version, result, *, cached=False, mode=None):
     return models
 
 
+def blob_digests(blobs):
+    return [hashlib.sha256(blob).hexdigest() for blob in blobs]
+
+
 def replay(models, cases, result):
     encoder = models[0] if len(models) == 1 else StagedEncoder(models, result["stages"])
     measure(encoder, cases, result)
@@ -176,6 +181,14 @@ def run(core, root, report, layers_per_stage=None, use_finite_mask=False):
         report.update(stage="split", layers_per_stage=layers_per_stage)
         stages = split_encoder(candidate, layers_per_stage)
     del candidate
+    default = None
+    if marked:
+        # A compiler that cannot read the marks builds the same blob in
+        # either mode. Take the default mode's blob first, to compare.
+        report["stage"] = "default-mode compile"
+        default = report["default_mode"] = {"marked_stages": [bool(precise_layers(stage)) for stage in stages]}
+        default["blob_sha256"] = blob_digests(
+            model.export_model().getvalue() for model in build(core, stages, config, version, default))
     report["stage"] = "compile"
     fresh = report["fresh"] = {}
     models = build(core, stages, config, version, fresh, mode=mode)
@@ -185,6 +198,11 @@ def run(core, root, report, layers_per_stage=None, use_finite_mask=False):
     report["stage"] = "export"
     blobs = [model.export_model().getvalue() for model in models]
     del models
+    if default is not None:
+        fresh["blob_sha256"] = blob_digests(blobs)
+        if any(has_marks and plain == kept for has_marks, plain, kept in
+               zip(default["marked_stages"], default["blob_sha256"], fresh["blob_sha256"], strict=True)):
+            raise ValueError("the compiler ignored the precision marks: accuracy mode built the default-mode blob")
 
     report["stage"] = "import"
     cached = report["cached"] = {}

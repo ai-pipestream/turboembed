@@ -589,8 +589,7 @@ python -m bundle.reference.deberta_relative_shift .\s256 .\s256-shift --cpu-sha2
 ```
 
 Use the new receipt digest to run the intact Windows probe on the new IR.
-Layer splitting expects the original gather graph. NPU accuracy and serving
-are tracked in #2922 and performance in #4767.
+Layer splitting expects the original gather graph.
 
 The driver's compiler lowers every F32 layer to F16, and the residual
 stream of GLiNER small v2.1 does not keep its rows through that. One
@@ -610,11 +609,34 @@ precision is lowered. The compiler turns a rank-3 MVN into its rank-4
 form before that, so a mark on a rank-3 MVN is lost, and an unmarked
 reshape between two marked layers is a step through F16.
 
+The mark has two spellings, and which one a compiler reads depends on
+its version. OpenVINO wrote it as `precise` before 2026.3. From 2026.3
+it writes `DisablePrecisionConversion`, reads both, and never writes the
+older one again. The compiler looks only for the older one up to 8.2 and
+for either from 8.3. Intel's own builds of the compiler show this
+without a device:
+
+| Compiler | Shipped in | Marks it keeps in F32 |
+| --- | --- | --- |
+| 8.1 | OpenVINO 2026.2.1 | `precise` only |
+| 8.2 | OpenVINO 2026.3.1 | none: its OpenVINO renames the mark before the compiler looks |
+| 8.5 | OpenVINO 2026.5.1 | either |
+
+The 32.0.100.4778 driver reports compiler 8.1. If its build reads marks
+as the 8.1 above does, it keeps the stream in F32 only for an IR file
+that still carries `precise`. The OpenVINO 2026.5.1 plugin rewrites the
+model before it hands it to the driver, which drops that spelling, and
+the 8.1 compiler then builds the same blob it builds for the unmarked
+graph. The library sends the IR file as it is, so the older spelling
+reaches the driver.
+
 The stream exporter therefore moves the stream to rank 4,
 `[1, seq, hidden, 1]`, with the opset2 MVN the compiler imports as it
 is: the layer norms, their gain and bias, the residual adds with the
 bias of the branch they close, and the embedding mask. It marks each of
-those layers and leaves the attention and feed-forward branches in F16.
+those layers in both spellings, writing the file itself because
+OpenVINO would keep only the newer one, and leaves the attention and
+feed-forward branches in F16.
 It refuses a graph whose stream it cannot identify. It checks the saved
 IR on the CPU against the sealed cases, checks it again with every
 unmarked layer rounded to F16, and refuses to write an export outside the
@@ -632,6 +654,25 @@ The probe compiles an IR that carries marks in accuracy mode and records
 compiles as before. A reimported blob keeps the mode it was compiled
 with. The marked layers run as F32 software kernels on the NPU, so read
 the timings of the marked export as their own measurement.
+
+A compiler that cannot read the marks reports nothing and builds the F16
+graph. The probe therefore compiles a marked IR in the default mode
+first and keeps that blob's digest under `default_mode`. When accuracy
+mode then builds the same blob, the marks changed nothing, and the probe
+fails with `the compiler ignored the precision marks` after the fresh
+rows, which are then the rows of the unmarked graph. With the OpenVINO
+2026.5.1 plugin and a driver whose compiler is older than 8.3, that is
+the expected result. It is not a measurement of the marked export.
+
+The library's own compile sends the marks. For an IR with marked
+computing layers, `core/src/npu/ir.rs` appends
+`--config EXECUTION_MODE_HINT="ACCURACY"` to the build flags, in the
+spelling OpenVINO's plugin sends the driver. A mark on a constant asks
+for nothing. It refuses an IR that marks a layer only in the newer
+spelling when the device's compiler is older than 8.3, since that
+compiler would lower the layer without a word. Until a device run is
+recorded here, treat the flag and the table above as unmeasured on a
+driver.
 
 For padded inputs, `--finite-mask` replaces the masked attention score
 with the lowest finite F16 value before NPU compilation. The F32 minimum
