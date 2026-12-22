@@ -127,3 +127,16 @@ fn after_a_duration_range_does_not_create_an_open_date_bound() {
         assert_eq!((time.start_epoch_seconds, time.end_epoch_seconds), (None, None));
     }
 }
+
+#[test]
+fn an_ambiguous_mixed_range_does_not_create_a_partial_filter() {
+    let date = Date::new(2026, 7, 14).unwrap();
+    let analyzer = OnePassQueryAnalyzer::builder().with_reference_date(date).build().unwrap();
+    let profile = turbo_query::QueryAnalysisProfile::with_reference_date(date);
+    let text = "from 5.12 until a few days ago";
+    let plan = analyzer.analyze(text).unwrap();
+    let analysis = profile.analyze(text).unwrap();
+    assert!(plan.filters.is_empty());
+    assert!(analysis.filters.is_empty());
+    assert_eq!((&*plan.free_text, &*analysis.free_text), ("5.12 days ago", "5.12 days ago"));
+}

@@ -193,7 +193,7 @@ fn range_connector(word: &str) -> bool {
 /// Whether the decimal that ends at `c.end` counts a unit: `1.5 days`, or
 /// the lower end of a counted range, `1.5 to 3 days`, `1.5 - 3 days`,
 /// `between 1.5 and 3 days`.
-fn counts_unit(c: &Ctx<'_>) -> bool {
+fn counts_unit(c: &Ctx<'_>, whole: i64) -> bool {
     let end = c.end;
     // The chart to the right is complete. Read a whole UNIT, including
     // `business days` and `working days`, rather than guessing from its
@@ -216,27 +216,48 @@ fn counts_unit(c: &Ctx<'_>) -> bool {
     if c.word(end) == "and" && before != Some("between") {
         return false;
     }
-    // A spaced dash can introduce a comment after a date. Preserve
-    // single-word counts ("after 1.5 - 3 days of treatment"). Extend
-    // that reading to longer counts only if they form a moved point.
     let dash = matches!(c.word(end), "-" | "–") && !c.lexeme(end).glued;
     if dash && ends_dotted_range(c) {
         return false;
     }
+    // Preserve the original one-word rule, including "a day" and
+    // descending counts. A spelled number can have a lexicon entry
+    // without a standalone NUM node.
+    if end + 2 < c.lexed.len()
+        && (c.lexeme(end + 1).kind == Kind::Numeral
+            || !crate::lang::en::ENGLISH.lexicon().lookup(c.word(end + 1)).is_empty())
+        && unit_at(end + 2)
+        && c.nodes_at(end + 2, UNIT).any(|u| u.end as usize == end + 3)
+    {
+        return true;
+    }
+    // A comment about duration after "on" or "since" is independent
+    // of the date unless it actually supplies a second point.
+    if dash && matches!(before, Some("on" | "since")) && c.nodes_at(end + 1, DT).next().is_none() {
+        return false;
+    }
     let after_count =
         |i| unit_at(i) || (i < c.lexed.len() && c.is_punct(i, '-') && c.lexeme(i).glued && unit_at(i + 1));
-    // A zero shift has a NUM node but no positive AMOUNT.
-    c.nodes_at(end + 1, AMOUNT).chain(c.nodes_at(end + 1, crate::lang::en::NUM)).any(|amount| {
-        let i = amount.end as usize;
+
+    // With no introducer, even a vague amount can finish a count
+    // ("1.5 - several days ago"). After "from" or "between" it can
+    // instead end a calendar range ("from 5.12 until a few days ago").
+    if before.is_none() && c.nodes_at(end + 1, AMOUNT).any(|a| after_count(a.end as usize)) {
+        return true;
+    }
+    // NUM includes zero as well as numbers written in words.
+    c.nodes_at(end + 1, crate::lang::en::NUM).any(|number| {
+        let i = number.end as usize;
         if !after_count(i) {
             return false;
         }
-        if !dash {
-            return true;
+        // When a spaced dash can introduce prose or an explicit range
+        // can start on a date, require an ascending whole upper count
+        // for compound units. 3 exceeds 1.5 but 2 does not exceed 5.12.
+        if before.is_some() && (dash || matches!(before, Some("from" | "between"))) {
+            return number.value.num().and_then(|n| n.value.to_i64()).is_some_and(|upper| upper > whole);
         }
-        let vague = amount.dim == AMOUNT && term(&amount.value).1 & crate::lang::en::time::duration::VAGUE != 0;
-        let simple = i == end + 2 && !vague && c.nodes_at(i, UNIT).any(|u| u.end as usize == i + 1);
-        simple || ((!vague || before.is_none()) && c.nodes_at(end + 1, DT).any(|dt| dt.end as usize > i))
+        true
     })
 }
 
@@ -256,7 +277,7 @@ pub(in crate::lang) fn ends_dotted_range(c: &Ctx<'_>) -> bool {
 
 pub(in crate::lang) fn b_md_dot(_: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let (m, d) = dot_md(c.raw(c.start))?;
-    if counts_unit(c) {
+    if counts_unit(c, m) {
         return None;
     }
     md(c, m, d)

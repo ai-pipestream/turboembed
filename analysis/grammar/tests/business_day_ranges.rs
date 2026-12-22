@@ -298,6 +298,7 @@ fn a_following_duration_cannot_erase_a_date_or_the_end_of_a_range() {
         ("since 5.12 and several days of logs", "since 5.12", may, None),
         ("before 5.12 and a few days later", "before 5.12", None, may),
         ("after 5.12 and two business days later", "after 5.12", may, None),
+        ("since 5.12 - 7 business days of logs", "since 5.12", may, None),
         ("since 5.12 - two business days of downtime", "since 5.12", may, None),
         ("on 5.12 - several days of downtime", "5.12", may, None),
         ("on 5.12 – a few days of downtime", "5.12", may, None),
@@ -356,12 +357,37 @@ fn a_preposition_does_not_turn_a_duration_count_into_january_fifth() {
     let annotator = TimeAnnotator::english();
     for (text, tail) in [
         ("Symptoms improve after 1.5 - 3 days of treatment.", "3 days"),
+        ("after 1.5 - a day", "a day"),
         ("before 1.5 - 3 hours", "3 hours"),
         ("by 1.5 - 3 days", "3 days"),
+        ("Refunds arrive after 1.5 - 3 business days.", "3 business days"),
+        ("by 1.5 - three working days", "three working days"),
         ("on 1.5 – 3 days", "3 days"),
     ] {
         let rows = annotator.find(text, ViewId::SOURCE, DateTime::parse("2026-07-14T00:00"));
         let actual: Vec<_> = rows.spans.iter().map(|(i, s)| (&text[s.range()], rows.get(i).kind)).collect();
         assert_eq!(actual, [(tail, TimeKind::Duration)], "{text}");
+    }
+}
+
+#[test]
+fn an_explicit_range_can_start_on_a_date_and_end_at_a_relative_point() {
+    let annotator = TimeAnnotator::english();
+    let reference = DateTime::parse("2026-07-14T00:00");
+    for (text, start, end) in [
+        ("from 5.12 until a few days ago", "2026-05-12", "2026-07-11"),
+        ("from 5.12 to several days ago", "2026-05-12", "2026-07-11"),
+        ("between 5.12 and a few days ago", "2026-05-12", "2026-07-11"),
+        ("from 5.12 to a few days after 5.20", "2027-05-12", "2027-05-23"),
+        ("from 5.12 until two business days ago", "2026-05-12", "2026-07-10"),
+    ] {
+        let rows = annotator.find(text, ViewId::SOURCE, reference);
+        let mut spans = rows.spans.iter();
+        let (i, span) = spans.next().unwrap_or_else(|| panic!("{text}"));
+        let row = rows.get(i);
+        assert_eq!(&text[span.range()], text);
+        let seconds = |s| DateTime::parse(&format!("{s}T00:00")).map(DateTime::local_seconds);
+        assert_eq!((row.start, row.end), (seconds(start), seconds(end)), "{text}");
+        assert!(spans.next().is_none(), "{text}");
     }
 }
