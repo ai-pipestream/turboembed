@@ -206,6 +206,20 @@ jobs:
           shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256"
           cp "$name/BUILD" "$name.BUILD"
           echo "name=$name" >> "$GITHUB_OUTPUT"
+      # The provenance is attested after every build, in the checksums
+      # job; here install.sh checks the archive against its SHA-256 alone.
+      - name: install.sh picks the macOS archive and installs it, checked against its SHA-256
+        env:
+          ARCHIVE: ${{ steps.package.outputs.name }}
+        run: |
+          from=$(mktemp -d "$RUNNER_TEMP/turbo-macos-install.XXXXXX")
+          cp "$ARCHIVE.tar.gz" "$from/"
+          cp "$ARCHIVE.tar.gz.sha256" "$from/SHA256SUMS"
+          dest=$(/bin/sh scripts/install.sh --version "${GITHUB_REF_NAME//\//-}" --from "$from" --dir "$from/out")
+          test "$dest" = "$from/out/$ARCHIVE"
+          test -x "$dest/bin/turbo-kserve"
+          test "$(otool -D "$dest/lib/libturbo.dylib" | tail -1)" = "@rpath/libturbo.dylib"
+          rm -rf "$from"
       - name: serve a model from the extracted archive
         env:
           ARCHIVE: ${{ steps.package.outputs.name }}
@@ -522,6 +536,29 @@ jobs:
           } finally {
             Remove-Item -LiteralPath $stderr.FullName
           }
+      # Windows PowerShell 5.1, which every Windows has. The provenance is
+      # attested after every build, in the checksums job; here install.ps1
+      # checks the archive against its SHA-256 alone.
+      - name: install.ps1 installs the archive in Windows PowerShell, checked against its SHA-256
+        shell: powershell
+        env:
+          ARCHIVE: ${{ needs.windows-x86_64.outputs.archive }}
+        run: |
+          $from = Join-Path $env:RUNNER_TEMP 'install-from'
+          $out = Join-Path $env:RUNNER_TEMP 'install-out'
+          New-Item -ItemType Directory -Path $from | Out-Null
+          Copy-Item -LiteralPath "$env:ARCHIVE.zip" -Destination $from
+          Copy-Item -LiteralPath "$env:ARCHIVE.zip.sha256" -Destination (Join-Path $from 'SHA256SUMS')
+          # The installer reports on stderr, which this shell turns into errors under 'Stop'.
+          $ErrorActionPreference = 'Continue'
+          $tag = $env:GITHUB_REF_NAME.Replace('/', '-')
+          $dest = & powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install.ps1 -Version $tag -From $from -Dir $out
+          $rc = $LASTEXITCODE
+          $ErrorActionPreference = 'Stop'
+          if ($rc -ne 0) { throw "install.ps1 failed ($rc)" }
+          if ($dest -cne (Join-Path $out $env:ARCHIVE)) { throw "install.ps1 printed '$dest'" }
+          if (!(Test-Path -LiteralPath (Join-Path $dest 'bin/turbo.dll') -PathType Leaf)) { throw "install.ps1 did not install bin/turbo.dll" }
+          Remove-Item -LiteralPath $from, $out -Recurse -Force
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -789,6 +826,86 @@ jobs:
           path: proto-stubs-dist/*
           if-no-files-found: error
 
+  # SHA256SUMS over every asset the release publishes, and their build
+  # provenance (docs/setup/verify-downloads.md): one SLSA provenance
+  # attestation, signed with this run's identity by actions/attest, whose
+  # subjects are SHA256SUMS and every asset it lists. GitHub keeps it with
+  # the repository's attestations, and its bundle goes beside the assets
+  # as turboembed-<tag>-provenance.jsonl, so gh checks it with no login.
+  # Both installers must then install from these files with both checks
+  # required and refuse a changed archive. Every run attests, the daily
+  # and manual dry runs too; only a tag publishes.
+  checksums:
+    if: >-
+      ${{ !cancelled() &&
+        needs.linux-x86_64.result == 'success' &&
+        needs.macos-arm64-check.result == 'success' &&
+        needs.linux-aarch64.result == 'success' &&
+        needs.windows-x86_64-check.result == 'success' &&
+        needs.android.result == 'success' &&
+        needs.proto-and-stubs.result == 'success' }}
+    needs: [linux-x86_64, macos-arm64-check, linux-aarch64, windows-x86_64-check, android, proto-and-stubs]
+    # GitHub-hosted: install.sh refuses provenance from a self-hosted runner.
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: turboembed-*
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: proto-and-stubs
+          path: dist
+      - name: SHA256SUMS over every asset
+        id: sums
+        run: |
+          cp scripts/install.sh scripts/install.ps1 dist/
+          scripts/release-checksums.sh dist
+          cat dist/SHA256SUMS
+          {
+            echo "subjects<<EOF"
+            echo dist/SHA256SUMS
+            awk '{ print "dist/" $2 }' dist/SHA256SUMS
+            echo EOF
+          } >> "$GITHUB_OUTPUT"
+      - name: attest the build provenance of SHA256SUMS and every asset
+        id: attest
+        uses: actions/attest@v4
+        with:
+          subject-path: ${{ steps.sums.outputs.subjects }}
+      - name: keep the provenance bundle beside the assets
+        env:
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          ATTESTATION_URL: ${{ steps.attest.outputs.attestation-url }}
+        run: |
+          tag="${GITHUB_REF_NAME//\//-}"
+          cp "$BUNDLE" "dist/turboembed-$tag-provenance.jsonl"
+          {
+            echo "SHA256SUMS gives the SHA-256 of every asset; turboembed-$tag-provenance.jsonl is their build provenance, signed for .github/workflows/release.yml at commit ${GITHUB_SHA} (${ATTESTATION_URL})."
+            echo "gh attestation verify <asset> --repo ${GITHUB_REPOSITORY} --bundle turboembed-$tag-provenance.jsonl --signer-workflow ${GITHUB_REPOSITORY}/.github/workflows/release.yml --source-ref ${GITHUB_REF} --deny-self-hosted-runners"
+          } > dist/provenance.BUILD
+          cat dist/provenance.BUILD
+      - name: the installers install the attested archives and refuse changed ones
+        run: scripts/check-release-installers.sh dist "${GITHUB_REF_NAME//\//-}" "$GITHUB_REF" "$GITHUB_SHA"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-checksums
+          path: |
+            dist/SHA256SUMS
+            dist/turboembed-*-provenance.jsonl
+            dist/install.sh
+            dist/install.ps1
+            dist/provenance.BUILD
+          if-no-files-found: error
+
   publish:
     if: >-
       ${{ !cancelled() && github.event_name == 'push' &&
@@ -798,8 +915,9 @@ jobs:
         needs.windows-x86_64-check.result == 'success' &&
         needs.android.result == 'success' &&
         needs.proto-and-stubs.result == 'success' &&
-        needs.image-manifest.result == 'success' }}
-    needs: [linux-x86_64, macos-arm64-check, linux-aarch64, windows-x86_64-check, android, proto-and-stubs, image-manifest]
+        needs.image-manifest.result == 'success' &&
+        needs.checksums.result == 'success' }}
+    needs: [linux-x86_64, macos-arm64-check, linux-aarch64, windows-x86_64-check, android, proto-and-stubs, image-manifest, checksums]
     runs-on: ubuntu-24.04
     steps:
       # The script that publishes.
@@ -822,13 +940,20 @@ jobs:
         run: |
           cd dist
           ls -l
-          macos="turboembed-${GITHUB_REF_NAME//\//-}-macos-arm64"
+          tag="${GITHUB_REF_NAME//\//-}"
+          macos="turboembed-$tag-macos-arm64"
           test -s "$macos.tar.gz"
           test -s "$macos.tar.gz.sha256"
           test -s "$macos.BUILD"
+          # What is published is what the checksums job summed and
+          # attested: the assets SHA256SUMS lists, each as it was summed.
+          sha256sum --check --strict SHA256SUMS
+          provenance="turboembed-$tag-provenance.jsonl"
+          test -s "$provenance"
+          mapfile -t assets < <(awk '{ print $2 }' SHA256SUMS)
           for b in *.BUILD; do cat "$b"; echo; done > notes
           ../scripts/publish-release.sh "$GITHUB_REF_NAME" notes \
-            *.tar.gz *.tar.gz.sha256 *.zip *.zip.sha256 *.jar *.jar.sha256 *.pom *.pom.sha256 *.whl *.whl.sha256
+            "${assets[@]}" *.sha256 SHA256SUMS "$provenance"
 
   # On a failed dry run on main (the daily run, or one started by hand),
   # open or comment on a tracked issue that names each lane that did not
@@ -842,7 +967,7 @@ jobs:
     if: >-
       ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
         github.ref == 'refs/heads/main' }}
-    needs: [linux-x86_64, macos-arm64-check, linux-aarch64, windows-x86_64, windows-x86_64-check, android, image, proto-and-stubs]
+    needs: [linux-x86_64, macos-arm64-check, linux-aarch64, windows-x86_64, windows-x86_64-check, android, image, proto-and-stubs, checksums]
     runs-on: ubuntu-24.04
     permissions:
       contents: read

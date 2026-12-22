@@ -94,12 +94,12 @@ export GITHUB_REPOSITORY=ai-pipestream/turboembed GITHUB_RUN_ID=910 GITHUB_SHA="
 needs() {
   jq -nc '[$ARGS.positional[] | split("=") | {key: .[0], value: {result: .[1], outputs: {}}}] | from_entries' --args "$@"
 }
-lanes=(linux-x86_64 macos-arm64-check linux-aarch64 windows-x86_64 windows-x86_64-check android image proto-and-stubs)
+lanes=(linux-x86_64 macos-arm64-check linux-aarch64 windows-x86_64 windows-x86_64-check android image proto-and-stubs checksums)
 green="$(needs "${lanes[@]/%/=success}")"
 # The Windows build failed, so its check on a fresh runner was skipped,
 # and one leg of the image matrix failed.
 red="$(needs linux-x86_64=success macos-arm64-check=success linux-aarch64=success windows-x86_64=failure \
-  windows-x86_64-check=skipped android=success image=failure proto-and-stubs=success)"
+  windows-x86_64-check=skipped android=success image=failure proto-and-stubs=success checksums=skipped)"
 
 # Run the reporter, which must succeed; its output is in $tmp/log and
 # its issue calls in $CALLS.
@@ -145,7 +145,7 @@ LABELS area:ci type:bug
 The release dry run on main failed at \`$sha\`.
 
 - Run: https://github.com/ai-pipestream/turboembed/actions/runs/910
-- Lanes that did not pass: \`image\` (failure), \`windows-x86_64\` (failure), \`windows-x86_64-check\` (skipped)
+- Lanes that did not pass: \`checksums\` (skipped), \`image\` (failure), \`windows-x86_64\` (failure), \`windows-x86_64-check\` (skipped)
 
 A tag's publish step waits on each of these lanes. Treat this as a real break and continue the investigation from this evidence. Do not dismiss it without a cause.
 
@@ -161,12 +161,16 @@ COMMENT #3248
 A later release dry run failed at \`$sha\`.
 
 - Run: https://github.com/ai-pipestream/turboembed/actions/runs/910
-- Lanes that did not pass: \`image\` (failure), \`windows-x86_64\` (failure), \`windows-x86_64-check\` (skipped)
+- Lanes that did not pass: \`checksums\` (skipped), \`image\` (failure), \`windows-x86_64\` (failure), \`windows-x86_64-check\` (skipped)
 
 Treat this as a real break. Do not dismiss it without a cause.
 END
 EOF
 expect 'a failed run with a tracked issue open'
+
+# Report a failed checksum lane even when every build succeeded.
+report "$(needs "${lanes[@]/%/=success}" checksums=failure)"
+grep -Fxq -- '- Lanes that did not pass: `checksums` (failure)' "$CALLS"
 
 # A lane cancelled by its own timeout fails the run like any other.
 report "$(needs "${lanes[@]/%/=success}" macos-arm64-check=cancelled)"

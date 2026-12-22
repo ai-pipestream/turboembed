@@ -4,7 +4,9 @@ A tag `v<version>` on `main` makes five binary archives, a proto archive,
 generated Java and Python client stub artifacts and the Python client
 library through
 `.github/workflows/release.yml` and publishes them as one GitHub release,
-each with its SHA-256:
+each with its SHA-256, together with a manifest of every asset's
+SHA-256, their build provenance and two installers that check both
+(Checksums, provenance and installers, below):
 
 - `turboembed-v<version>-linux-x86_64.tar.gz`: the cpu, cuda and npu backends.
 - `turboembed-v<version>-macos-arm64.tar.gz`: the metal and cpu backends,
@@ -101,7 +103,8 @@ enumeration and inference on equipped hosts require separate hardware runs.
 
 Running the workflow by hand (`workflow_dispatch`) is the dry run: it
 builds and checks the release archives and client stubs and keeps them,
-with their sums, as the run's artifacts, and publishes nothing. The
+with their sums, `SHA256SUMS`, their attested provenance and the
+installers, as the run's artifacts, and publishes nothing. The
 same dry run starts once a day on `main`; pull requests do not run it.
 When a dry run on `main`, daily or started by hand, has a lane that did
 not pass, `scripts/report-release-dry-run.sh` opens a tracked issue that
@@ -114,6 +117,36 @@ The same tag pushes two images of the gRPC server to GHCR (Images,
 below), alongside the proto archive and generated Java and Python client
 stub artifacts in the GitHub release (docs/grpc.md). The Rust crates are
 not published.
+
+## Checksums, provenance and installers
+
+Beside the assets above, every library release carries:
+
+- `SHA256SUMS`: one `<sha256>  <name>` line, as `sha256sum` prints it,
+  for every asset the release publishes, the installers included.
+- `turboembed-v<version>-provenance.jsonl`: one SLSA build provenance
+  attestation whose subjects are `SHA256SUMS` and every asset it lists,
+  signed by this workflow's GitHub Actions identity through Sigstore. It
+  is the attestation's Sigstore bundle; GitHub also keeps the
+  attestation with the repository's attestations.
+- `install.sh` for Linux and macOS and `install.ps1` for Windows: each
+  downloads the machine's archive, checks it against `SHA256SUMS` and,
+  where the GitHub CLI is installed, its provenance with
+  `gh attestation verify`, and unpacks it only when no check fails.
+  Environment switches make either check mandatory.
+
+The workflow's `checksums` job writes `SHA256SUMS` after every build has
+passed, refusing an asset whose build job's `.sha256` does not match,
+and attests it with `actions/attest`. It then runs both installers on
+the files it made with both checks required, and shows that each
+refuses an archive with one byte changed: by its SHA-256 against the
+manifest, and by its provenance when the manifest is changed to match
+(`scripts/check-release-installers.sh`). The `publish` job checks every
+asset against `SHA256SUMS` once more and publishes exactly the assets it
+lists. The macOS and Windows jobs also run the installer for their own
+archive, `install.sh` under macOS's `/bin/sh` and `install.ps1` under
+Windows PowerShell 5.1. [setup/verify-downloads.md](setup/verify-downloads.md)
+shows how to use all of it, with the installers or by hand.
 
 ## What the Linux archive holds
 
@@ -184,7 +217,8 @@ are signed ad hoc and not notarized, so Gatekeeper refuses to run a
 marked copy. `curl` and `gh release download` leave no mark. No Apple
 Developer ID vouches for these files, and the SHA-256 beside the
 archive comes from the same release page, so it shows that the
-download is intact, not who built it. Running
+download is intact, not who built it; the build provenance shows which
+workflow and commit built it (setup/verify-downloads.md). Running
 `xattr -dr com.apple.quarantine .` in the extracted directory clears
 the mark and leaves the files as a `curl` download leaves them, trusting
 the release page alone; to rely on the source instead, build from the
