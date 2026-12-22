@@ -463,6 +463,71 @@ fn a_relative_word_before_a_spanish_holiday_weekend_names_one_weekend() {
     assert!(found.is_empty(), "{}", found.join("\n"));
 }
 
+type Span3 = (&'static str, &'static str, &'static str);
+const SEM: Span3 = ("semana pasada", "2026-07-06", "2026-07-13");
+const TRA: Span3 = ("fin de semana del día del trabajo", "2027-05-01", "2027-05-03");
+const NAV: Span3 = ("fin de semana de navidad", "2026-12-25", "2026-12-28");
+const MES: Span3 = ("el mes pasado", "2026-06-01", "2026-07-01");
+const PAS: Span3 = ("fin de semana de pascua", "2027-03-27", "2027-03-29");
+const PROX: Span3 = ("el próximo fin de semana de navidad", "2026-12-25", "2026-12-28");
+const PROX_CAP: Span3 = ("El próximo fin de semana de navidad", "2026-12-25", "2026-12-28");
+
+fn check_stolen(rows: &[(&str, &[Span3], &str)]) {
+    let es = analyzer("es");
+    let mut found = Vec::new();
+    for &(query, filters, free) in rows {
+        let want: Vec<Row> =
+            filters.iter().map(|&(s, a, b)| (s.to_owned(), QueryComparisonOp::Range, day(a), day(b))).collect();
+        let got = temporal(&es, query);
+        let got_free = es.analyze(query).unwrap().free_text;
+        if got != want || got_free != free {
+            found.push(format!("es {query:?}: got {got:?} free {got_free:?}, want {want:?} free {free:?}"));
+        }
+    }
+    assert!(found.is_empty(), "{}", found.join("\n"));
+}
+
+/// A relative word that tails a preceding period keeps that period,
+/// and one that disagrees with singular masculine `fin` never heads it.
+#[test]
+fn a_relative_word_owned_by_a_preceding_period_is_not_stolen() {
+    check_stolen(&[
+        ("semana pasada fin de semana del día del trabajo", &[SEM, TRA], ""),
+        ("semana pasada, fin de semana del día del trabajo", &[SEM, TRA], ""),
+        ("semana pasada\n\nfin de semana del día del trabajo", &[SEM, TRA], ""),
+        ("el mes pasado fin de semana de pascua", &[MES, PAS], ""),
+        ("el año pasado fin de semana de navidad", &[("el año pasado", "2025-01-01", "2026-01-01"), NAV], ""),
+        ("viernes pasado fin de semana de navidad", &[("viernes pasado", "2026-07-10", "2026-07-11"), NAV], ""),
+        // `la noche pasada` is no mention of its own.
+        ("la noche pasada fin de semana de navidad", &[NAV], "noche pasada"),
+        // Standalone past, current and next forms still name one weekend.
+        ("pasado fin de semana de navidad", &[("pasado fin de semana de navidad", "2025-12-25", "2025-12-29")], ""),
+        ("este fin de semana de navidad", &[("este fin de semana de navidad", "2026-12-25", "2026-12-28")], ""),
+        ("el próximo fin de semana de navidad", &[PROX], ""),
+        ("semana pasada. El próximo fin de semana de navidad", &[SEM, PROX_CAP], ""),
+        // A feminine or plural relative never qualifies `fin`/`finde`;
+        // `la próxima` heads a plain next weekend, holiday apart.
+        (
+            "la próxima fin de semana de navidad",
+            &[("la próxima fin de semana", "2026-07-25", "2026-07-27"), ("navidad", "2026-12-25", "2026-12-26")],
+            "",
+        ),
+        ("esta fin de semana de navidad", &[NAV], ""),
+        ("próximos fin de semana de navidad", &[NAV], "próximos"),
+        ("pasada finde de navidad", &[("finde de navidad", "2026-12-25", "2026-12-28")], "pasada"),
+    ]);
+    // The stolen row reads the same through the profile API.
+    let query = "semana pasada fin de semana del día del trabajo";
+    let profile = QueryAnalysisProfile::builder()
+        .with_default_language("es")
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap();
+    let want: Vec<_> = [SEM, TRA].iter().map(|&(s, a, b)| (s.to_owned(), day(a), day(b))).collect();
+    let analysis = profile.analyze(query).unwrap();
+    assert_eq!((profile_temporal(&profile, query), analysis.free_text.as_str()), (want, ""));
+}
+
 /// The temporal filters of `query` under the profile API, as surfaces
 /// and bounds.
 fn profile_temporal(profile: &QueryAnalysisProfile, query: &str) -> Vec<(String, Option<i64>, Option<i64>)> {

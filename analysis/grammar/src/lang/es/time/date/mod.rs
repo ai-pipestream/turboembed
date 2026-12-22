@@ -297,8 +297,12 @@ pub(super) fn b_holiday_weekend_de_la(v: &[Value], c: &Ctx<'_>) -> Option<Value>
 /// the last one. `este` names the reference year's weekend, even after
 /// that holiday has passed, as `this September` names the reference's
 /// year. Any relative word moves nothing when the holiday carries its
-/// year (`el próximo fin de semana de navidad de 2027`).
+/// year (`el próximo fin de semana de navidad de 2027`). Only a word
+/// that heads the weekend counts ([`heads_fin`]).
 pub(super) fn holiday_weekend_near(c: &Ctx<'_>, rel: &Value, hol: &Value) -> Option<Value> {
+    if !heads_fin(c) {
+        return None;
+    }
     let (holiday, year) = match crate::lang::en::time::date_of(c, hol)? {
         DateSpec::Holiday { holiday, year } => (holiday, year),
         _ => return None,
@@ -311,6 +315,30 @@ pub(super) fn holiday_weekend_near(c: &Ctx<'_>, rel: &Value, hol: &Value) -> Opt
     }
     let future = crate::lang::en::time::range::direction(rel)?;
     emit_date(c, DateSpec::HolidayWeekendNear { holiday, future })
+}
+
+/// Whether the relative word of a `rel_*` weekend match heads its
+/// `fin`: it agrees with singular masculine `fin` or `finde`, as
+/// [`agrees`] reads agreement with a unit, and it is no preceding
+/// period's tail. A word right before it in its paragraph that it
+/// agrees with as a postposed adjective owns it (`semana pasada`,
+/// `el mes pasado`, `viernes pasado`), so that period keeps it and
+/// the weekend reads plain after it.
+fn heads_fin(c: &Ctx<'_>) -> bool {
+    let rel_at = if c.word(c.start) == "el" { c.start + 1 } else { c.start };
+    let rel = c.word(rel_at);
+    let fin = crate::engine::Entry { word: "fin", dim: super::UNIT, value: 0, flags: 0 };
+    if !agrees(rel, &fin) {
+        return false;
+    }
+    let owned = rel_at.checked_sub(1).filter(|_| c.joins_previous(rel_at)).is_some_and(|b| {
+        super::SPANISH_TIMES
+            .lexicon()
+            .lookup(c.word(b))
+            .iter()
+            .any(|e| matches!(e.dim, super::UNIT | super::WEEKDAY) && agrees(rel, e))
+    });
+    !owned
 }
 
 /// Whether a relative word agrees in gender and number with the unit or
