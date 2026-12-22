@@ -105,6 +105,12 @@ for lane in $lanes; do
   case "$result" in
     skipped) continue ;;
     success)
+      # A lane's job succeeds only when its suite passed. Any other
+      # outcome beside a success is not a verdict this report knows.
+      if [ "$outcome" != passed ]; then
+        echo "report-device-nightly: lane ${lane} succeeded with the outcome '${outcome}', not passed" >&2
+        exit 1
+      fi
       close "nightly device suite failed: ${lane}" \
         "The nightly \`${lane}\` device suite passed on real hardware on main at \`${sha}\`.
 
@@ -119,7 +125,6 @@ Closed by the \`report\` job in \`.github/workflows/device-nightly.yml\`. A late
   esac
 
   if [ "$outcome" = failed ]; then
-    ran_again "$lane" failed
     good="$(last_pass "$lane")"
     if [ -n "$good" ]; then
       read -r good_run good_sha <<<"$good"
@@ -146,6 +151,9 @@ ${later}
 
 Treat this as a real break. Do not dismiss it without a cause." \
       --label "area:ci" --label "type:bug" --label "hw:${lane}"
+    # The bug is on record before the "did not run" issue is closed: a
+    # lookup that fails above ends the report with nothing closed.
+    ran_again "$lane" failed
     continue
   fi
 

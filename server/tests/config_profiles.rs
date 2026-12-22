@@ -183,7 +183,7 @@ async fn the_load_refuses_a_profile_that_fails_its_check() {
             false,
             r#"["turbo:subwords","turbo:chunk-vectors"]"#.into(),
             "",
-            "requires bundle 'TASK_EMBED', which is not loaded",
+            "profile 'p' requires bundle 'TASK_EMBED', which is not loaded",
         ),
         (
             true,
@@ -203,7 +203,13 @@ async fn the_load_refuses_a_profile_that_fails_its_check() {
             true,
             format!(r#"[{tokens},"turbo:extractive-qa"]"#),
             "",
-            "requires bundle 'TASK_EXTRACTIVE_QA', which is not loaded",
+            "profile 'p' requires bundle 'TASK_EXTRACTIVE_QA', which is not loaded",
+        ),
+        (
+            true,
+            format!(r#"[{tokens},"turbo:rerank"]"#),
+            "",
+            "profile 'p' requires bundle 'TASK_RERANK', which is not loaded",
         ),
         // A query task the profile requires and no step of it reads.
         (
