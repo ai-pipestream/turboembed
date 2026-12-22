@@ -86,11 +86,17 @@ impl Workbench {
 
     /// Starts the listener in front of the gRPC listener bound at `grpc`.
     /// A failure, a port that does not bind included, names the flag.
-    pub(crate) async fn start(self, grpc: SocketAddr, tls: Option<&TlsConfig>) -> Result<turbo_web::Demo, String> {
+    pub(crate) async fn start(
+        self,
+        grpc: SocketAddr,
+        tls: Option<&TlsConfig>,
+        limits: turbo_web::Limits,
+    ) -> Result<turbo_web::Demo, String> {
         self.check(tls)?;
         let scheme = if tls.is_some() { "https" } else { "http" };
         let server = format!("{scheme}://{}", dial(grpc));
         let options = turbo_web::Options {
+            limits,
             allow: self.allow,
             token: self.token.map(|t| t.0),
             user: self.user,

@@ -44,6 +44,12 @@ pub(crate) static RULES: &[Rule] = &[
     // Dates.
     rr("date_md", DATE, &[node(MD)], en::b_same),
     rr("date_wd", DATE, &[node(WD)], en::b_same),
+    rr("date_el_dia_wd", DATE, &[word("el"), word("dia"), node(WD)], en::b_same),
+    rr("date_del_dia_wd", DATE, &[word("del"), word("dia"), node(WD)], en::b_same),
+    // In `a partir del día lunes` the bound consumes `del` itself.
+    rr("date_dia_wd", DATE, &[word("dia"), node(WD)], |v, c| {
+        c.before().is_some_and(|i| c.word(i) == "del" && c.joins_previous(c.start)).then_some(v[0])
+    }),
     rr("date_dom", DATE, &[node(DOM)], en::b_same),
     rr("date_md_year", DATE, &[node(MD), opt_word(","), node(YEAR)], |v, c| md_year(c, v, false)),
     rr("date_md_de_year", DATE, &[node(MD), opt_word(","), node(DE), node(YEAR)], |v, c| md_year(c, v, true)),
@@ -267,12 +273,12 @@ pub(crate) static RULES: &[Rule] = &[
     rr("period_decenio_of", PERIOD, &[word("decenio"), node(DE), node(DIG)], b_decade_of),
     rr("period_decade_of_tens", PERIOD, &[word("decada"), word("de"), word("los"), node(TENS)], b_years_tens),
     rr("period_decade_of_teen", PERIOD, &[word("decada"), word("de"), word("los"), node(TEEN)], b_years_tens),
-    rr("period_decade_of_digits", PERIOD, &[word("decada"), word("de"), word("los"), node(DIG)], b_years_tens),
+    rr("period_decade_of_digits", PERIOD, &[word("decada"), word("de"), word("los"), node(DIG)], b_years_digits),
     rr("period_decade_del_tens", PERIOD, &[word("decada"), word("del"), node(TENS)], b_years_tens),
     rr("period_decade_del_teen", PERIOD, &[word("decada"), word("del"), node(TEEN)], b_years_tens),
     rr("period_decenio_of_tens", PERIOD, &[word("decenio"), word("de"), word("los"), node(TENS)], b_years_tens),
     rr("period_decenio_of_teen", PERIOD, &[word("decenio"), word("de"), word("los"), node(TEEN)], b_years_tens),
-    rr("period_decenio_of_digits", PERIOD, &[word("decenio"), word("de"), word("los"), node(DIG)], b_years_tens),
+    rr("period_decenio_of_digits", PERIOD, &[word("decenio"), word("de"), word("los"), node(DIG)], b_years_digits),
     rr("period_decenio_del_tens", PERIOD, &[word("decenio"), word("del"), node(TENS)], b_years_tens),
     rr("period_decenio_del_teen", PERIOD, &[word("decenio"), word("del"), node(TEEN)], b_years_tens),
     rr("period_century_roman", PERIOD, &[word("siglo"), node(ROMAN)], b_century_roman),

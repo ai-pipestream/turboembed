@@ -1143,7 +1143,10 @@ typedef struct turbo_analyzer_desc {
  * the tokens it belongs to, its text range the bytes of its token it is
  * (a "ca" of "can't") or else the whole token, and it has a label, its
  * form, only when that form is not the text of its range (a "del" read as
- * "de" and "el"). For a morphology row,
+ * "de" and "el"). A mark, a word outside every token such as a full stop
+ * the tokenizer wrote no token for, has its own bytes as its text range
+ * and an empty token range, token_start == token_end, at the token it
+ * comes before. For a morphology row,
  * there is one row per token and label is the feature string as the
  * MorphFeatures layer writes it. classification is layer-specific:
  * TURBO_PII_CONFIDENCE_* for PII; for a dependency row, whose label is the

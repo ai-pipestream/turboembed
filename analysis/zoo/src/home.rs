@@ -21,7 +21,12 @@ impl Home {
     /// `$HOME/.local/share/turbo-zoo`; an empty variable counts as unset.
     /// `None` when none of the three is set.
     pub fn from_env() -> Option<Home> {
-        let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+        Self::from_vars(|k| std::env::var_os(k))
+    }
+
+    /// Resolve the same home as [`Home::from_env`] in a supplied environment.
+    pub fn from_vars(env: impl Fn(&str) -> Option<std::ffi::OsString>) -> Option<Home> {
+        let var = |k: &str| env(k).filter(|v| !v.is_empty()).map(PathBuf::from);
         var("TURBO_ZOO_HOME")
             .or_else(|| var("XDG_DATA_HOME").map(|x| x.join("turbo-zoo")))
             .or_else(|| var("HOME").map(|h| h.join(".local/share/turbo-zoo")))

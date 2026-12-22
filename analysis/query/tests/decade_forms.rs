@@ -65,6 +65,7 @@ fn a_spanish_decade_through_its_noun_reads_as_the_decade() {
     use QueryComparisonOp::{Gte, Lt, Range};
     let n = nineties();
     let eighties = (Some(local("1980-01-01T00:00")), Some(local("1990-01-01T00:00")));
+    let d = (Some(local("2000-01-01T00:00")), Some(local("2010-01-01T00:00")));
     check(
         &["es", "en"],
         &[
@@ -83,8 +84,21 @@ fn a_spanish_decade_through_its_noun_reads_as_the_decade() {
             ("el decenio del 80", "decenio del 80", Range, eighties),
             ("antes de la década de los 90", "antes de la década de los 90", Lt, (None, n.0)),
             ("desde el decenio de 1990", "desde el decenio de 1990", Gte, (n.0, None)),
+            ("la década de los 2000", "década de los 2000", Range, d),
+            ("la década de los 1990", "década de los 1990", Range, n),
+            ("la década de los 1980", "década de los 1980", Range, eighties),
+            ("el decenio de los 2000", "decenio de los 2000", Range, d),
+            ("el decenio de los 1990", "decenio de los 1990", Range, n),
+            ("la decada de los 2000", "decada de los 2000", Range, d),
+            ("La Década De Los 2000", "Década De Los 2000", Range, d),
+            ("la década de los\n2000", "década de los\n2000", Range, d),
+            ("la década de 2000", "década de 2000", Range, d),
+            ("antes de la década de los 2000", "antes de la década de los 2000", Lt, (None, d.0)),
+            ("desde el decenio de los 2000", "desde el decenio de los 2000", Gte, (d.0, None)),
         ],
     );
+    let (_, free) = temporal(&analyzer("es"), "la década de los 2000");
+    assert_eq!(free, "", "the decade reading leaves no free text");
 }
 
 /// `veinte` and `diez` are filed as teens, not tens, yet name a decade as
@@ -226,7 +240,8 @@ fn a_year_that_names_no_decade_stays_a_year() {
         &[
             ("el decenio de 1995", "1995", Range, y("1995-01-01T00:00", "1996-01-01T00:00")),
             ("las décadas de 1990", "1990", Range, y("1990-01-01T00:00", "1991-01-01T00:00")),
-            ("la década de los 1990", "1990", Range, y("1990-01-01T00:00", "1991-01-01T00:00")),
+            ("la década de los 1995", "1995", Range, y("1995-01-01T00:00", "1996-01-01T00:00")),
+            ("el decenio de los 1995", "1995", Range, y("1995-01-01T00:00", "1996-01-01T00:00")),
         ],
     );
 }

@@ -205,6 +205,19 @@ async fn the_load_refuses_a_profile_that_fails_its_check() {
             "",
             "requires bundle 'TASK_EXTRACTIVE_QA', which is not loaded",
         ),
+        // A query task the profile requires and no step of it reads.
+        (
+            true,
+            format!(r#"[{tokens}]"#),
+            r#","required_bundles":["TASK_RERANK"]"#,
+            "profile 'p' requires bundle 'TASK_RERANK', which is not loaded",
+        ),
+        (
+            true,
+            format!(r#"[{tokens}]"#),
+            r#","required_bundles":["TASK_EXTRACTIVE_QA"]"#,
+            "profile 'p' requires bundle 'TASK_EXTRACTIVE_QA', which is not loaded",
+        ),
     ];
     for (tiny, steps, extra, want) in cases {
         let json = format!(r#"{{"profiles":[{{"name":"p","version":"1","steps":{steps}{extra}}}]}}"#);
@@ -292,9 +305,13 @@ async fn a_profile_fixes_the_rerank_and_qa_models() {
     };
     let chunks = r#""turbo-structure:blocks","turbo-sentdetect:rules","turbo-tokenize:uax29-untyped",
         "turbo:structure-boundaries",{"step":"turbo:subwords","model":"tiny-bert-bundle"},"turbo:chunker""#;
+    // ask-v1 requires the tasks its steps run; held-v1 requires a reranker
+    // and runs no step of one, which any served reranker meets.
     let json = format!(
         r#"{{"profiles":[{{"name":"ask-v1","version":"1","steps":[{chunks},
-        {{"step":"turbo:rerank","model":"rerank"}},{{"step":"turbo:extractive-qa","model":"qa"}}]}}]}}"#
+        {{"step":"turbo:rerank","model":"rerank"}},{{"step":"turbo:extractive-qa","model":"qa"}}],
+        "required_bundles":["TASK_RERANK","TASK_EXTRACTIVE_QA"]}},
+        {{"name":"held-v1","version":"1","steps":["turbo-tokenize:uax29-untyped"],"required_bundles":["TASK_RERANK"]}}]}}"#
     );
     let models = vec![tiny_model(), served(&rerank, "other"), served(&rerank, "rerank"), served(&qa, "qa")];
     let (s, mut c) = start(models, profiles(&json)).await;
@@ -312,10 +329,15 @@ async fn a_profile_fixes_the_rerank_and_qa_models() {
     assert_eq!(by_name[0], "turbo:question");
     assert_eq!(from_profile.graph, from_steps.graph, "the same graph, byte for byte");
     let caps = c.capabilities(CapabilitiesRequest {}).await.unwrap().into_inner();
-    let listed = &caps.profiles.last().unwrap().layers;
+    let ask = caps.profiles.iter().find(|p| p.name == "ask-v1").unwrap();
     for layer in ["turbo:question", "turbo:reranked<turbo:chunks>", "turbo:answers"] {
-        assert!(listed.iter().any(|l| l == layer), "{layer} not in {listed:?}");
+        assert!(ask.layers.iter().any(|l| l == layer), "{layer} not in {:?}", ask.layers);
     }
+    assert_eq!(ask.required_bundles, ["TASK_RERANK", "TASK_EXTRACTIVE_QA"]);
+    let held = caps.profiles.iter().find(|p| p.name == "held-v1").unwrap();
+    assert_eq!(held.required_bundles, ["TASK_RERANK"]);
+    let (steps, _) = run(&mut c, request("held-v1", &[], "")).await;
+    assert_eq!(steps, ["turbo-tokenize:uax29-untyped"]);
 
     // The request names another reranker, or no question.
     let other = AnalyzePipelineRequest { query: query("other", ""), ..request("ask-v1", &[], "") };
