@@ -86,6 +86,14 @@ fn relative_weekdays() {
 }
 
 #[test]
+fn del_only_anchors_dia_in_the_same_phrase() {
+    assert_eq!(one("a partir del\ndía lunes"), "a partir del\ndía lunes|daterange|XXXX-WXX-1|since");
+    for gap in ["\n\n", "\u{2029}", " https://x.example/a "] {
+        assert_eq!(found(&format!("del{gap}día lunes"), AT), found("día lunes", AT), "{gap:?}");
+    }
+}
+
+#[test]
 fn dates_with_times() {
     assert_eq!(
         one("Nos vemos el próximo martes a las 3 de la tarde"),

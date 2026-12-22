@@ -48,7 +48,7 @@ pub(crate) static RULES: &[Rule] = &[
     rr("date_del_dia_wd", DATE, &[word("del"), word("dia"), node(WD)], en::b_same),
     // In `a partir del día lunes` the bound consumes `del` itself.
     rr("date_dia_wd", DATE, &[word("dia"), node(WD)], |v, c| {
-        c.before().is_some_and(|i| c.word(i) == "del").then_some(v[0])
+        c.before().is_some_and(|i| c.word(i) == "del" && c.joins_previous(c.start)).then_some(v[0])
     }),
     rr("date_dom", DATE, &[node(DOM)], en::b_same),
     rr("date_md_year", DATE, &[node(MD), opt_word(","), node(YEAR)], |v, c| md_year(c, v, false)),
