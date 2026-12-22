@@ -16,6 +16,7 @@ on:
       - 'docker-compose.zoo.yml'
       - 'scripts/test-zoo-image.sh'
       - 'scripts/zoo-smoke-mtls.sh'
+      - 'scripts/check-kserve-build-info.sh'
       - 'server/src/main.rs'
       - 'server/src/probe*'
       - 'server/src/probe/**'
@@ -40,6 +41,7 @@ on:
       - 'docker-compose.zoo.yml'
       - 'scripts/test-zoo-image.sh'
       - 'scripts/zoo-smoke-mtls.sh'
+      - 'scripts/check-kserve-build-info.sh'
       - 'server/src/main.rs'
       - 'server/src/probe*'
       - 'server/src/probe/**'
@@ -92,7 +94,7 @@ jobs:
           echo "ready=true" >> "$GITHUB_OUTPUT"
       - name: build the zoo image
         if: steps.dhi.outputs.ready == 'true'
-        run: docker build -f server/Dockerfile.zoo -t turbo-zoo:ci .
+        run: docker build -f server/Dockerfile.zoo --build-arg TURBO_KSERVE_BUILD_COMMIT="$(git rev-parse HEAD)" -t turbo-zoo:ci .
       - name: the image runs as a user and carries no shell, curl or apt
         if: steps.dhi.outputs.ready == 'true'
         run: |

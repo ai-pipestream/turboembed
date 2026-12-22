@@ -424,6 +424,9 @@ the endpoint leaves the service before the requests in flight finish;
 Each build in `release.yml` runs its image with
 `testdata/tiny-bert-bundle` mounted and waits for it to turn healthy;
 both environment and command-line port overrides are checked too.
+Its metrics listener must then answer one `turbo_kserve_build_info`
+sample naming the commit the run checked out
+(`scripts/check-kserve-build-info.sh`).
 The amd64 cpu image also embeds the bundle's reference texts over gRPC
 and checks them against its reference vectors
 (`server/tests/image_smoke.rs`). The cuda image is checked on its cpu
@@ -438,7 +441,11 @@ the cuda and npu backends in `turbo_version()`, that the macOS one
 links only system libraries and lists the metal backend in
 `turbo_version()`, that the Windows one lists cuda, npu and cpu
 in `turbo_version()` and loads without accelerator drivers, and that
-the header compiles as C11 and C++17.
+the header compiles as C11 and C++17. The `turbo-kserve` in each Linux,
+macOS and Windows archive and in each image serves a bundle on the cpu,
+and its `turbo_kserve_build_info` series (docs/metrics.md) must name the
+commit the run checked out, the one `BUILD` names
+(`scripts/check-release-server.sh`, `clients/python/archive_smoke.py`).
 
 What runs, and how fast, is what the records under `benchmarks/records/`
 say, each from a named machine at a named commit, measured by

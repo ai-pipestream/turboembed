@@ -8,6 +8,9 @@
 #
 #   docker build -f server/Dockerfile.zoo -t turbo-zoo .
 #
+# `--build-arg TURBO_KSERVE_BUILD_COMMIT=$(git rev-parse HEAD)` stamps the
+# source commit into the server's build info; without it, `unknown`.
+#
 # The image holds no model. The zoo home is the /zoo volume; a model is
 # fetched from its origin, or from the store named by
 # TURBO_KSERVE_CATALOG_STORE, only when a user it is permitted to reads it
@@ -26,6 +29,9 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # Bound build parallelism; callers may raise it on dedicated builders.
 ARG CARGO_BUILD_JOBS=2
 ENV CARGO_HOME=/usr/local/cargo
+# The source commit turbo-kserve's build info names (docs/metrics.md); the
+# Zoo image workflow passes the commit it checked out.
+ARG TURBO_KSERVE_BUILD_COMMIT=unknown
 
 WORKDIR /src
 COPY . .

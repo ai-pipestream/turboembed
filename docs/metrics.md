@@ -69,7 +69,7 @@ connects and sends nothing is closed without an answer.
 | `process_cpu_seconds_total` | counter | none | User and system CPU time the server has used. Unix only. |
 | `process_resident_memory_bytes` | gauge | none | Resident memory of the server. Linux only. |
 | `process_start_time_seconds` | gauge | none | When the server started, in seconds since the Unix epoch. |
-| `turbo_kserve_build_info` | info | `version`, `commit` | Always 1. `version` is the crate version; `commit` is the source commit when the build set `TURBO_KSERVE_BUILD_COMMIT`, else `unknown`. A gauge in the text format. |
+| `turbo_kserve_build_info` | info | `version`, `commit` | Always 1. `version` is the crate version; `commit` is the source commit when the build set `TURBO_KSERVE_BUILD_COMMIT`, else `unknown`; release archives and images, and the published zoo image, set it to the commit they were built from (docs/release.md). A gauge in the text format. |
 | `turbo_kserve_rpc_requests_total` | counter | `rpc_system_name`, `rpc_method`, `rpc_status_code` | Completed gRPC calls. |
 | `turbo_kserve_rpc_duration_seconds` | histogram | `rpc_system_name`, `rpc_method`, `rpc_status_code` | Whole-call duration, from the request's arrival to the end of its response. For what a model's share of it was, read the `turbo_kserve_model_*` series. |
 | `turbo_kserve_inflight_streams` | gauge | none | Active streaming RPCs (`AnalyzeStream` and `AnalyzeDocumentProgressive`). |
