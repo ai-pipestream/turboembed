@@ -52,7 +52,9 @@ cargo run -p turbo-bundle -- make bundle/recipes/all-minilm-l6-v2.json upstream/
      image whose script predates this refuses a tied checkpoint and an
      index; build it again and pin the new id. `test_bin_to_safetensors.py`
      runs in the reference image, and in CI under its pinned torch,
-     safetensors and numpy whenever the bundle tool's tests run.
+     safetensors and numpy whenever the bundle tool's tests run, with
+     `test_import_round_trip.py`, which makes the weights of a tied
+     checkpoint's import again from the recipe it derives.
    - a static-shape OpenVINO IR for the npu backend (`produced_by` names
      `from`), two files, the xml then its weights, in the reference
      container, by `onnx_to_openvino_ir.py`: the export's inputs reshaped

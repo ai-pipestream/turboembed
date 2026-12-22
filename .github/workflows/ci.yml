@@ -455,12 +455,15 @@ jobs:
       # The bundle tool runs bundle/reference's scripts in the reference
       # image while a bundle is made. The tests of bin_to_safetensors.py
       # and cut.py need only the image's torch, safetensors and numpy, at
-      # the pins of its requirements.txt.
+      # the pins of its requirements.txt; the round trip also runs
+      # turbo-bundle import, and the script on the recipe it derives.
       - name: bundle reference script tests
         if: contains(format(' {0} ', env.PACKAGES), ' -p turbo-bundle ')
         run: |
+          cargo build --locked -p turbo-bundle --bin turbo-bundle
+          export TURBO_BUNDLE="$PWD/target/debug/turbo-bundle"
           pins=$(grep -E '^(torch|safetensors|numpy)==' bundle/reference/requirements.txt | sed 's/^/--with /')
-          for t in test_bin_to_safetensors.py test_cut.py; do
+          for t in test_bin_to_safetensors.py test_cut.py test_import_round_trip.py; do
             uv run --no-project --isolated --managed-python --python 3.12 \
               --extra-index-url https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match \
               $pins python -B -m unittest discover -s bundle/reference -p "$t"

@@ -83,15 +83,19 @@ fn read_storages(bytes: &[u8]) -> Result<(BTreeMap<String, Tensor<'_>>, u64)> {
     Ok((out, storages.values().sum()))
 }
 
-/// The keys that read the same bytes, each group sorted and the groups in
+/// The keys that are one tensor, each group sorted and the groups in
 /// order: tied weights, as `torch.save` writes an input embedding and the
-/// output layer tied to it, two keys over one storage. Safetensors refuses
-/// overlapping tensors, so [`to_safetensors`] writes a tie once per key;
-/// a caller that knows which key it reads may leave the others out.
+/// output layer tied to it, two keys over one storage. Keys are tied when
+/// they read the same bytes as the same dtype and shape; a key over the
+/// same bytes reshaped or read as another dtype is a tensor of its own.
+/// Safetensors refuses overlapping tensors, so [`to_safetensors`] writes a
+/// tie once per key; a caller that knows which key it reads may leave the
+/// others out.
 pub fn ties(tensors: &BTreeMap<String, Tensor<'_>>) -> Vec<Vec<String>> {
-    let mut by_bytes = BTreeMap::<(usize, usize), Vec<String>>::new();
+    let mut by_bytes = BTreeMap::<(usize, usize, &str, &[usize]), Vec<String>>::new();
     for (name, t) in tensors.iter().filter(|(_, t)| !t.data.is_empty()) {
-        by_bytes.entry((t.data.as_ptr() as usize, t.data.len())).or_default().push(name.clone());
+        let key = (t.data.as_ptr() as usize, t.data.len(), t.dtype.name(), t.shape.as_slice());
+        by_bytes.entry(key).or_default().push(name.clone());
     }
     let mut groups: Vec<Vec<String>> = by_bytes.into_values().filter(|g| g.len() > 1).collect();
     groups.sort();

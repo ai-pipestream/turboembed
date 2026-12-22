@@ -143,8 +143,16 @@ class BinToSafetensors(unittest.TestCase):
     def test_only_a_tied_alias_of_a_key_written_is_left_out(self):
         state = checkpoint()
         self.assertIn("is tied to no tensor written", self.refused(state, "tied_left_out=cls.predictions.bias"))
-        # A view over part of a storage another key reads is no tie.
+        # A view over part of a storage another key reads is no tie, nor are
+        # the same bytes in another shape (torch::ties agrees). torch.save
+        # refuses one storage viewed as two dtypes.
         self.assertIn("is tied to no tensor written", self.refused(state, "tied_left_out=shared.tail"))
+        state["grid.weight"] = state[EMBED].view(4, 6)
+        self.assertEqual(state["grid.weight"].data_ptr(), state[EMBED].data_ptr())
+        self.assertIn("is tied to no tensor written", self.refused(state, "tied_left_out=grid.weight"))
+        back = self.tensors(self.run_script(state, name="reshaped")[0])
+        self.assertTrue(torch.equal(back["grid.weight"], state[EMBED].view(4, 6)))
+        del state["grid.weight"]
         # Both keys of a tie left out leaves neither to read the bytes.
         both = self.refused(state, f"tied_left_out={DECODER}", f"tied_left_out={EMBED}")
         self.assertIn("is tied to no tensor written", both)

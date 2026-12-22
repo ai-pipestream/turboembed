@@ -4,6 +4,8 @@
 //! the weights artifact says so, as does the derived recipe, whose
 //! conversion leaves the same alias out, from a sharded checkpoint's index
 //! too. A tie none of whose keys is read keeps every key.
+//! `bundle/reference/test_import_round_trip.py` runs that conversion on an
+//! import's derived recipe and compares the tensors.
 
 use std::fs;
 use std::path::Path;
