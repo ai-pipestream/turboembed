@@ -415,9 +415,10 @@ a single `--model` `bundle=` path
 across CPU, CUDA, Level Zero, Metal and Hailo when the package carries its
 sealed `encoder-bundle/` subdirectory
 ([glirel-relations.md](glirel-relations.md#on-a-device-and-in-the-server)).
-Accept-first GLiREL packages (`CC-BY-NC-SA-4.0`) require `--catalog-dir` and a
-user with recorded licence acceptance (`--catalog-user` at startup or
-`LoadBundleRequest.user` on `LoadBundle`). Name a
+For accept-first GLiREL packages (`CC-BY-NC-SA-4.0`), the server checks the
+user's acceptance in the catalog or zoo home unless the operator accepts
+at startup or the caller accepts for that load
+([Licences at load](kserve.md#licences-at-load)). Name a
 package with `--model`, for example
 `--model bundle=/models/gliner,device=cuda:0,sessions=1`,
 `--model bundle=/models/gliner,device=select,sessions=1`, or load it with

@@ -115,17 +115,30 @@ acceptance while `head_provenance` names no licence for it that needs a
 yes is refused by name (`TURBO_E_INVALID_STATE`): there are no terms a
 person could accept, so no yes admits it.
 
+If a detected GLiNER, GLiNER2 or GLiREL package passes the metadata
+checks but names no licence, the gate asks about `LicenseRef-NoLicence`
+before the loader checks the package. Accepting it does not make a
+malformed package loadable.
+
 | Licence | What counts as a yes |
 |---|---|
 | Accept-first: LGPL, CC BY-SA, ODbL, GPL, CC BY-NC, CC BY-NC-SA, `LicenseRef-RestrictedPublic` | The start user's acceptance in the acceptance file (at start), or the request `user`'s (`LoadBundle`): the catalog's, else the zoo home's `acceptances.json`, the file `--model id=` reads without a catalog. `turbo-zoo accept`, `RecordLicenceAcceptance` and `turbo-bundle --accept-terms` record one. |
 | Restricted: the zoo's refused class (CC BY-ND, CC BY-NC-ND, `LicenseRef-ResearchOnly`, `-PlatformTerms`, `-NoLicence`, `-Proprietary`, `-Unconfirmed`) and any licence string the zoo does not know | No text the acceptance file can hold, so a yes is given on each start or each load. The zoo still never lists or fetches such a model. |
+
+The server accepts `--catalog-user USER` (or `TURBO_KSERVE_CATALOG_USER`)
+with a catalog or with just a zoo home. Without `--catalog-dir`, it looks
+for `acceptances.json` under `$TURBO_ZOO_HOME`, else
+`$XDG_DATA_HOME/turbo-zoo`, else `$HOME/.local/share/turbo-zoo`, skipping
+empty variables. The flag takes precedence over the variable, then the
+server falls back to `$USER` or `$USERNAME`. Choosing a user does not
+accept terms or enable the catalog service.
 
 Nothing says yes by default, and no variable does: an inherited
 environment never accepts terms for anyone.
 
 - `--accept-terms` is the operator's yes for the models the start loads.
   It records each missing accept-first acceptance for the start user
-  (`--catalog-user`, else `$USER`) where there is an acceptance file, and
+  where there is an acceptance file, and
   admits the rest for this start only. Each admission and record is
   named on stderr. A config reload after the start is checked with it
   off: it records nothing and admits nothing.
