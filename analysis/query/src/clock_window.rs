@@ -37,15 +37,13 @@ fn token_has_digit(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
     token_at(text, starts, ends, k).bytes().any(|b| b.is_ascii_digit())
 }
 
-/// A spelled count takes one position before a Spanish duration unit,
-/// leaving the usual room for `hace`, `más de` or `no menos de`. Keep
-/// `y` only between number words. The grammar checks their order and value.
-pub(crate) fn duration_count_start(text: &str, starts: &[u32], ends: &[u32], unit: usize) -> usize {
+/// Walk back from `from` over spelled cardinal words joined by nothing
+/// but whitespace, keeping `y` only between number words, and return the
+/// start of the run. Returns `from` when the token before it is no
+/// cardinal word. Bound the look-back even on repeated number words.
+fn cardinal_run_start(text: &str, starts: &[u32], ends: &[u32], from: usize) -> usize {
     let token = |i| token_at(text, starts, ends, i);
-    if unit < 2 || !with_lowercase(token(unit), crate::extract::is_unit) {
-        return unit;
-    }
-    let cardinal = |i| {
+    let cardinal = |i: usize| {
         with_lowercase(token(i), |w| {
             if w.is_ascii() {
                 turbo_grammar::lang::es::is_cardinal_word(w)
@@ -58,12 +56,12 @@ pub(crate) fn duration_count_start(text: &str, starts: &[u32], ends: &[u32], uni
         let gap = &text[ends[i] as usize..starts[i + 1] as usize];
         gap.trim().is_empty() && !turbo_grammar::engine::paragraph_break_in(gap)
     };
-    // Bound the look-back even on repeated number words. A duration's
-    // i32 thousandths fit at most two million and two smaller groups.
-    let mut start = unit;
-    while start > 0 && unit - start < 14 {
+    // A duration's i32 thousandths fit at most two million and two
+    // smaller groups.
+    let mut start = from;
+    while start > 0 && from - start < 14 {
         let mut prev = start - 1;
-        if start < unit && prev > 0 && token(prev).eq_ignore_ascii_case("y") {
+        if start < from && prev > 0 && token(prev).eq_ignore_ascii_case("y") {
             prev -= 1;
         }
         if !cardinal(prev) || !(prev..start).all(joins) {
@@ -71,6 +69,18 @@ pub(crate) fn duration_count_start(text: &str, starts: &[u32], ends: &[u32], uni
         }
         start = prev;
     }
+    start
+}
+
+/// A spelled count takes one position before a Spanish duration unit,
+/// leaving the usual room for `hace`, `más de` or `no menos de`. Keep
+/// `y` only between number words. The grammar checks their order and value.
+pub(crate) fn duration_count_start(text: &str, starts: &[u32], ends: &[u32], unit: usize) -> usize {
+    let token = |i| token_at(text, starts, ends, i);
+    if unit < 2 || !with_lowercase(token(unit), crate::extract::is_unit) {
+        return unit;
+    }
+    let start = cardinal_run_start(text, starts, ends, unit);
     // Single words keep the usual window checks: `a las quince horas`
     // is no duration, and `mil` in `el día de mil horas` is context only.
     if unit - start >= 2 { start } else { unit }
@@ -290,17 +300,27 @@ pub(crate) fn split_before_cues(
             token(j).bytes().any(|b| b.is_ascii_digit())
                 || with_lowercase(token(j), |w| w == "un" || w == "una" || is_es_number_word(w))
         };
+        // A spelled count can run to several words (`dos mil`, `ciento
+        // veinte y cinco`) past the single-token list above: a run of
+        // two or more cardinal words counts wherever one word does.
+        let counted = |unit: usize| {
+            unit >= 1 && (counts(unit - 1) || cardinal_run_start(text, starts, ends, unit) + 1 < unit)
+        };
         // A half counts as well: `media hora`, `1 y media semanas`, and
         // after the hour in `1 hora y media`, a window that is parsed past
-        // its end like one ending in `horas`.
+        // its end like one ending in `horas`. The count before `y` runs
+        // to several words like any other count.
         let (half, hour) = (|j: usize| is(j, &["medio", "media"]), |j: usize| is(j, &["hora", "horas"]));
-        if hour(k - 1) && (counts(k - 2) || half(k - 2))
+        if hour(k - 1) && (counted(k - 1) || half(k - 2))
             || k >= lo + 3 && half(k - 1) && is(k - 2, &["y"]) && hour(k - 3)
         {
             return true;
         }
-        let halved = k >= lo + 4 && half(k - 2) && is(k - 3, &["y"]) && counts(k - 4);
-        if !((counts(k - 2) || halved) && with_lowercase(token(k - 1), is_es_duration_unit)) {
+        let halved = k >= lo + 4
+            && half(k - 2)
+            && is(k - 3, &["y"])
+            && (counts(k - 4) || k >= lo + 5 && cardinal_run_start(text, starts, ends, k - 3) < k - 4);
+        if !((counted(k - 1) || halved) && with_lowercase(token(k - 1), is_es_duration_unit)) {
             return false;
         }
         // The object follows the cue and its `de`/`a` particle; a plain
