@@ -207,15 +207,10 @@ fn counts_unit(c: &Ctx<'_>) -> bool {
     if unit_at(end) {
         return true;
     }
-    // Only `between` pairs counts across `and`. A conjunction can
-    // follow any date, including the end of a dotted range.
     if end >= c.lexed.len() || !range_connector(c.word(end)) {
         return false;
     }
     let before = c.before().map(|i| c.word(i));
-    if c.word(end) == "and" && before != Some("between") {
-        return false;
-    }
     let dash = matches!(c.word(end), "-" | "–") && !c.lexeme(end).glued;
     if dash && ends_dotted_range(c) {
         return false;
@@ -230,6 +225,12 @@ fn counts_unit(c: &Ctx<'_>) -> bool {
         && c.nodes_at(end + 2, UNIT).any(|u| u.end as usize == end + 3)
     {
         return true;
+    }
+    // Beyond simple shared units ("after 1.5 and 3 hours"), require
+    // "between" for "and". Otherwise a following duration can erase
+    // a date in "since 5.12 and several days of logs".
+    if c.word(end) == "and" && before != Some("between") {
+        return false;
     }
     // A moved point can also end an explicit calendar range, as in
     // "from 5.12 until seven business days ago". Its magnitude says

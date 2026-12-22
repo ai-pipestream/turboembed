@@ -90,7 +90,7 @@ fn zero_as_an_upper_count_keeps_the_reference_day() {
 }
 
 #[test]
-fn conjunction_joins_counts_only_after_between() {
+fn a_vague_duration_after_and_preserves_an_independent_date() {
     let date = Date::new(2026, 7, 14).unwrap();
     let analyzer = OnePassQueryAnalyzer::builder().with_reference_date(date).build().unwrap();
     let profile = turbo_query::QueryAnalysisProfile::with_reference_date(date);
@@ -129,6 +129,8 @@ fn after_a_duration_range_does_not_create_an_open_date_bound() {
     let analyzer = OnePassQueryAnalyzer::builder().with_reference_date(date).build().unwrap();
     let profile = turbo_query::QueryAnalysisProfile::with_reference_date(date);
     for (text, expected) in [
+        ("Samples were collected after 1.5 and 3 hours of treatment.", "3 hours"),
+        ("Symptoms return after 1.5 and 3 days.", "3 days"),
         ("Symptoms improve after 1.5 - 3 days of treatment.", "3 days"),
         ("Refunds arrive after 1.5 - 2.5 business days.", "2.5 business days"),
     ] {

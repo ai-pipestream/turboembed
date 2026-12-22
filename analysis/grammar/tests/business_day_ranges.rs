@@ -391,6 +391,10 @@ fn a_preposition_does_not_turn_a_duration_count_into_january_fifth() {
     for (text, tail) in [
         ("Symptoms improve after 1.5 - 3 days of treatment.", "3 days"),
         ("after 1.5 - a day", "a day"),
+        ("Samples were collected after 1.5 and 3 hours of treatment.", "3 hours"),
+        ("Symptoms return after 1.5 and 3 days.", "3 days"),
+        ("before 1.5 and 3 hours", "3 hours"),
+        ("by 1.5 and 3 days", "3 days"),
         ("before 1.5 - 3 hours", "3 hours"),
         ("by 1.5 - 3 days", "3 days"),
         ("Refunds arrive after 1.5 - 2.5 business days.", "2.5 business days"),
