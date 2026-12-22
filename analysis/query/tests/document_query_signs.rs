@@ -196,3 +196,78 @@ fn any_time_from_is_one_lower_bound() {
         ],
     );
 }
+
+/// A text, its document readings and its query filters, which differ.
+type Apart = (&'static str, &'static [(&'static str, Relation)], &'static [(&'static str, QueryComparisonOp)]);
+
+/// Each row reads its document readings in a document and its query
+/// filters in a query; every miss is listed.
+fn apart(lang: &str, rows: &[Apart]) {
+    let reference = DateTime::parse("2026-07-14T00:00").unwrap();
+    let (document, query) = (document(lang), query(lang));
+    let mut misses = Vec::new();
+    for &(text, want_doc, want_query) in rows {
+        let times = document.find(text, ViewId::SOURCE, Some(reference));
+        let doc: Vec<(&str, Relation)> =
+            times.spans.iter().map(|(i, span)| (&text[span.range()], times.get(i).modifier.relation)).collect();
+        let plan = query.analyze(text).unwrap();
+        let filters: Vec<(&str, QueryComparisonOp)> = plan
+            .filters
+            .iter()
+            .filter(|f| matches!(f.payload, StructuredFilterPayload::Temporal(_)))
+            .map(|f| (f.surface.as_str(), f.comparison))
+            .collect();
+        if doc != want_doc || filters != want_query {
+            misses.push(format!("{lang} {text:?}: document {doc:?}, query {filters:?}"));
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
+/// `the year to date` after a relation word or sign. `since`,
+/// `starting`, `as early as` and `>=` read the year to date on both
+/// paths. After `any time from`, `by`, `before`, `until`, `prior to` and
+/// `<=` the two paths read it apart (#4786), as they did before the
+/// article rules: each path's reading is held, so a change to either
+/// shows.
+#[test]
+fn the_year_to_date_after_a_relation_word() {
+    use QueryComparisonOp::{Lt, Range};
+    use Relation::{Before, None as Plain};
+    check(
+        "en",
+        &[
+            ("since the year to date", &[("since the year to date", Plain, Range)]),
+            ("starting the year to date", &[("starting the year to date", Plain, Range)]),
+            ("as early as the year to date", &[("as early as the year to date", Plain, Range)]),
+            (">= the year to date", &[(">= the year to date", Plain, Range)]),
+        ],
+    );
+    apart(
+        "en",
+        &[
+            (
+                "any time from the year to date",
+                &[("any time from the year to date", Plain)],
+                &[("from the year to date", Range)],
+            ),
+            ("by the year to date", &[("year to date", Plain)], &[("by the year to date", Lt)]),
+            (
+                "before the year to date",
+                &[("before the year", Before), ("to date", Before)],
+                &[("before the year", Lt)],
+            ),
+            (
+                "until the year to date",
+                &[("until the year", Before), ("to date", Before)],
+                &[("until the year to date", Lt)],
+            ),
+            (
+                "prior to the year to date",
+                &[("prior to the year", Before), ("to date", Before)],
+                &[("prior to the year", Lt)],
+            ),
+            ("<= the year to date", &[("year to date", Plain)], &[("<= the year to date", Lt)]),
+        ],
+    );
+}

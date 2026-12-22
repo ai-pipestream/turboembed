@@ -4,7 +4,10 @@
 //! 2026`), and a year and month (`2026-07`, #4748). A dash glued after a
 //! year opens the dashed form, so `=2026-Q3` is the quarter in every
 //! language, not the year up to an open quarter, and Dutch reads
-//! `2026-Q3` and `Q3-2026` as the quarter too. Reference: 2026-07-14.
+//! `2026-Q3` and `Q3-2026` as the quarter too. A quarter with no year
+//! (`Q3`, `T3`, `K3`) is the one in the reference's year, and a year
+//! before it, spaced or glued (`2026 T3`, `2026T3`), names its year.
+//! Reference: 2026-07-14.
 
 use turbo_analysis::ViewId;
 use turbo_grammar::TimeAnnotator;
@@ -85,4 +88,31 @@ fn an_equals_sign_before_a_dashed_quarter_reads_the_quarter() {
 #[test]
 fn dutch_reads_a_dashed_quarter_as_the_quarter() {
     check("nl", &[("2026-Q3", "2026-Q3", Q3), ("Q3-2026", "Q3-2026", Q3), ("2026-K3", "2026-K3", Q3)]);
+}
+
+#[test]
+fn a_bare_quarter_and_a_year_before_it_read_alike() {
+    check("en", &[("Q3", "Q3", Q3), ("q3", "q3", Q3), ("2026 Q3", "2026 Q3", Q3), ("2026Q3", "2026Q3", Q3)]);
+    check(
+        "es",
+        &[
+            ("Q3", "Q3", Q3),
+            ("T3", "T3", Q3),
+            ("t3", "t3", Q3),
+            ("2026 T3", "2026 T3", Q3),
+            ("2026 Q3", "2026 Q3", Q3),
+            ("2026T3", "2026T3", Q3),
+            ("2026Q3", "2026Q3", Q3),
+        ],
+    );
+    check(
+        "nl",
+        &[
+            ("Q3", "Q3", Q3),
+            ("K3", "K3", Q3),
+            ("2026 K3", "2026 K3", Q3),
+            ("2026 Q3", "2026 Q3", Q3),
+            ("2026K3", "2026K3", Q3),
+        ],
+    );
 }
