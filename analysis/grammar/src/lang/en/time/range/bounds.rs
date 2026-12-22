@@ -130,7 +130,7 @@ pub(in crate::lang) fn open_day(d: DateSpec) -> bool {
 /// too (`9 days from today`); a clock move is not, nor a move by a
 /// fraction (`1.5 days after today` names 12:00 tomorrow, not a day).
 /// A whole-hour fraction bounds the range at its instant instead
-/// ([`fractional_between`]), while `36 hours after today` still
+/// (`fractional_between` in the fractional module), while `36 hours after today` still
 /// declines and each phrase reads on its own.
 pub(in crate::lang) fn date_bound(c: &Ctx<'_>, v: &Value) -> Option<(Point, Edge)> {
     let TimeValue::Point { point, modifier, clip: false } = tval(c, v)? else { return None };
@@ -283,62 +283,6 @@ pub(super) fn time_bound(c: &Ctx<'_>, v: &Value) -> Option<Point> {
     (fits && matches!(point.time, TimeOfDay::Clock(_) | TimeOfDay::Now)).then_some(point)
 }
 
-/// A bound moved from a day by a fraction of a day or a week that
-/// comes to a whole number of hours (`1.5 days after today`), which
-/// names no day for a day range but bounds one at the instant it
-/// lands on. A fraction with no exact move, one that is no whole
-/// number of hours, and a move in clock units bound no range here.
-fn fractional_bound(c: &Ctx<'_>, v: &Value) -> Option<Point> {
-    let TimeValue::Point { point, modifier, clip: false } = tval(c, v)? else { return None };
-    if modifier.relation != Relation::None
-        || modifier.portion != Portion::Whole
-        || point.time != TimeOfDay::None
-        || !point.date.is_day()
-        || open_day(point.date)
-        || point.shift.parts().iter().any(|(unit, _)| unit.is_clock())
-        || !point.shift.parts().iter().any(|(_, n)| n % MILLI != 0)
-    {
-        return None;
-    }
-    let exact = point.shift.exact_move()?;
-    let mut seconds = 0i64;
-    for &(unit, n) in exact.parts() {
-        if n % MILLI != 0 {
-            return None;
-        }
-        seconds = seconds.checked_add(unit.seconds().checked_mul(i64::from(n / MILLI))?)?;
-    }
-    (seconds % 3_600 == 0).then_some(point)
-}
-
-/// A range between a plain day and a bound moved by a fraction of a
-/// day: `between Monday and 1.5 days after today`. The plain bound
-/// must name its day on its own, as the resolver requires; `now`
-/// names no day, so it never bounds one. Order needs a reference, so
-/// an inverted candidate resolves to nothing, its bounds on their own.
-fn fractional_between(c: &Ctx<'_>, a: &Value, b: &Value) -> Option<Value> {
-    let plain_day = |v: &Value| {
-        let (point, edge) = date_bound(c, v)?;
-        (matches!(edge, Edge::Start | Edge::ExplicitStart) && point.shift.is_zero() && point.date.is_day())
-            .then_some((point, edge))
-    };
-    let (mut sp, se, mut ep, ee) = match (fractional_bound(c, a), fractional_bound(c, b)) {
-        (None, Some(frac)) => {
-            let (day, edge) = plain_day(a)?;
-            (day, edge, frac, Edge::Start)
-        }
-        (Some(frac), None) => {
-            let (day, edge) = plain_day(b)?;
-            (frac, Edge::Start, day, edge)
-        }
-        _ => return None,
-    };
-    sp.date = with_end_year(sp.date, ep.date);
-    ep.date = with_start_year(ep.date, sp.date);
-    ep.date = in_start_week(sp.date, ep.date);
-    emit(c, TimeValue::range(Range::Between { start: sp, start_edge: se, end: ep, end_edge: ee }))
-}
-
 pub(super) fn between(c: &Ctx<'_>, a: &Value, b: &Value) -> Option<Value> {
     if let (Some(s), Some(e)) = (plain(c, a), plain(c, b)) {
         let now_to_shift = s.date == DateSpec::None
@@ -364,7 +308,7 @@ pub(super) fn between(c: &Ctx<'_>, a: &Value, b: &Value) -> Option<Value> {
         let range = Range::Between { start: s, start_edge: Edge::Start, end: e, end_edge: Edge::Start };
         return emit(c, TimeValue::range(range));
     }
-    if let Some(value) = fractional_between(c, a, b) {
+    if let Some(value) = super::fractional::fractional_between(c, a, b) {
         return Some(value);
     }
     let (mut sp, se) = date_bound(c, a).or_else(|| filled_day_bound(c, a, date_of(c, b)?, true))?;

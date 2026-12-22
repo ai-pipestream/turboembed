@@ -5,7 +5,9 @@
 //! whole number of hours, and a move in clock units, still make no
 //! range: both mentions keep their own readings.
 
-use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
+use turbo_query::{
+    Date, DateTime, OnePassQueryAnalyzer, QueryAnalysisProfile, QueryComparisonOp, StructuredFilterPayload,
+};
 
 fn at(s: &str) -> i64 {
     DateTime::parse(s).unwrap().local_seconds()
@@ -20,6 +22,24 @@ fn analyzer(language: &str) -> OnePassQueryAnalyzer {
 }
 
 type Row = (String, QueryComparisonOp, Option<i64>, Option<i64>);
+
+fn both_rows(language: &str, query: &str) -> Vec<Row> {
+    let one = analyzer(language);
+    let (got, _) = rows(&one, query);
+    let profile = QueryAnalysisProfile::builder()
+        .with_default_language(language)
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap();
+    let result = profile.analyze(query).unwrap();
+    let prof: Vec<(String, Option<i64>, Option<i64>)> = result
+        .temporal_filters()
+        .map(|(f, t)| (f.surface.clone(), t.start_epoch_seconds, t.end_epoch_seconds))
+        .collect();
+    let want_prof: Vec<_> = got.iter().map(|(s, _, a, b)| (s.clone(), *a, *b)).collect();
+    assert_eq!(prof, want_prof, "{language} {query:?} profile disagrees with one pass");
+    got
+}
 
 fn rows(analyzer: &OnePassQueryAnalyzer, query: &str) -> (Vec<Row>, String) {
     let plan = analyzer.analyze(query).unwrap();
@@ -191,4 +211,116 @@ fn a_now_bound_and_a_price_control_survive() {
     assert!(got.iter().any(|(surface, ..)| surface.contains("$100") || surface.contains("100")), "price lost: {got:?}");
     assert!(got.iter().any(|(surface, ..)| surface.contains("0.5 days after today")), "moved bound lost: {got:?}");
     assert!(got.iter().any(|(surface, ..)| surface.contains("tomorrow")), "plain bound lost: {got:?}");
+}
+
+/// A clock that continues the fractional move (`... at noon`, `a las 9`)
+/// declines the shorter fractional bound, so the whole clock-qualified
+/// move survives as on main instead of stranding an undated clock.
+#[test]
+fn a_clock_qualified_fractional_move_survives_whole() {
+    use QueryComparisonOp::{Gte, Range};
+    let cases: Vec<(&str, &str, Vec<Row>)> = vec![
+        (
+            "en",
+            "between Monday and 1.5 days after today at noon",
+            vec![
+                ("Monday".into(), Range, Some(at("2026-07-20T00:00:00")), Some(at("2026-07-21T00:00:00"))),
+                (
+                    "1.5 days after today at noon".into(),
+                    Range,
+                    Some(at("2026-07-16T00:00:00")),
+                    Some(at("2026-07-16T01:00:00")),
+                ),
+            ],
+        ),
+        (
+            "es",
+            "entre hoy y 0,5 días después de hoy a las 9",
+            vec![
+                ("hoy".into(), Range, Some(at("2026-07-14T00:00:00")), Some(at("2026-07-15T00:00:00"))),
+                (
+                    "0,5 días después de hoy a las 9".into(),
+                    Range,
+                    Some(at("2026-07-14T21:00:00")),
+                    Some(at("2026-07-14T22:00:00")),
+                ),
+            ],
+        ),
+    ];
+    for (language, query, want) in cases {
+        assert_eq!(both_rows(language, query), want, "{language} {query:?}");
+    }
+    // One pass reads `from Monday` as an open bound and the profile
+    // reads Monday itself, as on main; both keep the whole move.
+    let (got, _) = rows(&analyzer("en"), "from Monday to 1.5 days after today at 9am");
+    assert_eq!(
+        got,
+        vec![
+            ("from Monday".into(), Gte, Some(at("2026-07-20T00:00:00")), None),
+            (
+                "1.5 days after today at 9am".into(),
+                Range,
+                Some(at("2026-07-15T21:00:00")),
+                Some(at("2026-07-15T22:00:00"))
+            ),
+        ]
+    );
+    let profile = QueryAnalysisProfile::builder()
+        .with_default_language("en")
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap();
+    let result = profile.analyze("from Monday to 1.5 days after today at 9am").unwrap();
+    let prof: Vec<_> = result
+        .temporal_filters()
+        .map(|(f, t)| (f.surface.clone(), t.start_epoch_seconds, t.end_epoch_seconds))
+        .collect();
+    assert_eq!(
+        prof,
+        vec![
+            ("Monday".into(), Some(at("2026-07-20T00:00:00")), Some(at("2026-07-21T00:00:00"))),
+            ("1.5 days after today at 9am".into(), Some(at("2026-07-15T21:00:00")), Some(at("2026-07-15T22:00:00"))),
+        ]
+    );
+}
+
+/// Beside the bare inverted controls above: a modified Spanish range
+/// declines to its two mentions with the modifier kept, not to nothing.
+#[test]
+fn a_modified_spanish_range_keeps_both_mentions() {
+    use QueryComparisonOp::{Lt, Range};
+    assert_eq!(
+        both_rows("es", "antes de mañana a 0,5 días después de hoy"),
+        vec![
+            ("antes de mañana".into(), Lt, None, Some(at("2026-07-15T00:00:00"))),
+            ("0,5 días después de hoy".into(), Range, Some(at("2026-07-14T12:00:00")), Some(at("2026-07-14T13:00:00"))),
+        ]
+    );
+}
+
+/// Open-ended prefixes keep their own bound and the moved point, as on
+/// main, instead of collapsing into one open bound that loses both.
+#[test]
+fn an_open_ended_prefix_keeps_both_mentions() {
+    use QueryComparisonOp::{Gte, Range};
+    let moved =
+        ("1.5 days after today".to_owned(), Range, Some(at("2026-07-15T12:00:00")), Some(at("2026-07-15T13:00:00")));
+    assert_eq!(
+        both_rows("en", "after Monday to 1.5 days after today"),
+        vec![("after Monday".into(), Gte, Some(at("2026-07-21T00:00:00")), None), moved.clone(),]
+    );
+    assert_eq!(
+        both_rows("en", "since Monday to 1.5 days after today"),
+        vec![("since Monday".into(), Gte, Some(at("2026-07-20T00:00:00")), None), moved,]
+    );
+    // Control: the bare range still reads as one range on both APIs.
+    assert_eq!(
+        both_rows("en", "between Monday and 1.5 days after today"),
+        vec![(
+            "between Monday and 1.5 days after today".into(),
+            Range,
+            Some(at("2026-07-13T00:00:00")),
+            Some(at("2026-07-15T13:00:00")),
+        )]
+    );
 }

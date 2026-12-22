@@ -1,0 +1,118 @@
+//! A range bound moved by a fraction of a day or a week.
+
+use super::bounds::{date_bound, in_start_week, open_day, with_end_year, with_start_year};
+use super::*;
+
+/// A bound moved from a day by a fraction of a day or a week that
+/// comes to a whole number of hours (`1.5 days after today`), which
+/// names no day for a day range but bounds one at the instant it
+/// lands on. A fraction with no exact move, one that is no whole
+/// number of hours, and a move in clock units bound no range here.
+fn fractional_bound(c: &Ctx<'_>, v: &Value) -> Option<Point> {
+    let TimeValue::Point { point, modifier, clip: false } = tval(c, v)? else { return None };
+    if modifier.relation != Relation::None
+        || modifier.portion != Portion::Whole
+        || point.time != TimeOfDay::None
+        || !point.date.is_day()
+        || open_day(point.date)
+        || point.shift.parts().iter().any(|(unit, _)| unit.is_clock())
+        || !point.shift.parts().iter().any(|(_, n)| n % MILLI != 0)
+    {
+        return None;
+    }
+    let exact = point.shift.exact_move()?;
+    let mut seconds = 0i64;
+    for &(unit, n) in exact.parts() {
+        if n % MILLI != 0 {
+            return None;
+        }
+        seconds = seconds.checked_add(unit.seconds().checked_mul(i64::from(n / MILLI))?)?;
+    }
+    (seconds % 3_600 == 0).then_some(point)
+}
+
+/// Whether a relation word right before the range would take the
+/// whole range as its bound (`after Monday to ...`, `antes de
+/// mañana a ...`). A fractional range built there collapses to one
+/// open bound or to nothing, losing both mentions, so it declines
+/// and the modifier keeps its own bound as it does without the
+/// fraction. Range openers (`from`, `between`, `entre`, `desde`)
+/// are part of the match, so they never stand in this head.
+fn modified_before(c: &Ctx<'_>) -> bool {
+    crate::lang::en::time::compose::head_words(c).iter().any(|w| {
+        matches!(
+            *w,
+            "after"
+                | "since"
+                | "before"
+                | "until"
+                | "till"
+                | "by"
+                | "prior"
+                | "antes"
+                | "despues"
+                | "desde"
+                | "hasta"
+                | "anterior"
+                | "posterior"
+                | "vanaf"
+                | "sinds"
+                | "voor"
+        )
+    })
+}
+
+/// Whether a clock or a part of the day right after the match
+/// continues the fractional second bound (`... after today at
+/// noon`, `... después de hoy a las 9`, `... na vandaag om 9`).
+/// The shorter bound declines there, so the whole clock-qualified
+/// move survives on its own instead of stranding an undated clock.
+fn clock_continues(c: &Ctx<'_>) -> bool {
+    let Some(mut i) = c.after() else { return false };
+    if i < c.lexed.len() && c.word(i) == "," {
+        i += 1;
+    }
+    if i >= c.lexed.len() {
+        return false;
+    }
+    let next = |k: usize| (i + k < c.lexed.len()).then(|| c.word(i + k));
+    let w = c.word(i);
+    matches!(w, "at" | "om" | "noon" | "midnight" | "midday" | "morning" | "afternoon" | "evening" | "night")
+        || (w == "a" && matches!(next(1), Some("las" | "la")))
+        || (w == "in" && next(1) == Some("the"))
+        || w.starts_with(|ch: char| ch.is_ascii_digit())
+}
+
+/// A range between a plain day and a bound moved by a fraction of a
+/// day: `between Monday and 1.5 days after today`. The plain bound
+/// must name its day on its own, as the resolver requires; `now`
+/// names no day, so it never bounds one. Order needs a reference, so
+/// an inverted candidate resolves to nothing, its bounds on their own.
+pub(super) fn fractional_between(c: &Ctx<'_>, a: &Value, b: &Value) -> Option<Value> {
+    if modified_before(c) {
+        return None;
+    }
+    let plain_day = |v: &Value| {
+        let (point, edge) = date_bound(c, v)?;
+        (matches!(edge, Edge::Start | Edge::ExplicitStart) && point.shift.is_zero() && point.date.is_day())
+            .then_some((point, edge))
+    };
+    let (mut sp, se, mut ep, ee) = match (fractional_bound(c, a), fractional_bound(c, b)) {
+        (None, Some(frac)) => {
+            if clock_continues(c) {
+                return None;
+            }
+            let (day, edge) = plain_day(a)?;
+            (day, edge, frac, Edge::Start)
+        }
+        (Some(frac), None) => {
+            let (day, edge) = plain_day(b)?;
+            (frac, Edge::Start, day, edge)
+        }
+        _ => return None,
+    };
+    sp.date = with_end_year(sp.date, ep.date);
+    ep.date = with_start_year(ep.date, sp.date);
+    ep.date = in_start_week(sp.date, ep.date);
+    emit(c, TimeValue::range(Range::Between { start: sp, start_edge: se, end: ep, end_edge: ee }))
+}

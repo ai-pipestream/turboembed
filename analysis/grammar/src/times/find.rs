@@ -13,12 +13,14 @@ fn moves_by_fraction(point: &Point) -> bool {
 }
 
 /// Whether `value` is a range between a plain day and a bound moved by
-/// such a fraction. Only the reference can say whether it runs
-/// forward, so an inverted one resolves to nothing; its bounds then
-/// read on their own, as they did before such ranges formed (#4007).
+/// such a fraction, modified or not (`antes de mañana a ...` carries
+/// its modifier on the range). Only the reference can say whether it
+/// runs forward, so an inverted one resolves to nothing; its bounds
+/// then read on their own, as they did before such ranges formed
+/// (#4007), the modifier kept on the bound it stood before.
 fn is_fractional_between(value: &TimeValue) -> bool {
-    let TimeValue::Range { range: Range::Between { start, end, .. }, modifier } = value else { return false };
-    modifier.is_none() && moves_by_fraction(start) != moves_by_fraction(end)
+    let TimeValue::Range { range: Range::Between { start, end, .. }, .. } = value else { return false };
+    moves_by_fraction(start) != moves_by_fraction(end)
 }
 
 /// Writes the two bound mentions of a fractional range that did not
@@ -34,27 +36,50 @@ fn push_declined_bounds(
     timex: &mut String,
 ) {
     let chart = parser.chart();
-    let kids = chart.children(mention.node);
+    // A modified range wraps the bare range node; its own children are
+    // the modifier's, so find the unmodified range node inside it.
+    let outer_modifier = match parser.times().get(&mention.value) {
+        Some(TimeValue::Range { modifier, .. }) => modifier,
+        _ => Modifier::NONE,
+    };
+    let mut stack = vec![mention.node];
+    let mut range_node = None;
+    while let Some(id) = stack.pop() {
+        let node = &chart.nodes[id as usize];
+        if let Some(TimeValue::Range { modifier, .. }) = parser.times().get(&node.value)
+            && modifier.is_none()
+            && chart.children(id).len() >= 2
+        {
+            range_node = Some(id);
+            break;
+        }
+        stack.extend(chart.children(id).iter().rev());
+    }
+    let kids = chart.children(range_node.unwrap_or(mention.node));
     let (Some(&first), Some(&last)) = (kids.first(), kids.last()) else { return };
     if first == last {
         return;
     }
     let lex = &parser.lexed().lexemes;
-    for kid in [first, last] {
+    for (index, kid) in [first, last].iter().enumerate() {
+        let kid = *kid;
         let node = &chart.nodes[kid as usize];
         let Some(value) = parser.times().get(&node.value) else { continue };
-        if !matches!(value, TimeValue::Point { .. }) {
-            continue;
-        }
+        let TimeValue::Point { point, clip, .. } = value else { continue };
+        // The range modifier stood before the first bound, so that
+        // bound keeps it (`antes de mañana` stays a before bound).
+        let modified = index == 0 && !outer_modifier.is_none();
+        let value = if modified { TimeValue::Point { point, modifier: outer_modifier, clip } } else { value };
         if crate::time::partial::reads_part(parser, text, kid, &value) {
             continue;
         }
         let Some(r) = resolve(&value, now) else { continue };
         let (s, e) = (node.start as usize, node.end as usize);
         let (Some(head), Some(tail)) = (lex.get(s), e.checked_sub(1).and_then(|i| lex.get(i))) else { continue };
+        let start = if modified { mention.start } else { head.start };
         let reading = Reading { relative: depends_on_reference(&value), unresolved: false };
         let reading = Reading { unresolved: reading.relative && reference.is_none(), ..reading };
-        push(times, Span::new(head.start, tail.end), &r, reading, None, None, timex);
+        push(times, Span::new(start, tail.end), &r, reading, None, None, timex);
     }
 }
 
