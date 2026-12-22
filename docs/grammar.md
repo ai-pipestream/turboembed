@@ -1022,7 +1022,9 @@ where they choose a reading:
   the following midnight as the exclusive end and measure the duration
   between the numeric bounds. The TIMEX names the endpoints. For example,
   `monday to friday` includes Friday, `from may to july` ends on August 1
-  and `from Q1 2020 to Q2 2020` ends on 2020-07-01.
+  and `from Q1 2020 to Q2 2020` ends on 2020-07-01. Spanish `del T1
+  2020 al T2 2020` has the same bounds. `del 2019 al 2020`, `de 2019
+  a 2020` and `entre 2019 y 2020` include both years in one range.
   Explicit boundaries (`to the start of july`) and ranges stated as a
   duration keep their resolved bounds.
 - A relative period that is the upper bound of a query range takes in the
