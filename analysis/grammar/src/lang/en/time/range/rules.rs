@@ -453,7 +453,7 @@ static AFTER_COUNTED: &[Rule] = &[
         "moded_any_time_from",
         MODED,
         &[word("any"), word("time"), word("from"), opt_word("the"), node(DPOINT)],
-        |v, c| article_bound(v, c, b_since),
+        b_any_time_from,
     ),
     rr("moded_as_late_as", MODED, &[word("as"), word("late"), word("as"), opt_word("the"), node(DPOINT)], |v, c| {
         article_bound(v, c, b_until)

@@ -197,6 +197,23 @@ fn any_time_from_is_one_lower_bound() {
     );
 }
 
+/// `any time from X to Y` reads as the range from X to Y in a document,
+/// as in a query (#4764); `any time from X` without a range end stays
+/// one lower bound, its surface whole on both paths (#4749).
+#[test]
+fn any_time_from_a_range_reads_as_the_range() {
+    use QueryComparisonOp::Range;
+    use Relation::None as Plain;
+    check(
+        "en",
+        &[
+            ("from 3pm to 5pm", &[("from 3pm to 5pm", Plain, Range)]),
+            ("any time from 3pm to 5pm", &[("from 3pm to 5pm", Plain, Range)]),
+            ("meet any time from 7:00 am to 9:00 am", &[("from 7:00 am to 9:00 am", Plain, Range)]),
+        ],
+    );
+}
+
 /// A text, its document readings and its query filters, which differ.
 type Apart = (&'static str, &'static [(&'static str, Relation)], &'static [(&'static str, QueryComparisonOp)]);
 
