@@ -365,6 +365,13 @@ fn a_following_duration_cannot_erase_a_date_or_the_end_of_a_range() {
         ("Submit by 2.5 - three business days are needed for review.", "by 2.5", None, seconds("2027-02-05T00:00")),
         ("Errors after 5.25 - ten business days without power.", "after 5.25", seconds("2027-05-25T00:00"), None),
         ("Closed until 5.25 - ten business days.", "until 5.25", None, seconds("2027-05-25T00:00")),
+        (
+            "Applications open starting 2.5 until three business days before the deadline.",
+            "starting 2.5",
+            seconds("2027-02-05T00:00"),
+            None,
+        ),
+        ("Closed on 5.25 until ten business days after the audit.", "5.25", seconds("2027-05-25T00:00"), None),
         ("since 5.12 and several days of logs", "since 5.12", may, None),
         ("before 5.12 and a few days later", "before 5.12", None, may),
         ("after 5.12 and two business days later", "after 5.12", may, None),

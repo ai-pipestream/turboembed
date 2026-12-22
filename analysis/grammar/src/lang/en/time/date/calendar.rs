@@ -237,7 +237,7 @@ fn counts_unit(c: &Ctx<'_>) -> bool {
     // A moved point can also end an explicit calendar range, as in
     // "from 5.12 until seven business days ago". Its magnitude says
     // nothing about the month. Use the range syntax and the anchor.
-    if before == Some("since") {
+    if matches!(before, Some("since" | "starting")) {
         return false;
     }
     let opener = matches!(before, Some("from" | "between"));
@@ -279,7 +279,9 @@ fn counts_unit(c: &Ctx<'_>) -> bool {
                 // Prefer a date unless the first number looks like a
                 // half or quarter and the second is a definite count.
                 if !dash {
-                    return true;
+                    // "On 5.25 until ten business days after the audit"
+                    // retains its start when the event has no known date.
+                    return before != Some("on");
                 }
                 // A query window may end immediately after the unit,
                 // before the rest of a deadline comment is visible.

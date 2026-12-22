@@ -241,3 +241,29 @@ fn a_duration_comment_supplies_context_without_extending_the_query_span() {
         assert!(free.contains("power"), "{free}");
     }
 }
+
+#[test]
+fn unresolved_event_keeps_the_explicit_start_date() {
+    let date = Date::new(2026, 7, 14).unwrap();
+    let analyzer = OnePassQueryAnalyzer::builder().with_reference_date(date).build().unwrap();
+    let profile = turbo_query::QueryAnalysisProfile::with_reference_date(date);
+    for (text, surface, profile_surface, start) in [
+        (
+            "Applications open starting 2.5 until three business days before the deadline.",
+            "starting 2.5",
+            "starting 2.5",
+            "2027-02-05T00:00",
+        ),
+        ("Closed on 5.25 until ten business days after the audit.", "on 5.25", "5.25", "2027-05-25T00:00"),
+    ] {
+        let plan = analyzer.analyze(text).unwrap();
+        let analysis = profile.analyze(text).unwrap();
+        let filter = &plan.filters[0];
+        let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{filter:?}") };
+        let (f, u) = analysis.temporal_filters().next().unwrap();
+        assert_eq!((&text[filter.span.range()], &text[f.span.range()]), (surface, profile_surface), "{text}");
+        for time in [t, u] {
+            assert_eq!(time.start_epoch_seconds, DateTime::parse(start).map(DateTime::local_seconds), "{text}");
+        }
+    }
+}

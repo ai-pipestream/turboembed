@@ -1151,7 +1151,7 @@ where they choose a reading:
   a deadline or an `until` bound favors a date. With a relative anchor
   such as `from today` or `later`, a written half or quarter can still
   indicate a count when the upper amount is larger. A zero shift keeps
-  the reference day. A `since` bound keeps the date. With a named
+  the reference day. A `since` or `starting` bound keeps the date. With a named
   holiday or calendar date as the anchor, the dotted start keeps its
   date reading. For example,
   `between 1.5 and 3 business days later` keeps only the move, while
@@ -1160,8 +1160,9 @@ where they choose a reading:
   `1.5 to 3 business days ago` keeps only the move.
 - A spaced dash can introduce a comment after a deadline, as in
   `before 2.15 - three business days required`. The parser reads
-  `after 1.5 - 3 business days of processing` as elapsed time. Write
-  the month name when you mean a date.
+  `after 1.5 - 3 business days of processing` as elapsed time. A bare
+  pair such as `by 5.25 - ten business days` is ambiguous and can lose
+  the deadline. Write `by May 25` when you mean a date.
 - A counted move by a length with no exact span names no window, and a
   query refuses the whole phrase: `1.5 to 3 months from today`, `between
   1.5 and 3 years before today`, `1.5 to 3 working days from today`,
