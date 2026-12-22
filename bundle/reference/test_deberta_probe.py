@@ -9,7 +9,7 @@ import numpy as np
 import openvino as ov
 from openvino.properties import intel_npu as npu
 
-from .deberta_probe import probe
+from .deberta_probe import build, probe
 from .deberta_stages import StagedEncoder
 from .deberta_rows import digest, failed_cpu_limits, within_cpu_limits
 
@@ -282,6 +282,78 @@ class ProbeTest(unittest.TestCase):
         self.assertEqual(report["cached"]["cases"][0]["failed_limits"], ["max_abs"])
         self.assertEqual(report["fresh"]["cases"][0]["failed_limits"], [])
         self.assertTrue(report["fresh"]["within_cpu_limits"])
+
+
+class BuildTimingTest(unittest.TestCase):
+    """build() stamps timing only for submissions the checks accept."""
+
+    def setUp(self):
+        self.core = MagicMock()
+        self.version = 34
+        self.config = {npu.compiler_type: npu.CompilerType.DRIVER}
+
+    def compiled(self, devices="NPU", compiler=npu.CompilerType.DRIVER, version=34):
+        model = MagicMock()
+        model.get_property.side_effect = ProbeTest.properties(devices, compiler, version)
+        return model
+
+    def test_rejected_compile_has_no_timing(self):
+        model = self.compiled(compiler=npu.CompilerType.PLUGIN)
+        self.core.compile_model.return_value = model
+        result = {}
+        with self.assertRaisesRegex(ValueError, "not the driver compiler"):
+            build(self.core, ["graph"], self.config, self.version, result)
+        self.assertNotIn("compile_ms", result)
+        self.assertEqual(result["devices"], ["NPU"])
+        self.assertEqual(result["compiler_version"], self.version)
+        self.assertEqual(result["compiler"], str(npu.CompilerType.PLUGIN))
+
+    def test_rejected_import_has_no_timing(self):
+        model = self.compiled(devices=["CPU", "NPU"])
+        self.core.import_model.return_value = model
+        result = {}
+        with self.assertRaisesRegex(ValueError, "unexpected execution devices"):
+            build(self.core, ["blob"], self.config, self.version, result, cached=True)
+        self.assertNotIn("import_ms", result)
+        self.assertEqual(result["devices"], ["CPU", "NPU"])
+        self.assertEqual(result["compiler_version"], self.version)
+
+    def test_rejected_stage_has_no_timing(self):
+        accepted = self.compiled()
+        rejected = self.compiled(compiler=npu.CompilerType.PLUGIN)
+        self.core.compile_model.side_effect = [accepted, rejected]
+        result = {}
+        with self.assertRaisesRegex(ValueError, "not the driver compiler"):
+            build(self.core, ["first", "second"], self.config, self.version, result)
+        first, second = result["stages"]
+        self.assertIn("compile_ms", first)
+        self.assertNotIn("compile_ms", second)
+        self.assertNotIn("compile_ms", result)
+        self.assertEqual(second["devices"], ["NPU"])
+
+    def test_accepted_submissions_keep_timing(self):
+        fresh_model = self.compiled()
+        self.core.compile_model.return_value = fresh_model
+        fresh = {}
+        build(self.core, ["graph"], self.config, self.version, fresh)
+        self.assertGreaterEqual(fresh["compile_ms"], 0)
+        self.assertEqual(fresh["devices"], ["NPU"])
+
+        cached_model = self.compiled(compiler=None)
+        self.core.import_model.return_value = cached_model
+        cached = {}
+        build(self.core, ["blob"], self.config, self.version, cached, cached=True)
+        self.assertGreaterEqual(cached["import_ms"], 0)
+        self.assertEqual(cached["devices"], ["NPU"])
+
+    def test_multi_stage_success_keeps_timing(self):
+        self.core.compile_model.side_effect = [self.compiled(), self.compiled()]
+        result = {}
+        build(self.core, ["first", "second"], self.config, self.version, result)
+        records = result["stages"]
+        self.assertEqual([record["stage"] for record in records], [1, 2])
+        self.assertEqual(result["compile_ms"], sum(record["compile_ms"] for record in records))
+        self.assertEqual(result["devices"], ["NPU"])
 
 
 if __name__ == "__main__":

@@ -107,7 +107,11 @@ def check_driver(compiled, result, version):
 
 
 def build(core, sources, config, version, result, *, cached=False):
-    """Verify each driver submission before running the first frame."""
+    """Verify each driver submission before running the first frame.
+
+    Timing is stamped only after the submission check passes: a rejected
+    record keeps its device and compiler metadata but no timing keys.
+    """
     if len(sources) > 1:
         result["stages"] = []
     models = []
@@ -117,12 +121,14 @@ def build(core, sources, config, version, result, *, cached=False):
             record = {"stage": index}
             result["stages"].append(record)
         if cached:
-            model, record["import_ms"] = timed(lambda: core.import_model(source, "NPU", config))
+            model, import_ms = timed(lambda: core.import_model(source, "NPU", config))
             check_device(model, record, version)
+            record["import_ms"] = import_ms
         else:
-            model, record["compile_ms"] = timed(lambda: core.compile_model(
+            model, compile_ms = timed(lambda: core.compile_model(
                 source, "NPU", {**config, npu.bypass_umd_caching: True}))
             check_driver(model, record, version)
+            record["compile_ms"] = compile_ms
         if result.setdefault("devices", record["devices"]) != record["devices"]:
             raise ValueError("stages changed execution device")
         models.append(model)
