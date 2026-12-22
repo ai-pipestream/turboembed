@@ -1155,6 +1155,20 @@ In what a release holds:
   session's limit, and the device session gauges count each session
   (#3684).
 
+- `turbo-kserve`: a `turbo:gliner` or `turbo:zero-shot-relations` step
+  that finds every encoder session of its GLiNER, GLiNER2 or GLiREL
+  package taken waits in its call's `x-turbo-priority` lane, as an
+  embedding step waits for its model, where it used to wait with no
+  limit. The wait ends with `DEADLINE_EXCEEDED` when the call's
+  deadline passes and stops when the client goes away, and a step that
+  asks while 128 asks already wait fails at once. Such a package now
+  has the `turbo_kserve_model_session_requests_total`,
+  `turbo_kserve_model_queue_wait_seconds` and
+  `turbo_kserve_model_session_hold_seconds` series, and `/metrics` adds
+  `turbo_kserve_model_queue_depth`, the asks waiting in each lane of
+  every model (docs/gliner.md, Sessions and limits in the server;
+  docs/metrics.md) (#4725).
+
 ### Fixed
 
 - `ProjectSearchDocument`, `InspectDocumentWindow` and `turbo-stem:terms`
