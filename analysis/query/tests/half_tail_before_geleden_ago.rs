@@ -214,6 +214,7 @@ fn a_longer_tailed_length_is_refused_whole() {
         ],
     );
     check_refused(&LANGUAGES, &[("1 month and 1 business day and a half ago", "month", "ago")]);
+    check_refused(&LANGUAGES, &[("1 month and 1 week and a half ago", "month", "ago")]);
 }
 
 /// Words between a joining word and a later half-tailed length are no
@@ -386,6 +387,7 @@ fn a_half_tail_reads_as_its_decimal_twin() {
         &[
             ("1 week en een half", "1,5 weken"),
             ("een week en een half", "1,5 weken"),
+            ("1 week en half", "1,5 weken"),
             ("1 maand en een half", "1,5 maand"),
             ("een maand en een half", "1,5 maand"),
         ],

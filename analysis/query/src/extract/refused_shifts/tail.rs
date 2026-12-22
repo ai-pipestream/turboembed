@@ -11,9 +11,10 @@ use crate::model::{FilterKind, QueryFilter};
 use super::words::{is_ago, is_joining_word, is_unit, joins_phrase, strip_trailing_fraction};
 
 /// Whether the filter is a length of `unit` that a half tail may follow
-/// within one paragraph: `1 maand` in `1 maand, en een half geleden`. The time
-/// pass takes a day unit, the quantity pass any time unit, as the time
-/// pass refuses a half-tailed length of any unit before `ago`.
+/// within one paragraph: `1 maand` in `1 maand, en een half geleden`. The
+/// time pass takes a day unit, the quantity pass any time unit: a
+/// half-tailed clock length keeps its duration in the time pass and is
+/// refused only as a quantity before `ago`.
 pub(super) fn may_precede_tail(src: &str, filter: &QueryFilter, unit: fn(&str) -> bool) -> bool {
     let length = match &filter.kind {
         FilterKind::Temporal(t) => t.kind == TimeKind::Duration,
@@ -23,13 +24,13 @@ pub(super) fn may_precede_tail(src: &str, filter: &QueryFilter, unit: fn(&str) -
     if !length {
         return false;
     }
-    let last = filter.surface.rsplit(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
+    let last = filter.surface.rsplit(super::word_break).next().unwrap_or_default();
     if !with_lowercase(last, unit) {
         return false;
     }
     let after = src[filter.span.end as usize..]
         .trim_start_matches(|c: char| c.is_whitespace() || c == ',' || turbo_unicode::props::dash(c));
-    let word = after.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
+    let word = after.split(super::word_break).next().unwrap_or_default();
     with_lowercase(word, is_joining_word)
 }
 
