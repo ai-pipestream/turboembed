@@ -471,6 +471,7 @@ const MES: Span3 = ("el mes pasado", "2026-06-01", "2026-07-01");
 const PAS: Span3 = ("fin de semana de pascua", "2027-03-27", "2027-03-29");
 const PROX: Span3 = ("el próximo fin de semana de navidad", "2026-12-25", "2026-12-28");
 const PROX_CAP: Span3 = ("El próximo fin de semana de navidad", "2026-12-25", "2026-12-28");
+const PAST_NAV: Span3 = ("pasado fin de semana de navidad", "2025-12-25", "2025-12-29");
 
 fn check_stolen(rows: &[(&str, &[Span3], &str)]) {
     let es = analyzer("es");
@@ -498,10 +499,13 @@ fn a_relative_word_owned_by_a_preceding_period_is_not_stolen() {
         ("el mes pasado fin de semana de pascua", &[MES, PAS], ""),
         ("el año pasado fin de semana de navidad", &[("el año pasado", "2025-01-01", "2026-01-01"), NAV], ""),
         ("viernes pasado fin de semana de navidad", &[("viernes pasado", "2026-07-10", "2026-07-11"), NAV], ""),
+        ("el verano pasado fin de semana de navidad", &[NAV], "verano pasado"),
+        ("el invierno próximo fin de semana de navidad", &[NAV], "invierno próximo"),
+        ("fiesta pasado fin de semana de navidad", &[PAST_NAV], "fiesta"),
         // `la noche pasada` is no mention of its own.
         ("la noche pasada fin de semana de navidad", &[NAV], "noche pasada"),
         // Standalone past, current and next forms still name one weekend.
-        ("pasado fin de semana de navidad", &[("pasado fin de semana de navidad", "2025-12-25", "2025-12-29")], ""),
+        ("pasado fin de semana de navidad", &[PAST_NAV], ""),
         ("este fin de semana de navidad", &[("este fin de semana de navidad", "2026-12-25", "2026-12-28")], ""),
         ("el próximo fin de semana de navidad", &[PROX], ""),
         ("semana pasada. El próximo fin de semana de navidad", &[SEM, PROX_CAP], ""),

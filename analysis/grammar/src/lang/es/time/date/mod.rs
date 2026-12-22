@@ -322,8 +322,8 @@ pub(super) fn holiday_weekend_near(c: &Ctx<'_>, rel: &Value, hol: &Value) -> Opt
 /// [`agrees`] reads agreement with a unit, and it is no preceding
 /// period's tail. A word right before it in its paragraph that it
 /// agrees with as a postposed adjective owns it (`semana pasada`,
-/// `el mes pasado`, `viernes pasado`), so that period keeps it and
-/// the weekend reads plain after it.
+/// `el mes pasado`, `viernes pasado`, `verano pasado`), so that
+/// period keeps it and the weekend reads plain after it.
 fn heads_fin(c: &Ctx<'_>) -> bool {
     let rel_at = if c.word(c.start) == "el" { c.start + 1 } else { c.start };
     let rel = c.word(rel_at);
@@ -336,7 +336,7 @@ fn heads_fin(c: &Ctx<'_>) -> bool {
             .lexicon()
             .lookup(c.word(b))
             .iter()
-            .any(|e| matches!(e.dim, super::UNIT | super::WEEKDAY) && agrees(rel, e))
+            .any(|e| matches!(e.dim, super::UNIT | super::WEEKDAY | super::SEASON) && agrees(rel, e))
     });
     !owned
 }
