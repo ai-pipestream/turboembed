@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { fromBinary } from "@bufbuild/protobuf";
 import { ImportDictionaryHeaderSchema, LearnVocabularyDocumentSchema, LearnVocabularyHeaderSchema } from "../src/gen/turbo_vocabulary_pb.js";
 import { IndexDocumentRequestSchema } from "../src/gen/turbo_search_pb.js";
-import { MAX_FRAME_BYTES, envelope, importBody, indexBody, learnBody, prefix, varint } from "../src/frames.js";
+import { MAX_FRAME_BYTES, MAX_UPLOAD_BYTES, current, envelope, importBody, indexBody, learnBody, prefix, useAdvertisedLimits, varint } from "../src/frames.js";
 
 async function frames(b: Blob): Promise<Uint8Array[]> {
   const all = new Uint8Array(await b.arrayBuffer());
@@ -32,8 +32,58 @@ test("varints", () => {
 });
 
 test("a frame over the limit is refused", () => {
+  useAdvertisedLimits(undefined, undefined);
   assert.throws(() => prefix(MAX_FRAME_BYTES + 1), RangeError);
   assert.deepEqual([...envelope(new Uint8Array([9]))], [0, 0, 0, 0, 1, 9]);
+});
+
+test("the advertised limits replace the standalone caps", () => {
+  useAdvertisedLimits(undefined, undefined);
+  // Raised by Describe: a frame over the old default but under the
+  // advertised message limit builds now, and one over the raised limit
+  // is refused.
+  useAdvertisedLimits(BigInt(128 << 20), BigInt(1 << 30));
+  assert.deepEqual(current(), { frameBytes: (128 << 20) - 16, uploadBytes: 1 << 30 });
+  prefix(64 << 20);
+  assert.throws(() => prefix((128 << 20) - 16 + 1), RangeError);
+});
+
+test("a lowered stream cap refuses an upload the default allowed, at the byte", () => {
+  useAdvertisedLimits(undefined, 64);
+  // An empty LearnVocabularyHeader is a 5 byte frame; a 52 byte typed
+  // document is a 54 byte message in a 59 byte frame: 64 in all, refused
+  // at 53 bytes of text.
+  learnBody({}, ["x".repeat(52)]);
+  assert.throws(() => learnBody({}, ["x".repeat(53)]), RangeError);
+});
+
+test("a message limit under the wrapping room gives a zero frame limit, as the bridge", () => {
+  useAdvertisedLimits(8n, undefined);
+  assert.deepEqual(current(), { frameBytes: 0, uploadBytes: MAX_UPLOAD_BYTES });
+  prefix(0);
+  assert.throws(() => prefix(1), RangeError);
+  useAdvertisedLimits(undefined, undefined);
+});
+
+test("the 2 GiB ceiling bounds what is accepted, and malformed values keep the defaults", () => {
+  useAdvertisedLimits(undefined, undefined);
+  // Exactly the ceiling is a usable advertised limit, for both sides.
+  useAdvertisedLimits(BigInt(MAX_UPLOAD_BYTES), BigInt(MAX_UPLOAD_BYTES));
+  assert.deepEqual(current(), { frameBytes: MAX_UPLOAD_BYTES - 16, uploadBytes: MAX_UPLOAD_BYTES });
+  // One byte over is not: each side falls back to its standalone default,
+  // never to a cap above the ceiling.
+  useAdvertisedLimits(BigInt(MAX_UPLOAD_BYTES) + 1n, BigInt(MAX_UPLOAD_BYTES) + 1n);
+  assert.deepEqual(current(), { frameBytes: MAX_FRAME_BYTES, uploadBytes: MAX_UPLOAD_BYTES });
+  // Values that are not positive byte counts fall back the same way,
+  // including ones protobuf could not even carry.
+  useAdvertisedLimits(0n, -1n);
+  assert.deepEqual(current(), { frameBytes: MAX_FRAME_BYTES, uploadBytes: MAX_UPLOAD_BYTES });
+  useAdvertisedLimits(NaN, 1.5);
+  assert.deepEqual(current(), { frameBytes: MAX_FRAME_BYTES, uploadBytes: MAX_UPLOAD_BYTES });
+  useAdvertisedLimits(2n ** 63n, 2n ** 63n);
+  assert.deepEqual(current(), { frameBytes: MAX_FRAME_BYTES, uploadBytes: MAX_UPLOAD_BYTES });
+  useAdvertisedLimits(undefined, undefined);
+  assert.deepEqual(current(), { frameBytes: MAX_FRAME_BYTES, uploadBytes: MAX_UPLOAD_BYTES });
 });
 
 test("learn: the header, then typed and file documents", async () => {

@@ -3,6 +3,11 @@
 // types, as Blobs, so a file is streamed from disk and never read into
 // memory. A file's bytes become a string field by writing the field's
 // tag and length in front of them.
+//
+// The demo says its real message and stream limits in
+// DemoService/Describe, which state.ts hands to useAdvertisedLimits: the
+// builders cut to those once known, and to the standalone demo's
+// defaults before that or when an advertised value is not usable.
 
 import { create, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
 import {
@@ -12,11 +17,21 @@ import {
 } from "./gen/turbo_vocabulary_pb.js";
 import { IndexDocumentRequestSchema } from "./gen/turbo_search_pb.js";
 
-/** The demo's per-frame limit: the server's 64 MiB message limit less room for wrapping. */
-export const MAX_FRAME_BYTES = (64 << 20) - 16;
+/** Room for the field an upload wraps a header or document in, as the bridge counts it (turbo-web/src/limits.rs). */
+const WRAP_BYTES = 16;
 
-/** The demo's 2 GiB cap on one upload. */
+/** The standalone demo's per-frame limit: its 64 MiB message limit less the wrapping room. */
+export const MAX_FRAME_BYTES = (64 << 20) - WRAP_BYTES;
+
+/**
+ * The standalone demo's cap on one upload, and protobuf's ceiling: a gRPC
+ * frame carries a u32 length prefix and an encoder stops at an i32, so no
+ * limit above 2 GiB is usable and the page never builds past it.
+ */
 export const MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024;
+
+/** The standalone demo's message limit; MAX_FRAME_BYTES leaves the wrapping room out of it. */
+const MAX_REQUEST_BYTES = MAX_FRAME_BYTES + WRAP_BYTES;
 
 /** Bytes the Blob constructor takes. */
 type Bytes = Uint8Array<ArrayBuffer>;
@@ -29,9 +44,41 @@ function bytes(b: Uint8Array): Bytes {
 /** A document's text, typed in or a file. */
 export type Text = string | Blob;
 
+/** The caps the builders cut to: what Describe advertised once known, else the standalone defaults. */
+let frameBytes = MAX_FRAME_BYTES;
+let uploadBytes = MAX_UPLOAD_BYTES;
+
+/** The caps in force: the most one frame may hold, and the most one upload may be. */
+export function current(): { frameBytes: number; uploadBytes: number } {
+  return { frameBytes, uploadBytes };
+}
+
+/** One advertised cap as a byte count the builders can use, or null when it is not one. */
+function usable(value: bigint | number | undefined, ceiling: number): number | null {
+  if (value === undefined) return null;
+  const n = typeof value === "bigint" ? Number(value) : value;
+  return Number.isSafeInteger(n) && n > 0 && n <= ceiling ? n : null;
+}
+
+/**
+ * Puts the demo's advertised limits (Describe's max_request_bytes and
+ * max_stream_bytes) in force, so the page cuts its frames and uploads to
+ * what the demo actually forwards instead of the standalone defaults. A
+ * side the demo did not advertise, or advertised as something that is not
+ * a positive byte count under the 2 GiB ceiling, keeps its default. A
+ * message limit under the wrapping room gives a frame limit of zero, as
+ * the bridge's own framing does (turbo-web/src/limits.rs).
+ */
+export function useAdvertisedLimits(maxRequestBytes?: bigint | number, maxStreamBytes?: bigint | number): void {
+  const request = usable(maxRequestBytes, MAX_UPLOAD_BYTES) ?? MAX_REQUEST_BYTES;
+  const stream = usable(maxStreamBytes, MAX_UPLOAD_BYTES) ?? MAX_UPLOAD_BYTES;
+  frameBytes = Math.max(0, request - WRAP_BYTES);
+  uploadBytes = stream;
+}
+
 /** The five-byte envelope prefix of an uncompressed frame of `n` bytes. */
 export function prefix(n: number): Bytes {
-  if (n > MAX_FRAME_BYTES) throw new RangeError(`a frame of ${n} bytes is over the ${MAX_FRAME_BYTES} byte limit`);
+  if (n > frameBytes) throw new RangeError(`a frame of ${n} bytes is over the ${frameBytes} byte limit`);
   const p = new Uint8Array(5);
   new DataView(p.buffer).setUint32(1, n, false);
   return p;
@@ -73,10 +120,10 @@ function textFrame(head: Bytes, field: number, text: Blob): BlobPart[] {
   return [prefix(head.length + fh.length + text.size), head, fh, text];
 }
 
-/** Each part's size in all, refused over the 2 GiB cap. */
+/** Each part's size in all, refused over the cap in force. */
 function body(parts: BlobPart[]): Blob {
   const b = new Blob(parts, { type: "application/octet-stream" });
-  if (b.size > MAX_UPLOAD_BYTES) throw new RangeError(`the upload is ${b.size} bytes, over the 2 GiB cap`);
+  if (b.size > uploadBytes) throw new RangeError(`the upload is ${b.size} bytes, over the ${uploadBytes} byte cap`);
   return b;
 }
 

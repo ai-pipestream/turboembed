@@ -140,9 +140,15 @@ One call the demo answers itself, with no call to the server:
 unary, `application/proto` only, behind the gate like any other call.
 Its reply lists the write methods the demo forwards (`forwarded_writes`,
 each `/<package>.<Service>/<Method>`, uploads included) and whether the
-demo has a user (`has_user`). The page asks it first, so it can turn
-off what would be refused (What the page shows). `demo/tests/describe.rs`
-checks the reply and that the path and fields are the proto's.
+demo has a user (`has_user`). It also carries the limits the demo
+forwards under, `max_request_bytes` and `max_stream_bytes`: the server's
+`--max-message-bytes` and `--max-stream-bytes` for the in-server
+workbench, or the standalone demo's defaults, so the page's upload
+builder (`demo/web/src/frames.ts`) cuts its frames and uploads to what
+the demo actually accepts instead of hardcoded defaults. The page asks
+Describe first, so it can turn off what would be refused (What the page
+shows). `demo/tests/describe.rs` checks the reply and that the path and
+fields are the proto's.
 
 ### Uploads
 

@@ -7323,7 +7323,7 @@ var InferParameterSchema = /* @__PURE__ */ messageDesc(file_open_inference_grpc,
 var GRPCInferenceService = /* @__PURE__ */ serviceDesc(file_open_inference_grpc, 0);
 
 // demo/web/src/gen/turbo_demo_pb.ts
-var file_turbo_demo = /* @__PURE__ */ fileDesc("ChB0dXJib19kZW1vLnByb3RvEg10dXJiby5kZW1vLnYxIhEKD0Rlc2NyaWJlUmVxdWVzdCI+ChBEZXNjcmliZVJlc3BvbnNlEhgKEGZvcndhcmRlZF93cml0ZXMYASADKAkSEAoIaGFzX3VzZXIYAiABKAgyWgoLRGVtb1NlcnZpY2USSwoIRGVzY3JpYmUSHi50dXJiby5kZW1vLnYxLkRlc2NyaWJlUmVxdWVzdBofLnR1cmJvLmRlbW8udjEuRGVzY3JpYmVSZXNwb25zZWIGcHJvdG8z");
+var file_turbo_demo = /* @__PURE__ */ fileDesc("ChB0dXJib19kZW1vLnByb3RvEg10dXJiby5kZW1vLnYxIhEKD0Rlc2NyaWJlUmVxdWVzdCJzChBEZXNjcmliZVJlc3BvbnNlEhgKEGZvcndhcmRlZF93cml0ZXMYASADKAkSEAoIaGFzX3VzZXIYAiABKAgSGQoRbWF4X3JlcXVlc3RfYnl0ZXMYAyABKAQSGAoQbWF4X3N0cmVhbV9ieXRlcxgEIAEoBDJaCgtEZW1vU2VydmljZRJLCghEZXNjcmliZRIeLnR1cmJvLmRlbW8udjEuRGVzY3JpYmVSZXF1ZXN0Gh8udHVyYm8uZGVtby52MS5EZXNjcmliZVJlc3BvbnNlYgZwcm90bzM");
 var DemoService = /* @__PURE__ */ serviceDesc(file_turbo_demo, 0);
 
 // demo/web/src/gen/turbo_search_pb.ts
@@ -7640,6 +7640,97 @@ function foundList(segs) {
   );
 }
 
+// demo/web/src/frames.ts
+var WRAP_BYTES = 16;
+var MAX_FRAME_BYTES = (64 << 20) - WRAP_BYTES;
+var MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024;
+var MAX_REQUEST_BYTES = MAX_FRAME_BYTES + WRAP_BYTES;
+function bytes(b) {
+  return b;
+}
+var frameBytes = MAX_FRAME_BYTES;
+var uploadBytes = MAX_UPLOAD_BYTES;
+function current2() {
+  return { frameBytes, uploadBytes };
+}
+function usable(value, ceiling) {
+  if (value === void 0) return null;
+  const n2 = typeof value === "bigint" ? Number(value) : value;
+  return Number.isSafeInteger(n2) && n2 > 0 && n2 <= ceiling ? n2 : null;
+}
+function useAdvertisedLimits(maxRequestBytes, maxStreamBytes) {
+  const request = usable(maxRequestBytes, MAX_UPLOAD_BYTES) ?? MAX_REQUEST_BYTES;
+  const stream = usable(maxStreamBytes, MAX_UPLOAD_BYTES) ?? MAX_UPLOAD_BYTES;
+  frameBytes = Math.max(0, request - WRAP_BYTES);
+  uploadBytes = stream;
+}
+function prefix(n2) {
+  if (n2 > frameBytes) throw new RangeError(`a frame of ${n2} bytes is over the ${frameBytes} byte limit`);
+  const p = new Uint8Array(5);
+  new DataView(p.buffer).setUint32(1, n2, false);
+  return p;
+}
+function envelope(message) {
+  const out = new Uint8Array(5 + message.length);
+  out.set(prefix(message.length));
+  out.set(message, 5);
+  return out;
+}
+function varint(n2) {
+  const out = [];
+  let v = n2;
+  while (v >= 128) {
+    out.push(v % 128 | 128);
+    v = Math.floor(v / 128);
+  }
+  out.push(v);
+  return Uint8Array.from(out);
+}
+function fieldHead(field3, n2) {
+  const tag = varint(field3 * 8 + 2);
+  const len = varint(n2);
+  const out = new Uint8Array(tag.length + len.length);
+  out.set(tag);
+  out.set(len, tag.length);
+  return out;
+}
+function textFrame(head, field3, text) {
+  const fh = fieldHead(field3, text.size);
+  return [prefix(head.length + fh.length + text.size), head, fh, text];
+}
+function body(parts) {
+  const b = new Blob(parts, { type: "application/octet-stream" });
+  if (b.size > uploadBytes) throw new RangeError(`the upload is ${b.size} bytes, over the ${uploadBytes} byte cap`);
+  return b;
+}
+function importBody(header, file) {
+  return body([envelope(toBinary(ImportDictionaryHeaderSchema, create(ImportDictionaryHeaderSchema, header))), file]);
+}
+function learnBody(header, docs) {
+  const parts = [envelope(toBinary(LearnVocabularyHeaderSchema, create(LearnVocabularyHeaderSchema, header)))];
+  for (const d of docs) {
+    if (typeof d === "string") {
+      parts.push(envelope(toBinary(LearnVocabularyDocumentSchema, create(LearnVocabularyDocumentSchema, { text: d }))));
+    } else {
+      parts.push(...textFrame(new Uint8Array(0), 1, d));
+    }
+  }
+  return body(parts);
+}
+function indexBody(index, docs) {
+  const parts = [];
+  for (const d of docs) {
+    if (typeof d.text === "string") {
+      const m = create(IndexDocumentRequestSchema, { indexName: index, docId: d.id, text: d.text });
+      parts.push(envelope(toBinary(IndexDocumentRequestSchema, m)));
+    } else {
+      const head = bytes(toBinary(IndexDocumentRequestSchema, create(IndexDocumentRequestSchema, { indexName: index, docId: d.id })));
+      parts.push(...textFrame(head, 3, d.text));
+    }
+  }
+  return body(parts);
+}
+
 // demo/web/src/latest.ts
 function latest() {
   let n2 = 0;
@@ -7703,29 +7794,29 @@ function stale(was, now) {
 }
 
 // demo/web/src/state.ts
-var current2 = null;
+var current3 = null;
 var listeners2 = [];
 var failures = [];
 function capabilities() {
-  if (!current2) {
+  if (!current3) {
     const mine = analysis.capabilities({});
-    current2 = mine;
+    current3 = mine;
     mine.then(
-      (c) => current2 === mine && listeners2.forEach((l) => l(c)),
-      (e) => current2 === mine && failures.forEach((l) => l(e))
+      (c) => current3 === mine && listeners2.forEach((l) => l(c)),
+      (e) => current3 === mine && failures.forEach((l) => l(e))
     );
   }
-  return current2;
+  return current3;
 }
 async function refresh() {
-  current2 = null;
+  current3 = null;
   for (; ; ) {
     const mine = capabilities();
     try {
       const c = await mine;
-      if (current2 === mine) return c;
+      if (current3 === mine) return c;
     } catch (e) {
-      if (current2 === mine) throw e;
+      if (current3 === mine) throw e;
     }
   }
 }
@@ -7765,7 +7856,10 @@ async function permits() {
   const mine = freshPermits();
   try {
     const d = await demo.describe({}, { signal: AbortSignal.timeout(3e3) });
-    if (mine()) set(d.forwardedWrites, d.hasUser);
+    if (mine()) {
+      set(d.forwardedWrites, d.hasUser);
+      useAdvertisedLimits(d.maxRequestBytes, d.maxStreamBytes);
+    }
   } catch {
     if (mine()) set(null);
   }
@@ -11062,79 +11156,6 @@ function init12() {
   });
 }
 
-// demo/web/src/frames.ts
-var MAX_FRAME_BYTES = (64 << 20) - 16;
-var MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024;
-function bytes(b) {
-  return b;
-}
-function prefix(n2) {
-  if (n2 > MAX_FRAME_BYTES) throw new RangeError(`a frame of ${n2} bytes is over the ${MAX_FRAME_BYTES} byte limit`);
-  const p = new Uint8Array(5);
-  new DataView(p.buffer).setUint32(1, n2, false);
-  return p;
-}
-function envelope(message) {
-  const out = new Uint8Array(5 + message.length);
-  out.set(prefix(message.length));
-  out.set(message, 5);
-  return out;
-}
-function varint(n2) {
-  const out = [];
-  let v = n2;
-  while (v >= 128) {
-    out.push(v % 128 | 128);
-    v = Math.floor(v / 128);
-  }
-  out.push(v);
-  return Uint8Array.from(out);
-}
-function fieldHead(field3, n2) {
-  const tag = varint(field3 * 8 + 2);
-  const len = varint(n2);
-  const out = new Uint8Array(tag.length + len.length);
-  out.set(tag);
-  out.set(len, tag.length);
-  return out;
-}
-function textFrame(head, field3, text) {
-  const fh = fieldHead(field3, text.size);
-  return [prefix(head.length + fh.length + text.size), head, fh, text];
-}
-function body(parts) {
-  const b = new Blob(parts, { type: "application/octet-stream" });
-  if (b.size > MAX_UPLOAD_BYTES) throw new RangeError(`the upload is ${b.size} bytes, over the 2 GiB cap`);
-  return b;
-}
-function importBody(header, file) {
-  return body([envelope(toBinary(ImportDictionaryHeaderSchema, create(ImportDictionaryHeaderSchema, header))), file]);
-}
-function learnBody(header, docs) {
-  const parts = [envelope(toBinary(LearnVocabularyHeaderSchema, create(LearnVocabularyHeaderSchema, header)))];
-  for (const d of docs) {
-    if (typeof d === "string") {
-      parts.push(envelope(toBinary(LearnVocabularyDocumentSchema, create(LearnVocabularyDocumentSchema, { text: d }))));
-    } else {
-      parts.push(...textFrame(new Uint8Array(0), 1, d));
-    }
-  }
-  return body(parts);
-}
-function indexBody(index, docs) {
-  const parts = [];
-  for (const d of docs) {
-    if (typeof d.text === "string") {
-      const m = create(IndexDocumentRequestSchema, { indexName: index, docId: d.id, text: d.text });
-      parts.push(envelope(toBinary(IndexDocumentRequestSchema, m)));
-    } else {
-      const head = bytes(toBinary(IndexDocumentRequestSchema, create(IndexDocumentRequestSchema, { indexName: index, docId: d.id })));
-      parts.push(...textFrame(head, 3, d.text));
-    }
-  }
-  return body(parts);
-}
-
 // demo/web/src/highlight.ts
 function boundary(bytes3, at) {
   let i = Math.max(0, Math.min(bytes3.length, at));
@@ -11202,7 +11223,7 @@ function refusal(http, header) {
   } catch {
   }
   if (http === 415) message = "the demo wants application/octet-stream";
-  if (http === 413) message = `${message} (HTTP 413: over the 2 GiB cap)`;
+  if (http === 413) message = `${message} (HTTP 413: over the ${current2().uploadBytes} byte cap)`;
   const meta = new Headers();
   for (const k of ["turbo-code", "turbo-field"]) {
     const v = header(k);
@@ -12249,15 +12270,15 @@ async function roundTrip() {
 }
 var freshImport = latest();
 async function open(f, status3) {
-  const current3 = freshImport();
+  const current4 = freshImport();
   try {
     const graph = new Uint8Array(await f.arrayBuffer());
     const r = await analysis.roundTripDocumentGraph({ graph });
-    if (!current3()) return;
+    if (!current4()) return;
     setDoc({ graph, views: r.views, source: r.sourceText, vectors: hasVectors(r.layers) });
     say(status3, `Opened ${f.name}: ${r.layers.length} layers, ${r.views.length} views.`);
   } catch (e) {
-    if (current3()) say(status3, explain(e));
+    if (current4()) say(status3, explain(e));
   }
 }
 function init17() {
