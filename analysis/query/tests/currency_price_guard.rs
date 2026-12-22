@@ -114,10 +114,10 @@ fn a_mixed_number_reads_five_and_a_half_hours_with_or_without_a_price_sign() {
             let want = vec![Kind::Temporal(query.into(), QueryComparisonOp::Range, five_half_ago.0, five_half_ago.1)];
             assert_eq!((got, free), (want, String::new()), "{lang} {query:?}");
         }
-        // A glyph glued to a priced whole is part of its number, and the
-        // money reader reads no vulgar fraction, so the number stays with
-        // the length whole instead of stranding its whole part.
-        for sign in ["$", "€", "£", "¥", "₹"] {
+        // A glyph glued to a priced whole is part of its number: the
+        // numeric money scan reads no vulgar fraction, and the grammar
+        // money reading of `$5½` as 5.5 yields to the length here.
+        for &(sign, _) in turbo_numeric::money::DEFAULT_SYMBOLS.iter() {
             let query = format!("{sign}5½ hour ago");
             let (got, free) = kinds(&a, &query);
             let want =

@@ -170,8 +170,10 @@ pub(super) fn amount_ending_at(src: &str, toks: &[Span], unit: usize, end: usize
     // A number beside a price sign is a price, which the time window
     // never takes: it is no whole part of the fraction after it (`$5 1/2
     // hour ago`, `€5 ½ hour ago`, `5€ 1/2 hour ago`). A glyph glued to
-    // the whole (`$5½ hour ago`) is part of its number instead, and the
-    // money reader reads no vulgar fraction, so the number stays whole.
+    // the whole (`$5½ hour ago`) is part of its number instead: the
+    // `turbo_numeric` money scan reads no vulgar fraction, and although
+    // the grammar money reader can read `$5½` as 5.5 where a window
+    // covers it, before a length the glued number stays with the length.
     let priced = |k: usize| is_currency_adjacent(src, toks[k].start as usize, toks[k].end as usize);
     let prev = unit.checked_sub(1);
     let tail_start = prev.map_or(0, |p| toks[p].end as usize);

@@ -281,8 +281,31 @@ fn ago_after_an_english_unit_reads_no_august_after_a_price() {
     for lang in ["es", "nl"] {
         let analyzer =
             OnePassQueryAnalyzer::builder().with_default_language(lang).with_reference_date(reference).build().unwrap();
-        for query in ["½ $5 hour ago", "½ €5 hour ago", "½ £5 hour ago", "$5 hour ago", "hour ago", "hours ago"] {
+        for (query, price) in [
+            ("½ $5 hour ago", Some("$5")),
+            ("½ €5 hour ago", Some("€5")),
+            ("½ £5 hour ago", Some("£5")),
+            ("$5 hour ago", Some("$5")),
+            ("hour ago", None),
+            ("hours ago", None),
+        ] {
             assert_eq!(temporal_surfaces(&analyzer, query), Vec::<String>::new(), "{lang} {query}");
+            let plan = analyzer.analyze(query).unwrap();
+            match price {
+                Some(price) => {
+                    let [filter] = plan.filters.as_slice() else { panic!("{lang} {query}: {:?}", plan.filters) };
+                    assert_eq!(filter.surface, price, "{lang} {query}");
+                    assert!(
+                        matches!(filter.payload, StructuredFilterPayload::Money { amount_f64: 5.0, .. }),
+                        "{lang} {query}: {filter:?}"
+                    );
+                    assert_eq!(plan.free_text, "hour ago", "{lang} {query}");
+                }
+                None => {
+                    assert!(plan.filters.is_empty(), "{lang} {query}: {:?}", plan.filters);
+                    assert_eq!(plan.free_text, query, "{lang} {query}");
+                }
+            }
         }
         assert_eq!(temporal_values(&analyzer, "15 ago"), ["XXXX-08-15"], "{lang}");
         assert_eq!(temporal_values(&analyzer, "ago 2025"), ["2025-08"], "{lang}");
@@ -290,4 +313,26 @@ fn ago_after_an_english_unit_reads_no_august_after_a_price() {
     let es = es_analyzer();
     assert_eq!(temporal_surfaces(&es, "ago"), ["ago"]);
     assert_eq!(temporal_surfaces(&es, "notas de ago"), ["ago"]);
+}
+
+/// Abbreviated English units (`wk`, `mo`, `yr` and their plurals) hold
+/// the English reading of `ago` as the spelled units do, while sentence
+/// punctuation between the unit and `ago` breaks that link and the
+/// Spanish month reading stands in the es and nl profiles.
+#[test]
+fn ago_after_an_abbreviated_unit_or_punctuated_unit() {
+    let reference = Date::new(2026, 7, 14).unwrap();
+    for lang in ["es", "nl"] {
+        let analyzer =
+            OnePassQueryAnalyzer::builder().with_default_language(lang).with_reference_date(reference).build().unwrap();
+        for query in ["½ $5 wk ago", "½ $5 wks ago", "½ $5 mo ago", "½ $5 mos ago", "½ $5 yr ago", "½ $5 yrs ago"]
+        {
+            assert_eq!(temporal_surfaces(&analyzer, query), Vec::<String>::new(), "{lang} {query}");
+        }
+        for query in ["½ $5 hour. ago", "½ $5 hour, ago", "½ $5 hour; ago", "½ $5 hour: ago", "½ $5 hour - ago"] {
+            assert_eq!(temporal_values(&analyzer, query), ["XXXX-08"], "{lang} {query}");
+        }
+        assert_eq!(temporal_values(&analyzer, "15 ago"), ["XXXX-08-15"], "{lang}");
+        assert_eq!(temporal_values(&analyzer, "ago 2025"), ["2025-08"], "{lang}");
+    }
 }

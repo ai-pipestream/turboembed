@@ -471,7 +471,11 @@ fn minute_word(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
 /// (`15 de ago`, `ago 2025`), never with an English unit.
 pub(crate) fn english_unit_before_ago(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
     let Some(prev) = i.checked_sub(1) else { return false };
-    !turbo_grammar::engine::paragraph_break_in(&text[ends[prev] as usize..starts[i] as usize])
+    // Only whitespace joins the unit to `ago`: sentence punctuation
+    // between them (`hour. ago`, `hour - ago`) ends the English phrase.
+    let gap = &text[ends[prev] as usize..starts[i] as usize];
+    gap.chars().all(char::is_whitespace)
+        && !turbo_grammar::engine::paragraph_break_in(gap)
         && with_lowercase(&text[starts[prev] as usize..ends[prev] as usize], |w| {
             matches!(
                 w,
@@ -491,10 +495,16 @@ pub(crate) fn english_unit_before_ago(text: &str, starts: &[u32], ends: &[u32], 
                     | "days"
                     | "week"
                     | "weeks"
+                    | "wk"
+                    | "wks"
                     | "month"
                     | "months"
+                    | "mo"
+                    | "mos"
                     | "year"
                     | "years"
+                    | "yr"
+                    | "yrs"
             )
         })
 }

@@ -163,12 +163,74 @@ impl Annotator for DutchQueryTime {
             }
             times
         });
+        let times = widen_glued_fractions(text, times, &self.grammar, view.id(), reference);
         let pairs = whole.into_inner().unwrap_or_else(|| self.grammar.find_day_pairs(text));
         Ok(QueryTimes(times, pairs))
     }
     fn config_hash(&self) -> u64 {
         self.grammar.config_hash() ^ self.reference.map_or(i64::MIN, DateTime::local_seconds) as u64
     }
+}
+
+/// `¼`, `½`, `¾` and `⅐` to `⅞`, as in the written-amount reader.
+fn is_vulgar(c: char) -> bool {
+    matches!(c, '\u{BC}'..='\u{BE}' | '\u{2150}'..='\u{215E}')
+}
+
+/// Where the digit run glued to the vulgar glyph at `start` opens, as
+/// `include_fraction` widens an English or Spanish window: the run is
+/// part of the glyph's number, unless a decimal mark closes it.
+fn glued_whole_start(text: &str, start: usize) -> Option<usize> {
+    if !text[start..].starts_with(is_vulgar) {
+        return None;
+    }
+    let mut whole = start;
+    while text.as_bytes().get(whole.wrapping_sub(1)).is_some_and(u8::is_ascii_digit) {
+        whole -= 1;
+    }
+    (whole < start && !text[..whole].ends_with(['.', ','])).then_some(whole)
+}
+
+/// The Dutch chart runs over the whole text, so a price sign before a
+/// glued fraction (`€5½ uur geleden`) leaves it a split reading that
+/// opens on the glyph. Re-read such a phrase from its digit run, the
+/// window the English and Spanish paths open, and keep the whole
+/// reading when the chart gives one over the same phrase.
+fn widen_glued_fractions(
+    text: &str,
+    times: Times,
+    grammar: &TimeAnnotator,
+    view: ViewId,
+    reference: Option<DateTime>,
+) -> Times {
+    if !times.spans.iter().any(|(_, s)| glued_whole_start(text, s.start as usize).is_some()) {
+        return times;
+    }
+    let mut out = Times::new(view);
+    let mut previous_end = 0;
+    for (ix, span) in times.spans.iter() {
+        let mention = times.get(ix);
+        let mut widened = false;
+        if let Some(whole) = glued_whole_start(text, span.start as usize).filter(|&w| w as u32 >= previous_end) {
+            let slice = &text[whole..span.end as usize];
+            let parsed = grammar.find(slice, view, reference);
+            if let Some((pix, _)) = parsed
+                .spans
+                .iter()
+                .find(|(pix, p)| p.start == 0 && p.end as usize == slice.len() && parsed.get(*pix).kind == mention.kind)
+            {
+                let mut whole_mention = parsed.get(pix);
+                whole_mention.span = Span::new(whole as u32, span.end);
+                out.push(whole_mention);
+                widened = true;
+            }
+        }
+        if !widened {
+            out.push(mention);
+        }
+        previous_end = span.end;
+    }
+    out
 }
 
 /// Other profiles consult the Dutch chart only for calendar refusals.
