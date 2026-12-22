@@ -296,12 +296,18 @@ jobs:
           ls -la "$RUNNER_TEMP/proto-stubs-dist"
       # scripts/check-release-server.sh runs only in release.yml, which pull
       # requests do not run. Here it serves the tiny bundle from this job's
-      # build, stamped with the job's commit: it must accept the commit the
-      # checkout holds and refuse one that no build carries, leaving no
-      # temporary directory behind.
+      # build: it must accept the commit the build is stamped with, which is
+      # the one the checkout holds, and refuse one that no build carries,
+      # leaving no temporary directory behind. rustc records the variable
+      # in the crate's dep-info, so cargo rebuilds turbo-kserve when it
+      # differs from the cached build's.
       - name: the release server check accepts this build's commit and refuses another
         run: |
-          commit=$(git rev-parse HEAD)
+          commit=$TURBO_KSERVE_BUILD_COMMIT
+          if [[ ! "$commit" =~ ^[0-9a-f]{40}$ ]]; then echo "TURBO_KSERVE_BUILD_COMMIT is not a commit: $commit"; exit 1; fi
+          if [ "$commit" != "$(git rev-parse HEAD)" ]; then
+            echo "the build is stamped $commit but the checkout holds $(git rev-parse HEAD)"; exit 1
+          fi
           scratch="$RUNNER_TEMP/release-server-tmp"
           mkdir -p "$scratch"
           TMPDIR="$scratch" bash scripts/check-release-server.sh target/debug/turbo-kserve \
