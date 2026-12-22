@@ -478,6 +478,7 @@ fn match_directional_cue(
             let three = match (w3.as_str(), w2.as_str(), w1.as_str()) {
                 ("as", "late", "as") | ("tan", "tarde", "como") => Some(BoundaryKind::Until),
                 ("as", "early", "as")
+                | ("any", "time", "from")
                 | ("a", "partir", "de")
                 | ("a", "partir", "del")
                 | ("tan", "temprano", "como")

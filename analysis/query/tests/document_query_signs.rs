@@ -174,3 +174,23 @@ fn a_timestamp_takes_its_sign_across_an_article() {
         ],
     );
 }
+
+/// `any time from` is one lower bound on both paths, its surface whole
+/// in a query as in a document (#4749), also across the article.
+#[test]
+fn any_time_from_is_one_lower_bound() {
+    use QueryComparisonOp::Gte;
+    use Relation::Since;
+    check(
+        "en",
+        &[
+            ("any time from 3pm", &[("any time from 3pm", Since, Gte)]),
+            ("any time from the 3pm", &[("any time from the 3pm", Since, Gte)]),
+            ("any time from next week", &[("any time from next week", Since, Gte)]),
+            ("any time from the next week", &[("any time from the next week", Since, Gte)]),
+            ("any time from the monday", &[("any time from the monday", Since, Gte)]),
+            ("meet any time from 7:00 am", &[("any time from 7:00 am", Since, Gte)]),
+            ("any time from 3 days ago", &[("any time from 3 days ago", Since, Gte)]),
+        ],
+    );
+}

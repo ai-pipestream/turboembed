@@ -404,7 +404,10 @@ where they choose a reading:
   `any time from` and `as late as` take `the` before the time, as the
   Spanish sign rules take `el`, `la`, `los` and `las`: `> the 3pm`,
   `>= the next week` and `before the next week` are bounds in a document
-  as in a query. A sign before a timestamp
+  as in a query. `any time from` is one lower bound in a query as in a
+  document (`any time from 3pm`). A bare `from` before a time is no
+  bound in a document, as Recognizers-Text reads it (`the range is from
+  2014` is 2014), while a query reads it as `since`. A sign before a timestamp
   reaches across one such article on the same line (`> the
   2026-07-14T15:00`, `> el 2026-07-14T15:00`). A line break after the
   article leaves the time unsigned, as it does after the sign. A sign
