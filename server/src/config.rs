@@ -376,8 +376,8 @@ impl Args {
         let cat = catalog_flags.resolve(&env, || turbo_zoo::Home::from_vars(&vars).is_some())?;
         let zoo = cat.zoo;
         #[cfg(feature = "full")]
-        let (sink, sink_search_projection) = sink_flags.resolve(&env)?;
-        let pii_output = pii::resolve(pii_output_allow, &env)?;
+        let (sink, sink_search_projection) = sink_flags.resolve(env)?;
+        let pii_output = pii::resolve(pii_output_allow, env)?;
         #[cfg(feature = "full")]
         if let Some(s) = &sink
             && !pii_output.allows(&s.pii_output)
@@ -396,7 +396,7 @@ impl Args {
             _ => return Err("--tls-cert and --tls-key must be given together".into()),
         };
         #[cfg(feature = "full")]
-        let (pii_release, pii_encryption_keys) = release_flags.resolve(&env, tls.as_ref())?;
+        let (pii_release, pii_encryption_keys) = release_flags.resolve(env, tls.as_ref())?;
         let auth = auth_flags.resolve(&env)?;
         #[cfg(feature = "workbench")]
         let workbench = workbench_flags.resolve(&env, tls.as_ref())?;
@@ -433,7 +433,7 @@ impl Args {
         let listen = listen.ok_or("--listen is required")?;
         names_with(&models, admin || zoo)?;
         batching::distinct(&batching)?;
-        let otlp = crate::otel::OtlpConfig::resolve(otlp_endpoint, otlp_protocol, &env)?;
+        let otlp = crate::otel::OtlpConfig::resolve(otlp_endpoint, otlp_protocol, env)?;
         Ok(Args {
             listen,
             models,
