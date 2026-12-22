@@ -178,12 +178,15 @@ size, SHA-256 and SHA-512 before it is written, into the zoo cache at
 
 The server seals a catalogue recipe itself only for a static model (the
 potion models), whose reference the bundle tool computes in Rust with no
-container. When `--catalog-store` is set and the recipe's licence class
-allows redistribution, each pinned upstream file is read from
-`blobs/sha256/<hex>` in that store first and held to the SHA-256 the
-recipe pins; only a store miss or a blob that fails the check goes over
-HTTPS to the recipe's own address at the commit it pins, and a verified
-download is then kept in the store under `blobs/sha256/<hex>`. A blob
+container. When `--catalog-store` is set and the recipe allows
+redistribution, the server looks for each pinned upstream file in
+`blobs/sha256/<hex>` in that store first.
+With `--catalog-data` instead, it uses that layout under `public/` for
+permissive recipes and `private/` for other redistributable recipes
+(docs/grpc-catalog.md, The data directory). On a miss or a blob that
+fails the recipe's SHA-256 check, the server fetches over HTTPS from
+the recipe's own address at the commit it pins and keeps the verified
+download in the same store. A blob
 that fails the check, or an entry the store cannot read as one (a
 symlink, a directory, an unreadable file, an S3 error other than 404),
 is named in a warning on stderr with the download's address when the
@@ -191,7 +194,8 @@ download replaces it, so a corrupt or tampered store does not go
 unnoticed; a plain miss warns of nothing. A
 `CLASS_LOCAL_ONLY` recipe (non-commercial terms or a restricted-terms
 notice) never reads or writes the store and fetches from its upstream
-address directly. Once every upstream file is verified, the bundle is
+address directly. With a read-only data directory, any recipe that
+needs a download is refused. Once every upstream file is verified, the bundle is
 staged, referenced, sealed and verified as `turbo-bundle make` does, in
 a working directory of its own beside the cache (`.partial.<pid>.<n>`,
 removed after), and renamed whole to `bundles/<model>-<sha256>` under the

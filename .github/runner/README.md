@@ -19,6 +19,20 @@ label off the hourly, merge queue and device runners.
 Fork PRs stay on hosted Ubuntu. Use `gh variable delete TURBO_CI_PR` to
 return same-repository PRs to hosted Ubuntu.
 
+## Short pull request jobs
+
+For same-repository PRs, give `changes`, `shortcuts` and `check` runners
+of their own. Use the runner image with Python 3 for test selection.
+Keep the label separate from test, merge, hourly and device pools.
+Bring the runners online before setting the variable.
+
+    gh variable set TURBO_CI_PR_GATE --body '["self-hosted", "turbo-pr-gate"]'
+
+Check the assigned labels in the Actions job list. A configured pool
+with no online runners leaves jobs waiting. Delete `TURBO_CI_PR_GATE`
+before taking the pool offline to send new runs to hosted Ubuntu.
+Fork PRs use hosted Ubuntu throughout.
+
 ## Reserving runners for the merge queue
 
 Set `LABELS=turbo-merge,x86-64` in the environment files of 3 services.
@@ -317,3 +331,15 @@ device.
 
 A lane's whole server test set needs about 75 GB of the runner's work
 volume, so give a device runner 100 GB or more.
+
+## Approval jobs
+
+`TURBO_CI_PR_GATE` can also select the runners for PR update signals,
+submitted or edited reviews, dismissals and completed signal runs.
+Only events that identify this repository as the PR source use the pool.
+Comments lack that information. They run on hosted Ubuntu, as do fork
+events, merge group approval checks and runs with the variable unset.
+
+The signal needs only a shell. Approval evaluation needs Git and Python 3.
+Use isolated single-job runners. The evaluator posts commit statuses and
+reads the approval script from the default branch.

@@ -41,8 +41,13 @@ pub(super) fn at(d: Date, seconds: u32) -> Option<DateTime> {
 /// seconds, so a clock length that comes to no whole number of seconds
 /// (`1.5 seconds`) is refused rather than truncated. The clock parts are
 /// summed before that check: `1.01 minutes and 1.4 seconds` is 62
-/// seconds, though neither part is whole on its own.
+/// seconds, though neither part is whole on its own. A length that does
+/// not move an instant exactly ([`Duration::exact_move`]: a fraction of
+/// a month, or a fraction of a day beside a part with no fixed length,
+/// as in `1 month and 1.5 days`) is refused too, so a length from a
+/// clock start is refused exactly as the same move of a point is.
 pub(super) fn shift(t: DateTime, length: &Duration) -> Option<DateTime> {
+    length.exact_move()?;
     let mut out = t;
     let mut clock_millis = 0i64;
     for &(unit, milli) in length.parts() {

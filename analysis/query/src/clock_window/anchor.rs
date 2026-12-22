@@ -4,6 +4,8 @@
 //! meant (`del próximo lunes`, `próxima navidad`), and a date in figures
 //! (`de 2026-07-20`).
 
+use super::compose_es_accents;
+
 /// A holiday of one word, which may follow `la`: `después de la navidad`.
 pub(super) fn is_es_holiday(lower: &str) -> bool {
     matches!(lower, "navidad" | "nochebuena" | "nochevieja" | "pascua" | "halloween")
@@ -12,7 +14,7 @@ pub(super) fn is_es_holiday(lower: &str) -> bool {
 /// A word before a weekday that picks which one is meant: `el próximo
 /// lunes`, `este viernes`, `el pasado lunes`.
 pub(super) fn is_es_day_picker(lower: &str) -> bool {
-    matches!(lower, "este" | "pasado" | "proximo" | "próximo" | "siguiente")
+    matches!(compose_es_accents(lower).as_ref(), "este" | "pasado" | "proximo" | "próximo" | "siguiente")
 }
 
 /// A word before a holiday that picks which one is meant, as the grammar
@@ -22,7 +24,7 @@ pub(super) fn is_es_day_picker(lower: &str) -> bool {
 #[rustfmt::skip]
 fn is_es_holiday_picker(lower: &str) -> bool {
     matches!(
-        lower,
+        compose_es_accents(lower).as_ref(),
         "anterior" | "pasada" | "pasado" | "proxima" | "proximo" | "próxima" | "próximo" | "siguiente"
             | "ultima" | "ultimo" | "última" | "último"
     )

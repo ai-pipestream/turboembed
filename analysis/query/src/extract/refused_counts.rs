@@ -23,7 +23,7 @@ use super::refused_shifts::{
     weekend_anchor,
 };
 use super::written_amounts::{Amount, amount_ending_at, is_number_word, is_whole, joins_words};
-use crate::lang_model::{is_despues, with_lowercase};
+use crate::lang_model::{compose_es_accents, is_despues, with_lowercase};
 use crate::model::{FilterKind, QueryFilter};
 use crate::one_pass_filters::source_word_spans;
 use crate::refused_comparison::{has_fraction, inexact_fraction};
@@ -200,14 +200,16 @@ fn pair_before(src: &str, toks: &[Span], unit: usize, last_unit: usize) -> Optio
     .find_map(|i| with_lowercase(word(i), phrase_language));
     // Spanish builds bare `hábil` by rule, only after a numeral.
     // The adjective in `un hábil carpintero` names no duration.
-    let (base, times, style) = if unit == last_unit && is(unit, |w| matches!(w, "hábil" | "habil")) {
-        if !word(unit.checked_sub(1)?).ends_with(|c: char| c.is_ascii_digit()) {
-            return None;
-        }
-        (Unit::BusinessDay, 1, SPANISH_TIMES.style())
-    } else {
-        (unit..=last_unit).find_map(|i| with_lowercase(word(i), |w| counted_time_unit(w, language)))?
-    };
+    let (base, times, style) =
+        if unit == last_unit && is(unit, |w| matches!(compose_es_accents(w).as_ref(), "hábil" | "habil")) {
+            if !word(unit.checked_sub(1)?).ends_with(|c: char| c.is_ascii_digit()) {
+                return None;
+            }
+            (Unit::BusinessDay, 1, SPANISH_TIMES.style())
+        } else {
+            (unit..=last_unit)
+                .find_map(|i| with_lowercase(word(i), |w| counted_time_unit(&compose_es_accents(w), language)))?
+        };
     let base = if unit == last_unit { base } else { Unit::BusinessDay };
     let inexact =
         |count: Amount, end| count.fraction && inexact_fraction(&src[count.start as usize..end], base, times, style);

@@ -157,7 +157,6 @@ fn an_implicit_start_day_uses_the_same_calendar_as_today() {
             (2024, 1, 31, "1 month", "2024-02-29T17:00"),
             (2023, 7, 14, "1 year", "2024-07-14T17:00"),
             (2026, 7, 14, "1 month", "2026-08-14T17:00"),
-            (2026, 7, 14, "1 month and 1.5 days", "2026-08-16T05:00"),
         ] {
             let analyzer = OnePassQueryAnalyzer::builder()
                 .with_default_language(language)
