@@ -2,10 +2,12 @@
 //! word, never the 2nd of a month: `a second` already refuses its day,
 //! and the same holds for the numeric spelling `a 2nd`, for Spanish
 //! `un segundo`, and when one adjective stands between the article and
-//! the word (`a full second`, `un solo segundo`). Other ordinals after
-//! an article (`a 4th of july`, `un primero de agosto`), a definite
-//! article (`the 2nd`, `el segundo`), and the word `day` or `dia` after
-//! the ordinal still name their day, as in `unit_words_not_days.rs`.
+//! the word (`a full second`, `un solo segundo`), spaced or glued to it
+//! by a dash (`an-second`, `un-segundo`, `un-solo-segundo`). Other
+//! ordinals after an article (`a 4th of july`, `un primero de agosto`),
+//! a definite article (`the 2nd`, `el segundo`), and the word `day` or
+//! `dia` after the ordinal still name their day, as in
+//! `unit_words_not_days.rs`.
 
 use turbo_query::{
     Date, DateTime, FilterKind, OnePassQueryAnalyzer, QueryAnalysisProfile, QueryComparisonOp, StructuredFilterPayload,
@@ -327,6 +329,36 @@ fn longer_spelled_ordinals_keep_their_day() {
                 vec![("second day of august", Range, at("2026-08-02T00:00"), at("2026-08-03T00:00"))],
                 "",
             ),
+        ],
+    );
+}
+
+/// A dash glues the Spanish article to the second as it glues the
+/// English one: `un-2º`, `un-segundo`, and the adjective form
+/// `un-solo-segundo` refuse the day as their spaced forms do. The
+/// definite article and a longer ordinal keep theirs, dash or no dash.
+#[test]
+fn a_glued_un_before_a_second_is_no_day() {
+    let august = vec![("agosto", Range, at("2026-08-01T00:00"), at("2026-09-01T00:00"))];
+    check(
+        &["es"],
+        &[
+            ("un-2º de agosto", august.clone(), "2º"),
+            ("un-segundo de agosto", august.clone(), "segundo"),
+            ("un-solo-segundo de agosto", august.clone(), "solo segundo"),
+            ("un-2.º de agosto", august, "2 º"),
+        ],
+    );
+    let day = |q: &'static str, surface: &'static str, from: &'static str, to: &'static str| {
+        (q, vec![(surface, Range, at(from), at(to))], "")
+    };
+    check(
+        &["es"],
+        &[
+            day("el-2º de agosto", "2º de agosto", "2026-08-02T00:00", "2026-08-03T00:00"),
+            day("el-segundo de agosto", "segundo de agosto", "2026-08-02T00:00", "2026-08-03T00:00"),
+            day("el-22º de agosto", "22º de agosto", "2026-08-22T00:00", "2026-08-23T00:00"),
+            day("un-primero de agosto", "un-primero de agosto", "2026-08-01T00:00", "2026-08-02T00:00"),
         ],
     );
 }
