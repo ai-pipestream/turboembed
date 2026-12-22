@@ -99,7 +99,7 @@ cargo test --locked -p turbo-sat --test quote_context -- --include-ignored --noc
 ```
 
 Use the sealed SaT-3L artifact with the manifest recorded by the test and the
-frozen `document-boundaries.tsv` from the document evaluation in #4789. This
+frozen `document-boundaries.tsv` from the authored document evaluation. This
 test records standalone, embedded, and nested quote witnesses; it is not a
 trained-model result on natural documents or a default-rules fix.
 
