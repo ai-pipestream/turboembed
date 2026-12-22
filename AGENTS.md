@@ -36,12 +36,12 @@ These rules apply to the whole repository. Follow the pull request template and 
 
 ### Adversarial review coverage
 
-- A final-head review covers the complete diff and every earlier finding, not only the latest delta. Reproduce each earlier `BLOCK` and its neighboring controls on the exact head before passing it.
-- Where a change affects parsing, annotation, or extraction, compare the public query APIs and document grammar against main as applicable. Check exact results, source spans, durations, and free text. A full test suite is not a substitute for these semantic probes.
-- Judge a changed guard by its coverage of the grammar's accepted inputs. A reproduced wrong result in the changed path is a `BLOCK` even when main has the same defect. Use a follow-up only for genuinely separate or degenerate pre-existing behavior.
+- A final-head review covers the complete diff and every earlier finding, not only the latest delta. Reproduce each earlier `BLOCK` and the companion inputs from the same probe or issue that must keep their results, on the exact head before passing it.
+- Where a change affects parsing, annotation, or extraction, compare the public query APIs and document grammar against main as applicable. Check exact results, source spans, temporal durations (docs/temporal.md), and free text. A full test suite is not a substitute for these semantic probes.
+- Judge a changed guard (a runtime check that rejects or redirects inputs) by its coverage of the inputs the grammar in docs/grammar.md accepts. A reproduced wrong result in the changed path is a `BLOCK` even when main has the same defect. Use a follow-up only for genuinely separate or degenerate pre-existing behavior.
 - A `BLOCK` names the failing input, actual and expected results, and the smallest fix. Do not replace that concrete finding with a general request for more tests.
-- A `PASS` that relies on the own-fix exception says so plainly and names the commits involved. The other `PASS` must come from a different agent with no commit on that head. Calling a review independent does not make it independent.
-- State every check that was not run, including hardware. Never claim that every case was reproduced when only the issue rows or the shipped tests were run.
+- A `PASS` on a head carrying the reviewer's own commits is valid only through an own-fix exception: state which exception applies (the `krick` exception or the kimi/muse/antigravity exception above) and name the pushed commits as the rules above require. The independence conditions and signing forms there govern; they are not restated here.
+- State every required check skipped, explicitly including hardware evidence (the device workflows in .github/workflows/device-nightly.yml and device-real-nightly.yml) and the PR checks in .github/workflows/ci.yml. Never claim that every case was reproduced when only the shipped tests or the failing inputs named in the findings were run.
 
 For a submitted review on an already queued main PR, use the leading lines
 `ROLE: REVIEWER (<name>)`, `COMMIT: <40-character head>`, and
