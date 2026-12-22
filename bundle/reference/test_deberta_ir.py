@@ -19,6 +19,8 @@ class DebertaIrTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "s64"
             export(BUNDLE, out, 64)
+            # The entire export should be movable immediately after validation.
+            out = out.rename(out.with_name("published"))
             receipt = json.loads((out / "cpu.json").read_bytes())
             self.assertEqual(receipt["device"], "CPU")
             self.assertEqual(receipt["fixed_seq"], 64)
