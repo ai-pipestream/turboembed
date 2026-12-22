@@ -296,6 +296,9 @@ fn a_following_duration_cannot_erase_a_date_or_the_end_of_a_range() {
     let seconds = |s| DateTime::parse(s).map(DateTime::local_seconds);
     let may = seconds("2027-05-12T00:00");
     for (text, date, start, end) in [
+        ("Errors started after 5.12 - several days of logs are missing.", "after 5.12", may, None),
+        ("before 5.12 - a few days of downtime", "before 5.12", None, may),
+        ("until 5.12 – several days of downtime", "until 5.12", None, may),
         ("since 5.12 and several days of logs", "since 5.12", may, None),
         ("before 5.12 and a few days later", "before 5.12", None, may),
         ("after 5.12 and two business days later", "after 5.12", may, None),
@@ -417,5 +420,37 @@ fn a_vague_count_does_not_depend_on_its_position_in_a_sentence() {
         assert_eq!(&text[span.range()], expected, "{text}");
         assert_eq!(rows.get(i).start, DateTime::parse(&format!("{start}T00:00")).map(DateTime::local_seconds));
         assert!(spans.next().is_none(), "{text}");
+    }
+}
+
+#[test]
+fn count_connectors_and_shift_directions_share_the_same_decimal_guard() {
+    let annotator = TimeAnnotator::english();
+    for connector in ["to", "until", "through", "thru", "till", "til"] {
+        for (prefix, tail, date) in [
+            ("", "3 business days from today", "2026-07-17"),
+            ("from ", "3 working days after today", "2026-07-17"),
+            ("", "several business days after today", "2026-07-17"),
+            ("", "several working days before today", "2026-07-09"),
+            ("", "3 business days ago", "2026-07-09"),
+        ] {
+            let text = format!("{prefix}1.5 {connector} {tail}");
+            let rows = annotator.find(&text, ViewId::SOURCE, DateTime::parse("2026-07-14T00:00"));
+            // As with fractional months, "until" and "till" can
+            // independently introduce an upper bound on the move.
+            let upper = matches!(connector, "until" | "till");
+            let surface = if upper { format!("{connector} {tail}") } else { tail.to_owned() };
+            let at = DateTime::parse(&format!("{date}T00:00")).map(DateTime::local_seconds);
+            let (start, end) = if upper { (None, at) } else { (at, None) };
+            let actual: Vec<_> = rows
+                .spans
+                .iter()
+                .map(|(i, s)| {
+                    let row = rows.get(i);
+                    (&text[s.range()], row.timex, row.start, row.end)
+                })
+                .collect();
+            assert_eq!(actual, [(surface.as_str(), date, start, end)], "{text}");
+        }
     }
 }

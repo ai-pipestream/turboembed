@@ -234,8 +234,7 @@ fn counts_unit(c: &Ctx<'_>) -> bool {
     // A moved point can also end an explicit calendar range, as in
     // "from 5.12 until seven business days ago". Its magnitude says
     // nothing about the month. Use the range syntax and the anchor.
-    let calendar_link = matches!(c.word(end), "until" | "through" | "till" | "til" | "thru");
-    let explicit = calendar_link || matches!(before, Some("from" | "between"));
+    let explicit = matches!(before, Some("from" | "between"));
     let date_comment = dash && matches!(before, Some("on" | "since"));
     let amount_start = end + 1;
     c.nodes_at(amount_start, AMOUNT).chain(c.nodes_at(amount_start, crate::lang::en::NUM)).any(|amount| {
@@ -248,17 +247,26 @@ fn counts_unit(c: &Ctx<'_>) -> bool {
             if span.has_paragraph_break() || span.has_skipped_address() {
                 return false;
             }
-            let endpoint = explicit || date_comment || (vague && !dash);
-            if !endpoint {
+            // A move anchored on a relative day is a count for all
+            // connectors. A concrete date in "from 5.12 to a few days
+            // after 5.20" is instead evidence for a calendar interval.
+            if !explicit && !vague && !date_comment {
                 return true;
             }
-            // Only a "from" that belongs to this move can tie the
-            // amount to its anchor. An unrelated clause cannot.
-            let moved = c.nodes_at(amount_start, DT).any(|dt| dt.end as usize > tail);
-            if moved && !calendar_link && c.word(tail) == "from" {
-                return true;
+            let mut moves = c.nodes_at(amount_start, DT).filter(|dt| dt.end as usize > tail);
+            let Some(point) = moves.next() else {
+                // A spaced dash can introduce a separate comment, as
+                // in "after 5.12 - several days of logs are missing".
+                return !(date_comment || dash && vague);
+            };
+            match c.word(tail) {
+                "from" | "after" | "before" => !matches!(
+                    crate::lang::en::time::plain(c, &point.value).map(|p| p.date),
+                    Some(DateSpec::Cal { month: 1.., .. })
+                ),
+                "ago" => dash && !date_comment && !explicit,
+                _ => false,
             }
-            !date_comment && !moved
         })
     })
 }

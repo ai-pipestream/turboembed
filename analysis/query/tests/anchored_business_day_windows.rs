@@ -113,9 +113,14 @@ fn conjunction_joins_counts_only_after_between() {
     assert_eq!(analysis.filters.len(), 1);
     let (f, _) = analysis.temporal_filters().next().unwrap();
     assert_eq!(&vague[f.span.range()], "today");
-    let pair = "between 1.5 and 3 business days from today";
-    assert!(analyzer.analyze(pair).unwrap().filters.is_empty());
-    assert!(profile.analyze(pair).unwrap().filters.is_empty());
+    for pair in [
+        "between 1.5 and 3 business days from today",
+        "1.5 until 3 business days from today",
+        "from 1.5 to 3 business days after today",
+    ] {
+        assert!(analyzer.analyze(pair).unwrap().filters.is_empty());
+        assert!(profile.analyze(pair).unwrap().filters.is_empty());
+    }
 }
 
 #[test]
