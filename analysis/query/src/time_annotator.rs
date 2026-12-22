@@ -525,6 +525,7 @@ impl QueryTimeAnnotator {
             {
                 ends[tok_hi] as usize
             } else if self.is_spanish && crate::clock_window::peek_after_half(text, starts, ends, tok_hi) {
+                // The grammar decides the half from the next word (`y media\ndocena`).
                 ends[tok_hi] as usize
             } else if self.is_spanish
                 && let Some(end) = bare_hour_follower_end(text, starts, ends, tok_hi)
