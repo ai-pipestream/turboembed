@@ -851,6 +851,14 @@ In what a release holds:
   the Java Maven stub artifact and the Python wheel, generated with
   pinned `protoc`, gRPC and protobuf versions (docs/release.md); this is
   the first tag to carry them (#1345, #1366).
+- `SHA256SUMS` over every asset of the release; their build provenance,
+  one SLSA attestation signed by the release workflow, as
+  `turboembed-v<version>-provenance.jsonl` and in the repository's
+  attestations; and `install.sh` (Linux, macOS) and `install.ps1`
+  (Windows), which check an archive against the manifest and, where the
+  GitHub CLI is installed, its provenance before unpacking it, with
+  `TURBO_INSTALL_REQUIRE_CHECKSUM` and `TURBO_INSTALL_REQUIRE_ATTESTATION`
+  to make either check mandatory (docs/setup/verify-downloads.md) (#4724).
 - `turboembed-<version>-py3-none-any.whl`, the Python client library
   over the gRPC API (`clients/python/turboembed`): typed embeddings
   (`ModelInfer`, split at the model's `max_batch`), reranking with
