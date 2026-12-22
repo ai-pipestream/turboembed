@@ -1177,6 +1177,19 @@ In what a release holds:
   every model (docs/gliner.md, Sessions and limits in the server;
   docs/metrics.md) (#4725).
 
+- `turbo-kserve`: an `AnalyzeDocumentProgressive` step whose ask for a
+  session is refused because the model's queue is full now fails with
+  `TURBO_E_BUSY`, the code a unary call refused by the same queue gets,
+  where it reported `TURBO_E_INTERNAL`: the embedding steps,
+  `turbo:sat`, `turbo:gliner` and `turbo:zero-shot-relations`. The
+  step's `AnalysisStepFailure` and each layer it could not write carry
+  the new error kind `LAYER_ERROR_KIND_BUSY` (16), and
+  `turbo_kserve_steps_total` counts the step under `TURBO_E_BUSY`. A
+  client generated before this reads the kind as an unknown number. A
+  document graph records such a failure as a new error record, which an
+  older reader refuses (docs/grpc.md, Flags; docs/gliner.md, Sessions
+  and limits in the server).
+
 ### Fixed
 
 - `ProjectSearchDocument`, `InspectDocumentWindow` and `turbo-stem:terms`

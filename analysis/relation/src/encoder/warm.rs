@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use turbo::deberta::Config;
 use turbo::status::{Error, INTERNAL};
 
-use super::{DebertaEncoder, EncoderStates, Run, Table};
+use super::{DebertaEncoder, EncoderStates, Run, RunFailure, Table};
 
 impl Table {
     /// `run`'s row and ranges through its session into `out`.
@@ -73,11 +73,11 @@ impl EncoderStates for EverySession<'_> {
         self.encoder.config()
     }
 
-    fn states(&self, ids: &[u32], at: &[usize], out: &mut Vec<f32>) -> Result<(), String> {
+    fn states(&self, ids: &[u32], at: &[usize], out: &mut Vec<f32>) -> Result<(), RunFailure> {
         self.encoder.warm(ids, at, out).map_err(|e| {
             let message = e.message.clone();
             self.failed.replace(Some(e));
-            message
+            message.into()
         })
     }
 }

@@ -564,6 +564,13 @@ The encoder sessions of a GLiNER, GLiNER2 or GLiREL package stand behind
 the same queue: a `turbo:gliner` or `turbo:zero-shot-relations` step of
 `AnalyzeDocumentProgressive` asks for a session in its call's lane
 ([gliner.md](gliner.md), Sessions and limits in the server).
+A step of `AnalyzeDocumentProgressive` that is refused this way, an
+embedding step or one on a package, does not end the call: the step's
+`AnalysisStepFailure` carries `TURBO_E_BUSY`, and so does each layer
+it could not write, with the error kind `LAYER_ERROR_KIND_BUSY`
+([grpc-analysis.md](grpc-analysis.md)). The steps that read a shared
+word encoder (the tagging heads) report such a refusal as an annotator
+failure, `TURBO_E_INTERNAL`.
 The value may also be spelled `PRIORITY_INTERACTIVE` or `PRIORITY_BULK`,
 and surrounding whitespace is ignored; any other value, or one that is not
 ASCII, is refused with `INVALID_ARGUMENT` by every call that reads the

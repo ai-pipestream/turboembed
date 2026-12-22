@@ -654,6 +654,14 @@ release packages is recorded in
 The step's layer error, in the step failure, the complete graph and
 the receipt, has kind `LAYER_ERROR_KIND_LIMIT` and the same code.
 
+A model step whose ask for a session finds the model's queue full
+([grpc.md](grpc.md), Flags) fails with `TURBO_E_BUSY`, and its layer
+error has kind `LAYER_ERROR_KIND_BUSY`: the vector steps
+(`turbo:sentence-vectors`, `turbo:chunk-vectors` and the others that
+write vectors), `turbo:sparse`, `turbo:sat`, `turbo:gliner` and
+`turbo:zero-shot-relations`. The input and the model are sound, and
+the same call may be made again.
+
 When normalization view steps (`turbo:normalize`, `turbo:normalize:unicode-form`,
 `turbo:normalize:case-fold`, `turbo:normalize:whitespace`, `turbo:normalize:clean-text`, and
 `turbo-structure:project`) precede tokenization, subword segmentation, chunking,

@@ -236,3 +236,22 @@ fn an_over_limit_error_round_trips_through_records_and_wire() {
         Some(&Status::Failed(Error::Annotator { annotator: "custom", detail: String::new() }))
     );
 }
+
+#[test]
+fn a_busy_error_round_trips_through_records_and_wire() {
+    let mut doc = Document::new("aa bb");
+    let key = Key::<Tokens>::DEFAULT.id();
+    let busy = Error::Busy { annotator: "turbo:gliner" };
+    assert_eq!(busy.to_string(), "turbo:gliner: no session is free and no more may wait for one");
+    doc.fail(key, busy.clone(), Provenance::by("turbo:gliner")).unwrap();
+    let mut codecs = Codecs::new();
+    turbo_analysis_layers::export::register_codecs(&mut codecs);
+    let graph = export(&doc, &codecs).unwrap();
+    assert_eq!(graph.layers[0].status, StatusRecord::Failed(ErrorRecord::Busy { annotator: "turbo:gliner".into() }));
+    let wire = graph.to_bytes().unwrap();
+    assert_eq!(DocumentGraph::from_bytes(&wire).unwrap(), graph);
+    // The borrowed reader steps over the record to the layers after it.
+    let dir = DocumentGraphRef::parse(&wire).unwrap();
+    let restored = dir.import_selected(&codecs, &[("turbo:tokens", "")]).unwrap();
+    assert_eq!(restored.status(key), Some(&Status::Failed(busy)));
+}

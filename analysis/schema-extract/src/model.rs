@@ -350,7 +350,7 @@ pub fn run<'a>(
         .copied()
         .collect();
     let mut data = Vec::new();
-    encoder.states(&prompt.ids, &at, &mut data).map_err(ExtractError::Model)?;
+    encoder.states(&prompt.ids, &at, &mut data).map_err(|failure| ExtractError::Model(failure.detail))?;
     let d = encoder.config().hidden;
     let row = |i: usize| &data[i * d..(i + 1) * d];
     let n = prompt.token_first.len();

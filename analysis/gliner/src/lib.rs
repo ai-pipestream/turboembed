@@ -40,7 +40,7 @@ use std::sync::{Mutex, PoisonError};
 pub use subwords::GlinerSubwords;
 use turbo::{deberta::Encoder, sentencepiece::SentencePiece};
 use turbo_analysis::ModelRef;
-use turbo_analysis_embed::EncoderOptions;
+use turbo_analysis_embed::{EncoderOptions, RunFailure};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Candidate {
@@ -373,18 +373,22 @@ impl Model {
         schema: &ExtractionSchema,
         work: &mut heads::Work,
     ) -> Result<Vec<Vec<Candidate>>, String> {
-        self.score_batch_for(packed, schema, None, work)
+        Ok(self.score_batch_for(packed, schema, None, work)?)
     }
+    /// A failure says whether it was only a run gate's refusal for now.
     pub(crate) fn score_batch_for(
         &self,
         packed: &[&PackedInput],
         schema: &ExtractionSchema,
         threshold: Option<f32>,
         work: &mut heads::Work,
-    ) -> Result<Vec<Vec<Candidate>>, String> {
+    ) -> Result<Vec<Vec<Candidate>>, RunFailure> {
         let table = match &self.encoder {
             Backend::Table(t, _) if self.lora.is_none() => t,
-            _ => return packed.iter().map(|p| self.score_packed_for(p, schema, threshold, work)).collect(),
+            _ => {
+                let each = packed.iter().map(|p| self.score_packed_for(p, schema, threshold, work));
+                return Ok(each.collect::<Result<_, String>>()?);
+            }
         };
         for p in packed {
             p.check(&self.config, self.encoder.config(), schema.labels().len())?;
