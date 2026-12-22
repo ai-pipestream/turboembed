@@ -75,9 +75,9 @@ fn the_stream_ceiling_comes_from_its_flag_or_its_variable() {
     assert_eq!(a.max_stream_bytes, 2 << 30);
     let a = args("--listen 127.0.0.1:0 --admin --max-message-bytes 1024 --max-stream-bytes 4096").unwrap();
     assert_eq!(a.max_stream_bytes, 4096);
-    let env = |k: &str| (k == ENV_MAX_STREAM_BYTES).then(|| "8589934592".to_string());
+    let env = |k: &str| (k == ENV_MAX_STREAM_BYTES).then(|| "1073741824".to_string());
     let a = Args::parse_with("--listen 127.0.0.1:0 --admin".split(' ').map(String::from), env).unwrap();
-    assert_eq!(a.max_stream_bytes, 8 << 30);
+    assert_eq!(a.max_stream_bytes, 1 << 30);
     let e = args("--listen 127.0.0.1:0 --admin --max-stream-bytes 1024").unwrap_err();
     assert!(e.contains("under max message bytes"), "{e}");
     let e = args("--listen 127.0.0.1:0 --admin --max-stream-bytes 2GiB").unwrap_err();
@@ -86,6 +86,30 @@ fn the_stream_ceiling_comes_from_its_flag_or_its_variable() {
     assert!(e.contains("twice"), "{e}");
     assert_eq!(max_reply_bytes(64 << 20), 256 << 20);
     assert_eq!(max_reply_bytes(512 << 20), 512 << 20);
+}
+
+#[test]
+fn limits_at_protobufs_ceiling_stay_and_one_byte_over_is_refused() {
+    let base = "--listen 127.0.0.1:0 --admin";
+    // The 2 GiB ceiling itself stays accepted for both limits at once.
+    let top: u64 = 2 << 30;
+    let a = args(&format!("{base} --max-message-bytes {top} --max-stream-bytes {top}")).unwrap();
+    assert_eq!((a.max_message_bytes as u64, a.max_stream_bytes), (top, top));
+    // One byte over is a startup refusal naming the flag and the ceiling.
+    let e = args(&format!("{base} --max-message-bytes {}", top + 1)).unwrap_err();
+    assert!(e.contains("--max-message-bytes") && e.contains("2147483648"), "{e}");
+    let e = args(&format!("{base} --max-stream-bytes {}", top + 1)).unwrap_err();
+    assert!(e.contains("--max-stream-bytes") && e.contains("2147483648"), "{e}");
+    // The variables answer to the same ceiling.
+    let env = |k: &str| (k == ENV_MAX_MESSAGE_BYTES).then(|| (top + 1).to_string());
+    let e = Args::parse_with(base.split_whitespace().map(String::from), env).unwrap_err();
+    assert!(e.contains("--max-message-bytes") && e.contains("2147483648"), "{e}");
+    let env = |k: &str| (k == ENV_MAX_STREAM_BYTES).then(|| (top + 1).to_string());
+    let e = Args::parse_with(base.split_whitespace().map(String::from), env).unwrap_err();
+    assert!(e.contains("--max-stream-bytes") && e.contains("2147483648"), "{e}");
+    // Over-ceiling message bytes fail on their own flag, not the relation.
+    let e = args(&format!("{base} --max-message-bytes {}", top + 1)).unwrap_err();
+    assert!(!e.contains("under max message bytes"), "{e}");
 }
 
 #[test]
