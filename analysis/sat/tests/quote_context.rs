@@ -52,7 +52,7 @@ fn from_parts(text: &str, parts: &[&str]) -> ByteSpans {
 #[test]
 #[ignore = "requires the real sealed SaT-3L bundle and the frozen document fixture TSV"]
 fn real_sat_3l_cjk_quote_receipt() {
-    let bundle = std::env::var("TURBO_TEST_SAT_BUNDLE").expect("set TURBO_TEST_SAT_BUNDLE");
+    let bundle = turbo_pins::require(std::env::var_os("TURBO_TEST_SAT_BUNDLE").expect("set TURBO_TEST_SAT_BUNDLE"));
     let fixture = std::env::var("TURBO_TEST_QUOTE_DOCUMENTS").expect("set TURBO_TEST_QUOTE_DOCUMENTS");
     let data = std::fs::read_to_string(fixture).unwrap();
     assert_eq!(
@@ -66,7 +66,7 @@ fn real_sat_3l_cjk_quote_receipt() {
         ..SatOptions::default()
     };
     let build = |lang| {
-        let d = QuoteContextDetector::open(lang, Path::new(&bundle), &options).unwrap();
+        let d = QuoteContextDetector::open(lang, &bundle, &options).unwrap();
         let exec = d.execution().unwrap();
         let model = d.model().unwrap();
         assert_eq!(exec.backend, "cpu");
