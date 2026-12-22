@@ -113,11 +113,16 @@ class StreamTest(unittest.TestCase):
         for damage in ("axis", "eps", "gain", "mask", "residual", "half"):
             with self.subTest(damage=damage), self.assertRaises(ValueError):
                 lift_stream(encoder(damage=damage), 1)
-        # A new layer may not take a name the graph already uses.
-        for suffix in ("embeddings/mask/rank4_1", "embeddings/mask/rank3"):
+        # A new layer may not take a name the graph already uses: an entry, an exit, a lifted constant.
+        for suffix in ("embeddings/mask/rank4_1", "embeddings/mask/rank3", None):
             taken = encoder()
-            next(node for node in taken.get_ordered_ops() if node.get_type_name() == "Gather").set_friendly_name(suffix)
-            with self.subTest(taken=suffix), self.assertRaisesRegex(ValueError, "is taken"):
+            layers = {node.friendly_name: node for node in taken.get_ordered_ops()}
+            if suffix is None:
+                # Constants are named by the build, so read this graph's own gain.
+                suffix = next(value.get_node().friendly_name for value in layers["embeddings/gain"].input_values()
+                              if value.get_node().get_type_name() == "Constant") + "/rank4"
+            next(node for node in layers.values() if node.get_type_name() == "Gather").set_friendly_name(suffix)
+            with self.subTest(taken=suffix), self.assertRaisesRegex(ValueError, f"{suffix} is taken"):
                 lift_stream(taken, 1)
         for layers in (0, 2):
             with self.subTest(layers=layers), self.assertRaises(ValueError):
