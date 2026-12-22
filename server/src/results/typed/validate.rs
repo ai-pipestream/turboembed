@@ -16,6 +16,7 @@ mod quotations;
 mod receipt;
 mod shared;
 mod token_graph;
+mod words;
 
 pub(crate) use envelope::check_provenance_digests;
 pub(crate) use quality::check_metrics;
@@ -90,17 +91,6 @@ fn check_token_range(tlen: TargetLen, what: &str, lid: &str, i: usize, s: u32, e
         return Err(bad(format!("{lid}[{i}] {what} has empty or inverted token range {s}..{e}")));
     }
     check_token_end(tlen, what, lid, i, e)
-}
-
-/// A word's token range. A mark, a word outside every token, has the empty
-/// range `t..t` at the gap before token `t` and must carry its own bytes;
-/// any other word covers at least one token.
-fn check_word_token_range(tlen: TargetLen, lid: &str, i: usize, w: &WordAnnotation) -> Result<(), Failure> {
-    let (s, e) = (w.token_start, w.token_end);
-    if s == e && w.subspan.is_some() {
-        return check_token_end(tlen, "word", lid, i, e);
-    }
-    check_token_range(tlen, "word", lid, i, s, e)
 }
 
 fn check_token_end(tlen: TargetLen, what: &str, lid: &str, i: usize, e: u32) -> Result<(), Failure> {
@@ -238,6 +228,8 @@ struct LayerCtx<'a> {
     known_models: &'a HashSet<&'a str>,
     layer_lengths: &'a HashMap<(&'a str, &'a str), usize>,
     token_len: TargetLen,
+    /// For a words layer, its tokens' extents (`words::token_extents`).
+    token_extents: Vec<Option<(u32, u32)>>,
     entity_len: TargetLen,
     target_lengths: HashMap<(&'a str, &'a str), usize>,
     table_ids: HashSet<u32>,
@@ -430,6 +422,7 @@ fn validate_layer(
         known_models,
         layer_lengths,
         token_len,
+        token_extents: words::token_extents(msg, layer),
         entity_len,
         target_lengths,
         table_ids: layer

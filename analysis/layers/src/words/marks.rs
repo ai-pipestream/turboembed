@@ -60,18 +60,22 @@ pub(super) fn for_each_mark(text: &str, gap: Span, mut out: impl FnMut(Span)) {
 
 /// The gap before token `t` of `tokens` over `text`: from the end of the
 /// token before it, or the text's start, to its start, or the text's end
-/// after the last token. `None` where two tokens overlap.
+/// after the last token. `None` where two tokens overlap and where `t` is
+/// past the token count.
 pub(super) fn gap_before(text: &str, tokens: &Tokens, t: usize) -> Option<Span> {
     let n = tokens.spans.len();
+    if t > n {
+        return None;
+    }
     let from = if t == 0 { 0 } else { tokens.spans.get(Ix::new(t as u32 - 1)).end };
-    let to = if t >= n { text.len() as u32 } else { tokens.spans.get(Ix::new(t as u32)).start };
+    let to = if t == n { text.len() as u32 } else { tokens.spans.get(Ix::new(t as u32)).start };
     (from <= to).then(|| Span::new(from, to))
 }
 
 /// What [`Words::check_against`] asks of mark `i`, which names the gap
 /// before token `t`: its bytes `sub` inside that gap, on character
 /// boundaries of `text`.
-pub(super) fn check_mark(text: &str, tokens: &Tokens, i: usize, t: usize, sub: Span) -> Result<(), String> {
+fn mark_in_gap(text: &str, tokens: &Tokens, i: usize, t: usize, sub: Span) -> Result<(), String> {
     if !gap_before(text, tokens, t).is_some_and(|gap| gap.contains(sub)) {
         return Err(format!("word {i} mark {}..{} is not in the gap before token {t}", sub.start, sub.end));
     }
@@ -89,6 +93,20 @@ fn breaks_line(text: &str, from: u32, to: u32) -> bool {
 }
 
 impl Words {
+    /// Holds word `w`, a mark, to the gap it names: its bytes inside the
+    /// gap before the token of its empty range, on character boundaries of
+    /// `text`. Every boundary that takes words from a caller asks this of
+    /// each mark, since a mark is placed among the words by its range and
+    /// read by its bytes. A word in no token with no bytes of its own is
+    /// refused too.
+    pub fn check_mark(&self, text: &str, tokens: &Tokens, w: Ix<Words>) -> Result<(), String> {
+        let (i, r) = (w.get(), self.tokens[w.get()]);
+        match self.subspan_of(w) {
+            Some(sub) if r.is_empty() => mark_in_gap(text, tokens, i, r.start.get(), sub),
+            _ => Err(format!("word {i} is no mark: it has no empty token range with a span of its own")),
+        }
+    }
+
     /// Appends a mark: a word outside every token, its bytes `span` in the
     /// gap before token `before` (after the last token when `before` is the
     /// token count).
@@ -137,7 +155,10 @@ impl Words {
             let lead = first - ranges[..first].iter().rev().take_while(|r| r.is_empty() && r.start == a).count();
             let trail = last + ranges[last..].iter().take_while(|r| r.is_empty() && r.start == b).count();
             let from = cut_at.take().unwrap_or(lead);
-            let to = if runs.get(k + 1).is_some_and(|next| next.start == b) {
+            // A run that starts past the last token is refused on its own
+            // turn; there is no gap to part ahead of it.
+            let meets = b.get() < tokens.spans.len() && runs.get(k + 1).is_some_and(|next| next.start == b);
+            let to = if meets {
                 let cut = self.cut(text, tokens, b.get(), last, trail);
                 cut_at = Some(cut);
                 cut

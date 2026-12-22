@@ -308,7 +308,9 @@ head reads follows from the request, by one rule:
   the index of the token it comes before, or the token count after the
   last token), its own bytes as its span and `subspan`, and those bytes
   as its form; its offsets convert among UTF-8, UTF-16 and code points
-  as any span's do. What counts as a mark, and which sentence a mark
+  as any span's do. A mark is placed by its token range and read by its
+  bytes, so the two must name the same gap: a graph or a typed document
+  whose mark has its bytes in a token or in another gap is refused. What counts as a mark, and which sentence a mark
   between two sentences belongs to, is below.
 - **The request does not run `turbo-tagger:words`** (the bundle has no
   split head, or the steps are named one by one without it). The same

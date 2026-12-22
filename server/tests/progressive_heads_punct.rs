@@ -122,17 +122,29 @@ async fn the_full_stop_the_tokens_leave_out_is_a_punct_row() {
     offsets_agree(complete, DOC);
 
     // The typed document's check takes the mark, and refuses a word with
-    // an empty token range and no bytes of its own or a gap past the
-    // last one.
+    // an empty token range and no bytes of its own, a gap past the last
+    // one, and a mark whose bytes are in another gap than its range
+    // names (the space ahead of `didn't`) or inside a token.
     assert_eq!(client.round_trip_typed_document(typed.clone()).await.unwrap().into_inner(), typed);
-    for (edit, named) in ["empty or inverted token range 6..6", "token_end 7 exceeds"].into_iter().enumerate() {
+    let refusals = [
+        "empty or inverted token range 6..6",
+        "token_end 7 exceeds",
+        "word mark 3..4 is not in the gap before token 6",
+        "word mark 36..37 is not in the gap before token 6",
+        "word mark 37..38 is not in the gap before token 5",
+    ];
+    for (edit, named) in refusals.into_iter().enumerate() {
         let mut bad = typed.clone();
         let words = bad.layers.iter_mut().find(|l| l.id == "turbo:words").unwrap();
-        let Some(Value::Word(word)) = words.annotations[7].value.as_mut() else { unreachable!() };
-        if edit == 0 {
-            word.subspan = None;
-        } else {
-            (word.token_start, word.token_end) = (7, 7);
+        let stop = &mut words.annotations[7];
+        let Some(Value::Word(word)) = stop.value.as_mut() else { unreachable!() };
+        let own = word.subspan.as_mut().unwrap();
+        match edit {
+            0 => word.subspan = None,
+            1 => (word.token_start, word.token_end) = (7, 7),
+            2 => (own.start, own.end) = (3, 4),
+            3 => (own.start, own.end) = (36, 37),
+            _ => (word.token_start, word.token_end) = (5, 5),
         }
         let refused = client.round_trip_typed_document(bad).await.unwrap_err();
         assert_eq!(refused.code(), tonic::Code::InvalidArgument, "{refused}");

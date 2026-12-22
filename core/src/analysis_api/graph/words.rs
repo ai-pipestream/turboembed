@@ -17,15 +17,15 @@ use crate::analysis_api::{
 };
 use crate::status::{CAPACITY, Error, Result};
 
-/// The rows of `words` over `tokens`, each word's text range given its
-/// view and source coordinates by `coords`. A word outside its tokens,
-/// and one in no token that is no mark with bytes of its own, is refused
-/// by `outside`.
+/// The rows of `words` over `tokens` of `text`, each word's text range
+/// given its view and source coordinates by `coords`. A word outside its
+/// tokens, and one in no token that is no mark with bytes of its own in
+/// the gap it names, is refused by `outside`.
 pub(crate) fn push_words(
     builder: &mut SpanPoolBuilder,
     layer: LayerRef,
     words: &Words,
-    tokens: &Tokens,
+    (text, tokens): (&str, &Tokens),
     coords: &dyn Fn(Span) -> Result<(CoordRange, CoordRange)>,
     outside: &dyn Fn(String) -> Error,
 ) -> Result<()> {
@@ -36,6 +36,11 @@ pub(crate) fn push_words(
         let mark = start == end && words.subspan_of(w).is_some();
         if start > end || end > n || (start == end && !mark) {
             return Err(outside(format!("word {i} token range {start}..{end} is outside its {n} tokens")));
+        }
+        if mark {
+            // A mark is placed by its range and read by its bytes: the
+            // two must name the same gap.
+            words.check_mark(text, tokens, w).map_err(outside)?;
         }
         let explicit = words.form.as_ref().and_then(|f| f[i].as_deref());
         let span = words.subspan_of(w).unwrap_or_else(|| words.token_span(w, tokens));
@@ -69,7 +74,7 @@ pub(crate) fn source_words(builder: &mut SpanPoolBuilder, text: &str, words: &Wo
         let c = coordinate_range(text, &offsets, (span.start, span.end))?;
         Ok((c, c))
     };
-    push_words(builder, layer, words, tokens, &coords, &|m| Error::new(CAPACITY, m))
+    push_words(builder, layer, words, (text, tokens), &coords, &|m| Error::new(CAPACITY, m))
 }
 
 /// The rows of the words layer `id` of `doc`, over the tokens it indexes.
@@ -86,5 +91,6 @@ pub(super) fn extract_words(
     let view = tokens.spans.view();
     let layer_ref = layer_ref(builder, TURBO_ANALYSIS_LAYER_WORDS, id, view)?;
     let coords = |span: Span| mapper.coordinates(view, span);
-    push_words(builder, layer_ref, layer, tokens, &coords, &|m| mapper.invalid(format!("words layer {id}: {m}")))
+    let on = (doc.text(view), tokens);
+    push_words(builder, layer_ref, layer, on, &coords, &|m| mapper.invalid(format!("words layer {id}: {m}")))
 }

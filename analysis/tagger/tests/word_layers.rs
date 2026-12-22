@@ -101,6 +101,9 @@ fn punctuation_the_tokens_leave_out_is_read_as_a_treebank_word() {
     // The full stop ends the first sentence, the quotation mark that
     // touches `Bob` opens the second.
     let seqs = word_sequences(text, &toks, &words, &[vec![0, 1, 2, 3, 4], vec![5, 6]]).unwrap();
+    // A sentence of tokens the view does not hold is refused, not read.
+    let past = word_sequences(text, &toks, &words, &[vec![0, 1, 2, 3, 4, 5, 6], vec![7]]).unwrap_err();
+    assert!(past.contains("outside the tokens"), "{past}");
     let forms = word_forms(view, &toks, &words, &seqs);
     assert_eq!(forms, [vec!["Ann", "walk", "ed", ",", "the", "dog", "ran", "."], vec!["\"", "Bob", "\"", "sat", "."]]);
 

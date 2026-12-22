@@ -183,11 +183,11 @@ impl Words {
             if r.end.get() > n {
                 return Err(format!("word {i} points at token {} of {n}", r.end.get().max(1) - 1));
             }
-            let Some(sub) = self.subspan_of(Ix::new(i as u32)) else { continue };
             if r.is_empty() {
-                marks::check_mark(text, tokens, i, r.start.get(), sub)?;
+                self.check_mark(text, tokens, Ix::new(i as u32))?;
                 continue;
             }
+            let Some(sub) = self.subspan_of(Ix::new(i as u32)) else { continue };
             let span = self.token_span(Ix::new(i as u32), tokens);
             if sub.start < span.start || sub.end > span.end {
                 return Err(format!(

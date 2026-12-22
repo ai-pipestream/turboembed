@@ -183,6 +183,10 @@ fn each_sentence_owns_the_marks_that_are_its() {
     assert!(refused(&[IxRange::new(1, 1)]).contains("empty"));
     assert!(refused(&[IxRange::new(0, 4)]).contains("outside the tokens"));
     assert!(refused(&[IxRange::new(0, 2), IxRange::new(1, 3)]).contains("starts before"));
+    // A run that meets the last token's end and holds no token of the
+    // layer is refused as any run outside the tokens is.
+    assert!(refused(&[IxRange::new(0, 3), IxRange::new(3, 4)]).contains("outside the tokens"));
+    assert!(refused(&[IxRange::new(2, 3), IxRange::new(3, 3)]).contains("empty"));
 }
 
 #[test]
@@ -218,6 +222,19 @@ fn a_mark_must_lie_in_the_gap_it_names() {
     let mut past = Words::new();
     past.push_mark(Ix::new(3), Span::new(2, 3));
     assert!(past.check_against(text, &tokens).unwrap_err().contains("points at token 2 of 2"));
+
+    // The one mark's own check, which a boundary that reads words asks
+    // without the rest of `check_against`: the same answers, and a word
+    // of a token is no mark.
+    let good = layer(1, Span::new(2, 3));
+    assert_eq!(good.check_mark(text, &tokens, Ix::new(1)), Ok(()));
+    assert!(good.check_mark(text, &tokens, Ix::new(0)).unwrap_err().contains("is no mark"));
+    let elsewhere = layer(1, Span::new(4, 5));
+    assert!(elsewhere.check_mark(text, &tokens, Ix::new(1)).unwrap_err().contains("gap before token 1"));
+    assert!(past.check_mark(text, &tokens, Ix::new(0)).unwrap_err().contains("gap before token 3"));
+    // Off a character boundary of the text.
+    let (text, tokens) = ("a \u{00AB} b", search_tokens("a \u{00AB} b", &["a", "b"]));
+    assert!(layer(1, Span::new(2, 3)).check_mark(text, &tokens, Ix::new(1)).unwrap_err().contains("character"));
 }
 
 #[test]
