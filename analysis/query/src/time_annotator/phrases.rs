@@ -1,5 +1,29 @@
 use super::*;
 
+/// `night-time` is one part of the day, as the document grammar reads it.
+pub(super) fn night_time_tail(text: &str, starts: &[u32], ends: &[u32], k: usize, is_spanish: bool) -> bool {
+    let word = |i: usize, w: &str| text[starts[i] as usize..ends[i] as usize].eq_ignore_ascii_case(w);
+    !is_spanish
+        && word(k, "time")
+        && ((k > 0 && word(k - 1, "night"))
+            || (k > 1 && &text[starts[k - 1] as usize..ends[k - 1] as usize] == "-" && word(k - 2, "night")))
+}
+
+/// `night-time` is one part of the day, not the cached `tomorrow night`.
+pub(super) fn night_time_changes_cached(
+    text: &str,
+    starts: &[u32],
+    ends: &[u32],
+    k: usize,
+    trig_hi: usize,
+    is_spanish: bool,
+) -> bool {
+    !is_spanish
+        && trig_hi > 0
+        && text[starts[k] as usize..ends[k] as usize].eq_ignore_ascii_case("time")
+        && text[starts[trig_hi - 1] as usize..ends[trig_hi - 1] as usize].eq_ignore_ascii_case("night")
+}
+
 pub(super) fn build_common_phrases(
     inner: &TimeAnnotator,
     phrases: &'static [&'static str],
