@@ -63,7 +63,7 @@ fn headed(surface: &str, op: QueryComparisonOp, bound_surface: &str, bound_start
 fn the_issue_row_reads_as_the_tomorrow_form_does() {
     use QueryComparisonOp::Lt;
     check(
-        &["en", "es"],
+        &["en", "es", "nl"],
         &[
             (
                 "less than 3 days starting july 20 morning",
@@ -96,7 +96,7 @@ fn every_head_and_part_reads_as_the_tomorrow_form_does() {
     use QueryComparisonOp::{Gte, Lt, Lte};
     let whole = |q: &'static str| (q, vec![(q.to_owned(), Gte, Some(local("2026-07-23T08:00")), None, None)], "");
     check(
-        &["en", "es"],
+        &["en", "es", "nl"],
         &[
             (
                 "at most 3 days starting july 20 morning",
@@ -133,7 +133,7 @@ fn every_head_and_part_reads_as_the_tomorrow_form_does() {
 fn neighbouring_forms_keep_their_readings() {
     use QueryComparisonOp::{Lt, Range};
     check(
-        &["en", "es"],
+        &["en", "es", "nl"],
         &[
             (
                 "3 days starting july 20 morning",
@@ -181,7 +181,100 @@ fn neighbouring_forms_keep_their_readings() {
                 headed("less than 3 days", Lt, "starting friday morning", "2026-07-17T08:00"),
                 "",
             ),
+            (
+                "less than 3 days starting christmas morning",
+                vec![
+                    (
+                        "less than 3 days starting christmas".to_owned(),
+                        Range,
+                        Some(local("2026-12-25T00:00")),
+                        Some(local("2026-12-28T00:00")),
+                        THREE_DAYS,
+                    ),
+                    ("morning".to_owned(), Range, Some(28_800), Some(43_200), Some(14_400_000)),
+                ],
+                "",
+            ),
         ],
+    );
+}
+
+/// A longer point the chart holds only across a paragraph break or a
+/// skipped address (through a comma, a period, `the` or `of` after the
+/// month) is no reading `keep` would stand, so it must not veto the
+/// bounded month span main binds. The same forms with the day joined
+/// still decline the month alone.
+#[test]
+fn a_longer_point_across_a_break_does_not_veto_the_month_span() {
+    use QueryComparisonOp::{Gte, Lt, Range};
+    let july_span = |surface: &'static str| {
+        vec![(surface.to_owned(), Range, Some(local("2026-07-01T00:00")), Some(local("2026-07-04T00:00")), THREE_DAYS)]
+    };
+    let year = (
+        "2026".to_owned(),
+        Range,
+        Some(local("2026-01-01T00:00")),
+        Some(local("2027-01-01T00:00")),
+        Some(31_536_000_000),
+    );
+    let morning = ("morning".to_owned(), Range, Some(28_800), Some(43_200), Some(14_400_000));
+    check(
+        &["en", "es", "nl"],
+        &[
+            ("less than 3 days starting july\n\n20", july_span("less than 3 days starting july"), "20"),
+            ("less than 3 days starting july,\n\n20", july_span("less than 3 days starting july"), "20"),
+            ("less than 3 days starting jul.\n\n20", july_span("less than 3 days starting jul"), "20"),
+            ("less than 3 days starting july,\u{2029}20", july_span("less than 3 days starting july"), "20"),
+            (
+                "more than 3 days starting july,\n\n20",
+                vec![("more than 3 days starting july".to_owned(), Gte, Some(local("2026-07-04T00:00")), None, None)],
+                "20",
+            ),
+            ("at most 3 days starting july,\n\n20", july_span("at most 3 days starting july"), "20"),
+            (
+                "no less than 3 days starting july,\n\n20",
+                vec![(
+                    "no less than 3 days starting july".to_owned(),
+                    Gte,
+                    Some(local("2026-07-04T00:00")),
+                    None,
+                    None,
+                )],
+                "20",
+            ),
+            (
+                "< 3 days starting july,\n\n20",
+                vec![("< 3 days starting july".to_owned(), Lt, None, Some(local("2026-07-01T00:00")), None)],
+                "20",
+            ),
+            // Joined, the longer point still cuts the month alone.
+            (
+                "less than 3 days starting july, 20 morning",
+                headed("less than 3 days", Lt, "starting july, 20 morning", "2026-07-20T08:00"),
+                "",
+            ),
+        ],
+    );
+    let mut with_year = july_span("less than 3 days starting july");
+    with_year.push(year.clone());
+    let mut with_morning = july_span("less than 3 days starting july");
+    with_morning.push(morning);
+    check(
+        &["en", "es", "nl"],
+        &[
+            ("less than 3 days starting july,\n\n2026", with_year.clone(), ""),
+            ("less than 3 days starting july, \u{2029} 20 morning", with_morning, "20"),
+        ],
+    );
+    check(&["en", "nl"], &[("less than 3 days starting july of\n\n2026", with_year.clone(), "")]);
+    // The Spanish profile leaves the English link in free text.
+    check(&["es"], &[("less than 3 days starting july of\n\n2026", with_year, "of")]);
+    check(&["en"], &[("less than 3 days starting july the\n\n20", july_span("less than 3 days starting july"), "20")]);
+    // The Spanish and Dutch profiles leave the English article in
+    // free text.
+    check(
+        &["es", "nl"],
+        &[("less than 3 days starting july the\n\n20", july_span("less than 3 days starting july"), "the 20")],
     );
 }
 
@@ -214,6 +307,28 @@ fn the_grammar_declines_the_month_alone_span() {
         [
             ("less than 3 days".to_owned(), "P3D".to_owned()),
             ("starting tomorrow morning".to_owned(), "2026-07-15TMO".to_owned())
+        ],
+    );
+    // Across a paragraph break or a skipped address the longer point
+    // is dead, so the bounded month span stands, as on main.
+    assert_eq!(
+        mentions("less than 3 days starting july,\n\n20"),
+        [("less than 3 days starting july".to_owned(), "(2026-07-01,2026-07-04,P3D)".to_owned())],
+    );
+    assert_eq!(
+        mentions("less than 3 days starting july, https://x.example/a 20 morning"),
+        [
+            ("less than 3 days starting july".to_owned(), "(2026-07-01,2026-07-04,P3D)".to_owned()),
+            ("morning".to_owned(), "TMO".to_owned()),
+        ],
+    );
+    assert_eq!(mentions("july,\n\n20"), [("july".to_owned(), "XXXX-07".to_owned())]);
+    // Joined, the longer point still cuts the month alone.
+    assert_eq!(
+        mentions("less than 3 days starting july, 20 morning"),
+        [
+            ("less than 3 days".to_owned(), "P3D".to_owned()),
+            ("starting july, 20 morning".to_owned(), "XXXX-07-20TMO".to_owned())
         ],
     );
 }

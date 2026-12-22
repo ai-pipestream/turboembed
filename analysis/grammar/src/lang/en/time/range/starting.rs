@@ -107,9 +107,12 @@ pub(super) fn cuts_a_part_of_day(v: &[Value], c: &Ctx<'_>) -> bool {
 /// strand the day and its part. The longer point need not end in a
 /// part of the day (`july 20` goes on from `july` too); a point no
 /// longer reading extends, a holiday among them, binds as it did. A
-/// day is never cut this way: its parts are the clause above, graded
-/// parts included out, so `tomorrow` still binds before `early
-/// morning`.
+/// day is never cut this way: its parts are the clause above, which
+/// leaves graded parts out, so `tomorrow` still binds before `early
+/// morning`. A longer point the chart holds only across a paragraph
+/// break or a skipped address, through a token after the month
+/// (`july,`, `jul.`, `july the`, `july of`), is no reading `keep`
+/// would stand, so it cuts nothing.
 fn cuts_a_longer_point(v: &[Value], c: &Ctx<'_>) -> bool {
     if !c.joins_previous(c.end) {
         return false;
@@ -117,7 +120,12 @@ fn cuts_a_longer_point(v: &[Value], c: &Ctx<'_>) -> bool {
     let Some(last) = v.last() else { return false };
     (c.start..c.end).any(|pos| {
         c.nodes_at(pos, DPOINT).any(|n| n.end as usize == c.end && n.value == *last)
-            && [DPOINT, DT, DTP, DATE].into_iter().any(|dim| c.nodes_at(pos, dim).any(|n| n.end as usize > c.end))
+            && [DPOINT, DT, DTP, DATE].into_iter().any(|dim| {
+                c.nodes_at(pos, dim).any(|n| {
+                    let longer = Ctx { start: pos, end: n.end as usize, ..*c };
+                    n.end as usize > c.end && !longer.has_paragraph_break() && !longer.has_skipped_address()
+                })
+            })
     })
 }
 
