@@ -71,7 +71,7 @@ async fn source_sentence_head_keeps_lexical_tokens_and_repairs_served_boundaries
     // consistency rather than real-world language accuracy.
     let forms = FORMS.repeat(4);
     let mut encoder = WordEncoder::open(&dir, &encoder_options(64)).unwrap();
-    let mut features = encoder.features(&[forms.clone()], spec.word_pooling).unwrap();
+    let mut features = encoder.features(std::slice::from_ref(&forms), spec.word_pooling).unwrap();
     let model_input = Example {
         features: features.pop().unwrap(),
         labels: [0, 0, 0, 0, 1].repeat(4),
