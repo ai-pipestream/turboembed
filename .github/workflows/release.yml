@@ -123,6 +123,15 @@ jobs:
           docker run --rm --runtime=runc --network=none --mount "type=bind,src=$pkg,dst=/archive,readonly" \
             ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b \
             /archive/bin/release-devices "cuda npu cpu"
+      - name: serve a model from the extracted archive and check its build info
+        env:
+          ARCHIVE: ${{ steps.package.outputs.name }}
+        run: |
+          sha256sum -c "$ARCHIVE.tar.gz.sha256"
+          smoke=$(mktemp -d "$RUNNER_TEMP/turbo-linux-smoke.XXXXXX")
+          tar xzf "$ARCHIVE.tar.gz" -C "$smoke"
+          bash scripts/check-release-server.sh "$smoke/$ARCHIVE/bin/turbo-kserve" \
+            "$PWD/testdata/tiny-bert-bundle" "$(git rev-parse HEAD)"
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.package.outputs.name }}
@@ -225,28 +234,8 @@ jobs:
           shasum -a 256 -c "$ARCHIVE.tar.gz.sha256"
           smoke=$(mktemp -d "$RUNNER_TEMP/turbo-macos-smoke.XXXXXX")
           tar xzf "$ARCHIVE.tar.gz" -C "$smoke"
-          model="$PWD/testdata/tiny-bert-bundle"
-          check_build_info="$PWD/scripts/check-kserve-build-info.sh"
-          source_sha=$(git rev-parse HEAD)
-          cd "$smoke"
-          server="./$ARCHIVE/bin/turbo-kserve"
-          "$server" --listen 127.0.0.1:0 --metrics-listen 127.0.0.1:0 --model "bundle=$model,device=cpu,sessions=1" >server.log 2>&1 &
-          pid=$!
-          trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
-          for _ in {1..60}; do
-            kill -0 "$pid" 2>/dev/null || break
-            # Probe the loopback port assigned to this process.
-            addr=$(sed -nE 's/^turbo-kserve: listening on (127[.]0[.]0[.]1:[1-9][0-9]*)$/\1/p' server.log)
-            metrics_addr=$(sed -nE 's/^turbo-kserve: metrics on (127[.]0[.]0[.]1:[1-9][0-9]*)$/\1/p' server.log)
-            if [ -n "$addr" ] && [ -n "$metrics_addr" ] && "$server" health --addr "$addr" --service tiny-bert-bundle; then
-              kill -0 "$pid" 2>/dev/null || break
-              bash "$check_build_info" "http://$metrics_addr/metrics" "$source_sha"
-              exit 0
-            fi
-            sleep 1
-          done
-          cat server.log >&2
-          exit 1
+          bash scripts/check-release-server.sh "$smoke/$ARCHIVE/bin/turbo-kserve" \
+            "$PWD/testdata/tiny-bert-bundle" "$(git rev-parse HEAD)"
       - name: build the C example in the extracted archive and embed on the cpu
         env:
           ARCHIVE: ${{ steps.package.outputs.name }}
@@ -370,6 +359,15 @@ jobs:
           sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
           cp "$name/BUILD" "$name.BUILD"
           echo "name=$name" >> "$GITHUB_OUTPUT"
+      - name: serve a model from the extracted archive and check its build info
+        env:
+          ARCHIVE: ${{ steps.package.outputs.name }}
+        run: |
+          sha256sum -c "$ARCHIVE.tar.gz.sha256"
+          smoke=$(mktemp -d "$RUNNER_TEMP/turbo-linux-smoke.XXXXXX")
+          tar xzf "$ARCHIVE.tar.gz" -C "$smoke"
+          bash scripts/check-release-server.sh "$smoke/$ARCHIVE/bin/turbo-kserve" \
+            "$PWD/testdata/tiny-bert-bundle" "$(git rev-parse HEAD)"
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.package.outputs.name }}
@@ -560,7 +558,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: serve the pinned Potion bundle from the extracted Windows archive
+      - name: serve the pinned Potion bundle from the extracted Windows archive and check its build info
         shell: pwsh
         timeout-minutes: 15
         env:
@@ -573,7 +571,8 @@ jobs:
           python -m pip install grpcio==1.85.0 grpcio-tools==1.85.0 protobuf==7.36.2
           $wheel = python clients/python/build_wheel.py --proto-dir server/proto --out-dir "$work/wheel"
           python -m pip install --no-deps $wheel
-          python clients/python/archive_smoke.py "$env:RUNNER_TEMP/$env:ARCHIVE" $model
+          $commit = git rev-parse HEAD
+          python clients/python/archive_smoke.py "$env:RUNNER_TEMP/$env:ARCHIVE" $model $commit
 
   # The cpu backend for Android, through the NDK the runner carries: the
   # JNI binding's libturbo.so for the arm64-v8a and x86_64 ABIs at API

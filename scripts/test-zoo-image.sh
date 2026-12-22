@@ -6,11 +6,18 @@
 # bucket is seeded with its files by SHA-256, so every byte a read returns
 # came through the store. Then server/tests/zoo_image_smoke.rs reads them
 # over gRPC, zoo-remote/tests/zoo_image.rs loads them with the library, and
-# the page is fetched once.
+# the page is fetched once. The server's build info must name the commit the
+# image was built from: TURBO_ZOO_BUILD_COMMIT, else this tree's HEAD (build
+# with --build-arg TURBO_KSERVE_BUILD_COMMIT=$(git rev-parse HEAD)).
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 image=${TURBO_ZOO_IMAGE:-turbo-zoo:ci}
+commit=${TURBO_ZOO_BUILD_COMMIT:-$(git rev-parse HEAD)}
+if [[ ! "$commit" =~ ^[0-9a-f]{40}$ ]]; then
+    echo "TURBO_ZOO_BUILD_COMMIT is not a 40-character commit: $commit" >&2
+    exit 1
+fi
 project="turbo-zoo-smoke-$$"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/turbo-zoo-smoke.XXXXXXXX")
 compose() {
@@ -114,11 +121,13 @@ curl --noproxy '*' --silent --show-error --fail --request POST --header 'content
 source scripts/zoo-smoke-mtls.sh
 
 # The image alone with the page on HTTPS turns healthy: the health check
-# follows the page's scheme. The certificate is made for this run.
+# follows the page's scheme. The certificate is made for this run. Its
+# metrics listener then answers the build info.
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 -subj /CN=zoo.test \
     -keyout "$scratch/page.key" -out "$scratch/page.crt" 2>/dev/null
 chmod a+r "$scratch/page.key" "$scratch/page.crt"
 tls=$(docker run -d -e TURBO_DEMO_TLS_CERT=/tls/page.crt -e TURBO_DEMO_TLS_KEY=/tls/page.key \
+    -e TURBO_KSERVE_METRICS_LISTEN=0.0.0.0:9090 -p 127.0.0.1::9090 \
     -v "$scratch/page.crt:/tls/page.crt:ro" -v "$scratch/page.key:/tls/page.key:ro" "$image")
 health=starting
 for ((attempt = 0; attempt < 90; attempt++)); do
@@ -126,10 +135,11 @@ for ((attempt = 0; attempt < 90; attempt++)); do
     if [[ $health != starting ]]; then break; fi
     sleep 1
 done
-docker rm -f "$tls" >/dev/null
-tls=""
 if [[ $health != healthy ]]; then
     echo "the zoo with the page on HTTPS is $health, not healthy" >&2
     exit 1
 fi
+bash scripts/check-kserve-build-info.sh "http://$(docker port "$tls" 9090/tcp)/metrics" "$commit"
+docker rm -f "$tls" >/dev/null
+tls=""
 echo "zoo image smoke: ok"
