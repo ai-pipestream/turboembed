@@ -268,13 +268,16 @@ fn counts_unit(c: &Ctx<'_>) -> bool {
             if span.has_paragraph_break() || span.has_skipped_address() {
                 return false;
             }
+            if date_comment && vague {
+                return false;
+            }
             let mut moves = c.nodes_at(amount_start, DT).filter(|dt| dt.end as usize > tail);
             let Some(point) = moves.next() else {
-                // A spaced dash can introduce a separate comment, as
-                // in "after 5.12 - several days of logs are missing".
-                let deadline =
-                    before == Some("by") && tail < c.lexed.len() && matches!(c.word(tail), "before" | "after" | "of");
-                return !(date_comment || dash && (vague || deadline));
+                // A qualifier on an independent duration can follow a
+                // date bound ("before 2.15 - three business days before
+                // the deadline"). The qualifier is not a shift anchor.
+                let qualified = tail < c.lexed.len() && matches!(c.word(tail), "before" | "after" | "of");
+                return !(date_comment || dash && (vague || qualified));
             };
             // Only a relative day or the present instant supplies a
             // count anchor here. Named dates, holidays and modified

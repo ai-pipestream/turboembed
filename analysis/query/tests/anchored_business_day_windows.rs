@@ -180,6 +180,12 @@ fn a_dashed_comment_keeps_the_deadline_in_both_query_apis() {
     let profile = turbo_query::QueryAnalysisProfile::with_reference_date(date);
     for (text, expected, until) in [
         ("Submit by 5.12 - three business days before the deadline.", "by 5.12", "2027-05-13T00:00"),
+        ("Submit before 2.15 - three business days before the deadline.", "before 2.15", "2027-02-15T00:00"),
+        (
+            "Submit no later than 2.15 - three business days before the deadline.",
+            "no later than 2.15",
+            "2027-02-16T00:00",
+        ),
         ("Submit by 5.25 - three business days before the deadline.", "by 5.25", "2027-05-26T00:00"),
     ] {
         let plan = analyzer.analyze(text).unwrap();
