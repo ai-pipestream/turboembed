@@ -380,3 +380,38 @@ fn na_takes_an_article_before_a_counted_stretch() {
         ("voor de komende 3 dagen", &["komende 3 dagen|daterange|(2021-06-16,2021-06-19,P3D)|"]),
     ]);
 }
+/// The query grammar reserves an impossible named day ahead of a range
+/// and clips a range bound on an impossible month day, so the chart
+/// returns both endpoints separately (#4753). The document grammar
+/// keeps its own selection.
+#[test]
+fn impossible_endpoints_split_from_the_query_range() {
+    let surfaces = |grammar: &'static DutchTimes, text: &str| -> Vec<String> {
+        let mut p = Parser::new(grammar);
+        p.parse(text);
+        let mut ms = Vec::new();
+        p.select(text, Output::Time, &mut ms);
+        ms.iter().map(|m| text[m.start as usize..m.end as usize].to_string()).collect()
+    };
+    for (text, query, document) in [
+        (
+            "van 29 februari 2027 tot 3 maart",
+            &["29 februari 2027", "3 maart"][..],
+            &["van 29 februari 2027 tot 3 maart"][..],
+        ),
+        (
+            "tussen 29 februari 2027 en 3 maart",
+            &["29 februari 2027", "3 maart"][..],
+            &["tussen 29 februari 2027 en 3 maart"][..],
+        ),
+        ("van 31 april 2026 tot 3 mei", &["april 2026", "3 mei"][..], &["april 2026 tot 3 mei"][..]),
+        (
+            "van 29 februari 2028 tot 3 maart",
+            &["van 29 februari 2028 tot 3 maart"][..],
+            &["van 29 februari 2028 tot 3 maart"][..],
+        ),
+    ] {
+        assert_eq!(surfaces(&DUTCH_QUERY_TIMES, text), query, "{text}");
+        assert_eq!(surfaces(&DUTCH_TIMES, text), document, "{text}");
+    }
+}
