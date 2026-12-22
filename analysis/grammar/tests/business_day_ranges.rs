@@ -261,6 +261,7 @@ fn a_decimal_count_is_not_the_calendar_start_of_a_business_day_move() {
 fn a_zero_or_hyphenated_upper_count_does_not_turn_the_fraction_into_a_date() {
     let annotator = TimeAnnotator::english();
     for (tail, expected) in [
+        ("3 business days ago", "2026-07-09"),
         ("0 days from today", "2026-07-14"),
         ("0 days ago", "2026-07-14"),
         ("0 business days from today", "2026-07-14"),
@@ -360,6 +361,7 @@ fn a_preposition_does_not_turn_a_duration_count_into_january_fifth() {
         ("after 1.5 - a day", "a day"),
         ("before 1.5 - 3 hours", "3 hours"),
         ("by 1.5 - 3 days", "3 days"),
+        ("Refunds arrive after 1.5 - 2.5 business days.", "2.5 business days"),
         ("Refunds arrive after 1.5 - 3 business days.", "3 business days"),
         ("by 1.5 - three working days", "three working days"),
         ("on 1.5 – 3 days", "3 days"),
@@ -379,6 +381,11 @@ fn an_explicit_range_can_start_on_a_date_and_end_at_a_relative_point() {
         ("from 5.12 to several days ago", "2026-05-12", "2026-07-11"),
         ("between 5.12 and a few days ago", "2026-05-12", "2026-07-11"),
         ("from 5.12 to a few days after 5.20", "2027-05-12", "2027-05-23"),
+        ("5.12 to a few days ago", "2026-05-12", "2026-07-11"),
+        ("from 1.5 to 3 business days ago", "2026-01-05", "2026-07-09"),
+        ("5.12 until several days ago", "2026-05-12", "2026-07-11"),
+        ("from 5.12 until seven business days ago", "2026-05-12", "2026-07-03"),
+        ("between 5.12 and 10 business days ago", "2026-05-12", "2026-06-30"),
         ("from 5.12 until two business days ago", "2026-05-12", "2026-07-10"),
     ] {
         let rows = annotator.find(text, ViewId::SOURCE, reference);
@@ -388,6 +395,27 @@ fn an_explicit_range_can_start_on_a_date_and_end_at_a_relative_point() {
         assert_eq!(&text[span.range()], text);
         let seconds = |s| DateTime::parse(&format!("{s}T00:00")).map(DateTime::local_seconds);
         assert_eq!((row.start, row.end), (seconds(start), seconds(end)), "{text}");
+        assert!(spans.next().is_none(), "{text}");
+    }
+}
+
+#[test]
+fn a_vague_count_does_not_depend_on_its_position_in_a_sentence() {
+    let annotator = TimeAnnotator::english();
+    for (text, expected, start) in [
+        ("5.12 to a few days ago", "5.12 to a few days ago", "2026-05-12"),
+        ("Down 5.12 to a few days ago", "5.12 to a few days ago", "2026-05-12"),
+        ("1.5 - several days ago", "several days ago", "2026-07-11"),
+        ("That was fast. 1.5 - several days ago", "several days ago", "2026-07-11"),
+        ("1.5 to several business days from today", "several business days from today", "2026-07-17"),
+        ("Delivery takes 1.5 to several business days from today.", "several business days from today", "2026-07-17"),
+        ("between 1.5 and a few business days from today", "few business days from today", "2026-07-17"),
+    ] {
+        let rows = annotator.find(text, ViewId::SOURCE, DateTime::parse("2026-07-14T00:00"));
+        let mut spans = rows.spans.iter();
+        let (i, span) = spans.next().unwrap_or_else(|| panic!("{text}"));
+        assert_eq!(&text[span.range()], expected, "{text}");
+        assert_eq!(rows.get(i).start, DateTime::parse(&format!("{start}T00:00")).map(DateTime::local_seconds));
         assert!(spans.next().is_none(), "{text}");
     }
 }
