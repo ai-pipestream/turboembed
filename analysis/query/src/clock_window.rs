@@ -508,4 +508,5 @@ pub(crate) fn peek_after_workdays(text: &str, starts: &[u32], ends: &[u32], lo: 
         && window.contains(['-', '–'])
         && crate::spanish_clock::horizontal_gaps(text, starts, ends, hi - 1..hi)
         && token(hi).starts_with(char::is_alphabetic)
+        && !turbo_grammar::engine::lexer::in_address(text, starts[hi] as usize, ends[hi] as usize)
 }

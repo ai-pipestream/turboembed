@@ -131,6 +131,9 @@ fn after_a_duration_range_does_not_create_an_open_date_bound() {
     for (text, expected) in [
         ("Samples were collected after 1.5 and 3 hours of treatment.", "3 hours"),
         ("Wait times rose from 1.5 to 2.5 - 3 hours.", "3 hours"),
+        ("Refunds arrive after 1.5 - 3 business days\n\nContact support for help.", "3 business days"),
+        ("Refunds arrive after 1.5 - 3 business days https://example.com/returns for details", "3 business days"),
+        ("Refunds arrive after 1.5 - 3 business days https://example.com/returns", "3 business days"),
         ("Refunds arrive after 1.5 - 3 business days of processing.", "3 business days"),
         ("Symptoms return after 1.5 and 3 days.", "3 days"),
         ("Symptoms improve after 1.5 - 3 days of treatment.", "3 days"),
@@ -138,9 +141,16 @@ fn after_a_duration_range_does_not_create_an_open_date_bound() {
     ] {
         let plan = analyzer.analyze(text).unwrap();
         let analysis = profile.analyze(text).unwrap();
-        let [filter] = plan.filters.as_slice() else { panic!("{:?}", plan.filters) };
+        let url = "https://example.com/returns";
+        let count = if text.contains(url) { 2 } else { 1 };
+        assert_eq!((plan.filters.len(), analysis.filters.len()), (count, count), "{text}");
+        if count == 2 {
+            assert_eq!(&text[plan.filters[1].span.range()], url);
+            assert_eq!(&text[analysis.filters[1].span.range()], url);
+        }
+        let filter = &plan.filters[0];
         let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{filter:?}") };
-        assert_eq!(analysis.filters.len(), 1);
+        assert_eq!(analysis.temporal_filters().count(), 1);
         let (f, u) = analysis.temporal_filters().next().unwrap();
         for (span, time) in [(filter.span, t), (f.span, u)] {
             assert_eq!(&text[span.range()], expected);
@@ -192,6 +202,7 @@ fn a_dashed_comment_keeps_the_deadline_in_both_query_apis() {
         ("Submit before 2.5 - three business days are needed for review.", "before 2.5", "2027-02-05T00:00"),
         ("Submit by 5.25 - ten business days are needed for review.", "by 5.25", "2027-05-26T00:00"),
         ("Submit by 2.5 - three business days are needed for review.", "by 2.5", "2027-02-06T00:00"),
+        ("Closed until 5.25 - ten business days.", "until 5.25", "2027-05-26T00:00"),
         ("Closed until 5.25 - ten business days required.", "until 5.25", "2027-05-26T00:00"),
         ("Submit by 2.5 – three working days required.", "by 2.5", "2027-02-06T00:00"),
         ("Submit by 5.25 - ten business days\u{a0}required", "by 5.25", "2027-05-26T00:00"),

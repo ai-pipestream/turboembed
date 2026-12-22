@@ -210,7 +210,7 @@ fn counts_unit(c: &Ctx<'_>) -> bool {
     if end >= c.lexed.len() || !range_connector(c.word(end)) {
         return false;
     }
-    let before = c.before().map(|i| c.word(i));
+    let before = c.before().filter(|_| c.joins_previous(c.start)).map(|i| c.word(i));
     let dash = matches!(c.word(end), "-" | "–") && !c.lexeme(end).glued;
     // Preserve the original one-word rule, including "a day" and
     // descending counts. A spelled number can have a lexicon entry
@@ -283,10 +283,10 @@ fn counts_unit(c: &Ctx<'_>) -> bool {
                 }
                 // A query window may end immediately after the unit,
                 // before the rest of a deadline comment is visible.
-                if matches!(before, Some("before" | "than")) {
+                if matches!(before, Some("before" | "than" | "until" | "till" | "til" | "through" | "thru")) {
                     return false;
                 }
-                let continued = tail < c.lexed.len() && c.lexeme(tail).is_alnum();
+                let continued = c.joins_previous(tail) && c.lexeme(tail).is_alnum();
                 let elapsed = before == Some("after") && continued && c.word(tail) == "of";
                 return fraction && !vague && !date_comment && (!continued || elapsed);
             };
