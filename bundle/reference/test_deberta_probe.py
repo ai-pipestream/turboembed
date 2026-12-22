@@ -55,6 +55,38 @@ def recorded(properties):
     return read
 
 
+class RecordedModel:
+    """One loaded submission, answering the recorded NPU properties."""
+
+    def __init__(self, properties):
+        self._read = recorded(properties)
+
+    def get_property(self, key):
+        return self._read(key)
+
+
+class RecordedCore:
+    """The load paths answering what each submission reported on the NPU host.
+
+    Every load returns a model whose `get_property` answers the next recorded
+    property set, so a test can stage what each submission answered. The
+    probe's own loaders run against this core, and the calls they made are
+    kept, so a test shows which route `build` took and with what config.
+    """
+
+    def __init__(self, *property_sets):
+        self.property_sets = list(property_sets)
+        self.loads = []
+
+    def compile_model(self, source, device, config):
+        self.loads.append(("compile", device, dict(config)))
+        return RecordedModel(self.property_sets.pop(0))
+
+    def import_model(self, source, device, config):
+        self.loads.append(("import", device, dict(config)))
+        return RecordedModel(self.property_sets.pop(0))
+
+
 def graph(seq, body, element=ov.Type.f16):
     """Fixed [1, seq] I32 ids and mask in, `body` as a [1, seq, 1] row out."""
     ops = ov.opset11
@@ -258,6 +290,78 @@ class RecordedModelTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, error):
                     check(recorded(properties), result, COMPILER_VERSION)
                 self.assertEqual(result, kept)
+
+
+class BuildTest(unittest.TestCase):
+    """`build` on submissions answering the recorded NPU properties.
+
+    The real `build` control flow runs: its loaders load through this core,
+    and each loaded model answers only what the Windows NPU host recorded.
+    """
+
+    def test_fresh_submission_is_checked(self):
+        core = RecordedCore(FRESH_MODEL)
+        result = {}
+        models = build(core, ["graph"], COMPILER_VERSION, result)
+        self.assertEqual(len(models), 1)
+        self.assertEqual(result["devices"], ["NPU"])
+        self.assertEqual(result["compiler"], str(npu.CompilerType.DRIVER))
+        self.assertEqual(result["compiler_version"], COMPILER_VERSION)
+        self.assertGreaterEqual(result["compile_ms"], 0)
+        self.assertEqual(core.loads, [("compile", "NPU", FRESH)])
+
+    def test_every_stage_is_checked(self):
+        core = RecordedCore(FRESH_MODEL, FRESH_MODEL)
+        result = {}
+        models = build(core, ["first", "second"], COMPILER_VERSION, result)
+        self.assertEqual(len(models), 2)
+        self.assertEqual(result["devices"], ["NPU"])
+        self.assertEqual(len(result["stages"]), 2)
+        for index, record in enumerate(result["stages"], 1):
+            self.assertEqual(record["stage"], index)
+            self.assertEqual(record["devices"], ["NPU"])
+            self.assertGreaterEqual(record["compile_ms"], 0)
+        self.assertEqual(result["compile_ms"], sum(record["compile_ms"] for record in result["stages"]))
+        self.assertEqual([load[0] for load in core.loads], ["compile", "compile"])
+
+    def test_cached_blob_is_checked_without_the_compiler_type(self):
+        # The reimported blob refuses NPU_COMPILER_TYPE, so the cached route
+        # must hold it to the device and version only.
+        core = RecordedCore(IMPORTED_MODEL)
+        result = {}
+        models = build(core, ["blob"], COMPILER_VERSION, result, cached=True)
+        self.assertEqual(len(models), 1)
+        self.assertEqual(sorted(result), ["compiler_version", "devices", "import_ms"])
+        self.assertEqual(result["devices"], ["NPU"])
+        self.assertEqual(result["compiler_version"], COMPILER_VERSION)
+        self.assertGreaterEqual(result["import_ms"], 0)
+        self.assertEqual(core.loads, [("import", "NPU", DRIVER)])
+
+    def test_plugin_compiled_submission_is_refused(self):
+        core = RecordedCore({**FRESH_MODEL, "NPU_COMPILER_TYPE": npu.CompilerType.PLUGIN})
+        result = {}
+        with self.assertRaisesRegex(ValueError, "not the driver compiler"):
+            build(core, ["graph"], COMPILER_VERSION, result)
+        self.assertEqual(result["devices"], ["NPU"])
+        self.assertEqual(result["compiler"], "CompilerType.PLUGIN")
+        self.assertIn("compile_ms", result)
+
+    def test_mismatched_cached_blob_is_refused(self):
+        core = RecordedCore({**IMPORTED_MODEL, "NPU_COMPILER_VERSION": COMPILER_VERSION + 1})
+        result = {}
+        with self.assertRaisesRegex(ValueError, "compiler version mismatch"):
+            build(core, ["blob"], COMPILER_VERSION, result, cached=True)
+        self.assertEqual(result["devices"], ["NPU"])
+        self.assertEqual(result["compiler_version"], COMPILER_VERSION + 1)
+        self.assertIn("import_ms", result)
+
+    def test_stage_on_another_device_is_refused(self):
+        core = RecordedCore(FRESH_MODEL, {**FRESH_MODEL, "EXECUTION_DEVICES": "NPU.1"})
+        result = {}
+        with self.assertRaisesRegex(ValueError, "stages changed execution device"):
+            build(core, ["first", "second"], COMPILER_VERSION, result)
+        self.assertEqual(result["devices"], ["NPU"])
+        self.assertEqual(result["stages"][1]["devices"], ["NPU.1"])
 
 
 class PluginTest(Export):
