@@ -3,7 +3,7 @@
 //! de hoy`, `minder dan 1,5 maand na vandaag`, `1.5 years ago`. The
 //! grammar reads a length `after`, `before` or `from` a day (or `ago` or `from now`),
 //! with a comparison or not, as one mention or not at all: it refuses a
-//! length with no exact span or days that come to no whole second. Its parts can still read alone: the day after
+//! length with no exact span. Its parts can still read alone: the day after
 //! the relation bounds the query at that day, which excludes the span the
 //! query asks for, a bare `ago` reads as a month, and the length or the
 //! comparison can read as a duration. So when no filter covers the phrase
@@ -93,10 +93,11 @@ fn may_follow_relation(src: &str, filter: &QueryFilter) -> bool {
 
 /// Whether the filter is a time of day with no date bounded by its own
 /// relation word: `after 5pm`, `na 17:00`, `después de las 5`. The grammar
-/// moves such a clock by a clock length of whole seconds as one mention
-/// (`1.5 minutes after 5pm`), so a fraction of a second left before it
-/// is a move the grammar refused: `1.5 seconds after 5pm`, as `1.5
-/// seconds ago` is.
+/// moves such a clock by a clock length as one mention (`1.5 minutes
+/// after 5pm`, and `1.5 seconds after 5pm` to 17:00:01, the second it
+/// lands in), so a fraction of a second left before it where a whole
+/// length would move it is a move no mention read, refused as `1.5
+/// months ago` is.
 fn is_bounded_clock(filter: &QueryFilter) -> bool {
     let FilterKind::Temporal(t) = &filter.kind else { return false };
     let first = filter.surface.split(word_break).next().unwrap_or_default();

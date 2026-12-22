@@ -1,11 +1,13 @@
 //! Whether the grammar would move a clock by a whole length written in
-//! place of a fraction of a second. It refuses only the move a fraction
-//! would make, so a fraction reads apart from the clock wherever a whole
-//! length reads apart too: written in another language than the relation
-//! (`1,5 segundos after 5pm`), after a length it does not join (`0.5
-//! sec, 0.5 secs after 5pm`), after a paragraph break that ends the
-//! moved phrase, or split from the relation by a comma or a dash (`1.5
-//! secs, after 5pm`, `1,5 seg-antes de las 17:00`).
+//! place of a fraction of a second. The grammar moves a clock by a
+//! fraction to the second it lands in wherever it moves one by a whole
+//! length, so a fraction left apart from the clock there is a move no
+//! mention read, and only that is refused: a fraction reads apart from
+//! the clock wherever a whole length reads apart too, written in another
+//! language than the relation (`1,5 segundos after 5pm`), after a length
+//! it does not join (`0.5 sec, 0.5 secs after 5pm`), after a paragraph
+//! break that ends the moved phrase, or split from the relation by a
+//! comma or a dash (`1.5 secs, after 5pm`, `1,5 seg-antes de las 17:00`).
 
 use std::sync::LazyLock;
 

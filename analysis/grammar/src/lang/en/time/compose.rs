@@ -212,16 +212,15 @@ pub(crate) fn moved_from_now(length: Duration, past: bool) -> Point {
     }
 }
 
-/// A comparison on elapsed time reverses direction for a past shift.
-/// A clock measures from now, a calendar duration from today. The day or
-/// instant the move lands on is never in a strict head's bound: `more
-/// than 3 days ago` is before it and `less than 3 days ago` after it.
-/// `less than` is the window between that bound and now, clipped at the
-/// reference: up to the end of today for a past calendar move, from
-/// today or from now for a future one.
+/// A comparison on elapsed time reverses direction for a past shift. A clock measures from now,
+/// a calendar duration from today. The day or instant the move lands on is never in a strict
+/// head's bound: `more than 3 days ago` is before it, `less than 3 days ago` after it. `less than`
+/// is the window between that bound and now, clipped at the reference: up to the end of today for
+/// a past calendar move, from today or now for a future one; a fraction of a second makes none,
+/// nor a move from now right after `for`, where a whole length reads a window.
 fn from_now(c: &Ctx<'_>, value: &Value, past: bool) -> Option<Value> {
     let TimeValue::Duration { length, modifier } = tval(c, value)? else { return None };
-    let point = moved_from_now(length, past);
+    let point = (!super::range::fraction_opens_a_for_window(c, &length)).then(|| moved_from_now(length, past))?;
     if modifier.is_none() {
         return emit_point(c, point);
     }
@@ -232,6 +231,7 @@ fn from_now(c: &Ctx<'_>, value: &Value, past: bool) -> Option<Value> {
         _ => return None,
     };
     let clip = modifier.relation == Relation::Less;
+    (!clip || length.subsecond().is_some_and(|(_, rest)| rest == 0)).then_some(())?;
     emit(c, TimeValue::Point { point, modifier: Modifier::relation(relation), clip })
 }
 
