@@ -378,8 +378,8 @@ where they choose a reading:
   English, Spanish and Dutch read `=2016` as the year 2016, so a second
   `=` after a whole sign is the year's own: `>= =2016` is from 2016 on,
   in a document and in a query whichever word starts its time window
-  (`a >= =2016`). In Spanish a dash glued after that year opens a dashed
-  date or range read on its own, so `=2026-07-14` is the date alone.
+  (`a >= =2016`). In Spanish a dash glued after that year leaves the `=`
+  out, so `=2026-07-14` is the date alone.
   A bracket of several words closes only around one whole time of at
   most 64 bytes (`<14 July 2026> 2017` leaves both times unsigned), so
   prose between two signs (`limit <2016 and count> 2017`) keeps both
@@ -394,10 +394,12 @@ where they choose a reading:
   `<= maandag`, `≤ morgen`), so a Dutch document and a Dutch query bound
   the same times. In English a sign and the relation words `before`,
   `prior to`, `earlier than`, `by`, `no later than`, `until`, `till`,
-  `after`, `later than`, `since`, `as early as` and `as late as` take
-  `the` before the time, as the Spanish sign rules take `el`, `la`, `los`
-  and `las`: `> the 3pm`, `>= the next week` and `before the next week`
-  are bounds in a document as in a query. A sign before a timestamp
+  `after`, `later than`, `since`, `starting` (also `starting from` and
+  `starting on`), `beginning` (also `beginning on`), `as early as`,
+  `any time from` and `as late as` take `the` before the time, as the
+  Spanish sign rules take `el`, `la`, `los` and `las`: `> the 3pm`,
+  `>= the next week` and `before the next week` are bounds in a document
+  as in a query. A sign before a timestamp
   reaches across one such article on the same line (`> the
   2026-07-14T15:00`, `> el 2026-07-14T15:00`). A line break after the
   article leaves the time unsigned, as it does after the sign. A sign

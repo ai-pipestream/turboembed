@@ -345,6 +345,21 @@ pub(in crate::lang) fn b_period_word_to_date(c: &Ctx<'_>, grain: TimeGrain) -> O
     emit(c, TimeValue::range(range))
 }
 
+/// Whether an English relation word or sign takes `the` before `year to
+/// date`. `since the year to date` is the year to date, read from `since
+/// the year` and `to date` ([`b_moded_to_date`]), so the article rules
+/// leave that point alone.
+pub(in crate::lang) fn the_year_to_date(v: &[Value], c: &Ctx<'_>) -> bool {
+    v.last().and_then(|point| date_of(c, point)) == Some(DateSpec::YearToDate)
+        && (c.start..c.end).any(|i| c.word(i).eq_ignore_ascii_case("the"))
+}
+
+/// A bound that a relation word takes across `the` (`before the next
+/// week`), unless the point is [`the_year_to_date`].
+pub(in crate::lang) fn article_bound(v: &[Value], c: &Ctx<'_>, bound: crate::engine::Build) -> Option<Value> {
+    (!the_year_to_date(v, c)).then(|| bound(v, c))?
+}
+
 /// `since 2024 to date`, `after 2024 to date`: a lower bound closed by
 /// the reference day, as `from 2024 to date` reads. `since` starts at
 /// the point, `after` past it; any other bound stays open.

@@ -123,6 +123,15 @@ fn english_signs_and_relation_words_take_the_article() {
             ("since the 2016 release", &[("since the 2016", Since, Gte)]),
             ("as late as the next year", &[("as late as the next year", Until, Lt)]),
             ("prior to the following week", &[("prior to the following week", Before, Lt)]),
+            ("starting from the 3pm", &[("starting from the 3pm", Since, Gte)]),
+            ("starting the next week", &[("starting the next week", Since, Gte)]),
+            ("starting on the monday", &[("starting on the monday", Since, Gte)]),
+            ("beginning on the monday", &[("beginning on the monday", Since, Gte)]),
+            // `the year to date` after a relation word or sign is the year
+            // to date itself, on both paths.
+            ("since the year to date", &[("since the year to date", Plain, Range)]),
+            (">= the year to date", &[(">= the year to date", Plain, Range)]),
+            ("as early as the year to date", &[("as early as the year to date", Plain, Range)]),
             // A period that takes its own article agreed already.
             (">= the 1990s", &[(">= the 1990s", Since, Gte)]),
             ("> the 1990s", &[("> the 1990s", After, Gte)]),

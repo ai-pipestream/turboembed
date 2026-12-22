@@ -386,18 +386,21 @@ static AFTER_COUNTED: &[Rule] = &[
         ],
         b_no_less_before,
     ),
-    // Bounded and modified points. A relation word that a query reads
-    // across an article takes `the` before the point too (`before the
-    // next week`, `since the 2016 release`), as the signs below do.
-    rr("moded_before", MODED, &[word("before"), opt_word("the"), node(DPOINT)], b_before),
-    rr("moded_prior_to", MODED, &[word("prior"), word("to"), opt_word("the"), node(DPOINT)], b_before),
+    // Bounded and modified points. A relation word takes `the` before the
+    // point too (`before the next week`, `since the 2016 release`,
+    // `starting from the 3pm`), as the signs below do and as a query reads
+    // it.
+    rr("moded_before", MODED, &[word("before"), opt_word("the"), node(DPOINT)], |v, c| article_bound(v, c, b_before)),
+    rr("moded_prior_to", MODED, &[word("prior"), word("to"), opt_word("the"), node(DPOINT)], |v, c| {
+        article_bound(v, c, b_before)
+    }),
     rr(
         "moded_earlier_than",
         MODED,
         &[word("earlier"), opt_glued_word("-"), word("than"), opt_word("the"), node(DPOINT)],
-        super::modifiers::b_earlier_than,
+        |v, c| article_bound(v, c, super::modifiers::b_earlier_than),
     ),
-    rr("moded_by", MODED, &[word("by"), opt_word("the"), node(DPOINT)], b_before),
+    rr("moded_by", MODED, &[word("by"), opt_word("the"), node(DPOINT)], |v, c| article_bound(v, c, b_before)),
     // `no later than`, and with a hyphen in either gap: `no-later-than`.
     rr(
         "moded_no_later_than",
@@ -411,21 +414,21 @@ static AFTER_COUNTED: &[Rule] = &[
             opt_word("the"),
             node(DPOINT),
         ],
-        b_no_later_than,
+        |v, c| article_bound(v, c, b_no_later_than),
     ),
-    rr("moded_until", MODED, &[word("until"), opt_word("the"), node(DPOINT)], b_before),
-    rr("moded_till", MODED, &[word("till"), opt_word("the"), node(DPOINT)], b_before),
+    rr("moded_until", MODED, &[word("until"), opt_word("the"), node(DPOINT)], |v, c| article_bound(v, c, b_before)),
+    rr("moded_till", MODED, &[word("till"), opt_word("the"), node(DPOINT)], |v, c| article_bound(v, c, b_before)),
     // A query reads these as `until` before a period named from the
     // reference; the document grammar has no bound for them.
     rr("moded_through", MODED, &[word("through"), node(DPOINT)], b_query_only),
     rr("moded_thru", MODED, &[word("thru"), node(DPOINT)], b_query_only),
     rr("moded_up_to", MODED, &[word("up"), word("to"), node(DPOINT)], b_query_only),
-    rr("moded_after", MODED, &[word("after"), opt_word("the"), node(DPOINT)], b_after),
+    rr("moded_after", MODED, &[word("after"), opt_word("the"), node(DPOINT)], |v, c| article_bound(v, c, b_after)),
     rr(
         "moded_later_than",
         MODED,
         &[word("later"), opt_glued_word("-"), word("than"), opt_word("the"), node(DPOINT)],
-        b_later_than,
+        |v, c| article_bound(v, c, b_later_than),
     ),
     rr(
         "moded_greater_than",
@@ -433,12 +436,28 @@ static AFTER_COUNTED: &[Rule] = &[
         &[word("greater"), word("than"), node(DPOINT)],
         crate::lang::en::time::compared::b_greater_than,
     ),
-    rr("moded_since", MODED, &[word("since"), opt_word("the"), node(DPOINT)], b_since),
-    rr("moded_starting", MODED, &[word("starting"), opt_word("from"), opt_word("on"), node(DPOINT)], b_since),
-    rr("moded_beginning", MODED, &[word("beginning"), opt_word("on"), node(DPOINT)], b_since),
-    rr("moded_as_early_as", MODED, &[word("as"), word("early"), word("as"), opt_word("the"), node(DPOINT)], b_since),
-    rr("moded_any_time_from", MODED, &[word("any"), word("time"), word("from"), node(DPOINT)], b_since),
-    rr("moded_as_late_as", MODED, &[word("as"), word("late"), word("as"), opt_word("the"), node(DPOINT)], b_until),
+    rr("moded_since", MODED, &[word("since"), opt_word("the"), node(DPOINT)], |v, c| article_bound(v, c, b_since)),
+    rr(
+        "moded_starting",
+        MODED,
+        &[word("starting"), opt_word("from"), opt_word("on"), opt_word("the"), node(DPOINT)],
+        |v, c| article_bound(v, c, b_since),
+    ),
+    rr("moded_beginning", MODED, &[word("beginning"), opt_word("on"), opt_word("the"), node(DPOINT)], |v, c| {
+        article_bound(v, c, b_since)
+    }),
+    rr("moded_as_early_as", MODED, &[word("as"), word("early"), word("as"), opt_word("the"), node(DPOINT)], |v, c| {
+        article_bound(v, c, b_since)
+    }),
+    rr(
+        "moded_any_time_from",
+        MODED,
+        &[word("any"), word("time"), word("from"), opt_word("the"), node(DPOINT)],
+        |v, c| article_bound(v, c, b_since),
+    ),
+    rr("moded_as_late_as", MODED, &[word("as"), word("late"), word("as"), opt_word("the"), node(DPOINT)], |v, c| {
+        article_bound(v, c, b_until)
+    }),
     // A sign may take `the` before its point (`> the 3pm`, `>= the next
     // week`); `is_time_comparison` holds the article to the sign's line.
     rr("moded_ge", MODED, &[word(">"), word("="), opt_word("the"), node(DPOINT)], |v, c| signed_bound(v, c, b_since)),
