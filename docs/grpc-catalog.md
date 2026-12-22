@@ -54,6 +54,13 @@ DIR/private/blobs/sha256/<hex>    every other file that may be redistributed
 DIR/private/acceptances/<key>.json  one acceptance per file
 ```
 
+When sealing a static recipe for `--model id=ID`, the server checks the
+licence and notice first. It looks up each pinned file on the side its
+effective class allows: `public/` for permissive recipes, `private/` for
+other redistributable recipes, neither for local-only recipes. It keeps
+verified downloads on that same side. Seeding all the pins there lets a
+server seal the recipe offline in its own `--catalog-dir`.
+
 - `public/` is in the store layout docs/zoo.md describes, so a client
   may read it directly, `TURBO_ZOO_SOURCE=file:///mount/public`, with
   no server in between. Only a `CLASS_PERMISSIVE` artifact that needs
@@ -95,8 +102,8 @@ DIR/private/acceptances/<key>.json  one acceptance per file
   the same file both succeed and leave one verified copy.
 
 A server that cannot write the directory when it starts serves the
-files already there and fetches nothing from the index's addresses: a
-read or install of a file the directory lacks fails naming the
+files already there and fetches nothing from the index or recipe
+addresses. A read, install or recipe seal needing a download fails naming the
 read-only directory, and recording or revoking an acceptance is refused
 `FAILED_PRECONDITION` (`TURBO_E_INVALID_STATE`).
 

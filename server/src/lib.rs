@@ -371,7 +371,14 @@ impl Server {
         };
         #[cfg(feature = "workbench")]
         let workbench = match serve.workbench.take() {
-            Some(w) => Some(w.start(addr, serve.tls.as_ref()).await?),
+            Some(w) => {
+                let limits = turbo_web::Limits {
+                    max_request_bytes: max_message_bytes,
+                    max_reply_bytes,
+                    max_stream_bytes: ceiling,
+                };
+                Some(w.start(addr, serve.tls.as_ref(), limits).await?)
+            }
             None => None,
         };
         // The forwarder spawns its drain, so it starts after every step that

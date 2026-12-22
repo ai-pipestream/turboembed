@@ -2,7 +2,7 @@
 //! arrives: frames in the Connect envelope layout, `[flags: u8 = 0]
 //! [length: u32 BE][payload]`, each a message, and for ImportDictionary
 //! one header frame and then the file's raw bytes, cut into `chunk`
-//! messages of `FRAME_BYTES`. A header or document is wrapped in its
+//! messages of at most `FRAME_BYTES`. A header or document is wrapped in its
 //! request's oneof field as bytes, never decoded. At most one frame, and
 //! the body chunk it arrived in, is held at a time.
 
@@ -10,7 +10,7 @@ use bytes::{Buf, BufMut, Bytes, BytesMut};
 use futures_util::{Stream, StreamExt};
 use tonic::Code;
 
-use crate::limits::{FRAME_BYTES, MAX_FRAME_BYTES, MAX_STREAM_BYTES};
+use crate::limits::{FRAME_BYTES, Limits};
 
 /// How a method's body becomes its messages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,8 +49,8 @@ impl Refusal {
         Refusal { code, message: message.into(), too_large: false }
     }
 
-    pub(crate) fn too_large() -> Refusal {
-        let message = format!("the upload is over {MAX_STREAM_BYTES} bytes");
+    pub(crate) fn too_large(limit: u64) -> Refusal {
+        let message = format!("the upload is over {limit} bytes");
         Refusal { code: Code::ResourceExhausted, message, too_large: true }
     }
 }
@@ -59,6 +59,7 @@ impl Refusal {
 pub(crate) struct Frames<B> {
     body: B,
     kind: Kind,
+    limits: Limits,
     buf: BytesMut,
     frames: u64,
     raw: bool,
@@ -71,18 +72,19 @@ where
     B: Stream<Item = Result<Bytes, E>> + Unpin,
     E: std::fmt::Display,
 {
-    pub(crate) fn new(body: B, kind: Kind) -> Frames<B> {
-        Frames { body, kind, buf: BytesMut::new(), frames: 0, raw: false, forwarded: 0, ended: false }
+    pub(crate) fn new(body: B, kind: Kind, limits: Limits) -> Frames<B> {
+        Frames { body, kind, limits, buf: BytesMut::new(), frames: 0, raw: false, forwarded: 0, ended: false }
     }
 
     /// The next request message; `None` at the body's end.
     pub(crate) async fn next(&mut self) -> Result<Option<Bytes>, Refusal> {
         loop {
             if let Some(m) = self.cut()? {
-                self.forwarded += 5 + m.len() as u64;
-                if self.forwarded > MAX_STREAM_BYTES {
-                    return Err(Refusal::too_large());
+                let wire = 5 + m.len() as u64;
+                if wire > self.limits.max_stream_bytes - self.forwarded {
+                    return Err(Refusal::too_large(self.limits.max_stream_bytes));
                 }
+                self.forwarded += wire;
                 return Ok(Some(m));
             }
             if self.ended {
@@ -102,12 +104,18 @@ where
 
     /// A whole message from what is held, if there is one yet.
     fn cut(&mut self) -> Result<Option<Bytes>, Refusal> {
+        let limit = self.limits.frame_limit();
         if self.raw {
             let len = self.buf.len();
-            if len >= FRAME_BYTES {
-                return Ok(Some(self.chunk(FRAME_BYTES)));
+            let chunk = FRAME_BYTES.min(limit);
+            if len == 0 {
+                return Ok(None);
             }
-            return Ok((self.ended && len > 0).then(|| self.chunk(len)));
+            if chunk == 0 {
+                let msg = format!("no room for a dictionary chunk under {} bytes", self.limits.max_request_bytes);
+                return Err(Refusal::new(Code::ResourceExhausted, msg));
+            }
+            return Ok((self.ended || len >= chunk).then(|| self.chunk(len.min(chunk))));
         }
         if self.buf.len() < 5 {
             return Ok(None);
@@ -118,12 +126,16 @@ where
             return Err(Refusal::new(Code::InvalidArgument, msg));
         }
         let len = u32::from_be_bytes([self.buf[1], self.buf[2], self.buf[3], self.buf[4]]) as usize;
-        if len > MAX_FRAME_BYTES {
-            let msg = format!("frame {} of {len} bytes is over {MAX_FRAME_BYTES}", self.frames);
+        if len > limit {
+            let msg = format!("frame {} of {len} bytes is over {limit}", self.frames);
             return Err(Refusal::new(Code::ResourceExhausted, msg));
         }
-        if self.buf.len() < 5 + len {
-            self.buf.reserve(5 + len - self.buf.len());
+        // Even wrapping an empty payload needs a tag and a length byte.
+        if self.kind != Kind::Messages && self.limits.max_request_bytes < 2 {
+            let msg = format!("the wrapped message is over {} bytes", self.limits.max_request_bytes);
+            return Err(Refusal::new(Code::ResourceExhausted, msg));
+        }
+        if self.buf.len() - 5 < len {
             return Ok(None);
         }
         self.buf.advance(5);
@@ -163,6 +175,7 @@ fn wrap(field: u8, payload: &[u8]) -> Bytes {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::limits::{MAX_FRAME_BYTES, MAX_STREAM_BYTES};
     use std::convert::Infallible;
 
     fn frame(flags: u8, payload: &[u8]) -> Vec<u8> {
@@ -176,7 +189,7 @@ mod tests {
     async fn all(body: &[u8], piece: usize, kind: Kind) -> Result<Vec<Vec<u8>>, Refusal> {
         let pieces: Vec<Result<Bytes, Infallible>> =
             body.chunks(piece).map(|c| Ok(Bytes::copy_from_slice(c))).collect();
-        let mut f = Frames::new(futures_util::stream::iter(pieces), kind);
+        let mut f = Frames::new(futures_util::stream::iter(pieces), kind, Limits::default());
         let mut out = Vec::new();
         while let Some(m) = f.next().await? {
             out.push(m.to_vec());
@@ -208,11 +221,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn dictionary_chunks_shrink_and_count_their_wrapping() {
+        let body = [frame(0, b"h"), b"abcd".to_vec()].concat();
+        for ceiling in [25, 26] {
+            let limits = Limits { max_request_bytes: 19, max_stream_bytes: ceiling, ..Limits::default() };
+            let pieces = [Ok::<_, Infallible>(Bytes::copy_from_slice(&body))];
+            let mut f = Frames::new(futures_util::stream::iter(pieces), Kind::HeaderThenRaw, limits);
+            assert_eq!(f.next().await.unwrap().unwrap().as_ref(), b"\x0a\x01h");
+            assert_eq!(f.next().await.unwrap().unwrap().as_ref(), b"\x12\x03abc");
+            let last = f.next().await;
+            if ceiling == 26 {
+                assert_eq!(last.unwrap().unwrap().as_ref(), b"\x12\x01d");
+                assert!(f.next().await.unwrap().is_none());
+            } else {
+                assert_eq!(last.unwrap_err(), Refusal::too_large(25));
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn tiny_limits_never_wrap_an_oversized_header_or_emit_a_zero_length_chunk() {
+        for max_request_bytes in [0, 1, 2, 16] {
+            let limits = Limits { max_request_bytes, ..Limits::default() };
+            let body = [frame(0, b""), vec![1]].concat();
+            let pieces = [Ok::<_, Infallible>(Bytes::from(body))];
+            let mut f = Frames::new(futures_util::stream::iter(pieces), Kind::HeaderThenRaw, limits);
+            if max_request_bytes >= 2 {
+                assert_eq!(f.next().await.unwrap().unwrap().as_ref(), b"\x0a\x00");
+            }
+            assert_eq!(f.next().await.unwrap_err().code, Code::ResourceExhausted);
+        }
+    }
+
+    #[tokio::test]
     async fn final_partial_raw_chunk_obeys_the_stream_cap() {
         let body = [frame(0, b"h"), b"raw".to_vec()].concat();
         for extra in [1, 0] {
             let pieces = [Ok::<_, Infallible>(Bytes::copy_from_slice(&body))];
-            let mut f = Frames::new(futures_util::stream::iter(pieces), Kind::HeaderThenRaw);
+            let mut f = Frames::new(futures_util::stream::iter(pieces), Kind::HeaderThenRaw, Limits::default());
             // Seed the running total so this test only needs the header and final chunk.
             f.forwarded = MAX_STREAM_BYTES - 18 + extra;
             assert_eq!(f.next().await.unwrap().unwrap().as_ref(), b"\x0a\x01h");
