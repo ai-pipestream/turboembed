@@ -106,6 +106,10 @@ builds and checks the release archives and client stubs and keeps them,
 with their sums, `SHA256SUMS`, their attested provenance and the
 installers, as the run's artifacts, and publishes nothing. The
 same dry run starts once a day on `main`; pull requests do not run it.
+When a dry run on `main`, daily or started by hand, has a lane that did
+not pass, `scripts/report-release-dry-run.sh` opens a tracked issue that
+names each such lane, or comments on the open one. The next dry run on
+`main` that passes closes it, naming the run and the commit.
 What changed in each release is in `CHANGELOG.md`; what a release may change
 is under Versions and compatibility, below.
 

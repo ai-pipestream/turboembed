@@ -121,6 +121,8 @@ jobs:
         run: cargo test --locked -p turbo-analysis --test known_limits --test legacy_layer_ids --test legacy_model_ids
       - name: Hourly failure report names failed lanes
         run: scripts/report-main-hourly-test.sh
+      - name: Release dry run report names the lanes that did not pass
+        run: scripts/report-release-dry-run-test.sh
       - name: Nightly device suite scripts wait, classify and report
         run: |
           scripts/device-idle-test.sh
