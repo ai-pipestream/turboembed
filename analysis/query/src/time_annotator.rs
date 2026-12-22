@@ -524,14 +524,12 @@ impl QueryTimeAnnotator {
                 })
             {
                 ends[tok_hi] as usize
-            } else if self.is_spanish && crate::clock_window::peek_after_half(text, starts, ends, tok_hi) {
-                // The grammar decides the half from the next word (`y media\ndocena`).
-                ends[tok_hi] as usize
             } else if self.is_spanish
-                && let Some(end) = bare_hour_follower_end(text, starts, ends, tok_hi)
+                && (crate::clock_window::peek_after_half(text, starts, ends, tok_hi)
+                    || bare_hour_follower_end(text, starts, ends, tok_hi).is_some())
             {
-                // The grammar decides `a las 2 personas` from the next word.
-                end
+                // The grammar decides the half and the bare-hour follower from the next word.
+                bare_hour_follower_end(text, starts, ends, tok_hi).unwrap_or_else(|| ends[tok_hi] as usize)
             } else {
                 byte_hi
             };
