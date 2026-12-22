@@ -5,12 +5,11 @@
 //! zoo id alone a bundle of heads the trainer assembled ([`holds_bundle`]).
 //! A zoo bundle is fetched into the zoo's cache as InstallModel fetches it, each
 //! file checked by size, SHA-256 and SHA-512 (docs/zoo.md, Fetch rules).
-//! A recipe of a static model is read from `--catalog-store` first when
-//! one is set and the model's class allows redistribution, else fetched
-//! at its pinned commit, each file held to the SHA-256 the recipe pins,
-//! and sealed once under the zoo home's `bundles/`, in a directory named
-//! by the recipe's SHA-256, which pins every file the recipe fetches and
-//! so the weights (recipe.rs).
+//! For a redistributable static recipe the server checks `--catalog-store`
+//! or `--catalog-data` before fetching each file at the pinned commit.
+//! It verifies each file against its pin and seals the bundle once under
+//! the zoo home's `bundles/`, in a directory named by the recipe's SHA-256
+//! (recipe.rs).
 //!
 //! The licence check runs first on every start, cached files or not,
 //! against the catalog's acceptance file (the one turbo-zoo, turbo-bundle
