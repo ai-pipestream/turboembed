@@ -385,3 +385,36 @@ fn roman_numerals_spell_their_values() {
         assert_eq!(*numeral, spell(i + 1));
     }
 }
+
+/// `entre` before a spelled `treinta y uno` with no article after its
+/// `y`: one day, the 31st, not the 30th and the 1st.
+#[test]
+fn entre_and_a_spelled_thirty_one_is_one_day() {
+    assert_eq!(one("entre el treinta y uno de julio"), "treinta y uno de julio|date|XXXX-07-31|");
+    assert_eq!(one("entre treinta y uno de julio"), "treinta y uno de julio|date|XXXX-07-31|");
+    assert_eq!(one("entre el treinta y un de julio"), "treinta y un de julio|date|XXXX-07-31|");
+    assert_eq!(one("entre el treinta y una de julio"), "treinta y una de julio|date|XXXX-07-31|");
+    assert_eq!(one("entre el treinta y uno de julio de 2025"), "treinta y uno de julio de 2025|date|2025-07-31|");
+    // `treinta y dos` is no day: the reading is the one with no `entre`.
+    for garbage in ["treinta y dos de julio", "treinta y nueve de julio"] {
+        assert_eq!(found(&format!("entre el {garbage}"), AT), found(garbage, AT), "{garbage}");
+        assert_eq!(found(&format!("entre {garbage}"), AT), found(garbage, AT), "{garbage}");
+    }
+    // The 30th and the 31st are two days, and so are two 31sts.
+    assert_eq!(
+        one("entre el treinta y el treinta y uno de julio"),
+        "entre el treinta y el treinta y uno de julio|daterange|(XXXX-07-30,XXXX-07-31,P1D)|"
+    );
+    assert_eq!(
+        one("entre treinta y treinta y uno de julio"),
+        "entre treinta y treinta y uno de julio|daterange|(XXXX-07-30,XXXX-07-31,P1D)|"
+    );
+    assert_eq!(
+        one("entre treinta y uno y treinta y uno de julio"),
+        "entre treinta y uno y treinta y uno de julio|daterange|(XXXX-07-31,XXXX-07-31,P0D)|"
+    );
+    // A digit 30 before `y uno` is no spelled number: the two days that
+    // `el 30 y el 1` are.
+    let reading = |text: &str| one(text).split_once('|').map(|(_, r)| r.to_owned());
+    assert_eq!(reading("entre el 30 y uno de julio"), reading("entre el 30 y el 1 de julio"));
+}

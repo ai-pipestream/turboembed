@@ -31,20 +31,33 @@ const MAX_ENTITY_DEPTH: usize = 64;
 /// UTF-16 units).
 const MAX_EXPANDED_BYTES: usize = 50_000_000;
 
-/// A start tag: its local name, whether its namespace is none or the one
-/// the parser was given, its qualified name, its unqualified `id` and its
-/// `xml:lang`, the line it is on and the byte its content starts at.
-pub(super) struct Start<'a> {
+/// One namespace-resolved attribute on a [`Start`] tag (excluding `xmlns` declarations).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Attr<'a> {
+    pub ns: Option<String>,
+    pub local: &'a str,
+    pub value: String,
+}
+
+/// A start tag: its local name, its expanded namespace URI (if any), whether
+/// its namespace is none or the one the parser was given, its qualified name,
+/// its unqualified `id` and its `xml:lang`, its attributes, the line it is on
+/// and the byte its content starts at.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Start<'a> {
     pub qname: &'a str,
+    pub ns: Option<String>,
     pub local: &'a str,
     pub known: bool,
     pub id: Option<String>,
     pub lang: Option<String>,
+    pub attrs: Vec<Attr<'a>>,
     pub line: u32,
     pub content_start: usize,
 }
 
-pub(super) enum Event<'a> {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Event<'a> {
     Start(Start<'a>),
     /// An end tag, or the end of an empty element; `at` is the byte its
     /// element's content ends at.
@@ -56,7 +69,7 @@ pub(super) enum Event<'a> {
     Eof,
 }
 
-pub(super) struct Xml<'a> {
+pub struct Xml<'a> {
     src: &'a str,
     pos: usize,
     /// Bytes before `src` in the caller's input, for spans.
@@ -194,8 +207,8 @@ impl<'a> Xml<'a> {
         Ok(&rest[..end])
     }
 
-    /// The next event.
-    pub fn next(&mut self) -> Result<Event<'a>, ReadError> {
+    /// The next XML pull event.
+    pub fn next_event(&mut self) -> Result<Event<'a>, ReadError> {
         if self.pending_end {
             self.pending_end = false;
             return Ok(self.close(self.pos));
@@ -250,6 +263,10 @@ impl<'a> Xml<'a> {
                 return self.text();
             }
         }
+    }
+
+    pub(super) fn next(&mut self) -> Result<Event<'a>, ReadError> {
+        self.next_event()
     }
 
     fn start_tag(&mut self) -> Result<Event<'a>, ReadError> {
@@ -315,6 +332,7 @@ impl<'a> Xml<'a> {
         let known = ns.as_deref().is_none_or(|n| n.is_empty() || n == self.known_ns);
         let mut id = None;
         let mut lang = None;
+        let mut attrs = Vec::new();
         let mut expanded = Distinct::default();
         for (name, value) in attributes {
             if name == "xmlns" || name.starts_with("xmlns:") {
@@ -332,14 +350,15 @@ impl<'a> Xml<'a> {
                 return self.err(format!("attribute {name} appears twice"));
             }
             match (uri, l) {
-                (None, "id") => id = Some(value),
-                (Some(XML_NS), "lang") => lang = Some(value),
+                (None, "id") => id = Some(value.clone()),
+                (Some(XML_NS), "lang") => lang = Some(value.clone()),
                 _ => {}
             }
+            attrs.push(Attr { ns: uri.map(str::to_owned), local: l, value });
         }
         self.open.push(qname);
         self.pending_end = empty;
-        Ok(Event::Start(Start { qname, local, known, id, lang, line, content_start: self.base + self.pos }))
+        Ok(Event::Start(Start { qname, ns, local, known, id, lang, attrs, line, content_start: self.base + self.pos }))
     }
 
     fn split(&self, qname: &'a str) -> Result<(Option<&'a str>, &'a str), ReadError> {

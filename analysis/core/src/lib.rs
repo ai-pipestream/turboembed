@@ -28,6 +28,7 @@ pub mod export;
 pub mod graph;
 pub mod hash;
 pub mod ids;
+pub mod iri;
 pub mod layer;
 pub mod markup;
 pub mod math;
@@ -61,11 +62,11 @@ pub use evidence::{Evidence, EvidenceError, EvidenceStep, Evidenced, Producer, S
 pub use export::{
     Codecs, DocumentGraph, ErrorRecord, ExportCx, ExportError, FORMAT_VERSION, ImportCx, LayerCodec, LayerRecord,
     LayerRef, NodeRef, ProvenanceRecord, Reader, SourceRecord, StatusRecord, ViewRecord, Writer, export, get_spans,
-    get_tagset, import, layer_ref, node_ref, put_spans, put_tagset,
+    get_tagset, get_tagset_concepts, import, layer_ref, node_ref, put_spans, put_tagset, put_tagset_concepts,
 };
 pub use graph::{Edge, Edges, Groups, ReachScratch};
 pub use hash::{FNV1A_OFFSET_BASIS, FNV1A_PRIME, Fnv1a, fnv1a};
-pub use layer::{Anchor, Execution, Key, KeyId, Layer, LayerName, ModelRef, Provenance, Tag, TagSet};
+pub use layer::{Anchor, Execution, Key, KeyId, Layer, LayerName, ModelRef, Provenance, Tag, TagConcept, TagSet};
 pub use markup::{MarkupError, MarkupText, TagKind, TagSpan, TextRun, TextRunKind};
 pub use offsets::{
     CodePointOffset, CodePointSpan, OffsetCursor, OffsetError, OffsetTable, OffsetUnit, Utf16Offset, Utf16Span,

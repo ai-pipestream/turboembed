@@ -84,13 +84,13 @@ asks for it with `return_text`.
 A request may set `chunk_budget` (`ChunkBudget`, field 19) to size the
 chunks `turbo:chunker` cuts, under listed steps or a profile:
 `max_tokens` is the most tokens of the model's one chunk may hold (0 is
-the model's window) and `target_tokens` the size the chunker aims for
-(0 is half of `max_tokens`). Unset, the chunker's budget is the model's
-own, as before. The pipeline's size weight, what a chunk pays for being
-a whole target off, is 1,000 at every target, the cost of one sentence
-boundary, and is not a field of the request;
+the model's window), `target_tokens` is the size the chunker aims for
+(0 is half of `max_tokens`), and `ChunkBudget.size_weight` (field 3) is
+what a chunk pays for being a whole target off, in boundary cost units
+(0 is 1,000, the cost of one sentence boundary, at every target;
 [chunker-size-weight.md](chunker-size-weight.md) has the measurement
-behind it. A `max_tokens` over the model's window, one no larger
+behind that default). Unset, the chunker's budget is the model's
+own, as before. A `max_tokens` over the model's window, one no larger
 than the special and prompt tokens every row carries, and a
 `target_tokens` over `max_tokens` are `TURBO_E_INVALID_ARGUMENT` naming
 field 19 before anything runs, and so is a budget on a pipeline whose
@@ -451,16 +451,30 @@ value lies between zero and one. Read the entity score from
 `TypedAnnotation.probability` and any separately calibrated value from
 `EntityVote.calibrated_probability`. The binary graph keeps the raw logit.
 
-`open_span` carries caller labels, optional parallel aliases or guideline
-prompts, threshold, and flat or nested decoding.
+`open_span` carries caller labels (`OpenSpanSchema.labels` with optional
+parallel aliases or guideline prompts in `OpenSpanSchema.prompts`, or structured
+`OpenSpanLabel` entries in `OpenSpanSchema.label_specs`), threshold, and flat or
+nested decoding. Setting `OpenSpanSchema.label_specs` alongside
+`OpenSpanSchema.labels` or `OpenSpanSchema.prompts` is refused with
+`TURBO_E_INVALID_ARGUMENT`. Each `OpenSpanLabel` carries `OpenSpanLabel.name`,
+optional `OpenSpanLabel.prompt`, and optional `OpenSpanLabel.iri` and
+`OpenSpanLabel.scheme` so two ontology schemes that share a label name stay
+distinct without a text join. A non-absolute `OpenSpanLabel.iri` (RFC 3987) or a
+blank or control-character `OpenSpanLabel.scheme` is refused with
+`TURBO_E_INVALID_ARGUMENT` naming `open_span`. Present `iri` and `scheme` values
+are copied onto every produced `Entities` and `Evidence<Entities>` row (and in
+typed inspection onto `EntityAnnotation.iri`, `EntityAnnotation.scheme`,
+`EntityVote.iri`, and `EntityVote.scheme`).
 Its optional `OpenSpanSchema.ensemble` (`EntityEnsemble`) names one to seven
 more loaded GLiNER packages in `additional_models` and a quorum in
 `min_votes`, with `model` casting the first vote. Each voter writes
 `Entities`, `Decisions` and `Evidence<Entities>` under its own instance,
 `ner-voter-1` to `ner-voter-8` in that order, and `turbo-namefind:consensus`
 writes the default `Entities` and `Evidence<Entities>`. The highest-scoring
-unassigned mention groups with unassigned mentions of the same label whose
-token ranges directly overlap its own. Each voter counts once per group.
+unassigned mention groups with unassigned mentions of the same label and concept
+identity whose token ranges directly overlap its own, propagating `iri` and
+`scheme` onto the consensus `Entities` and `Evidence<Entities>` rows. Each voter
+counts once per group.
 A group needs `min_votes` voters to keep its representative. The merger
 then filters overlapping representatives by score.
 
@@ -472,8 +486,15 @@ for a blank voter name, for a voter without verified checkpoint weights
 (see [Capabilities](#capabilities)), so an alias or another runtime build of
 one checkpoint counts once. An unloaded, unknown, or non-GLiNER voter name
 is refused with `TURBO_E_BUNDLE_NOT_FOUND`.
-`relations` carries labels with optional thresholds, symmetry, domain/range
-entity kinds, and sentence scoping. In gRPC, `relations.within_sentence`
+`relations` carries `OpenRelationLabel` entries with optional thresholds,
+symmetry, `OpenRelationLabel.domain` and `OpenRelationLabel.range` entity kinds
+(matching either entity kind names or entity concept IRIs), sentence scoping,
+and optional `OpenRelationLabel.iri` and `OpenRelationLabel.scheme`. A
+non-absolute `OpenRelationLabel.iri` (RFC 3987) or a blank or control-character
+`OpenRelationLabel.scheme` is refused with `TURBO_E_INVALID_ARGUMENT` naming
+`relations`. Present `iri` and `scheme` values are copied onto every produced
+`Relations` and `Evidence<Relations>` row (and onto `RelationAnnotation.iri`
+and `RelationAnnotation.scheme`). In gRPC, `relations.within_sentence`
 defaults to false, allowing pairs across sentences. Separate model fields
 let one request run GLiNER entities and GLiNER2 or GLiREL relations.
 `turbo:zero-shot-relations` scores the document's default `Entities` layer

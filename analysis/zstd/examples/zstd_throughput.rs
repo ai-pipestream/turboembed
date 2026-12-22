@@ -2,7 +2,7 @@
 //! the compressed file made from the original by the `zstd` tool. Each
 //! is decoded until a second has passed, checked against the original,
 //! and the best time reported as megabytes of output per second. Run
-//! with `cargo run --release -p turbo-zstd --example throughput --
+//! with `cargo run --release -p turbo-zstd --example zstd_throughput --
 //! text=text.zst ...`.
 
 use std::time::{Duration, Instant};
@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 fn main() {
     let pairs: Vec<String> = std::env::args().skip(1).collect();
     if pairs.is_empty() {
-        eprintln!("usage: throughput <original>=<compressed> ...");
+        eprintln!("usage: zstd_throughput <original>=<compressed> ...");
         std::process::exit(2);
     }
     for pair in &pairs {

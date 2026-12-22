@@ -168,6 +168,10 @@ extension exports the compiled blob, a load initializes that blob as a
   is not used to keep a record from matching.
   `EXACT` is UNSUPPORTED: a compiled graph computes in the dtype its
   IR fixed, never F32 throughout.
+  Extractive QA is EXPERIMENTAL at MODEL and FASTEST. It uses a
+  token-ID encoder and computes the span head on the host. The embed
+  records do not qualify the QA cell. See
+  [extractive-qa.md](extractive-qa.md) for the bundle and check.
 - **Contexts.** A context is a Level Zero context on the device and one
   in-order immediate command list, used under the context's lock.
 - **Buffers.** `HOST` only: memory the driver allocated
@@ -499,7 +503,9 @@ bundle that contains both still loads the token-id IR. To run the
 gather, seal a copy of the recipe that drops the `openvino-f16`
 artifact (or lists the embeddings artifact first and keeps both files).
 `seal` copies `weights/model.safetensors`, which is the host table.
-Point `TURBO_TEST_BUNDLE` at that directory.
+Set `TURBO_TEST_BUNDLE` to an absolute path or a path relative to the
+workspace root. The NPU, native NPU and conformance tests all use that
+directory, even when Cargo starts in a member crate.
 
 Hardware records that seal. Commit `5717dc5` records the
 embeddings-sealed MiniLM on intel-npu: the npu tests passed 10,
@@ -508,6 +514,85 @@ lookup on the host, and conformance passed 3. Commit `6d904e7` records
 that the IR compiled on AI Boost (`cut_max_abs_diff` 0.00451,
 `turbo-bundle verify` exited 0). Verify and conformance passed. The
 LOOKUP stage re-run is the receipt in `5717dc5`.
+
+### DeBERTa-v2 encoder preflight
+
+For GLiNER small v2.1, GLiNER2 base v1 and GLiREL large v0, run
+`bundle/reference/deberta_ir.py` from the repository root in the
+[reference image](../bundle/reference/Dockerfile). Mount the repository
+and the verified encoder bundle read-only and give the output its own
+writable parent directory. The bundle needs a single F32 safetensors
+artifact and the reference IDs and lengths. Keep GLiREL and the
+converted IR local under its [licence](glirel-relations.md).
+
+```sh
+python -m unittest bundle.reference.test_deberta_ir bundle.reference.test_deberta_probe
+python -m bundle.reference.deberta_ir "$bundle" "$output/s256" --seq 256
+python -m bundle.reference.deberta_ir "$bundle" "$output/s512" --seq 512
+sha256sum "$output"/s{256,512}/cpu.json
+```
+
+Each run fixes the batch at one and folds the relative position indices
+into constants for both attention terms in every layer. The ONNX step
+keeps the mask within the driver's opset 11 limit. The saved IR takes
+I32 `input_ids` and `attention_mask`, keeps F32 weights and returns F16
+`last_hidden_state`. The script reloads the saved XML and BIN on the
+OpenVINO CPU plugin with the F32 hint. It compares every live row with
+the upstream PyTorch CPU encoder on the same unpadded IDs. Short cases
+test padding, and longer cases use their first `fixed_seq` IDs. The
+bundle must exercise both padded and full frames. The GLiNER row gates
+in `analysis/gliner/tests/real_device.rs` apply here too, with maximum
+absolute difference below 0.025 and minimum cosine at least 0.99999.
+
+Each output directory contains the IR (`model.xml` and `model.bin`),
+the packed IDs and upstream F32 live rows (`cases.npz`), and a CPU
+receipt (`cpu.json`). The receipt records the model, shape, OpenVINO
+version, per-case differences and SHA-256 digests of the manifest,
+IR and replay data. Keep the two receipt digests from the exporter
+separately. Treat replay data like the model weights.
+
+### Probe the Intel driver on Windows
+
+Copy each complete output directory to the Windows host. From the
+repository root, use Python 3.12 with OpenVINO 2026.5.1 and NumPy 2.5.5,
+the newest releases the probe has run with on the driver. The reference
+image stays on OpenVINO 2026.3.0 for exporting, and each receipt records
+the version that wrote it. Repeat for each shape with its own digest and
+new report and log filenames.
+
+```powershell
+python -m pip install openvino==2026.5.1 numpy==2.5.5
+$sha = Read-Host 'SHA-256 of s256/cpu.json from the exporter'
+python -m bundle.reference.deberta_probe .\s256 .\s256.json --cpu-sha256 $sha *> .\s256.log
+if ($LASTEXITCODE -ne 0) { throw 'Inspect s256.json and s256.log' }
+```
+
+The probe verifies all three files against the trusted CPU receipt.
+It selects the Intel driver compiler, bypasses driver caching for
+compilation and checks the compiler version and execution device on
+both the fresh model and its reimported blob. It reads the compiler
+type on the fresh model only, since a reimported blob does not report
+one and keeps the compile it came from. The report includes the
+host OS, driver and compiler versions, compile and in-memory import
+times, and live-row differences for each case. The host CPU (F32 hint)
+and both NPU runs use the first full frame for five warm-ups followed
+by 50 synchronous calls. The median and 95th percentile include input
+and output handling.
+
+Read `cases` separately for `fresh`, `cached` and `cpu`. Match inputs by
+`case` (starting at 1), since several inputs can have the same length.
+Each completed comparison lists the metrics that missed their limits in
+`failed_limits`. An empty list means both passed. A driver exception or
+an invalid output such as a zero live row leaves the failing case and its
+`inference_ms` in the report without a verdict. This wall time includes
+host work and cannot establish whether the driver reset the device.
+
+Keep the JSON and full log together, including any refused operator.
+A missing NPU, compiler substitution, failed import or live rows outside
+the CPU limits cause a nonzero exit. The CPU limits are a diagnostic
+check pending measurement of device-specific bounds. This probe does
+not test Level Zero loading, logits, decoding or serving. The production
+packages still refuse the NPU for these encoders.
 
 ## Windows notes
 
@@ -556,11 +641,17 @@ that finds no NPU has run nothing on one. `TURBO_TEST_REQUIRE_NPU=0`
 lets such a test pass with a line saying it was skipped, for a host
 that has no NPU.
 
-```
-export TURBO_TEST_REQUIRE_NPU=1
+For conformance, use a sealed BERT bundle with an NPU IR and
+`FORMAT_SAFETENSORS` weights. The reference encoder needs the weights
+to check token vectors and sparse terms. Use the absolute bundle path
+for the commands below.
 
-# Everything, with the NPU-only tests in core/tests/npu.rs:
-cargo test -p turbo --features npu
+```
+# The full suite includes CPU conformance on the bundled fixtures.
+env -u TURBO_TEST_REQUIRE_NPU -u TURBO_TEST_DEVICE -u TURBO_TEST_BUNDLE \
+    cargo test -p turbo --features npu
+
+export TURBO_TEST_REQUIRE_NPU=1
 
 # The NPU-only tests, with a bundle that has an OpenVINO IR whose
 # backends lists npu, and conformance on it (docs/conformance.md):
@@ -568,6 +659,11 @@ TURBO_TEST_BUNDLE=<bundle-dir> \
     cargo test -p turbo --features npu --test npu -- --include-ignored
 TURBO_TEST_BUNDLE=<bundle-dir> TURBO_TEST_DEVICE=npu \
     cargo test -p turbo --features npu --test conformance -- --include-ignored
+# The whole crate with the NPU named: the NPU tests run on it, and the
+# GPU-only device tests (device_lstm, device_mlm, head_bilstm_device) say
+# the npu backend has no form of their op and were skipped:
+TURBO_TEST_BUNDLE=<bundle-dir> TURBO_TEST_DEVICE=npu \
+    cargo test -p turbo --features npu
 # The NATIVE graph against the compiled IR, and the blob cache, with
 # each load's steps and times (add --release for representative times):
 TURBO_TEST_BUNDLE=<bundle-dir> \
@@ -582,6 +678,21 @@ Pooling and normalize stay on the host. The loader takes the first
 `npu` artifact, so a bundle that lists `openvino-f16` first still
 reports lookup on the device. A seal that drops that artifact, or
 lists `openvino-embeddings-f16` first, reports lookup on the host.
+
+On Windows, run the full suite in a fresh PowerShell session before
+setting the NPU requirement for conformance. The device-specific tests
+still fail if no NPU is present. The full suite also checks the CPU on
+fixtures that have no NPU artifact.
+
+```powershell
+cargo test --locked -p turbo --features npu
+$env:TURBO_TEST_BUNDLE = Read-Host 'Absolute path to the sealed NPU bundle'
+$env:TURBO_TEST_REQUIRE_NPU = '1'
+$env:TURBO_TEST_DEVICE = 'npu'
+cargo test --locked -p turbo --features npu --test conformance -- --include-ignored --nocapture
+```
+
+Use a separate shell for the CPU comparison.
 
 ## Host-only blocker
 

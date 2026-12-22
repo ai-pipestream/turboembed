@@ -126,7 +126,11 @@ impl ChunksRequest {
             offsets: self.offsets as i32,
             steps,
             model: self.model,
-            chunk_budget: (max_tokens != 0 || target_tokens != 0).then_some(ChunkBudget { max_tokens, target_tokens }),
+            chunk_budget: (max_tokens != 0 || target_tokens != 0).then_some(ChunkBudget {
+                max_tokens,
+                target_tokens,
+                size_weight: 0,
+            }),
             typed_result: Some(TypedResultOptions {
                 view: 0,
                 offsets: self.offsets as i32,

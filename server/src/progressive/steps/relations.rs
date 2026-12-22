@@ -79,6 +79,6 @@ pub(super) fn open(state: Option<&State>, name: &str) -> Result<RelationTarget, 
 
 pub(super) fn add(builder: Builder, model: RelationTarget, config: ZeroShotRelationConfig) -> Result<Builder, Failure> {
     let annotator = ZeroShotRelationAnnotator::new(config, model)
-        .map_err(|error| Failure::new(TURBO_E_INVALID_ARGUMENT, 0, error.to_string()))?;
+        .map_err(|error| Failure::new(TURBO_E_INVALID_ARGUMENT, 15, error.to_string()))?;
     Ok(builder.add(annotator).step(EvidenceStep::new(Key::<Relations>::DEFAULT)))
 }

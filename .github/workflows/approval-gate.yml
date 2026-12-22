@@ -5,9 +5,11 @@ name: approval-gate
 # comment and review events, and on the merge group head in the queue.
 #
 # The gate script is always the default branch's copy: never the pull
-# request's, never a stacked base's and never an earlier queue entry's. Pull
-# request events use pull_request_target, so the workflow file is the base
-# branch's copy and the token may post the status on a fork's pull request.
+# request's, never a stacked base's and never an earlier queue entry's.
+# approval-pr.yml signals PR updates. The default branch handles the
+# completed run, including for forks. Never consume the run's artifacts.
+# A PR can suppress its own signal. Conflicted PRs also need a comment or
+# review to trigger the gate until pull_request workflows resume.
 # No step checks out or runs anything from the pull request. Its commits are
 # fetched as git objects only, to decide which verdicts still hold at the
 # head.
@@ -18,8 +20,9 @@ name: approval-gate
 # status, so this holds agents that follow the rules to them. It does not
 # stop a pull request that sets out to approve itself.
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, edited]
+  workflow_run:
+    workflows: [Approval PR update]
+    types: [completed]
   issue_comment:
     types: [created, edited, deleted]
   pull_request_review:
@@ -31,15 +34,24 @@ permissions:
   pull-requests: read
   statuses: write
 
-concurrency:
-  group: approval-gate-${{ github.event.pull_request.number || github.event.issue.number || github.event.merge_group.head_sha }}
-  cancel-in-progress: false
-
 jobs:
   evaluate:
     name: approval-gate-evaluate
-    if: github.event_name != 'issue_comment' || github.event.issue.pull_request
-    runs-on: ubuntu-24.04
+    if: >-
+      (github.event_name != 'issue_comment' || github.event.issue.pull_request) &&
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'))
+    # Serialize with reviews and comments on the linked PR. Fork runs
+    # without a link still serialize draft and base changes at one head.
+    concurrency:
+      group: >-
+        approval-gate-${{ github.event.pull_request.number || github.event.issue.number ||
+          github.event.merge_group.head_sha || github.event.workflow_run.pull_requests[0].number ||
+          format('source-{0}-{1}', github.event.workflow_run.head_repository.id, github.event.workflow_run.head_sha) }}
+      # A late signal for an old head must not evict a pending live update.
+      queue: max
+    # Comments lack the head repository. Keep them and merge groups hosted.
+    runs-on: ${{ ((github.event_name == 'pull_request_review' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_run' && github.event.workflow_run.head_repository.full_name == github.repository)) && vars.TURBO_CI_PR_GATE && fromJSON(vars.TURBO_CI_PR_GATE) || 'ubuntu-24.04' }}
     timeout-minutes: 10
     steps:
       # Full history without file contents: the gate reads which files each

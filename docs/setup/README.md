@@ -71,8 +71,12 @@ texts and reads the vectors back.
 cargo build --release -p turbo
 cc -std=c11 -I include docs/setup/embed.c -L target/release -lturbo \
     -Wl,-rpath,$PWD/target/release -o embed
-./embed testdata/tiny-bert-bundle 0 model
+./embed testdata/tiny-bert-bundle cpu model
 ```
+
+The example lists devices and selects the first CPU reported by
+`turbo_runtime_device_info`. Pass a decimal device index in place of
+`cpu` to request that device explicitly.
 
 The calls, in order: `turbo_runtime_create`, `turbo_context_create` on a
 device index, `turbo_model_load` on a bundle directory,
@@ -104,7 +108,7 @@ What each tier computes in, per setup:
 | Setup | MODEL | FASTEST | EXACT |
 |---|---|---|---|
 | CPU | F32 | F32 | F32 |
-| CUDA | F32 (TF32 with `TURBO_CUDA_TF32=1` on sm_80 and newer; DeBERTa-v2 refuses MODEL when TF32 is selected, `TURBO_E_UNSUPPORTED_OPTION`, field 3) | F16 (on the tensor cores from sm_80). DeBERTa-v2 refuses FASTEST (`TURBO_E_UNSUPPORTED_OPTION`, field 3). | F32 |
+| CUDA | F32 (TF32 with `TURBO_CUDA_TF32=1` on sm_80 and newer; DeBERTa-v2 refuses MODEL when TF32 is selected, `TURBO_E_UNSUPPORTED_OPTION`, field 3) | F16 (on the tensor cores from sm_80). [DeBERTa-v2](../cuda.md#deberta-v2) uses F32 sums and computes in F32 if a linear weight overflows F16. | F32 |
 | Intel GPU | F32 | F16 on the matrix engines when the hidden and intermediate widths are multiples of 32, else F32. DeBERTa-v2 refuses FASTEST (`TURBO_E_UNSUPPORTED_OPTION`, field 3). | F32 |
 | Intel NPU | F16, the graph's | F16, the graph's | refused |
 | Apple Metal | F32 | F16 operands with F32 sums in eligible linear layers and in their attention score and value products for head widths up to 128. DeBERTa-v2 refuses FASTEST. | F32 |
@@ -114,7 +118,7 @@ What each tier computes in, per setup:
 CPU, CUDA, Intel GPU and Metal a model whose weights are stored in F16
 or BF16 is refused at MODEL (`TURBO_E_UNSUPPORTED_OPTION`, field 3) and
 computes from a widened copy at EXACT, and at FASTEST except for
-DeBERTa-v2 on CUDA, Intel GPU and Metal (where FASTEST is refused with
+DeBERTa-v2 on Intel GPU and Metal (where FASTEST is refused with
 `TURBO_E_UNSUPPORTED_OPTION`, field 3, so such a model runs at EXACT
 only). Metal's FASTEST then computes an eligible model as it computes an
 F32 one: an encoder layer runs in F32 if any finite linear weight

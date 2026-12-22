@@ -24,6 +24,7 @@ pub const ZES_STRUCTURE_TYPE_MEM_STATE: u32 = 0x1e;
 pub const STRUCTURE_TYPE_DEVICE_COMPUTE_PROPERTIES: u32 = 0x4;
 pub const STRUCTURE_TYPE_DEVICE_MODULE_PROPERTIES: u32 = 0x5;
 pub const STRUCTURE_TYPE_DEVICE_IP_VERSION_EXT: u32 = 0x1_000f;
+#[cfg(target_os = "linux")]
 pub const STRUCTURE_TYPE_PCI_EXT_PROPERTIES: u32 = 0x1_0008;
 pub const STRUCTURE_TYPE_MEMORY_ALLOCATION_PROPERTIES: u32 = 0x17;
 pub const STRUCTURE_TYPE_KERNEL_PROPERTIES: u32 = 0x1e;
@@ -118,6 +119,7 @@ pub struct DeviceIpVersion {
     pub ip_version: u32,
 }
 
+#[cfg(any(test, target_os = "linux"))]
 #[repr(C)]
 pub struct PciAddressExt {
     pub domain: u32,
@@ -126,6 +128,7 @@ pub struct PciAddressExt {
     pub function: u32,
 }
 
+#[cfg(any(test, target_os = "linux"))]
 #[repr(C)]
 pub struct PciSpeedExt {
     pub max_bandwidth: i64,
@@ -133,6 +136,7 @@ pub struct PciSpeedExt {
     pub width: i32,
 }
 
+#[cfg(any(test, target_os = "linux"))]
 #[repr(C)]
 pub struct PciExtProperties {
     pub stype: u32,
@@ -241,13 +245,9 @@ macro_rules! zeroed_default {
         }
     )*};
 }
-zeroed_default!(
-    KernelProperties,
-    DeviceComputeProperties,
-    DeviceModuleProperties,
-    MemoryAllocationProperties,
-    PciExtProperties
-);
+zeroed_default!(KernelProperties, DeviceComputeProperties, DeviceModuleProperties, MemoryAllocationProperties);
+#[cfg(any(test, target_os = "linux"))]
+zeroed_default!(PciExtProperties);
 #[cfg(any(test, not(target_os = "linux")))]
 zeroed_default!(SysmanDeviceProperties, MemProperties, MemState);
 

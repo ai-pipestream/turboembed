@@ -363,6 +363,37 @@ static void deberta_query_mask() {
     }
 }
 
+// A HEF takes the bias for every query, or one row of keys the device
+// repeats over the queries. The frame is filled to its own size: the row
+// once, or once a query, and nothing past it.
+static void bias_rows() {
+    const unsigned seq = 4, heads = 2, line = heads * seq;
+    for (unsigned queries : {1u, seq}) {
+        auto m = open_model(false, false);
+        m->desc_.seq = seq;
+        m->desc_.heads = heads;
+        m->rows_.frame_bytes = m->hidden_.frame_bytes = seq;
+        m->bias_.frame_bytes = queries * line;
+        m->bias_.zero_point = 200.f;
+        std::unique_ptr<Session> session;
+        assert(!Session::create(*m, 1, 3, 0, session));
+        const int32_t ids[] = {0, 0, 0}, mask[] = {1, 0, 1};
+        auto row = one_row();
+        row.ids = ids;
+        row.mask = mask;
+        row.seq = row.row_stride = 3;
+        assert(!session->write(row));
+        auto &slot = *session->slots_.front();
+        assert(slot.buffers->bias.allocated >= seq * line);
+        session->fill(slot, 0);
+        const auto *data = slot.buffers->bias.data();
+        // Keys 0 and 2 are kept (0 above the zero point); key 1 and the
+        // padding are dropped (MASKED, 100 below it).
+        for (unsigned i = 0; i < queries * line; ++i) assert(data[i] == (i % seq == 0 || i % seq == 2 ? 200 : 100));
+        for (unsigned i = queries * line; i < seq * line; ++i) assert(data[i] == 0);
+    }
+}
+
 // Queue-full refusals recycle local Hailo-8 tickets. A refusal that can
 // leave buffers with the SDK, or any refusal behind HailoRT's server, keeps
 // its ticket across session release.
@@ -401,6 +432,7 @@ static void refused_submissions() {
 
 int main() {
     deberta_query_mask();
+    bias_rows();
     auto direct = open_model(true, true);
     assert(run_row(*direct, true).expired());
     auto at_shutdown = run_row(*direct, false);

@@ -238,7 +238,10 @@ fn a_hef_is_compiled_from_the_export_in_a_pinned_container() {
     let write = |edit: &dyn Fn(&mut Value)| {
         let mut r: Value = serde_json::from_slice(&fs::read(tiny_recipe(&d)).unwrap()).unwrap();
         let arts = r["manifest"]["artifacts"].as_array_mut().unwrap();
-        edit(arts.iter_mut().find(|a| a["name"] == "hef-hailo10h-s128").unwrap());
+        let hef = arts.iter_mut().find(|a| a["name"] == "hef-hailo10h-s128").unwrap();
+        // Exercise both optional switches independently of the recipe's defaults.
+        hef["produced_by"].as_object_mut().unwrap().remove("a16");
+        edit(hef);
         let p = d.join("edited.json");
         fs::write(&p, serde_json::to_vec(&r).unwrap()).unwrap();
         Recipe::load(&p).map(|r| convert::conversions(&r).unwrap())
@@ -250,14 +253,14 @@ fn a_hef_is_compiled_from_the_export_in_a_pinned_container() {
     .unwrap();
     let hef = c.iter().find(|c| c.name == "hef-hailo10h-s128").unwrap();
     assert_eq!(hef.script, convert::HEF_COMPILE);
-    assert_eq!(hef.inputs, ["calibration/texts.jsonl"]);
+    assert_eq!(hef.inputs, ["calibration/hailo10h-texts.jsonl"]);
     assert_eq!(
         hef.args,
         [
             "--tokenizer",
             "/bundle/tokenizer.json",
             "--calibration",
-            "/bundle/calibration/texts.jsonl",
+            "/bundle/calibration/hailo10h-texts.jsonl",
             "--target",
             "hailo10h",
             "--seq",
@@ -341,14 +344,14 @@ fn the_calibration_pin_is_the_committed_lf_bytes() {
 }
 
 #[test]
-fn minilm_uses_the_longer_calibration_on_hailo8() {
+fn minilm_uses_each_targets_calibration_and_precision() {
     let dir = root().join("bundle/recipes");
     for recipe_name in ["all-minilm-l6-v2", "all-minilm-l6-v2-npu-s256"] {
         let recipe = Recipe::load(&dir.join(format!("{recipe_name}.json"))).unwrap();
         let conversions = convert::conversions(&recipe).unwrap();
         let mut targets = vec![
             ("hef-hailo8-s128", "calibration/hailo8-texts.jsonl"),
-            ("hef-hailo10h-s128", "calibration/texts.jsonl"),
+            ("hef-hailo10h-s128", "calibration/hailo10h-texts.jsonl"),
         ];
         if recipe_name == "all-minilm-l6-v2" {
             targets.push(("hef-hailo8l-s128", "calibration/texts.jsonl"));
@@ -357,7 +360,19 @@ fn minilm_uses_the_longer_calibration_on_hailo8() {
             let hef = conversions.iter().find(|c| c.name == name).unwrap();
             assert_eq!(hef.inputs, [input], "{recipe_name}/{name}");
             let file = recipe.local.iter().find(|l| l.to == input).unwrap();
-            assert_eq!(turbo::bundle::sha256_hex(&fs::read(dir.join(&file.path)).unwrap()), file.sha256);
+            let bytes = fs::read(dir.join(&file.path)).unwrap();
+            assert_eq!(turbo::bundle::sha256_hex(&bytes), file.sha256);
+            if name == "hef-hailo10h-s128" {
+                assert_eq!(file.sha256, "8ca5c0c80ee533af891ddeddca4f5db0c715a96318177f5cbf6a9b299dd1359f");
+                assert_eq!(std::str::from_utf8(&bytes).unwrap().lines().count(), 218);
+                assert_eq!(
+                    hef.container.as_deref(),
+                    Some("turbo-hailo-dfc@sha256:9cc0113526afb5c12066857492b270daf66b565f247f85d1e923d4b6fd573350")
+                );
+                assert_eq!(hef.args[10..], ["--compiler-optimization", "max", "--a16", "ew_add,normalization"]);
+            } else {
+                assert_eq!(hef.args[10..], ["--compiler-optimization", "max"]);
+            }
         }
         let ir = conversions.iter().find(|c| c.name == "openvino-embeddings-f16").unwrap();
         assert!(ir.args.windows(2).any(|w| w == ["--calibration", "/bundle/calibration/texts.jsonl"]));

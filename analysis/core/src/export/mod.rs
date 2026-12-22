@@ -47,7 +47,7 @@ use crate::doc::{Document, Status, View};
 use crate::error::Error;
 use crate::graph::{Edge, Edges, Groups};
 use crate::ids::{canonical_layer_name, canonical_model_id};
-use crate::layer::{Execution, Key, KeyId, Layer, ModelRef, Provenance, Tag, TagSet};
+use crate::layer::{Execution, Key, KeyId, Layer, ModelRef, Provenance, Tag, TagConcept, TagSet};
 use crate::span::{Ix, Span, Spans};
 use crate::text::{Alignment, Edit, ViewId};
 
@@ -70,8 +70,9 @@ mod view_ref;
 mod wire;
 
 pub use columns::{
-    aligned_len, get_f64s, get_spans, get_spans_raw, get_tagset, get_u32s, get_variant, get_variants, put_f64s,
-    put_spans, put_spans_raw, put_tagset, put_u32s, put_variant, put_variants, slice_spans_payload,
+    aligned_len, get_f64s, get_spans, get_spans_raw, get_tagset, get_tagset_concepts, get_u32s, get_variant,
+    get_variants, put_f64s, put_spans, put_spans_raw, put_tagset, put_tagset_concepts, put_u32s, put_variant,
+    put_variants, slice_spans_payload,
 };
 pub use context::{ExportCx, ImportCx, LayerCodec, SliceCx, SlicedBody};
 pub use decode::import;

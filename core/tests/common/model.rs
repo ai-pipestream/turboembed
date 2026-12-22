@@ -156,7 +156,7 @@ impl Loaded {
     }
 
     /// The bundle loaded on the device `device` picks from the runtime.
-    pub fn load_on(dir: &Path, device: impl Fn(*mut turbo_runtime) -> u32) -> Result<Loaded, Failure> {
+    pub fn load_on(dir: &Path, device: impl FnOnce(*mut turbo_runtime) -> u32) -> Result<Loaded, Failure> {
         let mut err = new_error();
         let mut rt = ptr::null_mut();
         assert_eq!(unsafe { turbo_runtime_create(ptr::null(), &mut rt, &mut err) }, 0);

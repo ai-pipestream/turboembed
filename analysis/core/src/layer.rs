@@ -9,6 +9,34 @@ use std::sync::Arc;
 use crate::span::{Overlap, TextSpans};
 use crate::splice::LayerSplicer;
 
+/// Optional ontology concept IRI (RFC 3987) and concept-scheme identifier
+/// bound to one label in a [`TagSet`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct TagConcept {
+    pub iri: Option<Box<str>>,
+    pub scheme: Option<Box<str>>,
+}
+
+impl TagConcept {
+    pub fn new(iri: Option<impl Into<Box<str>>>, scheme: Option<impl Into<Box<str>>>) -> Self {
+        Self { iri: iri.map(Into::into), scheme: scheme.map(Into::into) }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.iri.is_none() && self.scheme.is_none()
+    }
+
+    pub fn check(&self) -> Result<(), String> {
+        if let Some(iri) = &self.iri {
+            crate::iri::check_absolute_iri(iri)?;
+        }
+        if let Some(scheme) = &self.scheme {
+            crate::iri::check_scheme_id(scheme)?;
+        }
+        Ok(())
+    }
+}
+
 /// A closed set of labels (a POS tag set, entity kinds, dependency
 /// relations, edge kinds), interned: a layer stores a u16 per item,
 /// never a string.
@@ -17,6 +45,9 @@ pub struct TagSet {
     pub name: String,
     names: Vec<Box<str>>,
     index: HashMap<Box<str>, u16>,
+    /// Empty when no label carries a concept IRI or scheme; otherwise one
+    /// validated [`TagConcept`] per label in `0..names.len()`.
+    concepts: Vec<TagConcept>,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -31,17 +62,89 @@ impl Tag {
 
 impl TagSet {
     pub fn new(name: &str, labels: &[&str]) -> Arc<TagSet> {
+        Self::build(name, labels, Vec::new())
+    }
+
+    /// Builds a [`TagSet`] where labels carry optional ontology concept IRIs
+    /// and scheme identifiers, validating every present IRI against RFC 3987.
+    pub fn try_with_concepts(
+        name: &str,
+        labels: &[&str],
+        mut concepts: Vec<TagConcept>,
+    ) -> Result<Arc<TagSet>, String> {
+        if labels.len() > usize::from(u16::MAX) + 1 {
+            return Err("a tag set longer than a u16 can index".into());
+        }
+        if !concepts.is_empty() && concepts.len() != labels.len() {
+            return Err(format!("{} concept entries for {} labels", concepts.len(), labels.len()));
+        }
+        for c in &concepts {
+            c.check()?;
+        }
+        if concepts.iter().all(TagConcept::is_empty) {
+            concepts.clear();
+        }
+        Ok(Self::build(name, labels, concepts))
+    }
+
+    fn build(name: &str, labels: &[&str], concepts: Vec<TagConcept>) -> Arc<TagSet> {
         let names: Vec<Box<str>> = labels.iter().map(|&l| l.into()).collect();
-        let index = names.iter().enumerate().map(|(i, n)| (n.clone(), i as u16)).collect();
-        Arc::new(TagSet { name: name.into(), names, index })
+        let mut index = HashMap::with_capacity(names.len());
+        for (i, n) in names.iter().enumerate() {
+            index.entry(n.clone()).or_insert(i as u16);
+        }
+        Arc::new(TagSet { name: name.into(), names, index, concepts })
     }
 
     pub fn tag(&self, label: &str) -> Option<Tag> {
         self.index.get(label).map(|&i| Tag(i))
     }
 
+    /// Looks up the tag matching `(label, iri, scheme)`.
+    pub fn tag_with_concept(&self, label: &str, iri: Option<&str>, scheme: Option<&str>) -> Option<Tag> {
+        if !self.has_concepts() && iri.is_none() && scheme.is_none() {
+            return self.tag(label);
+        }
+        (0..self.names.len())
+            .find(|&i| {
+                let t = Tag(i as u16);
+                &*self.names[i] == label && self.iri(t) == iri && self.scheme(t) == scheme
+            })
+            .map(|i| Tag(i as u16))
+    }
+
     pub fn label(&self, t: Tag) -> &str {
         &self.names[t.0 as usize]
+    }
+
+    pub fn has_concepts(&self) -> bool {
+        !self.concepts.is_empty()
+    }
+
+    pub fn concepts(&self) -> &[TagConcept] {
+        &self.concepts
+    }
+
+    pub fn concept(&self, t: Tag) -> Option<&TagConcept> {
+        self.concepts.get(t.0 as usize)
+    }
+
+    pub fn iri(&self, t: Tag) -> Option<&str> {
+        self.concept(t).and_then(|c| c.iri.as_deref())
+    }
+
+    pub fn scheme(&self, t: Tag) -> Option<&str> {
+        self.concept(t).and_then(|c| c.scheme.as_deref())
+    }
+
+    pub fn check_concepts(&self) -> Result<(), String> {
+        if !self.concepts.is_empty() && self.concepts.len() != self.names.len() {
+            return Err(format!("{} concept entries for {} labels", self.concepts.len(), self.names.len()));
+        }
+        for c in &self.concepts {
+            c.check()?;
+        }
+        Ok(())
     }
 
     pub fn len(&self) -> usize {
@@ -57,12 +160,28 @@ impl TagSet {
         &self.names
     }
 
-    /// Deterministic fingerprint of this tag set's name and ordered label definitions.
+    /// Deterministic fingerprint of this tag set's name, ordered label
+    /// definitions, and any bound concept IRIs or scheme identifiers.
     pub fn content_hash(&self) -> u64 {
         let mut h = crate::hash::Fnv1a::new();
         h.str("turbo:tagset:v1").str(&self.name).usize(self.names.len());
         for label in &self.names {
             h.str(label);
+        }
+        if self.has_concepts() {
+            h.str("turbo:tagset-concepts:v1");
+            for c in &self.concepts {
+                for opt in [&c.iri, &c.scheme] {
+                    match opt {
+                        None => {
+                            h.u8(0);
+                        }
+                        Some(v) => {
+                            h.u8(1).str(v);
+                        }
+                    }
+                }
+            }
         }
         h.finish()
     }

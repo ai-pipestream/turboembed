@@ -10,8 +10,8 @@ each with its SHA-256:
 - `turboembed-v<version>-macos-arm64.tar.gz`: the metal and cpu backends,
   for Apple silicon.
 - `turboembed-v<version>-linux-aarch64.tar.gz`: the cpu backend.
-- `turboembed-v<version>-windows-x86_64.zip`: the cpu and npu backends, built
-  with MSVC.
+- `turboembed-v<version>-windows-x86_64.zip`: the cpu, cuda and npu backends,
+  built with MSVC.
 - `turboembed-v<version>-android.tar.gz`: the cpu backend as
   `jniLibs/arm64-v8a/libturbo.so` and `jniLibs/x86_64/libturbo.so`, built
   with the Android NDK at API level 26, for the JNI binding
@@ -87,13 +87,16 @@ checked by the same job. Playwright 1.63.0, pinned beside them, is a
 development dependency of the page's browser run only
 (`scripts/e2e-web.sh`); nothing built or released links it.
 
-Before upload, the Linux and Windows x86_64 jobs unpack their archives and
+Before publication, the Linux and Windows x86_64 jobs unpack their archives and
 compile a C probe against the shipped header and library. The probe checks the
 linked backend list, creates a runtime, and requires exactly one device with CPU
 kind and backend. A runtime warning or error fails the check, including a driver
 probe failure that would otherwise leave just the CPU in the list. Linux runs
 the probe in a stock Ubuntu 24.04 container with no host accelerator devices or
-drivers. Windows runs it on the standard hosted x86_64 runner. Accelerator
+drivers. A fresh Windows x86_64 runner downloads the ZIP and the test
+model from the build job. It compiles the C example against the extracted
+headers and import library and runs the packaged server without building
+TurboEmbed. The test model is excluded from release assets. Accelerator
 enumeration and inference on equipped hosts require separate hardware runs.
 
 Running the workflow by hand (`workflow_dispatch`) is the dry run: it
@@ -234,26 +237,32 @@ machine with an accelerator builds the backend it has from the tree
 ## What the Windows archive holds
 
 ```
-bin/turbo.dll              the library: the cpu and npu backends
+bin/turbo.dll              the library: the cpu, cuda and npu backends
 bin/turbo-kserve.exe       the gRPC server (docs/grpc.md), the same backends linked in
 lib/turbo.lib              turbo.dll's import library, for the MSVC linker
 include/turbo/turbo.h      the C interface; the design
 include/turbo/turbo_backend.h
 licenses/LICENSE           Apache-2.0
 licenses/NOTICE            notices for included third-party material
-BUILD                      the commit and the compiler
+licenses/CUTLASS-LICENSE.txt   BSD-3-Clause license for CUTLASS
+BUILD                      the commit, compiler, CUDA version and GPU architectures
 README.md                  this file
 ```
+
+The library and server link the CUDA runtime statically. For GPU use,
+install an NVIDIA driver compatible with the CUDA version in `BUILD`.
+The toolkit is only needed to build from source.
 
 `turbo.dll` links the C runtime dynamically: a machine needs the Visual
 C++ redistributable (2015 or later), which most already have. The npu
 backend opens `ze_loader.dll` at run time, so a machine needs Intel's
 NPU driver package (which installs the loader) to find a device
 (docs/npu.md). A machine without the loader lists no npu device and
-keeps working on cpu. On a runner with no Intel driver, the workflow
-checks the zip against its SHA-256, that the DLL loads and lists the
-npu and cpu backends in `turbo_version()`, and that the C example below
-embeds two texts into finite vectors. It then starts the extracted
+keeps working on cpu. On a runner without accelerator drivers, the
+workflow checks the ZIP digest, the CUTLASS license and the library and
+server imports. It loads the DLL, checks that `turbo_version()` lists
+cuda, npu and cpu, and runs the C example below to embed two texts
+into finite vectors. It then starts the extracted
 server on a Potion bundle and checks named health, `ModelReady`,
 `ModelInfer` and progressive chunking.
 
@@ -277,18 +286,21 @@ Get-Content "$pkg/BUILD"
 
 In the same shell, change to the root of the source tree at the commit
 in `BUILD`. It supplies `docs/setup/embed.c` and `testdata/tiny-bert-bundle`.
-On a CPU-only machine the device index is 0. Compile beside `turbo.dll`
-so Windows loads the packaged library.
+Compile beside `turbo.dll` so Windows loads the packaged library.
+Use `cpu` because the tiny BERT bundle has no NPU artifact. On a machine
+with an Intel NPU, device 0 can be the NPU and device 1 the CPU.
 
 ```powershell
 cl.exe /nologo /std:c11 "/I$pkg/include" docs/setup/embed.c "$pkg/lib/turbo.lib" "/Fe$pkg/bin/embed.exe"
 if ($LASTEXITCODE -ne 0) { throw "compiling embed.c failed ($LASTEXITCODE)" }
-& "$pkg/bin/embed.exe" testdata/tiny-bert-bundle 0 model
+& "$pkg/bin/embed.exe" testdata/tiny-bert-bundle cpu model
 if ($LASTEXITCODE -ne 0) { throw "embedding failed ($LASTEXITCODE)" }
 ```
 
-The example prints `2 vectors of 32 values;` followed by sample values
-and their dot product.
+The example lists the devices, prints the CPU index it selected, then
+prints `2 vectors of 32 values;` followed by sample values and their dot
+product. If the runtime reports no CPU, the command fails. A numeric
+index in place of `cpu` requests exactly that device.
 
 Copy a prepared `potion-base-8M` bundle to `bundles/potion-base-8M` in
 the source tree. To make it elsewhere, run the README quick start's
@@ -424,8 +436,8 @@ or an NPU. The workflow checks that each library builds, that the Linux
 x86_64 one links no CUDA or Level Zero library dynamically and lists
 the cuda and npu backends in `turbo_version()`, that the macOS one
 links only system libraries and lists the metal backend in
-`turbo_version()`, that the Windows one lists the npu and cpu backends
-in `turbo_version()` and still loads without Intel's driver, and that
+`turbo_version()`, that the Windows one lists cuda, npu and cpu
+in `turbo_version()` and loads without accelerator drivers, and that
 the header compiles as C11 and C++17.
 
 What runs, and how fast, is what the records under `benchmarks/records/`
@@ -449,8 +461,8 @@ their cells say EXPERIMENTAL until a record names them.
 ## Other platforms
 
 The archives are Linux x86_64 and aarch64, macOS arm64 and Windows
-x86_64. Linux x86_64 carries the cuda and npu backends, macOS arm64 the
-metal backend, and Windows x86_64 the npu backend. A Jetson
+x86_64. Linux and Windows x86_64 carry the cuda and npu backends.
+macOS arm64 carries the metal backend. A Jetson
 (aarch64 with JetPack's CUDA) or any other machine builds from the tree
 with the toolkit it has:
 

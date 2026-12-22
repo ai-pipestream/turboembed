@@ -6,13 +6,20 @@
 //! range and its cue each keep their own filter.
 
 mod anchor;
+mod article;
+mod day_range;
 mod decade;
 mod dutch;
+mod entre;
 mod less_head;
 mod tail;
 
-use crate::lang_model::{is_despues, is_es_business_day_qualifier, is_es_number_word, with_lowercase};
+use crate::lang_model::{
+    compose_es_accents, is_despues, is_es_business_day_qualifier, is_es_number_word, with_lowercase,
+};
 use anchor::{is_es_day_picker, is_es_holiday, iso_date_at, la_opens_holiday, picker_opens_holiday};
+pub(crate) use article::{approximate_after_day, article_clock};
+pub(crate) use day_range::{extend_day_range_head, token_is_spelled_hour};
 pub(crate) use decade::{bare_decade, bare_decade_end, extend_decade_tail};
 pub(crate) use dutch::splits_dutch_week;
 pub(crate) use less_head::{extend_less_than, extend_menos_head, joined_keeps_negation};
@@ -55,142 +62,6 @@ pub(crate) fn peek_after_day(text: &str, starts: &[u32], ends: &[u32], lo: usize
         && !turbo_grammar::engine::lexer::in_address(text, starts[hi] as usize, ends[hi] as usize)
 }
 
-/// Extends a Spanish window that stopped at its left reach on the first
-/// day of a day range (`1 al 3 de julio`) back to the `de` or `del` that
-/// opens the range, as `desde` and `entre` already reach it: the opener
-/// belongs to the range the grammar reads, not to the free text.
-pub(crate) fn extend_day_range_head(text: &str, starts: &[u32], ends: &[u32], lo: usize) -> usize {
-    let day = token_has_digit(text, starts, ends, lo)
-        || token_is(text, starts, ends, lo, "primero")
-        || with_lowercase(token_at(text, starts, ends, lo), crate::lang_model::is_es_day_number);
-    let last = tail::day_range_last(text, starts, ends, lo);
-    let opened = lo > 0
-        && last + 1 < starts.len()
-        && day
-        && with_lowercase(token_at(text, starts, ends, lo - 1), |w| matches!(w, "de" | "del"))
-        && with_lowercase(token_at(text, starts, ends, last + 1), |w| matches!(w, "a" | "al" | "hasta"))
-        && !turbo_grammar::engine::lexer::in_address(text, starts[lo - 1] as usize, ends[lo - 1] as usize);
-    if opened { lo - 1 } else { lo }
-}
-
-/// Whether a Spanish hour is spelled out in token `k` (`tres` in `a las tres
-/// p. m.`).
-fn token_is_spelled_hour(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
-    with_lowercase(token_at(text, starts, ends, k), |l| {
-        matches!(
-            l,
-            "una"
-                | "uno"
-                | "dos"
-                | "tres"
-                | "cuatro"
-                | "cinco"
-                | "seis"
-                | "siete"
-                | "ocho"
-                | "nueve"
-                | "diez"
-                | "once"
-                | "doce"
-        )
-    })
-}
-
-fn is_common_es_phrase(slice: &str) -> bool {
-    with_lowercase(slice, |lower| crate::lang_model::COMMON_ES_TIME_PHRASES.binary_search(&lower).is_ok())
-}
-
-/// Whether `day` ends a Spanish phrase from `COMMON_ES_TIME_PHRASES` that
-/// `QueryTimeAnnotator` would cache on its own.
-fn cached_day_phrase_at(text: &str, starts: &[u32], ends: &[u32], triggers: &[bool], day: usize) -> bool {
-    if !triggers[day] {
-        return false;
-    }
-    let phrase_start =
-        if day >= 1 && triggers[day - 1] && is_common_es_phrase(&text[starts[day - 1] as usize..ends[day] as usize]) {
-            day - 1
-        } else if is_common_es_phrase(&text[starts[day] as usize..ends[day] as usize]) {
-            day
-        } else {
-            return false;
-        };
-    let in_window_ctx = |k: usize| {
-        let (s, e) = (starts[k] as usize, ends[k] as usize);
-        !turbo_grammar::engine::lexer::in_address(text, s, e)
-            && (crate::lang_model::is_time_ctx(text, s, e, triggers[k])
-                || is_clock_qualifier_ctx(text, starts, ends, k, true))
-    };
-    let mut lo = phrase_start;
-    while lo > 0
-        && phrase_start - lo < 4
-        && (in_window_ctx(lo - 1)
-            || (lo == phrase_start
-                && !turbo_grammar::engine::lexer::in_address(text, starts[lo - 1] as usize, ends[lo - 1] as usize)
-                && with_lowercase(token_at(text, starts, ends, lo - 1), crate::lang_model::is_es_determiner)
-                && with_lowercase(token_at(text, starts, ends, phrase_start), |w| w == "mañana")))
-    {
-        lo -= 1;
-    }
-    if lo > 0
-        && phrase_start - lo == 4
-        && !turbo_grammar::engine::lexer::in_address(text, starts[lo - 1] as usize, ends[lo - 1] as usize)
-        && with_lowercase(token_at(text, starts, ends, lo - 1), |w| {
-            crate::lang_model::is_time_modifier(w) && (w != "final" || in_window_ctx(lo - 1))
-        })
-    {
-        lo -= 1;
-    }
-    let sign_before = |k: usize| {
-        let s = starts[k] as usize;
-        let sign = crate::lang_model::signed_window_start(text, s);
-        sign < s && (k == lo || sign >= ends[k - 1] as usize)
-    };
-    let outer_matters = (lo..=phrase_start).any(sign_before)
-        || (lo..phrase_start).any(|k| {
-            triggers[k]
-                || token_has_digit(text, starts, ends, k)
-                || with_lowercase(token_at(text, starts, ends, k), crate::lang_model::is_time_modifier)
-                || (k + 1 == phrase_start
-                    && with_lowercase(token_at(text, starts, ends, k), crate::lang_model::is_es_determiner))
-        });
-    if outer_matters {
-        return false;
-    }
-    let bridge_floor = lo.saturating_sub(5);
-    for k in (bridge_floor..lo).rev() {
-        if triggers[k] {
-            return false;
-        }
-        if !in_window_ctx(k) {
-            break;
-        }
-    }
-    true
-}
-
-/// Whether `i` is a spelled hour after `<cached day phrase> a la(s)` on one
-/// line, with an optional comma hugging the day phrase.
-fn spelled_clock_shape(text: &str, starts: &[u32], ends: &[u32], triggers: &[bool], i: usize) -> bool {
-    if i < 3
-        || !cached_day_phrase_at(text, starts, ends, triggers, i - 3)
-        || !token_is(text, starts, ends, i - 2, "a")
-        || !(token_is(text, starts, ends, i - 1, "la") || token_is(text, starts, ends, i - 1, "las"))
-        || !token_is_spelled_hour(text, starts, ends, i)
-    {
-        return false;
-    }
-    let after_day = &text[ends[i - 3] as usize..starts[i - 2] as usize];
-    let gap = after_day.strip_prefix(',').unwrap_or(after_day);
-    gap.chars().all(|c| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32))
-        && crate::spanish_clock::horizontal_gaps(text, starts, ends, i - 2..i)
-}
-
-/// A spelled clock after a cached day phrase opens its own window (`hoy a las
-/// dos y media`); whether the hour binds the next word is the grammar's call.
-pub(crate) fn spelled_clock_after_day(text: &str, starts: &[u32], ends: &[u32], triggers: &[bool], i: usize) -> bool {
-    spelled_clock_shape(text, starts, ends, triggers, i)
-}
-
 /// Digit or spelled hour in the five tokens before `k` (`3 y media p. m.`).
 fn hour_before(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
     (k.saturating_sub(5)..k)
@@ -200,7 +71,7 @@ fn hour_before(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
 /// `no`/`not` before `less`, or `no` before `menos` (spaced or hyphened).
 pub(crate) fn is_negated_less_ctx(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
     k + 1 < starts.len()
-        && (&text[ends[k] as usize..starts[k + 1] as usize] == "-"
+        && (crate::one_pass_temporal::comparison_dash_gap(&text[ends[k] as usize..starts[k + 1] as usize])
             || crate::spanish_clock::horizontal_gaps(text, starts, ends, k..k + 1))
         && with_lowercase(token_at(text, starts, ends, k), |cue| {
             with_lowercase(token_at(text, starts, ends, k + 1), |next| {
@@ -228,6 +99,25 @@ pub(crate) fn is_clock_qualifier_ctx(text: &str, starts: &[u32], ends: &[u32], k
         }
         _ => false,
     })
+}
+
+/// A four-token window after a cue can take just the second year in
+/// `desde YYYY-MM-DD, YYYY-MM-DD`. Stop before the comma so an
+/// independent year, date or timestamp keeps its own reading.
+pub(crate) fn splits_iso_list(text: &str, starts: &[u32], ends: &[u32], hi: usize) -> bool {
+    let gap = |i: usize| &text[ends[i] as usize..starts[i + 1] as usize];
+    let digits = |i: usize, n| {
+        let s = token_at(text, starts, ends, i);
+        s.len() == n && s.bytes().all(|b| b.is_ascii_digit())
+    };
+    hi >= 4
+        && gap(hi - 2).trim() == ","
+        && digits(hi - 1, 4)
+        && digits(hi - 4, 4)
+        && gap(hi - 4) == "-"
+        && digits(hi - 3, 2)
+        && gap(hi - 3) == "-"
+        && digits(hi - 2, 2)
 }
 
 /// The year of an ISO calendar date when `start` is its month or day.
@@ -263,13 +153,11 @@ pub(crate) fn include_iso_year(text: &str, start: usize) -> usize {
 /// hoy`); the range bound refuses a clock move.
 fn is_es_duration_unit(lower: &str) -> bool {
     matches!(
-        lower,
+        compose_es_accents(lower).as_ref(),
         "dia"
             | "día"
-            | "di\u{0301}a"
             | "dias"
             | "días"
-            | "di\u{0301}as"
             | "semana"
             | "semanas"
             | "quincena"
@@ -288,7 +176,7 @@ fn is_es_duration_unit(lower: &str) -> bool {
 /// A weekday a moved day anchors to: `a partir del lunes`.
 fn is_es_weekday(lower: &str) -> bool {
     matches!(
-        lower,
+        compose_es_accents(lower).as_ref(),
         "domingo" | "jueves" | "lunes" | "martes" | "miércoles" | "miercoles" | "sábado" | "sabado" | "viernes"
     )
 }
@@ -302,12 +190,9 @@ fn token_is_meridiem(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool
             && token_is(text, starts, ends, k + 1, "m")
 }
 
-/// Splits a window before a relation cue that follows a day range
-/// (`monday to friday as late as 3pm`, `del lunes al viernes a partir de
-/// las 3`), so the range and the cue each get a filter, as `no later than`
-/// does. In one window the grammar reads the range's last day with the cue
-/// (`friday as late as 3pm`) and leaves the range's start alone (`from
-/// monday`): two filters that no instant satisfies.
+/// Split a day range from its following cue (`monday to friday as late as
+/// 3pm`) and a dotted date from a fractional length. In one window the
+/// grammar can take the last day or year as part of the next filter.
 pub(crate) fn split_before_cues(
     text: &str,
     starts: &[u32],
@@ -419,10 +304,10 @@ pub(crate) fn split_before_cues(
         };
         o < hi
             && (with_lowercase(token(o), |w| {
-                matches!(w, "ahora" | "anteayer" | "ayer" | "hoy" | "mañana")
+                matches!(compose_es_accents(w).as_ref(), "ahora" | "anteayer" | "ayer" | "hoy" | "mañana")
                     || is_es_weekday(w)
                     || crate::lang_model::is_es_day_number(w)
-                    || w == "pasado" && o + 1 < hi && is(o + 1, &["mañana"])
+                    || w == "pasado" && o + 1 < hi && with_lowercase(token(o + 1), |w| compose_es_accents(w) == "mañana")
                     // A holiday anchors the move like a day (`después de
                     // navidad`), the words the grammar holds as holidays.
                     || is_es_holiday(w)
@@ -454,12 +339,14 @@ pub(crate) fn split_before_cues(
                     && (lo + 1..k).any(|j| connector(j, hi) && (lo..j).any(timeish) && (j + 1..k).any(timeish))
             })
         });
-        if let Some(k) = cut {
-            let ((a_lo, a_hi), (b_lo, b_hi)) = (triggers(lo, k), triggers(k, hi));
-            out.extend([(lo, k, a_lo, a_hi), (k, hi, b_lo, b_hi)]);
-        } else {
-            out.push((lo, hi, trig_lo, trig_hi));
+        let mut from = lo;
+        for k in (lo + 1..hi).filter(|&k| cut == Some(k) || tail::date_boundary(text, starts, ends, k, hi)) {
+            let (first, end) = triggers(from, k);
+            out.push((from, k, first, end));
+            from = k;
         }
+        let (first, end) = if from == lo { (trig_lo, trig_hi) } else { triggers(from, hi) };
+        out.push((from, hi, first, end));
     }
     out
 }
@@ -530,23 +417,25 @@ pub(crate) fn spelled_day_after_clock(
     horizontal_gaps(text, starts, ends, last..end)
 }
 
-/// A bare hour word a meridiem completes, in the clock-before-day order
-/// where the day cannot introduce the window: `dos pm`, `dos p. m.`,
-/// `dos p m`, minuted (`dos y cuarto p. m.`). The hour opens the window;
-/// the qualifier check carries the meridiem, and the grammar composes
-/// the clock with a day after it.
-pub(crate) fn spelled_meridiem_hour(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
+/// A qualifier can sit beyond the window's reach after minutes. Open
+/// on the hour so `dos y cuarto de la tarde`, like `dos y cuarto p. m.`,
+/// keeps both its minutes and any day that follows.
+pub(crate) fn qualified_hour(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
     if i + 1 >= starts.len() || !crate::spanish_clock::is_bare_hour_token(token_at(text, starts, ends, i)) {
         return false;
     }
-    // A minute phrase (`y cuarto`, `y media`, `menos diez`) may sit
-    // between the hour and its meridiem.
-    let mut at = i + 1;
-    if at + 1 < starts.len()
-        && (token_is(text, starts, ends, at, "y") || token_is(text, starts, ends, at, "menos"))
-        && minute_word(text, starts, ends, at + 1)
+    let at = crate::spanish_clock::spelled_minute_follower(text, starts, ends, i)
+        .filter(|_| i + 2 < starts.len() && minute_word(text, starts, ends, i + 2))
+        .unwrap_or(i + 1);
+    if at > i + 1
+        && at + 2 < starts.len()
+        && token_is(text, starts, ends, at, "de")
+        && token_is(text, starts, ends, at + 1, "la")
+        && crate::spanish_clock::is_day_part(token_at(text, starts, ends, at + 2))
+        && crate::spanish_clock::horizontal_gaps(text, starts, ends, i..at + 2)
+        && !turbo_grammar::engine::lexer::in_address(text, starts[at + 2] as usize, ends[at + 2] as usize)
     {
-        at += 2;
+        return true;
     }
     let mut seen = String::new();
     for k in at..(at + 4).min(starts.len()) {
@@ -575,14 +464,14 @@ fn minute_word(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
         || with_lowercase(token_at(text, starts, ends, k), crate::lang_model::is_es_number_word)
 }
 
-/// Whether a token with a digit or a spelled Spanish number word holds
-/// token `i`, directly or across a hyphen, slash, dot or `de`:
-/// `15 de ago`, `quince de ago`, `ago 2025`, `01-ago-2025`.
+/// A digit or a spelled day holds `ago` in a Spanish date (`15 de ago`,
+/// `ago 2025`). The denominator in `€5 1/2 ago` supplies no day.
 pub(crate) fn beside_number(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
     let tok = |k: usize| &text[starts[k] as usize..ends[k] as usize];
     let joiner = |k: usize| matches!(tok(k), "-" | "/" | ".") || with_lowercase(tok(k), |w| w == "de" || w == "del");
     let number = |k: usize| {
-        tok(k).bytes().any(|b| b.is_ascii_digit()) || with_lowercase(tok(k), crate::lang_model::is_es_day_number)
+        token_has_digit(text, starts, ends, k) && !crate::extract::follows_priced_amount(text, starts[k] as usize)
+            || with_lowercase(tok(k), crate::lang_model::is_es_day_number)
     };
     (0..i).rev().find(|&k| !joiner(k)).is_some_and(number)
         || (i + 1..starts.len()).find(|&k| !joiner(k)).is_some_and(number)

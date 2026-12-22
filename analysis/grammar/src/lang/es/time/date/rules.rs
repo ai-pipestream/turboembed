@@ -45,8 +45,10 @@ pub(crate) static RULES: &[Rule] = &[
     rr("date_md", DATE, &[node(MD)], en::b_same),
     rr("date_wd", DATE, &[node(WD)], en::b_same),
     rr("date_dom", DATE, &[node(DOM)], en::b_same),
-    rr("date_md_year", DATE, &[node(MD), opt_word(","), node(YEAR)], en::b_md_year),
-    rr("date_md_de_year", DATE, &[node(MD), opt_word(","), node(DE), node(YEAR)], en::b_md_year),
+    rr("date_md_year", DATE, &[node(MD), opt_word(","), node(YEAR)], |v, c| md_year(c, v, false)),
+    rr("date_md_de_year", DATE, &[node(MD), opt_word(","), node(DE), node(YEAR)], |v, c| md_year(c, v, true)),
+    rr("date_md_en_year", DATE, &[node(MD), word("en"), node(YEAR)], |v, c| md_year(c, v, true)),
+    rr("date_md_sep_year", DATE, &[node(MD), glued(SEP), glued(YEAR)], md_sep_year),
     rr("date_dmy_slash", DATE, &[node(DIG), glued_word("/"), glued(DIG), glued_word("/"), glued(DIG)], |v, c| {
         en::b_dmy(&[v[0], v[1], v[2]], c)
     }),
@@ -122,7 +124,9 @@ pub(crate) static RULES: &[Rule] = &[
     rr("monthd_month", MONTHD, &[node(MONTH)], en::b_month),
     rr("monthd_rel", MONTHD, &[node(RELW), node(MONTH)], en::b_rel_month),
     rr("monthd_year", MONTHD, &[node(MONTH), opt_word(","), node(YEAR)], |v, c| month_year(c, &v[0], &v[1], false)),
-    rr("monthd_de_year", MONTHD, &[node(MONTH), node(DE), node(YEAR)], |v, c| month_year(c, &v[0], &v[2], true)),
+    rr("monthd_de_year", MONTHD, &[node(MONTH), opt_word(","), node(DE), node(YEAR)], |v, c| {
+        month_year(c, &v[0], &v[2], true)
+    }),
     rr("monthd_en_year", MONTHD, &[node(MONTH), word("en"), node(YEAR)], |v, c| month_year(c, &v[0], &v[1], true)),
     rr("monthd_sep_year", MONTHD, &[node(MONTH), glued(SEP), glued(YEAR)], en::b_month_sep_year),
     rr("monthd_my", MONTHD, &[node(DIG), glued_word("-"), glued(DIG)], en::b_my_digits),

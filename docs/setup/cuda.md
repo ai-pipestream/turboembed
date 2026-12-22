@@ -79,25 +79,30 @@ Any bundle with a `FORMAT_SAFETENSORS` artifact whose `backends` lists
 
 ## Conformance
 
-```
+```sh
 export TURBO_TEST_REQUIRE_CUDA=1
+export TURBO_TEST_DEVICE=cuda
 
 # the sealed test bundle, at each tier
-TURBO_TEST_DEVICE=cuda cargo test --release -p turbo --features cuda --test conformance -- --nocapture
-TURBO_TEST_DEVICE=cuda TURBO_TEST_PRECISION=fastest \
+cargo test --release -p turbo --features cuda --test conformance -- --nocapture
+TURBO_TEST_PRECISION=fastest \
     cargo test --release -p turbo --features cuda --test conformance -- --nocapture
-TURBO_TEST_DEVICE=cuda TURBO_TEST_PRECISION=exact \
+TURBO_TEST_PRECISION=exact \
     cargo test --release -p turbo --features cuda --test conformance -- --nocapture
 
 # a real bundle, and its largest shape against the CPU
-TURBO_TEST_BUNDLE=models/bundles/bge-small-en-v1.5 TURBO_TEST_DEVICE=cuda \
+TURBO_TEST_BUNDLE=models/bundles/bge-small-en-v1.5 \
     cargo test --release -p turbo --features cuda --test conformance -- --include-ignored --nocapture
 TURBO_TEST_BUNDLE=models/bundles/bge-small-en-v1.5 \
-    cargo test --release -p turbo --features cuda --test 'cuda_*' -- --include-ignored --nocapture
+    cargo test --release -p turbo --features cuda --test cuda_variants -- \
+    --ignored --nocapture --exact the_largest_shape_of_a_real_bundle_matches_the_cpu
 
 # everything, with the cuBLAS checks
-cargo test -p turbo --features cuda,cuda-cublas
+TURBO_TEST_DEVICE=cuda cargo test -p turbo --features cuda,cuda-cublas
 ```
+
+For the full set of CUDA tests, including the DeBERTa comparison with a
+GLiNER encoder, see [Testing on a GPU machine](../cuda.md#testing-on-a-gpu-machine).
 
 `scripts/device-suite.sh cuda` runs the whole device suite the nightly
 run on main does (`.github/workflows/device-nightly.yml`): the core with
@@ -110,11 +115,11 @@ with `TURBO_TEST_REQUIRE_CUDA=1` and `TURBO_TEST_DEVICE=cuda` set.
 | Tier | Computes in | Notes |
 |---|---|---|
 | MODEL | F32, F32 FMAs | `TURBO_CUDA_TF32=1` puts the GEMMs on the tensor cores as TF32 (sm_80 and newer), held to F32's cosine but not its largest absolute difference. DeBERTa-v2 refuses MODEL when `TURBO_CUDA_TF32=1` selects TF32 (`TURBO_E_UNSUPPORTED_OPTION`, field 3). |
-| FASTEST | F16 | On sm_80 and newer, the GEMMs and attention run on the tensor cores with F16 operands and F16 sums within a chunk; below sm_80, F16 on the FMA units. A model with a weight beyond F16's range computes in F32, with a warning, and the session reports it. DeBERTa-v2 refuses FASTEST (`TURBO_E_UNSUPPORTED_OPTION`, field 3). |
+| FASTEST | F16 | On sm_80 and newer, the GEMMs and attention run on the tensor cores with F16 operands and F16 sums within a chunk; below sm_80, F16 on the FMA units. A model with a weight beyond F16's range computes in F32, with a warning, and the session reports it. [DeBERTa-v2](../cuda.md#deberta-v2) uses F16 linear weights with F32 sums and F32 attention. |
 | EXACT | F32, F32 FMAs | Always. |
 
 A model stored in F16 or BF16 is refused at MODEL (`TURBO_E_UNSUPPORTED_OPTION`,
-field 3); a DeBERTa-v2 model stored in F16 or BF16 runs at EXACT only.
+field 3). DeBERTa-v2 accepts both formats at FASTEST and EXACT.
 
 The committed records (`benchmarks/records/rtx4080super.cuda.*` and
 `orin.cuda.*`) cover an RTX 4080 SUPER and a Jetson Orin at each tier.

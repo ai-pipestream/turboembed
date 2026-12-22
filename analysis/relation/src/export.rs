@@ -6,8 +6,8 @@
 //! graph codec and is only registered here.
 
 use turbo_analysis::export::{
-    Codecs, ExportCx, ExportError, ImportCx, LayerCodec, LayerRef, Reader, Writer, get_spans, get_tagset, put_spans,
-    put_tagset,
+    Codecs, ExportCx, ExportError, ImportCx, LayerCodec, LayerRef, Reader, Writer, get_spans, get_tagset,
+    get_tagset_concepts, put_spans, put_tagset, put_tagset_concepts,
 };
 use turbo_analysis::{Document, Edges, Ix, Layer, Tag};
 use turbo_analysis_layers::Entities;
@@ -54,6 +54,7 @@ impl LayerCodec for Relations {
             w.u16(self.kind[i.get()].0);
             w.f64(self.score[i.get()]);
         }
+        put_tagset_concepts(&mut w, &self.kinds)?;
         Ok(w.finish())
     }
 
@@ -78,6 +79,7 @@ impl LayerCodec for Relations {
             kind.push(Tag(k));
             score.push(sc);
         }
+        let kinds = get_tagset_concepts(&mut r, kinds)?;
         done(&r, "relations")?;
         checked(Relations { spans, subject, object, kind, kinds, score }, cx)
     }

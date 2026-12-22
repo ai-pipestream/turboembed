@@ -177,10 +177,7 @@ async fn check_package_placement(exp: PackageExpectation<'_>) {
                 open_span: Some(OpenSpanSchema {
                     labels: vec!["person".into(), "location".into()],
                     threshold: Some(0.0),
-                    nested: false,
-                    prompts: Vec::new(),
-                    token_windows: false,
-                    ensemble: None,
+                    ..Default::default()
                 }),
                 ..Default::default()
             })

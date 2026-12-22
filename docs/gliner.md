@@ -382,11 +382,18 @@ cargo +1.99 test --release --locked -p turbo-gliner --test precision_eval -- --n
 `TASK_OPEN_SPAN`. `AnalyzeDocumentProgressive` runs `turbo:gliner` when
 `model` names that package and `open_span` supplies 1 to 32 labels, a threshold,
 and flat or nested decoding. Optional parallel `prompts` carry aliases,
-descriptions, or annotation guidelines without changing output labels. Empty
-prompts use the labels. Schema digests cover labels, prompts, threshold, and
-mode. The complete prompt prefix must fit the encoder context; an oversized
-request is refused rather than truncated. The step writes `Entities`, `Decisions`, and
-`Evidence<Entities>` in one step. `turbo:subwords` uses the same checkpoint's
+descriptions, or annotation guidelines without changing output labels; empty
+prompts use the labels. Alternatively, `OpenSpanSchema.label_specs` supplies
+structured `OpenSpanLabel` entries (`name`, optional `prompt`, optional RFC 3987
+absolute concept `iri`, and optional concept `scheme`), allowing labels from
+different ontology schemes to share a surface name while copying each label's
+`iri` and `scheme` onto every produced `Entities` row, `Evidence<Entities>` row,
+typed `EntityAnnotation` and `EntityVote`, and ensemble consensus winner. A
+non-absolute `iri` or blank/control-character `scheme` is refused with
+`TURBO_E_INVALID_ARGUMENT`. Schema digests cover labels, prompts, concept
+bindings, threshold, and mode. The complete prompt prefix must fit the encoder
+context; an oversized request is refused rather than truncated. The step writes
+`Entities`, `Decisions`, and `Evidence<Entities>` in one step. `turbo:subwords` uses the same checkpoint's
 SentencePiece tokenizer, including fused byte fallback and source-safe piece
 offsets, so `turbo:chunker` needs no second embedding bundle. Case folding is
 available as `turbo:normalize:case-fold` with source-projected layers.

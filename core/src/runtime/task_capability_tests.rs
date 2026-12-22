@@ -115,3 +115,45 @@ fn an_unavailable_encoder_cannot_inherit_a_supported_rerank_cell() {
     assert_eq!(cap.speed_ratio, 0.0);
     assert!(cstr(&cap.benchmark).is_empty());
 }
+
+#[test]
+fn extractive_qa_requires_a_compatible_encoder_format() {
+    static COMPILED_ONLY: backend::turbo_backend = backend::turbo_backend {
+        name: c"compiled".as_ptr(),
+        formats: backend::format_bit(backend::TURBO_FORMAT_OPENVINO_IR),
+        ..crate::cpu::BACKEND
+    };
+    assert!(COMPILED_ONLY.embed_write_ranges.is_some(), "the range write is offered, so only the format refuses");
+    for precision in [TURBO_PRECISION_MODEL, TURBO_PRECISION_FASTEST, TURBO_PRECISION_EXACT] {
+        let cap = report(&COMPILED_ONLY, ARCH, GPU, TURBO_TASK_EXTRACTIVE_QA, precision);
+        assert_eq!(cap.status, backend::TURBO_CAP_UNSUPPORTED, "{}", cstr(&cap.reason));
+        assert_eq!((cap.dtype, cap.options_honored), (0, 0));
+        assert_eq!(cstr(&cap.reason), "extractive QA needs raw safetensors weights or an NPU OpenVINO IR encoder");
+        let embed = report(&COMPILED_ONLY, ARCH, GPU, TURBO_TASK_EMBED, precision);
+        assert_eq!(embed.status, backend::TURBO_CAP_EXPERIMENTAL, "{}", cstr(&embed.reason));
+    }
+}
+
+#[test]
+fn qa_on_the_npu_needs_ir_and_range_writes() {
+    static NPU: backend::turbo_backend = backend::turbo_backend {
+        name: c"npu".as_ptr(),
+        formats: backend::format_bit(backend::TURBO_FORMAT_OPENVINO_IR),
+        token_head: 0,
+        ..crate::cpu::BACKEND
+    };
+    static NO_RANGES: backend::turbo_backend = backend::turbo_backend { embed_write_ranges: None, ..NPU };
+    static HEF: backend::turbo_backend = backend::turbo_backend {
+        name: c"hailo".as_ptr(),
+        formats: backend::format_bit(backend::TURBO_FORMAT_HEF),
+        ..NPU
+    };
+    for precision in [TURBO_PRECISION_MODEL, TURBO_PRECISION_FASTEST] {
+        let cap = |b| report(b, "fixture", "fixture", TURBO_TASK_EXTRACTIVE_QA, precision);
+        let qa = cap(&NPU);
+        assert_eq!(qa.status, backend::TURBO_CAP_EXPERIMENTAL, "{}", cstr(&qa.reason));
+        assert!(cstr(&qa.benchmark).is_empty());
+        assert_eq!(cap(&NO_RANGES).status, backend::TURBO_CAP_UNSUPPORTED);
+        assert_eq!(cap(&HEF).status, backend::TURBO_CAP_UNSUPPORTED);
+    }
+}

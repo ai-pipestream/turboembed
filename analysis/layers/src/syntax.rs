@@ -296,6 +296,16 @@ impl Entities {
         let kept = self.spans.filter(Some(&self.score), rule);
         <Self as turbo_analysis::FilterableLayer>::retain_indices(self, &kept)
     }
+
+    /// Concept IRI carried by entity `i`'s label, when present.
+    pub fn iri(&self, i: Ix<Entities>) -> Option<&str> {
+        self.kinds.iri(self.kind[i.get()])
+    }
+
+    /// Concept-scheme identifier carried by entity `i`'s label, when present.
+    pub fn scheme(&self, i: Ix<Entities>) -> Option<&str> {
+        self.kinds.scheme(self.kind[i.get()])
+    }
 }
 
 impl Layer for Entities {
@@ -322,6 +332,7 @@ impl Layer for Entities {
         if self.kind.iter().any(|k| k.0 as usize >= self.kinds.len()) {
             return Err(format!("a kind outside {}", self.kinds.name));
         }
+        self.kinds.check_concepts()?;
         if self.score.iter().any(|s| s.is_nan()) {
             return Err("a score that is NaN".into());
         }

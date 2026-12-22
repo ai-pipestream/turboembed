@@ -1,7 +1,9 @@
 //! Filter-dropping passes for incomplete or ambiguous written amounts.
 
 use turbo_analysis::{Document, Span};
+use turbo_analysis_layers::TimeKind;
 
+use super::currency::follows_priced_amount;
 use super::{
     amount_before, half_after_span, halved_amount, is_vulgar, unit_before_half, unit_follows_half, vulgar_before,
 };
@@ -128,20 +130,28 @@ fn ends_on_digit(src: &str, filter: &QueryFilter) -> bool {
         && src[..filter.span.end as usize].ends_with(|c: char| c.is_ascii_digit())
 }
 
-/// Whether word `unit` right after an amount starts the length's unit.
-/// `business` or `working` does so only before `day` or `days`: `1/2
-/// business days`, not `1/2 business meeting`. A Spanish day qualifier
-/// does so only after its day word: `días laborales`, not `1/2 laboral`.
-fn starts_length_unit(src: &str, toks: &[Span], unit: usize) -> bool {
-    let is = |k: usize, f: fn(&str) -> bool| toks.get(k).is_some_and(|t| with_lowercase(&src[t.range()], f));
-    if is(unit, |w| matches!(w, "business" | "working")) {
-        return is(unit + 1, |w| matches!(w, "day" | "days"))
-            && super::joins_words(&src[toks[unit].end as usize..toks[unit + 1].start as usize]);
+/// A day qualifier alone leaves a preceding slash date intact. English
+/// `business` and `working` only open a length before `day` or `days`.
+/// Spanish day qualifiers belong after the day word.
+pub(super) fn standalone_qualifier(word: &str, day_follows: impl FnOnce() -> bool) -> bool {
+    match crate::lang_model::compose_es_accents(word).as_ref() {
+        "business" | "working" => !day_follows(),
+        "laboral" | "laborales" | "laborable" | "laborables" | "hábil" | "hábiles" | "habil" | "habiles" => true,
+        _ => false,
     }
-    let qualifier = |w: &str| {
-        matches!(w, "laboral" | "laborales" | "laborable" | "laborables" | "hábil" | "hábiles" | "habil" | "habiles")
-    };
-    is(unit, is_unit) && !is(unit, qualifier)
+}
+
+fn starts_length_unit(src: &str, toks: &[Span], unit: usize) -> bool {
+    let Some(word) = toks.get(unit) else { return false };
+    with_lowercase(&src[word.range()], |w| {
+        is_unit_start(w)
+            && !standalone_qualifier(w, || {
+                toks.get(unit + 1).is_some_and(|next| {
+                    with_lowercase(&src[next.range()], |n| matches!(n, "day" | "days"))
+                        && super::joins_words(&src[word.end as usize..next.start as usize])
+                })
+            })
+    })
 }
 
 /// Whether the filter lies inside the written amount of the unit right
@@ -183,6 +193,14 @@ fn ends_before_half(src: &str, toks: &[Span], span: Span) -> bool {
         && (unit + 2..toks.len().min(unit + 4)).any(|last| unit_before_half(src, toks, last) == Some(unit))
 }
 
+/// Whether a temporal filter is an invalid partial date that starts in a
+/// priced `m/n` fraction.
+pub(in crate::extract) fn priced_partial_temporal(src: &str, filter: &QueryFilter) -> bool {
+    let FilterKind::Temporal(t) = &filter.kind else { return false };
+    let partial = matches!(t.kind, TimeKind::Date | TimeKind::DateTime) && t.value_text.starts_with("XXXX-");
+    partial && follows_priced_amount(src, filter.span.start as usize)
+}
+
 /// Drop a time or quantity filter that reads only part of a fraction, and
 /// a temporal one that lies inside the amount of the unit after it.
 pub(in crate::extract) fn drop_cut_amounts(doc: &Document, filters: &mut Vec<QueryFilter>) {
@@ -195,6 +213,9 @@ pub(in crate::extract) fn drop_cut_amounts(doc: &Document, filters: &mut Vec<Que
     // date or clock cannot count toward a later length (`12:30 1/2 hour`).
     let mut previous_end = 0;
     filters.retain(|f| {
+        if priced_partial_temporal(src, f) {
+            return false;
+        }
         if followed_by_joining_word(src, f) && ends_before_half(src, &toks, f.span) {
             return false;
         }
