@@ -53,14 +53,14 @@ pub(super) struct QueryPlan {
 }
 
 /// Checks the request's `query` against the steps and resolves the
-/// models the steps run on, a refusal naming the call as `who`. None
+/// models the steps run on, a refusal naming the call by `profile`. None
 /// when no step reads a query.
 pub(super) fn resolve(
     state: Option<&State>,
     steps: &[&str],
     query: Option<&PipelineQuery>,
     scope: CallScope,
-    who: &str,
+    profile: &str,
 ) -> Result<Option<QueryPlan>, Failure> {
     let has = |id: &str| steps.contains(&id);
     let (rerank, qa) = (has(RERANK_STEP), has(QA_STEP));
@@ -86,7 +86,7 @@ pub(super) fn resolve(
     }
     let open = |wanted: bool, name: &str, requirement: Requirement| match wanted {
         false => Ok(None),
-        true => target(state, name.trim(), requirement, who).map(Some),
+        true => target(state, name.trim(), requirement, profile).map(Some),
     };
     Ok(Some(QueryPlan {
         rerank: open(rerank, &query.rerank_model, RERANK)?,
@@ -104,27 +104,29 @@ const QA: Requirement = ("TASK_EXTRACTIVE_QA", TURBO_TASK_EXTRACTIVE_QA);
 /// The query tasks a profile's `required_bundles` may list.
 pub(super) const REQUIREMENTS: [Requirement; 2] = [RERANK, QA];
 
-/// Checks the query tasks a call requires: a task is met by the model its
-/// step runs on, and with no such step by any served model of it.
+/// Checks the query tasks a call of `profile` requires: a task is met by
+/// the model its step runs on, and with no such step by any served model
+/// of it.
 pub(super) fn check_required(
     state: Option<&State>,
     required: &[&str],
     plan: Option<&QueryPlan>,
-    who: &str,
+    profile: &str,
 ) -> Result<(), Failure> {
     let stepped = [plan.is_some_and(|p| p.rerank.is_some()), plan.is_some_and(|p| p.qa.is_some())];
     for ((bundle, task), stepped) in REQUIREMENTS.into_iter().zip(stepped) {
         if stepped || !required.contains(&bundle) || first_served(state, task).is_some() {
             continue;
         }
-        return Err(not_loaded(who, bundle));
+        return Err(not_loaded(profile, bundle));
     }
     Ok(())
 }
 
-/// The refusal of a call that requires `bundle` when no served model
-/// provides it.
-fn not_loaded(who: &str, bundle: &str) -> Failure {
+/// The refusal of a call of `profile` that requires `bundle` when no
+/// served model provides it.
+fn not_loaded(profile: &str, bundle: &str) -> Failure {
+    let who = super::who(profile);
     Failure::new(TURBO_E_BUNDLE_NOT_FOUND, 0, format!("{who} requires bundle '{bundle}', which is not loaded"))
 }
 
@@ -135,14 +137,15 @@ fn first_served(state: Option<&State>, task: u32) -> Option<Arc<Loaded>> {
 
 /// The served model of the task `requirement` names, named `name`, or
 /// the first served one when `name` is empty.
-fn target(state: Option<&State>, name: &str, (bundle, task): Requirement, who: &str) -> Result<Target, Failure> {
-    let missing = || not_loaded(who, bundle);
+fn target(state: Option<&State>, name: &str, (bundle, task): Requirement, profile: &str) -> Result<Target, Failure> {
+    let missing = || not_loaded(profile, bundle);
     let state = state.ok_or_else(missing)?;
     let loaded = if name.is_empty() {
         first_served(Some(state), task).ok_or_else(missing)?
     } else {
         let (_, loaded) = state.ready(name, "")?;
         if loaded.task != task {
+            let who = super::who(profile);
             let msg = format!("{who} requires bundle '{bundle}', which model '{name}' does not provide");
             return Err(Failure::new(TURBO_E_BUNDLE_NOT_FOUND, 0, msg));
         }

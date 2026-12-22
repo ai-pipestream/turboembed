@@ -171,9 +171,8 @@ pub(crate) fn compile_analyzer_with_state(
     if chunk_budget.is_some() && !step_vec.iter().any(|&s| embed::is_chunker_step(s)) {
         return Err(embed::bad_budget("chunk_budget is set but the steps do not include turbo:chunker"));
     }
-    let who = who(profile_name);
-    let query = query::resolve(state, &step_vec, query, scope.clone(), &who)?;
-    query::check_required(state, required_bundles, query.as_ref(), &who)?;
+    let query = query::resolve(state, &step_vec, query, scope.clone(), profile_name)?;
+    query::check_required(state, required_bundles, query.as_ref(), profile_name)?;
     let wants_gliner = step_vec.contains(&"turbo:gliner");
     let gliner = if wants_gliner {
         let schema = open_span.ok_or_else(|| bad("turbo:gliner requires open_span labels"))?;
