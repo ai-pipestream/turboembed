@@ -487,3 +487,26 @@ pub(crate) fn meridiem_ends_at(text: &str, at: usize) -> bool {
     let Some(head) = text.get(..at).and_then(|h| h.strip_suffix(['m', 'M'])) else { return false };
     head.trim_end_matches(['.', ' ']).ends_with(['a', 'A', 'p', 'P'])
 }
+
+/// Show the grammar whether a duration after a dotted date is followed
+/// by prose ("by 2.5 - three business days required"). The next word
+/// is context only. Keep punctuation and new paragraphs outside.
+pub(crate) fn peek_after_workdays(text: &str, starts: &[u32], ends: &[u32], lo: usize, hi: usize) -> bool {
+    if hi >= starts.len() || hi < lo + 3 {
+        return false;
+    }
+    let token = |i: usize| &text[starts[i] as usize..ends[i] as usize];
+    let day = token(hi - 1);
+    let modifier = token(hi - 2);
+    if !(day.eq_ignore_ascii_case("days") || day.eq_ignore_ascii_case("day"))
+        || !(modifier.eq_ignore_ascii_case("business") || modifier.eq_ignore_ascii_case("working"))
+    {
+        return false;
+    }
+    let window = &text[starts[lo] as usize..ends[hi - 1] as usize];
+    window.contains('.')
+        && window.contains(['-', '–'])
+        && crate::spanish_clock::horizontal_gaps(text, starts, ends, hi - 1..hi)
+        && token(hi).starts_with(char::is_alphabetic)
+        && !turbo_grammar::engine::lexer::in_address(text, starts[hi] as usize, ends[hi] as usize)
+}

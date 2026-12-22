@@ -497,7 +497,9 @@ impl QueryTimeAnnotator {
             };
             let day_peek = self.is_spanish && crate::clock_window::peek_after_day(text, starts, ends, tok_lo, tok_hi);
             let century_peek = self.is_spanish && crate::roman::peek_after_century(text, starts, ends, tok_lo, tok_hi);
-            let peek_only = day_peek || century_peek;
+            let peek_only = day_peek
+                || century_peek
+                || (!self.is_spanish && crate::clock_window::peek_after_workdays(text, starts, ends, tok_lo, tok_hi));
             let parse_end = if peek_only {
                 ends[tok_hi] as usize
             } else if half_noun > tok_hi {
