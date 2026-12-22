@@ -127,6 +127,8 @@ fn english_signs_and_relation_words_take_the_article() {
             ("starting the next week", &[("starting the next week", Since, Gte)]),
             ("starting on the monday", &[("starting on the monday", Since, Gte)]),
             ("beginning on the monday", &[("beginning on the monday", Since, Gte)]),
+            ("beginning the monday", &[("beginning the monday", Since, Gte)]),
+            ("beginning the next week", &[("beginning the next week", Since, Gte)]),
             // `the year to date` after a relation word or sign is the year
             // to date itself, on both paths.
             ("since the year to date", &[("since the year to date", Plain, Range)]),
