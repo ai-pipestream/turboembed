@@ -554,6 +554,10 @@ takes none). `interactive`
 preempts queued `bulk` work while yielding one slot every
 `MAX_INTERACTIVE_BURST` grants so bulk ingest never starves; excess queued
 callers are refused immediately with `UNAVAILABLE` (`TURBO_E_BUSY`).
+The encoder sessions of a GLiNER, GLiNER2 or GLiREL package stand behind
+the same queue: a `turbo:gliner` or `turbo:zero-shot-relations` step of
+`AnalyzeDocumentProgressive` asks for a session in its call's lane
+([gliner.md](gliner.md), Sessions and limits in the server).
 The value may also be spelled `PRIORITY_INTERACTIVE` or `PRIORITY_BULK`,
 and surrounding whitespace is ignored; any other value, or one that is not
 ASCII, is refused with `INVALID_ARGUMENT` by every call that reads the

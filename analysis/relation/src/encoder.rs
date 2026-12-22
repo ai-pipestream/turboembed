@@ -12,7 +12,10 @@
 //!
 //! A core bundle is loaded once and may carry several sessions
 //! ([`DebertaEncoder::open_sessions`]): calls at the same time take a
-//! session each, and a call waits only when every session is taken.
+//! session each, and a call waits only when every session is taken. That
+//! wait has no limit unless the host sets a run gate
+//! ([`DebertaEncoder::set_run_gate`]), which then decides how long a call
+//! waits and when it is refused.
 
 use std::path::Path;
 
@@ -23,7 +26,7 @@ use turbo::manifest::Family;
 use turbo::status::{Error, invalid};
 use turbo::turbo_token_range;
 use turbo_analysis_embed::Rows;
-use turbo_analysis_embed::encoder::{SessionRunStatus, SessionRuns};
+use turbo_analysis_embed::encoder::{RunGate, SessionRunStatus, SessionRuns};
 pub use turbo_analysis_embed::{Device, EncoderOptions, Precision, SessionPlacement};
 
 mod warm;
@@ -159,6 +162,16 @@ impl DebertaEncoder {
         Ok(())
     }
 
+    /// `gate` in front of every call's run on the core bundle from now
+    /// on: a call asks it for leave before it takes a session, and its
+    /// refusal is the call's error. The warming pass asks no gate. The
+    /// CPU encoder itself holds no session, so nothing changes for it.
+    pub fn set_run_gate(&mut self, gate: std::sync::Arc<dyn RunGate>) {
+        if let DebertaEncoder::Table(t) = self {
+            t.runs.set_gate(gate);
+        }
+    }
+
     /// The FAMILY_DEBERTA_V2 core bundle at `dir` on the device `o` names.
     /// A run is one row of up to the session's max_seq tokens, and a range
     /// is one token, so up to that many come back. The encoder's shape is
@@ -231,7 +244,7 @@ impl DebertaEncoder {
     #[cfg(feature = "_test-session-run")]
     pub(crate) fn with_encoder_run_for_test(&self, execute: impl FnOnce()) {
         match self {
-            Self::Table(table) => table.runs.with_run(|_| execute()),
+            Self::Table(table) => table.runs.with_admitted_run(|_| execute()).expect("leave to take a run"),
             Self::Cpu(_) => panic!("test requires a core encoder session"),
         }
     }
@@ -329,14 +342,15 @@ impl EncoderStates for DebertaEncoder {
             out.clear();
             return Ok(());
         }
-        t.runs.with_run(|run| {
+        let ran = t.runs.with_admitted_run(|run| {
             run.fill(ids, at);
             t.encode(run, out).map_err(|e| e.message)?;
             if out.len() != at.len() * t.config.hidden {
                 return Err("DeBERTa encoder bundle: the run returned the wrong number of states".into());
             }
             Ok(())
-        })
+        });
+        ran.map_err(|refused| format!("DeBERTa encoder bundle: no session for the run: {}", refused.message))?
     }
 }
 

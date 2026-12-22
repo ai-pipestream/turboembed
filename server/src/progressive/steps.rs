@@ -164,7 +164,7 @@ pub(crate) fn compile_analyzer_with_state(
     let wants_gliner = step_vec.contains(&"turbo:gliner");
     let gliner = if wants_gliner {
         let schema = open_span.ok_or_else(|| bad("turbo:gliner requires open_span labels"))?;
-        Some((gliner::open(state, model_name)?, schema))
+        Some((gliner::open(state, model_name, scope.clone())?, schema))
     } else {
         if open_span.is_some() {
             return Err(bad("open_span is set but the steps do not include turbo:gliner"));
@@ -175,7 +175,7 @@ pub(crate) fn compile_analyzer_with_state(
     let wants_relations = step_vec.contains(&"turbo:zero-shot-relations");
     let relation = if wants_relations {
         let config = relations.ok_or_else(|| bad("turbo:zero-shot-relations requires relation labels"))?;
-        Some((relations::open(state, relation_model)?, config))
+        Some((relations::open(state, relation_model, scope.clone())?, config))
     } else {
         if relations.is_some() || !relation_model.trim().is_empty() {
             return Err(bad("relations are set but the steps do not include turbo:zero-shot-relations"));
