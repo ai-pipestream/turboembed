@@ -43,7 +43,11 @@ IMPORTED_MODEL = {"EXECUTION_DEVICES": "NPU", "NPU_COMPILER_VERSION": COMPILER_V
 
 
 def recorded(properties):
-    """Answer property reads from `properties`; a key not there is refused as the plugin refused it."""
+    """Answer property reads from `properties`.
+
+    A key not there raises the last line of what OpenVINO 2026.5 raised for
+    NPU_COMPILER_TYPE on the reimported blob on the Windows host.
+    """
     def read(key):
         if key not in properties:
             raise RuntimeError(f"Unsupported configuration key: {key}")
@@ -197,15 +201,18 @@ class RecordedModelTest(unittest.TestCase):
         result = {}
         check_device(recorded(IMPORTED_MODEL), result, COMPILER_VERSION)
         self.assertEqual(result, {"devices": ["NPU"], "compiler_version": COMPILER_VERSION})
-        with self.assertRaisesRegex(RuntimeError, "^Unsupported configuration key: NPU_COMPILER_TYPE$"):
-            check_driver(recorded(IMPORTED_MODEL), {}, COMPILER_VERSION)
+        # check_driver gets past the device and version, then asks for it.
+        result = {}
+        with self.assertRaises(RuntimeError):
+            check_driver(recorded(IMPORTED_MODEL), result, COMPILER_VERSION)
+        self.assertEqual(result, {"devices": ["NPU"], "compiler_version": COMPILER_VERSION})
 
     def test_device_list_forms(self):
-        for devices in ("NPU", ["NPU"], "NPU.0", ["NPU.1"]):
+        for devices, listed in (("NPU", ["NPU"]), (["NPU"], ["NPU"]), ("NPU.0", ["NPU.0"]), (["NPU.1"], ["NPU.1"])):
             with self.subTest(devices=devices):
                 result = {}
                 check_device(recorded({**IMPORTED_MODEL, "EXECUTION_DEVICES": devices}), result, COMPILER_VERSION)
-                self.assertEqual(result["devices"], device_list(devices))
+                self.assertEqual(result["devices"], listed)
 
     def test_build_checks_each_load(self):
         fresh, cached = LOADS[False], LOADS[True]
