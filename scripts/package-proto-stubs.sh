@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Packages the versioned turbo.*.v1 proto archive, generated Java Maven
 # artifact, generated Python wheel and the Python client library wheel over
-# it with SHA-256 sums, and optionally runs minimal Java and Python clients
-# compiled only against the packaged stubs against a live turbo-kserve
-# endpoint (issues #1297, #2443).
+# it with SHA-256 sums, checks both wheels as PyPI checks an upload, and
+# optionally runs minimal Java and Python clients compiled only against the
+# packaged stubs against a live turbo-kserve endpoint (issues #1297, #2443).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -35,6 +35,9 @@ if [[ -z "$GRPC_JAVA_VERSION" || -z "$PROTOC_VERSION" ]]; then
 fi
 GRPCIO_PYTHON_VERSION="1.85.0"
 PROTOBUF_PYTHON_VERSION="7.36.2"
+# The metadata validator the wheels are checked with before upload, at the
+# release PyPI itself pins (clients/python/check_wheel.py).
+PACKAGING_PYTHON_VERSION="26.4"
 # The build interpreter, and the oldest one the wheel declares, which the
 # smoke test runs on. uv fetches either if the machine lacks it.
 BUILD_PYTHON_VERSION="3.13"
@@ -86,7 +89,8 @@ uv venv --quiet --python "$BUILD_PYTHON_VERSION" "$VENV_DIR"
 uv pip install --quiet --python "$VENV_DIR/bin/python" \
   "grpcio==${GRPCIO_PYTHON_VERSION}" \
   "grpcio-tools==${GRPCIO_PYTHON_VERSION}" \
-  "protobuf==${PROTOBUF_PYTHON_VERSION}"
+  "protobuf==${PROTOBUF_PYTHON_VERSION}" \
+  "packaging==${PACKAGING_PYTHON_VERSION}"
 
 WHEEL_PATH="$("$VENV_DIR/bin/python" "$ROOT/clients/python/build_wheel.py" \
   --proto-dir "$ROOT/server/proto" \
@@ -104,6 +108,12 @@ CLIENT_WHEEL_PATH="$("$VENV_DIR/bin/python" "$ROOT/clients/python/build_wheel.py
   --client)"
 CLIENT_WHEEL_NAME="$(basename "$CLIENT_WHEEL_PATH")"
 (cd "$OUT_DIR" && sha256sum "$CLIENT_WHEEL_NAME" > "${CLIENT_WHEEL_NAME}.sha256")
+
+# 3c. Both wheels pass the checks PyPI makes on upload, which the release
+# makes after it publishes them on GitHub; and the check refuses a copy of
+# the stub wheel with each fault PyPI refuses.
+"$VENV_DIR/bin/python" "$ROOT/clients/python/check_wheel.py" "$OUT_DIR/$WHEEL_NAME" "$OUT_DIR/$CLIENT_WHEEL_NAME"
+"$VENV_DIR/bin/python" "$ROOT/clients/python/check_wheel_test.py" "$OUT_DIR/$WHEEL_NAME"
 
 # 4. Write release BUILD metadata
 {

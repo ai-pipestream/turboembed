@@ -3,11 +3,12 @@ name: release
 # A tag v<version> publishes Linux x86_64 (cpu, cuda and npu), macOS
 # arm64 Metal, Linux aarch64 CPU, Windows x86_64 (cpu, cuda and npu) and
 # Android CPU archives with headers (the Android one holds the JNI
-# binding's libraries alone), plus turbo-kserve images on GHCR
-# (docs/release.md). workflow_dispatch builds and checks archives and
-# images without publishing. The runners execute CPU smoke checks only;
-# GPU and NPU execution and timing belong to the records in
-# benchmarks/records.
+# binding's libraries alone), the proto archive and the generated Java and
+# Python stubs, plus turbo-kserve images on GHCR, and then uploads the two
+# Python wheels to PyPI (docs/release.md). workflow_dispatch builds and
+# checks archives, stubs and images without publishing. The runners
+# execute CPU smoke checks only; GPU and NPU execution and timing belong
+# to the records in benchmarks/records.
 
 on:
   push:
@@ -827,3 +828,48 @@ jobs:
           for b in *.BUILD; do cat "$b"; echo; done > notes
           ../scripts/publish-release.sh "$GITHUB_REF_NAME" notes \
             *.tar.gz *.tar.gz.sha256 *.zip *.zip.sha256 *.jar *.jar.sha256 *.pom *.pom.sha256 *.whl *.whl.sha256
+
+  # Uploads the two Python wheels to PyPI once the GitHub release is out:
+  # turboembed-proto first, then the turboembed client library that
+  # requires it. PyPI's trusted publishing authorizes this job by its
+  # workflow and the `pypi` environment, so no token is stored
+  # (docs/release.md, PyPI). A file PyPI already holds is skipped, so a
+  # re-run finishes an upload that stopped half way, and
+  # check-pypi-sums.sh then requires PyPI's copy of each wheel to be the
+  # bytes this release built and published with its sums.
+  pypi:
+    if: ${{ github.event_name == 'push' && needs.publish.result == 'success' }}
+    needs: publish
+    runs-on: ubuntu-24.04
+    environment:
+      name: pypi
+      url: https://pypi.org/project/turboembed/
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+      - uses: actions/download-artifact@v4
+        with:
+          name: proto-and-stubs
+          path: stubs
+      - name: one directory for each upload
+        run: |
+          mkdir -p pypi/proto pypi/client
+          mv stubs/turboembed_proto-*.whl pypi/proto/
+          mv stubs/turboembed-*.whl pypi/client/
+          ls -l pypi/proto pypi/client
+      - name: upload turboembed-proto
+        uses: pypa/gh-action-pypi-publish@v1.14.3
+        with:
+          packages-dir: pypi/proto/
+          skip-existing: true
+      - name: upload turboembed
+        uses: pypa/gh-action-pypi-publish@v1.14.3
+        with:
+          packages-dir: pypi/client/
+          skip-existing: true
+      - name: PyPI holds the wheels this release built
+        run: scripts/check-pypi-sums.sh pypi/proto/*.whl pypi/client/*.whl

@@ -135,6 +135,8 @@ jobs:
         run: uv run --no-project --isolated --managed-python --python 3.13 python -B -m unittest discover -s scripts -p test_approval_gate.py
       - name: release publishing marks pre-releases and the latest release
         run: uv run --no-project --isolated --managed-python --python 3.13 scripts/publish-release-test.sh
+      - name: release requires PyPI's copy of each wheel to be the one it built
+        run: uv run --no-project --isolated --managed-python --python 3.13 scripts/check-pypi-sums-test.sh
       - name: runner supervisor removes its registration
         run: uv run --no-project --isolated --managed-python --python 3.13 scripts/runner-supervise-test.sh
       - name: runner work volume guards
