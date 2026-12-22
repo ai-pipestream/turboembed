@@ -75,6 +75,10 @@ fn dates() {
 #[test]
 fn relative_weekdays() {
     // 2024-05-15 is a Wednesday.
+    assert_eq!(one("el día lunes"), "el día lunes|date|XXXX-WXX-1|");
+    assert_eq!(one("desde el día lunes"), "desde el día lunes|daterange|XXXX-WXX-1|since");
+    assert_eq!(one("a partir del día lunes"), "a partir del día lunes|daterange|XXXX-WXX-1|since");
+    assert_eq!(one("el día viernes pasado"), "el día viernes pasado|date|2024-05-10|");
     assert_eq!(one("el lunes que viene"), "lunes que viene|date|2024-05-20|");
     assert_eq!(one("el viernes pasado"), "viernes pasado|date|2024-05-10|");
     assert_eq!(one("este pasado lunes"), "este pasado lunes|date|2024-05-13|");
