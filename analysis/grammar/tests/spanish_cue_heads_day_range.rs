@@ -134,3 +134,45 @@ fn starting_from_keeps_the_after_relation_on_one_clock() {
         &[("a partir de hoy", "2026-07-14"), ("9 días", "P9D"), ("después de 3 en punto", "T03")],
     );
 }
+
+#[test]
+fn clock_range_can_begin_after_del() {
+    check_both(
+        "de hoy a 9 días después del mediodía hasta las 17:30",
+        &[
+            ("de hoy a 9 días después", "(2026-07-14,2026-07-23,P9D)"),
+            ("mediodía hasta las 17:30", "(T12,T17:30,PT5H30M)"),
+        ],
+    );
+}
+
+#[test]
+fn a_zoned_range_keeps_both_bare_hours() {
+    use turbo_grammar::time::zone::Region;
+
+    let text = "de hoy a 9 días después de las 3 a las 5 UTC";
+    for annotator in [TimeAnnotator::spanish(), TimeAnnotator::spanish_for_queries()] {
+        let times = annotator.with_time_zones(Region::Unspecified).find(
+            text,
+            ViewId::SOURCE,
+            DateTime::parse("2026-07-14T00:00"),
+        );
+        let found = times.spans.iter().map(|(i, s)| (&text[s.range()], times.get(i).timex)).collect::<Vec<_>>();
+        assert_eq!(
+            found,
+            [("de hoy a 9 días después", "(2026-07-14,2026-07-23,P9D)"), ("de las 3 a las 5 UTC", "(T03Z,T05Z,PT2H)")]
+        );
+    }
+}
+
+#[test]
+fn a_dated_pair_of_bare_hours_keeps_its_day_and_both_clocks() {
+    check_both(
+        "de hoy a 9 días después de las 3 a las 5 del lunes",
+        &[
+            ("hoy", "2026-07-14"),
+            ("9 días", "P9D"),
+            ("después de las 3 a las 5 del lunes", "(XXXX-WXX-1T03,XXXX-WXX-1T05,PT2H)"),
+        ],
+    );
+}

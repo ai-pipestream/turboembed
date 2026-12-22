@@ -5,7 +5,7 @@ use crate::engine::{Chart, Ctx, Rule};
 use crate::time::TimeValue;
 use crate::time::spec::{DateSpec, TimeOfDay};
 
-use super::super::{MODED, RANGE, TRANGE, keep, rule_name};
+use super::super::{LRANGE, MODED, RANGE, TRANGE, keep, rule_name};
 
 /// A complete date range ends in `<duration> después` ("N days later").
 /// Follow its final child, so unrelated uses of `después` do not compete.
@@ -40,10 +40,14 @@ pub(in crate::lang::es::time) fn takes_clock_cue(ctx: &Ctx<'_>, rules: &[Rule]) 
     if !owns_clock {
         return false;
     }
-    // In `9 días después de 9 y media a 14`, the second `de`
-    // opens a complete clock range. Keep both ranges even when the
-    // shorter reading of the clock with `después` would win by length.
-    if ctx.nodes_at(cue + 1, TRANGE).any(|n| keep(rules, n, &Ctx { start: cue + 1, end: n.end as usize, ..*ctx })) {
+    // A range can start on the preposition (`de 9 y media a 14`)
+    // or on the clock (`del mediodía hasta las 17:30`). Keep the day
+    // range in either case. A pair of bare hours can take a time zone.
+    if [cue + 1, cue + 2].into_iter().any(|start| {
+        ctx.chart.starting_at(start).any(|(_, n)| {
+            matches!(n.dim, TRANGE | LRANGE) && keep(rules, n, &Ctx { start, end: n.end as usize, ..*ctx })
+        })
+    }) {
         return false;
     }
     // Check the final child, independently of how the day range began
