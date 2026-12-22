@@ -1,10 +1,12 @@
 """Test the DeBERTa NPU probe on what a host without an NPU can run for real.
 
 The probe's checks take the property values an Intel NPU reported, the
-export checks and measurements run on the OpenVINO CPU plugin, and the
-report is the one the probe writes on this host. Compiling with the driver,
-exporting and reimporting the blob and the NPU rows run only on an NPU host:
-that is the hardware run in docs/npu.md, not these tests.
+export checks, measurements and staged replay run on the OpenVINO CPU
+plugin, and the report is the one the probe writes on this host. Compiling
+with the driver (whole or in stages), exporting and reimporting the blobs
+and the NPU rows run only on an NPU host: that is the hardware run in
+docs/npu.md, not these tests. Without a device the NPU plugin still answers
+what it is asked, so the tests hold the probe's driver settings to it.
 
 Run from the repository root:
 python -m unittest bundle.reference.test_deberta_probe
@@ -19,8 +21,9 @@ import numpy as np
 import openvino as ov
 from openvino.properties import intel_npu as npu
 
-from .deberta_probe import (DRIVER, FRESH, HOST_CPU, check_device, check_driver, device_list, full_frame, is_npu,
-                            measure, probe, read_export, require_compiler_version, require_driver_compiler,
+from .deberta_probe import (DRIVER, FRESH, HOST_CPU, LOADS, build, check_device, check_driver, compile_fresh,
+                            device_list, full_frame, import_blob, is_npu, measure, probe, read_export, replay,
+                            require_compiler_version, require_driver_compiler,
                             require_identity, require_npu, require_one_npu, require_same_devices,
                             require_within_limits)
 from .deberta_rows import digest, failed_cpu_limits, within_cpu_limits
@@ -31,6 +34,21 @@ from .deberta_rows import digest, failed_cpu_limits, within_cpu_limits
 DEVICE = "Intel(R) AI Boost"
 DRIVER_VERSION = 1004778
 COMPILER_VERSION = 524289
+# What the fresh driver compile and its reimported blob answered there: one
+# execution device, NPU, and the same compiler version. OpenVINO 2026.5
+# refuses NPU_COMPILER_TYPE on the reimported blob.
+FRESH_MODEL = {"EXECUTION_DEVICES": "NPU", "NPU_COMPILER_VERSION": COMPILER_VERSION,
+               "NPU_COMPILER_TYPE": npu.CompilerType.DRIVER}
+IMPORTED_MODEL = {"EXECUTION_DEVICES": "NPU", "NPU_COMPILER_VERSION": COMPILER_VERSION}
+
+
+def recorded(properties):
+    """Answer property reads from `properties`; a key not there is refused as the plugin refused it."""
+    def read(key):
+        if key not in properties:
+            raise RuntimeError(f"Unsupported configuration key: {key}")
+        return properties[key]
+    return read
 
 
 def graph(seq, body, element=ov.Type.f16):
@@ -165,16 +183,79 @@ class DecisionTest(unittest.TestCase):
                     require_within_limits(*results)
 
 
+class RecordedModelTest(unittest.TestCase):
+    """`check_device` and `check_driver` on what a driver-compiled model answered."""
+
+    def test_fresh_compile(self):
+        result = {}
+        check_driver(recorded(FRESH_MODEL), result, COMPILER_VERSION)
+        self.assertEqual(result, {"devices": ["NPU"], "compiler_version": COMPILER_VERSION,
+                                  "compiler": str(npu.CompilerType.DRIVER)})
+
+    def test_reimported_blob(self):
+        # check_device never asks for the compiler type, which the blob refuses.
+        result = {}
+        check_device(recorded(IMPORTED_MODEL), result, COMPILER_VERSION)
+        self.assertEqual(result, {"devices": ["NPU"], "compiler_version": COMPILER_VERSION})
+        with self.assertRaisesRegex(RuntimeError, "^Unsupported configuration key: NPU_COMPILER_TYPE$"):
+            check_driver(recorded(IMPORTED_MODEL), {}, COMPILER_VERSION)
+
+    def test_device_list_forms(self):
+        for devices in ("NPU", ["NPU"], "NPU.0", ["NPU.1"]):
+            with self.subTest(devices=devices):
+                result = {}
+                check_device(recorded({**IMPORTED_MODEL, "EXECUTION_DEVICES": devices}), result, COMPILER_VERSION)
+                self.assertEqual(result["devices"], device_list(devices))
+
+    def test_build_checks_each_load(self):
+        fresh, cached = LOADS[False], LOADS[True]
+        self.assertEqual((fresh[0], fresh[2]), (compile_fresh, "compile_ms"))
+        self.assertEqual((cached[0], cached[2]), (import_blob, "import_ms"))
+        fresh[1](recorded(FRESH_MODEL), {}, COMPILER_VERSION)
+        with self.assertRaisesRegex(ValueError, "not the driver compiler"):
+            fresh[1](recorded({**FRESH_MODEL, "NPU_COMPILER_TYPE": npu.CompilerType.PLUGIN}), {}, COMPILER_VERSION)
+        cached[1](recorded(IMPORTED_MODEL), {}, COMPILER_VERSION)
+        with self.assertRaisesRegex(ValueError, "compiler version mismatch"):
+            cached[1](recorded({**IMPORTED_MODEL, "NPU_COMPILER_VERSION": COMPILER_VERSION + 1}), {}, COMPILER_VERSION)
+
+    def test_refusals(self):
+        other = COMPILER_VERSION + 1
+        for check, properties, error, kept in [
+            # The device comes first: a model on another device is not asked for a compiler version.
+            (check_device, {"EXECUTION_DEVICES": ["CPU", "NPU"]}, r"unexpected execution devices \['CPU', 'NPU'\]",
+             {"devices": ["CPU", "NPU"]}),
+            (check_device, {**IMPORTED_MODEL, "NPU_COMPILER_VERSION": other}, "compiler version mismatch",
+             {"devices": ["NPU"], "compiler_version": other}),
+            (check_driver, {**FRESH_MODEL, "NPU_COMPILER_VERSION": other}, "compiler version mismatch",
+             {"devices": ["NPU"], "compiler_version": other}),
+            (check_driver, {**FRESH_MODEL, "NPU_COMPILER_TYPE": npu.CompilerType.PLUGIN},
+             "compiled by CompilerType.PLUGIN, not the driver compiler",
+             {"devices": ["NPU"], "compiler_version": COMPILER_VERSION, "compiler": "CompilerType.PLUGIN"}),
+            (check_driver, {**FRESH_MODEL, "NPU_COMPILER_TYPE": npu.CompilerType.PREFER_PLUGIN},
+             "compiled by CompilerType.PREFER_PLUGIN, not the driver compiler",
+             {"devices": ["NPU"], "compiler_version": COMPILER_VERSION, "compiler": "CompilerType.PREFER_PLUGIN"}),
+        ]:
+            with self.subTest(check=check.__name__, properties=properties):
+                result = {}
+                with self.assertRaisesRegex(ValueError, error):
+                    check(recorded(properties), result, COMPILER_VERSION)
+                self.assertEqual(result, kept)
+
+
 class PluginTest(Export):
     """What the probe asks of the installed OpenVINO plugins."""
 
-    def test_driver_settings(self):
-        self.assertEqual(DRIVER, {"NPU_COMPILER_TYPE": npu.CompilerType.DRIVER})
-        self.assertEqual(FRESH, {"NPU_COMPILER_TYPE": npu.CompilerType.DRIVER, "NPU_BYPASS_UMD_CACHING": True})
-        self.assertEqual(HOST_CPU, {"INFERENCE_PRECISION_HINT": "f32"})
+    def npu_plugin(self):
         core = ov.Core()
         if "NPU" not in core.get_versions("NPU"):
             self.skipTest(f"OpenVINO for {platform.machine()} ships no NPU plugin, so the probe cannot run here")
+        return core
+
+    def test_driver_settings(self):
+        self.assertEqual(DRIVER, {"NPU_COMPILER_TYPE": npu.CompilerType.DRIVER})
+        self.assertEqual(FRESH, {**DRIVER, "NPU_BYPASS_UMD_CACHING": True})
+        self.assertEqual(HOST_CPU, {"INFERENCE_PRECISION_HINT": "f32"})
+        core = self.npu_plugin()
         # The plugin takes these settings with or without a device.
         supported = core.get_property("NPU", "SUPPORTED_PROPERTIES")
         for key in FRESH:
@@ -189,8 +270,22 @@ class PluginTest(Export):
             with self.subTest(check=check.__name__):
                 result = {}
                 with self.assertRaisesRegex(ValueError, r"unexpected execution devices \['CPU'\]"):
-                    check(model, result, COMPILER_VERSION)
+                    check(model.get_property, result, COMPILER_VERSION)
                 self.assertEqual(result, {"devices": ["CPU"]})
+
+    def test_build_asks_for_the_driver_compiler(self):
+        # Without a device the plugin compiler fails to load, while the driver
+        # compiler answers that it needs a device: build asked for the driver.
+        core = self.npu_plugin()
+        if any(is_npu(name) for name in core.available_devices):
+            self.skipTest(f"this host lists {core.available_devices}: the hardware run in docs/npu.md covers it")
+        model = graph(2, rows)
+        for sources, kept in (([model], {}), ([model, model], {"stages": [{"stage": 1}]})):
+            with self.subTest(stages=len(sources)):
+                result = {}
+                with self.assertRaisesRegex(RuntimeError, "The driver compiler requires a valid device"):
+                    build(core, sources, COMPILER_VERSION, result)
+                self.assertEqual(result, kept)
 
 
 class ReadExportTest(Export):

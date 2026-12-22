@@ -134,8 +134,10 @@ def measure(compiled, cases, result):
     result.update(warmup=5, runs=len(times), p50_ms=float(np.median(times)), p95_ms=float(np.percentile(times, 95)))
 
 
-def check_device(compiled, result, version):
+def check_device(read, result, version):
     """One NPU runs the model, built by the driver compiler of `version`.
+
+    `read` answers the compiled model's properties (its `get_property`).
 
     A reimported blob answers only this: it reports its compiler version but
     no compiler type (OpenVINO 2026.5 refuses that key on it), since the type
@@ -143,21 +145,59 @@ def check_device(compiled, result, version):
     The device comes first: a model on any other device has no NPU
     compiler version to report.
     """
-    devices = result["devices"] = device_list(compiled.get_property("EXECUTION_DEVICES"))
+    devices = result["devices"] = device_list(read("EXECUTION_DEVICES"))
     require_one_npu(devices)
-    result["compiler_version"] = compiled.get_property(npu.compiler_version)
+    result["compiler_version"] = read(npu.compiler_version)
     require_compiler_version(result["compiler_version"], version)
 
 
-def check_driver(compiled, result, version):
+def check_driver(read, result, version):
     """A fresh compile: `check_device`, and the driver compiled it, not the plugin."""
-    check_device(compiled, result, version)
-    compiler = compiled.get_property(npu.compiler_type)
+    check_device(read, result, version)
+    compiler = read(npu.compiler_type)
     result["compiler"] = str(compiler)
     require_driver_compiler(compiler)
 
 
-def run(core, root, report):
+def compile_fresh(core, graph):
+    return core.compile_model(graph, "NPU", FRESH)
+
+
+def import_blob(core, blob):
+    return core.import_model(blob, "NPU", DRIVER)
+
+
+# How `build` loads and checks a submission. A reimported blob reports no
+# compiler type, so `check_device` holds it to the device and version only.
+LOADS = {False: (compile_fresh, check_driver, "compile_ms"), True: (import_blob, check_device, "import_ms")}
+
+
+def build(core, sources, version, result, *, cached=False):
+    """Verify each driver submission before running the first frame."""
+    load, check, key = LOADS[cached]
+    if len(sources) > 1:
+        result["stages"] = []
+    models = []
+    for index, source in enumerate(sources, 1):
+        record = result
+        if len(sources) > 1:
+            record = {"stage": index}
+            result["stages"].append(record)
+        model, record[key] = timed(lambda: load(core, source))
+        check(model.get_property, record, version)
+        require_same_devices(result.setdefault("devices", record["devices"]), record["devices"], "stages")
+        models.append(model)
+    if len(models) > 1:
+        result[key] = sum(record[key] for record in result["stages"])
+    return models
+
+
+def replay(models, cases, result):
+    encoder = models[0] if len(models) == 1 else StagedEncoder(models, result["stages"])
+    measure(encoder, cases, result)
+
+
+def run(core, root, report, layers_per_stage=None, use_finite_mask=False):
     graph, cases = read_export(core, root, report["cpu_sha256"], report)
     report["stage"] = "device"
     require_npu(core.available_devices)
