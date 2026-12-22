@@ -29,7 +29,7 @@ use crate::api::Failure;
 use crate::offsets::{OffsetMode, Offsetter};
 use crate::proto::result::typed_annotation::Value;
 use crate::proto::result::{
-    AnchorKind, LayerWireStatus, SpanFragment, TypedAnnotation, TypedDocumentResult, TypedLayer,
+    AnchorKind, LayerWireStatus, SpanFragment, TypedAnnotation, TypedDocumentResult, TypedLayer, WordAnnotation,
 };
 use crate::results::{MAX_FRAGMENTS, MAX_GRAPH_BYTES, over};
 
@@ -89,6 +89,21 @@ fn check_token_range(tlen: TargetLen, what: &str, lid: &str, i: usize, s: u32, e
     if s >= e {
         return Err(bad(format!("{lid}[{i}] {what} has empty or inverted token range {s}..{e}")));
     }
+    check_token_end(tlen, what, lid, i, e)
+}
+
+/// A word's token range. A mark, a word outside every token, has the empty
+/// range `t..t` at the gap before token `t` and must carry its own bytes;
+/// any other word covers at least one token.
+fn check_word_token_range(tlen: TargetLen, lid: &str, i: usize, w: &WordAnnotation) -> Result<(), Failure> {
+    let (s, e) = (w.token_start, w.token_end);
+    if s == e && w.subspan.is_some() {
+        return check_token_end(tlen, "word", lid, i, e);
+    }
+    check_token_range(tlen, "word", lid, i, s, e)
+}
+
+fn check_token_end(tlen: TargetLen, what: &str, lid: &str, i: usize, e: u32) -> Result<(), Failure> {
     // A projection always carries the tokens layer its token ranges index;
     // without it nothing bounds the range, so refuse rather than skip.
     let Some(lim) = tlen.get(lid)? else {

@@ -3,7 +3,10 @@
 //! or else its whole token, its token range the tokens it belongs to,
 //! and a label only when its form is not the text of that range (a
 //! fusional `"del"` read as `"de"` and `"el"`), so a word whose form is
-//! in the text puts no copy of it in the pool.
+//! in the text puts no copy of it in the pool. A mark, a word outside
+//! every token (a full stop the tokenizer wrote no token for), has its
+//! own bytes as its text range and the empty token range at the token it
+//! comes before.
 
 use turbo_analysis::{Document, Ix, KeyId, Span, ViewId};
 use turbo_analysis_layers::{Tokens, Words};
@@ -15,8 +18,9 @@ use crate::analysis_api::{
 use crate::status::{CAPACITY, Error, Result};
 
 /// The rows of `words` over `tokens`, each word's text range given its
-/// view and source coordinates by `coords`. A word outside its tokens is
-/// refused by `outside`.
+/// view and source coordinates by `coords`. A word outside its tokens,
+/// and one in no token that is no mark with bytes of its own, is refused
+/// by `outside`.
 pub(crate) fn push_words(
     builder: &mut SpanPoolBuilder,
     layer: LayerRef,
@@ -28,10 +32,11 @@ pub(crate) fn push_words(
     let n = tokens.spans.len();
     for (i, r) in words.tokens.iter().enumerate() {
         let (start, end) = (r.start.get(), r.end.get());
-        if start >= end || end > n {
+        let w = Ix::new(index_u32(i, "word count")?);
+        let mark = start == end && words.subspan_of(w).is_some();
+        if start > end || end > n || (start == end && !mark) {
             return Err(outside(format!("word {i} token range {start}..{end} is outside its {n} tokens")));
         }
-        let w = Ix::new(index_u32(i, "word count")?);
         let explicit = words.form.as_ref().and_then(|f| f[i].as_deref());
         let span = words.subspan_of(w).unwrap_or_else(|| words.token_span(w, tokens));
         let (view, source) = coords(span)?;

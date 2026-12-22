@@ -44,7 +44,7 @@ pub(super) fn validate_annotation(ctx: &LayerCtx, i: usize, ann: &TypedAnnotatio
             }
         }
         Value::Word(w) => {
-            check_token_range(token_len, "word", lid, i, w.token_start, w.token_end)?;
+            check_word_token_range(token_len, lid, i, w)?;
             if let Some(sub) = &w.subspan {
                 ctx.fragment("subspan", sub)?;
             }

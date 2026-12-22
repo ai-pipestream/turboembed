@@ -271,9 +271,10 @@ pieces tile it, or an explicit form over the token otherwise.
 
 A head trained on a Universal Dependencies treebank learned from the
 treebank's words: `did` and `n't` are two words there, and so are `de`
-and `el`. The search tokens (`turbo-tokenize:uax29-untyped`) keep
-`didn't` and `del` whole. Which of the two a tagging head reads follows
-from the request, by one rule:
+and `el`, and so is the full stop that ends the sentence. The search
+tokens (`turbo-tokenize:uax29-untyped`) keep `didn't` and `del` whole
+and have no token for a punctuation mark. Which of the two a tagging
+head reads follows from the request, by one rule:
 
 - **The request runs `turbo-tagger:words`** (always the case under
   `turbo-tagger:heads` and `annotate-v1` on a bundle with a
@@ -296,28 +297,64 @@ from the request, by one rule:
   bytes, or the whole token's span otherwise. The token-anchored layer of
   the same step is not written, so a caller never holds two readings of
   one sentence.
+
+  The words include the punctuation the search tokens leave out. The
+  split step writes a **mark** for each punctuation mark and symbol
+  outside the tokens: a word in no token, in text order among the other
+  words, so `She didn't answer the second question.` is read as the
+  eight words `She did n't answer the second question .` and the full
+  stop gets a tag, a lemma and a `punct` arc as in the treebank. A mark's
+  `WordAnnotation` has an empty token range (`token_start == token_end`,
+  the index of the token it comes before, or the token count after the
+  last token), its own bytes as its span and `subspan`, and those bytes
+  as its form; its offsets convert among UTF-8, UTF-16 and code points
+  as any span's do. What counts as a mark, and which sentence a mark
+  between two sentences belongs to, is below.
 - **The request does not run `turbo-tagger:words`** (the bundle has no
   split head, or the steps are named one by one without it). The same
   steps read the search tokens and write `PosTags` (and its `xpos`
   instance), `MorphFeatures<Tokens>`, `Lemmas` and `Dependencies<Tokens>`.
 
 The entity, span, relation, coreference and sentence steps read the
-tokens in both cases. A sentence whose words split no token gives the
-same rows either way, value for value, and costs no second encoder read;
-only a sentence with a split word is read again by its words.
+tokens in both cases, and so does the split head itself. A sentence
+whose words are its tokens (no split word and no mark) gives the same
+rows either way, value for value, and costs no second encoder read; a
+sentence with a split word or a mark is read again by its words, which
+for running text is nearly every sentence. A request that runs the
+tagging steps beside the split step therefore reads such a sentence
+twice, once by its tokens and once by its words.
 
-One limit holds in both cases. A word always lies inside a search token,
-and the search tokenizer writes no token for a punctuation mark, so the
-heads see no punctuation words: a treebank-trained parser reads
-`She did n't answer` where its treebank had `She did n't answer .`, and
-its scores on gold treebank words (the scores a model's catalog entry
-quotes) are an upper bound on what the server gives.
+The marks follow three rules:
+
+- **What a mark is.** In each gap between two tokens (and before the
+  first and after the last), every grapheme cluster that begins with a
+  punctuation or symbol character (Unicode general category `P*` or
+  `S*`) is a mark, and a run of one repeated cluster is one mark: `...`,
+  `--` and `!!` are a word each, and `."` is two. White space, controls,
+  format characters and a combining mark on its own are no word. A text
+  with no token has no word. Search is unchanged: `turbo:tokens` holds
+  the same tokens as before, and a reader of a token's words never meets
+  a mark.
+- **Whose a mark is.** A mark between the tokens of one sentence is that
+  sentence's. A mark between two sentences is the earlier one's, with
+  two exceptions that open the later one: a mark after a line break,
+  and the marks that touch the later sentence's first word when
+  something parts them from the earlier sentence (the quotation mark of
+  `He left. "Why?"`). The marks before the first sentence and after the
+  last are theirs. The heads and `FormatDocument` place a mark by this
+  one rule, from the text and the tokens alone.
+- **What the split head reads.** The split head reads the search tokens,
+  so a mark is never split and the head sees no mark among its input. A
+  token the search tokenizer cuts where a treebank does not (`U.S` and
+  a full stop, where the treebank has `U.S.`) stays cut, and its
+  trailing mark is a word of its own.
 
 Readers that index or display search tokens project the word-anchored
 layers onto `Tokens` when no token-anchored layer of the same kind is
 present:
 
 - **Lemmas (`SearchDocumentProjection` and `turbo-stem:terms`)**: a
+  mark is no token's word, so no token takes a mark's lemma or tag. A
   search token covered by one word takes that word's `WordLemmas` lemma;
   a split token covered by two or more words joins its words' non-empty
   lemmas in word order with a single ASCII space (`didn't` becomes
@@ -331,12 +368,16 @@ present:
   split token have arcs leaving the token, the word nearest the
   word-tree root (ties broken by the first word of the token) supplies
   the token's external or root governor, keeping the projected graph an
-  acyclic forest for modality and negation scoping.
+  acyclic forest for modality and negation scoping. A mark is no token
+  and has no arc in the projection; a word whose head is a mark takes
+  the token of the nearest word above the mark that lies in one, and is
+  a root when there is none.
 - **Document window (`InspectDocumentWindow`)**: a one-word
   `turbo:tokens` item takes its word's `WordPosTags` tag and probability,
   a split token lists its words in order (`form/tag` joined by spaces, or
   forms joined by spaces without tags), and `turbo:words` items mark each
-  syntactic word over its byte subspan or token span.
+  syntactic word over its byte subspan or token span, a mark over its
+  own bytes.
 
 `server/tests/progressive_heads_words.rs` holds the word-anchored layers
 to the trainer's read of the same word forms, field for field,

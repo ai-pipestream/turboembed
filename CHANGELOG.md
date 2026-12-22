@@ -1037,6 +1037,22 @@ In what a release holds:
   finds the word-anchored layer of the same id
   (docs/grpc-analysis.md, What a Universal Dependencies head reads)
   (#4476).
+- A bundle's token split head (`turbo-tagger:words`) also writes the
+  punctuation the search tokens leave out, so the Universal Dependencies
+  heads that read `turbo:words` tag and parse it:
+  `She didn't answer the second question.` is read as eight words, the
+  last a full stop with its own tag, lemma and `punct` arc. Each
+  punctuation mark or symbol outside the tokens is a mark, a word in no
+  token: its `WordAnnotation` has `token_start == token_end` (the token
+  it comes before) and its own bytes as span, `subspan` and form, and a
+  C API word row has the same empty token range. `turbo:tokens` and what
+  search indexes are unchanged, a token takes no lemma, tag or arc from
+  a mark, and `FormatDocument` `conllu` writes a row for each mark. A
+  caller that counted `turbo:words` rows, or the rows of the layers
+  anchored to them, now counts the marks too, and a sentence with
+  punctuation is read a second time by its words when a tagging step
+  runs beside the split step (docs/grpc-analysis.md, What a Universal
+  Dependencies head reads) (#4495).
 - `AnalyzePipeline`'s `turbo:chunker` step prices a chunk's distance from
   its target with a size weight of 1,000, one sentence boundary, at
   every target; it was twice the target, which left the target with

@@ -12,9 +12,15 @@
 //! pieces are contiguous byte substrings of the surface token.
 //!
 //! [`Words`] (`turbo:words`) sits beside [`Tokens`]:
-//! - Every syntactic word points at a non-empty [`IxRange<Tokens>`] (normally a
-//!   single surface token `t..t+1`, or a multi-token range when a syntactic
-//!   word spans several tokens).
+//! - A syntactic word of the tokens points at a non-empty [`IxRange<Tokens>`]
+//!   (normally a single surface token `t..t+1`, or a multi-token range when a
+//!   syntactic word spans several tokens).
+//! - A mark is a word outside every token: a punctuation mark or symbol a
+//!   search tokenizer writes no token for, which a treebank counts as a word
+//!   (the full stop of `"She did n't answer ."`). It points at the empty
+//!   range `t..t`, the gap before token `t` (after the last token when `t` is
+//!   the token count), and its `subspan` is its own bytes in that gap
+//!   (marks.rs). A reader that asks for a token's words never meets one.
 //! - When a language or document has no multi-word tokens, `form` and `subspan`
 //!   are `None`, so [`Words`] costs only the single `Vec<IxRange<Tokens>>`
 //!   column (`8` bytes per word) and reads each word's surface slice directly
@@ -26,10 +32,12 @@
 //!   both.
 //!
 //! The ids are `turbo:` ones, as every shared layer's is.
-//! - Every word maps to its token's span (`Words::token_span`), so UTF-16 and
-//!   code-point conversions at the edge (`Words::utf16_span`,
-//!   `Words::code_point_span`) never split a surface token between words.
+//! - Every word of a token maps to its token's span (`Words::token_span`), so
+//!   UTF-16 and code-point conversions at the edge (`Words::utf16_span`,
+//!   `Words::code_point_span`) never split a surface token between words. A
+//!   mark maps to its own span.
 
+mod marks;
 mod mwt;
 mod split;
 mod tokens;
@@ -50,13 +58,16 @@ use crate::{Sentences, Strs, Tokens};
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Word<'a> {
     /// The surface token range (normally one token `t..t + 1`) this syntactic
-    /// word belongs to.
+    /// word belongs to: empty for a mark, which lies in the gap before token
+    /// `tokens.start`.
     pub tokens: IxRange<Tokens>,
-    /// The UTF-8 byte span of the word's surface token(s) in the view.
+    /// The UTF-8 byte span of the word's surface token(s) in the view, or of
+    /// a mark itself.
     pub token_span: Span,
     /// Present only when the word is a proper contiguous byte substring of its
-    /// surface token (for example `"ca"` and `"n't"` in `"can't"`). `None` for
-    /// 1-to-1 words and for fusional contractions (`"del"` -> `"de"` + `"el"`).
+    /// surface token (for example `"ca"` and `"n't"` in `"can't"`), or a mark.
+    /// `None` for 1-to-1 words and for fusional contractions (`"del"` ->
+    /// `"de"` + `"el"`).
     pub subspan: Option<Span>,
     /// The syntactic word's surface or expanded form.
     pub form: &'a str,
@@ -70,7 +81,8 @@ pub struct Word<'a> {
 #[derive(Clone, Debug)]
 pub struct Words {
     /// The surface token range (`r.start < r.end`) each syntactic word belongs
-    /// to, in non-decreasing token order.
+    /// to, in non-decreasing token order. A mark has the empty range `t..t`:
+    /// it lies in the gap before token `t`, in text order among the words.
     pub tokens: Vec<IxRange<Tokens>>,
     /// Explicit word forms when one or more words have a form that is not a
     /// substring of the view (`"del"` -> `"de"`, `"el"`). `None` when every
@@ -78,7 +90,8 @@ pub struct Words {
     pub form: Option<Vec<Option<Box<str>>>>,
     /// Optional byte sub-span inside the surface token when a split word's form
     /// is a contiguous substring of the token (`"can't"` -> `"ca"` `0..2`,
-    /// `"n't"` `2..5`). `None` when no word carries a sub-span.
+    /// `"n't"` `2..5`), and the bytes of a mark, which always has one. `None`
+    /// when no word carries a sub-span.
     pub subspan: Option<Vec<Option<Span>>>,
     /// Which [`Tokens`] instance `tokens` indexes (`Key::DEFAULT` unless set
     /// via [`Words::on`]).
@@ -159,17 +172,22 @@ impl Words {
     }
 
     /// What `check` cannot see without the tokens: every token range inside
-    /// `tokens`, and every subspan inside its token's bytes and on character
-    /// boundaries of `text`. The producers in this crate and in
-    /// `turbo-formats` run it before handing the layer to a document.
+    /// `tokens`, every subspan inside its token's bytes and on character
+    /// boundaries of `text`, and every mark inside the gap it names. The
+    /// producers in this crate and in `turbo-formats` run it before handing
+    /// the layer to a document.
     pub fn check_against(&self, text: &str, tokens: &Tokens) -> Result<(), String> {
         self.check()?;
         let n = tokens.spans.len();
         for (i, r) in self.tokens.iter().enumerate() {
             if r.end.get() > n {
-                return Err(format!("word {i} points at token {} of {n}", r.end.get() - 1));
+                return Err(format!("word {i} points at token {} of {n}", r.end.get().max(1) - 1));
             }
             let Some(sub) = self.subspan_of(Ix::new(i as u32)) else { continue };
+            if r.is_empty() {
+                marks::check_mark(text, tokens, i, r.start.get(), sub)?;
+                continue;
+            }
             let span = self.token_span(Ix::new(i as u32), tokens);
             if sub.start < span.start || sub.end > span.end {
                 return Err(format!(
@@ -194,7 +212,9 @@ impl Words {
 
     /// The contiguous range of syntactic words in sentence `s`, found by
     /// binary search over `tokens.of(s)`, which needs tokens made per
-    /// sentence and panics otherwise.
+    /// sentence and panics otherwise. Of the marks, those between the
+    /// sentence's tokens are in it; [`Words::of_token_runs`] says which of
+    /// the marks around a sentence are its own.
     pub fn of_sentence(&self, tokens: &Tokens, s: Ix<Sentences>) -> IxRange<Words> {
         let tok_range = tokens.of(s);
         if tok_range.is_empty() {
@@ -206,11 +226,20 @@ impl Words {
         IxRange::new(a as u32, b as u32)
     }
 
+    /// Whether word `w` is a mark: a word outside every token.
+    pub fn is_mark(&self, w: Ix<Words>) -> bool {
+        self.tokens[w.get()].is_empty()
+    }
+
     /// The byte span of word `w`'s surface token(s) in `tokens`'s view. Every
-    /// word maps to its token's span, even when multiple words share one
-    /// fusional token (`"del"` -> `"de"` + `"el"`).
+    /// word of a token maps to its token's span, even when multiple words
+    /// share one fusional token (`"del"` -> `"de"` + `"el"`). A mark has no
+    /// token and maps to its own span.
     pub fn token_span(&self, w: Ix<Words>, tokens: &Tokens) -> Span {
         let r = self.tokens[w.get()];
+        if r.is_empty() {
+            return self.subspan_of(w).unwrap_or_default();
+        }
         let first = tokens.spans.get(r.start);
         let last = tokens.spans.get(Ix::new(r.end.get() as u32 - 1));
         Span::new(first.start, last.end)
@@ -218,7 +247,7 @@ impl Words {
 
     /// The optional substring span of word `w`, present only when `w`'s form is
     /// a contiguous substring of its surface token (`"can't"` -> `"ca"` +
-    /// `"n't"`).
+    /// `"n't"`) or `w` is a mark.
     pub fn subspan_of(&self, w: Ix<Words>) -> Option<Span> {
         self.subspan.as_ref().and_then(|s| s[w.get()])
     }
@@ -311,9 +340,12 @@ impl Layer for Words {
             return Err(format!("Words.subspan length ({}) does not match tokens length ({n})", subs.len()));
         }
         for (i, r) in self.tokens.iter().enumerate() {
-            if r.start >= r.end {
+            if r.start > r.end {
+                return Err(format!("word {i} has a backwards token range {}..{}", r.start.get(), r.end.get()));
+            }
+            if r.is_empty() && self.subspan.as_ref().is_none_or(|s| s[i].is_none()) {
                 return Err(format!(
-                    "word {i} has an empty or backwards token range {}..{}",
+                    "word {i} has an empty token range {}..{} and no span of its own",
                     r.start.get(),
                     r.end.get()
                 ));
