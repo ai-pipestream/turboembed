@@ -15,7 +15,8 @@ mod less_head;
 mod tail;
 
 use crate::lang_model::{
-    compose_es_accents, is_despues, is_es_business_day_qualifier, is_es_number_word, with_lowercase,
+    compose_es_accents, es_whitespace_join, is_despues, is_es_business_day_qualifier, is_es_cardinal_token,
+    is_es_number_word, with_lowercase,
 };
 use anchor::{is_es_day_picker, is_es_holiday, iso_date_at, la_opens_holiday, picker_opens_holiday};
 pub(crate) use article::{approximate_after_day, article_clock};
@@ -39,32 +40,19 @@ fn token_has_digit(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
 
 /// Walk back from `from` over spelled cardinal words joined by nothing
 /// but whitespace, keeping `y` only between number words, and return the
-/// start of the run. Returns `from` when the token before it is no
-/// cardinal word. Bound the look-back even on repeated number words.
+/// start of the run (`from` when the token before it is no cardinal word).
+/// Bound the look-back: a duration's i32 thousandths fit two million and
+/// two smaller groups at most.
 fn cardinal_run_start(text: &str, starts: &[u32], ends: &[u32], from: usize) -> usize {
     let token = |i| token_at(text, starts, ends, i);
-    let cardinal = |i: usize| {
-        with_lowercase(token(i), |w| {
-            if w.is_ascii() {
-                turbo_grammar::lang::es::is_cardinal_word(w)
-            } else {
-                turbo_grammar::lang::es::is_number_word(&compose_es_accents(w))
-            }
-        }) && !turbo_grammar::engine::lexer::in_address(text, starts[i] as usize, ends[i] as usize)
-    };
-    let joins = |i: usize| {
-        let gap = &text[ends[i] as usize..starts[i + 1] as usize];
-        gap.trim().is_empty() && !turbo_grammar::engine::paragraph_break_in(gap)
-    };
-    // A duration's i32 thousandths fit at most two million and two
-    // smaller groups.
     let mut start = from;
     while start > 0 && from - start < 14 {
-        let mut prev = start - 1;
-        if start < from && prev > 0 && token(prev).eq_ignore_ascii_case("y") {
-            prev -= 1;
-        }
-        if !cardinal(prev) || !(prev..start).all(joins) {
+        let prev = start - 1;
+        let y = usize::from(start < from && prev > 0 && token(prev).eq_ignore_ascii_case("y"));
+        let prev = prev - y;
+        if !is_es_cardinal_token(text, starts, ends, prev)
+            || !(prev..start).all(|i| es_whitespace_join(text, starts, ends, i))
+        {
             break;
         }
         start = prev;
@@ -73,11 +61,10 @@ fn cardinal_run_start(text: &str, starts: &[u32], ends: &[u32], from: usize) -> 
 }
 
 /// A spelled count takes one position before a Spanish duration unit,
-/// leaving the usual room for `hace`, `más de` or `no menos de`. Keep
-/// `y` only between number words. The grammar checks their order and value.
+/// leaving the usual room for `hace`, `más de` or `no menos de`. The
+/// grammar checks the words' order and value; `y` stays only between them.
 pub(crate) fn duration_count_start(text: &str, starts: &[u32], ends: &[u32], unit: usize) -> usize {
-    let token = |i| token_at(text, starts, ends, i);
-    if unit < 2 || !with_lowercase(token(unit), crate::extract::is_unit) {
+    if unit < 2 || !with_lowercase(token_at(text, starts, ends, unit), crate::extract::is_unit) {
         return unit;
     }
     let start = cardinal_run_start(text, starts, ends, unit);
@@ -301,25 +288,20 @@ pub(crate) fn split_before_cues(
                 || with_lowercase(token(j), |w| w == "un" || w == "una" || is_es_number_word(w))
         };
         // A spelled count can run to several words (`dos mil`, `ciento
-        // veinte y cinco`) past the single-token list above: a run of
-        // two or more cardinal words counts wherever one word does.
-        let counted = |unit: usize| {
-            unit >= 1 && (counts(unit - 1) || cardinal_run_start(text, starts, ends, unit) + 1 < unit)
-        };
+        // veinte y cinco`) past the single-token list: a two-word run counts.
+        let counted =
+            |unit: usize| unit >= 1 && (counts(unit - 1) || cardinal_run_start(text, starts, ends, unit) + 1 < unit);
         // A half counts as well: `media hora`, `1 y media semanas`, and
         // after the hour in `1 hora y media`, a window that is parsed past
-        // its end like one ending in `horas`. The count before `y` runs
-        // to several words like any other count.
+        // its end like one ending in `horas`.
         let (half, hour) = (|j: usize| is(j, &["medio", "media"]), |j: usize| is(j, &["hora", "horas"]));
         if hour(k - 1) && (counted(k - 1) || half(k - 2))
             || k >= lo + 3 && half(k - 1) && is(k - 2, &["y"]) && hour(k - 3)
         {
             return true;
         }
-        let halved = k >= lo + 4
-            && half(k - 2)
-            && is(k - 3, &["y"])
-            && (counts(k - 4) || k >= lo + 5 && cardinal_run_start(text, starts, ends, k - 3) < k - 4);
+        let run = cardinal_run_start(text, starts, ends, k.saturating_sub(3));
+        let halved = k >= lo + 4 && half(k - 2) && is(k - 3, &["y"]) && (counts(k - 4) || k >= lo + 5 && run < k - 4);
         if !((counted(k - 1) || halved) && with_lowercase(token(k - 1), is_es_duration_unit)) {
             return false;
         }

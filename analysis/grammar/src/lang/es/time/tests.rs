@@ -486,4 +486,3 @@ fn entre_and_a_spelled_thirty_one_is_one_day() {
     let reading = |text: &str| one(text).split_once('|').map(|(_, r)| r.to_owned());
     assert_eq!(reading("entre el 30 y uno de julio"), reading("entre el 30 y el 1 de julio"));
 }
-

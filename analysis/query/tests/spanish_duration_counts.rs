@@ -159,9 +159,11 @@ fn a_multiword_count_binds_its_day_range_and_cue_like_digits() {
         let digit_raw = profile.analyze(&twin).unwrap();
         assert!(raw.free_text.is_empty() && digit_raw.free_text.is_empty(), "{query}");
         let same = raw.filters.len() == digit_raw.filters.len()
-            && raw.filters.iter().zip(&digit_raw.filters).all(|(f, d)| {
-                f.kind == d.kind && f.surface == d.surface.replace(digits, words)
-            });
+            && raw
+                .filters
+                .iter()
+                .zip(&digit_raw.filters)
+                .all(|(f, d)| f.kind == d.kind && f.surface == d.surface.replace(digits, words));
         assert!(same, "{query}: {:?} vs {:?}", raw.filters, digit_raw.filters);
     }
 }
