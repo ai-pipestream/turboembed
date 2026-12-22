@@ -53,6 +53,16 @@ fn a_spanish_half_before_one_line_break_starts_a_count_in_a_document() {
             ("1 año y medio\n\nmillón", &["1 año y medio"]),
             ("1 semana y media docena", &["1 semana"]),
             ("1 semana y media\ndocena", &["1 semana"]),
+            // An accent on the half, composed or decomposed, folds as
+            // the plain spelling does, as it does in the query.
+            ("1 semana y média docena", &["1 semana"]),
+            ("1 semana y média\ndocena", &["1 semana"]),
+            ("1 semana y me\u{301}dia docena", &["1 semana"]),
+            ("1 semana y me\u{301}dia\ndocena", &["1 semana"]),
+            ("1 año y médio millón", &["1 año"]),
+            ("1 año y médio\nmillón", &["1 año"]),
+            ("1 año y me\u{301}dio millón", &["1 año"]),
+            ("1 año y me\u{301}dio\nmillón", &["1 año"]),
         ],
     );
 }

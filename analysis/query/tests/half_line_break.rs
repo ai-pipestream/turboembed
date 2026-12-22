@@ -72,6 +72,28 @@ fn a_half_before_one_line_break_starts_a_count_in_every_profile() {
         ("es", "1 semana y media docena", "1 semana y media\ndocena", vec![("1 semana", WEEK)], "media docena"),
         ("nl", "1 week en een half dozijn", "1 week en een half\ndozijn", vec![("1 week", WEEK)], "half dozijn"),
         ("nl", "1 jaar en half miljoen", "1 jaar en half\nmiljoen", vec![("1 jaar", YEAR)], "half miljoen"),
+        // An accent on the half, composed or decomposed, folds as the
+        // plain spelling does, on one line and across every one break.
+        ("es", "1 semana y média docena", "1 semana y média\ndocena", vec![("1 semana", WEEK)], "média docena"),
+        ("es", "1 semana y média docena", "1 semana y média\r\ndocena", vec![("1 semana", WEEK)], "média docena"),
+        ("es", "1 semana y média docena", "1 semana y média\rdocena", vec![("1 semana", WEEK)], "média docena"),
+        ("es", "1 semana y média docena", "1 semana y média\u{2028}docena", vec![("1 semana", WEEK)], "média docena"),
+        ("es", "1 semana y média docena", "1 semana y média \n docena", vec![("1 semana", WEEK)], "média docena"),
+        (
+            "es",
+            "1 semana y me\u{301}dia docena",
+            "1 semana y me\u{301}dia\ndocena",
+            vec![("1 semana", WEEK)],
+            "me\u{301}dia docena",
+        ),
+        ("es", "1 año y médio millón", "1 año y médio\nmillón", vec![("1 año", YEAR)], "médio millón"),
+        (
+            "es",
+            "1 año y me\u{301}dio millón",
+            "1 año y me\u{301}dio\nmillón",
+            vec![("1 año", YEAR)],
+            "me\u{301}dio millón",
+        ),
     ]);
 }
 
