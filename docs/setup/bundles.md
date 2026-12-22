@@ -199,7 +199,10 @@ states and no flag gives is an error naming it:
   written once: an alias no tensor name reads is left out, and
   `produced_by` names it and the key kept. The derived recipe's
   `produced_by.tied_left_out` lists the same aliases, so `make` leaves
-  them out too. A tie none of whose keys is
+  them out too, from a sharded checkpoint's index as from one file. An
+  index's `metadata.total_size` must count each storage once (as
+  `huggingface_hub` writes it) or every tensor's own bytes (as older
+  writers did). A tie none of whose keys is
   read keeps every key, each with its own bytes, as safetensors cannot
   share them. `turbo-bundle torch-convert` and the sharded merge keep
   every key, since they cannot know which one a bundle reads.

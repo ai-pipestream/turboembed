@@ -1,5 +1,6 @@
 """bin_to_safetensors.py on small checkpoints torch.save writes, tied
-weights among them (#4167). Needs torch and safetensors: run it in the
+weights (#4167) and sharded checkpoints (#4723) among them. Needs torch
+and safetensors: run it in the
 reference image (Dockerfile) from the repository root, mounted:
 
     python -m unittest discover -s bundle/reference -p test_bin_to_safetensors.py
@@ -13,6 +14,7 @@ from pathlib import Path
 
 import torch
 from safetensors import safe_open
+from safetensors.torch import save_file
 
 from bin_to_safetensors import main
 
@@ -56,6 +58,38 @@ class BinToSafetensors(unittest.TestCase):
         with self.assertRaises(SystemExit) as e:
             self.run_script(state, *args, name="refused")
         self.assertFalse((self.dir / "refused.safetensors").exists())
+        return str(e.exception.code)
+
+    def sharded(self, shards, weight_map=None, total_size=None, index="pytorch_model.bin.index.json"):
+        """The index of `shards` (each file name's state dict) written next
+        to them: a weight map giving each key its shard unless one is
+        given, and a total size when one is."""
+        for file, state in shards.items():
+            if file.endswith(".safetensors"):
+                save_file(state, self.dir / file)
+            else:
+                torch.save(state, self.dir / file)
+        if weight_map is None:
+            weight_map = {key: file for file, state in shards.items() for key in state}
+        body = {"weight_map": weight_map}
+        if total_size is not None:
+            body["metadata"] = {"total_size": total_size}
+        path = self.dir / index
+        path.write_text(json.dumps(body), encoding="utf-8")
+        return path
+
+    def run_index(self, index, *args):
+        """The file and the settings the script writes for the checkpoint
+        `index` names."""
+        out, pb = self.dir / "index-out.safetensors", self.dir / "index-out.json"
+        main(str(index), str(out), str(pb), *args)
+        return out.read_bytes(), json.loads(pb.read_text(encoding="utf-8"))["settings"]
+
+    def index_refused(self, index, *args):
+        (self.dir / "index-out.safetensors").unlink(missing_ok=True)
+        with self.assertRaises(SystemExit) as e:
+            self.run_index(index, *args)
+        self.assertFalse((self.dir / "index-out.safetensors").exists())
         return str(e.exception.code)
 
     def tensors(self, path_bytes):
@@ -123,6 +157,75 @@ class BinToSafetensors(unittest.TestCase):
             (DECODER,),
         ):
             self.assertIn("unknown arguments", self.refused(state, *args), args)
+
+    def two_shards(self, **index):
+        """checkpoint() in two shards, the tie and the views inside one."""
+        state = checkpoint()
+        first = OrderedDict((k, state[k]) for k in (EMBED, DECODER, "cls.predictions.bias"))
+        second = OrderedDict((k, state[k]) for k in ("shared.whole", "shared.tail"))
+        return self.sharded({"shard-1.bin": first, "shard-2.bin": second}, **index)
+
+    def test_a_sharded_checkpoint_is_written_as_the_whole_one(self):
+        whole, whole_settings = self.run_script(checkpoint(), name="whole")
+        # huggingface_hub counts each storage once, at its full size, older
+        # writers every tensor's own bytes: the tie and the tail view twice.
+        once, twice = (6 * 4 + 6 + 10) * 4, (6 * 4 * 2 + 6 + 10 + 6) * 4
+        for total in (None, once, twice):
+            out, settings = self.run_index(self.two_shards(total_size=total))
+            self.assertEqual(out, whole, total)
+            self.assertEqual(settings, whole_settings + ["shards=2, merged as the index maps them"])
+        self.assertEqual(out, self.run_index(self.two_shards())[0], "two runs give the same bytes")
+
+        # A tie inside a shard may be left out as in a single file.
+        out, settings = self.run_index(self.two_shards(), "float32", f"tied_left_out={DECODER}")
+        self.assertEqual(out, self.run_script(checkpoint(), "float32", f"tied_left_out={DECODER}", name="one")[0])
+        self.assertEqual(settings[3:], [f"tied: {DECODER} left out, {EMBED} kept"])
+
+        # Safetensors shards, which hold no tie, read the same way.
+        untied = checkpoint(tied=False)
+        (self.dir / "sub").mkdir()
+        index = self.sharded(
+            {"a.safetensors": {EMBED: untied[EMBED], DECODER: untied[DECODER]},
+             "sub/b.safetensors": {k: untied[k] for k in ("cls.predictions.bias", "shared.whole", "shared.tail")}},
+            index="model.safetensors.index.json",
+        )
+        self.assertEqual(self.run_index(index)[0], self.run_script(untied, name="untied")[0])
+
+    def test_a_tie_split_across_shards_is_two_keys(self):
+        # Each shard saves its own copy of a storage two shards read.
+        state = checkpoint()
+        index = self.sharded({
+            "shard-1.bin": OrderedDict((k, state[k]) for k in (EMBED, "shared.whole", "shared.tail")),
+            "shard-2.bin": OrderedDict((k, state[k]) for k in (DECODER, "cls.predictions.bias")),
+        })
+        self.assertEqual(self.run_index(index)[0], self.run_script(checkpoint(), name="whole")[0])
+        self.assertIn("is tied to no tensor written", self.index_refused(index, f"tied_left_out={DECODER}"))
+
+    def test_an_index_that_does_not_map_its_shards_is_refused(self):
+        index = self.two_shards()
+        shard = {EMBED: "shard-1.bin", DECODER: "shard-1.bin", "cls.predictions.bias": "shard-1.bin",
+                 "shared.whole": "shard-2.bin", "shared.tail": "shard-2.bin"}
+        for path in ("../shard-2.bin", "/shard-2.bin", "C:/shard-2.bin", "sub/D:x.bin", "sub\\x.bin",
+                     "./shard-2.bin", "sub//x.bin", ""):
+            self.sharded({}, weight_map={**shard, "shared.tail": path})
+            self.assertIn("is not a relative path inside the directory", self.index_refused(index), path)
+        self.sharded({}, weight_map={**shard, "shared.tail": "shard-3.bin"})
+        self.assertIn("shard shard-3.bin is not a file next to the index", self.index_refused(index))
+        self.sharded({}, weight_map={k: v for k, v in shard.items() if k != "shared.tail"})
+        self.assertIn("tensors not in the sharded index: ['shared.tail']", self.index_refused(index))
+        self.sharded({}, weight_map={**shard, "extra.weight": "shard-2.bin"})
+        self.assertIn("names are missing: ['extra.weight']", self.index_refused(index))
+        self.sharded({}, weight_map={})
+        self.assertIn("weight_map is not a map", self.index_refused(index))
+        index.write_text('{"weight_map": {"a": "shard-1.bin", "a": "shard-2.bin"}}', encoding="utf-8")
+        self.assertIn("the index names 'a' twice", self.index_refused(index))
+        once, twice = (6 * 4 + 6 + 10) * 4, (6 * 4 * 2 + 6 + 10 + 6) * 4
+        self.sharded({}, weight_map=shard, total_size=once + 4)
+        refused = self.index_refused(index)
+        self.assertIn(f"total_size {once + 4} does not match merged tensor bytes {once} ({twice} counting", refused)
+        for total in (float(once), str(once), True, -1):
+            self.sharded({}, weight_map=shard, total_size=total)
+            self.assertIn("is not a byte count", self.index_refused(index), total)
 
 
 if __name__ == "__main__":

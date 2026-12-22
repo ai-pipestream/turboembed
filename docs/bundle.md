@@ -761,7 +761,10 @@ so each of their fetches takes `--accept-terms` (docs/licences.md).
   `FORMAT_SAFETENSORS` artifact names `upstream`, the checkpoint's path
   among the recipe's upstream files, fetched and not carried, and the
   reference container writes every tensor as stored
-  (`bundle/reference/bin_to_safetensors.py`). Tied keys, two keys over
+  (`bundle/reference/bin_to_safetensors.py`). A sharded checkpoint is
+  named by its index (`*.index.json`, its shards among the upstream
+  files too): every shard its `weight_map` names is read and checked
+  against it, as `turbo-bundle import` merges one. Tied keys, two keys over
   one storage (a masked-LM decoder over the word embeddings), are each
   written with their own bytes, since safetensors cannot share them,
   unless `produced_by.tied_left_out` lists an alias the tensor names

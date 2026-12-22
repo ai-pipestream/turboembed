@@ -2,8 +2,8 @@
 //! as an MLM head's decoder is tied to the word embeddings) are written
 //! once: the alias the bundle's tensor names never read is left out, and
 //! the weights artifact says so, as does the derived recipe, whose
-//! conversion leaves the same alias out. A tie none of whose keys is read
-//! keeps every key.
+//! conversion leaves the same alias out, from a sharded checkpoint's index
+//! too. A tie none of whose keys is read keeps every key.
 
 use std::fs;
 use std::path::Path;
@@ -118,4 +118,13 @@ fn a_tie_inside_a_shard_is_written_once_too() {
         recipe_made(&d, "sharded"),
         json!({ "upstream": "pytorch_model.bin.index.json", "tied_left_out": [DECODER.0] })
     );
+    // Made again, the weights come from the index: bin_to_safetensors.py
+    // reads the shards it maps, the shard next to it among the upstream
+    // files the recipe fetches.
+    let recipe = Recipe::load(&import::recipe_path(&d.join("sharded-bundle"))).unwrap();
+    assert!(recipe.upstream.iter().any(|u| u.path == shard && u.to.is_none()), "{:?}", recipe.upstream);
+    let conversions = convert::conversions(&recipe).unwrap();
+    let [c] = conversions.as_slice() else { panic!("{conversions:?}") };
+    assert_eq!((c.script, c.from_file.as_str()), (convert::BIN_TO_SAFETENSORS, "pytorch_model.bin.index.json"));
+    assert_eq!(c.args, [format!("tied_left_out={}", DECODER.0)]);
 }
