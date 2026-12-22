@@ -190,6 +190,11 @@ fn a_dashed_comment_keeps_the_deadline_in_both_query_apis() {
         ),
         ("Submit before 2.15 - three business days are needed for review.", "before 2.15", "2027-02-15T00:00"),
         ("Submit before 2.5 - three business days are needed for review.", "before 2.5", "2027-02-05T00:00"),
+        ("Submit by 5.25 - ten business days are needed for review.", "by 5.25", "2027-05-26T00:00"),
+        ("Submit by 2.5 - three business days are needed for review.", "by 2.5", "2027-02-06T00:00"),
+        ("Closed until 5.25 - ten business days required.", "until 5.25", "2027-05-26T00:00"),
+        ("Submit by 2.5 – three working days required.", "by 2.5", "2027-02-06T00:00"),
+        ("Submit by 5.25 - ten business days\u{a0}required", "by 5.25", "2027-05-26T00:00"),
         ("Submit by 5.25 - three business days before the deadline.", "by 5.25", "2027-05-26T00:00"),
     ] {
         let plan = analyzer.analyze(text).unwrap();
@@ -202,5 +207,26 @@ fn a_dashed_comment_keeps_the_deadline_in_both_query_apis() {
             assert_eq!(time.start_epoch_seconds, None);
             assert_eq!(time.end_epoch_seconds, DateTime::parse(until).map(DateTime::local_seconds));
         }
+    }
+}
+
+#[test]
+fn a_duration_comment_supplies_context_without_extending_the_query_span() {
+    let date = Date::new(2026, 7, 14).unwrap();
+    let analyzer = OnePassQueryAnalyzer::builder().with_reference_date(date).build().unwrap();
+    let profile = turbo_query::QueryAnalysisProfile::with_reference_date(date);
+    let text = "Errors after 5.25 - ten business days without power.";
+    let plan = analyzer.analyze(text).unwrap();
+    let analysis = profile.analyze(text).unwrap();
+    let filter = &plan.filters[0];
+    let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{filter:?}") };
+    let (f, u) = analysis.temporal_filters().next().unwrap();
+    for (span, time) in [(filter.span, t), (f.span, u)] {
+        assert_eq!(&text[span.range()], "after 5.25");
+        assert_eq!(time.start_epoch_seconds, DateTime::parse("2027-05-26T00:00").map(DateTime::local_seconds));
+        assert_eq!(time.end_epoch_seconds, None);
+    }
+    for free in [&plan.free_text, &analysis.free_text] {
+        assert!(free.contains("power"), "{free}");
     }
 }
