@@ -419,11 +419,12 @@ fn a_length_before_the_end_of_a_day_keeps_its_filters() {
 }
 
 /// The grammar moves a day already moved by whole days as it moves any
-/// day: `more than 3 days after 2 days ago` is from 2026-07-16 on. A
-/// length it cannot move that day by exactly is refused as a whole.
+/// day: `more than 3 days after 2 days ago` is from the instant 2026-07-15
+/// on, as `more than 72 hours after 2 days ago` is. A length it cannot
+/// move that day by exactly is refused as a whole.
 #[test]
 fn a_length_after_a_moved_day_moves_it_or_is_refused() {
-    let after_moved = |query: &str| (query.to_owned(), QueryComparisonOp::Gte, Some(local("2026-07-16T00:00")), None);
+    let after_moved = |query: &str| (query.to_owned(), QueryComparisonOp::Gt, Some(local("2026-07-15T00:00")), None);
     let want = [
         ("more than 3 days after 2 days ago", vec![after_moved("more than 3 days after 2 days ago")]),
         ("más de 3 días después de hace 2 días", vec![after_moved("más de 3 días después de hace 2 días")]),

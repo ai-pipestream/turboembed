@@ -96,32 +96,32 @@ fn no_less_than_a_move_after_a_point_is_on_or_after_the_day_it_lands_on() {
 }
 
 #[test]
-fn no_less_than_a_move_before_a_point_is_on_or_before_the_day_it_lands_on() {
-    use QueryComparisonOp::Lt;
-    let after_dec22 = Some("2026-12-23T00:00");
+fn no_less_than_a_move_before_a_point_is_on_or_before_the_instant_it_lands_on() {
+    use QueryComparisonOp::Lte;
+    let dec22 = Some("2026-12-22T00:00");
     check(
         &["en", "es"],
         &[
-            ("no less than 3 days before christmas", Lt, None, after_dec22),
-            ("not less than 3 days before christmas", Lt, None, after_dec22),
-            ("not-less than 3 days before christmas", Lt, None, after_dec22),
-            ("no less than 2 weeks before august 1", Lt, None, Some("2026-07-19T00:00")),
-            ("no menos de 3 días antes de navidad", Lt, None, after_dec22),
-            ("no-menos de 3 días antes de navidad", Lt, None, after_dec22),
-            ("no menos-de 3 días antes de navidad", Lt, None, after_dec22),
-            ("no menos de 3 dias antes de hoy", Lt, None, Some("2026-07-12T00:00")),
+            ("no less than 3 days before christmas", Lte, None, dec22),
+            ("not less than 3 days before christmas", Lte, None, dec22),
+            ("not-less than 3 days before christmas", Lte, None, dec22),
+            ("no less than 2 weeks before august 1", Lte, None, Some("2026-07-18T00:00")),
+            ("no menos de 3 días antes de navidad", Lte, None, dec22),
+            ("no-menos de 3 días antes de navidad", Lte, None, dec22),
+            ("no menos-de 3 días antes de navidad", Lte, None, dec22),
+            ("no menos de 3 dias antes de hoy", Lte, None, Some("2026-07-11T00:00")),
         ],
     );
 }
 
 #[test]
-fn dutch_niet_minder_dan_bounds_the_day_the_move_lands_on() {
-    use QueryComparisonOp::{Gte, Lt};
+fn dutch_niet_minder_dan_bounds_the_instant_the_move_lands_on() {
+    use QueryComparisonOp::{Gte, Lte};
     check(
         &["nl"],
         &[
             ("niet minder dan 3 dagen na 25 december", Gte, Some("2026-12-28T00:00"), None),
-            ("niet minder dan 3 dagen voor 25 december", Lt, None, Some("2026-12-23T00:00")),
+            ("niet minder dan 3 dagen voor 25 december", Lte, None, Some("2026-12-22T00:00")),
         ],
     );
 }
@@ -239,20 +239,20 @@ fn hyphenated_clock_negation_before_a_day_stays_one_bound() {
 
 #[test]
 fn dutch_no_less_before_keeps_its_bound_before_trailing_words() {
-    use QueryComparisonOp::{Lt, Lte};
+    use QueryComparisonOp::Lte;
     let nl = analyzer("nl");
     for (query, want_op, want_end, want_surface, want_free) in [
         (
             "niet minder dan 3 dagen voor kerstmis vliegen",
-            Lt,
-            "2026-12-23T00:00",
+            Lte,
+            "2026-12-22T00:00",
             "niet minder dan 3 dagen voor kerstmis",
             "vliegen",
         ),
         (
             "niet minder dan 3 dagen voor 25 december boeken",
-            Lt,
-            "2026-12-23T00:00",
+            Lte,
+            "2026-12-22T00:00",
             "niet minder dan 3 dagen voor 25 december",
             "boeken",
         ),
@@ -266,8 +266,8 @@ fn dutch_no_less_before_keeps_its_bound_before_trailing_words() {
         // `om` and `te` are Dutch stopwords, leaving `vliegen` in free text.
         (
             "niet minder dan 3 dagen voor kerstmis om te vliegen",
-            Lt,
-            "2026-12-23T00:00",
+            Lte,
+            "2026-12-22T00:00",
             "niet minder dan 3 dagen voor kerstmis",
             "vliegen",
         ),
@@ -393,12 +393,11 @@ fn unicode_dash_preserves_both_filters_before_another_shift() {
     let analyzer = analyzer("en");
     let input = "no-less than 3 days before 2 days ago";
     let (mut expected, free) = rows(&analyzer, input);
-    assert_eq!(expected.len(), 2);
-    assert_eq!(expected[0].1, QueryComparisonOp::Gte);
-    assert_eq!(expected[1].1, QueryComparisonOp::Lt);
+    assert_eq!(expected.len(), 1);
+    assert_eq!(expected[0].1, QueryComparisonOp::Lte);
     for dash in ['\u{2013}', '\u{058a}', '\u{3030}', '\u{2212}'] {
         let text = input.replacen('-', &dash.to_string(), 1);
-        expected[0].0 = format!("no{dash}less than 3 days");
+        expected[0].0 = text.clone();
         assert_eq!(rows(&analyzer, &text), (expected.clone(), free.clone()), "{text}");
     }
 }

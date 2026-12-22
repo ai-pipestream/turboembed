@@ -3,8 +3,14 @@
 //! `under 36 hours after christmas` are one bound on the moved
 //! instant each, as `at most`, `at least` and `over` already read
 //! their fractional forms whole and `less than` and `more than` read
-//! both forms whole. No form splits into a duration plus a bare day
-//! bound, and none is refused while its twin reads.
+//! both forms whole. An inclusive lower head into the past closes at
+//! the moved instant for a whole-day span too (`at least 2 days
+//! before friday` and `at least 48 hours before friday` close
+//! together), and from a day already moved a whole-day move binds the
+//! instant under every cue head, as its clock spelling does (`under
+//! 2 days after 2 days ago` and `under 48 hours after 2 days ago`).
+//! No form splits into a duration plus a bare day bound, and none is
+//! refused while its twin reads.
 
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
@@ -238,7 +244,9 @@ fn the_grammar_bounds_both_spellings() {
 
 /// Every English cue head in `english_heads!` gives the same single
 /// bound for the fractional and the explicit-clock spelling, after
-/// and before the anchor, negated heads included.
+/// and before the anchor, negated heads included. The compared shape
+/// covers the comparison, both bounds and the duration, so a split
+/// reading that adds or drops a duration cannot pass.
 #[test]
 fn every_cue_head_twins_fractional_and_clock_spellings() {
     const HEADS: &[&str] = &[
@@ -296,7 +304,7 @@ fn every_cue_head_twins_fractional_and_clock_spellings() {
             let hours = format!("{head} 36 hours {relation}");
             let (d, d_free) = rows(&analyzer, &days);
             let (h, h_free) = rows(&analyzer, &hours);
-            let shape = |r: &Vec<Row>| r.iter().map(|x| (x.1, x.2, x.3)).collect::<Vec<_>>();
+            let shape = |r: &Vec<Row>| r.iter().map(|x| (x.1, x.2, x.3, x.4)).collect::<Vec<_>>();
             if shape(&d) != shape(&h)
                 || d.len() != 1
                 || d[0].0 != days
@@ -311,25 +319,62 @@ fn every_cue_head_twins_fractional_and_clock_spellings() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// Lower heads before a day twin whole days against their hours, the
-/// from-now twin in clock units, and word-form fractions.
+/// Lower heads before a day twin whole days against their hours at the
+/// moved instant, the from-now twin in clock units, and word-form
+/// fractions.
 #[test]
 fn lower_before_from_now_and_word_fractions_twin() {
-    use QueryComparisonOp::{Lt, Lte, Range};
+    use QueryComparisonOp::{Gte, Lt, Lte, Range};
     check(
         &["en"],
         &[
-            // A whole-day length bounds the moved day whole, as the
-            // day partition pins state, where its hours bound the
-            // instant: different granularities, outside the
-            // fractional parity above. The fractional twin below it
-            // (1.5 days / 36 hours before friday) does agree.
-            bound("at least 2 days before friday", Lt, "2026-07-16T00:00", false),
+            // A lower head into the past closes at the moved instant for
+            // a whole-day span too, as the day-partition twins already
+            // agreed for the strict head (`over`) and now agree for the
+            // inclusive one: `at least 2 days before friday` is the
+            // moved day at 00:00 or earlier, exactly its 48-hour twin.
+            bound("at least 2 days before friday", Lte, "2026-07-15T00:00", false),
             bound("at least 48 hours before friday", Lte, "2026-07-15T00:00", false),
             bound("at least 1.5 days before friday", Lte, "2026-07-15T12:00", false),
             bound("at least 36 hours before friday", Lte, "2026-07-15T12:00", false),
             bound("over 2 days before friday", Lt, "2026-07-15T00:00", false),
             bound("over 48 hours before friday", Lt, "2026-07-15T00:00", false),
+            // The negated lower heads twin whole days against their
+            // hours in both directions.
+            bound("no fewer than 2 days after christmas", Gte, "2026-12-27T00:00", true),
+            bound("no fewer than 48 hours after christmas", Gte, "2026-12-27T00:00", true),
+            bound("no fewer than 2 days before christmas", Lte, "2026-12-23T00:00", false),
+            bound("no fewer than 48 hours before christmas", Lte, "2026-12-23T00:00", false),
+            bound("no less than 2 days after christmas", Gte, "2026-12-27T00:00", true),
+            bound("no less than 48 hours after christmas", Gte, "2026-12-27T00:00", true),
+            // From a day already moved, the landed anchor, a whole-day
+            // move binds the instant under every cue head, as its clock
+            // spelling does (`2 days after 2 days ago` is 2026-07-14).
+            bound("under 2 days after 2 days ago", Lt, "2026-07-14T00:00", false),
+            bound("under 48 hours after 2 days ago", Lt, "2026-07-14T00:00", false),
+            bound("at most 2 days after 2 days ago", Lte, "2026-07-14T00:00", false),
+            bound("at most 48 hours after 2 days ago", Lte, "2026-07-14T00:00", false),
+            bound("no more than 2 days after 2 days ago", Lte, "2026-07-14T00:00", false),
+            bound("no more than 48 hours after 2 days ago", Lte, "2026-07-14T00:00", false),
+            bound("no fewer than 2 days after 2 days ago", Gte, "2026-07-14T00:00", true),
+            bound("no fewer than 48 hours after 2 days ago", Gte, "2026-07-14T00:00", true),
+            bound("at least 2 days before 2 days ago", Lte, "2026-07-10T00:00", false),
+            bound("at least 48 hours before 2 days ago", Lte, "2026-07-10T00:00", false),
+            // A named day keeps the day window a whole-day move has
+            // always read under a strict upper head, while its hours
+            // bound the instant beside it.
+            (
+                "under 2 days after christmas",
+                vec![(
+                    "under 2 days after christmas".to_owned(),
+                    Range,
+                    Some(local("2026-12-26T00:00")),
+                    Some(local("2026-12-27T00:00")),
+                    Some(86_400_000),
+                )],
+                "",
+            ),
+            bound("under 48 hours after christmas", Lt, "2026-12-27T00:00", false),
             bound("under 1.5 days after 2 days ago", Lt, "2026-07-13T12:00", false),
             bound("under 36 hours after 2 days ago", Lt, "2026-07-13T12:00", false),
             bound("under half a day after christmas", Lt, "2026-12-25T12:00", false),
@@ -369,17 +414,42 @@ fn the_grammar_never_inverts_a_negated_head() {
             })
             .collect::<Vec<_>>()
     };
-    for q in [
-        "no more than 1.5 days after christmas",
-        "no more than 36 hours after christmas",
-        "not more than 36 hours after christmas",
-        "no fewer than 36 hours after christmas",
+    for (q, start, end) in [
+        ("no more than 1.5 days after christmas", None, Some("2026-12-26T12:00")),
+        ("no more than 36 hours after christmas", None, Some("2026-12-26T12:00")),
+        ("not more than 36 hours after christmas", None, Some("2026-12-26T12:00")),
+        ("no fewer than 36 hours after christmas", Some("2026-12-26T12:00"), None),
+        ("no fewer than 2 days after christmas", Some("2026-12-27T00:00"), None),
     ] {
-        let want_end = if q.contains("fewer") {
-            (Some(local("2026-12-26T12:00")), None)
-        } else {
-            (None, Some(local("2026-12-26T12:00")))
-        };
-        assert_eq!(mentions(q), [(q.to_owned(), want_end.0, want_end.1)], "{q:?}");
+        assert_eq!(mentions(q), [(q.to_owned(), start.map(local), end.map(local))], "{q:?}");
+    }
+}
+
+/// The document grammar reads a whole-day span and its clock-unit
+/// spelling as the same bound through the annotator API too: an
+/// inclusive lower head into the past closes at the moved instant
+/// (`at least 2 days before friday`, `at least 48 hours before
+/// friday`), and a whole-day move from a day already moved binds the
+/// instant under a strict upper head (`under 2 days after 2 days ago`,
+/// `under 48 hours after 2 days ago`).
+#[test]
+fn the_grammar_twins_whole_day_and_clock_spellings() {
+    let reference = DateTime::parse("2026-07-14T00:00").unwrap();
+    let annotator = turbo_grammar::TimeAnnotator::english_for_queries().with_reference(reference);
+    let end = |q: &str| {
+        let times = annotator.find(q, turbo_analysis::ViewId::SOURCE, Some(reference));
+        let mut spans = times.spans.iter();
+        let (Some((ix, _)), None) = (spans.next(), spans.next()) else { panic!("{q}: {:?}", times.spans) };
+        let m = times.get(ix);
+        (q[m.span.start as usize..m.span.end as usize].to_owned(), m.start, m.end)
+    };
+    for (days, hours, at) in [
+        ("at least 2 days before friday", "at least 48 hours before friday", "2026-07-15T00:00"),
+        ("under 2 days after 2 days ago", "under 48 hours after 2 days ago", "2026-07-14T00:00"),
+        ("no less than 2 days before christmas", "no less than 48 hours before christmas", "2026-12-23T00:00"),
+    ] {
+        let want = (None, Some(local(at)));
+        assert_eq!((end(days).1, end(days).2), want, "{days:?}");
+        assert_eq!((end(hours).1, end(hours).2), want, "{hours:?}");
     }
 }

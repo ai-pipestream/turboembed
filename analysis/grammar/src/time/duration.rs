@@ -266,6 +266,24 @@ impl Duration {
         }
         self.exact()
     }
+
+    /// The same span in clock units when it is a whole number of days or
+    /// weeks: `2 days` is 48 hours, `1 week and 2 days` is 216 hours.
+    /// `None` when a part is no day or week, an amount is fractional,
+    /// or the span is no whole number of hours. A span that already
+    /// names clock units stays as written, so a zero clock part keeps
+    /// the calendar reading it pins (`1 week and 0 hours ago`).
+    pub fn clocked(&self) -> Option<Duration> {
+        if self.parts().iter().any(|&(u, n)| !matches!(u, Unit::Week | Unit::Day) || n % MILLI != 0) {
+            return None;
+        }
+        let millis = self.millis();
+        let hours = millis / 3_600_000;
+        if millis % 3_600_000 != 0 {
+            return None;
+        }
+        Duration::units(Unit::Hour, i32::try_from(hours).ok()?)
+    }
 }
 
 /// Writes a thousandths amount: `3`, `3.5`, `0.25`.
@@ -455,5 +473,27 @@ mod tests {
         assert_eq!(hours.exact_move(), Some(hours));
         let whole = sum((Unit::Month, 1000), (Unit::Day, 2000));
         assert_eq!(whole.exact_move(), Some(whole));
+    }
+
+    #[test]
+    fn whole_days_and_weeks_have_a_clock_span() {
+        let sum = |a: (Unit, i32), b: (Unit, i32)| Duration::of(a.0, a.1).plus(&Duration::of(b.0, b.1)).unwrap();
+        for (span, hours) in [
+            (Duration::of(Unit::Day, 2000), 48),
+            (sum((Unit::Week, 1000), (Unit::Day, 2000)), 216),
+            (Duration::of(Unit::Day, -2000), -48),
+            (Duration::of(Unit::Day, 0), 0),
+        ] {
+            assert_eq!(span.clocked(), Duration::units(Unit::Hour, hours), "{span}");
+            assert_eq!(span.clocked().unwrap().millis(), span.millis());
+        }
+        for kept in [
+            Duration::of(Unit::Hour, 48_000),
+            Duration::of(Unit::Week, 1500),
+            sum((Unit::Week, 1000), (Unit::Hour, 0)),
+            sum((Unit::Day, 1500), (Unit::Hour, 12_000)),
+        ] {
+            assert_eq!(kept.clocked(), None, "{kept}");
+        }
     }
 }
