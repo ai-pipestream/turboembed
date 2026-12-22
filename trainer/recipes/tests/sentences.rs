@@ -281,22 +281,21 @@ fn bundle_with_head(head_dir: &Path, dst: &Path) {
     fs::write(dst.join("manifest.json"), serde_json::to_vec_pretty(&m).unwrap()).unwrap();
 }
 
-/// Compare the trained head's corpus-token test with the public pipeline's
-/// lexical tokenizer, and with an explicit tokenizer that retains the marks
-/// on this fixture. This is a coverage diagnostic, not a golden prediction
-/// for the lexical-token path: that prediction may improve.
+/// The legacy lexical tokenizer dropped the punctuation used during
+/// training. The versioned head must now produce the same source spans
+/// regardless of the public token stream supplied by the caller.
 fn check_sentence_head_tokenizer_coverage(tagger: &SentenceTagger, view: &View, gold: &[Span]) {
     let (lexical,) = turbo_tokenize::uax29::UntypedWordTokenizer::default().annotate((view, None)).unwrap();
     let (marked,) = turbo_tokenize::gliner::GlinerWordTokenizer.annotate((view, None)).unwrap();
     let forms = |tokens: &Tokens| tokens.spans.iter().map(|(_, span)| &view.text()[span.range()]).collect::<Vec<_>>();
-    // Both tokenizers are public options. On this fixture, only the
-    // punctuation-preserving one exposes the starts and ends from training.
+    // The public options themselves remain different; only the private
+    // sentence-head input is shared with the trainer.
     assert_eq!(forms(&lexical), ["Vamos", "al", "café"].repeat(gold.len()));
     assert_eq!(forms(&marked), ["¿", "Vamos", "al", "café", "."].repeat(gold.len()));
     let (lexical_result,) = tagger.annotate((view, &lexical, None)).unwrap();
     let (marked_result,) = tagger.annotate((view, &marked, None)).unwrap();
     let observed: Vec<_> = lexical_result.spans.iter().map(|(_, span)| span).collect();
-    eprintln!("sentence head tokenizer coverage: gold={gold:?} lexical={observed:?}");
+    assert_eq!(observed, gold, "versioned head uses source input even with lexical tokens");
     assert_eq!(
         marked_result.spans.iter().map(|(_, span)| span).collect::<Vec<_>>(),
         gold,
@@ -322,7 +321,7 @@ fn train_sentences_decreases_loss_is_deterministic_and_loads_into_sentence_tagge
     assert_eq!(
         (head.kind, head.name.as_str(), head.layer.as_str(), head.labels.as_slice()),
         (
-            HeadKind::SentenceBoundary,
+            HeadKind::SourceSentenceBoundaryV1,
             "sentences",
             "turboembed:sentences",
             &["inside".to_owned(), "last".to_owned()][..]
@@ -476,5 +475,50 @@ fn committed_sentence_receipts_verify_and_name_no_machine() {
         let rules = r.eval.rules.as_ref().unwrap();
         assert_eq!(rules.name, rules_name);
         assert_eq!(round(rules.baseline.score()), rules_f1, "{file} rules F1");
+    }
+}
+
+/// Short authentic, public-domain prose witnesses, transcribed from the
+/// original-language Project Gutenberg editions, without their metadata.
+/// The paragraph join is two LF bytes. Offsets are frozen independently
+/// from the source tokenizer using UTF-8 and UTF-16 encoding and scalar counts.
+/// These are representation regressions, not accuracy data or training rows.
+#[test]
+fn natural_prose_source_gold_is_exact_and_never_snapped() {
+    use turbo_trainer_recipes::sentences::Document as CorpusDocument;
+    let records: Vec<Value> =
+        serde_json::from_str(include_str!("../../../testdata/sentence-source-v1-prose.json")).unwrap();
+    for row in records {
+        let text = row["text"].as_str().unwrap();
+        let bytes: Vec<(u32, u32)> = serde_json::from_value(row["utf8"].clone()).unwrap();
+        let utf16: Vec<(usize, usize)> = serde_json::from_value(row["utf16"].clone()).unwrap();
+        let scalars: Vec<(usize, usize)> = serde_json::from_value(row["scalar"].clone()).unwrap();
+        let gold: Vec<_> = bytes.into_iter().map(|(a, b)| Span::new(a, b)).collect();
+        let d = CorpusDocument {
+            text: text.into(),
+            words: vec![],
+            word_spans: vec![],
+            sentences: gold.clone(),
+            sentence_words: vec![],
+        };
+        let projected = d.clone().into_source_boundary_v1().unwrap();
+        assert_eq!(projected.text, text);
+        assert_eq!(projected.sentences, gold);
+        let labels = projected.to_sentence();
+        for ((range, span), (units, cps)) in
+            projected.sentence_words.iter().zip(&gold).zip(utf16.into_iter().zip(scalars))
+        {
+            assert_eq!(projected.word_spans[range.start].start, span.start);
+            assert_eq!(projected.word_spans[range.end - 1].end, span.end);
+            assert_eq!(labels.labels[range.end - 1], "last");
+            let offsets = |offset: u32| &text[..offset as usize];
+            assert_eq!((offsets(span.start).encode_utf16().count(), offsets(span.end).encode_utf16().count()), units);
+            assert_eq!((offsets(span.start).chars().count(), offsets(span.end).chars().count()), cps);
+        }
+        // A deliberately invalid boundary inside an initial word cannot
+        // become a superficially successful changed gold label.
+        let mut bad = d;
+        bad.sentences[0].end = 1;
+        assert!(bad.into_source_boundary_v1().is_err());
     }
 }

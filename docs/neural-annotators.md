@@ -446,21 +446,42 @@ The learned head on corpus tokens emits source byte spans `[0,17)`,
 `[18,35)`, `[36,53)`, and `[54,71)`. The default pipeline tokenizer
 `turbo-tokenize:uax29-untyped` drops all eight punctuation tokens. The
 same head read on those tokens emitted `[2,70)` in this experiment.
-The test prints the observed lexical-token result, rather than freezing it
-as a desired prediction. As a positive control, the explicit
-`turbo-tokenize:gliner-words` tokenizer matches the five training forms
-on this particular fixture and the same head restores all four spans.
+This was the result at the original diagnostic head, not a desired
+prediction. The explicit alternative `turbo-tokenize:gliner-words`
+restored all four spans for those particular forms, but would also
+change contractions, CJK grouping and combining marks.
+
+New `train-sentences` bundles use `HEAD_SOURCE_SENTENCE_BOUNDARY_V1`,
+which identifies the source tokenizer as part of the trained head's
+contract. The input is the intersection of Unicode 18 UAX #29 word
+boundaries and extended grapheme boundaries. Only entirely whitespace
+segments are omitted; punctuation, symbols, original text and byte
+offsets are retained, with no normalization. The trainer projects the
+original gold sentences onto these same source units and refuses a
+span with a nonrepresentable edge instead of rounding the gold.
+Record corpus counts still describe the original corpus; training
+feature counts describe the source units.
+
+The `SentenceTagger` and progressive `turbo-tagger:sentences` use these
+private source units for the versioned head, not the search tokenizer's
+public tokens or its subword cache. Other heads still receive their
+original lexical/word sequences. The encoder may therefore read both
+distinct token streams when other heads are selected. Old
+`HEAD_SENTENCE_BOUNDARY` manifests keep their previous behavior; do not
+rename old weights to the new kind. The generic shared-row `MultiTask`
+refuses the new kind rather than silently scoring the wrong inputs.
+The core analyzer also uses private V1 source units and retains its own
+public rule tokenizer.
 
 ```sh
-cargo test --locked -p turbo-trainer-recipes --test sentences \
-  train_sentences_decreases_loss_is_deterministic_and_loads_into_sentence_tagger \
-  -- --nocapture
+cargo test --locked -p turbo-trainer-recipes --test sentences
+cargo test --locked -p turbo-kserve --features full --test progressive_heads_sentence_input
 ```
 
-This is a local native reproduction with the tokenizer used in default
-served requests, not a gRPC result or a recommendation to replace the
-default tokenizer. The explicit alternative uses different word boundaries
-for contractions, CJK text, and combining marks. A future sentence-head
-input mode needs a shared, versioned training and inference token contract
-without changing the search-token layer or retroactively changing prior
-head receipts.
+The first test checks the source gold and fitted synthetic head. The
+RPC test uses the deterministic synthetic witness with the actual
+trained head, checks all four sentence spans together with unchanged
+exported lexical tokens, and compares the direct and served paths on
+independent historical English and Spanish prose. The prose fixtures
+are coverage and offset checks, not learned accuracy claims or training
+data; the independently selected offsets remain unchanged.
