@@ -25,6 +25,13 @@ pub(crate) use dutch::splits_dutch_week;
 pub(crate) use less_head::{extend_less_than, extend_menos_head, joined_keeps_negation};
 pub(crate) use tail::{extend_clock_tail, finish_head, include_word_before_day_range, joined_bound, slash_day_trigger};
 
+/// A quarter written as one token, `T3` (trimestre) or `Q3`, which the
+/// Spanish grammar reads with a year before or after it (`2026-T3`, `T3
+/// de 2026`, `Q3 2026`).
+pub(crate) fn quarter_token(tok: &str) -> bool {
+    matches!(tok.as_bytes(), [b't' | b'T' | b'q' | b'Q', b'1'..=b'4'])
+}
+
 fn token_at<'a>(text: &'a str, starts: &[u32], ends: &[u32], k: usize) -> &'a str {
     text.get(starts[k] as usize..ends[k] as usize).unwrap_or_default()
 }
@@ -146,6 +153,19 @@ pub(crate) fn include_iso_year(text: &str, start: usize) -> usize {
         }
     }
     start
+}
+
+/// One past the day of an ISO calendar date when a window stops on its
+/// month. A window that reaches only `2026-02` of `después de el
+/// 2026-02-30` would read the month and leave the day out.
+pub(crate) fn finish_iso_date(text: &str, starts: &[u32], ends: &[u32], hi: usize) -> usize {
+    let digits = |i: usize, lens: &[usize]| {
+        let s = token_at(text, starts, ends, i);
+        lens.contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit())
+    };
+    let dash = |i: usize| &text[ends[i] as usize..starts[i + 1] as usize] == "-";
+    let ends_on_month = hi >= 2 && hi < starts.len() && digits(hi - 2, &[4]) && dash(hi - 2) && digits(hi - 1, &[1, 2]);
+    if ends_on_month && dash(hi - 1) && digits(hi, &[1, 2]) { hi + 1 } else { hi }
 }
 
 /// A Spanish whole-day unit a counted duration takes: `días`, `semanas`,

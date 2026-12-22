@@ -251,11 +251,15 @@ pub(in crate::lang) fn b_period_year_spelled(v: &[Value], c: &Ctx<'_>) -> Option
 }
 
 pub(in crate::lang) fn b_year_word(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    // Both English and Dutch accept `=2019`. A comparison or another
+    // English, Spanish and Dutch accept `=2019`. A comparison or another
     // operator owns its equals sign, even when the comparison is refused.
+    // A dash glued after the year opens a dashed date, quarter or range
+    // that reads without the `=` (`=2026-Q3` is the quarter, not the
+    // year up to an open quarter).
     if c.is_punct(c.start, '=')
-        && crate::time::year_equality_prefix(&c.text[..c.lexeme(c.start + 1).start as usize])
-            != Some(c.lexeme(c.start).start as usize)
+        && (c.after().is_some_and(|a| c.lexeme(a).glued && matches!(c.punct(a), Some('-' | '\u{2013}')))
+            || crate::time::year_equality_prefix(&c.text[..c.lexeme(c.start + 1).start as usize])
+                != Some(c.lexeme(c.start).start as usize))
     {
         return None;
     }

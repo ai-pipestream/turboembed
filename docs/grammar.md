@@ -378,8 +378,8 @@ where they choose a reading:
   English, Spanish and Dutch read `=2016` as the year 2016, so a second
   `=` after a whole sign is the year's own: `>= =2016` is from 2016 on,
   in a document and in a query whichever word starts its time window
-  (`a >= =2016`). In Spanish a dash glued after that year leaves the `=`
-  out, so `=2026-07-14` is the date alone.
+  (`a >= =2016`). A dash glued after that year leaves the `=` out, so
+  `=2026-07-14` is the date alone and `=2026-Q3` the quarter alone.
   A bracket of several words closes only around one whole time of at
   most 64 bytes (`<14 July 2026> 2017` leaves both times unsigned), so
   prose between two signs (`limit <2016 and count> 2017`) keeps both
@@ -387,6 +387,11 @@ where they choose a reading:
   query reads each of these as a document does, also when its time
   window starts inside the bracket or the tag.
   A standalone query such as `> 2016` still compares the year.
+- Spanish writes a quarter `T3` (trimestre) or `Q3`, with its year before
+  or after it: `2026-T3`, `T3 2026`, `T3 de 2026` and `Q3-2026` are the
+  third quarter of 2026, as `2026-07` and `2026/07` are July 2026. Dutch
+  reads `2026-Q3`, `Q3-2026` and `2026-K3` as the quarter. A query reads
+  each of these as its document does.
 - In English, Spanish and Dutch, `<` and `>` exclude the named time. For
   example, `< 2016` ends at the start of 2016 and `> 2016` starts at the
   start of 2017. Use `<=` or `>=` to include the named time. Dutch has

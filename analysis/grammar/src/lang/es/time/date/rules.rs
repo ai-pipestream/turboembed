@@ -130,6 +130,7 @@ pub(crate) static RULES: &[Rule] = &[
     rr("monthd_en_year", MONTHD, &[node(MONTH), word("en"), node(YEAR)], |v, c| month_year(c, &v[0], &v[1], true)),
     rr("monthd_sep_year", MONTHD, &[node(MONTH), glued(SEP), glued(YEAR)], en::b_month_sep_year),
     rr("monthd_my", MONTHD, &[node(DIG), glued_word("-"), glued(DIG)], en::b_my_digits),
+    rr("monthd_ym", MONTHD, &[node(DIG), glued(SEP), glued(DIG)], en::b_ym_digits),
     rr("monthd_nth", MONTHD, &[node(ORD), word("mes"), node(DE), node(PERIOD)], |v, c| {
         en::b_nth_month(&[v[0], v[2]], c)
     }),
@@ -148,13 +149,8 @@ pub(crate) static RULES: &[Rule] = &[
     rr("period_year_word", PERIOD, &[word("año"), node(YEAR)], en::b_year_word),
     rr("period_del_year_word", PERIOD, &[word("del"), word("año"), node(YEAR)], en::b_year_word),
     // `=2016` is the year, as in English and Dutch: a sign before it owns
-    // its own `=` (`>= 2016`), and `>= =2016` is `>=` before that year. A
-    // dash glued after the year leaves the `=` out, so a dashed date keeps
-    // its own reading (`=2026-07-14` is the date alone).
-    rr("period_eq_year", PERIOD, &[word("="), node(YEAR)], |v, c| {
-        let dashed = c.after().is_some_and(|a| c.lexeme(a).glued && matches!(c.punct(a), Some('-' | '\u{2013}')));
-        (!dashed).then(|| en::b_year_word(v, c))?
-    }),
+    // its own `=` (`>= 2016`), and `>= =2016` is `>=` before that year.
+    rr("period_eq_year", PERIOD, &[word("="), node(YEAR)], en::b_year_word),
     rr("period_rel", PERIOD, &[node(RELW), node(UNIT)], b_period_rel),
     rr("period_art_rel", PERIOD, &[node(ART), node(RELW), node(UNIT)], |v, c| b_period_rel(&v[1..], c)),
     rr("period_rel_after", PERIOD, &[node(UNIT), node(RELW)], b_period_after),
@@ -256,10 +252,15 @@ pub(crate) static RULES: &[Rule] = &[
         &[word("la"), word("semana"), word("a"), word("partir"), node(DE), node(DATE)],
         en::b_week_of,
     ),
+    // `T3` (trimestre), and `Q3` as English and business Spanish write it.
     rr("qtr", QTR, &[word("t"), glued(DIG)], en::b_qtr),
+    rr("qtr_q", QTR, &[word("q"), glued(DIG)], en::b_qtr),
     rr("period_quarter", PERIOD, &[node(QTR)], en::b_quarter),
     rr("period_year_quarter", PERIOD, &[node(YEAR), node(QTR)], en::b_year_quarter),
     rr("period_year_sep_quarter", PERIOD, &[node(YEAR), glued_word("-"), glued(QTR)], en::b_year_quarter),
+    rr("period_quarter_year", PERIOD, &[node(QTR), node(YEAR)], en::b_quarter_year),
+    rr("period_quarter_sep_year", PERIOD, &[node(QTR), glued_word("-"), glued(YEAR)], en::b_quarter_year),
+    rr("period_quarter_de_year", PERIOD, &[node(QTR), node(DE), node(YEAR)], en::b_quarter_year),
     rr("period_nth_part", PERIOD, &[node(ORD), node(UNIT), node(DE), node(PERIOD)], b_nth_part_of),
     rr("period_el_nth_part", PERIOD, &[word("el"), node(ORD), node(UNIT), node(DE), node(PERIOD)], b_nth_part_of),
     rr("period_nth_part_year", PERIOD, &[node(ORD), node(UNIT), node(YEAR)], b_nth_part_year),

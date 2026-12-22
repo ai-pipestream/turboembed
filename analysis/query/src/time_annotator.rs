@@ -162,6 +162,7 @@ impl QueryTimeAnnotator {
                         || (tok.eq_ignore_ascii_case("man\u{303}ana") && approximate(idx + 1))
                         || is_clock_en_punto(idx)
                         || crate::clock_window::bare_decade(text, starts, ends, idx)
+                        || crate::clock_window::quarter_token(tok)
                         || (has_digit && is_standalone_signed_clock(text, starts, ends, idx))
                         || crate::clock_window::article_clock(text, starts, ends, is_trig, idx)
                         || crate::clock_window::slash_day_trigger(text, starts, ends, idx)
@@ -356,6 +357,7 @@ impl QueryTimeAnnotator {
             if self.is_spanish {
                 hi = crate::clock_window::extend_decade_tail(text, starts, ends, i, hi);
             }
+            hi = crate::clock_window::finish_iso_date(text, starts, ends, hi);
             if let Some(last) = windows.last_mut()
                 && lo <= last.1
             {
