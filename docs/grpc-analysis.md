@@ -822,7 +822,8 @@ rpcs from the same messages.
 `RerankAndHighlight` scores each of a request's `candidates` against its
 `query` with the `TASK_RERANK` model `rerank_model` and answers them
 best first: by `calibrated_probability`, then `raw_logit`, then input
-order; a score of `-0.0` is answered as `0.0`, so it ties a `0.0`. The
+order; a score of `-0.0` is answered as `0.0`, so it ties a `0.0`.
+`RoundTripRerankAndHighlight` refuses results out of that order. The
 probability is the model's score through the request's `calibration`,
 else through the bundle's `calibration.tcal`, else
 through the plain logistic function. For the best `highlight_top_k`

@@ -63,7 +63,8 @@ gh() {
       # OPEN_ISSUES holds lines of "number title-prefix" for the open issues.
       # Each is the reporter's own, but for the numbers in BY_A_PERSON
       # (opened by a contributor under the same title) and in UNSIGNED
-      # (opened by another workflow, without the reporter's signature).
+      # (opened by another workflow, without the reporter's signature) and
+      # in NO_BODY (no body at all).
       local found='[]' number prefix login body
       while read -r number prefix; do
         [ -n "$number" ] || continue
@@ -76,6 +77,7 @@ This issue is opened or updated by the `report` job in `.github/workflows/device
           case " ${UNSIGNED:-} " in *" $number "*) body='- Run: an earlier run' ;; esac
           found="$(jq -c --argjson n "$number" --arg t "$prefix at 0d119556fabc" --arg a "$login" --arg b "$body" \
             '. + [{number: $n, title: $t, author: {login: $a}, body: $b}]' <<<"$found")"
+          case " ${NO_BODY:-} " in *" $number "*) found="$(jq -c '.[-1].body = null' <<<"$found")" ;; esac
         fi
       done <<<"${OPEN_ISSUES:-}"
       jq -r "$filter" <<<"$found"
@@ -281,10 +283,12 @@ has "$t" 'COMMENT #3602'
 closes "$t" 0
 
 # Only the reporter's own issues are closed: not one a contributor opened
-# under the same title, and not one without the reporter's signature.
+# under the same title, not one without the reporter's signature, and not
+# one with no body, which is read as unsigned and does not end the report.
 t='copied titles stay open'
-BY_A_PERSON='3601' UNSIGNED='3602' OPEN_ISSUES='3601 nightly device suite failed: cuda
+BY_A_PERSON='3601' UNSIGNED='3602' NO_BODY='3606' OPEN_ISSUES='3601 nightly device suite failed: cuda
 3602 nightly device suite failed: cuda
+3606 nightly device suite failed: cuda
 3605 nightly device suite failed: cuda' report "$(needs "$(lane success passed)" "$(lane skipped)")"
 count "$t" 0
 closes "$t" 1
@@ -301,6 +305,15 @@ expect_fail() {
   closes "$1" 0
 }
 expect_fail 'the runs API fails' "$(needs "$(lane failure failed)" "$(lane success passed)")" api-fail
+# A failed verdict whose range cannot be read files no bug, so the lane's
+# "did not run" issue stays open: nothing is closed ahead of the report.
+OPEN_ISSUES='3602 nightly device suite did not run: cuda' \
+  expect_fail 'the runs API fails with a did-not-run issue open' "$(needs "$(lane failure failed)" "$(lane skipped)")" api-fail
+# A successful lane closes issues only on the suite's own passed outcome.
+OPEN_ISSUES='3601 nightly device suite failed: cuda' \
+  expect_fail 'a lane succeeded with no outcome' "$(needs "$(lane success)" "$(lane skipped)")"
+OPEN_ISSUES='3601 nightly device suite failed: cuda' \
+  expect_fail 'a lane succeeded with the busy outcome' "$(needs "$(lane success busy)" "$(lane skipped)")"
 expect_fail 'a lane has an unknown result' "$(needs "$(lane neutral)" "$(lane success passed)")"
 
 echo "report-device-nightly: all cases passed"

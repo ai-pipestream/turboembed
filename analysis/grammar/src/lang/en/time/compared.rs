@@ -76,6 +76,13 @@ fn bound(c: &Ctx<'_>, cue: ComparisonCue, point: Point, past: bool, first: usize
     // apart. A strict lower head already closed there (`over 2 days
     // before friday` reads as `over 48 hours before friday` does) and
     // keeps the day grain `greater than` shares with `more than`.
+    // A strict upper head reads a window, and a window ends on a whole
+    // second, so a move by a fraction of a second bounds nothing there
+    // (`less than 1.5 seconds ago`, `menos de 1,5 segundos después`). Any
+    // other head bounds the second the move lands in.
+    if cue == ComparisonCue::Lt && !adjacent && point.shift.subsecond().is_none_or(|(_, rest)| rest != 0) {
+        return None;
+    }
     let lower_past = cue == ComparisonCue::Gte && past;
     let exact = if lower_past {
         point.shift.clocked().unwrap_or_else(|| point.shift.exact_move().unwrap_or(point.shift))

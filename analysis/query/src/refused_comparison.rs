@@ -1,13 +1,15 @@
 //! A comparison or move of a length of time that the grammar refuses to
-//! shift by: `more than 1.5 seconds ago`, `hace menos de 1,5 segundos`,
-//! `meer dan 1,5 seconde geleden`, `in 1 day and 1.5 seconds`. Bounds are
-//! whole seconds, so the grammar refuses a length that comes to no whole
-//! second, and a fraction of a unit with no fixed length (`1.5 months`),
-//! and reads no bound from the phrase. Its parts can still read alone:
-//! the comparison and the start of the length as a duration (`no más de
-//! 1,5 segundos` after `hace`, `more than 1.01 minutes` before `and 1.5
-//! seconds ago`), or the calendar prefix of a mixed move (`in 1 day`
-//! before `and 1.5 seconds`). The phrase is refused as a whole instead:
+//! shift by: `less than 1.5 seconds ago`, `hace menos de 1,5 segundos`,
+//! `minder dan 1,5 seconde geleden`, `in 1 day and 1.5 months`. Bounds
+//! are whole seconds, so the grammar moves a point by a length that comes
+//! to no whole second only to the second it lands in, and refuses a
+//! window of such a length, which has no end inside a second, and a
+//! fraction of a unit with no fixed length (`1.5 months`); it reads no
+//! bound from the phrase. Its parts can still read alone: the comparison
+//! and the start of the length as a duration (`menos de 1,5 segundos`
+//! after `hace`, `less than 1.01 minutes` before `and 1.5 seconds ago`),
+//! or the calendar prefix of a mixed move (`in 1 day` before `and 1.5
+//! months`). The phrase is refused as a whole instead:
 //! those partial readings are dropped, and [`crate::stranded_head`]
 //! keeps the comparison head in the free text with the length, though
 //! its words are stopwords.

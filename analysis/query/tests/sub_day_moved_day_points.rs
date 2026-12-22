@@ -352,20 +352,20 @@ fn joined_bare_durations_read_the_duration_alone() {
     }
 }
 
-/// A no-less shift the clock cannot show whole is no lower bound: the
-/// rule refuses it instead of truncating the inclusive bound, so no
-/// filter spans the whole query.
+/// A no-less shift the clock cannot show whole bounds the second the
+/// moved instant lands in from below, as a whole shift bounds its own
+/// second: one filter spans the whole query.
 #[test]
-fn a_subsecond_no_less_shift_is_no_lower_bound() {
-    for (language, query) in [
-        ("en", "no less than 1.5 seconds after today"),
-        ("en", "not less than 1.5 seconds after today"),
-        ("en", "no less than 1 day and 1.5 seconds after today"),
-        ("nl", "niet minder dan 1,5 seconde na vandaag"),
+fn a_subsecond_no_less_shift_bounds_the_second_it_lands_in() {
+    use QueryComparisonOp::Gte;
+    for (language, query, start) in [
+        ("en", "no less than 1.5 seconds after today", "2026-07-14T00:00:01"),
+        ("en", "not less than 1.5 seconds after today", "2026-07-14T00:00:01"),
+        ("en", "no less than 1 day and 1.5 seconds after today", "2026-07-15T00:00:01"),
+        ("nl", "niet minder dan 1,5 seconde na vandaag", "2026-07-14T00:00:01"),
     ] {
-        let analyzer = analyzer(language);
-        let (got, _) = rows(&analyzer, query);
-        assert!(got.iter().all(|(surface, ..)| surface != query), "{language} {query:?}: {got:?}");
+        let row = (query.to_owned(), Gte, Some(local(start)), None);
+        assert_eq!(rows(&analyzer(language), query), (vec![row], String::new()), "{language} {query:?}");
     }
 }
 
