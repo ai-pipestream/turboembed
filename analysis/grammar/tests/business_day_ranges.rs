@@ -444,6 +444,8 @@ fn a_preposition_does_not_turn_a_duration_count_into_january_fifth() {
         ("Refunds arrive after 1.5 - 3 business days\n\nContact support for help.", "3 business days"),
         ("Refunds arrive after 1.5 - 3 business days https://example.com/returns for details", "3 business days"),
         ("Refunds arrive after 1.5 - 3 business days https://example.com/returns", "3 business days"),
+        ("Plan on 1.5 to 3 business days for delivery.", "3 business days"),
+        ("Count on 1.5 to 3 working days.", "3 working days"),
         ("Refunds arrive after 1.5 - 3 business days of processing.", "3 business days"),
         ("before 1.5 - 3 hours", "3 hours"),
         ("by 1.5 - 3 days", "3 days"),
@@ -557,5 +559,20 @@ fn count_connectors_and_shift_directions_share_the_same_decimal_guard() {
                 .collect();
             assert_eq!(actual, [(surface.as_str(), date, start, end)], "{text}");
         }
+    }
+}
+
+#[test]
+fn a_start_bound_survives_an_unresolved_end_event() {
+    let annotator = TimeAnnotator::english();
+    for start in ["starting", "starting from", "starting on", "starting from on", "beginning", "beginning on", "since"]
+    {
+        let date = format!("{start} 2.5");
+        let text = format!("Applications open {date} until three business days before the deadline.");
+        let rows = annotator.find(&text, ViewId::SOURCE, DateTime::parse("2026-07-14T00:00"));
+        let (i, span) = rows.spans.iter().next().unwrap_or_else(|| panic!("{text}"));
+        assert_eq!(&text[span.range()], date, "{text}");
+        assert_eq!(rows.get(i).start, DateTime::parse("2027-02-05T00:00").map(DateTime::local_seconds));
+        assert_eq!(rows.get(i).end, None);
     }
 }

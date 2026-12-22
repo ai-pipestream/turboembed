@@ -134,6 +134,8 @@ fn after_a_duration_range_does_not_create_an_open_date_bound() {
         ("Refunds arrive after 1.5 - 3 business days\n\nContact support for help.", "3 business days"),
         ("Refunds arrive after 1.5 - 3 business days https://example.com/returns for details", "3 business days"),
         ("Refunds arrive after 1.5 - 3 business days https://example.com/returns", "3 business days"),
+        ("Plan on 1.5 to 3 business days for delivery.", "3 business days"),
+        ("Count on 1.5 to 3 working days.", "3 working days"),
         ("Refunds arrive after 1.5 - 3 business days of processing.", "3 business days"),
         ("Symptoms return after 1.5 and 3 days.", "3 days"),
         ("Symptoms improve after 1.5 - 3 days of treatment.", "3 days"),
@@ -248,6 +250,18 @@ fn unresolved_event_keeps_the_explicit_start_date() {
     let analyzer = OnePassQueryAnalyzer::builder().with_reference_date(date).build().unwrap();
     let profile = turbo_query::QueryAnalysisProfile::with_reference_date(date);
     for (text, surface, profile_surface, start) in [
+        (
+            "Applications open beginning 2.5 until three business days before the deadline.",
+            "beginning 2.5",
+            "beginning 2.5",
+            "2027-02-05T00:00",
+        ),
+        (
+            "Applications open starting from 2.5 until three business days before the deadline.",
+            "starting from 2.5",
+            "starting from 2.5",
+            "2027-02-05T00:00",
+        ),
         (
             "Applications open starting 2.5 until three business days before the deadline.",
             "starting 2.5",

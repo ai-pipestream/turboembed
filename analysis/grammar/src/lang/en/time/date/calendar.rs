@@ -237,13 +237,19 @@ fn counts_unit(c: &Ctx<'_>) -> bool {
     // A moved point can also end an explicit calendar range, as in
     // "from 5.12 until seven business days ago". Its magnitude says
     // nothing about the month. Use the range syntax and the anchor.
-    if matches!(before, Some("since" | "starting")) {
+    // Match the same optional prepositions as the start-bound rules.
+    let mut cue = c.start;
+    for prep in ["on", "from"] {
+        if c.joins_previous(cue) && c.word(cue - 1) == prep {
+            cue -= 1;
+        }
+    }
+    if c.joins_previous(cue) && matches!(c.word(cue - 1), "since" | "starting" | "beginning") {
         return false;
     }
     let opener = matches!(before, Some("from" | "between"));
-    let explicit = opener
-        || matches!(before, Some("on" | "by" | "until" | "till"))
-        || matches!(c.word(end), "until" | "through" | "thru" | "till" | "til");
+    let calendar_link = matches!(c.word(end), "until" | "through" | "thru" | "till" | "til");
+    let explicit = opener || matches!(before, Some("on" | "by" | "until" | "till")) || calendar_link;
     let date_comment = dash && before == Some("on");
     // dot_md has already verified that both fields are ASCII digits.
     let Some((whole, part)) = c.raw(c.start).split_once('.') else { return false };
@@ -279,9 +285,10 @@ fn counts_unit(c: &Ctx<'_>) -> bool {
                 // Prefer a date unless the first number looks like a
                 // half or quarter and the second is a definite count.
                 if !dash {
-                    // "On 5.25 until ten business days after the audit"
-                    // retains its start when the event has no known date.
-                    return before != Some("on");
+                    // An unresolved "until" bound can leave an independent
+                    // start date. "Plan on 1.5 to 3 business days" instead
+                    // shares the unit between both counts.
+                    return !calendar_link;
                 }
                 // A query window may end immediately after the unit,
                 // before the rest of a deadline comment is visible.
