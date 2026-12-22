@@ -113,7 +113,7 @@ fn indefinite_before(c: &Ctx<'_>) -> bool {
     let article = |i: usize| matches!(c.word(i), "a" | "an");
     let Some(p) = c.before().filter(|_| c.joins_previous(c.start)) else { return false };
     article(p)
-        || (c.is_punct(p, '-') && glued(p) && p.checked_sub(1).is_some_and(|a| c.word(a) == "a" && glued(a)))
+        || (c.is_punct(p, '-') && glued(p) && p.checked_sub(1).is_some_and(|a| article(a) && glued(a)))
         || (crate::lang::sizes_a_second(c.word(p))
             && p.checked_sub(1).is_some_and(|a| article(a) && c.joins_previous(p)))
 }

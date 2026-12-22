@@ -351,41 +351,17 @@ pub(crate) fn is_es_determiner(lower: &str) -> bool {
 }
 
 mod business_day;
+mod second_article;
 pub(crate) use business_day::is_es_business_day_qualifier;
+pub(crate) use second_article::second_article_start;
 
 /// Whether a token may sit in a time window around a trigger. `no` and
 /// `not` never do: the grammar reads `no later than 3pm` as `before`, so
 /// it gets `later than 3pm` and the filter flips the negated bound itself.
 #[rustfmt::skip]
-/// The window start that keeps an article and its adjective before the
-/// word for the second (`a full second after 5pm`, `un solo segundo de
-/// agosto`): the grammar refuses the day after an indefinite article
-/// only when its window shows the article. Any other start stands.
-pub(crate) fn second_article_start(text: &str, starts: &[u32], ends: &[u32], lo: usize) -> usize {
-    let token = |k: usize| &text[starts[k] as usize..ends[k] as usize];
-    let is_one = |k: usize, words: &[&str]| with_lowercase(token(k), |w| words.contains(&w));
-    let sizes = |k: usize| {
-        let folded: String =
-            token(k).chars().flat_map(char::to_lowercase).map(turbo_grammar::engine::lexer::fold).collect();
-        turbo_grammar::lang::sizes_a_second(&folded)
-    };
-    if lo >= 2
-        && is_one(lo, &["second", "2nd", "segundo", "2º"])
-        && sizes(lo - 1)
-        && is_one(lo - 2, &["a", "an", "un", "una"])
-        && !turbo_grammar::engine::lexer::in_address(text, starts[lo - 2] as usize, ends[lo - 1] as usize)
-    {
-        lo - 2
-    } else {
-        lo
-    }
-}
-
 pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
     let Some(tok) = text.get(s..e) else { return false };
-    if turbo_grammar::lang::half_starts_count(tok, &text[e..]) {
-        return false;
-    }
+    if turbo_grammar::lang::half_starts_count(tok, &text[e..]) { return false; }
     if trig {
         return true;
     }

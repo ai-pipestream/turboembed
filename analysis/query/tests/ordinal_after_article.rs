@@ -7,7 +7,9 @@
 //! article (`the 2nd`, `el segundo`), and the word `day` or `dia` after
 //! the ordinal still name their day, as in `unit_words_not_days.rs`.
 
-use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
+use turbo_query::{
+    Date, DateTime, FilterKind, OnePassQueryAnalyzer, QueryAnalysisProfile, QueryComparisonOp, StructuredFilterPayload,
+};
 
 use QueryComparisonOp::{Eq, Gt, Lt, Range};
 
@@ -166,6 +168,118 @@ fn a_spanish_ordinal_keeps_its_day_as_its_siblings_do() {
             day("un primero de agosto", "primero de agosto", "2026-08-01T00:00", "2026-08-02T00:00"),
             day("un cuarto de agosto", "cuarto de agosto", "2026-08-04T00:00", "2026-08-05T00:00"),
             day("un tercer día de agosto", "tercer día de agosto", "2026-08-03T00:00", "2026-08-04T00:00"),
+        ],
+    );
+}
+
+/// Every spelling the grammar reads as the ordinal 2 pulls the article
+/// and its sizing adjective into the window, as `2nd` and `2º` do, in
+/// the original source spelling: a decomposed accent on the adjective
+/// gives the same surfaces, bounds and free text as its composed twin.
+#[test]
+fn every_second_spelling_after_an_article_and_adjective_is_no_day() {
+    let august = vec![("agosto", Range, at("2026-08-01T00:00"), at("2026-09-01T00:00"))];
+    check(
+        &["es"],
+        &[
+            ("un único segundo de agosto", august.clone(), "único segundo"),
+            ("un u\u{301}nico segundo de agosto", august.clone(), "u\u{301}nico segundo"),
+            (
+                "UN U\u{301}NICO SEGUNDO DE AGOSTO",
+                vec![("AGOSTO", Range, at("2026-08-01T00:00"), at("2026-09-01T00:00"))],
+                "U\u{301}NICO SEGUNDO",
+            ),
+            ("un u\u{301}nico 2º de agosto", august.clone(), "u\u{301}nico 2º"),
+            ("un solo 2.º de agosto", august.clone(), "solo 2 º"),
+            ("un solo 2do de agosto", august.clone(), "solo 2do"),
+            ("un solo 2o de agosto", august.clone(), "solo 2o"),
+            ("un solo 02º de agosto", august, "solo 02º"),
+            ("un 2.º de agosto", vec![("agosto", Range, at("2026-08-01T00:00"), at("2026-09-01T00:00"))], "2 º"),
+            ("un 2do de agosto", vec![("agosto", Range, at("2026-08-01T00:00"), at("2026-09-01T00:00"))], "2do"),
+            ("un 2o de agosto", vec![("agosto", Range, at("2026-08-01T00:00"), at("2026-09-01T00:00"))], "2o"),
+        ],
+    );
+    check(
+        &["en"],
+        &[
+            ("a full 02nd after 5pm", vec![("after 5pm", Gt, tod("17:00:00"), None)], "full 02nd"),
+            ("a 02nd after 5pm", vec![("after 5pm", Gt, tod("17:00:00"), None)], "02nd"),
+        ],
+    );
+}
+
+/// The profile API reads the decomposed and zero-padded spellings as
+/// the one-pass analyzer does, surface for surface.
+#[test]
+fn the_profile_agrees_on_the_wider_spellings() {
+    type ProfileCase<'a> = (&'a str, &'a str, Vec<(&'a str, Option<i64>, Option<i64>)>, &'a str);
+    let cases: [ProfileCase<'_>; 2] = [
+        (
+            "es",
+            "un u\u{301}nico segundo de agosto",
+            vec![("agosto", at("2026-08-01T00:00"), at("2026-09-01T00:00"))],
+            "u\u{301}nico segundo",
+        ),
+        ("en", "a full 02nd after 5pm", vec![("after 5pm", tod("17:00:00"), None)], "full 02nd"),
+    ];
+    for (language, query, want, free) in cases {
+        let date = Date::new(2026, 7, 14).unwrap();
+        let one_pass = rows(&analyzer(language), query);
+        let profile =
+            QueryAnalysisProfile::builder().with_default_language(language).with_reference_date(date).build().unwrap();
+        let analysis = profile.analyze(query).unwrap();
+        let profile_rows: Vec<_> = analysis
+            .filters
+            .iter()
+            .map(|f| {
+                let FilterKind::Temporal(t) = &f.kind else { panic!("{query}: {f:?}") };
+                (f.surface.clone(), t.start_epoch_seconds, t.end_epoch_seconds)
+            })
+            .collect();
+        let one_pass_rows: Vec<_> = one_pass.0.iter().map(|r| (r.0.clone(), r.2, r.3)).collect();
+        let want: Vec<(String, Option<i64>, Option<i64>)> =
+            want.iter().map(|&(s, a, b)| (s.to_owned(), a, b)).collect();
+        assert_eq!((&profile_rows, analysis.free_text.as_str()), (&want, free), "{query} profile");
+        assert_eq!((one_pass_rows, one_pass.1.as_str()), (want, free), "{query} one pass");
+    }
+}
+
+/// A dash-glued `an` is the article, as glued `a` is: `an-2nd` and
+/// `an-second` refuse the day as `an 2nd` and `a-2nd` do.
+#[test]
+fn a_glued_an_before_a_second_is_no_day() {
+    check(
+        &["en"],
+        &[
+            ("an-2nd after 5pm", vec![("after 5pm", Gt, tod("17:00:00"), None)], "2nd"),
+            ("an-second after 5pm", vec![("after 5pm", Gt, tod("17:00:00"), None)], "second"),
+            ("an 2nd after 5pm", vec![("after 5pm", Gt, tod("17:00:00"), None)], "2nd"),
+            ("a-2nd after 5pm", vec![("after 5pm", Gt, tod("17:00:00"), None)], "2nd"),
+        ],
+    );
+}
+
+/// A longer spelled ordinal keeps its day after an article, with or
+/// without a sizing adjective, as do the definite article and the
+/// word for the day after the ordinal.
+#[test]
+fn longer_spelled_ordinals_keep_their_day() {
+    let aug22 = vec![("twenty-second of august", Range, at("2026-08-22T00:00"), at("2026-08-23T00:00"))];
+    check(
+        &["en"],
+        &[
+            ("a twenty-second of august", aug22.clone(), ""),
+            ("a full twenty-second of august", aug22, "full"),
+            (
+                "the second of august",
+                vec![("the second of august", Range, at("2026-08-02T00:00"), at("2026-08-03T00:00"))],
+                "",
+            ),
+            (
+                "a second day of august",
+                vec![("second day of august", Range, at("2026-08-02T00:00"), at("2026-08-03T00:00"))],
+                "",
+            ),
         ],
     );
 }
