@@ -761,8 +761,13 @@ so each of their fetches takes `--accept-terms` (docs/licences.md).
   `FORMAT_SAFETENSORS` artifact names `upstream`, the checkpoint's path
   among the recipe's upstream files, fetched and not carried, and the
   reference container writes every tensor as stored
-  (`bundle/reference/bin_to_safetensors.py`). The library never reads the
-  checkpoint.
+  (`bundle/reference/bin_to_safetensors.py`). Tied keys, two keys over
+  one storage (a masked-LM decoder over the word embeddings), are each
+  written with their own bytes, since safetensors cannot share them,
+  unless `produced_by.tied_left_out` lists an alias the tensor names
+  never read: that key is left out, the script checks that it reads the
+  same bytes as a key written, and `args` names both. The library never
+  reads the checkpoint.
 - `DTYPE_I8` is `TURBO_DTYPE_I8` (6), the slot the header's numbering
   leaves for it below `TURBO_DTYPE_I32` (8). It is a compute dtype: a
   session, a capability or a compiled artifact computes in it; no buffer

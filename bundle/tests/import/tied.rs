@@ -1,15 +1,18 @@
 //! Tied weights (two keys of a `torch.save` checkpoint over one storage,
 //! as an MLM head's decoder is tied to the word embeddings) are written
 //! once: the alias the bundle's tensor names never read is left out, and
-//! the weights artifact says so. A tie none of whose keys is read keeps
-//! every key.
+//! the weights artifact says so, as does the derived recipe, whose
+//! conversion leaves the same alias out. A tie none of whose keys is read
+//! keeps every key.
 
 use std::fs;
 use std::path::Path;
 
 use serde_json::{Value, json};
 use turbo::safetensors::Dtype;
+use turbo_bundle::convert;
 use turbo_bundle::import::{self, Options};
+use turbo_bundle::recipe::Recipe;
 
 use crate::support::{json, reference, root, scratch, tensors, tiny_bert, torch_zip_tied};
 
@@ -45,6 +48,12 @@ fn imported(d: &Path, name: &str, files: &[(&str, Vec<u8>)]) -> (Vec<u8>, Value)
     (fs::read(out.join("weights/model.safetensors")).unwrap(), json(&out.join("manifest.json")))
 }
 
+/// The weights artifact's `produced_by` in the recipe the import of
+/// `name` derived.
+fn recipe_made(d: &Path, name: &str) -> Value {
+    json(&import::recipe_path(&d.join(format!("{name}-bundle"))))["manifest"]["artifacts"][0]["produced_by"].clone()
+}
+
 fn names(weights: &[u8]) -> Vec<String> {
     tensors(weights).into_iter().map(|t| t.0).collect()
 }
@@ -73,6 +82,17 @@ fn a_tied_alias_the_bundle_never_reads_is_written_once() {
     assert!(!plain["artifacts"][0]["produced_by"]["args"].to_string().contains("tied:"));
     let refs = |name: &str| reference(&d.join(format!("{name}-bundle/reference/reference.safetensors")));
     assert_eq!(refs("tied").vectors, refs("untied").vectors);
+
+    // The derived recipe leaves the same alias out when the bundle is
+    // made again (bin_to_safetensors.py), and the tie no key of which is
+    // read is written per key there too.
+    assert_eq!(recipe_made(&d, "tied"), json!({ "upstream": "pytorch_model.bin", "tied_left_out": [DECODER.0] }));
+    assert_eq!(recipe_made(&d, "untied"), json!({ "upstream": "pytorch_model.bin" }));
+    let recipe = Recipe::load(&import::recipe_path(&d.join("tied-bundle"))).unwrap();
+    let conversions = convert::conversions(&recipe).unwrap();
+    let [c] = conversions.as_slice() else { panic!("{conversions:?}") };
+    assert_eq!((c.script, c.from_file.as_str()), (convert::BIN_TO_SAFETENSORS, "pytorch_model.bin"));
+    assert_eq!(c.args, [format!("tied_left_out={}", DECODER.0)]);
 }
 
 #[test]
@@ -94,4 +114,8 @@ fn a_tie_inside_a_shard_is_written_once_too() {
     assert_eq!(sharded.len(), single.len());
     assert!(sharded == single, "the shard's tie is written as the single file's");
     assert!(m["artifacts"][0]["produced_by"]["args"].to_string().contains(&format!("tied: {} left out", DECODER.0)));
+    assert_eq!(
+        recipe_made(&d, "sharded"),
+        json!({ "upstream": "pytorch_model.bin.index.json", "tied_left_out": [DECODER.0] })
+    );
 }
