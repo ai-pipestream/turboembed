@@ -221,7 +221,13 @@ fn head_taken(words: &[&str], heads: HeadWords) -> Option<usize> {
                     return Some(taken);
                 }
             }
-            words.last().is_some_and(|w| *w == "than").then(|| words.len().min(2))
+            // `comparison_cue` does not read `longer than` and
+            // `shorter than`, but the query layer states them as
+            // comparison heads, so they license the sum as `more
+            // than` and `less than` do. Any other word before
+            // `than` (`rather than`, `other than`, `better than`)
+            // states no comparison and licenses nothing.
+            matches!(words, [.., "longer" | "shorter", "than"]).then_some(2)
         }
         HeadWords::Spanish => {
             if let Some((taken, _)) = crate::time::comparison_cue(words) {

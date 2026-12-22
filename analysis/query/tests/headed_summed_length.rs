@@ -498,12 +498,15 @@ fn the_grammar_sums_under_a_head_only() {
 
 /// A head of another language, an unmapped head of the grammar's own
 /// language, and a head in another paragraph give the grammar no
-/// comparison to state on a sum, so each stays two lengths. The Dutch
-/// `langer dan` and `korter dan` heads sum like `meer dan` and
-/// `minder dan` do, through the same builders (intentional pin
-/// change: these two rows once stayed split).
+/// comparison to state on a sum, so each stays two lengths. Dutch
+/// `langer dan` and `korter dan` sum like `meer dan` and `minder dan`
+/// through the same builders; a paragraph break, a different unit
+/// word, or a grammar of another language keeps the parts apart.
+/// `rather than` and the Dutch heads in an English grammar license
+/// nothing either (see `summed_length_heads.rs` for the query rows).
+/// (Intentional pin change: the Dutch rows once stayed split.)
 #[test]
-fn the_grammar_keeps_unscoped_heads_apart() {
+fn scoped_heads_sum_and_unscoped_heads_stay_apart() {
     use QueryComparisonOp::{Gt, Lt};
     use turbo_grammar::TimeAnnotator;
     let reference = DateTime::parse("2026-07-14T00:00").unwrap();
@@ -523,8 +526,12 @@ fn the_grammar_keeps_unscoped_heads_apart() {
     two(TimeAnnotator::english_for_queries(), "minder dan 2 days and 3 days", "2 days", "3 days");
     two(TimeAnnotator::english_for_queries(), "menos de 2 days and 3 days", "2 days", "3 days");
     two(TimeAnnotator::english_for_queries(), "less than\n\n2 days and 3 days", "2 days", "3 days");
+    two(TimeAnnotator::english_for_queries(), "rather than 2 days and 3 days", "2 days", "3 days");
+    two(TimeAnnotator::english_for_queries(), "langer dan 2 days and 3 days", "2 days", "3 days");
     two(TimeAnnotator::spanish_for_queries(), "como mucho 2 días y 3 días", "2 días", "3 días");
     two(TimeAnnotator::dutch_for_queries(), "minstens 2 dagen en 3 dagen", "2 dagen", "3 dagen");
+    two(TimeAnnotator::dutch_for_queries(), "langer dan\n\n2 dagen en 3 dagen", "2 dagen", "3 dagen");
+    two(TimeAnnotator::dutch_for_queries(), "langer dan 2 dagen en 3 nachten", "langer dan 2 dagen", "3 nachten");
     check(
         &["nl"],
         &[
