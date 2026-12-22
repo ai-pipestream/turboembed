@@ -130,7 +130,7 @@ fn moved(c: &Ctx<'_>, v: &Value, first: usize) -> Option<(Point, bool)> {
         false
     } else if parts.iter().all(|&(_, k)| k == 0) {
         // Zero has no sign. Its direction comes from the move word.
-        (first..c.end).any(|i| matches!(c.word(i), "ago" | "before" | "hace" | "antes"))
+        (first..c.end).any(|i| matches!(c.word(i), "ago" | "before" | "hace" | "antes" | "geleden" | "voor"))
     } else if parts.iter().all(|&(_, k)| k <= 0) {
         true
     } else if parts.iter().all(|&(_, k)| k >= 0) {

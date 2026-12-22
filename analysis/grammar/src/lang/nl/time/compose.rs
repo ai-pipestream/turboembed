@@ -13,7 +13,17 @@ use crate::lang::en::time::{clock_of, r, term};
 use crate::time::spec::{DateSpec, Shown};
 use crate::value::Value;
 
-use super::{BARE, CLOCK, DATE, DPOINT, DT, DTP, DUR, GENITIVE, HOL, PART, PARTD, RELW};
+use super::{BARE, CLOCK, DATE, DPOINT, DT, DTP, DUR, GENITIVE, HOL, MODED, PART, PARTD, RELW, SHIFT_LENGTH};
+
+pub(super) static COMPARISONS: &[Rule] = crate::lang::en::time::compared::before!(
+    ["ten", "minste"],
+    ["minstens"],
+    ["minimaal"],
+    ["ten", "hoogste"],
+    ["hoogstens"],
+    ["hooguit"],
+    ["maximaal"],
+);
 
 fn non_genitive_part(v: &Value) -> Option<crate::time::spec::Part> {
     (term(v).1 & GENITIVE == 0).then(|| en::single_part(v))?
@@ -88,6 +98,8 @@ pub(super) static RULES: &[Rule] = &[
     rr("dt_later", DT, &[node(DUR), word("later")], en::b_later),
     rr("dt_from_now", DT, &[node(DUR), word("vanaf"), word("nu")], en::b_later),
     rr("dt_ago", DT, &[node(DUR), word("geleden")], en::b_ago),
+    rr("dt_zero_from_now", DT, &[node(SHIFT_LENGTH), word("vanaf"), word("nu")], en::b_later),
+    rr("dt_zero_ago", DT, &[node(SHIFT_LENGTH), word("geleden")], en::b_ago),
     rr("dt_after", DT, &[node(DUR), word("na"), node(DATE)], b_moved_after),
     rr("dt_from", DT, &[node(DUR), word("vanaf"), node(DATE)], b_moved_after),
     rr("dt_counted_from", DT, &[node(DUR), word("gerekend"), word("vanaf"), node(DATE)], b_moved_after),

@@ -1496,6 +1496,12 @@ language and direction:
   side of the point between them, with no day in both and none in
   neither: `analysis/query/tests/comparator_partition.rs` checks every
   pair the grammar reads.
+- Dutch `ten minste`, `minstens` and `minimaal` read as `at least`;
+  `ten hoogste`, `hoogstens`, `hooguit` and `maximaal` read as `at most`.
+  `ten minste 3 uur na vandaag` is 03:00 or later on the reference
+  timeline, and `hooguit 3 dagen geleden` includes that day and later
+  dates. As in English, `hooguit 3 uur vanaf vandaag` keeps the upper
+  limit on the duration and the lower bound on the day.
 - In Dutch, `niet meer dan 3 dagen geleden` is from 2026-07-11 on, as
   `not more than 3 days ago` is, and `niet minder dan 3 dagen vanaf nu`
   is from 2026-07-17 on. Inside either head before a move from a day
