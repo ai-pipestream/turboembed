@@ -88,3 +88,24 @@ fn zero_as_an_upper_count_keeps_the_reference_day() {
         }
     }
 }
+
+#[test]
+fn conjunction_joins_counts_only_after_between() {
+    let date = Date::new(2026, 7, 14).unwrap();
+    let analyzer = OnePassQueryAnalyzer::builder().with_reference_date(date).build().unwrap();
+    let profile = turbo_query::QueryAnalysisProfile::with_reference_date(date);
+    let query = "since 5.12 and several days of logs";
+    let plan = analyzer.analyze(query).unwrap();
+    let other = profile.analyze(query).unwrap();
+    let first = &plan.filters[0];
+    let StructuredFilterPayload::Temporal(t) = &first.payload else { panic!("{query}") };
+    let (f, pt) = other.temporal_filters().next().unwrap();
+    assert_eq!((&query[first.span.range()], &query[f.span.range()]), ("since 5.12", "since 5.12"));
+    for time in [t, pt] {
+        assert_eq!(time.start_epoch_seconds, DateTime::parse("2027-05-12T00:00").map(DateTime::local_seconds));
+        assert_eq!(time.end_epoch_seconds, None);
+    }
+    let pair = "between 1.5 and 3 business days from today";
+    assert!(analyzer.analyze(pair).unwrap().filters.is_empty());
+    assert!(profile.analyze(pair).unwrap().filters.is_empty());
+}

@@ -288,3 +288,48 @@ fn a_conjunction_after_a_date_can_introduce_an_independent_duration() {
         assert_eq!((&text[span.range()], rows.get(i).timex), ("5.12", "XXXX-05-12"), "{text}");
     }
 }
+
+#[test]
+fn a_following_duration_cannot_erase_a_date_or_the_end_of_a_range() {
+    let annotator = TimeAnnotator::english();
+    let seconds = |s| DateTime::parse(s).map(DateTime::local_seconds);
+    let may = seconds("2027-05-12T00:00");
+    for (text, date, start, end) in [
+        ("since 5.12 and several days of logs", "since 5.12", may, None),
+        ("before 5.12 and a few days later", "before 5.12", None, may),
+        ("after 5.12 and two business days later", "after 5.12", may, None),
+        ("since 5.12 - two business days of downtime", "since 5.12", may, None),
+        ("on 5.12 - several days of downtime", "5.12", may, None),
+        ("on 5.12 – a few days of downtime", "5.12", may, None),
+        ("on 5.12 - two business days of downtime", "5.12", may, None),
+        (
+            "from 5.1 to 5.3 and a few days later",
+            "from 5.1 to 5.3",
+            seconds("2026-05-01T00:00"),
+            seconds("2026-05-03T00:00"),
+        ),
+        ("1.5 to 3.7 and a few days later", "1.5 to 3.7", seconds("2026-01-05T00:00"), seconds("2026-03-07T00:00")),
+    ] {
+        let rows = annotator.find(text, ViewId::SOURCE, DateTime::parse("2026-07-14T00:00"));
+        let (i, span) = rows.spans.iter().next().unwrap_or_else(|| panic!("{text}"));
+        assert_eq!((&text[span.range()], rows.get(i).start, rows.get(i).end), (date, start, end), "{text}");
+    }
+}
+
+#[test]
+fn a_spaced_dash_before_a_moved_point_still_connects_counts() {
+    for (head, tail) in [
+        ("1.5", "3 business days from today"),
+        ("1.5", "3 days later"),
+        ("1.5", "several days ago"),
+        ("on 1.5", "3 business days from today"),
+        ("on 1.5", "3 days later"),
+    ] {
+        let text = format!("{head} - {tail}");
+        let rows = TimeAnnotator::english().find(&text, ViewId::SOURCE, DateTime::parse("2026-07-14T00:00"));
+        let mut spans = rows.spans.iter();
+        let (_, span) = spans.next().unwrap_or_else(|| panic!("{text}"));
+        assert_eq!(&text[span.range()], tail);
+        assert!(spans.next().is_none());
+    }
+}

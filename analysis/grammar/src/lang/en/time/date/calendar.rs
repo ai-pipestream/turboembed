@@ -210,17 +210,29 @@ fn counts_unit(c: &Ctx<'_>) -> bool {
     if unit_at(end) {
         return true;
     }
-    // `on 5.12 and a few days later` starts with an explicit date.
-    // `between 1.5 and 3 days` still names a pair of counts.
-    if !connector(end) || (c.word(end) == "and" && c.before().is_some_and(|i| c.word(i) == "on")) {
+    // Only `between` pairs counts across `and`. A conjunction can
+    // follow any date, including the end of a dotted range.
+    if !connector(end) {
         return false;
     }
+    let before = c.before().map(|i| c.word(i));
+    if c.word(end) == "and" && before != Some("between") {
+        return false;
+    }
+    // A spaced dash can introduce prose (`on 5.12 - several days
+    // of downtime`). If the right side is itself a moved point, do
+    // not turn the count into the start of a calendar range.
+    let dash = matches!(c.word(end), "-" | "–") && !c.lexeme(end).glued;
+    let date_cue = matches!(before, Some("on" | "since" | "before" | "after" | "until" | "by"));
+    let moved = dash && c.nodes_at(end + 1, DT).next().is_some();
     // Zero is a valid shift but not a positive AMOUNT. A duration
     // can also join the count to its unit with a hyphen.
     let after_count = |i| unit_at(i) || (i < c.lexed.len() && c.word(i) == "-" && unit_at(i + 1));
-    c.nodes_at(end + 1, AMOUNT)
-        .chain(c.nodes_at(end + 1, crate::lang::en::NUM))
-        .any(|amount| after_count(amount.end as usize))
+    c.nodes_at(end + 1, AMOUNT).chain(c.nodes_at(end + 1, crate::lang::en::NUM)).any(|amount| {
+        let vague = amount.dim == AMOUNT && term(&amount.value).1 & crate::lang::en::time::duration::VAGUE != 0;
+        let prose = if moved { date_cue && vague } else { date_cue || vague };
+        !(dash && prose) && after_count(amount.end as usize)
+    })
 }
 
 pub(in crate::lang) fn b_md_dot(_: &[Value], c: &Ctx<'_>) -> Option<Value> {
