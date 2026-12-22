@@ -234,8 +234,15 @@ fn counts_unit(c: &Ctx<'_>) -> bool {
     // A moved point can also end an explicit calendar range, as in
     // "from 5.12 until seven business days ago". Its magnitude says
     // nothing about the month. Use the range syntax and the anchor.
-    let explicit = matches!(before, Some("from" | "between"));
+    let opener = matches!(before, Some("from" | "between"));
+    let explicit = opener
+        || matches!(before, Some("since" | "on" | "by" | "until" | "till"))
+        || matches!(c.word(end), "until" | "through" | "thru" | "till" | "til");
     let date_comment = dash && matches!(before, Some("on" | "since"));
+    // dot_md has already verified that both fields are ASCII digits.
+    let Some((whole, part)) = c.raw(c.start).split_once('.') else { return false };
+    let lower = crate::dec::Dec::from_digits(whole.as_bytes(), part.as_bytes());
+    let fraction = matches!(part, "5" | "25");
     let amount_start = end + 1;
     c.nodes_at(amount_start, AMOUNT).chain(c.nodes_at(amount_start, crate::lang::en::NUM)).any(|amount| {
         let i = amount.end as usize;
@@ -247,11 +254,12 @@ fn counts_unit(c: &Ctx<'_>) -> bool {
             if span.has_paragraph_break() || span.has_skipped_address() {
                 return false;
             }
-            // Bare numeric pairs default to counts. An opener, a
-            // vague amount or a date followed by a comment can also
-            // introduce a calendar interval.
-            if !explicit && !vague && !date_comment {
-                return true;
+            // Without an explicit opener an ascending numeric pair
+            // supports a count reading. Compare the complete decimals.
+            // A written half or quarter also works with vague amounts.
+            let ascending = !explicit && amount.value.num().is_some_and(|n| n.value > lower || n.value.is_zero());
+            if !fraction && !ascending {
+                return false;
             }
             let mut moves = c.nodes_at(amount_start, DT).filter(|dt| dt.end as usize > tail);
             let Some(point) = moves.next() else {
@@ -259,10 +267,6 @@ fn counts_unit(c: &Ctx<'_>) -> bool {
                 // in "after 5.12 - several days of logs are missing".
                 return !(date_comment || dash && vague);
             };
-            // For an ambiguous compound unit prefer the calendar
-            // reading unless the spelling signals a half or quarter.
-            // Compare the spelling so May 05 is distinct from 5.5.
-            let fraction = c.raw(c.start).ends_with(".5") || c.raw(c.start).ends_with(".25");
             // Only a relative day or the present instant supplies a
             // count anchor here. Named dates, holidays and modified
             // periods all keep the calendar reading.
@@ -270,11 +274,10 @@ fn counts_unit(c: &Ctx<'_>) -> bool {
                 matches!(p.date, DateSpec::Rel { grain: TimeGrain::Day, .. } | DateSpec::CurrentDate)
                     || matches!(p.time, crate::time::spec::TimeOfDay::Now)
             });
-            fraction
-                && relative
+            relative
                 && match c.word(tail) {
                     "from" | "after" | "before" | "later" => true,
-                    "ago" => !date_comment && !explicit,
+                    "ago" => !date_comment && !opener,
                     _ => false,
                 }
         })

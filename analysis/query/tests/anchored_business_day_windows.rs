@@ -170,3 +170,21 @@ fn later_does_not_pair_a_decimal_with_a_calendar_date_in_either_query_api() {
     assert!(analysis.filters.is_empty());
     assert_eq!((&*plan.free_text, &*analysis.free_text), ("1.5 3 business days later", "1.5 3 business days later"));
 }
+
+#[test]
+fn a_dashed_comment_keeps_the_deadline_in_both_query_apis() {
+    let date = Date::new(2026, 7, 14).unwrap();
+    let analyzer = OnePassQueryAnalyzer::builder().with_reference_date(date).build().unwrap();
+    let profile = turbo_query::QueryAnalysisProfile::with_reference_date(date);
+    let text = "Submit by 5.12 - three business days before the deadline.";
+    let plan = analyzer.analyze(text).unwrap();
+    let analysis = profile.analyze(text).unwrap();
+    let filter = &plan.filters[0];
+    let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{filter:?}") };
+    let (f, u) = analysis.temporal_filters().next().unwrap();
+    for (span, time) in [(filter.span, t), (f.span, u)] {
+        assert_eq!(&text[span.range()], "by 5.12");
+        assert_eq!(time.start_epoch_seconds, None);
+        assert_eq!(time.end_epoch_seconds, DateTime::parse("2027-05-13T00:00").map(DateTime::local_seconds));
+    }
+}

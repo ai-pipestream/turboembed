@@ -1146,9 +1146,12 @@ where they choose a reading:
   the single move `3 business days from today`. It does not start on
   January 5. A dotted date can also introduce a calendar interval. In
   `from 5.12 until seven business days ago`, the interval starts on May
-  12. For ambiguous ranges with `from` or `between` and a compound unit,
-  the parser favors a date. With a relative anchor such as `from today`
-  or `later`, it reads a written half or quarter as a count. For example,
+  12. For compound units, a bare ascending pair such as `1.2 to 3`
+  suggests counts. An explicit range such as `from … to` or `between … and`,
+  a deadline or an `until` bound favors a date. With a relative anchor
+  such as `from today` or `later`, a written half or quarter can still
+  indicate a count. With a named holiday or calendar date as the anchor,
+  the dotted start keeps its date reading. For example,
   `between 1.5 and 3 business days later` keeps only the move, while
   `from 5.05 to 3 business days from today` starts on May 5. With `ago`,
   `from 1.5 to 3 business days ago` starts on January 5, while

@@ -215,6 +215,7 @@ fn a_decimal_count_is_not_the_calendar_start_of_a_business_day_move() {
     let reference = DateTime::parse("2026-07-14T00:00");
     let seconds = |s| DateTime::parse(s).map(DateTime::local_seconds);
     for (phrase, surface, timex, start, end) in [
+        ("1.2 to 3 business days from today", "3 business days from today", "2026-07-17", "2026-07-17T00:00", None),
         ("1.5 to 3 business days from today", "3 business days from today", "2026-07-17", "2026-07-17T00:00", None),
         ("1.5 to 3 working days from today", "3 working days from today", "2026-07-17", "2026-07-17T00:00", None),
         (
@@ -298,6 +299,14 @@ fn a_following_duration_cannot_erase_a_date_or_the_end_of_a_range() {
     for (text, date, start, end) in [
         ("Errors started after 5.12 - several days of logs are missing.", "after 5.12", may, None),
         ("before 5.12 - a few days of downtime", "before 5.12", None, may),
+        ("by 5.12 - ten business days of logs", "by 5.12", None, may),
+        ("Submit by 5.12 - three business days before the deadline.", "by 5.12", None, may),
+        (
+            "Down since 5.12 until two business days ago.",
+            "5.12 until two business days ago",
+            seconds("2026-05-12T00:00"),
+            seconds("2026-07-10T00:00"),
+        ),
         ("until 5.12 – several days of downtime", "until 5.12", None, may),
         ("since 5.12 and several days of logs", "since 5.12", may, None),
         ("before 5.12 and a few days later", "before 5.12", None, may),
@@ -392,11 +401,14 @@ fn an_explicit_range_can_start_on_a_date_and_end_at_a_relative_point() {
         ("from 5.05 to 3 business days from today", "2026-05-05", "2026-07-17"),
         ("from 12.5 until a few days before Christmas", "2026-12-05", "2026-12-22"),
         ("from 12.5 until a few days before December 25", "2026-12-05", "2026-12-22"),
+        ("12.6 to two business days before Christmas", "2026-12-06", "2026-12-23"),
+        ("12.5 to two business days before Christmas", "2026-12-05", "2026-12-23"),
         ("from 12.5 until two business days before Christmas", "2026-12-05", "2026-12-23"),
         ("from 10.5 until a few days before Thanksgiving", "2026-10-05", "2026-11-23"),
         ("5.12 to a few days ago", "2026-05-12", "2026-07-11"),
         ("from 1.5 to 3 business days ago", "2026-01-05", "2026-07-09"),
         ("5.12 until several days ago", "2026-05-12", "2026-07-11"),
+        ("5.12 until seven business days ago", "2026-05-12", "2026-07-03"),
         ("from 5.12 until seven business days ago", "2026-05-12", "2026-07-03"),
         ("between 5.12 and 10 business days ago", "2026-05-12", "2026-06-30"),
         ("from 5.12 until two business days ago", "2026-05-12", "2026-07-10"),
