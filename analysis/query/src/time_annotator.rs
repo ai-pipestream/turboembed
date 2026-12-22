@@ -38,7 +38,6 @@ impl QueryTimeAnnotator {
     pub fn english(reference: Option<DateTime>) -> Self {
         Self::build(TimeAnnotator::english_for_queries(), reference, COMMON_EN_TIME_PHRASES, false)
     }
-
     pub fn spanish(reference: Option<DateTime>) -> Self {
         Self::build(TimeAnnotator::spanish_for_queries(), reference, COMMON_ES_TIME_PHRASES, true)
     }
@@ -90,15 +89,18 @@ impl QueryTimeAnnotator {
         }
         let sole_english = self.is_spanish && lang.is_some_and(|l| l.code.len() == 1 && l.code.get(0) == "eng");
         let english_ago = self.und_as_english && lang.is_some_and(|l| l.code.len() == 1 && l.code.get(0) == "und");
-        // Keep bare `ago` out of Spanish windows in English-default und text, except in dates.
+        // Keep English `ago` out of Spanish windows, except in dates: bare in
+        // English-default und text, or after an English unit in any profile.
         let ago_is_english_at = |idx: usize| {
-            english_ago
-                && with_lowercase(&text[starts[idx] as usize..ends[idx] as usize], |l| l == "ago")
+            with_lowercase(&text[starts[idx] as usize..ends[idx] as usize], |l| l == "ago")
                 && !crate::clock_window::beside_number(text, starts, ends, idx)
+                && (english_ago
+                    || (self.is_spanish && crate::clock_window::english_unit_before_ago(text, starts, ends, idx)))
         };
         let doc_ref = doc_date.and_then(|d| d.date).map(DateTime::midnight);
         let r = doc_ref.or(self.reference);
-
+        let ref_year = i64::from(r.map(|d| d.date().year()).unwrap_or(1970));
+        let spanish_year = crate::clock_window::spanish_year;
         let mut stack_trig = [false; 64];
         let mut heap_trig = Vec::new();
         let is_trig: &mut [bool] = if n <= 64 {
@@ -163,6 +165,7 @@ impl QueryTimeAnnotator {
                         || is_clock_en_punto(idx)
                         || crate::clock_window::bare_decade(text, starts, ends, idx)
                         || crate::clock_window::quarter_token(tok)
+                        || (has_digit && !is_currency_num && spanish_year(text, starts, ends, idx, ref_year))
                         || (has_digit && is_standalone_signed_clock(text, starts, ends, idx))
                         || crate::clock_window::article_clock(text, starts, ends, is_trig, idx)
                         || crate::clock_window::slash_day_trigger(text, starts, ends, idx)
@@ -179,7 +182,6 @@ impl QueryTimeAnnotator {
         if !any_trigger {
             return Ok(Times::new(view.id()));
         }
-
         // The word right after a signed `la` or `las` can spell the hour.
         let after_signed_article = |i: usize| self.is_spanish && preceding_clock_sign(text, starts, ends, i).is_some();
         let mut windows: Vec<(usize, usize, usize, usize)> = Vec::new();

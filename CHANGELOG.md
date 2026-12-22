@@ -851,6 +851,14 @@ In what a release holds:
   the Java Maven stub artifact and the Python wheel, generated with
   pinned `protoc`, gRPC and protobuf versions (docs/release.md); this is
   the first tag to carry them (#1345, #1366).
+- `SHA256SUMS` over every asset of the release; their build provenance,
+  one SLSA attestation signed by the release workflow, as
+  `turboembed-v<version>-provenance.jsonl` and in the repository's
+  attestations; and `install.sh` (Linux, macOS) and `install.ps1`
+  (Windows), which check an archive against the manifest and, where the
+  GitHub CLI is installed, its provenance before unpacking it, with
+  `TURBO_INSTALL_REQUIRE_CHECKSUM` and `TURBO_INSTALL_REQUIRE_ATTESTATION`
+  to make either check mandatory (docs/setup/verify-downloads.md) (#4724).
 - `turboembed-<version>-py3-none-any.whl`, the Python client library
   over the gRPC API (`clients/python/turboembed`): typed embeddings
   (`ModelInfer`, split at the model's `max_batch`), reranking with
@@ -859,6 +867,12 @@ In what a release holds:
   tokens, TLS and mutual TLS, priority lanes and deadlines on every call.
   It requires `turboembed-proto` of the same version and runs no model in
   the Python process (#3733).
+- The release uploads both Python wheels to PyPI once the GitHub
+  release is published, `turboembed-proto` and then `turboembed`, through
+  trusted publishing, and checks that PyPI holds the bytes it built. The
+  wheels carry core metadata 2.4 (`License-Expression`, `License-File`
+  under `.dist-info/licenses/`), which PyPI requires for licence files,
+  and every build checks them as PyPI checks an upload (#4722).
 - The model zoo image, `server/Dockerfile.zoo`, with its docker compose
   file and RustFS, built from the tree; the release does not publish it
   (docs/zoo-container.md) (#1685, #1692).
@@ -1037,6 +1051,22 @@ In what a release holds:
   finds the word-anchored layer of the same id
   (docs/grpc-analysis.md, What a Universal Dependencies head reads)
   (#4476).
+- A bundle's token split head (`turbo-tagger:words`) also writes the
+  punctuation the search tokens leave out, so the Universal Dependencies
+  heads that read `turbo:words` tag and parse it:
+  `She didn't answer the second question.` is read as eight words, the
+  last a full stop with its own tag, lemma and `punct` arc. Each
+  punctuation mark or symbol outside the tokens is a mark, a word in no
+  token: its `WordAnnotation` has `token_start == token_end` (the token
+  it comes before) and its own bytes as span, `subspan` and form, and a
+  C API word row has the same empty token range. `turbo:tokens` and what
+  search indexes are unchanged, a token takes no lemma, tag or arc from
+  a mark, and `FormatDocument` `conllu` writes a row for each mark. A
+  caller that counted `turbo:words` rows, or the rows of the layers
+  anchored to them, now counts the marks too, and a sentence with
+  punctuation is read a second time by its words when a tagging step
+  runs beside the split step (docs/grpc-analysis.md, What a Universal
+  Dependencies head reads) (#4495).
 - `AnalyzePipeline`'s `turbo:chunker` step prices a chunk's distance from
   its target with a size weight of 1,000, one sentence boundary, at
   every target; it was twice the target, which left the target with
@@ -1154,6 +1184,20 @@ In what a release holds:
   `batch_limit` and `ModelMetadata` `session_info.max_batch` report the
   session's limit, and the device session gauges count each session
   (#3684).
+
+- `turbo-kserve`: a `turbo:gliner` or `turbo:zero-shot-relations` step
+  that finds every encoder session of its GLiNER, GLiNER2 or GLiREL
+  package taken waits in its call's `x-turbo-priority` lane, as an
+  embedding step waits for its model, where it used to wait with no
+  limit. The wait ends with `DEADLINE_EXCEEDED` when the call's
+  deadline passes and stops when the client goes away, and a step that
+  asks while 128 asks already wait fails at once. Such a package now
+  has the `turbo_kserve_model_session_requests_total`,
+  `turbo_kserve_model_queue_wait_seconds` and
+  `turbo_kserve_model_session_hold_seconds` series, and `/metrics` adds
+  `turbo_kserve_model_queue_depth`, the asks waiting in each lane of
+  every model (docs/gliner.md, Sessions and limits in the server;
+  docs/metrics.md) (#4725).
 
 ### Fixed
 

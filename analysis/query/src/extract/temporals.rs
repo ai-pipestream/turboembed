@@ -15,6 +15,36 @@ use crate::one_pass_filters::source_word_spans;
 use crate::one_pass_temporal::{existing_temporal_op, is_unanchored, negate_temporal};
 use crate::one_pass_types::QueryComparisonOp;
 
+/// Seasons have no resolved bounds yet. Do not let a different time
+/// layer substitute the entire year for `verano de 2020` or `zomer 2020`.
+fn season_year(src: &str, span: Span) -> bool {
+    use crate::lang_model::{compose_es_accents, with_lowercase};
+    if span.end - span.start != 4 || !src[span.range()].bytes().all(|b| b.is_ascii_digit()) {
+        return false;
+    }
+    fn previous(prefix: &str) -> Option<(&str, &str)> {
+        let trimmed = prefix.trim_end();
+        if trimmed.len() == prefix.len() || turbo_grammar::engine::paragraph_break_in(&prefix[trimmed.len()..]) {
+            return None;
+        }
+        let word = trimmed
+            .rsplit(|c: char| {
+                !c.is_alphanumeric() && c != '_' && !turbo_unicode::category::general_category(c).is_mark()
+            })
+            .next()?;
+        Some((&trimmed[..trimmed.len() - word.len()], word))
+    }
+    let Some((prefix, last)) = previous(&src[..span.start as usize]) else { return false };
+    let (before, season, link) = if with_lowercase(last, |w| matches!(w, "of" | "de" | "van")) {
+        let Some((before, word)) = previous(prefix) else { return false };
+        (before, word, Some(last))
+    } else {
+        (prefix, last, None)
+    };
+    with_lowercase(season, |w| turbo_grammar::lang::season_before_year(&compose_es_accents(w), link))
+        && !turbo_grammar::engine::lexer::in_address(src, before.len(), before.len() + season.len())
+}
+
 fn is_subspan_of_money_or_quantity(doc: &Document, span: Span) -> bool {
     let span_len = span.end.saturating_sub(span.start);
     for key in [Key::<Money>::DEFAULT, GRAMMAR_MONEY] {
@@ -36,9 +66,16 @@ fn is_subspan_of_money_or_quantity(doc: &Document, span: Span) -> bool {
             let view = q.spans.view();
             if q.spans.iter().any(|(ix, raw)| {
                 let s = doc.to_source(view, raw);
-                s.overlaps(span)
-                    && s.end.saturating_sub(s.start) > span_len
-                    && !joins_a_tm_range(doc.source(), s, q.get(ix).unit)
+                if !s.overlaps(span) {
+                    return false;
+                }
+                // A refused fraction still masks a date inside its amount
+                // (`1/0 m`). Its suffix must not hide a longer date starting
+                // before the numerator (`1/2/2026 meters`).
+                if let Some(full) = super::cut_physical_amount(doc.source(), s, q.unit(ix)) {
+                    return full.contains(span);
+                }
+                s.end.saturating_sub(s.start) > span_len && !joins_a_tm_range(doc.source(), s, q.unit(ix))
             }) {
                 return true;
             }
@@ -310,7 +347,10 @@ pub(super) fn extract_temporals(doc: &Document, pairs: &[super::day_pairs::Refus
         }
     }
 
-    candidates.retain(|(_, f)| !super::written_amounts::priced_partial_temporal(doc.source(), f));
+    candidates.retain(|(_, f)| {
+        !super::written_amounts::priced_partial_temporal(doc.source(), f)
+            && !matches!(&f.kind, FilterKind::Temporal(t) if t.grain == TimeGrain::Year && season_year(doc.source(), f.span))
+    });
     super::day_pairs::arbitrate(pairs, &mut candidates);
     let mut filters = select_non_overlapping(candidates);
     // A bare `to date` adds no filter, and neither does `year to date`

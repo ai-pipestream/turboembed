@@ -166,6 +166,10 @@ pub(crate) struct Served {
     pub(crate) gliner: OnceLock<Arc<turbo_gliner::Model>>,
     #[cfg(feature = "full")]
     pub(crate) relations: OnceLock<RelationPackage>,
+    /// The lanes in front of a loaded package's core encoder sessions;
+    /// unset for a package that runs on the CPU encoder with no session.
+    #[cfg(feature = "full")]
+    pub(crate) package_lanes: OnceLock<Arc<crate::priority::PackageLanes>>,
     pub(crate) placement: OnceLock<crate::capabilities::Placement>,
     #[cfg(feature = "full")]
     pub(crate) progressive: crate::progressive::cache::ProgressiveCache,
@@ -248,11 +252,26 @@ impl Served {
             gliner: OnceLock::new(),
             #[cfg(feature = "full")]
             relations: OnceLock::new(),
+            #[cfg(feature = "full")]
+            package_lanes: OnceLock::new(),
             placement: OnceLock::new(),
             #[cfg(feature = "full")]
             progressive: Default::default(),
             staged: None,
         })
+    }
+
+    /// The series of this registration's load, under its served name: a
+    /// bundle's, or those of a package whose sessions stand behind lanes.
+    pub(crate) fn series(&self) -> Option<Arc<crate::metrics::ModelMetrics>> {
+        if let Some(loaded) = self.loaded.get() {
+            return Some(Arc::clone(&loaded.series));
+        }
+        #[cfg(feature = "full")]
+        if let Some(lanes) = self.package_lanes.get() {
+            return Some(Arc::clone(lanes.series()));
+        }
+        None
     }
 }
 

@@ -17,7 +17,8 @@
 //! CHANGELOG.md and docs/grpc.md matches the server's handlers. The CI
 //! shortcuts skip only lanes that are safe to skip (tree/ci_shortcuts.rs),
 //! and no workflow names a pull request's base by its branch, which can be
-//! gone when the run starts (tree/ci_base.rs).
+//! gone when the run starts (tree/ci_base.rs). A failed release dry run on
+//! main reports every lane that did not pass (tree/release_dry_run.rs).
 //! The proto job runs the gRPC quick start replay with a packaged archive
 //! (tree/grpc_quickstart.rs). The Java clients build with a checksum-pinned
 //! Gradle Wrapper and one version catalog (tree/java_build.rs). The light
@@ -64,6 +65,8 @@ mod opennlp;
 mod orphans;
 #[path = "tree/priority_text.rs"]
 mod priority_text;
+#[path = "tree/release_dry_run.rs"]
+mod release_dry_run;
 #[path = "tree/retired_opennlp.rs"]
 mod retired_opennlp;
 #[path = "tree/rust_lex.rs"]

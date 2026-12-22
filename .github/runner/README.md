@@ -295,9 +295,13 @@ A lane gives no device verdict if the device stays busy, the idle probe
 cannot read it, or a failing command cannot be confirmed on an idle
 device. These conditions open or update a "nightly device suite did not
 run" issue. A build failure or a test failure confirmed on an idle
-device takes precedence and is tracked as a bug. The readings count work
-from other containers. A service that holds an Intel GPU without working
-it reads as idle.
+device takes precedence and is tracked as a bug. The lane's next passing
+run on main closes that bug, naming the run and head it passed at, and
+its next run that gives a verdict, passed or failed, closes the "did not
+run" issue. The reporter closes only an issue the Actions bot opened
+under one of those two titles with the `report` job's signature in its
+body. The readings count work from other containers. A service that
+holds an Intel GPU without working it reads as idle.
 
 On the NVIDIA GPU a reading is also busy when more than 40 percent of
 the card's memory is in use, since a job can hold memory while it does
