@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # check-pypi-sums.sh run for real against a loopback stand-in for PyPI's
-# JSON API: a wheel PyPI holds with the same bytes passes, one it holds
-# with other bytes or does not list fails, a release listed only after a
-# few reads passes, and an answer that is not JSON counts as no listing.
+# JSON API, which serves each release under its PEP 503 name only: a wheel
+# PyPI holds with the same bytes passes, one it holds with other bytes or
+# does not list fails, a release listed only after a few reads passes, and
+# an answer that is not JSON counts as no listing. With --if-listed, a
+# wheel not listed yet passes after one read and other bytes still fail.
 # Needs curl, jq, sha256sum and python3; nothing leaves the machine.
 set -euo pipefail
 
@@ -72,7 +74,8 @@ done
 port="$(cat "$WORK/port")"
 export PYPI_JSON_URL="http://127.0.0.1:$port/pypi" PYPI_WAIT=0 PYPI_TRIES=3
 
-# One release's JSON as PyPI gives it: each file with its digests.
+# One release's JSON as PyPI gives it, under the project's normalized
+# name: each file with its digests.
 listing() {
   local dir="$WORK/root/pypi/$1/$2" files=() file sum
   shift 2
@@ -92,12 +95,20 @@ echo stubs > "$stub"
 echo client > "$client"
 sum() { sha256sum "$1" | cut -d ' ' -f 1; }
 
-# The same bytes, beside a file of another release: both pass.
-listing turboembed_proto 1.2.3 other.tar.gz 00 "$(basename "$stub")" "$(sum "$stub")"
+# Before any upload, --if-listed passes wheels PyPI does not list yet.
+out="$("$SCRIPT" --if-listed "$stub" "$client" 2> /dev/null)" || fail "--if-listed refused wheels PyPI does not list: $out"
+[[ "$out" == *"turboembed_proto-1.2.3-py3-none-any.whl: not on PyPI yet"* ]] || fail "no line for the stub wheel: $out"
+
+# The same bytes, beside a file of another release: both pass. The stub
+# wheel's file name says turboembed_proto, and the stand-in serves it
+# only as turboembed-proto.
+listing turboembed-proto 1.2.3 other.tar.gz 00 "$(basename "$stub")" "$(sum "$stub")"
 listing turboembed 1.2.3 "$(basename "$client")" "$(sum "$client")"
+[[ ! -e "$WORK/root/pypi/turboembed_proto" ]] || fail "the stand-in serves the unnormalized name"
 out="$("$SCRIPT" "$stub" "$client")" || fail "the same bytes were refused: $out"
 [[ "$out" == *"turboembed_proto-1.2.3-py3-none-any.whl: PyPI holds SHA-256 $(sum "$stub")"* ]] \
   || fail "no line for the stub wheel: $out"
+"$SCRIPT" --if-listed "$stub" "$client" > /dev/null || fail "--if-listed refused the same bytes"
 
 # Other bytes under the same name fail, and name both sums.
 listing turboembed 1.2.3 "$(basename "$client")" "$(sum "$stub")"
@@ -106,6 +117,9 @@ if err="$("$SCRIPT" "$stub" "$client" 2>&1)"; then
 fi
 [[ "$err" == *"PyPI holds turboembed-1.2.3-py3-none-any.whl with SHA-256 $(sum "$stub"), not the $(sum "$client")"* ]] \
   || fail "the mismatch is not named: $err"
+if "$SCRIPT" --if-listed "$client" > /dev/null 2>&1; then
+  fail "--if-listed passed other bytes"
+fi
 
 # A release that never lists the file fails once its reads run out.
 listing turboembed 1.2.3
@@ -120,6 +134,12 @@ listing turboembed 1.2.3 "$(basename "$client")" "$(sum "$client")"
 echo 2 > "$WORK/root/pypi/turboembed/1.2.3/json.misses"
 "$SCRIPT" "$client" > /dev/null 2>&1 || fail "a release listed on the third read was refused"
 [[ "$(cat "$WORK/root/pypi/turboembed/1.2.3/json.misses")" == 0 ]] || fail "the release was not read three times"
+
+# --if-listed reads once: a release not listed on that read passes.
+echo 2 > "$WORK/root/pypi/turboembed/1.2.3/json.misses"
+out="$("$SCRIPT" --if-listed "$client" 2> /dev/null)" || fail "--if-listed refused a release it did not see"
+[[ "$out" == *"not on PyPI yet"* && "$(cat "$WORK/root/pypi/turboembed/1.2.3/json.misses")" == 1 ]] \
+  || fail "--if-listed did not read exactly once: $out"
 
 # An answer that is not JSON lists nothing.
 echo "<html>" > "$WORK/root/pypi/turboembed/1.2.3/json"

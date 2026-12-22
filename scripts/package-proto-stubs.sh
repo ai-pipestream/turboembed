@@ -111,9 +111,9 @@ CLIENT_WHEEL_NAME="$(basename "$CLIENT_WHEEL_PATH")"
 
 # 3c. Both wheels pass the checks PyPI makes on upload, which the release
 # makes after it publishes them on GitHub; and the check refuses a copy of
-# the stub wheel with each fault PyPI refuses.
+# each wheel with each fault PyPI refuses.
 "$VENV_DIR/bin/python" "$ROOT/clients/python/check_wheel.py" "$OUT_DIR/$WHEEL_NAME" "$OUT_DIR/$CLIENT_WHEEL_NAME"
-"$VENV_DIR/bin/python" "$ROOT/clients/python/check_wheel_test.py" "$OUT_DIR/$WHEEL_NAME"
+"$VENV_DIR/bin/python" "$ROOT/clients/python/check_wheel_test.py" "$OUT_DIR/$WHEEL_NAME" "$OUT_DIR/$CLIENT_WHEEL_NAME"
 
 # 4. Write release BUILD metadata
 {

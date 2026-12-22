@@ -1,24 +1,34 @@
 #!/usr/bin/env bash
 # Checks that PyPI holds each given wheel byte for byte: for every
-# <name>-<version>-<tags>.whl it reads PyPI's JSON for that release and
-# requires a file of the same name with the same SHA-256. The release runs
-# it after its upload, which skips a file PyPI already holds so that a
-# re-run can finish a half-done upload; a file PyPI holds from an earlier
-# upload with other bytes fails here instead (docs/release.md).
+# <name>-<version>-<tags>.whl it reads PyPI's JSON for that release, under
+# the project name normalized as PEP 503 says, and requires a file of the
+# same name with the same SHA-256 (docs/release.md, PyPI).
 #
-# usage: check-pypi-sums.sh <wheel>...
+# usage: check-pypi-sums.sh [--if-listed] <wheel>...
 #
-# PYPI_JSON_URL is the base of PyPI's JSON API (https://pypi.org/pypi). A
-# new file can take a moment to be listed, so a release that does not
-# list a wheel yet is read again, up to PYPI_TRIES times (12), PYPI_WAIT
-# seconds apart (10).
+# The release runs it twice. Before its upload, with --if-listed, a wheel
+# PyPI does not list yet passes after one read, and one it lists with
+# other bytes fails, so the upload, which skips a file PyPI already holds,
+# only ever skips the same bytes. After the upload, without the flag,
+# every wheel must be listed with the bytes the release built.
+#
+# PYPI_JSON_URL is the base of PyPI's JSON API (https://pypi.org/pypi).
+# A new file can take a moment to be listed, so after an upload a release
+# that does not list a wheel yet is read again, up to PYPI_TRIES times
+# (12), PYPI_WAIT seconds apart (10).
 set -euo pipefail
 
 base="${PYPI_JSON_URL:-https://pypi.org/pypi}"
 tries="${PYPI_TRIES:-12}"
 pause="${PYPI_WAIT:-10}"
+if_listed=false
+if [[ "${1:-}" == --if-listed ]]; then
+  if_listed=true
+  tries=1
+  shift
+fi
 if [[ $# -eq 0 ]]; then
-  echo "usage: check-pypi-sums.sh <wheel>..." >&2
+  echo "usage: check-pypi-sums.sh [--if-listed] <wheel>..." >&2
   exit 2
 fi
 
@@ -31,10 +41,12 @@ for wheel in "$@"; do
     continue
   fi
   IFS=- read -r name version _ <<< "$file"
+  # PEP 503: lower case, and each run of '-', '_' and '.' one '-'.
+  project="$(tr '[:upper:]' '[:lower:]' <<< "$name" | sed -E 's/[-_.]+/-/g')"
   want="$(sha256sum "$wheel" | cut -d ' ' -f 1)"
   got=""
   for ((i = 1; i <= tries; i++)); do
-    if json="$(curl -fsSL --retry 3 "$base/$name/$version/json")"; then
+    if json="$(curl -fsSL --retry 3 "$base/$project/$version/json")"; then
       # An answer jq cannot read lists nothing, and is read again.
       got="$(jq -r --arg f "$file" '[.urls[] | select(.filename == $f) | .digests.sha256] | first // empty' \
         <<< "$json")" || got=""
@@ -46,8 +58,10 @@ for wheel in "$@"; do
       sleep "$pause"
     fi
   done
-  if [[ -z "$got" ]]; then
-    echo "error: PyPI lists no $file under $name $version" >&2
+  if [[ -z "$got" ]] && $if_listed; then
+    echo "$file: not on PyPI yet"
+  elif [[ -z "$got" ]]; then
+    echo "error: PyPI lists no $file under $project $version" >&2
     status=1
   elif [[ "$got" != "$want" ]]; then
     echo "error: PyPI holds $file with SHA-256 $got, not the $want this release built" >&2

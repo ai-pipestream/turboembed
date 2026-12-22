@@ -597,17 +597,21 @@ installed from them: core metadata 2.4 that passes `packaging` 26.4,
 the release PyPI runs, the name and version in the file name matching
 the metadata, each `License-File` under `.dist-info/licenses/`, and a
 RECORD that lists every file with its hash. It then checks that the
-same script refuses a copy of the stub wheel with each of those faults
+same script refuses a copy of each wheel with each of those faults
 (`clients/python/check_wheel_test.py`). The proto CI lane and the daily
 dry run make the same checks, so a wheel PyPI would refuse fails there
 and not at a tag.
 
-The upload skips a file PyPI already holds, so a re-run finishes an
-upload that stopped between the two wheels. PyPI never takes the same
-file name twice, so the job then reads each wheel's SHA-256 back from
-PyPI with `scripts/check-pypi-sums.sh` and requires it to be the sum
-the GitHub release carries: a file left there by an earlier upload with
-other bytes fails the job.
+Before it uploads, the job takes exactly one wheel of each name from
+the build and checks both against the release's `SHA256SUMS`, so it
+uploads the bytes the release lists and attests. PyPI never takes the
+same file name twice, so `scripts/check-pypi-sums.sh --if-listed` then
+reads each wheel's SHA-256 from PyPI and stops the job, before either
+upload, when PyPI already holds that file name with other bytes. The
+upload skips a file PyPI already holds, which can then only be the same
+bytes, so a re-run finishes an upload that stopped between the two
+wheels. After it, the same script without the flag requires PyPI to
+list both wheels with the sums the GitHub release carries.
 
 ## Model, data and bundle releases
 

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""check_wheel.py refuses what PyPI refuses: given a wheel it accepts,
-this writes copies with one fault each and requires every copy to be
-refused for that fault's reason. `scripts/package-proto-stubs.sh` runs
-it on the stub wheel it has just built.
+"""check_wheel.py refuses what PyPI refuses: given wheels it accepts,
+this writes copies of each with one fault each and requires every copy
+to be refused for that fault's reason. `scripts/package-proto-stubs.sh`
+runs it on both wheels it has just built.
 
-usage: check_wheel_test.py <wheel>
+usage: check_wheel_test.py <wheel>...
 """
 
 from __future__ import annotations
@@ -55,12 +55,11 @@ def replace(old: str, new: str):
     return in_metadata(lambda text: text.replace(old, new, 1))
 
 
-def main() -> None:
-    if len(sys.argv) != 2:
-        raise SystemExit(__doc__.rsplit("usage: ", 1)[1].strip())
-    wheel = pathlib.Path(sys.argv[1])
+def faults_refused(wheel: pathlib.Path) -> list[str]:
+    """Each fault in a copy of `wheel` that check_wheel.py does not refuse
+    for its reason."""
     if found := problems(wheel):
-        raise SystemExit(f"{wheel.name} is refused before any fault: {found}")
+        return [f"{wheel.name} is refused before any fault: {found}"]
     name, version, _ = wheel.name.split("-", 2)
     unchanged = lambda n, d: d  # noqa: E731
     # (fault, change, RECORD rewritten to match, member added, reason)
@@ -95,9 +94,16 @@ def main() -> None:
             faulty_copy(wheel, faulty, change, fix_record, extra)
             found = problems(faulty)
             if any(reason in p for p in found):
-                print(f"refused: {fault}")
+                print(f"{wheel.name}: refused: {fault}")
             else:
-                failed.append(f"{fault}: expected {reason!r}, got {found}")
+                failed.append(f"{wheel.name}: {fault}: expected {reason!r}, got {found}")
+    return failed
+
+
+def main() -> None:
+    if len(sys.argv) < 2:
+        raise SystemExit(__doc__.rsplit("usage: ", 1)[1].strip())
+    failed = [f for arg in sys.argv[1:] for f in faults_refused(pathlib.Path(arg))]
     if failed:
         raise SystemExit("check_wheel.py accepts what PyPI refuses:\n" + "\n".join(failed))
 

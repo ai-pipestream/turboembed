@@ -960,10 +960,11 @@ jobs:
   # turboembed-proto first, then the turboembed client library that
   # requires it. PyPI's trusted publishing authorizes this job by its
   # workflow and the `pypi` environment, so no token is stored
-  # (docs/release.md, PyPI). A file PyPI already holds is skipped, so a
-  # re-run finishes an upload that stopped half way, and
-  # check-pypi-sums.sh then requires PyPI's copy of each wheel to be the
-  # bytes this release built and published with its sums.
+  # (docs/release.md, PyPI). Each wheel must be the one SHA256SUMS lists
+  # and attests, and PyPI must not already hold its name with other
+  # bytes. A file PyPI already holds is then skipped, so a re-run
+  # finishes an upload that stopped half way, and check-pypi-sums.sh
+  # requires PyPI's copy of each wheel to be the bytes this release built.
   pypi:
     if: ${{ github.event_name == 'push' && github.ref_type == 'tag' && needs.publish.result == 'success' }}
     needs: publish
@@ -982,12 +983,29 @@ jobs:
         with:
           name: proto-and-stubs
           path: stubs
-      - name: one directory for each upload
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-checksums
+          path: sums
+      - name: one wheel of each, as SHA256SUMS lists it, in a directory of its own
         run: |
+          shopt -s nullglob
+          proto=(stubs/turboembed_proto-[0-9]*-py3-none-any.whl)
+          client=(stubs/turboembed-[0-9]*-py3-none-any.whl)
+          if ((${#proto[@]} != 1 || ${#client[@]} != 1)); then
+            echo "error: expected one turboembed_proto and one turboembed wheel, found: $(ls stubs/*.whl)" >&2
+            exit 1
+          fi
           mkdir -p pypi/proto pypi/client
-          mv stubs/turboembed_proto-*.whl pypi/proto/
-          mv stubs/turboembed-*.whl pypi/client/
-          ls -l pypi/proto pypi/client
+          mv "${proto[0]}" pypi/proto/
+          mv "${client[0]}" pypi/client/
+          proto_name="$(basename "${proto[0]}")" client_name="$(basename "${client[0]}")"
+          awk -v p="$proto_name" -v c="$client_name" '$2 == p || $2 == c' sums/SHA256SUMS > wheels.sha256
+          [[ "$(wc -l < wheels.sha256)" == 2 ]] || { echo "error: SHA256SUMS does not list both wheels" >&2; exit 1; }
+          (cd pypi/proto && sha256sum --check --strict --ignore-missing ../../wheels.sha256)
+          (cd pypi/client && sha256sum --check --strict --ignore-missing ../../wheels.sha256)
+      - name: PyPI holds neither wheel's name with other bytes
+        run: scripts/check-pypi-sums.sh --if-listed pypi/proto/*.whl pypi/client/*.whl
       - name: upload turboembed-proto
         uses: pypa/gh-action-pypi-publish@v1.14.3
         with:
