@@ -17,11 +17,13 @@ use super::{
 
 mod bare;
 mod bounds;
+mod clock_cue;
 mod hour_bounds;
 mod invalid_iso;
 
 use bare::{b_bare_range, b_mday_point_range, b_point_mday_range};
 pub(super) use bounds::{desde_range_reservation, tail_range_reservation};
+pub(super) use clock_cue::takes_clock_cue;
 
 pub(super) use hour_bounds::both_hour_bounds;
 use hour_bounds::{b_hour_bound, b_lrange, b_trange, unit_follows};
