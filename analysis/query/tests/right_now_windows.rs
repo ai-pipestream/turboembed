@@ -212,6 +212,8 @@ fn date_qualified_time_does_not_add_an_unqualified_now() {
         ),
         ("photos at this time last year", "last year", "2025-01-01T00:00", "2026-01-01T00:00", false),
         ("2 hours starting at this time tomorrow", "tomorrow", "2026-07-15T00:00", "2026-07-16T00:00", true),
+        ("2 hours starting at present tomorrow", "tomorrow", "2026-07-15T00:00", "2026-07-16T00:00", true),
+        ("2 hours starting at the minute tomorrow", "tomorrow", "2026-07-15T00:00", "2026-07-16T00:00", true),
     ] {
         let one_result = one.analyze(q).unwrap();
         let profile_result = profile.analyze(q).unwrap();
@@ -251,9 +253,11 @@ fn date_qualified_time_does_not_add_an_unqualified_now() {
 /// Any following time mention that joins the phrase qualifies it, not
 /// only a bare date: an `in` prefix before a year or month and an ago
 /// form leave only that mention, with no contradicting now filter. A
-/// following `of` is no present phrase at all (`at this time of year`
-/// is the season, `at the moment of impact` an event), where the bare
-/// phrases still read as now.
+/// following `of` with a noun complement is no present phrase at all
+/// (`at this time of year` is the season, `at the moment of impact` an
+/// event), where the bare phrases still read as now. Every `at`-family
+/// rule takes the same guard, and a joining `at` qualifier qualifies
+/// like `on` and `in`.
 #[test]
 fn every_joining_qualifier_and_a_following_of_refuse_the_present() {
     let want_rows: &[(&str, Vec<Row>)] = &[
@@ -261,9 +265,14 @@ fn every_joining_qualifier_and_a_following_of_refuse_the_present() {
         ("at this time in 2020", vec![range("in 2020", "2020-01-01T00:00", "2021-01-01T00:00")]),
         ("at this time in march", vec![range("in march", "2027-03-01T00:00", "2027-04-01T00:00")]),
         ("at this time tomorrow", vec![range("tomorrow", "2026-07-15T00:00", "2026-07-16T00:00")]),
+        ("at this time at noon", vec![("noon".to_owned(), QueryComparisonOp::Range, Some(43200), Some(46800))]),
+        ("at this time at 5pm tomorrow", vec![range("5pm tomorrow", "2026-07-15T17:00", "2026-07-15T18:00")]),
+        ("at present in 2020", vec![range("in 2020", "2020-01-01T00:00", "2021-01-01T00:00")]),
+        ("at the minute in 2020", vec![range("in 2020", "2020-01-01T00:00", "2021-01-01T00:00")]),
         ("at this time of year", Vec::new()),
         ("at the moment of impact", Vec::new()),
         ("at the present time of year", Vec::new()),
+        ("at present of year", Vec::new()),
         ("at this time", vec![range("at this time", "2026-07-14T00:00:00", "2026-07-14T00:00:01")]),
         ("at the moment", vec![range("at the moment", "2026-07-14T00:00:00", "2026-07-14T00:00:01")]),
     ];
@@ -277,5 +286,42 @@ fn every_joining_qualifier_and_a_following_of_refuse_the_present() {
             }
         }
     }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// The guard refuses only what it must: a non-time `in` complement, a
+/// gerund or dangling `of`, and any joined phrase keep the present
+/// reading. The leftover words stay free text (English drops the
+/// function word `of`; Spanish keeps it).
+#[test]
+fn the_guard_does_not_over_refuse_the_present() {
+    let bare = range("at this time", "2026-07-14T00:00:00", "2026-07-14T00:00:01");
+    let want_rows: &[(&str, Vec<Row>)] = &[
+        (
+            "at this time in Paris",
+            vec![bare.clone(), ("in Paris (not temporal)".to_owned(), QueryComparisonOp::Eq, None, None)],
+        ),
+        ("at this time of", vec![bare.clone()]),
+        (
+            "at the present time of writing",
+            vec![range("at the present time", "2026-07-14T00:00:00", "2026-07-14T00:00:01")],
+        ),
+        ("at this time", vec![bare]),
+    ];
+    let mut failures = Vec::new();
+    for language in ["en", "es"] {
+        let analyzer = analyzer(language);
+        for (query, want) in want_rows {
+            let (got, _) = rows(&analyzer, query);
+            if &got != want {
+                failures.push(format!("{language} {query:?}:\n   got {got:?}\n  want {want:?}"));
+            }
+        }
+    }
+    let en = analyzer("en");
+    let (_, free) = rows(&en, "at this time of");
+    assert_eq!(free, "", "at this time of");
+    let (_, free) = rows(&en, "at the present time of writing");
+    assert_eq!(free, "writing", "at the present time of writing");
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

@@ -480,9 +480,8 @@ impl QueryTimeAnnotator {
                         && (word(i, "siguiente") || word(i, "siguientes"))
                         && (word(i - 1, "h") || word(i - 1, "hora") || word(i - 1, "horas"))
                 });
-            // A signed Spanish window is parsed a word past its end, and
-            // a guarded `or earlier` / `or later` suffix lets the grammar
-            // check the source token after it.
+            // A signed Spanish window, a guarded `or earlier` / `or later`
+            // suffix, or a window-ending `of` lets the grammar check the next token.
             let ends_in_h = word(tok_hi - 1, "h") || crate::spanish_clock::joined_hour(token(tok_hi - 1));
             let half_tail = if tok_hi > tok_lo + 1 && (word(tok_hi - 1, "de") || word(tok_hi - 1, "del")) {
                 tok_hi - 1
@@ -520,11 +519,11 @@ impl QueryTimeAnnotator {
             } else if !self.is_spanish
                 && tok_hi < n
                 && tok_hi >= tok_lo + 2
-                && with_lowercase(token(tok_hi - 2), |connector| {
+                && (with_lowercase(token(tok_hi - 2), |connector| {
                     with_lowercase(token(tok_hi - 1), |suffix| {
                         connector == "or" && (matches!(suffix, "earlier" | "later") || glued_bound_suffix(suffix))
                     })
-                })
+                }) || with_lowercase(token(tok_hi - 1), |word| word == "of"))
             {
                 ends[tok_hi] as usize
             } else if self.is_spanish

@@ -1,6 +1,6 @@
 //! Context for ambiguous English time expressions.
 
-use super::{Ctx, DATE, DT, ENGLISH_QUERY_TIMES, Grammar, HOL, Kind, MONTHD, PERIOD, Value};
+use super::{CLOCK, Ctx, DATE, DT, ENGLISH_QUERY_TIMES, Grammar, HOL, Kind, MONTHD, PERIOD, Value};
 
 // Verbs licensing a to-infinitive, rather than a retrospective adjunct.
 const INFINITIVE: &[&str] = &[
@@ -198,28 +198,46 @@ pub(super) fn adverbial_to_date(c: &Ctx<'_>) -> bool {
     })
 }
 
+/// Names of the `at`-family present-phrase rules: every one of them
+/// takes the same context guard in the query grammar, so `at present
+/// in 2020` refuses its now exactly as `at this time in 2020` does.
+pub(super) fn is_present_phrase(rule: &str) -> bool {
+    matches!(
+        rule,
+        "dt_at_this_time" | "dt_at_the_moment" | "dt_at_the_present_time" | "dt_at_the_minute" | "dt_at_present"
+    )
+}
+
 /// In a query, a present phrase with a time mention joining it names
 /// that mention's time, not the reference instant ("at this time
 /// tomorrow", "at this time in 2020", "photos at this time 2 years
-/// ago"), and one with `of` after it is no present at all ("at this
-/// time of year", "at the moment of impact"). Refuse the point while
-/// building the chart so a duration cannot consume it first. Reuse
-/// the date's own context checks (e.g. "may be").
+/// ago"), and one with a noun after `of` is no present at all ("at
+/// this time of year", "at the moment of impact"). A gerund or nothing
+/// after the `of` keeps the present reading ("at the present time of
+/// writing"). Refuse the point while building the chart so a duration
+/// cannot consume it first. Reuse the date's own context checks
+/// (e.g. "may be").
 pub(super) fn unqualified_present(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     if let Some(a) = c.after().filter(|&a| c.joins_previous(a)) {
         if c.word(a) == "of" {
-            return None;
-        }
-        let qualifies = |a: usize| {
-            c.chart.starting_at(a).any(|(_, n)| {
-                matches!(n.dim, DATE | HOL | MONTHD | PERIOD | DT)
-                    && super::keep(ENGLISH_QUERY_TIMES.rules(), n, &Ctx { start: a, end: n.end as usize, ..*c })
-            })
-        };
-        let after_prefix =
-            matches!(c.word(a), "on" | "in") && a + 1 < c.lexed.len() && c.joins_previous(a + 1) && qualifies(a + 1);
-        if qualifies(a) || after_prefix {
-            return None;
+            // A noun complement after the `of` ("of year", "of impact")
+            // is no present at all; a gerund ("of writing") or nothing
+            // keeps the present reading.
+            let complement = a + 1 < c.lexed.len() && c.joins_previous(a + 1);
+            if complement && !c.word(a + 1).ends_with("ing") {
+                return None;
+            }
+        } else {
+            let qualifies = |a: usize| {
+                c.chart.starting_at(a).any(|(_, n)| {
+                    matches!(n.dim, DATE | HOL | MONTHD | PERIOD | DT | CLOCK)
+                        && super::keep(ENGLISH_QUERY_TIMES.rules(), n, &Ctx { start: a, end: n.end as usize, ..*c })
+                })
+            };
+            let after_word = a + 1 < c.lexed.len() && c.joins_previous(a + 1) && qualifies(a + 1);
+            if qualifies(a) || after_word {
+                return None;
+            }
         }
     }
     super::compose::b_now(v, c)
