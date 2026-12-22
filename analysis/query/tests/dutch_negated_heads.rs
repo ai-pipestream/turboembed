@@ -6,7 +6,7 @@
 //! `meer dan` / `minder dan`. Reference date 2026-07-14, `nl` profile.
 
 use turbo_analysis_layers::{DAY_SECONDS, DateTime};
-use turbo_query::{Date, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
+use turbo_query::{Date, OnePassQueryAnalyzer, QueryAnalysisProfile, QueryComparisonOp, StructuredFilterPayload};
 
 const HOUR: i64 = 3_600;
 
@@ -234,6 +234,86 @@ fn inclusive_distance_words_keep_their_direction_and_span() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn upper_heads_keep_a_compound_length_and_its_day_bound() {
+    use QueryComparisonOp::{Gte, Lte};
+    let one_pass = analyzer();
+    let profile = QueryAnalysisProfile::builder()
+        .with_default_language("nl")
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap();
+    // As `at most 2 hours and 30 minutes after today` and `como máximo 2
+    // horas y 30 minutos después de hoy`: the whole compound length takes
+    // the upper head, and the move word leaves its bound on the day. The
+    // tail of the compound (`30 minuten`, `2 uur`) moves nothing on its
+    // own, so no Range filter is fabricated from it.
+    for head in ["ten hoogste", "hoogstens", "hooguit", "maximaal"] {
+        for (length, suffix, millis, day) in [
+            ("2 uur en 30 minuten", "na vandaag", 9_000_000, "2026-07-15T00:00:00"),
+            ("1 dag en 2 uur", "vanaf vandaag", 93_600_000, "2026-07-14T00:00:00"),
+        ] {
+            let query = format!("{head} {length} {suffix}");
+            let plan = one_pass.analyze(&query).unwrap();
+            let [whole, day_bound] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+            assert_eq!((whole.surface.as_str(), whole.comparison), (format!("{head} {length}").as_str(), Lte));
+            let StructuredFilterPayload::Temporal(t) = &whole.payload else { panic!("{query}") };
+            assert_eq!(t.duration_ms, Some(millis));
+            assert_eq!((day_bound.surface.as_str(), day_bound.comparison), (suffix, Gte));
+            let StructuredFilterPayload::Temporal(t) = &day_bound.payload else { panic!("{query}") };
+            assert_eq!(t.start_epoch_seconds, Some(at(day)));
+            assert!(plan.free_text.is_empty(), "{query}");
+            let result = profile.analyze(&query).unwrap();
+            // The profile pipeline reads the same split; its cue tables
+            // do not consume a Dutch head, so it stays the free text.
+            let rows = result.temporal_filters().collect::<Vec<_>>();
+            let [(f1, t1), (f2, t2)] = rows.as_slice() else { panic!("{query}: {rows:?}") };
+            let length_at = query.find(length).unwrap() as u32;
+            assert_eq!(
+                (f1.surface.as_str(), f1.span.start, f1.span.end),
+                (length, length_at, length_at + length.len() as u32)
+            );
+            assert_eq!(t1.duration_ms, Some(millis));
+            assert_eq!((f2.surface.as_str(), f2.span), (suffix, day_bound.span));
+            assert_eq!(t2.start_epoch_seconds, Some(at(day)));
+            assert_eq!(result.free_text, head);
+        }
+    }
+}
+
+/// Neighboring readings of the compound length stay as they were: a lower
+/// head bounds the whole move, and a bare compound length under an upper
+/// head is one duration filter.
+#[test]
+fn compound_length_neighbors_keep_their_readings() {
+    use QueryComparisonOp::Gte;
+    let dutch = analyzer();
+    for (head, query, instant) in [
+        ("ten minste", "ten minste 2 uur en 30 minuten na vandaag", "2026-07-14T02:30:00"),
+        ("minstens", "minstens 1 dag en 2 uur vanaf vandaag", "2026-07-15T02:00:00"),
+        ("minimaal", "minimaal 2 uur en 30 minuten na vandaag", "2026-07-14T02:30:00"),
+    ] {
+        let want = (Gte, Some(at(instant)), None, true, false);
+        assert_eq!(bounds(&dutch, query), Ok(want), "{head}");
+    }
+    for (query, millis) in [("hooguit 2 uur en 30 minuten", 9_000_000), ("maximaal 1 dag en 2 uur", 93_600_000)] {
+        let plan = dutch.analyze(query).unwrap();
+        let [f] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        assert_eq!(f.comparison, QueryComparisonOp::Lte);
+        assert_eq!(f.surface, query);
+        let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query}") };
+        assert_eq!(t.duration_ms, Some(millis));
+        assert!(plan.free_text.is_empty(), "{query}");
+    }
+    // No head: the whole compound moves the day, one range over the query.
+    for query in ["2 uur en 30 minuten na vandaag", "1 dag en 2 uur vanaf vandaag"] {
+        let plan = dutch.analyze(query).unwrap();
+        let [f] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        assert_eq!(f.surface, query);
+        assert_eq!(f.comparison, QueryComparisonOp::Range);
+    }
 }
 
 #[test]

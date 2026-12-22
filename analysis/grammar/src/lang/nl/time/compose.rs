@@ -6,7 +6,7 @@
 
 use turbo_analysis_layers::{Modifier, TimeGrain};
 
-use crate::engine::{Ctx, Item, Rule, glued, node, opt_word, word};
+use crate::engine::{Ctx, Grammar, Item, Rule, glued, node, opt_word, word};
 use crate::lang::en::time::compose as en;
 use crate::lang::en::time::lexicon::rel;
 use crate::lang::en::time::{clock_of, r, term};
@@ -127,10 +127,46 @@ pub(super) static RULES: &[Rule] = &[
 /// The words that join the two ends of a Dutch range; `t` starts `t/m`.
 const TO: &[&str] = &["tot", "t", "-", "\u{2013}", "~"];
 
+/// Whether the match opens on the last part of a longer Dutch length,
+/// after an amount, a unit and `en`: `30 minuten` in `2 uur en 30
+/// minuten` and in `een uur en 30 minuten`. The whole length keeps its
+/// own reading, so the tail moves nothing and no part of the phrase
+/// reads alone (`hooguit 2 uur` with `30 minuten na vandaag` is none of
+/// it). A unit with no joining word or no amount ends a phrase of its
+/// own, and so does a line break before the tail (`1 minuut en\n\n0,5
+/// seconde na 17:00` is no compound length). A tail with no exact length
+/// still tries its move, as in Spanish: no rule reads it, so the whole
+/// phrase stays free text, as it does alone.
+fn opens_inside_a_length(c: &Ctx<'_>) -> bool {
+    let Some(join) = c.before().filter(|&i| c.word(i) == "en") else { return false };
+    let Some(unit) = join.checked_sub(1) else { return false };
+    // A break before the tail ends the length (`1 minuut en\n\n0,5
+    // seconde na 17:00` is no compound), and so does an address.
+    if !(unit + 1..=c.start).all(|i| c.joins_previous(i)) {
+        return false;
+    }
+    let amount = |i: usize| {
+        c.lexeme(i).kind == crate::engine::Kind::Numeral
+            || super::super::DUTCH.lexicon().lookup(c.word(i)).iter().any(|e| {
+                matches!(
+                    e.dim,
+                    super::super::UNIT
+                        | super::super::TEEN
+                        | super::super::TENS
+                        | super::super::HUNDRED
+                        | super::super::SCALE
+                )
+            })
+    };
+    super::DUTCH_TIMES.lexicon().lookup(c.word(unit)).iter().any(|e| e.dim == super::UNIT)
+        && unit.checked_sub(1).is_some_and(amount)
+}
+
 /// `N na <punt>` and `N vanaf <punt>`, unless the point starts a range:
 /// `30 minuten na 17:00 tot 19:00` keeps its length and its range.
 fn b_moved_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    crate::lang::en::time::range::moved_after(v, c, TO)
+    (!opens_inside_a_length(c) || crate::lang::en::time::range::has_no_exact_length(v, c))
+        .then(|| crate::lang::en::time::range::moved_after(v, c, TO))?
 }
 
 /// `N vanaf <feestdag>` moves as `N na <feestdag>` does. It is new beside
@@ -145,5 +181,6 @@ fn b_moved_from_holiday(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 
 /// `N voor <punt>`.
 fn b_moved_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    crate::lang::en::time::range::moved_before(v, c, TO)
+    (!opens_inside_a_length(c) || crate::lang::en::time::range::has_no_exact_length(v, c))
+        .then(|| crate::lang::en::time::range::moved_before(v, c, TO))?
 }
