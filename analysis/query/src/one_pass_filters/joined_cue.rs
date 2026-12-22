@@ -163,3 +163,80 @@ pub(crate) fn joined_negated_head(token: &str, after: Option<&str>) -> bool {
     matches!(words.as_slice(), [cue, rel] if matches!(cue.as_str(), "no" | "not")
         && ((rel == "less" && link_is("than")) || (rel == "menos" && link_is("de"))))
 }
+
+/// One comma may set off a complete comparison from a duration. Keep
+/// this out of numeric widening: a price or quantity in a list is its
+/// own value. Single-word prepositions and abbreviated units such as
+/// `min` in `3 min, 3 days` do not start this reading.
+pub(crate) fn comma_duration_cue(src: &str, toks: &[Span], value: Span) -> Option<(Span, QueryComparisonOp)> {
+    let before = src[..value.start as usize].trim_end_matches(super::same_line_gap_char).strip_suffix(',')?;
+    let (start, cue) = duration_head(src, toks, before.len() as u32)?;
+    let span = Span::new(start, value.end);
+    if src[span.range()].chars().any(|c| turbo_unicode::whitespace::is_line_break(c as u32)) {
+        return None;
+    }
+    starts_duration_phrase(src, toks, start).then_some((span, super::cue_op(cue)))
+}
+
+/// Cross a comma only when the head starts a phrase. After an ordinary
+/// noun it can qualify that noun (`an adult maximum, 3 days notice`).
+/// A preposition or request can introduce a duration regardless of
+/// earlier counts (`book 2 rooms for at least, 3 days`).
+fn starts_duration_phrase(src: &str, toks: &[Span], start: u32) -> bool {
+    let before = src[..start as usize].trim_end_matches(super::same_line_gap_char);
+    if before.is_empty()
+        || before.ends_with(|c| {
+            matches!(c, ',' | '.' | ';' | ':' | '!' | '?' | '(' | '[')
+                || turbo_unicode::whitespace::is_line_break(c as u32)
+        })
+    {
+        return true;
+    }
+    let Some((span, word)) = super::prev_tokens(src, toks, start).0 else { return false };
+    span.end < start
+        && with_lowercase(word, |w| {
+            matches!(w, "or" | "and" | "but" | "o" | "y" | "pero")
+                || matches!(w, "for" | "por" | "durante" | "para" | "not")
+                || matches!(w, "need" | "needs" | "require" | "requires")
+                || matches!(w, "necesito" | "necesita" | "necesitamos" | "necesitan" | "requiere" | "requieren")
+        })
+}
+
+fn duration_head(src: &str, toks: &[Span], end: u32) -> Option<(u32, turbo_grammar::time::ComparisonCue)> {
+    use turbo_grammar::time::{ComparisonCue, comparison_cue};
+    // Negated heads accept the same glued hyphens and invisible
+    // separators as widen_negated_cue. Require the whole head and link
+    // word to leave prose like `wait no more,` alone.
+    let joined = super::prev_cue_words(src, toks, end);
+    let parts: Vec<_> = joined.iter().map(|(_, word)| word.as_str()).collect();
+    if matches!(parts.as_slice(), ["no" | "not", _, "than"] | ["no", "menos", "de"])
+        && let Some((3, cue)) = comparison_cue(&parts)
+        && super::negation_gap_joins(src, (joined[0].0, parts[0]), joined[1].0)
+    {
+        return Some((joined[0].0, cue));
+    }
+    // Spanish `no más de` is read as three separate words.
+    if let (Some((_, link)), Some((_, head)), Some((sp, neg))) = super::prev_tokens(src, toks, end)
+        && link.eq_ignore_ascii_case("de")
+        && neg.eq_ignore_ascii_case("no")
+        && with_lowercase(head, crate::move_head::is_mas)
+    {
+        return Some((sp.start, ComparisonCue::Lte));
+    }
+    // Use the spaced comparison's token boundaries. A hyphen in
+    // `at-least` does not join these words.
+    let words = super::numeric_cue_words(src, toks, end);
+    let lower: Vec<_> = words.iter().map(|(_, w)| w.as_str()).collect();
+    let (n, cue) = comparison_cue(&lower)?;
+    let start = words.len() - n;
+    matches!(
+        &lower[start..],
+        ["minimum" | "maximum"]
+            | ["at", "least" | "most"]
+            | ["al", "menos"]
+            | ["como", _]
+            | ["por", "lo", "menos"]
+            | ["less" | "more" | "fewer", "than"]
+    )
+    .then_some((words[start].0.start, cue))
+}

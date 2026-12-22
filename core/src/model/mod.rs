@@ -259,6 +259,10 @@ impl Weights {
             }
             Format::OpenvinoIr => {
                 let xml = bundle.read_verified_aligned(&art.files[0])?;
+                #[cfg(feature = "npu")]
+                if m.qa.is_some() && a.family == Family::Bert {
+                    crate::npu::check_bert_qa_inputs(&xml)?;
+                }
                 let bin = bundle.read_verified_aligned(&art.files[1])?;
                 (Some(xml), Some(bin), if art.graph_input == GraphInput::Embeddings { host } else { None })
             }

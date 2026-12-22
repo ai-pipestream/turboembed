@@ -29,7 +29,7 @@ use turbo_analysis_layers::{DAY_SECONDS, Portion, Relation, TimeGrain, TimeKind}
 use turbo_grammar::engine::paragraph_break_in;
 use turbo_grammar::lang::names_day;
 
-use crate::lang_model::with_lowercase;
+use crate::lang_model::{compose_es_accents, with_lowercase};
 use crate::model::{FilterKind, QueryFilter, TemporalFilter};
 use crate::one_pass_filters::source_word_spans;
 use crate::refused_comparison::is_length_word;
@@ -62,12 +62,17 @@ fn is_bare_day_part(filter: &QueryFilter) -> bool {
         && with_lowercase(&filter.surface, |word| matches!(word, "morning" | "afternoon" | "evening" | "night"))
 }
 
+/// Keep combining accents inside a word such as `después` or `días`.
+fn word_break(c: char) -> bool {
+    !c.is_alphabetic() && !matches!(c, '\u{301}' | '\u{303}')
+}
+
 /// Whether the filter is a single plain day (not a portion, clock,
 /// multi-day range, duration, set, or possessive day), `now`, `ago`, or a
 /// calendar weekend that a relation word may move.
 fn may_follow_relation(src: &str, filter: &QueryFilter) -> bool {
     let FilterKind::Temporal(t) = &filter.kind else { return false };
-    let first = filter.surface.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
+    let first = filter.surface.split(word_break).next().unwrap_or_default();
     let ago = with_lowercase(first, |w| w == "ago");
     let present = t.value_text == "PRESENT_REF";
     let single_day = t.duration_ms.is_none() || t.duration_ms == Some(DAY_SECONDS * 1_000);
@@ -81,7 +86,7 @@ fn may_follow_relation(src: &str, filter: &QueryFilter) -> bool {
         return false;
     }
     let before = src[..filter.span.start as usize].trim_end();
-    let last = before.rsplit(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
+    let last = before.rsplit(word_break).next().unwrap_or_default();
     ago || is_plain_weekend(t)
         || (present || is_plain_day(t))
             && (with_lowercase(last, |w| is_relation(w) || is_relation_link(w)) || with_lowercase(first, is_relation))
@@ -95,7 +100,7 @@ fn may_follow_relation(src: &str, filter: &QueryFilter) -> bool {
 /// seconds ago` is.
 fn is_bounded_clock(filter: &QueryFilter) -> bool {
     let FilterKind::Temporal(t) = &filter.kind else { return false };
-    let first = filter.surface.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
+    let first = filter.surface.split(word_break).next().unwrap_or_default();
     matches!(t.kind, TimeKind::Time | TimeKind::TimeRange)
         && t.grain != TimeGrain::PartOfDay
         && matches!(t.modifier.relation, Relation::After | Relation::Before)
@@ -187,7 +192,7 @@ fn any_comparison_before(src: &str, toks: &[Span], first: u32) -> Option<u32> {
 
 /// The filter's own words name a unit of time, as `2 days ago` does.
 fn names_a_unit(filter: &QueryFilter) -> bool {
-    filter.surface.split(|c: char| !c.is_alphabetic()).any(|w| with_lowercase(w, is_unit))
+    filter.surface.split(word_break).any(|w| with_lowercase(w, is_unit))
 }
 
 /// The start of a fractional length in the same paragraph as the anchor
@@ -277,7 +282,7 @@ fn comparison_before(src: &str, toks: &[Span], length: usize, relation: usize) -
             && with_lowercase(word(neg), |neg| {
                 with_lowercase(word(cue), |head| {
                     matches!(
-                        (neg, head),
+                        (neg, compose_es_accents(head).as_ref()),
                         ("no" | "not", "less" | "more") | ("no", "menos" | "más" | "mas") | ("niet", "minder" | "meer")
                     )
                 })
@@ -291,7 +296,8 @@ fn comparison_before(src: &str, toks: &[Span], length: usize, relation: usize) -
 /// Spanish links `menos de` and `no más de`, which the shared table reads
 /// only with `no menos de`.
 fn cue_before(src: &str, toks: &[Span], length: usize) -> Option<u32> {
-    let words: Vec<String> = (length.saturating_sub(3)..length).map(|k| src[toks[k].range()].to_lowercase()).collect();
+    let words: Vec<String> =
+        (length.saturating_sub(3)..length).map(|k| compose_es_accents(&src[toks[k].range()]).to_lowercase()).collect();
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
     let taken = match words.as_slice() {
         [.., "niet", "minder" | "meer" | "langer", "dan"] | [.., "no", "menos" | "mas" | "más", "de"] => 3,
@@ -379,7 +385,7 @@ fn may_precede_relation(src: &str, filter: &QueryFilter) -> bool {
     };
     let after = src[filter.span.end as usize..]
         .trim_start_matches(|c: char| c.is_whitespace() || c == ',' || turbo_unicode::props::dash(c));
-    let word = after.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
+    let word = after.split(word_break).next().unwrap_or_default();
     with_lowercase(word, |w| if slash_date { is_part_word(w) } else { has_bare_rule(w) || is_joining_word(w) })
 }
 
@@ -521,7 +527,8 @@ pub(super) fn drop_refused_shifts(
                 while from + 3 > length && from > 0 && spaced(&src[toks[from - 1].end as usize..next(from)]) {
                     from -= 1;
                 }
-                let words: Vec<String> = toks[from..length].iter().map(|t| src[t.range()].to_lowercase()).collect();
+                let words: Vec<String> =
+                    toks[from..length].iter().map(|t| compose_es_accents(&src[t.range()]).to_lowercase()).collect();
                 let words: Vec<&str> = words.iter().map(String::as_str).collect();
                 let end = toks[length..].iter().take_while(|t| t.end <= anchor).last().map_or(anchor, |t| t.end);
                 ends_in_limit(&words)

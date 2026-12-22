@@ -168,6 +168,10 @@ extension exports the compiled blob, a load initializes that blob as a
   is not used to keep a record from matching.
   `EXACT` is UNSUPPORTED: a compiled graph computes in the dtype its
   IR fixed, never F32 throughout.
+  Extractive QA is EXPERIMENTAL at MODEL and FASTEST. It uses a
+  token-ID encoder and computes the span head on the host. The embed
+  records do not qualify the QA cell. See
+  [extractive-qa.md](extractive-qa.md) for the bundle and check.
 - **Contexts.** A context is a Level Zero context on the device and one
   in-order immediate command list, used under the context's lock.
 - **Buffers.** `HOST` only: memory the driver allocated
@@ -550,12 +554,14 @@ separately. Treat replay data like the model weights.
 ### Probe the Intel driver on Windows
 
 Copy each complete output directory to the Windows host. From the
-repository root, use Python 3.12 with the reference versions of
-OpenVINO and NumPy. Repeat for each shape with its own digest and
+repository root, use Python 3.12 with OpenVINO 2026.5.1 and NumPy 2.5.5,
+the newest releases the probe has run with on the driver. The reference
+image stays on OpenVINO 2026.3.0 for exporting, and each receipt records
+the version that wrote it. Repeat for each shape with its own digest and
 new report and log filenames.
 
 ```powershell
-python -m pip install openvino==2026.3.0 numpy==2.5.3
+python -m pip install openvino==2026.5.1 numpy==2.5.5
 $sha = Read-Host 'SHA-256 of s256/cpu.json from the exporter'
 python -m bundle.reference.deberta_probe .\s256 .\s256.json --cpu-sha256 $sha *> .\s256.log
 if ($LASTEXITCODE -ne 0) { throw 'Inspect s256.json and s256.log' }
@@ -564,12 +570,43 @@ if ($LASTEXITCODE -ne 0) { throw 'Inspect s256.json and s256.log' }
 The probe verifies all three files against the trusted CPU receipt.
 It selects the Intel driver compiler, bypasses driver caching for
 compilation and checks the compiler version and execution device on
-both the fresh model and its reimported blob. The report includes the
+both the fresh model and its reimported blob. It reads the compiler
+type on the fresh model only, since a reimported blob does not report
+one and keeps the compile it came from. The report includes the
 host OS, driver and compiler versions, compile and in-memory import
 times, and live-row differences for each case. The host CPU (F32 hint)
 and both NPU runs use the first full frame for five warm-ups followed
 by 50 synchronous calls. The median and 95th percentile include input
 and output handling.
+
+For padded inputs, `--finite-mask` replaces the masked attention score
+with the lowest finite F16 value before NPU compilation. The F32 minimum
+would round to negative infinity in F16. With every key masked, softmax
+can then produce NaNs that spread to live rows in the next layer.
+
+To investigate a reset or zero rows, try `--layers-per-stage 2`. This
+submits up to two complete encoder layers per call. Each stage runs
+on the same NPU with the full padded frame and original attention mask.
+The report gives each stage's maximum inference time and the time for
+the entire chain including host transfers and intermediate row checks.
+Use separate reports to isolate each change before combining them.
+
+```powershell
+python -m bundle.reference.deberta_probe .\s256 .\finite.json --cpu-sha256 $sha --finite-mask
+python -m bundle.reference.deberta_probe .\s256 .\split.json --cpu-sha256 $sha --layers-per-stage 2
+```
+
+Both options operate on a copy of the verified IR. The file digests
+identify the original export. The host CPU still runs that intact graph,
+and the same reference rows and limits apply to each variant.
+
+Read `cases` separately for `fresh`, `cached` and `cpu`. Match inputs by
+`case` (starting at 1), since several inputs can have the same length.
+Each completed comparison lists the metrics that missed their limits in
+`failed_limits`. An empty list means both passed. A driver exception or
+an invalid output such as a zero live row leaves the failing case and its
+`inference_ms` in the report without a verdict. This wall time includes
+host work and cannot establish whether the driver reset the device.
 
 Keep the JSON and full log together, including any refused operator.
 A missing NPU, compiler substitution, failed import or live rows outside
@@ -643,6 +680,11 @@ TURBO_TEST_BUNDLE=<bundle-dir> \
     cargo test -p turbo --features npu --test npu -- --include-ignored
 TURBO_TEST_BUNDLE=<bundle-dir> TURBO_TEST_DEVICE=npu \
     cargo test -p turbo --features npu --test conformance -- --include-ignored
+# The whole crate with the NPU named: the NPU tests run on it, and the
+# GPU-only device tests (device_lstm, device_mlm, head_bilstm_device) say
+# the npu backend has no form of their op and were skipped:
+TURBO_TEST_BUNDLE=<bundle-dir> TURBO_TEST_DEVICE=npu \
+    cargo test -p turbo --features npu
 # The NATIVE graph against the compiled IR, and the blob cache, with
 # each load's steps and times (add --release for representative times):
 TURBO_TEST_BUNDLE=<bundle-dir> \

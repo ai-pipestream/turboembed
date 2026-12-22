@@ -482,7 +482,10 @@ where they choose a reading:
   00:00 to 03:00. A move from a clock starts at the clock and stays a
   time of day: `3 hours after 5pm` is 20:00, `3 hours after 10pm` is
   01:00, and `3 horas después de las 5` is 08:00, as `después de las 5`
-  is after 05:00. Days from a clock with no date name no day, so `3 days
+  is after 05:00. In `desde hoy hasta 3 horas después de las 3`,
+  `desde hoy` starts the range at midnight and the move ends it at
+  06:00. Without `desde`, `hoy hasta las 6` gives only an upper bound.
+  Days from a clock with no date name no day, so `3 days
   after 5pm` stays a length and a bound, and Spanish `más de 3 días
   después de las 5` keeps `más de 3 días después` counted from today,
   with the hour as a filter of its own. A point that starts a range is
@@ -679,7 +682,9 @@ where they choose a reading:
   minutes starting march` is 2027-03-01 00:00 to 00:30, the next March
   1, as `30 minutes starting march 1` is. A season or fiscal year has no dates to start on,
   so the rule is refused and `2 weeks starting FY2027` reads as `2 weeks`
-  and `starting FY2027`.
+  and `starting FY2027`. A season's year stays in the query text:
+  `summer 2020`, `verano de 2020` and `zomer van 2020` do not filter
+  on all of 2020, regardless of the default language.
 - A fraction of a day or a week in `less than`, `no less than` or `more
   than N after` or `before <day>` is that many hours: `less than 1.5
   days after today` reads as `less than 36 hours after today`, `más de
@@ -1166,6 +1171,27 @@ where they choose a reading:
   `t/m` or a dash. Opened by `van` or `tussen`, counts in `uur` before a
   moved bound are the clock range (`tussen 15 en 17 uur na maandag` is
   15:00 to 17:00 and the bound), not a move.
+- In English document text, `1.5 to 3 business days from today` leaves
+  the single move `3 business days from today`. It does not start on
+  January 5. A dotted date can also introduce a calendar interval. In
+  `from 5.12 until seven business days ago`, the interval starts on May
+  12. For compound units, a bare ascending pair such as `1.2 to 3`
+  suggests counts. An explicit range such as `from … to` or `between … and`,
+  a deadline or an `until` bound favors a date. With a relative anchor
+  such as `from today` or `later`, a written half or quarter can still
+  indicate a count when the upper amount is larger. A zero shift keeps
+  the reference day. A `since` or `starting` bound keeps the date. With a named
+  holiday or calendar date as the anchor, the dotted start keeps its
+  date reading. For example,
+  `between 1.5 and 3 business days later` keeps only the move, while
+  `from 5.05 to 3 business days from today` starts on May 5. With `ago`,
+  `from 1.5 to 3 business days ago` starts on January 5, while
+  `1.5 to 3 business days ago` keeps only the move.
+- A spaced dash can introduce a comment after a deadline, as in
+  `before 2.15 - three business days required`. The parser reads
+  `after 1.5 - 3 business days of processing` as elapsed time. A bare
+  pair such as `by 5.25 - ten business days` is ambiguous and can lose
+  the deadline. Write `by May 25` when you mean a date.
 - A counted move by a length with no exact span names no window, and a
   query refuses the whole phrase: `1.5 to 3 months from today`, `between
   1.5 and 3 years before today`, `1.5 to 3 working days from today`,
@@ -1237,6 +1263,10 @@ where they choose a reading:
   following Friday. In `entre 15/06 y 3 meses después de hoy a las
   16:00`, the calendar range and the clock stand separately.
   The clock gives no clue about the date at the other end.
+  Spanish `9 días después` means nine days later. In
+  `de hoy a 9 días después de 3 en punto`, the day, the nine-day
+  duration and the strict clock bound (`después de 3 en punto`)
+  stay separate; the duration does not take the clock’s `después`.
   In `entre 1/2 y 3 meses después de hoy a las 16:00`, only the
   clock produces a filter. The fractional move stays free text.
   A clock alone can anchor a move in clock units. In `1.5 to 3 months
@@ -1286,7 +1316,9 @@ where they choose a reading:
 - Spanish `al final del día de mañana` and Dutch `aan het einde van de
   dag morgen` name the last second of tomorrow. Spanish `el día de
   mañana` and `del día de mañana` refer to tomorrow, while `de la
-  mañana` names the morning.
+  mañana` names the morning. With a weekday, `el día lunes` and
+  `del día lunes` name Monday. `desde el día lunes` and `a partir del
+  día lunes` start on that Monday, not on the reference day.
 - `early`, `mid` and `late` split a year into four-month thirds (`mid
   1989` is May to August), and a decade into 4, 3 and 3 years (`the late
   eighties` is 1987 to 1989), a split the specifications do not test.
@@ -1469,11 +1501,27 @@ language and direction:
   side of the point between them, with no day in both and none in
   neither: `analysis/query/tests/comparator_partition.rs` checks every
   pair the grammar reads.
-- In a query, Dutch `niet` negates the head after it as `no` and `not`
-  do, with whitespace between them and no hyphen: `niet meer dan 3
-  dagen geleden` is from 2026-07-11 on, as `not more than 3 days ago`
-  is, and `niet minder dan 3 dagen vanaf nu` from 2026-07-17 on.
-  `analysis/query/tests/dutch_negated_heads.rs` checks each Dutch pair.
+- In Dutch, `niet meer dan 3 dagen geleden` is from 2026-07-11 on, as
+  `not more than 3 days ago` is, and `niet minder dan 3 dagen vanaf nu`
+  is from 2026-07-17 on. Inside either head before a move from a day
+  with `na`, `vanaf` or `voor`, or a move with `geleden`, a glued hyphen
+  or invisible separator (U+200B, U+2060 or U+FEFF) can join the words
+  on one line. After `dan` the move may cross one line break, as
+  other moves may. `niet-minder-dan 3 uur na vandaag` includes 03:00
+  and later times. `analysis/query/tests/dutch_negated_heads.rs` checks the
+  bounds and `analysis/query/tests/comparison_joins.rs` checks the joins.
+- On a bare duration, the one-pass query plan accepts a single comma
+  after a complete comparison on the same line. `como mínimo, 3 días`
+  and `at least, 3 days` keep the three-day lower bound. The query
+  profile returns the same bare duration in these examples with and
+  without the comma. A comma still separates two durations (`3 min, 3
+  days`) or ends a clause (`the show is not over, 3 days`). To cross
+  the comma, the comparison must start a clause or follow a conjunction,
+  duration preposition, `not` or request, as in `book 2 rooms for
+  at least, 3 days`. In `an adult maximum, 3 days notice` and `3 days
+  notice minimum, 2 hours setup` the next duration stays bare. With
+  commas on both sides (`2 hours, at least, 3 days`), the comparison
+  starts a clause and belongs to the three days.
 - Recognizers-Text starts `less than 3 days after tomorrow` (English
   case 170) and `minder dan 3 dagen na morgen` (Dutch case 148) on
   tomorrow. This grammar leaves tomorrow out, and

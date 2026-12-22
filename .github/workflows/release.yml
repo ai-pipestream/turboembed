@@ -3,18 +3,21 @@ name: release
 # A tag v<version> publishes Linux x86_64 (cpu, cuda and npu), macOS
 # arm64 Metal, Linux aarch64 CPU, Windows x86_64 (cpu, cuda and npu) and
 # Android CPU archives with headers (the Android one holds the JNI
-# binding's libraries alone), plus turbo-kserve images on GHCR
-# (docs/release.md). workflow_dispatch builds and checks archives and
-# images without publishing. The runners execute CPU smoke checks only;
-# GPU and NPU execution and timing belong to the records in
-# benchmarks/records.
+# binding's libraries alone), the proto archive and the generated Java and
+# Python stubs, plus turbo-kserve images on GHCR, and then uploads the two
+# Python wheels to PyPI (docs/release.md). workflow_dispatch builds and
+# checks archives, stubs and images without publishing. The runners
+# execute CPU smoke checks only; GPU and NPU execution and timing belong
+# to the records in benchmarks/records.
 
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
   # Once a day the builds run on main and keep the archives as artifacts;
-  # nothing is published. Pull request CI builds and tests the workspace.
+  # nothing is published, and a failure opens or comments on a tracked
+  # issue (report-release-dry-run, below). Pull request CI builds and
+  # tests the workspace.
   schedule:
     - cron: "41 9 * * *"
 
@@ -123,6 +126,15 @@ jobs:
           docker run --rm --runtime=runc --network=none --mount "type=bind,src=$pkg,dst=/archive,readonly" \
             ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b \
             /archive/bin/release-devices "cuda npu cpu"
+      - name: serve a model from the extracted archive and check its build info
+        env:
+          ARCHIVE: ${{ steps.package.outputs.name }}
+        run: |
+          sha256sum -c "$ARCHIVE.tar.gz.sha256"
+          smoke=$(mktemp -d "$RUNNER_TEMP/turbo-linux-smoke.XXXXXX")
+          tar xzf "$ARCHIVE.tar.gz" -C "$smoke"
+          bash scripts/check-release-server.sh "$smoke/$ARCHIVE/bin/turbo-kserve" \
+            "$PWD/testdata/tiny-bert-bundle" "$(git rev-parse HEAD)"
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.package.outputs.name }}
@@ -204,6 +216,20 @@ jobs:
           shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256"
           cp "$name/BUILD" "$name.BUILD"
           echo "name=$name" >> "$GITHUB_OUTPUT"
+      # The provenance is attested after every build, in the checksums
+      # job; here install.sh checks the archive against its SHA-256 alone.
+      - name: install.sh picks the macOS archive and installs it, checked against its SHA-256
+        env:
+          ARCHIVE: ${{ steps.package.outputs.name }}
+        run: |
+          from=$(mktemp -d "$RUNNER_TEMP/turbo-macos-install.XXXXXX")
+          cp "$ARCHIVE.tar.gz" "$from/"
+          cp "$ARCHIVE.tar.gz.sha256" "$from/SHA256SUMS"
+          dest=$(/bin/sh scripts/install.sh --version "${GITHUB_REF_NAME//\//-}" --from "$from" --dir "$from/out")
+          test "$dest" = "$from/out/$ARCHIVE"
+          test -x "$dest/bin/turbo-kserve"
+          test "$(otool -D "$dest/lib/libturbo.dylib" | tail -1)" = "@rpath/libturbo.dylib"
+          rm -rf "$from"
       - name: serve a model from the extracted archive
         env:
           ARCHIVE: ${{ steps.package.outputs.name }}
@@ -211,28 +237,8 @@ jobs:
           shasum -a 256 -c "$ARCHIVE.tar.gz.sha256"
           smoke=$(mktemp -d "$RUNNER_TEMP/turbo-macos-smoke.XXXXXX")
           tar xzf "$ARCHIVE.tar.gz" -C "$smoke"
-          model="$PWD/testdata/tiny-bert-bundle"
-          check_build_info="$PWD/scripts/check-kserve-build-info.sh"
-          source_sha=$(git rev-parse HEAD)
-          cd "$smoke"
-          server="./$ARCHIVE/bin/turbo-kserve"
-          "$server" --listen 127.0.0.1:0 --metrics-listen 127.0.0.1:0 --model "bundle=$model,device=cpu,sessions=1" >server.log 2>&1 &
-          pid=$!
-          trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
-          for _ in {1..60}; do
-            kill -0 "$pid" 2>/dev/null || break
-            # Probe the loopback port assigned to this process.
-            addr=$(sed -nE 's/^turbo-kserve: listening on (127[.]0[.]0[.]1:[1-9][0-9]*)$/\1/p' server.log)
-            metrics_addr=$(sed -nE 's/^turbo-kserve: metrics on (127[.]0[.]0[.]1:[1-9][0-9]*)$/\1/p' server.log)
-            if [ -n "$addr" ] && [ -n "$metrics_addr" ] && "$server" health --addr "$addr" --service tiny-bert-bundle; then
-              kill -0 "$pid" 2>/dev/null || break
-              bash "$check_build_info" "http://$metrics_addr/metrics" "$source_sha"
-              exit 0
-            fi
-            sleep 1
-          done
-          cat server.log >&2
-          exit 1
+          bash scripts/check-release-server.sh "$smoke/$ARCHIVE/bin/turbo-kserve" \
+            "$PWD/testdata/tiny-bert-bundle" "$(git rev-parse HEAD)"
       - name: build the C example in the extracted archive and embed on the cpu
         env:
           ARCHIVE: ${{ steps.package.outputs.name }}
@@ -356,6 +362,15 @@ jobs:
           sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
           cp "$name/BUILD" "$name.BUILD"
           echo "name=$name" >> "$GITHUB_OUTPUT"
+      - name: serve a model from the extracted archive and check its build info
+        env:
+          ARCHIVE: ${{ steps.package.outputs.name }}
+        run: |
+          sha256sum -c "$ARCHIVE.tar.gz.sha256"
+          smoke=$(mktemp -d "$RUNNER_TEMP/turbo-linux-smoke.XXXXXX")
+          tar xzf "$ARCHIVE.tar.gz" -C "$smoke"
+          bash scripts/check-release-server.sh "$smoke/$ARCHIVE/bin/turbo-kserve" \
+            "$PWD/testdata/tiny-bert-bundle" "$(git rev-parse HEAD)"
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.package.outputs.name }}
@@ -520,10 +535,33 @@ jobs:
           } finally {
             Remove-Item -LiteralPath $stderr.FullName
           }
+      # Windows PowerShell 5.1, which every Windows has. The provenance is
+      # attested after every build, in the checksums job; here install.ps1
+      # checks the archive against its SHA-256 alone.
+      - name: install.ps1 installs the archive in Windows PowerShell, checked against its SHA-256
+        shell: powershell
+        env:
+          ARCHIVE: ${{ needs.windows-x86_64.outputs.archive }}
+        run: |
+          $from = Join-Path $env:RUNNER_TEMP 'install-from'
+          $out = Join-Path $env:RUNNER_TEMP 'install-out'
+          New-Item -ItemType Directory -Path $from | Out-Null
+          Copy-Item -LiteralPath "$env:ARCHIVE.zip" -Destination $from
+          Copy-Item -LiteralPath "$env:ARCHIVE.zip.sha256" -Destination (Join-Path $from 'SHA256SUMS')
+          # The installer reports on stderr, which this shell turns into errors under 'Stop'.
+          $ErrorActionPreference = 'Continue'
+          $tag = $env:GITHUB_REF_NAME.Replace('/', '-')
+          $dest = & powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install.ps1 -Version $tag -From $from -Dir $out
+          $rc = $LASTEXITCODE
+          $ErrorActionPreference = 'Stop'
+          if ($rc -ne 0) { throw "install.ps1 failed ($rc)" }
+          if ($dest -cne (Join-Path $out $env:ARCHIVE)) { throw "install.ps1 printed '$dest'" }
+          if (!(Test-Path -LiteralPath (Join-Path $dest 'bin/turbo.dll') -PathType Leaf)) { throw "install.ps1 did not install bin/turbo.dll" }
+          Remove-Item -LiteralPath $from, $out -Recurse -Force
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: serve the pinned Potion bundle from the extracted Windows archive
+      - name: serve the pinned Potion bundle from the extracted Windows archive and check its build info
         shell: pwsh
         timeout-minutes: 15
         env:
@@ -536,7 +574,8 @@ jobs:
           python -m pip install grpcio==1.85.0 grpcio-tools==1.85.0 protobuf==7.36.2
           $wheel = python clients/python/build_wheel.py --proto-dir server/proto --out-dir "$work/wheel"
           python -m pip install --no-deps $wheel
-          python clients/python/archive_smoke.py "$env:RUNNER_TEMP/$env:ARCHIVE" $model
+          $commit = git rev-parse HEAD
+          python clients/python/archive_smoke.py "$env:RUNNER_TEMP/$env:ARCHIVE" $model $commit
 
   # The cpu backend for Android, through the NDK the runner carries: the
   # JNI binding's libturbo.so for the arm64-v8a and x86_64 ABIs at API
@@ -787,6 +826,86 @@ jobs:
           path: proto-stubs-dist/*
           if-no-files-found: error
 
+  # SHA256SUMS over every asset the release publishes, and their build
+  # provenance (docs/setup/verify-downloads.md): one SLSA provenance
+  # attestation, signed with this run's identity by actions/attest, whose
+  # subjects are SHA256SUMS and every asset it lists. GitHub keeps it with
+  # the repository's attestations, and its bundle goes beside the assets
+  # as turboembed-<tag>-provenance.jsonl, so gh checks it with no login.
+  # Both installers must then install from these files with both checks
+  # required and refuse a changed archive. Every run attests, the daily
+  # and manual dry runs too; only a tag publishes.
+  checksums:
+    if: >-
+      ${{ !cancelled() &&
+        needs.linux-x86_64.result == 'success' &&
+        needs.macos-arm64-check.result == 'success' &&
+        needs.linux-aarch64.result == 'success' &&
+        needs.windows-x86_64-check.result == 'success' &&
+        needs.android.result == 'success' &&
+        needs.proto-and-stubs.result == 'success' }}
+    needs: [linux-x86_64, macos-arm64-check, linux-aarch64, windows-x86_64-check, android, proto-and-stubs]
+    # GitHub-hosted: install.sh refuses provenance from a self-hosted runner.
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: turboembed-*
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: proto-and-stubs
+          path: dist
+      - name: SHA256SUMS over every asset
+        id: sums
+        run: |
+          cp scripts/install.sh scripts/install.ps1 dist/
+          scripts/release-checksums.sh dist
+          cat dist/SHA256SUMS
+          {
+            echo "subjects<<EOF"
+            echo dist/SHA256SUMS
+            awk '{ print "dist/" $2 }' dist/SHA256SUMS
+            echo EOF
+          } >> "$GITHUB_OUTPUT"
+      - name: attest the build provenance of SHA256SUMS and every asset
+        id: attest
+        uses: actions/attest@v4
+        with:
+          subject-path: ${{ steps.sums.outputs.subjects }}
+      - name: keep the provenance bundle beside the assets
+        env:
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          ATTESTATION_URL: ${{ steps.attest.outputs.attestation-url }}
+        run: |
+          tag="${GITHUB_REF_NAME//\//-}"
+          cp "$BUNDLE" "dist/turboembed-$tag-provenance.jsonl"
+          {
+            echo "SHA256SUMS gives the SHA-256 of every asset; turboembed-$tag-provenance.jsonl is their build provenance, signed for .github/workflows/release.yml at commit ${GITHUB_SHA} (${ATTESTATION_URL})."
+            echo "gh attestation verify <asset> --repo ${GITHUB_REPOSITORY} --bundle turboembed-$tag-provenance.jsonl --signer-workflow ${GITHUB_REPOSITORY}/.github/workflows/release.yml --source-ref ${GITHUB_REF} --deny-self-hosted-runners"
+          } > dist/provenance.BUILD
+          cat dist/provenance.BUILD
+      - name: the installers install the attested archives and refuse changed ones
+        run: scripts/check-release-installers.sh dist "${GITHUB_REF_NAME//\//-}" "$GITHUB_REF" "$GITHUB_SHA"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-checksums
+          path: |
+            dist/SHA256SUMS
+            dist/turboembed-*-provenance.jsonl
+            dist/install.sh
+            dist/install.ps1
+            dist/provenance.BUILD
+          if-no-files-found: error
+
   publish:
     if: >-
       ${{ !cancelled() && github.event_name == 'push' &&
@@ -796,8 +915,9 @@ jobs:
         needs.windows-x86_64-check.result == 'success' &&
         needs.android.result == 'success' &&
         needs.proto-and-stubs.result == 'success' &&
-        needs.image-manifest.result == 'success' }}
-    needs: [linux-x86_64, macos-arm64-check, linux-aarch64, windows-x86_64-check, android, proto-and-stubs, image-manifest]
+        needs.image-manifest.result == 'success' &&
+        needs.checksums.result == 'success' }}
+    needs: [linux-x86_64, macos-arm64-check, linux-aarch64, windows-x86_64-check, android, proto-and-stubs, image-manifest, checksums]
     runs-on: ubuntu-24.04
     steps:
       # The script that publishes.
@@ -820,10 +940,107 @@ jobs:
         run: |
           cd dist
           ls -l
-          macos="turboembed-${GITHUB_REF_NAME//\//-}-macos-arm64"
+          tag="${GITHUB_REF_NAME//\//-}"
+          macos="turboembed-$tag-macos-arm64"
           test -s "$macos.tar.gz"
           test -s "$macos.tar.gz.sha256"
           test -s "$macos.BUILD"
+          # What is published is what the checksums job summed and
+          # attested: the assets SHA256SUMS lists, each as it was summed.
+          sha256sum --check --strict SHA256SUMS
+          provenance="turboembed-$tag-provenance.jsonl"
+          test -s "$provenance"
+          mapfile -t assets < <(awk '{ print $2 }' SHA256SUMS)
           for b in *.BUILD; do cat "$b"; echo; done > notes
           ../scripts/publish-release.sh "$GITHUB_REF_NAME" notes \
-            *.tar.gz *.tar.gz.sha256 *.zip *.zip.sha256 *.jar *.jar.sha256 *.pom *.pom.sha256 *.whl *.whl.sha256
+            "${assets[@]}" *.sha256 SHA256SUMS "$provenance"
+
+  # Uploads the two Python wheels to PyPI once the GitHub release is out:
+  # turboembed-proto first, then the turboembed client library that
+  # requires it. PyPI's trusted publishing authorizes this job by its
+  # workflow and the `pypi` environment, so no token is stored
+  # (docs/release.md, PyPI). Each wheel must be the one SHA256SUMS lists
+  # and attests, and PyPI must not already hold its name with other
+  # bytes. A file PyPI already holds is then skipped, so a re-run
+  # finishes an upload that stopped half way, and check-pypi-sums.sh
+  # requires PyPI's copy of each wheel to be the bytes this release built.
+  pypi:
+    if: ${{ github.event_name == 'push' && github.ref_type == 'tag' && needs.publish.result == 'success' }}
+    needs: publish
+    runs-on: ubuntu-24.04
+    environment:
+      name: pypi
+      url: https://pypi.org/project/turboembed/
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+      - uses: actions/download-artifact@v4
+        with:
+          name: proto-and-stubs
+          path: stubs
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-checksums
+          path: sums
+      - name: one wheel of each, as SHA256SUMS lists it, in a directory of its own
+        run: |
+          shopt -s nullglob
+          proto=(stubs/turboembed_proto-[0-9]*-py3-none-any.whl)
+          client=(stubs/turboembed-[0-9]*-py3-none-any.whl)
+          if ((${#proto[@]} != 1 || ${#client[@]} != 1)); then
+            echo "error: expected one turboembed_proto and one turboembed wheel, found: $(ls stubs/*.whl)" >&2
+            exit 1
+          fi
+          mkdir -p pypi/proto pypi/client
+          mv "${proto[0]}" pypi/proto/
+          mv "${client[0]}" pypi/client/
+          proto_name="$(basename "${proto[0]}")" client_name="$(basename "${client[0]}")"
+          awk -v p="$proto_name" -v c="$client_name" '$2 == p || $2 == c' sums/SHA256SUMS > wheels.sha256
+          [[ "$(wc -l < wheels.sha256)" == 2 ]] || { echo "error: SHA256SUMS does not list both wheels" >&2; exit 1; }
+          (cd pypi/proto && sha256sum --check --strict --ignore-missing ../../wheels.sha256)
+          (cd pypi/client && sha256sum --check --strict --ignore-missing ../../wheels.sha256)
+      - name: PyPI holds neither wheel's name with other bytes
+        run: scripts/check-pypi-sums.sh --if-listed pypi/proto/*.whl pypi/client/*.whl
+      - name: upload turboembed-proto
+        uses: pypa/gh-action-pypi-publish@v1.14.3
+        with:
+          packages-dir: pypi/proto/
+          skip-existing: true
+      - name: upload turboembed
+        uses: pypa/gh-action-pypi-publish@v1.14.3
+        with:
+          packages-dir: pypi/client/
+          skip-existing: true
+      - name: PyPI holds the wheels this release built
+        run: scripts/check-pypi-sums.sh pypi/proto/*.whl pypi/client/*.whl
+
+  # On a failed dry run on main (the daily run, or one started by hand),
+  # open or comment on a tracked issue that names each lane that did not
+  # pass: failures are treated as real breaks, never as flakes. A green
+  # run closes the tracked issue with that run as its evidence. The lanes
+  # are every job that a tag's publish step waits on and that a dry run
+  # runs: macos-arm64-check stands for the macOS build and its retry, and
+  # image-manifest, publish and pypi run on a tag only. A run cancelled as a
+  # whole, such as a daily run that the next one replaced, reports nothing.
+  report-release-dry-run:
+    if: >-
+      ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+        github.ref == 'refs/heads/main' }}
+    needs: [linux-x86_64, macos-arm64-check, linux-aarch64, windows-x86_64, windows-x86_64-check, android, image, proto-and-stubs, checksums]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts
+      - name: file, comment on or close the tracked issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULTS: ${{ toJSON(needs) }}
+        run: bash scripts/report-release-dry-run.sh "$RESULTS"

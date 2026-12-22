@@ -134,13 +134,15 @@ Java, Python, Go and other clients are generated from the protos in
 tagged release attaches them, built by `scripts/package-proto-stubs.sh`:
 the proto archive, a Maven artifact (`ai.pipestream:turboembed-grpc`,
 from `clients/java`) and a wheel (`turboembed-proto`, from
-`clients/python`), listed in [release.md](release.md). They are release
-assets, not in Maven Central or PyPI: a build takes the jar or wheel
-from the release, or runs the script itself against the proto files of
-the release the server runs. The clients below are written against those
-stubs alone. Python callers that want typed calls rather than messages
-can install the `turboembed` client library over the same stubs
-([clients/python](../clients/python/README.md)): embeddings, reranking
+`clients/python`), listed in [release.md](release.md). The wheel is on
+PyPI too: a Python build depends on `turboembed-proto==<version>`, the
+version of the server it calls. The Java stubs are not on Maven Central
+yet, so a Java build takes the jar from the release, or runs the script
+itself against the proto files of the release the server runs. The
+clients below are written against those stubs alone. Python callers
+that want typed calls rather than messages can install the `turboembed`
+client library over the same stubs (`pip install turboembed==<version>`,
+[clients/python](../clients/python/README.md)): embeddings, reranking
 and document analysis, with spans in code points.
 
 ## A document, end to end

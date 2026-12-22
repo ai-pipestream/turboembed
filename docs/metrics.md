@@ -69,16 +69,17 @@ connects and sends nothing is closed without an answer.
 | `process_cpu_seconds_total` | counter | none | User and system CPU time the server has used. Unix only. |
 | `process_resident_memory_bytes` | gauge | none | Resident memory of the server. Linux only. |
 | `process_start_time_seconds` | gauge | none | When the server started, in seconds since the Unix epoch. |
-| `turbo_kserve_build_info` | info | `version`, `commit` | Always 1. `version` is the crate version; `commit` is the source commit when the build set `TURBO_KSERVE_BUILD_COMMIT`, else `unknown`. A gauge in the text format. |
+| `turbo_kserve_build_info` | info | `version`, `commit` | Always 1. `version` is the crate version; `commit` is the source commit when the build set `TURBO_KSERVE_BUILD_COMMIT`, else `unknown`; release archives and images, and the published zoo image, set it to the commit they were built from (docs/release.md). A gauge in the text format. |
 | `turbo_kserve_rpc_requests_total` | counter | `rpc_system_name`, `rpc_method`, `rpc_status_code` | Completed gRPC calls. |
 | `turbo_kserve_rpc_duration_seconds` | histogram | `rpc_system_name`, `rpc_method`, `rpc_status_code` | Whole-call duration, from the request's arrival to the end of its response. For what a model's share of it was, read the `turbo_kserve_model_*` series. |
 | `turbo_kserve_inflight_streams` | gauge | none | Active streaming RPCs (`AnalyzeStream` and `AnalyzeDocumentProgressive`). |
 | `turbo_kserve_inflight_documents` | gauge | none | Documents currently executing across unary and streaming calls. |
 | `turbo_kserve_queued_documents` | gauge | none | Stream documents admitted and awaiting completion. |
 | `turbo_kserve_queued_bytes` | gauge | none | Stream document bytes admitted and awaiting completion. |
-| `turbo_kserve_model_session_requests_total` | counter | `model`, `priority`, `outcome` | Asks for a session of the model. `priority` is the lane asked in: `interactive`, `bulk`, or `none` for a call that joins neither (a `ModelInfer` without `x-turbo-priority`). `outcome` is `granted`, `busy` (refused at once with `TURBO_E_BUSY`), or `cancelled` (the deadline passed or the caller went away while it waited). An `AnalyzeStream` batch counts when it is granted its session, in `bulk`; its retries while every session is held are not asks. With request batching ([grpc.md](grpc.md), Request batching) a batch asks once for all its calls, in its lane; a call the full batching queue refuses counts as `busy`, and a call dropped from that queue because its deadline passed or its caller went away counts as `cancelled`, each in its batch's lane. A lane nothing has asked in has no series. |
+| `turbo_kserve_model_session_requests_total` | counter | `model`, `priority`, `outcome` | Asks for a session of the model. `priority` is the lane asked in: `interactive`, `bulk`, or `none` for a call that joins neither (a `ModelInfer` without `x-turbo-priority`). `outcome` is `granted`, `busy` (refused at once with `TURBO_E_BUSY`), or `cancelled` (the deadline passed or the caller went away while it waited). An `AnalyzeStream` batch counts when it is granted its session, in `bulk`; its retries while every session is held are not asks. With request batching ([grpc.md](grpc.md), Request batching) a batch asks once for all its calls, in its lane; a call the full batching queue refuses counts as `busy`, and a call dropped from that queue because its deadline passed or its caller went away counts as `cancelled`, each in its batch's lane. A `turbo:gliner` or `turbo:zero-shot-relations` step asks once for each encoder run, in its call's lane. A lane nothing has asked in has no series. |
+| `turbo_kserve_model_queue_depth` | gauge | `model`, `priority` | Asks waiting for a session of the model right now, in the `interactive` and in the `bulk` lane; each lane is there at 0. A call that joins neither lane never waits, so it is in neither. Calls that wait to join a batch (request batching) are not asks yet and are not counted. |
 | `turbo_kserve_model_queue_wait_seconds` | histogram | `model`, `priority` | How long a granted ask waited for its session. A call counts from when it asked. An initial `AnalyzeStream` batch counts once from its oldest document's admission, including the stream's batching and backlog. Each single-document retry counts from its own requeue, excluding the previous attempt. On a model with request batching ([grpc.md](grpc.md), Request batching) every batched call counts once, from its arrival to its batch's session, so the batching delay is in it. |
-| `turbo_kserve_model_session_hold_seconds` | histogram | `model` | How long a session was held per grant: writing the inputs, every forward pass, and reading the results. This is the service time the queue in front of the model sees. |
+| `turbo_kserve_model_session_hold_seconds` | histogram | `model` | How long a session was held per grant: writing the inputs, every forward pass, and reading the results. This is the service time the queue in front of the model sees. For a GLiNER, GLiNER2 or GLiREL package a grant is one encoder run. |
 | `turbo_kserve_model_device_seconds` | histogram | `model` | One forward pass on the model's device. A call that runs several batches observes each. Progressive pipeline steps run their passes inside the analysis library and are counted in the hold alone. |
 | `turbo_kserve_model_run_failures_total` | counter | `model` | Forward passes that failed on the device. |
 | `turbo_kserve_batch_size` | histogram | `model` | Rows per forward pass. `model` is empty for the batches that run no model (`AnalyzeStream` document graphs). |
@@ -112,10 +113,17 @@ The duration histograms share one set of bounds, in seconds: 0.0005,
 `turbo_kserve_batch_size` and `turbo_kserve_model_batch_requests` count
 in powers of two from 1 to 256.
 
-The `turbo_kserve_model_*` series exist for the models that run through
-a session pool. A GLiNER or GLiNER2 package model holds no pool, so it
-has none of them, under any `model` value: its encoder session shows in
-the `turbo_kserve_device_*` session gauges, its calls in
+The `turbo_kserve_model_*` series exist for the models whose sessions
+stand behind a session queue. A bundle's model is one. A GLiNER, GLiNER2
+or GLiREL package with a core encoder bundle is one too: its steps ask
+for an encoder session in their call's lane ([gliner.md](gliner.md),
+Sessions and limits in the server), so its asks, waits, waiting asks and
+holds are counted as a bundle's are. Its encoder runs happen inside the
+analysis library, so `turbo_kserve_model_device_seconds`,
+`turbo_kserve_model_run_failures_total` and `turbo_kserve_batch_size`
+count nothing for it. A package without a core bundle runs its encoder
+on the CPU with no session: nothing waits, and it has none of these
+series, under any `model` value. Its calls show in
 `turbo_kserve_rpc_duration_seconds`, and the package itself in
 `turbo_kserve_loaded_bundles`.
 
@@ -126,7 +134,8 @@ them apart:
 
 - `turbo_kserve_model_queue_wait_seconds` rises when calls stand in
   front of a model whose sessions are all held: add sessions, or look
-  at which lane is waiting.
+  at which lane is waiting. `turbo_kserve_model_queue_depth` is how many
+  stand there now.
 - `turbo_kserve_model_device_seconds` rises when the forward pass
   itself is slow: the device, the batch size
   (`turbo_kserve_batch_size`), or the sequence lengths.

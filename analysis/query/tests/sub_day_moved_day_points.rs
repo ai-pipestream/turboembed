@@ -320,30 +320,16 @@ fn negated_less_than_includes_the_shifted_instant_and_later_times() {
     ]);
 }
 
-/// The Dutch negated form reads as a lower bound, but it takes no
-/// separator or hyphen joinings: a joined negation degrades to the
-/// duration and the plain day move, with the cue words as free text.
+/// Joined Dutch negation keeps the same lower bound as the spaced head.
 #[test]
 fn dutch_negated_less_than_keeps_its_lower_bound() {
-    use QueryComparisonOp::{Eq, Gte};
     let analyzer = analyzer("nl");
-    assert_eq!(
-        rows(&analyzer, "niet minder dan 3 uur na vandaag"),
-        (
-            vec![("niet minder dan 3 uur na vandaag".to_owned(), Gte, Some(local("2026-07-14T03:00")), None)],
-            String::new()
-        )
-    );
-    assert_eq!(
-        rows(&analyzer, "niet-minder-dan 3 uur na vandaag"),
-        (
-            vec![
-                ("3 uur".to_owned(), Eq, None, None),
-                ("na vandaag".to_owned(), Gte, Some(local("2026-07-15T00:00")), None),
-            ],
-            "niet minder dan".to_owned()
-        )
-    );
+    for query in ["niet minder dan 3 uur na vandaag", "niet-minder-dan 3 uur na vandaag"] {
+        assert_eq!(
+            rows(&analyzer, query),
+            (vec![(query.to_owned(), QueryComparisonOp::Gte, Some(local("2026-07-14T03:00")), None)], String::new())
+        );
+    }
 }
 
 /// Bare three-part durations joined by separators keep their cue as

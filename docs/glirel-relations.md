@@ -131,10 +131,11 @@ Non-commercial and accept-first GLiREL checkpoints such as
 before weights load: `turbo-kserve` inspects `glirel.json`, `deberta.json`
 under `encoder/`, and `manifest.json` under `encoder-bundle/`, and refuses any
 accept-first licence with `TURBO_E_INVALID_STATE` (`FAILED_PRECONDITION`)
-unless the server is started with `--catalog-dir` and the load names a user
-who accepted that licence (`LoadBundleRequest.user` on `LoadBundle`, or
-for startup `--model` and `--config` entries the start user:
-`--catalog-user USER` / `TURBO_KSERVE_CATALOG_USER`, else `$USER`).
+unless the user has accepted it in the catalog or zoo home, or accepts it
+at startup (`--accept-terms`) or for this load (`accept_licences`).
+The user is `LoadBundleRequest.user` on `LoadBundle` and the start user
+for `--model` and `--config` entries (`--catalog-user USER` or
+`TURBO_KSERVE_CATALOG_USER`, else `$USER` or `$USERNAME`).
 Permissive GLiREL packages (`Apache-2.0`, `MIT`) load without a catalog or
 user.
 

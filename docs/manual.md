@@ -90,7 +90,7 @@ page holds a need against the models that are loaded:
 | Need | Met when |
 |---|---|
 | `task NAME` | A loaded model answers the task |
-| `profile NAME` | The server lists the profile and a loaded model provides each of the profile's required bundles: `TASK_EMBED`, `embed.sparse` (a model that gives learned sparse terms), `head.any` (a model with some task head), or one `head.*` |
+| `profile NAME` | The server lists the profile and a loaded model provides each of the profile's required bundles: a task (`TASK_EMBED`, `TASK_RERANK`, `TASK_EXTRACTIVE_QA`), `embed.sparse` (a model that gives learned sparse terms), `head.any` (a model with some task head), or one `head.*` |
 | `step NAME`, a model's head step | A loaded model lists the step in its head steps. `turbo-tagger:heads` is met by any model with a head |
 | `step NAME`, listed by a profile | One profile that lists it has its required bundles loaded |
 | `step NAME`, any other | Not held back. The server runs some steps with no model, such as `turbo-keywords:yake`, and does not list them, so the page cannot tell one from a step that does not exist. The call answers |

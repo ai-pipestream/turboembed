@@ -134,7 +134,7 @@ fn ends_on_digit(src: &str, filter: &QueryFilter) -> bool {
 /// `business` and `working` only open a length before `day` or `days`.
 /// Spanish day qualifiers belong after the day word.
 pub(super) fn standalone_qualifier(word: &str, day_follows: impl FnOnce() -> bool) -> bool {
-    match word {
+    match crate::lang_model::compose_es_accents(word).as_ref() {
         "business" | "working" => !day_follows(),
         "laboral" | "laborales" | "laborable" | "laborables" | "hábil" | "hábiles" | "habil" | "habiles" => true,
         _ => false,
