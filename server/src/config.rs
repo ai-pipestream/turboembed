@@ -41,9 +41,8 @@ pub struct Args {
     /// The models named by id (`id=`), each one of `models` by its name,
     /// whose bundle the start fills in (catalog::by_id).
     pub by_id: Vec<ModelById>,
-    /// `--accept-terms`: startup accept-first models (by `id`, or by `bundle`
-    /// with a catalog) record missing acceptances for `--catalog-user`, else
-    /// `$USER`, in the catalog's acceptance file. No variable.
+    /// `--accept-terms`: record missing accept-first terms for the start
+    /// user in the catalog or zoo home at startup. No variable.
     pub accept_terms: bool,
     /// The largest request message gRPC reads.
     pub max_message_bytes: usize,
@@ -90,8 +89,8 @@ pub struct Args {
     /// `--catalog-prefetch permissive`: install every permissive artifact
     /// in the background at start.
     pub catalog_prefetch: bool,
-    /// Optional user whose recorded catalog licence acceptances govern
-    /// startup models (`--catalog-user USER`).
+    /// Optional user whose licence acceptances in the catalog or zoo home
+    /// govern startup models (`--catalog-user USER`).
     pub catalog_user: Option<String>,
     /// The directory static models are trained into, made when absent.
     pub training_dir: Option<String>,
@@ -201,7 +200,7 @@ impl Args {
     /// The command line, with the process environment filling in what it
     /// leaves out.
     pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
-        Args::parse_with(args, |k| std::env::var(k).ok())
+        Self::parse_os(args, |k| std::env::var_os(k))
     }
 
     /// `parse` with `env` as the environment.
@@ -209,6 +208,15 @@ impl Args {
         args: impl IntoIterator<Item = String>,
         env: impl Fn(&str) -> Option<String>,
     ) -> Result<Args, String> {
+        Self::parse_os(args, |k| env(k).map(Into::into))
+    }
+
+    fn parse_os(
+        args: impl IntoIterator<Item = String>,
+        vars: impl Fn(&str) -> Option<std::ffi::OsString>,
+    ) -> Result<Args, String> {
+        // Zoo home paths need not be UTF-8. All server settings are text.
+        let env = |k: &str| vars(k)?.into_string().ok();
         let (mut listen, mut metrics_listen, mut http_listen) = (None, None, None);
         let (mut otlp_endpoint, mut otlp_protocol) = (None, None);
         let (mut max_message_bytes, mut max_stream_bytes) = (None, None);
@@ -365,7 +373,7 @@ impl Args {
         let search_snapshot_sync = switch(search_snapshot_sync, ENV_SEARCH_SNAPSHOT_SYNC)?;
         vocabulary_dir = from_env(vocabulary_dir, ENV_VOCABULARY_DIR);
         training_dir = from_env(training_dir, ENV_TRAINING_DIR);
-        let cat = catalog_flags.resolve(&env)?;
+        let cat = catalog_flags.resolve(&env, || turbo_zoo::Home::from_vars(&vars).is_some())?;
         let zoo = cat.zoo;
         #[cfg(feature = "full")]
         let (sink, sink_search_projection) = sink_flags.resolve(&env)?;

@@ -267,7 +267,7 @@ impl Server {
             return Err("prefetch needs a model catalog".into());
         }
         if serve.catalog_user.is_some() && serve.catalog.is_none() && serve.zoo_home.is_none() {
-            return Err("catalog user needs a model catalog".into());
+            return Err("catalog user needs a model catalog or a zoo home".into());
         }
         if let Some(u) = &serve.catalog_user {
             u.parse::<turbo_zoo::UserId>().map_err(|_| config::refused("--catalog-user", u, "a user name"))?;

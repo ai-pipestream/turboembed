@@ -316,7 +316,8 @@ fn end(status: Option<(Code, &str)>, meta: &MetadataMap) -> Bytes {
     envelope(2, format!("{{{}}}", parts.join(",")).as_bytes())
 }
 
-/// The server's `turbo-*` metadata (`turbo-code`, `turbo-field`), in order.
+/// All the server's ASCII `turbo-*` metadata, including `turbo-code`,
+/// `turbo-field` and repeated `turbo-licence` values, in order.
 pub(crate) fn turbo(meta: &MetadataMap) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for kv in meta.iter() {
