@@ -430,7 +430,12 @@ CARGO_TARGET_DIR=target/core cargo test -p turbo
 A `v<version>` tag on main builds five binary archives, a proto archive
 and generated client stubs, and publishes them as one GitHub release,
 each with its SHA-256 sum ([release.md](docs/release.md),
-[setup/release-archive.md](docs/setup/release-archive.md)):
+[setup/release-archive.md](docs/setup/release-archive.md)). The release
+also carries `SHA256SUMS` over every asset, their signed build
+provenance, and `install.sh` and `install.ps1`, which check an archive
+against the manifest and, where the GitHub CLI is installed, its
+provenance before they unpack it
+([setup/verify-downloads.md](docs/setup/verify-downloads.md)):
 
 | Archive | Backends | Contents |
 |---|---|---|
@@ -544,7 +549,7 @@ pages below are the reference.
 | Library and backends | [embeddings.md](docs/embeddings.md), [cpu.md](docs/cpu.md), [cuda.md](docs/cuda.md), [levelzero.md](docs/levelzero.md), [npu.md](docs/npu.md), [metal.md](docs/metal.md), [hailo.md](docs/hailo.md), [autotune.md](docs/autotune.md), [conformance.md](docs/conformance.md) |
 | Tasks and models | [reranking.md](docs/reranking.md), [extractive-qa.md](docs/extractive-qa.md), [static.md](docs/static.md), [deberta.md](docs/deberta.md), [tokenizer.md](docs/tokenizer.md) |
 | Bundles, zoo and benchmarks | [bundle.md](docs/bundle.md), [zoo.md](docs/zoo.md), [zoo-container.md](docs/zoo-container.md), [licences.md](docs/licences.md), [benchmarks.md](docs/benchmarks.md), [reference-inventory.md](docs/reference-inventory.md) |
-| Setup | [setup/README.md](docs/setup/README.md), [setup/cpu.md](docs/setup/cpu.md), [setup/cuda.md](docs/setup/cuda.md), [setup/intel-gpu.md](docs/setup/intel-gpu.md), [setup/intel-npu.md](docs/setup/intel-npu.md), [setup/apple-metal.md](docs/setup/apple-metal.md), [setup/hailo-8.md](docs/setup/hailo-8.md), [setup/hailo-10h.md](docs/setup/hailo-10h.md), [setup/bundles.md](docs/setup/bundles.md), [setup/release-archive.md](docs/setup/release-archive.md) |
+| Setup | [setup/README.md](docs/setup/README.md), [setup/cpu.md](docs/setup/cpu.md), [setup/cuda.md](docs/setup/cuda.md), [setup/intel-gpu.md](docs/setup/intel-gpu.md), [setup/intel-npu.md](docs/setup/intel-npu.md), [setup/apple-metal.md](docs/setup/apple-metal.md), [setup/hailo-8.md](docs/setup/hailo-8.md), [setup/hailo-10h.md](docs/setup/hailo-10h.md), [setup/bundles.md](docs/setup/bundles.md), [setup/release-archive.md](docs/setup/release-archive.md), [setup/verify-downloads.md](docs/setup/verify-downloads.md) |
 | Analysis model and text | [analysis.md](docs/analysis.md), [normalizers.md](docs/normalizers.md), [normalization-xray.md](docs/normalization-xray.md), [text-quality.md](docs/text-quality.md), [whitespace.md](docs/whitespace.md), [codepoint-lowercase.md](docs/codepoint-lowercase.md) |
 | Structure and segmentation | [tables.md](docs/tables.md), [structure-projection.md](docs/structure-projection.md), [structure-conformance.md](docs/structure-conformance.md), [segmentation.md](docs/segmentation.md), [lattice-prebuilt.md](docs/lattice-prebuilt.md), [unigram-chinese.md](docs/unigram-chinese.md), [langdetect.md](docs/langdetect.md) |
 | Syntax, entities and categorization | [liblinear.md](docs/liblinear.md), [crf-namefinder.md](docs/crf-namefinder.md), [dependency-parser.md](docs/dependency-parser.md), [feedforward-dependency-parser.md](docs/feedforward-dependency-parser.md), [doccat.md](docs/doccat.md), [sentiment.md](docs/sentiment.md), [coref.md](docs/coref.md) |
