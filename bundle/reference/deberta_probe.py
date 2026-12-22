@@ -8,9 +8,11 @@ import time
 
 import numpy as np
 import openvino as ov
+from openvino.properties import hint
 from openvino.properties import intel_npu as npu
 
-from .deberta_rows import differences, digest, failed_cpu_limits, frame, validate_ports, within_cpu_limits
+from .deberta_rows import (differences, digest, failed_cpu_limits, frame, precise_layers, validate_ports,
+                           within_cpu_limits)
 from .deberta_stages import StagedEncoder, finite_mask, split_encoder
 
 
@@ -106,8 +108,12 @@ def check_driver(compiled, result, version):
         raise ValueError(f"compiled by {compiler}, not the driver compiler")
 
 
-def build(core, sources, config, version, result, *, cached=False):
-    """Verify each driver submission before running the first frame."""
+def build(core, sources, config, version, result, *, cached=False, mode=None):
+    """Verify each driver submission before running the first frame.
+
+    `mode` is the execution mode of a fresh compile. A blob keeps the one
+    it was compiled with.
+    """
     if len(sources) > 1:
         result["stages"] = []
     models = []
@@ -120,8 +126,10 @@ def build(core, sources, config, version, result, *, cached=False):
             model, record["import_ms"] = timed(lambda: core.import_model(source, "NPU", config))
             check_device(model, record, version)
         else:
-            model, record["compile_ms"] = timed(lambda: core.compile_model(
-                source, "NPU", {**config, npu.bypass_umd_caching: True}))
+            options = {**config, npu.bypass_umd_caching: True}
+            if mode is not None:
+                options[hint.execution_mode] = mode
+            model, record["compile_ms"] = timed(lambda: core.compile_model(source, "NPU", options))
             check_driver(model, record, version)
         if result.setdefault("devices", record["devices"]) != record["devices"]:
             raise ValueError("stages changed execution device")
@@ -150,10 +158,19 @@ def run(core, root, report, layers_per_stage=None, use_finite_mask=False):
 
     if not report["device"] or not report["driver_version"] or not version:
         raise ValueError("missing driver or compiler identity")
+    # The compiler keeps a marked layer in F32 only in accuracy mode
+    # (deberta_stream). Without marks the compile is what it always was.
+    mode = None
+    marked = len(precise_layers(graph))
+    if marked:
+        mode = hint.ExecutionMode.ACCURACY
+        report.update(precise_layers=marked, execution_mode="ACCURACY")
     candidate = graph
     if use_finite_mask:
         report.update(stage="mask", finite_mask=True)
         candidate = finite_mask(graph)
+        if len(precise_layers(candidate)) != marked:
+            raise ValueError("the masked copy lost its precision marks")
     stages = [candidate]
     if layers_per_stage is not None:
         report.update(stage="split", layers_per_stage=layers_per_stage)
@@ -161,7 +178,7 @@ def run(core, root, report, layers_per_stage=None, use_finite_mask=False):
     del candidate
     report["stage"] = "compile"
     fresh = report["fresh"] = {}
-    models = build(core, stages, config, version, fresh)
+    models = build(core, stages, config, version, fresh, mode=mode)
     del stages
     report["stage"] = "fresh inference"
     replay(models, cases, fresh)

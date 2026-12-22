@@ -592,6 +592,47 @@ Use the new receipt digest to run the intact Windows probe on the new IR.
 Layer splitting expects the original gather graph. NPU accuracy and serving
 are tracked in #2922 and performance in #4767.
 
+The driver's compiler lowers every F32 layer to F16, and the residual
+stream of GLiNER small v2.1 does not keep its rows through that. One
+dimension of the normalised stream sits near -15 while the others stay
+near unit size, and the last layer norm scales what the stream lost by
+up to 3. `deberta_f16.py`
+shows this without a device: it rounds each layer's result to F16 on the
+CPU, once and to nearest, which is the best a device can do. A graph
+outside the row limits there is not expected to pass on the NPU. A graph
+inside them still needs the physical run.
+
+The compiler keeps a layer in F32 when two things hold together: the IR
+marks the layer with OpenVINO's `DisablePrecisionConversion` attribute,
+and the compile sets `EXECUTION_MODE_HINT` to `ACCURACY`. Either one
+alone changes nothing. The mark is matched by layer name and type when
+precision is lowered. The compiler turns a rank-3 MVN into its rank-4
+form before that, so a mark on a rank-3 MVN is lost, and an unmarked
+reshape between two marked layers is a step through F16.
+
+The stream exporter therefore moves the stream to rank 4,
+`[1, seq, hidden, 1]`, with the opset2 MVN the compiler imports as it
+is: the layer norms, their gain and bias, the residual adds with the
+bias of the branch they close, and the embedding mask. It marks each of
+those layers and leaves the attention and feed-forward branches in F16.
+It refuses a graph whose stream it cannot identify. It checks the saved
+IR on the CPU against the sealed cases, checks it again with every
+unmarked layer rounded to F16, and refuses to write an export outside the
+limits in either. The receipt lists both sets of rows, the emulated rows
+of the parent export, and the number of marked layers.
+
+```powershell
+python -m unittest bundle.reference.test_deberta_f16 bundle.reference.test_deberta_stream
+$shift = (Get-FileHash .\s256-shift\cpu.json -Algorithm SHA256).Hash.ToLower()
+python -m bundle.reference.deberta_stream .\s256-shift .\s256-stream --cpu-sha256 $shift
+```
+
+The probe compiles an IR that carries marks in accuracy mode and records
+`precise_layers` and `execution_mode` in its report. An IR without marks
+compiles as before. A reimported blob keeps the mode it was compiled
+with. The marked layers run as F32 software kernels on the NPU, so read
+the timings of the marked export as their own measurement.
+
 For padded inputs, `--finite-mask` replaces the masked attention score
 with the lowest finite F16 value before NPU compilation. The F32 minimum
 would round to negative infinity in F16. With every key masked, softmax

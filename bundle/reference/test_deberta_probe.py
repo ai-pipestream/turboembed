@@ -7,11 +7,13 @@ from unittest.mock import MagicMock, patch
 
 import numpy as np
 import openvino as ov
+from openvino.properties import hint
 from openvino.properties import intel_npu as npu
 
 from .deberta_probe import probe
 from .deberta_stages import StagedEncoder
-from .deberta_rows import digest, failed_cpu_limits, within_cpu_limits
+from .deberta_rows import digest, failed_cpu_limits, precise_layers, within_cpu_limits
+from .deberta_stream import save_marked
 
 
 class ProbeTest(unittest.TestCase):
@@ -23,8 +25,9 @@ class ProbeTest(unittest.TestCase):
         ops = ov.opset11
         ids = ops.parameter([1, 2], np.int32, name="input_ids")
         mask = ops.parameter([1, 2], np.int32, name="attention_mask")
-        values = ops.unsqueeze(ops.convert(ops.add(ids, mask), "f16"), np.array([2], np.int64))
-        ov.save_model(ov.Model([values], [ids, mask]), str(self.root / "model.xml"))
+        values = ops.unsqueeze(ops.convert(ops.add(ids, mask, name="sum"), "f16"), np.array([2], np.int64))
+        self.graph = ov.Model([values], [ids, mask])
+        ov.save_model(self.graph, str(self.root / "model.xml"))
         np.savez(self.root / "cases.npz", ids=np.array([1, 2, 3], np.int32),
                  expected=np.array([[2], [3], [4]], np.float32))
         self.cpu = {
@@ -114,6 +117,39 @@ class ProbeTest(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             self.invoke()
         self.assertEqual(self.read(), result)
+        # Without marks the compile asks for no execution mode.
+        self.assertNotIn("execution_mode", result)
+        self.assertNotIn("precise_layers", result)
+
+    def test_marked_layers_compile_in_accuracy_mode(self):
+        save_marked(ov.Core(), self.graph, ["sum"], self.root / "model.xml")
+        self.cpu.update(xml_sha256=digest(self.root / "model.xml"), bin_sha256=digest(self.root / "model.bin"))
+        core = ov.Core()
+        compiles = []
+
+        def compile_model(graph, device, options):
+            if device == "CPU":
+                return core.compile_model(graph, device, options)
+            compiles.append((options, precise_layers(graph)))
+            cpu = core.compile_model(graph, "CPU")
+            self.fresh.side_effect = cpu
+            self.fresh.export_model.side_effect = cpu.export_model
+            return self.fresh
+
+        def import_model(blob, device, options):
+            # A blob keeps the mode it was compiled with.
+            self.assertEqual(options, {"NPU_COMPILER_TYPE": npu.CompilerType.DRIVER})
+            self.cached.side_effect = core.import_model(blob, "CPU")
+            return self.cached
+
+        self.core.compile_model.side_effect = compile_model
+        self.core.import_model.side_effect = import_model
+        self.invoke()
+        self.assertEqual(compiles, [({"NPU_COMPILER_TYPE": npu.CompilerType.DRIVER, "NPU_BYPASS_UMD_CACHING": True,
+                                      "EXECUTION_MODE_HINT": hint.ExecutionMode.ACCURACY}, ["sum"])])
+        report = self.read()
+        self.assertEqual((report["status"], report["precise_layers"], report["execution_mode"]),
+                         ("measured", 1, "ACCURACY"))
 
     def test_replay_each_stage_after_import(self):
         tail = self.device()
