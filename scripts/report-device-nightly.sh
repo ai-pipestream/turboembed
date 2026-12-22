@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # After a nightly device run on main (.github/workflows/device-nightly.yml),
-# open or comment on a tracked issue for each lane that did not pass.
+# open or comment on a tracked issue for each lane that did not pass, and
+# close the issues a lane's verdict answers.
 #
 # RESULTS is the report job's `needs` as JSON: each lane's result and its
 # `outcome` output. A lane whose suite ran and failed is a real break: its
@@ -10,6 +11,10 @@
 # command, no runner took the job, the setup failed) is not a pass and
 # not a bug in the commit:
 # it gets its own issue, so nights without a device run stay visible.
+#
+# A lane that passed closes its open bug with this run as the evidence. A
+# lane that gave a verdict, passed or failed, closes its open "did not
+# run" issue: the lane ran again. A night without a verdict closes nothing.
 set -euo pipefail
 # A failed gh call inside a lookup ends the report: no issue is filed on
 # a guess.
@@ -41,6 +46,36 @@ last_pass() {
   done <<<"$runs"
 }
 
+# A title can be copied by a contributor or another workflow. An issue is
+# closed only with the Actions identity and this reporter's signature.
+signature='This issue is opened or updated by the `report` job in `.github/workflows/device-nightly.yml`.'
+
+# Close each open issue of this reporter titled with `prefix`.
+close() {
+  local prefix="$1" comment="$2" numbers number
+  numbers="$(gh issue list --repo "$repo" --state open --search "\"${prefix}\" in:title" \
+    --json number,title,author,body --jq "
+      .[] | select(.author.login == \"app/github-actions\")
+          | select(.title | startswith(\"${prefix} at \"))
+          | select(.body | contains(\"${signature}\"))
+          | .number")"
+  for number in $numbers; do
+    gh issue close "$number" --repo "$repo" --comment "$comment"
+    echo "closed #${number}"
+  done
+}
+
+# The lane ran to a verdict: its open "did not run" issue is answered.
+ran_again() {
+  local lane="$1" verdict="$2"
+  close "nightly device suite did not run: ${lane}" \
+    "The nightly \`${lane}\` device suite ran again on main at \`${sha}\` and ${verdict}.
+
+- Run: ${run_url}
+
+Closed by the \`report\` job in \`.github/workflows/device-nightly.yml\`. A later night without a verdict opens a new issue."
+}
+
 # Open the issue titled with `prefix`, or comment on the open one.
 file() {
   local prefix="$1" body="$2" comment="$3" existing
@@ -59,12 +94,23 @@ for lane in $lanes; do
   result="$(jq -r --arg l "$lane" '.[$l].result' <<<"$results")"
   outcome="$(jq -r --arg l "$lane" '.[$l].outputs.outcome // ""' <<<"$results")"
   case "$result" in
-    success | skipped) continue ;;
+    skipped) continue ;;
+    success)
+      close "nightly device suite failed: ${lane}" \
+        "The nightly \`${lane}\` device suite passed on real hardware on main at \`${sha}\`.
+
+- Run: ${run_url}
+
+Closed by the \`report\` job in \`.github/workflows/device-nightly.yml\`. A later failure opens a new issue."
+      ran_again "$lane" passed
+      continue
+      ;;
     failure | cancelled) ;;
     *) echo "report-device-nightly: lane ${lane} has the unknown result ${result}" >&2; exit 1 ;;
   esac
 
   if [ "$outcome" = failed ]; then
+    ran_again "$lane" failed
     good="$(last_pass "$lane")"
     if [ -n "$good" ]; then
       read -r good_run good_sha <<<"$good"
@@ -81,9 +127,9 @@ for lane in $lanes; do
 - Run: ${run_url}
 ${since}
 
-The run log identifies each failed build and each failed test command whose probes show an idle device on both sides of the attempt.
+The run log identifies each failed build and each failed test command whose probes show an idle device on both sides of the attempt. The next passing run of this lane on main closes this issue.
 
-This issue is opened or updated by the \`report\` job in \`.github/workflows/device-nightly.yml\`." \
+${signature}" \
       "A later nightly run of the \`${lane}\` device suite failed at \`${sha}\`.
 
 - Run: ${run_url}
@@ -105,9 +151,9 @@ Treat this as a real break. Do not dismiss it without a cause." \
 
 - Run: ${run_url}
 
-This is not a pass and not a failure of the commit: main has no device result for this night. Each further night without one adds a comment here. Close the issue once the lane runs again.
+This is not a pass and not a failure of the commit: main has no device result for this night. Each further night without one adds a comment here. The next run of this lane on main that gives a verdict closes this issue.
 
-This issue is opened or updated by the \`report\` job in \`.github/workflows/device-nightly.yml\`." \
+${signature}" \
     "The nightly \`${lane}\` device suite gave no verdict at \`${sha}\`: ${why}.
 
 - Run: ${run_url}" \
