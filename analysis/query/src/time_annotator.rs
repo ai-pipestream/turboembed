@@ -495,7 +495,6 @@ impl QueryTimeAnnotator {
             } else {
                 tok_hi
             };
-            let half_peek = self.is_spanish && crate::clock_window::peek_after_half(text, starts, ends, tok_hi);
             let day_peek = self.is_spanish && crate::clock_window::peek_after_day(text, starts, ends, tok_lo, tok_hi);
             let century_peek = self.is_spanish && crate::roman::peek_after_century(text, starts, ends, tok_lo, tok_hi);
             let peek_only = day_peek || century_peek;
@@ -525,9 +524,7 @@ impl QueryTimeAnnotator {
                 })
             {
                 ends[tok_hi] as usize
-            } else if half_peek {
-                // The grammar decides whether the half starts a count from
-                // the next word (`1 semana y media\ndocena`).
+            } else if self.is_spanish && crate::clock_window::peek_after_half(text, starts, ends, tok_hi) {
                 ends[tok_hi] as usize
             } else if self.is_spanish
                 && let Some(end) = bare_hour_follower_end(text, starts, ends, tok_hi)
