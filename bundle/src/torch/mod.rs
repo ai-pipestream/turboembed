@@ -88,6 +88,10 @@ fn read_storages(bytes: &[u8]) -> Result<(BTreeMap<String, Tensor<'_>>, u64)> {
 /// output layer tied to it, two keys over one storage. Keys are tied when
 /// they read the same bytes as the same dtype and shape; a key over the
 /// same bytes reshaped or read as another dtype is a tensor of its own.
+/// [`read`] takes only row-major tensors, so the shape fixes the stride of
+/// every dimension longer than one, and a dimension of one element steps
+/// nowhere: keys tied here read the same elements in the same order, the
+/// rule bin_to_safetensors.py ties by.
 /// Safetensors refuses overlapping tensors, so [`to_safetensors`] writes a
 /// tie once per key; a caller that knows which key it reads may leave the
 /// others out.

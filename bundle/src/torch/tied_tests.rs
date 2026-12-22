@@ -9,6 +9,12 @@ use crate::torch::{Dtype, merge_shards, read, read_sharded_to_safetensors, ties,
 /// FloatStorage of `numel` values, from value `at` on, shaped `shape` (one
 /// or two dimensions, row-major).
 fn view(name: &str, numel: u8, at: u8, shape: &[u8]) -> Vec<u8> {
+    let strides: &[u8] = if shape.len() == 2 { &[shape[1], 1] } else { &[1] };
+    strided(name, numel, at, shape, strides)
+}
+
+/// [`view`] with the given `strides`.
+fn strided(name: &str, numel: u8, at: u8, shape: &[u8], strides: &[u8]) -> Vec<u8> {
     let mut p = vec![b'X'];
     p.extend((name.len() as u32).to_le_bytes());
     p.extend(name.as_bytes());
@@ -16,9 +22,8 @@ fn view(name: &str, numel: u8, at: u8, shape: &[u8]) -> Vec<u8> {
     p.extend(b"X\x01\x00\x00\x000X\x03\x00\x00\x00cpuK");
     p.push(numel);
     p.extend([b't', b'Q', b'K', at]);
-    // TUPLE1 or TUPLE2 of the sizes, then of the row-major strides.
+    // TUPLE1 or TUPLE2 of the sizes, then of the strides.
     let tuple = [0x85, 0x86][shape.len() - 1];
-    let strides: &[u8] = if shape.len() == 2 { &[shape[1], 1] } else { &[1] };
     for dims in [shape, strides] {
         dims.iter().for_each(|&n| p.extend([b'K', n]));
         p.push(tuple);
@@ -163,4 +168,19 @@ fn the_same_bytes_in_another_shape_are_no_tie() {
     assert_eq!(tensors["flat.weight"].data.as_ptr(), tensors["grid.weight"].data.as_ptr());
     assert_eq!(tensors["grid.weight"].shape, [2, 2]);
     assert_eq!(ties(&tensors), [["grid.weight", "same.weight"]]);
+}
+
+#[test]
+fn a_dimension_of_one_ties_whatever_its_stride() {
+    // Two [1, 2] keys over one storage, strides (2, 1) and (1, 1), as
+    // `x.view(1, 2)` and `x.reshape(2, 1).t()` save them: the same elements
+    // in the same order, so one tie, as bin_to_safetensors.py finds it.
+    let mut p = vec![0x80, 2];
+    p.extend(b"ccollections\nOrderedDict\n)R(");
+    p.extend(strided("row.weight", 2, 0, &[1, 2], &[2, 1]));
+    p.extend(strided("turned.weight", 2, 0, &[1, 2], &[1, 1]));
+    p.extend(b"u.");
+    let raw: Vec<u8> = [1.5f32, -2.0].iter().flat_map(|v| v.to_le_bytes()).collect();
+    let shard = archive(&[("archive/data.pkl", &p), ("archive/data/0", &raw), ("archive/byteorder", b"little")]);
+    assert_eq!(ties(&read(&shard).unwrap()), [["row.weight", "turned.weight"]]);
 }

@@ -140,6 +140,16 @@ class BinToSafetensors(unittest.TestCase):
         self.assertNotIn("a.decoder.weight", self.tensors(out))
         self.assertEqual(settings[2:], [f"tied: a.decoder.weight left out, {DECODER} kept"])
 
+    def test_a_dimension_of_one_ties_whatever_its_stride(self):
+        # Two [1, 6] keys over one row, strides (6, 1) and (1, 1): the same
+        # elements in the same order, a tie as torch::ties finds it.
+        row = torch.randn(6, generator=torch.Generator().manual_seed(5))
+        state = OrderedDict([("row.weight", row.view(1, 6)), ("turned.weight", row.reshape(6, 1).t())])
+        self.assertNotEqual(state["row.weight"].stride(), state["turned.weight"].stride())
+        out, settings = self.run_script(state, "tied_left_out=turned.weight", name="one-row")
+        self.assertEqual(settings[2:], ["tied: turned.weight left out, row.weight kept"])
+        self.assertEqual(out, self.run_script(OrderedDict([("row.weight", row.view(1, 6))]), name="row")[0])
+
     def test_only_a_tied_alias_of_a_key_written_is_left_out(self):
         state = checkpoint()
         self.assertIn("is tied to no tensor written", self.refused(state, "tied_left_out=cls.predictions.bias"))
@@ -153,6 +163,11 @@ class BinToSafetensors(unittest.TestCase):
         back = self.tensors(self.run_script(state, name="reshaped")[0])
         self.assertTrue(torch.equal(back["grid.weight"], state[EMBED].view(4, 6)))
         del state["grid.weight"]
+        # The same shape strided another way reads the elements in another
+        # order: no tie (torch::read refuses such a tensor outright).
+        state["turned.weight"] = state[EMBED].as_strided((6, 4), (1, 6))
+        self.assertIn("is tied to no tensor written", self.refused(state, "tied_left_out=turned.weight"))
+        del state["turned.weight"]
         # Both keys of a tie left out leaves neither to read the bytes.
         both = self.refused(state, f"tied_left_out={DECODER}", f"tied_left_out={EMBED}")
         self.assertIn("is tied to no tensor written", both)

@@ -56,13 +56,18 @@ def arguments(rest):
 
 
 def same_bytes(a, b):
-    """Whether two tensors read the same elements of one storage."""
+    """Whether two tensors read the same elements of one storage in the
+    same order: the same address, dtype and shape, and the same stride
+    along every dimension longer than one. A dimension of one element steps
+    nowhere, so its stride is no part of the tensor (torch's own
+    contiguity check skips it too), and torch::ties, which reads only
+    tensors laid out row-major, groups by the same rule."""
     return (
         a.numel() > 0
         and a.data_ptr() == b.data_ptr()
         and a.dtype == b.dtype
         and a.shape == b.shape
-        and a.stride() == b.stride()
+        and all(n == 1 or s == t for n, s, t in zip(a.shape, a.stride(), b.stride()))
     )
 
 
