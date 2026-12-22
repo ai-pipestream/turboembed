@@ -104,6 +104,25 @@ pub(super) fn month_year(c: &Ctx<'_>, month: &Value, year: &Value, said: bool) -
     emit_date(c, en::cal(year_ref(year), term(month).0, 0, 0)?)
 }
 
+/// `2 de julio de 2010`, `2 de julio 2010`, `28 de febrero en 2032`:
+/// the day-month-year path takes a bare short year no more than
+/// `month_year` does, so `2 de julio 10 kg` leaves `10` to its own
+/// quantity. A short year said with a word still reads, as in
+/// `2 de julio de 10`.
+pub(super) fn md_year(c: &Ctx<'_>, v: &[Value], said: bool) -> Option<Value> {
+    if term(v.last()?).1 & SHORT != 0 && !said {
+        return None;
+    }
+    en::b_md_year(v, c)
+}
+
+/// `28 de febrero-2032`: a glued year after a day and month, a full
+/// year only, as `b_month_sep_year` takes after the month alone.
+pub(super) fn md_sep_year(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    en::full_year(v.last()?)?;
+    en::b_md_year(v, c)
+}
+
 /// `el lunes pasado`: the relative word after the weekday.
 pub(super) fn b_wd_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::b_wd_rel(&[v[1], v[0]], c)
