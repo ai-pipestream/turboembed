@@ -238,4 +238,7 @@ expect_in "TURBO_INSTALL_REQUIRE_ATTESTATION=1" "pwsh: provenance required" "$ou
 out="$(run refused "pwsh: a switch that is not 0 or 1" "$t/switch" env TURBO_INSTALL_REQUIRE_ATTESTATION=2 \
   "${p[@]}" -From dist -Dir "$t/switch")"
 expect_in "must be 0 or 1" "pwsh: a switch that is not 0 or 1" "$out"
+# PowerShell refuses a parameter it cannot bind with exit 1 (docs/setup/verify-downloads.md).
+run refused "pwsh: an unknown parameter" "$t/usage" "${p[@]}" -Frm dist -Dir "$t/usage" > /dev/null
+run refused "pwsh: a parameter without its value" "$t/usage" "${p[@]}" -From dist -Dir > /dev/null
 echo "install-test: install.ps1 installs and refuses as it should under pwsh"

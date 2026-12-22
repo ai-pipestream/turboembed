@@ -8,7 +8,8 @@ name: device-nightly
 # It never gates a merge. It is its own workflow with its own job names:
 # no job of ci.yml needs it, the required `check` does not collect it, and
 # it has no merge_group event. A red run here opens or comments on a
-# tracked issue instead (scripts/report-device-nightly.sh).
+# tracked issue instead, and the lane's next passing run closes that
+# issue (scripts/report-device-nightly.sh).
 #
 # It takes nothing from the merge queue either. Its jobs go only to the
 # runners named by the repository variables TURBO_DEVICE_CUDA and
@@ -99,10 +100,14 @@ jobs:
   # On main, a lane that failed is a tracked bug naming the commit range
   # since its last passing run, and a lane that gave no verdict (a busy
   # device, no runner) is a tracked issue of its own: never a silent pass.
+  # A lane that passed closes its open bug with this run as the evidence,
+  # and a lane that gave a verdict closes its open "did not run" issue.
+  # With every lane switched off there is nothing to report.
   report:
     if: >-
       always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' &&
-      (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
+      (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') ||
+      contains(needs.*.result, 'success'))
     needs: [cuda, levelzero]
     runs-on: ubuntu-24.04
     permissions:
@@ -111,7 +116,7 @@ jobs:
       actions: read
     steps:
       - uses: actions/checkout@v7
-      - name: file or comment on a tracked issue
+      - name: file, comment on or close a tracked issue
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RESULTS: ${{ toJSON(needs) }}

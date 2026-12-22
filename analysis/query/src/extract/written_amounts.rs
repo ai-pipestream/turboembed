@@ -120,9 +120,20 @@ pub(super) fn joins_words(gap: &str) -> bool {
 /// The tokenizer skips the fraction in `½ hours`. Include it when the
 /// time window opens on the unit or a connector in `½ to 3 days`.
 pub(crate) fn include_fraction(src: &str, start: usize, word: &str) -> usize {
-    vulgar_before(&src[..start])
+    let Some(at) = vulgar_before(&src[..start])
         .filter(|_| with_lowercase(word, |w| is_unit_start(w) || super::refused_counts::is_connector(w)))
-        .unwrap_or(start)
+    else {
+        return start;
+    };
+    // A glyph glued to a run of digits is part of their number: take the
+    // digits too, priced or not, so the grammar reads the mixed number
+    // whole (`$5½ hour ago` as `5½ hour ago` reads). A spaced glyph
+    // (`$5 ½`) stays the separate fraction it is.
+    let mut whole = at;
+    while src.as_bytes().get(whole.wrapping_sub(1)).is_some_and(u8::is_ascii_digit) {
+        whole -= 1;
+    }
+    if whole < at && !src[..whole].ends_with(['.', ',']) { whole } else { at }
 }
 
 fn vulgar_before(text: &str) -> Option<usize> {
@@ -158,7 +169,11 @@ pub(super) fn amount_ending_at(src: &str, toks: &[Span], unit: usize, end: usize
     let is = |k: usize, f: fn(&str) -> bool| with_lowercase(word(k), f);
     // A number beside a price sign is a price, which the time window
     // never takes: it is no whole part of the fraction after it (`$5 1/2
-    // hour ago`, `€5 ½ hour ago`, `5€ 1/2 hour ago`).
+    // hour ago`, `€5 ½ hour ago`, `5€ 1/2 hour ago`). A glyph glued to
+    // the whole (`$5½ hour ago`) is part of its number instead: the
+    // `turbo_numeric` money scan reads no vulgar fraction, and although
+    // the grammar money reader can read `$5½` as 5.5 where a window
+    // covers it, before a length the glued number stays with the length.
     let priced = |k: usize| is_currency_adjacent(src, toks[k].start as usize, toks[k].end as usize);
     let prev = unit.checked_sub(1);
     let tail_start = prev.map_or(0, |p| toks[p].end as usize);
@@ -166,7 +181,7 @@ pub(super) fn amount_ending_at(src: &str, toks: &[Span], unit: usize, end: usize
     if let Some(at) = vulgar_before(tail) {
         // A vulgar fraction may start a paragraph: the whole number
         // before it then belongs to the paragraph before.
-        let whole = prev.filter(|&p| is_whole(word(p)) && !priced(p) && joins_words(&tail[..at]));
+        let whole = prev.filter(|&p| is_whole(word(p)) && (!priced(p) || at == 0) && joins_words(&tail[..at]));
         let halves = tail[at..].starts_with('½');
         return Some(match whole {
             Some(p) => Amount { start: toks[p].start, first: p, fraction: true, halves },
@@ -348,7 +363,7 @@ pub(super) fn halved_amount(src: &str, toks: &[Span], unit: usize) -> Amount {
     let tail_start = prev.map_or(0, |p| toks[p].end as usize);
     let tail = &src[tail_start..toks[unit].start as usize];
     if let Some(at) = vulgar_before(tail) {
-        let whole = prev.filter(|&p| is_whole(word(p)) && !priced(p) && joins_words(&tail[..at]));
+        let whole = prev.filter(|&p| is_whole(word(p)) && (!priced(p) || at == 0) && joins_words(&tail[..at]));
         let halves = tail[at..].starts_with('½');
         return match whole {
             Some(p) => Amount { start: toks[p].start, first: p, fraction: true, halves },
