@@ -203,9 +203,20 @@ class RecordedModelTest(unittest.TestCase):
         self.assertEqual(result, {"devices": ["NPU"], "compiler_version": COMPILER_VERSION})
         # check_driver gets past the device and version, then asks for it.
         result = {}
-        with self.assertRaises(RuntimeError):
+        with self.assertRaisesRegex(RuntimeError, "NPU_COMPILER_TYPE"):
             check_driver(recorded(IMPORTED_MODEL), result, COMPILER_VERSION)
         self.assertEqual(result, {"devices": ["NPU"], "compiler_version": COMPILER_VERSION})
+
+    def test_unanswered_reads(self):
+        # A read the model refuses stops the check there, with what was read so far kept.
+        for check in (check_device, check_driver):
+            for missing, kept in (("EXECUTION_DEVICES", {}), ("NPU_COMPILER_VERSION", {"devices": ["NPU"]})):
+                with self.subTest(check=check.__name__, missing=missing):
+                    properties = {key: value for key, value in FRESH_MODEL.items() if key != missing}
+                    result = {}
+                    with self.assertRaisesRegex(RuntimeError, missing):
+                        check(recorded(properties), result, COMPILER_VERSION)
+                    self.assertEqual(result, kept)
 
     def test_device_list_forms(self):
         for devices, listed in (("NPU", ["NPU"]), (["NPU"], ["NPU"]), ("NPU.0", ["NPU.0"]), (["NPU.1"], ["NPU.1"])):
