@@ -21,7 +21,10 @@
 //! starting tomorrow`) compares the length, as it does before the bare
 //! span, and binds no span. Nor does a head bind a day that a part of the
 //! day goes on (`less than 3 days starting tomorrow morning`): the point
-//! is `tomorrow morning`, not `tomorrow`.
+//! is `tomorrow morning`, not `tomorrow`. The same holds for a day a
+//! longer point refines (`less than 3 days starting july 20 2026
+//! morning`, `less than 3 days starting the 20th of july morning`): the
+//! point is the whole headed span, not the loose day.
 
 use turbo_analysis_layers::{Modifier, Relation};
 
@@ -93,12 +96,16 @@ fn clock_length_from_a_day(v: &[Value], c: &Ctx<'_>) -> bool {
 /// morning` is christmas and a morning, `next week morning` a week and a
 /// morning), and no length starts from a part graded by `early` or
 /// `late` (`tomorrow early morning`), so there the head binds the point
-/// and the words after it stay apart.
+/// and the words after it stay apart. A day a longer point refines is
+/// cut the same way (`july 20` inside `july 20 2026 morning`, `the 20th`
+/// inside `the 20th of july morning`): the point is the longer one, and
+/// binding the match would strand the year or the month and the part.
 pub(super) fn cuts_a_part_of_day(v: &[Value], c: &Ctx<'_>) -> bool {
     let Some(TimeValue::Point { point, .. }) = v.last().and_then(|p| tval(c, p)) else { return false };
     let holiday = matches!(point.date, DateSpec::Holiday { .. } | DateSpec::HolidayNear { .. });
     (point.date.is_day() && !holiday && c.joins_previous(c.end) && day_part_follows(c))
         || (!point.date.is_day() && cuts_a_longer_point(v, c))
+        || (point.date.is_day() && !holiday && cuts_a_refined_day(v, c, point))
 }
 
 /// Whether a longer point goes on from where the point `v[last]` starts,
@@ -112,7 +119,8 @@ pub(super) fn cuts_a_part_of_day(v: &[Value], c: &Ctx<'_>) -> bool {
 /// morning`. A longer point the chart holds only across a paragraph
 /// break or a skipped address, through a token after the month
 /// (`july,`, `jul.`, `july the`, `july of`), is no reading `keep`
-/// would stand, so it cuts nothing.
+/// would stand, so it cuts nothing. A day is cut only where a longer
+/// point refines it, which is [`cuts_a_refined_day`].
 fn cuts_a_longer_point(v: &[Value], c: &Ctx<'_>) -> bool {
     if !c.joins_previous(c.end) {
         return false;
@@ -127,6 +135,45 @@ fn cuts_a_longer_point(v: &[Value], c: &Ctx<'_>) -> bool {
                 })
             })
     })
+}
+
+/// Whether the day `point` opens a longer point that names the same day
+/// more precisely, so binding the match would cut that point apart: the
+/// year on `july 20` inside `july 20 2026 morning` and the month on
+/// `the 20th` inside `the 20th of july morning`. The longer point runs
+/// on from the day in the same paragraph with no skipped address, as
+/// [`cuts_a_longer_point`] asks. A longer point with the same date
+/// (`july 20 early morning`, graded, which no length starts from, or
+/// `tomorrow at 3pm`, a clock) refines nothing and cuts nothing.
+fn cuts_a_refined_day(v: &[Value], c: &Ctx<'_>, point: Point) -> bool {
+    let DateSpec::Cal { year, month, day, weekday } = point.date else { return false };
+    if !c.joins_previous(c.end) {
+        return false;
+    }
+    let Some(last) = v.last() else { return false };
+    (c.start..c.end).any(|pos| {
+        c.nodes_at(pos, DPOINT).any(|n| n.end as usize == c.end && n.value == *last)
+            && [DPOINT, DT, DTP, DATE].into_iter().any(|dim| {
+                c.nodes_at(pos, dim).any(|n| {
+                    let longer = Ctx { start: pos, end: n.end as usize, ..*c };
+                    if n.end as usize <= c.end || longer.has_paragraph_break() || longer.has_skipped_address() {
+                        return false;
+                    }
+                    matches!(c.time_of(&n.value), Some(TimeValue::Point { point: longer_point, .. })
+                        if refines_the_day(longer_point.date, year, month, day, weekday))
+                })
+            })
+    })
+}
+
+/// Whether `date` names the same calendar day as `year`/`month`/`day`/
+/// `weekday`, opening a field the day leaves unset: a year on a month
+/// day whose year is open (`july 20` before `2026`) or a month on a
+/// bare day of the month (`the 20th` before `of july`). The same day
+/// unchanged (`july 20 2026` before `early morning`) refines nothing.
+fn refines_the_day(date: DateSpec, year: YearRef, month: u8, day: u8, weekday: u8) -> bool {
+    let DateSpec::Cal { year: y2, month: m2, day: d2, weekday: w2 } = date else { return false };
+    d2 == day && w2 == weekday && ((m2 == month && y2 != year) || (month == 0 && m2 != 0))
 }
 
 /// Whether the head of `n` words that opens the match is the tail of a
