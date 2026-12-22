@@ -4,7 +4,10 @@
 # a lane whose suite failed, a separate issue for a lane that gave no
 # verdict, and nothing for a lane that passed or was switched off. A lane
 # that passed closes its own open bug, and a lane that gave a verdict
-# closes its own open "did not run" issue.
+# closes its own open "did not run" issue. A copied title alone does not
+# make an issue the reporter's: only the Actions identity with the
+# reporter's signature is commented on or closed, so a contributor issue
+# under a copied title is left alone and a new own issue is opened.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -62,9 +65,10 @@ gh() {
       [ "$state" = open ] || { echo "gh: issue search in state $state" >&2; return 1; }
       # OPEN_ISSUES holds lines of "number title-prefix" for the open issues.
       # Each is the reporter's own, but for the numbers in BY_A_PERSON
-      # (opened by a contributor under the same title) and in UNSIGNED
-      # (opened by another workflow, without the reporter's signature).
-      local found='[]' number prefix login body
+      # (opened by a contributor under the same title), in UNSIGNED
+      # (opened by another workflow, without the reporter's signature),
+      # and in NULL_BODY (with no body at all).
+      local found='[]' number prefix login body null_body
       while read -r number prefix; do
         [ -n "$number" ] || continue
         if [ "$search" = "\"$prefix\" in:title" ]; then
@@ -72,10 +76,12 @@ gh() {
           body='- Run: an earlier run
 
 This issue is opened or updated by the `report` job in `.github/workflows/device-nightly.yml`.'
+          null_body=false
           case " ${BY_A_PERSON:-} " in *" $number "*) login=a-contributor ;; esac
           case " ${UNSIGNED:-} " in *" $number "*) body='- Run: an earlier run' ;; esac
-          found="$(jq -c --argjson n "$number" --arg t "$prefix at 0d119556fabc" --arg a "$login" --arg b "$body" \
-            '. + [{number: $n, title: $t, author: {login: $a}, body: $b}]' <<<"$found")"
+          case " ${NULL_BODY:-} " in *" $number "*) null_body=true ;; esac
+          found="$(jq -c --argjson n "$number" --arg t "$prefix at 0d119556fabc" --arg a "$login" --arg b "$body" --argjson null "$null_body" \
+            '. + [{number: $n, title: $t, author: {login: $a}, body: (if $null then null else $b end)}]' <<<"$found")"
         fi
       done <<<"${OPEN_ISSUES:-}"
       jq -r "$filter" <<<"$found"
@@ -289,6 +295,33 @@ BY_A_PERSON='3601' UNSIGNED='3602' OPEN_ISSUES='3601 nightly device suite failed
 count "$t" 0
 closes "$t" 1
 has "$t" 'CLOSE #3605'
+
+# The same fence guards where a failure is filed. A contributor issue
+# under a copied title gets no comment: with no own issue open, a new
+# one is created instead.
+t='copied title gets a new issue, not a comment'
+BY_A_PERSON='3601' OPEN_ISSUES='3601 nightly device suite failed: cuda' report "$(needs "$(lane failure failed)" "$(lane skipped)")"
+count "$t" 1
+has "$t" 'CREATE nightly device suite failed: cuda at 5b46acb87abc'
+lacks "$t" 'COMMENT #3601'
+
+# The decoy sorts first, but an own signed issue also exists: the
+# comment lands on the own issue, not on the decoy.
+t='decoy first, own issue gets the comment'
+BY_A_PERSON='3601' OPEN_ISSUES='3601 nightly device suite failed: cuda
+3602 nightly device suite failed: cuda' report "$(needs "$(lane failure failed)" "$(lane skipped)")"
+count "$t" 1
+has "$t" 'COMMENT #3602'
+lacks "$t" 'COMMENT #3601'
+lacks "$t" 'CREATE nightly device suite failed: cuda'
+
+# An Actions-authored issue with no body reads as unsigned, like the
+# unsigned one above: no comment, a new issue is opened.
+t='null body reads as unsigned'
+NULL_BODY='3601' OPEN_ISSUES='3601 nightly device suite failed: cuda' report "$(needs "$(lane failure failed)" "$(lane skipped)")"
+count "$t" 1
+has "$t" 'CREATE nightly device suite failed: cuda at 5b46acb87abc'
+lacks "$t" 'COMMENT #3601'
 
 # A gh failure aborts the report; so does a result the script does not know.
 expect_fail() {

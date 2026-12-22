@@ -47,7 +47,8 @@ last_pass() {
 }
 
 # A title can be copied by a contributor or another workflow. An issue is
-# closed only with the Actions identity and this reporter's signature.
+# reused or closed only with the Actions identity and this reporter's
+# signature; a body that is null reads as unsigned.
 signature='This issue is opened or updated by the `report` job in `.github/workflows/device-nightly.yml`.'
 
 # Close each open issue of this reporter titled with `prefix`.
@@ -57,7 +58,7 @@ close() {
     --json number,title,author,body --jq "
       .[] | select(.author.login == \"app/github-actions\")
           | select(.title | startswith(\"${prefix} at \"))
-          | select(.body | contains(\"${signature}\"))
+          | select((.body // \"\") | contains(\"${signature}\"))
           | .number")"
   for number in $numbers; do
     gh issue close "$number" --repo "$repo" --comment "$comment"
@@ -76,11 +77,19 @@ ran_again() {
 Closed by the \`report\` job in \`.github/workflows/device-nightly.yml\`. A later night without a verdict opens a new issue."
 }
 
-# Open the issue titled with `prefix`, or comment on the open one.
+# Open the issue titled with `prefix`, or comment on the open one. The
+# first matching issue is reused only with the Actions identity and this
+# reporter's signature; a copied title alone does not make it this
+# reporter's issue, so a new one is opened instead.
 file() {
   local prefix="$1" body="$2" comment="$3" existing
   shift 3
-  existing="$(gh issue list --repo "$repo" --state open --search "\"${prefix}\" in:title" --json number,title --jq '.[0].number // empty')"
+  existing="$(gh issue list --repo "$repo" --state open --search "\"${prefix}\" in:title" \
+    --json number,title,author,body --jq "
+      [.[] | select(.author.login == \"app/github-actions\")
+          | select(.title | startswith(\"${prefix} at \"))
+          | select((.body // \"\") | contains(\"${signature}\"))
+          | .number] | .[0] // empty")"
   if [ -n "$existing" ]; then
     gh issue comment "$existing" --repo "$repo" --body "$comment"
     echo "commented on #${existing}"
