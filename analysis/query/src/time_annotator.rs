@@ -210,8 +210,7 @@ impl QueryTimeAnnotator {
                 {
                     return false;
                 }
-                // Keep the hour in the window so its qualifiers and units can
-                // join it, a spelled hour before `en punto` too.
+                // Keep the hour in the window so its qualifiers and units can join it, `en punto` too.
                 is_time_ctx(text, starts[k] as usize, ends[k] as usize, is_trig[k])
                     || crate::holiday_window::in_phrase(text, starts, ends, k, self.is_spanish)
                     || crate::clock_window::is_negated_less_ctx(text, starts, ends, k)
@@ -249,8 +248,7 @@ impl QueryTimeAnnotator {
             if crate::move_head::move_word_before_head(token, lo, i) {
                 lo -= 1;
             }
-            // A Spanish window stopped by its reach in the middle of a
-            // clock (`en punto de la tarde`) goes back to the clock's hour.
+            // A window stopped by its reach inside a clock (`en punto de la tarde`) takes the clock's hour.
             let reach = finish_head(self.is_spanish, text, starts, ends, &mut lo, left_anchor, &in_time_context);
             // Keep a relation attached to a time phrase at the window boundary.
             if lo > 0
