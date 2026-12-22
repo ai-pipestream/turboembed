@@ -277,7 +277,7 @@ fn staged_hefs_require_the_recipe_calibration_digest_for_every_target() {
         let rows = fs::read_to_string(r.dir.join(&calibration.path)).unwrap().lines().count();
         let mut report = json!({
             "tool": "hailo-dataflow-compiler",
-            "tool_version": if target == "hailo10h" { "5.4.0" } else { "3.34.0" },
+            "tool_version": if target == "hailo10h" { "5.5.0" } else { "3.34.0" },
             "reproducible": true,
             "container": artifact["produced_by"]["container"],
             "settings": [format!("hw_arch={target}"), format!("seq={seq}"), "heads=4", "masked=-100.0", "seed=0",

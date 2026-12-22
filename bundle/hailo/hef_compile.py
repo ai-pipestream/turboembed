@@ -75,7 +75,7 @@ MASKED = -100.0
 
 # The targets whose HEF takes one row of bias a head, [heads, 1, seq],
 # instead of the scores' [heads, seq, seq]. Measured on the Hailo-10H with
-# Dataflow Compiler 5.4.0 only: the Hailo-8's compiler is another major
+# Dataflow Compiler 5.x only: the Hailo-8's compiler is another major
 # version.
 ROW_BIAS_TARGETS = ("hailo10h",)
 
