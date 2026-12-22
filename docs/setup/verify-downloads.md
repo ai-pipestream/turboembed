@@ -75,9 +75,11 @@ powershell -ExecutionPolicy Bypass -File install.ps1 -Version v<version>
 ```
 
 The installers write their report to stderr and the installed directory
-to stdout, and exit 0 when installed, 1 when refused and 2 on a usage
-error. They never replace an existing directory and change nothing
-outside the one they unpack: no `PATH`, profile or system directory.
+to stdout, and exit 0 when installed and 1 when refused. On a usage
+error `install.sh` exits 2; `install.ps1` exits 1, as PowerShell does
+when it cannot bind a parameter. They never replace an existing
+directory and change nothing outside the one they unpack: no `PATH`,
+profile or system directory.
 
 | `install.sh` | `install.ps1` | |
 |---|---|---|
@@ -85,7 +87,7 @@ outside the one they unpack: no `PATH`, profile or system directory.
 | `--dir <dir>` | `-Dir <dir>` | where to unpack; default: the current directory |
 | `--platform <name>` | | `linux-x86_64`, `linux-aarch64`, `macos-arm64` or `android`; default: the machine's |
 | `--from <dir>` | `-From <dir>` | use the files already in `<dir>` and download nothing |
-| `--source-ref <ref>` | `-SourceRef <ref>` | the git ref the archive must come from; default: `refs/tags/<version>` |
+| `--source-ref <ref>` | `-SourceRef <ref>` | the git ref the archive must come from; default: `refs/tags/<version>` for a `v<digit>` version, `refs/heads/<version>` for any other |
 
 `install.ps1` installs the Windows x86_64 archive. The Android archive
 holds libraries for an application module (`clients/java-jni/README.md`,
