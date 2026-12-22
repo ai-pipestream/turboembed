@@ -324,7 +324,7 @@ pub(crate) fn parse<'a>(parser: &mut Parser, text: &'a str, region: Option<Regio
         };
         consumed = end;
         dated.push((start, end));
-        let (start, relation) = super::comparison_sign(text, start, end).unwrap_or((start, Relation::None));
+        let (start, relation) = super::comparison::literal_sign(text, start, end).unwrap_or((start, Relation::None));
         out.push(Literal {
             span: Span::new(start as u32, end as u32),
             local,

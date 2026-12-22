@@ -147,6 +147,14 @@ pub(crate) static RULES: &[Rule] = &[
     rr("period_year", PERIOD, &[node(YEAR)], en::b_period_year),
     rr("period_year_word", PERIOD, &[word("año"), node(YEAR)], en::b_year_word),
     rr("period_del_year_word", PERIOD, &[word("del"), word("año"), node(YEAR)], en::b_year_word),
+    // `=2016` is the year, as in English and Dutch: a sign before it owns
+    // its own `=` (`>= 2016`), and `>= =2016` is `>=` before that year. A
+    // dash glued after the year opens a dashed date or range that Spanish
+    // reads on its own (`=2026-07-14`, `=2026-Q3`), so the `=` stays out.
+    rr("period_eq_year", PERIOD, &[word("="), node(YEAR)], |v, c| {
+        let dashed = c.after().is_some_and(|a| c.lexeme(a).glued && matches!(c.punct(a), Some('-' | '\u{2013}')));
+        (!dashed).then(|| en::b_year_word(v, c))?
+    }),
     rr("period_rel", PERIOD, &[node(RELW), node(UNIT)], b_period_rel),
     rr("period_art_rel", PERIOD, &[node(ART), node(RELW), node(UNIT)], |v, c| b_period_rel(&v[1..], c)),
     rr("period_rel_after", PERIOD, &[node(UNIT), node(RELW)], b_period_after),

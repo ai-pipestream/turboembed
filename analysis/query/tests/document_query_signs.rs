@@ -1,0 +1,167 @@
+//! A sign, and in English a relation word, bounds the same time in a
+//! document as in a query. Dutch has the English sign rules (#3734),
+//! Spanish reads `=2016` as the year as English and Dutch do (#3735), and
+//! an English sign or relation word takes the article before a time, as a
+//! query does (#3736). Each row is held on both paths: the document
+//! annotator's surface and relation, and the query filter's surface and
+//! comparison. Reference: 2026-07-14.
+
+use turbo_analysis::ViewId;
+use turbo_analysis_layers::Relation;
+use turbo_grammar::TimeAnnotator;
+use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
+
+/// A mention's surface, the document's relation and the query's comparison.
+type Want = (&'static str, Relation, QueryComparisonOp);
+
+fn document(lang: &str) -> TimeAnnotator {
+    match lang {
+        "es" => TimeAnnotator::spanish(),
+        "nl" => TimeAnnotator::dutch(),
+        _ => TimeAnnotator::english(),
+    }
+}
+
+fn query(lang: &str) -> OnePassQueryAnalyzer {
+    OnePassQueryAnalyzer::builder()
+        .with_default_language(lang)
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap()
+}
+
+/// Every row must read `want` on both paths; every miss is listed.
+fn check(lang: &str, rows: &[(&str, &[Want])]) {
+    let reference = DateTime::parse("2026-07-14T00:00").unwrap();
+    let (document, query) = (document(lang), query(lang));
+    let mut misses = Vec::new();
+    for &(text, want) in rows {
+        let times = document.find(text, ViewId::SOURCE, Some(reference));
+        let doc: Vec<(&str, Relation)> =
+            times.spans.iter().map(|(i, span)| (&text[span.range()], times.get(i).modifier.relation)).collect();
+        let plan = query.analyze(text).unwrap();
+        let filters: Vec<(&str, QueryComparisonOp)> = plan
+            .filters
+            .iter()
+            .filter(|f| matches!(f.payload, StructuredFilterPayload::Temporal(_)))
+            .map(|f| (f.surface.as_str(), f.comparison))
+            .collect();
+        let want_doc: Vec<_> = want.iter().map(|&(s, r, _)| (s, r)).collect();
+        let want_query: Vec<_> = want.iter().map(|&(s, _, op)| (s, op)).collect();
+        if doc != want_doc || filters != want_query {
+            misses.push(format!("{lang} {text:?}: document {doc:?}, query {filters:?}, want {want:?}"));
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
+#[test]
+fn dutch_signs_bound_a_document_as_a_query() {
+    use QueryComparisonOp::{Gt, Gte, Lt, Range};
+    use Relation::{After, Before, None as Plain, Since, Until};
+    check(
+        "nl",
+        &[
+            (">= 2016", &[(">= 2016", Since, Gte)]),
+            ("> 2016", &[("> 2016", After, Gte)]),
+            ("\u{2265} 2016", &[("\u{2265} 2016", Since, Gte)]),
+            ("<= maandag", &[("<= maandag", Until, Lt)]),
+            ("< morgen", &[("< morgen", Before, Lt)]),
+            ("\u{2a7d} volgende week", &[("\u{2a7d} volgende week", Until, Lt)]),
+            ("rapport >= 2016 morgen", &[(">= 2016", Since, Gte), ("morgen", Plain, Range)]),
+            ("> het weekend", &[("> het weekend", After, Gte)]),
+            ("> 15:00", &[("> 15:00", After, Gt)]),
+            ("<= = 2016", &[("<= = 2016", Until, Lt)]),
+            (">= =2016", &[(">= =2016", Since, Gte)]),
+            // The rows that agreed before the sign rules still agree.
+            (">= 2026-07-14T15:00", &[(">= 2026-07-14T15:00", Since, Gte)]),
+            ("sinds 2016", &[("sinds 2016", Since, Gte)]),
+            ("voor 2016", &[("voor 2016", Before, Lt)]),
+            // A quote marker, a line break, another operator and a
+            // bracket leave the time unsigned on both paths.
+            ("mail\n> 2016", &[("2016", Plain, Range)]),
+            ("x >\n2016", &[("2016", Plain, Range)]),
+            ("x -> 2016", &[("2016", Plain, Range)]),
+            ("!>= 2016", &[("2016", Plain, Range)]),
+            ("<2016> morgen", &[("2016", Plain, Range), ("morgen", Plain, Range)]),
+        ],
+    );
+}
+
+#[test]
+fn spanish_reads_an_equals_year_as_english_does() {
+    use QueryComparisonOp::{Gte, Range};
+    use Relation::{None as Plain, Since};
+    check(
+        "es",
+        &[
+            ("=2016", &[("=2016", Plain, Range)]),
+            ("año =2016", &[("=2016", Plain, Range)]),
+            ("año = 2016 mañana", &[("= 2016", Plain, Range), ("mañana", Plain, Range)]),
+            ("año >= =2016 mañana", &[(">= =2016", Since, Gte), ("mañana", Plain, Range)]),
+            ("año 2016", &[("año 2016", Plain, Range)]),
+            // A sign glued after another operator owns no year's `=`.
+            ("a !>= =2016", &[("=2016", Plain, Range)]),
+            // A dashed date after the `=` stays the date alone.
+            ("=2026-07-14", &[("2026-07-14", Plain, Range)]),
+        ],
+    );
+}
+
+#[test]
+fn english_signs_and_relation_words_take_the_article() {
+    use QueryComparisonOp::{Gt, Gte, Lt, Lte, Range};
+    use Relation::{After, Before, None as Plain, Since, Until};
+    check(
+        "en",
+        &[
+            ("> the 3pm", &[("> the 3pm", After, Gt)]),
+            ("<= The 3pm", &[("<= The 3pm", Until, Lte)]),
+            (">= the next week", &[(">= the next week", Since, Gte)]),
+            ("before the next week", &[("before the next week", Before, Lt)]),
+            ("after the monday", &[("after the monday", After, Gte)]),
+            ("since the 2016 release", &[("since the 2016", Since, Gte)]),
+            ("as late as the next year", &[("as late as the next year", Until, Lt)]),
+            ("prior to the following week", &[("prior to the following week", Before, Lt)]),
+            // A period that takes its own article agreed already.
+            (">= the 1990s", &[(">= the 1990s", Since, Gte)]),
+            ("> the 1990s", &[("> the 1990s", After, Gte)]),
+            ("status <= the 1990s", &[("<= the 1990s", Until, Lt)]),
+            ("before the 1990s", &[("before the 1990s", Before, Lt)]),
+            // A line break after the article, a quote marker, another
+            // operator, a markup tag and a doubled article leave the time
+            // unsigned on both paths.
+            ("> the\n3pm", &[("3pm", Plain, Range)]),
+            ("> the\n1990s", &[("1990s", Plain, Range)]),
+            ("mail\n> the 3pm", &[("3pm", Plain, Range)]),
+            ("a -> the 3pm", &[("3pm", Plain, Range)]),
+            ("<td> the 3pm", &[("3pm", Plain, Range)]),
+            ("> the the 3pm", &[("3pm", Plain, Range)]),
+        ],
+    );
+}
+
+/// A timestamp is read outside the grammar's chart; its sign reaches
+/// across one article on the same line as a sign rule's does.
+#[test]
+fn a_timestamp_takes_its_sign_across_an_article() {
+    use QueryComparisonOp::{Gt, Gte, Range};
+    use Relation::{After, None as Plain, Since};
+    check(
+        "en",
+        &[
+            ("> the 2026-07-14T15:00", &[("> the 2026-07-14T15:00", After, Gt)]),
+            (">the 2026-07-14T15:00", &[(">the 2026-07-14T15:00", After, Gt)]),
+            ("> the\n2026-07-14T15:00", &[("2026-07-14T15:00", Plain, Range)]),
+            ("a -> the 2026-07-14T15:00", &[("2026-07-14T15:00", Plain, Range)]),
+        ],
+    );
+    check(
+        "es",
+        &[
+            ("> el 2026-07-14T15:00", &[("> el 2026-07-14T15:00", After, Gt)]),
+            (">= las 2026-07-14T15:00", &[(">= las 2026-07-14T15:00", Since, Gte)]),
+            ("> el\n2026-07-14T15:00", &[("2026-07-14T15:00", Plain, Range)]),
+        ],
+    );
+}

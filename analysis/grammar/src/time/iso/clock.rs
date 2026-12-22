@@ -194,8 +194,8 @@ pub(super) fn date_free_clocks<'a>(
         }
         let seconds = hour * 3600 + minute * 60 + second;
         let Some((zone, token_end)) = clock_suffix(text, clock_end, hour, seconds, t_prefixed) else { continue };
-        let (span_start, relation) =
-            super::super::comparison_sign(text, token_start, token_end).unwrap_or((token_start, Relation::None));
+        let (span_start, relation) = super::super::comparison::literal_sign(text, token_start, token_end)
+            .unwrap_or((token_start, Relation::None));
         if b.get(token_end) == Some(&b',') && list_item(&text[token_end + 1..]) {
             breaks.push(token_end);
         }

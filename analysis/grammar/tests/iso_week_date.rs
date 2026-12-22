@@ -192,10 +192,17 @@ fn an_iso_week_date_needs_no_reference_date() {
     }
 }
 
+/// Dutch has the English sign rules, so a Dutch document bounds the week
+/// at the same edges, as the Dutch query does (#3734).
 #[test]
-fn dutch_document_keeps_the_week_unsigned() {
-    let dutch = TimeAnnotator::dutch();
-    assert_eq!(rows(&dutch, "> 2026-W29"), rows(&dutch, "2026-W29"));
+fn dutch_document_signs_the_week_as_english_does() {
+    let (dutch, english) = (TimeAnnotator::dutch(), TimeAnnotator::english());
+    for text in ["> 2026-W29", ">= 2026-W29", "< 2026-W29", "<= 2026-W29", "\u{2265} 2026-W29", "> 2026-W29-2"] {
+        let got = rows(&dutch, text);
+        assert_eq!(got, rows(&english, text), "{text}");
+        assert_eq!(got.len(), 1, "{text}");
+        assert_ne!(got[0].4, Relation::None, "{text}");
+    }
 }
 
 /// Each mention's surface and timex.
