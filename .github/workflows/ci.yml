@@ -1,195 +1,35 @@
-name: Intel Windows CPU, MiniLM and workspace on Rust 1.98
+name: Windows DeBERTa probe tests
 on:
   workflow_dispatch:
 permissions:
   contents: read
-env:
-  CARGO_INCREMENTAL: '0'
-  CARGO_PROFILE_DEV_DEBUG: '0'
-  CARGO_PROFILE_TEST_DEBUG: '0'
 jobs:
-  cpu:
+  export:
     runs-on: windows-latest
-    timeout-minutes: 165
+    timeout-minutes: 20
+    env:
+      HF_HUB_OFFLINE: "1"
+      OMP_NUM_THREADS: "2"
     steps:
-      - name: Confirm an Intel processor before starting the build
-        id: processor
-        run: |
-          $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
-          Write-Host $cpu.Name
-          if ($cpu.Manufacturer -eq 'GenuineIntel') {
-            "intel=yes" >> $env:GITHUB_OUTPUT
-          } else {
-            Write-Host "Intel evidence requires a different runner. No tests will run."
-          }
-      - run: git config --global core.autocrlf false
-        if: steps.processor.outputs.intel == 'yes'
+      - run: |
+          Get-CimInstance Win32_Processor | Select-Object Name
+          Get-CimInstance Win32_OperatingSystem | Select-Object Caption,Version,BuildNumber
+          git config --global core.autocrlf false
       - uses: actions/checkout@v7
-        if: steps.processor.outputs.intel == 'yes'
         with:
-          ref: e1443cb4256d31843d89853d0c37692be4142c69
+          ref: 4a413a4d42c47264a5450fa5554a348fd125ce7c
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@1.98
-        if: steps.processor.outputs.intel == 'yes'
-        with:
-          components: clippy
       - uses: actions/setup-python@v5
-        if: steps.processor.outputs.intel == 'yes'
         with:
           python-version: '3.12'
-      - name: Platform and build provenance
-        if: steps.processor.outputs.intel == 'yes'
+      - name: Probe with the Windows versions and simulated driver
         run: |
-          Get-CimInstance Win32_OperatingSystem | Select-Object Caption,Version,BuildNumber
-          Get-CimInstance Win32_Processor | Select-Object Name,NumberOfLogicalProcessors | Format-List
-          git fetch --depth=4 origin +refs/heads/main:refs/remotes/origin/main
+          python -m pip install -q openvino==2026.5.1 numpy==2.5.5
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          git rev-parse HEAD
-          git for-each-ref --contains HEAD refs/remotes/origin/
-          rustc -vV
-      - name: Verify the sealed MiniLM release
-        if: steps.processor.outputs.intel == 'yes'
-        shell: pwsh
+          python -c "import openvino as ov; print(ov.get_version(),ov.Core().available_devices)"
+          python -m unittest -v bundle.reference.test_deberta_probe
+      - name: Check the tiny encoder on Windows CPU
         run: |
-          $ErrorActionPreference = 'Stop'
-          $tag = 'minilm-npu-token-ids-f16-febfed530b66'
-          $hashes = @{
-            z01 = '6453d8d3c94e9c8ba0d5b0ec6983ba9770ad89bd12239828e6582903b6d3814c'
-            z02 = 'c99c374dc743c5d165a103f1f208342b50ca367fb22a41c6ef645d98d4372ef6'
-            zip = 'dce6a761626ae5c0368911a4fd011370282e2b13a9e8321d54f0153eddd89ba2'
-          }
-          Set-Location $env:RUNNER_TEMP
-          foreach ($ext in $hashes.Keys) {
-            $file = "$tag.$ext"
-            curl.exe -fsSL --retry 3 "https://github.com/ai-pipestream/turboembed/releases/download/$tag/$file" -o $file
-            if ($LASTEXITCODE -or (Get-FileHash $file).Hash -ne $hashes[$ext]) { throw "Bad part $file" }
-            Write-Host "Verified $file"
-          }
-          7z x -y "$tag.zip" -omodel
+          python -m pip install -q --extra-index-url https://download.pytorch.org/whl/cpu torch==2.14.0+cpu transformers==5.17.0 safetensors==0.8.0 onnx==1.23.0 protobuf==7.36.2
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $manifest = @(Get-ChildItem model -Filter manifest.json -Recurse | Where-Object { (Get-FileHash $_.FullName).Hash -eq 'da08a0f9f04985288e22252d16dd05ad277570913d03456527b93669603b07ec' })
-          if ($manifest.Count -ne 1) { throw 'Missing or ambiguous MiniLM manifest' }
-          "TURBO_TEST_BUNDLE=$($manifest[0].DirectoryName)" >> $env:GITHUB_ENV
-      - name: Build the release library and server
-        if: steps.processor.outputs.intel == 'yes'
-        run: cargo build --locked --release -p turbo -p turbo-kserve
-      - name: Package the CPU build using the release layout
-        if: steps.processor.outputs.intel == 'yes'
-        id: package
-        shell: bash
-        run: |
-          set -euo pipefail
-          name=turboembed-cpu-windows-x86_64
-          root="$(cygpath -u "$RUNNER_TEMP")"
-          pkg="$root/$name"
-          mkdir -p "$pkg/bin" "$pkg/lib" "$pkg/include/turbo" "$pkg/licenses"
-          cp target/release/turbo.dll target/release/turbo-kserve.exe "$pkg/bin/"
-          cp target/release/turbo.dll.lib "$pkg/lib/turbo.lib"
-          cp include/turbo/turbo.h include/turbo/turbo_backend.h "$pkg/include/turbo/"
-          cp LICENSE NOTICE "$pkg/licenses/"
-          cp docs/release.md "$pkg/README.md"
-          git rev-parse HEAD > "$pkg/BUILD"
-          rustc -vV >> "$pkg/BUILD"
-          cd "$root"
-          7z a -tzip "$name.zip" "$name"
-          sha256sum "$name.zip" | tee "$name.zip.sha256"
-          sha256sum -c "$name.zip.sha256"
-          7z x "$name.zip" -ounpacked
-          echo "PKG=$(cygpath -w "$root/unpacked/$name")" >> "$GITHUB_ENV"
-      - name: Compile the C example and inspect the unpacked DLL
-        if: steps.package.outcome == 'success' && !cancelled()
-        shell: pwsh
-        run: |
-          $pkg = $env:PKG
-          $vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
-          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-          & "$vs/Common7/Tools/Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
-          foreach ($source in 'scripts/release-devices.c','docs/setup/embed.c') {
-            $name = [IO.Path]::GetFileNameWithoutExtension($source)
-            cl.exe /nologo /std:c11 /W4 /WX "/I$pkg/include" $source "$pkg/lib/turbo.lib" "/Fo$pkg/$name.obj" "/Fe$pkg/bin/$name.exe"
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          }
-          & "$pkg/bin/release-devices.exe" cpu
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          foreach ($pair in @(@('testdata/tiny-bert-bundle',32),@($env:TURBO_TEST_BUNDLE,384))) {
-            $result = & "$pkg/bin/embed.exe" $pair[0] cpu model
-            $result
-            if ($LASTEXITCODE -or !(($result -join ' ') -match "2 vectors of $($pair[1]) values") -or ($result -match 'nan|inf')) { throw 'Invalid embedding' }
-          }
-      - name: Packaged server RPCs with the Python client
-        if: steps.package.outcome == 'success' && !cancelled()
-        run: |
-          python -m pip install grpcio==1.85.0 grpcio-tools==1.85.0 protobuf==7.36.2
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $wheel = python clients/python/build_wheel.py --proto-dir server/proto --out-dir "$env:RUNNER_TEMP/wheel"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python -m pip install $wheel
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          @'
-          import math, os, struct, subprocess, sys, tempfile
-          from pathlib import Path
-          sys.path.insert(0, "clients/python")
-          import archive_smoke as smoke
-          from turboembed_proto import turbo_analysis_pb2 as analysis
-          server = Path(os.environ["PKG"],"bin","turbo-kserve.exe")
-          model = "bundle=" + os.environ["TURBO_TEST_BUNDLE"] + ",device=cpu,sessions=1"
-          with tempfile.TemporaryDirectory() as tmp:
-              log = Path(tmp,"server.log")
-              with log.open("wb") as stream:
-                  p = subprocess.Popen([server,"--listen","127.0.0.1:0","--model",model],cwd=tmp,stdout=stream,stderr=subprocess.STDOUT)
-                  try:
-                      endpoint = smoke.serving_endpoint(p,log)
-                      with smoke.grpc.insecure_channel(endpoint) as channel:
-                          stub = smoke.turbo_analysis_pb2_grpc.AnalysisServiceStub(channel)
-                          caps = stub.Capabilities(analysis.CapabilitiesRequest(),timeout=30)
-                          loaded, = caps.bundles
-                          profiles = [x.name for x in caps.profiles]
-                          print("Capabilities", loaded.name, loaded.task, profiles)
-                          assert loaded.task=="TASK_EMBED" and "default-v1" in profiles
-                          service = smoke.open_inference_grpc_pb2_grpc.GRPCInferenceServiceStub(channel)
-                          request = smoke.kserve.ModelInferRequest(model_name=loaded.name)
-                          request.inputs.add(name="texts",datatype="BYTES",shape=[2]).contents.bytes_contents.extend([b"hello",b"world"])
-                          response = service.ModelInfer(request,timeout=30)
-                          output, = response.outputs
-                          raw, = response.raw_output_contents
-                          assert output.name=="vectors" and output.datatype=="FP32" and list(output.shape)==[2,384]
-                          vectors = struct.unpack("<768f",raw)
-                          assert all(map(math.isfinite,vectors)) and any(vectors[:384]) and any(vectors[384:])
-                          print("ModelInfer passed, 2 finite nonzero FP32 vectors of 384")
-                          smoke.run_progressive(stub,loaded.name)
-                  finally:
-                      p.terminate()
-                      p.wait(timeout=10)
-                      print(log.read_text(encoding="utf8",errors="replace")[-1200:])
-          '@ | python -B -
-      - name: Record CPU latency on the sealed bundle
-        if: steps.package.outcome == 'success' && !cancelled()
-        run: |
-          git status --porcelain
-          cargo run --locked --release -p turbo-bench -- record --bundle "$env:TURBO_TEST_BUNDLE" --device cpu --precision model --no-tei --out "$env:RUNNER_TEMP/records"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Get-ChildItem "$env:RUNNER_TEMP/records/*.json" | Get-FileHash | Format-List
-      - uses: actions/upload-artifact@v4
-        if: steps.package.outcome == 'success' && !cancelled()
-        with:
-          name: windows-cpu-record
-          path: ${{ runner.temp }}/records/*.json
-          retention-days: 7
-          if-no-files-found: warn
-      - name: CPU conformance on the sealed bundle
-        if: steps.package.outcome == 'success' && !cancelled()
-        run: cargo test --locked -p turbo --test conformance -- --include-ignored --nocapture
-
-      - name: Workspace Clippy
-        if: steps.package.outcome == 'success' && !cancelled()
-        run: |
-          Remove-Item Env:TURBO_TEST_BUNDLE
-          Get-PSDrive -PSProvider FileSystem
-          cargo clippy --locked --workspace --all-targets -- -D warnings
-      - name: Full CPU workspace without per-test skips
-        if: steps.package.outcome == 'success' && !cancelled()
-        run: |
-          Remove-Item Env:TURBO_TEST_BUNDLE
-          Get-PSDrive -PSProvider FileSystem
-          cargo test --locked --workspace --no-fail-fast
-
+          python -m unittest -v bundle.reference.test_deberta_ir
