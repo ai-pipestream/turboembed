@@ -1189,7 +1189,11 @@ In what a release holds:
   client generated before this reads the kind as an unknown number. A
   document graph records such a failure as a new error record, which an
   older reader refuses (docs/grpc.md, Flags; docs/gliner.md, Sessions
-  and limits in the server) (#4776).
+  and limits in the server). In the library the same holds for an
+  annotator whose encoder run a run gate or session source refuses with
+  `BUSY`: it fails with `Error::Busy`, and `SchemaAnnotator` does too,
+  through the new `ExtractError::Busy` (docs/schema-extract.md, Layers)
+  (#4776).
 
 ### Fixed
 

@@ -26,7 +26,8 @@ use turbo::manifest::Family;
 use turbo::status::{Error, invalid};
 use turbo::turbo_token_range;
 use turbo_analysis_embed::Rows;
-use turbo_analysis_embed::encoder::{RunFailure, RunGate, SessionRunStatus, SessionRuns};
+pub use turbo_analysis_embed::encoder::{Admitted, RunFailure, RunGate};
+use turbo_analysis_embed::encoder::{SessionRunStatus, SessionRuns};
 pub use turbo_analysis_embed::{Device, EncoderOptions, Precision, SessionPlacement};
 
 mod warm;
