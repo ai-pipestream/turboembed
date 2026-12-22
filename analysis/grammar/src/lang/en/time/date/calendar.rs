@@ -207,7 +207,20 @@ fn counts_unit(c: &Ctx<'_>) -> bool {
             !span.has_paragraph_break() && !span.has_skipped_address()
         })
     };
-    unit_at(end) || (connector(end) && c.nodes_at(end + 1, AMOUNT).any(|amount| unit_at(amount.end as usize)))
+    if unit_at(end) {
+        return true;
+    }
+    // `on 5.12 and a few days later` starts with an explicit date.
+    // `between 1.5 and 3 days` still names a pair of counts.
+    if !connector(end) || (c.word(end) == "and" && c.before().is_some_and(|i| c.word(i) == "on")) {
+        return false;
+    }
+    // Zero is a valid shift but not a positive AMOUNT. A duration
+    // can also join the count to its unit with a hyphen.
+    let after_count = |i| unit_at(i) || (i < c.lexed.len() && c.word(i) == "-" && unit_at(i + 1));
+    c.nodes_at(end + 1, AMOUNT)
+        .chain(c.nodes_at(end + 1, crate::lang::en::NUM))
+        .any(|amount| after_count(amount.end as usize))
 }
 
 pub(in crate::lang) fn b_md_dot(_: &[Value], c: &Ctx<'_>) -> Option<Value> {

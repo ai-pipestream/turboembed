@@ -66,3 +66,25 @@ fn counted_business_day_windows_require_whole_counts_in_both_query_apis() {
         }
     }
 }
+
+#[test]
+fn zero_as_an_upper_count_keeps_the_reference_day() {
+    let date = Date::new(2026, 7, 14).unwrap();
+    let analyzer = OnePassQueryAnalyzer::builder().with_reference_date(date).build().unwrap();
+    let profile = turbo_query::QueryAnalysisProfile::with_reference_date(date);
+    for tail in ["0 days from today", "0 days ago"] {
+        let query = format!("1.5 to {tail}");
+        let plan = analyzer.analyze(&query).unwrap();
+        let analysis = profile.analyze(&query).unwrap();
+        let [filter] = plan.filters.as_slice() else { panic!("{query}") };
+        let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{query}") };
+        let (f, u) = analysis.temporal_filters().next().unwrap();
+        assert_eq!(analysis.filters.len(), 1);
+        assert_eq!((&query[filter.span.range()], &query[f.span.range()]), (tail, tail));
+        assert_eq!((&*plan.free_text, &*analysis.free_text), ("1.5", "1.5"));
+        for time in [t, u] {
+            assert_eq!(time.start_epoch_seconds, DateTime::parse("2026-07-14T00:00").map(DateTime::local_seconds));
+            assert_eq!(time.end_epoch_seconds, DateTime::parse("2026-07-15T00:00").map(DateTime::local_seconds));
+        }
+    }
+}

@@ -256,3 +256,35 @@ fn a_decimal_count_is_not_the_calendar_start_of_a_business_day_move() {
         assert_eq!(actual, [(surface, timex, seconds(start), end.and_then(seconds))], "{phrase}");
     }
 }
+
+#[test]
+fn a_zero_or_hyphenated_upper_count_does_not_turn_the_fraction_into_a_date() {
+    let annotator = TimeAnnotator::english();
+    for (tail, expected) in [
+        ("0 days from today", "2026-07-14"),
+        ("0 days ago", "2026-07-14"),
+        ("0 business days from today", "2026-07-14"),
+        ("zero working days from today", "2026-07-14"),
+        ("3-business days from today", "2026-07-17"),
+    ] {
+        let text = format!("1.5 to {tail}");
+        let rows = annotator.find(&text, ViewId::SOURCE, DateTime::parse("2026-07-14T00:00"));
+        let mut spans = rows.spans.iter();
+        let (i, span) = spans.next().unwrap_or_else(|| panic!("{text}"));
+        assert_eq!((&text[span.range()], rows.get(i).timex), (tail, expected), "{text}");
+        assert_eq!(rows.get(i).start, DateTime::parse(&format!("{expected}T00:00")).map(DateTime::local_seconds));
+        assert_eq!(rows.get(i).end, None);
+        assert!(spans.next().is_none(), "{text}");
+    }
+}
+
+#[test]
+fn a_conjunction_after_a_date_can_introduce_an_independent_duration() {
+    let annotator = TimeAnnotator::english();
+    for amount in ["a few days", "several days", "two business days", "twenty three days", "a couple of days"] {
+        let text = format!("The outage started on 5.12 and {amount} later it was fixed.");
+        let rows = annotator.find(&text, ViewId::SOURCE, DateTime::parse("2026-07-14T00:00"));
+        let (i, span) = rows.spans.iter().next().unwrap_or_else(|| panic!("{text}"));
+        assert_eq!((&text[span.range()], rows.get(i).timex), ("5.12", "XXXX-05-12"), "{text}");
+    }
+}
