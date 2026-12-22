@@ -482,7 +482,10 @@ where they choose a reading:
   00:00 to 03:00. A move from a clock starts at the clock and stays a
   time of day: `3 hours after 5pm` is 20:00, `3 hours after 10pm` is
   01:00, and `3 horas después de las 5` is 08:00, as `después de las 5`
-  is after 05:00. Days from a clock with no date name no day, so `3 days
+  is after 05:00. In `desde hoy hasta 3 horas después de las 3`,
+  `desde hoy` starts the range at midnight and the move ends it at
+  06:00. Without `desde`, `hoy hasta las 6` gives only an upper bound.
+  Days from a clock with no date name no day, so `3 days
   after 5pm` stays a length and a bound, and Spanish `más de 3 días
   después de las 5` keeps `más de 3 días después` counted from today,
   with the hour as a filter of its own. A point that starts a range is
