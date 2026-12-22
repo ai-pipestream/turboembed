@@ -135,6 +135,11 @@ jobs:
         run: uv run --no-project --isolated --managed-python --python 3.13 python -B -m unittest discover -s scripts -p test_approval_gate.py
       - name: release publishing marks pre-releases and the latest release
         run: uv run --no-project --isolated --managed-python --python 3.13 scripts/publish-release-test.sh
+      # GitHub's hosted Ubuntu carries pwsh, so there install.ps1 is tested too.
+      - name: the release manifest and installers install and refuse as they should
+        env:
+          TURBO_TEST_REQUIRE_PWSH: ${{ runner.environment == 'github-hosted' && '1' || '0' }}
+        run: scripts/install-test.sh
       - name: runner supervisor removes its registration
         run: uv run --no-project --isolated --managed-python --python 3.13 scripts/runner-supervise-test.sh
       - name: runner work volume guards
