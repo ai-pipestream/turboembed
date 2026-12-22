@@ -14,7 +14,9 @@ on:
     tags: ["v*"]
   workflow_dispatch:
   # Once a day the builds run on main and keep the archives as artifacts;
-  # nothing is published. Pull request CI builds and tests the workspace.
+  # nothing is published, and a failure opens or comments on a tracked
+  # issue (report-release-dry-run, below). Pull request CI builds and
+  # tests the workspace.
   schedule:
     - cron: "41 9 * * *"
 
@@ -951,3 +953,30 @@ jobs:
           for b in *.BUILD; do cat "$b"; echo; done > notes
           ../scripts/publish-release.sh "$GITHUB_REF_NAME" notes \
             "${assets[@]}" *.sha256 SHA256SUMS "$provenance"
+
+  # On a failed dry run on main (the daily run, or one started by hand),
+  # open or comment on a tracked issue that names each lane that did not
+  # pass: failures are treated as real breaks, never as flakes. A green
+  # run closes the tracked issue with that run as its evidence. The lanes
+  # are every job that a tag's publish step waits on and that a dry run
+  # runs: macos-arm64-check stands for the macOS build and its retry, and
+  # image-manifest and publish run on a tag only. A run cancelled as a
+  # whole, such as a daily run that the next one replaced, reports nothing.
+  report-release-dry-run:
+    if: >-
+      ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+        github.ref == 'refs/heads/main' }}
+    needs: [linux-x86_64, macos-arm64-check, linux-aarch64, windows-x86_64, windows-x86_64-check, android, image, proto-and-stubs, checksums]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts
+      - name: file, comment on or close the tracked issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULTS: ${{ toJSON(needs) }}
+        run: bash scripts/report-release-dry-run.sh "$RESULTS"

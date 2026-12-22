@@ -18,6 +18,8 @@ comments on a tracked issue; it does not hold a merge. The next green
 run on main closes that issue, naming the run and head it passed at.
 The reporter checks for the Actions bot as author, the hourly failure
 title prefix and the `report-main-hourly` signature in the issue body.
+The daily release dry run reports its breaks the same way, under its own
+title prefix and signature (docs/release.md).
 
 `changes` checks Rust source length and formatting before dispatching
 builds. It compiles the line-limit test directly with `rustc`, using the
