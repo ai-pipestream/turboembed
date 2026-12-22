@@ -28,7 +28,7 @@ fn read(path: &str) -> String {
 
 /// The workflow without its comment lines, so a word in a comment is not
 /// taken for a key.
-fn uncommented(workflow: &str) -> String {
+pub(crate) fn uncommented(workflow: &str) -> String {
     workflow.lines().filter(|l| !l.trim_start().starts_with('#')).collect::<Vec<_>>().join("\n")
 }
 
@@ -45,7 +45,7 @@ fn top_level<'a>(code: &'a str, key: &str) -> &'a str {
 }
 
 /// The job ids, and each job's own text.
-fn jobs(code: &str) -> Vec<(&str, String)> {
+pub(crate) fn jobs(code: &str) -> Vec<(&str, String)> {
     let mut out: Vec<(&str, String)> = Vec::new();
     for line in top_level(code, "jobs").lines().skip(1) {
         let indent = line.len() - line.trim_start().len();
@@ -64,7 +64,7 @@ fn job(jobs: &[(&str, String)], id: &str) -> String {
 }
 
 /// The value of a job-level `key:`, folded to one line.
-fn key(job: &str, key: &str) -> String {
+pub(crate) fn key(job: &str, key: &str) -> String {
     let mut lines = job.lines();
     let first = lines
         .by_ref()
