@@ -249,6 +249,12 @@ fn a_busy_error_round_trips_through_records_and_wire() {
     let graph = export(&doc, &codecs).unwrap();
     assert_eq!(graph.layers[0].status, StatusRecord::Failed(ErrorRecord::Busy { annotator: "turbo:gliner".into() }));
     let wire = graph.to_bytes().unwrap();
+    // The demo page's reader walks the same bytes (demo/web/test/graphwire.test.ts).
+    let fixture = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/document-graph-busy.bin");
+    if std::env::var_os("TURBO_UPDATE_FIXTURE").is_some() {
+        std::fs::write(fixture, &wire).unwrap();
+    }
+    assert_eq!(wire, std::fs::read(fixture).unwrap(), "export bytes differ from the checked-in fixture");
     assert_eq!(DocumentGraph::from_bytes(&wire).unwrap(), graph);
     // The borrowed reader steps over the record to the layers after it.
     let dir = DocumentGraphRef::parse(&wire).unwrap();

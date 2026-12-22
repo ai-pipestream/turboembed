@@ -12045,6 +12045,8 @@ function error(c) {
         ]);
       case 12:
         return one2("over limit", [str(c2, "annotator"), str(c2, "limit"), u32(c2, "max"), u32(c2, "got")]);
+      case 13:
+        return one2("busy", [str(c2, "annotator")]);
       default:
         throw tagError(c2, "an error", tag);
     }
