@@ -74,7 +74,7 @@ pub(super) fn drop_impossible_months(doc: &Document, filters: &mut Vec<QueryFilt
         }
         let impossible = |month: usize, day: usize| {
             let day_word = word(day);
-            if day_word.len() > 4 || !day_word.as_bytes().first().is_some_and(u8::is_ascii_digit) {
+            if day_word.len() > 5 || !day_word.as_bytes().first().is_some_and(u8::is_ascii_digit) {
                 return false;
             }
             let number = doc.to_source(view, Span::new(starts[day], ends[day]));
@@ -86,8 +86,14 @@ pub(super) fn drop_impossible_months(doc: &Document, filters: &mut Vec<QueryFilt
                 with_lowercase(day_word, |d| turbo_grammar::lang::impossible_month_day(m, d))
             })
         };
-        // A modifier can be part of the month span (`around April`).
+        // A modifier can be part of the month span (`around April`). A
+        // spaced ordinal suffix (`April 31 st`) leaves the digits as the
+        // day word; the adjacent year then sits behind the suffix token.
         let last = after - 1;
+        let spaced_suffix = after + 1 < starts.len()
+            && is_space(gap(after + 1))
+            && turbo_grammar::lang::is_ordinal_suffix(word(after + 1));
+        let year_token = after + 1 + usize::from(spaced_suffix);
         if after < starts.len()
             && (is_space(gap(after)) || word(last).len() <= 4 && gap(after).strip_prefix('.').is_some_and(joins_words))
             && impossible(last, after)
@@ -99,8 +105,8 @@ pub(super) fn drop_impossible_months(doc: &Document, filters: &mut Vec<QueryFilt
                 && matches!(&year.kind, FilterKind::Temporal(t) if t.grain == TimeGrain::Year)
                 && year.surface.len() == 4
                 && is_whole(&year.surface)
-                && starts.get(after + 1) == Some(&doc.from_source(view, year.span).start)
-                && joins_words(gap(after + 1).strip_prefix(',').unwrap_or(gap(after + 1)))
+                && starts.get(year_token) == Some(&doc.from_source(view, year.span).start)
+                && joins_words(gap(year_token).strip_prefix(',').unwrap_or(gap(year_token)))
             {
                 rejected.push(i + 1);
             }
@@ -110,6 +116,9 @@ pub(super) fn drop_impossible_months(doc: &Document, filters: &mut Vec<QueryFilt
                 && (word(day).eq_ignore_ascii_case("of") || word(day).eq_ignore_ascii_case("de"))
                 && is_space(gap(day))
             {
+                day -= 1;
+            }
+            if day > 0 && is_space(gap(day)) && turbo_grammar::lang::is_ordinal_suffix(word(day)) {
                 day -= 1;
             }
             if impossible(first, day) {

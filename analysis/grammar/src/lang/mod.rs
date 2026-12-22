@@ -35,15 +35,43 @@ pub fn season_before_year(word: &str, link: Option<&str>) -> bool {
     })
 }
 
+/// The day number in a word of digits with an optional ordinal suffix.
+/// The grammar glues any of the four English suffixes to digits (`31st`,
+/// `31th`), and Dutch spells `31e` and `31ste`; without a year only day
+/// 30 and 31 can be impossible for a named month. Spelled-out days and
+/// other words are no day number here.
+fn ordinal_day_number(word: &str) -> Option<u8> {
+    let digits = word.bytes().take_while(|b| b.is_ascii_digit()).count();
+    let suffix = &word[digits..];
+    let ordinal = suffix.is_empty()
+        || suffix.eq_ignore_ascii_case("st")
+        || suffix.eq_ignore_ascii_case("nd")
+        || suffix.eq_ignore_ascii_case("rd")
+        || suffix.eq_ignore_ascii_case("th")
+        || suffix.eq_ignore_ascii_case("ste")
+        || suffix.eq_ignore_ascii_case("e");
+    if digits == 0 || digits > 2 || !ordinal {
+        return None;
+    }
+    word[..digits].parse().ok()
+}
+
+/// Whether a word is only an ordinal suffix, the spaced half of a digit
+/// ordinal (`31 st`): digits and suffix arrived as separate tokens.
+pub fn is_ordinal_suffix(word: &str) -> bool {
+    ["st", "nd", "rd", "th"].iter().any(|suffix| word.eq_ignore_ascii_case(suffix))
+}
+
 /// A day number the named month cannot hold in any year. Use the time
 /// lexicons' lowercase month spellings, including their abbreviations.
 /// February 29 without a year can still resolve to the next leap day.
 pub fn impossible_month_day(month: &str, day: &str) -> bool {
-    let day = match day {
-        "30" | "30th" => 30,
-        "31" | "31st" => 31,
-        _ => return false,
-    };
+    let Some(day) = ordinal_day_number(day) else { return false };
+    if !(30..=31).contains(&day) {
+        // Day 29 can still leap; larger days keep their historical
+        // reading (`through july 45 reports` counts reports, not days).
+        return false;
+    }
     [
         (&en::ENGLISH_TIMES as &dyn Grammar, en::time::MONTH),
         (&es::SPANISH_TIMES, es::time::MONTH),
