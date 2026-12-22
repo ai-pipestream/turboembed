@@ -199,7 +199,7 @@ pub(super) const RULES: &[Rule] = &[
     r("es_unit_rate", UNIT, &[node(UNIT), word("por"), node(TIME)], speed::<Words>),
     r("es_unit_rate_slash", UNIT, &[node(UNIT), word("/"), node(TIME)], speed::<Words>),
     r("es_unit_amount", QTY, &[node(NUM), opt_word("de"), node(UNIT)], plain_amount),
-    r("es_unit_hyphen", QTY, &[node(NUM), glued_word("-"), glued(UNIT)], amount),
+    r("es_unit_hyphen", QTY, &[node(NUM), glued_word("-"), glued(UNIT)], plain_amount),
     r("es_unit_money_before", QTY, &[node_if(UNIT, currency), node(NUM)], prefix_amount),
     r(
         "es_unit_money_neg_before",

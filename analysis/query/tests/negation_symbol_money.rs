@@ -211,6 +211,7 @@ fn a_half_before_its_own_unit_splits_from_negated_symbol_money() {
         &analyzer("es"),
         &[
             ("menos €5 y medio litro", &[("menos €5", Eq, -5.0), ("medio litro", Eq, 0.0005)], ""),
+            ("menos €5 y medio-litro", &[("menos €5", Eq, -5.0)], "medio litro"),
             ("menos 5 euros y medio litro", &[("menos 5 euros", Eq, -5.0), ("medio litro", Eq, 0.0005)], ""),
             ("menos €5 y medio", &[("menos €5 y medio", Eq, -5.5)], ""),
         ],
@@ -227,20 +228,24 @@ fn a_half_before_its_own_unit_splits_from_negated_symbol_money() {
     );
 }
 
-/// A bare cents count after Dutch money a negation word opens does not
-/// take the amount back unsigned: `min €5 één` is the signed -5 with
-/// `één` free, through both query APIs. The grammar still reads plain
-/// `€5 één` as 5.01, as the grammar suite pins.
+/// A cents count after Dutch money a negation word opens does not take
+/// the amount back unsigned: `min €5 één` is the signed -5 with `één`
+/// free and `min €5 één cent` is the signed -5 with `één cent` free,
+/// through both query APIs. The grammar still reads plain `€5 één` as
+/// 5.01, as the grammar suite pins.
 #[test]
 fn a_dutch_cents_count_does_not_unsigned_negated_money() {
     let nl = analyzer("nl");
-    assert_eq!(money(&nl, "min €5 één"), (("min €5".to_owned(), Eq, -5.0, "EUR".to_owned()), "één".to_owned()));
+    for (query, free) in [("min €5 één", "één"), ("min €5 één cent", "één cent"), ("min €5 en 50 cent", "50 cent")]
+    {
+        assert_eq!(money(&nl, query), (("min €5".to_owned(), Eq, -5.0, "EUR".to_owned()), free.to_owned()));
+    }
     let profile = QueryAnalysisProfile::builder()
         .with_default_language("nl")
         .with_reference_date(Date::new(2026, 7, 14).unwrap())
         .build()
         .unwrap();
-    let analysis = profile.analyze("min €5 één").unwrap();
+    let analysis = profile.analyze("min €5 één cent").unwrap();
     let rows: Vec<_> = analysis
         .filters
         .iter()
@@ -249,7 +254,7 @@ fn a_dutch_cents_count_does_not_unsigned_negated_money() {
             (f.surface.clone(), m.decimal_text.clone())
         })
         .collect();
-    assert_eq!((rows, analysis.free_text.as_str()), (vec![("min €5".to_owned(), "-5".to_owned())], "één"));
+    assert_eq!((rows, analysis.free_text.as_str()), (vec![("min €5".to_owned(), "-5".to_owned())], "één cent"));
 }
 
 /// Spanish `no menos` (no less than) is a minimum for symbol money and

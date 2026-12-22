@@ -127,11 +127,11 @@ fn hundredths(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     }) {
         return None;
     }
-    // A bare cents count after money a negation word opens does not
-    // read the amount back unsigned: in `min €5 één` the signed
-    // `min €5` stands and `één` is no cent, as [`whole_money`] already
-    // refuses the signed amount a cents reading of its own.
-    if v.get(2).is_none() && ctx.before().is_some_and(|p| matches!(ctx.word(p), "min" | "negatief")) {
+    // Hundredths after money a negation word opens do not read the
+    // amount back unsigned: in `min €5 één cent` the signed `min €5`
+    // stands and `één cent` is free, as [`whole_money`] already refuses
+    // the signed amount a cents reading of its own.
+    if ctx.before().is_some_and(|p| matches!(ctx.word(p), "min" | "negatief")) {
         return None;
     }
     if n >= Dec::from_i64(1).shift(exponent)? || !q.value().is_integer() && (exponent != 2 || n >= Dec::from_i64(10)) {

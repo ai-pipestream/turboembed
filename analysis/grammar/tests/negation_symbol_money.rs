@@ -117,6 +117,46 @@ fn a_half_before_its_own_unit_splits_from_negated_prefix_money() {
     );
 }
 
+/// Hundredths after Dutch money a negation word opens do not read the
+/// amount back unsigned: `min €5 één cent` is the signed `min €5` with
+/// the cents a quantity of their own, as the bare `min €5 één` leaves
+/// `één` free. Compounds and halved forms without a negation word are
+/// untouched.
+#[test]
+fn dutch_explicit_minor_unit_does_not_unsigned_negated_money() {
+    split(
+        &DUTCH_UNITS,
+        &[
+            ("min €5 één cent", &[("min €5", -5.0), ("één cent", 1.0)]),
+            ("negatief €5 één cent", &[("negatief €5", -5.0), ("één cent", 1.0)]),
+            ("min €5 en 50 cent", &[("min €5", -5.0), ("50 cent", 50.0)]),
+            ("min €5 en een half", &[("min €5 en een half", -5.5)]),
+            ("min €5,50", &[("min €5,50", -5.5)]),
+            ("€5 één cent", &[("€5 één cent", 5.01)]),
+            ("€5 en 50 cent", &[("€5 en 50 cent", 5.5)]),
+        ],
+    );
+}
+
+/// A half glued to a unit after prefix money is that unit's count, not
+/// the money's: `menos €5 y medio-litro` keeps the negated `menos €5`
+/// instead of spending its count on 5.5 liters, as the spaced form
+/// `menos €5 y medio litro` already splits. Hyphen quantities without
+/// prefix money before them are untouched.
+#[test]
+fn spanish_glued_half_unit_splits_from_negated_prefix_money() {
+    split(
+        &SPANISH_UNITS,
+        &[
+            ("menos €5 y medio-litro", &[("menos €5", -5.0)]),
+            ("menos €5 y medio litro", &[("menos €5", -5.0), ("medio litro", 0.5)]),
+            ("menos €5 y medio", &[("menos €5 y medio", -5.5)]),
+            ("5 y medio-litros", &[("5 y medio-litros", 5.5)]),
+            ("cinco y medio-litros", &[("cinco y medio-litros", 5.5)]),
+        ],
+    );
+}
+
 /// `no menos` (no less than) opens no negation, for symbol money or
 /// word money, as `al menos` does not.
 #[test]
