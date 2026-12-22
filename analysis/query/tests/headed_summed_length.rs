@@ -499,11 +499,12 @@ fn the_grammar_sums_under_a_head_only() {
 /// A head of another language, an unmapped head of the grammar's own
 /// language, and a head in another paragraph give the grammar no
 /// comparison to state on a sum, so each stays two lengths. The Dutch
-/// `langer dan` and `korter dan` heads also stay split, as they did
-/// before this change.
+/// `langer dan` and `korter dan` heads sum like `meer dan` and
+/// `minder dan` do, through the same builders (intentional pin
+/// change: these two rows once stayed split).
 #[test]
 fn the_grammar_keeps_unscoped_heads_apart() {
-    use QueryComparisonOp::{Eq, Gt, Lt};
+    use QueryComparisonOp::{Gt, Lt};
     use turbo_grammar::TimeAnnotator;
     let reference = DateTime::parse("2026-07-14T00:00").unwrap();
     let two = |annotator: TimeAnnotator, q: &str, first: &str, second: &str| {
@@ -527,8 +528,8 @@ fn the_grammar_keeps_unscoped_heads_apart() {
     check(
         &["nl"],
         &[
-            ("langer dan 2 dagen en 3 dagen", vec![length("langer dan 2 dagen", Gt, 2), length("3 dagen", Eq, 3)], ""),
-            ("korter dan 2 dagen en 3 dagen", vec![length("korter dan 2 dagen", Lt, 2), length("3 dagen", Eq, 3)], ""),
+            ("langer dan 2 dagen en 3 dagen", vec![length("langer dan 2 dagen en 3 dagen", Gt, 5)], ""),
+            ("korter dan 2 dagen en 3 dagen", vec![length("korter dan 2 dagen en 3 dagen", Lt, 5)], ""),
         ],
     );
 }

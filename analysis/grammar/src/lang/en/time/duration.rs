@@ -232,7 +232,7 @@ fn head_taken(words: &[&str], heads: HeadWords) -> Option<usize> {
             }
             matches!(words, [.., "más" | "mas" | "menos", "de"]).then_some(2)
         }
-        HeadWords::Dutch => matches!(words, [.., "meer" | "minder", "dan"]).then_some(2),
+        HeadWords::Dutch => matches!(words, [.., "meer" | "minder" | "langer" | "korter", "dan"]).then_some(2),
     }
 }
 
