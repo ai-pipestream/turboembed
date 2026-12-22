@@ -86,6 +86,11 @@ fn refused_fractions_do_not_leave_denominator_filters() {
         "1 /2 cm",
         "1/0 km/h",
         "1/0 cm²",
+        "1/0 MB",
+        "1/0 GB",
+        "1/0 MB/s",
+        "1/0 hours",
+        "1/0 years old",
     ] {
         let plan = planner.analyze(query).unwrap();
         assert!(plan.filters.is_empty(), "{query}: {:?}", plan.filters);

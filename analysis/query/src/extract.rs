@@ -324,17 +324,22 @@ fn cut_physical_amount(src: &str, span: Span, unit: &str) -> Option<Span> {
     {
         return None;
     }
-    match Unit::from_symbol(unit)? {
+    let unit = Unit::from_symbol(unit)?;
+    match unit {
         Unit::Length(_)
         | Unit::Area(_)
         | Unit::Volume(_)
         | Unit::Weight(_)
         | Unit::Speed(_)
+        | Unit::Information(_)
+        | Unit::Duration(_)
         | Unit::Angle(_)
         | Unit::Frequency(_)
         | Unit::Power(_)
         | Unit::Energy(_)
-        | Unit::Temperature(_) => Some(Span::new(prefix.len() as u32, span.end)),
+        | Unit::Temperature(_)
+        | Unit::Age(_) => Some(Span::new(prefix.len() as u32, span.end)),
+        Unit::Rate(_) if unit.currency().is_none() => Some(Span::new(prefix.len() as u32, span.end)),
         _ => None,
     }
 }
