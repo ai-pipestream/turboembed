@@ -204,6 +204,19 @@ fn prefixed_word_and_abbreviated_moves_read_on_their_own() {
                 tomorrow.clone(),
             ],
         ),
+        // The vague amounts (`few`, `several`) guard the anchor as a
+        // couple does; the document twins sit in
+        // analysis/grammar/tests/range_at_move_anchor.rs (#4768).
+        (
+            "en",
+            "few hours after today to tomorrow",
+            vec![range("few hours after today", "2026-07-14T03:00:00", "2026-07-14T04:00:00"), tomorrow.clone()],
+        ),
+        (
+            "en",
+            "several hours after today to tomorrow",
+            vec![range("several hours after today", "2026-07-14T03:00:00", "2026-07-14T04:00:00"), tomorrow.clone()],
+        ),
         (
             "nl",
             "twaalf uur na vandaag tot morgen",

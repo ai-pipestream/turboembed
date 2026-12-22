@@ -80,8 +80,8 @@ fn plain_ranges_still_form() {
 }
 
 /// Vague amounts and prefixed relations guard the anchor at the
-/// document level too. The query trigger inventory omits `few` by
-/// design, so these rows live here beside the other document rows.
+/// document level too. `few` and `several` have their query twins in
+/// analysis/query/tests/range_at_move_anchor.rs (#4768).
 #[test]
 fn vague_and_prefixed_moves_keep_their_mentions() {
     let cases: &[Case<'_>] = &[
