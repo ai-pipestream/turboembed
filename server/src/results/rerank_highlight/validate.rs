@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use crate::api::{Failure, TURBO_E_INVALID_ARGUMENT};
 use crate::offsets::OffsetMode;
 use crate::proto::result::{ModelRef, RerankAndHighlightResponse, RerankedCandidateProto, SemanticHighlightSpanProto};
-use crate::results::{MAX_RERANK_ITEMS, Wire, over};
+use crate::results::{MAX_RERANK_ITEMS, Wire, one_zero, over};
 
 fn bad(msg: impl Into<String>) -> Failure {
     Failure::new(TURBO_E_INVALID_ARGUMENT, 0, msg)
@@ -118,16 +118,68 @@ impl Wire for RerankAndHighlightResponse {
             }
             check_candidate(mode, r)?;
             if k > 0 {
+                // Scores of zero are a tie whatever their sign, as the call
+                // orders them.
                 let prev = &msg.results[k - 1];
-                let ord = prev
-                    .calibrated_probability
-                    .total_cmp(&r.calibrated_probability)
-                    .then_with(|| prev.raw_logit.total_cmp(&r.raw_logit));
+                let ord = one_zero(prev.calibrated_probability)
+                    .total_cmp(&one_zero(r.calibrated_probability))
+                    .then_with(|| one_zero(prev.raw_logit).total_cmp(&one_zero(r.raw_logit)));
                 if ord.is_lt() {
                     return Err(bad("RerankAndHighlightResponse.results must be sorted descending by score"));
                 }
             }
         }
         Ok(msg.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use turbo_analysis_embed::CalibratedRerankScore;
+
+    use super::super::{best_first, scored_candidate};
+    use crate::proto::result::{
+        ModelRef, RerankAndHighlightResponse, RerankCandidateInputProto, RerankedCandidateProto,
+    };
+    use crate::results::Wire;
+
+    /// Candidate `input_index` as the call answers it, from the model's
+    /// raw score through the plain logistic function: `0.5` at either zero.
+    fn candidate(input_index: u32, raw_logit: f32) -> RerankedCandidateProto {
+        let calibrated_probability = 1.0 / (1.0 + (-f64::from(raw_logit)).exp());
+        let cal = CalibratedRerankScore { raw_logit, calibrated_probability, conformal_p_value: None };
+        scored_candidate(input_index, &RerankCandidateInputProto::default(), cal)
+    }
+
+    fn response(results: Vec<RerankedCandidateProto>) -> RerankAndHighlightResponse {
+        let rerank_model = Some(ModelRef { id: "org/reranker".into(), ..Default::default() });
+        RerankAndHighlightResponse { rerank_model, results, ..Default::default() }
+    }
+
+    #[test]
+    fn scores_of_zero_keep_input_order_whatever_their_sign() {
+        // Exactly zero four times, twice as -0.0: one probability and one
+        // raw score, so input order breaks the tie, as the answer says.
+        let mut results: Vec<_> =
+            [(0, -0.0), (1, 0.0), (2, -0.0), (3, 0.0), (4, 1.0), (5, -1.0)].map(|(i, s)| candidate(i, s)).to_vec();
+        assert!(results[..4].iter().all(|r| r.raw_logit.to_bits() == 0), "each zero answered as 0.0");
+        results.reverse();
+        best_first(&mut results);
+        let order: Vec<u32> = results.iter().map(|r| r.input_index).collect();
+        assert_eq!(order, [4, 0, 1, 2, 3, 5]);
+        RerankAndHighlightResponse::from_msg(&response(results)).expect("the answer decodes");
+        // An answer that keeps -0.0 ahead of 0.0 decodes too: no ascent.
+        let signed = |i, raw_logit| RerankedCandidateProto { raw_logit, ..candidate(i, 0.0) };
+        let kept = response(vec![signed(0, -0.0), signed(1, 0.0)]);
+        RerankAndHighlightResponse::from_msg(&kept).expect("a tie at zero in input order is best first");
+    }
+
+    #[test]
+    fn an_ascending_answer_is_refused() {
+        for (first, second) in [(-1.0, 0.0), (0.0, f32::MIN_POSITIVE)] {
+            let e = RerankAndHighlightResponse::from_msg(&response(vec![candidate(0, first), candidate(1, second)]))
+                .expect_err("ascending scores");
+            assert!(e.message.contains("must be sorted descending by score"), "{}", e.message);
+        }
     }
 }

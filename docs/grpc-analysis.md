@@ -124,9 +124,10 @@ field names a language for the step, so text in another language is
 split by the same rules and both lists.
 
 A profile's output set never changes within a version. When a profile or
-explicit step requires a bundle capability (`TASK_EMBED`, `embed.sparse` or
-a `head.*` entry) that is not loaded on the server (or does not match
-`req.model` when named), the call refuses before streaming with
+explicit step requires a bundle capability (`TASK_EMBED`, `TASK_RERANK`,
+`TASK_EXTRACTIVE_QA`, `embed.sparse` or a `head.*` entry) that is not
+loaded on the server (or does not match the model the request names for
+it), the call refuses before streaming with
 `TURBO_E_BUNDLE_NOT_FOUND` (`NOT_FOUND`) naming the missing bundle
 requirement.
 
@@ -137,7 +138,10 @@ An operator defines more profiles in the `profiles` array of the
 names a built-in one, and `Capabilities` lists each after the built-in
 ones. A profile is a `name`, a `version`, its ordered `steps` and the
 `required_bundles` it needs loaded (`TASK_EMBED`, `embed.sparse`,
-`head.any` or a `head.*` requirement). A step is its id, as an explicit
+`head.any`, a `head.*` requirement, or a query step's task,
+`TASK_RERANK` or `TASK_EXTRACTIVE_QA`). The model a query step runs on
+meets its task; with no such step in the profile, any served model of
+the task does. A step is its id, as an explicit
 `steps` entry names it, or an object with that id under `step` and the
 settings the operator fixes for it:
 
@@ -216,7 +220,8 @@ it reads, and scores each chunk's text against the query as
 `RerankAndHighlight` scores a candidate at its default `query_tokens`,
 `max_tokens` and `stride`: the layer holds the chunks highest score
 first (ties in text order) with the raw scores `RerankAndHighlight`
-reports as `raw_logit`, with no calibration and no highlights. Chunk
+reports as `raw_logit`, with no calibration and no highlights; a score
+of `-0.0` reads `0.0`, so it ties a `0.0`. Chunk
 spans stay on the source view after a normalizer, so the passage is
 the source slice. A span converts to the normalized child view and
 back, and among UTF-8 bytes, UTF-16 code units and code points, through
@@ -774,8 +779,9 @@ rpcs from the same messages.
 `RerankAndHighlight` scores each of a request's `candidates` against its
 `query` with the `TASK_RERANK` model `rerank_model` and answers them
 best first: by `calibrated_probability`, then `raw_logit`, then input
-order. The probability is the model's score through the request's
-`calibration`, else through the bundle's `calibration.tcal`, else
+order; a score of `-0.0` is answered as `0.0`, so it ties a `0.0`. The
+probability is the model's score through the request's `calibration`,
+else through the bundle's `calibration.tcal`, else
 through the plain logistic function. For the best `highlight_top_k`
 results (10 when 0) it answers up to `max_snippets_per_candidate`
 (2 when 0) `highlights`: spans of the candidate's text in the request's
