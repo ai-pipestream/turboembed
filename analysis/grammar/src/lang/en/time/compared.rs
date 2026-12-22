@@ -100,11 +100,20 @@ fn bound(c: &Ctx<'_>, cue: ComparisonCue, point: Point, past: bool, first: usize
     // day's first instant or, into the future, on its last one.
     let said_today = (first..c.end).any(|i| matches!(c.word(i), "hoy" | "vandaag"));
     let point = if past && cue == ComparisonCue::Gte && !clock && !said_today && from_now(c, first, &point, false) {
-        Point { time: TimeOfDay::Clock(Clock::new(0, 0, 0, Shown::Second, Meridiem::Day)?), ..point }
+        at_moved_instant(point)?
     } else {
         point
     };
     emit(c, TimeValue::Point { point, modifier: Modifier::relation(relation), clip: false })
+}
+
+/// The moved point at its first instant, for an inclusive past head on
+/// a calendar move from now. Clock moves already land on an instant.
+pub(crate) fn at_moved_instant(point: Point) -> Option<Point> {
+    if point.shift.parts().iter().any(|(u, _)| u.is_clock()) {
+        return Some(point);
+    }
+    Some(Point { time: TimeOfDay::Clock(Clock::new(0, 0, 0, Shown::Second, Meridiem::Day)?), ..point })
 }
 
 /// Whether a head before the length that moved `point` can bound that
