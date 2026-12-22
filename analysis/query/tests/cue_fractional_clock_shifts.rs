@@ -235,3 +235,151 @@ fn the_grammar_bounds_both_spellings() {
         );
     }
 }
+
+/// Every English cue head in `english_heads!` gives the same single
+/// bound for the fractional and the explicit-clock spelling, after
+/// and before the anchor, negated heads included.
+#[test]
+fn every_cue_head_twins_fractional_and_clock_spellings() {
+    const HEADS: &[&str] = &[
+        "over",
+        "above",
+        "exceeding",
+        "under",
+        "below",
+        "max",
+        "maximum",
+        "minimum",
+        "at least",
+        "at most",
+        "up to",
+        "no less",
+        "no more",
+        "fewer than",
+        "greater than",
+        "higher than",
+        "lower than",
+        "no over",
+        "not over",
+        "no above",
+        "not above",
+        "no exceeding",
+        "not exceeding",
+        "no under",
+        "not under",
+        "no below",
+        "not below",
+        "max of",
+        "maximum of",
+        "minimum of",
+        "no more than",
+        "not more than",
+        "no less than",
+        "not less than",
+        "no fewer than",
+        "not fewer than",
+        "no greater than",
+        "no higher than",
+        "no lower than",
+        "not greater than",
+        "not higher than",
+        "not lower than",
+        "a max of",
+        "a maximum of",
+        "a minimum of",
+    ];
+    let analyzer = analyzer("en");
+    let mut failures = Vec::new();
+    for relation in ["after christmas", "before christmas"] {
+        for head in HEADS {
+            let days = format!("{head} 1.5 days {relation}");
+            let hours = format!("{head} 36 hours {relation}");
+            let (d, d_free) = rows(&analyzer, &days);
+            let (h, h_free) = rows(&analyzer, &hours);
+            let shape = |r: &Vec<Row>| r.iter().map(|x| (x.1, x.2, x.3)).collect::<Vec<_>>();
+            if shape(&d) != shape(&h)
+                || d.len() != 1
+                || d[0].0 != days
+                || h[0].0 != hours
+                || !d_free.is_empty()
+                || !h_free.is_empty()
+            {
+                failures.push(format!("{head} {relation}: days {d:?} free {d_free:?}, hours {h:?} free {h_free:?}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Lower heads before a day twin whole days against their hours, the
+/// from-now twin in clock units, and word-form fractions.
+#[test]
+fn lower_before_from_now_and_word_fractions_twin() {
+    use QueryComparisonOp::{Lt, Lte, Range};
+    check(
+        &["en"],
+        &[
+            // A whole-day length bounds the moved day whole, as the
+            // day partition pins state, where its hours bound the
+            // instant: different granularities, outside the
+            // fractional parity above. The fractional twin below it
+            // (1.5 days / 36 hours before friday) does agree.
+            bound("at least 2 days before friday", Lt, "2026-07-16T00:00", false),
+            bound("at least 48 hours before friday", Lte, "2026-07-15T00:00", false),
+            bound("at least 1.5 days before friday", Lte, "2026-07-15T12:00", false),
+            bound("at least 36 hours before friday", Lte, "2026-07-15T12:00", false),
+            bound("over 2 days before friday", Lt, "2026-07-15T00:00", false),
+            bound("over 48 hours before friday", Lt, "2026-07-15T00:00", false),
+            bound("under 1.5 days after 2 days ago", Lt, "2026-07-13T12:00", false),
+            bound("under 36 hours after 2 days ago", Lt, "2026-07-13T12:00", false),
+            bound("under half a day after christmas", Lt, "2026-12-25T12:00", false),
+            bound("under 12 hours after christmas", Lt, "2026-12-25T12:00", false),
+            bound("under one and a half days after christmas", Lt, "2026-12-26T12:00", false),
+            bound("under a quarter day after christmas", Lt, "2026-12-25T06:00", false),
+            bound("under 6 hours after christmas", Lt, "2026-12-25T06:00", false),
+            bound("over 1.5 days before friday", Lt, "2026-07-15T12:00", false),
+            (
+                "in under 36 hours",
+                vec![(
+                    "in under 36 hours".to_owned(),
+                    Range,
+                    Some(local("2026-07-14T00:00")),
+                    Some(local("2026-07-15T12:00")),
+                    Some(129_600_000),
+                )],
+                "",
+            ),
+        ],
+    );
+}
+
+/// The document grammar never inverts a negated head.
+#[test]
+fn the_grammar_never_inverts_a_negated_head() {
+    let reference = DateTime::parse("2026-07-14T00:00").unwrap();
+    let annotator = turbo_grammar::TimeAnnotator::english_for_queries().with_reference(reference);
+    let mentions = |q: &str| {
+        let times = annotator.find(q, turbo_analysis::ViewId::SOURCE, Some(reference));
+        times
+            .spans
+            .iter()
+            .map(|(ix, _)| {
+                let m = times.get(ix);
+                (q[m.span.start as usize..m.span.end as usize].to_owned(), m.start, m.end)
+            })
+            .collect::<Vec<_>>()
+    };
+    for q in [
+        "no more than 1.5 days after christmas",
+        "no more than 36 hours after christmas",
+        "not more than 36 hours after christmas",
+        "no fewer than 36 hours after christmas",
+    ] {
+        let want_end = if q.contains("fewer") {
+            (Some(local("2026-12-26T12:00")), None)
+        } else {
+            (None, Some(local("2026-12-26T12:00")))
+        };
+        assert_eq!(mentions(q), [(q.to_owned(), want_end.0, want_end.1)], "{q:?}");
+    }
+}

@@ -158,8 +158,9 @@ fn strict_window(c: &Ctx<'_>, first: usize, point: Point, past: bool, clock: boo
     // From now, said or not: a written clock length moves the instant
     // now, and a fraction of a day taken exact moves today at 00:00,
     // the same instant when the words do not name today.
+    let said_today = (first..c.end).any(|i| matches!(c.word(i), "today" | "hoy" | "vandaag"));
     let from_now = (point.time == TimeOfDay::Now && point.date == DateSpec::default())
-        || (point.time == TimeOfDay::None && point.date == today() && !(first..c.end).any(|i| c.word(i) == "today"));
+        || (point.time == TimeOfDay::None && point.date == today() && !said_today);
     if from_now {
         let relation = if past { Relation::After } else { Relation::Before };
         return Some(TimeValue::Point { point, modifier: Modifier::relation(relation), clip: true });

@@ -696,9 +696,12 @@ where they choose a reading:
   days after christmas` and `under 36 hours after christmas` are both
   before 12:00 on 2026-12-26, and `at most 36 hours after christmas`
   is that instant or earlier, as `at most 1.5 days after christmas`
-  is. From today a written clock length still counts from now, so an
-  upper cue head there keeps the length and the day bound apart, and a
-  strict upper head on a fraction from today still reads nothing. A query reads a
+  is. This parity covers comparison-cue heads only; distributive
+  heads (`cada`, `every`) are not cue heads and are untouched. From
+  today, an anchor that lands on today included, a written clock
+  length still counts from now, so an upper cue head there keeps
+  the length and the day bound apart, and a strict upper head on a
+  fraction from today still reads nothing. A query reads a
   digit and a half the same way (`less than 1 and a half days after
   today`, `more than 2 and a half weeks before today`), as it reads `one
   and a half`. A fraction of a
