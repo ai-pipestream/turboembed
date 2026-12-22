@@ -138,6 +138,16 @@ def lift_stream(source, layers):
     leaving = {node.friendly_name: [port for port in node.output(0).get_target_inputs()
                                     if port.get_node().friendly_name not in inside] for node in stream}
     shapes = {node.friendly_name: list(node.output(0).shape) for node in stream}
+
+    def named(node, name):
+        # A mark is matched by layer name, so no new layer may share one.
+        if name in taken:
+            raise ValueError(f"layer name {name} is taken")
+        taken.add(name)
+        node.set_friendly_name(name)
+        return node
+
+    lifted = {}
     for node in stream:
         for port in node.inputs():
             value = port.get_source_output()
@@ -146,12 +156,13 @@ def lift_stream(source, layers):
                 continue
             if _is_constant(value):
                 if value.element_type == ov.Type.f32:
-                    constant = ops.constant(producer.data.reshape(tuple(producer.data.shape) + (1,)))
-                    constant.set_friendly_name(producer.friendly_name)
-                    port.replace_source_output(constant.output(0))
+                    name = producer.friendly_name
+                    if name not in lifted:
+                        constant = ops.constant(producer.data.reshape(tuple(producer.data.shape) + (1,)))
+                        lifted[name] = named(constant, name + "/rank4")
+                    port.replace_source_output(lifted[name].output(0))
                 continue
-            entry = ops.unsqueeze(value, last)
-            entry.set_friendly_name(f"{node.friendly_name}/rank4_{port.get_index()}")
+            entry = named(ops.unsqueeze(value, last), f"{node.friendly_name}/rank4_{port.get_index()}")
             port.replace_source_output(entry.output(0))
     values = {node.friendly_name: node.output(0) for node in stream}
     for node in stream:
@@ -168,11 +179,8 @@ def lift_stream(source, layers):
     for name, ports in leaving.items():
         if not ports:
             continue
-        exit_name = name + "/rank3"
-        if exit_name in taken:
-            raise ValueError(f"layer name {exit_name} is taken")
-        back = ops.reshape(values[name], ops.constant(np.array(shapes[name], dtype=np.int64)), False)
-        back.set_friendly_name(exit_name)
+        back = named(ops.reshape(values[name], ops.constant(np.array(shapes[name], dtype=np.int64)), False),
+                     name + "/rank3")
         for port in ports:
             port.replace_source_output(back.output(0))
     graph.validate_nodes_and_infer_types()

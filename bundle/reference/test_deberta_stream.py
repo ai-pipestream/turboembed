@@ -21,8 +21,10 @@ def encoder(layers=1, *, damage=None):
     """Embedding, layer norm and mask, then post-norm blocks of masked attention and feed-forward."""
     rng = np.random.default_rng(7)
 
+    real = np.float16 if damage == "half" else np.float32
+
     def table(*shape):
-        return ops.constant((0.5 * rng.standard_normal(shape)).astype(np.float32))
+        return ops.constant((0.5 * rng.standard_normal(shape)).astype(real))
 
     def norm(value, name):
         axes = np.array([1 if damage == "axis" else -1], np.int64)
@@ -37,7 +39,7 @@ def encoder(layers=1, *, damage=None):
 
     ids = ops.parameter([1, SEQ], np.int32, name="input_ids")
     mask = ops.parameter([1, SEQ], np.int32, name="attention_mask")
-    live = ops.convert(mask, "f32")
+    live = ops.convert(mask, real)
     hidden = norm(ops.gather(table(11, HIDDEN), ids, ops.constant(np.int64(0))), "embeddings")
     if damage != "mask":
         hidden = ops.multiply(hidden, ops.unsqueeze(live, np.array([2], np.int64)), name="embeddings/mask")
@@ -45,7 +47,7 @@ def encoder(layers=1, *, damage=None):
     for layer in range(layers):
         prefix = f"layer.{layer}/"
         scores = ops.matmul(dense(hidden, prefix + "query"), dense(hidden, prefix + "key"), False, True)
-        lowest = ops.constant(np.array(np.finfo(np.float32).min, np.float32))
+        lowest = ops.constant(np.array(np.finfo(real).min, real))
         weights = ops.softmax(ops.select(padded, lowest, scores), -1)
         context = ops.matmul(weights, dense(hidden, prefix + "value"), False, False)
         attention = dense(context, prefix + "attention")
@@ -82,7 +84,10 @@ class StreamTest(unittest.TestCase):
                 self.assertEqual(len(stream), len(names))
                 for node in stream:
                     self.assertEqual(list(node.output(0).shape), [1, SEQ, HIDDEN, 1], node.friendly_name)
+                    # The stream is F32 at every step, constants included.
+                    self.assertEqual(node.output(0).element_type, ov.Type.f32, node.friendly_name)
                     for value in node.input_values():
+                        self.assertEqual(value.element_type, ov.Type.f32, node.friendly_name)
                         producer = value.get_node()
                         if producer.get_type_name() != "Constant" and producer.friendly_name not in names:
                             # The stream is entered once, and never left and entered again.
@@ -91,6 +96,8 @@ class StreamTest(unittest.TestCase):
                     for port in node.output(0).get_target_inputs():
                         if port.get_node().friendly_name not in names:
                             self.assertEqual(port.get_node().friendly_name, node.friendly_name + "/rank3")
+                every = [node.friendly_name for node in graph.get_ordered_ops()]
+                self.assertEqual(len(set(every)), len(every), "a mark is matched by layer name")
                 norms = [node for node in graph.get_ordered_ops() if node.get_type_name() == "MVN"]
                 self.assertEqual({node.get_type_info().version_id for node in norms}, {"opset2"})
                 self.assertEqual(len(norms), 2 * layers + 1)
@@ -103,9 +110,15 @@ class StreamTest(unittest.TestCase):
                                                rtol=2.0 ** -10, atol=1e-6)
 
     def test_an_unexpected_stream_is_refused(self):
-        for damage in ("axis", "eps", "gain", "mask", "residual"):
+        for damage in ("axis", "eps", "gain", "mask", "residual", "half"):
             with self.subTest(damage=damage), self.assertRaises(ValueError):
                 lift_stream(encoder(damage=damage), 1)
+        # A new layer may not take a name the graph already uses.
+        for suffix in ("embeddings/mask/rank4_1", "embeddings/mask/rank3"):
+            taken = encoder()
+            next(node for node in taken.get_ordered_ops() if node.get_type_name() == "Gather").set_friendly_name(suffix)
+            with self.subTest(taken=suffix), self.assertRaisesRegex(ValueError, "is taken"):
+                lift_stream(taken, 1)
         for layers in (0, 2):
             with self.subTest(layers=layers), self.assertRaises(ValueError):
                 lift_stream(encoder(1), layers)

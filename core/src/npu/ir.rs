@@ -50,7 +50,8 @@ pub struct Interface {
     pub outputs: Vec<Port>,
     pub max_opset: u32,
     /// Computing layers marked to stay out of F16. A constant can carry
-    /// the mark from weight compression, and that asks for nothing here.
+    /// the mark from weight compression, and that asks for nothing here,
+    /// as a mark on a Parameter or a Result asks for nothing.
     pub precise_layers: usize,
     /// How many of those carry the mark's older spelling.
     pub legacy_marks: usize,
@@ -260,8 +261,9 @@ pub fn interface(xml: &[u8]) -> Result<Interface, String> {
             Some(r) => aend + r,
             None => xml.len(),
         };
-        // A marked constant asks for nothing.
-        if kind != "Const" {
+        // Only a computing layer's mark asks for anything: the compiler
+        // lowers no constant, input or output on its own account.
+        if !matches!(kind, "Const" | "Parameter" | "Result") {
             let (any, legacy) = marks(xml, aend, body_end);
             io.precise_layers += usize::from(any);
             io.legacy_marks += usize::from(legacy);
@@ -446,6 +448,14 @@ mod tests {
         );
         assert_ne!(constant, XML);
         assert_eq!(interface(constant.as_bytes()).unwrap().precise_layers, 0);
+        // Nor does a marked input or output: neither computes.
+        let boundary = XML.replace("</output>\n        </layer>", &format!("</output>{mark}</layer>"));
+        assert_eq!(boundary.matches("DisablePrecisionConversion").count(), 4, "three inputs and the constant");
+        let ends = XML.replace("</input>\n        </layer>", &format!("</input>{mark}</layer>"));
+        assert_ne!(ends, XML, "the Result is marked");
+        for xml in [boundary, ends] {
+            assert_eq!(interface(xml.as_bytes()).unwrap().precise_layers, 0);
+        }
         let xml = XML.replace("<layer id=\"400\"", &norm);
         let io = interface(xml.as_bytes()).unwrap();
         assert_eq!((io.precise_layers, io.legacy_marks), (1, 0));
