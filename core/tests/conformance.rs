@@ -26,9 +26,9 @@ mod scores;
 #[path = "conformance/tasks.rs"]
 mod tasks;
 
-use std::fs::{File, TryLockError};
 use std::path::PathBuf;
 use std::ptr;
+use std::sync::MutexGuard;
 use turbo_scratch::Scratch;
 
 use common::configured_bundle as named_bundle;
@@ -88,17 +88,8 @@ fn device_backend() -> String {
 
 /// The checks that load a model take turns on every device but the CPU,
 /// where they run together.
-fn turn() -> Option<File> {
+fn turn() -> Option<MutexGuard<'static, ()>> {
     (device_backend() != "cpu").then(device_turn)
-}
-
-/// Another handle on the lock stands in for a test in another process.
-#[test]
-fn a_device_turn_is_held_until_it_is_dropped() {
-    let turn = device_turn();
-    assert!(matches!(turn_file().try_lock(), Err(TryLockError::WouldBlock)));
-    drop(turn);
-    device_turn();
 }
 
 #[test]

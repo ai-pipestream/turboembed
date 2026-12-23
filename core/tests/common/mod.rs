@@ -11,9 +11,10 @@
 
 #![allow(dead_code)]
 
-use std::fs::{self, File};
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::ptr;
+use std::sync::{Mutex, MutexGuard};
 
 use serde_json::{Value, json};
 use turbo::*;
@@ -38,20 +39,14 @@ pub fn settle_level_zero() {
     }
 }
 
-/// A test's turn on the device, held until the file is dropped. An Intel
-/// NPU's driver refuses to initialize a large graph beside the copies other
-/// tests hold. The lock is a file, because those tests can be in other
-/// processes: nextest gives each test its own.
-pub fn device_turn() -> File {
-    let lock = turn_file();
-    lock.lock().unwrap_or_else(|e| panic!("the device lock: {e}"));
-    lock
-}
+static DEVICE: Mutex<()> = Mutex::new(());
 
-pub fn turn_file() -> File {
-    let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("device-turn.lock");
-    let open = File::options().create(true).truncate(false).write(true).open(&path);
-    open.unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+/// A test's turn on the device among the tests of its process, which
+/// `cargo test` runs together. An Intel NPU's driver refuses to initialize
+/// one more copy of a large graph in a process that holds several. Tests
+/// in processes of their own, as nextest runs them, do not meet that limit.
+pub fn device_turn() -> MutexGuard<'static, ()> {
+    DEVICE.lock().unwrap_or_else(|p| p.into_inner())
 }
 
 pub fn testdata() -> PathBuf {
