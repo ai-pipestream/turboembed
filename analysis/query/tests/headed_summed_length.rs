@@ -362,6 +362,23 @@ fn dutch_inclusive_heads_stay_two_lengths() {
             "{query:?}",
         );
     }
+    // Round 3: the same Dutch heads before English lengths license no
+    // sum in the English profile either; the plan keeps the head on
+    // the first length alone, as on main.
+    for (head, op) in heads {
+        let query = format!("{head} 2 days and 3 days");
+        assert_eq!(
+            rows(&analyzer("en"), &query),
+            (vec![length(&format!("{head} 2 days"), op, 2), length("3 days", Eq, 3)], String::new()),
+            "{query:?}",
+        );
+    }
+    let query = "hooguit 2 days and 3 days";
+    assert_eq!(
+        rows(&analyzer("en"), query),
+        (vec![length("hooguit 2 days", Lte, 2), length("3 days", Eq, 3)], String::new()),
+        "{query:?}",
+    );
 }
 
 /// A `within` head is a range head, not a comparison: it keeps binding
@@ -540,6 +557,14 @@ fn scoped_heads_sum_and_unscoped_heads_stay_apart() {
     two(TimeAnnotator::dutch_for_queries(), "minstens 2 dagen en 3 dagen", "2 dagen", "3 dagen");
     two(TimeAnnotator::dutch_for_queries(), "langer dan\n\n2 dagen en 3 dagen", "2 dagen", "3 dagen");
     two(TimeAnnotator::dutch_for_queries(), "langer dan 2 dagen en 3 nachten", "langer dan 2 dagen", "3 nachten");
+    // Round 3: a Dutch inclusive head is a head of another language in
+    // the English grammars, document and query alike, so it sums
+    // nothing there.
+    for head in ["minstens", "hoogstens", "maximaal", "minimaal", "hooguit", "ten minste", "ten hoogste"] {
+        let query = format!("{head} 2 days and 3 days");
+        two(TimeAnnotator::english_for_queries(), &query, "2 days", "3 days");
+        two(TimeAnnotator::english(), &query, "2 days", "3 days");
+    }
     check(
         &["nl"],
         &[

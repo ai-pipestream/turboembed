@@ -6,6 +6,26 @@
 
 use super::compose_es_accents;
 
+/// Whether two lowercase Spanish unit words state one whole-day
+/// unit, singular or plural: `día` and `días`, `mes` and `meses`.
+pub(super) fn same_es_unit(a: &str, b: &str) -> bool {
+    let stem = |w: &str| {
+        let c = compose_es_accents(w);
+        match c.as_ref() {
+            "días" => "día".to_owned(),
+            "dias" => "dia".to_owned(),
+            "semanas" => "semana".to_owned(),
+            "quincenas" => "quincena".to_owned(),
+            "meses" => "mes".to_owned(),
+            "trimestres" => "trimestre".to_owned(),
+            "semestres" => "semestre".to_owned(),
+            "años" => "año".to_owned(),
+            _ => c.into_owned(),
+        }
+    };
+    stem(a) == stem(b)
+}
+
 /// A holiday of one word, which may follow `la`: `después de la navidad`.
 pub(super) fn is_es_holiday(lower: &str) -> bool {
     matches!(lower, "navidad" | "nochebuena" | "nochevieja" | "pascua" | "halloween")

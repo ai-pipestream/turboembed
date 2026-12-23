@@ -173,9 +173,6 @@ pub(crate) fn dur_sum_of_own_words(
     words: &Lexicon,
     unit: Dim,
 ) -> Option<Value> {
-    if c.has_paragraph_break() {
-        return None;
-    }
     let (a, b) = (duration_of(c, &v[0])?, duration_of(c, &v[1])?);
     // Largest unit first: `1 hour and 30 minutes`, not `30 minutes 1 hour`.
     // Two parts in one unit read apart as two lengths, except under one
@@ -183,7 +180,10 @@ pub(crate) fn dur_sum_of_own_words(
     // where they can only be the one length it compares (`less than
     // 2 days and 3 days` is a 5-day length, not a 2-day one).
     let (finest, first) = (a.finest()?, b.parts().first()?.0);
-    if finest > first || (finest == first && !same_unit_under_head(v, c, heads, words, unit)) {
+    if finest > first || c.has_paragraph_break() {
+        return None;
+    }
+    if finest == first && !same_unit_under_head(v, c, heads, words, unit, first) {
         return None;
     }
     emit_duration(c, a.summed(&b)?, Modifier::NONE)
@@ -191,31 +191,70 @@ pub(crate) fn dur_sum_of_own_words(
 
 /// Whether the two parts of a sum state one unit with one unit word
 /// under a head that scopes over both.
-fn same_unit_under_head(v: &[Value], c: &Ctx<'_>, heads: HeadWords, words: &Lexicon, unit: Dim) -> bool {
+fn same_unit_under_head(v: &[Value], c: &Ctx<'_>, heads: HeadWords, words: &Lexicon, unit: Dim, shared: Unit) -> bool {
     let part = |pos: usize| c.chart.starting_at(pos).any(|(_, n)| n.end as usize == c.end && n.value == v[1]);
     (c.start + 1..c.end).rev().find(|&pos| part(pos)).is_some_and(|second| {
-        !last_part_stands_apart(c) && scoped_head(c, heads, second) && same_unit_word(c, second, words, unit)
+        same_unit_word(c, second, words, unit) && !last_part_stands_apart(c, shared) && scoped_head(c, heads, second)
     })
 }
 
 /// Whether the words after the sum take its last part on their own:
 /// `or less` and `or more` bound that part (`over 5 minutes and 10
 /// minutes or less`), and `earlier`, `later` or `más tarde` belongs
-/// with another event (`more than 2 weeks and 1 week later`). Such
-/// parts stay two mentions.
-fn last_part_stands_apart(c: &Ctx<'_>) -> bool {
+/// with another event (`more than 2 weeks and 1 week later`), as
+/// Dutch `in de toekomst` does. Spanish `después`, `antes` and
+/// `a partir` do the same, and so do they before an event
+/// (`después de la cirugía`, `antes de la fiesta`): only where a
+/// day or a clock really starts after their `de`, `del` or the
+/// article there (`después de hoy`, `después del lunes`) does the
+/// summed length move from there instead. Such parts stay two
+/// mentions. `shared` is the unit both parts state.
+fn last_part_stands_apart(c: &Ctx<'_>, shared: Unit) -> bool {
     let word = |i: usize| if c.joins_previous(i) { c.word(i) } else { "" };
-    let (first, second, third) = (word(c.end), word(c.end + 1), word(c.end + 2));
+    let (first, next, third) = (word(c.end), word(c.end + 1), word(c.end + 2));
     let joined = matches!(third, "than" | "de" | "dan");
-    match (first, second) {
+    match (first, next) {
         ("or", "less" | "more" | "fewer" | "longer" | "shorter") => !joined,
         ("o", "menos" | "más" | "mas") => !joined,
         ("of", "minder" | "meer" | "langer" | "korter") => !joined,
         ("earlier" | "later", _) => true,
         ("más" | "mas", "tarde") => true,
-        ("después" | "despues", after) => !matches!(after, "de" | "del"),
+        ("in", "de") => third == "toekomst",
+        ("a", "partir") => third != "de" || !moves_from_anchor(c, c.end + 2, shared),
+        ("antes" | "después" | "despues", after) => {
+            !matches!(after, "de" | "del") || !moves_from_anchor(c, c.end + 1, shared)
+        }
         _ => false,
     }
+}
+
+/// Whether a day or a clock really starts after the `de` or `del`
+/// at `link`, or the article there, so a summed length in `shared`
+/// can move from it (`después de hoy`, `después de las 5`): a bound
+/// reading opens at the cue and reaches past the link, or a point
+/// or range reading opens right after it. An event there
+/// (`después de la cirugía`) opens neither, and a bare clock
+/// anchors no length stated in days or coarser. The last part
+/// alone is not asked, since a part after the joining word is
+/// never moved on its own.
+fn moves_from_anchor(c: &Ctx<'_>, link: usize, shared: Unit) -> bool {
+    [c.end, link + 1, link + 2].into_iter().filter(|&p| p < c.lexed.len()).any(|p| {
+        c.chart
+            .starting_at(p)
+            .any(|(_, n)| n.end as usize > link + 1 && c.time_of(&n.value).is_some_and(|t| anchors(&t, shared)))
+    })
+}
+
+/// Whether time value `t` states a point a length in `shared` can
+/// move from, as the move rules take their anchor: a point dated
+/// by a day, or, for a clock length, one timed by a clock alone.
+/// A period there (`la próxima semana`) anchors no move.
+fn anchors(t: &TimeValue, shared: Unit) -> bool {
+    use crate::time::spec::{Point, TimeOfDay};
+    let dated = |p: &Point| p.date.is_day();
+    let timed = |p: &Point| dated(p) || !matches!(p.time, TimeOfDay::None);
+    let TimeValue::Point { point, .. } = t else { return false };
+    if shared.is_clock() { timed(point) } else { dated(point) }
 }
 
 /// Whether a comparison head of `heads` stands right before the sum
@@ -232,20 +271,30 @@ fn last_part_stands_apart(c: &Ctx<'_>) -> bool {
 /// written in spaced words: `less than` on the line above, `less-than`
 /// and `at-least` are read with no length, so they license none. Only
 /// a negated head is read across a hyphen or a line break
-/// (`no-more-than 5 days`), and keeps the looser test.
+/// (`no-more-than 5 days`), and keeps the looser test, but its
+/// negation joins the cue after it only as the query joins a negated
+/// cue: a glued hyphen, or same-line whitespace and invisible
+/// separators. A line break or a spaced hyphen right after `no` or
+/// `not` leaves the negation unread there, so it licenses no sum
+/// here either.
 fn scoped_head(c: &Ctx<'_>, heads: HeadWords, second: usize) -> bool {
     let (from, to) = (c.lexeme(c.start).start as usize, c.lexeme(c.end - 1).end as usize);
     if crate::time::comparison_sign(c.text, from, to).is_some() {
         return true;
     }
-    let (words, starts) = head_words_at(c);
-    let Some((taken, lengths_only)) = head_taken(&words, heads) else { return false };
+    let (words, starts, found) = head_words_at(c);
+    let (words, starts) = (&words[..found], &starts[..found]);
+    let Some((taken, lengths_only)) = head_taken(words, heads) else { return false };
     let first = starts[starts.len() - taken];
     let joined = Ctx { start: first, end: c.start + 1, ..*c };
     let spaced =
         (first..c.start).all(|i| c.lexeme(i).is_alnum()) && crate::time::comparison::horizontal_gaps(&joined, first);
     let negated = matches!(words[words.len() - taken], "no" | "not");
-    if !spaced && !(negated && !joined.has_paragraph_break() && !joined.has_skipped_address()) {
+    let loose = negated
+        && negation_joins_cue(c, words, starts, taken)
+        && !joined.has_paragraph_break()
+        && !joined.has_skipped_address();
+    if !spaced && !loose {
         return false;
     }
     // `longer than` and `shorter than` compare a length and never a
@@ -255,6 +304,23 @@ fn scoped_head(c: &Ctx<'_>, heads: HeadWords, second: usize) -> bool {
     // the first and the last moves, as without the sum.
     let moved = |n: &Node| n.end as usize > c.end && matches!(c.time_of(&n.value), Some(TimeValue::Point { .. }));
     !(lengths_only && c.chart.starting_at(second).any(|(_, n)| moved(n)))
+}
+
+/// Whether the gap between a negated head's negation and the cue
+/// word after it joins them, by the gap test the query uses for a
+/// negated cue: one glued hyphen, same-line whitespace and invisible
+/// separators, or one comparison dash before `less` or `menos`. A
+/// line break or a spaced hyphen in that gap joins nothing.
+fn negation_joins_cue(c: &Ctx<'_>, words: &[&str], starts: &[usize], taken: usize) -> bool {
+    let first = words.len() - taken;
+    let Some(&next) = starts.get(first + 1) else { return false };
+    let gap = &c.text[c.lexeme(starts[first]).end as usize..c.lexeme(next).start as usize];
+    gap == "-"
+        || gap.chars().all(|ch| {
+            crate::time::comparison::horizontal_space(ch) || matches!(ch, '\u{200b}' | '\u{2060}' | '\u{feff}')
+        })
+        || (gap.strip_prefix(crate::engine::lexer::comparison_dash) == Some("")
+            && crate::time::negated_less(words[first], words[first + 1]))
 }
 
 /// Whether candidate `node` moves a day or opens a window by a
@@ -293,14 +359,17 @@ pub(super) fn moves_unread_sum(rules: &[Rule], node: &Node, c: &Ctx<'_>) -> bool
 /// only.
 fn head_taken(words: &[&str], heads: HeadWords) -> Option<(usize, bool)> {
     const SPANISH: &[&str] = &["al", "como", "de", "lo", "mas", "maximo", "menos", "minimo", "más", "por", "un"];
+    const DUTCH: &[&str] = &["hoogste", "hoogstens", "hooguit", "maximaal", "minimaal", "minste", "minstens", "ten"];
     match heads {
         HeadWords::English => {
             if let Some((taken, _)) = crate::time::comparison_cue(words) {
                 let cue = &words[words.len() - taken..];
                 // `min` is also the minute of the amount before it
                 // (`10 min 2 hours and 3 hours`), so it licenses
-                // nothing; `minimum` does.
-                if !cue.iter().any(|w| SPANISH.contains(w)) && cue != ["min"] {
+                // nothing; `minimum` does. A Spanish or Dutch cue is
+                // a head of another language here and licenses
+                // nothing either.
+                if !cue.iter().any(|w| SPANISH.contains(w) || DUTCH.contains(w)) && cue != ["min"] {
                     return Some((taken, false));
                 }
             }
@@ -326,17 +395,19 @@ fn head_taken(words: &[&str], heads: HeadWords) -> Option<(usize, bool)> {
 }
 
 /// Up to three words right before the match, oldest first, with the
-/// lexeme each starts at, as `compose::head_words` walks them.
-fn head_words_at<'a>(c: &Ctx<'a>) -> (Vec<&'a str>, Vec<usize>) {
-    let (mut words, mut starts) = (Vec::new(), Vec::new());
+/// lexeme each starts at, as `compose::head_words` walks them. The
+/// count says how many of each array the walk found.
+fn head_words_at<'a>(c: &Ctx<'a>) -> ([&'a str; 3], [usize; 3], usize) {
+    let (mut words, mut starts, mut n) = ([""; 3], [0; 3], 0);
     let mut i = c.start;
-    while i > 0 && words.len() < 3 {
+    while i > 0 && n < 3 {
         i -= 1;
         if c.lexeme(i).is_alnum() {
             let w = c.word(i);
             if w.chars().next().is_some_and(char::is_alphabetic) {
-                words.push(w);
-                starts.push(i);
+                words[n] = w;
+                starts[n] = i;
+                n += 1;
                 continue;
             }
             break;
@@ -354,9 +425,9 @@ fn head_words_at<'a>(c: &Ctx<'a>) -> (Vec<&'a str>, Vec<usize>) {
             break;
         }
     }
-    words.reverse();
-    starts.reverse();
-    (words, starts)
+    words[..n].reverse();
+    starts[..n].reverse();
+    (words, starts, n)
 }
 
 /// Whether the two parts of a sum state their shared unit with the same
@@ -382,11 +453,8 @@ fn same_unit_word(c: &Ctx<'_>, second: usize, words: &Lexicon, unit: Dim) -> boo
     }
     // The singular and the plural state one word (PLURAL apart), but
     // another word of the unit (a night for a day) does not.
-    let stated = |w: &str| {
-        words.lookup(w).iter().filter(|e| e.dim == unit).map(|e| (e.value, e.flags & !PLURAL)).collect::<Vec<_>>()
-    };
-    let (a, b) = (stated(c.word(first - 1)), stated(c.word(c.end - 1)));
-    a.iter().any(|value| b.contains(value))
+    let stated = |w: &str| words.lookup(w).iter().filter(|e| e.dim == unit).map(|e| (e.value, e.flags & !PLURAL));
+    stated(c.word(first - 1)).any(|value| stated(c.word(c.end - 1)).any(|other| other == value))
 }
 
 /// `one hour and a half`: a fraction more of the duration's one unit.

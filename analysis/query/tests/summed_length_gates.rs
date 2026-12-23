@@ -7,7 +7,9 @@
 //! no day by the sum either. Each refused row reads as it does on main;
 //! the rows beside them pin the heads that keep the sum.
 
-use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
+use turbo_query::{
+    Date, DateTime, OnePassQueryAnalyzer, QueryAnalysisProfile, QueryComparisonOp, StructuredFilterPayload,
+};
 
 fn local(s: &str) -> i64 {
     DateTime::parse(s).unwrap().local_seconds()
@@ -243,6 +245,100 @@ fn longer_and_shorter_than_move_no_day_by_the_sum() {
             (
                 "more than 2 days and 3 days ago",
                 vec![bound("more than 2 days and 3 days ago", Lt, None, Some("2026-07-09T00:00"))],
+                "",
+            ),
+        ],
+    );
+}
+
+/// Round 3: a negated head split after its negation by one line break
+/// or a spaced hyphen is read by the query with no negation, so it
+/// licenses no sum: the parts stay the two lengths they are on main,
+/// compared only as the unnegated remainder compares the first. A
+/// negation joined as the query joins it (a space, a glued hyphen)
+/// keeps its sum, as the pinned rows above do.
+#[test]
+fn a_negated_head_split_after_its_negation_sums_nothing() {
+    use QueryComparisonOp::{Eq, Gt, Gte, Lt, Lte};
+    check(
+        "en",
+        &[
+            (
+                "no\nmore than 2 days and 3 days",
+                vec![length("more than 2 days", Gt, 2 * DAY_MS), length("3 days", Eq, 3 * DAY_MS)],
+                "no",
+            ),
+            (
+                "not\nless than 2 days and 3 days",
+                vec![length("less than 2 days", Lt, 2 * DAY_MS), length("3 days", Eq, 3 * DAY_MS)],
+                "not",
+            ),
+            ("no - less 2 days and 3 days", apart("2 days", "3 days"), "less"),
+            (
+                "no - more than 2 days and 3 days",
+                vec![length("more than 2 days", Gt, 2 * DAY_MS), length("3 days", Eq, 3 * DAY_MS)],
+                "",
+            ),
+            // Controls: the negation joins its cue, so the sum stays.
+            ("no less 2 days and 3 days", vec![length("no less 2 days and 3 days", Gte, 5 * DAY_MS)], ""),
+            ("no more\nthan 2 days and 3 days", vec![length("no more\nthan 2 days and 3 days", Lte, 5 * DAY_MS)], ""),
+        ],
+    );
+    for (query, want, free) in [
+        ("no\nmore than 2 days and 3 days", vec!["more than 2 days", "3 days"], ""),
+        ("no - less 2 days and 3 days", vec!["2 days", "3 days"], "less"),
+    ] {
+        let profile = QueryAnalysisProfile::builder()
+            .with_default_language("en")
+            .with_reference_date(Date::new(2026, 7, 14).unwrap())
+            .build()
+            .unwrap();
+        let result = profile.analyze(query).unwrap();
+        let surfaces: Vec<&str> = result.temporal_filters().map(|(f, _)| f.surface.as_str()).collect();
+        assert_eq!((surfaces, result.free_text.as_str()), (want, free), "{query:?} profile");
+    }
+}
+
+/// Round 3: the other Spanish move cues before an event (`antes de`,
+/// `a partir de`) take the last part on their own as `después de`
+/// does, in the planner too, where the cue cut would otherwise hide
+/// the cue from the grammar window that holds the pair. A bare
+/// clock anchors no length stated in days. Each row reads as on
+/// main; the day-anchored summed moves stay in `summed_length_heads`.
+#[test]
+fn spanish_move_cues_before_an_event_stay_apart_in_the_planner() {
+    use QueryComparisonOp::{Eq, Gt};
+    let month_ms = 30 * DAY_MS;
+    check(
+        "es",
+        &[
+            (
+                "más de 2 días y 3 días antes de la fiesta",
+                vec![length("más de 2 días", Gt, 2 * DAY_MS), length("3 días", Eq, 3 * DAY_MS)],
+                "fiesta",
+            ),
+            (
+                "más de 2 días y 3 días a partir de la fiesta",
+                vec![length("más de 2 días", Gt, 2 * DAY_MS), length("3 días", Eq, 3 * DAY_MS)],
+                "partir fiesta",
+            ),
+            (
+                "más de 1 día y 3 días después del parto",
+                vec![length("más de 1 día", Gt, DAY_MS), length("3 días", Eq, 3 * DAY_MS)],
+                "después parto",
+            ),
+            (
+                "más de 2 meses y 3 meses después del parto",
+                vec![length("más de 2 meses", Gt, 2 * month_ms), length("3 meses", Eq, 3 * month_ms)],
+                "después parto",
+            ),
+            (
+                "más de 2 días y 3 días después de las 3",
+                vec![
+                    length("más de 2 días", Gt, 2 * DAY_MS),
+                    length("3 días", Eq, 3 * DAY_MS),
+                    ("después de las 3".to_owned(), Gt, Some(10_800), None, None),
+                ],
                 "",
             ),
         ],

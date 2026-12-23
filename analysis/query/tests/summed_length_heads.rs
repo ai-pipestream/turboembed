@@ -439,3 +439,135 @@ fn a_last_part_taken_by_what_follows_is_not_summed() {
         assert_eq!((surfaces, result.free_text.as_str()), (want, free), "{language} {query:?} profile");
     }
 }
+
+/// Round 3: `después de` or `después del` plus an event takes the last
+/// part on its own, as bare `después` does: only where a day or a clock
+/// really starts after `de`, `del` or their article does the summed
+/// length move from it. Dutch `in de toekomst` takes its length as
+/// `later` does. The refused rows read as on main; the day and clock
+/// controls keep the summed move.
+#[test]
+fn an_event_after_despues_de_stays_apart() {
+    use QueryComparisonOp::{Eq, Gt, Gte, Range};
+    let hours = |surface: &str, op: QueryComparisonOp, ms: i64| (surface.to_owned(), op, None, None, Some(ms));
+    check(
+        &["es"],
+        &[
+            (
+                "duró más de 2 horas y 3 horas después de la cirugía",
+                vec![
+                    hours("más de 2 horas", Gt, 7_200_000),
+                    (
+                        "3 horas después".to_owned(),
+                        Range,
+                        Some(local("2026-07-14T03:00")),
+                        Some(local("2026-07-14T04:00")),
+                        Some(3_600_000),
+                    ),
+                ],
+                "duró cirugía",
+            ),
+            (
+                "duró más de 2 días y 3 días después del parto",
+                vec![length("más de 2 días", Gt, 2), length("3 días", Eq, 3)],
+                "duró después parto",
+            ),
+            (
+                "más de 2 días y 3 días después de la fiesta",
+                vec![length("más de 2 días", Gt, 2), length("3 días", Eq, 3)],
+                "después fiesta",
+            ),
+            // Controls: a day really starts after `de` or `del`, so the
+            // summed length still moves from it.
+            (
+                "menos de 2 días y 3 días después de hoy",
+                vec![span(
+                    "menos de 2 días y 3 días después de hoy",
+                    Range,
+                    "2026-07-15T00:00",
+                    Some("2026-07-19T00:00"),
+                    Some(4),
+                )],
+                "",
+            ),
+            (
+                "más de 2 días y 3 días después del lunes",
+                vec![(
+                    "más de 2 días y 3 días después del lunes".to_owned(),
+                    Gte,
+                    Some(local("2026-07-26T00:00")),
+                    None,
+                    None,
+                )],
+                "",
+            ),
+        ],
+    );
+    for (query, want, free) in [
+        (
+            "duró más de 2 horas y 3 horas después de la cirugía",
+            vec!["más de 2 horas", "3 horas después"],
+            "duró cirugía",
+        ),
+        ("duró más de 2 días y 3 días después del parto", vec!["más de 2 días", "3 días"], "duró después parto"),
+    ] {
+        let profile = turbo_query::QueryAnalysisProfile::builder()
+            .with_default_language("es")
+            .with_reference_date(Date::new(2026, 7, 14).unwrap())
+            .build()
+            .unwrap();
+        let result = profile.analyze(query).unwrap();
+        let surfaces: Vec<&str> = result.temporal_filters().map(|(f, _)| f.surface.as_str()).collect();
+        assert_eq!((surfaces, result.free_text.as_str()), (want, free), "{query:?} profile");
+    }
+}
+
+/// Round 3: Dutch `in de toekomst` takes its length as `later` does,
+/// so the comparison keeps the first length alone, as on main.
+#[test]
+fn in_de_toekomst_stays_apart() {
+    use QueryComparisonOp::{Gt, Range};
+    let hours = |surface: &str, op: QueryComparisonOp, ms: i64| (surface.to_owned(), op, None, None, Some(ms));
+    check(
+        &["nl"],
+        &[
+            (
+                "meer dan 2 uur en 3 uur in de toekomst",
+                vec![
+                    hours("meer dan 2 uur", Gt, 7_200_000),
+                    (
+                        "3 uur in de toekomst".to_owned(),
+                        Range,
+                        Some(local("2026-07-14T00:00")),
+                        Some(local("2026-07-14T03:00")),
+                        Some(10_800_000),
+                    ),
+                ],
+                "",
+            ),
+            (
+                "meer dan 2 dagen en 3 dagen in de toekomst",
+                vec![
+                    length("meer dan 2 dagen", Gt, 2),
+                    span("3 dagen in de toekomst", Range, "2026-07-15T00:00", Some("2026-07-18T00:00"), Some(3)),
+                ],
+                "",
+            ),
+            // Control: the plain joined sum stays.
+            ("meer dan 2 uur en 3 uur", vec![hours("meer dan 2 uur en 3 uur", Gt, 18_000_000)], ""),
+        ],
+    );
+    for (language, query, want, free) in [
+        ("nl", "meer dan 2 uur en 3 uur in de toekomst", vec!["meer dan 2 uur", "3 uur in de toekomst"], ""),
+        ("nl", "meer dan 2 dagen en 3 dagen in de toekomst", vec!["meer dan 2 dagen", "3 dagen in de toekomst"], ""),
+    ] {
+        let profile = turbo_query::QueryAnalysisProfile::builder()
+            .with_default_language(language)
+            .with_reference_date(Date::new(2026, 7, 14).unwrap())
+            .build()
+            .unwrap();
+        let result = profile.analyze(query).unwrap();
+        let surfaces: Vec<&str> = result.temporal_filters().map(|(f, _)| f.surface.as_str()).collect();
+        assert_eq!((surfaces, result.free_text.as_str()), (want, free), "{language} {query:?} profile");
+    }
+}
