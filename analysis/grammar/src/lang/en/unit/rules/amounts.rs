@@ -74,14 +74,20 @@ pub(super) fn b_million_code_amount(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
 
 /// `13 dollars and 45 cents`, `10 $ 30 cent`, `3 pounds 20 pence`. A
 /// compound after money a negation word opens does not read the
-/// amount back unsigned: in `minus $5 one cent` the signed `minus
-/// $5` stands and the cent is apart, as the Dutch hundredths refuse
-/// after `min`.
+/// amount back unsigned: `minus $5 one cent` is no 5.01 with the
+/// `minus` left over. The money that word opens takes the minor unit
+/// under its sign instead, so `minus $5 and 50 cents` and `minus 5
+/// dollars and 50 cents` are -5.50. No other negative amount takes
+/// one.
 pub(super) fn b_major_minor(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     if ctx.before().is_some_and(|p| matches!(ctx.word(p), "minus" | "negative")) {
         return None;
     }
     let (major, n) = (qty(&v[0]), num(&v[1]));
+    let negated = matches!(ctx.word(ctx.start), "minus" | "negative");
+    if major.value().is_negative() && !negated {
+        return None;
+    }
     let Unit::Currency(CurrencyUnit::Minor(m)) = unit(&v[2]) else { return None };
     let Unit::Currency(c) = major.unit() else { return None };
     let (of, e) = m.major();
@@ -91,7 +97,8 @@ pub(super) fn b_major_minor(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     if !fits || !n.value.is_integer() || n.value.is_negative() || n.value >= pow10(i64::from(e))? {
         return None;
     }
-    quantity(major.value().checked_add(n.value.shift(-i32::from(e))?)?, major.unit())
+    let minor = n.value.shift(-i32::from(e))?;
+    quantity(major.value().checked_add(if negated { minor.negated() } else { minor })?, major.unit())
 }
 
 /// `5 dollars and a half`, `3 USD and half`, `three dollars and a half`:

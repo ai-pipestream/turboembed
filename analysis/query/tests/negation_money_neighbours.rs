@@ -140,6 +140,22 @@ fn spanish_mas_o_menos_negates_nothing() {
     );
 }
 
+/// `cuanto menos` and `cuando menos` are "at least": their `menos`
+/// negates neither symbol money nor word money, and the amount after
+/// it still takes its minor unit.
+#[test]
+fn spanish_cuanto_menos_negates_nothing() {
+    rows(
+        "es",
+        &[
+            ("cuanto menos €5", &[("€5", Eq, 5.0)], "cuanto menos"),
+            ("cuanto menos 5 euros", &[("5 euros", Eq, 5.0)], "cuanto menos"),
+            ("cuando menos 5 euros", &[("5 euros", Eq, 5.0)], "menos"),
+            ("cuando menos €5 y 50 céntimos", &[("€5 y 50 céntimos", Eq, 5.5)], "menos"),
+        ],
+    );
+}
+
 /// Dutch `min` right after digits is minutes: the length and the price
 /// after it both stand, before symbol money, word money and a plain
 /// quantity.

@@ -149,7 +149,7 @@ pub static RULES: &[Rule] = &[
         "money_major_minor",
         MONEY,
         1,
-        &[node_if(MONEY, whole_major), opt_word("and"), node(NUM), node_if(CUR, minor_unit)],
+        &[node_if(MONEY, signed_whole_major), opt_word("and"), node(NUM), node_if(CUR, minor_unit)],
         b_major_minor,
     ),
     r(

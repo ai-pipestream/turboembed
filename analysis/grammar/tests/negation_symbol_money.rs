@@ -117,19 +117,22 @@ fn a_half_before_its_own_unit_splits_from_negated_prefix_money() {
     );
 }
 
-/// Hundredths after Dutch money a negation word opens do not read the
-/// amount back unsigned: `min €5 één cent` is the signed `min €5` with
-/// the cents a quantity of their own, as the bare `min €5 één` leaves
-/// `één` free. Compounds and halved forms without a negation word are
-/// untouched.
+/// A named minor unit after Dutch money a negation word opens goes
+/// under that sign: `min €5 één cent` is -5.01, never an unsigned 5.01
+/// with the `min` left over, nor -5 beside a cent of its own. The bare
+/// `min €5 één` still leaves `één` free. Compounds and halved forms
+/// without a negation word are untouched.
 #[test]
 fn dutch_explicit_minor_unit_does_not_unsigned_negated_money() {
     split(
         &DUTCH_UNITS,
         &[
-            ("min €5 één cent", &[("min €5", -5.0), ("één cent", 1.0)]),
-            ("negatief €5 één cent", &[("negatief €5", -5.0), ("één cent", 1.0)]),
-            ("min €5 en 50 cent", &[("min €5", -5.0), ("50 cent", 50.0)]),
+            ("min €5 één cent", &[("min €5 één cent", -5.01)]),
+            ("negatief €5 één cent", &[("negatief €5 één cent", -5.01)]),
+            ("min €5 en 50 cent", &[("min €5 en 50 cent", -5.5)]),
+            ("min 5 euro en 50 cent", &[("min 5 euro en 50 cent", -5.5)]),
+            ("-5 euro en 50 cent", &[("5 euro en 50 cent", 5.5)]),
+            ("min €5 één", &[("min €5", -5.0)]),
             ("min €5 en een half", &[("min €5 en een half", -5.5)]),
             ("min €5,50", &[("min €5,50", -5.5)]),
             ("€5 één cent", &[("€5 één cent", 5.01)]),
@@ -176,19 +179,26 @@ fn spanish_no_menos_opens_no_negation() {
 
 /// A minor-unit or bare-hundredths reading after money a negation
 /// word opens does not read the amount back unsigned, in English as
-/// already in Dutch: `minus $5 one cent` is the signed `minus $5` with
-/// the cents apart, never one unsigned 5.01. Plain compounds without
+/// in Dutch. A named minor unit goes under the sign: `minus $5 one
+/// cent` is -5.01 and `minus 5 dollars and 50 cents` -5.50, never an
+/// unsigned amount nor -5 beside cents of their own. A bare hundredths
+/// count stays out (`minus $5 and 50`), and so does a count that is
+/// no minor part (`minus $5 and 150 cents`). Plain compounds without
 /// a negation word still read whole.
 #[test]
 fn english_minor_and_hundredths_do_not_unsigned_negated_money() {
     split(
         &ENGLISH_UNITS,
         &[
-            ("minus $5 one cent", &[("minus $5", -5.0), ("one cent", 1.0)]),
-            ("negative $5 one cent", &[("negative $5", -5.0), ("one cent", 1.0)]),
-            ("minus $5 and 50 cents", &[("minus $5", -5.0), ("50 cents", 50.0)]),
+            ("minus $5 one cent", &[("minus $5 one cent", -5.01)]),
+            ("negative $5 one cent", &[("negative $5 one cent", -5.01)]),
+            ("minus $5 and 50 cents", &[("minus $5 and 50 cents", -5.5)]),
             ("minus $5 and 50", &[("minus $5", -5.0)]),
-            ("minus 5 dollars and 50 cents", &[("minus 5 dollars", -5.0), ("50 cents", 50.0)]),
+            ("minus 5 dollars and 50 cents", &[("minus 5 dollars and 50 cents", -5.5)]),
+            ("minus 5 pounds 20 pence", &[("minus 5 pounds 20 pence", -5.2)]),
+            ("minus 0 dollars and 50 cents", &[("minus 0 dollars and 50 cents", -0.5)]),
+            ("minus $5 and 150 cents", &[("minus $5", -5.0), ("150 cents", 150.0)]),
+            ("-5 dollars and 50 cents", &[("5 dollars and 50 cents", 5.5)]),
             ("minus $5 and a half", &[("minus $5 and a half", -5.5)]),
             ("$5 one cent", &[("$5 one cent", 5.01)]),
             ("$5 and 50 cents", &[("$5 and 50 cents", 5.5)]),
@@ -200,16 +210,22 @@ fn english_minor_and_hundredths_do_not_unsigned_negated_money() {
 
 /// The Spanish hundredths reading refuses the same unsigned readback
 /// after an opening `menos`: `menos €5 con 50` keeps the signed
-/// `menos €5`. A `menos` that opens no negation (`al menos`) still
-/// compounds whole, and plain compounds are untouched.
+/// `menos €5`. A named minor unit goes under the sign (`menos $5 y 50
+/// centavos` is -5.50). A `menos` that opens no negation (`al menos`,
+/// `cuanto menos`) still compounds whole, and plain compounds are
+/// untouched.
 #[test]
 fn spanish_hundredths_do_not_unsigned_negated_money() {
     split(
         &SPANISH_UNITS,
         &[
             ("menos €5 con 50", &[("menos €5", -5.0)]),
-            ("menos $5 y 50 centavos", &[("menos $5", -5.0), ("50 centavos", 50.0)]),
-            ("menos €5 y 50 centimos", &[("menos €5", -5.0), ("50 centimos", 50.0)]),
+            ("menos $5 y 50 centavos", &[("menos $5 y 50 centavos", -5.5)]),
+            ("menos €5 y 50 centimos", &[("menos €5 y 50 centimos", -5.5)]),
+            ("menos 5 euros con 50 céntimos", &[("menos 5 euros con 50 céntimos", -5.5)]),
+            ("cuanto menos $5 y 50 centavos", &[("$5 y 50 centavos", 5.5)]),
+            ("cuando menos 5 euros", &[("5 euros", 5.0)]),
+            ("-5 euros y 50 céntimos", &[("5 euros y 50 céntimos", 5.5)]),
             ("menos 5 euros con 50", &[("menos 5 euros", -5.0)]),
             ("menos €5 50", &[("menos €5", -5.0)]),
             ("menos €5 y medio", &[("menos €5 y medio", -5.5)]),

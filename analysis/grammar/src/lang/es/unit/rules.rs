@@ -29,6 +29,11 @@ fn minor(v: &Value) -> bool {
 fn whole_money(v: &Value) -> bool {
     matches!(v, Value::Quantity(q) if matches!(q.unit(), Unit::Currency(c) if c.has_hundredths()) && q.value().is_integer() && !q.value().is_negative())
 }
+/// [`whole_money`] under either sign: `menos €5` and `menos 5 euros`
+/// take their minor unit too (`menos €5 y 50 céntimos`).
+fn signed_whole_money(v: &Value) -> bool {
+    matches!(v, Value::Quantity(q) if matches!(q.unit(), Unit::Currency(c) if c.has_hundredths()) && q.value().is_integer())
+}
 fn non_negative(v: &Value) -> bool {
     v.num().is_some_and(|n| !n.value.is_negative())
 }
@@ -89,6 +94,13 @@ fn hundredths(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     }
     let Value::Quantity(q) = v[0] else { return None };
     let n = v[1].num()?.value;
+    // The money `menos` opens takes a named minor unit under its sign:
+    // `menos €5 y 50 céntimos` is -5,50. No other negative amount
+    // takes one.
+    let negated = ctx.word(ctx.start) == "menos";
+    if q.value().is_negative() && !negated {
+        return None;
+    }
     if (ctx.start + 1..ctx.end).any(|i| {
         ctx.lexeme(i).kind == Kind::Numeral
             && ctx.lexeme(i).glued
@@ -131,7 +143,8 @@ fn hundredths(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     if ((ctx.start + 1)..ctx.end).any(|i| matches!(ctx.word(i), "medio" | "media")) {
         return None;
     }
-    quantity(q.value().checked_add(n.shift(-2)?)?, q.unit())
+    let minor = n.shift(-2)?;
+    quantity(q.value().checked_add(if negated { minor.negated() } else { minor })?, q.unit())
 }
 fn amount_scale(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     let exponent = v[2].term()?.0;
@@ -213,10 +226,15 @@ pub(super) const RULES: &[Rule] = &[
     r(
         "es_unit_money_compound",
         QTY,
-        &[node_if(QTY, whole_money), opt_word("y"), node(NUM), node_if(UNIT, minor)],
+        &[node_if(QTY, signed_whole_money), opt_word("y"), node(NUM), node_if(UNIT, minor)],
         hundredths,
     ),
-    r("es_unit_money_con", QTY, &[node_if(QTY, whole_money), word("con"), node(NUM), node_if(UNIT, minor)], hundredths),
+    r(
+        "es_unit_money_con",
+        QTY,
+        &[node_if(QTY, signed_whole_money), word("con"), node(NUM), node_if(UNIT, minor)],
+        hundredths,
+    ),
     r("es_unit_money_bare", QTY, &[node_if(QTY, whole_money), opt_word("y"), node(NUM)], hundredths),
     r("es_unit_money_bare_con", QTY, &[node_if(QTY, whole_money), word("con"), node(NUM)], hundredths),
     r("es_unit_money_half", QTY, &[node_if(QTY, unit_pack::whole_money), word("y"), word("medio")], half),

@@ -231,12 +231,12 @@ pub(crate) fn counts(ctx: &Ctx<'_>, i: usize) -> bool {
 
 /// Whether `menos` at lexeme `at` opens a negation: not after another
 /// number (`siete menos cuarto`), nor in `al menos`, `lo menos`, `por lo
-/// menos`, `no menos` (no less than), `ni menos` or `más o menos`
-/// (about).
+/// menos`, `cuanto menos`, `cuando menos` (at least), `no menos` (no
+/// less than), `ni menos` or `más o menos` (about).
 pub(crate) fn menos_negates(ctx: &Ctx<'_>, at: usize) -> bool {
     let Some(p) = at.checked_sub(1) else { return true };
     let about = ctx.word(p) == "o" && p > 0 && matches!(ctx.word(p - 1), "más" | "mas" | "ma\u{0301}s");
-    !(counts(ctx, p) || matches!(ctx.word(p), "al" | "lo" | "no" | "ni") || about)
+    !(counts(ctx, p) || matches!(ctx.word(p), "al" | "lo" | "no" | "ni" | "cuanto" | "cuando") || about)
 }
 
 /// Whether `raw` is a Spanish ordinal word, including a compound such as

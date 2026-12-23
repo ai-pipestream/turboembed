@@ -30,6 +30,11 @@ fn minor(v: &Value) -> bool {
 fn whole_money(v: &Value) -> bool {
     matches!(v, Value::Quantity(q) if matches!(q.unit(), Unit::Currency(c) if c.has_hundredths()) && (q.value().is_integer() || cny_tenths(*q)) && !q.value().is_negative())
 }
+/// [`whole_money`] under either sign: `min €5` and `min 5 euro` take
+/// their minor unit too (`min €5 en 50 cent`).
+fn signed_whole_money(v: &Value) -> bool {
+    matches!(v, Value::Quantity(q) if matches!(q.unit(), Unit::Currency(c) if c.has_hundredths()) && (q.value().is_integer() || cny_tenths(*q)))
+}
 fn amount(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     // The count of prefix money is spent there: `€5 en een half liter`
     // is no 5.5 liters.
@@ -136,9 +141,8 @@ fn hundredths(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
         return None;
     }
     // Hundredths after money a negation word opens do not read the
-    // amount back unsigned: in `min €5 één cent` the signed `min €5`
-    // stands and `één cent` is free, as [`whole_money`] already refuses
-    // the signed amount a cents reading of its own.
+    // amount back unsigned: `min €5 één cent` is no 5,01 with the `min`
+    // left over.
     // A `min` that is minutes (`30 min €5 één cent`) negates nothing.
     if ctx
         .before()
@@ -146,10 +150,18 @@ fn hundredths(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     {
         return None;
     }
+    // The money that word opens takes a named minor unit under its
+    // sign instead: `min €5 en 50 cent` is -5,50. No other negative
+    // amount takes one.
+    let negated = matches!(ctx.word(ctx.start), "min" | "negatief");
+    if q.value().is_negative() && !negated {
+        return None;
+    }
     if n >= Dec::from_i64(1).shift(exponent)? || !q.value().is_integer() && (exponent != 2 || n >= Dec::from_i64(10)) {
         return None;
     }
-    quantity(q.value().checked_add(n.shift(-exponent)?)?, q.unit())
+    let minor = n.shift(-exponent)?;
+    quantity(q.value().checked_add(if negated { minor.negated() } else { minor })?, q.unit())
 }
 fn amount_scale(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     let exponent = v[2].term()?.0;
@@ -204,7 +216,7 @@ pub(super) const RULES: &[Rule] = &[
     r(
         "nl_unit_money_compound",
         QTY,
-        &[node_if(QTY, whole_money), opt_word("en"), node(NUM), node_if(UNIT, minor)],
+        &[node_if(QTY, signed_whole_money), opt_word("en"), node(NUM), node_if(UNIT, minor)],
         hundredths,
     ),
     r("nl_unit_money_bare", QTY, &[node_if(QTY, whole_money), opt_word("en"), node(NUM)], hundredths),

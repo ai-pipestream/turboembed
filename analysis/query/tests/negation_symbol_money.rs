@@ -230,15 +230,17 @@ fn a_half_before_its_own_unit_splits_from_negated_symbol_money() {
 
 /// A cents count after Dutch money a negation word opens does not take
 /// the amount back unsigned: `min €5 één` is the signed -5 with `één`
-/// free and `min €5 één cent` is the signed -5 with `één cent` free,
-/// through both query APIs. The grammar still reads plain `€5 één` as
-/// 5.01, as the grammar suite pins.
+/// free, and a named minor unit goes under the sign, so `min €5 één
+/// cent` is -5.01 and `min €5 en 50 cent` -5.50, through both query
+/// APIs. The grammar still reads plain `€5 één` as 5.01, as the
+/// grammar suite pins.
 #[test]
 fn a_dutch_cents_count_does_not_unsigned_negated_money() {
     let nl = analyzer("nl");
-    for (query, free) in [("min €5 één", "één"), ("min €5 één cent", "één cent"), ("min €5 en 50 cent", "50 cent")]
+    assert_eq!(money(&nl, "min €5 één"), (("min €5".to_owned(), Eq, -5.0, "EUR".to_owned()), "één".to_owned()));
+    for (query, amount) in [("min €5 één cent", -5.01), ("min €5 en 50 cent", -5.5), ("min 5 euro en 50 cent", -5.5)]
     {
-        assert_eq!(money(&nl, query), (("min €5".to_owned(), Eq, -5.0, "EUR".to_owned()), free.to_owned()));
+        assert_eq!(money(&nl, query), ((query.to_owned(), Eq, amount, "EUR".to_owned()), String::new()), "{query}");
     }
     let profile = QueryAnalysisProfile::builder()
         .with_default_language("nl")
@@ -254,7 +256,7 @@ fn a_dutch_cents_count_does_not_unsigned_negated_money() {
             (f.surface.clone(), m.decimal_text.clone())
         })
         .collect();
-    assert_eq!((rows, analysis.free_text.as_str()), (vec![("min €5".to_owned(), "-5".to_owned())], "één cent"));
+    assert_eq!((rows, analysis.free_text.as_str()), (vec![("min €5 één cent".to_owned(), "-5.01".to_owned())], ""));
 }
 
 /// Spanish `no menos` (no less than) is a minimum for symbol money and
@@ -274,10 +276,11 @@ fn spanish_no_menos_stays_a_minimum() {
 }
 
 /// A minor-unit or bare-hundredths count after English money a
-/// negation word opens does not take the amount back unsigned:
-/// `minus $5 one cent` is the signed -5 with the cent a separate
-/// amount (a bare hundredths count stays in free text), through both
-/// query APIs. Plain compounds still read whole, as the grammar
+/// negation word opens does not take the amount back unsigned. A named
+/// minor unit goes under the sign, one amount: `minus $5 one cent` is
+/// -5.01 and `minus 5 dollars and 50 cents` -5.50, never -5 beside a
+/// positive 0.50. A bare hundredths count stays in free text, through
+/// both query APIs. Plain compounds still read whole, as the grammar
 /// suite pins too.
 #[test]
 fn an_english_minor_count_does_not_unsigned_negated_money() {
@@ -285,11 +288,14 @@ fn an_english_minor_count_does_not_unsigned_negated_money() {
     split_rows(
         &en,
         &[
-            ("minus $5 one cent", &[("minus $5", Eq, -5.0), ("one cent", Eq, 0.01)], ""),
-            ("negative $5 one cent", &[("negative $5", Eq, -5.0), ("one cent", Eq, 0.01)], ""),
-            ("minus $5 and 50 cents", &[("minus $5", Eq, -5.0), ("50 cents", Eq, 0.5)], ""),
+            ("minus $5 one cent", &[("minus $5 one cent", Eq, -5.01)], ""),
+            ("negative $5 one cent", &[("negative $5 one cent", Eq, -5.01)], ""),
+            ("minus $5 and 50 cents", &[("minus $5 and 50 cents", Eq, -5.5)], ""),
             ("minus $5 and 50", &[("minus $5", Eq, -5.0)], "50"),
-            ("minus 5 dollars and 50 cents", &[("minus 5 dollars", Eq, -5.0), ("50 cents", Eq, 0.5)], ""),
+            ("minus 5 dollars and 50 cents", &[("minus 5 dollars and 50 cents", Eq, -5.5)], ""),
+            ("minus five dollars and fifty cents", &[("minus five dollars and fifty cents", Eq, -5.5)], ""),
+            ("price minus 5 dollars 50 cents", &[("minus 5 dollars 50 cents", Eq, -5.5)], "price"),
+            ("minus $5 and 150 cents", &[("minus $5", Eq, -5.0), ("150 cents", Eq, 1.5)], ""),
             ("minus $5 and a half", &[("minus $5 and a half", Eq, -5.5)], ""),
         ],
     );
@@ -310,15 +316,14 @@ fn an_english_minor_count_does_not_unsigned_negated_money() {
             (f.surface.clone(), m.decimal_text.clone())
         })
         .collect();
-    assert_eq!(
-        (rows, analysis.free_text.as_str()),
-        (vec![("minus $5".to_owned(), "-5".to_owned()), ("one cent".to_owned(), "0.01".to_owned())], "")
-    );
+    assert_eq!((rows, analysis.free_text.as_str()), (vec![("minus $5 one cent".to_owned(), "-5.01".to_owned())], ""));
 }
 
 /// The Spanish hundredths count after an opening `menos` keeps the
-/// signed reading too, through both query APIs, while `al menos`
-/// stays a minimum over the compound and plain compounds read whole.
+/// signed reading too, through both query APIs, and a named minor unit
+/// goes under the sign (`menos $5 y 50 centavos` is -5.50), while `al
+/// menos` stays a minimum over the compound and plain compounds read
+/// whole.
 #[test]
 fn a_spanish_hundredths_count_does_not_unsigned_negated_money() {
     let es = analyzer("es");
@@ -326,8 +331,9 @@ fn a_spanish_hundredths_count_does_not_unsigned_negated_money() {
         &es,
         &[
             ("menos €5 con 50", &[("menos €5", Eq, -5.0)], "50"),
-            ("menos $5 y 50 centavos", &[("menos $5", Eq, -5.0)], "50 centavos"),
-            ("menos €5 y 50 centimos", &[("menos €5", Eq, -5.0), ("50 centimos", Eq, 0.5)], ""),
+            ("menos $5 y 50 centavos", &[("menos $5 y 50 centavos", Eq, -5.5)], ""),
+            ("menos €5 y 50 centimos", &[("menos €5 y 50 centimos", Eq, -5.5)], ""),
+            ("menos 5 euros y 50 céntimos", &[("menos 5 euros y 50 céntimos", Eq, -5.5)], ""),
             ("menos 5 euros con 50", &[("menos 5 euros", Eq, -5.0)], "50"),
             ("menos €5 y medio", &[("menos €5 y medio", Eq, -5.5)], ""),
         ],
