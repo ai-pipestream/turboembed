@@ -282,7 +282,21 @@ fn cut_range_tails(nodes: &[Node], lex: &[Lexeme], times: &Interned, cands: &mut
 /// bound or a range the grammar reserved ([`Grammar::reserve_time`]) is
 /// left as it is.
 fn yield_range_heads(nodes: &[Node], lex: &[Lexeme], times: &Interned, taken: &[bool], cands: &mut Vec<Cand>) {
+    // Only a day range takes its first day back, and it starts inside the
+    // bound's reading, so each bound looks only at the day ranges that
+    // start there. A long document holds many candidates and few day
+    // ranges.
+    let mut ranges: Vec<(u32, usize)> = (0..cands.len())
+        .filter(|&j| !cands[j].reserved && cands[j].id != NONE)
+        .filter(|&j| times.get(&cands[j].value).is_some_and(is_day_range))
+        .map(|j| (nodes[cands[j].id as usize].start, j))
+        .collect();
+    if ranges.is_empty() {
+        return;
+    }
+    ranges.sort_unstable();
     let extent = |c: &Cand| c.first as usize..lex.partition_point(|l| l.start < c.end);
+    let mut found = Vec::new();
     let mut dropped = false;
     for i in 0..cands.len() {
         let bound = cands[i];
@@ -292,7 +306,15 @@ fn yield_range_heads(nodes: &[Node], lex: &[Lexeme], times: &Interned, taken: &[
         let Some(value) = times.get(&bound.value) else { continue };
         let reading = &nodes[bound.id as usize];
         let inside = extent(&bound);
-        for j in 0..cands.len() {
+        let from = ranges.partition_point(|&(start, _)| start <= bound.first);
+        let to = ranges.partition_point(|&(start, _)| start < reading.end).max(from);
+        found.clear();
+        found.extend(ranges[from..to].iter().map(|&(_, j)| j));
+        // The first range in candidate order settles the bound.
+        found.sort_unstable();
+        for &j in &found {
+            #[cfg(test)]
+            tests::HEAD_LOOKS.set(tests::HEAD_LOOKS.get() + 1);
             let whole = cands[j];
             if whole.reserved {
                 continue;
@@ -396,26 +418,31 @@ mod tests {
     thread_local! {
         /// Day ranges that `cut_range_tails` looked at on this thread.
         pub(super) static LOOKS: Cell<usize> = const { Cell::new(0) };
+        /// Day ranges that `yield_range_heads` looked at on this thread.
+        pub(super) static HEAD_LOOKS: Cell<usize> = const { Cell::new(0) };
     }
 
     /// The mentions in `lines` copies of one line, and the day ranges
-    /// looked at for them.
-    fn looks(lines: usize) -> (usize, usize) {
-        let text = "monday to friday at 5pm, > 2016 and 14 july.\n".repeat(lines);
+    /// each step looked at for them.
+    fn looks(lines: usize) -> (usize, usize, usize) {
+        let line = "monday to friday at 5pm, > 2016 and 14 july. after 3pm, july 1 to july 5.\n";
         LOOKS.set(0);
-        let times = TimeAnnotator::english().find(&text, ViewId::SOURCE, None);
-        (times.spans.len(), LOOKS.get())
+        HEAD_LOOKS.set(0);
+        let times = TimeAnnotator::english().find(&line.repeat(lines), ViewId::SOURCE, None);
+        (times.spans.len(), LOOKS.get(), HEAD_LOOKS.get())
     }
 
-    /// A reading looks only at the day ranges that can hold its start, so
-    /// the work grows with the document, not with its square.
+    /// A reading looks only at the day ranges that can hold its start, and
+    /// a bound only at those that start inside it, so the work grows with
+    /// the document, not with its square.
     #[test]
     fn a_reading_looks_only_at_the_day_ranges_near_it() {
-        let (one, _) = looks(1);
-        let (short, short_looks) = looks(100);
-        let (long, long_looks) = looks(400);
+        let (one, _, _) = looks(1);
+        let (short, short_looks, short_heads) = looks(100);
+        let (long, long_looks, long_heads) = looks(400);
         assert_eq!((short, long), (100 * one, 400 * one));
-        assert!(short_looks > 0);
+        assert!(short_looks > 0 && short_heads > 0, "{short_looks} tail looks, {short_heads} head looks");
         assert!(long_looks <= 4 * short_looks, "{short_looks} looks for 100 lines, {long_looks} for 400");
+        assert!(long_heads <= 4 * short_heads, "{short_heads} head looks for 100 lines, {long_heads} for 400");
     }
 }
