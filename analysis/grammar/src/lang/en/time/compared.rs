@@ -11,7 +11,7 @@
 use turbo_analysis_layers::{Modifier, Relation};
 
 use crate::engine::{Ctx, Rule, node, word};
-use crate::time::spec::{DateSpec, Point, Range, TimeOfDay};
+use crate::time::spec::{Clock, DateSpec, Meridiem, Point, Range, Shown, TimeOfDay};
 use crate::time::{ComparisonCue, Duration, TimeValue, comparison_cue};
 use crate::value::Value;
 
@@ -98,7 +98,36 @@ fn bound(c: &Ctx<'_>, cue: ComparisonCue, point: Point, past: bool, first: usize
         (ComparisonCue::Lte, true) | (ComparisonCue::Gte, false) => Relation::Since,
         (ComparisonCue::Gte, true) | (ComparisonCue::Lte, false) => Relation::Until,
     };
+    // The inclusive head on a move into the past from now is bounded
+    // at the instant the move lands on, as a fractional length's move
+    // is, not at the end of the day it lands on: `no less than 2 days
+    // ago` meets the strict `less than 2 days ago` window at the
+    // instant two days back. A move from a named day, `today` said in
+    // any of the three languages included, keeps its day bound, and
+    // so do the other heads, whose bounds already fall on the moved
+    // day's first instant or, into the future, on its last one.
+    let point = if past && cue == ComparisonCue::Gte && !clock && from_reference_day(c, first, &point) {
+        at_moved_instant(point)?
+    } else {
+        point
+    };
     emit(c, TimeValue::Point { point, modifier: Modifier::relation(relation), clip: false })
+}
+
+/// The moved point at its first instant, for an inclusive past head on
+/// a calendar move from now. Clock moves already land on an instant. A
+/// zero-length move never leaves the instant it starts from, the
+/// reference one, so it reads as `now`, not as midnight of the
+/// reference day.
+pub(crate) fn at_moved_instant(point: Point) -> Option<Point> {
+    let parts = point.shift.parts();
+    if parts.iter().any(|(u, _)| u.is_clock()) {
+        return Some(point);
+    }
+    if parts.iter().all(|&(_, k)| k == 0) {
+        return Some(Point { date: DateSpec::None, time: TimeOfDay::Now, ..point });
+    }
+    Some(Point { time: TimeOfDay::Clock(Clock::new(0, 0, 0, Shown::Second, Meridiem::Day)?), ..point })
 }
 
 /// Whether a head before the length that moved `point` can bound that
@@ -153,6 +182,17 @@ pub(crate) fn b_greater_than(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     super::range::b_after(v, c)
 }
 
+/// Whether the words name today, in any of the three languages.
+fn said_today(c: &Ctx<'_>, first: usize) -> bool {
+    (first..c.end).any(|i| matches!(c.word(i), "today" | "hoy" | "vandaag"))
+}
+
+/// Whether `point` is a calendar move from the reference day with no
+/// `today` said, rather than a move from a named day.
+fn from_reference_day(c: &Ctx<'_>, first: usize, point: &Point) -> bool {
+    point.time == TimeOfDay::None && point.date == today() && !said_today(c, first)
+}
+
 /// The window a strict upper head reads, as `less than` does. A move from
 /// now (`under 3 days ago`, `under 3 hours from now`, `in under 3 days`)
 /// is the window between the moved day or instant and now, the moved one
@@ -165,9 +205,8 @@ fn strict_window(c: &Ctx<'_>, first: usize, point: Point, past: bool, clock: boo
     // From now, said or not: a written clock length moves the instant
     // now, and a fraction of a day taken exact moves today at 00:00,
     // the same instant when the words do not name today.
-    let said_today = (first..c.end).any(|i| matches!(c.word(i), "today" | "hoy" | "vandaag"));
-    let from_now = (point.time == TimeOfDay::Now && point.date == DateSpec::default())
-        || (point.time == TimeOfDay::None && point.date == today() && !said_today);
+    let from_now =
+        (point.time == TimeOfDay::Now && point.date == DateSpec::default()) || from_reference_day(c, first, &point);
     if from_now {
         let relation = if past { Relation::After } else { Relation::Before };
         return Some(TimeValue::Point { point, modifier: Modifier::relation(relation), clip: true });
