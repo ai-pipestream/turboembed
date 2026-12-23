@@ -157,6 +157,26 @@ impl Loaded {
 
     /// The bundle loaded on the device `device` picks from the runtime.
     pub fn load_on(dir: &Path, device: impl FnOnce(*mut turbo_runtime) -> u32) -> Result<Loaded, Failure> {
+        Loaded::load_with(device, |ctx, m, err| unsafe { turbo_model_load(ctx, text(dir.to_str().unwrap()), m, err) })
+    }
+
+    /// The artifact whose graph starts at `graph_input` (TURBO_GRAPH_INPUT_*),
+    /// loaded on the device `device` picks.
+    pub fn load_input(
+        dir: &Path,
+        device: impl FnOnce(*mut turbo_runtime) -> u32,
+        graph_input: u32,
+    ) -> Result<Loaded, Failure> {
+        let desc = turbo_model_desc { struct_size: size_of::<turbo_model_desc>() as u32, graph_input };
+        Loaded::load_with(device, |ctx, m, err| unsafe {
+            turbo_model_load_desc(ctx, text(dir.to_str().unwrap()), &desc, m, err)
+        })
+    }
+
+    fn load_with(
+        device: impl FnOnce(*mut turbo_runtime) -> u32,
+        load: impl FnOnce(*mut turbo_context, *mut *mut turbo_model, *mut turbo_error) -> i32,
+    ) -> Result<Loaded, Failure> {
         let mut err = new_error();
         let mut rt = ptr::null_mut();
         assert_eq!(unsafe { turbo_runtime_create(ptr::null(), &mut rt, &mut err) }, 0);
@@ -164,8 +184,7 @@ impl Loaded {
         let rc = unsafe { turbo_context_create(rt, device(rt), &mut ctx, &mut err) };
         assert_eq!(rc, 0, "{:?}", failure(rc, &err));
         let mut m = ptr::null_mut();
-        let path = dir.to_str().unwrap();
-        let rc = unsafe { turbo_model_load(ctx, text(path), &mut m, &mut err) };
+        let rc = load(ctx, &mut m, &mut err);
         let loaded = Loaded { rt, ctx, m };
         if rc != 0 {
             assert!(m.is_null(), "a failed load wrote out");

@@ -499,9 +499,22 @@ inputs stay FP32.
 
 The recipe lists `openvino-f16` before `openvino-embeddings-f16`, and
 both name `npu`. The loader takes the first artifact it can run, so a
-bundle that contains both still loads the token-id IR. To run the
-gather, seal a copy of the recipe that drops the `openvino-f16`
-artifact (or lists the embeddings artifact first and keeps both files).
+bundle that contains both loads the token-id IR unless the load names
+the other:
+
+- `turbo_model_load_desc` with `turbo_model_desc.graph_input`
+  `TURBO_GRAPH_INPUT_EMBEDDINGS` or `TURBO_GRAPH_INPUT_TOKEN_IDS`;
+- else the `TURBO_NPU_GRAPH_INPUT` environment variable,
+  `INPUT_EMBEDDINGS` or `INPUT_TOKEN_IDS`, read at each load on an npu
+  device. Any other value fails the load with
+  `TURBO_E_INVALID_ARGUMENT`. `turbo-bench`, `turbo-kserve` and the
+  tests load through it.
+
+The choice belongs to the load, not to a session: the graph is compiled
+and its weights are placed when the model loads, and every session on
+the model runs that graph. A bundle without the cut asked for is
+`TURBO_E_BUNDLE_NO_ARTIFACT`, naming what each artifact has. The other
+cut is never loaded in its place.
 `seal` copies `weights/model.safetensors`, which is the host table.
 Set `TURBO_TEST_BUNDLE` to an absolute path or a path relative to the
 workspace root. The NPU, native NPU and conformance tests all use that
@@ -708,9 +721,14 @@ artifact. Lookup is `TURBO_STAGE_HOST` when that artifact is
 `INPUT_EMBEDDINGS` and `TURBO_STAGE_DEVICE` when it is
 `INPUT_TOKEN_IDS`. Upload, encode and download stay on the device.
 Pooling and normalize stay on the host. The loader takes the first
-`npu` artifact, so a bundle that lists `openvino-f16` first still
-reports lookup on the device. A seal that drops that artifact, or
-lists `openvino-embeddings-f16` first, reports lookup on the host.
+`npu` artifact, so a bundle that lists `openvino-f16` first reports
+lookup on the device, and with
+`TURBO_NPU_GRAPH_INPUT=INPUT_EMBEDDINGS` set, lookup on the host.
+`each_cut_runs_when_it_is_named_and_an_absent_one_is_refused` loads
+each cut by `turbo_model_desc.graph_input` and compares the two.
+With the variable at `INPUT_EMBEDDINGS`, the extractive QA conformance
+test checks instead that its bundle, which has the token-id graph alone
+(docs/extractive-qa.md), is refused.
 
 On Windows, run the full suite in a fresh PowerShell session before
 setting the NPU requirement for conformance. The device-specific tests
@@ -941,7 +959,9 @@ case that fits 128, each in its own `[1, 128]` frame, so the count
 is 8 times 128, which is 1024. `--batch` stays 1.
 
 `library.settings` names `TURBO_NPU_GRAPH_FORMAT` and
-`TURBO_NPU_GRAPH_INPUT`. The format is the graph the load created.
+`TURBO_NPU_GRAPH_INPUT`. The input is the loaded artifact's, which is
+the one the variable of that name asked for when it was set. The format
+is the graph the load created.
 The `NGRAPH_LITE` records, made before `NATIVE` was the default, carry
 `ngraph-lite` after `npu` in their file names. A load that creates the
 graph from the native blob writes `TURBO_NPU_GRAPH_FORMAT=NATIVE` and

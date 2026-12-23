@@ -273,6 +273,16 @@ pub const TURBO_MODEL_INFO_SIZE_V2: usize = std::mem::offset_of!(turbo_model_inf
 
 pub const TURBO_MODEL_INFO_SIZE_V1: usize = std::mem::offset_of!(turbo_model_info, output_dims_count);
 
+pub const TURBO_GRAPH_INPUT_DEFAULT: u32 = 0;
+pub const TURBO_GRAPH_INPUT_TOKEN_IDS: u32 = backend::TURBO_INPUT_TOKEN_IDS;
+pub const TURBO_GRAPH_INPUT_EMBEDDINGS: u32 = backend::TURBO_INPUT_EMBEDDINGS;
+
+#[repr(C)]
+pub struct turbo_model_desc {
+    pub struct_size: u32,
+    pub graph_input: u32,
+}
+
 #[repr(C)]
 pub struct turbo_tokenizer_info {
     pub struct_size: u32,
