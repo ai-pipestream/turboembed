@@ -6,6 +6,7 @@ example is checked against the original encoder before quantization.
 import argparse
 import os
 from pathlib import Path
+import re
 
 import numpy as np
 import onnx
@@ -13,6 +14,9 @@ import onnxruntime as ort
 from onnxsim import simplify
 
 from hef_compile import MODEL_SCRIPT
+
+# The MatMul of either feed-forward projection, in any block.
+FEED_FORWARD = re.compile(r"/layers\.(\d+)/(?:intermediate|feed_forward)/dense/MatMul")
 
 
 def translate(model, frames, target, directory):
@@ -50,20 +54,30 @@ def translate(model, frames, target, directory):
 
 def feed_forward_script(layers):
     ops = ("intermediate/dense/MatMul", "feed_forward/dense/MatMul")
-    expected = {f"/layers.{block}/{op}" for block in range(6) for op in ops}
+    expected = [f"/layers.{block}/{op}" for block in range(6) for op in ops]
     projections = {}
     for name, layer in layers.items():
         if layer["type"] != "conv":
             continue
         for source in layer.get("original_names", ()):
-            if source not in expected:
+            # A projection of any block counts here, so that one past the
+            # sixth is refused below and not left at the default precision.
+            if not FEED_FORWARD.fullmatch(source):
                 continue
             if source in projections:
                 raise ValueError(f"duplicate feed-forward projection for {source}")
             projections[source] = name.rsplit("/", 1)[-1]
-    names = list(projections.values())
-    if projections.keys() != expected or len(set(names)) != len(expected):
-        raise ValueError("expected distinct feed-forward projections in all six DeBERTa blocks")
+    missing = [source for source in expected if source not in projections]
+    unexpected = sorted(projections.keys() - set(expected),
+                        key=lambda source: (int(FEED_FORWARD.fullmatch(source)[1]), source))
+    # The script follows block order, whatever order the graph lists its layers in.
+    names = [projections[source] for source in expected if source in projections]
+    repeated = sorted({name for name in names if names.count(name) > 1})
+    if missing or unexpected or repeated:
+        raise ValueError(
+            "expected distinct feed-forward projections in all six DeBERTa blocks: "
+            f"missing {missing}, unexpected {unexpected}, found {len(projections)}, "
+            f"repeated layer names {repeated}")
     return [f"quantization_param({name}, precision_mode=a16_w16)" for name in names] + [
         "context_switch_param(auto_partition_to_buckets=true, berkitizer_min_size=16, "
         "berkitizer_bucket_size=64, slotter_chances=3)"
