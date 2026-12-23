@@ -174,6 +174,80 @@ fn spanish_no_menos_opens_no_negation() {
     );
 }
 
+/// A minor-unit or bare-hundredths reading after money a negation
+/// word opens does not read the amount back unsigned, in English as
+/// already in Dutch: `minus $5 one cent` is the signed `minus $5` with
+/// the cents apart, never one unsigned 5.01. Plain compounds without
+/// a negation word still read whole.
+#[test]
+fn english_minor_and_hundredths_do_not_unsigned_negated_money() {
+    split(
+        &ENGLISH_UNITS,
+        &[
+            ("minus $5 one cent", &[("minus $5", -5.0), ("one cent", 1.0)]),
+            ("negative $5 one cent", &[("negative $5", -5.0), ("one cent", 1.0)]),
+            ("minus $5 and 50 cents", &[("minus $5", -5.0), ("50 cents", 50.0)]),
+            ("minus $5 and 50", &[("minus $5", -5.0)]),
+            ("minus 5 dollars and 50 cents", &[("minus 5 dollars", -5.0), ("50 cents", 50.0)]),
+            ("minus $5 and a half", &[("minus $5 and a half", -5.5)]),
+            ("$5 one cent", &[("$5 one cent", 5.01)]),
+            ("$5 and 50 cents", &[("$5 and 50 cents", 5.5)]),
+            ("$5 and 50", &[("$5 and 50", 5.5)]),
+            ("5 dollars and 50 cents", &[("5 dollars and 50 cents", 5.5)]),
+        ],
+    );
+}
+
+/// The Spanish hundredths reading refuses the same unsigned readback
+/// after an opening `menos`: `menos €5 con 50` keeps the signed
+/// `menos €5`. A `menos` that opens no negation (`al menos`) still
+/// compounds whole, and plain compounds are untouched.
+#[test]
+fn spanish_hundredths_do_not_unsigned_negated_money() {
+    split(
+        &SPANISH_UNITS,
+        &[
+            ("menos €5 con 50", &[("menos €5", -5.0)]),
+            ("menos $5 y 50 centavos", &[("menos $5", -5.0), ("50 centavos", 50.0)]),
+            ("menos €5 y 50 centimos", &[("menos €5", -5.0), ("50 centimos", 50.0)]),
+            ("menos 5 euros con 50", &[("menos 5 euros", -5.0)]),
+            ("menos €5 50", &[("menos €5", -5.0)]),
+            ("menos €5 y medio", &[("menos €5 y medio", -5.5)]),
+            ("al menos $5 y 50 centavos", &[("$5 y 50 centavos", 5.5)]),
+            ("$5 y 50 centavos", &[("$5 y 50 centavos", 5.5)]),
+            ("€5 con 50", &[("€5 con 50", 5.5)]),
+            ("€5 50", &[("€5 50", 5.5)]),
+        ],
+    );
+}
+
+/// A half glued to its unit after prefix money splits the same way as
+/// the spaced half does, through the hyphen quantity rules: the
+/// money's count is spent on the money, so `minus $5 and a
+/// half-liter` is signed dollars and a separate half liter, never
+/// 5.5 liters over the money's span. Hyphen quantities without
+/// prefix money before them are untouched.
+#[test]
+fn glued_half_units_split_from_negated_prefix_money() {
+    split(
+        &ENGLISH_UNITS,
+        &[
+            ("minus $5 and a half-liter", &[("minus $5", -5.0), ("a half-liter", 0.5)]),
+            ("minus $5 and a half-dollar", &[("minus $5", -5.0), ("a half-dollar", 0.5)]),
+            ("$5 and a half-liter", &[("$5", 5.0), ("a half-liter", 0.5)]),
+            ("5 and a half-liter", &[("5 and a half-liter", 5.5)]),
+        ],
+    );
+    split(
+        &DUTCH_UNITS,
+        &[
+            ("min €5 en een half-liter", &[("min €5", -5.0), ("een half-liter", 0.5)]),
+            ("€5 en een half-liter", &[("€5", 5.0), ("een half-liter", 0.5)]),
+            ("5 en een half-liter", &[("5 en een half-liter", 5.5)]),
+        ],
+    );
+}
+
 #[test]
 fn dutch_prefix_money_takes_min() {
     whole(

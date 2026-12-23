@@ -273,6 +273,112 @@ fn spanish_no_menos_stays_a_minimum() {
     );
 }
 
+/// A minor-unit or bare-hundredths count after English money a
+/// negation word opens does not take the amount back unsigned:
+/// `minus $5 one cent` is the signed -5 with the cent a separate
+/// amount (a bare hundredths count stays in free text), through both
+/// query APIs. Plain compounds still read whole, as the grammar
+/// suite pins too.
+#[test]
+fn an_english_minor_count_does_not_unsigned_negated_money() {
+    let en = analyzer("en");
+    split_rows(
+        &en,
+        &[
+            ("minus $5 one cent", &[("minus $5", Eq, -5.0), ("one cent", Eq, 0.01)], ""),
+            ("negative $5 one cent", &[("negative $5", Eq, -5.0), ("one cent", Eq, 0.01)], ""),
+            ("minus $5 and 50 cents", &[("minus $5", Eq, -5.0), ("50 cents", Eq, 0.5)], ""),
+            ("minus $5 and 50", &[("minus $5", Eq, -5.0)], "50"),
+            ("minus 5 dollars and 50 cents", &[("minus 5 dollars", Eq, -5.0), ("50 cents", Eq, 0.5)], ""),
+            ("minus $5 and a half", &[("minus $5 and a half", Eq, -5.5)], ""),
+        ],
+    );
+    for (query, amount) in [("$5 one cent", 5.01), ("$5 and 50 cents", 5.5), ("5 dollars and 50 cents", 5.5)] {
+        assert_eq!(money(&en, query), ((query.to_owned(), Eq, amount, "USD".to_owned()), String::new()), "{query}");
+    }
+    let profile = QueryAnalysisProfile::builder()
+        .with_default_language("en")
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap();
+    let analysis = profile.analyze("minus $5 one cent").unwrap();
+    let rows: Vec<_> = analysis
+        .filters
+        .iter()
+        .map(|f| {
+            let FilterKind::Money(m) = &f.kind else { panic!("{f:?}") };
+            (f.surface.clone(), m.decimal_text.clone())
+        })
+        .collect();
+    assert_eq!(
+        (rows, analysis.free_text.as_str()),
+        (vec![("minus $5".to_owned(), "-5".to_owned()), ("one cent".to_owned(), "0.01".to_owned())], "")
+    );
+}
+
+/// The Spanish hundredths count after an opening `menos` keeps the
+/// signed reading too, through both query APIs, while `al menos`
+/// stays a minimum over the compound and plain compounds read whole.
+#[test]
+fn a_spanish_hundredths_count_does_not_unsigned_negated_money() {
+    let es = analyzer("es");
+    split_rows(
+        &es,
+        &[
+            ("menos €5 con 50", &[("menos €5", Eq, -5.0)], "50"),
+            ("menos $5 y 50 centavos", &[("menos $5", Eq, -5.0)], "50 centavos"),
+            ("menos €5 y 50 centimos", &[("menos €5", Eq, -5.0), ("50 centimos", Eq, 0.5)], ""),
+            ("menos 5 euros con 50", &[("menos 5 euros", Eq, -5.0)], "50"),
+            ("menos €5 y medio", &[("menos €5 y medio", Eq, -5.5)], ""),
+        ],
+    );
+    assert_eq!(
+        money(&es, "$5 y 50 centavos"),
+        (("$5 y 50 centavos".to_owned(), Eq, 5.5, "USD".to_owned()), String::new())
+    );
+    assert_eq!(
+        money(&es, "al menos $5 y 50 centavos"),
+        (("al menos $5 y 50 centavos".to_owned(), Gte, 5.5, "USD".to_owned()), String::new())
+    );
+    let profile = QueryAnalysisProfile::builder()
+        .with_default_language("es")
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap();
+    let analysis = profile.analyze("menos €5 con 50").unwrap();
+    let rows: Vec<_> = analysis
+        .filters
+        .iter()
+        .map(|f| {
+            let FilterKind::Money(m) = &f.kind else { panic!("{f:?}") };
+            (f.surface.clone(), m.decimal_text.clone())
+        })
+        .collect();
+    assert_eq!((rows, analysis.free_text.as_str()), (vec![("menos €5".to_owned(), "-5".to_owned())], "50"));
+}
+
+/// A half glued to its unit after prefix money splits from the signed
+/// amount as the spaced half does, in English and Dutch; a hyphen
+/// quantity without prefix money before it keeps its 5.5 reading.
+#[test]
+fn a_glued_half_unit_splits_from_negated_symbol_money() {
+    split_rows(
+        &analyzer("en"),
+        &[
+            ("minus $5 and a half-liter", &[("minus $5", Eq, -5.0), ("a half-liter", Eq, 0.0005)], ""),
+            ("minus $5 and a half-dollar", &[("minus $5", Eq, -5.0), ("a half-dollar", Eq, 0.5)], ""),
+            ("5 and a half-liter", &[("5 and a half-liter", Eq, 0.0055)], ""),
+        ],
+    );
+    split_rows(
+        &analyzer("nl"),
+        &[
+            ("min €5 en een half-liter", &[("min €5", Eq, -5.0), ("een half-liter", Eq, 0.0005)], ""),
+            ("5 en een half-liter", &[("5 en een half-liter", Eq, 0.0055)], ""),
+        ],
+    );
+}
+
 /// A Dutch minimum said in full keeps its current reading: `minimaal`
 /// is no negation word and no cue, so it stays in free text.
 #[test]

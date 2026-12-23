@@ -85,6 +85,15 @@ fn cubic(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     Some(Value::Unit(Unit::Volume(Volume::Cubic(l))))
 }
 fn hundredths(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
+    // Hundredths after money an opening `menos` negates do not read
+    // the amount back unsigned: in `menos €5 con 50` the signed
+    // `menos €5` stands, as the Dutch hundredths refuse after `min`.
+    // A `menos` that opens no negation (`al menos`) still compounds.
+    if let Some(p) = ctx.before().filter(|&p| ctx.word(p) == "menos")
+        && (p == 0 || !(counts(ctx, p - 1) || matches!(ctx.word(p - 1), "al" | "lo" | "no" | "ni")))
+    {
+        return None;
+    }
     let Value::Quantity(q) = v[0] else { return None };
     let n = v[1].num()?.value;
     if (ctx.start + 1..ctx.end).any(|i| {

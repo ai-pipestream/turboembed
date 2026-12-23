@@ -72,8 +72,15 @@ pub(super) fn b_million_code_amount(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     quantity(num(&v[1]).value.checked_mul(pow10(6)?)?, million_code(&v[0])?)
 }
 
-/// `13 dollars and 45 cents`, `10 $ 30 cent`, `3 pounds 20 pence`.
-pub(super) fn b_major_minor(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
+/// `13 dollars and 45 cents`, `10 $ 30 cent`, `3 pounds 20 pence`. A
+/// compound after money a negation word opens does not read the
+/// amount back unsigned: in `minus $5 one cent` the signed `minus
+/// $5` stands and the cent is apart, as the Dutch hundredths refuse
+/// after `min`.
+pub(super) fn b_major_minor(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
+    if ctx.before().is_some_and(|p| matches!(ctx.word(p), "minus" | "negative")) {
+        return None;
+    }
     let (major, n) = (qty(&v[0]), num(&v[1]));
     let Unit::Currency(CurrencyUnit::Minor(m)) = unit(&v[2]) else { return None };
     let Unit::Currency(c) = major.unit() else { return None };
@@ -149,6 +156,12 @@ const HOUR_WORDS: &[&str] = &[
 /// the sentence or a clause, or comes before `more`, `less`, `extra` or
 /// `each`, so `15 dollars 3 times` is no 15.03.
 pub(super) fn b_major_hundredths(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
+    // Hundredths after money a negation word opens do not read the
+    // amount back unsigned, as in [`b_major_minor`]: `minus $5 and
+    // 50` keeps the signed `minus $5`.
+    if ctx.before().is_some_and(|p| matches!(ctx.word(p), "minus" | "negative")) {
+        return None;
+    }
     // A dozen count ends in its dozen word and counts items, never
     // hundredths: `5 dollars and a half dozen` is 5 dollars.
     if ENGLISH.lexicon().lookup(ctx.word(ctx.end - 1)).iter().any(|e| e.dim == DOZEN) {
