@@ -426,3 +426,38 @@ fn max_in_dutch_and_spanish_builds_no_moved_point() {
         one("max 48 hours before july 20", "since", Some("2026-07-18T00:00"), None)
     );
 }
+
+/// A head bounds the move only in plain words on the line of the whole
+/// phrase. Broken over two lines, joined by a hyphen or an invisible
+/// separator, or before a tail that bounds the day first (`and
+/// greater`, `en hoger`), the length and the day stay two mentions.
+#[test]
+fn a_head_off_the_line_or_joined_builds_no_moved_point() {
+    let xmas = Some(local("2026-12-25T00:00"));
+    let split = |length: &str, bound: &str, modifier: &str| {
+        vec![(length.to_string(), String::new(), None, None), (bound.to_string(), modifier.to_string(), xmas, None)]
+    };
+    let english = TimeAnnotator::english();
+    for (text, want) in [
+        ("under 36 hours\nafter christmas", split("36 hours", "after christmas", "after")),
+        ("at most 36 hours\r\nafter christmas", split("36 hours", "after christmas", "after")),
+        ("under 36 hours after\nchristmas", split("36 hours", "after\nchristmas", "after")),
+        ("not-exceeding 36 hours after christmas", split("36 hours", "after christmas", "after")),
+        ("no-more-than 36 hours after christmas", split("36 hours", "after christmas", "after")),
+        ("at\u{2060}most 36 hours after christmas", split("36 hours", "after christmas", "after")),
+        ("at most 36 hours after christmas and greater", split("36 hours", "christmas and greater", "since")),
+    ] {
+        assert_eq!(rows(&english, text), want, "{text:?}");
+    }
+    assert_eq!(
+        rows(&TimeAnnotator::spanish(), "como máximo 36 horas\ndespués de navidad"),
+        split("36 horas", "después de navidad", "after")
+    );
+    let dutch = TimeAnnotator::dutch();
+    for (text, want) in [
+        ("hoogstens 36 uur\nna kerstmis", split("36 uur", "na kerstmis", "after")),
+        ("hoogstens 36 uur na kerstmis en hoger", split("36 uur", "kerstmis en hoger", "since")),
+    ] {
+        assert_eq!(rows(&dutch, text), want, "{text:?}");
+    }
+}

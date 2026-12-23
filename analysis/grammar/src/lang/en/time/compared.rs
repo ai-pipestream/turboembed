@@ -334,6 +334,16 @@ macro_rules! english_heads {
 
 pub(super) static RULES: &[Rule] = english_heads!(before);
 
+macro_rules! words {
+    ($([$($w:literal),+]),+ $(,)?) => {
+        &[$(&[$($w),+]),+]
+    };
+}
+
+/// The words of each English head, for a rule that asks whether a head
+/// binds in English.
+pub(super) static ENGLISH_HEADS: &[&[&str]] = english_heads!(words);
+
 /// `in at most 3 days`: a head after `in`.
 pub(super) static IN: &[Rule] = english_heads!(after, "in", false);
 

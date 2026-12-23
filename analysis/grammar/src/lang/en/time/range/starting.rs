@@ -166,6 +166,26 @@ fn cuts_a_refined_day(v: &[Value], c: &Ctx<'_>, point: Point) -> bool {
     })
 }
 
+/// Whether the day `base` that ends the match goes on below a line break
+/// to name another day: `december 25,` over `2027`, `friday` over `july
+/// 24`, `1 de agosto` over `de 2027`. A head bounds one line only, so it
+/// would bind the day without its year. Every language keeps its own
+/// node classes, so the longer date is known by its value.
+pub(super) fn cuts_a_date_below(base: &Value, c: &Ctx<'_>, day: DateSpec) -> bool {
+    let next_line = |end: usize| !horizontal_gaps(&Ctx { start: c.end - 1, end, ..*c }, c.end - 1);
+    c.after().is_some()
+        && (c.start..c.end).any(|pos| {
+            let nodes = || c.chart.starting_at(pos).map(|(_, n)| (n.end as usize, &n.value));
+            nodes().any(|(end, value)| end == c.end && value == base)
+                && nodes().any(|(end, value)| {
+                    end > c.end
+                        && matches!(c.time_of(value), Some(TimeValue::Point { point, .. })
+                            if point.date.is_day() && point.date != day)
+                        && next_line(end)
+                })
+        })
+}
+
 /// Whether `date` names the day `year`/`month`/`day`/`weekday` more
 /// precisely: it keeps each field the day sets and sets one the day
 /// leaves open. That is a year on a month day whose year is open

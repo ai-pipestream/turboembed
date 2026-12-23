@@ -1,7 +1,7 @@
 //! A length before or after a day: `more than 2 weeks before today`,
 //! `less than 3 hours after today`, `no less than 3 days after today`.
 
-use crate::lang::en::time::compared::bounds_a_move;
+use crate::lang::en::time::compared::{ENGLISH_HEADS, bounds_a_move};
 use crate::lang::en::time::compose::{head_words, today};
 use crate::lang::en::time::emit_point;
 use crate::time::duration::{MILLI, Unit};
@@ -10,6 +10,7 @@ use crate::time::{ComparisonCue, comparison_cue};
 use super::bounds::past_cue_hyphen;
 use super::for_length::length_start;
 use super::modifiers::{moved_point, part_of_day_follows};
+use super::starting::cuts_a_date_below;
 use super::*;
 
 /// The words that join the two ends of an English range.
@@ -128,8 +129,9 @@ fn moved(c: &Ctx<'_>, d: Duration, base: &Value, to: &[&str]) -> Option<Value> {
         && (clock || d.parts().iter().any(|(_, n)| n % MILLI != 0))
         && point.date.is_day()
         && point.time == TimeOfDay::None
-        && bindable_head(c, &lead, &d, to, than)
-        && landed(point).date != today();
+        && bindable_head(c, &lead, &d, to)
+        && landed(point).date != today()
+        && !cuts_a_date_below(base, c, point.date);
     let left_behind = length_head || if alone { !always } else { than && !dated && !plain_day };
     if left_behind || (!always && starts_more) {
         return None;
@@ -201,25 +203,26 @@ fn clock_goes_on(c: &Ctx<'_>) -> bool {
     })
 }
 
-/// Only a head its own rule takes: no hyphen or sign between the
-/// two, no strict window that ends inside a second, and no tail
-/// that takes the moved point first. A `than` head with no such
-/// rule (`no longer than`, `shorter than`) keeps its length too.
-/// The cue table knows `max` in every language, but no Spanish or
-/// Dutch rule bounds a move with it.
-fn bindable_head(c: &Ctx<'_>, lead: &[&str], d: &Duration, to: &[&str], than: bool) -> bool {
-    let cue = comparison_cue(lead).map(|(_, cue)| cue);
-    c.start > 0
-        && c.lexeme(c.start - 1).is_alnum()
-        && (!than || cue.is_some())
-        && (to == TO_WORDS || !matches!(lead, [.., "max" | "maximum"]))
+/// Only a head its own rule takes: plain words right before the
+/// length, on one line through the end of the match, no strict window
+/// that ends inside a second, and no tail that takes the moved point
+/// first. A hyphen, sign or invisible separator in or after the head
+/// keeps the length under it, and so does a head with no rule beside
+/// these move words: `longer than`, or `max` and `under` before `36 uur
+/// na kerstmis`, since the cue table knows the heads of every language.
+fn bindable_head(c: &Ctx<'_>, lead: &[&str], d: &Duration, to: &[&str]) -> bool {
+    let Some((words, cue)) = comparison_cue(lead) else { return false };
+    let head = c.start - words;
+    (head..c.start).all(|i| c.lexeme(i).is_alnum())
+        && (to == TO_WORDS) == ENGLISH_HEADS.contains(&&lead[lead.len() - words..])
         && !bound_follows(c)
-        && !(cue == Some(ComparisonCue::Lt) && d.subsecond().is_none_or(|(_, rest)| rest != 0))
+        && !(cue == ComparisonCue::Lt && d.subsecond().is_none_or(|(_, rest)| rest != 0))
+        && crate::time::comparison::horizontal_gaps(c, head)
 }
 
 /// Whether a tail that bounds the point itself follows the match:
-/// `or later`, `and later`, `or after`, `o después`, `o más tarde`,
-/// `of later`, `en daarna`. It takes the moved point before a head can.
+/// `or later`, `or after`, `and greater`, `o después`, `o más tarde`,
+/// `of later`, `en hoger`. It takes the moved point before a head can.
 fn bound_follows(c: &Ctx<'_>) -> bool {
     let Some(i) = c.after() else { return false };
     let word = |k: usize| (i + k < c.lexed.len()).then(|| c.word(i + k));
@@ -228,6 +231,7 @@ fn bound_follows(c: &Ctx<'_>) -> bool {
             word(1),
             Some(
                 "later"
+                    | "greater"
                     | "earlier"
                     | "after"
                     | "before"
@@ -237,6 +241,7 @@ fn bound_follows(c: &Ctx<'_>) -> bool {
                     | "anterior"
                     | "eerder"
                     | "daarna"
+                    | "hoger"
             )
         ) || (word(1) == Some("mas") && matches!(word(2), Some("tarde" | "temprano"))))
 }

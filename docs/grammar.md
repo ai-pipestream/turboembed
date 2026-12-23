@@ -1377,7 +1377,17 @@ where they choose a reading:
   `greater than` compares the point (`greater than 2016` is from 2017
   on), as `later than` and the `>` sign do before any point. `min`
   alone is not read as a head here. A line break or a comma between
-  the head and the point keeps them apart.
+  the head and the point keeps them apart. An upper head (`under`, `at
+  most`, `up to`) before a length in hours, minutes or seconds then
+  keeps the length, and the day keeps its bound: `at most 36 hours`
+  above `after christmas` is a length of at most 36 hours and a bound
+  after December 25. The same holds where the date goes on below the
+  line (`at most 36 hours after december 25,` above `2027`), where the
+  words of the head are joined (`no-above 36 hours after christmas`),
+  where an English head stands before a Dutch or Spanish length
+  (`under 36 uur na kerstmis`), and before a tail that bounds the day
+  first (`at most 36 hours after christmas and greater`, `maximaal 36
+  uur na kerstmis en hoger`).
   The same head after the move word bounds the move
   the same way: `in at most 3 days` is on or before the day three days
   on, `hace al menos 3 días` on or before the day three days back, and
