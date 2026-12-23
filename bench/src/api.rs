@@ -64,6 +64,15 @@ pub(crate) unsafe extern "C" fn collect_warning(user_data: *mut c_void, level: u
     }
 }
 
+/// The one of `listed` that is `backend`'s own device `ordinal`. The
+/// runtime leaves out a device whose probe failed and the others keep
+/// their ordinals, so a place in the list is not an ordinal.
+fn at_ordinal(listed: Vec<turbo_device_info>, backend: &str, ordinal: u32) -> Result<turbo_device_info> {
+    listed.into_iter().find(|d| field(&d.backend) == backend && d.ordinal == ordinal).ok_or_else(|| {
+        format!("device {backend}:{ordinal}: the runtime does not list it (turbo_version: {})", version())
+    })
+}
+
 impl Runtime {
     pub fn create() -> Result<Runtime> {
         let warnings: Warnings = Arc::new(Mutex::new(Vec::new()));
@@ -112,25 +121,18 @@ impl Runtime {
         if let Ok(i) = want.parse::<u32>() {
             return if i < n { Ok(i) } else { Err(format!("device {i}: the runtime lists {n}")) };
         }
-        self.nth_of(want, 0)
-    }
-
-    /// The runtime index of `backend`'s device `ordinal`, counted from 0
-    /// in the order the backend lists them.
-    pub fn nth_of(&self, backend: &str, ordinal: u32) -> Result<u32> {
-        let mut left = ordinal;
-        for i in 0..self.device_count()? {
-            if field(&self.device_info(i)?.backend) == backend {
-                if left == 0 {
-                    return Ok(i);
-                }
-                left -= 1;
+        for i in 0..n {
+            if field(&self.device_info(i)?.backend) == want {
+                return Ok(i);
             }
         }
-        match ordinal - left {
-            0 => Err(format!("device {backend}: no device of that backend is listed (turbo_version: {})", version())),
-            n => Err(format!("device {backend}:{ordinal}: the runtime lists {n} of that backend")),
-        }
+        Err(format!("device {want}: no device of that backend is listed (turbo_version: {})", version()))
+    }
+
+    /// `backend`'s own device `ordinal`.
+    pub fn device_at(&self, backend: &str, ordinal: u32) -> Result<turbo_device_info> {
+        let listed = (0..self.device_count()?).map(|i| self.device_info(i)).collect::<Result<Vec<_>>>()?;
+        at_ordinal(listed, backend, ordinal)
     }
 
     /// The first CPU device, if the build lists one.
@@ -398,5 +400,35 @@ struct Output(*mut turbo_result);
 impl Drop for Output {
     fn drop(&mut self) {
         unsafe { turbo_result_release(self.0) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn listed(devices: &[(&str, u32)]) -> Vec<turbo_device_info> {
+        let info = |&(backend, ordinal): &(&str, u32)| {
+            let mut d: turbo_device_info = unsafe { std::mem::zeroed() };
+            d.ordinal = ordinal;
+            for (to, b) in d.backend.iter_mut().zip(backend.bytes()) {
+                *to = b as _;
+            }
+            d
+        };
+        devices.iter().map(info).collect()
+    }
+
+    #[test]
+    fn a_device_is_found_by_its_ordinal_past_one_whose_probe_failed() {
+        // cuda:0 failed its probe, so the runtime lists 1 and 2.
+        let devices = || listed(&[("cpu", 0), ("cuda", 1), ("cuda", 2), ("metal", 0)]);
+        for n in [1, 2] {
+            assert_eq!(at_ordinal(devices(), "cuda", n).map(|d| d.ordinal), Ok(n));
+        }
+        for (backend, n) in [("cuda", 0), ("cuda", 3), ("metal", 1), ("levelzero", 0)] {
+            let error = at_ordinal(devices(), backend, n).map(|d| d.ordinal).unwrap_err();
+            assert!(error.starts_with(&format!("device {backend}:{n}: the runtime does not list it")), "{error}");
+        }
     }
 }

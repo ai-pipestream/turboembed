@@ -13,7 +13,7 @@ use turbo_postag::neural::{BilstmPosModel, BilstmPosTagger, Numerics};
 
 use super::{Speed, TAG_DIR, TIERS, TagModel, TagRecord, Tier};
 use crate::api::{Runtime, field};
-use crate::cpus::{Cpus, LIBRARY_VAR, SYSFS_CPUS, pin};
+use crate::cpus::{Cpus, SYSFS_CPUS, pin};
 use crate::measure::percentile;
 use crate::postag::Treebank;
 use crate::postag::measure::{Sentence, conllu, pass};
@@ -135,7 +135,7 @@ pub fn cmd(args: &[String]) -> Result<()> {
     let host_cpu = field(&host.name);
     let d = match target {
         Target::Cpu => host,
-        Target::Cuda(n) | Target::LevelZero(n) | Target::Metal(n) => rt.device_info(rt.nth_of(target.backend(), n)?)?,
+        Target::Cuda(n) | Target::LevelZero(n) | Target::Metal(n) => rt.device_at(target.backend(), n)?,
     };
     let backend = field(&d.backend);
     let mut clock = crate::gpu_clock::Window::new(&backend, 1);
@@ -188,10 +188,7 @@ pub fn cmd(args: &[String]) -> Result<()> {
             build: crate::api::version(),
             commit: after.commit.clone(),
             pushed_to: after.pushed_to.clone(),
-            settings: match std::env::var(LIBRARY_VAR) {
-                Ok(n) if target == Target::Cpu => vec![format!("{LIBRARY_VAR}={n}")],
-                _ => Vec::new(),
-            },
+            settings: crate::cpus::thread_setting(&field(&d.backend), std::env::var(crate::cpus::LIBRARY_VAR).ok()),
         },
         procedure: match &cpus {
             Some(c) => format!("the tool ran pinned to CPUs {}, one call at a time", c.list),
