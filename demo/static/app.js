@@ -7650,6 +7650,7 @@ var MAX_REQUEST_BYTES = MAX_FRAME_BYTES + WRAP_BYTES;
 function bytes(b) {
   return b;
 }
+var requestBytes = MAX_REQUEST_BYTES;
 var frameBytes = MAX_FRAME_BYTES;
 var uploadBytes = MAX_UPLOAD_BYTES;
 function current2() {
@@ -7670,6 +7671,7 @@ function uploadCap(value) {
 function useAdvertisedLimits(maxRequestBytes, maxStreamBytes) {
   const request = usable(maxRequestBytes, MAX_MESSAGE_BYTES) ?? MAX_REQUEST_BYTES;
   const stream = uploadCap(maxStreamBytes) ?? MAX_UPLOAD_BYTES;
+  requestBytes = request;
   frameBytes = Math.max(0, request - WRAP_BYTES);
   uploadBytes = stream;
 }
@@ -7709,7 +7711,9 @@ function textFrame(head, field3, text) {
   return { parts: [prefix(size2), head, fh, text], size: size2 };
 }
 function wrapped(n2) {
-  return 5 + 1 + varint(n2).length + n2;
+  const message = 1 + varint(n2).length + n2;
+  if (message > requestBytes) throw new RangeError(`the wrapped message is over the ${requestBytes} byte limit`);
+  return 5 + message;
 }
 function body(parts, forwarded = 0) {
   const b = new Blob(parts, { type: "application/octet-stream" });

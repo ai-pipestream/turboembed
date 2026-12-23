@@ -51,6 +51,7 @@ function bytes(b: Uint8Array): Bytes {
 export type Text = string | Blob;
 
 /** The caps the builders cut to: what Describe advertised once known, else the standalone defaults. */
+let requestBytes = MAX_REQUEST_BYTES;
 let frameBytes = MAX_FRAME_BYTES;
 let uploadBytes = MAX_UPLOAD_BYTES;
 
@@ -93,6 +94,7 @@ function uploadCap(value: bigint | number | undefined): number | null {
 export function useAdvertisedLimits(maxRequestBytes?: bigint | number, maxStreamBytes?: bigint | number): void {
   const request = usable(maxRequestBytes, MAX_MESSAGE_BYTES) ?? MAX_REQUEST_BYTES;
   const stream = uploadCap(maxStreamBytes) ?? MAX_UPLOAD_BYTES;
+  requestBytes = request;
   frameBytes = Math.max(0, request - WRAP_BYTES);
   uploadBytes = stream;
 }
@@ -149,7 +151,11 @@ function textFrame(head: Bytes, field: number, text: Blob): { parts: BlobPart[];
  * gRPC's five-byte prefix (turbo-web/src/frames.rs).
  */
 function wrapped(n: number): number {
-  return 5 + 1 + varint(n).length + n;
+  const message = 1 + varint(n).length + n;
+  // A zero frame limit still allows an empty frame; the wrapper itself
+  // must fit the effective message cap, even for an empty payload.
+  if (message > requestBytes) throw new RangeError(`the wrapped message is over the ${requestBytes} byte limit`);
+  return 5 + message;
 }
 
 /**

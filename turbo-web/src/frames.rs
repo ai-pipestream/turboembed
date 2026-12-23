@@ -253,6 +253,34 @@ mod tests {
         }
     }
 
+    /// The browser's tiny positive limit test uses these same frame bytes.
+    #[tokio::test]
+    async fn empty_wrapped_headers_require_two_message_bytes() {
+        for kind in [Kind::HeaderThenRaw, Kind::HeaderThenDocuments, Kind::Messages] {
+            for max_request_bytes in [1, 2] {
+                for max_stream_bytes in [6, 7] {
+                    let limits = Limits { max_request_bytes, max_stream_bytes, ..Limits::default() };
+                    let pieces = [Ok::<_, Infallible>(Bytes::from(frame(0, b"")))];
+                    let mut f = Frames::new(futures_util::stream::iter(pieces), kind, limits);
+                    let got = f.next().await;
+                    if kind == Kind::Messages {
+                        assert_eq!(got.unwrap().unwrap().as_ref(), b"");
+                        assert!(f.next().await.unwrap().is_none());
+                    } else if max_request_bytes == 1 {
+                        let error = got.unwrap_err();
+                        assert_eq!(error.code, Code::ResourceExhausted);
+                        assert_eq!(error.message, "the wrapped message is over 1 bytes");
+                    } else if max_stream_bytes == 6 {
+                        assert_eq!(got.unwrap_err(), Refusal::too_large(6));
+                    } else {
+                        assert_eq!(got.unwrap().unwrap().as_ref(), b"\x0a\x00");
+                        assert!(f.next().await.unwrap().is_none());
+                    }
+                }
+            }
+        }
+    }
+
     #[tokio::test]
     async fn final_partial_raw_chunk_obeys_the_stream_cap() {
         let body = [frame(0, b"h"), b"raw".to_vec()].concat();

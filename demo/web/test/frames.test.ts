@@ -116,6 +116,33 @@ test("a message limit under the wrapping room gives a zero frame limit, as the b
   useAdvertisedLimits(undefined, undefined);
 });
 
+// The bridge's empty_wrapped_headers_require_two_message_bytes
+// pins the same minimum wrapped-message boundary.
+test("a positive one-byte cap refuses even empty wrapped messages, but two bytes suffice", () => {
+  try {
+    useAdvertisedLimits(1, 100);
+    assert.throws(() => importBody({}, file("")), /wrapped message.*1 byte/);
+    assert.throws(() => learnBody({}, []), /wrapped message.*1 byte/);
+    // An unwrapped zero-payload IndexDocumentRequest is still one five-byte frame.
+    assert.equal(indexBody("", [{ id: "", text: "" }]).size, 5);
+    useAdvertisedLimits(2, 100);
+    assert.equal(importBody({}, file("")).size, 5);
+    assert.equal(learnBody({}, [""]).size, 10);
+    assert.equal(indexBody("", [{ id: "", text: "" }]).size, 5);
+    assert.throws(() => importBody({}, file("r")), /no room for a dictionary chunk/);
+    assert.throws(() => learnBody({}, ["r"]), /over the 0 byte limit/);
+    assert.throws(() => learnBody({}, [file("r")]), /over the 0 byte limit/);
+    useAdvertisedLimits(2, 7);
+    assert.equal(learnBody({}, []).size, 5);
+    assert.equal(importBody({}, file("")).size, 5);
+    useAdvertisedLimits(2, 6);
+    assert.throws(() => importBody({}, file("")), /7 bytes as forwarded/);
+    assert.throws(() => learnBody({}, []), /7 bytes as forwarded/);
+  } finally {
+    useAdvertisedLimits(undefined, undefined);
+  }
+});
+
 test("a stream cap raised over 2 GiB is the upload cap: an upload is many messages", () => {
   useAdvertisedLimits(undefined, undefined);
   // A server started with --max-stream-bytes 8 GiB: the page builds
