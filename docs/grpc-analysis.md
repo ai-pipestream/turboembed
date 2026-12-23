@@ -259,7 +259,7 @@ for the layer it writes, and `Capabilities` lists a bundle's steps under
 | `turbo-tagger:lemmas` | `HEAD_EDIT_TREE_LEMMATIZER`, layer `lemmas` | `Lemmas` | `head.lemmas` |
 | `turbo-tagger:spans` | `HEAD_SPAN_CLASSIFIER`, layer `entities` | `Entities` | `head.spans` |
 | `turbo-tagger:relations` | `HEAD_RELATION_CLASSIFIER`, layer `relations` | `Relations` and `Edges<Entities, Entities>` | `head.relations` |
-| `turbo-tagger:sentences` | `HEAD_SENTENCE_BOUNDARY`, layer `sentences` | `Sentences` | `head.sentences` |
+| `turbo-tagger:sentences` | `HEAD_SENTENCE_BOUNDARY` or `HEAD_SOURCE_SENTENCE_BOUNDARY_V1`, layer `sentences` | `Sentences` | `head.sentences` |
 | `turbo-tagger:words` | `HEAD_TOKEN_SPLIT`, layer `words` | `Words` (`turbo:words`) | `head.words` |
 | `turbo-tagger:coref` | `HEAD_COREF_RANKER`, layer `coref` | `Groups<Entities>` and `Edges<Entities, Entities>` instance `coref` | `head.coref` |
 | `turbo-tagger:xpos` | `HEAD_TOKEN_TAGGER`, `SCHEME_TAGS`, layer `xpos` | `PosTags` instance `xpos` | `head.xpos` |
@@ -271,6 +271,12 @@ differs. Offsets are the tokens' own, so every head layer converts among
 UTF-8 bytes, UTF-16 code units and code points through the view's
 offset table; a split word is a byte subspan of its token when the
 pieces tile it, or an explicit form over the token otherwise.
+
+The source-boundary V1 sentence head privately reads punctuation-preserving
+source units with its own encoder rows when they differ from the lexical
+tokens; it does not write or alter the public token layer. Legacy sentence
+heads still use the caller's tokens. See
+[Sentence head input coverage](neural-annotators.md#sentence-head-input-coverage).
 
 #### What a Universal Dependencies head reads
 
@@ -822,7 +828,8 @@ rpcs from the same messages.
 `RerankAndHighlight` scores each of a request's `candidates` against its
 `query` with the `TASK_RERANK` model `rerank_model` and answers them
 best first: by `calibrated_probability`, then `raw_logit`, then input
-order; a score of `-0.0` is answered as `0.0`, so it ties a `0.0`. The
+order; a score of `-0.0` is answered as `0.0`, so it ties a `0.0`.
+`RoundTripRerankAndHighlight` refuses results out of that order. The
 probability is the model's score through the request's `calibration`,
 else through the bundle's `calibration.tcal`, else
 through the plain logistic function. For the best `highlight_top_k`

@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use turbo::{TURBO_TASK_RERANK, turbo_rerank_options};
 use turbo_analysis::{ModelRef, Span};
+use turbo_analysis_embed::rerank::one_zero;
 use turbo_analysis_embed::{CalibratedRerankScore, SourcePassage};
 
 use crate::api::{Failure, Result, TURBO_E_INTERNAL, TURBO_E_INVALID_ARGUMENT, TURBO_E_UNSUPPORTED_OPTION, field};
@@ -21,7 +22,7 @@ use crate::proto::result::{
     RerankAndHighlightRequest, RerankAndHighlightResponse, RerankCandidateInputProto, RerankHighlightMode,
     RerankedCandidateProto, SemanticHighlightSpanProto,
 };
-use crate::results::{MAX_RERANK_ITEMS, model_to_proto, one_zero, over};
+use crate::results::{MAX_RERANK_ITEMS, model_to_proto, over};
 use crate::state::State;
 use crate::tasks::score_rerank_batches;
 

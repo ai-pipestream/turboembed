@@ -69,6 +69,29 @@ fn refused_weights_fail_the_test_under_the_opt_out() {
     assert!(text.contains("1 passed") && !text.contains("skipped:"), "{text}");
 }
 
+/// A listed device without 2D block reads cannot build the encoder's
+/// module, so the LSTM is refused as UNSUPPORTED with that reason, as the
+/// device's capability cells say, and not as a driver fault with an empty
+/// build log (#4804). A device that builds the module checks nothing more
+/// here; one that is not listed follows `on_device`.
+#[test]
+fn a_device_without_block_reads_refuses_the_lstm_with_the_reason() {
+    let (input, hidden) = (3, 2);
+    let g = 4 * hidden;
+    let (w, u, b) = (vec![0.1; g * input], vec![0.1; g * hidden], vec![0.1; g]);
+    let dirs = [Weights { w: &w, u: &u, b: &b, reverse: false }];
+    match Lstm::new(Device::LevelZero(0), input, hidden, &dirs) {
+        Ok(_) => println!("levelzero device 0 builds the encoder's module"),
+        Err(e) if e.code == turbo::status::DEVICE_NOT_FOUND => {
+            on_device(input, hidden, &dirs);
+        }
+        Err(e) => {
+            assert_eq!(e.code, turbo::status::UNSUPPORTED, "{e}");
+            assert!(e.message.contains("2D block reads (cl_intel_subgroup_2d_block_io)"), "{e}");
+        }
+    }
+}
+
 #[test]
 fn a_run_failed_partway_leaves_the_workspace_and_memory_whole() {
     let (input, hidden) = (30, 24);

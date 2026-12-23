@@ -62,6 +62,7 @@ fn b_dur_h(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 pub(super) static RULES: &[Rule] = &[
+    super::super::rules::DURATION_TWENTIES,
     rr("unit_dia_habil", UNIT, &[word("dia"), word("habil")], b_business_day),
     rr("unit_habil", UNIT, &[word("habil")], b_bare_business_day),
     rr("unit_dias_habiles", UNIT, &[word("dias"), word("habiles")], b_business_days),

@@ -1,3 +1,4 @@
+use super::spanish_year;
 use super::spelled_day_after_clock;
 
 #[test]
@@ -78,4 +79,45 @@ fn a_counted_between_before_a_day_part_starts_at_the_upper_amount() {
     let triggers = [false; 8];
     let windows = super::split_before_cues(text, &starts, &ends, vec![(0, 7, 3, 7)], &triggers, false);
     assert_eq!(windows, [(0, 3, 0, 1), (3, 8, 3, 4)]);
+}
+
+/// A Spanish four-digit pair opens a window only when no currency or
+/// measure word claims the second number and both endpoints lie within
+/// a century of the reference year. Quarters keep their unbounded form.
+#[test]
+fn spanish_year_pair_refuses_amounts_and_far_endpoints() {
+    let year_at = |text: &str, token: &str, ref_year: i64| {
+        let (starts, ends) = spans(text);
+        let i = text.split(' ').position(|w| w == token).unwrap();
+        spanish_year(text, &starts, &ends, i, ref_year)
+    };
+    // The issue's valid forms, reference 2026.
+    for text in ["del 2019 al 2020", "de 2019 a 2020", "entre 2019 y 2020"] {
+        assert!(year_at(text, "2019", 2026), "{text}");
+    }
+    // A price or measure word right after the second number refuses the
+    // pair, in the lexicon's own vocabulary (`dólares` folds to `dolares`).
+    for (text, first) in [
+        ("pisos de 1500 a 2000 euros", "1500"),
+        ("entre 1200 y 1500 dólares", "1200"),
+        ("de 1000 a 2000 metros", "1000"),
+        ("de 1500 a 2000 km", "1500"),
+    ] {
+        assert!(!year_at(text, first, 2026), "{text}");
+    }
+    // Page, street and wide pairs sit outside the reference century.
+    for (text, first) in
+        [("páginas de 1200 a 1300", "1200"), ("calle de 1500 a 1600", "1500"), ("del 1000 al 2000", "1000")]
+    {
+        assert!(!year_at(text, first, 2026), "{text}");
+    }
+    // The boundary: one century on either side of the reference year.
+    assert!(year_at("del 1926 al 2126", "1926", 2026));
+    assert!(!year_at("del 1925 al 1926", "1925", 2026));
+    assert!(!year_at("del 2126 al 2127", "2126", 2026));
+    // A year list joined by `o` is not refused: `o` is no unit word here.
+    assert!(year_at("del 2019 al 2020 o 2021", "2019", 2026));
+    // Quarters stay unbounded by the century gate.
+    assert!(year_at("T3 1492", "1492", 2026));
+    assert!(year_at("t4 2019 y t1 2020", "2019", 2026));
 }

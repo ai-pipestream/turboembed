@@ -41,6 +41,29 @@ pub struct Document {
 }
 
 impl Document {
+    /// Project unchanged gold onto the source boundary V1 input. Refuse
+    /// a gold boundary that cannot be represented, rather than rounding it.
+    pub fn into_source_boundary_v1(self) -> Result<Document> {
+        let words = turbo_tokenize::sentence_input::source_boundary_spans(&self.text);
+        let mut sentence_words = Vec::new();
+        let mut at = 0;
+        for span in &self.sentences {
+            let start = at;
+            while at < words.len() && words[at].end <= span.end {
+                at += 1;
+            }
+            if start == at || words[start].start != span.start || words[at - 1].end != span.end {
+                return Err(Error(format!("gold sentence {:?} is not an exact source boundary V1 span", span)));
+            }
+            sentence_words.push(start..at);
+        }
+        if at != words.len() {
+            return Err(Error("source boundary V1 has tokens outside gold sentences".into()));
+        }
+        let forms = words.iter().map(|s| self.text[s.range()].to_owned()).collect();
+        Ok(Document { text: self.text, words: forms, word_spans: words, sentences: self.sentences, sentence_words })
+    }
+
     /// The document as a single `SentenceBoundary` sequence, where the
     /// last token of each gold sentence carries `"last"` and every other
     /// token carries `"inside"`.

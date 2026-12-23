@@ -63,6 +63,11 @@ pub(crate) fn is_query_requirement(r: &str) -> bool {
     query::REQUIREMENTS.iter().any(|&(bundle, _)| bundle == r)
 }
 
+/// The name a refusal gives a call: the profile it runs, or `pipeline`.
+fn who(profile_name: &str) -> String {
+    if profile_name.is_empty() { "pipeline".to_string() } else { format!("profile '{profile_name}'") }
+}
+
 pub(super) fn step_needs_sparse(name: &str) -> bool {
     matches!(name, "turbo:sparse" | "turbo:sparse-terms" | "sparse_terms")
 }
@@ -166,7 +171,7 @@ pub(crate) fn compile_analyzer_with_state(
     if chunk_budget.is_some() && !step_vec.iter().any(|&s| embed::is_chunker_step(s)) {
         return Err(embed::bad_budget("chunk_budget is set but the steps do not include turbo:chunker"));
     }
-    let query = query::resolve(state, &step_vec, query, scope.clone())?;
+    let query = query::resolve(state, &step_vec, query, scope.clone(), profile_name)?;
     query::check_required(state, required_bundles, query.as_ref(), profile_name)?;
     let wants_gliner = step_vec.contains(&"turbo:gliner");
     let gliner = if wants_gliner {
@@ -249,7 +254,7 @@ fn compile_pipeline_with(
     query::with_question(&mut step_vec, query.as_ref());
     let expanded = heads::expand(step_vec.as_slice(), embed_cx.as_ref())?;
     let step_names = expanded.as_slice();
-    let who = if profile_name.is_empty() { "pipeline".to_string() } else { format!("profile '{profile_name}'") };
+    let who = who(profile_name);
     let head_plan = heads::plan(embed_cx.as_ref(), step_names, &who)?;
     let rule_plan = rule_entities::Plan::resolve(initial_doc, step_names)?;
     // The cased branch is built only for a step that reads cased text.

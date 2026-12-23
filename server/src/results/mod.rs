@@ -93,14 +93,6 @@ pub(crate) fn f32s(bytes: &[u8]) -> Vec<f32> {
     }
 }
 
-/// `x`, with `-0.0` read as `0.0`. `total_cmp` orders `-0.0` below
-/// `0.0`, so a relevance sort reads its scores through here first: two
-/// scores of zero are then a tie, and keep the order a tie keeps. NaN
-/// passes as it is.
-pub(crate) fn one_zero<F: Copy + Default + PartialEq>(x: F) -> F {
-    if x == F::default() { F::default() } else { x }
-}
-
 /// One result kind's wire form: to the message, and back with the
 /// message's own validation, whose refusal names what it found.
 ///
@@ -177,17 +169,6 @@ mod tests {
         let p = model_to_proto(&m);
         assert_eq!((p.id.as_str(), p.revision.as_str(), p.sha256.as_str()), ("org/model", "v1", "abc"));
         assert_eq!(model_from_proto(&p), m);
-    }
-
-    #[test]
-    fn a_score_of_minus_zero_reads_as_zero_and_nothing_else_changes() {
-        assert_eq!(one_zero(-0.0f32).to_bits(), 0.0f32.to_bits());
-        assert_eq!(one_zero(-0.0f64).to_bits(), 0.0f64.to_bits());
-        for x in [0.0f32, 1.5, -1.5, f32::MIN_POSITIVE, -f32::MIN_POSITIVE, f32::INFINITY, f32::NEG_INFINITY] {
-            assert_eq!(one_zero(x).to_bits(), x.to_bits());
-        }
-        let nan = f32::from_bits(0xffc0_1234);
-        assert_eq!(one_zero(nan).to_bits(), nan.to_bits());
     }
 }
 

@@ -15,7 +15,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file turbo_demo.proto.
  */
 export const file_turbo_demo: GenFile = /*@__PURE__*/
-  fileDesc("ChB0dXJib19kZW1vLnByb3RvEg10dXJiby5kZW1vLnYxIhEKD0Rlc2NyaWJlUmVxdWVzdCI+ChBEZXNjcmliZVJlc3BvbnNlEhgKEGZvcndhcmRlZF93cml0ZXMYASADKAkSEAoIaGFzX3VzZXIYAiABKAgyWgoLRGVtb1NlcnZpY2USSwoIRGVzY3JpYmUSHi50dXJiby5kZW1vLnYxLkRlc2NyaWJlUmVxdWVzdBofLnR1cmJvLmRlbW8udjEuRGVzY3JpYmVSZXNwb25zZWIGcHJvdG8z");
+  fileDesc("ChB0dXJib19kZW1vLnByb3RvEg10dXJiby5kZW1vLnYxIhEKD0Rlc2NyaWJlUmVxdWVzdCJzChBEZXNjcmliZVJlc3BvbnNlEhgKEGZvcndhcmRlZF93cml0ZXMYASADKAkSEAoIaGFzX3VzZXIYAiABKAgSGQoRbWF4X3JlcXVlc3RfYnl0ZXMYAyABKAQSGAoQbWF4X3N0cmVhbV9ieXRlcxgEIAEoBDJaCgtEZW1vU2VydmljZRJLCghEZXNjcmliZRIeLnR1cmJvLmRlbW8udjEuRGVzY3JpYmVSZXF1ZXN0Gh8udHVyYm8uZGVtby52MS5EZXNjcmliZVJlc3BvbnNlYgZwcm90bzM");
 
 /**
  * @generated from message turbo.demo.v1.DescribeRequest
@@ -50,6 +50,27 @@ export type DescribeResponse = Message<"turbo.demo.v1.DescribeResponse"> & {
    * @generated from field: bool has_user = 2;
    */
   hasUser: boolean;
+
+  /**
+   * The most one forwarded request message may be, without its prefix: the
+   * server's --max-message-bytes for the in-server workbench, or the
+   * standalone demo's default. The page's upload builder cuts its frames
+   * to this less the wrapping room.
+   *
+   * @generated from field: uint64 max_request_bytes = 3;
+   */
+  maxRequestBytes: bigint;
+
+  /**
+   * The most one upload forwards in all, gRPC prefixes included: the
+   * server's --max-stream-bytes for the in-server workbench, or the
+   * standalone demo's default. The page counts what an upload will
+   * forward, wrapping included, and never builds one above this. It may
+   * pass 2 GiB: an upload is many messages.
+   *
+   * @generated from field: uint64 max_stream_bytes = 4;
+   */
+  maxStreamBytes: bigint;
 };
 
 /**
