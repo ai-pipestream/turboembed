@@ -193,10 +193,27 @@ pub(crate) fn dur_sum_of_own_words(
 /// under a head that scopes over both.
 fn same_unit_under_head(v: &[Value], c: &Ctx<'_>, heads: HeadWords, words: &Lexicon, unit: Dim) -> bool {
     let part = |pos: usize| c.chart.starting_at(pos).any(|(_, n)| n.end as usize == c.end && n.value == v[1]);
-    (c.start + 1..c.end)
-        .rev()
-        .find(|&pos| part(pos))
-        .is_some_and(|second| scoped_head(c, heads, second) && same_unit_word(c, second, words, unit))
+    (c.start + 1..c.end).rev().find(|&pos| part(pos)).is_some_and(|second| {
+        !last_part_stands_apart(c) && scoped_head(c, heads, second) && same_unit_word(c, second, words, unit)
+    })
+}
+
+/// Whether the words after the sum take its last part on their own:
+/// `or less` and `or more` bound that part (`over 5 minutes and 10
+/// minutes or less`), and `later` moves it to the next event (`more
+/// than 2 weeks and 1 week later`). Such parts stay two mentions.
+fn last_part_stands_apart(c: &Ctx<'_>) -> bool {
+    let word = |i: usize| if c.joins_previous(i) { c.word(i) } else { "" };
+    let (first, second, third) = (word(c.end), word(c.end + 1), word(c.end + 2));
+    let joined = matches!(third, "than" | "de" | "dan");
+    match (first, second) {
+        ("or", "less" | "more" | "fewer" | "longer" | "shorter") => !joined,
+        ("o", "menos" | "más" | "mas") => !joined,
+        ("of", "minder" | "meer" | "langer" | "korter") => !joined,
+        ("later", _) => true,
+        ("después" | "despues", after) => !matches!(after, "de" | "del"),
+        _ => false,
+    }
 }
 
 /// Whether a comparison head of `heads` stands right before the sum

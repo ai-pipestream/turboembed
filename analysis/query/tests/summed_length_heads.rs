@@ -264,3 +264,166 @@ fn a_comma_or_space_alone_lists_lengths() {
         ],
     );
 }
+
+/// The words after the sum can take its last part on their own:
+/// `or less` and `or more` bound that part, and `later` (Spanish
+/// `después`) moves it to the next event. Then nothing is summed
+/// and both mentions read as on main. `or more than` belongs to
+/// the next length, so the sum before it stays.
+#[test]
+fn a_last_part_taken_by_what_follows_is_not_summed() {
+    use QueryComparisonOp::{Eq, Gt, Gte, Lt, Lte, Range};
+    let minutes = |surface: &str, op: QueryComparisonOp, n: i64| (surface.to_owned(), op, None, None, Some(n * 60_000));
+    let years = |surface: &str, op: QueryComparisonOp, ms: i64| (surface.to_owned(), op, None, None, Some(ms));
+    check(
+        &["en"],
+        &[
+            (
+                "videos over 5 minutes and 10 minutes or less",
+                vec![minutes("over 5 minutes", Gt, 5), minutes("10 minutes or less", Lte, 10)],
+                "videos",
+            ),
+            (
+                "at least 2 years and 5 years or less",
+                vec![years("at least 2 years", Gte, 63_072_000_000), years("5 years or less", Lte, 157_680_000_000)],
+                "",
+            ),
+            (
+                "less than 5 days and 2 days or more",
+                vec![length("less than 5 days", Lt, 5), length("2 days or more", Gte, 2)],
+                "",
+            ),
+            (
+                "we waited for over 2 hours and 3 hours later the train came",
+                vec![
+                    ("over 2 hours".to_owned(), Gt, None, None, Some(7_200_000)),
+                    (
+                        "3 hours later".to_owned(),
+                        Range,
+                        Some(local("2026-07-14T03:00")),
+                        Some(local("2026-07-14T04:00")),
+                        Some(3_600_000),
+                    ),
+                ],
+                "waited train came",
+            ),
+            (
+                "he stayed more than 2 weeks and 1 week later he was gone",
+                vec![
+                    length("more than 2 weeks", Gt, 14),
+                    span("1 week later", Range, "2026-07-21T00:00", Some("2026-07-22T00:00"), Some(1)),
+                ],
+                "stayed gone",
+            ),
+            (
+                "the job took less than 2 days and 3 days later it failed",
+                vec![
+                    length("less than 2 days", Lt, 2),
+                    span("3 days later", Range, "2026-07-17T00:00", Some("2026-07-18T00:00"), Some(1)),
+                ],
+                "job took failed",
+            ),
+            // Controls: the shipped gate and the plain sum stay.
+            (
+                "no longer than 2 days and 3 days later",
+                vec![
+                    length("no longer than 2 days", Lte, 2),
+                    span("3 days later", Range, "2026-07-17T00:00", Some("2026-07-18T00:00"), Some(1)),
+                ],
+                "",
+            ),
+            ("less than 2 days and 3 days", vec![length("less than 2 days and 3 days", Lt, 5)], ""),
+            (
+                "less than 2 days and 3 days or more than 5 days",
+                vec![length("less than 2 days and 3 days", Lt, 5), length("more than 5 days", Gt, 5)],
+                "",
+            ),
+        ],
+    );
+    check(
+        &["es"],
+        &[
+            (
+                "más de 3 días y 5 días o menos",
+                vec![length("más de 3 días", Gt, 3), length("5 días o menos", Lte, 5)],
+                "",
+            ),
+            (
+                "se quedó más de 2 días y 3 días después se fue",
+                vec![
+                    length("más de 2 días", Gt, 2),
+                    span("3 días después", Range, "2026-07-17T00:00", Some("2026-07-18T00:00"), Some(1)),
+                ],
+                "quedó",
+            ),
+            (
+                "menos de 2 días y 3 días o más",
+                vec![length("menos de 2 días", Lt, 2), length("3 días o más", Gte, 3)],
+                "",
+            ),
+        ],
+    );
+    check(
+        &["nl"],
+        &[
+            (
+                "meer dan 2 dagen en 3 dagen later",
+                vec![
+                    length("meer dan 2 dagen", Gt, 2),
+                    span("3 dagen later", Range, "2026-07-17T00:00", Some("2026-07-18T00:00"), Some(1)),
+                ],
+                "",
+            ),
+            (
+                "langer dan 2 dagen en 3 dagen later",
+                vec![
+                    length("langer dan 2 dagen", Gt, 2),
+                    span("3 dagen later", Range, "2026-07-17T00:00", Some("2026-07-18T00:00"), Some(1)),
+                ],
+                "",
+            ),
+            (
+                "meer dan 2 dagen en 3 dagen of minder",
+                vec![length("meer dan 2 dagen", Gt, 2), length("3 dagen", Eq, 3)],
+                "minder",
+            ),
+        ],
+    );
+    // The profile names the first length without its head or its
+    // `or less` tail, as on main; the surfaces and free text agree.
+    for (language, query, want, free) in [
+        ("en", "videos over 5 minutes and 10 minutes or less", vec!["5 minutes", "10 minutes"], "videos less"),
+        ("en", "at least 2 years and 5 years or less", vec!["2 years", "5 years"], "least less"),
+        ("en", "less than 5 days and 2 days or more", vec!["less than 5 days", "2 days"], ""),
+        ("es", "más de 3 días y 5 días o menos", vec!["más de 3 días", "5 días"], "menos"),
+        (
+            "en",
+            "we waited for over 2 hours and 3 hours later the train came",
+            vec!["2 hours", "3 hours later"],
+            "waited train came",
+        ),
+        (
+            "en",
+            "he stayed more than 2 weeks and 1 week later he was gone",
+            vec!["more than 2 weeks", "1 week later"],
+            "stayed gone",
+        ),
+        (
+            "en",
+            "the job took less than 2 days and 3 days later it failed",
+            vec!["less than 2 days", "3 days later"],
+            "job took failed",
+        ),
+        ("es", "se quedó más de 2 días y 3 días después se fue", vec!["más de 2 días", "3 días después"], "quedó"),
+        ("nl", "meer dan 2 dagen en 3 dagen later", vec!["meer dan 2 dagen", "3 dagen later"], ""),
+    ] {
+        let profile = turbo_query::QueryAnalysisProfile::builder()
+            .with_default_language(language)
+            .with_reference_date(Date::new(2026, 7, 14).unwrap())
+            .build()
+            .unwrap();
+        let result = profile.analyze(query).unwrap();
+        let surfaces: Vec<&str> = result.temporal_filters().map(|(f, _)| f.surface.as_str()).collect();
+        assert_eq!((surfaces, result.free_text.as_str()), (want, free), "{language} {query:?} profile");
+    }
+}

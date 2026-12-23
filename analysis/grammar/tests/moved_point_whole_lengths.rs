@@ -69,3 +69,39 @@ fn a_full_stop_ends_the_sentence_of_the_move() {
         ],
     );
 }
+
+/// A summed length whose last part is taken by what follows it
+/// (`or less` bounds it, `later` moves it to the next event) is no
+/// sum in the document grammar either: both mentions read as on
+/// main. The plain joined sum under a head stays one mention.
+#[test]
+fn a_last_part_taken_by_what_follows_is_not_summed() {
+    check(
+        &TimeAnnotator::english(),
+        &[
+            ("videos over 5 minutes and 10 minutes or less", &["5 minutes", "10 minutes"]),
+            ("at least 2 years and 5 years or less", &["2 years", "5 years"]),
+            ("less than 5 days and 2 days or more", &["less than 5 days", "2 days"]),
+            ("we waited for over 2 hours and 3 hours later the train came", &["2 hours", "3 hours later"]),
+            ("he stayed more than 2 weeks and 1 week later he was gone", &["more than 2 weeks", "1 week later"]),
+            ("the job took less than 2 days and 3 days later it failed", &["less than 2 days", "3 days later"]),
+            ("less than 2 days and 3 days", &["less than 2 days and 3 days"]),
+        ],
+    );
+    check(
+        &TimeAnnotator::spanish(),
+        &[
+            ("más de 3 días y 5 días o menos", &["más de 3 días", "5 días"]),
+            ("se quedó más de 2 días y 3 días después se fue", &["más de 2 días", "3 días después"]),
+            // `después de hoy` anchors the move, so the sum stays whole.
+            ("menos de 2 días y 3 días después de hoy", &["menos de 2 días y 3 días después de hoy"]),
+        ],
+    );
+    check(
+        &TimeAnnotator::dutch(),
+        &[
+            ("meer dan 2 dagen en 3 dagen later", &["meer dan 2 dagen", "3 dagen later"]),
+            ("meer dan 2 dagen en 3 dagen", &["meer dan 2 dagen en 3 dagen"]),
+        ],
+    );
+}
