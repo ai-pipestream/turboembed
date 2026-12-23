@@ -6,6 +6,36 @@
 
 use super::compose_es_accents;
 
+/// Where a same-unit pair joined by `y` right before a cut cue at
+/// `k` splits, at its last counted length: a cue whose object
+/// anchors no move (`después del parto`) takes that length on its
+/// own in the grammar, but in one window the grammar would never
+/// see the cue and could sum the pair under its head. A length
+/// ending in a working-day qualifier keeps its window whole, as
+/// the grammar reads the pair there as it does in the full text.
+pub(super) fn pair_split(
+    text: &str,
+    starts: &[u32],
+    ends: &[u32],
+    lo: usize,
+    k: usize,
+    spanish: bool,
+) -> Option<usize> {
+    use crate::lang_model::{is_es_number_word, with_lowercase};
+    if !spanish || k < lo + 5 {
+        return None;
+    }
+    let token = |j: usize| super::token_at(text, starts, ends, j);
+    let counts = |j: usize| {
+        token(j).bytes().any(|b| b.is_ascii_digit())
+            || with_lowercase(token(j), |w| w == "un" || w == "una" || is_es_number_word(w))
+    };
+    let same_unit = with_lowercase(token(k - 4), |a| {
+        with_lowercase(token(k - 1), |b| same_es_unit(a, b) && super::is_es_duration_unit(b))
+    });
+    (token(k - 3).eq_ignore_ascii_case("y") && counts(k - 5) && counts(k - 2) && same_unit).then_some(k - 2)
+}
+
 /// Whether two lowercase Spanish unit words state one whole-day
 /// unit, singular or plural: `día` and `días`, `mes` and `meses`.
 pub(super) fn same_es_unit(a: &str, b: &str) -> bool {

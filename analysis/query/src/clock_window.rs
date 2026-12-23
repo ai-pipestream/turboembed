@@ -18,7 +18,7 @@ mod year_pair;
 use crate::lang_model::{
     compose_es_accents, is_despues, is_es_business_day_qualifier, is_es_number_word, with_lowercase,
 };
-use anchor::{is_es_day_picker, is_es_holiday, iso_date_at, la_opens_holiday, picker_opens_holiday, same_es_unit};
+use anchor::{is_es_day_picker, is_es_holiday, iso_date_at, la_opens_holiday, picker_opens_holiday};
 pub(crate) use article::{approximate_after_day, article_clock};
 pub(crate) use day_range::{extend_day_range_head, token_is_spelled_hour};
 pub(crate) use decade::{bare_decade, bare_decade_end, extend_decade_tail};
@@ -344,28 +344,9 @@ pub(crate) fn split_before_cues(
                     && (lo + 1..k).any(|j| connector(j, hi) && (lo..j).any(timeish) && (j + 1..k).any(timeish))
             })
         });
-        // A cut cue whose object anchors no move (`después del
-        // parto`) takes the counted length right before it on its
-        // own in the grammar, so a same-unit pair joined by `y`
-        // before the cue (`2 días y 3 días después del parto`) is
-        // split at its last length too: in one window the grammar
-        // would never see the cue and could sum the pair under its
-        // head. A length ending in a working-day qualifier keeps
-        // its window whole, as the grammar reads the pair there as
-        // it does in the full text.
-        let counts = |j: usize| {
-            token(j).bytes().any(|b| b.is_ascii_digit())
-                || with_lowercase(token(j), |w| w == "un" || w == "una" || is_es_number_word(w))
-        };
-        let inner = cut.and_then(|k| {
-            if !spanish || k < lo + 5 {
-                return None;
-            }
-            let same_unit = with_lowercase(token(k - 4), |a| {
-                with_lowercase(token(k - 1), |b| same_es_unit(a, b) && is_es_duration_unit(b))
-            });
-            (is(k - 3, &["y"]) && counts(k - 5) && counts(k - 2) && same_unit).then_some(k - 2)
-        });
+        // A same-unit pair before the cut cue splits at its last
+        // length too, where `pair_split` says the pair states one.
+        let inner = cut.and_then(|k| anchor::pair_split(text, starts, ends, lo, k, spanish));
         let mut from = lo;
         for k in (lo + 1..hi)
             .filter(|&k| cut == Some(k) || inner == Some(k) || tail::date_boundary(text, starts, ends, k, hi))
