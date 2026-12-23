@@ -70,6 +70,29 @@ pub(crate) fn peek_after_day(text: &str, starts: &[u32], ends: &[u32], lo: usize
         && !turbo_grammar::engine::lexer::in_address(text, starts[hi] as usize, ends[hi] as usize)
 }
 
+/// Whether a Spanish window ends on `medio` or `media` and the word
+/// after it starts a count (`1 semana y media\ndocena`): the grammar
+/// decides from that word, so it parses one token past the end without
+/// opening a filter there. Any other next word (`y media zona horaria`)
+/// leaves the window as it stands.
+pub(crate) fn peek_after_half(text: &str, starts: &[u32], ends: &[u32], hi: usize) -> bool {
+    hi > 0
+        && hi < ends.len()
+        && (crate::spanish_clock::folded_word_eq(token_at(text, starts, ends, hi - 1), "media")
+            || crate::spanish_clock::folded_word_eq(token_at(text, starts, ends, hi - 1), "medio"))
+        && !turbo_grammar::engine::lexer::in_address(text, starts[hi] as usize, ends[hi] as usize)
+        && turbo_grammar::lang::half_starts_count(token_at(text, starts, ends, hi - 1), &text[ends[hi - 1] as usize..])
+}
+
+/// The parse end when the grammar decides from the next word: a half
+/// that starts a count wins first, and the bare-hour follower
+/// (`a las 2 personas`) is only tried behind it, never on its path.
+pub(crate) fn half_or_bare_end(text: &str, starts: &[u32], ends: &[u32], hi: usize) -> Option<usize> {
+    peek_after_half(text, starts, ends, hi)
+        .then(|| ends[hi] as usize)
+        .or_else(|| crate::spanish_clock::bare_hour_follower_end(text, starts, ends, hi))
+}
+
 /// Digit or spelled hour in the five tokens before `k` (`3 y media p. m.`).
 fn hour_before(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
     (k.saturating_sub(5)..k)
