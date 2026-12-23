@@ -10,6 +10,10 @@ This is the best case for a device. Each layer is rounded once, to nearest,
 on its result. A kernel that also loses precision inside the layer does
 worse, so a graph that fails here has no reason to pass on the device, and
 a graph that passes here still has to be measured there.
+
+The NPU keeps no subnormal F16: a result or a converted value below the
+smallest normal one, 2^-14, arrives as zero. That was measured on results
+and on F32 to F16 conversions, and is assumed here for constants as well.
 """
 import numpy as np
 import openvino as ov
@@ -21,13 +25,18 @@ from .deberta_rows import precise_layers
 EXACT = {"Parameter", "Result", "Constant", "Convert", "ShapeOf"}
 # Veltkamp's splitter for 24 - 13 = 11 significant bits, the F16 significand.
 SPLIT = np.float32(2 ** 13 + 1)
+# The smallest normal F16. The device has nothing between it and zero.
+TINY = np.float32(np.finfo(np.float16).tiny)
 
 
 def _round(value):
     # The CPU plugin removes an F32 -> F16 -> F32 Convert pair, so round with
     # F32 arithmetic it has to keep: hi = c + (x - c) with c = x * (2^13 + 1).
     scaled = ops.multiply(value, ops.constant(SPLIT))
-    return ops.add(scaled, ops.subtract(value, scaled)).output(0)
+    rounded = ops.add(scaled, ops.subtract(value, scaled))
+    # A value that is not finite is not below anything, and stays as it is.
+    flushed = ops.less(ops.abs(rounded), ops.constant(TINY))
+    return ops.select(flushed, ops.constant(np.float32(0)), rounded).output(0)
 
 
 def _half(data):
@@ -35,7 +44,8 @@ def _half(data):
         lowered = data.astype(np.float16).astype(np.float32)
     # The compiler clamps a finite constant that overflows F16.
     limit = np.float32(np.finfo(np.float16).max)
-    return np.where(np.isinf(lowered) & np.isfinite(data), np.sign(data) * limit, lowered).astype(np.float32)
+    lowered = np.where(np.isinf(lowered) & np.isfinite(data), np.sign(data) * limit, lowered)
+    return np.where(np.abs(lowered) < TINY, 0, lowered).astype(np.float32)
 
 
 def _has_constant(node):

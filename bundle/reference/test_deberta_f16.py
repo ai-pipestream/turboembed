@@ -70,6 +70,23 @@ class HalfPrecisionTest(unittest.TestCase):
         result = run(half_precision(graph), np.full((1, 3), -np.inf, np.float32))
         np.testing.assert_array_equal(result, np.full((1, 3), np.finfo(np.float16).min, np.float32))
 
+    def test_a_value_below_the_smallest_normal_f16_is_zero(self):
+        # The device keeps no subnormals: 2^-14 is the last value above zero.
+        tiny = np.float32(2.0 ** -14)
+        x = ops.parameter([1, 3], np.float32, name="x")
+        graph = ov.Model([ops.multiply(x, ops.constant(np.float32(0.5)), name="halved")], [x])
+        values = np.array([[2 * tiny, 1.5 * tiny, -1.5 * tiny]], np.float32)
+        np.testing.assert_array_equal(run(graph, values), values / 2)
+        np.testing.assert_array_equal(run(half_precision(graph), values), np.array([[tiny, 0, 0]], np.float32))
+        # Only a small finite value is flushed. What is not finite must stay visible.
+        broken = np.array([[np.nan, np.inf, -np.inf]], np.float32)
+        self.assertFalse(np.isfinite(run(half_precision(graph), broken)).any())
+        # A constant on its way into an unmarked layer loses its subnormals as well.
+        small = ops.constant(np.array([[tiny, tiny / 2, -tiny / 2]], np.float32))
+        graph = ov.Model([ops.add(x, small, name="shifted")], [x])
+        np.testing.assert_array_equal(run(half_precision(graph), np.zeros((1, 3), np.float32)),
+                                      np.array([[tiny, 0, 0]], np.float32))
+
     def test_a_constant_bias_is_added_before_the_layer_rounds(self):
         x = ops.parameter([1, 1], np.float32, name="x")
         product = ops.matmul(x, ops.constant(np.array([[1]], np.float32)), False, True, name="dense")
