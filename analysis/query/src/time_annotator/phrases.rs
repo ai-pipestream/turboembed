@@ -5,9 +5,20 @@ use super::*;
 /// grammar reads it, and the possessive quarter a possessive year heads.
 pub(super) fn english_tail(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
     let word = |i: usize, w: &str| text[starts[i] as usize..ends[i] as usize].eq_ignore_ascii_case(w);
+    // Only a hyphen that touches `night` or `time` joins them, the
+    // same test the grammar's night-time rule uses: a free-standing
+    // dash (`night - time`) keeps `time` out of the window, so a
+    // length moved from the night is not split in two.
+    let joins = |night: usize| {
+        let between = &text[ends[night] as usize..starts[k] as usize];
+        between.split_once('-').is_some_and(|(before, after)| {
+            (before.is_empty() || after.is_empty())
+                && before.chars().all(|c| matches!(c, ' ' | '\t'))
+                && after.chars().all(char::is_whitespace)
+        })
+    };
     let night_time = word(k, "time")
-        && ((k > 0 && word(k - 1, "night"))
-            || (k > 1 && &text[starts[k - 1] as usize..ends[k - 1] as usize] == "-" && word(k - 2, "night")));
+        && ((k > 0 && word(k - 1, "night") && joins(k - 1)) || (k > 1 && word(k - 2, "night") && joins(k - 2)));
     night_time || crate::possessive::ends_counted_quarter(text, starts, ends, k)
 }
 

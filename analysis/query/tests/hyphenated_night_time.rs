@@ -127,6 +127,60 @@ fn a_free_standing_dash_joins_no_night_time() {
     assert_eq!(mentions, [("last night", "2026-07-13TNI")], "{text}");
 }
 
+/// A free-standing dash before `time` splits nothing: a length moved
+/// from a night keeps its moved reading whole, as on main, and `time`
+/// stays free text. Only a hyphen that touches `night` or `time`
+/// pulls `time` into the window as `night-time`.
+#[test]
+fn a_dash_after_the_night_splits_no_moved_length() {
+    use QueryComparisonOp::{Gt, Gte};
+    check(
+        &["en", "es", "nl"],
+        &[
+            (
+                "2 hours after tomorrow night - time",
+                vec![range("2 hours after tomorrow night", local("2026-07-15T22:00"), local("2026-07-15T23:00"))],
+                "time",
+            ),
+            (
+                "2 hours before tomorrow night - time",
+                vec![range("2 hours before tomorrow night", local("2026-07-15T18:00"), local("2026-07-15T19:00"))],
+                "time",
+            ),
+            (
+                "2 hours after last night - time flew",
+                vec![range("2 hours after last night", local("2026-07-13T22:00"), local("2026-07-13T23:00"))],
+                "time flew",
+            ),
+            (
+                "less than 2 hours after tomorrow night - time",
+                vec![range(
+                    "less than 2 hours after tomorrow night",
+                    local("2026-07-15T20:00"),
+                    local("2026-07-15T22:00"),
+                )],
+                "time",
+            ),
+            (
+                "more than 2 hours after tomorrow night - time",
+                vec![("more than 2 hours after tomorrow night".to_owned(), Gt, Some(local("2026-07-15T22:00")), None)],
+                "time",
+            ),
+            (
+                "photos from 3 hours before last night - time stamps",
+                vec![("from 3 hours before last night".to_owned(), Gte, Some(local("2026-07-13T17:00")), None)],
+                "photos time stamps",
+            ),
+            // Control: another word after the dash already reads this way.
+            (
+                "2 hours after tomorrow night - party",
+                vec![range("2 hours after tomorrow night", local("2026-07-15T22:00"), local("2026-07-15T23:00"))],
+                "party",
+            ),
+        ],
+    );
+}
+
 /// A hyphen that touches `night` joins the two words across a line
 /// wrapped after it, as hyphenated text breaks.
 #[test]
