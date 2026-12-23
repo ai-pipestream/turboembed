@@ -175,7 +175,7 @@ fn wrap(field: u8, payload: &[u8]) -> Bytes {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::limits::{MAX_FRAME_BYTES, MAX_STREAM_BYTES};
+    use crate::limits::{MAX_FRAME_BYTES, MAX_REQUEST_BYTES, MAX_STREAM_BYTES};
     use std::convert::Infallible;
 
     fn frame(flags: u8, payload: &[u8]) -> Vec<u8> {
@@ -270,6 +270,46 @@ mod tests {
             } else {
                 let error = last.unwrap_err();
                 assert!(error.code == Code::ResourceExhausted && error.too_large);
+            }
+        }
+    }
+
+    /// The cap is on what is forwarded, which for a wrapped header,
+    /// document or chunk is more than the body that carried it. The page's
+    /// upload builder counts the same bytes for the same three bodies
+    /// (demo/web/test/frames.test.ts), so the two move together.
+    #[tokio::test]
+    async fn the_stream_cap_is_on_what_is_forwarded() {
+        // An empty header and a 54-byte document: a 64-byte body, 68 forwarded.
+        let document = [b"\x0a\x34".as_slice(), &[b'x'; 52]].concat();
+        let learn = [frame(0, b""), frame(0, &document)].concat();
+        // An empty header and 20 raw bytes under an 8-byte frame limit: a
+        // 25-byte body, 48 forwarded.
+        let import = [frame(0, b""), vec![b'r'; 20]].concat();
+        assert_eq!((learn.len(), import.len()), (64, 25));
+        for (body, kind, max_request_bytes, forwarded) in [
+            (&learn, Kind::HeaderThenDocuments, MAX_REQUEST_BYTES, 68),
+            (&import, Kind::HeaderThenRaw, 24, 48),
+            // Forwarded as it is: the body's own size.
+            (&learn, Kind::Messages, MAX_REQUEST_BYTES, 64),
+        ] {
+            for ceiling in [forwarded, forwarded - 1] {
+                let limits = Limits { max_request_bytes, max_stream_bytes: ceiling, ..Limits::default() };
+                let pieces = [Ok::<_, Infallible>(Bytes::copy_from_slice(body))];
+                let mut f = Frames::new(futures_util::stream::iter(pieces), kind, limits);
+                let mut sent = 0;
+                let end = loop {
+                    match f.next().await {
+                        Ok(Some(m)) => sent += 5 + m.len() as u64,
+                        Ok(None) => break Ok(()),
+                        Err(e) => break Err(e),
+                    }
+                };
+                if ceiling == forwarded {
+                    assert_eq!((end, sent), (Ok(()), forwarded), "{kind:?}");
+                } else {
+                    assert_eq!(end, Err(Refusal::too_large(ceiling)), "{kind:?}");
+                }
             }
         }
     }

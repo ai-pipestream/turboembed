@@ -7644,6 +7644,7 @@ function foundList(segs) {
 var WRAP_BYTES = 16;
 var MAX_FRAME_BYTES = (64 << 20) - WRAP_BYTES;
 var MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024;
+var CHUNK_BYTES = 4 << 20;
 var MAX_MESSAGE_BYTES = 2 * 1024 * 1024 * 1024;
 var MAX_REQUEST_BYTES = MAX_FRAME_BYTES + WRAP_BYTES;
 function bytes(b) {
@@ -7704,26 +7705,43 @@ function fieldHead(field3, n2) {
 }
 function textFrame(head, field3, text) {
   const fh = fieldHead(field3, text.size);
-  return [prefix(head.length + fh.length + text.size), head, fh, text];
+  const size2 = head.length + fh.length + text.size;
+  return { parts: [prefix(size2), head, fh, text], size: size2 };
 }
-function body(parts) {
+function wrapped(n2) {
+  return 5 + 1 + varint(n2).length + n2;
+}
+function body(parts, forwarded = 0) {
   const b = new Blob(parts, { type: "application/octet-stream" });
-  if (b.size > uploadBytes) throw new RangeError(`the upload is ${b.size} bytes, over the ${uploadBytes} byte cap`);
+  const sent = Math.max(b.size, forwarded);
+  if (sent > uploadBytes) throw new RangeError(`the upload is ${sent} bytes as forwarded, over the ${uploadBytes} byte cap`);
   return b;
 }
 function importBody(header, file) {
-  return body([envelope(toBinary(ImportDictionaryHeaderSchema, create(ImportDictionaryHeaderSchema, header))), file]);
+  const head = toBinary(ImportDictionaryHeaderSchema, create(ImportDictionaryHeaderSchema, header));
+  const chunk = Math.min(CHUNK_BYTES, frameBytes);
+  if (file.size > 0 && chunk === 0) throw new RangeError("the frame limit leaves no room for a dictionary chunk");
+  const whole = chunk === 0 ? 0 : Math.floor(file.size / chunk);
+  const rest = file.size - whole * chunk;
+  const forwarded = wrapped(head.length) + whole * wrapped(chunk) + (rest > 0 ? wrapped(rest) : 0);
+  return body([envelope(head), file], forwarded);
 }
 function learnBody(header, docs) {
-  const parts = [envelope(toBinary(LearnVocabularyHeaderSchema, create(LearnVocabularyHeaderSchema, header)))];
+  const head = toBinary(LearnVocabularyHeaderSchema, create(LearnVocabularyHeaderSchema, header));
+  const parts = [envelope(head)];
+  let forwarded = wrapped(head.length);
   for (const d of docs) {
     if (typeof d === "string") {
-      parts.push(envelope(toBinary(LearnVocabularyDocumentSchema, create(LearnVocabularyDocumentSchema, { text: d }))));
+      const doc2 = toBinary(LearnVocabularyDocumentSchema, create(LearnVocabularyDocumentSchema, { text: d }));
+      parts.push(envelope(doc2));
+      forwarded += wrapped(doc2.length);
     } else {
-      parts.push(...textFrame(new Uint8Array(0), 1, d));
+      const frame = textFrame(new Uint8Array(0), 1, d);
+      parts.push(...frame.parts);
+      forwarded += wrapped(frame.size);
     }
   }
-  return body(parts);
+  return body(parts, forwarded);
 }
 function indexBody(index, docs) {
   const parts = [];
@@ -7733,7 +7751,7 @@ function indexBody(index, docs) {
       parts.push(envelope(toBinary(IndexDocumentRequestSchema, m)));
     } else {
       const head = bytes(toBinary(IndexDocumentRequestSchema, create(IndexDocumentRequestSchema, { indexName: index, docId: d.id })));
-      parts.push(...textFrame(head, 3, d.text));
+      parts.push(...textFrame(head, 3, d.text).parts);
     }
   }
   return body(parts);

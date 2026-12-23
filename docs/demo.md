@@ -197,7 +197,12 @@ table above. Refused by the demo:
 
 The stream limit counts each forwarded message and its five-byte gRPC
 prefix. Wrapping can take a request over that limit even if the HTTP
-body fits. The server also caps calls where it
+body fits. The page counts the same bytes before it sends
+(`demo/web/src/frames.ts`): a wrapped header or document as its frame
+and two to six bytes more, a dictionary's raw bytes as the chunks they
+are cut into, so the stream limit does not refuse an upload the page
+built.
+The server also caps calls where it
 holds the input in memory: an imported dictionary of at most 256 MiB and
 a learning corpus of at most 1 GiB. A PUT has no deadline.
 

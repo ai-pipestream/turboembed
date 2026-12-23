@@ -48,13 +48,64 @@ test("the advertised limits replace the standalone caps", () => {
   assert.throws(() => prefix((128 << 20) - 16 + 1), RangeError);
 });
 
-test("a lowered stream cap refuses an upload the default allowed, at the byte", () => {
+// The bridge's own count of these three bodies is pinned in
+// turbo-web/src/frames.rs (the_stream_cap_is_on_what_is_forwarded), from
+// the same bytes: the numbers here and there move together.
+test("a stream cap is on what the bridge forwards for a wrapped upload, at the byte", async () => {
+  // An empty LearnVocabularyHeader is a 5 byte frame, and a 52 byte typed
+  // document is a 54 byte message in a 59 byte frame: a 64 byte body.
+  // The bridge wraps each in its oneof field, two bytes more per frame,
+  // and counts the 68 bytes it sends on.
+  useAdvertisedLimits(undefined, 68);
+  const learn = learnBody({}, ["x".repeat(52)]);
+  assert.equal(learn.size, 64);
+  const text = [...new TextEncoder().encode("x".repeat(52))];
+  assert.deepEqual([...new Uint8Array(await learn.arrayBuffer())], [0, 0, 0, 0, 0, 0, 0, 0, 0, 54, 0x0a, 52, ...text]);
+  assert.throws(() => learnBody({}, ["x".repeat(53)]), /69 bytes as forwarded, over the 68 byte cap/);
+  // A file is framed like typed text and counted the same.
+  assert.equal(learnBody({}, [file("x".repeat(52))]).size, 64);
+  assert.throws(() => learnBody({}, [file("x".repeat(53))]), /69 bytes as forwarded/);
+  useAdvertisedLimits(undefined, 67);
+  assert.throws(() => learnBody({}, ["x".repeat(52)]), /68 bytes as forwarded, over the 67 byte cap/);
+  // The body's own 64 bytes fit a cap of 64, and the bridge would refuse it.
   useAdvertisedLimits(undefined, 64);
-  // An empty LearnVocabularyHeader is a 5 byte frame; a 52 byte typed
-  // document is a 54 byte message in a 59 byte frame: 64 in all, refused
-  // at 53 bytes of text.
-  learnBody({}, ["x".repeat(52)]);
-  assert.throws(() => learnBody({}, ["x".repeat(53)]), RangeError);
+  assert.throws(() => learnBody({}, ["x".repeat(52)]), RangeError);
+});
+
+test("a dictionary's raw bytes are counted as the chunks the bridge cuts", () => {
+  // A 24 byte message limit leaves an 8 byte frame, so 20 raw bytes go on
+  // as chunks of 8, 8 and 4. With the wrapped empty header that is
+  // 7 + 15 + 15 + 11 = 48 bytes for a 25 byte body.
+  useAdvertisedLimits(24, 48);
+  assert.equal(importBody({}, file("r".repeat(20))).size, 25);
+  assert.throws(() => importBody({}, file("r".repeat(21))), /49 bytes as forwarded/);
+  useAdvertisedLimits(24, 47);
+  assert.throws(() => importBody({}, file("r".repeat(20))), /48 bytes as forwarded, over the 47 byte cap/);
+  // At the default frame limit a chunk is 4 MiB, whose length takes four
+  // bytes: two whole chunks and three bytes behind a two byte header.
+  const chunk = 4 << 20;
+  const sent = 9 + 2 * (5 + 5 + chunk) + 10;
+  const raw = new Blob([new Uint8Array(2 * chunk + 3)]);
+  useAdvertisedLimits(undefined, sent);
+  assert.equal(importBody({ hasHeaderRow: true }, raw).size, 5 + 2 + 2 * chunk + 3);
+  useAdvertisedLimits(undefined, sent - 1);
+  assert.throws(() => importBody({ hasHeaderRow: true }, raw), new RegExp(`${sent} bytes as forwarded`));
+  // No frame limit, no chunk: nothing but an empty file fits.
+  useAdvertisedLimits(8, undefined);
+  importBody({}, file(""));
+  assert.throws(() => importBody({}, file("r")), /no room for a dictionary chunk/);
+  useAdvertisedLimits(undefined, undefined);
+});
+
+test("an index upload is forwarded as it is, so its cap is its size", () => {
+  useAdvertisedLimits(undefined, undefined);
+  const docs = [{ id: "a", text: "one" }, { id: "b", text: file("two") }];
+  const size = indexBody("i", docs).size;
+  useAdvertisedLimits(undefined, size);
+  assert.equal(indexBody("i", docs).size, size);
+  useAdvertisedLimits(undefined, size - 1);
+  assert.throws(() => indexBody("i", docs), new RegExp(`${size} bytes as forwarded, over the ${size - 1} byte cap`));
+  useAdvertisedLimits(undefined, undefined);
 });
 
 test("a message limit under the wrapping room gives a zero frame limit, as the bridge", () => {

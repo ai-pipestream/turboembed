@@ -26,6 +26,9 @@ export const MAX_FRAME_BYTES = (64 << 20) - WRAP_BYTES;
 /** The standalone demo's cap on one upload: the server's default --max-stream-bytes, 2 GiB. */
 export const MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024;
 
+/** The size the bridge cuts a dictionary's raw bytes into when the frame limit allows it (turbo-web/src/limits.rs). */
+const CHUNK_BYTES = 4 << 20;
+
 /**
  * Protobuf's ceiling on one message, 2 GiB: the most an advertised
  * message limit may be. It holds one frame, not an upload: an upload is
@@ -132,38 +135,71 @@ function fieldHead(field: number, n: number): Bytes {
   return out;
 }
 
-/** One frame: `head` (a message's bytes, possibly empty), then field `field` holding `text`. */
-function textFrame(head: Bytes, field: number, text: Blob): BlobPart[] {
+/** One frame: `head` (a message's bytes, possibly empty), then field `field` holding `text`. Also its payload size. */
+function textFrame(head: Bytes, field: number, text: Blob): { parts: BlobPart[]; size: number } {
   const fh = fieldHead(field, text.size);
-  return [prefix(head.length + fh.length + text.size), head, fh, text];
+  const size = head.length + fh.length + text.size;
+  return { parts: [prefix(size), head, fh, text], size };
 }
 
-/** Each part's size in all, refused over the cap in force. */
-function body(parts: BlobPart[]): Blob {
+/**
+ * What the bridge sends on for a header, document or chunk of `n` bytes.
+ * It wraps each in its request's oneof field, so the message it forwards
+ * is the field's one-byte tag, the length and the `n` bytes, behind
+ * gRPC's five-byte prefix (turbo-web/src/frames.rs).
+ */
+function wrapped(n: number): number {
+  return 5 + 1 + varint(n).length + n;
+}
+
+/**
+ * The parts as one body, refused over the cap in force. The cap is on
+ * what the bridge forwards, which is `forwarded` bytes when it wraps or
+ * cuts what it reads and the body's own size when it does not. The
+ * bridge also refuses a body that is itself over the cap.
+ */
+function body(parts: BlobPart[], forwarded = 0): Blob {
   const b = new Blob(parts, { type: "application/octet-stream" });
-  if (b.size > uploadBytes) throw new RangeError(`the upload is ${b.size} bytes, over the ${uploadBytes} byte cap`);
+  const sent = Math.max(b.size, forwarded);
+  if (sent > uploadBytes) throw new RangeError(`the upload is ${sent} bytes as forwarded, over the ${uploadBytes} byte cap`);
   return b;
 }
 
-/** ImportDictionary: the header frame, then the dictionary's raw bytes. */
+/**
+ * ImportDictionary: the header frame, then the dictionary's raw bytes.
+ * The bridge wraps the header and cuts the raw bytes into wrapped chunks
+ * of 4 MiB, or of the frame limit when that is smaller.
+ */
 export function importBody(header: MessageInitShape<typeof ImportDictionaryHeaderSchema>, file: Blob): Blob {
-  return body([envelope(toBinary(ImportDictionaryHeaderSchema, create(ImportDictionaryHeaderSchema, header))), file]);
+  const head = toBinary(ImportDictionaryHeaderSchema, create(ImportDictionaryHeaderSchema, header));
+  const chunk = Math.min(CHUNK_BYTES, frameBytes);
+  if (file.size > 0 && chunk === 0) throw new RangeError("the frame limit leaves no room for a dictionary chunk");
+  const whole = chunk === 0 ? 0 : Math.floor(file.size / chunk);
+  const rest = file.size - whole * chunk;
+  const forwarded = wrapped(head.length) + whole * wrapped(chunk) + (rest > 0 ? wrapped(rest) : 0);
+  return body([envelope(head), file], forwarded);
 }
 
-/** LearnVocabulary: the header frame, then one document frame per text. */
+/** LearnVocabulary: the header frame, then one document frame per text. The bridge wraps each. */
 export function learnBody(header: MessageInitShape<typeof LearnVocabularyHeaderSchema>, docs: Text[]): Blob {
-  const parts: BlobPart[] = [envelope(toBinary(LearnVocabularyHeaderSchema, create(LearnVocabularyHeaderSchema, header)))];
+  const head = toBinary(LearnVocabularyHeaderSchema, create(LearnVocabularyHeaderSchema, header));
+  const parts: BlobPart[] = [envelope(head)];
+  let forwarded = wrapped(head.length);
   for (const d of docs) {
     if (typeof d === "string") {
-      parts.push(envelope(toBinary(LearnVocabularyDocumentSchema, create(LearnVocabularyDocumentSchema, { text: d }))));
+      const doc = toBinary(LearnVocabularyDocumentSchema, create(LearnVocabularyDocumentSchema, { text: d }));
+      parts.push(envelope(doc));
+      forwarded += wrapped(doc.length);
     } else {
-      parts.push(...textFrame(new Uint8Array(0), 1, d));
+      const frame = textFrame(new Uint8Array(0), 1, d);
+      parts.push(...frame.parts);
+      forwarded += wrapped(frame.size);
     }
   }
-  return body(parts);
+  return body(parts, forwarded);
 }
 
-/** IndexDocuments: one IndexDocumentRequest frame per document. */
+/** IndexDocuments: one IndexDocumentRequest frame per document. The bridge forwards each as it is. */
 export function indexBody(index: string, docs: { id: string; text: Text }[]): Blob {
   const parts: BlobPart[] = [];
   for (const d of docs) {
@@ -172,7 +208,7 @@ export function indexBody(index: string, docs: { id: string; text: Text }[]): Bl
       parts.push(envelope(toBinary(IndexDocumentRequestSchema, m)));
     } else {
       const head = bytes(toBinary(IndexDocumentRequestSchema, create(IndexDocumentRequestSchema, { indexName: index, docId: d.id })));
-      parts.push(...textFrame(head, 3, d.text));
+      parts.push(...textFrame(head, 3, d.text).parts);
     }
   }
   return body(parts);
