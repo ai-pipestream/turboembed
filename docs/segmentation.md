@@ -130,3 +130,42 @@ and morphological reading columns into `WordTypes` (`turbo:word-types`) and
     grapheme-cluster invariants.
   - `analysis/tokenize/tests/detok.rs` verifies `Detokenizer` and
     `DetokenizerDictionary` span and text reconstruction.
+
+### Multilingual document regression baseline
+
+`analysis/sentdetect/tests/fixtures/document-boundaries.tsv` contains short
+authored regression documents, not natural text or training data. Each row
+records the case ID, language tag, half-open UTF-8 byte, UTF-16 unit, and
+Unicode scalar spans, and the exact source text. Each span list uses
+comma-separated `start:end` pairs. Retain the sentence's punctuation and
+adjacent closing quotation marks, but exclude leading, trailing, and
+inter-sentence whitespace. Do not normalize the source before calculating
+offsets. The offset test checks all three coordinate sets independently
+against the original text.
+
+Run the baseline through the native `Analyzer` and `RuleSentenceDetector`
+with explicit language tags on CPU:
+
+```sh
+cargo test --locked -p turbo-sentdetect --test document_boundaries -- --nocapture --test-threads=1
+```
+
+The authored set checks eight languages. The baseline was measured on the
+unchanged detector at `9d613d6ddf5602d6caada63c635a1fc7d1ae8805`. Exact matches
+compare complete source byte spans. Boundary precision, recall, and F1 count
+the starts of all sentences except the first, so a one-sentence output does
+not receive credit for an interior boundary. The separate
+`document-rules-baseline.tsv` records measured outputs, not gold annotations.
+On this set, 13 of 15 documents match exactly. Japanese and Chinese each
+have one extra split at an embedded quoted question. Preserve both failures
+in the receipt without rewriting their gold spans. When a detector changes,
+inspect the printed report and update the receipt only to reflect measured,
+reviewed changes. A passing replay means behavior matches the recorded
+baseline; it does not mean every gold document passes.
+
+This run uses no model. Native maxent and SaT were not evaluated; no bundled
+per-language model availability or quality is inferred. Use a separate
+natural-document corpus with pinned sources, license metadata, and fluent
+reader review before drawing conclusions about accuracy. Do not import
+third-party text into the portable authored fixture set, train on the
+evaluation, or combine authored and natural-document scores.

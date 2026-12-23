@@ -1,6 +1,8 @@
 //! At grammar level a length from a clock start is refused when it
 //! does not move an instant exactly, as a moved point is: no mention
-//! reads `for 1 month and 1.5 days from today at 9`.
+//! reads `for 1 month and 1.5 days from today at 9`. A window of a
+//! fraction of a second has no end inside a second, so none is built and
+//! its length and start read on their own.
 
 use turbo_analysis::ViewId;
 use turbo_analysis_layers::DateTime;
@@ -15,14 +17,25 @@ fn mentions(annotator: &TimeAnnotator, text: &str) -> Vec<(String, String)> {
 fn fractional_lengths_from_a_clock_read_nothing() {
     for annotator in [TimeAnnotator::english(), TimeAnnotator::english_for_queries()] {
         for text in [
-            "for 0.5 seconds from today at 9",
-            "for 1.5 seconds from today at 9",
             "for 1 month and 1.5 days from today at 9",
             "for 2 months and half a day from today at 9",
             "for 1 month and 1.5 days from now",
             "1 month and 1.5 days from today",
         ] {
             assert_eq!(mentions(&annotator, text), Vec::new(), "{text}");
+        }
+    }
+}
+
+#[test]
+fn a_fraction_of_a_second_from_a_clock_start_reads_apart() {
+    for annotator in [TimeAnnotator::english(), TimeAnnotator::english_for_queries()] {
+        for (text, length, timex) in [
+            ("for 0.5 seconds from today at 9", "0.5 seconds", "PT0.5S"),
+            ("for 1.5 seconds from today at 9", "1.5 seconds", "PT1.5S"),
+        ] {
+            let want = [(length.to_owned(), timex.to_owned()), ("today at 9".to_owned(), "2026-07-14T09".to_owned())];
+            assert_eq!(mentions(&annotator, text), want, "{text}");
         }
     }
 }

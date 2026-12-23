@@ -106,7 +106,8 @@ fn is_clock_unit(lower: &str) -> bool {
 }
 
 /// A second in English, Spanish or Dutch: the clock unit whose fraction
-/// comes to no whole second, so the grammar moves no clock by it.
+/// comes to no whole second, so the grammar moves a clock by it only to
+/// the second it lands in.
 pub(super) fn is_second_unit(lower: &str) -> bool {
     matches!(
         lower,

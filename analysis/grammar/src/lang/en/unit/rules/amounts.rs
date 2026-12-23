@@ -118,6 +118,11 @@ const HOUR_WORDS: &[&str] = &[
 /// the sentence or a clause, or comes before `more`, `less`, `extra` or
 /// `each`, so `15 dollars 3 times` is no 15.03.
 pub(super) fn b_major_hundredths(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
+    // A dozen count ends in its dozen word and counts items, never
+    // hundredths: `5 dollars and a half dozen` is 5 dollars.
+    if ENGLISH.lexicon().lookup(ctx.word(ctx.end - 1)).iter().any(|e| e.dim == DOZEN) {
+        return None;
+    }
     let (major, n) = (qty(&v[0]), num(&v[1]));
     let sign = |i: usize| ctx.punct(i).is_some_and(is_currency_sign);
     // `5 $10` is 5 and $10, not 5.10.

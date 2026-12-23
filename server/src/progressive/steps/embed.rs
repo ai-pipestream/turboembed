@@ -227,10 +227,8 @@ pub(super) fn resolve_embed_context(
             .filter(|name| !other_model || *name != "turbo:subwords")
             .any(super::step_needs_embed);
 
-    let (who, kind) = match profile_name {
-        "" => ("pipeline".to_string(), "pipeline"),
-        name => (format!("profile '{name}'"), "profile"),
-    };
+    let who = super::who(profile_name);
+    let kind = if profile_name.is_empty() { "pipeline" } else { "profile" };
     let model = model_name.trim();
     if !needs_embed {
         if !model.is_empty() && !other_model {
