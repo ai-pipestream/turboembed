@@ -196,19 +196,27 @@ fn a_staged_hef_requires_matching_calibration_and_compiler_settings() {
     fs::create_dir_all(bundle.join("hailo")).unwrap();
     fs::write(bundle.join(&c.file), b"<hef>").unwrap();
     let path = bundle.join(format!("{}.report.json", c.file));
+    // The recipe's own settings, whichever it names: the wrong
+    // optimization below is the other one.
+    let flag = |name: &str| c.args.windows(2).find(|w| w[0] == name).map(|w| w[1].clone());
+    let (right, wrong) = match flag("--compiler-optimization").as_deref() {
+        Some("max") => ("compiler_optimization=max", "compiler_optimization=default"),
+        _ => ("compiler_optimization=default", "compiler_optimization=max"),
+    };
     let mut report = json!({
         "tool": "hailo-dataflow-compiler",
         "tool_version": "3.34.0",
         "container": c.container,
         "reproducible": true,
         "settings": [
-            "hw_arch=hailo8", "seq=128", "heads=4", "compiler_optimization=max",
-            format!("calibration_sha256={}", other.sha256)
+            "hw_arch=hailo8", "seq=128", "heads=4", right,
+            format!("calibration_sha256={}", other.sha256),
+            format!("a16={}", flag("--a16").unwrap_or_default())
         ],
     });
     let write_report = |report: &Value| fs::write(&path, serde_json::to_vec(report).unwrap()).unwrap();
     let mut incomplete = report.clone();
-    incomplete["settings"].as_array_mut().unwrap().pop();
+    incomplete["settings"].as_array_mut().unwrap().remove(4);
     write_report(&incomplete);
     let e = seal::seal_staged(&mut r, &upstream, &bundle).unwrap_err();
     assert!(e.contains("calibration_sha256"), "{e}");
@@ -217,11 +225,16 @@ fn a_staged_hef_requires_matching_calibration_and_compiler_settings() {
     assert!(e.contains("calibration_sha256"), "{e}");
     assert!(path.is_file());
     report["settings"][4] = json!(format!("calibration_sha256={digest}"));
-    report["settings"][3] = json!("compiler_optimization=default");
+    report["settings"][3] = json!(wrong);
     write_report(&report);
     let e = seal::seal_staged(&mut r, &upstream, &bundle).unwrap_err();
     assert!(e.contains("compiler_optimization"), "{e}");
-    report["settings"][3] = json!("compiler_optimization=max");
+    report["settings"][3] = json!(right);
+    report["settings"][5] = json!("a16=ew_add");
+    write_report(&report);
+    let e = seal::seal_staged(&mut r, &upstream, &bundle).unwrap_err();
+    assert!(e.contains("a16"), "{e}");
+    report["settings"][5] = json!(format!("a16={}", flag("--a16").unwrap_or_default()));
     write_report(&report);
     seal::seal_staged(&mut r, &upstream, &bundle).unwrap();
     seal::verify(&bundle).unwrap();

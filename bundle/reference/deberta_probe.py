@@ -52,6 +52,64 @@ def read_export(core, root, cpu_sha256, report):
     return graph, cases
 
 
+# The driver's own compiler, with the driver's cache bypassed for the fresh
+# compile so it compiles the model rather than replaying an earlier blob, and
+# the CPU plugin at F32 for the host comparison.
+DRIVER = {npu.compiler_type: npu.CompilerType.DRIVER}
+FRESH = {**DRIVER, npu.bypass_umd_caching: True}
+HOST_CPU = {"INFERENCE_PRECISION_HINT": "f32"}
+
+
+def is_npu(name):
+    return re.fullmatch(r"NPU(?:\.[0-9]+)?", name) is not None
+
+
+def require_npu(available):
+    if not any(is_npu(name) for name in available):
+        raise RuntimeError(f"NPU unavailable, detected {available}")
+
+
+def require_identity(device, driver_version, compiler_version):
+    if not device or not driver_version or not compiler_version:
+        raise ValueError("missing driver or compiler identity")
+
+
+def device_list(devices):
+    # The Intel plugin can return a single string for EXECUTION_DEVICES.
+    return [devices] if isinstance(devices, str) else list(devices)
+
+
+def require_one_npu(devices):
+    if len(devices) != 1 or not is_npu(devices[0]):
+        raise ValueError(f"unexpected execution devices {devices}")
+
+
+def require_compiler_version(reported, version):
+    if reported != version:
+        raise ValueError("compiler version mismatch")
+
+
+def require_driver_compiler(compiler):
+    if compiler != npu.CompilerType.DRIVER:
+        raise ValueError(f"compiled by {compiler}, not the driver compiler")
+
+
+def require_same_devices(expected, devices, change):
+    """Every stage runs where the first compile did."""
+    if devices != expected:
+        raise ValueError(f"{change} changed execution device")
+
+
+def require_within_limits(*results):
+    if not all(result["within_cpu_limits"] for result in results):
+        raise ValueError("live rows outside CPU limits, see per-case measurements")
+
+
+def full_frame(cases):
+    """The first case whose live rows fill the fixed sequence."""
+    return next(inputs for inputs, expected in cases if inputs["input_ids"].size == len(expected))
+
+
 def timed(operation):
     start = time.perf_counter_ns()
     result = operation()
@@ -74,42 +132,58 @@ def measure(compiled, cases, result):
         row.update(differences(expected, actual[0, :n]))
         row["failed_limits"] = failed_cpu_limits(row)
     result["within_cpu_limits"] = not any(row["failed_limits"] for row in rows)
-    full = next(inputs for inputs, expected in cases if inputs["input_ids"].size == len(expected))
+    full = full_frame(cases)
     for _ in range(5):
         compiled(full)
     times = [timed(lambda: compiled(full))[1] for _ in range(50)]
     result.update(warmup=5, runs=len(times), p50_ms=float(np.median(times)), p95_ms=float(np.percentile(times, 95)))
 
 
-def check_device(compiled, result, version):
+def check_device(read, result, version):
     """One NPU runs the model, built by the driver compiler of `version`.
+
+    `read` answers the compiled model's properties (its `get_property`).
 
     A reimported blob answers only this: it reports its compiler version but
     no compiler type (OpenVINO 2026.5 refuses that key on it), since the type
     belongs to the compile that made the blob, checked by `check_driver`.
+    The device comes first: a model on any other device has no NPU
+    compiler version to report.
     """
-    devices = compiled.get_property("EXECUTION_DEVICES")
-    # The Intel plugin can return a single string for this property.
-    if isinstance(devices, str):
-        devices = [devices]
-    result["devices"] = devices
-    result["compiler_version"] = compiled.get_property(npu.compiler_version)
-    if len(devices) != 1 or not re.fullmatch(r"NPU(?:\.[0-9]+)?", devices[0]):
-        raise ValueError(f"unexpected execution devices {devices}")
-    if result["compiler_version"] != version:
-        raise ValueError("compiler version mismatch")
+    devices = result["devices"] = device_list(read("EXECUTION_DEVICES"))
+    require_one_npu(devices)
+    result["compiler_version"] = read(npu.compiler_version)
+    require_compiler_version(result["compiler_version"], version)
 
 
-def check_driver(compiled, result, version):
+def check_driver(read, result, version):
     """A fresh compile: `check_device`, and the driver compiled it, not the plugin."""
-    check_device(compiled, result, version)
-    compiler = compiled.get_property(npu.compiler_type)
+    check_device(read, result, version)
+    compiler = read(npu.compiler_type)
     result["compiler"] = str(compiler)
-    if compiler != npu.CompilerType.DRIVER:
-        raise ValueError(f"compiled by {compiler}, not the driver compiler")
+    require_driver_compiler(compiler)
 
 
-def build(core, sources, config, version, result, *, cached=False, mode=None, devices=None):
+def compile_fresh(core, graph, mode=None):
+    """A fresh driver compile, in execution mode `mode` when one is given.
+
+    The compiler keeps a marked layer in F32 only in accuracy mode
+    (deberta_stream). Without a mode the compile is what it always was.
+    """
+    return core.compile_model(graph, "NPU", FRESH if mode is None else {**FRESH, hint.execution_mode: mode})
+
+
+def import_blob(core, blob, mode=None):
+    """A reimported blob. It keeps the mode it was compiled with, so `mode` is not passed on."""
+    return core.import_model(blob, "NPU", DRIVER)
+
+
+# How `build` loads and checks a submission. A reimported blob reports no
+# compiler type, so `check_device` holds it to the device and version only.
+LOADS = {False: (compile_fresh, check_driver, "compile_ms"), True: (import_blob, check_device, "import_ms")}
+
+
+def build(core, sources, version, result, *, cached=False, mode=None, devices=None):
     """Verify each driver submission before running the first frame.
 
     `mode` is the execution mode of a fresh compile. A blob keeps the one
@@ -121,7 +195,7 @@ def build(core, sources, config, version, result, *, cached=False, mode=None, de
     single-stage build keeps its device and compiler metadata on the
     report but no timing keys.
     """
-    key = "import_ms" if cached else "compile_ms"
+    load, check, key = LOADS[cached]
     if len(sources) > 1:
         result["stages"] = []
     models = []
@@ -129,17 +203,9 @@ def build(core, sources, config, version, result, *, cached=False, mode=None, de
         record = result
         if len(sources) > 1:
             record = {"stage": index}
-        if cached:
-            model, elapsed = timed(lambda: core.import_model(source, "NPU", config))
-            check_device(model, record, version)
-        else:
-            options = {**config, npu.bypass_umd_caching: True}
-            if mode is not None:
-                options[hint.execution_mode] = mode
-            model, elapsed = timed(lambda: core.compile_model(source, "NPU", options))
-            check_driver(model, record, version)
-        if result.setdefault("devices", record["devices"]) != record["devices"]:
-            raise ValueError("stages changed execution device")
+        model, elapsed = timed(lambda: load(core, source, mode))
+        check(model.get_property, record, version)
+        require_same_devices(result.setdefault("devices", record["devices"]), record["devices"], "stages")
         if devices is not None and record["devices"] != devices:
             raise ValueError("cached model changed execution device")
         record[key] = elapsed
@@ -163,16 +229,13 @@ def replay(models, cases, result):
 def run(core, root, report, layers_per_stage=None, use_finite_mask=False):
     graph, cases = read_export(core, root, report["cpu_sha256"], report)
     report["stage"] = "device"
-    if not any(re.fullmatch(r"NPU(?:\.[0-9]+)?", name) for name in core.available_devices):
-        raise RuntimeError(f"NPU unavailable, detected {core.available_devices}")
-    config = {npu.compiler_type: npu.CompilerType.DRIVER}
-    core.set_property("NPU", config)
+    require_npu(core.available_devices)
+    core.set_property("NPU", DRIVER)
     report["device"] = core.get_property("NPU", "FULL_DEVICE_NAME")
     report["driver_version"] = core.get_property("NPU", npu.driver_version)
     version = report["compiler_version"] = core.get_property("NPU", npu.compiler_version)
+    require_identity(report["device"], report["driver_version"], version)
 
-    if not report["device"] or not report["driver_version"] or not version:
-        raise ValueError("missing driver or compiler identity")
     # The compiler keeps a marked layer in F32 only in accuracy mode
     # (deberta_stream). Without marks the compile is what it always was.
     mode = None
@@ -198,10 +261,10 @@ def run(core, root, report, layers_per_stage=None, use_finite_mask=False):
         report["stage"] = "default-mode compile"
         default = report["default_mode"] = {"marked_stages": [bool(precise_layers(stage)) for stage in stages]}
         default["blob_sha256"] = blob_digests(
-            model.export_model().getvalue() for model in build(core, stages, config, version, default))
+            model.export_model().getvalue() for model in build(core, stages, version, default))
     report["stage"] = "compile"
     fresh = report["fresh"] = {}
-    models = build(core, stages, config, version, fresh, mode=mode)
+    models = build(core, stages, version, fresh, mode=mode)
     del stages
     report["stage"] = "fresh inference"
     replay(models, cases, fresh)
@@ -216,7 +279,7 @@ def run(core, root, report, layers_per_stage=None, use_finite_mask=False):
 
     report["stage"] = "import"
     cached = report["cached"] = {}
-    models = build(core, blobs, config, version, cached, cached=True, devices=fresh["devices"])
+    models = build(core, blobs, version, cached, cached=True, devices=fresh["devices"])
     del blobs
     report["stage"] = "cached inference"
     replay(models, cases, cached)
@@ -224,11 +287,10 @@ def run(core, root, report, layers_per_stage=None, use_finite_mask=False):
 
     report["stage"] = "host CPU"
     cpu = report["cpu"] = {}
-    model, cpu["compile_ms"] = timed(lambda: core.compile_model(graph, "CPU", {"INFERENCE_PRECISION_HINT": "f32"}))
+    model, cpu["compile_ms"] = timed(lambda: core.compile_model(graph, "CPU", HOST_CPU))
     measure(model, cases, cpu)
     report["stage"] = "compare"
-    if not all(result["within_cpu_limits"] for result in (cpu, fresh, cached)):
-        raise ValueError("live rows outside CPU limits, see per-case measurements")
+    require_within_limits(cpu, fresh, cached)
     report.update(stage="complete", status="measured")
 
 

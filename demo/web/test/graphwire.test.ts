@@ -58,6 +58,18 @@ test("the fixture's views, alignment and statuses are where the export put them"
   assert.equal(models.includes("test/model"), true);
 });
 
+test("a layer refused for now reads as a busy error naming its annotator", () => {
+  // The graph of a step whose ask for a session found the queue full,
+  // as analysis/core/tests/graph_checked.rs exports it.
+  const busy = new Uint8Array(readFileSync("analysis/core/tests/fixtures/document-graph-busy.bin"));
+  const g = walkGraph(busy);
+  assert.equal(g.len, busy.length);
+  nested(g);
+  const errors = all(find(g, "layers")).filter((p) => p.name === "error");
+  assert.deepEqual(errors.map((e) => e.value), ["busy"]);
+  assert.equal(find(errors[0], "annotator").value, "turbo:gliner");
+});
+
 test("cut, padded or foreign bytes are refused with where", () => {
   for (const cut of [3, 6, 20, FIXTURE.length - 1]) {
     assert.throws(() => walkGraph(FIXTURE.subarray(0, cut)), WireError);

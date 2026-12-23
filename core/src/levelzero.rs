@@ -213,6 +213,11 @@ unsafe extern "C" fn context_create(
     unsafe { gpu::guarded(err, || gpu::create(d, dev, ordinal, log, log_user_data, out)) }
 }
 
+/// The words that name what a device without Intel's 2D block reads
+/// lacks, in its embed cells' reason and in the refusal of its module
+/// (`block_io`), so a test tells that refusal from any other.
+pub const NO_BLOCK_READS: &str = "2D block reads (cl_intel_subgroup_2d_block_io)";
+
 /// Whether a device has Intel's 2D block reads
 /// (cl_intel_subgroup_2d_block_io), which the encoder's kernels are built
 /// with, so the module of a device without them does not build: Xe-HPC
@@ -224,8 +229,8 @@ fn block_io(vendor_id: u32, ip_version: u32) -> Result<(), String> {
         return Ok(());
     }
     Err(format!(
-        "the encoder's kernels read with 2D block reads (cl_intel_subgroup_2d_block_io), which Xe-HPC and Xe2 on \
-         have; this GPU's IP is {arch}.{release}"
+        "the encoder's kernels read with {NO_BLOCK_READS}, which only Xe-HPC and Xe2 or newer GPUs have; this GPU's IP \
+         is {arch}.{release}"
     ))
 }
 

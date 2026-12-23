@@ -599,8 +599,13 @@ a run, not the model's limit:
   with more encoder runs to make stops before the next one. The wait
   itself is bounded too: a step that asks while 128 asks already wait
   in the package's two lanes (`MAX_QUEUE_DEPTH`) is not queued. It
-  fails at once, as an annotator failure in its `StepFailed` event, and
-  the call goes on with the steps that do not need it. Each ask, how
+  fails at once with `TURBO_E_BUSY`, the code of a unary call refused
+  by a full queue: its `AnalysisStepFailure` carries that code, the
+  layers it could not write have the error kind
+  `LAYER_ERROR_KIND_BUSY`, and the call goes on with the steps that do
+  not need it. Nothing is wrong
+  with the text or the package, so the same call may be made again.
+  Each ask, how
   long it waited and how long the session was held are in the
   package's `turbo_kserve_model_*` series, and the asks waiting now in
   `turbo_kserve_model_queue_depth` ([metrics.md](metrics.md)). A
