@@ -483,7 +483,41 @@ pub(super) fn b_dom_ordinal(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// word, folded: feminine ends in `a` (`primera`, `1ª`), masculine in `o`,
 /// `os` or `er` (`primero`, `primer`, `1º`).
 pub(super) fn b_mday_ordinal(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    (!heads_es_period(c) && !c.word(c.end - 1).ends_with('a')).then(|| en::b_mday_ordinal(v, c))?
+    (!heads_es_period(c) && !c.word(c.end - 1).ends_with('a') && !un_segundo(v, c)).then(|| en::b_mday_ordinal(v, c))?
+}
+
+/// Whether the match is `un segundo` or `un 2º`, the unit word after the
+/// indefinite article: a length, never the 2nd, as `a second` is in
+/// English. The article may stand directly before the word, be glued to
+/// it by a dash (`un-segundo`, `un-2º`), or stand across one adjective
+/// that sizes a length, spaced (`un solo segundo`) or dash-glued
+/// (`un-solo-segundo`). The word `dia` after it in the same paragraph
+/// names the day, and so does any other ordinal after `un` (`un primero
+/// de agosto`).
+fn un_segundo(v: &[Value], c: &Ctx<'_>) -> bool {
+    let day_after = c.after().is_some_and(|n| c.word(n) == "dia" && c.joins_previous(n));
+    if day_after || en::opens_day_range(c) || !v.first().is_some_and(|f| en::nth(f) == Some(2)) {
+        return false;
+    }
+    let glued = |i: usize| c.lexeme(i).end == c.lexeme(i + 1).start;
+    let article = |i: usize| c.word(i) == "un";
+    let Some(p) = c.before().filter(|_| c.joins_previous(c.start)) else { return false };
+    if article(p) {
+        return true;
+    }
+    // A dash may glue the article to the word, also across one sizing
+    // adjective, as `indefinite_before` reads `a-2nd` and `an-second`.
+    if c.is_punct(p, '-') && glued(p) {
+        let before_dash = p.checked_sub(1).filter(|&a| glued(a));
+        return before_dash.is_some_and(|a| {
+            article(a)
+                || crate::lang::sizes_a_second(c.word(a))
+                    && a.checked_sub(1).is_some_and(|b| {
+                        c.is_punct(b, '-') && glued(b) && b.checked_sub(1).is_some_and(|d| article(d) && glued(d))
+                    })
+        });
+    }
+    crate::lang::sizes_a_second(c.word(p)) && p.checked_sub(1).is_some_and(|a| c.word(a) == "un" && c.joins_previous(p))
 }
 
 pub(super) fn hol(c: &Ctx<'_>, i: i64) -> Option<Value> {

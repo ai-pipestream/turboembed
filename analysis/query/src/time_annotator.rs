@@ -8,8 +8,8 @@ use turbo_grammar::engine::lexer::in_address;
 use crate::clock_window::{extend_clock_tail, finish_head, is_clock_qualifier_ctx, joined_keeps_negation};
 use crate::lang_model::{
     COMMON_EN_TIME_PHRASES, COMMON_ES_TIME_PHRASES, glued_bound_suffix, is_en_time_trigger, is_es_determiner,
-    is_es_time_trigger, is_numeric_time_token, is_time_ctx, is_time_modifier, joined_negation, signed_window_start,
-    with_lowercase,
+    is_es_time_trigger, is_numeric_time_token, is_time_ctx, is_time_modifier, joined_negation, second_article_start,
+    signed_window_start, with_lowercase,
 };
 use crate::last_verb::is_last_verb_cue;
 use crate::spanish_clock::{is_standalone_signed_clock, preceding_clock_sign, signed_window_end};
@@ -30,24 +30,6 @@ pub struct QueryTimeAnnotator {
     is_spanish: bool,
     und_as_english: bool,
     config_hash: u64,
-}
-
-impl QueryTimeAnnotator {
-    pub fn english(reference: Option<DateTime>) -> Self {
-        Self::build(TimeAnnotator::english_for_queries(), reference, COMMON_EN_TIME_PHRASES, false)
-    }
-
-    pub fn spanish(reference: Option<DateTime>) -> Self {
-        Self::build(TimeAnnotator::spanish_for_queries(), reference, COMMON_ES_TIME_PHRASES, true)
-    }
-
-    pub fn with_und_as_english(mut self) -> Self {
-        if !self.und_as_english {
-            self.config_hash ^= 0x0075_6e64_5f65_6e67;
-        }
-        self.und_as_english = true;
-        self
-    }
 }
 
 impl Annotator for QueryTimeAnnotator {
@@ -336,6 +318,8 @@ impl QueryTimeAnnotator {
             }
             // A negated head after the move word is read with it.
             lo = crate::move_head::move_word_start(text, starts, ends, lo);
+            // Keep `a full` before `second` so the grammar sees the article.
+            lo = second_article_start(text, starts, ends, lo);
             // Keep the hour and its follower to distinguish a clock at the
             // end of a clause (`> las 5`) from a count (`> las 5 personas`).
             while hi < n
