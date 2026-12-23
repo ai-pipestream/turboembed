@@ -98,6 +98,44 @@ fn spaced_night_time_keeps_the_grammar_reading() {
     );
 }
 
+/// A dash that stands free between `night` and `time`, or opens the
+/// next line, is punctuation and joins no `night-time`: the night keeps
+/// its own reading and `time` stays free text, as on a spaced
+/// `night time`.
+#[test]
+fn a_free_standing_dash_joins_no_night_time() {
+    let night = |day: u32, phrase: &str| {
+        let (start, end) = (format!("2026-07-{day}T20:00"), format!("2026-07-{}T00:00", day + 1));
+        vec![range(phrase, local(&start), local(&end))]
+    };
+    check(
+        &["en", "es", "nl"],
+        &[
+            ("last night - time flew", night(13, "last night"), "time flew"),
+            ("tomorrow night - time", night(15, "tomorrow night"), "time"),
+            ("tomorrow night  -  time", night(15, "tomorrow night"), "time"),
+            ("tomorrow night -\ntime", night(15, "tomorrow night"), "time"),
+            ("tomorrow night\n- time budget", night(15, "tomorrow night"), "time budget"),
+            ("tomorrow night\n-time", night(15, "tomorrow night"), "time"),
+            ("night - time", vec![range("night", 72_000, 86_400)], "time"),
+        ],
+    );
+    let annotator = turbo_grammar::TimeAnnotator::english();
+    let text = "photos last night - time flew";
+    let result = annotator.find(text, turbo_analysis::ViewId::SOURCE, DateTime::parse("2026-07-14T00:00"));
+    let mentions: Vec<_> = result.spans.iter().map(|(i, s)| (&text[s.range()], result.get(i).timex)).collect();
+    assert_eq!(mentions, [("last night", "2026-07-13TNI")], "{text}");
+}
+
+/// A hyphen that touches `night` joins the two words across a line
+/// wrapped after it, as hyphenated text breaks.
+#[test]
+fn a_hyphen_at_the_line_end_still_joins() {
+    let (start, end) = (local("2026-07-15T00:00"), local("2026-07-15T08:00"));
+    let q = "tomorrow night-\ntime";
+    check(&["en", "es", "nl"], &[(q, vec![range(q, start, end)], "")]);
+}
+
 /// A `time` that does not follow `night` is no part of a day: it builds
 /// no filter and stays free text, and the joined parts of the day keep
 /// their readings.

@@ -294,10 +294,17 @@ pub(crate) fn b_part_any(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     emit_part(c, part(v.last()?)?, Modifier::NONE)
 }
 
-// Emit the same lexical part as joined `nighttime`, before any date or
-// relative-day rule composes it. The match still requires a hyphen.
-fn b_night_time(_: &[Value], _: &Ctx<'_>) -> Option<Value> {
-    term_value(super::lexicon::NIGHTTIME, 0)
+/// `night-time` is the joined `nighttime`: the same lexical part, built
+/// before any date or relative-day rule composes it. The hyphen joins
+/// the two words where it touches one of them and stands on the line of
+/// `night` (`night-time`, `night- time`, `night -time`, a line wrapped
+/// after the hyphen). A dash that stands free between them or opens the
+/// next line is punctuation: `last night - time flew` keeps last night.
+fn b_night_time(_: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let (night, hyphen, time) = (c.lexeme(c.start), c.lexeme(c.start + 1), c.lexeme(c.start + 2));
+    let before = &c.text[night.end as usize..hyphen.start as usize];
+    let joins = (hyphen.glued || time.glued) && before.chars().all(crate::time::comparison::horizontal_space);
+    joins.then(|| term_value(super::lexicon::NIGHTTIME, 0))?
 }
 
 pub(crate) fn portion_part(c: &Ctx<'_>, v: &Value, portion: Portion) -> Option<Value> {
