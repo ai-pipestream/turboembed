@@ -286,9 +286,9 @@ def _is_scores(made, consts, name):
         return True
     if node.op_type not in ("Div", "Mul"):
         return False
-    scaled = [i for i in node.input if i in made and made[i].op_type == "MatMul"]
-    scales = [i for i in node.input if i in consts]
-    return len(scaled) == 1 and len(scales) == 1
+    # A constant over the product is no scaling: only a Mul may have it first.
+    orders = [tuple(node.input)] + ([tuple(node.input)[::-1]] if node.op_type == "Mul" else [])
+    return any(p in made and made[p].op_type == "MatMul" and c in consts for p, c in orders)
 
 
 def _attention_bias(graph):
