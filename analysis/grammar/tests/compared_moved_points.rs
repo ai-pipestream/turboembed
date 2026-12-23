@@ -445,6 +445,7 @@ fn a_head_off_the_line_or_joined_builds_no_moved_point() {
         ("not-exceeding 36 hours after christmas", split("36 hours", "after christmas", "after")),
         ("no-more-than 36 hours after christmas", split("36 hours", "after christmas", "after")),
         ("at\u{2060}most 36 hours after christmas", split("36 hours", "after christmas", "after")),
+        ("not\u{ad}under 36 hours after christmas", split("36 hours", "after christmas", "after")),
         ("at most 36 hours after christmas and greater", split("36 hours", "christmas and greater", "since")),
     ] {
         assert_eq!(rows(&english, text), want, "{text:?}");
@@ -460,4 +461,32 @@ fn a_head_off_the_line_or_joined_builds_no_moved_point() {
     ] {
         assert_eq!(rows(&dutch, text), want, "{text:?}");
     }
+}
+
+/// A day that goes on with a part of it, a clock or a range of the clock
+/// is no plain day: the length and that time stay two mentions. A new
+/// paragraph goes on with nothing.
+#[test]
+fn a_day_with_its_time_builds_no_moved_point() {
+    let split = |length: &str, time: &str, modifier: &str, start: &str, end: Option<&str>| {
+        let time = (time.to_string(), modifier.to_string(), Some(local(start)), end.map(local));
+        vec![(length.to_string(), String::new(), None, None), time]
+    };
+    assert_eq!(
+        rows(&TimeAnnotator::spanish(), "como máximo 48 horas después del viernes por la mañana"),
+        split("48 horas", "después del viernes por la mañana", "after", "2026-07-17T12:00", None)
+    );
+    assert_eq!(
+        rows(&TimeAnnotator::dutch(), "maximaal 36 uur na vrijdag om 10 uur"),
+        split("36 uur", "na vrijdag om 10 uur", "after", "2026-07-17T10:00", None)
+    );
+    let english = TimeAnnotator::english();
+    assert_eq!(
+        rows(&english, "at most 36 hours after friday from 9am to 5pm"),
+        split("36 hours", "friday from 9am to 5pm", "", "2026-07-17T09:00", Some("2026-07-17T17:00"))
+    );
+    assert_eq!(
+        rows(&english, "at most 36 hours after christmas\n\nday shift"),
+        one("at most 36 hours after christmas", "until", None, Some("2026-12-26T12:00"))
+    );
 }

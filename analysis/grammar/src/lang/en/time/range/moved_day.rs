@@ -10,7 +10,7 @@ use crate::time::{ComparisonCue, comparison_cue};
 use super::bounds::past_cue_hyphen;
 use super::for_length::length_start;
 use super::modifiers::{moved_point, part_of_day_follows};
-use super::starting::cuts_a_date_below;
+use super::starting::cuts_a_longer_date;
 use super::*;
 
 /// The words that join the two ends of an English range.
@@ -131,7 +131,7 @@ fn moved(c: &Ctx<'_>, d: Duration, base: &Value, to: &[&str]) -> Option<Value> {
         && point.time == TimeOfDay::None
         && bindable_head(c, &lead, &d, to)
         && landed(point).date != today()
-        && !cuts_a_date_below(base, c, point.date);
+        && !cuts_a_longer_date(base, c);
     let left_behind = length_head || if alone { !always } else { than && !dated && !plain_day };
     if left_behind || (!always && starts_more) {
         return None;
@@ -207,13 +207,15 @@ fn clock_goes_on(c: &Ctx<'_>) -> bool {
 /// length, on one line through the end of the match, no strict window
 /// that ends inside a second, and no tail that takes the moved point
 /// first. A hyphen, sign or invisible separator in or after the head
-/// keeps the length under it, and so does a head with no rule beside
-/// these move words: `longer than`, or `max` and `under` before `36 uur
-/// na kerstmis`, since the cue table knows the heads of every language.
+/// keeps the length under it, and so do a soft hyphen before it, which
+/// joins it to its `not`, and a head with no rule beside these move
+/// words: `longer than`, or `max` and `under` before `36 uur na
+/// kerstmis`, since the cue table knows the heads of every language.
 fn bindable_head(c: &Ctx<'_>, lead: &[&str], d: &Duration, to: &[&str]) -> bool {
     let Some((words, cue)) = comparison_cue(lead) else { return false };
     let head = c.start - words;
     (head..c.start).all(|i| c.lexeme(i).is_alnum())
+        && head.checked_sub(1).is_none_or(|i| c.punct(i) != Some('\u{ad}'))
         && (to == TO_WORDS) == ENGLISH_HEADS.contains(&&lead[lead.len() - words..])
         && !bound_follows(c)
         && !(cue == ComparisonCue::Lt && d.subsecond().is_none_or(|(_, rest)| rest != 0))

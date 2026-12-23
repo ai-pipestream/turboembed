@@ -1382,8 +1382,12 @@ where they choose a reading:
   keeps the length, and the day keeps its bound: `at most 36 hours`
   above `after christmas` is a length of at most 36 hours and a bound
   after December 25. The same holds where the date goes on below the
-  line (`at most 36 hours after december 25,` above `2027`), where the
-  words of the head are joined (`no-above 36 hours after christmas`),
+  line (`at most 36 hours after december 25,` above `2027`) or the day
+  goes on with its time or as a longer name, on either line (`como
+  máximo 48 horas después del viernes por la mañana`, `maximaal 36 uur
+  na vrijdag om 10 uur`, `at most 36 hours after friday from 9 to 5`,
+  `at most 36 hours after labor day weekend`), where the words of the
+  head are joined (`no-above 36 hours after christmas`),
   where an English head stands before a Dutch or Spanish length
   (`under 36 uur na kerstmis`), and before a tail that bounds the day
   first (`at most 36 hours after christmas and greater`, `maximaal 36

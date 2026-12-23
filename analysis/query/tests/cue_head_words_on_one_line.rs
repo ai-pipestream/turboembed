@@ -309,3 +309,167 @@ fn plain_heads_on_one_line_bound_the_moved_instant() {
     );
     check_whole("nl", &[("hoogstens 36 uur na kerstmis", row("hoogstens 36 uur na kerstmis", Lte, None, noon))]);
 }
+
+/// A day that goes on with its part of the day or its clock, or as a
+/// longer name on the line or below it, is not cut: the length keeps its
+/// head, the bound keeps the whole day, and no part of it is left over as
+/// a filter or free text of its own.
+#[test]
+fn a_day_that_goes_on_with_its_time_or_name_is_not_cut() {
+    check_split(
+        "es",
+        &[
+            (
+                "como máximo 48 horas después del viernes por la mañana",
+                ("como máximo 48 horas", Lte),
+                row("después del viernes por la mañana", Gte, at("2026-07-17T12:00"), None),
+                "",
+            ),
+            (
+                "como máximo 90 minutos antes del 20 de julio por la tarde",
+                ("como máximo 90 minutos", Lte),
+                row("antes del 20 de julio por la tarde", Lt, None, at("2026-07-20T16:00")),
+                "",
+            ),
+        ],
+    );
+    check_split(
+        "nl",
+        &[
+            (
+                "maximaal 36 uur na vrijdag om 10 uur",
+                ("maximaal 36 uur", Lte),
+                row("na vrijdag om 10 uur", QueryComparisonOp::Gt, at("2026-07-17T10:00"), None),
+                "",
+            ),
+            (
+                "hoogstens 24 uur voor vrijdag om 17:00",
+                ("hoogstens 24 uur", Lte),
+                row("voor vrijdag om 17:00", Lt, None, at("2026-07-17T17:00")),
+                "",
+            ),
+        ],
+    );
+    check_split(
+        "en",
+        &[
+            (
+                "at most 36 hours after labor day weekend",
+                ("at most 36 hours", Lte),
+                row("after labor day weekend", Gte, at("2026-09-08T00:00"), None),
+                "",
+            ),
+            (
+                "under 24 hours before thanksgiving weekend",
+                ("under 24 hours", Lt),
+                row("before thanksgiving weekend", Lt, None, at("2026-11-26T00:00")),
+                "",
+            ),
+        ],
+    );
+    for eol in ["\n", "\r\n"] {
+        let christmas_day = format!("after christmas{eol}day");
+        check_split(
+            "en",
+            &[(
+                &format!("at most 36 hours {christmas_day}"),
+                ("at most 36 hours", Lte),
+                from_december_26(&christmas_day),
+                "",
+            )],
+        );
+    }
+}
+
+/// The same holds where the day goes on with a range of the clock, which
+/// is no point but starts on that day. The profile reads the range
+/// without the `after` before it, as it does with no length there.
+#[test]
+fn a_day_that_goes_on_with_a_clock_range_is_not_cut() {
+    let from_five = |surface: &str| row(surface, Gte, at("2026-07-17T17:00"), None);
+    let nine_to_five =
+        |surface: &str| row(surface, QueryComparisonOp::Range, at("2026-07-17T09:00"), at("2026-07-17T17:00"));
+    for (language, query, headed, op, bound, range) in [
+        (
+            "en",
+            "at most 36 hours after friday from 9 to 5",
+            "at most 36 hours",
+            Lte,
+            from_five("after friday from 9 to 5"),
+            "friday from 9 to 5",
+        ),
+        (
+            "en",
+            "under 36 hours after friday between 9am and 5pm",
+            "under 36 hours",
+            Lt,
+            from_five("after friday between 9am and 5pm"),
+            "friday between 9am and 5pm",
+        ),
+        (
+            "nl",
+            "maximaal 36 uur na vrijdag van 9 tot 5",
+            "maximaal 36 uur",
+            Lte,
+            nine_to_five("vrijdag van 9 tot 5"),
+            "vrijdag van 9 tot 5",
+        ),
+    ] {
+        let want = (vec![row(headed, op, None, None), bound], String::new());
+        assert_eq!(one_pass(language, query), want, "{language} {query:?}");
+        let length = &headed[headed.find("36").unwrap()..];
+        assert_eq!(profiled(language, query), [length, range], "{language} {query:?}");
+    }
+}
+
+/// Words after the day that are no part of a longer date, and a part of
+/// the day or a name in the next paragraph, leave the bound on the moved
+/// instant as it is.
+#[test]
+fn a_day_before_other_words_is_bound_whole() {
+    let noon = |surface: &str, day: &str| row(surface, Lte, None, at(&format!("{day}T12:00")));
+    let cases = [
+        (
+            "en",
+            "at most 36 hours after christmas on sale",
+            noon("at most 36 hours after christmas", "2026-12-26"),
+            "sale",
+        ),
+        (
+            "en",
+            "at most 36 hours after friday for 2 people",
+            noon("at most 36 hours after friday", "2026-07-18"),
+            "2 people",
+        ),
+        (
+            "en",
+            "at most 36 hours after christmas\n\nday shift",
+            noon("at most 36 hours after christmas", "2026-12-26"),
+            "day shift",
+        ),
+        (
+            "es",
+            "como máximo 36 horas después del viernes para 2 personas",
+            noon("como máximo 36 horas después del viernes", "2026-07-18"),
+            "2 personas",
+        ),
+        (
+            "es",
+            "como máximo 36 horas después del viernes por la calle",
+            noon("como máximo 36 horas después del viernes", "2026-07-18"),
+            "calle",
+        ),
+        (
+            "nl",
+            "maximaal 36 uur na vrijdag voor 2 personen",
+            noon("maximaal 36 uur na vrijdag", "2026-07-18"),
+            "2 personen",
+        ),
+    ];
+    for (language, query, bound, free) in cases {
+        assert_eq!(one_pass(language, query), (vec![bound], free.to_owned()), "{language} {query:?}");
+    }
+    let (rows, free) = one_pass("en", "at most 36 hours after friday in Madrid");
+    assert_eq!(rows[0], noon("at most 36 hours after friday", "2026-07-18"));
+    assert_eq!((rows[1].0.as_str(), rows.len(), free.as_str()), ("in Madrid (not temporal)", 2, ""));
+}
