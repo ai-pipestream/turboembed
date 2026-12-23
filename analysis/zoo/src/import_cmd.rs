@@ -4,9 +4,9 @@
 use std::path::{Path, PathBuf};
 
 use turbo_zoo::import::{
-    BundleImport, Described, HUGGING_FACE, OciImport, RepoImport, add_to, bundle, hugging_face, oci,
+    BundleImport, Described, HUGGING_FACE, OciImport, RepoImport, add_revision_to, add_to, bundle, hugging_face, oci,
 };
-use turbo_zoo::{Artifact, Format, Home, Http, Index, Kind, OciRegistry, TrainingData};
+use turbo_zoo::{Artifact, Format, Home, Http, Index, Kind, OciRegistry, RevisionDate, TrainingData};
 
 pub const USAGE: &str =
     "usage: turbo-zoo import-bundle <bundle-dir> --id <id> --base <https url> --license-terms <https url> [...]
@@ -17,6 +17,7 @@ pub const USAGE: &str =
   each takes:
     [--trained-on <name> <licence> <https url>]... [--attribution <text>] [--origin <https url>]
     [--component <COMPONENT_*>] [--language <tag>] [--into <zoo.json>]
+    [--revision <YYYY-MM-DD> --reason <text>]
     import-hf and import-oci keep each file they download in the cache, where `fetch` finds it and
     the same import finds it again; --no-keep downloads without keeping";
 
@@ -32,6 +33,8 @@ const FLAGS: &[(&str, usize)] = &[
     ("--component", 1),
     ("--language", 1),
     ("--into", 1),
+    ("--revision", 1),
+    ("--reason", 1),
     ("--kind", 1),
     ("--format", 1),
     ("--version", 1),
@@ -96,31 +99,48 @@ impl<'a> Flags<'a> {
             language: self.one("--language")?.map(str::parse).transpose()?,
         })
     }
+    fn revision(&self) -> Result<Option<(RevisionDate, &'a str)>, String> {
+        match (self.one("--revision")?, self.one("--reason")?) {
+            (None, None) => Ok(None),
+            (Some(_), None) => Err("--revision requires --reason <text>".into()),
+            (None, Some(_)) => Err("--reason requires --revision <YYYY-MM-DD>".into()),
+            (Some(date), Some(reason)) => Ok(Some((date.parse()?, reason))),
+        }
+    }
 }
 
 /// The cache an importer keeps its downloads in: the one `fetch` uses,
-/// or none with `--no-keep`.
+/// or none with `--no-keep` or when publishing a revision (so `<cache>/<id>`
+/// of the original release is untouched).
 fn keep(flags: &Flags) -> Result<Option<PathBuf>, String> {
-    if flags.has("--no-keep") {
+    if flags.has("--no-keep") || flags.has("--revision") {
         return Ok(None);
     }
     Ok(Some(Home::from_env().ok_or("set TURBO_ZOO_HOME or HOME")?.artifacts()))
 }
 
-/// Prints `entry` as an index of its own, or adds it to the index file
-/// `into` names: last, or in the place of the entry of the same id.
-fn deliver(entry: Artifact, into: Option<&str>) -> Result<(), String> {
+/// Prints `entry` as an index of its own, or adds it (or a new revision of
+/// an existing entry) to the index file `into` names.
+fn deliver(entry: Artifact, into: Option<&str>, revision: Option<(RevisionDate, &str)>) -> Result<(), String> {
+    if revision.is_some() && into.is_none() {
+        return Err("--revision requires --into <zoo.json>".into());
+    }
     let Some(into) = into else {
         print!("{}", Index::to_canonical_json(std::slice::from_ref(&entry)));
         return Ok(());
     };
     let held = match std::fs::read(into) {
         Ok(bytes) => bytes,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Index::to_canonical_json(&[]).into_bytes(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && revision.is_none() => {
+            Index::to_canonical_json(&[]).into_bytes()
+        }
         Err(e) => return Err(format!("{into}: {e}")),
     };
     let (id, class, files) = (entry.id.clone(), entry.class, entry.files.len());
-    let written = add_to(&held, entry).map_err(|e| format!("{into}: {e}"))?;
+    let written = match revision {
+        Some((date, reason)) => add_revision_to(&held, entry, date, reason).map_err(|e| format!("{into}: {e}"))?,
+        None => add_to(&held, entry).map_err(|e| format!("{into}: {e}"))?,
+    };
     turbo_zoo::import::write(Path::new(into), &written).map_err(|e| e.to_string())?;
     println!("{id}\t{class}\t{files} files\tin {into}");
     Ok(())
@@ -131,13 +151,14 @@ pub fn bundle_dir(args: &[&str]) -> Result<(), String> {
     let [dir, flags @ ..] = args else { return Err(USAGE.into()) };
     let only_hf = ["--license", "--kind", "--format", "--version", "--file", "--bundle", "--no-keep"];
     let flags = Flags::parse(flags, |f| !only_hf.contains(&f))?;
+    let rev = flags.revision()?;
     let spec = BundleImport {
         id: flags.need("--id")?.parse()?,
         base: flags.need("--base")?.parse()?,
         described: flags.described()?,
     };
     let entry = bundle(Path::new(dir), spec).map_err(|e| e.to_string())?;
-    deliver(entry, flags.one("--into")?)
+    deliver(entry, flags.one("--into")?, rev)
 }
 
 /// Whether the entry is a bundle, or else the kind and format it names.
@@ -168,14 +189,16 @@ pub fn artifact(args: &[&str]) -> Result<(), String> {
         described: flags.described()?,
         keep: keep(&flags)?,
     };
+    let rev = flags.revision()?;
     let into = flags.one("--into")?;
-    deliver(oci(&OciRegistry::new(), spec).map_err(|e| e.to_string())?, into)
+    deliver(oci(&OciRegistry::new(), spec).map_err(|e| e.to_string())?, into, rev)
 }
 
 /// Runs `import-hf` with the arguments after the command's name.
 pub fn repo(args: &[&str]) -> Result<(), String> {
     let [repo, commit, flags @ ..] = args else { return Err(USAGE.into()) };
     let flags = Flags::parse(flags, |f| f != "--base")?;
+    let rev = flags.revision()?;
     let (as_bundle, kind, format) = shape(&flags)?;
     let spec = RepoImport {
         id: flags.need("--id")?.parse()?,
@@ -192,5 +215,5 @@ pub fn repo(args: &[&str]) -> Result<(), String> {
     };
     let into = flags.one("--into")?;
     let entry = hugging_face(&Http::new(), HUGGING_FACE, spec).map_err(|e| e.to_string())?;
-    deliver(entry, into)
+    deliver(entry, into, rev)
 }

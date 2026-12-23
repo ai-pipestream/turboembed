@@ -243,21 +243,36 @@ fn the_command_adds_a_bundle_to_an_index_file_and_replaces_it_by_id() {
     assert!(ok && out.contains("tiny\tCLASS_PERMISSIVE\t4 files"), "{out}{err}");
     let (ok, _, err) = run(fixed, "tiny-static", &["--into", file, "--language", "en"]);
     assert!(ok, "{err}");
-    // The same id again replaces the entry where it was.
+    // Re-importing the identical bundle by id is idempotent; replacing its
+    // published files in place without --revision is refused.
+    let (ok, _, err) = run(bert, "tiny", &["--into", file]);
+    assert!(ok, "{err}");
     let (ok, _, err) = run(fixed, "tiny", &["--into", file]);
+    assert!(!ok && err.contains("publish a revision"), "{err}");
+    // Publishing the replacement as a dated revision with a reason succeeds
+    // while keeping the original release accessible at tiny@1-no-revision.
+    let (ok, _, err) = run(
+        fixed,
+        "tiny",
+        &["--into", file, "--revision", "2026-05-01", "--reason", "Re-seal tiny with static encoder."],
+    );
     assert!(ok, "{err}");
     let index = Index::parse(&fs::read(file).unwrap()).unwrap();
     let listed: Vec<(&str, &str)> =
-        index.list().iter().map(|a| (a.id.as_str(), a.bundle.as_ref().unwrap().model.as_str())).collect();
+        index.latest().iter().map(|a| (a.id.as_str(), a.bundle.as_ref().unwrap().model.as_str())).collect();
     assert_eq!(
         listed,
         [("tiny", "turbo-testdata/tiny-bert-static-16"), ("tiny-static", "turbo-testdata/tiny-bert-static-16")]
     );
+    assert_eq!(index.get("tiny@1-no-revision").unwrap().bundle.as_ref().unwrap().model, "turboembed/tiny-bert");
     assert_eq!(index.get("tiny-static").unwrap().language.as_ref().unwrap().as_str(), "en");
 
     // The index file reads back through the command, and `index` prints it.
     let (ok, shown, err) = zoo(&home, &["--index", file, "show", "tiny"]);
     assert!(ok && shown.contains("type: TYPE_ENCODER_BUNDLE of turbo-testdata/tiny-bert-static-16"), "{shown}{err}");
+    assert!(shown.contains("revision: 2026-05-01 (Re-seal tiny with static encoder.)"), "{shown}");
+    let (ok, shown_orig, err) = zoo(&home, &["--index", file, "show", "tiny@1-no-revision"]);
+    assert!(ok && shown_orig.contains("type: TYPE_ENCODER_BUNDLE of turboembed/tiny-bert"), "{shown_orig}{err}");
     let (ok, printed, _) = zoo(&home, &["--index", file, "index"]);
     assert!(ok);
     assert_eq!(printed, fs::read_to_string(file).unwrap());

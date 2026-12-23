@@ -50,8 +50,9 @@ pub use fetch::{
 pub use holders::{HOLDERS_VERSION, Holder, Holders, SignIn};
 pub use home::Home;
 pub use index::{
-    Artifact, ArtifactId, Bundle, CPU_TIER_MAX_BYTES, Component, DeviceTier, EDGE_TIER_MAX_BYTES, File, Format, Index,
-    Kind, Language, ModelType, Task, TrainingData, Url, ZooTask, check_manifest,
+    Artifact, ArtifactId, ArtifactRef, Bundle, CPU_TIER_MAX_BYTES, Component, DeviceTier, EDGE_TIER_MAX_BYTES, File,
+    Format, Index, Kind, Language, ModelType, RefSelector, Revision, RevisionDate, RevisionNote, Revisions, Task,
+    TrainingData, Url, ZooTask, check_manifest,
 };
 pub use licence::{
     GplAcceptance, Licence, LicenceClass, LocalOnlyReason, Policy, RefusalReason, Requirement, class_of,

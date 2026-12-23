@@ -63,6 +63,7 @@ struct SeriesRank<'a> {
 fn series_of(a: &Artifact, pos: usize) -> (SeriesKey<'_>, SeriesRank<'_>) {
     let language = a.language.as_ref().map(|l| l.as_str());
     let device_tier = a.effective_device_tier();
+    let active_stamp = a.active_revision().map(|r| r.date.as_str());
     let (ver_base_str, ver_stamp) = split_revision_suffix(a.version.as_str());
     let (_, id_stamp) = split_revision_suffix(a.id.as_str());
 
@@ -77,7 +78,7 @@ fn series_of(a: &Artifact, pos: usize) -> (SeriesKey<'_>, SeriesRank<'_>) {
         };
         let rank = SeriesRank {
             base: parse_base_version(rev_base_str),
-            revision_stamp: rev_stamp.or(ver_stamp).or(id_stamp),
+            revision_stamp: active_stamp.or(rev_stamp).or(ver_stamp).or(id_stamp),
             artifact_version: parse_base_version(ver_base_str),
             index_pos: pos,
         };
@@ -85,7 +86,7 @@ fn series_of(a: &Artifact, pos: usize) -> (SeriesKey<'_>, SeriesRank<'_>) {
     }
 
     let (id_without_rev, _) = split_revision_suffix(a.id.as_str());
-    let stamp = ver_stamp.or(id_stamp);
+    let stamp = active_stamp.or(ver_stamp).or(id_stamp);
     if is_digits(ver_base_str)
         && let Some(stem) = id_without_rev.strip_suffix(ver_base_str).and_then(|p| p.strip_suffix('-'))
         && !stem.is_empty()

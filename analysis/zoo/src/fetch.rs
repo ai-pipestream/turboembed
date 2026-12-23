@@ -158,11 +158,12 @@ impl<'t> Zoo<'t> {
         load: impl FnOnce() -> Result<Acceptances, ZooError>,
     ) -> Result<Fetched<'_>, ZooError> {
         let a = self.permit_with(id, user, load)?;
-        let dir = self.cache.join(a.id.as_str());
+        let cache_dir = a.cache_dir_name();
+        let dir = self.cache.join(cache_dir.as_ref());
         let mut files = Vec::with_capacity(a.files.len());
         for f in &a.files {
             let local = dir.join(f.path.as_str());
-            make_dirs(&self.cache, a.id.as_str(), f.path.as_str())?;
+            make_dirs(&self.cache, cache_dir.as_ref(), f.path.as_str())?;
             let cached = matches!(local_file(a, f, &local)?, Local::Verified);
             if !cached {
                 let bytes = self.transport.get_file(a, f).map_err(|message| {

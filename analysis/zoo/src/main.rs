@@ -18,7 +18,8 @@ const USAGE: &str = "usage: turbo-zoo [--index <zoo.json>] <command>
                        search ids, titles and descriptions with facet counts,
                        filters (--component, --language, --class, --task, --device),
                        paging (--limit, --offset), --all-revisions and --json
-  show <id>            one artifact: licences, training data, files
+  show <ref>           one artifact or revision (<id>, <id>@<version>,
+                       <id>@<version>-revision-<date>, <id>@<version>-no-revision)
   accept <licence> [<terms>] [--yes]
                        show the text of a licence (SPDX id, as `show` prints it), and
                        for local-only terms what they allow, and, with --yes after you
@@ -27,7 +28,7 @@ const USAGE: &str = "usage: turbo-zoo [--index <zoo.json>] <command>
   revoke <licence> [<terms>]
                        withdraw an acceptance
   accepted             the licences you have accepted
-  fetch <id>           fetch and verify an artifact; prints its local files
+  fetch <ref>          fetch and verify an artifact or revision; prints its local files
   hash <file>...       size, SHA-256 and SHA-512 of files, for an index entry
   index                the index in its canonical form, to start an index file from
   import-bundle <bundle-dir> --id <id> --base <url> --license-terms <url> [...]
@@ -81,6 +82,11 @@ fn acceptable(licence: &str, verb: &str) -> Result<Licence, String> {
 
 fn show_artifact(a: &Artifact) {
     println!("id: {}\nkind: {}\nformat: {}\nversion: {}", a.id, a.kind, a.format, a.version);
+    if let Some(rev) = a.active_revision() {
+        println!("revision: {} ({})", rev.date, rev.reason);
+    } else if !a.revisions.is_empty() {
+        println!("revision: none (original release)");
+    }
     if let Some(title) = &a.title {
         println!("title: {title}");
     }
@@ -120,6 +126,9 @@ fn show_artifact(a: &Artifact) {
             println!("local only: {}", reason.policy());
             reasons.push(reason);
         }
+    }
+    for rev in &a.revisions {
+        println!("revision history: {} ({})", rev.date, rev.reason);
     }
     for f in &a.files {
         println!("file: {} {} bytes sha256 {} from {}", f.path, f.size, f.sha256, f.url);
