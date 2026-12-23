@@ -338,7 +338,23 @@ fn heads_fin(c: &Ctx<'_>) -> bool {
         let back = |n: usize| b.checked_sub(n).filter(|&i| c.joins_previous(i + 1)).map(|i| c.word(i));
         let la = usize::from(back(1) == Some("la"));
         let weekend = c.word(b) == "semana" && back(1 + la) == Some("de") && back(2 + la) == Some("fin");
+        // A holiday before the word takes it whatever its gender, as
+        // `hol_after` reads it: `la navidad anterior`, `halloween
+        // pasado`, `el día del trabajo pasado`.
+        let ends = |name: &[&str]| {
+            name.iter().rev().enumerate().all(|(n, &w)| if n == 0 { c.word(b) == w } else { back(n) == Some(w) })
+        };
+        let holiday = super::SPANISH_TIMES.lexicon().lookup(c.word(b)).iter().any(|e| e.dim == super::HOLIDAY)
+            || ends(&["año", "nuevo"])
+            || ends(&["dia", "del", "trabajo"])
+            || ends(&["dia", "del", "trabajador"])
+            || ends(&["dia", "de", "la", "independencia"])
+            || ends(&["dia", "de", "la", "tierra"])
+            || ends(&["dia", "de", "san", "valentin"])
+            || ends(&["dia", "de", "san", "patricio"])
+            || HOLIDAY_HEADS.iter().any(|&(head, rest)| ends(rest) && back(rest.len()) == Some(head));
         weekend
+            || holiday && rel != "este"
             || super::SPANISH_TIMES
                 .lexicon()
                 .lookup(c.word(b))

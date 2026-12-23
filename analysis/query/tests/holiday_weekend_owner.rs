@@ -107,6 +107,69 @@ fn a_written_weekend_keeps_its_relative_word() {
     ]);
 }
 
+/// A holiday right before the word owns it too, whatever its gender:
+/// `la navidad anterior`, `halloween pasado`, `el año nuevo pasado`
+/// keep their own year and the holiday weekend after them stays
+/// plain, as on main. `pasada` already disagrees with `fin`, and
+/// `este` still heads the weekend in the reference year.
+#[test]
+fn a_holiday_keeps_its_relative_word() {
+    check(&[
+        (
+            "la navidad anterior fin de semana de pascua",
+            &[
+                ("navidad anterior", "2025-12-25", "2025-12-26"),
+                ("fin de semana de pascua", "2027-03-27", "2027-03-29"),
+            ],
+            "",
+        ),
+        ("la pascua anterior fin de semana de navidad", &[("pascua anterior", "2026-04-05", "2026-04-06"), NAV], ""),
+        ("halloween pasado fin de semana de navidad", &[("halloween pasado", "2025-10-31", "2025-11-01"), NAV], ""),
+        (
+            "el día del trabajo pasado fin de semana de navidad",
+            &[("día del trabajo pasado", "2026-05-01", "2026-05-02"), NAV],
+            "",
+        ),
+        ("el año nuevo pasado fin de semana de navidad", &[("año nuevo pasado", "2026-01-01", "2026-01-02"), NAV], ""),
+        (
+            "el viernes santo pasado fin de semana de navidad",
+            &[("viernes santo pasado", "2026-04-03", "2026-04-04"), NAV],
+            "",
+        ),
+        (
+            "el día de la independencia pasado fin de semana de navidad",
+            &[("día de la independencia pasado", "2026-07-04", "2026-07-05"), NAV],
+            "",
+        ),
+        (
+            "el día de la tierra pasado fin de semana de navidad",
+            &[("día de la tierra pasado", "2026-04-22", "2026-04-23"), NAV],
+            "",
+        ),
+        (
+            "el día de san valentín pasado fin de semana de navidad",
+            &[("día de san valentín pasado", "2026-02-14", "2026-02-15"), NAV],
+            "",
+        ),
+        (
+            "el día de san patricio pasado fin de semana de navidad",
+            &[("día de san patricio pasado", "2026-03-17", "2026-03-18"), NAV],
+            "",
+        ),
+        // Controls already right at the blocked head.
+        (
+            "la navidad pasada fin de semana de pascua",
+            &[("navidad pasada", "2025-12-25", "2025-12-26"), ("fin de semana de pascua", "2027-03-27", "2027-03-29")],
+            "",
+        ),
+        (
+            "la navidad este fin de semana de pascua",
+            &[("navidad", "2026-12-25", "2026-12-26"), ("este fin de semana de pascua", "2026-04-04", "2026-04-06")],
+            "",
+        ),
+    ]);
+}
+
 /// Only a weekend right before the word owns it. A joiner, a comma or
 /// another relative word in between leaves the word to head the holiday
 /// weekend, and the short `finde` owner still keeps its own.
