@@ -23,6 +23,15 @@ pub(in crate::lang) fn b_season_year(v: &[Value], c: &Ctx<'_>) -> Option<Value> 
     emit_date(c, DateSpec::Season { year: full_year(v.last()?)?, season: season(&v[0])? })
 }
 
+/// `winter 2025-2026`, `winter of 2025/26`: one winter, named by the two
+/// years it falls in. No other season runs over New Year.
+pub(in crate::lang) fn b_winter_years(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let (YearRef::Abs(from), Season::Winter) = (full_year(v.get(1)?)?, season(&v[0])?) else { return None };
+    let (next, (to, flags)) = (i64::from(from) + 1, term(v.last()?));
+    let (year, season) = (YearRef::Abs(from), Season::Winter);
+    (to == next || flags & SHORT != 0 && to == next % 100).then(|| emit_date(c, DateSpec::Season { year, season }))?
+}
+
 pub(super) fn other(c: &Ctx<'_>, kind: YearKind, year: YearRef) -> Option<Value> {
     emit_date(c, DateSpec::OtherYear { kind, year })
 }

@@ -305,6 +305,8 @@ pub(super) static RULES: &[Rule] = &[
     rr("dpoint_date", DPOINT, &[node(DATE)], en::b_point),
     rr("dpoint_month", DPOINT, &[node(MONTHD)], en::b_point),
     rr("dpoint_period", DPOINT, &[node(PERIOD)], en::b_point),
+    rr("dpoint_de_season", DPOINT, &[word("de"), node(PERIOD)], en::b_the_season),
+    rr("dpoint_het_season", DPOINT, &[word("het"), node(PERIOD)], en::b_the_season),
     rr("dpoint_hol", DPOINT, &[node(HOL)], en::b_point),
     rr("dpoint_dt", DPOINT, &[node(DT)], en::b_point),
     rr("dpoint_dtp", DPOINT, &[node(DTP)], en::b_point),

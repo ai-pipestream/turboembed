@@ -3,7 +3,7 @@
 
 use turbo_analysis_layers::Date;
 
-use super::spec::{Holiday, Season};
+use super::spec::{Holiday, Season, YearRef};
 
 /// The Monday of the week (Monday to Sunday) holding `d`.
 pub fn monday(d: Date) -> Option<Date> {
@@ -32,6 +32,14 @@ pub fn season_span(year: i32, season: Season) -> Option<(Date, Date)> {
         Season::Winter => (12, 3, year.checked_add(1)?),
     };
     Some((Date::new(year, start_month, 1)?, Date::new(end_year, end_month, 1)?))
+}
+
+/// The year a season starts in, when the text and `today` fix it. In
+/// January and February the current winter began in the year before, so
+/// `this winter`, `last winter` and `next winter` count from that year.
+pub fn season_year(year: YearRef, season: Season, today: Date) -> Option<i32> {
+    let in_winter = season == Season::Winter && matches!(year, YearRef::Rel(_)) && today.month() < 3;
+    year.year(today.year() - i32::from(in_winter))
 }
 
 /// The day `weekday` (1 for Monday) of the week holding `d`.

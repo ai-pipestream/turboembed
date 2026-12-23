@@ -694,8 +694,17 @@ where they choose a reading:
   `this summer` and Spanish `verano de 2026` filter on 2026-06-01 to
   2026-09-01 and `fall 2025` on 2025-09-01 to 2025-12-01, each as one
   range over the whole phrase; `from summer 2025 to fall 2025` is one
-  range, 2025-06-01 to 2025-09-01, ending where fall starts as `to 2018`
-  ends where 2018 starts. A season filters on its own months, never on
+  range, 2025-06-01 to 2025-12-01: a query takes in the last season a
+  range names, as `from 2015 to 2018` takes in 2018, and the document
+  grammar ends at its first day, 2025-09-01, as it does for every
+  period. `winter 2025-2026`, `winter 2025/26` and Spanish `invierno de
+  2025-2026` are one winter, 2025-12-01 to 2026-03-01; `winter 2025 to
+  2026` stays a range. `this winter` in January or February is the winter
+  that began the December before, and `last winter` and `next winter`
+  count from it. A relation takes the season after its article: Dutch
+  `na de zomer van 2025` starts on 2025-09-01. A part of a season, such as
+  `early summer 2026`, has no documented dates and stays unresolved. A
+  season filters on its own months, never on
   all of its year: `summer 2020`, `verano de 2020` and `zomer van 2020`
   do not filter on all of 2020, regardless of the default language, and
   the season's own year adds no year filter: `zomer 2019, reports 2020`

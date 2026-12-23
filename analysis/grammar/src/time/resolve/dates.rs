@@ -7,7 +7,7 @@ use turbo_analysis_layers::{Date, DateTime, TimeGrain};
 
 use super::super::calendar::{
     holiday, iso_week_start, monday, month_end, month_start, month_week_start, nth_weekday, quarter_start, season_span,
-    weekday_of_week,
+    season_year, weekday_of_week,
 };
 use super::super::duration::{Duration, Unit};
 use super::super::spec::{DateSpec, Holiday, HolidayOrRel, MonthRef, YearRef};
@@ -415,7 +415,7 @@ pub fn dates(spec: DateSpec, now: DateTime) -> Option<Choice> {
             .contains(&half)
             .then(|| if nearest { nearest_half(half, now) } else { periods(year, (half - 1) * 6 + 1, 6, now) })?,
         DateSpec::Season { year, season } => {
-            let ty = year.year(ry);
+            let ty = season_year(year, season, today);
             let span = ty.and_then(|y| season_span(y, season));
             Some(Choice::one(Dated { timex: DateTimex::Date(TimexDate::Season { year: ty, season }), span }))
         }

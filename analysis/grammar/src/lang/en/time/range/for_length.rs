@@ -233,9 +233,8 @@ fn follows_amount(c: &Ctx<'_>, i: usize) -> bool {
 /// on its first day, and a length in hours, minutes or seconds at that
 /// day's 00:00. A length never starts on a season or a fiscal year, so
 /// that start is refused and its words read on their own. Any length from
-/// a part of
-/// a day runs from the start of that part (`tomorrow morning` at 08:00,
-/// `tonight` at 20:00); a part of anything but a day is refused. A part
+/// a part of a day runs from the start of that part (`tomorrow morning` at
+/// 08:00, `tonight` at 20:00); a part of anything but a day is refused. A part
 /// with no date has no day to count from, so only a length that ends
 /// within 24 hours starts there (`2 hours starting in the morning`, not
 /// `2 days starting in the morning`). The start is shown to the finest

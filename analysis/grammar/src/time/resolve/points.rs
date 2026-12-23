@@ -413,6 +413,11 @@ pub(super) fn modify(
         out = TimeKind::DateTimeRange;
     }
     for m in moments.iter_mut() {
+        // A part of a season (`early summer 2026`) has no documented dates:
+        // the mention stays unresolved.
+        if grain == TimeGrain::Season && portion != Portion::Whole {
+            m.span = None;
+        }
         let Some(span) = m.span else { continue };
         let (s, e) = match span {
             Span::Point(s) => (s, s),
