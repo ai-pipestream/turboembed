@@ -720,11 +720,42 @@ where they choose a reading:
   and 2020, never 2019. A bare `summer` with no year stays unresolved and its
   words stay in the free text, and so does a fiscal or school year such
   as `FY2026`: the grammar bounds no fiscal year and pins none.
-- A fraction of a day or a week in `less than`, `no less than` or `more
-  than N after` or `before <day>` is that many hours: `less than 1.5
+- A fraction of a day or a week in `less than`, `no less than`, `more
+  than` or a cue head (`under`, `below`, `fewer than`, `at most`, `at
+  least`, `over` and their kin) `N after` or `before <day>` is that
+  many hours, and the same span written in clock units bounds the same
+  moved instant under a cue head: `less than 1.5
   days after today` reads as `less than 36 hours after today`, `más de
   1,5 días después de hoy` is after 12:00 on 2026-07-15, and `no-less
-  than 1.5 days after today` is from 12:00 on 2026-07-15. A query reads a
+  than 1.5 days after today` is from 12:00 on 2026-07-15. `under 1.5
+  days after christmas` and `under 36 hours after christmas` are both
+  before 12:00 on 2026-12-26, and `at most 36 hours after christmas`
+  is that instant or earlier, as `at most 1.5 days after christmas`
+  is. This parity covers comparison-cue heads only; distributive
+  heads (`cada`, `every`) are not cue heads and are untouched. From a
+  named day, and into the future, a whole number of days or weeks
+  keeps the day grain under every head instead: the day the move
+  lands on belongs to the inclusive heads whole, and never to the
+  strict ones ("Comparator heads on a moved point" below). So `at
+  least 2 days before friday` runs through 2026-07-15, where `at least
+  48 hours before friday` stops at 00:00 on that day; `at most 2 days
+  after christmas` ends with 2026-12-27 and `over 2 days after
+  christmas` starts the day after it. A whole number of days or weeks
+  into the past from now is bounded at the instant the move lands on,
+  as its span in hours is: `at least 3 days ago` and `at least 72
+  hours ago` both stop at 00:00 on 2026-07-11, and `under 3 days ago`
+  and `under 72 hours ago` are both after that instant up to now.
+  `analysis/query/tests/cue_whole_day_shifts.rs` checks both under
+  every cue head. From
+  today, an anchor that lands on today included, the whole-day
+  spelling keeps that same day grain, while a written clock
+  length still counts from now: most cue heads there keep the
+  length and the day bound apart (`under 48 hours after today`,
+  `at most 48 hours after today`), the heads that bound the moved
+  instant from a named day keep that single bound (`no more than
+  48 hours after today`, `at least 48 hours after today`, `over 48
+  hours after today`), and a strict upper head on a fraction from
+  today still reads nothing. A query reads a
   digit and a half the same way (`less than 1 and a half days after
   today`, `more than 2 and a half weeks before today`), as it reads `one
   and a half`. A fraction of a
@@ -1396,9 +1427,9 @@ where they choose a reading:
   bounds the distance moved, as `more than 3 days ago` does. Into the
   past a longer move is earlier: `over 3 days ago` is before the day
   three days back, `at most 3 days ago` and `up to 3 days ago` are that
-  day or later, `at least 3 days ago` is that day or earlier. The
-  grammar reads `no fewer than` and `not under` as complete heads so
-  the query includes that day just as `at least` does. Into the
+  day or later, `at least 3 days ago` is 00:00 of that day or earlier.
+  The grammar reads `no fewer than` and `not under` as complete heads
+  so the query bounds them just as it bounds `at least`. Into the
   future a longer move is later: `over 3 days after christmas` is after
   the day it lands on, `at least 3 days after christmas` and `al menos
   3 días después de hoy` are that day or later, `at most 2 weeks from
@@ -1412,7 +1443,21 @@ where they choose a reading:
   `greater than` compares the point (`greater than 2016` is from 2017
   on), as `later than` and the `>` sign do before any point. `min`
   alone is not read as a head here. A line break or a comma between
-  the head and the point keeps them apart.
+  the head and the point keeps them apart. An upper head (`under`, `at
+  most`, `up to`) before a length in hours, minutes or seconds then
+  keeps the length, and the day keeps its bound: `at most 36 hours`
+  above `after christmas` is a length of at most 36 hours and a bound
+  after December 25. The same holds where the date goes on below the
+  line (`at most 36 hours after december 25,` above `2027`) or the day
+  goes on with its time or as a longer name, on either line (`como
+  máximo 48 horas después del viernes por la mañana`, `maximaal 36 uur
+  na vrijdag om 10 uur`, `at most 36 hours after friday from 9 to 5`,
+  `at most 36 hours after labor day weekend`), where the words of the
+  head are joined (`no-above 36 hours after christmas`),
+  where an English head stands before a Dutch or Spanish length
+  (`under 36 uur na kerstmis`), and before a tail that bounds the day
+  first (`at most 36 hours after christmas and greater`, `maximaal 36
+  uur na kerstmis en hoger`).
   The same head after the move word bounds the move
   the same way: `in at most 3 days` is on or before the day three days
   on, `hace al menos 3 días` on or before the day three days back, and

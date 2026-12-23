@@ -63,16 +63,13 @@ fn adjacent_date(c: &Ctx<'_>, first: usize) -> bool {
 /// moved day and the point the move starts from ([`strict_window`]).
 fn bound(c: &Ctx<'_>, cue: ComparisonCue, point: Point, past: bool, first: usize) -> Option<Value> {
     let adjacent = adjacent_date(c, first);
-    // A fraction of a day or a week bounds the exact clock length. A
-    // length with no exact move keeps its words in a node of its own,
-    // which reads nothing, so no part of the phrase reads alone (`under
-    // a month and a half after 2026-07-01` bounds nothing). A strict
-    // upper head keeps the fraction of a day as it is: its window is the
-    // day window `less than` reads, which moves the fraction itself when
-    // it resolves (`in under 1.5 days` runs from now to 12:00 the next
-    // day), and a window from a named day has no fraction to stop at, so
-    // `under 1.5 days after today` reads nothing rather than every time
-    // before 12:00 tomorrow.
+    // A fraction of a day or a week bounds the exact clock length, as
+    // the same span written in clock units does: `under 1.5 days after
+    // christmas` and `under 36 hours after christmas` bound the same
+    // moved instant. A length with no exact move keeps its words in a
+    // node of its own, which reads nothing, so no part of the phrase
+    // reads alone (`under a month and a half after 2026-07-01` bounds
+    // nothing).
     // A strict upper head reads a window, and a window ends on a whole
     // second, so a move by a fraction of a second bounds nothing there
     // (`less than 1.5 seconds ago`, `menos de 1,5 segundos después`). Any
@@ -80,10 +77,21 @@ fn bound(c: &Ctx<'_>, cue: ComparisonCue, point: Point, past: bool, first: usize
     if cue == ComparisonCue::Lt && !adjacent && point.shift.subsecond().is_none_or(|(_, rest)| rest != 0) {
         return None;
     }
-    let exact = point.shift.exact_move().unwrap_or(point.shift);
+    // An adjacent date keeps its shift as it is, so no exact move is
+    // computed for it. A whole length is its own exact move.
+    // From today a strict upper head keeps the fraction of a day as
+    // it is, as before: its day window has no fraction to stop at, so
+    // `under 1.5 days after today` still reads nothing, where a
+    // fraction from any other day bounds its exact instant.
     let to_clock = |d: &Duration| d.parts().iter().any(|(u, _)| u.is_clock());
-    let keeps_days = cue == ComparisonCue::Lt && to_clock(&exact) && !to_clock(&point.shift);
-    let point = if adjacent || keeps_days { point } else { Point { shift: exact, ..point } };
+    let point = if adjacent {
+        point
+    } else {
+        let exact = if point.shift.is_whole() { point.shift } else { point.shift.exact_move().unwrap_or(point.shift) };
+        let keeps_days =
+            cue == ComparisonCue::Lt && !to_clock(&point.shift) && to_clock(&exact) && point.date == today();
+        if keeps_days { point } else { Point { shift: exact, ..point } }
+    };
     let clock = point.shift.parts().iter().any(|(u, _)| u.is_clock());
     if cue == ComparisonCue::Lt
         && !adjacent
@@ -105,8 +113,7 @@ fn bound(c: &Ctx<'_>, cue: ComparisonCue, point: Point, past: bool, first: usize
     // any of the three languages included, keeps its day bound, and
     // so do the other heads, whose bounds already fall on the moved
     // day's first instant or, into the future, on its last one.
-    let said_today = (first..c.end).any(|i| matches!(c.word(i), "hoy" | "vandaag"));
-    let point = if past && cue == ComparisonCue::Gte && !clock && !said_today && from_now(c, first, &point, false) {
+    let point = if past && cue == ComparisonCue::Gte && !clock && from_reference_day(c, first, &point) {
         at_moved_instant(point)?
     } else {
         point
@@ -182,6 +189,17 @@ pub(crate) fn b_greater_than(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     super::range::b_after(v, c)
 }
 
+/// Whether the words name today, in any of the three languages.
+fn said_today(c: &Ctx<'_>, first: usize) -> bool {
+    (first..c.end).any(|i| matches!(c.word(i), "today" | "hoy" | "vandaag"))
+}
+
+/// Whether `point` is a calendar move from the reference day with no
+/// `today` said, rather than a move from a named day.
+fn from_reference_day(c: &Ctx<'_>, first: usize, point: &Point) -> bool {
+    point.time == TimeOfDay::None && point.date == today() && !said_today(c, first)
+}
+
 /// The window a strict upper head reads, as `less than` does. A move from
 /// now (`under 3 days ago`, `under 3 hours from now`, `in under 3 days`)
 /// is the window between the moved day or instant and now, the moved one
@@ -190,19 +208,13 @@ pub(crate) fn b_greater_than(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// the two. A clock move from a named point, or a move from a point that
 /// is no day, makes no day window, so the head keeps its strict bound on
 /// the moved point, which its negation meets.
-/// Whether `point` is a move from the reference instant rather than
-/// from a named day: a clock move from `now`, or a calendar move from
-/// the reference day with no `today` said.
-fn from_now(c: &Ctx<'_>, first: usize, point: &Point, clock: bool) -> bool {
-    if clock {
-        point.time == TimeOfDay::Now && point.date == DateSpec::default()
-    } else {
-        point.time == TimeOfDay::None && point.date == today() && !(first..c.end).any(|i| c.word(i) == "today")
-    }
-}
-
 fn strict_window(c: &Ctx<'_>, first: usize, point: Point, past: bool, clock: bool) -> Option<TimeValue> {
-    if from_now(c, first, &point, clock) {
+    // From now, said or not: a written clock length moves the instant
+    // now, and a fraction of a day taken exact moves today at 00:00,
+    // the same instant when the words do not name today.
+    let from_now =
+        (point.time == TimeOfDay::Now && point.date == DateSpec::default()) || from_reference_day(c, first, &point);
+    if from_now {
         let relation = if past { Relation::After } else { Relation::Before };
         return Some(TimeValue::Point { point, modifier: Modifier::relation(relation), clip: true });
     }
@@ -321,6 +333,16 @@ macro_rules! english_heads {
 }
 
 pub(super) static RULES: &[Rule] = english_heads!(before);
+
+macro_rules! words {
+    ($([$($w:literal),+]),+ $(,)?) => {
+        &[$(&[$($w),+]),+]
+    };
+}
+
+/// The words of each English head, for a rule that asks whether a head
+/// binds in English.
+pub(super) static ENGLISH_HEADS: &[&[&str]] = english_heads!(words);
 
 /// `in at most 3 days`: a head after `in`.
 pub(super) static IN: &[Rule] = english_heads!(after, "in", false);
