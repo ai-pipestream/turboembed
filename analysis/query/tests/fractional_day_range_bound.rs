@@ -23,6 +23,8 @@ fn analyzer(language: &str) -> OnePassQueryAnalyzer {
 
 type Row = (String, QueryComparisonOp, Option<i64>, Option<i64>);
 
+type ProfileRow = (String, Option<i64>, Option<i64>);
+
 fn both_rows(language: &str, query: &str) -> Vec<Row> {
     let one = analyzer(language);
     let (got, _) = rows(&one, query);
@@ -322,5 +324,151 @@ fn an_open_ended_prefix_keeps_both_mentions() {
             Some(at("2026-07-13T00:00:00")),
             Some(at("2026-07-15T13:00:00")),
         )]
+    );
+}
+
+/// A declined range whose bounds carry their own relation word
+/// (`vanaf`, `tot`, `until`, `till`, `desde`, `hasta`, `through`)
+/// keeps that relation on each bound, as main reads the standalone
+/// mentions, instead of two bare days with the word in free text.
+#[test]
+fn a_declined_range_keeps_each_bounds_relation() {
+    use QueryComparisonOp::{Gte, Lt, Lte, Range};
+    let cases: Vec<(&str, &str, Vec<Row>, Vec<ProfileRow>)> = vec![
+        (
+            "nl",
+            "vanaf morgen tot 0,5 dagen na vandaag",
+            vec![
+                ("vanaf morgen".into(), Gte, Some(at("2026-07-15T00:00:00")), None),
+                ("tot 0,5 dagen na vandaag".into(), Lte, None, Some(at("2026-07-14T12:00:00"))),
+            ],
+            vec![
+                ("vanaf morgen".into(), Some(at("2026-07-15T00:00:00")), None),
+                ("tot 0,5 dagen na vandaag".into(), None, Some(at("2026-07-14T12:00:00"))),
+            ],
+        ),
+        (
+            "nl",
+            "van 1,5 weken na vandaag tot vrijdag",
+            vec![
+                (
+                    "1,5 weken na vandaag".into(),
+                    Range,
+                    Some(at("2026-07-24T12:00:00")),
+                    Some(at("2026-07-24T13:00:00")),
+                ),
+                ("tot vrijdag".into(), Lt, None, Some(at("2026-07-18T00:00:00"))),
+            ],
+            vec![
+                ("1,5 weken na vandaag".into(), Some(at("2026-07-24T12:00:00")), Some(at("2026-07-24T13:00:00"))),
+                ("tot vrijdag".into(), None, Some(at("2026-07-18T00:00:00"))),
+            ],
+        ),
+        (
+            "nl",
+            "van volgende maandag tot 1,5 dagen na vandaag",
+            vec![
+                ("volgende maandag".into(), Range, Some(at("2026-07-20T00:00:00")), Some(at("2026-07-21T00:00:00"))),
+                ("tot 1,5 dagen na vandaag".into(), Lte, None, Some(at("2026-07-15T12:00:00"))),
+            ],
+            vec![
+                ("volgende maandag".into(), Some(at("2026-07-20T00:00:00")), Some(at("2026-07-21T00:00:00"))),
+                ("tot 1,5 dagen na vandaag".into(), None, Some(at("2026-07-15T12:00:00"))),
+            ],
+        ),
+        (
+            "en",
+            "Monday through 1.5 days ago",
+            vec![
+                ("Monday".into(), Range, Some(at("2026-07-20T00:00:00")), Some(at("2026-07-21T00:00:00"))),
+                ("through 1.5 days ago".into(), Lte, None, Some(at("2026-07-12T12:00:00"))),
+            ],
+            vec![
+                ("Monday".into(), Some(at("2026-07-20T00:00:00")), Some(at("2026-07-21T00:00:00"))),
+                ("through 1.5 days ago".into(), None, Some(at("2026-07-12T12:00:00"))),
+            ],
+        ),
+        (
+            "en",
+            "from next Monday until 1.5 days after today",
+            vec![
+                ("from next Monday".into(), Gte, Some(at("2026-07-20T00:00:00")), None),
+                ("until 1.5 days after today".into(), Lte, None, Some(at("2026-07-15T12:00:00"))),
+            ],
+            vec![
+                ("next Monday".into(), Some(at("2026-07-20T00:00:00")), Some(at("2026-07-21T00:00:00"))),
+                ("until 1.5 days after today".into(), None, Some(at("2026-07-15T12:00:00"))),
+            ],
+        ),
+        (
+            "en",
+            "from 1.5 weeks after today until Friday",
+            vec![
+                ("from 1.5 weeks after today".into(), Gte, Some(at("2026-07-24T12:00:00")), None),
+                ("until Friday".into(), Lt, None, Some(at("2026-07-18T00:00:00"))),
+            ],
+            vec![
+                ("1.5 weeks after today".into(), Some(at("2026-07-24T12:00:00")), Some(at("2026-07-24T13:00:00"))),
+                ("until Friday".into(), None, Some(at("2026-07-18T00:00:00"))),
+            ],
+        ),
+        (
+            "en",
+            "tomorrow till 0.5 days after today",
+            vec![
+                ("tomorrow".into(), Range, Some(at("2026-07-15T00:00:00")), Some(at("2026-07-16T00:00:00"))),
+                ("till 0.5 days after today".into(), Lte, None, Some(at("2026-07-14T12:00:00"))),
+            ],
+            vec![
+                ("tomorrow".into(), Some(at("2026-07-15T00:00:00")), Some(at("2026-07-16T00:00:00"))),
+                ("till 0.5 days after today".into(), None, Some(at("2026-07-14T12:00:00"))),
+            ],
+        ),
+        (
+            "es",
+            "desde el próximo lunes hasta 1,5 días después de hoy",
+            vec![
+                ("desde el próximo lunes".into(), Gte, Some(at("2026-07-20T00:00:00")), None),
+                ("hasta 1,5 días después de hoy".into(), Lte, None, Some(at("2026-07-15T12:00:00"))),
+            ],
+            vec![
+                ("desde el próximo lunes".into(), Some(at("2026-07-20T00:00:00")), None),
+                ("hasta 1,5 días después de hoy".into(), None, Some(at("2026-07-15T12:00:00"))),
+            ],
+        ),
+    ];
+    let mut failures = Vec::new();
+    for (language, query, want_one, want_prof) in cases {
+        let (got, free) = rows(&analyzer(language), query);
+        if got != want_one || !free.is_empty() {
+            failures.push(format!("{language} {query:?} one pass:\n   got {got:?} free={free:?}\n  want {want_one:?}"));
+        }
+        let profile = QueryAnalysisProfile::builder()
+            .with_default_language(language)
+            .with_reference_date(Date::new(2026, 7, 14).unwrap())
+            .build()
+            .unwrap();
+        let result = profile.analyze(query).unwrap();
+        let prof: Vec<_> = result
+            .temporal_filters()
+            .map(|(f, t)| (f.surface.clone(), t.start_epoch_seconds, t.end_epoch_seconds))
+            .collect();
+        if prof != want_prof {
+            failures.push(format!("{language} {query:?} profile:\n   got {prof:?}\n  want {want_prof:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    // Control: main loses the moved point here; both bounds with their
+    // relations is the better reading and must not regress.
+    let (got, free) = rows(&analyzer("en"), "from 1.5 days after today until yesterday");
+    assert_eq!(
+        (got, free),
+        (
+            vec![
+                ("from 1.5 days after today".into(), Gte, Some(at("2026-07-15T12:00:00")), None),
+                ("until yesterday".into(), Lt, None, Some(at("2026-07-14T00:00:00"))),
+            ],
+            String::new()
+        )
     );
 }

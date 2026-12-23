@@ -146,6 +146,34 @@ fn an_inverted_fractional_bound_keeps_both_mentions() {
     assert!(got.contains(&("0.5 days after today".to_string(), Some(at("2026-07-14T12:00:00")), None)), "{got:?}");
 }
 
+/// A declined range keeps the relation each bound carries on its
+/// own (`vanaf morgen`, `tot ...`, `until Friday`, `desde ...`,
+/// `hasta ...`), as main reads those standalone mentions.
+#[test]
+fn a_declined_range_keeps_each_bounds_relation() {
+    let cases: &[(&TimeAnnotator, &str, &[&str])] = &[
+        (
+            &TimeAnnotator::dutch(),
+            "vanaf morgen tot 0,5 dagen na vandaag",
+            &["vanaf morgen", "tot 0,5 dagen na vandaag"],
+        ),
+        (
+            &TimeAnnotator::english(),
+            "from 1.5 weeks after today until Friday",
+            &["1.5 weeks after today", "until Friday"],
+        ),
+        (
+            &TimeAnnotator::spanish(),
+            "desde el próximo lunes hasta 1,5 días después de hoy",
+            &["desde el próximo lunes", "hasta 1,5 días después de hoy"],
+        ),
+    ];
+    for (annotator, text, want) in cases {
+        let got: Vec<String> = mentions(annotator, text).into_iter().map(|(surface, ..)| surface).collect();
+        assert_eq!(got, *want, "{text}");
+    }
+}
+
 /// `now` is no plain day bound of the fractional path: flooring it
 /// to midnight would read a range wholly before a non-midnight
 /// reference. Both orders keep their standalone mentions.

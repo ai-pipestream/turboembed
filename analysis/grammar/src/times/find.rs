@@ -63,7 +63,27 @@ fn push_declined_bounds(
     let lex = &parser.lexed().lexemes;
     for (index, kid) in [first, last].iter().enumerate() {
         let kid = *kid;
-        let node = &chart.nodes[kid as usize];
+        // A bound may carry its own relation (`vanaf morgen`,
+        // `tot ...`, `until Friday`, `desde ...`, `hasta ...`): the
+        // chart holds that longer reading ending where the bound
+        // ends, and it is the reading main gives the standalone
+        // mention, so write it in place of the bare inner day.
+        let inner = &chart.nodes[kid as usize];
+        let from = if index == 0 { chart.nodes[mention.node as usize].start } else { chart.nodes[first as usize].end };
+        let widest = (from..inner.start)
+            .flat_map(|at| chart.starting_at(at as usize))
+            .find(|(_, n)| n.end == inner.end && parser.times().get(&n.value).and_then(|v| resolve(&v, now)).is_some());
+        if let Some((_, wide)) = widest
+            && let Some(value) = parser.times().get(&wide.value)
+            && let Some(r) = resolve(&value, now)
+            && let (Some(head), Some(tail)) = (lex.get(wide.start as usize), lex.get(wide.end as usize - 1))
+        {
+            let relative = depends_on_reference(&value);
+            let reading = Reading { relative, unresolved: relative && reference.is_none() };
+            push(times, Span::new(head.start, tail.end), &r, reading, None, None, timex);
+            continue;
+        }
+        let node = inner;
         let Some(value) = parser.times().get(&node.value) else { continue };
         let TimeValue::Point { point, clip, .. } = value else { continue };
         // The range modifier stood before the first bound, so that
