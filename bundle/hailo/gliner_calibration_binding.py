@@ -21,15 +21,30 @@ def capture_receipt(path):
     return path.with_suffix(path.suffix + ".json")
 
 
+def well_formed(value):
+    return isinstance(value, str) and len(value) == 64 and all(c in "0123456789abcdef" for c in value)
+
+
 def captured_hef(path):
+    """Returns the HEF digest a capture receipt binds its states to.
+
+    A paired receipt names the two component HEFs in run order. Its
+    digest must be the ordered digest of exactly those two, so a receipt
+    cannot name one pair and bind the states to another.
+    """
     receipt = capture_receipt(path)
     if not receipt.is_file():
         raise ValueError("missing Hailo capture receipt")
     info = json.loads(receipt.read_text())
     hef = info.get("hef_sha256", "")
-    if (not isinstance(hef, str) or len(hef) != 64 or any(c not in "0123456789abcdef" for c in hef)
-            or info.get("states_sha256") != digest(path)):
+    if not well_formed(hef) or info.get("states_sha256") != digest(path):
         raise ValueError("invalid Hailo capture receipt or states digest")
+    if "component_hef_sha256" in info or "intermediate_states_sha256" in info:
+        parts = info.get("component_hef_sha256")
+        if not isinstance(parts, list) or not all(well_formed(part) for part in parts):
+            raise ValueError("paired Hailo capture receipt lacks its component HEF digests")
+        if ordered_digest(parts) != hef:
+            raise ValueError("paired Hailo capture receipt does not match its component HEF digests")
     return hef
 
 
