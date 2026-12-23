@@ -179,3 +179,58 @@ fn a_from_range_keeps_a_named_day() {
         assert_eq!(got, vec![(range.to_string(), Some(at(start)), Some(at(end)))], "{text}");
     }
 }
+
+/// A repeat, a window or cap, and a Dutch clock after `om` are no
+/// move: each keeps its own mention and the range after it stays
+/// whole, as on main.
+#[test]
+fn a_repeat_window_or_clock_keeps_its_range() {
+    let cases: &[Case<'_>] = &[
+        (
+            &TimeAnnotator::english(),
+            "every 8 hours from today to Friday",
+            &[("every 8 hours", ""), ("from today to Friday", "2026-07-14T00:00:00")],
+        ),
+        (
+            &TimeAnnotator::spanish(),
+            "cada 8 horas a partir de hoy hasta el viernes",
+            &[("cada 8 horas", ""), ("a partir de hoy hasta el viernes", "2026-07-14T00:00:00")],
+        ),
+        (
+            &TimeAnnotator::dutch(),
+            "elke 8 uur vanaf vandaag tot vrijdag",
+            &[("elke 8 uur", ""), ("vanaf vandaag tot vrijdag", "2026-07-14T00:00:00")],
+        ),
+        (
+            &TimeAnnotator::english(),
+            "delivery within 24 hours from today to Friday",
+            &[("within 24 hours", "2026-07-14T00:00:00"), ("from today to Friday", "2026-07-14T00:00:00")],
+        ),
+        (
+            &TimeAnnotator::dutch(),
+            "binnen 24 uur vanaf vandaag tot vrijdag",
+            &[("binnen 24 uur", "2026-07-14T00:00:00"), ("vanaf vandaag tot vrijdag", "2026-07-14T00:00:00")],
+        ),
+    ];
+    for (annotator, text, want) in cases {
+        let want: Vec<(String, Option<i64>)> =
+            want.iter().map(|(s, t)| (s.to_string(), (!t.is_empty()).then(|| at(t)))).collect();
+        assert_eq!(mentions(annotator, text), want, "{text}");
+    }
+    let got = mentions(&TimeAnnotator::dutch(), "winkel open om 9 uur vanaf morgen tot vrijdag");
+    assert_eq!(
+        got,
+        vec![
+            ("9 uur".to_string(), Some(32_400)),
+            ("vanaf morgen tot vrijdag".to_string(), Some(at("2026-07-15T00:00:00")))
+        ]
+    );
+    let got = mentions(&TimeAnnotator::dutch(), "om 14:30 uur vanaf vandaag tot vrijdag");
+    assert_eq!(
+        got,
+        vec![
+            ("14:30 uur".to_string(), Some(52_200)),
+            ("vanaf vandaag tot vrijdag".to_string(), Some(at("2026-07-14T00:00:00")))
+        ]
+    );
+}

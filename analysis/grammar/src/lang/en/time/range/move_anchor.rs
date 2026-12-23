@@ -99,6 +99,24 @@ fn is_fraction_word(word: &str) -> bool {
 /// July 20 to July 25` a length and six. From a day counted from the
 /// reference (`today`, `tomorrow`) the move stands, as in `36 hours
 /// from today to tomorrow` (#4558).
+/// Whether the length whose amount is at lexeme `amount` stands
+/// alone under a head that builds no move on the anchor day: a
+/// repeat (`every 8 hours`), a window or cap (`within 24 hours`,
+/// `up to 8 hours`), a relative span (`next 48 hours`), or a Dutch
+/// clock after `om` (`om 9 uur`). Such a length takes no anchor, so
+/// the range after it keeps the reading main gives it.
+pub(super) fn length_stands_alone(c: &Ctx<'_>, amount: usize) -> bool {
+    let word = |k: usize| amount.checked_sub(k).map(|i| c.word(i));
+    match word(1) {
+        Some(
+            "every" | "each" | "cada" | "elke" | "iedere" | "within" | "binnen" | "max" | "maximum" | "om" | "next"
+            | "last" | "past",
+        ) => true,
+        Some("to") => word(2) == Some("up"),
+        _ => false,
+    }
+}
+
 pub(super) fn range_keeps_named_day(relation: &str, date: DateSpec) -> bool {
     matches!(relation, "from" | "partir" | "desde" | "vanaf") && !matches!(date, DateSpec::Rel { .. })
 }
@@ -189,6 +207,11 @@ pub(super) fn starts_at_move_anchor(c: &Ctx<'_>, a: &Value) -> bool {
     if !is_amount_word(c, amount) {
         return false;
     }
+    // An amount glued after a colon is the minutes of a clock
+    // (`om 14:30 uur`), not a length's amount.
+    if c.text[..c.lexeme(amount).start as usize].ends_with(':') {
+        return false;
+    }
     if !(amount + 1..=bound).all(|i| c.joins_previous(i)) {
         return false;
     }
@@ -204,6 +227,9 @@ pub(super) fn starts_at_move_anchor(c: &Ctx<'_>, a: &Value) -> bool {
         head -= 1;
     }
     if head.checked_sub(1).is_some_and(|h| HEAD_WORDS.contains(&c.word(h))) {
+        return false;
+    }
+    if length_stands_alone(c, head) {
         return false;
     }
     // Only a move the day-range reading cannot take as its start is

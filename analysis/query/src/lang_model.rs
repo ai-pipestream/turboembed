@@ -515,22 +515,10 @@ fn spelled_clock_hour(text: &str, s: usize, e: usize) -> bool {
 fn clock_unit_follows(text: &str, e: usize) -> bool {
     let next = text.get(e..).unwrap_or_default().split_whitespace().next().unwrap_or_default();
     let next = next.trim_matches(|c: char| !c.is_alphanumeric());
+    // `few` and `several` take a plural, so a singular unit after
+    // them is the adjective (`several second homes`), not a length.
     with_lowercase(next, |n| {
-        matches!(
-            n,
-            "hour"
-                | "hours"
-                | "hr"
-                | "hrs"
-                | "minute"
-                | "minutes"
-                | "min"
-                | "mins"
-                | "second"
-                | "seconds"
-                | "sec"
-                | "secs"
-        )
+        matches!(n, "hours" | "hr" | "hrs" | "minutes" | "min" | "mins" | "seconds" | "sec" | "secs")
     })
 }
 

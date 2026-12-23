@@ -367,3 +367,202 @@ fn a_from_range_keeps_a_named_day() {
         vec![("at least 2 hours".to_owned(), QueryComparisonOp::Gte, None, None), week("from Monday to Friday")]
     );
 }
+
+/// A length that is no move heads no refusal: a repeat (`every`,
+/// `each`, `cada`, `elke`), a window or cap (`within`, `up to`,
+/// `max`, `binnen`), a relative span (`next`) and a Dutch clock
+/// after `om` keep their own reading and the range after them stays
+/// whole, as on main. Genuine moves still split as shipped.
+#[test]
+fn a_length_that_is_no_move_keeps_its_range() {
+    use QueryComparisonOp::{Eq, Lte, Range};
+    type Full = (Vec<Row>, String);
+    let plan_rows = |language: &str, query: &str| -> (Full, Full) {
+        let plan = analyzer(language).analyze(query).unwrap();
+        let one = (rows(&analyzer(language), query), plan.free_text.clone());
+        let profile = turbo_query::QueryAnalysisProfile::builder()
+            .with_default_language(language)
+            .with_reference_date(Date::new(2026, 7, 14).unwrap())
+            .build()
+            .unwrap();
+        let result = profile.analyze(query).unwrap();
+        let prof: Vec<Row> = result
+            .temporal_filters()
+            .map(|(f, t)| (f.surface.clone(), QueryComparisonOp::Range, t.start_epoch_seconds, t.end_epoch_seconds))
+            .collect();
+        (one, (prof, result.free_text.clone()))
+    };
+    let week = |surface: &str| range(surface, "2026-07-14T00:00:00", "2026-07-18T00:00:00");
+    let mut failures = Vec::new();
+    let mut check = |language: &str,
+                     query: &str,
+                     want_one: Full,
+                     want_prof_surfaces: Vec<&str>,
+                     want_prof_free: &str| {
+        let (one, (prof, prof_free)) = plan_rows(language, query);
+        if one != want_one {
+            failures.push(format!("{language} {query:?} one pass:\n   got {one:?}\n  want {want_one:?}"));
+        }
+        let surfaces: Vec<&str> = prof.iter().map(|(s, ..)| s.as_str()).collect();
+        if surfaces != want_prof_surfaces || prof_free != want_prof_free {
+            failures.push(format!(
+                "{language} {query:?} profile:\n   got {surfaces:?} free {prof_free:?}\n  want {want_prof_surfaces:?} free {want_prof_free:?}"
+            ));
+        }
+    };
+    let eq = |surface: &str| (surface.to_owned(), Eq, None, None);
+    check(
+        "en",
+        "take one pill every 8 hours from tomorrow to Friday",
+        (
+            vec![eq("every 8 hours"), range("from tomorrow to Friday", "2026-07-15T00:00:00", "2026-07-18T00:00:00")],
+            "take one pill".into(),
+        ),
+        vec!["every 8 hours", "from tomorrow to Friday"],
+        "take one pill",
+    );
+    check(
+        "en",
+        "every 8 hours from today to Friday",
+        (vec![eq("every 8 hours"), week("from today to Friday")], "".into()),
+        vec!["every 8 hours", "from today to Friday"],
+        "",
+    );
+    check(
+        "es",
+        "cada 8 horas a partir de hoy hasta el viernes",
+        (vec![eq("cada 8 horas"), week("a partir de hoy hasta el viernes")], "".into()),
+        vec!["cada 8 horas", "a partir de hoy hasta el viernes"],
+        "",
+    );
+    check(
+        "nl",
+        "elke 8 uur vanaf vandaag tot vrijdag",
+        (vec![eq("elke 8 uur"), week("vanaf vandaag tot vrijdag")], "".into()),
+        vec!["elke 8 uur", "vanaf vandaag tot vrijdag"],
+        "",
+    );
+    check(
+        "en",
+        "each 30 minutes from today to Friday",
+        (vec![eq("each 30 minutes"), week("from today to Friday")], "".into()),
+        vec!["each 30 minutes", "from today to Friday"],
+        "",
+    );
+    check(
+        "en",
+        "delivery within 24 hours from today to Friday",
+        (
+            vec![range("within 24 hours", "2026-07-14T00:00:00", "2026-07-15T00:00:00"), week("from today to Friday")],
+            "delivery".into(),
+        ),
+        vec!["within 24 hours", "from today to Friday"],
+        "delivery",
+    );
+    check(
+        "en",
+        "up to 8 hours from today to Friday",
+        (vec![("up to 8 hours".to_owned(), Lte, None, None), week("from today to Friday")], "".into()),
+        vec!["8 hours", "from today to Friday"],
+        "",
+    );
+    check(
+        "en",
+        "max 8 hours from today to Friday",
+        (vec![("max 8 hours".to_owned(), Lte, None, None), week("from today to Friday")], "".into()),
+        vec!["8 hours", "from today to Friday"],
+        "max",
+    );
+    check(
+        "nl",
+        "binnen 24 uur vanaf vandaag tot vrijdag",
+        (
+            vec![
+                range("binnen 24 uur", "2026-07-14T00:00:00", "2026-07-15T00:00:00"),
+                week("vanaf vandaag tot vrijdag"),
+            ],
+            "".into(),
+        ),
+        vec!["binnen 24 uur", "vanaf vandaag tot vrijdag"],
+        "",
+    );
+    check(
+        "nl",
+        "winkel open om 9 uur vanaf morgen tot vrijdag",
+        (
+            vec![
+                ("9 uur".to_owned(), Range, Some(32_400), Some(36_000)),
+                range("vanaf morgen tot vrijdag", "2026-07-15T00:00:00", "2026-07-18T00:00:00"),
+            ],
+            "winkel open".into(),
+        ),
+        vec!["9 uur", "vanaf morgen tot vrijdag"],
+        "winkel open",
+    );
+    check(
+        "nl",
+        "om 20 uur vanaf vandaag tot vrijdag",
+        (vec![("20 uur".to_owned(), Range, Some(72_000), Some(75_600)), week("vanaf vandaag tot vrijdag")], "".into()),
+        vec!["20 uur", "vanaf vandaag tot vrijdag"],
+        "",
+    );
+    check(
+        "nl",
+        "om 14:30 uur vanaf vandaag tot vrijdag",
+        (
+            vec![("14:30 uur".to_owned(), Range, Some(52_200), Some(52_260)), week("vanaf vandaag tot vrijdag")],
+            "".into(),
+        ),
+        vec!["14:30 uur", "vanaf vandaag tot vrijdag"],
+        "",
+    );
+    check(
+        "en",
+        "next 48 hours from today to Friday",
+        (
+            vec![range("next 48 hours", "2026-07-14T00:00:00", "2026-07-16T00:00:00"), week("from today to Friday")],
+            "".into(),
+        ),
+        vec!["next 48 hours", "from today to Friday"],
+        "",
+    );
+    // `few` and `several` take a plural: before the adjective
+    // `second` or `minute` they stay free text, as on main.
+    check(
+        "en",
+        "several second homes in Spain",
+        (vec![], "several second homes Spain".into()),
+        vec![],
+        "several second homes Spain",
+    );
+    check("en", "few second hand cars", (vec![], "second hand cars".into()), vec![], "second hand cars");
+    check("en", "several minute details", (vec![], "several minute details".into()), vec![], "several minute details");
+    // Controls: genuine move-anchor ranges still split as shipped.
+    check(
+        "en",
+        "36 hours from today to tomorrow",
+        (
+            vec![
+                range("36 hours from today", "2026-07-15T12:00:00", "2026-07-15T13:00:00"),
+                range("tomorrow", "2026-07-15T00:00:00", "2026-07-16T00:00:00"),
+            ],
+            "".into(),
+        ),
+        vec!["36 hours from today", "tomorrow"],
+        "",
+    );
+    check(
+        "en",
+        "few hours after today to tomorrow",
+        (
+            vec![
+                range("few hours after today", "2026-07-14T03:00:00", "2026-07-14T04:00:00"),
+                range("tomorrow", "2026-07-15T00:00:00", "2026-07-16T00:00:00"),
+            ],
+            "".into(),
+        ),
+        vec!["few hours after today", "tomorrow"],
+        "",
+    );
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}

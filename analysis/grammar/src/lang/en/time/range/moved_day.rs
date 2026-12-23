@@ -114,6 +114,7 @@ fn moved(c: &Ctx<'_>, d: Duration, base: &Value, to: &[&str]) -> Option<Value> {
     let plain_day = point.time == TimeOfDay::None
         && point.date.is_day()
         && point.shift.is_zero()
+        && !super::move_anchor::length_stands_alone(c, c.start)
         && !(c.start..c.end).any(|i| super::move_anchor::range_keeps_named_day(c.word(i), point.date));
     if left_behind || (!always && starts_more && !plain_day) {
         return None;
