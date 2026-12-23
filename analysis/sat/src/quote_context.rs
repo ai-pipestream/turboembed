@@ -32,6 +32,9 @@ impl QuoteContextDetector {
     }
 }
 
+/// The opener of a closing quote this mode reads: corner brackets and
+/// curly quotes, for both languages. Title marks and fullwidth straight
+/// quotes are left to the rules.
 fn opener(c: char) -> Option<char> {
     match c {
         '」' => Some('「'),
@@ -187,6 +190,11 @@ mod tests {
             ("行く？」", "と聞いた。", false),
             ("『坊っちゃん』", "を読んだ。", false),
             ("「行く？」", "Next.", false),
+            // The quote's own script does not matter; the text after it does.
+            ("彼は“Really?”", "と言った。", true),
+            // Title marks are not quotes this mode reads.
+            ("《你要去吗？》", "是一首歌。", false),
+            ("〈行く？〉", "を読んだ。", false),
         ] {
             let text = [left, right].concat();
             let spans = spans(&[left, right]);

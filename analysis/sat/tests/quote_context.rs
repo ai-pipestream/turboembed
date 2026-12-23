@@ -37,6 +37,29 @@ fn registry_requires_explicit_bundle_and_language_and_records_model() {
     assert_eq!(run(&a, "京都です。大阪です。", Some("turboembed/tiny-sat")), [(0, 15), (15, 30)]);
 }
 
+/// The scored path on the tiny bundle. Its weights are no judge of a
+/// sentence, so the threshold picks the model's answer: at 1 no score is
+/// over it and the model keeps the document whole, at 0 it cuts after
+/// every token. The detector removes the cut after the quote only when
+/// the model keeps the quote and the attribution together, and a cut
+/// that is no candidate stays either way.
+#[test]
+fn a_candidate_cut_follows_the_model_and_other_cuts_stay() {
+    let mut registry = Registry::<dyn Step>::default();
+    registry.register(SatQuoteContextProvider);
+    let bundle = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/tiny-sat-bundle");
+    let spec = Spec { location: Some(bundle), options: Vec::new() }.with("device", "cpu").with("language", "ja");
+    let model = Some("turboembed/tiny-sat");
+    let text = "彼女は「行く？」と聞いた。私はうなずいた。";
+    let rules = Analyzer::builder().add(RuleSentenceDetector::new("ja")).build().unwrap();
+    let split = from_parts(text, &["彼女は「行く？」", "と聞いた。", "私はうなずいた。"]);
+    assert_eq!(run(&rules, text, None), split);
+    let whole = registry.pipeline(&[("sat-quote-context", spec.clone().with("threshold", "1"))], |b| b).unwrap();
+    assert_eq!(run(&whole, text, model), from_parts(text, &["彼女は「行く？」と聞いた。", "私はうなずいた。"]));
+    let every = registry.pipeline(&[("sat-quote-context", spec.with("threshold", "0"))], |b| b).unwrap();
+    assert_eq!(run(&every, text, model), split);
+}
+
 fn from_parts(text: &str, parts: &[&str]) -> ByteSpans {
     let mut end = 0;
     parts

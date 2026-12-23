@@ -70,7 +70,11 @@ step returns an error rather than running another detector.
 
 The step starts with the regular rule spans. It considers a cut only where a
 matched quote containing final question or exclamation punctuation is
-immediately followed by Han, Hiragana or Katakana text. It gives the document
+immediately followed by Han, Hiragana or Katakana text. The quotes it reads
+are the corner brackets `「」` and `『』` and the curly quotes `“”` and `‘’`,
+for either language, and the text inside the quote may be in any script.
+Other closers, such as the title marks `《》` and `〈〉` or fullwidth straight
+quotes, are not read, so the rules alone decide there. It gives the document
 to the selected model, with its normal window and threshold, rather than
 feeding it already separated spans. A cut can be removed when the exact
 quote endpoint was scored and the model places the punctuation, closer, and
