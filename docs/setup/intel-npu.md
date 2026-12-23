@@ -109,7 +109,8 @@ graph starts: `INPUT_TOKEN_IDS` or `INPUT_EMBEDDINGS`. Unset, the first
 artifact the device can run is loaded; a bundle without the one named is
 refused with `TURBO_E_BUNDLE_NO_ARTIFACT`. From the C interface,
 `turbo_model_desc.graph_input` makes the same choice and comes before
-the variable. A benchmark record names the input the run had.
+the variable. A benchmark record names the input the run had, and its
+file name has `-embeddings` for the `INPUT_EMBEDDINGS` graph.
 
 `TURBO_NPU_GRAPH_FORMAT` appears in records too, as the format the
 device selected. It is not a switch.

@@ -228,6 +228,7 @@ pub fn measure(plan: &RangePlan, p: &Provenance, recorded_at: String) -> Result<
     let ctx = rt.context(index)?;
     let model = ctx.load(&dir)?;
     let mi = model.info()?;
+    let graph_input = crate::measure::loaded_artifact(&bundle.manifest, &field(&mi.artifact_sha256))?.graph_input;
     let batch = plan.batch.unwrap_or(mi.max_batch.min(32));
     let seq = plan.seq.unwrap_or(mi.max_seq.min(256));
     let rows = Rows::dense(&reference, &tokenizer, batch, seq)?;
@@ -314,7 +315,7 @@ pub fn measure(plan: &RangePlan, p: &Provenance, recorded_at: String) -> Result<
             build: crate::api::version(),
             commit: p.commit.clone(),
             pushed_to: p.pushed_to.clone(),
-            settings: crate::measure::library_settings(&backend, &si),
+            settings: crate::measure::library_settings(&backend, &si, graph_input),
         },
         precision: record::precision_name(plan.precision).ok_or("precision is not a TURBO_PRECISION_* value")?.into(),
         compute_dtype: record::dtype_name(si.compute_dtype)
@@ -348,14 +349,16 @@ pub fn measure(plan: &RangePlan, p: &Provenance, recorded_at: String) -> Result<
     Ok(r)
 }
 
-/// The record's file name: machine, backend, precision, model and commit.
+/// The record's file name: machine, backend (`npu-embeddings` for the
+/// npu's INPUT_EMBEDDINGS graph), precision, model and commit.
 pub fn file_name(r: &RangeRecord) -> String {
     let mut model = slug(r.bundle.model_id.rsplit('/').next().unwrap_or(""));
     model.truncate(32);
     format!(
-        "{}.{}.ranges.{}.{}-{}.{}.json",
+        "{}.{}{}.ranges.{}.{}-{}.{}.json",
         slug(&r.machine.arch),
         slug(&r.device.backend),
+        crate::measure::graph_suffix(&r.library.settings),
         slug(r.precision.strip_prefix("PRECISION_").unwrap_or(&r.precision)),
         model.trim_end_matches('-'),
         r.bundle.manifest_sha256.get(..8).unwrap_or(""),
