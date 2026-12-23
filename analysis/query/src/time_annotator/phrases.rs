@@ -38,6 +38,27 @@ pub(super) fn right_before_now(text: &str, starts: &[u32], ends: &[u32], k: usiz
     k + 1 == next && word_at(text, starts, ends, k, "right") && word_at(text, starts, ends, next, "now")
 }
 
+/// Whether a non-Spanish window ending in a guarded suffix (`or
+/// earlier`, `or later`, a glued bound) or in `of` is parsed one
+/// token past its end, so the grammar can check what follows.
+pub(super) fn peeks_after_guarded_suffix(
+    text: &str,
+    starts: &[u32],
+    ends: &[u32],
+    tok_lo: usize,
+    tok_hi: usize,
+    n: usize,
+) -> bool {
+    let token = |k: usize| text.get(starts[k] as usize..ends[k] as usize).unwrap_or_default();
+    tok_hi < n
+        && tok_hi >= tok_lo + 2
+        && (with_lowercase(token(tok_hi - 2), |connector| {
+            with_lowercase(token(tok_hi - 1), |suffix| {
+                connector == "or" && (matches!(suffix, "earlier" | "later") || glued_bound_suffix(suffix))
+            })
+        }) || with_lowercase(token(tok_hi - 1), |word| word == "of"))
+}
+
 pub(super) fn build_common_phrases(
     inner: &TimeAnnotator,
     phrases: &'static [&'static str],

@@ -516,15 +516,7 @@ impl QueryTimeAnnotator {
                 end
             } else if event_anchor || self.is_spanish && (word(tok_hi - 1, "hora") || word(tok_hi - 1, "horas")) {
                 ends.get(tok_hi + 1).map_or(text.len(), |&end| end as usize)
-            } else if !self.is_spanish
-                && tok_hi < n
-                && tok_hi >= tok_lo + 2
-                && (with_lowercase(token(tok_hi - 2), |connector| {
-                    with_lowercase(token(tok_hi - 1), |suffix| {
-                        connector == "or" && (matches!(suffix, "earlier" | "later") || glued_bound_suffix(suffix))
-                    })
-                }) || with_lowercase(token(tok_hi - 1), |word| word == "of"))
-            {
+            } else if !self.is_spanish && phrases::peeks_after_guarded_suffix(text, starts, ends, tok_lo, tok_hi, n) {
                 ends[tok_hi] as usize
             } else if self.is_spanish
                 && let Some(end) = bare_hour_follower_end(text, starts, ends, tok_hi)
