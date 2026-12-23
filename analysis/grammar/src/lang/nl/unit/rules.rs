@@ -63,9 +63,10 @@ fn prefix_amount(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     prefix_amount_at(&v[0], &v[1], ctx, ctx.start, false)
 }
 /// `min € 5`, `negatief €5`: a negation word before prefix money
-/// negates it, as it does before the number in `min 5 euro`.
+/// negates it, as it does before the number in `min 5 euro`. `min`
+/// right after digits is minutes, so `30 min €45` keeps its price.
 fn neg_prefix_amount(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
-    prefix_amount_at(&v[1], &v[2], ctx, ctx.start + 1, true)
+    crate::lang::nl::negation_opens(ctx, ctx.start).then(|| prefix_amount_at(&v[1], &v[2], ctx, ctx.start + 1, true))?
 }
 fn prefix_amount_at(unit_v: &Value, num_v: &Value, ctx: &Ctx<'_>, at: usize, negated: bool) -> Option<Value> {
     // A half the number took in before a unit of its own is that
@@ -138,7 +139,11 @@ fn hundredths(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     // amount back unsigned: in `min €5 één cent` the signed `min €5`
     // stands and `één cent` is free, as [`whole_money`] already refuses
     // the signed amount a cents reading of its own.
-    if ctx.before().is_some_and(|p| matches!(ctx.word(p), "min" | "negatief")) {
+    // A `min` that is minutes (`30 min €5 één cent`) negates nothing.
+    if ctx
+        .before()
+        .is_some_and(|p| matches!(ctx.word(p), "min" | "negatief") && crate::lang::nl::negation_opens(ctx, p))
+    {
         return None;
     }
     if n >= Dec::from_i64(1).shift(exponent)? || !q.value().is_integer() && (exponent != 2 || n >= Dec::from_i64(10)) {

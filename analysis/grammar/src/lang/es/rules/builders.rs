@@ -124,12 +124,10 @@ pub(super) fn opens_word(ctx: &Ctx<'_>) -> bool {
     !(first.glued && ctx.before().is_some_and(|p| ctx.lexeme(p).kind == Kind::Word))
 }
 
-/// Whether `menos` before a number makes it negative: not after another
-/// number (`siete menos cuarto`), nor in `al menos`, `lo menos`, `por lo
-/// menos` or `no menos` (no less than).
+/// Whether `menos` before a number makes it negative, as
+/// [`menos_negates`] tells.
 pub(super) fn menos_opens(ctx: &Ctx<'_>) -> bool {
-    let Some(p) = ctx.before() else { return true };
-    !(counts(ctx, p) || matches!(ctx.word(p), "al" | "lo" | "no" | "ni"))
+    menos_negates(ctx, ctx.start)
 }
 
 // Integers.

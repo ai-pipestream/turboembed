@@ -1,7 +1,7 @@
 use super::*;
 use crate::dec::Dec;
 use crate::engine::{Build, Item, glued, glued_word, node, node_if, opt_glued_word, opt_word, word};
-use crate::lang::es::{NUM, SCALE, counts};
+use crate::lang::es::{NUM, SCALE, menos_negates};
 use crate::unit::{Area, Minor, Volume};
 use lexicon::Words;
 
@@ -32,19 +32,14 @@ fn whole_money(v: &Value) -> bool {
 fn non_negative(v: &Value) -> bool {
     v.num().is_some_and(|n| !n.value.is_negative())
 }
-/// Whether `menos` at the match's first lexeme opens a negation, as
-/// `b_neg_word` asks before a number: not after another number, nor
-/// in `al menos`, `lo menos` or `no menos` (no less than).
-fn menos_opens(ctx: &Ctx<'_>) -> bool {
-    ctx.before().is_none_or(|p| !(counts(ctx, p) || matches!(ctx.word(p), "al" | "lo" | "no" | "ni")))
-}
 fn prefix_amount(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     prefix_amount_at(v, ctx, ctx.start, false)
 }
 /// `menos €5`: `menos` before prefix money negates it, as it does
-/// before the number in `menos 5 euros`.
+/// before the number in `menos 5 euros`, where [`menos_negates`] lets
+/// it: `al menos €5` and `más o menos €5` are no negation.
 fn neg_prefix_amount(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
-    menos_opens(ctx).then(|| prefix_amount_at(v, ctx, ctx.start + 1, true))?
+    menos_negates(ctx, ctx.start).then(|| prefix_amount_at(v, ctx, ctx.start + 1, true))?
 }
 fn prefix_amount_at(v: &[Value], ctx: &Ctx<'_>, at: usize, negated: bool) -> Option<Value> {
     // A half the number took in before a unit of its own is that
@@ -89,9 +84,7 @@ fn hundredths(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     // the amount back unsigned: in `menos €5 con 50` the signed
     // `menos €5` stands, as the Dutch hundredths refuse after `min`.
     // A `menos` that opens no negation (`al menos`) still compounds.
-    if let Some(p) = ctx.before().filter(|&p| ctx.word(p) == "menos")
-        && (p == 0 || !(counts(ctx, p - 1) || matches!(ctx.word(p - 1), "al" | "lo" | "no" | "ni")))
-    {
+    if ctx.before().is_some_and(|p| ctx.word(p) == "menos" && menos_negates(ctx, p)) {
         return None;
     }
     let Value::Quantity(q) = v[0] else { return None };

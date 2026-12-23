@@ -178,5 +178,14 @@ pub(crate) fn keep(rules: &[Rule], output: Output, node: &Node, ctx: &Ctx<'_>) -
     }
 }
 
+/// Whether the negation word at lexeme `at` opens a negation. `min`
+/// right after digits is minutes, never a sign: `10 min 5 euro` and
+/// `massage 30 min €45` are a length and an amount. After a number
+/// word it still negates (`twintig min 5 euro en een half`).
+pub(crate) fn negation_opens(ctx: &Ctx<'_>, at: usize) -> bool {
+    let digits = |i: usize| ctx.lexeme(i).kind == crate::engine::Kind::Numeral;
+    !(ctx.word(at) == "min" && at.checked_sub(1).is_some_and(digits))
+}
+
 #[cfg(test)]
 mod tests;

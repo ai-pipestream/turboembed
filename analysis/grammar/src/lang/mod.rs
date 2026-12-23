@@ -237,6 +237,14 @@ pub(crate) fn half_ends_before_own_unit(ctx: &crate::engine::Ctx<'_>, link: &str
 /// `USD 5 and a half liter`): that count is the money's, so reading
 /// it again with the unit after the half would spend it twice. The
 /// money and the half with its unit are the two amounts there.
+///
+/// A code opens money here only in capitals, as a word that merely
+/// spells one opens none: `all 5 and a half liters` is 5.5 liters.
+/// A sign or code right after digits closes the amount before it, so
+/// the count after it is free: `20€ 2 y medio litros` is 20 euros and
+/// 2.5 liters, `20 USD 2 and a half liters` 20 dollars and 2.5 liters.
+/// Only a count glued to a sign that stands apart from those digits is
+/// still that sign's: `$20 $2 and a half liters`.
 pub(crate) fn half_count_is_prefix_money(ctx: &crate::engine::Ctx<'_>) -> bool {
     use crate::engine::Kind;
     use turbo_unicode::category::{GeneralCategory, general_category};
@@ -244,8 +252,15 @@ pub(crate) fn half_count_is_prefix_money(ctx: &crate::engine::Ctx<'_>) -> bool {
     let Some(before) = ctx.before() else { return false };
     let sign = ctx.punct(before).is_some_and(|c| general_category(c) == GeneralCategory::Sc);
     let coded = ctx.lexeme(before).kind == Kind::Word
+        && !ctx.raw(before).chars().any(turbo_unicode::props::lowercase)
         && crate::unit::currency::CODES.iter().any(|(code, _)| *code == ctx.word(before));
-    half_inside && (sign || coded)
+    // The letters of a nation dollar (`US$`, `C$`) open with their sign.
+    let lettered = sign && ctx.lexeme(before).glued && before > 0 && ctx.lexeme(before - 1).kind == Kind::Word;
+    let opener = if lettered { before - 1 } else { before };
+    let closes_amount = opener > 0
+        && ctx.lexeme(opener - 1).kind == Kind::Numeral
+        && !(ctx.lexeme(ctx.start).glued && !ctx.lexeme(opener).glued);
+    half_inside && (sign || coded) && !closes_amount
 }
 
 #[cfg(test)]
