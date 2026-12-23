@@ -273,11 +273,11 @@ fn a_negated_head_split_after_its_negation_sums_nothing() {
                 vec![length("less than 2 days", Lt, 2 * DAY_MS), length("3 days", Eq, 3 * DAY_MS)],
                 "not",
             ),
-            ("no - less 2 days and 3 days", apart("2 days", "3 days"), "less"),
+            ("no - less 2 days and 3 days", apart("2 days", "3 days"), "no less"),
             (
                 "no - more than 2 days and 3 days",
                 vec![length("more than 2 days", Gt, 2 * DAY_MS), length("3 days", Eq, 3 * DAY_MS)],
-                "",
+                "no",
             ),
             // Controls: the negation joins its cue, so the sum stays.
             ("no less 2 days and 3 days", vec![length("no less 2 days and 3 days", Gte, 5 * DAY_MS)], ""),
@@ -285,8 +285,8 @@ fn a_negated_head_split_after_its_negation_sums_nothing() {
         ],
     );
     for (query, want, free) in [
-        ("no\nmore than 2 days and 3 days", vec!["more than 2 days", "3 days"], ""),
-        ("no - less 2 days and 3 days", vec!["2 days", "3 days"], "less"),
+        ("no\nmore than 2 days and 3 days", vec!["more than 2 days", "3 days"], "no"),
+        ("no - less 2 days and 3 days", vec!["2 days", "3 days"], "no less"),
     ] {
         let profile = QueryAnalysisProfile::builder()
             .with_default_language("en")

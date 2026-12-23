@@ -499,8 +499,8 @@ fn a_relative_word_owned_by_a_preceding_period_is_not_stolen() {
         ("el mes pasado fin de semana de pascua", &[MES, PAS], ""),
         ("el año pasado fin de semana de navidad", &[("el año pasado", "2025-01-01", "2026-01-01"), NAV], ""),
         ("viernes pasado fin de semana de navidad", &[("viernes pasado", "2026-07-10", "2026-07-11"), NAV], ""),
-        ("el verano pasado fin de semana de navidad", &[NAV], "verano pasado"),
-        ("el invierno próximo fin de semana de navidad", &[NAV], "invierno próximo"),
+        ("el verano pasado fin de semana de navidad", &[("verano pasado", "2025-06-01", "2025-09-01"), NAV], ""),
+        ("el invierno próximo fin de semana de navidad", &[("invierno próximo", "2027-12-01", "2028-03-01"), NAV], ""),
         ("fiesta pasado fin de semana de navidad", &[PAST_NAV], "fiesta"),
         // `la noche pasada` is no mention of its own.
         ("la noche pasada fin de semana de navidad", &[NAV], "noche pasada"),

@@ -475,7 +475,7 @@ fn a_head_that_cannot_take_the_move_keeps_its_length() {
             vec![row("no longer than 36 hours", Lte, None, None), after_xmas.clone()],
             "",
             vec!["36 hours", "after christmas"],
-            "longer",
+            "no longer",
         ),
         (
             "en",
@@ -483,7 +483,7 @@ fn a_head_that_cannot_take_the_move_keeps_its_length() {
             vec![row("not longer than 36 hours", Lte, None, None), after_xmas.clone()],
             "",
             vec!["36 hours", "after christmas"],
-            "longer",
+            "not longer",
         ),
         (
             "en",
@@ -507,7 +507,7 @@ fn a_head_that_cannot_take_the_move_keeps_its_length() {
             vec![row("no shorter than 36 hours", Gte, None, None), before_xmas.clone()],
             "",
             vec!["36 hours", "before christmas"],
-            "shorter",
+            "no shorter",
         ),
         (
             "en",

@@ -351,7 +351,7 @@ fn a_tolerance_or_negator_before_the_negation_word_negates_nothing() {
             ("plus or minus 5 dollars", &[("5 dollars", Eq, 5.0)], "plus minus"),
             ("non negative $5 balance", &[("$5", Eq, 5.0)], "non negative balance"),
             ("non negative 5 dollars", &[("5 dollars", Eq, 5.0)], "non negative"),
-            ("not minus $5", &[("$5", Eq, 5.0)], "minus"),
+            ("not minus $5", &[("$5", Eq, 5.0)], "not minus"),
             ("minus $5", &[("minus $5", Eq, -5.0)], ""),
             ("minus 5 dollars", &[("minus 5 dollars", Eq, -5.0)], ""),
         ],
@@ -532,16 +532,16 @@ fn english_tolerances_and_not_keep_their_readings() {
             ("plus and minus 5 dollars", &[("5 dollars", Eq, 5.0)], "plus minus"),
             ("plus/minus 5 degrees", &[("5 degrees", Eq, 5.0)], "plus minus"),
             ("plus minus 5 degrees", &[("5 degrees", Eq, 5.0)], "plus minus"),
-            ("is it not negative 5 degrees", &[("negative 5 degrees", Eq, -5.0)], ""),
-            ("not minus 5 degrees", &[("minus 5 degrees", Eq, -5.0)], ""),
-            ("not minus 5 dollars", &[("minus 5 dollars", Eq, -5.0)], ""),
-            ("not minus 5 kg", &[("minus 5 kg", Eq, -5.0)], ""),
+            ("is it not negative 5 degrees", &[("negative 5 degrees", Eq, -5.0)], "not"),
+            ("not minus 5 degrees", &[("minus 5 degrees", Eq, -5.0)], "not"),
+            ("not minus 5 dollars", &[("minus 5 dollars", Eq, -5.0)], "not"),
+            ("not minus 5 kg", &[("minus 5 kg", Eq, -5.0)], "not"),
             // Controls: `non` still drops the sign, the symbol form
             // after `not` is untouched, and a plain negation signs.
             ("non negative 5 degrees", &[("5 degrees", Eq, 5.0)], "non negative"),
             ("non negative 5 dollars", &[("5 dollars", Eq, 5.0)], "non negative"),
             ("non negative $5", &[("$5", Eq, 5.0)], "non negative"),
-            ("not minus $5", &[("$5", Eq, 5.0)], "minus"),
+            ("not minus $5", &[("$5", Eq, 5.0)], "not minus"),
             ("minus $5 and a half", &[("minus $5 and a half", Eq, -5.5)], ""),
             ("minus 5 degrees", &[("minus 5 degrees", Eq, -5.0)], ""),
         ],
@@ -552,7 +552,7 @@ fn english_tolerances_and_not_keep_their_readings() {
     );
     assert_eq!(
         profile_money("en", "not minus 5 dollars"),
-        (vec![("minus 5 dollars".to_owned(), "-5".to_owned())], String::new())
+        (vec![("minus 5 dollars".to_owned(), "-5".to_owned())], "not".to_owned())
     );
 }
 

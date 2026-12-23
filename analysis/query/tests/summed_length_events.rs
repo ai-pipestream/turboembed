@@ -198,7 +198,7 @@ fn a_negation_apart_from_its_head_sums_nothing() {
         "en",
         &[
             ("no\nless 2 days and 3 days", "2 days: Eq 48h | 3 days: Eq 72h | no less"),
-            ("no - less 2 days and 3 days", "2 days: Eq 48h | 3 days: Eq 72h | less"),
+            ("no - less 2 days and 3 days", "2 days: Eq 48h | 3 days: Eq 72h | no less"),
             ("no\nmore than 2 days and 3 days", "more than 2 days: Gt 48h | 3 days: Eq 72h | no"),
             ("no-less 2 days and 3 days", "no-less 2 days and 3 days: Gte 120h | "),
             ("no more than\n2 days and 3 days", "no more than/2 days and 3 days: Lte 120h | "),
