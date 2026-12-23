@@ -105,7 +105,8 @@ impl TimeAnnotator {
     }
 
     /// Include the final named day, numbered week, calendar month, quarter,
-    /// half or year of a date range through the midnight after that period.
+    /// season, half or year of a date range through the midnight after that
+    /// period.
     ///
     /// A period named from the reference (`to next week`, `to next month`)
     /// ends the same way, at the start of the period after it.
@@ -182,7 +183,7 @@ struct Reading {
     unresolved: bool,
 }
 
-/// A bare named endpoint (a day, week, month, quarter, half or year), or
+/// A bare named endpoint (a day, week, month, quarter, season, half or year), or
 /// a period named from the reference (`next week`, `this weekend`, `next
 /// fortnight`), includes its whole period: the end moves from the period's
 /// start to the start of the period after it. Use the resolved year for
@@ -195,7 +196,7 @@ fn exclusive_end(date: DateSpec, end: i64) -> Option<i64> {
         DateSpec::Cal { .. } => day()?.plus_months(1)?,
         DateSpec::Week { .. } | DateSpec::MonthWeek { .. } => day()?.plus_weeks(1)?,
         DateSpec::Decade { .. } => day()?.plus_years(10)?,
-        DateSpec::Quarter { .. } => day()?.plus_months(3)?,
+        DateSpec::Quarter { .. } | DateSpec::Season { .. } => day()?.plus_months(3)?,
         DateSpec::Half { .. } => day()?.plus_months(6)?,
         DateSpec::Fortnight { .. } => day()?.plus_weeks(2)?,
         DateSpec::Rel { grain, .. } | DateSpec::PeriodOfDay { grain, .. } => match grain {
