@@ -90,6 +90,28 @@ class ScoringTests(unittest.TestCase):
             self.assertEqual(totals["head"]["expected"], "6")
             self.assertEqual(totals["head"]["matched"], "5")
 
+    def test_real_collector_lines_score_as_labelled(self):
+        # golden.tsv holds lines the collector wrote for six cases that
+        # every profile reads as labelled. The collector's own test, under
+        # cargo test, holds it to these lines. Here they go through the
+        # reader and the label translation, so the two sides of the format
+        # are checked against one file.
+        golden = Path(__file__).with_name("golden.tsv")
+        lines = golden.read_text(encoding="utf-8").splitlines()
+        cases = {k: c for k, c in self.cases.items() if k in {line.split("\t")[0] for line in lines}}
+        self.assertEqual(len(lines), 15 * len(cases))
+        rows = observations(golden, cases)
+        kinds = set()
+        for key in keys(cases):
+            ident, ref, _, layer = key
+            c = cases[ident]
+            readings, free = rows[key]
+            self.assertEqual(readings, expected(c, ref, layer), key)
+            residual = "" if c.residual == "-" else c.residual
+            self.assertEqual(free, residual if layer == "planner" else "", key)
+            kinds.update(r.split("|")[2] for r in readings)
+        self.assertEqual(kinds, {"Date", "DateRange", "Time", "Money", "Quantity"})
+
     def test_missing_or_duplicate_records_fail_closed(self):
         self.assertEqual(len(set(keys(self.cases))), 15 * len(self.cases))
         row = "e01\t2026-07-14\ten\tplanner\t\tjuly 31 2\n"

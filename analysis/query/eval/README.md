@@ -15,6 +15,19 @@ to compare other trusted local revisions. The driver builds the same Rust
 example in a fresh archive of each revision. It passes only the case ID,
 language and input text to the collector. It never changes the checkout.
 
+The example is this checkout's `analysis/query/examples/date_readings.rs`,
+copied over each archive's own, so one collector reads both revisions. Each
+revision must offer what it calls: the six `TimeAnnotator` constructors and
+`find`, `OnePassQueryAnalyzer::builder` with a default language and a
+reference date, and the filter payloads it prints. A revision without them
+does not build, and the comparison stops there.
+
+The collector reads no clock and no time zone. A reference is a calendar
+day, and every bound is a count of seconds from 1970-01-01 on that
+calendar with no offset, so the observations are the same under any `TZ`.
+The output directory must not exist: the driver creates it and stops if it
+is already there.
+
 ## How to review the labels
 
 Review [the corpus](../../grammar/eval/date_ranges.tsv) before consulting
@@ -58,6 +71,13 @@ any disagreements separately. Never regenerate labels from a parser run.
 scoring code. `base.tsv` and `head.tsv` contain raw observations. Missing,
 duplicate or unexpected observations stop the comparison.
 
+`golden.tsv` holds the lines the collector wrote for six cases that every
+profile reads as labelled. `cargo test -p turbo-query --example
+date_readings` holds the collector to those lines, and the scorer's tests
+read the same file against the labels. A renamed kind or a moved field
+fails one of the two instead of moving a score. The same Rust test pins the
+label file, so a changed row fails until it has been reviewed.
+
 `cases.tsv` reports gold and observed readings and free text separately.
 Each reading records the outer and inner spans, kind, relation and normalized
 value. Dates use local seconds since 1970-01-01. Clocks use seconds since
@@ -83,6 +103,10 @@ profile. They are repeated measurements of the same texts.
   per-case differences for parser errors.
 
 ## First comparison
+
+These numbers are the default comparison, with the label file at SHA-256
+`36e660f586698afbff0eefab3937e336a458806255abbfbf115ae17444fd002d`, the
+`date_ranges.tsv` line of its manifest.
 
 On the 42 held-out inputs the two time grammars each matched 126/126 rows
 on the optimized revision, up from 78/126. For same-language plans, exact
