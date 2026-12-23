@@ -453,11 +453,11 @@ impl turbo_analysis::Annotator for QueryCursorNumericAnnotator {
                 for (ix, sp) in found.spans.iter() {
                     // The numeric reader always emits percentages. Leave
                     // those to the language grammar even in a clock query.
-                    if !found.is_percent(ix) {
-                        clock.push(turbo_analysis_layers::QuantityMention {
-                            span: Span::new(sp.start + off, sp.end + off),
-                            ..found.get(ix)
-                        });
+                    // The 1200 of `max € 1200 min 60 m2` is a price, so the
+                    // `min` after it is no minutes.
+                    let span = Span::new(sp.start + off, sp.end + off);
+                    if !found.is_percent(ix) && !extract::min_after_price(text, span) {
+                        clock.push(turbo_analysis_layers::QuantityMention { span, ..found.get(ix) });
                     }
                 }
             }

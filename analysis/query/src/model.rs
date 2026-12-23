@@ -444,6 +444,44 @@ pub(crate) fn point_end_from_grain(start_seconds: i64, grain: TimeGrain) -> i64 
     start_seconds.saturating_add(step)
 }
 
+/// Whether the `menos` at token `idx` can be a sign, as the
+/// grammar's `menos_negates` decides it: not in `al menos`, `lo
+/// menos`, `cuanto menos`, `cuando menos`, `no menos`, `ni menos`
+/// or the `más menos` spellings of about, with a word in the
+/// paragraph before it no context for it, and only before an
+/// amount it could sign. A `menos` that signs nothing (`menos de
+/// 200000 euros`, less than that price; `menos ruido`; a trailing
+/// `menos`) switches no grammar on, so the bare count after the
+/// money that follows it stays a count and no hundredths.
+fn menos_can_sign(text: &str, starts: &[u32], ends: &[u32], idx: usize) -> bool {
+    let tok = |i: usize| text.get(starts[i] as usize..ends[i] as usize);
+    let is = |i: Option<usize>, words: &[&str]| {
+        i.and_then(&tok).is_some_and(|w| crate::lang_model::with_lowercase(w, |l| words.contains(&l)))
+    };
+    let joins = |from: usize| {
+        !turbo_grammar::engine::paragraph_break_in(text.get(ends[from] as usize..starts[idx] as usize).unwrap_or(""))
+    };
+    let prev = idx.checked_sub(1).filter(|&p| joins(p));
+    let more = &["más", "mas", "ma\u{301}s"];
+    if is(prev, &["al", "lo", "no", "ni", "cuanto", "cuando"]) || is(prev, more) {
+        return false;
+    }
+    if is(prev, &["o", "y"]) && is(prev.and_then(|p| p.checked_sub(1)).filter(|&q| joins(q)), more) {
+        return false;
+    }
+    let Some(next) = (idx + 1 < starts.len()).then(|| tok(idx + 1)).flatten() else { return false };
+    next.chars().any(char::is_numeric)
+        || next.contains(['€', '$', '£', '¥'])
+        || crate::lang_model::with_lowercase(next, |l| {
+            matches!(l, "un" | "una" | "medio" | "media")
+                || l.len() == 3
+                    && l.bytes().all(|b| b.is_ascii_alphabetic())
+                    && !next.bytes().any(|b| b.is_ascii_lowercase())
+                    && Currency::new([0, 1, 2].map(|i| l.as_bytes()[i].to_ascii_uppercase())).is_some()
+        })
+        || turbo_grammar::lang::es::is_number_word(&crate::lang_model::compose_es_accents(next))
+}
+
 pub(crate) fn has_grammar_trigger(text: &str, tokens: &turbo_analysis_layers::Tokens) -> bool {
     if text.as_bytes().contains(&b'/')
         && text.match_indices('/').any(|(i, _)| {
@@ -505,6 +543,11 @@ pub(crate) fn has_grammar_trigger(text: &str, tokens: &turbo_analysis_layers::To
                     }
                 }
                 let is_rel = matches!(lower, "last" | "next" | "this" | "past" | "previous" | "coming");
+                if lower == "menos" && !menos_can_sign(text, starts, ends, idx) {
+                    prev_rel = false;
+                    prev_article = false;
+                    return false;
+                }
                 if crate::lang_model::is_grammar_trigger(lower) {
                     if lower == "quarter" && prev_rel {
                         prev_rel = false;

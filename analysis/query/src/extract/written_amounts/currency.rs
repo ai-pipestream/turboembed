@@ -1,4 +1,6 @@
 use turbo_analysis::Span;
+use turbo_analysis_layers::Currency;
+use turbo_numeric::money::{is_iso_currency, is_test_currency};
 
 use super::is_whole;
 use crate::model::QueryFilter;
@@ -79,6 +81,81 @@ pub(crate) fn is_currency_adjacent(src: &str, start: usize, end: usize) -> bool 
         || (after.next().is_some_and(is_price_sign)
             && !after.next().is_some_and(|c| c.is_ascii_digit())
             && plain_amount(src, start, end))
+}
+
+/// Whether the minutes at `span` are the count of a price and the
+/// `min` of what follows it: `€ 1200 min 60 m2` and `EUR 1200 MIN 60
+/// M2` are a price and a minimum. The sign or the code stands apart
+/// from the number it opens. After a count of its own it closes that
+/// price instead (`20 € 30 min`, `twintig EUR 30 min`), but a count in
+/// the paragraph before it is no amount of its own. Capitals also
+/// spell words, so a code needs an amount after the `min`: `ALL 30
+/// MIN WORKOUTS` keeps its minutes.
+pub(crate) fn min_after_price(src: &str, span: Span) -> bool {
+    let (head, count) = (&src[..span.start as usize], &src[span.range()]);
+    let mark = head.trim_end();
+    if !super::is_space(&head[mark.len()..])
+        || !crate::lang_model::with_lowercase(count, |c| ["min", "mín", "mi\u{301}n"].iter().any(|m| c.ends_with(m)))
+    {
+        return false;
+    }
+    let before = match mark.strip_suffix(is_price_sign) {
+        // The letters of `US$` belong to the sign.
+        Some(h) => h.trim_end_matches(|c: char| c.is_ascii_uppercase()),
+        None => match strip_code(mark) {
+            Some(h) if amount_follows(&src[span.end as usize..]) => h,
+            _ => return false,
+        },
+    };
+    let own = before.trim_end();
+    !(super::joins_words(&before[own.len()..])
+        && own
+            .rsplit(char::is_whitespace)
+            .next()
+            .is_some_and(|w| w.ends_with(|c: char| c.is_ascii_digit()) || counts(w)))
+}
+
+/// Codes that also spell a common word, so the money grammars read
+/// them as money only in capitals (`10 TRY`, never `try 10`): the
+/// English grammar's ambiguous codes, which hold the shared pack's
+/// word codes (`all`, `cop`, `dem`, `esp`, `mad`, `pen`, `try`).
+const WORD_CODES: &[[u8; 3]] = &[
+    *b"all", *b"bam", *b"bob", *b"cad", *b"cop", *b"cup", *b"dem", *b"dop", *b"ern", *b"esp", *b"gel", *b"gip",
+    *b"imp", *b"kgs", *b"lak", *b"mad", *b"mnt", *b"mop", *b"nad", *b"pen", *b"php", *b"ron", *b"rub", *b"sar",
+    *b"sek", *b"sos", *b"try",
+];
+
+/// `text` without the currency code that ends it: three letters in
+/// any case that stand as a word and name a currency the money
+/// reader reads (`EUR`, `eur` and `Eur` alike, as the unit grammars
+/// fold a code to capitals). A code that spells a word counts only
+/// in capitals, as the grammars read it.
+fn strip_code(text: &str) -> Option<&str> {
+    let (rest, written) = text.split_at_checked(text.len().checked_sub(3)?)?;
+    let b: &[u8; 3] = written.as_bytes().try_into().ok()?;
+    let code = Currency::new(b.map(|x| x.to_ascii_uppercase()))?;
+    let word_in_small = b.iter().any(u8::is_ascii_lowercase) && WORD_CODES.contains(&b.map(|x| x.to_ascii_lowercase()));
+    (!word_in_small && !rest.ends_with(char::is_alphanumeric) && is_iso_currency(code) && !is_test_currency(code))
+        .then_some(rest)
+}
+
+/// Whether an amount follows a `min`, with the dot of its short form
+/// or without: digits, a number word, a price sign or a code.
+fn amount_follows(rest: &str) -> bool {
+    let rest = rest.strip_prefix('.').unwrap_or(rest);
+    let next = rest.trim_start();
+    let word = next.split(char::is_whitespace).next().unwrap_or_default();
+    super::is_space(&rest[..rest.len() - next.len()])
+        && (word.starts_with(|c: char| c.is_ascii_digit() || is_price_sign(c))
+            || strip_code(word) == Some("")
+            || counts(word))
+}
+
+/// Whether `word` is a written cardinal and no article.
+fn counts(word: &str) -> bool {
+    crate::lang_model::with_lowercase(word, |w| {
+        !matches!(w, "a" | "an" | "un" | "una" | "een") && super::is_number_word(w)
+    })
 }
 
 struct PricedFraction {

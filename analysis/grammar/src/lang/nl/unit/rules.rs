@@ -1,7 +1,7 @@
 use super::*;
 use crate::dec::Dec;
 use crate::engine::{Build, Item, glued, glued_word, node, node_if, opt_word, word};
-use crate::lang::nl::{DOZEN, NUM, SCALE};
+use crate::lang::nl::{DOZEN, NEG_WORD, NUM, SCALE};
 use crate::unit::{Angle, Area, CurrencyUnit, Generic, Volume};
 use crate::value::Quantity;
 use lexicon::Words;
@@ -30,8 +30,108 @@ fn minor(v: &Value) -> bool {
 fn whole_money(v: &Value) -> bool {
     matches!(v, Value::Quantity(q) if matches!(q.unit(), Unit::Currency(c) if c.has_hundredths()) && (q.value().is_integer() || cny_tenths(*q)) && !q.value().is_negative())
 }
+/// [`whole_money`] under either sign: `min €5` and `min 5 euro` take
+/// their minor unit too (`min €5 en 50 cent`).
+fn signed_whole_money(v: &Value) -> bool {
+    matches!(v, Value::Quantity(q) if matches!(q.unit(), Unit::Currency(c) if c.has_hundredths()) && (q.value().is_integer() || cny_tenths(*q)))
+}
 fn amount(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
-    with_unit(v[0].num()?.value, v[1].unit()?, ctx)
+    // The count of prefix money is spent there: `€5 en een half liter`
+    // is no 5.5 liters.
+    if crate::lang::half_count_is_prefix_money(ctx) {
+        return None;
+    }
+    // A bare `min` before a whole amount of word money is its
+    // minimum, as before prefix money: `huur min 500 euro per
+    // maand` signs nothing. Only a half or a named minor unit of
+    // the amount itself, or a subtraction after a first amount,
+    // carries its sign. A decimal amount keeps the sign its halved
+    // twin has (`min 3,5 euro per uur` reads as `min 3 euro en een
+    // half per uur`).
+    let value = v[0].num()?.value;
+    if value.is_negative()
+        && value.is_integer()
+        && matches!(v[1].unit()?, Unit::Currency(_))
+        && !min_signs_word_money(ctx)
+    {
+        return None;
+    }
+    with_unit(value, v[1].unit()?, ctx)
+}
+
+/// Whether the word at lexeme `i` names a minor unit of money, by
+/// the lexicon entry of its word: every word of `lexicon::WORDS`
+/// stands there as a RAW entry indexing it, as in `money_token`.
+fn minor_word(ctx: &Ctx<'_>, i: usize) -> bool {
+    DUTCH_UNITS.lexicon().lookup(ctx.word(i)).iter().any(|e| {
+        e.dim == RAW
+            && matches!(
+                crate::lang::unit_pack::word::<lexicon::Words>(e.value).expect("a unit word entry").unit,
+                Unit::Currency(CurrencyUnit::Minor(_) | CurrencyUnit::Generic(Generic::Cent))
+            )
+    })
+}
+
+/// Whether a named minor unit follows lexeme `at`: `50 cent`, with
+/// an `en` before the count allowed (`en 50 cent`, `één cent`).
+fn named_minor_after(ctx: &Ctx<'_>, at: usize) -> bool {
+    let len = ctx.lexed.len();
+    let count = at + usize::from(at < len && ctx.word(at) == "en");
+    count + 1 < len && crate::lang::nl::counts(ctx, count) && minor_word(ctx, count + 1)
+}
+
+/// Whether a half of the money itself follows the unit ending at
+/// lexeme `at` (`5 euro en een half`), and not a half of what
+/// follows (`en een half uur`).
+fn money_half_after(ctx: &Ctx<'_>, at: usize) -> bool {
+    let len = ctx.lexed.len();
+    if at >= len || ctx.word(at) != "en" {
+        return false;
+    }
+    let mut half = at + 1;
+    if half < len && ctx.word(half) == "een" {
+        half += 1;
+    }
+    half < len
+        && matches!(ctx.word(half), "half" | "halve")
+        && !crate::lang::half_ends_before_own_unit(&Ctx { end: half + 1, ..*ctx }, "en")
+}
+
+/// Whether `min` at the start of a match of word money is its sign:
+/// in a subtraction after a first amount (`10 euro min 5 euro`),
+/// before a count that holds a half (`min vijf en een half euro`),
+/// or before an amount its own half or named minor unit follows.
+fn min_signs_word_money(ctx: &Ctx<'_>) -> bool {
+    if ctx.word(ctx.start) != "min" {
+        return true;
+    }
+    if (ctx.start + 1..ctx.end).any(|i| matches!(ctx.word(i), "half" | "halve")) {
+        return true;
+    }
+    if named_minor_after(ctx, ctx.end) || money_half_after(ctx, ctx.end) {
+        return true;
+    }
+    amount_before_min(ctx)
+}
+
+/// Whether a first amount of money stands right before the `min` at
+/// the start of this match, so the match is a subtraction after it:
+/// a count before its currency (`10 euro min ...`) or a currency
+/// sign or code before its count (`€ tien min ...`). Neither gap
+/// may cross a paragraph break or a skipped address, as in
+/// `maximum_beside`: a `min` that opens a new paragraph is its
+/// minimum, never a subtraction from the paragraph before it.
+fn amount_before_min(ctx: &Ctx<'_>) -> bool {
+    // A currency before or after its count: a currency word after its
+    // count (`10 euro`) needs no prefix flag, unlike in `money_token`.
+    let currency_at = |i: usize| signed_kind(ctx, i) == Some(crate::lang::nl::SignedKind::Money);
+    ctx.joins_previous(ctx.start)
+        && ctx.before().is_some_and(|p| {
+            p >= 1
+                && ctx.joins_previous(p)
+                && (currency_at(p) && crate::lang::nl::counts(ctx, p - 1)
+                    || crate::lang::nl::counts(ctx, p) && currency_at(p - 1))
+        })
 }
 fn with_unit(mut value: Dec, unit: Unit, ctx: &Ctx<'_>) -> Option<Value> {
     if matches!(unit, Unit::Age(_)) && value.is_negative() {
@@ -51,16 +151,68 @@ fn with_unit(mut value: Dec, unit: Unit, ctx: &Ctx<'_>) -> Option<Value> {
     }
     quantity(value, unit)
 }
+fn non_negative(v: &Value) -> bool {
+    v.num().is_some_and(|n| !n.value.is_negative())
+}
 fn prefix_amount(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
-    let w = ctx.word(ctx.start);
-    let unit = v[0].unit()?;
-    let named = lexicon::WORDS.iter().any(|x| x.word == w && x.unit == unit && x.flags & PREFIX != 0);
-    let coded = DUTCH_UNITS.lexicon().lookup(w).iter().any(|e| e.dim == CODE);
-    let symbol = matches!(w, "$" | "€" | "£" | "元");
-    if !(named || coded || symbol) {
+    prefix_amount_at(&v[0], &v[1], ctx, ctx.start, false)
+}
+/// `negatief €5`, `min € 5 en een half`: a negation word before
+/// prefix money negates it, as it does before the number in `min 5
+/// euro en een half`. `min` right after digits is minutes, so `30
+/// min €45` keeps its price, and before a bare amount it is the
+/// minimum, whatever follows the price: `huur min €500 per maand`
+/// signs nothing, and only a half or a named minor unit of the
+/// amount itself, or a first amount whose subtraction it is,
+/// carries its sign there.
+fn neg_prefix_amount(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
+    if ctx.word(ctx.start) == "min" && !min_signs_money(ctx) {
         return None;
     }
-    quantity(v[1].num()?.value, unit)
+    crate::lang::nl::negation_opens(ctx, ctx.start).then(|| prefix_amount_at(&v[1], &v[2], ctx, ctx.start + 1, true))?
+}
+
+/// Whether `min` before prefix money is a sign there: before a
+/// count that ends in a half (`min € 5 en een half`), a named minor
+/// unit after the amount (`min €5 en 50 cent`, `min €5 één cent`),
+/// or in a subtraction after a first amount (`10 euro min €5`), as
+/// before word money.
+fn min_signs_money(ctx: &Ctx<'_>) -> bool {
+    matches!(ctx.word(ctx.end - 1), "half" | "halve") || named_minor_after(ctx, ctx.end) || amount_before_min(ctx)
+}
+fn prefix_amount_at(unit_v: &Value, num_v: &Value, ctx: &Ctx<'_>, at: usize, negated: bool) -> Option<Value> {
+    // A half the number took in before a unit of its own is that
+    // unit's: `min €5 en een half uur` splits as its word twin does.
+    if crate::lang::half_ends_before_own_unit(ctx, "en") {
+        return None;
+    }
+    // A unit right after its own count closes that amount: `10 euro
+    // min 5 euro` is no `euro min 5`, as in Spanish subtraction.
+    if !negated
+        && at + 1 < ctx.end
+        && matches!(ctx.word(at + 1), "min" | "negatief")
+        && ctx.before().is_some_and(|p| crate::lang::nl::counts(ctx, p))
+    {
+        return None;
+    }
+    let w = ctx.word(at);
+    let unit = unit_v.unit()?;
+    let symbol = matches!(w, "$" | "€" | "£" | "元");
+    // The named check reads the word's own lexicon entries, where
+    // every word of `lexicon::WORDS` stands as a RAW entry indexing
+    // it with its flags, and runs only for no sign and no code.
+    let opens = symbol
+        || DUTCH_UNITS.lexicon().lookup(w).iter().any(|e| {
+            e.dim == CODE
+                || e.dim == RAW
+                    && e.flags & PREFIX != 0
+                    && crate::lang::unit_pack::word::<lexicon::Words>(e.value).expect("a unit word entry").unit == unit
+        });
+    if !opens {
+        return None;
+    }
+    let value = num_v.num()?.value;
+    quantity(if negated { value.negated() } else { value }, unit)
 }
 fn square(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     let Unit::Length(l) = v[0].unit()? else { return None };
@@ -87,7 +239,7 @@ fn hundredths(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
         ctx.lexeme(i).kind == Kind::Numeral
             && ctx.lexeme(i).glued
             && money_token(ctx, i - 1)
-            && (ctx.start..i - 1).any(|p| ctx.lexeme(p).kind == Kind::Numeral)
+            && (ctx.start..i - 1).any(|p| crate::lang::nl::counts(ctx, p))
     }) {
         return None;
     }
@@ -112,10 +264,28 @@ fn hundredths(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     }) {
         return None;
     }
+    // Hundredths after money a negation word opens do not read the
+    // amount back unsigned: `min €5 één cent` is no 5,01 with the `min`
+    // left over.
+    // A `min` that is minutes (`30 min €5 één cent`) negates nothing.
+    if ctx
+        .before()
+        .is_some_and(|p| matches!(ctx.word(p), "min" | "negatief") && crate::lang::nl::negation_opens(ctx, p))
+    {
+        return None;
+    }
+    // The money that word opens takes a named minor unit under its
+    // sign instead: `min €5 en 50 cent` is -5,50. No other negative
+    // amount takes one.
+    let negated = matches!(ctx.word(ctx.start), "min" | "negatief");
+    if q.value().is_negative() && !negated {
+        return None;
+    }
     if n >= Dec::from_i64(1).shift(exponent)? || !q.value().is_integer() && (exponent != 2 || n >= Dec::from_i64(10)) {
         return None;
     }
-    quantity(q.value().checked_add(n.shift(-exponent)?)?, q.unit())
+    let minor = n.shift(-exponent)?;
+    quantity(q.value().checked_add(if negated { minor.negated() } else { minor })?, q.unit())
 }
 fn amount_scale(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     let exponent = v[2].term()?.0;
@@ -160,11 +330,17 @@ pub(super) const RULES: &[Rule] = &[
     }),
     r("nl_unit_hyphen", QTY, &[node(NUM), glued_word("-"), glued(UNIT)], amount),
     r("nl_unit_money_before", QTY, &[node_if(UNIT, currency), node(NUM)], prefix_amount),
+    r(
+        "nl_unit_money_neg_before",
+        QTY,
+        &[node(NEG_WORD), node_if(UNIT, currency), node_if(NUM, non_negative)],
+        neg_prefix_amount,
+    ),
     r("nl_unit_money_scale", QTY, &[node(NUM), node_if(UNIT, currency), node(SCALE)], amount_scale),
     r(
         "nl_unit_money_compound",
         QTY,
-        &[node_if(QTY, whole_money), opt_word("en"), node(NUM), node_if(UNIT, minor)],
+        &[node_if(QTY, signed_whole_money), opt_word("en"), node(NUM), node_if(UNIT, minor)],
         hundredths,
     ),
     r("nl_unit_money_bare", QTY, &[node_if(QTY, whole_money), opt_word("en"), node(NUM)], hundredths),
