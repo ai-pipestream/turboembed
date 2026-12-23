@@ -678,7 +678,19 @@ From the workspace root. Every test in `core/tests/levelzero*.rs` that
 needs a device fails when the backend lists none: a build with the
 levelzero backend that finds no GPU has run nothing on one.
 `TURBO_TEST_REQUIRE_LEVELZERO=0` lets such a test pass with a line
-saying it was skipped, for a host that has no Intel GPU.
+saying it was skipped, for a host that has no Intel GPU, or whose first
+listed GPU has no 2D block reads (an Arc A-series card or an integrated
+Xe-LPG GPU, say). That skip line gives the reason, and it is the only
+refusal that skips a listed device: a GPU refused for any other reason
+fails the test with or without the variable. So a green run with the
+variable at 0 on a machine with such a GPU has run no encoder on it.
+Naming the device with
+`TURBO_TEST_DEVICE=levelzero` does not turn the opt-out off: the tests
+that pick the first listed device themselves (`levelzero.rs`,
+`levelzero_boundaries.rs`, `levelzero_lstm.rs`, `levelzero_qa.rs`,
+`levelzero_rerank.rs`, `lookahead.rs` and `ranges`) still skip on such a
+GPU, while the tests that take their device from `TURBO_TEST_DEVICE`
+(DeBERTa, rotary, quantize) fail on it with the reason.
 Some tests run only under `TURBO_TEST_DEVICE=levelzero` and say they
 were skipped without it, so a green run with neither variable set is not
 a full device run. `TURBO_TEST_REQUIRE_LEVELZERO=1` fails those tests
