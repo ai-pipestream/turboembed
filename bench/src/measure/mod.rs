@@ -12,7 +12,7 @@ use std::time::Instant;
 
 pub use rows::{Reference, RowKind, Rows};
 use turbo::bundle::Bundle;
-use turbo::manifest::{Artifact, GraphInput, Manifest, Normalize, Pooling};
+use turbo::manifest::{Artifact, Manifest, Normalize, Pooling};
 use turbo::record::{Conformance, Timing};
 use turbo::{TURBO_DEVICE_CPU, TURBO_TASK_EMBED, turbo_device_info, turbo_model_info, turbo_session_info};
 
