@@ -714,6 +714,9 @@ lookup on the device, and with
 `TURBO_NPU_GRAPH_INPUT=INPUT_EMBEDDINGS` set, lookup on the host.
 `each_cut_runs_when_it_is_named_and_an_absent_one_is_refused` loads
 each cut by `turbo_model_desc.graph_input` and compares the two.
+With the variable at `INPUT_EMBEDDINGS`, the extractive QA conformance
+test checks instead that its bundle, which has the token-id graph alone
+(docs/extractive-qa.md), is refused.
 
 On Windows, run the full suite in a fresh PowerShell session before
 setting the NPU requirement for conformance. The device-specific tests
