@@ -91,6 +91,7 @@ jobs:
           GROUP_BASE: ${{ github.event.merge_group.base_sha }}
           GROUP_HEAD: ${{ github.event.merge_group.head_sha }}
           BASE_REF: ${{ github.event.merge_group.base_ref }}
+          MACHINE_SIGNERS: ${{ vars.TURBO_MACHINE_SIGNERS }}
         run: scripts/ci-shortcuts.sh "$GITHUB_EVENT_NAME"
 
   lint:
@@ -108,95 +109,13 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      # Run both tree suites once, including on the combined queue commit.
-      - name: repository tree checks
-        run: |
-          export TEST_SCRATCH
-          TEST_SCRATCH=$(mktemp -d /tmp/turbo-tree-scratch.XXXXXX)
-          scripts/test-in-scratch.sh cargo test --locked -p turbo-bench -p turbo-pins --test tree --no-fail-fast
-          rmdir "$TEST_SCRATCH"
-      - name: Hailo session fixture with each supported SDK's headers
-        run: bash scripts/hailo-host-ci.sh
-      - name: repository-wide limit and identifier checks
-        run: cargo test --locked -p turbo-analysis --test known_limits --test legacy_layer_ids --test legacy_model_ids
-      - name: Hourly failure report names failed lanes
-        run: scripts/report-main-hourly-test.sh
-      - name: Release dry run report names the lanes that did not pass
-        run: scripts/report-release-dry-run-test.sh
-      - name: Nightly device suite scripts wait, classify and report
-        run: |
-          scripts/device-idle-test.sh
-          scripts/device-suite-test.sh
-          scripts/device-real-suite-test.sh
-          scripts/report-device-nightly-test.sh
-          scripts/check-device-nightly-freshness-test.sh
       - uses: astral-sh/setup-uv@v7
-      - name: queued review guard (offline)
-        run: uv run --no-project --isolated --managed-python --python 3.13 python -B -m unittest discover -s scripts -p test_queued_review.py
-      - name: approval gate rules (offline)
-        run: uv run --no-project --isolated --managed-python --python 3.13 python -B -m unittest discover -s scripts -p test_approval_gate.py
-      - name: release publishing marks pre-releases and the latest release
-        run: uv run --no-project --isolated --managed-python --python 3.13 scripts/publish-release-test.sh
-      - name: release requires PyPI's copy of each wheel to be the one it built
-        run: uv run --no-project --isolated --managed-python --python 3.13 scripts/check-pypi-sums-test.sh
+      # The checks themselves, as a machine runs them (docs/ci-shortcuts.md).
       # GitHub's hosted Ubuntu carries pwsh, so there install.ps1 is tested too.
-      - name: the release manifest and installers install and refuse as they should
+      - name: lint checks
         env:
           TURBO_TEST_REQUIRE_PWSH: ${{ runner.environment == 'github-hosted' && '1' || '0' }}
-        run: scripts/install-test.sh
-      - name: runner supervisor removes its registration
-        run: uv run --no-project --isolated --managed-python --python 3.13 scripts/runner-supervise-test.sh
-      - name: runner work volume guards
-        run: sh .github/runner/test-wipe-identity.sh
-      - name: header compiles as C11 and C++17 with no padding
-        run: |
-          printf '#include <turbo/turbo.h>\n#include <turbo/turbo_backend.h>\n' > "$RUNNER_TEMP/h.c"
-          cc  -std=c11   -Wall -Wextra -Wpadded -Werror -pedantic -fsyntax-only -Iinclude "$RUNNER_TEMP/h.c"
-          c++ -std=c++17 -Wall -Wextra -Wpadded -Werror -pedantic -fsyntax-only -x c++ -Iinclude "$RUNNER_TEMP/h.c"
-      - name: clippy
-        run: cargo clippy --workspace --all-targets
-      - name: clippy (fuzz)
-        run: cargo clippy -p turbo-goldens-tool --features fuzz --all-targets
-      - name: bench feature configurations
-        run: |
-          cargo clippy --locked -p turbo-bench --all-targets -- -D warnings
-          cargo clippy --locked -p turbo-bench --all-targets --features grammar -- -D warnings
-          cargo clippy --locked -p turbo-bench --all-targets --features lattice -- -D warnings
-          cargo clippy --locked -p turbo-bench --all-targets --features lattice,grammar,postag -- -D warnings
-          cargo clippy --locked -p turbo-bench --all-targets --features serving -- -D warnings
-      - name: clippy (npu)
-        run: cargo clippy -p turbo --features npu --all-targets
-      - name: clippy (turboquant)
-        run: cargo clippy -p turbo-vector-index --features turboquant --all-targets
-      - name: clippy (pii reversible)
-        run: cargo clippy -p turbo-pii --features reversible --all-targets
-      - name: clippy (server pii-reversible)
-        run: cargo clippy -p turbo-kserve --features pii-reversible --all-targets
-      # The light server build (docs/kserve-lite.md): every target, so a
-      # test of a full-only service that is not behind `full` fails here.
-      - name: clippy (server kserve-lite)
-        run: cargo clippy -p turbo-kserve --no-default-features --features kserve-lite --all-targets
-      # The arm64 machines (aarch64 Linux, Apple silicon) build without
-      # the x86_64 kernels. Checked only: the crates left out reach aws-lc-sys
-      # through ureq or rustls, or ring through turbo-eval's AEAD, and
-      # those build scripts need an aarch64 C compiler the runner does not
-      # have. The server is checked without
-      # catalog-http, its one way to ureq, as the full build and as the
-      # light one (docs/kserve-lite.md), and the zoo client without
-      # tls or s3; the docling example's server client depends on the server
-      # with default features. turbo-trainer-recipes reaches ureq through
-      # turbo-train-recipes and turbo-eval.
-      - name: check (aarch64)
-        run: |
-          cargo check --workspace --target aarch64-unknown-linux-gnu \
-            --exclude turbo-bench --exclude turbo-bundle --exclude turbo-eval --exclude turbo-kserve \
-            --exclude turbo-zoo --exclude turbo-train-components --exclude turbo-train-recipes \
-            --exclude turbo-kserve-demo --exclude turbo-web --exclude turbo-example-docling \
-            --exclude turbo-trainer-recipes \
-            --exclude turbo-zoo-remote
-          cargo check -p turbo-kserve --no-default-features --features full --target aarch64-unknown-linux-gnu
-          cargo check -p turbo-kserve --no-default-features --target aarch64-unknown-linux-gnu
-          cargo check -p turbo-zoo-remote --no-default-features --target aarch64-unknown-linux-gnu
+        run: scripts/lane-lint.sh
 
   # Lints the versioned turbo.*.v1 proto contracts, checks pull requests
   # that touch server/proto/ for wire or file-level breaking changes against
@@ -734,6 +653,7 @@ jobs:
         run: |
           if ! git diff --quiet "$BASE...HEAD" -- .github/workflows/ci.yml scripts/check-ci-lanes.sh scripts/check-ci-lanes-test.sh \
               .github/ci-shortcuts.json scripts/ci-shortcuts.sh scripts/ci-shortcuts-test.sh \
+              scripts/machine-records.sh scripts/machine-records-test.sh scripts/lane-lint.sh scripts/lane-gate-tests.sh \
               scripts/ci-runner-abandoned.sh scripts/ci-runner-abandoned-api-test.sh scripts/ci-runner-abandoned-condition-test.sh; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
@@ -743,6 +663,13 @@ jobs:
         run: scripts/check-ci-lanes-test.sh
       - name: the shortcut decision gives the right answer on known API answers
         run: scripts/ci-shortcuts-test.sh
+      # It signs real records with ssh-keygen, which GitHub's hosted Ubuntu
+      # carries; a runner image without it (.github/runner/Dockerfile before
+      # openssh-client) also takes no machine shortcut.
+      - name: machine run records count only when signed, on the tree and on the right device
+        env:
+          TURBO_TEST_REQUIRE_SSH_KEYGEN: ${{ runner.environment == 'github-hosted' && '1' || '0' }}
+        run: scripts/machine-records-test.sh
       # The release workflow no longer runs on pull requests, so its macOS
       # gate, runner probe condition and build-info check are tested here
       # before merge.
@@ -1026,17 +953,9 @@ jobs:
         with:
           key: gate-tests
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: prepare test scratch directory
-        run: echo "TEST_SCRATCH=$(mktemp -d /tmp/turbo-gate-scratch.XXXXXX)" >> "$GITHUB_ENV"
-      - name: workspace library tests
-        run: scripts/test-in-scratch.sh cargo test --locked --workspace --lib --exclude turbo --exclude turbo-fuzz --no-fail-fast
-      # The core's own tests enable internals and need a separate libturbo.rlib (#358).
-      - name: core library tests
-        env:
-          CARGO_TARGET_DIR: target/core
-        run: scripts/test-in-scratch.sh cargo test --locked -p turbo --lib --no-fail-fast
-      - name: verify the tests left their scratch directory empty
-        run: rmdir "$TEST_SCRATCH"
+      # The tests themselves, as a machine runs them (docs/ci-shortcuts.md).
+      - name: workspace and core library tests
+        run: scripts/lane-gate-tests.sh
 
   # A newer push to a pull request cancels its older run (cancel-in-progress
   # above). That run's check then ends cancelled at once, with no runner, so

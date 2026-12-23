@@ -71,3 +71,67 @@ run on main takes no shortcut, so it still runs every lane on what
 merged.
 
 When the API cannot answer, the run takes no shortcut and every lane runs.
+
+## Runs on a project machine
+
+A run on one of the project's own machines can stand for a lane the same
+way, so a change tested there does not wait for the queue to test the same
+tree again. `.github/ci-shortcuts.json` names the lanes a machine may run
+(`machine`): `lint` and `gate-tests`. Their jobs install tools and then run
+one script, `scripts/lane-lint.sh` or `scripts/lane-gate-tests.sh`, and a
+machine runs that same script, so equal trees mean the same checks. The
+tree test fails when such a job runs anything else or uses an action that
+is not a setup action.
+
+### Recording a run
+
+Merge the base branch into the pull request, push it, and from a clean
+checkout of that commit on the machine run:
+
+    TURBO_MACHINE_KEY=<private key> scripts/machine-run.sh [--device cuda|levelzero] [<lane>...]
+
+With no lane it runs every lane a machine may run. `--device` also runs
+that backend's suite on the machine's device (`scripts/device-suite.sh`).
+It refuses to start when the checkout has changes or untracked files, when
+the commit is not on GitHub, or when the commit does not hold the default
+branch. Each result, a pass or a failure, is posted on the commit as a
+comment that holds a record (repository, commit, tree, lane or device,
+result, platform, toolchain) and an SSH signature over it by the
+machine's key (`scripts/machine-record.sh`). A device suite with no verdict,
+because another job was on the device, records nothing.
+
+### When the queue counts a record
+
+The `shortcuts` job reads the comments on the newest pull request head of
+the group (`scripts/machine-records.sh`). A lane counts only when all of
+these hold:
+
+- the head holds the group's base and has the group's tree, so the base
+  has not moved since the run;
+- the record's signature verifies against a key listed in the repository
+  variable `TURBO_MACHINE_SIGNERS`, and names that commit and tree;
+- a lane's record was made on the platform the queue's runners have
+  (`machine_platform`);
+- for each device whose paths the change touches (`devices`), a device
+  record passed, signed by a machine that has that device;
+- no record on the commit reports a failure, whoever wrote it. A failure
+  has to be explained; a new commit, or the full CI run, answers it.
+
+A record that fails any of these counts nothing, and the lane runs.
+
+### Trusting a machine
+
+`TURBO_MACHINE_SIGNERS` holds one line per machine in ssh-keygen's
+allowed signers format. The principal is `<machine>@<devices>`, the
+devices joined by `+`, or empty for a machine whose runs stand only for the
+CPU lanes:
+
+    gpu-box@cuda namespaces="turbo-machine-run" ssh-ed25519 AAAA...
+    cpu-box@ namespaces="turbo-machine-run" ssh-ed25519 AAAA...
+
+Make the key on the machine with `ssh-keygen -t ed25519 -f <path>`, keep
+the private key there, and add the public key's line to the variable. Only
+someone who can change repository variables can add a machine or say what
+devices it has; a pull request cannot. Removing a line stops that
+machine's records from counting. The runners that run `shortcuts` need
+`ssh-keygen` (openssh-client); without it no record counts.

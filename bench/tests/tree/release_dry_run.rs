@@ -95,6 +95,7 @@ fn only_a_dry_run_on_main_files_issues() {
         "{REPORT} must run the reporter on the lanes"
     );
     let test = "scripts/report-release-dry-run-test.sh";
-    assert!(read(".github/workflows/ci.yml").contains(&format!("run: {test}\n")), "ci.yml does not run {test}");
+    // The lint job runs it through its lane script (docs/ci-shortcuts.md).
+    assert!(read("scripts/lane-lint.sh").contains(&format!("\n{test}\n")), "the lint lane does not run {test}");
     assert!(workspace().join(test).is_file(), "{test} is missing");
 }
