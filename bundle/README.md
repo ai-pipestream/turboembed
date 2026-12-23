@@ -66,7 +66,8 @@ cargo run -p turbo-bundle -- make bundle/recipes/all-minilm-l6-v2.json upstream/
      conversion after the Hailo cut: `word_rows` and `attn_bias`,
      checked against the export on CPU before it is saved. If the recipe
      stages several local JSONL files, set `produced_by.calibration`
-     to the staged path of the one used for this check. An image
+     to the staged path of the one used for this check. The seal records
+     that path in the artifact's `inputs`. An image
      built before that script was added to it cannot; build it again and
      pin the new id (docs/npu.md).
    - a HEF for a Hailo device (`produced_by` names `from`, `container` and

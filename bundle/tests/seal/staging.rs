@@ -146,6 +146,13 @@ fn both_openvino_irs_bind_their_own_reports() {
     assert!(!token.iter().any(|s| s.contains("cut=")), "the token-id IR kept its own report: {token:?}");
     assert!(emb.iter().any(|s| s == "cut=embeddings"), "{emb:?}");
     assert!(emb.iter().any(|s| s == "cut_max_abs_diff=0.012"), "{emb:?}");
+    // The texts the cut was checked on, staged and named without a HEF.
+    let inputs = |name: &str| {
+        m["artifacts"].as_array().unwrap().iter().find(|a| a["name"] == name).unwrap()["produced_by"]["inputs"].clone()
+    };
+    assert_eq!(inputs("openvino-embeddings-f16"), json!(["calibration/texts.jsonl"]));
+    assert_eq!(inputs("openvino-f16"), Value::Null);
+    assert!(bundle.join("calibration/texts.jsonl").is_file());
     assert!(!bundle.join("openvino/report.json").exists());
     assert!(!bundle.join("openvino/embeddings.xml.report.json").exists());
     fs::remove_dir_all(d).unwrap();
@@ -337,4 +344,35 @@ fn staged_hefs_require_the_recipe_calibration_digest_for_every_target() {
         let args = stored["produced_by"]["args"].as_array().unwrap();
         assert!(args.ends_with(report["settings"].as_array().unwrap()));
     }
+}
+
+/// `stage` copies every local file of a recipe into the bundle, and
+/// `verify` refuses a file the manifest does not name. The manifest names
+/// calibration texts through `produced_by.inputs`, so each one must be an
+/// input of a conversion, or the recipe cannot be sealed. MiniLM's
+/// 256-token NPU recipe could not: only the embeddings IR's check reads its
+/// short calibration texts, and that conversion recorded no inputs.
+#[test]
+fn every_local_file_a_recipe_stages_is_named_in_its_manifest() {
+    let mut staged = 0;
+    let mut entries: Vec<_> = fs::read_dir(root().join("bundle/recipes")).unwrap().map(|e| e.unwrap().path()).collect();
+    entries.sort();
+    for path in entries.iter().filter(|p| p.extension().is_some_and(|e| e == "json")) {
+        let text: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        if text["local"].as_array().is_none_or(Vec::is_empty) {
+            continue;
+        }
+        let r = Recipe::load(path).unwrap();
+        let mut m = r.manifest.clone();
+        for c in convert::conversions(&r).unwrap() {
+            let a = m["artifacts"].as_array_mut().unwrap().iter_mut().find(|a| a["name"] == c.name.as_str()).unwrap();
+            a["produced_by"]["inputs"] = json!(c.inputs);
+        }
+        let named = seal::named_paths(&m).unwrap();
+        for l in &r.local {
+            assert!(named.contains(&l.to), "{}: {} is staged and not named", path.display(), l.to);
+            staged += 1;
+        }
+    }
+    assert!(staged > 0, "no recipe stages a local file");
 }

@@ -174,7 +174,12 @@ pub fn seal_staged(recipe: &mut Recipe, upstream: &Path, bundle: &Path) -> Resul
         fs::remove_file(path).map_err(|e| format!("{}: {e}", path.display()))?;
     }
 
-    let keep = named_paths(&recipe.manifest)?;
+    let mut keep = named_paths(&recipe.manifest)?;
+    // The recipe's own `produced_by` leaves out an embeddings IR's
+    // calibration texts. The conversion names them.
+    for (_, pb) in &made {
+        keep.extend(pb["inputs"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
+    }
     stage_named(recipe, upstream, bundle, Some(&keep))?;
     seal(recipe, bundle, produced_by, made)
 }
