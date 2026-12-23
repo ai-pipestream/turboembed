@@ -867,6 +867,12 @@ In what a release holds:
   tokens, TLS and mutual TLS, priority lanes and deadlines on every call.
   It requires `turboembed-proto` of the same version and runs no model in
   the Python process (#3733).
+- The release uploads both Python wheels to PyPI once the GitHub
+  release is published, `turboembed-proto` and then `turboembed`, through
+  trusted publishing, and checks that PyPI holds the bytes it built. The
+  wheels carry core metadata 2.4 (`License-Expression`, `License-File`
+  under `.dist-info/licenses/`), which PyPI requires for licence files,
+  and every build checks them as PyPI checks an upload (#4722).
 - The model zoo image, `server/Dockerfile.zoo`, with its docker compose
   file and RustFS, built from the tree; the release does not publish it
   (docs/zoo-container.md) (#1685, #1692).
@@ -1045,6 +1051,22 @@ In what a release holds:
   finds the word-anchored layer of the same id
   (docs/grpc-analysis.md, What a Universal Dependencies head reads)
   (#4476).
+- A bundle's token split head (`turbo-tagger:words`) also writes the
+  punctuation the search tokens leave out, so the Universal Dependencies
+  heads that read `turbo:words` tag and parse it:
+  `She didn't answer the second question.` is read as eight words, the
+  last a full stop with its own tag, lemma and `punct` arc. Each
+  punctuation mark or symbol outside the tokens is a mark, a word in no
+  token: its `WordAnnotation` has `token_start == token_end` (the token
+  it comes before) and its own bytes as span, `subspan` and form, and a
+  C API word row has the same empty token range. `turbo:tokens` and what
+  search indexes are unchanged, a token takes no lemma, tag or arc from
+  a mark, and `FormatDocument` `conllu` writes a row for each mark. A
+  caller that counted `turbo:words` rows, or the rows of the layers
+  anchored to them, now counts the marks too, and a sentence with
+  punctuation is read a second time by its words when a tagging step
+  runs beside the split step (docs/grpc-analysis.md, What a Universal
+  Dependencies head reads) (#4495).
 - `AnalyzePipeline`'s `turbo:chunker` step prices a chunk's distance from
   its target with a size weight of 1,000, one sentence boundary, at
   every target; it was twice the target, which left the target with
@@ -1176,6 +1198,11 @@ In what a release holds:
   `turbo_kserve_model_queue_depth`, the asks waiting in each lane of
   every model (docs/gliner.md, Sessions and limits in the server;
   docs/metrics.md) (#4725).
+- `turbo-kserve` refuses to start with `--max-message-bytes`
+  (`TURBO_KSERVE_MAX_MESSAGE_BYTES`) over 2 GiB, the most one protobuf
+  message may be. `--max-stream-bytes` counts the frames of a whole
+  call, each a message of its own, and may still be set past 2 GiB
+  (docs/grpc.md, #4787).
 
 - `turbo-kserve`: an `AnalyzeDocumentProgressive` step whose ask for a
   session is refused because the model's queue is full now fails with

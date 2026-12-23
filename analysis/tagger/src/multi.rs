@@ -319,6 +319,12 @@ impl<W: Outputs> MultiTask<W> {
         let bundle = Bundle::open(dir)?;
         let mut heads = W::open(&bundle, names)?;
         for (i, h) in heads.iter().enumerate() {
+            if h.spec().kind == turbo::manifest::HeadKind::SourceSentenceBoundaryV1 {
+                return Err(refuse(
+                    "source boundary V1 needs its own input rows; use SentenceTagger or the progressive sentence step"
+                        .into(),
+                ));
+            }
             if heads[..i].iter().any(|o| o.spec().name == h.spec().name) {
                 return Err(refuse(format!("head {:?} is named for two outputs", h.spec().name)));
             }

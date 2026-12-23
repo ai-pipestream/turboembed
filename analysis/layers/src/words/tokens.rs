@@ -12,7 +12,8 @@ use crate::{Dependencies, DependencyGraph, Tokens, WordDependencies};
 
 impl Words {
     /// Maps each surface token `0..token_count` to its contiguous range of
-    /// syntactic words in `O(token_count + self.len())` time.
+    /// syntactic words in `O(token_count + self.len())` time. A mark is no
+    /// token's word and is in no range.
     ///
     /// Requires `self` to satisfy [`Layer::check`] (non-decreasing token
     /// ranges without partial overlaps), under which entry `t` equals
@@ -101,6 +102,11 @@ impl Words {
     /// token) supplies the token's external or root arc, guaranteeing that
     /// every token arc strictly decreases minimum word depth and cannot form a
     /// self-loop or multi-token cycle.
+    ///
+    /// A mark is no token and has no arc of its own. A word whose head is a
+    /// mark takes the token of the nearest word above the mark that has one,
+    /// keeping its relation, and is a root under the `root` relation when
+    /// there is none, so the same guarantee holds.
     pub fn project_dependencies(&self, token_count: usize, deps: &WordDependencies) -> Result<DependencyGraph, String> {
         self.check()?;
         if deps.len() != self.len() {
@@ -116,6 +122,7 @@ impl Words {
             return Ok(Dependencies { head: Vec::new(), relation: Vec::new(), relations: Arc::clone(&deps.relations) });
         }
         let depth = word_depths(&deps.head);
+        let in_token = self.words_above_marks(&deps.head);
         let fallback_tag = deps.relations.tag("root").unwrap_or(Tag(0));
         let mut head: Vec<Option<Ix<Tokens>>> = vec![None; token_count];
         let mut relation: Vec<Tag> = vec![fallback_tag; token_count];
@@ -129,12 +136,18 @@ impl Words {
             while w < m && self.tokens[w] == r {
                 w += 1;
             }
+            if r.is_empty() {
+                continue;
+            }
             let best_w = (w_start..w).min_by_key(|&ix| depth[ix]).expect("non-empty word run");
             let t_start = r.start.get();
             let t_end = r.end.get();
             covered += t_end - t_start;
-            head[t_start] = deps.head[best_w].map(|hw| Ix::new(self.tokens[hw.get()].start.get() as u32));
-            relation[t_start] = deps.relation[best_w];
+            let above = deps.head[best_w].map(Ix::get);
+            let governor = above.and_then(|hw| if self.tokens[hw].is_empty() { in_token[hw] } else { Some(hw) });
+            head[t_start] = governor.map(|hw| Ix::new(self.tokens[hw].start.get() as u32));
+            relation[t_start] =
+                if governor.is_none() && above.is_some() { fallback_tag } else { deps.relation[best_w] };
             for t in (t_start + 1)..t_end {
                 head[t] = Some(Ix::new(t_start as u32));
                 relation[t] = deps.relation[best_w];
@@ -146,6 +159,44 @@ impl Words {
         let out = Dependencies { head, relation, relations: Arc::clone(&deps.relations) };
         debug_assert!(out.check_forest().is_ok());
         Ok(out)
+    }
+}
+
+impl Words {
+    /// For each mark, the nearest word above it in the acyclic word forest
+    /// `heads` that lies in a token, or `None` when only marks are above it
+    /// or it is a root. `None` for every word of a token, and empty when no
+    /// word is a mark.
+    fn words_above_marks(&self, heads: &[Option<Ix<Words>>]) -> Vec<Option<usize>> {
+        if !self.tokens.iter().any(IxRange::is_empty) {
+            return Vec::new();
+        }
+        let mut above = vec![None; heads.len()];
+        let mut done = vec![false; heads.len()];
+        let mut chain = Vec::new();
+        for start in (0..heads.len()).filter(|&w| self.tokens[w].is_empty()) {
+            // Up through the marks to a word of a token, a root, or a mark
+            // already resolved; every mark passed takes that answer.
+            let mut at = start;
+            let found = loop {
+                if !self.tokens[at].is_empty() {
+                    break Some(at);
+                }
+                if done[at] {
+                    break above[at];
+                }
+                chain.push(at);
+                match heads[at] {
+                    Some(h) => at = h.get(),
+                    None => break None,
+                }
+            };
+            for w in chain.drain(..) {
+                above[w] = found;
+                done[w] = true;
+            }
+        }
+        above
     }
 }
 

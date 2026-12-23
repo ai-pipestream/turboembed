@@ -459,7 +459,9 @@ where they choose a reading:
   length that an upper head or a sign compares (`at most 3 hours starting
   tomorrow` compares the length), for the tail of a longer length (`at
   most 2h, and 30 minutes starting tomorrow`), or for a length that is
-  no whole number of seconds (`0.5 seconds starting tomorrow`). A
+  no whole number of seconds (`0.5 seconds starting tomorrow`), though a
+  lower head on such a length bounds the second the moved 00:00 lands
+  in (`more than 1.5 seconds starting tomorrow` is 00:00:01 on). A
   calendar period before a length (`this week, 2 hours starting
   tomorrow`) is no part of it.
 - `less than N <hours, minutes or seconds> after <day>` runs from the
@@ -759,15 +761,25 @@ where they choose a reading:
   may start a sum instead, so it lists nothing: `in 2 days and 1.5 days
   from now` reads only the first phrase.
 - Bounds are whole seconds, so a move by a length that comes to no whole
-  number of seconds is refused, never truncated: `1.5 seconds ago`, `in
-  2.5 seconds` and `within 1.5 seconds` read no time. A fraction of a
-  minute or an hour that comes to whole seconds still reads: `1.5 minutes
-  ago` is 23:58:30 when the reference is midnight. The length is checked
-  as a whole, so `1.01 minutes and 1.4 seconds ago` (62 seconds) is
-  23:58:58. In a query, a comparison of a refused length is refused as a
-  whole: `more than 1.5 seconds ago`, `hace menos de 1,5 segundos` and
-  `meer dan 1,5 seconde geleden` read no filter, not even a duration from
-  their first part, and keep the comparison in the free text.
+  number of seconds reads the second that holds the moved instant, as
+  `2026-07-14T00:00:01.5` does. When the reference is midnight, `1.5
+  seconds ago` is 23:59:58, `0.5 seconds ago` the second before now and
+  `in 2.5 seconds` 00:00:02, never the second after the instant; `1.5
+  secs after 5pm` is 17:00:01 and `1.5 seconds before 5pm` 16:59:58. The
+  TIMEX keeps the fraction (`T17:00:01.5`). A fraction of a minute or an
+  hour that comes to whole seconds reads exactly: `1.5 minutes ago` is
+  23:58:30. The length is checked as a whole, so `1.01 minutes and 1.4
+  seconds ago` (62 seconds) is 23:58:58. An open bound on such a move
+  bounds that second as it bounds a whole move: `more than 1.5 seconds
+  ago` is before 23:59:58, as `more than 2 seconds ago` is. A window of
+  such a length has no end inside a second, so it is refused, never
+  truncated: `within 1.5 seconds`, `next 1.5 seconds` and `for 1.5
+  seconds from 5pm` read no time, and `0.5 seconds starting tomorrow`
+  reads its length and its day apart. In a query, a comparison that
+  reads such a window is refused as a whole: `less than 1.5 seconds ago`,
+  `hace menos de 1,5 segundos` and `minder dan 1,5 seconde geleden` read
+  no filter, not even a duration from their first part, and keep the
+  comparison in the free text.
 - The query also leaves fractional lengths with a shared unit in free
   text when the day has no filter of its own. For example, `week` is
   both English and Dutch, so `1,5 week na vandaag` behaves like
@@ -1024,7 +1036,14 @@ where they choose a reading:
   the following midnight as the exclusive end and measure the duration
   between the numeric bounds. The TIMEX names the endpoints. For example,
   `monday to friday` includes Friday, `from may to july` ends on August 1
-  and `from Q1 2020 to Q2 2020` ends on 2020-07-01.
+  and `from Q1 2020 to Q2 2020` ends on 2020-07-01. Spanish `del T1
+  2020 al T2 2020` has the same bounds. `del 2019 al 2020`, `de 2019
+  a 2020` and `entre 2019 y 2020` include both years in one range. The
+  pair frame opens no window when a price sign or a currency or unit
+  word claims the second number (`pisos de 1500 a 2000 euros`, `de
+  1000 a 2000 metros`), and only when both endpoints lie within a
+  century of the reference date, so page and street numbers (`páginas
+  de 1200 a 1300`, `calle de 1500 a 1600`) name no year range either.
   Explicit boundaries (`to the start of july`) and ranges stated as a
   duration keep their resolved bounds.
 - A relative period that is the upper bound of a query range takes in the
@@ -1423,12 +1442,13 @@ language and direction:
 - The moved day belongs to the inclusive heads (`at least`, `at most`,
   `no less than`, `no more than`) and never to the strict heads (`less
   than`, `more than`, `fewer than`, `under`, `over`). With today
-  2026-07-14, `more than 3 days ago` is before 2026-07-11, `no more
-  than 3 days ago` is from 2026-07-11 on, `less than 3 days ago` starts
-  on 2026-07-12 and `no less than 3 days ago` ends with 2026-07-11. A
-  clock move is strict at the instant: `less than 3 hours ago` is after
-  21:00 the day before, and `no less than 3 hours ago` is at or before
-  it.
+  2026-07-14, `more than 3 days ago` is before 2026-07-11 and `no more
+  than 3 days ago` is from 2026-07-11 on. A move into the past from
+  now is bounded at the instant it lands on, as a fractional or clock
+  move is: `less than 3 days ago` is after 2026-07-11 at 00:00 up to
+  now, `no less than 3 days ago` is at or before that instant, and
+  `less than 3 hours ago` is after 21:00 the day before, with `no less
+  than 3 hours ago` at or before it.
 - `less than` and the other strict upper heads (`fewer than`, `under`,
   `below`, `lower than`) before a move from a named point are the window between the point and the moved day, with
   neither of them in it: `less than 3 days after christmas` is
@@ -1463,20 +1483,36 @@ language and direction:
   point that is no day it keeps its strict bound on the moved point,
   which its negation (`not under`) meets on the other side.
 - With no named point (`ago`, `later`, `from now`, `in`, `hace`, `en`,
-  `geleden`, `over`) the window runs between the moved day and now: a
-  past calendar move up to the end of today (`less than 3 days ago` is
-  July 12 to 14), a future one from today (`in less than 3 days` is
-  July 14 to 16), and a clock move up to or from the instant (`less
-  than 3 hours ago` is after 21:00 up to and at midnight, `in less than
-  3 hours` from midnight to before 03:00). A query reads the window as
-  a range that keeps its relation, so a `no` or `not` before it flips it
-  to the one-sided bound on the other side of the moved day.
+  `geleden`, `over`) the window runs between the moved point and now:
+  a past move from the instant it lands on up to and at now (`less
+  than 3 days ago` is after July 11 at 00:00 up to July 14 at 00:00,
+  as `less than 1.5 days ago` is after July 12 at 12:00), a future one
+  from today (`in less than 3 days` is July 14 to 16), and a clock
+  move up to or from the instant (`less than 3 hours ago` is after
+  21:00 up to and at midnight, `in less than 3 hours` from midnight
+  to before 03:00). A query reads the window as a range that keeps
+  its relation, so a `no` or `not` before it flips it to the
+  one-sided bound on the other side of the moved point.
 - `more than` and the inclusive heads stay one-sided, away from the
   point for `more than` and `at least`, and toward it for `at most` and
   `no more than`. So a head and its negation split the days on their
   side of the point between them, with no day in both and none in
   neither: `analysis/query/tests/comparator_partition.rs` checks every
   pair the grammar reads.
+- Dutch `ten minste`, `minstens` and `minimaal` read as `at least`;
+  `ten hoogste`, `hoogstens`, `hooguit` and `maximaal` read as `at most`.
+  `ten minste 3 uur na vandaag` is 03:00 or later on the reference
+  timeline, and `hooguit 3 dagen geleden` includes that day and later
+  dates. As in English, `hooguit 3 uur vanaf vandaag` keeps the upper
+  limit on the duration and the lower bound on the day. The upper limit
+  takes the whole length under every join the length rule reads: `en`,
+  a comma, both, or nothing (`hooguit 2 uur 30 minuten na vandaag`,
+  `hooguit 1 dag, 2 uur en 30 minuten na vandaag`), so no tail of the
+  length moves the day on its own. `niet` before one of these heads on
+  the same line negates a bare length as `not` does: `niet hooguit 3
+  uur` is longer than three hours and `niet minstens 3 uur` is shorter.
+  After `niet`, a bare length under `meer dan`, `minder dan`, `langer
+  dan` or `korter dan` keeps its own head and leaves `niet` unread.
 - In Dutch, `niet meer dan 3 dagen geleden` is from 2026-07-11 on, as
   `not more than 3 days ago` is, and `niet minder dan 3 dagen vanaf nu`
   is from 2026-07-17 on. Inside either head before a move from a day

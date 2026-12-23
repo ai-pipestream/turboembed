@@ -367,7 +367,7 @@ fn minilm_uses_each_targets_calibration_and_precision() {
                 assert_eq!(std::str::from_utf8(&bytes).unwrap().lines().count(), 218);
                 assert_eq!(
                     hef.container.as_deref(),
-                    Some("turbo-hailo-dfc@sha256:9cc0113526afb5c12066857492b270daf66b565f247f85d1e923d4b6fd573350")
+                    Some("turbo-hailo-dfc@sha256:967e37e49674b31cdeb946d7da43ae415a2fe28849b2ca257e4dce237e5715d1")
                 );
                 assert_eq!(hef.args[10..], ["--compiler-optimization", "max", "--a16", "ew_add,normalization"]);
             } else {

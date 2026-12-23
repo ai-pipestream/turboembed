@@ -13,6 +13,7 @@ use std::sync::Arc;
 use turbo::{TURBO_TASK_EXTRACTIVE_QA, TURBO_TASK_RERANK, turbo_rerank_options};
 use turbo_analysis::analyzer::Builder;
 use turbo_analysis::{Annotator, Error, Ix, Key, ModelRef, Refs, View};
+use turbo_analysis_embed::rerank::best_first;
 use turbo_analysis_embed::{Answers, Question, Reranked};
 use turbo_analysis_layers::Chunks;
 
@@ -20,7 +21,7 @@ use super::super::cache::{CallScope, ScopedAnnotator, current_scope};
 use crate::api::{Failure, TURBO_E_BUNDLE_NOT_FOUND, TURBO_E_BUSY, TURBO_E_INVALID_ARGUMENT, field};
 use crate::deadline::Deadline;
 use crate::proto::result::PipelineQuery;
-use crate::results::{MAX_RERANK_ITEMS, one_zero};
+use crate::results::MAX_RERANK_ITEMS;
 use crate::state::{Loaded, State};
 use crate::stream::Shared;
 
@@ -52,12 +53,14 @@ pub(super) struct QueryPlan {
 }
 
 /// Checks the request's `query` against the steps and resolves the
-/// models the steps run on. None when no step reads a query.
+/// models the steps run on, a refusal naming the call by `profile`. None
+/// when no step reads a query.
 pub(super) fn resolve(
     state: Option<&State>,
     steps: &[&str],
     query: Option<&PipelineQuery>,
     scope: CallScope,
+    profile: &str,
 ) -> Result<Option<QueryPlan>, Failure> {
     let has = |id: &str| steps.contains(&id);
     let (rerank, qa) = (has(RERANK_STEP), has(QA_STEP));
@@ -81,25 +84,29 @@ pub(super) fn resolve(
             return Err(bad(format!("query.{name} is set but the steps do not include {step}")));
         }
     }
-    let open = |wanted: bool, name: &str, task: u32, bundle: &str| match wanted {
+    let open = |wanted: bool, name: &str, requirement: Requirement| match wanted {
         false => Ok(None),
-        true => target(state, name.trim(), task, bundle).map(Some),
+        true => target(state, name.trim(), requirement, profile).map(Some),
     };
     Ok(Some(QueryPlan {
-        rerank: open(rerank, &query.rerank_model, TURBO_TASK_RERANK, "TASK_RERANK")?,
-        qa: open(qa, &query.qa_model, TURBO_TASK_EXTRACTIVE_QA, "TASK_EXTRACTIVE_QA")?,
+        rerank: open(rerank, &query.rerank_model, RERANK)?,
+        qa: open(qa, &query.qa_model, QA)?,
         text: query.text,
         scope,
     }))
 }
 
-/// The query tasks a profile's `required_bundles` may list, each with the
-/// task it names.
-pub(super) const REQUIREMENTS: [(&str, u32); 2] =
-    [("TASK_RERANK", TURBO_TASK_RERANK), ("TASK_EXTRACTIVE_QA", TURBO_TASK_EXTRACTIVE_QA)];
+/// A query task: the bundle name a requirement gives it, and the task.
+type Requirement = (&'static str, u32);
+const RERANK: Requirement = ("TASK_RERANK", TURBO_TASK_RERANK);
+const QA: Requirement = ("TASK_EXTRACTIVE_QA", TURBO_TASK_EXTRACTIVE_QA);
 
-/// Checks the query tasks `profile` requires: a task is met by the model
-/// its step runs on, and with no such step by any served model of it.
+/// The query tasks a profile's `required_bundles` may list.
+pub(super) const REQUIREMENTS: [Requirement; 2] = [RERANK, QA];
+
+/// Checks the query tasks a call of `profile` requires: a task is met by
+/// the model its step runs on, and with no such step by any served model
+/// of it.
 pub(super) fn check_required(
     state: Option<&State>,
     required: &[&str],
@@ -111,14 +118,16 @@ pub(super) fn check_required(
         if stepped || !required.contains(&bundle) || first_served(state, task).is_some() {
             continue;
         }
-        let who = match profile {
-            "" => "pipeline".to_string(),
-            name => format!("profile '{name}'"),
-        };
-        let msg = format!("{who} requires bundle '{bundle}', which is not loaded");
-        return Err(Failure::new(TURBO_E_BUNDLE_NOT_FOUND, 0, msg));
+        return Err(not_loaded(profile, bundle));
     }
     Ok(())
+}
+
+/// The refusal of a call of `profile` that requires `bundle` when no
+/// served model provides it.
+fn not_loaded(profile: &str, bundle: &str) -> Failure {
+    let who = super::who(profile);
+    Failure::new(TURBO_E_BUNDLE_NOT_FOUND, 0, format!("{who} requires bundle '{bundle}', which is not loaded"))
 }
 
 /// The first served model of `task`.
@@ -126,19 +135,18 @@ fn first_served(state: Option<&State>, task: u32) -> Option<Arc<Loaded>> {
     state?.listing().into_iter().filter_map(|m| m.loaded.get().cloned()).find(|l| l.task == task)
 }
 
-/// The served model of `task` named `name`, or the first served one when
-/// `name` is empty.
-fn target(state: Option<&State>, name: &str, task: u32, bundle: &str) -> Result<Target, Failure> {
-    let missing = || {
-        Failure::new(TURBO_E_BUNDLE_NOT_FOUND, 0, format!("pipeline requires bundle '{bundle}', which is not loaded"))
-    };
+/// The served model of the task `requirement` names, named `name`, or
+/// the first served one when `name` is empty.
+fn target(state: Option<&State>, name: &str, (bundle, task): Requirement, profile: &str) -> Result<Target, Failure> {
+    let missing = || not_loaded(profile, bundle);
     let state = state.ok_or_else(missing)?;
     let loaded = if name.is_empty() {
         first_served(Some(state), task).ok_or_else(missing)?
     } else {
         let (_, loaded) = state.ready(name, "")?;
         if loaded.task != task {
-            let msg = format!("pipeline requires bundle '{bundle}', which model '{name}' does not provide");
+            let who = super::who(profile);
+            let msg = format!("{who} requires bundle '{bundle}', which model '{name}' does not provide");
             return Err(Failure::new(TURBO_E_BUNDLE_NOT_FOUND, 0, msg));
         }
         loaded
@@ -278,22 +286,6 @@ impl Annotator for RerankStep {
     }
 }
 
-/// The positions of `scores`, highest first, ties in text order.
-/// `total_cmp` is a total order, so a NaN from the model cannot break the
-/// sort (`partial_cmp` treating NaN as equal to everything is not an
-/// order, and the standard sort may panic on it); `Layer::check` then
-/// refuses the non-finite score. Each score is read through
-/// [`one_zero`] in place first, so a chunk scored `-0.0` ties one scored
-/// `0.0`, as `RerankAndHighlight` orders and reports them.
-fn best_first(scores: &mut [f32]) -> Vec<usize> {
-    for s in scores.iter_mut() {
-        *s = one_zero(*s);
-    }
-    let mut order: Vec<usize> = (0..scores.len()).collect();
-    order.sort_by(|&a, &b| scores[b].total_cmp(&scores[a]).then(a.cmp(&b)));
-    order
-}
-
 /// Answers the question over the source view with the QA model's
 /// default decoding, as a `ModelInfer` with no parameters does.
 struct QaStep {
@@ -318,40 +310,5 @@ impl Annotator for QaStep {
         let (answer, _) = crate::tasks::answer_qa(loaded, held, &question.0, view.text(), opts, &Deadline::none())
             .map_err(|f| failure(QA_STEP, f.message))?;
         Ok((Answers::from_decoded(view.id(), answer).map_err(|e| failure(QA_STEP, e))?,))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::best_first;
-
-    #[test]
-    fn best_first_orders_by_score_with_ties_in_text_order() {
-        assert_eq!(best_first(&mut [0.5, 2.0, 0.5, -1.0, 2.0]), [1, 4, 0, 2, 3]);
-        assert!(best_first(&mut []).is_empty());
-    }
-
-    #[test]
-    fn scores_of_zero_are_a_tie_whatever_their_sign() {
-        // total_cmp alone puts 0.0 ahead of -0.0, giving [1, 3, 0, 2].
-        let mut scores = [-0.0, 0.0, -0.0, 0.0];
-        assert_eq!(best_first(&mut scores), [0, 1, 2, 3]);
-        assert!(scores.iter().all(|s| s.to_bits() == 0), "each zero reads 0.0: {scores:?}");
-        assert_eq!(best_first(&mut [-0.0, 1.0, 0.0, -1.0]), [1, 0, 2, 3]);
-    }
-
-    #[test]
-    fn a_nan_score_does_not_break_the_sort() {
-        // Every seventh score NaN among a few hundred: a comparator that
-        // calls NaN equal to everything is not a total order, and the
-        // standard sort panics on most such inputs of this size.
-        let mut scores: Vec<f32> =
-            (0..300u32).map(|i| if i % 7 == 0 { f32::NAN } else { (i * 37 % 101) as f32 }).collect();
-        let order = best_first(&mut scores);
-        let mut seen = order.clone();
-        seen.sort_unstable();
-        assert_eq!(seen, (0..scores.len()).collect::<Vec<_>>(), "every chunk exactly once");
-        let finite: Vec<f32> = order.iter().map(|&i| scores[i]).filter(|s| s.is_finite()).collect();
-        assert!(finite.windows(2).all(|w| w[0] >= w[1]), "finite scores highest first");
     }
 }

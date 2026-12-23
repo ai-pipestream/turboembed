@@ -159,6 +159,22 @@ async fn a_tagging_head_step_refused_by_a_full_queue_fails_busy() {
     refused_then_served(serve(heads.to_path_buf()).await, request(&[], step), step).await;
 }
 
+/// A source sentence boundary head reads rows of its own from that
+/// word encoder when the call has subwords already.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_source_sentence_head_step_refused_by_a_full_queue_fails_busy() {
+    let heads = heads::bundle("busy-source-sentences", |m| {
+        let mut source = heads::sentence_head();
+        source["kind"] = serde_json::json!("HEAD_SOURCE_SENTENCE_BOUNDARY_V1");
+        m["heads"] = serde_json::json!([source, heads::heads()[0].clone()]);
+    });
+    let step = "turbo-tagger:sentences";
+    // The head writes the sentences itself, so no sentence step runs first.
+    let mut request = request(&["turbo:subwords"], step);
+    request.steps.remove(0);
+    refused_then_served(serve(heads.to_path_buf()).await, request, step).await;
+}
+
 /// The one session of `lanes` held and its queue full of waiting asks:
 /// what [`Full::release`] ends.
 struct Full {

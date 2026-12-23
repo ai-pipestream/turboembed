@@ -6,7 +6,10 @@ library through
 `.github/workflows/release.yml` and publishes them as one GitHub release,
 each with its SHA-256, together with a manifest of every asset's
 SHA-256, their build provenance and two installers that check both
-(Checksums, provenance and installers, below):
+(Checksums, provenance and installers, below). After that, the release
+workflow uploads the two Python wheels to PyPI (PyPI, below).
+
+The GitHub release contains:
 
 - `turboembed-v<version>-linux-x86_64.tar.gz`: the cpu, cuda and npu backends.
 - `turboembed-v<version>-macos-arm64.tar.gz`: the metal and cpu backends,
@@ -33,13 +36,15 @@ SHA-256, their build provenance and two installers that check both
   those floors from the generated code (`GRPC_GENERATED_VERSION` and the
   protobuf gencode version that grpcio-tools 1.85.0 bundles), and the
   smoke test installs the wheel on Python 3.10 with its dependencies
-  resolved to exactly those floors before calling the server.
+  resolved to exactly those floors before calling the server. It is on
+  PyPI as `turboembed-proto`.
 - `turboembed-<version>-py3-none-any.whl`: the Python client library over
   the gRPC API (`turboembed`, `clients/python/turboembed`): embeddings,
   reranking and document analysis with tokens, TLS, priority lanes and
   deadlines. It requires `turboembed-proto==<version>` and the same
   `grpcio` and `protobuf` floors, and is tested from the installed wheel
-  against real servers (`server/tests/python_client.rs`).
+  against real servers (`server/tests/python_client.rs`). It is on PyPI
+  as `turboembed`.
 
 The Java generator pins live in the clients' Gradle version catalog,
 `clients/gradle/libs.versions.toml` (`protobuf` for `protoc` and
@@ -106,13 +111,18 @@ builds and checks the release archives and client stubs and keeps them,
 with their sums, `SHA256SUMS`, their attested provenance and the
 installers, as the run's artifacts, and publishes nothing. The
 same dry run starts once a day on `main`; pull requests do not run it.
+When a dry run on `main`, daily or started by hand, has a lane that did
+not pass, `scripts/report-release-dry-run.sh` opens a tracked issue that
+names each such lane, or comments on the open one. The next dry run on
+`main` that passes closes it, naming the run and the commit.
 What changed in each release is in `CHANGELOG.md`; what a release may change
 is under Versions and compatibility, below.
 
 The same tag pushes two images of the gRPC server to GHCR (Images,
 below), alongside the proto archive and generated Java and Python client
-stub artifacts in the GitHub release (docs/grpc.md). The Rust crates are
-not published.
+stub artifacts in the GitHub release (docs/grpc.md). The Python wheels
+also go to PyPI; the Java stubs are not on Maven Central yet, and the
+Rust crates are not published.
 
 ## Checksums, provenance and installers
 
@@ -569,6 +579,46 @@ publication failed does not count. After the script has written Latest
 it reads the releases again and writes once more when a higher release
 was published meanwhile: two releases published at the same time end
 with Latest on the higher one, in whichever order their jobs finish.
+
+## PyPI
+
+Once the GitHub release is published, the workflow's `pypi` job uploads
+the two Python wheels to PyPI, `turboembed-proto` first and then
+`turboembed`, which requires it, so a caller installs the client with
+`pip install turboembed==<version>`. The version is the tag's in PEP 440
+form: `v0.2.0` is `0.2.0`, and `v0.2.0-rc.1` is `0.2.0rc1`, a
+pre-release on PyPI too.
+
+The upload uses PyPI's trusted publishing: PyPI takes it from this
+repository's `release.yml`, run in the `pypi` environment, and no token
+is stored anywhere. Each of the two projects names that publisher on
+PyPI once (owner `ai-pipestream`, repository `turboembed`, workflow
+`release.yml`, environment `pypi`), as a pending publisher before its
+first upload. A release tagged before then still publishes its GitHub
+assets and fails only the `pypi` job; re-running that job once the
+publishers are in place uploads the wheels.
+
+`scripts/package-proto-stubs.sh` holds both wheels to the checks PyPI
+makes on upload (`clients/python/check_wheel.py`) before anything is
+installed from them: core metadata 2.4 that passes `packaging` 26.4,
+the release PyPI runs, the name and version in the file name matching
+the metadata, each `License-File` under `.dist-info/licenses/`, and a
+RECORD that lists every file with its hash. It then checks that the
+same script refuses a copy of each wheel with each of those faults
+(`clients/python/check_wheel_test.py`). The proto CI lane and the daily
+dry run make the same checks, so a wheel PyPI would refuse fails there
+and not at a tag.
+
+Before it uploads, the job takes exactly one wheel of each name from
+the build and checks both against the release's `SHA256SUMS`, so it
+uploads the bytes the release lists and attests. PyPI never takes the
+same file name twice, so `scripts/check-pypi-sums.sh --if-listed` then
+reads each wheel's SHA-256 from PyPI and stops the job, before either
+upload, when PyPI already holds that file name with other bytes. The
+upload skips a file PyPI already holds, which can then only be the same
+bytes, so a re-run finishes an upload that stopped between the two
+wheels. After it, the same script without the flag requires PyPI to
+list both wheels with the sums the GitHub release carries.
 
 ## Model, data and bundle releases
 

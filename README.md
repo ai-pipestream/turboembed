@@ -455,11 +455,13 @@ group); `docs/setup/intel-npu.md` has both. Without them the archive
 still runs on CPU.
 
 The release also carries the generated Java gRPC stubs
-(`ai.pipestream:turboembed-grpc`, a jar, sources jar and pom) and the
-Python stub wheel (`turboembed-proto`). The same tag pushes two server
-images to GHCR, `ghcr.io/ai-pipestream/turbo-kserve:<version>` (CPU,
-amd64 and arm64) and `:<version>-cuda` (CPU and CUDA, amd64)
-([release.md](docs/release.md), Images).
+(`ai.pipestream:turboembed-grpc`, a jar, sources jar and pom), the
+Python stub wheel (`turboembed-proto`) and the Python client library
+(`turboembed`); the two wheels are on PyPI as well. The same tag
+pushes two server images to GHCR,
+`ghcr.io/ai-pipestream/turbo-kserve:<version>` (CPU, amd64 and arm64)
+and `:<version>-cuda` (CPU and CUDA, amd64) ([release.md](docs/release.md),
+Images).
 
 What changed in each release is in [CHANGELOG.md](CHANGELOG.md), and
 what a release may change is under Versions and compatibility in

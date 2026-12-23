@@ -2,10 +2,12 @@
 
 use std::collections::BTreeSet;
 
+use turbo_analysis_embed::rerank::one_zero;
+
 use crate::api::{Failure, TURBO_E_INVALID_ARGUMENT};
 use crate::offsets::OffsetMode;
 use crate::proto::result::{ModelRef, RerankAndHighlightResponse, RerankedCandidateProto, SemanticHighlightSpanProto};
-use crate::results::{MAX_RERANK_ITEMS, Wire, one_zero, over};
+use crate::results::{MAX_RERANK_ITEMS, Wire, over};
 
 fn bad(msg: impl Into<String>) -> Failure {
     Failure::new(TURBO_E_INVALID_ARGUMENT, 0, msg)
@@ -118,14 +120,17 @@ impl Wire for RerankAndHighlightResponse {
             }
             check_candidate(mode, r)?;
             if k > 0 {
-                // Scores of zero are a tie whatever their sign, as the call
-                // orders them.
+                // Scores of zero are a tie whatever their sign, and a tie
+                // keeps input order, as the call orders them.
                 let prev = &msg.results[k - 1];
                 let ord = one_zero(prev.calibrated_probability)
                     .total_cmp(&one_zero(r.calibrated_probability))
                     .then_with(|| one_zero(prev.raw_logit).total_cmp(&one_zero(r.raw_logit)));
                 if ord.is_lt() {
                     return Err(bad("RerankAndHighlightResponse.results must be sorted descending by score"));
+                }
+                if ord.is_eq() && prev.input_index > r.input_index {
+                    return Err(bad("RerankAndHighlightResponse.results must keep input order where scores tie"));
                 }
             }
         }
@@ -172,6 +177,18 @@ mod tests {
         let signed = |i, raw_logit| RerankedCandidateProto { raw_logit, ..candidate(i, 0.0) };
         let kept = response(vec![signed(0, -0.0), signed(1, 0.0)]);
         RerankAndHighlightResponse::from_msg(&kept).expect("a tie at zero in input order is best first");
+    }
+
+    #[test]
+    fn a_tie_out_of_input_order_is_refused() {
+        let signed = |i, raw_logit| RerankedCandidateProto { raw_logit, ..candidate(i, 0.0) };
+        for pair in [vec![candidate(1, 0.5), candidate(0, 0.5)], vec![signed(1, 0.0), signed(0, -0.0)]] {
+            let e = RerankAndHighlightResponse::from_msg(&response(pair)).expect_err("a tie out of input order");
+            assert!(e.message.contains("must keep input order where scores tie"), "{}", e.message);
+        }
+        // The higher score still goes first, whatever its input index.
+        RerankAndHighlightResponse::from_msg(&response(vec![candidate(1, 0.6), candidate(0, 0.5)]))
+            .expect("best first");
     }
 
     #[test]
