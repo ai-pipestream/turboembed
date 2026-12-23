@@ -58,3 +58,16 @@ fn archive_file_argument_is_rejected_before_reading() {
     let error = load(&path, &["f64", "f32"]).err().unwrap();
     assert!(error.contains("archive loading is retired"), "{error}");
 }
+
+#[test]
+fn a_tier_is_a_device_and_a_precision_the_tagger_has_there() {
+    let named = |d, p| tier(d, p).map(|(t, n, w)| (t, n, w[w.len() - 1]));
+    assert_eq!(named("cpu", "exact"), Ok((Target::Cpu, "JvmParity", "f32")));
+    assert_eq!(named("cuda:1", "fastest"), Ok((Target::Cuda(1), "Packed", "f16")));
+    assert_eq!(named("levelzero", "model"), Ok((Target::LevelZero(0), "Packed", "f32")));
+    assert_eq!(named("metal", "model"), Ok((Target::Metal(0), "Packed", "f32")));
+    let refused = |d, p| tier(d, p).unwrap_err();
+    assert_eq!(refused("cuda", "exact"), "--precision exact: the tagger on cuda has model, fastest");
+    assert_eq!(refused("levelzero", "fastest"), "--precision fastest: the tagger on levelzero has model");
+    assert!(refused("npu", "fastest").starts_with("--device \"npu\": expected cpu, cuda"));
+}

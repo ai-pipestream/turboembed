@@ -44,3 +44,7 @@ bundle/reference/calibration/** -text
 # The held-out texts and their frames are compared by digest too
 # (bundle/reference/deberta_device.py). Keep their bytes as they are.
 bundle/reference/held_out/** -text
+
+# Lines the date collector wrote, kept as written: a row with no free
+# text ends in its empty last field, a tab (analysis/query/eval/README.md).
+analysis/query/eval/golden.tsv -whitespace
