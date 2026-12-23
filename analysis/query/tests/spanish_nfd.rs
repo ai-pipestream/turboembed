@@ -54,7 +54,7 @@ fn days_ago_preserve_the_reference_day_and_comparison_bounds() {
     for unit in ["días", "dias", "di\u{301}as", "DI\u{301}AS"] {
         for (head, op, start, end) in [
             ("hace", Range, Some(11), 12),
-            ("hace menos de", Range, Some(12), 15),
+            ("hace menos de", Range, Some(11), 14),
             ("hace ma\u{301}s de", Lt, None, 11),
         ] {
             let query = format!("{head} 3 {unit}");

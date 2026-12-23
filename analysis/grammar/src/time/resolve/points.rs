@@ -406,6 +406,12 @@ pub(super) fn modify(
     if modifier.relation != Relation::None {
         out = range_kind(out);
     }
+    // A strict window clipped at the reference is bounded by instants
+    // even when the point it moves is a plain day, as a fractional
+    // length's window is.
+    if clip && portion == Portion::Whole && kind == TimeKind::Date {
+        out = TimeKind::DateTimeRange;
+    }
     for m in moments.iter_mut() {
         let Some(span) = m.span else { continue };
         let (s, e) = match span {
@@ -440,18 +446,22 @@ pub(super) fn modify(
     Some(out)
 }
 
-/// A one-sided bound clipped at the reference: an open end becomes now,
-/// or for a day bound the end of today going back and today going
-/// forward. A strict bound must leave room before the reference.
-/// At zero distance the window would exclude its only point.
+/// A one-sided bound clipped at the reference: an open end becomes
+/// now. A day bound clips at the reference instant too, not at the
+/// end of the reference day, so a whole-day length's strict window
+/// has the same shape as a fractional length's (`less than 2 days
+/// ago` runs from the instant two days back to now, as `less than
+/// 1.5 days ago` does). A strict bound must leave room before the
+/// reference. At zero distance the window would exclude its only
+/// point.
 fn clip_at_reference(span: Span, now: DateTime) -> Option<Span> {
     let today = now.date();
     match span {
-        Span::Range(Some(s @ Instant::Date(d)), None) if d < today => {
-            Some(Span::Range(Some(s), Some(Instant::Date(today.plus_days(1)?))))
+        Span::Range(Some(Instant::Date(d)), None) if d < today => {
+            Some(Span::Range(Some(Instant::DateTime(DateTime::midnight(d))), Some(Instant::DateTime(now))))
         }
-        Span::Range(None, Some(e @ Instant::Date(d))) if d > today => {
-            Some(Span::Range(Some(Instant::Date(today)), Some(e)))
+        Span::Range(None, Some(Instant::Date(d))) if d > today => {
+            Some(Span::Range(Some(Instant::DateTime(now)), Some(Instant::DateTime(DateTime::midnight(d)))))
         }
         Span::Range(Some(s @ Instant::DateTime(t)), None) if t < now => {
             Some(Span::Range(Some(s), Some(Instant::DateTime(now))))

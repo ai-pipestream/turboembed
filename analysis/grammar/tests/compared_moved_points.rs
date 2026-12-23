@@ -48,6 +48,8 @@ fn an_english_head_bounds_the_moved_point() {
         ("less than 0 days ago", "after", None, None),
         ("less than 0 hours ago", "after", None, None),
         ("more than 0 days ago", "before", None, Some("2026-07-14T00:00")),
+        ("no less than 0 days ago", "until", None, Some("2026-07-14T00:00")),
+        ("at least 0 days ago", "until", None, Some("2026-07-14T00:00")),
         ("in more than 0 days", "after", Some("2026-07-14T00:00"), None),
         ("more than 1 week and 0 hours ago", "before", None, Some("2026-07-07T00:00")),
         ("greater than 0 days ago", "before", None, Some("2026-07-14T00:00")),
@@ -70,7 +72,7 @@ fn an_english_head_bounds_the_moved_point() {
         ("at least 3 days after christmas", "since", Some("2026-12-28T00:00"), None),
         ("at most 2 weeks from today", "until", None, Some("2026-07-28T00:00")),
         ("under 2 weeks from today", "", Some("2026-07-15T00:00"), Some("2026-07-28T00:00")),
-        ("under 3 days ago", "after", back3, Some("2026-07-15T00:00")),
+        ("under 3 days ago", "after", back3, Some("2026-07-14T00:00")),
         ("at most 3 days before christmas", "since", Some("2026-12-22T00:00"), None),
         ("AT MOST 3 DAYS AGO", "since", back3, None),
         // `less than` reaches a named point in both directions: the
@@ -194,7 +196,7 @@ fn a_head_after_the_move_word_bounds_the_moved_point() {
     let ahead3 = Some("2026-07-17T00:00");
     let back3 = Some("2026-07-11T00:00");
     let window3 = Some("2026-07-14T00:00");
-    let back_window3 = Some("2026-07-15T00:00");
+    let back_window3 = Some("2026-07-14T00:00");
     for (text, modifier, start, end) in [
         // The reading these follow.
         ("in more than 3 days", "after", ahead3, None),
@@ -223,7 +225,7 @@ fn a_head_after_the_move_word_bounds_the_moved_point() {
         ("en al menos 3 días", "since", ahead3, None),
         ("en un máximo de 3 días", "until", None, ahead3),
         // A strict upper head is the window `hace menos de 3 días`
-        // reads: from the day after the moved day through today.
+        // reads: from the instant the move lands on to the reference one.
         ("hace menos de 3 días", "after", back3, back_window3),
         ("hace under 3 días", "after", back3, back_window3),
         ("Hace Al Menos 3 Días", "until", None, back3),
@@ -289,6 +291,32 @@ fn an_ago_tail_after_in_keeps_the_past_reading() {
         let want = vec![(surface.to_string(), modifier.to_string(), start.map(local), end.map(local))];
         assert_eq!(rows(&english, text), want, "{text}");
     }
+}
+
+/// An inclusive past head on a zero-length calendar move bounds at the
+/// reference instant, not at midnight of the reference day, while a
+/// nonzero move keeps the first instant of the moved day and the strict
+/// window of a zero move stays empty.
+#[test]
+fn a_zero_length_move_keeps_the_reference_instant() {
+    let reference = DateTime::parse("2026-07-14T15:00:00").unwrap();
+    let now = Some(reference.local_seconds());
+    let at = |text: &str| -> Vec<(String, String, Option<i64>, Option<i64>)> {
+        let rows = TimeAnnotator::english().find(text, ViewId::SOURCE, Some(reference));
+        assert_eq!(rows.check(), Ok(()), "{text}");
+        rows.spans
+            .iter()
+            .map(|(ix, span)| {
+                let r = rows.get(ix);
+                (text[span.range()].to_string(), r.modifier.to_string(), r.start, r.end)
+            })
+            .collect()
+    };
+    let until = |text: &str, end: Option<i64>| vec![(text.to_string(), "until".to_string(), None, end)];
+    assert_eq!(at("no less than 0 days ago"), until("no less than 0 days ago", now));
+    assert_eq!(at("at least 0 days ago"), until("at least 0 days ago", now));
+    assert_eq!(at("no less than 3 days ago"), until("no less than 3 days ago", Some(local("2026-07-11T00:00"))));
+    assert_eq!(at("less than 0 days ago"), vec![("less than 0 days ago".to_string(), "after".to_string(), None, None)]);
 }
 
 #[test]
