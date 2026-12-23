@@ -35,3 +35,8 @@ demo/static/samples/texts/** -text
 clients/gradlew text eol=lf
 clients/gradlew.bat text eol=crlf
 clients/gradle/wrapper/gradle-wrapper.jar binary
+
+# A calibrated NPU export names its calibration frames by SHA-256 in its
+# receipt (bundle/reference/deberta_calibrate.py). A clone with
+# core.autocrlf must not rewrite their LF line ends.
+bundle/reference/calibration/** -text

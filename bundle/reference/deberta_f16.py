@@ -39,7 +39,8 @@ def _round(value):
     return ops.select(flushed, ops.constant(np.float32(0)), rounded).output(0)
 
 
-def _half(data):
+def nearest_f16(data):
+    """F32 `data` as the device holds a constant: each value on its nearest F16, in F32."""
     with np.errstate(over="ignore"):
         lowered = data.astype(np.float16).astype(np.float32)
     # The compiler clamps a finite constant that overflows F16.
@@ -67,7 +68,7 @@ def half_precision(source):
                 continue
             targets = [port for port in node.output(0).get_target_inputs() if lowered(port.get_node())]
             if targets:
-                constant = ops.constant(_half(node.data))
+                constant = ops.constant(nearest_f16(node.data))
                 constant.set_friendly_name(node.friendly_name + "/f16")
                 for port in targets:
                     port.replace_source_output(constant.output(0))

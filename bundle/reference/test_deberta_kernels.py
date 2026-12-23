@@ -146,6 +146,26 @@ def feed_forward(count):
     return ov.Model([after], [x])
 
 
+def sealed(root, layers=1):
+    """A sealed export of that encoder under `root`, with two reference cases, and its receipt."""
+    source = root / "source"
+    source.mkdir()
+    graph = encoder(layers)
+    ov.serialize(graph, str(source / "model.xml"))
+    lengths = (2, SEQ)
+    expected = [row[0, :n].astype(np.float32) for row, n in zip(rows(graph, lengths), lengths, strict=True)]
+    np.savez(source / "cases.npz", ids=np.concatenate([np.arange(1, n + 1, dtype=np.int32) for n in lengths]),
+             expected=np.concatenate(expected))
+    receipt = {
+        "device": "CPU", "model": "test", "manifest_sha256": "0" * 64, "fixed_batch": 1, "fixed_seq": SEQ,
+        "xml_sha256": digest(source / "model.xml"), "bin_sha256": digest(source / "model.bin"),
+        "cases_sha256": digest(source / "cases.npz"),
+        "cases": [{"length": n, "min_cosine": 1, "max_abs": 0} for n in lengths],
+    }
+    (source / "cpu.json").write_text(json.dumps(receipt), encoding="utf-8")
+    return source, receipt
+
+
 class KernelTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -289,26 +309,8 @@ class KernelTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "each encoder layer"):
             rebuild_kernels(ov.Model([ops.relu(x)], [x]))
 
-    def sealed(self, layers=1):
-        source = self.root / "source"
-        source.mkdir()
-        graph = encoder(layers)
-        ov.serialize(graph, str(source / "model.xml"))
-        lengths = (2, SEQ)
-        expected = [row[0, :n].astype(np.float32) for row, n in zip(rows(graph, lengths), lengths, strict=True)]
-        np.savez(source / "cases.npz", ids=np.concatenate([np.arange(1, n + 1, dtype=np.int32) for n in lengths]),
-                 expected=np.concatenate(expected))
-        receipt = {
-            "device": "CPU", "model": "test", "manifest_sha256": "0" * 64, "fixed_batch": 1, "fixed_seq": SEQ,
-            "xml_sha256": digest(source / "model.xml"), "bin_sha256": digest(source / "model.bin"),
-            "cases_sha256": digest(source / "cases.npz"),
-            "cases": [{"length": n, "min_cosine": 1, "max_abs": 0} for n in lengths],
-        }
-        (source / "cpu.json").write_text(json.dumps(receipt), encoding="utf-8")
-        return source, receipt
-
     def test_export_writes_the_rebuilt_ir_for_the_stream_export(self):
-        source, parent = self.sealed(2)
+        source, parent = sealed(self.root, 2)
         sha = digest(source / "cpu.json")
         out = self.root / "kernels"
         receipt = export(source, out, sha)
