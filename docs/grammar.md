@@ -1445,7 +1445,19 @@ where they choose a reading:
   `paasweekend` is not read. In a query with the English or Spanish
   profile, a weekend named with `day` or `día` that the grammar does
   not know as a holiday (`presidents day weekend`, `fin de semana del
-  día de la madre`) leaves no weekend filter.
+  día de la madre`) leaves no weekend filter. Neither does a Spanish
+  weekend before `de la` and a name the grammar reads no holiday from
+  (`el fin de semana de la madre`, `fin de semana de la
+  independencia`), while `fin de semana de la semana santa` reads Holy
+  Week alone. A relative week after `de la` names its weekend in one
+  mention: `el fin de semana de la semana que viene` and `el fin de
+  semana de la próxima semana` are that week's Saturday through Monday
+  (2026-07-25 to 2026-07-27 for a 2026-07-14 reference), never the
+  reference's own weekend beside the week. A week that what follows
+  places or names (`la última semana de agosto`, `la semana anterior a
+  la boda`, `la semana grande`) names no weekend, and a relative word
+  before the weekend keeps its own reading (`este fin de semana de la
+  semana que viene` is this weekend, and next week).
 - `every other Friday` and `every second Thursday` are sets with the
   weekday's value (`XXXX-WXX-5`), as Recognizers-Text writes them;
   `every other day` and `every second week` double the unit (`P2D`).
