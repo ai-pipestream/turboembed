@@ -418,7 +418,9 @@ impl QueryTimeAnnotator {
             let joined_lo =
                 [Some(tok_lo), tok_lo.checked_sub(1)].into_iter().flatten().find(|&i| keeps(i)).and_then(joined_at);
             let sub_text = &text[byte_lo..byte_hi];
-            let cached = (doc_ref.is_none() && joined_lo.is_none())
+            let cached = (doc_ref.is_none()
+                && joined_lo.is_none()
+                && (self.is_spanish || !phrases::cache_must_peek(text, starts, ends, tok_lo, tok_hi, n)))
                 .then(|| {
                     with_lowercase(sub_text, |lower| self.phrases.binary_search(&lower).ok())
                         .map(|idx| (idx, byte_lo as u32))

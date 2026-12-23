@@ -212,10 +212,11 @@ pub(crate) fn is_es_month(lower: &str, sole_english: bool) -> bool {
 
 #[rustfmt::skip]
 pub(crate) const COMMON_EN_TIME_PHRASES: &[&str] = &[
-    "last friday", "last monday", "last month", "last night", "last quarter", "last saturday", "last sunday",
+    "at present", "at the minute", "at the moment", "at the present time", "at this time", "last friday",
+    "last monday", "last month", "last night", "last quarter", "last saturday", "last sunday",
     "last thursday", "last tuesday", "last wednesday", "last week", "last weekend", "last year", "next friday",
     "next monday", "next month", "next quarter", "next saturday", "next sunday", "next thursday", "next tuesday",
-    "next wednesday", "next week", "next weekend", "next year", "now", "this afternoon", "this evening", "this friday",
+    "next wednesday", "next week", "next weekend", "next year", "now", "right now", "this afternoon", "this evening", "this friday",
     "this monday", "this month", "this morning", "this night", "this quarter", "this saturday", "this sunday",
     "this thursday", "this tuesday", "this wednesday", "this week", "this weekend", "this year", "today", "tomorrow",
     "tomorrow afternoon", "tomorrow evening", "tomorrow morning", "tomorrow night", "tonight", "yesterday",

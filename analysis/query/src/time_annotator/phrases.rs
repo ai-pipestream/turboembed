@@ -10,11 +10,17 @@ fn word_at(text: &str, starts: &[u32], ends: &[u32], k: usize, w: &str) -> bool 
 /// last word triggers one, as `ahora` does for `ahora mismo`.
 pub(super) fn present_phrase_end(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
     let at = |j: usize, w: &str| word_at(text, starts, ends, j, w);
-    (at(k, "moment") && k >= 2 && at(k - 1, "the") && at(k - 2, "at"))
-        || (at(k, "present") && k >= 1 && at(k - 1, "at"))
-        || (at(k, "time")
-            && ((k >= 2 && at(k - 1, "this") && at(k - 2, "at"))
-                || (k >= 3 && at(k - 1, "present") && at(k - 2, "the") && at(k - 3, "at"))))
+    // Dispatch on length first: only `moment`, `present` and `time` end a phrase.
+    match text[starts[k] as usize..ends[k] as usize].len() {
+        6 => at(k, "moment") && k >= 2 && at(k - 1, "the") && at(k - 2, "at"),
+        7 => at(k, "present") && k >= 1 && at(k - 1, "at"),
+        4 => {
+            at(k, "time")
+                && ((k >= 2 && at(k - 1, "this") && at(k - 2, "at"))
+                    || (k >= 3 && at(k - 1, "present") && at(k - 2, "the") && at(k - 3, "at")))
+        }
+        _ => false,
+    }
 }
 
 /// Whether token `k` sits in an English present phrase, so a window
@@ -22,14 +28,15 @@ pub(super) fn present_phrase_end(text: &str, starts: &[u32], ends: &[u32], k: us
 /// counterpart of `mismo` after `ahora`), `present` in `at the present
 /// time`, or the phrase's last word.
 pub(super) fn in_present_phrase(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
-    present_phrase_end(text, starts, ends, k)
-        || (word_at(text, starts, ends, k, "right")
-            && k + 1 < starts.len()
-            && word_at(text, starts, ends, k + 1, "now"))
-        || (word_at(text, starts, ends, k, "present")
-            && k >= 2
-            && word_at(text, starts, ends, k - 1, "the")
-            && word_at(text, starts, ends, k - 2, "at"))
+    let at = |j: usize, w: &str| word_at(text, starts, ends, j, w);
+    // Dispatch on length first, as in `present_phrase_end`: `right` is the
+    // only five-letter member and `present` the only seven-letter one.
+    match text[starts[k] as usize..ends[k] as usize].len() {
+        5 => at(k, "right") && k + 1 < starts.len() && at(k + 1, "now"),
+        7 => at(k, "present") && ((k >= 1 && at(k - 1, "at")) || (k >= 2 && at(k - 1, "the") && at(k - 2, "at"))),
+        4 | 6 => present_phrase_end(text, starts, ends, k),
+        _ => false,
+    }
 }
 
 /// Whether token `k` is the `right` of a `right now` whose `now` opens
@@ -68,6 +75,23 @@ pub(super) fn peeks_after_guarded_suffix(
         }) || with_lowercase(token(tok_hi - 1), |word| word == "of")
             || present_phrase_end(text, starts, ends, tok_hi - 1)
             || at_the_minute_end(text, starts, ends, tok_hi - 1))
+}
+
+/// Whether a window ending in a present phrase has a token after it the
+/// grammar must check, so the common-phrase cache (which stores the bare
+/// phrase) cannot serve it: `at present value` is no present. Mirrors the
+/// present-phrase part of `peeks_after_guarded_suffix`.
+pub(super) fn cache_must_peek(
+    text: &str,
+    starts: &[u32],
+    ends: &[u32],
+    tok_lo: usize,
+    tok_hi: usize,
+    n: usize,
+) -> bool {
+    tok_hi < n
+        && tok_hi >= tok_lo + 2
+        && (present_phrase_end(text, starts, ends, tok_hi - 1) || at_the_minute_end(text, starts, ends, tok_hi - 1))
 }
 
 /// English tails the window keeps with the word before them: the
