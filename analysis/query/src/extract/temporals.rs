@@ -52,10 +52,10 @@ pub(super) fn drop_impossible_months(doc: &Document, filters: &mut Vec<QueryFilt
     use super::written_amounts::{is_space, is_whole, joins_words};
     use crate::lang_model::with_lowercase;
 
+    let Some(tokens) = doc.get::<Tokens>() else { return };
     if filters.is_empty() {
         return;
     }
-    let Some(tokens) = doc.get::<Tokens>() else { return };
     let view = tokens.spans.view();
     let text = doc.text(view);
     let (starts, ends) = tokens.spans.columns();
@@ -86,17 +86,28 @@ pub(super) fn drop_impossible_months(doc: &Document, filters: &mut Vec<QueryFilt
                 with_lowercase(day_word, |d| turbo_grammar::lang::impossible_month_day(m, d))
             })
         };
-        // A modifier can be part of the month span (`around April`). A
-        // spaced ordinal suffix (`April 31 st`) leaves the digits as the
-        // day word; the adjacent year then sits behind the suffix token.
+        // A modifier can be part of the month span (`around April`), and
+        // `June the 31st`, `June, 31st` put the day behind `the` or a comma
+        // or dot; walk to the digits. A spaced ordinal suffix (`April 31
+        // st`) leaves the digits as the day word; the year sits behind it.
         let last = after - 1;
-        let spaced_suffix = after + 1 < starts.len()
-            && is_space(gap(after + 1))
-            && turbo_grammar::lang::is_ordinal_suffix(word(after + 1));
-        let year_token = after + 1 + usize::from(spaced_suffix);
-        if after < starts.len()
-            && (is_space(gap(after)) || word(last).len() <= 4 && gap(after).strip_prefix('.').is_some_and(joins_words))
-            && impossible(last, after)
+        let walkable = |t: usize| {
+            let w = word(t);
+            (w.eq_ignore_ascii_case("the") || w == "," || w == ".")
+                && (is_space(gap(t)) || matches!(gap(t).chars().next(), Some(',' | '.')) && joins_words(&gap(t)[1..]))
+        };
+        let mut day_token = after;
+        while day_token < starts.len() && walkable(day_token) {
+            day_token += 1;
+        }
+        let spaced_suffix = day_token + 1 < starts.len()
+            && is_space(gap(day_token + 1))
+            && turbo_grammar::lang::is_ordinal_suffix(word(day_token + 1));
+        let year_token = day_token + 1 + usize::from(spaced_suffix);
+        if day_token < starts.len()
+            && (is_space(gap(day_token))
+                || word(last).len() <= 4 && gap(day_token).strip_prefix('.').is_some_and(joins_words))
+            && impossible(last, day_token)
         {
             rejected.push(i);
             // Only the adjacent bare year belongs to this date. A new

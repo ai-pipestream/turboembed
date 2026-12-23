@@ -205,13 +205,17 @@ impl Grammar for EnglishTimes {
     fn keep(&self, output: Output, node: &Node, ctx: &Ctx<'_>) -> bool {
         output == Output::Time
             && keep(self.rules(), node, ctx)
-            && !(self.query && node.dim == RANGE && date::clipped_range(ctx, &node.value))
+            && !(node.dim == RANGE && date::clipped_range(ctx, &node.value))
+            && !(matches!(node.dim, DOM | DATE) && date::impossible_bare_day(ctx, &node.value))
+            && !(matches!(node.dim, MD | DATE) && date::impossible_md(ctx, &node.value))
     }
 
     fn reserve_time(&self, parser: &crate::engine::Parser, id: u32, ctx: &Ctx<'_>) -> Option<u32> {
         let node = &parser.chart().nodes[id as usize];
-        (self.query && node.dim == DATE && date::impossible_named_day(ctx, &node.value))
-            .then(|| ctx.lexeme(ctx.end - 1).end)
+        if matches!(node.dim, DATE | MD) && date::impossible_named_day(ctx, &node.value) {
+            return Some(ctx.lexeme(ctx.end - 1).end);
+        }
+        None
     }
 }
 

@@ -124,20 +124,47 @@ pub(super) fn day_fits(month: i64, day: i64) -> bool {
     (1..=max).contains(&day)
 }
 
-/// Keep the unresolved endpoint, including its own year, ahead of a
-/// range that would hide its valid neighbour. A bare February 29 can
+/// Keep the unresolved endpoint, including its own year, ahead of
+/// shorter readings that would reuse its words. A bare February 29 can
 /// still resolve in a leap year. Do not change numeric date selection.
 pub(in crate::lang::en::time) fn impossible_named_day(c: &Ctx<'_>, value: &Value) -> bool {
-    let Some(DateSpec::Cal { year, month: 2, day: day @ 29..=30, .. }) = date_of(c, value) else { return false };
+    let Some(DateSpec::Cal { year, month: m @ 1..=12, day: d @ 29..=31, .. }) = date_of(c, value) else { return false };
     let year = if let YearRef::Abs(y) = year { i32::from(y) } else { 2000 };
-    // Away from a range leave the usual competition with other dates
-    // and lengths alone (`May 30 Feb`, `Feb 30 days`).
+    // A day whose number starts a unit or amount is no date at all.
+    if c.lexed.lexemes.get(c.end).is_some_and(|_| {
+        c.joins_previous(c.end)
+            && (crate::lang::english_count_unit(c.word(c.end)) || matches!(c.word(c.end), "%" | "°"))
+    }) {
+        return false;
+    }
+    // Away from a range or a second date leave the competition alone
+    // (`May 30 Feb`, `Feb 30 days`).
     let join = |i| c.word(i) == "and" || c.chart.starting_at(i).any(|(_, n)| n.dim == super::super::TO);
-    // A bare second day in `Feb 30 to 28` cannot stand on its own.
     let other_date = |i| c.chart.starting_at(i).any(|(_, n)| matches!(n.dim, DATE | MONTHD));
-    turbo_analysis_layers::Date::new(year, 2, day).is_none()
+    turbo_analysis_layers::Date::new(year, m, d).is_none()
         && (c.before().is_some_and(join) || c.after().is_some_and(|i| join(i) && other_date(i + 1)))
         && (c.start..c.end).any(|i| ENGLISH_TIMES.lexicon().lookup(c.word(i)).iter().any(|e| e.dim == MONTH))
+}
+
+/// `Feb 30 kg`: a February 30 that starts a unit is no date at all, and
+/// `April 31 May 2`: a day-first month-day whose digits complete an
+/// impossible date with the month before it yields (a year makes it a
+/// complete date of its own: `April 31 May 2026` keeps both readings).
+pub(in crate::lang::en::time) fn impossible_md(c: &Ctx<'_>, value: &Value) -> bool {
+    let Some(DateSpec::Cal { year, month: m @ 1..=12, day: d @ 29..=31, .. }) = date_of(c, value) else { return false };
+    if turbo_analysis_layers::Date::new(2000, m, d).is_none()
+        && c.lexed.lexemes.get(c.end).is_some_and(|_| {
+            c.joins_previous(c.end)
+                && (crate::lang::english_count_unit(c.word(c.end)) || matches!(c.word(c.end), "%" | "°"))
+        })
+    {
+        return true;
+    }
+    if !matches!(year, YearRef::Any) || ENGLISH_TIMES.lexicon().lookup(c.word(c.start)).iter().any(|e| e.dim == MONTH) {
+        return false;
+    }
+    let Some(prev) = c.start.checked_sub(1) else { return false };
+    c.joins_previous(c.start) && crate::lang::impossible_month_day(c.word(prev), c.word(c.start))
 }
 
 /// Day 31 of a short month never builds a DATE. Don't select a range
@@ -149,12 +176,32 @@ pub(in crate::lang::en::time) fn clipped_range(c: &Ctx<'_>, value: &Value) -> bo
     let Some(TimeValue::Range { range: Range::Between { start, end, .. }, .. }) = c.time_of(value) else {
         return false;
     };
+    // A month-range whose day endpoint no year can hold never resolves
+    // (`between Jan and Feb 30`); refusing it frees the month-range end.
+    // Day-to-day pairs stay the unresolved range they are (`feb 30 to 28`).
+    let month_end = |date: DateSpec| matches!(date, DateSpec::Cal { day: 0, .. });
+    let impossible = |date: DateSpec| match date {
+        DateSpec::Cal { year, month: m @ 1..=12, day: d @ 29..=31, .. } => {
+            let y = if let YearRef::Abs(v) = year { i32::from(v) } else { 2000 };
+            turbo_analysis_layers::Date::new(y, m, d).is_none()
+        }
+        _ => false,
+    };
+    if impossible(start.date) && month_end(end.date) || impossible(end.date) && month_end(start.date) {
+        return true;
+    }
     if matches!(end.date, DateSpec::Cal { day: 0, month: 1.., .. }) && c.joins_previous(c.end) {
         let month = c.end - 1;
-        let dot = c.is_punct(c.end, '.')
-            && ENGLISH_TIMES.lexicon().lookup(c.word(month)).iter().any(|e| e.dim == MONTH && e.flags & ABBR != 0);
-        let day = c.end + usize::from(dot);
-        if c.joins_previous(day) && impossible_month_day(c.word(month), c.word(day)) {
+        // `June the 31st`, `June, 31st`: the day sits behind `the` or
+        // a comma or dot; walk to the digits before asking the calendar.
+        let mut day = c.end;
+        while c.joins_previous(day) && (c.word(day) == "the" || c.is_punct(day, ',') || c.is_punct(day, '.')) {
+            day += 1;
+        }
+        if c.lexed.lexemes.get(day).is_some()
+            && c.joins_previous(day)
+            && impossible_month_day(c.word(month), c.word(day))
+        {
             // A glued ordinal ending names the day (`June 31st`): it
             // counts no unit, and its bare day is no other date.
             let next = day + 1;
@@ -169,6 +216,13 @@ pub(in crate::lang::en::time) fn clipped_range(c: &Ctx<'_>, value: &Value) -> bo
                         .starting_at(day)
                         .any(|(_, n)| (n.dim == DATE || n.dim == super::super::DUR) && n.end as usize > past));
         }
+    }
+    // `from 5 May to 31st June`: the end day resolved against the
+    // start's month while a month right after the node cannot hold it.
+    if let DateSpec::Cal { month: end_month, day: end_day @ 1.., .. } = end.date
+        && month_cannot_hold(c, c.end, end_day, end_month)
+    {
+        return true;
     }
     if !matches!(start.date, DateSpec::Cal { day: 0, .. }) || !c.joins_previous(c.start) {
         return false;
