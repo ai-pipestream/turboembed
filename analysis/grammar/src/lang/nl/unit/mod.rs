@@ -32,7 +32,7 @@ impl Grammar for DutchUnits {
         crate::lang::concat_lexicon(&self.lexicon, super::lexicon::ENTRIES, unit_pack::entries::<lexicon::Words>)
     }
     fn rules(&self) -> &'static [Rule] {
-        crate::lang::signed_amount::unit_rules(&RULES, DUTCH.rules(), rules::RULES)
+        crate::lang::signed_amount::unit_rules(&RULES, DUTCH.rules(), rules::RULES, PLAIN_NEG)
     }
     fn dims(&self) -> u16 {
         UNIT_DIMS
@@ -53,7 +53,11 @@ impl Grammar for DutchUnits {
         DUTCH.notation()
     }
     fn output(&self, dim: Dim) -> Option<Output> {
-        if matches!(dim, UNIT | QTY) { Some(Output::Quantity) } else { DUTCH.output(dim) }
+        match dim {
+            UNIT | QTY => Some(Output::Quantity),
+            PLAIN_NEG => Some(Output::Number),
+            _ => DUTCH.output(dim),
+        }
     }
     fn shadows(&self, ordinal: &Node) -> bool {
         DUTCH.shadows(ordinal)

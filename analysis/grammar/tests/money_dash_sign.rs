@@ -228,3 +228,35 @@ fn an_age_takes_no_sign() {
     check(&SPANISH_UNITS, &[("-5 años", &[]), ("-cinco años", &[])]);
     check(&DUTCH_UNITS, &[("-5 jaar", &[]), ("-vijf jaar", &[])]);
 }
+
+#[test]
+fn a_number_alone_keeps_the_spaced_minus() {
+    // No unit follows, so the unit grammars read the number as the number
+    // grammars do. Before a unit the number keeps its sign in the numbers
+    // output as well, and the amount is positive.
+    let numbers = |grammar: &'static dyn Grammar, text: &str| -> Vec<(String, f64)> {
+        let mut parser = Parser::new(grammar);
+        parser.parse(text);
+        let mut matches = Vec::new();
+        parser.select(text, Output::Number, &mut matches);
+        let value = |m: &turbo_grammar::Mention| match m.value {
+            Value::Num(n) => Some((text[m.start as usize..m.end as usize].to_owned(), n.value.to_f64())),
+            _ => None,
+        };
+        matches.iter().filter_map(value).collect()
+    };
+    for grammar in [&ENGLISH_UNITS as &'static dyn Grammar, &SPANISH_UNITS, &DUTCH_UNITS] {
+        for (text, surface, want) in [
+            ("x = - 3", "- 3", -3.0),
+            ("the result was - 5", "- 5", -5.0),
+            ("\u{2212} 7", "\u{2212} 7", -7.0),
+            ("-5", "-5", -5.0),
+            ("laptop - 2 kg", "- 2", -2.0),
+            ("3 - 5", "3", 3.0),
+        ] {
+            let got = numbers(grammar, text);
+            assert_eq!(got.first(), Some(&(surface.to_owned(), want)), "{} {text:?}", grammar.name());
+        }
+        assert_eq!(quantities(grammar, "laptop - 2 kg"), [("2 kg".to_owned(), 2.0)]);
+    }
+}

@@ -60,7 +60,10 @@ pub(crate) const CURP: Dim = Dim(NUMBER_DIMS + 13);
 pub(crate) const QTY: Dim = Dim(NUMBER_DIMS + 14);
 pub(crate) const MONEY: Dim = Dim(NUMBER_DIMS + 15);
 pub(crate) const AGE: Dim = Dim(NUMBER_DIMS + 16);
-const DIMS: u16 = NUMBER_DIMS + 17;
+/// A digit number alone after a spaced minus: `- 5.5`. It goes to the
+/// numbers output and no unit rule takes it.
+pub(crate) const PLAIN_NEG: Dim = Dim(NUMBER_DIMS + 17);
+const DIMS: u16 = NUMBER_DIMS + 18;
 
 // Flags on unit words.
 /// A word with a common other sense: a unit only after a number.
@@ -133,7 +136,7 @@ impl Grammar for EnglishUnits {
     }
 
     fn rules(&self) -> &'static [Rule] {
-        crate::lang::signed_amount::unit_rules(&RULES, ENGLISH.rules(), rules::RULES)
+        crate::lang::signed_amount::unit_rules(&RULES, ENGLISH.rules(), rules::RULES, PLAIN_NEG)
     }
 
     fn dims(&self) -> u16 {
@@ -155,6 +158,7 @@ impl Grammar for EnglishUnits {
     fn output(&self, dim: Dim) -> Option<Output> {
         match dim {
             UNIT | CUR | QTY | MONEY | AGE => Some(Output::Quantity),
+            PLAIN_NEG => Some(Output::Number),
             _ => ENGLISH.output(dim),
         }
     }

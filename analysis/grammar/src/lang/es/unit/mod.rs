@@ -83,7 +83,7 @@ impl Grammar for SpanishUnits {
         crate::lang::concat_lexicon(&self.lexicon, super::lexicon::ENTRIES, unit_pack::entries::<lexicon::Words>)
     }
     fn rules(&self) -> &'static [Rule] {
-        crate::lang::signed_amount::unit_rules(&RULES, SPANISH.rules(), rules::RULES)
+        crate::lang::signed_amount::unit_rules(&RULES, SPANISH.rules(), rules::RULES, PLAIN_NEG)
     }
     fn dims(&self) -> u16 {
         UNIT_DIMS
@@ -104,7 +104,11 @@ impl Grammar for SpanishUnits {
         SPANISH.notation()
     }
     fn output(&self, dim: Dim) -> Option<Output> {
-        if matches!(dim, UNIT | QTY) { Some(Output::Quantity) } else { SPANISH.output(dim) }
+        match dim {
+            UNIT | QTY => Some(Output::Quantity),
+            PLAIN_NEG => Some(Output::Number),
+            _ => SPANISH.output(dim),
+        }
     }
     fn shadows(&self, ordinal: &Node) -> bool {
         SPANISH.shadows(ordinal)
