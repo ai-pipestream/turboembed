@@ -682,13 +682,74 @@ It refuses a layout it does not recognise, checks the saved IR on the
 CPU against the sealed cases, and writes its own receipt, which names
 the parent export.
 
+`deberta_calibrate.py` runs between those two. The kernels export is
+exact in F32, and what is left on the device is rounding: every weight
+and every result becomes an F16 value. The step changes how large those
+errors come out on ordinary text. It fits constants to frames of such
+text and adds one layer to each attention, a subtraction on the keys.
+
+* Row offsets. Softmax ignores a value added to every score of a row,
+  and F16 does not: a score near zero is kept forty times finer than one
+  near eight, and the keys that get the attention sit at scores of size
+  3 to 5 in GLiNER small. The step takes one vector from every key,
+  after the layer that scales the keys, and another from every row of
+  the content-to-position table. Each moves a whole row of scores by an
+  amount that depends only on its query. Both are fitted by least
+  squares so that the scores the calibration rows attend to come close
+  to zero each time the device rounds them: as content score, as
+  position score, as the sum of the position scores and as the total.
+* Error feedback. The compiler rounds each weight of a dense layer to
+  its nearest F16 value, and the errors of a row add up at random. The
+  step rounds a layer one input column at a time and takes what a column
+  lost out of the columns not yet rounded, in proportion to how the
+  inputs of the calibration frames move together. Every weight it writes
+  is an F16 value, so the compiler has nothing left to round. Five in
+  six stay within one F16 step of their own value and none moves more
+  than 5e-4.
+
+It never scales a weight matrix down. A weight under 2^-14 arrives as
+zero, and folding the keys' scale of 1 / 16 into their projection would
+put one weight in eighty there.
+
+The frames are `bundle/reference/calibration/gliner.frames`: 72 frames,
+10,525 tokens, cut by `deberta_calibration.py` from 24 of this
+repository's documents. Each text gives a full frame, a short one and
+one laid out as GLiNER packs a request, with one of five label sets.
+No sealed case and no text of the tables below is among them, and the
+step does not read the sealed cases for the fit. It checks the saved IR
+against them on the CPU and writes a receipt that names the parent
+export, the digest of the frames, the share of the attended scores'
+size that is left (0.17 for GLiNER small S256) and each layer's error
+against nearest rounding (0.22 over all 36 layers).
+
 ```powershell
-python -m unittest bundle.reference.test_deberta_f16 bundle.reference.test_deberta_kernels bundle.reference.test_deberta_stream
+python -m unittest bundle.reference.test_deberta_f16 bundle.reference.test_deberta_kernels bundle.reference.test_deberta_calibrate bundle.reference.test_deberta_stream
 $shift = (Get-FileHash .\s256-shift\cpu.json -Algorithm SHA256).Hash.ToLower()
 python -m bundle.reference.deberta_kernels .\s256-shift .\s256-kernels --cpu-sha256 $shift
 $kernels = (Get-FileHash .\s256-kernels\cpu.json -Algorithm SHA256).Hash.ToLower()
-python -m bundle.reference.deberta_stream .\s256-kernels .\s256-stream --cpu-sha256 $kernels
+python -m bundle.reference.deberta_calibrate .\s256-kernels .\s256-calibrated --cpu-sha256 $kernels --frames bundle\reference\calibration\gliner.frames
+$calibrated = (Get-FileHash .\s256-calibrated\cpu.json -Algorithm SHA256).Hash.ToLower()
+python -m bundle.reference.deberta_stream .\s256-calibrated .\s256-stream --cpu-sha256 $calibrated
 ```
+
+The calibrated export has not run on the NPU yet. The device tables
+below are of the export without that step, written by the commands
+above less the two calibration lines. What the step is known to do
+comes from the emulation, which rounds every unmarked layer to F16 on
+the CPU and came within 0.003 of the device's worst row on the exports
+that did run. Over 64 development texts that are neither calibration
+frames nor rows of the tables below, held to the limits of those
+tables:
+
+| Export, emulated | Root mean square error | Texts outside the limits |
+| --- | ---: | ---: |
+| kernels, stream | 0.001198 | 15 of 64 |
+| kernels, calibrated, stream | 0.001030 | 5 of 64 |
+
+The error fell on 62 of the 64 texts, by 13% at the median. Eight of
+the texts are packed as GLiNER requests, and those went from 3 outside
+to none.
+
 
 One session on Windows Arrow Lake (`Intel(R) AI Boost`, driver
 32.0.100.4778, OpenVINO 2026.5.1) ran the ten sealed GLiNER small v2.1
