@@ -597,7 +597,9 @@ dimension of the normalised stream sits near -15 while the others stay
 near unit size, and the last layer norm scales what the stream lost by
 up to 3. `deberta_f16.py`
 shows this without a device: it rounds each layer's result to F16 on the
-CPU, once and to nearest, which is the best a device can do. A graph
+CPU, once and to nearest, which is the best a device can do, and sets a
+result below the smallest normal F16, 2^-14, to zero, since the NPU keeps
+no subnormals. A graph
 outside the row limits there is not expected to pass on the NPU. A graph
 inside them still needs the physical run.
 
@@ -643,11 +645,80 @@ unmarked layer rounded to F16, and refuses to write an export outside the
 limits in either. The receipt lists both sets of rows, the emulated rows
 of the parent export, and the number of marked layers.
 
+The F32 stream is not enough on its own. Three things the device does
+inside the F16 branches still take the rows outside the limits, and the
+emulation above shows the first and the third, so the stream exporter
+refuses the relative-shift export as it stands. `deberta_kernels.py`
+rewrites that export first. Each point was measured on the NPU with a
+model of one layer, over every F16 input:
+
+* A value below 2^-14 arrives as zero. A softmax weight under 6.1e-5 is
+  such a value, and in a row of 256 keys the thin weights together carry
+  a share the context needs. The Softmax kernel's rows also sum to
+  between 0.996 and 1.002. The exporter builds softmax from
+  `exp(x - max + 4)`, sums a row as a product with a column of ones,
+  scales each weight by 256 over that sum, and multiplies the context by
+  1 / 256 after its product. A weight then stays above zero down to
+  about 1e-6 of the largest in its row, and 4, 256 and 1 / 256 are exact
+  in F16.
+* The Gelu kernel computes the tanh approximation whatever the layer
+  asks for, and with a bias of its own: 69% of its results are the
+  nearest F16. Exp and Sigmoid returned every result within one F16
+  step. The exporter writes GELU as `x * sigmoid(a x + b x^3 + c x^5)`,
+  which follows the exact function within 3e-5, folds `a` into the
+  dense layer before it and `1 / a` into the one after, and holds the
+  even part of the polynomial from `|x| = 8`, because the polynomial
+  turns over near 10.5 and the encoder drives units well past that.
+* A scalar constant is rounded to F16 like any other value. The score
+  scale `1 / sqrt(3 * 64)` becomes 3.5e-4 too small, on every score
+  alike. The exporter scales the key projection so that the layer that
+  scaled the keys multiplies by 1 / 16, and moves the rest into the two
+  relative-position tables. The two layers that scaled the position
+  scores are gone.
+
+It also lets the mask select the kept positions directly instead of
+their negation, and fills the others with the lowest finite F16 value.
+It refuses a layout it does not recognise, checks the saved IR on the
+CPU against the sealed cases, and writes its own receipt, which names
+the parent export.
+
 ```powershell
-python -m unittest bundle.reference.test_deberta_f16 bundle.reference.test_deberta_stream
+python -m unittest bundle.reference.test_deberta_f16 bundle.reference.test_deberta_kernels bundle.reference.test_deberta_stream
 $shift = (Get-FileHash .\s256-shift\cpu.json -Algorithm SHA256).Hash.ToLower()
-python -m bundle.reference.deberta_stream .\s256-shift .\s256-stream --cpu-sha256 $shift
+python -m bundle.reference.deberta_kernels .\s256-shift .\s256-kernels --cpu-sha256 $shift
+$kernels = (Get-FileHash .\s256-kernels\cpu.json -Algorithm SHA256).Hash.ToLower()
+python -m bundle.reference.deberta_stream .\s256-kernels .\s256-stream --cpu-sha256 $kernels
 ```
+
+One session on Windows Arrow Lake (`Intel(R) AI Boost`, driver
+32.0.100.4778, OpenVINO 2026.5.1) ran the ten sealed GLiNER small v2.1
+S256 cases, batch 1, on `NPU.0` and on the CPU of the same machine. The
+NPU rows were compiled by the 8.5 compiler that ships in the OpenVINO
+plugin (`NPU_COMPILER_TYPE` `PLUGIN`), in accuracy mode, with the driver
+cache bypassed. Each timing is 50 runs of the full frame after 5
+warm-ups.
+
+| Export | Device | p50 ms | p95 ms | Cases inside the limits | Worst row | Lowest cosine |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| sealed | CPU, F32 | 44.20 | 46.11 | 10 of 10 | 0.00779 | 0.99999995 |
+| relative shift, stream | NPU | 26.43 | 26.93 | 1 of 10 | 0.05149 | 0.99999037 |
+| relative shift, kernels, stream | NPU | 34.73 | 34.94 | 10 of 10 | 0.01857 | 0.99999887 |
+
+The limits are a worst row under 0.025 and a cosine of at least 0.99999.
+The CPU ran again after the NPU rows, at 43.84 ms (p95 46.06). The last
+row compiled in 3.0 s. Its exports were written on that machine
+by the commands above, and its `model.bin` has SHA-256
+`021ef866ac7efa1013bea3eda6f905436913cb519c87b7419e6e494e114ff318`.
+The margin to the row limit is small. Rounding decides which case comes
+out worst: the emulation gives the same export 0.0195 on that machine
+and 0.0212 on another CPU, and the device 0.0186.
+
+This is not a pass of the compiler in the driver. That compiler is 8.1,
+and through OpenVINO it does not see the marks, as described above. The
+probe below, on the same export in the same session, stops with
+`the compiler ignored the precision marks`. The rows of the F16 graph it
+built are outside the limits in 8 of 10 cases (worst row 0.0449, p50
+32.5 ms).
 
 The probe compiles an IR that carries marks in accuracy mode and records
 `precise_layers` and `execution_mode` in its report. An IR without marks
@@ -677,7 +748,9 @@ driver.
 For padded inputs, `--finite-mask` replaces the masked attention score
 with the lowest finite F16 value before NPU compilation. The F32 minimum
 would round to negative infinity in F16. With every key masked, softmax
-can then produce NaNs that spread to live rows in the next layer.
+can then produce NaNs that spread to live rows in the next layer. An
+export from `deberta_kernels` already fills with that value. The option
+checks it there and changes nothing.
 
 To investigate a reset or zero rows, try `--layers-per-stage 2`. This
 submits up to two complete encoder layers per call. Each stage runs
