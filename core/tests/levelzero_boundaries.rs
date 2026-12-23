@@ -4,8 +4,10 @@
 //! copies or writes anything.
 //!
 //! Built with the `levelzero` feature only. A test that needs a device
-//! fails when the backend lists none. TURBO_TEST_REQUIRE_LEVELZERO=0 lets
-//! it say it was skipped, and pass.
+//! fails when the backend lists none, and one that opens a session fails
+//! too when the device cannot run the encoder (its embed cell is
+//! UNSUPPORTED), naming the reason. TURBO_TEST_REQUIRE_LEVELZERO=0 lets
+//! either say it was skipped, and pass.
 
 #![cfg(feature = "levelzero")]
 
@@ -60,6 +62,48 @@ fn context(test: &str) -> Option<*mut c_void> {
     let rc = unsafe { (b.context_create.unwrap())(0, None, ptr::null_mut(), &mut ctx, &mut err) };
     assert_eq!(rc, 0, "{}", message(&err));
     Some(ctx)
+}
+
+/// A context on the backend's first device, the one `context` opens, where
+/// that device can run the encoder, or None after saying why the test is
+/// skipped (see `context`), or that the device's embed cell is UNSUPPORTED
+/// because it has no 2D block reads, with the cell's reason, read whole. A
+/// cell UNSUPPORTED for another reason skips nothing: the test opens the
+/// context and fails on the device with the real error.
+fn encoder_context(test: &str) -> Option<*mut c_void> {
+    let b = backend();
+    let (mut n, mut err) = (0u32, error());
+    assert_eq!(unsafe { (b.device_count)(&mut n, &mut err) }, 0, "{}", message(&err));
+    if n > 0 {
+        let (mut status, mut dtype, mut honored) = (0u32, 0u32, 0u32);
+        let mut reason = [0 as std::ffi::c_char; TURBO_ERROR_MESSAGE_LEN];
+        let rc = unsafe {
+            (b.capability)(
+                0,
+                TURBO_TASK_EMBED,
+                TURBO_PRECISION_MODEL,
+                &mut status,
+                &mut dtype,
+                &mut honored,
+                reason.as_mut_ptr(),
+                reason.len() as u32,
+                &mut err,
+            )
+        };
+        assert_eq!(rc, 0, "{}", message(&err));
+        let why: Vec<u8> = reason.iter().take_while(|&&c| c != 0).map(|&c| c as u8).collect();
+        let why = String::from_utf8_lossy(&why);
+        if status == turbo::backend::TURBO_CAP_UNSUPPORTED && why.contains(turbo::levelzero::NO_BLOCK_READS) {
+            let why = format!("levelzero device 0 cannot run the encoder: {why}");
+            assert!(
+                turbo_pins::device_skip_allowed("levelzero"),
+                "{test}: {why}; TURBO_TEST_REQUIRE_LEVELZERO=0 lets the test skip"
+            );
+            println!("{test}: skipped: {why}");
+            return None;
+        }
+    }
+    context(test)
 }
 
 /// The tensors of a BERT of LAYERS layers, F32, every value 0.01 and each
@@ -147,7 +191,7 @@ fn rows(batch: u32, seq: u32, stride: u32, ids: &[i32]) -> turbo_backend_embed_r
 
 #[test]
 fn rows_past_the_session_are_refused_before_the_staging_is_written() {
-    let Some(ctx) = context("rows_past_the_session_are_refused_before_the_staging_is_written") else { return };
+    let Some(ctx) = encoder_context("rows_past_the_session_are_refused_before_the_staging_is_written") else { return };
     let b = backend();
     let w = weights();
     let t = tensors(&w);

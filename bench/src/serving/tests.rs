@@ -88,6 +88,11 @@ fn a_whole_record_passes_and_is_named_for_its_contents() {
     (cpu.device.backend, cpu.device.kind) = ("cpu".into(), "DEVICE_CPU".into());
     let name = file_name(&cpu);
     assert!(name.starts_with("x86-64-avx512-") && name.contains(".cpu.serving.batching."), "{name}");
+    let mut npu = sample();
+    npu.device.backend = "npu".into();
+    npu.library.settings = vec!["TURBO_NPU_GRAPH_INPUT=INPUT_EMBEDDINGS".into()];
+    let name = file_name(&npu);
+    assert!(name.contains(".npu-embeddings.serving.batching."), "{name}");
     let json = String::from_utf8(crate::record_bytes(&r).unwrap()).unwrap();
     assert_eq!(serde_json::from_str::<ServingRecord>(&json).unwrap(), r);
 }

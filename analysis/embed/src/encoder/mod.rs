@@ -12,8 +12,10 @@ use turbo::status::{
 use turbo::*;
 use turbo_analysis::Execution;
 
+mod failure;
 mod info;
 mod session_run;
+pub use failure::{RunFailure, run_error};
 pub use info::{Device, EncoderInfo, EncoderOptions, Precision, SessionPlacement};
 use info::{build_encoder_info, dtype_name, session_desc_for};
 pub use session_run::{Admitted, RunGate, SessionRun, SessionRunStatus, SessionRuns};

@@ -144,6 +144,13 @@ any of the four deterministic layers present. It writes:
   - every record with a value;
   - support runs in order, from the four sources.
 
+An encoder on a core bundle may be given a run gate
+(`DebertaEncoder::set_run_gate`), which a host uses to bound how many
+runs wait for a session. When the gate refuses a run with `BUSY`, the
+pass fails with `ExtractError::Busy` and the annotator with
+`Error::Busy`, apart from a failure of the model: the request and the
+model are sound, and the same request may be made again.
+
 The model's identity is on every layer's provenance, with a config hash:
 FNV-1a over a canonical, length-prefixed encoding of the schema (every
 entity type, task, label, description, threshold, `top_k`, field, choice

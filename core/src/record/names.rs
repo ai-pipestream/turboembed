@@ -8,7 +8,8 @@ use super::*;
 /// under both; an npu record inserts the graph format (`ngraph-lite` or
 /// `native`) after the backend, so a later driver that advertises
 /// ZE_GRAPH_FORMAT_NATIVE does not share a file with an NGRAPH_LITE
-/// record; a verified Hailo-10H record inserts its execution mode there
+/// record, and `-embeddings` after it for the INPUT_EMBEDDINGS graph,
+/// which can share its bundle with the token-id graph; a verified Hailo-10H record inserts its execution mode there
 /// (`verified-burst-32`, `verified-burst-1` or `verified-direct`); task
 /// and precision are the enum names without their prefix; model is the
 /// last part of the model id, at most 32 bytes and no longer than the
@@ -60,7 +61,8 @@ pub(super) fn npu_format_slug(r: &Record) -> Result<String, String> {
     if !matches!(fmt, "NGRAPH_LITE" | "NATIVE") {
         return Err(format!("TURBO_NPU_GRAPH_FORMAT={fmt} is not NGRAPH_LITE or NATIVE"));
     }
-    Ok(format!(".{}", slug(fmt)))
+    let cut = if setting(r, "TURBO_NPU_GRAPH_INPUT") == Some("INPUT_EMBEDDINGS") { "-embeddings" } else { "" };
+    Ok(format!(".{}{cut}", slug(fmt)))
 }
 
 /// Older 10H records have no mode and keep their historical filenames.
@@ -116,6 +118,27 @@ mod name_limit_tests {
         // A short slug stays whole.
         let name = file_name(&cpu_dense_fastest("org/minilm")).unwrap();
         assert!(name.contains(".fastest-dense.minilm-"), "{name}");
+    }
+
+    /// Both graphs of one npu bundle, at one commit.
+    #[test]
+    fn the_two_graphs_of_one_bundle_have_a_name_each() {
+        let input = |r: &Record| setting(r, "TURBO_NPU_GRAPH_INPUT").map(str::to_owned);
+        let (name, tokens) = embedded()
+            .iter()
+            .find_map(|(n, r)| r.as_ref().ok().map(|r| (n, r)).filter(|(_, r)| input(r).is_some()))
+            .expect("a committed npu record");
+        assert_eq!(input(tokens).as_deref(), Some("INPUT_TOKEN_IDS"));
+        let mut rows = tokens.clone();
+        for s in &mut rows.library.settings {
+            if s.starts_with("TURBO_NPU_GRAPH_INPUT=") {
+                *s = "TURBO_NPU_GRAPH_INPUT=INPUT_EMBEDDINGS".into();
+            }
+        }
+        let format = setting(tokens, "TURBO_NPU_GRAPH_FORMAT").map(slug).unwrap();
+        let want = name.replacen(&format!(".{format}."), &format!(".{format}-embeddings."), 1);
+        assert_ne!(want, *name);
+        assert_eq!(file_name(&rows), Ok(want));
     }
 
     #[test]
