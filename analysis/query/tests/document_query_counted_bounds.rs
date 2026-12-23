@@ -327,3 +327,30 @@ fn a_split_count_before_a_timestamp_keeps_the_relation_bound() {
         ],
     );
 }
+
+/// An age after a Dutch sign stays the one age quantity it is after `<=`,
+/// whatever the sign's spelling: the signed length gives way to `3 dagen
+/// oud` after `\u{2264}`, `\u{2265}` and a spaced `> =` too.
+#[test]
+fn a_dutch_sign_keeps_an_age() {
+    use QueryComparisonOp::{Gte, Lte};
+    let query = query("nl");
+    let mut misses = Vec::new();
+    for (text, op) in [
+        ("<= 3 dagen oud", Lte),
+        ("\u{2264} 3 dagen oud", Lte),
+        ("\u{2265} 3 dagen oud", Gte),
+        ("\u{2264} 30 dagen oud", Lte),
+        ("> = 3 dagen oud", Gte),
+        ("kinderen \u{2264} 5 jaar oud", Lte),
+        ("documenten \u{2264} 3 dagen oud", Lte),
+        ("bestanden \u{2265} 2 weken oud", Gte),
+    ] {
+        let plan = query.analyze(text).unwrap();
+        let temporal = plan.filters.iter().any(|f| matches!(f.payload, StructuredFilterPayload::Temporal(_)));
+        if temporal || plan.filters.len() != 1 || plan.filters[0].comparison != op || plan.free_text.contains("oud") {
+            misses.push(format!("{text:?}: {:?}, free text {:?}", plan.filters, plan.free_text));
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}

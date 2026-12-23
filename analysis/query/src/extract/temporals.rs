@@ -45,8 +45,30 @@ fn season_year(src: &str, span: Span) -> bool {
         && !turbo_grammar::engine::lexer::in_address(src, before.len(), before.len() + season.len())
 }
 
-fn is_subspan_of_money_or_quantity(doc: &Document, span: Span) -> bool {
+/// The byte length of a mention without its leading comparison sign: a
+/// `<` or `>` with a glued or spaced `=`, or a one-character sign, and
+/// the horizontal space after it.
+fn unsigned_len(src: &str, span: Span) -> u32 {
+    let horizontal = |c: char| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32);
+    let surface = &src[span.range()];
+    let rest = if let Some(after) = surface.strip_prefix(['<', '>']) {
+        after.trim_start_matches(horizontal).strip_prefix('=').unwrap_or(after)
+    } else if let Some(after) = surface.strip_prefix(['\u{2264}', '\u{2265}', '\u{2a7d}', '\u{2a7e}']) {
+        after
+    } else {
+        surface
+    };
+    rest.trim_start_matches(horizontal).len() as u32
+}
+
+/// Whether a longer money or quantity reading covers the time mention at
+/// `span`. For a signed `length`, the leading sign goes to whichever
+/// reading wins, since a quantity widens over it too, so the sign does
+/// not decide which one wins: `≤ 3 dagen oud` is the age `3 dagen oud`,
+/// as `<= 3 dagen oud` is.
+fn is_subspan_of_money_or_quantity(doc: &Document, span: Span, length: bool) -> bool {
     let span_len = span.end.saturating_sub(span.start);
+    let value_len = if length { unsigned_len(doc.source(), span) } else { span_len };
     for key in [Key::<Money>::DEFAULT, GRAMMAR_MONEY] {
         if let Some(m) = doc.get_key(&key) {
             let view = m.spans.view();
@@ -75,7 +97,7 @@ fn is_subspan_of_money_or_quantity(doc: &Document, span: Span) -> bool {
                 if let Some(full) = super::cut_physical_amount(doc.source(), s, q.unit(ix)) {
                     return full.contains(span);
                 }
-                s.end.saturating_sub(s.start) > span_len && !joins_a_tm_range(doc.source(), s, q.unit(ix))
+                s.end.saturating_sub(s.start) > value_len && !joins_a_tm_range(doc.source(), s, q.unit(ix))
             }) {
                 return true;
             }
@@ -220,7 +242,7 @@ pub(super) fn extract_temporals(doc: &Document, pairs: &[super::day_pairs::Refus
             }
             let mention = temporals.get(ix);
             let (span, surface) = source_span_and_surface(doc, view, raw_span);
-            if is_subspan_of_money_or_quantity(doc, span) {
+            if is_subspan_of_money_or_quantity(doc, span, false) {
                 continue;
             }
             let (start_epoch_seconds, end_epoch_seconds, grain) = resolve_temporal_value_range(mention.value);
@@ -279,7 +301,7 @@ pub(super) fn extract_temporals(doc: &Document, pairs: &[super::day_pairs::Refus
                 if m.kind == TimeKind::Time && ordinal_mark_follows(doc.source(), span) {
                     continue;
                 }
-                if is_subspan_of_money_or_quantity(doc, span) {
+                if is_subspan_of_money_or_quantity(doc, span, m.kind == TimeKind::Duration) {
                     continue;
                 }
                 let (start_epoch_seconds, end, start_inclusive, end_inclusive) = filter_bounds(&m);
