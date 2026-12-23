@@ -8,7 +8,7 @@ use crate::lang::en::time::r;
 use crate::value::Value;
 
 use super::super::NUM;
-use super::{AMOUNT, DUR, UNIT};
+use super::{AMOUNT, DUR, SHIFT_LENGTH, UNIT};
 
 /// `een dag en een half`, but not the `en een half` of `een halve dag en
 /// een half jaar`.
@@ -32,6 +32,8 @@ pub(super) static RULES: &[Rule] = &[
     rr("amount_half", AMOUNT, &[word("een"), word("half")], en::b_amount_half),
     rr("amount_halve", AMOUNT, &[word("een"), word("halve")], en::b_amount_half),
     rr("dur", DUR, &[node(AMOUNT), opt_word("-"), node(UNIT)], en::b_dur),
+    // A zero offset can bound a move without becoming a bare duration.
+    rr("shift_zero", SHIFT_LENGTH, &[node(NUM), node(UNIT)], en::b_zero_shift),
     rr("dur_whole", DUR, &[word("hele"), node(UNIT)], en::b_dur_one),
     rr("dur_whole_het", DUR, &[word("het"), word("hele"), node(UNIT)], en::b_dur_one),
     rr("dur_whole_de", DUR, &[word("de"), word("hele"), node(UNIT)], en::b_dur_one),

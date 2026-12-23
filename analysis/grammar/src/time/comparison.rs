@@ -168,6 +168,8 @@ pub fn comparison_cue(words: &[&str]) -> Option<(usize, ComparisonCue)> {
     }
     if let [.., w2, w1] = words {
         let two = match (extreme(w2), extreme(w1)) {
+            ("ten", "minste") => Some(Gte),
+            ("ten", "hoogste") => Some(Lte),
             ("no" | "not", "over" | "above" | "exceeding") => Some(Lte),
             ("no" | "not", "under" | "below") => Some(Gte),
             ("more" | "greater" | "higher", "than") => Some(Gt),
@@ -185,6 +187,8 @@ pub fn comparison_cue(words: &[&str]) -> Option<(usize, ComparisonCue)> {
     }
     if let [.., w1] = words {
         let one = match *w1 {
+            "minstens" | "minimaal" => Some(Gte),
+            "hooguit" | "hoogstens" | "maximaal" => Some(Lte),
             "over" | "above" | "exceeding" | ">" => Some(Gt),
             "min" | "minimum" | ">=" | "\u{2265}" | "\u{2a7e}" => Some(Gte),
             "under" | "below" | "<" => Some(Lt),

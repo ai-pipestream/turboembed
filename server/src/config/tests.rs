@@ -89,6 +89,38 @@ fn the_stream_ceiling_comes_from_its_flag_or_its_variable() {
 }
 
 #[test]
+fn one_message_stops_at_protobufs_ceiling_and_a_stream_may_pass_it() {
+    let base = "--listen 127.0.0.1:0 --admin";
+    // The 2 GiB ceiling itself stays accepted for both limits at once.
+    let top: u64 = 2 << 30;
+    let a = args(&format!("{base} --max-message-bytes {top} --max-stream-bytes {top}")).unwrap();
+    assert_eq!((a.max_message_bytes as u64, a.max_stream_bytes), (top, top));
+    // One message a byte over is a startup refusal naming the flag and
+    // the ceiling, from the flag and from its variable, and it fails on
+    // its own flag, not on the relation to the stream's limit.
+    let e = args(&format!("{base} --max-message-bytes {}", top + 1)).unwrap_err();
+    assert!(e.contains("--max-message-bytes") && e.contains("2147483648"), "{e}");
+    assert!(!e.contains("under max message bytes"), "{e}");
+    let env = |k: &str| (k == ENV_MAX_MESSAGE_BYTES).then(|| (top + 1).to_string());
+    let e = Args::parse_with(base.split_whitespace().map(String::from), env).unwrap_err();
+    assert!(e.contains("--max-message-bytes") && e.contains("2147483648"), "{e}");
+    // A stream is many messages, each under the message limit, so its
+    // total is no protobuf message and may pass the ceiling: a byte over,
+    // and 8 GiB beside a message limit at the ceiling, from the flag and
+    // from its variable.
+    let a = args(&format!("{base} --max-stream-bytes {}", top + 1)).unwrap();
+    assert_eq!(a.max_stream_bytes, top + 1);
+    let a = args(&format!("{base} --max-message-bytes {top} --max-stream-bytes={}", 8 * top)).unwrap();
+    assert_eq!((a.max_message_bytes as u64, a.max_stream_bytes), (top, 8 * top));
+    let env = |k: &str| (k == ENV_MAX_STREAM_BYTES).then(|| (top + 1).to_string());
+    let a = Args::parse_with(base.split_whitespace().map(String::from), env).unwrap();
+    assert_eq!(a.max_stream_bytes, top + 1);
+    // Raising the stream past the ceiling does not carry a message over it.
+    let e = args(&format!("{base} --max-message-bytes {} --max-stream-bytes {}", top + 1, 8 * top)).unwrap_err();
+    assert!(e.contains("--max-message-bytes") && e.contains("2147483648"), "{e}");
+}
+
+#[test]
 fn one_bundle_under_two_names() {
     let a = args(
         "--listen 127.0.0.1:0 --model bundle=/b/tiny,device=0,sessions=1 \
