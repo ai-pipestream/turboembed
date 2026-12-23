@@ -323,6 +323,11 @@ fn a_last_part_taken_by_what_follows_is_not_summed() {
                 ],
                 "job took failed",
             ),
+            (
+                "more than 2 weeks and 1 week earlier",
+                vec![length("more than 2 weeks", Gt, 14), length("1 week", Eq, 7)],
+                "earlier",
+            ),
             // Controls: the shipped gate and the plain sum stay.
             (
                 "no longer than 2 days and 3 days later",
@@ -355,6 +360,11 @@ fn a_last_part_taken_by_what_follows_is_not_summed() {
                     span("3 días después", Range, "2026-07-17T00:00", Some("2026-07-18T00:00"), Some(1)),
                 ],
                 "quedó",
+            ),
+            (
+                "más de 2 horas y 3 horas más tarde",
+                vec![minutes("más de 2 horas", Gt, 120), minutes("3 horas", Eq, 180)],
+                "tarde",
             ),
             (
                 "menos de 2 días y 3 días o más",
@@ -415,6 +425,8 @@ fn a_last_part_taken_by_what_follows_is_not_summed() {
             "job took failed",
         ),
         ("es", "se quedó más de 2 días y 3 días después se fue", vec!["más de 2 días", "3 días después"], "quedó"),
+        ("en", "more than 2 weeks and 1 week earlier", vec!["more than 2 weeks", "1 week"], "earlier"),
+        ("es", "más de 2 horas y 3 horas más tarde", vec!["más de 2 horas", "3 horas"], "tarde"),
         ("nl", "meer dan 2 dagen en 3 dagen later", vec!["meer dan 2 dagen", "3 dagen later"], ""),
     ] {
         let profile = turbo_query::QueryAnalysisProfile::builder()

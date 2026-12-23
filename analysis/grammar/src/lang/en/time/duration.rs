@@ -200,8 +200,9 @@ fn same_unit_under_head(v: &[Value], c: &Ctx<'_>, heads: HeadWords, words: &Lexi
 
 /// Whether the words after the sum take its last part on their own:
 /// `or less` and `or more` bound that part (`over 5 minutes and 10
-/// minutes or less`), and `later` moves it to the next event (`more
-/// than 2 weeks and 1 week later`). Such parts stay two mentions.
+/// minutes or less`), and `earlier`, `later` or `más tarde` belongs
+/// with another event (`more than 2 weeks and 1 week later`). Such
+/// parts stay two mentions.
 fn last_part_stands_apart(c: &Ctx<'_>) -> bool {
     let word = |i: usize| if c.joins_previous(i) { c.word(i) } else { "" };
     let (first, second, third) = (word(c.end), word(c.end + 1), word(c.end + 2));
@@ -210,7 +211,8 @@ fn last_part_stands_apart(c: &Ctx<'_>) -> bool {
         ("or", "less" | "more" | "fewer" | "longer" | "shorter") => !joined,
         ("o", "menos" | "más" | "mas") => !joined,
         ("of", "minder" | "meer" | "langer" | "korter") => !joined,
-        ("later", _) => true,
+        ("earlier" | "later", _) => true,
+        ("más" | "mas", "tarde") => true,
         ("después" | "despues", after) => !matches!(after, "de" | "del"),
         _ => false,
     }

@@ -85,6 +85,7 @@ fn a_last_part_taken_by_what_follows_is_not_summed() {
             ("we waited for over 2 hours and 3 hours later the train came", &["2 hours", "3 hours later"]),
             ("he stayed more than 2 weeks and 1 week later he was gone", &["more than 2 weeks", "1 week later"]),
             ("the job took less than 2 days and 3 days later it failed", &["less than 2 days", "3 days later"]),
+            ("more than 2 weeks and 1 week earlier", &["more than 2 weeks", "1 week"]),
             ("less than 2 days and 3 days", &["less than 2 days and 3 days"]),
         ],
     );
@@ -93,6 +94,7 @@ fn a_last_part_taken_by_what_follows_is_not_summed() {
         &[
             ("más de 3 días y 5 días o menos", &["más de 3 días", "5 días"]),
             ("se quedó más de 2 días y 3 días después se fue", &["más de 2 días", "3 días después"]),
+            ("más de 2 horas y 3 horas más tarde", &["más de 2 horas", "3 horas"]),
             // `después de hoy` anchors the move, so the sum stays whole.
             ("menos de 2 días y 3 días después de hoy", &["menos de 2 días y 3 días después de hoy"]),
         ],
