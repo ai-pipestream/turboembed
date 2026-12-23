@@ -219,10 +219,10 @@ pub fn comparison_sign(text: &str, start: usize, end: usize) -> Option<(usize, R
         .filter(|&(_, relation)| relation != Relation::Before || comparison_suffix_len(&text[end..]) == 0)
 }
 
-/// The articles a sign may take before its time, in English and Spanish:
-/// the grammar's sign rules read one before a point and the query reads
-/// one before any time.
-const ARTICLES: [&str; 5] = ["the", "el", "la", "los", "las"];
+/// The articles a sign or relation word may take before its time, in
+/// English and Spanish: the grammar's sign rules read one before a
+/// point and the query reads one before any time.
+pub(crate) const ARTICLES: [&str; 5] = ["the", "el", "la", "los", "las"];
 
 /// [`comparison_sign`] for a timestamp, also across one article on the
 /// same line (`> the 2026-07-14T15:00`, `>= el 2026-07-14T15:00`). A

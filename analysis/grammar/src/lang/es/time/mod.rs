@@ -77,6 +77,16 @@ pub(crate) const SHIFT_LENGTH: Dim = Dim(NUMBER_DIMS + 44);
 pub(crate) const ROMAN: Dim = Dim(NUMBER_DIMS + 45);
 const DIMS: u16 = NUMBER_DIMS + 46;
 
+/// Spanish relation words that bound an extended timestamp, which
+/// [`crate::time::iso`] reads outside the chart: `antes de`, also
+/// written `antes del`, as the chart's `moded_antes` reads it before a
+/// point (#4730). A `no` before the phrase leaves the timestamp
+/// unsigned.
+pub(crate) static ISO_RELATIONS: &[(&[&str], turbo_analysis_layers::Relation)] = &[
+    (&["antes", "de"], turbo_analysis_layers::Relation::Before),
+    (&["antes", "del"], turbo_analysis_layers::Relation::Before),
+];
+
 /// The dims whose values are times.
 const TIME_OUTPUT: [Dim; 17] =
     [BARE, CLOCK, PARTD, DATE, HOL, MONTHD, PERIOD, DT, DTP, DUR, TRANGE, RANGE, SET, MODED, WD, DOM, MD];
@@ -165,6 +175,10 @@ impl Grammar for SpanishTimes {
 
     fn iso_datetimes(&self) -> bool {
         true
+    }
+
+    fn iso_relations(&self) -> &'static [(&'static [&'static str], turbo_analysis_layers::Relation)] {
+        ISO_RELATIONS
     }
 
     fn time_zone_context(&self, dim: Dim) -> bool {

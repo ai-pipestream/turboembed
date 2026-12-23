@@ -2,10 +2,12 @@
 //! document as in a query. Dutch has the English sign rules (#3734),
 //! Spanish reads `=2016` as the year as English and Dutch do (#3735), an
 //! English sign or relation word takes the article before a time, as a
-//! query does (#3736), and a negated relation word bounds the other side
-//! of the time, as the query negates it (#4760). Each row is held on both
-//! paths: the document annotator's surface and relation, and the query
-//! filter's surface and comparison. Reference: 2026-07-14.
+//! query does (#3736), a negated relation word bounds the other side
+//! of the time, as the query negates it (#4760), and an English or
+//! Spanish relation word bounds an extended timestamp (#4730). Each row
+//! is held on both paths: the document annotator's surface and
+//! relation, and the query filter's surface and comparison. Reference:
+//! 2026-07-14.
 
 use turbo_analysis::ViewId;
 use turbo_analysis_layers::Relation;
@@ -174,6 +176,139 @@ fn a_timestamp_takes_its_sign_across_an_article() {
             ("> el 2026-07-14T15:00", &[("> el 2026-07-14T15:00", After, Gt)]),
             (">= las 2026-07-14T15:00", &[(">= las 2026-07-14T15:00", Since, Gte)]),
             ("> el\n2026-07-14T15:00", &[("2026-07-14T15:00", Plain, Range)]),
+        ],
+    );
+}
+
+/// An English or Spanish relation word before an extended timestamp
+/// bounds it in a document, as in a query (#4730). `until`, `till` and
+/// `by` bound an instant as `before`, as the chart's point rules read
+/// them; `as late as` is the `until` bound an instant takes. The phrase
+/// takes the article, as a sign does. A hyphenated phrase and a doubled
+/// article bind nothing on either path, and an impossible date binds
+/// nothing on either path.
+#[test]
+fn relation_words_bound_a_timestamp_as_a_query_does() {
+    use QueryComparisonOp::{Gt, Gte, Lt, Lte, Range};
+    use Relation::{After, Before, None as Plain, Since, Until};
+    check(
+        "en",
+        &[
+            ("before 2026-07-14T15:00", &[("before 2026-07-14T15:00", Before, Lt)]),
+            ("before the 2026-07-14T15:00", &[("before the 2026-07-14T15:00", Before, Lt)]),
+            ("after 2026-07-14T15:00", &[("after 2026-07-14T15:00", After, Gt)]),
+            ("after the 2026-07-14T15:00", &[("after the 2026-07-14T15:00", After, Gt)]),
+            ("since 2026-07-14T15:00", &[("since 2026-07-14T15:00", Since, Gte)]),
+            ("since the 2026-07-14T15:00", &[("since the 2026-07-14T15:00", Since, Gte)]),
+            ("until 2026-07-14T15:00", &[("until 2026-07-14T15:00", Before, Lt)]),
+            ("until the 2026-07-14T15:00", &[("until the 2026-07-14T15:00", Before, Lt)]),
+            ("till 2026-07-14T15:00", &[("till 2026-07-14T15:00", Before, Lt)]),
+            ("by 2026-07-14T15:00", &[("by 2026-07-14T15:00", Before, Lt)]),
+            ("by the 2026-07-14T15:00", &[("by the 2026-07-14T15:00", Before, Lt)]),
+            ("prior to 2026-07-14T15:00", &[("prior to 2026-07-14T15:00", Before, Lt)]),
+            ("prior to the 2026-07-14T15:00", &[("prior to the 2026-07-14T15:00", Before, Lt)]),
+            ("earlier than 2026-07-14T15:00", &[("earlier than 2026-07-14T15:00", Before, Lt)]),
+            ("earlier than the 2026-07-14T15:00", &[("earlier than the 2026-07-14T15:00", Before, Lt)]),
+            ("later than 2026-07-14T15:00", &[("later than 2026-07-14T15:00", After, Gt)]),
+            ("later than the 2026-07-14T15:00", &[("later than the 2026-07-14T15:00", After, Gt)]),
+            ("no later than 2026-07-14T15:00", &[("no later than 2026-07-14T15:00", Before, Lte)]),
+            ("no later than the 2026-07-14T15:00", &[("no later than the 2026-07-14T15:00", Before, Lte)]),
+            ("as early as 2026-07-14T15:00", &[("as early as 2026-07-14T15:00", Since, Gte)]),
+            ("as early as the 2026-07-14T15:00", &[("as early as the 2026-07-14T15:00", Since, Gte)]),
+            ("as late as 2026-07-14T15:00", &[("as late as 2026-07-14T15:00", Until, Lte)]),
+            ("as late as the 2026-07-14T15:00", &[("as late as the 2026-07-14T15:00", Until, Lte)]),
+            // In prose the bound keeps its words on both paths.
+            ("meet before 2026-07-14T15:00", &[("before 2026-07-14T15:00", Before, Lt)]),
+            ("reminded after the 2026-07-14T15:00", &[("after the 2026-07-14T15:00", After, Gt)]),
+            // A negation on its own line leaves the plain bound, as
+            // before a point on both paths.
+            ("not\nbefore 2026-07-14T15:00", &[("before 2026-07-14T15:00", Before, Lt)]),
+            // A hyphenated phrase, a doubled article and an impossible
+            // date bind nothing on either path.
+            ("earlier-than 2026-07-14T15:00", &[("2026-07-14T15:00", Plain, Range)]),
+            ("no-later-than 2026-07-14T15:00", &[("2026-07-14T15:00", Plain, Range)]),
+            ("xbefore 2026-07-14T15:00", &[("2026-07-14T15:00", Plain, Range)]),
+            ("prior to the the 2026-07-14T15:00", &[("2026-07-14T15:00", Plain, Range)]),
+            ("before 2026-13-99T99:99", &[]),
+            ("before the 2026-13-99T99:99", &[]),
+        ],
+    );
+    check(
+        "es",
+        &[
+            ("antes de 2026-07-14T15:00", &[("antes de 2026-07-14T15:00", Before, Lt)]),
+            ("antes del 2026-07-14T15:00", &[("antes del 2026-07-14T15:00", Before, Lt)]),
+            ("antes de 2026-13-99T99:99", &[]),
+        ],
+    );
+}
+
+/// Dutch keeps a timestamp unsigned on both paths, with `voor`, with
+/// its article and negated, as the issue holds (#4730).
+#[test]
+fn dutch_keeps_a_timestamp_unsigned() {
+    use QueryComparisonOp::Range;
+    use Relation::None as Plain;
+    check(
+        "nl",
+        &[
+            ("voor 2026-07-14T15:00", &[("2026-07-14T15:00", Plain, Range)]),
+            ("voor de 2026-07-14T15:00", &[("2026-07-14T15:00", Plain, Range)]),
+            ("niet voor 2026-07-14T15:00", &[("2026-07-14T15:00", Plain, Range)]),
+            ("na 2026-07-14T15:00", &[("2026-07-14T15:00", Plain, Range)]),
+        ],
+    );
+}
+
+/// A negated relation word, a line-broken phrase and the Spanish
+/// article-split forms before a timestamp stay as each path reads them:
+/// the query negates the joined phrase, binds across the line break and
+/// splits its surface at the article, while the document keeps a joined
+/// negation unsigned, as the chart's negated builders reach points only.
+#[test]
+fn negated_and_broken_phrases_before_a_timestamp_stay_apart() {
+    use QueryComparisonOp::{Gt, Gte, Lt, Lte};
+    use Relation::{Before, None as Plain};
+    apart(
+        "en",
+        &[
+            ("not before 2026-07-14T15:00", &[("2026-07-14T15:00", Plain)], &[("not before 2026-07-14T15:00", Gte)]),
+            ("not-before 2026-07-14T15:00", &[("2026-07-14T15:00", Plain)], &[("not-before 2026-07-14T15:00", Gte)]),
+            ("not after 2026-07-14T15:00", &[("2026-07-14T15:00", Plain)], &[("not after 2026-07-14T15:00", Lte)]),
+            (
+                "no earlier than 2026-07-14T15:00",
+                &[("2026-07-14T15:00", Plain)],
+                &[("no earlier than 2026-07-14T15:00", Gte)],
+            ),
+            (
+                "not later than 2026-07-14T15:00",
+                &[("2026-07-14T15:00", Plain)],
+                &[("not later than 2026-07-14T15:00", Lte)],
+            ),
+            // The query binds across the line break; the document keeps
+            // the phrase on the timestamp's line, as a sign stays.
+            ("before\n2026-07-14T15:00", &[("2026-07-14T15:00", Plain)], &[("before\n2026-07-14T15:00", Lt)]),
+            ("before\n\n2026-07-14T15:00", &[("2026-07-14T15:00", Plain)], &[("before\n\n2026-07-14T15:00", Lt)]),
+        ],
+    );
+    apart(
+        "es",
+        &[
+            ("no antes de 2026-07-14T15:00", &[("2026-07-14T15:00", Plain)], &[("no antes de 2026-07-14T15:00", Gte)]),
+            // The document spans the whole phrase; the query splits its
+            // surface at the article.
+            (
+                "antes de el 2026-07-14T15:00",
+                &[("antes de el 2026-07-14T15:00", Before)],
+                &[("antes de el 2026-07", Lt)],
+            ),
+            (
+                "antes de las 2026-07-14T15:00",
+                &[("antes de las 2026-07-14T15:00", Before)],
+                &[("antes de las 2026-07", Lt)],
+            ),
+            // Spanish relation words outside the issue's inventory.
+            ("despues de 2026-07-14T15:00", &[("2026-07-14T15:00", Plain)], &[("despues de 2026-07-14T15:00", Gt)]),
         ],
     );
 }
