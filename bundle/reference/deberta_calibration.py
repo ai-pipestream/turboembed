@@ -1,6 +1,7 @@
 """Cut the token frames a DeBERTa export is calibrated on from text files.
 
 python -m bundle.reference.deberta_calibration TOKENIZER OUT TEXT... --labels LABELS [--labels LABELS ...]
+python -m bundle.reference.deberta_calibration TOKENIZER OUT TEXT... --whole
 
 TOKENIZER is a GLiNER bundle's tokenizer.json, each TEXT is a UTF-8 file,
 each LABELS is a comma-separated label set, and OUT is the file
@@ -19,6 +20,11 @@ Each text gives three frames, the same ones on every run:
   the way into the text, each encoded on its own, and [SEP]. The label
   sets are taken by turns, and so are frames of the whole, a half and a
   quarter of `seq`.
+
+With --whole and no label set, each text gives one frame instead: the first
+`seq` ids of the text as the tokenizer encodes it, [CLS] and [SEP] included,
+its line breaks and spacing kept. That is the file `deberta_device` holds an
+export to the row limits on, for texts no step of the export was built on.
 """
 import argparse
 from pathlib import Path
@@ -62,18 +68,31 @@ def frames(encode, pieces, texts, label_sets, seq):
     return found
 
 
-def build(tokenizer, out, texts, label_sets, seq):
+def whole(encode, texts, seq):
+    """One frame for each text: its first `seq` ids. `encode` gives a string's ids with [CLS] and [SEP]."""
+    found = [encode(text)[:seq] for text in texts]
+    if any(len(ids) < 2 for ids in found):
+        raise ValueError("expected each text to give a frame of two ids or more")
+    return found
+
+
+def build(tokenizer, out, texts, label_sets, seq, whole_texts=False):
     if out.exists():
         raise FileExistsError(out)
-    if not texts or not label_sets or not all(label_sets):
-        raise ValueError("expected texts and label sets")
+    if not texts or whole_texts == bool(label_sets) or not all(label_sets):
+        raise ValueError("expected texts and label sets, or whole texts and no label set")
     loaded = Tokenizer.from_file(str(tokenizer))
     pieces = [loaded.token_to_id(piece) for piece in PIECES]
     if None in pieces:
         raise ValueError("expected a GLiNER tokenizer: [CLS], [SEP], <<ENT>> and <<SEP>>")
-    found = frames(lambda text: loaded.encode(text, add_special_tokens=False).ids, pieces,
-                   [path.read_text(encoding="utf-8") for path in texts], label_sets, seq)
-    header = ["Calibration frames for bundle.reference.deberta_calibrate, from bundle.reference.deberta_calibration.",
+    read = [path.read_text(encoding="utf-8") for path in texts]
+    if whole_texts:
+        found = whole(lambda text: loaded.encode(text).ids, read, seq)
+        title = "Whole-text frames for bundle.reference.deberta_device, from bundle.reference.deberta_calibration."
+    else:
+        found = frames(lambda text: loaded.encode(text, add_special_tokens=False).ids, pieces, read, label_sets, seq)
+        title = "Calibration frames for bundle.reference.deberta_calibrate, from bundle.reference.deberta_calibration."
+    header = [title,
               f"seq {seq}, {len(found)} frames, {sum(len(ids) for ids in found)} tokens",
               f"tokenizer sha256 {digest(tokenizer)}",
               *("labels " + ",".join(labels) for labels in label_sets),
@@ -88,7 +107,8 @@ if __name__ == "__main__":
     parser.add_argument("tokenizer", type=Path)
     parser.add_argument("out", type=Path)
     parser.add_argument("texts", type=Path, nargs="+")
-    parser.add_argument("--labels", action="append", required=True, type=lambda value: value.split(","))
+    parser.add_argument("--labels", action="append", default=[], type=lambda value: value.split(","))
+    parser.add_argument("--whole", action="store_true", help="one frame for each text, as the tokenizer encodes it")
     parser.add_argument("--seq", type=int, default=256)
     args = parser.parse_args()
-    print(build(args.tokenizer, args.out, args.texts, args.labels, args.seq))
+    print(build(args.tokenizer, args.out, args.texts, args.labels, args.seq, args.whole))

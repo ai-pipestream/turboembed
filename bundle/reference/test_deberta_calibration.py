@@ -3,10 +3,10 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from tokenizers import Tokenizer, models, pre_tokenizers
+from tokenizers import Tokenizer, models, pre_tokenizers, processors
 
 from .deberta_calibrate import read_frames
-from .deberta_calibration import SHORT, build, frames
+from .deberta_calibration import SHORT, build, frames, whole
 from .deberta_rows import digest
 
 SEQ = 16
@@ -54,10 +54,13 @@ class CalibrationTest(unittest.TestCase):
             frames(encode, PIECES, [text(40)], [["alpha beta gamma delta epsilon zeta eta theta alpha beta gamma delta"]],
                    SEQ)
 
-    def tokenizer(self, vocabulary):
+    def tokenizer(self, vocabulary, ends=False):
         loaded = Tokenizer(models.WordLevel({piece: index for index, piece in enumerate(vocabulary)}, unk_token="[UNK]"))
         loaded.pre_tokenizer = pre_tokenizers.WhitespaceSplit()
-        path = self.root / f"tokenizer-{len(vocabulary)}.json"
+        if ends:
+            loaded.post_processor = processors.TemplateProcessing(
+                single="[CLS] $A [SEP]", special_tokens=[("[CLS]", FIRST), ("[SEP]", LAST)])
+        path = self.root / f"tokenizer-{len(vocabulary)}-{ends}.json"
         loaded.save(str(path))
         return path
 
@@ -91,6 +94,30 @@ class CalibrationTest(unittest.TestCase):
             build(self.tokenizer(["[PAD]", "[CLS]", "[SEP]", "[UNK]", ".", *WORDS]), self.root / "none", texts,
                   [["alpha"]], SEQ)
         self.assertFalse((self.root / "none").exists())
+
+    def test_build_writes_one_frame_for_each_whole_text(self):
+        tokenizer = self.tokenizer(["[PAD]", "[CLS]", "[SEP]", "[UNK]", "<<ENT>>", "<<SEP>>", ".", *WORDS], ends=True)
+        texts = []
+        for index, content in enumerate(("alpha beta", text(40), "gamma\n    delta  epsilon\nunknown")):
+            texts.append(self.root / f"whole-{index}.txt")
+            texts[-1].write_bytes(content.encode("utf-8"))
+        out = self.root / "whole"
+        self.assertEqual(build(tokenizer, out, texts, [], SEQ, True), 3)
+        header = [line[2:] for line in out.read_text(encoding="ascii").split("\n") if line.startswith("# ")]
+        self.assertIn("Whole-text frames", header[0])
+        self.assertEqual(header[1:], ["seq 16, 3 frames, 26 tokens", f"tokenizer sha256 {digest(tokenizer)}",
+                                      *(f"text {path.as_posix()} sha256 {digest(path)}" for path in texts)])
+        found = [ids.tolist() for ids in read_frames(out, SEQ)]
+        # The tokenizer's own ends, and a long text cut at the frame, which costs it its [SEP].
+        self.assertEqual(found[0], [FIRST, 7, 8, LAST])
+        self.assertEqual(found[1], [FIRST, *(7 + index % len(WORDS) for index in range(SEQ - 1))])
+        self.assertEqual(found[2], [FIRST, 9, 10, 11, 3, LAST])
+        for labels, whole_texts in (([["alpha"]], True), ([], False)):
+            with self.assertRaisesRegex(ValueError, "texts and label sets"):
+                build(tokenizer, self.root / "none", texts, labels, SEQ, whole_texts)
+        self.assertFalse((self.root / "none").exists())
+        with self.assertRaisesRegex(ValueError, "two ids or more"):
+            whole(lambda string: [FIRST] if not string else [FIRST, 9, LAST], ["alpha", ""], SEQ)
 
 
 if __name__ == "__main__":

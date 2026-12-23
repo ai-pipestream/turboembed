@@ -796,6 +796,37 @@ export passes the sealed cases, and a text it has not seen can still
 come out a little over the row limit. Read the table above as a pass of
 those ten cases and not as a qualified encoder.
 
+`deberta_device.py` is that check as one command. It holds an export to
+the limits where `--on` says: `cpu`, in F32; `f16`, the emulation, which
+needs no device; `plugin` or `driver`, the NPU with the compiler of that
+name. Without frames it runs the export's sealed cases. With frames it
+runs those texts against the sealed export on the CPU, taken before its
+last conversion to F16. It writes a report with every text's rows, the
+timing of the longest frame over 50 runs after 5 warm-ups, and for the
+NPU the device, the driver, the compiler that built the blob and the
+compile time. A text outside the limits fails the run after the report
+is written. On the NPU it also refuses a blob built by the other
+compiler, any execution device but the one NPU, and a marked export
+whose accuracy-mode blob is the default-mode blob.
+
+The fourteen texts are the files of `bundle/reference/held_out/texts`,
+and `bundle/reference/held_out/gliner.frames` is what
+`deberta_calibration --whole` cuts from them: the first 256 ids of each
+text as the tokenizer encodes it. Do not fit or compare a step on them.
+
+```powershell
+python -m unittest bundle.reference.test_deberta_device
+$sealed = (Get-FileHash .\s256\cpu.json -Algorithm SHA256).Hash.ToLower()
+$stream = (Get-FileHash .\s256-stream\cpu.json -Algorithm SHA256).Hash.ToLower()
+python -m bundle.reference.deberta_device .\s256-stream .\sealed-plugin.json --cpu-sha256 $stream --on plugin
+python -m bundle.reference.deberta_device .\s256-stream .\held-out-plugin.json --cpu-sha256 $stream --on plugin --frames bundle\reference\held_out\gliner.frames --sealed .\s256 --sealed-sha256 $sealed
+```
+
+The rows of the two tables above were taken by scripts typed in that
+session, before this command existed. With `--on f16` it returns the
+emulated figures quoted there for the export without calibration: 13 of
+14 texts inside, the repeated phrase at 0.0297.
+
 This is not a pass of the compiler in the driver. That compiler is 8.1,
 and through OpenVINO it does not see the marks, as described above. The
 probe below, on the same export in the same session, stops with
