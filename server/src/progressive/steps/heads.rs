@@ -210,7 +210,8 @@ impl HeadStep {
             HeadStep::Entities => spec.scheme != Scheme::Tags,
             _ => true,
         };
-        scheme && spec.kind == self.kind() && same_layer(&spec.layer, self.head_layer())
+        let kind = spec.kind == self.kind() || (self == HeadStep::Sentences && spec.kind.is_sentence_boundary());
+        scheme && kind && same_layer(&spec.layer, self.head_layer())
     }
 
     /// The head of `bundle` this step runs: the one named `selected`, or

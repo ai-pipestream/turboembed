@@ -16,7 +16,9 @@
 //!
 //! Either way a step adds no encoder read: [`HeadGroup::rows`] counts the
 //! rows, and later steps over the same view and tokens reuse the cache.
-//! The one exception is the read of the syntactic words (word_read.rs):
+//! The V1 source sentence head reads its private source token stream,
+//! leaving the lexical read for other heads unchanged. The other
+//! exception is the read of the syntactic words (word_read.rs):
 //! where the split head's words differ from the tokens, the tagging
 //! heads read those sequences again by their words.
 
@@ -412,6 +414,41 @@ impl HeadGroup {
         let all = Tokens { spans: tokens.spans.clone(), sentence: None };
         let (seqs, features) = self.read(view, tokens, None, subwords)?;
         let input = Input::new(view, &all, seqs, self.poolings.clone(), features).with_taps(self.taps);
+        decode(&input)
+    }
+
+    /// V1 sentence-only input. Keep different source rows out of the
+    /// lexical feature cache; the downstream heads need lexical row indices.
+    /// When the source and lexical span streams really coincide and there is
+    /// no preexisting subword stream, the ordinary whole-view read is reusable.
+    pub(crate) fn source_sentences<R>(
+        &self,
+        view: &View,
+        lexical: &Tokens,
+        subwords: Option<&Subwords>,
+        decode: impl FnOnce(&Input<'_>) -> Result<R, String>,
+    ) -> Result<R, String> {
+        let source = turbo_tokenize::sentence_input::source_boundary_tokens(view);
+        if source.spans.columns() == lexical.spans.columns()
+            && source.spans.view() == lexical.spans.view()
+            && subwords.is_none()
+        {
+            return self.whole(view, lexical, None, decode);
+        }
+        let head = self.head(HeadStep::Sentences)?;
+        let taps = head.taps();
+        let poolings = vec![head.spec().word_pooling];
+        let seqs = HeadRunner::sequences(view, &source, None)?;
+        let features = {
+            let _guard = self.scope.enter();
+            let mut words = self.words.lock();
+            words.set_taps(taps, false);
+            let before = words.rows();
+            let features = words.token_features_pooled(view, &source, &seqs, None, &poolings)?;
+            self.rows.fetch_add(words.rows() - before, Ordering::Relaxed);
+            features
+        };
+        let input = Input::new(view, &source, seqs, poolings, Arc::new(features)).with_taps(taps);
         decode(&input)
     }
 

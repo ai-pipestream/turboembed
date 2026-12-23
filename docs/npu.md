@@ -579,6 +579,18 @@ and both NPU runs use the first full frame for five warm-ups followed
 by 50 synchronous calls. The median and 95th percentile include input
 and output handling.
 
+For a sealed GLiNER small v2.1 S256 export, the optional relative-shift
+exporter folds c2p and p2c bucket selection into the constant projections.
+It checks every head's indices, preserves the mask and copies the sealed
+cases. It writes a new IR and CPU receipt in a fresh directory.
+
+```powershell
+python -m bundle.reference.deberta_relative_shift .\s256 .\s256-shift --cpu-sha256 $sha
+```
+
+Use the new receipt digest to run the intact Windows probe on the new IR.
+Layer splitting expects the original gather graph.
+
 For padded inputs, `--finite-mask` replaces the masked attention score
 with the lowest finite F16 value before NPU compilation. The F32 minimum
 would round to negative infinity in F16. With every key masked, softmax

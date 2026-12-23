@@ -26,6 +26,7 @@ use super::{
 mod counted;
 
 pub(super) use counted::RULES as COUNTED_RULES;
+pub(crate) use counted::until_counted_query;
 
 /// Two bounds; a day of an open year does not run to a bare year:
 /// `18 nov-2014` is no range.
