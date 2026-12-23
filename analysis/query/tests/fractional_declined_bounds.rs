@@ -429,6 +429,24 @@ fn a_length_before_a_range_keeps_both_readings() {
         ),
         (
             "es",
+            "curso de 2,5 días después del lunes hasta el miércoles",
+            vec![
+                len("2,5 días"),
+                rng("después del lunes hasta el miércoles", "2026-07-13T00:00:00", "2026-07-16T00:00:00"),
+            ],
+            "curso",
+        ),
+        (
+            "es",
+            "curso de 2,5 días antes del lunes hasta el miércoles",
+            vec![
+                len("2,5 días"),
+                rng("antes del lunes hasta el miércoles", "2026-07-13T00:00:00", "2026-07-16T00:00:00"),
+            ],
+            "curso",
+        ),
+        (
+            "es",
             "cada medio día a partir del lunes hasta el viernes",
             vec![
                 len("cada medio día"),

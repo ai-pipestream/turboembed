@@ -72,7 +72,10 @@ pub(super) fn day_instant_range(
     for (future, dated) in [(false, &choice.past), (true, &choice.future)] {
         let (day_start, day_end) = dated.span?;
         let (a, b) = if frac_is_start {
-            (landed, DateTime::midnight(day_end))
+            // A day named at its start ends the range there, as a
+            // whole-day range to that day does; a plain day bound
+            // takes in its whole day.
+            (landed, DateTime::midnight(if ee == Edge::ExplicitStart { day_start } else { day_end }))
         } else {
             (DateTime::midnight(day_start), landed.plus_seconds(3_600)?)
         };

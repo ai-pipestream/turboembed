@@ -426,3 +426,55 @@ fn a_bound_with_no_longer_reading_still_bounds_the_range() {
         ),
     ]);
 }
+
+/// A range of its own before the fractional range stands whole, as
+/// on main: its first half is no free text beside the closing clock
+/// or day, and a day range there keeps its inclusive end day. A
+/// counted window before it (`less than ...`) keeps both filters.
+#[test]
+fn a_range_before_a_fractional_range_keeps_its_first_half() {
+    use QueryComparisonOp::{Lt, Lte};
+    let up_to = |surface: &str, end: &str| (surface.to_owned(), Lte, None, Some(at(end)));
+    let moved = || hour("1.5 days after today", "2026-07-15T12:00:00");
+    check(&[
+        (
+            "en",
+            "from 8am to 9am tomorrow to 1.5 days after today",
+            vec![span("from 8am to 9am tomorrow", "2026-07-15T08:00:00", "2026-07-15T09:00:00"), moved()],
+        ),
+        (
+            "nl",
+            "van 8 tot 9 uur morgen tot 1,5 dagen na vandaag",
+            vec![
+                span("van 8 tot 9 uur morgen", "2026-07-15T08:00:00", "2026-07-15T09:00:00"),
+                up_to("tot 1,5 dagen na vandaag", "2026-07-15T12:00:00"),
+            ],
+        ),
+        (
+            "es",
+            "el lunes de 8 a 9 de la mañana hasta 1,5 días después de hoy",
+            vec![
+                span("lunes de 8 a 9 de la mañana", "2026-07-20T08:00:00", "2026-07-20T09:00:00"),
+                up_to("hasta 1,5 días después de hoy", "2026-07-15T12:00:00"),
+            ],
+        ),
+        (
+            "en",
+            "less than 1.5 days after today until Friday",
+            vec![
+                span("less than 1.5 days after today", "2026-07-14T00:00:00", "2026-07-15T12:00:00"),
+                ("until Friday".into(), Lt, None, Some(at("2026-07-18T00:00:00"))),
+            ],
+        ),
+        (
+            "en",
+            "Monday to Friday to 1.5 days after today",
+            vec![span("Monday to Friday", "2026-07-13T00:00:00", "2026-07-18T00:00:00"), moved()],
+        ),
+        (
+            "en",
+            "from Monday to Friday to 1.5 days after today",
+            vec![span("from Monday to Friday", "2026-07-13T00:00:00", "2026-07-18T00:00:00"), moved()],
+        ),
+    ]);
+}

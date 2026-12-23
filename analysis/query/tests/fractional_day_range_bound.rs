@@ -324,3 +324,28 @@ fn an_open_ended_prefix_keeps_both_mentions() {
         )]
     );
 }
+
+/// A day bound named at its start (`the start of Friday`,
+/// `principios del viernes`, `begin vrijdag`) ends the range there,
+/// as the whole-day twins end at that midnight, not a day later.
+/// The plain day twin still takes in its whole day.
+#[test]
+fn a_range_ending_at_the_start_of_a_day_ends_there() {
+    use QueryComparisonOp::Range;
+    let cases: &[(&str, &str, &str, &str)] = &[
+        ("en", "between 1.5 days after today and the start of Friday", "2026-07-15T12:00:00", "2026-07-17T00:00:00"),
+        ("en", "from 1.5 days ago to the beginning of tomorrow", "2026-07-12T12:00:00", "2026-07-15T00:00:00"),
+        ("es", "entre 1,5 días después de hoy y principios del viernes", "2026-07-15T12:00:00", "2026-07-17T00:00:00"),
+        ("nl", "van 1,5 dagen na vandaag tot begin vrijdag", "2026-07-15T12:00:00", "2026-07-17T00:00:00"),
+        ("en", "between 2 days after today and the start of Friday", "2026-07-16T00:00:00", "2026-07-17T00:00:00"),
+        ("en", "between 1.5 days after today and Friday", "2026-07-15T12:00:00", "2026-07-18T00:00:00"),
+        ("en", "from the beginning of tomorrow to 1.5 days after today", "2026-07-15T00:00:00", "2026-07-15T13:00:00"),
+    ];
+    for &(language, query, start, end) in cases {
+        assert_eq!(
+            both_rows(language, query),
+            vec![(query.to_owned(), Range, Some(at(start)), Some(at(end)))],
+            "{language} {query:?}"
+        );
+    }
+}

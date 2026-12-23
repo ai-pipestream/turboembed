@@ -429,6 +429,30 @@ fn a_length_before_a_range_keeps_both_mentions() {
             ],
         ),
         (
+            &TimeAnnotator::spanish(),
+            "curso de 2,5 días después del lunes hasta el miércoles",
+            vec![
+                ("2,5 días", None, None),
+                (
+                    "después del lunes hasta el miércoles",
+                    Some(at("2026-07-13T00:00:00")),
+                    Some(at("2026-07-15T00:00:00")),
+                ),
+            ],
+        ),
+        (
+            &TimeAnnotator::spanish(),
+            "curso de 2,5 días antes del lunes hasta el miércoles",
+            vec![
+                ("2,5 días", None, None),
+                (
+                    "antes del lunes hasta el miércoles",
+                    Some(at("2026-07-13T00:00:00")),
+                    Some(at("2026-07-15T00:00:00")),
+                ),
+            ],
+        ),
+        (
             &TimeAnnotator::dutch(),
             "cursus 1,5 dagen vanaf maandag tot woensdag",
             vec![
@@ -473,4 +497,89 @@ fn a_now_bound_keeps_both_mentions_at_a_non_midnight_reference() {
         assert!(got.iter().all(|(surface, ..)| surface != text), "{text}: read as one range {got:?}");
         assert!(got.iter().any(|(surface, ..)| surface == "now"), "{text}: now lost in {got:?}");
     }
+}
+
+/// A day bound named at its start ends the range at that midnight,
+/// as the whole-day twins do, not at the end of that day. The plain
+/// day twin still takes in its whole day.
+#[test]
+fn a_range_ending_at_the_start_of_a_day_ends_there() {
+    let (e, s, n) = (TimeAnnotator::english(), TimeAnnotator::spanish(), TimeAnnotator::dutch());
+    let cases: &[(&TimeAnnotator, &str, &str, &str)] = &[
+        (&e, "between 1.5 days after today and the start of Friday", "2026-07-15T12:00:00", "2026-07-17T00:00:00"),
+        (&e, "from 1.5 days ago to the beginning of tomorrow", "2026-07-12T12:00:00", "2026-07-15T00:00:00"),
+        (&s, "entre 1,5 días después de hoy y principios del viernes", "2026-07-15T12:00:00", "2026-07-17T00:00:00"),
+        (&n, "van 1,5 dagen na vandaag tot begin vrijdag", "2026-07-15T12:00:00", "2026-07-17T00:00:00"),
+        (&e, "between 2 days after today and the start of Friday", "2026-07-16T00:00:00", "2026-07-17T00:00:00"),
+        (&e, "between 1.5 days after today and Friday", "2026-07-15T12:00:00", "2026-07-18T00:00:00"),
+        (&e, "from the beginning of tomorrow to 1.5 days after today", "2026-07-15T00:00:00", "2026-07-15T13:00:00"),
+    ];
+    for (a, text, start, end) in cases {
+        assert_eq!(mentions(a, text), vec![(text.to_string(), Some(at(start)), Some(at(end)))], "{text}");
+    }
+}
+
+/// A range of its own before the fractional range stands whole, as
+/// on main, beside the moved bound; a counted window before it
+/// (`less than ...`) stands beside the closing bound. In query
+/// mode the day range keeps its inclusive end day.
+#[test]
+fn a_range_before_a_fractional_range_stands_whole() {
+    let (e, s, n) = (TimeAnnotator::english(), TimeAnnotator::spanish(), TimeAnnotator::dutch());
+    let p = |x: &'static str, a: &str| (x, Some(at(a)), None);
+    let u = |x: &'static str, b: &str| (x, None, Some(at(b)));
+    let r = |x: &'static str, a: &str, b: &str| (x, Some(at(a)), Some(at(b)));
+    let eq = |a: &TimeAnnotator, t: &str, w: Vec<(&str, Option<i64>, Option<i64>)>| {
+        let w: Vec<_> = w.into_iter().map(|(x, y, z)| (x.to_string(), y, z)).collect();
+        assert_eq!(mentions(a, t), w, "{t}");
+    };
+    eq(
+        &e,
+        "from 8am to 9am tomorrow to 1.5 days after today",
+        vec![
+            r("from 8am to 9am tomorrow", "2026-07-15T08:00:00", "2026-07-15T09:00:00"),
+            p("1.5 days after today", "2026-07-15T12:00:00"),
+        ],
+    );
+    eq(
+        &n,
+        "van 8 tot 9 uur morgen tot 1,5 dagen na vandaag",
+        vec![
+            r("van 8 tot 9 uur morgen", "2026-07-15T08:00:00", "2026-07-15T09:00:00"),
+            u("tot 1,5 dagen na vandaag", "2026-07-15T12:00:00"),
+        ],
+    );
+    eq(
+        &s,
+        "el lunes de 8 a 9 de la mañana hasta 1,5 días después de hoy",
+        vec![
+            r("lunes de 8 a 9 de la mañana", "2026-07-20T08:00:00", "2026-07-20T09:00:00"),
+            u("hasta 1,5 días después de hoy", "2026-07-15T12:00:00"),
+        ],
+    );
+    eq(
+        &e,
+        "less than 1.5 days after today until Friday",
+        vec![
+            r("less than 1.5 days after today", "2026-07-14T00:00:00", "2026-07-15T12:00:00"),
+            u("until Friday", "2026-07-17T00:00:00"),
+        ],
+    );
+    eq(
+        &e,
+        "Monday to Friday to 1.5 days after today",
+        vec![
+            r("Monday to Friday", "2026-07-13T00:00:00", "2026-07-17T00:00:00"),
+            p("1.5 days after today", "2026-07-15T12:00:00"),
+        ],
+    );
+    let inclusive = TimeAnnotator::english_for_queries().with_inclusive_end_day();
+    eq(
+        &inclusive,
+        "Monday to Friday to 1.5 days after today",
+        vec![
+            r("Monday to Friday", "2026-07-13T00:00:00", "2026-07-18T00:00:00"),
+            p("1.5 days after today", "2026-07-15T12:00:00"),
+        ],
+    );
 }

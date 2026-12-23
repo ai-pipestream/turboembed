@@ -55,17 +55,42 @@ fn range_bounds(parser: &Parser, mention: &Mention) -> Option<[u32; 2]> {
     (first != last).then_some([first, last])
 }
 
+/// The inclusive end a standalone mention of `value` takes in query
+/// mode, as the main mention loop gives it: a day range takes in its
+/// named end day, and `year to date` ends on the reference day, which
+/// its numeric end takes in like any day endpoint.
+fn inclusive_range_end(value: &TimeValue, kind: TimeKind, include_end_day: bool) -> Option<(DateSpec, Edge)> {
+    match *value {
+        TimeValue::Range { range: Range::Between { end, end_edge, .. }, modifier: Modifier::NONE }
+            if include_end_day && kind == TimeKind::DateRange && end.time == TimeOfDay::None =>
+        {
+            Some((end.date, end_edge))
+        }
+        TimeValue::Point { point, .. }
+            if include_end_day
+                && kind == TimeKind::DateRange
+                && point.time == TimeOfDay::None
+                && matches!(point.date, DateSpec::YearToDate) =>
+        {
+            Some((DateSpec::CurrentDate, Edge::Start))
+        }
+        _ => None,
+    }
+}
+
 /// The longer time the first bound of a fractional range only closes:
 /// `por la mañana hasta ...` is the morning, `9am tomorrow to ...`
-/// that clock, `a week from Monday to ...` that day. It starts before
-/// the range, or inside a word the range took apart (`vanmorgen`).
+/// that clock, `a week from Monday to ...` that day, and a range of
+/// its own before it (`from 8am to 9am tomorrow to ...`) that range.
+/// It starts before the range, or inside a word the range took
+/// apart (`vanmorgen`).
 fn longer_first_bound(parser: &Parser, text: &str, mention: &Mention, now: DateTime, first: u32) -> Option<u32> {
     let (chart, lex) = (parser.chart(), &parser.lexed().lexemes);
     let inner = &chart.nodes[first as usize];
     let mention_start = chart.nodes[mention.node as usize].start;
     let end = if lex[inner.start as usize].glued { inner.start } else { mention_start };
     let bare = parser.times().get(&inner.value);
-    (mention_start.saturating_sub(6)..end)
+    (mention_start.saturating_sub(10)..end)
         .flat_map(|at| chart.starting_at(at as usize))
         .find(|(_, n)| {
             let words = || lex[n.start as usize].start as usize..lex[inner.start as usize].start as usize;
@@ -75,6 +100,7 @@ fn longer_first_bound(parser: &Parser, text: &str, mention: &Mention, now: DateT
                     let longer = match v {
                         TimeValue::Point { modifier, .. } => n.start < mention_start || modifier.is_none(),
                         TimeValue::Set(..) => true,
+                        TimeValue::Range { .. } => n.start < mention_start,
                         _ => false,
                     };
                     // An article alone (`el lunes`) makes no longer time.
@@ -108,6 +134,7 @@ fn push_declined_bounds(
     mention: &Mention,
     reference: Option<DateTime>,
     now: DateTime,
+    include_end_day: bool,
     prepared: Option<([u32; 2], Option<u32>)>,
     times: &mut Times,
     timex: &mut String,
@@ -142,14 +169,22 @@ fn push_declined_bounds(
             let longer = longer_id.map(|id| &chart.nodes[id as usize]);
             if let Some(wide) = longer
                 && let Some(value) = parser.times().get(&wide.value)
-                && let Some(r) = resolve(&value, now)
-                && let (Some(head), Some(tail)) = (lex.get(wide.start as usize), lex.get(wide.end as usize - 1))
             {
-                let relative = depends_on_reference(&value);
-                let reading = Reading { relative, unresolved: relative && reference.is_none() };
-                drop_from(times, head.start as usize);
-                push(times, Span::new(head.start, tail.end), &r, reading, None, None, timex);
-                continue;
+                // As a standalone mention of the longer time would be
+                // held and take in its end day in query mode, so it
+                // is here.
+                let held = if include_end_day && reference.is_some() { hold_end(&value, now) } else { None };
+                let value = held.unwrap_or(value);
+                if let Some(r) = resolve(&value, now)
+                    && let (Some(head), Some(tail)) = (lex.get(wide.start as usize), lex.get(wide.end as usize - 1))
+                {
+                    let relative = depends_on_reference(&value);
+                    let reading = Reading { relative, unresolved: relative && reference.is_none() };
+                    let range_end = inclusive_range_end(&value, r.kind, include_end_day);
+                    drop_from(times, head.start as usize);
+                    push(times, Span::new(head.start, tail.end), &r, reading, None, range_end, timex);
+                    continue;
+                }
             }
         }
         let from = if index == 0 { chart.nodes[mention.node as usize].start } else { chart.nodes[first as usize].end };
@@ -311,7 +346,17 @@ impl TimeAnnotator {
                 // a numeric layer could turn "less than 1 day from today" into
                 // the open-ended bound "from today".
                 if fractional {
-                    push_declined_bounds(&parser, text, m, reference, now, prepared, &mut times, &mut timex);
+                    push_declined_bounds(
+                        &parser,
+                        text,
+                        m,
+                        reference,
+                        now,
+                        self.include_end_day,
+                        prepared,
+                        &mut times,
+                        &mut timex,
+                    );
                 }
                 if self.keep_empty_windows && matches!(value, TimeValue::Range { range: Range::Toward { .. }, .. }) {
                     times.push(TimeMention {
@@ -337,24 +382,7 @@ impl TimeAnnotator {
             let unresolved = (relative && reference.is_none()) || (zone.is_some() && offsets.is_none());
             let end = zone.map_or(m.end, |z| z.end as u32);
             let span = Span::new(m.start, end);
-            let range_end = match value {
-                TimeValue::Range { range: Range::Between { end, end_edge, .. }, modifier: Modifier::NONE }
-                    if self.include_end_day && r.kind == TimeKind::DateRange && end.time == TimeOfDay::None =>
-                {
-                    Some((end.date, end_edge))
-                }
-                // `year to date` ends on the reference day, which its
-                // numeric end takes in like any day endpoint.
-                TimeValue::Point { point, .. }
-                    if self.include_end_day
-                        && r.kind == TimeKind::DateRange
-                        && point.time == TimeOfDay::None
-                        && matches!(point.date, DateSpec::YearToDate) =>
-                {
-                    Some((DateSpec::CurrentDate, Edge::Start))
-                }
-                _ => None,
-            };
+            let range_end = inclusive_range_end(&value, r.kind, self.include_end_day);
             let reading = Reading { relative, unresolved };
             push(&mut times, span, &r, reading, offsets, range_end, &mut timex);
         }
