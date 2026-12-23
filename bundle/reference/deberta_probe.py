@@ -11,6 +11,7 @@ import openvino as ov
 from openvino.properties import intel_npu as npu
 
 from .deberta_rows import differences, digest, failed_cpu_limits, frame, validate_ports, within_cpu_limits
+from .deberta_stages import StagedEncoder, finite_mask, split_encoder
 
 
 def read_export(core, root, cpu_sha256, report):
@@ -90,9 +91,10 @@ def require_driver_compiler(compiler):
         raise ValueError(f"compiled by {compiler}, not the driver compiler")
 
 
-def require_same_devices(fresh, cached):
-    if cached != fresh:
-        raise ValueError("cached model changed execution device")
+def require_same_devices(expected, devices, change):
+    """Every stage runs where the first compile did."""
+    if devices != expected:
+        raise ValueError(f"{change} changed execution device")
 
 
 def require_within_limits(*results):
@@ -172,8 +174,16 @@ def import_blob(core, blob):
 LOADS = {False: (compile_fresh, check_driver, "compile_ms"), True: (import_blob, check_device, "import_ms")}
 
 
-def build(core, sources, version, result, *, cached=False):
-    """Verify each driver submission before running the first frame."""
+def build(core, sources, version, result, *, cached=False, devices=None):
+    """Verify each driver submission before running the first frame.
+
+    A reimported build passes `devices`, what the fresh build ran on.
+    A multi-stage record is appended to `stages` only after every check
+    of its submission passes and its timing is stamped, so a refused
+    stage leaves no partial record and no multi-stage total. A rejected
+    single-stage build keeps its device and compiler metadata on the
+    report but no timing keys.
+    """
     load, check, key = LOADS[cached]
     if len(sources) > 1:
         result["stages"] = []
@@ -182,10 +192,14 @@ def build(core, sources, version, result, *, cached=False):
         record = result
         if len(sources) > 1:
             record = {"stage": index}
-            result["stages"].append(record)
-        model, record[key] = timed(lambda: load(core, source))
+        model, elapsed = timed(lambda: load(core, source))
         check(model.get_property, record, version)
         require_same_devices(result.setdefault("devices", record["devices"]), record["devices"], "stages")
+        if devices is not None and record["devices"] != devices:
+            raise ValueError("cached model changed execution device")
+        record[key] = elapsed
+        if len(sources) > 1:
+            result["stages"].append(record)
         models.append(model)
     if len(models) > 1:
         result[key] = sum(record[key] for record in result["stages"])
@@ -207,24 +221,32 @@ def run(core, root, report, layers_per_stage=None, use_finite_mask=False):
     version = report["compiler_version"] = core.get_property("NPU", npu.compiler_version)
     require_identity(report["device"], report["driver_version"], version)
 
+    candidate = graph
+    if use_finite_mask:
+        report.update(stage="mask", finite_mask=True)
+        candidate = finite_mask(graph)
+    stages = [candidate]
+    if layers_per_stage is not None:
+        report.update(stage="split", layers_per_stage=layers_per_stage)
+        stages = split_encoder(candidate, layers_per_stage)
+    del candidate
     report["stage"] = "compile"
     fresh = report["fresh"] = {}
-    model, fresh["compile_ms"] = timed(lambda: core.compile_model(graph, "NPU", FRESH))
-    check_driver(model, fresh, version)
+    models = build(core, stages, version, fresh)
+    del stages
     report["stage"] = "fresh inference"
-    measure(model, cases, fresh)
+    replay(models, cases, fresh)
     report["stage"] = "export"
-    blob = model.export_model().getvalue()
-    del model
+    blobs = [model.export_model().getvalue() for model in models]
+    del models
 
     report["stage"] = "import"
     cached = report["cached"] = {}
-    model, cached["import_ms"] = timed(lambda: core.import_model(blob, "NPU", DRIVER))
-    check_device(model, cached, version)
-    require_same_devices(fresh["devices"], cached["devices"])
+    models = build(core, blobs, version, cached, cached=True, devices=fresh["devices"])
+    del blobs
     report["stage"] = "cached inference"
-    measure(model, cases, cached)
-    del model, blob
+    replay(models, cases, cached)
+    del models
 
     report["stage"] = "host CPU"
     cpu = report["cpu"] = {}
@@ -235,11 +257,11 @@ def run(core, root, report, layers_per_stage=None, use_finite_mask=False):
     report.update(stage="complete", status="measured")
 
 
-def probe(root, cpu_sha256, output):
+def probe(root, cpu_sha256, output, layers_per_stage=None, use_finite_mask=False):
     report = {"stage": "verify", "cpu_sha256": cpu_sha256, "os": platform.system(), "openvino": ov.get_version()}
     with output.open("x", encoding="utf-8") as stream:
         try:
-            run(ov.Core(), root, report)
+            run(ov.Core(), root, report, layers_per_stage, use_finite_mask)
         except Exception as error:
             report.update(status="failed", error=str(error))
             raise
@@ -252,5 +274,9 @@ if __name__ == "__main__":
     parser.add_argument("root", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--cpu-sha256", required=True)
+    parser.add_argument("--layers-per-stage", type=int,
+                        help="split the NPU graph after this many encoder layers per submission")
+    parser.add_argument("--finite-mask", action="store_true",
+                        help="use the finite F16 minimum for masked attention logits on the NPU")
     args = parser.parse_args()
-    probe(args.root, args.cpu_sha256, args.output)
+    probe(args.root, args.cpu_sha256, args.output, args.layers_per_stage, args.finite_mask)

@@ -27,6 +27,7 @@ from .deberta_probe import (DRIVER, FRESH, HOST_CPU, LOADS, build, check_device,
                             require_identity, require_npu, require_one_npu, require_same_devices,
                             require_within_limits)
 from .deberta_rows import digest, failed_cpu_limits, within_cpu_limits
+from .deberta_stages import StagedEncoder
 
 # What OpenVINO reported on the Windows Intel NPU host with the driver
 # compiler selected: the device name, the driver version (driver
@@ -112,6 +113,23 @@ def zero_from_two(ops, ids, mask):
     return ops.multiply(rows(ops, ids, mask), ops.convert(ops.less(ids, np.array(2, np.int32)), "i32"))
 
 
+def first_stage(scale=1):
+    """IDs and mask in, a [1, 2, 1] F32 hidden state out, times `scale`."""
+    ops = ov.opset11
+    ids = ops.parameter([1, 2], np.int32, name="input_ids")
+    mask = ops.parameter([1, 2], np.int32, name="attention_mask")
+    hidden = ops.multiply(ops.convert(rows(ops, ids, mask), "f32"), np.array(scale, np.float32))
+    return ov.Model([ops.unsqueeze(hidden, np.array([2], np.int64))], [ids, mask])
+
+
+def last_stage(seq=2):
+    """The hidden state and mask in, the F16 row out."""
+    ops = ov.opset11
+    hidden = ops.parameter([1, seq, 1], np.float32, name="hidden")
+    mask = ops.parameter([1, seq], np.int32, name="attention_mask")
+    return ov.Model([ops.convert(hidden, "f16")], [hidden, mask])
+
+
 class Export(unittest.TestCase):
     """A two-case export: IDs 1 (padded to [1, 0]) and 2, 3 (full)."""
 
@@ -191,10 +209,12 @@ class DecisionTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, f"compiled by {compiler}, not the driver compiler"):
                     require_driver_compiler(compiler)
 
-    def test_reimported_blob_keeps_its_device(self):
-        require_same_devices(["NPU"], ["NPU"])
-        with self.assertRaisesRegex(ValueError, "changed execution device"):
-            require_same_devices(["NPU"], ["NPU.1"])
+    def test_stages_and_blob_keep_the_device(self):
+        for change in ("stages", "cached model"):
+            with self.subTest(change=change):
+                require_same_devices(["NPU"], ["NPU"], change)
+                with self.assertRaisesRegex(ValueError, f"^{change} changed execution device$"):
+                    require_same_devices(["NPU"], ["NPU.1"], change)
 
     def test_case_limits(self):
         for error, cosine, failed in [
@@ -329,7 +349,7 @@ class BuildTest(unittest.TestCase):
         # must hold it to the device and version only.
         core = RecordedCore(IMPORTED_MODEL)
         result = {}
-        models = build(core, ["blob"], COMPILER_VERSION, result, cached=True)
+        models = build(core, ["blob"], COMPILER_VERSION, result, cached=True, devices=["NPU"])
         self.assertEqual(len(models), 1)
         self.assertEqual(sorted(result), ["compiler_version", "devices", "import_ms"])
         self.assertEqual(result["devices"], ["NPU"])
@@ -342,26 +362,43 @@ class BuildTest(unittest.TestCase):
         result = {}
         with self.assertRaisesRegex(ValueError, "not the driver compiler"):
             build(core, ["graph"], COMPILER_VERSION, result)
-        self.assertEqual(result["devices"], ["NPU"])
-        self.assertEqual(result["compiler"], "CompilerType.PLUGIN")
-        self.assertIn("compile_ms", result)
+        # A refused build keeps its device and compiler diagnostics, no timing.
+        self.assertEqual(result, {"devices": ["NPU"], "compiler_version": COMPILER_VERSION,
+                                  "compiler": "CompilerType.PLUGIN"})
 
     def test_mismatched_cached_blob_is_refused(self):
         core = RecordedCore({**IMPORTED_MODEL, "NPU_COMPILER_VERSION": COMPILER_VERSION + 1})
         result = {}
         with self.assertRaisesRegex(ValueError, "compiler version mismatch"):
             build(core, ["blob"], COMPILER_VERSION, result, cached=True)
-        self.assertEqual(result["devices"], ["NPU"])
-        self.assertEqual(result["compiler_version"], COMPILER_VERSION + 1)
-        self.assertIn("import_ms", result)
+        self.assertEqual(result, {"devices": ["NPU"], "compiler_version": COMPILER_VERSION + 1})
+
+    def test_refused_property_read_keeps_no_timing(self):
+        # The fresh route asks a reimported blob for its compiler type, which
+        # the model refuses: the read error propagates with no timing stamped.
+        core = RecordedCore(IMPORTED_MODEL)
+        result = {}
+        with self.assertRaisesRegex(RuntimeError, "NPU_COMPILER_TYPE"):
+            build(core, ["graph"], COMPILER_VERSION, result)
+        self.assertEqual(result, {"devices": ["NPU"], "compiler_version": COMPILER_VERSION})
+
+    def test_import_on_another_device_than_the_fresh_build_is_refused(self):
+        core = RecordedCore({**IMPORTED_MODEL, "EXECUTION_DEVICES": "NPU.1"})
+        result = {}
+        with self.assertRaisesRegex(ValueError, "cached model changed execution device"):
+            build(core, ["blob"], COMPILER_VERSION, result, cached=True, devices=["NPU"])
+        self.assertEqual(result, {"devices": ["NPU.1"], "compiler_version": COMPILER_VERSION})
 
     def test_stage_on_another_device_is_refused(self):
         core = RecordedCore(FRESH_MODEL, {**FRESH_MODEL, "EXECUTION_DEVICES": "NPU.1"})
         result = {}
         with self.assertRaisesRegex(ValueError, "stages changed execution device"):
             build(core, ["first", "second"], COMPILER_VERSION, result)
-        self.assertEqual(result["devices"], ["NPU"])
-        self.assertEqual(result["stages"][1]["devices"], ["NPU.1"])
+        # Only the accepted stage is recorded and timed.
+        stage, = result["stages"]
+        self.assertEqual(stage["devices"], ["NPU"])
+        self.assertIn("compile_ms", stage)
+        self.assertNotIn("compile_ms", result)
 
 
 class PluginTest(Export):
@@ -402,7 +439,7 @@ class PluginTest(Export):
         if any(is_npu(name) for name in core.available_devices):
             self.skipTest(f"this host lists {core.available_devices}: the hardware run in docs/npu.md covers it")
         model = graph(2, rows)
-        for sources, kept in (([model], {}), ([model, model], {"stages": [{"stage": 1}]})):
+        for sources, kept in (([model], {}), ([model, model], {"stages": []})):
             with self.subTest(stages=len(sources)):
                 result = {}
                 with self.assertRaisesRegex(RuntimeError, "The driver compiler requires a valid device"):
@@ -510,6 +547,42 @@ class MeasureTest(Export):
         case, = result["cases"]
         self.assertEqual((case["case"], case["length"]), (1, 1))
         self.assertNotIn("max_abs", case)
+
+
+class StagedReplayTest(Export):
+    """`replay` through stage models the CPU plugin compiled and ran."""
+
+    def test_replay_each_stage(self):
+        stages = [self.compile(first_stage()), self.compile(last_stage())]
+        result = {"stages": [{"stage": 1}, {"stage": 2}]}
+        replay(stages, self.cases(), result)
+        self.assertTrue(result["within_cpu_limits"])
+        self.assertEqual([row["failed_limits"] for row in result["cases"]], [[], []])
+        self.assertEqual(result["runs"], 50)
+        for index, record in enumerate(result["stages"], 1):
+            self.assertEqual(record["stage"], index)
+            self.assertGreaterEqual(record["max_inference_ms"], 0)
+
+    def test_bad_hidden_state_stops_before_next_stage(self):
+        for scale in (0, np.nan, np.inf):
+            with self.subTest(scale=scale):
+                records = [{}, {}]
+                encoder = StagedEncoder([self.compile(first_stage(scale)), self.compile(last_stage())], records)
+                with self.assertRaisesRegex(ValueError, "stage 1: nonfinite or zero live row"):
+                    encoder(self.cases()[0][0])
+                self.assertGreaterEqual(records[0]["max_inference_ms"], 0)
+                # The second model never ran.
+                self.assertEqual(records[1], {})
+
+    def test_runtime_error_names_its_stage(self):
+        # The second model takes [1, 3, 1]: the plugin refuses the [1, 2, 1]
+        # hidden state, as a driver error stops a submission on the NPU.
+        records = [{}, {}]
+        encoder = StagedEncoder([self.compile(first_stage()), self.compile(last_stage(3))], records)
+        with self.assertRaisesRegex(RuntimeError, "^stage 2: "):
+            encoder(self.cases()[0][0])
+        for record in records:
+            self.assertGreaterEqual(record["max_inference_ms"], 0)
 
 
 class ReportTest(Export):
