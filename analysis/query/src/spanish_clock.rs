@@ -407,6 +407,23 @@ pub(crate) fn glued_hour_unit(token: &str) -> bool {
     token.starts_with(|c: char| c.is_ascii_digit()) && hour_unit(token)
 }
 
+/// An hour and its minutes in one query token, the way the query
+/// tokenizer keeps `15h30` and `9h05`: one or two hour digits, `h`,
+/// exactly two minute digits, the hour at most 23 and the minutes at
+/// most 59, as the grammar's glued clock reads them. Opens the window
+/// the way `dotted_hour` does for `15.30`.
+pub(crate) fn glued_hm_hour(token: &str) -> bool {
+    let Some((h, m)) = token.split_once(['h', 'H']) else { return false };
+    if h.is_empty() || h.len() > 2 || m.len() != 2 || !h.bytes().chain(m.bytes()).all(|b| b.is_ascii_digit()) {
+        return false;
+    }
+    let (h, m): (i64, i64) = match (h.parse(), m.parse()) {
+        (Ok(h), Ok(m)) => (h, m),
+        _ => return false,
+    };
+    h <= 23 && m <= 59
+}
+
 /// The `media` of a half past said with an hour unit: `2 h y media`,
 /// `2h y media`, `2 horas y media`. A `media` after a spelled or bare
 /// number opens nothing by itself: `dos y media personas` counts people.
