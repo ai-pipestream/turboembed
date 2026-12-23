@@ -172,7 +172,7 @@ fn niet_reads_as_no_and_not() {
 
 #[test]
 fn inclusive_distance_words_keep_their_direction_and_span() {
-    use QueryComparisonOp::{Gte, Lt, Lte};
+    use QueryComparisonOp::{Gte, Lte};
     let dutch = analyzer();
     let mut failures = Vec::new();
     for (head, minimum) in [
@@ -227,8 +227,11 @@ fn inclusive_distance_words_keep_their_direction_and_span() {
             }
         }
         let query = format!("{head} 3 dagen geleden");
+        // A whole-day move into the past is bounded at the instant it
+        // lands on, as `niet minder dan 3 dagen geleden` and `at least
+        // 3 days ago` are: at or before July 11 at 00:00.
         let want = if minimum {
-            (Lt, None, Some(at("2026-07-12T00:00")), true, false)
+            (Lte, None, Some(at("2026-07-11T00:00")), true, true)
         } else {
             (Gte, Some(at("2026-07-11T00:00")), None, true, false)
         };
