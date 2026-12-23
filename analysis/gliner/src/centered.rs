@@ -1,8 +1,33 @@
 //! Two-pass token windows for opt-in calibrated S32 packages. The first pass
 //! keeps confident mentions and proposes other spans across labels. A proposal
 //! must pass the original threshold in one balanced window to become a mention.
+//!
+//! The first pass is a prefilter, and it bounds recall. Only the source
+//! windows are scored in it, so a span that every source window scores below
+//! [`proposal_floor`] is never rescored, even where a balanced window alone
+//! would score it over the threshold. Lowering [`PROPOSAL_FRACTION`] rescues
+//! such spans at the cost of more second-pass windows.
 use crate::{Candidate, ExtractionSchema, Model, heads::Work, window::Window};
 use std::collections::{BTreeMap, BTreeSet};
+
+/// The share of the threshold a first-pass score must reach for its span to
+/// be proposed to a balanced window.
+const PROPOSAL_FRACTION: f32 = 0.25;
+
+/// The share of the room between the threshold and 1 that a first-pass score
+/// may stay under 1 and still be kept without rescoring.
+const CONFIDENT_MARGIN: f32 = 0.25;
+
+/// The lowest first-pass score that proposes a span: 0.125 at a 0.5 threshold.
+fn proposal_floor(threshold: f32) -> f32 {
+    threshold * PROPOSAL_FRACTION
+}
+
+/// The lowest first-pass score kept as a mention with no second pass: 0.875
+/// at a 0.5 threshold.
+fn confident_floor(threshold: f32) -> f32 {
+    1.0 - (1.0 - threshold) * CONFIDENT_MARGIN
+}
 
 pub(super) fn score(
     model: &Model,
@@ -30,14 +55,14 @@ pub(super) fn score(
         // Keep its pieces even when none of its own candidates need decoding.
         let mut confident = Vec::new();
         for mut c in raw {
-            if c.score >= schema.threshold() * 0.25 {
+            if c.score >= proposal_floor(schema.threshold()) {
                 c.start += w.tokens.start;
                 c.end += w.tokens.start;
                 proposals.insert((c.start, c.end));
                 if confirm_ties && c.score >= schema.threshold() {
                     original.insert((c.start, c.end, c.label), (w.tokens.start, c.clone()));
                 }
-                if c.score >= 1.0 - (1.0 - schema.threshold()) * 0.25 {
+                if c.score >= confident_floor(schema.threshold()) {
                     confident.push(c);
                 }
             }
@@ -160,6 +185,19 @@ mod tests {
                 let decoded = crate::decode(vec![candidate(owner), extra], &schema);
                 assert_eq!(decoded, [candidate(expected)]);
             }
+        }
+    }
+
+    #[test]
+    fn the_first_pass_floors_sit_a_quarter_in_from_each_end() {
+        // Every value is exact in f32, so the floors are pinned to the bit:
+        // a score at a floor is in, the next score below it is out.
+        for (threshold, proposal, confident) in
+            [(0.5, 0.125, 0.875), (0.25, 0.0625, 0.8125), (1.0, 0.25, 1.0), (0.0, 0.0, 0.75)]
+        {
+            assert_eq!(proposal_floor(threshold), proposal, "{threshold}");
+            assert_eq!(confident_floor(threshold), confident, "{threshold}");
+            assert!(proposal <= threshold && threshold <= confident, "{threshold}");
         }
     }
 

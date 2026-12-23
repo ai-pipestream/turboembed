@@ -714,11 +714,15 @@ older runtime refuses this projection. The checkpoint still has one vote.
 
 At the 0.50 cutoff the first pass keeps decoded mentions scoring at
 least 0.875. Any span scoring at least 0.125 for some label can be
-rechecked if it is compatible with those mentions. The second pass
-scores every requested label in one window per proposed span, choosing
-the most whole words on the shorter side and the earliest start on a
-tie. Only a score passing the original 0.50 cutoff can produce a new
-mention. Spans that cross an original window boundary are never
+rechecked if it is compatible with those mentions. Both floors sit a
+quarter of the way in: 0.125 is a quarter of the cutoff and 0.875 leaves
+a quarter of the room above it. The first pass is a prefilter, so a span
+that every original window scores below 0.125 is never rechecked, even
+where a balanced window alone would score it over the cutoff. The second
+pass scores every requested label in one window per proposed span,
+choosing the most whole words on the shorter side and the earliest start
+on a tie. Only a score passing the original 0.50 cutoff can produce a
+new mention. Spans that cross an original window boundary are never
 proposed. Both passes use the 10H encoder and the same projection.
 
 On Chapter I, small v2.1 at 64 positions, small v2.5 at 32 and centered
