@@ -107,28 +107,36 @@ pub(in crate::lang) fn a_2nd(c: &Ctx<'_>) -> bool {
 }
 
 /// Whether the ordinal opens a range of days (`a 2nd-5th of august`,
-/// `a 2nd to 5th of august`, `un segundo a quinto de agosto`): a
-/// joiner and a second ordinal follow it in the same paragraph, so it
-/// names a day and no length. The second ordinal is in digits with a
-/// glued ending, spelled as a word, or after its month (`a 2nd to
-/// august 5th`).
+/// `a 2nd to the 5th of august`, `un segundo a quinto de agosto`): a
+/// joiner and a second day follow it in the same paragraph, so it
+/// names a day and no length. Its own month and year may stand before
+/// the joiner (`a 2nd august to 5th september`), and a weekday and an
+/// article before the second day (`a 2nd to friday the 7th of august`).
+/// The second day is an ordinal, or a number beside its month (`a 2nd
+/// to 5 august`, `a 2nd to august 5`), spelled as the number rules
+/// spell it (`a 2nd to five august`).
 pub(in crate::lang) fn opens_day_range(c: &Ctx<'_>) -> bool {
-    let Some(j) = c.after().filter(|&j| j + 2 < c.lexed.len()) else { return false };
-    let joiner = c.is_punct(j, '-')
-        || c.is_punct(j, '\u{2013}')
-        || matches!(c.word(j), "to" | "through" | "thru" | "till" | "until" | "a" | "al" | "hasta");
-    if !joiner || !(j..j + 3).all(|i| c.joins_previous(i)) {
+    let joins = |i: usize| c.joins_previous(i);
+    let word_at = |i: usize, words: &[&str]| joins(i) && words.contains(&c.word(i));
+    let numeral = |i: usize| joins(i) && c.lexeme(i).kind == Kind::Numeral;
+    let past = |i: usize, dim: Dim| c.nodes_at(i, dim).map(|n| n.end as usize).max().filter(|_| joins(i));
+    // The lexeme past a month at `i` or past `of` or `de` and a month.
+    let month = |i: usize| past(i + usize::from(word_at(i, &["of", "de"])), MONTH);
+    let ordinal = |i: usize| {
+        let endings = ["st", "nd", "rd", "th", "o", "\u{ba}", "do", "to", "er", "ro", "mo", "vo", "no"];
+        past(i, ORD).is_some() || numeral(i) && word_at(i + 1, &endings) && c.lexeme(i + 1).glued
+    };
+    let number = |i: usize| if numeral(i) { (c.raw(i).len() <= 2).then_some(i + 1) } else { past(i, INT) };
+    let Some(after) = c.after() else { return false };
+    let own = month(after).map_or(after, |m| m + usize::from(numeral(m) && c.raw(m).len() == 4));
+    if !word_at(own, &["-", "\u{2013}", "~", "to", "through", "thru", "till", "til", "until", "a", "al", "hasta"]) {
         return false;
     }
-    let suffix = c.lexeme(j + 2).glued
-        && matches!(
-            c.word(j + 2),
-            "st" | "nd" | "rd" | "th" | "o" | "\u{ba}" | "do" | "to" | "er" | "ro" | "mo" | "vo" | "no"
-        );
-    let digits = c.lexeme(j + 1).kind == Kind::Numeral && suffix;
-    let spelled = c.nodes_at(j + 1, ORD).next().is_some();
-    let month_first = c.nodes_at(j + 1, MONTH).next().is_some() && c.nodes_at(j + 2, ORD).next().is_some();
-    digits || spelled || month_first
+    let day = past(own + 1, WEEKDAY).unwrap_or(own + 1);
+    let day = day + usize::from(word_at(day, &["the", "el"]));
+    ordinal(day)
+        || number(day).is_some_and(|n| month(n).is_some())
+        || past(day, MONTH).is_some_and(|m| ordinal(m) || number(m).is_some())
 }
 
 /// Whether an indefinite article stands before the match in its own

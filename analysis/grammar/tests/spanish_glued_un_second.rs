@@ -54,6 +54,12 @@ fn a_spanish_second_that_opens_a_range_keeps_its_day() {
             ("un segundo a quinto de agosto", "segundo a quinto de agosto", "(XXXX-08-02,XXXX-08-05,P3D)"),
             ("un 2º a 5º de agosto", "2º a 5º de agosto", "(XXXX-08-02,XXXX-08-05,P3D)"),
             ("un 3º-5º de agosto", "3º-5º de agosto", "(XXXX-08-03,XXXX-08-05,P2D)"),
+            ("un 2º hasta el 5º de agosto", "2º hasta el 5º de agosto", "(XXXX-08-02,XXXX-08-05,P3D)"),
+            ("un 2º de agosto al 5º de septiembre", "2º de agosto al 5º de septiembre", "(XXXX-08-02,XXXX-09-05,P34D)"),
+            ("un 2º al 5 de agosto", "2º al 5 de agosto", "(XXXX-08-02,XXXX-08-05,P3D)"),
+            ("un segundo a 5 de agosto", "segundo a 5 de agosto", "(XXXX-08-02,XXXX-08-05,P3D)"),
+            ("un segundo al 5 de agosto", "segundo al 5 de agosto", "(XXXX-08-02,XXXX-08-05,P3D)"),
+            ("un segundo a cinco de agosto", "segundo a cinco de agosto", "(XXXX-08-02,XXXX-08-05,P3D)"),
         ] {
             assert_eq!(mentions(&annotator, text), [(surface.to_owned(), timex.to_owned())], "{text}");
         }

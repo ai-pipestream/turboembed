@@ -421,6 +421,82 @@ fn a_second_that_opens_a_day_range_keeps_its_day() {
     }
 }
 
+/// The second day of an opened range may carry its own article or
+/// stand as a plain number beside its month, and the first day may
+/// carry its own month: the range keeps its first day and its year,
+/// as the definite neighbour already reads. A joiner with no second
+/// day after it still names no day.
+#[test]
+fn every_second_endpoint_shape_keeps_the_opened_range_whole() {
+    let aug25 = (at("2026-08-02T00:00"), at("2026-08-06T00:00"));
+    check(
+        &["en"],
+        &[
+            ("a 2nd to the 5th of august trip", vec![("2nd to the 5th of august", Range, aug25.0, aug25.1)], "trip"),
+            (
+                "a 2nd through the 5th of august trip",
+                vec![("2nd through the 5th of august", Range, aug25.0, aug25.1)],
+                "trip",
+            ),
+            ("a 2nd to august 5 trip", vec![("2nd to august 5", Range, aug25.0, aug25.1)], "trip"),
+            ("a 2nd-5 august trip", vec![("2nd-5 august", Range, aug25.0, aug25.1)], "trip"),
+            ("a 2nd to 5 of august trip", vec![("2nd to 5 of august", Range, aug25.0, aug25.1)], "trip"),
+            (
+                "a 2nd to 10 june 2026 visit",
+                vec![("2nd to 10 june 2026", Range, at("2026-06-02T00:00"), at("2026-06-11T00:00"))],
+                "visit",
+            ),
+            (
+                "a 2nd august to 5th september 2026 trip",
+                vec![("2nd august to 5th september 2026", Range, at("2026-08-02T00:00"), at("2026-09-06T00:00"))],
+                "trip",
+            ),
+            (
+                "a 2nd may to second june stay",
+                vec![("2nd may to second june", Range, at("2026-05-02T00:00"), at("2026-06-03T00:00"))],
+                "stay",
+            ),
+            ("a 2nd march to the capitol", vec![], "2nd march capitol"),
+            (
+                "a 2nd august to remember",
+                vec![("august", Range, at("2026-08-01T00:00"), at("2026-09-01T00:00"))],
+                "2nd remember",
+            ),
+        ],
+    );
+    check(
+        &["es"],
+        &[
+            ("un segundo a 5 de agosto", vec![("segundo a 5 de agosto", Range, aug25.0, aug25.1)], ""),
+            ("un segundo al 5 de agosto", vec![("segundo al 5 de agosto", Range, aug25.0, aug25.1)], ""),
+            ("un 2º hasta el 5º de agosto", vec![("2º hasta el 5º de agosto", Range, aug25.0, aug25.1)], ""),
+            (
+                "un 2º de agosto al 5º de septiembre",
+                vec![("2º de agosto al 5º de septiembre", Range, at("2026-08-02T00:00"), at("2026-09-06T00:00"))],
+                "",
+            ),
+            ("un 2º al 5 de agosto", vec![("2º al 5 de agosto", Range, aug25.0, aug25.1)], ""),
+        ],
+    );
+    // The profile API agrees on a cardinal-ended range in each language.
+    for (language, query, surface) in [
+        ("en", "a 2nd to august 5 trip", "2nd to august 5"),
+        ("es", "un segundo a 5 de agosto", "segundo a 5 de agosto"),
+    ] {
+        let profile = QueryAnalysisProfile::builder()
+            .with_default_language(language)
+            .with_reference_date(Date::new(2026, 7, 14).unwrap())
+            .build()
+            .unwrap();
+        let analysis = profile.analyze(query).unwrap();
+        let rows: Vec<_> = analysis
+            .temporal_filters()
+            .map(|(f, t)| (f.surface.clone(), t.start_epoch_seconds, t.end_epoch_seconds))
+            .collect();
+        assert_eq!(rows, [(surface.to_owned(), aug25.0, aug25.1)], "{language} {query} profile");
+    }
+}
+
 /// Dutch `tweede` is no unit word (`seconde` is), so it keeps its day,
 /// and the unit word itself reads as a length of one second.
 #[test]

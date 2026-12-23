@@ -43,3 +43,49 @@ fn an_english_second_that_opens_a_range_keeps_its_day() {
         );
     }
 }
+
+/// The second day of the range may carry its own article, stand as a
+/// plain number beside its month, or follow a weekday, and the first
+/// day may carry its own month or year: each shape keeps the range
+/// whole, as its definite neighbour already reads. A joiner with no
+/// second day after it still names no day.
+#[test]
+fn every_second_endpoint_shape_keeps_the_range_whole() {
+    for annotator in [TimeAnnotator::english(), TimeAnnotator::english_for_queries()] {
+        for (text, surface, timex) in [
+            ("a 2nd to the 5th of august trip", "2nd to the 5th of august", "(XXXX-08-02,XXXX-08-05,P3D)"),
+            ("a 2nd through the 5th of august trip", "2nd through the 5th of august", "(XXXX-08-02,XXXX-08-05,P3D)"),
+            ("a 2nd to august 5 trip", "2nd to august 5", "(XXXX-08-02,XXXX-08-05,P3D)"),
+            ("a 2nd-5 august trip", "2nd-5 august", "(XXXX-08-02,XXXX-08-05,P3D)"),
+            ("a 2nd to 5 of august", "2nd to 5 of august", "(XXXX-08-02,XXXX-08-05,P3D)"),
+            ("a 2nd to five august", "2nd to five august", "(XXXX-08-02,XXXX-08-05,P3D)"),
+            ("a 2nd to august five", "2nd to august five", "(XXXX-08-02,XXXX-08-05,P3D)"),
+            ("a 2nd to 10 june 2026 visit", "2nd to 10 june 2026", "(2026-06-02,2026-06-10,P8D)"),
+            ("a 2nd to friday the 7th of august", "2nd to friday the 7th of august", "(XXXX-08-02,XXXX-08-07,P5D)"),
+            (
+                "a 2nd august to 5th september 2026 trip",
+                "2nd august to 5th september 2026",
+                "(2026-08-02,2026-09-05,P34D)",
+            ),
+            ("a 2nd may to second june stay", "2nd may to second june", "(XXXX-05-02,XXXX-06-02,P31D)"),
+            (
+                "a 2nd of august to 5th of september",
+                "2nd of august to 5th of september",
+                "(XXXX-08-02,XXXX-09-05,P34D)",
+            ),
+            (
+                "a 2nd august 2026 to 5th september trip",
+                "2nd august 2026 to 5th september",
+                "(2026-08-02,2026-09-05,P34D)",
+            ),
+        ] {
+            assert_eq!(mentions(&annotator, text), [(surface.to_owned(), timex.to_owned())], "{text}");
+        }
+        assert_eq!(mentions(&annotator, "a 2nd march to the capitol"), [], "a 2nd march to the capitol");
+        assert_eq!(
+            mentions(&annotator, "a 2nd august to remember"),
+            [("august".to_owned(), "XXXX-08".to_owned())],
+            "a 2nd august to remember"
+        );
+    }
+}
