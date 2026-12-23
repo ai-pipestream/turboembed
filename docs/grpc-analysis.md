@@ -14,6 +14,8 @@ own file; generate a client from it in any language with gRPC.
 | `Capabilities` | One entry per loaded bundle, the result-message limits, and the devices found on the machine. |
 | `LoadBundle` | Serves a bundle under a name; answers with its new entry. |
 | `UnloadBundle` | Stops serving a name. |
+| `LoadConceptScheme` | Loads an ontology or SKOS concept scheme (Turtle, RDF/XML, or Ossie YAML) for `turbo:concepts` linking; answers with `ConceptSchemeCapabilities`. |
+| `UnloadConceptScheme` | Stops serving a registered concept scheme by name or scheme ID. |
 | `ReloadConfig` | Reads the `--config` file again and serves what it lists; answers the models it added, replaced, removed and kept, and the configured profiles served. |
 | `RoundTripSparseTerms` | The message, validated, unchanged. |
 | `RoundTripTokenVectors` | The message, validated, unchanged. |
@@ -563,6 +565,57 @@ for a checkpoint trained with the GLiNER whitespace splitter
 ([gliner.md](gliner.md#raw-input-for-the-gliner-whitespace-splitter)). It
 writes the default `Tokens` from the source view, also after a normalizer step,
 and needs no loaded package.
+
+### Ontology concept tagging (`turbo:concepts`)
+
+`LoadConceptScheme` (`LoadConceptSchemeRequest` -> `LoadConceptSchemeResponse`)
+registers an ontology or SKOS concept scheme from `LoadConceptSchemeRequest.path`
+or inline UTF-8 `LoadConceptSchemeRequest.content` in Turtle (`"turtle"`),
+RDF/XML (`"rdfxml"`), or Ossie YAML (`"ossie"`), and `UnloadConceptScheme`
+(`UnloadConceptSchemeRequest` -> `UnloadConceptSchemeResponse`) removes it. Both
+RPCs require `--admin` (and an admin bearer token when bearer auth is enabled).
+`Capabilities` advertises every loaded scheme in
+`CapabilitiesResponse.concept_schemes` (`ConceptSchemeCapabilities`: `name`,
+`scheme_id`, `provider_id`, `concept_count`, `min_dense_similarity`).
+
+In `AnalyzeDocumentProgressive`, the `turbo:concepts` step (also accepted as
+`turbo-entity-linker:concepts`) links caller-selected document occurrences to
+concepts in one or more loaded schemes configured by
+`AnalyzePipelineRequest.concepts` (`ConceptLinkingOptions`, field 22):
+
+- `ConceptLinkingOptions.scheme_ids`: one or more loaded concept scheme names
+  or `scheme_id` values. An unknown scheme refuses the call before streaming
+  with `TURBO_E_BUNDLE_NOT_FOUND` (`NOT_FOUND`) naming field 22 and the missing
+  scheme.
+- `ConceptLinkingOptions.entities`, `ConceptLinkingOptions.keywords`, and
+  `ConceptLinkingOptions.noun_chunks`: select which document occurrence
+  families to link (`turbo:entities`, `turbo:keywords`, and `NP` spans from
+  `turbo:phrase-chunks` or derived from `PosTags` / `Dependencies<Tokens>`). At least
+  one input family must be selected, and its upstream producer must be present
+  on `initial_graph` or in `steps` (including `turbo:phrase-chunks` /
+  `turbo-phrase-chunker:pattern` / `turbo-phrase-chunker:dependencies` for
+  explicit shallow phrase chunking).
+- `ConceptLinkingOptions.min_score`, `ConceptLinkingOptions.fuzzy_threshold`,
+  and `ConceptLinkingOptions.languages`: optional disambiguation threshold,
+  fuzzy lexical threshold, and BCP 47 preferred-label language priority order.
+
+When a `TASK_EMBED` bundle is selected (`AnalyzePipelineRequest.model`, or a
+served `TASK_EMBED` bundle when `model` is omitted), `turbo:concepts` embeds
+each scheme's concepts once per bundle on the bundle's CPU or GPU session pool,
+caches the resulting vector index on the scheme registration, and runs hybrid
+lexical-alias plus dense vector retrieval and document-coherence scoring. When
+no `TASK_EMBED` bundle is loaded and `model` is empty, `turbo:concepts` runs in
+alias-only mode.
+
+Each linked occurrence is written to `turbo:concepts` and projected in
+`TypedDocumentResult` (`InspectDocumentGraph`, `RoundTripTypedDocument`, and
+streamed `AnalyzePipelineRequest.typed_result`) as `TypedAnnotation.concept_tag`
+(`ConceptTagAnnotation`): `ConceptTagAnnotation.scheme_id`,
+`ConceptTagAnnotation.concept_iri`, `ConceptTagAnnotation.pref_label`,
+`ConceptTagAnnotation.score`, `ConceptTagAnnotation.provider_id`,
+`ConceptTagAnnotation.candidate_path` (`"alias"`, `"dense"`, or `"both"`), and
+`ConceptTagAnnotation.input_source` (`"entity"`, `"keyword"`, or
+`"noun_chunk"`).
 
 ### Deterministic rule entities and multi-producer consensus merging
 

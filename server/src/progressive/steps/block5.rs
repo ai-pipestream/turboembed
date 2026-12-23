@@ -15,9 +15,10 @@ use turbo_analysis::analyzer::Builder;
 use turbo_analysis::annotate::{AnchorUse, Step};
 use turbo_analysis::{Annotator, Bound, Document, Error, Key, KeyId, View, ViewId};
 use turbo_analysis_layers::{
-    Boilerplate, Boundaries, ChunkTableHeaders, Chunks, Dependencies, DocumentDate, Entities, KeyValuePairs,
-    LayoutBoxes, Lemmas, Levels, Money, MorphFeatures, PosTags, Quantities, Sentences, Stems, Structure, Subwords,
-    Tables, Temporals, Terms, Times, Tokens, WordDependencies, WordLemmas, WordPosTags, Words,
+    Boilerplate, Boundaries, ChunkTableHeaders, Chunks, Concepts, Dependencies, DocumentDate, Entities, KeyValuePairs,
+    Language, LayoutBoxes, Lemmas, Levels, Money, MorphFeatures, PhraseChunks, Phrases, PosTags, Quantities, Sentences,
+    Stems, Structure, Subwords, Tables, Temporals, Terms, Times, Tokens, Vectors, WordDependencies, WordLemmas,
+    WordPosTags, Words,
 };
 use turbo_chunker::levels::LevelBuilder;
 use turbo_chunker::terms::TermIndexer;
@@ -25,7 +26,7 @@ use turbo_chunker::{
     ChunkCitationAnnotator, Costs, LayoutBoundaries, LexicalBoundaries, STRUCTURE, StructureBoundaries,
     TableBoundaryAnnotator, TableHeaderAnnotator, WeighLayoutBoundaries,
 };
-use turbo_keywords::{Stopwords as KeywordStopwords, YakeAnnotator};
+use turbo_keywords::{Keywords, Stopwords as KeywordStopwords, YakeAnnotator};
 use turbo_numeric::{DocumentDateSelector, NumberScanner};
 use turbo_pii::rewrite::MaskedView;
 use turbo_pii::{Pack, PiiDetector, PiiRiskScorer};
@@ -70,6 +71,12 @@ pub(super) fn register_given_layers(mut builder: Builder, initial_doc: &Document
         MorphFeatures<Tokens>,
         MorphFeatures<Words>,
         Entities,
+        Vectors<Entities>,
+        Concepts,
+        Keywords,
+        PhraseChunks,
+        Phrases,
+        Language,
         Subwords,
         Terms,
         Stems,
