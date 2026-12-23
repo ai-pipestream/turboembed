@@ -267,3 +267,39 @@ fn prefixed_word_and_abbreviated_moves_read_on_their_own() {
     let (got, _) = (rows(&analyzer("en"), "3pm to 5pm"), ());
     assert_eq!(got.len(), 1, "3pm to 5pm: {got:?}");
 }
+
+/// The vague amounts head a clock length in the window (#4768), not a
+/// day length: anchored day windows take whole counts, so a
+/// vague-headed day length must not swallow an independent date, and
+/// an ambiguous mixed range must not gain a partial filter from one.
+/// The counted and couple controls keep their whole-count readings.
+#[test]
+fn vague_day_lengths_stay_outside_the_window() {
+    let tomorrow = range("tomorrow", "2026-07-15T00:00:00", "2026-07-16T00:00:00");
+    assert_eq!(
+        both("en", "few minutes after today to tomorrow"),
+        vec![range("few minutes after today", "2026-07-14T00:03:00", "2026-07-14T00:04:00"), tomorrow]
+    );
+    let profile = turbo_query::QueryAnalysisProfile::with_reference_date(Date::new(2026, 7, 14).unwrap());
+    let from_today: Row = ("from today".to_owned(), QueryComparisonOp::Gte, Some(at("2026-07-14T00:00:00")), None);
+    for query in ["between 1.5 and a few business days from today", "between 1.5 and several business days from today"]
+    {
+        assert_eq!(rows(&analyzer("en"), query), vec![from_today.clone()], "{query}");
+        let surfaces: Vec<_> =
+            profile.analyze(query).unwrap().temporal_filters().map(|(f, _)| f.surface.clone()).collect();
+        assert_eq!(surfaces, vec!["today".to_owned()], "{query} profile");
+    }
+    let mixed = "from 5.12 until a few days ago";
+    let plan = analyzer("en").analyze(mixed).unwrap();
+    let other = profile.analyze(mixed).unwrap();
+    assert!(plan.filters.is_empty() && other.filters.is_empty(), "{mixed}: partial filter");
+    assert_eq!((&*plan.free_text, &*other.free_text), ("5.12 days ago", "5.12 days ago"), "{mixed}");
+    assert_eq!(
+        both("en", "3 business days from today"),
+        vec![range("3 business days from today", "2026-07-17T00:00:00", "2026-07-18T00:00:00")]
+    );
+    assert_eq!(
+        both("en", "a couple of business days from today"),
+        vec![range("a couple of business days from today", "2026-07-16T00:00:00", "2026-07-17T00:00:00")]
+    );
+}

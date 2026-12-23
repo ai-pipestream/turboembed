@@ -377,14 +377,9 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
             "a" | "after" | "ago" | "al" | "an" | "and" | "around" | "as" | "at" | "before" | "beginning" | "between"
                 | "business" | "by" | "circa" | "comenzando" | "como" | "con" | "cuarto" | "de" | "del" | "dentro"
                 | "desde" | "during" | "each" | "earlier" | "early" | "el" | "empezando" | "en" | "end" | "entre" | "esta"
-                | "este"
-                // A vague amount heads a length like `couple` and belongs
-                // to the window, so the move_anchor guard sees the amount
-                // (`few hours after today to tomorrow`, #4768).
-                | "few" | "for" | "from" | "greater" | "hace" | "half" | "hasta" | "hence" | "in" | "la" | "las"
+                | "este" | "for" | "from" | "greater" | "hace" | "half" | "hasta" | "hence" | "in" | "la" | "las"
                 | "late" | "later" | "less" | "los" | "media" | "medio" | "menos" | "mid" | "middle" | "more"
-                | "o" | "oclock" | "of" | "on" | "or" | "para" | "past" | "por" | "prior" | "pronto" | "que"
-                | "several" | "since"
+                | "o" | "oclock" | "of" | "on" | "or" | "para" | "past" | "por" | "prior" | "pronto" | "que" | "since"
                 | "start" | "starting" | "tan" | "temprano" | "than" | "the" | "through" | "thru" | "til" | "till" | "to" | "un" | "una"
                 | "unas" | "unos"
                 // The words of a comparator head on a value, so the grammar
@@ -408,6 +403,15 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
                     .next_back()
                     .is_some_and(|w| w.eq_ignore_ascii_case("to")))
             || glued_bound_suffix(lower)
+            // A vague amount heads a clock length in the window, so the
+            // move_anchor guard sees the amount (`few hours after today
+            // to tomorrow`, #4768). Before a day unit it stays outside:
+            // anchored day windows take whole counts, so a vague-headed
+            // day length must not swallow an independent date
+            // (`between 1.5 and a few business days from today` keeps
+            // `from today`) or finish an ambiguous mixed range (`from
+            // 5.12 until a few days ago` stays declined).
+            || (matches!(lower, "few" | "several") && clock_unit_follows(text, e))
             || (matches!(lower, "fin" | "fines") && de_semana_follows(text, e))
             || (is_es_number_word(lower) && !spelled_clock_hour(text, s, e))
             || is_es_ordinal_ctx(lower)
@@ -486,6 +490,31 @@ fn spelled_clock_hour(text: &str, s: usize, e: usize) -> bool {
         with_lowercase(cue, |cue| {
             matches!(cue, "" | "a" | "de" | "hasta" | "desde" | "sobre" | "hacia" | "para" | "son")
         })
+    })
+}
+
+/// Whether a sub-day unit of the English time lexicon follows byte `e`:
+/// `few hours`, `several minutes`. Day and longer units do not qualify,
+/// so a vague amount before one stays outside the time window.
+fn clock_unit_follows(text: &str, e: usize) -> bool {
+    let next = text.get(e..).unwrap_or_default().split_whitespace().next().unwrap_or_default();
+    let next = next.trim_matches(|c: char| !c.is_alphanumeric());
+    with_lowercase(next, |n| {
+        matches!(
+            n,
+            "hour"
+                | "hours"
+                | "hr"
+                | "hrs"
+                | "minute"
+                | "minutes"
+                | "min"
+                | "mins"
+                | "second"
+                | "seconds"
+                | "sec"
+                | "secs"
+        )
     })
 }
 
