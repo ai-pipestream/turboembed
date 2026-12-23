@@ -61,6 +61,9 @@ pub(crate) unsafe extern "C" fn buffer_quantize(
                 return Err(fail(INVALID_ARGUMENT, format!("{floats} F32 values to quantize is over 2^31 - 1")));
             }
             let c = &*b.ctx;
+            if let Err(why) = &c.block_io {
+                return Err(fail(crate::status::UNSUPPORTED, why.clone()));
+            }
             let codes = c.alloc_device(code_bytes as usize)?;
             let mut ranges_pin = std::ptr::null_mut();
             let word = c.bad.cast::<i32>();

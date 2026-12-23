@@ -83,12 +83,13 @@ fn a_device_without_block_reads_refuses_the_lstm_with_the_reason() {
     match Lstm::new(Device::LevelZero(0), input, hidden, &dirs) {
         Ok(_) => println!("levelzero device 0 builds the encoder's module"),
         Err(e) if e.code == turbo::status::DEVICE_NOT_FOUND => {
-            on_device(input, hidden, &dirs);
+            assert!(turbo_pins::device_skip_allowed("levelzero"), "no LSTM on levelzero device 0: {e}");
+            println!("skipped: no LSTM on levelzero device 0 ({})", e.message);
         }
-        Err(e) => {
-            assert_eq!(e.code, turbo::status::UNSUPPORTED, "{e}");
+        Err(e) if e.code == turbo::status::UNSUPPORTED => {
             assert!(e.message.contains("2D block reads (cl_intel_subgroup_2d_block_io)"), "{e}");
         }
+        Err(e) => panic!("no LSTM on levelzero device 0: {e}"),
     }
 }
 
