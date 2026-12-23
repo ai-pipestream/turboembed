@@ -44,7 +44,7 @@ impl DistillExample {
 /// for `TokenSplit`, and final-token boundary enforcement for `SentenceBoundary`).
 pub fn decode_teacher_example(teacher: &Tagger<f32>, scores: &[f32], n: usize, forms: &[String]) -> Result<Vec<u32>> {
     match teacher.spec().kind {
-        HeadKind::SentenceBoundary => {
+        HeadKind::SentenceBoundary | HeadKind::SourceSentenceBoundaryV1 => {
             let b = teacher.to_boundary()?;
             let mut ends = Vec::new();
             b.decode(scores, n, &mut ends)?;
@@ -228,7 +228,9 @@ fn check_distill_examples(examples: &[DistillExample], hidden: usize, labels: us
 /// Viterbi decoding when the head uses CRF transitions).
 pub fn score_tagger(tagger: &Tagger<f32>, examples: &[Example]) -> Result<f64> {
     match tagger.spec().kind {
-        HeadKind::SentenceBoundary => score_boundary(&tagger.to_boundary()?, examples),
+        HeadKind::SentenceBoundary | HeadKind::SourceSentenceBoundaryV1 => {
+            score_boundary(&tagger.to_boundary()?, examples)
+        }
         HeadKind::TokenSplit => score_split(&tagger.to_splitter()?, examples),
         _ => score(&tagger.to_token_tagger()?, examples),
     }
@@ -240,7 +242,7 @@ fn score_student(student: &Tagger<f32>, examples: &[DistillExample]) -> Result<f
 }
 
 fn score_teacher_tags(spec: &HeadSpec, examples: &[DistillExample]) -> Result<f64> {
-    if spec.kind == HeadKind::SentenceBoundary {
+    if spec.kind.is_sentence_boundary() {
         let (mut right, mut total) = (0usize, 0usize);
         for e in examples {
             let n = e.labels.len();

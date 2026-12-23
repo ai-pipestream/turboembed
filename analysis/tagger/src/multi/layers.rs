@@ -169,6 +169,9 @@ impl HeadLayer for Sentences {
     fn write(head: &Head, input: &Input<'_>) -> Result<Self, String> {
         anchored::<Self>(input, false)?;
         let Head::Sentence { boundary } = head else { return wrong_head() };
+        if boundary.spec().kind == HeadKind::SourceSentenceBoundaryV1 {
+            return Err("source boundary V1 cannot decode shared lexical rows".into());
+        }
         let mut out = Sentences { spans: Spans::new(input.view.id()) };
         let push = |out: &mut Sentences, s: &[usize]| {
             let (a, b) = (s[0] as u32, s[s.len() - 1] as u32);
