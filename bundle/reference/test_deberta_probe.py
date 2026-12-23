@@ -143,11 +143,11 @@ class ProbeTest(unittest.TestCase):
         with patch("bundle.reference.deberta_probe.split_encoder", return_value=[object(), object()]):
             with self.assertRaisesRegex(ValueError, "changed execution device"):
                 self.invoke(layers_per_stage=1)
-        first, second = self.read()["fresh"]["stages"]
-        self.assertEqual(second["devices"], ["NPU.1"])
+        records = self.read()["fresh"]["stages"]
+        self.assertEqual(len(records), 1)
         # The stage on another device is rejected: only the accepted stage is timed.
-        self.assertIn("compile_ms", first)
-        self.assertNotIn("compile_ms", second)
+        self.assertEqual(records[0]["devices"], ["NPU"])
+        self.assertIn("compile_ms", records[0])
         self.assertNotIn("compile_ms", self.read()["fresh"])
         self.fresh.assert_not_called()
 
@@ -335,11 +335,11 @@ class BuildTimingTest(unittest.TestCase):
         result = {}
         with self.assertRaisesRegex(ValueError, "not the driver compiler"):
             build(self.core, ["first", "second"], self.config, self.version, result)
-        first, second = result["stages"]
-        self.assertIn("compile_ms", first)
-        self.assertNotIn("compile_ms", second)
+        records = result["stages"]
+        self.assertEqual(len(records), 1)
+        self.assertIn("compile_ms", records[0])
         self.assertNotIn("compile_ms", result)
-        self.assertEqual(second["devices"], ["NPU"])
+        self.assertEqual(records[0]["devices"], ["NPU"])
 
     def loads(self):
         """Each way to load a submission: (cached, the core call, its timing key, a model's compiler type)."""
@@ -353,11 +353,11 @@ class BuildTimingTest(unittest.TestCase):
                 result = {}
                 with self.assertRaisesRegex(ValueError, "stages changed execution device"):
                     build(self.core, ["first", "second"], self.config, self.version, result, cached=cached)
-                first, second = result["stages"]
-                self.assertIn(key, first)
-                self.assertNotIn(key, second)
+                records = result["stages"]
+                self.assertEqual(len(records), 1)
+                self.assertIn(key, records[0])
                 self.assertNotIn(key, result)
-                self.assertEqual((first["devices"], second["devices"]), (["NPU.0"], ["NPU.1"]))
+                self.assertEqual((result["devices"], records[0]["devices"]), (["NPU.0"], ["NPU.0"]))
 
     def test_import_on_another_device_than_the_fresh_build_has_no_timing(self):
         self.core.import_model.return_value = self.compiled(["NPU.1"], None)
@@ -371,7 +371,8 @@ class BuildTimingTest(unittest.TestCase):
         result = {}
         with self.assertRaisesRegex(ValueError, "cached model changed execution device"):
             build(self.core, ["first", "second"], self.config, self.version, result, cached=True, devices=["NPU.0"])
-        self.assertEqual(result["stages"], [{"stage": 1, "devices": ["NPU.1"], "compiler_version": self.version}])
+        self.assertEqual(result["stages"], [])
+        self.assertEqual(result["devices"], ["NPU.1"])
         self.assertNotIn("import_ms", result)
         self.assertEqual(self.core.import_model.call_count, 1)
 
@@ -395,9 +396,9 @@ class BuildTimingTest(unittest.TestCase):
                 result = {}
                 with self.assertRaisesRegex(RuntimeError, "DEVICE_LOST"):
                     build(self.core, ["first", "second"], self.config, self.version, result, cached=cached)
-                first, second = result["stages"]
-                self.assertIn(key, first)
-                self.assertEqual(second, {"stage": 2})
+                records = result["stages"]
+                self.assertEqual(len(records), 1)
+                self.assertIn(key, records[0])
                 self.assertNotIn(key, result)
 
     def test_raising_property_propagates_with_no_timing(self):

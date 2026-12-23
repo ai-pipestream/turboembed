@@ -110,10 +110,11 @@ def build(core, sources, config, version, result, *, cached=False, devices=None)
     """Verify each driver submission before running the first frame.
 
     A reimported build passes `devices`, what the fresh build ran on.
-    Timing is stamped only after every check of the submission passes,
-    the device it shares with the other stages and with the fresh build
-    included: a rejected record keeps its device and compiler metadata
-    but no timing keys.
+    A multi-stage record is appended to `stages` only after every check
+    of its submission passes and its timing is stamped, so a refused
+    stage leaves no partial record and no multi-stage total. A rejected
+    single-stage build keeps its device and compiler metadata on the
+    report but no timing keys.
     """
     key = "import_ms" if cached else "compile_ms"
     if len(sources) > 1:
@@ -123,7 +124,6 @@ def build(core, sources, config, version, result, *, cached=False, devices=None)
         record = result
         if len(sources) > 1:
             record = {"stage": index}
-            result["stages"].append(record)
         if cached:
             model, elapsed = timed(lambda: core.import_model(source, "NPU", config))
             check_device(model, record, version)
@@ -136,6 +136,8 @@ def build(core, sources, config, version, result, *, cached=False, devices=None)
         if devices is not None and record["devices"] != devices:
             raise ValueError("cached model changed execution device")
         record[key] = elapsed
+        if len(sources) > 1:
+            result["stages"].append(record)
         models.append(model)
     if len(models) > 1:
         result[key] = sum(record[key] for record in result["stages"])
