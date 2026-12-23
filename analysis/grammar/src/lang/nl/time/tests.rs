@@ -191,6 +191,8 @@ fn article_rules_answer_to_the_bare_rules_context_guards() {
         ("prijzen vanaf vorig jaar per maand", &["vorig jaar|daterange|2020|"]),
         ("prijzen vanaf het vorige jaar per maand", &["vorige jaar|daterange|2020|"]),
         ("sinds de vorige week", &["sinds de vorige week|daterange|2021-W23|since"]),
+        ("uiterlijk de volgende week", &["uiterlijk de volgende week|daterange|2021-W25|before"]),
+        ("later dan de vorige zomer", &["later dan de vorige zomer|daterange|2020-SU|after"]),
         ("sinds het vorige jaar", &["sinds het vorige jaar|daterange|2020|since"]),
         ("vanaf het vorige jaar", &["vanaf het vorige jaar|daterange|2020|since"]),
         ("na het vorige jaar", &["na het vorige jaar|daterange|2020|after"]),
