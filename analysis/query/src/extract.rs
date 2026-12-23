@@ -80,6 +80,7 @@ pub(crate) fn extract_filters(doc: &Document) -> Vec<QueryFilter> {
     business_ranges::remove_rejected_suffixes(doc, &mut filters);
     crate::refused_comparison::drop_refused_moves(doc, &mut filters);
     refused_counts::drop_refused_counted_moves(doc, &mut filters, &refused);
+    crate::one_pass_filters::restore_heads(doc, &mut filters);
 
     filters.sort_by_key(|f| (f.span.start, f.span.end));
     filters

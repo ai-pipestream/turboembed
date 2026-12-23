@@ -21,7 +21,7 @@ use crate::lang::en::time::{
 };
 
 mod bounds;
-use bounds::past_cue_hyphen;
+pub(super) use bounds::past_cue_hyphen;
 pub(in crate::lang) use bounds::{
     NL_MONTHS, b_days_of, b_edge_point, b_empty, b_for_the_year_to_date, b_moded_to_date, b_month_days,
     b_period_word_to_date, b_point, b_range, b_the_decade, b_tpoint, bare_to_date_start, bare_unit_goes_on,

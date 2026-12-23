@@ -134,6 +134,7 @@ impl Grammar for SpanishTimes {
                 compose::EN_STRICT,
                 compose::HACE_NEGATED,
                 compose::EN_NEGATED,
+                compose::LENGTHS,
                 duration::RULES,
                 set::RULES,
                 before,
@@ -573,7 +574,7 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
             crate::time::comparison::horizontal_gaps(ctx, ctx.start)
                 && ctx.after().is_none_or(|a| ctx.lexeme(a).kind == Kind::Punct)
         }
-        _ => true,
+        name => crate::lang::en::time::compared::length::stands(name, ctx),
     }
 }
 

@@ -25,6 +25,22 @@ pub(super) static COMPARISONS: &[Rule] = crate::lang::en::time::compared::before
     ["maximaal"],
 );
 
+/// The same heads and the negated comparisons before a length nothing
+/// moves: `niet meer dan 3 dagen`, `hooguit 3 uur`.
+pub(super) static LENGTHS: &[Rule] = crate::lang::en::time::compared::length::lengths!(
+    negated: ["niet", "meer", "dan"],
+        ["niet", "langer", "dan"],
+        ["niet", "minder", "dan"],
+        ["niet", "korter", "dan"];
+    plain: ["ten", "minste"],
+        ["minstens"],
+        ["minimaal"],
+        ["ten", "hoogste"],
+        ["hoogstens"],
+        ["hooguit"],
+        ["maximaal"],
+);
+
 fn non_genitive_part(v: &Value) -> Option<crate::time::spec::Part> {
     (term(v).1 & GENITIVE == 0).then(|| en::single_part(v))?
 }

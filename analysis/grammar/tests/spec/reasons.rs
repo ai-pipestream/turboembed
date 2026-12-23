@@ -27,7 +27,7 @@ pub fn reason(language: &str, file: &str, index: usize) -> Option<&'static str> 
             Some("bare 'percent' / '%' / 'percentage' noun without a number has value: null in upstream")
         }
 
-        // English DateTime (925 / 970)
+        // English DateTime (924 / 970)
         ("English", "DateTimeModel.json", 30) => Some("ungrammatical 'end of the sunday' resolved as 23:59:59 point"),
         ("English", "DateTimeModel.json", 71 | 74) => {
             Some("bare hour '9' in 'from 9 for 2.5 hrs' is ambiguous between AM and PM in the grammar")
@@ -56,6 +56,9 @@ pub fn reason(language: &str, file: &str, index: usize) -> Option<&'static str> 
         ),
         ("English", "DateTimeModel.json", 221) => {
             Some("ambiguous 'Friday 7-6' parsed as a 7-to-6 hour range on Friday rather than July 6")
+        }
+        ("English", "DateTimeModel.json", 223) => {
+            Some("'not less than 30 minutes' is at least 30 minutes (#4811); upstream drops 'not' and reads less")
         }
         ("English", "DateTimeModel.json", 239 | 240) => {
             Some("ordinal weekday combined with a time range before 'of next month'")

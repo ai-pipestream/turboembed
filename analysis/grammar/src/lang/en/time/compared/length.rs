@@ -1,0 +1,187 @@
+//! A comparator head before a length that nothing moves: `no more than 3
+//! days`, `at most 3 days`, `niet meer dan 3 dagen`, `no más de 3 días`.
+//! The mention takes the whole head in and states the inequality the
+//! cue table gives it, so a negated head never reads as the head inside
+//! it (`more than 3 days`). An inclusive bound on a length is `Until`
+//! (at most) or `Since` (at least), as a query reads `<= 3 days` and
+//! `>= 3 days`.
+//!
+//! A one-word English head (`over`, `under`, `max`) is left out: in
+//! running text it is as often a preposition or a name (`spread over 3
+//! days`). So is `no more` with no `than` (`no more 3 day weekends`).
+//! `longer than` and its like with no negation leave a plain length, as
+//! they did, and only a query compares it.
+
+use turbo_analysis_layers::Relation;
+
+use crate::engine::lexer::{comparison_dash, fold};
+use crate::engine::{Ctx, Dim, Rule};
+use crate::lang::en::time::compose::head_words;
+use crate::lang::en::time::duration::{duration_of, modified};
+use crate::lang::en::time::range::past_cue_hyphen;
+use crate::time::ComparisonCue;
+use crate::value::Value;
+
+use super::super::{DT, DUR, MODED, RANGE};
+use super::head_cue;
+
+/// Whether a negation stands right before the match, spaced or joined by a
+/// dash glued to both words (`niet-hooguit 3 uur`), or before its article
+/// (`not a maximum of 3 days`).
+fn negation_before(c: &Ctx<'_>) -> bool {
+    let dashed = c.start >= 2
+        && c.lexeme(c.start).glued
+        && c.lexeme(c.start - 1).glued
+        && c.punct(c.start - 1).is_some_and(comparison_dash)
+        && matches!(c.word(c.start - 2), "no" | "not" | "niet");
+    dashed || matches!(head_words(c)[..], [.., "no" | "not" | "niet"] | [.., "no" | "not", "a" | "un"])
+}
+
+/// A head of `N` words and the length it compares. The words of a negated
+/// head can be joined by a glued hyphen or an invisible separator
+/// (`no-more-than 3 days`), and the match stays on one line. A head right
+/// after a negation no rule here takes in (`not at most 3 days`) states
+/// the other side of the length, so it is not read without it.
+pub(crate) fn headed_length<const N: usize>(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let (mut words, mut at) = ([""; N], c.start);
+    for word in &mut words {
+        *word = c.word(at);
+        at = past_cue_hyphen(c, at)?;
+    }
+    if negation_before(c) {
+        return None;
+    }
+    let relation = match head_cue(&words)? {
+        ComparisonCue::Gt => Relation::More,
+        ComparisonCue::Gte => Relation::Since,
+        ComparisonCue::Lt => Relation::Less,
+        ComparisonCue::Lte => Relation::Until,
+    };
+    modified(c, v.last()?, relation)
+}
+
+/// Whether a match of the rule `name` stands: any match of another rule,
+/// and a match of the rules here whose length no longer reading takes.
+/// That is a span the length opens (`2 hours starting 5pm`), a point moved
+/// under the head inside this one (`fewer than 3 days ago` after a joined
+/// `no`), and any moved point under a head no move takes: `longer than`,
+/// `shorter than`, and one joined where a move reads its words spaced.
+///
+/// A length that moves a day by no exact amount (`niet meer dan 1,5 maand
+/// na vandaag`) reads nothing, and no part of it reads alone, so neither
+/// the head nor the comparison after its negation stands there.
+pub(crate) fn stands(name: &str, c: &Ctx<'_>) -> bool {
+    let inner = matches!(name, "dur_more" | "dur_less" | "dur_longer" | "dur_shorter");
+    // The words of a head are those of its name: `headed_at_most_length`.
+    let head = match name.strip_prefix("headed_").and_then(|n| n.strip_suffix("_length")) {
+        Some(words) => words.split('_').count(),
+        None if inner && negation_before(c) => 2,
+        None => return true,
+    };
+    let past = |at: usize, dims: &[Dim]| dims.iter().any(|&d| c.nodes_at(at, d).any(|n| n.end as usize > c.end));
+    let of = |at: usize| c.nodes_at(at, DUR).find(|n| n.end as usize == c.end);
+    let Some((length, node)) = (c.start + head..c.end).find_map(|at| Some((at, of(at)?))) else { return true };
+    let moved = past(length, &[DT]);
+    let refused = moved && duration_of(c, &node.value).is_some_and(|d| d.exact_move().is_none());
+    if inner || refused {
+        return !refused;
+    }
+    let unmoved = length > c.start + head || name.contains("longer") || name.contains("shorter");
+    !past(length, &[RANGE]) && !(unmoved && moved) && !(c.start + 1..length).any(|at| past(at, &[DT, MODED, RANGE]))
+}
+
+/// The head that opens `phrase`, a length mention these rules read: the
+/// byte its length starts at and the inequality the head states. `more
+/// than` and `less than` belong to the length rules and are no head here.
+pub fn length_head(phrase: &str) -> Option<(usize, ComparisonCue)> {
+    let mark = |c: char| turbo_unicode::category::general_category(c).is_mark();
+    let (mut words, mut ends) = (Vec::with_capacity(3), Vec::with_capacity(3));
+    let mut at = 0;
+    while words.len() < 3
+        && let Some(gap) = phrase[at..].find(char::is_alphabetic)
+    {
+        at += gap;
+        let end = phrase[at..].find(|c: char| !c.is_alphabetic() && !mark(c)).map_or(phrase.len(), |n| at + n);
+        let word: String = phrase[at..end].to_lowercase().chars().filter(|&c| !mark(c)).map(fold).collect();
+        words.push(word);
+        ends.push(end);
+        at = end;
+    }
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    let (taken, cue) = (1..=words.len()).rev().find_map(|n| Some((n, head_cue(&words[..n])?)))?;
+    if matches!(words[..taken], ["more" | "less", "than"]) {
+        return None;
+    }
+    let length = ends[taken - 1] + phrase[ends[taken - 1]..].find(char::is_alphanumeric)?;
+    Some((length, cue))
+}
+
+/// The rules for a list of heads before a length, the negated ones first.
+/// The builder checks the words against the cue table, so a list only
+/// says which word sequences may start such a match.
+macro_rules! lengths {
+    (
+        negated: $([$no:literal $(, $next:literal)+]),+;
+        plain: $([$($w:literal),+]),+ $(,)?
+    ) => {
+        &[
+            $($crate::lang::en::time::r(
+                concat!("headed_", $no $(, "_", $next)+, "_length"),
+                MODED,
+                0,
+                &[
+                    $crate::engine::word($no),
+                    $(
+                        $crate::engine::rule::opt_separator(),
+                        $crate::engine::opt_glued_word("-"),
+                        $crate::engine::word($next),
+                    )+
+                    $crate::engine::node(DUR),
+                ],
+                $crate::lang::en::time::compared::length::headed_length::<{ [$no $(, $next)+].len() }>,
+            ),)+
+            $($crate::lang::en::time::r(
+                concat!("headed" $(, "_", $w)+, "_length"),
+                MODED,
+                0,
+                &[$($crate::engine::word($w),)+ $crate::engine::node(DUR)],
+                $crate::lang::en::time::compared::length::headed_length::<{ [$($w),+].len() }>,
+            ),)+
+        ]
+    };
+}
+pub(crate) use lengths;
+
+pub(in crate::lang::en::time) static RULES: &[Rule] = lengths!(
+    negated: ["no", "more", "than"],
+        ["not", "more", "than"],
+        ["no", "longer", "than"],
+        ["not", "longer", "than"],
+        ["no", "greater", "than"],
+        ["not", "greater", "than"],
+        ["no", "higher", "than"],
+        ["not", "higher", "than"],
+        ["no", "less", "than"],
+        ["not", "less", "than"],
+        ["no", "fewer", "than"],
+        ["not", "fewer", "than"],
+        ["no", "shorter", "than"],
+        ["not", "shorter", "than"],
+        ["no", "lower", "than"],
+        ["not", "lower", "than"],
+        ["not", "over"],
+        ["not", "above"],
+        ["not", "exceeding"],
+        ["not", "under"],
+        ["not", "below"];
+    plain: ["at", "least"],
+        ["at", "most"],
+        ["up", "to"],
+        ["fewer", "than"],
+        ["max", "of"],
+        ["maximum", "of"],
+        ["minimum", "of"],
+        ["a", "max", "of"],
+        ["a", "maximum", "of"],
+        ["a", "minimum", "of"],
+);

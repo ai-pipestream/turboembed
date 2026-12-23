@@ -532,7 +532,7 @@ fn counted(c: &Ctx<'_>, lower: &Value, upper: &Value, unit: &Value, point: Point
 /// rule's item takes only a hyphen glued to the cue word or a separator;
 /// the word after a hyphen must be glued to it too, so `later- than` is
 /// no cue.
-pub(super) fn past_cue_hyphen(c: &Ctx<'_>, at: usize) -> Option<usize> {
+pub(in crate::lang::en::time) fn past_cue_hyphen(c: &Ctx<'_>, at: usize) -> Option<usize> {
     let mut i = at + 1;
     while c
         .lexed

@@ -32,10 +32,10 @@ fn a_length_is_moved_whole_or_kept_apart() {
     check(
         &english,
         &[
-            ("fewer than half an hour after today", &["half an hour", "after today"]),
-            ("fewer than one and a half days before now", &["one and a half days", "before now"]),
+            ("fewer than half an hour after today", &["fewer than half an hour", "after today"]),
+            ("fewer than one and a half days before now", &["fewer than one and a half days", "before now"]),
             ("1 day and 3 hours before 5pm", &["1 day and 3 hours", "before 5pm"]),
-            ("at least 30 minutes after 2 hours ago", &["30 minutes", "after 2 hours ago"]),
+            ("at least 30 minutes after 2 hours ago", &["at least 30 minutes", "after 2 hours ago"]),
             ("more than 3 hours after 5pm to 7pm", &["more than 3 hours", "5pm to 7pm"]),
         ],
     );
@@ -51,7 +51,7 @@ fn a_length_with_no_exact_span_keeps_its_own_span() {
         &[
             ("under 1.5 months after now", &["1.5 months", "after now"]),
             ("over 1.5 years before now", &["1.5 years", "before now"]),
-            ("at least 1.5 months after now", &["1.5 months", "after now"]),
+            ("at least 1.5 months after now", &["at least 1.5 months", "after now"]),
         ],
     );
 }
