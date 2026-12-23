@@ -137,3 +137,23 @@ fn a_predicate_that_panics_is_contained() {
     let (_, seen) = hooked(|| std::panic::catch_unwind(|| panic!("{MARK}the host")).is_err());
     assert_eq!(seen.iter().map(|&(contained, _)| contained).collect::<Vec<_>>(), [false]);
 }
+
+/// A predicate that panics while the conditional step works out its
+/// expected provenance is caught too, and reported as contained, but it
+/// fails no document there: the step falls back to its base provenance.
+/// Run on the same document, the predicate is asked again and its panic
+/// is the document's error.
+#[test]
+fn a_predicate_that_panics_for_the_provenance_is_contained_and_fails_the_document_when_run() {
+    let conditional = ConditionalAnnotator::new("panics", |_| panic!("{MARK}a predicate"), ByHand { panics: false });
+    let mut doc = Document::new("one");
+    let (provenance, seen) = hooked(|| conditional.expected_provenance(&doc));
+    assert_eq!(provenance.annotator, ConditionalAnnotator::ID);
+    assert_eq!(seen.iter().map(|&(contained, _)| contained).collect::<Vec<_>>(), [true]);
+    assert_eq!(doc.status(language_key().id()), None, "working out the provenance changed the document");
+    assert!(!panic_is_contained());
+
+    let (result, seen) = hooked(|| conditional.run_one(&mut doc));
+    assert!(matches!(&result, Err(e) if e.to_string().contains("panicked")), "{result:?}");
+    assert!(!seen.is_empty() && seen.iter().all(|&(contained, _)| contained), "{seen:?}");
+}

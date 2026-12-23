@@ -27,8 +27,22 @@ thread_local! {
 }
 
 /// Whether a panic raised now, on this thread, would be caught by this
-/// library instead of unwinding into its caller: it becomes the error of
-/// the document it was raised for. Meant to be called from a panic hook.
+/// library instead of unwinding into its caller. Meant to be called from
+/// a panic hook.
+///
+/// In a run, a panic that is caught becomes the error of the document it
+/// was raised for, with two exceptions, in both of which the run goes on
+/// and the answer is still `true`:
+///
+/// - A predicate that panics while a conditional step works out what
+///   provenance to expect (an incremental or a spliced run, or a call of
+///   [`Step::expected_provenance`](crate::Step::expected_provenance)) only
+///   makes the step fall back to its base provenance. The predicate is
+///   asked again when the step is computed, and a panic there is the
+///   document's error.
+/// - An annotator that panics on a batch is run again one document at a
+///   time. A document it does not panic on alone gets no error.
+///
 /// It says nothing about a build with `panic = "abort"`, where nothing is
 /// caught.
 pub fn panic_is_contained() -> bool {
@@ -151,6 +165,46 @@ mod tests {
         assert_eq!(other.ok(), Some(false));
     }
 
+    /// The lines of a source file that catch, or could catch, a panic
+    /// without [`catch_unwind`] above: any mention of the name that is
+    /// neither this crate's import nor a bare call of it. A path
+    /// (`std::panic::catch_unwind`, an alias `p::catch_unwind`), another
+    /// import and a renamed one are all refused.
+    fn unmarked_catches(text: &str) -> Vec<&str> {
+        const NAME: &str = "catch_unwind";
+        let bare_call = |line: &str, at: usize| {
+            let before = line[..at].chars().next_back();
+            let named = |c: char| c.is_alphanumeric() || c == '_';
+            !before.is_some_and(|c| c == ':' || c == '.' || named(c)) && line[at + NAME.len()..].starts_with('(')
+        };
+        text.lines()
+            .map(str::trim)
+            .filter(|line| !line.starts_with("//") && *line != "use crate::contain::catch_unwind;")
+            .filter(|line| {
+                line.starts_with("use ") && line.contains(NAME)
+                    || line.match_indices(NAME).any(|(at, _)| !bare_call(line, at))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_source_check_refuses_every_other_way_to_name_a_catch() {
+        for unmarked in [
+            "let res = std::panic::catch_unwind(f);",
+            "let res = panic::catch_unwind(f);",
+            "let res = p::catch_unwind(AssertUnwindSafe(|| step.compute(docs)));",
+            "use std::panic::{AssertUnwindSafe, catch_unwind};",
+            "use std::panic::catch_unwind as caught;",
+            "use crate::contain::catch_unwind as marked;",
+            "let catch = catch_unwind;",
+            "let res = my_catch_unwind(f);",
+        ] {
+            assert_eq!(unmarked_catches(unmarked), [unmarked], "{unmarked}");
+        }
+        let marked = "use crate::contain::catch_unwind;\n// catch_unwind, in a comment\n    match catch_unwind(f) {";
+        assert_eq!(unmarked_catches(marked), [""; 0]);
+    }
+
     /// Every catch in this crate's sources goes through [`catch_unwind`]
     /// above, so that none is added without the depth. The worker pool's
     /// backstop is the one exception (see the module text).
@@ -178,9 +232,7 @@ mod tests {
             }
             catching += 1;
             assert!(text.contains("use crate::contain::catch_unwind;"), "{} catches without the depth", file.display());
-            for line in text.lines().filter(|l| l.contains("catch_unwind")) {
-                assert!(!line.contains("panic::"), "{}: {line}", file.display());
-            }
+            assert_eq!(unmarked_catches(&text), [""; 0], "{}", file.display());
         }
         assert!(catching >= 5, "found {catching} catching files; the walk is broken");
     }

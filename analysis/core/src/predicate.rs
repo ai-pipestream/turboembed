@@ -347,6 +347,10 @@ impl Step for ConditionalAnnotator {
     }
 
     fn expected_provenance(&self, doc: &Document) -> Provenance {
+        // A predicate that panics here falls back to the base provenance and
+        // fails no document; `compute` asks it again and reports the panic.
+        // The catch still raises the depth (`panic_is_contained`): the
+        // panic does not reach the caller.
         let branch = match catch_unwind(AssertUnwindSafe(|| (self.predicate)(doc))) {
             Ok(true) => Some(self.when_true.as_ref()),
             Ok(false) => self.when_false.as_deref(),
