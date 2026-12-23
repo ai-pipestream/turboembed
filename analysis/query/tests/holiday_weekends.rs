@@ -407,6 +407,29 @@ fn a_spanish_weekend_before_de_la_refuses_the_reference_weekend() {
         ("el finde de la semana que viene", row("finde de la semana que viene", "2026-07-25", "2026-07-27")),
         ("fin de semana de la semana pasada", row("fin de semana de la semana pasada", "2026-07-11", "2026-07-13")),
         ("el fin de semana de la semana del 20 de julio", row("la semana del 20 de julio", "2026-07-20", "2026-07-27")),
+        // What follows places the week, or the next word names it: the
+        // weekend is not the reference's.
+        (
+            "el fin de semana de la última semana de agosto",
+            row("la última semana de agosto", "2026-08-24", "2026-08-31"),
+        ),
+        ("el fin de semana de la semana anterior a la boda", row("semana", "2026-07-13", "2026-07-20")),
+        ("el fin de semana de la semana siguiente al evento", row("semana", "2026-07-13", "2026-07-20")),
+        ("el fin de semana de la semana grande de la patrona", row("semana", "2026-07-13", "2026-07-20")),
+        (
+            "este fin de semana de la semana que viene",
+            vec![
+                ("este fin de semana".to_owned(), QueryComparisonOp::Range, day("2026-07-18"), day("2026-07-20")),
+                ("la semana que viene".to_owned(), QueryComparisonOp::Range, day("2026-07-20"), day("2026-07-27")),
+            ],
+        ),
+        (
+            "el próximo fin de semana de la próxima semana",
+            vec![
+                ("el próximo fin de semana".to_owned(), QueryComparisonOp::Range, day("2026-07-25"), day("2026-07-27")),
+                ("la próxima semana".to_owned(), QueryComparisonOp::Range, day("2026-07-20"), day("2026-07-27")),
+            ],
+        ),
         // Valid complements keep their readings.
         ("el fin de semana de la navidad", row("el fin de semana de la navidad", "2026-12-25", "2026-12-28")),
         (
@@ -430,6 +453,7 @@ fn a_spanish_weekend_before_de_la_refuses_the_reference_weekend() {
     assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
 
+/// A relative word heading the weekend keeps it the relative weekend, and
 /// the holiday reads apart, as main reads these and as `el próximo fin de
 /// semana de navidad` reads without the article: the article opens no way
 /// to leave the relative word over. Past a paragraph break the word heads
