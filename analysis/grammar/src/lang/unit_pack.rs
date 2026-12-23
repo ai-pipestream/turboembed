@@ -308,10 +308,11 @@ pub(crate) fn coded(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
 }
 
 /// Whether `written` may be the currency code `code`: one that is also a
-/// common word only in capitals.
+/// common word only in capitals (`uñas de gel 45 min`, `cata de ron`).
 fn code_fits(code: &str, written: &str) -> bool {
-    !matches!(code, "all" | "cop" | "dem" | "esp" | "las" | "mad" | "pen" | "son" | "try")
-        || !written.chars().any(turbo_unicode::props::lowercase)
+    const WORDS: &[&str] =
+        &["all", "bob", "cop", "cup", "dem", "esp", "gel", "las", "mad", "pen", "ron", "son", "sos", "try"];
+    !WORDS.contains(&code) || !written.chars().any(turbo_unicode::props::lowercase)
 }
 
 /// A length per second, minute or hour, or an amount of information per

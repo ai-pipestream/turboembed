@@ -346,6 +346,41 @@ fn small_letters_that_open_no_price_keep_their_minutes() {
     rows("es", &[("top 10 min 5 exercises", &[("10 min", Eq, 600_000.0)], "top 5 exercises")]);
 }
 
+/// A common word that is also a currency code in capitals (`gel`,
+/// `ron`) opens no price in small letters, also where a later `por
+/// persona` or `per persoon` cues a rate, so its minutes stand and
+/// the price behind them is exact.
+#[test]
+fn a_word_that_is_a_code_in_capitals_keeps_its_minutes() {
+    rows(
+        "es",
+        &[
+            (
+                "manicura gel 45 min 20 euros por persona",
+                &[("45 min", Eq, 2_700_000.0), ("20 euros", Eq, 20.0)],
+                "manicura gel persona",
+            ),
+            (
+                "cata de ron 90 min 25 euros por persona",
+                &[("90 min", Eq, 5_400_000.0), ("25 euros", Eq, 25.0)],
+                "cata ron persona",
+            ),
+            ("mascarilla gel 15 min 2 veces por semana", &[("15 min", Eq, 900_000.0)], "mascarilla gel 2 veces semana"),
+        ],
+    );
+    rows(
+        "nl",
+        &[
+            (
+                "pedicure gel 60 min €35 per persoon",
+                &[("60 min", Eq, 3_600_000.0), ("€35", Eq, 35.0)],
+                "pedicure gel per persoon",
+            ),
+            ("douche gel 5 min 2 keer per dag", &[("5 min", Eq, 300_000.0)], "douche gel 2 keer per dag"),
+        ],
+    );
+}
+
 /// The profile API keeps those minutes too: a length of time, and no
 /// price where none is read.
 #[test]
