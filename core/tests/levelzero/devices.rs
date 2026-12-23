@@ -194,7 +194,7 @@ fn runtimes_on_many_threads_list_the_same_devices() {
 #[test]
 fn embed_is_offered_in_f32_and_f16_as_sessions_run_it() {
     let _t = turn();
-    let Some(_) = gpu_device("embed_is_offered_in_f32_and_f16_as_sessions_run_it") else { return };
+    let Some(_) = encoder_gpu("embed_is_offered_in_f32_and_f16_as_sessions_run_it") else { return };
     let l = on_gpu(&tiny_bundle());
     for p in [TURBO_PRECISION_MODEL, TURBO_PRECISION_FASTEST, TURBO_PRECISION_EXACT] {
         let mut cap: turbo_capability = unsafe { std::mem::zeroed() };
@@ -229,7 +229,7 @@ fn arch_of(l: &Loaded) -> [c_char; 32] {
 #[test]
 fn selection_picks_the_gpu() {
     let _t = turn();
-    let Some(dev) = gpu_device("selection_picks_the_gpu") else { return };
+    let Some(dev) = encoder_gpu("selection_picks_the_gpu") else { return };
     let rt = Rt::new();
     let mut pick = 99u32;
     let mut reason = [0 as c_char; 256];

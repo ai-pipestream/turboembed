@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 pub use device::{
-    GRAPH_ONLY_BACKENDS, OpDevice, check_test_device, device_required, device_skip_allowed, op_test_device,
+    GRAPH_ONLY_BACKENDS, OpDevice, check_test_device, device_required, device_skip_allowed, op_test_device, variable,
 };
 
 /// The pin list beside this crate.

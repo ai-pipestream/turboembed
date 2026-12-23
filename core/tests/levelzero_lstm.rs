@@ -2,7 +2,8 @@
 //! append refused after others were queued leaves nothing running on memory
 //! that is then freed or written, so the next run on the same workspace is
 //! the CPU form's again and every allocation is freed when the LSTMs and
-//! workspaces go. Without a listed device it fails;
+//! workspaces go. Without a listed device, or on one that cannot build the
+//! encoder's module (UNSUPPORTED), it fails;
 //! TURBO_TEST_REQUIRE_LEVELZERO=0 lets it say it was skipped, and pass. No
 //! other error is skipped: a driver that is there and did not answer, or
 //! weights the LSTM refuses, fail the test with or without the variable.
@@ -23,13 +24,14 @@ fn values(seed: &mut u64, n: usize, scale: f32) -> Vec<f32> {
 }
 
 /// The LSTM on levelzero device 0, or None after saying the test is
-/// skipped. Only a device that is not listed (DEVICE_NOT_FOUND) is
-/// skipped, and only under TURBO_TEST_REQUIRE_LEVELZERO=0; every other
+/// skipped. Only a device that is not listed (DEVICE_NOT_FOUND) or one
+/// that cannot build the encoder's module (UNSUPPORTED, with the reason)
+/// is skipped, and only under TURBO_TEST_REQUIRE_LEVELZERO=0; every other
 /// error fails the test.
 fn on_device(input: usize, hidden: usize, dirs: &[Weights<'_>]) -> Option<Lstm> {
     match Lstm::new(Device::LevelZero(0), input, hidden, dirs) {
         Ok(l) => Some(l),
-        Err(e) if e.code == turbo::status::DEVICE_NOT_FOUND => {
+        Err(e) if e.code == turbo::status::DEVICE_NOT_FOUND || e.code == turbo::status::UNSUPPORTED => {
             assert!(
                 turbo_pins::device_skip_allowed("levelzero"),
                 "no LSTM on levelzero device 0 ({}); TURBO_TEST_REQUIRE_LEVELZERO=0 lets the test skip",

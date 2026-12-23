@@ -5,7 +5,7 @@ use super::*;
 #[test]
 fn every_option_matches_the_arithmetic_and_the_cpu() {
     let _t = turn();
-    let Some(_) = gpu_device("every_option_matches_the_arithmetic_and_the_cpu") else { return };
+    let Some(_) = encoder_gpu("every_option_matches_the_arithmetic_and_the_cpu") else { return };
     let dir = tiny_bundle();
     let plain = PlainBert::new(&dir);
     let (g, c) = (on_gpu(&dir), Loaded::load(&dir).unwrap());
@@ -98,7 +98,7 @@ fn every_option_matches_the_arithmetic_and_the_cpu() {
 #[test]
 fn a_run_leaves_its_vectors_on_the_device_and_counts_what_crossed() {
     let _t = turn();
-    let Some(_) = gpu_device("a_run_leaves_its_vectors_on_the_device_and_counts_what_crossed") else { return };
+    let Some(_) = encoder_gpu("a_run_leaves_its_vectors_on_the_device_and_counts_what_crossed") else { return };
     let l = on_gpu(&tiny_bundle());
     let mi = l.info();
     let s = Session::create(l.m, None).unwrap();
@@ -163,7 +163,7 @@ fn a_run_leaves_its_vectors_on_the_device_and_counts_what_crossed() {
 #[test]
 fn rows_in_driver_memory_give_the_same_vectors() {
     let _t = turn();
-    let Some(_) = gpu_device("rows_in_driver_memory_give_the_same_vectors") else { return };
+    let Some(_) = encoder_gpu("rows_in_driver_memory_give_the_same_vectors") else { return };
     let l = on_gpu(&tiny_bundle());
     let s = Session::create(l.m, None).unwrap();
     let t = awkward_rows(&tiny_bundle());
@@ -204,7 +204,7 @@ fn rows_in_driver_memory_give_the_same_vectors() {
 #[test]
 fn a_run_allocates_nothing() {
     let _t = turn();
-    let Some(_) = gpu_device("a_run_allocates_nothing") else { return };
+    let Some(_) = encoder_gpu("a_run_allocates_nothing") else { return };
     let l = on_gpu(&tiny_bundle());
     let tok = Tok::create(&tiny_bundle()).unwrap();
     let rows: Vec<Vec<i32>> = TEXTS.iter().map(|t| tok.row(t, None).unwrap()).collect();

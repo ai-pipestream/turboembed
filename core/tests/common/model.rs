@@ -231,6 +231,33 @@ pub fn first_of(rt: *mut turbo_runtime, backend: &str) -> Option<u32> {
     })
 }
 
+/// The first device `backend` lists, where its embed cell at MODEL is not
+/// UNSUPPORTED: else why no device of it can run the encoder, either
+/// because it lists none or because the one it lists cannot (as Level Zero
+/// lists a GPU without 2D block reads), with that cell's reason.
+pub fn first_runnable(rt: *mut turbo_runtime, backend: &str) -> Result<u32, String> {
+    let d = first_of(rt, backend).ok_or_else(|| format!("the {backend} backend lists no device"))?;
+    let mut cap: turbo_capability = unsafe { std::mem::zeroed() };
+    cap.struct_size = size_of::<turbo_capability>() as u32;
+    let rc =
+        unsafe { turbo_runtime_capability(rt, d, TURBO_TASK_EMBED, TURBO_PRECISION_MODEL, &mut cap, ptr::null_mut()) };
+    assert_eq!(rc, 0, "{backend} device {d}: its embed cell");
+    if cap.status == backend::TURBO_CAP_UNSUPPORTED {
+        return Err(format!("{backend} device {d} cannot run the encoder: {}", field(&cap.reason)));
+    }
+    Ok(d)
+}
+
+/// What a test of `backend` does where `why` says no device of it can run
+/// it: it fails with `why`, unless TURBO_TEST_REQUIRE_<BACKEND>=0 lets it
+/// skip, which it says with `why`. Nothing runs on another device in its
+/// place.
+pub fn skip_or_fail(test: &str, backend: &str, why: &str) {
+    let var = turbo_pins::variable(backend);
+    assert!(turbo_pins::device_skip_allowed(backend), "{test}: {why}; {var}=0 lets the test skip");
+    println!("{test}: skipped: {why}");
+}
+
 /// Whether the backend named is in this build, as turbo_version() lists
 /// it: a backend that is and lists no device has a device test to fail.
 pub fn linked(backend: &str) -> bool {
