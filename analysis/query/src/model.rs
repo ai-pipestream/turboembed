@@ -456,7 +456,7 @@ pub(crate) fn point_end_from_grain(start_seconds: i64, grain: TimeGrain) -> i64 
 fn menos_can_sign(text: &str, starts: &[u32], ends: &[u32], idx: usize) -> bool {
     let tok = |i: usize| text.get(starts[i] as usize..ends[i] as usize);
     let is = |i: Option<usize>, words: &[&str]| {
-        i.and_then(&tok).is_some_and(|w| crate::lang_model::with_lowercase(w, |l| words.contains(&l)))
+        i.and_then(tok).is_some_and(|w| crate::lang_model::with_lowercase(w, |l| words.contains(&l)))
     };
     let joins = |from: usize| {
         !turbo_grammar::engine::paragraph_break_in(text.get(ends[from] as usize..starts[idx] as usize).unwrap_or(""))
