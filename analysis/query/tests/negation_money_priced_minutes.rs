@@ -1,9 +1,10 @@
 //! The `min` after a price is a minimum, never minutes and never a
 //! subtraction, however the price is written: in capitals (`MAX €
-//! 800 MIN 55 INCH`), with a code (`max EUR 1200 min 60 m2`), or in
-//! a currency other than the euro, the dollar and the pound (`tot
-//! 200 CHF min CHF 50`). A temperature keeps its sign beside a price
-//! in every spelling of the degree, `gr` included.
+//! 800 MIN 55 INCH`), with a code in any letter case (`max EUR 1200
+//! min 60 m2`, `max eur 1200 min 60 m2`), or in a currency other
+//! than the euro, the dollar and the pound (`tot 200 CHF min CHF
+//! 50`). A temperature keeps its sign beside a price in every
+//! spelling of the degree, `gr` included.
 //! Reference date 2026-07-14.
 
 use turbo_query::{
@@ -81,7 +82,8 @@ fn a_price_before_min_stands_in_every_letter_case() {
 }
 
 /// A code opens a price as a sign does, before an amount in digits,
-/// in words or in money.
+/// in words or in money, in capitals or in any other letter case:
+/// the money reader reads `eur`, `Eur` and `eUr` as it reads `EUR`.
 #[test]
 fn a_price_with_a_code_before_min_stands() {
     rows(
@@ -90,6 +92,26 @@ fn a_price_with_a_code_before_min_stands() {
             (
                 "appartement max EUR 1200 min 60 m2",
                 &[("max EUR 1200", Lte, 1200.0), ("min 60 m2", Gte, 60.0)],
+                "appartement",
+            ),
+            (
+                "appartement max eur 1200 min 60 m2",
+                &[("max eur 1200", Lte, 1200.0), ("min 60 m2", Gte, 60.0)],
+                "appartement",
+            ),
+            (
+                "appartement max Eur 1200 min 60 m2",
+                &[("max Eur 1200", Lte, 1200.0), ("min 60 m2", Gte, 60.0)],
+                "appartement",
+            ),
+            (
+                "appartement max eUr 1200 min 60 m2",
+                &[("max eUr 1200", Lte, 1200.0), ("min 60 m2", Gte, 60.0)],
+                "appartement",
+            ),
+            (
+                "appartement max eur 1200 Min 60 m2",
+                &[("max eur 1200", Lte, 1200.0), ("Min 60 m2", Gte, 60.0)],
                 "appartement",
             ),
             (
@@ -102,10 +124,35 @@ fn a_price_with_a_code_before_min_stands() {
             ("tv max CHF 800 min 55 inch", &[("max CHF 800", Lte, 800.0), ("min 55 inch", Gte, 1.397)], "tv"),
             ("tv EUR 800 min 55 inch", &[("EUR 800", Eq, 800.0), ("min 55 inch", Gte, 1.397)], "tv"),
             ("kabel max USD 20 min 5 meter", &[("max USD 20", Lte, 20.0), ("min 5 meter", Gte, 5.0)], "kabel"),
+            (
+                "appartement max usd 1200 min 60 m2",
+                &[("max usd 1200", Lte, 1200.0), ("min 60 m2", Gte, 60.0)],
+                "appartement",
+            ),
+            (
+                "appartement max gbp 1200 min 60 m2",
+                &[("max gbp 1200", Lte, 1200.0), ("min 60 m2", Gte, 60.0)],
+                "appartement",
+            ),
+            (
+                "appartement max chf 1200 min 60 m2",
+                &[("max chf 1200", Lte, 1200.0), ("min 60 m2", Gte, 60.0)],
+                "appartement",
+            ),
+            (
+                "appartement max pln 1200 min 60 m2",
+                &[("max pln 1200", Lte, 1200.0), ("min 60 m2", Gte, 60.0)],
+                "appartement",
+            ),
             ("vriezer max CHF 200 min 18 gr", &[("max CHF 200", Lte, 200.0), ("min 18 gr", Eq, -18.0)], "vriezer"),
             (
                 "hotel max EUR 200 min EUR 50 per nacht",
                 &[("max EUR 200", Lte, 200.0), ("min EUR 50", Gte, 50.0), ("nacht", Range, 14_400_000.0)],
+                "hotel per",
+            ),
+            (
+                "hotel max EUR 200 min eur 50 per nacht",
+                &[("max EUR 200", Lte, 200.0), ("min eur 50", Gte, 50.0), ("nacht", Range, 14_400_000.0)],
                 "hotel per",
             ),
         ],
@@ -113,7 +160,10 @@ fn a_price_with_a_code_before_min_stands() {
     for language in ["en", "es"] {
         rows(
             language,
-            &[("flat max EUR 1200 min 60 m2", &[("max EUR 1200", Lte, 1200.0), ("min 60 m2", Gte, 60.0)], "flat")],
+            &[
+                ("flat max EUR 1200 min 60 m2", &[("max EUR 1200", Lte, 1200.0), ("min 60 m2", Gte, 60.0)], "flat"),
+                ("flat max eur 1200 min 60 m2", &[("max eur 1200", Lte, 1200.0), ("min 60 m2", Gte, 60.0)], "flat"),
+            ],
         );
     }
 }
@@ -129,6 +179,12 @@ fn real_minutes_beside_a_price_stand() {
         "nl",
         &[
             ("taxi 20 EUR 30 min 4 km", &[("20 EUR", Eq, 20.0), half_hour, ("4 km", Eq, 4000.0)], "taxi"),
+            ("taxi 20 eur 30 min 4 km", &[("20 eur", Eq, 20.0), half_hour, ("4 km", Eq, 4000.0)], "taxi"),
+            // A three letter word the reader takes for no code in
+            // small letters, and one that is no code at all, leave
+            // the minutes standing even with an amount behind them.
+            ("try 20 min 5 km", &[("20 min", Eq, 1_200_000.0), ("5 km", Eq, 5000.0)], "try"),
+            ("tv max abc 800 min 55 inch", &[("800 min", Eq, 48_000_000.0), ("55 inch", Eq, 1.397)], "tv max abc"),
             ("taxi twintig EUR 30 min 4 km", &[half_hour, ("4 km", Eq, 4000.0)], "taxi twintig EUR"),
             ("taxi twintig € 30 min", &[half_hour], "taxi twintig"),
             ("taxi 20 US$ 30 min", &[half_hour], "taxi 20 US"),
@@ -234,6 +290,9 @@ fn the_profile_reads_the_price_before_min_too() {
     for (query, price, amount) in [
         ("appartement max € 1200 Min 60 m2", "1200", "60"),
         ("appartement max EUR 1200 min 60 m2", "1200", "60"),
+        ("appartement max eur 1200 min 60 m2", "1200", "60"),
+        ("appartement max Eur 1200 min 60 m2", "1200", "60"),
+        ("appartement max usd 1200 min 60 m2", "1200", "60"),
         ("TV MAX € 800 MIN 55 INCH", "800", "55"),
         ("kabel max USD 20 min 5 meter", "20", "5"),
         ("vriezer max €200 min 18 gr", "200", "-18"),

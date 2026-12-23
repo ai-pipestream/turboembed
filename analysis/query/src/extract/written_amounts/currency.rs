@@ -115,12 +115,28 @@ pub(crate) fn min_after_price(src: &str, span: Span) -> bool {
             .is_some_and(|w| w.ends_with(|c: char| c.is_ascii_digit()) || counts(w)))
 }
 
-/// `text` without the currency code that ends it: three capitals that
-/// stand as a word and name a currency the money reader reads.
+/// Codes that also spell a common word, so the money grammars read
+/// them as money only in capitals (`10 TRY`, never `try 10`): the
+/// English grammar's ambiguous codes, which hold the shared pack's
+/// word codes (`all`, `cop`, `dem`, `esp`, `mad`, `pen`, `try`).
+const WORD_CODES: &[[u8; 3]] = &[
+    *b"all", *b"bam", *b"bob", *b"cad", *b"cop", *b"cup", *b"dem", *b"dop", *b"ern", *b"esp", *b"gel", *b"gip",
+    *b"imp", *b"kgs", *b"lak", *b"mad", *b"mnt", *b"mop", *b"nad", *b"pen", *b"php", *b"ron", *b"rub", *b"sar",
+    *b"sek", *b"sos", *b"try",
+];
+
+/// `text` without the currency code that ends it: three letters in
+/// any case that stand as a word and name a currency the money
+/// reader reads (`EUR`, `eur` and `Eur` alike, as the unit grammars
+/// fold a code to capitals). A code that spells a word counts only
+/// in capitals, as the grammars read it.
 fn strip_code(text: &str) -> Option<&str> {
-    let (rest, code) = text.split_at_checked(text.len().checked_sub(3)?)?;
-    let code = Currency::new(code.as_bytes().try_into().ok()?)?;
-    (!rest.ends_with(char::is_alphanumeric) && is_iso_currency(code) && !is_test_currency(code)).then_some(rest)
+    let (rest, written) = text.split_at_checked(text.len().checked_sub(3)?)?;
+    let b: &[u8; 3] = written.as_bytes().try_into().ok()?;
+    let code = Currency::new(b.map(|x| x.to_ascii_uppercase()))?;
+    let word_in_small = b.iter().any(u8::is_ascii_lowercase) && WORD_CODES.contains(&b.map(|x| x.to_ascii_lowercase()));
+    (!word_in_small && !rest.ends_with(char::is_alphanumeric) && is_iso_currency(code) && !is_test_currency(code))
+        .then_some(rest)
 }
 
 /// Whether an amount follows a `min`, with the dot of its short form
