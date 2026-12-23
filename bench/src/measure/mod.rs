@@ -184,14 +184,6 @@ pub fn library_computed_tokens(backend: &str, rows: &Rows) -> u64 {
     if matches!(backend, "npu" | "hailo") { rows.padded_tokens() } else { rows.packed_tokens() }
 }
 
-/// As a record names a graph input.
-pub fn graph_input_name(input: GraphInput) -> &'static str {
-    match input {
-        GraphInput::TokenIds => "INPUT_TOKEN_IDS",
-        GraphInput::Embeddings => "INPUT_EMBEDDINGS",
-    }
-}
-
 /// Why an npu `INPUT_EMBEDDINGS` run must not be given a speed_ratio.
 /// The host gather is not `benchmark_app`'s full ONNX encoder. A
 /// library-only record (both references disabled) is allowed.
@@ -236,7 +228,7 @@ pub fn measure(plan: &Plan) -> Result<Measurement> {
     if backend_name == "hailo" && plan.seq != Some(loaded.fixed_seq) {
         return Err(format!("hailo: --seq must equal the HEF fixed_seq {}", loaded.fixed_seq));
     }
-    let graph_input = graph_input_name(loaded.graph_input);
+    let graph_input = loaded.graph_input.name();
 
     let seq = match plan.seq {
         Some(s) => s,

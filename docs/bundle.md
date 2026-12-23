@@ -646,7 +646,11 @@ Status codes are the header's `TURBO_E_*`.
    `BUNDLE_NO_ARTIFACT`, with the message saying why each was skipped,
    before any artifact's file is read.
    A session's `precision` never picks another artifact; it says how the
-   chosen one computes.
+   chosen one computes. A load that names a graph input
+   (`turbo_model_desc.graph_input`, or on an npu device the
+   `TURBO_NPU_GRAPH_INPUT` variable) chooses the same way among the
+   artifacts with that `graph_input` alone, and one that starts elsewhere
+   is among the skipped.
 7. The chosen artifact's files, and its `host_weights` artifact's files,
    are verified by size, then SHA-256, before any byte is used. Where a
    backend's API takes memory, the bytes handed to it are the bytes

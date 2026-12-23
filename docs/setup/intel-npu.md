@@ -69,7 +69,8 @@ no artifact for it and is refused with `TURBO_E_BUNDLE_NO_ARTIFACT`.
 The MiniLM recipe also has `openvino-embeddings-f16`, an IR that starts
 after the word-embedding lookup (`INPUT_EMBEDDINGS`; the host gathers
 the rows). The loader takes the first artifact it can run, so a bundle
-with both runs the token-id IR.
+with both runs the token-id IR unless the load asks for the other
+(Environment, below).
 
 ## Conformance
 
@@ -103,9 +104,15 @@ F16 is held to cosine 0.999 against the reference.
 
 ## Environment
 
-The backend reads no variable of its own. `TURBO_NPU_GRAPH_FORMAT` and
-`TURBO_NPU_GRAPH_INPUT` appear in benchmark records as settings the run
-had, not as switches.
+`TURBO_NPU_GRAPH_INPUT` picks the artifact a load takes, by where its
+graph starts: `INPUT_TOKEN_IDS` or `INPUT_EMBEDDINGS`. Unset, the first
+artifact the device can run is loaded; a bundle without the one named is
+refused with `TURBO_E_BUNDLE_NO_ARTIFACT`. From the C interface,
+`turbo_model_desc.graph_input` makes the same choice and comes before
+the variable. A benchmark record names the input the run had.
+
+`TURBO_NPU_GRAPH_FORMAT` appears in records too, as the format the
+device selected. It is not a switch.
 
 ## Limits
 

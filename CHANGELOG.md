@@ -269,6 +269,13 @@ commit before them must be regenerated where a line says
 
 ### Added
 
+- `turbo_model_load_desc` loads a bundle with a `turbo_model_desc`,
+  whose `graph_input` chooses among the bundle's artifacts for the
+  device by where their graph starts (`TURBO_GRAPH_INPUT_TOKEN_IDS` or
+  `TURBO_GRAPH_INPUT_EMBEDDINGS`). On an npu device the
+  `TURBO_NPU_GRAPH_INPUT` variable makes the same choice for a load that
+  names none, so the MiniLM bundle's host-gather IR runs without
+  resealing it (#942, docs/npu.md).
 - The zoo index lists `minishlab-potion-base-8m`, the potion-base-8M
   static model as a sealed encoder bundle (`TYPE_ENCODER_BUNDLE`,
   `CLASS_PERMISSIVE`), its files published in this repository's
