@@ -90,11 +90,12 @@ pub(crate) fn is_currency_adjacent(src: &str, start: usize, end: usize) -> bool 
 /// price instead (`20 € 30 min`, `twintig EUR 30 min`), but a count in
 /// the paragraph before it is no amount of its own. Capitals also
 /// spell words, so a code needs an amount after the `min`: `ALL 30
-/// MIN WORKOUTS` keeps its minutes. A code with a small letter is a
-/// price only where `reads_money` says a money reader reads an amount
-/// from its offset (`max eur 1200 min 60 m2`): elsewhere it stays a
-/// word and the minutes stand (`top 10 min 5 sterren`, `massage eur
-/// 45 min 2 personen`).
+/// MIN WORKOUTS` keeps its minutes. A code that is not in capitals
+/// opens a price only where the money reader itself reads one
+/// (`reads_money` at the code's offset): three small letters that
+/// merely fold to some code (`top 10 min`) or that open no price
+/// here (`eur 45 min 2 personen`) leave the minutes standing. No
+/// list of words could make that call, so none is kept.
 pub(crate) fn min_after_price(src: &str, span: Span, reads_money: impl Fn(usize) -> bool) -> bool {
     let (head, count) = (&src[..span.start as usize], &src[span.range()]);
     let mark = head.trim_end();
@@ -119,15 +120,19 @@ pub(crate) fn min_after_price(src: &str, span: Span, reads_money: impl Fn(usize)
             .is_some_and(|w| w.ends_with(|c: char| c.is_ascii_digit()) || counts(w)))
 }
 
-/// `text` without the currency code that ends it, and whether the
-/// code stands in capitals: three letters in any case that stand as
-/// a word and name a currency the money reader reads.
+/// `text` without the currency code that ends it: three letters in
+/// any case that stand as a word and name a currency the money
+/// reader reads (`EUR`, `eur` and `Eur` alike, as the unit grammars
+/// fold a code to capitals), with whether the three letters are all
+/// capitals. Whether a code that is not in capitals really opens a
+/// price is the money reader's call, not this fold's.
 fn strip_code(text: &str) -> Option<(&str, bool)> {
     let (rest, written) = text.split_at_checked(text.len().checked_sub(3)?)?;
     let b: &[u8; 3] = written.as_bytes().try_into().ok()?;
     let code = Currency::new(b.map(|x| x.to_ascii_uppercase()))?;
+    let capitals = b.iter().all(u8::is_ascii_uppercase);
     (!rest.ends_with(char::is_alphanumeric) && is_iso_currency(code) && !is_test_currency(code))
-        .then_some((rest, b.iter().all(u8::is_ascii_uppercase)))
+        .then_some((rest, capitals))
 }
 
 /// Whether an amount follows a `min`, with the dot of its short form

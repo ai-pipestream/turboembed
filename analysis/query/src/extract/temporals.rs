@@ -45,15 +45,20 @@ fn season_year(src: &str, span: Span) -> bool {
         && !turbo_grammar::engine::lexer::in_address(src, before.len(), before.len() + season.len())
 }
 
-/// Whether a money mention of either reader starts at source offset
-/// `at`.
+/// Whether a money mention really starts at source offset `at`, in
+/// either money layer the document carries. The priced-minutes
+/// guard asks this before a code that is not in capitals may
+/// suppress minutes, so the call stays the money reader's own.
 fn money_starts_at(doc: &Document, at: usize) -> bool {
-    [Key::<Money>::DEFAULT, GRAMMAR_MONEY].iter().any(|key| {
-        doc.get_key(key).is_some_and(|m| {
+    for key in [Key::<Money>::DEFAULT, GRAMMAR_MONEY] {
+        if let Some(m) = doc.get_key(&key) {
             let view = m.spans.view();
-            m.spans.iter().any(|(_, raw)| doc.to_source(view, raw).start as usize == at)
-        })
-    })
+            if m.spans.iter().any(|(_, raw)| doc.to_source(view, raw).start as usize == at) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// Whether `f` is a season that takes only a part of `span`.
