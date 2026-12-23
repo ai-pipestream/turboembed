@@ -26,16 +26,44 @@ fn values(seed: &mut u64, n: usize, scale: f32) -> Vec<f32> {
 /// skipped. Only a device that is not listed (DEVICE_NOT_FOUND) is
 /// skipped, and only under TURBO_TEST_REQUIRE_LEVELZERO=0; every other
 /// error fails the test.
+fn skip_missing_device(message: &str) {
+    assert!(
+        turbo_pins::device_skip_allowed("levelzero"),
+        "no LSTM on levelzero device 0 ({message}); TURBO_TEST_REQUIRE_LEVELZERO=0 lets the test skip"
+    );
+    println!("skipped: no LSTM on levelzero device 0 ({message})");
+}
+
+fn device_capability(ordinal: u32) -> (u32, String) {
+    let mut status = 0u32;
+    let mut dtype = 0u32;
+    let mut options = 0u32;
+    let mut reason = [0 as std::ffi::c_char; 512];
+    let mut err: turbo::turbo_error = unsafe { std::mem::zeroed() };
+    let cap = turbo::levelzero::BACKEND.capability;
+    let rc = unsafe {
+        cap(
+            ordinal,
+            turbo::TURBO_TASK_EMBED,
+            turbo::TURBO_PRECISION_MODEL,
+            &mut status,
+            &mut dtype,
+            &mut options,
+            reason.as_mut_ptr(),
+            reason.len() as u32,
+            &mut err,
+        )
+    };
+    assert_eq!(rc, 0, "capability({ordinal}) failed with {rc}");
+    let text = unsafe { std::ffi::CStr::from_ptr(reason.as_ptr()) }.to_string_lossy().into_owned();
+    (status, text)
+}
+
 fn on_device(input: usize, hidden: usize, dirs: &[Weights<'_>]) -> Option<Lstm> {
     match Lstm::new(Device::LevelZero(0), input, hidden, dirs) {
         Ok(l) => Some(l),
         Err(e) if e.code == turbo::status::DEVICE_NOT_FOUND => {
-            assert!(
-                turbo_pins::device_skip_allowed("levelzero"),
-                "no LSTM on levelzero device 0 ({}); TURBO_TEST_REQUIRE_LEVELZERO=0 lets the test skip",
-                e.message
-            );
-            println!("skipped: no LSTM on levelzero device 0 ({})", e.message);
+            skip_missing_device(&e.message);
             None
         }
         Err(e) => panic!("no LSTM on levelzero device 0: {e}"),
@@ -81,14 +109,22 @@ fn a_device_without_block_reads_refuses_the_lstm_with_the_reason() {
     let (w, u, b) = (vec![0.1; g * input], vec![0.1; g * hidden], vec![0.1; g]);
     let dirs = [Weights { w: &w, u: &u, b: &b, reverse: false }];
     match Lstm::new(Device::LevelZero(0), input, hidden, &dirs) {
-        Ok(_) => println!("levelzero device 0 builds the encoder's module"),
+        Ok(_) => {
+            let (status, reason) = device_capability(0);
+            assert!(
+                status != turbo::backend::TURBO_CAP_UNSUPPORTED || !reason.contains("2D block reads"),
+                "LSTM succeeded while capability reported no 2D block reads: {reason}"
+            );
+        }
         Err(e) if e.code == turbo::status::DEVICE_NOT_FOUND => {
-            on_device(input, hidden, &dirs);
+            skip_missing_device(&e.message);
         }
-        Err(e) => {
-            assert_eq!(e.code, turbo::status::UNSUPPORTED, "{e}");
-            assert!(e.message.contains("2D block reads (cl_intel_subgroup_2d_block_io)"), "{e}");
+        Err(e) if e.code == turbo::status::UNSUPPORTED => {
+            let (status, reason) = device_capability(0);
+            assert_eq!(status, turbo::backend::TURBO_CAP_UNSUPPORTED, "{e}");
+            assert_eq!(e.message, reason, "{e}");
         }
+        Err(e) => panic!("no LSTM on levelzero device 0: {e}"),
     }
 }
 
