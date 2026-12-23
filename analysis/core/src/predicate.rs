@@ -8,9 +8,10 @@ pub use typed::DocPredicate;
 
 pub use filter::{FilterAnnotator, FilterableLayer, SpanFilter, co_written_aligned_anchors, retain_aligned_anchor};
 
+use crate::contain::catch_unwind;
 use std::any::Any;
 use std::collections::HashSet;
-use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::panic::AssertUnwindSafe;
 
 use crate::annotate::{AnchorUse, Annotator, Bound, Step};
 use crate::doc::{Document, Status};

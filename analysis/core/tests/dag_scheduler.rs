@@ -488,3 +488,46 @@ fn staged_vs_dag_scheduler_latency_and_throughput_benchmark() {
     assert!(dag_lat[4] < staged_lat[4], "expected DAG p50 ({:?}) < staged p50 ({:?})", dag_lat[4], staged_lat[4]);
     assert!(dag_batch_dur < staged_batch_dur, "expected DAG batch ({dag_batch_dur:?}) < staged ({staged_batch_dur:?})");
 }
+
+/// What a host's panic hook sees for the synthetic panic: whether
+/// `panic_is_contained` said the library would catch it, on whichever
+/// thread it ran (the caller, a scoped thread of a stage, a pool worker).
+#[test]
+fn a_hook_sees_every_annotator_panic_as_contained_on_every_thread() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static CONTAINED: AtomicUsize = AtomicUsize::new(0);
+    static LOOSE: AtomicUsize = AtomicUsize::new(0);
+    let previous = Arc::new(std::panic::take_hook());
+    let forward = Arc::clone(&previous);
+    std::panic::set_hook(Box::new(move |info| {
+        let text = info.payload_as_str().unwrap_or_default();
+        if !text.contains("synthetic panic on doc0 panics") {
+            return forward(info);
+        }
+        let seen = if turbo_analysis::panic_is_contained() { &CONTAINED } else { &LOOSE };
+        seen.fetch_add(1, Ordering::SeqCst);
+    }));
+    let analyzer = Analyzer::builder()
+        .add(FailOrPanicBranchStep)
+        .add(SlowChildStep)
+        .add(FastRootStep)
+        .add(FastMidStep)
+        .add(FastLeafStep(None))
+        .build()
+        .unwrap();
+    for workers in [0usize, 1, 2, 4, 8] {
+        let mut docs = vec![Document::new("doc0 panics"), Document::new("doc2 succeeds")];
+        let results =
+            if workers == 0 { analyzer.run(&mut docs) } else { analyzer.run_with_workers(&mut docs, workers) };
+        assert!(results[0].is_err() && results[1].is_ok(), "{workers} workers: {results:?}");
+    }
+    let caught = CONTAINED.load(Ordering::SeqCst);
+    let loose_inside = LOOSE.load(Ordering::SeqCst);
+    // The same panic outside the library is not contained.
+    let _ = std::panic::catch_unwind(|| panic!("synthetic panic on doc0 panics"));
+    let _ = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| previous(info)));
+    assert!(caught >= 5, "{caught} contained panics for five runs");
+    assert_eq!(loose_inside, 0, "an annotator panic the library catches was reported as not contained");
+    assert_eq!(LOOSE.load(Ordering::SeqCst), 1, "a panic outside the library was reported as contained");
+}
