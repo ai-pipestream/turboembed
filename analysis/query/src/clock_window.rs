@@ -11,6 +11,7 @@ mod day_range;
 mod decade;
 mod dutch;
 mod entre;
+mod event;
 mod less_head;
 mod tail;
 mod year_pair;
@@ -196,8 +197,9 @@ fn token_is_meridiem(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool
 }
 
 /// Split a day range from its following cue (`monday to friday as late as
-/// 3pm`) and a dotted date from a fractional length. In one window the
-/// grammar can take the last day or year as part of the next filter.
+/// 3pm`), a dotted date from a fractional length, and a Spanish length
+/// before an event from the length before it. In one window the grammar
+/// can take the last day or year as part of the next filter.
 pub(crate) fn split_before_cues(
     text: &str,
     starts: &[u32],
@@ -344,8 +346,11 @@ pub(crate) fn split_before_cues(
                     && (lo + 1..k).any(|j| connector(j, hi) && (lo..j).any(timeish) && (j + 1..k).any(timeish))
             })
         });
+        let last = spanish.then(|| event::last_length(text, starts, ends, lo, cut.unwrap_or(hi), is_trig)).flatten();
         let mut from = lo;
-        for k in (lo + 1..hi).filter(|&k| cut == Some(k) || tail::date_boundary(text, starts, ends, k, hi)) {
+        for k in (lo + 1..hi)
+            .filter(|&k| cut == Some(k) || last == Some(k) || tail::date_boundary(text, starts, ends, k, hi))
+        {
             let (first, end) = triggers(from, k);
             out.push((from, k, first, end));
             from = k;

@@ -107,3 +107,54 @@ fn a_last_part_taken_by_what_follows_is_not_summed() {
         ],
     );
 }
+
+/// An event after the sum takes the last part alone, and a day or a
+/// clock moves the whole sum. A bare number there counts something. A
+/// head of another language and a negation apart from its head sum
+/// nothing.
+#[test]
+fn an_event_after_the_sum_keeps_its_last_part_apart() {
+    check(
+        &TimeAnnotator::english(),
+        &[
+            ("over 2 hours and 3 hours after the operation", &["2 hours", "3 hours"]),
+            ("over 2 hours and 3 hours after 3 meetings", &["2 hours", "3 hours"]),
+            ("over 2 hours and 3 hours after four meetings", &["2 hours", "3 hours"]),
+            ("over 2 days and 3 days before the 3 meetings", &["2 days", "3 days"]),
+            ("over 2 hours and 3 hours after 2 hours of surgery", &["2 hours", "3 hours", "2 hours"]),
+            ("over 2 hours and 3 hours after 5pm", &["over 2 hours and 3 hours after 5pm"]),
+            ("over 2 days and 3 days after Christmas", &["over 2 days and 3 days after Christmas"]),
+            ("minstens 2 days and 3 days", &["2 days", "3 days"]),
+            ("ten hoogste 2 days and 3 days", &["2 days", "3 days"]),
+            ("no\nless 2 days and 3 days", &["2 days", "3 days"]),
+            ("no - less 2 days and 3 days", &["2 days", "3 days"]),
+            ("no-less 2 days and 3 days", &["2 days and 3 days"]),
+            ("no\nmore than 2 days and 3 days", &["more than 2 days and 3 days"]),
+        ],
+    );
+    check(
+        &TimeAnnotator::spanish(),
+        &[
+            ("más de 2 horas y 3 horas después de la cirugía", &["más de 2 horas", "3 horas después"]),
+            ("más de 2 días y 3 días después del parto", &["más de 2 días", "3 días después"]),
+            ("más de 2 horas y 3 horas después de tres dosis", &["más de 2 horas", "3 horas después"]),
+            ("más de 2 días y 3 días antes de la boda", &["más de 2 días", "3 días"]),
+            ("más de 2 días y 3 días tras el parto", &["más de 2 días", "3 días"]),
+            ("más de 2 días y 3 días hábiles", &["más de 2 días", "3 días hábiles"]),
+            // The month keeps `después de`, which the sum would take from it.
+            ("más de 2 días y 3 días después de julio", &["más de 2 días", "3 días", "después de julio"]),
+            ("más de 2 días y 3 días después del lunes", &["más de 2 días y 3 días después del lunes"]),
+            ("más de 2 horas y 3 horas después de las 5", &["más de 2 horas y 3 horas después de las 5"]),
+        ],
+    );
+    check(
+        &TimeAnnotator::dutch(),
+        &[
+            ("meer dan 2 dagen en 3 dagen na de operatie", &["meer dan 2 dagen", "3 dagen"]),
+            ("meer dan 2 dagen en 3 dagen na drie vergaderingen", &["meer dan 2 dagen", "3 dagen"]),
+            ("meer dan 2 dagen en 3 dagen eerder", &["meer dan 2 dagen", "3 dagen"]),
+            ("meer dan 2 uur en 3 uur in de toekomst", &["meer dan 2 uur", "3 uur in de toekomst"]),
+            ("meer dan 2 dagen en 3 dagen na maandag", &["meer dan 2 dagen en 3 dagen na maandag"]),
+        ],
+    );
+}
