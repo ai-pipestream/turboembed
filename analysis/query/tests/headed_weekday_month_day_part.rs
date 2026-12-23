@@ -94,6 +94,34 @@ fn a_weekday_before_its_month_day_reads_as_the_tomorrow_form_does() {
     ]);
 }
 
+/// A weekday that is not the date's own binds the date written, as the
+/// matching weekday does: July 27 2026 is a Monday, and a span from
+/// `friday` alone would open on the coming Friday, July 17. A weekday
+/// that is the date's own but not the coming one (Friday July 31) binds
+/// its date too.
+#[test]
+fn a_weekday_that_is_not_the_dates_own_binds_the_date_written() {
+    use QueryComparisonOp::Lt;
+    check(&[
+        (
+            "less than 3 days starting friday july 27 morning",
+            headed("less than 3 days", Lt, "starting friday july 27 morning", "2026-07-27T08:00"),
+        ),
+        (
+            "less than 3 days starting friday, july 27 morning",
+            headed("less than 3 days", Lt, "starting friday, july 27 morning", "2026-07-27T08:00"),
+        ),
+        (
+            "less than 3 days starting fri july 27 morning",
+            headed("less than 3 days", Lt, "starting fri july 27 morning", "2026-07-27T08:00"),
+        ),
+        (
+            "less than 3 days starting friday july 31 morning",
+            headed("less than 3 days", Lt, "starting friday july 31 morning", "2026-07-31T08:00"),
+        ),
+    ]);
+}
+
 /// The neighbouring forms keep their readings: with no part the head
 /// binds the whole dated span, a lower head binds the span's end, a
 /// graded part stays apart, a clock on the weekday refines no date,
@@ -155,12 +183,12 @@ fn neighbouring_weekday_forms_keep_their_readings() {
 fn the_grammars_decline_the_weekday_alone_span() {
     let reference = DateTime::parse("2026-07-14T00:00").unwrap();
     for annotator in [turbo_grammar::TimeAnnotator::english(), turbo_grammar::TimeAnnotator::english_for_queries()] {
-        let times = annotator.find(
-            "less than 3 days starting monday july 27 morning",
-            turbo_analysis::ViewId::SOURCE,
-            Some(reference),
-        );
-        let found: Vec<_> = times.spans.iter().map(|(ix, _)| times.get(ix).timex.to_owned()).collect();
-        assert_eq!(found, ["P3D", "XXXX-07-27TMO"]);
+        for text in
+            ["less than 3 days starting monday july 27 morning", "less than 3 days starting friday july 27 morning"]
+        {
+            let times = annotator.find(text, turbo_analysis::ViewId::SOURCE, Some(reference));
+            let found: Vec<_> = times.spans.iter().map(|(ix, _)| times.get(ix).timex.to_owned()).collect();
+            assert_eq!(found, ["P3D", "XXXX-07-27TMO"], "{text}");
+        }
     }
 }
