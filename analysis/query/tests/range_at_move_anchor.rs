@@ -303,3 +303,67 @@ fn vague_day_lengths_stay_outside_the_window() {
         vec![range("a couple of business days from today", "2026-07-16T00:00:00", "2026-07-17T00:00:00")]
     );
 }
+
+/// `from`, `a partir de` and `vanaf` open a range as well as a move.
+/// From a named day the range is the reading, so the hours of a
+/// schedule keep their days (`open 24 hours from Monday to Friday`),
+/// on both APIs. From `today` the move stands, as pinned above, and
+/// `after` opens no range, so its move stands from a named day too.
+#[test]
+fn a_from_range_keeps_a_named_day() {
+    let length = |surface: &str| (surface.to_owned(), QueryComparisonOp::Eq, None, None);
+    let week = |surface: &str| range(surface, "2026-07-13T00:00:00", "2026-07-18T00:00:00");
+    for (language, query, want) in [
+        ("en", "open 24 hours from Monday to Friday", vec![length("24 hours"), week("from Monday to Friday")]),
+        ("en", "works 8 hours from Monday through Friday", vec![length("8 hours"), week("from Monday through Friday")]),
+        ("en", "1.5 hours from Monday until Friday", vec![length("1.5 hours"), week("from Monday until Friday")]),
+        (
+            "en",
+            "1.5 days from Monday to Wednesday",
+            vec![length("1.5 days"), range("from Monday to Wednesday", "2026-07-13T00:00:00", "2026-07-16T00:00:00")],
+        ),
+        (
+            "en",
+            "45 minutes from July 20 to July 25",
+            vec![length("45 minutes"), range("from July 20 to July 25", "2026-07-20T00:00:00", "2026-07-26T00:00:00")],
+        ),
+        (
+            "en",
+            "24 hours from July 20 to 25",
+            vec![length("24 hours"), range("from July 20 to 25", "2026-07-20T00:00:00", "2026-07-26T00:00:00")],
+        ),
+        (
+            "es",
+            "8 horas a partir del lunes hasta el viernes",
+            vec![length("8 horas"), week("a partir del lunes hasta el viernes")],
+        ),
+        ("nl", "8 uur vanaf maandag tot vrijdag", vec![length("8 uur"), week("vanaf maandag tot vrijdag")]),
+        // No range opens with `after`: the move stands and the end
+        // day reads on its own.
+        (
+            "en",
+            "2 hours after Monday to Friday",
+            vec![
+                range("2 hours after Monday", "2026-07-20T02:00:00", "2026-07-20T03:00:00"),
+                range("Friday", "2026-07-17T00:00:00", "2026-07-18T00:00:00"),
+            ],
+        ),
+        // From a day counted from today the `from` move still stands.
+        (
+            "en",
+            "one hour from tomorrow to Friday",
+            vec![
+                range("one hour from tomorrow", "2026-07-15T01:00:00", "2026-07-15T02:00:00"),
+                range("Friday", "2026-07-17T00:00:00", "2026-07-18T00:00:00"),
+            ],
+        ),
+    ] {
+        assert_eq!(both(language, query), want, "{language} {query}");
+    }
+    // A head on the length changes nothing (one pass; the profile
+    // names the length without its head).
+    assert_eq!(
+        rows(&analyzer("en"), "at least 2 hours from Monday to Friday"),
+        vec![("at least 2 hours".to_owned(), QueryComparisonOp::Gte, None, None), week("from Monday to Friday")]
+    );
+}

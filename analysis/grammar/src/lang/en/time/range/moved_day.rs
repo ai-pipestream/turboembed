@@ -109,8 +109,12 @@ fn moved(c: &Ctx<'_>, d: Duration, base: &Value, to: &[&str]) -> Option<Value> {
     // nothing (`36 hours after today to tomorrow` is no range from
     // today), so a move from a plain day stands before a connector
     // as it stands alone. A move from a clock still leaves the
-    // range after it its start (`3 hours after 5pm to 7pm`).
-    let plain_day = point.time == TimeOfDay::None && point.date.is_day() && point.shift.is_zero();
+    // range after it its start (`3 hours after 5pm to 7pm`), and so
+    // does `from` a named day (`24 hours from Monday to Friday`).
+    let plain_day = point.time == TimeOfDay::None
+        && point.date.is_day()
+        && point.shift.is_zero()
+        && !(c.start..c.end).any(|i| super::move_anchor::range_keeps_named_day(c.word(i), point.date));
     if left_behind || (!always && starts_more && !plain_day) {
         return None;
     }

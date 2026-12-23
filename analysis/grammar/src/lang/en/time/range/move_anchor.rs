@@ -91,6 +91,18 @@ fn is_fraction_word(word: &str) -> bool {
         || matches!(word, "half" | "halve" | "medio" | "media" | "mitad")
 }
 
+/// Whether a move by `relation` from the day `date` gives way to a
+/// range that starts at that day. `from`, `a partir de`, `desde` and
+/// `vanaf` open a range as well as a move, and from a named day (a
+/// weekday, a calendar date) the range is the reading: `open 24 hours
+/// from Monday to Friday` is a length and five days, `45 minutes from
+/// July 20 to July 25` a length and six. From a day counted from the
+/// reference (`today`, `tomorrow`) the move stands, as in `36 hours
+/// from today to tomorrow` (#4558).
+pub(super) fn range_keeps_named_day(relation: &str, date: DateSpec) -> bool {
+    matches!(relation, "from" | "partir" | "desde" | "vanaf") && !matches!(date, DateSpec::Rel { .. })
+}
+
 /// Whether the match's first bound is the anchor of a move right
 /// before it: `<amount> <unit> after|before|from <day> to ...`, and
 /// the Spanish and Dutch spellings of the same shape (`36 horas
@@ -107,9 +119,9 @@ pub(super) fn starts_at_move_anchor(c: &Ctx<'_>, a: &Value) -> bool {
     // Only a plain day can be the anchor: a bound that is itself
     // moved (`2 days ago` in `3 hours before 2 days ago to
     // yesterday`) keeps the range reading it has.
-    if !plain(c, a).is_some_and(|p| p.shift.is_zero() && p.time == TimeOfDay::None && p.date.is_day()) {
+    let Some(anchor) = plain(c, a).filter(|p| p.shift.is_zero() && p.time == TimeOfDay::None && p.date.is_day()) else {
         return false;
-    }
+    };
     // A `desde` range is no anchor: a Spanish `desde` move gives
     // way to the range after its point by design, so the range the
     // match opens with `desde` keeps its reading beside the length.
@@ -149,6 +161,9 @@ pub(super) fn starts_at_move_anchor(c: &Ctx<'_>, a: &Value) -> bool {
             "after" | "before" | "from" | "despues" | "antes" | "desde" | "na" | "voor" | "vanaf"
         )
     {
+        return false;
+    }
+    if range_keeps_named_day(c.word(relation), anchor.date) {
         return false;
     }
     let Some(unit) = relation_start.checked_sub(1) else { return false };

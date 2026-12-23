@@ -132,3 +132,50 @@ fn vague_and_prefixed_moves_keep_their_mentions() {
         assert_eq!(mentions(annotator, text), want, "{text}");
     }
 }
+
+/// A range that opens with `from`, `a partir de` or `vanaf` keeps a
+/// named day in a document too: the hours of a schedule are a length
+/// and its days a range, never a move from the first day.
+#[test]
+fn a_from_range_keeps_a_named_day() {
+    for (annotator, text, range, start, end) in [
+        (
+            &TimeAnnotator::english(),
+            "open 24 hours from Monday to Friday",
+            "from Monday to Friday",
+            "2026-07-13T00:00:00",
+            "2026-07-17T00:00:00",
+        ),
+        (
+            &TimeAnnotator::english(),
+            "45 minutes from July 20 to July 25",
+            "from July 20 to July 25",
+            "2026-07-20T00:00:00",
+            "2026-07-25T00:00:00",
+        ),
+        (
+            &TimeAnnotator::spanish(),
+            "8 horas a partir del lunes hasta el viernes",
+            "a partir del lunes hasta el viernes",
+            "2026-07-13T00:00:00",
+            "2026-07-17T00:00:00",
+        ),
+        (
+            &TimeAnnotator::dutch(),
+            "8 uur vanaf maandag tot vrijdag",
+            "vanaf maandag tot vrijdag",
+            "2026-07-13T00:00:00",
+            "2026-07-17T00:00:00",
+        ),
+    ] {
+        let rows = annotator.find(text, ViewId::SOURCE, Some(DateTime::parse("2026-07-14T00:00:00").unwrap()));
+        assert_eq!(rows.check(), Ok(()), "{text}");
+        let got: Vec<_> = rows
+            .spans
+            .iter()
+            .map(|(ix, span)| (text[span.range()].to_string(), rows.get(ix).start, rows.get(ix).end))
+            .filter(|(surface, _, _)| surface == range)
+            .collect();
+        assert_eq!(got, vec![(range.to_string(), Some(at(start)), Some(at(end)))], "{text}");
+    }
+}

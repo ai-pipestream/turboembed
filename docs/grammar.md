@@ -502,7 +502,11 @@ where they choose a reading:
   way round: the move stands and no range starts at its anchor day,
   so `36 hours after today to tomorrow` and `1.5 days after today
   through tomorrow` read as the moved point and the end bound on
-  their own, not as a range from today.
+  their own, not as a range from today. A word that opens a range as
+  well as a move (`from`, `a partir de`, `vanaf`) keeps its range
+  from a named day, so `open 24 hours from Monday to Friday` is a
+  length and the five days; from `today` or `tomorrow` the move
+  stands there too (`36 hours from today to tomorrow`).
 - `N <unit> from <point>`, Spanish `a partir de <punto>` and
   `desde <punto>`, and Dutch `na`, `voor` and `vanaf` move the same way:
   `3 minutes from tomorrow`, `3 minutos desde mañana` and `3 minuten
