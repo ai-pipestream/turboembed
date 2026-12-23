@@ -1357,11 +1357,18 @@ where they choose a reading:
   `fin de semana de navidad`, `het weekend van pasen`) resolves to the
   weekend joined to that holiday (Saturday through a Monday holiday, or
   the Saturday and Sunday of the holiday's week widened to include it),
-  never the reference date's own weekend. A Dutch compound such as
-  `paasweekend` is not read. In a query with the English or Spanish
-  profile, a weekend named with `day` or `día` that the grammar does
-  not know as a holiday (`presidents day weekend`, `fin de semana del
-  día de la madre`) leaves no weekend filter.
+  never the reference date's own weekend. A Spanish relative word
+  before the weekend names that holiday's weekend in its direction:
+  `el próximo fin de semana de navidad` is the coming Christmas
+  weekend, `el pasado fin de semana de navidad` the last one, and
+  `este fin de semana de pascua` the Easter weekend of the reference
+  year. An explicit holiday year wins. The relative word must agree
+  with `fin`. Except for `este`, it cannot be taken from a period or
+  holiday before it.
+  A Dutch compound such as `paasweekend` is not read. In a query with
+  the English or Spanish profile, a weekend named with `day` or `día`
+  that the grammar does not know as a holiday (`presidents day weekend`,
+  `fin de semana del día de la madre`) leaves no weekend filter.
 - `every other Friday` and `every second Thursday` are sets with the
   weekday's value (`XXXX-WXX-5`), as Recognizers-Text writes them;
   `every other day` and `every second week` double the unit (`P2D`).

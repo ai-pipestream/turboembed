@@ -170,6 +170,13 @@ fn a_holiday_keeps_its_relative_word() {
     ]);
 }
 
+/// A glued full stop is part of an abbreviated weekday, not a break
+/// between that weekday and its relative word.
+#[test]
+fn an_abbreviated_weekday_keeps_its_relative_word() {
+    check(&[("vie. pasado fin de semana de navidad", &[("vie. pasado", "2026-07-10", "2026-07-11"), NAV], "")]);
+}
+
 /// Only a weekend right before the word owns it. A joiner, a comma or
 /// another relative word in between leaves the word to head the holiday
 /// weekend, and the short `finde` owner still keeps its own.

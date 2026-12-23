@@ -335,6 +335,16 @@ fn heads_fin(c: &Ctx<'_>) -> bool {
         return false;
     }
     let owned = rel_at.checked_sub(1).filter(|_| c.joins_previous(rel_at)).is_some_and(|b| {
+        // An abbreviated weekday includes its glued full stop (`vie. pasado`).
+        let b = if b > 0
+            && c.word(b) == "."
+            && matches!(c.word(b - 1), "lun" | "mar" | "mie" | "jue" | "vie" | "sab" | "dom")
+            && c.lexeme(b - 1).end == c.lexeme(b).start
+        {
+            b - 1
+        } else {
+            b
+        };
         let back = |n: usize| b.checked_sub(n).filter(|&i| c.joins_previous(i + 1)).map(|i| c.word(i));
         let la = usize::from(back(1) == Some("la"));
         let weekend = c.word(b) == "semana" && back(1 + la) == Some("de") && back(2 + la) == Some("fin");
