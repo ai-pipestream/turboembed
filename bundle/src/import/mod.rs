@@ -188,7 +188,7 @@ fn fast_tokenizer(dir: &Dir, cfg: &Value, opts: &Options, deberta: bool) -> Resu
 
 /// Whether the tensor name pattern `v` (`{layer}` for a layer number)
 /// names `k`.
-fn covers(v: &Value, k: &str) -> bool {
+pub(crate) fn covers(v: &Value, k: &str) -> bool {
     let Some(p) = v.as_str() else { return false };
     match p.split_once("{layer}") {
         None => p == k,
@@ -293,6 +293,9 @@ pub fn import(dir: &Path, out: &Path, opts: &Options) -> Result<()> {
         let mut pb = json!({ "upstream": w.source });
         if w.widened {
             pb["dtype"] = "DTYPE_F32".into();
+        }
+        if !left_out.is_empty() {
+            pb["tied_left_out"] = json!(left_out.iter().map(|(alias, _)| alias).collect::<Vec<_>>());
         }
         recipe_manifest["artifacts"][0]["produced_by"] = pb;
     }

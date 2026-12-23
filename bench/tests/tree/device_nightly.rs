@@ -11,7 +11,8 @@
 //! - a lane waits for an idle device before its suite, and the suite
 //!   requires the device (`TURBO_TEST_REQUIRE_*=1`), so a skip cannot pass;
 //! - a pull request reaches the devices only by label and never from a
-//!   fork, and only a run on main files issues, from a hosted runner;
+//!   fork, and only a run on main files or closes issues, from a hosted
+//!   runner, on a passing night as well as a failing one;
 //! - the scripts' own tests run in ci.yml, and the runner README names
 //!   the labels and variables the workflow uses.
 
@@ -28,7 +29,7 @@ fn read(path: &str) -> String {
 
 /// The workflow without its comment lines, so a word in a comment is not
 /// taken for a key.
-fn uncommented(workflow: &str) -> String {
+pub(crate) fn uncommented(workflow: &str) -> String {
     workflow.lines().filter(|l| !l.trim_start().starts_with('#')).collect::<Vec<_>>().join("\n")
 }
 
@@ -45,7 +46,7 @@ fn top_level<'a>(code: &'a str, key: &str) -> &'a str {
 }
 
 /// The job ids, and each job's own text.
-fn jobs(code: &str) -> Vec<(&str, String)> {
+pub(crate) fn jobs(code: &str) -> Vec<(&str, String)> {
     let mut out: Vec<(&str, String)> = Vec::new();
     for line in top_level(code, "jobs").lines().skip(1) {
         let indent = line.len() - line.trim_start().len();
@@ -64,7 +65,7 @@ fn job(jobs: &[(&str, String)], id: &str) -> String {
 }
 
 /// The value of a job-level `key:`, folded to one line.
-fn key(job: &str, key: &str) -> String {
+pub(crate) fn key(job: &str, key: &str) -> String {
     let mut lines = job.lines();
     let first = lines
         .by_ref()
@@ -187,6 +188,8 @@ fn only_a_run_on_main_files_issues() {
         when.starts_with("always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' &&"),
         "{when}"
     );
+    // A lane that passed closes its tracked issue, so a green night reports too.
+    assert!(when.contains("contains(needs.*.result, 'success')"), "the report must run on a passing lane: {when}");
     assert!(report.contains("issues: write"), "the report cannot file an issue");
     // Nothing but the report may write: the device jobs run with the
     // workflow's read-only token.

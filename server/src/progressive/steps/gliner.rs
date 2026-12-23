@@ -6,6 +6,7 @@ use turbo_analysis::{Annotator, Document, Error, Evidence, Execution, Key, KeyId
 use turbo_analysis_layers::{Entities, Sentences, Tokens};
 use turbo_gliner::{Decisions, ExtractionSchema, GlinerAnnotator, Model};
 
+use super::super::cache::CallScope;
 use super::super::normalize::check_required_inputs;
 use crate::api::{Failure, TURBO_E_BUNDLE_NOT_FOUND, TURBO_E_INVALID_ARGUMENT};
 use crate::metrics::DeviceQueue;
@@ -15,15 +16,22 @@ use crate::state::State;
 pub(crate) struct GlinerTarget {
     pub(crate) model: Arc<Model>,
     telemetry: Option<DeviceQueue>,
+    /// The call's lane and cancellation flag: the model's encoder runs
+    /// ask for their sessions under them (`PackageLanes`).
+    scope: CallScope,
 }
 
 impl GlinerTarget {
     pub(crate) fn untracked(model: Arc<Model>) -> Self {
-        Self { model, telemetry: None }
+        Self { model, telemetry: None, scope: CallScope::default() }
+    }
+
+    pub(super) fn scope(&self) -> &CallScope {
+        &self.scope
     }
 }
 
-pub(super) fn open(state: Option<&State>, name: &str) -> Result<GlinerTarget, Failure> {
+pub(super) fn open(state: Option<&State>, name: &str, scope: CallScope) -> Result<GlinerTarget, Failure> {
     let name = name.trim();
     if name.is_empty() {
         return Err(Failure::new(
@@ -39,18 +47,24 @@ pub(super) fn open(state: Option<&State>, name: &str) -> Result<GlinerTarget, Fa
     let model = served.gliner.get().cloned().ok_or_else(|| {
         Failure::new(TURBO_E_BUNDLE_NOT_FOUND, 0, format!("model {name} is not a converted GLiNER package"))
     })?;
-    Ok(GlinerTarget { model, telemetry: DeviceQueue::for_package(state, &served) })
+    Ok(GlinerTarget { model, telemetry: DeviceQueue::for_package(state, &served), scope })
 }
 
 pub(super) struct GlinerStep {
     instance: &'static str,
     annotator: GlinerAnnotator,
     telemetry: Option<DeviceQueue>,
+    scope: CallScope,
 }
 
 impl GlinerStep {
     pub(super) fn new(target: GlinerTarget, schema: ExtractionSchema, instance: &'static str) -> Self {
-        Self { instance, annotator: GlinerAnnotator::new(target.model, schema), telemetry: target.telemetry }
+        Self {
+            instance,
+            annotator: GlinerAnnotator::new(target.model, schema),
+            telemetry: target.telemetry,
+            scope: target.scope,
+        }
     }
 
     fn keys(&self) -> [KeyId; 3] {
@@ -102,6 +116,8 @@ impl Step for GlinerStep {
 
     fn compute(&self, docs: &[Document]) -> Box<dyn Any + Send> {
         let _queue = self.telemetry.as_ref().map(|queue| queue.enter(docs.len()));
+        // The encoder runs below ask for their sessions on this thread.
+        let _scope = self.scope.enter();
         let req_keys = [Key::<View>::DEFAULT.id(), Key::<Tokens>::DEFAULT.id()];
         let out: Vec<Option<Result<(Entities, Decisions), Error>>> = docs
             .iter()

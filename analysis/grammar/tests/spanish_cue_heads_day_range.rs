@@ -89,3 +89,90 @@ fn paragraph_break_keeps_the_despues_move_and_the_day_range_separate() {
         &[("más de 3 días después", "2026-07-17"), ("del lunes hasta el viernes", RANGE)],
     );
 }
+
+/// The duration cannot take just the first word of a following `después de`
+/// phrase as "later". The object owns the cue, even across one soft line break.
+#[test]
+fn clock_owns_despues_with_a_complement() {
+    for gap in [" ", "\n"] {
+        let cue = format!("después{gap}de 3 en punto");
+        check_both(&format!("de hoy a 9 días {cue}"), &[("hoy", "2026-07-14"), ("9 días", "P9D"), (&cue, "T03")]);
+    }
+}
+
+/// A standalone "later" can end a phrase; a date or a shifted clock can still
+/// supply a real anchor. A different paragraph does not introduce an object.
+#[test]
+fn standalone_later_and_anchored_moves_still_bind() {
+    check_both("9 días después", &[("9 días después", "2026-07-23")]);
+    for gap in ["\n\n", "\u{2029}"] {
+        check_both(
+            &format!("9 días después{gap}de 3 en punto"),
+            &[("9 días después", "2026-07-23"), ("3 en punto", "T03")],
+        );
+    }
+    check_both("9 días después del 10 de julio", &[("9 días después del 10 de julio", "2027-07-19")]);
+    check_both("3 horas después de las 3", &[("3 horas después de las 3", "T06:00:00")]);
+}
+
+#[test]
+fn a_full_clock_range_after_later_keeps_both_endpoints() {
+    let date = "de hoy a 9 días después";
+    for (clock, timex) in [
+        ("de 3 y media a 5 y media", "(T03:30,T05:30,PT2H)"),
+        ("de 9 y media a 14", "(T09:30,T14,PT4H30M)"),
+        ("de 3 pm a 5 pm", "(T15,T17,PT2H)"),
+    ] {
+        check_both(&format!("{date} {clock}"), &[(date, "(2026-07-14,2026-07-23,P9D)"), (clock, timex)]);
+    }
+}
+
+#[test]
+fn starting_from_keeps_the_after_relation_on_one_clock() {
+    check_both(
+        "a partir de hoy hasta 9 días después de 3 en punto",
+        &[("a partir de hoy", "2026-07-14"), ("9 días", "P9D"), ("después de 3 en punto", "T03")],
+    );
+}
+
+#[test]
+fn clock_range_can_begin_after_del() {
+    check_both(
+        "de hoy a 9 días después del mediodía hasta las 17:30",
+        &[
+            ("de hoy a 9 días después", "(2026-07-14,2026-07-23,P9D)"),
+            ("mediodía hasta las 17:30", "(T12,T17:30,PT5H30M)"),
+        ],
+    );
+}
+
+#[test]
+fn a_zoned_range_keeps_both_bare_hours() {
+    use turbo_grammar::time::zone::Region;
+
+    let text = "de hoy a 9 días después de las 3 a las 5 UTC";
+    for annotator in [TimeAnnotator::spanish(), TimeAnnotator::spanish_for_queries()] {
+        let times = annotator.with_time_zones(Region::Unspecified).find(
+            text,
+            ViewId::SOURCE,
+            DateTime::parse("2026-07-14T00:00"),
+        );
+        let found = times.spans.iter().map(|(i, s)| (&text[s.range()], times.get(i).timex)).collect::<Vec<_>>();
+        assert_eq!(
+            found,
+            [("de hoy a 9 días después", "(2026-07-14,2026-07-23,P9D)"), ("de las 3 a las 5 UTC", "(T03Z,T05Z,PT2H)")]
+        );
+    }
+}
+
+#[test]
+fn a_dated_pair_of_bare_hours_keeps_its_day_and_both_clocks() {
+    check_both(
+        "de hoy a 9 días después de las 3 a las 5 del lunes",
+        &[
+            ("hoy", "2026-07-14"),
+            ("9 días", "P9D"),
+            ("después de las 3 a las 5 del lunes", "(XXXX-WXX-1T03,XXXX-WXX-1T05,PT2H)"),
+        ],
+    );
+}

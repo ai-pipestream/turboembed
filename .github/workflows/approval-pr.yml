@@ -6,6 +6,6 @@ on:
 permissions: {}
 jobs:
   signal:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR_GATE && fromJSON(vars.TURBO_CI_PR_GATE) || 'ubuntu-24.04' }}
     steps:
       - run: ':'

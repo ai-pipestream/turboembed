@@ -73,6 +73,13 @@ fn bound(c: &Ctx<'_>, cue: ComparisonCue, point: Point, past: bool, first: usize
     // day), and a window from a named day has no fraction to stop at, so
     // `under 1.5 days after today` reads nothing rather than every time
     // before 12:00 tomorrow.
+    // A strict upper head reads a window, and a window ends on a whole
+    // second, so a move by a fraction of a second bounds nothing there
+    // (`less than 1.5 seconds ago`, `menos de 1,5 segundos después`). Any
+    // other head bounds the second the move lands in.
+    if cue == ComparisonCue::Lt && !adjacent && point.shift.subsecond().is_none_or(|(_, rest)| rest != 0) {
+        return None;
+    }
     let exact = point.shift.exact_move().unwrap_or(point.shift);
     let to_clock = |d: &Duration| d.parts().iter().any(|(u, _)| u.is_clock());
     let keeps_days = cue == ComparisonCue::Lt && to_clock(&exact) && !to_clock(&point.shift);

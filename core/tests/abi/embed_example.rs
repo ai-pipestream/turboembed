@@ -2,8 +2,8 @@
 //! Only device discovery and index translation are simulated. The ABI
 //! harness links a CPU build and the embedding uses that real device.
 
+use crate::c_link::c_program;
 use crate::{common::tiny_bundle, compile, run};
-use std::process::Command;
 
 const EMBED: &str = include_str!("../../../docs/setup/embed.c");
 const DEVICES: &str = r#"
@@ -39,7 +39,7 @@ fn embed_selects_cpu_by_device_info_and_honors_explicit_indices() {
     let source = ["#define DEVICE_COUNT 3\n", DEVICES, EMBED].concat();
     let (_scratch, program) = compile("embed-example", &source);
     let example = |selector: &str| {
-        let mut cmd = Command::new(&program);
+        let mut cmd = c_program(&program);
         cmd.arg(tiny_bundle()).args([selector, "model"]);
         cmd
     };
@@ -68,7 +68,7 @@ fn embed_selects_cpu_by_device_info_and_honors_explicit_indices() {
 fn embed_refuses_cpu_on_an_npu_only_runtime() {
     let source = ["#define DEVICE_COUNT 1\n", DEVICES, EMBED].concat();
     let (_scratch, program) = compile("embed-npu-only", &source);
-    let missing = Command::new(program).arg(tiny_bundle()).args(["cpu", "model"]).output().unwrap();
+    let missing = c_program(&program).arg(tiny_bundle()).args(["cpu", "model"]).output().unwrap();
     assert_eq!(missing.status.code(), Some(1));
     assert!(!String::from_utf8_lossy(&missing.stdout).contains("requested index"));
     assert!(String::from_utf8_lossy(&missing.stderr).contains("no CPU device"));

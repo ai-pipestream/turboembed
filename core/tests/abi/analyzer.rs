@@ -5,7 +5,7 @@
 //! back. Then a layer range write, and turbo_last_error_message after a
 //! failing call and a succeeding one.
 
-use std::process::Command;
+use crate::c_link::c_program;
 
 use crate::common::*;
 use crate::{compile, run};
@@ -348,7 +348,7 @@ layers 3 TURBO_E_INVALID_ARGUMENT field 9, last error names 1 to 2 1
 fn a_c_program_calls_every_analyzer_function() {
     let (d, program) = compile("analyzer", PROGRAM);
     let heads = turbo_pins::require(testdata().join("tiny-bert-heads-bundle"));
-    let out = run(Command::new(&program).arg(&heads).arg(tiny_bundle()));
+    let out = run(c_program(&program).arg(&heads).arg(tiny_bundle()));
     assert_eq!(out, WANT);
     std::fs::remove_dir_all(d).unwrap();
 }

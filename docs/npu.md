@@ -579,6 +579,27 @@ and both NPU runs use the first full frame for five warm-ups followed
 by 50 synchronous calls. The median and 95th percentile include input
 and output handling.
 
+For padded inputs, `--finite-mask` replaces the masked attention score
+with the lowest finite F16 value before NPU compilation. The F32 minimum
+would round to negative infinity in F16. With every key masked, softmax
+can then produce NaNs that spread to live rows in the next layer.
+
+To investigate a reset or zero rows, try `--layers-per-stage 2`. This
+submits up to two complete encoder layers per call. Each stage runs
+on the same NPU with the full padded frame and original attention mask.
+The report gives each stage's maximum inference time and the time for
+the entire chain including host transfers and intermediate row checks.
+Use separate reports to isolate each change before combining them.
+
+```powershell
+python -m bundle.reference.deberta_probe .\s256 .\finite.json --cpu-sha256 $sha --finite-mask
+python -m bundle.reference.deberta_probe .\s256 .\split.json --cpu-sha256 $sha --layers-per-stage 2
+```
+
+Both options operate on a copy of the verified IR. The file digests
+identify the original export. The host CPU still runs that intact graph,
+and the same reference rows and limits apply to each variant.
+
 Read `cases` separately for `fresh`, `cached` and `cpu`. Match inputs by
 `case` (starting at 1), since several inputs can have the same length.
 Each completed comparison lists the metrics that missed their limits in
