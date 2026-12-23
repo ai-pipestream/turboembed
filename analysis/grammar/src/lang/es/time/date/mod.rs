@@ -323,7 +323,10 @@ pub(super) fn holiday_weekend_near(c: &Ctx<'_>, rel: &Value, hol: &Value) -> Opt
 /// period's tail. A word right before it in its paragraph that it
 /// agrees with as a postposed adjective owns it (`semana pasada`,
 /// `el mes pasado`, `viernes pasado`, `verano pasado`), so that
-/// period keeps it and the weekend reads plain after it.
+/// period keeps it and the weekend reads plain after it. A weekend
+/// written out before it owns it through its head `fin` (`el fin de
+/// semana pasado fin de semana de navidad`, `fin de la semana`),
+/// whatever `semana` wants.
 fn heads_fin(c: &Ctx<'_>) -> bool {
     let rel_at = if c.word(c.start) == "el" { c.start + 1 } else { c.start };
     let rel = c.word(rel_at);
@@ -332,11 +335,15 @@ fn heads_fin(c: &Ctx<'_>) -> bool {
         return false;
     }
     let owned = rel_at.checked_sub(1).filter(|_| c.joins_previous(rel_at)).is_some_and(|b| {
-        super::SPANISH_TIMES
-            .lexicon()
-            .lookup(c.word(b))
-            .iter()
-            .any(|e| matches!(e.dim, super::UNIT | super::WEEKDAY | super::SEASON) && agrees(rel, e))
+        let back = |n: usize| b.checked_sub(n).filter(|&i| c.joins_previous(i + 1)).map(|i| c.word(i));
+        let la = usize::from(back(1) == Some("la"));
+        let weekend = c.word(b) == "semana" && back(1 + la) == Some("de") && back(2 + la) == Some("fin");
+        weekend
+            || super::SPANISH_TIMES
+                .lexicon()
+                .lookup(c.word(b))
+                .iter()
+                .any(|e| matches!(e.dim, super::UNIT | super::WEEKDAY | super::SEASON) && agrees(rel, e))
     });
     !owned
 }
