@@ -56,39 +56,48 @@ pub(crate) fn viterbi(emissions: &[Vec<f64>], transitions: &[Vec<f64>], start: &
     if steps == 0 {
         return Vec::new();
     }
-    let mut back = vec![0usize; steps * tags];
-    let mut prev: Vec<f64> = start.iter().zip(&emissions[0]).map(|(s, e)| s + e).collect();
-    let mut best = vec![0.0f64; tags];
-    for (row, args) in emissions.iter().zip(back.chunks_exact_mut(tags)).skip(1) {
-        for (b, w) in best.iter_mut().zip(&transitions[0]) {
-            *b = prev[0] + w;
-        }
-        // One previous tag at a time, so the loop over the next tags runs
-        // on vectors; the lower previous tag keeps a tie.
-        for (j, (p, weights)) in prev.iter().zip(transitions).enumerate().skip(1) {
-            for ((b, arg), w) in best.iter_mut().zip(args.iter_mut()).zip(weights) {
+    // The best score of a path to each tag of each step. A step takes one
+    // previous tag at a time and keeps only the larger sum, so its loop
+    // over the next tags runs on vectors.
+    let mut best = vec![0.0f64; steps * tags];
+    for ((b, s), e) in best.iter_mut().zip(start).zip(&emissions[0]) {
+        *b = s + e;
+    }
+    for (t, row) in emissions.iter().enumerate().skip(1) {
+        let (before, after) = best.split_at_mut(t * tags);
+        let (before, after) = (&before[(t - 1) * tags..], &mut after[..tags]);
+        after.fill(f64::NEG_INFINITY);
+        for (p, weights) in before.iter().zip(transitions) {
+            for (b, w) in after.iter_mut().zip(weights) {
                 let s = p + w;
-                let better = s > *b;
-                *b = if better { s } else { *b };
-                *arg = if better { j } else { *arg };
+                *b = if s > *b { s } else { *b };
             }
         }
-        for ((p, b), e) in prev.iter_mut().zip(&best).zip(row) {
-            *p = b + e;
+        for (b, e) in after.iter_mut().zip(row) {
+            *b += e;
         }
     }
-    let mut last = 0;
-    for j in 1..tags {
-        if prev[j] + end[j] > prev[last] + end[last] {
-            last = j;
-        }
-    }
+    // Which previous tag gave a sum is worked out again for the one tag of
+    // each step that is on the best path.
     let mut path = vec![0usize; steps];
-    path[steps - 1] = last;
+    path[steps - 1] = first_largest(best[(steps - 1) * tags..].iter().zip(end).map(|(b, e)| b + e));
     for t in (1..steps).rev() {
-        path[t - 1] = back[t * tags + path[t]];
+        let next = path[t];
+        let before = best[(t - 1) * tags..t * tags].iter().zip(transitions);
+        path[t - 1] = first_largest(before.map(|(b, weights)| b + weights[next]));
     }
     path
+}
+
+/// The index of the largest of `v`, the lowest of equal ones.
+fn first_largest(v: impl Iterator<Item = f64>) -> usize {
+    let mut largest = (0, f64::NEG_INFINITY);
+    for (i, x) in v.enumerate() {
+        if x > largest.1 {
+            largest = (i, x);
+        }
+    }
+    largest.0
 }
 
 /// `P(y_t = k | x)` for every token and tag, as
@@ -97,6 +106,8 @@ pub(crate) fn marginals(emissions: &[Vec<f64>], transitions: &[Vec<f64>], start:
     if emissions.is_empty() {
         return Vec::new();
     }
+    // A sentence of one word makes no transition.
+    let transitions = if emissions.len() == 1 { &[] } else { transitions };
     let weights = spread(transitions.iter().flatten()).max(spread(start)).max(spread(end));
     let emitted = emissions.iter().map(spread).fold(0.0, f64::max);
     if weights + emitted <= SCALED_SPREAD {
@@ -142,7 +153,7 @@ fn times(x: &[f64], m: &[f64], out: &mut [f64]) {
 fn scaled(emissions: &[Vec<f64>], transitions: &[Vec<f64>], start: &[f64], end: &[f64]) -> Vec<Vec<f64>> {
     let (steps, tags) = (emissions.len(), start.len());
     let to_next = factors(transitions.iter().flatten());
-    let to_previous: Vec<f64> = (0..tags * tags).map(|i| to_next[i % tags * tags + i / tags]).collect();
+    let to_previous: Vec<f64> = (0..to_next.len()).map(|i| to_next[i % tags * tags + i / tags]).collect();
     let emitted: Vec<Vec<f64>> = emissions.iter().map(|row| factors(row.iter())).collect();
 
     let mut out: Vec<Vec<f64>> = Vec::with_capacity(steps);
@@ -164,6 +175,9 @@ fn scaled(emissions: &[Vec<f64>], transitions: &[Vec<f64>], start: &[f64], end: 
     for t in (0..steps).rev() {
         out[t].iter_mut().zip(&behind).for_each(|(p, b)| *p *= b);
         normalize(&mut out[t]);
+        if t == 0 {
+            break;
+        }
         let ahead: Vec<f64> = behind.iter().zip(&emitted[t]).map(|(b, e)| b * e).collect();
         times(&ahead, &to_previous, &mut behind);
         normalize(&mut behind);
