@@ -144,7 +144,7 @@ pub(in crate::lang::en::time) fn impossible_named_day(c: &Ctx<'_>, value: &Value
 /// ending on that month or starting on just its month or year: let the
 /// chart return the other endpoint independently.
 pub(in crate::lang::en::time) fn clipped_range(c: &Ctx<'_>, value: &Value) -> bool {
-    use crate::lang::impossible_month_day;
+    use crate::lang::{impossible_month_day, is_ordinal_suffix};
     use crate::time::spec::Range;
     let Some(TimeValue::Range { range: Range::Between { start, end, .. }, .. }) = c.time_of(value) else {
         return false;
@@ -155,12 +155,19 @@ pub(in crate::lang::en::time) fn clipped_range(c: &Ctx<'_>, value: &Value) -> bo
             && ENGLISH_TIMES.lexicon().lookup(c.word(month)).iter().any(|e| e.dim == MONTH && e.flags & ABBR != 0);
         let day = c.end + usize::from(dot);
         if c.joins_previous(day) && impossible_month_day(c.word(month), c.word(day)) {
+            // A glued ordinal ending names the day (`June 31st`): it
+            // counts no unit, and its bare day is no other date.
+            let next = day + 1;
+            let suffixed = c.joins_previous(next) && c.lexeme(next).glued && is_ordinal_suffix(c.word(next));
+            let past = next + usize::from(suffixed);
             // The number may instead start a duration, quantity or the
             // next date (`between March and April 31 May 2026`).
-            return !c.joins_previous(day + 1)
-                || !(crate::lang::english_count_unit(c.word(day + 1))
-                    || matches!(c.word(day + 1), "%" | "°")
-                    || c.chart.starting_at(day).any(|(_, n)| n.dim == DATE || n.dim == super::super::DUR));
+            return !c.joins_previous(next)
+                || !(!suffixed
+                    && (crate::lang::english_count_unit(c.word(next)) || matches!(c.word(next), "%" | "°"))
+                    || c.chart
+                        .starting_at(day)
+                        .any(|(_, n)| (n.dim == DATE || n.dim == super::super::DUR) && n.end as usize > past));
         }
     }
     if !matches!(start.date, DateSpec::Cal { day: 0, .. }) || !c.joins_previous(c.start) {
@@ -168,6 +175,14 @@ pub(in crate::lang::en::time) fn clipped_range(c: &Ctx<'_>, value: &Value) -> bo
     }
     let mut prev = c.start - 1;
     if c.lexeme(c.start).kind != Kind::Numeral {
+        // `the 31st of June to July 5`: the day's digits sit behind
+        // `of` and the glued ordinal ending.
+        if c.word(prev) == "of" && c.joins_previous(prev) {
+            prev -= 1;
+        }
+        if prev > 0 && c.lexeme(prev).glued && is_ordinal_suffix(c.word(prev)) {
+            prev -= 1;
+        }
         return impossible_month_day(c.word(c.start), c.word(prev));
     }
     if c.is_punct(prev, ',') && c.joins_previous(prev) {

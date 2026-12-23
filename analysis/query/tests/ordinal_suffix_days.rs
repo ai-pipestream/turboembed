@@ -125,3 +125,65 @@ fn valid_ordinals_and_quantity_neighbours_bind_unchanged() {
         assert_eq!(got_free, "April 31st 2026");
     }
 }
+
+/// A range that ends on a suffixed impossible day reads like its
+/// plain-digit twin on both profiles: only the valid half binds, and
+/// the end month never becomes the bound (`from May 5 to June 31st` is
+/// not May 5 through June). The ending names the day, so it counts no
+/// unit and its bare day is no second date.
+#[test]
+fn a_suffixed_impossible_range_end_reads_like_its_digit_twin() {
+    for (suffixed, digits, free) in [
+        ("from May 5 to June 31st", "from May 5 to June 31", "June 31st"),
+        ("from May 5th to June 31st", "from May 5th to June 31", "June 31st"),
+        ("May 5 to June 31st", "May 5 to June 31", "June 31st"),
+        ("between May 5 and June 31st", "between May 5 and June 31", "June 31st"),
+        ("May 5 through June 31st", "May 5 through June 31", "June 31st"),
+        ("May 5 - June 31st", "May 5 - June 31", "June 31st"),
+        ("from April 29 to April 31st", "from April 29 to April 31", "April 31st"),
+        ("from May 5 to June 31th", "from May 5 to June 31", "June 31th"),
+        ("from May 5 to June 31ND", "from May 5 to June 31", "June 31ND"),
+        ("May 5 to Sept. 31st", "May 5 to Sept. 31", "Sept 31st"),
+        ("from May 5 2026 to June 31st 2026", "from May 5 2026 to June 31 2026", "June 31st 2026"),
+        ("from March to April 31st", "from March to April 31", "April 31st"),
+        ("from May 5 to June 31st kg", "from May 5 to June 31", "June 31st kg"),
+        ("31st June to 5 July", "31 June to 5 July", "31st June"),
+        ("31st of June to 5 July", "31 June to 5 July", "31st June"),
+        ("31 of June to 5 July", "31 June to 5 July", "31 June"),
+    ] {
+        let twin = both(digits);
+        for ((surfaces, got_free), (want, _)) in both(suffixed).into_iter().zip(twin) {
+            assert_eq!(surfaces, want, "{suffixed}");
+            assert_eq!(surfaces.len(), 1, "{suffixed}: {surfaces:?}");
+            assert!(!surfaces[0].contains("June") && !surfaces[0].contains("April 31"), "{suffixed}: {surfaces:?}");
+            assert_eq!(got_free, free, "{suffixed}");
+        }
+    }
+    // The one-pass profile keeps `from` as a lower bound; the document
+    // profile reads the plain day, as both do for the digit twin.
+    let [(plan, _), (doc, _)] = both("from May 5 to June 31st");
+    assert_eq!((plan, doc), (vec!["from May 5".to_owned()], vec!["May 5".to_owned()]));
+    for (surfaces, got_free) in both("the 31st of June to the 5th of July") {
+        assert_eq!(surfaces, ["the 5th of July".to_owned()]);
+        assert_eq!(got_free, "31st June");
+    }
+}
+
+/// A suffixed day the month can hold still ends or opens its range, and
+/// a suffixed day that starts the next date leaves the month range whole.
+#[test]
+fn valid_suffixed_range_ends_bind_unchanged() {
+    for (query, surfaces) in [
+        ("from May 5 to June 30th", vec!["from May 5 to June 30th"]),
+        ("from May 5 to July 31st", vec!["from May 5 to July 31st"]),
+        ("30th of June to 5 July", vec!["30th of June to 5 July"]),
+        ("the 30th of June to the 5th of July", vec!["the 30th of June to the 5th of July"]),
+        ("between March and April 31st May 2026", vec!["between March and April", "31st May 2026"]),
+        ("between March and April 31 kg", vec!["between March and April", "31 kg"]),
+    ] {
+        for (got, got_free) in both(query) {
+            assert_eq!(got, surfaces, "{query}");
+            assert_eq!(got_free, "", "{query}");
+        }
+    }
+}
