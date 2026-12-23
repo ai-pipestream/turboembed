@@ -95,10 +95,34 @@ pub(crate) fn is_unit(lower: &str) -> bool {
     is_clock_unit(lower) || is_day_unit(lower)
 }
 
+/// `lower` with its combining marks folded as the grammar's accent fold
+/// folds them: every mark in U+0300..=U+036F drops, except a tilde after
+/// `n`, which composes to `ñ`. The unit lists hold each accented spelling
+/// beside its plain twin (`día` beside `dia`, `año` beside `anos`), so a
+/// unit spelled with any mark (`da\u{308}g`, `wee\u{308}k`) matches the
+/// way the lexer read it; a mark never cuts the word before the check.
+fn fold_unit_marks(lower: &str) -> std::borrow::Cow<'_, str> {
+    if lower.is_ascii() || !lower.chars().any(|c| ('\u{300}'..='\u{36f}').contains(&c)) {
+        return lower.into();
+    }
+    let mut folded = String::with_capacity(lower.len());
+    for c in lower.chars() {
+        if ('\u{300}'..='\u{36f}').contains(&c) {
+            if c == '\u{303}' && folded.ends_with('n') {
+                folded.pop();
+                folded.push('ñ');
+            }
+            continue;
+        }
+        folded.push(c);
+    }
+    folded.into()
+}
+
 #[rustfmt::skip]
 fn is_clock_unit(lower: &str) -> bool {
     matches!(
-        lower,
+        fold_unit_marks(lower).as_ref(),
         "second" | "seconds" | "sec" | "secs" | "minute" | "minutes" | "min" | "mins" | "hour" | "hours" | "hr" | "hrs"
             | "night" | "nights" | "segundo" | "segundos" | "seg" | "segs" | "minuto" | "minutos" | "hora" | "horas"
             | "hra" | "hras" | "hs" | "seconde" | "seconden" | "minuut" | "minuten" | "kwartier" | "kwartieren" | "uur" | "uren"
@@ -188,7 +212,7 @@ pub(super) fn ends_in_limit(words: &[&str]) -> bool {
 #[rustfmt::skip]
 pub(super) fn is_day_unit(lower: &str) -> bool {
     matches!(
-        crate::lang_model::compose_es_accents(lower).as_ref(),
+        fold_unit_marks(lower).as_ref(),
         "day" | "days" | "week" | "weeks" | "wk" | "wks" | "fortnight" | "fortnights" | "weekend" | "weekends" | "weekday" | "weekdays"
             | "month" | "months" | "quarter" | "quarters" | "year" | "years" | "yr" | "yrs" | "decade" | "decades" | "día" | "días" | "dia" | "dias"
             | "noche" | "noches" | "semana" | "semanas" | "quincena" | "quincenas" | "finde" | "findes" | "mes" | "meses" | "trimestre" | "trimestres" | "semestre" | "semestres"

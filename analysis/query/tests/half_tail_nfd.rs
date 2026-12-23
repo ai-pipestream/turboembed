@@ -1,8 +1,9 @@
 //! A unit written with a combining accent keeps its tail the composed
 //! spelling keeps: the decomposed `di\u{301}a` of `día` and `an\u{303}o`
 //! of `año` read before a punctuated half tail exactly as `día` and
-//! `año` do, in both analyzers, so no duration reads alone before
-//! `geleden` or `ago` in any spelling.
+//! `año` do, and a mark the accent fold drops the same way (`da\u{308}g`
+//! of `dag`, `wee\u{308}k` of `week`), in both analyzers, so no duration
+//! reads alone before `geleden` or `ago` in any spelling.
 
 use turbo_query::{Date, FilterKind, OnePassQueryAnalyzer, QueryAnalysisProfile};
 
@@ -53,6 +54,12 @@ fn a_decomposed_unit_before_a_half_tail_reads_like_its_composed_twin() {
         ("es", "día", "di\u{301}a", "1 {}, y media ago"),
         ("nl", "maand", "maand", "1 {}, en een half geleden"),
         ("en", "month", "month", "1 {}, and a half ago"),
+        // Marks outside the acute and the tilde fold away like them, so
+        // the decomposed spelling refuses whole the same way: the
+        // diaeresis U+0308 and the grave U+0300 on a Dutch unit.
+        ("nl", "dag", "da\u{308}g", "1 {}, en een half geleden"),
+        ("nl", "dag", "d\u{300}ag", "1 {}, en een half geleden"),
+        ("nl", "week", "wee\u{308}k", "1 {}, and a half ago"),
     ];
     let mut failures = Vec::new();
     for &(language, unit, decomposed_unit, template) in rows {
