@@ -112,7 +112,7 @@ def main():
     char = [weights(rng, CHAR_IN, CHAR_HIDDEN) for _ in range(2)]
     project = [rng.uniform(-0.2, 0.2, (TAGS, WORD_HIDDEN)).astype(np.float32) for _ in range(2)]
     failed = False
-    for batch in (1, 32, 64):
+    for batch in (1, 32, 64, 256):
         for name, seq, inputs in (("word", WORD_SEQ, WORD_IN), ("char", CHAR_SEQ, CHAR_IN)):
             lengths = rng.integers(1, (seq if name == "word" else 12) + 1, batch)
             x = np.zeros((batch, seq, inputs), np.float32)
