@@ -23,12 +23,15 @@ const WRAP_BYTES = 16;
 /** The standalone demo's per-frame limit: its 64 MiB message limit less the wrapping room. */
 export const MAX_FRAME_BYTES = (64 << 20) - WRAP_BYTES;
 
-/**
- * The standalone demo's cap on one upload, and protobuf's ceiling: a gRPC
- * frame carries a u32 length prefix and an encoder stops at an i32, so no
- * limit above 2 GiB is usable and the page never builds past it.
- */
+/** The standalone demo's cap on one upload: the server's default --max-stream-bytes, 2 GiB. */
 export const MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024;
+
+/**
+ * Protobuf's ceiling on one message, 2 GiB: the most an advertised
+ * message limit may be. It holds one frame, not an upload: an upload is
+ * many frames, each a message of its own, so its cap may pass 2 GiB.
+ */
+const MAX_MESSAGE_BYTES = 2 * 1024 * 1024 * 1024;
 
 /** The standalone demo's message limit; MAX_FRAME_BYTES leaves the wrapping room out of it. */
 const MAX_REQUEST_BYTES = MAX_FRAME_BYTES + WRAP_BYTES;
@@ -53,7 +56,7 @@ export function current(): { frameBytes: number; uploadBytes: number } {
   return { frameBytes, uploadBytes };
 }
 
-/** One advertised cap as a byte count the builders can use, or null when it is not one. */
+/** One advertised message limit as a byte count the builders can use, or null when it is not one. */
 function usable(value: bigint | number | undefined, ceiling: number): number | null {
   if (value === undefined) return null;
   const n = typeof value === "bigint" ? Number(value) : value;
@@ -61,17 +64,32 @@ function usable(value: bigint | number | undefined, ceiling: number): number | n
 }
 
 /**
+ * The advertised cap on one upload as a byte count, or null when it is
+ * not one. It has no ceiling of its own: a cap past the largest size a
+ * Blob can report is that size, which no upload passes.
+ */
+function uploadCap(value: bigint | number | undefined): number | null {
+  if (typeof value === "bigint") {
+    if (value <= 0n) return null;
+    return value > BigInt(Number.MAX_SAFE_INTEGER) ? Number.MAX_SAFE_INTEGER : Number(value);
+  }
+  return value !== undefined && Number.isSafeInteger(value) && value > 0 ? value : null;
+}
+
+/**
  * Puts the demo's advertised limits (Describe's max_request_bytes and
  * max_stream_bytes) in force, so the page cuts its frames and uploads to
- * what the demo actually forwards instead of the standalone defaults. A
- * side the demo did not advertise, or advertised as something that is not
- * a positive byte count under the 2 GiB ceiling, keeps its default. A
- * message limit under the wrapping room gives a frame limit of zero, as
- * the bridge's own framing does (turbo-web/src/limits.rs).
+ * what the demo actually forwards instead of the standalone defaults,
+ * also when the server was started with a stream cap over 2 GiB. A side
+ * the demo did not advertise, or advertised as something that is not a
+ * positive byte count, keeps its default, and so does a message limit
+ * over protobuf's 2 GiB ceiling on one message. A message limit under
+ * the wrapping room gives a frame limit of zero, as the bridge's own
+ * framing does (turbo-web/src/limits.rs).
  */
 export function useAdvertisedLimits(maxRequestBytes?: bigint | number, maxStreamBytes?: bigint | number): void {
-  const request = usable(maxRequestBytes, MAX_UPLOAD_BYTES) ?? MAX_REQUEST_BYTES;
-  const stream = usable(maxStreamBytes, MAX_UPLOAD_BYTES) ?? MAX_UPLOAD_BYTES;
+  const request = usable(maxRequestBytes, MAX_MESSAGE_BYTES) ?? MAX_REQUEST_BYTES;
+  const stream = uploadCap(maxStreamBytes) ?? MAX_UPLOAD_BYTES;
   frameBytes = Math.max(0, request - WRAP_BYTES);
   uploadBytes = stream;
 }

@@ -7644,6 +7644,7 @@ function foundList(segs) {
 var WRAP_BYTES = 16;
 var MAX_FRAME_BYTES = (64 << 20) - WRAP_BYTES;
 var MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024;
+var MAX_MESSAGE_BYTES = 2 * 1024 * 1024 * 1024;
 var MAX_REQUEST_BYTES = MAX_FRAME_BYTES + WRAP_BYTES;
 function bytes(b) {
   return b;
@@ -7658,9 +7659,16 @@ function usable(value, ceiling) {
   const n2 = typeof value === "bigint" ? Number(value) : value;
   return Number.isSafeInteger(n2) && n2 > 0 && n2 <= ceiling ? n2 : null;
 }
+function uploadCap(value) {
+  if (typeof value === "bigint") {
+    if (value <= 0n) return null;
+    return value > BigInt(Number.MAX_SAFE_INTEGER) ? Number.MAX_SAFE_INTEGER : Number(value);
+  }
+  return value !== void 0 && Number.isSafeInteger(value) && value > 0 ? value : null;
+}
 function useAdvertisedLimits(maxRequestBytes, maxStreamBytes) {
-  const request = usable(maxRequestBytes, MAX_UPLOAD_BYTES) ?? MAX_REQUEST_BYTES;
-  const stream = usable(maxStreamBytes, MAX_UPLOAD_BYTES) ?? MAX_UPLOAD_BYTES;
+  const request = usable(maxRequestBytes, MAX_MESSAGE_BYTES) ?? MAX_REQUEST_BYTES;
+  const stream = uploadCap(maxStreamBytes) ?? MAX_UPLOAD_BYTES;
   frameBytes = Math.max(0, request - WRAP_BYTES);
   uploadBytes = stream;
 }

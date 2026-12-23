@@ -65,22 +65,45 @@ test("a message limit under the wrapping room gives a zero frame limit, as the b
   useAdvertisedLimits(undefined, undefined);
 });
 
-test("the 2 GiB ceiling bounds what is accepted, and malformed values keep the defaults", () => {
+test("a stream cap raised over 2 GiB is the upload cap: an upload is many messages", () => {
   useAdvertisedLimits(undefined, undefined);
-  // Exactly the ceiling is a usable advertised limit, for both sides.
+  // A server started with --max-stream-bytes 8 GiB: the page builds
+  // uploads up to that, where it stopped at the 2 GiB default before.
+  const GIB = 1024 * 1024 * 1024;
+  useAdvertisedLimits(undefined, BigInt(8 * GIB));
+  assert.deepEqual(current(), { frameBytes: MAX_FRAME_BYTES, uploadBytes: 8 * GIB });
+  // One byte over 2 GiB is a cap like any other.
+  useAdvertisedLimits(undefined, BigInt(MAX_UPLOAD_BYTES) + 1n);
+  assert.equal(current().uploadBytes, MAX_UPLOAD_BYTES + 1);
+  // A cap past the largest size a Blob can report is that size.
+  useAdvertisedLimits(undefined, 2n ** 53n);
+  assert.equal(current().uploadBytes, Number.MAX_SAFE_INTEGER);
+  useAdvertisedLimits(undefined, 2n ** 64n - 1n);
+  assert.equal(current().uploadBytes, Number.MAX_SAFE_INTEGER);
+  useAdvertisedLimits(undefined, undefined);
+});
+
+test("the 2 GiB ceiling bounds one message, and malformed values keep the defaults", () => {
+  useAdvertisedLimits(undefined, undefined);
+  // Exactly the ceiling is a usable advertised message limit.
   useAdvertisedLimits(BigInt(MAX_UPLOAD_BYTES), BigInt(MAX_UPLOAD_BYTES));
   assert.deepEqual(current(), { frameBytes: MAX_UPLOAD_BYTES - 16, uploadBytes: MAX_UPLOAD_BYTES });
-  // One byte over is not: each side falls back to its standalone default,
-  // never to a cap above the ceiling.
+  // One byte over is not: no protobuf message is that long, so the frame
+  // limit falls back to its standalone default. The upload cap beside it
+  // is no message and is taken as advertised.
   useAdvertisedLimits(BigInt(MAX_UPLOAD_BYTES) + 1n, BigInt(MAX_UPLOAD_BYTES) + 1n);
+  assert.deepEqual(current(), { frameBytes: MAX_FRAME_BYTES, uploadBytes: MAX_UPLOAD_BYTES + 1 });
+  useAdvertisedLimits(2n ** 63n, undefined);
   assert.deepEqual(current(), { frameBytes: MAX_FRAME_BYTES, uploadBytes: MAX_UPLOAD_BYTES });
-  // Values that are not positive byte counts fall back the same way,
+  // Values that are not positive byte counts fall back on both sides,
   // including ones protobuf could not even carry.
   useAdvertisedLimits(0n, -1n);
   assert.deepEqual(current(), { frameBytes: MAX_FRAME_BYTES, uploadBytes: MAX_UPLOAD_BYTES });
+  useAdvertisedLimits(0n, 0n);
+  assert.deepEqual(current(), { frameBytes: MAX_FRAME_BYTES, uploadBytes: MAX_UPLOAD_BYTES });
   useAdvertisedLimits(NaN, 1.5);
   assert.deepEqual(current(), { frameBytes: MAX_FRAME_BYTES, uploadBytes: MAX_UPLOAD_BYTES });
-  useAdvertisedLimits(2n ** 63n, 2n ** 63n);
+  useAdvertisedLimits(-5, Number.MAX_SAFE_INTEGER + 2);
   assert.deepEqual(current(), { frameBytes: MAX_FRAME_BYTES, uploadBytes: MAX_UPLOAD_BYTES });
   useAdvertisedLimits(undefined, undefined);
   assert.deepEqual(current(), { frameBytes: MAX_FRAME_BYTES, uploadBytes: MAX_UPLOAD_BYTES });

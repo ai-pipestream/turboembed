@@ -64,8 +64,8 @@ export type DescribeResponse = Message<"turbo.demo.v1.DescribeResponse"> & {
   /**
    * The most one upload forwards in all, gRPC prefixes included: the
    * server's --max-stream-bytes for the in-server workbench, or the
-   * standalone demo's default. The page never builds above this or
-   * protobuf's 2 GiB ceiling, whichever is lower.
+   * standalone demo's default. The page never builds an upload above
+   * this. It may pass 2 GiB: an upload is many messages.
    *
    * @generated from field: uint64 max_stream_bytes = 4;
    */
