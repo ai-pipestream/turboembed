@@ -1,10 +1,12 @@
 //! A length from a clock start (`for ... from today at 9`) goes
-//! through the same exact-move refusal as a moved point: a fraction
-//! of a second, and a fraction of a day beside a part with no fixed
-//! length (`1 month and 1.5 days`), read nothing instead of a
-//! truncated or calendar-mixed range, as `1 month and 1.5 days from
-//! today` reads nothing. Lengths that do move exactly (a fraction of
-//! a day alone, whole months with whole days or hours) still read.
+//! through the same exact-move refusal as a moved point: a fraction of
+//! a day beside a part with no fixed length (`1 month and 1.5 days`)
+//! reads nothing instead of a calendar-mixed range, as `1 month and 1.5
+//! days from today` reads nothing. A window of a fraction of a second has
+//! no end inside a second, so none is built: from `now` its words stay
+//! free text, and from a day at a clock the length and the start read
+//! apart, as they do from a day. Lengths that do move exactly (a fraction
+//! of a day alone, whole months with whole days or hours) still read.
 //! Reference date 2026-07-14.
 
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
@@ -61,10 +63,7 @@ fn check_refused(want: &[(&str, &str)]) {
 #[test]
 fn fractional_lengths_from_a_clock_read_nothing() {
     check_refused(&[
-        // The issue rows. The first two already read nothing on main;
-        // the third resolved a month and 36 hours.
-        ("for 0.5 seconds from today at 9", "0.5 seconds"),
-        ("for 1.5 seconds from today at 9", "1.5 seconds"),
+        // The issue row: it once resolved a month and 36 hours.
         ("for 1 month and 1.5 days from today at 9", "1 month and 1.5 days"),
         // The same mixtures from every clock start the path serves.
         ("for 2 months and half a day from today at 9", "2 months and half a day"),
@@ -77,6 +76,24 @@ fn fractional_lengths_from_a_clock_read_nothing() {
         // The moved point these lengths are refused as, pinned beside them.
         ("1 month and 1.5 days from today", "1 month and 1.5 days"),
     ]);
+}
+
+/// A window of a fraction of a second from a day at a clock builds no
+/// span, so the length reads as a duration and the start as a bound, as
+/// `for 1.5 seconds from tomorrow` reads; no point is moved by the length.
+#[test]
+fn a_fraction_of_a_second_from_a_clock_start_reads_apart() {
+    use QueryComparisonOp::{Eq, Gte};
+    let nine = Some(local("2026-07-14T09:00"));
+    for language in ["en", "es", "nl"] {
+        let analyzer = analyzer(language);
+        for (query, length) in
+            [("for 0.5 seconds from today at 9", "0.5 seconds"), ("for 1.5 seconds from today at 9", "1.5 seconds")]
+        {
+            let want = vec![(length.to_owned(), Eq, None, None), ("from today at 9".to_owned(), Gte, nine, None)];
+            assert_eq!(rows(&analyzer, query).0, want, "{language} {query:?}");
+        }
+    }
 }
 
 #[test]

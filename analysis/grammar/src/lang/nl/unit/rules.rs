@@ -1,7 +1,7 @@
 use super::*;
 use crate::dec::Dec;
 use crate::engine::{Build, Item, glued, glued_word, node, node_if, opt_word, word};
-use crate::lang::nl::{NUM, SCALE};
+use crate::lang::nl::{DOZEN, NUM, SCALE};
 use crate::unit::{Angle, Area, CurrencyUnit, Generic, Volume};
 use crate::value::Quantity;
 use lexicon::Words;
@@ -74,6 +74,12 @@ fn cny_tenths(q: Quantity) -> bool {
     Some(q.unit()) == code_unit("cny") && q.value().shift(1).is_some_and(|n| n.is_integer())
 }
 fn hundredths(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
+    // A dozen count ends in its dozen word and counts items, never
+    // hundredths: `5 euro en een half dozijn` is 5 euro. A counted
+    // minor unit ends in that unit instead and still folds.
+    if v.get(2).is_none() && DUTCH.lexicon().lookup(ctx.word(ctx.end - 1)).iter().any(|e| e.dim == DOZEN) {
+        return None;
+    }
     let Value::Quantity(q) = v[0] else { return None };
     let n = v[1].num()?.value;
     let mut exponent = 2;
@@ -101,6 +107,7 @@ fn hundredths(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
         }
     } else if ctx.after().is_some_and(|i| {
         DUTCH_UNITS.lexicon().lookup(ctx.word(i)).iter().any(|e| matches!(e.dim, RAW | CODE | TIME | SCALE))
+            || DUTCH.lexicon().lookup(ctx.word(i)).iter().any(|e| e.dim == DOZEN)
             || matches!(ctx.word(i), "keer" | "personen" | "half" | "halve")
     }) {
         return None;

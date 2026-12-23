@@ -13,6 +13,7 @@ mod dutch;
 mod entre;
 mod less_head;
 mod tail;
+mod year_pair;
 
 use crate::lang_model::{
     compose_es_accents, es_whitespace_join, is_despues, is_es_business_day_qualifier, is_es_cardinal_token,
@@ -25,6 +26,7 @@ pub(crate) use decade::{bare_decade, bare_decade_end, extend_decade_tail};
 pub(crate) use dutch::splits_dutch_week;
 pub(crate) use less_head::{extend_less_than, extend_menos_head, joined_keeps_negation};
 pub(crate) use tail::{extend_clock_tail, finish_head, include_word_before_day_range, joined_bound, slash_day_trigger};
+pub(crate) use year_pair::spanish_year;
 
 fn token_at<'a>(text: &'a str, starts: &[u32], ends: &[u32], k: usize) -> &'a str {
     text.get(starts[k] as usize..ends[k] as usize).unwrap_or_default()
@@ -34,6 +36,9 @@ fn token_is(text: &str, starts: &[u32], ends: &[u32], k: usize, word: &str) -> b
     token_at(text, starts, ends, k).eq_ignore_ascii_case(word)
 }
 
+/// Bare years do not normally open Spanish windows: [`spanish_year`]
+/// keeps a year with its quarter or range frame, without making every
+/// `de` a trigger.
 fn token_has_digit(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
     token_at(text, starts, ends, k).bytes().any(|b| b.is_ascii_digit())
 }

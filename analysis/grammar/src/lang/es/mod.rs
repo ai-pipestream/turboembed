@@ -16,6 +16,7 @@ pub(crate) mod time;
 pub(crate) mod unit;
 
 pub use time::{SPANISH_TIMES, SpanishTimes};
+pub use unit::is_amount_unit_word;
 
 /// Whether `word`, right after `semana santa`, goes on to name a place
 /// called for a saint: `santa fe`, `santa cruz`, `santa monica`. Only the

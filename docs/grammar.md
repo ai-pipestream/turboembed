@@ -459,7 +459,9 @@ where they choose a reading:
   length that an upper head or a sign compares (`at most 3 hours starting
   tomorrow` compares the length), for the tail of a longer length (`at
   most 2h, and 30 minutes starting tomorrow`), or for a length that is
-  no whole number of seconds (`0.5 seconds starting tomorrow`). A
+  no whole number of seconds (`0.5 seconds starting tomorrow`), though a
+  lower head on such a length bounds the second the moved 00:00 lands
+  in (`more than 1.5 seconds starting tomorrow` is 00:00:01 on). A
   calendar period before a length (`this week, 2 hours starting
   tomorrow`) is no part of it.
 - `less than N <hours, minutes or seconds> after <day>` runs from the
@@ -759,15 +761,25 @@ where they choose a reading:
   may start a sum instead, so it lists nothing: `in 2 days and 1.5 days
   from now` reads only the first phrase.
 - Bounds are whole seconds, so a move by a length that comes to no whole
-  number of seconds is refused, never truncated: `1.5 seconds ago`, `in
-  2.5 seconds` and `within 1.5 seconds` read no time. A fraction of a
-  minute or an hour that comes to whole seconds still reads: `1.5 minutes
-  ago` is 23:58:30 when the reference is midnight. The length is checked
-  as a whole, so `1.01 minutes and 1.4 seconds ago` (62 seconds) is
-  23:58:58. In a query, a comparison of a refused length is refused as a
-  whole: `more than 1.5 seconds ago`, `hace menos de 1,5 segundos` and
-  `meer dan 1,5 seconde geleden` read no filter, not even a duration from
-  their first part, and keep the comparison in the free text.
+  number of seconds reads the second that holds the moved instant, as
+  `2026-07-14T00:00:01.5` does. When the reference is midnight, `1.5
+  seconds ago` is 23:59:58, `0.5 seconds ago` the second before now and
+  `in 2.5 seconds` 00:00:02, never the second after the instant; `1.5
+  secs after 5pm` is 17:00:01 and `1.5 seconds before 5pm` 16:59:58. The
+  TIMEX keeps the fraction (`T17:00:01.5`). A fraction of a minute or an
+  hour that comes to whole seconds reads exactly: `1.5 minutes ago` is
+  23:58:30. The length is checked as a whole, so `1.01 minutes and 1.4
+  seconds ago` (62 seconds) is 23:58:58. An open bound on such a move
+  bounds that second as it bounds a whole move: `more than 1.5 seconds
+  ago` is before 23:59:58, as `more than 2 seconds ago` is. A window of
+  such a length has no end inside a second, so it is refused, never
+  truncated: `within 1.5 seconds`, `next 1.5 seconds` and `for 1.5
+  seconds from 5pm` read no time, and `0.5 seconds starting tomorrow`
+  reads its length and its day apart. In a query, a comparison that
+  reads such a window is refused as a whole: `less than 1.5 seconds ago`,
+  `hace menos de 1,5 segundos` and `minder dan 1,5 seconde geleden` read
+  no filter, not even a duration from their first part, and keep the
+  comparison in the free text.
 - The query also leaves fractional lengths with a shared unit in free
   text when the day has no filter of its own. For example, `week` is
   both English and Dutch, so `1,5 week na vandaag` behaves like
@@ -1024,7 +1036,14 @@ where they choose a reading:
   the following midnight as the exclusive end and measure the duration
   between the numeric bounds. The TIMEX names the endpoints. For example,
   `monday to friday` includes Friday, `from may to july` ends on August 1
-  and `from Q1 2020 to Q2 2020` ends on 2020-07-01.
+  and `from Q1 2020 to Q2 2020` ends on 2020-07-01. Spanish `del T1
+  2020 al T2 2020` has the same bounds. `del 2019 al 2020`, `de 2019
+  a 2020` and `entre 2019 y 2020` include both years in one range. The
+  pair frame opens no window when a price sign or a currency or unit
+  word claims the second number (`pisos de 1500 a 2000 euros`, `de
+  1000 a 2000 metros`), and only when both endpoints lie within a
+  century of the reference date, so page and street numbers (`páginas
+  de 1200 a 1300`, `calle de 1500 a 1600`) name no year range either.
   Explicit boundaries (`to the start of july`) and ranges stated as a
   duration keep their resolved bounds.
 - A relative period that is the upper bound of a query range takes in the
