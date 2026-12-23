@@ -1,0 +1,90 @@
+e11	2026-06-30	en	document		
+e11	2026-06-30	en	query		
+e11	2026-06-30	en	planner		walnut desk lamps
+e13	2026-06-30	en	document		
+e13	2026-06-30	en	query		
+e13	2026-06-30	en	planner	10:19|16:19|Money|Lt|83 USD	backpacks
+n14	2026-06-30	en	planner	6:11|6:11|Quantity|Eq|17 kg	grind
+s15	2026-06-30	en	planner	15:26|15:26|Date|Range|[1784764800,1784851200)	café entradas
+n16	2026-06-30	en	planner	16:21|16:21|Time|Range|[67620,67680)	concertkaartjes
+s19	2026-06-30	en	planner	7:37|7:37|DateRange|Range|[1785283200,1786060800)	trenes
+e11	2026-07-14	en	document		
+e11	2026-07-14	en	query		
+e11	2026-07-14	en	planner		walnut desk lamps
+e13	2026-07-14	en	document		
+e13	2026-07-14	en	query		
+e13	2026-07-14	en	planner	10:19|16:19|Money|Lt|83 USD	backpacks
+n14	2026-07-14	en	planner	6:11|6:11|Quantity|Eq|17 kg	grind
+s15	2026-07-14	en	planner	15:26|15:26|Date|Range|[1784764800,1784851200)	café entradas
+n16	2026-07-14	en	planner	16:21|16:21|Time|Range|[67620,67680)	concertkaartjes
+s19	2026-07-14	en	planner	7:37|7:37|DateRange|Range|[1785283200,1786060800)	trenes
+e11	2026-08-01	en	document		
+e11	2026-08-01	en	query		
+e11	2026-08-01	en	planner		walnut desk lamps
+e13	2026-08-01	en	document		
+e13	2026-08-01	en	query		
+e13	2026-08-01	en	planner	10:19|16:19|Money|Lt|83 USD	backpacks
+n14	2026-08-01	en	planner	6:11|6:11|Quantity|Eq|17 kg	grind
+s15	2026-08-01	en	planner	15:26|15:26|Date|Range|[1816300800,1816387200)	café entradas
+n16	2026-08-01	en	planner	16:21|16:21|Time|Range|[67620,67680)	concertkaartjes
+s19	2026-08-01	en	planner	7:37|7:37|DateRange|Range|[1785283200,1786060800)	trenes
+e11	2026-06-30	es	planner		walnut desk lamps
+e13	2026-06-30	es	planner	10:19|16:19|Money|Lt|83 USD	backpacks
+n14	2026-06-30	es	planner	6:11|6:11|Quantity|Eq|17 kg	grind
+s15	2026-06-30	es	document	15:26|15:26|Date|None|1784764800,_	
+s15	2026-06-30	es	query	15:26|15:26|Date|None|1784764800,_	
+s15	2026-06-30	es	planner	15:26|15:26|Date|Range|[1784764800,1784851200)	café entradas
+n16	2026-06-30	es	planner	16:21|16:21|Time|Range|[67620,67680)	concertkaartjes
+s19	2026-06-30	es	document	7:37|7:37|DateRange|None|1785283200,1785974400	
+s19	2026-06-30	es	query	7:37|7:37|DateRange|None|1785283200,1785974400	
+s19	2026-06-30	es	planner	7:37|7:37|DateRange|Range|[1785283200,1786060800)	trenes
+e11	2026-07-14	es	planner		walnut desk lamps
+e13	2026-07-14	es	planner	10:19|16:19|Money|Lt|83 USD	backpacks
+n14	2026-07-14	es	planner	6:11|6:11|Quantity|Eq|17 kg	grind
+s15	2026-07-14	es	document	15:26|15:26|Date|None|1784764800,_	
+s15	2026-07-14	es	query	15:26|15:26|Date|None|1784764800,_	
+s15	2026-07-14	es	planner	15:26|15:26|Date|Range|[1784764800,1784851200)	café entradas
+n16	2026-07-14	es	planner	16:21|16:21|Time|Range|[67620,67680)	concertkaartjes
+s19	2026-07-14	es	document	7:37|7:37|DateRange|None|1785283200,1785974400	
+s19	2026-07-14	es	query	7:37|7:37|DateRange|None|1785283200,1785974400	
+s19	2026-07-14	es	planner	7:37|7:37|DateRange|Range|[1785283200,1786060800)	trenes
+e11	2026-08-01	es	planner		walnut desk lamps
+e13	2026-08-01	es	planner	10:19|16:19|Money|Lt|83 USD	backpacks
+n14	2026-08-01	es	planner	6:11|6:11|Quantity|Eq|17 kg	grind
+s15	2026-08-01	es	document	15:26|15:26|Date|None|1816300800,_	
+s15	2026-08-01	es	query	15:26|15:26|Date|None|1816300800,_	
+s15	2026-08-01	es	planner	15:26|15:26|Date|Range|[1816300800,1816387200)	café entradas
+n16	2026-08-01	es	planner	16:21|16:21|Time|Range|[67620,67680)	concertkaartjes
+s19	2026-08-01	es	document	7:37|7:37|DateRange|None|1785283200,1785974400	
+s19	2026-08-01	es	query	7:37|7:37|DateRange|None|1785283200,1785974400	
+s19	2026-08-01	es	planner	7:37|7:37|DateRange|Range|[1785283200,1786060800)	trenes
+e11	2026-06-30	nl	planner		walnut desk lamps
+e13	2026-06-30	nl	planner	10:19|16:19|Money|Lt|83 USD	backpacks
+n14	2026-06-30	nl	document		
+n14	2026-06-30	nl	query		
+n14	2026-06-30	nl	planner	6:11|6:11|Quantity|Eq|17 kg	grind
+s15	2026-06-30	nl	planner	15:26|15:26|Date|Range|[1784764800,1784851200)	café entradas
+n16	2026-06-30	nl	document	16:21|16:21|Time|None|67620,_	
+n16	2026-06-30	nl	query	16:21|16:21|Time|None|67620,_	
+n16	2026-06-30	nl	planner	16:21|16:21|Time|Range|[67620,67680)	concertkaartjes
+s19	2026-06-30	nl	planner	7:37|7:37|DateRange|Range|[1785283200,1786060800)	trenes
+e11	2026-07-14	nl	planner		walnut desk lamps
+e13	2026-07-14	nl	planner	10:19|16:19|Money|Lt|83 USD	backpacks
+n14	2026-07-14	nl	document		
+n14	2026-07-14	nl	query		
+n14	2026-07-14	nl	planner	6:11|6:11|Quantity|Eq|17 kg	grind
+s15	2026-07-14	nl	planner	15:26|15:26|Date|Range|[1784764800,1784851200)	café entradas
+n16	2026-07-14	nl	document	16:21|16:21|Time|None|67620,_	
+n16	2026-07-14	nl	query	16:21|16:21|Time|None|67620,_	
+n16	2026-07-14	nl	planner	16:21|16:21|Time|Range|[67620,67680)	concertkaartjes
+s19	2026-07-14	nl	planner	7:37|7:37|DateRange|Range|[1785283200,1786060800)	trenes
+e11	2026-08-01	nl	planner		walnut desk lamps
+e13	2026-08-01	nl	planner	10:19|16:19|Money|Lt|83 USD	backpacks
+n14	2026-08-01	nl	document		
+n14	2026-08-01	nl	query		
+n14	2026-08-01	nl	planner	6:11|6:11|Quantity|Eq|17 kg	grind
+s15	2026-08-01	nl	planner	15:26|15:26|Date|Range|[1816300800,1816387200)	café entradas
+n16	2026-08-01	nl	document	16:21|16:21|Time|None|67620,_	
+n16	2026-08-01	nl	query	16:21|16:21|Time|None|67620,_	
+n16	2026-08-01	nl	planner	16:21|16:21|Time|Range|[67620,67680)	concertkaartjes
+s19	2026-08-01	nl	planner	7:37|7:37|DateRange|Range|[1785283200,1786060800)	trenes

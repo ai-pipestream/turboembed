@@ -12,7 +12,7 @@ use std::time::{Duration, Instant, SystemTime};
 use tonic::Request;
 use tonic::metadata::MetadataValue;
 use tonic::transport::Channel;
-use turbo::bundle::sha256_hex;
+use turbo::bundle::{Bundle, sha256_hex};
 use turbo::record::{self, BundleId, Device, GpuClock, Library, Machine, utc};
 use turbo_kserve::config::{
     BatchingConfig, DEFAULT_MAX_MESSAGE_BYTES, DEFAULT_MAX_QUEUED_ROWS, Device as ServedOn, ModelConfig,
@@ -25,7 +25,7 @@ use turbo_kserve::{PRIORITY_HEADER, Serve, Server};
 use super::{Batching, Latency, Run, SERVING_DIR, SERVING_RECORD_VERSION, ServingRecord, Workload, write};
 use crate::api::{Runtime, field};
 use crate::gpu_clock::Window;
-use crate::measure::{library_settings, percentile};
+use crate::measure::{library_settings, loaded_artifact, percentile};
 use crate::throughput::CargoBuild;
 use crate::{BUILD_CHANGES, BUILD_COMMIT, Result, check_build, check_not_testdata, git};
 
@@ -122,10 +122,12 @@ fn subject(plan: &Plan) -> Result<Subject> {
     if si.max_batch < 2 {
         return Err(format!("a session of this bundle takes {} row: nothing to batch", si.max_batch));
     }
+    let manifest = Bundle::open(&plan.bundle).map_err(|e| e.message)?.manifest;
+    let graph_input = loaded_artifact(&manifest, &field(&mi.artifact_sha256))?.graph_input;
     Ok(Subject {
         index,
         host_cpu,
-        settings: library_settings(&field(&d.backend), &si),
+        settings: library_settings(&field(&d.backend), &si, graph_input),
         d,
         bundle: BundleId {
             model_id: field(&mi.model_id),

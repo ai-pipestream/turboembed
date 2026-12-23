@@ -60,6 +60,9 @@ fn quarters(first: &str, last: &str) -> Vec<i64> {
 /// the point to sample).
 fn pairs() -> Vec<(&'static str, &'static str, i64, Vec<i64>)> {
     let past = || days("2026-05-01T00:00:00", "2026-07-14T00:00:00");
+    // The side of a strict ago window ends at the reference instant,
+    // so its noons run to the day before it.
+    let past_to_now = || days("2026-05-01T00:00:00", "2026-07-13T00:00:00");
     let future = || days("2026-07-14T00:00:00", "2026-09-30T00:00:00");
     let after_christmas = || days("2026-12-26T00:00:00", "2027-02-28T00:00:00");
     let before_christmas = || days("2026-11-01T00:00:00", "2026-12-24T00:00:00");
@@ -91,8 +94,8 @@ fn pairs() -> Vec<(&'static str, &'static str, i64, Vec<i64>)> {
         (
             "less than 1 week and 0 hours ago",
             "no less than 1 week and 0 hours ago",
-            noon("2026-07-07T00:00:00"),
-            past(),
+            at("2026-07-07T00:00:00"),
+            past_to_now(),
         ),
         (
             "more than 1 week and 0 hours ago",
@@ -106,9 +109,9 @@ fn pairs() -> Vec<(&'static str, &'static str, i64, Vec<i64>)> {
             noon("2026-12-18T00:00:00"),
             before_christmas(),
         ),
-        ("less than 3 days ago", "no less than 3 days ago", noon("2026-07-11T00:00:00"), past()),
-        ("less than 3 days ago", "not less than 3 days ago", noon("2026-07-11T00:00:00"), past()),
-        ("less than 2 weeks ago", "no less than 2 weeks ago", noon("2026-06-30T00:00:00"), past()),
+        ("less than 3 days ago", "no less than 3 days ago", at("2026-07-11T00:00:00"), past_to_now()),
+        ("less than 3 days ago", "not less than 3 days ago", at("2026-07-11T00:00:00"), past_to_now()),
+        ("less than 2 weeks ago", "no less than 2 weeks ago", at("2026-06-30T00:00:00"), past_to_now()),
         ("more than 3 days ago", "no more than 3 days ago", noon("2026-07-11T00:00:00"), past()),
         ("more than 3 days ago", "not more than 3 days ago", noon("2026-07-11T00:00:00"), past()),
         ("less than 3 days from now", "no less than 3 days from now", noon("2026-07-17T00:00:00"), future()),
@@ -163,9 +166,9 @@ fn pairs() -> Vec<(&'static str, &'static str, i64, Vec<i64>)> {
         ("in under 3 days", "in no under 3 days", noon("2026-07-17T00:00:00"), future()),
         ("in fewer than 3 days", "in no fewer than 3 days", noon("2026-07-17T00:00:00"), future()),
         ("in less than 3 days", "in no less than 3 days", noon("2026-07-17T00:00:00"), future()),
-        ("hace under 3 días", "hace no under 3 días", noon("2026-07-11T00:00:00"), past()),
-        ("hace fewer than 3 días", "hace no fewer than 3 días", noon("2026-07-11T00:00:00"), past()),
-        ("hace menos de 3 días", "hace no menos de 3 días", noon("2026-07-11T00:00:00"), past()),
+        ("hace under 3 días", "hace no under 3 días", at("2026-07-11T00:00:00"), past_to_now()),
+        ("hace fewer than 3 días", "hace no fewer than 3 días", at("2026-07-11T00:00:00"), past_to_now()),
+        ("hace menos de 3 días", "hace no menos de 3 días", at("2026-07-11T00:00:00"), past_to_now()),
     ]
 }
 
@@ -226,10 +229,10 @@ fn less_than_and_no_less_than_split_the_days_beside_a_named_point() {
 fn a_strict_upper_head_is_the_window_between_the_moved_day_and_the_point() {
     use QueryComparisonOp::Range;
     let rows = [
-        ("less than 3 days ago", "2026-07-12T00:00:00", "2026-07-15T00:00:00"),
-        ("less than 2 weeks ago", "2026-07-01T00:00:00", "2026-07-15T00:00:00"),
+        ("less than 3 days ago", "2026-07-11T00:00:00", "2026-07-14T00:00:00"),
+        ("less than 2 weeks ago", "2026-06-30T00:00:00", "2026-07-14T00:00:00"),
         ("less than 3 days from now", "2026-07-14T00:00:00", "2026-07-17T00:00:00"),
-        ("less than 1 week and 0 hours ago", "2026-07-08T00:00:00", "2026-07-15T00:00:00"),
+        ("less than 1 week and 0 hours ago", "2026-07-07T00:00:00", "2026-07-14T00:00:00"),
         ("less than 1 week and 0 hours from today", "2026-07-15T00:00:00", "2026-07-21T00:00:00"),
         ("menos de 1 semana y 0 horas antes de navidad", "2026-12-19T00:00:00", "2026-12-25T00:00:00"),
         ("in less than 3 days", "2026-07-14T00:00:00", "2026-07-17T00:00:00"),
@@ -237,8 +240,8 @@ fn a_strict_upper_head_is_the_window_between_the_moved_day_and_the_point() {
         ("in under 3 days", "2026-07-14T00:00:00", "2026-07-17T00:00:00"),
         ("in fewer than 3 days", "2026-07-14T00:00:00", "2026-07-17T00:00:00"),
         ("in under 3 hours", "2026-07-14T00:00:00", "2026-07-14T03:00:00"),
-        ("hace under 3 días", "2026-07-12T00:00:00", "2026-07-15T00:00:00"),
-        ("hace fewer than 3 días", "2026-07-12T00:00:00", "2026-07-15T00:00:00"),
+        ("hace under 3 días", "2026-07-11T00:00:00", "2026-07-14T00:00:00"),
+        ("hace fewer than 3 días", "2026-07-11T00:00:00", "2026-07-14T00:00:00"),
         ("en under 3 días", "2026-07-14T00:00:00", "2026-07-17T00:00:00"),
         ("less than 3 days after christmas", "2026-12-26T00:00:00", "2026-12-28T00:00:00"),
         ("less than 3 days before christmas", "2026-12-23T00:00:00", "2026-12-25T00:00:00"),
@@ -250,7 +253,7 @@ fn a_strict_upper_head_is_the_window_between_the_moved_day_and_the_point() {
         ("less than 3 days after tomorrow", "2026-07-16T00:00:00", "2026-07-18T00:00:00"),
         ("less than 3 days after may 20", "2027-05-21T00:00:00", "2027-05-23T00:00:00"),
         ("less than 3 days after march 31", "2027-04-01T00:00:00", "2027-04-03T00:00:00"),
-        ("hace menos de 3 días", "2026-07-12T00:00:00", "2026-07-15T00:00:00"),
+        ("hace menos de 3 días", "2026-07-11T00:00:00", "2026-07-14T00:00:00"),
         ("en menos de 3 días", "2026-07-14T00:00:00", "2026-07-17T00:00:00"),
         ("menos de 3 días antes de navidad", "2026-12-23T00:00:00", "2026-12-25T00:00:00"),
         ("menos de 3 días después de navidad", "2026-12-26T00:00:00", "2026-12-28T00:00:00"),
@@ -260,7 +263,11 @@ fn a_strict_upper_head_is_the_window_between_the_moved_day_and_the_point() {
         let analyzer = analyzer(lang);
         for (query, start, end) in rows {
             let got = bounds(&analyzer, lang, query);
-            let want = (Range, Some(at(start)), Some(at(end)), true, false);
+            // A window into the past from now leaves the moved instant
+            // out and takes now in; the other windows take their first
+            // day in and leave their last out.
+            let ago = end == "2026-07-14T00:00:00" && start < "2026-07-14T00:00:00";
+            let want = (Range, Some(at(start)), Some(at(end)), !ago, ago);
             if got != want {
                 failures.push(format!("{lang} `{query}`: {got:?}, want {want:?}"));
             }
@@ -340,12 +347,13 @@ fn every_strict_upper_head_reads_the_window_and_splits_with_its_negation() {
     let now = at("2026-07-14T00:00:00");
     let day = |s: &str| Some(at(&format!("{s}T00:00:00")));
     let window = |s: &str, e: &str| (Range, day(s), day(e), true, false);
-    let past = days("2026-05-01T00:00:00", "2026-07-14T00:00:00");
+    let ago_window = |s: &str, e: &str| (Range, day(s), day(e), false, true);
+    let past = days("2026-05-01T00:00:00", "2026-07-13T00:00:00");
     let future = days("2026-07-14T00:00:00", "2026-09-30T00:00:00");
     let after_today = days("2026-07-15T00:00:00", "2026-09-30T00:00:00");
     let tails = [
-        ("3 days ago", window("2026-07-12", "2026-07-15"), noon("2026-07-11T00:00:00"), &past),
-        ("2 weeks ago", window("2026-07-01", "2026-07-15"), noon("2026-06-30T00:00:00"), &past),
+        ("3 days ago", ago_window("2026-07-11", "2026-07-14"), at("2026-07-11T00:00:00"), &past),
+        ("2 weeks ago", ago_window("2026-06-30", "2026-07-14"), at("2026-06-30T00:00:00"), &past),
         ("3 days from now", window("2026-07-14", "2026-07-17"), noon("2026-07-17T00:00:00"), &future),
         ("3 days later", window("2026-07-14", "2026-07-17"), noon("2026-07-17T00:00:00"), &future),
         ("3 days from today", window("2026-07-15", "2026-07-17"), noon("2026-07-17T00:00:00"), &after_today),
@@ -427,9 +435,14 @@ fn empty_strict_windows_keep_their_words_and_mask_inner_dates() {
             );
         }
         let today = at("2026-07-14T12:00:00");
-        assert!(holds(&bounds(&analyzer, lang, "no less than 0 days ago"), today));
-        assert!(holds(&bounds(&analyzer, lang, "hace no menos de 0 días"), today));
-        assert!(holds(&bounds(&analyzer, lang, "less than 1 day ago"), today));
+        // An ago head is bounded at the reference instant, so its
+        // samples are that instant and the noon before it.
+        let now = at("2026-07-14T00:00:00");
+        let before_now = at("2026-07-13T12:00:00");
+        assert!(holds(&bounds(&analyzer, lang, "no less than 0 days ago"), now));
+        assert!(holds(&bounds(&analyzer, lang, "no less than 0 days ago"), before_now));
+        assert!(holds(&bounds(&analyzer, lang, "hace no menos de 0 días"), before_now));
+        assert!(holds(&bounds(&analyzer, lang, "less than 1 day ago"), before_now));
         let tomorrow = today + DAY_SECONDS;
         assert!(holds(&bounds(&analyzer, lang, "no less than 1 day from today"), tomorrow));
         assert!(holds(&bounds(&analyzer, lang, "less than 2 days from today"), tomorrow));
