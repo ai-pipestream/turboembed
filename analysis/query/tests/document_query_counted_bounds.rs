@@ -380,3 +380,35 @@ fn dutch_slanted_sign_reads_a_length() {
     }
     assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
+
+/// A sum of lengths before a timestamp is one length: its last term alone
+/// moves no instant (`1 day and 12 hours before 2026-12-25T15:00` is not
+/// 03:00 that day), so the sum keeps its own reading and the timestamp the
+/// relation's bound on both paths. One counted length still moves it.
+#[test]
+fn a_sum_of_lengths_before_a_timestamp_moves_no_instant_by_its_last_term() {
+    use QueryComparisonOp::{Eq, Gt, Lt, Range};
+    use Relation::{After, Before, None as Plain};
+    const BOUND: Want = ("before 2026-12-25T15:00", Before, Lt);
+    const AFTER: Want = ("after 2026-07-20T10:00", After, Gt);
+    check(
+        "en",
+        &[
+            ("1 day and 12 hours before 2026-12-25T15:00", &[("1 day and 12 hours", Plain, Eq), BOUND]),
+            ("2 days and 3 hours after 2026-07-20T10:00", &[("2 days and 3 hours", Plain, Eq), AFTER]),
+            ("2 days 3 hours after 2026-07-20T10:00", &[("2 days 3 hours", Plain, Eq), AFTER]),
+            ("2 days, 3 hours after 2026-07-20T10:00", &[("2 days, 3 hours", Plain, Eq), AFTER]),
+            ("1 hour and 30 minutes before 2026-12-25T15:00", &[("1 hour and 30 minutes", Plain, Eq), BOUND]),
+            // Controls: one length moves the instant, also after a word that is no unit.
+            ("12 hours before 2026-12-25T15:00", &[("12 hours before 2026-12-25T15:00", Plain, Range)]),
+            ("backup and 12 hours before 2026-12-25T15:00", &[("12 hours before 2026-12-25T15:00", Plain, Range)]),
+        ],
+    );
+    check(
+        "es",
+        &[(
+            "1 día y 12 horas antes de 2026-12-25T15:00",
+            &[("1 día y 12 horas", Plain, Eq), ("antes de 2026-12-25T15:00", Before, Lt)],
+        )],
+    );
+}

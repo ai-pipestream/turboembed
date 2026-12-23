@@ -100,6 +100,25 @@ fn spelled_span(before: &str, words: &[(usize, &str)]) -> bool {
     rest.trim_end_matches(super::super::comparison::horizontal_space).ends_with(|c: char| c.is_ascii_digit())
 }
 
+/// Whether the count closes a sum of lengths: `1 day and 12 hours`, `2
+/// days 3 hours`, `2 days, 3 hours`, Spanish `1 día y 12 horas`. The last
+/// term alone is not the length moved, so the sum keeps its own reading.
+fn summed(before: &str, units: &[(&str, i64)]) -> bool {
+    let space = super::super::comparison::horizontal_space;
+    let last_word = |text: &str| -> usize {
+        text.char_indices().rev().take_while(|&(_, c)| identifier(c)).last().map_or(text.len(), |(i, _)| i)
+    };
+    let mut rest = before.trim_end_matches(space);
+    rest = rest.strip_suffix(',').unwrap_or(rest).trim_end_matches(space);
+    let mut at = last_word(rest);
+    if matches!(rest[at..].to_lowercase().as_str(), "and" | "y" | "e") {
+        rest = rest[..at].trim_end_matches(space);
+        rest = rest.strip_suffix(',').unwrap_or(rest).trim_end_matches(space);
+        at = last_word(rest);
+    }
+    units.iter().any(|&(unit, _)| rest[at..].eq_ignore_ascii_case(unit))
+}
+
 /// A bare counted length immediately before the relation phrase at
 /// `phrase_start`, and the signed seconds it moves the instant:
 /// negative before, positive after. The count is an unsigned integer
@@ -135,7 +154,13 @@ pub(super) fn counted_move(
     };
     let (mut back, mut ahead) = (before.chars().rev(), after.chars());
     let (b1, a1) = (back.next(), ahead.next());
-    if mark(b1) || mark(a1) || span(b1, back.next()) || span(a1, ahead.next()) || spelled_span(before, &words) {
+    if mark(b1)
+        || mark(a1)
+        || span(b1, back.next())
+        || span(a1, ahead.next())
+        || spelled_span(before, &words)
+        || summed(before, units)
+    {
         return None;
     }
     if !count.bytes().all(|b| b.is_ascii_digit()) {
