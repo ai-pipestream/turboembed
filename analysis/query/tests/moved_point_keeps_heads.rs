@@ -1,12 +1,10 @@
 //! A move from a point never takes the words out from under a head that
 //! no rule reads with it. `less than 3 hours before tomorrow at 9`,
-//! `within 3 hours after today` and `less than 3 hours after now` keep
-//! the length with its head and the point with its bound, as they read
-//! before a move in hours started at a clock or at a day's 00:00. A
-//! negated head before a day already moved has its rule instead, as it
-//! does before a named day: `no less than 3 days before 2 days ago`
-//! binds the moved instant, the way its clock-unit twin does. A dated
-//! clock that starts a range is not moved either.
+//! `within 3 hours after today`, `less than 3 hours after now` and `no
+//! less than 3 days before 2 days ago` keep the length with its head and
+//! the point with its bound, as they read before a move in hours started
+//! at a clock or at a day's 00:00. A dated clock that starts a range is
+//! not moved either.
 
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
@@ -211,41 +209,48 @@ fn less_than_after_now_keeps_two_readings() {
     );
 }
 
-/// A negated head before or from a day already moved binds the moved
-/// instant, as its clock-unit twin does: `no less than 3 days before
-/// 2 days ago` is the instant three days before that day or earlier,
-/// not the three days before it. The strict `less than` stays the
-/// window between the two days, and `no more than` before the moved
-/// day keeps the day grain its named-day reading has.
+/// A window of days before or from a day already moved has no rule that
+/// takes `no` or `not` with it, so the negation stays on the length: `no
+/// less than 3 days before 2 days ago` is not the three days before.
 #[test]
-fn a_negated_head_before_a_moved_day_binds_the_moved_instant() {
+fn no_before_a_window_from_a_moved_day_keeps_its_negation() {
     let (landed, earlier) = (at("2026-07-12T00:00"), at("2026-07-10T00:00"));
     check(
         "en",
         &[
-            one("no less than 3 days before 2 days ago", Lte, None, at("2026-07-09T00:00")),
-            one("not less than 3 days before 2 days ago", Lte, None, at("2026-07-09T00:00")),
-            one("no less than 3 days from 2 days ago", Gte, at("2026-07-15T00:00"), None),
+            (
+                "no less than 3 days before 2 days ago",
+                vec![row("no less than 3 days", Gte, None, None), row("before 2 days ago", Lt, None, landed)],
+            ),
+            (
+                "not less than 3 days before 2 days ago",
+                vec![row("not less than 3 days", Gte, None, None), row("before 2 days ago", Lt, None, landed)],
+            ),
+            (
+                "no less than 3 days from 2 days ago",
+                vec![row("no less than 3 days", Gte, None, None), row("from 2 days ago", Gte, landed, None)],
+            ),
             one("less than 3 days before 2 days ago", Range, earlier, landed),
             one("no less than 3 days after 2 days ago", Gte, at("2026-07-15T00:00"), None),
             // A negated `more than` is one bound the other way, as it is from a named day.
-            one("not more than 3 days after 2 days ago", Lte, None, at("2026-07-15T00:00")),
-            // The 72-hour twins the flipped whole-day rows here claim parity with.
+            one("not more than 3 days after 2 days ago", Lt, None, at("2026-07-16T00:00")),
+            // The same span in hours bounds the instant, where whole days keep the day.
             one("not more than 72 hours after 2 days ago", Lte, None, at("2026-07-15T00:00")),
             one("no more than 3 days before 2 days ago", Gte, at("2026-07-09T00:00"), None),
             one("no more than 3 days after today", Lt, None, at("2026-07-18T00:00")),
-            one("more than 3 days after 2 days ago", Gt, at("2026-07-15T00:00"), None),
+            one("more than 3 days after 2 days ago", Gte, at("2026-07-16T00:00"), None),
             one("more than 72 hours after 2 days ago", Gt, at("2026-07-15T00:00"), None),
-            // Before today the written clock length counts from now at
-            // the reference instant, so the bound closes at the same
-            // instant its hours twin names.
-            one("no less than 3 days before today", Lte, None, at("2026-07-11T00:00")),
+            // From a day not moved the negated head has its rule.
+            one("no less than 3 days before today", Lt, None, at("2026-07-12T00:00")),
         ],
     );
     check(
         "es",
         &[
-            one("no menos de 3 días antes de hace 2 días", Lte, None, at("2026-07-09T00:00")),
+            (
+                "no menos de 3 días antes de hace 2 días",
+                vec![row("no menos de 3 días", Gte, None, None), row("antes de hace 2 días", Lt, None, landed)],
+            ),
             one("menos de 3 días antes de hace 2 días", Range, earlier, landed),
         ],
     );

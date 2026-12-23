@@ -69,13 +69,7 @@ fn bound(c: &Ctx<'_>, cue: ComparisonCue, point: Point, past: bool, first: usize
     // moved instant. A length with no exact move keeps its words in a
     // node of its own, which reads nothing, so no part of the phrase
     // reads alone (`under a month and a half after 2026-07-01` bounds
-    // nothing). An inclusive lower head into the past closes at the
-    // moved instant for a whole-day span too, as its clock-unit twin
-    // does: `at least 2 days before friday` and `at least 48 hours
-    // before friday` close at the moved day at 00:00, never a day
-    // apart. A strict lower head already closed there (`over 2 days
-    // before friday` reads as `over 48 hours before friday` does) and
-    // keeps the day grain `greater than` shares with `more than`.
+    // nothing).
     // A strict upper head reads a window, and a window ends on a whole
     // second, so a move by a fraction of a second bounds nothing there
     // (`less than 1.5 seconds ago`, `menos de 1,5 segundos después`). Any
@@ -83,12 +77,7 @@ fn bound(c: &Ctx<'_>, cue: ComparisonCue, point: Point, past: bool, first: usize
     if cue == ComparisonCue::Lt && !adjacent && point.shift.subsecond().is_none_or(|(_, rest)| rest != 0) {
         return None;
     }
-    let lower_past = cue == ComparisonCue::Gte && past;
-    let exact = if lower_past {
-        point.shift.clocked().unwrap_or_else(|| point.shift.exact_move().unwrap_or(point.shift))
-    } else {
-        point.shift.exact_move().unwrap_or(point.shift)
-    };
+    let exact = point.shift.exact_move().unwrap_or(point.shift);
     // From today a strict upper head keeps the fraction of a day as
     // it is, as before: its day window has no fraction to stop at, so
     // `under 1.5 days after today` still reads nothing, where a

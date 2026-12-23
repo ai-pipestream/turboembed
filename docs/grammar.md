@@ -699,29 +699,19 @@ where they choose a reading:
   before 12:00 on 2026-12-26, and `at most 36 hours after christmas`
   is that instant or earlier, as `at most 1.5 days after christmas`
   is. This parity covers comparison-cue heads only; distributive
-  heads (`cada`, `every`) are not cue heads and are untouched. An
-  inclusive lower head into the past closes at the moved instant for
-  a whole-day span too, as the same span in clock units does:
-  `at least 2 days before friday` is the moved day at 00:00 or
-  earlier, exactly as `at least 48 hours before friday` is, and the
-  negated lower heads (`no less than`, `no fewer than` and their kin)
-  twin the same way after a day as before it. From a day already
-  moved (`2 days ago` lands on its own day), a whole-day move binds
-  the instant under a cue head, as its clock spelling does: `under
-  2 days after 2 days ago` and `under 48 hours after 2 days ago` are
-  both before 00:00 on 2026-07-14, and `at most` and the negated
-  heads there read as their hours twins do. A named day keeps the
-  day grain a whole-day move has always had there: under a strict
-  upper head it is the moved day window (`under 2 days after
-  christmas` is the day after Christmas), an inclusive upper head
-  runs through the moved day whole (`at most 2 days after
-  christmas` ends with 2026-12-27) and a strict lower head starts
-  the day after it (`over 2 days after christmas`), where the same
-  spans in clock units bound the moved instant itself; before a
-  named day only the strict upper heads keep that window. `less
-  than` and `more than` keep their own day-grain windows and bounds. From
+  heads (`cada`, `every`) are not cue heads and are untouched. A
+  whole number of days or weeks keeps the day grain under every head
+  instead: the day the move lands on belongs to the inclusive heads
+  whole, and never to the strict ones, in both directions ("Comparator
+  heads on a moved point" below). So `at least 3 days ago` runs
+  through 2026-07-11, the day `3 days ago` names, and `at least 2 days
+  before friday` through 2026-07-15, where `at least 48 hours before
+  friday` stops at 00:00 on that day; `at most 2 days after christmas`
+  ends with 2026-12-27 and `over 2 days after christmas` starts the
+  day after it. `analysis/query/tests/cue_whole_day_shifts.rs` checks
+  that grain under every cue head. From
   today, an anchor that lands on today included, the whole-day
-  spelling keeps that same named-day grain, while a written clock
+  spelling keeps that same day grain, while a written clock
   length still counts from now: most cue heads there keep the
   length and the day bound apart (`under 48 hours after today`,
   `at most 48 hours after today`), the heads that bound the moved

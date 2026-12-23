@@ -120,14 +120,14 @@ fn a_day_already_moved_is_a_day() {
         one("3 hours before 2 days ago", Range, at("2026-07-11T21:00"), at("2026-07-11T22:00")),
         one("3 días después de hace 2 días", Range, at("2026-07-15T00:00"), at("2026-07-16T00:00")),
         one("3 horas después de hace 2 días", Range, at("2026-07-12T03:00"), at("2026-07-12T04:00")),
-        one("more than 3 days after 2 days ago", Gt, at("2026-07-15T00:00"), None),
-        // The 72-hour twin the flipped whole-day row above claims parity with.
+        one("more than 3 days after 2 days ago", Gte, at("2026-07-16T00:00"), None),
+        // The same span in hours bounds the instant, where whole days keep the day.
         one("more than 72 hours after 2 days ago", Gt, at("2026-07-15T00:00"), None),
         one("more than 3 hours after 2 days ago", Gt, at("2026-07-12T03:00"), None),
         one("more than 3 hours before 2 days ago", Lt, None, at("2026-07-11T21:00")),
         one("less than 3 hours after 2 days ago", Range, at("2026-07-12T00:00"), at("2026-07-12T03:00")),
         one("less than 3 days after 2 days ago", Range, at("2026-07-13T00:00"), at("2026-07-15T00:00")),
-        one("más de 3 días después de hace 2 días", Gt, at("2026-07-15T00:00"), None),
+        one("más de 3 días después de hace 2 días", Gte, at("2026-07-16T00:00"), None),
         one("más de 3 horas antes de hace 2 días", Lt, None, at("2026-07-11T21:00")),
         one("menos de 3 horas después de hace 2 días", Range, at("2026-07-12T00:00"), at("2026-07-12T03:00")),
     ]);
@@ -285,7 +285,7 @@ fn dutch_more_and_less_than_move_the_same_way() {
         ("meer dan 3 uur na vandaag", Gt, at("2026-07-14T03:00"), None),
         ("meer dan 3 uur na 17:00", Gt, tod("20:00"), None),
         ("minder dan 3 uur na 17:00", Range, tod("17:00"), tod("20:00")),
-        ("meer dan 3 dagen na 2 dagen geleden", Gt, at("2026-07-15T00:00"), None),
+        ("meer dan 3 dagen na 2 dagen geleden", Gte, at("2026-07-16T00:00"), None),
     ] {
         let want = (vec![(query.to_owned(), op, start, end)], String::new());
         let got = rows(&analyzer, query);

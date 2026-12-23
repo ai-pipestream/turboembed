@@ -106,20 +106,13 @@ fn moved(c: &Ctx<'_>, d: Duration, base: &Value, to: &[&str]) -> Option<Value> {
     // head's rule bounds the moved instant, so `under 36 hours after
     // christmas` reads as `under 1.5 days after christmas` does, under
     // negated heads too (`no fewer than`, `no more than`), whose cue
-    // the head's rule states on the moved point. A whole-day move joins
-    // them at a day already moved, the landed anchor (`2 days ago`
-    // lands on its own day): `under 2 days after 2 days ago` reads as
-    // `under 48 hours after 2 days ago` does. A move from a clock
-    // or a part of a day keeps the split below, and a whole-day move
-    // from a named day or today keeps the day window it has always had
-    // (`under 2 days after christmas`, `under 2 days after tomorrow`).
-    // Today is no plain day here: a written clock length from today
-    // counts from now, not from its 00:00, and keeps the split that
-    // anchor has always had under a strict upper head.
-    let whole_span = !clock
-        && !d.parts().is_empty()
-        && d.parts().iter().all(|&(u, n)| matches!(u, Unit::Week | Unit::Day) && n % MILLI == 0);
-    let plain_day = (clock || d.parts().iter().any(|(_, n)| n % MILLI != 0) || whole_span)
+    // the head's rule states on the moved point. A move from a clock
+    // or a part of a day keeps the split below. The plain day is the
+    // landed anchor (`2 days ago` lands on its own day), and today is
+    // no plain day here: a written clock length from today counts
+    // from now, not from its 00:00, and keeps the split that anchor
+    // has always had under a strict upper head.
+    let plain_day = (clock || d.parts().iter().any(|(_, n)| n % MILLI != 0))
         && point.date.is_day()
         && point.time == TimeOfDay::None
         && landed(point).date != today();
@@ -146,13 +139,6 @@ fn moved(c: &Ctx<'_>, d: Duration, base: &Value, to: &[&str]) -> Option<Value> {
     if clock && (part_of_day_follows(c) || next == Some("at") || number_next) {
         return None;
     }
-    // Under a cue head the whole-day move from a landed anchor binds the
-    // instant, as its clock-unit twin does. A named day or today keeps
-    // the day window its whole-day move has always had, and with no
-    // head the day the move lands on keeps its own reading (`3 days
-    // after 2 days ago` names that day, not an instant of it).
-    let d =
-        if whole_span && plain_day && !dated && comparison_cue(&lead).is_some() { d.clocked().unwrap_or(d) } else { d };
     let moved = moved_point(point, &d)?;
     // Any other head (`at least`, `under`, `al menos`) bounds the move by
     // the rule of its own, which takes a point moved one way only, the
@@ -279,15 +265,8 @@ fn day_move(c: &Ctx<'_>, v: &[Value], after: bool) -> Option<(Point, Duration, P
     }
     let shift = if after { d } else { d.negated() };
     let today = Point::date(DateSpec::Rel { grain: TimeGrain::Day, n: 0 });
-    // From a day already moved, a whole-day span lands on the instant its
-    // clock spelling names (`no less than 2 days after 2 days ago` binds
-    // 2026-07-14T00:00, as `no less than 48 hours after 2 days ago`
-    // does), where a named day keeps the moved day whole (`more than 3
-    // days after christmas` stays the day past it).
     let moved = if raw == today && !moves_from_now(raw, &written) {
         Point { shift, ..point }
-    } else if raw != point {
-        moved_point(raw, &shift.clocked().unwrap_or(shift))?
     } else {
         moved_point(raw, &shift)?
     };
@@ -349,12 +328,9 @@ fn negated_head(c: &Ctx<'_>) -> Option<usize> {
 
 /// `niet minder dan 3 uur geleden` includes the instant three hours
 /// ago and earlier times. `niet meer dan` includes it and later times.
-/// Whole days and weeks name the same instants their clock spelling
-/// names, as English `no less than 3 days ago` does.
 pub(in crate::lang) fn b_niet_ago(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let head = negated_head(c)?;
-    let duration = duration_of(c, &v[0])?;
-    let point = crate::lang::en::time::compose::moved_from_now(duration.clocked().unwrap_or(duration), true);
+    let point = crate::lang::en::time::compose::moved_from_now(duration_of(c, &v[0])?, true);
     let relation = if c.word(head) == "meer" { Relation::Since } else { Relation::Until };
     emit(c, TimeValue::Point { point, modifier: Modifier::relation(relation), clip: false })
 }
@@ -397,15 +373,14 @@ pub(in crate::lang) fn b_no_less_after(v: &[Value], c: &Ctx<'_>) -> Option<Value
 }
 
 /// `no less than 3 days before christmas` includes the moved day or earlier.
-/// A whole-day span closes at the moved instant, as its clock-unit twin
-/// does and as the cue-head rule reads the spaced head; a day already
-/// moved lands first, so the negated head binds the instant its hours
-/// twin names there too.
 fn no_less_before(v: &[Value], c: &Ctx<'_>, clock: bool) -> Option<Value> {
-    let TimeValue::Point { .. } = tval(c, v.last()?)? else { return None };
+    let TimeValue::Point { point, .. } = tval(c, v.last()?)? else { return None };
+    if !point.shift.is_zero() {
+        return None;
+    }
     negated_head(c)?;
     let point = match day_move(c, v, false) {
-        Some((.., moved)) => Point { shift: moved.shift.clocked().unwrap_or(moved.shift), ..moved },
+        Some((.., moved)) => moved,
         None if clock => point_move(c, v, false)?.2,
         None => return None,
     };

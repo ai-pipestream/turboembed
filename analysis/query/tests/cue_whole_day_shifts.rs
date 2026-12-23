@@ -1,9 +1,12 @@
 //! The whole-day side of the cue-head parity in
-//! `cue_fractional_clock_shifts.rs`, systematically: from a day
-//! already moved every cue head twins `2 days` against `48 hours`
-//! at the moved instant in both relations, and from a named day or
-//! today every head is pinned against the clock spelling it twins
-//! or splits from by the documented day grain.
+//! `cue_fractional_clock_shifts.rs`. A whole number of days or weeks
+//! keeps the day grain under every cue head: the day the move lands
+//! on belongs to the inclusive heads whole and never to the strict
+//! ones, into the past as into the future (docs/grammar.md,
+//! "Comparator heads on a moved point"), so `at least 3 days ago`
+//! takes in the day `3 days ago` names. The same span written in
+//! hours bounds the moved instant, and every head is pinned against
+//! that spelling from a named day.
 
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
@@ -123,106 +126,121 @@ const INCLUSIVE_UPPER: &[&str] = &[
     "a maximum of",
 ];
 
-/// Every cue head twins a whole-day span against its hours from a
-/// day already moved, in both relations: the landed anchor binds the
-/// moved instant under all 45 heads, as the fractional table binds
-/// it from a named day. The compared shape is the same one the
-/// fractional table uses, duration included.
+/// (strict, lower) of a head. Every head is in exactly one class.
+fn class(head: &str) -> (bool, bool) {
+    let classes = [
+        STRICT_UPPER.contains(&head),
+        STRICT_LOWER.contains(&head),
+        INCLUSIVE_LOWER.contains(&head),
+        INCLUSIVE_UPPER.contains(&head),
+    ];
+    assert_eq!(classes.iter().filter(|c| **c).count(), 1, "{head} classified");
+    (classes[0] || classes[1], classes[1] || classes[2])
+}
+
+const DAY: i64 = 86_400;
+
+/// The day a whole-day move lands on belongs to every inclusive head
+/// and to no strict one, whichever way the move goes: noon of that day
+/// is inside `at least 3 days ago`, `at most 3 days ago`, `no less than
+/// 3 days before christmas` and their kin, and outside `over`, `under`
+/// and theirs. The day beyond it is the lower heads' and the day
+/// nearer the point the upper heads', so a head and its negation
+/// leave no day of the moved side to neither.
 #[test]
-fn every_cue_head_twins_whole_days_from_a_landed_day() {
+fn the_moved_day_belongs_to_the_inclusive_heads_under_every_cue_head() {
     let analyzer = analyzer();
+    // (words after the head, the day the move lands on, days from it away from the point)
+    let moves = [
+        ("3 days ago", "2026-07-11T00:00", -1),
+        ("2 weeks ago", "2026-06-30T00:00", -1),
+        ("3 days before christmas", "2026-12-22T00:00", -1),
+        ("2 days before friday", "2026-07-15T00:00", -1),
+        ("1 week before christmas", "2026-12-18T00:00", -1),
+        ("3 days from now", "2026-07-17T00:00", 1),
+        ("3 days after christmas", "2026-12-28T00:00", 1),
+        ("2 days after tomorrow", "2026-07-17T00:00", 1),
+    ];
     let mut failures = Vec::new();
-    for relation in ["after 2 days ago", "before 2 days ago"] {
-        for head in HEADS {
-            let days = format!("{head} 2 days {relation}");
-            let hours = format!("{head} 48 hours {relation}");
-            let (d, d_free) = rows(&analyzer, &days);
-            let (h, h_free) = rows(&analyzer, &hours);
-            let shape = |r: &Vec<Row>| r.iter().map(|x| (x.1, x.2, x.3, x.4)).collect::<Vec<_>>();
-            if shape(&d) != shape(&h)
-                || d.len() != 1
-                || d[0].0 != days
-                || h[0].0 != hours
-                || !d_free.is_empty()
-                || !h_free.is_empty()
-            {
-                failures.push(format!("{head} {relation}: days {d:?} free {d_free:?}, hours {h:?} free {h_free:?}"));
+    for head in HEADS {
+        let (strict, lower) = class(head);
+        for (tail, landed, away) in moves {
+            let query = format!("{head} {tail}");
+            let (r, free) = rows(&analyzer, &query);
+            let [(surface, _, start, end, _)] = r.as_slice() else {
+                failures.push(format!("{query}: {r:?} free {free:?}"));
+                continue;
+            };
+            let noon = local(landed) + DAY / 2;
+            // Day filters are closed at the start and open at the end.
+            let holds = |t: i64| start.is_none_or(|s| t >= s) && end.is_none_or(|e| t < e);
+            let got = (holds(noon), holds(noon + away * DAY), holds(noon - away * DAY));
+            let want = (!strict, lower, !lower);
+            if surface != &query || !free.is_empty() || got != want {
+                failures.push(format!(
+                    "{query}: (moved day, beyond it, nearer) {got:?}, want {want:?}: {r:?} free {free:?}"
+                ));
             }
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// From a named day the whole-day parity is the documented split,
-/// pinned here for every head in both relations rather than sampled.
-/// The inclusive lower heads close at the moved instant in both
-/// spellings. Before the day every other head twins too, except the
-/// strict upper heads, whose day spelling keeps the moved day
-/// window whole. After the day the inclusive upper heads run
-/// through the moved day whole and the strict lower heads start
-/// the day after it, where their hours bound the instant itself.
-/// Christmas moves two days to 2026-12-27 or 2026-12-23 at 00:00.
+/// From a named day every head is pinned against the same span in
+/// hours, in both relations. The hours bound the moved instant, 00:00
+/// on 2026-12-27 or 2026-12-23. Whole days keep the day: a strict
+/// upper head is the window of days between the point and the moved
+/// day, an inclusive head runs through the moved day whole (`at most 2
+/// days after christmas` ends with 2026-12-27, `at least 2 days before
+/// christmas` with 2026-12-23) and a strict lower head starts past it.
+/// Where the two grains name the same bound the spellings twin.
 #[test]
 fn every_cue_head_whole_day_reading_from_a_named_day() {
     use QueryComparisonOp::{Gt, Gte, Lt, Lte, Range};
     type Shape = Vec<(QueryComparisonOp, Option<i64>, Option<i64>, Option<i64>)>;
     let analyzer = analyzer();
-    let shape = |q: &str, want_surface: &str| -> Shape {
+    let shape = |q: &str| -> Shape {
         let (r, free) = rows(&analyzer, q);
-        assert!(r.len() == 1 && r[0].0 == want_surface && free.is_empty(), "{q}: {r:?} free {free:?}");
+        assert!(r.len() == 1 && r[0].0 == q && free.is_empty(), "{q}: {r:?} free {free:?}");
         r.iter().map(|x| (x.1, x.2, x.3, x.4)).collect()
     };
-    let (d23, d24, d25, d26, d27, d28) = (
-        local("2026-12-23T00:00"),
-        local("2026-12-24T00:00"),
-        local("2026-12-25T00:00"),
-        local("2026-12-26T00:00"),
-        local("2026-12-27T00:00"),
-        local("2026-12-28T00:00"),
-    );
+    let at = |day: u8| Some(local(&format!("2026-12-{day}T00:00")));
     let mut failures = Vec::new();
     for head in HEADS {
-        let classes = [
-            STRICT_UPPER.contains(head),
-            STRICT_LOWER.contains(head),
-            INCLUSIVE_LOWER.contains(head),
-            INCLUSIVE_UPPER.contains(head),
-        ];
-        assert_eq!(classes.iter().filter(|c| **c).count(), 1, "{head} classified");
-        let (ad, ah) = (format!("{head} 2 days after christmas"), format!("{head} 48 hours after christmas"));
-        let (bd, bh) = (format!("{head} 2 days before christmas"), format!("{head} 48 hours before christmas"));
-        let (ads, ahs, bds, bhs) = (shape(&ad, &ad), shape(&ah, &ah), shape(&bd, &bd), shape(&bh, &bh));
-        let mut want = |ok: bool, what: &str| {
-            if !ok {
-                failures.push(format!("{head} {what}"))
-            }
+        let (strict, lower) = class(head);
+        let after_days = shape(&format!("{head} 2 days after christmas"));
+        let after_hours = shape(&format!("{head} 48 hours after christmas"));
+        let before_days = shape(&format!("{head} 2 days before christmas"));
+        let before_hours = shape(&format!("{head} 48 hours before christmas"));
+        let want = match (strict, lower) {
+            (true, false) => [
+                vec![(Range, at(26), at(27), Some(86_400_000))],
+                vec![(Lt, None, at(27), None)],
+                vec![(Range, at(24), at(25), Some(86_400_000))],
+                vec![(Gt, at(23), None, None)],
+            ],
+            (false, false) => [
+                vec![(Lt, None, at(28), None)],
+                vec![(Lte, None, at(27), None)],
+                vec![(Gte, at(23), None, None)],
+                vec![(Gte, at(23), None, None)],
+            ],
+            (true, true) => [
+                vec![(Gte, at(28), None, None)],
+                vec![(Gt, at(27), None, None)],
+                vec![(Lt, None, at(23), None)],
+                vec![(Lt, None, at(23), None)],
+            ],
+            (false, true) => [
+                vec![(Gte, at(27), None, None)],
+                vec![(Gte, at(27), None, None)],
+                vec![(Lt, None, at(24), None)],
+                vec![(Lte, None, at(23), None)],
+            ],
         };
-        if STRICT_UPPER.contains(head) {
-            want(
-                ads == vec![(Range, Some(d26), Some(d27), Some(86_400_000))]
-                    && ahs == vec![(Lt, None, Some(d27), None)],
-                "after strict upper split",
-            );
-            want(
-                bds == vec![(Range, Some(d24), Some(d25), Some(86_400_000))]
-                    && bhs == vec![(Gt, Some(d23), None, None)],
-                "before strict upper split",
-            );
-        } else {
-            want(bds == bhs, "before twin");
-            if INCLUSIVE_UPPER.contains(head) {
-                want(
-                    ads == vec![(Lt, None, Some(d28), None)] && ahs == vec![(Lte, None, Some(d27), None)],
-                    "after inclusive upper split",
-                );
-            } else if STRICT_LOWER.contains(head) {
-                want(
-                    ads == vec![(Gte, Some(d28), None, None)] && ahs == vec![(Gt, Some(d27), None, None)],
-                    "after strict lower split",
-                );
-            } else {
-                want(ads == ahs, "after twin");
-            }
+        let got = [after_days, after_hours, before_days, before_hours];
+        if got != want {
+            failures.push(format!("{head}:\n   got {got:?}\n  want {want:?}"));
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
@@ -230,9 +248,9 @@ fn every_cue_head_whole_day_reading_from_a_named_day() {
 
 /// From today every head is pinned the same way, in both relations.
 /// The whole-day spelling keeps the named-day grain exactly: strict
-/// upper heads keep the day window, after today inclusive upper
-/// heads run through the moved day and strict lower heads start the
-/// day after it, and the rest bound the moved instant. The hours
+/// upper heads keep the day window, inclusive heads run through the
+/// moved day whole (`at least 2 days before today` ends with
+/// 2026-07-12) and strict lower heads start past it. The hours
 /// spelling splits in two established ways: `WHOLE_HOURS` heads keep
 /// the single bound at the moved instant they have from a named
 /// day, and every other head keeps the length as a duration beside
@@ -306,7 +324,7 @@ fn every_cue_head_whole_day_reading_from_today() {
             } else {
                 match (sl, il) {
                     (true, _) => (Lt, None, Some(t12), None),
-                    (_, true) => (Lte, None, Some(t12), None),
+                    (_, true) => (Lt, None, Some(t13), None),
                     _ => (Gte, Some(t12), None, None),
                 }
             };
