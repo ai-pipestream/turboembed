@@ -56,6 +56,8 @@ pub(in crate::lang) use moved_day::{
 };
 
 mod counted;
+mod negated;
+pub(in crate::lang) use negated::{b_negated_after, b_negated_before};
 use rules::rr;
 mod rules;
 pub(super) use rules::rules;

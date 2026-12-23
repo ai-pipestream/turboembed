@@ -106,6 +106,7 @@ const MENOS_DE_ANTES: &[Item] =
 
 pub(super) static RULES: &[Rule] = &[
     rr("moded_antes", MODED, &[word("antes"), node(DE), node(ADPOINT)], en::b_before),
+    rr("moded_no_antes", MODED, &[word("no"), word("antes"), node(DE), node(ADPOINT)], en::b_negated_before),
     rr("moded_anterior", MODED, &[word("anterior"), node(DE), node(ADPOINT)], en::b_before),
     rr("moded_anterior_a", MODED, &[word("anterior"), word("a"), node(ADPOINT)], en::b_before),
     rr("moded_hasta", MODED, &[word("hasta"), node(ADPOINT)], en::b_before),
@@ -118,6 +119,7 @@ pub(super) static RULES: &[Rule] = &[
     // Include the shifted day itself for `no menos de`.
     rr("moded_no_less_after", MODED, NO_LESS_AFTER, en::b_no_less_after),
     rr("moded_despues", MODED, &[word("despues"), node(DE), node(ADPOINT)], en::b_after),
+    rr("moded_no_despues", MODED, &[word("no"), word("despues"), node(DE), node(ADPOINT)], en::b_negated_after),
     // `más de 3 días después de hoy` bounds the day it lands on, and
     // `menos de 3 días después de hoy` is the days between the point and
     // the moved day, as in English, so `más de 3 días después` does not

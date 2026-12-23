@@ -387,11 +387,8 @@ fn the_grammar_holds_the_number_rules() {
     assert_eq!(names.len(), ENGLISH_TIMES.rules().len(), "rule names are unique");
 }
 
-/// The hyphenated cues (`no-later-than`, `later-than`) ride on the spaced
-/// rules as optional glued hyphens. A rule of their own that opens on `no`
-/// or `later` is tried at every such word of a document: three of them
-/// cost 1.3% of the instructions of a document with no hyphenated cue.
-/// The rules that open on `no` are each a phrase of its own.
+/// The rules that open on `no` or `not` are each a negated phrase of
+/// their own, the relation words with the negated move heads.
 #[test]
 fn hyphenated_cues_add_no_rule_that_opens_on_no_or_later() {
     let opening = |first: &str| -> Vec<&str> {
@@ -401,8 +398,17 @@ fn hyphenated_cues_add_no_rule_that_opens_on_no_or_later() {
             .map(|r| r.name)
             .collect()
     };
-    assert_eq!(opening("no"), ["moded_no_less_after", "moded_no_less_before", "moded_no_later_than"]);
-    assert_eq!(opening("not"), ["moded_not_less_after", "moded_not_less_before"]);
+    let no = ["moded_no_less_after", "moded_no_less_before", "moded_no_earlier_than", "moded_no_later_than"];
+    assert_eq!(opening("no"), no);
+    let not = [
+        "moded_not_less_after",
+        "moded_not_less_before",
+        "moded_not_before",
+        "moded_not_earlier_than",
+        "moded_not_after",
+        "moded_not_later_than",
+    ];
+    assert_eq!(opening("not"), not);
     assert_eq!(opening("later"), ["moded_later_than", "moded_later_in", "moded_later", "moded_later_in_the"]);
 }
 

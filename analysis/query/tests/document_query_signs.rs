@@ -1,10 +1,11 @@
 //! A sign, and in English a relation word, bounds the same time in a
 //! document as in a query. Dutch has the English sign rules (#3734),
-//! Spanish reads `=2016` as the year as English and Dutch do (#3735), and
-//! an English sign or relation word takes the article before a time, as a
-//! query does (#3736). Each row is held on both paths: the document
-//! annotator's surface and relation, and the query filter's surface and
-//! comparison. Reference: 2026-07-14.
+//! Spanish reads `=2016` as the year as English and Dutch do (#3735), an
+//! English sign or relation word takes the article before a time, as a
+//! query does (#3736), and a negated relation word bounds the other side
+//! of the time, as the query negates it (#4760). Each row is held on both
+//! paths: the document annotator's surface and relation, and the query
+//! filter's surface and comparison. Reference: 2026-07-14.
 
 use turbo_analysis::ViewId;
 use turbo_analysis_layers::Relation;
@@ -239,6 +240,64 @@ fn apart(lang: &str, rows: &[Apart]) {
         }
     }
     assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
+/// A negated relation word bounds the other side of the time in a
+/// document, as in a query (#4760): `not before 3pm` is `since` 3pm,
+/// `not after` a clock is `until` it and `not after` a day is `before`
+/// it. The cue joins the relation word on its line; a line break, a
+/// paragraph break and an unresolved mention stay unnegated, as do the
+/// plain readings.
+#[test]
+fn negated_relation_words_read_as_the_query_negates_them() {
+    use QueryComparisonOp::{Gt, Gte, Lt, Lte};
+    use Relation::{After, Before, Since, Until};
+    check(
+        "en",
+        &[
+            ("not before 3pm", &[("not before 3pm", Since, Gte)]),
+            ("not after 2026-07-14", &[("not after 2026-07-14", Before, Lt)]),
+            ("not after 3pm", &[("not after 3pm", Until, Lte)]),
+            ("not later than 3pm", &[("not later than 3pm", Until, Lte)]),
+            ("no earlier than july 14", &[("no earlier than july 14", Since, Gte)]),
+            ("not earlier than july 14", &[("not earlier than july 14", Since, Gte)]),
+            // The plain readings are unchanged.
+            ("before 3pm", &[("before 3pm", Before, Lt)]),
+            ("after 2026-07-14", &[("after 2026-07-14", After, Gte)]),
+            ("after 3pm", &[("after 3pm", After, Gt)]),
+            ("earlier than july 14", &[("earlier than july 14", Before, Lt)]),
+            // A line break or a paragraph break before the relation word
+            // leaves the bound unnegated on both paths.
+            ("not\nbefore 3pm", &[("before 3pm", Before, Lt)]),
+            ("not\n\nbefore 3pm", &[("before 3pm", Before, Lt)]),
+            // An unresolved mention binds nothing on either path.
+            ("not before the meeting", &[]),
+        ],
+    );
+    check(
+        "es",
+        &[
+            ("no antes de las 3", &[("no antes de las 3", Since, Gte)]),
+            ("no despues de las 3", &[("no despues de las 3", Until, Lte)]),
+            ("no despues de 2016", &[("no despues de 2016", Before, Lt)]),
+            // The plain readings are unchanged.
+            ("antes de las 3", &[("antes de las 3", Before, Lt)]),
+            ("despues de las 3", &[("despues de las 3", After, Gt)]),
+            ("despues de 2016", &[("despues de 2016", After, Gte)]),
+        ],
+    );
+    check(
+        "nl",
+        &[
+            ("niet voor 3 uur", &[("niet voor 3 uur", Since, Gte)]),
+            ("niet na 3 uur", &[("niet na 3 uur", Until, Lte)]),
+            ("niet na maandag", &[("niet na maandag", Before, Lt)]),
+            // The plain readings are unchanged.
+            ("voor 3 uur", &[("voor 3 uur", Before, Lt)]),
+            ("na 3 uur", &[("na 3 uur", After, Gt)]),
+            ("na maandag", &[("na maandag", After, Gte)]),
+        ],
+    );
 }
 
 /// `the year to date` after a relation word or sign. `since`,

@@ -391,6 +391,7 @@ static AFTER_COUNTED: &[Rule] = &[
     // `starting from the 3pm`), as the signs below do and as a query reads
     // it.
     rr("moded_before", MODED, &[word("before"), opt_word("the"), node(DPOINT)], |v, c| article_bound(v, c, b_before)),
+    rr("moded_not_before", MODED, negated::NOT_BEFORE, negated::b_negated_before),
     rr("moded_prior_to", MODED, &[word("prior"), word("to"), opt_word("the"), node(DPOINT)], |v, c| {
         article_bound(v, c, b_before)
     }),
@@ -400,6 +401,8 @@ static AFTER_COUNTED: &[Rule] = &[
         &[word("earlier"), opt_glued_word("-"), word("than"), opt_word("the"), node(DPOINT)],
         |v, c| article_bound(v, c, super::modifiers::b_earlier_than),
     ),
+    rr("moded_no_earlier_than", MODED, negated::NO_EARLIER_THAN, negated::b_negated_before),
+    rr("moded_not_earlier_than", MODED, negated::NOT_EARLIER_THAN, negated::b_negated_before),
     rr("moded_by", MODED, &[word("by"), opt_word("the"), node(DPOINT)], |v, c| article_bound(v, c, b_before)),
     // `no later than`, and with a hyphen in either gap: `no-later-than`.
     rr(
@@ -424,12 +427,14 @@ static AFTER_COUNTED: &[Rule] = &[
     rr("moded_thru", MODED, &[word("thru"), node(DPOINT)], b_query_only),
     rr("moded_up_to", MODED, &[word("up"), word("to"), node(DPOINT)], b_query_only),
     rr("moded_after", MODED, &[word("after"), opt_word("the"), node(DPOINT)], |v, c| article_bound(v, c, b_after)),
+    rr("moded_not_after", MODED, negated::NOT_AFTER, negated::b_negated_after),
     rr(
         "moded_later_than",
         MODED,
         &[word("later"), opt_glued_word("-"), word("than"), opt_word("the"), node(DPOINT)],
         |v, c| article_bound(v, c, b_later_than),
     ),
+    rr("moded_not_later_than", MODED, negated::NOT_LATER_THAN, negated::b_negated_after),
     rr(
         "moded_greater_than",
         MODED,
