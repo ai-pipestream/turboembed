@@ -120,6 +120,9 @@ fn moved(c: &Ctx<'_>, d: Duration, base: &Value, to: &[&str]) -> Option<Value> {
     let bindable = c.start > 0
         && c.lexeme(c.start - 1).is_alnum()
         && (!than || cue.is_some())
+        // The cue table knows `max` in every language, but no Spanish or
+        // Dutch rule bounds a move with it.
+        && (to == TO_WORDS || !matches!(lead.as_slice(), [.., "max" | "maximum"]))
         && !bound_follows(c)
         && !(cue == Some(ComparisonCue::Lt) && d.subsecond().is_none_or(|(_, rest)| rest != 0));
     let plain_day = bindable
@@ -203,14 +206,25 @@ fn clock_goes_on(c: &Ctx<'_>) -> bool {
 
 /// Whether a tail that bounds the point itself follows the match:
 /// `or later`, `and later`, `or after`, `o después`, `o más tarde`,
-/// `of later`. It takes the moved point before a head can.
+/// `of later`, `en daarna`. It takes the moved point before a head can.
 fn bound_follows(c: &Ctx<'_>) -> bool {
     let Some(i) = c.after() else { return false };
     let word = |k: usize| (i + k < c.lexed.len()).then(|| c.word(i + k));
     matches!(word(0), Some("or" | "and" | "o" | "y" | "of" | "en"))
         && (matches!(
             word(1),
-            Some("later" | "earlier" | "after" | "before" | "despues" | "antes" | "posterior" | "anterior" | "eerder")
+            Some(
+                "later"
+                    | "earlier"
+                    | "after"
+                    | "before"
+                    | "despues"
+                    | "antes"
+                    | "posterior"
+                    | "anterior"
+                    | "eerder"
+                    | "daarna"
+            )
         ) || (word(1) == Some("mas") && matches!(word(2), Some("tarde" | "temprano"))))
 }
 

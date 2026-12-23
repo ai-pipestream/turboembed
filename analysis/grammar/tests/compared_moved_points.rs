@@ -377,3 +377,52 @@ fn a_head_that_cannot_take_the_move_builds_no_point() {
         one("under 36 hours after christmas", "before", None, Some("2026-12-26T12:00"))
     );
 }
+
+/// `max` before a clock length in Dutch and Spanish builds no moved
+/// point in the document grammar either: only the English rules
+/// bound a move with it, so the length and the bound on the day
+/// stay two mentions, as on main. Dutch `en daarna` bounds the day
+/// itself, so it keeps them apart too.
+#[test]
+fn max_in_dutch_and_spanish_builds_no_moved_point() {
+    let split = |length: &str, bound: &str, modifier: &str, start: Option<i64>, end: Option<i64>| {
+        vec![(length.to_string(), String::new(), None, None), (bound.to_string(), modifier.to_string(), start, end)]
+    };
+    let july20 = Some(local("2026-07-20T00:00"));
+    let dutch = TimeAnnotator::dutch();
+    for (text, want) in [
+        ("annuleren max 48 uur voor 20 juli", split("48 uur", "voor 20 juli", "before", None, july20)),
+        (
+            "betaling max 24 uur na 1 augustus",
+            split("24 uur", "na 1 augustus", "after", Some(local("2026-08-01T00:00")), None),
+        ),
+        (
+            "maximaal 36 uur na kerstmis en daarna",
+            split("36 uur", "kerstmis en daarna", "since", Some(local("2026-12-25T00:00")), None),
+        ),
+    ] {
+        assert_eq!(rows(&dutch, text), want, "{text}");
+    }
+    let spanish = TimeAnnotator::spanish();
+    for (text, want) in [
+        (
+            "cancelar max 48 horas antes del 20 de julio",
+            split("48 horas", "antes del 20 de julio", "before", None, july20),
+        ),
+        (
+            "max 36 horas después de navidad",
+            split("36 horas", "después de navidad", "after", Some(local("2026-12-25T00:00")), None),
+        ),
+    ] {
+        assert_eq!(rows(&spanish, text), want, "{text}");
+    }
+    // Controls: heads their own rules take still bound the point.
+    assert_eq!(
+        rows(&dutch, "maximaal 48 uur voor 20 juli"),
+        one("maximaal 48 uur voor 20 juli", "since", Some("2026-07-18T00:00"), None)
+    );
+    assert_eq!(
+        rows(&TimeAnnotator::english(), "max 48 hours before july 20"),
+        one("max 48 hours before july 20", "since", Some("2026-07-18T00:00"), None)
+    );
+}
