@@ -12,6 +12,7 @@ mod day_range;
 mod decade;
 mod dutch;
 mod entre;
+mod impossible_pair;
 mod less_head;
 mod tail;
 mod year_pair;
@@ -26,27 +27,13 @@ pub(crate) use count_run::duration_count_start;
 pub(crate) use day_range::{extend_day_range_head, token_is_spelled_hour};
 pub(crate) use decade::{bare_decade, bare_decade_end, extend_decade_tail};
 pub(crate) use dutch::splits_dutch_week;
+pub(crate) use impossible_pair::{include_impossible_pair, peek_after_english_pair};
 pub(crate) use less_head::{extend_less_than, extend_menos_head, joined_keeps_negation};
 pub(crate) use tail::{extend_clock_tail, finish_head, include_word_before_day_range, joined_bound, slash_day_trigger};
 pub(crate) use year_pair::spanish_year;
 
 fn token_at<'a>(text: &'a str, starts: &[u32], ends: &[u32], k: usize) -> &'a str {
     text.get(starts[k] as usize..ends[k] as usize).unwrap_or_default()
-}
-
-/// `April 31 May 2`: a window or sub-parse starting on the impossible
-/// day hides the month that owns it, and the chart binds the day-first
-/// reading. Walk the start back over the impossible pair so the grammar
-/// refuses it and the valid reading beside it survives.
-pub(crate) fn include_impossible_pair(text: &str, starts: &[u32], ends: &[u32], mut lo: usize) -> usize {
-    while lo >= 1
-        && with_lowercase(token_at(text, starts, ends, lo - 1), |m| {
-            with_lowercase(token_at(text, starts, ends, lo), |d| turbo_grammar::lang::impossible_month_day(m, d))
-        })
-    {
-        lo -= 1;
-    }
-    lo
 }
 
 fn token_is(text: &str, starts: &[u32], ends: &[u32], k: usize, word: &str) -> bool {
@@ -558,22 +545,6 @@ pub(crate) fn english_unit_before_ago(text: &str, starts: &[u32], ends: &[u32], 
                     | "yrs"
             )
         })
-}
-
-/// Let the English grammar inspect the next word after `or earlier` or
-/// `or later`. After a day its month cannot hold (`April 31 kg`, with
-/// an ordinal ending or on day 30 too) also show the unit, even when it
-/// is a trailing sign such as `%` outside Tokens: the range can end on
-/// April.
-pub(crate) fn peek_after_english_pair(head: &str, tail: &str, has_next_token: bool) -> bool {
-    with_lowercase(head, |head| {
-        turbo_grammar::lang::impossible_month_day(head, tail)
-            || has_next_token
-                && head == "or"
-                && with_lowercase(tail, |s| {
-                    matches!(s, "earlier" | "later") || crate::lang_model::glued_bound_suffix(s)
-                })
-    })
 }
 
 /// A digit or a spelled day holds `ago` in a Spanish date (`15 de ago`,
