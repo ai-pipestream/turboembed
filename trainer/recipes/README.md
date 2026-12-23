@@ -97,6 +97,7 @@ turbo-train-head assemble --bundle <encoder bundle> --run <run dir> [--run <run 
 turbo-train-head export   --corpus <id> --dir <corpus dir> --out <test words.conllu>
 turbo-train-head peer     --corpus <id> --dir <corpus dir> --peer <name and version> --predictions <peer.conllu>
     --out <new dir> [--column upos|xpos|feats|lemma|deps|bio] [--map FROM=TO,..] [--commit <sha>]
+turbo-train-head check-sentences --corpus <masc-pos|ud-*> --dir <corpus dir>
 turbo-train-head train-sentences --corpus <masc-pos|ud-*> --dir <corpus dir> --bundle <encoder bundle> --out <new dir>
     [as train]
 turbo-train-head summarize <dir> ... [--peer <dir> ...] [--format md|json] [--out <new dir>] [--check]
@@ -219,6 +220,29 @@ commonest training words (the token itself when unseen). A treebank
 whose training split has no split that frequent is refused: English
 EWT's are its contractions, and Spanish or Catalan AnCora and Italian
 MarkIT hold the fused forms the head is for.
+
+Before training, run `check-sentences` with the same corpus and directory.
+It verifies the release pins and checks train, dev and test against the
+V1 source units without a bundle or output directory. Standard output
+gives the original split sizes. Standard error lists every unsupported
+edge with its split, document and sentence numbers (one-based, in reader
+order), document byte offset (zero-based UTF-8) and up to 24 Unicode
+scalars on either side. The snippets can contain corpus text. Keep
+the log under the same access restrictions as the data.
+
+An edge shared by consecutive sentences counts once. Any unsupported
+edge makes both commands exit 2. Training prints the first 20 examples
+and counts the rest, even with `--max-train`. A reader error, such as
+missing UD `# text`, still stops the read before projection. The
+`--unrecorded-corpus` switch permits unpinned fixtures only when
+explicitly supplied and never relaxes the projection check.
+
+With the pinned releases, MASC 3.0.0 projects all 31,342 sentences
+returned by its reader across 390 documents. The reader's one skipped
+sample matches the [existing receipt](records/sentences-1725/masc-pos.json).
+English EWT r2.18 has 38 unsupported edges across 27 documents, with
+27 edges in train, seven in dev and four in test. Training on that
+treebank remains blocked. Projection counts measure representability only.
 
 `train-sentences` trains the sentence boundary head (`sentences` on
 `turboembed:sentences`, #1725) on multi-sentence MASC (`masc-pos`) or
