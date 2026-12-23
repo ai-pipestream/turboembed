@@ -201,3 +201,58 @@ fn other_stopwords_and_line_breaks_keep_their_behavior() {
     assert_eq!(one_pass_free_text(&one_pass(), "no\nlater than 3pm"), "no");
     assert_eq!(profile_free_text(&profile(), "no\nlater than 3pm"), "no");
 }
+
+#[test]
+fn cleaned_stopword_keeps_its_original_negation_bytes_and_ordinal() {
+    for (language, cue, rest, expected) in [
+        ("en", "no\u{2060}", "meetings later than 3pm", "meetings"),
+        ("en", "n\u{ad}ot", "meetings after 3pm", "meetings"),
+        ("es", "no\u{feff}", "reuniones antes de las 3pm", "reuniones"),
+        ("nl", "niet\u{2060}", "vergaderingen na 3pm", "vergaderingen"),
+    ] {
+        let query = format!("{cue} {rest}");
+        let analyzer = OnePassQueryAnalyzer::builder().with_default_language(language).build().unwrap();
+        let plan = analyzer.analyze(&query).unwrap();
+        let term = &plan.fields[0].bm25_terms[0];
+        assert!(term.is_stopword && !term.covered_by_filter, "{query:?}: {term:?}");
+        assert_eq!(term.ordinal, 0);
+        assert_eq!(term.span.range(), 0..cue.len());
+        assert_eq!(term.surface, cue);
+        assert_eq!(plan.free_text, format!("{cue} {expected}"), "{query:?}");
+        assert_eq!(plan.residual_terms.first(), Some(term));
+        let profile = QueryAnalysisProfile::builder().with_default_language(language).build().unwrap();
+        let analysis = profile.analyze(&query).unwrap();
+        assert_eq!(analysis.free_text, plan.free_text);
+        assert_eq!(analysis.free_text_spans[0], term.span);
+        assert_eq!(analysis.filters[0].span, plan.filters[0].span);
+        assert_eq!(&query[plan.filters[0].span.range()], plan.filters[0].surface);
+    }
+}
+
+#[test]
+fn cleaned_negation_still_respects_filter_coverage_and_other_stopwords() {
+    let analyzer = one_pass();
+    let query = "the\u{2060} no\u{2060} later than 3pm NO\u{2060}";
+    let plan = analyzer.analyze(query).unwrap();
+    assert_eq!(plan.filters[0].surface, "no\u{2060} later than 3pm");
+    assert_eq!(plan.filters[0].comparison, QueryComparisonOp::Lte);
+    assert_eq!(plan.free_text, "NO\u{2060}");
+    assert_eq!(plan.residual_terms.len(), 1);
+    assert_eq!(plan.residual_terms.last(), plan.fields[0].bm25_terms.last());
+    assert_eq!(plan.residual_terms[0].span.start as usize, query.rfind("NO").unwrap());
+}
+
+#[test]
+fn empty_field_token_before_a_stray_cue_keeps_the_ordinal_gap() {
+    use turbo_query::{FieldQuerySpec, FieldTokenizerKind};
+    let field = FieldQuerySpec::new("words").with_tokenizer(FieldTokenizerKind::Whitespace);
+    let analyzer = OnePassQueryAnalyzer::builder().add_field(field).build().unwrap();
+    let query = "\u{200b} no\u{2060} meetings after 3pm";
+    let plan = analyzer.analyze(query).unwrap();
+    assert_eq!(plan.fields[0].empty_normalized_ordinals, [0]);
+    let cue = &plan.residual_terms[0];
+    assert_eq!(cue.ordinal, 1);
+    assert_eq!(&query[cue.span.range()], "no\u{2060}");
+    assert_eq!(cue.surface, "no\u{2060}");
+    assert_eq!(plan.free_text, "no\u{2060} meetings");
+}
