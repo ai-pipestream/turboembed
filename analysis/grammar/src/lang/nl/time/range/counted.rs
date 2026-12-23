@@ -146,10 +146,14 @@ pub(in super::super) const RULES: &[Rule] = &[
     r("range_tussen_counts_geleden", RANGE, 0, TUSSEN_GELEDEN, tussen_ago),
     // A relation word before a counted stretch binds it, as before a
     // named period; the query grammar rebuilds the `tot` rules to take
-    // the stretch in, as `tot` before a named period.
+    // the stretch in, as `tot` before a named period. `tot` and `na`
+    // take an article as they do there; `voor de` before a period is no
+    // bound (`voor de komende week`), so it stays none here.
     r("moded_until_counted", MODED, 0, &[word("tot"), node(RANGE)], until_counted),
     r("moded_before_counted", MODED, 0, &[word("voor"), node(RANGE)], before_counted),
     r("moded_after_counted", MODED, 0, &[word("na"), node(RANGE)], after_counted),
     r("moded_until_counted_de", MODED, 0, &[word("tot"), word("de"), node(RANGE)], until_counted),
     r("moded_until_counted_het", MODED, 0, &[word("tot"), word("het"), node(RANGE)], until_counted),
+    r("moded_after_counted_de", MODED, 0, &[word("na"), word("de"), node(RANGE)], after_counted),
+    r("moded_after_counted_het", MODED, 0, &[word("na"), word("het"), node(RANGE)], after_counted),
 ];

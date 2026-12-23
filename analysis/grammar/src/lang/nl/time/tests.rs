@@ -368,3 +368,15 @@ fn a_relation_before_a_counted_stretch_bounds_it() {
         ("na afgelopen 2 weken", &["na afgelopen 2 weken|daterange|(2021-06-01,2021-06-15,P2W)|after"]),
     ]);
 }
+
+/// `na` takes an article before a counted stretch, as `tot` does there
+/// and as `na` does before a named period. `voor de` before a period is
+/// no bound, so the stretch after it stays a plain range.
+#[test]
+fn na_takes_an_article_before_a_counted_stretch() {
+    check(&[
+        ("na de komende 3 dagen", &["na de komende 3 dagen|daterange|(2021-06-16,2021-06-19,P3D)|after"]),
+        ("na de afgelopen 2 weken", &["na de afgelopen 2 weken|daterange|(2021-06-01,2021-06-15,P2W)|after"]),
+        ("voor de komende 3 dagen", &["komende 3 dagen|daterange|(2021-06-16,2021-06-19,P3D)|"]),
+    ]);
+}
