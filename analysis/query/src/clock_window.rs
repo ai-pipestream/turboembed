@@ -515,11 +515,13 @@ pub(crate) fn english_unit_before_ago(text: &str, starts: &[u32], ends: &[u32], 
 }
 
 /// Let the English grammar inspect the next word after `or earlier` or
-/// `or later`. For `April 31 kg` also show the unit, even when it is a
-/// trailing sign such as `%` outside Tokens: the range can end on April.
+/// `or later`. After a day its month cannot hold (`April 31 kg`, with
+/// an ordinal ending or on day 30 too) also show the unit, even when it
+/// is a trailing sign such as `%` outside Tokens: the range can end on
+/// April.
 pub(crate) fn peek_after_english_pair(head: &str, tail: &str, has_next_token: bool) -> bool {
     with_lowercase(head, |head| {
-        tail == "31" && turbo_grammar::lang::impossible_month_day(head, tail)
+        turbo_grammar::lang::impossible_month_day(head, tail)
             || has_next_token
                 && head == "or"
                 && with_lowercase(tail, |s| {

@@ -126,6 +126,26 @@ fn valid_ordinals_and_quantity_neighbours_bind_unchanged() {
     }
 }
 
+/// The window shows the grammar the unit after every impossible named
+/// day, a suffixed one and February 30 too, not only after a plain 31.
+/// A suffixed day is an ordinal and counts no unit, so `April 31st kg`
+/// stays free text whole. February 30 is a date the grammar still
+/// builds and cannot resolve, so its month stays free beside the
+/// quantity, unlike February 31; issue #4812 tracks that twin.
+#[test]
+fn a_unit_after_any_impossible_day_keeps_its_reading() {
+    for (query, surfaces, free) in [
+        ("April 31st kg", vec![], "April 31st kg"),
+        ("February 30 kg", vec!["30 kg"], "February"),
+        ("February 31 kg", vec!["February", "31 kg"], ""),
+    ] {
+        for (got, got_free) in both(query) {
+            assert_eq!(got, surfaces, "{query}");
+            assert_eq!(got_free, free, "{query}");
+        }
+    }
+}
+
 /// A range that ends on a suffixed impossible day reads like its
 /// plain-digit twin on both profiles: only the valid half binds, and
 /// the end month never becomes the bound (`from May 5 to June 31st` is
