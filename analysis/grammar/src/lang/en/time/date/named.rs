@@ -15,8 +15,16 @@ pub(in crate::lang) fn b_season(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     emit_date(c, DateSpec::Season { year: YearRef::Any, season: season(&v[0])? })
 }
 
+/// `this summer`, `next winter`, `last fall`: the season of this year, of
+/// the next or of the last. `coming`, `upcoming` and `past` name the
+/// nearest season, which a year offset does not give (`the coming fall`
+/// in July is this year's), so the season stays without bounds there.
 pub(in crate::lang) fn b_rel_season(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    emit_date(c, DateSpec::Season { year: YearRef::Rel(term(&v[0]).0 as i16), season: season(&v[1])? })
+    let (offset, word) = term(&v[0]);
+    if matches!(word, rel::COMING | rel::UPCOMING | rel::PAST) {
+        return None;
+    }
+    emit_date(c, DateSpec::Season { year: YearRef::Rel(offset as i16), season: season(&v[1])? })
 }
 
 pub(in crate::lang) fn b_season_year(v: &[Value], c: &Ctx<'_>) -> Option<Value> {

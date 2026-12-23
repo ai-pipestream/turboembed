@@ -196,13 +196,14 @@ fn a_relation_takes_a_season_after_its_article() {
         ("es", "antes del verano del 2025", "", "2025-06-01T00:00"),
     ];
     let mut rows: Vec<Row> = rows.iter().map(|&(lang, q, start, end)| (lang, q, q, "", start, end)).collect();
-    rows.push(("nl", "voor de komende zomer", "komende zomer", "2027-SU", "2027-06-01T00:00", "2027-09-01T00:00"));
+    rows.push(("nl", "voor de volgende zomer", "volgende zomer", "2027-SU", "2027-06-01T00:00", "2027-09-01T00:00"));
     check(&rows, JULY);
 }
 
 /// A bare season names no year, so it has no bounds and stays free text;
 /// `FY2026` names a fiscal year, which the grammar bounds for no one, so
-/// it stays free text as well (#3931). A part of a season has no documented
+/// it stays free text as well (#3931). `coming` and `past` name the nearest
+/// season, which no year offset gives. A part of a season has no documented
 /// dates and stays free text too.
 #[test]
 fn a_bare_season_and_a_fiscal_year_stay_free_text() {
@@ -213,6 +214,12 @@ fn a_bare_season_and_a_fiscal_year_stay_free_text() {
         ("es", "verano", 1),
         ("es", "desde el verano hasta el oto\u{303}o", 2),
         ("nl", "zomer", 1),
+        ("en", "coming fall", 2),
+        ("en", "upcoming winter", 2),
+        ("en", "past spring", 2),
+        ("nl", "komende winter", 2),
+        ("nl", "aankomende winter", 2),
+        ("nl", "afgelopen voorjaar", 2),
         ("en", "FY2026", 1),
         ("en", "in FY2026", 1),
         ("en", "early summer 2026", 3),

@@ -701,7 +701,10 @@ where they choose a reading:
   2025-2026` are one winter, 2025-12-01 to 2026-03-01; `winter 2025 to
   2026` stays a range. `this winter` in January or February is the winter
   that began the December before, and `last winter` and `next winter`
-  count from it. A relation takes the season after its article: Dutch
+  count from it. `coming`, `upcoming` and `past` (Dutch `komende`,
+  `aankomende`, `afgelopen`) name the nearest season, which the grammar
+  does not date, so they stay free text. A relation takes the season after
+  its article: Dutch
   `na de zomer van 2025` starts on 2025-09-01. A part of a season, such as
   `early summer 2026`, has no documented dates and stays unresolved. A
   season filters on its own months, never on
