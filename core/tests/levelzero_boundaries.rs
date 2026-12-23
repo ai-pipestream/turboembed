@@ -5,9 +5,10 @@
 //!
 //! Built with the `levelzero` feature only. A test that needs a device
 //! fails when the backend lists none, and one that opens a session fails
-//! too when the device cannot run the encoder (its embed cell is
-//! UNSUPPORTED), naming the reason. TURBO_TEST_REQUIRE_LEVELZERO=0 lets
-//! either say it was skipped, and pass.
+//! too when the device is a GPU without 2D block reads (its embed cell is
+//! UNSUPPORTED for that reason), naming the reason.
+//! TURBO_TEST_REQUIRE_LEVELZERO=0 lets either say it was skipped, and
+//! pass. A cell UNSUPPORTED for another reason skips nothing.
 
 #![cfg(feature = "levelzero")]
 

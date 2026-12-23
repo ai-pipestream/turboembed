@@ -33,8 +33,9 @@ fn banded_fixture(name: &str, lookahead: u32) -> Fixture {
 }
 
 /// Each backend of BANDED this machine lists, the CPU always, failing
-/// where one is in this build and lists no device or one that cannot run
-/// the encoder (unless TURBO_TEST_REQUIRE_<BACKEND>=0 lets it skip), with the
+/// where one is in this build and lists no device, or Level Zero lists a
+/// GPU without 2D block reads first (unless TURBO_TEST_REQUIRE_<BACKEND>=0
+/// lets it skip; no other refusal does), with the
 /// precisions to run it at and the largest difference allowed at each:
 /// the CPU at its default, a device at MODEL (F32) and FASTEST (F16 where
 /// the model's widths allow it, docs/levelzero.md).
