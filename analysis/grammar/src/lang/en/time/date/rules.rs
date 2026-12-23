@@ -21,10 +21,10 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("mday_digits", MDAY, &[node(DIG)], b_mday_digits),
     // `a second` names a length. An ordinal before a period names that period.
     rr("mday_ordinal", MDAY, &[node(ORD)], |v, c| {
-        (!heads_en_period(c) && !a_second(c)).then(|| b_mday_ordinal(v, c))?
+        (!heads_en_period(c) && !a_second(c) && !a_2nd(c)).then(|| b_mday_ordinal(v, c))?
     }),
     rr("mday_suffix", MDAY, &[node(DIG), glued(ORD_SUFFIX)], |v, c| {
-        (!heads_en_period(c)).then(|| b_mday_suffix(v, c))?
+        (!heads_en_period(c) && !a_2nd(c)).then(|| b_mday_suffix(v, c))?
     }),
     rr("mday_spelled", MDAY, &[node(INT)], b_mday_spelled),
     // A month and a day.
