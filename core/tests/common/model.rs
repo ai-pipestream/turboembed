@@ -231,10 +231,12 @@ pub fn first_of(rt: *mut turbo_runtime, backend: &str) -> Option<u32> {
     })
 }
 
-/// The first device `backend` lists, where its embed cell at MODEL is not
-/// UNSUPPORTED: else why no device of it can run the encoder, either
-/// because it lists none or because the one it lists cannot (as Level Zero
-/// lists a GPU without 2D block reads), with that cell's reason.
+/// The first device `backend` lists, which the device tests run on, where
+/// it can run the encoder: else why not, either because the backend lists
+/// none or because that device is a Level Zero GPU without 2D block reads,
+/// whose embed cell at MODEL is UNSUPPORTED for that, with the cell's
+/// reason. A cell UNSUPPORTED for any other reason is no reason to skip:
+/// the device is returned, and the test fails on it with the real error.
 pub fn first_runnable(rt: *mut turbo_runtime, backend: &str) -> Result<u32, String> {
     let d = first_of(rt, backend).ok_or_else(|| format!("the {backend} backend lists no device"))?;
     let mut cap: turbo_capability = unsafe { std::mem::zeroed() };
@@ -242,10 +244,25 @@ pub fn first_runnable(rt: *mut turbo_runtime, backend: &str) -> Result<u32, Stri
     let rc =
         unsafe { turbo_runtime_capability(rt, d, TURBO_TASK_EMBED, TURBO_PRECISION_MODEL, &mut cap, ptr::null_mut()) };
     assert_eq!(rc, 0, "{backend} device {d}: its embed cell");
-    if cap.status == backend::TURBO_CAP_UNSUPPORTED {
-        return Err(format!("{backend} device {d} cannot run the encoder: {}", field(&cap.reason)));
+    let why = field(&cap.reason);
+    if cap.status == backend::TURBO_CAP_UNSUPPORTED && lacks_block_reads(backend, &why) {
+        return Err(format!("{backend} device {d} cannot run the encoder: {why}"));
     }
     Ok(d)
+}
+
+/// Whether `why`, a refusal by `backend`, is Level Zero's refusal of a GPU
+/// without 2D block reads.
+#[cfg(feature = "levelzero")]
+pub fn lacks_block_reads(backend: &str, why: &str) -> bool {
+    backend == "levelzero" && why.contains(turbo::levelzero::NO_BLOCK_READS)
+}
+
+/// Whether `why`, a refusal by `backend`, is Level Zero's refusal of a GPU
+/// without 2D block reads: never, where Level Zero is not in this build.
+#[cfg(not(feature = "levelzero"))]
+pub fn lacks_block_reads(_backend: &str, _why: &str) -> bool {
+    false
 }
 
 /// What a test of `backend` does where `why` says no device of it can run

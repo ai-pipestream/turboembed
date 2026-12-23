@@ -232,9 +232,24 @@ fn selection_picks_the_gpu() {
     let Some(dev) = encoder_gpu("selection_picks_the_gpu") else { return };
     let rt = Rt::new();
     let mut pick = 99u32;
-    let mut reason = [0 as c_char; 256];
-    let rc = unsafe { turbo_runtime_select(rt.0, TURBO_TASK_EMBED, &mut pick, reason.as_mut_ptr(), 256, null_err()) };
+    let mut reason = [0 as c_char; TURBO_ERROR_MESSAGE_LEN];
+    let rc = unsafe {
+        turbo_runtime_select(rt.0, TURBO_TASK_EMBED, &mut pick, reason.as_mut_ptr(), reason.len() as u32, null_err())
+    };
     assert_eq!(rc, 0, "{}", field(&reason));
     assert_eq!(pick, dev, "{}", field(&reason));
     assert!(field(&reason).contains("(levelzero "), "{}", field(&reason));
+}
+
+/// Only Level Zero's refusal of a GPU without 2D block reads lets a device
+/// test skip a listed device: an UNSUPPORTED cell for any other reason, or
+/// the same words from another backend, does not, so the test runs and
+/// fails with the real error.
+#[test]
+fn only_the_block_reads_refusal_lets_a_listed_device_be_skipped() {
+    let refusal =
+        format!("the encoder's kernels read with {}; this GPU's IP is 12.70", turbo::levelzero::NO_BLOCK_READS);
+    assert!(lacks_block_reads("levelzero", &refusal));
+    assert!(!lacks_block_reads("levelzero", "the device's driver gives no f16 support"));
+    assert!(!lacks_block_reads("cuda", &refusal));
 }

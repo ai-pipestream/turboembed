@@ -64,16 +64,19 @@ fn context(test: &str) -> Option<*mut c_void> {
     Some(ctx)
 }
 
-/// A context on the backend's first device where that device can run the
-/// encoder, or None after saying why the test is skipped (see `context`),
-/// or that the device's embed cell is UNSUPPORTED, with its reason.
+/// A context on the backend's first device, the one `context` opens, where
+/// that device can run the encoder, or None after saying why the test is
+/// skipped (see `context`), or that the device's embed cell is UNSUPPORTED
+/// because it has no 2D block reads, with the cell's reason, read whole. A
+/// cell UNSUPPORTED for another reason skips nothing: the test opens the
+/// context and fails on the device with the real error.
 fn encoder_context(test: &str) -> Option<*mut c_void> {
     let b = backend();
     let (mut n, mut err) = (0u32, error());
     assert_eq!(unsafe { (b.device_count)(&mut n, &mut err) }, 0, "{}", message(&err));
     if n > 0 {
         let (mut status, mut dtype, mut honored) = (0u32, 0u32, 0u32);
-        let mut reason = [0 as std::ffi::c_char; 256];
+        let mut reason = [0 as std::ffi::c_char; TURBO_ERROR_MESSAGE_LEN];
         let rc = unsafe {
             (b.capability)(
                 0,
@@ -88,9 +91,10 @@ fn encoder_context(test: &str) -> Option<*mut c_void> {
             )
         };
         assert_eq!(rc, 0, "{}", message(&err));
-        if status == turbo::backend::TURBO_CAP_UNSUPPORTED {
-            let why: Vec<u8> = reason.iter().take_while(|&&c| c != 0).map(|&c| c as u8).collect();
-            let why = format!("levelzero device 0 cannot run the encoder: {}", String::from_utf8_lossy(&why));
+        let why: Vec<u8> = reason.iter().take_while(|&&c| c != 0).map(|&c| c as u8).collect();
+        let why = String::from_utf8_lossy(&why);
+        if status == turbo::backend::TURBO_CAP_UNSUPPORTED && why.contains(turbo::levelzero::NO_BLOCK_READS) {
+            let why = format!("levelzero device 0 cannot run the encoder: {why}");
             assert!(
                 turbo_pins::device_skip_allowed("levelzero"),
                 "{test}: {why}; TURBO_TEST_REQUIRE_LEVELZERO=0 lets the test skip"
