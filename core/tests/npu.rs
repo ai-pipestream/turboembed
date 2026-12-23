@@ -17,10 +17,19 @@
 mod common;
 
 use std::ptr;
+use std::sync::{Mutex, MutexGuard};
 
 use common::*;
 use turbo::status::{BUNDLE_NO_ARTIFACT, UNSUPPORTED, UNSUPPORTED_OPTION};
 use turbo::*;
+
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+/// The tests that load a bundle take turns: the driver refuses to
+/// initialize a large graph beside the copies other tests hold.
+fn turn() -> MutexGuard<'static, ()> {
+    ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner())
+}
 
 struct Rt(*mut turbo_runtime);
 

@@ -22,7 +22,7 @@ use turbo::*;
 
 use super::bundles::{QaBundle, encoder_bundles};
 use super::scores::{decision, same_answer, same_order, scale, score_bound, scores_within};
-use super::{device, device_backend, precision};
+use super::{device, device_backend, precision, turn};
 use crate::common::conformance::tolerance;
 use crate::common::*;
 use crate::{qa_common, rerank_common};
@@ -83,6 +83,7 @@ fn report_scores(what: &str, count: usize, compute_dtype: u32, d: f64, bound: f6
 /// testdata/tiny-rerank-reference.
 #[test]
 fn rerank_scores_match_upstream() {
+    let _turn = turn();
     if !offered(TURBO_TASK_RERANK, "rerank_scores_match_upstream") {
         return;
     }
@@ -128,6 +129,7 @@ fn rerank_scores_match_upstream() {
 /// the backend puts it (docs/extractive-qa.md).
 #[test]
 fn extractive_qa_logits_match_upstream() {
+    let _turn = turn();
     let check = "extractive_qa_logits_match_upstream";
     if !offered(TURBO_TASK_EXTRACTIVE_QA, check) {
         assert!(
@@ -375,6 +377,7 @@ fn token_pooling_applies_the_model_normalization_after_pooling() {
 /// of those states against the upstream sentence vector.
 #[test]
 fn token_vectors_match_the_reference_encoder_and_pool_to_upstream() {
+    let _turn = turn();
     let check = "token_vectors_match_the_reference_encoder_and_pool_to_upstream";
     for dir in encoder_bundles(check) {
         token_vectors_of(&dir, check);
@@ -461,6 +464,7 @@ fn sparse_weights(head: &MlmHead, states: &[Vec<f32>]) -> Vec<f32> {
 /// states.
 #[test]
 fn sparse_weights_match_the_reference_encoder() {
+    let _turn = turn();
     let check = "sparse_weights_match_the_reference_encoder";
     for dir in encoder_bundles(check) {
         sparse_weights_of(&dir, check);
