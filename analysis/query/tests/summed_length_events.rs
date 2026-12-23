@@ -164,14 +164,19 @@ fn a_day_or_a_clock_moves_the_summed_length() {
             ("más de 2 días y 3 días a partir de hoy", "más de 2 días y 3 días a partir de hoy: Gte 20.. | "),
             ("más de 2 horas y 3 horas después de las 5", "más de 2 horas y 3 horas después de las 5: Gt T10.. | "),
             ("más de 2 horas y 3 horas antes de las 5", "más de 2 horas y 3 horas antes de las 5: Lt ..T00 | "),
-            // The cue after minutes keeps the day as a bound of its own.
-            (
-                "más de 20 minutos y 30 minutos antes del 20 de julio",
-                "más de 20 minutos y 30 minutos: Gt 0h50m | antes del 20 de julio: Lt ..20 | ",
-            ),
+            // A time that moves no length keeps its own bound, and so does
+            // a day after minutes, which the query reads apart.
             (
                 "más de 2 días y 3 días antes del fin de semana",
-                "más de 2 días y 3 días: Gt 120h | antes del fin de semana: Lt ..18 | ",
+                "más de 2 días: Gt 48h | 3 días: Eq 72h | antes del fin de semana: Lt ..18 | ",
+            ),
+            (
+                "más de 2 días y 3 días tras el lunes",
+                "más de 2 días: Gt 48h | 3 días: Eq 72h | lunes: Range 24h 20..21 | tras",
+            ),
+            (
+                "más de 20 minutos y 30 minutos antes del 20 de julio",
+                "más de 20 minutos: Gt 0h20m | 30 minutos: Eq 0h30m | antes del 20 de julio: Lt ..20 | ",
             ),
         ],
     );
@@ -186,16 +191,15 @@ fn a_day_or_a_clock_moves_the_summed_length() {
 }
 
 /// `no` on the line above a head, or set off by a spaced hyphen, negates
-/// nothing: `more than` after it compares alone, and `less` or `more`
-/// without `than` is no head at all.
+/// nothing, so the head it stands before licenses no sum.
 #[test]
-fn a_negation_apart_from_its_head_sums_nothing_on_its_own() {
+fn a_negation_apart_from_its_head_sums_nothing() {
     check(
         "en",
         &[
             ("no\nless 2 days and 3 days", "2 days: Eq 48h | 3 days: Eq 72h | no less"),
             ("no - less 2 days and 3 days", "2 days: Eq 48h | 3 days: Eq 72h | less"),
-            ("no\nmore than 2 days and 3 days", "more than 2 days and 3 days: Gt 120h | no"),
+            ("no\nmore than 2 days and 3 days", "more than 2 days: Gt 48h | 3 days: Eq 72h | no"),
             ("no-less 2 days and 3 days", "no-less 2 days and 3 days: Gte 120h | "),
             ("no more than\n2 days and 3 days", "no more than/2 days and 3 days: Lte 120h | "),
         ],

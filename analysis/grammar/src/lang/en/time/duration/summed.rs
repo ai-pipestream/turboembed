@@ -15,10 +15,10 @@ use crate::value::Value;
 pub(super) fn same_unit_under_head(v: &[Value], c: &Ctx<'_>, heads: HeadWords, words: &Lexicon, unit: Dim) -> bool {
     let part = |pos: usize| c.chart.starting_at(pos).any(|(_, n)| n.end as usize == c.end && n.value == v[1]);
     (c.start + 1..c.end).rev().find(|&pos| part(pos)).is_some_and(|second| {
-        duration_of(c, &v[1])
-            .is_some_and(|last| !last_part_stands_apart(c, last) && !last_part_goes_on(c, second, last))
+        same_unit_word(c, second, words, unit)
+            && duration_of(c, &v[1])
+                .is_some_and(|last| !last_part_stands_apart(c, last) && !last_part_goes_on(c, second, last))
             && scoped_head(c, heads, second)
-            && same_unit_word(c, second, words, unit)
     })
 }
 
@@ -42,26 +42,22 @@ fn last_part_stands_apart(c: &Ctx<'_>, last: Duration) -> bool {
     let word = |i: usize| if c.joins_previous(i) { c.word(i) } else { "" };
     let (first, next, third) = (word(c.end), word(c.end + 1), word(c.end + 2));
     let joined = matches!(third, "than" | "de" | "dan");
+    let moves = |time| {
+        let TimeValue::Point { point, .. } = time else { return false };
+        point.date.grain().map_or(last.finest().is_some_and(Unit::is_clock), |grain| grain == TimeGrain::Day)
+    };
     match (first, next) {
         ("or", "less" | "more" | "fewer" | "longer" | "shorter") => !joined,
         ("o", "menos" | "más" | "mas") => !joined,
         ("of", "minder" | "meer" | "langer" | "korter") => !joined,
         ("earlier" | "later" | "eerder", _) | ("más" | "mas", "tarde") => true,
         ("in", "de") => third == "toekomst",
-        // `3 días después` is a day on its own, so the sum stands only
-        // where one length moves from what `de` names: a day, or a clock
-        // for hours. `después de julio` keeps its own bound.
-        ("después" | "despues", "de" | "del") => {
-            let clock = last.finest().is_some_and(Unit::is_clock);
-            !time_starts(c, c.end + 2, |time| match time {
-                TimeValue::Point { point, .. } => point.date.grain().map_or(clock, |grain| grain == TimeGrain::Day),
-                _ => false,
-            })
-        }
-        ("antes", "de" | "del") => !time_starts(c, c.end + 2, |_| true),
-        ("después" | "despues" | "antes", _) => true,
-        ("a", "partir") => !time_starts(c, c.end + 3, |_| true),
-        ("desde" | "tras", _) => !time_starts(c, c.end + 1, |_| true),
+        // Spanish moves a length only from a day, or from a clock for
+        // hours. Any other time keeps its own bound: `después de julio`.
+        ("después" | "despues" | "antes", "de" | "del") => !time_starts(c, c.end + 2, moves),
+        ("a", "partir") => !time_starts(c, c.end + 3, moves),
+        ("desde", _) => !time_starts(c, c.end + 1, moves),
+        ("después" | "despues" | "antes" | "tras", _) => true,
         _ => super::super::range::MOVED_FROM.contains(&first) && !time_starts(c, c.end + 1, |_| true),
     }
 }
@@ -106,33 +102,23 @@ fn time_starts(c: &Ctx<'_>, at: usize, takes: impl Fn(TimeValue) -> bool) -> boo
 /// written in spaced words: `less than` on the line above, `less-than`
 /// and `at-least` are read with no length, so they license none. Only
 /// a negated head is read across a hyphen or a line break
-/// (`no-more-than 5 days`), as [`negated_head_joins`] tells. A negation
-/// that does not join leaves the head after it to compare alone (`no`
-/// on the line above `more than 2 days and 3 days`).
+/// (`no-more-than 5 days`), as [`negated_head_joins`] tells.
 fn scoped_head(c: &Ctx<'_>, heads: HeadWords, second: usize) -> bool {
     let (from, to) = (c.lexeme(c.start).start as usize, c.lexeme(c.end - 1).end as usize);
     if crate::time::comparison_sign(c.text, from, to).is_some() {
         return true;
     }
-    let (words, starts) = head_words_at(c);
-    let mut head = head_taken(&words, heads);
-    let mut negated = false;
-    if let Some((taken, _)) = head {
-        let at = words.len() - taken;
-        if matches!(words[at], "no" | "not") {
-            negated = negated_head_joins(c, &starts[at..]);
-            if !negated {
-                head = head_taken(&words[at + 1..], heads);
-            }
-        }
-    }
-    let Some((taken, lengths_only)) = head else { return false };
+    let (words, starts, found) = head_words_at(c);
+    let (words, starts) = (&words[..found], &starts[..found]);
+    let Some((taken, lengths_only)) = head_taken(words, heads) else { return false };
     let first = starts[starts.len() - taken];
     let joined = Ctx { start: first, end: c.start + 1, ..*c };
-    if !negated
-        && !((first..c.start).all(|i| c.lexeme(i).is_alnum())
-            && crate::time::comparison::horizontal_gaps(&joined, first))
-    {
+    let read = if matches!(words[words.len() - taken], "no" | "not") {
+        negated_head_joins(c, &starts[starts.len() - taken..])
+    } else {
+        (first..c.start).all(|i| c.lexeme(i).is_alnum()) && crate::time::comparison::horizontal_gaps(&joined, first)
+    };
+    if !read {
         return false;
     }
     // `longer than` and `shorter than` compare a length and never a
@@ -148,7 +134,7 @@ fn scoped_head(c: &Ctx<'_>, heads: HeadWords, second: usize) -> bool {
 /// each other and the sum as the query layer reads them: across spaces,
 /// invisible separators and one glued hyphen between two words, and,
 /// past the negation, across a line break. `no - less 2 days` and `no`
-/// on the line above state no negated head.
+/// on the line above state no negated head, so they license no sum.
 fn negated_head_joins(c: &Ctx<'_>, starts: &[usize]) -> bool {
     let head = Ctx { start: starts[0], end: c.start + 1, ..*c };
     let blank = |g: char| g.is_whitespace() || matches!(g, '\u{200b}' | '\u{2060}' | '\u{feff}');
@@ -239,17 +225,19 @@ fn head_taken(words: &[&str], heads: HeadWords) -> Option<(usize, bool)> {
 }
 
 /// Up to three words right before the match, oldest first, with the
-/// lexeme each starts at, as `compose::head_words` walks them.
-fn head_words_at<'a>(c: &Ctx<'a>) -> (Vec<&'a str>, Vec<usize>) {
-    let (mut words, mut starts) = (Vec::new(), Vec::new());
+/// lexeme each starts at, as `compose::head_words` walks them. The
+/// count says how many of each array the walk found.
+fn head_words_at<'a>(c: &Ctx<'a>) -> ([&'a str; 3], [usize; 3], usize) {
+    let (mut words, mut starts, mut n) = ([""; 3], [0; 3], 0);
     let mut i = c.start;
-    while i > 0 && words.len() < 3 {
+    while i > 0 && n < 3 {
         i -= 1;
         if c.lexeme(i).is_alnum() {
             let w = c.word(i);
             if w.chars().next().is_some_and(char::is_alphabetic) {
-                words.push(w);
-                starts.push(i);
+                words[n] = w;
+                starts[n] = i;
+                n += 1;
                 continue;
             }
             break;
@@ -267,9 +255,9 @@ fn head_words_at<'a>(c: &Ctx<'a>) -> (Vec<&'a str>, Vec<usize>) {
             break;
         }
     }
-    words.reverse();
-    starts.reverse();
-    (words, starts)
+    words[..n].reverse();
+    starts[..n].reverse();
+    (words, starts, n)
 }
 
 /// Whether the two parts of a sum state their shared unit with the same
@@ -295,9 +283,6 @@ fn same_unit_word(c: &Ctx<'_>, second: usize, words: &Lexicon, unit: Dim) -> boo
     }
     // The singular and the plural state one word (PLURAL apart), but
     // another word of the unit (a night for a day) does not.
-    let stated = |w: &str| {
-        words.lookup(w).iter().filter(|e| e.dim == unit).map(|e| (e.value, e.flags & !PLURAL)).collect::<Vec<_>>()
-    };
-    let (a, b) = (stated(c.word(first - 1)), stated(c.word(c.end - 1)));
-    a.iter().any(|value| b.contains(value))
+    let stated = |w: &str| words.lookup(w).iter().filter(|e| e.dim == unit).map(|e| (e.value, e.flags & !PLURAL));
+    stated(c.word(first - 1)).any(|value| stated(c.word(c.end - 1)).any(|other| other == value))
 }

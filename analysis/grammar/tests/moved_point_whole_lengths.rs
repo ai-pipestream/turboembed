@@ -129,7 +129,7 @@ fn an_event_after_the_sum_keeps_its_last_part_apart() {
             ("no\nless 2 days and 3 days", &["2 days", "3 days"]),
             ("no - less 2 days and 3 days", &["2 days", "3 days"]),
             ("no-less 2 days and 3 days", &["2 days and 3 days"]),
-            ("no\nmore than 2 days and 3 days", &["more than 2 days and 3 days"]),
+            ("no\nmore than 2 days and 3 days", &["more than 2 days", "3 days"]),
         ],
     );
     check(
@@ -157,4 +157,47 @@ fn an_event_after_the_sum_keeps_its_last_part_apart() {
             ("meer dan 2 dagen en 3 dagen na maandag", &["meer dan 2 dagen en 3 dagen na maandag"]),
         ],
     );
+}
+
+/// Round 3: an event after `después de` or `después del` and Dutch
+/// `in de toekomst` take the last part on their own in the document
+/// and query grammars alike, a Dutch head sums nothing in the English
+/// grammars, and a negated head split after its negation sums nothing.
+/// A day or a clock after `de` or `del` still anchors the summed move.
+#[test]
+fn round_three_tails_and_heads_stay_apart() {
+    let spanish: &[(&str, &[&str])] = &[
+        ("duró más de 2 horas y 3 horas después de la cirugía", &["más de 2 horas", "3 horas después"]),
+        ("duró más de 2 días y 3 días después del parto", &["más de 2 días", "3 días después"]),
+        ("más de 2 días y 3 días después de la fiesta", &["más de 2 días", "3 días después"]),
+        ("más de 2 días y 3 días después del lunes", &["más de 2 días y 3 días después del lunes"]),
+        ("más de 2 horas y 3 horas después de las 5", &["más de 2 horas y 3 horas después de las 5"]),
+        ("más de 2 días y 3 días antes de la fiesta", &["más de 2 días", "3 días"]),
+        ("más de 2 días y 3 días a partir de la fiesta", &["más de 2 días", "3 días"]),
+        ("más de 1 día y 3 días después del parto", &["más de 1 día", "3 días después"]),
+        ("más de 2 meses y 3 meses después del parto", &["más de 2 meses", "3 meses después"]),
+        // A bare clock anchors no length stated in days.
+        ("más de 2 días y 3 días después de las 3", &["más de 2 días", "3 días", "después de las 3"]),
+    ];
+    check(&TimeAnnotator::spanish(), spanish);
+    check(&TimeAnnotator::spanish_for_queries(), spanish);
+}
+
+#[test]
+fn round_three_dutch_and_english_tails_stay_apart() {
+    let dutch: &[(&str, &[&str])] = &[
+        ("meer dan 2 uur en 3 uur in de toekomst", &["meer dan 2 uur", "3 uur in de toekomst"]),
+        ("meer dan 2 dagen en 3 dagen in de toekomst", &["meer dan 2 dagen", "3 dagen in de toekomst"]),
+        ("meer dan 2 uur en 3 uur", &["meer dan 2 uur en 3 uur"]),
+    ];
+    check(&TimeAnnotator::dutch(), dutch);
+    check(&TimeAnnotator::dutch_for_queries(), dutch);
+    let english: &[(&str, &[&str])] = &[
+        ("minstens 2 days and 3 days", &["2 days", "3 days"]),
+        ("ten minste 2 days and 3 days", &["2 days", "3 days"]),
+        ("no\nmore than 2 days and 3 days", &["more than 2 days", "3 days"]),
+        ("no - less 2 days and 3 days", &["2 days", "3 days"]),
+    ];
+    check(&TimeAnnotator::english(), english);
+    check(&TimeAnnotator::english_for_queries(), english);
 }

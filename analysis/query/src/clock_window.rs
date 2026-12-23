@@ -346,7 +346,7 @@ pub(crate) fn split_before_cues(
                     && (lo + 1..k).any(|j| connector(j, hi) && (lo..j).any(timeish) && (j + 1..k).any(timeish))
             })
         });
-        let last = spanish.then(|| event::last_length(text, starts, ends, lo, cut.unwrap_or(hi), is_trig)).flatten();
+        let last = spanish.then(|| event::last_length(text, starts, ends, lo, cut.unwrap_or(hi))).flatten();
         let mut from = lo;
         for k in (lo + 1..hi)
             .filter(|&k| cut == Some(k) || last == Some(k) || tail::date_boundary(text, starts, ends, k, hi))

@@ -177,9 +177,6 @@ pub(crate) fn dur_sum_of_own_words(
     words: &Lexicon,
     unit: Dim,
 ) -> Option<Value> {
-    if c.has_paragraph_break() {
-        return None;
-    }
     let (a, b) = (duration_of(c, &v[0])?, duration_of(c, &v[1])?);
     // Largest unit first: `1 hour and 30 minutes`, not `30 minutes 1 hour`.
     // Two parts in one unit read apart as two lengths, except under one
@@ -187,7 +184,10 @@ pub(crate) fn dur_sum_of_own_words(
     // where they can only be the one length it compares (`less than
     // 2 days and 3 days` is a 5-day length, not a 2-day one).
     let (finest, first) = (a.finest()?, b.parts().first()?.0);
-    if finest > first || (finest == first && !same_unit_under_head(v, c, heads, words, unit)) {
+    if finest > first || c.has_paragraph_break() {
+        return None;
+    }
+    if finest == first && !same_unit_under_head(v, c, heads, words, unit) {
         return None;
     }
     emit_duration(c, a.summed(&b)?, Modifier::NONE)
