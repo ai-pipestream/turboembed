@@ -4,8 +4,6 @@
 use turbo_analysis::{Document, Span};
 use turbo_analysis_layers::{TimeGrain, TimeKind, Tokens};
 
-use super::written_amounts::{is_space, is_whole, joins_words};
-use crate::lang_model::with_lowercase;
 use crate::model::{FilterKind, QueryFilter};
 
 /// A shorter reading can survive in any of the time layers, including a

@@ -31,20 +31,18 @@ fn pin(query: &str, one: (&[&str], &str), doc: (&[&str], &str)) {
         let want: Vec<String> = surfaces.iter().map(|s| s.to_string()).collect();
         if got[usize::from(profile == "document")].0 != want {
             errors.push(format!(
-                "{profile} {query}\n  surfaces got {want:?} want {want:?} ACTUAL {:?}",
+                "{profile} {query}: surfaces want {want:?} got {:?}",
                 got[usize::from(profile == "document")].0
             ));
         }
         if got[usize::from(profile == "document")].1 != free {
             errors.push(format!(
-                "{profile} {query}\n  free got {free:?} want {free:?} ACTUAL {:?}",
+                "{profile} {query}: free want {free:?} got {:?}",
                 got[usize::from(profile == "document")].1
             ));
         }
     }
-    if !errors.is_empty() {
-        eprintln!("PIN-MISMATCH {}\n{}", query, errors.join("\n"));
-    }
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
 }
 
 /// A day-first impossible day at the end of a range, or after `on the`,
@@ -90,8 +88,9 @@ fn february_30_before_a_unit_matches_the_april_twin() {
 #[test]
 fn impossible_pairs_own_their_words() {
     pin("April 31 May 2", (&["May 2"], "April 31"), (&["May 2"], "April 31"));
-    // The hyphen normalizes to a space in the free text, as elsewhere.
-    pin("April 31-May 2", (&[], "April 31 May 2"), (&[], "April 31 May 2"));
+    // The dash joins two dates, so the valid half keeps its filter and
+    // the hyphen normalizes to a space in the free text, as elsewhere.
+    pin("April 31-May 2", (&["May 2"], "April 31"), (&["May 2"], "April 31"));
     pin("April thirty first 2026", (&[], "April thirty first 2026"), (&[], "April thirty first 2026"));
     pin("May thirty first 2026", (&["May thirty first 2026"], ""), (&["May thirty first 2026"], ""));
 }
