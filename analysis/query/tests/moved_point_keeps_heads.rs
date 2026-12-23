@@ -390,3 +390,206 @@ fn an_hour_is_not_cut_from_the_word_that_ends_it() {
         ],
     );
 }
+
+/// A head whose own rule cannot bound the move keeps its length:
+/// a strict upper head over a sub-second move, a tail that bounds
+/// the point (`or later`, `and later`, `o después`), a sign between
+/// head and length, and a `than` head with no cue rule (`longer
+/// than`, `no shorter than`) all read as on main, the headed length
+/// beside the bound on the day. A head its rule does take still
+/// bounds the moved point whole.
+#[test]
+fn a_head_that_cannot_take_the_move_keeps_its_length() {
+    let after_xmas = row("after christmas", Gte, at("2026-12-26T00:00"), None);
+    let before_xmas = row("before christmas", Lt, None, at("2026-12-25T00:00"));
+    let xmas_later = row("christmas or later", Gte, at("2026-12-25T00:00"), None);
+    type Case<'a> = (&'a str, &'a str, Vec<Row>, &'a str, Vec<&'a str>, &'a str);
+    let cases: &[Case<'_>] = &[
+        (
+            "en",
+            "under 1.5 seconds after christmas",
+            vec![row("under 1.5 seconds", Lt, None, None), after_xmas.clone()],
+            "",
+            vec!["1.5 seconds", "after christmas"],
+            "",
+        ),
+        (
+            "en",
+            "below 1.5 seconds before christmas",
+            vec![row("below 1.5 seconds", Lt, None, None), before_xmas.clone()],
+            "",
+            vec!["1.5 seconds", "before christmas"],
+            "",
+        ),
+        (
+            "en",
+            "under 0.001 hours after christmas",
+            vec![row("under 0.001 hours", Lt, None, None), after_xmas.clone()],
+            "",
+            vec!["0.001 hours", "after christmas"],
+            "",
+        ),
+        (
+            "en",
+            "under 36 hours after christmas or later",
+            vec![row("under 36 hours", Lt, None, None), xmas_later.clone()],
+            "",
+            vec!["36 hours", "christmas or later"],
+            "",
+        ),
+        (
+            "en",
+            "at most 36 hours after christmas or later",
+            vec![row("at most 36 hours", Lte, None, None), xmas_later.clone()],
+            "",
+            vec!["36 hours", "christmas or later"],
+            "",
+        ),
+        (
+            "en",
+            "under 36 hours after christmas or earlier",
+            vec![row("under 36 hours", Lt, None, None), after_xmas.clone()],
+            "earlier",
+            vec!["36 hours", "after christmas"],
+            "earlier",
+        ),
+        (
+            "en",
+            "under -36 hours after christmas",
+            vec![row("under -36 hours (not temporal)", Lt, None, None), after_xmas.clone()],
+            "",
+            vec!["after christmas"],
+            "",
+        ),
+        (
+            "en",
+            "at most -36 hours after christmas",
+            vec![row("at most -36 hours (not temporal)", Lte, None, None), after_xmas.clone()],
+            "",
+            vec!["after christmas"],
+            "",
+        ),
+        (
+            "en",
+            "no longer than 36 hours after christmas",
+            vec![row("no longer than 36 hours", Lte, None, None), after_xmas.clone()],
+            "",
+            vec!["36 hours", "after christmas"],
+            "longer",
+        ),
+        (
+            "en",
+            "not longer than 36 hours after christmas",
+            vec![row("not longer than 36 hours", Lte, None, None), after_xmas.clone()],
+            "",
+            vec!["36 hours", "after christmas"],
+            "longer",
+        ),
+        (
+            "en",
+            "longer than 36 hours after christmas",
+            vec![row("longer than 36 hours", Gt, None, None), after_xmas.clone()],
+            "",
+            vec!["36 hours", "after christmas"],
+            "longer",
+        ),
+        (
+            "en",
+            "shorter than 36 hours before christmas",
+            vec![row("shorter than 36 hours", Lt, None, None), before_xmas.clone()],
+            "",
+            vec!["36 hours", "before christmas"],
+            "shorter",
+        ),
+        (
+            "en",
+            "no shorter than 36 hours before christmas",
+            vec![row("no shorter than 36 hours", Gte, None, None), before_xmas.clone()],
+            "",
+            vec!["36 hours", "before christmas"],
+            "shorter",
+        ),
+        (
+            "en",
+            "under 36 hours after christmas and later",
+            vec![row("under 36 hours", Lt, None, None), row("christmas and later", Gte, at("2026-12-25T00:00"), None)],
+            "",
+            vec!["36 hours", "christmas and later"],
+            "",
+        ),
+        (
+            "en",
+            "under 36 hours after christmas or after",
+            vec![row("under 36 hours", Lt, None, None), row("christmas or after", Gte, at("2026-12-25T00:00"), None)],
+            "",
+            vec!["36 hours", "christmas or after"],
+            "",
+        ),
+        (
+            "es",
+            "no más de 36 horas después de navidad o después",
+            vec![row("no más de 36 horas después de navidad", Lte, None, at("2026-12-26T12:00"))],
+            "después",
+            vec!["no más de 36 horas después de navidad"],
+            "después",
+        ),
+        (
+            "es",
+            "no más de 36 horas después de navidad o más tarde",
+            vec![row("no más de 36 horas después de navidad", Lte, None, at("2026-12-26T12:00"))],
+            "tarde",
+            vec!["no más de 36 horas después de navidad"],
+            "tarde",
+        ),
+        (
+            "nl",
+            "maximaal 36 uur na kerstmis of later",
+            vec![row("maximaal 36 uur", Lte, None, None), row("kerstmis of later", Gte, at("2026-12-25T00:00"), None)],
+            "",
+            vec!["36 uur", "kerstmis of later"],
+            "maximaal",
+        ),
+    ];
+    let mut failures = Vec::new();
+    for &(language, query, ref want, free, ref prof_surfaces, prof_free) in cases {
+        let analyzer = OnePassQueryAnalyzer::builder()
+            .with_default_language(language)
+            .with_reference_date(Date::new(2026, 7, 14).unwrap())
+            .build()
+            .unwrap();
+        let got = rows(&analyzer, query);
+        if got != (want.clone(), free.to_string()) {
+            failures.push(format!("{language} {query:?} one pass:\n   got {got:?}\n  want {:?}", (want, free)));
+        }
+        let profile = turbo_query::QueryAnalysisProfile::builder()
+            .with_default_language(language)
+            .with_reference_date(Date::new(2026, 7, 14).unwrap())
+            .build()
+            .unwrap();
+        let result = profile.analyze(query).unwrap();
+        let surfaces: Vec<&str> = result.temporal_filters().map(|(f, _)| f.surface.as_str()).collect();
+        if surfaces != *prof_surfaces || result.free_text != prof_free {
+            failures.push(format!(
+                "{language} {query:?} profile:\n   got {surfaces:?} free {:?}\n  want {prof_surfaces:?} free {prof_free:?}",
+                result.free_text
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    // Controls: a head its rule takes still bounds the moved point,
+    // as shipped by this change.
+    let analyzer = OnePassQueryAnalyzer::builder()
+        .with_default_language("en")
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap();
+    assert_eq!(
+        rows(&analyzer, "under 36 hours after christmas"),
+        (vec![row("under 36 hours after christmas", Lt, None, at("2026-12-26T12:00"))], String::new())
+    );
+    assert_eq!(
+        rows(&analyzer, "at most 1.5 seconds after christmas").0.len(),
+        1,
+        "at most 1.5 seconds after christmas reads one bound"
+    );
+}

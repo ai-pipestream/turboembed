@@ -112,7 +112,18 @@ fn moved(c: &Ctx<'_>, d: Duration, base: &Value, to: &[&str]) -> Option<Value> {
     // no plain day here: a written clock length from today counts
     // from now, not from its 00:00, and keeps the split that anchor
     // has always had under a strict upper head.
-    let plain_day = (clock || d.parts().iter().any(|(_, n)| n % MILLI != 0))
+    let cue = comparison_cue(&lead).map(|(_, cue)| cue);
+    // Only a head its own rule takes: no hyphen or sign between the
+    // two, no strict window that ends inside a second, and no tail
+    // that takes the moved point first. A `than` head with no such
+    // rule (`no longer than`, `shorter than`) keeps its length too.
+    let bindable = c.start > 0
+        && c.lexeme(c.start - 1).is_alnum()
+        && (!than || cue.is_some())
+        && !bound_follows(c)
+        && !(cue == Some(ComparisonCue::Lt) && d.subsecond().is_none_or(|(_, rest)| rest != 0));
+    let plain_day = bindable
+        && (clock || d.parts().iter().any(|(_, n)| n % MILLI != 0))
         && point.date.is_day()
         && point.time == TimeOfDay::None
         && landed(point).date != today();
@@ -188,6 +199,19 @@ fn clock_goes_on(c: &Ctx<'_>) -> bool {
             && glued(i + 1)
             && c.word(i + 1).starts_with(|ch: char| ch.is_ascii_digit())
     })
+}
+
+/// Whether a tail that bounds the point itself follows the match:
+/// `or later`, `and later`, `or after`, `o después`, `o más tarde`,
+/// `of later`. It takes the moved point before a head can.
+fn bound_follows(c: &Ctx<'_>) -> bool {
+    let Some(i) = c.after() else { return false };
+    let word = |k: usize| (i + k < c.lexed.len()).then(|| c.word(i + k));
+    matches!(word(0), Some("or" | "and" | "o" | "y" | "of" | "en"))
+        && (matches!(
+            word(1),
+            Some("later" | "earlier" | "after" | "before" | "despues" | "antes" | "posterior" | "anterior" | "eerder")
+        ) || (word(1) == Some("mas") && matches!(word(2), Some("tarde" | "temprano"))))
 }
 
 /// The word after the match. The full stop of `9 p.m.` does not hide the

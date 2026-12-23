@@ -343,3 +343,37 @@ fn a_business_day_count_keeps_the_negated_head_whole() {
         assert_eq!(rows(annotator, text), one(text, "since", july17, None), "{text}");
     }
 }
+
+/// A head whose own rule cannot bound the move builds no moved
+/// point in the document grammar either: the length and the bound
+/// on the day stay two mentions, as on main.
+#[test]
+fn a_head_that_cannot_take_the_move_builds_no_point() {
+    let xmas = Some(local("2026-12-25T00:00"));
+    let split = |length: &str, bound: &str, modifier: &str| {
+        vec![(length.to_string(), String::new(), None, None), (bound.to_string(), modifier.to_string(), xmas, None)]
+    };
+    let english = TimeAnnotator::english();
+    for (text, want) in [
+        ("under 1.5 seconds after christmas", split("1.5 seconds", "after christmas", "after")),
+        ("longer than 36 hours after christmas", split("36 hours", "after christmas", "after")),
+        ("under -36 hours after christmas", split("36 hours", "after christmas", "after")),
+        ("under 36 hours after christmas or later", split("36 hours", "christmas or later", "since")),
+    ] {
+        assert_eq!(rows(&english, text), want, "{text}");
+    }
+    assert_eq!(
+        rows(&TimeAnnotator::spanish(), "no más de 36 horas después de navidad o después"),
+        vec![(
+            "más de 36 horas después de navidad".to_string(),
+            "after".to_string(),
+            Some(local("2026-12-26T12:00")),
+            None
+        )]
+    );
+    // Control: a head its rule takes still bounds the moved point.
+    assert_eq!(
+        rows(&english, "under 36 hours after christmas"),
+        one("under 36 hours after christmas", "before", None, Some("2026-12-26T12:00"))
+    );
+}
