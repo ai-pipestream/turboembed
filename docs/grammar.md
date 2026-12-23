@@ -1442,12 +1442,13 @@ language and direction:
 - The moved day belongs to the inclusive heads (`at least`, `at most`,
   `no less than`, `no more than`) and never to the strict heads (`less
   than`, `more than`, `fewer than`, `under`, `over`). With today
-  2026-07-14, `more than 3 days ago` is before 2026-07-11, `no more
-  than 3 days ago` is from 2026-07-11 on, `less than 3 days ago` starts
-  on 2026-07-12 and `no less than 3 days ago` ends with 2026-07-11. A
-  clock move is strict at the instant: `less than 3 hours ago` is after
-  21:00 the day before, and `no less than 3 hours ago` is at or before
-  it.
+  2026-07-14, `more than 3 days ago` is before 2026-07-11 and `no more
+  than 3 days ago` is from 2026-07-11 on. A move into the past from
+  now is bounded at the instant it lands on, as a fractional or clock
+  move is: `less than 3 days ago` is after 2026-07-11 at 00:00 up to
+  now, `no less than 3 days ago` is at or before that instant, and
+  `less than 3 hours ago` is after 21:00 the day before, with `no less
+  than 3 hours ago` at or before it.
 - `less than` and the other strict upper heads (`fewer than`, `under`,
   `below`, `lower than`) before a move from a named point are the window between the point and the moved day, with
   neither of them in it: `less than 3 days after christmas` is
@@ -1482,14 +1483,16 @@ language and direction:
   point that is no day it keeps its strict bound on the moved point,
   which its negation (`not under`) meets on the other side.
 - With no named point (`ago`, `later`, `from now`, `in`, `hace`, `en`,
-  `geleden`, `over`) the window runs between the moved day and now: a
-  past calendar move up to the end of today (`less than 3 days ago` is
-  July 12 to 14), a future one from today (`in less than 3 days` is
-  July 14 to 16), and a clock move up to or from the instant (`less
-  than 3 hours ago` is after 21:00 up to and at midnight, `in less than
-  3 hours` from midnight to before 03:00). A query reads the window as
-  a range that keeps its relation, so a `no` or `not` before it flips it
-  to the one-sided bound on the other side of the moved day.
+  `geleden`, `over`) the window runs between the moved point and now:
+  a past move from the instant it lands on up to and at now (`less
+  than 3 days ago` is after July 11 at 00:00 up to July 14 at 00:00,
+  as `less than 1.5 days ago` is after July 12 at 12:00), a future one
+  from today (`in less than 3 days` is July 14 to 16), and a clock
+  move up to or from the instant (`less than 3 hours ago` is after
+  21:00 up to and at midnight, `in less than 3 hours` from midnight
+  to before 03:00). A query reads the window as a range that keeps
+  its relation, so a `no` or `not` before it flips it to the
+  one-sided bound on the other side of the moved point.
 - `more than` and the inclusive heads stay one-sided, away from the
   point for `more than` and `at least`, and toward it for `at most` and
   `no more than`. So a head and its negation split the days on their

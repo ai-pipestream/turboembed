@@ -92,7 +92,7 @@ pub fn bundle(name: &str, edit: impl FnOnce(&mut Value)) -> Scratch {
             HeadKind::EditTreeLemmatizer => lemmatizer::tensors(&spec, 32),
             HeadKind::SpanClassifier => span::tensors(&spec, 32),
             HeadKind::RelationClassifier => relation::tensors(&spec, 32),
-            HeadKind::SentenceBoundary => boundary::tensors(&spec, 32),
+            HeadKind::SentenceBoundary | HeadKind::SourceSentenceBoundaryV1 => boundary::tensors(&spec, 32),
             HeadKind::TokenSplit => split::tensors(&spec, 32),
             HeadKind::CorefRanker => coref::tensors(&spec, 32),
             _ => tagger::tensors(&spec, 32),

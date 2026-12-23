@@ -475,13 +475,20 @@ pub(super) fn filter_bounds(m: &TimeMention<'_>) -> (Option<i64>, Option<i64>, b
     let start = m.start.map(|s| if after_day { point_end_from_grain(s, TimeGrain::Day) } else { night(s) });
     // A whole day's last included instant precedes the next midnight.
     let end = m.end.map(|e| if until_day { point_end_from_grain(e, TimeGrain::Day) } else { night(e) });
+    // A counted stretch that the grammar opened at one edge (`na komende
+    // 3 uur`) keeps its length, which no clock does: its edge is the end
+    // of a period whatever the unit, as a sign bounds it (`> komende 3
+    // uur`).
+    let stretch_edge = m.duration_ms.is_some()
+        && m.start.is_some() != m.end.is_some()
+        && matches!(m.kind, TimeKind::DateRange | TimeKind::DateTimeRange);
     let start_inclusive = match m.modifier.relation {
-        Relation::After => !after_an_instant(m),
+        Relation::After => stretch_edge || !after_an_instant(m),
         Relation::More => false,
         _ => true,
     };
     // A clock, `now` or a clock moved by days; not the start of a period.
-    let at_a_clock = after_an_instant(m) && m.modifier.portion != Portion::Start;
+    let at_a_clock = !stretch_edge && after_an_instant(m) && m.modifier.portion != Portion::Start;
     let up_to_now = m.modifier.relation == Relation::After && m.start.is_some() && m.end.is_some();
     (start, end, start_inclusive, at_a_clock && (m.modifier.relation == Relation::Until || up_to_now))
 }

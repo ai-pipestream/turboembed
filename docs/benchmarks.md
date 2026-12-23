@@ -1149,6 +1149,29 @@ A range over a whole row gave the row's vector to the bit, and the
 lowest cosine of a chunk's range vector to its chunk row's was 0.73
 (Hailo-8) and 0.76 (Hailo-10H).
 
+On the Intel NPU of an Arrow Lake Core Ultra 7 265T (Windows, driver
+`0.15.21738`) with all-MiniLM-L6-v2 (the sealed bundle of the npu speed
+records, manifest `da08a0f9`) at commit `db051412`, the IR's compiled
+frame sets the shape: 1 row of 128 tokens and chunks of 64, two a row,
+each chunk row in a frame of its own:
+
+| Precision | Mode | Min | p50 | Mean | p99 |
+| --- | --- | --- | --- | --- | --- |
+| FASTEST (F16) | Rows | 3.598 ms | 3.927 ms | 3.902 ms | 4.151 ms |
+| FASTEST (F16) | Ranges | 3.666 ms | 3.918 ms | 3.896 ms | 4.093 ms |
+| FASTEST (F16) | One row per chunk | 7.331 ms | 7.774 ms | 7.767 ms | 8.074 ms |
+| MODEL (F16) | Rows | 3.644 ms | 3.891 ms | 3.864 ms | 3.991 ms |
+| MODEL (F16) | Ranges | 3.635 ms | 3.891 ms | 3.864 ms | 4.015 ms |
+| MODEL (F16) | One row per chunk | 7.284 ms | 7.727 ms | 7.717 ms | 7.934 ms |
+
+Both precisions run the same compiled F16 graph, so the two are the same
+work measured twice. The host pools the ranges from the hidden states
+the device hands back (docs/npu.md), and they cost the same as the row
+to within 0.24 percent. A row per chunk is two compiled frames for one
+and takes 98 percent longer than the ranges. A range over a whole row
+gave the row's vector to the bit, and the lowest cosine of a chunk's
+range vector to its chunk row's was 0.79.
+
 ## Part-of-speech records
 
 `turbo-bench postag --model <file> --treebank <file.conllu> [--cpus <list>]
@@ -1182,7 +1205,8 @@ docs/analysis.md ("BiLSTM-CRF numerics") reads the committed record.
 ## Tagger records
 
 `turbo-bench tag --model <native-bundle-dir> --corpus <file.conllu>
-[--device cpu] [--precision exact|model|fastest] [--sentences-per-call <n>]
+[--device cpu|cuda[:n]|levelzero[:n]|metal[:n]]
+[--precision exact|model|fastest] [--sentences-per-call <n>]
 [--rounds <n>] [--cpus <list>]`, in a build with `--features postag`, is
 the tagger mode every backend records through: it measures one tier of
 the BiLSTM-CRF part-of-speech tagger, a device and a precision, on the
@@ -1192,8 +1216,11 @@ syntactic words of a CoNLL-U corpus. `--model` takes the bundle form
 rejected. The CPU tiers are `exact` (the `JvmParity` f64 numerics, on the
 bundle's F32 weights), `model` (the `Packed` numerics on
 the same weights) and `fastest` (`Packed` on the bundle's F16 copy, so a
-bundle is needed). Another device is refused: no tier of the tagger runs
-there yet. The records go to `benchmarks/records/tag/`, read by neither
+bundle is needed). A GPU, in a build with its backend's feature too, runs
+the BiLSTMs on the device and the CRF in f64 on the host: `model` on the
+F32 weights and, on cuda, `fastest` on the F16 copy. A tier the tagger
+does not have, or a device the build does not list, is refused; nothing
+falls back to the CPU. The records go to `benchmarks/records/tag/`, read by neither
 `core/build.rs` nor the embed and postag record tests;
 `bench/tests/tree.rs` checks each one against its name and
 `turbo_bench::tag::check`. The provenance is the embed record's.

@@ -461,6 +461,28 @@ pub(crate) fn is_es_number_word(lower: &str) -> bool {
         )
 }
 
+/// A lowercased token that can be part of a spelled cardinal: the lexicon
+/// lookup for ASCII words, the accent-folded number-word check otherwise.
+pub(crate) fn is_es_cardinal_word(w: &str) -> bool {
+    if w.is_ascii() {
+        turbo_grammar::lang::es::is_cardinal_word(w)
+    } else {
+        turbo_grammar::lang::es::is_number_word(&compose_es_accents(w))
+    }
+}
+
+/// Whether token `i` is a spelled cardinal word outside an address.
+pub(crate) fn is_es_cardinal_token(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
+    with_lowercase(&text[starts[i] as usize..ends[i] as usize], is_es_cardinal_word)
+        && !turbo_grammar::engine::lexer::in_address(text, starts[i] as usize, ends[i] as usize)
+}
+
+/// Whether nothing but whitespace separates token `i` from token `i + 1`.
+pub(crate) fn es_whitespace_join(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
+    let gap = &text[ends[i] as usize..starts[i + 1] as usize];
+    gap.trim().is_empty() && !turbo_grammar::engine::paragraph_break_in(gap)
+}
+
 /// A Spanish cardinal from one through thirty. The clock window also
 /// recognizes the multiword day `treinta y uno`.
 #[rustfmt::skip]

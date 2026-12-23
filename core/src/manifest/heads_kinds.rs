@@ -156,7 +156,9 @@ impl HeadSpec {
             HeadKind::TokenTagger => matches!(self.decode, Decode::Argmax | Decode::Crf),
             HeadKind::BiaffineParser => matches!(self.decode, Decode::Mst | Decode::Eisner) && tags,
             HeadKind::EditTreeLemmatizer | HeadKind::TokenSplit => self.decode == Decode::EditTree && tags,
-            HeadKind::SentenceBoundary => matches!(self.decode, Decode::Argmax | Decode::Crf) && tags,
+            HeadKind::SentenceBoundary | HeadKind::SourceSentenceBoundaryV1 => {
+                matches!(self.decode, Decode::Argmax | Decode::Crf) && tags
+            }
             HeadKind::SpanClassifier | HeadKind::OpenSpan => {
                 matches!(self.decode, Decode::SpansNested | Decode::SpansFlat) && tags
             }
@@ -225,11 +227,13 @@ impl HeadSpec {
             )));
         }
         match self.kind {
-            HeadKind::SentenceBoundary if self.labels != BOUNDARY_LABELS => Err(invalid(format!(
-                "manifest.json: {}: {:?}; a HEAD_SENTENCE_BOUNDARY's labels are {BOUNDARY_LABELS:?}",
-                at("labels"),
-                self.labels
-            ))),
+            HeadKind::SentenceBoundary | HeadKind::SourceSentenceBoundaryV1 if self.labels != BOUNDARY_LABELS => {
+                Err(invalid(format!(
+                    "manifest.json: {}: {:?}; a HEAD_SENTENCE_BOUNDARY's labels are {BOUNDARY_LABELS:?}",
+                    at("labels"),
+                    self.labels
+                )))
+            }
             HeadKind::TokenSplit => {
                 if !self.labels.iter().any(|l| l == KEEP_TOKEN) {
                     return Err(invalid(format!(

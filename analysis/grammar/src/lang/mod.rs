@@ -126,9 +126,6 @@ pub(crate) fn rebuild_rules(
     })
 }
 
-/// A half can begin a separate count after a duration. In `un año y
-/// medio millón` the year and the half million are independent. Check
-/// the original text since a time window can end just before the scale.
 /// `word` lowercased with accents folded, borrowed when it already
 /// has that form: each character is its own one-character lowercase
 /// and folds to itself.
@@ -141,14 +138,24 @@ fn folded_lower(word: &str) -> std::borrow::Cow<'_, str> {
     if plain { word.into() } else { word.chars().flat_map(char::to_lowercase).map(fold).collect::<String>().into() }
 }
 
+/// A half can begin a separate count after a duration. In `un año y
+/// medio millón` the year and the half million are independent. Check
+/// the original text since a time window can end just before the scale.
+/// One line break after the half reads as a space, as it does inside a
+/// grammar mention; a paragraph break starts nothing.
 pub fn half_starts_count(word: &str, rest: &str) -> bool {
-    use crate::engine::Grammar;
-    let half = word.eq_ignore_ascii_case("half");
-    if !half && !word.eq_ignore_ascii_case("medio") && !word.eq_ignore_ascii_case("media") {
+    use crate::engine::{Grammar, fold};
+    // The half folds as the lexer folds it, so a raw query token with
+    // an accent, composed or decomposed (`média`, `me` + U+0301 +
+    // `dio`), counts as the plain spelling at every caller.
+    let word: String =
+        word.chars().flat_map(char::to_lowercase).filter(|c| !('\u{300}'..='\u{36f}').contains(c)).map(fold).collect();
+    let half = word == "half";
+    if !half && word != "medio" && word != "media" {
         return false;
     }
-    let next =
-        rest.trim_start_matches(|c: char| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32));
+    let run = rest.len() - rest.trim_start().len();
+    let next = if crate::engine::paragraph_break_in(&rest[..run]) { "" } else { &rest[run..] };
     let next = next.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
     let next = folded_lower(next);
     if half {
@@ -157,7 +164,7 @@ pub fn half_starts_count(word: &str, rest: &str) -> bool {
             || nl::DUTCH.lexicon().lookup(&next).iter().any(|e| matches!(e.dim, nl::SCALE | nl::DOZEN))
     } else {
         // In `medio ambiente`, `medio` is a noun.
-        (word.eq_ignore_ascii_case("medio") && next == "ambiente")
+        (word == "medio" && next == "ambiente")
             || es::SPANISH.lexicon().lookup(&next).iter().any(|e| matches!(e.dim, es::SCALE | es::DOZEN))
     }
 }
@@ -302,6 +309,22 @@ pub(crate) fn half_count_is_prefix_money(ctx: &crate::engine::Ctx<'_>) -> bool {
 mod tests {
     use super::*;
     use crate::engine::Dim;
+
+    #[test]
+    fn an_accented_half_starts_a_count_as_the_plain_spelling_does() {
+        for word in ["media", "média", "me\u{301}dia", "MEDIA"] {
+            assert!(half_starts_count(word, " docena"), "{word:?}");
+            assert!(half_starts_count(word, "\ndocena"), "{word:?} across a break");
+            assert!(!half_starts_count(word, "\n\ndocena"), "{word:?} across a paragraph");
+        }
+        for word in ["medio", "médio", "me\u{301}dio"] {
+            assert!(half_starts_count(word, " millón"), "{word:?}");
+            assert!(half_starts_count(word, "\nmillón"), "{word:?} across a break");
+            assert!(half_starts_count(word, " ambiente"), "{word:?} heads a noun");
+        }
+        assert!(half_starts_count("HALF", "\na dozen"));
+        assert!(!half_starts_count("medium", " docena"));
+    }
 
     #[test]
     fn duration_words_supply_their_base_units_scale_and_numeral_style() {
