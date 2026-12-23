@@ -216,16 +216,18 @@ pub(in crate::lang) fn b_year_month(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     emit_date(c, cal(full_year(&v[0])?, term(&v[1]).0, 0, 0)?)
 }
 
-/// `2015-3`, `2015-12`. A third number glued on by a dash
-/// (`2015-12-03`, `2015-12-03T15:00`) makes a full date, which reads the
-/// day, so the year and month alone would only add nodes the day outranks.
+/// `2015-3`, `2015-12`. A day glued on by a dash (`2015-12-03`,
+/// `2015-12-03T15:00`) makes a full date, which reads the day, so the year
+/// and month alone would only add nodes the day outranks. A year glued on
+/// instead starts the second month of a span (`2024-01-2024-06`), which
+/// needs this one.
 pub(in crate::lang) fn b_ym_digits(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let touches = |i: usize| i < c.lexed.len() && c.lexeme(i - 1).end == c.lexeme(i).start;
     if c.after().is_some_and(|next| {
         touches(next)
             && c.word(next) == "-"
             && touches(next + 1)
-            && c.word(next + 1).starts_with(|d: char| d.is_ascii_digit())
+            && matches!(c.word(next + 1).bytes().take_while(u8::is_ascii_digit).count(), 1..=2)
     }) {
         return None;
     }
