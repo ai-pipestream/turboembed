@@ -12,7 +12,8 @@
 //! No form splits into a duration plus a bare day bound, and none is
 //! refused while its twin reads. From a named day or today the
 //! whole-day forms keep their documented day grain instead, pinned
-//! head by head against the clock spellings they split from.
+//! head by head in `cue_whole_day_shifts.rs` against the clock
+//! spellings they split from.
 
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 

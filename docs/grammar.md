@@ -720,10 +720,15 @@ where they choose a reading:
   spans in clock units bound the moved instant itself; before a
   named day only the strict upper heads keep that window. `less
   than` and `more than` keep their own day-grain windows and bounds. From
-  today, an anchor that lands on today included, a written clock
-  length still counts from now, so an upper cue head there keeps
-  the length and the day bound apart, and a strict upper head on a
-  fraction from today still reads nothing. A query reads a
+  today, an anchor that lands on today included, the whole-day
+  spelling keeps that same named-day grain, while a written clock
+  length still counts from now: most cue heads there keep the
+  length and the day bound apart (`under 48 hours after today`,
+  `at most 48 hours after today`), the heads that bound the moved
+  instant from a named day keep that single bound (`no more than
+  48 hours after today`, `at least 48 hours after today`, `over 48
+  hours after today`), and a strict upper head on a fraction from
+  today still reads nothing. A query reads a
   digit and a half the same way (`less than 1 and a half days after
   today`, `more than 2 and a half weeks before today`), as it reads `one
   and a half`. A fraction of a
