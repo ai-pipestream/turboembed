@@ -3,9 +3,10 @@
 //! years ago`), is refused as a whole: the query keeps the phrase as free
 //! text and reads no bound from the day after `after`, `before` or
 //! `from`, nor an `ago` month. The refused lengths are a fraction of a
-//! month, a year, a weekend or a working day, and days that come to no
-//! whole second. A whole length and a clock length next to them still
-//! read as before.
+//! month, a year, a weekend or a working day. Days that come to no whole
+//! second (`0.001 days after today`) move to the second they land in, as
+//! a fraction of a second does. A whole length and a clock length next to
+//! them still read as before.
 
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
@@ -77,8 +78,6 @@ fn a_refused_length_moving_a_day_leaves_the_whole_phrase_as_free_text() {
             ("1.5 business days after today", "1.5 business days", "today"),
             ("1.5 working days after today", "1.5 working days", "today"),
             ("1.5 weekends after today", "1.5 weekends", "today"),
-            ("0.001 days after today", "0.001 days", "today"),
-            ("0.001 days before today", "0.001 days", "today"),
             // Free text splits a written date into its numbers.
             ("1.5 months after 2026-07-01", "1.5 months", "2026 07 01"),
             ("1.5 months before 2026-07-01", "1.5 months", "2026 07 01"),
@@ -89,7 +88,6 @@ fn a_refused_length_moving_a_day_leaves_the_whole_phrase_as_free_text() {
             ("1,5 meses después del 2026-07-01", "1,5 meses", "2026 07 01"),
             ("1,5 meses antes del 2026-07-01", "1,5 meses", "2026 07 01"),
             ("1,5 días hábiles después de hoy", "1,5 días hábiles", "hoy"),
-            ("0,001 días después de hoy", "0,001 días", "hoy"),
             ("1 month and 1.5 years after today", "1 month", "today"),
         ],
     );
@@ -104,11 +102,9 @@ fn a_refused_length_from_now_leaves_the_whole_phrase_as_free_text() {
             ("1.5 months ago", "1.5 months", ""),
             ("1.5 years ago", "1.5 years", ""),
             ("1.5 business days ago", "1.5 business days", ""),
-            ("0.001 days ago", "0.001 days", ""),
             ("in 1.5 months", "1.5 months", ""),
             ("in 1.5 years", "1.5 years", ""),
             ("in 1.5 business days", "1.5 business days", ""),
-            ("in 0.001 days", "0.001 days", ""),
             ("1.5 months from now", "1.5 months", "now"),
             ("en 1,5 meses", "1,5 meses", ""),
             ("hace 1,5 años", "1,5 años", ""),
@@ -129,11 +125,37 @@ fn a_refused_dutch_length_leaves_the_whole_phrase_as_free_text() {
             ("1,5 maand na 2026-07-01", "1,5 maand", "2026 07 01"),
             ("1,5 maand voor kerst", "1,5 maand", "kerst"),
             ("1,5 werkdag na vandaag", "1,5 werkdag", "vandaag"),
-            ("0,001 dag na vandaag", "0,001 dag", "vandaag"),
             ("1,5 maand geleden", "1,5 maand", ""),
             ("over 1,5 maand", "1,5 maand", ""),
         ],
     );
+}
+
+/// Days that come to no whole second move the day's 00:00, or now, to
+/// the second the moved instant lands in: 0.001 days is 86.4 seconds, so
+/// `0.001 days after today` is 00:01:26 and `0.001 days ago` is 23:58:33.
+#[test]
+fn days_that_come_to_no_whole_second_read_the_second_they_land_in() {
+    use QueryComparisonOp::Range;
+    let mut failures = Vec::new();
+    for (languages, query, start) in [
+        (&["en", "es"][..], "0.001 days after today", "2026-07-14T00:01:26"),
+        (&["en", "es"], "0.001 days before today", "2026-07-13T23:58:33"),
+        (&["en", "es"], "0,001 días después de hoy", "2026-07-14T00:01:26"),
+        (&["en", "es"], "0.001 days ago", "2026-07-13T23:58:33"),
+        (&["en", "es"], "in 0.001 days", "2026-07-14T00:01:26"),
+        (&["en", "es"], "0.001 days after the day after tomorrow", "2026-07-16T00:01:26"),
+        (&["nl"], "0,001 dag na vandaag", "2026-07-14T00:01:26"),
+    ] {
+        for language in languages {
+            let row = (query.to_owned(), Range, Some(local(start)), Some(local(start) + 1));
+            let got = rows(&analyzer(language), query);
+            if got != (vec![row.clone()], String::new()) {
+                failures.push(format!("{language} {query:?}:\n   got {got:?}\n  want [{row:?}]"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 /// A whole length still moves the day, a clock length moves the day's
@@ -328,7 +350,6 @@ fn a_compound_day_belongs_to_the_outer_relation() {
         &["en", "es"],
         &[
             ("1.5 months after the day after tomorrow", "1.5 months", "tomorrow"),
-            ("0.001 days after the day after tomorrow", "0.001 days", "tomorrow"),
             ("1.5 months before the day before yesterday", "1.5 months", "yesterday"),
             ("1.5 months, after today", "1.5 months", "today"),
         ],

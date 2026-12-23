@@ -2,12 +2,12 @@
 //! lists them in this order).
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use super::devices::{self, DeviceStats};
 use super::expo::{Expo, Format, Kind};
-use super::{DeviceLabel, Metrics, ModelMetrics, model, process};
+use super::model::Scraped;
+use super::{DeviceLabel, Metrics, model, process};
 use crate::state::State;
 
 impl Metrics {
@@ -75,10 +75,10 @@ impl Metrics {
             }
         }
         let mut loaded_count = 0usize;
-        let mut models: Vec<(String, Arc<ModelMetrics>)> = Vec::new();
+        let mut models: Vec<Scraped> = Vec::new();
         for served in state.listing() {
             if let Some(loaded) = served.loaded.get() {
-                models.push((served.name.clone(), Arc::clone(&loaded.series)));
+                models.push(Scraped::new(&served.name, &loaded.series, loaded.queue_depths()));
                 loaded_count += 1;
                 let total = loaded.slots.len();
                 let idle = loaded.idle_len();
@@ -87,6 +87,12 @@ impl Metrics {
                 entry.idle += idle;
             } else if crate::state::gliner::is_loaded(&served) {
                 loaded_count += 1;
+                // A package whose encoder sessions stand behind lanes has
+                // the session series a bundle's model has.
+                #[cfg(feature = "full")]
+                if let Some(lanes) = served.package_lanes.get() {
+                    models.push(Scraped::new(&served.name, lanes.series(), lanes.queue_depths()));
+                }
                 #[cfg(feature = "full")]
                 if let Some(p) = served.placement.get() {
                     let entry = device_stats.entry(p.label).or_default();
@@ -103,7 +109,7 @@ impl Metrics {
                 }
             }
         }
-        models.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        models.sort_unstable_by(|a, b| a.name.cmp(&b.name));
         model::render(&mut out, &models, &self.batch_sizes.lock().unwrap_or_else(|e| e.into_inner()));
         devices::render(&mut out, state, &device_stats);
 

@@ -121,6 +121,8 @@ jobs:
         run: cargo test --locked -p turbo-analysis --test known_limits --test legacy_layer_ids --test legacy_model_ids
       - name: Hourly failure report names failed lanes
         run: scripts/report-main-hourly-test.sh
+      - name: Release dry run report names the lanes that did not pass
+        run: scripts/report-release-dry-run-test.sh
       - name: Nightly device suite scripts wait, classify and report
         run: |
           scripts/device-idle-test.sh
@@ -135,6 +137,13 @@ jobs:
         run: uv run --no-project --isolated --managed-python --python 3.13 python -B -m unittest discover -s scripts -p test_approval_gate.py
       - name: release publishing marks pre-releases and the latest release
         run: uv run --no-project --isolated --managed-python --python 3.13 scripts/publish-release-test.sh
+      - name: release requires PyPI's copy of each wheel to be the one it built
+        run: uv run --no-project --isolated --managed-python --python 3.13 scripts/check-pypi-sums-test.sh
+      # GitHub's hosted Ubuntu carries pwsh, so there install.ps1 is tested too.
+      - name: the release manifest and installers install and refuse as they should
+        env:
+          TURBO_TEST_REQUIRE_PWSH: ${{ runner.environment == 'github-hosted' && '1' || '0' }}
+        run: scripts/install-test.sh
       - name: runner supervisor removes its registration
         run: uv run --no-project --isolated --managed-python --python 3.13 scripts/runner-supervise-test.sh
       - name: runner work volume guards
@@ -199,6 +208,10 @@ jobs:
     needs: changes
     if: github.event_name != 'pull_request' || contains(fromJSON(needs.changes.outputs.lanes || '[]'), 'proto')
     runs-on: ${{ github.event_name != 'pull_request' && vars.TURBO_CI_LINUX_FULL && fromJSON(vars.TURBO_CI_LINUX_FULL) || 'ubuntu-24.04' }}
+    # Every cargo step of the job sees the same value, so the stamp costs
+    # one build of turbo-kserve, which the release server check scrapes.
+    env:
+      TURBO_KSERVE_BUILD_COMMIT: ${{ github.sha }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -290,6 +303,31 @@ jobs:
           target/debug/turbo-kserve health --addr 127.0.0.1:18089
           TURBO_GRADLE_CENTRAL_MIRROR=1 bash scripts/package-proto-stubs.sh v0.1.0 "$RUNNER_TEMP/proto-stubs-dist" 127.0.0.1:18089
           ls -la "$RUNNER_TEMP/proto-stubs-dist"
+      # scripts/check-release-server.sh runs only in release.yml, which pull
+      # requests do not run. Here it serves the tiny bundle from this job's
+      # build: it must accept the commit the build is stamped with, which is
+      # the one the checkout holds, and refuse one that no build carries,
+      # leaving no temporary directory behind. rustc records the variable
+      # in the crate's dep-info, so cargo rebuilds turbo-kserve when it
+      # differs from the cached build's.
+      - name: the release server check accepts this build's commit and refuses another
+        run: |
+          commit=$TURBO_KSERVE_BUILD_COMMIT
+          if [[ ! "$commit" =~ ^[0-9a-f]{40}$ ]]; then echo "TURBO_KSERVE_BUILD_COMMIT is not a commit: $commit"; exit 1; fi
+          if [ "$commit" != "$(git rev-parse HEAD)" ]; then
+            echo "the build is stamped $commit but the checkout holds $(git rev-parse HEAD)"; exit 1
+          fi
+          scratch="$RUNNER_TEMP/release-server-tmp"
+          mkdir -p "$scratch"
+          TMPDIR="$scratch" bash scripts/check-release-server.sh target/debug/turbo-kserve \
+            "$PWD/testdata/tiny-bert-bundle" "$commit"
+          if TMPDIR="$scratch" bash scripts/check-release-server.sh target/debug/turbo-kserve \
+              "$PWD/testdata/tiny-bert-bundle" 0000000000000000000000000000000000000000 2> "$RUNNER_TEMP/release-server.err"; then
+            echo "check-release-server.sh passed a commit no build carries"; exit 1
+          fi
+          cat "$RUNNER_TEMP/release-server.err"
+          grep -q "^Unexpected build info: turbo_kserve_build_info{version=\"[^\"]*\",commit=\"$commit\"} 1$" "$RUNNER_TEMP/release-server.err"
+          if [ -n "$(ls -A "$scratch")" ]; then echo "check-release-server.sh left files in its temporary directory"; exit 1; fi
       - uses: actions/setup-go@v6
         with:
           go-version: '1.25.x'
@@ -452,6 +490,22 @@ jobs:
       - name: doctests
         if: env.DOC_PACKAGES != ''
         run: cargo test --locked --doc $DOC_PACKAGES
+      # The bundle tool runs bundle/reference's scripts in the reference
+      # image while a bundle is made. The tests of bin_to_safetensors.py
+      # and cut.py need only the image's torch, safetensors and numpy, at
+      # the pins of its requirements.txt; the round trip also runs
+      # turbo-bundle import, and the script on the recipe it derives.
+      - name: bundle reference script tests
+        if: contains(format(' {0} ', env.PACKAGES), ' -p turbo-bundle ')
+        run: |
+          cargo build --locked -p turbo-bundle --bin turbo-bundle
+          export TURBO_BUNDLE="$PWD/target/debug/turbo-bundle"
+          pins=$(grep -E '^(torch|safetensors|numpy)==' bundle/reference/requirements.txt | sed 's/^/--with /')
+          for t in test_bin_to_safetensors.py test_cut.py test_import_round_trip.py; do
+            uv run --no-project --isolated --managed-python --python 3.12 \
+              --extra-index-url https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match \
+              $pins python -B -m unittest discover -s bundle/reference -p "$t"
+          done
       - name: no test leaves files in the temp directory
         run: |
           left=$(ls -A "$TEST_SCRATCH")
@@ -690,9 +744,12 @@ jobs:
       - name: the shortcut decision gives the right answer on known API answers
         run: scripts/ci-shortcuts-test.sh
       # The release workflow no longer runs on pull requests, so its macOS
-      # gate and runner probe condition are tested here before merge.
+      # gate, runner probe condition and build-info check are tested here
+      # before merge.
       - name: the release macOS gate gives the right answer on known results
         run: scripts/check-release-macos-test.sh
+      - name: the release build-info check gives the right answer on known scrapes
+        run: scripts/check-kserve-build-info-test.sh
       - name: which backend lanes the change needs
         id: lanes
         env:

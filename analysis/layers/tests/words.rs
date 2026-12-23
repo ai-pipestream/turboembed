@@ -229,7 +229,7 @@ fn word_anchored_and_token_anchored_layers_coexist_on_one_document() {
 fn words_check_rejects_broken_invariants() {
     let mut w = Words::new();
     w.tokens.push(IxRange::new(1, 1));
-    assert!(w.check().unwrap_err().contains("empty or backwards token range"));
+    assert!(w.check().unwrap_err().contains("empty token range"));
 
     let mut w = Words::new();
     w.tokens.push(IxRange::new(1, 2));

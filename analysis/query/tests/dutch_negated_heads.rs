@@ -6,7 +6,7 @@
 //! `meer dan` / `minder dan`. Reference date 2026-07-14, `nl` profile.
 
 use turbo_analysis_layers::{DAY_SECONDS, DateTime};
-use turbo_query::{Date, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
+use turbo_query::{Date, OnePassQueryAnalyzer, QueryAnalysisProfile, QueryComparisonOp, StructuredFilterPayload};
 
 const HOUR: i64 = 3_600;
 
@@ -168,6 +168,279 @@ fn niet_reads_as_no_and_not() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn inclusive_distance_words_keep_their_direction_and_span() {
+    use QueryComparisonOp::{Gte, Lt, Lte};
+    let dutch = analyzer();
+    let mut failures = Vec::new();
+    for (head, minimum) in [
+        ("ten minste", true),
+        ("minstens", true),
+        ("minimaal", true),
+        ("ten hoogste", false),
+        ("hoogstens", false),
+        ("hooguit", false),
+        ("MAXIMAAL", false),
+    ] {
+        let op = if minimum { Gte } else { Lte };
+        let bare = format!("{head} 3 uur");
+        let plan = dutch.analyze(&bare).unwrap();
+        if !matches!(plan.filters.as_slice(), [f] if f.comparison == op && f.surface == bare
+            && matches!(&f.payload, StructuredFilterPayload::Temporal(t) if t.duration_ms == Some(10_800_000)))
+            || !plan.free_text.is_empty()
+        {
+            failures.push(format!("{bare}: {:?}", plan.filters));
+        }
+        for (tail, instant, past) in [
+            ("3 uur na vandaag", "2026-07-14T03:00", false),
+            ("3 uur vanaf vandaag", "2026-07-14T03:00", false),
+            ("3 uur geleden", "2026-07-13T21:00", true),
+            ("0 uur geleden", "2026-07-14T00:00", true),
+            ("0 uur vanaf nu", "2026-07-14T00:00", false),
+            ("1,5 dag na vandaag", "2026-07-15T12:00", false),
+            ("1,5 dag voor vandaag", "2026-07-12T12:00", true),
+        ] {
+            let query = format!("{head} {tail}");
+            // As for `at most 3 hours from today`, retain the lower
+            // bound on the day as well as the upper limit on the length.
+            if !minimum && tail.starts_with("3 uur ") && !past {
+                let plan = dutch.analyze(&query).unwrap();
+                let [length, day] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+                assert_eq!((&length.surface, length.comparison), (&bare, Lte));
+                assert_eq!((day.surface.as_str(), day.comparison), (tail.strip_prefix("3 uur ").unwrap(), Gte));
+                let StructuredFilterPayload::Temporal(t) = &day.payload else { panic!("{query}") };
+                let date = if tail.ends_with("na vandaag") { "2026-07-15T00:00" } else { "2026-07-14T00:00" };
+                assert_eq!(t.start_epoch_seconds, Some(at(date)));
+                assert!(plan.free_text.is_empty(), "{query}");
+                continue;
+            }
+            let want = if minimum != past {
+                (Gte, Some(at(instant)), None, true, false)
+            } else {
+                (Lte, None, Some(at(instant)), true, true)
+            };
+            let got = bounds(&dutch, &query);
+            if got != Ok(want) {
+                failures.push(format!("{query}: {got:?}, want {want:?}"));
+            }
+        }
+        let query = format!("{head} 3 dagen geleden");
+        let want = if minimum {
+            (Lt, None, Some(at("2026-07-12T00:00")), true, false)
+        } else {
+            (Gte, Some(at("2026-07-11T00:00")), None, true, false)
+        };
+        if bounds(&dutch, &query) != Ok(want) {
+            failures.push(query);
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn upper_heads_keep_a_compound_length_and_its_day_bound() {
+    use QueryComparisonOp::{Gte, Lte};
+    let one_pass = analyzer();
+    let profile = QueryAnalysisProfile::builder()
+        .with_default_language("nl")
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap();
+    // As `at most 2 hours and 30 minutes after today` and `como máximo 2
+    // horas y 30 minutos después de hoy`: the whole compound length takes
+    // the upper head, and the move word leaves its bound on the day. The
+    // tail of the compound (`30 minuten`, `2 uur`) moves nothing on its
+    // own, so no Range filter is fabricated from it.
+    for head in ["ten hoogste", "hoogstens", "hooguit", "maximaal"] {
+        for (length, suffix, millis, day) in [
+            ("2 uur en 30 minuten", "na vandaag", 9_000_000, "2026-07-15T00:00:00"),
+            ("1 dag en 2 uur", "vanaf vandaag", 93_600_000, "2026-07-14T00:00:00"),
+        ] {
+            let query = format!("{head} {length} {suffix}");
+            let plan = one_pass.analyze(&query).unwrap();
+            let [whole, day_bound] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+            assert_eq!((whole.surface.as_str(), whole.comparison), (format!("{head} {length}").as_str(), Lte));
+            let StructuredFilterPayload::Temporal(t) = &whole.payload else { panic!("{query}") };
+            assert_eq!(t.duration_ms, Some(millis));
+            assert_eq!((day_bound.surface.as_str(), day_bound.comparison), (suffix, Gte));
+            let StructuredFilterPayload::Temporal(t) = &day_bound.payload else { panic!("{query}") };
+            assert_eq!(t.start_epoch_seconds, Some(at(day)));
+            assert!(plan.free_text.is_empty(), "{query}");
+            let result = profile.analyze(&query).unwrap();
+            // The profile pipeline reads the same split; its cue tables
+            // do not consume a Dutch head, so it stays the free text.
+            let rows = result.temporal_filters().collect::<Vec<_>>();
+            let [(f1, t1), (f2, t2)] = rows.as_slice() else { panic!("{query}: {rows:?}") };
+            let length_at = query.find(length).unwrap() as u32;
+            assert_eq!(
+                (f1.surface.as_str(), f1.span.start, f1.span.end),
+                (length, length_at, length_at + length.len() as u32)
+            );
+            assert_eq!(t1.duration_ms, Some(millis));
+            assert_eq!((f2.surface.as_str(), f2.span), (suffix, day_bound.span));
+            assert_eq!(t2.start_epoch_seconds, Some(at(day)));
+            assert_eq!(result.free_text, head);
+        }
+    }
+}
+
+/// Neighboring readings of the compound length stay as they were: a lower
+/// head bounds the whole move, and a bare compound length under an upper
+/// head is one duration filter.
+#[test]
+fn compound_length_neighbors_keep_their_readings() {
+    use QueryComparisonOp::Gte;
+    let dutch = analyzer();
+    for (head, query, instant) in [
+        ("ten minste", "ten minste 2 uur en 30 minuten na vandaag", "2026-07-14T02:30:00"),
+        ("minstens", "minstens 1 dag en 2 uur vanaf vandaag", "2026-07-15T02:00:00"),
+        ("minimaal", "minimaal 2 uur en 30 minuten na vandaag", "2026-07-14T02:30:00"),
+    ] {
+        let want = (Gte, Some(at(instant)), None, true, false);
+        assert_eq!(bounds(&dutch, query), Ok(want), "{head}");
+    }
+    for (query, millis) in [("hooguit 2 uur en 30 minuten", 9_000_000), ("maximaal 1 dag en 2 uur", 93_600_000)] {
+        let plan = dutch.analyze(query).unwrap();
+        let [f] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        assert_eq!(f.comparison, QueryComparisonOp::Lte);
+        assert_eq!(f.surface, query);
+        let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query}") };
+        assert_eq!(t.duration_ms, Some(millis));
+        assert!(plan.free_text.is_empty(), "{query}");
+    }
+    // No head: the whole compound moves the day, one range over the query.
+    for query in ["2 uur en 30 minuten na vandaag", "1 dag en 2 uur vanaf vandaag"] {
+        let plan = dutch.analyze(query).unwrap();
+        let [f] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        assert_eq!(f.surface, query);
+        assert_eq!(f.comparison, QueryComparisonOp::Range);
+    }
+}
+
+/// The length rule joins its parts with `en`, a comma, both, or nothing,
+/// and an upper head keeps the whole length under each join, as `at most
+/// 2 hours 30 minutes after today` and `at most 1 day, 2 hours and 30
+/// minutes after today` do. No tail of the length moves the day on its
+/// own: `30 minuten na vandaag` at 00:30 is a time nobody asked for.
+#[test]
+fn upper_heads_keep_a_length_joined_by_a_comma_or_nothing() {
+    use QueryComparisonOp::{Gte, Lt, Lte};
+    let (dutch, english) = (analyzer(), english());
+    let rows = [
+        ("2 uur 30 minuten", "na vandaag", 9_000_000, Gte, "2 hours 30 minutes", "after today"),
+        ("2 uur, 30 minuten", "na vandaag", 9_000_000, Gte, "2 hours, 30 minutes", "after today"),
+        ("2 uur, en 30 minuten", "na vandaag", 9_000_000, Gte, "2 hours, and 30 minutes", "after today"),
+        ("1 dag, 2 uur en 30 minuten", "na vandaag", 95_400_000, Gte, "1 day, 2 hours and 30 minutes", "after today"),
+        ("1 dag 2 uur", "vanaf vandaag", 93_600_000, Gte, "1 day 2 hours", "from today"),
+        ("2 uur 30 minuten", "voor 17:00", 9_000_000, Lt, "2 hours 30 minutes", "before 5pm"),
+    ];
+    for head in ["ten hoogste", "hoogstens", "hooguit", "maximaal"] {
+        for (length, bound, millis, op, en_length, en_bound) in rows {
+            let query = format!("{head} {length} {bound}");
+            let twin = format!("at most {en_length} {en_bound}");
+            let (plan, twin_plan) = (dutch.analyze(&query).unwrap(), english.analyze(&twin).unwrap());
+            let [whole, point] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+            let [en_whole, en_point] = twin_plan.filters.as_slice() else { panic!("{twin}: {:?}", twin_plan.filters) };
+            assert_eq!((whole.surface.as_str(), whole.comparison), (format!("{head} {length}").as_str(), Lte));
+            assert_eq!((point.surface.as_str(), point.comparison), (bound, op), "{query}");
+            let (StructuredFilterPayload::Temporal(t), StructuredFilterPayload::Temporal(en_t)) =
+                (&whole.payload, &en_whole.payload)
+            else {
+                panic!("{query}")
+            };
+            assert_eq!((t.duration_ms, en_t.duration_ms), (Some(millis), Some(millis)), "{query}");
+            assert_eq!((en_whole.comparison, en_point.comparison), (Lte, op), "{twin}");
+            let (StructuredFilterPayload::Temporal(t), StructuredFilterPayload::Temporal(en_t)) =
+                (&point.payload, &en_point.payload)
+            else {
+                panic!("{query}")
+            };
+            assert_eq!(
+                (t.start_epoch_seconds, t.end_epoch_seconds),
+                (en_t.start_epoch_seconds, en_t.end_epoch_seconds),
+                "{query}"
+            );
+            assert!(plan.free_text.is_empty(), "{query}");
+        }
+    }
+    // With no head the whole length still moves the day, and a paragraph
+    // break still ends the length before its tail.
+    for (query, surface) in [
+        ("2 uur 30 minuten na vandaag", "2 uur 30 minuten na vandaag"),
+        ("1 dag, 2 uur en 30 minuten na vandaag", "1 dag, 2 uur en 30 minuten na vandaag"),
+        ("hooguit 2 uur\n\n30 minuten na vandaag", "30 minuten na vandaag"),
+    ] {
+        let plan = dutch.analyze(query).unwrap();
+        let moved = plan.filters.last().unwrap();
+        assert_eq!((moved.surface.as_str(), moved.comparison), (surface, QueryComparisonOp::Range), "{query}");
+    }
+}
+
+/// `niet` before an inclusive head negates a bare length as `not` does
+/// in English: `niet hooguit 3 uur` is longer than three hours, never the
+/// `hooguit 3 uur` it denies. The split after an upper head keeps the
+/// negation on its length too.
+#[test]
+fn niet_negates_an_inclusive_head_on_a_bare_length() {
+    use QueryComparisonOp::{Gt, Gte, Lt, Lte};
+    let (dutch, english) = (analyzer(), english());
+    let length = |analyzer: &OnePassQueryAnalyzer, query: &str| {
+        let plan = analyzer.analyze(query).unwrap();
+        let f = plan.filters.first().unwrap_or_else(|| panic!("{query}: no filter"));
+        let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query}: {f:?}") };
+        (f.surface.clone(), f.comparison, t.duration_ms, t.start_inclusive, t.end_inclusive, plan.filters.len())
+    };
+    for (head, twin_head, op) in [
+        ("ten minste", "at least", Lt),
+        ("minstens", "at least", Lt),
+        ("minimaal", "at least", Lt),
+        ("ten hoogste", "at most", Gt),
+        ("hoogstens", "at most", Gt),
+        ("hooguit", "at most", Gt),
+        ("MAXIMAAL", "AT MOST", Gt),
+    ] {
+        let (query, twin) = (format!("niet {head} 3 uur"), format!("not {twin_head} 3 hours"));
+        let (got, twin_got) = (length(&dutch, &query), length(&english, &twin));
+        assert_eq!((got.0.as_str(), got.1, got.2, got.5), (query.as_str(), op, Some(10_800_000), 1), "{query}");
+        assert_eq!((got.1, got.2, got.3, got.4), (twin_got.1, twin_got.2, twin_got.3, twin_got.4), "{query} / {twin}");
+    }
+    // The upper head split keeps `niet` on the length, beside the bound.
+    for (query, surface, bound) in [
+        ("niet hooguit 3 uur na vandaag", "niet hooguit 3 uur", "na vandaag"),
+        ("niet maximaal 1 dag en 2 uur vanaf vandaag", "niet maximaal 1 dag en 2 uur", "vanaf vandaag"),
+    ] {
+        let plan = dutch.analyze(query).unwrap();
+        let [whole, point] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        assert_eq!((whole.surface.as_str(), whole.comparison), (surface, Gt), "{query}");
+        assert_eq!((point.surface.as_str(), point.comparison), (bound, Gte), "{query}");
+    }
+    // `niet` on another line, or behind a comma or a hyphen, negates
+    // nothing, and the heads with `dan` keep their reading after `niet`.
+    for (query, surface, op) in [
+        ("niet\nhooguit 3 uur", "hooguit 3 uur", Lte),
+        ("niet, minstens 3 uur", "minstens 3 uur", Gte),
+        ("niet-hooguit 3 uur", "hooguit 3 uur", Lte),
+        ("niet meer dan 3 uur", "meer dan 3 uur", Gt),
+    ] {
+        let got = length(&dutch, query);
+        assert_eq!((got.0.as_str(), got.1), (surface, op), "{query:?}");
+    }
+}
+
+#[test]
+fn a_limit_in_another_paragraph_cannot_change_the_move() {
+    let dutch = analyzer();
+    for head in ["ten minste", "hooguit"] {
+        for tail in ["3 uur na vandaag", "3 dagen geleden", "3 uur"] {
+            let query = format!("{head}\n\n{tail}");
+            let plan = dutch.analyze(&query).unwrap();
+            let [f] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+            assert_eq!(f.surface, tail);
+            assert_eq!(f.comparison, dutch.analyze(tail).unwrap().filters[0].comparison);
+        }
+    }
 }
 
 #[test]

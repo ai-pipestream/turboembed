@@ -41,6 +41,11 @@ const REQUIRED_LAYERS: &[&str] = &["turbo:tokens"];
 /// tokens, the call is refused, naming the layer and the first word that
 /// is not its token. A column is never left empty because its layer is
 /// anchored to the other units.
+///
+/// A mark, a word outside every token (the full stop a search tokenizer
+/// writes no token for, #4495), is a row of its own among the words of
+/// its sentence (`Words::of_token_runs`), with the form, the offsets and
+/// the `SpaceAfter` of its own bytes.
 #[derive(Copy, Clone, Debug, Default)]
 pub struct ConlluFormatter;
 
@@ -152,6 +157,14 @@ impl DocumentFormatter for ConlluFormatter {
             _ => vec![(Span::new(0, source_text.len() as u32), IxRange::new(0, tokens.spans.len() as u32))],
         };
 
+        // Each sentence's words: those of its tokens, and its own marks.
+        let runs: Vec<IxRange<Tokens>> = sentence_ranges.iter().map(|&(_, r)| r).filter(|r| !r.is_empty()).collect();
+        let word_ranges = words
+            .of_token_runs(view_text, tokens, &runs)
+            .map_err(|e| FormatExportError::InvalidData(format!("conllu: {e}")))?;
+        let mut word_ranges = word_ranges.into_iter();
+        let source_of = |w: usize| doc.to_source(tok_view, words.token_span(Ix::new(w as u32), tokens));
+
         let mut buf = String::new();
         let clean_doc_id = sanitize_single_line(doc_id);
         if !clean_doc_id.is_empty() {
@@ -176,29 +189,37 @@ impl DocumentFormatter for ConlluFormatter {
             let sent_surface = &source_text[src_sent_span.range()];
             let _ = writeln!(buf, "# text = {}", sanitize_single_line(sent_surface));
 
-            let w_start = words.tokens.partition_point(|r| r.end <= tok_range.start);
-            let w_end = w_start + words.tokens[w_start..].partition_point(|r| r.start < tok_range.end);
+            let Some(word_range) = word_ranges.next() else { continue };
+            let (w_start, w_end) = (word_range.start.get(), word_range.end.get());
 
             let mut w_idx = w_start;
             while w_idx < w_end {
+                // The words of one token, under a range line when there
+                // are several, or one mark.
                 let t_range = words.tokens[w_idx];
-                let group_end = w_idx + words.tokens[w_idx..w_end].iter().take_while(|&&r| r == t_range).count();
-                let first_tok = tokens.spans.get(t_range.start);
-                let last_tok = tokens.spans.get(Ix::new(t_range.end.get() as u32 - 1));
-                let tok_view_span = Span::new(first_tok.start, last_tok.end);
-                let tok_src_span = doc.to_source(tok_view, tok_view_span);
+                let group_end = if t_range.is_empty() {
+                    w_idx + 1
+                } else {
+                    w_idx + words.tokens[w_idx..w_end].iter().take_while(|&&r| r == t_range).count()
+                };
+                let tok_src_span = source_of(w_idx);
                 let surface = sanitize_conllu_field(&source_text[tok_src_span.range()]);
 
+                // What follows in the sentence: a mark, or the next token.
                 let next_tok_ix = t_range.end;
-                let gap = if next_tok_ix < tok_range.end {
-                    let next_src = doc.to_source(tok_view, tokens.spans.get(next_tok_ix));
-                    if next_src.start >= tok_src_span.end {
-                        &source_text[tok_src_span.end as usize..next_src.start as usize]
-                    } else {
-                        ""
-                    }
+                let next_src = if group_end < w_end && words.tokens[group_end].is_empty() {
+                    Some(source_of(group_end))
+                } else if next_tok_ix < tok_range.end {
+                    Some(doc.to_source(tok_view, tokens.spans.get(next_tok_ix)))
                 } else {
-                    " "
+                    None
+                };
+                let gap = match next_src {
+                    Some(next_src) if next_src.start >= tok_src_span.end => {
+                        &source_text[tok_src_span.end as usize..next_src.start as usize]
+                    }
+                    Some(_) => "",
+                    None => " ",
                 };
                 let space_misc = match gap {
                     " " => None,
@@ -296,12 +317,14 @@ impl DocumentFormatter for ConlluFormatter {
 /// The refusal of a column on the tokens alone beside columns on the
 /// words, naming its `layer` and word `at`, the first that is not its
 /// token: a part of a split token, a word over several, or the word of
-/// another token.
+/// another token, or a mark, which is no token's.
 fn mixed_anchors(layer: &str, words: &Words, at: usize, view_text: &str, tokens: &Tokens) -> FormatExportError {
     let range = words.tokens[at];
-    let (first, last) = (range.start.get(), range.end.get() - 1);
+    let (first, last) = (range.start.get(), range.end.get().max(1) - 1);
     let shares = |other: Option<&IxRange<Tokens>>| other == Some(&range);
-    let is = if first != last {
+    let is = if range.is_empty() {
+        "a mark outside every token".to_owned()
+    } else if first != last {
         format!("tokens {first} to {last}")
     } else if shares(at.checked_sub(1).and_then(|i| words.tokens.get(i))) || shares(words.tokens.get(at + 1)) {
         format!("one of the words of token {first}")

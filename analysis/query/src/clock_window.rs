@@ -13,6 +13,7 @@ mod dutch;
 mod entre;
 mod less_head;
 mod tail;
+mod year_pair;
 
 use crate::lang_model::{
     compose_es_accents, is_despues, is_es_business_day_qualifier, is_es_number_word, with_lowercase,
@@ -24,6 +25,7 @@ pub(crate) use decade::{bare_decade, bare_decade_end, extend_decade_tail};
 pub(crate) use dutch::splits_dutch_week;
 pub(crate) use less_head::{extend_less_than, extend_menos_head, joined_keeps_negation};
 pub(crate) use tail::{extend_clock_tail, finish_head, include_word_before_day_range, joined_bound, slash_day_trigger};
+pub(crate) use year_pair::spanish_year;
 
 fn token_at<'a>(text: &'a str, starts: &[u32], ends: &[u32], k: usize) -> &'a str {
     text.get(starts[k] as usize..ends[k] as usize).unwrap_or_default()
@@ -33,6 +35,9 @@ fn token_is(text: &str, starts: &[u32], ends: &[u32], k: usize, word: &str) -> b
     token_at(text, starts, ends, k).eq_ignore_ascii_case(word)
 }
 
+/// Bare years do not normally open Spanish windows: [`spanish_year`]
+/// keeps a year with its quarter or range frame, without making every
+/// `de` a trigger.
 fn token_has_digit(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
     token_at(text, starts, ends, k).bytes().any(|b| b.is_ascii_digit())
 }
@@ -462,6 +467,51 @@ fn minute_word(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
     token_has_digit(text, starts, ends, k)
         || with_lowercase(token_at(text, starts, ends, k), |w| matches!(w, "media" | "cuarto"))
         || with_lowercase(token_at(text, starts, ends, k), crate::lang_model::is_es_number_word)
+}
+
+/// Whether the token before `ago` at `i` is an English duration unit in
+/// the same paragraph (`hour ago`, `2 hours ago`): the word is then the
+/// English `ago`, never the Spanish month abbreviation, in every
+/// profile. A Spanish date holds `ago` with a day or a year instead
+/// (`15 de ago`, `ago 2025`), never with an English unit.
+pub(crate) fn english_unit_before_ago(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
+    let Some(prev) = i.checked_sub(1) else { return false };
+    // Only whitespace joins the unit to `ago`: sentence punctuation
+    // between them (`hour. ago`, `hour - ago`) ends the English phrase.
+    let gap = &text[ends[prev] as usize..starts[i] as usize];
+    gap.chars().all(char::is_whitespace)
+        && !turbo_grammar::engine::paragraph_break_in(gap)
+        && with_lowercase(&text[starts[prev] as usize..ends[prev] as usize], |w| {
+            matches!(
+                w,
+                "second"
+                    | "seconds"
+                    | "sec"
+                    | "secs"
+                    | "minute"
+                    | "minutes"
+                    | "min"
+                    | "mins"
+                    | "hour"
+                    | "hours"
+                    | "hr"
+                    | "hrs"
+                    | "day"
+                    | "days"
+                    | "week"
+                    | "weeks"
+                    | "wk"
+                    | "wks"
+                    | "month"
+                    | "months"
+                    | "mo"
+                    | "mos"
+                    | "year"
+                    | "years"
+                    | "yr"
+                    | "yrs"
+            )
+        })
 }
 
 /// A digit or a spelled day holds `ago` in a Spanish date (`15 de ago`,

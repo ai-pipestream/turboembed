@@ -13,6 +13,8 @@ mod certs;
 mod http;
 #[path = "kserve/mod.rs"]
 mod kserve;
+#[path = "workbench/limits.rs"]
+mod limits;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
