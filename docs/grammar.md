@@ -699,17 +699,21 @@ where they choose a reading:
   before 12:00 on 2026-12-26, and `at most 36 hours after christmas`
   is that instant or earlier, as `at most 1.5 days after christmas`
   is. This parity covers comparison-cue heads only; distributive
-  heads (`cada`, `every`) are not cue heads and are untouched. A
-  whole number of days or weeks keeps the day grain under every head
-  instead: the day the move lands on belongs to the inclusive heads
-  whole, and never to the strict ones, in both directions ("Comparator
-  heads on a moved point" below). So `at least 3 days ago` runs
-  through 2026-07-11, the day `3 days ago` names, and `at least 2 days
-  before friday` through 2026-07-15, where `at least 48 hours before
-  friday` stops at 00:00 on that day; `at most 2 days after christmas`
-  ends with 2026-12-27 and `over 2 days after christmas` starts the
-  day after it. `analysis/query/tests/cue_whole_day_shifts.rs` checks
-  that grain under every cue head. From
+  heads (`cada`, `every`) are not cue heads and are untouched. From a
+  named day, and into the future, a whole number of days or weeks
+  keeps the day grain under every head instead: the day the move
+  lands on belongs to the inclusive heads whole, and never to the
+  strict ones ("Comparator heads on a moved point" below). So `at
+  least 2 days before friday` runs through 2026-07-15, where `at least
+  48 hours before friday` stops at 00:00 on that day; `at most 2 days
+  after christmas` ends with 2026-12-27 and `over 2 days after
+  christmas` starts the day after it. A whole number of days or weeks
+  into the past from now is bounded at the instant the move lands on,
+  as its span in hours is: `at least 3 days ago` and `at least 72
+  hours ago` both stop at 00:00 on 2026-07-11, and `under 3 days ago`
+  and `under 72 hours ago` are both after that instant up to now.
+  `analysis/query/tests/cue_whole_day_shifts.rs` checks both under
+  every cue head. From
   today, an anchor that lands on today included, the whole-day
   spelling keeps that same day grain, while a written clock
   length still counts from now: most cue heads there keep the
@@ -1357,9 +1361,9 @@ where they choose a reading:
   bounds the distance moved, as `more than 3 days ago` does. Into the
   past a longer move is earlier: `over 3 days ago` is before the day
   three days back, `at most 3 days ago` and `up to 3 days ago` are that
-  day or later, `at least 3 days ago` is that day or earlier. The
-  grammar reads `no fewer than` and `not under` as complete heads so
-  the query includes that day just as `at least` does. Into the
+  day or later, `at least 3 days ago` is 00:00 of that day or earlier.
+  The grammar reads `no fewer than` and `not under` as complete heads
+  so the query bounds them just as it bounds `at least`. Into the
   future a longer move is later: `over 3 days after christmas` is after
   the day it lands on, `at least 3 days after christmas` and `al menos
   3 días después de hoy` are that day or later, `at most 2 weeks from

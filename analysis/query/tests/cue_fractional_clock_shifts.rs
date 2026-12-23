@@ -457,12 +457,14 @@ fn the_grammar_never_inverts_a_negated_head() {
 }
 
 /// The document grammar keeps the same grain through the annotator
-/// API: a whole-day length under an inclusive lower head into the past
-/// is a bound of day grain on the day the move lands on, which takes
-/// that day in, where the same span in hours is a bound of hour grain
-/// on that day's 00:00.
+/// API. Before a named day a whole-day length under an inclusive
+/// lower head is a bound of day grain on the day the move lands on,
+/// which takes that day in, where the same span in hours is a bound
+/// of hour grain on that day's 00:00. From now (`3 days ago`) the
+/// whole-day length is bounded at that instant too (rule B1a, issue
+/// #3964), so both spellings end at 00:00 of the moved day.
 #[test]
-fn the_grammar_keeps_the_moved_day_for_whole_days() {
+fn the_grammar_keeps_the_moved_day_before_a_named_day_and_the_instant_ago() {
     use turbo_analysis_layers::TimeGrain;
     let reference = DateTime::parse("2026-07-14T00:00").unwrap();
     let annotator = turbo_grammar::TimeAnnotator::english_for_queries().with_reference(reference);
@@ -476,10 +478,12 @@ fn the_grammar_keeps_the_moved_day_for_whole_days() {
     };
     for (days, hours, landed) in [
         ("at least 2 days before friday", "at least 48 hours before friday", "2026-07-15T00:00"),
-        ("at least 3 days ago", "at least 72 hours ago", "2026-07-11T00:00"),
         ("no less than 2 days before christmas", "no less than 48 hours before christmas", "2026-12-23T00:00"),
     ] {
         assert_eq!(read(days), (TimeGrain::Day, None, Some(local(landed))), "{days:?}");
         assert_eq!(read(hours), (TimeGrain::Hour, None, Some(local(landed))), "{hours:?}");
     }
+    let landed = Some(local("2026-07-11T00:00"));
+    assert_eq!(read("at least 3 days ago"), (TimeGrain::Second, None, landed));
+    assert_eq!(read("at least 72 hours ago"), (TimeGrain::Hour, None, landed));
 }

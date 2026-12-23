@@ -1,12 +1,14 @@
 //! The whole-day side of the cue-head parity in
-//! `cue_fractional_clock_shifts.rs`. A whole number of days or weeks
-//! keeps the day grain under every cue head: the day the move lands
-//! on belongs to the inclusive heads whole and never to the strict
-//! ones, into the past as into the future (docs/grammar.md,
-//! "Comparator heads on a moved point"), so `at least 3 days ago`
-//! takes in the day `3 days ago` names. The same span written in
+//! `cue_fractional_clock_shifts.rs`. From a named day, and into the
+//! future, a whole number of days or weeks keeps the day grain under
+//! every cue head: the day the move lands on belongs to the inclusive
+//! heads whole and never to the strict ones (docs/grammar.md,
+//! "Comparator heads on a moved point"). The same span written in
 //! hours bounds the moved instant, and every head is pinned against
-//! that spelling from a named day.
+//! that spelling from a named day. A move into the past from now
+//! (`3 days ago`) is bounded at the instant it lands on instead,
+//! 00:00 of the moved day (rule B1a, issue #3964), so under every
+//! head it is the filter the same span in hours is.
 
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
@@ -141,19 +143,18 @@ fn class(head: &str) -> (bool, bool) {
 const DAY: i64 = 86_400;
 
 /// The day a whole-day move lands on belongs to every inclusive head
-/// and to no strict one, whichever way the move goes: noon of that day
-/// is inside `at least 3 days ago`, `at most 3 days ago`, `no less than
-/// 3 days before christmas` and their kin, and outside `over`, `under`
-/// and theirs. The day beyond it is the lower heads' and the day
-/// nearer the point the upper heads', so a head and its negation
+/// and to no strict one, from a named day whichever way the move goes
+/// and from now into the future: noon of that day is inside `at least
+/// 3 days before christmas`, `at most 3 days after christmas`, `no
+/// less than 3 days from now` and their kin, and outside `over`,
+/// `under` and theirs. The day beyond it is the lower heads' and the
+/// day nearer the point the upper heads', so a head and its negation
 /// leave no day of the moved side to neither.
 #[test]
 fn the_moved_day_belongs_to_the_inclusive_heads_under_every_cue_head() {
     let analyzer = analyzer();
     // (words after the head, the day the move lands on, days from it away from the point)
     let moves = [
-        ("3 days ago", "2026-07-11T00:00", -1),
-        ("2 weeks ago", "2026-06-30T00:00", -1),
         ("3 days before christmas", "2026-12-22T00:00", -1),
         ("2 days before friday", "2026-07-15T00:00", -1),
         ("1 week before christmas", "2026-12-18T00:00", -1),
@@ -180,6 +181,68 @@ fn the_moved_day_belongs_to_the_inclusive_heads_under_every_cue_head() {
                 failures.push(format!(
                     "{query}: (moved day, beyond it, nearer) {got:?}, want {want:?}: {r:?} free {free:?}"
                 ));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A whole-day move into the past from now is bounded at the instant
+/// it lands on, 00:00 of the moved day, under every cue head (rule
+/// B1a, issue #3964, which replaced the day bound for this move). The
+/// heads that ask for at least the length end at that instant and
+/// the heads that ask for at most it start there, the inclusive ones
+/// holding the instant itself; a strict upper head is the window from
+/// there up to and at now. So a time later on the moved day is under
+/// 3 days ago and no longer at least 3 days ago, and under every head
+/// the same span written in hours is the same filter.
+#[test]
+fn a_move_into_the_past_from_now_is_bounded_at_its_instant_under_every_cue_head() {
+    use QueryComparisonOp::{Gte, Lt, Lte, Range};
+    let analyzer = analyzer();
+    let now = local("2026-07-14T00:00");
+    // (whole days, the same span in hours, the instant the move lands on, the length in ms)
+    let moves = [
+        ("3 days ago", "72 hours ago", "2026-07-11T00:00", 259_200_000),
+        ("2 weeks ago", "336 hours ago", "2026-06-30T00:00", 1_209_600_000),
+    ];
+    let mut failures = Vec::new();
+    for head in HEADS {
+        let (strict, lower) = class(head);
+        for (days, hours, landed, length) in moves {
+            let at = local(landed);
+            // (comparison, start and whether it is held, end and whether it is held, length)
+            let want = match (strict, lower) {
+                (true, false) => (Range, Some((at, false)), Some((now, true)), Some(length)),
+                (false, false) => (Gte, Some((at, true)), None, None),
+                (true, true) => (Lt, None, Some((at, false)), None),
+                (false, true) => (Lte, None, Some((at, true)), None),
+            };
+            for tail in [days, hours] {
+                let query = format!("{head} {tail}");
+                let plan = analyzer.analyze(&query).unwrap();
+                let got: Vec<_> = plan
+                    .filters
+                    .iter()
+                    .filter_map(|filter| {
+                        let StructuredFilterPayload::Temporal(t) = &filter.payload else { return None };
+                        let start = t.start_epoch_seconds.map(|s| (s, t.start_inclusive));
+                        let end = t.end_epoch_seconds.map(|e| (e, t.end_inclusive));
+                        Some((filter.surface.clone(), (filter.comparison, start, end, t.duration_ms)))
+                    })
+                    .collect();
+                if got != [(query.clone(), want)] || plan.filters.len() != 1 || !plan.free_text.is_empty() {
+                    failures.push(format!("{query}: got {got:?} free {:?}, want {want:?}", plan.free_text));
+                }
+            }
+            // The rule in ages: the instant itself, and noon of the moved day.
+            let (_, start, end, _) = want;
+            let holds = |t: i64| {
+                start.is_none_or(|(s, held)| t > s || (held && t == s))
+                    && end.is_none_or(|(e, held)| t < e || (held && t == e))
+            };
+            if (holds(at), holds(at + DAY / 2), holds(at - 1)) != (!strict, !lower, lower) {
+                failures.push(format!("{head} {days}: the wanted bound does not split the past at {landed}"));
             }
         }
     }
