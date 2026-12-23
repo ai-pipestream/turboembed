@@ -264,6 +264,7 @@ static BEFORE_COUNTED: &[Rule] = &[
     rr("dpoint_clock", DPOINT, &[node(CLOCK)], en::b_point),
     rr("dpoint_partd", DPOINT, &[node(PARTD)], en::b_point),
     rr("dpoint_edge", DPOINT, &[node(MODED)], en::b_edge_point),
+    rr("range_moded", RANGE, &[node(MODED)], en::b_range_moded),
     rr("tpoint_clock", TPOINT, &[node(CLOCK)], en::b_tpoint),
     // A shorter range must not skip the article in "el 15 hasta las 20".
     rr("tpoint_bare", TPOINT, &[node(BARE)], |v, c| {

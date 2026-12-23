@@ -2,6 +2,7 @@
 //! [`crate::OnePassQueryAnalyzer`].
 
 mod bounds;
+mod duration_value;
 
 use bounds::{BoundaryKind, anchors_nothing, apply_boundary, names_bare_unit};
 pub(crate) use bounds::{existing_temporal_op, is_unanchored, recovered_day};
@@ -36,12 +37,11 @@ pub(crate) fn enrich_temporal(
     dutch: bool,
 ) -> Option<(Span, Span, QueryComparisonOp, TemporalFilter)> {
     let mut value_span = val_span;
-    if t.kind == TimeKind::Duration && matches!(t.modifier.relation, Relation::More | Relation::Less) {
-        let first = toks.partition_point(|token| token.end <= val_span.start);
-        // A modified duration mention starts with the grammar's two-word comparison cue.
-        if let Some(value_start) = toks.get(first + 2).filter(|token| token.start < val_span.end) {
-            value_span.start = value_start.start;
-        }
+    if t.kind == TimeKind::Duration
+        && t.modifier.relation != Relation::None
+        && let Some(i) = duration_value::duration_value_start(src, toks, val_span, t.modifier.relation)
+    {
+        value_span.start = toks[i].start;
     }
     let already_bounded = t.start_epoch_seconds.is_some() != t.end_epoch_seconds.is_some()
         || existing_temporal_op(&t) == Some(QueryComparisonOp::Range);

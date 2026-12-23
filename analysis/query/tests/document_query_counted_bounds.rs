@@ -1,0 +1,156 @@
+//! A counted range or a bare duration after a sign or a relation word
+//! bounds the same span in a document as in a query (#4729): `>= next 3
+//! days`, `before the next 3 days`, `after the last 2 weeks`, Spanish
+//! `> los proximos 3 dias` and `después de los próximos 3 días`, and bare
+//! durations `> 3 days`, `<= the 3 days`, Dutch `> 3 dagen`. A counted
+//! move, a two-bound range and a plain stretch stay as they read without
+//! a sign. Reference: 2026-07-14.
+
+use turbo_analysis::ViewId;
+use turbo_analysis_layers::Relation;
+use turbo_grammar::TimeAnnotator;
+use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
+
+/// A mention's surface, the document's relation and the query's comparison.
+type Want = (&'static str, Relation, QueryComparisonOp);
+
+fn document(lang: &str) -> TimeAnnotator {
+    match lang {
+        "es" => TimeAnnotator::spanish(),
+        "nl" => TimeAnnotator::dutch(),
+        _ => TimeAnnotator::english(),
+    }
+}
+
+fn query(lang: &str) -> OnePassQueryAnalyzer {
+    OnePassQueryAnalyzer::builder()
+        .with_default_language(lang)
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap()
+}
+
+/// Every row must read `want` on both paths; every miss is listed.
+fn check(lang: &str, rows: &[(&str, &[Want])]) {
+    let reference = DateTime::parse("2026-07-14T00:00").unwrap();
+    let (document, query) = (document(lang), query(lang));
+    let mut misses = Vec::new();
+    for &(text, want) in rows {
+        let times = document.find(text, ViewId::SOURCE, Some(reference));
+        let doc: Vec<(&str, Relation)> =
+            times.spans.iter().map(|(i, span)| (&text[span.range()], times.get(i).modifier.relation)).collect();
+        let plan = query.analyze(text).unwrap();
+        let filters: Vec<(&str, QueryComparisonOp)> = plan
+            .filters
+            .iter()
+            .filter(|f| matches!(f.payload, StructuredFilterPayload::Temporal(_)))
+            .map(|f| (f.surface.as_str(), f.comparison))
+            .collect();
+        let want_doc: Vec<_> = want.iter().map(|&(s, r, _)| (s, r)).collect();
+        let want_query: Vec<_> = want.iter().map(|&(s, _, op)| (s, op)).collect();
+        if doc != want_doc || filters != want_query {
+            misses.push(format!("{lang} {text:?}: document {doc:?}, query {filters:?}, want {want:?}"));
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
+/// The document TIMEX bounds and the query's epoch bounds name the same
+/// span on every row.
+fn bounds(lang: &str, rows: &[&str]) {
+    let reference = DateTime::parse("2026-07-14T00:00").unwrap();
+    let mut misses = Vec::new();
+    for &text in rows {
+        let times = document(lang).find(text, ViewId::SOURCE, Some(reference));
+        let doc: Vec<_> = times.spans.iter().map(|(i, _)| (times.get(i).start, times.get(i).end)).collect();
+        let plan = query(lang).analyze(text).unwrap();
+        let filters: Vec<_> = plan
+            .filters
+            .iter()
+            .filter_map(|f| match &f.payload {
+                StructuredFilterPayload::Temporal(t) => Some((t.start_epoch_seconds, t.end_epoch_seconds)),
+                _ => None,
+            })
+            .collect();
+        if doc != filters {
+            misses.push(format!("{lang} {text:?}: document {doc:?}, query {filters:?}"));
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
+/// An English sign or relation word before a counted stretch keeps the
+/// bound in a document, as in a query (#4729).
+#[test]
+fn english_signs_and_relation_words_bound_a_counted_stretch() {
+    use QueryComparisonOp::{Gt, Gte, Lt, Lte, Range};
+    use Relation::{After, Before, Less, More, None as Plain, Since, Until};
+    check(
+        "en",
+        &[
+            (">= next 3 days", &[(">= next 3 days", Since, Gte)]),
+            ("> the next 3 days", &[("> the next 3 days", After, Gte)]),
+            ("before the next 3 days", &[("before the next 3 days", Before, Lt)]),
+            ("after the last 2 weeks", &[("after the last 2 weeks", After, Gte)]),
+            ("<= next 2 hours", &[("<= next 2 hours", Until, Lt)]),
+            ("> 3 days", &[("> 3 days", More, Gt)]),
+            ("<= the 3 days", &[("<= the 3 days", Until, Lte)]),
+            // The plain stretch and its neighbors read as before.
+            ("next 3 days", &[("next 3 days", Plain, Range)]),
+            ("3 days after 2026-07-14T15:00", &[("3 days after 2026-07-14T15:00", Plain, Range)]),
+            ("from 3 to 5 days after 2026-07-14", &[("from 3 to 5 days after 2026-07-14", Plain, Range)]),
+            // A comparison word keeps the duration it compared before.
+            ("more than 3 days", &[("more than 3 days", More, Gt)]),
+            ("less than 3 days", &[("less than 3 days", Less, Lt)]),
+        ],
+    );
+    bounds(
+        "en",
+        &[
+            ">= next 3 days",
+            "> the next 3 days",
+            "before the next 3 days",
+            "after the last 2 weeks",
+            "<= next 2 hours",
+            "> 3 days",
+            "<= the 3 days",
+        ],
+    );
+}
+
+/// A Spanish sign or relation word before a counted stretch keeps the
+/// bound in a document, as in a query (#4729).
+#[test]
+fn spanish_signs_and_relation_words_bound_a_counted_stretch() {
+    use QueryComparisonOp::{Gte, Range};
+    use Relation::{After, None as Plain, Since};
+    check(
+        "es",
+        &[
+            ("> los próximos 3 días", &[("> los próximos 3 días", After, Gte)]),
+            (">= los últimos 2 días", &[(">= los últimos 2 días", Since, Gte)]),
+            ("después de los próximos 3 días", &[("después de los próximos 3 días", After, Gte)]),
+            // The plain stretch reads as before.
+            ("próximos 3 días", &[("próximos 3 días", Plain, Range)]),
+        ],
+    );
+    bounds("es", &["> los próximos 3 días", ">= los últimos 2 días", "después de los próximos 3 días"]);
+}
+
+/// A Dutch sign before a bare duration keeps the bound in a document, as
+/// in a query (#4729).
+#[test]
+fn dutch_signs_bound_a_counted_duration() {
+    use QueryComparisonOp::{Eq, Gt, Lte};
+    use Relation::{More, None as Plain, Until};
+    check(
+        "nl",
+        &[
+            ("> 3 dagen", &[("> 3 dagen", More, Gt)]),
+            ("<= 3 dagen", &[("<= 3 dagen", Until, Lte)]),
+            // The plain duration reads as before.
+            ("3 dagen", &[("3 dagen", Plain, Eq)]),
+        ],
+    );
+    bounds("nl", &["> 3 dagen", "<= 3 dagen"]);
+}

@@ -44,4 +44,16 @@ pub(super) static RULES: &[Rule] = &[
     rr("dur_longer", DUR, &[word("langer"), word("dan"), node(DUR)], en::b_more),
     rr("dur_less", DUR, &[word("minder"), word("dan"), node(DUR)], en::b_less),
     rr("dur_shorter", DUR, &[word("korter"), word("dan"), node(DUR)], en::b_less),
+    rr("dur_gt", DUR, &[word(">"), node(DUR)], |v, c| {
+        en::b_signed_duration(v, c, turbo_analysis_layers::Relation::More)
+    }),
+    rr("dur_lt", DUR, &[word("<"), node(DUR)], |v, c| {
+        en::b_signed_duration(v, c, turbo_analysis_layers::Relation::Less)
+    }),
+    rr("dur_ge", DUR, &[word(">"), word("="), node(DUR)], |v, c| {
+        en::b_signed_duration(v, c, turbo_analysis_layers::Relation::Since)
+    }),
+    rr("dur_le", DUR, &[word("<"), word("="), node(DUR)], |v, c| {
+        en::b_signed_duration(v, c, turbo_analysis_layers::Relation::Until)
+    }),
 ];

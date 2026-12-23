@@ -424,7 +424,15 @@ where they choose a reading:
   query (`before\n\nnext week` is `next week`), as it does after the
   article (`before the\n\n1990s` is `1990s`), while one line break keeps
   the bound; a timestamp still takes its relation word from the line
-  above in a query, as it does on one line.
+  above in a query, as it does on one line. A counted stretch from the
+  reference keeps a bound the same way a point does, in English, Spanish
+  and Dutch: `>= next 3 days` is from the stretch's start, `> the next
+  3 days` and `after the last 2 weeks` from its end, `before the next 3
+  days` up to its start and `<= next 2 hours` up to its end, and Spanish
+  `> los próximos 3 días` and `después de los próximos 3 días` after it.
+  A bare duration after a sign compares the length: `> 3 days` is more,
+  `<= the 3 days` and Dutch `<= 3 dagen` at most, as a query compares
+  them. `TimeAnnotator` version 43 marks this reading.
 - In English, Spanish and Dutch, a sign before an extended calendar
   timestamp bounds it at its written clock, which is an instant:
   `> 2026-07-14T15:00` is after 15:00:00 and `<= 2026-07-14T15:00` is up

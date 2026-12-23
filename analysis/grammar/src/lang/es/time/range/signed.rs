@@ -7,7 +7,7 @@
 use crate::engine::{Ctx, Rule, node, word};
 use crate::value::Value;
 
-use super::super::{ART, BARE, DPOINT, HOUR_ART, MODED};
+use super::super::{ART, BARE, DPOINT, HOUR_ART, MODED, RANGE};
 use super::{en, rr, signed_bound, signed_gt_lt};
 
 /// `> las 3`: after a sign, `la` or `las` and a bare hour are a clock
@@ -67,6 +67,28 @@ pub(super) static RULES: &[Rule] = &[
     }),
     rr("moded_gt_art_bare", MODED, &[word(">"), node(HOUR_ART), node(BARE)], |v, c| signed_bare(v, c, 1, en::b_after)),
     rr("moded_lt_art_bare", MODED, &[word("<"), node(HOUR_ART), node(BARE)], |v, c| signed_bare(v, c, 1, en::b_before)),
+    // A counted stretch from the reference takes the sign's bound, as a
+    // point does (#4729).
+    rr("moded_ge_counted", MODED, &[word(">"), word("="), node(RANGE)], |v, c| signed_bound(v, c, en::b_since)),
+    rr("moded_ge_art_counted", MODED, &[word(">"), word("="), node(ART), node(RANGE)], |v, c| {
+        signed_bound(v, c, en::b_since)
+    }),
+    rr("moded_le_counted", MODED, &[word("<"), word("="), node(RANGE)], |v, c| signed_bound(v, c, en::b_until)),
+    rr("moded_le_art_counted", MODED, &[word("<"), word("="), node(ART), node(RANGE)], |v, c| {
+        signed_bound(v, c, en::b_until)
+    }),
+    rr("moded_gt_counted", MODED, &[word(">"), node(RANGE)], |v, c| {
+        signed_gt_lt(v, c, crate::lang::es::unit::measure_unit_word, en::b_after)
+    }),
+    rr("moded_gt_art_counted", MODED, &[word(">"), node(ART), node(RANGE)], |v, c| {
+        signed_gt_lt(v, c, crate::lang::es::unit::measure_unit_word, en::b_after)
+    }),
+    rr("moded_lt_counted", MODED, &[word("<"), node(RANGE)], |v, c| {
+        signed_gt_lt(v, c, crate::lang::es::unit::measure_unit_word, en::b_before)
+    }),
+    rr("moded_lt_art_counted", MODED, &[word("<"), node(ART), node(RANGE)], |v, c| {
+        signed_gt_lt(v, c, crate::lang::es::unit::measure_unit_word, en::b_before)
+    }),
 ];
 
 #[cfg(test)]
@@ -77,11 +99,11 @@ mod tests {
     /// The lower rule index wins a tie between two readings of one score,
     /// so the signed bounds keep their place in both grammars: right after
     /// the starting rules (`moded_empezando` last) and right before
-    /// `moded_y_mas_tarde`, from `moded_ge` to `moded_lt_art_bare`.
+    /// `moded_y_mas_tarde`, from `moded_ge` to `moded_lt_art_counted`.
     #[test]
     fn signed_bounds_keep_their_place_in_the_rule_order() {
         let own: Vec<&str> = super::RULES.iter().map(|r| r.name).collect();
-        assert_eq!((own.len(), own[0], own[own.len() - 1]), (24, "moded_ge", "moded_lt_art_bare"));
+        assert_eq!((own.len(), own[0], own[own.len() - 1]), (32, "moded_ge", "moded_lt_art_counted"));
         for grammar in [&SPANISH_TIMES, &SPANISH_QUERY_TIMES] {
             let names: Vec<&str> = grammar.rules().iter().map(|r| r.name).collect();
             let first = names.iter().position(|n| *n == "moded_empezando").expect("a starting rule") + 1;

@@ -35,6 +35,12 @@ pub(in crate::lang) fn b_point(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     any_point(c, &v[0]).map(|_| v[0])
 }
 
+/// A counted stretch a sign or relation word bounds passes through with
+/// the relation the rule set, so it surfaces as a range mention.
+pub(in crate::lang) fn b_range_moded(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    matches!(tval(c, &v[0])?, TimeValue::Range { .. }).then_some(v[0])
+}
+
 /// A decade with its article, as a range bound: `from the 80s to the
 /// 90s`, `between the 1980s and the 1990s`.
 pub(in crate::lang) fn b_the_decade(v: &[Value], c: &Ctx<'_>) -> Option<Value> {

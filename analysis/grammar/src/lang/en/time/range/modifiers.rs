@@ -136,7 +136,18 @@ pub(super) fn moved_point(point: Point, d: &Duration) -> Option<Point> {
 // Modifiers.
 
 pub(super) fn relate(c: &Ctx<'_>, v: &Value, relation: Relation) -> Option<Value> {
-    let TimeValue::Point { point, modifier, clip } = tval(c, v)? else { return None };
+    let value = tval(c, v)?;
+    if let TimeValue::Range { range, modifier } = value {
+        // A counted stretch from the reference (`next 3 days`, `within 2
+        // hours`) takes the bound, as a point does; a range with a bound
+        // or any other range keeps its own reading.
+        let counted = matches!(range, Range::Next { .. } | Range::Within { .. });
+        if !(counted && modifier.is_none()) {
+            return None;
+        }
+        return emit(c, TimeValue::Range { range, modifier: Modifier::relation(relation) });
+    }
+    let TimeValue::Point { point, modifier, clip } = value else { return None };
     if bare_unit_goes_on(point.date, c) {
         return None;
     }

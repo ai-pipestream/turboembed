@@ -12,6 +12,7 @@ use super::dates::{Choice, DateTimex, Dated, dates, plus, relative};
 use super::points::{at, moment, point_timex, shift, whole_seconds};
 use super::{Instant, Moment, Resolution, Resolved, Span, finish};
 
+mod bounded;
 mod day_windows;
 mod undated_clock;
 pub(super) use undated_clock::anchors_length as anchors_undated_length;
@@ -24,13 +25,20 @@ mod toward;
 mod yearless;
 
 pub(super) fn resolve(r: &Range, modifier: Modifier, now: DateTime) -> Option<Resolved> {
-    let (kind, grain, ms) = match *r {
+    let (kind, grain, mut ms) = match *r {
         Range::Between { start, start_edge, end, end_edge } => between(&start, start_edge, &end, end_edge, now)?,
         Range::For { start, length } => for_length(&start, &length, now)?,
         Range::Next { length, align } => next(&length, align, now)?,
         Range::Within { length } => within(&length, now)?,
         Range::Toward { point, length } => toward::resolve(&point, &length, now)?,
     };
+    // A counted stretch from the reference that a sign or relation word
+    // bounds keeps the bound: the relation opens the side it leaves
+    // open, as it does for a point. Other ranges with a relation (the
+    // window a comparison move builds) keep their closed span.
+    if !modifier.is_none() && matches!(r, Range::Next { .. } | Range::Within { .. }) {
+        bounded::open(&mut ms, modifier.relation)?;
+    }
     let mut resolved = finish(kind, grain, modifier, &ms);
     // A day range with no year on either bound counts in the
     // reference's year: when that reading is entirely past it stays

@@ -24,8 +24,9 @@ mod bounds;
 use bounds::past_cue_hyphen;
 pub(in crate::lang) use bounds::{
     NL_MONTHS, article_bound, b_any_time_from, b_days_of, b_edge_point, b_empty, b_for_the_year_to_date,
-    b_moded_to_date, b_month_days, b_period_word_to_date, b_point, b_range, b_the_decade, b_tpoint, bare_to_date_start,
-    bare_unit_goes_on, counted_ago, counted_move, date_bound, days_of, filled_day_bound, open_day, the_year_to_date,
+    b_moded_to_date, b_month_days, b_period_word_to_date, b_point, b_range, b_range_moded, b_the_decade, b_tpoint,
+    bare_to_date_start, bare_unit_goes_on, counted_ago, counted_move, date_bound, days_of, filled_day_bound, open_day,
+    the_year_to_date,
 };
 
 mod clocks;
@@ -56,6 +57,7 @@ pub(in crate::lang) use moved_day::{
 };
 
 mod counted;
+mod counted_bound;
 mod negated;
 pub(in crate::lang) use negated::{b_negated_after, b_negated_before};
 use rules::rr;
