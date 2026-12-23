@@ -145,13 +145,10 @@ fn dutch_longer_shorter_respect_the_scoped_head_gates() {
     );
 }
 
-/// A headed sum under `within` still binds only the first part, and a
-/// comma series under a head still sums (issue #4544 kept both
-/// semantics; these two rows pin the neighboring controls around the
-/// head gates above).
+/// A headed sum under `within` still binds only the first part.
 #[test]
 fn neighboring_controls_stay_as_pinned() {
-    use QueryComparisonOp::{Eq, Lt, Range};
+    use QueryComparisonOp::{Eq, Range};
     check(
         &["en"],
         &[(
@@ -163,12 +160,107 @@ fn neighboring_controls_stay_as_pinned() {
             "",
         )],
     );
+}
+
+/// Only a joining word (`and`, `y`, `en`) adds the parts up: lengths
+/// separated by a comma alone or a space alone are a list, or a length
+/// and a second mention, and keep the separate readings main gives
+/// them. The earlier pin of `under 2 hours, 3 hours, 4 hours` as one
+/// 9-hour sum stated the wrong reading; main reads it as three
+/// lengths, and its joined twin below still sums.
+#[test]
+fn a_comma_or_space_alone_lists_lengths() {
+    use QueryComparisonOp::{Eq, Gt, Lt};
+    let hours =
+        |surface: &str, op: QueryComparisonOp, n: i64| (surface.to_owned(), op, None, None, Some(n * 3_600_000));
+    let minutes = |surface: &str, op: QueryComparisonOp, n: i64| (surface.to_owned(), op, None, None, Some(n * 60_000));
     check(
         &["en"],
-        &[(
-            "under 2 hours, 3 hours, 4 hours",
-            vec![("under 2 hours, 3 hours, 4 hours".to_owned(), Lt, None, None, Some(9 * 3_600_000))],
-            "",
-        )],
+        &[
+            (
+                "trips over 7 days, 10 days, 14 days",
+                vec![length("over 7 days", Gt, 7), length("10 days", Eq, 10), length("14 days", Eq, 14)],
+                "trips",
+            ),
+            (
+                "recipes under 30 minutes, 10 minutes prep",
+                vec![minutes("under 30 minutes", Lt, 30), minutes("10 minutes", Eq, 10)],
+                "recipes prep",
+            ),
+            (
+                "flights under 5 hours 2 hours layover",
+                vec![hours("under 5 hours", Lt, 5), hours("2 hours", Eq, 2)],
+                "flights layover",
+            ),
+            (
+                "under 5 days, 3 days ago",
+                vec![
+                    length("under 5 days", Lt, 5),
+                    span("3 days ago", QueryComparisonOp::Range, "2026-07-11T00:00", Some("2026-07-12T00:00"), Some(1)),
+                ],
+                "",
+            ),
+            (
+                "more than 2 weeks, 1 week ago",
+                vec![
+                    length("more than 2 weeks", Gt, 14),
+                    span("1 week ago", QueryComparisonOp::Range, "2026-07-06T00:00", Some("2026-07-13T00:00"), Some(7)),
+                ],
+                "",
+            ),
+            (
+                "under 2 hours, 3 hours, 4 hours",
+                vec![hours("under 2 hours", Lt, 2), hours("3 hours", Eq, 3), hours("4 hours", Eq, 4)],
+                "",
+            ),
+            (
+                "less than 2 days, 3 days and 4 days",
+                vec![length("less than 2 days", Lt, 2), length("3 days", Eq, 3), length("4 days", Eq, 4)],
+                "",
+            ),
+            // Controls: the joined sums keep summing in all three languages.
+            ("less than 2 days and 3 days", vec![length("less than 2 days and 3 days", Lt, 5)], ""),
+        ],
+    );
+    check(
+        &["es"],
+        &[
+            (
+                "más de 2 días, 3 días después de hoy",
+                vec![
+                    length("más de 2 días", Gt, 2),
+                    span(
+                        "3 días después de hoy",
+                        QueryComparisonOp::Range,
+                        "2026-07-17T00:00",
+                        Some("2026-07-18T00:00"),
+                        Some(1),
+                    ),
+                ],
+                "",
+            ),
+            ("menos de 2 días y 3 días", vec![length("menos de 2 días y 3 días", Lt, 5)], ""),
+        ],
+    );
+    check(
+        &["nl"],
+        &[
+            (
+                "langer dan 2 dagen, 3 dagen geleden",
+                vec![
+                    length("langer dan 2 dagen", Gt, 2),
+                    span(
+                        "3 dagen geleden",
+                        QueryComparisonOp::Range,
+                        "2026-07-11T00:00",
+                        Some("2026-07-12T00:00"),
+                        Some(1),
+                    ),
+                ],
+                "",
+            ),
+            ("minder dan 2 dagen en 3 dagen", vec![length("minder dan 2 dagen en 3 dagen", Lt, 5)], ""),
+            ("langer dan 2 dagen en 3 dagen", vec![length("langer dan 2 dagen en 3 dagen", Gt, 5)], ""),
+        ],
     );
 }

@@ -347,10 +347,15 @@ fn head_words_at<'a>(c: &Ctx<'a>) -> (Vec<&'a str>, Vec<usize>) {
 /// quarter` is the and-a-quarter fraction, not 6 months.
 fn same_unit_word(c: &Ctx<'_>, second: usize, words: &Lexicon, unit: Dim) -> bool {
     let mut first = second;
+    let mut joined = false;
     while first > c.start && (matches!(c.word(first - 1), "and" | "y" | "en") || c.is_punct(first - 1, ',')) {
         first -= 1;
+        joined |= !c.is_punct(first, ',');
     }
-    if first == c.start {
+    // Only a joining word adds the parts up. A comma or a space alone
+    // lists lengths: `trips over 7 days, 10 days`, `under 5 days,
+    // 3 days ago`.
+    if first == c.start || !joined {
         return false;
     }
     if c.word(first - 1) == c.word(c.end - 1) {
