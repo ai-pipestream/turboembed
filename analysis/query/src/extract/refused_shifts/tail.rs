@@ -63,3 +63,22 @@ pub(super) fn postposed_after_tail(src: &str, toks: &[Span], end: u32) -> Option
             .map(|span| span.end)
     })
 }
+
+/// A combining mark of any class stays inside its word, so the unit
+/// before a half tail and the joining word after it are read whole: an
+/// acute or a tilde as before, and a grave, a circumflex, a diaeresis
+/// or a cedilla the same way. A space, a digit and a sign still break.
+#[test]
+fn a_combining_mark_never_breaks_a_word() {
+    for mark in ['\u{300}', '\u{301}', '\u{302}', '\u{303}', '\u{308}', '\u{327}'] {
+        let unit = format!("di{mark}a");
+        let surface = format!("1 {unit}");
+        assert_eq!(surface.rsplit(super::word_break).next(), Some(unit.as_str()), "{surface:?}");
+        let joining = format!("e{mark}n");
+        let after = format!("{joining} een half geleden");
+        assert_eq!(after.split(super::word_break).next(), Some(joining.as_str()), "{after:?}");
+    }
+    for c in [' ', '1', ',', '-', '\n'] {
+        assert!(super::word_break(c), "{c:?}");
+    }
+}

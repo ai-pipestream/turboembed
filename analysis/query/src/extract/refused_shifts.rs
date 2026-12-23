@@ -62,9 +62,10 @@ fn is_bare_day_part(filter: &QueryFilter) -> bool {
         && with_lowercase(&filter.surface, |word| matches!(word, "morning" | "afternoon" | "evening" | "night"))
 }
 
-/// Keep combining accents inside a word such as `después` or `días`.
+/// Keep every combining mark inside its word, as the lexer does: the
+/// accent of a decomposed `después` or `días`, and any other mark.
 fn word_break(c: char) -> bool {
-    !c.is_alphabetic() && !matches!(c, '\u{301}' | '\u{303}')
+    !c.is_alphabetic() && !turbo_unicode::category::general_category(c).is_mark()
 }
 
 /// Whether the filter is a single plain day (not a portion, clock,
