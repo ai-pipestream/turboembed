@@ -58,6 +58,11 @@ fn modified_before(c: &Ctx<'_>) -> bool {
                 | "vanaf"
                 | "sinds"
                 | "voor"
+                | "na"
+                | "tot"
+                | "uiterlijk"
+                | "starting"
+                | "beginning"
         )
     })
 }

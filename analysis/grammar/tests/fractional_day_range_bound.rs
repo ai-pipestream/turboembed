@@ -167,6 +167,37 @@ fn a_declined_range_keeps_each_bounds_relation() {
             "desde el próximo lunes hasta 1,5 días después de hoy",
             &["desde el próximo lunes", "hasta 1,5 días después de hoy"],
         ),
+        (
+            &TimeAnnotator::spanish(),
+            "a partir de mañana hasta 0,5 días después de hoy",
+            &["a partir de mañana", "hasta 0,5 días después de hoy"],
+        ),
+        (
+            &TimeAnnotator::spanish(),
+            "a partir del próximo lunes hasta 1,5 días después de hoy",
+            &["a partir del próximo lunes", "hasta 1,5 días después de hoy"],
+        ),
+        (
+            &TimeAnnotator::spanish(),
+            "de mañana hasta 0,5 días después de hoy",
+            &["mañana", "hasta 0,5 días después de hoy"],
+        ),
+        (
+            &TimeAnnotator::spanish(),
+            "por la mañana hasta 1,5 días antes de hoy",
+            &["por la mañana", "hasta 1,5 días antes de hoy"],
+        ),
+        (
+            &TimeAnnotator::english(),
+            "starting tomorrow until 0.5 days after today",
+            &["starting tomorrow", "until 0.5 days after today"],
+        ),
+        (&TimeAnnotator::dutch(), "na morgen tot 0,5 dagen na vandaag", &["na morgen", "tot 0,5 dagen na vandaag"]),
+        (
+            &TimeAnnotator::dutch(),
+            "uiterlijk morgen tot 0,5 dagen na vandaag",
+            &["uiterlijk morgen", "tot 0,5 dagen na vandaag"],
+        ),
     ];
     for (annotator, text, want) in cases {
         let got: Vec<String> = mentions(annotator, text).into_iter().map(|(surface, ..)| surface).collect();

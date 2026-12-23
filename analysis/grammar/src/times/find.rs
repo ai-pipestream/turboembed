@@ -55,8 +55,13 @@ fn push_declined_bounds(
         }
         stack.extend(chart.children(id).iter().rev());
     }
+    // `a partir de` and `de` keep their preposition as the first
+    // child, so take the children that are points, not the first
+    // and the last.
     let kids = chart.children(range_node.unwrap_or(mention.node));
-    let (Some(&first), Some(&last)) = (kids.first(), kids.last()) else { return };
+    let is_point =
+        |id: &&u32| matches!(parser.times().get(&chart.nodes[**id as usize].value), Some(TimeValue::Point { .. }));
+    let (Some(&first), Some(&last)) = (kids.iter().find(is_point), kids.iter().rev().find(is_point)) else { return };
     if first == last {
         return;
     }
@@ -69,10 +74,40 @@ fn push_declined_bounds(
         // ends, and it is the reading main gives the standalone
         // mention, so write it in place of the bare inner day.
         let inner = &chart.nodes[kid as usize];
+        // The first bound may only be the last word of a longer time
+        // that starts before the range (`por la mañana hasta ...`,
+        // the morning, not tomorrow): that longer reading is the
+        // bound main keeps, so write it in place of the last word.
+        if index == 0 {
+            let mention_start = chart.nodes[mention.node as usize].start;
+            let longer = (mention_start.saturating_sub(6)..mention_start)
+                .flat_map(|at| chart.starting_at(at as usize))
+                .find(|(_, n)| {
+                    n.end == inner.end
+                        && parser
+                            .times()
+                            .get(&n.value)
+                            .is_some_and(|v| matches!(v, TimeValue::Point { .. }) && resolve(&v, now).is_some())
+                });
+            if let Some((_, wide)) = longer
+                && let Some(value) = parser.times().get(&wide.value)
+                && let Some(r) = resolve(&value, now)
+                && let (Some(head), Some(tail)) = (lex.get(wide.start as usize), lex.get(wide.end as usize - 1))
+            {
+                let relative = depends_on_reference(&value);
+                let reading = Reading { relative, unresolved: relative && reference.is_none() };
+                push(times, Span::new(head.start, tail.end), &r, reading, None, None, timex);
+                continue;
+            }
+        }
         let from = if index == 0 { chart.nodes[mention.node as usize].start } else { chart.nodes[first as usize].end };
-        let widest = (from..inner.start)
-            .flat_map(|at| chart.starting_at(at as usize))
-            .find(|(_, n)| n.end == inner.end && parser.times().get(&n.value).and_then(|v| resolve(&v, now)).is_some());
+        let widest = (from..inner.start).flat_map(|at| chart.starting_at(at as usize)).find(|(_, n)| {
+            n.end == inner.end
+                && parser.times().get(&n.value).is_some_and(|v| {
+                    matches!(v, TimeValue::Point { modifier, .. } if modifier.relation != Relation::None)
+                        && resolve(&v, now).is_some()
+                })
+        });
         if let Some((_, wide)) = widest
             && let Some(value) = parser.times().get(&wide.value)
             && let Some(r) = resolve(&value, now)
