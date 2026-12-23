@@ -33,15 +33,16 @@ pub(in super::super) fn b_dom_after_cue(v: &[Value], c: &Ctx<'_>) -> Option<Valu
     if c.after().is_some_and(|a| {
         let w = c.word(a);
         let next = a + 1 < c.lexed.len();
-        // A minute, a meridiem, `y cuarto`/`y media` or `en punto` makes a
-        // clock (`15:30`, `3 pm`, `3 a m`, `3 y cuarto`, `3 en punto`),
+        // A minute, a meridiem, minutes after `y` or `menos`, or `en
+        // punto` makes a clock (`15:30`, `3 pm`, `3 a m`, `3 y cuarto`,
+        // `tres menos diez`, `tres y diez`, `3 en punto`),
         // and a unit a counted length (`3 días`): no day anchor either
         // way. A day part or a month after `de` keeps its own reading
         // (`3 de la tarde`, `15 de agosto`).
         c.is_punct(a, ':')
             || matches!(w, "am" | "pm" | "a.m" | "a.m." | "p.m" | "p.m.")
             || next && matches!(w, "a" | "p") && c.word(a + 1) == "m"
-            || next && w == "y" && matches!(c.word(a + 1), "cuarto" | "media" | "medio")
+            || next && matches!(w, "y" | "menos") && spoken_minutes(c, a + 1)
             || next && w == "en" && c.word(a + 1) == "punto"
             || lexicon.lookup(w).iter().any(|e| e.dim == crate::lang::es::time::UNIT)
             || next
@@ -53,4 +54,12 @@ pub(in super::super) fn b_dom_after_cue(v: &[Value], c: &Ctx<'_>) -> Option<Valu
         return None;
     }
     en::b_dom(v, c)
+}
+
+/// Whether the word at `i` says the minutes of a spoken clock after `y`
+/// or `menos`: `cuarto`, `media`, or a number (`tres menos diez`).
+fn spoken_minutes(c: &Ctx<'_>, i: usize) -> bool {
+    matches!(c.word(i), "cuarto" | "media" | "medio")
+        || c.lexeme(i).kind == Kind::Numeral
+        || SPANISH_TIMES.lexicon().lookup(c.word(i)).iter().any(|e| e.dim.0 < es::DIMS)
 }

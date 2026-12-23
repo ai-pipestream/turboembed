@@ -74,6 +74,10 @@ fn invalid_days_clocks_durations_and_month_forms_keep_their_readings() {
     // A clock complement after the bare hour keeps the clock reading.
     check_both("9 días después de 3 en punto", &[("9 días", "P9D"), ("después de 3 en punto", "T03")]);
     check_both("9 días después de 3 y cuarto", &[("9 días", "P9D"), ("después de 3 y cuarto", "T03:15")]);
+    // So do minutes counted to or past the hour.
+    check_both("9 días después de tres menos diez", &[("9 días", "P9D"), ("después de tres menos diez", "T02:50")]);
+    check_both("9 días después de 3 menos cuarto", &[("9 días", "P9D"), ("después de 3 menos cuarto", "T02:45")]);
+    check_both("9 días después de tres y diez", &[("9 días", "P9D"), ("después de tres y diez", "T03:10")]);
     check_both("9 días después de 3 de la tarde", &[("9 días", "P9D"), ("después de 3 de la tarde", "T15")]);
     // A counted length after the cue is no day anchor: the move keeps the
     // default-day reading it has without an anchor, and the length reads
