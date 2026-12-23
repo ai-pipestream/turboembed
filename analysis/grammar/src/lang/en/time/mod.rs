@@ -203,7 +203,10 @@ impl Grammar for EnglishTimes {
     }
 
     fn keep(&self, output: Output, node: &Node, ctx: &Ctx<'_>) -> bool {
-        output == Output::Time && keep(self.rules(), node, ctx)
+        let rules = self.rules();
+        let qualified_present =
+            self.query && context::is_present_phrase(rule_name(rules, node)) && context::present_follows_a_time(ctx);
+        output == Output::Time && keep(rules, node, ctx) && !qualified_present
     }
 }
 

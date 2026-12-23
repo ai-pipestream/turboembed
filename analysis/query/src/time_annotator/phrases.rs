@@ -39,8 +39,9 @@ pub(super) fn right_before_now(text: &str, starts: &[u32], ends: &[u32], k: usiz
 }
 
 /// Whether a non-Spanish window ending in a guarded suffix (`or
-/// earlier`, `or later`, a glued bound) or in `of` is parsed one
-/// token past its end, so the grammar can check what follows.
+/// earlier`, `or later`, a glued bound), in `of` or in a present
+/// phrase (`at present value` is no present) is parsed one token past
+/// its end, so the grammar can check what follows.
 pub(super) fn peeks_after_guarded_suffix(
     text: &str,
     starts: &[u32],
@@ -56,7 +57,8 @@ pub(super) fn peeks_after_guarded_suffix(
             with_lowercase(token(tok_hi - 1), |suffix| {
                 connector == "or" && (matches!(suffix, "earlier" | "later") || glued_bound_suffix(suffix))
             })
-        }) || with_lowercase(token(tok_hi - 1), |word| word == "of"))
+        }) || with_lowercase(token(tok_hi - 1), |word| word == "of")
+            || present_phrase_end(text, starts, ends, tok_hi - 1))
 }
 
 pub(super) fn build_common_phrases(

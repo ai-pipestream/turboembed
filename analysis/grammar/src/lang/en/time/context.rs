@@ -1,6 +1,6 @@
 //! Context for ambiguous English time expressions.
 
-use super::{CLOCK, Ctx, DATE, DT, ENGLISH_QUERY_TIMES, Grammar, HOL, Kind, MONTHD, PERIOD, Value};
+use super::{CLOCK, Ctx, DATE, DT, ENGLISH_QUERY_TIMES, Grammar, HOL, Kind, MONTHD, PERIOD, SET, Value};
 
 // Verbs licensing a to-infinitive, rather than a retrospective adjunct.
 const INFINITIVE: &[&str] = &[
@@ -208,15 +208,96 @@ pub(super) fn is_present_phrase(rule: &str) -> bool {
     )
 }
 
+// Words the adverb `at present` stands before. Any other word joined to
+// it is the noun its `present` describes: `at present value`.
+const AFTER_ADVERB: &[&str] = &[
+    "a", "about", "across", "all", "also", "although", "among", "an", "and", "any", "are", "around", "as", "at",
+    "because", "but", "by", "can", "could", "do", "does", "for", "from", "has", "have", "he", "how", "however", "i",
+    "if", "in", "inside", "into", "is", "it", "its", "my", "near", "no", "not", "on", "only", "or", "our", "outside",
+    "over", "per", "she", "so", "some", "than", "that", "the", "their", "there", "these", "they", "this", "those",
+    "though", "through", "to", "under", "we", "what", "when", "where", "which", "while", "who", "why", "will", "with",
+    "within", "without", "would", "you", "your",
+];
+
+// Nouns `time` heads a compound with: `at this time zone`.
+const TIME_COMPOUNDS: &[&str] = &[
+    "frame",
+    "frames",
+    "interval",
+    "intervals",
+    "limit",
+    "limits",
+    "period",
+    "periods",
+    "point",
+    "points",
+    "range",
+    "ranges",
+    "scale",
+    "scales",
+    "slot",
+    "slots",
+    "span",
+    "spans",
+    "stamp",
+    "stamps",
+    "step",
+    "steps",
+    "window",
+    "windows",
+    "zone",
+    "zones",
+];
+
+/// Whether lexeme `a`, joined to the phrase, makes its last word part
+/// of a noun phrase: the adjective of "at present value" and "at
+/// present-day prices" (the adverb stands only before a function
+/// word), or the head of "at this time zone".
+fn opens_a_noun_phrase(c: &Ctx<'_>, a: usize) -> bool {
+    let last = c.word(c.end - 1);
+    if c.lexeme(a).kind != Kind::Word {
+        let hyphenated = c.is_punct(a, '-') && c.lexeme(a).glued && c.lexed.lexemes.get(a + 1).is_some_and(|l| l.glued);
+        return last == "present" && hyphenated;
+    }
+    match last {
+        "present" => !AFTER_ADVERB.contains(&c.word(a)),
+        "time" => TIME_COMPOUNDS.contains(&c.word(a)),
+        _ => false,
+    }
+}
+
+/// Whether a time mention that stands in its context starts at lexeme
+/// `at` and, with `end`, closes there. A recurrence counts: "at this
+/// time every day" names that hour of each day, not the reference
+/// instant.
+fn time_at(c: &Ctx<'_>, at: usize, end: Option<usize>) -> bool {
+    c.chart.starting_at(at).any(|(_, n)| {
+        matches!(n.dim, DATE | HOL | MONTHD | PERIOD | DT | CLOCK | SET)
+            && end.is_none_or(|end| n.end as usize == end)
+            && super::keep(ENGLISH_QUERY_TIMES.rules(), n, &Ctx { start: at, end: n.end as usize, ..*c })
+    })
+}
+
+/// Whether a time mention closes right before the present phrase, so
+/// the phrase names that mention's time as it does in the other order:
+/// "tomorrow at this time", "last year at this time". The chart holds
+/// the earlier nodes only once it is whole, so the selection asks this
+/// where [`unqualified_present`] asks about the words after.
+pub(super) fn present_follows_a_time(c: &Ctx<'_>) -> bool {
+    c.joins_previous(c.start) && (0..c.start).any(|start| time_at(c, start, Some(c.start)))
+}
+
 /// In a query, a present phrase with a time mention joining it names
 /// that mention's time, not the reference instant ("at this time
 /// tomorrow", "at this time in 2020", "photos at this time 2 years
 /// ago"), and one with a noun after `of` is no present at all ("at
 /// this time of year", "at the moment of impact"). A gerund or nothing
 /// after the `of` keeps the present reading ("at the present time of
-/// writing"). Refuse the point while building the chart so a duration
-/// cannot consume it first. Reuse the date's own context checks
-/// (e.g. "may be").
+/// writing"). A word the phrase's last word forms a noun phrase with
+/// is no present either ("at present value", "at this time zone").
+/// Refuse the point while building the chart so a duration cannot
+/// consume it first. Reuse the date's own context checks (e.g. "may
+/// be").
 pub(super) fn unqualified_present(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     if let Some(a) = c.after().filter(|&a| c.joins_previous(a)) {
         if c.word(a) == "of" {
@@ -235,14 +316,8 @@ pub(super) fn unqualified_present(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
                 return None;
             }
         } else {
-            let qualifies = |a: usize| {
-                c.chart.starting_at(a).any(|(_, n)| {
-                    matches!(n.dim, DATE | HOL | MONTHD | PERIOD | DT | CLOCK)
-                        && super::keep(ENGLISH_QUERY_TIMES.rules(), n, &Ctx { start: a, end: n.end as usize, ..*c })
-                })
-            };
-            let after_word = a + 1 < c.lexed.len() && c.joins_previous(a + 1) && qualifies(a + 1);
-            if qualifies(a) || after_word {
+            let after_word = a + 1 < c.lexed.len() && c.joins_previous(a + 1) && time_at(c, a + 1, None);
+            if opens_a_noun_phrase(c, a) || time_at(c, a, None) || after_word {
                 return None;
             }
         }
