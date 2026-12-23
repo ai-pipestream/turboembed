@@ -3,6 +3,7 @@
 
 use turbo_analysis::Span;
 use turbo_analysis_layers::TimeKind;
+use turbo_analysis_layers::unit::Unit;
 use turbo_grammar::engine::paragraph_break_in;
 
 use crate::lang_model::with_lowercase;
@@ -14,11 +15,15 @@ use super::words::{is_ago, is_joining_word, is_unit, joins_phrase, strip_trailin
 /// within one paragraph: `1 maand` in `1 maand, en een half geleden`. The
 /// time pass takes a day unit, the quantity pass any time unit: a
 /// half-tailed clock length keeps its duration in the time pass and is
-/// refused only as a quantity before `ago`.
+/// refused only as a quantity before `ago`. A speed or a distance whose
+/// unit ends in a time word (`50 km/hr`, `10 light years`) is no length.
 pub(super) fn may_precede_tail(src: &str, filter: &QueryFilter, unit: fn(&str) -> bool) -> bool {
     let length = match &filter.kind {
         FilterKind::Temporal(t) => t.kind == TimeKind::Duration,
-        FilterKind::Quantity(_) => true,
+        FilterKind::Quantity(q) => match Unit::from_symbol(&q.unit) {
+            Some(known) => matches!(known, Unit::Duration(_)),
+            None => with_lowercase(&q.unit, unit),
+        },
         _ => false,
     };
     if !length {
