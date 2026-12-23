@@ -318,6 +318,8 @@ pub(in crate::lang) fn b_niet_ago(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let head = negated_head(c)?;
     let point = crate::lang::en::time::compose::moved_from_now(duration_of(c, &v[0])?, true);
     let relation = if c.word(head) == "meer" { Relation::Since } else { Relation::Until };
+    let point =
+        if relation == Relation::Until { crate::lang::en::time::compared::at_moved_instant(point)? } else { point };
     emit(c, TimeValue::Point { point, modifier: Modifier::relation(relation), clip: false })
 }
 
