@@ -565,10 +565,10 @@ the same queue: a `turbo:gliner` or `turbo:zero-shot-relations` step of
 `AnalyzeDocumentProgressive` asks for a session in its call's lane
 ([gliner.md](gliner.md), Sessions and limits in the server).
 A step of `AnalyzeDocumentProgressive` that is refused this way, an
-embedding step, a tagging head step or one on a package, does not end
-the call: the step's `AnalysisStepFailure` carries `TURBO_E_BUSY`, and
-so does each layer it could not write, with the error kind
-`LAYER_ERROR_KIND_BUSY` ([grpc-analysis.md](grpc-analysis.md)).
+embedding step, a tagging head step, a query step or one on a package,
+does not end the call: the step's `AnalysisStepFailure` carries
+`TURBO_E_BUSY`, and so does each layer it could not write, with the
+error kind `LAYER_ERROR_KIND_BUSY` ([grpc-analysis.md](grpc-analysis.md)).
 The value may also be spelled `PRIORITY_INTERACTIVE` or `PRIORITY_BULK`,
 and surrounding whitespace is ignored; any other value, or one that is not
 ASCII, is refused with `INVALID_ARGUMENT` by every call that reads the

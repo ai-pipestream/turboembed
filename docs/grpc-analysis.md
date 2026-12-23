@@ -659,8 +659,9 @@ A model step whose ask for a session finds the model's queue full
 error has kind `LAYER_ERROR_KIND_BUSY`: the vector steps
 (`turbo:sentence-vectors`, `turbo:chunk-vectors` and the others that
 write vectors), `turbo:sparse`, `turbo:sat`, the `turbo-tagger:` head
-steps of a bundle, `turbo:gliner` and `turbo:zero-shot-relations`. The
-input and the model are sound, and the same call may be made again.
+steps of a bundle, `turbo:rerank`, `turbo:extractive-qa`, `turbo:gliner`
+and `turbo:zero-shot-relations`. The input and the model are sound, and
+the same call may be made again.
 
 When normalization view steps (`turbo:normalize`, `turbo:normalize:unicode-form`,
 `turbo:normalize:case-fold`, `turbo:normalize:whitespace`, `turbo:normalize:clean-text`, and
