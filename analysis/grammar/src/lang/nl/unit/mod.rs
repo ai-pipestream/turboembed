@@ -110,7 +110,7 @@ impl Grammar for DutchUnits {
 }
 
 /// A currency prefix lexeme, without constructing a second normalized string.
-fn money_token(ctx: &Ctx<'_>, at: usize) -> bool {
+pub(super) fn money_token(ctx: &Ctx<'_>, at: usize) -> bool {
     DUTCH_UNITS.lexicon().lookup(ctx.word(at)).iter().any(|e| {
         e.dim == CODE
             || matches!(ctx.word(at), "$" | "€" | "£" | "元")

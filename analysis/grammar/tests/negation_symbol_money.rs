@@ -443,3 +443,35 @@ fn english_tolerances_and_not_in_the_grammar() {
         ],
     );
 }
+
+/// The count of Dutch prefix money before `min` is no count of
+/// minutes, so a temperature after a price keeps its sign in the
+/// grammar too, and beside money every word for an upper bound
+/// opens no negation. The shorter Spanish spellings of about
+/// negate nothing. Controls keep the subtraction and the sign.
+#[test]
+fn a_price_before_min_and_every_upper_bound_open_no_negation_in_the_grammar() {
+    split(
+        &DUTCH_UNITS,
+        &[
+            ("max €200 min 18 graden", &[("€200", 200.0), ("min 18 graden", -18.0)]),
+            ("€200 min 18 graden", &[("€200", 200.0), ("min 18 graden", -18.0)]),
+            ("max 200 euro min 18 graden", &[("200 euro", 200.0), ("min 18 graden", -18.0)]),
+            ("tot 1500 euro min €800", &[("1500 euro", 1500.0), ("€800", 800.0)]),
+            ("onder de 100 euro min €50", &[("100 euro", 100.0), ("€50", 50.0)]),
+            ("max 100 euro min €50", &[("100 euro", 100.0), ("€50", 50.0)]),
+            ("10 euro min €5", &[("10 euro", 10.0), ("min €5", -5.0)]),
+        ],
+    );
+    split(
+        &SPANISH_UNITS,
+        &[
+            ("más menos €5", &[("€5", 5.0)]),
+            ("más/menos €5", &[("€5", 5.0)]),
+            ("mas menos €5", &[("€5", 5.0)]),
+            ("más y menos 5 euros", &[("5 euros", 5.0)]),
+            ("más o menos €5", &[("€5", 5.0)]),
+            ("menos €5", &[("menos €5", -5.0)]),
+        ],
+    );
+}

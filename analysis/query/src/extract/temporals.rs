@@ -276,6 +276,13 @@ pub(super) fn extract_temporals(doc: &Document, pairs: &[super::day_pairs::Refus
                 {
                     continue;
                 }
+                // The 1200 of `max € 1200 min 60 m2` is a price.
+                if m.kind == TimeKind::Duration
+                    && surface.ends_with("min")
+                    && super::price_sign_opens(doc.source(), span.start as usize)
+                {
+                    continue;
+                }
                 if m.kind == TimeKind::Time && ordinal_mark_follows(doc.source(), span) {
                     continue;
                 }

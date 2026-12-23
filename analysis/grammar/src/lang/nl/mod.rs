@@ -196,7 +196,12 @@ pub(crate) fn negation_opens(ctx: &Ctx<'_>, at: usize) -> bool {
     if ctx.word(at) != "min" {
         return true;
     }
-    let digits = |i: usize| ctx.lexeme(i).kind == crate::engine::Kind::Numeral;
+    // The count of prefix money is no count of minutes, so a
+    // temperature after a price keeps its sign: `max €200 min 18
+    // graden` is -18 degrees, as in `max 200 euro min 18 graden`.
+    let degrees = matches!(amount_kind(ctx, at), Some("graden" | "graad" | "celsius" | "fahrenheit" | "kelvin"));
+    let priced = |i: usize| degrees && i >= 1 && unit::money_token(ctx, i - 1);
+    let digits = |i: usize| ctx.lexeme(i).kind == crate::engine::Kind::Numeral && !priced(i);
     let after_digits = at.checked_sub(1).is_some_and(digits)
         || at >= 2 && ctx.is_punct(at - 1, '-') && ctx.lexeme(at - 1).glued && digits(at - 2);
     let tolerance = at >= 1 && ctx.word(at - 1) == "plus"
@@ -222,6 +227,8 @@ pub(crate) fn negation_opens(ctx: &Ctx<'_>, at: usize) -> bool {
 /// stays -18 degrees: only a maximum of the same kind makes `min`
 /// the minimum of its range. For any other amount a maximum beside
 /// it still does, so `min 100 m2 max 300000 euro` stays a minimum.
+/// Beside money, `tot 1500 euro` and `minder dan 100 euro` are a
+/// maximum too: `huur tot 1500 euro min €800` subtracts nothing.
 fn maximum_beside(ctx: &Ctx<'_>, at: usize) -> bool {
     const MAXIMA: &[&str] = &["max", "maximaal", "maximum", "hoogstens", "hooguit"];
     let sentence_end = |i: usize| ctx.punct(i).is_some_and(|c| matches!(c, '.' | ';' | '?' | '!'));
@@ -230,7 +237,15 @@ fn maximum_beside(ctx: &Ctx<'_>, at: usize) -> bool {
     let kind = amount_kind(ctx, at);
     let signed_scale =
         matches!(kind, Some("graden" | "graad" | "celsius" | "fahrenheit" | "kelvin" | "eur" | "usd" | "gbp"));
-    forward.chain(backward).any(|i| MAXIMA.contains(&ctx.word(i)) && (!signed_scale || amount_kind(ctx, i) == kind))
+    let money = matches!(kind, Some("eur" | "usd" | "gbp"));
+    let caps = |i: usize| {
+        let w = ctx.word(i);
+        MAXIMA.contains(&w)
+            || money
+                && (matches!(w, "tot" | "onder" | "beneden" | "minder" | "goedkoper")
+                    || w == "meer" && i > 0 && ctx.word(i - 1) == "niet")
+    };
+    forward.chain(backward).any(|i| caps(i) && (!signed_scale || amount_kind(ctx, i) == kind))
 }
 
 /// The kind of the amount a bound word at lexeme `bound` opens, as
@@ -248,7 +263,7 @@ fn amount_kind<'a>(ctx: &Ctx<'a>, bound: usize) -> Option<&'a str> {
             "€" | "euro" | "euros" | "eur" => return Some("eur"),
             "$" | "dollar" | "dollars" | "usd" => return Some("usd"),
             "£" | "gbp" => return Some("gbp"),
-            "en" | "een" | "half" | "halve" | "komma" => continue,
+            "en" | "een" | "half" | "halve" | "komma" | "de" | "dan" => continue,
             "min" | "max" | "maximaal" | "maximum" | "minimaal" | "minstens" | "hoogstens" | "hooguit" => {
                 return None;
             }

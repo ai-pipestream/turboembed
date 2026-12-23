@@ -232,10 +232,12 @@ pub(crate) fn counts(ctx: &Ctx<'_>, i: usize) -> bool {
 /// Whether `menos` at lexeme `at` opens a negation: not after another
 /// number (`siete menos cuarto`), nor in `al menos`, `lo menos`, `por lo
 /// menos`, `cuanto menos`, `cuando menos` (at least), `no menos` (no
-/// less than), `ni menos` or `más o menos` (about).
+/// less than), `ni menos` or `más o menos`, `más menos`, `más y menos`
+/// and `más/menos` (about).
 pub(crate) fn menos_negates(ctx: &Ctx<'_>, at: usize) -> bool {
     let Some(p) = at.checked_sub(1) else { return true };
-    let about = ctx.word(p) == "o" && p > 0 && matches!(ctx.word(p - 1), "más" | "mas" | "ma\u{0301}s");
+    let more = |i: usize| matches!(ctx.word(i), "más" | "mas" | "ma\u{0301}s");
+    let about = more(p) || p > 0 && (matches!(ctx.word(p), "o" | "y") || ctx.is_punct(p, '/')) && more(p - 1);
     !(counts(ctx, p) || matches!(ctx.word(p), "al" | "lo" | "no" | "ni" | "cuanto" | "cuando") || about)
 }
 

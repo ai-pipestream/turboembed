@@ -231,7 +231,7 @@ fn split_rows(analyzer: &OnePassQueryAnalyzer, cases: &[SplitCase<'_>]) {
     }
 }
 
-use QueryComparisonOp::{Eq, Gte};
+use QueryComparisonOp::{Eq, Gte, Lte, Range};
 
 /// A half before a unit of its own is that unit's, as after word money:
 /// the symbol form splits into the negated amount and the half, where
@@ -438,5 +438,117 @@ fn dutch_minimaal_is_no_negation() {
         money(&nl, "minimaal €5"),
         (("minimaal €5".to_owned(), QueryComparisonOp::Gte, 5.0, "EUR".to_owned()), String::new()),
         "minimaal"
+    );
+}
+
+/// The count of a price before Dutch `min` is no count of minutes:
+/// a temperature after a glued price keeps its sign, and after a
+/// spaced price the price itself stands and the amount after `min`
+/// is its minimum, exactly as the comma, word and reversed twins
+/// read. A sign that closes its own amount leaves real minutes
+/// alone, and a plain subtraction still signs.
+#[test]
+fn dutch_a_price_before_min_is_no_minutes() {
+    split_rows(
+        &analyzer("nl"),
+        &[
+            ("vriezer max €200 min 18 graden", &[("max €200", Lte, 200.0), ("min 18 graden", Eq, -18.0)], "vriezer"),
+            ("vriezer max $200 min 18 graden", &[("max $200", Lte, 200.0), ("min 18 graden", Eq, -18.0)], "vriezer"),
+            ("vriezer €200 min 18 graden", &[("€200", Eq, 200.0), ("min 18 graden", Eq, -18.0)], "vriezer"),
+            (
+                "winterjas max €100 min 20 graden",
+                &[("max €100", Lte, 100.0), ("min 20 graden", Eq, -20.0)],
+                "winterjas",
+            ),
+            ("slaapzak max €50 min 5 graden", &[("max €50", Lte, 50.0), ("min 5 graden", Eq, -5.0)], "slaapzak"),
+            // The twins that already read so.
+            ("vriezer max €200, min 18 graden", &[("max €200", Lte, 200.0), ("min 18 graden", Eq, -18.0)], "vriezer"),
+            (
+                "vriezer max 200 euro min 18 graden",
+                &[("max 200 euro", Lte, 200.0), ("min 18 graden", Eq, -18.0)],
+                "vriezer",
+            ),
+            ("vriezer min 18 graden max €200", &[("min 18 graden", Eq, -18.0), ("max €200", Lte, 200.0)], "vriezer"),
+            // The spaced spelling keeps its price too.
+            ("vriezer max € 200 min 18 graden", &[("max € 200", Lte, 200.0), ("min 18 graden", Eq, -18.0)], "vriezer"),
+            (
+                "appartement max € 1200 min 60 m2",
+                &[("max € 1200", Lte, 1200.0), ("min 60 m2", Gte, 60.0)],
+                "appartement",
+            ),
+            ("tv max € 800 min 55 inch", &[("max € 800", Lte, 800.0), ("min 55 inch", Gte, 1.397)], "tv"),
+            ("kabel max € 20 min 5 meter", &[("max € 20", Lte, 20.0), ("min 5 meter", Gte, 5.0)], "kabel"),
+            ("hond max € 500 min 10 kg", &[("max € 500", Lte, 500.0), ("min 10 kg", Gte, 10.0)], "hond"),
+            ("max € 300000 min 100 m2", &[("max € 300000", Lte, 300_000.0), ("min 100 m2", Gte, 100.0)], ""),
+            ("€ 200 min € 50", &[("min € 50", Gte, 50.0)], "200"),
+            // Controls: real minutes and a plain subtraction stand.
+            ("taxi 20 € 30 min", &[("30 min", Eq, 1_800_000.0)], "taxi 20"),
+            ("massage 30 min € 45", &[("30 min", Eq, 1_800_000.0), ("€ 45", Eq, 45.0)], "massage"),
+            ("oven 30 min 180 graden", &[("30 min", Eq, 1_800_000.0), ("180 graden", Eq, 180.0)], "oven"),
+            ("10 euro min €5 per stuk", &[("10 euro", Eq, 10.0), ("min €5", Eq, -5.0)], "per stuk"),
+        ],
+    );
+}
+
+/// Beside money, every Dutch word for an upper bound is a maximum:
+/// the price after `min` is the minimum of the range and subtracts
+/// nothing, as it already is beside `max`. Without such a word the
+/// subtraction of `10 euro min €5` still signs.
+#[test]
+fn dutch_every_upper_bound_word_makes_min_the_minimum_beside_money() {
+    let nacht = ("nacht", Range, 14_400_000.0);
+    split_rows(
+        &analyzer("nl"),
+        &[
+            (
+                "huur tot 1500 euro min €800 per maand",
+                &[("1500 euro", Eq, 1500.0), ("min €800 per maand", Gte, 800.0)],
+                "huur",
+            ),
+            (
+                "huur onder 1500 euro min €800 per maand",
+                &[("1500 euro", Eq, 1500.0), ("min €800 per maand", Gte, 800.0)],
+                "huur",
+            ),
+            (
+                "hotel tot 100 euro min €50 per nacht",
+                &[("100 euro", Eq, 100.0), ("min €50", Gte, 50.0), nacht],
+                "hotel per",
+            ),
+            (
+                "hotel onder de 100 euro min €50 per nacht",
+                &[("100 euro", Eq, 100.0), ("min €50", Gte, 50.0), nacht],
+                "hotel per",
+            ),
+            (
+                "minder dan 100 euro min €50 per nacht",
+                &[("100 euro", Eq, 100.0), ("min €50", Gte, 50.0), nacht],
+                "minder dan per",
+            ),
+            (
+                "niet meer dan 100 euro min €50 per nacht",
+                &[("100 euro", Eq, 100.0), ("min €50", Gte, 50.0), nacht],
+                "niet meer dan per",
+            ),
+            (
+                "kamer goedkoper dan 80 euro min €40 per persoon",
+                &[("80 euro", Eq, 80.0), ("min €40", Gte, 40.0)],
+                "kamer goedkoper per persoon",
+            ),
+            ("wijn tot 20 euro min €5 per fles", &[("20 euro", Eq, 20.0), ("min €5", Gte, 5.0)], "wijn per fles"),
+            (
+                "huur tot 1500 euro min 800 euro per maand",
+                &[("1500 euro", Eq, 1500.0), ("min 800 euro per maand", Gte, 800.0)],
+                "huur",
+            ),
+            // Controls: `max` already reads so, and no bound word
+            // leaves the subtraction signed.
+            (
+                "hotel max 100 euro min €50 per nacht",
+                &[("max 100 euro", Lte, 100.0), ("min €50", Gte, 50.0), nacht],
+                "hotel per",
+            ),
+            ("10 euro min €5 per stuk", &[("10 euro", Eq, 10.0), ("min €5", Eq, -5.0)], "per stuk"),
+        ],
     );
 }

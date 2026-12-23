@@ -135,10 +135,21 @@ fn spanish_mas_o_menos_negates_nothing() {
             ("vuelos por más o menos 200 euros", &[("200 euros", Eq, 200.0)], "vuelos menos"),
             // Its amount still takes its hundredths, as after `al menos`.
             ("más o menos €5 con 50 céntimos", &[("€5 con 50 céntimos", Eq, 5.5)], "menos"),
+            // The shorter spellings of about negate nothing either.
+            ("precio más menos $500", &[("$500", Eq, 500.0)], "precio menos"),
+            ("cuesta más menos 5 euros", &[("5 euros", Eq, 5.0)], "cuesta menos"),
+            ("más menos $500 por noche", &[("$500", Eq, 500.0)], "menos noche"),
+            ("más/menos €5", &[("€5", Eq, 5.0)], "menos"),
+            ("mas menos €5", &[("€5", Eq, 5.0)], "mas menos"),
+            ("más y menos €5", &[("€5", Eq, 5.0)], "menos"),
             // An opening `menos` still negates.
             ("menos €5", &[("menos €5", Eq, -5.0)], ""),
             ("menos 5 euros", &[("menos 5 euros", Eq, -5.0)], ""),
         ],
+    );
+    assert_eq!(
+        profile_money("es", "precio más menos $500"),
+        (vec![("$500".to_owned(), "500".to_owned())], "precio menos".to_owned())
     );
 }
 
