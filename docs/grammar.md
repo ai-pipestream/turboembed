@@ -506,7 +506,11 @@ where they choose a reading:
   well as a move (`from`, `a partir de`, `vanaf`) keeps its range
   from a named day, so `open 24 hours from Monday to Friday` is a
   length and the five days; from `today` or `tomorrow` the move
-  stands there too (`36 hours from today to tomorrow`).
+  stands there too (`36 hours from today to tomorrow`), unless a
+  word stands before the length: then the length is a cap, a
+  period, a repeat or a clock and the range keeps its reading
+  from any day (`upcoming 48 hours from today to Friday`,
+  `van 9 tot 17 uur vanaf morgen tot vrijdag`).
 - `N <unit> from <point>`, Spanish `a partir de <punto>` and
   `desde <punto>`, and Dutch `na`, `voor` and `vanaf` move the same way:
   `3 minutes from tomorrow`, `3 minutos desde mañana` and `3 minuten

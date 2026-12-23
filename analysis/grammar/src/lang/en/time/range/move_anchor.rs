@@ -16,13 +16,12 @@ enum UnitClass {
 /// The class of the unit the lexicons name `word`, if any. A glued
 /// letter (`36h`) is a unit by the letter rules, not by a lexicon.
 fn unit_class(word: &str) -> Option<UnitClass> {
-    let letter = match word {
+    match word {
         "h" => return Some(UnitClass::Clock),
         "d" | "w" => return Some(UnitClass::DayWeek),
         "y" => return Some(UnitClass::Calendar),
-        _ => word,
-    };
-    let _ = letter;
+        _ => {}
+    }
     let entries = |lexicon: &crate::engine::Lexicon, unit: crate::engine::Dim| {
         lexicon.lookup(word).iter().find(|e| e.dim == unit).map(|e| e.value & 0xff)
     };
@@ -91,14 +90,6 @@ fn is_fraction_word(word: &str) -> bool {
         || matches!(word, "half" | "halve" | "medio" | "media" | "mitad")
 }
 
-/// Whether a move by `relation` from the day `date` gives way to a
-/// range that starts at that day. `from`, `a partir de`, `desde` and
-/// `vanaf` open a range as well as a move, and from a named day (a
-/// weekday, a calendar date) the range is the reading: `open 24 hours
-/// from Monday to Friday` is a length and five days, `45 minutes from
-/// July 20 to July 25` a length and six. From a day counted from the
-/// reference (`today`, `tomorrow`) the move stands, as in `36 hours
-/// from today to tomorrow` (#4558).
 /// Whether the length whose amount is at lexeme `amount` stands
 /// alone under a head that builds no move on the anchor day: a
 /// repeat (`every 8 hours`), a window or cap (`within 24 hours`,
@@ -117,8 +108,45 @@ pub(super) fn length_stands_alone(c: &Ctx<'_>, amount: usize) -> bool {
     }
 }
 
+/// Whether a move by `relation` from the day `date` gives way to a
+/// range that starts at that day. `from`, `a partir de`, `desde` and
+/// `vanaf` open a range as well as a move, and from a named day (a
+/// weekday, a calendar date) the range is the reading: `open 24 hours
+/// from Monday to Friday` is a length and five days, `45 minutes from
+/// July 20 to July 25` a length and six. From a day counted from the
+/// reference (`today`, `tomorrow`) the move stands, as in `36 hours
+/// from today to tomorrow` (#4558).
 pub(super) fn range_keeps_named_day(relation: &str, date: DateSpec) -> bool {
     matches!(relation, "from" | "partir" | "desde" | "vanaf") && !matches!(date, DateSpec::Rel { .. })
+}
+
+/// Whether a relation word opens a range of its own as well as a move.
+fn opens_a_range(relation: &str) -> bool {
+    matches!(relation, "from" | "partir" | "desde" | "vanaf")
+}
+
+/// Whether the length whose amount is at lexeme `amount` stands under
+/// a word, or closes a range written with a dash (`komende 48 uur`,
+/// `van 9 tot 17 uur`, `9-17 uur`). Its earlier parts belong to it
+/// (`every 2 hours and 30 minutes`), whatever word heads them, so no
+/// list of head words is needed: a length under a word is a cap, a
+/// period, a repeat or a clock, not a bare move.
+fn stands_under_a_word(c: &Ctx<'_>, amount: usize) -> bool {
+    let part = |i: usize| is_amount_word(c, i) || unit_class(c.word(i)).is_some();
+    let link = |i: usize| matches!(c.word(i), "and" | "y" | "en") && i > 0 && part(i - 1);
+    let mut head = amount;
+    while head > 0 && c.joins_previous(head) && (part(head - 1) || link(head - 1)) {
+        head -= 1;
+    }
+    head > 0
+        && c.joins_previous(head)
+        && (c.lexeme(head - 1).is_alnum() || matches!(c.punct(head - 1), Some('-' | '\u{2013}' | '\u{2014}')))
+}
+
+/// Whether the match, a move whose length starts it, gives way to
+/// the range its own relation opens.
+pub(super) fn gives_way_to_range(c: &Ctx<'_>) -> bool {
+    (c.start..c.end).any(|i| opens_a_range(c.word(i))) && stands_under_a_word(c, c.start)
 }
 
 /// Whether the match's first bound is the anchor of a move right
@@ -229,7 +257,7 @@ pub(super) fn starts_at_move_anchor(c: &Ctx<'_>, a: &Value) -> bool {
     if head.checked_sub(1).is_some_and(|h| HEAD_WORDS.contains(&c.word(h))) {
         return false;
     }
-    if length_stands_alone(c, head) {
+    if length_stands_alone(c, head) || (opens_a_range(c.word(relation)) && stands_under_a_word(c, amount)) {
         return false;
     }
     // Only a move the day-range reading cannot take as its start is

@@ -234,3 +234,96 @@ fn a_repeat_window_or_clock_keeps_its_range() {
         ]
     );
 }
+
+/// Beyond the listed heads, a length under any word keeps its
+/// mention and the range after it: Dutch opening hours with no
+/// `om`, a Spanish clock, a period head in each language, a cap
+/// spelled out, and a length of two units.
+#[test]
+fn a_length_under_any_word_keeps_its_range() {
+    let tomorrow = "2026-07-15T00:00:00";
+    let today = "2026-07-14T00:00:00";
+    let nine = "1970-01-01T09:00:00";
+    let cases: &[Case<'_>] = &[
+        (
+            &TimeAnnotator::dutch(),
+            "winkel open van 9 tot 17 uur vanaf morgen tot vrijdag",
+            &[("van 9 tot 17 uur", nine), ("vanaf morgen tot vrijdag", tomorrow)],
+        ),
+        (
+            &TimeAnnotator::dutch(),
+            "tussen 9 en 17 uur vanaf morgen tot vrijdag",
+            &[("tussen 9 en 17 uur", nine), ("vanaf morgen tot vrijdag", tomorrow)],
+        ),
+        (
+            &TimeAnnotator::dutch(),
+            "9-17 uur vanaf morgen tot vrijdag",
+            &[("9-17 uur", nine), ("vanaf morgen tot vrijdag", tomorrow)],
+        ),
+        (
+            &TimeAnnotator::dutch(),
+            "rond 9 uur vanaf morgen tot vrijdag",
+            &[("rond 9 uur", nine), ("vanaf morgen tot vrijdag", tomorrow)],
+        ),
+        (
+            &TimeAnnotator::spanish(),
+            "abre a las 9 horas a partir de mañana hasta el viernes",
+            &[("9 horas", nine), ("a partir de mañana hasta el viernes", tomorrow)],
+        ),
+        (
+            &TimeAnnotator::dutch(),
+            "de komende 48 uur vanaf vandaag tot vrijdag",
+            &[("komende 48 uur", today), ("vanaf vandaag tot vrijdag", today)],
+        ),
+        (
+            &TimeAnnotator::spanish(),
+            "próximas 48 horas a partir de hoy hasta el viernes",
+            &[("próximas 48 horas", today), ("a partir de hoy hasta el viernes", today)],
+        ),
+        (
+            &TimeAnnotator::spanish(),
+            "últimas 48 horas a partir de hoy hasta el viernes",
+            &[("últimas 48 horas", "2026-07-12T00:00:00"), ("a partir de hoy hasta el viernes", today)],
+        ),
+        (
+            &TimeAnnotator::english(),
+            "upcoming 48 hours from today to Friday",
+            &[("upcoming 48 hours", today), ("from today to Friday", today)],
+        ),
+        (
+            &TimeAnnotator::english(),
+            "previous 48 hours from today to Friday",
+            &[("previous 48 hours", "2026-07-12T00:00:00"), ("from today to Friday", today)],
+        ),
+        (
+            &TimeAnnotator::english(),
+            "maximum of 8 hours from today to Friday",
+            &[("8 hours", ""), ("from today to Friday", today)],
+        ),
+        (
+            &TimeAnnotator::dutch(),
+            "maximaal 8 uur vanaf vandaag tot vrijdag",
+            &[("8 uur", ""), ("vanaf vandaag tot vrijdag", today)],
+        ),
+        (
+            &TimeAnnotator::english(),
+            "within 2 hours and 30 minutes from today to Friday",
+            &[("within 2 hours and 30 minutes", today), ("from today to Friday", today)],
+        ),
+        (
+            &TimeAnnotator::english(),
+            "up to 2 hours and 30 minutes from today to Friday",
+            &[("2 hours and 30 minutes", ""), ("from today to Friday", today)],
+        ),
+        (
+            &TimeAnnotator::english(),
+            "every 2 hours 30 minutes from today to Friday",
+            &[("2 hours 30 minutes", ""), ("from today to Friday", today)],
+        ),
+    ];
+    for (annotator, text, want) in cases {
+        let want: Vec<(String, Option<i64>)> =
+            want.iter().map(|(s, t)| (s.to_string(), (!t.is_empty()).then(|| at(t)))).collect();
+        assert_eq!(mentions(annotator, text), want, "{text}");
+    }
+}
