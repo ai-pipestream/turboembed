@@ -106,6 +106,14 @@ fn min_signs_word_money(ctx: &Ctx<'_>) -> bool {
     if named_minor_after(ctx, ctx.end) || money_half_after(ctx, ctx.end) {
         return true;
     }
+    amount_before_min(ctx)
+}
+
+/// Whether a first amount of money stands right before the `min` at
+/// the start of this match, so the match is a subtraction after it:
+/// a count before its currency (`10 euro min ...`) or a currency
+/// sign or code before its count (`€ tien min ...`).
+fn amount_before_min(ctx: &Ctx<'_>) -> bool {
     let currency_at = |i: usize| {
         money_token(ctx, i)
             || lexicon::WORDS.iter().any(|x| x.word == ctx.word(i) && matches!(x.unit, Unit::Currency(_)))
@@ -146,7 +154,8 @@ fn prefix_amount(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
 /// min €45` keeps its price, and before a bare amount it is the
 /// minimum, whatever follows the price: `huur min €500 per maand`
 /// signs nothing, and only a half or a named minor unit of the
-/// amount itself carries its sign there.
+/// amount itself, or a first amount whose subtraction it is,
+/// carries its sign there.
 fn neg_prefix_amount(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     if ctx.word(ctx.start) == "min" && !min_signs_money(ctx) {
         return None;
@@ -155,11 +164,12 @@ fn neg_prefix_amount(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
 }
 
 /// Whether `min` before prefix money is a sign there: before a
-/// count that ends in a half (`min € 5 en een half`) or a named
-/// minor unit after the amount (`min €5 en 50 cent`, `min €5 één
-/// cent`).
+/// count that ends in a half (`min € 5 en een half`), a named minor
+/// unit after the amount (`min €5 en 50 cent`, `min €5 één cent`),
+/// or in a subtraction after a first amount (`10 euro min €5`), as
+/// before word money.
 fn min_signs_money(ctx: &Ctx<'_>) -> bool {
-    matches!(ctx.word(ctx.end - 1), "half" | "halve") || named_minor_after(ctx, ctx.end)
+    matches!(ctx.word(ctx.end - 1), "half" | "halve") || named_minor_after(ctx, ctx.end) || amount_before_min(ctx)
 }
 fn prefix_amount_at(unit_v: &Value, num_v: &Value, ctx: &Ctx<'_>, at: usize, negated: bool) -> Option<Value> {
     // A half the number took in before a unit of its own is that

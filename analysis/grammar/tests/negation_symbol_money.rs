@@ -322,6 +322,7 @@ fn a_tolerance_negator_maximum_or_dash_opens_no_negation() {
             ("min €5", &[("€5", 5.0)]),
             ("10 min 5 euro", &[("5 euro", 5.0)]),
             ("10 euro min 5 euro", &[("10 euro", 10.0), ("min 5 euro", -5.0)]),
+            ("10 euro min €5", &[("10 euro", 10.0), ("min €5", -5.0)]),
             ("100 euro min 20", &[("100 euro", 100.0)]),
         ],
     );
@@ -368,6 +369,25 @@ fn dutch_bare_min_money_is_no_negation_in_the_grammar() {
             ("min 5 euro en 50 cent", &[("min 5 euro en 50 cent", -5.5)]),
             ("negatief €5", &[("negatief €5", -5.0)]),
             ("10 euro min 5 euro", &[("10 euro", 10.0), ("min 5 euro", -5.0)]),
+            // The prefix spelling of that subtraction signs as the
+            // word spelling does, whatever form the first amount
+            // takes: a word or code after its count, a spelled
+            // count, or a sign before a spelled count.
+            ("10 euro min €5", &[("10 euro", 10.0), ("min €5", -5.0)]),
+            ("10 euro min € 5", &[("10 euro", 10.0), ("min € 5", -5.0)]),
+            ("10 euro min EUR 5", &[("10 euro", 10.0), ("min EUR 5", -5.0)]),
+            ("10 euro min €5,50", &[("10 euro", 10.0), ("min €5,50", -5.5)]),
+            ("10 EUR min €5", &[("10 EUR", 10.0), ("min €5", -5.0)]),
+            ("tien euro min €5", &[("tien euro", 10.0), ("min €5", -5.0)]),
+            ("€ tien min €5", &[("€ tien", 10.0), ("min €5", -5.0)]),
+            ("10 dollar min $5", &[("10 dollar", 10.0), ("min $5", -5.0)]),
+            // No first amount of money before `min`, no sign: a
+            // quantity of another kind, a bare currency word, and
+            // the minutes after the digits of a prefix amount.
+            ("10 kg min €5", &[("10 kg", 10.0), ("€5", 5.0)]),
+            ("euro min €5", &[("€5", 5.0)]),
+            ("€10 min €5", &[("€10", 10.0), ("€5", 5.0)]),
+            ("€10 min 5 euro", &[("€10", 10.0), ("5 euro", 5.0)]),
             ("min 5 kg", &[("min 5 kg", -5.0)]),
         ],
     );

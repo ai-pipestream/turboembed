@@ -215,6 +215,33 @@ fn spanish_subtraction_keeps_the_first_amount() {
     );
 }
 
+/// Dutch subtraction keeps both amounts for the prefix spelling as
+/// for the word spelling: after a first amount, `min` before symbol
+/// money signs it, never a minimum of the second amount. The rate
+/// rows hold the grammar trigger `per`, so the signed grammar
+/// reading is the query reading there, and the at-least family with
+/// no first amount keeps its minimum beside the same trigger.
+#[test]
+fn dutch_subtraction_before_prefix_money_keeps_its_sign() {
+    rows(
+        "nl",
+        &[
+            ("10 euro min €5 per maand", &[("10 euro", Eq, 10.0), ("min €5 per maand", Eq, -5.0)], ""),
+            ("10 euro min 5 euro per maand", &[("10 euro", Eq, 10.0), ("min 5 euro per maand", Eq, -5.0)], ""),
+            ("huur 10 euro min €5 per maand", &[("10 euro", Eq, 10.0), ("min €5 per maand", Eq, -5.0)], "huur"),
+            ("10 euro min €5 één cent", &[("10 euro", Eq, 10.0), ("min €5 één cent", Eq, -5.01)], ""),
+            ("10 euro min €5 en een half", &[("10 euro", Eq, 10.0), ("min €5 en een half", Eq, -5.5)], ""),
+            // Controls: a bare minimum price beside `per`, and the
+            // signed compounds with no first amount.
+            ("huur min €500 per maand", &[("min €500 per maand", Gte, 500.0)], "huur"),
+            ("min €20 per persoon tot €50", &[("min €20", Gte, 20.0), ("€50", Eq, 50.0)], "per persoon"),
+            ("min € 5 en een half", &[("min € 5 en een half", Eq, -5.5)], ""),
+            ("min €5 één cent", &[("min €5 één cent", Eq, -5.01)], ""),
+            ("negatief €5", &[("negatief €5", Eq, -5.0)], ""),
+        ],
+    );
+}
+
 /// The minutes of a Spanish clock said with `menos` are no amount of
 /// the money after them: `las ocho menos veinte €45` holds the 45
 /// euros, as the digits twin `10 €45` does in the grammar.

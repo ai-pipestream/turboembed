@@ -143,6 +143,35 @@ fn dutch_min_before_money_is_the_negation() {
     assert_eq!((surface.as_str(), op, amount, free.as_str()), ("min € 0", QueryComparisonOp::Gte, 0.0, ""));
 }
 
+/// Dutch subtraction signs the prefix spelling as it signs the word
+/// spelling: after a first amount, `min` before symbol or code money
+/// is no minimum, as in the grammar. The rate rows hold the grammar
+/// trigger `per`, so the signed grammar reading is the query reading
+/// there. With no trigger word in the query, both spellings keep the
+/// bound reading of a bare `min €5`, as they do with no first amount.
+#[test]
+fn dutch_subtraction_before_prefix_money_keeps_its_sign() {
+    split_rows(
+        &analyzer("nl"),
+        &[
+            ("10 euro min €5 per maand", &[("10 euro", Eq, 10.0), ("min €5 per maand", Eq, -5.0)], ""),
+            ("10 euro min 5 euro per maand", &[("10 euro", Eq, 10.0), ("min 5 euro per maand", Eq, -5.0)], ""),
+            ("10 euro min €5,50 per maand", &[("10 euro", Eq, 10.0), ("min €5,50 per maand", Eq, -5.5)], ""),
+            ("10 euro min EUR 5 per maand", &[("10 euro", Eq, 10.0), ("min EUR 5 per maand", Eq, -5.0)], ""),
+            ("100 euro min €20 per dag", &[("100 euro", Eq, 100.0), ("min €20 per dag", Eq, -20.0)], ""),
+            // Controls: no first amount of money, no sign.
+            ("huur min €500 per maand", &[("min €500 per maand", Gte, 500.0)], "huur"),
+            ("10 kg min €5 per maand", &[("10 kg", Eq, 10.0), ("min €5 per maand", Gte, 5.0)], ""),
+            ("min € 5 en een half", &[("min € 5 en een half", Eq, -5.5)], ""),
+            ("min €5 één cent", &[("min €5 één cent", Eq, -5.01)], ""),
+            // No grammar trigger word: the bound reading stands,
+            // for the prefix and word spellings alike.
+            ("10 euro min €5", &[("10 euro", Eq, 10.0), ("min €5", Gte, 5.0)], ""),
+            ("10 euro min 5 euro", &[("10 euro", Eq, 10.0), ("min 5 euro", Gte, 5.0)], ""),
+        ],
+    );
+}
+
 /// The symbol and word spellings of one amount give the same value in
 /// every language, and a negated plain quantity is untouched.
 #[test]
