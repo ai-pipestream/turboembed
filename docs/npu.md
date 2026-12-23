@@ -589,8 +589,7 @@ python -m bundle.reference.deberta_relative_shift .\s256 .\s256-shift --cpu-sha2
 ```
 
 Use the new receipt digest to run the intact Windows probe on the new IR.
-Layer splitting expects the original gather graph. NPU accuracy and serving
-are tracked in #2922 and performance in #4767.
+Layer splitting expects the original gather graph.
 
 For padded inputs, `--finite-mask` replaces the masked attention score
 with the lowest finite F16 value before NPU compilation. The F32 minimum

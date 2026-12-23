@@ -8,24 +8,26 @@ from openvino import opset8 as ops
 from .deberta_relative_shift import relative_shift
 
 
-def projection_pair(seq=5, heads=2, width=3, *, damage=None):
+def projection_pair(seq=5, heads=2, width=3, *, clip=3, damage=None):
+    """Both projections with a bucket for each distance up to `clip` either way."""
     q = ops.parameter([heads, seq, width], np.float32, name="query")
     k = ops.parameter([heads, seq, width], np.float32, name="key")
     dist = np.arange(seq)[None, :] - np.arange(seq)[:, None]
+    size = 2 * clip + 1
     outputs = []
     for side, parameter in enumerate((q, k)):
-        table = np.arange(heads * 7 * width, dtype=np.float32).reshape(heads, 7, width) + side
+        table = np.arange(heads * size * width, dtype=np.float32).reshape(heads, size, width) + side
         scores = ops.matmul(parameter, ops.constant(table), False, True)
         prefix = "/encoder/layer.0/attention/self/"
         scores.set_friendly_name(prefix + f"MatMul_{side + 1}")
-        bucket = (np.clip((1 if side else -1) * dist, -3, 3) + 3).astype(np.int64)
+        bucket = (np.clip((1 if side else -1) * dist, -clip, clip) + clip).astype(np.int64)
         ids = np.broadcast_to(bucket, (heads, seq, seq)).copy()
         if side and damage == "head":
             ids[-1, 1, 1] += 1
         if side and damage == "diagonal":
             ids[:, 1, 1] += 1
         if side and damage == "range":
-            ids[:, 0, -1] = 7
+            ids[:, 0, -1] = size
         name = "GatherElements" + ("_1" if side else "")
         if side and damage == "name":
             name = "unrelated"
@@ -47,6 +49,31 @@ class RelativeShiftTest(unittest.TestCase):
                 original, candidate = (model([x, x + 1]) for model in models)
                 for port in range(2):
                     np.testing.assert_array_equal(original[port], candidate[port])
+
+    def test_the_exported_length_keeps_every_distance(self):
+        # S256 is the one length the exporter writes, and its slice bounds,
+        # stride and reshapes all follow from the length. With 511 buckets
+        # each distance has a score of its own in every row, so a column
+        # taken one off changes the output. Seven buckets repeat the small
+        # case at this length, with far distances sharing a bucket. The
+        # inputs are small whole numbers, so every sum is exact in F32.
+        seq = 256
+        x = (np.arange(2 * seq * 3) % 7).astype(np.float32).reshape(2, seq, 3)
+        for clip in (seq - 1, 3):
+            with self.subTest(clip=clip):
+                parent = projection_pair(seq, clip=clip)
+                graph = relative_shift(parent, seq, heads=2, width=3, layers=1)
+                self.assertEqual(sum(n.get_type_name() == "GatherElements" for n in graph.get_ordered_ops()), 0)
+                opts = {"INFERENCE_PRECISION_HINT": "f32"}
+                models = [ov.Core().compile_model(g, "CPU", opts) for g in (parent, graph)]
+                original, candidate = (model([x, x + 1]) for model in models)
+                for port in range(2):
+                    self.assertEqual(original[port].shape, (2, seq, seq))
+                    np.testing.assert_array_equal(original[port], candidate[port])
+                    if clip == seq - 1:
+                        # Each row of the parent holds a different score at
+                        # each key, so the comparison sees any shifted column.
+                        self.assertTrue(np.all(np.diff(original[port], axis=-1) != 0))
 
     def test_unmatched_or_inconsistent_projection_is_refused(self):
         for damage in ("head", "diagonal", "range", "name"):
