@@ -113,6 +113,25 @@ fn opens_a_longer_time(c: &Ctx<'_>, b: &Value) -> bool {
     })
 }
 
+/// Whether the word the fraction counts from opens a range of its own
+/// up to the end of the match: `half day from Monday to Friday` and
+/// `2.5 days from July 20 to July 22` are a length and that range, as
+/// `36 hours from Monday to Wednesday` is. With a range opener before
+/// the count (`from 1.5 days from today to Friday`) the count is the
+/// first bound.
+fn counts_from_a_range(c: &Ctx<'_>) -> bool {
+    if matches!(c.word(c.start), "from" | "between" | "desde" | "entre" | "vanaf" | "tussen") {
+        return false;
+    }
+    (c.start + 1..c.end).any(|pos| {
+        let partir = c.word(pos) == "a" && pos + 1 < c.end && c.word(pos + 1) == "partir";
+        (partir || matches!(c.word(pos), "from" | "vanaf" | "van" | "desde"))
+            && c.chart
+                .starting_at(pos)
+                .any(|(_, n)| n.end as usize == c.end && matches!(tval(c, &n.value), Some(TimeValue::Range { .. })))
+    })
+}
+
 /// A range between a plain day and a bound moved by a fraction of a
 /// day: `between Monday and 1.5 days after today`. The plain bound
 /// must name its day on its own, as the resolver requires; `now`
@@ -136,6 +155,9 @@ pub(super) fn fractional_between(c: &Ctx<'_>, a: &Value, b: &Value) -> Option<Va
             (day, edge, frac, Edge::Start)
         }
         (Some(frac), None) => {
+            if counts_from_a_range(c) {
+                return None;
+            }
             let (day, edge) = plain_day(b)?;
             (frac, Edge::Start, day, edge)
         }

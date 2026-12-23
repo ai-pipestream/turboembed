@@ -384,6 +384,79 @@ fn a_longer_first_time_is_written_once_in_full() {
     }
 }
 
+/// A length before `from <day> to <day>` keeps the length mention
+/// and the range mention, as on main: the `from` opens the range,
+/// it is not the word the fraction counts from. The counted-from
+/// point with no range end keeps its own mention.
+#[test]
+fn a_length_before_a_range_keeps_both_mentions() {
+    type Want = Vec<(&'static str, Option<i64>, Option<i64>)>;
+    let cases: &[(&TimeAnnotator, &str, Want)] = &[
+        (
+            &TimeAnnotator::english(),
+            "childcare half day from Monday to Friday",
+            vec![
+                ("half day", None, None),
+                ("from Monday to Friday", Some(at("2026-07-13T00:00:00")), Some(at("2026-07-17T00:00:00"))),
+            ],
+        ),
+        (
+            &TimeAnnotator::english(),
+            "training 2.5 days from July 20 to July 22",
+            vec![
+                ("2.5 days", None, None),
+                ("from July 20 to July 22", Some(at("2026-07-20T00:00:00")), Some(at("2026-07-22T00:00:00"))),
+            ],
+        ),
+        (
+            &TimeAnnotator::english(),
+            "every 2.5 days from July 20 to August 20",
+            vec![
+                ("every 2.5 days", None, None),
+                ("from July 20 to August 20", Some(at("2026-07-20T00:00:00")), Some(at("2026-08-20T00:00:00"))),
+            ],
+        ),
+        (
+            &TimeAnnotator::spanish(),
+            "curso de 2,5 días a partir del lunes hasta el miércoles",
+            vec![
+                ("2,5 días", None, None),
+                (
+                    "a partir del lunes hasta el miércoles",
+                    Some(at("2026-07-13T00:00:00")),
+                    Some(at("2026-07-15T00:00:00")),
+                ),
+            ],
+        ),
+        (
+            &TimeAnnotator::dutch(),
+            "cursus 1,5 dagen vanaf maandag tot woensdag",
+            vec![
+                ("1,5 dagen", None, None),
+                ("vanaf maandag tot woensdag", Some(at("2026-07-13T00:00:00")), Some(at("2026-07-15T00:00:00"))),
+            ],
+        ),
+        (
+            &TimeAnnotator::dutch(),
+            "huur 2,5 dagen vanaf vrijdag tot zondag",
+            vec![
+                ("2,5 dagen", None, None),
+                ("vanaf vrijdag tot zondag", Some(at("2026-07-17T00:00:00")), Some(at("2026-07-19T00:00:00"))),
+            ],
+        ),
+        (
+            &TimeAnnotator::english(),
+            "1.5 days from today",
+            vec![("1.5 days from today", Some(at("2026-07-15T12:00:00")), None)],
+        ),
+    ];
+    for (annotator, text, want) in cases {
+        let want: Vec<(String, Option<i64>, Option<i64>)> =
+            want.iter().map(|(s, a, b)| ((*s).to_string(), *a, *b)).collect();
+        assert_eq!(mentions(annotator, text), want, "{text}");
+    }
+}
+
 /// `now` is no plain day bound of the fractional path: flooring it
 /// to midnight would read a range wholly before a non-midnight
 /// reference. Both orders keep their standalone mentions.

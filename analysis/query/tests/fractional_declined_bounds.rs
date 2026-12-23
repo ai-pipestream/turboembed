@@ -3,7 +3,10 @@
 //! standalone mention: its own relation word (`vanaf`, `tot`,
 //! `until`, `desde`, `hasta`, `a partir de`), a head outside the
 //! range (`starting`, `na`, `uiterlijk`), or the longer time it is
-//! only the last word of (`por la mañana`, the morning).
+//! only the last word of (`por la mañana`, the morning). A length
+//! before a range (`half day from Monday to Friday`) is no counted
+//! bound either: the word that opens the range counts nothing, so
+//! the length and the range each keep main's reading.
 
 use turbo_query::{
     Date, DateTime, OnePassQueryAnalyzer, QueryAnalysisProfile, QueryComparisonOp, StructuredFilterPayload,
@@ -328,4 +331,197 @@ fn a_declined_range_keeps_each_bounds_relation() {
             String::new()
         )
     );
+}
+
+/// A length before `from <day> to <day>` is a length and that range,
+/// as on main and as `36 hours from Monday to Wednesday` reads: the
+/// `from` opens the range, it is not the word the fraction counts
+/// from. The counted-from neighbour with no range end (`1.5 days
+/// from Monday`), and a fractional bound a range opener itself
+/// introduces (`from 1.5 days from today to Friday`), keep their
+/// readings.
+#[test]
+fn a_length_before_a_range_keeps_both_readings() {
+    use QueryComparisonOp::{Eq, Range};
+    let len = |surface: &str| (surface.to_owned(), Eq, None, None);
+    let rng = |surface: &str, start: &str, end: &str| (surface.to_owned(), Range, Some(at(start)), Some(at(end)));
+    let cases: Vec<(&str, &str, Vec<Row>, &str)> = vec![
+        (
+            "en",
+            "childcare half day from Monday to Friday",
+            vec![len("half day"), rng("from Monday to Friday", "2026-07-13T00:00:00", "2026-07-18T00:00:00")],
+            "childcare",
+        ),
+        (
+            "en",
+            "kindergarten half day from Monday until Friday",
+            vec![len("half day"), rng("from Monday until Friday", "2026-07-13T00:00:00", "2026-07-18T00:00:00")],
+            "kindergarten",
+        ),
+        (
+            "en",
+            "workshop 1.5 days from Monday to Wednesday",
+            vec![len("1.5 days"), rng("from Monday to Wednesday", "2026-07-13T00:00:00", "2026-07-16T00:00:00")],
+            "workshop",
+        ),
+        (
+            "en",
+            "conference 2.5 days from Monday to Wednesday",
+            vec![len("2.5 days"), rng("from Monday to Wednesday", "2026-07-13T00:00:00", "2026-07-16T00:00:00")],
+            "conference",
+        ),
+        (
+            "en",
+            "training 2.5 days from July 20 to July 22",
+            vec![len("2.5 days"), rng("from July 20 to July 22", "2026-07-20T00:00:00", "2026-07-23T00:00:00")],
+            "training",
+        ),
+        (
+            "en",
+            "car rental 2.5 days from Friday until Sunday",
+            vec![len("2.5 days"), rng("from Friday until Sunday", "2026-07-17T00:00:00", "2026-07-20T00:00:00")],
+            "car rental",
+        ),
+        (
+            "en",
+            "holiday 1.5 weeks from July 20 to July 30",
+            vec![len("1.5 weeks"), rng("from July 20 to July 30", "2026-07-20T00:00:00", "2026-07-31T00:00:00")],
+            "holiday",
+        ),
+        (
+            "en",
+            "every 2.5 days from July 20 to August 20",
+            vec![len("every 2.5 days"), rng("from July 20 to August 20", "2026-07-20T00:00:00", "2026-08-21T00:00:00")],
+            "",
+        ),
+        (
+            "en",
+            "every 1.5 days from today until August 3",
+            vec![len("every 1.5 days"), rng("from today until August 3", "2026-07-14T00:00:00", "2026-08-04T00:00:00")],
+            "",
+        ),
+        (
+            "en",
+            "1.5 days from now to Sunday",
+            vec![len("1.5 days"), rng("from now to Sunday", "2026-07-14T00:00:00", "2026-07-20T00:00:00")],
+            "",
+        ),
+        (
+            "en",
+            "1.5 days from today to Friday",
+            vec![len("1.5 days"), rng("from today to Friday", "2026-07-14T00:00:00", "2026-07-18T00:00:00")],
+            "",
+        ),
+        (
+            "en",
+            "2.5 days from 2026-07-20 to 2026-07-22",
+            vec![len("2.5 days"), rng("from 2026-07-20 to 2026-07-22", "2026-07-20T00:00:00", "2026-07-23T00:00:00")],
+            "",
+        ),
+        (
+            "es",
+            "curso de 2,5 días a partir del lunes hasta el miércoles",
+            vec![
+                len("2,5 días"),
+                rng("a partir del lunes hasta el miércoles", "2026-07-13T00:00:00", "2026-07-16T00:00:00"),
+            ],
+            "curso",
+        ),
+        (
+            "es",
+            "cada medio día a partir del lunes hasta el viernes",
+            vec![
+                len("cada medio día"),
+                rng("a partir del lunes hasta el viernes", "2026-07-13T00:00:00", "2026-07-18T00:00:00"),
+            ],
+            "",
+        ),
+        (
+            "nl",
+            "cursus 1,5 dagen vanaf maandag tot woensdag",
+            vec![len("1,5 dagen"), rng("vanaf maandag tot woensdag", "2026-07-13T00:00:00", "2026-07-16T00:00:00")],
+            "cursus",
+        ),
+        (
+            "nl",
+            "opvang een halve dag vanaf maandag tot en met vrijdag",
+            vec![
+                len("een halve dag"),
+                rng("vanaf maandag tot en met vrijdag", "2026-07-13T00:00:00", "2026-07-18T00:00:00"),
+            ],
+            "opvang",
+        ),
+        (
+            "nl",
+            "huur 2,5 dagen vanaf vrijdag tot zondag",
+            vec![len("2,5 dagen"), rng("vanaf vrijdag tot zondag", "2026-07-17T00:00:00", "2026-07-20T00:00:00")],
+            "huur",
+        ),
+        // Controls already right at the blocked head: other range
+        // openers, the counted-from point with no range end, the
+        // clock-unit length, and the opener-first fractional bound.
+        (
+            "es",
+            "2,5 días desde el lunes hasta el miércoles",
+            vec![
+                len("2,5 días"),
+                rng("desde el lunes hasta el miércoles", "2026-07-13T00:00:00", "2026-07-16T00:00:00"),
+            ],
+            "",
+        ),
+        (
+            "nl",
+            "1,5 dagen van maandag tot woensdag",
+            vec![len("1,5 dagen"), rng("van maandag tot woensdag", "2026-07-13T00:00:00", "2026-07-16T00:00:00")],
+            "",
+        ),
+        (
+            "en",
+            "1.5 days from Monday",
+            vec![rng("1.5 days from Monday", "2026-07-21T12:00:00", "2026-07-21T13:00:00")],
+            "",
+        ),
+        (
+            "en",
+            "half day from Monday",
+            vec![rng("half day from Monday", "2026-07-20T12:00:00", "2026-07-20T13:00:00")],
+            "",
+        ),
+        (
+            "en",
+            "36 hours from Monday to Wednesday",
+            vec![len("36 hours"), rng("from Monday to Wednesday", "2026-07-13T00:00:00", "2026-07-16T00:00:00")],
+            "",
+        ),
+        (
+            "en",
+            "from 1.5 days from today to Friday",
+            vec![rng("from 1.5 days from today to Friday", "2026-07-15T12:00:00", "2026-07-18T00:00:00")],
+            "",
+        ),
+    ];
+    let mut failures = Vec::new();
+    for (language, query, want_one, want_free) in cases {
+        let (got, free) = rows(&analyzer(language), query);
+        if got != want_one || free != want_free {
+            failures.push(format!(
+                "{language} {query:?} one pass:\n   got {got:?} free={free:?}\n  want {want_one:?} free={want_free:?}"
+            ));
+        }
+        let profile = QueryAnalysisProfile::builder()
+            .with_default_language(language)
+            .with_reference_date(Date::new(2026, 7, 14).unwrap())
+            .build()
+            .unwrap();
+        let result = profile.analyze(query).unwrap();
+        let prof: Vec<_> = result
+            .temporal_filters()
+            .map(|(f, t)| (f.surface.clone(), t.start_epoch_seconds, t.end_epoch_seconds))
+            .collect();
+        let want_prof: Vec<ProfileRow> = want_one.iter().map(|(s, _, a, b)| (s.clone(), *a, *b)).collect();
+        if prof != want_prof {
+            failures.push(format!("{language} {query:?} profile:\n   got {prof:?}\n  want {want_prof:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
