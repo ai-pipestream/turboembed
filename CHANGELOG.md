@@ -1198,6 +1198,11 @@ In what a release holds:
   `turbo_kserve_model_queue_depth`, the asks waiting in each lane of
   every model (docs/gliner.md, Sessions and limits in the server;
   docs/metrics.md) (#4725).
+- `turbo-kserve` refuses to start with `--max-message-bytes`
+  (`TURBO_KSERVE_MAX_MESSAGE_BYTES`) over 2 GiB, the most one protobuf
+  message may be. `--max-stream-bytes` counts the frames of a whole
+  call, each a message of its own, and may still be set past 2 GiB
+  (docs/grpc.md, #4787).
 
 ### Fixed
 

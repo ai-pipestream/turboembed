@@ -125,6 +125,13 @@ pub struct Args {
 /// `--max-message-bytes` when absent: 64 MiB.
 pub const DEFAULT_MAX_MESSAGE_BYTES: usize = 64 << 20;
 
+/// The most `--max-message-bytes` may be: 2 GiB, the most one protobuf
+/// message may be in every implementation, so a limit over it admits a
+/// message a caller's own protobuf library cannot build or read. It holds
+/// one message only: a stream's frames are messages of their own, so
+/// `--max-stream-bytes`, which counts them all, may pass it.
+pub const PROTOBUF_CEILING: u64 = 2 << 30;
+
 /// `--max-stream-bytes` when absent: 2 GiB, the most one call's request
 /// carries in all, frames and their prefixes included. Past one message's
 /// limit, a request arrives as a client stream of frames.
@@ -362,6 +369,11 @@ impl Args {
             max_stream_bytes = Some(v.parse().map_err(|_| refused(ENV_MAX_STREAM_BYTES, &v, "a byte count"))?);
         }
         let max_stream_bytes = max_stream_bytes.unwrap_or(DEFAULT_MAX_STREAM_BYTES);
+        if max_message_bytes as u64 > PROTOBUF_CEILING {
+            return Err(format!(
+                "--max-message-bytes {max_message_bytes} is over protobuf's {PROTOBUF_CEILING}-byte ceiling (2 GiB)"
+            ));
+        }
         if max_stream_bytes < max_message_bytes as u64 {
             return Err(format!("max stream bytes {max_stream_bytes} is under max message bytes {max_message_bytes}"));
         }
