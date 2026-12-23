@@ -46,31 +46,32 @@ fn a_sentence_scores_the_same_alone_and_in_a_batch() {
     }
 }
 
-/// 64 sentences per call: `cold` on a fresh tagger (every word through the
-/// char LSTM), `warm` with the representations cached (the sentence
-/// layers, output layer and CRF only). Medians of `BILSTM_REPS` calls.
+/// 1, 32, 64 and 256 sentences per call: `cold` on a fresh tagger (every
+/// word through the char LSTM), `warm` with the representations cached (the
+/// sentence layers, output layer and CRF only). Medians of `BILSTM_REPS`
+/// calls.
 #[test]
 #[ignore = "timing; run in release on an idle machine"]
 fn batched_tagger_timing() {
     let reps: usize = std::env::var("BILSTM_REPS").ok().and_then(|v| v.parse().ok()).unwrap_or(15);
-    let batch = sentences(5, 64);
-    let words: usize = batch.iter().map(Vec::len).sum();
-    for stacked in [false, true] {
+    for (stacked, n) in [false, true].into_iter().flat_map(|s| [1, 32, 64, 256].map(|n| (s, n))) {
+        let batch = sentences(5, n);
+        let words: usize = batch.iter().map(Vec::len).sum();
         let m = model(5, stacked, true);
         let (mut cold, mut warm) = (Vec::new(), Vec::new());
         for _ in 0..reps {
             let tagger = BilstmPosTagger::new(m.clone());
-            let t = Instant::now();
-            std::hint::black_box(tagger.best_sequences(&batch).unwrap());
-            cold.push(t.elapsed().as_secs_f64() * 1e3);
-            let t = Instant::now();
-            std::hint::black_box(tagger.best_sequences(&batch).unwrap());
-            warm.push(t.elapsed().as_secs_f64() * 1e3);
+            for call in [&mut cold, &mut warm] {
+                let t = Instant::now();
+                std::hint::black_box(tagger.best_sequences(&batch).unwrap());
+                call.push(t.elapsed().as_secs_f64() * 1e3);
+            }
         }
         for v in [&mut cold, &mut warm] {
             v.sort_by(f64::total_cmp);
         }
         let (c, w) = (cold[reps / 2], warm[reps / 2]);
-        println!("layers {}: {words} words, cold median {c:.3} ms, warm median {w:.3} ms", 1 + stacked as usize);
+        let layers = 1 + stacked as usize;
+        println!("layers {layers}, {n} sentences ({words} words): cold median {c:.3} ms, warm median {w:.3} ms");
     }
 }
