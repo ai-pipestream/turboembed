@@ -230,9 +230,12 @@ fn a_negated_head_before_a_moved_day_binds_the_moved_instant() {
             one("no less than 3 days after 2 days ago", Gte, at("2026-07-15T00:00"), None),
             // A negated `more than` is one bound the other way, as it is from a named day.
             one("not more than 3 days after 2 days ago", Lte, None, at("2026-07-15T00:00")),
+            // The 72-hour twins the flipped whole-day rows here claim parity with.
+            one("not more than 72 hours after 2 days ago", Lte, None, at("2026-07-15T00:00")),
             one("no more than 3 days before 2 days ago", Gte, at("2026-07-09T00:00"), None),
             one("no more than 3 days after today", Lt, None, at("2026-07-18T00:00")),
             one("more than 3 days after 2 days ago", Gt, at("2026-07-15T00:00"), None),
+            one("more than 72 hours after 2 days ago", Gt, at("2026-07-15T00:00"), None),
             // Before today the written clock length counts from now at
             // the reference instant, so the bound closes at the same
             // instant its hours twin names.

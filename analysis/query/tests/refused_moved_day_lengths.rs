@@ -434,6 +434,8 @@ fn a_length_after_a_moved_day_moves_it_or_is_refused() {
     let after_moved = |query: &str| (query.to_owned(), QueryComparisonOp::Gt, Some(local("2026-07-15T00:00")), None);
     let want = [
         ("more than 3 days after 2 days ago", vec![after_moved("more than 3 days after 2 days ago")]),
+        // The 72-hour twin the comment above claims parity with.
+        ("more than 72 hours after 2 days ago", vec![after_moved("more than 72 hours after 2 days ago")]),
         ("más de 3 días después de hace 2 días", vec![after_moved("más de 3 días después de hace 2 días")]),
     ];
     check_rows(&["en", "es", "nl"], &want);

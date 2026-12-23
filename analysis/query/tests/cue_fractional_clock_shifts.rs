@@ -10,7 +10,9 @@
 //! instant under every cue head, as its clock spelling does (`under
 //! 2 days after 2 days ago` and `under 48 hours after 2 days ago`).
 //! No form splits into a duration plus a bare day bound, and none is
-//! refused while its twin reads.
+//! refused while its twin reads. From a named day or today the
+//! whole-day forms keep their documented day grain instead, pinned
+//! head by head against the clock spellings they split from.
 
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
@@ -123,7 +125,10 @@ fn the_agreement_holds_before_a_day_and_from_tomorrow() {
 /// from today still reads nothing.
 #[test]
 fn from_today_keeps_its_established_anchor() {
-    use QueryComparisonOp::{Gte, Lt, Lte};
+    use QueryComparisonOp::{Gte, Lt, Lte, Range};
+    let day = |q: &'static str, start: &'static str, end: &'static str| {
+        (q, vec![(q.to_owned(), Range, Some(local(start)), Some(local(end)), Some(86_400_000))], "")
+    };
     check(
         &["en"],
         &[
@@ -137,6 +142,37 @@ fn from_today_keeps_its_established_anchor() {
             ),
             ("under 1.5 days after today", Vec::new(), "1.5 days today"),
             bound("at most 1.5 days after today", Lte, "2026-07-15T12:00", false),
+            // The whole-day split is intentional at today too: the day
+            // spelling keeps its day grain whole, the written clock
+            // length counts from now and stays a duration beside the
+            // day bound. These pairs pin that split, not a parity.
+            day("under 2 days after today", "2026-07-15T00:00", "2026-07-16T00:00"),
+            (
+                "under 48 hours after today",
+                vec![
+                    ("under 48 hours".to_owned(), Lt, None, None, Some(172_800_000)),
+                    ("after today".to_owned(), Gte, Some(local("2026-07-15T00:00")), None, None),
+                ],
+                "",
+            ),
+            day("under 2 days before today", "2026-07-13T00:00", "2026-07-14T00:00"),
+            (
+                "under 48 hours before today",
+                vec![
+                    ("under 48 hours".to_owned(), Lt, None, None, Some(172_800_000)),
+                    ("before today".to_owned(), Lt, None, Some(local("2026-07-14T00:00")), None),
+                ],
+                "",
+            ),
+            bound("at most 2 days after today", Lt, "2026-07-17T00:00", false),
+            (
+                "at most 48 hours after today",
+                vec![
+                    ("at most 48 hours".to_owned(), Lte, None, None, Some(172_800_000)),
+                    ("after today".to_owned(), Gte, Some(local("2026-07-15T00:00")), None, None),
+                ],
+                "",
+            ),
         ],
     );
 }

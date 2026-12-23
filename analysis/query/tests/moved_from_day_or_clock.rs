@@ -121,6 +121,8 @@ fn a_day_already_moved_is_a_day() {
         one("3 días después de hace 2 días", Range, at("2026-07-15T00:00"), at("2026-07-16T00:00")),
         one("3 horas después de hace 2 días", Range, at("2026-07-12T03:00"), at("2026-07-12T04:00")),
         one("more than 3 days after 2 days ago", Gt, at("2026-07-15T00:00"), None),
+        // The 72-hour twin the flipped whole-day row above claims parity with.
+        one("more than 72 hours after 2 days ago", Gt, at("2026-07-15T00:00"), None),
         one("more than 3 hours after 2 days ago", Gt, at("2026-07-12T03:00"), None),
         one("more than 3 hours before 2 days ago", Lt, None, at("2026-07-11T21:00")),
         one("less than 3 hours after 2 days ago", Range, at("2026-07-12T00:00"), at("2026-07-12T03:00")),

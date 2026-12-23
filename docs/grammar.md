@@ -711,9 +711,15 @@ where they choose a reading:
   2 days after 2 days ago` and `under 48 hours after 2 days ago` are
   both before 00:00 on 2026-07-14, and `at most` and the negated
   heads there read as their hours twins do. A named day keeps the
-  day window a whole-day move has always had there (`under 2 days
-  after christmas` is the day after Christmas), and `less than` and
-  `more than` keep their own day-grain windows and bounds. From
+  day grain a whole-day move has always had there: under a strict
+  upper head it is the moved day window (`under 2 days after
+  christmas` is the day after Christmas), an inclusive upper head
+  runs through the moved day whole (`at most 2 days after
+  christmas` ends with 2026-12-27) and a strict lower head starts
+  the day after it (`over 2 days after christmas`), where the same
+  spans in clock units bound the moved instant itself; before a
+  named day only the strict upper heads keep that window. `less
+  than` and `more than` keep their own day-grain windows and bounds. From
   today, an anchor that lands on today included, a written clock
   length still counts from now, so an upper cue head there keeps
   the length and the day bound apart, and a strict upper head on a
