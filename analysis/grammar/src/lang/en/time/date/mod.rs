@@ -53,6 +53,9 @@ pub(in crate::lang::en::time) fn impossible_bare_day(c: &Ctx<'_>, value: &Value)
 
 pub(super) use calendar::{clipped_range, impossible_md, impossible_named_day_with_join};
 
+mod spelled;
+pub(super) use spelled::cuts_impossible_spelled_day;
+
 mod weekdays;
 use weekdays::b_next_business_day;
 pub(in crate::lang) use weekdays::{

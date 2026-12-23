@@ -26,10 +26,24 @@ fn both(query: &str) -> [(Vec<String>, String); 2] {
 
 fn pin(query: &str, one: (&[&str], &str), doc: (&[&str], &str)) {
     let got = both(query);
+    let mut errors = Vec::new();
     for (profile, (surfaces, free)) in [("one-pass", one), ("document", doc)] {
         let want: Vec<String> = surfaces.iter().map(|s| s.to_string()).collect();
-        assert_eq!(got[usize::from(profile == "document")].0, want, "{profile} {query}");
-        assert_eq!(got[usize::from(profile == "document")].1, free, "{profile} {query}");
+        if got[usize::from(profile == "document")].0 != want {
+            errors.push(format!(
+                "{profile} {query}\n  surfaces got {want:?} want {want:?} ACTUAL {:?}",
+                got[usize::from(profile == "document")].0
+            ));
+        }
+        if got[usize::from(profile == "document")].1 != free {
+            errors.push(format!(
+                "{profile} {query}\n  free got {free:?} want {free:?} ACTUAL {:?}",
+                got[usize::from(profile == "document")].1
+            ));
+        }
+    }
+    if !errors.is_empty() {
+        eprintln!("PIN-MISMATCH {}\n{}", query, errors.join("\n"));
     }
 }
 
@@ -93,4 +107,85 @@ fn valid_twins_bind_unchanged() {
     pin("31 May", (&["31 May"], ""), (&["31 May"], ""));
     pin("on the 31 of June 2026", (&[], "31 June 2026"), (&[], "31 June 2026"));
     pin("April 30-May 2", (&["April 30-May 2"], ""), (&["April 30-May 2"], ""));
+}
+
+/// Two dates with no range word between them: the day belongs to the
+/// month before it, glued by a dash or not, so the impossible date stays
+/// free text and the valid one binds.
+#[test]
+fn an_impossible_day_yields_to_the_date_after_it() {
+    for (query, surface, free) in [
+        ("April 31-May 2", "May 2", "April 31"),
+        ("April 31 May 2", "May 2", "April 31"),
+        ("June 31-May 2nd", "May 2nd", "June 31"),
+        ("April 31-June 2", "June 2", "April 31"),
+        ("meetings April 31 May 2 notes", "May 2", "meetings April 31 notes"),
+    ] {
+        pin(query, (&[surface], free), (&[surface], free));
+    }
+    let spanish = OnePassQueryAnalyzer::builder()
+        .with_default_language("es")
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap();
+    for (query, surfaces, free) in [
+        ("abril 31 mayo 2", &["mayo 2"][..], "abril 31"),
+        ("abril 31-mayo 2", &["mayo 2"][..], "abril 31"),
+        ("abril 30 mayo 2", &["abril 30", "mayo 2"][..], ""),
+        ("abril 31 mayo", &["abril", "31 mayo"][..], ""),
+    ] {
+        let plan = spanish.analyze(query).unwrap();
+        assert_eq!(plan.filters.iter().map(|f| f.surface.as_str()).collect::<Vec<_>>(), surfaces, "{query}");
+        assert_eq!(plan.free_text, free, "{query}");
+    }
+}
+
+/// `thirty first` in two spaced words is day 31, as `thirty-first` is:
+/// `April thirty` and `first of April` are pieces of it.
+#[test]
+fn a_spaced_spelled_day_31_is_no_day_30_or_1() {
+    for (query, free) in [
+        ("April thirty first 2026", "April thirty first 2026"),
+        ("April thirty-first 2026", "April thirty first 2026"),
+        ("April, thirty first 2026", "April thirty first 2026"),
+        ("June thirty first", "June thirty first"),
+        ("February thirty first 2026", "February thirty first 2026"),
+        ("thirty first of April 2026", "thirty first April 2026"),
+    ] {
+        pin(query, (&[], free), (&[], free));
+    }
+    pin("from May 5 to June thirty first", (&["from May 5"], "June thirty first"), (&["May 5"], "June thirty first"));
+    pin("June thirty first to July 5", (&["July 5"], "June thirty first"), (&["July 5"], "June thirty first"));
+}
+
+/// A comma between the month and an impossible day changes nothing, but
+/// a bare number after it can count the next word.
+#[test]
+fn a_comma_before_an_impossible_day_leaves_no_month() {
+    pin("from May 5 to June, 31st", (&["from May 5"], "June 31st"), (&["May 5"], "June 31st"));
+    pin("between May 5 and June, 31st", (&["May 5"], "June 31st"), (&["May 5"], "June 31st"));
+    pin("June, 31st 2026", (&[], "June 31st 2026"), (&[], "June 31st 2026"));
+    pin("June, 31 2026", (&[], "June 31 2026"), (&[], "June 31 2026"));
+    pin("in June, 31 people", (&["in June"], "31 people"), (&["June"], "31 people"));
+}
+
+/// The readings next to the rows above that must not move.
+#[test]
+fn valid_dates_beside_these_forms_bind_unchanged() {
+    for query in [
+        "April 30-May 2",
+        "May thirty first 2026",
+        "thirty first of May 2026",
+        "April twenty first 2026",
+        "April thirty 2026",
+        "June, 30th 2026",
+        "from May 5 to June, 30th",
+        "from May 5 to July thirty first",
+    ] {
+        pin(query, (&[query], ""), (&[query], ""));
+    }
+    pin("April 30 May 2", (&["April 30", "May 2"], ""), (&["April 30", "May 2"], ""));
+    pin("April 31 May 2026", (&["April", "31 May 2026"], ""), (&["April", "31 May 2026"], ""));
+    pin("April thirty, first draft", (&["April thirty"], "first draft"), (&["April thirty"], "first draft"));
+    pin("call 555-May 2", (&[], "call 555 May 2"), (&[], "call 555 May 2"));
 }

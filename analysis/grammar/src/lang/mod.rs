@@ -79,6 +79,12 @@ pub fn is_ordinal_suffix(word: &str) -> bool {
     ["st", "nd", "rd", "th"].iter().any(|suffix| word.eq_ignore_ascii_case(suffix))
 }
 
+/// Whether two words spell day 31 (`thirty first`), the only day of two
+/// spaced words that a month can lack in every year.
+pub fn is_thirty_first(tens: &str, unit: &str) -> bool {
+    tens.eq_ignore_ascii_case("thirty") && unit.eq_ignore_ascii_case("first")
+}
+
 /// A day number the named month cannot hold in any year. Use the time
 /// lexicons' lowercase month spellings, including their abbreviations.
 /// February 29 without a year can still resolve to the next leap day.
@@ -102,6 +108,16 @@ pub fn impossible_month_day(month: &str, day: &str) -> bool {
             .iter()
             .any(|entry| entry.dim == *dim && turbo_analysis_layers::Date::new(2000, entry.value as u8, day).is_none())
     })
+}
+
+/// Whether the match is a word joined by one sign to a day the month
+/// before it cannot hold: the dash of `April 31-May 2` ends that day and
+/// is no part of a code (`555-May 2`).
+pub(crate) fn follows_impossible_day(c: &crate::engine::Ctx<'_>) -> bool {
+    c.start >= 3
+        && c.lexeme(c.start).kind == crate::engine::Kind::Word
+        && c.joins_previous(c.start - 2)
+        && impossible_month_day(c.word(c.start - 3), c.word(c.start - 2))
 }
 
 /// Whether these lowercased words name a day in a time lexicon.

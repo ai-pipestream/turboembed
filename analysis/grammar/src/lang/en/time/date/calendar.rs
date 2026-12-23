@@ -178,7 +178,7 @@ pub(in crate::lang::en::time) fn impossible_md(c: &Ctx<'_>, value: &Value) -> bo
 /// ending on that month or starting on just its month or year: let the
 /// chart return the other endpoint independently.
 pub(in crate::lang::en::time) fn clipped_range(c: &Ctx<'_>, value: &Value) -> bool {
-    use crate::lang::{impossible_month_day, is_ordinal_suffix};
+    use crate::lang::{impossible_month_day, is_ordinal_suffix, is_thirty_first};
     use crate::time::spec::Range;
     let Some(TimeValue::Range { range: Range::Between { start, end, .. }, .. }) = c.time_of(value) else {
         return false;
@@ -205,14 +205,15 @@ pub(in crate::lang::en::time) fn clipped_range(c: &Ctx<'_>, value: &Value) -> bo
         while c.joins_previous(day) && (c.word(day) == "the" || c.is_punct(day, ',') || c.is_punct(day, '.')) {
             day += 1;
         }
+        let next = day + 1;
+        let spelled = c.joins_previous(next) && is_thirty_first(c.word(day), c.word(next));
         if c.lexed.lexemes.get(day).is_some()
             && c.joins_previous(day)
-            && impossible_month_day(c.word(month), c.word(day))
+            && impossible_month_day(c.word(month), if spelled { "31" } else { c.word(day) })
         {
-            // A glued ordinal ending names the day (`June 31st`): it
-            // counts no unit, and its bare day is no other date.
-            let next = day + 1;
-            let suffixed = c.joins_previous(next) && c.lexeme(next).glued && is_ordinal_suffix(c.word(next));
+            // An ordinal ending names the day (`June 31st`, `June thirty
+            // first`): it counts no unit, and its bare day is no other date.
+            let suffixed = spelled || c.joins_previous(next) && c.lexeme(next).glued && is_ordinal_suffix(c.word(next));
             let past = next + usize::from(suffixed);
             // The number may instead start a duration, quantity or the
             // next date (`between March and April 31 May 2026`).

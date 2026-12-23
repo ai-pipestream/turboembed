@@ -189,6 +189,9 @@ use figures::*;
 mod holiday_near;
 use holiday_near::*;
 
+mod impossible;
+pub(super) use impossible::takes_day_of_month_before;
+
 mod rules;
 pub(super) use rules::RULES;
 

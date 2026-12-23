@@ -184,14 +184,7 @@ impl Grammar for SpanishTimes {
     fn keep(&self, output: Output, node: &Node, ctx: &Ctx<'_>) -> bool {
         output == Output::Time
             && keep(self.rules(), node, ctx)
-            // `April 31 May 2`: a day-first month-day whose digits
-            // complete an impossible date with the month before it
-            // yields, whatever language claims the day-first reading.
-            && !(matches!(node.dim, MD | DATE)
-                && ctx.start > 0
-                && !self.lexicon().lookup(ctx.word(ctx.start)).iter().any(|e| e.dim == MONTH)
-                && ctx.joins_previous(ctx.start)
-                && crate::lang::impossible_month_day(ctx.word(ctx.start - 1), ctx.word(ctx.start)))
+            && !(self.query && date::takes_day_of_month_before(ctx, node))
     }
 }
 
@@ -488,6 +481,7 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         && joined(p - 1, p)
         && ctx.lexeme(ctx.start).glued
         && ctx.lexeme(p - 1).kind == Kind::Numeral
+        && !crate::lang::follows_impossible_day(ctx)
     {
         return false;
     }
