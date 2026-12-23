@@ -1,0 +1,58 @@
+"""What the embeddings cut reads of an export's attention: the one bias
+every Softmax adds, whether or not the scores were scaled first.
+
+Needs onnx, openvino and numpy at the pins of requirements.txt."""
+
+import unittest
+
+import numpy as np
+from onnx import TensorProto, helper, numpy_helper
+
+import onnx_to_openvino_ir as ir
+
+
+def attention(scale, bias="mask", inline=False):
+    """One layer's attention up to its Softmax: query x key, `scale` (Div,
+    Mul or None) by a constant, plus `bias`. The mask is itself a Mul by a
+    constant, as an export makes it, of a tensor that is no MatMul."""
+    const = [numpy_helper.from_array(np.float32(v), n) for n, v in (("root", 5.0), ("lowest", -1e9))]
+    nodes = [helper.make_node("Constant", [], [t.name], value=t) for t in const] if inline else []
+    nodes += [
+        helper.make_node("Mul", ["dropped", "lowest"], ["mask"]),
+        helper.make_node("MatMul", ["query", "key"], ["product"]),
+    ]
+    scores = "product"
+    if scale:
+        nodes.append(helper.make_node(scale, ["product", "root"], ["scaled"]))
+        scores = "scaled"
+    nodes += [helper.make_node("Add", [scores, bias], ["sum"]), helper.make_node("Softmax", ["sum"], ["out"])]
+    value = lambda n: helper.make_tensor_value_info(n, TensorProto.FLOAT, [1, 1, 2, 2])
+    names = ["query", "key", "dropped", "other", "third"]
+    return helper.make_graph(nodes, "g", [value(n) for n in names], [value("out")], [] if inline else const)
+
+
+class AttentionBias(unittest.TestCase):
+    def test_the_bias_is_found_beside_scores_scaled_or_not(self):
+        for scale in (None, "Div", "Mul"):
+            for inline in (False, True):
+                with self.subTest(scale=scale, inline=inline):
+                    self.assertEqual(ir._attention_bias(attention(scale, inline=inline)), "mask")
+
+    def test_two_scores_or_none_are_refused(self):
+        with self.assertRaises(SystemExit):
+            ir._attention_bias(attention("Div", bias="product"))
+        graph = attention(None)
+        # The query-key product becomes an Add: nothing left is scores.
+        graph.node[1].op_type = "Add"
+        with self.assertRaises(SystemExit):
+            ir._attention_bias(graph)
+
+    def test_scores_divided_by_a_tensor_are_not_scaled_scores(self):
+        graph = attention("Div")
+        graph.node[2].input[1] = "other"
+        with self.assertRaises(SystemExit):
+            ir._attention_bias(graph)
+
+
+if __name__ == "__main__":
+    unittest.main()

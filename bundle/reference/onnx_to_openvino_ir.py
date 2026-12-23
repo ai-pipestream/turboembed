@@ -273,9 +273,28 @@ def _word_gather(graph):
     return found[0]
 
 
+def _is_scores(made, consts, name):
+    """Whether tensor `name` is a layer's attention scores: the MatMul of
+    query and key, scaled (Div or Mul by a constant) before the mask is
+    added, as the BGE exports have it, or not, where the query was scaled,
+    as MiniLM's was."""
+    node = made.get(name)
+    if node is None:
+        return False
+    if node.op_type == "MatMul":
+        return True
+    if node.op_type not in ("Div", "Mul"):
+        return False
+    scaled = [i for i in node.input if i in made and made[i].op_type == "MatMul"]
+    scales = [i for i in node.input if i in consts]
+    return len(scaled) == 1 and len(scales) == 1
+
+
 def _attention_bias(graph):
     """The tensor every attention Softmax adds to its scores."""
     made = _producers(graph)
+    consts = {t.name for t in graph.initializer}
+    consts.update(o for n in graph.node if n.op_type == "Constant" for o in n.output)
     biases = set()
     softmaxes = [n for n in graph.node if n.op_type == "Softmax"]
     if not softmaxes:
@@ -284,7 +303,7 @@ def _attention_bias(graph):
         add = made.get(sm.input[0]) if sm.input else None
         if add is None or add.op_type != "Add":
             sys.exit(f"onnx_to_openvino_ir: Softmax {sm.name} does not read an Add of the scores and a bias")
-        scores = [i for i in add.input if i in made and made[i].op_type == "MatMul"]
+        scores = [i for i in add.input if _is_scores(made, consts, i)]
         others = [i for i in add.input if i not in scores]
         if len(scores) != 1 or len(others) != 1:
             sys.exit(f"onnx_to_openvino_ir: Add {add.name} before a Softmax is not scores plus one bias")
