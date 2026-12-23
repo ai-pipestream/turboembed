@@ -270,7 +270,11 @@ way. Its upstream ONNX export ends in the token classifier (the recipe's `onnx-f
 `hef_compile.py` cuts the export at the classifier's input, the last
 layer's hidden states, and the report says `output=classifier_input`. The
 classifier runs on the host from `weights-f32`, as it does for every
-other backend. Its calibration texts are 180 sentences with names from
+other backend. The cut takes a classifier written as
+`Add(MatMul(x, W), b)` with `W` and `b` initializers. A classifier in
+another shape (a `Gemm`, the table as the `MatMul`'s first operand, a
+bias from a `Constant` node) is refused, so it cannot be compiled into
+the HEF as if the export were an encoder's. Its calibration texts are 180 sentences with names from
 the public-domain workbench samples
 (`bundle/recipes/dslim-bert-base-ner.hailo-calibration.jsonl`). The compiler is not the
 same for every chip: the Hailo-10H's is the 5.x line
