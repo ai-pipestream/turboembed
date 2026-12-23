@@ -60,13 +60,23 @@ fn prefix_amount_at(v: &[Value], ctx: &Ctx<'_>, at: usize, negated: bool) -> Opt
     let w = ctx.word(at);
     let unit = v[0].unit()?;
     let symbol = matches!(w, "$" | "€" | "£" | "¥");
-    let coded = SPANISH_UNITS.lexicon().lookup(w).iter().any(|e| e.dim == CODE);
     let composite =
         matches!(unit, Unit::Currency(CurrencyUnit::Code(_))) && at + 1 < ctx.end && ctx.word(at + 1) == "$";
-    let named = lexicon::WORDS.iter().any(|x| x.word == w && x.unit == unit && x.flags & PREFIX != 0)
-        && at + 1 < ctx.end
-        && !matches!(ctx.word(at + 1), "un" | "una");
-    if !(symbol || coded || composite || named) {
+    // The coded and named checks read the word's own lexicon
+    // entries, where every word of `lexicon::WORDS` stands as a
+    // RAW entry indexing it with its flags, and run only for no
+    // sign and no composite code.
+    let opens = symbol
+        || composite
+        || SPANISH_UNITS.lexicon().lookup(w).iter().any(|e| {
+            e.dim == CODE
+                || e.dim == RAW
+                    && e.flags & PREFIX != 0
+                    && crate::lang::unit_pack::word::<lexicon::Words>(e.value).expect("a unit word entry").unit == unit
+                    && at + 1 < ctx.end
+                    && !matches!(ctx.word(at + 1), "un" | "una")
+        });
+    if !opens {
         return None;
     }
     let value = v[1].num()?.value;

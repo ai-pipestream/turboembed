@@ -196,17 +196,24 @@ pub(crate) fn negation_opens(ctx: &Ctx<'_>, at: usize) -> bool {
     if ctx.word(at) != "min" {
         return true;
     }
-    // The count of prefix money is no count of minutes, so a
-    // temperature after a price keeps its sign: `max €200 min 18
-    // graden` is -18 degrees, as in `max 200 euro min 18 graden`.
-    let degrees = matches!(amount_kind(ctx, at), Some("graden" | "graad" | "celsius" | "fahrenheit" | "kelvin"));
-    let priced = |i: usize| degrees && i >= 1 && unit::money_token(ctx, i - 1);
-    let digits = |i: usize| ctx.lexeme(i).kind == crate::engine::Kind::Numeral && !priced(i);
     // The words right before `min` are its context only in the same
     // paragraph: digits or a tolerance in the paragraph before it
     // make no minutes and no tolerance of a `min` that opens a new
     // one, as `maximum_beside` already stops at the break.
     let joined = ctx.joins_previous(at);
+    // The count of prefix money is no count of minutes, so a
+    // temperature after a price keeps its sign: `max €200 min 18
+    // graden` is -18 degrees, as in `max 200 euro min 18 graden`.
+    // The amount's kind is read only when digits stand where the
+    // minutes reading looks for them, as it decides nothing else.
+    let numeral = |i: usize| ctx.lexeme(i).kind == crate::engine::Kind::Numeral;
+    let digits_before = joined
+        && (at.checked_sub(1).is_some_and(numeral)
+            || at >= 2 && ctx.is_punct(at - 1, '-') && ctx.lexeme(at - 1).glued && numeral(at - 2));
+    let degrees =
+        digits_before && matches!(amount_kind(ctx, at), Some("graden" | "graad" | "celsius" | "fahrenheit" | "kelvin"));
+    let priced = |i: usize| degrees && i >= 1 && unit::money_token(ctx, i - 1);
+    let digits = |i: usize| numeral(i) && !priced(i);
     let after_digits = joined
         && (at.checked_sub(1).is_some_and(digits)
             || at >= 2 && ctx.is_punct(at - 1, '-') && ctx.lexeme(at - 1).glued && digits(at - 2));
@@ -243,18 +250,25 @@ fn maximum_beside(ctx: &Ctx<'_>, at: usize) -> bool {
     let sentence_end = |i: usize| ctx.punct(i).is_some_and(|c| matches!(c, '.' | ';' | '?' | '!'));
     let forward = (at + 1..(at + 13).min(ctx.lexed.len())).take_while(|&i| ctx.joins_previous(i) && !sentence_end(i));
     let backward = (at.saturating_sub(12)..at).rev().take_while(|&i| ctx.joins_previous(i + 1) && !sentence_end(i));
-    let kind = amount_kind(ctx, at);
-    let signed_scale =
-        matches!(kind, Some("graden" | "graad" | "celsius" | "fahrenheit" | "kelvin" | "eur" | "usd" | "gbp"));
-    let money = matches!(kind, Some("eur" | "usd" | "gbp"));
+    // The amount's own kind is read at most once, and only once a
+    // word that could cap it stands in the window: with no such
+    // word it decides nothing.
+    let kind = std::cell::OnceCell::new();
+    let kind_of = || *kind.get_or_init(|| amount_kind(ctx, at));
     let caps = |i: usize| {
         let w = ctx.word(i);
         MAXIMA.contains(&w)
-            || money
-                && (matches!(w, "tot" | "onder" | "beneden" | "minder" | "goedkoper")
-                    || w == "meer" && i > 0 && ctx.joins_previous(i) && ctx.word(i - 1) == "niet")
+            || (matches!(w, "tot" | "onder" | "beneden" | "minder" | "goedkoper")
+                || w == "meer" && i > 0 && ctx.joins_previous(i) && ctx.word(i - 1) == "niet")
+                && matches!(kind_of(), Some("eur" | "usd" | "gbp"))
     };
-    forward.chain(backward).any(|i| caps(i) && (!signed_scale || amount_kind(ctx, i) == kind))
+    forward.chain(backward).any(|i| {
+        caps(i) && {
+            let kind = kind_of();
+            !matches!(kind, Some("graden" | "graad" | "celsius" | "fahrenheit" | "kelvin" | "eur" | "usd" | "gbp"))
+                || amount_kind(ctx, i) == kind
+        }
+    })
 }
 
 /// The kind of the amount a bound word at lexeme `bound` opens, as

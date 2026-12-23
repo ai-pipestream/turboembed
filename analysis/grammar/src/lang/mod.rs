@@ -129,8 +129,20 @@ pub(crate) fn rebuild_rules(
 /// A half can begin a separate count after a duration. In `un año y
 /// medio millón` the year and the half million are independent. Check
 /// the original text since a time window can end just before the scale.
+/// `word` lowercased with accents folded, borrowed when it already
+/// has that form: each character is its own one-character lowercase
+/// and folds to itself.
+fn folded_lower(word: &str) -> std::borrow::Cow<'_, str> {
+    use crate::engine::fold;
+    let plain = word.chars().all(|c| {
+        let mut lower = c.to_lowercase();
+        lower.next() == Some(c) && lower.next().is_none() && fold(c) == c
+    });
+    if plain { word.into() } else { word.chars().flat_map(char::to_lowercase).map(fold).collect::<String>().into() }
+}
+
 pub fn half_starts_count(word: &str, rest: &str) -> bool {
-    use crate::engine::{Grammar, fold};
+    use crate::engine::Grammar;
     let half = word.eq_ignore_ascii_case("half");
     if !half && !word.eq_ignore_ascii_case("medio") && !word.eq_ignore_ascii_case("media") {
         return false;
@@ -138,9 +150,9 @@ pub fn half_starts_count(word: &str, rest: &str) -> bool {
     let next =
         rest.trim_start_matches(|c: char| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32));
     let next = next.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
-    let next: String = next.chars().flat_map(char::to_lowercase).map(fold).collect();
+    let next = folded_lower(next);
     if half {
-        matches!(next.as_str(), "a" | "an")
+        matches!(&*next, "a" | "an")
             || en::ENGLISH.lexicon().lookup(&next).iter().any(|e| matches!(e.dim, en::SCALE | en::DOZEN))
             || nl::DUTCH.lexicon().lookup(&next).iter().any(|e| matches!(e.dim, nl::SCALE | nl::DOZEN))
     } else {
@@ -162,8 +174,8 @@ pub fn half_starts_count(word: &str, rest: &str) -> bool {
 /// before a noun it heads is that noun's too, though the noun is no unit:
 /// `5 euros y medio ambiente`, `80 euros y media pensión`.
 pub fn half_opens_unit(link: &str, next: &str) -> bool {
-    use crate::engine::{Grammar, fold};
-    let next: String = next.chars().flat_map(char::to_lowercase).map(fold).collect();
+    use crate::engine::Grammar;
+    let next = folded_lower(next);
     let packed = |units: &dyn Grammar| {
         !unit_pack::needs_degree_sign(&next)
             && units.lexicon().lookup(&next).iter().any(|e| e.dim.0 >= unit_pack::NUMBER_DIMS)
@@ -203,15 +215,19 @@ pub(crate) fn half_ends_before_own_unit(ctx: &crate::engine::Ctx<'_>, link: &str
         return false;
     }
     let Some(after) = ctx.after() else { return false };
-    let sign_after = ctx.punct(after).is_some_and(|c| general_category(c) == GeneralCategory::Sc || c == '\u{2030}')
-        && ctx.joins_previous(after)
+    // The punctuation and the join are read once for the sign, dash
+    // and percent readings of what stands after the half.
+    let punct = ctx.punct(after);
+    let joined = ctx.joins_previous(after);
+    let sign_after = punct.is_some_and(|c| general_category(c) == GeneralCategory::Sc || c == '\u{2030}')
+        && joined
         && !(after + 1 < ctx.lexed.len() && ctx.lexeme(after + 1).glued && ctx.lexeme(after + 1).kind == Kind::Numeral);
-    let dash_after = ctx.punct(after).is_some_and(|c| general_category(c) == GeneralCategory::Pd)
-        && ctx.joins_previous(after)
+    let dash_after = punct.is_some_and(|c| general_category(c) == GeneralCategory::Pd)
+        && joined
         && after + 1 < ctx.lexed.len()
         && ctx.joins_previous(after + 1)
         && ctx.lexeme(after + 1).kind != Kind::Punct;
-    if sign_after || dash_after || ctx.is_punct(after, '%') && ctx.joins_previous(after) {
+    if sign_after || dash_after || ctx.is_punct(after, '%') && joined {
         return true;
     }
     if ctx.lexeme(after).kind != Kind::Word {
@@ -250,12 +266,20 @@ pub(crate) fn half_ends_before_own_unit(ctx: &crate::engine::Ctx<'_>, link: &str
 pub(crate) fn half_count_is_prefix_money(ctx: &crate::engine::Ctx<'_>) -> bool {
     use crate::engine::Kind;
     use turbo_unicode::category::{GeneralCategory, general_category};
-    let half_inside = (ctx.start + 1..ctx.end).any(|i| matches!(ctx.word(i), "half" | "medio" | "media"));
+    // A count with no half in it is never this money's, whatever
+    // stands before it, so the sign, code and count-before checks
+    // below run only for a count that holds one.
+    if !(ctx.start + 1..ctx.end).any(|i| matches!(ctx.word(i), "half" | "medio" | "media")) {
+        return false;
+    }
     let Some(before) = ctx.before() else { return false };
     let sign = ctx.punct(before).is_some_and(|c| general_category(c) == GeneralCategory::Sc);
     let coded = ctx.lexeme(before).kind == Kind::Word
         && !ctx.raw(before).chars().any(turbo_unicode::props::lowercase)
-        && crate::unit::currency::CODES.iter().any(|(code, _)| *code == ctx.word(before));
+        && crate::unit::currency::CODES.binary_search_by(|(code, _)| (*code).cmp(ctx.word(before))).is_ok();
+    if !sign && !coded {
+        return false;
+    }
     // The letters of a nation dollar (`US$`, `C$`) open with their sign.
     let lettered = sign && ctx.lexeme(before).glued && before > 0 && ctx.lexeme(before - 1).kind == Kind::Word;
     let opener = if lettered { before - 1 } else { before };
@@ -271,7 +295,7 @@ pub(crate) fn half_count_is_prefix_money(ctx: &crate::engine::Ctx<'_>) -> bool {
     };
     let count_before = opener > 0 && (ctx.lexeme(opener - 1).kind == Kind::Numeral || spelled_count);
     let closes_amount = count_before && !(ctx.lexeme(ctx.start).glued && !ctx.lexeme(opener).glued);
-    half_inside && (sign || coded) && !closes_amount
+    !closes_amount
 }
 
 #[cfg(test)]

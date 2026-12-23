@@ -59,11 +59,16 @@ fn amount(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     with_unit(value, v[1].unit()?, ctx)
 }
 
-/// Whether the word at lexeme `i` names a minor unit of money.
+/// Whether the word at lexeme `i` names a minor unit of money, by
+/// the lexicon entry of its word: every word of `lexicon::WORDS`
+/// stands there as a RAW entry indexing it, as in `money_token`.
 fn minor_word(ctx: &Ctx<'_>, i: usize) -> bool {
-    let w = ctx.word(i);
-    lexicon::WORDS.iter().any(|x| {
-        x.word == w && matches!(x.unit, Unit::Currency(CurrencyUnit::Minor(_) | CurrencyUnit::Generic(Generic::Cent)))
+    DUTCH_UNITS.lexicon().lookup(ctx.word(i)).iter().any(|e| {
+        e.dim == RAW
+            && matches!(
+                crate::lang::unit_pack::word::<lexicon::Words>(e.value).expect("a unit word entry").unit,
+                Unit::Currency(CurrencyUnit::Minor(_) | CurrencyUnit::Generic(Generic::Cent))
+            )
     })
 }
 
@@ -117,9 +122,20 @@ fn min_signs_word_money(ctx: &Ctx<'_>) -> bool {
 /// `maximum_beside`: a `min` that opens a new paragraph is its
 /// minimum, never a subtraction from the paragraph before it.
 fn amount_before_min(ctx: &Ctx<'_>) -> bool {
+    // A currency lexeme before or after its count: as `money_token`
+    // reads a prefix one, but a currency word after its count
+    // (`10 euro`) needs no prefix flag, and every word of
+    // `lexicon::WORDS` stands in the lexicon as a RAW entry.
     let currency_at = |i: usize| {
-        money_token(ctx, i)
-            || lexicon::WORDS.iter().any(|x| x.word == ctx.word(i) && matches!(x.unit, Unit::Currency(_)))
+        DUTCH_UNITS.lexicon().lookup(ctx.word(i)).iter().any(|e| {
+            e.dim == CODE
+                || matches!(ctx.word(i), "$" | "€" | "£" | "元")
+                || e.dim == RAW
+                    && matches!(
+                        crate::lang::unit_pack::word::<lexicon::Words>(e.value).expect("a unit word entry").unit,
+                        Unit::Currency(_)
+                    )
+        })
     };
     ctx.joins_previous(ctx.start)
         && ctx.before().is_some_and(|p| {
@@ -193,10 +209,18 @@ fn prefix_amount_at(unit_v: &Value, num_v: &Value, ctx: &Ctx<'_>, at: usize, neg
     }
     let w = ctx.word(at);
     let unit = unit_v.unit()?;
-    let named = lexicon::WORDS.iter().any(|x| x.word == w && x.unit == unit && x.flags & PREFIX != 0);
-    let coded = DUTCH_UNITS.lexicon().lookup(w).iter().any(|e| e.dim == CODE);
     let symbol = matches!(w, "$" | "€" | "£" | "元");
-    if !(named || coded || symbol) {
+    // The named check reads the word's own lexicon entries, where
+    // every word of `lexicon::WORDS` stands as a RAW entry indexing
+    // it with its flags, and runs only for no sign and no code.
+    let opens = symbol
+        || DUTCH_UNITS.lexicon().lookup(w).iter().any(|e| {
+            e.dim == CODE
+                || e.dim == RAW
+                    && e.flags & PREFIX != 0
+                    && crate::lang::unit_pack::word::<lexicon::Words>(e.value).expect("a unit word entry").unit == unit
+        });
+    if !opens {
         return None;
     }
     let value = num_v.num()?.value;
