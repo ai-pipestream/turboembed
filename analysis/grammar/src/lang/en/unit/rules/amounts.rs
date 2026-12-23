@@ -5,12 +5,22 @@ use turbo_unicode::category::{GeneralCategory, general_category};
 use crate::engine::Grammar;
 use crate::lang::en::unit::ENGLISH_UNITS;
 use crate::lang::en::{DOZEN, ENGLISH};
-use crate::lang::unit_pack::money_and_half;
+use crate::lang::unit_pack::{self, money_and_half};
 
 // Quantities.
 
 pub(super) fn b_amount_unit(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     quantity(num(&v[0]).value, unit(&v[1]))
+}
+
+/// `- five dollars`, `- five kg`: a dash before an amount in words negates
+/// it, as `num_neg_sign` negates digits. After the link word `and` the
+/// dash lists and the amount stays unsigned.
+pub(super) fn b_neg_words(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
+    if !unit_pack::dash_negates_words(ctx, "and") {
+        return None;
+    }
+    quantity(num(&v[0]).value.negated(), unit(&v[1]))
 }
 
 pub(super) fn b_unit_amount(v: &[Value], _: &Ctx<'_>) -> Option<Value> {

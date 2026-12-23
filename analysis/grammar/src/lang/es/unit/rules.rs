@@ -53,6 +53,21 @@ fn cubic(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     let Unit::Length(l) = v[0].unit()? else { return None };
     Some(Value::Unit(Unit::Volume(Volume::Cubic(l))))
 }
+/// `- cinco euros`: a dash before an amount in words negates it, as
+/// `num_neg_sign` negates digits. After the link word `y` the dash lists
+/// and the amount stays unsigned.
+fn neg_words_amount(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
+    if !unit_pack::dash_negates_words(ctx, "y") {
+        return None;
+    }
+    let mut n = *v[0].num()?;
+    n.value = n.value.negated();
+    unit_pack::amount(&[Value::Num(n), v[1]], ctx)
+}
+/// A non-negative number in words, which a leading dash can negate.
+fn spelled_non_negative(v: &Value) -> bool {
+    v.num().is_some_and(|n| n.has(crate::value::flag::SPELLED) && !n.value.is_negative())
+}
 fn hundredths(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     let Value::Quantity(q) = v[0] else { return None };
     let n = v[1].num()?.value;
@@ -168,6 +183,13 @@ pub(super) const RULES: &[Rule] = &[
     r("es_unit_rate", UNIT, &[node(UNIT), word("por"), node(TIME)], speed::<Words>),
     r("es_unit_rate_slash", UNIT, &[node(UNIT), word("/"), node(TIME)], speed::<Words>),
     r("es_unit_amount", QTY, &[node(NUM), opt_word("de"), node(UNIT)], amount),
+    r("es_unit_neg_sign_words", QTY, &[word("-"), node_if(NUM, spelled_non_negative), node(UNIT)], neg_words_amount),
+    r(
+        "es_unit_neg_u2212_words",
+        QTY,
+        &[word("\u{2212}"), node_if(NUM, spelled_non_negative), node(UNIT)],
+        neg_words_amount,
+    ),
     r("es_unit_hyphen", QTY, &[node(NUM), glued_word("-"), glued(UNIT)], amount),
     r("es_unit_money_before", QTY, &[node_if(UNIT, currency), node(NUM)], prefix_amount),
     r("es_unit_money_scale", QTY, &[node(NUM), node_if(UNIT, currency), node(SCALE)], amount_scale),

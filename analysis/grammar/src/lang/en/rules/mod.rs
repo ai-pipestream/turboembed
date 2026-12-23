@@ -32,8 +32,8 @@ use predicates::*;
 pub(in crate::lang) use predicates::{
     after_currency, before_metric, digit_proper_fraction, digits_non_negative, digits_only, fraction, int, integer,
     is_num, is_ten, minus_opens, network_generation, non_negative, non_negative_integer, not_integer, number, ord,
-    positive, positive_fraction, positive_integer, pow10, proper_fraction, slash_alone, spelled_only,
-    spelled_positive_fraction, term,
+    positive, positive_fraction, positive_integer, pow10, proper_fraction, slash_alone, spelled_non_negative,
+    spelled_only, spelled_positive_fraction, term,
 };
 
 mod integers;
