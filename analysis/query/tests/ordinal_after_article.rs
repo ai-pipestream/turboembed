@@ -363,6 +363,64 @@ fn a_glued_un_before_a_second_is_no_day() {
     );
 }
 
+/// An ordinal that opens a day range is a day, never a length: a
+/// joiner and a second ordinal follow it, in digits or spelled, with
+/// the month before the second day or after it. The range the two
+/// days open stands whole, as it does on main and as the definite and
+/// longer-ordinal neighbours already read.
+#[test]
+fn a_second_that_opens_a_day_range_keeps_its_day() {
+    let aug25 = (at("2026-08-02T00:00"), at("2026-08-06T00:00"));
+    check(
+        &["en"],
+        &[
+            ("a 2nd-5th of august trip", vec![("2nd-5th of august", Range, aug25.0, aug25.1)], "trip"),
+            ("a 2nd to 5th august 2026 rental", vec![("2nd to 5th august 2026", Range, aug25.0, aug25.1)], "rental"),
+            (
+                "a 2nd - 4th september booking",
+                vec![("2nd - 4th september", Range, at("2026-09-02T00:00"), at("2026-09-05T00:00"))],
+                "booking",
+            ),
+            ("a 2nd through 5th of august stay", vec![("2nd through 5th of august", Range, aug25.0, aug25.1)], "stay"),
+            ("a full 2nd-5th of august", vec![("2nd-5th of august", Range, aug25.0, aug25.1)], "full"),
+            ("a 2nd to august 5th trip", vec![("2nd to august 5th", Range, aug25.0, aug25.1)], "trip"),
+            ("a 2nd to fifth of august trip", vec![("2nd to fifth of august", Range, aug25.0, aug25.1)], "trip"),
+            ("a 3rd-5th of august trip", vec![("3rd-5th of august", Range, at("2026-08-03T00:00"), aug25.1)], "trip"),
+            ("the 2nd-5th of august", vec![("the 2nd-5th of august", Range, aug25.0, aug25.1)], ""),
+            // No range follows these, so the refusal stands.
+            ("a 2nd of august", vec![("august", Range, at("2026-08-01T00:00"), at("2026-09-01T00:00"))], "2nd"),
+            ("a second of august", vec![("august", Range, at("2026-08-01T00:00"), at("2026-09-01T00:00"))], "second"),
+        ],
+    );
+    check(
+        &["es"],
+        &[
+            ("un 2º-5º de agosto", vec![("2º-5º de agosto", Range, aug25.0, aug25.1)], ""),
+            ("un segundo a quinto de agosto", vec![("segundo a quinto de agosto", Range, aug25.0, aug25.1)], ""),
+            ("un 3º-5º de agosto", vec![("3º-5º de agosto", Range, at("2026-08-03T00:00"), aug25.1)], ""),
+            ("un 2º a 5º de agosto", vec![("2º a 5º de agosto", Range, aug25.0, aug25.1)], ""),
+            ("un 2º de agosto", vec![("agosto", Range, at("2026-08-01T00:00"), at("2026-09-01T00:00"))], "2º"),
+        ],
+    );
+    // The profile API agrees on a range in each language.
+    for (language, query, surface) in [
+        ("en", "a 2nd-5th of august trip", "2nd-5th of august"),
+        ("es", "un segundo a quinto de agosto", "segundo a quinto de agosto"),
+    ] {
+        let profile = QueryAnalysisProfile::builder()
+            .with_default_language(language)
+            .with_reference_date(Date::new(2026, 7, 14).unwrap())
+            .build()
+            .unwrap();
+        let analysis = profile.analyze(query).unwrap();
+        let rows: Vec<_> = analysis
+            .temporal_filters()
+            .map(|(f, t)| (f.surface.clone(), t.start_epoch_seconds, t.end_epoch_seconds))
+            .collect();
+        assert_eq!(rows, [(surface.to_owned(), aug25.0, aug25.1)], "{language} {query} profile");
+    }
+}
+
 /// Dutch `tweede` is no unit word (`seconde` is), so it keeps its day,
 /// and the unit word itself reads as a length of one second.
 #[test]

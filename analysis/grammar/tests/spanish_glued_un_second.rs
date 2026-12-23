@@ -43,6 +43,23 @@ fn a_glued_un_before_a_second_is_no_day() {
     }
 }
 
+/// A second that opens a day range keeps its day on the document
+/// annotator and its query twin: the range stands whole with its
+/// three-day length, as the longer-ordinal neighbour already reads.
+#[test]
+fn a_spanish_second_that_opens_a_range_keeps_its_day() {
+    for annotator in [TimeAnnotator::spanish(), TimeAnnotator::spanish_for_queries()] {
+        for (text, surface, timex) in [
+            ("un 2º-5º de agosto", "2º-5º de agosto", "(XXXX-08-02,XXXX-08-05,P3D)"),
+            ("un segundo a quinto de agosto", "segundo a quinto de agosto", "(XXXX-08-02,XXXX-08-05,P3D)"),
+            ("un 2º a 5º de agosto", "2º a 5º de agosto", "(XXXX-08-02,XXXX-08-05,P3D)"),
+            ("un 3º-5º de agosto", "3º-5º de agosto", "(XXXX-08-03,XXXX-08-05,P2D)"),
+        ] {
+            assert_eq!(mentions(&annotator, text), [(surface.to_owned(), timex.to_owned())], "{text}");
+        }
+    }
+}
+
 #[test]
 fn glued_neighbours_keep_their_readings() {
     for annotator in [TimeAnnotator::spanish(), TimeAnnotator::spanish_for_queries()] {

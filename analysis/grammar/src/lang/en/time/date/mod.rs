@@ -25,7 +25,7 @@ pub(in crate::lang) use calendar::{
     b_md_slash, b_md_year, b_mday_digits, b_mday_ordinal, b_mday_spelled, b_mday_suffix, b_mdy, b_mon_d_y, b_mon_y_d,
     b_same, b_weekday_date, b_weekday_dot, b_y_d_mon, b_y_mon_d, b_year_digits, b_year_pairs, b_year_short,
     b_year_spelled, b_ymd, b_ymd_spaced, b_yyyymmdd, cal, ends_dotted_range, full_year, heads_en_period, heads_period,
-    md, numeric_year, small, spelled, year_digits,
+    md, numeric_year, opens_day_range, small, spelled, year_digits,
 };
 
 mod weekdays;

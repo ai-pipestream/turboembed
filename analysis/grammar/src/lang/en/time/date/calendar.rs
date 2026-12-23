@@ -99,10 +99,36 @@ pub(in crate::lang) fn a_second(c: &Ctx<'_>) -> bool {
 
 /// Whether the match is `a 2nd`, the numeric spelling of `a second`: the
 /// digits `2` after an indefinite article in the same paragraph. The
-/// word `day` after it names the day, as it does after `second`.
+/// word `day` after it names the day, as it does after `second`, and
+/// so does a range it opens.
 pub(in crate::lang) fn a_2nd(c: &Ctx<'_>) -> bool {
     let day_after = c.after().is_some_and(|n| c.word(n) == "day" && c.joins_previous(n));
-    matches!(c.raw(c.start), "2" | "02") && !day_after && indefinite_before(c)
+    matches!(c.raw(c.start), "2" | "02") && !day_after && !opens_day_range(c) && indefinite_before(c)
+}
+
+/// Whether the ordinal opens a range of days (`a 2nd-5th of august`,
+/// `a 2nd to 5th of august`, `un segundo a quinto de agosto`): a
+/// joiner and a second ordinal follow it in the same paragraph, so it
+/// names a day and no length. The second ordinal is in digits with a
+/// glued ending, spelled as a word, or after its month (`a 2nd to
+/// august 5th`).
+pub(in crate::lang) fn opens_day_range(c: &Ctx<'_>) -> bool {
+    let Some(j) = c.after().filter(|&j| j + 2 < c.lexed.len()) else { return false };
+    let joiner = c.is_punct(j, '-')
+        || c.is_punct(j, '\u{2013}')
+        || matches!(c.word(j), "to" | "through" | "thru" | "till" | "until" | "a" | "al" | "hasta");
+    if !joiner || !(j..j + 3).all(|i| c.joins_previous(i)) {
+        return false;
+    }
+    let suffix = c.lexeme(j + 2).glued
+        && matches!(
+            c.word(j + 2),
+            "st" | "nd" | "rd" | "th" | "o" | "\u{ba}" | "do" | "to" | "er" | "ro" | "mo" | "vo" | "no"
+        );
+    let digits = c.lexeme(j + 1).kind == Kind::Numeral && suffix;
+    let spelled = c.nodes_at(j + 1, ORD).next().is_some();
+    let month_first = c.nodes_at(j + 1, MONTH).next().is_some() && c.nodes_at(j + 2, ORD).next().is_some();
+    digits || spelled || month_first
 }
 
 /// Whether an indefinite article stands before the match in its own

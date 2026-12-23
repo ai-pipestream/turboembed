@@ -496,7 +496,7 @@ pub(super) fn b_mday_ordinal(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// de agosto`).
 fn un_segundo(v: &[Value], c: &Ctx<'_>) -> bool {
     let day_after = c.after().is_some_and(|n| c.word(n) == "dia" && c.joins_previous(n));
-    if day_after || !v.first().is_some_and(|f| en::nth(f) == Some(2)) {
+    if day_after || en::opens_day_range(c) || !v.first().is_some_and(|f| en::nth(f) == Some(2)) {
         return false;
     }
     let glued = |i: usize| c.lexeme(i).end == c.lexeme(i + 1).start;
