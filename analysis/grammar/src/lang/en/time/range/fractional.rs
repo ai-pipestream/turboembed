@@ -10,13 +10,19 @@ use super::*;
 /// number of hours, and a move in clock units bound no range here.
 fn fractional_bound(c: &Ctx<'_>, v: &Value) -> Option<Point> {
     let TimeValue::Point { point, modifier, clip: false } = tval(c, v)? else { return None };
+    // One pass over the move: no clock unit, and some fraction.
+    let (mut clock, mut fraction) = (false, false);
+    for &(unit, n) in point.shift.parts() {
+        clock |= unit.is_clock();
+        fraction |= n % MILLI != 0;
+    }
     if modifier.relation != Relation::None
         || modifier.portion != Portion::Whole
         || point.time != TimeOfDay::None
         || !point.date.is_day()
         || open_day(point.date)
-        || point.shift.parts().iter().any(|(unit, _)| unit.is_clock())
-        || !point.shift.parts().iter().any(|(_, n)| n % MILLI != 0)
+        || clock
+        || !fraction
     {
         return None;
     }
@@ -102,14 +108,19 @@ fn clock_continues(c: &Ctx<'_>) -> bool {
 /// break or a skipped address is no such reading.
 fn opens_a_longer_time(c: &Ctx<'_>, b: &Value) -> bool {
     (c.start + 1..c.end).any(|pos| {
-        c.chart.starting_at(pos).any(|(_, n)| n.end as usize == c.end && n.value == *b)
-            && c.chart.starting_at(pos).any(|(_, n)| {
-                let longer = Ctx { start: pos, end: n.end as usize, ..*c };
-                n.end as usize > c.end
-                    && tval(c, &n.value).is_some()
-                    && !longer.has_paragraph_break()
-                    && !longer.has_skipped_address()
-            })
+        // One walk of the nodes at `pos` collects both facts.
+        let (mut bound, mut longer) = (false, false);
+        for (_, n) in c.chart.starting_at(pos) {
+            bound |= n.end as usize == c.end && n.value == *b;
+            if n.end as usize > c.end && tval(c, &n.value).is_some() {
+                let span = Ctx { start: pos, end: n.end as usize, ..*c };
+                longer |= !span.has_paragraph_break() && !span.has_skipped_address();
+            }
+            if bound && longer {
+                return true;
+            }
+        }
+        bound && longer
     })
 }
 
@@ -138,9 +149,8 @@ fn counts_from_a_range(c: &Ctx<'_>) -> bool {
 /// names no day, so it never bounds one. Order needs a reference, so
 /// an inverted candidate resolves to nothing, its bounds on their own.
 pub(super) fn fractional_between(c: &Ctx<'_>, a: &Value, b: &Value) -> Option<Value> {
-    if modified_before(c) {
-        return None;
-    }
+    // The head and tail checks below matter only when one bound is a
+    // fraction move, so they run after that match, not on every pair.
     let plain_day = |v: &Value| {
         let (point, edge) = date_bound(c, v)?;
         (matches!(edge, Edge::Start | Edge::ExplicitStart) && point.shift.is_zero() && point.date.is_day())
@@ -163,7 +173,7 @@ pub(super) fn fractional_between(c: &Ctx<'_>, a: &Value, b: &Value) -> Option<Va
         }
         _ => return None,
     };
-    if opens_a_longer_time(c, b) {
+    if modified_before(c) || opens_a_longer_time(c, b) {
         return None;
     }
     sp.date = with_end_year(sp.date, ep.date);

@@ -7,9 +7,12 @@ use crate::time::spec::Point;
 /// Whether `point` moves by a fraction of a calendar unit, the moved
 /// bound of a day-instant range (`1.5 days after today`).
 fn moves_by_fraction(point: &Point) -> bool {
-    !point.shift.is_zero()
-        && point.shift.parts().iter().all(|(unit, _)| !unit.is_clock())
-        && point.shift.parts().iter().any(|(_, n)| n % MILLI != 0)
+    let (mut clock, mut fraction) = (false, false);
+    for &(unit, n) in point.shift.parts() {
+        clock |= unit.is_clock();
+        fraction |= n % MILLI != 0;
+    }
+    !point.shift.is_zero() && !clock && fraction
 }
 
 /// Whether `value` is a range between a plain day and a bound moved by
@@ -56,9 +59,9 @@ fn range_bounds(parser: &Parser, mention: &Mention) -> Option<[u32; 2]> {
 /// `por la mañana hasta ...` is the morning, `9am tomorrow to ...`
 /// that clock, `a week from Monday to ...` that day. It starts before
 /// the range, or inside a word the range took apart (`vanmorgen`).
-fn longer_first_bound(parser: &Parser, text: &str, mention: &Mention, now: DateTime) -> Option<u32> {
+fn longer_first_bound(parser: &Parser, text: &str, mention: &Mention, now: DateTime, first: u32) -> Option<u32> {
     let (chart, lex) = (parser.chart(), &parser.lexed().lexemes);
-    let inner = &chart.nodes[range_bounds(parser, mention)?[0] as usize];
+    let inner = &chart.nodes[first as usize];
     let mention_start = chart.nodes[mention.node as usize].start;
     let end = if lex[inner.start as usize].glued { inner.start } else { mention_start };
     let bare = parser.times().get(&inner.value);
@@ -105,6 +108,7 @@ fn push_declined_bounds(
     mention: &Mention,
     reference: Option<DateTime>,
     now: DateTime,
+    prepared: Option<([u32; 2], Option<u32>)>,
     times: &mut Times,
     timex: &mut String,
 ) {
@@ -113,7 +117,13 @@ fn push_declined_bounds(
         Some(TimeValue::Range { modifier, .. }) => modifier,
         _ => Modifier::NONE,
     };
-    let Some([first, last]) = range_bounds(parser, mention) else { return };
+    // The caller may already hold the bounds and their longer first
+    // reading from its cut check; reuse them instead of searching again.
+    let (bounds, prepared_longer) = match prepared {
+        Some((bounds, longer)) => (Some(bounds), Some(longer)),
+        None => (range_bounds(parser, mention), None),
+    };
+    let Some([first, last]) = bounds else { return };
     let lex = &parser.lexed().lexemes;
     for (index, kid) in [first, last].iter().enumerate() {
         let kid = *kid;
@@ -128,7 +138,8 @@ fn push_declined_bounds(
         // the morning, not tomorrow): that longer reading is the
         // bound main keeps, so write it in place of the last word.
         if index == 0 {
-            let longer = longer_first_bound(parser, text, mention, now).map(|id| &chart.nodes[id as usize]);
+            let longer_id = prepared_longer.unwrap_or_else(|| longer_first_bound(parser, text, mention, now, first));
+            let longer = longer_id.map(|id| &chart.nodes[id as usize]);
             if let Some(wide) = longer
                 && let Some(value) = parser.times().get(&wide.value)
                 && let Some(r) = resolve(&value, now)
@@ -285,14 +296,22 @@ impl TimeAnnotator {
             let value = held.unwrap_or(value);
             let partial = crate::time::partial::reads_part(&parser, text, m.node, &value);
             // A range whose first bound only closes a longer time would cut
-            // that time apart, so its two bounds are written instead.
-            let cuts = is_fractional_between(&value) && longer_first_bound(&parser, text, m, now).is_some();
+            // that time apart, so its two bounds are written instead. The
+            // bounds and longer reading found here are handed to that
+            // writer, so neither search runs twice for one mention.
+            let fractional = is_fractional_between(&value);
+            let mut prepared = None;
+            let cuts = fractional && !partial && {
+                prepared = range_bounds(&parser, m)
+                    .map(|bounds| (bounds, longer_first_bound(&parser, text, m, now, bounds[0])));
+                matches!(prepared, Some((_, Some(_))))
+            };
             let Some(r) = (!partial && !cuts).then(|| resolve(&value, now)).flatten() else {
                 // An empty strict window owns the whole query phrase. Otherwise
                 // a numeric layer could turn "less than 1 day from today" into
                 // the open-ended bound "from today".
-                if is_fractional_between(&value) {
-                    push_declined_bounds(&parser, text, m, reference, now, &mut times, &mut timex);
+                if fractional {
+                    push_declined_bounds(&parser, text, m, reference, now, prepared, &mut times, &mut timex);
                 }
                 if self.keep_empty_windows && matches!(value, TimeValue::Range { range: Range::Toward { .. }, .. }) {
                     times.push(TimeMention {
