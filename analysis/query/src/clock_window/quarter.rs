@@ -12,6 +12,19 @@ pub(crate) fn quarter_token(tok: &str) -> bool {
     matches!(quarter, [b't' | b'T' | b'q' | b'Q', b'1'..=b'4'])
 }
 
+/// Whether a mention is a bare `T1` to `T4` with no year on its line: a
+/// quarter only in a Spanish-default query. Elsewhere such a mention is
+/// dropped, even when a year on another line opened the window (`2026`,
+/// a line break, `T3`), as the English and Dutch documents read no
+/// quarter there.
+pub(crate) fn lone_t_quarter(mention: &str) -> bool {
+    let bare = |t: &str| matches!(t.as_bytes(), [b't' | b'T', b'1'..=b'4']);
+    let head = mention.split(char::is_whitespace).next().unwrap_or_default();
+    let tail = mention.rsplit(char::is_whitespace).next().unwrap_or_default();
+    bare(mention)
+        || ((bare(head) || bare(tail)) && mention.chars().any(|c| turbo_unicode::whitespace::is_line_break(c as u32)))
+}
+
 /// Whether the quarter token `tok` at `i` opens a window. A bare `T3` is
 /// a quarter only in a Spanish query: elsewhere it names a terminal, a
 /// line or a model (`T3 terminal`, `nvidia T4`), as the English and Dutch

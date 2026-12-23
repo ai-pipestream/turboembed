@@ -8,7 +8,8 @@
 //! (`Q3`, `T3`, `K3`) is the one in the reference's year, and a year
 //! before it, spaced or glued (`2026 T3`, `2026T3`), names its year. A
 //! bare `T3` is a quarter only in Spanish: in English and Dutch it is
-//! free text on both paths (a terminal, a line, a model).
+//! free text on both paths (a terminal, a line, a model), also when a
+//! year on another line opens the query's window.
 //! Reference: 2026-07-14.
 
 use turbo_analysis::ViewId;
@@ -150,4 +151,17 @@ fn a_bare_t_quarter_is_free_text_outside_spanish() {
     let rows = ["T3", "t2", "(T3)", "T1 terminal parking", "nvidia T4 gpu", "the T3 line is closed"];
     free_text("en", &rows);
     free_text("nl", &rows);
+    // A year on another line reads as the year alone on both paths.
+    for lang in ["en", "nl"] {
+        let year = (1_767_225_600, 1_798_761_600);
+        check(
+            lang,
+            &[
+                ("2026\n\nT3", "2026", year),
+                ("T3\n\n2026", "2026", year),
+                ("2026\nT3", "2026", year),
+                ("T3\r\n2026", "2026", year),
+            ],
+        );
+    }
 }
