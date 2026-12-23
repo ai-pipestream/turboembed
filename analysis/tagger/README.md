@@ -46,7 +46,10 @@ encoder runs on. Heads are trained by `turbo-trainer` (`trainer/`).
   `WordTagger` writes the syntactic words layer (`Words`) from a
   `HEAD_TOKEN_SPLIT` head, keeping a token 1-to-1 on `_`, recording byte
   subspans when the split words tile the surface token, and recording
-  explicit forms on fusional contractions.
+  explicit forms on fusional contractions. A punctuation mark the tokens
+  leave out is a word too, outside every token and with its own bytes,
+  so the heads that read the words read a sentence as a treebank writes
+  it.
   `SpanTagger` writes typed spans from a `HEAD_SPAN_CLASSIFIER` head into
   the entity layer, nested or flat as the head decodes, a sentence at a
   time; each span's score is its label's probability among the span's

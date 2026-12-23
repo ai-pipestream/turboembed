@@ -76,7 +76,7 @@ EOF
 
 In a fresh Python virtual environment at the checkout root, install the generator with `python -m pip install grpcio-tools==1.85.0 protobuf==7.36.2`. Build and install the matching wheel with `python -m pip install "$(python clients/python/build_wheel.py --proto-dir server/proto --out-dir target/quickstart-wheel)"`.
 
-If your release includes the matching wheel, install it directly in a fresh virtual environment with `python -m pip install turboembed_proto-*.whl` from its download directory.
+If your release includes the matching wheel, install it in a fresh virtual environment from PyPI with `python -m pip install turboembed-proto==<version>`, or from the release's assets with `python -m pip install turboembed_proto-*.whl` in their download directory.
 
 Save the following example as `quickstart.py` and run `python quickstart.py` while the server is running. It calls both RPCs and also runs the `turbo-pii:pii` step.
 

@@ -2,6 +2,7 @@
 // and whether the server answers at all.
 
 import type { CapabilitiesResponse } from "./gen/turbo_analysis_pb.js";
+import { useAdvertisedLimits } from "./frames.js";
 import { latest } from "./latest.js";
 import * as permit from "./permit.js";
 import { analysis, demo } from "./rpc.js";
@@ -106,13 +107,16 @@ export function whyNone(what: string): string {
 
 const freshPermits = latest();
 
-/** Asks the demo which writes it forwards; with no answer, nothing is turned off. */
+/** Asks the demo which writes it forwards and what its limits are; with no answer, the defaults stay. */
 export async function permits(): Promise<void> {
   const mine = freshPermits();
   try {
     // A demo that does not answer must not hold the page back.
     const d = await demo.describe({}, { signal: AbortSignal.timeout(3000) });
-    if (mine()) permit.set(d.forwardedWrites, d.hasUser);
+    if (mine()) {
+      permit.set(d.forwardedWrites, d.hasUser);
+      useAdvertisedLimits(d.maxRequestBytes, d.maxStreamBytes);
+    }
   } catch {
     if (mine()) permit.set(null);
   }

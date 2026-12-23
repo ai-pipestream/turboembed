@@ -44,6 +44,12 @@ pub(crate) static RULES: &[Rule] = &[
     // Dates.
     rr("date_md", DATE, &[node(MD)], en::b_same),
     rr("date_wd", DATE, &[node(WD)], en::b_same),
+    rr("date_el_dia_wd", DATE, &[word("el"), word("dia"), node(WD)], en::b_same),
+    rr("date_del_dia_wd", DATE, &[word("del"), word("dia"), node(WD)], en::b_same),
+    // In `a partir del día lunes` the bound consumes `del` itself.
+    rr("date_dia_wd", DATE, &[word("dia"), node(WD)], |v, c| {
+        c.before().is_some_and(|i| c.word(i) == "del" && c.joins_previous(c.start)).then_some(v[0])
+    }),
     rr("date_dom", DATE, &[node(DOM)], en::b_same),
     rr("date_md_year", DATE, &[node(MD), opt_word(","), node(YEAR)], |v, c| md_year(c, v, false)),
     rr("date_md_de_year", DATE, &[node(MD), opt_word(","), node(DE), node(YEAR)], |v, c| md_year(c, v, true)),
@@ -250,6 +256,7 @@ pub(crate) static RULES: &[Rule] = &[
     ),
     rr("qtr", QTR, &[word("t"), glued(DIG)], en::b_qtr),
     rr("period_quarter", PERIOD, &[node(QTR)], en::b_quarter),
+    rr("period_quarter_year", PERIOD, &[node(QTR), node(YEAR)], en::b_quarter_year),
     rr("period_year_quarter", PERIOD, &[node(YEAR), node(QTR)], en::b_year_quarter),
     rr("period_year_sep_quarter", PERIOD, &[node(YEAR), glued_word("-"), glued(QTR)], en::b_year_quarter),
     rr("period_nth_part", PERIOD, &[node(ORD), node(UNIT), node(DE), node(PERIOD)], b_nth_part_of),

@@ -4,7 +4,10 @@
 # a lane whose suite failed, a separate issue for a lane that gave no
 # verdict, and nothing for a lane that passed or was switched off. A lane
 # that passed closes its own open bug, and a lane that gave a verdict
-# closes its own open "did not run" issue.
+# closes its own open "did not run" issue. A copied title alone does not
+# make an issue the reporter's: only the Actions identity with the
+# reporter's signature is commented on or closed, so a contributor issue
+# under a copied title is left alone and a new own issue is opened.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -63,8 +66,11 @@ gh() {
       # OPEN_ISSUES holds lines of "number title-prefix" for the open issues.
       # Each is the reporter's own, but for the numbers in BY_A_PERSON
       # (opened by a contributor under the same title) and in UNSIGNED
-      # (opened by another workflow, without the reporter's signature).
-      local found='[]' number prefix login body
+      # (opened by another workflow, without the reporter's signature) and
+      # in NO_BODY (no body at all). A number in LONGER_LANE is the
+      # reporter's own issue for a lane whose name only starts with the
+      # one searched for, which a title search for the shorter name finds.
+      local found='[]' number prefix login body title
       while read -r number prefix; do
         [ -n "$number" ] || continue
         if [ "$search" = "\"$prefix\" in:title" ]; then
@@ -74,8 +80,11 @@ gh() {
 This issue is opened or updated by the `report` job in `.github/workflows/device-nightly.yml`.'
           case " ${BY_A_PERSON:-} " in *" $number "*) login=a-contributor ;; esac
           case " ${UNSIGNED:-} " in *" $number "*) body='- Run: an earlier run' ;; esac
-          found="$(jq -c --argjson n "$number" --arg t "$prefix at 0d119556fabc" --arg a "$login" --arg b "$body" \
+          title="$prefix at 0d119556fabc"
+          case " ${LONGER_LANE:-} " in *" $number "*) title="$prefix-b70 at 0d119556fabc" ;; esac
+          found="$(jq -c --argjson n "$number" --arg t "$title" --arg a "$login" --arg b "$body" \
             '. + [{number: $n, title: $t, author: {login: $a}, body: $b}]' <<<"$found")"
+          case " ${NO_BODY:-} " in *" $number "*) found="$(jq -c '.[-1].body = null' <<<"$found")" ;; esac
         fi
       done <<<"${OPEN_ISSUES:-}"
       jq -r "$filter" <<<"$found"
@@ -281,14 +290,58 @@ has "$t" 'COMMENT #3602'
 closes "$t" 0
 
 # Only the reporter's own issues are closed: not one a contributor opened
-# under the same title, and not one without the reporter's signature.
+# under the same title, not one without the reporter's signature, and not
+# one with no body, which is read as unsigned and does not end the report.
 t='copied titles stay open'
-BY_A_PERSON='3601' UNSIGNED='3602' OPEN_ISSUES='3601 nightly device suite failed: cuda
+BY_A_PERSON='3601' UNSIGNED='3602' NO_BODY='3606' OPEN_ISSUES='3601 nightly device suite failed: cuda
 3602 nightly device suite failed: cuda
+3606 nightly device suite failed: cuda
 3605 nightly device suite failed: cuda' report "$(needs "$(lane success passed)" "$(lane skipped)")"
 count "$t" 0
 closes "$t" 1
 has "$t" 'CLOSE #3605'
+
+# The same fence guards where a failure is filed. A contributor issue
+# under a copied title gets no comment: with no own issue open, a new
+# one is created instead.
+t='copied title gets a new issue, not a comment'
+BY_A_PERSON='3601' OPEN_ISSUES='3601 nightly device suite failed: cuda' report "$(needs "$(lane failure failed)" "$(lane skipped)")"
+count "$t" 1
+has "$t" 'CREATE nightly device suite failed: cuda at 5b46acb87abc'
+lacks "$t" 'COMMENT #3601'
+
+# The decoy sorts first, but an own signed issue also exists: the
+# comment lands on the own issue, not on the decoy.
+t='decoy first, own issue gets the comment'
+BY_A_PERSON='3601' OPEN_ISSUES='3601 nightly device suite failed: cuda
+3602 nightly device suite failed: cuda' report "$(needs "$(lane failure failed)" "$(lane skipped)")"
+count "$t" 1
+has "$t" 'COMMENT #3602'
+lacks "$t" 'COMMENT #3601'
+lacks "$t" 'CREATE nightly device suite failed: cuda'
+
+# An Actions-authored issue with no body reads as unsigned, like the
+# unsigned one above: no comment, a new issue is opened.
+t='null body reads as unsigned'
+NO_BODY='3601' OPEN_ISSUES='3601 nightly device suite failed: cuda' report "$(needs "$(lane failure failed)" "$(lane skipped)")"
+count "$t" 1
+has "$t" 'CREATE nightly device suite failed: cuda at 5b46acb87abc'
+lacks "$t" 'COMMENT #3601'
+
+# A title search for `cuda` also finds the reporter's own issue for a
+# lane named `cuda-b70`. That issue is the other lane's: a cuda failure
+# opens its own issue beside it, and a cuda pass leaves it open.
+t='another lane with a longer name gets no comment'
+LONGER_LANE='3601' OPEN_ISSUES='3601 nightly device suite failed: cuda' report "$(needs "$(lane failure failed)" "$(lane skipped)")"
+count "$t" 1
+has "$t" 'CREATE nightly device suite failed: cuda at 5b46acb87abc'
+lacks "$t" 'COMMENT #3601'
+
+t='another lane with a longer name is not closed'
+LONGER_LANE='3601 3602' OPEN_ISSUES='3601 nightly device suite failed: cuda
+3602 nightly device suite did not run: cuda' report "$(needs "$(lane success passed)" "$(lane skipped)")"
+count "$t" 0
+closes "$t" 0
 
 # A gh failure aborts the report; so does a result the script does not know.
 expect_fail() {
@@ -301,6 +354,15 @@ expect_fail() {
   closes "$1" 0
 }
 expect_fail 'the runs API fails' "$(needs "$(lane failure failed)" "$(lane success passed)")" api-fail
+# A failed verdict whose range cannot be read files no bug, so the lane's
+# "did not run" issue stays open: nothing is closed ahead of the report.
+OPEN_ISSUES='3602 nightly device suite did not run: cuda' \
+  expect_fail 'the runs API fails with a did-not-run issue open' "$(needs "$(lane failure failed)" "$(lane skipped)")" api-fail
+# A successful lane closes issues only on the suite's own passed outcome.
+OPEN_ISSUES='3601 nightly device suite failed: cuda' \
+  expect_fail 'a lane succeeded with no outcome' "$(needs "$(lane success)" "$(lane skipped)")"
+OPEN_ISSUES='3601 nightly device suite failed: cuda' \
+  expect_fail 'a lane succeeded with the busy outcome' "$(needs "$(lane success busy)" "$(lane skipped)")"
 expect_fail 'a lane has an unknown result' "$(needs "$(lane neutral)" "$(lane success passed)")"
 
 echo "report-device-nightly: all cases passed"

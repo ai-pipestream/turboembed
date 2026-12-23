@@ -43,12 +43,7 @@ pub(super) fn validate_annotation(ctx: &LayerCtx, i: usize, ann: &TypedAnnotatio
                 shared::target(ctx, "turbo:sentences", sentence)?;
             }
         }
-        Value::Word(w) => {
-            check_token_range(token_len, "word", lid, i, w.token_start, w.token_end)?;
-            if let Some(sub) = &w.subspan {
-                ctx.fragment("subspan", sub)?;
-            }
-        }
+        Value::Word(w) => words::check(ctx, i, w)?,
         Value::PhraseChunk(pc) => check_token_range(token_len, "phrase_chunk", lid, i, pc.token_start, pc.token_end)?,
         Value::Phrase(ph) => {
             check_token_range(token_len, "phrase", lid, i, ph.token_start, ph.token_end)?;

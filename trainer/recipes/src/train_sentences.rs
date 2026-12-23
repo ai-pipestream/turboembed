@@ -25,7 +25,10 @@ pub(super) fn train(argv: &[String], corpus_id: &str, dir: &Path, unrecorded: bo
     a.done()?;
 
     let t = Instant::now();
-    let corpus = read(corpus_id, dir, unrecorded)?;
+    let mut corpus = read(corpus_id, dir, unrecorded)?;
+    for docs in [&mut corpus.train, &mut corpus.dev, &mut corpus.test] {
+        *docs = std::mem::take(docs).into_iter().map(|d| d.into_source_boundary_v1()).collect::<Result<Vec<_>>>()?;
+    }
     let class = corpus.record.class()?;
     let mut train_s: Vec<_> = corpus.train.iter().flat_map(|d| d.train_passages(SENTENCES_PER_DOCUMENT)).collect();
     if max_train > 0 && max_train < train_s.len() {
@@ -38,7 +41,7 @@ pub(super) fn train(argv: &[String], corpus_id: &str, dir: &Path, unrecorded: bo
     let spec = HeadSpec {
         name: "sentences".into(),
         layer: "turboembed:sentences".into(),
-        kind: HeadKind::SentenceBoundary,
+        kind: HeadKind::SourceSentenceBoundaryV1,
         labels: vec!["inside".into(), "last".into()],
         scheme: Scheme::Tags,
         word_pooling: pooling,

@@ -16,6 +16,7 @@ pub(crate) mod time;
 pub(crate) mod unit;
 
 pub use time::{SPANISH_TIMES, SpanishTimes};
+pub use unit::is_amount_unit_word;
 
 /// Whether `word`, right after `semana santa`, goes on to name a place
 /// called for a saint: `santa fe`, `santa cruz`, `santa monica`. Only the
@@ -224,8 +225,13 @@ pub(crate) fn keep(rules: &[Rule], output: Output, node: &Node, ctx: &Ctx<'_>) -
 
 /// Whether the lexeme at `i` is a count: digits or a number word.
 pub(crate) fn counts(ctx: &Ctx<'_>, i: usize) -> bool {
-    ctx.lexeme(i).kind == Kind::Numeral
-        || SPANISH.lexicon().lookup(ctx.word(i)).iter().any(|e| matches!(e.dim, UNIT | TEEN | TENS | HUNDREDS | SCALE))
+    ctx.lexeme(i).kind == Kind::Numeral || is_cardinal_word(ctx.word(i))
+}
+
+/// Whether one folded word can be part of a spelled cardinal, including
+/// the hundreds and scales. The integer rules decide how they combine.
+pub fn is_cardinal_word(folded: &str) -> bool {
+    SPANISH.lexicon().lookup(folded).iter().any(|e| matches!(e.dim, UNIT | TEEN | TENS | HUNDREDS | SCALE))
 }
 
 /// Whether `raw` is a Spanish ordinal word, including a compound such as
@@ -248,14 +254,12 @@ pub fn is_ordinal_word(raw: &str) -> bool {
 /// grammar refuses on its first piece.
 pub fn is_number_word(raw: &str) -> bool {
     let folded: String = raw.chars().flat_map(char::to_lowercase).map(crate::engine::fold).collect();
-    let lex = SPANISH.lexicon();
-    let is_num = |w: &str| lex.lookup(w).iter().any(|e| matches!(e.dim, UNIT | TEEN | TENS | HUNDREDS | SCALE));
-    if is_num(&folded) {
+    if is_cardinal_word(&folded) {
         return true;
     }
     let mut cuts = Vec::new();
-    split::split(lex, &folded, &mut cuts);
-    cuts.first().is_some_and(|&at| is_num(&folded[..at as usize]))
+    split::split(SPANISH.lexicon(), &folded, &mut cuts);
+    cuts.first().is_some_and(|&at| is_cardinal_word(&folded[..at as usize]))
 }
 
 #[cfg(test)]

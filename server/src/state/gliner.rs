@@ -12,6 +12,7 @@ use crate::api::{
 };
 use crate::capabilities::Placement;
 use crate::config::Device;
+use crate::priority::PackageLanes;
 
 use super::PackageKind;
 
@@ -81,11 +82,12 @@ fn device_label(device: Device) -> String {
 
 fn load_core(
     served: &Served,
+    metrics: &Arc<crate::metrics::Metrics>,
     t: &Target<'_>,
     options: &EncoderOptions,
     asked: &str,
     backend: &str,
-) -> Result<LoadedPackage, LoadError> {
+) -> Result<(LoadedPackage, Arc<PackageLanes>), LoadError> {
     let map_err = |err: turbo::status::Error| {
         let message = if err.code == turbo::status::UNSUPPORTED_OPTION && !err.message.contains(asked) {
             format!("device {asked} ({backend}): {}", err.message)
@@ -95,20 +97,36 @@ fn load_core(
         failure(served, t.call, err.code, err.field, message)
     };
     // The model's sessions, as for a bundle: the package is loaded once and
-    // each call takes one of them, so that many calls encode at once.
+    // each call takes one of them, so that many calls encode at once. A
+    // call's encoder run asks the package's lanes for its session, as an
+    // embedding call asks its model's pool (`PackageLanes`).
     let sessions = served.config.sessions;
+    let lanes = |open: usize| {
+        // A reload's replacement keeps the series of the load it replaces.
+        let series = served.staged.as_ref().and_then(|s| s.series.clone()).unwrap_or_default();
+        PackageLanes::new(open, series, Arc::clone(metrics))
+    };
     match t.kind {
         PackageKind::Gliner => {
             let model = Manifest::open_package_on(t.path, options).and_then(|m| m.with_sessions(sessions));
-            Ok(LoadedPackage::Gliner(Arc::new(model.map_err(map_err)?)))
+            let model = model.map_err(map_err)?;
+            let lanes = lanes(model.encoder_session_statuses().len());
+            Ok((LoadedPackage::Gliner(Arc::new(model.with_run_gate(lanes.clone()))), lanes))
         }
         PackageKind::Gliner2 => {
             let model = Gliner2Relations::open_package_on(t.path, options).and_then(|m| m.with_sessions(sessions));
-            Ok(LoadedPackage::Relations(RelationPackage::Gliner2(Arc::new(model.map_err(map_err)?))))
+            let model = model.map_err(map_err)?;
+            let lanes = lanes(model.encoder_session_statuses().len());
+            Ok((
+                LoadedPackage::Relations(RelationPackage::Gliner2(Arc::new(model.with_run_gate(lanes.clone())))),
+                lanes,
+            ))
         }
         PackageKind::Glirel => {
             let model = GlirelRelations::open_package_on(t.path, options).and_then(|m| m.with_sessions(sessions));
-            Ok(LoadedPackage::Relations(RelationPackage::Glirel(Arc::new(model.map_err(map_err)?))))
+            let model = model.map_err(map_err)?;
+            let lanes = lanes(model.encoder_session_statuses().len());
+            Ok((LoadedPackage::Relations(RelationPackage::Glirel(Arc::new(model.with_run_gate(lanes.clone())))), lanes))
         }
     }
 }
@@ -166,7 +184,7 @@ fn load_on_device(
     t: &Target<'_>,
     index: u32,
     asked: &str,
-) -> Result<(LoadedPackage, Placement), LoadError> {
+) -> Result<(LoadedPackage, Option<Arc<PackageLanes>>, Placement), LoadError> {
     let rt = state.runtime().map_err(|f| LoadError {
         model: served.name.clone(),
         call: "turbo_runtime_create",
@@ -194,7 +212,7 @@ fn load_on_device(
             ),
         ));
     }
-    let loaded = if t.has_core {
+    let (loaded, lanes) = if t.has_core {
         let options = EncoderOptions {
             device: turbo_analysis_embed::Device::Index(index),
             precision: t.precision,
@@ -202,9 +220,11 @@ fn load_on_device(
             max_seq: served.config.max_seq,
             ..EncoderOptions::default()
         };
-        load_core(served, t, &options, asked, &backend)?
+        let (loaded, lanes) = load_core(served, &state.metrics, t, &options, asked, &backend)?;
+        (loaded, Some(lanes))
     } else if info.kind == turbo::TURBO_DEVICE_CPU {
-        load_cpu_fallback(served, t)?
+        // The CPU encoder itself holds no session, so nothing waits for one.
+        (load_cpu_fallback(served, t)?, None)
     } else {
         return Err(failure(
             served,
@@ -228,7 +248,7 @@ fn load_on_device(
         ),
     };
     let placement = placement_result(&served.name, read_back)?;
-    Ok((loaded, placement))
+    Ok((loaded, lanes, placement))
 }
 
 fn placement_result(model: &str, placement: crate::api::Result<Placement>) -> Result<Placement, LoadError> {
@@ -318,7 +338,7 @@ pub(super) fn load(state: &State, served: &Arc<Served>) -> Result<bool, LoadErro
     })?;
     let fail = |c, f| LoadError { model: served.name.clone(), call: c, failure: f, fields: &[] };
 
-    let (loaded, placement) = match served.config.device {
+    let (loaded, lanes, placement) = match served.config.device {
         Device::Select => {
             let accelerators = if target.has_core {
                 ranked_accelerators(rt, served.config.precision).map_err(|f| fail(call, f))?
@@ -341,6 +361,9 @@ pub(super) fn load(state: &State, served: &Arc<Served>) -> Result<bool, LoadErro
     };
 
     let _ = served.placement.set(placement);
+    if let Some(lanes) = lanes {
+        let _ = served.package_lanes.set(lanes);
+    }
     match loaded {
         LoadedPackage::Gliner(model) => {
             let _ = served.gliner.set(model);

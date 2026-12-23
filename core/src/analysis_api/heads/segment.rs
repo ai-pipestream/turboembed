@@ -144,7 +144,8 @@ impl EntityHead {
 /// of another kind: the sentences of every task come from it, so no rule
 /// splitter stands in for a head the analyzer cannot run.
 pub(super) fn open_sentences(bundle: &Bundle, spec: &HeadSpec) -> Result<SentenceBoundary> {
-    if let Err(m) = kind_of(spec, HeadKind::SentenceBoundary) {
+    if !spec.kind.is_sentence_boundary() {
+        let m = Missing::Kind { head: spec.name.clone(), kind: spec.kind };
         return Err(super::unsupported("sentence detection", "sentences", Some(&m)));
     }
     SentenceBoundary::load(bundle, &spec.name)
@@ -187,6 +188,11 @@ impl BundleHeads {
     /// Whether the bundle finds sentences with a head rather than rules.
     pub(crate) fn has_sentences(&self) -> bool {
         self.sentences.is_some()
+    }
+
+    /// Whether the head expects the private V1 source boundary stream.
+    pub(crate) fn source_sentence_input(&self) -> bool {
+        self.sentences.as_ref().is_some_and(|h| h.spec().kind == HeadKind::SourceSentenceBoundaryV1)
     }
 
     /// The sentences the bundle's sentence boundary head finds in a whole

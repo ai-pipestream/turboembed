@@ -51,10 +51,12 @@ pub(crate) async fn call(State(app): State<App>, req: Request) -> Response {
 /// The path of the one call the demo answers itself (demo/proto).
 pub const DESCRIBE: &str = "/turbo.demo.v1.DemoService/Describe";
 
-/// `DemoService/Describe`: the write methods the demo forwards and whether
-/// it has a user, behind the same gate as a forwarded call. The request
-/// is empty and is not read; the reply is a `DescribeResponse`, encoded
-/// here: field 1 once per path, field 2 when there is a user.
+/// `DemoService/Describe`: the write methods the demo forwards, whether
+/// it has a user, and the message and stream limits the page's upload
+/// builder must stay under, behind the same gate as a forwarded call. The
+/// request is empty and is not read; the reply is a `DescribeResponse`,
+/// encoded here: field 1 once per path, field 2 when there is a user,
+/// fields 3 and 4 the limits the demo was built with.
 pub(crate) async fn describe(State(app): State<App>, headers: HeaderMap) -> Response {
     let mut reply = match protocol(&headers) {
         Some(Protocol::Unary) => match app.gate.check(&headers) {
@@ -68,6 +70,10 @@ pub(crate) async fn describe(State(app): State<App>, headers: HeaderMap) -> Resp
                 if app.user.is_some() {
                     out.put_slice(&[2 << 3, 1]);
                 }
+                out.put_u8(3 << 3);
+                crate::user::put_varint(&mut out, app.limits.max_request_bytes as u64);
+                out.put_u8(4 << 3);
+                crate::user::put_varint(&mut out, app.limits.max_stream_bytes);
                 ([(header::CONTENT_TYPE, UNARY)], out.freeze()).into_response()
             }
             Err((code, msg)) => refuse(Protocol::Unary, Refusal(code, msg)),
@@ -329,7 +335,8 @@ fn end(status: Option<(Code, &str)>, meta: &MetadataMap) -> Bytes {
     envelope(2, format!("{{{}}}", parts.join(",")).as_bytes())
 }
 
-/// The server's `turbo-*` metadata (`turbo-code`, `turbo-field`), in order.
+/// All the server's ASCII `turbo-*` metadata, including `turbo-code`,
+/// `turbo-field` and repeated `turbo-licence` values, in order.
 pub(crate) fn turbo(meta: &MetadataMap) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for kv in meta.iter() {

@@ -48,6 +48,7 @@ pub mod detok;
 pub mod gliner;
 pub mod lattice;
 pub mod me;
+pub mod sentence_input;
 pub mod simple;
 pub mod uax29;
 pub mod unigram;

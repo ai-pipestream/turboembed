@@ -376,6 +376,28 @@ with 5.5.0 and the same script:
 
 The bundle with `4836f1a0` has manifest
 `95b891c032d691559e724d25ac71b75bf7c90434bb3286931bef7ff63857e6cb`.
+
+Both MiniLM recipes now pin a compiler image built with Dataflow
+Compiler 5.5.0 (Python 3.12, which is what the wheel's own pins need).
+Its HEF at `max` optimization, `2fe9d17a`, returned the same FP32
+output bytes as `4836f1a0` for all eight inputs, and so did its HEF at
+default optimization. In the same session on the same board:
+
+| HEF | Compiler | Optimization | p50, ms (two passes) | p95, ms (two passes) |
+|---|---|---|---:|---:|
+| `4836f1a0` | 5.4.0 | max | 7.37, 7.49 | 7.55, 7.61 |
+| `2fe9d17a` | 5.5.0 | max | 7.45, 7.38 | 7.61, 7.55 |
+| `2116c651` | 5.5.0 | default | 8.77, 8.77 | 9.33, 9.42 |
+
+5.5.0 is neither faster nor more accurate here; the pin moves so the
+conversion is on the release the boards run. The bundle with `2fe9d17a`
+has manifest
+`db765c26659e79ee95e603cddc6b932172cc07a9d0803725a441d7ff21da34f1`.
+
+5.5.0 also compiles a bias shared by the heads, `[1, 128]`, which 5.4.0
+refused. That HEF is not usable: its minimum token cosine was 0.2063,
+110 of 181 tokens were under 0.93, and it was no faster (8.65 and
+8.71 ms at default optimization).
 The Hailo-8 targets and the BGE recipes still compile the full bias;
 they have not been measured with one row.
 

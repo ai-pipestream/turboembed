@@ -80,9 +80,11 @@ async fn under_a_split_head_the_xpos_step_reads_the_words_and_fills_their_column
     let view = doc.require(&Key::<View>::DEFAULT).unwrap();
     let (tokens, words) = (doc.get::<Tokens>().unwrap(), doc.get::<Words>().unwrap());
     let sentences = doc.get::<Sentences>().unwrap();
-    let seqs = word_sequences(words, &HeadRunner::sequences(view, tokens, Some(sentences)).unwrap()).unwrap();
+    let seqs =
+        word_sequences(view.text(), tokens, words, &HeadRunner::sequences(view, tokens, Some(sentences)).unwrap())
+            .unwrap();
     let forms = word_forms(view, tokens, words, &seqs);
-    assert_eq!(forms[0], ["She", "did", "n't", "answer", "the", "second", "question"]);
+    assert_eq!(forms[0], ["She", "did", "n't", "answer", "the", "second", "question", "."]);
     let want = HeadRunner::open(&dir, Some("xpos"), PosTags::ID, &encoder_options(0)).unwrap().decode(&forms).unwrap();
     let xpos = word_xpos(&doc);
     let want_tags: Vec<u32> = want.iter().flat_map(|d| d.tags.iter().copied()).collect();

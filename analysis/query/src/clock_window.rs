@@ -7,23 +7,28 @@
 
 mod anchor;
 mod article;
+mod count_run;
 mod day_range;
 mod decade;
 mod dutch;
 mod entre;
 mod less_head;
 mod tail;
+mod year_pair;
 
 use crate::lang_model::{
     compose_es_accents, is_despues, is_es_business_day_qualifier, is_es_number_word, with_lowercase,
 };
 use anchor::{is_es_day_picker, is_es_holiday, iso_date_at, la_opens_holiday, picker_opens_holiday};
 pub(crate) use article::{approximate_after_day, article_clock};
+use count_run::cardinal_run_start;
+pub(crate) use count_run::duration_count_start;
 pub(crate) use day_range::{extend_day_range_head, token_is_spelled_hour};
 pub(crate) use decade::{bare_decade, bare_decade_end, extend_decade_tail};
 pub(crate) use dutch::splits_dutch_week;
 pub(crate) use less_head::{extend_less_than, extend_menos_head, joined_keeps_negation};
 pub(crate) use tail::{extend_clock_tail, finish_head, include_word_before_day_range, joined_bound, slash_day_trigger};
+pub(crate) use year_pair::spanish_year;
 
 fn token_at<'a>(text: &'a str, starts: &[u32], ends: &[u32], k: usize) -> &'a str {
     text.get(starts[k] as usize..ends[k] as usize).unwrap_or_default()
@@ -33,6 +38,9 @@ fn token_is(text: &str, starts: &[u32], ends: &[u32], k: usize, word: &str) -> b
     token_at(text, starts, ends, k).eq_ignore_ascii_case(word)
 }
 
+/// Bare years do not normally open Spanish windows: [`spanish_year`]
+/// keeps a year with its quarter or range frame, without making every
+/// `de` a trigger.
 fn token_has_digit(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
     token_at(text, starts, ends, k).bytes().any(|b| b.is_ascii_digit())
 }
@@ -60,6 +68,29 @@ pub(crate) fn peek_after_day(text: &str, starts: &[u32], ends: &[u32], lo: usize
     (is(link - 2, "el") || is(link - 2, "del"))
         && crate::spanish_clock::folded_word_eq(token(link - 1), "dia")
         && !turbo_grammar::engine::lexer::in_address(text, starts[hi] as usize, ends[hi] as usize)
+}
+
+/// Whether a Spanish window ends on `medio` or `media` and the word
+/// after it starts a count (`1 semana y media\ndocena`): the grammar
+/// decides from that word, so it parses one token past the end without
+/// opening a filter there. Any other next word (`y media zona horaria`)
+/// leaves the window as it stands.
+pub(crate) fn peek_after_half(text: &str, starts: &[u32], ends: &[u32], hi: usize) -> bool {
+    hi > 0
+        && hi < ends.len()
+        && (crate::spanish_clock::folded_word_eq(token_at(text, starts, ends, hi - 1), "media")
+            || crate::spanish_clock::folded_word_eq(token_at(text, starts, ends, hi - 1), "medio"))
+        && !turbo_grammar::engine::lexer::in_address(text, starts[hi] as usize, ends[hi] as usize)
+        && turbo_grammar::lang::half_starts_count(token_at(text, starts, ends, hi - 1), &text[ends[hi - 1] as usize..])
+}
+
+/// The parse end when the grammar decides from the next word: a half
+/// that starts a count wins first, and the bare-hour follower
+/// (`a las 2 personas`) is only tried behind it, never on its path.
+pub(crate) fn half_or_bare_end(text: &str, starts: &[u32], ends: &[u32], hi: usize) -> Option<usize> {
+    peek_after_half(text, starts, ends, hi)
+        .then(|| ends[hi] as usize)
+        .or_else(|| crate::spanish_clock::bare_hour_follower_end(text, starts, ends, hi))
 }
 
 /// Digit or spelled hour in the five tokens before `k` (`3 y media p. m.`).
@@ -251,17 +282,22 @@ pub(crate) fn split_before_cues(
             token(j).bytes().any(|b| b.is_ascii_digit())
                 || with_lowercase(token(j), |w| w == "un" || w == "una" || is_es_number_word(w))
         };
+        // A spelled count can run to several words (`dos mil`, `ciento
+        // veinte y cinco`) past the single-token list: a two-word run counts.
+        let counted =
+            |unit: usize| unit >= 1 && (counts(unit - 1) || cardinal_run_start(text, starts, ends, unit) + 1 < unit);
         // A half counts as well: `media hora`, `1 y media semanas`, and
         // after the hour in `1 hora y media`, a window that is parsed past
         // its end like one ending in `horas`.
         let (half, hour) = (|j: usize| is(j, &["medio", "media"]), |j: usize| is(j, &["hora", "horas"]));
-        if hour(k - 1) && (counts(k - 2) || half(k - 2))
+        if hour(k - 1) && (counted(k - 1) || half(k - 2))
             || k >= lo + 3 && half(k - 1) && is(k - 2, &["y"]) && hour(k - 3)
         {
             return true;
         }
-        let halved = k >= lo + 4 && half(k - 2) && is(k - 3, &["y"]) && counts(k - 4);
-        if !((counts(k - 2) || halved) && with_lowercase(token(k - 1), is_es_duration_unit)) {
+        let run = cardinal_run_start(text, starts, ends, k.saturating_sub(3));
+        let halved = k >= lo + 4 && half(k - 2) && is(k - 3, &["y"]) && (counts(k - 4) || k >= lo + 5 && run < k - 4);
+        if !((counted(k - 1) || halved) && with_lowercase(token(k - 1), is_es_duration_unit)) {
             return false;
         }
         // The object follows the cue and its `de`/`a` particle; a plain
