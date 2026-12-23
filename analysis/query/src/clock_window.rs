@@ -76,6 +76,15 @@ pub(crate) fn peek_after_half(text: &str, starts: &[u32], ends: &[u32], hi: usiz
         && turbo_grammar::lang::half_starts_count(token_at(text, starts, ends, hi - 1), &text[ends[hi - 1] as usize..])
 }
 
+/// The parse end when the grammar decides from the next word: a half
+/// that starts a count wins first, and the bare-hour follower
+/// (`a las 2 personas`) is only tried behind it, never on its path.
+pub(crate) fn half_or_bare_end(text: &str, starts: &[u32], ends: &[u32], hi: usize) -> Option<usize> {
+    peek_after_half(text, starts, ends, hi)
+        .then(|| ends[hi] as usize)
+        .or_else(|| crate::spanish_clock::bare_hour_follower_end(text, starts, ends, hi))
+}
+
 /// Digit or spelled hour in the five tokens before `k` (`3 y media p. m.`).
 fn hour_before(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
     (k.saturating_sub(5)..k)

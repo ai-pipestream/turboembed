@@ -12,9 +12,7 @@ use crate::lang_model::{
     with_lowercase,
 };
 use crate::last_verb::is_last_verb_cue;
-use crate::spanish_clock::{
-    bare_hour_follower_end, is_standalone_signed_clock, preceding_clock_sign, signed_window_end,
-};
+use crate::spanish_clock::{is_standalone_signed_clock, preceding_clock_sign, signed_window_end};
 
 mod day_pairs;
 mod phrases;
@@ -525,11 +523,9 @@ impl QueryTimeAnnotator {
             {
                 ends[tok_hi] as usize
             } else if self.is_spanish
-                && (crate::clock_window::peek_after_half(text, starts, ends, tok_hi)
-                    || bare_hour_follower_end(text, starts, ends, tok_hi).is_some())
+                && let Some(end) = crate::clock_window::half_or_bare_end(text, starts, ends, tok_hi)
             {
-                // The grammar decides the half and the bare-hour follower from the next word.
-                bare_hour_follower_end(text, starts, ends, tok_hi).unwrap_or_else(|| ends[tok_hi] as usize)
+                end // The grammar decides the half and `a las 2 personas` from the next word.
             } else {
                 byte_hi
             };
