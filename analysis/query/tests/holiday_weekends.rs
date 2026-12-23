@@ -374,7 +374,62 @@ fn spanish_holiday_weekends_with_an_article_resolve_to_the_holidays_weekend() {
     assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
 
-/// A relative word heading the weekend keeps it the relative weekend, and
+/// `el fin de semana de la <name or period>` (#4300): a name the grammar
+/// reads no holiday from leaves no mention, never the reference's own
+/// weekend, and `semana santa` reads as Holy Week alone. A relative week
+/// after `de la` names its weekend in one mention (`el fin de semana de
+/// la semana que viene`, `el fin de semana de la próxima semana`), and
+/// so does a past week; a dated week keeps its own reading. Both
+/// analyzers agree, as the grammar the query falls back to is the same.
+#[test]
+fn a_spanish_weekend_before_de_la_refuses_the_reference_weekend() {
+    let row = |surface: &str, start: &str, end: &str| {
+        vec![(surface.to_owned(), QueryComparisonOp::Range, day(start), day(end))]
+    };
+    let rows: &[(&str, Vec<Row>)] = &[
+        ("el fin de semana de la madre", vec![]),
+        ("fin de semana de la independencia", vec![]),
+        ("fin de semana del día de la madre", vec![]),
+        ("fin de semana de la semana santa", row("semana santa", "2027-03-21", "2027-03-29")),
+        (
+            "el fin de semana de la semana que viene",
+            row("el fin de semana de la semana que viene", "2026-07-25", "2026-07-27"),
+        ),
+        (
+            "el fin de semana de la próxima semana",
+            row("el fin de semana de la próxima semana", "2026-07-25", "2026-07-27"),
+        ),
+        (
+            "fin de semana de la semana que viene",
+            row("fin de semana de la semana que viene", "2026-07-25", "2026-07-27"),
+        ),
+        ("fin de semana de la próxima semana", row("fin de semana de la próxima semana", "2026-07-25", "2026-07-27")),
+        ("el finde de la semana que viene", row("finde de la semana que viene", "2026-07-25", "2026-07-27")),
+        ("fin de semana de la semana pasada", row("fin de semana de la semana pasada", "2026-07-11", "2026-07-13")),
+        ("el fin de semana de la semana del 20 de julio", row("la semana del 20 de julio", "2026-07-20", "2026-07-27")),
+        // Valid complements keep their readings.
+        ("el fin de semana de la navidad", row("el fin de semana de la navidad", "2026-12-25", "2026-12-28")),
+        (
+            "el próximo fin de semana de la navidad",
+            vec![
+                ("el próximo fin de semana".to_owned(), QueryComparisonOp::Range, day("2026-07-25"), day("2026-07-27")),
+                ("navidad".to_owned(), QueryComparisonOp::Range, day("2026-12-25"), day("2026-12-26")),
+            ],
+        ),
+    ];
+    let mut misses = Vec::new();
+    for lang in ["en", "es"] {
+        let analyzer = analyzer(lang);
+        for (query, want) in rows {
+            let got = temporal(&analyzer, query);
+            if got != *want {
+                misses.push(format!("{lang} {query:?}: got {got:?}, want {want:?}"));
+            }
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
 /// the holiday reads apart, as main reads these and as `el próximo fin de
 /// semana de navidad` reads without the article: the article opens no way
 /// to leave the relative word over. Past a paragraph break the word heads

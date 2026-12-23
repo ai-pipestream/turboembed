@@ -349,6 +349,17 @@ pub(super) fn b_period_rel(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::b_period_rel(v, c)
 }
 
+/// `el fin de semana de la semana que viene`: the weekend of the week
+/// the period names, one mention. Only a relative week qualifies: a dated
+/// week, Holy Week or a holiday's week names no weekend here, and the
+/// bare-weekend guard refuses the fallback.
+pub(super) fn b_weekend_of_week(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let DateSpec::Rel { grain: TimeGrain::Week, n } = crate::lang::en::time::date_of(c, v.last()?)? else {
+        return None;
+    };
+    emit_date(c, DateSpec::Rel { grain: TimeGrain::Weekend, n })
+}
+
 /// Whether `raw` is written as a Roman numeral, all in one case and as
 /// the subtractive rule spells its value: `XXXI` and `cd` are, `CIVIL`,
 /// `XIIII`, `IL` and `Xxi` are not.
