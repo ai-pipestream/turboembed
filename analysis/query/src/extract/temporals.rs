@@ -45,6 +45,22 @@ fn season_year(src: &str, span: Span) -> bool {
         && !turbo_grammar::engine::lexer::in_address(src, before.len(), before.len() + season.len())
 }
 
+/// Whether a money mention really starts at source offset `at`, in
+/// either money layer the document carries. The priced-minutes
+/// guard asks this before a code that is not in capitals may
+/// suppress minutes, so the call stays the money reader's own.
+fn money_starts_at(doc: &Document, at: usize) -> bool {
+    for key in [Key::<Money>::DEFAULT, GRAMMAR_MONEY] {
+        if let Some(m) = doc.get_key(&key) {
+            let view = m.spans.view();
+            if m.spans.iter().any(|(_, raw)| doc.to_source(view, raw).start as usize == at) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 fn is_subspan_of_money_or_quantity(doc: &Document, span: Span) -> bool {
     let span_len = span.end.saturating_sub(span.start);
     for key in [Key::<Money>::DEFAULT, GRAMMAR_MONEY] {
@@ -277,7 +293,9 @@ pub(super) fn extract_temporals(doc: &Document, pairs: &[super::day_pairs::Refus
                     continue;
                 }
                 // The 1200 of `max € 1200 min 60 m2` is a price.
-                if m.kind == TimeKind::Duration && super::min_after_price(doc.source(), span) {
+                if m.kind == TimeKind::Duration
+                    && super::min_after_price(doc.source(), span, |at| money_starts_at(doc, at))
+                {
                     continue;
                 }
                 if m.kind == TimeKind::Time && ordinal_mark_follows(doc.source(), span) {

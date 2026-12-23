@@ -144,6 +144,23 @@ fn a_price_with_a_code_before_min_stands() {
                 &[("max pln 1200", Lte, 1200.0), ("min 60 m2", Gte, 60.0)],
                 "appartement",
             ),
+            // Small codes the Dutch grammar itself reads as money
+            // open a price too, because a price really starts there.
+            (
+                "appartement max sek 1200 min 60 m2",
+                &[("max sek 1200", Lte, 1200.0), ("min 60 m2", Gte, 60.0)],
+                "appartement",
+            ),
+            (
+                "appartement max cad 1200 min 60 m2",
+                &[("max cad 1200", Lte, 1200.0), ("min 60 m2", Gte, 60.0)],
+                "appartement",
+            ),
+            (
+                "appartement max rub 1200 min 60 m2",
+                &[("max rub 1200", Lte, 1200.0), ("min 60 m2", Gte, 60.0)],
+                "appartement",
+            ),
             ("vriezer max CHF 200 min 18 gr", &[("max CHF 200", Lte, 200.0), ("min 18 gr", Eq, -18.0)], "vriezer"),
             (
                 "hotel max EUR 200 min EUR 50 per nacht",
@@ -275,6 +292,109 @@ fn dutch_a_maximum_in_any_currency_subtracts_nothing() {
             .unwrap();
         let (got, _) = filters(&analyzer, query);
         assert_eq!(got.last(), Some(&(surface.to_owned(), Gte, 800.0)), "{query}");
+    }
+}
+
+/// Three small letters before the count suppress the minutes only
+/// where a price is really read at that spot. A word that merely
+/// folds to some currency code (`top`, the Tongan pa'anga) and a
+/// code in small or mixed letters that opens no price here leave
+/// the minutes standing, as on main. The word twins `all`, `sek`,
+/// `cad` and `try` keep theirs too, without any list of words.
+#[test]
+fn small_letters_that_open_no_price_keep_their_minutes() {
+    rows(
+        "nl",
+        &[
+            ("top 10 min 5 sterren", &[("10 min", Eq, 600_000.0)], "top 5 sterren"),
+            ("massage eur 45 min 2 personen", &[("45 min", Eq, 2_700_000.0)], "massage eur 2 personen"),
+            ("eur 45 min 5 personen", &[("45 min", Eq, 2_700_000.0)], "eur 5 personen"),
+            ("massage Eur 45 min 2 personen", &[("45 min", Eq, 2_700_000.0)], "massage Eur 2 personen"),
+            ("massage eUr 45 min 2 personen", &[("45 min", Eq, 2_700_000.0)], "massage eUr 2 personen"),
+            (
+                "kamer max eur 45 min 5 nachten",
+                &[("45 min", Eq, 2_700_000.0), ("5 nachten", Eq, 432_000_000.0)],
+                "kamer max eur",
+            ),
+            (
+                "hotel max chf 200 min 2 nachten",
+                &[("200 min", Eq, 12_000_000.0), ("2 nachten", Eq, 172_800_000.0)],
+                "hotel max chf",
+            ),
+            ("sek 30 min 2 personen", &[("30 min", Eq, 1_800_000.0)], "sek 2 personen"),
+            ("cad 30 min 2 personen", &[("30 min", Eq, 1_800_000.0)], "cad 2 personen"),
+        ],
+    );
+    rows(
+        "en",
+        &[
+            ("top 10 min 5 exercises", &[("10 min", Eq, 600_000.0)], "top 5 exercises"),
+            ("top 10 min 5 star", &[("10 min", Eq, 600_000.0)], "top 5 star"),
+            ("top 5 min 10 abs workout", &[("5 min", Eq, 300_000.0)], "top 10 abs workout"),
+            ("Top 10 min 5 star", &[("10 min", Eq, 600_000.0)], "Top 5 star"),
+            ("tOp 10 min 5 star", &[("10 min", Eq, 600_000.0)], "tOp 5 star"),
+            ("yoga usd 30 min 5 classes", &[("30 min", Eq, 1_800_000.0)], "yoga usd 5 classes"),
+            ("yoga Usd 30 min 5 classes", &[("30 min", Eq, 1_800_000.0)], "yoga Usd 5 classes"),
+            ("yoga gbp 30 min 5 classes", &[("30 min", Eq, 1_800_000.0)], "yoga gbp 5 classes"),
+            ("run 5 km usd 20 min 30", &[("5 km", Eq, 5000.0), ("20 min", Eq, 1_200_000.0)], "run usd 30"),
+            ("all 30 min 5 ingredient meals", &[("30 min", Eq, 1_800_000.0)], "5 ingredient meals"),
+            ("try 20 min 5 moves", &[("20 min", Eq, 1_200_000.0)], "try 5 moves"),
+            ("cad 30 min 2 moves", &[("30 min", Eq, 1_800_000.0)], "cad 2 moves"),
+        ],
+    );
+    rows("es", &[("top 10 min 5 exercises", &[("10 min", Eq, 600_000.0)], "top 5 exercises")]);
+}
+
+/// The profile API keeps those minutes too: a length of time, and no
+/// price where none is read.
+#[test]
+fn the_profile_keeps_minutes_that_open_no_price() {
+    for (language, cases) in [
+        (
+            "nl",
+            &[
+                ("top 10 min 5 sterren", &[("10 min", 600_000_i64)][..], "top 5 sterren"),
+                ("massage eur 45 min 2 personen", &[("45 min", 2_700_000)][..], "massage eur 2 personen"),
+                (
+                    "kamer max eur 45 min 5 nachten",
+                    &[("45 min", 2_700_000), ("5 nachten", 432_000_000)][..],
+                    "kamer max eur",
+                ),
+            ][..],
+        ),
+        (
+            "en",
+            &[
+                ("top 10 min 5 exercises", &[("10 min", 600_000_i64)][..], "top 5 exercises"),
+                ("yoga usd 30 min 5 classes", &[("30 min", 1_800_000)][..], "yoga usd 5 classes"),
+            ][..],
+        ),
+    ] {
+        let profile = QueryAnalysisProfile::builder()
+            .with_default_language(language)
+            .with_reference_date(Date::new(2026, 7, 14).unwrap())
+            .build()
+            .unwrap();
+        let mut failures = Vec::new();
+        for &(query, want, free) in cases {
+            let analysis = profile.analyze(query).unwrap();
+            let got: Vec<(String, i64)> = analysis
+                .filters
+                .iter()
+                .map(|f| match &f.kind {
+                    FilterKind::Temporal(t) => (f.surface.clone(), t.duration_ms.unwrap_or_default()),
+                    other => panic!("{query}: {other:?}"),
+                })
+                .collect();
+            let want: Vec<(String, i64)> = want.iter().map(|&(s, v)| (s.to_owned(), v)).collect();
+            if (got.clone(), analysis.free_text.clone()) != (want.clone(), free.to_owned()) {
+                failures.push(format!(
+                    "{language}: {query}\n  got  {got:?} free {:?}\n  want {want:?} free {free:?}",
+                    analysis.free_text
+                ));
+            }
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
     }
 }
 
