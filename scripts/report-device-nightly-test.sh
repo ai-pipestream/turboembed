@@ -67,8 +67,10 @@ gh() {
       # Each is the reporter's own, but for the numbers in BY_A_PERSON
       # (opened by a contributor under the same title) and in UNSIGNED
       # (opened by another workflow, without the reporter's signature) and
-      # in NO_BODY (no body at all).
-      local found='[]' number prefix login body
+      # in NO_BODY (no body at all). A number in LONGER_LANE is the
+      # reporter's own issue for a lane whose name only starts with the
+      # one searched for, which a title search for the shorter name finds.
+      local found='[]' number prefix login body title
       while read -r number prefix; do
         [ -n "$number" ] || continue
         if [ "$search" = "\"$prefix\" in:title" ]; then
@@ -78,7 +80,9 @@ gh() {
 This issue is opened or updated by the `report` job in `.github/workflows/device-nightly.yml`.'
           case " ${BY_A_PERSON:-} " in *" $number "*) login=a-contributor ;; esac
           case " ${UNSIGNED:-} " in *" $number "*) body='- Run: an earlier run' ;; esac
-          found="$(jq -c --argjson n "$number" --arg t "$prefix at 0d119556fabc" --arg a "$login" --arg b "$body" \
+          title="$prefix at 0d119556fabc"
+          case " ${LONGER_LANE:-} " in *" $number "*) title="$prefix-b70 at 0d119556fabc" ;; esac
+          found="$(jq -c --argjson n "$number" --arg t "$title" --arg a "$login" --arg b "$body" \
             '. + [{number: $n, title: $t, author: {login: $a}, body: $b}]' <<<"$found")"
           case " ${NO_BODY:-} " in *" $number "*) found="$(jq -c '.[-1].body = null' <<<"$found")" ;; esac
         fi
@@ -323,6 +327,21 @@ NO_BODY='3601' OPEN_ISSUES='3601 nightly device suite failed: cuda' report "$(ne
 count "$t" 1
 has "$t" 'CREATE nightly device suite failed: cuda at 5b46acb87abc'
 lacks "$t" 'COMMENT #3601'
+
+# A title search for `cuda` also finds the reporter's own issue for a
+# lane named `cuda-b70`. That issue is the other lane's: a cuda failure
+# opens its own issue beside it, and a cuda pass leaves it open.
+t='another lane with a longer name gets no comment'
+LONGER_LANE='3601' OPEN_ISSUES='3601 nightly device suite failed: cuda' report "$(needs "$(lane failure failed)" "$(lane skipped)")"
+count "$t" 1
+has "$t" 'CREATE nightly device suite failed: cuda at 5b46acb87abc'
+lacks "$t" 'COMMENT #3601'
+
+t='another lane with a longer name is not closed'
+LONGER_LANE='3601 3602' OPEN_ISSUES='3601 nightly device suite failed: cuda
+3602 nightly device suite did not run: cuda' report "$(needs "$(lane success passed)" "$(lane skipped)")"
+count "$t" 0
+closes "$t" 0
 
 # A gh failure aborts the report; so does a result the script does not know.
 expect_fail() {
