@@ -109,6 +109,14 @@ pub struct EnglishUnits {
 /// The one instance; its lexicon and rules are put together on first use.
 pub static ENGLISH_UNITS: EnglishUnits = EnglishUnits { lexicon: OnceLock::new() };
 
+/// Whether `word`, in the lexer's lookup form, names an English measure
+/// or currency unit: the guard the signed-year bound reads (`> 2016 km`).
+pub(crate) fn measure_unit_word(word: &str) -> bool {
+    word.len() >= 2
+        && (lexicon::UNITS.iter().any(|w| w.word == word && crate::unit::is_measure(w.unit))
+            || lexicon::MONEY.iter().any(|w| w.word == word))
+}
+
 static RULES: OnceLock<Vec<Rule>> = OnceLock::new();
 
 impl Grammar for EnglishUnits {

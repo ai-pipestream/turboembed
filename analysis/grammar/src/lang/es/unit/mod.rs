@@ -16,6 +16,12 @@ pub struct SpanishUnits {
     lexicon: OnceLock<Lexicon>,
 }
 pub static SPANISH_UNITS: SpanishUnits = SpanishUnits { lexicon: OnceLock::new() };
+
+/// Whether `word`, in the lexer's lookup form, names a Spanish measure
+/// or currency unit: the guard the signed-year bound reads (`> 2016 km`).
+pub(crate) fn measure_unit_word(word: &str) -> bool {
+    crate::unit::is_measure_word(lexicon::WORDS, word)
+}
 static RULES: OnceLock<Vec<Rule>> = OnceLock::new();
 
 /// Words that make a bare `k` after an amount kelvin.

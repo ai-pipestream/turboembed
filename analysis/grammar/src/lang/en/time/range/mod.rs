@@ -68,3 +68,31 @@ use starting::{b_less_starting, b_more_starting};
 
 mod through;
 pub(in crate::lang) use through::{Joiners, NUMBERED, b_query_only, b_through_period, through_period};
+
+/// Whether the last child of `v` is a bare absolute year that the next
+/// lexeme continues into a quantity (`> 2016 km`): the number amounts a
+/// distance or another measure of the language's unit grammar, as the
+/// query's quantity layer reads it, so the sign compares nothing and
+/// the plain year stays. A counted move or a shifted point is no bare
+/// year, and a genuine year sign (`> 2016`) has no unit after it.
+pub(in crate::lang) fn year_amounts_a_quantity(v: &[Value], c: &Ctx<'_>, is_unit_word: fn(&str) -> bool) -> bool {
+    let Some(TimeValue::Point { point, .. }) = v.last().and_then(|value| tval(c, value)) else { return false };
+    let bare_year = matches!(point.date, DateSpec::Cal { year: YearRef::Abs(_), month: 0, day: 0, .. });
+    bare_year
+        && point.shift.is_zero()
+        && point.time == TimeOfDay::None
+        && c.after().is_some_and(|next| c.joins_previous(next) && is_unit_word(c.word(next)))
+}
+
+/// A `>` or `<` bound of a bare year that a measure or currency word
+/// follows declines (`> 2016 km`), as the query's quantity layer reads
+/// the phrase; `>=` and `<=` keep their bound, as the query keeps them,
+/// and [`signed_bound`] holds the sign's own guards.
+pub(in crate::lang) fn signed_gt_lt(
+    v: &[Value],
+    c: &Ctx<'_>,
+    is_unit_word: fn(&str) -> bool,
+    bound: crate::engine::Build,
+) -> Option<Value> {
+    (!year_amounts_a_quantity(v, c, is_unit_word)).then(|| signed_bound(v, c, bound))?
+}

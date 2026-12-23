@@ -471,8 +471,12 @@ static AFTER_COUNTED: &[Rule] = &[
     rr("moded_le", MODED, &[word("<"), word("="), opt_word("the"), node(DPOINT)], |v, c| signed_bound(v, c, b_until)),
     rr("moded_le_sym", MODED, &[word("\u{2264}"), opt_word("the"), node(DPOINT)], |v, c| signed_bound(v, c, b_until)),
     rr("moded_le_slant", MODED, &[word("\u{2a7d}"), opt_word("the"), node(DPOINT)], |v, c| signed_bound(v, c, b_until)),
-    rr("moded_gt", MODED, &[word(">"), opt_word("the"), node(DPOINT)], |v, c| signed_bound(v, c, b_after)),
-    rr("moded_lt", MODED, &[word("<"), opt_word("the"), node(DPOINT)], |v, c| signed_bound(v, c, b_before)),
+    rr("moded_gt", MODED, &[word(">"), opt_word("the"), node(DPOINT)], |v, c| {
+        signed_gt_lt(v, c, crate::lang::en::unit::measure_unit_word, b_after)
+    }),
+    rr("moded_lt", MODED, &[word("<"), opt_word("the"), node(DPOINT)], |v, c| {
+        signed_gt_lt(v, c, crate::lang::en::unit::measure_unit_word, b_before)
+    }),
     rr("moded_or_later", MODED, &[node(DPOINT), word("or"), word("later")], b_since_after),
     rr("moded_clock_or_earlier", MODED, &[node(CLOCK), word("or"), word("earlier")], super::modifiers::b_or_earlier),
     rr(

@@ -18,6 +18,12 @@ pub struct DutchUnits {
 pub static DUTCH_UNITS: DutchUnits = DutchUnits { lexicon: OnceLock::new() };
 static RULES: OnceLock<Vec<Rule>> = OnceLock::new();
 
+/// Whether `word`, in the lexer's lookup form, names a Dutch measure or
+/// currency unit: the guard the signed-year bound reads (`> 2016 km`).
+pub(crate) fn measure_unit_word(word: &str) -> bool {
+    crate::unit::is_measure_word(lexicon::WORDS, word)
+}
+
 impl Grammar for DutchUnits {
     fn name(&self) -> &'static str {
         "nl-units"

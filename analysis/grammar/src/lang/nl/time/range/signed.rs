@@ -5,7 +5,7 @@
 
 use crate::engine::{Rule, node, word};
 use crate::lang::en::time::r;
-use crate::lang::en::time::range::{self as en, signed_bound};
+use crate::lang::en::time::range::{self as en, signed_bound, signed_gt_lt};
 
 use super::super::{DPOINT, MODED};
 
@@ -25,6 +25,10 @@ pub(in crate::lang::nl::time) static RULES: &[Rule] = &[
     rr("moded_le", MODED, &[word("<"), word("="), node(DPOINT)], |v, c| signed_bound(v, c, en::b_until)),
     rr("moded_le_sym", MODED, &[word("\u{2264}"), node(DPOINT)], |v, c| signed_bound(v, c, en::b_until)),
     rr("moded_le_slant", MODED, &[word("\u{2a7d}"), node(DPOINT)], |v, c| signed_bound(v, c, en::b_until)),
-    rr("moded_gt", MODED, &[word(">"), node(DPOINT)], |v, c| signed_bound(v, c, en::b_after)),
-    rr("moded_lt", MODED, &[word("<"), node(DPOINT)], |v, c| signed_bound(v, c, en::b_before)),
+    rr("moded_gt", MODED, &[word(">"), node(DPOINT)], |v, c| {
+        signed_gt_lt(v, c, crate::lang::nl::unit::measure_unit_word, en::b_after)
+    }),
+    rr("moded_lt", MODED, &[word("<"), node(DPOINT)], |v, c| {
+        signed_gt_lt(v, c, crate::lang::nl::unit::measure_unit_word, en::b_before)
+    }),
 ];

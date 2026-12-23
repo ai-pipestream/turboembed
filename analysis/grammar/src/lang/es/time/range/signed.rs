@@ -8,7 +8,7 @@ use crate::engine::{Ctx, Rule, node, word};
 use crate::value::Value;
 
 use super::super::{ART, BARE, DPOINT, HOUR_ART, MODED};
-use super::{en, rr, signed_bound};
+use super::{en, rr, signed_bound, signed_gt_lt};
 
 /// `> las 3`: after a sign, `la` or `las` and a bare hour are a clock
 /// only where the clause ends (see [`super::super::symbolic_bare_allowed`]),
@@ -35,10 +35,18 @@ pub(super) static RULES: &[Rule] = &[
     rr("moded_le_slant_art", MODED, &[word("\u{2a7d}"), node(ART), node(DPOINT)], |v, c| {
         signed_bound(v, c, en::b_until)
     }),
-    rr("moded_gt", MODED, &[word(">"), node(DPOINT)], |v, c| signed_bound(v, c, en::b_after)),
-    rr("moded_gt_art", MODED, &[word(">"), node(ART), node(DPOINT)], |v, c| signed_bound(v, c, en::b_after)),
-    rr("moded_lt", MODED, &[word("<"), node(DPOINT)], |v, c| signed_bound(v, c, en::b_before)),
-    rr("moded_lt_art", MODED, &[word("<"), node(ART), node(DPOINT)], |v, c| signed_bound(v, c, en::b_before)),
+    rr("moded_gt", MODED, &[word(">"), node(DPOINT)], |v, c| {
+        signed_gt_lt(v, c, crate::lang::es::unit::measure_unit_word, en::b_after)
+    }),
+    rr("moded_gt_art", MODED, &[word(">"), node(ART), node(DPOINT)], |v, c| {
+        signed_gt_lt(v, c, crate::lang::es::unit::measure_unit_word, en::b_after)
+    }),
+    rr("moded_lt", MODED, &[word("<"), node(DPOINT)], |v, c| {
+        signed_gt_lt(v, c, crate::lang::es::unit::measure_unit_word, en::b_before)
+    }),
+    rr("moded_lt_art", MODED, &[word("<"), node(ART), node(DPOINT)], |v, c| {
+        signed_gt_lt(v, c, crate::lang::es::unit::measure_unit_word, en::b_before)
+    }),
     rr("moded_ge_art_bare", MODED, &[word(">"), word("="), node(HOUR_ART), node(BARE)], |v, c| {
         signed_bare(v, c, 2, en::b_since)
     }),

@@ -415,6 +415,16 @@ where they choose a reading:
   glued after another operator sign (`->`, `=>`, `<>`, `!>`) compares
   nothing: `2015 -> 2016` is two years. `TimeAnnotator` version 41
   marks this reading.
+  A `>` or `<` before a year that a measure or currency word follows
+  compares nothing: `> 2016 km` is the plain year 2016 in a document, as a
+  query reads the distance and no time. `>=` and `<=` keep their bound, as
+  the query keeps them, and a time word after the year (`> 2016 min`) is
+  no quantity. A relation word stays on its paragraph: a blank line
+  between the word and the time leaves the time plain in a document and a
+  query (`before\n\nnext week` is `next week`), as it does after the
+  article (`before the\n\n1990s` is `1990s`), while one line break keeps
+  the bound; a timestamp still takes its relation word from the line
+  above in a query, as it does on one line.
 - In English, Spanish and Dutch, a sign before an extended calendar
   timestamp bounds it at its written clock, which is an instant:
   `> 2026-07-14T15:00` is after 15:00:00 and `<= 2026-07-14T15:00` is up
