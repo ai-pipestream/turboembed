@@ -113,7 +113,7 @@ fn moved(c: &Ctx<'_>, d: Duration, base: &Value, to: &[&str]) -> Option<Value> {
     // the move starts from. The move that was always read keeps the
     // reading of the head's rule (`at most 2 days after today`); after
     // any other move the length keeps its head and the point its bound.
-    if !alone && !always && upper_head(&lead) {
+    if !alone && !always && upper_head(c, &lead) {
         return None;
     }
     // Hours from a day followed by a part of it or a clock (`3 hours after
@@ -149,12 +149,17 @@ pub(in crate::lang) fn has_span(c: &Ctx<'_>, v: &Value) -> bool {
 
 /// Whether the head before the match states an upper bound: `at most`,
 /// `under`, `no more than`, Spanish `como máximo` and `no más de`.
-fn upper_head(lead: &[&str]) -> bool {
-    let cue = match lead {
-        [.., "no", "mas" | "más", "de"] => Some(ComparisonCue::Lte),
-        _ => comparison_cue(lead).map(|(_, cue)| cue),
+fn upper_head(c: &Ctx<'_>, lead: &[&str]) -> bool {
+    let Some((n, ComparisonCue::Lt | ComparisonCue::Lte)) = (match lead {
+        [.., "no", "mas" | "más", "de"] => Some((3, ComparisonCue::Lte)),
+        _ => comparison_cue(lead),
+    }) else {
+        return false;
     };
-    matches!(cue, Some(ComparisonCue::Lt | ComparisonCue::Lte))
+    // A limit on a previous line or across an address cannot take the
+    // duration, so it must not split an otherwise valid move.
+    let head = Ctx { end: c.start + 1, ..*c };
+    crate::time::comparison::horizontal_gaps(&head, c.start - n)
 }
 
 /// Whether the match stops inside a clock written with a colon or a full

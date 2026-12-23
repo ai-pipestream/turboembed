@@ -132,13 +132,27 @@ fn a_fraction_that_would_leave_its_head_in_free_text_reads_nothing() {
         "menos de 1,5 días antes de hoy",
         "menos de hace 1,5 días",
         "minder dan 1,5 dag voor vandaag",
+    ]);
+}
+
+/// Dutch now consumes these heads with the whole move (see
+/// `dutch_negated_heads`). Other profiles must still not read a date.
+#[test]
+fn dutch_limits_without_a_dutch_grammar_do_not_strand_a_date() {
+    for query in [
         "minstens 1,5 dag na vandaag",
         "hoogstens 1,5 dag voor vandaag",
         "maximaal 1,5 dag na vandaag",
         "minimaal 1,5 dag na vandaag",
-    ]);
-    // The Dutch profile reads `1,5 dag` here as an age, as main does.
-    no_date(&["ten minste 1,5 dag na vandaag", "ten hoogste 1,5 dag na vandaag"]);
+        "ten minste 1,5 dag na vandaag",
+        "ten hoogste 1,5 dag na vandaag",
+        "hooguit 1,5 dag na vandaag",
+    ] {
+        for language in ["en", "es", "it", "pt"] {
+            let got = rows(&analyzer(language), query);
+            assert!(got.0.is_empty(), "{language} {query}: {got:?}");
+        }
+    }
 }
 
 #[test]
