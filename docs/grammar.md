@@ -733,7 +733,10 @@ where they choose a reading:
   at the instant it lands on: `between Monday and 1.5 days after today`
   and `entre el lunes y 1,5 días después de hoy` run from 2026-07-13
   to the end of that hour, 2026-07-15 13:00, where `between Monday and
-  2 days after today` is the days from 2026-07-13 to 2026-07-16. An
+  2 days after today` is the days from 2026-07-13 to 2026-07-16. A
+  second bound named at the start of a day ends at that midnight:
+  `between 1.5 days after today and the start of Friday` ends
+  2026-07-17 00:00, while `Friday` alone includes its whole day. An
   inverted candidate (`between tomorrow and 0.5 days after today`)
   reads as its two mentions on their own instead, and `now` never
   bounds such a range. Nor does the range form where its second bound
