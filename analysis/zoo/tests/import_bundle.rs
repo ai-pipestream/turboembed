@@ -283,6 +283,71 @@ fn the_command_adds_a_bundle_to_an_index_file_and_replaces_it_by_id() {
     }
     let (ok, _, err) = zoo(&home, &["import-bundle", bert, "--id", "tiny"]);
     assert!(!ok && err.contains("--base is required"), "{err}");
+
+    // A revision cannot silently alter licence, training-data provenance,
+    // origin, language, or explicit --version on an existing artifact id.
+    let before = fs::read_to_string(file).unwrap();
+    let (ok, _, err) = run(
+        fixed,
+        "tiny",
+        &[
+            "--into",
+            file,
+            "--trained-on",
+            "UD_English-GUM",
+            "CC-BY-NC-SA-4.0",
+            "https://example.org/gum/LICENSE",
+            "--origin",
+            "https://models.example.org/bundles",
+            "--revision",
+            "2026-06-01",
+            "--reason",
+            "Re-trained on non-commercial data.",
+        ],
+    );
+    assert!(!ok && err.contains("changes licence, training data, class, attribution or origin"), "{err}");
+    assert_eq!(fs::read_to_string(file).unwrap(), before);
+
+    let mit_bundle = copy_of_tiny_bert("mit-rev");
+    let manifest_text = fs::read_to_string(mit_bundle.join("manifest.json")).unwrap();
+    fs::write(mit_bundle.join("manifest.json"), manifest_text.replacen(r#""Apache-2.0""#, r#""MIT""#, 1)).unwrap();
+    let (ok, _, err) = run(
+        mit_bundle.to_str().unwrap(),
+        "tiny",
+        &["--into", file, "--revision", "2026-06-02", "--reason", "Re-seal under MIT."],
+    );
+    assert!(!ok && err.contains("changes licence, training data, class, attribution or origin"), "{err}");
+
+    let (ok, _, err) = zoo(
+        &home,
+        &[
+            "import-hf",
+            "owner/repo",
+            "af146a9213260f30554ba972a9c79d6053b84ad0",
+            "--id",
+            "tiny",
+            "--kind",
+            "KIND_MODEL",
+            "--format",
+            "FORMAT_BUNDLE",
+            "--license",
+            "Apache-2.0",
+            "--license-terms",
+            "https://models.example.org/bundles/tiny/LICENSE",
+            "--attribution",
+            "Example attribution for tiny.",
+            "--version",
+            "2",
+            "--into",
+            file,
+            "--revision",
+            "2026-06-03",
+            "--reason",
+            "Mismatched explicit version.",
+        ],
+    );
+    assert!(!ok && err.contains("differs from published version"), "{err}");
+    assert_eq!(fs::read_to_string(file).unwrap(), before);
 }
 
 /// An index of one entry the zoo refuses (a no-derivatives licence) and

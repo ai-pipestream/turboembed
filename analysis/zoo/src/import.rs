@@ -226,6 +226,29 @@ pub fn add_revision_to(
             ),
         });
     }
+    if held.license != entry.license
+        || held.license_terms != entry.license_terms
+        || held.trained_on != entry.trained_on
+        || held.class != entry.class
+        || held.attribution != entry.attribution
+        || held.origin != entry.origin
+    {
+        return Err(ZooError::Import {
+            id: entry.id,
+            message: format!(
+                "revision {date} changes licence, training data, class, attribution or origin; \
+                 publish a new artifact id or match the published provenance"
+            ),
+        });
+    }
+    if held.component != entry.component || held.language != entry.language {
+        return Err(ZooError::Import {
+            id: entry.id,
+            message: format!(
+                "revision {date} changes component or language; publish a new artifact id or match the published entry"
+            ),
+        });
+    }
     let bundle_override = (entry.bundle != held.bundle).then_some(entry.bundle).flatten();
     held.revisions.push(Revision { date, reason: reason.into(), bundle: bundle_override, files: entry.files });
     let written = Index::to_canonical_json(&artifacts);
