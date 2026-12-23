@@ -70,7 +70,7 @@ from onnxsim import simplify
 from tokenizers import Tokenizer
 
 # The bias for a dropped key: exp(-100) underflows to 0 in the softmax.
-# The hailo backend writes the same value (core/hailo/embed.cpp).
+# The hailo backend writes the same value (core/hailo/frames.cpp).
 MASKED = -100.0
 
 # The targets whose HEF takes one row of bias a head, [heads, 1, seq],

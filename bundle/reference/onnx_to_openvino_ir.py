@@ -240,7 +240,7 @@ def refuse_above(xml_path, cap):
 
 
 # The bias a dropped key gets. exp(-100) underflows to 0 in the softmax.
-# The same value the Hailo backend writes (core/hailo/embed.cpp).
+# The same value the Hailo backend writes (core/hailo/frames.cpp).
 MASKED = -100.0
 
 # How far the ONNX cut may be from the export on a kept position, in f32,
