@@ -35,6 +35,17 @@ pub(in crate::lang) fn after_within(c: &Ctx<'_>) -> bool {
     matches!(head_words(c).as_slice(), [.., "within" | "binnen"] | [.., "dentro", "de"])
 }
 
+/// Whether the match opens right after `for` and moves its length `d`, a
+/// fraction of a second, `from` a point. A whole length reads a window
+/// there (`for 2 seconds from tomorrow`), and a window of a fraction of a
+/// second has no end inside a second, so no point is moved either: the
+/// words of `for 1.5 seconds from now` read as they would with no move.
+pub(in crate::lang) fn fraction_opens_a_for_window(c: &Ctx<'_>, d: &Duration) -> bool {
+    d.subsecond().is_some_and(|(_, rest)| rest != 0)
+        && matches!(head_words(c).as_slice(), [.., "for"])
+        && (c.start..c.end).any(|i| c.word(i) == "from")
+}
+
 /// A point moved after or before another, which may be a day already
 /// moved or a clock, as `moved_point` moves it: `3 hours after today` is
 /// three hours from now, `3 days after 2 days ago` is tomorrow, `3 hours after
@@ -64,6 +75,9 @@ pub(in crate::lang) fn after_within(c: &Ctx<'_>) -> bool {
 /// and `tomorrow at 9 p.m. to friday` is not moved without its full stop.
 fn moved(c: &Ctx<'_>, d: Duration, base: &Value, to: &[&str]) -> Option<Value> {
     let (point, d) = (plain(c, base)?, d.for_shift());
+    if fraction_opens_a_for_window(c, &d) {
+        return None;
+    }
     // From a clock or `now` the move is exact, as `more than` moves it: a
     // fraction of a day or a week is that many hours (`half a week after
     // 2 hours ago` is 84 hours on). A length with no exact span (`1.25
@@ -131,10 +145,12 @@ fn moved(c: &Ctx<'_>, d: Duration, base: &Value, to: &[&str]) -> Option<Value> {
 }
 
 /// Whether the length `v` moves a day to a day: whole units (`3 meses`) or
-/// a length with an exact span (`1,5 días`). A fraction of a month or a
-/// year (`1,5 meses`) has neither, so a move by it lands nowhere.
+/// a length with an exact span (`1,5 días`, `1,5 segundos`). A fraction of
+/// a month or a year (`1,5 meses`) has neither, so a move by it lands
+/// nowhere.
 pub(in crate::lang) fn has_span(c: &Ctx<'_>, v: &Value) -> bool {
-    duration_of(c, v).is_some_and(|d| d.exact().is_some() || d.parts().iter().all(|&(_, k)| k % MILLI == 0))
+    duration_of(c, v)
+        .is_some_and(|d| d.exact_to_the_milli().is_some() || d.parts().iter().all(|&(_, k)| k % MILLI == 0))
 }
 
 /// Whether the head before the match states an upper bound: `at most`,
@@ -228,7 +244,7 @@ pub(super) fn moves_from_now(point: Point, d: &Duration) -> bool {
 /// 12:00, whatever the time now.
 fn day_move(c: &Ctx<'_>, v: &[Value], after: bool) -> Option<(Point, Duration, Point)> {
     let written = duration_of(c, &v[0])?.for_shift();
-    let d = written.exact()?;
+    let d = written.exact_to_the_milli()?;
     let TimeValue::Point { point: raw, modifier, clip: false } = tval(c, v.last()?)? else { return None };
     let point = landed(raw);
     if !modifier.is_none() || !point.shift.is_zero() || !point.date.is_day() || point.time != TimeOfDay::None {
@@ -247,13 +263,14 @@ fn day_move(c: &Ctx<'_>, v: &[Value], after: bool) -> Option<(Point, Duration, P
 /// The exact length a point at a clock or `now` moves by. A clock with no
 /// date moves only by a length written in clock units: `1.5 days after
 /// 5pm`, like `2 days after 5pm`, names no day, so the 36 hours are not
-/// counted from it.
+/// counted from it. A fraction of a second is kept: `1.5 seconds after
+/// 5pm` lands inside 17:00:01 and reads that second.
 fn exact_from(point: &Point, d: &Duration) -> Option<Duration> {
     let bare_clock = matches!(point.time, TimeOfDay::Clock(_)) && point.date == DateSpec::None;
     if bare_clock && !d.parts().iter().all(|(unit, _)| unit.is_clock()) {
         return None;
     }
-    d.exact()
+    d.exact_to_the_milli()
 }
 
 /// The same for a clock or a point that is no plain day: the point, the
@@ -287,6 +304,44 @@ fn point_move(c: &Ctx<'_>, v: &[Value], after: bool) -> Option<(Point, Duration,
     Some((point, d, moved))
 }
 
+/// Keep the Dutch comparison through `dan` on one line. The length and
+/// its anchor can then cross one line break like any other move.
+fn negated_head(c: &Ctx<'_>) -> Option<usize> {
+    let head = past_cue_hyphen(c, c.start)?;
+    let link = past_cue_hyphen(c, head)?;
+    let end = if c.word(c.start) == "niet" { link + 1 } else { head + 1 };
+    crate::time::comparison::horizontal_gaps(&Ctx { end, ..*c }, c.start).then_some(head)
+}
+
+/// `niet minder dan 3 uur geleden` includes the instant three hours
+/// ago and earlier times. `niet meer dan` includes it and later times.
+pub(in crate::lang) fn b_niet_ago(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let head = negated_head(c)?;
+    let point = crate::lang::en::time::compose::moved_from_now(duration_of(c, &v[0])?, true);
+    let relation = if c.word(head) == "meer" { Relation::Since } else { Relation::Until };
+    emit(c, TimeValue::Point { point, modifier: Modifier::relation(relation), clip: false })
+}
+
+/// `niet meer dan` reverses the strict comparison at a moved day. As
+/// with spaced `niet meer dan`, a bare clock keeps its own bound.
+fn no_more_day(v: &[Value], c: &Ctx<'_>, after: bool) -> Option<Value> {
+    negated_head(c)?;
+    let (_, _, point) = day_move(c, v, after).or_else(|| {
+        // `vanaf nu` moves from now. A bare clock is a separate bound.
+        point_move(c, v, after).filter(|(base, _, _)| base.time == TimeOfDay::Now)
+    })?;
+    let relation = if after { Relation::Until } else { Relation::Since };
+    emit(c, TimeValue::Point { point, modifier: Modifier::relation(relation), clip: false })
+}
+
+pub(in crate::lang) fn b_no_more_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    no_more_day(v, c, true)
+}
+
+pub(in crate::lang) fn b_no_more_before_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    no_more_day(v, c, false)
+}
+
 /// `no less than 3 hours after today`, `no-less-than 3 days after today`,
 /// `no menos de 3 horas después de hoy`, in every joining the rules admit.
 /// From a clock the bound starts at the moved clock: `no less than 3
@@ -296,9 +351,7 @@ fn point_move(c: &Ctx<'_>, v: &[Value], after: bool) -> Option<(Point, Duration,
 /// many hours, as in [`shifted`]: `no less than 1.5 days after today` is
 /// from tomorrow at 12:00.
 pub(in crate::lang) fn b_no_less_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let less = past_cue_hyphen(c, c.start)?;
-    crate::time::comparison::horizontal_gaps(&Ctx { end: less + 1, ..*c }, c.start).then_some(())?;
-    past_cue_hyphen(c, less)?;
+    negated_head(c)?;
     let point = match day_move(c, v, true) {
         Some((.., moved)) => moved,
         None => point_move(c, v, true)?.2,
@@ -312,9 +365,7 @@ fn no_less_before(v: &[Value], c: &Ctx<'_>, clock: bool) -> Option<Value> {
     if !point.shift.is_zero() {
         return None;
     }
-    let less = past_cue_hyphen(c, c.start)?;
-    crate::time::comparison::horizontal_gaps(&Ctx { end: less + 1, ..*c }, c.start).then_some(())?;
-    past_cue_hyphen(c, less)?;
+    negated_head(c)?;
     let point = match day_move(c, v, false) {
         Some((.., moved)) => moved,
         None if clock => point_move(c, v, false)?.2,
@@ -362,6 +413,14 @@ pub(in crate::lang) fn b_no_less_before_day(v: &[Value], c: &Ctx<'_>) -> Option<
 /// hours after 5pm` is 17:00 to 20:00.
 pub(super) fn shifted(c: &Ctx<'_>, v: &[Value], more: bool, after: bool) -> Option<Value> {
     let raw = duration_of(c, &v[0])?.for_shift();
+    // A window ends on a whole second, so a length with a fraction of a
+    // second makes none (`less than 0.5 seconds after 5pm`): the length
+    // and the point keep their own readings. A bound on the moved point
+    // still reads the second it lands in (`more than 1.5 seconds after
+    // 5pm`).
+    if !more && raw.subsecond().is_none_or(|(_, rest)| rest != 0) {
+        return None;
+    }
     let Some((point, d, moved)) = day_move(c, v, after) else { return shifted_point(c, v, more, after) };
     if more {
         let relation = if after { Relation::After } else { Relation::Before };

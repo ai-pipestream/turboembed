@@ -5,7 +5,8 @@
 
 use turbo_analysis_layers::{Modifier, Portion, TimeGrain};
 
-use crate::engine::{Build, Ctx, Grammar, Item, Kind, Rule, node, opt_word, word};
+use crate::engine::rule::opt_separator;
+use crate::engine::{Build, Ctx, Grammar, Item, Kind, Rule, node, opt_glued_word, opt_word, word};
 use crate::lang::en::time::clock::part_value;
 use crate::lang::en::time::date::unit_grain;
 use crate::lang::en::time::duration::{duration_of, length};
@@ -277,6 +278,21 @@ const fn rr(name: &'static str, dim: crate::engine::Dim, items: &'static [Item],
     r(name, dim, 0, items, build)
 }
 
+/// The two gaps in `niet minder dan` and `niet meer dan` admit the
+/// joiners used by `no less than`, including doubled invisible separators.
+/// Keep the source lexemes for spans.
+macro_rules! negated_move {
+    ($head:literal, $($tail:expr),+) => {
+        &[
+            word("niet"),
+            opt_separator(), opt_separator(), Item::GluedDash,
+            word($head),
+            opt_separator(), opt_separator(), opt_glued_word("-"),
+            word("dan"), node(DUR), $($tail),+
+        ]
+    };
+}
+
 pub(super) static RULES: &[Rule] = &[
     rr("to", TO, &[word("tot")], en::b_empty),
     rr("to_including", TO, &[word("tot"), word("en"), word("met")], en::b_empty),
@@ -468,12 +484,8 @@ pub(super) static RULES: &[Rule] = &[
         &[word("minder"), word("dan"), node(DUR), word("voor"), node(DPOINT)],
         en::b_less_before,
     ),
-    rr(
-        "moded_no_less_after",
-        MODED,
-        &[word("niet"), word("minder"), word("dan"), node(DUR), word("na"), node(DPOINT)],
-        en::b_no_less_after,
-    ),
+    rr("moded_no_less_after", MODED, negated_move!("minder", word("na"), node(DPOINT)), en::b_no_less_after),
+    rr("moded_no_more_after", MODED, negated_move!("meer", word("na"), node(DPOINT)), en::b_no_more_after),
     rr(
         "range_less_after",
         RANGE,
@@ -488,24 +500,18 @@ pub(super) static RULES: &[Rule] = &[
         &[word("meer"), word("dan"), node(DUR), word("vanaf"), node(DPOINT)],
         en::b_more_after,
     ),
-    rr(
-        "moded_no_less_from",
-        MODED,
-        &[word("niet"), word("minder"), word("dan"), node(DUR), word("vanaf"), node(DPOINT)],
-        en::b_no_less_after,
-    ),
+    rr("moded_no_less_from", MODED, negated_move!("minder", word("vanaf"), node(DPOINT)), en::b_no_less_after),
+    rr("moded_no_more_from", MODED, negated_move!("meer", word("vanaf"), node(DPOINT)), en::b_no_more_after),
     rr(
         "range_less_from",
         RANGE,
         &[word("minder"), word("dan"), node(DUR), word("vanaf"), node(DPOINT)],
         en::b_less_after,
     ),
-    rr(
-        "moded_no_less_before",
-        MODED,
-        &[word("niet"), word("minder"), word("dan"), node(DUR), word("voor"), node(DPOINT)],
-        en::b_no_less_before_day,
-    ),
+    rr("moded_no_less_before", MODED, negated_move!("minder", word("voor"), node(DPOINT)), en::b_no_less_before_day),
+    rr("moded_no_more_before", MODED, negated_move!("meer", word("voor"), node(DPOINT)), en::b_no_more_before_day),
+    rr("moded_no_less_ago", MODED, negated_move!("minder", word("geleden")), en::b_niet_ago),
+    rr("moded_no_more_ago", MODED, negated_move!("meer", word("geleden")), en::b_niet_ago),
     // Portions.
     rr("moded_start", MODED, &[word("begin"), opt_word("van"), node(DPOINT)], en::b_start),
     rr("moded_the_start", MODED, &[word("het"), word("begin"), word("van"), node(DPOINT)], en::b_start),

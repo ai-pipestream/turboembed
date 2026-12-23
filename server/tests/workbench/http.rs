@@ -41,9 +41,17 @@ pub async fn open(addr: SocketAddr, method: &str, path: &str, headers: &[(&str, 
     for (k, v) in headers {
         head.push_str(&format!("{k}: {v}\r\n"));
     }
-    head.push_str(&format!("Content-Length: {}\r\n\r\n", body.len()));
+    let chunked = headers.contains(&("Transfer-Encoding", "chunked"));
+    if chunked {
+        head.push_str(&format!("\r\n{:x}\r\n", body.len()));
+    } else {
+        head.push_str(&format!("Content-Length: {}\r\n\r\n", body.len()));
+    }
     conn.write_all(head.as_bytes()).await.unwrap();
     conn.write_all(body).await.unwrap();
+    if chunked {
+        conn.write_all(b"\r\n0\r\n\r\n").await.unwrap();
+    }
     conn.flush().await.unwrap();
     Open(conn)
 }

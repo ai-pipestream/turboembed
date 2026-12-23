@@ -1,7 +1,9 @@
 use std::sync::{
-    Condvar, Mutex, PoisonError,
+    Arc, Condvar, Mutex, PoisonError,
     atomic::{AtomicBool, Ordering},
 };
+
+use turbo::status::Error;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SessionRunStatus {
@@ -41,9 +43,28 @@ impl Drop for ActiveRun<'_> {
     }
 }
 
+/// What a host that bounds the wait for a run puts in front of the runs
+/// (a server with a queue and deadlines): a call asks it for leave before
+/// it takes a run ([`SessionRuns::with_admitted_run`]), and the host
+/// decides how long that call may wait and when it is refused.
+pub trait RunGate: Send + Sync {
+    /// Leave for the calling thread to take one run, kept until the
+    /// returned value is dropped, or why the call gets none. A gate gives
+    /// leave to no more callers at a time than there are runs, so a
+    /// caller with leave finds a run idle.
+    fn admit(&self) -> Result<Box<dyn Admitted + '_>, Error>;
+}
+
+/// Leave to take one run, given back when dropped.
+pub trait Admitted {}
+
 /// Several runs of one kind, a session each, for callers that run at the
 /// same time: a caller takes an idle run, and waits for one when every
 /// run is taken. One run alone is a [`SessionRun`] with its one lock.
+///
+/// That wait has no limit of its own. A host that must bound it sets a
+/// [`RunGate`]: its calls then wait at the gate, under the host's rules,
+/// and not here.
 pub struct SessionRuns<T> {
     runs: Vec<SessionRun<T>>,
     /// The runs nobody holds, by index. A run is locked only by the
@@ -53,6 +74,8 @@ pub struct SessionRuns<T> {
     /// Held by a caller of [`with_every_run`](Self::with_every_run), so a
     /// second one waits before it takes any run.
     every: Mutex<()>,
+    /// Asked for leave before a call takes a run, when the host set one.
+    gate: Option<Arc<dyn RunGate>>,
 }
 
 impl<T> SessionRuns<T> {
@@ -62,7 +85,14 @@ impl<T> SessionRuns<T> {
             idle: Mutex::new(vec![0]),
             freed: Condvar::new(),
             every: Mutex::new(()),
+            gate: None,
         }
+    }
+
+    /// Puts `gate` in front of every [`with_admitted_run`](Self::with_admitted_run)
+    /// from now on, in place of any gate set before.
+    pub fn set_gate(&mut self, gate: Arc<dyn RunGate>) {
+        self.gate = Some(gate);
     }
 
     /// One more run, idle from the start.
@@ -100,6 +130,16 @@ impl<T> SessionRuns<T> {
     pub fn with_run<R>(&self, execute: impl FnOnce(&mut T) -> R) -> R {
         let taken = self.take();
         self.runs[taken.index].with_run(execute)
+    }
+
+    /// [`with_run`](Self::with_run) for a call the host may bound: with a
+    /// [`RunGate`] set, the gate is asked for leave first, and its
+    /// refusal is the error; the leave is given back once `execute` has
+    /// returned and the run is idle. With no gate this is `with_run`.
+    pub fn with_admitted_run<R>(&self, execute: impl FnOnce(&mut T) -> R) -> Result<R, Error> {
+        // Kept until the run is idle again.
+        let _leave = self.gate.as_ref().map(|gate| gate.admit()).transpose()?;
+        Ok(self.with_run(execute))
     }
 
     /// An idle run's index, after waiting for one when none is idle; the
@@ -303,6 +343,65 @@ mod tests {
             .unwrap();
         assert_eq!(seen, RUNS);
         assert_eq!(status, SessionRunStatus { active: false, poisoned: false });
+    }
+
+    /// A gate that gives leave until it is shut, and counts the leaves out.
+    #[derive(Default)]
+    struct Turnstile {
+        shut: AtomicBool,
+        out: std::sync::atomic::AtomicUsize,
+        given: std::sync::atomic::AtomicUsize,
+    }
+
+    struct Leave<'a>(&'a Turnstile);
+
+    impl Admitted for Leave<'_> {}
+
+    impl Drop for Leave<'_> {
+        fn drop(&mut self) {
+            self.0.out.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+
+    impl RunGate for Turnstile {
+        fn admit(&self) -> Result<Box<dyn Admitted + '_>, Error> {
+            if self.shut.load(Ordering::SeqCst) {
+                return Err(Error::new(turbo::status::BUSY, "the turnstile is shut"));
+            }
+            self.out.fetch_add(1, Ordering::SeqCst);
+            self.given.fetch_add(1, Ordering::SeqCst);
+            Ok(Box::new(Leave(self)))
+        }
+    }
+
+    /// A call asks the gate before it takes a run, holds its leave for
+    /// the run, and gives it back after; a refused call takes no run and
+    /// ends with the gate's own status. Without a gate the call is a
+    /// plain `with_run`, and `with_run` itself never asks.
+    #[test]
+    fn a_gated_call_holds_leave_for_its_run_and_a_refused_one_takes_none() {
+        let mut runs = SessionRuns::new(5u32);
+        assert_eq!(runs.with_admitted_run(|run| *run).unwrap(), 5, "no gate: the run is taken as before");
+        let gate = Arc::new(Turnstile::default());
+        runs.set_gate(gate.clone());
+        let held = runs.with_admitted_run(|run| (*run, gate.out.load(Ordering::SeqCst))).unwrap();
+        assert_eq!(held, (5, 1), "the leave is out while the run executes");
+        assert_eq!((gate.out.load(Ordering::SeqCst), gate.given.load(Ordering::SeqCst)), (0, 1));
+        assert_eq!(runs.with_run(|run| *run), 5);
+        assert_eq!(gate.given.load(Ordering::SeqCst), 1, "with_run asks no gate");
+
+        gate.shut.store(true, Ordering::SeqCst);
+        let mut ran = false;
+        let refused = runs.with_admitted_run(|_| ran = true).unwrap_err();
+        assert_eq!((refused.code, refused.message.as_str()), (turbo::status::BUSY, "the turnstile is shut"));
+        assert!(!ran, "a refused call never reaches a run");
+        assert_eq!(runs.status(), SessionRunStatus { active: false, poisoned: false });
+
+        // A call that panics in its run still gives its leave back.
+        gate.shut.store(false, Ordering::SeqCst);
+        let caught = std::thread::scope(|s| s.spawn(|| runs.with_admitted_run(|_| panic!("fixture"))).join());
+        assert!(caught.is_err());
+        assert_eq!((gate.out.load(Ordering::SeqCst), gate.given.load(Ordering::SeqCst)), (0, 2));
     }
 
     /// A run whose caller panicked is idle again, and reported poisoned.

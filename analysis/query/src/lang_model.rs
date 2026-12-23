@@ -147,11 +147,23 @@ pub(crate) fn is_en_time_trigger(tok: &str) -> bool {
     })
 }
 
-const DESPUES_NFD: &str = "despue\u{0301}s";
+/// Compose decomposed Spanish accents for vocabulary checks only. The
+/// grammar and the common phrase cache use byte offsets in the original
+/// spelling. Composing keeps ñ distinct from n and rejects misplaced accents.
+pub(crate) fn compose_es_accents(token: &str) -> std::borrow::Cow<'_, str> {
+    use turbo_unicode::normalize::{Form, normalize};
+    if !token.is_ascii() && token.contains(['\u{301}', '\u{303}', '\u{308}']) {
+        let mut composed = String::new();
+        normalize(Form::Nfc, token, &mut composed);
+        composed.into()
+    } else {
+        token.into()
+    }
+}
 
 /// Accepted spellings on lowercased tokens. Keep the original bytes for spans.
 pub(crate) fn is_despues(lower: &str) -> bool {
-    matches!(lower, "después" | "despues" | DESPUES_NFD)
+    matches!(lower, "después" | "despues" | "despue\u{0301}s")
 }
 
 /// Whether a token starts a Spanish time window. The relation words
@@ -162,14 +174,16 @@ pub(crate) fn is_despues(lower: &str) -> bool {
 #[rustfmt::skip]
 pub(crate) fn is_es_time_trigger(tok: &str, sole_english: bool) -> bool {
     !tok.bytes().any(|b| b.is_ascii_digit()) && (2..=16).contains(&tok.len()) && with_lowercase(tok, |l| {
-        l == DESPUES_NFD || matches!(
+        let word = compose_es_accents(l);
+        let l = word.as_ref();
+        matches!(
             l,
             "actual" | "ahora" | "anoche" | "anos" | "anteayer" | "anterior" | "anteriores" | "antes" | "antier"
                 | "anual" | "anuales" | "anualmente" | "ayer" | "año" | "años" | "bimensual" | "bimensuales" | "bimensualmente" | "calendario"
-                | "cada" | "decada" | "decadas" | "década" | "décadas" | "de\u{0301}cada" | "de\u{0301}cadas" | "decenio" | "decenios"
+                | "cada" | "decada" | "decadas" | "década" | "décadas" | "decenio" | "decenios"
                 | "desde" | "despues" | "después" | "dia" | "diariamente" | "dias" | "dom" | "domingo" | "domingos" | "día" | "días" | "escolar"
                 | "esta" | "estas" | "este" | "estos"
-                | "finde" | "findes" | "fiscal" | "habil" | "hábil" | "ha\u{0301}bil" | "halloween" | "hasta" | "hora" | "horas" | "hoy" | "hra" | "hras" | "invierno"
+                | "finde" | "findes" | "fiscal" | "habil" | "hábil" | "halloween" | "hasta" | "hora" | "horas" | "hoy" | "hra" | "hras" | "invierno"
                 | "jue" | "jueves" | "lun" | "lunes" | "madrugada" | "madrugadas" | "martes"
                 | "mañana" | "mañanas" | "medianoche" | "mediodia" | "mediodía" | "mensual" | "mensuales" | "mensualmente" | "mes" | "meses" | "mie" | "mier"
                 | "miercoles" | "minuto" | "minutos" | "miércoles" | "navidad" | "noche" | "nochebuena" | "noches"
@@ -436,6 +450,8 @@ pub(crate) fn glued_bound_suffix(lower: &str) -> bool {
 /// ordinal alone.
 #[rustfmt::skip]
 pub(crate) fn is_es_ordinal_ctx(lower: &str) -> bool {
+    let word = compose_es_accents(lower);
+    let lower = word.as_ref();
     matches!(
         lower,
         "quinto" | "sexto" | "séptimo" | "septimo" | "sétimo" | "setimo" | "octavo" | "noveno" | "nono"
@@ -457,7 +473,7 @@ pub(crate) fn is_es_number_word(lower: &str) -> bool {
 /// recognizes the multiword day `treinta y uno`.
 #[rustfmt::skip]
 pub(crate) fn is_es_day_number(lower: &str) -> bool {
-    matches!(lower,
+    matches!(compose_es_accents(lower).as_ref(),
         "uno" | "dos" | "tres" | "cuatro" | "cinco" | "seis" | "siete" | "ocho" | "nueve" | "diez"
             | "once" | "doce" | "trece" | "catorce" | "quince" | "dieciseis" | "dieciséis"
             | "diecisiete" | "dieciocho" | "diecinueve" | "veinte" | "veintiun" | "veintiún"

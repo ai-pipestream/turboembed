@@ -51,8 +51,9 @@ use modifiers::{b_later_than, b_no_later_than, moved_point};
 
 mod moved_day;
 pub(in crate::lang) use moved_day::{
-    TO_WORDS, after_within, b_less_after, b_less_before, b_more_after, b_more_before, b_no_less_after,
-    b_no_less_before, b_no_less_before_day, has_span, moved_after, moved_before,
+    TO_WORDS, after_within, b_less_after, b_less_before, b_more_after, b_more_before, b_niet_ago, b_no_less_after,
+    b_no_less_before, b_no_less_before_day, b_no_more_after, b_no_more_before_day, fraction_opens_a_for_window,
+    has_span, moved_after, moved_before,
 };
 
 mod counted;

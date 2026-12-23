@@ -76,7 +76,8 @@ device.
   `VDevice::create_infer_model` reads the HEF from the bytes the core
   hashed, and the model is configured once. Its two inputs, the word
   rows `[fixed_seq, hidden]` and the attention bias
-  `[fixed_seq, heads * fixed_seq]`, and its output, the hidden states
+  `[fixed_seq, heads * fixed_seq]` or, when the HEF takes one row for
+  every query, `[heads * fixed_seq]`, and its output, the hidden states
   `[fixed_seq, hidden]`, are read from the HEF by size, each with its
   quantization; a HEF whose streams are not these is
   `TURBO_E_BUNDLE_INVALID`, naming the stream. A HEF compiled for
@@ -354,6 +355,51 @@ the difference between two passes.
 | `4032905b` | 12.52, 12.58 | 12.36, 12.55 | 12.66, 12.87 |
 | `ba9ace8e` | 14.99, 14.93 | 14.81, 14.68 | 15.03, 15.27 |
 | `f2dcbcd5` | 13.56, 13.66 | 13.38, 13.59 | 13.76, 14.14 |
+
+Those three HEFs take the attention bias as `[128, 12 * 128]`: one row
+of 1536 values for each of the 128 query positions, 196,608 values a
+frame, although every query's row is the same (the bias depends on the
+key alone). For the Hailo-10H, `hef_compile.py` now cuts the bias as
+`[1, 12 * 128]`, one row that the compiled graph adds to every query,
+and reports `bias_queries=1`. The backend reads which of the two a HEF
+takes from the size of its bias stream, so bundles sealed before this
+still load. Nothing else about the conversion changed: same export,
+calibration texts, 16-bit layers and `max` optimization. The HEF
+`4836f1a0` returned the same FP32 output bytes as `f2dcbcd5` for all
+eight S128 inputs, so its token cosines are the same. On the same board
+with 5.5.0 and the same script:
+
+| HEF | Bias input | p50, ms (two passes) | p95, ms (two passes) |
+|---|---|---:|---:|
+| `f2dcbcd5` | 128 x 1536 | 13.38, 13.59 | 13.76, 14.14 |
+| `4836f1a0` | 1 x 1536 | 7.38, 7.40 | 7.54, 7.94 |
+
+The bundle with `4836f1a0` has manifest
+`95b891c032d691559e724d25ac71b75bf7c90434bb3286931bef7ff63857e6cb`.
+
+Both MiniLM recipes now pin a compiler image built with Dataflow
+Compiler 5.5.0 (Python 3.12, which is what the wheel's own pins need).
+Its HEF at `max` optimization, `2fe9d17a`, returned the same FP32
+output bytes as `4836f1a0` for all eight inputs, and so did its HEF at
+default optimization. In the same session on the same board:
+
+| HEF | Compiler | Optimization | p50, ms (two passes) | p95, ms (two passes) |
+|---|---|---|---:|---:|
+| `4836f1a0` | 5.4.0 | max | 7.37, 7.49 | 7.55, 7.61 |
+| `2fe9d17a` | 5.5.0 | max | 7.45, 7.38 | 7.61, 7.55 |
+| `2116c651` | 5.5.0 | default | 8.77, 8.77 | 9.33, 9.42 |
+
+5.5.0 is neither faster nor more accurate here; the pin moves so the
+conversion is on the release the boards run. The bundle with `2fe9d17a`
+has manifest
+`db765c26659e79ee95e603cddc6b932172cc07a9d0803725a441d7ff21da34f1`.
+
+5.5.0 also compiles a bias shared by the heads, `[1, 128]`, which 5.4.0
+refused. That HEF is not usable: its minimum token cosine was 0.2063,
+110 of 181 tokens were under 0.93, and it was no faster (8.65 and
+8.71 ms at default optimization).
+The Hailo-8 targets and the BGE recipes still compile the full bias;
+they have not been measured with one row.
 
 ### MiniLM throughput measurements
 

@@ -321,6 +321,16 @@ pub(super) fn between(c: &Ctx<'_>, a: &Value, b: &Value) -> Option<Value> {
 }
 
 pub(in crate::lang) fn b_range(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    // In "from 5.1 to 5.3 - a few days later", the longer
+    // competing range starting at 5.3 would steal the May endpoint.
+    if c.start + 2 < c.end
+        && matches!(c.word(c.start + 1), "-" | "–")
+        && !c.lexeme(c.start + 1).glued
+        && crate::lang::en::time::date::ends_dotted_range(c)
+        && c.nodes_at(c.start + 2, DT).any(|dt| dt.end as usize == c.end)
+    {
+        return None;
+    }
     if date_of(c, v.last()?).is_some_and(|end| bare_unit_goes_on(end, c)) {
         return None;
     }

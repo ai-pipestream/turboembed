@@ -10,6 +10,17 @@ Both hold the headers and the licences.
 
 ## Using it
 
+`install.sh` from the same release does what the commands below do and
+also checks the archive's build provenance when the GitHub CLI is
+installed; [verify-downloads.md](verify-downloads.md) has it, and how
+to check a download by hand:
+
+```
+curl -fLO https://github.com/ai-pipestream/turboembed/releases/download/v<version>/install.sh
+sh install.sh --version v<version>
+cd turboembed-v<version>-linux-x86_64     # or turboembed-v<version>-macos-arm64
+```
+
 On Linux, fetch the archive and its SHA-256, replacing `<version>` with
 the release version. The archive is extracted only if both downloads and
 the checksum check succeed. `BUILD` names the commit, the compilers, the
@@ -57,7 +68,8 @@ through `@executable_path/lib`, and the Linux form fails to load with
 The server and the library are signed ad hoc and not notarized: no
 Apple Developer ID vouches for them. The `.sha256` comes from the same
 release page as the archive, so it shows that the download is intact,
-not who built it. A browser marks what it downloads as quarantined,
+not who built it; the build provenance shows which workflow and commit
+built it ([verify-downloads.md](verify-downloads.md)). A browser marks what it downloads as quarantined,
 `tar` carries the mark to every file it extracts, and Gatekeeper then
 refuses to run the server or load the library. Removing the mark from a
 browser download (`xattr -d com.apple.quarantine` on the tarball before
