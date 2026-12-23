@@ -58,6 +58,10 @@ pub(crate) const NO_EARLIER_THAN: &[Item] =
 pub(crate) const NOT_EARLIER_THAN: &[Item] =
     &[word("not"), word("earlier"), opt_glued_word("-"), word("than"), opt_word("the"), node(DPOINT)];
 
+/// `no later than friday`, with a hyphen in either gap: `no-later-than`.
+pub(crate) const NO_LATER_THAN: &[Item] =
+    &[word("no"), opt_glued_word("-"), word("later"), opt_glued_word("-"), word("than"), opt_word("the"), node(DPOINT)];
+
 /// `not later than 3pm`.
 pub(crate) const NOT_LATER_THAN: &[Item] =
     &[word("not"), word("later"), opt_glued_word("-"), word("than"), opt_word("the"), node(DPOINT)];
