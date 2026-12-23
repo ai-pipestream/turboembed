@@ -24,12 +24,11 @@ use turbo_keywords::{Keywords, YAKE, algorithm_tagset};
 static RUN_SERIAL: Mutex<()> = Mutex::new(());
 
 fn test_bundle() -> PathBuf {
-    if let Ok(p) = std::env::var("TURBO_TEST_BUNDLE")
-        && !p.trim().is_empty()
-    {
-        return PathBuf::from(p);
-    }
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/tiny-bert-bundle")
+    let path = match std::env::var("TURBO_TEST_BUNDLE") {
+        Ok(p) if !p.trim().is_empty() => PathBuf::from(p),
+        _ => Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/tiny-bert-bundle"),
+    };
+    turbo_pins::require(path)
 }
 
 fn required_backend() -> Option<&'static str> {
