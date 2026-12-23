@@ -82,6 +82,38 @@ fn bounds(lang: &str, rows: &[&str]) {
     assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
 
+/// A signed length in hours reads as a length on both paths, with no
+/// epoch bound in the document or the query, where a signed clock
+/// (`> 5 uur` alone in a document) would bound the time of day.
+fn lengths(lang: &str, rows: &[(&str, &str)]) {
+    let reference = DateTime::parse("2026-07-14T00:00").unwrap();
+    let (document, query) = (document(lang), query(lang));
+    let mut misses = Vec::new();
+    for &(text, surface) in rows {
+        let times = document.find(text, ViewId::SOURCE, Some(reference));
+        let doc: Vec<_> = times
+            .spans
+            .iter()
+            .filter(|(_, span)| &text[span.range()] == surface)
+            .map(|(i, _)| (times.get(i).start, times.get(i).end))
+            .collect();
+        let plan = query.analyze(text).unwrap();
+        let filters: Vec<_> = plan
+            .filters
+            .iter()
+            .filter(|f| f.surface == surface)
+            .filter_map(|f| match &f.payload {
+                StructuredFilterPayload::Temporal(t) => Some((t.start_epoch_seconds, t.end_epoch_seconds)),
+                _ => None,
+            })
+            .collect();
+        if doc != [(None, None)] || filters != [(None, None)] {
+            misses.push(format!("{lang} {text:?} {surface:?}: document {doc:?}, query {filters:?}"));
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
 /// An English sign or relation word before a counted stretch keeps the
 /// bound in a document, as in a query (#4729).
 #[test]
@@ -166,7 +198,7 @@ fn spanish_signs_and_relation_words_bound_a_counted_stretch() {
 /// compares with the point the length moves to, as in English.
 #[test]
 fn dutch_signs_bound_a_counted_duration() {
-    use QueryComparisonOp::{Eq, Gt, Gte, Lt, Lte};
+    use QueryComparisonOp::{Eq, Gt, Gte, Lt, Lte, Range};
     use Relation::{After, Before, Less, More, None as Plain, Since, Until};
     check(
         "nl",
@@ -193,6 +225,21 @@ fn dutch_signs_bound_a_counted_duration() {
             ("rit > 5 uur vanaf volgende week", &[("> 5 uur", More, Gt), ("vanaf volgende week", Since, Gte)]),
             ("rit > 5 uur vanaf 2026", &[("> 5 uur", More, Gt), ("vanaf 2026", Since, Gte)]),
             ("rit > 5 uur vanaf 1 juli", &[("> 5 uur vanaf 1 juli", After, Gt)]),
+            ("rit \u{2265} 5 uur", &[("\u{2265} 5 uur", Since, Gte)]),
+            ("rit \u{2264} 2 uur vanaf Brussel", &[("\u{2264} 2 uur", Until, Lte)]),
+            // A day that opens a range after `vanaf` is no point to move from either.
+            (
+                "rit > 5 uur vanaf 1 juli tot 1 september",
+                &[("> 5 uur", More, Gt), ("vanaf 1 juli tot 1 september", Plain, Range)],
+            ),
+            (
+                "rit > 5 uur vanaf maandag t/m vrijdag",
+                &[("> 5 uur", More, Gt), ("vanaf maandag t/m vrijdag", Plain, Range)],
+            ),
+            (
+                "bezorging < 2 uur vanaf 1 juli 2026 tot 1 september 2026",
+                &[("< 2 uur", Less, Lt), ("vanaf 1 juli 2026 tot 1 september 2026", Plain, Range)],
+            ),
             ("rit > 5 uur vanaf maandag", &[("> 5 uur vanaf maandag", After, Gt)]),
             ("rit > 5 uur vanaf zondagavond", &[("> 5 uur vanaf zondagavond", After, Gt)]),
             ("< 3 dagen vanaf kerst", &[("< 3 dagen vanaf kerst", Before, Lt)]),
@@ -210,6 +257,20 @@ fn dutch_signs_bound_a_counted_duration() {
         ],
     );
     bounds("nl", &["> 3 dagen", "<= 3 dagen", "niet na de afgelopen 3 dagen", "niet voor komende 3 dagen"]);
+    lengths(
+        "nl",
+        &[
+            ("rit > 5 uur vanaf Brussel", "> 5 uur"),
+            ("rit >= 5 uur", ">= 5 uur"),
+            ("rit \u{2265} 5 uur", "\u{2265} 5 uur"),
+            ("rit \u{2264} 2 uur", "\u{2264} 2 uur"),
+            ("ritten \u{2264} 2 uur in juli", "\u{2264} 2 uur"),
+            ("\u{2264} 2 uur vanaf Utrecht", "\u{2264} 2 uur"),
+            ("rit \u{2265} 5 uur vanaf juli", "\u{2265} 5 uur"),
+            ("rit > 5 uur vanaf 1 juli tot 1 september", "> 5 uur"),
+            ("rit > 5 uur vanaf maandag t/m vrijdag", "> 5 uur"),
+        ],
+    );
 }
 
 /// A Spanish relation word or counted move before a timestamp reads the

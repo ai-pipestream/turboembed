@@ -27,11 +27,20 @@ fn b_signed_length(v: &[Value], c: &Ctx<'_>, relation: turbo_analysis_layers::Re
     // A month, a week or a year after `vanaf` opens a period and moves
     // nothing (`> 5 uur vanaf juli`): only a day is a point.
     let a_day = |v: &Value| crate::lang::en::time::plain(c, v).is_some_and(|p| p.date.is_day());
+    // A point that opens a range (`vanaf 1 juli tot 1 september`, `vanaf
+    // maandag t/m vrijdag`) is the start of that range and moves nothing.
+    let opens_a_range = |at: usize| {
+        super::opens_range_end(c, at + 1)
+            || [DATE, DT, CLOCK, HOL, DPOINT]
+                .iter()
+                .any(|&dim| c.nodes_at(at, dim).any(|n| super::opens_range_end(c, n.end as usize)))
+    };
     let from_a_point = |at: usize| {
         at < c.lexed.len()
             && (c.word(at) == "nu"
                 || [DT, CLOCK, HOL].iter().any(|&dim| c.nodes_at(at, dim).next().is_some())
                 || [DATE, DPOINT].iter().any(|&dim| c.nodes_at(at, dim).any(|n| a_day(&n.value))))
+            && !opens_a_range(at)
     };
     let moves = |next: usize| match c.word(next) {
         "geleden" | "later" => true,
@@ -80,6 +89,13 @@ pub(super) static RULES: &[Rule] = &[
         en::b_signed_duration(v, c, turbo_analysis_layers::Relation::Since)
     }),
     rr("dur_le", DUR, &[word("<"), word("="), node(DUR)], |v, c| {
+        en::b_signed_duration(v, c, turbo_analysis_layers::Relation::Until)
+    }),
+    // The one-character signs read as their ASCII twins (`≥ 5 uur`, `≤ 2 uur`).
+    rr("dur_ge_sym", DUR, &[word("\u{2265}"), node(DUR)], |v, c| {
+        en::b_signed_duration(v, c, turbo_analysis_layers::Relation::Since)
+    }),
+    rr("dur_le_sym", DUR, &[word("\u{2264}"), node(DUR)], |v, c| {
         en::b_signed_duration(v, c, turbo_analysis_layers::Relation::Until)
     }),
 ];
