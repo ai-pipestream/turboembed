@@ -19,6 +19,7 @@ fn npu_artifact(input: GraphInput) -> Option<String> {
 #[test]
 #[ignore = "needs an Intel NPU and TURBO_TEST_BUNDLE with an OpenVINO IR for it"]
 fn each_cut_runs_when_it_is_named_and_an_absent_one_is_refused() {
+    let _turn = device_turn();
     let texts = ["The quick brown fox jumps over the lazy dog.", "how do I reset a password"];
     let mut runs: Vec<Vec<Vec<f32>>> = Vec::new();
     for (input, lookup) in [(GraphInput::TokenIds, TURBO_STAGE_DEVICE), (GraphInput::Embeddings, TURBO_STAGE_HOST)] {
