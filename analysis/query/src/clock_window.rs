@@ -7,6 +7,7 @@
 
 mod anchor;
 mod article;
+mod count_run;
 mod day_range;
 mod decade;
 mod dutch;
@@ -16,11 +17,12 @@ mod tail;
 mod year_pair;
 
 use crate::lang_model::{
-    compose_es_accents, es_whitespace_join, is_despues, is_es_business_day_qualifier, is_es_cardinal_token,
-    is_es_number_word, with_lowercase,
+    compose_es_accents, is_despues, is_es_business_day_qualifier, is_es_number_word, with_lowercase,
 };
 use anchor::{is_es_day_picker, is_es_holiday, iso_date_at, la_opens_holiday, picker_opens_holiday};
 pub(crate) use article::{approximate_after_day, article_clock};
+use count_run::cardinal_run_start;
+pub(crate) use count_run::duration_count_start;
 pub(crate) use day_range::{extend_day_range_head, token_is_spelled_hour};
 pub(crate) use decade::{bare_decade, bare_decade_end, extend_decade_tail};
 pub(crate) use dutch::splits_dutch_week;
@@ -41,41 +43,6 @@ fn token_is(text: &str, starts: &[u32], ends: &[u32], k: usize, word: &str) -> b
 /// `de` a trigger.
 fn token_has_digit(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
     token_at(text, starts, ends, k).bytes().any(|b| b.is_ascii_digit())
-}
-
-/// Walk back from `from` over spelled cardinal words joined by nothing
-/// but whitespace, keeping `y` only between number words, and return the
-/// start of the run (`from` when the token before it is no cardinal word).
-/// Bound the look-back: a duration's i32 thousandths fit two million and
-/// two smaller groups at most.
-fn cardinal_run_start(text: &str, starts: &[u32], ends: &[u32], from: usize) -> usize {
-    let token = |i| token_at(text, starts, ends, i);
-    let mut start = from;
-    while start > 0 && from - start < 14 {
-        let prev = start - 1;
-        let y = usize::from(start < from && prev > 0 && token(prev).eq_ignore_ascii_case("y"));
-        let prev = prev - y;
-        if !is_es_cardinal_token(text, starts, ends, prev)
-            || !(prev..start).all(|i| es_whitespace_join(text, starts, ends, i))
-        {
-            break;
-        }
-        start = prev;
-    }
-    start
-}
-
-/// A spelled count takes one position before a Spanish duration unit,
-/// leaving the usual room for `hace`, `más de` or `no menos de`. The
-/// grammar checks the words' order and value; `y` stays only between them.
-pub(crate) fn duration_count_start(text: &str, starts: &[u32], ends: &[u32], unit: usize) -> usize {
-    if unit < 2 || !with_lowercase(token_at(text, starts, ends, unit), crate::extract::is_unit) {
-        return unit;
-    }
-    let start = cardinal_run_start(text, starts, ends, unit);
-    // Single words keep the usual window checks: `a las quince horas`
-    // is no duration, and `mil` in `el día de mil horas` is context only.
-    if unit - start >= 2 { start } else { unit }
 }
 
 /// A query window can hide a number word (`mil`, `primero`) or a name

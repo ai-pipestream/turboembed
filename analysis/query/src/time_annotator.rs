@@ -190,8 +190,7 @@ impl QueryTimeAnnotator {
             if !trigger {
                 continue;
             }
-            let mut lo =
-                if self.is_spanish { crate::clock_window::duration_count_start(text, starts, ends, i) } else { i };
+            let mut lo = crate::clock_window::duration_count_start(self.is_spanish, text, starts, ends, i);
             let left_anchor = lo + usize::from(lo < i);
             let mut hi = i + 1;
             let token = |k: usize| &text[starts[k] as usize..ends[k] as usize];
