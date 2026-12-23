@@ -167,7 +167,7 @@ fn spanish_signs_and_relation_words_bound_a_counted_stretch() {
 #[test]
 fn dutch_signs_bound_a_counted_duration() {
     use QueryComparisonOp::{Eq, Gt, Gte, Lt, Lte};
-    use Relation::{After, Before, More, None as Plain, Since, Until};
+    use Relation::{After, Before, Less, More, None as Plain, Since, Until};
     check(
         "nl",
         &[
@@ -183,6 +183,11 @@ fn dutch_signs_bound_a_counted_duration() {
             ("< 3 dagen later", &[("< 3 dagen later", Before, Lt)]),
             ("< 3 dagen vanaf nu", &[("< 3 dagen vanaf nu", Before, Lt)]),
             ("> 3 dagen later", &[("> 3 dagen later", After, Gte)]),
+            ("< 3 dagen vanaf morgen", &[("< 3 dagen vanaf morgen", Before, Lt)]),
+            // `vanaf` before a place or an event moves nothing: the sign keeps its length.
+            ("rit > 5 uur vanaf Brussel", &[("> 5 uur", More, Gt)]),
+            ("bezorging < 2 uur vanaf bestelling", &[("< 2 uur", Less, Lt)]),
+            ("garantie > 2 jaar vanaf aankoop", &[("> 2 jaar", More, Gt)]),
             // A negated relation word bounds a counted stretch as the query negates it.
             ("niet na de afgelopen 3 dagen", &[("niet na de afgelopen 3 dagen", Until, Lt)]),
             ("niet voor komende 3 dagen", &[("niet voor komende 3 dagen", Since, Gte)]),
@@ -235,7 +240,20 @@ fn a_split_count_before_a_timestamp_keeps_the_relation_bound() {
             ("2\u{2013}3 days before 2026-07-14T15:00", &[("3 days", Plain, Eq), BOUND]),
             ("1/2 days before 2026-07-14T15:00", &[("1/2 days", Plain, Eq), BOUND]),
             ("-3 days before 2026-07-14T15:00", &[("3 days before 2026-07-14T15:00", Plain, Range)]),
+            // A span spelled with spaces is a span too; a dash with no count before it is not.
+            ("2 to 3 days before 2026-07-14T15:00", &[("3 days", Plain, Eq), BOUND]),
+            ("2 or 3 days before 2026-07-14T15:00", &[("3 days", Plain, Eq), BOUND]),
+            ("2 - 3 days before 2026-07-14T15:00", &[("3 days", Plain, Eq), BOUND]),
+            ("2\u{2014}3 days before 2026-07-14T15:00", &[("3 days", Plain, Eq), BOUND]),
+            ("backup - 3 days before 2026-07-14T15:00", &[("3 days before 2026-07-14T15:00", Plain, Range)]),
         ],
     );
-    check("es", &[("2-3 días antes de 2026-07-14T15:00", &[("antes de 2026-07-14T15:00", Before, Lt)])]);
+    const ANTES: Want = ("antes de 2026-07-14T15:00", Before, Lt);
+    check(
+        "es",
+        &[
+            ("2-3 días antes de 2026-07-14T15:00", &[ANTES]),
+            ("2 a 3 días antes de 2026-07-14T15:00", &[("3 días", Plain, Eq), ANTES]),
+        ],
+    );
 }

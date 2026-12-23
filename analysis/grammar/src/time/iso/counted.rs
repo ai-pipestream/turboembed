@@ -81,6 +81,25 @@ fn move_word(text: &str, phrase_start: usize, relation: Relation) -> bool {
     matches!(word.to_lowercase().as_str(), "before" | "after" | "antes")
 }
 
+/// Whether the count closes a span of counts spelled out with spaces:
+/// `2 to 3 days`, `2 or 3 days`, Spanish `2 a 3 días`, or a spaced
+/// dash (`2 - 3 days`). The count alone is not the length moved.
+fn spelled_span(before: &str, words: &[(usize, &str)]) -> bool {
+    let number = |w: &str| !w.is_empty() && w.bytes().all(|b| b.is_ascii_digit());
+    if let [_, _, (_, join), (_, first), ..] = words
+        && matches!(join.to_lowercase().as_str(), "to" | "or" | "and" | "a" | "o" | "u" | "y")
+        && number(first)
+    {
+        return true;
+    }
+    let spaced = before.trim_end_matches(super::super::comparison::horizontal_space);
+    if spaced.len() == before.len() {
+        return false;
+    }
+    let Some(rest) = spaced.strip_suffix(['-', '\u{2013}', '\u{2014}']) else { return false };
+    rest.trim_end_matches(super::super::comparison::horizontal_space).ends_with(|c: char| c.is_ascii_digit())
+}
+
 /// A bare counted length immediately before the relation phrase at
 /// `phrase_start`, and the signed seconds it moves the instant:
 /// negative before, positive after. The count is an unsigned integer
@@ -112,11 +131,11 @@ pub(super) fn counted_move(
     let (before, after) = (&text[..count_at], &text[count_at + count.len()..]);
     let mark = |c: Option<char>| matches!(c, Some('.' | ','));
     let span = |c: Option<char>, beyond: Option<char>| {
-        matches!(c, Some('/' | '-' | '\u{2013}')) && beyond.is_some_and(|d| d.is_ascii_digit())
+        matches!(c, Some('/' | '-' | '\u{2013}' | '\u{2014}')) && beyond.is_some_and(|d| d.is_ascii_digit())
     };
     let (mut back, mut ahead) = (before.chars().rev(), after.chars());
     let (b1, a1) = (back.next(), ahead.next());
-    if mark(b1) || mark(a1) || span(b1, back.next()) || span(a1, ahead.next()) {
+    if mark(b1) || mark(a1) || span(b1, back.next()) || span(a1, ahead.next()) || spelled_span(before, &words) {
         return None;
     }
     if !count.bytes().all(|b| b.is_ascii_digit()) {

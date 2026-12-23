@@ -8,7 +8,7 @@ use crate::lang::en::time::r;
 use crate::value::Value;
 
 use super::super::NUM;
-use super::{AMOUNT, DUR, SHIFT_LENGTH, UNIT};
+use super::{AMOUNT, CLOCK, DATE, DPOINT, DT, DUR, HOL, SHIFT_LENGTH, UNIT};
 
 /// `een dag en een half`, but not the `en een half` of `een halve dag en
 /// een half jaar`.
@@ -20,8 +20,21 @@ fn b_dur_and_half(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// geleden`, `< 3 dagen later` and `< 3 dagen vanaf nu` the sign compares
 /// with the point the length moves to, as English `> 3 days ago` and `< 3
 /// days later` do: the length declines so the sign takes the point.
+/// `vanaf` moves the length only from a point (`vanaf nu`, `vanaf 1
+/// juli`); before any other word (`> 5 uur vanaf Brussel`) the sign keeps
+/// its length.
 fn b_signed_length(v: &[Value], c: &Ctx<'_>, relation: turbo_analysis_layers::Relation) -> Option<Value> {
-    if c.after().is_some_and(|next| matches!(c.word(next), "geleden" | "later" | "vanaf")) {
+    let from_a_point = |at: usize| {
+        at < c.lexed.len()
+            && (c.word(at) == "nu"
+                || [DATE, DT, CLOCK, HOL, DPOINT].iter().any(|&dim| c.nodes_at(at, dim).next().is_some()))
+    };
+    let moves = |next: usize| match c.word(next) {
+        "geleden" | "later" => true,
+        "vanaf" => from_a_point(next + 1),
+        _ => false,
+    };
+    if c.after().is_some_and(moves) {
         return None;
     }
     en::b_signed_duration(v, c, relation)
