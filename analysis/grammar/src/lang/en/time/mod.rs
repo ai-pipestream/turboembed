@@ -203,7 +203,20 @@ impl Grammar for EnglishTimes {
     }
 
     fn keep(&self, output: Output, node: &Node, ctx: &Ctx<'_>) -> bool {
-        output == Output::Time && keep(self.rules(), node, ctx)
+        output == Output::Time
+            && keep(self.rules(), node, ctx)
+            && !date::cuts_impossible_spelled_day(ctx)
+            && !(node.dim == RANGE && date::clipped_range(ctx, &node.value))
+            && !(matches!(node.dim, DOM | DATE) && date::impossible_bare_day(ctx, &node.value))
+            && !(matches!(node.dim, MD | DATE) && date::impossible_md(ctx, &node.value))
+    }
+
+    fn reserve_time(&self, parser: &crate::engine::Parser, id: u32, ctx: &Ctx<'_>) -> Option<u32> {
+        let node = &parser.chart().nodes[id as usize];
+        if matches!(node.dim, DATE | MD) && date::impossible_named_day_with_join(ctx, &node.value, true) {
+            return Some(ctx.lexeme(ctx.end - 1).end);
+        }
+        None
     }
 }
 
@@ -280,6 +293,7 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         && joined(p - 1, p)
         && ctx.lexeme(ctx.start).glued
         && ctx.lexeme(p - 1).kind == Kind::Numeral
+        && !crate::lang::follows_impossible_day(ctx)
     {
         return false;
     }

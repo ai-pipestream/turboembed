@@ -15,6 +15,7 @@ mod clock;
 mod compose;
 mod date;
 mod duration;
+mod impossible;
 mod lexicon;
 mod range;
 mod set;
@@ -212,7 +213,15 @@ impl Grammar for DutchTimes {
     }
 
     fn keep(&self, output: Output, node: &Node, ctx: &Ctx<'_>) -> bool {
-        output == Output::Time && keep(self.rules(), node, ctx, self.query)
+        output == Output::Time
+            && keep(self.rules(), node, ctx, self.query)
+            && !(self.query && node.dim == RANGE && impossible::clipped_range(ctx, &node.value))
+            && !(self.query && node.dim == MODED && impossible::until_after_impossible_month(ctx))
+    }
+
+    fn reserve_time(&self, parser: &crate::engine::Parser, id: u32, ctx: &Ctx<'_>) -> Option<u32> {
+        let node = &parser.chart().nodes[id as usize];
+        (self.query && node.dim == DATE).then(|| impossible::impossible_named_day(ctx, &node.value))?
     }
 }
 

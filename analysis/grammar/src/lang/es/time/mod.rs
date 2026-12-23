@@ -182,7 +182,9 @@ impl Grammar for SpanishTimes {
     }
 
     fn keep(&self, output: Output, node: &Node, ctx: &Ctx<'_>) -> bool {
-        output == Output::Time && keep(self.rules(), node, ctx)
+        output == Output::Time
+            && keep(self.rules(), node, ctx)
+            && !(self.query && date::takes_day_of_month_before(ctx, node))
     }
 }
 
@@ -479,6 +481,7 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         && joined(p - 1, p)
         && ctx.lexeme(ctx.start).glued
         && ctx.lexeme(p - 1).kind == Kind::Numeral
+        && !crate::lang::follows_impossible_day(ctx)
     {
         return false;
     }

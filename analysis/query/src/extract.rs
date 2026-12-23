@@ -19,6 +19,7 @@ use crate::model::{
 mod business_ranges;
 mod day_pairs;
 mod halved_money;
+mod impossible_months;
 mod refused_counts;
 mod refused_shifts;
 mod temporals;
@@ -82,6 +83,7 @@ pub(crate) fn extract_filters(doc: &Document) -> Vec<QueryFilter> {
     refused_counts::drop_refused_counted_moves(doc, &mut filters, &refused);
 
     filters.sort_by_key(|f| (f.span.start, f.span.end));
+    impossible_months::drop_impossible_months(doc, &mut filters);
     filters
 }
 

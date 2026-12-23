@@ -35,6 +35,91 @@ pub fn season_before_year(word: &str, link: Option<&str>) -> bool {
     })
 }
 
+/// The day number in a word of digits with an optional ordinal suffix.
+/// The grammar glues any of the four English suffixes to digits (`31st`,
+/// `31th`), and Dutch spells `31e` and `31ste`; without a year only day
+/// 30 and 31 can be impossible for a named month. Spelled-out days and
+/// other words are no day number here.
+fn ordinal_day_number(word: &str) -> Option<u8> {
+    let digits = word.bytes().take_while(|b| b.is_ascii_digit()).count();
+    let suffix = &word[digits..];
+    let ordinal = suffix.is_empty()
+        || suffix.eq_ignore_ascii_case("st")
+        || suffix.eq_ignore_ascii_case("nd")
+        || suffix.eq_ignore_ascii_case("rd")
+        || suffix.eq_ignore_ascii_case("th")
+        || suffix.eq_ignore_ascii_case("ste")
+        || suffix.eq_ignore_ascii_case("e");
+    if digits == 0 || digits > 2 || !ordinal {
+        return None;
+    }
+    word[..digits].parse().ok()
+}
+
+/// The day number in spelled words: a tens word (`thirty`) plus an
+/// optional unit (`first` or `one`), and whether the unit was used.
+/// Other words are no spelled day.
+pub fn spelled_day_number(tens: &str, unit: Option<&str>) -> Option<(u8, bool)> {
+    let lexicon = en::ENGLISH_TIMES.lexicon();
+    let (tens, tens_word) = (lexicon.lookup(tens).iter().find(|e| e.dim == en::TENS)?.value, tens);
+    let unit = unit.filter(|&u| u != tens_word).and_then(|u| {
+        lexicon
+            .lookup(u)
+            .iter()
+            .find(|e| matches!(e.dim, en::ORD_WORD | en::INT) && (1..=9).contains(&e.value))
+            .map(|e| e.value)
+    });
+    let day = u8::try_from(tens + unit.unwrap_or(0)).ok()?;
+    (20..=31).contains(&day).then_some((day, unit.is_some()))
+}
+
+/// Whether a word is only an ordinal suffix, the spaced half of a digit
+/// ordinal (`31 st`): digits and suffix arrived as separate tokens.
+pub fn is_ordinal_suffix(word: &str) -> bool {
+    ["st", "nd", "rd", "th"].iter().any(|suffix| word.eq_ignore_ascii_case(suffix))
+}
+
+/// Whether two words spell day 31 (`thirty first`), the only day of two
+/// spaced words that a month can lack in every year.
+pub fn is_thirty_first(tens: &str, unit: &str) -> bool {
+    tens.eq_ignore_ascii_case("thirty") && unit.eq_ignore_ascii_case("first")
+}
+
+/// A day number the named month cannot hold in any year. Use the time
+/// lexicons' lowercase month spellings, including their abbreviations.
+/// February 29 without a year can still resolve to the next leap day.
+pub fn impossible_month_day(month: &str, day: &str) -> bool {
+    let Some(day) = ordinal_day_number(day) else { return false };
+    if !(30..=31).contains(&day) {
+        // Day 29 can still leap; larger days keep their historical
+        // reading (`through july 45 reports` counts reports, not days).
+        return false;
+    }
+    [
+        (&en::ENGLISH_TIMES as &dyn Grammar, en::time::MONTH),
+        (&es::SPANISH_TIMES, es::time::MONTH),
+        (&nl::DUTCH_TIMES, nl::time::MONTH),
+    ]
+    .iter()
+    .any(|(grammar, dim)| {
+        grammar
+            .lexicon()
+            .lookup(month)
+            .iter()
+            .any(|entry| entry.dim == *dim && turbo_analysis_layers::Date::new(2000, entry.value as u8, day).is_none())
+    })
+}
+
+/// Whether the match is a word joined by one sign to a day the month
+/// before it cannot hold: the dash of `April 31-May 2` ends that day and
+/// is no part of a code (`555-May 2`).
+pub(crate) fn follows_impossible_day(c: &crate::engine::Ctx<'_>) -> bool {
+    c.start >= 3
+        && c.lexeme(c.start).kind == crate::engine::Kind::Word
+        && c.joins_previous(c.start - 2)
+        && impossible_month_day(c.word(c.start - 3), c.word(c.start - 2))
+}
+
 /// Whether these lowercased words name a day in a time lexicon.
 /// A relative word needs a day after it: `volgende maandag` names a
 /// day, while `volgende maand` names a month.
@@ -189,6 +274,14 @@ pub fn sizes_a_second(word: &str) -> bool {
     )
 }
 
+/// An unambiguous currency or a unit after an English count.
+pub(crate) fn english_count_unit(word: &str) -> bool {
+    use en::unit::{AMBIG, CODE, CURW, DEG, NATION_ONLY, TIMEW, UWORD};
+    en::unit::ENGLISH_UNITS.lexicon().lookup(word).iter().any(|e| {
+        [UWORD, TIMEW, DEG].contains(&e.dim) || [CURW, CODE].contains(&e.dim) && e.flags & (AMBIG | NATION_ONLY) == 0
+    })
+}
+
 /// Whether the word after a half is the half's own unit, by the unit
 /// words of the joining word's language: `liter` after `and a half`,
 /// `litro` after `y medio`, `liter` after `en een half`. The half is an
@@ -208,12 +301,7 @@ pub fn half_opens_unit(link: &str, next: &str) -> bool {
             && units.lexicon().lookup(&next).iter().any(|e| e.dim.0 >= unit_pack::NUMBER_DIMS)
     };
     if link.eq_ignore_ascii_case("and") {
-        use en::unit::{AMBIG, CODE, CURW, DEG, NATION_ONLY, TIMEW, UWORD};
-        let plain = |e: &Entry| {
-            [UWORD, TIMEW, DEG].contains(&e.dim)
-                || [CURW, CODE].contains(&e.dim) && e.flags & (AMBIG | NATION_ONLY) == 0
-        };
-        en::unit::ENGLISH_UNITS.lexicon().lookup(&next).iter().any(plain)
+        english_count_unit(&next)
     } else if link.eq_ignore_ascii_case("y") {
         // The Spanish pack lists the inch sign `in`. After a half it is
         // the English word of a mixed query: `3 km y medio in 3 days`.
