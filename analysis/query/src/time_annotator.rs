@@ -217,8 +217,7 @@ impl QueryTimeAnnotator {
                     || (approximate(k) && approximate_time(k + 1, is_trig))
                     || after_signed_article(k)
                     || (self.is_spanish && k > 0 && word(k, "mismo") && word(k - 1, "ahora"))
-                    || phrases::night_time_tail(text, starts, ends, k, self.is_spanish)
-                    || (!self.is_spanish && crate::possessive::ends_counted_quarter(text, starts, ends, k))
+                    || (!self.is_spanish && phrases::english_tail(text, starts, ends, k))
                     || (self.is_spanish && crate::roman::numeral_after_siglo(text, starts, ends, k))
                     || (self.is_spanish
                         && k > 0
@@ -433,8 +432,7 @@ impl QueryTimeAnnotator {
                                 || (tok_lo..trig_lo).chain(trig_hi..tok_hi).any(|k| {
                                     let w = &text[starts[k] as usize..ends[k] as usize];
                                     w.bytes().any(|b| b.is_ascii_digit())
-                                        || crate::holiday_window::changes_cached(text, starts, ends, k, self.is_spanish)
-                                        || phrases::night_time_changes_cached(text, starts, ends, k, trig_hi, self.is_spanish)
+                                        || phrases::changes_cached(text, starts, ends, k, trig_hi, self.is_spanish)
                                         // `la mañana` is the morning, not the cached tomorrow.
                                         || self.is_spanish && k + 1 == trig_lo && with_lowercase(w, is_es_determiner)
                                         // `will last ...` is a verb + duration, not a cached past range.
