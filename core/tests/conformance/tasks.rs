@@ -227,9 +227,17 @@ fn qa_against_transformers() {
 /// A QA bundle made from the named bundle (bundles.rs, QaBundle): the
 /// device's start and end logits for every window of every case, one
 /// window a run and as many as the session takes, against the seeded head
-/// over the f64 encoder's states of the same windows.
+/// over the f64 encoder's states of the same windows. On an NPU asked for
+/// the INPUT_EMBEDDINGS graph, which cannot carry the context's token
+/// type and so is not in the bundle, the load is refused instead.
 fn qa_against_the_reference_encoder(from: &Path) {
     let qa_bundle = QaBundle::from(from, root());
+    if device_backend() == "npu" && std::env::var("TURBO_NPU_GRAPH_INPUT").is_ok_and(|v| v == "INPUT_EMBEDDINGS") {
+        let f = Loaded::load_on(&qa_bundle.dir, device).err().expect("QA has no INPUT_EMBEDDINGS graph to load");
+        assert!(f.is(status::BUNDLE_NO_ARTIFACT, "is not the INPUT_EMBEDDINGS asked for"), "{f:?}");
+        println!("extractive QA over {}: INPUT_EMBEDDINGS refused: {}", from.display(), f.message);
+        return;
+    }
     let bundle = Bundle::open(&qa_bundle.dir).unwrap();
     let cases: Vec<(&str, &str)> =
         bundle.manifest.reference.cases.iter().map(|c| (c.text.as_str(), c.context.as_deref().unwrap())).collect();

@@ -59,14 +59,49 @@ pub(super) unsafe fn model_handle<'a>(m: *mut turbo_model) -> Result<&'a turbo_m
     }
 }
 
+/// The variable that names the npu artifact to load by its graph input,
+/// for a load whose turbo_model_desc.graph_input is 0.
+const NPU_GRAPH_INPUT: &str = "TURBO_NPU_GRAPH_INPUT";
+
+/// turbo_model_desc.graph_input, or for 0 on the npu backend what
+/// TURBO_NPU_GRAPH_INPUT names. None takes the first artifact.
+fn selected_input(backend: &str, field: u32) -> Result<Option<manifest::GraphInput>> {
+    match field {
+        TURBO_GRAPH_INPUT_DEFAULT if backend == "npu" => match std::env::var(NPU_GRAPH_INPUT) {
+            Ok(v) => named_input(&v).map(Some),
+            Err(std::env::VarError::NotPresent) => Ok(None),
+            Err(e) => Err(Error::new(INVALID_ARGUMENT, format!("{NPU_GRAPH_INPUT}: {e}"))),
+        },
+        TURBO_GRAPH_INPUT_DEFAULT => Ok(None),
+        TURBO_GRAPH_INPUT_TOKEN_IDS => Ok(Some(manifest::GraphInput::TokenIds)),
+        TURBO_GRAPH_INPUT_EMBEDDINGS => Ok(Some(manifest::GraphInput::Embeddings)),
+        other => Err(Error::field(INVALID_ARGUMENT, 1, format!("graph_input {other} is not a TURBO_GRAPH_INPUT_*"))),
+    }
+}
+
+/// The graph input TURBO_NPU_GRAPH_INPUT names, by the manifest's names.
+fn named_input(value: &str) -> Result<manifest::GraphInput> {
+    [manifest::GraphInput::TokenIds, manifest::GraphInput::Embeddings]
+        .into_iter()
+        .find(|i| i.name() == value)
+        .ok_or_else(|| {
+            Error::new(
+                INVALID_ARGUMENT,
+                format!("{NPU_GRAPH_INPUT}={value:?} is not INPUT_TOKEN_IDS or INPUT_EMBEDDINGS"),
+            )
+        })
+}
+
 /// Load a validated bundle on the context's device.
 fn load_model(
     ctx: &turbo_context,
     bundle: &bundle::Bundle,
     verified: Option<bundle::VerifiedWeights>,
+    graph_input: u32,
 ) -> Result<Model> {
     let c = &ctx.inner;
     let b = c.backend;
+    let graph_input = selected_input(b.name(), graph_input)?;
     let load = backend::offered!(b, model_load)?;
     let release = backend::offered!(b, model_release)?;
     if bundle.manifest.rerank.is_some() && !b.runs_rerank() {
@@ -87,7 +122,7 @@ fn load_model(
     // Rule 6 skips an artifact whose backend has no encoder for the family
     // or no attention for the band, so nothing is hashed for a model the
     // device cannot run.
-    let index = model::choose(m, b.name(), b.formats(), &arch)?; // rule 6
+    let index = model::choose_input(m, b.name(), b.formats(), &arch, graph_input)?; // rule 6
     let weights = model::Weights::load_with_verified(bundle, index, verified)?; // rules 7 and 8
     let art = &m.artifacts[index];
 
@@ -204,6 +239,30 @@ pub unsafe extern "C" fn turbo_model_load(
     unsafe { model_load_with_verified(ctx, ModelSource::Path(bundle_path), out, err, None) }
 }
 
+/// # Safety
+/// Pointers are NULL or valid for the call, as turbo.h says.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn turbo_model_load_desc(
+    ctx: *mut turbo_context,
+    bundle_path: turbo_text,
+    desc: *const turbo_model_desc,
+    out: *mut *mut turbo_model,
+    err: *mut turbo_error,
+) -> i32 {
+    unsafe {
+        call(err, || {
+            let graph_input = match desc.as_ref() {
+                Some(d) => {
+                    sized(d.struct_size, size_of::<turbo_model_desc>(), "turbo_model_desc")?;
+                    d.graph_input
+                }
+                None => TURBO_GRAPH_INPUT_DEFAULT,
+            };
+            open_model(ctx, ModelSource::Path(bundle_path), out, None, graph_input)
+        })
+    }
+}
+
 /// The source of the model's bundle manifest and directory.
 pub enum ModelSource<'a> {
     /// A UTF-8 directory path, read on load.
@@ -226,24 +285,33 @@ pub unsafe fn model_load_with_verified(
     err: *mut turbo_error,
     verified: Option<bundle::VerifiedWeights>,
 ) -> i32 {
+    unsafe { call(err, || open_model(ctx, source, out, verified, TURBO_GRAPH_INPUT_DEFAULT)) }
+}
+
+/// Open the bundle and load it, writing the handle to `out`.
+unsafe fn open_model(
+    ctx: *mut turbo_context,
+    source: ModelSource<'_>,
+    out: *mut *mut turbo_model,
+    verified: Option<bundle::VerifiedWeights>,
+    graph_input: u32,
+) -> Result<()> {
     unsafe {
-        call(err, || {
-            let ctx = context(ctx)?;
-            let out = out_ptr(out, "out")?;
-            let opened;
-            let bundle = match source {
-                ModelSource::Snapshot(snapshot) => snapshot.bundle(),
-                ModelSource::Path(path) => {
-                    let path = text(path, "bundle_path")?;
-                    opened = bundle::Bundle::open(Path::new(path))?; // rules 1 to 4
-                    &opened
-                }
-            };
-            let inner = load_model(ctx, bundle, verified)?;
-            *out = Box::into_raw(Box::new(turbo_model { magic: MODEL_MAGIC, inner: Arc::new(inner) }));
-            Ok(())
-        })
+        let ctx = context(ctx)?;
+        let out = out_ptr(out, "out")?;
+        let opened;
+        let bundle = match source {
+            ModelSource::Snapshot(snapshot) => snapshot.bundle(),
+            ModelSource::Path(path) => {
+                let path = text(path, "bundle_path")?;
+                opened = bundle::Bundle::open(Path::new(path))?; // rules 1 to 4
+                &opened
+            }
+        };
+        let inner = load_model(ctx, bundle, verified, graph_input)?;
+        *out = Box::into_raw(Box::new(turbo_model { magic: MODEL_MAGIC, inner: Arc::new(inner) }));
     }
+    Ok(())
 }
 
 /// # Safety
@@ -380,4 +448,34 @@ pub unsafe fn model_converted_weights(m: *mut turbo_model) -> Option<Vec<*const 
 pub unsafe fn model_metal_in_place(m: *mut turbo_model) -> Option<bool> {
     let m = &unsafe { model_handle(m) }.ok()?.inner;
     std::ptr::eq(m.context.backend, metal::backend()).then(|| unsafe { metal::in_place(m.raw) })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::manifest::GraphInput;
+
+    /// TURBO_NPU_GRAPH_INPUT takes the manifest's own two names and
+    /// nothing near them: a misspelled one fails the load.
+    #[test]
+    fn the_graph_input_variable_takes_the_manifests_names_alone() {
+        assert_eq!(named_input("INPUT_TOKEN_IDS").unwrap(), GraphInput::TokenIds);
+        assert_eq!(named_input("INPUT_EMBEDDINGS").unwrap(), GraphInput::Embeddings);
+        for bad in ["", "input_embeddings", " INPUT_EMBEDDINGS", "EMBEDDINGS", "2"] {
+            let e = named_input(bad).unwrap_err();
+            assert_eq!(e.code, INVALID_ARGUMENT, "{bad:?}");
+            assert!(e.message.contains(&format!("TURBO_NPU_GRAPH_INPUT={bad:?}")), "{}", e.message);
+        }
+    }
+
+    /// The description's own field decides before the variable is read.
+    #[test]
+    fn a_named_graph_input_is_the_one_selected_on_every_backend() {
+        for b in ["npu", "hailo", "cpu"] {
+            assert_eq!(selected_input(b, TURBO_GRAPH_INPUT_TOKEN_IDS).unwrap(), Some(GraphInput::TokenIds));
+            assert_eq!(selected_input(b, TURBO_GRAPH_INPUT_EMBEDDINGS).unwrap(), Some(GraphInput::Embeddings));
+            assert_eq!(selected_input(b, 3).unwrap_err().field, 1);
+        }
+        assert_eq!(selected_input("cpu", TURBO_GRAPH_INPUT_DEFAULT).unwrap(), None);
+    }
 }

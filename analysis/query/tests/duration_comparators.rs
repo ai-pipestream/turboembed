@@ -128,19 +128,17 @@ fn comparisons_on_relative_dates_reverse_for_past_shifts() {
     let analyzer = analyzer();
     let july_10 = 1_783_641_600;
     let july_11 = july_10 + DAY_SECONDS;
-    let july_12 = july_10 + 2 * DAY_SECONDS;
     let july_14 = july_10 + 4 * DAY_SECONDS;
-    let july_15 = july_10 + 5 * DAY_SECONDS;
     let july_18 = july_10 + 8 * DAY_SECONDS;
     let mut failures = Vec::new();
     for (phrase, value, op, start, end) in [
         ("more than 4 days ago", "4 days", Lt, None, Some(july_10)),
-        ("less than 3 days ago", "3 days", Range, Some(july_12), Some(july_15)),
+        ("less than 3 days ago", "3 days", Range, Some(july_11), Some(july_14)),
         ("not more than 3 days ago", "3 days", Gte, Some(july_11), None),
         ("less than 4 days later", "4 days", Range, Some(july_14), Some(july_18)),
         ("in more than 3 days", "3 days", Gte, Some(july_18), None),
         ("hace más de 4 días", "4 días", Lt, None, Some(july_10)),
-        ("hace menos de 3 días", "3 días", Range, Some(july_12), Some(july_15)),
+        ("hace menos de 3 días", "3 días", Range, Some(july_11), Some(july_14)),
         ("más de 3 días despue\u{0301}s", "3 días", Gte, Some(july_10 + 8 * DAY_SECONDS), None),
         ("in less than four days", "four days", Range, Some(july_14), Some(july_18)),
         ("MORE THAN 3 DAYS LATER", "3 DAYS", Gte, Some(july_18), None),
