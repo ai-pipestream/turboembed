@@ -220,6 +220,10 @@ impl Grammar for EnglishTimes {
         ISO_RELATIONS
     }
 
+    fn iso_move_units(&self) -> &'static [(&'static str, i64)] {
+        crate::time::iso::counted::ENGLISH_UNITS
+    }
+
     fn time_zone_context(&self, dim: Dim) -> bool {
         dim == LRANGE
     }

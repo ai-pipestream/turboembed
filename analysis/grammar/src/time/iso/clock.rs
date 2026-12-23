@@ -207,6 +207,7 @@ pub(super) fn date_free_clocks<'a>(
             zone,
             relation,
             fraction: Fraction::None,
+            moved: false,
         });
         floor = token_end;
     }

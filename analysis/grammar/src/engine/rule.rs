@@ -407,6 +407,16 @@ pub trait Grammar: Send + Sync + 'static {
         &[]
     }
 
+    /// Unit words of a counted length that moves an extended timestamp
+    /// read outside the chart, each with the seconds one unit counts
+    /// (#4759). Day, week and clock units move an instant; calendar
+    /// units, fractional counts and a length under a comparison or
+    /// negation head keep the relation's bound instead. A language with
+    /// no such moves keeps the default empty table.
+    fn iso_move_units(&self) -> &'static [(&'static str, i64)] {
+        &[]
+    }
+
     /// A latent clock category that becomes output only with a recognized
     /// zone suffix. Normal selection still excludes this category.
     fn time_zone_context(&self, _dim: Dim) -> bool {

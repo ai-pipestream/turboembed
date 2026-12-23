@@ -24,6 +24,7 @@ mod day_window;
 mod extract;
 mod grammar_step;
 mod holiday_window;
+mod iso_move;
 mod lang_model;
 mod last_verb;
 pub mod model;

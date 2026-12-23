@@ -230,16 +230,10 @@ impl QueryTimeAnnotator {
             while lo > 0
                 && i - lo < 4
                 && (in_time_context(lo - 1)
-                    // A determiner before `mañana` starts `la mañana`, the morning.
-                    || (self.is_spanish
-                        && lo == i
-                        && !turbo_grammar::engine::lexer::in_address(
-                            text,
-                            starts[lo - 1] as usize,
-                            ends[lo - 1] as usize,
-                        )
-                        && with_lowercase(token(lo - 1), is_es_determiner)
-                        && with_lowercase(token(i), |w| crate::lang_model::compose_es_accents(w) == "mañana")))
+                    // Spanish crossings: a determiner starts `la
+                    // mañana`, and `antes de` links a counted length to
+                    // the timestamp it moves (#4759).
+                    || (self.is_spanish && crate::iso_move::es_walk_crossing(text, starts, ends, lo, i)))
             {
                 lo -= 1;
             }

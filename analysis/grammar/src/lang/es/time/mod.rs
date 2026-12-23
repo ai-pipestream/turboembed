@@ -181,6 +181,10 @@ impl Grammar for SpanishTimes {
         ISO_RELATIONS
     }
 
+    fn iso_move_units(&self) -> &'static [(&'static str, i64)] {
+        crate::time::iso::counted::SPANISH_UNITS
+    }
+
     fn time_zone_context(&self, dim: Dim) -> bool {
         dim == LRANGE
     }

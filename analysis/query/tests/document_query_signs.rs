@@ -3,11 +3,12 @@
 //! Spanish reads `=2016` as the year as English and Dutch do (#3735), an
 //! English sign or relation word takes the article before a time, as a
 //! query does (#3736), a negated relation word bounds the other side
-//! of the time, as the query negates it (#4760), and an English or
-//! Spanish relation word bounds an extended timestamp (#4730). Each row
-//! is held on both paths: the document annotator's surface and
-//! relation, and the query filter's surface and comparison. Reference:
-//! 2026-07-14.
+//! of the time, as the query negates it (#4760), an English or
+//! Spanish relation word bounds an extended timestamp (#4730), and a
+//! counted length before it moves the timestamp to one instant
+//! (#4759). Each row is held on both paths: the document annotator's
+//! surface and relation, and the query filter's surface and
+//! comparison. Reference: 2026-07-14.
 
 use turbo_analysis::ViewId;
 use turbo_analysis_layers::Relation;
@@ -241,6 +242,85 @@ fn relation_words_bound_a_timestamp_as_a_query_does() {
             ("antes de 2026-13-99T99:99", &[]),
         ],
     );
+}
+
+/// A counted length before a relation word moves an extended timestamp
+/// to one instant, as before a date (#4759): `3 days before
+/// 2026-07-14T15:00` is 2026-07-11T15:00, `2 hours after` is 17:00 and
+/// Spanish `3 días antes de` matches. A comparison head, a fraction or
+/// a calendar unit keeps the length and the bound apart, an impossible
+/// date binds nothing, and Dutch keeps its timestamp unsigned.
+#[test]
+fn counted_moves_before_a_timestamp_read_as_one_instant() {
+    use QueryComparisonOp::{Eq, Gt, Lt, Range};
+    use Relation::{After, Before, Less, More, None as Plain};
+    check(
+        "en",
+        &[
+            ("3 days before 2026-07-14T15:00", &[("3 days before 2026-07-14T15:00", Plain, Range)]),
+            ("3 days after 2026-07-14T15:00", &[("3 days after 2026-07-14T15:00", Plain, Range)]),
+            ("2 hours after 2026-07-14T15:00", &[("2 hours after 2026-07-14T15:00", Plain, Range)]),
+            ("45 minutes before 2026-07-14T15:00", &[("45 minutes before 2026-07-14T15:00", Plain, Range)]),
+            ("2 weeks before 2026-07-14T15:00", &[("2 weeks before 2026-07-14T15:00", Plain, Range)]),
+            ("3 days before 2026-07-14T15:00Z", &[("3 days before 2026-07-14T15:00Z", Plain, Range)]),
+            ("3 days before 2026-13-99T99:99", &[("3 days", Plain, Eq)]),
+            ("3 days before 2026-07-14", &[("3 days before 2026-07-14", Plain, Range)]),
+            (
+                "more than 3 days before 2026-07-14T15:00",
+                &[("more than 3 days", More, Gt), ("before 2026-07-14T15:00", Before, Lt)],
+            ),
+            (
+                "less than 2 hours after 2026-07-14T15:00",
+                &[("less than 2 hours", Less, Lt), ("after 2026-07-14T15:00", After, Gt)],
+            ),
+            ("1.5 days before 2026-07-14T15:00", &[("1.5 days", Plain, Eq), ("before 2026-07-14T15:00", Before, Lt)]),
+            ("1 month before 2026-07-14T15:00", &[("1 month", Plain, Eq), ("before 2026-07-14T15:00", Before, Lt)]),
+        ],
+    );
+    check(
+        "es",
+        &[
+            ("3 días antes de 2026-07-14T15:00", &[("3 días antes de 2026-07-14T15:00", Plain, Range)]),
+            ("2 horas antes de 2026-07-14T15:00", &[("2 horas antes de 2026-07-14T15:00", Plain, Range)]),
+            ("3 días antes de 2026-07-14", &[("3 días antes de 2026-07-14", Plain, Range)]),
+            (
+                "más de 3 días antes de 2026-07-14T15:00",
+                &[("más de 3 días", More, Gt), ("antes de 2026-07-14T15:00", Before, Lt)],
+            ),
+        ],
+    );
+    check(
+        "nl",
+        &[
+            ("3 dagen voor 2026-07-14T15:00", &[("3 dagen", Plain, Eq), ("2026-07-14T15:00", Plain, Range)]),
+            ("3 dagen na 2026-07-14T15:00", &[("3 dagen", Plain, Eq), ("2026-07-14T15:00", Plain, Range)]),
+        ],
+    );
+    // The document TIMEX and the query's exact bounds name the moved instant.
+    let at = |s: &str| DateTime::parse(s).unwrap().local_seconds();
+    let reference = DateTime::parse("2026-07-14T00:00").unwrap();
+    for (lang, text, instant) in [
+        ("en", "3 days before 2026-07-14T15:00", "2026-07-11T15:00"),
+        ("en", "3 days after 2026-07-14T15:00", "2026-07-17T15:00"),
+        ("en", "2 hours after 2026-07-14T15:00", "2026-07-14T17:00"),
+        ("en", "45 minutes before 2026-07-14T15:00", "2026-07-14T14:15"),
+        ("en", "2 weeks before 2026-07-14T15:00", "2026-06-30T15:00"),
+        ("es", "3 días antes de 2026-07-14T15:00", "2026-07-11T15:00"),
+        ("es", "2 horas antes de 2026-07-14T15:00", "2026-07-14T13:00"),
+    ] {
+        let times = document(lang).find(text, ViewId::SOURCE, Some(reference));
+        assert_eq!(times.spans.len(), 1, "{lang} {text}");
+        let mention = times.get(times.spans.iter().next().unwrap().0);
+        assert_eq!((mention.timex, mention.start), (instant, Some(at(instant))), "{lang} {text} document");
+        let plan = query(lang).analyze(text).unwrap();
+        let [filter] = &plan.filters[..] else { panic!("{lang} {text}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{lang} {text}") };
+        assert_eq!(
+            (t.start_epoch_seconds, t.end_epoch_seconds),
+            (Some(at(instant)), Some(at(instant) + 60)),
+            "{lang} {text} query"
+        );
+    }
 }
 
 /// Dutch keeps a timestamp unsigned on both paths, with `voor`, with

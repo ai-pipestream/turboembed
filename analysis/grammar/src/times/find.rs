@@ -94,7 +94,16 @@ impl TimeAnnotator {
         let mut timex = String::new();
         let now = reference.unwrap_or_else(neutral);
         let mut literals = literals.iter().peekable();
+        let moved_spans: Vec<Span> = literals.clone().filter(|l| l.moved).map(|l| l.span).collect();
         for m in &mentions {
+            // A counted move before a timestamp covers the chart's own
+            // length mention; the moved instant stands alone (#4759).
+            if moved_spans.iter().any(|s| s.start <= m.start && m.end <= s.end) {
+                while let Some(literal) = literals.next_if(|l| l.span.start <= m.start) {
+                    literal.push(&mut times, &mut timex);
+                }
+                continue;
+            }
             while let Some(literal) = literals.next_if(|l| l.span.start < m.start) {
                 literal.push(&mut times, &mut timex);
             }

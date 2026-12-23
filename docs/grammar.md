@@ -433,6 +433,14 @@ where they choose a reading:
   `> 2026-07-14T15:00:00.123Z` is after 15:00:00. The TIMEX keeps
   the fraction and uses a dot as its separator. A fractional minute
   is truncated to whole seconds, so `2026-07-14T09:30,5Z` is 09:30:30.
+  A counted length before the relation word moves the instant, as the
+  same length before a date moves the day: `3 days before
+  2026-07-14T15:00` is 2026-07-11T15:00, `2 hours after
+  2026-07-14T15:00` is 2026-07-14T17:00 and Spanish `3 días antes de
+  2026-07-14T15:00` is 2026-07-11T15:00, one mention in a document and
+  one filter in a query. A comparison head (`more than 3 days`), a
+  fraction (`1.5 days`) or a calendar unit (`1 month`) keeps the
+  length and the bound apart, and Dutch keeps its timestamp unsigned.
 - In queries, a WORD JOINER (U+2060), BOM (U+FEFF) or ZERO WIDTH SPACE
   (U+200B) between `no` or `not` and a relation word has the same effect
   as a space. English `earlier-than 3pm` excludes 15:00, while
