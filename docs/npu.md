@@ -489,7 +489,10 @@ export on a kept position. After `save_model` (`compress_to_fp16`,
 FP16 Results, SDPA lowered to opset 11 or below) the saved IR is
 compared the same way. `cut_max_abs_diff` is that second difference.
 FP16 compression is not the 1e-4 ONNX tolerance. The saved IR must be
-within 0.02. The MiniLM cut measured 0.00451 on these texts. Both
+within 0.02. The MiniLM cut measured 0.00451 on these texts. The bias is
+found as what every attention Softmax adds to its scores, whether the
+export scales the query-key product before that add, as BGE's do, or the
+query before the product, as MiniLM's does. Both
 checks compile with `INFERENCE_PRECISION_HINT`
 `f32`. The CPU plugin's default hint lowers the fused attention, and
 the static cut then disagrees with the export by about 1e-2 on a kept
@@ -744,6 +747,15 @@ cargo test --locked -p turbo --features npu --test conformance -- --include-igno
 ```
 
 Use a separate shell for the CPU comparison.
+
+## The LSTM for the taggers
+
+The npu backend has no form of `turbo::device::lstm::Lstm`, and
+`Device::parse` refuses `npu`. Measured as static OpenVINO graphs at the
+tagger's default sizes, the NPU runs the sentence BiLSTM 2.8 to 3.8 times
+as fast as the CPU packed path in calls of 32 to 256 sentences and 13
+times slower for one sentence, in F16 alone
+(`docs/receipts/bilstm-npu-860/`).
 
 ## Host-only blocker
 
