@@ -178,6 +178,9 @@ fn a_length_with_no_exact_span_moves_no_instant() {
         &[
             ("at least 1.25 months after now", vec![], "at least 1.25 months now"),
             ("over 1.25 months after now", vec![], "over 1.25 months now"),
+            // The `no` of the head stays with it.
+            ("no less than 1.5 months before 2 days ago", vec![], "no less than 1.5 months 2 days ago"),
+            ("no less than half a year before 2 days ago", vec![], "no less than half year 2 days ago"),
         ],
     );
 }

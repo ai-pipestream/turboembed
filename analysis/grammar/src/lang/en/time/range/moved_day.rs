@@ -114,7 +114,9 @@ fn moved(c: &Ctx<'_>, d: Duration, base: &Value, to: &[&str]) -> Option<Value> {
     // landed anchor (`2 days ago` lands on its own day), and today is
     // no plain day here: a written clock length from today counts
     // from now, not from its 00:00, and keeps the split that anchor
-    // has always had under a strict upper head.
+    // has always had under a strict upper head. A length with no exact
+    // move (`no less than 1.5 months before 2 days ago`) binds nothing,
+    // so the length and the point keep their own readings.
     let next = next_word(c);
     let starts_more =
         next.is_some_and(|w| to.contains(&w)) || c.after().is_some_and(|i| ends_an_hour(c, i)) || clock_goes_on(c);
@@ -127,6 +129,7 @@ fn moved(c: &Ctx<'_>, d: Duration, base: &Value, to: &[&str]) -> Option<Value> {
         && ((than && !dated) || !always)
         && (always || !starts_more)
         && (clock || d.parts().iter().any(|(_, n)| n % MILLI != 0))
+        && d.subsecond().is_some_and(|(whole, _)| whole.exact_move().is_some())
         && point.date.is_day()
         && point.time == TimeOfDay::None
         && bindable_head(c, &lead, &d, to)

@@ -490,3 +490,28 @@ fn a_day_with_its_time_builds_no_moved_point() {
         one("at most 36 hours after christmas", "until", None, Some("2026-12-26T12:00"))
     );
 }
+
+/// A fraction of a month or a year has no exact move from a day, so no
+/// head bounds it: the length and the point stay two mentions, as they
+/// do after `less than`.
+#[test]
+fn a_move_with_no_exact_span_leaves_the_length_and_the_point() {
+    let english = TimeAnnotator::english();
+    for (length, text) in [
+        ("less than 1.5 months", "less than 1.5 months before 2 days ago"),
+        ("less than 1.5 months", "no less than 1.5 months before 2 days ago"),
+        ("less than half a month", "no less than half a month before 2 days ago"),
+        ("less than half a year", "no less than half a year before 2 days ago"),
+        ("half a month", "no fewer than half a month before 2 days ago"),
+        ("less than two months and half a day", "no less than two months and half a day before 2 days ago"),
+    ] {
+        let got = rows(&english, text);
+        let read: Vec<_> = got.iter().map(|(s, m, start, end)| (s.as_str(), m.as_str(), *start, *end)).collect();
+        let modifier = if length.starts_with("less") { "less" } else { "" };
+        assert_eq!(
+            read,
+            [(length, modifier, None, None), ("before 2 days ago", "before", None, Some(local("2026-07-12T00:00")))],
+            "{text}"
+        );
+    }
+}
