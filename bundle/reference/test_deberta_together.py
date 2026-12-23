@@ -59,7 +59,8 @@ class TogetherTest(unittest.TestCase):
 
     def chosen(self, *names, **options):
         roots = {"cpu": self.sealed, "gpu": self.kernels, "npu": self.stream}
-        settings = {"cpu": {"hint": "latency", "threads": 0}, "gpu": {"precision": "f32"}, "npu": {"compiler": "plugin"}}
+        settings = {"cpu": {"hint": "latency", "threads": 0}, "gpu": {"precision": "f32"},
+                    "npu": {"compiler": "plugin", "turbo": False}}
         for name, changed in options.items():
             settings[name].update(changed)
         return {name: (roots[name], digest(roots[name] / "cpu.json"), settings[name]) for name in names}
@@ -121,7 +122,8 @@ class TogetherTest(unittest.TestCase):
         self.assertGreater(report["alone"]["cpu"], 0)
 
     def test_three_lanes_are_counted_alone_and_then_at_once(self):
-        report = self.run_with(self.chosen("cpu", "gpu", "npu", gpu={"precision": "f16"}), self.core())
+        report = self.run_with(self.chosen("cpu", "gpu", "npu", gpu={"precision": "f16"}, npu={"turbo": True}),
+                               self.core())
         self.assertEqual(sorted(report["alone"]), ["cpu", "gpu", "npu"])
         at_once = report["together"]
         self.assertEqual(sorted(at_once["per_second"]), ["cpu", "gpu", "npu"])
@@ -135,7 +137,9 @@ class TogetherTest(unittest.TestCase):
         self.assertEqual([options[npu.compiler_type] for _, options in (plain, accurate)], [npu.CompilerType.PLUGIN] * 2)
         self.assertEqual([options.get(hint.execution_mode) for _, options in (plain, accurate)],
                          [None, hint.ExecutionMode.ACCURACY])
+        self.assertEqual([options.get(npu.turbo) for _, options in (plain, accurate)], [None, True])
         lanes = report["lanes"]
+        self.assertIs(lanes["npu"]["turbo"], True)
         self.assertEqual((lanes["npu"]["compiler"], lanes["npu"]["precise_layers"]), (str(npu.CompilerType.PLUGIN), 24))
         self.assertEqual((lanes["gpu"]["devices"], lanes["gpu"]["config"]), (["GPU.0"], {"INFERENCE_PRECISION_HINT": "f16"}))
         self.assertEqual([lanes[name]["inside"] for name in ("cpu", "gpu", "npu")], [2, 2, 2])

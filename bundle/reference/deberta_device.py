@@ -1,7 +1,7 @@
 """Hold a static DeBERTa export to the row limits on one device, and time it there.
 
 python -m bundle.reference.deberta_device EXPORT OUTPUT --cpu-sha256 SHA256 --on {f16,cpu,plugin,driver}
-    [--frames FRAMES --sealed SEALED --sealed-sha256 SHA256]
+    [--frames FRAMES --sealed SEALED --sealed-sha256 SHA256] [--turbo]
 
 EXPORT is an export of the chain in docs/npu.md and OUTPUT the report this
 writes. `--on` names where its rows are computed:
@@ -14,6 +14,8 @@ writes. `--on` names where its rows are computed:
   it, and a run by one never stands for the other. An IR that marks layers
   is compiled in accuracy mode, and the run is refused when that builds the
   blob the default mode builds, because the marks then changed nothing.
+  `--turbo` asks the driver for the NPU's turbo mode, which changes the
+  clock it runs at and not the blob, and the report records it.
 
 Without FRAMES the rows are the export's own sealed cases, against the rows
 sealed with them. With FRAMES, a file of `deberta_calibration --whole`, they
@@ -60,7 +62,7 @@ def _blob(model):
     return hashlib.sha256(model.export_model().getvalue()).hexdigest()
 
 
-def on_npu(core, graph, compiler, report):
+def on_npu(core, graph, compiler, report, turbo=False):
     """`graph` compiled for the one NPU by the named compiler, with its marks in effect."""
     if not any(re.fullmatch(r"NPU(?:\.[0-9]+)?", name) for name in core.available_devices):
         raise RuntimeError(f"NPU unavailable, detected {core.available_devices}")
@@ -77,6 +79,9 @@ def on_npu(core, graph, compiler, report):
         report.update(precise_layers=marked, execution_mode="ACCURACY")
         default = report["default_mode_blob_sha256"] = _blob(core.compile_model(candidate, "NPU", config))
         config[hint.execution_mode] = hint.ExecutionMode.ACCURACY
+    if turbo:
+        # Set on the measured compile alone: the default-mode blob above is only compared by digest.
+        report["turbo"] = config[npu.turbo] = True
     model, report["compile_ms"] = timed(lambda: core.compile_model(candidate, "NPU", config))
     devices = model.get_property("EXECUTION_DEVICES")
     devices = report["devices"] = [devices] if isinstance(devices, str) else list(devices)
@@ -94,9 +99,11 @@ def on_npu(core, graph, compiler, report):
     return model
 
 
-def compiled(core, graph, where, report):
+def compiled(core, graph, where, report, turbo=False):
     if where in COMPILERS:
-        return on_npu(core, graph, where, report)
+        return on_npu(core, graph, where, report, turbo)
+    if turbo:
+        raise ValueError("turbo is a mode of the NPU")
     source = half_precision(finite_mask(graph)) if where == "f16" else graph
     model, report["compile_ms"] = timed(lambda: core.compile_model(source, "CPU", F32))
     return model
@@ -128,7 +135,7 @@ def measure(model, cases, report):
                   p50_ms=float(np.median(times)), p95_ms=float(np.percentile(times, 95)))
 
 
-def run(core, root, where, report, frames=None, sealed=None, sealed_sha256=None):
+def run(core, root, where, report, frames=None, sealed=None, sealed_sha256=None, turbo=False):
     graph, cases = read_export(core, root, report["cpu_sha256"], report)
     seq = report["fixed_seq"]
     if frames is not None:
@@ -143,7 +150,7 @@ def run(core, root, where, report, frames=None, sealed=None, sealed_sha256=None)
         ids = read_frames(frames, seq)
         cases = [(frame(one, seq), rows) for one, rows in zip(ids, exact_rows(core, reference, ids, seq), strict=True)]
     report["stage"] = "compile"
-    model = compiled(core, graph, where, report)
+    model = compiled(core, graph, where, report, turbo)
     report["stage"] = "rows"
     measure(model, cases, report)
     if report["outside"]:
@@ -151,12 +158,12 @@ def run(core, root, where, report, frames=None, sealed=None, sealed_sha256=None)
     report.update(stage="complete", status="measured")
 
 
-def check(root, cpu_sha256, output, where, frames=None, sealed=None, sealed_sha256=None):
+def check(root, cpu_sha256, output, where, frames=None, sealed=None, sealed_sha256=None, turbo=False):
     report = {"stage": "verify", "on": where, "cpu_sha256": cpu_sha256.lower(), "os": platform.system(),
               "openvino": ov.get_version()}
     with output.open("x", encoding="utf-8") as stream:
         try:
-            run(ov.Core(), root, where, report, frames, sealed, sealed_sha256)
+            run(ov.Core(), root, where, report, frames, sealed, sealed_sha256, turbo)
         except Exception as error:
             report.update(status="failed", error=str(error))
             raise
@@ -174,9 +181,11 @@ if __name__ == "__main__":
     parser.add_argument("--frames", type=Path)
     parser.add_argument("--sealed", type=Path)
     parser.add_argument("--sealed-sha256")
+    parser.add_argument("--turbo", action="store_true", help="ask the driver for the NPU's turbo mode")
     args = parser.parse_args()
     try:
-        check(args.root, args.cpu_sha256, args.output, args.on, args.frames, args.sealed, args.sealed_sha256)
+        check(args.root, args.cpu_sha256, args.output, args.on, args.frames, args.sealed, args.sealed_sha256,
+              args.turbo)
     finally:
         if args.output.exists():
             written = json.loads(args.output.read_bytes())

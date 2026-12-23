@@ -3,7 +3,7 @@
 python -m bundle.reference.deberta_together OUTPUT [--seconds 10]
     [--cpu EXPORT SHA256] [--cpu-hint {latency,throughput}] [--cpu-threads N]
     [--gpu EXPORT SHA256] [--gpu-precision {f32,f16}]
-    [--npu EXPORT SHA256] [--npu-compiler {plugin,driver}]
+    [--npu EXPORT SHA256] [--npu-compiler {plugin,driver}] [--npu-turbo]
 
 Each device named gets a lane: an export of the chain in docs/npu.md with the
 SHA-256 of its `cpu.json`, compiled for that device alone. A lane first has
@@ -47,7 +47,7 @@ def lane(core, kind, root, cpu_sha256, options, record):
     graph, cases = read_export(core, root, cpu_sha256, source)
     record.update(cpu_sha256=cpu_sha256.lower(), xml_sha256=source["xml_sha256"], bin_sha256=source["bin_sha256"])
     if kind == "npu":
-        model = on_npu(core, graph, options["compiler"], record)
+        model = on_npu(core, graph, options["compiler"], record, options["turbo"])
     else:
         config = {"INFERENCE_PRECISION_HINT": options["precision"]} if kind == "gpu" else dict(F32)
         if kind == "cpu":
@@ -149,9 +149,10 @@ if __name__ == "__main__":
     parser.add_argument("--cpu-threads", type=int, default=0)
     parser.add_argument("--gpu-precision", choices=["f32", "f16"], default="f32")
     parser.add_argument("--npu-compiler", choices=["plugin", "driver"], default="plugin")
+    parser.add_argument("--npu-turbo", action="store_true")
     args = parser.parse_args()
     settings = {"cpu": {"hint": args.cpu_hint, "threads": args.cpu_threads}, "gpu": {"precision": args.gpu_precision},
-                "npu": {"compiler": args.npu_compiler}}
+                "npu": {"compiler": args.npu_compiler, "turbo": args.npu_turbo}}
     lanes_chosen = {name: (Path(getattr(args, name)[0]), getattr(args, name)[1], settings[name])
                     for name in ("cpu", "gpu", "npu") if getattr(args, name)}
     try:

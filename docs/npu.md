@@ -808,6 +808,8 @@ compile time. A text outside the limits fails the run after the report
 is written. On the NPU it also refuses a blob built by the other
 compiler, any execution device but the one NPU, and a marked export
 whose accuracy-mode blob is the default-mode blob.
+`--turbo` asks the driver for the NPU's turbo mode for the measured
+compile, and the report records that it was asked.
 
 The fourteen texts are the files of `bundle/reference/held_out/texts`,
 and `bundle/reference/held_out/gliner.frames` is what
@@ -844,8 +846,8 @@ python -m bundle.reference.deberta_together .\together.json --cpu .\s256 $sealed
 ```
 
 `--gpu-precision f16` asks the GPU for F16, `--cpu-threads` leaves
-cores to the threads that feed the other two, and `--npu-compiler`
-names the compiler as above. This command has not run on the Arrow
+cores to the threads that feed the other two, `--npu-compiler` names
+the compiler as above, and `--npu-turbo` asks for turbo mode. This command has not run on the Arrow
 Lake machine yet, so there are no figures for it here.
 
 This is not a pass of the compiler in the driver. That compiler is 8.1,

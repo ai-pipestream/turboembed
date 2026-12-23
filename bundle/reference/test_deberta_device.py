@@ -148,13 +148,13 @@ class DeviceTest(unittest.TestCase):
         core.compile_model.side_effect = compile_model
         return core, asked
 
-    def on_npu(self, where, root=None, **fake):
+    def on_npu(self, where, root=None, turbo=False, **fake):
         root = root or self.stream
         core, asked = self.npu(**fake)
         output = self.output()
         try:
             with patch("bundle.reference.deberta_device.ov.Core", return_value=core):
-                check(root, digest(root / "cpu.json"), output, where)
+                check(root, digest(root / "cpu.json"), output, where, turbo=turbo)
         finally:
             self.report = json.loads(output.read_bytes())
         return self.report, asked
@@ -174,6 +174,20 @@ class DeviceTest(unittest.TestCase):
                 self.assertEqual(report["precise_layers"], 24)
                 self.assertNotEqual(report["default_mode_blob_sha256"], report["blob_sha256"])
                 self.assertEqual(report["inside"], 2)
+
+    def test_turbo_is_asked_of_the_measured_compile_and_recorded(self):
+        report, asked = self.on_npu("plugin", turbo=True)
+        self.assertEqual([options.get(npu.turbo) for options in asked], [None, True])
+        self.assertIs(report["turbo"], True)
+        plain, asked = self.on_npu("plugin")
+        self.assertEqual([npu.turbo in options for options in asked], [False, False])
+        self.assertNotIn("turbo", plain)
+        # The mode changes the clock and not the blob, and only an NPU has it.
+        self.assertEqual(plain["blob_sha256"], report["blob_sha256"])
+        output = self.output()
+        with self.assertRaisesRegex(ValueError, "turbo is a mode of the NPU"):
+            check(self.stream, digest(self.stream / "cpu.json"), output, "cpu", turbo=True)
+        self.assertEqual(json.loads(output.read_bytes())["status"], "failed")
 
     def test_an_unmarked_export_compiles_once_as_it_is(self):
         report, asked = self.on_npu("plugin", root=self.kernels)
