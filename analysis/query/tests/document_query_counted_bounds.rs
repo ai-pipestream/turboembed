@@ -190,3 +190,24 @@ fn dutch_signs_bound_a_counted_duration() {
     );
     bounds("nl", &["> 3 dagen", "<= 3 dagen", "niet na de afgelopen 3 dagen", "niet voor komende 3 dagen"]);
 }
+
+/// A Spanish relation word or counted move before a timestamp reads the
+/// whole literal, its seconds, fraction and zone with it, on both paths,
+/// as `before` and `3 days before` do in English.
+#[test]
+fn spanish_bounds_before_a_timestamp_keep_its_seconds_and_zone() {
+    use QueryComparisonOp::{Lt, Range};
+    use Relation::{Before, None as Plain};
+    let rows: &[(&str, &[Want])] = &[
+        ("antes de 2026-07-14T15:00:30", &[("antes de 2026-07-14T15:00:30", Before, Lt)]),
+        ("antes de 2026-07-14T15:00:30Z", &[("antes de 2026-07-14T15:00:30Z", Before, Lt)]),
+        ("antes del 2026-07-14T15:00:30.123Z", &[("antes del 2026-07-14T15:00:30.123Z", Before, Lt)]),
+        ("antes de 2026-07-14T15:00+02:00", &[("antes de 2026-07-14T15:00+02:00", Before, Lt)]),
+        ("antes de 2026-07-14T15:00:30-0500", &[("antes de 2026-07-14T15:00:30-0500", Before, Lt)]),
+        ("3 días antes de 2026-07-14T15:00:30", &[("3 días antes de 2026-07-14T15:00:30", Plain, Range)]),
+        ("2 horas antes de 2026-07-14T15:00:30Z", &[("2 horas antes de 2026-07-14T15:00:30Z", Plain, Range)]),
+    ];
+    check("es", rows);
+    // A moved instant has no end in a document and one second in a query.
+    bounds("es", &rows[..5].iter().map(|&(text, _)| text).collect::<Vec<_>>());
+}

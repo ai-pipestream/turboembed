@@ -47,5 +47,44 @@ pub(crate) fn finish_timestamp_minutes(text: &str, starts: &[u32], ends: &[u32],
         && day_clock[..2].iter().chain(&day_clock[3..]).all(u8::is_ascii_digit)
         && text.get(ends[hi - 1] as usize..starts[hi] as usize) == Some(":")
         && digits(hi, 2))
-    .then_some(hi + 1)
+    .then(|| finish_timestamp_tail(text, starts, ends, hi + 1))
+}
+
+/// One past the seconds, the fraction and the zone after the minutes of
+/// an extended timestamp (`:30`, `:30.123`, `:30Z`, `+02:00`, `-0500`),
+/// so a window that owns the minutes owns the rest of the literal too.
+fn finish_timestamp_tail(text: &str, starts: &[u32], ends: &[u32], mut end: usize) -> usize {
+    let n = starts.len();
+    let token = |i: usize| text.get(starts[i] as usize..ends[i] as usize).unwrap_or_default();
+    let gap = |i: usize| text.get(ends[i - 1] as usize..starts[i] as usize).unwrap_or_default();
+    let digits = |s: &str, len: usize| s.len() == len && s.bytes().all(|b| b.is_ascii_digit());
+    let all_digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let zulu = |s: &str| s.strip_suffix(['Z', 'z']).is_some_and(all_digits);
+    // The seconds, alone or with their fraction and zone in the same token.
+    let seconds = |s: &str| {
+        let s = s.strip_suffix(['Z', 'z']).unwrap_or(s);
+        let (whole, fraction) = s.split_once(['.', ',']).unwrap_or((s, "0"));
+        digits(whole, 2) && all_digits(fraction)
+    };
+    if end < n && gap(end) == ":" && seconds(token(end)) {
+        end += 1;
+        if token(end - 1).ends_with(['Z', 'z']) {
+            return end;
+        }
+        if end < n && matches!(gap(end), "." | ",") && (all_digits(token(end)) || zulu(token(end))) {
+            end += 1;
+            if zulu(token(end - 1)) {
+                return end;
+            }
+        }
+    }
+    if end < n && matches!(gap(end), "+" | "-") {
+        if digits(token(end), 4) {
+            return end + 1;
+        }
+        if digits(token(end), 2) {
+            return end + 1 + usize::from(end + 1 < n && gap(end + 1) == ":" && digits(token(end + 1), 2));
+        }
+    }
+    end
 }
