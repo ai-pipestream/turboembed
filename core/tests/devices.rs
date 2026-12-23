@@ -179,7 +179,10 @@ fn the_cpu_runs_embed_in_f32_measured_only_by_a_record() {
 fn selection_never_picks_a_cpu_and_says_why() {
     let rt = Rt::new();
     let mut pick = 99u32;
-    let mut reason = [0 as c_char; 256];
+    // As long as an error's message, so a reason that names every device
+    // the task was refused on (each with its cell's reason, a CPU last)
+    // reads whole, as err.message does.
+    let mut reason = [0 as c_char; TURBO_ERROR_MESSAGE_LEN];
     let mut err = new_error();
     let rc = unsafe {
         turbo_runtime_select(rt.0, TURBO_TASK_EMBED, &mut pick, reason.as_mut_ptr(), reason.len() as u32, &mut err)
@@ -204,7 +207,7 @@ fn selection_of_rerank_and_qa_never_picks_a_cpu() {
     let rt = Rt::new();
     for task in [TURBO_TASK_RERANK, TURBO_TASK_EXTRACTIVE_QA] {
         let mut pick = 99u32;
-        let mut reason = [0 as c_char; 256];
+        let mut reason = [0 as c_char; TURBO_ERROR_MESSAGE_LEN];
         let mut err = new_error();
         let rc =
             unsafe { turbo_runtime_select(rt.0, task, &mut pick, reason.as_mut_ptr(), reason.len() as u32, &mut err) };

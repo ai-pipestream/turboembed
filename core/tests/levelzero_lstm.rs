@@ -2,7 +2,8 @@
 //! append refused after others were queued leaves nothing running on memory
 //! that is then freed or written, so the next run on the same workspace is
 //! the CPU form's again and every allocation is freed when the LSTMs and
-//! workspaces go. Without a listed device it fails;
+//! workspaces go. Without a listed device, or on one without 2D block
+//! reads, which cannot build the encoder's module (UNSUPPORTED), it fails;
 //! TURBO_TEST_REQUIRE_LEVELZERO=0 lets it say it was skipped, and pass. No
 //! other error is skipped: a driver that is there and did not answer, or
 //! weights the LSTM refuses, fail the test with or without the variable.
@@ -23,13 +24,18 @@ fn values(seed: &mut u64, n: usize, scale: f32) -> Vec<f32> {
 }
 
 /// The LSTM on levelzero device 0, or None after saying the test is
-/// skipped. Only a device that is not listed (DEVICE_NOT_FOUND) is
-/// skipped, and only under TURBO_TEST_REQUIRE_LEVELZERO=0; every other
-/// error fails the test.
+/// skipped. Only a device that is not listed (DEVICE_NOT_FOUND) or one
+/// without 2D block reads, which cannot build the encoder's module
+/// (UNSUPPORTED, with that reason), is skipped, and only under
+/// TURBO_TEST_REQUIRE_LEVELZERO=0; every other error, an UNSUPPORTED for
+/// any other reason included, fails the test.
 fn on_device(input: usize, hidden: usize, dirs: &[Weights<'_>]) -> Option<Lstm> {
     match Lstm::new(Device::LevelZero(0), input, hidden, dirs) {
         Ok(l) => Some(l),
-        Err(e) if e.code == turbo::status::DEVICE_NOT_FOUND => {
+        Err(e)
+            if e.code == turbo::status::DEVICE_NOT_FOUND
+                || (e.code == turbo::status::UNSUPPORTED && e.message.contains(turbo::levelzero::NO_BLOCK_READS)) =>
+        {
             assert!(
                 turbo_pins::device_skip_allowed("levelzero"),
                 "no LSTM on levelzero device 0 ({}); TURBO_TEST_REQUIRE_LEVELZERO=0 lets the test skip",
@@ -87,7 +93,7 @@ fn a_device_without_block_reads_refuses_the_lstm_with_the_reason() {
         }
         Err(e) => {
             assert_eq!(e.code, turbo::status::UNSUPPORTED, "{e}");
-            assert!(e.message.contains("2D block reads (cl_intel_subgroup_2d_block_io)"), "{e}");
+            assert!(e.message.contains(turbo::levelzero::NO_BLOCK_READS), "{e}");
         }
     }
 }
