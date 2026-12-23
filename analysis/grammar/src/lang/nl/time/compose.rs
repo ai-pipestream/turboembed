@@ -128,18 +128,27 @@ pub(super) static RULES: &[Rule] = &[
 const TO: &[&str] = &["tot", "t", "-", "\u{2013}", "~"];
 
 /// Whether the match opens on the last part of a longer Dutch length,
-/// after an amount, a unit and `en`: `30 minuten` in `2 uur en 30
-/// minuten` and in `een uur en 30 minuten`. The whole length keeps its
+/// after an amount, a unit and any join the length rule `dur_sum` takes:
+/// `en`, a comma, both, or nothing. That is `30 minuten` in `2 uur en 30
+/// minuten`, `een uur en 30 minuten`, `2 uur 30 minuten`, `2 uur, 30
+/// minuten` and `1 dag, 2 uur en 30 minuten`. The whole length keeps its
 /// own reading, so the tail moves nothing and no part of the phrase
 /// reads alone (`hooguit 2 uur` with `30 minuten na vandaag` is none of
-/// it). A unit with no joining word or no amount ends a phrase of its
-/// own, and so does a line break before the tail (`1 minuut en\n\n0,5
+/// it). A unit with no amount ends a phrase of its own (`week 3 dagen na
+/// vandaag`), and so does a line break before the tail (`1 minuut en\n\n0,5
 /// seconde na 17:00` is no compound length). A tail with no exact length
 /// still tries its move, as in Spanish: no rule reads it, so the whole
 /// phrase stays free text, as it does alone.
 fn opens_inside_a_length(c: &Ctx<'_>) -> bool {
-    let Some(join) = c.before().filter(|&i| c.word(i) == "en") else { return false };
-    let Some(unit) = join.checked_sub(1) else { return false };
+    let Some(mut unit) = c.before() else { return false };
+    if c.word(unit) == "en" {
+        let Some(before_en) = unit.checked_sub(1) else { return false };
+        unit = before_en;
+    }
+    if c.is_punct(unit, ',') {
+        let Some(before_comma) = unit.checked_sub(1) else { return false };
+        unit = before_comma;
+    }
     // A break before the tail ends the length (`1 minuut en\n\n0,5
     // seconde na 17:00` is no compound), and so does an address.
     if !(unit + 1..=c.start).all(|i| c.joins_previous(i)) {
