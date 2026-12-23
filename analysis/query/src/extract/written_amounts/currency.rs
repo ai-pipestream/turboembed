@@ -83,12 +83,17 @@ pub(crate) fn is_currency_adjacent(src: &str, start: usize, end: usize) -> bool 
 
 /// Whether a price sign apart from the number at `start` opens it
 /// (`€ 200`). A sign after a number of its own closes that price
-/// instead (`20 € 30 min`).
+/// instead (`20 € 30 min`), but a number in the paragraph before
+/// the sign is no amount of its own: the sign that opens a new
+/// paragraph still opens the number after it.
 pub(crate) fn price_sign_opens(src: &str, start: usize) -> bool {
     let head = &src[..start];
     let sign = head.trim_end();
     super::is_space(&head[sign.len()..])
-        && sign.strip_suffix(is_price_sign).is_some_and(|h| !h.trim_end().ends_with(|c: char| c.is_ascii_digit()))
+        && sign.strip_suffix(is_price_sign).is_some_and(|h| {
+            let before = h.trim_end();
+            !(before.ends_with(|c: char| c.is_ascii_digit()) && super::joins_words(&h[before.len()..]))
+        })
 }
 
 struct PricedFraction {

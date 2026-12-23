@@ -475,3 +475,84 @@ fn a_price_before_min_and_every_upper_bound_open_no_negation_in_the_grammar() {
         ],
     );
 }
+
+/// A `min` that opens a new paragraph never inherits a subtraction
+/// from an amount in the paragraph before it: it is the minimum
+/// there, as a bare `min €5` is. Neither gap may cross the break,
+/// between the amount and `min` or inside the amount itself, and a
+/// skipped address separates the phrases the same way. In one
+/// paragraph, on one line or across a single newline, the
+/// subtraction still signs.
+#[test]
+fn a_paragraph_break_before_min_opens_no_subtraction_in_the_grammar() {
+    split(
+        &DUTCH_UNITS,
+        &[
+            ("10 euro\n\nmin €5 per maand", &[("10 euro", 10.0), ("€5 per maand", 5.0)]),
+            ("10 euro\n\nmin 5 euro per maand", &[("10 euro", 10.0), ("5 euro per maand", 5.0)]),
+            ("huur tot 1500 euro\n\nmin €800 per maand", &[("1500 euro", 1500.0), ("€800 per maand", 800.0)]),
+            ("10 euro\r\n\r\nmin €5 per maand", &[("10 euro", 10.0), ("€5 per maand", 5.0)]),
+            ("10 euro\n \nmin €5 per maand", &[("10 euro", 10.0), ("€5 per maand", 5.0)]),
+            ("10 euro\u{2029}min €5 per maand", &[("10 euro", 10.0), ("€5 per maand", 5.0)]),
+            ("10\n\neuro min €5 per maand", &[("10\n\neuro", 10.0), ("€5 per maand", 5.0)]),
+            ("€\n\ntien min €5", &[("€\n\ntien", 10.0), ("€5", 5.0)]),
+            ("10 euro https://x.example/a min €5 per maand", &[("10 euro", 10.0), ("€5 per maand", 5.0)]),
+            // Controls: one paragraph keeps the subtraction.
+            ("10 euro min €5 per maand", &[("10 euro", 10.0), ("min €5 per maand", -5.0)]),
+            ("10 euro\nmin €5 per maand", &[("10 euro", 10.0), ("min €5 per maand", -5.0)]),
+            ("10 euro min 5 euro per maand", &[("10 euro", 10.0), ("min 5 euro per maand", -5.0)]),
+            ("€ tien min €5", &[("€ tien", 10.0), ("min €5", -5.0)]),
+        ],
+    );
+}
+
+/// The words before a negation word open or close its negation only
+/// in the same paragraph: digits, a tolerance or a negator in the
+/// paragraph before it are no context for the amount that opens a
+/// new one, in Dutch, Spanish or English. In one paragraph they
+/// still close it.
+#[test]
+fn a_word_before_a_paragraph_break_is_no_context_for_a_negation() {
+    split(
+        &DUTCH_UNITS,
+        &[
+            ("30\n\nmin 5 euro en een half", &[("min 5 euro en een half", -5.5)]),
+            ("30\n\nmin 18 graden", &[("min 18 graden", -18.0)]),
+            ("plus\n\nmin 18 graden", &[("min 18 graden", -18.0)]),
+            ("plus of\n\nmin €5 en een half", &[("min €5 en een half", -5.5)]),
+            ("30 min 5 euro en een half", &[("5 euro en een half", 5.5)]),
+            ("30 min 18 graden", &[("18 graden", 18.0)]),
+            ("plus of min €5 en een half", &[("€5 en een half", 5.5)]),
+            // The `niet` of the upper bound `niet meer dan` counts
+            // only in its own paragraph too.
+            ("niet\n\nmeer dan 100 euro min €50", &[("100 euro", 100.0), ("min €50", -50.0)]),
+            ("niet meer dan 100 euro min €50", &[("100 euro", 100.0), ("€50", 50.0)]),
+            ("meer dan 100 euro min €50", &[("100 euro", 100.0), ("min €50", -50.0)]),
+        ],
+    );
+    split(
+        &SPANISH_UNITS,
+        &[
+            ("más\n\nmenos €5", &[("menos €5", -5.0)]),
+            ("más o\n\nmenos €5", &[("menos €5", -5.0)]),
+            ("más\n\no menos €5", &[("menos €5", -5.0)]),
+            ("al\n\nmenos €5", &[("menos €5", -5.0)]),
+            ("más menos €5", &[("€5", 5.0)]),
+            ("más o menos €5", &[("€5", 5.0)]),
+            ("al menos €5", &[("€5", 5.0)]),
+        ],
+    );
+    split(
+        &ENGLISH_UNITS,
+        &[
+            ("plus\n\nminus $5", &[("minus $5", -5.0)]),
+            ("plus or\n\nminus $5", &[("minus $5", -5.0)]),
+            ("plus\n\nor minus $5", &[("minus $5", -5.0)]),
+            ("not\n\nminus $5", &[("minus $5", -5.0)]),
+            ("non\n\nnegative $5", &[("negative $5", -5.0)]),
+            ("plus minus $5", &[("$5", 5.0)]),
+            ("plus or minus $5", &[("$5", 5.0)]),
+            ("not minus $5", &[("$5", 5.0)]),
+        ],
+    );
+}

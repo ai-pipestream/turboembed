@@ -552,3 +552,36 @@ fn dutch_every_upper_bound_word_makes_min_the_minimum_beside_money() {
         ],
     );
 }
+
+/// A `min` that opens a new paragraph never inherits a subtraction
+/// from an amount in the paragraph before it: the price there is
+/// the minimum, exactly as the same-line `huur tot` twin and a bare
+/// `min €5` read. In one paragraph, on one line or across a single
+/// newline, the subtraction still signs.
+#[test]
+fn dutch_min_after_a_paragraph_break_is_the_minimum_not_a_subtraction() {
+    split_rows(
+        &analyzer("nl"),
+        &[
+            ("10 euro\n\nmin €5 per maand", &[("10 euro", Eq, 10.0), ("min €5 per maand", Gte, 5.0)], ""),
+            ("10 euro\n\nmin 5 euro per maand", &[("10 euro", Eq, 10.0), ("min 5 euro per maand", Gte, 5.0)], ""),
+            (
+                "huur tot 1500 euro\n\nmin €800 per maand",
+                &[("1500 euro", Eq, 1500.0), ("min €800 per maand", Gte, 800.0)],
+                "huur",
+            ),
+            ("10 euro\r\n\r\nmin €5 per maand", &[("10 euro", Eq, 10.0), ("min €5 per maand", Gte, 5.0)], ""),
+            ("10 euro\u{2029}min €5 per maand", &[("10 euro", Eq, 10.0), ("min €5 per maand", Gte, 5.0)], ""),
+            // Controls: the same-line and single-newline twins.
+            (
+                "huur tot 1500 euro min €800 per maand",
+                &[("1500 euro", Eq, 1500.0), ("min €800 per maand", Gte, 800.0)],
+                "huur",
+            ),
+            ("10 euro min €5 per maand", &[("10 euro", Eq, 10.0), ("min €5 per maand", Eq, -5.0)], ""),
+            ("10 euro\nmin €5 per maand", &[("10 euro", Eq, 10.0), ("min €5 per maand", Eq, -5.0)], ""),
+            ("10 euro min 5 euro per maand", &[("10 euro", Eq, 10.0), ("min 5 euro per maand", Eq, -5.0)], ""),
+            ("huur min €500 per maand", &[("min €500 per maand", Gte, 500.0)], "huur"),
+        ],
+    );
+}

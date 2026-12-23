@@ -112,7 +112,11 @@ fn neg_number_opens(ctx: &Ctx<'_>, at: usize) -> bool {
 }
 
 fn neg_opens(ctx: &Ctx<'_>, at: usize, not_blocks: bool) -> bool {
-    let Some(mut p) = at.checked_sub(1) else { return true };
+    // The word before the negation word is its context only in the
+    // same paragraph: a `plus`, `not` or `non` in the paragraph
+    // before it makes no tolerance and drops no sign of a negation
+    // that opens a new one.
+    let Some(mut p) = at.checked_sub(1).filter(|_| ctx.joins_previous(at)) else { return true };
     if ctx.is_punct(p, '-') && ctx.lexeme(p).glued && p > 0 {
         p -= 1;
     }
@@ -122,7 +126,10 @@ fn neg_opens(ctx: &Ctx<'_>, at: usize, not_blocks: bool) -> bool {
     if ctx.word(p) == "plus" {
         return false;
     }
-    !(p > 0 && ctx.word(p - 1) == "plus" && (matches!(ctx.word(p), "or" | "of" | "and") || ctx.is_punct(p, '/')))
+    !(p > 0
+        && ctx.joins_previous(p)
+        && ctx.word(p - 1) == "plus"
+        && (matches!(ctx.word(p), "or" | "of" | "and") || ctx.is_punct(p, '/')))
 }
 
 pub(in crate::lang) fn b_neg_word(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {

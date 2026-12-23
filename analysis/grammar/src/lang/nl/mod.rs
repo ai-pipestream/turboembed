@@ -202,16 +202,25 @@ pub(crate) fn negation_opens(ctx: &Ctx<'_>, at: usize) -> bool {
     let degrees = matches!(amount_kind(ctx, at), Some("graden" | "graad" | "celsius" | "fahrenheit" | "kelvin"));
     let priced = |i: usize| degrees && i >= 1 && unit::money_token(ctx, i - 1);
     let digits = |i: usize| ctx.lexeme(i).kind == crate::engine::Kind::Numeral && !priced(i);
-    let after_digits = at.checked_sub(1).is_some_and(digits)
-        || at >= 2 && ctx.is_punct(at - 1, '-') && ctx.lexeme(at - 1).glued && digits(at - 2);
-    let tolerance = at >= 1 && ctx.word(at - 1) == "plus"
-        || at >= 2
-            && (matches!(ctx.word(at - 1), "of" | "en") || ctx.is_punct(at - 1, '/'))
-            && ctx.word(at - 2) == "plus";
+    // The words right before `min` are its context only in the same
+    // paragraph: digits or a tolerance in the paragraph before it
+    // make no minutes and no tolerance of a `min` that opens a new
+    // one, as `maximum_beside` already stops at the break.
+    let joined = ctx.joins_previous(at);
+    let after_digits = joined
+        && (at.checked_sub(1).is_some_and(digits)
+            || at >= 2 && ctx.is_punct(at - 1, '-') && ctx.lexeme(at - 1).glued && digits(at - 2));
+    let tolerance = joined
+        && (at >= 1 && ctx.word(at - 1) == "plus"
+            || at >= 2
+                && ctx.joins_previous(at - 1)
+                && (matches!(ctx.word(at - 1), "of" | "en") || ctx.is_punct(at - 1, '/'))
+                && ctx.word(at - 2) == "plus");
     // A bound word right before `min` bounds the signed amount
     // itself: `max min 18 graden` is at most -18 and `minimaal min
     // 5 graden` at least -5, whatever maximum stands elsewhere.
-    let bounded = at >= 1
+    let bounded = joined
+        && at >= 1
         && matches!(
             ctx.word(at - 1),
             "max" | "maximaal" | "maximum" | "hoogstens" | "hooguit" | "minimaal" | "minstens" | "minste"
@@ -243,7 +252,7 @@ fn maximum_beside(ctx: &Ctx<'_>, at: usize) -> bool {
         MAXIMA.contains(&w)
             || money
                 && (matches!(w, "tot" | "onder" | "beneden" | "minder" | "goedkoper")
-                    || w == "meer" && i > 0 && ctx.word(i - 1) == "niet")
+                    || w == "meer" && i > 0 && ctx.joins_previous(i) && ctx.word(i - 1) == "niet")
     };
     forward.chain(backward).any(|i| caps(i) && (!signed_scale || amount_kind(ctx, i) == kind))
 }

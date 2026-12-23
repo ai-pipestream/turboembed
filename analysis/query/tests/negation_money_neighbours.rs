@@ -555,3 +555,34 @@ fn english_tolerances_and_not_keep_their_readings() {
         (vec![("minus 5 dollars".to_owned(), "-5".to_owned())], String::new())
     );
 }
+
+/// A word in the paragraph before a negation is no context for it,
+/// through both query APIs: Dutch digits do not make the next
+/// paragraph's `min` minutes, a Spanish `más` there is no `about`,
+/// and an English `plus` there is no tolerance. A count in the
+/// paragraph before a price sign does not close that sign either,
+/// so a spaced price that opens a new paragraph still prices its
+/// count and the `min` after it is no minutes. In one paragraph
+/// every one of those readings still closes or signs as before.
+#[test]
+fn a_paragraph_break_ends_the_context_of_a_negation_and_a_price_sign() {
+    rows(
+        "nl",
+        &[
+            ("30\n\nmin 5 euro en een half", &[("min 5 euro en een half", Eq, -5.5)], "30"),
+            ("20\n\n€ 1200 min 60 m2", &[("€ 1200", Eq, 1200.0), ("min 60 m2", Gte, 60.0)], "20"),
+            ("€ 1200 min 60 m2", &[("€ 1200", Eq, 1200.0), ("min 60 m2", Gte, 60.0)], ""),
+            ("20 € 1200 min 60 m2", &[("1200 min", Eq, 72_000_000.0), ("60 m2", Eq, 60.0)], "20"),
+        ],
+    );
+    rows("es", &[("más\n\nmenos €5", &[("menos €5", Eq, -5.0)], ""), ("más menos €5", &[("€5", Eq, 5.0)], "menos")]);
+    rows(
+        "en",
+        &[("plus\n\nminus $5", &[("minus $5", Eq, -5.0)], "plus"), ("plus minus $5", &[("$5", Eq, 5.0)], "plus minus")],
+    );
+    assert_eq!(
+        profile_money("nl", "10 euro\n\nmin €5 per maand"),
+        (vec![("10 euro".to_owned(), "10".to_owned()), ("€5 per maand".to_owned(), "5".to_owned())], "min".to_owned())
+    );
+    assert_eq!(profile_money("es", "más\n\nmenos €5"), (vec![("menos €5".to_owned(), "-5".to_owned())], String::new()));
+}

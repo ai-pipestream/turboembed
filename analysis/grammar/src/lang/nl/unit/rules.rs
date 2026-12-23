@@ -112,17 +112,22 @@ fn min_signs_word_money(ctx: &Ctx<'_>) -> bool {
 /// Whether a first amount of money stands right before the `min` at
 /// the start of this match, so the match is a subtraction after it:
 /// a count before its currency (`10 euro min ...`) or a currency
-/// sign or code before its count (`€ tien min ...`).
+/// sign or code before its count (`€ tien min ...`). Neither gap
+/// may cross a paragraph break or a skipped address, as in
+/// `maximum_beside`: a `min` that opens a new paragraph is its
+/// minimum, never a subtraction from the paragraph before it.
 fn amount_before_min(ctx: &Ctx<'_>) -> bool {
     let currency_at = |i: usize| {
         money_token(ctx, i)
             || lexicon::WORDS.iter().any(|x| x.word == ctx.word(i) && matches!(x.unit, Unit::Currency(_)))
     };
-    ctx.before().is_some_and(|p| {
-        p >= 1
-            && (currency_at(p) && crate::lang::nl::counts(ctx, p - 1)
-                || crate::lang::nl::counts(ctx, p) && currency_at(p - 1))
-    })
+    ctx.joins_previous(ctx.start)
+        && ctx.before().is_some_and(|p| {
+            p >= 1
+                && ctx.joins_previous(p)
+                && (currency_at(p) && crate::lang::nl::counts(ctx, p - 1)
+                    || crate::lang::nl::counts(ctx, p) && currency_at(p - 1))
+        })
 }
 fn with_unit(mut value: Dec, unit: Unit, ctx: &Ctx<'_>) -> Option<Value> {
     if matches!(unit, Unit::Age(_)) && value.is_negative() {
