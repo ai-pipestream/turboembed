@@ -454,13 +454,9 @@ impl turbo_analysis::Annotator for QueryCursorNumericAnnotator {
                     // those to the language grammar even in a clock query.
                     // The 1200 of `max € 1200 min 60 m2` is a price, so the
                     // `min` after it is no minutes.
-                    let priced = sub_text[sp.range()].ends_with("min")
-                        && extract::price_sign_opens(text, (sp.start + off) as usize);
-                    if !found.is_percent(ix) && !priced {
-                        clock.push(turbo_analysis_layers::QuantityMention {
-                            span: Span::new(sp.start + off, sp.end + off),
-                            ..found.get(ix)
-                        });
+                    let span = Span::new(sp.start + off, sp.end + off);
+                    if !found.is_percent(ix) && !extract::min_after_price(text, span) {
+                        clock.push(turbo_analysis_layers::QuantityMention { span, ..found.get(ix) });
                     }
                 }
             }

@@ -21,7 +21,7 @@ pub(super) fn b_amount_unit(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
 pub(super) fn b_unit_amount(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     // A half the number took in before a unit of its own is that
     // unit's: `$5 and a half dollars` is $5 and a half dollars.
-    if !half_before_rate(ctx) && crate::lang::half_ends_before_own_unit(ctx, "and") {
+    if half_of_what_follows(ctx) {
         return None;
     }
     // A unit right after its own count closes that amount: `10 USD
@@ -51,15 +51,22 @@ fn half_before_rate(ctx: &Ctx<'_>) -> bool {
         && !word(ctx.end + 2).is_some_and(is_temporal_reference_word)
 }
 
+/// Whether the half that ends the number of prefix money belongs to
+/// what follows it: to a unit of its own (`$5 and a half dollars`,
+/// but not the rate of [`half_before_rate`]) or to a clock (`$5 and a
+/// half past six`, see [`clock_after_half`]).
+fn half_of_what_follows(ctx: &Ctx<'_>) -> bool {
+    !half_before_rate(ctx) && crate::lang::half_ends_before_own_unit(ctx, "and")
+        || ctx.word(ctx.end - 1) == "half" && clock_after_half(ctx)
+}
+
 /// `minus $5`, `negative USD 5`: a negation word before prefix money
 /// negates it, as it does before the number in `minus 5 dollars`.
-/// The halved number refuses a half before its own unit, as in
-/// [`b_unit_amount`], so `minus $5 and a half dollars` splits as its
-/// word twin does.
+/// The halved number refuses a half that belongs to what follows, as
+/// in [`b_unit_amount`], so `minus $5 and a half dollars` and `minus
+/// $5 and a half past six` split as their word twins do.
 pub(super) fn b_neg_unit_amount(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
-    if !half_before_rate(ctx) && crate::lang::half_ends_before_own_unit(ctx, "and")
-        || !crate::lang::en::rules::neg_word_opens(ctx, ctx.start)
-    {
+    if half_of_what_follows(ctx) || !crate::lang::en::rules::neg_word_opens(ctx, ctx.start) {
         return None;
     }
     quantity(num(&v[2]).value.negated(), unit(&v[1]))

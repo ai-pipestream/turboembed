@@ -4,7 +4,8 @@
 //! and `$5 and a half per hour` do, in both query APIs. A half
 //! before a time word that names a reference (`an hour ago`), or
 //! before a word that is no time word (`a liter`, `a dozen`), keeps
-//! its split reading: the money stands whole beside it.
+//! its split reading: the money stands whole beside it. So does a
+//! half that opens a clock (`half past six`).
 //! Reference date 2026-07-14.
 
 use turbo_query::{
@@ -315,6 +316,41 @@ fn a_half_before_a_reference_or_no_time_word_keeps_its_split_reading() {
         if got != want || got_profile != want_profile {
             failures.push(format!("{query:?}:\n  onepass got {got:?}\n  onepass want {want:?}\n  profile got {got_profile:?}\n  profile want {want_profile:?}"));
         }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A half before `past` and an hour is the clock's, as after word
+/// money: `$5 and a half past six` is 5 USD and half past six, under
+/// either sign. `past due` reads no clock, and the half stays the
+/// money's.
+#[test]
+fn a_half_before_a_clock_is_the_clocks() {
+    use QueryComparisonOp::{Eq, Range};
+    let analyzer = analyzer();
+    let profile = profile();
+    let mut failures = Vec::new();
+    let mut check = |query: &str, amounts: &[(&str, &str)], clock: Option<&str>, free: &str| {
+        let mut want: Vec<_> =
+            amounts.iter().map(|&(s, decimal)| (s.to_owned(), Eq, money(decimal, "USD", None))).collect();
+        want.extend(clock.map(|c| (c.to_owned(), Range, None)));
+        let mut want_profile: Vec<_> =
+            amounts.iter().map(|&(s, decimal)| (s.to_owned(), Some((decimal.to_owned(), None)))).collect();
+        want_profile.extend(clock.map(|c| (c.to_owned(), None)));
+        let (got, got_profile) = (rows(&analyzer, query), profile_rows(&profile, query));
+        if got != (want.clone(), free.to_owned()) || got_profile != (want_profile.clone(), free.to_owned()) {
+            failures.push(format!(
+                "{query:?}:\n  onepass got {got:?}\n  onepass want {want:?}\n  profile got {got_profile:?}\n  profile want {want_profile:?}"
+            ));
+        }
+    };
+    for (money, decimal) in [("minus $5", "-5"), ("negative $5", "-5"), ("minus USD 5", "-5"), ("$5", "5")] {
+        for clock in ["half past six", "half past 6", "half past noon"] {
+            check(&format!("{money} and a {clock}"), &[(money, decimal)], Some(clock), "");
+            check(&format!("{money} and {clock}"), &[(money, decimal)], Some(clock), "");
+        }
+        let halved = format!("{money} and a half");
+        check(&format!("{halved} past due"), &[(&halved, &format!("{decimal}.5"))], None, "past due");
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

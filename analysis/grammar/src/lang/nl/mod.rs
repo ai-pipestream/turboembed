@@ -210,8 +210,7 @@ pub(crate) fn negation_opens(ctx: &Ctx<'_>, at: usize) -> bool {
     let digits_before = joined
         && (at.checked_sub(1).is_some_and(numeral)
             || at >= 2 && ctx.is_punct(at - 1, '-') && ctx.lexeme(at - 1).glued && numeral(at - 2));
-    let degrees =
-        digits_before && matches!(amount_kind(ctx, at), Some("graden" | "graad" | "celsius" | "fahrenheit" | "kelvin"));
+    let degrees = digits_before && amount_kind(ctx, at) == Some(SignedKind::Degrees);
     let priced = |i: usize| degrees && i >= 1 && unit::money_token(ctx, i - 1);
     let digits = |i: usize| numeral(i) && !priced(i);
     let after_digits = joined
@@ -244,7 +243,8 @@ pub(crate) fn negation_opens(ctx: &Ctx<'_>, at: usize) -> bool {
 /// the minimum of its range. For any other amount a maximum beside
 /// it still does, so `min 100 m2 max 300000 euro` stays a minimum.
 /// Beside money, `tot 1500 euro` and `minder dan 100 euro` are a
-/// maximum too: `huur tot 1500 euro min €800` subtracts nothing.
+/// maximum too: `huur tot 1500 euro min €800` subtracts nothing, and
+/// so it is between any two currencies (`tot 1500 gulden min €800`).
 fn maximum_beside(ctx: &Ctx<'_>, at: usize) -> bool {
     const MAXIMA: &[&str] = &["max", "maximaal", "maximum", "hoogstens", "hooguit"];
     let sentence_end = |i: usize| ctx.punct(i).is_some_and(|c| matches!(c, '.' | ';' | '?' | '!'));
@@ -260,43 +260,46 @@ fn maximum_beside(ctx: &Ctx<'_>, at: usize) -> bool {
         MAXIMA.contains(&w)
             || (matches!(w, "tot" | "onder" | "beneden" | "minder" | "goedkoper")
                 || w == "meer" && i > 0 && ctx.joins_previous(i) && ctx.word(i - 1) == "niet")
-                && matches!(kind_of(), Some("eur" | "usd" | "gbp"))
+                && kind_of() == Some(SignedKind::Money)
     };
     forward.chain(backward).any(|i| {
         caps(i) && {
             let kind = kind_of();
-            !matches!(kind, Some("graden" | "graad" | "celsius" | "fahrenheit" | "kelvin" | "eur" | "usd" | "gbp"))
-                || amount_kind(ctx, i) == kind
+            kind.is_none() || amount_kind(ctx, i) == kind
         }
     })
 }
 
-/// The kind of the amount a bound word at lexeme `bound` opens, as
-/// its unit word or currency: counts are skipped, in digits or
-/// words, and a currency sign or word folds to its code (`€20` and
-/// `20 euro` are both `eur`). A clause end or another bound word
-/// before a unit leaves no kind.
-fn amount_kind<'a>(ctx: &Ctx<'a>, bound: usize) -> Option<&'a str> {
+/// The amounts a sign fits, which keep it beside a maximum of another
+/// kind.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SignedKind {
+    /// A temperature, in every scale and spelling (`gr`, `°`).
+    Degrees,
+    /// Money, in every currency.
+    Money,
+}
+
+/// The kind of the amount a bound word at lexeme `bound` opens, by
+/// its unit or currency in the unit lexicon: counts are skipped, in
+/// digits or words, and so is the country of a currency (`5 canadese
+/// dollar`). An amount of anything else has none, and neither has one
+/// that a clause end or another bound word cuts before its unit.
+fn amount_kind(ctx: &Ctx<'_>, bound: usize) -> Option<SignedKind> {
     for i in bound + 1..(bound + 9).min(ctx.lexed.len()) {
-        if ctx.punct(i) == Some('°') {
-            return Some("graden");
-        }
-        let w = ctx.word(i);
-        match w {
-            "€" | "euro" | "euros" | "eur" => return Some("eur"),
-            "$" | "dollar" | "dollars" | "usd" => return Some("usd"),
-            "£" | "gbp" => return Some("gbp"),
+        match ctx.word(i) {
             "en" | "een" | "half" | "halve" | "komma" | "de" | "dan" => continue,
             "min" | "max" | "maximaal" | "maximum" | "minimaal" | "minstens" | "hoogstens" | "hooguit" => {
                 return None;
             }
             _ => {}
         }
-        if ctx.lexeme(i).kind == crate::engine::Kind::Punct {
-            return None;
+        let kind = unit::signed_kind(ctx, i);
+        if kind.is_some() {
+            return kind;
         }
-        if !counts(ctx, i) {
-            return Some(w);
+        if ctx.lexeme(i).kind == crate::engine::Kind::Punct || !counts(ctx, i) && !unit::country(ctx, i) {
+            return None;
         }
     }
     None

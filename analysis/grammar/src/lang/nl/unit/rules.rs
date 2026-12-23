@@ -122,21 +122,9 @@ fn min_signs_word_money(ctx: &Ctx<'_>) -> bool {
 /// `maximum_beside`: a `min` that opens a new paragraph is its
 /// minimum, never a subtraction from the paragraph before it.
 fn amount_before_min(ctx: &Ctx<'_>) -> bool {
-    // A currency lexeme before or after its count: as `money_token`
-    // reads a prefix one, but a currency word after its count
-    // (`10 euro`) needs no prefix flag, and every word of
-    // `lexicon::WORDS` stands in the lexicon as a RAW entry.
-    let currency_at = |i: usize| {
-        DUTCH_UNITS.lexicon().lookup(ctx.word(i)).iter().any(|e| {
-            e.dim == CODE
-                || matches!(ctx.word(i), "$" | "€" | "£" | "元")
-                || e.dim == RAW
-                    && matches!(
-                        crate::lang::unit_pack::word::<lexicon::Words>(e.value).expect("a unit word entry").unit,
-                        Unit::Currency(_)
-                    )
-        })
-    };
+    // A currency before or after its count: a currency word after its
+    // count (`10 euro`) needs no prefix flag, unlike in `money_token`.
+    let currency_at = |i: usize| signed_kind(ctx, i) == Some(crate::lang::nl::SignedKind::Money);
     ctx.joins_previous(ctx.start)
         && ctx.before().is_some_and(|p| {
             p >= 1

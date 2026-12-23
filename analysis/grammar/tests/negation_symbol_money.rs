@@ -556,3 +556,25 @@ fn a_word_before_a_paragraph_break_is_no_context_for_a_negation() {
         ],
     );
 }
+
+/// Dutch reads the kind of an amount from its unit in every spelling
+/// and currency: `gr` is a degree as `graden` is, and a maximum in
+/// francs or guilders subtracts nothing from the price after `min`.
+#[test]
+fn dutch_every_degree_and_currency_tells_a_minimum_from_a_sign() {
+    split(
+        &DUTCH_UNITS,
+        &[
+            ("max €200 min 18 gr", &[("€200", 200.0), ("min 18 gr", -18.0)]),
+            ("max CHF 200 min 18 gr", &[("CHF 200", 200.0), ("min 18 gr", -18.0)]),
+            ("min 18 gr max 3 kg", &[("min 18 gr", -18.0), ("3 kg", 3.0)]),
+            ("max 10 gr min 5 graden", &[("10 gr", 10.0), ("5 graden", 5.0)]),
+            ("tot 200 CHF min CHF 50", &[("200 CHF", 200.0), ("CHF 50", 50.0)]),
+            ("tot 1500 gulden min €800", &[("1500 gulden", 1500.0), ("€800", 800.0)]),
+            ("tot 9 canadese dollar min CAD 5", &[("9 canadese dollar", 9.0), ("CAD 5", 5.0)]),
+            // Controls: no bound word, or one of another kind.
+            ("10 CHF min CHF 5", &[("10 CHF", 10.0), ("min CHF 5", -5.0)]),
+            ("max 3 kg 10 euro min €5", &[("3 kg", 3.0), ("10 euro", 10.0), ("min €5", -5.0)]),
+        ],
+    );
+}

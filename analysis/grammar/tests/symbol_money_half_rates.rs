@@ -76,3 +76,28 @@ fn a_half_before_a_reference_or_no_time_word_leaves_the_money_whole() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+/// `past` and an hour after the half make it the clock's, as after
+/// word money; `past due` leaves it to the money.
+#[test]
+fn a_half_before_a_clock_leaves_the_money_whole() {
+    let mut failures = Vec::new();
+    for (text, surface, amount) in [
+        ("$5 and a half past six", "$5", 5.0),
+        ("$5 and half past noon", "$5", 5.0),
+        ("minus $5 and a half past six", "minus $5", -5.0),
+        ("negative $5 and a half past 6", "negative $5", -5.0),
+        ("minus USD 5 and a half past noon", "minus USD 5", -5.0),
+        ("minus 5 dollars and a half past six", "minus 5 dollars", -5.0),
+        ("$5 and a half past due", "$5 and a half", 5.5),
+        ("minus $5 and a half past due", "minus $5 and a half", -5.5),
+        ("minus $5 and a half", "minus $5 and a half", -5.5),
+    ] {
+        let want = vec![(surface.to_owned(), amount)];
+        let got = quantities(text);
+        if got != want {
+            failures.push(format!("{text:?}: got {got:?}, want {want:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}

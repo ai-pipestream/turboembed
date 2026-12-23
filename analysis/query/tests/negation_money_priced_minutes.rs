@@ -1,0 +1,253 @@
+//! The `min` after a price is a minimum, never minutes and never a
+//! subtraction, however the price is written: in capitals (`MAX €
+//! 800 MIN 55 INCH`), with a code (`max EUR 1200 min 60 m2`), or in
+//! a currency other than the euro, the dollar and the pound (`tot
+//! 200 CHF min CHF 50`). A temperature keeps its sign beside a price
+//! in every spelling of the degree, `gr` included.
+//! Reference date 2026-07-14.
+
+use turbo_query::{
+    Date, FilterKind, OnePassQueryAnalyzer, QueryAnalysisProfile, QueryComparisonOp, StructuredFilterPayload,
+};
+
+use QueryComparisonOp::{Eq, Gte, Lte, Range};
+
+/// Every filter of `query` as (surface, comparison, reading), with the
+/// free text. A reading is the amount for money, the SI value for a
+/// quantity, and the duration in milliseconds for a time.
+fn filters(analyzer: &OnePassQueryAnalyzer, query: &str) -> (Vec<(String, QueryComparisonOp, f64)>, String) {
+    let plan = analyzer.analyze(query).unwrap();
+    let rows = plan
+        .filters
+        .iter()
+        .map(|f| {
+            let value = match &f.payload {
+                StructuredFilterPayload::Money { amount_f64, .. } => *amount_f64,
+                StructuredFilterPayload::Quantity { si_value_f64, .. } => *si_value_f64,
+                StructuredFilterPayload::Temporal(t) => t.duration_ms.unwrap_or_default() as f64,
+                other => panic!("{query}: {other:?}"),
+            };
+            (f.surface.clone(), f.comparison, value)
+        })
+        .collect();
+    (rows, plan.free_text)
+}
+
+type Case<'a> = (&'a str, &'a [(&'a str, QueryComparisonOp, f64)], &'a str);
+
+fn rows(language: &str, cases: &[Case<'_>]) {
+    let analyzer = OnePassQueryAnalyzer::builder()
+        .with_default_language(language)
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap();
+    let mut failures = Vec::new();
+    for &(query, want, free) in cases {
+        let want: Vec<(String, QueryComparisonOp, f64)> =
+            want.iter().map(|&(s, op, v)| (s.to_owned(), op, v)).collect();
+        let (got, want) = (filters(&analyzer, query), (want, free.to_owned()));
+        if got != want {
+            failures.push(format!("{language}: {query}\n  got  {got:?}\n  want {want:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Capitals change no reading: `€ 1200 Min` is the price and its
+/// minimum as `€ 1200 min` is.
+#[test]
+fn a_price_before_min_stands_in_every_letter_case() {
+    rows(
+        "nl",
+        &[
+            (
+                "appartement max € 1200 Min 60 m2",
+                &[("max € 1200", Lte, 1200.0), ("Min 60 m2", Gte, 60.0)],
+                "appartement",
+            ),
+            ("Max € 1200 Min 60 m2", &[("Max € 1200", Lte, 1200.0), ("Min 60 m2", Gte, 60.0)], ""),
+            ("TV MAX € 800 MIN 55 INCH", &[("MAX € 800", Lte, 800.0), ("MIN 55 INCH", Gte, 1.397)], "TV"),
+            ("tv max € 1.200 Min 55 inch", &[("max € 1.200", Lte, 1200.0), ("Min 55 inch", Gte, 1.397)], "tv"),
+            // Controls: the lowercase twin, and real minutes in capitals.
+            (
+                "appartement max € 1200 min 60 m2",
+                &[("max € 1200", Lte, 1200.0), ("min 60 m2", Gte, 60.0)],
+                "appartement",
+            ),
+            ("taxi 20 € 30 MIN", &[("30 MIN", Eq, 1_800_000.0)], "taxi 20"),
+            ("MASSAGE 30 MIN € 45", &[("30 MIN", Eq, 1_800_000.0), ("€ 45", Eq, 45.0)], "MASSAGE"),
+        ],
+    );
+}
+
+/// A code opens a price as a sign does, before an amount in digits,
+/// in words or in money.
+#[test]
+fn a_price_with_a_code_before_min_stands() {
+    rows(
+        "nl",
+        &[
+            (
+                "appartement max EUR 1200 min 60 m2",
+                &[("max EUR 1200", Lte, 1200.0), ("min 60 m2", Gte, 60.0)],
+                "appartement",
+            ),
+            (
+                "appartement max EUR 1200 min zestig m2",
+                &[("max EUR 1200", Lte, 1200.0), ("min zestig m2", Gte, 60.0)],
+                "appartement",
+            ),
+            ("tv max EUR 800 min 55 inch", &[("max EUR 800", Lte, 800.0), ("min 55 inch", Gte, 1.397)], "tv"),
+            ("TV MAX EUR 800 MIN 55 INCH", &[("MAX EUR 800", Lte, 800.0), ("MIN 55 INCH", Gte, 1.397)], "TV"),
+            ("tv max CHF 800 min 55 inch", &[("max CHF 800", Lte, 800.0), ("min 55 inch", Gte, 1.397)], "tv"),
+            ("tv EUR 800 min 55 inch", &[("EUR 800", Eq, 800.0), ("min 55 inch", Gte, 1.397)], "tv"),
+            ("kabel max USD 20 min 5 meter", &[("max USD 20", Lte, 20.0), ("min 5 meter", Gte, 5.0)], "kabel"),
+            ("vriezer max CHF 200 min 18 gr", &[("max CHF 200", Lte, 200.0), ("min 18 gr", Eq, -18.0)], "vriezer"),
+            (
+                "hotel max EUR 200 min EUR 50 per nacht",
+                &[("max EUR 200", Lte, 200.0), ("min EUR 50", Gte, 50.0), ("nacht", Range, 14_400_000.0)],
+                "hotel per",
+            ),
+        ],
+    );
+    for language in ["en", "es"] {
+        rows(
+            language,
+            &[("flat max EUR 1200 min 60 m2", &[("max EUR 1200", Lte, 1200.0), ("min 60 m2", Gte, 60.0)], "flat")],
+        );
+    }
+}
+
+/// A code or a sign after a count of its own closes that price, in
+/// digits or in words, so the count after it keeps its minutes. Three
+/// capitals that spell a word keep them too, with no amount after the
+/// `min`.
+#[test]
+fn real_minutes_beside_a_price_stand() {
+    let half_hour = ("30 min", Eq, 1_800_000.0);
+    rows(
+        "nl",
+        &[
+            ("taxi 20 EUR 30 min 4 km", &[("20 EUR", Eq, 20.0), half_hour, ("4 km", Eq, 4000.0)], "taxi"),
+            ("taxi twintig EUR 30 min 4 km", &[half_hour, ("4 km", Eq, 4000.0)], "taxi twintig EUR"),
+            ("taxi twintig € 30 min", &[half_hour], "taxi twintig"),
+            ("taxi 20 US$ 30 min", &[half_hour], "taxi 20 US"),
+            ("taxi 20 € 30 min", &[half_hour], "taxi 20"),
+            ("massage EUR 45 30 min", &[("EUR 45", Eq, 45.0), half_hour], "massage"),
+            ("massage 30 min EUR 45", &[half_hour, ("EUR 45", Eq, 45.0)], "massage"),
+            ("ALL 30 MIN WORKOUTS", &[("30 MIN", Eq, 1_800_000.0)], "ALL WORKOUTS"),
+            ("TRY 20 min yoga", &[("20 min", Eq, 1_200_000.0)], "TRY yoga"),
+        ],
+    );
+    // The article before a price is no count of its own.
+    rows("nl", &[("een € 800 min 55 inch tv", &[("€ 800", Eq, 800.0), ("min 55 inch", Gte, 1.397)], "tv")]);
+}
+
+/// `gr` is a degree as `graden` is, so `min 18 gr` stays -18 beside a
+/// price or a length of time, and only a maximum of the same kind
+/// makes it a minimum.
+#[test]
+fn dutch_gr_keeps_its_sign_beside_a_maximum_of_another_kind() {
+    rows(
+        "nl",
+        &[
+            ("vriezer max €200 min 18 gr", &[("max €200", Lte, 200.0), ("min 18 gr", Eq, -18.0)], "vriezer"),
+            ("vriezer max € 200 min 18 gr", &[("max € 200", Lte, 200.0), ("min 18 gr", Eq, -18.0)], "vriezer"),
+            ("vriezer max 200 CHF min 18 gr", &[("max 200 CHF", Lte, 200.0), ("min 18 gr", Eq, -18.0)], "vriezer"),
+            (
+                "min 18 gr max 3 maanden houdbaar",
+                &[("min 18 gr", Eq, -18.0), ("max 3 maanden", Lte, 7_776_000_000.0)],
+                "houdbaar",
+            ),
+            ("max 10 gr min 5 gr", &[("max 10 gr", Lte, 10.0), ("min 5 gr", Gte, 5.0)], ""),
+            ("min 5 graden max 10 gr", &[("min 5 graden", Gte, 5.0), ("max 10 gr", Lte, 10.0)], ""),
+        ],
+    );
+}
+
+/// A maximum in any currency makes the price after `min` a minimum.
+#[test]
+fn dutch_a_maximum_in_any_currency_subtracts_nothing() {
+    let nacht = ("nacht", Range, 14_400_000.0);
+    rows(
+        "nl",
+        &[
+            (
+                "hotel tot 200 CHF min CHF 50 per nacht",
+                &[("200 CHF", Eq, 200.0), ("min CHF 50", Gte, 50.0), nacht],
+                "hotel per",
+            ),
+            (
+                "hotel onder de 200 CHF min CHF 50 per nacht",
+                &[("200 CHF", Eq, 200.0), ("min CHF 50", Gte, 50.0), nacht],
+                "hotel per",
+            ),
+            (
+                "hotel tot 200 CHF min 50 CHF per nacht",
+                &[("200 CHF", Eq, 200.0), ("min 50 CHF", Gte, 50.0), nacht],
+                "hotel per",
+            ),
+            (
+                "hotel tot 200 canadese dollar min 50 canadese dollar per nacht",
+                &[("200 canadese dollar", Eq, 200.0), ("min 50 canadese dollar", Gte, 50.0), nacht],
+                "hotel per",
+            ),
+            (
+                "huur tot 1500 gulden min €800 per maand",
+                &[("1500 gulden", Eq, 1500.0), ("min €800 per maand", Gte, 800.0)],
+                "huur",
+            ),
+            (
+                "huur max 1500 euro min $800 per maand",
+                &[("max 1500 euro", Lte, 1500.0), ("min $800 per maand", Gte, 800.0)],
+                "huur",
+            ),
+            // No bound word leaves the subtraction signed, in any currency.
+            ("10 CHF min CHF 5 per stuk", &[("10 CHF", Eq, 10.0), ("min CHF 5", Eq, -5.0)], "per stuk"),
+            ("10 euro min €5 per stuk", &[("10 euro", Eq, 10.0), ("min €5", Eq, -5.0)], "per stuk"),
+        ],
+    );
+    // `tot 1500` before a code is read as a year; the minimum stands.
+    for (query, surface) in [
+        ("huur tot 1500 CAD min CAD 800 per maand", "min CAD 800 per maand"),
+        ("huur tot 1500 AUD min AUD 800 per maand", "min AUD 800 per maand"),
+    ] {
+        let analyzer = OnePassQueryAnalyzer::builder()
+            .with_default_language("nl")
+            .with_reference_date(Date::new(2026, 7, 14).unwrap())
+            .build()
+            .unwrap();
+        let (got, _) = filters(&analyzer, query);
+        assert_eq!(got.last(), Some(&(surface.to_owned(), Gte, 800.0)), "{query}");
+    }
+}
+
+/// The profile API reads the same rows: a price and an amount, and no
+/// length of time.
+#[test]
+fn the_profile_reads_the_price_before_min_too() {
+    let profile = QueryAnalysisProfile::builder()
+        .with_default_language("nl")
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap();
+    for (query, price, amount) in [
+        ("appartement max € 1200 Min 60 m2", "1200", "60"),
+        ("appartement max EUR 1200 min 60 m2", "1200", "60"),
+        ("TV MAX € 800 MIN 55 INCH", "800", "55"),
+        ("kabel max USD 20 min 5 meter", "20", "5"),
+        ("vriezer max €200 min 18 gr", "200", "-18"),
+    ] {
+        let analysis = profile.analyze(query).unwrap();
+        let read: Vec<&str> = analysis
+            .filters
+            .iter()
+            .map(|f| match &f.kind {
+                FilterKind::Money(m) => m.decimal_text.as_str(),
+                FilterKind::Quantity(q) => q.decimal_text.as_str(),
+                other => panic!("{query}: {other:?}"),
+            })
+            .collect();
+        assert_eq!(read, [price, amount], "{query}");
+    }
+}
