@@ -129,6 +129,21 @@ pub(crate) fn extract_query_analysis(doc: &Document) -> Result<QueryAnalysis, Er
                 free_text_spans.push(span);
                 free_text_parts.push(src_slice);
             }
+            // A word glued before or after a joined cue inside one token
+            // (`know<U+2060>less<U+2060>than 3 hours`) stays free text,
+            // like the spaced form (#4292), under the same stopword rule
+            // as whole tokens.
+            if covered_by_filter && !is_stopword {
+                let covered: Vec<Span> = filters.iter().map(|f| f.span).collect();
+                let list = stopwords.map(|sw| turbo_stopword::StopwordList::bundled(sw.language));
+                for part in crate::one_pass_filters::uncovered_joined_parts(src, span, &covered) {
+                    if list.is_some_and(|l| l.contains(&src[part.range()])) {
+                        continue;
+                    }
+                    free_text_spans.push(part);
+                    free_text_parts.push(&src[part.range()]);
+                }
+            }
 
             terms.push(QueryTerm {
                 token_index: i,

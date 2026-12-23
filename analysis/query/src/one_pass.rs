@@ -386,6 +386,7 @@ impl OnePassQueryAnalyzer {
 
         let mut bm25_terms = Vec::with_capacity(clean_to_orig.len());
         let mut residual_terms = Vec::with_capacity(clean_to_orig.len());
+        let covered_spans: Vec<Span> = filters.iter().map(|f| f.span).collect();
 
         for (j, &(ord, src_span)) in clean_to_orig.iter().enumerate() {
             let Some(v_ix) = indexed.term.get(j).copied().flatten() else {
@@ -408,6 +409,29 @@ impl OnePassQueryAnalyzer {
             let stranded_head = stranded.iter().any(|head| head.overlaps(src_span));
             if !covered_by_filter && (!cf.spec.filter_stopwords || !is_stopword || stranded_head) {
                 residual_terms.push(oterm.clone());
+            }
+            // A word glued before or after a joined cue inside one token
+            // (`know<U+2060>less<U+2060>than 3 hours`) stays free text,
+            // like the spaced form (#4292). Stopword parts drop under the
+            // same `filter_stopwords` rule as whole tokens.
+            if covered_by_filter {
+                let list = turbo_stopword::StopwordList::bundled(stopwords.language);
+                for part in crate::one_pass_filters::uncovered_joined_parts(src, src_span, &covered_spans) {
+                    let surface = &src[part.range()];
+                    if cf.spec.filter_stopwords && list.contains(surface) {
+                        continue;
+                    }
+                    let surface = surface.to_owned();
+                    residual_terms.push(OrdinalQueryTerm {
+                        term: surface.clone(),
+                        ordinal: ord,
+                        pos_len: 1,
+                        span: part,
+                        surface,
+                        is_stopword: false,
+                        covered_by_filter: false,
+                    });
+                }
             }
             bm25_terms.push(oterm);
         }

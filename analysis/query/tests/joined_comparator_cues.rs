@@ -8,7 +8,7 @@
 //! through the shared cue_parts and head lists.
 
 use turbo_analysis_layers::Date;
-use turbo_query::{OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
+use turbo_query::{DateTime, OnePassQueryAnalyzer, QueryAnalysisProfile, QueryComparisonOp, StructuredFilterPayload};
 
 fn analyzer() -> OnePassQueryAnalyzer {
     OnePassQueryAnalyzer::builder().with_reference_date(Date::new(2026, 7, 14).unwrap()).build().unwrap()
@@ -138,5 +138,61 @@ fn a_joined_negation_keeps_its_polarity_and_source_case() {
             let text = format!("{surface} after the end of the day");
             assert_eq!(temporal(&text).first(), Some(&(surface, comparison)), "{text}");
         }
+    }
+}
+
+#[test]
+fn a_word_glued_before_a_joined_comparator_stays_free_text() {
+    use QueryComparisonOp::Range;
+    let profile = QueryAnalysisProfile::builder().with_reference_date(Date::new(2026, 7, 14).unwrap()).build().unwrap();
+    let at = |s| Some(DateTime::parse(s).unwrap().local_seconds());
+    let start = at("2026-07-14T00:00");
+    let end = at("2026-07-14T03:00");
+    // Every invisible separator joins the same way; the spaced form is
+    // the control. `know` is no part of the cue and must survive as free
+    // text while one Range filter covers the rest (#4292).
+    for sep in ["\u{2060}", "\u{feff}", "\u{200b}"] {
+        for text in
+            [format!("know{sep}less{sep}than 3 hours after today"), "know less than 3 hours after today".to_owned()]
+        {
+            let plan = analyzer().analyze(&text).unwrap();
+            assert_eq!(plan.free_text, "know", "{text:?}");
+            let [f] = plan.filters.as_slice() else { panic!("{text:?}: {:?}", plan.filters) };
+            assert_eq!(f.comparison, Range, "{text:?}: {f:?}");
+            assert_eq!(&text[f.span.range()], f.surface.as_str(), "{text:?}");
+            let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{text:?}: {f:?}") };
+            assert_eq!((t.start_epoch_seconds, t.end_epoch_seconds), (start, end), "{text:?}");
+            assert!(t.start_inclusive && !t.end_inclusive, "{text:?}: {t:?}");
+            let analysis = profile.analyze(&text).unwrap();
+            assert_eq!(analysis.free_text, "know", "{text:?}");
+            assert_eq!(analysis.free_text_spans.len(), 1, "{text:?}: {:?}", analysis.free_text_spans);
+        }
+    }
+}
+
+#[test]
+fn a_leading_word_run_glued_before_a_joined_comparator_stays_free_text() {
+    use QueryComparisonOp::Range;
+    // `you` is a stopword and drops in both forms; `know` stays.
+    for text in [
+        format!("you{0}know{0}less{0}than 3 hours after today", "\u{2060}"),
+        "you know less than 3 hours after today".to_owned(),
+    ] {
+        let plan = analyzer().analyze(&text).unwrap();
+        assert_eq!(plan.free_text, "know", "{text:?}");
+        let [f] = plan.filters.as_slice() else { panic!("{text:?}: {:?}", plan.filters) };
+        assert_eq!(f.comparison, Range, "{text:?}: {f:?}");
+    }
+}
+
+#[test]
+fn a_joined_comparator_without_a_leading_word_is_unchanged() {
+    use QueryComparisonOp::Range;
+    let j = "\u{2060}";
+    for text in [format!("less{j}than 3 hours after today"), "less than 3 hours after today".to_owned()] {
+        let plan = analyzer().analyze(&text).unwrap();
+        assert!(plan.free_text.is_empty(), "{text:?}: {:?}", plan.free_text);
+        let [f] = plan.filters.as_slice() else { panic!("{text:?}: {:?}", plan.filters) };
+        assert_eq!(f.comparison, Range, "{text:?}: {f:?}");
     }
 }
