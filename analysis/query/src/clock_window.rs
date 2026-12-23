@@ -7,6 +7,7 @@
 
 mod anchor;
 mod article;
+mod count_run;
 mod day_range;
 mod decade;
 mod dutch;
@@ -20,6 +21,8 @@ use crate::lang_model::{
 };
 use anchor::{is_es_day_picker, is_es_holiday, iso_date_at, la_opens_holiday, picker_opens_holiday};
 pub(crate) use article::{approximate_after_day, article_clock};
+use count_run::cardinal_run_start;
+pub(crate) use count_run::duration_count_start;
 pub(crate) use day_range::{extend_day_range_head, token_is_spelled_hour};
 pub(crate) use decade::{bare_decade, bare_decade_end, extend_decade_tail};
 pub(crate) use dutch::splits_dutch_week;
@@ -256,17 +259,22 @@ pub(crate) fn split_before_cues(
             token(j).bytes().any(|b| b.is_ascii_digit())
                 || with_lowercase(token(j), |w| w == "un" || w == "una" || is_es_number_word(w))
         };
+        // A spelled count can run to several words (`dos mil`, `ciento
+        // veinte y cinco`) past the single-token list: a two-word run counts.
+        let counted =
+            |unit: usize| unit >= 1 && (counts(unit - 1) || cardinal_run_start(text, starts, ends, unit) + 1 < unit);
         // A half counts as well: `media hora`, `1 y media semanas`, and
         // after the hour in `1 hora y media`, a window that is parsed past
         // its end like one ending in `horas`.
         let (half, hour) = (|j: usize| is(j, &["medio", "media"]), |j: usize| is(j, &["hora", "horas"]));
-        if hour(k - 1) && (counts(k - 2) || half(k - 2))
+        if hour(k - 1) && (counted(k - 1) || half(k - 2))
             || k >= lo + 3 && half(k - 1) && is(k - 2, &["y"]) && hour(k - 3)
         {
             return true;
         }
-        let halved = k >= lo + 4 && half(k - 2) && is(k - 3, &["y"]) && counts(k - 4);
-        if !((counts(k - 2) || halved) && with_lowercase(token(k - 1), is_es_duration_unit)) {
+        let run = cardinal_run_start(text, starts, ends, k.saturating_sub(3));
+        let halved = k >= lo + 4 && half(k - 2) && is(k - 3, &["y"]) && (counts(k - 4) || k >= lo + 5 && run < k - 4);
+        if !((counted(k - 1) || halved) && with_lowercase(token(k - 1), is_es_duration_unit)) {
             return false;
         }
         // The object follows the cue and its `de`/`a` particle; a plain
