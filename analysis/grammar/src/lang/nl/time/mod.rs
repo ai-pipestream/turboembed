@@ -158,6 +158,7 @@ impl Grammar for DutchTimes {
                 duration::RULES,
                 set::RULES,
                 range::RULES,
+                range::SIGNED_RULES,
                 range::COUNTED_RULES,
             ],
         );

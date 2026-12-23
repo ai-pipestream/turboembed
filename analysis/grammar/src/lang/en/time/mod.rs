@@ -118,6 +118,28 @@ pub(crate) const SPELLED: u8 = 1 << 4;
 /// `tonight`: today's night.
 pub(crate) const TONIGHT: u8 = 1 << 5;
 
+/// Relation words that bound an extended timestamp, which
+/// [`crate::time::iso`] reads outside the chart: each phrase with the
+/// relation the chart's point rules and the query give it (#4730).
+/// `until`, `till` and `by` bound an instant as `before`, as
+/// [`range::b_before`] reads them before a point; `as late as` is the
+/// `until` bound an instant takes. A negation cue before a phrase
+/// leaves the timestamp unsigned.
+pub(crate) static ISO_RELATIONS: &[(&[&str], turbo_analysis_layers::Relation)] = &[
+    (&["as", "early", "as"], turbo_analysis_layers::Relation::Since),
+    (&["as", "late", "as"], turbo_analysis_layers::Relation::Until),
+    (&["no", "later", "than"], turbo_analysis_layers::Relation::Before),
+    (&["prior", "to"], turbo_analysis_layers::Relation::Before),
+    (&["earlier", "than"], turbo_analysis_layers::Relation::Before),
+    (&["later", "than"], turbo_analysis_layers::Relation::After),
+    (&["before"], turbo_analysis_layers::Relation::Before),
+    (&["after"], turbo_analysis_layers::Relation::After),
+    (&["since"], turbo_analysis_layers::Relation::Since),
+    (&["until"], turbo_analysis_layers::Relation::Before),
+    (&["till"], turbo_analysis_layers::Relation::Before),
+    (&["by"], turbo_analysis_layers::Relation::Before),
+];
+
 /// The dims whose values are times.
 const TIME_OUTPUT: [Dim; 17] =
     [BARE, CLOCK, PARTD, DATE, HOL, MONTHD, PERIOD, DT, DTP, DUR, TRANGE, RANGE, SET, MODED, WD, DOM, MD];
@@ -192,6 +214,14 @@ impl Grammar for EnglishTimes {
 
     fn iso_datetimes(&self) -> bool {
         true
+    }
+
+    fn iso_relations(&self) -> &'static [(&'static [&'static str], turbo_analysis_layers::Relation)] {
+        ISO_RELATIONS
+    }
+
+    fn iso_move_units(&self) -> &'static [(&'static str, i64)] {
+        crate::time::iso::counted::ENGLISH_UNITS
     }
 
     fn time_zone_context(&self, dim: Dim) -> bool {

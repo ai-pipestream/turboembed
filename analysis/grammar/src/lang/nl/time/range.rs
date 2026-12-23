@@ -24,9 +24,11 @@ use super::{
 };
 
 mod counted;
+mod signed;
 
 pub(super) use counted::RULES as COUNTED_RULES;
 pub(crate) use counted::until_counted_query;
+pub(super) use signed::RULES as SIGNED_RULES;
 
 /// Two bounds; a day of an open year does not run to a bare year:
 /// `18 nov-2014` is no range.
@@ -438,6 +440,7 @@ pub(super) static RULES: &[Rule] = &[
     rr("range_in_future", RANGE, &[node(DUR), word("in"), word("de"), word("toekomst")], b_in_future),
     // Bounded and modified points.
     rr("moded_before", MODED, &[word("voor"), node(DPOINT)], b_before),
+    rr("moded_niet_voor", MODED, &[word("niet"), word("voor"), node(DPOINT)], en::b_negated_before),
     rr("moded_before_de", MODED, &[word("voor"), word("de"), node(DPOINT)], before_numbered),
     rr("moded_before_het", MODED, &[word("voor"), word("het"), node(DPOINT)], before_numbered),
     rr("moded_by", MODED, &[word("tegen"), node(ADPOINT)], en::b_before),
@@ -448,6 +451,7 @@ pub(super) static RULES: &[Rule] = &[
     rr("moded_no_later_than", MODED, &[word("niet"), word("later"), word("dan"), node(ADPOINT)], en::b_until),
     rr("moded_at_the_latest", MODED, &[word("uiterlijk"), node(ADPOINT)], en::b_before),
     rr("moded_after", MODED, &[word("na"), node(DPOINT)], en::b_after),
+    rr("moded_niet_na", MODED, &[word("niet"), word("na"), node(DPOINT)], en::b_negated_after),
     rr("moded_later_than", MODED, &[word("later"), word("dan"), node(ADPOINT)], en::b_after),
     rr(
         "moded_year_higher_than",

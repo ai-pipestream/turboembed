@@ -5,7 +5,7 @@ use turbo_analysis_layers::{Portion, Relation, TimeGrain};
 
 use crate::engine::{Build, Ctx, Item, Rule, node, opt_word, word};
 use crate::lang::en::time::date::unit_grain;
-use crate::lang::en::time::range::{self as en, signed_bound};
+use crate::lang::en::time::range::{self as en, signed_bound, signed_gt_lt};
 use crate::lang::en::time::{date_of, r, term, tval};
 use crate::time::spec::{DateSpec, TimeValue, YearRef};
 use crate::value::Value;
@@ -264,6 +264,7 @@ static BEFORE_COUNTED: &[Rule] = &[
     rr("dpoint_clock", DPOINT, &[node(CLOCK)], en::b_point),
     rr("dpoint_partd", DPOINT, &[node(PARTD)], en::b_point),
     rr("dpoint_edge", DPOINT, &[node(MODED)], en::b_edge_point),
+    rr("range_moded", RANGE, &[node(MODED)], en::b_range_moded),
     rr("tpoint_clock", TPOINT, &[node(CLOCK)], en::b_tpoint),
     // A shorter range must not skip the article in "el 15 hasta las 20".
     rr("tpoint_bare", TPOINT, &[node(BARE)], |v, c| {

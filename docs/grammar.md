@@ -375,9 +375,11 @@ where they choose a reading:
   the time or its slash field opens a comparison instead of closing a
   bracket: `<=2016>` is
   up to and in 2016, and `<2016> = 2019` is before 2016 and from 2019 on.
-  English reads `=2016` as the year 2016, so a second `=` after a whole
-  sign is the year's own: `>= =2016` is from 2016 on, in a document and
-  in a query whichever word starts its time window (`a >= =2016`).
+  English, Spanish and Dutch read `=2016` as the year 2016, so a second
+  `=` after a whole sign is the year's own: `>= =2016` is from 2016 on,
+  in a document and in a query whichever word starts its time window
+  (`a >= =2016`). A dash glued after that year leaves the `=` out, so
+  `=2026-07-14` is the date alone and `=2026-Q3` the quarter alone.
   A bracket of several words closes only around one whole time of at
   most 64 bytes (`<14 July 2026> 2017` leaves both times unsigned), so
   prose between two signs (`limit <2016 and count> 2017`) keeps both
@@ -385,12 +387,52 @@ where they choose a reading:
   query reads each of these as a document does, also when its time
   window starts inside the bracket or the tag.
   A standalone query such as `> 2016` still compares the year.
-- In English and Spanish, `<` and `>` exclude the named time. For
+- Spanish writes a quarter `T3` (trimestre) or `Q3`, with its year before
+  or after it: `2026-T3`, `T3 2026`, `T3 de 2026` and `Q3-2026` are the
+  third quarter of 2026, as `2026-07` and `2026/07` are July 2026. Dutch
+  reads `2026-Q3`, `Q3-2026` and `2026-K3` as the quarter. A query reads
+  each of these as its document does.
+- In English, Spanish and Dutch, `<` and `>` exclude the named time. For
   example, `< 2016` ends at the start of 2016 and `> 2016` starts at the
-  start of 2017. Use `<=` or `>=` to include the named time. A sign
+  start of 2017. Use `<=` or `>=` to include the named time. Dutch has
+  the English sign rules, without an article after the sign (`>= 2016`,
+  `<= maandag`, `≤ morgen`), so a Dutch document and a Dutch query bound
+  the same times. In English a sign and the relation words `before`,
+  `prior to`, `earlier than`, `by`, `no later than`, `until`, `till`,
+  `after`, `later than`, `since`, `starting` (also `starting from` and
+  `starting on`), `beginning` (also `beginning on`), `as early as`,
+  `any time from` and `as late as` take `the` before the time, as the
+  Spanish sign rules take `el`, `la`, `los` and `las`: `> the 3pm`,
+  `>= the next week` and `before the next week` are bounds in a document
+  as in a query. `any time from` is one lower bound in a query as in a
+  document (`any time from 3pm`), and `any time from 3pm to 5pm` reads as
+  the range `from 3pm to 5pm`, as in a query. A bare `from` before a time is no
+  bound in a document, as Recognizers-Text reads it (`the range is from
+  2014` is 2014), while a query reads it as `since`. A sign before a timestamp
+  reaches across one such article on the same line (`> the
+  2026-07-14T15:00`, `> el 2026-07-14T15:00`). A line break after the
+  article leaves the time unsigned, as it does after the sign. A sign
   glued after another operator sign (`->`, `=>`, `<>`, `!>`) compares
   nothing: `2015 -> 2016` is two years. `TimeAnnotator` version 41
   marks this reading.
+  A `>` or `<` before a year that a measure or currency word follows
+  compares nothing: `> 2016 km` is the plain year 2016 in a document, as a
+  query reads the distance and no time. `>=` and `<=` keep their bound, as
+  the query keeps them, and a time word after the year (`> 2016 min`) is
+  no quantity. A relation word stays on its paragraph: a blank line
+  between the word and the time leaves the time plain in a document and a
+  query (`before\n\nnext week` is `next week`), as it does after the
+  article (`before the\n\n1990s` is `1990s`), while one line break keeps
+  the bound; a timestamp still takes its relation word from the line
+  above in a query, as it does on one line. A counted stretch from the
+  reference keeps a bound the same way a point does, in English, Spanish
+  and Dutch: `>= next 3 days` is from the stretch's start, `> the next
+  3 days` and `after the last 2 weeks` from its end, `before the next 3
+  days` up to its start and `<= next 2 hours` up to its end, and Spanish
+  `> los próximos 3 días` and `después de los próximos 3 días` after it.
+  A bare duration after a sign compares the length: `> 3 days` is more,
+  `<= the 3 days` and Dutch `<= 3 dagen` at most, as a query compares
+  them. `TimeAnnotator` version 43 marks this reading.
 - In English, Spanish and Dutch, a sign before an extended calendar
   timestamp bounds it at its written clock, which is an instant:
   `> 2026-07-14T15:00` is after 15:00:00 and `<= 2026-07-14T15:00` is up
@@ -409,6 +451,14 @@ where they choose a reading:
   `> 2026-07-14T15:00:00.123Z` is after 15:00:00. The TIMEX keeps
   the fraction and uses a dot as its separator. A fractional minute
   is truncated to whole seconds, so `2026-07-14T09:30,5Z` is 09:30:30.
+  A counted length before the relation word moves the instant, as the
+  same length before a date moves the day: `3 days before
+  2026-07-14T15:00` is 2026-07-11T15:00, `2 hours after
+  2026-07-14T15:00` is 2026-07-14T17:00 and Spanish `3 días antes de
+  2026-07-14T15:00` is 2026-07-11T15:00, one mention in a document and
+  one filter in a query. A comparison head (`more than 3 days`), a
+  fraction (`1.5 days`) or a calendar unit (`1 month`) keeps the
+  length and the bound apart, and Dutch keeps its timestamp unsigned.
 - In queries, a WORD JOINER (U+2060), BOM (U+FEFF) or ZERO WIDTH SPACE
   (U+200B) between `no` or `not` and a relation word has the same effect
   as a space. English `earlier-than 3pm` excludes 15:00, while
@@ -1731,7 +1781,8 @@ readings of their own are Dutch:
   na pasen`), sets (`elke dinsdag om half tien`, `dinsdagen`, `om de twee
   weken`, `wekelijks`), ranges (`van 1 tot en met 5 juli`, `tussen 3 en 5
   uur`, `de komende drie dagen`) and modifiers (`voor`, `na`, `rond`,
-  `sinds`, `begin`, `medio`, `eind van de maand`). In a Dutch query,
+  `sinds`, `begin`, `medio`, `eind van de maand`, and the English signs
+  `>=`, `<=`, `>`, `<`, `≥`, `≤`, `⩾` and `⩽`). In a Dutch query,
   `rond 11 uur` keeps the approximate modifier and the hour from 11:00
   up to 12:00. The explicit direction in `na rond 11 uur` sets a strict
   lower bound at 11:00.

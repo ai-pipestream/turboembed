@@ -14,6 +14,7 @@ mod dutch;
 mod entre;
 mod impossible_pair;
 mod less_head;
+mod quarter;
 mod tail;
 mod year_pair;
 
@@ -29,6 +30,7 @@ pub(crate) use decade::{bare_decade, bare_decade_end, extend_decade_tail};
 pub(crate) use dutch::splits_dutch_week;
 pub(crate) use impossible_pair::{include_impossible_pair, peek_after_english_pair};
 pub(crate) use less_head::{extend_less_than, extend_menos_head, joined_keeps_negation};
+pub(crate) use quarter::{lone_t_quarter, quarter_opens, quarter_token};
 pub(crate) use tail::{extend_clock_tail, finish_head, include_word_before_day_range, joined_bound, slash_day_trigger};
 pub(crate) use year_pair::spanish_year;
 

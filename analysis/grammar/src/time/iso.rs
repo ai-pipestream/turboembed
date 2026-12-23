@@ -11,6 +11,7 @@ use super::zone::{self, Region, Zone};
 use crate::engine::Parser;
 
 mod clock;
+pub(crate) mod counted;
 
 pub(crate) struct Literal<'a> {
     pub span: Span,
@@ -23,6 +24,10 @@ pub(crate) struct Literal<'a> {
     zone: Option<Zone>,
     relation: Relation,
     fraction: Fraction,
+    /// A counted length before the relation phrase moved this instant:
+    /// the value and TIMEX name the moved instant, and the span opens
+    /// at the count (#4759).
+    pub moved: bool,
 }
 
 /// Which written field a `.` or `,` fraction belongs to. Bounds are
@@ -269,6 +274,73 @@ pub(crate) fn closes_tag(before: &str) -> bool {
     false
 }
 
+/// The negation cues that read a relation word as the negated bound the
+/// chart's negated builders build. A negated phrase is not the plain
+/// word's bound: a timestamp after one stays unsigned, as the negated
+/// builders reach points only.
+const NEGATIONS: [&str; 2] = ["not", "no"];
+
+/// Whether a negation cue joins the phrase whose first word starts at
+/// `start`: `not before`, `no antes de`, and the glued-dash spelling
+/// `not-before`, all on one line. A line break between the cue and the
+/// word leaves the plain word's bound, as the chart's negated builders
+/// hold the join on one line and the plain rule reads on.
+fn negated_before(text: &str, start: usize) -> bool {
+    let before = &text[..start];
+    let word_end = before.char_indices().rev().find(|&(_, c)| identifier(c)).map_or(0, |(i, c)| i + c.len_utf8());
+    if word_end == 0 {
+        return false;
+    }
+    let at =
+        before[..word_end].char_indices().rev().find(|&(_, c)| !identifier(c)).map_or(0, |(i, c)| i + c.len_utf8());
+    let gap = &before[word_end..];
+    let joined = gap == "-" || gap.chars().all(super::comparison::horizontal_space);
+    joined && NEGATIONS.iter().any(|&n| before[at..word_end].eq_ignore_ascii_case(n))
+}
+
+/// A relation word or phrase immediately before a timestamp, and the
+/// relation it states, from the language's
+/// [`Grammar::iso_relations`](crate::engine::Grammar::iso_relations)
+/// table. A timestamp is read outside the chart, so a relation word
+/// binds it here the way a sign does through
+/// [`super::comparison::literal_sign`]: across one article on the same
+/// line, with the span starting at the phrase. A negation cue before
+/// the phrase leaves the timestamp unsigned.
+fn relation_prefix(
+    text: &str,
+    start: usize,
+    cues: &'static [(&'static [&'static str], Relation)],
+) -> Option<(usize, Relation)> {
+    // The words before the timestamp, nearest first. The gap between the
+    // nearest word and the timestamp, and each gap between two words,
+    // must be horizontal space alone: a line break ends the phrase, as a
+    // line break between a sign's article and its timestamp leaves the
+    // time unsigned, and a hyphen reads `earlier-than` like a query
+    // reads it, as one word that binds nothing.
+    let before = &text[..start];
+    let end = before.char_indices().rev().find(|&(_, c)| identifier(c)).map_or(0, |(i, c)| i + c.len_utf8());
+    if !before[end..].chars().all(super::comparison::horizontal_space) {
+        return None;
+    }
+    let words = counted::words_before(text, start);
+    // One article may stand between the phrase and the timestamp, as it
+    // may between a sign and its time.
+    let mut at = 0;
+    if let Some(&(_, first)) = words.first()
+        && super::comparison::ARTICLES.iter().any(|a| first.eq_ignore_ascii_case(a))
+    {
+        at = 1;
+    }
+    for &(cue, relation) in cues {
+        let Some(taken) = words.get(at..at + cue.len()) else { continue };
+        if taken.iter().rev().zip(cue.iter()).all(|(&(_, w), &c)| w.eq_ignore_ascii_case(c)) {
+            let span_start = taken.last()?.0;
+            return if negated_before(&text[..end], span_start) { None } else { Some((span_start, relation)) };
+        }
+    }
+    None
+}
+
 pub(crate) fn parse<'a>(parser: &mut Parser, text: &'a str, region: Option<Region>) -> Vec<Literal<'a>> {
     parser.lex(text, std::iter::empty());
     let mut out = Vec::new();
@@ -324,7 +396,27 @@ pub(crate) fn parse<'a>(parser: &mut Parser, text: &'a str, region: Option<Regio
         };
         consumed = end;
         dated.push((start, end));
-        let (start, relation) = super::comparison_sign(text, start, end).unwrap_or((start, Relation::None));
+        let mut moved = false;
+        let (start, relation) = if let Some((signed, sign_relation)) = super::comparison::literal_sign(text, start, end)
+        {
+            (signed, sign_relation)
+        } else if let Some((at, word_relation)) = relation_prefix(text, start, parser.grammar().iso_relations()) {
+            // A counted length before the phrase moves the instant, as
+            // the chart's counted-move rules move a day (`3 days before
+            // 2026-07-14` is 2026-07-11): the whole phrase is one
+            // mention at the moved instant (#4759). Anything the move
+            // refuses keeps the relation's bound.
+            match counted::counted_move(text, at, word_relation, parser.grammar().iso_move_units()) {
+                Some((count_at, shift)) if value.is_some() => {
+                    moved = true;
+                    value = value.and_then(|v| v.plus_seconds(shift));
+                    (count_at, Relation::None)
+                }
+                _ => (at, word_relation),
+            }
+        } else {
+            (start, Relation::None)
+        };
         out.push(Literal {
             span: Span::new(start as u32, end as u32),
             local,
@@ -333,6 +425,7 @@ pub(crate) fn parse<'a>(parser: &mut Parser, text: &'a str, region: Option<Regio
             zone,
             relation,
             fraction,
+            moved,
         });
     }
     clock::date_free_clocks(parser, text, &dated, &mut out, &mut breaks);
@@ -381,20 +474,30 @@ impl Literal<'_> {
         }
         let Some(value) = self.value else { return };
         timex.clear();
-        match self.fraction {
-            // A fraction of a minute is written out at its whole
-            // seconds; a fraction of a second stays in the TIMEX, its
-            // separator normalized to a dot.
-            Fraction::Minute => {
-                use std::fmt::Write as _;
-                write!(timex, "{value}").expect("writing to String");
+        if self.moved {
+            // The counted move lands on a new instant, which the TIMEX
+            // names at the precision the timestamp was written with.
+            use std::fmt::Write as _;
+            write!(timex, "{}T{:02}:{:02}", value.date(), value.hour(), value.minute()).expect("writing to String");
+            if self.local.len() != 16 {
+                write!(timex, ":{:02}", value.second()).expect("writing to String");
             }
-            Fraction::Second if self.local.as_bytes()[19] == b',' => {
-                timex.push_str(&self.local[..19]);
-                timex.push('.');
-                timex.push_str(&self.local[20..]);
+        } else {
+            match self.fraction {
+                // A fraction of a minute is written out at its whole
+                // seconds; a fraction of a second stays in the TIMEX, its
+                // separator normalized to a dot.
+                Fraction::Minute => {
+                    use std::fmt::Write as _;
+                    write!(timex, "{value}").expect("writing to String");
+                }
+                Fraction::Second if self.local.as_bytes()[19] == b',' => {
+                    timex.push_str(&self.local[..19]);
+                    timex.push('.');
+                    timex.push_str(&self.local[20..]);
+                }
+                Fraction::None | Fraction::Second => timex.push_str(self.local),
             }
-            Fraction::None | Fraction::Second => timex.push_str(self.local),
         }
         let mut start = Some(value.local_seconds());
         if let Some(zone) = self.zone {

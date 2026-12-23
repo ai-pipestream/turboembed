@@ -5,7 +5,9 @@ use turbo_analysis_layers::{DateTime, DocumentDate, Language, TimeGrain, TimeMen
 use turbo_grammar::TimeAnnotator;
 use turbo_grammar::engine::lexer::in_address;
 
-use crate::clock_window::{extend_clock_tail, finish_head, is_clock_qualifier_ctx, joined_keeps_negation};
+use crate::clock_window::{
+    extend_clock_tail, finish_head, is_clock_qualifier_ctx, joined_keeps_negation, lone_t_quarter,
+};
 use crate::lang_model::{
     COMMON_EN_TIME_PHRASES, COMMON_ES_TIME_PHRASES, glued_bound_suffix, is_en_time_trigger, is_es_determiner,
     is_es_time_trigger, is_numeric_time_token, is_time_ctx, is_time_modifier, joined_negation, second_article_start,
@@ -29,6 +31,7 @@ pub struct QueryTimeAnnotator {
     common_phrases: Times,
     is_spanish: bool,
     und_as_english: bool,
+    spanish_default: bool,
     config_hash: u64,
 }
 
@@ -145,6 +148,8 @@ impl QueryTimeAnnotator {
                         || (tok.eq_ignore_ascii_case("man\u{303}ana") && approximate(idx + 1))
                         || is_clock_en_punto(idx)
                         || crate::clock_window::bare_decade(text, starts, ends, idx)
+                        || (crate::clock_window::quarter_token(tok)
+                            && crate::clock_window::quarter_opens(tok, text, starts, ends, idx, self.spanish_default))
                         || (has_digit && !is_currency_num && spanish_year(text, starts, ends, idx, ref_year))
                         || (has_digit && is_standalone_signed_clock(text, starts, ends, idx))
                         || crate::clock_window::article_clock(text, starts, ends, is_trig, idx)
@@ -162,7 +167,6 @@ impl QueryTimeAnnotator {
         if !any_trigger {
             return Ok(Times::new(view.id()));
         }
-
         // The word right after a signed `la` or `las` can spell the hour.
         let after_signed_article = |i: usize| self.is_spanish && preceding_clock_sign(text, starts, ends, i).is_some();
         let mut windows: Vec<(usize, usize, usize, usize)> = Vec::new();
@@ -212,16 +216,10 @@ impl QueryTimeAnnotator {
             while lo > 0
                 && left_anchor - lo < 4
                 && (in_time_context(lo - 1)
-                    // A determiner before `mañana` starts `la mañana`, the morning.
-                    || (self.is_spanish
-                        && lo == i
-                        && !turbo_grammar::engine::lexer::in_address(
-                            text,
-                            starts[lo - 1] as usize,
-                            ends[lo - 1] as usize,
-                        )
-                        && with_lowercase(token(lo - 1), is_es_determiner)
-                        && with_lowercase(token(i), |w| crate::lang_model::compose_es_accents(w) == "mañana")))
+                    // Spanish crossings: a determiner starts `la
+                    // mañana`, and `antes de` links a counted length to
+                    // the timestamp it moves (#4759).
+                    || (self.is_spanish && crate::iso_move::es_walk_crossing(text, starts, ends, lo, i)))
             {
                 lo -= 1;
             }
@@ -342,6 +340,7 @@ impl QueryTimeAnnotator {
             if self.is_spanish {
                 hi = crate::clock_window::extend_decade_tail(text, starts, ends, i, hi);
             }
+            hi = crate::iso_move::finish_iso_date(text, starts, ends, hi);
             if let Some(last) = windows.last_mut()
                 && lo <= last.1
             {
@@ -526,6 +525,7 @@ impl QueryTimeAnnotator {
                 if (if self.is_spanish && !peek_only { start >= byte_hi as u32 } else { end as usize > byte_hi })
                     || (m.grain == TimeGrain::Week && crate::clock_window::splits_dutch_week(text, starts, ends, end))
                     || crate::holiday_window::dropped_by_weekend(m, text, starts, ends, start, end)
+                    || (self.is_spanish && !self.spanish_default && lone_t_quarter(&text[start as usize..end as usize]))
                 {
                     return false;
                 }

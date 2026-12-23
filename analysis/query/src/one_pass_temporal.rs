@@ -2,6 +2,7 @@
 //! [`crate::OnePassQueryAnalyzer`].
 
 mod bounds;
+mod duration_value;
 
 use bounds::{BoundaryKind, anchors_nothing, apply_boundary, names_bare_unit};
 pub(crate) use bounds::{existing_temporal_op, is_unanchored, recovered_day};
@@ -15,6 +16,7 @@ use crate::one_pass_filters::{
 };
 use crate::one_pass_types::QueryComparisonOp;
 pub(crate) use crate::temporal_negation::negate_temporal;
+use turbo_grammar::engine::paragraph_break_in;
 
 /// Resolves relational comparison cues (optionally across a determiner) and
 /// leading `no`/`not` negations around a temporal filter.
@@ -35,12 +37,11 @@ pub(crate) fn enrich_temporal(
     dutch: bool,
 ) -> Option<(Span, Span, QueryComparisonOp, TemporalFilter)> {
     let mut value_span = val_span;
-    if t.kind == TimeKind::Duration && matches!(t.modifier.relation, Relation::More | Relation::Less) {
-        let first = toks.partition_point(|token| token.end <= val_span.start);
-        // A modified duration mention starts with the grammar's two-word comparison cue.
-        if let Some(value_start) = toks.get(first + 2).filter(|token| token.start < val_span.end) {
-            value_span.start = value_start.start;
-        }
+    if t.kind == TimeKind::Duration
+        && t.modifier.relation != Relation::None
+        && let Some(i) = duration_value::duration_value_start(src, toks, val_span, t.modifier.relation)
+    {
+        value_span.start = toks[i].start;
     }
     let already_bounded = t.start_epoch_seconds.is_some() != t.end_epoch_seconds.is_some()
         || existing_temporal_op(&t) == Some(QueryComparisonOp::Range);
@@ -387,8 +388,11 @@ fn find_directional_cue(src: &str, toks: &[Span], val: Span, t: &TemporalFilter)
     let val_start = val.start;
     let idx = toks.partition_point(|s| s.end <= val_start);
     let prefix = &toks[..idx];
+    let cue_on_its_paragraph = |(at, _): (u32, BoundaryKind)| {
+        value == TimeKind::DateTime || !paragraph_break_in(&src[at as usize..val_start as usize])
+    };
     if let Some(found) = match_directional_cue(src, prefix, val_start, val.end, whole, one_day) {
-        return Some(found);
+        return cue_on_its_paragraph(found).then_some(found);
     }
     let det = prefix.last()?;
     if turbo_grammar::engine::lexer::in_address(src, det.start as usize, det.end as usize) {
@@ -417,7 +421,7 @@ fn find_directional_cue(src: &str, toks: &[Span], val: Span, t: &TemporalFilter)
     {
         return None;
     }
-    Some((at, kind))
+    cue_on_its_paragraph((at, kind)).then_some((at, kind))
 }
 
 /// `whole` says the value is a whole day or longer period, which
@@ -460,7 +464,7 @@ fn match_directional_cue(
             (sp.start + offset as u32, word[offset..].to_lowercase())
         })
     };
-    let (s1, w1) = idx_checked(n, 1).and_then(|i| tok_ws(i, anchor))?;
+    let (s1, w1) = n.checked_sub(1).and_then(|i| tok_ws(i, anchor))?;
     // The trailing word of `the day after` or `the day before` belongs
     // to that date when a line break separates it from the next date.
     if matches!(w1.as_str(), "after" | "before")
@@ -473,11 +477,12 @@ fn match_directional_cue(
     {
         return None;
     }
-    if let Some((s2, w2)) = idx_checked(n, 2).and_then(|i| tok_ws(i, s1)) {
-        if let Some((s3, w3)) = idx_checked(n, 3).and_then(|i| tok_ws(i, s2)) {
+    if let Some((s2, w2)) = n.checked_sub(2).and_then(|i| tok_ws(i, s1)) {
+        if let Some((s3, w3)) = n.checked_sub(3).and_then(|i| tok_ws(i, s2)) {
             let three = match (w3.as_str(), w2.as_str(), w1.as_str()) {
                 ("as", "late", "as") | ("tan", "tarde", "como") => Some(BoundaryKind::Until),
                 ("as", "early", "as")
+                | ("any", "time", "from")
                 | ("a", "partir", "de")
                 | ("a", "partir", "del")
                 | ("tan", "temprano", "como")
@@ -572,10 +577,6 @@ fn find_directional_suffix(src: &str, toks: &[Span], val_span: Span, time: TimeK
     // `or earlier and 2026-07-15` still ends the clause; a following word,
     // `de` or `del` included (`y después de 2016`), does not.
     clause_end(w1.end, tail.first().copied(), kind == BoundaryKind::Until).then_some((w1.end, kind))
-}
-
-fn idx_checked(len: usize, back: usize) -> Option<usize> {
-    len.checked_sub(back)
 }
 
 /// Whether a numbered week ends in the number `keer` counts: `week 2

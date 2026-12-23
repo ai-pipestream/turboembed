@@ -237,6 +237,20 @@ pub(crate) fn b_less(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     modified(c, v.last()?, Relation::Less)
 }
 
+/// A sign before a duration compares the length: `> 3 days` is `More`,
+/// `<= the 3 days` is `Until`, as the query's boundary step reads them.
+/// The sign must compare (not quote or bracket the text) and take the
+/// article on its own line, as a sign before a point does. A length a
+/// `starting` or `beginning` phrase follows keeps its own reading
+/// (`< 2 hours starting now` is the plain length beside the window), as
+/// the comparison heads hold it.
+pub(crate) fn b_signed_duration(v: &[Value], c: &Ctx<'_>, relation: Relation) -> Option<Value> {
+    if c.after().is_some_and(|next| matches!(c.word(next), "starting" | "beginning")) {
+        return None;
+    }
+    crate::time::comparison::is_time_comparison(c).then(|| modified(c, v.last()?, relation))?
+}
+
 /// `business day`: a working day.
 pub(crate) fn b_business(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     let (u, f) = term(&v[0]);
@@ -287,4 +301,12 @@ pub(super) static RULES: &[Rule] = &[
     rr("dur_and_quarter", DUR, &[node(DUR), word("and"), word("a"), word("quarter")], b_dur_and_quarter),
     rr("dur_more", DUR, &[word("more"), word("than"), node(DUR)], b_more),
     rr("dur_less", DUR, &[word("less"), word("than"), node(DUR)], b_less),
+    rr("dur_gt", DUR, &[word(">"), opt_word("the"), node(DUR)], |v, c| b_signed_duration(v, c, Relation::More)),
+    rr("dur_lt", DUR, &[word("<"), opt_word("the"), node(DUR)], |v, c| b_signed_duration(v, c, Relation::Less)),
+    rr("dur_ge", DUR, &[word(">"), word("="), opt_word("the"), node(DUR)], |v, c| {
+        b_signed_duration(v, c, Relation::Since)
+    }),
+    rr("dur_le", DUR, &[word("<"), word("="), opt_word("the"), node(DUR)], |v, c| {
+        b_signed_duration(v, c, Relation::Until)
+    }),
 ];

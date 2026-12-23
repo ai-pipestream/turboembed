@@ -216,8 +216,19 @@ pub(in crate::lang) fn b_year_month(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     emit_date(c, cal(full_year(&v[0])?, term(&v[1]).0, 0, 0)?)
 }
 
-/// `2015-3`, `2015-12`.
+/// `2015-3`, `2015-12`. A third number glued on by a dash
+/// (`2015-12-03`, `2015-12-03T15:00`) makes a full date, which reads the
+/// day, so the year and month alone would only add nodes the day outranks.
 pub(in crate::lang) fn b_ym_digits(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let touches = |i: usize| i < c.lexed.len() && c.lexeme(i - 1).end == c.lexeme(i).start;
+    if c.after().is_some_and(|next| {
+        touches(next)
+            && c.word(next) == "-"
+            && touches(next + 1)
+            && c.word(next + 1).starts_with(|d: char| d.is_ascii_digit())
+    }) {
+        return None;
+    }
     let m = small(&v[2])?;
     ((1..=12).contains(&m)).then(|| emit_date(c, cal(year_digits(&v[0])?, m, 0, 0)?))?
 }
@@ -251,11 +262,15 @@ pub(in crate::lang) fn b_period_year_spelled(v: &[Value], c: &Ctx<'_>) -> Option
 }
 
 pub(in crate::lang) fn b_year_word(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    // Both English and Dutch accept `=2019`. A comparison or another
+    // English, Spanish and Dutch accept `=2019`. A comparison or another
     // operator owns its equals sign, even when the comparison is refused.
+    // A dash glued after the year opens a dashed date, quarter or range
+    // that reads without the `=` (`=2026-Q3` is the quarter, not the
+    // year up to an open quarter).
     if c.is_punct(c.start, '=')
-        && crate::time::year_equality_prefix(&c.text[..c.lexeme(c.start + 1).start as usize])
-            != Some(c.lexeme(c.start).start as usize)
+        && (c.after().is_some_and(|a| c.lexeme(a).glued && matches!(c.punct(a), Some('-' | '\u{2013}')))
+            || crate::time::year_equality_prefix(&c.text[..c.lexeme(c.start + 1).start as usize])
+                != Some(c.lexeme(c.start).start as usize))
     {
         return None;
     }
