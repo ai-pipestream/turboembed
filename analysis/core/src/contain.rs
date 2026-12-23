@@ -169,20 +169,58 @@ mod tests {
     /// without [`catch_unwind`] above: any mention of the name that is
     /// neither this crate's import nor a bare call of it. A path
     /// (`std::panic::catch_unwind`, an alias `p::catch_unwind`), another
-    /// import and a renamed one are all refused.
+    /// import and a renamed one are all refused, even when whitespace,
+    /// newlines or comments interrupt the path.
     fn unmarked_catches(text: &str) -> Vec<&str> {
         const NAME: &str = "catch_unwind";
-        let bare_call = |line: &str, at: usize| {
-            let before = line[..at].chars().next_back();
-            let named = |c: char| c.is_alphanumeric() || c == '_';
-            !before.is_some_and(|c| c == ':' || c == '.' || named(c)) && line[at + NAME.len()..].starts_with('(')
-        };
-        text.lines()
-            .map(str::trim)
-            .filter(|line| !line.starts_with("//") && *line != "use crate::contain::catch_unwind;")
-            .filter(|line| {
-                line.starts_with("use ") && line.contains(NAME)
-                    || line.match_indices(NAME).any(|(at, _)| !bare_call(line, at))
+        fn previous_path_char(text: &str, mut at: usize) -> Option<char> {
+            loop {
+                at = text[..at].trim_end().len();
+                if text[..at].ends_with("*/") {
+                    let bytes = text.as_bytes();
+                    let mut depth = 1;
+                    let mut i = at - 2;
+                    let mut opened = None;
+                    while i > 1 {
+                        if bytes[..i].ends_with(b"*/") {
+                            depth += 1;
+                            i -= 2;
+                        } else if bytes[..i].ends_with(b"/*") {
+                            depth -= 1;
+                            i -= 2;
+                            if depth == 0 {
+                                opened = Some(i);
+                                break;
+                            }
+                        } else {
+                            i -= 1;
+                        }
+                    }
+                    if let Some(open) = opened {
+                        at = open;
+                        continue;
+                    }
+                }
+                let line_start = text[..at].rfind('\n').map_or(0, |i| i + 1);
+                if let Some(comment) = text[line_start..at].rfind("//") {
+                    at = line_start + comment;
+                    continue;
+                }
+                return text[..at].chars().next_back();
+            }
+        }
+        text.match_indices(NAME)
+            .filter_map(|(at, _)| {
+                let line_start = text[..at].rfind('\n').map_or(0, |i| i + 1);
+                let line_end = text[at..].find('\n').map_or(text.len(), |i| at + i);
+                let line = text[line_start..line_end].trim();
+                if line.starts_with("//") || line == "use crate::contain::catch_unwind;" {
+                    return None;
+                }
+                let path = previous_path_char(text, at);
+                let named = text[..at].chars().next_back().is_some_and(|c| c.is_alphanumeric() || c == '_');
+                let bare_call = !matches!(path, Some(':' | '.')) && !named && text[at + NAME.len()..].starts_with('(');
+                (line.starts_with("use ") || !bare_call).then_some(line)
             })
             .collect()
     }
@@ -191,6 +229,9 @@ mod tests {
     fn the_source_check_refuses_every_other_way_to_name_a_catch() {
         for unmarked in [
             "let res = std::panic::catch_unwind(f);",
+            "let res = std::panic :: catch_unwind(f);",
+            "let res = std::panic::/* hidden */catch_unwind(f);",
+            "let res = std::panic::/* } */catch_unwind(f);",
             "let res = panic::catch_unwind(f);",
             "let res = p::catch_unwind(AssertUnwindSafe(|| step.compute(docs)));",
             "use std::panic::{AssertUnwindSafe, catch_unwind};",
@@ -200,6 +241,11 @@ mod tests {
             "let res = my_catch_unwind(f);",
         ] {
             assert_eq!(unmarked_catches(unmarked), [unmarked], "{unmarked}");
+        }
+        for multiline in
+            ["let res = std::panic::\n    catch_unwind(f);", "let res = std::panic:: // }\n    catch_unwind(f);"]
+        {
+            assert_eq!(unmarked_catches(multiline), ["catch_unwind(f);"]);
         }
         let marked = "use crate::contain::catch_unwind;\n// catch_unwind, in a comment\n    match catch_unwind(f) {";
         assert_eq!(unmarked_catches(marked), [""; 0]);
