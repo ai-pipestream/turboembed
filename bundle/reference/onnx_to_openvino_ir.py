@@ -50,6 +50,7 @@ produced_by report path, then --seq N --batch B, and optionally
 --max-opset N (default 11). --cut embeddings --heads N selects the cut.
 """
 
+import contextlib
 import json
 import os
 import sys
@@ -513,6 +514,21 @@ def _compile_saved(xml_path, bin_path):
     return ov.compile_model(model, "CPU", CHECK_COMPILE)
 
 
+@contextlib.contextmanager
+def _scratch_onnx(model):
+    """The path of `model` saved as a file, for as long as the block runs.
+
+    convert_model writes the file's name into the IR, so the name is always
+    the same: two runs of one conversion give the same bytes.
+    """
+    import onnx
+
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "cut.onnx")
+        onnx.save(model, path)
+        yield path
+
+
 def _convert(src, seq, batch, cut, heads, tokenizer, calibration):
     """The model to lower, and the extra produced_by settings for a cut.
 
@@ -539,22 +555,15 @@ def _convert(src, seq, batch, cut, heads, tokenizer, calibration):
     if not tokenizer or not calibration:
         sys.exit("onnx_to_openvino_ir: --cut embeddings needs --tokenizer and --calibration")
 
-    import onnx
-
     cut_model, table = cut_embeddings(src, seq, heads)
     cases = [_synthetic_case(table, seq), *_calibration_cases(table, seq, tokenizer, calibration)]
     hidden = int(table.shape[1])
     # The source is mounted read-only. The cut file is a scratch copy.
-    fd, cut_path = tempfile.mkstemp(suffix=".onnx")
-    os.close(fd)
-    try:
-        onnx.save(cut_model, cut_path)
+    with _scratch_onnx(cut_model) as cut_path:
         part_c = ov.compile_model(ov.convert_model(cut_path), "CPU", CHECK_COMPILE)
         onnx_worst, onnx_where = _check_cases(src, part_c, table, seq, heads, cases)
         _fail_if(onnx_worst, onnx_where, ONNX_CUT_TOLERANCE, "the ONNX cut")
         model = ov.convert_model(cut_path)
-    finally:
-        os.remove(cut_path)
     shapes = {}
     seen = set()
     for inp in model.inputs:

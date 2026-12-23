@@ -1,11 +1,18 @@
-"""What the embeddings cut reads of an export's attention: the one bias
-every Softmax adds, whether or not the scores were scaled first.
+"""What the embeddings cut reads of an export's attention, the one bias
+every Softmax adds, whether or not the scores were scaled first; and that
+converting the cut twice gives the same IR.
 
 Needs onnx, openvino and numpy at the pins of requirements.txt."""
 
+import os
+import pathlib
+import subprocess
+import sys
+import tempfile
 import unittest
 
 import numpy as np
+import openvino as ov
 from onnx import TensorProto, helper, numpy_helper
 
 import onnx_to_openvino_ir as ir
@@ -54,5 +61,27 @@ class AttentionBias(unittest.TestCase):
             ir._attention_bias(graph)
 
 
+class Reproducible(unittest.TestCase):
+    def test_a_graph_converted_twice_is_the_same_ir(self):
+        irs = []
+        for _ in range(2):
+            # In a process of its own, as the bundle tool runs each: the
+            # converter numbers its constants from the process's start.
+            with tempfile.TemporaryDirectory() as out:
+                subprocess.run([sys.executable, "-B", __file__, "convert", out], check=True)
+                self.assertEqual(sorted(os.listdir(out)), ["model.bin", "model.xml"])
+                irs.append([pathlib.Path(out, f).read_bytes() for f in ("model.xml", "model.bin")])
+        self.assertEqual(irs[0], irs[1])
+
+
+def convert(out):
+    model = helper.make_model(attention("Div"), opset_imports=[helper.make_opsetid("", 17)], ir_version=8)
+    with ir._scratch_onnx(model) as path:
+        ov.save_model(ov.convert_model(path), os.path.join(out, "model.xml"))
+
+
 if __name__ == "__main__":
-    unittest.main()
+    if sys.argv[1:2] == ["convert"]:
+        convert(sys.argv[2])
+    else:
+        unittest.main()
