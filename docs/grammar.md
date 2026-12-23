@@ -736,7 +736,13 @@ where they choose a reading:
   2 days after today` is the days from 2026-07-13 to 2026-07-16. An
   inverted candidate (`between tomorrow and 0.5 days after today`)
   reads as its two mentions on their own instead, and `now` never
-  bounds such a range. A strict upper head (`under`, `below`,
+  bounds such a range. Nor does the range form where its second bound
+  only opens a longer time: a clock or a part of the day in any of the
+  languages (`... después de hoy por la mañana`, `... en vandaag 's
+  ochtends`, `between 1.5 days ago and today at noon`), a comparison
+  after it (`... or later`) or a range of its own (`... and Friday to
+  Sunday`). That longer reading stands whole and the first bound reads
+  on its own. A strict upper head (`under`, `below`,
   `fewer than`) on such a fraction reads the window `less than` reads
   from now: `in under 1.5 days` and `under 1.5 days from now` run from
   now to 12:00 on 2026-07-15, and `under 1.5 days ago` from 12:00 on

@@ -83,6 +83,31 @@ fn clock_continues(c: &Ctx<'_>) -> bool {
         || w.starts_with(|ch: char| ch.is_ascii_digit())
 }
 
+/// Whether the second bound `b` only opens a longer time the chart
+/// reads from the same word: a clock or a part of the day in any of
+/// the languages (`... después de hoy por la mañana`, `... na vandaag
+/// 's ochtends`, `... and today at noon`), the day a bare move counts
+/// from (`1,5 días después` in `1,5 días después de hoy a las 9`), a
+/// comparison after it (`... after today or later`), or a range of
+/// its own (`... and Friday to Sunday`). Binding the shorter bound
+/// would cut that reading apart and strand its tail, so the range
+/// declines and the longer reading stands whole. A longer date
+/// (`July 20, 2027`) is a bound of its own candidate, which has
+/// nothing longer. A reading the chart holds only across a paragraph
+/// break or a skipped address is no such reading.
+fn opens_a_longer_time(c: &Ctx<'_>, b: &Value) -> bool {
+    (c.start + 1..c.end).any(|pos| {
+        c.chart.starting_at(pos).any(|(_, n)| n.end as usize == c.end && n.value == *b)
+            && c.chart.starting_at(pos).any(|(_, n)| {
+                let longer = Ctx { start: pos, end: n.end as usize, ..*c };
+                n.end as usize > c.end
+                    && tval(c, &n.value).is_some()
+                    && !longer.has_paragraph_break()
+                    && !longer.has_skipped_address()
+            })
+    })
+}
+
 /// A range between a plain day and a bound moved by a fraction of a
 /// day: `between Monday and 1.5 days after today`. The plain bound
 /// must name its day on its own, as the resolver requires; `now`
@@ -111,6 +136,9 @@ pub(super) fn fractional_between(c: &Ctx<'_>, a: &Value, b: &Value) -> Option<Va
         }
         _ => return None,
     };
+    if opens_a_longer_time(c, b) {
+        return None;
+    }
     sp.date = with_end_year(sp.date, ep.date);
     ep.date = with_start_year(ep.date, sp.date);
     ep.date = in_start_week(sp.date, ep.date);
