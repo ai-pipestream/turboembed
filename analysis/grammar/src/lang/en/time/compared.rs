@@ -77,14 +77,21 @@ fn bound(c: &Ctx<'_>, cue: ComparisonCue, point: Point, past: bool, first: usize
     if cue == ComparisonCue::Lt && !adjacent && point.shift.subsecond().is_none_or(|(_, rest)| rest != 0) {
         return None;
     }
-    let exact = point.shift.exact_move().unwrap_or(point.shift);
+    // An adjacent date keeps its shift as it is, so no exact move is
+    // computed for it. A whole length is its own exact move.
     // From today a strict upper head keeps the fraction of a day as
     // it is, as before: its day window has no fraction to stop at, so
     // `under 1.5 days after today` still reads nothing, where a
     // fraction from any other day bounds its exact instant.
     let to_clock = |d: &Duration| d.parts().iter().any(|(u, _)| u.is_clock());
-    let keeps_days = cue == ComparisonCue::Lt && to_clock(&exact) && !to_clock(&point.shift) && point.date == today();
-    let point = if adjacent || keeps_days { point } else { Point { shift: exact, ..point } };
+    let point = if adjacent {
+        point
+    } else {
+        let exact = if point.shift.is_whole() { point.shift } else { point.shift.exact_move().unwrap_or(point.shift) };
+        let keeps_days =
+            cue == ComparisonCue::Lt && !to_clock(&point.shift) && to_clock(&exact) && point.date == today();
+        if keeps_days { point } else { Point { shift: exact, ..point } }
+    };
     let clock = point.shift.parts().iter().any(|(u, _)| u.is_clock());
     if cue == ComparisonCue::Lt
         && !adjacent

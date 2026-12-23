@@ -95,7 +95,9 @@ fn moved(c: &Ctx<'_>, d: Duration, base: &Value, to: &[&str]) -> Option<Value> {
             | [.., "meer" | "langer" | "minder" | "korter", "dan"]
     );
     let than = bare || matches!(lead.as_slice(), [.., "than"]);
-    let alone = after_within(c) || (bare && !matches!(lead.as_slice(), ["no" | "not", _, _]));
+    // `after_within` read from the words already gathered in `lead`.
+    let within = matches!(lead.as_slice(), [.., "within" | "binnen"] | [.., "dentro", "de"]);
+    let alone = within || (bare && !matches!(lead.as_slice(), ["no" | "not", _, _]));
     // Dutch `langer dan` and `korter dan` have no rule with a move after
     // them but `langer dan 3 maanden voor kerstmis`, which reads its own
     // move, so no move is built after them, the one always read neither:
@@ -112,28 +114,23 @@ fn moved(c: &Ctx<'_>, d: Duration, base: &Value, to: &[&str]) -> Option<Value> {
     // no plain day here: a written clock length from today counts
     // from now, not from its 00:00, and keeps the split that anchor
     // has always had under a strict upper head.
-    let cue = comparison_cue(&lead).map(|(_, cue)| cue);
-    // Only a head its own rule takes: no hyphen or sign between the
-    // two, no strict window that ends inside a second, and no tail
-    // that takes the moved point first. A `than` head with no such
-    // rule (`no longer than`, `shorter than`) keeps its length too.
-    let bindable = c.start > 0
-        && c.lexeme(c.start - 1).is_alnum()
-        && (!than || cue.is_some())
-        // The cue table knows `max` in every language, but no Spanish or
-        // Dutch rule bounds a move with it.
-        && (to == TO_WORDS || !matches!(lead.as_slice(), [.., "max" | "maximum"]))
-        && !bound_follows(c)
-        && !(cue == Some(ComparisonCue::Lt) && d.subsecond().is_none_or(|(_, rest)| rest != 0));
-    let plain_day = bindable
-        && (clock || d.parts().iter().any(|(_, n)| n % MILLI != 0))
-        && point.date.is_day()
-        && point.time == TimeOfDay::None
-        && landed(point).date != today();
-    let left_behind = length_head || if alone { !always } else { than && !dated && !plain_day };
     let next = next_word(c);
     let starts_more =
         next.is_some_and(|w| to.contains(&w)) || c.after().is_some_and(|i| ends_an_hour(c, i)) || clock_goes_on(c);
+    // The cue, tail and landed-anchor checks run only where
+    // `plain_day` is read below: not behind a length head or alone,
+    // only for a `than` head on an undated point or a move that was
+    // not always read, and not where `starts_more` refuses anyway.
+    let plain_day = !length_head
+        && !alone
+        && ((than && !dated) || !always)
+        && (always || !starts_more)
+        && (clock || d.parts().iter().any(|(_, n)| n % MILLI != 0))
+        && point.date.is_day()
+        && point.time == TimeOfDay::None
+        && bindable_head(c, &lead, &d, to, than)
+        && landed(point).date != today();
+    let left_behind = length_head || if alone { !always } else { than && !dated && !plain_day };
     if left_behind || (!always && starts_more) {
         return None;
     }
@@ -202,6 +199,22 @@ fn clock_goes_on(c: &Ctx<'_>) -> bool {
             && glued(i + 1)
             && c.word(i + 1).starts_with(|ch: char| ch.is_ascii_digit())
     })
+}
+
+/// Only a head its own rule takes: no hyphen or sign between the
+/// two, no strict window that ends inside a second, and no tail
+/// that takes the moved point first. A `than` head with no such
+/// rule (`no longer than`, `shorter than`) keeps its length too.
+/// The cue table knows `max` in every language, but no Spanish or
+/// Dutch rule bounds a move with it.
+fn bindable_head(c: &Ctx<'_>, lead: &[&str], d: &Duration, to: &[&str], than: bool) -> bool {
+    let cue = comparison_cue(lead).map(|(_, cue)| cue);
+    c.start > 0
+        && c.lexeme(c.start - 1).is_alnum()
+        && (!than || cue.is_some())
+        && (to == TO_WORDS || !matches!(lead, [.., "max" | "maximum"]))
+        && !bound_follows(c)
+        && !(cue == Some(ComparisonCue::Lt) && d.subsecond().is_none_or(|(_, rest)| rest != 0))
 }
 
 /// Whether a tail that bounds the point itself follows the match:
