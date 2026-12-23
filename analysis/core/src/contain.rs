@@ -170,7 +170,8 @@ mod tests {
     /// neither this crate's import nor a bare call of it. A path
     /// (`std::panic::catch_unwind`, an alias `p::catch_unwind`), another
     /// import and a renamed one are all refused, even when whitespace,
-    /// newlines or comments interrupt the path.
+    /// newlines or comments interrupt the path. A glob import is refused
+    /// too, since it can bring the standard catch in under the bare name.
     fn unmarked_catches(text: &str) -> Vec<&str> {
         const NAME: &str = "catch_unwind";
         fn previous_path_char(text: &str, mut at: usize) -> Option<char> {
@@ -209,8 +210,10 @@ mod tests {
                 return text[..at].chars().next_back();
             }
         }
-        text.match_indices(NAME)
-            .filter_map(|(at, _)| {
+        text.lines()
+            .map(str::trim)
+            .filter(|line| line.starts_with("use ") && line.contains('*'))
+            .chain(text.match_indices(NAME).filter_map(|(at, _)| {
                 let line_start = text[..at].rfind('\n').map_or(0, |i| i + 1);
                 let line_end = text[at..].find('\n').map_or(text.len(), |i| at + i);
                 let line = text[line_start..line_end].trim();
@@ -221,7 +224,7 @@ mod tests {
                 let named = text[..at].chars().next_back().is_some_and(|c| c.is_alphanumeric() || c == '_');
                 let bare_call = !matches!(path, Some(':' | '.')) && !named && text[at + NAME.len()..].starts_with('(');
                 (line.starts_with("use ") || !bare_call).then_some(line)
-            })
+            }))
             .collect()
     }
 
@@ -237,6 +240,10 @@ mod tests {
             "use std::panic::{AssertUnwindSafe, catch_unwind};",
             "use std::panic::catch_unwind as caught;",
             "use crate::contain::catch_unwind as marked;",
+            "use std::panic::*;",
+            "use std::panic::{*};",
+            "use p::*;",
+            "let res = std::panic::/* catch */ catch_unwind(f);",
             "let catch = catch_unwind;",
             "let res = my_catch_unwind(f);",
         ] {
@@ -277,7 +284,11 @@ mod tests {
                 continue;
             }
             catching += 1;
-            assert!(text.contains("use crate::contain::catch_unwind;"), "{} catches without the depth", file.display());
+            assert!(
+                text.lines().any(|line| line.trim() == "use crate::contain::catch_unwind;"),
+                "{} catches without the depth",
+                file.display()
+            );
             assert_eq!(unmarked_catches(&text), [""; 0], "{}", file.display());
         }
         assert!(catching >= 5, "found {catching} catching files; the walk is broken");
