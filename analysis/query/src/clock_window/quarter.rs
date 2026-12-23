@@ -15,12 +15,14 @@ pub(crate) fn quarter_token(tok: &str) -> bool {
 /// Whether a mention is a bare `T1` to `T4` with no year on its line: a
 /// quarter only in a Spanish-default query. Elsewhere such a mention is
 /// dropped, even when a year on another line opened the window (`2026`,
-/// a line break, `T3`), as the English and Dutch documents read no
-/// quarter there.
+/// a line break, `T3`, or `>= T3`, a line break, `2026`), as the English
+/// and Dutch documents read no quarter there.
 pub(crate) fn lone_t_quarter(mention: &str) -> bool {
-    let bare = |t: &str| matches!(t.as_bytes(), [b't' | b'T', b'1'..=b'4']);
-    let head = mention.split(char::is_whitespace).next().unwrap_or_default();
-    let tail = mention.rsplit(char::is_whitespace).next().unwrap_or_default();
+    let bare =
+        |t: &str| matches!(t.trim_matches(|c: char| !c.is_alphanumeric()).as_bytes(), [b't' | b'T', b'1'..=b'4']);
+    let mut words = mention.split(char::is_whitespace).filter(|w| w.contains(char::is_alphanumeric));
+    let head = words.next().unwrap_or_default();
+    let tail = words.next_back().unwrap_or(head);
     bare(mention)
         || ((bare(head) || bare(tail)) && mention.chars().any(|c| turbo_unicode::whitespace::is_line_break(c as u32)))
 }

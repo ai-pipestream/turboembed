@@ -104,13 +104,19 @@ pub(super) fn counted_move(
     let seconds = units.iter().find(|&&(word, _)| unit.eq_ignore_ascii_case(word))?.1;
     let &(count_at, count) = words.get(1)?;
     // The count is one integer token: a decimal mark glued before or
-    // after it (`1.5 days`, `1,5 días`) makes a fraction, which keeps
-    // the relation's bound like any calendar fraction.
-    let bytes = text.as_bytes();
-    if count_at > 0 && matches!(bytes.get(count_at - 1), Some(b'.' | b',')) {
-        return None;
-    }
-    if matches!(bytes.get(count_at + count.len()), Some(b'.' | b',')) {
+    // after it (`1.5 days`, `1,5 días`) makes a fraction, and a slash or
+    // a dash between it and another digit makes a fraction or a span of
+    // counts (`1/2 days`, `2-3 days`, `2\u{2013}3 days`); each keeps the
+    // relation's bound like any calendar fraction. A dash with no digit
+    // beyond it (`-3 days`, a list dash) leaves the count whole.
+    let (before, after) = (&text[..count_at], &text[count_at + count.len()..]);
+    let mark = |c: Option<char>| matches!(c, Some('.' | ','));
+    let span = |c: Option<char>, beyond: Option<char>| {
+        matches!(c, Some('/' | '-' | '\u{2013}')) && beyond.is_some_and(|d| d.is_ascii_digit())
+    };
+    let (mut back, mut ahead) = (before.chars().rev(), after.chars());
+    let (b1, a1) = (back.next(), ahead.next());
+    if mark(b1) || mark(a1) || span(b1, back.next()) || span(a1, ahead.next()) {
         return None;
     }
     if !count.bytes().all(|b| b.is_ascii_digit()) {

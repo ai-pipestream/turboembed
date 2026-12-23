@@ -17,10 +17,11 @@ fn b_dur_and_half(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 /// `> 3 dagen` is a length longer than three days, but in `> 3 dagen
-/// geleden` the sign compares with the point three days ago, as English
-/// `> 3 days ago` does: the length declines so the sign takes the point.
+/// geleden`, `< 3 dagen later` and `< 3 dagen vanaf nu` the sign compares
+/// with the point the length moves to, as English `> 3 days ago` and `< 3
+/// days later` do: the length declines so the sign takes the point.
 fn b_signed_length(v: &[Value], c: &Ctx<'_>, relation: turbo_analysis_layers::Relation) -> Option<Value> {
-    if c.after().is_some_and(|next| c.word(next) == "geleden") {
+    if c.after().is_some_and(|next| matches!(c.word(next), "geleden" | "later" | "vanaf")) {
         return None;
     }
     en::b_signed_duration(v, c, relation)

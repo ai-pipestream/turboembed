@@ -161,6 +161,8 @@ fn a_bare_t_quarter_is_free_text_outside_spanish() {
                 ("T3\n\n2026", "2026", year),
                 ("2026\nT3", "2026", year),
                 ("T3\r\n2026", "2026", year),
+                (">= T3\n2026", "2026", year),
+                ("> T3\n2026", "2026", year),
             ],
         );
     }

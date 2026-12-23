@@ -162,7 +162,8 @@ fn spanish_signs_and_relation_words_bound_a_counted_stretch() {
 }
 
 /// A Dutch sign before a bare duration keeps the bound in a document, as
-/// in a query (#4729), and before `geleden` it compares with the point.
+/// in a query (#4729), and before `geleden`, `later` or `vanaf` it
+/// compares with the point the length moves to, as in English.
 #[test]
 fn dutch_signs_bound_a_counted_duration() {
     use QueryComparisonOp::{Eq, Gt, Gte, Lt, Lte};
@@ -179,6 +180,9 @@ fn dutch_signs_bound_a_counted_duration() {
             ("< 3 dagen geleden", &[("< 3 dagen geleden", Before, Lt)]),
             ("> 2 weken geleden", &[("> 2 weken geleden", After, Gte)]),
             ("< 5 uur geleden", &[("< 5 uur geleden", Before, Lt)]),
+            ("< 3 dagen later", &[("< 3 dagen later", Before, Lt)]),
+            ("< 3 dagen vanaf nu", &[("< 3 dagen vanaf nu", Before, Lt)]),
+            ("> 3 dagen later", &[("> 3 dagen later", After, Gte)]),
             // A negated relation word bounds a counted stretch as the query negates it.
             ("niet na de afgelopen 3 dagen", &[("niet na de afgelopen 3 dagen", Until, Lt)]),
             ("niet voor komende 3 dagen", &[("niet voor komende 3 dagen", Since, Gte)]),
@@ -186,7 +190,11 @@ fn dutch_signs_bound_a_counted_duration() {
     );
     check(
         "en",
-        &[("> 3 days ago", &[("> 3 days ago", After, Gte)]), ("< 3 days ago", &[("< 3 days ago", Before, Lt)])],
+        &[
+            ("> 3 days ago", &[("> 3 days ago", After, Gte)]),
+            ("< 3 days ago", &[("< 3 days ago", Before, Lt)]),
+            ("< 3 days later", &[("< 3 days later", Before, Lt)]),
+        ],
     );
     bounds("nl", &["> 3 dagen", "<= 3 dagen", "niet na de afgelopen 3 dagen", "niet voor komende 3 dagen"]);
 }
@@ -210,4 +218,24 @@ fn spanish_bounds_before_a_timestamp_keep_its_seconds_and_zone() {
     check("es", rows);
     // A moved instant has no end in a document and one second in a query.
     bounds("es", &rows[..5].iter().map(|&(text, _)| text).collect::<Vec<_>>());
+}
+
+/// A count split by a slash or a dash (`1/2 days`, `2-3 days`) moves no
+/// timestamp: the timestamp keeps the relation's bound on both paths,
+/// while a dash with no digit before it leaves the count whole.
+#[test]
+fn a_split_count_before_a_timestamp_keeps_the_relation_bound() {
+    use QueryComparisonOp::{Eq, Lt, Range};
+    use Relation::{Before, None as Plain};
+    const BOUND: Want = ("before 2026-07-14T15:00", Before, Lt);
+    check(
+        "en",
+        &[
+            ("2-3 days before 2026-07-14T15:00", &[BOUND]),
+            ("2\u{2013}3 days before 2026-07-14T15:00", &[("3 days", Plain, Eq), BOUND]),
+            ("1/2 days before 2026-07-14T15:00", &[("1/2 days", Plain, Eq), BOUND]),
+            ("-3 days before 2026-07-14T15:00", &[("3 days before 2026-07-14T15:00", Plain, Range)]),
+        ],
+    );
+    check("es", &[("2-3 días antes de 2026-07-14T15:00", &[("antes de 2026-07-14T15:00", Before, Lt)])]);
 }
