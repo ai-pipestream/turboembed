@@ -242,7 +242,11 @@ impl Annotator for SentenceStep {
             let Head::Sentence { boundary } = layer_head(&self.0, HeadStep::Sentences)? else {
                 return Err("the sentence step's head is not a sentence boundary head".into());
             };
-            self.0.whole(view, tokens, subwords, |input| decode_sentences(boundary, input))
+            if boundary.spec().kind == turbo::manifest::HeadKind::SourceSentenceBoundaryV1 {
+                self.0.source_sentences(view, tokens, subwords, |input| decode_sentences(boundary, input))
+            } else {
+                self.0.whole(view, tokens, subwords, |input| decode_sentences(boundary, input))
+            }
         };
         run().map(|s| (s,)).map_err(failed(Self::ID))
     }

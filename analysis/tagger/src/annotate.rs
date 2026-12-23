@@ -60,7 +60,7 @@ pub fn find_head<'a>(
             }
         }
     };
-    if spec.kind != kind {
+    if spec.kind != kind && !(kind.is_sentence_boundary() && spec.kind.is_sentence_boundary()) {
         return Err(refuse(format!("head {:?} is not a {kind:?} head", spec.name)));
     }
     Ok(spec)

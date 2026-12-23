@@ -2,7 +2,7 @@
 //! or past stretch of time, and the time within a duration from the
 //! reference.
 
-use turbo_analysis_layers::{Date, DateTime, Modifier, TimeGrain, TimeKind};
+use turbo_analysis_layers::{Date, DateTime, Modifier, Relation, TimeGrain, TimeKind};
 
 use super::super::calendar::weekday_of_week;
 use super::super::duration::{Duration, MILLI, Unit};
@@ -12,7 +12,6 @@ use super::dates::{Choice, DateTimex, Dated, dates, plus, relative};
 use super::points::{at, moment, point_timex, shift, whole_seconds};
 use super::{Instant, Moment, Resolution, Resolved, Span, finish};
 
-mod bounded;
 mod day_windows;
 mod undated_clock;
 pub(super) use undated_clock::anchors_length as anchors_undated_length;
@@ -32,12 +31,25 @@ pub(super) fn resolve(r: &Range, modifier: Modifier, now: DateTime) -> Option<Re
         Range::Within { length } => within(&length, now)?,
         Range::Toward { point, length } => toward::resolve(&point, &length, now)?,
     };
-    // A counted stretch from the reference that a sign or relation word
-    // bounds keeps the bound: the relation opens the side it leaves
-    // open, as it does for a point. Other ranges with a relation (the
-    // window a comparison move builds) keep their closed span.
-    if !modifier.is_none() && matches!(r, Range::Next { .. } | Range::Within { .. }) {
-        bounded::open(&mut ms, modifier.relation)?;
+    // A relation on a stretch from the reference opens it at the
+    // stretch's near or far edge, as the same relation on a named
+    // period point does (`tot volgende 3 dagen` is everything before it).
+    if matches!(r, Range::Next { .. } | Range::Within { .. })
+        && matches!(modifier.relation, Relation::Before | Relation::After | Relation::Since | Relation::Until)
+    {
+        let far = matches!(modifier.relation, Relation::Until | Relation::After);
+        let open_start = matches!(modifier.relation, Relation::Since | Relation::After);
+        for m in ms.iter_mut() {
+            let ends = match m.span {
+                Some(Span::Point(s)) => Some((s, s)),
+                Some(Span::Range(Some(s), Some(e))) => Some((s, e)),
+                _ => None,
+            };
+            if let Some((s, e)) = ends {
+                let edge = if far { e } else { s };
+                m.span = Some(if open_start { Span::Range(Some(edge), None) } else { Span::Range(None, Some(edge)) });
+            }
+        }
     }
     let mut resolved = finish(kind, grain, modifier, &ms);
     // A day range with no year on either bound counts in the

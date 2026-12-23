@@ -167,11 +167,15 @@ impl Grammar for DutchTimes {
         let until: crate::engine::Build = crate::lang::en::time::range::b_until_period;
         let through: crate::engine::Build = range::b_until_including;
         let article = range::b_until_after_article;
+        let until_counted: crate::engine::Build = range::until_counted_query;
         let builds = [
             ("moded_until", until),
             ("moded_until_including", through),
             ("moded_until_de", article),
             ("moded_until_het", article),
+            ("moded_until_counted", until_counted),
+            ("moded_until_counted_de", until_counted),
+            ("moded_until_counted_het", until_counted),
         ];
         crate::lang::rebuild_rules(&QUERY_RULES, document, &builds)
     }
