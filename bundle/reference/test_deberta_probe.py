@@ -99,10 +99,10 @@ class RecordedHost:
     reads back the blob `run` exported. The settings and loads are kept.
     """
 
-    def __init__(self, npu_graph=None, imported=IMPORTED_MODEL, driver_version=DRIVER_VERSION):
+    def __init__(self, npu_graph=None, imported=IMPORTED_MODEL, driver_version=DRIVER_VERSION, blob_graph=None):
         self.core = ov.Core()
         self.available_devices = ["CPU", "NPU"]
-        self.npu_graph, self.imported = npu_graph, imported
+        self.npu_graph, self.imported, self.blob_graph = npu_graph, imported, blob_graph
         self.identity = {"FULL_DEVICE_NAME": DEVICE, "NPU_DRIVER_VERSION": driver_version,
                          "NPU_COMPILER_VERSION": COMPILER_VERSION}
         self.settings, self.loads, self.models = [], [], []
@@ -128,7 +128,11 @@ class RecordedHost:
 
     def import_model(self, blob, device, config):
         self.loads.append(("import", device, dict(config)))
-        return self.on_npu(self.core.import_model(blob, "CPU"), self.imported)
+        compiled = self.core.import_model(blob, "CPU")
+        if self.blob_graph is not None:
+            # The blob imported, but its rows are those of another graph.
+            compiled = self.core.compile_model(self.blob_graph, "CPU", HOST_CPU)
+        return self.on_npu(compiled, self.imported)
 
 
 class RunningModel(RecordedModel):
@@ -693,6 +697,26 @@ class RunTest(Export):
         for key in ("fresh", "cached"):
             self.assertFalse(self.report[key]["within_cpu_limits"])
             self.assertEqual([row["failed_limits"] for row in self.report[key]["cases"]], [["max_abs"], ["max_abs"]])
+
+    def test_blob_rows_outside_the_limits_are_not_measured(self):
+        host = RecordedHost(blob_graph=graph(2, drifted))
+        with self.assertRaisesRegex(ValueError, "outside CPU limits"):
+            self.run_probe(host)
+        self.assertEqual(self.report["stage"], "compare")
+        self.assertNotIn("status", self.report)
+        self.assertTrue(self.report["cpu"]["within_cpu_limits"])
+        self.assertTrue(self.report["fresh"]["within_cpu_limits"])
+        self.assertFalse(self.report["cached"]["within_cpu_limits"])
+
+    def test_fresh_rows_outside_the_limits_are_not_measured(self):
+        host = RecordedHost(npu_graph=graph(2, drifted), blob_graph=graph(2, rows))
+        with self.assertRaisesRegex(ValueError, "outside CPU limits"):
+            self.run_probe(host)
+        self.assertEqual(self.report["stage"], "compare")
+        self.assertNotIn("status", self.report)
+        self.assertTrue(self.report["cpu"]["within_cpu_limits"])
+        self.assertFalse(self.report["fresh"]["within_cpu_limits"])
+        self.assertTrue(self.report["cached"]["within_cpu_limits"])
 
     def test_missing_identity_stops_before_the_compile(self):
         host = RecordedHost(driver_version=0)
