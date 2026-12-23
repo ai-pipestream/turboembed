@@ -412,7 +412,7 @@ fn minilm_uses_each_targets_calibration_and_precision() {
                 // device; with the residual adds too the HEF is slower
                 // (#4816).
                 assert_eq!(hef.container.as_deref(), Some(HAILO8_A16_IMAGE));
-                assert_eq!(hef.args[10..], ["--a16", "normalization"]);
+                assert_eq!(hef.args[10..], ["--compiler-optimization", "max", "--a16", "normalization"]);
             } else {
                 assert_eq!(hef.args[10..], ["--compiler-optimization", "max"]);
             }
