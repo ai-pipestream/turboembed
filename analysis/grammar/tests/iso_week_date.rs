@@ -455,3 +455,22 @@ fn a_number_that_names_no_unit_leaves_the_bare_unit_its_period() {
         }
     }
 }
+
+/// A year and month joined by a dash to a second year and month is the
+/// span of months; only a day number after the month makes a full date.
+#[test]
+fn a_dashed_span_of_months_keeps_its_first_month() {
+    for a in [TimeAnnotator::english(), TimeAnnotator::spanish(), TimeAnnotator::dutch()] {
+        for (text, span, timex) in [
+            ("2024-01-2024-06", "2024-01-2024-06", "(2024-01-01,2024-06-01,P5M)"),
+            ("2015-12-2016-01", "2015-12-2016-01", "(2015-12-01,2016-01-01,P1M)"),
+            ("orders 2015-3-2015-12", "2015-3-2015-12", "(2015-03-01,2015-12-01,P9M)"),
+            ("2015-12-2016-01-15", "2015-12-2016-01-15", "(2015-12-01,2016-01-15,P45D)"),
+            ("2015-12-03", "2015-12-03", "2015-12-03"),
+            ("2015-12-3", "2015-12-3", "2015-12-03"),
+        ] {
+            let found: Vec<(String, String)> = rows(&a, text).into_iter().map(|r| (r.0, r.3)).collect();
+            assert_eq!(found, [(span.to_owned(), timex.to_owned())], "{text}");
+        }
+    }
+}
