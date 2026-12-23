@@ -169,19 +169,44 @@ mod tests {
     /// without [`catch_unwind`] above: any mention of the name that is
     /// neither this crate's import nor a bare call of it. A path
     /// (`std::panic::catch_unwind`, an alias `p::catch_unwind`), another
-    /// import and a renamed one are all refused.
+    /// import and a renamed one are all refused, and so is a glob import
+    /// of the panic module, which brings the standard catch in under the
+    /// bare name without mentioning it.
     fn unmarked_catches(text: &str) -> Vec<&str> {
         const NAME: &str = "catch_unwind";
+        // The character before a mention and whether blanks or a block
+        // comment separate it from the mention, looking past both, so a
+        // comment inside a path makes no bare call of it. A letter only
+        // makes the mention part of a longer name when nothing separates
+        // them; a path or member marker counts either way.
+        let before = |line: &str, at: usize| {
+            let mut rest = &line[..at];
+            let mut separated = false;
+            loop {
+                let trimmed = rest.trim_end();
+                separated |= trimmed.len() != rest.len();
+                rest = trimmed;
+                let Some(open) = rest.strip_suffix("*/").and_then(|head| head.rfind("/*")) else { break };
+                separated = true;
+                rest = &rest[..open];
+            }
+            (rest.chars().next_back(), separated)
+        };
         let bare_call = |line: &str, at: usize| {
-            let before = line[..at].chars().next_back();
             let named = |c: char| c.is_alphanumeric() || c == '_';
-            !before.is_some_and(|c| c == ':' || c == '.' || named(c)) && line[at + NAME.len()..].starts_with('(')
+            let qualified = match before(line, at) {
+                (Some(':' | '.'), _) => true,
+                (Some(c), false) => named(c),
+                _ => false,
+            };
+            !qualified && line[at + NAME.len()..].starts_with('(')
         };
         text.lines()
             .map(str::trim)
             .filter(|line| !line.starts_with("//") && *line != "use crate::contain::catch_unwind;")
             .filter(|line| {
-                line.starts_with("use ") && line.contains(NAME)
+                line.contains("panic::*")
+                    || line.starts_with("use ") && line.contains(NAME)
                     || line.match_indices(NAME).any(|(at, _)| !bare_call(line, at))
             })
             .collect()
@@ -196,6 +221,8 @@ mod tests {
             "use std::panic::{AssertUnwindSafe, catch_unwind};",
             "use std::panic::catch_unwind as caught;",
             "use crate::contain::catch_unwind as marked;",
+            "use std::panic::*;",
+            "let res = std::panic::/* catch */ catch_unwind(f);",
             "let catch = catch_unwind;",
             "let res = my_catch_unwind(f);",
         ] {
@@ -231,7 +258,11 @@ mod tests {
                 continue;
             }
             catching += 1;
-            assert!(text.contains("use crate::contain::catch_unwind;"), "{} catches without the depth", file.display());
+            assert!(
+                text.lines().any(|line| line.trim() == "use crate::contain::catch_unwind;"),
+                "{} catches without the depth",
+                file.display()
+            );
             assert_eq!(unmarked_catches(&text), [""; 0], "{}", file.display());
         }
         assert!(catching >= 5, "found {catching} catching files; the walk is broken");
