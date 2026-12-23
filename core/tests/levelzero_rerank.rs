@@ -3,8 +3,9 @@
 //! passages windowed, and the max over windows.
 //!
 //! Built with the `levelzero` feature only. A test that needs a device
-//! fails when the backend lists none. TURBO_TEST_REQUIRE_LEVELZERO=0 lets
-//! it say it was skipped, and pass.
+//! fails when the backend lists none, or when the device it lists cannot
+//! run the encoder (its embed cell is UNSUPPORTED), naming why.
+//! TURBO_TEST_REQUIRE_LEVELZERO=0 lets it say it was skipped, and pass.
 
 #![cfg(feature = "levelzero")]
 
@@ -18,7 +19,7 @@ use std::path::Path;
 use std::ptr;
 use std::sync::{Mutex, MutexGuard};
 
-use common::{Loaded, first_of, new_error};
+use common::{Loaded, first_of, first_runnable, new_error, skip_or_fail};
 use rerank_common::worst;
 use turbo::bundle::Bundle;
 use turbo::rerank::{RerankOptions, RerankSessionOptions, Reranker};
@@ -36,20 +37,17 @@ fn turn() -> MutexGuard<'static, ()> {
     ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-/// The first levelzero device, or None after saying the test is skipped.
+/// The first levelzero device, where it can run the encoder, or None
+/// after saying why the test is skipped: the backend lists no device, or
+/// the one it lists cannot run the encoder (its embed cell is
+/// UNSUPPORTED, with the reason). Either fails the test unless
+/// TURBO_TEST_REQUIRE_LEVELZERO=0.
 fn gpu_device(test: &str) -> Option<u32> {
     let mut rt = ptr::null_mut();
     assert_eq!(unsafe { turbo::turbo_runtime_create(ptr::null(), &mut rt, &mut new_error()) }, 0);
-    let d = first_of(rt, "levelzero");
+    let d = first_runnable(rt, "levelzero");
     unsafe { turbo::turbo_runtime_release(rt) };
-    if d.is_none() {
-        assert!(
-            turbo_pins::device_skip_allowed("levelzero"),
-            "{test}: the levelzero backend lists no device; TURBO_TEST_REQUIRE_LEVELZERO=0 lets the test skip"
-        );
-        println!("{test}: skipped: the levelzero feature is on and the levelzero backend lists no device");
-    }
-    d
+    d.map_err(|why| skip_or_fail(test, "levelzero", &why)).ok()
 }
 
 fn on_gpu(dir: &Path) -> Loaded {

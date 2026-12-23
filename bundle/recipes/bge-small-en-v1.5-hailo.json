@@ -203,11 +203,13 @@
         "host_weights": "weights-f32",
         "produced_by": {
           "from": "onnx-f32",
-          "container": "turbo-hailo-dfc3@sha256:ebcc9605725a3c9229900aba8d78ecc53b34e2e71db34f403e82c50d6cb0256b",
+          "container": "turbo-hailo-dfc3@sha256:e8452af1b01f91d4d255b7bc98f1b5e87ece1a027c1788d14dc96facb054f43f",
           "inputs": [
-            "calibration/texts.jsonl"
+            "calibration/hailo10h-texts.jsonl"
           ],
-          "compiler_optimization": "max"
+          "a16": [
+            "normalization"
+          ]
         }
       },
       {
