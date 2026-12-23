@@ -166,14 +166,22 @@ fn cuts_a_refined_day(v: &[Value], c: &Ctx<'_>, point: Point) -> bool {
     })
 }
 
-/// Whether `date` names the same calendar day as `year`/`month`/`day`/
-/// `weekday`, opening a field the day leaves unset: a year on a month
-/// day whose year is open (`july 20` before `2026`) or a month on a
-/// bare day of the month (`the 20th` before `of july`). The same day
-/// unchanged (`july 20 2026` before `early morning`) refines nothing.
+/// Whether `date` names the day `year`/`month`/`day`/`weekday` more
+/// precisely: it keeps each field the day sets and sets one the day
+/// leaves open. That is a year on a month day whose year is open
+/// (`july 20` before `2026`), a month on a bare day of the month (`the
+/// 20th` before `of july`), or a day of the month on a weekday
+/// (`monday` before `july 27`), where the longer date may leave the
+/// weekday out. The same day unchanged (`july 20 2026` before `early
+/// morning`) refines nothing.
 fn refines_the_day(date: DateSpec, year: YearRef, month: u8, day: u8, weekday: u8) -> bool {
     let DateSpec::Cal { year: y2, month: m2, day: d2, weekday: w2 } = date else { return false };
-    d2 == day && w2 == weekday && ((m2 == month && y2 != year) || (month == 0 && m2 != 0))
+    let keeps = (day == 0 || d2 == day)
+        && (month == 0 || m2 == month)
+        && (weekday == 0 || w2 == weekday || w2 == 0)
+        && (year == YearRef::Any || y2 == year);
+    let opens = (day == 0 && d2 != 0) || (month == 0 && m2 != 0) || (year == YearRef::Any && y2 != YearRef::Any);
+    keeps && opens
 }
 
 /// Whether the head of `n` words that opens the match is the tail of a
