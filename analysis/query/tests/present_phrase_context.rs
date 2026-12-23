@@ -138,6 +138,8 @@ fn the_head_of_a_when_clause_is_no_present() {
         ("at the moment when it broke", Vec::new()),
         ("photos at the moment when it broke", Vec::new()),
         ("at this time when prices rose", Vec::new()),
+        ("at the minute when it starts", Vec::new()),
+        ("at the present time when it rains", Vec::new()),
         ("At The Moment When it broke", Vec::new()),
         ("at the moment it is broken", vec![now("at the moment")]),
         ("at the moment, when it rains", vec![now("at the moment")]),

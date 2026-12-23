@@ -38,10 +38,18 @@ pub(super) fn right_before_now(text: &str, starts: &[u32], ends: &[u32], k: usiz
     k + 1 == next && word_at(text, starts, ends, k, "right") && word_at(text, starts, ends, next, "now")
 }
 
+/// Whether token `k` ends `at the minute`, the one present phrase its
+/// own last word opens a window for.
+fn at_the_minute_end(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
+    let at = |j: usize, w: &str| word_at(text, starts, ends, j, w);
+    k >= 2 && at(k, "minute") && at(k - 1, "the") && at(k - 2, "at")
+}
+
 /// Whether a non-Spanish window ending in a guarded suffix (`or
 /// earlier`, `or later`, a glued bound), in `of` or in a present
-/// phrase (`at present value` is no present) is parsed one token past
-/// its end, so the grammar can check what follows.
+/// phrase (`at present value` is no present, nor is `at the minute
+/// when it starts`) is parsed one token past its end, so the grammar
+/// can check what follows.
 pub(super) fn peeks_after_guarded_suffix(
     text: &str,
     starts: &[u32],
@@ -58,7 +66,8 @@ pub(super) fn peeks_after_guarded_suffix(
                 connector == "or" && (matches!(suffix, "earlier" | "later") || glued_bound_suffix(suffix))
             })
         }) || with_lowercase(token(tok_hi - 1), |word| word == "of")
-            || present_phrase_end(text, starts, ends, tok_hi - 1))
+            || present_phrase_end(text, starts, ends, tok_hi - 1)
+            || at_the_minute_end(text, starts, ends, tok_hi - 1))
 }
 
 pub(super) fn build_common_phrases(

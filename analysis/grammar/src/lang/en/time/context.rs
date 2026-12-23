@@ -319,7 +319,8 @@ pub(super) fn unqualified_present(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
             }
         } else {
             let after_word = a + 1 < c.lexed.len() && c.joins_previous(a + 1) && time_at(c, a + 1, None);
-            let heads_a_clause = matches!(c.word(c.end - 1), "moment" | "minute" | "time") && c.word(a) == "when";
+            // Every phrase here but the adverb `at present` ends in a noun.
+            let heads_a_clause = c.word(c.end - 1) != "present" && c.word(a) == "when";
             if opens_a_noun_phrase(c, a) || time_at(c, a, None) || after_word || heads_a_clause {
                 return None;
             }
