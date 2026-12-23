@@ -1,6 +1,9 @@
 //! Context for ambiguous English time expressions.
 
-use super::{CLOCK, Ctx, DATE, DT, ENGLISH_QUERY_TIMES, Grammar, HOL, Kind, MONTHD, PERIOD, SET, Value};
+use super::{
+    CLOCK, Ctx, DATE, DT, DTP, ENGLISH_QUERY_TIMES, Grammar, HOL, Kind, MODED, MONTHD, PARTD, PERIOD, RANGE, SET,
+    TRANGE, Value,
+};
 
 // Verbs licensing a to-infinitive, rather than a retrospective adjunct.
 const INFINITIVE: &[&str] = &[
@@ -256,8 +259,9 @@ const TIME_COMPOUNDS: &[&str] = &[
 fn opens_a_noun_phrase(c: &Ctx<'_>, a: usize) -> bool {
     let last = c.word(c.end - 1);
     if c.lexeme(a).kind != Kind::Word {
-        let hyphenated = c.is_punct(a, '-') && c.lexeme(a).glued && c.lexed.lexemes.get(a + 1).is_some_and(|l| l.glued);
-        return last == "present" && hyphenated;
+        // A hyphenated compound of the last word (`time-slot`,
+        // `moment-to-moment`, `present-day`) is one noun phrase.
+        return c.is_punct(a, '-') && c.lexeme(a).glued && c.lexed.lexemes.get(a + 1).is_some_and(|l| l.glued);
     }
     match last {
         "present" => !AFTER_ADVERB.contains(&c.word(a)),
@@ -269,10 +273,11 @@ fn opens_a_noun_phrase(c: &Ctx<'_>, a: usize) -> bool {
 /// Whether a time mention that stands in its context starts at lexeme
 /// `at` and, with `end`, closes there. A recurrence counts: "at this
 /// time every day" names that hour of each day, not the reference
-/// instant.
+/// instant. A day with a part of the day, a part alone, and a ranged
+/// or modified mention count as a whole day does.
 fn time_at(c: &Ctx<'_>, at: usize, end: Option<usize>) -> bool {
     c.chart.starting_at(at).any(|(_, n)| {
-        matches!(n.dim, DATE | HOL | MONTHD | PERIOD | DT | CLOCK | SET)
+        matches!(n.dim, DATE | HOL | MONTHD | PERIOD | DT | DTP | CLOCK | PARTD | SET | RANGE | TRANGE | MODED)
             && end.is_none_or(|end| n.end as usize == end)
             && super::keep(ENGLISH_QUERY_TIMES.rules(), n, &Ctx { start: at, end: n.end as usize, ..*c })
     })
@@ -318,7 +323,11 @@ pub(super) fn unqualified_present(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
                 return None;
             }
         } else {
-            let after_word = a + 1 < c.lexed.len() && c.joins_previous(a + 1) && time_at(c, a + 1, None);
+            // One article may stand between the joining word and the
+            // time it joins: "in the 1990s", "in the morning".
+            let joined = |at: usize| at < c.lexed.len() && c.joins_previous(at);
+            let after_word = joined(a + 1)
+                && (time_at(c, a + 1, None) || c.word(a + 1) == "the" && joined(a + 2) && time_at(c, a + 2, None));
             // Every phrase here but the adverb `at present` ends in a noun.
             let heads_a_clause = c.word(c.end - 1) != "present" && c.word(a) == "when";
             if opens_a_noun_phrase(c, a) || time_at(c, a, None) || after_word || heads_a_clause {

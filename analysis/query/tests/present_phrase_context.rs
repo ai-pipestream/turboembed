@@ -149,6 +149,96 @@ fn the_head_of_a_when_clause_is_no_present() {
     assert_eq!(free_text("at the moment when it broke"), "moment broke");
 }
 
+/// A part of the day beside the phrase, in either order, names the
+/// moment as a whole day does: no second filter for the reference
+/// instant contradicts it. The same holds for the modified and ranged
+/// mentions after a joining word, with an article in between or not.
+#[test]
+fn a_part_of_the_day_beside_the_phrase_qualifies_it() {
+    let tonight = || row("tonight", "2026-07-14T20:00", "2026-07-15T00:00");
+    let last_night = || row("last night", "2026-07-13T20:00", "2026-07-14T00:00");
+    let this_morning = || row("this morning", "2026-07-14T08:00", "2026-07-14T12:00");
+    let last_3_days = || row("last 3 days", "2026-07-11T00:00", "2026-07-14T00:00");
+    check(&[
+        ("at this time tonight", vec![tonight()]),
+        ("movies playing at this time tonight", vec![tonight()]),
+        ("at the moment tonight", vec![tonight()]),
+        ("at the present time tonight", vec![tonight()]),
+        ("at the minute tonight", vec![tonight()]),
+        ("at this time last night", vec![last_night()]),
+        ("last night at this time", vec![last_night()]),
+        ("at this time this morning", vec![this_morning()]),
+        ("this morning at this time", vec![this_morning()]),
+        ("tomorrow morning at this time", vec![row("tomorrow morning", "2026-07-15T08:00", "2026-07-15T12:00")]),
+        ("monday morning at this time", vec![row("monday morning", "2026-07-20T08:00", "2026-07-20T12:00")]),
+        ("at this time in the morning", vec![row("in the morning", "1970-01-01T08:00", "1970-01-01T12:00")]),
+        ("at this time at night", vec![row("at night", "1970-01-01T20:00", "1970-01-02T00:00")]),
+        (
+            "at this time in the afternoon tomorrow",
+            vec![row("in the afternoon tomorrow", "2026-07-15T12:00", "2026-07-15T16:00")],
+        ),
+        ("at this time about 2 years ago", vec![row("2 years ago", "2024-01-01T00:00", "2025-01-01T00:00")]),
+        ("at this time within 3 days", vec![row("within 3 days", "2026-07-14T00:00", "2026-07-17T00:00")]),
+        ("last 3 days at the moment", vec![last_3_days()]),
+        ("at this time in the last 3 days", vec![last_3_days()]),
+        ("at this time over the last 3 days", vec![last_3_days()]),
+        ("at this time in the 1990s", vec![row("1990s", "1990-01-01T00:00", "2000-01-01T00:00")]),
+        // Kept presents: no joining neighbour qualifies these.
+        ("at this time", vec![now("at this time")]),
+        ("at this time of writing", vec![now("at this time")]),
+        ("starting at present", vec![("starting at present".to_owned(), local(REFERENCE), None)]),
+    ]);
+}
+
+/// The modified periods after `in` qualify the phrase too. The two
+/// APIs spell the mention with and without the joining `in`, so the
+/// bounds and the single filter are what this pins.
+#[test]
+fn a_modified_period_beside_the_phrase_qualifies_it() {
+    let reference = turbo_query::DateTime::parse(REFERENCE).unwrap();
+    let one = OnePassQueryAnalyzer::builder().with_reference_datetime(reference).build().unwrap();
+    let profile = QueryAnalysisProfile::with_reference_datetime(reference);
+    for (query, start, end) in [
+        ("at this time in early 2020", "2020-01-01T00:00", "2020-05-01T00:00"),
+        ("at this time in late march", "2027-03-16T00:00", "2027-04-01T00:00"),
+    ] {
+        let want = vec![(local(start), local(end))];
+        let one_rows: Vec<_> = one
+            .analyze(query)
+            .unwrap()
+            .filters
+            .iter()
+            .filter_map(|f| match &f.payload {
+                StructuredFilterPayload::Temporal(t) => Some((t.start_epoch_seconds, t.end_epoch_seconds)),
+                _ => None,
+            })
+            .collect();
+        let profile_rows: Vec<_> = profile
+            .analyze(query)
+            .unwrap()
+            .temporal_filters()
+            .map(|(_, t)| (t.start_epoch_seconds, t.end_epoch_seconds))
+            .collect();
+        assert_eq!((one_rows, profile_rows), (want.clone(), want), "{query}");
+    }
+}
+
+/// A hyphenated compound of `time` or `moment` is no present phrase,
+/// as the spaced compound already is none.
+#[test]
+fn a_hyphenated_compound_is_no_present() {
+    check(&[
+        ("at this time-slot", Vec::new()),
+        ("at this time-zone", Vec::new()),
+        ("at this time-frame", Vec::new()),
+        ("at the present time-slot", Vec::new()),
+        ("at the moment-to-moment", Vec::new()),
+        ("at this time slot", Vec::new()),
+        ("at present-day prices", Vec::new()),
+    ]);
+    assert_eq!(free_text("at this time-slot"), "time slot");
+}
+
 /// The adverb keeps its reading at the end of a clause, before a
 /// function word or a count, and across a comma or a spaced dash.
 #[test]

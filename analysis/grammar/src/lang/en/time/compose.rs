@@ -546,7 +546,7 @@ pub(super) static RULES: &[Rule] = &[
     rr("dtp_day_am", DTP, &[node(DATE), word("am")], b_day_ampm),
     rr("dtp_day_pm", DTP, &[node(DATE), word("pm")], b_day_ampm),
     rr("dtp_weekday_part_week", DTP, &[node(WEEKDAY), node(PART), node(RELW), word("week")], b_weekday_part_week),
-    // The present.
+    // The present, and the shifts below from a day or a point.
     rr("dt_now", DT, &[word("now")], b_now),
     rr("dt_right_now", DT, &[word("right"), word("now")], b_now),
     rr("dt_at_the_moment", DT, &[word("at"), word("the"), word("moment")], b_now),
@@ -554,10 +554,10 @@ pub(super) static RULES: &[Rule] = &[
     rr("dt_at_present", DT, &[word("at"), word("present")], b_now),
     rr("dt_at_the_present_time", DT, &[word("at"), word("the"), word("present"), word("time")], b_now),
     rr("dt_at_this_time", DT, &[word("at"), word("this"), word("time")], b_now),
-    // Shifts.
     rr("dt_in", DT, &[word("in"), node(SHIFT_LENGTH)], b_in),
     rr("dt_later", DT, &[node(SHIFT_LENGTH), word("later")], b_later),
     rr("dt_from_now", DT, &[node(SHIFT_LENGTH), word("from"), word("now")], b_later),
+    rr("dt_from_right_now", DT, &[node(SHIFT_LENGTH), word("from"), word("right"), word("now")], b_later),
     rr("dt_ago", DT, &[node(SHIFT_LENGTH), word("ago")], b_ago),
     rr("dt_day_after_date", DT, &[word("the"), word("day"), word("after"), node(DPOINT)], |v, c| {
         adjacent_day(c, &v[0], true)

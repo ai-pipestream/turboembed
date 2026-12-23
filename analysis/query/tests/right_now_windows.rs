@@ -136,6 +136,56 @@ fn a_comparison_head_binds_a_length_starting_at_a_present_phrase() {
     ]);
 }
 
+/// A length measured from `right now` under a comparison head reads
+/// as it does from `now`: one bounded filter whose value is the
+/// length alone.
+#[test]
+fn a_length_from_right_now_reads_as_from_now() {
+    use QueryComparisonOp::{Gt, Gte};
+    check(&[
+        (
+            "less than 2 hours from right now",
+            vec![range("less than 2 hours from right now", "2026-07-14T00:00", "2026-07-14T02:00")],
+            "",
+        ),
+        (
+            "less than 2 hours from now",
+            vec![range("less than 2 hours from now", "2026-07-14T00:00", "2026-07-14T02:00")],
+            "",
+        ),
+        (
+            "more than 2 hours from right now",
+            vec![("more than 2 hours from right now".to_owned(), Gt, Some(local("2026-07-14T02:00")), None)],
+            "",
+        ),
+        (
+            "more than 2 hours from now",
+            vec![("more than 2 hours from now".to_owned(), Gt, Some(local("2026-07-14T02:00")), None)],
+            "",
+        ),
+        (
+            "at least 3 days starting right now",
+            vec![("at least 3 days starting right now".to_owned(), Gte, Some(local("2026-07-17T00:00")), None)],
+            "",
+        ),
+        (
+            "at least 3 days starting now",
+            vec![("at least 3 days starting now".to_owned(), Gte, Some(local("2026-07-17T00:00")), None)],
+            "",
+        ),
+    ]);
+    let analyzer = analyzer("en");
+    for (query, value) in [
+        ("less than 2 hours from right now", "2 hours"),
+        ("more than 2 hours from right now", "2 hours"),
+        ("at least 3 days starting right now", "3 days"),
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        assert_eq!(&query[filter.value_span.range()], value, "{query}");
+    }
+}
+
 /// The words of the phrases keep their ordinary readings outside them:
 /// no filter is built and the words stay free text.
 #[test]
