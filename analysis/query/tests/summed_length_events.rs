@@ -205,3 +205,120 @@ fn a_negation_apart_from_its_head_sums_nothing() {
         ],
     );
 }
+
+/// Round 4: an ordinal in the name of an event (`the first dose`,
+/// `de eerste dosis`) is no day of the month, so it moves no sum and
+/// the pair reads as on main. An ordinal the date grammar anchors to
+/// a month, a weekday or this month still moves the summed length.
+#[test]
+fn an_ordinal_in_an_event_name_moves_no_sum() {
+    check(
+        "en",
+        &[
+            ("over 2 hours and 3 hours after the first dose", "over 2 hours: Gt 2h | 3 hours: Eq 3h | first dose"),
+            ("over 2 days and 3 days after the second dose", "over 2 days: Gt 48h | 3 days: Eq 72h | second dose"),
+            (
+                "over 2 weeks and 3 weeks after the first surgery",
+                "over 2 weeks: Gt 336h | 3 weeks: Eq 504h | first surgery",
+            ),
+            ("over 2 days and 3 days before the second wave", "over 2 days: Gt 48h | 3 days: Eq 72h | second wave"),
+            ("over 2 days and 3 days after the 21st birthday", "over 2 days: Gt 48h | 3 days: Eq 72h | 21st birthday"),
+            ("over 2 days and 3 days after the third round", "over 2 days: Gt 48h | 3 days: Eq 72h | third round"),
+            ("over 2 days and 3 days after the 1st session", "over 2 days: Gt 48h | 3 days: Eq 72h | 1st session"),
+            (
+                "over 2 days and 3 days after the twenty-first birthday",
+                "over 2 days: Gt 48h | 3 days: Eq 72h | twenty first birthday",
+            ),
+            ("over 2 days and 3 days after 21st birthday", "over 2 days: Gt 48h | 3 days: Eq 72h | 21st birthday"),
+            ("over 2 days and 3 days after first dose", "over 2 days: Gt 48h | 3 days: Eq 72h | first dose"),
+            ("over 2 days and 3 days after the 5th meeting", "over 2 days: Gt 48h | 3 days: Eq 72h | 5th meeting"),
+            ("over 2 days and 3 days after the first", "over 2 days: Gt 48h | 3 days: Eq 72h | first"),
+            ("over 2 days and 3 days after the 21st", "over 2 days: Gt 48h | 3 days: Eq 72h | 21st"),
+            (
+                "over 2 days and 3 days after the first monday",
+                "over 2 days: Gt 48h | 3 days: Eq 72h | monday: Range 24h 20..21 | first",
+            ),
+            // A month, a weekday or this month anchors the ordinal.
+            (
+                "over 2 days and 3 days after the 21st of july",
+                "over 2 days and 3 days after the 21st of july: Gte 27.. | ",
+            ),
+            (
+                "over 2 days and 3 days after the first of august",
+                "over 2 days and 3 days after the first of august: Gte 1786060800.. | ",
+            ),
+            (
+                "over 2 days and 3 days after the second of july",
+                "over 2 days and 3 days after the second of july: Gte 1815004800.. | ",
+            ),
+            ("over 2 days and 3 days after august 1st", "over 2 days and 3 days after august 1st: Gte 1786060800.. | "),
+            (
+                "over 2 days and 3 days after the first monday of august",
+                "over 2 days and 3 days after the first monday of august: Gte 1786233600.. | ",
+            ),
+            (
+                "over 2 days and 3 days after monday the 21st",
+                "over 2 days and 3 days after monday the 21st: Gte 27.. | ",
+            ),
+            (
+                "over 2 days and 3 days after the 21st this month",
+                "over 2 days and 3 days after the 21st this month: Gte 27.. | ",
+            ),
+        ],
+    );
+    check(
+        "es",
+        &[
+            (
+                "más de 2 días y 3 días después de la primera dosis",
+                "más de 2 días: Gt 48h | 3 días: Eq 72h | después primera dosis",
+            ),
+            (
+                "más de 2 días y 3 días después del segundo parto",
+                "más de 2 días: Gt 48h | 3 días: Eq 72h | después segundo parto",
+            ),
+            (
+                "más de 2 días y 3 días después de la segunda dosis",
+                "más de 2 días: Gt 48h | 3 días: Eq 72h | después segunda dosis",
+            ),
+            ("más de 2 días y 3 días después del primero", "más de 2 días: Gt 48h | 3 días: Eq 72h | después primero"),
+            (
+                "más de 2 días y 3 días después del primer lunes",
+                "más de 2 días: Gt 48h | 3 días: Eq 72h | lunes: Range 24h 20..21 | después primer",
+            ),
+            (
+                "más de 2 días y 3 días después del 1 de mayo",
+                "más de 2 días y 3 días después del 1 de mayo: Gte 1809648000.. | ",
+            ),
+            (
+                "más de 2 días y 3 días después del 21 de julio",
+                "más de 2 días y 3 días después del 21 de julio: Gte 27.. | ",
+            ),
+        ],
+    );
+    check(
+        "nl",
+        &[
+            (
+                "meer dan 2 dagen en 3 dagen na de eerste dosis",
+                "meer dan 2 dagen: Gt 48h | 3 dagen: Eq 72h | eerste dosis",
+            ),
+            (
+                "meer dan 2 dagen en 3 dagen na de tweede operatie",
+                "meer dan 2 dagen: Gt 48h | 3 dagen: Eq 72h | tweede operatie",
+            ),
+            (
+                "meer dan 2 dagen en 3 dagen na de derde ronde",
+                "meer dan 2 dagen: Gt 48h | 3 dagen: Eq 72h | derde ronde",
+            ),
+            (
+                "meer dan 2 dagen en 3 dagen na de 21e verjaardag",
+                "meer dan 2 dagen: Gt 48h | 3 dagen: Eq 72h | 21e verjaardag",
+            ),
+            ("meer dan 2 dagen en 3 dagen na de eerste", "meer dan 2 dagen: Gt 48h | 3 dagen: Eq 72h | eerste"),
+            ("meer dan 2 dagen en 3 dagen na de 21e", "meer dan 2 dagen: Gt 48h | 3 dagen: Eq 72h | 21e"),
+            ("meer dan 2 dagen en 3 dagen na 21e juli", "meer dan 2 dagen en 3 dagen na 21e juli: Gte 27.. | "),
+            ("meer dan 2 dagen en 3 dagen na 21 juli", "meer dan 2 dagen en 3 dagen na 21 juli: Gte 27.. | "),
+        ],
+    );
+}

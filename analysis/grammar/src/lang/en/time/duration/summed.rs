@@ -8,6 +8,7 @@ use super::{HeadWords, NUM, PLURAL, duration_of};
 use crate::engine::{Ctx, Dim, Lexicon, Node, Rule};
 use crate::time::TimeValue;
 use crate::time::duration::{Duration, Unit};
+use crate::time::spec::DateSpec;
 use crate::value::Value;
 
 /// Whether the two parts of a sum state one unit with one unit word
@@ -63,14 +64,23 @@ fn last_part_stands_apart(c: &Ctx<'_>, last: Duration) -> bool {
 }
 
 /// Whether a day or a clock that `takes` accepts starts at lexeme `at`,
-/// or after its article (`after the 5th`, `antes del lunes`, `na de
-/// kerst`). A length is neither, and a bare number counts what follows
-/// it: `after 2 hours of surgery`, `after 3 meetings` and `before the 3
-/// meetings` name an event. Only `las 5` is a clock and `2026` a year.
+/// or after its article (`antes del lunes`, `na de kerst`). A length is
+/// neither, and a bare number counts what follows it: `after 2 hours of
+/// surgery`, `after 3 meetings` and `before the 3 meetings` name an
+/// event. Only `las 5` is a clock and `2026` a year. A day of the month
+/// with nothing to anchor it (`the first dose`, `de eerste dosis`,
+/// `the 21st birthday`) names an event too: the date builders state it
+/// as a calendar day with no month, no weekday and no clock, where an
+/// anchored day carries a month (`the first of august`), a weekday
+/// (`monday the 21st`) or another spec (`the 21st this month`).
 fn time_starts(c: &Ctx<'_>, at: usize, takes: impl Fn(TimeValue) -> bool) -> bool {
     let article =
         |i: usize| i < c.lexed.len() && matches!(c.word(i), "the" | "el" | "la" | "los" | "las" | "de" | "het");
     let year = |w: &str| w.len() == 4 && w.bytes().all(|b| b.is_ascii_digit());
+    let lone_day = |time: TimeValue| {
+        let TimeValue::Point { point, .. } = time else { return false };
+        point.time == Default::default() && matches!(point.date, DateSpec::Cal { month: 0, day: 1.., weekday: 0, .. })
+    };
     let named = |i: usize| {
         let number = i + usize::from(article(i) && !matches!(c.word(i), "la" | "las"));
         let bare = |n: &Node| {
@@ -82,7 +92,7 @@ fn time_starts(c: &Ctx<'_>, at: usize, takes: impl Fn(TimeValue) -> bool) -> boo
             && c.chart.starting_at(i).any(|(_, n)| {
                 let time = c.time_of(&n.value);
                 let time = time.filter(|t| matches!(t, TimeValue::Point { .. } | TimeValue::Range { .. }));
-                time.is_some_and(&takes) && !bare(n)
+                time.is_some_and(|t| !lone_day(t) && takes(t)) && !bare(n)
             })
     };
     named(at) || (article(at) && named(at + 1))

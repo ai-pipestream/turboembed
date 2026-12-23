@@ -201,3 +201,64 @@ fn round_three_dutch_and_english_tails_stay_apart() {
     check(&TimeAnnotator::english(), english);
     check(&TimeAnnotator::english_for_queries(), english);
 }
+
+/// Round 4: an ordinal in the name of an event names no day, in the
+/// document and query grammars alike, so the last part stands apart.
+/// An ordinal anchored to a month, a weekday or this month moves the
+/// whole sum.
+#[test]
+fn round_four_ordinal_events_stay_apart() {
+    let english: &[(&str, &[&str])] = &[
+        ("over 2 hours and 3 hours after the first dose", &["2 hours", "3 hours"]),
+        ("over 2 days and 3 days after the second dose", &["2 days", "3 days"]),
+        ("over 2 weeks and 3 weeks after the first surgery", &["2 weeks", "3 weeks"]),
+        ("over 2 days and 3 days before the second wave", &["2 days", "3 days"]),
+        ("over 2 days and 3 days after the 21st birthday", &["2 days", "3 days"]),
+        ("over 2 days and 3 days after the third round", &["2 days", "3 days"]),
+        ("over 2 days and 3 days after the 1st session", &["2 days", "3 days"]),
+        ("over 2 days and 3 days after the twenty-first birthday", &["2 days", "3 days"]),
+        ("over 2 days and 3 days after 21st birthday", &["2 days", "3 days"]),
+        ("over 2 days and 3 days after first dose", &["2 days", "3 days"]),
+        ("over 2 days and 3 days after the 5th meeting", &["2 days", "3 days"]),
+        ("over 2 days and 3 days after the first day", &["2 days", "3 days"]),
+        ("over 2 days and 3 days after the first", &["2 days", "3 days"]),
+        ("over 2 days and 3 days after the 21st", &["2 days", "3 days"]),
+        ("over 2 days and 3 days after the first monday", &["2 days", "3 days", "monday"]),
+        ("over 2 days and 3 days after the 21st of july", &["over 2 days and 3 days after the 21st of july"]),
+        ("over 2 days and 3 days after the first of august", &["over 2 days and 3 days after the first of august"]),
+        ("over 2 days and 3 days after the second of july", &["over 2 days and 3 days after the second of july"]),
+        ("over 2 days and 3 days after august 1st", &["over 2 days and 3 days after august 1st"]),
+        (
+            "over 2 days and 3 days after the first monday of august",
+            &["over 2 days and 3 days after the first monday of august"],
+        ),
+        ("over 2 days and 3 days after monday the 21st", &["over 2 days and 3 days after monday the 21st"]),
+        ("over 2 days and 3 days after the 21st this month", &["over 2 days and 3 days after the 21st this month"]),
+    ];
+    check(&TimeAnnotator::english(), english);
+    check(&TimeAnnotator::english_for_queries(), english);
+    let spanish: &[(&str, &[&str])] = &[
+        ("más de 2 días y 3 días después de la primera dosis", &["más de 2 días", "3 días después"]),
+        ("más de 2 días y 3 días después del segundo parto", &["más de 2 días", "3 días después"]),
+        ("más de 2 días y 3 días después de la segunda dosis", &["más de 2 días", "3 días después"]),
+        ("más de 2 días y 3 días después del primero", &["más de 2 días", "3 días después"]),
+        ("más de 2 días y 3 días después del primer lunes", &["más de 2 días", "3 días después", "lunes"]),
+        ("más de 2 días y 3 días después del primero de mayo", &["más de 2 días y 3 días después del primero de mayo"]),
+        ("más de 2 días y 3 días después del 1 de mayo", &["más de 2 días y 3 días después del 1 de mayo"]),
+        ("más de 2 días y 3 días después del 21 de julio", &["más de 2 días y 3 días después del 21 de julio"]),
+    ];
+    check(&TimeAnnotator::spanish(), spanish);
+    check(&TimeAnnotator::spanish_for_queries(), spanish);
+    let dutch: &[(&str, &[&str])] = &[
+        ("meer dan 2 dagen en 3 dagen na de eerste dosis", &["meer dan 2 dagen", "3 dagen"]),
+        ("meer dan 2 dagen en 3 dagen na de tweede operatie", &["meer dan 2 dagen", "3 dagen"]),
+        ("meer dan 2 dagen en 3 dagen na de derde ronde", &["meer dan 2 dagen", "3 dagen"]),
+        ("meer dan 2 dagen en 3 dagen na de 21e verjaardag", &["meer dan 2 dagen", "3 dagen"]),
+        ("meer dan 2 dagen en 3 dagen na de eerste", &["meer dan 2 dagen", "3 dagen"]),
+        ("meer dan 2 dagen en 3 dagen na de 21e", &["meer dan 2 dagen", "3 dagen"]),
+        ("meer dan 2 dagen en 3 dagen na 21e juli", &["meer dan 2 dagen en 3 dagen na 21e juli"]),
+        ("meer dan 2 dagen en 3 dagen na 21 juli", &["meer dan 2 dagen en 3 dagen na 21 juli"]),
+    ];
+    check(&TimeAnnotator::dutch(), dutch);
+    check(&TimeAnnotator::dutch_for_queries(), dutch);
+}
