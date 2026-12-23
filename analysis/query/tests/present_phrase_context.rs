@@ -256,3 +256,15 @@ fn the_adverb_before_a_function_word_stays_present() {
         ("2 hours starting at present", vec![row("2 hours starting at present", REFERENCE, "2026-07-14T19:51:43")]),
     ]);
 }
+
+/// An indefinite pronoun is a noun complement, not a gerund. An actual
+/// activity after `of` still allows the present reading.
+#[test]
+fn an_indefinite_pronoun_after_of_is_no_present() {
+    check(&[
+        ("at this time of something", Vec::new()),
+        ("at this time of anything", Vec::new()),
+        ("at this time of writing", vec![now("at this time")]),
+    ]);
+    assert_eq!(free_text("at this time of something"), "time something");
+}

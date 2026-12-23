@@ -296,9 +296,9 @@ pub(super) fn present_follows_a_time(c: &Ctx<'_>) -> bool {
 /// that mention's time, not the reference instant ("at this time
 /// tomorrow", "at this time in 2020", "photos at this time 2 years
 /// ago"), and one with a noun after `of` is no present at all ("at
-/// this time of year", "at the moment of impact"). A gerund or nothing
-/// after the `of` keeps the present reading ("at the present time of
-/// writing"). A word the phrase's last word forms a noun phrase with
+/// this time of year", "at the moment of impact"). A gerund or no
+/// complement after the `of` keeps the present reading ("at the present
+/// time of writing"). A word the phrase's last word forms a noun phrase with
 /// is no present either ("at present value", "at this time zone"), and
 /// neither is the head of a `when` clause, which names that clause's
 /// time ("at the moment when it broke").
@@ -309,16 +309,31 @@ pub(super) fn unqualified_present(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     if let Some(a) = c.after().filter(|&a| c.joins_previous(a)) {
         if c.word(a) == "of" {
             // A noun complement after the `of` ("of year", "of impact")
-            // is no present at all; a gerund ("of writing") or nothing
-            // keeps the present reading. An `-ing` word the time
-            // lexicon lists as a time noun ("of spring", "of morning",
-            // "of evening") is such a complement, not a gerund: only
-            // an `-ing` form with a stem that no time entry claims
-            // counts as one.
+            // is no present at all; a gerund ("of writing") or no
+            // complement keeps the present reading. An `-ing` word the
+            // time lexicon lists as a time noun ("of spring", "of
+            // morning", "of evening") is such a complement, not a
+            // gerund: only an `-ing` form with a stem that no time
+            // entry claims counts as one.
             let complement = a + 1 < c.lexed.len() && c.joins_previous(a + 1);
             let next = if a + 1 < c.lexed.len() { c.word(a + 1) } else { "" };
-            let gerund =
-                next.len() > 4 && next.ends_with("ing") && ENGLISH_QUERY_TIMES.lexicon().lookup(next).is_empty();
+            let pronoun = matches!(
+                next,
+                "something"
+                    | "anything"
+                    | "nothing"
+                    | "everything"
+                    | "someone"
+                    | "anyone"
+                    | "everyone"
+                    | "somebody"
+                    | "anybody"
+                    | "everybody"
+            );
+            let gerund = !pronoun
+                && next.len() > 4
+                && next.ends_with("ing")
+                && ENGLISH_QUERY_TIMES.lexicon().lookup(next).is_empty();
             if complement && !gerund {
                 return None;
             }
