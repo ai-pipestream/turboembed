@@ -6,19 +6,20 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use turbo::bundle::sha256_hex;
+use turbo::device::{Device as Target, Precision};
 use turbo::record::{Device, Library, Machine, utc};
 use turbo_analysis::Annotator;
 use turbo_postag::neural::{BilstmPosModel, BilstmPosTagger, Numerics};
 
-use super::{CPU_TIERS, Speed, TAG_DIR, TagModel, TagRecord, Tier};
+use super::{Speed, TAG_DIR, TIERS, TagModel, TagRecord, Tier};
 use crate::api::{Runtime, field};
-use crate::cpus::{Cpus, SYSFS_CPUS, pin};
+use crate::cpus::{Cpus, LIBRARY_VAR, SYSFS_CPUS, pin};
 use crate::measure::percentile;
 use crate::postag::Treebank;
 use crate::postag::measure::{Sentence, conllu, pass};
 use crate::{BUILD_CHANGES, BUILD_COMMIT, Result, check_build, git};
 
-const USAGE: &str = "turbo-bench tag --model <native-bundle-dir> --corpus <file.conllu> [--device cpu] \
+const USAGE: &str = "turbo-bench tag --model <native-bundle-dir> --corpus <file.conllu> [--device cpu|cuda[:n]|levelzero[:n]|metal[:n]] \
                      [--precision exact|model|fastest] [--sentences-per-call <n>] [--rounds <n>] [--cpus <list>] \
                      [--repo <dir>] [--out <dir>]";
 
@@ -38,6 +39,31 @@ fn options(args: &[String]) -> Result<BTreeMap<String, String>> {
         }
     }
     Ok(o)
+}
+
+/// The tier `--device` and `--precision` name: where it runs, its
+/// numerics as the record names them, and the weights it runs on.
+fn tier(device: &str, precision: &str) -> Result<(Target, &'static str, &'static [&'static str])> {
+    let target = Target::parse(device).map_err(|e| format!("--{}", e.message))?;
+    let of = |backend| TIERS.iter().filter(move |(d, ..)| *d == backend);
+    match of(target.backend()).find(|(_, p, ..)| *p == precision) {
+        Some(&(_, _, numerics, weights)) => Ok((target, numerics, weights)),
+        None => {
+            let has: Vec<&str> = of(target.backend()).map(|(_, p, ..)| *p).collect();
+            Err(format!("--precision {precision}: the tagger on {} has {}", target.backend(), has.join(", ")))
+        }
+    }
+}
+
+/// The tagger of a tier over `model`. A device that cannot make it is an
+/// error; nothing falls back to the CPU.
+fn tagger(model: BilstmPosModel, target: Target, precision: &str, numerics: Numerics) -> Result<BilstmPosTagger> {
+    match (target, precision) {
+        (Target::Cpu, _) => BilstmPosTagger::with_numerics(model, numerics),
+        (_, "fastest") => BilstmPosTagger::on_device_at(model, target, Precision::Fastest),
+        _ => BilstmPosTagger::on_device(model, target),
+    }
+    .map_err(|e| format!("{target:?} {precision}: {e}"))
 }
 
 /// Native bundle weights, their common F32 source digest, manifest digest
@@ -85,13 +111,7 @@ pub fn cmd(args: &[String]) -> Result<()> {
     let cpus = o.remove("--cpus").map(|l| Cpus::parse(&l, Path::new(SYSFS_CPUS))).transpose()?;
     let repo = o.remove("--repo").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join(".."), PathBuf::from);
     let out = o.remove("--out").map(PathBuf::from);
-    if device != "cpu" {
-        return Err(format!("--device {device}: no {device} tier of the tagger exists yet; the cpu tiers do"));
-    }
-    let &(_, numerics_name, weights) = CPU_TIERS
-        .iter()
-        .find(|(p, _, _)| *p == precision)
-        .ok_or(format!("--precision {precision}: not exact, model or fastest"))?;
+    let (target, numerics_name, weights) = tier(&device, &precision)?;
     let numerics = if numerics_name == "Packed" { Numerics::Packed } else { Numerics::JvmParity };
     // Refused before anything is measured, and checked again after.
     let before = git::provenance(&repo)?;
@@ -111,13 +131,21 @@ pub fn cmd(args: &[String]) -> Result<()> {
     let words: usize = test.iter().map(|s| s.words.len()).sum();
     let all: Vec<&Sentence> = test.iter().collect();
     let rt = Runtime::create()?;
-    let d = rt.cpu()?.ok_or("this build lists no CPU device")?;
+    let host = rt.cpu()?.ok_or("this build lists no CPU device")?;
+    let host_cpu = field(&host.name);
+    let d = match target {
+        Target::Cpu => host,
+        Target::Cuda(n) | Target::LevelZero(n) | Target::Metal(n) => rt.device_info(rt.nth_of(target.backend(), n)?)?,
+    };
     let backend = field(&d.backend);
     let mut clock = crate::gpu_clock::Window::new(&backend, 1);
 
     // Cold: the first pass of a tagger loaded just before it.
     let (model, source_sha256, bundle_sha256, weights_name) = load(&model_path, weights)?;
-    let tagger = BilstmPosTagger::with_numerics(model, numerics).map_err(|e| format!("{numerics:?}: {e}"))?;
+    let tagger = tagger(model, target, &precision, numerics)?;
+    if tagger.device() != target {
+        return Err(format!("--device {device}: the tagger was made on {:?}", tagger.device()));
+    }
     clock.before_timed();
     let (cold_secs, cold_calls) = pass(&tagger, &all, per_call as usize)?;
     let (mut passes, mut calls) = (Vec::new(), Vec::new());
@@ -144,7 +172,7 @@ pub fn cmd(args: &[String]) -> Result<()> {
     let r = TagRecord {
         record_version: super::TAG_RECORD_VERSION,
         recorded_at,
-        machine: Machine { arch: field(&d.arch), host_cpu: field(&d.name), os: std::env::consts::OS.into() },
+        machine: Machine { arch: field(&d.arch), host_cpu, os: std::env::consts::OS.into() },
         device: Device {
             backend,
             kind: crate::kind_name(d.kind).into(),
@@ -160,15 +188,19 @@ pub fn cmd(args: &[String]) -> Result<()> {
             build: crate::api::version(),
             commit: after.commit.clone(),
             pushed_to: after.pushed_to.clone(),
-            settings: Vec::new(),
+            settings: match std::env::var(LIBRARY_VAR) {
+                Ok(n) if target == Target::Cpu => vec![format!("{LIBRARY_VAR}={n}")],
+                _ => Vec::new(),
+            },
         },
         procedure: match &cpus {
-            Some(c) => format!("the tool ran pinned to CPUs {}, the tagger on one thread", c.list),
-            None => "the tool ran unpinned, the tagger on one thread".into(),
+            Some(c) => format!("the tool ran pinned to CPUs {}, one call at a time", c.list),
+            None => "the tool ran unpinned, one call at a time".into(),
         },
         command: format!(
-            "cargo run --release -p turbo-bench --features postag -- tag --model <{}> --corpus <dir>/{file} --device \
-             {device} --precision {precision} --sentences-per-call {per_call} --rounds {rounds}{}",
+            "cargo run --release -p turbo-bench --features postag{} -- tag --model <{}> --corpus <dir>/{file} \
+             --device {device} --precision {precision} --sentences-per-call {per_call} --rounds {rounds}{}",
+            if target == Target::Cpu { String::new() } else { format!(",{}", target.backend()) },
             if bundle_sha256.is_empty() { "model" } else { "bundle" },
             cpus.as_ref().map_or(String::new(), |c| format!(" --cpus {}", c.list))
         ),
@@ -182,7 +214,7 @@ pub fn cmd(args: &[String]) -> Result<()> {
             tags: tagger.model().tags().len() as u32,
         },
         tier: Tier {
-            device,
+            device: target.backend().into(),
             precision,
             numerics: numerics_name.into(),
             config_hash: format!("{:016x}", tagger.config_hash()),

@@ -112,12 +112,25 @@ impl Runtime {
         if let Ok(i) = want.parse::<u32>() {
             return if i < n { Ok(i) } else { Err(format!("device {i}: the runtime lists {n}")) };
         }
-        for i in 0..n {
-            if field(&self.device_info(i)?.backend) == want {
-                return Ok(i);
+        self.nth_of(want, 0)
+    }
+
+    /// The runtime index of `backend`'s device `ordinal`, counted from 0
+    /// in the order the backend lists them.
+    pub fn nth_of(&self, backend: &str, ordinal: u32) -> Result<u32> {
+        let mut left = ordinal;
+        for i in 0..self.device_count()? {
+            if field(&self.device_info(i)?.backend) == backend {
+                if left == 0 {
+                    return Ok(i);
+                }
+                left -= 1;
             }
         }
-        Err(format!("device {want}: no device of that backend is listed (turbo_version: {})", version()))
+        match ordinal - left {
+            0 => Err(format!("device {backend}: no device of that backend is listed (turbo_version: {})", version())),
+            n => Err(format!("device {backend}:{ordinal}: the runtime lists {n} of that backend")),
+        }
     }
 
     /// The first CPU device, if the build lists one.
