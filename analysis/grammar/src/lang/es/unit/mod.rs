@@ -53,6 +53,22 @@ pub(crate) fn half_heads_noun(word: &str) -> bool {
     HALF_NOUNS.contains(&word)
 }
 
+/// Whether `raw` is a currency or measure word the amount reader claims
+/// right after a number (`2000 euros`, `1000 metros`), so a Spanish year
+/// pair before it opens no time window. The token is lowercased and
+/// accent-folded as the Spanish lexer reads it. Single letters (degree
+/// words like `o`, symbols like `m`) are not unit words here: `del 2019
+/// al 2020 o 2021` is a year list, and a sign after the number is the
+/// money reader's own check, not this word list's.
+pub fn is_amount_unit_word(raw: &str) -> bool {
+    if raw.len() > 16 {
+        return false;
+    }
+    let mut word = String::with_capacity(raw.len());
+    word.extend(raw.chars().flat_map(char::to_lowercase).map(crate::engine::lexer::fold));
+    word.len() > 1 && lexicon::WORDS.iter().any(|w| w.word == word.as_str())
+}
+
 impl Grammar for SpanishUnits {
     fn name(&self) -> &'static str {
         "es-units"

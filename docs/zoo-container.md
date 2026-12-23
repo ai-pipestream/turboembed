@@ -44,7 +44,11 @@ carries these tags:
 
 The image is built for `linux/amd64`. The job summary of each run names
 the pushed digest; pin the digest (`turbo-zoo@sha256:...`) where the
-same bytes must run every time.
+same bytes must run every time. The server's `turbo_kserve_build_info`
+series (docs/metrics.md, on the listener `TURBO_KSERVE_METRICS_LISTEN`
+names) carries the full commit the `sha-` tag abbreviates, and the smoke
+test checks it before the push. A local build reports `unknown` unless
+it passes `--build-arg TURBO_KSERVE_BUILD_COMMIT=$(git rev-parse HEAD)`.
 
 ```
 docker pull docker.io/pipestreamai/turbo-zoo:main

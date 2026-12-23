@@ -106,7 +106,8 @@ fn is_clock_unit(lower: &str) -> bool {
 }
 
 /// A second in English, Spanish or Dutch: the clock unit whose fraction
-/// comes to no whole second, so the grammar moves no clock by it.
+/// comes to no whole second, so the grammar moves a clock by it only to
+/// the second it lands in.
 pub(super) fn is_second_unit(lower: &str) -> bool {
     matches!(
         lower,
@@ -187,7 +188,7 @@ pub(super) fn ends_in_limit(words: &[&str]) -> bool {
 #[rustfmt::skip]
 pub(super) fn is_day_unit(lower: &str) -> bool {
     matches!(
-        lower,
+        crate::lang_model::compose_es_accents(lower).as_ref(),
         "day" | "days" | "week" | "weeks" | "wk" | "wks" | "fortnight" | "fortnights" | "weekend" | "weekends" | "weekday" | "weekdays"
             | "month" | "months" | "quarter" | "quarters" | "year" | "years" | "yr" | "yrs" | "decade" | "decades" | "día" | "días" | "dia" | "dias"
             | "noche" | "noches" | "semana" | "semanas" | "quincena" | "quincenas" | "finde" | "findes" | "mes" | "meses" | "trimestre" | "trimestres" | "semestre" | "semestres"
@@ -219,7 +220,7 @@ pub(super) fn is_joining_word(lower: &str) -> bool {
 /// `less than`, `menos de`, `meer dan`.
 pub(super) fn is_comparison(cue: &str, link: &str) -> bool {
     matches!(
-        (cue, link),
+        (crate::lang_model::compose_es_accents(cue).as_ref(), link),
         ("less" | "more", "than") | ("menos" | "más" | "mas", "de") | ("minder" | "meer" | "langer", "dan")
     )
 }
@@ -229,7 +230,7 @@ pub(super) fn is_comparison(cue: &str, link: &str) -> bool {
 /// is not refused here.
 pub(super) fn has_rule(cue: &str, link: &str, relation: &str) -> bool {
     let despues = is_despues(relation);
-    match (cue, link) {
+    match (crate::lang_model::compose_es_accents(cue).as_ref(), link) {
         ("less", "than") => relation == "after",
         ("more", "than") => matches!(relation, "after" | "before"),
         ("menos", "de") => despues,

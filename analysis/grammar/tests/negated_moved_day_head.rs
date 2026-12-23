@@ -86,3 +86,20 @@ fn a_negation_on_the_line_before_leaves_the_plain_window() {
         assert_eq!(mentions(&TimeAnnotator::english(), text), want, "{text:?}");
     }
 }
+
+#[test]
+fn dutch_joined_heads_match_the_inclusive_spaced_bound() {
+    let dutch = TimeAnnotator::dutch();
+    let future = seconds("2026-07-14T03:00");
+    let past = seconds("2026-07-13T21:00");
+    for (query, relation, start, end) in [
+        ("niet-minder-dan 3 uur na vandaag", Relation::Since, future, None),
+        ("niet\u{2060}meer dan 3 uur na vandaag", Relation::Until, None, future),
+        ("niet meer-dan 3 uur vanaf vandaag", Relation::Until, None, future),
+        ("niet-minder\u{feff}dan 3 uur voor vandaag", Relation::Until, None, past),
+        ("NIET\u{200b}MEER-DAN 3 UUR VOOR VANDAAG", Relation::Since, past, None),
+        ("niet-meer-dan 3 uur geleden", Relation::Since, past, None),
+    ] {
+        assert_eq!(mentions(&dutch, query), [(query.to_owned(), relation, start, end)]);
+    }
+}

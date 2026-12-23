@@ -320,30 +320,16 @@ fn negated_less_than_includes_the_shifted_instant_and_later_times() {
     ]);
 }
 
-/// The Dutch negated form reads as a lower bound, but it takes no
-/// separator or hyphen joinings: a joined negation degrades to the
-/// duration and the plain day move, with the cue words as free text.
+/// Joined Dutch negation keeps the same lower bound as the spaced head.
 #[test]
 fn dutch_negated_less_than_keeps_its_lower_bound() {
-    use QueryComparisonOp::{Eq, Gte};
     let analyzer = analyzer("nl");
-    assert_eq!(
-        rows(&analyzer, "niet minder dan 3 uur na vandaag"),
-        (
-            vec![("niet minder dan 3 uur na vandaag".to_owned(), Gte, Some(local("2026-07-14T03:00")), None)],
-            String::new()
-        )
-    );
-    assert_eq!(
-        rows(&analyzer, "niet-minder-dan 3 uur na vandaag"),
-        (
-            vec![
-                ("3 uur".to_owned(), Eq, None, None),
-                ("na vandaag".to_owned(), Gte, Some(local("2026-07-15T00:00")), None),
-            ],
-            "niet minder dan".to_owned()
-        )
-    );
+    for query in ["niet minder dan 3 uur na vandaag", "niet-minder-dan 3 uur na vandaag"] {
+        assert_eq!(
+            rows(&analyzer, query),
+            (vec![(query.to_owned(), QueryComparisonOp::Gte, Some(local("2026-07-14T03:00")), None)], String::new())
+        );
+    }
 }
 
 /// Bare three-part durations joined by separators keep their cue as
@@ -366,20 +352,20 @@ fn joined_bare_durations_read_the_duration_alone() {
     }
 }
 
-/// A no-less shift the clock cannot show whole is no lower bound: the
-/// rule refuses it instead of truncating the inclusive bound, so no
-/// filter spans the whole query.
+/// A no-less shift the clock cannot show whole bounds the second the
+/// moved instant lands in from below, as a whole shift bounds its own
+/// second: one filter spans the whole query.
 #[test]
-fn a_subsecond_no_less_shift_is_no_lower_bound() {
-    for (language, query) in [
-        ("en", "no less than 1.5 seconds after today"),
-        ("en", "not less than 1.5 seconds after today"),
-        ("en", "no less than 1 day and 1.5 seconds after today"),
-        ("nl", "niet minder dan 1,5 seconde na vandaag"),
+fn a_subsecond_no_less_shift_bounds_the_second_it_lands_in() {
+    use QueryComparisonOp::Gte;
+    for (language, query, start) in [
+        ("en", "no less than 1.5 seconds after today", "2026-07-14T00:00:01"),
+        ("en", "not less than 1.5 seconds after today", "2026-07-14T00:00:01"),
+        ("en", "no less than 1 day and 1.5 seconds after today", "2026-07-15T00:00:01"),
+        ("nl", "niet minder dan 1,5 seconde na vandaag", "2026-07-14T00:00:01"),
     ] {
-        let analyzer = analyzer(language);
-        let (got, _) = rows(&analyzer, query);
-        assert!(got.iter().all(|(surface, ..)| surface != query), "{language} {query:?}: {got:?}");
+        let row = (query.to_owned(), Gte, Some(local(start)), None);
+        assert_eq!(rows(&analyzer(language), query), (vec![row], String::new()), "{language} {query:?}");
     }
 }
 

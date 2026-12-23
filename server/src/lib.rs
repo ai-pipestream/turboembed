@@ -267,7 +267,7 @@ impl Server {
             return Err("prefetch needs a model catalog".into());
         }
         if serve.catalog_user.is_some() && serve.catalog.is_none() && serve.zoo_home.is_none() {
-            return Err("catalog user needs a model catalog".into());
+            return Err("catalog user needs a model catalog or a zoo home".into());
         }
         if let Some(u) = &serve.catalog_user {
             u.parse::<turbo_zoo::UserId>().map_err(|_| config::refused("--catalog-user", u, "a user name"))?;
@@ -371,7 +371,14 @@ impl Server {
         };
         #[cfg(feature = "workbench")]
         let workbench = match serve.workbench.take() {
-            Some(w) => Some(w.start(addr, serve.tls.as_ref()).await?),
+            Some(w) => {
+                let limits = turbo_web::Limits {
+                    max_request_bytes: max_message_bytes,
+                    max_reply_bytes,
+                    max_stream_bytes: ceiling,
+                };
+                Some(w.start(addr, serve.tls.as_ref(), limits).await?)
+            }
             None => None,
         };
         // The forwarder spawns its drain, so it starts after every step that
