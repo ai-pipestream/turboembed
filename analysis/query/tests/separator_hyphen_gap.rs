@@ -1,10 +1,11 @@
 //! A separator and a hyphen in one comparator gap read as a space and
 //! a hyphen: the hyphen is loose, so a negation before it does not join
 //! the head. `no<U+2060>-less than 3 hours after today` is the plain day
-//! range with the stopword-filtered free text of `no -less than 3 hours
-//! after today`, and the plain `less<U+2060>-than` degrades with every
-//! word free. A hyphen that touches its words on both sides, with no
-//! separator beside it, still joins.
+//! range with the free text of `no -less than 3 hours after today`, where
+//! the loose `no` no filter read stays as a word, and the plain
+//! `less<U+2060>-than` degrades with every word free. A hyphen that
+//! touches its words on both sides, with no separator beside it, still
+//! joins, and its negation stays consumed.
 
 use turbo_query::{
     Date, DateTime, OnePassQueryAnalyzer, QueryAnalysisProfile, QueryComparisonOp, StructuredFilterPayload,
@@ -91,9 +92,13 @@ fn a_separator_then_hyphen_gap_does_not_join_a_temporal_negation() {
         .iter()
         .map(|query| {
             let (en_free, es_free) = if query.contains("not -less") {
-                ("", "not")
+                ("not", "not")
             } else if query.starts_with("not") {
                 ("", "not\u{2060}")
+            } else if query.starts_with("no -") || query.starts_with("no\u{200b}") || query.starts_with("no-\u{2060}") {
+                // A plain `no` word that no filter read stays in the free
+                // text, as the space control already did (`#4238`).
+                ("no", "no")
             } else {
                 ("", "")
             };
@@ -125,7 +130,9 @@ fn a_separator_then_hyphen_gap_does_not_join_a_duration_cue() {
                 [("over 3 days".to_owned(), Gt), ("from the end of the day".to_owned(), Gte)],
                 "{language} {query:?}"
             );
-            assert_eq!(plan.free_text, "", "{language} {query:?}");
+            // The loose `no` of the space control stays free (`#4238`); the
+            // separator-carrying token keeps its old reading.
+            assert_eq!(plan.free_text, if query.starts_with("no -") { "no" } else { "" }, "{language} {query:?}");
         }
     }
 }
@@ -210,7 +217,7 @@ fn the_profile_api_reads_the_gap_like_the_query_profiles() {
         (format!("not{j}-less than 3 hours after today"), vec![(plain.clone(), start, end)], format!("not{j}")),
         (format!("no{f}-less than 3 hours after today"), vec![(plain.clone(), start, end)], format!("no{f}")),
         (format!("no{j}-menos de 3 horas después de hoy"), vec![(spanish.clone(), start, end)], format!("no{j}")),
-        ("no -less than 3 hours after today".to_owned(), vec![(plain.clone(), start, end)], String::new()),
+        ("no -less than 3 hours after today".to_owned(), vec![(plain.clone(), start, end)], "no".to_owned()),
         (
             "no-less than 3 hours after today".to_owned(),
             vec![("no-less than 3 hours after today".to_owned(), since, None)],
