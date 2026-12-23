@@ -125,15 +125,17 @@ pub struct Args {
 /// `--max-message-bytes` when absent: 64 MiB.
 pub const DEFAULT_MAX_MESSAGE_BYTES: usize = 64 << 20;
 
-/// The most a single limit may be: protobuf's 2 GiB. gRPC frames carry a
-/// u32 length prefix and prost will not encode a message whose length
-/// passes an i32, so a limit over this fails mid-run, not at the start.
+/// The most `--max-message-bytes` may be: 2 GiB, the most one protobuf
+/// message may be in every implementation, so a limit over it admits a
+/// message a caller's own protobuf library cannot build or read. It holds
+/// one message only: a stream's frames are messages of their own, so
+/// `--max-stream-bytes`, which counts them all, may pass it.
 pub const PROTOBUF_CEILING: u64 = 2 << 30;
 
 /// `--max-stream-bytes` when absent: 2 GiB, the most one call's request
 /// carries in all, frames and their prefixes included. Past one message's
 /// limit, a request arrives as a client stream of frames.
-pub const DEFAULT_MAX_STREAM_BYTES: u64 = PROTOBUF_CEILING;
+pub const DEFAULT_MAX_STREAM_BYTES: u64 = 2 << 30;
 
 /// The payload one frame of a large client-streaming upload should carry
 /// (`IndexDocuments`, `ImportDictionary`, `LearnVocabulary`,
@@ -370,11 +372,6 @@ impl Args {
         if max_message_bytes as u64 > PROTOBUF_CEILING {
             return Err(format!(
                 "--max-message-bytes {max_message_bytes} is over protobuf's {PROTOBUF_CEILING}-byte ceiling (2 GiB)"
-            ));
-        }
-        if max_stream_bytes > PROTOBUF_CEILING {
-            return Err(format!(
-                "--max-stream-bytes {max_stream_bytes} is over protobuf's {PROTOBUF_CEILING}-byte ceiling (2 GiB)"
             ));
         }
         if max_stream_bytes < max_message_bytes as u64 {

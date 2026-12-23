@@ -87,3 +87,24 @@ async fn the_default_ceiling_streams_two_gib_in_bounded_memory() {
     assert!(kib < 512 << 10, "peak resident {kib} KiB");
     s.stop().await;
 }
+
+/// A ceiling set over 2 GiB reads a stream past 2 GiB: protobuf's
+/// ceiling holds one message, and each frame here is a message of its
+/// own. One frame over the set ceiling is still refused. Four GiB cross
+/// loopback, so it runs only with TURBO_TEST_2GIB=1.
+#[tokio::test]
+async fn a_ceiling_over_two_gib_reads_a_stream_past_two_gib() {
+    if std::env::var("TURBO_TEST_2GIB").as_deref() != Ok("1") {
+        eprintln!("skipped: set TURBO_TEST_2GIB=1");
+        return;
+    }
+    let frame = FRAME_BYTES as u64 + 5;
+    let n = DEFAULT_MAX_STREAM_BYTES / frame + 8;
+    assert!(n * frame > 2 << 30, "the stream must pass 2 GiB");
+    let (s, mut c) = sink(Some(n * frame)).await;
+    assert_eq!(send(&mut c, n, FRAME_BYTES).await.unwrap(), n);
+    let e = send(&mut c, n + 1, FRAME_BYTES).await.unwrap_err();
+    assert_eq!(e.code(), tonic::Code::ResourceExhausted, "{e:?}");
+    assert!(e.message().contains("max_stream_bytes"), "{e:?}");
+    s.stop().await;
+}
