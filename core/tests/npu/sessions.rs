@@ -256,7 +256,7 @@ fn layers_reads_the_final_layer_and_refuses_the_rest() {
         let f = write(layers).err().unwrap_or_else(|| panic!("layers {layers} was taken"));
         assert!(f.is(UNSUPPORTED_OPTION, "the npu backend reads only the final layer") && f.field == 9, "{f:?}");
     }
-    let f = write(model + 1).err().expect("refused");
+    let f = write(model + 1).expect_err("refused");
     assert!(f.is(turbo::status::INVALID_ARGUMENT, "the model has 1 to") && f.field == 9, "{f:?}");
     assert_eq!(run(1), last, "a refused write leaves the session usable");
 }
