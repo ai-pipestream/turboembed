@@ -724,6 +724,16 @@ where they choose a reading:
   is 2026-08-14, as `1 month from now` is. `til` reads as `till`, and
   Spanish `menos de` before a refused fraction from a day already moved
   joins the refused phrase, as `less than` does.
+- Two lengths of one unit joined by `and`, `y` or `en` are one length
+  only under one comparison head of the same language: `less than 2 days
+  and 3 days` is under 5 days, and `2 days and 3 days` stays two lengths.
+  A day or a clock after them moves the sum as it moves one length
+  (`over 2 hours and 3 hours after 5pm` is after 22:00). An event takes
+  the last length alone, so `over 2 hours and 3 hours after the
+  operation` and `más de 2 días y 3 días después del parto` stay two
+  lengths, as `over 2 weeks and 1 week later` and `over 5 minutes and 10
+  minutes or less` do. A negation that does not join the head (`no - less
+  2 days and 3 days`) sums nothing.
 - A length starting from a week, weekend, month, quarter, half or year
   starts on that period's first day, and a length in hours, minutes or
   seconds at that day's 00:00. With today 2026-07-14, `2 weeks starting

@@ -168,8 +168,6 @@ pub fn comparison_cue(words: &[&str]) -> Option<(usize, ComparisonCue)> {
     }
     if let [.., w2, w1] = words {
         let two = match (extreme(w2), extreme(w1)) {
-            ("ten", "minste") => Some(Gte),
-            ("ten", "hoogste") => Some(Lte),
             ("no" | "not", "over" | "above" | "exceeding") => Some(Lte),
             ("no" | "not", "under" | "below") => Some(Gte),
             ("more" | "greater" | "higher", "than") => Some(Gt),
@@ -187,8 +185,6 @@ pub fn comparison_cue(words: &[&str]) -> Option<(usize, ComparisonCue)> {
     }
     if let [.., w1] = words {
         let one = match *w1 {
-            "minstens" | "minimaal" => Some(Gte),
-            "hooguit" | "hoogstens" | "maximaal" => Some(Lte),
             "over" | "above" | "exceeding" | ">" => Some(Gt),
             "min" | "minimum" | ">=" | "\u{2265}" | "\u{2a7e}" => Some(Gte),
             "under" | "below" | "<" => Some(Lt),
@@ -199,7 +195,18 @@ pub fn comparison_cue(words: &[&str]) -> Option<(usize, ComparisonCue)> {
             return Some((1, cue));
         }
     }
-    None
+    dutch_cue(words)
+}
+
+/// The Dutch inclusive heads of [`comparison_cue`].
+pub(crate) fn dutch_cue(words: &[&str]) -> Option<(usize, ComparisonCue)> {
+    match words {
+        [.., "ten", "minste"] => Some((2, ComparisonCue::Gte)),
+        [.., "ten", "hoogste"] => Some((2, ComparisonCue::Lte)),
+        [.., "minstens" | "minimaal"] => Some((1, ComparisonCue::Gte)),
+        [.., "hooguit" | "hoogstens" | "maximaal"] => Some((1, ComparisonCue::Lte)),
+        _ => None,
+    }
 }
 
 /// Byte offset of a standalone equals sign before a year. A glued

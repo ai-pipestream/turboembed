@@ -70,7 +70,9 @@ pub(super) use starting::{HEAD_LOWER, HEAD_UPPER};
 use starting::{b_less_starting, b_more_starting};
 
 mod through;
-pub(in crate::lang) use through::{Joiners, NUMBERED, b_query_only, b_through_period, through_period};
+pub(in crate::lang) use through::{
+    FROM as MOVED_FROM, Joiners, NUMBERED, b_query_only, b_through_period, through_period,
+};
 
 /// Whether the last child of `v` is a bare absolute year that the next
 /// lexeme continues into a quantity (`> 2016 km`): the number amounts a

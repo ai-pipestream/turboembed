@@ -2,6 +2,8 @@
 //! week`, `one hour and a half`, `1 hour and 30 minutes`, `more than 4
 //! days`.
 
+mod summed;
+
 use turbo_analysis_layers::{Modifier, Relation};
 
 use crate::engine::{Ctx, Dim, Grammar, Item, Lexicon, Rule, glued_word, node, opt_word, word};
@@ -12,6 +14,8 @@ use crate::value::Value;
 use super::super::{ARTICLE, NUM, VULGAR};
 use super::lexicon::{self, NIGHT};
 use super::{AMOUNT, DUR, PLURAL, SHIFT_LENGTH, UNIT, emit, r, term, term_value, tval};
+pub(super) use summed::moves_unread_sum;
+use summed::same_unit_under_head;
 
 /// An amount said with an article, which a lone `a second` is not.
 pub(crate) const ARTICLE_AMOUNT: u8 = 1;
@@ -151,15 +155,42 @@ pub(crate) fn b_zero_shift(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 pub(crate) fn b_dur_sum(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    if c.has_paragraph_break() {
-        return None;
-    }
+    dur_sum_of_own_words(v, c, HeadWords::English, super::ENGLISH_TIMES.lexicon(), UNIT)
+}
+
+/// Which language's comparison heads may license a same-unit sum in a
+/// grammar: only heads that grammar and the query layer state as a
+/// comparison on the summed length itself.
+#[derive(Copy, Clone)]
+pub(crate) enum HeadWords {
+    English,
+    Spanish,
+    Dutch,
+}
+
+/// A sum of two lengths, in the grammar whose `words` lexicon and
+/// `unit` dimension are given.
+pub(crate) fn dur_sum_of_own_words(
+    v: &[Value],
+    c: &Ctx<'_>,
+    heads: HeadWords,
+    words: &Lexicon,
+    unit: Dim,
+) -> Option<Value> {
     let (a, b) = (duration_of(c, &v[0])?, duration_of(c, &v[1])?);
     // Largest unit first: `1 hour and 30 minutes`, not `30 minutes 1 hour`.
-    if a.finest()? >= b.parts().first()?.0 {
+    // Two parts in one unit read apart as two lengths, except under one
+    // comparison head of this grammar's own language joined to the sum,
+    // where they can only be the one length it compares (`less than
+    // 2 days and 3 days` is a 5-day length, not a 2-day one).
+    let (finest, first) = (a.finest()?, b.parts().first()?.0);
+    if finest > first || c.has_paragraph_break() {
         return None;
     }
-    emit_duration(c, a.plus(&b)?, Modifier::NONE)
+    if finest == first && !same_unit_under_head(v, c, heads, words, unit) {
+        return None;
+    }
+    emit_duration(c, a.summed(&b)?, Modifier::NONE)
 }
 
 /// `one hour and a half`: a fraction more of the duration's one unit.
