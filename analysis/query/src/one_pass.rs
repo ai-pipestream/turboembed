@@ -404,9 +404,12 @@ impl OnePassQueryAnalyzer {
                 is_stopword,
                 covered_by_filter,
             };
-            // A comparison head no filter took stays, stopword or not.
+            // A comparison head no filter took stays, stopword or not, and
+            // so does a stray negation cue no negated comparison read
+            // (`no meetings`, `#4238`).
             let stranded_head = stranded.iter().any(|head| head.overlaps(src_span));
-            if !covered_by_filter && (!cf.spec.filter_stopwords || !is_stopword || stranded_head) {
+            let negation_kept = crate::lang_model::is_negation_word(&oterm.surface);
+            if !covered_by_filter && (!cf.spec.filter_stopwords || !is_stopword || stranded_head || negation_kept) {
                 residual_terms.push(oterm.clone());
             }
             bm25_terms.push(oterm);
