@@ -20,9 +20,14 @@ use crate::metrics::{Lane, Refusal};
 use crate::state::Loaded;
 
 mod held;
+#[cfg(feature = "full")]
+mod package;
 
 pub use self::held::Held;
+use self::held::Tally;
 pub(crate) use self::held::check_before_exec;
+#[cfg(feature = "full")]
+pub(crate) use self::package::PackageLanes;
 
 /// gRPC metadata header selecting interactive or bulk device scheduling.
 pub const PRIORITY_HEADER: &str = "x-turbo-priority";
@@ -198,7 +203,8 @@ impl PoolInner {
 }
 
 struct TicketGuard<'a> {
-    loaded: &'a Loaded,
+    pool: &'a SessionPool,
+    tally: Tally<'a>,
     priority: Priority,
     ticket: u64,
     active: bool,
@@ -215,11 +221,11 @@ impl Drop for TicketGuard<'_> {
         if !self.active {
             return;
         }
-        let mut g = self.loaded.pool.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let mut g = self.pool.inner.lock().unwrap_or_else(|e| e.into_inner());
         g.remove_ticket(self.priority, self.ticket);
         g.wake_next(Instant::now());
         drop(g);
-        self.loaded.cancelled(self.priority.into());
+        self.tally.cancelled(self.priority.into());
     }
 }
 
@@ -361,7 +367,7 @@ impl Loaded {
                 return Ok(self.grant(index, lane, waited()));
             }
             let ticket = g.enqueue(priority, Wake::Async(Arc::clone(&notify))).inspect_err(|_| self.busy(lane))?;
-            (ticket, TicketGuard { loaded: self, priority, ticket, active: true })
+            (ticket, TicketGuard { pool: &self.pool, tally: self.tally(), priority, ticket, active: true })
         };
 
         loop {
@@ -417,37 +423,55 @@ impl Loaded {
         priority: Priority,
         cancel: Option<&AtomicBool>,
     ) -> api::Result<Held> {
+        let (index, waited) = self.pool.acquire_blocking(self.tally(), priority, cancel)?;
+        Ok(self.grant(index, priority.into(), Some(waited)))
+    }
+}
+
+impl SessionPool {
+    /// Queues the calling thread in `priority` until a session is idle for
+    /// it or `cancel` is set (the call's deadline passed, or its caller
+    /// went away), and gives the session's index and how long the ask
+    /// waited. Refuses with `TURBO_E_BUSY` at once when [`MAX_QUEUE_DEPTH`]
+    /// asks are queued. A refusal is counted on `tally`; the grant is the
+    /// caller's to count.
+    fn acquire_blocking(
+        &self,
+        tally: Tally<'_>,
+        priority: Priority,
+        cancel: Option<&AtomicBool>,
+    ) -> api::Result<(usize, Duration)> {
         let (lane, asked) = (Lane::from(priority), Instant::now());
         let is_cancelled = || cancel.is_some_and(|c| c.load(Ordering::Relaxed));
         if is_cancelled() {
-            self.cancelled(lane);
+            tally.cancelled(lane);
             return Err(Failure::new(TURBO_E_INVALID_STATE, 0, "the client cancelled the stream"));
         }
         let pair = Arc::new((Mutex::new(false), Condvar::new()));
         let (ticket, mut guard) = {
-            let mut g = self.pool.inner.lock().unwrap_or_else(|e| e.into_inner());
+            let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(index) = g.try_grant_immediate(priority, Instant::now()) {
-                return Ok(self.grant(index, lane, Some(asked.elapsed())));
+                return Ok((index, asked.elapsed()));
             }
-            let ticket = g.enqueue(priority, Wake::Sync(Arc::clone(&pair))).inspect_err(|_| self.busy(lane))?;
-            (ticket, TicketGuard { loaded: self, priority, ticket, active: true })
+            let ticket = g.enqueue(priority, Wake::Sync(Arc::clone(&pair))).inspect_err(|_| tally.busy(lane))?;
+            (ticket, TicketGuard { pool: self, tally, priority, ticket, active: true })
         };
 
         loop {
             let sleep_dur = {
-                let mut g = self.pool.inner.lock().unwrap_or_else(|e| e.into_inner());
+                let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
                 if is_cancelled() {
                     g.remove_ticket(priority, ticket);
                     guard.disarm();
                     g.wake_next(Instant::now());
                     drop(g);
-                    self.cancelled(lane);
+                    tally.cancelled(lane);
                     return Err(Failure::new(TURBO_E_INVALID_STATE, 0, "the client cancelled the stream"));
                 }
                 let now = Instant::now();
                 if let Some(index) = g.try_grant_queued(priority, ticket, now) {
                     guard.disarm();
-                    return Ok(self.grant(index, lane, Some(asked.elapsed())));
+                    return Ok((index, asked.elapsed()));
                 }
                 *pair.0.lock().unwrap_or_else(|e| e.into_inner()) = false;
                 let mut dur = WAIT_SLICE;

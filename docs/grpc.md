@@ -116,11 +116,11 @@ itself.
 | `--batching SETTINGS` | Gather concurrent `ModelInfer` calls of a model into one device batch: `[model=NAME,]max_queue_delay_us=N[,preferred_batch_sizes=A:B:C][,max_queued_rows=N]`; repeat for more models (Request batching). | Off: every call takes its own session. |
 | `--config FILE` | Declarative JSON file listing served models (`models` array with `bundle` or `id`, `device`, `sessions`, optional `name`, `precision`, `max_batch`, `max_seq`, `batching`), an optional default `batching`, and optional analysis `profiles` ([grpc-analysis.md](grpc-analysis.md), Configured profiles; a file of profiles alone serves the models the flags name). Read at startup, and again on SIGHUP or an admin `ReloadConfig` call (Reloading the config file, below), never for a request. Refused when missing, not a regular file, not JSON, or larger than `--max-message-bytes`. Unknown keys, and a model or batching target also given by `--model` or `--batching`, are refused. A flag that does not name that model leaves the file's values in place. Replaces `TURBO_KSERVE_CONFIG`. | Off. |
 | `--model SETTINGS` | One served model; repeat for more. Its `id` setting, in place of `bundle`, names a zoo encoder bundle or a catalogue recipe the server fetches or seals before it starts (docs/kserve.md, Serving a model by id). | At least one model (from `--config`, `--model`, or `--bundle-dir`) is required unless `--admin` or `--zoo` is set. |
-| `--accept-terms` | Startup accept-first models (by `id`, or by `bundle` or package path when `--catalog-dir` is set) record missing acceptable terms for `--catalog-user`, else `$USER`, in the catalog's acceptance file instead of refusing (docs/kserve.md, Serving a model by id; docs/grpc-catalog.md). It has no variable; `LoadBundle` ignores it, and so does a config reload, whose models are resolved and gated as `LoadBundle`'s are. | Off: such a model is served only once accepted. |
+| `--accept-terms` | For startup models, record missing accept-first terms for the start user in the catalog's acceptance file, else the zoo home's. Terms that cannot be recorded are admitted for this start only (docs/kserve.md, Licences at load). It has no variable; `LoadBundle` and config reloads ignore it. | Off: such a model is served only once accepted. |
 | `--bundle-dir DIR` | Discover immediate child directories containing `manifest.json` and serve each on `--bundle-device` with 1 session unless overridden by an explicit `--model` or `--config` model of the same name. | Off. |
 | `--bundle-device DEVICE` | The device `--bundle-dir` serves on, as `device` takes it (`cpu`, `cuda:0`, ...). Needs `--bundle-dir`. | Runtime device 0, refused when its number has moved (Device names and indices). |
-| `--max-message-bytes N` | The largest request message read; a larger one is refused with `RESOURCE_EXHAUSTED` before it is read. | 64 MiB. |
-| `--max-stream-bytes N` | The most bytes one call's request carries in all, every frame and its five-byte prefix counted; the frame that passes it ends the call with `RESOURCE_EXHAUSTED`. At least `--max-message-bytes`. | 2 GiB. |
+| `--max-message-bytes N` | The largest request message read; a larger one is refused with `RESOURCE_EXHAUSTED` before it is read. Over 2 GiB, protobuf's ceiling, the start is refused. | 64 MiB. |
+| `--max-stream-bytes N` | The most bytes one call's request carries in all, every frame and its five-byte prefix counted; the frame that passes it ends the call with `RESOURCE_EXHAUSTED`. At least `--max-message-bytes`. It may pass 2 GiB: protobuf's ceiling holds one message, and each frame of a stream is a message of its own. | 2 GiB. |
 | `--admin` | Answer the admin calls: the analysis service's `LoadBundle`, `UnloadBundle` and `ReloadConfig` (docs/grpc-analysis.md, both builds), the search service's `PersistIndex` and snapshot `CreateIndex` (docs/grpc-search.md), the vocabulary store's writes (docs/grpc-vocabulary.md) and the catalog's `RecordLicenceAcceptance` and `InstallModel` (docs/grpc-catalog.md), the training service's `TrainStaticModel`, `DeleteStaticModel`, `TrainComponent` and `StreamingTraining` (docs/grpc-training.md), and allow starting with zero models. Without it they refuse with `UNIMPLEMENTED`. | Off. |
 | `--search-snapshot-sync true\|false` | Whether `PersistIndex` syncs a snapshot file before it replaces the destination and, on Unix, the snapshot directory after (docs/grpc-search.md). `true` costs milliseconds per call and, on Unix, keeps a reported snapshot across a crash (on Windows the renamed directory entry is not synced); `false` lets a crash lose one. | `false`. |
 | `--vocabulary-dir PATH` | The vocabulary store's directory, made when it does not exist (docs/grpc-vocabulary.md). | No store: it lists nothing and refuses writes with `FAILED_PRECONDITION`. |
@@ -128,7 +128,7 @@ itself.
 | `--catalog-index FILE` | The zoo index the catalog serves. Needs `--catalog-dir`. | The built-in index. |
 | `--catalog-store URL` | The store installs and redistributable recipe seals read first and fill: `file:///dir` or `s3://bucket/prefix` (docs/grpc-catalog.md). Needs `--catalog-dir`. | No store: each file is fetched from its address. |
 | `--catalog-data DIR` | A persistent data directory several servers may share, in place of `--catalog-store`: the store, with a `public/` side clients may read directly, and the licence acceptances (docs/grpc-catalog.md, The data directory). Needs `--catalog-dir`. | No data directory. |
-| `--catalog-user USER` | Catalog user checked for startup `--model`, `--config` and `--bundle-dir` loads whose licence requires acceptance (such as `CC-BY-NC-SA-4.0` GLiREL packages), and for `--model id=...` resolution. Needs `--catalog-dir`. Combined with `--accept-terms`, missing acceptances are recorded for `USER` instead of `$USER`. | `$USER`, else `$USERNAME`, for every startup check alike. |
+| `--catalog-user USER` | User checked for startup `--model`, `--config` and `--bundle-dir` loads whose licence requires acceptance, and for `--model id=...` resolution. Needs `--catalog-dir` or a zoo home (docs/kserve.md, Licences at load). Combined with `--accept-terms`, missing acceptances are recorded for `USER` instead of `$USER`. | `$USER`, else `$USERNAME`, for every startup check alike. |
 | `--zoo` | Zoo mode (docs/grpc-catalog.md, Zoo mode): any caller records an acceptance and installs, a `ReadModelFile` of a permitted artifact not yet installed fetches it first, and the server may start with zero models. Needs `--catalog-dir`. | Off. |
 | `--catalog-prefetch permissive` | Install every permissive artifact in the background at start (docs/grpc-catalog.md, Prefetch). Needs `--catalog-dir`. | Off. |
 | `--training-dir PATH` | The directory static models are trained into, one sealed bundle per child, made when it does not exist (docs/grpc-training.md). | No training directory: every training call but `ListTeachers`, `TrainComponent` and a `StreamingTraining` component job refuses with `UNIMPLEMENTED`. |
@@ -227,6 +227,12 @@ it names.
 | One reply message | 256 MiB, or `--max-message-bytes` when larger | every service |
 | One call's request in all | 2 GiB, `--max-stream-bytes` | every call |
 | One frame of a client stream | 4 MiB recommended (`config::FRAME_BYTES`) | the client |
+
+The [workbench in the server](demo.md#in-the-server) uses the same
+`--max-message-bytes`, derived reply limit and `--max-stream-bytes`
+for its Connect calls and uploads. The standalone `turbo-kserve-demo`
+uses the defaults above. See [Uploads](demo.md#uploads) for the space
+reserved for wrapping a frame.
 
 Each refusal is `RESOURCE_EXHAUSTED` with no `turbo-code`; a reply over
 its limit is not sent. Past one message, a request goes as a client
@@ -554,6 +560,10 @@ takes none). `interactive`
 preempts queued `bulk` work while yielding one slot every
 `MAX_INTERACTIVE_BURST` grants so bulk ingest never starves; excess queued
 callers are refused immediately with `UNAVAILABLE` (`TURBO_E_BUSY`).
+The encoder sessions of a GLiNER, GLiNER2 or GLiREL package stand behind
+the same queue: a `turbo:gliner` or `turbo:zero-shot-relations` step of
+`AnalyzeDocumentProgressive` asks for a session in its call's lane
+([gliner.md](gliner.md), Sessions and limits in the server).
 The value may also be spelled `PRIORITY_INTERACTIVE` or `PRIORITY_BULK`,
 and surrounding whitespace is ignored; any other value, or one that is not
 ASCII, is refused with `INVALID_ARGUMENT` by every call that reads the
@@ -697,12 +707,13 @@ docs/release.md):
   (plus `.sha256`), generated by `clients/python/build_wheel.py` with pinned
   `grpcio-tools==1.85.0` and `protobuf==7.36.2`; it requires
   `grpcio>=1.85.0` and `protobuf>=7.35.1,<8` on Python 3.10 or newer
-  (`clients/python/smoke_test.py`).
+  (`clients/python/smoke_test.py`). The same wheel is on PyPI as
+  `turboembed-proto` (docs/release.md, PyPI).
 - **Python client library**: `turboembed-<version>-py3-none-any.whl`
   (plus `.sha256`), the typed client over these stubs
   (`clients/python/turboembed`, [README](../clients/python/README.md)),
   requiring `turboembed-proto==<version>`
-  (`clients/python/client_test.py`).
+  (`clients/python/client_test.py`). It is on PyPI as `turboembed`.
 
 The server build compiles `server/proto/*.proto` with a Rust protobuf
 compiler, so building the server needs no external `protoc`.

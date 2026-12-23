@@ -272,6 +272,37 @@ impl Duration {
         None
     }
 
+    /// The length without the fraction of a second its fixed parts
+    /// (weeks, days and clock units) come to, and that fraction in
+    /// milliseconds, signed as the length is: `1.5 seconds ago` is 1
+    /// second back and 500 milliseconds more. Bounds are whole seconds,
+    /// so a point moved by it reads the whole second that holds the
+    /// instant (`1.5 seconds after 5pm` is 17:00:01 to 17:00:02).
+    pub fn subsecond(&self) -> Option<(Duration, i64)> {
+        let fixed = |u: Unit| matches!(u, Unit::Week | Unit::Day) || u.is_clock();
+        let mut millis = 0i64;
+        for &(unit, n) in self.parts().iter().filter(|&&(u, _)| fixed(u)) {
+            millis = millis.checked_add(unit.seconds().checked_mul(i64::from(n))?)?;
+        }
+        let rest = millis % 1000;
+        if rest == 0 {
+            return Some((*self, 0));
+        }
+        Some((self.then(&Duration::of(Unit::Second, i32::try_from(-rest).ok()?))?, rest))
+    }
+
+    /// [`Duration::exact`], keeping the fraction of a second
+    /// [`Duration::subsecond`] finds: `1.5 seconds` is itself, `1.5 days
+    /// and 0.5 seconds` is 36 hours and 0.5 seconds. A point moves by it
+    /// to an instant inside a second; a range has no such end.
+    pub fn exact_to_the_milli(&self) -> Option<Duration> {
+        let (whole, rest) = self.subsecond()?;
+        if rest == 0 {
+            return self.exact();
+        }
+        whole.exact()?.then(&Duration::of(Unit::Second, i32::try_from(rest).ok()?))
+    }
+
     /// [`Duration::exact`] for a move from a day or an instant. A fraction
     /// of a day or a week next to a part with no fixed length (a month, a
     /// year, a weekend, a working day) moves nothing, so `two months and

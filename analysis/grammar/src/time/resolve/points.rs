@@ -11,8 +11,14 @@ use super::{Instant, Moment, Resolved, Span, finish};
 
 /// The grain of a point. A shift by a fraction of a day or a week moves
 /// by its exact clock length, so its grain is that length's finest unit.
+/// A shift by a fraction of a second lands inside a second, and bounds
+/// are whole seconds, so its grain is the second.
 pub(super) fn grain(p: &Point) -> Option<TimeGrain> {
-    let by = p.shift.exact_move()?;
+    let (whole, rest) = p.shift.subsecond()?;
+    if rest != 0 {
+        return Some(TimeGrain::Second);
+    }
+    let by = whole.exact_move()?;
     if !by.is_zero() && (!matches!(p.time, TimeOfDay::Clock(_)) || by.parts().iter().any(|(u, _)| u.is_clock())) {
         return by.finest().map(super::unit_grain);
     }
@@ -39,10 +45,17 @@ pub(super) fn at(d: Date, seconds: u32) -> Option<DateTime> {
 
 /// `t` moved by `length`, calendar units first. Bounds are whole
 /// seconds, so a clock length that comes to no whole number of seconds
-/// (`1.5 seconds`) is refused rather than truncated. The clock parts are
+/// (`1.5 seconds`) is refused rather than truncated: a range keeps
+/// whole-second ends. A point is moved by [`Duration::subsecond`]'s whole part
+/// instead, and reads the whole second that holds it. The clock parts are
 /// summed before that check: `1.01 minutes and 1.4 seconds` is 62
-/// seconds, though neither part is whole on its own.
+/// seconds, though neither part is whole on its own. A length that does
+/// not move an instant exactly ([`Duration::exact_move`]: a fraction of
+/// a month, or a fraction of a day beside a part with no fixed length,
+/// as in `1 month and 1.5 days`) is refused too, so a length from a
+/// clock start is refused exactly as the same move of a point is.
 pub(super) fn shift(t: DateTime, length: &Duration) -> Option<DateTime> {
+    length.exact_move()?;
     let mut out = t;
     let mut clock_millis = 0i64;
     for &(unit, milli) in length.parts() {
@@ -115,13 +128,14 @@ pub(super) fn moments(p: &Point, now: DateTime) -> Option<(TimeKind, Vec<Moment>
     // A fraction of a day or a week moves by that many hours, from the
     // day's 00:00 (`1.5 days after today` is 12:00 tomorrow); a fraction
     // with no fixed length (`1.5 months`) or beside one (`1 month and 1.5
-    // days`) is refused.
-    let by = p.shift.exact_move()?;
+    // days`) is refused. A fraction of a second moves last.
+    let (whole, rest) = p.shift.subsecond()?;
+    let by = whole.exact_move()?;
     // A shift moves the future reading: `2 weeks from January 15`. A bare
     // hour has two readings on that day (`today at 9`), and the move starts
     // from the first, the one the point reads as on its own.
     let base = *out.iter().rev().find(|m| m.future && m.first)?;
-    let clock = by.parts().iter().any(|(u, _)| u.is_clock());
+    let clock = rest != 0 || by.parts().iter().any(|(u, _)| u.is_clock());
     // A period moves from its start: `in two years since 2011`.
     let from = match base.span? {
         Span::Point(i) | Span::Range(Some(i), _) => i,
@@ -153,24 +167,28 @@ pub(super) fn moments(p: &Point, now: DateTime) -> Option<(TimeKind, Vec<Moment>
         Instant::DateTime(t) => shift(t, &by)?,
         Instant::Time(_) => return None,
     };
-    let timex = point_timex(TimexDate::day(moved.date()), TimexTime::seconds(moved.second_of_day()));
+    let moved = moved.plus_seconds(rest.div_euclid(1000))?;
+    let millis = moved.second_of_day() * 1000 + rest.rem_euclid(1000) as u32;
+    let timex = point_timex(TimexDate::day(moved.date()), TimexTime::millis(millis));
     Some((TimeKind::DateTime, vec![moment(timex, Some(Span::Point(Instant::DateTime(moved))), true, true)]))
 }
 
 /// Each reading of a clock with no date moved by clock units, which
 /// stays a time of day: `3 hours after 10pm` is 01:00, as `for 3 hours
-/// from 10pm` ends at 01:00.
+/// from 10pm` ends at 01:00. A move by a fraction of a second reads the
+/// whole second that holds it: `1.5 seconds after 5pm` is 17:00:01.
 fn moved_times(readings: &[Moment], length: &Duration) -> Option<Vec<Moment>> {
-    if !length.parts().iter().all(|(u, _)| u.is_clock()) || length.millis() % i64::from(MILLI) != 0 {
+    if !length.parts().iter().all(|(u, _)| u.is_clock()) {
         return None;
     }
-    let by = length.millis() / i64::from(MILLI);
+    let by = length.millis();
     let mut out = Vec::with_capacity(readings.len());
     for m in readings {
         let Some(Span::Point(Instant::Time(s))) = m.span else { return None };
-        let moved = u32::try_from((i64::from(s) + by).rem_euclid(SECONDS_PER_DAY)).ok()?;
-        let timex = point_timex(TimexDate::None, TimexTime::seconds(moved));
-        out.push(moment(timex, Some(Span::Point(Instant::Time(moved))), m.future, m.first));
+        let moved = (i64::from(s) * i64::from(MILLI)).checked_add(by)?.rem_euclid(SECONDS_PER_DAY * i64::from(MILLI));
+        let millis = u32::try_from(moved).ok()?;
+        let timex = point_timex(TimexDate::None, TimexTime::millis(millis));
+        out.push(moment(timex, Some(Span::Point(Instant::Time(millis / 1000))), m.future, m.first));
     }
     Some(out)
 }

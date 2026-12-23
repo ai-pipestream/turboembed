@@ -277,16 +277,15 @@ async fn learned_sentences_word_splits_and_coreference_share_the_whole_view_read
     same(doc.get::<Words>().unwrap(), &words, "syntactic words");
     // Beside the split step the tags are on the words (#4476). The seeded
     // split head keeps every token of this text whole, so the words are
-    // the tokens and the tags are the token read's, bit for bit;
-    // progressive_heads_words.rs reads words that differ.
-    assert!(words.is_identity(), "{words:?}");
+    // the tokens and the four punctuation marks the tokens leave out
+    // (#4495), each tagged; progressive_heads_words.rs holds the tags of
+    // such words to the trainer's read of them.
+    assert_eq!(words.tokens.len(), tokens.spans.len() + 4, "{words:?}");
+    assert_eq!(words.tokens.iter().filter(|r| r.is_empty()).count(), 4, "{words:?}");
     assert!(doc.get::<PosTags>().is_none(), "no token-anchored tags beside the words");
     let on_words = doc.get::<WordPosTags>().unwrap();
-    assert_eq!(
-        format!("{:?}", (&on_words.tags, &on_words.prob, on_words.tagset.labels())),
-        pos.fields(),
-        "pos over the learned sentences"
-    );
+    assert_eq!(on_words.tags.len(), words.tokens.len());
+    assert_eq!(on_words.tagset.labels(), pos.tagset.labels());
     // The coreference annotator reads the view as the group does.
     let ents = doc.get::<Entities>().unwrap();
     let (groups, links) = CorefTagger::open(&dir, None, &o).unwrap().resolve(view, tokens, ents, None).unwrap();

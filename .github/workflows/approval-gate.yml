@@ -50,7 +50,8 @@ jobs:
           format('source-{0}-{1}', github.event.workflow_run.head_repository.id, github.event.workflow_run.head_sha) }}
       # A late signal for an old head must not evict a pending live update.
       queue: max
-    runs-on: ubuntu-24.04
+    # Comments lack the head repository. Keep them and merge groups hosted.
+    runs-on: ${{ ((github.event_name == 'pull_request_review' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_run' && github.event.workflow_run.head_repository.full_name == github.repository)) && vars.TURBO_CI_PR_GATE && fromJSON(vars.TURBO_CI_PR_GATE) || 'ubuntu-24.04' }}
     timeout-minutes: 10
     steps:
       # Full history without file contents: the gate reads which files each

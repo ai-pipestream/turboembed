@@ -222,6 +222,15 @@ impl Gliner2Relations {
         Ok(self)
     }
 
+    /// The same model with `gate` in front of its core encoder sessions
+    /// ([`DebertaEncoder::set_run_gate`]): each call's encoder run asks it
+    /// for leave first, so the host bounds how long a call waits for a
+    /// session.
+    pub fn with_run_gate(mut self, gate: std::sync::Arc<dyn turbo_analysis_embed::encoder::RunGate>) -> Self {
+        self.encoder.set_run_gate(gate);
+        self
+    }
+
     /// Full runtime and session placement read back after opening the encoder.
     pub fn session_placement(&self) -> Option<&turbo_analysis_embed::SessionPlacement> {
         self.encoder.session_placement()

@@ -16,6 +16,7 @@ mod quotations;
 mod receipt;
 mod shared;
 mod token_graph;
+mod words;
 
 pub(crate) use envelope::check_provenance_digests;
 pub(crate) use quality::check_metrics;
@@ -29,7 +30,7 @@ use crate::api::Failure;
 use crate::offsets::{OffsetMode, Offsetter};
 use crate::proto::result::typed_annotation::Value;
 use crate::proto::result::{
-    AnchorKind, LayerWireStatus, SpanFragment, TypedAnnotation, TypedDocumentResult, TypedLayer,
+    AnchorKind, LayerWireStatus, SpanFragment, TypedAnnotation, TypedDocumentResult, TypedLayer, WordAnnotation,
 };
 use crate::results::{MAX_FRAGMENTS, MAX_GRAPH_BYTES, over};
 
@@ -89,6 +90,10 @@ fn check_token_range(tlen: TargetLen, what: &str, lid: &str, i: usize, s: u32, e
     if s >= e {
         return Err(bad(format!("{lid}[{i}] {what} has empty or inverted token range {s}..{e}")));
     }
+    check_token_end(tlen, what, lid, i, e)
+}
+
+fn check_token_end(tlen: TargetLen, what: &str, lid: &str, i: usize, e: u32) -> Result<(), Failure> {
     // A projection always carries the tokens layer its token ranges index;
     // without it nothing bounds the range, so refuse rather than skip.
     let Some(lim) = tlen.get(lid)? else {
@@ -223,6 +228,8 @@ struct LayerCtx<'a> {
     known_models: &'a HashSet<&'a str>,
     layer_lengths: &'a HashMap<(&'a str, &'a str), usize>,
     token_len: TargetLen,
+    /// For a words layer, its tokens' extents (`words::token_extents`).
+    token_extents: Vec<Option<(u32, u32)>>,
     entity_len: TargetLen,
     target_lengths: HashMap<(&'a str, &'a str), usize>,
     table_ids: HashSet<u32>,
@@ -415,6 +422,7 @@ fn validate_layer(
         known_models,
         layer_lengths,
         token_len,
+        token_extents: words::token_extents(msg, layer),
         entity_len,
         target_lengths,
         table_ids: layer

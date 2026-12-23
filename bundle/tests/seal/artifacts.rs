@@ -226,3 +226,49 @@ fn weights_may_be_cast_to_f32_from_the_upstream_checkpoint() {
     assert!(e.contains("DTYPE_F32, the one cast"), "{e}");
     fs::remove_dir_all(d).unwrap();
 }
+
+/// A tied alias the bundle never reads (an MLM decoder over the word
+/// embeddings) may be left out of the weights written from a
+/// `pytorch_model.bin`, by name; a key the tensor names read, a repeated
+/// name and a safetensors source, which holds no tie, are refused before
+/// anything runs.
+#[test]
+fn a_tied_alias_the_bundle_never_reads_may_be_left_out_of_the_weights() {
+    let d = scratch("weights-tied-left-out");
+    let load = |path: &str, edit: &dyn Fn(&mut Value)| {
+        let mut r: Value = serde_json::from_slice(&fs::read(root().join(path)).unwrap()).unwrap();
+        edit(&mut r["manifest"]["artifacts"][0]["produced_by"]);
+        let p = d.join("recipe.json");
+        fs::write(&p, serde_json::to_vec(&r).unwrap()).unwrap();
+        Recipe::load(&p).and_then(|r| convert::conversions(&r)).map(|c| c[0].args.clone())
+    };
+    let sat = "bundle/recipes/sat-3l.json";
+    let left_out = |v: Value| move |pb: &mut Value| pb["tied_left_out"] = v.clone();
+    assert_eq!(load(sat, &|_| {}).unwrap(), Vec::<String>::new());
+    let decoder = json!(["lm_head.decoder.weight", "cls.predictions.decoder.weight"]);
+    assert_eq!(
+        load(sat, &left_out(decoder.clone())).unwrap(),
+        ["tied_left_out=lm_head.decoder.weight", "tied_left_out=cls.predictions.decoder.weight"]
+    );
+    let cast = |pb: &mut Value| {
+        pb["tied_left_out"] = json!(["lm_head.decoder.weight"]);
+        pb["dtype"] = json!("DTYPE_F32");
+    };
+    assert_eq!(load(sat, &cast).unwrap(), ["float32", "tied_left_out=lm_head.decoder.weight"]);
+
+    for (v, why) in [
+        (json!("lm_head.decoder.weight"), "a list of tensor names"),
+        (json!([]), "a list of tensor names"),
+        (json!([""]), "a list of tensor names"),
+        (json!(["a.weight", "a.weight"]), "names a.weight twice"),
+        (json!(["roberta.embeddings.word_embeddings.weight"]), "which tensor_names reads"),
+        (json!(["roberta.encoder.layer.2.attention.self.query.weight"]), "which tensor_names reads"),
+    ] {
+        let e = load(sat, &left_out(v.clone())).unwrap_err();
+        assert!(e.contains(why), "{v}: {e}");
+    }
+    let granite = "bundle/recipes/granite-embedding-30m-english.json";
+    let e = load(granite, &left_out(json!(["lm_head.decoder.weight"]))).unwrap_err();
+    assert!(e.contains("a safetensors file does not hold"), "{e}");
+    fs::remove_dir_all(d).unwrap();
+}
