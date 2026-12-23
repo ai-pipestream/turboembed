@@ -13,7 +13,7 @@ pub(super) fn english_tail(text: &str, starts: &[u32], ends: &[u32], k: usize) -
         let between = &text[ends[night] as usize..starts[k] as usize];
         between.split_once('-').is_some_and(|(before, after)| {
             (before.is_empty() || after.is_empty())
-                && before.chars().all(|c| matches!(c, ' ' | '\t'))
+                && before.chars().all(|c| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32))
                 && after.chars().all(char::is_whitespace)
         })
     };

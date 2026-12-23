@@ -271,3 +271,31 @@ fn the_document_grammar_keeps_the_relative_word_with_nighttime() {
         }
     }
 }
+
+#[test]
+fn unicode_horizontal_space_before_hyphen_matches_grammar() {
+    let qa = analyzer("en");
+    let doc = turbo_grammar::TimeAnnotator::english();
+    for space in ["\u{00a0}", "\u{2009}", "\u{202f}"] {
+        let joined = format!("tomorrow night{space}-time");
+        let (q_rows, free) = rows(&qa, &joined);
+        let d = doc.find(&joined, turbo_analysis::ViewId::SOURCE, DateTime::parse("2026-07-14T00:00"));
+        let dm: Vec<_> = d.spans.iter().map(|(i, sp)| (&joined[sp.range()], d.get(i).timex)).collect();
+        assert_eq!(dm, [(joined.as_str(), "2026-07-15TNT")], "{joined:?}");
+        assert_eq!(q_rows, [range(&joined, local("2026-07-15T20:00:00"), local("2026-07-16T04:00:00"))], "{joined:?}");
+        assert_eq!(free, "", "{joined:?}");
+
+        let split = format!("last night{space}- time");
+        let (s_rows, s_free) = rows(&qa, &split);
+        assert_eq!(
+            s_rows,
+            [range("last night", local("2026-07-13T20:00:00"), local("2026-07-14T00:00:00"))],
+            "{split:?}"
+        );
+        assert_eq!(s_free, "- time", "{split:?}");
+    }
+    let broken = "tomorrow night\u{00a0}-\ntime";
+    let (b_rows, b_free) = rows(&qa, broken);
+    assert_eq!(b_rows, [range("tomorrow night", local("2026-07-15T20:00:00"), local("2026-07-16T00:00:00"))]);
+    assert_eq!(b_free, "-\ntime");
+}
