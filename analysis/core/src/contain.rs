@@ -31,7 +31,7 @@ thread_local! {
 /// a panic hook.
 ///
 /// In a run, a panic that is caught becomes the error of the document it
-/// was raised for, with two exceptions, in both of which the run goes on
+/// was raised for, with three exceptions, in all of which the run goes on
 /// and the answer is still `true`:
 ///
 /// - A predicate that panics while a conditional step works out what
@@ -42,6 +42,9 @@ thread_local! {
 ///   document's error.
 /// - An annotator that panics on a batch is run again one document at a
 ///   time. A document it does not panic on alone gets no error.
+/// - An annotator that panics on the changed part of a document in a
+///   spliced run is run again on the whole document. A document it does
+///   not panic on whole gets no error.
 ///
 /// It says nothing about a build with `panic = "abort"`, where nothing is
 /// caught.
