@@ -21,7 +21,7 @@ pub(super) fn b_amount_unit(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
 pub(super) fn b_unit_amount(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     // A half the number took in before a unit of its own is that
     // unit's: `$5 and a half dollars` is $5 and a half dollars.
-    if crate::lang::half_ends_before_own_unit(ctx, "and") {
+    if !half_before_rate(ctx) && crate::lang::half_ends_before_own_unit(ctx, "and") {
         return None;
     }
     // A unit right after its own count closes that amount: `10 USD
@@ -38,13 +38,28 @@ pub(super) fn b_unit_amount(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     quantity(num(&v[1]).value, unit(&v[0]))
 }
 
+/// Whether the half that ends prefix money stands before an article
+/// and a time word that is no temporal reference: `$5 and a half an
+/// hour` is the rate 5.5 dollars an hour, as its word twin reads in
+/// [`b_major_half`], and no 5 dollars beside half an hour. `$5 and a
+/// half an hour ago` keeps the half with the reference.
+fn half_before_rate(ctx: &Ctx<'_>) -> bool {
+    let word = |i: usize| (i < ctx.lexed.len() && ctx.lexeme(i).kind == Kind::Word).then(|| ctx.word(i));
+    ctx.word(ctx.end - 1) == "half"
+        && matches!(word(ctx.end), Some("a" | "an"))
+        && word(ctx.end + 1).is_some_and(|w| ENGLISH_UNITS.lexicon().lookup(w).iter().any(|e| e.dim == TIMEW))
+        && !word(ctx.end + 2).is_some_and(is_temporal_reference_word)
+}
+
 /// `minus $5`, `negative USD 5`: a negation word before prefix money
 /// negates it, as it does before the number in `minus 5 dollars`.
 /// The halved number refuses a half before its own unit, as in
 /// [`b_unit_amount`], so `minus $5 and a half dollars` splits as its
 /// word twin does.
 pub(super) fn b_neg_unit_amount(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
-    if crate::lang::half_ends_before_own_unit(ctx, "and") || !crate::lang::en::rules::neg_word_opens(ctx, ctx.start) {
+    if !half_before_rate(ctx) && crate::lang::half_ends_before_own_unit(ctx, "and")
+        || !crate::lang::en::rules::neg_word_opens(ctx, ctx.start)
+    {
         return None;
     }
     quantity(num(&v[2]).value.negated(), unit(&v[1]))
