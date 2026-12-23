@@ -380,8 +380,8 @@ fn relate_temporal(
 fn find_directional_cue(src: &str, toks: &[Span], val: Span, t: &TemporalFilter) -> Option<(u32, BoundaryKind)> {
     let value = t.kind;
     // A whole day or longer period, as the grammar left it without its
-    // cue (`hasta Q3 2024`): `until`, `till` and `hasta` take it in,
-    // and `by` takes in one day only.
+    // cue (`hasta Q3 2024`): `until`, `till`, `til` and `hasta` take it
+    // in, and `by` takes in one day only.
     let whole = matches!(value, TimeKind::Date | TimeKind::DateRange) && t.modifier.portion == Portion::Whole;
     let one_day = whole
         && matches!((t.start_epoch_seconds, t.end_epoch_seconds), (Some(start), Some(end)) if end - start == DAY_SECONDS);
@@ -425,8 +425,8 @@ fn find_directional_cue(src: &str, toks: &[Span], val: Span, t: &TemporalFilter)
 }
 
 /// `whole` says the value is a whole day or longer period, which
-/// `until`, `till` and `hasta` take in; `one_day` says it is one day,
-/// which `by` takes in too.
+/// `until`, `till`, `til` and `hasta` take in; `one_day` says it is one
+/// day, which `by` takes in too.
 fn match_directional_cue(
     src: &str,
     prefix: &[Span],
@@ -517,9 +517,9 @@ fn match_directional_cue(
         }
     }
     let one = match w1.as_str() {
-        "until" | "till" | "hasta" if whole => Some(BoundaryKind::Until),
+        "until" | "till" | "til" | "hasta" if whole => Some(BoundaryKind::Until),
         "by" if one_day => Some(BoundaryKind::Until),
-        "before" | "until" | "till" | "by" | "hasta" => Some(BoundaryKind::Before),
+        "before" | "until" | "till" | "til" | "by" | "hasta" => Some(BoundaryKind::Before),
         "after" => Some(BoundaryKind::After),
         "since" | "from" | "desde" => Some(BoundaryKind::Since),
         _ => None,
