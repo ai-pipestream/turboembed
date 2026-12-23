@@ -489,23 +489,28 @@ fn staged_vs_dag_scheduler_latency_and_throughput_benchmark() {
     assert!(dag_batch_dur < staged_batch_dur, "expected DAG batch ({dag_batch_dur:?}) < staged ({staged_batch_dur:?})");
 }
 
-/// What a host's panic hook sees for the synthetic panic: whether
-/// `panic_is_contained` said the library would catch it, on whichever
-/// thread it ran (the caller, a scoped thread of a stage, a pool worker).
+/// What a host's panic hook sees for an annotator's panic: whether
+/// `panic_is_contained` said the library would catch it, and on which
+/// thread it was raised (the caller, a scoped thread of a stage, a pool
+/// worker). The document's text is this test's own, so the hook counts no
+/// other test's panic.
 #[test]
 fn a_hook_sees_every_annotator_panic_as_contained_on_every_thread() {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    static CONTAINED: AtomicUsize = AtomicUsize::new(0);
-    static LOOSE: AtomicUsize = AtomicUsize::new(0);
+    use std::sync::Mutex;
+    use std::thread::ThreadId;
+    const TEXT: &str = "hooked doc0 panics";
+    const MESSAGE: &str = "synthetic panic on hooked doc0 panics";
+    // (contained, thread) of every panic with this test's message.
+    static SEEN: Mutex<Vec<(bool, ThreadId)>> = Mutex::new(Vec::new());
+    let take = || std::mem::take(&mut *SEEN.lock().unwrap_or_else(|e| e.into_inner()));
     let previous = Arc::new(std::panic::take_hook());
     let forward = Arc::clone(&previous);
     std::panic::set_hook(Box::new(move |info| {
-        let text = info.payload_as_str().unwrap_or_default();
-        if !text.contains("synthetic panic on doc0 panics") {
+        if info.payload_as_str() != Some(MESSAGE) {
             return forward(info);
         }
-        let seen = if turbo_analysis::panic_is_contained() { &CONTAINED } else { &LOOSE };
-        seen.fetch_add(1, Ordering::SeqCst);
+        let seen = (turbo_analysis::panic_is_contained(), std::thread::current().id());
+        SEEN.lock().unwrap_or_else(|e| e.into_inner()).push(seen);
     }));
     let analyzer = Analyzer::builder()
         .add(FailOrPanicBranchStep)
@@ -515,19 +520,32 @@ fn a_hook_sees_every_annotator_panic_as_contained_on_every_thread() {
         .add(FastLeafStep(None))
         .build()
         .unwrap();
+    let me = std::thread::current().id();
+    let mut failures = Vec::new();
     for workers in [0usize, 1, 2, 4, 8] {
-        let mut docs = vec![Document::new("doc0 panics"), Document::new("doc2 succeeds")];
+        let mut docs = vec![Document::new(TEXT), Document::new("doc2 succeeds")];
         let results =
             if workers == 0 { analyzer.run(&mut docs) } else { analyzer.run_with_workers(&mut docs, workers) };
-        assert!(results[0].is_err() && results[1].is_ok(), "{workers} workers: {results:?}");
+        let seen = take();
+        if !(results[0].is_err() && results[1].is_ok()) {
+            failures.push(format!("{workers} workers: {results:?}"));
+        }
+        if seen.is_empty() || seen.iter().any(|&(contained, _)| !contained) {
+            failures.push(format!("{workers} workers: a caught panic was not reported as contained: {seen:?}"));
+        }
+        // The staged run starts a scoped thread for this stage of several
+        // steps, and a pool run computes on a worker: never on the caller.
+        if seen.iter().any(|&(_, thread)| thread == me) {
+            failures.push(format!("{workers} workers: the step ran on the calling thread: {seen:?}"));
+        }
     }
-    let caught = CONTAINED.load(Ordering::SeqCst);
-    let loose_inside = LOOSE.load(Ordering::SeqCst);
-    // The same panic outside the library is not contained.
-    let _ = std::panic::catch_unwind(|| panic!("synthetic panic on doc0 panics"));
-    let _ = std::panic::take_hook();
+    // The same panic outside the library is not contained, on the caller
+    // and on a thread of its own.
+    let _ = std::panic::catch_unwind(|| panic!("{MESSAGE}"));
+    let _ = std::thread::spawn(|| panic!("{MESSAGE}")).join();
+    let outside = take();
+    drop(std::panic::take_hook());
     std::panic::set_hook(Box::new(move |info| previous(info)));
-    assert!(caught >= 5, "{caught} contained panics for five runs");
-    assert_eq!(loose_inside, 0, "an annotator panic the library catches was reported as not contained");
-    assert_eq!(LOOSE.load(Ordering::SeqCst), 1, "a panic outside the library was reported as contained");
+    assert!(failures.is_empty(), "{failures:#?}");
+    assert_eq!(outside.iter().map(|&(contained, _)| contained).collect::<Vec<_>>(), [false, false]);
 }
