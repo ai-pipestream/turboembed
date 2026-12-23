@@ -123,9 +123,9 @@ const READS_LAYERS: [&str; 4] = ["cpu", "cuda", "metal", "levelzero"];
 
 /// The device backends this build lists a device of that can run the
 /// encoder, failing where one is in this build and lists no device, or
-/// lists one that cannot run the encoder, unless
+/// Level Zero lists a GPU without 2D block reads first, unless
 /// TURBO_TEST_REQUIRE_<BACKEND>=0 lets the test skip, which it says with
-/// the reason.
+/// the reason. No other refusal skips a listed device.
 pub(super) fn devices() -> Vec<&'static str> {
     ["cuda", "metal", "levelzero"]
         .into_iter()
@@ -222,8 +222,9 @@ fn every_layer_on_a_device_matches_the_cpu() {
     }
 }
 
-/// Whether this build lists a device of `backend` that can run the
-/// encoder, or why not.
+/// Whether this build lists a device of `backend` that the tests can run
+/// on, or why not: it lists none, or its first is a Level Zero GPU without
+/// 2D block reads (`first_runnable`).
 fn runnable(backend: &str) -> std::result::Result<(), String> {
     let mut rt = std::ptr::null_mut();
     assert_eq!(unsafe { turbo_runtime_create(std::ptr::null(), &mut rt, &mut new_error()) }, 0);
