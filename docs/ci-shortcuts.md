@@ -94,7 +94,8 @@ With no lane it runs every lane a machine may run. Before the lanes it
 installs the current stable toolchain with clippy and the aarch64 target
 through rustup, as the jobs' setup action does, and the lane scripts set
 the workflow's own environment (`RUSTFLAGS=-D warnings`), so a warning or a
-new lint fails on the machine as it does in CI. `--device` also runs
+new lint fails on the machine as it does in CI. The lint lane also needs
+`pwsh`, as on hosted Ubuntu, so that `install.ps1` is tested there too. `--device` also runs
 that backend's suite on the machine's device (`scripts/device-suite.sh`).
 It refuses to start when the checkout has changes or untracked files, when
 the commit is not on GitHub, or when the commit does not hold the default

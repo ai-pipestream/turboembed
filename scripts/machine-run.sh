@@ -37,6 +37,12 @@ for lane in "${lanes[@]}"; do
     { echo "$lane is not a lane a machine may run (.github/ci-shortcuts.json)" >&2; exit 2; }
 done
 command -v ssh-keygen > /dev/null || { echo "ssh-keygen is needed to sign" >&2; exit 2; }
+# The hosted lint job also tests install.ps1, so a machine's lint pass has
+# to: without pwsh the lane would pass with that part untested.
+if [[ " ${lanes[*]} " == *" lint "* ]]; then
+  command -v pwsh > /dev/null || { echo "pwsh is needed for the lint lane (install.ps1 is tested there)" >&2; exit 2; }
+fi
+export TURBO_TEST_REQUIRE_PWSH=1
 [[ -r $key ]] || { echo "cannot read the signing key" >&2; exit 2; }
 
 # owner/name from the origin URL, https or ssh.
