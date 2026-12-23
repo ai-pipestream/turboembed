@@ -231,6 +231,33 @@ fn a_period_head_in_any_spelling_keeps_its_period() {
             "",
         );
     }
+    for (language, query, period, days) in [
+        ("en", "upcoming 48 hours after today to Friday", "upcoming 48 hours", "after today to Friday"),
+        ("en", "following 48 hours after today to Friday", "following 48 hours", "after today to Friday"),
+        (
+            "es",
+            "próximas 48 horas después de hoy hasta el viernes",
+            "próximas 48 horas",
+            "después de hoy hasta el viernes",
+        ),
+        ("nl", "komende 48 uur na vandaag tot vrijdag", "komende 48 uur", "vandaag tot vrijdag"),
+    ] {
+        let after = if language == "en" {
+            (days.to_owned(), QueryComparisonOp::Gte, Some(at(friday_end)), None)
+        } else {
+            range(days, today, friday_end)
+        };
+        let profile_days = if language == "en" { "today to Friday" } else { days };
+        check(
+            &mut failures,
+            language,
+            query,
+            vec![range(period, today, day_after), after],
+            "",
+            vec![period, profile_days],
+            "",
+        );
+    }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 

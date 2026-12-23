@@ -98,6 +98,16 @@ fn is_fraction_word(word: &str) -> bool {
 /// the range after it keeps the reading main gives it.
 pub(super) fn length_stands_alone(c: &Ctx<'_>, amount: usize) -> bool {
     let word = |k: usize| amount.checked_sub(k).map(|i| c.word(i));
+    let relative = [
+        (crate::lang::en::time::ENGLISH_TIMES.lexicon(), crate::lang::en::time::RELW),
+        (crate::lang::es::time::SPANISH_TIMES.lexicon(), crate::lang::es::time::RELW),
+        (crate::lang::nl::time::DUTCH_TIMES.lexicon(), crate::lang::nl::time::RELW),
+    ];
+    if word(1)
+        .is_some_and(|w| relative.iter().any(|(words, dim)| words.lookup(w).iter().any(|entry| entry.dim == *dim)))
+    {
+        return true;
+    }
     match word(1) {
         Some(
             "every" | "each" | "cada" | "elke" | "iedere" | "within" | "binnen" | "max" | "maximum" | "om" | "next"
