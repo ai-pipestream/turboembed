@@ -713,6 +713,28 @@ The margin to the row limit is small. Rounding decides which case comes
 out worst: the emulation gives the same export 0.0195 on that machine
 and 0.0212 on another CPU, and the device 0.0186.
 
+The sealed cases are a small sample: only one of their texts fills the
+frame. The same session therefore ran fourteen other texts on `NPU.0`,
+none of which any step above was compared on: contract, clinical,
+incident and narrative prose, German and French, a code fragment, a
+table of figures, one phrase repeated to the end of the frame, and
+short inputs. Seven of them fill the frame. Each was held to the same
+limits against the sealed export's rows on the CPU, taken before their
+last conversion to F16.
+
+| Export | Device | Texts inside the limits | Worst row | Lowest cosine |
+| --- | --- | ---: | ---: | ---: |
+| sealed | CPU, F32 | 14 of 14 | 0.00781 | 0.99999995 |
+| relative shift, stream | NPU | 0 of 14 | 0.07279 | 0.99997810 |
+| relative shift, kernels, stream | NPU | 12 of 14 | 0.02704 | 0.99999763 |
+
+The two texts outside are the German one, at 0.0259, and the repeated
+phrase, at 0.0270. Both keep their cosine. The emulation had put the
+first inside at 0.0217 and the second outside at 0.0297. So the kernels
+export passes the sealed cases, and a text it has not seen can still
+come out a little over the row limit. Read the table above as a pass of
+those ten cases and not as a qualified encoder.
+
 This is not a pass of the compiler in the driver. That compiler is 8.1,
 and through OpenVINO it does not see the marks, as described above. The
 probe below, on the same export in the same session, stops with
