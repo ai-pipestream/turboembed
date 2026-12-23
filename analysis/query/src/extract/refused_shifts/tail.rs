@@ -8,7 +8,7 @@ use turbo_grammar::engine::paragraph_break_in;
 use crate::lang_model::with_lowercase;
 use crate::model::{FilterKind, QueryFilter};
 
-use super::words::{is_ago, is_joining_word, is_unit, joins_phrase, strip_trailing_fraction};
+use super::words::{is_ago, is_joining_word, is_unit, joins_phrase, strip_trailing_fraction, with_folded};
 
 /// Whether the filter is a length of `unit` that a half tail may follow
 /// within one paragraph: `1 maand` in `1 maand, en een half geleden`. The
@@ -31,7 +31,7 @@ pub(super) fn may_precede_tail(src: &str, filter: &QueryFilter, unit: fn(&str) -
     let after = src[filter.span.end as usize..]
         .trim_start_matches(|c: char| c.is_whitespace() || c == ',' || turbo_unicode::props::dash(c));
     let word = after.split(super::word_break).next().unwrap_or_default();
-    with_lowercase(word, is_joining_word)
+    with_folded(word, is_joining_word)
 }
 
 /// Last unit before a half tail, allowing punctuation and one line break.
@@ -39,7 +39,7 @@ pub(super) fn half_tail_unit(src: &str, toks: &[Span], end: usize) -> Option<usi
     let (tail, has_fraction) = strip_trailing_fraction(src, toks, end);
     let unit = tail.checked_sub(1)?;
     (has_fraction
-        && with_lowercase(&src[toks[end - 1].range()], |w| matches!(w, "half" | "medio" | "media"))
+        && with_folded(&src[toks[end - 1].range()], |w| matches!(w, "half" | "medio" | "media"))
         && with_lowercase(&src[toks[unit].range()], is_unit)
         && (unit..end).all(|k| {
             let gap = &src[toks[k].end as usize..toks[k + 1].start as usize];
@@ -59,7 +59,7 @@ pub(super) fn postposed_after_tail(src: &str, toks: &[Span], end: u32) -> Option
     }
     (unit + 3..=unit + 4).find_map(|post| {
         toks.get(post)
-            .filter(|span| half_tail_unit(src, toks, post) == Some(unit) && with_lowercase(&src[span.range()], is_ago))
+            .filter(|span| half_tail_unit(src, toks, post) == Some(unit) && with_folded(&src[span.range()], is_ago))
             .map(|span| span.end)
     })
 }
