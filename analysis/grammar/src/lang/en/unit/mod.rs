@@ -125,7 +125,7 @@ impl Grammar for EnglishUnits {
     }
 
     fn rules(&self) -> &'static [Rule] {
-        crate::lang::concat_rules(&RULES, &[ENGLISH.rules(), rules::RULES])
+        crate::lang::signed_amount::unit_rules(&RULES, ENGLISH.rules(), rules::RULES)
     }
 
     fn dims(&self) -> u16 {

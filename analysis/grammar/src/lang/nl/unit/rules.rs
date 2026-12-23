@@ -2,6 +2,7 @@ use super::*;
 use crate::dec::Dec;
 use crate::engine::{Build, Item, glued, glued_word, node, node_if, opt_word, word};
 use crate::lang::nl::{DOZEN, NUM, SCALE};
+use crate::lang::signed_amount::{b_negated, unsigned};
 use crate::unit::{Angle, Area, CurrencyUnit, Generic, Volume};
 use crate::value::Quantity;
 use lexicon::Words;
@@ -32,19 +33,6 @@ fn whole_money(v: &Value) -> bool {
 }
 fn amount(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     with_unit(v[0].num()?.value, v[1].unit()?, ctx)
-}
-/// `- vijf euro`: a dash before an amount in words negates it, as
-/// `num_neg_sign` negates digits. After the link word `en` the dash lists
-/// and the amount stays unsigned.
-fn neg_words_amount(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
-    if !unit_pack::dash_negates_words(ctx, "en") {
-        return None;
-    }
-    with_unit(v[0].num()?.value.negated(), v[1].unit()?, ctx)
-}
-/// A non-negative number in words, which a leading dash can negate.
-fn spelled_non_negative(v: &Value) -> bool {
-    v.num().is_some_and(|n| n.has(crate::value::flag::SPELLED) && !n.value.is_negative())
 }
 fn with_unit(mut value: Dec, unit: Unit, ctx: &Ctx<'_>) -> Option<Value> {
     if matches!(unit, Unit::Age(_)) && value.is_negative() {
@@ -168,13 +156,8 @@ pub(super) const RULES: &[Rule] = &[
     r("nl_unit_rate", UNIT, &[node(UNIT), word("per"), node(TIME)], speed::<Words>),
     r("nl_unit_rate_slash", UNIT, &[node(UNIT), word("/"), node(TIME)], speed::<Words>),
     r("nl_unit_amount", QTY, &[node(NUM), node(UNIT)], amount),
-    r("nl_unit_neg_sign_words", QTY, &[word("-"), node_if(NUM, spelled_non_negative), node(UNIT)], neg_words_amount),
-    r(
-        "nl_unit_neg_u2212_words",
-        QTY,
-        &[word("\u{2212}"), node_if(NUM, spelled_non_negative), node(UNIT)],
-        neg_words_amount,
-    ),
+    r("nl_unit_neg_sign", QTY, &[word("-"), node_if(QTY, unsigned)], b_negated),
+    r("nl_unit_neg_minus_sign", QTY, &[word("\u{2212}"), node_if(QTY, unsigned)], b_negated),
     r("nl_unit_half", QTY, &[word("een"), word("halve"), node(UNIT)], |v, ctx| {
         with_unit(Dec::new(5, 1)?, v[0].unit()?, ctx)
     }),

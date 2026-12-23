@@ -407,13 +407,6 @@ impl turbo_analysis::Annotator for QueryCursorNumericAnnotator {
             {
                 lo -= ch.len_utf8();
             }
-            // The query tokenizer drops a `-` token, so a window opens at
-            // the numeral the sign negated: pull the sign back in and let
-            // the scanner read the negative amount as it does for a
-            // document (`-20 dollars` is -20 there, see money_extract).
-            if let Some(at) = sign_before(text, lo) {
-                lo = at;
-            }
             let (off, sub_text) = (lo as u32, &text[lo..hi]);
             #[rustfmt::skip]
             let money_cue = !sub_text.is_ascii()
@@ -445,11 +438,17 @@ impl turbo_analysis::Annotator for QueryCursorNumericAnnotator {
                 let mut sm = turbo_analysis_layers::Money::new(view.id());
                 notation_fallback::scan_money(&self.money, self.secondary.as_ref().map(|s| &s.0), sub_text, &mut sm);
                 for (ix, sp) in sm.spans.iter() {
-                    let m = sm.get(ix);
-                    money.push_with_per(
-                        turbo_analysis_layers::MoneyMention { span: Span::new(sp.start + off, sp.end + off), ..m },
-                        sm.per.get(ix.get()),
-                    );
+                    let mut m = sm.get(ix);
+                    m.span = Span::new(sp.start + off, sp.end + off);
+                    // The query tokenizer drops a `-` token, so a window
+                    // can open right after the sign of its first amount.
+                    if !m.negative
+                        && let Some(at) = sign_before(text, m.span.start as usize)
+                    {
+                        m.span.start = at as u32;
+                        m.negative = m.coefficient.bytes().any(|b| b != b'0');
+                    }
+                    money.push_with_per(m, sm.per.get(ix.get()));
                 }
             }
             if sub_text.contains("hour") || sub_text.contains("min") || sub_text.contains("hr") {
@@ -499,22 +498,15 @@ impl turbo_analysis::Annotator for QueryCursorNumericAnnotator {
     }
 }
 
-/// Where an ASCII minus glued right before a digit window's start opens
-/// a negative amount, for [`QueryCursorNumericAnnotator`] to pull it back
-/// into the window: the query tokenizer drops the `-` token, so without
-/// this the scan never sees it. Only a sign directly abutting the window
-/// opens one, as the scanner reads no spaced sign and no other dash
-/// (`- 5 euros` and `−5 euros` stay unsigned there), and the sign opens
-/// an amount only under the scanner's own
-/// [`turbo_numeric::scan::sign_boundary_before`], so `5%-10%`, a sign
-/// after a number or one glued to a word stay unsigned.
-fn sign_before(text: &str, lo: usize) -> Option<usize> {
-    let head = text.get(..lo)?;
-    if !head.ends_with('-') {
-        return None;
-    }
-    let at = head.len() - 1;
-    turbo_numeric::scan::sign_boundary_before(text, at).then_some(at)
+/// Where the minus (`-` or U+2212) glued to the amount at byte `start`
+/// begins, when the scanner's own [`turbo_numeric::scan::sign_boundary_before`]
+/// lets one open there: `5%-10%`, `under-50 dollars` and `$5-$10` hold no
+/// sign, and neither does a run of dashes (`--5 dollars`).
+fn sign_before(text: &str, start: usize) -> Option<usize> {
+    let minus = ['-', '\u{2212}'];
+    let head = text.get(..start)?.strip_suffix(minus)?;
+    let opens = turbo_numeric::scan::sign_boundary_before(text, head.len());
+    (opens && !head.ends_with(minus)).then_some(head.len())
 }
 
 #[cfg(test)]

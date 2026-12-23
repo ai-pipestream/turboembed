@@ -5,22 +5,12 @@ use turbo_unicode::category::{GeneralCategory, general_category};
 use crate::engine::Grammar;
 use crate::lang::en::unit::ENGLISH_UNITS;
 use crate::lang::en::{DOZEN, ENGLISH};
-use crate::lang::unit_pack::{self, money_and_half};
+use crate::lang::unit_pack::money_and_half;
 
 // Quantities.
 
 pub(super) fn b_amount_unit(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     quantity(num(&v[0]).value, unit(&v[1]))
-}
-
-/// `- five dollars`, `- five kg`: a dash before an amount in words negates
-/// it, as `num_neg_sign` negates digits. After the link word `and` the
-/// dash lists and the amount stays unsigned.
-pub(super) fn b_neg_words(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
-    if !unit_pack::dash_negates_words(ctx, "and") {
-        return None;
-    }
-    quantity(num(&v[0]).value.negated(), unit(&v[1]))
 }
 
 pub(super) fn b_unit_amount(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
@@ -225,13 +215,16 @@ pub(super) fn b_major_minor_bare(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     quantity(major.value().checked_add(n.value.checked_div(Dec::from_i64(div))?)?, major.unit())
 }
 
-/// `5 ft 2 in`, `5 feet and 2 inches`.
+/// `5 ft 2 in`, `5 feet and 2 inches`. The inches of a negative length
+/// lengthen it: `minus 5 feet 6 inches` is -5.5 feet.
 pub(super) fn b_feet_inches(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     let (f, n) = (qty(&v[0]), num(&v[1]));
     if n.value >= Dec::from_i64(12) {
         return None;
     }
-    quantity(f.value().checked_add(n.value.checked_div(Dec::from_i64(12))?)?, f.unit())
+    let inches = n.value.checked_div(Dec::from_i64(12))?;
+    let inches = if f.value().is_negative() { inches.negated() } else { inches };
+    quantity(f.value().checked_add(inches)?, f.unit())
 }
 
 /// `6'2"`, `6′2″`: feet and inches with marks.

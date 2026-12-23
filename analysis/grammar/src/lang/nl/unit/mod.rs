@@ -26,7 +26,7 @@ impl Grammar for DutchUnits {
         crate::lang::concat_lexicon(&self.lexicon, super::lexicon::ENTRIES, unit_pack::entries::<lexicon::Words>)
     }
     fn rules(&self) -> &'static [Rule] {
-        crate::lang::concat_rules(&RULES, &[DUTCH.rules(), rules::RULES])
+        crate::lang::signed_amount::unit_rules(&RULES, DUTCH.rules(), rules::RULES)
     }
     fn dims(&self) -> u16 {
         UNIT_DIMS

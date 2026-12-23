@@ -133,7 +133,8 @@ fn a_sign_that_a_hundred_continues_leaves_no_unsigned_tail() {
     // A sign after a number word below a hundred, after a numeral before a
     // joining word, or past a comma or a paragraph break signs the money.
     assert_eq!(read(&ENGLISH_UNITS, "twenty minus 5 dollars and a half"), one("minus 5 dollars and a half", -5.5));
-    assert_eq!(read(&ENGLISH_UNITS, "5 and - 3 dollars and a half"), one("- 3 dollars and a half", -3.5));
+    assert_eq!(read(&ENGLISH_UNITS, "5 and -3 dollars and a half"), one("-3 dollars and a half", -3.5));
+    assert_eq!(read(&ENGLISH_UNITS, "5 and - 3 dollars and a half"), one("3 dollars and a half", 3.5));
     assert_eq!(read(&ENGLISH_UNITS, "twenty and -5 dollars and a half"), one("-5 dollars and a half", -5.5));
     assert_eq!(read(&ENGLISH_UNITS, "minus 5 dollars and a half"), one("minus 5 dollars and a half", -5.5));
     let text = "hundred\n\nminus 5 dollars and a half";

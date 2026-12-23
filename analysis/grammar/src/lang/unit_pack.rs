@@ -414,16 +414,6 @@ pub fn negation_word(units: &Lexicon, word: &str) -> bool {
     units.lookup(word).iter().any(|e| e.dim == NEG_WORD)
 }
 
-/// Whether the dash a words-signed amount rule starts with opens a
-/// negative amount: as the number grammar's `minus_opens` decides for
-/// the digits of `num_neg_sign`, but not right after the language's link
-/// word (`and`, `y`, `en`), where the dash lists what follows and the
-/// amount stays unsigned (`twenty and - five dollars and a half` is 5.5,
-/// as the digit reading of `twenty and - 5 dollars and a half` is -5.5).
-pub(crate) fn dash_negates_words(ctx: &Ctx<'_>, link: &str) -> bool {
-    ctx.before().is_none_or(|p| ctx.word(p) != link) && super::en::rules::minus_opens(ctx)
-}
-
 /// A whole amount of money in any currency, which half of its unit can
 /// follow: `5 dollars and a half`, `5 euros y medio`.
 pub(crate) fn whole_money(v: &Value) -> bool {

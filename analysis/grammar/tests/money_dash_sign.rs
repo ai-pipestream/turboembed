@@ -1,9 +1,8 @@
-//! The unit grammars read a leading dash before an amount in words as a
-//! negative amount, as `num_neg_sign` already read it before digits:
-//! `- five dollars` is -5, `- cinco euros y medio` is -5.5 and `- vijf
-//! euro en een half` is -5.5, with the rate after the half kept. After
-//! the link word (`and`, `y`, `en`) the dash lists and the amount stays
-//! unsigned; a digit before the dash keeps a range unsigned.
+//! Only a dash that touches the amount is a minus, in the English,
+//! Spanish and Dutch unit grammars alike: before digits, words, a
+//! currency symbol or code, a rate and a measure. A dash set off by a
+//! space separates, lists or joins a range, and the amount is positive;
+//! a temperature in digits alone keeps it as a minus.
 
 use turbo_grammar::{DUTCH_UNITS, ENGLISH_UNITS, Grammar, Output, Parser, SPANISH_UNITS, Value};
 
@@ -14,82 +13,218 @@ fn quantities(grammar: &'static dyn Grammar, text: &str) -> Vec<(String, f64)> {
     parser.select(text, Output::Quantity, &mut matches);
     matches
         .iter()
-        .map(|m| {
-            let Value::Quantity(q) = m.value else { panic!("{text}: {:?}", m.value) };
-            (text[m.start as usize..m.end as usize].to_owned(), q.value().to_f64())
+        .filter_map(|m| match m.value {
+            Value::Quantity(q) => Some((text[m.start as usize..m.end as usize].to_owned(), q.value().to_f64())),
+            // A unit word alone (`dollars`) is no amount.
+            _ => None,
         })
         .collect()
 }
 
-fn rows(grammar: &'static dyn Grammar, cases: &[(&str, &str, f64)]) {
-    for &(text, surface, amount) in cases {
-        assert_eq!(quantities(grammar, text), [(surface.to_owned(), amount)], "{text}");
+/// Checks every row before it fails: the text and its amounts.
+fn check(grammar: &'static dyn Grammar, rows: &[(&str, &[(&str, f64)])]) {
+    let mut misses = Vec::new();
+    for &(text, want) in rows {
+        let want: Vec<_> = want.iter().map(|&(surface, amount)| (surface.to_owned(), amount)).collect();
+        let got = quantities(grammar, text);
+        if got != want {
+            misses.push(format!("{} {text:?}: got {got:?}, want {want:?}", grammar.name()));
+        }
     }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
+/// Each amount with a dash glued to it is negative as a whole, and with a
+/// spaced dash it reads as it does alone, without the dash.
+fn glued_signs_and_spaced_separates(grammar: &'static dyn Grammar, amounts: &[(&str, f64)]) {
+    let mut misses = Vec::new();
+    for &(amount, value) in amounts {
+        for dash in ["-", "\u{2212}"] {
+            let glued = format!("{dash}{amount}");
+            for (text, want) in [
+                (glued.clone(), (glued, -value)),
+                (format!("{dash} {amount}"), (amount.to_owned(), value)),
+                (format!("x:\n{dash} {amount}"), (amount.to_owned(), value)),
+            ] {
+                let got = quantities(grammar, &text);
+                if got != [want.clone()] {
+                    misses.push(format!("{} {text:?}: got {got:?}, want {want:?}", grammar.name()));
+                }
+            }
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
 
 #[test]
-fn a_dash_before_words_negates_the_amount() {
-    rows(
+fn only_a_glued_dash_negates_an_amount() {
+    glued_signs_and_spaced_separates(
         &ENGLISH_UNITS,
         &[
-            ("- five dollars", "- five dollars", -5.0),
-            ("-five dollars", "-five dollars", -5.0),
-            ("- 5 dollars", "- 5 dollars", -5.0),
-            ("- five dollars and a half", "- five dollars and a half", -5.5),
-            ("- five dollars and a half per hour", "- five dollars and a half per hour", -5.5),
-            ("- five dollars per hour", "- five dollars per hour", -5.0),
-            ("- five kilos", "- five kilos", -5.0),
-            ("\u{2212} five dollars", "\u{2212} five dollars", -5.0),
+            ("5 dollars", 5.0),
+            ("five dollars", 5.0),
+            ("$5", 5.0),
+            ("$1,200.50", 1200.5),
+            ("$2k", 2000.0),
+            ("US$5", 5.0),
+            ("USD 5", 5.0),
+            ("5 USD", 5.0),
+            ("2 million dollars", 2e6),
+            ("5 dollars and a half", 5.5),
+            ("five dollars and a half", 5.5),
+            ("$5 and a half", 5.5),
+            ("5 dollars per hour", 5.0),
+            ("five dollars per hour", 5.0),
+            ("$5 per hour", 5.0),
+            ("$5/hour", 5.0),
+            ("five dollars and a half per hour", 5.5),
+            ("5 dollars and 20 cents", 5.2),
+            ("five dollars and twenty cents", 5.2),
+            ("2 pounds", 2.0),
+            ("two pounds", 2.0),
+            ("5 feet 6 inches", 5.5),
+            ("five feet six inches", 5.5),
+            ("five kilos", 5.0),
         ],
     );
-    rows(
+    glued_signs_and_spaced_separates(
         &SPANISH_UNITS,
         &[
-            ("- cinco euros", "- cinco euros", -5.0),
-            ("- cinco euros y medio", "- cinco euros y medio", -5.5),
-            ("- cinco euros y medio por hora", "- cinco euros y medio por hora", -5.5),
-            ("- cinco kilos", "- cinco kilos", -5.0),
-            ("\u{2212} cinco euros", "\u{2212} cinco euros", -5.0),
+            ("5 euros", 5.0),
+            ("cinco euros", 5.0),
+            ("€5", 5.0),
+            ("1.200 euros", 1200.0),
+            ("5 euros y medio", 5.5),
+            ("cinco euros y medio", 5.5),
+            ("5 euros por hora", 5.0),
+            ("€5 por hora", 5.0),
+            ("cinco euros y medio por hora", 5.5),
+            ("cinco euros con veinte céntimos", 5.2),
+            ("2 kilos", 2.0),
+            ("dos kilos", 2.0),
         ],
     );
-    rows(
+    glued_signs_and_spaced_separates(
         &DUTCH_UNITS,
         &[
-            ("- vijf euro", "- vijf euro", -5.0),
-            ("- vijf euro en een half", "- vijf euro en een half", -5.5),
-            ("- vijf euro en een half per uur", "- vijf euro en een half per uur", -5.5),
-            ("\u{2212} vijf euro en een half", "\u{2212} vijf euro en een half", -5.5),
+            ("5 euro", 5.0),
+            ("vijf euro", 5.0),
+            ("€5", 5.0),
+            ("€ 5,50", 5.5),
+            ("5 euro en een half", 5.5),
+            ("vijf euro en een half", 5.5),
+            ("5 euro per uur", 5.0),
+            ("€5 per uur", 5.0),
+            ("vijf euro en een half per uur", 5.5),
+            ("vijf euro en twintig cent", 5.2),
+            ("2 kilo", 2.0),
+            ("twee ons", 200.0),
+        ],
+    );
+}
+
+/// A temperature is written with its sign, so in digits it keeps the
+/// spaced dash as a minus, as the Recognizers-Text cases ask.
+#[test]
+fn a_temperature_in_digits_takes_a_spaced_minus() {
+    check(
+        &ENGLISH_UNITS,
+        &[
+            ("-20 °C", &[("-20 °C", -20.0)]),
+            ("- 20 °C", &[("- 20 °C", -20.0)]),
+            ("convert - 20 degrees Fahrenheit", &[("- 20 degrees Fahrenheit", -20.0)]),
+            ("-twenty degrees Celsius", &[("-twenty degrees Celsius", -20.0)]),
+            ("- twenty degrees Celsius", &[("twenty degrees Celsius", 20.0)]),
+            ("10 - 20 °C", &[("20 °C", 20.0)]),
+        ],
+    );
+    check(
+        &SPANISH_UNITS,
+        &[
+            ("convertir - 20 grados Fahrenheit", &[("- 20 grados Fahrenheit", -20.0)]),
+            ("- veinte grados Celsius", &[("veinte grados Celsius", 20.0)]),
+        ],
+    );
+    check(
+        &DUTCH_UNITS,
+        &[
+            ("converteer - 20 graden Fahrenheit", &[("- 20 graden Fahrenheit", -20.0)]),
+            ("- twintig graden Celsius", &[("twintig graden Celsius", 20.0)]),
         ],
     );
 }
 
 #[test]
-fn the_link_word_and_the_range_digit_keep_the_amount_unsigned() {
-    // After the link word the dash lists: the grammar keeps the unsigned
-    // amount and the query's halved-money reader takes the half (5.5
-    // there, free `twenty`). Before digits the dash signs, as pinned at
-    // query level.
-    rows(
+fn a_dash_between_words_or_numbers_is_no_sign() {
+    check(
         &ENGLISH_UNITS,
         &[
-            ("twenty and - five dollars and a half", "five dollars", 5.0),
-            ("twenty and - 5 dollars and a half", "- 5 dollars and a half", -5.5),
-            ("10 - 5 dollars", "5 dollars", 5.0),
-            ("minus five dollars and a half", "minus five dollars and a half", -5.5),
+            ("laptop - five hundred dollars", &[("five hundred dollars", 500.0)]),
+            ("rent - 2000 dollars per month", &[("2000 dollars per month", 2000.0)]),
+            ("The deal - $500 - was signed.", &[("$500", 500.0)]),
+            ("- 2 pounds of flour\n- two cups of milk", &[("2 pounds", 2.0), ("two cups", 2.0)]),
+            ("10 - 5 dollars", &[("5 dollars", 5.0)]),
+            ("ten - twenty dollars", &[("twenty dollars", 20.0)]),
+            ("five dollars - ten dollars", &[("five dollars", 5.0), ("ten dollars", 10.0)]),
+            // A dash glued to what stands before it joins the two.
+            ("under-$50", &[("$50", 50.0)]),
+            ("under-50 dollars", &[("50 dollars", 50.0)]),
+            ("$5-$10", &[("$5", 5.0), ("$10", 10.0)]),
+            ("5-10 euros", &[("10 euros", 10.0)]),
+            ("twenty-five dollars", &[("twenty-five dollars", 25.0)]),
+            ("--5 dollars", &[("5 dollars", 5.0)]),
+            // A currency before a spaced dash has no amount after it.
+            ("USD - 5", &[]),
         ],
     );
-    rows(
+    check(
         &SPANISH_UNITS,
         &[
-            ("veinte y - cinco euros y medio", "cinco euros", 5.0),
-            ("veinte y - 5 euros y medio", "- 5 euros y medio", -5.5),
+            ("alquiler - 500 euros por mes", &[("500 euros por mes", 500.0)]),
+            ("diez - veinte kilos", &[("veinte kilos", 20.0)]),
         ],
     );
-    rows(
+    check(
         &DUTCH_UNITS,
         &[
-            ("twintig en - vijf euro en een half", "vijf euro", 5.0),
-            ("twintig en - 5 euro en een half", "- 5 euro en een half", -5.5),
+            ("huur - 500 euro per maand", &[("500 euro per maand", 500.0)]),
+            ("tien - twintig kilo", &[("twintig kilo", 20.0)]),
         ],
     );
+}
+
+#[test]
+fn a_joining_word_before_the_dash_changes_nothing() {
+    check(
+        &ENGLISH_UNITS,
+        &[
+            ("twenty and - 5 dollars and a half", &[("5 dollars and a half", 5.5)]),
+            ("twenty and -5 dollars and a half", &[("-5 dollars and a half", -5.5)]),
+            ("-five dollars and -ten dollars", &[("-five dollars", -5.0), ("-ten dollars", -10.0)]),
+            ("minus five dollars and a half", &[("minus five dollars and a half", -5.5)]),
+            // The inches lengthen a negative length.
+            ("minus 5 feet 6 inches", &[("minus 5 feet 6 inches", -5.5)]),
+        ],
+    );
+    check(
+        &SPANISH_UNITS,
+        &[
+            ("veinte y - 5 euros y medio", &[("5 euros y medio", 5.5)]),
+            ("veinte y -5 euros y medio", &[("-5 euros y medio", -5.5)]),
+        ],
+    );
+    check(
+        &DUTCH_UNITS,
+        &[
+            ("twintig en - 5 euro en een half", &[("5 euro en een half", 5.5)]),
+            ("twintig en -5 euro en een half", &[("-5 euro en een half", -5.5)]),
+        ],
+    );
+}
+
+#[test]
+fn an_age_takes_no_sign() {
+    // `-5 años` is no age, in digits or in words.
+    check(&SPANISH_UNITS, &[("-5 años", &[]), ("-cinco años", &[])]);
+    check(&DUTCH_UNITS, &[("-5 jaar", &[]), ("-vijf jaar", &[])]);
 }

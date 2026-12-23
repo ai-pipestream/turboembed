@@ -84,13 +84,6 @@ pub(in crate::lang) fn digits_non_negative(v: &Value) -> bool {
     is_num(v, |n| digits_only(n) && !n.value.is_negative())
 }
 
-/// A non-negative number in words, which a leading dash can negate
-/// (`- five dollars`): the digit rule above keeps `num_neg_sign` from
-/// reading a signed numeral twice.
-pub(in crate::lang) fn spelled_non_negative(v: &Value) -> bool {
-    is_num(v, |n| n.has(SPELLED) && !n.value.is_negative())
-}
-
 pub(super) fn spelled_positive_integer(v: &Value) -> bool {
     is_num(v, |n| n.kind == NumKind::Integer && spelled_only(n) && positive(n))
 }
