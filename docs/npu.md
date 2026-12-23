@@ -748,6 +748,15 @@ cargo test --locked -p turbo --features npu --test conformance -- --include-igno
 
 Use a separate shell for the CPU comparison.
 
+## The LSTM for the taggers
+
+The npu backend has no form of `turbo::device::lstm::Lstm`, and
+`Device::parse` refuses `npu`. Measured as static OpenVINO graphs at the
+tagger's default sizes, the NPU runs the sentence BiLSTM 2.8 to 3.8 times
+as fast as the CPU packed path in calls of 32 to 256 sentences and 13
+times slower for one sentence, in F16 alone
+(`docs/receipts/bilstm-npu-860/`).
+
 ## Host-only blocker
 
 GitHub Actions does not run this backend on an NPU. The `test (npu)`
