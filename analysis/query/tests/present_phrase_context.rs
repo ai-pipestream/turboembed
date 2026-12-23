@@ -3,8 +3,9 @@
 //! before it qualifies it as a time right after does (`tomorrow at this
 //! time` is tomorrow), a recurrence on either side makes it that hour
 //! of each day, and a noun its last word belongs to makes it no time
-//! at all (`at present value`, `at this time zone`). Through both
-//! public query APIs.
+//! at all (`at present value`, `at this time zone`), as a `when` clause
+//! it heads does (`at the moment when it broke`). Through both public
+//! query APIs.
 
 use turbo_query::{DateTime, OnePassQueryAnalyzer, QueryAnalysisProfile, StructuredFilterPayload};
 
@@ -126,6 +127,24 @@ fn a_noun_the_last_word_belongs_to_is_no_present() {
     ]);
     assert_eq!(free_text("at present value"), "present value");
     assert_eq!(free_text("at this time zone"), "time zone");
+}
+
+/// A present phrase that heads a `when` clause names the time of that
+/// clause, not the reference instant. Without the `when` it is the
+/// present.
+#[test]
+fn the_head_of_a_when_clause_is_no_present() {
+    check(&[
+        ("at the moment when it broke", Vec::new()),
+        ("photos at the moment when it broke", Vec::new()),
+        ("at this time when prices rose", Vec::new()),
+        ("At The Moment When it broke", Vec::new()),
+        ("at the moment it is broken", vec![now("at the moment")]),
+        ("at the moment, when it rains", vec![now("at the moment")]),
+        ("right now when it rains", vec![now("right now")]),
+        ("at present when it rains", vec![now("at present")]),
+    ]);
+    assert_eq!(free_text("at the moment when it broke"), "moment broke");
 }
 
 /// The adverb keeps its reading at the end of a clause, before a

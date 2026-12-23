@@ -294,7 +294,9 @@ pub(super) fn present_follows_a_time(c: &Ctx<'_>) -> bool {
 /// this time of year", "at the moment of impact"). A gerund or nothing
 /// after the `of` keeps the present reading ("at the present time of
 /// writing"). A word the phrase's last word forms a noun phrase with
-/// is no present either ("at present value", "at this time zone").
+/// is no present either ("at present value", "at this time zone"), and
+/// neither is the head of a `when` clause, which names that clause's
+/// time ("at the moment when it broke").
 /// Refuse the point while building the chart so a duration cannot
 /// consume it first. Reuse the date's own context checks (e.g. "may
 /// be").
@@ -317,7 +319,8 @@ pub(super) fn unqualified_present(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
             }
         } else {
             let after_word = a + 1 < c.lexed.len() && c.joins_previous(a + 1) && time_at(c, a + 1, None);
-            if opens_a_noun_phrase(c, a) || time_at(c, a, None) || after_word {
+            let heads_a_clause = matches!(c.word(c.end - 1), "moment" | "minute" | "time") && c.word(a) == "when";
+            if opens_a_noun_phrase(c, a) || time_at(c, a, None) || after_word || heads_a_clause {
                 return None;
             }
         }
