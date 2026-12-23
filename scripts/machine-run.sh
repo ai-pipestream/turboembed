@@ -22,6 +22,8 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 config=.github/ci-shortcuts.json
 key=${TURBO_MACHINE_KEY:?expected the signing key path in TURBO_MACHINE_KEY}
+# The lanes and the code they build do not get the key's path.
+unset TURBO_MACHINE_KEY
 device=''
 if [[ ${1:-} == --device ]]; then
   device=${2:?expected cuda or levelzero after --device}
@@ -42,7 +44,7 @@ repo=$(git remote get-url origin | sed -E 's#^(https://[^/]+/|[^@]+@[^:]+:|ssh:/
 [[ $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo "cannot read owner/name from origin" >&2; exit 2; }
 commit=$(git rev-parse HEAD)
 tree=$(git rev-parse 'HEAD^{tree}')
-if [[ -n $(git status --porcelain) ]]; then
+if [[ -n $(git status --porcelain --untracked-files=all) ]]; then
   echo "the worktree has changes or untracked files: a record must describe the commit alone" >&2
   exit 2
 fi
@@ -54,6 +56,11 @@ default=$(gh api "repos/$repo" --jq .default_branch)
 status=$(gh api "repos/$repo/compare/$default...$commit" --jq .status)
 [[ $status == ahead || $status == identical ]] ||
   { echo "$commit does not hold $default ($status): merge $default first" >&2; exit 2; }
+# The toolchain the jobs install (dtolnay/rust-toolchain@stable with
+# clippy and the aarch64 target), so a new lint fails here as it does there.
+command -v rustup > /dev/null || { echo "rustup is needed to install the current stable" >&2; exit 2; }
+rustup toolchain install stable --profile minimal --component clippy,rustfmt --target aarch64-unknown-linux-gnu
+export RUSTUP_TOOLCHAIN=stable
 platform=$(uname -s -m)
 toolchain=$(rustc --version)
 
@@ -61,11 +68,11 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 # record <lane|device> <name> <pass|fail>
 record() {
-  scripts/machine-record.sh "$repo" "$commit" "$tree" "$1" "$2" "$3" "$platform" "$toolchain" > "$work/body"
+  TURBO_MACHINE_KEY=$key scripts/machine-record.sh "$repo" "$commit" "$tree" "$1" "$2" "$3" "$platform" "$toolchain" > "$work/body"
   gh api -X POST "repos/$repo/commits/$commit/comments" -F "body=@$work/body" --jq .html_url
 }
 unchanged() {
-  [[ $(git rev-parse HEAD) == "$commit" && -z $(git status --porcelain) ]] ||
+  [[ $(git rev-parse HEAD) == "$commit" && -z $(git status --porcelain --untracked-files=all) ]] ||
     { echo "the worktree changed during the run: nothing more is recorded" >&2; exit 1; }
 }
 

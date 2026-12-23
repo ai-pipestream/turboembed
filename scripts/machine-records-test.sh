@@ -108,6 +108,9 @@ expect "a failed run on the head" '[]'
 scenario failed-unsigned; changed ahead analysis/x.rs
 comments "$(record cpu lane lint)" "$(record stranger lane gate-tests fail)"
 expect "a failed run on the head from a key not listed" '[]'
+scenario two-records; changed ahead analysis/x.rs
+comments "$(record cpu lane gate-tests)" "$(jq -n --argjson a "$(record cpu lane lint)" --argjson b "$(record stranger lane lint fail)" '$a + $b')"
+expect "a comment holding a second record behind a passing one" '[]'
 # Device changes: the device needs a passing record from a machine that
 # has it.
 scenario cuda-missing; changed ahead core/src/cuda/encoder.rs; comments "$(record cpu lane lint)"

@@ -67,6 +67,9 @@ while IFS= read -r comment; do
   awk '/^```turbo-machine-run$/ {on = 1; next} on && /^```$/ {exit} on' "$work/body" > "$work/record"
   awk '/^```ssh-signature$/ {on = 1; next} on && /^```$/ {exit} on' "$work/body" > "$work/record.sig"
   [[ -s $work/record ]] || continue
+  # scripts/machine-record.sh writes one record a comment; a comment with
+  # more could hide a failure behind the first, so it holds the head.
+  (( $(grep -c '^```turbo-machine-run$' "$work/body") == 1 )) || none
   # A failure counts against the head whoever wrote it: it has to be
   # explained, and a new commit or a full CI run answers it.
   if [[ $(field commit) == "$head" && $(field result) != pass ]]; then none; fi

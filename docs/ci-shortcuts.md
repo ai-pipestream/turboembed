@@ -90,7 +90,11 @@ checkout of that commit on the machine run:
 
     TURBO_MACHINE_KEY=<private key> scripts/machine-run.sh [--device cuda|levelzero] [<lane>...]
 
-With no lane it runs every lane a machine may run. `--device` also runs
+With no lane it runs every lane a machine may run. Before the lanes it
+installs the current stable toolchain with clippy and the aarch64 target
+through rustup, as the jobs' setup action does, and the lane scripts set
+the workflow's own environment (`RUSTFLAGS=-D warnings`), so a warning or a
+new lint fails on the machine as it does in CI. `--device` also runs
 that backend's suite on the machine's device (`scripts/device-suite.sh`).
 It refuses to start when the checkout has changes or untracked files, when
 the commit is not on GitHub, or when the commit does not hold the default
@@ -130,7 +134,10 @@ CPU lanes:
     cpu-box@ namespaces="turbo-machine-run" ssh-ed25519 AAAA...
 
 Make the key on the machine with `ssh-keygen -t ed25519 -f <path>`, keep
-the private key there, and add the public key's line to the variable. Only
+the private key there, and add the public key's line to the variable. The
+lanes build and run the code under test as the user that runs the script,
+and that user can read the key, so run `scripts/machine-run.sh` only on
+commits you trust, or keep the key with a user the lanes do not run as. Only
 someone who can change repository variables can add a machine or say what
 devices it has; a pull request cannot. Removing a line stops that
 machine's records from counting. The runners that run `shortcuts` need

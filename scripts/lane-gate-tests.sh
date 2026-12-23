@@ -8,6 +8,10 @@
 #   scripts/lane-gate-tests.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# The workflow's own environment (`env:` in ci.yml), which a machine does
+# not have: without it a warning fails nothing there.
+export RUSTFLAGS='-D warnings' CARGO_PROFILE_DEV_DEBUG=0
+unset CARGO_ENCODED_RUSTFLAGS
 export TEST_SCRATCH
 TEST_SCRATCH=$(mktemp -d /tmp/turbo-gate-scratch.XXXXXX)
 echo "== workspace library tests"

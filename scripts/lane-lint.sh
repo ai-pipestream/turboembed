@@ -10,6 +10,10 @@
 # Environment: TURBO_TEST_REQUIRE_PWSH=1 also tests install.ps1.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# The workflow's own environment (`env:` in ci.yml), which a machine does
+# not have: without it a warning fails nothing there.
+export RUSTFLAGS='-D warnings' CARGO_PROFILE_DEV_DEBUG=0
+unset CARGO_ENCODED_RUSTFLAGS
 step() {
   if [[ -n ${GITHUB_ACTIONS:-} ]]; then echo "::endgroup::"; echo "::group::$1"; else echo "== $1"; fi
 }
