@@ -16,7 +16,9 @@ use crate::providers::{CatalogProvider, KbProvider, RawCandidate};
 use crate::similarity::{alias_similarity, fold_alias};
 
 use super::embed::ConceptEncoder;
-use super::entry::{build_kb_entities, collect_alias_candidates, rank_and_cap_paths, raw_candidate_from_kb};
+use super::entry::{
+    build_kb_entities, collect_alias_candidates, rank_and_cap_paths, raw_candidate_from_kb, strip_candidate_paths,
+};
 use super::{Concept, ConceptScheme, SchemeError, SchemeReadOptions, read_scheme_path};
 
 /// Configuration for [`OntologyProvider`] concept indexing and candidate generation.
@@ -341,35 +343,23 @@ impl KbProvider for OntologyProvider {
 
     fn generate_candidates(
         &self,
-        mention_text: &str,
-        query_vector: Option<(&Space, &[f32])>,
-        max_candidates: usize,
-        fuzzy_threshold: f64,
+        mention: &str,
+        qvec: Option<(&Space, &[f32])>,
+        cap: usize,
+        thresh: f64,
     ) -> Vec<RawCandidate> {
-        self.generate_concept_candidates(
-            mention_text,
-            query_vector,
-            max_candidates,
-            fuzzy_threshold,
-            FuzzyMatchPolicy::default(),
-        )
-        .into_iter()
-        .map(|(c, _)| c)
-        .collect()
+        self.generate_candidates_with_policy(mention, qvec, cap, thresh, FuzzyMatchPolicy::default())
     }
 
     fn generate_candidates_with_policy(
         &self,
-        mention_text: &str,
-        query_vector: Option<(&Space, &[f32])>,
-        max_candidates: usize,
-        fuzzy_threshold: f64,
-        fuzzy_policy: FuzzyMatchPolicy,
+        mention: &str,
+        qvec: Option<(&Space, &[f32])>,
+        cap: usize,
+        thresh: f64,
+        policy: FuzzyMatchPolicy,
     ) -> Vec<RawCandidate> {
-        self.generate_concept_candidates(mention_text, query_vector, max_candidates, fuzzy_threshold, fuzzy_policy)
-            .into_iter()
-            .map(|(c, _)| c)
-            .collect()
+        strip_candidate_paths(self.generate_concept_candidates(mention, qvec, cap, thresh, policy))
     }
 
     fn lookup_by_id(&self, kb_id: &str) -> Option<RawCandidate> {

@@ -152,21 +152,23 @@ impl KbProvider for ConceptProviderEntry {
 
     fn generate_candidates(
         &self,
-        mention_text: &str,
-        query_vector: Option<(&Space, &[f32])>,
-        max_candidates: usize,
-        fuzzy_threshold: f64,
+        mention: &str,
+        qvec: Option<(&Space, &[f32])>,
+        cap: usize,
+        thresh: f64,
     ) -> Vec<RawCandidate> {
-        self.generate_concept_candidates(
-            mention_text,
-            query_vector,
-            max_candidates,
-            fuzzy_threshold,
-            FuzzyMatchPolicy::default(),
-        )
-        .into_iter()
-        .map(|(c, _)| c)
-        .collect()
+        self.generate_candidates_with_policy(mention, qvec, cap, thresh, FuzzyMatchPolicy::default())
+    }
+
+    fn generate_candidates_with_policy(
+        &self,
+        mention: &str,
+        qvec: Option<(&Space, &[f32])>,
+        cap: usize,
+        thresh: f64,
+        policy: FuzzyMatchPolicy,
+    ) -> Vec<RawCandidate> {
+        strip_candidate_paths(self.generate_concept_candidates(mention, qvec, cap, thresh, policy))
     }
 
     fn lookup_by_id(&self, kb_id: &str) -> Option<RawCandidate> {
@@ -196,6 +198,10 @@ impl KbProvider for ConceptProviderEntry {
             }
         }
     }
+}
+
+pub(super) fn strip_candidate_paths(cands: Vec<(RawCandidate, ConceptCandidatePath)>) -> Vec<RawCandidate> {
+    cands.into_iter().map(|(c, _)| c).collect()
 }
 
 pub(super) fn raw_candidate_from_kb(
