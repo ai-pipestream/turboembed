@@ -354,3 +354,29 @@ fn a_dutch_sign_keeps_an_age() {
     }
     assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
+
+/// A Dutch slanted sign before a length reads the length, as `\u{2264}`
+/// and `<=` do, and not a clock bound; before an age it reads the age.
+#[test]
+fn dutch_slanted_sign_reads_a_length() {
+    let query = query("nl");
+    let mut misses = Vec::new();
+    for (slanted, twin) in [
+        ("rit \u{2a7d} 5 uur", "rit \u{2264} 5 uur"),
+        ("rit \u{2a7e} 5 uur", "rit \u{2265} 5 uur"),
+        ("rit \u{2a7d}2 uur", "rit \u{2264}2 uur"),
+        ("\u{2a7e} 2 uur per dag", "\u{2265} 2 uur per dag"),
+        ("\u{2a7e} 24 uur 7 dagen", "\u{2265} 24 uur 7 dagen"),
+        ("rit \u{2a7d} 90 min", "rit \u{2264} 90 min"),
+        ("\u{2a7d} 3 dagen oud", "\u{2264} 3 dagen oud"),
+        ("\u{2a7e} 17:00", "\u{2265} 17:00"),
+    ] {
+        let (got, want) = (query.analyze(slanted).unwrap(), query.analyze(twin).unwrap());
+        let (a, b) = (got.filters.iter(), want.filters.iter());
+        let same = a.len() == b.len() && a.zip(b).all(|(x, y)| x.comparison == y.comparison && x.payload == y.payload);
+        if !same || got.free_text != want.free_text {
+            misses.push(format!("{slanted:?}: {:?}, want {:?}", got.filters, want.filters));
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}

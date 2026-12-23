@@ -91,11 +91,18 @@ pub(super) static RULES: &[Rule] = &[
     rr("dur_le", DUR, &[word("<"), word("="), node(DUR)], |v, c| {
         en::b_signed_duration(v, c, turbo_analysis_layers::Relation::Until)
     }),
-    // The one-character signs read as their ASCII twins (`≥ 5 uur`, `≤ 2 uur`).
+    // The one-character signs read as their ASCII twins (`≥ 5 uur`, `≤ 2 uur`,
+    // `⩾ 5 uur`, `⩽ 2 uur`).
     rr("dur_ge_sym", DUR, &[word("\u{2265}"), node(DUR)], |v, c| {
         en::b_signed_duration(v, c, turbo_analysis_layers::Relation::Since)
     }),
     rr("dur_le_sym", DUR, &[word("\u{2264}"), node(DUR)], |v, c| {
+        en::b_signed_duration(v, c, turbo_analysis_layers::Relation::Until)
+    }),
+    rr("dur_ge_slant", DUR, &[word("\u{2a7e}"), node(DUR)], |v, c| {
+        en::b_signed_duration(v, c, turbo_analysis_layers::Relation::Since)
+    }),
+    rr("dur_le_slant", DUR, &[word("\u{2a7d}"), node(DUR)], |v, c| {
         en::b_signed_duration(v, c, turbo_analysis_layers::Relation::Until)
     }),
 ];
