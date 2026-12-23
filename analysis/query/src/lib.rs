@@ -462,7 +462,11 @@ impl turbo_analysis::Annotator for QueryCursorNumericAnnotator {
                     // The 1200 of `max € 1200 min 60 m2` is a price, so the
                     // `min` after it is no minutes.
                     let span = Span::new(sp.start + off, sp.end + off);
-                    if !found.is_percent(ix) && !extract::min_after_price(text, span) {
+                    if !found.is_percent(ix)
+                        && !extract::min_after_price(text, span, |at| {
+                            money.spans.iter().any(|(_, m)| m.start as usize == at)
+                        })
+                    {
                         clock.push(turbo_analysis_layers::QuantityMention { span, ..found.get(ix) });
                     }
                 }

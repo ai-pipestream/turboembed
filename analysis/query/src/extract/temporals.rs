@@ -45,6 +45,17 @@ fn season_year(src: &str, span: Span) -> bool {
         && !turbo_grammar::engine::lexer::in_address(src, before.len(), before.len() + season.len())
 }
 
+/// Whether a money mention of either reader starts at source offset
+/// `at`.
+fn money_starts_at(doc: &Document, at: usize) -> bool {
+    [Key::<Money>::DEFAULT, GRAMMAR_MONEY].iter().any(|key| {
+        doc.get_key(key).is_some_and(|m| {
+            let view = m.spans.view();
+            m.spans.iter().any(|(_, raw)| doc.to_source(view, raw).start as usize == at)
+        })
+    })
+}
+
 /// Whether `f` is a season that takes only a part of `span`.
 fn season_inside(f: &QueryFilter, span: Span) -> bool {
     matches!(&f.kind, FilterKind::Temporal(t) if t.grain == TimeGrain::Season)
@@ -306,7 +317,9 @@ pub(super) fn extract_temporals(doc: &Document, pairs: &[super::day_pairs::Refus
                     continue;
                 }
                 // The 1200 of `max € 1200 min 60 m2` is a price.
-                if m.kind == TimeKind::Duration && super::min_after_price(doc.source(), span) {
+                if m.kind == TimeKind::Duration
+                    && super::min_after_price(doc.source(), span, |at| money_starts_at(doc, at))
+                {
                     continue;
                 }
                 if m.kind == TimeKind::Time && ordinal_mark_follows(doc.source(), span) {

@@ -310,3 +310,18 @@ fn the_profile_reads_the_price_before_min_too() {
         assert_eq!(read, [price, amount], "{query}");
     }
 }
+
+/// A code in small letters opens a price only where a price is read:
+/// where the letters stay a word, the minutes stand.
+#[test]
+fn small_letters_that_open_no_price_keep_their_minutes() {
+    rows("nl", &[("top 10 min 5 sterren", &[("10 min", Eq, 600_000.0)], "top 5 sterren")]);
+    rows(
+        "en",
+        &[
+            ("top 10 min 5 exercises", &[("10 min", Eq, 600_000.0)], "top 5 exercises"),
+            ("massage eur 45 min 2 personen", &[("45 min", Eq, 2_700_000.0)], "massage eur 2 personen"),
+            ("yoga usd 30 min 5 classes", &[("30 min", Eq, 1_800_000.0)], "yoga usd 5 classes"),
+        ],
+    );
+}
