@@ -206,6 +206,177 @@ fn a_range_from_the_second_bound_stands_whole() {
     ]);
 }
 
+/// A clock, a part of the day or a counted move before a range that
+/// does not run forward keeps both bounds, as on main. The clock is
+/// already a mention when the range declines, so writing the longer
+/// bound after it must replace it, never overlap it: an answer with
+/// two bounds, never a planner error. The Spanish longer span
+/// keeps its article (`el lunes por la mañana`); its reading is
+/// main's.
+#[test]
+fn a_clock_before_a_declined_range_keeps_both_bounds() {
+    use QueryComparisonOp::Lte;
+    let up_to = |surface: &str, end: &str| (surface.to_owned(), Lte, None, Some(at(end)));
+    check(&[
+        (
+            "en",
+            "9am tomorrow until 0.5 days after today",
+            vec![
+                hour("9am tomorrow", "2026-07-15T09:00:00"),
+                up_to("until 0.5 days after today", "2026-07-14T12:00:00"),
+            ],
+        ),
+        (
+            "en",
+            "9am tomorrow until 1.5 days ago",
+            vec![hour("9am tomorrow", "2026-07-15T09:00:00"), up_to("until 1.5 days ago", "2026-07-12T12:00:00")],
+        ),
+        (
+            "en",
+            "noon today until 1.5 days ago",
+            vec![hour("noon today", "2026-07-14T12:00:00"), up_to("until 1.5 days ago", "2026-07-12T12:00:00")],
+        ),
+        (
+            "en",
+            "the morning of tomorrow to 1.5 days ago",
+            vec![
+                span("morning of tomorrow", "2026-07-15T08:00:00", "2026-07-15T12:00:00"),
+                hour("1.5 days ago", "2026-07-12T12:00:00"),
+            ],
+        ),
+        (
+            "en",
+            "a week from tomorrow until 1.5 days ago",
+            vec![
+                span("a week from tomorrow", "2026-07-22T00:00:00", "2026-07-23T00:00:00"),
+                up_to("until 1.5 days ago", "2026-07-12T12:00:00"),
+            ],
+        ),
+        (
+            "es",
+            "mañana por la mañana hasta 1,5 días antes de hoy",
+            vec![
+                span("mañana por la mañana", "2026-07-15T08:00:00", "2026-07-15T12:00:00"),
+                up_to("hasta 1,5 días antes de hoy", "2026-07-12T12:00:00"),
+            ],
+        ),
+        (
+            "es",
+            "el lunes por la mañana hasta 1,5 días antes de hoy",
+            vec![
+                span("el lunes por la mañana", "2026-07-20T08:00:00", "2026-07-20T12:00:00"),
+                up_to("hasta 1,5 días antes de hoy", "2026-07-12T12:00:00"),
+            ],
+        ),
+        (
+            "es",
+            "a las 9 de la mañana hasta 0,5 días después de hoy",
+            vec![
+                span("las 9 de la mañana", "1970-01-01T09:00:00", "1970-01-01T10:00:00"),
+                up_to("hasta 0,5 días después de hoy", "2026-07-14T12:00:00"),
+            ],
+        ),
+        (
+            "es",
+            "el lunes próximo hasta 1,5 días después de hoy",
+            vec![
+                span("lunes próximo", "2026-07-20T00:00:00", "2026-07-21T00:00:00"),
+                up_to("hasta 1,5 días después de hoy", "2026-07-15T12:00:00"),
+            ],
+        ),
+        (
+            "nl",
+            "om 9 uur morgen tot 0,5 dagen na vandaag",
+            vec![hour("9 uur morgen", "2026-07-15T09:00:00"), up_to("tot 0,5 dagen na vandaag", "2026-07-14T12:00:00")],
+        ),
+    ]);
+}
+
+/// A range that does run forward still never cuts a longer first
+/// time apart: where its first bound only closes a longer time, the
+/// two bounds read as on main instead. The whole-day twin and a
+/// paragraph break before the range keep their readings.
+#[test]
+fn a_forward_range_never_cuts_a_longer_first_time() {
+    use QueryComparisonOp::{Eq, Lte};
+    let up_to = |surface: &str, end: &str| (surface.to_owned(), Lte, None, Some(at(end)));
+    let moved = || hour("1.5 days after today", "2026-07-15T12:00:00");
+    check(&[
+        ("en", "9am tomorrow to 1.5 days after today", vec![hour("9am tomorrow", "2026-07-15T09:00:00"), moved()]),
+        ("en", "noon on Friday to 1.5 days after today", vec![hour("noon on Friday", "2026-07-17T12:00:00"), moved()]),
+        (
+            "en",
+            "a week from Monday to 1.5 days after today",
+            vec![span("a week from Monday", "2026-07-27T00:00:00", "2026-07-28T00:00:00"), moved()],
+        ),
+        ("en", "every Friday to 1.5 days after today", vec![("every Friday".into(), Eq, None, None), moved()]),
+        (
+            "en",
+            "late Friday to 1.5 days after today",
+            vec![span("late Friday", "2026-07-17T12:00:00", "2026-07-18T00:00:00"), moved()],
+        ),
+        (
+            "es",
+            "el lunes por la mañana hasta 1,5 días después de hoy",
+            vec![
+                span("el lunes por la mañana", "2026-07-20T08:00:00", "2026-07-20T12:00:00"),
+                up_to("hasta 1,5 días después de hoy", "2026-07-15T12:00:00"),
+            ],
+        ),
+        (
+            "es",
+            "por la mañana hasta 1,5 días después de hoy",
+            vec![
+                span("por la mañana", "1970-01-01T08:00:00", "1970-01-01T12:00:00"),
+                up_to("hasta 1,5 días después de hoy", "2026-07-15T12:00:00"),
+            ],
+        ),
+        (
+            "es",
+            "esta mañana hasta 1,5 días después de hoy",
+            vec![
+                span("esta mañana", "2026-07-14T08:00:00", "2026-07-14T12:00:00"),
+                up_to("hasta 1,5 días después de hoy", "2026-07-15T12:00:00"),
+            ],
+        ),
+        (
+            "nl",
+            "vanmorgen tot 1,5 dagen na vandaag",
+            vec![
+                span("vanmorgen", "2026-07-14T08:00:00", "2026-07-14T12:00:00"),
+                up_to("tot 1,5 dagen na vandaag", "2026-07-15T12:00:00"),
+            ],
+        ),
+        (
+            "nl",
+            "vanmorgen tot 0,5 dagen voor vandaag",
+            vec![
+                span("vanmorgen", "2026-07-14T08:00:00", "2026-07-14T12:00:00"),
+                up_to("tot 0,5 dagen voor vandaag", "2026-07-13T12:00:00"),
+            ],
+        ),
+        // Controls: the whole-day twin splits as on main, and a
+        // paragraph break keeps the clock its own mention while the
+        // fractional range after it still forms.
+        (
+            "en",
+            "9am tomorrow to 2 days after today",
+            vec![
+                span("9am", "1970-01-01T09:00:00", "1970-01-01T10:00:00"),
+                span("tomorrow to 2 days after today", "2026-07-15T00:00:00", "2026-07-17T00:00:00"),
+            ],
+        ),
+        (
+            "en",
+            "9am\n\ntomorrow to 1.5 days after today",
+            vec![
+                span("9am", "1970-01-01T09:00:00", "1970-01-01T10:00:00"),
+                span("tomorrow to 1.5 days after today", "2026-07-15T00:00:00", "2026-07-15T13:00:00"),
+            ],
+        ),
+    ]);
+}
+
 /// Controls: with no longer reading of the second bound the range
 /// still forms, a bare move bounds it, and a sentence break or a word
 /// that is no time after it cuts nothing.

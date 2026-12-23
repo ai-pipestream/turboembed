@@ -23,25 +23,12 @@ fn is_fractional_between(value: &TimeValue) -> bool {
     moves_by_fraction(start) != moves_by_fraction(end)
 }
 
-/// Writes the two bound mentions of a fractional range that did not
-/// resolve, each with its own reading over its own words.
-#[allow(clippy::too_many_arguments)]
-fn push_declined_bounds(
-    parser: &Parser,
-    text: &str,
-    mention: &Mention,
-    reference: Option<DateTime>,
-    now: DateTime,
-    times: &mut Times,
-    timex: &mut String,
-) {
+/// The two bounds of a fractional range, as the chart nodes of its
+/// first and last child that are points.
+fn range_bounds(parser: &Parser, mention: &Mention) -> Option<[u32; 2]> {
     let chart = parser.chart();
     // A modified range wraps the bare range node; its own children are
     // the modifier's, so find the unmodified range node inside it.
-    let outer_modifier = match parser.times().get(&mention.value) {
-        Some(TimeValue::Range { modifier, .. }) => modifier,
-        _ => Modifier::NONE,
-    };
     let mut stack = vec![mention.node];
     let mut range_node = None;
     while let Some(id) = stack.pop() {
@@ -61,10 +48,72 @@ fn push_declined_bounds(
     let kids = chart.children(range_node.unwrap_or(mention.node));
     let is_point =
         |id: &&u32| matches!(parser.times().get(&chart.nodes[**id as usize].value), Some(TimeValue::Point { .. }));
-    let (Some(&first), Some(&last)) = (kids.iter().find(is_point), kids.iter().rev().find(is_point)) else { return };
-    if first == last {
-        return;
+    let (first, last) = (*kids.iter().find(is_point)?, *kids.iter().rev().find(is_point)?);
+    (first != last).then_some([first, last])
+}
+
+/// The longer time the first bound of a fractional range only closes:
+/// `por la mañana hasta ...` is the morning, `9am tomorrow to ...`
+/// that clock, `a week from Monday to ...` that day. It starts before
+/// the range, or inside a word the range took apart (`vanmorgen`).
+fn longer_first_bound(parser: &Parser, text: &str, mention: &Mention, now: DateTime) -> Option<u32> {
+    let (chart, lex) = (parser.chart(), &parser.lexed().lexemes);
+    let inner = &chart.nodes[range_bounds(parser, mention)?[0] as usize];
+    let mention_start = chart.nodes[mention.node as usize].start;
+    let end = if lex[inner.start as usize].glued { inner.start } else { mention_start };
+    let bare = parser.times().get(&inner.value);
+    (mention_start.saturating_sub(6)..end)
+        .flat_map(|at| chart.starting_at(at as usize))
+        .find(|(_, n)| {
+            let words = || lex[n.start as usize].start as usize..lex[inner.start as usize].start as usize;
+            n.end == inner.end
+                && !crate::engine::paragraph_break_in(&text[words()])
+                && parser.times().get(&n.value).is_some_and(|v| {
+                    let longer = match v {
+                        TimeValue::Point { modifier, .. } => n.start < mention_start || modifier.is_none(),
+                        TimeValue::Set(..) => true,
+                        _ => false,
+                    };
+                    // An article alone (`el lunes`) makes no longer time.
+                    longer && Some(v) != bare && resolve(&v, now).is_some()
+                })
+        })
+        .map(|(id, _)| id)
+}
+
+/// Drops the mentions written from byte `from` on: they read words of
+/// a longer time that is written in their place (`9am` in `9am
+/// tomorrow`), and mentions never overlap.
+fn drop_from(times: &mut Times, from: usize) {
+    if times.spans.iter().any(|(_, s)| s.range().end > from) {
+        let mut kept = Times::new(times.spans.view());
+        for (ix, s) in times.spans.iter() {
+            if s.range().end <= from {
+                kept.push(times.get(ix));
+            }
+        }
+        *times = kept;
     }
+}
+
+/// Writes the two bound mentions of a fractional range that did not
+/// resolve, each with its own reading over its own words.
+#[allow(clippy::too_many_arguments)]
+fn push_declined_bounds(
+    parser: &Parser,
+    text: &str,
+    mention: &Mention,
+    reference: Option<DateTime>,
+    now: DateTime,
+    times: &mut Times,
+    timex: &mut String,
+) {
+    let chart = parser.chart();
+    let outer_modifier = match parser.times().get(&mention.value) {
+        Some(TimeValue::Range { modifier, .. }) => modifier,
+        _ => Modifier::NONE,
+    };
+    let Some([first, last]) = range_bounds(parser, mention) else { return };
     let lex = &parser.lexed().lexemes;
     for (index, kid) in [first, last].iter().enumerate() {
         let kid = *kid;
@@ -79,23 +128,15 @@ fn push_declined_bounds(
         // the morning, not tomorrow): that longer reading is the
         // bound main keeps, so write it in place of the last word.
         if index == 0 {
-            let mention_start = chart.nodes[mention.node as usize].start;
-            let longer = (mention_start.saturating_sub(6)..mention_start)
-                .flat_map(|at| chart.starting_at(at as usize))
-                .find(|(_, n)| {
-                    n.end == inner.end
-                        && parser
-                            .times()
-                            .get(&n.value)
-                            .is_some_and(|v| matches!(v, TimeValue::Point { .. }) && resolve(&v, now).is_some())
-                });
-            if let Some((_, wide)) = longer
+            let longer = longer_first_bound(parser, text, mention, now).map(|id| &chart.nodes[id as usize]);
+            if let Some(wide) = longer
                 && let Some(value) = parser.times().get(&wide.value)
                 && let Some(r) = resolve(&value, now)
                 && let (Some(head), Some(tail)) = (lex.get(wide.start as usize), lex.get(wide.end as usize - 1))
             {
                 let relative = depends_on_reference(&value);
                 let reading = Reading { relative, unresolved: relative && reference.is_none() };
+                drop_from(times, head.start as usize);
                 push(times, Span::new(head.start, tail.end), &r, reading, None, None, timex);
                 continue;
             }
@@ -243,7 +284,10 @@ impl TimeAnnotator {
             let held = if self.include_end_day && reference.is_some() { hold_end(&value, now) } else { None };
             let value = held.unwrap_or(value);
             let partial = crate::time::partial::reads_part(&parser, text, m.node, &value);
-            let Some(r) = (!partial).then(|| resolve(&value, now)).flatten() else {
+            // A range whose first bound only closes a longer time would cut
+            // that time apart, so its two bounds are written instead.
+            let cuts = is_fractional_between(&value) && longer_first_bound(&parser, text, m, now).is_some();
+            let Some(r) = (!partial && !cuts).then(|| resolve(&value, now)).flatten() else {
                 // An empty strict window owns the whole query phrase. Otherwise
                 // a numeric layer could turn "less than 1 day from today" into
                 // the open-ended bound "from today".

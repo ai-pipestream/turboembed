@@ -205,6 +205,185 @@ fn a_declined_range_keeps_each_bounds_relation() {
     }
 }
 
+/// A first bound that only closes a longer time (a clock, a part of
+/// the day, a counted move, a set) is written once, in full: never
+/// cut apart by a forward range and never written over the shorter
+/// mention already standing in its words (`mentions` rejects an
+/// overlap). The Spanish longer span keeps its article; every other
+/// reading is main's. The whole-day twin and a paragraph break keep
+/// their readings.
+#[test]
+fn a_longer_first_time_is_written_once_in_full() {
+    type Want = Vec<(&'static str, Option<i64>, Option<i64>)>;
+    let point = |surface: &'static str, start: &str| (surface, Some(at(start)), None);
+    let upto = |surface: &'static str, end: &str| (surface, None, Some(at(end)));
+    let cases: &[(&TimeAnnotator, &str, Want)] = &[
+        (
+            &TimeAnnotator::english(),
+            "9am tomorrow until 0.5 days after today",
+            vec![
+                point("9am tomorrow", "2026-07-15T09:00:00"),
+                upto("until 0.5 days after today", "2026-07-14T12:00:00"),
+            ],
+        ),
+        (
+            &TimeAnnotator::english(),
+            "9am tomorrow until 1.5 days ago",
+            vec![point("9am tomorrow", "2026-07-15T09:00:00"), upto("until 1.5 days ago", "2026-07-12T12:00:00")],
+        ),
+        (
+            &TimeAnnotator::english(),
+            "noon today until 1.5 days ago",
+            vec![point("noon today", "2026-07-14T12:00:00"), upto("until 1.5 days ago", "2026-07-12T12:00:00")],
+        ),
+        (
+            &TimeAnnotator::english(),
+            "the morning of tomorrow to 1.5 days ago",
+            vec![
+                ("morning of tomorrow", Some(at("2026-07-15T08:00:00")), Some(at("2026-07-15T12:00:00"))),
+                point("1.5 days ago", "2026-07-12T12:00:00"),
+            ],
+        ),
+        (
+            &TimeAnnotator::english(),
+            "a week from tomorrow until 1.5 days ago",
+            vec![
+                point("a week from tomorrow", "2026-07-22T00:00:00"),
+                upto("until 1.5 days ago", "2026-07-12T12:00:00"),
+            ],
+        ),
+        (
+            &TimeAnnotator::english(),
+            "9am tomorrow to 1.5 days after today",
+            vec![point("9am tomorrow", "2026-07-15T09:00:00"), point("1.5 days after today", "2026-07-15T12:00:00")],
+        ),
+        (
+            &TimeAnnotator::english(),
+            "noon on Friday to 1.5 days after today",
+            vec![point("noon on Friday", "2026-07-17T12:00:00"), point("1.5 days after today", "2026-07-15T12:00:00")],
+        ),
+        (
+            &TimeAnnotator::english(),
+            "a week from Monday to 1.5 days after today",
+            vec![
+                point("a week from Monday", "2026-07-27T00:00:00"),
+                point("1.5 days after today", "2026-07-15T12:00:00"),
+            ],
+        ),
+        (
+            &TimeAnnotator::english(),
+            "every Friday to 1.5 days after today",
+            vec![("every Friday", None, None), point("1.5 days after today", "2026-07-15T12:00:00")],
+        ),
+        (
+            &TimeAnnotator::english(),
+            "late Friday to 1.5 days after today",
+            vec![
+                ("late Friday", Some(at("2026-07-17T12:00:00")), Some(at("2026-07-18T00:00:00"))),
+                point("1.5 days after today", "2026-07-15T12:00:00"),
+            ],
+        ),
+        (
+            &TimeAnnotator::spanish(),
+            "mañana por la mañana hasta 1,5 días antes de hoy",
+            vec![
+                ("mañana por la mañana", Some(at("2026-07-15T08:00:00")), Some(at("2026-07-15T12:00:00"))),
+                upto("hasta 1,5 días antes de hoy", "2026-07-12T12:00:00"),
+            ],
+        ),
+        (
+            &TimeAnnotator::spanish(),
+            "el lunes por la mañana hasta 1,5 días antes de hoy",
+            vec![
+                ("el lunes por la mañana", Some(at("2026-07-20T08:00:00")), Some(at("2026-07-20T12:00:00"))),
+                upto("hasta 1,5 días antes de hoy", "2026-07-12T12:00:00"),
+            ],
+        ),
+        (
+            &TimeAnnotator::spanish(),
+            "a las 9 de la mañana hasta 0,5 días después de hoy",
+            vec![
+                ("las 9 de la mañana", Some(32_400), None),
+                upto("hasta 0,5 días después de hoy", "2026-07-14T12:00:00"),
+            ],
+        ),
+        (
+            &TimeAnnotator::spanish(),
+            "el lunes por la mañana hasta 1,5 días después de hoy",
+            vec![
+                ("el lunes por la mañana", Some(at("2026-07-20T08:00:00")), Some(at("2026-07-20T12:00:00"))),
+                upto("hasta 1,5 días después de hoy", "2026-07-15T12:00:00"),
+            ],
+        ),
+        (
+            &TimeAnnotator::spanish(),
+            "por la mañana hasta 1,5 días después de hoy",
+            vec![
+                ("por la mañana", Some(28_800), Some(43_200)),
+                upto("hasta 1,5 días después de hoy", "2026-07-15T12:00:00"),
+            ],
+        ),
+        (
+            &TimeAnnotator::spanish(),
+            "esta mañana hasta 1,5 días después de hoy",
+            vec![
+                ("esta mañana", Some(at("2026-07-14T08:00:00")), Some(at("2026-07-14T12:00:00"))),
+                upto("hasta 1,5 días después de hoy", "2026-07-15T12:00:00"),
+            ],
+        ),
+        (
+            &TimeAnnotator::spanish(),
+            "el lunes próximo hasta 1,5 días después de hoy",
+            vec![
+                point("lunes próximo", "2026-07-20T00:00:00"),
+                upto("hasta 1,5 días después de hoy", "2026-07-15T12:00:00"),
+            ],
+        ),
+        (
+            &TimeAnnotator::dutch(),
+            "om 9 uur morgen tot 0,5 dagen na vandaag",
+            vec![point("9 uur morgen", "2026-07-15T09:00:00"), upto("tot 0,5 dagen na vandaag", "2026-07-14T12:00:00")],
+        ),
+        (
+            &TimeAnnotator::dutch(),
+            "vanmorgen tot 1,5 dagen na vandaag",
+            vec![
+                ("vanmorgen", Some(at("2026-07-14T08:00:00")), Some(at("2026-07-14T12:00:00"))),
+                upto("tot 1,5 dagen na vandaag", "2026-07-15T12:00:00"),
+            ],
+        ),
+        (
+            &TimeAnnotator::dutch(),
+            "vanmorgen tot 0,5 dagen voor vandaag",
+            vec![
+                ("vanmorgen", Some(at("2026-07-14T08:00:00")), Some(at("2026-07-14T12:00:00"))),
+                upto("tot 0,5 dagen voor vandaag", "2026-07-13T12:00:00"),
+            ],
+        ),
+        (
+            &TimeAnnotator::english(),
+            "9am tomorrow to 2 days after today",
+            vec![
+                ("9am", Some(32_400), None),
+                ("tomorrow to 2 days after today", Some(at("2026-07-15T00:00:00")), Some(at("2026-07-16T00:00:00"))),
+            ],
+        ),
+        (
+            &TimeAnnotator::english(),
+            "9am\n\ntomorrow to 1.5 days after today",
+            vec![
+                ("9am", Some(32_400), None),
+                ("tomorrow to 1.5 days after today", Some(at("2026-07-15T00:00:00")), Some(at("2026-07-15T13:00:00"))),
+            ],
+        ),
+    ];
+    for (annotator, text, want) in cases {
+        let want: Vec<(String, Option<i64>, Option<i64>)> =
+            want.iter().map(|(s, a, b)| ((*s).to_string(), *a, *b)).collect();
+        assert_eq!(mentions(annotator, text), want, "{text}");
+    }
+}
+
 /// `now` is no plain day bound of the fractional path: flooring it
 /// to midnight would read a range wholly before a non-midnight
 /// reference. Both orders keep their standalone mentions.
