@@ -16,6 +16,16 @@ fn b_dur_and_half(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::and_half_of_own_unit(v, c, super::DUTCH_TIMES.lexicon(), UNIT)
 }
 
+/// `> 3 dagen` is a length longer than three days, but in `> 3 dagen
+/// geleden` the sign compares with the point three days ago, as English
+/// `> 3 days ago` does: the length declines so the sign takes the point.
+fn b_signed_length(v: &[Value], c: &Ctx<'_>, relation: turbo_analysis_layers::Relation) -> Option<Value> {
+    if c.after().is_some_and(|next| c.word(next) == "geleden") {
+        return None;
+    }
+    en::b_signed_duration(v, c, relation)
+}
+
 const fn rr(name: &'static str, dim: crate::engine::Dim, items: &'static [Item], build: crate::engine::Build) -> Rule {
     r(name, dim, 0, items, build)
 }
@@ -46,12 +56,8 @@ pub(super) static RULES: &[Rule] = &[
     rr("dur_longer", DUR, &[word("langer"), word("dan"), node(DUR)], en::b_more),
     rr("dur_less", DUR, &[word("minder"), word("dan"), node(DUR)], en::b_less),
     rr("dur_shorter", DUR, &[word("korter"), word("dan"), node(DUR)], en::b_less),
-    rr("dur_gt", DUR, &[word(">"), node(DUR)], |v, c| {
-        en::b_signed_duration(v, c, turbo_analysis_layers::Relation::More)
-    }),
-    rr("dur_lt", DUR, &[word("<"), node(DUR)], |v, c| {
-        en::b_signed_duration(v, c, turbo_analysis_layers::Relation::Less)
-    }),
+    rr("dur_gt", DUR, &[word(">"), node(DUR)], |v, c| b_signed_length(v, c, turbo_analysis_layers::Relation::More)),
+    rr("dur_lt", DUR, &[word("<"), node(DUR)], |v, c| b_signed_length(v, c, turbo_analysis_layers::Relation::Less)),
     rr("dur_ge", DUR, &[word(">"), word("="), node(DUR)], |v, c| {
         en::b_signed_duration(v, c, turbo_analysis_layers::Relation::Since)
     }),

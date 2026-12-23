@@ -4,7 +4,10 @@
 //! `> los proximos 3 dias` and `después de los próximos 3 días`, and bare
 //! durations `> 3 days`, `<= the 3 days`, Dutch `> 3 dagen`. A counted
 //! move, a two-bound range and a plain stretch stay as they read without
-//! a sign. Reference: 2026-07-14.
+//! a sign. A negated relation word bounds a counted stretch as the query
+//! negates it (`not before the next 3 days` is from the stretch on), and a
+//! Dutch sign before `geleden` compares with the point, as in English.
+//! Reference: 2026-07-14.
 
 use turbo_analysis::ViewId;
 use turbo_analysis_layers::Relation;
@@ -102,6 +105,11 @@ fn english_signs_and_relation_words_bound_a_counted_stretch() {
             // A comparison word keeps the duration it compared before.
             ("more than 3 days", &[("more than 3 days", More, Gt)]),
             ("less than 3 days", &[("less than 3 days", Less, Lt)]),
+            // A negated relation word bounds the stretch as the query negates it.
+            ("not before the next 3 days", &[("not before the next 3 days", Since, Gte)]),
+            ("not after the last 3 days", &[("not after the last 3 days", Until, Lt)]),
+            ("no earlier than the next 3 days", &[("no earlier than the next 3 days", Since, Gte)]),
+            ("not later than the last 3 days", &[("not later than the last 3 days", Until, Lt)]),
         ],
     );
     bounds(
@@ -114,6 +122,10 @@ fn english_signs_and_relation_words_bound_a_counted_stretch() {
             "<= next 2 hours",
             "> 3 days",
             "<= the 3 days",
+            "not before the next 3 days",
+            "not after the last 3 days",
+            "no earlier than the next 3 days",
+            "not later than the last 3 days",
         ],
     );
 }
@@ -122,8 +134,8 @@ fn english_signs_and_relation_words_bound_a_counted_stretch() {
 /// bound in a document, as in a query (#4729).
 #[test]
 fn spanish_signs_and_relation_words_bound_a_counted_stretch() {
-    use QueryComparisonOp::{Gte, Range};
-    use Relation::{After, None as Plain, Since};
+    use QueryComparisonOp::{Gte, Lt, Range};
+    use Relation::{After, None as Plain, Since, Until};
     check(
         "es",
         &[
@@ -132,17 +144,29 @@ fn spanish_signs_and_relation_words_bound_a_counted_stretch() {
             ("después de los próximos 3 días", &[("después de los próximos 3 días", After, Gte)]),
             // The plain stretch reads as before.
             ("próximos 3 días", &[("próximos 3 días", Plain, Range)]),
+            // A negated relation word bounds the stretch as the query negates it.
+            ("no antes de los próximos 3 días", &[("no antes de los próximos 3 días", Since, Gte)]),
+            ("no después de los últimos 3 días", &[("no después de los últimos 3 días", Until, Lt)]),
         ],
     );
-    bounds("es", &["> los próximos 3 días", ">= los últimos 2 días", "después de los próximos 3 días"]);
+    bounds(
+        "es",
+        &[
+            "> los próximos 3 días",
+            ">= los últimos 2 días",
+            "después de los próximos 3 días",
+            "no antes de los próximos 3 días",
+            "no después de los últimos 3 días",
+        ],
+    );
 }
 
 /// A Dutch sign before a bare duration keeps the bound in a document, as
-/// in a query (#4729).
+/// in a query (#4729), and before `geleden` it compares with the point.
 #[test]
 fn dutch_signs_bound_a_counted_duration() {
-    use QueryComparisonOp::{Eq, Gt, Lte};
-    use Relation::{More, None as Plain, Until};
+    use QueryComparisonOp::{Eq, Gt, Gte, Lt, Lte};
+    use Relation::{After, Before, More, None as Plain, Since, Until};
     check(
         "nl",
         &[
@@ -150,7 +174,19 @@ fn dutch_signs_bound_a_counted_duration() {
             ("<= 3 dagen", &[("<= 3 dagen", Until, Lte)]),
             // The plain duration reads as before.
             ("3 dagen", &[("3 dagen", Plain, Eq)]),
+            // Before `geleden` the sign compares with the point, as in English.
+            ("> 3 dagen geleden", &[("> 3 dagen geleden", After, Gte)]),
+            ("< 3 dagen geleden", &[("< 3 dagen geleden", Before, Lt)]),
+            ("> 2 weken geleden", &[("> 2 weken geleden", After, Gte)]),
+            ("< 5 uur geleden", &[("< 5 uur geleden", Before, Lt)]),
+            // A negated relation word bounds a counted stretch as the query negates it.
+            ("niet na de afgelopen 3 dagen", &[("niet na de afgelopen 3 dagen", Until, Lt)]),
+            ("niet voor komende 3 dagen", &[("niet voor komende 3 dagen", Since, Gte)]),
         ],
     );
-    bounds("nl", &["> 3 dagen", "<= 3 dagen"]);
+    check(
+        "en",
+        &[("> 3 days ago", &[("> 3 days ago", After, Gte)]), ("< 3 days ago", &[("< 3 days ago", Before, Lt)])],
+    );
+    bounds("nl", &["> 3 dagen", "<= 3 dagen", "niet na de afgelopen 3 dagen", "niet voor komende 3 dagen"]);
 }

@@ -61,3 +61,44 @@ pub(crate) const NOT_EARLIER_THAN: &[Item] =
 /// `not later than 3pm`.
 pub(crate) const NOT_LATER_THAN: &[Item] =
     &[word("not"), word("later"), opt_glued_word("-"), word("than"), opt_word("the"), node(DPOINT)];
+
+#[cfg(test)]
+mod tests {
+    use crate::engine::Item;
+
+    /// The rules that open on `no` or `not` are each a negated phrase of
+    /// their own, the relation words with the negated move heads, before a
+    /// point or a counted stretch.
+    #[test]
+    fn hyphenated_cues_add_no_rule_that_opens_on_no_or_later() {
+        let opening = |first: &str| -> Vec<&str> {
+            super::super::rules()
+                .iter()
+                .filter(|r| matches!(r.items.first(), Some(Item::Word { text, .. }) if *text == first))
+                .map(|r| r.name)
+                .collect()
+        };
+        let no = [
+            "moded_no_less_after",
+            "moded_no_less_before",
+            "moded_no_earlier_than",
+            "moded_no_later_than",
+            "moded_no_earlier_than_counted",
+        ];
+        assert_eq!(opening("no"), no);
+        let not = [
+            "moded_not_less_after",
+            "moded_not_less_before",
+            "moded_not_before",
+            "moded_not_earlier_than",
+            "moded_not_after",
+            "moded_not_later_than",
+            "moded_not_before_counted",
+            "moded_not_earlier_than_counted",
+            "moded_not_after_counted",
+            "moded_not_later_than_counted",
+        ];
+        assert_eq!(opening("not"), not);
+        assert_eq!(opening("later"), ["moded_later_than", "moded_later_in", "moded_later", "moded_later_in_the"]);
+    }
+}

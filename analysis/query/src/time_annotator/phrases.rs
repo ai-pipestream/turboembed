@@ -42,7 +42,18 @@ impl QueryTimeAnnotator {
             common_phrases,
             is_spanish,
             und_as_english: false,
+            spanish_default: false,
             config_hash,
         }
+    }
+
+    /// Read a bare `T3` as a quarter, as a Spanish-default query does.
+    /// Under any other default it is free text unless a year sits beside it.
+    pub fn with_spanish_default(mut self) -> Self {
+        if !self.spanish_default {
+            self.config_hash ^= 0x0073_7061_5f64_6566;
+        }
+        self.spanish_default = true;
+        self
     }
 }

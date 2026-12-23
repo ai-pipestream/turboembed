@@ -31,6 +31,7 @@ pub struct QueryTimeAnnotator {
     common_phrases: Times,
     is_spanish: bool,
     und_as_english: bool,
+    spanish_default: bool,
     config_hash: u64,
 }
 
@@ -164,7 +165,8 @@ impl QueryTimeAnnotator {
                         || (tok.eq_ignore_ascii_case("man\u{303}ana") && approximate(idx + 1))
                         || is_clock_en_punto(idx)
                         || crate::clock_window::bare_decade(text, starts, ends, idx)
-                        || crate::clock_window::quarter_token(tok)
+                        || (crate::clock_window::quarter_token(tok)
+                            && crate::clock_window::quarter_opens(tok, text, starts, ends, idx, self.spanish_default))
                         || (has_digit && !is_currency_num && spanish_year(text, starts, ends, idx, ref_year))
                         || (has_digit && is_standalone_signed_clock(text, starts, ends, idx))
                         || crate::clock_window::article_clock(text, starts, ends, is_trig, idx)

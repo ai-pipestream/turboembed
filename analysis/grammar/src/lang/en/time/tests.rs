@@ -1,7 +1,7 @@
 use turbo_analysis_layers::DateTime;
 
 use super::*;
-use crate::engine::{Item, Parser};
+use crate::engine::Parser;
 use crate::time::resolve;
 
 /// Each mention as `text|kind|timex|modifier`, with its preferred
@@ -385,31 +385,6 @@ fn the_grammar_holds_the_number_rules() {
     assert_eq!(ENGLISH_TIMES.output(MDAY), None);
     let names: std::collections::HashSet<_> = ENGLISH_TIMES.rules().iter().map(|r| r.name).collect();
     assert_eq!(names.len(), ENGLISH_TIMES.rules().len(), "rule names are unique");
-}
-
-/// The rules that open on `no` or `not` are each a negated phrase of
-/// their own, the relation words with the negated move heads.
-#[test]
-fn hyphenated_cues_add_no_rule_that_opens_on_no_or_later() {
-    let opening = |first: &str| -> Vec<&str> {
-        range::rules()
-            .iter()
-            .filter(|r| matches!(r.items.first(), Some(Item::Word { text, .. }) if *text == first))
-            .map(|r| r.name)
-            .collect()
-    };
-    let no = ["moded_no_less_after", "moded_no_less_before", "moded_no_earlier_than", "moded_no_later_than"];
-    assert_eq!(opening("no"), no);
-    let not = [
-        "moded_not_less_after",
-        "moded_not_less_before",
-        "moded_not_before",
-        "moded_not_earlier_than",
-        "moded_not_after",
-        "moded_not_later_than",
-    ];
-    assert_eq!(opening("not"), not);
-    assert_eq!(opening("later"), ["moded_later_than", "moded_later_in", "moded_later", "moded_later_in_the"]);
 }
 
 #[test]

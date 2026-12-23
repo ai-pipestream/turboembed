@@ -103,12 +103,18 @@ const NO_LESS_SINCE: &[Item] =
     &[word("no"), Item::GluedDash, word("menos"), word("de"), node(SHIFT_LENGTH), word("desde"), node(ADPOINT)];
 const MENOS_DE_ANTES: &[Item] =
     &[word("menos"), word("de"), node(SHIFT_LENGTH), word("antes"), node(DE), node(ADPOINT)];
+/// `no antes de los próximos 3 días`: from the stretch on, as the query
+/// negates `antes`; `no después de` runs until the stretch's end.
+const NO_ANTES_ART_COUNTED: &[Item] = &[word("no"), word("antes"), node(DE), node(ART), node(RANGE)];
+const NO_DESPUES_ART_COUNTED: &[Item] = &[word("no"), word("despues"), node(DE), node(ART), node(RANGE)];
 
 pub(super) static RULES: &[Rule] = &[
     rr("moded_antes", MODED, &[word("antes"), node(DE), node(ADPOINT)], en::b_before),
     rr("moded_antes_counted", MODED, &[word("antes"), node(DE), node(RANGE)], en::b_before),
     rr("moded_antes_art_counted", MODED, &[word("antes"), node(DE), node(ART), node(RANGE)], en::b_before),
     rr("moded_no_antes", MODED, &[word("no"), word("antes"), node(DE), node(ADPOINT)], en::b_negated_before),
+    rr("moded_no_antes_counted", MODED, &[word("no"), word("antes"), node(DE), node(RANGE)], en::b_negated_before),
+    rr("moded_no_antes_art_counted", MODED, NO_ANTES_ART_COUNTED, en::b_negated_before),
     rr("moded_anterior", MODED, &[word("anterior"), node(DE), node(ADPOINT)], en::b_before),
     rr("moded_anterior_a", MODED, &[word("anterior"), word("a"), node(ADPOINT)], en::b_before),
     rr("moded_hasta", MODED, &[word("hasta"), node(ADPOINT)], en::b_before),
@@ -124,6 +130,8 @@ pub(super) static RULES: &[Rule] = &[
     rr("moded_despues_counted", MODED, &[word("despues"), node(DE), node(RANGE)], en::b_after),
     rr("moded_despues_art_counted", MODED, &[word("despues"), node(DE), node(ART), node(RANGE)], en::b_after),
     rr("moded_no_despues", MODED, &[word("no"), word("despues"), node(DE), node(ADPOINT)], en::b_negated_after),
+    rr("moded_no_despues_counted", MODED, &[word("no"), word("despues"), node(DE), node(RANGE)], en::b_negated_after),
+    rr("moded_no_despues_art_counted", MODED, NO_DESPUES_ART_COUNTED, en::b_negated_after),
     // `más de 3 días después de hoy` bounds the day it lands on, and
     // `menos de 3 días después de hoy` is the days between the point and
     // the moved day, as in English, so `más de 3 días después` does not

@@ -12,6 +12,7 @@ mod decade;
 mod dutch;
 mod entre;
 mod less_head;
+mod quarter;
 mod tail;
 mod year_pair;
 
@@ -24,17 +25,9 @@ pub(crate) use day_range::{extend_day_range_head, token_is_spelled_hour};
 pub(crate) use decade::{bare_decade, bare_decade_end, extend_decade_tail};
 pub(crate) use dutch::splits_dutch_week;
 pub(crate) use less_head::{extend_less_than, extend_menos_head, joined_keeps_negation};
+pub(crate) use quarter::{quarter_opens, quarter_token};
 pub(crate) use tail::{extend_clock_tail, finish_head, include_word_before_day_range, joined_bound, slash_day_trigger};
 pub(crate) use year_pair::spanish_year;
-
-/// A quarter written as one token, `T3` (trimestre) or `Q3`, which the
-/// Spanish grammar reads with a year before or after it (`2026-T3`, `T3
-/// de 2026`, `Q3 2026`), or glued after its year (`2026T3`).
-pub(crate) fn quarter_token(tok: &str) -> bool {
-    let b = tok.as_bytes();
-    let quarter = if b.len() == 6 && b[..4].iter().all(u8::is_ascii_digit) { &b[4..] } else { b };
-    matches!(quarter, [b't' | b'T' | b'q' | b'Q', b'1'..=b'4'])
-}
 
 fn token_at<'a>(text: &'a str, starts: &[u32], ends: &[u32], k: usize) -> &'a str {
     text.get(starts[k] as usize..ends[k] as usize).unwrap_or_default()
