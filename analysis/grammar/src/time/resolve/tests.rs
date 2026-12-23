@@ -456,6 +456,30 @@ fn an_iso_weekday_outside_its_week_does_not_resolve() {
     }
 }
 
+/// A season with an explicit or reference-resolved year takes the
+/// documented meteorological bounds; with no year it stays unresolved.
+#[test]
+fn seasons_read_with_documented_bounds() {
+    use crate::time::spec::Season;
+    let n = now("2026-07-14T00:00:00");
+    let at = |year, season| show_choice(&dates(DateSpec::Season { year, season }, n).unwrap());
+    assert_eq!(at(YearRef::Abs(2026), Season::Summer), ["2026-SU 2026-06-01 2026-09-01"]);
+    assert_eq!(at(YearRef::Rel(0), Season::Summer), ["2026-SU 2026-06-01 2026-09-01"]);
+    assert_eq!(at(YearRef::Rel(1), Season::Spring), ["2027-SP 2027-03-01 2027-06-01"]);
+    assert_eq!(at(YearRef::Abs(2025), Season::Fall), ["2025-FA 2025-09-01 2025-12-01"]);
+    assert_eq!(at(YearRef::Abs(2026), Season::Winter), ["2026-WI 2026-12-01 2027-03-01"]);
+    assert_eq!(at(YearRef::Any, Season::Summer), ["SU -"]);
+    assert_eq!(at(YearRef::Short(30), Season::Summer), ["SU -"]);
+    // A range between two bounded seasons is one bounded range; with both
+    // edges at each period's start it ends where the last season starts.
+    let summer = Point::date(DateSpec::Season { year: YearRef::Abs(2025), season: Season::Summer });
+    let fall = Point::date(DateSpec::Season { year: YearRef::Abs(2025), season: Season::Fall });
+    let between =
+        TimeValue::range(Range::Between { start: summer, start_edge: Edge::Start, end: fall, end_edge: Edge::Start });
+    let r = resolve(&between, n).unwrap();
+    assert_eq!(show(&r), ["(2025-06-01,2025-09-01,P92D) 2025-06-01..2025-09-01"]);
+}
+
 #[test]
 fn a_fraction_of_days_counts_from_midnight_of_the_day() {
     let n = now("2016-11-07T09:30:00");

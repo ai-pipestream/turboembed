@@ -46,7 +46,9 @@ pub enum MonthRef {
     Rel(i8),
 }
 
-/// A season; Recognizers-Text leaves seasons unresolved.
+/// A season; Recognizers-Text leaves seasons unresolved, and so does
+/// this grammar while the text and the reference give it no year.
+/// docs/grammar.md documents the bounds a known year adds.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Season {
     Spring,

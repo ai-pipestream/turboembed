@@ -682,11 +682,27 @@ where they choose a reading:
   day written out does: `2 weeks starting march` is 2026-03-01 to 03-15,
   in the reference's year, as `2 weeks starting march 1` is, and `30
   minutes starting march` is 2027-03-01 00:00 to 00:30, the next March
-  1, as `30 minutes starting march 1` is. A season or fiscal year has no dates to start on,
-  so the rule is refused and `2 weeks starting FY2027` reads as `2 weeks`
-  and `starting FY2027`. A season's year stays in the query text:
-  `summer 2020`, `verano de 2020` and `zomer van 2020` do not filter
-  on all of 2020, regardless of the default language.
+  1, as `30 minutes starting march 1` is. A length never starts on a
+  season or a fiscal year, so the rule is refused and `2 weeks starting
+  FY2027` reads as `2 weeks` and `starting FY2027`, as `2 weeks starting
+  summer 2027` does.
+- A season with an explicit or reference-resolved year is a bounded
+  filter with the documented convention: meteorological
+  Northern-hemisphere seasons, spring March 1 to June 1, summer June 1
+  to September 1, fall September 1 to December 1, and winter December 1
+  to March 1 of the next year. With today 2026-07-14, `summer 2026`,
+  `this summer` and Spanish `verano de 2026` filter on 2026-06-01 to
+  2026-09-01 and `fall 2025` on 2025-09-01 to 2025-12-01, each as one
+  range over the whole phrase; `from summer 2025 to fall 2025` is one
+  range, 2025-06-01 to 2025-09-01, ending where fall starts as `to 2018`
+  ends where 2018 starts. A season filters on its own months, never on
+  all of its year: `summer 2020`, `verano de 2020` and `zomer van 2020`
+  do not filter on all of 2020, regardless of the default language, and
+  the season's own year adds no year filter: `zomer 2019, reports 2020`
+  binds the `zomer 2019` season under a Dutch default and 2020, never
+  2019. A bare `summer` with no year stays unresolved and its
+  words stay in the free text, and so does a fiscal or school year such
+  as `FY2026`: the grammar bounds no fiscal year and pins none.
 - A fraction of a day or a week in `less than`, `no less than` or `more
   than N after` or `before <day>` is that many hours: `less than 1.5
   days after today` reads as `less than 36 hours after today`, `más de

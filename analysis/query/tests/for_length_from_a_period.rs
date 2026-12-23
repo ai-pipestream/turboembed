@@ -1,8 +1,8 @@
 //! `2 weeks starting next month` and `2 hours starting 2027`: a length
 //! from a week, weekend, month, quarter or year starts on that period's
 //! first day, at 00:00 for a length in hours, minutes or seconds. A
-//! season or fiscal year has no dates to start on, so the length and the
-//! start read as their words do on their own.
+//! length never starts on a season or fiscal year, so the length and
+//! the start read as their words do on their own.
 
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
@@ -133,8 +133,9 @@ fn a_length_from_a_month_with_no_year_reads_as_its_first_day_written_out() {
 
 /// A season or fiscal year start refuses the rule: the filters and the
 /// free text are those of the length and of the rest, each analyzed on
-/// its own. The length keeps its own filter; a start with no dates is
-/// no bound, so the query leaves it in free text.
+/// its own. The length keeps its own filter; a refused start is no
+/// bound, so the query leaves it in free text (a season with a year
+/// filters only when it stands on its own, see season_year_bounds.rs).
 #[test]
 fn a_start_with_no_dates_reads_as_its_words() {
     let mut failures = Vec::new();
