@@ -292,7 +292,7 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
     {
         return false;
     }
-    if clock::starts_inside_clock(ctx) {
+    if clock::starts_inside_clock(ctx) || duration::moves_unread_sum(rules, node, ctx) {
         return false;
     }
     // Not money: `$12 December 27`.

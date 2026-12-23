@@ -4,7 +4,7 @@
 
 use turbo_analysis_layers::{Modifier, Relation};
 
-use crate::engine::{Ctx, Dim, Grammar, Item, Lexicon, Rule, glued_word, node, opt_word, word};
+use crate::engine::{Ctx, Dim, Grammar, Item, Lexicon, Node, Rule, glued_word, node, opt_word, word};
 use crate::time::TimeValue;
 use crate::time::duration::{Duration, MILLI, Unit};
 use crate::value::Value;
@@ -183,42 +183,106 @@ pub(crate) fn dur_sum_of_own_words(
     // where they can only be the one length it compares (`less than
     // 2 days and 3 days` is a 5-day length, not a 2-day one).
     let (finest, first) = (a.finest()?, b.parts().first()?.0);
-    let headed = scoped_head(c, heads);
-    if finest > first || (finest == first && !(headed && same_unit_word(v, c, words, unit))) {
+    if finest > first || (finest == first && !same_unit_under_head(v, c, heads, words, unit)) {
         return None;
     }
     emit_duration(c, a.summed(&b)?, Modifier::NONE)
 }
 
-/// Whether a comparison head of `heads` stands joined right before the
-/// sum, with no paragraph break and no skipped address between the head
-/// and the first length or inside the head. A head the grammar and the
-/// query layer cannot state on the summed length (Dutch `minstens`,
-/// Spanish `como mucho`, a head of another language) licenses nothing,
-/// and neither does a `within` range head.
-fn scoped_head(c: &Ctx<'_>, heads: HeadWords) -> bool {
-    let Some(before) = c.before() else { return false };
-    let first = if matches!(c.punct(before), Some('<' | '>' | '=' | '\u{2264}' | '\u{2265}')) {
-        before
-    } else {
-        let (words, starts) = head_words_at(c);
-        let Some(taken) = head_taken(&words, heads) else { return false };
-        starts[starts.len() - taken]
-    };
+/// Whether the two parts of a sum state one unit with one unit word
+/// under a head that scopes over both.
+fn same_unit_under_head(v: &[Value], c: &Ctx<'_>, heads: HeadWords, words: &Lexicon, unit: Dim) -> bool {
+    let part = |pos: usize| c.chart.starting_at(pos).any(|(_, n)| n.end as usize == c.end && n.value == v[1]);
+    (c.start + 1..c.end)
+        .rev()
+        .find(|&pos| part(pos))
+        .is_some_and(|second| scoped_head(c, heads, second) && same_unit_word(c, second, words, unit))
+}
+
+/// Whether a comparison head of `heads` stands right before the sum
+/// and is read with it, so that no sum stands where nothing compares
+/// it. A head outside the closed set of its language (Dutch
+/// `minstens`, Spanish `como mucho`, a head of another language)
+/// licenses nothing, and neither does a `within` range head. `second`
+/// is where the last part starts.
+///
+/// A sign licenses the sum only where the sign rules read it as a
+/// comparison: not the `>` of a quoted line or a markup tag, not an
+/// arrow, a bare `=` or the `<` of a bracketed `<2 days and 3 days>`.
+/// A word head stands on the line of the sum, spaced from it and
+/// written in spaced words: `less than` on the line above, `less-than`
+/// and `at-least` are read with no length, so they license none. Only
+/// a negated head is read across a hyphen or a line break
+/// (`no-more-than 5 days`), and keeps the looser test.
+fn scoped_head(c: &Ctx<'_>, heads: HeadWords, second: usize) -> bool {
+    let (from, to) = (c.lexeme(c.start).start as usize, c.lexeme(c.end - 1).end as usize);
+    if crate::time::comparison_sign(c.text, from, to).is_some() {
+        return true;
+    }
+    let (words, starts) = head_words_at(c);
+    let Some((taken, lengths_only)) = head_taken(&words, heads) else { return false };
+    let first = starts[starts.len() - taken];
     let joined = Ctx { start: first, end: c.start + 1, ..*c };
-    !joined.has_paragraph_break() && !joined.has_skipped_address()
+    let spaced =
+        (first..c.start).all(|i| c.lexeme(i).is_alnum()) && crate::time::comparison::horizontal_gaps(&joined, first);
+    let negated = matches!(words[words.len() - taken], "no" | "not");
+    if !spaced && !(negated && !joined.has_paragraph_break() && !joined.has_skipped_address()) {
+        return false;
+    }
+    // `longer than` and `shorter than` compare a length and never a
+    // moved day (`longer than 5 days ago` leaves the head unread).
+    // Where the words after the sum move its last part (`longer than
+    // 2 days and 3 days ago`), the parts stay apart: the head keeps
+    // the first and the last moves, as without the sum.
+    let moved = |n: &Node| n.end as usize > c.end && matches!(c.time_of(&n.value), Some(TimeValue::Point { .. }));
+    !(lengths_only && c.chart.starting_at(second).any(|(_, n)| moved(n)))
+}
+
+/// Whether candidate `node` moves a day or opens a window by a
+/// same-unit sum that only `longer than` or `shorter than` licensed.
+/// Those heads compare a length alone, so the reading would leave the
+/// head unread (`longer than 2 days and 3 days before christmas`).
+/// Without it the head compares the summed length and the words after
+/// it read on their own, as they do after one length.
+pub(super) fn moves_unread_sum(rules: &[Rule], node: &Node, c: &Ctx<'_>) -> bool {
+    let than =
+        c.before().is_some_and(|p| c.word(p) == "than" && p > 0 && matches!(c.word(p - 1), "longer" | "shorter"));
+    if !than || c.time_of(&node.value).is_none_or(|t| matches!(t, TimeValue::Duration { .. })) {
+        return false;
+    }
+    let nodes = &c.chart.nodes;
+    let part = |id: Option<&u32>| id.and_then(|&id| duration_of(c, &nodes[id as usize].value));
+    let mut stack: Vec<u32> =
+        c.chart.starting_at(c.start).filter(|(_, n)| std::ptr::eq(*n, node)).map(|(id, _)| id).collect();
+    while let Some(id) = stack.pop() {
+        let (n, kids) = (&nodes[id as usize], c.chart.children(id));
+        let sums = matches!(rules.get(usize::from(n.rule)).map(|r| r.name), Some("dur_sum" | "shift_sum"));
+        if sums
+            && n.start as usize == c.start
+            && let (Some(a), Some(b)) = (part(kids.first()), part(kids.last()))
+            && a.finest() == b.parts().first().map(|p| p.0)
+        {
+            return true;
+        }
+        stack.extend_from_slice(kids);
+    }
+    false
 }
 
 /// How many of the words before the sum a scoping head of `heads`
-/// takes, when one ends there.
-fn head_taken(words: &[&str], heads: HeadWords) -> Option<usize> {
+/// takes, when one ends there, and whether that head compares lengths
+/// only.
+fn head_taken(words: &[&str], heads: HeadWords) -> Option<(usize, bool)> {
     const SPANISH: &[&str] = &["al", "como", "de", "lo", "mas", "maximo", "menos", "minimo", "más", "por", "un"];
     match heads {
         HeadWords::English => {
             if let Some((taken, _)) = crate::time::comparison_cue(words) {
                 let cue = &words[words.len() - taken..];
-                if !cue.iter().any(|w| SPANISH.contains(w)) {
-                    return Some(taken);
+                // `min` is also the minute of the amount before it
+                // (`10 min 2 hours and 3 hours`), so it licenses
+                // nothing; `minimum` does.
+                if !cue.iter().any(|w| SPANISH.contains(w)) && cue != ["min"] {
+                    return Some((taken, false));
                 }
             }
             // `comparison_cue` does not read `longer than` and
@@ -227,18 +291,18 @@ fn head_taken(words: &[&str], heads: HeadWords) -> Option<usize> {
             // than` and `less than` do. Any other word before
             // `than` (`rather than`, `other than`, `better than`)
             // states no comparison and licenses nothing.
-            matches!(words, [.., "longer" | "shorter", "than"]).then_some(2)
+            matches!(words, [.., "longer" | "shorter", "than"]).then_some((2, true))
         }
         HeadWords::Spanish => {
             if let Some((taken, _)) = crate::time::comparison_cue(words) {
                 let cue = &words[words.len() - taken..];
                 if cue.iter().any(|w| SPANISH.contains(w)) {
-                    return Some(taken);
+                    return Some((taken, false));
                 }
             }
-            matches!(words, [.., "más" | "mas" | "menos", "de"]).then_some(2)
+            matches!(words, [.., "más" | "mas" | "menos", "de"]).then_some((2, false))
         }
-        HeadWords::Dutch => matches!(words, [.., "meer" | "minder" | "langer" | "korter", "dan"]).then_some(2),
+        HeadWords::Dutch => matches!(words, [.., "meer" | "minder" | "langer" | "korter", "dan"]).then_some((2, false)),
     }
 }
 
@@ -281,11 +345,8 @@ fn head_words_at<'a>(c: &Ctx<'a>) -> (Vec<&'a str>, Vec<usize>) {
 /// days`), so the second part is more of the same stated length. A
 /// different word for the unit keeps its own reading: `3 months and a
 /// quarter` is the and-a-quarter fraction, not 6 months.
-fn same_unit_word(v: &[Value], c: &Ctx<'_>, words: &Lexicon, unit: Dim) -> bool {
-    let second = (c.start + 1..c.end)
-        .rev()
-        .find(|&pos| c.chart.starting_at(pos).any(|(_, n)| n.end as usize == c.end && n.value == v[1]));
-    let Some(mut first) = second else { return false };
+fn same_unit_word(c: &Ctx<'_>, second: usize, words: &Lexicon, unit: Dim) -> bool {
+    let mut first = second;
     while first > c.start && (matches!(c.word(first - 1), "and" | "y" | "en") || c.is_punct(first - 1, ',')) {
         first -= 1;
     }
