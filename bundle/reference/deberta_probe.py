@@ -106,12 +106,16 @@ def check_driver(compiled, result, version):
         raise ValueError(f"compiled by {compiler}, not the driver compiler")
 
 
-def build(core, sources, config, version, result, *, cached=False):
+def build(core, sources, config, version, result, *, cached=False, devices=None):
     """Verify each driver submission before running the first frame.
 
-    Timing is stamped only after the submission check passes: a rejected
-    record keeps its device and compiler metadata but no timing keys.
+    A reimported build passes `devices`, what the fresh build ran on.
+    Timing is stamped only after every check of the submission passes,
+    the device it shares with the other stages and with the fresh build
+    included: a rejected record keeps its device and compiler metadata
+    but no timing keys.
     """
+    key = "import_ms" if cached else "compile_ms"
     if len(sources) > 1:
         result["stages"] = []
     models = []
@@ -121,19 +125,19 @@ def build(core, sources, config, version, result, *, cached=False):
             record = {"stage": index}
             result["stages"].append(record)
         if cached:
-            model, import_ms = timed(lambda: core.import_model(source, "NPU", config))
+            model, elapsed = timed(lambda: core.import_model(source, "NPU", config))
             check_device(model, record, version)
-            record["import_ms"] = import_ms
         else:
-            model, compile_ms = timed(lambda: core.compile_model(
+            model, elapsed = timed(lambda: core.compile_model(
                 source, "NPU", {**config, npu.bypass_umd_caching: True}))
             check_driver(model, record, version)
-            record["compile_ms"] = compile_ms
         if result.setdefault("devices", record["devices"]) != record["devices"]:
             raise ValueError("stages changed execution device")
+        if devices is not None and record["devices"] != devices:
+            raise ValueError("cached model changed execution device")
+        record[key] = elapsed
         models.append(model)
     if len(models) > 1:
-        key = "import_ms" if cached else "compile_ms"
         result[key] = sum(record[key] for record in result["stages"])
     return models
 
@@ -177,10 +181,8 @@ def run(core, root, report, layers_per_stage=None, use_finite_mask=False):
 
     report["stage"] = "import"
     cached = report["cached"] = {}
-    models = build(core, blobs, config, version, cached, cached=True)
+    models = build(core, blobs, config, version, cached, cached=True, devices=fresh["devices"])
     del blobs
-    if cached["devices"] != fresh["devices"]:
-        raise ValueError("cached model changed execution device")
     report["stage"] = "cached inference"
     replay(models, cases, cached)
     del models

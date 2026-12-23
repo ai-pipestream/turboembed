@@ -143,7 +143,12 @@ class ProbeTest(unittest.TestCase):
         with patch("bundle.reference.deberta_probe.split_encoder", return_value=[object(), object()]):
             with self.assertRaisesRegex(ValueError, "changed execution device"):
                 self.invoke(layers_per_stage=1)
-        self.assertEqual(self.read()["fresh"]["stages"][1]["devices"], ["NPU.1"])
+        first, second = self.read()["fresh"]["stages"]
+        self.assertEqual(second["devices"], ["NPU.1"])
+        # The stage on another device is rejected: only the accepted stage is timed.
+        self.assertIn("compile_ms", first)
+        self.assertNotIn("compile_ms", second)
+        self.assertNotIn("compile_ms", self.read()["fresh"])
         self.fresh.assert_not_called()
 
     def test_intermediate_failure_stops_before_next_stage(self):
@@ -218,9 +223,14 @@ class ProbeTest(unittest.TestCase):
     def test_changed_cached_device(self):
         self.fresh.side_effect = self.predict
         self.cached.get_property.side_effect = self.properties(["NPU.1"], None)
-        with self.assertRaisesRegex(ValueError, "changed execution device"):
+        with self.assertRaisesRegex(ValueError, "cached model changed execution device"):
             self.invoke()
         self.cached.assert_not_called()
+        report = self.read()
+        self.assertEqual((report["status"], report["stage"]), ("failed", "import"))
+        # The import on another device than the fresh build is rejected, so it is not timed.
+        self.assertEqual(report["cached"], {"devices": ["NPU.1"], "compiler_version": 34})
+        self.assertGreaterEqual(report["fresh"]["compile_ms"], 0)
 
     def test_reject_cached_fallback(self):
         for devices, version in [(["CPU", "NPU"], 34), (["NPU"], 99)]:
@@ -330,6 +340,81 @@ class BuildTimingTest(unittest.TestCase):
         self.assertNotIn("compile_ms", second)
         self.assertNotIn("compile_ms", result)
         self.assertEqual(second["devices"], ["NPU"])
+
+    def loads(self):
+        """Each way to load a submission: (cached, the core call, its timing key, a model's compiler type)."""
+        return ((False, self.core.compile_model, "compile_ms", npu.CompilerType.DRIVER),
+                (True, self.core.import_model, "import_ms", None))
+
+    def test_stage_on_another_device_has_no_timing(self):
+        for cached, load, key, compiler in self.loads():
+            with self.subTest(cached=cached):
+                load.side_effect = [self.compiled(["NPU.0"], compiler), self.compiled(["NPU.1"], compiler)]
+                result = {}
+                with self.assertRaisesRegex(ValueError, "stages changed execution device"):
+                    build(self.core, ["first", "second"], self.config, self.version, result, cached=cached)
+                first, second = result["stages"]
+                self.assertIn(key, first)
+                self.assertNotIn(key, second)
+                self.assertNotIn(key, result)
+                self.assertEqual((first["devices"], second["devices"]), (["NPU.0"], ["NPU.1"]))
+
+    def test_import_on_another_device_than_the_fresh_build_has_no_timing(self):
+        self.core.import_model.return_value = self.compiled(["NPU.1"], None)
+        result = {}
+        with self.assertRaisesRegex(ValueError, "cached model changed execution device"):
+            build(self.core, ["blob"], self.config, self.version, result, cached=True, devices=["NPU.0"])
+        self.assertEqual(result, {"devices": ["NPU.1"], "compiler_version": self.version})
+
+        # The first stage already runs elsewhere: it is rejected before the next one is imported.
+        self.core.import_model.reset_mock()
+        result = {}
+        with self.assertRaisesRegex(ValueError, "cached model changed execution device"):
+            build(self.core, ["first", "second"], self.config, self.version, result, cached=True, devices=["NPU.0"])
+        self.assertEqual(result["stages"], [{"stage": 1, "devices": ["NPU.1"], "compiler_version": self.version}])
+        self.assertNotIn("import_ms", result)
+        self.assertEqual(self.core.import_model.call_count, 1)
+
+    def test_import_on_the_fresh_device_keeps_timing(self):
+        self.core.import_model.side_effect = [self.compiled(["NPU.0"], None), self.compiled(["NPU.0"], None)]
+        result = {}
+        build(self.core, ["first", "second"], self.config, self.version, result, cached=True, devices=["NPU.0"])
+        self.assertEqual(result["import_ms"], sum(record["import_ms"] for record in result["stages"]))
+        self.assertEqual(result["devices"], ["NPU.0"])
+
+    def test_refused_load_propagates_with_no_timing(self):
+        for cached, load, key, compiler in self.loads():
+            with self.subTest(cached=cached, stages=1):
+                load.side_effect = RuntimeError("Unsupported GatherElements")
+                result = {}
+                with self.assertRaisesRegex(RuntimeError, "Unsupported GatherElements"):
+                    build(self.core, ["source"], self.config, self.version, result, cached=cached)
+                self.assertEqual(result, {})
+            with self.subTest(cached=cached, stages=2):
+                load.side_effect = [self.compiled(compiler=compiler), RuntimeError("DEVICE_LOST")]
+                result = {}
+                with self.assertRaisesRegex(RuntimeError, "DEVICE_LOST"):
+                    build(self.core, ["first", "second"], self.config, self.version, result, cached=cached)
+                first, second = result["stages"]
+                self.assertIn(key, first)
+                self.assertEqual(second, {"stage": 2})
+                self.assertNotIn(key, result)
+
+    def test_raising_property_propagates_with_no_timing(self):
+        # A fresh compile that answers no compiler type, as a reimported blob does.
+        self.core.compile_model.return_value = self.compiled(compiler=None)
+        result = {}
+        with self.assertRaisesRegex(RuntimeError, "Unsupported configuration key"):
+            build(self.core, ["graph"], self.config, self.version, result)
+        self.assertEqual(result, {"devices": ["NPU"], "compiler_version": self.version})
+
+        lost = MagicMock()
+        lost.get_property.side_effect = RuntimeError("DEVICE_LOST")
+        self.core.import_model.return_value = lost
+        result = {}
+        with self.assertRaisesRegex(RuntimeError, "DEVICE_LOST"):
+            build(self.core, ["blob"], self.config, self.version, result, cached=True)
+        self.assertEqual(result, {})
 
     def test_accepted_submissions_keep_timing(self):
         fresh_model = self.compiled()
