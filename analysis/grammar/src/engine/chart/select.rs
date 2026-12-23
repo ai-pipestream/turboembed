@@ -137,7 +137,6 @@ impl Parser {
         if output == Output::Time {
             yield_to_endpoint_readings(&self.chart, &self.times, &mut self.cands);
             cut_range_tails(&self.chart.nodes, lex, &self.times, &mut self.cands);
-            cut_range_heads(&self.chart.nodes, lex, &self.times, &mut self.cands);
         }
         let nodes = &self.chart.nodes;
         // Reserved candidates are taken before all others.
@@ -159,6 +158,9 @@ impl Parser {
             let end = lex.partition_point(|l| l.start < span.end);
             self.taken[start..end].fill(true);
         }
+        if output == Output::Time {
+            yield_range_heads(nodes, lex, &self.times, &self.taken, &mut self.cands);
+        }
         let from = out.len();
         for cand in &self.cands {
             let node = &nodes[cand.id as usize];
@@ -175,7 +177,7 @@ impl Parser {
             } else {
                 out.push(Mention {
                     start: cand.start,
-                    end: cand.end.min(lex[node.end as usize - 1].end),
+                    end: lex[node.end as usize - 1].end,
                     value: cand.value,
                     node: cand.id,
                 });
@@ -237,35 +239,74 @@ fn cut_range_tails(nodes: &[Node], lex: &[Lexeme], times: &Interned, cands: &mut
     }
 }
 
-/// Gives the first day of each candidate day range back to the range
-/// when a longer bound candidate starts before the range and reads that
-/// day with a time of day (`after 3pm, july 1 to july 5`). The bound then
-/// ends before the range and keeps only its time, with its cue
-/// ([`range_head`]), so the whole range survives beside it.
-fn cut_range_heads(nodes: &[Node], lex: &[Lexeme], times: &Interned, cands: &mut [Cand]) {
+/// Gives the first day of a candidate day range back to the range when
+/// a bound candidate starts before the range and reads that day with a
+/// time of day joined to it by punctuation (`after 3pm, july 1` in
+/// `after 3pm, july 1 to july 5`). The bound is dropped, with each
+/// candidate inside it that reaches into the range (`3pm, july 1`), so
+/// the bound's cue and time alone (`after 3pm`, [`range_head`]) and the
+/// whole range are selected instead.
+///
+/// The bound keeps the day unless both can stand without it. Its time
+/// must be a candidate of its own that starts with the bound and has
+/// only punctuation between it and the range: a word (`after 3pm on
+/// july 1`) or nothing (`after 3pm tomorrow`) ties the time to the day.
+/// The range must be free of the reserved spans and ranked before every
+/// other candidate that overlaps it. `cands` is in selection order. A
+/// bound or a range the grammar reserved ([`Grammar::reserve_time`]) is
+/// left as it is.
+fn yield_range_heads(nodes: &[Node], lex: &[Lexeme], times: &Interned, taken: &[bool], cands: &mut Vec<Cand>) {
+    let extent = |c: &Cand| c.first as usize..lex.partition_point(|l| l.start < c.end);
+    let mut dropped = false;
     for i in 0..cands.len() {
-        if cands[i].id == NONE {
+        let bound = cands[i];
+        if bound.id == NONE || bound.reserved {
             continue;
         }
-        let reading = &nodes[cands[i].id as usize];
-        let Some(value) = times.get(&reading.value) else { continue };
+        let Some(value) = times.get(&bound.value) else { continue };
+        let reading = &nodes[bound.id as usize];
+        let inside = extent(&bound);
         for j in 0..cands.len() {
-            if cands[j].reserved {
+            let whole = cands[j];
+            if whole.reserved {
                 continue;
             }
-            let Some(range) = nodes.get(cands[j].id as usize) else { continue };
-            if !(reading.start < range.start && range.start < reading.end) {
+            let Some(range) = nodes.get(whole.id as usize) else { continue };
+            if !(bound.first < range.start && range.start < reading.end && reading.end < range.end) {
                 continue;
             }
-            let Some(days) = times.get(&range.value) else { continue };
+            let Some(days) = times.get(&whole.value) else { continue };
             let RangeHead::Rest(rest) = range_head(days, value) else { continue };
-            let last = (cands[i].first..range.start).rev().find(|&k| lex[k as usize].kind != Kind::Punct);
-            let Some(last) = last else { continue };
-            let cand = &mut cands[i];
-            cand.end = lex[last as usize].end;
-            cand.value = times.intern(rest);
+            let start = range.start as usize;
+            let alone = |c: &Cand| {
+                let end = extent(c).end;
+                c.id != NONE
+                    && c.first == bound.first
+                    && end < start
+                    && lex[end..start].iter().all(|l| l.kind == Kind::Punct)
+                    && times.get(&c.value) == Some(rest)
+            };
+            let span = extent(&whole);
+            // A candidate inside the bound goes with it.
+            let within = |c: &Cand| !c.reserved && inside.start <= c.first as usize && extent(c).end <= inside.end;
+            let beaten = cands[..j].iter().any(|c| {
+                let other = extent(c);
+                c.id != NONE && other.start < span.end && span.start < other.end && !within(c)
+            });
+            if beaten || taken[span].iter().any(|&t| t) || !cands.iter().any(alone) {
+                continue;
+            }
+            for c in cands.iter_mut() {
+                if c.id != NONE && within(c) && (c.first as usize) < start && start < extent(c).end {
+                    c.id = NONE;
+                }
+            }
+            dropped = true;
             break;
         }
+    }
+    if dropped {
+        cands.retain(|c| c.id != NONE);
     }
 }
 
