@@ -21,13 +21,17 @@ fn b_dur_and_half(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// with the point the length moves to, as English `> 3 days ago` and `< 3
 /// days later` do: the length declines so the sign takes the point.
 /// `vanaf` moves the length only from a point (`vanaf nu`, `vanaf 1
-/// juli`); before any other word (`> 5 uur vanaf Brussel`) the sign keeps
-/// its length.
+/// juli`); before any other word (`> 5 uur vanaf Brussel`) or a period
+/// (`vanaf juli`) the sign keeps its length.
 fn b_signed_length(v: &[Value], c: &Ctx<'_>, relation: turbo_analysis_layers::Relation) -> Option<Value> {
+    // A month, a week or a year after `vanaf` opens a period and moves
+    // nothing (`> 5 uur vanaf juli`): only a day is a point.
+    let a_day = |v: &Value| crate::lang::en::time::plain(c, v).is_some_and(|p| p.date.is_day());
     let from_a_point = |at: usize| {
         at < c.lexed.len()
             && (c.word(at) == "nu"
-                || [DATE, DT, CLOCK, HOL, DPOINT].iter().any(|&dim| c.nodes_at(at, dim).next().is_some()))
+                || [DT, CLOCK, HOL].iter().any(|&dim| c.nodes_at(at, dim).next().is_some())
+                || [DATE, DPOINT].iter().any(|&dim| c.nodes_at(at, dim).any(|n| a_day(&n.value))))
     };
     let moves = |next: usize| match c.word(next) {
         "geleden" | "later" => true,

@@ -16,6 +16,11 @@ pub(crate) fn es_walk_crossing(text: &str, starts: &[u32], ends: &[u32], lo: usi
     if word(lo - 1).eq_ignore_ascii_case("antes") {
         return true;
     }
+    // `u` joins two counts before an o sound (`7 u 8 días antes de`), as
+    // `o` does: the window keeps the first count so the span stays whole.
+    if lo >= 2 && word(lo - 1).eq_ignore_ascii_case("u") && word(lo - 2).bytes().all(|b| b.is_ascii_digit()) {
+        return true;
+    }
     (lo >= 2
         && (word(lo - 1).eq_ignore_ascii_case("de") || word(lo - 1).eq_ignore_ascii_case("del"))
         && word(lo - 2).eq_ignore_ascii_case("antes"))
