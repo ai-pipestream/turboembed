@@ -272,10 +272,14 @@ for job in lint gate-tests; do
     exit 1
   fi
 done
+# The lint job runs its checks through scripts/lane-lint.sh, as a machine
+# does (docs/ci-shortcuts.md); the tree suites run there, once.
 tree='-p turbo-bench -p turbo-pins --test tree'
-[[ $(grep -Fc -- "$tree" "$workflow") == 1 ]]
-job_body lint | grep -F 'scripts/test-in-scratch.sh' | grep -F -- "$tree" >/dev/null
-job_body lint | grep -F 'rmdir "$TEST_SCRATCH"' >/dev/null
+lane_lint="$(dirname "$0")/lane-lint.sh"
+job_body lint | grep -Fx '        run: scripts/lane-lint.sh' >/dev/null
+[[ $(cat "$workflow" "$lane_lint" | grep -Fc -- "$tree") == 1 ]]
+grep -F 'scripts/test-in-scratch.sh' "$lane_lint" | grep -F -- "$tree" >/dev/null
+grep -Fx 'rmdir "$TEST_SCRATCH"' "$lane_lint" >/dev/null
 
 # proto and backends-linux go to TURBO_CI_LINUX_FULL off pull requests, and
 # that image's CUDA toolkit is the one backends-linux builds against.
