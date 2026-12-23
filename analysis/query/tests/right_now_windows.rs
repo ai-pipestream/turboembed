@@ -273,8 +273,13 @@ fn every_joining_qualifier_and_a_following_of_refuse_the_present() {
         ("at the moment of impact", Vec::new()),
         ("at the present time of year", Vec::new()),
         ("at present of year", Vec::new()),
+        ("at this time of spring", Vec::new()),
+        ("at this time of morning", vec![("morning".to_owned(), QueryComparisonOp::Range, Some(28800), Some(43200))]),
+        ("at this time of evening", vec![("evening".to_owned(), QueryComparisonOp::Range, Some(57600), Some(72000))]),
         ("at this time", vec![range("at this time", "2026-07-14T00:00:00", "2026-07-14T00:00:01")]),
         ("at the moment", vec![range("at the moment", "2026-07-14T00:00:00", "2026-07-14T00:00:01")]),
+        ("at present", vec![range("at present", "2026-07-14T00:00:00", "2026-07-14T00:00:01")]),
+        ("at the minute", vec![range("at the minute", "2026-07-14T00:00:00", "2026-07-14T00:00:01")]),
     ];
     let mut failures = Vec::new();
     for language in ["en", "es"] {
@@ -323,5 +328,54 @@ fn the_guard_does_not_over_refuse_the_present() {
     assert_eq!(free, "", "at this time of");
     let (_, free) = rows(&en, "at the present time of writing");
     assert_eq!(free, "writing", "at the present time of writing");
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// An `-ing` noun of the time lexicon after `of` is a noun complement
+/// like `year`, not a gerund: `spring` refuses the present outright
+/// and `morning` leaves only its own part of the day, through both
+/// public query APIs. A true gerund the time grammar does not list
+/// (`writing`) keeps the present, as does every bare phrase of the
+/// newly routed rules.
+#[test]
+fn an_ing_time_noun_after_of_is_no_gerund() {
+    use turbo_query::QueryAnalysisProfile;
+    let reference = DateTime::parse("2026-07-14T17:51:43").unwrap();
+    let one = OnePassQueryAnalyzer::builder().with_reference_datetime(reference).build().unwrap();
+    let profile = QueryAnalysisProfile::with_reference_datetime(reference);
+    let now = || (Some(local("2026-07-14T17:51:43")), Some(local("2026-07-14T17:51:44")));
+    type TemporalRow<'a> = (&'a str, Option<i64>, Option<i64>);
+    let cases: &[(&str, Vec<TemporalRow<'_>>)] = &[
+        ("at this time of spring", Vec::new()),
+        ("at this time of morning", vec![("morning", Some(28800), Some(43200))]),
+        ("at the present time of writing", vec![("at the present time", now().0, now().1)]),
+        ("at present", vec![("at present", now().0, now().1)]),
+        ("at the minute", vec![("at the minute", now().0, now().1)]),
+    ];
+    let mut failures = Vec::new();
+    for (query, want) in cases {
+        let one_rows: Vec<_> = one
+            .analyze(query)
+            .unwrap()
+            .filters
+            .iter()
+            .map(|f| {
+                let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query}: {f:?}") };
+                (f.surface.clone(), t.start_epoch_seconds, t.end_epoch_seconds)
+            })
+            .collect();
+        let profile_result = profile.analyze(query).unwrap();
+        let profile_rows: Vec<_> = profile_result
+            .temporal_filters()
+            .map(|(f, t)| (f.surface.clone(), t.start_epoch_seconds, t.end_epoch_seconds))
+            .collect();
+        let want: Vec<(String, Option<i64>, Option<i64>)> =
+            want.iter().map(|&(s, a, b)| (s.to_owned(), a, b)).collect();
+        for (api, got) in [("one-pass", one_rows), ("profile", profile_rows)] {
+            if got != want {
+                failures.push(format!("{api} {query:?}:\n   got {got:?}\n  want {want:?}"));
+            }
+        }
+    }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

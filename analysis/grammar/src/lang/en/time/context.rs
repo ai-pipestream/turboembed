@@ -222,9 +222,16 @@ pub(super) fn unqualified_present(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
         if c.word(a) == "of" {
             // A noun complement after the `of` ("of year", "of impact")
             // is no present at all; a gerund ("of writing") or nothing
-            // keeps the present reading.
+            // keeps the present reading. An `-ing` word the time
+            // lexicon lists as a time noun ("of spring", "of morning",
+            // "of evening") is such a complement, not a gerund: only
+            // an `-ing` form with a stem that no time entry claims
+            // counts as one.
             let complement = a + 1 < c.lexed.len() && c.joins_previous(a + 1);
-            if complement && !c.word(a + 1).ends_with("ing") {
+            let next = if a + 1 < c.lexed.len() { c.word(a + 1) } else { "" };
+            let gerund =
+                next.len() > 4 && next.ends_with("ing") && ENGLISH_QUERY_TIMES.lexicon().lookup(next).is_empty();
+            if complement && !gerund {
                 return None;
             }
         } else {
