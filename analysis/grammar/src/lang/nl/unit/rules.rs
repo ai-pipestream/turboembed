@@ -2,6 +2,7 @@ use super::*;
 use crate::dec::Dec;
 use crate::engine::{Build, Item, glued, glued_word, node, node_if, opt_word, word};
 use crate::lang::nl::{DOZEN, NEG_WORD, NUM, SCALE};
+use crate::lang::signed_amount::{b_negated, unsigned};
 use crate::unit::{Angle, Area, CurrencyUnit, Generic, Volume};
 use crate::value::Quantity;
 use lexicon::Words;
@@ -325,6 +326,8 @@ pub(super) const RULES: &[Rule] = &[
     r("nl_unit_rate", UNIT, &[node(UNIT), word("per"), node(TIME)], speed::<Words>),
     r("nl_unit_rate_slash", UNIT, &[node(UNIT), word("/"), node(TIME)], speed::<Words>),
     r("nl_unit_amount", QTY, &[node(NUM), node(UNIT)], amount),
+    r("nl_unit_neg_sign", QTY, &[word("-"), node_if(QTY, unsigned)], b_negated),
+    r("nl_unit_neg_minus_sign", QTY, &[word("\u{2212}"), node_if(QTY, unsigned)], b_negated),
     r("nl_unit_half", QTY, &[word("een"), word("halve"), node(UNIT)], |v, ctx| {
         with_unit(Dec::new(5, 1)?, v[0].unit()?, ctx)
     }),

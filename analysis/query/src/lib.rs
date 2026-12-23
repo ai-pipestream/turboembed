@@ -439,11 +439,17 @@ impl turbo_analysis::Annotator for QueryCursorNumericAnnotator {
                 let mut sm = turbo_analysis_layers::Money::new(view.id());
                 notation_fallback::scan_money(&self.money, self.secondary.as_ref().map(|s| &s.0), sub_text, &mut sm);
                 for (ix, sp) in sm.spans.iter() {
-                    let m = sm.get(ix);
-                    money.push_with_per(
-                        turbo_analysis_layers::MoneyMention { span: Span::new(sp.start + off, sp.end + off), ..m },
-                        sm.per.get(ix.get()),
-                    );
+                    let mut m = sm.get(ix);
+                    m.span = Span::new(sp.start + off, sp.end + off);
+                    // The query tokenizer drops a `-` token, so a window
+                    // can open right after the sign of its first amount.
+                    if !m.negative
+                        && let Some(at) = sign_before(text, m.span.start as usize)
+                    {
+                        m.span.start = at as u32;
+                        m.negative = m.coefficient.bytes().any(|b| b != b'0');
+                    }
+                    money.push_with_per(m, sm.per.get(ix.get()));
                 }
             }
             if sub_text.contains("hour") || sub_text.contains("min") || sub_text.contains("hr") {
@@ -491,6 +497,17 @@ impl turbo_analysis::Annotator for QueryCursorNumericAnnotator {
             })
             .finish()
     }
+}
+
+/// Where the minus (`-` or U+2212) glued to the amount at byte `start`
+/// begins, when the scanner's own [`turbo_numeric::scan::sign_boundary_before`]
+/// lets one open there: `5%-10%`, `under-50 dollars` and `$5-$10` hold no
+/// sign, and neither does a run of dashes (`--5 dollars`).
+fn sign_before(text: &str, start: usize) -> Option<usize> {
+    let minus = ['-', '\u{2212}'];
+    let head = text.get(..start)?.strip_suffix(minus)?;
+    let opens = turbo_numeric::scan::sign_boundary_before(text, head.len());
+    (opens && !head.ends_with(minus)).then_some(head.len())
 }
 
 #[cfg(test)]

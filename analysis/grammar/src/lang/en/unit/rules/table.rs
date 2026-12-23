@@ -128,8 +128,12 @@ pub static RULES: &[Rule] = &[
         b_feet_inch_marks,
     ),
     r("qty_feet_prime", QTY, 0, &[node(NUM), glued_word("′")], b_feet_mark),
+    r("qty_neg_sign", QTY, 0, &[word("-"), node_if(QTY, unsigned)], b_negated),
+    r("qty_neg_minus_sign", QTY, 0, &[word("\u{2212}"), node_if(QTY, unsigned)], b_negated),
     // Money.
     r("money_after", MONEY, 0, &[node(NUM), node(CUR)], b_amount_unit),
+    r("money_neg_sign", MONEY, 0, &[word("-"), glued_if(MONEY, unsigned)], b_negated),
+    r("money_neg_minus_sign", MONEY, 0, &[word("\u{2212}"), glued_if(MONEY, unsigned)], b_negated),
     r("money_hyphen", MONEY, 0, &[node(NUM), glued_word("-"), glued(CUR)], b_amount_unit),
     r("money_before", MONEY, 0, &[node(CURP), node(NUM)], b_unit_amount),
     r("money_neg_before", MONEY, 0, &[node(NEG_WORD), node(CURP), node_if(NUM, non_negative)], b_neg_unit_amount),

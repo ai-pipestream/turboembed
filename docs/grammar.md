@@ -164,6 +164,15 @@ What the rules read, by kind:
   before a digit number when the sign starts the text, follows whitespace
   or an opening bracket or quote, and does not follow a number (`5 - 10`
   is a range, `SCP-173` and `+1-222` hold no negative number).
+  Before an amount in a unit or a currency only a dash that touches it
+  is a minus in English, Spanish and Dutch, in documents and in queries,
+  for digits, words and currency signs and with a rate or a half after
+  it: `-5 dollars`, `-$5`, `-five dollars per hour` and `-cinco euros y
+  medio` are negative. A dash set off by a space separates or lists, so
+  `laptop - 500 dollars`, `- 5 dollars and a half` and `- 2 pounds of
+  flour` are positive, and a dash glued to the word or number before it
+  joins (`under-50 dollars`, `5-10 euros`). A temperature in digits
+  keeps the spaced minus (`- 20 °C`), and an age takes no sign.
 - Fractions in words: a spelled numerator and an ordinal denominator,
   with one taking the singular and anything else the plural (`one
   fifth`, `three fifths`, `twenty twenty-fifths`); `a` or `an` and a
@@ -1073,7 +1082,7 @@ where they choose a reading:
   (`hundred and`, a blank line and `5 dollars and a half per hour` is
   5.5 dollars per hour), and a sign or a negation word after a number word that is
   no hundred or scale signs the money (`twenty -5 dollars and a half`
-  is -5.5 dollars). A numeral
+  is -5.5 dollars; with a space after the dash it is 5.5). A numeral
   grouped in threes, or with commas the Indian way, is a whole count as
   its digits are
   where the profile reads its mark as grouping: `1,200 dollars and a
