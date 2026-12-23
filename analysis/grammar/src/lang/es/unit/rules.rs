@@ -1,7 +1,7 @@
 use super::*;
 use crate::dec::Dec;
 use crate::engine::{Build, Item, glued, glued_word, node, node_if, opt_glued_word, opt_word, word};
-use crate::lang::es::{NUM, SCALE, menos_negates};
+use crate::lang::es::{NUM, SCALE, counts, menos_negates};
 use crate::unit::{Area, Minor, Volume};
 use lexicon::Words;
 
@@ -50,6 +50,11 @@ fn prefix_amount_at(v: &[Value], ctx: &Ctx<'_>, at: usize, negated: bool) -> Opt
     // A half the number took in before a unit of its own is that
     // unit's: `menos €5 y medio litro` splits as its word twin does.
     if crate::lang::half_ends_before_own_unit(ctx, "y") {
+        return None;
+    }
+    // A unit right after its own count closes that amount: `10 euros
+    // menos 5 euros` is no `euros menos 5`.
+    if !negated && at + 1 < ctx.end && ctx.word(at + 1) == "menos" && ctx.before().is_some_and(|p| counts(ctx, p)) {
         return None;
     }
     let w = ctx.word(at);
@@ -105,7 +110,7 @@ fn hundredths(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
         ctx.lexeme(i).kind == Kind::Numeral
             && ctx.lexeme(i).glued
             && money_token(ctx, i - 1)
-            && (ctx.start..i - 1).any(|p| ctx.lexeme(p).kind == Kind::Numeral)
+            && (ctx.start..i - 1).any(|p| counts(ctx, p))
     }) {
         return None;
     }

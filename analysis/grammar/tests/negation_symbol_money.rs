@@ -264,6 +264,68 @@ fn glued_half_units_split_from_negated_prefix_money() {
     );
 }
 
+/// Spanish subtraction keeps both amounts in the grammar: a unit
+/// right after its own count closes that amount, so `10 euros menos 5
+/// euros` is no `euros menos 5`. The clock minutes in `veinte €45`
+/// are no amount either, as the digits twin `10 €45` already refuses.
+#[test]
+fn spanish_subtraction_and_clock_minutes_keep_their_amounts() {
+    split(
+        &SPANISH_UNITS,
+        &[
+            ("10 euros menos 5 euros", &[("10 euros", 10.0), ("menos 5 euros", -5.0)]),
+            ("100 euros menos 20", &[("100 euros", 100.0)]),
+            ("10€ menos 5€", &[("10€", 10.0), ("menos 5€", -5.0)]),
+            ("10 EUR menos 5 EUR", &[("10 EUR", 10.0), ("menos 5 EUR", -5.0)]),
+            ("100 dólares menos 20 dólares", &[("100 dólares", 100.0), ("menos 20 dólares", -20.0)]),
+            ("veinte €45", &[("€45", 45.0)]),
+            ("diez €45", &[("€45", 45.0)]),
+            ("10 €45", &[("€45", 45.0)]),
+            ("€5 50", &[("€5 50", 5.5)]),
+            ("cinco euros", &[("cinco euros", 5.0)]),
+            ("menos €5", &[("menos €5", -5.0)]),
+        ],
+    );
+}
+
+/// A tolerance or a negator before the negation word opens no
+/// negation in the grammar, for symbol money and word money alike,
+/// and Dutch `min` does not open one beside a maximum or after a
+/// dash glued to digits.
+#[test]
+fn a_tolerance_negator_maximum_or_dash_opens_no_negation() {
+    split(
+        &ENGLISH_UNITS,
+        &[
+            ("plus or minus $5", &[("$5", 5.0)]),
+            ("plus or minus 5 dollars", &[("5 dollars", 5.0)]),
+            ("non negative $5", &[("$5", 5.0)]),
+            ("non negative 5 dollars", &[("5 dollars", 5.0)]),
+            ("not minus $5", &[("$5", 5.0)]),
+            ("minus $5", &[("minus $5", -5.0)]),
+            ("minus 5 dollars", &[("minus 5 dollars", -5.0)]),
+            ("ten $ 2 and a half liters", &[("ten $", 10.0), ("2 and a half liters", 2.5)]),
+            ("10 USD minus 5 USD", &[("10 USD", 10.0), ("minus 5 USD", -5.0)]),
+            ("100 USD minus 20", &[("100 USD", 100.0)]),
+        ],
+    );
+    split(
+        &DUTCH_UNITS,
+        &[
+            ("min €20 max €50", &[("€20", 20.0), ("€50", 50.0)]),
+            ("max €50, min €20", &[("€50", 50.0), ("€20", 20.0)]),
+            ("min €20/max €50", &[("€20", 20.0), ("€50", 50.0)]),
+            ("plus of min €5", &[("€5", 5.0)]),
+            ("30-min €45", &[("€45", 45.0)]),
+            ("30-min 45 euro", &[("45 euro", 45.0)]),
+            ("min €5", &[("min €5", -5.0)]),
+            ("10 min 5 euro", &[("5 euro", 5.0)]),
+            ("10 euro min 5 euro", &[("10 euro", 10.0), ("min 5 euro", -5.0)]),
+            ("100 euro min 20", &[("100 euro", 100.0)]),
+        ],
+    );
+}
+
 #[test]
 fn dutch_prefix_money_takes_min() {
     whole(

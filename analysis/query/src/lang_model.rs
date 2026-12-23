@@ -97,7 +97,7 @@ pub(crate) fn is_grammar_trigger(lower: &str) -> bool {
             | "céntimos" | "dolar" | "dolares" | "dozen" | "dólar" | "dólares" | "eight" | "eighteen"
             | "eighth" | "eighty" | "eleven" | "fifteen" | "fifth" | "fifty" | "first" | "five"
             | "forty" | "four" | "fourteen" | "fourth" | "gulden" | "guldens" | "half" | "hundred"
-            | "menos" | "million" | "min" | "minus" | "negatief" | "negative" | "nine" | "nineteen" | "ninety"
+            | "menos" | "million" | "minus" | "negatief" | "negative" | "nine" | "nineteen" | "ninety"
             | "once" | "one" | "pair" | "per"
             | "por" | "quarter" | "second" | "seven" | "seventeen" | "seventy" | "six" | "sixteen"
             | "sixty" | "ten" | "tenth" | "third" | "thirteen" | "thirty" | "thousand" | "three"

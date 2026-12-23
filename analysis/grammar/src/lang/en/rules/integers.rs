@@ -92,7 +92,27 @@ pub(in crate::lang) fn trillions(v: &[Value], ctx: &Ctx<'_>, plural: &str) -> Op
     suffix(v, 12)
 }
 
-pub(in crate::lang) fn b_neg_word(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
+/// Whether the negation word at lexeme `at` (`minus`, `negative`,
+/// `min`) opens a negation. A tolerance before it does not: `plus or
+/// minus $5` and `plus of min €5` hold no negative amount. A negator
+/// before it does not either: `non negative $5` and `not minus $5`
+/// are the amount itself, and a dash says the same
+/// (`non-negative $5`).
+pub(in crate::lang) fn neg_word_opens(ctx: &Ctx<'_>, at: usize) -> bool {
+    let Some(mut p) = at.checked_sub(1) else { return true };
+    if ctx.is_punct(p, '-') && ctx.lexeme(p).glued && p > 0 {
+        p -= 1;
+    }
+    if matches!(ctx.word(p), "non" | "not") {
+        return false;
+    }
+    !(matches!(ctx.word(p), "or" | "of") && p > 0 && ctx.word(p - 1) == "plus")
+}
+
+pub(in crate::lang) fn b_neg_word(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
+    if !neg_word_opens(ctx, ctx.start) {
+        return None;
+    }
     let n = num(&v[1]);
     Some(Value::Num(Num { value: n.value.negated(), flags: n.flags | SPELLED, ..n }))
 }

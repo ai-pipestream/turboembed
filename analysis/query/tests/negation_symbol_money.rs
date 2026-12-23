@@ -1,9 +1,11 @@
 //! A negation word right before money written with a currency symbol
 //! or code keeps its sign, as it does before money written with a
 //! currency word: `minus $5 and a half` is -5.5 USD over the whole
-//! query, in English, Spanish and Dutch. Dutch `min` directly before
-//! money is that negation, as it is before word money (`min 5 euro`),
-//! never a minimum; English `min` keeps its minimum reading.
+//! query, in English, Spanish and Dutch. Dutch `min` before money is
+//! that negation where the amount's own grammar cue carries it
+//! (`min € 5 en een half`); a bare `min €5` with no such cue is the
+//! minimum it is on main, as it is beside a maximum. English `min`
+//! keeps its minimum reading.
 //! Reference date 2026-07-14.
 
 use turbo_query::{
@@ -108,6 +110,10 @@ fn spanish_menos_before_symbol_money_keeps_the_sign() {
     );
 }
 
+/// Dutch `min` negates where the amount's own grammar cue carries it:
+/// the halved issue row and its word twin, and the minor-unit forms
+/// below. A bare `min €5` with no such cue is the minimum it reads on
+/// main, as English `min $5` is in `english_min_and_at_least_stay_minimums`.
 #[test]
 fn dutch_min_before_money_is_the_negation() {
     let nl = analyzer("nl");
@@ -117,17 +123,24 @@ fn dutch_min_before_money_is_the_negation() {
             // The issue row: no longer a minimum of +5.5.
             ("min € 5 en een half", -5.5, "EUR"),
             ("min €5 en een half", -5.5, "EUR"),
-            ("min €5", -5.0, "EUR"),
-            ("min € 5", -5.0, "EUR"),
-            ("min $5", -5.0, "USD"),
             ("negatief €5", -5.0, "EUR"),
-            // The word-money twins, with and without the half.
+            // The word-money twin with the half.
             ("min 5 euro en een half", -5.5, "EUR"),
-            ("min 5 euro", -5.0, "EUR"),
         ],
     );
+    for query in ["min €5", "min € 5", "min 5 euro"] {
+        assert_eq!(
+            money(&nl, query),
+            ((query.to_owned(), QueryComparisonOp::Gte, 5.0, "EUR".to_owned()), String::new()),
+            "{query}"
+        );
+    }
+    assert_eq!(
+        money(&nl, "min $5"),
+        (("min $5".to_owned(), QueryComparisonOp::Gte, 5.0, "USD".to_owned()), String::new())
+    );
     let ((surface, op, amount, _), free) = money(&nl, "min € 0");
-    assert_eq!((surface.as_str(), op, amount, free.as_str()), ("min € 0", QueryComparisonOp::Eq, 0.0, ""));
+    assert_eq!((surface.as_str(), op, amount, free.as_str()), ("min € 0", QueryComparisonOp::Gte, 0.0, ""));
 }
 
 /// The symbol and word spellings of one amount give the same value in
@@ -229,15 +242,16 @@ fn a_half_before_its_own_unit_splits_from_negated_symbol_money() {
 }
 
 /// A cents count after Dutch money a negation word opens does not take
-/// the amount back unsigned: `min €5 één` is the signed -5 with `één`
-/// free, and a named minor unit goes under the sign, so `min €5 één
-/// cent` is -5.01 and `min €5 en 50 cent` -5.50, through both query
-/// APIs. The grammar still reads plain `€5 één` as 5.01, as the
-/// grammar suite pins.
+/// the amount back unsigned: a named minor unit goes under the sign,
+/// so `min €5 één cent` is -5.01 and `min €5 en 50 cent` -5.50,
+/// through both query APIs, never an unsigned 5.01. The bare count in
+/// `min €5 één` carries no minor-unit cue, so the minimum of the bare
+/// form stands with `één` free. The grammar still reads plain `€5
+/// één` as 5.01, as the grammar suite pins.
 #[test]
 fn a_dutch_cents_count_does_not_unsigned_negated_money() {
     let nl = analyzer("nl");
-    assert_eq!(money(&nl, "min €5 één"), (("min €5".to_owned(), Eq, -5.0, "EUR".to_owned()), "één".to_owned()));
+    assert_eq!(money(&nl, "min €5 één"), (("min €5".to_owned(), Gte, 5.0, "EUR".to_owned()), "één".to_owned()));
     for (query, amount) in [("min €5 één cent", -5.01), ("min €5 en 50 cent", -5.5), ("min 5 euro en 50 cent", -5.5)]
     {
         assert_eq!(money(&nl, query), ((query.to_owned(), Eq, amount, "EUR".to_owned()), String::new()), "{query}");

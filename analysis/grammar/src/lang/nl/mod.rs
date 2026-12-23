@@ -178,13 +178,40 @@ pub(crate) fn keep(rules: &[Rule], output: Output, node: &Node, ctx: &Ctx<'_>) -
     }
 }
 
+/// Whether the lexeme at `i` is a count: digits or a number word.
+pub(crate) fn counts(ctx: &Ctx<'_>, i: usize) -> bool {
+    ctx.lexeme(i).kind == crate::engine::Kind::Numeral
+        || DUTCH.lexicon().lookup(ctx.word(i)).iter().any(|e| matches!(e.dim, UNIT | TEEN | TENS | HUNDRED | SCALE))
+}
+
 /// Whether the negation word at lexeme `at` opens a negation. `min`
 /// right after digits is minutes, never a sign: `10 min 5 euro` and
-/// `massage 30 min €45` are a length and an amount. After a number
-/// word it still negates (`twintig min 5 euro en een half`).
+/// `massage 30 min €45` are a length and an amount, and a dash glued
+/// between the digits and `min` says the same (`30-min €45`). After a
+/// number word it still negates (`twintig min 5 euro en een half`).
+/// In `plus of min` it is a tolerance, and beside a maximum in the
+/// same clause it is the minimum of that range (`min €20 max €50`,
+/// `max €50, min €20`), never a negative amount.
 pub(crate) fn negation_opens(ctx: &Ctx<'_>, at: usize) -> bool {
+    if ctx.word(at) != "min" {
+        return true;
+    }
     let digits = |i: usize| ctx.lexeme(i).kind == crate::engine::Kind::Numeral;
-    !(ctx.word(at) == "min" && at.checked_sub(1).is_some_and(digits))
+    let after_digits = at.checked_sub(1).is_some_and(digits)
+        || at >= 2 && ctx.is_punct(at - 1, '-') && ctx.lexeme(at - 1).glued && digits(at - 2);
+    let tolerance = at >= 2 && ctx.word(at - 1) == "of" && ctx.word(at - 2) == "plus";
+    !(after_digits || tolerance || maximum_beside(ctx, at))
+}
+
+/// Whether a maximum word stands in the same clause as lexeme `at`,
+/// within a few lexemes on either side: the scan stops at a sentence
+/// end or a paragraph break, not at a comma or a slash.
+fn maximum_beside(ctx: &Ctx<'_>, at: usize) -> bool {
+    const MAXIMA: &[&str] = &["max", "maximaal", "maximum", "hoogstens", "hooguit"];
+    let sentence_end = |i: usize| ctx.punct(i).is_some_and(|c| matches!(c, '.' | ';' | '?' | '!'));
+    let forward = (at + 1..(at + 13).min(ctx.lexed.len())).take_while(|&i| ctx.joins_previous(i) && !sentence_end(i));
+    let backward = (at.saturating_sub(12)..at).rev().take_while(|&i| ctx.joins_previous(i + 1) && !sentence_end(i));
+    forward.chain(backward).any(|i| MAXIMA.contains(&ctx.word(i)))
 }
 
 #[cfg(test)]

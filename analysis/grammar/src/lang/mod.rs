@@ -240,11 +240,13 @@ pub(crate) fn half_ends_before_own_unit(ctx: &crate::engine::Ctx<'_>, link: &str
 ///
 /// A code opens money here only in capitals, as a word that merely
 /// spells one opens none: `all 5 and a half liters` is 5.5 liters.
-/// A sign or code right after digits closes the amount before it, so
+/// A sign or code right after a count closes the amount before it, so
 /// the count after it is free: `20€ 2 y medio litros` is 20 euros and
-/// 2.5 liters, `20 USD 2 and a half liters` 20 dollars and 2.5 liters.
-/// Only a count glued to a sign that stands apart from those digits is
-/// still that sign's: `$20 $2 and a half liters`.
+/// 2.5 liters, `20 USD 2 and a half liters` 20 dollars and 2.5
+/// liters, and a count in words closes it the same way (`ten $ 2
+/// and a half liters`). Only a count glued to a sign that stands
+/// apart from that count is still that sign's: `$20 $2 and a half
+/// liters`.
 pub(crate) fn half_count_is_prefix_money(ctx: &crate::engine::Ctx<'_>) -> bool {
     use crate::engine::Kind;
     use turbo_unicode::category::{GeneralCategory, general_category};
@@ -257,9 +259,18 @@ pub(crate) fn half_count_is_prefix_money(ctx: &crate::engine::Ctx<'_>) -> bool {
     // The letters of a nation dollar (`US$`, `C$`) open with their sign.
     let lettered = sign && ctx.lexeme(before).glued && before > 0 && ctx.lexeme(before - 1).kind == Kind::Word;
     let opener = if lettered { before - 1 } else { before };
-    let closes_amount = opener > 0
-        && ctx.lexeme(opener - 1).kind == Kind::Numeral
-        && !(ctx.lexeme(ctx.start).glued && !ctx.lexeme(opener).glued);
+    // A count ending where the sign or code starts closes its amount
+    // there, in digits or in words: the last word of a spelled count
+    // is a number word (`ten`, `veinte`, `tien`, the `five` of
+    // `twenty five`), which the three number lexicons share dims for.
+    let spelled_count = opener > 0 && {
+        let word = ctx.word(opener - 1);
+        [&en::ENGLISH as &dyn Grammar, &es::SPANISH, &nl::DUTCH]
+            .iter()
+            .any(|g| g.lexicon().lookup(word).iter().any(|e| e.dim.0 <= 5))
+    };
+    let count_before = opener > 0 && (ctx.lexeme(opener - 1).kind == Kind::Numeral || spelled_count);
+    let closes_amount = count_before && !(ctx.lexeme(ctx.start).glued && !ctx.lexeme(opener).glued);
     half_inside && (sign || coded) && !closes_amount
 }
 

@@ -79,6 +79,15 @@ fn prefix_amount_at(unit_v: &Value, num_v: &Value, ctx: &Ctx<'_>, at: usize, neg
     if crate::lang::half_ends_before_own_unit(ctx, "en") {
         return None;
     }
+    // A unit right after its own count closes that amount: `10 euro
+    // min 5 euro` is no `euro min 5`, as in Spanish subtraction.
+    if !negated
+        && at + 1 < ctx.end
+        && matches!(ctx.word(at + 1), "min" | "negatief")
+        && ctx.before().is_some_and(|p| crate::lang::nl::counts(ctx, p))
+    {
+        return None;
+    }
     let w = ctx.word(at);
     let unit = unit_v.unit()?;
     let named = lexicon::WORDS.iter().any(|x| x.word == w && x.unit == unit && x.flags & PREFIX != 0);
@@ -115,7 +124,7 @@ fn hundredths(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
         ctx.lexeme(i).kind == Kind::Numeral
             && ctx.lexeme(i).glued
             && money_token(ctx, i - 1)
-            && (ctx.start..i - 1).any(|p| ctx.lexeme(p).kind == Kind::Numeral)
+            && (ctx.start..i - 1).any(|p| crate::lang::nl::counts(ctx, p))
     }) {
         return None;
     }

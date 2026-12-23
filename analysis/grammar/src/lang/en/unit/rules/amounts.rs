@@ -24,6 +24,17 @@ pub(super) fn b_unit_amount(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     if crate::lang::half_ends_before_own_unit(ctx, "and") {
         return None;
     }
+    // A unit right after its own count closes that amount: `10 USD
+    // minus 5 USD` is no `USD minus 5`, as in Spanish subtraction.
+    let counts = |p: usize| {
+        ctx.lexeme(p).kind == Kind::Numeral || ENGLISH.lexicon().lookup(ctx.word(p)).iter().any(|e| e.dim.0 <= DOZEN.0)
+    };
+    if ctx.start + 1 < ctx.end
+        && matches!(ctx.word(ctx.start + 1), "minus" | "negative")
+        && ctx.before().is_some_and(counts)
+    {
+        return None;
+    }
     quantity(num(&v[1]).value, unit(&v[0]))
 }
 
@@ -33,14 +44,17 @@ pub(super) fn b_unit_amount(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
 /// [`b_unit_amount`], so `minus $5 and a half dollars` splits as its
 /// word twin does.
 pub(super) fn b_neg_unit_amount(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
-    if crate::lang::half_ends_before_own_unit(ctx, "and") {
+    if crate::lang::half_ends_before_own_unit(ctx, "and") || !crate::lang::en::rules::neg_word_opens(ctx, ctx.start) {
         return None;
     }
     quantity(num(&v[2]).value.negated(), unit(&v[1]))
 }
 
 /// `minus $3.5m`: the negated glued multiplier form.
-pub(super) fn b_neg_unit_amount_multiplier(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
+pub(super) fn b_neg_unit_amount_multiplier(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
+    if !crate::lang::en::rules::neg_word_opens(ctx, ctx.start) {
+        return None;
+    }
     let value = num(&v[2]).value;
     if value.is_negative() {
         return None;
@@ -80,11 +94,15 @@ pub(super) fn b_million_code_amount(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
 /// dollars and 50 cents` are -5.50. No other negative amount takes
 /// one.
 pub(super) fn b_major_minor(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
-    if ctx.before().is_some_and(|p| matches!(ctx.word(p), "minus" | "negative")) {
+    if ctx
+        .before()
+        .is_some_and(|p| matches!(ctx.word(p), "minus" | "negative") && crate::lang::en::rules::neg_word_opens(ctx, p))
+    {
         return None;
     }
     let (major, n) = (qty(&v[0]), num(&v[1]));
-    let negated = matches!(ctx.word(ctx.start), "minus" | "negative");
+    let negated =
+        matches!(ctx.word(ctx.start), "minus" | "negative") && crate::lang::en::rules::neg_word_opens(ctx, ctx.start);
     if major.value().is_negative() && !negated {
         return None;
     }
@@ -166,7 +184,10 @@ pub(super) fn b_major_hundredths(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     // Hundredths after money a negation word opens do not read the
     // amount back unsigned, as in [`b_major_minor`]: `minus $5 and
     // 50` keeps the signed `minus $5`.
-    if ctx.before().is_some_and(|p| matches!(ctx.word(p), "minus" | "negative")) {
+    if ctx
+        .before()
+        .is_some_and(|p| matches!(ctx.word(p), "minus" | "negative") && crate::lang::en::rules::neg_word_opens(ctx, p))
+    {
         return None;
     }
     // A dozen count ends in its dozen word and counts items, never
