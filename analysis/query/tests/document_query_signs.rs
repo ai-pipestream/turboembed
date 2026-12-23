@@ -379,8 +379,7 @@ fn apart(lang: &str, rows: &[Apart]) {
 
 /// A negated relation word bounds the other side of the time in a
 /// document, as in a query (#4760): `not before 3pm` is `since` 3pm,
-/// `not after` a clock is `until` it and `not after` a day is `before`
-/// it. The cue joins the relation word on its line; a line break, a
+/// `not after` is `until` it, through its end. The cue joins the relation word on its line; a line break, a
 /// paragraph break and an unresolved mention stay unnegated, as do the
 /// plain readings.
 #[test]
@@ -391,7 +390,7 @@ fn negated_relation_words_read_as_the_query_negates_them() {
         "en",
         &[
             ("not before 3pm", &[("not before 3pm", Since, Gte)]),
-            ("not after 2026-07-14", &[("not after 2026-07-14", Before, Lt)]),
+            ("not after 2026-07-14", &[("not after 2026-07-14", Until, Lt)]),
             ("not after 3pm", &[("not after 3pm", Until, Lte)]),
             ("not later than 3pm", &[("not later than 3pm", Until, Lte)]),
             ("no earlier than july 14", &[("no earlier than july 14", Since, Gte)]),
@@ -414,7 +413,7 @@ fn negated_relation_words_read_as_the_query_negates_them() {
         &[
             ("no antes de las 3", &[("no antes de las 3", Since, Gte)]),
             ("no despues de las 3", &[("no despues de las 3", Until, Lte)]),
-            ("no despues de 2016", &[("no despues de 2016", Before, Lt)]),
+            ("no despues de 2016", &[("no despues de 2016", Until, Lt)]),
             // The plain readings are unchanged.
             ("antes de las 3", &[("antes de las 3", Before, Lt)]),
             ("despues de las 3", &[("despues de las 3", After, Gt)]),
@@ -426,13 +425,47 @@ fn negated_relation_words_read_as_the_query_negates_them() {
         &[
             ("niet voor 3 uur", &[("niet voor 3 uur", Since, Gte)]),
             ("niet na 3 uur", &[("niet na 3 uur", Until, Lte)]),
-            ("niet na maandag", &[("niet na maandag", Before, Lt)]),
+            ("niet na maandag", &[("niet na maandag", Until, Lt)]),
             // The plain readings are unchanged.
             ("voor 3 uur", &[("voor 3 uur", Before, Lt)]),
             ("na 3 uur", &[("na 3 uur", After, Gt)]),
             ("na maandag", &[("na maandag", After, Gte)]),
         ],
     );
+}
+
+/// `not after` a period longer than a day takes the period in on both
+/// paths: `not after 2016` ends where 2017 starts, as the query's negated
+/// `after 2016` does, in English, Spanish and Dutch.
+#[test]
+fn not_after_a_period_takes_the_period_in() {
+    let reference = DateTime::parse("2026-07-14T00:00").unwrap();
+    let (y2017, aug, week31) = (Some(1_483_228_800), Some(1_785_542_400), Some(1_785_110_400));
+    let rows = [
+        ("en", "not after 2016", y2017),
+        ("en", "not after july", aug),
+        ("en", "not after the next week", week31),
+        ("es", "no despues de 2016", y2017),
+        ("nl", "niet na 2016", y2017),
+    ];
+    let mut misses = Vec::new();
+    for (lang, text, end) in rows {
+        let times = document(lang).find(text, ViewId::SOURCE, Some(reference));
+        let doc: Vec<_> = times.spans.iter().map(|(i, _)| (times.get(i).start, times.get(i).end)).collect();
+        let plan = query(lang).analyze(text).unwrap();
+        let filters: Vec<_> = plan
+            .filters
+            .iter()
+            .filter_map(|f| match &f.payload {
+                StructuredFilterPayload::Temporal(t) => Some((t.start_epoch_seconds, t.end_epoch_seconds)),
+                _ => None,
+            })
+            .collect();
+        if doc != [(None, end)] || filters != [(None, end)] {
+            misses.push(format!("{lang} {text:?}: document {doc:?}, query {filters:?}"));
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
 
 /// `the year to date` after a relation word or sign. `since`,

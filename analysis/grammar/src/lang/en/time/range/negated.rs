@@ -1,8 +1,8 @@
 //! Negated relation words: `not before 3pm`, `not after 2016`, `no
 //! earlier than july 14` (#4760). A document reads the negated bound the
 //! query reads: `not before` and `no earlier than` are `since` the
-//! point, `not after` and `not later than` a clock are `until` it, and
-//! `not after` a day or longer period is `before` it.
+//! point, and `not after` and `not later than` are `until` it, through
+//! its end (`not after 2016` takes in all of 2016).
 
 use super::*;
 use crate::engine::opt_glued_word;
@@ -34,17 +34,14 @@ pub(in crate::lang) fn b_negated_before(v: &[Value], c: &Ctx<'_>) -> Option<Valu
     relate(c, v.last()?, Relation::Since)
 }
 
-/// `not after 3pm` and `not later than 3pm` are `until` the clock;
-/// `not after 2016`, `niet na maandag` and `no despues de 2016` are
-/// `before` the day or longer period.
+/// `not after 3pm`, `not later than 3pm`, `not after 2016`, `niet na
+/// maandag`, `no despues de 2016`: `until` the point, through its end, as
+/// the query negates `after` (`not after 2016` is before 2017).
 pub(in crate::lang) fn b_negated_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     if !cue_joins(c) {
         return None;
     }
-    let TimeValue::Point { point, .. } = tval(c, v.last()?)? else { return None };
-    let relation =
-        if matches!(point.time, TimeOfDay::Clock(_) | TimeOfDay::Now) { Relation::Until } else { Relation::Before };
-    relate(c, v.last()?, relation)
+    relate(c, v.last()?, Relation::Until)
 }
 
 /// `not before 3pm`.
