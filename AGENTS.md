@@ -20,6 +20,7 @@ These rules apply to the whole repository. Follow the pull request template and 
 - No literal em dash characters, workstation paths, or hostnames in code, documentation, commits, or pull request comments.
 - AI attribution trailers (such as `Co-Authored-By`) and generated footers are allowed in commits, pull request descriptions, and comments. They are never a reason to block a review.
 - Keep documentation and mechanical tree checks in step with moved, added, or removed files.
+- If your change breaks a lesson's example, update the lesson under `manual/` in the same pull request: the program, the numbers it shows and what it says about them (docs/manual.md, "Keeping the lessons working"). This applies to every change, fixes included.
 - Never use destructive worktree cleanup or history rewriting to clear an obstacle. Fix forward with ordinary commits.
 
 ## Review and merge
