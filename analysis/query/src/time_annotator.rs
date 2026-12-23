@@ -34,24 +34,6 @@ pub struct QueryTimeAnnotator {
     config_hash: u64,
 }
 
-impl QueryTimeAnnotator {
-    pub fn english(reference: Option<DateTime>) -> Self {
-        Self::build(TimeAnnotator::english_for_queries(), reference, COMMON_EN_TIME_PHRASES, false)
-    }
-
-    pub fn spanish(reference: Option<DateTime>) -> Self {
-        Self::build(TimeAnnotator::spanish_for_queries(), reference, COMMON_ES_TIME_PHRASES, true)
-    }
-
-    pub fn with_und_as_english(mut self) -> Self {
-        if !self.und_as_english {
-            self.config_hash ^= 0x0075_6e64_5f65_6e67;
-        }
-        self.und_as_english = true;
-        self
-    }
-}
-
 impl Annotator for QueryTimeAnnotator {
     const ID: &'static str = "turbo-query:times";
     /// The source fingerprint of the grammar (with the crates it depends on
