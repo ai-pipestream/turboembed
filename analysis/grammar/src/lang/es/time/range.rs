@@ -17,11 +17,13 @@ use super::{
 
 mod bare;
 mod bounds;
+mod clock_cue;
 mod hour_bounds;
 mod invalid_iso;
 
 use bare::{b_bare_range, b_mday_point_range, b_point_mday_range};
 pub(super) use bounds::{desde_range_reservation, tail_range_reservation};
+pub(super) use clock_cue::takes_clock_cue;
 
 pub(super) use hour_bounds::both_hour_bounds;
 use hour_bounds::{b_hour_bound, b_lrange, b_trange, unit_follows};
@@ -47,6 +49,46 @@ fn b_date_moded(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
         return None;
     }
     en::b_date_moded(v, c)
+}
+
+/// In `desde hoy hasta las 6` the day also supplies the start. A lone
+/// `hoy hasta las 6` still modifies only the upper clock. A moved clock
+/// uses the first reading of its hour, just as it does on its own.
+fn b_day_until_clock(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    use crate::lang::en::time::{emit, plain};
+    use crate::time::duration::{Duration, Unit};
+    use crate::time::spec::{Clock, Meridiem, Point, Range, TimeOfDay};
+
+    let date @ DateSpec::Rel { grain: TimeGrain::Day, .. } = date_of(c, &v[0])? else { return None };
+    let Point { date: DateSpec::None, time: TimeOfDay::Clock(clock), shift } = plain(c, v.last()?)? else {
+        return None;
+    };
+    if !shift.parts().iter().all(|(unit, _)| unit.is_clock()) {
+        return None;
+    }
+    // Do not take a prefix of a clock with its own date, as in
+    // `desde hoy hasta las 3 del lunes`.
+    let hasta = (c.start + 2..c.end).find(|&i| c.word(i) == "hasta")?;
+    if !super::bare_hour_stands(c)
+        || c.nodes_at(hasta + 1, ADPOINT).any(|n| {
+            let longer = Ctx { end: n.end as usize, ..*c };
+            longer.end > c.end
+                && plain(c, &n.value).is_some_and(|p| p.date != DateSpec::None)
+                && !longer.has_paragraph_break()
+                && !longer.has_skipped_address()
+        })
+    {
+        return None;
+    }
+    let (hours, _) = clock.hours();
+    let seconds = clock.seconds_at(hours[0]);
+    let length = Duration::units(Unit::Second, seconds as i32)?.then(&shift)?;
+    if length.millis() <= 0 {
+        return None;
+    }
+    let midnight = Clock::new(0, 0, 0, clock.shown, Meridiem::Day)?;
+    let start = Point { time: TimeOfDay::Clock(midnight), ..Point::date(date) };
+    emit(c, TimeValue::range(Range::For { start, length }))
 }
 
 /// The children with the connector and articles left out: the values
@@ -261,6 +303,7 @@ static BEFORE_COUNTED: &[Rule] = &[
     rr("range_desde_point_mday", RANGE, &[word("desde"), node(DPOINT), node(TO), node(MDAY)], b_point_mday_range),
     rr("range_de", RANGE, &[word("de"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
     rr("range_del", RANGE, &[word("del"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
+    rr("range_day_until_clock", RANGE, &[word("desde"), node(DATE), word("hasta"), node(ADPOINT)], b_day_until_clock),
     rr("range_desde", RANGE, &[word("desde"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),
     // `despues` and `antes` open a day range as `desde` does: `despues
     // del lunes hasta el viernes` is the Monday to Friday range.

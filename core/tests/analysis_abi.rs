@@ -462,36 +462,16 @@ int main(void) {
 #[cfg(not(miri))]
 #[test]
 fn c_caller_compiled_with_frozen_legacy_descriptor_links_and_runs_rule_tasks() {
-    use std::path::Path;
     use std::process::Command;
-    let is_top = |a: &&Path| matches!(a.file_name().and_then(|n| n.to_str()), Some("deps" | "build"));
-    let lib_dir =
-        std::env::current_exe().unwrap().ancestors().find(is_top).and_then(Path::parent).unwrap().to_path_buf();
-    let profile = match lib_dir.file_name().unwrap().to_str().unwrap() {
-        "debug" => "dev",
-        p => p,
-    };
-    let build = Command::new(env!("CARGO"))
-        .args(["build", "--lib", "--profile", profile, "--manifest-path"])
-        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"))
-        .arg("--target-dir")
-        .arg(lib_dir.parent().unwrap())
-        .output()
-        .unwrap();
-    assert!(build.status.success(), "{}", String::from_utf8_lossy(&build.stderr));
-
     let scratch = Scratch::at(std::env::temp_dir().join(format!("turbo-legacy-desc-c-{}", std::process::id())));
     std::fs::create_dir_all(&scratch).unwrap();
     let (src, bin) = (scratch.join("legacy_caller.c"), scratch.join("legacy_caller"));
     std::fs::write(&src, FROZEN_LEGACY_C_CALLER).unwrap();
-    let cc = link_turbo(
-        Command::new("cc").args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-o"]).args([&bin, &src]),
-        &lib_dir,
-    )
-    .output()
-    .unwrap();
+    let cc = link_turbo(Command::new("cc").args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-o"]).args([&bin, &src]))
+        .output()
+        .unwrap();
     assert!(cc.status.success(), "cc failed:\n{}", String::from_utf8_lossy(&cc.stderr));
-    let run = Command::new(&bin).output().unwrap();
+    let run = c_link::c_program(&bin).output().unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stdout));
     let stdout = String::from_utf8(run.stdout).unwrap().replace("\r\n", "\n");
     assert_eq!(stdout, format!("size={TURBO_ANALYZER_DESC_SIZE_V1} sentences=2 tokens=8\n"));

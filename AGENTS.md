@@ -57,3 +57,12 @@ ID, so the queue entry can change between the final read and the removal
 request. If the workflow is delayed, denied or reports a different entry
 ID in the response, inspect the PR and queue manually. A BLOCK already
 present before enqueue still needs the normal pre-enqueue review.
+
+### Adversarial review coverage
+
+- A final-head review covers the complete diff and every earlier finding, not only the latest delta. Reproduce each earlier `BLOCK` and the companion inputs from the same probe or issue that must keep their results, on the exact head before passing it.
+- Where a change affects parsing, annotation, or extraction, compare the public query APIs and document grammar against main as applicable. Check exact results, source spans, temporal durations (docs/temporal.md), and free text. A full test suite is not a substitute for these semantic probes.
+- Judge a changed guard (a runtime check that rejects or redirects inputs) by its coverage of the inputs the grammar in docs/grammar.md accepts. A reproduced wrong result in the changed path is a `BLOCK`, or a fix commit from the reviewer, even when main has the same defect. A small finding, or pre-existing behavior that is genuinely separate or degenerate, may go to a follow-up issue instead: name the issue in the verdict.
+- A `BLOCK` on a wrong result names the failing input, the actual and the expected result, and the smallest fix. Any other `BLOCK` names the rule and the place that breaks it. Do not replace a concrete finding with a general request for more tests.
+- A `PASS` on a head carrying the reviewer's own commits is valid only through an own-fix exception: state which exception applies (the `krick` exception or the kimi/muse/antigravity exception above) and name the pushed commits as the rules above require. The independence conditions and signing forms there govern; they are not restated here.
+- State every required check skipped, explicitly including hardware evidence (the device workflows in .github/workflows/device-nightly.yml and device-real-nightly.yml) and the PR checks in .github/workflows/ci.yml. Never claim that every case was reproduced when only the shipped tests or the failing inputs named in the findings were run.

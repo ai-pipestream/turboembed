@@ -41,10 +41,20 @@ cargo run -p turbo-bundle -- make bundle/recipes/all-minilm-l6-v2.json upstream/
      built before `onnx_f16.py` was added to it cannot; build it again and
      pin the new id.
    - raw weights as safetensors (`produced_by` names `upstream`, a
-     PyTorch checkpoint among the upstream files, fetched and not carried,
-     and may name `dtype` and `container`), in `container` or the
-     reference container, by `bin_to_safetensors.py`: every tensor as
-     stored, for a model whose repository ships no safetensors file.
+     PyTorch checkpoint or a sharded checkpoint's index among the upstream
+     files, fetched and not carried, its shards among them too, and may
+     name `dtype`, `container` and `tied_left_out`), in
+     `container` or the reference container, by `bin_to_safetensors.py`:
+     every tensor as stored, for a model whose repository ships no
+     safetensors file. Tied keys are each written with their own bytes;
+     a key `tied_left_out` lists, an alias the tensor names never read,
+     is left out once the script finds it tied to a key it writes. An
+     image whose script predates this refuses a tied checkpoint and an
+     index; build it again and pin the new id. `test_bin_to_safetensors.py`
+     runs in the reference image, and in CI under its pinned torch,
+     safetensors and numpy whenever the bundle tool's tests run, with
+     `test_import_round_trip.py`, which makes the weights of a tied
+     checkpoint's import again from the recipe it derives.
    - a static-shape OpenVINO IR for the npu backend (`produced_by` names
      `from`), two files, the xml then its weights, in the reference
      container, by `onnx_to_openvino_ir.py`: the export's inputs reshaped

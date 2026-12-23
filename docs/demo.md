@@ -42,7 +42,8 @@ for unary calls and `application/connect+proto` for streams, each a
 `POST /<package>.<Service>/<Method>` that the demo forwards to the
 server when the method is on its allowlist. Raw file uploads are an
 `HTTP PUT` of binary frames to the demo's upload endpoints, which feed
-the client-streaming RPCs, up to the 2 GiB request cap (see Uploads).
+the client-streaming RPCs, up to the stream limit (2 GiB by default;
+see Uploads).
 
 JSON is allowed only at the edges where it fits, such as processing a
 form. There it stays small and local, and it never carries or mirrors a
@@ -102,12 +103,15 @@ Refused before any call to the server:
 | A path that is no unary or server-streaming method | `unimplemented` |
 | A compressed request or message | `unimplemented` |
 | A streaming request that is not exactly one uncompressed envelope | `invalid_argument` |
-| A message over 64 MiB, the server's default limit, refused before it is read when Content-Length or the envelope says so | `resource_exhausted` |
+| A message over the request limit (64 MiB by default), refused before it is read when `Content-Length` or the envelope says so | `resource_exhausted` |
 | GET on a method's path | HTTP 405, `allow: POST` |
 
-The demo forwards a request message of up to 64 MiB and a reply message
-of up to 256 MiB, the server's defaults (`turbo-web/src/limits.rs`,
-docs/grpc.md).
+`turbo-kserve-demo` uses the server's defaults: 64 MiB per request
+message, 256 MiB per reply message and 2 GiB per request stream
+(`turbo-web/src/limits.rs`). It cannot see a remote server's settings.
+The [workbench in the server](#in-the-server) uses that server's limits
+instead. Even a single request message must fit the stream limit with
+its five-byte gRPC prefix.
 
 GET answers the page itself (`/`, `/app.js`, `/style.css`), the
 sample texts under `/samples/`, and the lessons under `/learn/` (see
@@ -165,8 +169,9 @@ A frame is the Connect envelope: a flags byte that must be 0, the length
 as four bytes big-endian, then the binary protobuf message. The demo
 cuts the body into frames as it arrives and sends each to the server as
 one message of the stream, wrapping a header or document frame in the
-request's `oneof` without decoding it; a dictionary's raw bytes go in 4
-MiB chunks. Nothing is buffered beyond one frame or chunk, so the server
+request's `oneof` without decoding it; a dictionary's raw bytes go in
+chunks of 4 MiB or the frame payload limit below, whichever is smaller.
+Nothing is buffered beyond one frame or chunk, so the server
 starts on the upload before the body has ended.
 
 The answer is HTTP 200, `application/proto`, with the reply message as
@@ -180,14 +185,13 @@ table above. Refused by the demo:
 | Not on the allowlist, or a write not named with `--allow` | 403, `permission_denied`, before the server is reached |
 | A path that is no upload | 501, `unimplemented` |
 | A frame with flags other than 0, or a body that ends inside a frame | 400, `invalid_argument` |
-| A frame over 64 MiB less 16 bytes (room for the wrapping), the server's message limit | 429, `resource_exhausted`, as soon as its length is read |
-| A `Content-Length` over 2 GiB, or a forwarded message stream over 2 GiB | 413, `resource_exhausted`, at once or as soon as the frame crossing it is read |
+| A frame payload over the request message limit (64 MiB by default) less 16 bytes for wrapping | 429, `resource_exhausted`, as soon as its length is read |
+| A `Content-Length` or forwarded message stream over the stream limit (2 GiB by default) | 413, `resource_exhausted`, at once or as soon as the frame crossing it is read |
 | GET or POST on an upload path | 405, `allow: PUT` |
 
-The demo's fixed 2 GiB cap counts each forwarded message and its five-byte
-gRPC prefix. Wrapping can take a request over that cap even if its HTTP body
-is smaller than 2 GiB. The server's separate stream limit defaults to 2 GiB
-and is configurable with `--max-stream-bytes`. The server also caps calls where it
+The stream limit counts each forwarded message and its five-byte gRPC
+prefix. Wrapping can take a request over that limit even if the HTTP
+body fits. The server also caps calls where it
 holds the input in memory: an imported dictionary of at most 256 MiB and
 a learning corpus of at most 1 GiB. A PUT has no deadline.
 
@@ -485,6 +489,12 @@ server without the identity, and TLS settings beside a plaintext server
 each stop the server at startup with a message naming the flag to add
 or drop.
 
+The bridge uses this server's [message and stream limits](grpc.md#message-and-stream-limits).
+`--max-message-bytes` sets the request message limit and raises the reply
+message limit if larger than 256 MiB. `--max-stream-bytes` sets the total
+request limit, including uploads. The same applies when the settings come
+from the environment. No separate workbench flags are needed.
+
 What the workbench in the server does not do:
 
 - The page itself is plain HTTP. For HTTPS on the page, or for pages on
@@ -495,10 +505,6 @@ What the workbench in the server does not do:
 - The workbench tabs' hints still name the demo's flags: where one says
   `--allow` or `--user`, read `--workbench-allow` and
   `--workbench-user`. A lesson's hints name the workbench flag first.
-- The bridge's size limits are fixed at the server's defaults: a
-  request message of 64 MiB, a reply message of 256 MiB and an upload
-  of 2 GiB. A server started with a larger `--max-message-bytes` or
-  `--max-stream-bytes` takes over gRPC what its workbench refuses.
 - `AnalyzeStream` and other two-way streams cannot run from a browser
   in either mode.
 
@@ -1022,8 +1028,9 @@ the server's prost types. Nothing is mocked.
 the server (`server/tests/workbench.rs`), again with nothing mocked: no
 second port without the flag; `Capabilities` and `ServerMetadata`
 through the workbench answering the bytes the gRPC listener answers,
-and `ModelInfer` the same message; each refusal equal to the one a demo
-in front of the same server gives; an allowed write reaching the
+and `ModelInfer` the same message; the same allowlist refusals as a
+standalone demo; a request over 64 MiB under a raised limit, smaller
+request and upload limits and reply checks; an allowed write reaching the
 server; the startup refusals above; TLS and client-certificate servers;
 a watch that ends when the server stops; and the binary itself started
 with and without the flag.

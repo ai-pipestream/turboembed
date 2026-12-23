@@ -11,6 +11,7 @@ import openvino as ov
 from openvino.properties import intel_npu as npu
 
 from .deberta_rows import differences, digest, failed_cpu_limits, frame, validate_ports, within_cpu_limits
+from .deberta_stages import StagedEncoder, finite_mask, split_encoder
 
 
 def read_export(core, root, cpu_sha256, report):
@@ -105,7 +106,38 @@ def check_driver(compiled, result, version):
         raise ValueError(f"compiled by {compiler}, not the driver compiler")
 
 
-def run(core, root, report):
+def build(core, sources, config, version, result, *, cached=False):
+    """Verify each driver submission before running the first frame."""
+    if len(sources) > 1:
+        result["stages"] = []
+    models = []
+    for index, source in enumerate(sources, 1):
+        record = result
+        if len(sources) > 1:
+            record = {"stage": index}
+            result["stages"].append(record)
+        if cached:
+            model, record["import_ms"] = timed(lambda: core.import_model(source, "NPU", config))
+            check_device(model, record, version)
+        else:
+            model, record["compile_ms"] = timed(lambda: core.compile_model(
+                source, "NPU", {**config, npu.bypass_umd_caching: True}))
+            check_driver(model, record, version)
+        if result.setdefault("devices", record["devices"]) != record["devices"]:
+            raise ValueError("stages changed execution device")
+        models.append(model)
+    if len(models) > 1:
+        key = "import_ms" if cached else "compile_ms"
+        result[key] = sum(record[key] for record in result["stages"])
+    return models
+
+
+def replay(models, cases, result):
+    encoder = models[0] if len(models) == 1 else StagedEncoder(models, result["stages"])
+    measure(encoder, cases, result)
+
+
+def run(core, root, report, layers_per_stage=None, use_finite_mask=False):
     graph, cases = read_export(core, root, report["cpu_sha256"], report)
     report["stage"] = "device"
     if not any(re.fullmatch(r"NPU(?:\.[0-9]+)?", name) for name in core.available_devices):
@@ -118,26 +150,34 @@ def run(core, root, report):
 
     if not report["device"] or not report["driver_version"] or not version:
         raise ValueError("missing driver or compiler identity")
+    candidate = graph
+    if use_finite_mask:
+        report.update(stage="mask", finite_mask=True)
+        candidate = finite_mask(graph)
+    stages = [candidate]
+    if layers_per_stage is not None:
+        report.update(stage="split", layers_per_stage=layers_per_stage)
+        stages = split_encoder(candidate, layers_per_stage)
+    del candidate
     report["stage"] = "compile"
     fresh = report["fresh"] = {}
-    model, fresh["compile_ms"] = timed(lambda: core.compile_model(
-        graph, "NPU", {**config, npu.bypass_umd_caching: True}))
-    check_driver(model, fresh, version)
+    models = build(core, stages, config, version, fresh)
+    del stages
     report["stage"] = "fresh inference"
-    measure(model, cases, fresh)
+    replay(models, cases, fresh)
     report["stage"] = "export"
-    blob = model.export_model().getvalue()
-    del model
+    blobs = [model.export_model().getvalue() for model in models]
+    del models
 
     report["stage"] = "import"
     cached = report["cached"] = {}
-    model, cached["import_ms"] = timed(lambda: core.import_model(blob, "NPU", config))
-    check_device(model, cached, version)
+    models = build(core, blobs, config, version, cached, cached=True)
+    del blobs
     if cached["devices"] != fresh["devices"]:
         raise ValueError("cached model changed execution device")
     report["stage"] = "cached inference"
-    measure(model, cases, cached)
-    del model, blob
+    replay(models, cases, cached)
+    del models
 
     report["stage"] = "host CPU"
     cpu = report["cpu"] = {}
@@ -149,11 +189,11 @@ def run(core, root, report):
     report.update(stage="complete", status="measured")
 
 
-def probe(root, cpu_sha256, output):
+def probe(root, cpu_sha256, output, layers_per_stage=None, use_finite_mask=False):
     report = {"stage": "verify", "cpu_sha256": cpu_sha256, "os": platform.system(), "openvino": ov.get_version()}
     with output.open("x", encoding="utf-8") as stream:
         try:
-            run(ov.Core(), root, report)
+            run(ov.Core(), root, report, layers_per_stage, use_finite_mask)
         except Exception as error:
             report.update(status="failed", error=str(error))
             raise
@@ -166,5 +206,9 @@ if __name__ == "__main__":
     parser.add_argument("root", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--cpu-sha256", required=True)
+    parser.add_argument("--layers-per-stage", type=int,
+                        help="split the NPU graph after this many encoder layers per submission")
+    parser.add_argument("--finite-mask", action="store_true",
+                        help="use the finite F16 minimum for masked attention logits on the NPU")
     args = parser.parse_args()
-    probe(args.root, args.cpu_sha256, args.output)
+    probe(args.root, args.cpu_sha256, args.output, args.layers_per_stage, args.finite_mask)

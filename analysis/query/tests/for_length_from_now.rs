@@ -164,17 +164,20 @@ fn a_sub_second_length_starting_now_builds_no_range() {
     }
 }
 
-/// A leading `for` before a sub-second length from `now` reads as the
-/// length from `now` does. A move by a fraction of a second is refused
-/// (#3971: bounds are whole seconds), so neither reads a filter, and the
-/// length stays free text.
+/// A leading `for` before a sub-second length from `now` opens a window,
+/// and bounds are whole seconds (#3971): the window has no end inside a
+/// second, so it reads no filter and the length stays free text, and no
+/// point is moved in its place. The bare length moves now to the second
+/// it lands in.
 #[test]
-fn a_leading_for_before_a_sub_second_length_from_now_reads_as_the_bare_length() {
+fn a_leading_for_before_a_sub_second_length_from_now_reads_no_window() {
     for language in ["en", "es"] {
         let analyzer = analyzer(language);
-        let (bare, _) = rows(&analyzer, "0.5 seconds from now");
         let (got, free) = rows(&analyzer, "for 0.5 seconds from now");
-        assert_eq!((&got, &bare), (&vec![], &vec![]), "{language}");
+        assert_eq!(got, vec![], "{language}");
         assert!(free.contains("0.5 seconds"), "{language}: free {free:?}");
+        let second = (Some(local("2026-07-14T00:00:00")), Some(local("2026-07-14T00:00:01")));
+        let want = vec![("0.5 seconds from now".to_owned(), QueryComparisonOp::Range, second.0, second.1)];
+        assert_eq!(rows(&analyzer, "0.5 seconds from now").0, want, "{language}");
     }
 }

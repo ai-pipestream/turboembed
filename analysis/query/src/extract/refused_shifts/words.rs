@@ -106,7 +106,8 @@ fn is_clock_unit(lower: &str) -> bool {
 }
 
 /// A second in English, Spanish or Dutch: the clock unit whose fraction
-/// comes to no whole second, so the grammar moves no clock by it.
+/// comes to no whole second, so the grammar moves a clock by it only to
+/// the second it lands in.
 pub(super) fn is_second_unit(lower: &str) -> bool {
     matches!(
         lower,
@@ -166,7 +167,7 @@ pub(super) fn is_exact_word(lower: &str) -> bool {
 
 /// Whether lowercase words before a length end in a limit or a bound
 /// that no comparison rule reads with a move: `until`, `hasta`, Dutch
-/// `tot`, `minstens`, `hooguit`, `ten minste`, `op zijn minst`, Spanish
+/// `tot`, `op zijn minst`, Spanish
 /// `como mucho`, `a lo sumo`, and the opening of a range, `between`,
 /// `entre`, `tussen`. Each bounds the length on its own.
 pub(super) fn ends_in_limit(words: &[&str]) -> bool {
@@ -174,8 +175,7 @@ pub(super) fn ends_in_limit(words: &[&str]) -> bool {
         words,
         [.., "until" | "till" | "by" | "hasta" | "máximo" | "maximo" | "mínimo" | "minimo"]
             | [.., "between" | "entre" | "tussen"]
-            | [.., "tot" | "uiterlijk" | "minstens" | "hoogstens" | "maximaal" | "minimaal" | "hooguit"]
-            | [.., "ten", "minste" | "hoogste"]
+            | [.., "tot" | "uiterlijk"]
             | [.., "op", "zijn", "minst" | "hoogst"]
             | [.., "como", "mucho"]
             | [.., "a", "lo", "sumo" | "más" | "mas"]

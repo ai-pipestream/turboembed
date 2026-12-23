@@ -5,6 +5,7 @@
 use turbo_analysis::{Ix, IxRange, Span};
 
 use super::Words;
+use super::marks::{for_each_mark, gap_before};
 use crate::Tokens;
 
 /// Byte sub-spans when `ws` is two or more non-empty pieces that tile
@@ -33,14 +34,36 @@ impl Words {
     /// otherwise (a fusional `"del"` as `"de"` and `"el"`). Checked against
     /// the tokens before it is returned.
     pub fn from_splits(text: &str, tokens: &Tokens, split: &[Vec<String>]) -> Result<Words, String> {
+        Self::split(text, tokens, split, false)
+    }
+
+    /// As [`from_splits`](Self::from_splits), with a mark for every
+    /// punctuation mark and symbol the tokens leave out (marks.rs), in text
+    /// order among the tokens' words: the words a treebank counts, where
+    /// the tokens are a search tokenizer's. Tokens that leave nothing out
+    /// give the words of [`from_splits`](Self::from_splits), and a text
+    /// with no token has no word.
+    pub fn from_splits_and_marks(text: &str, tokens: &Tokens, split: &[Vec<String>]) -> Result<Words, String> {
+        Self::split(text, tokens, split, true)
+    }
+
+    fn split(text: &str, tokens: &Tokens, split: &[Vec<String>], marks: bool) -> Result<Words, String> {
         if split.len() != tokens.spans.len() {
             return Err(format!("{} word lists for {} tokens", split.len(), tokens.spans.len()));
         }
         let mut out = Words::new();
+        let mark_gap = |out: &mut Words, t: usize| {
+            if let Some(gap) = gap_before(text, tokens, t).filter(|_| marks) {
+                for_each_mark(text, gap, |span| {
+                    out.push_mark(Ix::new(t as u32), span);
+                });
+            }
+        };
         for (i, ws) in split.iter().enumerate() {
             let t = Ix::<Tokens>::new(i as u32);
             let span = tokens.spans.get(t);
             let surface = text.get(span.range()).ok_or_else(|| format!("token {i} is outside the text"))?;
+            mark_gap(&mut out, i);
             let range = IxRange::new(i as u32, i as u32 + 1);
             if ws.len() == 1 && ws[0] == surface {
                 out.push_token(t);
@@ -53,6 +76,9 @@ impl Words {
                     out.push_word(range, Some(w), None);
                 }
             }
+        }
+        if !split.is_empty() {
+            mark_gap(&mut out, split.len());
         }
         out.check_against(text, tokens)?;
         Ok(out)

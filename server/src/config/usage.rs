@@ -15,7 +15,7 @@ macro_rules! models {
 /// The model catalog.
 macro_rules! catalog {
     () => {
-        "[--catalog-dir PATH [--catalog-index FILE] [--catalog-store URL | --catalog-data DIR] [--catalog-prefetch permissive] [--catalog-user USER] [--zoo]] "
+        "[--catalog-dir PATH [--catalog-index FILE] [--catalog-store URL | --catalog-data DIR] [--catalog-prefetch permissive] [--zoo]] [--catalog-user USER] "
     };
 }
 

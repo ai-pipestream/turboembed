@@ -91,9 +91,16 @@ path is exercised on every build.
 
 For MiniLM S128 on Hailo-10H, set `TURBO_TEST_BUNDLE` to the sealed
 bundle with manifest SHA-256
-`3beb33a01117e3690519873db3b00c511cd0b6d1c4dd843cfe801e99eb8f33f9`.
+`db765c26659e79ee95e603cddc6b932172cc07a9d0803725a441d7ff21da34f1`.
 It includes the raw BERT weights for the reference encoder and a HEF
-calibrated on 218 texts with 16-bit residual adds and normalization.
+calibrated on 218 texts with 16-bit residual adds and normalization,
+which takes one row of attention bias and was compiled with Dataflow
+Compiler 5.5.0 (`docs/hailo.md`). The bundle before it, manifest
+`95b891c032d691559e724d25ac71b75bf7c90434bb3286931bef7ff63857e6cb`,
+was compiled with 5.4.0 and gives the same output bytes. An earlier one,
+manifest
+`3beb33a01117e3690519873db3b00c511cd0b6d1c4dd843cfe801e99eb8f33f9`,
+takes a row for every query, still loads, and gives the same cosines.
 On the benchmark bundle with manifest prefix `e57c4f36`, 28 of 181
 tokens score below the 0.93 cosine minimum. A benchmark pin identifies
 the input used for timing. It does not certify token accuracy.

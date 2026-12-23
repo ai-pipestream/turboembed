@@ -16,10 +16,11 @@ that index instead of the built-in one. `--catalog-user USER` (or
 `--model`, `--config` or `--bundle-dir` entries carry an accept-first licence
 (such as a `CC-BY-NC-SA-4.0` GLiREL package); without it the start user is
 `$USER`, else `$USERNAME`, as for a model named by id, and a startup load
-that user has not accepted refuses with `TURBO_E_INVALID_STATE`. When
-`--accept-terms` is passed at startup with `--catalog-dir`, missing
-acceptable terms are recorded for that start user; refused-class licences
-and `LoadBundle` calls are never auto-accepted.
+that user has not accepted refuses with `TURBO_E_INVALID_STATE`. Without
+`--catalog-dir`, the same user check reads the zoo home's acceptance file.
+`--accept-terms` records missing accept-first terms there or in the catalog
+for the start user. It never applies to `LoadBundle`
+([Licences at load](kserve.md#licences-at-load)).
 
 `--catalog-store URL` puts a content-addressed store in front of the
 index's own addresses: `file:///dir` (a directory) or
@@ -53,6 +54,13 @@ DIR/public/blobs/sha256/<hex>     permissive files that need no acceptance
 DIR/private/blobs/sha256/<hex>    every other file that may be redistributed
 DIR/private/acceptances/<key>.json  one acceptance per file
 ```
+
+When sealing a static recipe for `--model id=ID`, the server checks the
+licence and notice first. It looks up each pinned file on the side its
+effective class allows: `public/` for permissive recipes, `private/` for
+other redistributable recipes, neither for local-only recipes. It keeps
+verified downloads on that same side. Seeding all the pins there lets a
+server seal the recipe offline in its own `--catalog-dir`.
 
 - `public/` is in the store layout docs/zoo.md describes, so a client
   may read it directly, `TURBO_ZOO_SOURCE=file:///mount/public`, with
@@ -95,8 +103,8 @@ DIR/private/acceptances/<key>.json  one acceptance per file
   the same file both succeed and leave one verified copy.
 
 A server that cannot write the directory when it starts serves the
-files already there and fetches nothing from the index's addresses: a
-read or install of a file the directory lacks fails naming the
+files already there and fetches nothing from the index or recipe
+addresses. A read, install or recipe seal needing a download fails naming the
 read-only directory, and recording or revoking an acceptance is refused
 `FAILED_PRECONDITION` (`TURBO_E_INVALID_STATE`).
 

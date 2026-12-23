@@ -19,3 +19,7 @@ turbo-maxent = { path = "../maxent" }
 turbo-unicode = { path = "../unicode" }
 # The seeded generator the coordinate descent solvers shuffle with.
 turbo-random = { path = "../random" }
+
+[dev-dependencies]
+# The reader of the golden files whose events the training goldens train on.
+turbo-goldens = { path = "../goldens" }

@@ -29,7 +29,8 @@ does not implement.
 
 With --cut embeddings the export is cut the way the Hailo HEF is
 (bundle/hailo/hef_compile.py) before that conversion. The graph's inputs
-become word_rows [batch, seq, hidden] and attn_bias [batch, heads, seq, seq].
+become word_rows [batch, seq, hidden] and attn_bias [batch, heads, seq, seq]
+(the Hailo-10H HEF takes one query's row of that bias, this cut takes all).
 input_ids and token_type_ids become zeros and attention_mask becomes ones,
 so the position lookup and the type-0 lookup fold into constants. The word
 Gather's output becomes word_rows. The bias every attention Softmax adds
