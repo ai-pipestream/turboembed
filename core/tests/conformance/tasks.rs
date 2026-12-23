@@ -83,10 +83,10 @@ fn report_scores(what: &str, count: usize, compute_dtype: u32, d: f64, bound: f6
 /// testdata/tiny-rerank-reference.
 #[test]
 fn rerank_scores_match_upstream() {
-    let _turn = turn();
     if !offered(TURBO_TASK_RERANK, "rerank_scores_match_upstream") {
         return;
     }
+    let _turn = turn();
     let f = rerank_common::Fixture::new(root());
     let l = Loaded::load_on(&f.dir, device).unwrap_or_else(|e| panic!("{e:?}"));
     let s = Session::create(l.m, Some(&session_desc(0, 0, precision()))).unwrap_or_else(|e| panic!("{e:?}"));
@@ -129,7 +129,6 @@ fn rerank_scores_match_upstream() {
 /// the backend puts it (docs/extractive-qa.md).
 #[test]
 fn extractive_qa_logits_match_upstream() {
-    let _turn = turn();
     let check = "extractive_qa_logits_match_upstream";
     if !offered(TURBO_TASK_EXTRACTIVE_QA, check) {
         assert!(
@@ -138,6 +137,7 @@ fn extractive_qa_logits_match_upstream() {
         );
         return;
     }
+    let _turn = turn();
     for dir in encoder_bundles(check) {
         if dir == tiny_bundle() {
             qa_against_transformers();
@@ -377,7 +377,6 @@ fn token_pooling_applies_the_model_normalization_after_pooling() {
 /// of those states against the upstream sentence vector.
 #[test]
 fn token_vectors_match_the_reference_encoder_and_pool_to_upstream() {
-    let _turn = turn();
     let check = "token_vectors_match_the_reference_encoder_and_pool_to_upstream";
     for dir in encoder_bundles(check) {
         token_vectors_of(&dir, check);
@@ -385,6 +384,7 @@ fn token_vectors_match_the_reference_encoder_and_pool_to_upstream() {
 }
 
 fn token_vectors_of(dir: &Path, check: &str) {
+    let _turn = turn();
     let run = TokenRun::new(dir);
     let Some(ways) = run.all_states(check) else { return };
     let plain = PlainBert::new(dir);
@@ -464,7 +464,6 @@ fn sparse_weights(head: &MlmHead, states: &[Vec<f32>]) -> Vec<f32> {
 /// states.
 #[test]
 fn sparse_weights_match_the_reference_encoder() {
-    let _turn = turn();
     let check = "sparse_weights_match_the_reference_encoder";
     for dir in encoder_bundles(check) {
         sparse_weights_of(&dir, check);
@@ -472,6 +471,7 @@ fn sparse_weights_match_the_reference_encoder() {
 }
 
 fn sparse_weights_of(dir: &Path, check: &str) {
+    let _turn = turn();
     let run = TokenRun::new(dir);
     let Some(ways) = run.all_states(check) else { return };
     let (plain, head) = (PlainBert::new(dir), tiny_mlm_head(dir));

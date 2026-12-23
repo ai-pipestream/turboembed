@@ -28,7 +28,7 @@ fn lookup_stage_for(bundle: &std::path::Path, artifact_sha: &str) -> u32 {
 #[test]
 #[ignore = "needs an Intel NPU and TURBO_TEST_BUNDLE with an OpenVINO IR for it"]
 fn a_session_computes_in_the_compiled_dtype_and_exact_is_refused() {
-    let _turn = turn();
+    let _turn = device_turn();
     let l = on_npu();
     let want = l.info().dtype;
     for p in [TURBO_PRECISION_MODEL, TURBO_PRECISION_FASTEST] {
@@ -47,7 +47,7 @@ fn a_session_computes_in_the_compiled_dtype_and_exact_is_refused() {
 #[test]
 #[ignore = "needs an Intel NPU and TURBO_TEST_BUNDLE with an OpenVINO IR for it"]
 fn a_run_reports_its_frames_and_where_each_stage_ran() {
-    let _turn = turn();
+    let _turn = device_turn();
     let l = on_npu();
     let lookup = lookup_stage_for(&required_bundle(), &field(&l.info().artifact_sha256));
     let s = Session::create(l.m, Some(&session_desc(4, 0, TURBO_PRECISION_MODEL))).unwrap();
@@ -88,7 +88,7 @@ fn a_run_reports_its_frames_and_where_each_stage_ran() {
 #[test]
 #[ignore = "needs an Intel NPU and TURBO_TEST_BUNDLE with an OpenVINO IR for it"]
 fn two_models_on_one_context_run_at_once() {
-    let _turn = turn();
+    let _turn = device_turn();
     struct SendModel(*mut turbo_model);
     unsafe impl Send for SendModel {}
 
@@ -143,7 +143,7 @@ fn two_models_on_one_context_run_at_once() {
 #[test]
 #[ignore = "needs an Intel NPU and TURBO_TEST_BUNDLE with an OpenVINO IR for it"]
 fn pooling_and_normalize_follow_the_options() {
-    let _turn = turn();
+    let _turn = device_turn();
     let l = on_npu();
     let s = Session::create(l.m, Some(&session_desc(1, 0, TURBO_PRECISION_MODEL))).unwrap();
     let text = ["Embedding models turn text into vectors."];
@@ -173,7 +173,7 @@ fn pooling_and_normalize_follow_the_options() {
 #[test]
 #[ignore = "needs an Intel NPU and TURBO_TEST_BUNDLE with an OpenVINO IR for it"]
 fn ranges_match_rows_pooled_on_the_host() {
-    let _turn = turn();
+    let _turn = device_turn();
     let l = on_npu();
     let mut d = session_desc(3, 0, TURBO_PRECISION_MODEL);
     d.cpu_threads = 2;

@@ -26,9 +26,9 @@ mod scores;
 #[path = "conformance/tasks.rs"]
 mod tasks;
 
+use std::fs::{File, TryLockError};
 use std::path::PathBuf;
 use std::ptr;
-use std::sync::{Mutex, MutexGuard};
 use turbo_scratch::Scratch;
 
 use common::configured_bundle as named_bundle;
@@ -86,13 +86,19 @@ fn device_backend() -> String {
     backend.to_owned()
 }
 
-static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+/// The checks that load a model take turns on every device but the CPU,
+/// where they run together.
+fn turn() -> Option<File> {
+    (device_backend() != "cpu").then(device_turn)
+}
 
-/// The checks that load a model take turns on every device but the CPU:
-/// each loads the whole model, and an Intel NPU's driver refuses to
-/// initialize a large graph beside the copies other checks hold.
-fn turn() -> Option<MutexGuard<'static, ()>> {
-    (device_backend() != "cpu").then(|| ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner()))
+/// Another handle on the lock stands in for a test in another process.
+#[test]
+fn a_device_turn_is_held_until_it_is_dropped() {
+    let turn = device_turn();
+    assert!(matches!(turn_file().try_lock(), Err(TryLockError::WouldBlock)));
+    drop(turn);
+    device_turn();
 }
 
 #[test]
@@ -132,12 +138,12 @@ fn every_reference_case_matches_upstream() {
 /// refusing them by core/tests/rotary_load.rs.
 #[test]
 fn the_rotary_bundles_match_upstream() {
-    let _turn = turn();
     let backend = device_backend();
     if turbo::model::runs_family(&backend, backend::TURBO_FAMILY_MODERNBERT).is_err() {
         eprintln!("skipped: the {backend} backend runs no rotary family");
         return;
     }
+    let _turn = turn();
     for name in ["tiny-modernbert-bundle", "tiny-nomic-bundle"] {
         conformance::check(&testdata().join(name), device, precision());
     }

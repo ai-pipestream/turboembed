@@ -11,7 +11,7 @@
 
 #![allow(dead_code)]
 
-use std::fs;
+use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::ptr;
 
@@ -36,6 +36,22 @@ pub fn settle_level_zero() {
             }
         });
     }
+}
+
+/// A test's turn on the device, held until the file is dropped. An Intel
+/// NPU's driver refuses to initialize a large graph beside the copies other
+/// tests hold. The lock is a file, because those tests can be in other
+/// processes: nextest gives each test its own.
+pub fn device_turn() -> File {
+    let lock = turn_file();
+    lock.lock().unwrap_or_else(|e| panic!("the device lock: {e}"));
+    lock
+}
+
+pub fn turn_file() -> File {
+    let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("device-turn.lock");
+    let open = File::options().create(true).truncate(false).write(true).open(&path);
+    open.unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
 pub fn testdata() -> PathBuf {

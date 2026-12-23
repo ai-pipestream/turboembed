@@ -54,6 +54,7 @@ fn rows(l: &Loaded, texts: &[&str]) -> Vec<Vec<f32>> {
 #[test]
 #[ignore = "needs an Intel NPU and TURBO_TEST_BUNDLE with an OpenVINO IR for it"]
 fn a_native_graph_matches_the_compiled_ir_and_a_second_load_hits_the_cache() {
+    let _turn = device_turn();
     let texts = ["Embedding models turn text into vectors.", "The NPU runs the compiled graph.", "short"];
 
     let (lite, from) = timed_load("NGRAPH_LITE", false);
