@@ -827,6 +827,27 @@ session, before this command existed. With `--on f16` it returns the
 emulated figures quoted there for the export without calibration: 13 of
 14 texts inside, the repeated phrase at 0.0297.
 
+A machine with an NPU has a CPU and usually a GPU beside it, and an
+indexing run can feed all three. `deberta_together.py` counts the
+frames each of them encodes in a second, each alone and then all at
+once. Every device named gets its own export and is compiled for that
+device only. A device first has to keep its export's sealed cases
+inside the limits, and every sixteenth frame it encodes under load is
+held to them again, so a device is never counted for frames it gets
+wrong. The NPU is compiled and checked as `deberta_device` does it.
+The three share one power budget and one memory bus, so the total at
+once is a measurement of its own and not the sum of the three alone.
+
+```powershell
+python -m unittest bundle.reference.test_deberta_together
+python -m bundle.reference.deberta_together .\together.json --cpu .\s256 $sealed --cpu-hint throughput --gpu .\s256 $sealed --npu .\s256-stream $stream
+```
+
+`--gpu-precision f16` asks the GPU for F16, `--cpu-threads` leaves
+cores to the threads that feed the other two, and `--npu-compiler`
+names the compiler as above. This command has not run on the Arrow
+Lake machine yet, so there are no figures for it here.
+
 This is not a pass of the compiler in the driver. That compiler is 8.1,
 and through OpenVINO it does not see the marks, as described above. The
 probe below, on the same export in the same session, stops with
