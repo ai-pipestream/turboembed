@@ -153,6 +153,19 @@ pub(in crate::lang) fn date_bound(c: &Ctx<'_>, v: &Value) -> Option<(Point, Edge
     bound_edge(&point, &modifier).map(|edge| (point, edge))
 }
 
+/// A bound moved by whole days from an open day of the month: `de hoy a
+/// 9 días después de 15` runs to the day nine days after the next 15th,
+/// the day the move lands on, as `el día 15` resolves on its own. The
+/// month of the other bound fills first ([`filled_day_bound`]); only with
+/// no month to fill from does the open day bind at the reference.
+fn moved_open_day_bound(c: &Ctx<'_>, v: &Value) -> Option<(Point, Edge)> {
+    let TimeValue::Point { point, modifier, clip: false } = tval(c, v)? else { return None };
+    if !open_day(point.date) || point.shift.is_zero() {
+        return None;
+    }
+    bound_edge(&point, &modifier).map(|edge| (point, edge))
+}
+
 /// The edge a bound point takes once its date is known to name a day.
 /// A bare day takes its month from the other bound first, so this runs
 /// after that fill.
@@ -324,8 +337,12 @@ pub(super) fn between(c: &Ctx<'_>, a: &Value, b: &Value) -> Option<Value> {
     if let Some(value) = super::fractional::fractional_between(c, a, b) {
         return Some(value);
     }
-    let (mut sp, se) = date_bound(c, a).or_else(|| filled_day_bound(c, a, date_of(c, b)?, true))?;
-    let (mut ep, ee) = date_bound(c, b).or_else(|| filled_day_bound(c, b, date_of(c, a)?, false))?;
+    let (mut sp, se) = date_bound(c, a)
+        .or_else(|| filled_day_bound(c, a, date_of(c, b)?, true))
+        .or_else(|| moved_open_day_bound(c, a))?;
+    let (mut ep, ee) = date_bound(c, b)
+        .or_else(|| filled_day_bound(c, b, date_of(c, a)?, false))
+        .or_else(|| moved_open_day_bound(c, b))?;
     sp.date = with_end_year(sp.date, ep.date);
     ep.date = with_start_year(ep.date, sp.date);
     ep.date = in_start_week(sp.date, ep.date);

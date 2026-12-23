@@ -126,6 +126,9 @@ pub(crate) static RULES: &[Rule] = &[
     rr("dom_el_dia", DOM, &[word("el"), word("dia"), node(MDAY)], b_dom_the_day),
     rr("dom_del_dia", DOM, &[word("del"), word("dia"), node(MDAY)], b_dom_the_day),
     rr("dom_ordinal", DOM, &[node(MDAY)], b_dom_ordinal),
+    // A bare day of the month anchors a move after a cue (`9 días
+    // después de 15`), as `after the 15th` does in English.
+    rr("dom_mday_cue", DOM, &[node(MDAY)], b_dom_after_cue),
     // Months.
     rr("monthd_month", MONTHD, &[node(MONTH)], en::b_month),
     rr("monthd_rel", MONTHD, &[node(RELW), node(MONTH)], en::b_rel_month),

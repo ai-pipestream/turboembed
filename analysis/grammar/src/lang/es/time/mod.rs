@@ -527,6 +527,10 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         }
         // `el día 18`, `el 4.º`.
         "dom_ordinal" | "date_dom" => before == Some("el"),
+        // A bare day of the month is no mention on its own: after a cue
+        // it anchors a move (`9 días después de 15`); bare, it reads
+        // nothing, like `after the 15th` in English.
+        "dom_mday_cue" => false,
         "monthd_month" | "wd" | "date_wd" => {
             !lexicon::starts_ambiguous(ctx, MONTH) && !lexicon::starts_ambiguous(ctx, WEEKDAY)
                 || before.is_some_and(|b| CUES.contains(&b))
