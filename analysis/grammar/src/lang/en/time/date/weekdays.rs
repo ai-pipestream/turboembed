@@ -216,8 +216,19 @@ pub(in crate::lang) fn b_year_month(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     emit_date(c, cal(full_year(&v[0])?, term(&v[1]).0, 0, 0)?)
 }
 
-/// `2015-3`, `2015-12`.
+/// `2015-3`, `2015-12`. A third number glued on by a dash
+/// (`2015-12-03`, `2015-12-03T15:00`) makes a full date, which reads the
+/// day, so the year and month alone would only add nodes the day outranks.
 pub(in crate::lang) fn b_ym_digits(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let touches = |i: usize| i < c.lexed.len() && c.lexeme(i - 1).end == c.lexeme(i).start;
+    if c.after().is_some_and(|next| {
+        touches(next)
+            && c.word(next) == "-"
+            && touches(next + 1)
+            && c.word(next + 1).starts_with(|d: char| d.is_ascii_digit())
+    }) {
+        return None;
+    }
     let m = small(&v[2])?;
     ((1..=12).contains(&m)).then(|| emit_date(c, cal(year_digits(&v[0])?, m, 0, 0)?))?
 }
