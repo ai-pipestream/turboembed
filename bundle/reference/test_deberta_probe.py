@@ -23,6 +23,7 @@ from openvino.properties import intel_npu as npu
 
 from .deberta_probe import (DRIVER, FRESH, HOST_CPU, LOADS, build, check_device, check_driver, compile_fresh,
                             device_list, full_frame, import_blob, is_npu, measure, probe, read_export, replay,
+                            run,
                             require_compiler_version, require_driver_compiler,
                             require_identity, require_npu, require_one_npu, require_same_devices,
                             require_within_limits)
@@ -86,6 +87,63 @@ class RecordedCore:
     def import_model(self, source, device, config):
         self.loads.append(("import", device, dict(config)))
         return RecordedModel(self.property_sets.pop(0))
+
+
+class RecordedHost:
+    """The NPU host as `run` sees it, with each NPU load run by the CPU plugin.
+
+    The core answers the device, driver and compiler the Windows NPU host
+    reported, and every model loaded for the NPU answers the recorded
+    properties of its route. The frames run for real: an NPU load compiles
+    `npu_graph` (or the graph `run` passed) on the CPU plugin, and an import
+    reads back the blob `run` exported. The settings and loads are kept.
+    """
+
+    def __init__(self, npu_graph=None, imported=IMPORTED_MODEL, driver_version=DRIVER_VERSION):
+        self.core = ov.Core()
+        self.available_devices = ["CPU", "NPU"]
+        self.npu_graph, self.imported = npu_graph, imported
+        self.identity = {"FULL_DEVICE_NAME": DEVICE, "NPU_DRIVER_VERSION": driver_version,
+                         "NPU_COMPILER_VERSION": COMPILER_VERSION}
+        self.settings, self.loads, self.models = [], [], []
+
+    def read_model(self, *paths):
+        return self.core.read_model(*paths)
+
+    def set_property(self, device, config):
+        self.settings.append((device, dict(config)))
+
+    def get_property(self, device, key):
+        return recorded(self.identity)(key)
+
+    def on_npu(self, compiled, properties):
+        self.models.append(RunningModel(compiled, properties))
+        return self.models[-1]
+
+    def compile_model(self, source, device, config):
+        self.loads.append(("compile", device, dict(config)))
+        if device == "CPU":
+            return self.core.compile_model(source, "CPU", config)
+        return self.on_npu(self.core.compile_model(self.npu_graph or source, "CPU", HOST_CPU), FRESH_MODEL)
+
+    def import_model(self, blob, device, config):
+        self.loads.append(("import", device, dict(config)))
+        return self.on_npu(self.core.import_model(blob, "CPU"), self.imported)
+
+
+class RunningModel(RecordedModel):
+    """A CPU-compiled model answering the recorded NPU properties, counting its frames."""
+
+    def __init__(self, compiled, properties):
+        super().__init__(properties)
+        self.compiled, self.frames = compiled, 0
+
+    def __call__(self, inputs):
+        self.frames += 1
+        return self.compiled(inputs)
+
+    def export_model(self):
+        return self.compiled.export_model()
 
 
 def graph(seq, body, element=ov.Type.f16):
@@ -583,6 +641,65 @@ class StagedReplayTest(Export):
             encoder(self.cases()[0][0])
         for record in records:
             self.assertGreaterEqual(record["max_inference_ms"], 0)
+
+
+class RunTest(Export):
+    """`run` from the export to the verdict, on a recorded NPU host whose frames the CPU plugin runs."""
+
+    def run_probe(self, host):
+        report = {"cpu_sha256": self.sha}
+        try:
+            run(host, self.root, report)
+        finally:
+            self.report = report
+        return report
+
+    def test_measured_on_the_driver_and_its_blob(self):
+        host = RecordedHost()
+        report = self.run_probe(host)
+        self.assertEqual((report["stage"], report["status"]), ("complete", "measured"))
+        self.assertEqual((report["device"], report["driver_version"], report["compiler_version"]),
+                         (DEVICE, DRIVER_VERSION, COMPILER_VERSION))
+        self.assertEqual(host.settings, [("NPU", DRIVER)])
+        self.assertEqual(host.loads, [("compile", "NPU", FRESH), ("import", "NPU", DRIVER),
+                                      ("compile", "CPU", HOST_CPU)])
+        for key in ("cpu", "fresh", "cached"):
+            self.assertTrue(report[key]["within_cpu_limits"])
+            self.assertEqual(report[key]["runs"], 50)
+        self.assertEqual(report["fresh"]["compiler"], str(npu.CompilerType.DRIVER))
+        self.assertGreaterEqual(report["fresh"]["compile_ms"], 0)
+        self.assertGreaterEqual(report["cached"]["import_ms"], 0)
+        self.assertNotIn("compiler", report["cached"])
+        # Two cases, five warm-up frames and fifty timed ones, on the fresh model and on its blob.
+        self.assertEqual([model.frames for model in host.models], [57, 57])
+
+    def test_blob_on_another_device_than_the_fresh_compile(self):
+        host = RecordedHost(imported={**IMPORTED_MODEL, "EXECUTION_DEVICES": "NPU.1"})
+        with self.assertRaisesRegex(ValueError, "cached model changed execution device"):
+            self.run_probe(host)
+        self.assertEqual(self.report["stage"], "import")
+        self.assertEqual(self.report["cached"], {"devices": ["NPU.1"], "compiler_version": COMPILER_VERSION})
+        self.assertNotIn("status", self.report)
+        # The refused blob never ran a frame.
+        self.assertEqual([model.frames for model in host.models], [57, 0])
+
+    def test_rows_outside_the_limits_are_not_measured(self):
+        host = RecordedHost(npu_graph=graph(2, drifted))
+        with self.assertRaisesRegex(ValueError, "outside CPU limits"):
+            self.run_probe(host)
+        self.assertEqual(self.report["stage"], "compare")
+        self.assertNotIn("status", self.report)
+        self.assertTrue(self.report["cpu"]["within_cpu_limits"])
+        for key in ("fresh", "cached"):
+            self.assertFalse(self.report[key]["within_cpu_limits"])
+            self.assertEqual([row["failed_limits"] for row in self.report[key]["cases"]], [["max_abs"], ["max_abs"]])
+
+    def test_missing_identity_stops_before_the_compile(self):
+        host = RecordedHost(driver_version=0)
+        with self.assertRaisesRegex(ValueError, "missing driver or compiler identity"):
+            self.run_probe(host)
+        self.assertEqual(self.report["stage"], "device")
+        self.assertEqual(host.loads, [])
 
 
 class ReportTest(Export):
