@@ -132,7 +132,15 @@ fn opens_a_range(relation: &str) -> bool {
 /// list of head words is needed: a length under a word is a cap, a
 /// period, a repeat or a clock, not a bare move.
 fn stands_under_a_word(c: &Ctx<'_>, amount: usize) -> bool {
-    let part = |i: usize| is_amount_word(c, i) || unit_class(c.word(i)).is_some();
+    // The minutes of a clock (`9:00`) and the Spanish `a` before a number
+    // (`9:00 a 17 horas`) are no parts of the length: they belong to a
+    // clock. Nor is a unit word with no amount before it (`min 8 hours`).
+    let amount_at = |i: usize| {
+        is_amount_word(c, i)
+            && !c.text[..c.lexeme(i).start as usize].ends_with(':')
+            && !(c.word(i) == "a" && i + 1 < c.lexed.len() && c.lexeme(i + 1).kind == Kind::Numeral)
+    };
+    let part = |i: usize| amount_at(i) || (unit_class(c.word(i)).is_some() && i > 0 && amount_at(i - 1));
     let link = |i: usize| matches!(c.word(i), "and" | "y" | "en") && i > 0 && part(i - 1);
     let mut head = amount;
     while head > 0 && c.joins_previous(head) && (part(head - 1) || link(head - 1)) {

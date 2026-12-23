@@ -517,9 +517,7 @@ fn clock_unit_follows(text: &str, e: usize) -> bool {
     let next = next.trim_matches(|c: char| !c.is_alphanumeric());
     // `few` and `several` take a plural, so a singular unit after
     // them is the adjective (`several second homes`), not a length.
-    with_lowercase(next, |n| {
-        matches!(n, "hours" | "hr" | "hrs" | "minutes" | "min" | "mins" | "seconds" | "sec" | "secs")
-    })
+    with_lowercase(next, |n| matches!(n, "hours" | "hrs" | "minutes" | "mins" | "seconds" | "secs"))
 }
 
 /// Whether `de semana` follows byte `e`. `fin de semana` is the weekend, so

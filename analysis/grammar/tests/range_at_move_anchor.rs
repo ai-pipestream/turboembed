@@ -327,3 +327,70 @@ fn a_length_under_any_word_keeps_its_range() {
         assert_eq!(mentions(annotator, text), want, "{text}");
     }
 }
+
+/// Opening hours whose first clock carries minutes keep the clock
+/// range and the day range after it in the document grammar too,
+/// as on main: the minutes of `9:00` and the Spanish `a` before
+/// `17` are no parts of a length, so `17 horas` builds no move.
+#[test]
+fn a_clock_with_minutes_keeps_its_ranges() {
+    let day = |s: &str| Some(at(s));
+    type SpanCase<'a> = (&'a TimeAnnotator, &'a str, &'a [(&'a str, Option<i64>, Option<i64>)]);
+    let cases: &[SpanCase<'_>] = &[
+        (
+            &TimeAnnotator::spanish(),
+            "de 9:00 a 17 horas a partir de mañana hasta el viernes",
+            &[
+                ("de 9:00 a 17", Some(32_400), Some(61_200)),
+                ("a partir de mañana hasta el viernes", day("2026-07-15T00:00:00"), day("2026-07-17T00:00:00")),
+            ],
+        ),
+        (
+            &TimeAnnotator::spanish(),
+            "de 9:30 a 14 horas a partir de hoy hasta el domingo",
+            &[
+                ("de 9:30 a 14", Some(34_200), Some(50_400)),
+                ("a partir de hoy hasta el domingo", day("2026-07-14T00:00:00"), day("2026-07-19T00:00:00")),
+            ],
+        ),
+        (
+            &TimeAnnotator::spanish(),
+            "de 10:00 a 20h a partir de hoy hasta el domingo",
+            &[
+                ("de 10:00 a 20h", Some(36_000), Some(72_000)),
+                ("a partir de hoy hasta el domingo", day("2026-07-14T00:00:00"), day("2026-07-19T00:00:00")),
+            ],
+        ),
+        (
+            &TimeAnnotator::dutch(),
+            "tussen 10:00 en 20 uur vanaf vandaag tot zondag",
+            &[
+                ("tussen 10:00 en 20 uur", Some(36_000), Some(72_000)),
+                ("vanaf vandaag tot zondag", day("2026-07-14T00:00:00"), day("2026-07-19T00:00:00")),
+            ],
+        ),
+        // Control: the English spelling already reads this way.
+        (
+            &TimeAnnotator::english(),
+            "from 9:00 to 17 hours from tomorrow to Friday",
+            &[
+                ("from 9:00 to 17", Some(32_400), Some(61_200)),
+                ("from tomorrow to Friday", day("2026-07-15T00:00:00"), day("2026-07-17T00:00:00")),
+            ],
+        ),
+    ];
+    for (annotator, text, want) in cases {
+        let rows = annotator.find(text, ViewId::SOURCE, Some(DateTime::parse("2026-07-14T00:00:00").unwrap()));
+        assert_eq!(rows.check(), Ok(()), "{text}");
+        let got: Vec<_> = rows
+            .spans
+            .iter()
+            .map(|(ix, span)| {
+                let m = rows.get(ix);
+                (text[span.range()].to_string(), m.start, m.end)
+            })
+            .collect();
+        let want: Vec<_> = want.iter().map(|(s, a, b)| (s.to_string(), *a, *b)).collect();
+        assert_eq!(got, want, "{text}");
+    }
+}

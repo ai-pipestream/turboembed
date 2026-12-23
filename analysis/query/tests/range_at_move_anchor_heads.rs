@@ -342,3 +342,139 @@ fn a_spelled_cap_and_a_two_unit_length_keep_their_range() {
     );
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+/// Opening hours whose first clock carries minutes keep the clock
+/// range and the day range after it, as on main: the minutes of
+/// `9:00` and the Spanish `a` before `17` are no parts of a length,
+/// so `17 horas` builds no move on the anchor day.
+#[test]
+fn a_clock_with_minutes_before_a_range_opener_stays_a_clock() {
+    use QueryComparisonOp::Range;
+    let clock = |surface: &str, start: i64, end: i64| (surface.to_owned(), Range, Some(start), Some(end));
+    let mut failures = Vec::new();
+    check(
+        &mut failures,
+        "es",
+        "de 9:00 a 17 horas a partir de mañana hasta el viernes",
+        vec![
+            clock("9:00 a 17", 32_400, 61_200),
+            range("a partir de mañana hasta el viernes", "2026-07-15T00:00:00", "2026-07-18T00:00:00"),
+        ],
+        "horas",
+        vec!["9:00 a 17", "a partir de mañana hasta el viernes"],
+        "horas",
+    );
+    check(
+        &mut failures,
+        "es",
+        "de 9:30 a 14 horas a partir de hoy hasta el domingo",
+        vec![
+            clock("9:30 a 14", 34_200, 50_400),
+            range("a partir de hoy hasta el domingo", "2026-07-14T00:00:00", "2026-07-20T00:00:00"),
+        ],
+        "horas",
+        vec!["9:30 a 14", "a partir de hoy hasta el domingo"],
+        "horas",
+    );
+    check(
+        &mut failures,
+        "es",
+        "de 10:00 a 20h a partir de hoy hasta el domingo",
+        vec![
+            clock("de 10:00 a 20h", 36_000, 72_000),
+            range("a partir de hoy hasta el domingo", "2026-07-14T00:00:00", "2026-07-20T00:00:00"),
+        ],
+        "",
+        vec!["de 10:00 a 20h", "a partir de hoy hasta el domingo"],
+        "",
+    );
+    check(
+        &mut failures,
+        "nl",
+        "tussen 10:00 en 20 uur vanaf vandaag tot zondag",
+        vec![
+            clock("tussen 10:00 en 20 uur", 36_000, 72_000),
+            range("vanaf vandaag tot zondag", "2026-07-14T00:00:00", "2026-07-20T00:00:00"),
+        ],
+        "",
+        vec!["tussen 10:00 en 20 uur", "vanaf vandaag tot zondag"],
+        "",
+    );
+    check(
+        &mut failures,
+        "nl",
+        "tussen 9:30 en 17 uur vanaf morgen tot vrijdag",
+        vec![
+            clock("tussen 9:30 en 17 uur", 34_200, 61_200),
+            range("vanaf morgen tot vrijdag", "2026-07-15T00:00:00", "2026-07-18T00:00:00"),
+        ],
+        "",
+        vec!["tussen 9:30 en 17 uur", "vanaf morgen tot vrijdag"],
+        "",
+    );
+    // Controls: the English spellings already read this way.
+    check(
+        &mut failures,
+        "en",
+        "from 9:00 to 17 hours from tomorrow to Friday",
+        vec![
+            clock("from 9:00 to 17", 32_400, 61_200),
+            range("from tomorrow to Friday", "2026-07-15T00:00:00", "2026-07-18T00:00:00"),
+        ],
+        "hours",
+        vec!["from 9:00 to 17", "from tomorrow to Friday"],
+        "hours",
+    );
+    check(
+        &mut failures,
+        "en",
+        "open 9:00 to 17:00 from tomorrow to Friday",
+        vec![
+            clock("9:00 to 17:00", 32_400, 61_200),
+            range("from tomorrow to Friday", "2026-07-15T00:00:00", "2026-07-18T00:00:00"),
+        ],
+        "open",
+        vec!["9:00 to 17:00", "from tomorrow to Friday"],
+        "open",
+    );
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// `few` and `several` take a plural, so before a singular
+/// abbreviation (`SEC`, `HR`, `min`) they head no length and the
+/// words stay in the free text, as on main. The plural spellings
+/// (`hrs`, `secs`) still head the clock length this branch ships.
+#[test]
+fn few_and_several_before_a_singular_abbreviation_stay_words() {
+    use QueryComparisonOp::Gte;
+    let last_week = range("last week", "2026-07-06T00:00:00", "2026-07-13T00:00:00");
+    let tomorrow = range("tomorrow", "2026-07-15T00:00:00", "2026-07-16T00:00:00");
+    let mut failures = Vec::new();
+    for (query, want, free, prof) in [
+        ("several SEC filings last week", vec![last_week.clone()], "several SEC filings", vec!["last week"]),
+        ("the last few SEC filings", vec![], "last SEC filings", vec![]),
+        ("few HR managers hired last week", vec![last_week.clone()], "HR managers hired", vec!["last week"]),
+        (
+            "several min wage jobs since january",
+            vec![("since january".to_owned(), Gte, Some(at("2027-01-01T00:00:00")), None)],
+            "several min wage jobs",
+            vec!["since january"],
+        ),
+        // Controls: plural abbreviations still head a clock length.
+        (
+            "few hrs after today to tomorrow",
+            vec![range("few hrs after today", "2026-07-14T03:00:00", "2026-07-14T04:00:00"), tomorrow.clone()],
+            "",
+            vec!["few hrs after today", "tomorrow"],
+        ),
+        (
+            "several secs after today to tomorrow",
+            vec![range("several secs after today", "2026-07-14T00:00:03", "2026-07-14T00:00:04"), tomorrow.clone()],
+            "",
+            vec!["several secs after today", "tomorrow"],
+        ),
+    ] {
+        check(&mut failures, "en", query, want, free, prof, free);
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
