@@ -25,6 +25,26 @@ pub(crate) fn es_walk_crossing(text: &str, starts: &[u32], ends: &[u32], lo: usi
             && with_lowercase(word(i), |w| compose_es_accents(w) == "mañana"))
 }
 
+/// One past the day of an ISO calendar date when a window stops on its
+/// month. A window that reaches only `2026-02` of `después de el
+/// 2026-02-30` would read the month and leave the day out.
+pub(crate) fn finish_iso_date(text: &str, starts: &[u32], ends: &[u32], hi: usize) -> usize {
+    let digits = |i: usize, lens: &[usize]| {
+        let s = text.get(starts[i] as usize..ends[i] as usize).unwrap_or_default();
+        lens.contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit())
+    };
+    let dash = |i: usize| &text[ends[i] as usize..starts[i + 1] as usize] == "-";
+    let ends_on_month = hi >= 2 && hi < starts.len() && digits(hi - 2, &[4]) && dash(hi - 2) && digits(hi - 1, &[1, 2]);
+    if ends_on_month && dash(hi - 1) && digits(hi, &[1, 2]) {
+        return hi + 1;
+    }
+    // A window ending on the day and hour of an extended timestamp owns
+    // the minutes after the colon (`2026-07-14T15`), so the literal the
+    // grammar reads outside the chart stays whole and a counted length
+    // before it moves one instant (#4759).
+    finish_timestamp_minutes(text, starts, ends, hi).unwrap_or(hi)
+}
+
 /// The token index a window gains when it ends on the day and hour of
 /// an extended timestamp (`2026-07-14T15`): the minutes after the
 /// colon belong to the literal, so the grammar reads the timestamp

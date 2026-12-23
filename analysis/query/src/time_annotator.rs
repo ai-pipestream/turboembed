@@ -355,7 +355,7 @@ impl QueryTimeAnnotator {
             if self.is_spanish {
                 hi = crate::clock_window::extend_decade_tail(text, starts, ends, i, hi);
             }
-            hi = crate::clock_window::finish_iso_date(text, starts, ends, hi);
+            hi = crate::iso_move::finish_iso_date(text, starts, ends, hi);
             if let Some(last) = windows.last_mut()
                 && lo <= last.1
             {
