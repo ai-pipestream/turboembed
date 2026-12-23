@@ -127,7 +127,10 @@ pub(super) fn day_fits(month: i64, day: i64) -> bool {
 /// Keep the unresolved endpoint, including its own year, ahead of
 /// shorter readings that would reuse its words. A bare February 29 can
 /// still resolve in a leap year. Do not change numeric date selection.
-pub(in crate::lang::en::time) fn impossible_named_day(c: &Ctx<'_>, value: &Value) -> bool {
+/// A DATE reserves its whole span even with no range around it, so no
+/// valid fragment can reuse the impossible day's words; an MD keeps the
+/// historical competition (`May 30 Feb`) unless joined to a range.
+pub(in crate::lang::en::time) fn impossible_named_day_with_join(c: &Ctx<'_>, value: &Value, need_join: bool) -> bool {
     let Some(DateSpec::Cal { year, month: m @ 1..=12, day: d @ 29..=31, .. }) = date_of(c, value) else { return false };
     let year = if let YearRef::Abs(y) = year { i32::from(y) } else { 2000 };
     // A day whose number starts a unit or amount is no date at all.
@@ -138,11 +141,15 @@ pub(in crate::lang::en::time) fn impossible_named_day(c: &Ctx<'_>, value: &Value
         return false;
     }
     // Away from a range or a second date leave the competition alone
-    // (`May 30 Feb`, `Feb 30 days`).
+    // (`May 30 Feb`, `Feb 30 days`). A bare day after the connector is
+    // a day pair, not a second date (`feb 30 to 28` stays one range).
     let join = |i| c.word(i) == "and" || c.chart.starting_at(i).any(|(_, n)| n.dim == super::super::TO);
-    let other_date = |i| c.chart.starting_at(i).any(|(_, n)| matches!(n.dim, DATE | MONTHD));
+    let month_in = |n: &crate::engine::Node| {
+        (n.start..n.end).any(|l| ENGLISH_TIMES.lexicon().lookup(c.word(l as usize)).iter().any(|e| e.dim == MONTH))
+    };
+    let other_date = |i| c.chart.starting_at(i).any(|(_, n)| matches!(n.dim, DATE | MONTHD) && month_in(n));
     turbo_analysis_layers::Date::new(year, m, d).is_none()
-        && (c.before().is_some_and(join) || c.after().is_some_and(|i| join(i) && other_date(i + 1)))
+        && (!need_join || c.before().is_some_and(join) || c.after().is_some_and(|i| join(i) && other_date(i + 1)))
         && (c.start..c.end).any(|i| ENGLISH_TIMES.lexicon().lookup(c.word(i)).iter().any(|e| e.dim == MONTH))
 }
 

@@ -51,7 +51,7 @@ pub(in crate::lang::en::time) fn impossible_bare_day(c: &Ctx<'_>, value: &Value)
     c.after().is_some_and(|next| month_cannot_hold(c, next, d, 0))
 }
 
-pub(super) use calendar::{clipped_range, impossible_md, impossible_named_day};
+pub(super) use calendar::{clipped_range, impossible_md, impossible_named_day_with_join};
 
 mod weekdays;
 use weekdays::b_next_business_day;

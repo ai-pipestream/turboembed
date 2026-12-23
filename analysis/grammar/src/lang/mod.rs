@@ -56,6 +56,23 @@ fn ordinal_day_number(word: &str) -> Option<u8> {
     word[..digits].parse().ok()
 }
 
+/// The day number in spelled words: a tens word (`thirty`) plus an
+/// optional unit (`first` or `one`), and whether the unit was used.
+/// Other words are no spelled day.
+pub fn spelled_day_number(tens: &str, unit: Option<&str>) -> Option<(u8, bool)> {
+    let lexicon = en::ENGLISH_TIMES.lexicon();
+    let (tens, tens_word) = (lexicon.lookup(tens).iter().find(|e| e.dim == en::TENS)?.value, tens);
+    let unit = unit.filter(|&u| u != tens_word).and_then(|u| {
+        lexicon
+            .lookup(u)
+            .iter()
+            .find(|e| matches!(e.dim, en::ORD_WORD | en::INT) && (1..=9).contains(&e.value))
+            .map(|e| e.value)
+    });
+    let day = u8::try_from(tens + unit.unwrap_or(0)).ok()?;
+    (20..=31).contains(&day).then_some((day, unit.is_some()))
+}
+
 /// Whether a word is only an ordinal suffix, the spaced half of a digit
 /// ordinal (`31 st`): digits and suffix arrived as separate tokens.
 pub fn is_ordinal_suffix(word: &str) -> bool {

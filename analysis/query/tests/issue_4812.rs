@@ -70,6 +70,18 @@ fn february_30_before_a_unit_matches_the_april_twin() {
     }
 }
 
+/// Ownership: `April 31 May 2` keeps only the valid `May 2`; the
+/// hyphenated and spelled forms bind nothing at all, with no unrelated
+/// month or year left standing.
+#[test]
+fn impossible_pairs_own_their_words() {
+    pin("April 31 May 2", (&["May 2"], "April 31"), (&["May 2"], "April 31"));
+    // The hyphen normalizes to a space in the free text, as elsewhere.
+    pin("April 31-May 2", (&[], "April 31 May 2"), (&[], "April 31 May 2"));
+    pin("April thirty first 2026", (&[], "April thirty first 2026"), (&[], "April thirty first 2026"));
+    pin("May thirty first 2026", (&["May thirty first 2026"], ""), (&["May thirty first 2026"], ""));
+}
+
 /// The valid twins of every fixed row bind unchanged.
 #[test]
 fn valid_twins_bind_unchanged() {

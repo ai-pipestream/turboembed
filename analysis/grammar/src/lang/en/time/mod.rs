@@ -212,7 +212,7 @@ impl Grammar for EnglishTimes {
 
     fn reserve_time(&self, parser: &crate::engine::Parser, id: u32, ctx: &Ctx<'_>) -> Option<u32> {
         let node = &parser.chart().nodes[id as usize];
-        if matches!(node.dim, DATE | MD) && date::impossible_named_day(ctx, &node.value) {
+        if matches!(node.dim, DATE | MD) && date::impossible_named_day_with_join(ctx, &node.value, true) {
             return Some(ctx.lexeme(ctx.end - 1).end);
         }
         None

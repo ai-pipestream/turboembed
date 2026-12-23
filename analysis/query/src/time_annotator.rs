@@ -467,6 +467,9 @@ impl QueryTimeAnnotator {
             {
                 find_lo = trig_lo;
             }
+            // `April 31 May 2`: include the impossible pair before the
+            // window so the chart refuses the day-first reading.
+            let find_lo = crate::clock_window::include_impossible_pair(text, starts, ends, find_lo);
             let offset = match joined_lo {
                 Some(start) => start as u32,
                 None if find_lo == tok_lo => byte_lo as u32,
@@ -548,11 +551,13 @@ impl QueryTimeAnnotator {
                 true
             };
             let find = |input: &str| {
+                // `April 31 May 2` cut at `31`: include the impossible pair.
+                let (input, shift) = day_pairs::widen_impossible_pair(text, starts, ends, input);
                 let (times, pairs) = self.inner.find_with_day_pairs(input, view.id(), r);
                 if input == &text[offset as usize..parse_end] {
                     evidence.record(pairs, offset, input.len() == text.len());
                 }
-                times
+                day_pairs::rebase(times, shift as u32, view.id())
             };
             let window = Span::new(offset, parse_end as u32);
             let mut sub = crate::extract::find_counted_ranges(text, tokens, window, |s| {

@@ -21,6 +21,7 @@ mod day_pairs;
 mod halved_money;
 mod refused_counts;
 mod refused_shifts;
+mod spelled_impossible;
 mod temporals;
 mod written_amounts;
 
@@ -83,6 +84,7 @@ pub(crate) fn extract_filters(doc: &Document) -> Vec<QueryFilter> {
 
     filters.sort_by_key(|f| (f.span.start, f.span.end));
     temporals::drop_impossible_months(doc, &mut filters);
+    spelled_impossible::drop_spelled_impossible_days(doc, &mut filters);
     filters
 }
 

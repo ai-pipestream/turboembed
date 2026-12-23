@@ -31,6 +31,21 @@ fn token_at<'a>(text: &'a str, starts: &[u32], ends: &[u32], k: usize) -> &'a st
     text.get(starts[k] as usize..ends[k] as usize).unwrap_or_default()
 }
 
+/// `April 31 May 2`: a window or sub-parse starting on the impossible
+/// day hides the month that owns it, and the chart binds the day-first
+/// reading. Walk the start back over the impossible pair so the grammar
+/// refuses it and the valid reading beside it survives.
+pub(crate) fn include_impossible_pair(text: &str, starts: &[u32], ends: &[u32], mut lo: usize) -> usize {
+    while lo >= 1
+        && with_lowercase(token_at(text, starts, ends, lo - 1), |m| {
+            with_lowercase(token_at(text, starts, ends, lo), |d| turbo_grammar::lang::impossible_month_day(m, d))
+        })
+    {
+        lo -= 1;
+    }
+    lo
+}
+
 fn token_is(text: &str, starts: &[u32], ends: &[u32], k: usize, word: &str) -> bool {
     token_at(text, starts, ends, k).eq_ignore_ascii_case(word)
 }
