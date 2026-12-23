@@ -42,12 +42,11 @@ pub(in crate::lang) fn b_the_decade(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     (modifier.is_none() && point.shift.is_zero() && matches!(point.date, DateSpec::Decade { .. })).then_some(v[0])
 }
 
-/// A season with its written year and its article, as a bound: `from the
-/// summer of 2025 to the fall of 2025`, Dutch `na de zomer van 2025`. A
-/// bare or relative season keeps its own rules: Dutch `voor de komende
-/// zomer` is "for the coming summer".
+/// A season with its year and its article, as a bound: `from the summer of
+/// 2025 to the fall of 2025`, `through the next summer`. A season with no
+/// year is no bound.
 pub(in crate::lang) fn b_the_season(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    matches!(date_of(c, &v[0])?, DateSpec::Season { year: YearRef::Abs(_), .. }).then_some(v[0])
+    matches!(date_of(c, &v[0])?, DateSpec::Season { year: YearRef::Abs(_) | YearRef::Rel(_), .. }).then_some(v[0])
 }
 
 /// A clock time or an hour, as a bound of a clock range.

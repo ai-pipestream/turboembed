@@ -45,6 +45,13 @@ fn season_year(src: &str, span: Span) -> bool {
         && !turbo_grammar::engine::lexer::in_address(src, before.len(), before.len() + season.len())
 }
 
+/// Whether `f` is a season that takes only a part of `span`.
+fn season_inside(f: &QueryFilter, span: Span) -> bool {
+    matches!(&f.kind, FilterKind::Temporal(t) if t.grain == TimeGrain::Season)
+        && f.span != span
+        && span.contains(f.span)
+}
+
 fn is_subspan_of_money_or_quantity(doc: &Document, span: Span) -> bool {
     let span_len = span.end.saturating_sub(span.start);
     for key in [Key::<Money>::DEFAULT, GRAMMAR_MONEY] {
@@ -337,6 +344,12 @@ pub(super) fn extract_temporals(doc: &Document, pairs: &[super::day_pairs::Refus
                     && !strict_window(&filter)
                     && is_unanchored(&filter)
                 {
+                    // `winter 2025` is English and Dutch: the English season
+                    // is no filter inside a Dutch phrase that dates none
+                    // (`tot eind winter 2025`).
+                    if dutch {
+                        candidates.retain(|(_, f)| !season_inside(f, span));
+                    }
                     continue;
                 }
                 candidates.push((

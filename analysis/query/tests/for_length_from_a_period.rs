@@ -133,9 +133,10 @@ fn a_length_from_a_month_with_no_year_reads_as_its_first_day_written_out() {
 
 /// A season or fiscal year start refuses the rule: the filters and the
 /// free text are those of the length and of the rest, each analyzed on
-/// its own. The length keeps its own filter; a refused start is no
-/// bound, so the query leaves it in free text (a season with a year
-/// filters only when it stands on its own, see season_year_bounds.rs).
+/// its own. The length keeps its own filter. A season with a year is a
+/// bound of its own beside it (`starting summer 2027`, see
+/// season_year_bounds.rs); a fiscal year has no dates, so the query leaves
+/// `starting FY2027` in free text.
 #[test]
 fn a_start_with_no_dates_reads_as_its_words() {
     let mut failures = Vec::new();

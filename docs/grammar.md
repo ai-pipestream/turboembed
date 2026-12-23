@@ -683,9 +683,12 @@ where they choose a reading:
   in the reference's year, as `2 weeks starting march 1` is, and `30
   minutes starting march` is 2027-03-01 00:00 to 00:30, the next March
   1, as `30 minutes starting march 1` is. A length never starts on a
-  season or a fiscal year, so the rule is refused and `2 weeks starting
-  FY2027` reads as `2 weeks` and `starting FY2027`, as `2 weeks starting
-  summer 2027` does.
+  season or a fiscal year, so the rule is refused and each part reads on
+  its own: in a query `2 weeks starting FY2027` filters on `2 weeks` and
+  leaves `starting FY2027` in the free text, and `2 weeks starting summer
+  2027` filters on `2 weeks` and on `starting summer 2027`, from
+  2027-06-01. `more than`, `at least` and `less than` before the length
+  bound the length there.
 - A season with an explicit or reference-resolved year is a bounded
   filter with the documented convention: meteorological
   Northern-hemisphere seasons, spring March 1 to June 1, summer June 1
@@ -704,15 +707,17 @@ where they choose a reading:
   count from it. `coming`, `upcoming` and `past` (Dutch `komende`,
   `aankomende`, `afgelopen`) name the nearest season, which the grammar
   does not date, so they stay free text. A relation takes the season after
-  its article: Dutch
-  `na de zomer van 2025` starts on 2025-09-01. A part of a season, such as
-  `early summer 2026`, has no documented dates and stays unresolved. A
-  season filters on its own months, never on
-  all of its year: `summer 2020`, `verano de 2020` and `zomer van 2020`
-  do not filter on all of 2020, regardless of the default language, and
-  the season's own year adds no year filter: `zomer 2019, reports 2020`
-  binds the `zomer 2019` season under a Dutch default and 2020, never
-  2019. A bare `summer` with no year stays unresolved and its
+  its article: Dutch `na de zomer van 2025` starts on 2025-09-01, and
+  `through the next summer` and Dutch `tot en met de volgende zomer` end
+  before 2027-09-01. `the day after summer 2025` is 2025-09-01. A part of
+  a season, such as `early summer 2026`, has no documented dates and stays
+  unresolved, and so does a range that starts or ends on one: `from late
+  summer 2025 to early fall 2025` stays free text. A season filters on its
+  own months, never on all of its year: `summer 2020`, `verano de 2020`
+  and `zomer van 2020` do not filter on all of 2020, regardless of the
+  default language, and the season's own year adds no year filter: `zomer
+  2019, reports 2020` binds the `zomer 2019` season under a Dutch default
+  and 2020, never 2019. A bare `summer` with no year stays unresolved and its
   words stay in the free text, and so does a fiscal or school year such
   as `FY2026`: the grammar bounds no fiscal year and pins none.
 - A fraction of a day or a week in `less than`, `no less than` or `more
@@ -1643,7 +1648,13 @@ readings of their own are Dutch:
   Each bound of `.. tot ..`, `van .. tot ..` and `tussen .. en ..` may
   take `de` or `het` before a relative period: `van de vorige week tot de
   volgende week` and `de vorige week tot de volgende week` are one range
-  each, as without the articles.
+  each, as without the articles. A relation takes the same period after
+  its article: `tegen de volgende week`, `uiterlijk de volgende week`,
+  `later dan de vorige week` and `rond de vorige maand` read as `tegen
+  volgende week` and the others do without it, and a query reads `tot en
+  met de volgende week` as `tot en met volgende week`. `voor` takes only a
+  numbered one (`voor de week 31`): `voor de komende week` is "for the
+  coming week".
 
 Like the English and Spanish keeps, the Dutch context checks drop a
 candidate that spans a web-address chunk the lexer skipped, so

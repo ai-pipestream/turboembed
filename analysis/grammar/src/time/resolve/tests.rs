@@ -478,7 +478,13 @@ fn seasons_read_with_documented_bounds() {
         TimeValue::range(Range::Between { start: summer, start_edge: Edge::Start, end: fall, end_edge: Edge::Start });
     let r = resolve(&between, n).unwrap();
     assert_eq!(show(&r), ["(2025-06-01,2025-09-01,P92D) 2025-06-01..2025-09-01"]);
-    // A part of a season has no documented dates and stays unresolved.
+    // A part of a season has no documented dates and stays unresolved, as
+    // either end of a range too.
+    for (start_edge, end_edge) in [(Edge::End, Edge::ExplicitStart), (Edge::Start, Edge::Mid), (Edge::End, Edge::Start)]
+    {
+        let part = TimeValue::range(Range::Between { start: summer, start_edge, end: fall, end_edge });
+        assert_eq!(show(&resolve(&part, n).unwrap()), ["(2025-SU,2025-FA,PXD) -"], "{start_edge:?} {end_edge:?}");
+    }
     let early = TimeValue::Point { point: summer, modifier: Modifier::portion(Portion::Start), clip: false };
     assert_eq!(show(&resolve(&early, n).unwrap()), ["2025-SU -"]);
 }

@@ -5,7 +5,9 @@
 //! bare season with no year stays free text, and `FY2026` stays free text
 //! too: the grammar has no fiscal-year convention. Reference: 2026-07-14.
 
-use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryAnalysisProfile, StructuredFilterPayload};
+use turbo_query::{
+    Date, DateTime, OnePassQueryAnalyzer, QueryAnalysisProfile, QueryComparisonOp, StructuredFilterPayload,
+};
 
 const JULY: (i32, u8, u8) = (2026, 7, 14);
 
@@ -27,9 +29,9 @@ fn profile(lang: &str, (y, m, d): (i32, u8, u8)) -> QueryAnalysisProfile {
 
 /// (language, query, filter surface, timex value, start, end); an open
 /// side is empty.
-type Row = (&'static str, &'static str, &'static str, &'static str, &'static str, &'static str);
+type Row<'a> = (&'a str, &'a str, &'a str, &'a str, &'a str, &'a str);
 
-const BOUNDED: &[Row] = &[
+const BOUNDED: &[Row<'static>] = &[
     ("en", "summer 2026", "summer 2026", "2026-SU", "2026-06-01T00:00", "2026-09-01T00:00"),
     ("en", "this summer", "this summer", "2026-SU", "2026-06-01T00:00", "2026-09-01T00:00"),
     ("en", "next summer", "next summer", "2027-SU", "2027-06-01T00:00", "2027-09-01T00:00"),
@@ -98,6 +100,49 @@ fn a_season_with_a_year_is_a_bounded_filter_in_both_query_apis() {
     check(BOUNDED, JULY);
 }
 
+/// A length never starts on a season, so a lower bound before it is on the
+/// length, as an upper bound is, and the season is a bound of its own.
+#[test]
+fn a_bound_on_a_length_stays_apart_from_its_season_start() {
+    use QueryComparisonOp::{Gt, Gte, Lt};
+    let mut misses = Vec::new();
+    for (length, op, season, start) in [
+        ("less than 2 weeks", Lt, "starting summer 2027", "2027-06-01T00:00"),
+        ("more than 2 weeks", Gt, "starting summer 2027", "2027-06-01T00:00"),
+        ("over 2 weeks", Gt, "starting summer 2027", "2027-06-01T00:00"),
+        ("at least 2 weeks", Gte, "starting summer 2027", "2027-06-01T00:00"),
+        ("more than 2 weeks", Gt, "beginning summer 2027", "2027-06-01T00:00"),
+        ("at least 2 weeks", Gte, "beginning the summer of 2027", "2027-06-01T00:00"),
+        ("more than 2 hours", Gt, "starting next summer", "2027-06-01T00:00"),
+    ] {
+        let query = format!("{length} {season}");
+        let start = Some(DateTime::parse(start).unwrap().local_seconds());
+        let plan = one_pass("en", JULY).analyze(&query).unwrap();
+        let read = match plan.filters.as_slice() {
+            [a, b] if plan.free_text.is_empty() => {
+                let bounds = match &b.payload {
+                    StructuredFilterPayload::Temporal(t) => (t.start_epoch_seconds, t.end_epoch_seconds),
+                    _ => (None, None),
+                };
+                (&*a.surface, a.comparison, &*b.surface, b.comparison, bounds)
+                    == (length, op, season, Gte, (start, None))
+            }
+            _ => false,
+        };
+        if !read {
+            misses.push(format!("{query:?}: {:?} free {:?}", plan.filters, plan.free_text));
+        }
+        let analysis = profile("en", JULY).analyze(&query).unwrap();
+        let bound = analysis.temporal_filters().find(|(f, _)| f.surface == season);
+        let bounds = bound.map(|(_, t)| (t.start_epoch_seconds, t.end_epoch_seconds));
+        let lengths = analysis.filters.iter().filter(|f| length.ends_with(&f.surface)).count();
+        if (analysis.filters.len(), lengths, bounds) != (2, 1, Some((start, None))) {
+            misses.push(format!("{query:?} profile: {:?} free {:?}", analysis.filters, analysis.free_text));
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
 /// A range whose ends are seasons with years is one bounded range over the
 /// whole phrase and takes in the last season it names, as `from 2015 to
 /// 2018` takes in 2018.
@@ -153,6 +198,24 @@ fn a_winter_with_its_two_years_is_one_winter() {
     check(&rows, JULY);
 }
 
+/// The day after a season is the first day that follows it, as the day
+/// after a quarter is, and the day before it the last day before it.
+#[test]
+fn the_day_beside_a_season_is_one_day() {
+    let rows: &[(&str, &str, &str)] = &[
+        ("the day after summer 2025", "2025-09-01", "2025-09-02"),
+        ("the day after the summer of 2025", "2025-09-01", "2025-09-02"),
+        ("the day after winter 2025-2026", "2026-03-01", "2026-03-02"),
+        ("the day after next winter", "2028-03-01", "2028-03-02"),
+        ("the day before summer 2025", "2025-05-31", "2025-06-01"),
+        ("the day before next winter", "2027-11-30", "2027-12-01"),
+    ];
+    let bounds: Vec<_> = rows.iter().map(|&(_, a, b)| (format!("{a}T00:00"), format!("{b}T00:00"))).collect();
+    let rows: Vec<Row> =
+        std::iter::zip(rows, &bounds).map(|(&(q, day, _), (a, b))| ("en", q, q, day, &**a, &**b)).collect();
+    check(&rows, JULY);
+}
+
 /// The winter that holds a January or February day began the December
 /// before, so `this winter` is that one and `last` and `next` count from it.
 #[test]
@@ -178,8 +241,8 @@ fn a_relative_winter_counts_from_the_december_it_began_in() {
 }
 
 /// A relation before the article of a season with its year bounds the
-/// season as it does without the article; `voor de komende zomer` is "for
-/// the coming summer".
+/// season as it does without the article, whether its year is written or
+/// relative; `voor de volgende zomer` is "for the next summer".
 #[test]
 fn a_relation_takes_a_season_after_its_article() {
     let rows: &[(&str, &str, &str, &str)] = &[
@@ -191,6 +254,16 @@ fn a_relation_takes_a_season_after_its_article() {
         ("nl", "vanaf het najaar 2025", "2025-09-01T00:00", ""),
         ("nl", "later dan de zomer van 2025", "2025-09-01T00:00", ""),
         ("nl", "tegen het voorjaar van 2025", "", "2025-03-01T00:00"),
+        ("nl", "tot en met de volgende zomer", "", "2027-09-01T00:00"),
+        ("nl", "tot en met het volgende najaar", "", "2027-12-01T00:00"),
+        ("nl", "tegen de volgende zomer", "", "2027-06-01T00:00"),
+        ("nl", "uiterlijk de volgende zomer", "", "2027-06-01T00:00"),
+        ("nl", "later dan de vorige zomer", "2025-09-01T00:00", ""),
+        ("nl", "rond de volgende zomer", "2027-06-01T00:00", "2027-09-01T00:00"),
+        ("nl", "zo laat als de volgende zomer", "", "2027-09-01T00:00"),
+        ("nl", "zo vroeg als de volgende zomer", "2027-06-01T00:00", ""),
+        ("en", "through the next summer", "", "2027-09-01T00:00"),
+        ("en", "from the last summer to the next summer", "2025-06-01T00:00", "2027-09-01T00:00"),
         ("en", "after the summer of 2025", "2025-09-01T00:00", ""),
         ("en", "around the summer of 2025", "2025-06-01T00:00", "2025-09-01T00:00"),
         ("es", "antes del verano del 2025", "", "2025-06-01T00:00"),
@@ -207,8 +280,7 @@ fn a_relation_takes_a_season_after_its_article() {
 /// dates and stays free text too.
 #[test]
 fn a_bare_season_and_a_fiscal_year_stay_free_text() {
-    let mut misses = Vec::new();
-    for (lang, query, words) in [
+    check_free(&[
         ("en", "summer", 1),
         ("en", "from summer to fall", 2),
         ("es", "verano", 1),
@@ -224,7 +296,36 @@ fn a_bare_season_and_a_fiscal_year_stay_free_text() {
         ("en", "in FY2026", 1),
         ("en", "early summer 2026", 3),
         ("nl", "na de zomer", 1),
-    ] {
+    ]);
+}
+
+/// A part of a season has no documented dates, so a range that starts or
+/// ends on one has none either and stays free text, whatever its other end.
+#[test]
+fn a_range_with_a_part_of_a_season_stays_free_text() {
+    check_free(&[
+        ("en", "from late summer 2025 to early fall 2025", 6),
+        ("en", "from summer 2025 to early fall 2025", 5),
+        ("en", "from late summer 2025 to fall 2025", 5),
+        ("en", "from mid summer 2025 to mid fall 2025", 6),
+        ("en", "between late summer 2025 and early fall 2025", 6),
+        ("en", "from the end of summer 2025 to the start of fall 2025", 6),
+        ("en", "from 2024 to late summer 2025", 4),
+        ("es", "desde finales del verano de 2025 hasta principios del oto\u{f1}o de 2025", 6),
+        ("es", "desde el verano de 2025 hasta principios del oto\u{f1}o de 2025", 5),
+        ("nl", "van eind zomer 2025 tot begin herfst 2025", 6),
+        ("nl", "tussen zomer 2025 en begin herfst 2025", 5),
+        ("nl", "van zomer 2025 tot begin winter 2025", 5),
+        ("nl", "van eind winter 2025 tot begin zomer 2026", 6),
+        ("nl", "tot eind winter 2025", 3),
+    ]);
+}
+
+/// Each query gives no filter and keeps at least `words` words of free
+/// text, in both query APIs.
+fn check_free(rows: &[(&str, &str, usize)]) {
+    let mut misses = Vec::new();
+    for &(lang, query, words) in rows {
         let plan = one_pass(lang, JULY).analyze(query).unwrap();
         if !plan.filters.is_empty() || plan.free_text.split_whitespace().count() < words {
             misses.push(format!("{lang} {query:?}: {:?} free {:?}", plan.filters, plan.free_text));
