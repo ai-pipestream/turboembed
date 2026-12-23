@@ -93,24 +93,40 @@ pub(in crate::lang) fn trillions(v: &[Value], ctx: &Ctx<'_>, plural: &str) -> Op
 }
 
 /// Whether the negation word at lexeme `at` (`minus`, `negative`,
-/// `min`) opens a negation. A tolerance before it does not: `plus or
-/// minus $5` and `plus of min €5` hold no negative amount. A negator
-/// before it does not either: `non negative $5` and `not minus $5`
-/// are the amount itself, and a dash says the same
-/// (`non-negative $5`).
+/// `min`) opens a negation. A tolerance before it does not, in any
+/// of its spellings: `plus or minus $5`, `plus and minus $5`,
+/// `plus minus $5`, `plus/minus $5` and `plus of min €5` hold no
+/// negative amount. A negator before it does not either: `non
+/// negative $5` and `not minus $5` are the amount itself, and a
+/// dash says the same (`non-negative $5`).
 pub(in crate::lang) fn neg_word_opens(ctx: &Ctx<'_>, at: usize) -> bool {
+    neg_opens(ctx, at, true)
+}
+
+/// As [`neg_word_opens`] for the negation word of a plain number,
+/// which is the sign of a quantity or of word money. There `not`
+/// drops no sign: `not minus 5 degrees` and `not minus 5 dollars`
+/// keep the signed reading, and only `non` drops it.
+fn neg_number_opens(ctx: &Ctx<'_>, at: usize) -> bool {
+    neg_opens(ctx, at, false)
+}
+
+fn neg_opens(ctx: &Ctx<'_>, at: usize, not_blocks: bool) -> bool {
     let Some(mut p) = at.checked_sub(1) else { return true };
     if ctx.is_punct(p, '-') && ctx.lexeme(p).glued && p > 0 {
         p -= 1;
     }
-    if matches!(ctx.word(p), "non" | "not") {
+    if ctx.word(p) == "non" || not_blocks && ctx.word(p) == "not" {
         return false;
     }
-    !(matches!(ctx.word(p), "or" | "of") && p > 0 && ctx.word(p - 1) == "plus")
+    if ctx.word(p) == "plus" {
+        return false;
+    }
+    !(p > 0 && ctx.word(p - 1) == "plus" && (matches!(ctx.word(p), "or" | "of" | "and") || ctx.is_punct(p, '/')))
 }
 
 pub(in crate::lang) fn b_neg_word(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
-    if !neg_word_opens(ctx, ctx.start) {
+    if !neg_number_opens(ctx, ctx.start) {
         return None;
     }
     let n = num(&v[1]);

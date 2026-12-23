@@ -199,19 +199,69 @@ pub(crate) fn negation_opens(ctx: &Ctx<'_>, at: usize) -> bool {
     let digits = |i: usize| ctx.lexeme(i).kind == crate::engine::Kind::Numeral;
     let after_digits = at.checked_sub(1).is_some_and(digits)
         || at >= 2 && ctx.is_punct(at - 1, '-') && ctx.lexeme(at - 1).glued && digits(at - 2);
-    let tolerance = at >= 2 && ctx.word(at - 1) == "of" && ctx.word(at - 2) == "plus";
-    !(after_digits || tolerance || maximum_beside(ctx, at))
+    let tolerance = at >= 1 && ctx.word(at - 1) == "plus"
+        || at >= 2
+            && (matches!(ctx.word(at - 1), "of" | "en") || ctx.is_punct(at - 1, '/'))
+            && ctx.word(at - 2) == "plus";
+    // A bound word right before `min` bounds the signed amount
+    // itself: `max min 18 graden` is at most -18 and `minimaal min
+    // 5 graden` at least -5, whatever maximum stands elsewhere.
+    let bounded = at >= 1
+        && matches!(
+            ctx.word(at - 1),
+            "max" | "maximaal" | "maximum" | "hoogstens" | "hooguit" | "minimaal" | "minstens" | "minste"
+        );
+    !(after_digits || tolerance || !bounded && maximum_beside(ctx, at))
 }
 
 /// Whether a maximum word stands in the same clause as lexeme `at`,
 /// within a few lexemes on either side: the scan stops at a sentence
-/// end or a paragraph break, not at a comma or a slash.
+/// end or a paragraph break, not at a comma or a slash. A signed
+/// scale (a temperature, an amount of money) keeps its sign beside
+/// a maximum of another kind, so `min 18 graden max 3 maanden`
+/// stays -18 degrees: only a maximum of the same kind makes `min`
+/// the minimum of its range. For any other amount a maximum beside
+/// it still does, so `min 100 m2 max 300000 euro` stays a minimum.
 fn maximum_beside(ctx: &Ctx<'_>, at: usize) -> bool {
     const MAXIMA: &[&str] = &["max", "maximaal", "maximum", "hoogstens", "hooguit"];
     let sentence_end = |i: usize| ctx.punct(i).is_some_and(|c| matches!(c, '.' | ';' | '?' | '!'));
     let forward = (at + 1..(at + 13).min(ctx.lexed.len())).take_while(|&i| ctx.joins_previous(i) && !sentence_end(i));
     let backward = (at.saturating_sub(12)..at).rev().take_while(|&i| ctx.joins_previous(i + 1) && !sentence_end(i));
-    forward.chain(backward).any(|i| MAXIMA.contains(&ctx.word(i)))
+    let kind = amount_kind(ctx, at);
+    let signed_scale =
+        matches!(kind, Some("graden" | "graad" | "celsius" | "fahrenheit" | "kelvin" | "eur" | "usd" | "gbp"));
+    forward.chain(backward).any(|i| MAXIMA.contains(&ctx.word(i)) && (!signed_scale || amount_kind(ctx, i) == kind))
+}
+
+/// The kind of the amount a bound word at lexeme `bound` opens, as
+/// its unit word or currency: counts are skipped, in digits or
+/// words, and a currency sign or word folds to its code (`€20` and
+/// `20 euro` are both `eur`). A clause end or another bound word
+/// before a unit leaves no kind.
+fn amount_kind<'a>(ctx: &Ctx<'a>, bound: usize) -> Option<&'a str> {
+    for i in bound + 1..(bound + 9).min(ctx.lexed.len()) {
+        if ctx.punct(i) == Some('°') {
+            return Some("graden");
+        }
+        let w = ctx.word(i);
+        match w {
+            "€" | "euro" | "euros" | "eur" => return Some("eur"),
+            "$" | "dollar" | "dollars" | "usd" => return Some("usd"),
+            "£" | "gbp" => return Some("gbp"),
+            "en" | "een" | "half" | "halve" | "komma" => continue,
+            "min" | "max" | "maximaal" | "maximum" | "minimaal" | "minstens" | "hoogstens" | "hooguit" => {
+                return None;
+            }
+            _ => {}
+        }
+        if ctx.lexeme(i).kind == crate::engine::Kind::Punct {
+            return None;
+        }
+        if !counts(ctx, i) {
+            return Some(w);
+        }
+    }
+    None
 }
 
 #[cfg(test)]

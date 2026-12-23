@@ -364,3 +364,156 @@ fn dutch_min_after_digits_is_minutes() {
         ],
     );
 }
+
+/// Dutch `min` before a bare price is the minimum whatever else the
+/// query holds: a rate (`per maand`), an upper end (`tot`), or a
+/// `half`, `second` or `one` elsewhere never turns it into an exact
+/// negative price. These are main's readings. The signed compounds
+/// (a half of the amount itself, a named minor unit) and `negatief`
+/// keep their sign, and the word spelling of a bare price follows
+/// the symbol spelling.
+#[test]
+fn dutch_min_before_a_bare_price_stays_the_minimum_beside_other_triggers() {
+    rows(
+        "nl",
+        &[
+            ("huur min €500 per maand", &[("min €500 per maand", Gte, 500.0)], "huur"),
+            ("salaris min €3000 per maand", &[("min €3000 per maand", Gte, 3000.0)], "salaris"),
+            ("uurtarief min €40 per uur", &[("min €40 per uur", Gte, 40.0)], "uurtarief"),
+            ("auto huren min €50 per dag", &[("min €50 per dag", Gte, 50.0)], "auto huren"),
+            (
+                "hotel min €50 per nacht",
+                &[("min €50", Gte, 50.0), ("nacht", QueryComparisonOp::Range, 14_400_000.0)],
+                "hotel per",
+            ),
+            ("min €5 per persoon", &[("min €5", Gte, 5.0)], "per persoon"),
+            ("min €2,50 per kilo", &[("min €2,50", Gte, 2.5)], "per kilo"),
+            ("min €20 per persoon tot €50", &[("min €20", Gte, 20.0), ("€50", Eq, 50.0)], "per persoon"),
+            (
+                "hotel min €50 tot €100 per nacht",
+                &[("min €50", Gte, 50.0), ("€100", Eq, 100.0), ("nacht", QueryComparisonOp::Range, 14_400_000.0)],
+                "hotel per",
+            ),
+            ("massage half uur min €45", &[("min €45", Gte, 45.0)], "massage half uur"),
+            ("second hand fiets min €50", &[("min €50", Gte, 50.0)], "second hand fiets"),
+            ("fiets min €50 one size", &[("min €50", Gte, 50.0)], "fiets one size"),
+            ("half uur 30 - min €45", &[("30 - min", Eq, 1_800_000.0), ("€45", Eq, 45.0)], "half uur"),
+            // Controls: the bare price, its word spelling, and the
+            // signed compounds that keep their sign.
+            ("min €500", &[("min €500", Gte, 500.0)], ""),
+            ("huur min 500 euro per maand", &[("min 500 euro per maand", Gte, 500.0)], "huur"),
+            ("min € 5 en een half", &[("min € 5 en een half", Eq, -5.5)], ""),
+            ("min €5 één cent", &[("min €5 één cent", Eq, -5.01)], ""),
+            ("min €5 en 50 cent", &[("min €5 en 50 cent", Eq, -5.5)], ""),
+            ("min 5 euro en een half", &[("min 5 euro en een half", Eq, -5.5)], ""),
+            ("min 5 euro en 50 cent", &[("min 5 euro en 50 cent", Eq, -5.5)], ""),
+            ("negatief €5", &[("negatief €5", Eq, -5.0)], ""),
+            ("minimaal €5", &[("minimaal €5", Gte, 5.0)], ""),
+            ("plus of min €5", &[("min €5", Gte, 5.0)], "plus"),
+            ("min €5 of meer", &[("min €5", Gte, 5.0)], ""),
+            ("min of meer €5", &[("€5", Eq, 5.0)], "min"),
+            ("min €20 max €50", &[("min €20", Gte, 20.0), ("max €50", Lte, 50.0)], ""),
+        ],
+    );
+    assert_eq!(
+        profile_money("nl", "huur min €500 per maand"),
+        (vec![("€500 per maand".to_owned(), "500".to_owned())], "huur min".to_owned())
+    );
+    assert_eq!(
+        profile_money("nl", "min €5 één cent"),
+        (vec![("min €5 één cent".to_owned(), "-5.01".to_owned())], String::new())
+    );
+}
+
+/// A bound word right before Dutch `min` bounds a signed amount, so
+/// `max min 18 graden` is at most -18 and `minimaal min 5 graden`
+/// at least -5, whatever maximum stands elsewhere in the query. A
+/// maximum of another kind (`max 3 maanden`) does not take the sign
+/// of a temperature either. A maximum of the same kind still makes
+/// `min` the minimum of a range, and a signed temperature with no
+/// maximum beside it is untouched. These are main's readings but
+/// for the same-kind rows, which keep the minimum reading.
+#[test]
+fn dutch_signed_quantities_keep_their_sign_beside_a_maximum() {
+    rows(
+        "nl",
+        &[
+            ("vriezer max min 18 graden", &[("max min 18 graden", Lte, -18.0)], "vriezer"),
+            (
+                "maximaal 10 graden, minimaal min 5 graden",
+                &[("maximaal 10 graden", Lte, 10.0), ("minimaal min 5 graden", Gte, -5.0)],
+                "",
+            ),
+            (
+                "min 18 graden max 3 maanden houdbaar",
+                &[("min 18 graden", Eq, -18.0), ("max 3 maanden", Lte, 7_776_000_000.0)],
+                "houdbaar",
+            ),
+            ("max min 18 graden", &[("max min 18 graden", Lte, -18.0)], ""),
+            ("maximaal min 5 graden", &[("maximaal min 5 graden", Lte, -5.0)], ""),
+            ("vriezer maximaal min 18 graden", &[("maximaal min 18 graden", Lte, -18.0)], "vriezer"),
+            ("hoogstens min 5 graden", &[("hoogstens min 5 graden", Lte, -5.0)], ""),
+            ("minimaal min 5 graden", &[("minimaal min 5 graden", Gte, -5.0)], ""),
+            ("minstens min 5 graden", &[("minstens min 5 graden", Gte, -5.0)], ""),
+            // Controls: the signed temperature alone, a maximum of
+            // the same kind, and a minimum beside a price maximum.
+            ("vriezer min 18 graden", &[("min 18 graden", Eq, -18.0)], "vriezer"),
+            ("min 18 graden", &[("min 18 graden", Eq, -18.0)], ""),
+            (
+                "temperatuur min 5 graden, max 10 graden",
+                &[("min 5 graden", Gte, 5.0), ("max 10 graden", Lte, 10.0)],
+                "temperatuur",
+            ),
+            ("min 5 graden max 10 graden", &[("min 5 graden", Gte, 5.0), ("max 10 graden", Lte, 10.0)], ""),
+            (
+                "huis min 100 m2 max 300000 euro",
+                &[("min 100 m2", Gte, 100.0), ("max 300000 euro", Lte, 300_000.0)],
+                "huis",
+            ),
+            ("laptop min 16 gb ram", &[], "laptop min 16 gb ram"),
+        ],
+    );
+}
+
+/// Every spelling of the English tolerance holds no negative amount,
+/// for symbol money, word money and a plain quantity alike, as
+/// `plus or minus $5` already reads. A `not` before the negation
+/// word of a quantity or word money keeps main's signed reading,
+/// and only `non` drops the sign.
+#[test]
+fn english_tolerances_and_not_keep_their_readings() {
+    rows(
+        "en",
+        &[
+            ("plus/minus $5", &[("$5", Eq, 5.0)], "plus minus"),
+            ("plus minus $5", &[("$5", Eq, 5.0)], "plus minus"),
+            ("plus and minus $5", &[("$5", Eq, 5.0)], "plus minus"),
+            ("plus or minus $5", &[("$5", Eq, 5.0)], "plus minus"),
+            ("plus/minus 5 dollars", &[("5 dollars", Eq, 5.0)], "plus minus"),
+            ("plus minus 5 dollars", &[("5 dollars", Eq, 5.0)], "plus minus"),
+            ("plus and minus 5 dollars", &[("5 dollars", Eq, 5.0)], "plus minus"),
+            ("plus/minus 5 degrees", &[("5 degrees", Eq, 5.0)], "plus minus"),
+            ("plus minus 5 degrees", &[("5 degrees", Eq, 5.0)], "plus minus"),
+            ("is it not negative 5 degrees", &[("negative 5 degrees", Eq, -5.0)], ""),
+            ("not minus 5 degrees", &[("minus 5 degrees", Eq, -5.0)], ""),
+            ("not minus 5 dollars", &[("minus 5 dollars", Eq, -5.0)], ""),
+            ("not minus 5 kg", &[("minus 5 kg", Eq, -5.0)], ""),
+            // Controls: `non` still drops the sign, the symbol form
+            // after `not` is untouched, and a plain negation signs.
+            ("non negative 5 degrees", &[("5 degrees", Eq, 5.0)], "non negative"),
+            ("non negative 5 dollars", &[("5 dollars", Eq, 5.0)], "non negative"),
+            ("non negative $5", &[("$5", Eq, 5.0)], "non negative"),
+            ("not minus $5", &[("$5", Eq, 5.0)], "minus"),
+            ("minus $5 and a half", &[("minus $5 and a half", Eq, -5.5)], ""),
+            ("minus 5 degrees", &[("minus 5 degrees", Eq, -5.0)], ""),
+        ],
+    );
+    assert_eq!(
+        profile_money("en", "plus/minus $5"),
+        (vec![("$5".to_owned(), "5".to_owned())], "plus minus".to_owned())
+    );
+    assert_eq!(
+        profile_money("en", "not minus 5 dollars"),
+        (vec![("minus 5 dollars".to_owned(), "-5".to_owned())], String::new())
+    );
+}

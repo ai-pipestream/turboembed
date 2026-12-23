@@ -232,10 +232,10 @@ fn a_half_before_its_own_unit_splits_from_negated_symbol_money() {
     split_rows(
         &analyzer("nl"),
         &[
-            ("min €5 en een half uur", &[("min €5", Eq, -5.0), ("een half uur", Eq, 1_800_000.0)], ""),
-            ("min 5 euro en een half uur", &[("min 5 euro", Eq, -5.0), ("een half uur", Eq, 1_800_000.0)], ""),
-            ("min €5 en een half procent", &[("min €5", Eq, -5.0), ("een half procent", Eq, 0.5)], ""),
-            ("min 5 euro en een half procent", &[("min 5 euro", Eq, -5.0), ("een half procent", Eq, 0.5)], ""),
+            ("min €5 en een half uur", &[("min €5", Gte, 5.0), ("een half uur", Eq, 1_800_000.0)], ""),
+            ("min 5 euro en een half uur", &[("min 5 euro", Gte, 5.0), ("een half uur", Eq, 1_800_000.0)], ""),
+            ("min €5 en een half procent", &[("min €5", Gte, 5.0), ("een half procent", Eq, 0.5)], ""),
+            ("min 5 euro en een half procent", &[("min 5 euro", Gte, 5.0), ("een half procent", Eq, 0.5)], ""),
             ("min €5 en een half", &[("min €5 en een half", Eq, -5.5)], ""),
         ],
     );
@@ -393,7 +393,7 @@ fn a_glued_half_unit_splits_from_negated_symbol_money() {
     split_rows(
         &analyzer("nl"),
         &[
-            ("min €5 en een half-liter", &[("min €5", Eq, -5.0), ("een half-liter", Eq, 0.0005)], ""),
+            ("min €5 en een half-liter", &[("min €5", Gte, 5.0), ("een half-liter", Eq, 0.0005)], ""),
             ("5 en een half-liter", &[("5 en een half-liter", Eq, 0.0055)], ""),
         ],
     );

@@ -1,6 +1,7 @@
 //! A negation word before prefix money (`minus $5`, `menos €5`,
-//! `min € 5`) negates the amount in the unit grammars themselves, as
-//! it does before a number (`minus 5 dollars`).
+//! `min € 5 en een half`) negates the amount in the unit grammars
+//! themselves, as it does before a number (`minus 5 dollars`). A
+//! bare Dutch `min €5` is the minimum and signs nothing.
 
 use turbo_grammar::{DUTCH_UNITS, ENGLISH_UNITS, Grammar, Output, Parser, SPANISH_UNITS, Value};
 
@@ -109,8 +110,8 @@ fn a_half_before_its_own_unit_splits_from_negated_prefix_money() {
         &DUTCH_UNITS,
         &[
             ("min €5 en een half", &[("min €5 en een half", -5.5)]),
-            ("min €5 één", &[("min €5", -5.0)]),
-            ("min 5 euro één", &[("min 5 euro", -5.0)]),
+            ("min €5 één", &[("€5", 5.0)]),
+            ("min 5 euro één", &[("5 euro", 5.0)]),
             ("negatief €5 één", &[("negatief €5", -5.0)]),
             ("€5 één", &[("€5 één", 5.01)]),
         ],
@@ -132,9 +133,9 @@ fn dutch_explicit_minor_unit_does_not_unsigned_negated_money() {
             ("min €5 en 50 cent", &[("min €5 en 50 cent", -5.5)]),
             ("min 5 euro en 50 cent", &[("min 5 euro en 50 cent", -5.5)]),
             ("-5 euro en 50 cent", &[("5 euro en 50 cent", 5.5)]),
-            ("min €5 één", &[("min €5", -5.0)]),
+            ("min €5 één", &[("€5", 5.0)]),
             ("min €5 en een half", &[("min €5 en een half", -5.5)]),
-            ("min €5,50", &[("min €5,50", -5.5)]),
+            ("min €5,50", &[("€5,50", 5.5)]),
             ("€5 één cent", &[("€5 één cent", 5.01)]),
             ("€5 en 50 cent", &[("€5 en 50 cent", 5.5)]),
         ],
@@ -257,7 +258,7 @@ fn glued_half_units_split_from_negated_prefix_money() {
     split(
         &DUTCH_UNITS,
         &[
-            ("min €5 en een half-liter", &[("min €5", -5.0), ("een half-liter", 0.5)]),
+            ("min €5 en een half-liter", &[("€5", 5.0), ("een half-liter", 0.5)]),
             ("€5 en een half-liter", &[("€5", 5.0), ("een half-liter", 0.5)]),
             ("5 en een half-liter", &[("5 en een half-liter", 5.5)]),
         ],
@@ -318,7 +319,7 @@ fn a_tolerance_negator_maximum_or_dash_opens_no_negation() {
             ("plus of min €5", &[("€5", 5.0)]),
             ("30-min €45", &[("€45", 45.0)]),
             ("30-min 45 euro", &[("45 euro", 45.0)]),
-            ("min €5", &[("min €5", -5.0)]),
+            ("min €5", &[("€5", 5.0)]),
             ("10 min 5 euro", &[("5 euro", 5.0)]),
             ("10 euro min 5 euro", &[("10 euro", 10.0), ("min 5 euro", -5.0)]),
             ("100 euro min 20", &[("100 euro", 100.0)]),
@@ -328,16 +329,97 @@ fn a_tolerance_negator_maximum_or_dash_opens_no_negation() {
 
 #[test]
 fn dutch_prefix_money_takes_min() {
-    whole(
+    whole(&DUTCH_UNITS, &[("min € 5 en een half", -5.5), ("negatief €5", -5.0), ("€ 5", 5.0), ("5 euro", 5.0)]);
+    // A bare `min` before either spelling is the minimum, no sign.
+    split(
         &DUTCH_UNITS,
         &[
-            ("min € 5", -5.0),
-            ("min € 5 en een half", -5.5),
-            ("negatief €5", -5.0),
-            ("min 5 euro", -5.0),
-            ("min 5 euro en een half", -5.5),
-            ("€ 5", 5.0),
-            ("5 euro", 5.0),
+            ("min € 5", &[("€ 5", 5.0)]),
+            ("min 5 euro", &[("5 euro", 5.0)]),
+            ("min 5 euro en een half", &[("min 5 euro en een half", -5.5)]),
+        ],
+    );
+}
+
+/// Dutch `min` before a bare amount of prefix or word money signs
+/// nothing in the grammar either: only a half of the amount itself
+/// or a named minor unit carries its sign, as the issue rows read,
+/// so no other trigger word can make a negative price of it.
+#[test]
+fn dutch_bare_min_money_is_no_negation_in_the_grammar() {
+    split(
+        &DUTCH_UNITS,
+        &[
+            ("min €5", &[("€5", 5.0)]),
+            ("min € 5", &[("€ 5", 5.0)]),
+            ("min €500 per maand", &[("€500 per maand", 500.0)]),
+            ("min €5,50", &[("€5,50", 5.5)]),
+            ("min €5 één", &[("€5", 5.0)]),
+            ("min 5 euro", &[("5 euro", 5.0)]),
+            ("min 5 euro één", &[("5 euro", 5.0)]),
+            ("min 500 euro per maand", &[("500 euro per maand", 500.0)]),
+            ("min €5 en een half uur", &[("€5", 5.0)]),
+            ("min €5 en een half-liter", &[("€5", 5.0), ("een half-liter", 0.5)]),
+            // The signed compounds and subtraction keep their sign.
+            ("min €5 en een half", &[("min €5 en een half", -5.5)]),
+            ("min €5 één cent", &[("min €5 één cent", -5.01)]),
+            ("min €5 en 50 cent", &[("min €5 en 50 cent", -5.5)]),
+            ("min 5 euro en een half", &[("min 5 euro en een half", -5.5)]),
+            ("min 5 euro en 50 cent", &[("min 5 euro en 50 cent", -5.5)]),
+            ("negatief €5", &[("negatief €5", -5.0)]),
+            ("10 euro min 5 euro", &[("10 euro", 10.0), ("min 5 euro", -5.0)]),
+            ("min 5 kg", &[("min 5 kg", -5.0)]),
+        ],
+    );
+}
+
+/// A bound word right before Dutch `min` keeps its sign in the
+/// grammar, and so does a temperature beside a maximum of another
+/// kind. A maximum of the same kind still opens no negation.
+#[test]
+fn dutch_signed_quantities_keep_their_sign_beside_a_maximum_in_the_grammar() {
+    split(
+        &DUTCH_UNITS,
+        &[
+            ("max min 18 graden", &[("min 18 graden", -18.0)]),
+            ("maximaal min 5 graden", &[("min 5 graden", -5.0)]),
+            ("hoogstens min 5 graden", &[("min 5 graden", -5.0)]),
+            ("minimaal min 5 graden", &[("min 5 graden", -5.0)]),
+            ("maximaal 10 graden, minimaal min 5 graden", &[("10 graden", 10.0), ("min 5 graden", -5.0)]),
+            ("min 18 graden max 3 maanden", &[("min 18 graden", -18.0), ("3 maanden", 3.0)]),
+            ("min 18 graden", &[("min 18 graden", -18.0)]),
+            ("min 5 graden max 10 graden", &[("5 graden", 5.0), ("10 graden", 10.0)]),
+            ("min €20 max €50", &[("€20", 20.0), ("€50", 50.0)]),
+        ],
+    );
+}
+
+/// Every spelling of the English tolerance opens no negation in the
+/// grammar, and a `not` before the negation word of a quantity or
+/// word money keeps the signed reading main has. Only `non` drops
+/// the sign there, and the symbol form after `not` is untouched.
+#[test]
+fn english_tolerances_and_not_in_the_grammar() {
+    split(
+        &ENGLISH_UNITS,
+        &[
+            ("plus/minus $5", &[("$5", 5.0)]),
+            ("plus minus $5", &[("$5", 5.0)]),
+            ("plus and minus $5", &[("$5", 5.0)]),
+            ("plus or minus $5", &[("$5", 5.0)]),
+            ("plus minus 5 dollars", &[("5 dollars", 5.0)]),
+            ("plus/minus 5 dollars", &[("5 dollars", 5.0)]),
+            ("plus and minus 5 dollars", &[("5 dollars", 5.0)]),
+            ("plus minus 5 degrees", &[("5 degrees", 5.0)]),
+            ("plus/minus 5 degrees", &[("5 degrees", 5.0)]),
+            ("not minus 5 degrees", &[("minus 5 degrees", -5.0)]),
+            ("not minus 5 dollars", &[("minus 5 dollars", -5.0)]),
+            ("not negative 5 degrees", &[("negative 5 degrees", -5.0)]),
+            ("non negative 5 degrees", &[("5 degrees", 5.0)]),
+            ("non negative 5 dollars", &[("5 dollars", 5.0)]),
+            ("not minus $5", &[("$5", 5.0)]),
+            ("minus $5 and a half", &[("minus $5 and a half", -5.5)]),
+            ("minus $5 one cent", &[("minus $5 one cent", -5.01)]),
         ],
     );
 }
