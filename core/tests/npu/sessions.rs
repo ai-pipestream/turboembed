@@ -224,3 +224,39 @@ fn ranges_match_rows_pooled_on_the_host() {
     }
     assert_ne!(bits(&by_range[1]), bits(&by_row[0]), "a sub-range is not its row's mean");
 }
+
+/// layers 0 and 1 are the final layer, which is all a compiled graph
+/// gives, and pool the same bits. A larger count the model has is
+/// refused as this device's, and one past the model's as the caller's,
+/// both naming field 9. The session still runs after each refusal.
+#[test]
+#[ignore = "needs an Intel NPU and TURBO_TEST_BUNDLE with an OpenVINO IR for it"]
+fn layers_reads_the_final_layer_and_refuses_the_rest() {
+    let l = on_npu();
+    let s = Session::create(l.m, Some(&session_desc(1, 0, TURBO_PRECISION_MODEL))).unwrap();
+    let tok = Tok::create(&required_bundle()).unwrap_or_else(|e| panic!("{e:?}"));
+    let row = tok.row("Each range is the mean of its own tokens' final hidden states.", None).unwrap();
+    let whole = [range(0, 0, row.len() as u32)];
+    let t = Tokens::new(&[row], 0);
+    let write = |layers| {
+        let mut o = embed_options();
+        o.layers = layers;
+        s.write_ranges(&t.batch(), &whole, Some(&o))
+    };
+    let run = |layers| {
+        write(layers).unwrap_or_else(|e| panic!("layers {layers}: {e:?}"));
+        s.run().unwrap().rows()
+    };
+    let last = run(0);
+    assert_eq!(run(1), last);
+
+    let opened = turbo::bundle::Bundle::open(&required_bundle()).unwrap_or_else(|e| panic!("{e}"));
+    let model = opened.manifest.architecture.as_ref().expect("an encoder's architecture").layers;
+    for layers in [2, model] {
+        let f = write(layers).err().unwrap_or_else(|| panic!("layers {layers} was taken"));
+        assert!(f.is(UNSUPPORTED_OPTION, "the npu backend reads only the final layer") && f.field == 9, "{f:?}");
+    }
+    let f = write(model + 1).expect_err("refused");
+    assert!(f.is(turbo::status::INVALID_ARGUMENT, "the model has 1 to") && f.field == 9, "{f:?}");
+    assert_eq!(run(1), last, "a refused write leaves the session usable");
+}
