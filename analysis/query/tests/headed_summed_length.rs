@@ -338,19 +338,27 @@ fn spanish_and_dutch_heads_scope_over_the_sum() {
     );
 }
 
-/// Dutch heads the query layer carries no comparison for (`minstens`,
-/// `hoogstens`, `ten minste`, `ten hoogste`, `maximaal`, `minimaal`) do
-/// not license the sum: collapsing the parts would turn the inequality
-/// into an exact 5-day equality with the head left free, so the parts
-/// stay the two lengths they are on main.
+/// The Dutch inclusive heads (`minstens`, `hoogstens`, `ten minste`,
+/// `ten hoogste`, `maximaal`, `minimaal`) stand outside the closed set
+/// that licenses the sum, so the parts stay two lengths. The head
+/// compares the first, as it does on main since issue #4350 gave these
+/// heads a comparison, and the second stands alone.
 #[test]
-fn unmapped_dutch_heads_stay_two_lengths() {
-    use QueryComparisonOp::Eq;
-    for head in ["minstens", "hoogstens", "ten minste", "ten hoogste", "maximaal", "minimaal"] {
+fn dutch_inclusive_heads_stay_two_lengths() {
+    use QueryComparisonOp::{Eq, Gte, Lte};
+    let heads = [
+        ("minstens", Gte),
+        ("hoogstens", Lte),
+        ("ten minste", Gte),
+        ("ten hoogste", Lte),
+        ("maximaal", Lte),
+        ("minimaal", Gte),
+    ];
+    for (head, op) in heads {
         let query = format!("{head} 2 dagen en 3 dagen");
         assert_eq!(
             rows(&analyzer("nl"), &query),
-            (vec![length("2 dagen", Eq, 2), length("3 dagen", Eq, 3)], head.to_owned()),
+            (vec![length(&format!("{head} 2 dagen"), op, 2), length("3 dagen", Eq, 3)], String::new()),
             "{query:?}",
         );
     }
