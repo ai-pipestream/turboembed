@@ -385,14 +385,15 @@ fn a_glued_half_unit_splits_from_negated_symbol_money() {
     );
 }
 
-/// A Dutch minimum said in full keeps its current reading: `minimaal`
-/// is no negation word and no cue, so it stays in free text.
+/// A Dutch minimum said in full keeps its own reading: `minimaal` is
+/// no negation word, so `minimaal €5` is the lower bound and never a
+/// negative amount.
 #[test]
 fn dutch_minimaal_is_no_negation() {
     let nl = analyzer("nl");
     assert_eq!(
         money(&nl, "minimaal €5"),
-        (("€5".to_owned(), QueryComparisonOp::Eq, 5.0, "EUR".to_owned()), "minimaal".to_owned()),
+        (("minimaal €5".to_owned(), QueryComparisonOp::Gte, 5.0, "EUR".to_owned()), String::new()),
         "minimaal"
     );
 }
