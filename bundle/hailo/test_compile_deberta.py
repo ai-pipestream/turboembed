@@ -98,5 +98,21 @@ class FeedForwardScript(unittest.TestCase):
                 "/other/layers.6/intermediate/dense/MatMul", "/layers.x/feed_forward/dense/MatMul",
                 "/layers.6/feed_forward/dense/MatMul/extra")):
             layers[f"encoder/other{index}"] = {"type": "conv", "original_names": [name]}
-        layers["encoder/dense6"] = {"type": "dense", "original_names": ["/layers.6/intermediate/dense/MatMul"]}
+        layers["encoder/dense6"] = {"type": "dense", "original_names": ["/layers.6/intermediate/dense/Add"]}
         self.assertEqual(feed_forward_script(layers), feed_forward_script(encoder()))
+
+    def test_extra_exact_projections_are_refused_regardless_of_layer_type(self):
+        for layer_type in ("dense", "activation", "matmul"):
+            for block in (6, 11):
+                for first in (True, False):
+                    with self.subTest(layer_type=layer_type, block=block, first=first):
+                        source = f"/layers.{block}/intermediate/dense/MatMul"
+                        extra = {"encoder/extra": {"type": layer_type, "original_names": [source]}}
+                        layers = extra | encoder() if first else encoder() | extra
+                        with self.assertRaisesRegex(ValueError, rf"unexpected \['/layers\.{block}/"):
+                            feed_forward_script(layers)
+        later = encoder(first=6)
+        for layer in later.values():
+            layer["type"] = "dense"
+        with self.assertRaisesRegex(ValueError, "found 24"):
+            feed_forward_script(encoder() | later)

@@ -55,20 +55,24 @@ def translate(model, frames, target, directory):
 def feed_forward_script(layers):
     ops = ("intermediate/dense/MatMul", "feed_forward/dense/MatMul")
     expected = [f"/layers.{block}/{op}" for block in range(6) for op in ops]
+    expected_sources = set(expected)
     projections = {}
+    unexpected_sources = set()
     for name, layer in layers.items():
-        if layer["type"] != "conv":
-            continue
         for source in layer.get("original_names", ()):
-            # A projection of any block counts here, so that one past the
-            # sixth is refused below and not left at the default precision.
             if not FEED_FORWARD.fullmatch(source):
+                continue
+            # Refuse exact projections outside the six blocks regardless of
+            # the parsed layer type. Only conv layers are recipe targets.
+            if source not in expected_sources:
+                unexpected_sources.add(source)
+            if layer["type"] != "conv":
                 continue
             if source in projections:
                 raise ValueError(f"duplicate feed-forward projection for {source}")
             projections[source] = name.rsplit("/", 1)[-1]
     missing = [source for source in expected if source not in projections]
-    unexpected = sorted(projections.keys() - set(expected),
+    unexpected = sorted(unexpected_sources,
                         key=lambda source: (int(FEED_FORWARD.fullmatch(source)[1]), source))
     # The script follows block order, whatever order the graph lists its layers in.
     names = [projections[source] for source in expected if source in projections]
@@ -76,7 +80,7 @@ def feed_forward_script(layers):
     if missing or unexpected or repeated:
         raise ValueError(
             "expected distinct feed-forward projections in all six DeBERTa blocks: "
-            f"missing {missing}, unexpected {unexpected}, found {len(projections)}, "
+            f"missing {missing}, unexpected {unexpected}, found {len(projections.keys() | unexpected_sources)}, "
             f"repeated layer names {repeated}")
     return [f"quantization_param({name}, precision_mode=a16_w16)" for name in names] + [
         "context_switch_param(auto_partition_to_buckets=true, berkitizer_min_size=16, "
