@@ -60,6 +60,32 @@ fn stage_named(recipe: &Recipe, upstream: &Path, bundle: &Path, keep: Option<&BT
     Ok(())
 }
 
+/// Remove each staged `local` file the manifest does not name, and the
+/// directories that leaves empty. `make` stages every local file, because a
+/// conversion may read one from the bundle (an embeddings cut reads its
+/// calibration texts there), and a sealed bundle carries only the files
+/// its manifest names, as `seal_staged` stages it.
+pub fn drop_unnamed_local(recipe: &Recipe, bundle: &Path) -> Result<()> {
+    let named = named_paths(&recipe.manifest)?;
+    for l in recipe.local.iter().filter(|l| !named.contains(&l.to)) {
+        let path = bundle.join(&l.to);
+        match fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(format!("{}: {e}", path.display())),
+        }
+        // Its directories, innermost first, for as long as each is empty.
+        let mut dir = path.parent();
+        while let Some(d) = dir.filter(|d| *d != bundle) {
+            if fs::remove_dir(d).is_err() {
+                break;
+            }
+            dir = d.parent();
+        }
+    }
+    Ok(())
+}
+
 /// When the recipe's manifest carries a `classifier` block and `upstream`
 /// has `config.json`, verify that `id2label` in `config.json` matches
 /// `manifest.classifier.labels` in id order `0..n`.

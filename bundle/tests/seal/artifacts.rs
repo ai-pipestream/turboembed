@@ -121,6 +121,30 @@ fn the_recipe_carries_upstreams_onnx_export_for_reference_programs_only() {
     );
 }
 
+/// The shape of the catalogued BGE recipes: an embeddings cut is the only
+/// reader of the calibration texts, and no HEF names them as its inputs.
+/// `make` stages them for the cut's check and seals a bundle without them,
+/// as a staged seal does. Put back, they are refused as any unlisted file is.
+#[test]
+fn calibration_texts_only_the_embeddings_cut_reads_are_not_sealed_in() {
+    let (bundle, out) = sealed("cut-calibration", |r| {
+        r.local.retain(|l| l.to == "calibration/texts.jsonl");
+        r.manifest["artifacts"].as_array_mut().unwrap().retain(|a| a["format"] != "FORMAT_HEF");
+    });
+    out.expect("sealed without the calibration texts");
+    let m: Value = serde_json::from_slice(&fs::read(bundle.join("manifest.json")).unwrap()).unwrap();
+    let names: Vec<&str> = m["artifacts"].as_array().unwrap().iter().map(|a| a["name"].as_str().unwrap()).collect();
+    assert!(names.contains(&"openvino-embeddings-f16"), "the cut is sealed: {names:?}");
+    let paths: Vec<&str> = m["files"].as_array().unwrap().iter().map(|f| f["path"].as_str().unwrap()).collect();
+    assert!(!paths.iter().any(|p| p.starts_with("calibration/")), "{paths:?}");
+    assert!(!bundle.join("calibration").exists(), "the directory the texts left empty goes with them");
+
+    fs::create_dir_all(bundle.join("calibration")).unwrap();
+    fs::write(bundle.join("calibration/texts.jsonl"), "{}").unwrap();
+    let e = seal::verify(&bundle).unwrap_err();
+    assert!(e.contains("calibration/texts.jsonl is in the bundle directory but not in files"), "{e}");
+}
+
 /// The static-shape OpenVINO IR the npu backend loads: two files, made
 /// from the upstream export in the reference container.
 #[test]
