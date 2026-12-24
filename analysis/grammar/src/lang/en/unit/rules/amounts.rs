@@ -237,7 +237,7 @@ pub(super) fn b_major_hundredths(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     quantity(major.value().checked_add(n.value.shift(-2)?)?, major.unit())
 }
 
-pub(super) fn is_currency_sign(c: char) -> bool {
+pub(crate) fn is_currency_sign(c: char) -> bool {
     general_category(c) == GeneralCategory::Sc
 }
 

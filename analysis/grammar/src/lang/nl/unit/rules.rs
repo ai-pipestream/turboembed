@@ -257,11 +257,15 @@ fn hundredths(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
             }
             _ => return None,
         }
-    } else if ctx.after().is_some_and(|i| {
-        DUTCH_UNITS.lexicon().lookup(ctx.word(i)).iter().any(|e| matches!(e.dim, RAW | CODE | TIME | SCALE))
-            || DUTCH.lexicon().lookup(ctx.word(i)).iter().any(|e| e.dim == DOZEN)
-            || matches!(ctx.word(i), "keer" | "personen" | "half" | "halve")
-    }) {
+    } else if q.value().is_integer() && !bare_count_ends(ctx) {
+        // A bare count behind whole money is hundredths only where it
+        // ends its clause, as the English `b_major_hundredths` reads
+        // it: at the end of the text, before punctuation other than a
+        // currency sign, or before a short list of words. Whatever
+        // word switched the grammar on, `900 euro 2 slaapkamers`
+        // keeps its `2`. The Chinese tenths money is no whole money:
+        // `een kuai en vijf mao vijf` keeps its trailing fen count
+        // whatever word follows.
         return None;
     }
     // Hundredths after money a negation word opens do not read the
@@ -290,6 +294,25 @@ fn hundredths(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
 fn amount_scale(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     let exponent = v[2].term()?.0;
     quantity(v[0].num()?.value.shift(exponent as i32)?, v[1].unit()?)
+}
+
+/// Whether a bare count after the money ends its clause: at the end of
+/// the text, before punctuation other than a currency sign, or before a
+/// short list of words (`5 euro 50 per stuk` reads its rate word, like
+/// the English `more`, `less` and `each`). Any other word after the
+/// count, such as the noun of `900 euro 2 slaapkamers`, leaves the
+/// count a count.
+fn bare_count_ends(ctx: &Ctx<'_>) -> bool {
+    match ctx.after() {
+        None => true,
+        Some(a) => match ctx.lexeme(a).kind {
+            Kind::Punct => !ctx.punct(a).is_some_and(crate::lang::en::unit::is_currency_sign),
+            Kind::Word => {
+                matches!(ctx.word(a), "elk" | "elke" | "en" | "extra" | "maar" | "meer" | "minder" | "of" | "per")
+            }
+            _ => false,
+        },
+    }
 }
 pub(super) const RULES: &[Rule] = &[
     r("nl_unit_word", UNIT, &[node(RAW)], raw::<Words>),

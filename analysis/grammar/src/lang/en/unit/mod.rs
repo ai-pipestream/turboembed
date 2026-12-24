@@ -15,6 +15,8 @@
 mod lexicon;
 mod rules;
 
+pub(crate) use rules::is_currency_sign;
+
 use std::sync::OnceLock;
 
 use crate::dec::Dec;

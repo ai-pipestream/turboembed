@@ -147,10 +147,12 @@ fn hundredths(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
         if !fits {
             return None;
         }
-    } else if ctx.after().is_some_and(|i| {
-        SPANISH_UNITS.lexicon().lookup(ctx.word(i)).iter().any(|e| matches!(e.dim, RAW | CODE | TIME | SCALE))
-            || matches!(ctx.word(i), "veces" | "personas")
-    }) {
+    } else if !bare_count_ends(ctx) {
+        // A bare count is hundredths only where it ends its clause, as
+        // the English `b_major_hundredths` reads it: at the end of the
+        // text, before punctuation other than a currency sign, or
+        // before a short list of words. Whatever word switched the
+        // grammar on, `100 euros con 3 habitaciones` keeps its `3`.
         return None;
     }
     // A count that starts with a half is no count of hundredths: `5
@@ -164,6 +166,26 @@ fn hundredths(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
 fn amount_scale(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     let exponent = v[2].term()?.0;
     quantity(v[0].num()?.value.shift(exponent as i32)?, v[1].unit()?)
+}
+
+/// Whether a bare count after the money ends its clause: at the end of
+/// the text, before punctuation other than a currency sign, or before a
+/// short list of words (`5 euros 50 la noche` reads its rate article,
+/// like the English `more`, `less` and `each`). Any other word after
+/// the count, such as the noun of `100 euros con 3 habitaciones`,
+/// leaves the count a count.
+fn bare_count_ends(ctx: &Ctx<'_>) -> bool {
+    match ctx.after() {
+        None => true,
+        Some(a) => match ctx.lexeme(a).kind {
+            Kind::Punct => !ctx.punct(a).is_some_and(crate::lang::en::unit::is_currency_sign),
+            Kind::Word => matches!(
+                ctx.word(a),
+                "cada" | "el" | "extra" | "la" | "las" | "los" | "más" | "menos" | "o" | "pero" | "y"
+            ),
+            _ => false,
+        },
+    }
 }
 /// `5 euros y medio`, `cinco dolares y medio`: 5.5 euros or dollars. A
 /// half before a noun it heads in the same paragraph is the noun's: `5

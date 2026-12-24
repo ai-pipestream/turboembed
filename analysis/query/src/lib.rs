@@ -402,10 +402,16 @@ impl turbo_analysis::Annotator for QueryCursorNumericAnnotator {
         for (tok_lo, tok_hi) in d_wins {
             let mut lo = starts[tok_lo] as usize;
             let hi = ends[tok_hi - 1] as usize;
-            if let Some(ch) = text[..lo].chars().next_back()
+            // A currency sign the tokenizer keeps no token for (`€ 1200`)
+            // joins the window across spaces alone; a paragraph break
+            // leaves it outside.
+            let before = text[..lo].trim_end();
+            if !before.is_empty()
+                && !turbo_grammar::engine::rule::gap_has_paragraph_break(&text[before.len()..lo])
+                && let Some(ch) = before.chars().next_back()
                 && self.money.symbols().iter().any(|&(sym, _)| sym == ch)
             {
-                lo -= ch.len_utf8();
+                lo = before.len() - ch.len_utf8();
             }
             let (off, sub_text) = (lo as u32, &text[lo..hi]);
             #[rustfmt::skip]
