@@ -830,6 +830,7 @@ A lesson is public teaching material. Write it for someone who has
 never used TurboEmbed and may not know what an embedding is.
 
 - One idea per lesson, ten to twenty minutes.
+- A lesson reads like a person wrote it.
 - Open with the question the lesson answers or what the reader will be
   able to do, and put the first Run button on the first screen.
 - Start in the browser. The first thing the reader does is press Run
@@ -837,6 +838,10 @@ never used TurboEmbed and may not know what an embedding is.
   program come after it, for readers who need or want them.
 - Explain a term before you use it, in plain words. Say what an
   embedding is before the lesson shows a vector, a tensor or `FP32`.
+- Use the terms the industry uses, and never make up vocabulary, above
+  all near the top of a lesson. A name from the code is fine.
+- Don't put several new terms into one sentence, above all near the end
+  of a lesson.
 - Give instructions, not descriptions. Write "To generate embeddings,
   call `ModelInfer`." rather than "The server answers one method for
   embeddings.", and "Click **Run**." rather than "The same call, written
