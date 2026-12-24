@@ -106,6 +106,24 @@ fn a_negated_dutch_head_leaves_the_rest_of_the_query_alone() {
             ("niet meer dan 1,5 jaar vanaf vandaag", &[], "niet meer dan 1,5 jaar vanaf vandaag"),
             ("niet minder dan 1,5 jaar vanaf vandaag", &[], "niet minder dan 1,5 jaar vanaf vandaag"),
             ("niet meer dan 3 jaar oud", &[length("niet meer dan 3 jaar", "3 jaar", Lte, 3 * 365 * DAY)], "oud"),
+            // A range takes the day, so the part of a month moves nothing
+            // and keeps its head.
+            (
+                "niet meer dan 1,5 maand vanaf 1 juli tot 15 augustus",
+                &[
+                    length("niet meer dan 1,5 maand", "1,5 maand", Lte, 45 * DAY),
+                    "vanaf 1 juli tot 15 augustus|Range".to_owned(),
+                ],
+                "",
+            ),
+            (
+                "niet minder dan 1,5 maand vanaf maandag tot vrijdag",
+                &[
+                    length("niet minder dan 1,5 maand", "1,5 maand", Gte, 45 * DAY),
+                    "vanaf maandag tot vrijdag|Range".to_owned(),
+                ],
+                "",
+            ),
         ],
     );
 }

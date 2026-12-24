@@ -271,3 +271,28 @@ fn other_readings_stay_as_they_were() {
 fn a_refused_move_leaves_no_inverted_length() {
     check(dutch(), &[("niet minder dan 1,5 maand na vandaag", &[])]);
 }
+
+/// A range after the length takes the day a part of a month could not
+/// move from, so the head stays on its length there.
+#[test]
+fn a_range_after_an_inexact_length_leaves_the_head_on_it() {
+    use Relation::{None as Plain, Since, Until};
+    let range = "*(XXXX-07-01,XXXX-08-15,P45D)";
+    check(
+        dutch(),
+        &[
+            (
+                "niet meer dan 1,5 maand vanaf 1 juli tot 15 augustus",
+                &[("niet meer dan 1,5 maand", Until, "P1.5M"), ("vanaf 1 juli tot 15 augustus", Plain, range)],
+            ),
+            (
+                "niet minder dan 1,5 maand vanaf 1 juli tot 15 augustus",
+                &[("niet minder dan 1,5 maand", Since, "P1.5M"), ("vanaf 1 juli tot 15 augustus", Plain, range)],
+            ),
+            (
+                "niet langer dan 1,5 maand vanaf 1 juli tot 15 augustus",
+                &[("niet langer dan 1,5 maand", Until, "P1.5M"), ("vanaf 1 juli tot 15 augustus", Plain, range)],
+            ),
+        ],
+    );
+}

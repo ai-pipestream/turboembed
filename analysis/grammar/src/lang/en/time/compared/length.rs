@@ -69,7 +69,9 @@ pub(crate) fn headed_length<const N: usize>(v: &[Value], c: &Ctx<'_>) -> Option<
 ///
 /// A length that moves a day by no exact amount (`niet meer dan 1,5 maand
 /// na vandaag`) reads nothing, and no part of it reads alone, so neither
-/// the head nor the comparison after its negation stands there.
+/// the head nor the comparison after its negation stands there. Where a
+/// range takes that day (`niet meer dan 1,5 maand vanaf 1 juli tot 15
+/// augustus`) nothing moves, and the head stands.
 pub(crate) fn stands(name: &str, c: &Ctx<'_>) -> bool {
     let inner = matches!(name, "dur_more" | "dur_less" | "dur_longer" | "dur_shorter");
     // The words of a head are those of its name: `headed_at_most_length`.
@@ -81,8 +83,13 @@ pub(crate) fn stands(name: &str, c: &Ctx<'_>) -> bool {
     let past = |at: usize, dims: &[Dim]| dims.iter().any(|&d| c.nodes_at(at, d).any(|n| n.end as usize > c.end));
     let of = |at: usize| c.nodes_at(at, DUR).find(|n| n.end as usize == c.end);
     let Some((length, node)) = (c.start + head..c.end).find_map(|at| Some((at, of(at)?))) else { return true };
-    let moved = past(length, &[DT]);
-    let refused = moved && duration_of(c, &node.value).is_some_and(|d| d.exact_move().is_none());
+    let moved_end = c.nodes_at(length, DT).map(|n| n.end as usize).filter(|&end| end > c.end).max();
+    let moved = moved_end.is_some();
+    // A range that starts after the length and runs past the moved point
+    // takes its anchor (`1,5 maand vanaf maandag tot vrijdag`), so nothing
+    // moves there and the length keeps its head.
+    let ranged = moved_end.is_some_and(|end| c.nodes_at(c.end, RANGE).any(|n| n.end as usize > end));
+    let refused = moved && !ranged && duration_of(c, &node.value).is_some_and(|d| d.exact_move().is_none());
     if inner || refused {
         return !refused;
     }
