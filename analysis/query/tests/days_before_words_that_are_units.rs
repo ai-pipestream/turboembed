@@ -252,6 +252,20 @@ fn mi_and_in_before_a_word_are_no_amounts() {
                 (&["15 mi|15 mi"], "pagar distancia"),
                 &[],
             ),
+            // The mile stays before a phrase of time, and the date after
+            // it is read too.
+            (
+                "correr 15 mi antes del lunes",
+                (&["15 mi|Eq|15 mi", "antes del lunes|Lt|XXXX-WXX-1"], "correr"),
+                (&["15 mi|15 mi", "antes del lunes|XXXX-WXX-1"], "correr"),
+                &["antes del lunes|Before|XXXX-WXX-1"],
+            ),
+            (
+                "correr 15 mi cada día",
+                (&["15 mi|Eq|15 mi", "cada día|Eq|P1D"], "correr"),
+                (&["15 mi|15 mi", "cada día|P1D"], "correr"),
+                &["cada día|None|P1D"],
+            ),
             ("pagar 15 in", (&["15 in|Eq|15 in"], "pagar"), (&["15 in|15 in"], "pagar"), &[]),
             // A listing writes the inch before a noun.
             ("monitor 27 in curvo", (&["27 in|Eq|27 in"], "monitor curvo"), (&["27 in|27 in"], "monitor curvo"), &[]),

@@ -184,9 +184,10 @@ quantities.
 `mi` and `in` are the mile and the inch after an amount and as often the
 Spanish possessive and the opening of a Latin phrase. `mi` before a word is
 the possessive (`en 2015 mi familia`, `el 15 mi hermana`), unless that word
-is a preposition, a conjunction or the `x` of a size, which go on after a
-measure (`15 mi al norte`, `15 mi por hora`); a word on the next line is no
-word after it. `in` before the second word of a Latin phrase is no inch
+is a preposition, a conjunction, the `x` of a size, or a word that says when,
+where or how often, which go on after a measure (`15 mi al norte`, `15 mi por
+hora`, `15 mi antes del lunes`, `15 mi cada día`, `15 mi ida y vuelta`); a
+word on the next line is no word after it. `in` before the second word of a Latin phrase is no inch
 (`15 in situ`, `in vitro`, `in itinere`) and stays the inch before any other
 word, as a listing writes it (`monitor 27 in curvo`).
 Currency country qualifiers follow the name, as in `dólares canadienses` or

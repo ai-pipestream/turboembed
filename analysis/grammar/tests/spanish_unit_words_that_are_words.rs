@@ -55,16 +55,88 @@ fn mi_is_the_mile_where_no_word_follows() {
 }
 
 /// Each preposition and conjunction of Spanish, and the `x` of a size,
-/// goes on after a measure.
+/// goes on after a measure. So does a word that says when, where or how
+/// often (`hoy`, `antes`, `dentro`, `cada`, `todos`, `diarias`, the
+/// `ida` of `ida y vuelta`).
 #[test]
 fn mi_is_the_mile_before_a_word_that_goes_on_after_a_measure() {
     for word in [
-        "a", "al", "ante", "bajo", "con", "contra", "de", "del", "desde", "durante", "e", "en", "entre", "hacia",
-        "hasta", "más", "mediante", "menos", "ni", "o", "para", "pero", "por", "que", "según", "sin", "sobre", "tras",
-        "u", "x", "y",
+        "a",
+        "al",
+        "alrededor",
+        "ante",
+        "antes",
+        "aunque",
+        "ayer",
+        "bajo",
+        "cada",
+        "como",
+        "con",
+        "contra",
+        "cuando",
+        "de",
+        "del",
+        "dentro",
+        "desde",
+        "después",
+        "diarias",
+        "diarios",
+        "donde",
+        "durante",
+        "e",
+        "en",
+        "entre",
+        "excepto",
+        "fuera",
+        "hacia",
+        "hasta",
+        "hoy",
+        "ida",
+        "más",
+        "mediante",
+        "menos",
+        "mientras",
+        "ni",
+        "o",
+        "para",
+        "pero",
+        "por",
+        "porque",
+        "que",
+        "salvo",
+        "según",
+        "si",
+        "sin",
+        "sobre",
+        "todas",
+        "todos",
+        "tras",
+        "u",
+        "x",
+        "y",
+        "ya",
     ] {
         let text = format!("recorrió 15 mi {word} casa");
         assert_eq!(quantities(&text), [("15 mi", 15.0, MILE)], "{text}");
+    }
+}
+
+/// The mile stays where a phrase of time, place or manner follows it.
+#[test]
+fn mi_is_the_mile_before_a_phrase_that_says_when_or_how() {
+    for text in [
+        "correr 15 mi cada día",
+        "correr 15 mi antes del lunes",
+        "15 mi después del trabajo",
+        "15 mi si es posible",
+        "15 mi como máximo",
+        "15 mi cuando llueve",
+        "15 mi hoy",
+        "15 mi ayer",
+        "15 mi todos los días",
+        "15 mi ida y vuelta",
+    ] {
+        assert_eq!(quantities(text), [("15 mi", 15.0, MILE)], "{text}");
     }
 }
 

@@ -29,15 +29,19 @@ const ALSO_A_WORD: &[&str] = &["franco", "marco", "peso"];
 
 /// The words that go on after a measure: the prepositions and
 /// conjunctions of Spanish and the `x` of a size (`15 mi al norte`, `15
-/// mi por hora`, `15 mi y 300 ft`), and what describes a length (`15 mi
-/// cuadradas`, `15 mi náuticas`, `15 mi aprox`). Written lowercase with
-/// accents folded.
+/// mi por hora`, `15 mi y 300 ft`), the words that say when, where or
+/// how often (`15 mi hoy`, `15 mi antes del lunes`, `15 mi cada día`,
+/// `15 mi diarias`, `15 mi ida y vuelta`), and what describes a length
+/// (`15 mi cuadradas`, `15 mi náuticas`, `15 mi aprox`). Written
+/// lowercase with accents folded.
 #[rustfmt::skip]
 const AFTER_MEASURE: &[&str] = &[
-    "a", "al", "ante", "aprox", "aproximadamente", "bajo", "con", "contra", "cuadrada", "cuadradas", "cuadrado",
-    "cuadrados", "cubica", "cubicas", "cubico", "cubicos", "de", "del", "desde", "durante", "e", "en", "entre",
-    "hacia", "hasta", "mas", "mediante", "menos", "nautica", "nauticas", "ni", "o", "para", "pero", "por", "que",
-    "segun", "sin", "sobre", "terrestre", "terrestres", "tras", "u", "x", "y",
+    "a", "al", "alrededor", "ante", "antes", "aprox", "aproximadamente", "aunque", "ayer", "bajo", "cada", "como",
+    "con", "contra", "cuadrada", "cuadradas", "cuadrado", "cuadrados", "cuando", "cubica", "cubicas", "cubico",
+    "cubicos", "de", "del", "dentro", "desde", "despues", "diarias", "diarios", "donde", "durante", "e", "en",
+    "entre", "excepto", "fuera", "hacia", "hasta", "hoy", "ida", "mas", "mediante", "menos", "mientras", "nautica",
+    "nauticas", "ni", "o", "para", "pero", "por", "porque", "que", "salvo", "segun", "si", "sin", "sobre",
+    "terrestre", "terrestres", "todas", "todos", "tras", "u", "x", "y", "ya",
 ];
 
 /// The second words of the Latin phrases Spanish writes with `in`: `in
