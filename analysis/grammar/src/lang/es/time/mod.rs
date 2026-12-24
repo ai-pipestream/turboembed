@@ -546,6 +546,7 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
             let joined = ctx.start >= 3 && (ctx.start - 2..=ctx.start).all(|i| ctx.joins_previous(i));
             !(joined && w(3) == Some("hasta") && matches!(w(2), Some("el" | "la")) && unit)
         }
+        "moded_o_anterior" | "moded_o_antes" => !crate::lang::en::time::range::cuts_longer_point(ctx, DPOINT),
         // A trailing relation stays on one line and ends the clause.
         // `y después de` and `o posterior a` open the next mention.
         "moded_y_mas_tarde" | "moded_o_mas_tarde" | "moded_y_despues" | "moded_o_despues" | "moded_o_posterior" => {

@@ -421,6 +421,7 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         | "moded_or_earlier" | "moded_or_before" | "moded_and_earlier" | "moded_and_before" => {
             crate::time::comparison::horizontal_gaps(&Ctx { end: ctx.end - 1, ..*ctx }, ctx.start)
                 && ctx.after().is_none_or(|a| ctx.lexeme(a).kind == Kind::Punct)
+                && !range::cuts_longer_point(ctx, DPOINT)
         }
         // `at the end of 2000` is `the end of 2000` without its article.
         // An edge whose unit the next words go on naming stands down, as a

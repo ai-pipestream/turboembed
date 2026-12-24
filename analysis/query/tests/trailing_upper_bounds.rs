@@ -170,3 +170,23 @@ fn a_portion_or_a_range_in_front_stays_whole() {
         assert_eq!(filters(language, query), [(surface.to_owned(), QueryComparisonOp::Lt, None, end)], "{query}");
     }
 }
+
+#[test]
+fn a_bound_in_front_keeps_its_own_reading_of_a_longer_point() {
+    for (language, query, surface, end) in [
+        ("en", "by last friday or earlier", "by last friday", "2026-07-11T00:00"),
+        ("en", "by next june or earlier", "by next june", "2027-06-01T00:00"),
+        ("en", "by monday morning or earlier", "by monday morning", "2026-07-20T08:00"),
+        ("en", "by spring 2016 or earlier", "by spring 2016", "2016-03-01T00:00"),
+        ("en", "< 2018 or earlier", "< 2018", "2018-01-01T00:00"),
+        ("es", "antes de 2018 o anterior", "antes de 2018", "2018-01-01T00:00"),
+        ("nl", "voor juni 2018 of eerder", "voor juni 2018", "2018-06-01T00:00"),
+        ("nl", "tot juni 2018 of eerder", "tot juni 2018", "2018-07-01T00:00"),
+    ] {
+        assert_eq!(
+            filters(language, query),
+            [(surface.to_owned(), QueryComparisonOp::Lt, None, Some(local(end)))],
+            "{query}"
+        );
+    }
+}

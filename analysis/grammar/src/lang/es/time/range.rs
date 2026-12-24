@@ -234,6 +234,7 @@ const HEADS: en::Heads = en::Heads {
         "ultimos",
     ],
     links: &["de", "del", "el", "la"],
+    bounds: &["antes", "hasta", "despues", "desde", "partir", "tardar", "tarde"],
 };
 
 /// `2016 o anterior`, `mañana o antes`: the suffix stays on the line of

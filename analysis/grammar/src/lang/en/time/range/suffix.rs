@@ -6,7 +6,7 @@ use turbo_analysis_layers::Relation;
 
 use super::modifiers::relate;
 use super::{Ctx, DPOINT, MODED, Rule, TimeOfDay, Value, node, plain, rr, word};
-use crate::engine::{Grammar as _, Kind};
+use crate::engine::{Dim, Grammar as _, Kind};
 use crate::lang::en::time::{ENGLISH_TIMES, MONTH};
 
 /// The words in front of a point that take it into a larger reading, which
@@ -18,12 +18,15 @@ pub(in crate::lang) struct Heads {
     pub joins: &'static [&'static str],
     pub nouns: &'static [&'static str],
     pub links: &'static [&'static str],
+    /// The words that bound a point themselves (`before 2016`).
+    pub bounds: &'static [&'static str],
 }
 
 const HEADS: Heads = Heads {
     joins: &["early", "mid", "late", "to", "through", "thru", "-", "\u{2013}", "~"],
     nouns: &["beginning", "start", "middle", "end", "later"],
     links: &["of", "the", "in"],
+    bounds: &["before", "after", "since", "until", "till", "by"],
 };
 
 fn day_number(c: &Ctx<'_>, i: usize) -> bool {
@@ -41,13 +44,29 @@ fn headed(c: &Ctx<'_>, heads: &Heads) -> bool {
     heads.nouns.contains(&c.word(p)) || c.lexeme(c.start).kind == Kind::Word && day_number(c, p)
 }
 
+/// Whether a sign or a word in front already bounds the point, which then
+/// keeps its own reading: `< 2016`, `before 2016`, `antes de 2016`.
+fn bounded(c: &Ctx<'_>, heads: &Heads) -> bool {
+    let Some(mut p) = c.before() else { return false };
+    while p > 0 && heads.links.contains(&c.word(p)) {
+        p -= 1;
+    }
+    matches!(c.word(p), "<" | ">" | "=" | "\u{2264}" | "\u{2265}" | "\u{2a7d}" | "\u{2a7e}")
+        || heads.bounds.contains(&c.word(p))
+}
+
+/// Whether the suffix matched at `c` took the end of a longer point:
+/// `friday or earlier` inside `by last friday or earlier`. `point` is the
+/// language's own category of a point. A node that starts earlier is built
+/// later, so this is read once the chart is complete.
+pub(in crate::lang) fn cuts_longer_point(c: &Ctx<'_>, point: Dim) -> bool {
+    let end = c.end - 2;
+    (c.start.saturating_sub(6)..c.start).any(|p| c.nodes_at(p, point).any(|n| n.end as usize == end))
+}
+
 /// The point before the suffix, bounded from above. `or earlier` leaves a
 /// clock and `now` to their own rules.
 fn b_until_first(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    // A bound already said in front keeps its own reading: `before 2016`.
-    if c.before().is_some_and(|p| matches!(c.word(p), "before" | "after" | "since" | "until" | "till" | "by")) {
-        return None;
-    }
     // The year of a range that is refused as a whole: `1 to 5 july 2016`,
     // `july 1-5, 2016`, `q1 to q2 2016`.
     let of_date = |i: usize| {
@@ -64,7 +83,7 @@ fn b_until_first(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 
 /// [`b_until_first`] for the heads of one language.
 pub(in crate::lang) fn until_first(v: &[Value], c: &Ctx<'_>, heads: &Heads) -> Option<Value> {
-    if headed(c, heads) {
+    if headed(c, heads) || bounded(c, heads) {
         return None;
     }
     let instant = matches!(plain(c, &v[0])?.time, TimeOfDay::Clock(_) | TimeOfDay::Now);

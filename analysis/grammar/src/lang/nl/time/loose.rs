@@ -20,6 +20,7 @@ const HEADS: Heads = Heads {
     joins: &["tot", "met", "m", "-", "\u{2013}"],
     nouns: &["begin", "medio", "midden", "half", "halverwege", "eind", "einde"],
     links: &["van", "de", "het"],
+    bounds: &["voor", "tot", "na", "sinds", "vanaf", "uiterlijk", "dan"],
 };
 
 /// `2016 of eerder`: the upper bound of the point, which leaves a range

@@ -76,7 +76,7 @@ mod starting;
 mod suffix;
 pub(super) use starting::{HEAD_LOWER, HEAD_UPPER};
 use starting::{b_less_starting, b_more_starting};
-pub(in crate::lang) use suffix::{Heads, until_first};
+pub(in crate::lang) use suffix::{Heads, cuts_longer_point, until_first};
 
 mod through;
 pub(in crate::lang) use through::{

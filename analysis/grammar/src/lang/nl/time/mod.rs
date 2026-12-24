@@ -442,6 +442,7 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>, query: bool) -> bool {
         // `2018 of later`, a bound that ends the clause.
         "moded_or_later" | "moded_and_later" | "moded_and_after" | "moded_and_higher" | "moded_or_earlier" => {
             ctx.after().is_none_or(|a| ctx.lexeme(a).kind == Kind::Punct)
+                && !crate::lang::en::time::range::cuts_longer_point(ctx, DPOINT)
         }
         // In `het jaar van vandaag tot vrijdag` the day starts a range.
         "period_the_unit_het" if after == Some("van") && ctx.joins_previous(ctx.end) => {
