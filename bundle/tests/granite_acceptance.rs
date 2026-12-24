@@ -53,6 +53,29 @@ fn granite_small_english_r2_fetch_requires_acceptance() {
 }
 
 #[test]
+fn granite_97m_multilingual_r2_fetch_requires_acceptance() {
+    const TERMS: &str = "https://huggingface.co/ibm-granite/granite-embedding-97m-multilingual-r2/blob/d0638e6c9b1f30388df3fd3187951b547c422883/README.md";
+    let root = Scratch::at(std::env::temp_dir().join(format!("granite-97m-acceptance-{}", std::process::id())));
+    fs::create_dir(&root).unwrap();
+    let dir = root.join("upstream");
+    let mut recipe = Recipe::load(Path::new("ibm-granite/granite-embedding-97m-multilingual-r2")).unwrap();
+    recipe.upstream.clear();
+    let error = fetch::fetch(&recipe, &dir, false).unwrap_err();
+    assert!(error.contains("--accept-terms") && error.contains(TERMS), "{error}");
+    assert!(!dir.exists(), "no destination files before acceptance");
+    let notice = recipe.notice.as_deref().unwrap();
+    for word in ["MS MARCO", "CC BY-SA", "GPT-OSS", "not distributed"] {
+        assert!(notice.contains(word), "{word}: {notice}");
+    }
+    fetch::fetch(&recipe, &dir, true).unwrap();
+    let record: Value = serde_json::from_slice(&fs::read(dir.join(fetch::PROVENANCE)).unwrap()).unwrap();
+    assert_eq!(record["terms_accepted"], true);
+    assert_eq!(record["revision"], "d0638e6c9b1f30388df3fd3187951b547c422883");
+    assert_eq!(record["license"], "Apache-2.0");
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn granite_fetch_succeeds_without_flag_once_accepted_on_the_page_and_fails_when_not() {
     let root = Scratch::at(std::env::temp_dir().join(format!("granite-page-store-{}", std::process::id())));
     fs::create_dir_all(root.join("home")).unwrap();
