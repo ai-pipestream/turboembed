@@ -1,6 +1,7 @@
 //! The tuner: which kernels run a session's linear layers.
 
 use std::ffi::c_void;
+use std::time::Duration;
 
 use super::session::*;
 use super::*;
@@ -203,10 +204,9 @@ pub(super) enum Measured {
 
 /// Times one layer of the encoder with each variant's linear layers, in
 /// order, on rows of max_seq tokens with ids 1 (TUNE_TOKENS in all at
-/// most): one untimed run, then TUNE_RUNS timed ones while the budget
-/// lasts, which the untimed runs (where a variant's kernels are built)
-/// do not count against. A variant whose times are apart is timed again,
-/// TUNE_TRIES times in all.
+/// most): one untimed run, then the timed ones `times_of` asks for while
+/// the budget lasts, which the untimed runs (where a variant's kernels are
+/// built) do not count against.
 pub(super) fn measure(s: &mut Session, order: [Linear; 2], budget_ms: u32) -> Res<Measured> {
     let d = &s.model().desc;
     let batch = (TUNE_TOKENS / s.max_seq).clamp(1, s.max_batch);
@@ -238,37 +238,105 @@ pub(super) fn measure(s: &mut Session, order: [Linear; 2], budget_ms: u32) -> Re
     s.output_dim = rows.output_dim;
     s.written = false;
     let bin = ["le256", "le1k", "le4k", "le16k", "gt16k"][crate::tuning::tcap_bin(tokens) as usize];
-    let budget = std::time::Duration::from_millis(budget_ms as u64);
-    let mut spent = std::time::Duration::ZERO;
+    let budget = Duration::from_millis(budget_ms as u64);
+    let mut spent = Duration::ZERO;
     let mut timed = Vec::new();
     for l in order {
         s.linear = l;
         s.encode_and_wait(1)?;
-        let mut tries = 0;
-        let times = loop {
-            let mut times = Vec::with_capacity(TUNE_RUNS);
-            while times.len() < TUNE_RUNS && spent < budget {
-                let t0 = std::time::Instant::now();
-                s.encode_and_wait(1)?;
-                let e = t0.elapsed();
-                spent += e;
-                times.push(e.as_secs_f64() * 1e3);
-            }
-            tries += 1;
-            if times.len() < 2 {
-                break times;
-            }
-            let (least, median) = least_and_median(&times);
-            if median <= least * (1.0 + TUNE_APART) {
-                break times;
-            }
-            if tries == TUNE_TRIES {
-                return Ok(Measured::Apart(l));
-            }
+        let run = || {
+            let t0 = std::time::Instant::now();
+            s.encode_and_wait(1)?;
+            Ok(t0.elapsed())
+        };
+        let Some(times) = times_of(run, budget, &mut spent)? else {
+            return Ok(Measured::Apart(l));
         };
         if !times.is_empty() {
             timed.push((l, times));
         }
     }
     Ok(Measured::Timed(bin, timed))
+}
+
+/// One variant's times in ms: TUNE_RUNS runs, each made and timed by
+/// `run`, while what they have `spent` is under the budget. Runs whose
+/// times are apart are made again, TUNE_TRIES times in all; None when they
+/// stayed apart, or were when the budget ran out. Empty when the budget is
+/// spent before the first run.
+fn times_of(mut run: impl FnMut() -> Res<Duration>, budget: Duration, spent: &mut Duration) -> Res<Option<Vec<f64>>> {
+    for tried in 0..TUNE_TRIES {
+        let mut times = Vec::with_capacity(TUNE_RUNS);
+        while times.len() < TUNE_RUNS && *spent < budget {
+            let e = run()?;
+            *spent += e;
+            times.push(e.as_secs_f64() * 1e3);
+        }
+        if times.is_empty() && tried > 0 {
+            // No budget to time them again: the last try's were apart.
+            break;
+        }
+        if times.len() < 2 {
+            return Ok(Some(times));
+        }
+        let (least, median) = least_and_median(&times);
+        if median <= least * (1.0 + TUNE_APART) {
+            return Ok(Some(times));
+        }
+    }
+    Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What `times_of` makes of runs that take `us` microseconds in turn,
+    /// with `spent_ms` of a budget of 150 ms, a session's without a disk
+    /// cache, already spent: the times, and how many runs were made. One
+    /// more run than `us` has fails the test.
+    fn timed(spent_ms: u64, us: &[u64]) -> (Option<Vec<f64>>, usize) {
+        let mut left = us.iter();
+        let mut spent = Duration::from_millis(spent_ms);
+        let run = || Ok(Duration::from_micros(*left.next().expect("a run past the last one given")));
+        let Ok(times) = times_of(run, Duration::from_millis(150), &mut spent) else { panic!("no run fails here") };
+        (times, us.len() - left.len())
+    }
+
+    fn ms(us: &[u64]) -> Vec<f64> {
+        us.iter().map(|&n| Duration::from_micros(n).as_secs_f64() * 1e3).collect()
+    }
+
+    /// Times that are apart when the budget runs out stay apart, so the
+    /// session keeps its incumbent. The next try has no budget for a run,
+    /// and its lack of times must not replace the times before it: the
+    /// incumbent would count as untimed and the session be refused.
+    #[test]
+    fn times_apart_when_the_budget_runs_out_stay_apart() {
+        // One long pause, in the second run; a device slow from there on;
+        // and the same pause for the challenger, after the incumbent's runs.
+        for (spent_ms, us) in [(0, &[350, 170_000][..]), (0, &[350, 60_000, 60_000, 60_000]), (2, &[350, 170_000])] {
+            assert_eq!(timed(spent_ms, us), (None, us.len()), "{spent_ms} ms spent, then {us:?}");
+        }
+    }
+
+    /// Within the budget a variant is timed again only while its times are
+    /// apart, and TUNE_TRIES times in all.
+    #[test]
+    fn a_variant_is_timed_again_while_its_times_are_apart() {
+        let (steady, apart) = ([350, 352, 351, 420, 349], [350, 500, 510, 520, 351]);
+        assert_eq!(timed(0, &steady), (Some(ms(&steady)), 5));
+        assert_eq!(timed(0, &[apart, steady].concat()), (Some(ms(&steady)), 10));
+        assert_eq!(timed(0, &[apart, apart, steady].concat()), (Some(ms(&steady)), 15));
+        assert_eq!(timed(0, &[apart, apart, apart].concat()), (None, 15));
+    }
+
+    /// Past the budget a variant is not timed, and is left out. The runs
+    /// that fit are its times, one of them too.
+    #[test]
+    fn a_variant_has_the_times_the_budget_leaves_it() {
+        assert_eq!(timed(150, &[]), (Some(vec![]), 0));
+        assert_eq!(timed(0, &[170_000]), (Some(ms(&[170_000])), 1));
+        assert_eq!(timed(149, &[350, 351, 352]), (Some(ms(&[350, 351, 352])), 3));
+    }
 }

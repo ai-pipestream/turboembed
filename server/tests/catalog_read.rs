@@ -294,3 +294,73 @@ async fn cached_bytes_that_no_longer_verify_end_the_stream_with_data_loss() {
     assert_eq!(refusal(&e), (Code::DataLoss, TURBO_E_BUNDLE_INTEGRITY), "{e:?}");
     s.stop().await;
 }
+
+#[tokio::test]
+async fn catalog_rpcs_resolve_install_and_stream_original_and_revised_artifacts() {
+    const ORIG: &[u8] = b"original-hello\n";
+    const REV: &[u8] = b"revised-hello-2026-05-01\n";
+    let file_at = |path: &str, url: &str, bytes: &[u8]| {
+        format!(
+            r#"{{"path": "{path}", "url": "{url}", "size": {}, "sha256": "{}", "sha512": "{}"}}"#,
+            bytes.len(),
+            Sha256::of(bytes),
+            Sha512::of(bytes),
+        )
+    };
+    let orig_url = format!("{BASE}/orig.txt");
+    let rev_url = format!("{BASE}/rev.txt");
+    let json = format!(
+        r#"{{"zoo_version": 1, "artifacts": [{{
+          "id": "rev-demo", "kind": "KIND_LEXICON", "language": "en", "format": "FORMAT_TEXT", "version": "1",
+          "license": "Apache-2.0", "license_terms": "https://example.org/rev-demo/LICENSE", "trained_on": [],
+          "class": "CLASS_PERMISSIVE", "attribution": "Attribution.",
+          "files": [{}],
+          "revisions": [{{"date": "2026-05-01", "reason": "Correct lexicon typo.", "files": [{}]}}]
+        }}]}}"#,
+        file_at("orig.txt", &orig_url, ORIG),
+        file_at("orig.txt", &rev_url, REV),
+    );
+    let idx = Index::parse(json.as_bytes()).unwrap();
+    let served = HashMap::from([(orig_url, ORIG.to_vec()), (rev_url, REV.to_vec())]);
+
+    let home = Home::new("revisions");
+    let catalog =
+        Catalog { home: home.0.clone(), index: Arc::new(idx), transport: Arc::new(Fixed(served)), data: None };
+    let bundle = Path::new(env!("CARGO_MANIFEST_DIR")).join("../testdata/tiny-bert-bundle");
+    let model = ModelConfig {
+        bundle: bundle.to_str().unwrap().into(),
+        name: None,
+        device: Device::Select,
+        precision: 0,
+        max_batch: 0,
+        max_seq: 0,
+        sessions: 1,
+    };
+    let serve = Serve { admin: true, catalog: Some(catalog), ..Serve::default() };
+    let s = Server::start("127.0.0.1:0".parse().unwrap(), vec![model], MAX, serve).await.unwrap();
+    let mut c = TurboCatalogServiceClient::connect(format!("http://{}", s.local_addr())).await.unwrap();
+
+    // Install both the original release and the latest revision side by side.
+    install(&mut c, "alice", "rev-demo@1-no-revision").await;
+    install(&mut c, "alice", "rev-demo@1").await;
+
+    let installed = c.list_installed_models(ListInstalledModelsRequest {}).await.unwrap().into_inner().models;
+    let versions: Vec<&str> = installed.iter().map(|m| m.version.as_str()).collect();
+    assert_eq!(versions, ["1-no-revision", "1-revision-2026-05-01"]);
+
+    let (_, _, got_orig) = read(&mut c, read_req("alice", "rev-demo@1-no-revision", "orig.txt", "")).await.unwrap();
+    let (_, _, got_dated) =
+        read(&mut c, read_req("alice", "rev-demo@1-revision-2026-05-01", "orig.txt", "")).await.unwrap();
+    let (_, _, got_latest) = read(&mut c, read_req("alice", "rev-demo@1", "orig.txt", "")).await.unwrap();
+    assert_eq!(got_orig, ORIG);
+    assert_eq!(got_dated, REV);
+    assert_eq!(got_latest, REV);
+
+    // Malformed @ reference returns INVALID_ARGUMENT.
+    let bad = c
+        .describe_model(DescribeModelRequest { user: "".into(), artifact_id: "rev-demo@1-revision-bad".into() })
+        .await
+        .unwrap_err();
+    assert_eq!(refusal(&bad), (Code::InvalidArgument, TURBO_E_INVALID_ARGUMENT), "{bad:?}");
+    s.stop().await;
+}

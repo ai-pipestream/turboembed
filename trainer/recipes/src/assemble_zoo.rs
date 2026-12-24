@@ -126,6 +126,7 @@ pub fn zoo_artifact(assembled: &AssembledBundle, opts: &ZooEntryOptions) -> Resu
         model_type: Default::default(),
         bundle: None,
         files,
+        revisions: Default::default(),
     };
     artifact.class = artifact.computed_class();
     if artifact.class == LicenceClass::LocalOnly {

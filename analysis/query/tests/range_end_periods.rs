@@ -1,10 +1,10 @@
 //! A relative period that bounds a range from above, or that follows
-//! `until`, `till`, `hasta` or `tot`, takes in the whole period: the
-//! filter ends at the start of the following period. A lower bound stays at
-//! the period's start, and `before`, `antes de` and `voor` stay strictly
-//! before it. The same cues, and `by`, take in a named day, and the cues
-//! but not `by` a named month or year too, so `until X` and `to X` agree.
-//! Reference: Tuesday 2026-07-14, ISO weeks from Monday.
+//! `until`, `till`, `til`, `hasta` or `tot`, takes in the whole period:
+//! the filter ends at the start of the following period. A lower bound
+//! stays at the period's start, and `before`, `antes de` and `voor` stay
+//! strictly before it. The same cues, and `by`, take in a named day, and
+//! the cues but not `by` a named month or year too, so `until X` and
+//! `to X` agree. Reference: Tuesday 2026-07-14, ISO weeks from Monday.
 
 use turbo_analysis_layers::Relation;
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
@@ -259,6 +259,128 @@ fn until_takes_in_a_named_day_month_or_year() {
     assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
 
+/// `til` bounds a single point as `till` and `thru` do: it takes in a
+/// named day, month or year, and joins a range as it did after #4067.
+/// The en, es and nl profiles share this English cue.
+#[test]
+fn til_takes_in_a_named_day_month_or_year() {
+    let jul_13 = Some("2026-07-13T00:00");
+    let mut all = Vec::new();
+    for (lang, rows) in [
+        (
+            "en",
+            &[
+                ("til friday", "til friday", Lt, None, SAT_18, Until),
+                ("Til Friday", "Til Friday", Lt, None, SAT_18, Until),
+                ("til next week", "til next week", Lt, None, MON_27, Until),
+                ("til july 20", "til july 20", Lt, None, JUL_21, Until),
+                ("til july", "til july", Lt, None, AUG_01, Until),
+                ("til 2027", "til 2027", Lt, None, Y2028, Until),
+                // The bound words `til` now reads like.
+                ("till friday", "till friday", Lt, None, SAT_18, Until),
+                ("thru friday", "thru friday", Lt, None, SAT_18, Until),
+                // Range joining is unchanged.
+                ("monday til friday", "monday til friday", Range, jul_13, SAT_18, Whole),
+                ("from today til friday", "from today til friday", Range, TODAY, SAT_18, Whole),
+                (
+                    "from 5pm til 7pm",
+                    "from 5pm til 7pm",
+                    Range,
+                    Some("1970-01-01T17:00"),
+                    Some("1970-01-01T19:00"),
+                    Whole,
+                ),
+            ][..],
+        ),
+        ("es", &[("til friday", "til friday", Lt, None, SAT_18, Until)]),
+        ("nl", &[("til friday", "til friday", Lt, None, SAT_18, Until)]),
+    ] {
+        all.extend(misses(lang, rows));
+    }
+    assert!(all.is_empty(), "{}", all.join("\n"));
+}
+
+/// `til` takes in the end part of a period, as `till` does: the bound is
+/// the end of the period, not the start of its end part.
+#[test]
+fn til_takes_in_the_end_part_of_a_period() {
+    let y2027 = Some("2027-01-01T00:00");
+    let mut all = Vec::new();
+    for lang in ["en", "es", "nl"] {
+        let analyzer = analyzer(lang);
+        for (period, end) in [
+            ("the end of the month", AUG_01),
+            ("end of the month", AUG_01),
+            ("the end of the week", MON_20),
+            ("the end of next week", MON_27),
+            ("the end of the year", y2027),
+            ("the end of july", AUG_01),
+            ("late july", AUG_01),
+            ("the end of 2027", Y2028),
+        ] {
+            for cue in ["til", "till"] {
+                let query = format!("open {cue} {period}");
+                let plan = analyzer.analyze(&query).unwrap();
+                let [filter] = plan.filters.as_slice() else {
+                    all.push(format!("{lang} {query}: {:?}", plan.filters));
+                    continue;
+                };
+                let StructuredFilterPayload::Temporal(t) = &filter.payload else {
+                    all.push(format!("{lang} {query}: {filter:?}"));
+                    continue;
+                };
+                let got = (filter.comparison, t.start_epoch_seconds, t.end_epoch_seconds, plan.free_text.as_str());
+                let want = (Lt, None, end.map(local), "open");
+                if got != want || filter.surface != format!("{cue} {period}") {
+                    all.push(format!("{lang} {query}: got {:?} {got:?}, want {want:?}", filter.surface));
+                }
+            }
+        }
+    }
+    assert!(all.is_empty(), "{}", all.join("\n"));
+}
+
+/// `til` bounds a clock as `till` does, strictly before its time, and no
+/// cue word is left in the free text.
+#[test]
+fn til_bounds_a_clock_like_till() {
+    let five_pm = Some("1970-01-01T17:00");
+    let mut all = Vec::new();
+    for (lang, rows) in [
+        (
+            "en",
+            &[
+                ("open til 5pm", "til 5pm", Before, five_pm, "open"),
+                ("open till 5pm", "till 5pm", Before, five_pm, "open"),
+                ("til 5pm", "til 5pm", Before, five_pm, ""),
+                ("till 5pm", "till 5pm", Before, five_pm, ""),
+            ][..],
+        ),
+        ("es", &[("open til 5pm", "til 5pm", Before, five_pm, "open")][..]),
+        ("nl", &[("open til 5pm", "til 5pm", Before, five_pm, "open")][..]),
+    ] {
+        let analyzer = analyzer(lang);
+        for &(query, surface, relation, end, free) in rows {
+            let plan = analyzer.analyze(query).unwrap();
+            let [filter] = plan.filters.as_slice() else {
+                all.push(format!("{lang} {query}: {:?}", plan.filters));
+                continue;
+            };
+            let StructuredFilterPayload::Temporal(t) = &filter.payload else {
+                all.push(format!("{lang} {query}: {filter:?}"));
+                continue;
+            };
+            let got = (filter.surface.as_str(), filter.comparison, t.end_epoch_seconds, t.modifier.relation);
+            let want = (surface, Lt, end.map(local), relation);
+            if got != want || plan.free_text != free {
+                all.push(format!("{lang} {query}: got {got:?} free {:?}, want {want:?} free {free:?}", plan.free_text));
+            }
+        }
+    }
+    assert!(all.is_empty(), "{}", all.join("\n"));
+}
+
+/// `hasta` and `tot` take in a named day, month or year as `until` does.
 #[test]
 fn hasta_and_tot_take_in_a_named_day_month_or_year() {
     let mut all = Vec::new();
