@@ -27,7 +27,7 @@ use anchor::{is_es_day_picker, is_es_holiday, iso_date_at, la_opens_holiday, pic
 pub(crate) use article::{approximate_after_day, article_clock};
 use count_run::cardinal_run_start;
 pub(crate) use count_run::duration_count_start;
-pub(crate) use day_range::{extend_day_range_head, token_is_spelled_hour};
+pub(crate) use day_range::{extend_day_range_head, peek_after_workdays, token_is_spelled_hour};
 pub(crate) use decade::{bare_decade, bare_decade_end, extend_decade_tail};
 pub(crate) use dutch::splits_dutch_week;
 pub(crate) use impossible_pair::{include_impossible_pair, peek_after_english_pair};
@@ -538,27 +538,4 @@ mod tests;
 pub(crate) fn meridiem_ends_at(text: &str, at: usize) -> bool {
     let Some(head) = text.get(..at).and_then(|h| h.strip_suffix(['m', 'M'])) else { return false };
     head.trim_end_matches(['.', ' ']).ends_with(['a', 'A', 'p', 'P'])
-}
-
-/// Show the grammar whether a duration after a dotted date is followed
-/// by prose ("by 2.5 - three business days required"). The next word
-/// is context only. Keep punctuation and new paragraphs outside.
-pub(crate) fn peek_after_workdays(text: &str, starts: &[u32], ends: &[u32], lo: usize, hi: usize) -> bool {
-    if hi >= starts.len() || hi < lo + 3 {
-        return false;
-    }
-    let token = |i: usize| &text[starts[i] as usize..ends[i] as usize];
-    let day = token(hi - 1);
-    let modifier = token(hi - 2);
-    if !(day.eq_ignore_ascii_case("days") || day.eq_ignore_ascii_case("day"))
-        || !(modifier.eq_ignore_ascii_case("business") || modifier.eq_ignore_ascii_case("working"))
-    {
-        return false;
-    }
-    let window = &text[starts[lo] as usize..ends[hi - 1] as usize];
-    window.contains('.')
-        && window.contains(['-', '–'])
-        && crate::spanish_clock::horizontal_gaps(text, starts, ends, hi - 1..hi)
-        && token(hi).starts_with(char::is_alphabetic)
-        && !turbo_grammar::engine::lexer::in_address(text, starts[hi] as usize, ends[hi] as usize)
 }

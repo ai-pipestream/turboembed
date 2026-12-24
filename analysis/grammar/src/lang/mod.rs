@@ -255,6 +255,14 @@ pub fn half_starts_count(word: &str, rest: &str) -> bool {
     }
 }
 
+/// An unambiguous currency or a unit after an English count.
+pub(crate) fn english_count_unit(word: &str) -> bool {
+    use en::unit::{AMBIG, CODE, CURW, DEG, NATION_ONLY, TIMEW, UWORD};
+    en::unit::ENGLISH_UNITS.lexicon().lookup(word).iter().any(|e| {
+        [UWORD, TIMEW, DEG].contains(&e.dim) || [CURW, CODE].contains(&e.dim) && e.flags & (AMBIG | NATION_ONLY) == 0
+    })
+}
+
 /// Whether a lowercase, folded word sizes a length of one second, as in
 /// English `a full second` and `an entire second` or Spanish `un solo
 /// segundo`. After an indefinite article the word for the second stays
@@ -285,14 +293,6 @@ pub fn sizes_a_second(word: &str) -> bool {
             | "unico"
             | "whole"
     )
-}
-
-/// An unambiguous currency or a unit after an English count.
-pub(crate) fn english_count_unit(word: &str) -> bool {
-    use en::unit::{AMBIG, CODE, CURW, DEG, NATION_ONLY, TIMEW, UWORD};
-    en::unit::ENGLISH_UNITS.lexicon().lookup(word).iter().any(|e| {
-        [UWORD, TIMEW, DEG].contains(&e.dim) || [CURW, CODE].contains(&e.dim) && e.flags & (AMBIG | NATION_ONLY) == 0
-    })
 }
 
 /// Whether the word after a half is the half's own unit, by the unit
