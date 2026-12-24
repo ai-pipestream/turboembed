@@ -2143,7 +2143,9 @@ weekday amounts with clock units, such as
 `within the next 2 business days and 1 hour`, do not resolve to a range.
 A clock-first within expression such as `within one hour and two business days`
 also produces no time annotation or time filter. A comma joins the same way
-(`within one hour, two business days`). `or` does not: the hour range stays,
+(`within one hour, two business days`). The declined expression takes its
+tail with it, so `from now`, `vanaf nu`, `desde ahora` or a further `and 5
+minutes` after it is no bound or length of its own. `or` does not: the hour range stays,
 and so does a calendar range in the same sentence. A paragraph break keeps
 both durations. Spanish declines `dentro de una hora y 2 días hábiles`,
 `dentro de una hora y 1 día laborable`, and `dentro de una hora y 1 hábil`.

@@ -32,6 +32,11 @@ pub(super) use invalid_iso::cued_invalid_iso;
 mod counted;
 mod signed;
 
+fn b_declined_tail(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    use crate::engine::Grammar;
+    en::declined_tail(v, c, super::SPANISH_TIMES.lexicon(), UNIT)
+}
+
 fn b_approx(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     crate::time::comparison::horizontal_gaps(c, c.start).then_some(())?;
     en::b_approx(v, c)
@@ -509,4 +514,18 @@ static AFTER_STARTING: &[Rule] = &[
     ),
     rr("moded_fin_de_dia", MODED, &[word("fin"), word("de"), word("dia")], en::b_end_of_day),
     rr("moded_el_fin_de_dia", MODED, &[word("el"), word("fin"), word("de"), word("dia")], en::b_end_of_day),
+    // The tail of a declined `dentro de` conjunction goes with it.
+    rr(
+        "range_within_declined_from",
+        RANGE,
+        &[node(RANGE), opt_word(","), word("desde"), node(ADPOINT)],
+        b_declined_tail,
+    ),
+    rr(
+        "range_within_declined_from_partir",
+        RANGE,
+        &[node(RANGE), opt_word(","), word("a"), word("partir"), word("de"), node(ADPOINT)],
+        b_declined_tail,
+    ),
+    rr("range_within_declined_and", RANGE, &[node(RANGE), opt_word(","), word("y"), node(DUR)], b_declined_tail),
 ];

@@ -56,6 +56,8 @@ pub(in crate::lang) use moved_day::{
 };
 
 mod counted;
+mod declined;
+pub(in crate::lang) use declined::declined_tail;
 use rules::rr;
 mod rules;
 pub(super) use rules::rules;

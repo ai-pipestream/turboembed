@@ -14,6 +14,7 @@
 mod clock;
 mod compose;
 mod date;
+mod declined;
 mod duration;
 mod lexicon;
 mod range;
@@ -158,6 +159,7 @@ impl Grammar for DutchTimes {
                 set::RULES,
                 range::RULES,
                 range::COUNTED_RULES,
+                declined::RULES,
             ],
         );
         if !self.query {
