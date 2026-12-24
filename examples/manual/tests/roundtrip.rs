@@ -17,6 +17,7 @@ use turbo_client::proto::result::{CapabilitiesRequest, DocumentGraphRequest};
 use turbo_kserve::config::{DEFAULT_MAX_MESSAGE_BYTES, ModelConfig};
 use turbo_kserve::{Serve, Server};
 use turbo_manual_examples::Settings;
+use turbo_scratch::Scratch;
 
 // An example is a program: its `main` is not called here, its `run` is.
 #[allow(dead_code)]
@@ -42,7 +43,7 @@ fn lesson_bundle() -> Option<PathBuf> {
         std::env::var_os("TURBO_E2E_LESSON_BUNDLES").map_or_else(|| root().join(".lessons/bundles"), PathBuf::from);
     let bundle = folder.join(LESSON_MODEL);
     if bundle.join("manifest.json").is_file() {
-        return Some(bundle);
+        return Some(turbo_pins::require(bundle));
     }
     eprintln!("skipped: no {LESSON_MODEL} bundle in {}; set TURBO_E2E_LESSON_BUNDLES", folder.display());
     None
@@ -134,8 +135,8 @@ fn printed_block() -> String {
 }
 
 /// A folder of this test's own for the files the programs write.
-fn folder(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("turbo-manual-roundtrip-{}-{name}", std::process::id()));
+fn folder(name: &str) -> Scratch {
+    let dir = Scratch::at(std::env::temp_dir().join(format!("turbo-manual-roundtrip-{}-{name}", std::process::id())));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -270,7 +271,6 @@ async fn roundtrip_prints_the_lessons_block_and_its_changes() {
     let receipt = typed.receipt.as_ref().and_then(|r| r.result.as_ref()).expect("the receipt's result");
     assert_eq!(turbo_sha256::sha256(&bytes).to_hex(), receipt.result_id, "{said}");
     assert_ne!(turbo_sha256::sha256(&changed).to_hex(), receipt.result_id, "{said}");
-    std::fs::remove_dir_all(&dir).unwrap();
     server.stop().await;
 }
 
@@ -288,7 +288,6 @@ async fn roundtrip_draws_a_refusal_as_its_answer() {
     let out = printed(&at, &file, None).await.unwrap();
     assert!(out.starts_with(&format!("Sent {n} bytes. The server read ")), "{out}");
     assert!(out.ends_with(&format!(" and sent back {n} bytes: every byte is the same.\n")), "{out}");
-    std::fs::remove_dir_all(&dir).unwrap();
     server.stop().await;
 }
 
@@ -318,7 +317,6 @@ async fn roundtrip_refuses_what_its_block_refuses_before_it_calls() {
         "--flip is not a setting of this block: it takes --change, --graph, --server"
     );
     assert_eq!(refused(&[("server", nowhere)]).await, "the block has no graph: give --graph FILE");
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]

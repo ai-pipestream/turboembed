@@ -128,6 +128,11 @@ turbo-analysis-layers = { path = "../../analysis/layers" }
 # The graph example's receipt names the graph by the SHA-256 of its
 # bytes: the workspace's own SHA-256, which turbo-analysis builds on.
 turbo-sha256 = { path = "../../analysis/sha256" }
+# The graph lesson's numbers are for one model: its tests check the
+# bundle they are given against the workspace's pins.
+turbo-pins = { path = "../../analysis/pins" }
+# The folders the tests write to, removed when a test is done with them.
+turbo-scratch = { path = "../../analysis/scratch" }
 # The models example's server gets the built-in catalog index and a
 # transport that fetches nothing, so no test can download a model.
 turbo-zoo = { path = "../../analysis/zoo", default-features = false }

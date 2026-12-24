@@ -12,6 +12,7 @@ use turbo_client::proto::result::analysis_service_client::AnalysisServiceClient;
 use turbo_kserve::config::{DEFAULT_MAX_MESSAGE_BYTES, ModelConfig};
 use turbo_kserve::{Serve, Server};
 use turbo_manual_examples::Settings;
+use turbo_scratch::Scratch;
 
 // An example is a program: its `main` is not called here, its `run` is.
 #[allow(dead_code)]
@@ -37,7 +38,7 @@ fn lesson_bundle() -> Option<PathBuf> {
         std::env::var_os("TURBO_E2E_LESSON_BUNDLES").map_or_else(|| root().join(".lessons/bundles"), PathBuf::from);
     let bundle = folder.join(LESSON_MODEL);
     if bundle.join("manifest.json").is_file() {
-        return Some(bundle);
+        return Some(turbo_pins::require(bundle));
     }
     eprintln!("skipped: no {LESSON_MODEL} bundle in {}; set TURBO_E2E_LESSON_BUNDLES", folder.display());
     None
@@ -93,8 +94,8 @@ fn table(heading: &str) -> Vec<Vec<String>> {
 }
 
 /// A folder of this test's own for the files the programs write.
-fn folder(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("turbo-manual-export-{}-{name}", std::process::id()));
+fn folder(name: &str) -> Scratch {
+    let dir = Scratch::at(std::env::temp_dir().join(format!("turbo-manual-export-{}-{name}", std::process::id())));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -143,7 +144,6 @@ async fn export_prints_the_lessons_block() {
         "the lesson's block under `export program` is the beginning of the program's output:\n{out}"
     );
     what_the_lesson_says_of_its_files(&at, &file, LESSON_MODEL).await;
-    std::fs::remove_dir_all(&dir).unwrap();
     server.stop().await;
 }
 
@@ -175,7 +175,6 @@ async fn export_writes_the_formats_the_server_lists() {
     // A format the server does not have is refused in its own words.
     let why = printed(&at, &file, Some("docx")).await.unwrap_err();
     assert!(why.starts_with("the server did not write docx: ") && why.contains("unknown format_id 'docx'"), "{why}");
-    std::fs::remove_dir_all(&dir).unwrap();
     server.stop().await;
 }
 
@@ -245,7 +244,6 @@ async fn export_refuses_what_its_block_refuses_before_it_calls() {
         "--formats is not a setting of this block: it takes --format, --graph, --server"
     );
     assert_eq!(refused(&[("server", nowhere)]).await, "the block has no graph: give --graph FILE");
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]

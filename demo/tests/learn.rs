@@ -46,20 +46,25 @@ async fn the_index_lists_the_lessons_in_summary_order() {
     let index = get(&d, "/learn/").await;
     assert_eq!((index.status, index.kind.as_str()), (200, HTML));
     let at = |what: &str| index.text.find(what).unwrap_or_else(|| panic!("{what}: {}", index.text));
-    // The parts and the lessons, in the order of manual/SUMMARY.md.
+    // The parts and the lessons, in the order of manual/SUMMARY.md. A
+    // lesson that is planned is listed and is no link.
     let summary = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../manual/SUMMARY.md")).unwrap();
     let mut last = 0;
-    let mut parts = 0;
+    let (mut parts, mut lessons) = (0, 0);
     for line in summary.lines().skip(1) {
-        let Some(part) = line.strip_prefix("# ") else { continue };
-        let here = at(&format!("<h2>{part}</h2>"));
-        assert!(here > last, "{part} is out of order");
-        (last, parts) = (here, parts + 1);
+        let entry = line.strip_prefix("- [").and_then(|l| l.strip_suffix(')')).and_then(|l| l.split_once("]("));
+        let shown = match (line.strip_prefix("# "), entry) {
+            (Some(part), _) => format!("<h2>{part}</h2>"),
+            (None, Some((title, ""))) => format!("<li class=\"planned\">{title} "),
+            (None, Some((title, file))) => format!("<a href=\"/learn/{}\">{title}</a>", file.trim_end_matches(".md")),
+            (None, None) => continue,
+        };
+        let here = at(&shown);
+        assert!(here > last, "{shown} is out of order");
+        last = here;
+        if entry.is_some() { lessons += 1 } else { parts += 1 }
     }
-    assert!(parts >= 2, "{summary}");
-    assert!(at("<a href=\"/learn/start/first-call\">Your first call</a>") < at("Views and offsets"));
-    // A lesson that is planned is listed and is no link.
-    assert!(index.text.contains("<li class=\"planned\">Views and offsets"), "{}", index.text);
+    assert!(parts >= 2 && lessons >= 2, "{summary}");
     // The way back to the workbench, and no script.
     assert!(index.text.contains("<a class=\"manual-workbench\" href=\"/\">Workbench</a>"));
     assert!(!index.text.contains("<script"), "{}", index.text);

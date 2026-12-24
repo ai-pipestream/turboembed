@@ -14,6 +14,7 @@ use turbo_client::{RemoteClient, RemoteEndpointConfig};
 use turbo_kserve::config::{DEFAULT_MAX_MESSAGE_BYTES, ModelConfig};
 use turbo_kserve::{Serve, Server};
 use turbo_manual_examples::Settings;
+use turbo_scratch::Scratch;
 
 // An example is a program: its `main` is not called here, its `run` is.
 #[allow(dead_code)]
@@ -70,23 +71,17 @@ fn fogg() -> String {
 }
 
 /// A folder of its own for a test's files, deleted at the end.
-struct Folder(PathBuf);
+struct Folder(Scratch);
 
 impl Folder {
     fn new(name: &str) -> Folder {
-        let folder = std::env::temp_dir().join(format!("turbo-lesson-{name}-{}", std::process::id()));
+        let folder = Scratch::at(std::env::temp_dir().join(format!("turbo-lesson-{name}-{}", std::process::id())));
         std::fs::create_dir_all(&folder).unwrap();
         Folder(folder)
     }
 
     fn file(&self, name: &str) -> String {
         self.0.join(name).to_str().unwrap().to_owned()
-    }
-}
-
-impl Drop for Folder {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 

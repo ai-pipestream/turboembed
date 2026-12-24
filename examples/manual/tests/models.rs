@@ -18,6 +18,7 @@ use turbo_kserve::catalog::Catalog;
 use turbo_kserve::config::{DEFAULT_MAX_MESSAGE_BYTES, ModelConfig};
 use turbo_kserve::{Serve, Server};
 use turbo_manual_examples::Settings;
+use turbo_scratch::Scratch;
 
 // An example is a program: its `main` is not called here, its `run` is.
 #[allow(dead_code)]
@@ -58,9 +59,8 @@ async fn served(home: Option<&Path>, loaded: &[(&str, &str)]) -> (Server, String
 const TINY: [(&str, &str); 1] = [("tiny-bert", "tiny-bert-bundle")];
 
 /// An empty folder of its own for each test's catalog.
-fn home(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("turbo-manual-models-{}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+fn home(name: &str) -> Scratch {
+    let dir = Scratch::at(std::env::temp_dir().join(format!("turbo-manual-models-{}-{name}", std::process::id())));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -72,7 +72,6 @@ async fn catalog() -> Vec<CatalogEntry> {
     let mut client = TurboCatalogServiceClient::connect(at).await.unwrap();
     let entries = client.list_model_catalog(ListModelCatalogRequest::default()).await.unwrap().into_inner().entries;
     server.stop().await;
-    std::fs::remove_dir_all(&home).unwrap();
     entries
 }
 
@@ -203,7 +202,6 @@ async fn before_any_install_the_program_prints_the_lessons_block_and_changes_not
     // The program wrote nothing into the catalog's folder.
     let left: Vec<_> = std::fs::read_dir(&home).unwrap().map(|e| e.unwrap().file_name()).collect();
     assert!(left.is_empty(), "the catalog's folder holds {left:?}");
-    std::fs::remove_dir_all(&home).unwrap();
     assert_eq!(out, fence(), "the lesson's printed block is not what the program prints");
 }
 
@@ -224,7 +222,6 @@ async fn the_output_before_any_install_is_the_lessons_numbers() {
     says("it has no people at all: Phileas Fogg and Passepartout are not in the table");
     answers::no_person_is_found(&at, &block("text")[0]).await;
     server.stop().await;
-    std::fs::remove_dir_all(&home).unwrap();
     let entries = catalog().await;
     let head =
         format!("The catalog has {} entries. 4 of them are named here: 1.77 GiB, none installed.", entries.len());
@@ -253,7 +250,8 @@ async fn the_output_before_any_install_is_the_lessons_numbers() {
 
 #[tokio::test]
 async fn a_row_that_finds_nothing_says_so_and_each_value_has_its_form() {
-    let (server, at) = served(Some(&home("found")), &TINY).await;
+    let home = home("found");
+    let (server, at) = served(Some(&home), &TINY).await;
     let found = async |text: &str| {
         let out = models::run(&Settings::of(&[("server", &at), ("text", text), ("model", "x pos")])).await.unwrap();
         out.split_once("in the sample:\n\n").unwrap().1.to_owned()
@@ -383,7 +381,6 @@ async fn each_named_model_that_is_served_is_tried() {
     let out = models::run(&settings_of(&command(&at))).await.unwrap();
     assert_eq!(headings(&out), ["potion-base-8M"], "{out}");
     server.stop().await;
-    std::fs::remove_dir_all(&home).unwrap();
 }
 
 #[tokio::test]
@@ -440,7 +437,6 @@ async fn the_refusals() {
     let none = run(&["nobody pos", "nor-this pos"]).await;
     assert!(none.contains(" None of them is named here. 2 ids named here are not in the catalog.\n"), "{none}");
     server.stop().await;
-    std::fs::remove_dir_all(&home).unwrap();
     // A server without a catalog: one plain sentence.
     let (server, at) = served(None, &TINY).await;
     let pairs = [("server", at.as_str()), text, ("model", "a pos")];

@@ -21,6 +21,7 @@ use turbo_client::proto::result::{
 use turbo_kserve::config::{DEFAULT_MAX_MESSAGE_BYTES, ModelConfig};
 use turbo_kserve::{Serve, Server};
 use turbo_manual_examples::Settings;
+use turbo_scratch::Scratch;
 
 // An example is a program: its `main` is not called here, its `run` is.
 #[allow(dead_code)]
@@ -42,7 +43,7 @@ fn lesson_bundle() -> Option<PathBuf> {
         std::env::var_os("TURBO_E2E_LESSON_BUNDLES").map_or_else(|| root().join(".lessons/bundles"), PathBuf::from);
     let bundle = folder.join(LESSON_MODEL);
     if bundle.join("manifest.json").is_file() {
-        return Some(bundle);
+        return Some(turbo_pins::require(bundle));
     }
     eprintln!("skipped: no {LESSON_MODEL} bundle in {}; set TURBO_E2E_LESSON_BUNDLES", folder.display());
     None
@@ -148,8 +149,8 @@ fn lesson() -> (Vec<(String, String)>, String) {
 }
 
 /// A folder of this test's own for the files a program writes.
-fn folder(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("turbo-manual-graph-{}-{name}", std::process::id()));
+fn folder(name: &str) -> Scratch {
+    let dir = Scratch::at(std::env::temp_dir().join(format!("turbo-manual-graph-{}-{name}", std::process::id())));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -226,7 +227,6 @@ async fn graph_prints_the_lessons_block_and_saves_the_graph() {
     says(
         "The count of the graph's bytes, here and in the next output, is the one from the machine this lesson was written on",
     );
-    std::fs::remove_dir_all(&dir).unwrap();
     server.stop().await;
 }
 
@@ -428,7 +428,6 @@ async fn the_saved_bytes_read_back_as_the_same_graph() {
     found.sort();
     assert_eq!(found.len(), 4, "{said}");
     assert!(found.windows(2).all(|w| w[1] - w[0] >= 1024), "{said}: four runs of 1,024 bytes apart, at {found:?}");
-    std::fs::remove_dir_all(&dir).unwrap();
     server.stop().await;
 }
 
@@ -462,7 +461,6 @@ async fn graph_prints_every_layer_of_the_answer_and_saves_its_bytes() {
     // Without `save` the printout stops after the table, and no file is written.
     let plain = graph::run(&Settings::of(&[("server", at.as_str()), text[0], text[1]])).await.unwrap();
     assert_eq!(plain, graph::printed(&answer, typed));
-    std::fs::remove_dir_all(&dir).unwrap();
     server.stop().await;
 }
 

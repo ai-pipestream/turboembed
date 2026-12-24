@@ -2859,6 +2859,8 @@ dependencies = [
  "turbo-client",
  "turbo-kserve",
  "turbo-manual",
+ "turbo-pins",
+ "turbo-scratch",
  "turbo-sentdetect",
  "turbo-sha256",
  "turbo-tokenize",
