@@ -406,7 +406,7 @@ pub(crate) fn parse<'a>(parser: &mut Parser, text: &'a str, region: Option<Regio
             // 2026-07-14` is 2026-07-11): the whole phrase is one
             // mention at the moved instant (#4759). Anything the move
             // refuses keeps the relation's bound.
-            match counted::counted_move(text, at, word_relation, parser.grammar().iso_move_units()) {
+            match counted::counted_move(text, at, word_relation, parser.grammar()) {
                 Some((count_at, shift)) if value.is_some() => {
                     moved = true;
                     value = value.and_then(|v| v.plus_seconds(shift));
