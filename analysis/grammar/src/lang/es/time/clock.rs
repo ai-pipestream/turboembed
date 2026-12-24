@@ -12,6 +12,7 @@ use crate::time::spec::{Clock, Meridiem, Part, Shown};
 use crate::value::Value;
 
 use super::super::{INT, NUMERAL};
+use super::spelled_hour::{b_bare_word, counted_word, counts_above_twelve};
 use super::{
     AMBIG, AMPM, ART, BARE, CLOCK, DE, DIG, HOLIDAY, MONTH, OF_PART, PART, PARTD, SEASON, SPANISH_TIMES, after_article,
     counted_clock, counts_hours,
@@ -27,14 +28,23 @@ fn starts_count(c: &Ctx<'_>) -> bool {
     if counted_after(c, c.start, next) {
         return true;
     }
-    // In a range the noun after the second number also qualifies the first.
-    let Some(head) = c.start.checked_sub(2) else { return false };
+    // In a range the word after the second number also qualifies the first.
     let bound = next + 2;
-    bound < c.lexed.len()
-        && matches!((c.word(head), c.word(next)), ("entre", "y" | "a" | "hasta") | ("de" | "desde", "a" | "hasta"))
-        && matches!(c.word(next + 1), "la" | "las")
-        && (c.raw(bound).bytes().all(|b| b.is_ascii_digit()) || super::counted_number(c, bound))
-        && counted_after(c, bound, bound + 1)
+    if bound >= c.lexed.len() || !matches!(c.word(next + 1), "la" | "las") {
+        return false;
+    }
+    let to = matches!(c.word(next), "a" | "hasta");
+    let range = c.start.checked_sub(2).is_some_and(|head| match c.word(head) {
+        "entre" => to || c.word(next) == "y",
+        "de" | "desde" => to,
+        _ => false,
+    });
+    // A query window shows `de las ocho a las catorce semanas` without its
+    // `de`.
+    ((range || to) && counts_above_twelve(c, bound))
+        || (range
+            && (c.raw(bound).bytes().all(|b| b.is_ascii_digit()) || super::counted_number(c, bound))
+            && counted_after(c, bound, bound + 1))
 }
 
 /// Whether a counted noun agreeing with the hour at `hour`, or a percent,
@@ -167,6 +177,31 @@ fn b_colon(v: &[Value], c: &Ctx<'_>, shown: Shown) -> Option<Value> {
     }
 }
 
+/// A glued hour and minutes: `15h30`, `9h05`, `07h30`. The same clock as
+/// `15:30`: the hour in one or two digits, the minutes in two, the half of
+/// the day left open under 13. Hour 24 with minutes stays refused
+/// (`24h01`, `24h30`), as the colon rules refuse it, and a minute unit
+/// after the minutes (`15h30min`) stays a duration.
+fn b_glued_hm(_: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let hour = en::digits(c, c.start)?;
+    if hour.len() > 2 {
+        return None;
+    }
+    let minute = en::digits(c, c.start + 2)?;
+    if minute.len() != 2 {
+        return None;
+    }
+    let (h, m): (u8, u8) = (hour.parse().ok()?, minute.parse().ok()?);
+    if h == 24 {
+        return None;
+    }
+    let unit = c.start + 3;
+    if unit < c.lexed.len() && c.lexeme(unit).glued && matches!(c.word(unit), "m" | "min" | "minuto" | "minutos") {
+        return None;
+    }
+    en::hm(c, i64::from(h), i64::from(m), 0, Shown::Minute)
+}
+
 /// Whether `de` or `del` after an hour names a month, holiday or season
 /// (`de mayo`, `de navidad`, `de verano`, `de enero de 2027`), which stays
 /// beside the clock rather than counting elapsed hours from an event.
@@ -256,7 +291,7 @@ fn b_hour_unit_half(v: &[Value], c: &Ctx<'_>, spaced_h: bool) -> Option<Value> {
 /// cue after a comparison (`antes de`, `después de`, `más tarde de`, `a
 /// partir de`) or as the start of a range (`de las 2 h y media a las 4 h`);
 /// `espera de las 2 h y media` counts hours.
-fn half_past_cue(c: &Ctx<'_>, cue: usize) -> bool {
+pub(super) fn half_past_cue(c: &Ctx<'_>, cue: usize) -> bool {
     match c.word(cue) {
         "de" => {
             cue.checked_sub(1).is_some_and(|w| matches!(c.word(w), "antes" | "despues" | "tarde" | "partir"))
@@ -318,10 +353,31 @@ fn b_quarter(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 /// `una y veintidós`: minutes in words after `y`; small ones only after
-/// `las`, as `dos y tres` more often counts.
+/// `las`, as `dos y tres` more often counts. After an hour above twelve
+/// said in words, a unit right after the minutes takes the count (`a las
+/// quince y veinte minutos` is an hour and a duration, as `a las 15 y 20
+/// minutos` is), and so does any other counted word (`hasta las trece y
+/// catorce semanas`), so no clock is made. An hour up to twelve keeps its
+/// minutes: `a las cinco y veinte minutos` is 5:20.
 fn b_and_minutes(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let m = minutes(&v[1])?;
+    let counted = unit_follows(c) || c.after().is_some_and(|n| counted_word(c, n));
+    if counted && spelled_above_twelve(c, &v[0]) {
+        return None;
+    }
     (m >= 10 || after_article(c)).then(|| after(c, &v[0], m))?
+}
+
+/// Whether an hour or minute unit follows the match: it counts the number
+/// before it rather than naming a clock (`veinte y cinco horas`).
+fn unit_follows(c: &Ctx<'_>) -> bool {
+    c.after().is_some_and(|n| matches!(c.word(n), "hora" | "horas" | "h" | "minuto" | "minutos" | "min" | "m"))
+}
+
+/// Whether the hour `v` at the start of the match is one above twelve
+/// said in words, which reads on the 24-hour clock.
+fn spelled_above_twelve(c: &Ctx<'_>, v: &Value) -> bool {
+    c.lexeme(c.start).kind == Kind::Word && clock_of(c, v).is_some_and(|k| k.meridiem == Meridiem::Day)
 }
 
 fn b_less_quarter(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
@@ -390,13 +446,14 @@ pub(super) static RULES: &[Rule] = &[
     rr("dig", DIG, &[node(NUMERAL)], en::b_dig),
     // Hours that need `las` before them.
     rr("bare_dig", BARE, &[node(DIG)], |v, c| (!starts_count(c)).then(|| b_bare_dig(v, c))?),
-    rr("bare_word", BARE, &[node(INT)], |v, c| (!starts_count(c)).then(|| en::b_bare_word(v, c))?),
+    rr("bare_word", BARE, &[node(INT)], |v, c| (!starts_count(c)).then(|| b_bare_word(v, c))?),
     rr("bare_dot", BARE, &[node(NUMERAL)], en::b_bare_dot),
     // Clock times.
     rr("clock_hm", CLOCK, &[node(DIG), glued_word(":"), glued(DIG)], |v, c| b_colon(v, c, Shown::Minute)),
     rr("clock_hms", CLOCK, &[node(DIG), glued_word(":"), glued(DIG), glued_word(":"), glued(DIG)], |v, c| {
         b_colon(v, c, Shown::Second)
     }),
+    rr("clock_glued_hm", CLOCK, &[node(DIG), glued_word("h"), glued(DIG)], b_glued_hm),
     rr("clock_hhmm", CLOCK, &[node(DIG)], en::b_hhmm_zero),
     rr("clock_bare_ampm", CLOCK, &[node(BARE), node(AMPM)], en::b_clock_ampm),
     rr("clock_ampm", CLOCK, &[node(CLOCK), node(AMPM)], en::b_clock_ampm),
@@ -496,4 +553,19 @@ pub(super) fn is_singular_one(ctx: &Ctx<'_>, hour: usize) -> bool {
         Kind::Word => ctx.word(hour) == "una",
         _ => false,
     }
+}
+
+/// Whether the match ends in a bare hour after its article: `las 2`, `la
+/// una`. A written clock (`15:00`, `14.45`, `15h`, `3 pm`, `3 de la
+/// tarde`) or a date ends in something else, and a noun after one of
+/// those does not take it back.
+pub(super) fn ends_in_bare_hour(ctx: &Ctx<'_>) -> bool {
+    let Some(i) = ctx.end.checked_sub(1).filter(|&i| i >= 1) else { return false };
+    let raw = ctx.raw(i);
+    let hour = match ctx.lexeme(i).kind {
+        Kind::Numeral => raw.len() <= 2 && raw.bytes().all(|b| b.is_ascii_digit()),
+        Kind::Word => SPANISH_TIMES.lexicon().lookup(ctx.word(i)).iter().any(|e| e.dim.0 < super::NUMBER_DIMS),
+        _ => false,
+    };
+    hour && matches!(ctx.word(i - 1), "la" | "las")
 }

@@ -41,6 +41,8 @@ Gates:
 - [ ] Every touched `.rs` file is at most 600 lines.
 - [ ] No new regex runtime dependency.
 - [ ] README and docs paths are kept in step with any file moved or renamed.
+- [ ] If this change breaks a lesson's example, the lesson under `manual/`
+      is updated here too (docs/manual.md, "Keeping the lessons working").
 - [ ] No em dash characters anywhere in the change.
 - [ ] No real host names, user names or private paths.
 - [ ] No silent fallback to another device, and no relaxed tolerance or
@@ -62,14 +64,24 @@ Issue labels:
 
 Review and merge:
 
-- [ ] Two adversary reviewers each post `ROLE: REVIEWER (<model>)` and
-      `VERDICT: PASS (<model>)` naming this pull request's current head,
-      with no open `VERDICT: BLOCK`. A verdict does not count on a head
-      that holds the reviewer's own commit, and a reviewer who pushes a
-      fix voids their own verdict, so the implementer applies review fixes.
-      The exceptions are `krick` (`krick-1`, `krick fable`), and kimi, muse
-      and antigravity on a pull request they did not write: such a `PASS`
-      counts on a head carrying its own commits, and the other `PASS` then
-      comes from an agent with no commit on that head.
-- [ ] CI `check` is green on that head. The second passing reviewer merges
-      with a merge commit, never squash or rebase, and deletes the branch.
+- [ ] Ready for review only when the work is done (AGENTS.md, "Two ways
+      into main"). A pull request is opened only for work meant to merge.
+- [ ] The Red/Green receipt above names the tests that cover the change
+      and the run at a named commit where they passed. A reviewer passes
+      it only after checking that those tests exercise the behaviour and
+      its edge cases.
+- [ ] Straight to main: two adversary reviewers each post
+      `ROLE: REVIEWER (<model>)` and `VERDICT: PASS (<model>)` naming this
+      pull request's current head, with no open `VERDICT: BLOCK`, and CI
+      `check` is green on that head (or on an earlier head that still
+      covers it). The auto-queue workflow then puts it into the merge queue.
+- [ ] Through `develop`: it merges into `develop`, and the merged version
+      gets two `PASS` verdicts (three for a complex change) naming the
+      `develop` commit that holds it; a full CI run on `develop` that
+      includes that commit is green; on the merge into `develop`, the
+      issues it closes are closed by hand with a comment naming that
+      commit.
+- [ ] A verdict does not count on a commit that holds the reviewer's own
+      work, except for `krick` (`krick-1`, `krick fable`), and kimi, muse
+      and antigravity on a pull request they did not write. A change to a
+      device path also has a `DEVICE RUN: PASS (<device>)` report.

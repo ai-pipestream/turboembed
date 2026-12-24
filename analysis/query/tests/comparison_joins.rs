@@ -2,6 +2,7 @@
 //! the comma separating a duration from its comparison cue.
 
 use QueryComparisonOp::{Eq, Gte, Lte};
+use turbo_analysis_layers::Relation;
 use turbo_query::{
     Date, DateTime, OnePassQueryAnalyzer, QueryAnalysisProfile, QueryComparisonOp, StructuredFilterPayload,
 };
@@ -140,8 +141,9 @@ fn a_comma_ends_an_ambiguous_clause_before_a_duration() {
     }
 }
 
-// The profile exposes the grammar duration. For these comparison cues
-// the one-pass plan adds the bound, with or without a comma.
+// The profile exposes the grammar duration, whose head stops at the
+// comma. For these comparison cues the one-pass plan adds the bound,
+// with or without a comma.
 #[test]
 fn duration_profile_keeps_the_same_value_with_or_without_a_comma() {
     for (lang, head, value) in [("es", "como mínimo", "3 días"), ("en", "at least", "3 days")] {
@@ -159,9 +161,12 @@ fn duration_profile_keeps_the_same_value_with_or_without_a_comma() {
         assert_eq!(&query[filter.span.range()], value);
         assert_eq!(time.duration_ms, Some(259200000));
         let expected = spaced.temporal_filters().collect::<Vec<_>>();
-        let [(bare, duration)] = expected.as_slice() else { panic!("{query:?}: {expected:?}") };
-        assert_eq!(bare.surface, value);
-        assert_eq!(time, duration);
+        let [(headed, duration)] = expected.as_slice() else { panic!("{query:?}: {expected:?}") };
+        assert_eq!(headed.surface, format!("{head} {value}"));
+        assert_eq!((time.modifier.relation, duration.modifier.relation), (Relation::None, Relation::Since));
+        let mut plain = (*duration).clone();
+        plain.modifier.relation = Relation::None;
+        assert_eq!(*time, &plain);
     }
 }
 

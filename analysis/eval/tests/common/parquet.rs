@@ -231,3 +231,110 @@ fn write_pages(
     file.extend(b"PAR1");
     fs::write(path, file).unwrap();
 }
+
+/// One version 1 page of a list column: the repetition and definition
+/// level of every value, and the elements present, PLAIN.
+pub struct ListPage {
+    pub reps: Vec<u32>,
+    pub defs: Vec<u32>,
+    pub values: Vec<i64>,
+}
+
+/// Levels in the RLE and bit packed hybrid, one run per level, after
+/// their length in 4 bytes.
+fn levels(levels: &[u32]) -> Vec<u8> {
+    let runs: Vec<u8> = levels.iter().flat_map(|&l| [2, l as u8]).collect();
+    let mut out = (runs.len() as u32).to_le_bytes().to_vec();
+    out.extend(runs);
+    out
+}
+
+/// Writes one row group of `rows` rows to `path`: an optional INT64 list
+/// column `name` of optional elements (maximum definition level 3), in
+/// the three-level LIST shape, one uncompressed page for each of `pages`.
+/// The repeated group is named `middle`, and the column is annotated as
+/// a LIST when `annotated`. The levels are written as given, so a test
+/// can break them.
+pub fn write_lists(path: &Path, name: &str, middle: &str, annotated: bool, rows: usize, pages: &[ListPage]) {
+    let mut file = b"PAR1".to_vec();
+    let start = file.len();
+    let mut num_values = 0;
+    for p in pages {
+        assert_eq!(p.reps.len(), p.defs.len());
+        let mut body = levels(&p.reps);
+        body.extend(levels(&p.defs));
+        p.values.iter().for_each(|v| body.extend(v.to_le_bytes()));
+        let mut h = Thrift::default();
+        h.begin();
+        h.i32(1, 0); // DATA_PAGE
+        h.i32(2, body.len() as i64);
+        h.i32(3, body.len() as i64);
+        h.begin_field(5);
+        h.i32(1, p.reps.len() as i64);
+        h.i32(2, 0); // PLAIN
+        h.i32(3, 3); // RLE
+        h.i32(4, 3);
+        h.end();
+        h.end();
+        file.extend(&h.out);
+        file.extend(&body);
+        num_values += p.reps.len();
+    }
+    let size = file.len() - start;
+    let mut m = Thrift::default();
+    m.begin();
+    m.i32(1, 1);
+    m.list(2, 12, 4);
+    m.begin();
+    m.bytes(4, b"schema");
+    m.i32(5, 1);
+    m.end();
+    m.begin();
+    m.i32(3, 1); // OPTIONAL
+    m.bytes(4, name.as_bytes());
+    m.i32(5, 1);
+    if annotated {
+        m.i32(6, 3); // LIST
+    }
+    m.end();
+    m.begin();
+    m.i32(3, 2); // REPEATED
+    m.bytes(4, middle.as_bytes());
+    m.i32(5, 1);
+    m.end();
+    m.begin();
+    m.i32(1, 2); // INT64
+    m.i32(3, 1);
+    m.bytes(4, b"element");
+    m.end();
+    m.int(3, rows as i64);
+    m.list(4, 12, 1);
+    m.begin();
+    m.list(1, 12, 1);
+    m.begin();
+    m.int(2, start as i64);
+    m.begin_field(3);
+    m.i32(1, 2);
+    m.list(2, 5, 1);
+    m.zigzag(0);
+    m.list(3, 8, 3);
+    for part in [name, middle, "element"] {
+        m.varint(part.len() as u64);
+        m.out.extend(part.as_bytes());
+    }
+    m.i32(4, 0);
+    m.int(5, num_values as i64);
+    m.int(6, size as i64);
+    m.int(7, size as i64);
+    m.int(9, start as i64);
+    m.end();
+    m.end();
+    m.int(2, size as i64);
+    m.int(3, rows as i64);
+    m.end();
+    m.end();
+    file.extend(&m.out);
+    file.extend((m.out.len() as u32).to_le_bytes());
+    file.extend(b"PAR1");
+    fs::write(path, file).unwrap();
+}

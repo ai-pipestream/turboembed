@@ -433,6 +433,16 @@ fn a_length_after_a_moved_day_moves_it_or_is_refused() {
     let after_moved = |query: &str| (query.to_owned(), QueryComparisonOp::Gte, Some(local("2026-07-16T00:00")), None);
     let want = [
         ("more than 3 days after 2 days ago", vec![after_moved("more than 3 days after 2 days ago")]),
+        // The same span in hours bounds the moved instant, where whole days keep the day.
+        (
+            "more than 72 hours after 2 days ago",
+            vec![(
+                "more than 72 hours after 2 days ago".to_owned(),
+                QueryComparisonOp::Gt,
+                Some(local("2026-07-15T00:00")),
+                None,
+            )],
+        ),
         ("más de 3 días después de hace 2 días", vec![after_moved("más de 3 días después de hace 2 días")]),
     ];
     check_rows(&["en", "es", "nl"], &want);

@@ -189,6 +189,9 @@ use figures::*;
 mod holiday_near;
 use holiday_near::*;
 
+mod impossible;
+pub(super) use impossible::takes_day_of_month_before;
+
 mod rules;
 pub(super) use rules::RULES;
 
@@ -280,8 +283,9 @@ pub(super) fn relative_opens_next(ctx: &Ctx<'_>) -> bool {
 /// `fin de semana de la <holiday>` and `finde de la <holiday>` as the
 /// holiday's weekend, unless a relative word heads the weekend in the
 /// same paragraph (`el próximo fin de semana de la navidad`): then the
-/// relative weekend and the holiday read apart, as main reads them, and
-/// the relative word is never left over.
+/// relative rules below name the holiday's weekend in its direction,
+/// and this shorter reading stands down so the relative word is never
+/// left over.
 pub(super) fn b_holiday_weekend_de_la(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     if relative_heads(c) { None } else { en::b_holiday_weekend(v, c) }
 }
@@ -292,6 +296,90 @@ pub(super) fn relative_heads(c: &Ctx<'_>) -> bool {
     c.before().is_some_and(|b| {
         c.joins_previous(c.start) && super::SPANISH_TIMES.lexicon().lookup(c.word(b)).iter().any(|e| e.dim == RELW)
     })
+}
+
+/// `el próximo fin de semana de navidad`, `este finde de la navidad`:
+/// the relative word before the weekend points at the holiday's own
+/// weekend, as `next christmas weekend` does, so `próximo` and
+/// `siguiente` name the next one and `pasado`, `anterior` and `último`
+/// the last one. `este` names the reference year's weekend, even after
+/// that holiday has passed, as `this September` names the reference's
+/// year. Any relative word moves nothing when the holiday carries its
+/// year (`el próximo fin de semana de navidad de 2027`). Only a word
+/// that heads the weekend counts ([`heads_fin`]).
+pub(super) fn holiday_weekend_near(c: &Ctx<'_>, rel: &Value, hol: &Value) -> Option<Value> {
+    if !heads_fin(c) {
+        return None;
+    }
+    let (holiday, year) = match crate::lang::en::time::date_of(c, hol)? {
+        DateSpec::Holiday { holiday, year } => (holiday, year),
+        _ => return None,
+    };
+    if year != YearRef::Any {
+        return emit_date(c, DateSpec::HolidayWeekend { holiday, year });
+    }
+    if term(rel).1 == rel::THIS {
+        return emit_date(c, DateSpec::HolidayWeekend { holiday, year: YearRef::Rel(0) });
+    }
+    let future = crate::lang::en::time::range::direction(rel)?;
+    emit_date(c, DateSpec::HolidayWeekendNear { holiday, future })
+}
+
+/// Whether the relative word of a `rel_*` weekend match heads its
+/// `fin`: it agrees with singular masculine `fin` or `finde`, as
+/// [`agrees`] reads agreement with a unit, and it is no preceding
+/// period's tail. A word right before it in its paragraph that it
+/// agrees with as a postposed adjective owns it (`semana pasada`,
+/// `el mes pasado`, `viernes pasado`, `verano pasado`), so that
+/// period keeps it and the weekend reads plain after it. A weekend
+/// written out before it owns it through its head `fin` (`el fin de
+/// semana pasado fin de semana de navidad`, `fin de la semana`),
+/// whatever `semana` wants.
+fn heads_fin(c: &Ctx<'_>) -> bool {
+    let rel_at = if c.word(c.start) == "el" { c.start + 1 } else { c.start };
+    let rel = c.word(rel_at);
+    let fin = crate::engine::Entry { word: "fin", dim: super::UNIT, value: 0, flags: 0 };
+    if !agrees(rel, &fin) {
+        return false;
+    }
+    let owned = rel_at.checked_sub(1).filter(|_| c.joins_previous(rel_at)).is_some_and(|b| {
+        // An abbreviated weekday includes its glued full stop (`vie. pasado`).
+        let b = if b > 0
+            && c.word(b) == "."
+            && matches!(c.word(b - 1), "lun" | "mar" | "mie" | "jue" | "vie" | "sab" | "dom")
+            && c.lexeme(b - 1).end == c.lexeme(b).start
+        {
+            b - 1
+        } else {
+            b
+        };
+        let back = |n: usize| b.checked_sub(n).filter(|&i| c.joins_previous(i + 1)).map(|i| c.word(i));
+        let la = usize::from(back(1) == Some("la"));
+        let weekend = c.word(b) == "semana" && back(1 + la) == Some("de") && back(2 + la) == Some("fin");
+        // A holiday before the word takes it whatever its gender, as
+        // `hol_after` reads it: `la navidad anterior`, `halloween
+        // pasado`, `el día del trabajo pasado`.
+        let ends = |name: &[&str]| {
+            name.iter().rev().enumerate().all(|(n, &w)| if n == 0 { c.word(b) == w } else { back(n) == Some(w) })
+        };
+        let holiday = super::SPANISH_TIMES.lexicon().lookup(c.word(b)).iter().any(|e| e.dim == super::HOLIDAY)
+            || ends(&["año", "nuevo"])
+            || ends(&["dia", "del", "trabajo"])
+            || ends(&["dia", "del", "trabajador"])
+            || ends(&["dia", "de", "la", "independencia"])
+            || ends(&["dia", "de", "la", "tierra"])
+            || ends(&["dia", "de", "san", "valentin"])
+            || ends(&["dia", "de", "san", "patricio"])
+            || HOLIDAY_HEADS.iter().any(|&(head, rest)| ends(rest) && back(rest.len()) == Some(head));
+        weekend
+            || holiday && rel != "este"
+            || super::SPANISH_TIMES
+                .lexicon()
+                .lookup(c.word(b))
+                .iter()
+                .any(|e| matches!(e.dim, super::UNIT | super::WEEKDAY | super::SEASON) && agrees(rel, e))
+    });
+    !owned
 }
 
 /// Whether a relative word agrees in gender and number with the unit or

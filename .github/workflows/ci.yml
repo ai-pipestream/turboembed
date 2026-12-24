@@ -1,7 +1,13 @@
 name: ci
 
 on:
+  # Ready pull requests into main: a reviewed change going straight to
+  # main, or the pull request from develop. A draft runs no job here. Pull requests into develop run
+  # only the compile check in compile.yml; develop itself runs every lane
+  # on each push (develop.yml starts this workflow there by hand).
   pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
   # The merge queue's run on the queued pull requests stacked on main.
   merge_group:
   # Heavy and eval lanes skipped on the merge queue run here every hour,
@@ -42,8 +48,9 @@ env:
 # path-selected Linux backend checks. The Windows and macOS lanes run only
 # on the hourly run, where a break opens a tracked issue: hosted Windows
 # and macOS runners are the slowest to come, and no merge waits on them.
-# PRs run lint and tree checks plus tests selected by scripts/pr-tests.py.
-# The hourly run on main covers every CI lane.
+# Ready PRs into main run lint and tree checks plus tests selected by
+# scripts/pr-tests.py. The hourly run on main and every push to develop
+# cover every CI lane.
 # TURBO_CI_MERGE reserves runners for merge_group setup, lint,
 # bench-throughput, gate-tests and check. Without it setup stays hosted
 # and the other jobs use TURBO_CI_LINUX, the pool for hourly jobs.
@@ -61,6 +68,7 @@ jobs:
   # What this run may skip (docs/ci-shortcuts.md): lanes a queue run on an
   # already tested tree passed before.
   shortcuts:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ${{ github.event_name == 'merge_group' && vars.TURBO_CI_MERGE && fromJSON(vars.TURBO_CI_MERGE) || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR_GATE && fromJSON(vars.TURBO_CI_PR_GATE) || 'ubuntu-24.04' }}
     permissions:
       contents: read
@@ -135,6 +143,10 @@ jobs:
         run: uv run --no-project --isolated --managed-python --python 3.13 python -B -m unittest discover -s scripts -p test_queued_review.py
       - name: approval gate rules (offline)
         run: uv run --no-project --isolated --managed-python --python 3.13 python -B -m unittest discover -s scripts -p test_approval_gate.py
+      - name: pull request hand-off rules (offline)
+        run: uv run --no-project --isolated --managed-python --python 3.13 python -B -m unittest discover -s scripts -p test_pr_handoff.py
+      - name: auto-queue rules (offline)
+        run: uv run --no-project --isolated --managed-python --python 3.13 python -B -m unittest discover -s scripts -p test_auto_queue.py
       - name: release publishing marks pre-releases and the latest release
         run: uv run --no-project --isolated --managed-python --python 3.13 scripts/publish-release-test.sh
       - name: release requires PyPI's copy of each wheel to be the one it built
@@ -495,7 +507,8 @@ jobs:
       # and cut.py need only the image's torch, safetensors and numpy, at
       # the pins of its requirements.txt; the round trip also runs
       # turbo-bundle import, and the script on the recipe it derives.
-      # onnx_to_openvino_ir.py's test takes onnx and openvino instead.
+      # onnx_to_openvino_ir.py's test takes onnx, the protobuf it reads
+      # models with, and openvino instead.
       - name: bundle reference script tests
         if: contains(format(' {0} ', env.PACKAGES), ' -p turbo-bundle ')
         run: |
@@ -507,7 +520,7 @@ jobs:
               --extra-index-url https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match \
               $pins python -B -m unittest discover -s bundle/reference -p "$t"
           done
-          pins=$(grep -E '^(onnx|openvino|numpy)==' bundle/reference/requirements.txt | sed 's/^/--with /')
+          pins=$(grep -E '^(onnx|openvino|numpy|protobuf)==' bundle/reference/requirements.txt | sed 's/^/--with /')
           uv run --no-project --isolated --managed-python --python 3.12 \
             $pins python -B -m unittest discover -s bundle/reference -p test_onnx_to_openvino_ir.py
       - name: no test leaves files in the temp directory
@@ -693,6 +706,7 @@ jobs:
   # Windows CUDA watches crate manifests and build scripts under analysis/,
   # server/, bundle/ and trainer/. The hourly build runs all three lanes.
   changes:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ${{ github.event_name == 'merge_group' && vars.TURBO_CI_MERGE && fromJSON(vars.TURBO_CI_MERGE) || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR_GATE && fromJSON(vars.TURBO_CI_PR_GATE) || 'ubuntu-24.04' }}
     outputs:
       packages: ${{ steps.pr.outputs.packages }}
@@ -1048,7 +1062,8 @@ jobs:
   # passes. Every other run, and every pull request run that is not
   # cancelled, gets a runner here whatever its lanes concluded.
   check:
-    if: "!cancelled() || github.event_name != 'pull_request'"
+    # A draft runs no lane, so its check does not run either.
+    if: "(!cancelled() || github.event_name != 'pull_request') && !github.event.pull_request.draft"
     needs: [shortcuts, lint, proto, bench-throughput, gate-tests, test, fuzz, features, changes, backends-linux, backends-macos, backends-macos-abandoned, backends-macos-retry, java-jni, parity, static-parity, windows-lint, windows-test, windows-fuzz, windows-core, windows-cuda]
     # Keep the final result off the runners that build PR test suites.
     runs-on: ${{ github.event_name == 'merge_group' && vars.TURBO_CI_MERGE && fromJSON(vars.TURBO_CI_MERGE) || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR_GATE && fromJSON(vars.TURBO_CI_PR_GATE) || github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
@@ -1059,11 +1074,12 @@ jobs:
           RESULTS: ${{ toJSON(needs) }}
         run: bash scripts/check-ci-lanes.sh "$RESULTS" "$GITHUB_EVENT_NAME"
 
-  # On a failed hourly run on main, open or comment on a tracked issue.
+  # On a failed hourly run on main, or a failed full run on develop, open
+  # or comment on a tracked issue for that branch.
   # Failures are treated as real breaks, never as flakes. A green run
   # closes the tracked issue with that run as its evidence.
   report-main-hourly:
-    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && (needs.check.result == 'failure' || needs.check.result == 'success')
+    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop') && (needs.check.result == 'failure' || needs.check.result == 'success')
     needs: [check]
     runs-on: ubuntu-24.04
     permissions:
@@ -1077,9 +1093,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CHECK_RESULT: ${{ needs.check.result }}
-        run: scripts/report-main-hourly.sh "$CHECK_RESULT"
+          BRANCH: ${{ github.ref_name }}
+        run: scripts/report-main-hourly.sh "$CHECK_RESULT" "$BRANCH"
       - name: file, comment on or close overdue nightly device suite issues
-        if: always()
+        if: always() && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: scripts/check-device-nightly-freshness.sh
