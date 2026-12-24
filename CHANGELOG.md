@@ -1055,6 +1055,21 @@ In what a release holds:
   the escapes in its text now sends the text just as it stands in its
   box, with the spaces at the ends of its lines and its blank lines
   (docs/manual.md, A run recipe) (#4430).
+- The manual's lesson on numbers, dates, money and quantities
+  (`manual/values/numbers-dates-money.md`). `run values` sends a notice
+  of four lines through the six steps that find values and draws the
+  notice beside a ledger: every number, amount of money, quantity, date
+  and time the server found, each beside its value, with the day a
+  phrase such as `in 80 days` falls on worked out from the notice's own
+  date. `run filters` sends a search query and a day to `AnalyzeQuery`
+  and draws the filters it made on the query's words, and the days of
+  a filter on time counted on a calendar from that day. Each is a Rust
+  program (`manual/examples/values.rs`, `manual/examples/filters.rs`).
+  Neither block needs a model, so the browser run holds every number
+  the lesson states on every run. A run block may now have a box of
+  one line, such as a query or a date, which may be marked as one a
+  run may leave empty, and Enter in it runs the block
+  (docs/manual.md, A run recipe) (#4432).
 - The manual's figures work under a finger. In every lesson a tap on a
   mark of a picture or on a row of a table reads what pointing at it
   with a mouse reads, and the reading stays when the finger lifts

@@ -12,7 +12,7 @@
 - [Stemming, lemmas and stopwords]()
 - [Normalization in depth](text/normalization.md)
 - [Structure: blocks, tables and key-values]()
-- [Numbers, dates, money and quantities]()
+- [Numbers, dates, money and quantities](values/numbers-dates-money.md)
 
 # Vectors
 

@@ -36,6 +36,14 @@ name = "tokens"
 path = "../../manual/examples/tokens.rs"
 
 [[example]]
+name = "values"
+path = "../../manual/examples/values.rs"
+
+[[example]]
+name = "filters"
+path = "../../manual/examples/filters.rs"
+
+[[example]]
 name = "models"
 path = "../../manual/examples/models.rs"
 

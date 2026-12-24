@@ -34,13 +34,21 @@ mod offsets;
 #[allow(dead_code)]
 #[path = "../../../manual/examples/tokens.rs"]
 mod tokens;
+// Run against a server in `tests/values.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/values.rs"]
+mod values;
+// Run against a server in `tests/filters.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/filters.rs"]
+mod filters;
 // Run against a server in `tests/models.rs`; here for its settings.
 #[allow(dead_code)]
 #[path = "../../../manual/examples/models.rs"]
 mod models;
 
 /// The examples this crate's tests run.
-const RUN: [&str; 7] = ["embed", "models", "normalize", "offsets", "pairs", "tokens", "views"];
+const RUN: [&str; 9] = ["embed", "filters", "models", "normalize", "offsets", "pairs", "tokens", "values", "views"];
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -253,6 +261,8 @@ async fn an_example_refuses_a_setting_its_block_does_not_have() {
     assert_eq!(pairs::SETTINGS.map(str::to_owned).to_vec(), listed("pairs"), "`run pairs` in manual/blocks.md");
     assert_eq!(offsets::SETTINGS.map(str::to_owned).to_vec(), listed("offsets"), "`run offsets` in manual/blocks.md");
     assert_eq!(tokens::SETTINGS.map(str::to_owned).to_vec(), listed("tokens"), "`run tokens` in manual/blocks.md");
+    assert_eq!(values::SETTINGS.map(str::to_owned).to_vec(), listed("values"), "`run values` in manual/blocks.md");
+    assert_eq!(filters::SETTINGS.map(str::to_owned).to_vec(), listed("filters"), "`run filters` in manual/blocks.md");
     assert_eq!(models::SETTINGS.map(str::to_owned).to_vec(), listed("models"), "`run models` in manual/blocks.md");
 }
 

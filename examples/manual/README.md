@@ -101,6 +101,25 @@ its id. Subwords the server gives to no word are listed last. Its tests hold the
 three layers to the library's own sentence detector, word tokenizer
 and the test model's tokenizer, run in the test.
 
+[`manual/examples/values.rs`](../../manual/examples/values.rs) is
+`run values`: the `--text` lines, joined by line breaks, go to
+`AnalyzeDocumentProgressive` with the six steps that find numbers,
+amounts of money, quantities, dates, the document date and times.
+None of them needs a model. It prints how many mentions the text has,
+how many annotations of each kind and the document date, and then one
+row for each mention: the bytes it covers, its words, and what each
+step found there, one column for each kind of value. Annotations that
+overlap make one mention.
+
+[`manual/examples/filters.rs`](../../manual/examples/filters.rs) is
+`run filters`: the `--query` goes to `AnalyzeQuery`, with `--today`
+(a day written as `YYYY-MM-DD`) as the day that words such as "in 80
+days" are counted from. It prints the free text, which is what is left
+for a search engine to match as words, and one row for each filter the
+server made from a value in the query: its kind, the words it came
+from, and the comparison with its value. A `--today` that is not written as a day is refused before
+any call is made.
+
 [`manual/examples/models.rs`](../../manual/examples/models.rs) is
 `run models`. It only reads: it sends `ListModelCatalog`,
 `Capabilities`, one `AnalyzeDocumentProgressive` for the steps that need

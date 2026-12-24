@@ -5,14 +5,16 @@
 
 import type { Figure, Recipe } from "./contract.js";
 import { embed } from "./runs/embed.js";
+import { filters } from "./runs/filters.js";
 import { models } from "./runs/models.js";
 import { normalize } from "./runs/normalize.js";
 import { offsets } from "./runs/offsets.js";
 import { pairs } from "./runs/pairs.js";
 import { tokens } from "./runs/tokens.js";
+import { values } from "./runs/values.js";
 import { views } from "./runs/views.js";
 
-export const RUNS: Record<string, Recipe> = { embed, models, normalize, offsets, pairs, tokens, views };
+export const RUNS: Record<string, Recipe> = { embed, filters, models, normalize, offsets, pairs, tokens, values, views };
 
 export const FIGURES: Record<string, Figure> = {};
 

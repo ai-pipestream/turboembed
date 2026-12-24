@@ -3427,6 +3427,107 @@ body.manual {
 .vl-k-date { --k: var(--hue-0); }
 .vl-k-time { --k: var(--hue-4); }
 
+.vl-figure {
+    font-feature-settings: "frac" 0, "numr" 0, "dnom" 0;
+}
+
+/* The notice first, the ledger under it; side by side from 760 px. The
+   stage clips sideways only, so a row on its way never widens the page. */
+.vl-stage {
+    position: relative;
+    display: grid;
+    gap: 1rem;
+    margin: 0.2rem 0 0.1rem;
+    overflow-x: clip;
+    overflow-clip-margin: 1rem;
+}
+
+@media (min-width: 760px) {
+    .vl-stage {
+        grid-template-columns: minmax(0, 56fr) minmax(0, 44fr);
+        align-items: start;
+        gap: 1rem;
+    }
+}
+
+.vl-notice {
+    position: relative;
+    min-width: 0;
+    padding: 0.7rem 1rem 0.8rem;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--page);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+.vl-notice:focus-visible {
+    outline: 2px solid var(--link);
+    outline-offset: 3px;
+}
+
+.vl-sheet {
+    position: relative;
+}
+
+.vl-text {
+    font-size: 1.02rem;
+    line-height: 2;
+    overflow-wrap: anywhere;
+}
+
+.vl-line {
+    margin: 0;
+}
+
+.vl-line + .vl-line {
+    margin-top: 0.3rem;
+}
+
+/* The first line keeps clear of the stamp on the corner. */
+.vl-stamp-room {
+    float: right;
+    width: 3.2rem;
+    height: 2.5rem;
+}
+
+.vl-m {
+    border-radius: 3px;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+    cursor: pointer;
+    transition: background-color 500ms ease, box-shadow 500ms ease;
+}
+
+.vl-m.on {
+    background: color-mix(in srgb, var(--k) 13%, transparent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--k) 13%, transparent);
+}
+
+.vl-m.lit {
+    background: color-mix(in srgb, var(--soft) 18%, transparent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--soft) 18%, transparent);
+}
+
+.vl-m.on.lit {
+    background: color-mix(in srgb, var(--k) 30%, transparent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--k) 30%, transparent), 0 0 0 3.5px color-mix(in srgb, var(--k) 70%, transparent);
+}
+
+.vl-marks {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+}
+
+.vl-stroke {
+    fill: none;
+    stroke: var(--k);
+    stroke-width: 1.6;
+}
+
 .vl-s-number {
     stroke: var(--soft);
     stroke-width: 2.1;
@@ -3451,6 +3552,46 @@ body.manual {
     stroke-linejoin: round;
 }
 
+.vl-mark {
+    transition: opacity 300ms ease;
+}
+
+.vl-mark.gone {
+    opacity: 0;
+}
+
+.vl-mark.lit .vl-stroke {
+    stroke-width: 2.2;
+}
+
+.vl-mark.lit .vl-s-date {
+    stroke-width: 1.5;
+}
+
+/* The postmark: the document date, tilted on the notice's corner. */
+.vl-stamp {
+    position: absolute;
+    top: -1.75rem;
+    right: -1.3rem;
+    z-index: 3;
+    width: 5.5rem;
+    height: 5.5rem;
+    overflow: visible;
+    pointer-events: none;
+    opacity: 0;
+    visibility: hidden;
+    transform: rotate(-9deg);
+}
+
+.vl-stamp.on {
+    opacity: 1;
+    visibility: visible;
+}
+
+.vl-stamp.drop {
+    animation: vl-drop 250ms ease-out;
+}
+
 @keyframes vl-drop {
     0% {
         opacity: 0;
@@ -3464,6 +3605,211 @@ body.manual {
         opacity: 1;
         transform: rotate(-9deg) scale(1);
     }
+}
+
+.vl-stamp-disc {
+    fill: color-mix(in srgb, var(--page) 84%, transparent);
+}
+
+.vl-stamp-ring {
+    fill: none;
+    stroke: var(--hue-0);
+    stroke-width: 2.6;
+}
+
+.vl-stamp-ring.thin {
+    stroke-width: 1;
+}
+
+.vl-stamp-rule {
+    stroke: var(--hue-0);
+    stroke-width: 0.8;
+}
+
+.vl-stamp-words,
+.vl-stamp-date,
+.vl-stamp-star {
+    fill: var(--hue-0);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    font-weight: 700;
+}
+
+.vl-stamp-words {
+    font-size: 8.6px;
+    letter-spacing: 1.1px;
+}
+
+.vl-stamp-date {
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.2px;
+}
+
+.vl-stamp-star {
+    font-size: 9px;
+}
+
+/* The ledger: a tag column, then what was written and its value, the
+   value under it. Every row has its place from the first frame. */
+.vl-ledger {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-content: start;
+    row-gap: 0.12rem;
+    min-width: 0;
+    margin: 0;
+    padding: 0.35rem 0 0;
+    list-style: none;
+}
+
+.vl-row {
+    position: relative;
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    align-items: baseline;
+    column-gap: 0.5rem;
+    padding: 0.2rem 0.45rem 0.22rem;
+    border-radius: 8px;
+    cursor: pointer;
+    visibility: hidden;
+    transition: background-color 200ms ease;
+}
+
+.vl-row.on {
+    visibility: visible;
+}
+
+.vl-row.flying {
+    /* Under the stamp, over the notice. */
+    z-index: 2;
+    transition: none;
+}
+
+.vl-row.lit {
+    background: color-mix(in srgb, var(--k) 12%, transparent);
+    box-shadow: inset 3px 0 0 var(--k);
+}
+
+.vl-tag,
+.vl-wrote-cell {
+    text-decoration-line: underline;
+    text-decoration-color: var(--k);
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 3px;
+}
+
+.vl-tag {
+    justify-self: start;
+    padding: 0.02rem 0.34rem 0.14rem;
+    border: 1px solid color-mix(in srgb, var(--k) 42%, transparent);
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--k) 9%, var(--page));
+    /* The hue taken towards the ink, so the small word reads in both schemes. */
+    color: color-mix(in srgb, var(--k) 60%, var(--ink));
+    font-size: 0.62rem;
+    font-weight: 650;
+    letter-spacing: 0.04em;
+    line-height: 1.5;
+    text-transform: uppercase;
+}
+
+/* Time and quantity are the two lightest hues at this size: their ink is taken further towards the ink, 4.5:1 or more in both schemes. */
+.vl-tag.vl-k-time,
+.vl-tag.vl-k-quantity {
+    color: color-mix(in srgb, var(--k) 48%, var(--ink));
+}
+
+.vl-tag.vl-k-number,
+.vl-wrote-cell.vl-k-number { text-decoration-style: dotted; text-decoration-thickness: 2px; }
+.vl-tag.vl-k-money,
+.vl-wrote-cell.vl-k-money { text-decoration-style: solid; text-decoration-thickness: 2px; }
+.vl-tag.vl-k-quantity,
+.vl-wrote-cell.vl-k-quantity { text-decoration-style: dashed; }
+.vl-tag.vl-k-date,
+.vl-wrote-cell.vl-k-date { text-decoration-style: double; text-decoration-thickness: 1px; }
+.vl-tag.vl-k-time,
+.vl-wrote-cell.vl-k-time { text-decoration-style: wavy; text-decoration-thickness: 1px; }
+
+.vl-body {
+    display: grid;
+    justify-items: start;
+    min-width: 0;
+    line-height: 1.4;
+}
+
+.vl-wrote {
+    font-size: 0.92rem;
+    overflow-wrap: anywhere;
+}
+
+.vl-value {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.3rem;
+    max-width: 100%;
+    white-space: nowrap;
+}
+
+.vl-arrow {
+    color: var(--soft);
+}
+
+.vl-val {
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 0.78rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.vl-legend {
+    margin-top: 0.35rem;
+}
+
+.vl-key {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.vl-sample {
+    flex: none;
+    overflow: visible;
+}
+
+/* The two tables of the ledger fit their box at a desktop's width: a
+   slightly smaller face, tighter cells, and what was written and the
+   fields wrap. */
+table.vl-table {
+    font-size: 0.82rem;
+}
+
+.vl-table td.vl-written {
+    min-width: 5rem;
+    white-space: normal;
+}
+
+.vl-table th,
+.vl-table td {
+    padding: 0.22rem 0.36rem;
+}
+
+.vl-table td.vl-v {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.vl-table .vl-fields code {
+    font-size: 0.74rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+/* The fields are the widest cell. They keep a width a line can be read
+   at, about 30 characters, at every width: at a desktop's width the
+   table fits its box; on a phone it scrolls in its box, and a row is not
+   taller than about five lines. */
+.vl-table td.vl-fields {
+    min-width: 14rem;
 }
 
 /* A row for every mention or reading can be a long table: it has a
@@ -3485,6 +3831,41 @@ body.manual {
     background: var(--panel);
 }
 
+.vl-table th code {
+    white-space: nowrap;
+}
+
+/* The rows of the mention pointed at are light; the row the pointer or
+   the keys are on has a bar of its own at its left and a stronger light. */
+.vl-table tr.vl-kin {
+    background: color-mix(in srgb, var(--link) 10%, transparent);
+}
+
+.vl-table tr.lit {
+    background: color-mix(in srgb, var(--link) 20%, transparent);
+}
+
+.vl-table tr.lit > :first-child {
+    box-shadow: inset 4px 0 0 var(--link);
+}
+
+.vl-stage.still .vl-m,
+.vl-stage.still .vl-mark {
+    transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .vl-m,
+    .vl-mark,
+    .vl-row {
+        transition: none;
+    }
+
+    .vl-stamp.drop {
+        animation: none;
+    }
+}
+
 /* A run block's box of one line (run.ts, a `line` pick): the look of
    the boxes of many lines. */
 .turbo-lines .turbo-line {
@@ -3500,6 +3881,17 @@ body.manual {
     font: inherit;
     font-size: 1rem;
 }
+
+/* `run filters`: the query with a chip under each filter, and a
+   calendar on which the days from today are counted (learn/calendar.ts).
+   A filter's mark is its kind's underline, the same marks as `run
+   values`: solid for money, dashed for a quantity, double for a time,
+   dotted for a place and for any other kind. Colour is never alone. */
+.vc-run .k-money { --k: var(--hue-2); --k-style: solid; }
+.vc-run .k-quantity { --k: var(--hue-1); --k-style: dashed; }
+.vc-run .k-time { --k: var(--hue-0); --k-style: double; }
+.vc-run .k-place { --k: var(--hue-4); --k-style: dotted; }
+.vc-run .k-other { --k: var(--soft); --k-style: dotted; }
 
 /* The narration keeps the room of its longest sentence: every sentence
    stands in the same cell, and only the one said is seen. */
@@ -3527,6 +3919,424 @@ body.manual {
 
 .vc-says > .vc-ghost {
     visibility: hidden;
+}
+
+.vc-stage {
+    display: grid;
+    gap: 1.1rem;
+    margin: 0.4rem 0 0.2rem;
+}
+
+/* The query, large, one block per line with the chips of that line under it. */
+.vc-query {
+    position: relative;
+    min-width: 0;
+    padding: 0.9rem 1.1rem 0.4rem;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--page);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+.vc-query:focus-visible,
+.vc-cal:focus-visible {
+    outline: 2px solid var(--link);
+    outline-offset: 3px;
+}
+
+.vc-text {
+    font-size: 1.65rem;
+    line-height: 1.35;
+    letter-spacing: -0.005em;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.vc-probe {
+    position: absolute;
+    left: 1.1rem;
+    right: 1.1rem;
+    top: 0;
+    visibility: hidden;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    pointer-events: none;
+}
+
+@media (max-width: 40rem) {
+    .vc-figure.turbo-stage {
+        padding: 0.7rem 0.6rem 0.4rem;
+    }
+
+    .vc-query {
+        padding: 0.7rem 0.7rem 0.3rem;
+    }
+
+    .vc-probe {
+        left: 0.7rem;
+        right: 0.7rem;
+    }
+
+    .vc-text {
+        font-size: 1.3rem;
+    }
+}
+
+.vc-line {
+    position: relative;
+}
+
+.vc-band {
+    position: relative;
+    height: 0.5rem;
+}
+
+.vc-surface {
+    border-radius: 4px;
+    text-decoration-line: underline;
+    text-decoration-style: var(--k-style);
+    text-decoration-color: transparent;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 0.24em;
+    text-decoration-skip-ink: none;
+    cursor: pointer;
+    transition: text-decoration-color 450ms ease, background-color 300ms ease;
+}
+
+.vc-surface.k-time {
+    text-decoration-thickness: 1.5px;
+}
+
+.vc-surface.on {
+    text-decoration-color: var(--k);
+}
+
+.vc-surface.lit {
+    background: color-mix(in srgb, var(--k) 16%, transparent);
+}
+
+/* The comparison words are set apart once their filter is marked, not before (an `em` is italic of itself). */
+.vc-words {
+    font-style: normal;
+}
+
+.vc-surface.on .vc-words {
+    color: color-mix(in srgb, var(--ink) 72%, var(--k));
+    font-style: italic;
+}
+
+.vc-free {
+    border-radius: 5px;
+    outline: 1.5px dotted transparent;
+    outline-offset: 0;
+    transition: outline-color 450ms ease;
+}
+
+.vc-free.on {
+    outline-color: color-mix(in srgb, var(--soft) 75%, transparent);
+}
+
+.vc-chip {
+    position: absolute;
+    z-index: 1;
+    box-sizing: border-box;
+    padding: 0.16rem 0.55rem 0.18rem;
+    border: 1.5px solid var(--k);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--k) 11%, var(--page));
+    color: var(--ink);
+    font: 600 0.8rem/1.35 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    white-space: nowrap;
+    cursor: pointer;
+    opacity: 0;
+    transform: translateY(-9px) scale(0.96);
+    transition: opacity 260ms ease, transform 480ms cubic-bezier(0.2, 0.9, 0.3, 1.25), box-shadow 200ms ease;
+}
+
+/* A chip wider than the query box wraps inside it. */
+.vc-chip.wrap {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.vc-chip.on {
+    opacity: 1;
+    transform: none;
+}
+
+.vc-chip.lit {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--k) 30%, transparent);
+}
+
+.vc-stem {
+    position: absolute;
+    top: 0;
+    width: 2px;
+    border-radius: 1px;
+    background: var(--k);
+    transform: scaleY(0);
+    transform-origin: top;
+    transition: transform 260ms ease;
+}
+
+.vc-stem.on {
+    transform: scaleY(1);
+}
+
+/* The calendar: one row per month, a square for each day. */
+.vc-calendar {
+    max-width: 100%;
+    overflow-x: auto;
+}
+
+.vc-cal {
+    display: block;
+    overflow: visible;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+.vc-month {
+    font-size: 13px;
+    fill: var(--ink);
+}
+
+.vc-month .name {
+    font-weight: 650;
+}
+
+.vc-month .year {
+    fill: var(--soft);
+    font-variant-numeric: tabular-nums;
+}
+
+.vc-gap {
+    font-size: 12.5px;
+    font-style: italic;
+    fill: var(--soft);
+}
+
+.vc-day .box {
+    fill: color-mix(in srgb, var(--line) 55%, var(--page));
+    transition: fill 160ms ease;
+}
+
+.vc-day .num {
+    fill: var(--soft);
+    font-variant-numeric: tabular-nums;
+    text-anchor: middle;
+    pointer-events: none;
+    transition: fill 160ms ease;
+}
+
+.vc-day.counted .box {
+    fill: color-mix(in srgb, var(--hue-0) 27%, var(--page));
+}
+
+.vc-day.counted .num {
+    fill: var(--ink);
+}
+
+.vc-cal.span-on .vc-day.in .box {
+    fill: var(--hue-0);
+}
+
+.vc-cal.span-on .vc-day.in .num {
+    fill: var(--page);
+    font-weight: 700;
+}
+
+.vc-cal.lit.span-on .vc-day.in .box {
+    stroke: var(--ink);
+    stroke-width: 1.2;
+}
+
+.vc-total {
+    font-size: 13px;
+    font-weight: 700;
+    fill: var(--hue-0);
+    font-variant-numeric: tabular-nums;
+    text-anchor: end;
+}
+
+.vc-today,
+.vc-flag,
+.vc-arrows {
+    opacity: 0;
+    transition: opacity 350ms ease;
+    pointer-events: none;
+}
+
+.vc-today.on,
+.vc-cal.span-on .vc-flag,
+.vc-cal.span-on .vc-arrows {
+    opacity: 1;
+}
+
+.vc-today .ring {
+    fill: none;
+    stroke: var(--ink);
+    stroke-width: 2;
+}
+
+.vc-today .label,
+.vc-flag .label {
+    font-size: 10.5px;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+}
+
+.vc-today .label {
+    fill: var(--ink);
+}
+
+.vc-flag .label {
+    fill: var(--hue-0);
+}
+
+.vc-flag .staff {
+    stroke: var(--hue-0);
+    stroke-width: 1.5;
+}
+
+.vc-flag .pennant,
+.vc-arrows path {
+    fill: var(--hue-0);
+}
+
+.vc-cursor {
+    fill: none;
+    stroke: var(--link);
+    stroke-width: 2;
+    stroke-dasharray: 3 2;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.vc-cursor.on {
+    opacity: 1;
+}
+
+/* The legend's marks, drawn as the stage draws them. */
+.vc-key-mark {
+    display: inline-block;
+    width: 1.3em;
+    height: 0.55em;
+    margin-right: 0.4em;
+    border-bottom: 2px var(--k-style) var(--k);
+    vertical-align: 0.15em;
+}
+
+.vc-key-mark.k-time {
+    border-bottom-width: 4px;
+}
+
+.vc-key-free {
+    display: inline-block;
+    width: 1.3em;
+    height: 0.85em;
+    margin-right: 0.4em;
+    border: 1.5px dotted var(--soft);
+    border-radius: 4px;
+    vertical-align: -0.1em;
+}
+
+.vc-key-day {
+    display: inline-block;
+    box-sizing: border-box;
+    width: 0.9em;
+    height: 0.9em;
+    margin-right: 0.4em;
+    border-radius: 3px;
+    vertical-align: -0.1em;
+}
+
+.vc-key-day.today {
+    border: 2px solid var(--ink);
+}
+
+.vc-key-day.in {
+    background: var(--hue-0);
+}
+
+.vc-key-day.counted {
+    background: color-mix(in srgb, var(--hue-0) 27%, var(--page));
+}
+
+table.vc-table {
+    font-size: 0.84rem;
+}
+
+.vc-table td,
+.vc-table th {
+    padding: 0.24rem 0.36rem;
+    white-space: nowrap;
+}
+
+.vc-table td.cell {
+    min-width: 0;
+}
+
+.vc-table tr.lit {
+    background: color-mix(in srgb, var(--link) 14%, transparent);
+}
+
+.vc-none {
+    color: var(--soft);
+    font-size: 0.9rem;
+}
+
+/* A frame shown at once, as a step back or a new width shows it, does not move. */
+.vc-still .vc-surface,
+.vc-still .vc-free,
+.vc-still .vc-chip,
+.vc-still .vc-stem,
+.vc-still .vc-day .box,
+.vc-still .vc-day .num,
+.vc-still .vc-today,
+.vc-still .vc-flag,
+.vc-still .vc-arrows {
+    transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .vc-surface,
+    .vc-free,
+    .vc-chip,
+    .vc-stem,
+    .vc-day .box,
+    .vc-day .num,
+    .vc-today,
+    .vc-flag,
+    .vc-arrows {
+        transition: none;
+    }
+}
+
+/* Under the notice the ledger has the whole width: a row's value stands on its line, on the right, while it fits. */
+@media (max-width: 759.98px) {
+    .vl-body {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        column-gap: 0.6rem;
+    }
+
+    .vl-value {
+        margin-left: auto;
+    }
+
+    /* The stamp stays inside the stage: smaller, and in from the edge. */
+    .vl-stamp {
+        top: -1.4rem;
+        right: 0.45rem;
+        width: 4.75rem;
+        height: 4.75rem;
+    }
+
+    .vl-stamp-room {
+        width: 4.6rem;
+        height: 2.3rem;
+    }
 }
 
 /* The bytes of the mark pointed at, in its lane's hue; what it names, fainter. */
