@@ -23,7 +23,9 @@ permissions:
 
 concurrency:
   group: ci-${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'schedule-' || '' }}${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # A newer push to develop also cancels the run on the older commit: the
+  # newer run covers it (develop.yml).
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/develop' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -1075,11 +1077,12 @@ jobs:
         run: bash scripts/check-ci-lanes.sh "$RESULTS" "$GITHUB_EVENT_NAME"
 
   # On a failed hourly run on main, or a failed full run on develop, open
-  # or comment on a tracked issue for that branch.
+  # or comment on a tracked issue for that branch. A develop run cancelled
+  # by a newer push reports nothing.
   # Failures are treated as real breaks, never as flakes. A green run
   # closes the tracked issue with that run as its evidence.
   report-main-hourly:
-    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop') && (needs.check.result == 'failure' || needs.check.result == 'success')
+    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' && !cancelled()) && (needs.check.result == 'failure' || needs.check.result == 'success')
     needs: [check]
     runs-on: ubuntu-24.04
     permissions:
