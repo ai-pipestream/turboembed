@@ -29,9 +29,10 @@ These rules apply to the whole repository. Follow the pull request template and 
 
 A change reaches main in one of two ways. Either way, run no build that an earlier run already covers.
 
-- **Straight to main.** A ready pull request into main with two real `PASS` verdicts on its head, green checks, and no regression or open caveat left merges into main through the merge queue below. A green run on an earlier head still counts when main has moved little since and the commits after it change nothing that run tested; do not run the suite again for that.
-- **Test receipts.** The author of a pull request posts on it which tests cover the change (the ones they wrote or changed, and the existing ones it relies on), the command and the commit they ran them at, and the result. That one recent run is the receipt; it needs no second build. A reviewer's `PASS` says that they checked those tests really exercise the new behaviour and its edge cases, not only that they pass. A pull request with no receipt gets no `PASS`.
+- **Straight to main.** A ready pull request into main with two real `PASS` verdicts on its head, green checks, and no regression or open caveat left merges into main through the merge queue below. As a test receipt, a green run on an earlier head still counts when main has moved little since and the commits after it change nothing that run tested; do not run the suite again by hand for that. The merge queue still runs its own `check`.
 - **Through `develop`.** Work that still needs to be tested together with other work (a batch, or changes whose tests have not run) merges into `develop` and reaches main with the pull request from `develop` to main.
+
+Every pull request, on either way, carries a test receipt. The author of a pull request posts on it which tests cover the change (the ones they wrote or changed, and the existing ones it relies on), the command and the commit they ran them at, and the result. That one recent run is the receipt; it needs no second build. A reviewer's `PASS` says that they checked those tests really exercise the new behaviour and its edge cases, not only that they pass. A pull request with no receipt gets no `PASS`.
 
 ### The develop branch
 
