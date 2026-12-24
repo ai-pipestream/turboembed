@@ -71,16 +71,13 @@ fn a_dotted_figure_beside_a_unit_or_prose_is_no_clock() {
     );
 }
 
-/// A `no` between a word of prose and the cue hides no prose: the
-/// document reads no clock there, as it reads none without the `no`,
+/// A `no` between a word of prose and the cue hides no prose: all three
+/// paths read no clock there, as they read none without the `no`,
 /// and never the bound with its negation dropped. Where no prose comes
 /// before the `no`, the negated clock stays on all three paths.
 #[test]
-fn a_negated_cue_after_prose_is_no_document_clock() {
+fn a_negated_cue_after_prose_is_no_clock() {
     let paths = Paths::new("es");
-    // Only the document is held on these rows: the two query paths are
-    // shown no word before the `no` and keep the negated clock, as they
-    // did.
     for text in [
         "vuelos no antes de 9.30",
         "vuelos no después de 15.30",
@@ -90,6 +87,8 @@ fn a_negated_cue_after_prose_is_no_document_clock() {
         "horario no después de 15.30.",
     ] {
         assert_eq!(paths.document(text), Vec::<String>::new(), "{text}");
+        assert_eq!(paths.one_pass(text).0, Vec::<String>::new(), "{text}");
+        assert_eq!(paths.profile(text).0, Vec::<String>::new(), "{text}");
     }
     let gte: Reading<'_> = (&["no antes de 9.30|Gte|T09:30"], "vuelos");
     let bare: Reading<'_> = (&["no antes de 9.30|T09:30"], "vuelos");
@@ -102,12 +101,12 @@ fn a_negated_cue_after_prose_is_no_document_clock() {
             ("vuelos, no antes de 9.30", gte, bare, since),
             ("vuelos pero no antes de 9.30", gte, bare, since),
             ("vuelos\nno antes de 9.30", gte, bare, since),
-            // A day before the `no` is a word of the lexicon.
+            // A day before the `no` opens the phrase, as with `9:30`.
             (
                 "vuelos hoy no antes de 9.30",
                 (&["hoy|Range|2026-07-14", "no antes de 9.30|Gte|T09:30"], "vuelos"),
                 (&["hoy|2026-07-14", "no antes de 9.30|T09:30"], "vuelos"),
-                &["hoy|None|2026-07-14", "no antes de 9.30|Since|T09:30"],
+                &["hoy no antes de 9.30|Since|2026-07-14T09:30"],
             ),
             // The article or a colon makes the clock after any word.
             (
@@ -127,6 +126,40 @@ fn a_negated_cue_after_prose_is_no_document_clock() {
     // A `no` that ends the line above negates nothing here and hides
     // nothing: the clock on the next line reads as it does alone.
     assert_eq!(paths.document("vuelos no\nantes de 9.30"), ["antes de 9.30|Before|T09:30"]);
+}
+
+/// An adverb of the cue is no prose: the clock stands after it, and the
+/// word before the adverb decides. Every relation word asks for that word.
+#[test]
+fn an_adverb_before_the_cue_is_no_prose() {
+    check(
+        "es",
+        &[
+            (
+                "solo desde 15.30",
+                (&["desde 15.30|Gte|T15:30"], "solo"),
+                (&["desde 15.30|T15:30"], "solo"),
+                &["desde 15.30|Since|T15:30"],
+            ),
+            (
+                "justo antes de 9.30",
+                (&["antes de 9.30|Lt|T09:30"], "justo"),
+                (&["antes de 9.30|T09:30"], "justo"),
+                &["antes de 9.30|Before|T09:30"],
+            ),
+            ("python solo desde 3.10", (&[], "python solo 3.10"), (&[], "python solo 3.10"), &[]),
+            ("vuelos cerca de 15.30", (&[], "vuelos cerca 15.30"), (&[], "vuelos cerca 15.30"), &[]),
+            ("vuelos posterior a 15.30", (&[], "vuelos posterior 15.30"), (&[], "vuelos posterior 15.30"), &[]),
+            ("vuelos más tarde de 15.30", (&[], "vuelos tarde 15.30"), (&[], "vuelos tarde 15.30"), &[]),
+            // A day that opens the phrase says a clock after prose too.
+            (
+                "abierto ayer desde 15.30",
+                (&["ayer desde 15.30|Gte|2026-07-13T15:30"], "abierto"),
+                (&["ayer desde 15.30|2026-07-13T15:30"], "abierto"),
+                &["ayer desde 15.30|Since|2026-07-13T15:30"],
+            ),
+        ],
+    );
 }
 
 /// Where the dotted figure ends its phrase it is the clock its cue

@@ -380,7 +380,8 @@ where they choose a reading:
   after it makes it an amount (`desde 3.30 euros`, `después de 3.30
   metros`, `desde 3.30 personas`), and a word of prose before the
   relation word makes it a version or a price (`python desde 3.10`,
-  `kernel hasta 6.12`). A `no` between the two changes nothing there:
+  `kernel hasta 6.12`). A `no` or an adverb between the two changes
+  nothing there:
   `vuelos no antes de 9.30` reads no clock either, and never the
   relation word without its `no`.
   A bare number after a move and `de` (`9 días después de 15`) is the

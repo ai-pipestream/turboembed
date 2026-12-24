@@ -177,15 +177,25 @@ fn in_tree(c: &Ctx<'_>, rules: &[Rule], node: &Node, name: &str, test: &dyn Fn(&
         .any(|&kid| in_tree(c, rules, &c.chart.nodes[kid as usize], name, test))
 }
 
+/// Whether `word` negates or shades the relation word after it and
+/// measures nothing itself: `no`, `solo desde`, `justo antes de`.
+fn cue_adverb(word: &str) -> bool {
+    matches!(word, "no" | "ya" | "solo" | "solamente" | "justo" | "poco" | "siempre" | "nunca" | "incluso" | "tambien")
+}
+
 /// Whether the word before the mention is ordinary prose on the same
 /// line: no number, no punctuation, no word of the lexicon and no
-/// conjunction that starts a new phrase. A `no` before the mention
-/// hides no prose: the word before it decides, so that the cue under a
-/// refused `no antes de` is not read without its negation.
+/// conjunction that starts a new phrase. A `no` or an adverb of the cue
+/// (`solo desde 15.30`, `poco antes de 9.30`) hides no prose: the word
+/// before it decides, so that the cue under a refused `no antes de` is not
+/// read without its negation.
 fn after_prose(c: &Ctx<'_>) -> bool {
     let beside =
         |i: usize| c.text[c.lexeme(i).end as usize..c.lexeme(i + 1).start as usize].chars().all(horizontal_space);
-    let before = c.before().map(|p| if p > 0 && c.word(p) == "no" { p - 1 } else { p });
+    let mut before = c.before();
+    while let Some(p) = before.filter(|&p| cue_adverb(c.word(p))) {
+        before = p.checked_sub(1);
+    }
     before.is_some_and(|p| {
         !time_word(c, p)
             && !matches!(c.word(p), "y" | "e" | "o" | "u" | "ni" | "pero" | "que")
@@ -234,7 +244,8 @@ fn hour_of_a_schedule(c: &Ctx<'_>, at: usize) -> bool {
 /// versions when a word of prose comes before the cue: `python desde
 /// 3.10`, `kernel hasta 6.12`, `precio > 15.30`. A part of the day or a
 /// day after the figure makes it a clock there too (`reunión desde 15.30
-/// hoy`, `abierto hasta 15.30 el viernes`).
+/// hoy`, `abierto hasta 15.30 el viernes`), and so does a day that opens
+/// the mention (`abierto ayer desde 15.30`).
 ///
 /// An hour with glued minutes is a clock after `la` or `las` (`a las
 /// 15h30`, `sobre las 15h30`), after `a eso de`, after `a` or an event
@@ -244,7 +255,11 @@ fn hour_of_a_schedule(c: &Ctx<'_>, at: usize) -> bool {
 /// Alone or after a sign it is a length: `película de 1h45`, `durante
 /// 2h30`, `maratón en 2h30`, `> 2h30`.
 pub(super) fn refuses(rules: &[Rule], node: &Node, c: &Ctx<'_>) -> bool {
-    if after_prose(c) && in_tree(c, rules, node, "dpoint_dot", &|dot| !calendar_at(c, dot.end as usize, &DAYS)) {
+    if after_prose(c)
+        && in_tree(c, rules, node, "dpoint_dot", &|dot| {
+            !calendar_at(c, dot.end as usize, &DAYS) && !reads_at(c, c.start, &DAYS)
+        })
+    {
         return true;
     }
     in_tree(c, rules, node, "clock_glued_hm", &|glued| {

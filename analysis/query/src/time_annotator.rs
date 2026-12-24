@@ -367,7 +367,7 @@ impl QueryTimeAnnotator {
             if byte_lo == start {
                 byte_lo = crate::clock_window::include_iso_year(text, byte_lo);
                 if self.is_spanish {
-                    byte_lo = peeks::spanish_start(text, starts, ends, tok_lo, tok_hi);
+                    byte_lo = peeks::spanish_start(text, starts, ends, tok_lo, tok_hi, out.spans.columns().1.last());
                 }
             } else if self.is_spanish {
                 byte_lo = peeks::signed_figure_start(text, starts, ends, tok_lo, byte_lo);

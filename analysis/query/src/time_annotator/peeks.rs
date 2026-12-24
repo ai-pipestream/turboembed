@@ -57,13 +57,22 @@ pub(super) fn after_workdays(text: &str, starts: &[u32], ends: &[u32], lo: usize
 /// a cue and a dotted figure (`desde 3.10`, `después de 3.30`) takes in
 /// the word before it, since after a word of prose the figure versions
 /// or measures that word and is no clock (`python desde 3.10`, `kernel
-/// hasta 6.12`). A negation stays out, as before a date in figures
+/// hasta 6.12`), and what stands between the two, as `no` or `solo`. With
+/// no such word a negation stays out, as before a date in figures
 /// ([`crate::clock_window::include_word_before_day_range`], which
-/// decides every other window). A window that opens on `de` and an hour
+/// decides every other window), and so does a word before `read`, the end
+/// of the last time read (`hoy no antes de 9.30`). A window that opens on `de` and an hour
 /// with glued minutes takes in the `a eso` that makes it a clock (`a eso
 /// de 15h30`), and one that opens on such an hour takes in the word
 /// before it, which can make it a clock (`tren 15h30`, `reunión a 15h30`).
-pub(super) fn spanish_start(text: &str, starts: &[u32], ends: &[u32], lo: usize, hi: usize) -> usize {
+pub(super) fn spanish_start(
+    text: &str,
+    starts: &[u32],
+    ends: &[u32],
+    lo: usize,
+    hi: usize,
+    read: Option<&u32>,
+) -> usize {
     let token = |i: usize| &text[starts[i] as usize..ends[i] as usize];
     if lo >= 2
         && hi >= lo + 2
@@ -82,21 +91,49 @@ pub(super) fn spanish_start(text: &str, starts: &[u32], ends: &[u32], lo: usize,
         return starts[lo - 1] as usize;
     }
     let cue = |k: usize| {
-        ["desde", "hasta", "antes", "despues", "de", "del", "a", "partir"].iter().any(|w| folded_word_eq(token(k), w))
+        [
+            "desde",
+            "hasta",
+            "antes",
+            "despues",
+            "de",
+            "del",
+            "a",
+            "partir",
+            "alrededor",
+            "cerca",
+            "posterior",
+            "anterior",
+            "mas",
+            "tarde",
+            "no",
+        ]
+        .iter()
+        .any(|w| folded_word_eq(token(k), w))
     };
     let cued_dotted = lo > 0
-        && (lo + 1..hi.min(lo + 4))
+        && (lo + 1..hi.min(lo + 6))
             .find(|&i| !cue(i))
             .is_some_and(|i| crate::clock_window::dotted_hour(token(i)) && (lo..i).all(cue));
-    let before = if cued_dotted { token(lo - 1) } else { "" };
-    if before.is_empty()
-        || !before.chars().all(char::is_alphabetic)
-        || before.eq_ignore_ascii_case("no")
-        || turbo_grammar::engine::lexer::in_address(text, starts[lo - 1] as usize, ends[lo - 1] as usize)
-    {
-        return crate::clock_window::include_word_before_day_range(text, starts, ends, lo);
+    // The word before `no` or an adverb of the cue decides, as in the
+    // grammar (`python no desde 3.10`, `python solo desde 3.10`).
+    let adverb = |k: usize| {
+        ["no", "ya", "solo", "solamente", "justo", "poco", "siempre", "nunca", "incluso", "tambien"]
+            .iter()
+            .any(|w| folded_word_eq(token(k), w))
+    };
+    match (0..lo).rev().find(|&k| !adverb(k)) {
+        Some(prose)
+            if cued_dotted
+                && read.is_none_or(|&end| end <= starts[prose])
+                && token(prose).chars().all(char::is_alphabetic)
+                && (prose..lo)
+                    .all(|k| !turbo_grammar::engine::lexer::in_address(text, starts[k] as usize, ends[k] as usize)) =>
+        {
+            starts[prose] as usize
+        }
+        _ => crate::clock_window::include_word_before_day_range(text, starts, ends, lo),
     }
-    starts[lo - 1] as usize
 }
 
 /// The start of a Spanish window that opens at `sign`, the sign before the
