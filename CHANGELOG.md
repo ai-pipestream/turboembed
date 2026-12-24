@@ -1251,6 +1251,18 @@ In what a release holds:
   allow list or label rule kept for `us-passport` has to name
   `passport-number` as well, and a caller's own kind called
   `passport-number` has to be renamed.
+- `turbo-tagger:dependencies` on a bundle without a token split head, and
+  `DependencyParser` and `MultiTask` in the library, parse a sentence with
+  its commas and other punctuation, as the head was trained; they read the
+  search tokens alone, which leave punctuation out, and lists of verbs
+  came out wrong. The layer is still `Dependencies<Tokens>` with one row
+  a token. On UD English EWT r2.18 test the parser head of
+  `turbo-en-ewt-deps-modernbert-base-lora16-1` goes from UAS
+  0.9195 and LAS 0.8882 to 0.9399 and 0.9132, over the words that are no
+  punctuation. Beside other head steps the encoder reads the sentences
+  that hold punctuation a second time. `Words::project_dependencies` gives
+  a sentence whose root is a punctuation mark one root token instead of
+  several.
 - Stems of French and Italian words written with an elided article or
   pronoun (`l'éléphant`, `dell'università`), with either apostrophe, are
   the stems of the words alone; they kept the elision, so a search for

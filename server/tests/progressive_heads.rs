@@ -4,7 +4,8 @@
 //! write it, the all-heads step runs what the bundle provides, a bundle
 //! without a head is refused naming it, `Capabilities` lists each
 //! bundle's head steps, and every head step of a request decodes from one
-//! encoder pass over the document.
+//! encoder pass over the document, but for the parser, which reads the
+//! sentences that hold punctuation once more with it.
 
 #![cfg(feature = "full")]
 
@@ -359,8 +360,14 @@ fn one_encoder_pass_serves_every_head_step_of_a_request() {
     let one = rows_read(&dir, &[HeadStep::Pos], DOC);
     assert!(one > 2, "the sentences are read in windows: {one} rows");
     let all = [HeadStep::Pos, HeadStep::Entities, HeadStep::Dependencies, HeadStep::Lemmas];
-    assert_eq!(rows_read(&dir, &all, DOC), one);
-    assert_eq!(rows_read(&dir, &[HeadStep::Entities, HeadStep::Lemmas], DOC), one);
+    let plain = DOC.replace([',', '.'], "");
+    assert_eq!(rows_read(&dir, &all, &plain), rows_read(&dir, &[HeadStep::Pos], &plain));
+    assert_eq!(rows_read(&dir, &[HeadStep::Pos, HeadStep::Entities, HeadStep::Lemmas], DOC), one);
+    // The parser reads each sentence with the punctuation the tokens leave
+    // out: that one read more beside other heads, and the only one alone.
+    let marked = rows_read(&dir, &[HeadStep::Dependencies], DOC);
+    assert!((one..=one + 2).contains(&marked), "three marks more in two sentences: {marked} rows for {one}");
+    assert_eq!(rows_read(&dir, &all, DOC), one + marked);
 }
 
 /// The rule and token steps and the part of speech step over a group

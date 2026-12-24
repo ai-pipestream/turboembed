@@ -12,9 +12,10 @@ use turbo::manifest::HeadKind;
 use turbo::status::Error as CoreError;
 use turbo_analysis::{Annotator, Error, Execution, Fnv1a, Ix, Layer, ModelRef, Refs, TagSet, View};
 use turbo_analysis_embed::EncoderOptions;
-use turbo_analysis_layers::{Dependencies, Sentences, Subwords, Tag, Tokens, WordOrTokenAnchor};
+use turbo_analysis_layers::{Dependencies, Sentences, Subwords, Tag, Tokens, WordDependencies, WordOrTokenAnchor};
 
 use crate::annotate::{HeadRunner, find_head, model_ref, open_words, outside, refuse};
+use crate::multi::{READS_MARKS, marked_input, marked_words};
 use crate::words::WordEncoder;
 
 pub use turbo::head::run::Parse;
@@ -76,6 +77,9 @@ impl DependencyParser {
 
     /// The dependency layer over every token of the view, the pieces
     /// from `subwords` when the encoder reads them (`WordEncoder::reads`).
+    /// A sentence is parsed with the punctuation its tokens leave out, as
+    /// the parser was trained, and the tree is given without it
+    /// (`Words::project_dependencies`).
     pub fn dependencies(
         &self,
         view: &View,
@@ -86,6 +90,17 @@ impl DependencyParser {
         let seqs = HeadRunner::sequences(view, tokens, sentences)?;
         let pooling = self.parser.spec().word_pooling;
         let mut words = self.words.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(marked) = marked_words(view, tokens)? {
+            let unmarked = |words: &mut WordEncoder, plain: &[usize]| {
+                let plain: Vec<Vec<usize>> = plain.iter().map(|&s| seqs[s].clone()).collect();
+                Ok(vec![words.token_features(view, tokens, &plain, subwords, pooling)?])
+            };
+            let read = marked_input(&mut words, view, tokens, &marked, &seqs, &[pooling], Some(unmarked))?;
+            drop(words);
+            let parses = parse_with(&self.parser, read.features(pooling)?, None).map_err(|e| e.to_string())?;
+            let deps: WordDependencies = dep_layer(read.count, "word", &read.seqs, &parses, &self.relations)?;
+            return marked.project_dependencies(tokens.spans.len(), &deps);
+        }
         let features = words.token_features(view, tokens, &seqs, subwords, pooling)?;
         drop(words);
         let parses = parse_with(&self.parser, &features, None).map_err(|e| e.to_string())?;
@@ -113,7 +128,7 @@ impl Annotator for DependencyParser {
     }
 
     fn config_hash(&self) -> u64 {
-        Fnv1a::new().str(&self.parser.spec().name).u64(self.width as u64).finish()
+        Fnv1a::new().str(&self.parser.spec().name).u64(self.width as u64).str(READS_MARKS).finish()
     }
 }
 

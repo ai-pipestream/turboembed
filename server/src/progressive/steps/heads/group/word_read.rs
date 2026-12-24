@@ -18,15 +18,27 @@
 //! the sentences holding a split or a mark are read a second time. Over
 //! the whole view one split or mark changes the one sequence, which is
 //! read again whole.
+//!
+//! Without a split head the dependency step alone reads words
+//! ([`HeadGroup::marked_input`]): each token is one, and so is each mark.
+//! Where it is the group's one head and every sentence holds a mark, the
+//! tokens are not read at all.
 
 use std::sync::{Arc, PoisonError};
 
 use turbo_analysis::{Fnv1a, Key, View};
 use turbo_analysis_embed::RunFailure;
 use turbo_analysis_layers::{Sentences, Subwords, Tokens, Words};
+use turbo_tagger::annotate::HeadRunner;
 use turbo_tagger::multi::{Input, word_forms, word_sequences};
 
 use super::{Cached, Features, HeadGroup};
+
+/// The tokens of each sentence with no features read for them.
+fn unread<'a>(view: &'a View, tokens: &'a Tokens, sentences: Option<&Sentences>) -> Result<Input<'a>, String> {
+    let seqs = HeadRunner::sequences(view, tokens, sentences)?;
+    Ok(Input::new(view, tokens, seqs, Vec::new(), Features::default()))
+}
 
 impl HeadGroup {
     /// The words of each sentence as the word-anchored heads read them:
@@ -44,16 +56,35 @@ impl HeadGroup {
             return Err("the words index another token layer than the one read".into());
         }
         words.check_against(view.text(), tokens)?;
-        let on_tokens = self.input(view, tokens, sentences, subwords)?;
+        let mut on_tokens = unread(view, tokens, sentences)?;
         let seqs = word_sequences(view.text(), tokens, words, &on_tokens.seqs)?;
         let forms = word_forms(view, tokens, words, &seqs);
         let changed: Vec<usize> = (0..seqs.len()).filter(|&s| forms[s] != on_tokens.forms[s]).collect();
+        // Another head reads the tokens, or a sentence takes their features.
+        if self.heads.len() > 1 || changed.len() < seqs.len() {
+            on_tokens = self.input(view, tokens, sentences, subwords)?;
+        }
         let features = if changed.is_empty() {
             on_tokens.shared_features()
         } else {
             self.read_words(&on_tokens, &seqs, &forms, &changed)?
         };
         Ok(Input::of_words(view, tokens, words, seqs, self.poolings.clone(), features).with_taps(self.taps))
+    }
+
+    /// The tokens' sentences for the dependency step of a request without
+    /// a split head: each to be parsed with the marks its tokens leave out,
+    /// `words` those of `turbo_tagger::multi::marked_words`.
+    pub(crate) fn marked_input<'a>(
+        &self,
+        view: &'a View,
+        tokens: &'a Tokens,
+        words: &'a Words,
+        sentences: Option<&Sentences>,
+        subwords: Option<&Subwords>,
+    ) -> Result<Input<'a>, RunFailure> {
+        let read = self.word_input(view, tokens, words, sentences, subwords)?;
+        Ok(unread(view, tokens, sentences)?.with_marks(words, read))
     }
 
     /// The features of `forms`, each sequence's words: the `changed`
@@ -115,7 +146,11 @@ impl HeadGroup {
         } else {
             let mut out = Vec::with_capacity(self.poolings.len());
             for (&pooling, fresh) in self.poolings.iter().zip(fresh) {
-                let mut per = on_tokens.features(pooling)?.to_vec();
+                let mut per = if changed.len() < seqs.len() {
+                    on_tokens.features(pooling)?.to_vec()
+                } else {
+                    vec![Vec::new(); seqs.len()]
+                };
                 for (&s, f) in changed.iter().zip(fresh) {
                     per[s] = f;
                 }

@@ -6,6 +6,8 @@
 //! at a time and over the whole view. The tagging heads beside a split
 //! step read again only the sentences whose words differ from their
 //! tokens (#4476): those holding a split or a punctuation mark (#4495).
+//! Without a split step the parser alone reads the marks, once more beside
+//! other heads.
 //!
 //! One test in its own binary: the count is the process's.
 
@@ -54,14 +56,18 @@ async fn compatible_head_steps_add_no_encoder_rows_to_a_request() {
             "turbo-tagger:pos",
             "turbo-tagger:morphology",
             "turbo-tagger:entities",
-            "turbo-tagger:dependencies",
             "turbo-tagger:lemmas",
             "turbo-tagger:spans",
             "turbo-tagger:relations",
         ],
+        &["turbo-tagger:dependencies"],
     ] {
         assert_eq!(rows(&mut client, &with(extra)).await, one, "{extra:?}");
     }
+    // Every sentence here holds a punctuation mark the tokens leave out,
+    // and the parser reads it with them: its own read beside other heads.
+    let beside = ["turbo-tagger:pos", "turbo-tagger:entities", "turbo-tagger:dependencies", "turbo-tagger:lemmas"];
+    assert_eq!(rows(&mut client, &with(&beside)).await, 2 * one);
     // Beside the split step the part-of-speech, morphology, dependency
     // and lemma heads read the words, and every sentence here holds a
     // punctuation mark the tokens leave out: each is read once more, for
@@ -128,7 +134,8 @@ async fn compatible_head_steps_add_no_encoder_rows_to_a_request() {
     assert_eq!(rows_of(&mut client, split, &on_tokens).await, 3);
     assert_eq!(rows_of(&mut client, split, &on_words).await, 4, "the one sentence with a split, once");
     assert_eq!(rows_of(&mut client, split, &with(&["turbo-tagger:heads"])).await, 4);
-    assert_eq!(rows_of(&mut client, marks, &on_tokens).await, 3);
+    assert_eq!(rows_of(&mut client, marks, &with(&["turbo-tagger:pos", "turbo-tagger:lemmas"])).await, 3);
+    assert_eq!(rows_of(&mut client, marks, &on_tokens).await, 5, "the parser reads the full stops too");
     assert_eq!(rows_of(&mut client, marks, &on_words).await, 5, "the two sentences with a full stop, once each");
     server.stop().await;
 }

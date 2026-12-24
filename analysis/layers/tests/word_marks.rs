@@ -297,4 +297,34 @@ fn a_token_takes_no_lemma_and_no_arc_from_a_mark() {
         (orphan.head.as_slice(), orphan.relation.as_slice()),
         (&[None, Some(Ix::new(0))][..], &[Tag(0), Tag(2)][..])
     );
+
+    // Two words under it are one tree still: the first is its root and the
+    // second hangs from it, straight from the mark or through another.
+    for second in [Some(1), Some(3)] {
+        let both = words.project_dependencies(2, &deps([Some(1), None, second, Some(1)], [2, 0, 2, 1])).unwrap();
+        assert_eq!(both.check_forest(), Ok(()));
+        assert_eq!(
+            (both.head.as_slice(), both.relation.as_slice()),
+            (&[None, Some(Ix::new(0))][..], &[Tag(0), Tag(2)][..])
+        );
+    }
+}
+
+#[test]
+fn tokens_and_marks_are_the_words_of_an_unsplit_text() {
+    let text = "(\u{201C}Go\u{201D}, now... to $5!)";
+    let tokens = search_tokens(text, &["Go", "now", "to", "5"]);
+    let whole: Vec<Vec<String>> = tokens.spans.iter().map(|(_, s)| vec![text[s.range()].to_owned()]).collect();
+    let words = Words::from_tokens_and_marks(text, &tokens).unwrap();
+    assert_eq!(
+        forms(&words, text, &tokens),
+        ["(", "\u{201C}", "Go", "\u{201D}", ",", "now", "...", "to", "$", "5", "!", ")"]
+    );
+    let split = Words::from_splits_and_marks(text, &tokens, &whole).unwrap();
+    assert_eq!((words.tokens, words.form, words.subspan), (split.tokens, split.form, split.subspan));
+    // A text whose tokens leave nothing out is its tokens, and a text with
+    // no token has no word.
+    let plain = Words::from_tokens_and_marks("Go now", &search_tokens("Go now", &["Go", "now"])).unwrap();
+    assert_eq!(plain.tokens, [IxRange::new(0, 1), IxRange::new(1, 2)]);
+    assert!(Words::from_tokens_and_marks("...", &search_tokens("...", &[])).unwrap().is_empty());
 }

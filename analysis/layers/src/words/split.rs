@@ -47,23 +47,43 @@ impl Words {
         Self::split(text, tokens, split, true)
     }
 
+    /// Each token of `tokens` as the one word it is, with the marks of
+    /// [`from_splits_and_marks`](Self::from_splits_and_marks): the words of
+    /// a text no split head has read.
+    pub fn from_tokens_and_marks(text: &str, tokens: &Tokens) -> Result<Words, String> {
+        let mut out = Words::new();
+        for t in 0..tokens.spans.len() {
+            out.push_marks_before(text, tokens, t);
+            out.push_token(Ix::new(t as u32));
+        }
+        if !tokens.spans.is_empty() {
+            out.push_marks_before(text, tokens, tokens.spans.len());
+        }
+        out.check_against(text, tokens)?;
+        Ok(out)
+    }
+
+    /// Appends the marks in the gap before token `t`.
+    fn push_marks_before(&mut self, text: &str, tokens: &Tokens, t: usize) {
+        if let Some(gap) = gap_before(text, tokens, t) {
+            for_each_mark(text, gap, |span| {
+                self.push_mark(Ix::new(t as u32), span);
+            });
+        }
+    }
+
     fn split(text: &str, tokens: &Tokens, split: &[Vec<String>], marks: bool) -> Result<Words, String> {
         if split.len() != tokens.spans.len() {
             return Err(format!("{} word lists for {} tokens", split.len(), tokens.spans.len()));
         }
         let mut out = Words::new();
-        let mark_gap = |out: &mut Words, t: usize| {
-            if let Some(gap) = gap_before(text, tokens, t).filter(|_| marks) {
-                for_each_mark(text, gap, |span| {
-                    out.push_mark(Ix::new(t as u32), span);
-                });
-            }
-        };
         for (i, ws) in split.iter().enumerate() {
             let t = Ix::<Tokens>::new(i as u32);
             let span = tokens.spans.get(t);
             let surface = text.get(span.range()).ok_or_else(|| format!("token {i} is outside the text"))?;
-            mark_gap(&mut out, i);
+            if marks {
+                out.push_marks_before(text, tokens, i);
+            }
             let range = IxRange::new(i as u32, i as u32 + 1);
             if ws.len() == 1 && ws[0] == surface {
                 out.push_token(t);
@@ -77,8 +97,8 @@ impl Words {
                 }
             }
         }
-        if !split.is_empty() {
-            mark_gap(&mut out, split.len());
+        if marks && !split.is_empty() {
+            out.push_marks_before(text, tokens, split.len());
         }
         out.check_against(text, tokens)?;
         Ok(out)

@@ -24,7 +24,10 @@ encoder runs on. Heads are trained by `turbo-trainer` (`trainer/`).
 - `parse`: `DependencyParser` writes the dependency layer from a
   `HEAD_BIAFFINE_PARSER` head: arcs scored by the core's `BiaffineParser`,
   one tree a sentence by MST or Eisner as the head says, a relation for
-  each word under its head. A word under the root has no head.
+  each word under its head. A word under the root has no head. The parser
+  reads the punctuation marks the tokens leave out as words of the
+  sentence, as it did in training, and the tree is written without them
+  (`multi/marks.rs`, `Words::project_dependencies`).
 - `lemma`: `Lemmatizer` writes the lemma layer from a
   `HEAD_EDIT_TREE_LEMMATIZER` head: with a `pos_input`, the tagger head
   it names tags each sentence first (on its own pooling); the core's
@@ -68,7 +71,9 @@ encoder runs on. Heads are trained by `turbo-trainer` (`trainer/`).
   each from the head named for it or the one head that writes its layer;
   two outputs of one layer name their heads. Each window of words is read
   once, and every pooling the heads ask for is taken from that read, so
-  several heads cost one encoder pass and one host decode per head.
+  several heads cost one encoder pass and one host decode per head. With
+  `Dependencies<Tokens>` in `W`, the sentences whose tokens leave a
+  punctuation mark out are read once more, with it, for the parser.
   Without a sentence head (or when prior sentences are given), each layer
   is written from the same per-sentence features as its single-head
   annotator (the lemmatizer without a dictionary), and `Sentences` echoes

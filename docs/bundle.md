@@ -349,7 +349,9 @@ router.
 one encoder pass serves several tasks (part of speech, entities,
 morphology) and each head is a few small tensors, not a second model.
 `turbo-tagger`'s `MultiTask` runs them that way: each window read once,
-every head decoding from the same states (analysis/tagger/README.md).
+every head decoding from the same states (analysis/tagger/README.md). A
+parser head is the exception: it needs the punctuation the search tokens
+leave out, so sentences that hold any are read once more for it.
 A head runs on the host from the last layer's hidden states, whichever
 device ran the encoder, the way the classifier and the sparse head do.
 Its weights live in a `FORMAT_SAFETENSORS` artifact and are named by the

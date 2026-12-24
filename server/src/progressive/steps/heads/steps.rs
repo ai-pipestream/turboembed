@@ -19,7 +19,7 @@ use turbo_analysis_layers::{
     WordPosTags, Words, XPOS_INSTANCE,
 };
 use turbo_relation::Relations;
-use turbo_tagger::multi::{Head, HeadLayer};
+use turbo_tagger::multi::{Head, HeadLayer, READS_MARKS, marked_words};
 use turbo_tagger::segment::decode_sentences;
 
 use super::group::GroupHead;
@@ -93,7 +93,9 @@ macro_rules! provenance {
     };
 }
 
-/// A shared head step: layer `L` from its group's one encoder read.
+/// A shared head step: layer `L` from its group's one encoder read. The
+/// dependency layer is parsed with the punctuation the tokens leave out
+/// (`HeadGroup::marked_input`).
 pub struct GroupStep<L: GroupLayer> {
     group: Arc<HeadGroup>,
     _layer: PhantomData<fn() -> L>,
@@ -120,12 +122,31 @@ impl<L: GroupLayer> Annotator for GroupStep<L> {
     fn annotate(&self, (view, tokens, subwords, sentences): Refs<'_, Self>) -> Result<Self::Writes, Error> {
         let run = || -> Result<L, RunFailure> {
             let head = layer_head(&self.group, L::STEP)?;
+            if L::STEP == HeadStep::Dependencies
+                && let Some(words) = marked_words(view, tokens)?
+            {
+                return Ok(L::write(head, &self.group.marked_input(view, tokens, &words, sentences, subwords)?)?);
+            }
             Ok(L::write(head, &self.group.input(view, tokens, sentences, subwords)?)?)
         };
         run().map(|l| (l,)).map_err(failed(Self::ID))
     }
 
-    provenance!(L::STEP);
+    fn model(&self) -> Option<ModelRef> {
+        Some(self.group.model.clone())
+    }
+
+    fn execution(&self) -> Option<Execution> {
+        Some(self.group.execution.clone())
+    }
+
+    fn config_hash(&self) -> u64 {
+        let config = config(&self.group, L::STEP);
+        match L::STEP {
+            HeadStep::Dependencies => Fnv1a::new().u64(config).str(READS_MARKS).finish(),
+            _ => config,
+        }
+    }
 }
 
 /// A tagging head step over the syntactic words (#4476): the

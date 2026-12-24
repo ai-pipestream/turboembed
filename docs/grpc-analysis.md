@@ -329,6 +329,17 @@ head reads follows from the request, by one rule:
   split head, or the steps are named one by one without it). The same
   steps read the search tokens and write `PosTags` (and its `xpos`
   instance), `MorphFeatures<Tokens>`, `Lemmas` and `Dependencies<Tokens>`.
+  The dependency step reads the punctuation too: each token is one word
+  to it, and each mark between the tokens (the rules below) another, so
+  `The detective followed Fogg, watched him and sent a telegram.` is
+  parsed with its comma and its full stop, as the head was trained. No
+  `turbo:words` layer is written, and the tree on the tokens is the
+  parsed one with the marks left out, by the rule for dependencies below.
+  On the test part of UD English EWT r2.18 the parser head of
+  `turbo-en-ewt-deps-modernbert-base-lora16-1` finds 0.9399 of the heads,
+  and 0.9132 of the heads with their relations, over the 21,865 words
+  that are no punctuation; read without the punctuation it found 0.9195
+  and 0.8882.
 
 The entity, span, relation, coreference and sentence steps read the
 tokens in both cases, and so does the split head itself. A sentence
@@ -337,7 +348,10 @@ rows either way, value for value, and costs no second encoder read; a
 sentence with a split word or a mark is read again by its words, which
 for running text is nearly every sentence. A request that runs the
 tagging steps beside the split step therefore reads such a sentence
-twice, once by its tokens and once by its words.
+twice, once by its tokens and once by its words. So does a request
+without the split step that runs `turbo-tagger:dependencies` beside
+another head step; where the dependency step is the only one and every
+sentence holds a mark, each is read once.
 
 The marks follow three rules:
 
@@ -385,8 +399,9 @@ present:
   the token's external or root governor, keeping the projected graph an
   acyclic forest for modality and negation scoping. A mark is no token
   and has no arc in the projection; a word whose head is a mark takes
-  the token of the nearest word above the mark that lies in one, and is
-  a root when there is none.
+  the token of the nearest word above the mark that lies in one. Where
+  there is none, the first token under the root mark is the root and the
+  others under it hang from that token, so a sentence keeps one root.
 - **Document window (`InspectDocumentWindow`)**: a one-word
   `turbo:tokens` item takes its word's `WordPosTags` tag and probability,
   a split token lists its words in order (`form/tag` joined by spaces, or
@@ -474,15 +489,19 @@ When the request runs `turbo-tagger:words`, the steps that read the words
 tokens, and one more read for the rest: the sentences holding a split
 word, each by its word forms, or under a whole-view head the view's
 words as one sequence. The second read is cached for the request like
-the first, so the four word-anchored steps share it.
+the first, so the four word-anchored steps share it. Without
+`turbo-tagger:words` the dependency step makes that second read, for the
+sentences that hold a punctuation mark, and shares it with no other.
 
 The span, relation and coreference steps decode through the tagger
 crate's decoders (`SpanHead`, `RelationHead`, `CorefHead`) and open no
 encoder of their own, so adding a compatible head adds no encoder
-forward: `server/tests/progressive_heads_rows.rs` counts every row the
+forward beyond those two reads:
+`server/tests/progressive_heads_rows.rs` counts every row the
 process's encoders forward over a whole request
 (`turbo_analysis_embed::forwarded_rows`) and finds one head and every
-head equal. Steps run after the tokens they read; the relation and
+head equal, the dependency step's own read counted apart. Steps run
+after the tokens they read; the relation and
 coreference steps after the entities.
 
 `turbo-tagger:heads` in an explicit step list stands for every head step

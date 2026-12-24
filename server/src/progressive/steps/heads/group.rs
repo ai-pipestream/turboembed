@@ -20,7 +20,8 @@
 //! leaving the lexical read for other heads unchanged. The other
 //! exception is the read of the syntactic words (word_read.rs):
 //! where the split head's words differ from the tokens, the tagging
-//! heads read those sequences again by their words.
+//! heads read those sequences again by their words. With no split head
+//! the parser alone does, for the punctuation the tokens leave out.
 
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};

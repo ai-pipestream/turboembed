@@ -8,7 +8,9 @@ use turbo::status::Error as CoreError;
 use turbo_analysis::annotate::Writes;
 
 use turbo_analysis::{Ix, Layer, Span, Spans, TagSet};
-use turbo_analysis_layers::{Dependencies, Entities, Lemmas, MorphFeatures, PosTags, Sentences, Strs, Tokens, Words};
+use turbo_analysis_layers::{
+    Dependencies, Entities, Lemmas, MorphFeatures, PosTags, Sentences, Strs, Tokens, WordDependencies, Words,
+};
 
 use crate::annotate::{Decoded, decode_with, entity_layer, find_head, pos_layer, refuse, tail_taps};
 use crate::lemma::{lemma_layer, lemmas_with};
@@ -143,6 +145,9 @@ impl HeadLayer for Dependencies<Tokens> {
     }
     fn write(head: &Head, input: &Input<'_>) -> Result<Self, String> {
         let unit = anchored::<Self>(input, false)?;
+        if let Some((words, read)) = &input.marked {
+            return words.project_dependencies(input.count, &WordDependencies::write(head, read)?);
+        }
         let (relations, parses) = decode_parses(head, input)?;
         dep_layer(input.count, unit, &input.seqs, &parses, relations)
     }
