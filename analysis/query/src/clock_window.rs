@@ -27,7 +27,7 @@ use anchor::{is_es_day_picker, is_es_holiday, iso_date_at, la_opens_holiday, pic
 pub(crate) use article::{approximate_after_day, article_clock};
 use count_run::cardinal_run_start;
 pub(crate) use count_run::duration_count_start;
-pub(crate) use day_range::{extend_day_range_head, peek_after_workdays, token_is_spelled_hour};
+pub(crate) use day_range::{extend_day_range_head, token_is_spelled_hour};
 pub(crate) use decade::{bare_decade, bare_decade_end, extend_decade_tail};
 pub(crate) use dutch::splits_dutch_week;
 pub(crate) use impossible_pair::{include_impossible_pair, peek_after_english_pair};
