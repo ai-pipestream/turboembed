@@ -286,8 +286,8 @@ cargo run --release -p turbo-kserve -- --listen 127.0.0.1:8081 \
 
 Wait for `turbo-kserve: ready`, reload this page and click **Run**.
 The query is Verne's own wording of the description, from chapter 3 of
-the French original. The seven sentences are the English ones from the
-top of the page.
+[the French original](https://www.gutenberg.org/ebooks/800). The seven sentences
+are the English ones from the top of the page.
 
 ```turbo run nearest
 model: potion-multilingual-128M
@@ -306,9 +306,10 @@ image: figures/similarity-languages.webp
 Mr. Fogg is first again, at 0.483, with Sir Francis Cromarty next at
 0.253. The French words find the English sentence they describe.
 
-The same works from other languages. Replace the query with one of
-these and click **Run**. The last column is the cosine of whichever
-sentence came second:
+The same works from other languages. Here is the description in five of
+them, in our own translation. Replace the query with one and click
+**Run**. The last column is the cosine of whichever sentence came
+second:
 
 | Language | Query | Mr. Fogg | Second place |
 |---|---|---|---|
