@@ -20,7 +20,7 @@ use std::str::FromStr;
 /// | `Lgpl` | no | after the user accepts the licence |
 /// | `ShareAlike` | no | after the user accepts the licence |
 /// | `Gpl` | no | yes; by default only after the user accepts the licence ([`GplAcceptance`]) |
-/// | `LocalOnly` | no, nor any model trained on it | requested only at addresses under its original source ([`crate::Artifact::origin`]), after the user accepts its terms (the host's own, or the non-commercial licence), under every policy; by this project's policy neither it nor any model trained on it directly is shipped, and such a model stays on the user's machine (docs/zoo.md, Publishing, gives the one exception a person decides) |
+/// | `LocalOnly` | no, nor any model trained on it | requested only at addresses under its original source ([`crate::Artifact::origin`]), after the user accepts its terms (the host's own, or the non-commercial licence), under every policy; by this project's policy neither it nor any model trained on it directly is shipped, and such a model stays on the user's machine (docs/zoo.md, Publishing, says what a person may decide for a model made over another publisher's) |
 /// | `Refused` | no | never; the zoo does not list it either |
 ///
 /// LGPL sits below CC BY-SA because its copyleft is weaker; GPL sits
@@ -63,12 +63,11 @@ pub enum LicenceClass {
     /// fetches it only after the user accepts its terms, under every
     /// policy. A model trained on it is in this class too, so it is never
     /// bundled, checked in, shipped or listed as a shipped model;
-    /// evaluation numbers on it may be recorded, its files not. The one
-    /// exception is a person's decision, never this code's: a model that is
-    /// in the class only through another publisher's permissively licensed
-    /// model it was made over may be published in this repository's
-    /// releases where no licence or terms forbid it (docs/zoo.md,
-    /// Publishing); it keeps this class and its acceptance. These
+    /// evaluation numbers on it may be recorded, its files not. A model made
+    /// over another publisher's model that learned from such data is in
+    /// the class as well, unless the maintainer decides otherwise for it by
+    /// name; its entry then has the class of what it lists in `trained_on`
+    /// and names that data in `attribution` (docs/zoo.md, Publishing). These
     /// rules are this project's policy, which the user agrees to by
     /// accepting ([`LocalOnlyReason::policy`]); for non-commercial data
     /// they go beyond the licences, which allow sharing the data and
@@ -115,10 +114,7 @@ impl LicenceClass {
     /// Whether an artifact of this class may leave the machine of the user
     /// who fetched it or trained it: published, shared, or listed as a
     /// model another user can fetch from somewhere other than the original
-    /// host. False for `LocalOnly` and `Refused`. This is what the tools do
-    /// on their own; a person may still publish a `LocalOnly` artifact
-    /// that is in the class only through an upstream model's lineage
-    /// (docs/zoo.md, Publishing).
+    /// host. False for `LocalOnly` and `Refused`.
     pub const fn may_redistribute(self) -> bool {
         !matches!(self, LicenceClass::LocalOnly | LicenceClass::Refused)
     }

@@ -214,7 +214,7 @@ files were downloaded then, with SHA-512 digests recorded in their entries.
 | [deepset/roberta-base-squad2](https://huggingface.co/deepset/roberta-base-squad2) | `adc3b06f79f797d1c575d5479d6f5efe54a9e3b4` | CC BY 4.0 | [FacebookAI/roberta-base](https://huggingface.co/FacebookAI/roberta-base) (MIT); SQuAD 2.0 (CC BY-SA 4.0, under Datasets) | share-alike, by its training data: in the index, fetched after acceptance; not shipped or bundled; `bundle/recipes/roberta-base-squad2.json` makes a local bundle from it | here, 2026-10-23 |
 | [opensearch-project/opensearch-neural-sparse-encoding-v1](https://huggingface.co/opensearch-project/opensearch-neural-sparse-encoding-v1) | `708f7e68f4aada15c2d59144a5187c521da6d8db` | Apache-2.0 | [google-bert/bert-base-uncased](https://huggingface.co/google-bert/bert-base-uncased) (Apache-2.0); [MS MARCO](https://microsoft.github.io/msmarco/) (Microsoft's terms: non-commercial research only, no intellectual property rights extended; under Datasets) | local-only, by its training data: in the index, fetched from its publisher only after the user accepts MS MARCO's terms; not shipped or bundled; the learned-sparse arm of the SPLATE study (docs/splate.md) | here, 2026-10-24 |
 | [colbert-ir/colbertv2.0](https://huggingface.co/colbert-ir/colbertv2.0) | `c1e84128e85ef755c096a95bdb06b47793b13acf` | MIT | [google-bert/bert-base-uncased](https://huggingface.co/google-bert/bert-base-uncased) (Apache-2.0); [MS MARCO](https://microsoft.github.io/msmarco/) (as above) | local-only, by its training data: in the index, fetched after acceptance the same way; the MaxSim arm of the SPLATE study | here, 2026-10-24 |
-| [sentence-transformers/all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) | `c9745ed1d9f207416be6d2e6f8de32d1f16199bf` | Apache-2.0 | nreimers/MiniLM-L6-H384-uncased (Apache-2.0); the card's training list (21 datasets) includes MS MARCO (as above), SNLI/MultiNLI (CC BY-SA, as `nli-MiniLM2`) and 726M Reddit comment pairs from PolyAI, whose repository ships generation scripts over BigQuery comment tables and no text grant: that input is unconfirmed (`LicenseRef-Unconfirmed`, refused) pending evidence of a corpus-text grant and a project approval (the GoEmotions approval below does not cover it) | never shipped, and not a permissive distillation teacher: MS MARCO makes it local-only and the unconfirmed Reddit input keeps it refused as a shippable model (refused data mixed into a local-only artifact keeps it refused, docs/zoo.md); it stays a local reference that is scored, the reference embedder of the historic eval records, fetched by recipe (`bundle/recipes/all-minilm-l6-v2.json`) | here, 2026-10-26 |
+| [sentence-transformers/all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) | `c9745ed1d9f207416be6d2e6f8de32d1f16199bf` | Apache-2.0 | nreimers/MiniLM-L6-H384-uncased (Apache-2.0); the card's training list (21 datasets) includes MS MARCO (as above), SNLI/MultiNLI (CC BY-SA, as `nli-MiniLM2`) and 726M Reddit comment pairs from PolyAI, whose repository ships generation scripts over BigQuery comment tables and no text grant: that input is unconfirmed (`LicenseRef-Unconfirmed`, refused) pending evidence of a corpus-text grant and a project approval (the GoEmotions approval below does not cover it, and the decision of 2026-12-24 for four heads made over this encoder, below, does not change it) | never shipped, and not a permissive distillation teacher: MS MARCO makes it local-only and the unconfirmed Reddit input keeps it refused as a shippable model (refused data mixed into a local-only artifact keeps it refused, docs/zoo.md); it stays a local reference that is scored, the reference embedder of the historic eval records, fetched by recipe (`bundle/recipes/all-minilm-l6-v2.json`) | here, 2026-10-26 |
 | [cross-encoder/ms-marco-MiniLM-L6-v2](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L6-v2) | `233902d25c440f23af6f7d6e94d2946bac0bee0a` | Apache-2.0 | MiniLMv2-L6 (Apache-2.0 lineage; the card at this revision names `cross-encoder/ms-marco-MiniLM-L12-v2` as its base model); MS MARCO (`sentence-transformers/msmarco`) | local-only, by its training data: in the index (`cross-encoder-ms-marco-minilm-l6-v2`, `COMPONENT_RERANKER`), fetched from its publisher only after the user accepts MS MARCO's terms; its bundle recipe carries the MS MARCO notice with `notice_terms`, so `fetch` requires `--accept-terms` or that acceptance, as `potion-retrieval-32M` already did; the reranker arm of the SPLATE study | here, 2026-10-26; index entry 2026-12-09 |
 | [BAAI/bge-small-en-v1.5](https://huggingface.co/BAAI/bge-small-en-v1.5) | `5c38ec7c405ec4b44b94cc5a9bb96e735b38267a` | MIT | BERT lineage (12 layers, 384 wide); the card does not enumerate fine-tuning data, and the family's report (C-Pack, arXiv 2309.07597) lists MS MARCO, SQuAD and NLI among the fine-tuning corpora | local-only, by its training data: in the index (`baai-bge-small-en-v1.5`, `COMPONENT_DENSE_ENCODER`), fetched from its publisher only after the user accepts MS MARCO's terms; `bundle/recipes/bge-small-en-v1.5.json` makes a local bundle from it; not shipped; its recipes carry the MS MARCO notice with `notice_terms` (2026-12-09), so `fetch` asks first | here, 2026-11-01 |
 | [BAAI/bge-base-en-v1.5](https://huggingface.co/BAAI/bge-base-en-v1.5) | `a5beb1e3e68b9ab74eb54cfd186867f64f240e1a` | MIT | BERT-base lineage; the card does not enumerate fine-tuning data, and the family's reports (C-Pack, arXiv 2309.07597; BGE-M3, arXiv 2402.03216) list MS MARCO, SQuAD and NLI among the fine-tuning corpora | not proven permissive: no per-model data list exists to audit, so it cannot ground a permissive default or teacher until BAAI's per-model mixture is pinned (the maintainer's one exception is `minishlab/potion-base-8M`, below, a decision for that model alone); local-only, by its training data: in the index (`baai-bge-base-en-v1.5`, `COMPONENT_DENSE_ENCODER`), fetched from its publisher only after the user accepts MS MARCO's terms; also fetched by recipe, not shipped; its recipes carry the MS MARCO notice with `notice_terms` (2026-12-09), so `fetch` asks first | here, 2026-10-26; index entry 2026-11-01 |
@@ -246,7 +246,7 @@ entry, with the card or dataset page that describes the data as its terms,
 which puts the checkpoint in `CLASS_LOCAL_ONLY`: fetched only from its
 publisher (`origin`), after the user accepts that page, never bundled,
 checked in or shipped, and any model trained from it stays local unless
-a person decides to publish it (docs/zoo.md, Publishing). It
+the maintainer decides otherwise for it (docs/zoo.md, Publishing). It
 applies to `fastino-gliner2-base-v1`, `urchade-gliner-small-v2.1`,
 `urchade-gliner-multi-v2.1`, `gliner-community-gliner-small-v2.5`, and to `gliner_multi_pii-v1` and GlotLID
 when they are entered. Should the rule change, only the
@@ -521,14 +521,14 @@ No external dataset or checkpoint is added by this audit.
 | Material and provenance | Licence | Project disposition and obligations |
 |---|---|---|
 | [Civil Comments / Jigsaw Unintended Bias in Toxicity Classification (2019)](https://www.tensorflow.org/datasets/catalog/civil_comments), comments from Civil Comments and crowd-labelled toxicity/identity annotations | CC0-1.0, including the underlying comment text according to the publisher's dataset catalogue | `CLASS_PERMISSIVE`: listed in the zoo as `civil-comments` (`KIND_DATASET`, `FORMAT_PARQUET`) from Google's [`google/civil_comments`](https://huggingface.co/datasets/google/civil_comments/tree/f2970eb3a55777454c94069077cc8d9b5866312d) repository at revision `f2970eb3a55777454c94069077cc8d9b5866312d` (`README.md`, `train-00000-of-00002.parquet`, `train-00001-of-00002.parquet`, `validation-00000-of-00001.parquet`, and `test-00000-of-00001.parquet`; checked on 2026-10-25). May train redistributable models and be included in bundles. Record the release, source and digest even though CC0 requires no attribution. This approval does not cover the 2018 Wikipedia challenge or the multilingual challenge. |
-| Civil Comments WILDS subset, `all_data_with_identities.csv` with parent and identity annotations | CC0-1.0 per the [pinned mirror dataset card](https://huggingface.co/datasets/shlomihod/civil-comments-wilds/blob/3fbfeca80bad0f3aec37e72fa07eff222b6e752f/README.md) | `civil-comments-wilds`, `KIND_DATASET`, `FORMAT_CSV`, revision `3fbfeca80bad0f3aec37e72fa07eff222b6e752f`. CSV size 272,542,670 bytes, SHA-256 `403e638c83a225d738a937ff98b61fd0631e30f710d57928c7766d413526b77f`; size, SHA-256 and SHA-512 verified from the downloaded file. This is the source used by the two default-tier `ModernBERT-base` Civil Comments heads (`CLASS_PERMISSIVE`) and the four legacy `all-MiniLM-L6-v2` / `bge-small-en-v1.5` Civil Comments heads (`CLASS_LOCAL_ONLY` via encoder training corpora), separate from Google Parquet. |
-| [GoEmotions](https://github.com/google-research/google-research/tree/7de3624754e2b0f2f505ae496db3ba194bb40be9/goemotions), Google's released Reddit comments with 27 emotion labels plus neutral | **CC-BY-4.0 for data**, Apache-2.0 for source code: the [root README](https://github.com/google-research/google-research/blob/7de3624754e2b0f2f505ae496db3ba194bb40be9/README.md) states the distinction | `CLASS_PERMISSIVE` for this published dataset under the complex sentiment audit approval: listed in the zoo at revision `7de3624754e2b0f2f505ae496db3ba194bb40be9` as `goemotions` (`KIND_DATASET`, `FORMAT_TSV`, the filtered train/dev/test split `train.tsv`, `dev.tsv`, and `test.tsv` with `README.md`, `emotions.txt`, `ekman_mapping.json`, and `sentiment_mapping.json`) and `goemotions-raw` (`KIND_DATASET`, `FORMAT_CSV`, the raw rater annotations `goemotions_1.csv`, `goemotions_2.csv`, and `goemotions_3.csv` at `storage.googleapis.com/gresearch/goemotions/data/full_dataset/`; checked on 2026-10-25). Used to train the default-tier `turbo-en-goemotions-modernbert-base-head-1` (`CLASS_PERMISSIVE`) and the legacy `all-MiniLM-L6-v2` / `bge-small-en-v1.5` emotion heads (`CLASS_LOCAL_ONLY`). Preserve Google Research/Demszky et al. attribution, source and licence links, and describe changes. Record whether raw annotations or the filtered train/dev/test split was used. This does not approve new Reddit collection or unrelated Reddit datasets. |
+| Civil Comments WILDS subset, `all_data_with_identities.csv` with parent and identity annotations | CC0-1.0 per the [pinned mirror dataset card](https://huggingface.co/datasets/shlomihod/civil-comments-wilds/blob/3fbfeca80bad0f3aec37e72fa07eff222b6e752f/README.md) | `civil-comments-wilds`, `KIND_DATASET`, `FORMAT_CSV`, revision `3fbfeca80bad0f3aec37e72fa07eff222b6e752f`. CSV size 272,542,670 bytes, SHA-256 `403e638c83a225d738a937ff98b61fd0631e30f710d57928c7766d413526b77f`; size, SHA-256 and SHA-512 verified from the downloaded file. This is the source used by the two default-tier `ModernBERT-base` Civil Comments heads (`CLASS_PERMISSIVE`) and the four legacy `all-MiniLM-L6-v2` / `bge-small-en-v1.5` Civil Comments heads (`CLASS_PERMISSIVE` by the decision of 2026-12-24, below), separate from Google Parquet. |
+| [GoEmotions](https://github.com/google-research/google-research/tree/7de3624754e2b0f2f505ae496db3ba194bb40be9/goemotions), Google's released Reddit comments with 27 emotion labels plus neutral | **CC-BY-4.0 for data**, Apache-2.0 for source code: the [root README](https://github.com/google-research/google-research/blob/7de3624754e2b0f2f505ae496db3ba194bb40be9/README.md) states the distinction | `CLASS_PERMISSIVE` for this published dataset under the complex sentiment audit approval: listed in the zoo at revision `7de3624754e2b0f2f505ae496db3ba194bb40be9` as `goemotions` (`KIND_DATASET`, `FORMAT_TSV`, the filtered train/dev/test split `train.tsv`, `dev.tsv`, and `test.tsv` with `README.md`, `emotions.txt`, `ekman_mapping.json`, and `sentiment_mapping.json`) and `goemotions-raw` (`KIND_DATASET`, `FORMAT_CSV`, the raw rater annotations `goemotions_1.csv`, `goemotions_2.csv`, and `goemotions_3.csv` at `storage.googleapis.com/gresearch/goemotions/data/full_dataset/`; checked on 2026-10-25). Used to train the default-tier `turbo-en-goemotions-modernbert-base-head-1` (`CLASS_PERMISSIVE`) and the legacy `all-MiniLM-L6-v2` / `bge-small-en-v1.5` emotion heads (`CLASS_PERMISSIVE` by the decision of 2026-12-24, below). Preserve Google Research/Demszky et al. attribution, source and licence links, and describe changes. Record whether raw annotations or the filtered train/dev/test split was used. This does not approve new Reddit collection or unrelated Reddit datasets. |
 | [Jigsaw sentence templates ("bias madlibs")](https://github.com/conversationai/unintended-ml-bias-analysis/tree/1244018d92bed14bd0a2b0197292add67dbac97f), `sentence_templates/en_sentence_templates.csv` and the identity terms of `archive/unintended_ml_bias/new_madlibber/input_data/en/en-us/words.csv`, synthetic sentences built from templates | **CC-BY-4.0 for data**, Apache-2.0 for code: the [README at that commit](https://github.com/conversationai/unintended-ml-bias-analysis/blob/1244018d92bed14bd0a2b0197292add67dbac97f/README.md) states both | `CLASS_PERMISSIVE`: evaluation only for the incivility bias metrics; the files are not in the repository. Credit Jigsaw / Conversation AI with the source link, as `docs/sentiment.md` does where it reports numbers. |
 | [Toxic Spans](https://github.com/ipavlopoulos/toxic_spans/tree/beaf170538df8275c3447b2e26070f2f82e55272) (Pavlopoulos et al., SemEval-2021 Task 5 / ACL 2022), `ACL2022/data/toxic_spans.csv` and `data/comments.csv`, `data/annotations.csv`, `data/spans.csv` over Civil Comments posts | **CC0-1.0**: [`LICENSE` at `beaf170538df8275c3447b2e26070f2f82e55272`](https://github.com/ipavlopoulos/toxic_spans/blob/beaf170538df8275c3447b2e26070f2f82e55272/LICENSE) dedicates the dataset and character-span annotations to the public domain, over CC0-1.0 Civil Comments text | `CLASS_PERMISSIVE`: listed in the zoo as `toxic-spans` (`KIND_DATASET`, `FORMAT_CSV`) at revision `beaf170538df8275c3447b2e26070f2f82e55272` (`LICENSE`, `README.md`, `ACL2022/data/toxic_spans.csv`, `data/comments.csv`, `data/spans.csv`, and `data/annotations.csv`; checked on 2026-10-26). Record the commit (`beaf170538df8275c3447b2e26070f2f82e55272`), file SHA-256 digests, and citation in `docs/sentiment.md`. |
 | Project-authored English incivility vocabulary and phrase rules in `analysis/doccat/src/sentiment/incivility/tables.rs` and `analysis/doccat/src/sentiment/incivility/vocabulary.rs` | Apache-2.0, repository licence | `CLASS_PERMISSIVE`: already in-tree; retain repository notices. The six-label taxonomy is a design reference, not permission to copy an external incivility corpus. |
 | Project-authored aspect seeds and rules in `analysis/doccat/src/sentiment/aspect/tables/`, and pragmatics cues in `analysis/doccat/src/sentiment/pragmatics/tables.rs` | Apache-2.0, repository licence | `CLASS_PERMISSIVE`: may be compiled and shipped, including project-authored regression fixtures. There is no separate reporting lexicon in the current sentiment tree; a future one needs its own provenance entry. Imported VADER scores retain their separate MIT provenance. |
 | VADER vocabulary in `analysis/doccat/src/sentiment/vader_lexicon.txt`, C. J. Hutto; OpenNLP emoji annotations used by the fallback | MIT for VADER; Apache-2.0 for OpenNLP annotations | `CLASS_PERMISSIVE`: already used; retain the VADER copyright and MIT text in `NOTICE`, plus OpenNLP notices. See [sentiment's lexicon description](sentiment.md). |
-| MASC 3.0.0 polarity annotations, including the MPQA annotation layer on MASC text | CC-BY-3.0-US under the MASC release policy above | Existing MASC approval and Twitter-genre exclusion remain in force. An annotation layer called MPQA in MASC does not grant rights to the separate MPQA Opinion Corpus below. The aspect and polarity heads use linked target, attitude, and direct-subjective annotations on 71 documents to train and evaluate the default-tier `turbo-en-masc-3.0.0-modernbert-base-polarity-head-1` (`CLASS_PERMISSIVE`) and `ClassifierHead` aspect-polarity head on `answerdotai/ModernBERT-base` alongside the legacy `turbo-en-masc-3.0.0-aspect-sentiment-1` (`CLASS_LOCAL_ONLY`); retain MASC and MPQA attribution with the head. |
+| MASC 3.0.0 polarity annotations, including the MPQA annotation layer on MASC text | CC-BY-3.0-US under the MASC release policy above | Existing MASC approval and Twitter-genre exclusion remain in force. An annotation layer called MPQA in MASC does not grant rights to the separate MPQA Opinion Corpus below. The aspect and polarity heads use linked target, attitude, and direct-subjective annotations on 71 documents to train and evaluate the default-tier `turbo-en-masc-3.0.0-modernbert-base-polarity-head-1` (`CLASS_PERMISSIVE`) and `ClassifierHead` aspect-polarity head on `answerdotai/ModernBERT-base` alongside the legacy `turbo-en-masc-3.0.0-aspect-sentiment-1` (`CLASS_PERMISSIVE` by the decision of 2026-12-24, below); retain MASC and MPQA attribution with the head. |
 | [Conversational Sarcasm Corpus (CSC)](https://github.com/CoPsyN/CSC), response texts and evaluator sarcasm ratings by Hyewon Jang, Bettina Braun, and Diego Frassinelli | MIT at commit `f11c92b8d54686f64cf1d92766cef07201efb986` | `CLASS_PERMISSIVE`: listed as `csc-conversational-sarcasm-2024` with `data_full.csv` and `LICENSE` pinned by size and both digests. Preserve the MIT notice and cite the authors. Its evaluation aggregates evaluator ratings per response and splits by scenario group; it does not use demographic columns. No head trained on it is registered. |
 
 ### Conditional and excluded datasets
@@ -587,31 +587,43 @@ and digests, without committing source text, raw span-bearing outputs or
 machine-specific locations. This is a project distribution rule, not a
 claim that every dataset licence legally propagates to trained weights.
 
-### Local-only heads in this repository's releases (decision 2026-12-24)
+### Heads made over MiniLM and BGE (decision 2026-12-24)
 
-The rule for publishing is that nothing is published against a
-licence's terms (docs/zoo.md, Publishing). By the maintainer's decision
-of 2026-12-24 the seven heads below stay published in this repository's
-releases and listed in the index. They are local-only through their
-encoders' lineage alone: each is a small head this project trained on
-cleared data over the outputs of an encoder its publisher released under
-a permissive licence, and those encoders were fine-tuned on MS MARCO,
-whose terms grant non-commercial research use only (the encoder rows
-above). The head files hold no MS MARCO data and no encoder weights,
-and no licence or terms in their lineage forbid publishing them. The
-three over `all-MiniLM-L6-v2` also inherit its PolyAI Reddit input,
-whose terms are unconfirmed (its row above); their files hold none of
-that text either, and the decision keeps them published as well.
+By the maintainer's decision of 2026-12-24 the seven heads below are
+`CLASS_PERMISSIVE` and stay published in this repository's releases.
+They were `CLASS_LOCAL_ONLY` before, through their encoders alone. Each
+is a small head under Apache-2.0 that this project trained on permissive
+data, over the outputs of an encoder its publisher released under a
+permissive licence. The files hold no encoder weights and no text or
+other data the encoders were trained on.
 
-Nothing about fetching them changes: each stays `CLASS_LOCAL_ONLY`, with
-its release as its `origin`, so the zoo requests it only there and only
-after the user accepts MS MARCO's terms. None is bundled or checked in,
-`Index::shippable` does not list them, and none is in the default tier:
-there the GoEmotions and Civil Comments heads were replaced by
-`answerdotai/ModernBERT-base` heads (`models-sentiment-1732-1`,
-`CLASS_PERMISSIVE`), and the aspect head is experimental and not the
-default extractor. The decision covers these seven alone; another
-artifact needs its own.
+What the encoders were trained on, which the decision weighed:
+
+- `all-MiniLM-L6-v2` and the BGE family list MS MARCO among their
+  training data, whose terms allow non-commercial research use only (the
+  encoder rows above).
+- `all-MiniLM-L6-v2`, the encoder of four of the seven, also lists
+  PolyAI's Reddit conversational pairs, whose text terms are unconfirmed
+  (`LicenseRef-Unconfirmed`, its row above). They stay unconfirmed: the
+  decision does not find that they allow anything.
+
+Whether such terms reach a model trained on the data, or a head over
+that model, is not settled, and this record does not claim it is. The
+maintainer accepted that lineage for these seven heads, as for
+`minishlab/potion-base-8M` above, on the rule in docs/zoo.md
+(Publishing). So the entries list the head's own data and its encoder in
+`trained_on`, and name MS MARCO, and for the four MiniLM heads the
+Reddit pairs, with their terms in `attribution`, which `turbo-zoo show`
+prints. `analysis/zoo/tests/sentiment_heads.rs` holds the class, the
+empty acceptance list and that text for each head.
+
+A user accepts nothing before fetching one, and a store or an image may
+hold them. The encoders are not covered: `BAAI/bge-small-en-v1.5` stays
+local-only, `all-MiniLM-L6-v2` stays unlisted, and any other artifact
+made over either needs its own decision. The default tier still uses the
+`answerdotai/ModernBERT-base` heads (`models-sentiment-1732-1`), which
+the index lists first, and the aspect head is experimental and not the
+default extractor.
 
 | Head (zoo id) | Release | File, size (bytes), SHA-256 | Encoder (licence) | Head trained on (licence) |
 |---|---|---|---|---|
@@ -643,10 +655,10 @@ data"): requested only at addresses on the original host after the user
 accepts that host's terms, used for local training and evaluation only,
 and never carried, mirrored or checked in. Any model trained on it is
 local-only too and is never shipped; evaluation numbers on it may be
-recorded, the files not. The one exception is a model local-only only
-through an upstream model's lineage, which a person may decide to
-publish (docs/zoo.md, Publishing; the seven heads under "Local-only
-heads in this repository's releases").
+recorded, the files not. A model made over another publisher's model that
+learned from such data is local-only as well, unless the maintainer
+decides otherwise for it by name (docs/zoo.md, Publishing; the seven
+heads under "Heads made over MiniLM and BGE").
 
 An index entry for one of these names `LicenseRef-RestrictedPublic`,
 the host's terms page as `license_terms`, and the publisher's own
@@ -676,8 +688,8 @@ bundled, mirrored or checked in. By accepting, the user agrees to treat
 a model they train on it as non-commercial and keep it on their machine.
 These rules are this project's policy; the licences themselves allow
 sharing the data and adapted material for non-commercial purposes. The
-exception for a model local-only only through an upstream model's
-lineage (docs/zoo.md, Publishing) applies here as well.
+maintainer's decision for a model made over another publisher's model
+(docs/zoo.md, Publishing) is the only exception.
 
 Data that is also no-derivatives (CC BY-NC-ND 4.0) stays refused, as
 CC BY-ND 4.0 data does. That is this project's default (2026-10-14), not

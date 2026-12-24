@@ -47,7 +47,7 @@ const MODERNBERT_SENTIMENT_HEADS: [&str; 4] = [
 /// Legacy `all-MiniLM-L6-v2` and `bge-small-en-v1.5` sentiment heads (#924,
 /// #926, #888), reclassified to `CLASS_LOCAL_ONLY` via MS MARCO in their
 /// encoder training lineages (#1732).
-const LEGACY_MSMARCO_SENTIMENT_HEADS: [&str; 7] = [
+const LEGACY_SENTIMENT_HEADS: [&str; 7] = [
     "turbo-en-masc-3.0.0-aspect-sentiment-1",
     "turbo-en-goemotions-minilm-l6-v2-head-1",
     "turbo-en-goemotions-bge-small-en-v1.5-head-1",
@@ -178,7 +178,7 @@ fn the_builtin_catalogue_preserves_supported_artifacts() {
         BTreeSet::from([OPEN_SPAN_HEAD, MASC_POS, MASC_POS_BILSTM2, COREF_HEAD, PII_HEAD].map(str::to_owned));
     expected.extend(MODERNBERT_SENTIMENT_HEADS.map(str::to_owned));
     expected.extend(EWT_SYNTAX.map(str::to_owned));
-    expected.extend(LEGACY_MSMARCO_SENTIMENT_HEADS.map(str::to_owned));
+    expected.extend(LEGACY_SENTIMENT_HEADS.map(str::to_owned));
     expected.extend(CHECKPOINTS.map(str::to_owned));
     expected.extend(SHARE_ALIKE_CHECKPOINTS.map(str::to_owned));
     expected.extend(LOCAL_CHECKPOINTS.map(str::to_owned));
@@ -204,6 +204,7 @@ fn the_remaining_artifacts_keep_their_licence_requirements() {
             || LEXICONS.contains(&a.id.as_str())
             || EVAL_SETS.contains(&a.id.as_str())
             || DATASETS.contains(&a.id.as_str())
+            || LEGACY_SENTIMENT_HEADS.contains(&a.id.as_str())
         {
             assert!(needs.is_empty(), "{}", a.id);
         } else if a.id.as_str() == SHARE_ALIKE_CHECKPOINTS[0] {
@@ -216,9 +217,7 @@ fn the_remaining_artifacts_keep_their_licence_requirements() {
                 "{}",
                 a.id
             );
-        } else if RETRIEVAL_CHECKPOINTS.contains(&a.id.as_str())
-            || LEGACY_MSMARCO_SENTIMENT_HEADS.contains(&a.id.as_str())
-        {
+        } else if RETRIEVAL_CHECKPOINTS.contains(&a.id.as_str()) {
             assert_eq!(
                 needs,
                 [turbo_zoo::Requirement {
