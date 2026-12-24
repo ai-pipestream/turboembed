@@ -19,12 +19,8 @@ pub static SPANISH_UNITS: SpanishUnits = SpanishUnits { lexicon: OnceLock::new()
 
 /// Whether `word`, in the lexer's lookup form, names a Spanish measure
 /// or currency unit: the guard the signed-year bound reads (`> 2016 km`).
-/// A degree spelling the grammar reads only with its sign (`ok`) and a
-/// currency with no conventional currency (`peso`) name no unit for the
-/// guard either, as the query's quantity layer keeps no claim for them,
-/// so the signed year keeps its bound there.
-pub(crate) fn measure_unit_word(word: &str, raw: &str) -> bool {
-    crate::unit::is_measure_word(lexicon::WORDS, word, raw)
+pub(crate) fn measure_unit_word(word: &str) -> bool {
+    crate::unit::is_measure_word(lexicon::WORDS, word)
 }
 static RULES: OnceLock<Vec<Rule>> = OnceLock::new();
 

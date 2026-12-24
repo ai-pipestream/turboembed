@@ -38,7 +38,7 @@ fn article_names_no_time(c: &Ctx<'_>) -> bool {
     amount
         && c.after().is_some_and(|next| {
             c.joins_previous(next)
-                && (c.punct(next) == Some('%') || crate::lang::en::unit::measure_unit_word(c.word(next), c.raw(next)))
+                && (c.punct(next) == Some('%') || crate::lang::en::unit::measure_unit_word(c.word(next)))
         })
 }
 

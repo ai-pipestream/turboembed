@@ -84,26 +84,6 @@ fn apart(lang: &str, rows: &[Apart]) {
     assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
 
-/// Each row reads its document readings in a document and every query
-/// filter of any kind; every miss is listed.
-fn claims(lang: &str, rows: &[Apart]) {
-    let reference = DateTime::parse("2026-07-14T00:00").unwrap();
-    let (document, query) = (document(lang), query(lang));
-    let mut misses = Vec::new();
-    for &(text, want_doc, want_query) in rows {
-        let times = document.find(text, ViewId::SOURCE, Some(reference));
-        let doc: Vec<(&str, Relation)> =
-            times.spans.iter().map(|(i, span)| (&text[span.range()], times.get(i).modifier.relation)).collect();
-        let plan = query.analyze(text).unwrap();
-        let filters: Vec<(&str, QueryComparisonOp)> =
-            plan.filters.iter().map(|f| (f.surface.as_str(), f.comparison)).collect();
-        if doc != want_doc || filters != want_query {
-            misses.push(format!("{lang} {text:?}: document {doc:?}, query {filters:?}"));
-        }
-    }
-    assert!(misses.is_empty(), "{}", misses.join("\n"));
-}
-
 /// A relation word stays on its paragraph on both paths: a blank line,
 /// U+2029 or a doubled line break after the word or its article leaves
 /// the point plain, and one line break keeps the bound, as the document
@@ -197,65 +177,6 @@ fn a_sign_before_a_year_unit_compares_nothing() {
         ],
     );
     check("es", &[("> 2016", &[("> 2016", After, Gte)])]);
-}
-
-/// A `>` or `<` before a bare year keeps its bound when the next word
-/// names a unit only in context, as the query's quantity layer reads the
-/// phrase (#4859): English `won`, `real` and `mark` name money only
-/// after a nation, the Spanish degree spellings (`ok`, `oc`, `of`, `o`)
-/// are temperatures only with their sign, and a currency with no
-/// conventional currency (`peso`, `franc`) reaches neither the
-/// quantities nor the money layer on either path. The nation-qualified
-/// phrases (`korean won`) and `>=` keep their readings as before, and
-/// the genuine quantity readings keep theirs: `> 2016 km` still
-/// compares nothing on both paths, `> 2016 ºk` and `> 2016 grados`
-/// claim a quantity on both paths, and `usd`, `euro` and `euros` keep
-/// their own path's claim.
-#[test]
-fn a_sign_before_a_year_homograph_keeps_its_bound() {
-    use QueryComparisonOp::{Gte, Lt};
-    use Relation::{After, Before, None as Plain, Since};
-    check(
-        "en",
-        &[
-            ("films > 2016 won awards", &[("> 2016", After, Gte)]),
-            ("< 2016 real", &[("< 2016", Before, Lt)]),
-            ("> 2016 mark", &[("> 2016", After, Gte)]),
-            ("> 2016 liras", &[("> 2016", After, Gte)]),
-            // A nation-qualified currency and a currency with no
-            // conventional currency compare like the query: not at all.
-            ("films > 2016 korean won awards", &[("> 2016", After, Gte)]),
-            ("films > 2016 francs", &[("> 2016", After, Gte)]),
-            // `>=` and `<=` never read the guard.
-            (">= 2016 won", &[(">= 2016", Since, Gte)]),
-        ],
-    );
-    check(
-        "es",
-        &[
-            ("> 2016 ok", &[("> 2016", After, Gte)]),
-            ("> 2016 peso", &[("> 2016", After, Gte)]),
-            ("> 2016 pesos", &[("> 2016", After, Gte)]),
-            // The sign apart from its degree spelling compares nothing.
-            ("> 2016 \u{ba} ok", &[("> 2016", After, Gte)]),
-        ],
-    );
-    check("nl", &[("> 2016 \u{ba}c", &[("> 2016", After, Gte)])]);
-    claims(
-        "en",
-        &[
-            ("films > 2016 dollars", &[("2016", Plain)], &[("> 2016 dollars", QueryComparisonOp::Gt)]),
-            ("> 2016 usd", &[("> 2016", After)], &[("> 2016 usd", QueryComparisonOp::Gt)]),
-        ],
-    );
-    claims("nl", &[("> 2016 euro", &[("2016", Plain)], &[("> 2016 euro", QueryComparisonOp::Gt)])]);
-    claims(
-        "es",
-        &[
-            ("> 2016 \u{ba}k", &[("2016", Plain)], &[("> 2016 \u{ba}k", QueryComparisonOp::Gt)]),
-            ("> 2016 grados", &[("2016", Plain)], &[("> 2016 grados", QueryComparisonOp::Gt)]),
-        ],
-    );
 }
 
 /// The query's own time annotator, the second public query API, reads
