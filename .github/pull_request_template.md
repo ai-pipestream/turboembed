@@ -66,6 +66,10 @@ Review and merge:
 
 - [ ] Ready for review only when the work is done (AGENTS.md, "Two ways
       into main"). A pull request is opened only for work meant to merge.
+- [ ] The Red/Green receipt above names the tests that cover the change
+      and the run at a named commit where they passed. A reviewer passes
+      it only after checking that those tests exercise the behaviour and
+      its edge cases.
 - [ ] Straight to main: two adversary reviewers each post
       `ROLE: REVIEWER (<model>)` and `VERDICT: PASS (<model>)` naming this
       pull request's current head, with no open `VERDICT: BLOCK`, and CI
