@@ -43,6 +43,11 @@ fn none(text: &str) {
     assert!(f.is_empty(), "{text}: {f:?}");
 }
 
+fn none_at(text: &str, at: &str) {
+    let f = found(text, at);
+    assert!(f.is_empty(), "{text}: {f:?}");
+}
+
 #[test]
 fn clock_times() {
     assert_eq!(one("Me voy a las cinco"), "cinco|time|T05|");
@@ -380,6 +385,41 @@ fn a_clock_before_por_la_keeps_the_clock_in_the_part() {
         let want: Vec<String> = want.iter().map(|row| row.to_string()).collect();
         assert_eq!(found(text, at), want, "{text}");
     }
+}
+
+/// A bare clock before `por la <parte>` stands alone when a skipped
+/// address chunk or a paragraph break between them refuses the #4019
+/// composite: the clock keeps its own mention beside the part, as the
+/// `de la` sibling and the day-plus-part rows already do (#4041). A
+/// visible word or one line break in the gap changes nothing, no-gap
+/// text still composes one clock, and the `por ciento` and `por favor`
+/// controls are unchanged.
+#[test]
+fn a_gap_before_por_la_keeps_the_bare_clock() {
+    let at = "2026-07-14T00:00:00";
+    for (text, want) in [
+        ("a las 3 https://x.example/a por la tarde", &["3|time|T03|", "por la tarde|timerange|TEV|"][..]),
+        ("a las 3 https://x.example/a por la mañana", &["3|time|T03|", "por la mañana|timerange|TMO|"][..]),
+        ("a las 15 https://x.example/a por la tarde", &["15|time|T15|", "por la tarde|timerange|TEV|"][..]),
+        ("a las tres https://x.example/a por la tarde", &["tres|time|T03|", "por la tarde|timerange|TEV|"][..]),
+        ("a las 3\n\npor la tarde", &["3|time|T03|", "por la tarde|timerange|TEV|"][..]),
+        ("a las 3\r\n\r\npor la tarde", &["3|time|T03|", "por la tarde|timerange|TEV|"][..]),
+        ("a las 3\u{2029}por la tarde", &["3|time|T03|", "por la tarde|timerange|TEV|"][..]),
+        ("a las 3 https://x.example/a de la tarde", &["3|time|T03|"][..]),
+        ("a las 3 https://x.example/a mañana", &["3|time|T03|", "mañana|date|2026-07-15|"][..]),
+        ("a las 3 gap por la tarde", &["3|time|T03|", "por la tarde|timerange|TEV|"][..]),
+        ("a las 3\npor la tarde", &["3\npor la tarde|time|T15|"][..]),
+        ("a las 3 por la tarde", &["3 por la tarde|time|T15|"][..]),
+        ("a las 3 por favor", &["3|time|T03|"][..]),
+        ("a las 3 por ciento", &[][..]),
+        ("a las 3 mas tarde por la noche", &["3|time|T03|", "mas tarde por la noche|timerange|TNI|end"][..]),
+    ] {
+        let want: Vec<String> = want.iter().map(|row| row.to_string()).collect();
+        assert_eq!(found(text, at), want, "{text}");
+    }
+    // `por la` with no part of the day after it is no composite either;
+    // the bare hour stays suppressed as before.
+    none_at("a las 3 https://x.example/a por la mesa", at);
 }
 
 #[test]

@@ -20,11 +20,14 @@ use turbo_stopword_layers::{StopwordLanguage, Stopwords};
 #[test]
 fn registry_standard_orders_and_validates_format_ids() {
     let mut reg = FormatterRegistry::standard();
-    assert_eq!(reg.len(), 7);
+    assert_eq!(reg.len(), 9);
     assert!(!reg.is_empty());
 
     let ids: Vec<&str> = reg.list().into_iter().map(|d| d.format_id).collect();
-    assert_eq!(ids, vec!["brat", "conllu", "csv", "jsonld", "markdown", "tsv", "warc"]);
+    assert_eq!(
+        ids,
+        vec!["brat", "concepts-csv", "concepts-jsonl", "conllu", "csv", "jsonld", "markdown", "tsv", "warc"]
+    );
 
     for id in &ids {
         let fmt = reg.get(id).expect("standard format exists");
@@ -435,7 +438,7 @@ fn tsv_csv_markdown_jsonld_and_warc_handle_special_chars_and_child_view_projecti
 fn all_builtin_descriptors_stay_well_formed() {
     let reg = FormatterRegistry::standard();
     let descriptors: Vec<OutputFormatDescriptor> = reg.list();
-    assert_eq!(descriptors.len(), 7);
+    assert_eq!(descriptors.len(), 9);
     for d in descriptors {
         assert!(!d.format_id.is_empty());
         assert!(!d.display_name.is_empty());

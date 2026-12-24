@@ -230,6 +230,7 @@ fn open_span_loads_from_zoo_by_id_and_language_and_builtin_index_pins_permissive
         model_type: Default::default(),
         bundle: None,
         files,
+        revisions: Default::default(),
     };
     let index = Index::parse(Index::to_canonical_json(&[artifact]).as_bytes()).unwrap();
     let cache =

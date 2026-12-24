@@ -281,6 +281,16 @@ pub(crate) fn bare_hour_follower_end(text: &str, starts: &[u32], ends: &[u32], t
             return Some(starts.get(noun + 2).map_or(text.len(), |&start| start as usize));
         }
     }
+    // A `por la <part>` beyond the follower is one composite or two
+    // singles: show the grammar the whole part so a join refused across
+    // a skipped address chunk leaves the bare clock standing (#4041).
+    if noun + 2 < ends.len()
+        && is(noun, "por")
+        && is(noun + 1, "la")
+        && crate::spanish_clock::is_day_part(word(noun + 2))
+    {
+        return Some(ends[noun + 2] as usize);
+    }
     if noun < tok_hi {
         return None;
     }

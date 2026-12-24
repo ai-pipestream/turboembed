@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use turbo_zoo::import::{BundleImport, Described};
+use turbo_zoo::import::{BundleImport, Described, add_revision_to, add_to};
 use turbo_zoo::{Artifact, Format, Index, Kind, ModelType};
 
 use super::{Found, find};
@@ -149,6 +149,52 @@ fn an_id_that_names_nothing_is_not_repeated() {
         }
         assert_eq!(e.contains("this build seals no catalogue recipe"), recipes.is_empty(), "{e}");
     }
+    let secret_ref = "secretuser@db.internal.example";
+    let e = find(secret_ref, &zoo(&["tiny-static"]), RECIPES).unwrap_err();
+    assert!(e.contains("not shown") && !e.contains("secretuser") && !e.contains("internal"), "{e}");
+}
+
+#[test]
+fn revision_references_resolve_latest_dated_and_original_bundles_in_find() {
+    let empty = Index::to_canonical_json(&[]);
+    let orig = entry("tiny-bert-bundle", "tiny");
+    let rev1 = entry("tiny-bert-bundle", "tiny");
+    let rev2 = entry("tiny-static-bundle", "tiny");
+    let step0 = add_to(empty.as_bytes(), orig).unwrap();
+    let step1 =
+        add_revision_to(step0.as_bytes(), rev1, "2026-03-01".parse().unwrap(), "Re-seal tiny-bert metadata.").unwrap();
+    let step2 =
+        add_revision_to(step1.as_bytes(), rev2, "2026-04-15".parse().unwrap(), "Switch tiny to static table.").unwrap();
+    let index = Index::parse(step2.as_bytes()).unwrap();
+
+    let model_of = |r: &str| match find(r, &index, &[]) {
+        Ok(Found::Bundle(a)) => (
+            a.bundle.as_ref().unwrap().model.clone(),
+            a.active_revision().map(|n| n.date.to_string()),
+            a.cache_dir_name().into_owned(),
+        ),
+        other => panic!("{r}: {other:?}"),
+    };
+
+    for latest in ["tiny", "tiny@1", "tiny@1-revision-2026-04-15", "turbo-testdata/tiny-bert-static-16"] {
+        assert_eq!(
+            model_of(latest),
+            ("turbo-testdata/tiny-bert-static-16".into(), Some("2026-04-15".into()), "tiny@revision-2026-04-15".into()),
+            "{latest}"
+        );
+    }
+    assert_eq!(
+        model_of("tiny@1-revision-2026-03-01"),
+        ("turboembed/tiny-bert".into(), Some("2026-03-01".into()), "tiny@revision-2026-03-01".into())
+    );
+    assert_eq!(model_of("tiny@1-no-revision"), ("turboembed/tiny-bert".into(), None, "tiny".into()));
+
+    let not_found = find("tiny@1-revision-2099-01-01", &index, &[]).unwrap_err();
+    assert!(not_found.contains("tiny@1-revision-2099-01-01"), "{not_found}");
+    let wrong_ver = find("tiny@2", &index, &[]).unwrap_err();
+    assert!(wrong_ver.contains("tiny@2"), "{wrong_ver}");
+    let bad_date = find("tiny@1-revision-2026-02-29", &index, &[]).unwrap_err();
+    assert!(bad_date.contains("not a YYYY-MM-DD calendar date"), "{bad_date}");
 }
 
 #[cfg(feature = "full")]

@@ -1,19 +1,19 @@
 //! Declarative JSON model configuration (`--config FILE`, `TURBO_KSERVE_CONFIG`).
 //!
-//! Reads a strict RFC 8259 JSON document using [`crate::edge::json::Reader`]
+//! Reads a strict RFC 8259 JSON document using `crate::edge::json::Reader`
 //! with no external JSON crate. The file is read at startup, and again on
 //! SIGHUP or `ReloadConfig` ([`super::Reload`]), and held to
 //! `--max-message-bytes`, the same bound a JSON request body is held to
 //! before that reader sees it. Unknown keys, duplicate keys, invalid values,
 //! and model or batching collisions with CLI flags are refused at parse time.
 //! The optional `profiles` array defines analysis profiles (#3523), read in
-//! [`super::profiles`].
+//! `super::profiles`.
 
 use std::io::Read as _;
 use std::path::Path;
 
 use super::batching::BatchingConfig;
-use super::model::{Device, ModelById, ModelConfig, model_id, parse_precision};
+use super::model::{Device, ModelById, ModelConfig, default_model_name, model_id, parse_precision};
 use super::profiles::{self, ProfileConfig};
 use crate::edge::json::{Bad, Read, Reader};
 
@@ -241,7 +241,7 @@ fn read_model(r: &mut Reader<'_>) -> Read<FileModel> {
         (Some(_), Some(_)) => return Err(Bad("model `bundle` and `id` each name the model; give one".into())),
         (Some(b), None) => b,
         (None, Some(i)) => {
-            name = name.or_else(|| i.rsplit('/').next().map(str::to_owned));
+            name = name.or_else(|| Some(default_model_name(i).to_owned()));
             i.clone()
         }
         (None, None) => return Err(Bad("model `bundle` is required (or `id`)".into())),
