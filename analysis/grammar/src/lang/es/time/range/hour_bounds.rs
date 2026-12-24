@@ -48,7 +48,6 @@ fn part_at(c: &Ctx<'_>, de: usize) -> bool {
         && matches!(c.word(de + 2), "mañana" | "manana" | "tarde" | "noche" | "madrugada")
 }
 
-/// A comparison or range cannot stop just before the unit in `las 9 horas`.
 /// Whether an event counts the whole hours of a `desde` or `hasta` bound
 /// with its unit at `unit` (`hasta las 2 horas de la cirugía`). An hour
 /// past noon, a noun for the day (`de ese día`, `del mismo día`, `de la
@@ -67,15 +66,22 @@ fn event_counts(c: &Ctx<'_>, unit: usize) -> bool {
     }
     const DETERMINERS: &[&str] = &[
         "el", "la", "ese", "esa", "este", "esta", "aquel", "aquella", "mismo", "misma", "primer", "primera", "cada",
-        "dicho", "dicha", "propio", "propia",
+        "dicho", "dicha", "propio", "propia", "segundo", "tercer",
     ];
     while i < c.lexed.len() && i < unit + 5 && DETERMINERS.contains(&c.word(i)) {
         i += 1;
     }
-    !(i < c.lexed.len()
-        && matches!(c.word(i), "día" | "dia" | "víspera" | "vispera" | "jornada" | "fecha" | "fin" | "semana" | "mes"))
+    // A query window can end at the determiner, before its noun.
+    let cut = i == c.lexed.len() && i > unit + 2;
+    !(cut
+        || i < c.lexed.len()
+            && matches!(
+                c.word(i),
+                "día" | "dia" | "víspera" | "vispera" | "jornada" | "fecha" | "fin" | "semana" | "mes"
+            ))
 }
 
+/// A comparison or range cannot stop just before the unit in `las 9 horas`.
 /// A lone bound after `desde` or `hasta` is still a clock (`hasta las 14
 /// horas`), unless the other bound with its own unit is next to it or the
 /// words after the unit count its hours (`hasta las 2 horas de la

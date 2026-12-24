@@ -130,10 +130,33 @@ fn a_portion_or_a_range_in_front_stays_whole() {
         ("nl", "van 1 juli tot 5 juli of eerder", "van 1 juli tot 5 juli", "2026-07-01T00:00", "2026-07-06T00:00"),
         ("es", "finales de julio o antes", "finales de julio", "2026-07-16T00:00", "2026-08-01T00:00"),
         ("es", "del 1 al 5 de julio o anterior", "del 1 al 5 de julio", "2026-07-01T00:00", "2026-07-06T00:00"),
+        // A range that names its month or year once.
+        ("es", "1 al 5 de julio o anterior", "1 al 5 de julio", "2026-07-01T00:00", "2026-07-06T00:00"),
+        ("es", "1-5 de julio o anterior", "1-5 de julio", "2026-07-01T00:00", "2026-07-06T00:00"),
+        ("nl", "1 tot 5 juli of eerder", "1 tot 5 juli", "2026-07-01T00:00", "2026-07-06T00:00"),
+        ("nl", "1-5 juli of eerder", "1-5 juli", "2026-07-01T00:00", "2026-07-06T00:00"),
+        ("nl", "1 t/m 5 juli of eerder", "1 t/m 5 juli", "2026-07-01T00:00", "2026-07-06T00:00"),
+        ("nl", "2010 t/m 2016 of eerder", "2010 t/m 2016", "2010-01-01T00:00", "2017-01-01T00:00"),
+        ("en", "july 1-5, 2016 or earlier", "july 1-5, 2016", "2016-07-01T00:00", "2016-07-06T00:00"),
+        // More portion words.
+        ("en", "later in july or earlier", "later in july", "", ""),
+        ("es", "inicio de 2016 o anterior", "inicio de 2016", "", ""),
+        ("nl", "einde juli of eerder", "einde juli", "", ""),
     ] {
+        let rows = filters(language, query);
+        if start.is_empty() {
+            // Only the surface and the kind of filter are pinned.
+            assert_eq!(rows.len(), 1, "{query}: {rows:?}");
+            assert_eq!((rows[0].0.as_str(), rows[0].1), (surface, range), "{query}");
+        } else {
+            assert_eq!(rows, [(surface.to_owned(), range, Some(local(start)), Some(local(end)))], "{query}");
+        }
+    }
+    // A full date keeps its bound.
+    for (query, end) in [("5 july 2016 or earlier", "2016-07-06T00:00"), ("july 2016 or earlier", "2016-08-01T00:00")] {
         assert_eq!(
-            filters(language, query),
-            [(surface.to_owned(), range, Some(local(start)), Some(local(end)))],
+            filters("en", query),
+            [(query.to_owned(), QueryComparisonOp::Lt, None, Some(local(end)))],
             "{query}"
         );
     }

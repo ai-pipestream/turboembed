@@ -17,8 +17,8 @@ use crate::value::Value;
 pub(super) const FROM: crate::engine::Build = b_since_around;
 
 const HEADS: Heads = Heads {
-    joins: &["tot", "met", "-", "\u{2013}"],
-    nouns: &["begin", "medio", "midden", "half", "eind"],
+    joins: &["tot", "met", "m", "-", "\u{2013}"],
+    nouns: &["begin", "medio", "midden", "half", "halverwege", "eind", "einde"],
     links: &["van", "de", "het"],
 };
 

@@ -6,11 +6,14 @@ use turbo_analysis_layers::Relation;
 
 use super::modifiers::relate;
 use super::{Ctx, DPOINT, MODED, Rule, TimeOfDay, Value, node, plain, rr, word};
+use crate::engine::{Grammar as _, Kind};
+use crate::lang::en::time::{ENGLISH_TIMES, MONTH};
 
 /// The words in front of a point that take it into a larger reading, which
 /// the suffix must not cut: a range join or a portion word right before it
 /// (`july 1 to july 5`, `early july`), and a portion noun before its links
-/// (`the end of the month`).
+/// (`the end of the month`). A day number before the point is the end of a
+/// range that names its month once (`1 al 5 de julio`).
 pub(in crate::lang) struct Heads {
     pub joins: &'static [&'static str],
     pub nouns: &'static [&'static str],
@@ -19,9 +22,13 @@ pub(in crate::lang) struct Heads {
 
 const HEADS: Heads = Heads {
     joins: &["early", "mid", "late", "to", "through", "thru", "-", "\u{2013}", "~"],
-    nouns: &["beginning", "start", "middle", "end"],
-    links: &["of", "the"],
+    nouns: &["beginning", "start", "middle", "end", "later"],
+    links: &["of", "the", "in"],
 };
+
+fn day_number(c: &Ctx<'_>, i: usize) -> bool {
+    c.word(i).parse::<u8>().is_ok_and(|day| (1..=31).contains(&day))
+}
 
 fn headed(c: &Ctx<'_>, heads: &Heads) -> bool {
     let Some(mut p) = c.before() else { return false };
@@ -31,7 +38,7 @@ fn headed(c: &Ctx<'_>, heads: &Heads) -> bool {
     while heads.links.contains(&c.word(p)) && p > 0 && p + 3 > c.start {
         p -= 1;
     }
-    heads.nouns.contains(&c.word(p))
+    heads.nouns.contains(&c.word(p)) || c.lexeme(c.start).kind == Kind::Word && day_number(c, p)
 }
 
 /// The point before the suffix, bounded from above. `or earlier` leaves a
@@ -39,6 +46,17 @@ fn headed(c: &Ctx<'_>, heads: &Heads) -> bool {
 fn b_until_first(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     // A bound already said in front keeps its own reading: `before 2016`.
     if c.before().is_some_and(|p| matches!(c.word(p), "before" | "after" | "since" | "until" | "till" | "by")) {
+        return None;
+    }
+    // The year of a range that is refused as a whole: `1 to 5 july 2016`,
+    // `july 1-5, 2016`, `q1 to q2 2016`.
+    let of_date = |i: usize| {
+        let i = if c.word(i) == "," && i > 0 { i - 1 } else { i };
+        matches!(c.word(i), "q1" | "q2" | "q3" | "q4")
+            || day_number(c, i)
+            || ENGLISH_TIMES.lexicon().lookup(c.word(i)).iter().any(|e| e.dim == MONTH)
+    };
+    if c.lexeme(c.start).kind == Kind::Numeral && c.before().is_some_and(of_date) {
         return None;
     }
     until_first(v, c, &HEADS)

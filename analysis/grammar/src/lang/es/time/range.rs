@@ -220,7 +220,19 @@ fn b_range(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 
 const HEADS: en::Heads = en::Heads {
     joins: &["a", "al", "hasta", "-", "\u{2013}"],
-    nouns: &["principios", "comienzos", "inicios", "mediados", "finales", "fines", "fin", "final"],
+    nouns: &[
+        "principios",
+        "comienzos",
+        "inicios",
+        "inicio",
+        "mediados",
+        "medianos",
+        "finales",
+        "fines",
+        "fin",
+        "final",
+        "ultimos",
+    ],
     links: &["de", "del", "el", "la"],
 };
 
