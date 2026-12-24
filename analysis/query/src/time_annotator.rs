@@ -161,7 +161,7 @@ impl QueryTimeAnnotator {
                 } else {
                     num_time
                         || is_en_time_trigger(tok)
-                        || phrases::present_phrase_end(text, starts, ends, idx)
+                        || (idx > 0 && phrases::present_phrase_end(text, starts, ends, idx))
                         || crate::possessive::heads_counted_quarter(text, starts, ends, idx)
                 };
             any_trigger |= trig;
@@ -169,6 +169,11 @@ impl QueryTimeAnnotator {
         }
         if !any_trigger {
             return Ok(Times::new(view.id()));
+        }
+        if doc_ref.is_none()
+            && let Some(times) = self.whole_phrase(text, view.id())
+        {
+            return Ok(times);
         }
         // The word right after a signed `la` or `las` can spell the hour.
         let after_signed_article = |i: usize| self.is_spanish && preceding_clock_sign(text, starts, ends, i).is_some();

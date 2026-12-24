@@ -1,5 +1,17 @@
 use super::*;
 
+/// Bytes of the longest English common phrase.
+const LONGEST_EN_PHRASE: usize = {
+    let (mut longest, mut i) = (0, 0);
+    while i < COMMON_EN_TIME_PHRASES.len() {
+        if COMMON_EN_TIME_PHRASES[i].len() > longest {
+            longest = COMMON_EN_TIME_PHRASES[i].len();
+        }
+        i += 1;
+    }
+    longest
+};
+
 fn word_at(text: &str, starts: &[u32], ends: &[u32], k: usize, w: &str) -> bool {
     text[starts[k] as usize..ends[k] as usize].eq_ignore_ascii_case(w)
 }
@@ -143,6 +155,21 @@ pub(super) fn build_common_phrases(
 }
 
 impl QueryTimeAnnotator {
+    /// The precomputed mentions of an English query that is one common
+    /// phrase and nothing else (`at the moment`), so it needs no window.
+    pub(super) fn whole_phrase(&self, text: &str, view: turbo_analysis::ViewId) -> Option<Times> {
+        if self.is_spanish || text.len() > LONGEST_EN_PHRASE {
+            return None;
+        }
+        let idx = with_lowercase(text, |lower| self.phrases.binary_search(&lower).ok())?;
+        let (start, end) = self.phrase_ranges[idx];
+        let mut times = Times::new(view);
+        for raw in start..end {
+            times.push(self.common_phrases.get(Ix::new(raw)));
+        }
+        Some(times)
+    }
+
     pub fn english(reference: Option<DateTime>) -> Self {
         Self::build(TimeAnnotator::english_for_queries(), reference, COMMON_EN_TIME_PHRASES, false)
     }
@@ -194,5 +221,30 @@ impl QueryTimeAnnotator {
         }
         self.spanish_default = true;
         self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A phrase alone skips the window; a trailing space sends the same
+    /// words through it. Both give the same filters, in any case.
+    #[test]
+    fn a_phrase_alone_reads_as_it_does_through_its_window() {
+        let reference = crate::Date::new(2026, 7, 14).unwrap();
+        for language in ["en", "nl"] {
+            let builder = crate::OnePassQueryAnalyzer::builder().with_default_language(language);
+            let analyzer = builder.with_reference_date(reference).build().unwrap();
+            for phrase in COMMON_EN_TIME_PHRASES {
+                assert!(phrase.len() <= LONGEST_EN_PHRASE, "{phrase}");
+                for alone in [phrase.to_string(), phrase.to_uppercase()] {
+                    let (short, windowed) =
+                        (analyzer.analyze(&alone).unwrap(), analyzer.analyze(&format!("{alone} ")).unwrap());
+                    assert_eq!(short.filters.len(), 1, "{language}: {alone}: {:?}", short.filters);
+                    assert_eq!(short.filters, windowed.filters, "{language}: {alone}");
+                }
+            }
+        }
     }
 }
