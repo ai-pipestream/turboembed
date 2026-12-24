@@ -5,7 +5,9 @@
 //! nothing, like `after the 15th` in English. Invalid days, clocks,
 //! durations and the month forms keep their readings. Covers the cases
 //! filed as ai-pipestream/turboembed #4179. Holds in both document and
-//! query grammars.
+//! query grammars. The number is a day only where it ends its phrase: a
+//! noun, a unit or an amount sign after it makes it a count or an amount
+//! (#4959).
 
 use turbo_analysis::{Layer, ViewId};
 use turbo_analysis_layers::DateTime;
@@ -89,4 +91,53 @@ fn invalid_days_clocks_durations_and_month_forms_keep_their_readings() {
     // Relative days and weekdays keep their moved-day readings.
     check_both("9 días después de hoy", &[("9 días después de hoy", "2026-07-23")]);
     check_both("9 días después del lunes", &[("9 días después del lunes", "2026-07-29")]);
+}
+
+/// A noun, a unit, a currency or a percent sign after the number makes
+/// it a count or an amount, after `de` and after `del` alike: the move
+/// reads as it does without the number (#4959).
+#[test]
+fn a_number_before_a_noun_or_an_amount_is_no_day_anchor() {
+    for text in [
+        "3 días después de 15 personas",
+        "3 días después de 8 sesiones",
+        "3 días después de quince ataques",
+        "3 días después de 15 euros",
+        "3 días después de 15 €",
+        "3 días después de 15 kilómetros",
+        "3 días después de 15 %",
+        "3 días después del 15 %",
+        "3 días después del 15 por ciento",
+        "3 días después de 15 llegó",
+        "3 días después de 15 a 20 personas",
+        "3 días después de 15 de 5000",
+    ] {
+        let both = [TimeAnnotator::spanish(), TimeAnnotator::spanish_for_queries()];
+        for annotator in both {
+            let times = annotator.find(text, ViewId::SOURCE, DateTime::parse("2026-07-14T00:00"));
+            assert_eq!(times.check(), Ok(()), "{text}");
+            let first = times.spans.iter().next().map(|(i, s)| (&text[s.range()], times.get(i).timex));
+            assert_eq!(first, Some(("3 días después", "2026-07-17")), "{text}");
+        }
+    }
+    check_both("dos semanas antes de 2 partidos", &[("dos semanas", "P2W")]);
+    check_both("dos semanas antes de 15 %", &[("dos semanas", "P2W")]);
+    check_both("dos semanas antes de 2 a 4 partidos", &[("dos semanas", "P2W")]);
+    check_both(
+        "de hoy a 9 días después de 31 capítulos",
+        &[("de hoy a 9 días después", "(2026-07-14,2026-07-23,P9D)")],
+    );
+}
+
+/// Where the number ends its phrase it is the day: before punctuation,
+/// a line break, a second bound with its article, and `de` with a year
+/// or a period.
+#[test]
+fn a_number_that_ends_its_phrase_is_the_day_anchor() {
+    check_both("3 días después de 15, luego", &[("3 días después de 15", "2026-07-18")]);
+    check_both("(3 días después de 15)", &[("3 días después de 15", "2026-07-18")]);
+    check_both("3 días después de 15\notra línea", &[("3 días después de 15", "2026-07-18")]);
+    check_both("3 días después de 15 a las 3", &[("3 días después de 15 a las 3", "2026-07-18T03:00:00")]);
+    check_both("3 días después de 15 de 2020", &[("3 días después de 15", "2026-07-18"), ("2020", "2020")]);
+    check_both("3 días después de 15 de este mes", &[("3 días después de 15", "2026-07-18"), ("este mes", "2026-07")]);
 }

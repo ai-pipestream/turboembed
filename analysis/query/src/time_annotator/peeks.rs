@@ -1,5 +1,6 @@
-//! The word after an English window that the grammar is shown as
-//! context only.
+//! The word beside a window that the grammar is shown as context only.
+
+use crate::spanish_clock::{folded_word_eq, glued_hm_hour};
 
 /// Show the grammar the word or sign after an English window that ends
 /// in `the` and an amount (`after the 1500 meters`, `by the 1/2 inch`,
@@ -50,4 +51,89 @@ pub(super) fn after_workdays(text: &str, starts: &[u32], ends: &[u32], lo: usize
         && crate::spanish_clock::horizontal_gaps(text, starts, ends, hi - 1..hi)
         && token(hi).starts_with(char::is_alphabetic)
         && !turbo_grammar::engine::lexer::in_address(text, starts[hi] as usize, ends[hi] as usize)
+}
+
+/// The start of a Spanish window for the grammar. A window that opens on
+/// a cue and a dotted figure (`desde 3.10`, `después de 3.30`) takes in
+/// the word before it, since after a word of prose the figure versions
+/// or measures that word and is no clock (`python desde 3.10`, `kernel
+/// hasta 6.12`). A negation stays out, as before a date in figures
+/// ([`crate::clock_window::include_word_before_day_range`], which
+/// decides every other window). A window that opens on `de` and an hour
+/// with glued minutes takes in the `a eso` that makes it a clock (`a eso
+/// de 15h30`).
+pub(super) fn spanish_start(text: &str, starts: &[u32], ends: &[u32], lo: usize, hi: usize) -> usize {
+    let token = |i: usize| &text[starts[i] as usize..ends[i] as usize];
+    if lo >= 2
+        && hi >= lo + 2
+        && token(lo).eq_ignore_ascii_case("de")
+        && glued_hm_hour(token(lo + 1))
+        && token(lo - 1).eq_ignore_ascii_case("eso")
+        && token(lo - 2).eq_ignore_ascii_case("a")
+    {
+        return starts[lo - 2] as usize;
+    }
+    let cue = |k: usize| {
+        ["desde", "hasta", "antes", "despues", "de", "del", "a", "partir"].iter().any(|w| folded_word_eq(token(k), w))
+    };
+    let cued_dotted = lo > 0
+        && (lo + 1..hi.min(lo + 4))
+            .find(|&i| !cue(i))
+            .is_some_and(|i| crate::clock_window::dotted_hour(token(i)) && (lo..i).all(cue));
+    let before = if cued_dotted { token(lo - 1) } else { "" };
+    if before.is_empty()
+        || !before.chars().all(char::is_alphabetic)
+        || before.eq_ignore_ascii_case("no")
+        || turbo_grammar::engine::lexer::in_address(text, starts[lo - 1] as usize, ends[lo - 1] as usize)
+    {
+        return crate::clock_window::include_word_before_day_range(text, starts, ends, lo);
+    }
+    starts[lo - 1] as usize
+}
+
+/// Whether a Spanish window ends in an hour with glued minutes, or in
+/// the `de` after one (`a las 2h30`, `más de 2h30 de`). The next two
+/// words can make it a length, as they do after `14 h`: `de vuelo`, `de
+/// la película`.
+pub(super) fn ends_in_glued_clock(text: &str, starts: &[u32], ends: &[u32], lo: usize, hi: usize) -> bool {
+    let token = |i: usize| &text[starts[i] as usize..ends[i] as usize];
+    glued_hm_hour(token(hi - 1))
+        || hi >= lo + 2
+            && (token(hi - 1).eq_ignore_ascii_case("de") || token(hi - 1).eq_ignore_ascii_case("del"))
+            && glued_hm_hour(token(hi - 2))
+}
+
+/// The parse end that shows the Spanish grammar the word or sign after
+/// a window ending in a figure which only that word decides: a dotted
+/// figure after a cue or a sign (`desde 3.30 euros` and `> 15.30 %`
+/// are amounts, `desde 3.30` is a clock) and a number after a move cue (`3 días después de 15
+/// personas` counts people, `3 días después de 15` counts from the
+/// 15th). A sign with no token (`%`, `€`) is seen up to the next token
+/// or the end of the text. A web address stays out.
+pub(super) fn after_spanish_figure(text: &str, starts: &[u32], ends: &[u32], lo: usize, hi: usize) -> Option<usize> {
+    let token = |i: usize| &text[starts[i] as usize..ends[i] as usize];
+    let last = hi - 1;
+    let dotted = crate::clock_window::dotted_hour(token(last))
+        && !(last > 0 && (token(last - 1).eq_ignore_ascii_case("la") || token(last - 1).eq_ignore_ascii_case("las")));
+    // The cue, its particle, and nothing but a day number of at most
+    // three words after them (`15`, `treinta y uno`).
+    let day = |i: usize| {
+        let word = token(i);
+        word.len() <= 2 && word.bytes().all(|b| b.is_ascii_digit())
+            || word.eq_ignore_ascii_case("y")
+            || crate::lang_model::with_lowercase(word, crate::lang_model::is_es_day_number)
+    };
+    let moved = (lo..last.saturating_sub(1)).rev().take(3).any(|cue| {
+        ["despues", "antes", "posterior", "anterior", "partir"].iter().any(|w| folded_word_eq(token(cue), w))
+            && ["de", "del", "a", "al"].iter().any(|w| token(cue + 1).eq_ignore_ascii_case(w))
+            && (cue + 2..=last).all(day)
+    });
+    if !(dotted || moved) {
+        return None;
+    }
+    match starts.get(hi) {
+        Some(&next) if turbo_grammar::engine::lexer::in_address(text, next as usize, ends[hi] as usize) => None,
+        Some(_) => Some(ends[hi] as usize),
+        None => ((ends[last] as usize) < text.len()).then_some(text.len()),
+    }
 }
