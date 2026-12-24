@@ -204,13 +204,13 @@ first layer once untimed, which builds its kernels, then five times timed
 from the host, each run waited for. The least time ranks, and the
 challenger replaces the incumbent (the cached choice, else the default)
 only when 5% faster. A variant whose median is more than 25% above its
-least is timed again, up to three times in all; still apart, the device
-is shared or throttling, and the session keeps the incumbent, reports
-`default`, is not cached, and an INFO line says so. The budget
-(docs/autotune.md) counts the timed runs alone; past it, what is left is
-not timed. A measured session reports `measured` and logs at INFO
-`levelzero device <n>: linear layers chosen in <ms> ms: <choice> (<bin>,
-a layer: own <ms> ms, onednn <ms> ms)`.
+least is timed again while the budget lasts, up to three times in all;
+still apart, the device is shared or throttling, and the session keeps
+the incumbent, reports `default`, is not cached, and an INFO line says
+so. The budget (docs/autotune.md) counts the timed runs alone; past it,
+what is left is not timed. A measured session reports `measured` and logs
+at INFO `levelzero device <n>: linear layers chosen in <ms> ms: <choice>
+(<bin>, a layer: own <ms> ms, onednn <ms> ms)`.
 
 ## What it does
 
