@@ -301,7 +301,8 @@ fn a_glued_an_before_a_second_is_no_day() {
         &["en"],
         &[
             ("an-2nd after 5pm", vec![("after 5pm", Gt, tod("17:00:00"), None)], "2nd"),
-            ("an-second after 5pm", vec![("after 5pm", Gt, tod("17:00:00"), None)], "second"),
+            // The spelled word is the unit, moved by one second as `a-second` is (#4059).
+            ("an-second after 5pm", vec![("an-second after 5pm", Range, tod("17:00:01"), tod("17:00:02"))], ""),
             ("an 2nd after 5pm", vec![("after 5pm", Gt, tod("17:00:00"), None)], "2nd"),
             ("a-2nd after 5pm", vec![("after 5pm", Gt, tod("17:00:00"), None)], "2nd"),
         ],

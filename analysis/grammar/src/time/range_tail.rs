@@ -37,10 +37,10 @@ pub(crate) enum RangeHead {
 /// What `reading` leaves after `range`, a range of whole days whose last
 /// day `reading` starts on.
 pub(crate) fn range_tail(range: TimeValue, reading: TimeValue) -> RangeTail {
-    let TimeValue::Range { range: Range::Between { start, end, .. }, modifier } = range else {
+    let TimeValue::Range { range: Range::Between { end, .. }, .. } = range else {
         return RangeTail::Keep;
     };
-    if !modifier.is_none() || !whole_day(start) || !whole_day(end) {
+    if !is_day_range(range) {
         return RangeTail::Keep;
     }
     let (rest, modifier) = match reading {
@@ -57,6 +57,15 @@ pub(crate) fn range_tail(range: TimeValue, reading: TimeValue) -> RangeTail {
         _ => return RangeTail::Keep,
     };
     if modifier.is_none() { RangeTail::Rest(rest) } else { RangeTail::Drop }
+}
+
+/// Whether `range` is a range of whole days with no modifier, the only
+/// kind of range that [`range_tail`] cuts a reading after.
+pub(crate) fn is_day_range(range: TimeValue) -> bool {
+    let TimeValue::Range { range: Range::Between { start, end, .. }, modifier } = range else {
+        return false;
+    };
+    modifier.is_none() && whole_day(start) && whole_day(end)
 }
 
 /// What `reading`, a bound whose point is a time on the range's first

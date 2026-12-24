@@ -73,5 +73,7 @@ Review and merge:
       and antigravity on a pull request they did not write: such a `PASS`
       counts on a head carrying its own commits, and the other `PASS` then
       comes from an agent with no commit on that head.
-- [ ] CI `check` is green on that head. The second passing reviewer merges
-      with a merge commit, never squash or rebase, and deletes the branch.
+- [ ] CI `check` is green on that head. A change to a device path also has
+      a `DEVICE RUN: PASS (<device>)` report at that head (AGENTS.md). The
+      auto-queue workflow then puts it into the merge queue, which merges
+      with a merge commit and deletes the branch.

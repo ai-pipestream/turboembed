@@ -215,6 +215,7 @@ blobs/sha256/ee46883b4047b0bde705b37de0ed46a666247362f7e6e91e9856e63352ee49af  b
 blobs/sha256/999c75957f18c63cc8026097ff63e61b68c999cb947788df88733a0806bca472  bundle  jackboyla/glirel-large-v0 embedded core encoder-bundle, max_batch 8 (analysis/relation/tests/device_real.rs)
 blobs/sha256/c3a0dbcc13b9f5eec8154563eb3403b8f859254e69fcb202204296f734bcb506  bundle  SaT 1l-sm, xlm-roberta tokenizer bundle (B70 machine)
 blobs/sha256/c6d7bff85891d6b8d36e2e0b2c8572fde5062f76457fbd35898120212f8421fb  bundle  SaT 3l, bge-m3 tokenizer bundle (4080 machine)
+blobs/sha256/870dc3546681f99c60b269473a2765e637144705924dc134edcda2671daccdd2  bundle  segment-any-text/sat-3l contextual quote CPU replay
 blobs/sha256/b5285611dd564973d4b90ce148a5f62aef766ad11859cc62bcb801157309c146  bundle  sentence-transformers/all-MiniLM-L6-v2 static distillation, 256 dims (B70 machine)
 blobs/sha256/311365014225a874972577dabf2fac85f26141613ce42d726a707257038055d4  bundle  BAAI/bge-base-en-v1.5 static distillation, 256 dims (B70 machine)
 blobs/sha256/bec30f885845797c7be22bac5e731de8d30971c8343b2dd41ebb5b2c451e2cf4  bundle  minishlab/potion-base-2M static-1024 build (B70 machine)
@@ -254,3 +255,5 @@ blobs/sha256/141768e2e0c5fc70ef065c6731c583ce5f7e287b18d6d414fb4c753f5d5e942f  b
 blobs/sha256/680fe34dbab084706862b70b1db0d69736dde3e43bc400c419cea3a5e063e772  bundle  BAAI/bge-small-en-v1.5 with the Hailo-8 HEF only (weights, ONNX and hef-hailo8-s128 of bundle/recipes/bge-small-en-v1.5-hailo.json; 218 calibration texts, 16-bit normalizations, #938)
 blobs/sha256/9b04452ff6786f58b37d3efa108b9eeae9c1357b3abb701aa620ef7162e30e40  bundle  BAAI/bge-small-en-v1.5 with the Hailo-10H HEF only (weights, ONNX and hef-hailo10h-s128 of bundle/recipes/bge-small-en-v1.5-hailo.json; Dataflow Compiler 5.5.0, one-row attention bias, 16-bit residual adds and normalizations, #1820)
 blobs/sha256/1af86e54c8ba533edf33c3479ac24af1a17b453866c7b22b60d33345c4050c9c  bundle  sentence-transformers/all-MiniLM-L6-v2 with the Hailo-8 HEF only (S128, 16-bit normalizations, max optimization, docs/hailo.md, #4816)
+blobs/sha256/71f9b5784747834234f888c087d3279843549311de374812dcc59970dda8104a  bundle  sentence-transformers/all-MiniLM-L6-v2 with the Hailo-8L HEF only (S128, 203 calibration texts, 16-bit normalizations, docs/hailo.md, #938)
+blobs/sha256/d9f2d4dc16023f5b94e66906f0e720ba44ddc88e03a04daea3d96ef1d8d344ac  bundle  BAAI/bge-small-en-v1.5 with the Hailo-8L HEF only (weights, ONNX and hef-hailo8l-s128 of bundle/recipes/bge-small-en-v1.5-hailo.json; 218 calibration texts, 16-bit normalizations, docs/hailo.md, #938)
