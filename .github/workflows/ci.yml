@@ -1059,7 +1059,8 @@ jobs:
   check:
     if: "!cancelled() || github.event_name != 'pull_request'"
     needs: [shortcuts, lint, proto, bench-throughput, gate-tests, test, fuzz, features, changes, backends-linux, backends-macos, backends-macos-abandoned, backends-macos-retry, java-jni, parity, static-parity, windows-lint, windows-test, windows-fuzz, windows-core, windows-cuda]
-    # Keep the final result off the runners that build PR test suites.
+    # Without TURBO_CI_POOL, keep the final result off the runners that
+    # build PR test suites.
     runs-on: ${{ vars.TURBO_CI_POOL && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.TURBO_CI_POOL) || github.event_name == 'merge_group' && vars.TURBO_CI_MERGE && fromJSON(vars.TURBO_CI_MERGE) || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR_GATE && fromJSON(vars.TURBO_CI_PR_GATE) || github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v7
