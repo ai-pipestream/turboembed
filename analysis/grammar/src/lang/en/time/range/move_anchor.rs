@@ -185,17 +185,55 @@ pub(super) fn leaves_its_article(c: &Ctx<'_>) -> bool {
         })
 }
 
+/// The first word of the amount that ends at lexeme `amount`: its
+/// earlier amount words and their links belong to it (`twenty` of
+/// `twenty five`, `dos y` of `dos y media`).
+fn amount_start(c: &Ctx<'_>, amount: usize) -> usize {
+    let mut head = amount;
+    while head > 0 && (is_amount_word(c, head - 1) || matches!(c.word(head - 1), "and" | "y" | "en")) {
+        head -= 1;
+    }
+    head
+}
+
+/// Whether a head holds the length whose amount starts at lexeme
+/// `head`, so that the length is no move: a comparison head (`más de 3
+/// días después del lunes hasta el viernes`), one of the shared table
+/// (`a maximum of`, the Dutch caps `maximaal`, `hooguit`, `ten minste`),
+/// or a head a length stands alone under.
+fn held_by_a_head(c: &Ctx<'_>, head: usize) -> bool {
+    const HEAD_WORDS: &[&str] = &[
+        "de", "than", "dan", "more", "less", "fewer", "lower", "higher", "greater", "under", "below", "over", "above",
+        "least", "most", "mas", "menos", "minimo", "maximo", "meer", "minder", "langer", "korter",
+    ];
+    head.checked_sub(1).is_some_and(|h| HEAD_WORDS.contains(&c.word(h)))
+        || comparison_cue(&head_words(&Ctx { start: head, ..*c })).is_some()
+        || length_stands_alone(c, head)
+}
+
+/// Whether the match starts inside a longer amount that a head holds,
+/// at its last word: `five hours after today` of `max twenty five
+/// hours after today to Friday`. The head keeps the whole length and
+/// the range after it ([`starts_at_move_anchor`] asks the same head),
+/// so the last word of the amount starts no move of its own.
+fn starts_inside_a_held_amount(c: &Ctx<'_>) -> bool {
+    let head = amount_start(c, c.start);
+    head < c.start && held_by_a_head(c, head)
+}
+
 /// Whether a move from `point` stands before a range connector as it
 /// stands alone. A range that would start at the move's own anchor day
 /// forms nothing (`36 hours after today to tomorrow` is no range from
 /// today). A move from a clock still leaves the range after it its
 /// start (`3 hours after 5pm to 7pm`), and so does `from` a named day
-/// (`24 hours from Monday to Friday`).
+/// (`24 hours from Monday to Friday`). The last word of an amount under
+/// a head is no move (`max twenty five hours after today to Friday`).
 pub(super) fn stands_before_a_range(c: &Ctx<'_>, point: &Point) -> bool {
     point.time == TimeOfDay::None
         && point.date.is_day()
         && point.shift.is_zero()
         && !length_stands_alone(c, c.start)
+        && !starts_inside_a_held_amount(c)
         && !gives_way_to_range(c)
         && !(c.start..c.end).any(|i| range_keeps_named_day(c.word(i), point.date))
 }
@@ -307,26 +345,11 @@ pub(super) fn starts_at_move_anchor(c: &Ctx<'_>, a: &Value) -> bool {
     if !(amount + 1..=bound).all(|i| c.joins_previous(i)) {
         return false;
     }
-    // A comparison head before the length (`más de 3 días después
-    // del lunes hasta el viernes`) keeps the length as a duration
-    // beside the range from the anchor day, as it always has. The
-    // heads of the shared table count too, so `a maximum of` and the
-    // Dutch caps (`maximaal`, `hooguit`, `ten minste`) keep it as the
-    // English and Spanish ones do.
-    const HEAD_WORDS: &[&str] = &[
-        "de", "than", "dan", "more", "less", "fewer", "lower", "higher", "greater", "under", "below", "over", "above",
-        "least", "most", "mas", "menos", "minimo", "maximo", "meer", "minder", "langer", "korter",
-    ];
-    let mut head = amount;
-    while head > 0 && (is_amount_word(c, head - 1) || matches!(c.word(head - 1), "and" | "y" | "en")) {
-        head -= 1;
-    }
-    if head.checked_sub(1).is_some_and(|h| HEAD_WORDS.contains(&c.word(h)))
-        || comparison_cue(&head_words(&Ctx { start: head, ..*c })).is_some()
+    // A head before the length keeps it as a duration beside the range
+    // from the anchor day, as it always has, and so does any word
+    // before a length whose relation opens a range of its own.
+    if held_by_a_head(c, amount_start(c, amount)) || (opens_a_range(c.word(relation)) && stands_under_a_word(c, amount))
     {
-        return false;
-    }
-    if length_stands_alone(c, head) || (opens_a_range(c.word(relation)) && stands_under_a_word(c, amount)) {
         return false;
     }
     // Only a move the day-range reading cannot take as its start is

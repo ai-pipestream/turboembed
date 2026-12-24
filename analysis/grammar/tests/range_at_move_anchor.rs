@@ -473,3 +473,36 @@ fn a_cap_or_a_window_head_keeps_the_range_after_its_length() {
         .collect();
     assert_eq!(bare, ["3 uur na vandaag", "tot morgen"]);
 }
+
+/// A move starts at the first word of its amount. Under a head the
+/// last word of a longer amount (`five hours after today` of `max
+/// twenty five hours after today to Friday`) starts none, so the
+/// whole length stands and the range after it keeps its reading.
+/// With no head the whole amount moves.
+#[test]
+fn the_last_word_of_an_amount_starts_no_move_before_a_range() {
+    for (text, want) in [
+        ("max twenty five hours after today to Friday", ["twenty five hours", "today to Friday"]),
+        ("under twenty five hours after today to Friday", ["twenty five hours", "today to Friday"]),
+        ("no later than twenty five hours before today to Friday", ["twenty five hours", "today to Friday"]),
+        ("twenty five hours after today to Friday", ["twenty five hours after today", "Friday"]),
+        ("two and a half hours after today to Friday", ["two and a half hours after today", "Friday"]),
+    ] {
+        let got: Vec<String> =
+            mentions(&TimeAnnotator::english(), text).into_iter().map(|(surface, _)| surface).collect();
+        assert_eq!(got, want, "{text}");
+    }
+    // The two guards ask the same head, so one reading always stands.
+    // Dutch reads only the last word of a spaced `vijf en twintig`, on
+    // main too: under a cap the range stays whole, and with no head the
+    // move stands and the end reads alone, never a length, a bare `na
+    // vandaag` and a bare end.
+    let surfaces = |text: &str| -> Vec<String> {
+        mentions(&TimeAnnotator::dutch(), text).into_iter().map(|(surface, _)| surface).collect()
+    };
+    let capped = surfaces("maximaal vijf en twintig uur na vandaag tot vrijdag");
+    assert_eq!(capped.last().map(String::as_str), Some("vandaag tot vrijdag"), "{capped:?}");
+    let bare = surfaces("vijf en twintig uur na vandaag tot vrijdag");
+    assert_eq!(bare.len(), 2, "{bare:?}");
+    assert_eq!(bare.last().map(String::as_str), Some("tot vrijdag"), "{bare:?}");
+}
