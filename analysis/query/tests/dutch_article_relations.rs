@@ -40,7 +40,7 @@ fn rows(analyzer: &OnePassQueryAnalyzer, query: &str) -> Vec<Row> {
 #[test]
 fn a_relation_before_an_article_and_a_relative_period_keeps_its_bound() {
     use QueryComparisonOp::{Gte, Lt, Range};
-    use Relation::{After, Since, Until};
+    use Relation::{After, Before, Since, Until};
     let nl = analyzer("nl");
     let cases: &[Case] = &[
         ("sinds de vorige week", "sinds de vorige week", Gte, local("2026-07-06T00:00"), None, Since),
@@ -57,6 +57,19 @@ fn a_relation_before_an_article_and_a_relative_period_keeps_its_bound() {
         ("tot de volgende week", "tot de volgende week", Lt, None, local("2026-07-27T00:00"), Until),
         ("tot het volgende jaar", "tot het volgende jaar", Lt, None, local("2028-01-01T00:00"), Until),
         ("sinds de vorige maandag", "sinds de vorige maandag", Gte, local("2026-07-06T00:00"), None, Since),
+        ("tot en met de volgende week", "tot en met de volgende week", Lt, None, local("2026-07-27T00:00"), Until),
+        ("tot en met het volgende jaar", "tot en met het volgende jaar", Lt, None, local("2028-01-01T00:00"), Until),
+        ("tegen de volgende week", "tegen de volgende week", Lt, None, local("2026-07-20T00:00"), Before),
+        ("uiterlijk de volgende week", "uiterlijk de volgende week", Lt, None, local("2026-07-20T00:00"), Before),
+        ("later dan de vorige week", "later dan de vorige week", Gte, local("2026-07-13T00:00"), None, After),
+        (
+            "rond de vorige maand",
+            "rond de vorige maand",
+            Range,
+            local("2026-06-01T00:00"),
+            local("2026-07-01T00:00"),
+            Relation::Approx,
+        ),
         // `voor de komende week` is "for the coming week" (Recognizers-Text
         // Dutch DateTimeModel), so `voor` takes no article.
         (

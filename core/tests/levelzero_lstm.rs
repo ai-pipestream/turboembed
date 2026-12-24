@@ -2,7 +2,8 @@
 //! append refused after others were queued leaves nothing running on memory
 //! that is then freed or written, so the next run on the same workspace is
 //! the CPU form's again and every allocation is freed when the LSTMs and
-//! workspaces go. Without a listed device it fails;
+//! workspaces go. Without a listed device, or on one without 2D block
+//! reads, which cannot build the encoder's module (UNSUPPORTED), it fails;
 //! TURBO_TEST_REQUIRE_LEVELZERO=0 lets it say it was skipped, and pass. No
 //! other error is skipped: a driver that is there and did not answer, or
 //! weights the LSTM refuses, fail the test with or without the variable.
@@ -22,18 +23,18 @@ fn values(seed: &mut u64, n: usize, scale: f32) -> Vec<f32> {
         .collect()
 }
 
-/// The LSTM on levelzero device 0, or None after saying the test is
-/// skipped. Only a device that is not listed (DEVICE_NOT_FOUND) is
-/// skipped, and only under TURBO_TEST_REQUIRE_LEVELZERO=0; every other
-/// error fails the test.
-fn skip_missing_device(message: &str) {
+/// What a test does where `why` says levelzero device 0 cannot run the
+/// LSTM: it fails with `why`, unless TURBO_TEST_REQUIRE_LEVELZERO=0 lets
+/// it skip, which it says with `why`.
+fn skip_or_fail(why: &str) {
     assert!(
         turbo_pins::device_skip_allowed("levelzero"),
-        "no LSTM on levelzero device 0 ({message}); TURBO_TEST_REQUIRE_LEVELZERO=0 lets the test skip"
+        "no LSTM on levelzero device 0 ({why}); TURBO_TEST_REQUIRE_LEVELZERO=0 lets the test skip"
     );
-    println!("skipped: no LSTM on levelzero device 0 ({message})");
+    println!("skipped: no LSTM on levelzero device 0 ({why})");
 }
 
+/// The status and the reason of a levelzero device's embed cell at MODEL.
 fn device_capability(ordinal: u32) -> (u32, String) {
     let mut status = 0u32;
     let mut dtype = 0u32;
@@ -59,11 +60,20 @@ fn device_capability(ordinal: u32) -> (u32, String) {
     (status, text)
 }
 
+/// The LSTM on levelzero device 0, or None after saying the test is
+/// skipped. Only a device that is not listed (DEVICE_NOT_FOUND) or one
+/// without 2D block reads, which cannot build the encoder's module
+/// (UNSUPPORTED, with that reason), is skipped, and only under
+/// TURBO_TEST_REQUIRE_LEVELZERO=0; every other error, an UNSUPPORTED for
+/// any other reason included, fails the test.
 fn on_device(input: usize, hidden: usize, dirs: &[Weights<'_>]) -> Option<Lstm> {
     match Lstm::new(Device::LevelZero(0), input, hidden, dirs) {
         Ok(l) => Some(l),
-        Err(e) if e.code == turbo::status::DEVICE_NOT_FOUND => {
-            skip_missing_device(&e.message);
+        Err(e)
+            if e.code == turbo::status::DEVICE_NOT_FOUND
+                || (e.code == turbo::status::UNSUPPORTED && e.message.contains(turbo::levelzero::NO_BLOCK_READS)) =>
+        {
+            skip_or_fail(&e.message);
             None
         }
         Err(e) => panic!("no LSTM on levelzero device 0: {e}"),
@@ -100,8 +110,8 @@ fn refused_weights_fail_the_test_under_the_opt_out() {
 /// A listed device without 2D block reads cannot build the encoder's
 /// module, so the LSTM is refused as UNSUPPORTED with that reason, as the
 /// device's capability cells say, and not as a driver fault with an empty
-/// build log (#4804). A device that builds the module checks nothing more
-/// here; one that is not listed follows `on_device`.
+/// build log (#4804). The cells of a device that builds the module do not
+/// give that reason; one that is not listed follows `on_device`.
 #[test]
 fn a_device_without_block_reads_refuses_the_lstm_with_the_reason() {
     let (input, hidden) = (3, 2);
@@ -112,17 +122,16 @@ fn a_device_without_block_reads_refuses_the_lstm_with_the_reason() {
         Ok(_) => {
             let (status, reason) = device_capability(0);
             assert!(
-                status != turbo::backend::TURBO_CAP_UNSUPPORTED || !reason.contains("2D block reads"),
+                status != turbo::backend::TURBO_CAP_UNSUPPORTED || !reason.contains(turbo::levelzero::NO_BLOCK_READS),
                 "LSTM succeeded while capability reported no 2D block reads: {reason}"
             );
         }
-        Err(e) if e.code == turbo::status::DEVICE_NOT_FOUND => {
-            skip_missing_device(&e.message);
-        }
+        Err(e) if e.code == turbo::status::DEVICE_NOT_FOUND => skip_or_fail(&e.message),
         Err(e) if e.code == turbo::status::UNSUPPORTED => {
             let (status, reason) = device_capability(0);
             assert_eq!(status, turbo::backend::TURBO_CAP_UNSUPPORTED, "{e}");
             assert_eq!(e.message, reason, "{e}");
+            assert!(e.message.contains(turbo::levelzero::NO_BLOCK_READS), "{e}");
         }
         Err(e) => panic!("no LSTM on levelzero device 0: {e}"),
     }

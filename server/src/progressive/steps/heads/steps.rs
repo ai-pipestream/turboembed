@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use turbo_analysis::analyzer::Builder;
 use turbo_analysis::{Annotator, Bound, Edges, Error, Execution, Fnv1a, Groups, Layer as _, ModelRef, Refs, View};
+use turbo_analysis_embed::RunFailure;
 use turbo_analysis_layers::{
     Dependencies, Entities, Lemmas, MorphFeatures, PosTags, Sentences, Subwords, Tokens, WordDependencies, WordLemmas,
     WordPosTags, Words, XPOS_INSTANCE,
@@ -50,8 +51,11 @@ group_layer!(
     WordLemmas => Lemmas,
 );
 
-fn failed(id: &'static str) -> impl Fn(String) -> Error {
-    move |detail| Error::Annotator { annotator: id, detail }
+/// The step `id`'s error for a failure of its read or its decode:
+/// refused for now when the encoder's ask for a session was, else the
+/// step's own failure.
+fn failed(id: &'static str) -> impl Fn(RunFailure) -> Error {
+    move |failure| failure.into_error(id)
 }
 
 /// A step's configuration: its head, the encoder width, and the group's
@@ -114,9 +118,9 @@ impl<L: GroupLayer> Annotator for GroupStep<L> {
     type Writes = (L,);
 
     fn annotate(&self, (view, tokens, subwords, sentences): Refs<'_, Self>) -> Result<Self::Writes, Error> {
-        let run = || {
+        let run = || -> Result<L, RunFailure> {
             let head = layer_head(&self.group, L::STEP)?;
-            L::write(head, &self.group.input(view, tokens, sentences, subwords)?)
+            Ok(L::write(head, &self.group.input(view, tokens, sentences, subwords)?)?)
         };
         run().map(|l| (l,)).map_err(failed(Self::ID))
     }
@@ -145,9 +149,9 @@ impl<L: GroupLayer> Annotator for WordStep<L> {
     type Writes = (L,);
 
     fn annotate(&self, (view, tokens, words, subwords, sentences): Refs<'_, Self>) -> Result<Self::Writes, Error> {
-        let run = || {
+        let run = || -> Result<L, RunFailure> {
             let head = layer_head(&self.group, L::STEP)?;
-            L::write(head, &self.group.word_input(view, tokens, words, sentences, subwords)?)
+            Ok(L::write(head, &self.group.word_input(view, tokens, words, sentences, subwords)?)?)
         };
         run().map(|l| (l,)).map_err(failed(Self::ID))
     }
@@ -182,9 +186,9 @@ impl Annotator for XposStep {
     type Writes = (PosTags,);
 
     fn annotate(&self, (view, tokens, subwords, sentences): Refs<'_, Self>) -> Result<Self::Writes, Error> {
-        let run = || {
+        let run = || -> Result<PosTags, RunFailure> {
             let head = layer_head(&self.group, HeadStep::Xpos)?;
-            PosTags::write(head, &self.group.input(view, tokens, sentences, subwords)?)
+            Ok(PosTags::write(head, &self.group.input(view, tokens, sentences, subwords)?)?)
         };
         run().map(|l| (l,)).map_err(failed(Self::ID))
     }
@@ -207,9 +211,9 @@ impl Annotator for WordXposStep {
     type Writes = (WordPosTags,);
 
     fn annotate(&self, (view, tokens, words, subwords, sentences): Refs<'_, Self>) -> Result<Self::Writes, Error> {
-        let run = || {
+        let run = || -> Result<WordPosTags, RunFailure> {
             let head = layer_head(&self.group, HeadStep::Xpos)?;
-            WordPosTags::write(head, &self.group.word_input(view, tokens, words, sentences, subwords)?)
+            Ok(WordPosTags::write(head, &self.group.word_input(view, tokens, words, sentences, subwords)?)?)
         };
         run().map(|l| (l,)).map_err(failed(Self::ID))
     }
@@ -238,7 +242,7 @@ impl Annotator for SentenceStep {
     type Writes = (Sentences,);
 
     fn annotate(&self, (view, tokens, subwords): Refs<'_, Self>) -> Result<Self::Writes, Error> {
-        let run = || {
+        let run = || -> Result<Sentences, RunFailure> {
             let Head::Sentence { boundary } = layer_head(&self.0, HeadStep::Sentences)? else {
                 return Err("the sentence step's head is not a sentence boundary head".into());
             };
@@ -275,11 +279,11 @@ impl Annotator for SpanStep {
     type Writes = (Entities,);
 
     fn annotate(&self, (view, tokens, subwords, sentences): Refs<'_, Self>) -> Result<Self::Writes, Error> {
-        let run = || {
+        let run = || -> Result<Entities, RunFailure> {
             let GroupHead::Span(head) = self.group.head(HeadStep::Spans)? else { return Err("not a span head".into()) };
             let input = self.group.input(view, tokens, sentences, subwords)?;
             let f = self.group.features_for(HeadStep::Spans, &input)?;
-            head.decode(view, tokens, &input.seqs, &f)
+            Ok(head.decode(view, tokens, &input.seqs, &f)?)
         };
         run().map(|e| (e,)).map_err(failed(Self::ID))
     }
@@ -299,15 +303,16 @@ impl Annotator for RelationStep {
     type Writes = (Relations, Edges<Entities, Entities>);
 
     fn annotate(&self, (view, tokens, entities, subwords, sentences): Refs<'_, Self>) -> Result<Self::Writes, Error> {
-        let run = || {
+        let run = || -> Result<Self::Writes, RunFailure> {
             let GroupHead::Relation(head) = self.group.head(HeadStep::Relations)? else {
                 return Err("not a relation head".into());
             };
             let input = self.group.input(view, tokens, sentences, subwords)?;
             let f = self.group.features_for(HeadStep::Relations, &input)?;
-            head.relations_with(view, tokens, entities, input.seqs.clone(), |places, _| {
+            let made = head.relations_with(view, tokens, entities, input.seqs.clone(), |places, _| {
                 Ok(places.iter().map(|&p| f[p].clone()).collect())
-            })
+            });
+            Ok(made?)
         };
         run().map_err(failed(Self::ID))
     }
