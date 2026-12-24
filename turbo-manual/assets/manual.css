@@ -2081,11 +2081,323 @@ body.manual {
     font-variant-numeric: tabular-nums;
 }
 
+/* `run normalize`, the stage (learn/steptext.ts): a text that passes
+   through its normalization steps. The rail has a stop for each view.
+   The text lies on strips of paper, as a telegram does, with a cell for
+   each character that the page places. When a step runs, the characters
+   it changes leave, the rest closes up, the new ones come in, and then
+   each query that is found is marked from left to right. A query is a
+   filled mark with a line under it and an edit is a dashed frame, so
+   colour is never alone. */
+.nz-figure {
+    --nz-hit: var(--hue-2);
+    /* Lines and signs with some of the text's own colour stand out from the fills too. */
+    --nz-hit-line: color-mix(in srgb, var(--hue-2) 80%, var(--ink));
+    --nz-edit: color-mix(in srgb, var(--hue-5) 85%, var(--ink));
+    --nz-mono: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", "Noto Sans Mono", monospace;
+    /* The one character for "fi" and the two letters must not look the same. */
+    font-variant-ligatures: none;
+}
+
+.nz-box {
+    margin-top: 0.6rem;
+}
+
+.nz-stage {
+    display: grid;
+    gap: 0.8rem 1rem;
+    margin: 0.1rem 0;
+}
+
+/* The rail: a line with a dot for each view, and over it the way back
+   from the last view to the text as sent. */
+.nz-rail {
+    --half: calc(50% / var(--stops));
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(var(--stops), minmax(0, 1fr));
+}
+
+.nz-rail.nz-round {
+    padding-top: 1.75rem;
+}
+
+.nz-track,
+.nz-loop {
+    position: absolute;
+    left: var(--half);
+    right: var(--half);
+}
+
+.nz-track {
+    top: 0.5rem;
+    height: 2px;
+    background: var(--line);
+}
+
+.nz-round .nz-track {
+    top: 2.25rem;
+}
+
+.nz-done {
+    position: absolute;
+    inset: 0;
+    background: var(--link);
+    transform: scaleX(var(--done, 0));
+    transform-origin: 0 50%;
+    transition: transform 700ms cubic-bezier(0.65, 0, 0.35, 1);
+}
+
+.nz-loop,
+.nz-loop::after {
+    border: 2px solid var(--line);
+    border-bottom: 0;
+    border-radius: 0.8rem 0.8rem 0 0;
+}
+
+.nz-loop {
+    top: 0.75rem;
+    height: 1rem;
+}
+
+.nz-loop::after {
+    content: "";
+    position: absolute;
+    inset: -2px -2px 0;
+    border-color: var(--link);
+    clip-path: inset(-2px -2px -2px 101%);
+    transition: clip-path 200ms linear;
+}
+
+.nz-rail.back .nz-loop::after {
+    clip-path: inset(-2px);
+    transition: clip-path 900ms cubic-bezier(0.65, 0, 0.35, 1);
+}
+
+/* The arrowhead over the first stop. */
+.nz-loop::before {
+    content: "";
+    position: absolute;
+    left: -6px;
+    bottom: -4px;
+    border: 5px solid transparent;
+    border-top: 6px solid var(--line);
+    border-bottom: 0;
+    transition: border-top-color 200ms linear;
+}
+
+.nz-rail.back .nz-loop::before {
+    border-top-color: var(--link);
+    transition-delay: 760ms;
+}
+
+.nz-stop,
+.nz-home {
+    display: grid;
+    justify-items: center;
+    min-width: 0;
+    padding: 0 0.1rem 0.15rem;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    color: var(--soft);
+    font: inherit;
+    font-size: 0.8rem;
+    line-height: 1.35;
+    cursor: pointer;
+}
+
+.nz-stop:focus-visible,
+.nz-home:focus-visible,
+.nz-sheet:focus-visible {
+    outline: 2px solid var(--link);
+    outline-offset: 2px;
+}
+
+.nz-node {
+    position: relative;
+    z-index: 1;
+    box-sizing: border-box;
+    width: 0.8rem;
+    height: 0.8rem;
+    margin: 0.15rem 0 0.25rem;
+    border: 2px solid var(--line);
+    border-radius: 50%;
+    background: var(--page);
+    transition: background-color 300ms ease 350ms, border-color 300ms ease 350ms, box-shadow 300ms ease 350ms;
+}
+
+.nz-stop.past .nz-node,
+.nz-stop[aria-selected="true"] .nz-node {
+    border-color: var(--link);
+    background: var(--link);
+}
+
+.nz-stop[aria-selected="true"] .nz-node,
+.nz-stop.again .nz-node {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--link) 25%, transparent);
+}
+
+.nz-name {
+    max-width: 100%;
+    white-space: nowrap;
+}
+
+.nz-many .nz-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.nz-stop[aria-selected="true"] .nz-name,
+.nz-home[aria-selected="true"] .nz-name {
+    color: var(--ink);
+    font-weight: 650;
+}
+
+.nz-size {
+    font-size: 0.92em;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.nz-home {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    z-index: 1;
+    padding: 0.05rem 0.6rem;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--page);
+    width: max-content;
+    transform: translateX(-50%);
+}
+
+.nz-home[aria-selected="true"] {
+    border-color: var(--link);
+}
+
+/* The sheet and its strips. */
+.nz-sheet {
+    position: relative;
+    min-width: 0;
+    /* A long text scrolls in its own sheet, so the clock and the reading line stay near it. */
+    max-height: 36rem;
+    overflow: hidden auto;
+    padding: 0.55rem 0.95rem 0.6rem;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--panel) 75%, var(--page));
+}
+
+.nz-text {
+    position: relative;
+    font: 1rem/2.1 var(--nz-mono);
+    font-variant-ligatures: none;
+    white-space: pre;
+    cursor: default;
+}
+
+.nz-tape,
+.nz-band,
+.nz-c,
+.nz-face {
+    position: absolute;
+    top: 0;
+    left: 0;
+}
+
+.nz-tape {
+    box-sizing: content-box;
+    height: 1.72em;
+    margin: 0.19em 0 0 -0.5em;
+    padding: 0 0.5em;
+    border-radius: 2px;
+    background: var(--page);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--line) 80%, transparent), 0 1px 3px rgba(0, 0, 0, 0.07);
+    opacity: 0;
+    transition: width 760ms cubic-bezier(0.65, 0, 0.35, 1) 320ms, opacity 300ms ease 600ms;
+}
+
+.nz-tape.on {
+    opacity: 1;
+}
+
+.nz-c {
+    height: 2.1em;
+    transition: transform 760ms cubic-bezier(0.65, 0, 0.35, 1) 320ms;
+}
+
+/* A character that changes line crosses the others: it dims on the way. */
+.nz-c.hop {
+    animation: nz-hop 760ms ease 320ms both;
+}
+
 @keyframes nz-hop {
     30%,
     70% {
         opacity: 0.12;
     }
+}
+
+/* On Run the text comes in as a telegraph writes it, a character at a time (--in is when). */
+.typed .nz-c {
+    transition: none;
+    animation: nz-show 60ms linear var(--in, 0ms) both;
+}
+
+.typed .nz-tape {
+    transition: none;
+    animation: nz-sweep var(--for, 0ms) linear var(--in, 0ms) both;
+}
+
+.nz-probe {
+    position: absolute;
+    visibility: hidden;
+}
+
+.nz-probe .nz-face {
+    position: static;
+    display: inline-block;
+}
+
+.nz-face.dot {
+    color: var(--soft);
+}
+
+.nz-face.label b,
+.nz-face.accent b {
+    margin: 0 0.14em;
+    padding: 0.18em 0.32em;
+    border-radius: 0.32em;
+    background: color-mix(in srgb, var(--soft) 17%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--soft) 45%, transparent);
+    font-size: 0.62em;
+    font-weight: 650;
+    letter-spacing: 0.03em;
+    vertical-align: 0.12em;
+}
+
+/* A separate accent on its dotted circle, in the page's own font: a
+   monospace font draws it beside the circle. */
+.nz-face.accent b {
+    padding: 0.02em 0.2em;
+    font: 1em/1 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    letter-spacing: 0;
+    vertical-align: 0;
+}
+
+.nz-face.out {
+    animation: nz-out 300ms ease both;
+}
+
+.nz-face.in {
+    animation: nz-in 460ms cubic-bezier(0.22, 1, 0.36, 1) 240ms both;
+}
+
+/* A label takes room between its neighbours: it comes in when they have made it. */
+.nz-face:is(.label, .accent).in {
+    animation-delay: 860ms;
 }
 
 @keyframes nz-out {
@@ -2100,6 +2412,80 @@ body.manual {
         opacity: 0;
         transform: translateY(0.7em);
     }
+}
+
+/* The marks. */
+.nz-band {
+    box-sizing: border-box;
+    height: 1.5em;
+    margin-top: 0.3em;
+    border-radius: 3px;
+    pointer-events: none;
+    transition: transform 760ms cubic-bezier(0.65, 0, 0.35, 1) 320ms, width 760ms cubic-bezier(0.65, 0, 0.35, 1) 320ms;
+}
+
+.nz-hit {
+    background: color-mix(in srgb, var(--nz-hit) 22%, transparent);
+    box-shadow: inset 0 -2px 0 var(--nz-hit-line);
+}
+
+.nz-edit {
+    z-index: 1;
+    border: 1.5px dashed var(--nz-edit);
+}
+
+.nz-edit.nz-will {
+    border-style: dotted;
+    border-color: color-mix(in srgb, var(--nz-edit) 70%, transparent);
+}
+
+/* A deletion has no characters left to frame: a wedge and a line stand
+   where they were, over the characters on both sides, wide enough to
+   point at. */
+.nz-band.nz-cut {
+    z-index: 2;
+    border: 0;
+    background: none;
+    box-shadow: none;
+}
+
+.nz-cut::before,
+.nz-cut::after {
+    content: "";
+    position: absolute;
+    pointer-events: auto;
+}
+
+.nz-cut::before {
+    top: -0.3em;
+    left: -5px;
+    width: 10px;
+    height: 1.8em;
+    background:
+        conic-gradient(from -40deg at 50% 100%, var(--nz-edit) 80deg, transparent 0) center top / 9px 6px no-repeat,
+        repeating-linear-gradient(var(--nz-edit) 0 3px, transparent 3px 5px) center bottom / 1.5px 1.5em no-repeat;
+}
+
+.nz-cut.lit::after {
+    inset: -0.35em -7px -0.05em;
+    width: 14px;
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--important) 20%, transparent);
+    box-shadow: 0 0 0 2px var(--important);
+    pointer-events: none;
+}
+
+.nz-band.lit:not(.nz-cut) {
+    background: color-mix(in srgb, var(--important) 20%, transparent);
+    box-shadow: 0 0 0 2px var(--important);
+}
+
+.nz-hit.new {
+    animation: nz-sweep 420ms ease-out calc(1000ms + var(--run, 0) * 1.4ms) both;
+}
+
+.nz-edit.new {
+    animation: nz-show 400ms ease 1000ms both;
 }
 
 @keyframes nz-sweep {
@@ -2118,9 +2504,521 @@ body.manual {
     }
 }
 
+/* What a screen reader reads in place of the cells. */
+.nz-spoken {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: pre;
+}
+
+/* The queries, and how many the view has. */
+.nz-tally {
+    margin: 0 0 0.35rem;
+    font-size: 0.9rem;
+    color: var(--soft);
+}
+
+.nz-count {
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+}
+
+.nz-queries {
+    display: grid;
+    gap: 0.35rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+/* A row: the mark, the query, and since when it is found, beside the query or, in a narrow column, under it. */
+.nz-q {
+    display: grid;
+    grid-template-columns: auto minmax(min-content, 1fr) minmax(0, max-content);
+    align-items: baseline;
+    column-gap: 0.5rem;
+    margin: 0;
+    padding: 0.25rem 0.5rem 0.3rem;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--page);
+    cursor: pointer;
+    transition: border-color 300ms ease;
+}
+
+/* The query. Its words stay whole beside what stands there, up to about 16 letters. */
+.nz-word {
+    max-width: 10em;
+    font: 0.86rem/1.35 var(--nz-mono);
+    overflow-wrap: break-word;
+}
+
+/* What stands beside a query, over hidden copies of all it will be: they keep its room. It ends at the row's edge, and takes a second line where the query needs the room. */
+.nz-when {
+    display: grid;
+    justify-items: end;
+    text-align: right;
+    font-size: 0.76rem;
+    line-height: 1.3;
+    color: var(--soft);
+}
+
+.nz-when > * {
+    grid-area: 1 / 1;
+}
+
+.nz-room {
+    visibility: hidden;
+}
+
+.nz-tick {
+    position: relative;
+    box-sizing: border-box;
+    align-self: start;
+    width: 1.05rem;
+    height: 1.05rem;
+    margin-top: 0.12rem;
+    border: 1.5px dashed var(--soft);
+    border-radius: 50%;
+}
+
+.nz-q.on {
+    border-color: color-mix(in srgb, var(--nz-hit) 65%, var(--line));
+}
+
+.nz-q.on .nz-tick {
+    border: 0;
+    background: var(--nz-hit-line);
+}
+
+.nz-q.on .nz-tick::after {
+    content: "";
+    position: absolute;
+    top: 21%;
+    left: 37%;
+    width: 27%;
+    height: 48%;
+    border: solid var(--page);
+    border-width: 0 2px 2px 0;
+    transform: rotate(42deg);
+}
+
+.nz-q.lost .nz-tick {
+    border: 1.5px solid var(--caution);
+}
+
+.nz-q.lost .nz-tick::after {
+    content: "";
+    position: absolute;
+    top: calc(50% - 1px);
+    left: 18%;
+    right: 18%;
+    height: 2px;
+    background: var(--caution);
+}
+
+.nz-q.lost .nz-since {
+    color: var(--caution);
+}
+
+.nz-q.new .nz-tick {
+    animation: nz-pop 420ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
 @keyframes nz-pop {
     from {
         transform: scale(0);
+    }
+}
+
+.nz-q.lit {
+    border-color: var(--important);
+    box-shadow: 0 0 0 1px var(--important);
+    background: color-mix(in srgb, var(--important) 10%, var(--page));
+}
+
+.nz-key {
+    display: inline-block;
+    box-sizing: border-box;
+    width: 1.5em;
+    height: 0.95em;
+    margin-right: 0.4em;
+    border-radius: 2px;
+    vertical-align: -0.12em;
+}
+
+.nz-key-hit {
+    background: color-mix(in srgb, var(--nz-hit) 22%, transparent);
+    box-shadow: inset 0 -2px 0 var(--nz-hit-line);
+}
+
+.nz-key-edit {
+    border: 1.5px dashed var(--nz-edit);
+}
+
+.nz-key-label {
+    width: auto;
+    height: auto;
+    padding: 0.05em 0.35em;
+    background: color-mix(in srgb, var(--soft) 17%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--soft) 45%, transparent);
+    font: 650 0.75em/1.3 var(--nz-mono);
+    vertical-align: 0.05em;
+}
+
+.nz-table th[scope="row"] {
+    font-family: var(--nz-mono);
+    font-size: 0.9em;
+}
+
+.turbo-matrix.nz-table :is(th, td) {
+    padding-inline: 0.45rem;
+}
+
+.nz-table td {
+    transition: background-color 300ms ease;
+}
+
+.nz-table td.nz-now {
+    background: color-mix(in srgb, var(--nz-hit) 20%, transparent);
+    font-weight: 600;
+}
+
+.nz-table tfoot th[scope="row"] {
+    font-family: inherit;
+    font-size: inherit;
+    color: var(--soft);
+}
+
+.nz-table tfoot tr:first-child > * {
+    border-top: 2px solid var(--line);
+}
+
+.nz-stage.still *,
+.nz-stage.still *::before,
+.nz-stage.still *::after {
+    animation: none !important;
+    transition: none !important;
+}
+
+@media (min-width: 760px) {
+    .nz-stage {
+        grid-template-columns: minmax(0, 1fr) 14.2rem;
+        align-items: start;
+    }
+
+    .nz-rail {
+        grid-column: 1 / -1;
+    }
+}
+
+/* In a narrow column, beside the text or on a small phone, what stands beside a query goes under it. */
+@media (max-width: 380px), (min-width: 760px) {
+    .nz-q {
+        grid-template-columns: auto minmax(0, 1fr);
+    }
+
+    .nz-word {
+        max-width: none;
+        overflow-wrap: anywhere;
+    }
+
+    .nz-tick {
+        grid-row: 1 / span 2;
+    }
+
+    .nz-when {
+        grid-column: 2;
+        justify-items: start;
+        text-align: left;
+    }
+}
+
+@media (max-width: 480px) {
+    .nz-stop {
+        padding-inline: 0;
+        font-size: 0.7rem;
+        letter-spacing: -0.01em;
+    }
+
+    .nz-sheet {
+        padding-inline: 0.75rem;
+    }
+
+    .nz-text {
+        font-size: 0.94rem;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .nz-stage *,
+    .nz-stage *::before,
+    .nz-stage *::after,
+    .nz-table td {
+        animation: none;
+        transition: none;
+    }
+}
+
+/* On a small phone the rail is wider and its names are smaller, and one that is still too long is cut. */
+@media (max-width: 400px) {
+    .nz-stop {
+        font-size: 0.66rem;
+    }
+
+    .nz-name {
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+}
+
+@media (max-width: 380px) {
+    .nz-rail {
+        margin-inline: -0.6rem;
+    }
+
+    .nz-stop {
+        font-size: 0.64rem;
+    }
+}
+
+/* High contrast takes the fills away: lines in the system's own colours say the same. */
+@media (forced-colors: active) {
+    .nz-hit,
+    .nz-key-hit {
+        border-bottom: 3px solid Highlight;
+    }
+
+    .nz-cut::before {
+        forced-color-adjust: none;
+        --nz-edit: CanvasText;
+    }
+
+    .nz-done,
+    .nz-stop.past .nz-node,
+    .nz-stop[aria-selected="true"] .nz-node {
+        background: Highlight;
+    }
+
+    .nz-band.lit,
+    .nz-cut.lit::after,
+    .nz-q.lit,
+    .np-pair.lit {
+        outline: 2px solid Highlight;
+    }
+}
+
+/* `run pairs`, the stage (learn/pairrows.ts): a row for each pair, a box
+   for each of its two words. When a step makes them the same bytes the
+   boxes slide together over the sign between them, which turns from
+   "not equal" into "equal". */
+.nz-stage.np-stage {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.np-pairs {
+    display: grid;
+    gap: 0.3rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.np-panel {
+    border-radius: 10px;
+}
+
+.np-panel:focus-visible {
+    outline: 2px solid var(--link);
+    outline-offset: 3px;
+}
+
+.np-pair {
+    --gap: 2.2rem;
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 12.5rem) var(--gap) minmax(0, 12.5rem) 9.6rem;
+    justify-content: center;
+    align-items: center;
+    margin: 0;
+    padding: 0.2rem 0.4rem;
+    border-radius: 10px;
+    cursor: pointer;
+}
+
+.np-word {
+    display: grid;
+    justify-items: center;
+    padding: 0.22rem 0.5rem 0.28rem;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--page);
+    text-align: center;
+    transition:
+        transform 460ms cubic-bezier(0.34, 1.3, 0.64, 1),
+        border-radius 300ms ease,
+        border-color 300ms ease,
+        background-color 300ms ease;
+}
+
+.np-faces {
+    display: grid;
+    max-width: 100%;
+    font: 1.02rem/1.45 var(--nz-mono);
+}
+
+.np-face {
+    grid-area: 1 / 1;
+    overflow-wrap: anywhere;
+}
+
+.np-face.out {
+    animation: nz-out 300ms ease both;
+}
+
+.np-face.in {
+    animation: nz-in 460ms cubic-bezier(0.22, 1, 0.36, 1) 300ms both;
+}
+
+.np-bytes {
+    font-size: 0.74rem;
+    line-height: 1.25;
+    color: var(--soft);
+    font-variant-numeric: tabular-nums;
+}
+
+.np-bytes.in {
+    animation: nz-show 300ms ease 300ms both;
+}
+
+.np-sign {
+    z-index: 1;
+    justify-self: center;
+    width: 1.45rem;
+    height: 1.45rem;
+    fill: transparent;
+    stroke: var(--soft);
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    transition: fill 300ms ease 160ms, stroke 300ms ease 160ms, transform 300ms ease;
+}
+
+.np-sign circle {
+    stroke: none;
+}
+
+.np-not {
+    stroke-dasharray: 15;
+    transition: stroke-dashoffset 260ms ease;
+}
+
+.np-when {
+    padding-left: 0.8rem;
+    font-size: 0.82rem;
+    line-height: 1.3;
+    color: var(--soft);
+}
+
+.np-pair.equal .np-word {
+    border-color: var(--nz-hit-line);
+    background: color-mix(in srgb, var(--nz-hit) 16%, var(--page));
+}
+
+.np-pair.equal .np-a {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+    transform: translateX(calc(var(--gap) / 2));
+}
+
+.np-pair.equal .np-b {
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+    transform: translateX(calc(var(--gap) / -2));
+}
+
+.np-pair.equal .np-sign {
+    fill: var(--nz-hit-line);
+    stroke: var(--page);
+}
+
+.np-pair.equal .np-not {
+    stroke-dashoffset: 15;
+    visibility: hidden;
+    transition: stroke-dashoffset 260ms ease, visibility 0s linear 260ms;
+}
+
+.np-pair.equal .np-when {
+    color: var(--ink);
+}
+
+.np-pair.never .np-word {
+    border-style: dashed;
+}
+
+.np-pair.lit {
+    background: color-mix(in srgb, var(--important) 12%, transparent);
+    box-shadow: inset 0 0 0 1.5px var(--important);
+}
+
+.nz-table .np-other {
+    font-family: var(--nz-mono);
+    font-size: 0.9em;
+}
+
+@media (max-width: 640px) {
+    .np-pair {
+        --gap: 1.7rem;
+        grid-template-columns: minmax(0, 1fr) var(--gap) minmax(0, 1fr) 4.6rem;
+        padding-inline: 0.15rem;
+    }
+
+    .np-word {
+        padding-inline: 0.25rem;
+    }
+
+    .np-faces {
+        font-size: 0.92rem;
+    }
+
+    .np-when {
+        padding-left: 0.5rem;
+        font-size: 0.74rem;
+    }
+
+    /* The sign goes down between the byte counts, where there is room for it. */
+    .np-pair.equal .np-sign {
+        transform: translateY(0.62rem) scale(0.82);
+    }
+}
+
+/* Between a phone and a wide page there is room for "equal since case-fold" on one line. */
+@media (min-width: 481px) and (max-width: 640px) {
+    .np-pair {
+        grid-template-columns: minmax(0, 1fr) var(--gap) minmax(0, 1fr) 8.6rem;
+    }
+}
+
+/* On a small phone the words need the room: how a pair stands goes under it. */
+@media (max-width: 380px) {
+    .np-pair {
+        grid-template-columns: minmax(0, 1fr) var(--gap) minmax(0, 1fr);
+    }
+
+    .np-when {
+        grid-column: 1 / -1;
+        padding: 0.1rem 0 0.15rem;
+        text-align: center;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .np-stage * {
+        animation: none;
+        transition: none;
     }
 }
 

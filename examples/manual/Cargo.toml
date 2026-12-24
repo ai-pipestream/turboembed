@@ -24,6 +24,14 @@ name = "offsets"
 path = "../../manual/examples/offsets.rs"
 
 [[example]]
+name = "normalize"
+path = "../../manual/examples/normalize.rs"
+
+[[example]]
+name = "pairs"
+path = "../../manual/examples/pairs.rs"
+
+[[example]]
 name = "tokens"
 path = "../../manual/examples/tokens.rs"
 

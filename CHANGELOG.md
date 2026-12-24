@@ -1041,6 +1041,20 @@ In what a release holds:
   (`manual/examples/tokens.rs`), held to the library's own sentence
   detector, word tokenizer and subword tokenizer, and the browser run
   holds every number the lesson states to the two models (#4420).
+- The manual's lesson on text normalization
+  (`manual/text/normalization.md`). `run normalize` sends a telegram
+  and the queries of a search through the same normalization steps, and
+  plays the text from step to step, one character to a cell: what each
+  step edits, which queries it makes the search find, and where each of
+  them is in the text as it was sent. The reader changes the steps and
+  their order, or leaves the queries as typed. `run pairs` sends pairs
+  of words through a list of steps and shows after which one the two are
+  the same bytes, if ever. Neither needs a model. Each is a Rust program
+  (`manual/examples/normalize.rs`, `manual/examples/pairs.rs`), and the
+  browser run holds every number the lesson states. A block that reads
+  the escapes in its text now sends the text just as it stands in its
+  box, with the spaces at the ends of its lines and its blank lines
+  (docs/manual.md, A run recipe) (#4430).
 - The manual's figures work under a finger. In every lesson a tap on a
   mark of a picture or on a row of a table reads what pointing at it
   with a mouse reads, and the reading stays when the finger lifts

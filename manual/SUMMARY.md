@@ -10,7 +10,7 @@
 
 - [Tokens, sentences and subwords](text/tokens-sentences-subwords.md)
 - [Stemming, lemmas and stopwords]()
-- [Normalization in depth]()
+- [Normalization in depth](text/normalization.md)
 - [Structure: blocks, tables and key-values]()
 - [Numbers, dates, money and quantities]()
 

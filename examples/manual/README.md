@@ -62,6 +62,23 @@ the text as sent and the view differ, each character as its code point,
 and every word whose bytes as sent are not what the view reads, with
 its place in both. It needs no model.
 
+[`manual/examples/normalize.rs`](../../manual/examples/normalize.rs) is
+`run normalize`: the `--text` lines, joined by line breaks, go to
+`AnalyzeDocumentProgressive` with the normalization steps named by
+`--step`, in their order, and each `--query` goes in a call of its own
+with the same steps, or is looked for as typed with
+`--normalize-query no`. It prints how many queries each view has, and
+each place of each query in the last view and in the text as sent,
+mapped back one view at a time with the library's own `Alignment`. It
+needs no model.
+
+[`manual/examples/pairs.rs`](../../manual/examples/pairs.rs) is
+`run pairs`: the words of every `--pair 'word | word'` go in one call,
+a vertical bar between them, to `AnalyzeDocumentProgressive` with the
+normalization steps named by `--step`. It prints each pair's lengths in
+bytes and the first view in which the two words are the same bytes. It
+needs no model.
+
 [`manual/examples/offsets.rs`](../../manual/examples/offsets.rs) is
 `run offsets`: the same method with `turbo-tokenize:uax29-untyped`
 alone, called three times, the words' places asked for in UTF-8 bytes,
