@@ -112,7 +112,7 @@ the run.
 
 The tokenizer is exposed through the same header (`encode`,
 `encode_pair`, `encode_spans`, `decode`, `count`). WordPiece, Unigram,
-byte-level BPE (GPT-2, Llama 3 and Qwen2 pre-tokenizer patterns) and
+byte-level BPE (GPT-2, Llama 3, Qwen2 and GPT-OSS pre-tokenizer patterns) and
 SentencePiece `.model` files are implemented in the library and checked
 against reference token ids ([tokenizer.md](docs/tokenizer.md)).
 
@@ -171,8 +171,9 @@ GLiREL and POS tagger checkpoints ([bundle.md](docs/bundle.md),
 Recipes in `bundle/recipes/`: embedding encoders all-MiniLM-L6-v2 (with
 static and NPU variants), bge-small-en-v1.5 and bge-base-en-v1.5 (with
 Hailo variants, and a static bge-base), bge-large-en-v1.5, bge-m3 (512
-and 8192 tokens), granite-embedding-30m-english and
-nomic-embed-text-v1.5; the token vector model colbertv2 and the sparse
+and 8192 tokens), granite-embedding-30m-english,
+granite-embedding-small-english-r2, granite-embedding-97m-multilingual-r2
+and nomic-embed-text-v1.5; the token vector model colbertv2 and the sparse
 opensearch-neural-sparse-encoding-v1; the rerankers bge-reranker-base
 and ms-marco-MiniLM-L6-v2; dslim/bert-base-NER, nli-MiniLM2-L6-H768 and
 roberta-base-squad2; the base encoders modernbert-base and

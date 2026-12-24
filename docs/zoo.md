@@ -51,17 +51,25 @@ has no text the file can hold, so its yes is given per start
 
 ### Granite requires an explicit download decision
 
-Users may download
-`ibm-granite/granite-embedding-30m-english` at
-`9b5b096411652ec1189c68fcfb90d0a82c5b45af` after accepting the notice.
+Users may download these Granite encoders after accepting the notice:
+
+| Model | Commit |
+|---|---|
+| `ibm-granite/granite-embedding-30m-english` | `9b5b096411652ec1189c68fcfb90d0a82c5b45af` |
+| `ibm-granite/granite-embedding-small-english-r2` | `2ab6fa8ea2d674564defd37171ae19079b864b33` |
+| `ibm-granite/granite-embedding-97m-multilingual-r2` | `d0638e6c9b1f30388df3fd3187951b547c422883` |
+
 TurboEmbed must not include the weights or generated bundles in releases
 or download them automatically. The distribution rules above still apply.
 
 The project inventory assigns `CLASS_SHARE_ALIKE` due to CC BY-SA training
-inputs. IBM licenses the weights under Apache-2.0. The recipe notice
-also identifies web-scraped and IBM-internal text with no auditable grant.
-The exception permits this named local download after user acceptance;
-it grants no rights to training text and approves no other model.
+inputs. IBM licenses the weights under Apache-2.0 and excludes MS MARCO
+from their training. The R2 models reuse the first generation's training
+data (arXiv 2508.21085 and 2605.13521, section 3.1), so they take the same
+class. Each recipe notice also identifies web-scraped and IBM-internal
+text with no auditable grant. The exception permits these named local
+downloads after user acceptance; it grants no rights to training text
+and approves no other model.
 
 `turbo-bundle fetch` and `make` require acceptance of the notice, even for
 cached inputs. `turbo-fetch.json` saves the notice and acceptance. For a
