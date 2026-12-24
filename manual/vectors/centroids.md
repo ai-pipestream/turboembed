@@ -243,7 +243,7 @@ sentences that do belong lose their labels, as the wager did.
 The examples above came with labels. What if you only have sentences?
 
 **K-means** groups vectors that have no labels. That is called
-**clustering**, each group is a **cluster**, and k is the number of
+**clustering**. Each group is a **cluster**, and k is the number of
 clusters, which you choose. K-means takes k of the sentences as its
 first centroids, then repeats two steps: assign every sentence to its
 nearest centroid, then move each centroid to the average of its
