@@ -27,10 +27,11 @@ pub fn reason(language: &str, file: &str, index: usize) -> Option<&'static str> 
             Some("bare 'percent' / '%' / 'percentage' noun without a number has value: null in upstream")
         }
 
-        // English DateTime (924 / 970)
+        // English DateTime (923 / 970)
         ("English", "DateTimeModel.json", 20) => Some(
             "season with a reference-resolved year is bounded (docs/grammar.md meteorological convention); upstream leaves 'this SUMMER' not resolved (#3931)",
         ),
+        ("English", "DateTimeModel.json", 30) => Some("ungrammatical 'end of the sunday' resolved as 23:59:59 point"),
         ("English", "DateTimeModel.json", 71 | 74) => {
             Some("bare hour '9' in 'from 9 for 2.5 hrs' is ambiguous between AM and PM in the grammar")
         }

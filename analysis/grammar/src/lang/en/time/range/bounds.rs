@@ -58,25 +58,6 @@ pub(in crate::lang) fn b_the_season(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     matches!(date_of(c, &v[0])?, DateSpec::Season { year: YearRef::Abs(_) | YearRef::Rel(_), .. }).then_some(v[0])
 }
 
-/// A day with its article, as a range bound: `after the monday`, `before
-/// the tomorrow`. The one-pass query reader binds a relation across one
-/// article before a day (#3811); this lets a document read the same, so
-/// both paths agree.
-pub(in crate::lang) fn b_the_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let (point, modifier) = any_point(c, &v[0])?;
-    (modifier.is_none() && point.shift.is_zero() && point.date != DateSpec::None && point.time == TimeOfDay::None)
-        .then_some(v[0])
-}
-
-/// A month with its article, as a range bound: `after the july`. The same
-/// one-article reading as [`b_the_day`], for a month name with no day in it.
-pub(in crate::lang) fn b_the_month(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let (point, modifier) = any_point(c, &v[0])?;
-    let month = matches!(point.date, DateSpec::Cal { month, day: 0, weekday: 0, .. } if month > 0)
-        || matches!(point.date, DateSpec::Rel { grain: TimeGrain::Month, .. });
-    (month && modifier.is_none() && point.shift.is_zero() && point.time == TimeOfDay::None).then_some(v[0])
-}
-
 /// A clock time or an hour, as a bound of a clock range.
 pub(in crate::lang) fn b_tpoint(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     clock_of(c, &v[0]).map(|_| v[0])

@@ -94,12 +94,6 @@ fn a_through_cue_before_a_named_date_takes_it_in() {
         ("through july 20, 2027", "through july 20, 2027", Lt, None, Some("2027-07-21")),
         ("through july 20th", "through july 20th", Lt, None, Some("2026-07-21")),
         ("through the 20th of july", "through the 20th of july", Lt, None, Some("2026-07-21")),
-        // A query crosses one article before the named date (#3811), as
-        // the one-pass reader does, whatever noun the article heads:
-        // both paths give the same bound for `through the july 20` alone
-        // and before `report`.
-        ("through the july 20", "through the july 20", Lt, None, Some("2026-07-21")),
-        ("through the july 20 report", "through the july 20", Lt, None, Some("2026-07-21")),
         ("through 7/20", "through 7/20", Lt, None, Some("2026-07-21")),
         ("through q3", "through q3", Lt, None, Some("2026-10-01")),
         ("through july", "through july", Lt, None, Some("2026-08-01")),
@@ -329,9 +323,7 @@ fn a_period_the_next_words_go_on_naming_reads_as_with_no_cue() {
 
 /// With no whole date after it the cue bounds nothing: a bare number, a
 /// length, a count of things and a possessive read as they do with no
-/// cue. (`through the july 20 report` moved to the takes-it-in test with
-/// #3811: a query relation now crosses the article before a day, as the
-/// one-pass reader always has, whatever noun follows.)
+/// cue, and so does a date after an article that belongs to a later noun.
 #[test]
 fn a_through_cue_with_no_date_after_it_bounds_nothing() {
     let rows = [
@@ -343,6 +335,7 @@ fn a_through_cue_with_no_date_after_it_bounds_nothing() {
         ("follow through next steps", "follow next steps"),
         ("go through friday's notes", "go friday's notes"),
         ("walk through the 2027 plan", "walk the 2027 plan"),
+        ("through the july 20 report", "the july 20 report"),
     ];
     let mut wrong = Vec::new();
     for lang in ["en", "es"] {

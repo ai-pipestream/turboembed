@@ -28,9 +28,8 @@ mod fractional;
 pub(super) use bounds::past_cue_hyphen;
 pub(in crate::lang) use bounds::{
     NL_MONTHS, b_days_of, b_edge_point, b_empty, b_for_the_year_to_date, b_moded_to_date, b_month_days,
-    b_period_word_to_date, b_point, b_range, b_range_moded, b_the_day, b_the_decade, b_the_month, b_the_season,
-    b_tpoint, bare_to_date_start, bare_unit_goes_on, counted_ago, counted_move, date_bound, days_of, filled_day_bound,
-    open_day,
+    b_period_word_to_date, b_point, b_range, b_range_moded, b_the_decade, b_the_season, b_tpoint, bare_to_date_start,
+    bare_unit_goes_on, counted_ago, counted_move, date_bound, days_of, filled_day_bound, open_day,
 };
 
 mod clocks;

@@ -34,10 +34,6 @@ static BEFORE_COUNTED: &[Rule] = &[
     rr("dpoint_period", DPOINT, &[node(PERIOD)], b_point),
     rr("dpoint_the_decade", DPOINT, &[word("the"), node(PERIOD)], b_the_decade),
     rr("dpoint_the_season", DPOINT, &[word("the"), node(PERIOD)], b_the_season),
-    // A relation crosses one article before a day or month, as the one-pass
-    // query reader binds it (#3811): `after the tomorrow`, `after the july`.
-    rr("dpoint_the_date", DPOINT, &[word("the"), node(DATE)], b_the_day),
-    rr("dpoint_the_month", DPOINT, &[word("the"), node(MONTHD)], b_the_month),
     rr("dpoint_hol", DPOINT, &[node(HOL)], b_point),
     rr("dpoint_dt", DPOINT, &[node(DT)], b_point),
     rr("dpoint_dtp", DPOINT, &[node(DTP)], b_point),

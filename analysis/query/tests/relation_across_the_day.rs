@@ -1,10 +1,13 @@
 //! A relation word before an article and a day or month name binds the same
 //! bound in the one-pass query plan and in the grammar-backed query profile
 //! (#3811): `after the tomorrow` is on or after the day after the reference
-//! in both paths, as `after tomorrow` is. The article is the grammar's own
-//! in `after the end of the week` and `after the week`; those stay as they
-//! were. A doubled article binds nothing, and a line break may cross between
-//! the relation, the article and the day where a paragraph break may not.
+//! in both paths, as `after tomorrow` is. The relation rules take the
+//! article themselves, so a day with a time keeps its time: `after the
+//! monday at 3pm` is after 15:00 and no whole day. The article is the
+//! grammar's own in `after the end of the week` and `after the week`; those
+//! stay as they were. A doubled article binds nothing, and a line break may
+//! cross between the relation, the article and the day where a paragraph
+//! break may not.
 
 use turbo_analysis_layers::{DAY_SECONDS, Relation};
 use turbo_query::{
@@ -110,6 +113,25 @@ fn the_grammar_owned_article_forms_keep_their_reading() {
     ]);
 }
 
+/// A day with a clock time or a part of the day after the article keeps
+/// it: the bound is that time on that day, and the relation takes the
+/// whole phrase. A rule that read only `the monday` as a point would cut
+/// `at 3pm` off and bound the whole day.
+#[test]
+fn a_day_with_a_time_after_the_article_keeps_its_time() {
+    use QueryComparisonOp::{Gt, Gte, Lt};
+    use Relation::{After, Before, Since};
+    check(&[
+        ("after the monday at 3pm", Gt, local("2026-07-20T15:00"), None, After, false, false),
+        ("since the monday at 3pm", Gte, local("2026-07-20T15:00"), None, Since, true, false),
+        ("prior to the monday at 3pm", Lt, None, local("2026-07-20T15:00"), Before, true, false),
+        ("after the july 20 at noon", Gt, local("2026-07-20T12:00"), None, After, false, false),
+        ("before the monday morning", Lt, None, local("2026-07-20T08:00"), Before, true, false),
+        ("until the monday morning", Lt, None, local("2026-07-20T08:00"), Before, true, false),
+        ("before the friday night", Lt, None, local("2026-07-17T20:00"), Before, true, false),
+    ]);
+}
+
 /// A doubled article binds nothing on either path: the day stays plain,
 /// with the relation words left outside the filter surface.
 #[test]
@@ -135,7 +157,7 @@ fn a_doubled_article_binds_nothing() {
 /// a paragraph break may not. Both paths agree in each case.
 #[test]
 fn line_breaks_and_paragraph_breaks_between_relation_article_and_day() {
-    use QueryComparisonOp::Gte;
+    use QueryComparisonOp::{Gte, Range};
     use Relation::After;
     let bound = local("2026-07-21T00:00");
     for query in ["after the\nmonday", "after\nthe monday", "after\nthe\nmonday"] {
@@ -147,14 +169,20 @@ fn line_breaks_and_paragraph_breaks_between_relation_article_and_day() {
             "profile {query:?}"
         );
     }
-    // A paragraph break stops the grammar-backed profile, as it stops any
-    // document mention; the one-pass plan crosses it, as it already does
-    // for `after\n\ntomorrow`. Each path keeps its own reading.
-    for query in ["after the\n\nmonday", "after\n\nthe monday"] {
+    // A paragraph break stops the relation on both paths, before the
+    // article and after it: the day stays plain, as in `after\n\nmonday`.
+    let (day, next) = (local("2026-07-20T00:00"), bound);
+    for query in ["after the\n\nmonday", "after\n\nthe monday", "after\n\nmonday"] {
         let (analyzer, profile) = on_2026_07_14();
-        let want =
-            ("monday".to_owned(), local("2026-07-20T00:00"), local("2026-07-21T00:00"), Relation::None, true, false);
-        assert_eq!(plan_row(&analyzer, query), (query.to_owned(), Gte, bound, None, After), "one-pass {query:?}");
-        assert_eq!(profile_row(&profile, query), want, "profile {query:?}");
+        assert_eq!(
+            plan_row(&analyzer, query),
+            ("monday".to_owned(), Range, day, next, Relation::None),
+            "one-pass {query:?}"
+        );
+        assert_eq!(
+            profile_row(&profile, query),
+            ("monday".to_owned(), day, next, Relation::None, true, false),
+            "profile {query:?}"
+        );
     }
 }
