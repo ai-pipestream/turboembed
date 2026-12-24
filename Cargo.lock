@@ -2860,6 +2860,7 @@ dependencies = [
  "turbo-client",
  "turbo-kserve",
  "turbo-manual",
+ "turbo-matcher",
  "turbo-pins",
  "turbo-scratch",
  "turbo-sentdetect",

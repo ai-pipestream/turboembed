@@ -80,6 +80,14 @@ name = "lemmas"
 path = "../../manual/examples/lemmas.rs"
 
 [[example]]
+name = "parse"
+path = "../../manual/examples/parse.rs"
+
+[[example]]
+name = "triples"
+path = "../../manual/examples/triples.rs"
+
+[[example]]
 name = "tokens"
 path = "../../manual/examples/tokens.rs"
 
@@ -117,6 +125,11 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
 turbo-client = { path = "../../clients/rust", default-features = false, features = ["grpc"] }
 # The library's own optimizer: the solve example fills its table with it.
 turbo-chunker = { path = "../../analysis/chunker" }
+# The library's own dependency matcher, and the layers it reads: the
+# triples example finds its rows with it.
+turbo-matcher = { path = "../../analysis/matcher" }
+turbo-analysis = { path = "../../analysis/core" }
+turbo-analysis-layers = { path = "../../analysis/layers" }
 
 [dev-dependencies]
 turbo-kserve = { path = "../../server" }
@@ -125,14 +138,12 @@ turbo-manual = { path = "../../turbo-manual" }
 # example's numbers are held to them, and the kmeans example trains with
 # the trainer. The views example walks a word from view to view with the
 # library's own `Alignment` from turbo-analysis.
-turbo-analysis = { path = "../../analysis/core" }
 turbo-analysis-embed = { path = "../../analysis/embed" }
 # The tokens example's sentences, words and pieces are held to the
 # library's own steps, run here as the server runs them: the rule
-# sentence detector, the UAX 29 word tokenizer and the layers they write.
+# sentence detector and the UAX 29 word tokenizer.
 turbo-sentdetect = { path = "../../analysis/sentdetect" }
 turbo-tokenize = { path = "../../analysis/tokenize" }
-turbo-analysis-layers = { path = "../../analysis/layers" }
 # The languages the stems lesson counts: the library's own lists of the
 # ones with a stemmer and of the ones with stopwords.
 turbo-stem = { path = "../../analysis/stem" }

@@ -9,6 +9,7 @@
 pub mod book;
 pub mod lines;
 pub mod samples;
+pub mod trees;
 
 use std::error::Error;
 

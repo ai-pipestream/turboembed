@@ -6,10 +6,12 @@
 // spread over each picture, and at the first, the middle and the last row
 // of each table, they read what a mouse on it reads and then tap the same
 // point. The server is one of their own with the two models the lessons
-// are written about, and a small test model for the block that draws
-// lemmas. The lemmas it gives mean nothing, but a tap reads them all the
-// same. The same pages show that a picture's buttons are next to its
-// sentence.
+// are written about, and a small test model for the blocks that draw
+// lemmas and dependency trees. What it answers means nothing, but a tap
+// reads it all the same. The lesson on trees gets the ones of its own
+// parser in these answers (trees-page.ts), since a table of who did what
+// needs a tree that means something. The same pages show that a
+// picture's buttons are next to its sentence.
 
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
@@ -17,6 +19,8 @@ import { readFileSync } from "node:fs";
 import { chromium, type Browser, type Locator, type Page } from "playwright";
 import { open, openLesson, press, run, scrolled } from "./lesson-page.js";
 import { Stack } from "./stack.js";
+import { PATH as TREES, withTrees } from "./trees-page.js";
+import { DETECTIVE, MASTS, OLD, STORY, TELESCOPE } from "../test/treefixture.js";
 
 const BUNDLES = process.env.TURBO_E2E_LESSON_BUNDLES ?? "";
 const DEVICE = process.env.TURBO_E2E_DEVICE ?? "0";
@@ -201,6 +205,7 @@ for (const path of LESSONS.filter((p) => !ELSEWHERE.includes(p))) {
     const { stack, browser } = await start();
     const errors: string[] = [];
     const page = await open(browser, PHONE, errors);
+    if (TREES === `/learn/${path}`) await withTrees(page, [DETECTIVE, TELESCOPE, MASTS, OLD, ...STORY]);
     await page.goto(`${stack.url}/learn/${path}`);
     await page.waitForFunction(() => [...document.querySelectorAll<HTMLElement>("figure.turbo-block")].every((b) => b.dataset.turboLive));
     const blocks = page.locator("figure.turbo-block:has(button.turbo-run)");

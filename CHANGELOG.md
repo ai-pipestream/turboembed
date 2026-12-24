@@ -1094,6 +1094,22 @@ In what a release holds:
   table. The model of `run lemmas` has a licence to agree to, so its
   numbers are tested only on a server that has it loaded
   (`TURBO_MANUAL_MODELS_SERVER`) (#4421).
+- The manual's lesson on dependency parsing
+  (`manual/syntax/dependency-parsing.md`). `run parse` sends a text to
+  `AnalyzeDocumentProgressive` with the steps that end in
+  `turbo-tagger:dependencies` and plays how the arcs from each head to
+  its dependent come in and the sentence is lifted by its root into a
+  tree, with a box round its subject and one round its object, or round
+  the passive subject and the agent.
+  `run triples` makes a table of who did what from the trees of a story:
+  the verbs with a subject and an object of their own, the ones that
+  share the subject of another verb, and the passive ones, whose two
+  phrases change places. Each is a Rust program
+  (`manual/examples/parse.rs`, `manual/examples/triples.rs`), and the
+  second finds its rows with the library's `DependencyMatcher`. The
+  parser has a licence to agree to, so what the lesson says of it is
+  tested only on a server that has it loaded
+  (`TURBO_MANUAL_MODELS_SERVER`) (#4426).
 - The manual's lesson on chunking as an exact optimization
   (`manual/chunking/exact-cuts.md`). `run cuts` sends a text to
   `AnalyzeDocumentProgressive` and draws each sentence as a block as

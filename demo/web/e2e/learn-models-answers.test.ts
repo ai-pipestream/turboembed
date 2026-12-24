@@ -6,12 +6,12 @@
 
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import { fromBinary } from "@bufbuild/protobuf";
 import type { Locator, Page } from "playwright";
 import { ModelInferRequestSchema } from "../src/gen/open_inference_grpc_pb.js";
-import { AnalyzePipelineRequestSchema, AnalyzeProgressiveEventSchema } from "../src/gen/turbo_analysis_pb.js";
+import { AnalyzePipelineRequestSchema } from "../src/gen/turbo_analysis_pb.js";
 import type { TypedDocumentResult } from "../src/gen/turbo_typed_annotations_pb.js";
-import { calls, envelopes, message, outsideBlocks, widths } from "./lesson-page.js";
+import { calls, changed, message, outsideBlocks, widths } from "./lesson-page.js";
 import {
   analyses,
   card,
@@ -150,35 +150,19 @@ test("an answer that is a tree is drawn as one, each word under the word it depe
   await onFresh(CATALOG_FILE, DESK, async (page, block) => {
     // The server's answer for the dependencies card, its arcs replaced by a known tree: the third word at the root, the others in chains of two under it.
     const arcs = new Map<number, Arc>();
-    await page.route(
-      (url) => url.pathname.endsWith("/AnalyzeDocumentProgressive"),
-      async (route) => {
-        const body = new Uint8Array(route.request().postDataBuffer() ?? new Uint8Array());
-        if (!fromBinary(AnalyzePipelineRequestSchema, message(body, true)).steps.includes("turbo-tagger:dependencies")) return route.continue();
-        const response = await route.fetch();
-        const out: number[] = [];
-        const got = new Uint8Array(await response.body());
-        const events = envelopes(got).map((m) => fromBinary(AnalyzeProgressiveEventSchema, m));
-        for (const event of events) {
-          if (event.event.case === "complete") {
-            for (const a of annotations(event.event.value.typed!, "turbo:dependencies")) {
-              if (a.value.case !== "dependency") continue;
-              const i = a.value.value.targetIndex;
-              const head = i === 2 ? undefined : i % 2 === 0 || i === 1 ? 2 : i - 1;
-              a.value.value.headIndex = head;
-              a.value.value.relation = head === undefined ? "root" : head === 2 ? "obl" : "case";
-              arcs.set(i, { head: head ?? null, relation: a.value.value.relation });
-            }
-          }
-          const bytes = toBinary(AnalyzeProgressiveEventSchema, create(AnalyzeProgressiveEventSchema, event));
-          out.push(0, (bytes.length >>> 24) & 255, (bytes.length >>> 16) & 255, (bytes.length >>> 8) & 255, bytes.length & 255, ...bytes);
+    await changed(
+      page,
+      (typed) => {
+        for (const a of annotations(typed, "turbo:dependencies")) {
+          if (a.value.case !== "dependency") continue;
+          const i = a.value.value.targetIndex;
+          const head = i === 2 ? undefined : i % 2 === 0 || i === 1 ? 2 : i - 1;
+          a.value.value.headIndex = head;
+          a.value.value.relation = head === undefined ? "root" : head === 2 ? "obl" : "case";
+          arcs.set(i, { head: head ?? null, relation: a.value.value.relation });
         }
-        // The envelope that ends the stream, as it came.
-        let at = 0;
-        while (at + 5 <= got.length && !(got[at] & 2)) at += 5 + new DataView(got.buffer, got.byteOffset + at + 1, 4).getUint32(0);
-        out.push(...got.subarray(at));
-        await route.fulfill({ response, body: (globalThis as unknown as { Buffer: { from(bytes: number[]): string } }).Buffer.from(out) });
       },
+      (request) => request.steps.includes("turbo-tagger:dependencies"),
     );
     const analysis = analyses(page);
     await runBlock(block);

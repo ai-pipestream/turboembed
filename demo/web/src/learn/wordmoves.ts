@@ -12,11 +12,11 @@ const FALL = "cubic-bezier(0.4, 0, 0.9, 0.6)";
 /** The share of a move over which its pieces set off one after another. */
 const SPREAD = 0.42;
 
-/** Where the first letters of `word` are, without the padding around them. They are as high as the rest, whatever it lost and got. */
+/** Where the first letters of `word` are, without the padding around them. They are as high as the rest, whatever it lost and got. A phrase on several lines has them on the first. */
 export function firstBox(word: Element): DOMRect {
   const range = document.createRange();
   range.selectNodeContents(word.firstElementChild ?? word);
-  return range.getBoundingClientRect();
+  return range.getClientRects()[0] ?? range.getBoundingClientRect();
 }
 
 /** The word `from` in its parts on the way to `to`: the letters it keeps, the ones it loses and the ones it gets. */

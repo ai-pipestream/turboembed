@@ -10173,3 +10173,467 @@ table.fc-formats {
         outline-offset: -2px;
     }
 }
+
+/* `run parse`, the picture: the words of a sentence, the arc from each
+   word's head to the word, and the same words as a tree
+   (learn/treepicture.ts). The heights of a word, a tag and a label are
+   in viz/deplayout.ts too, which finds everything its place. */
+.dp-picture {
+    border-radius: 8px;
+}
+
+.dp-picture:focus-visible {
+    outline: 2px solid var(--link);
+    outline-offset: 5px;
+}
+
+.dp-field {
+    position: relative;
+}
+
+.dp-lines {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+}
+
+.dp-word,
+.dp-label {
+    position: absolute;
+    top: 0;
+    left: 0;
+    white-space: nowrap;
+    cursor: default;
+}
+
+/* A word of a hundred letters is cut. */
+.dp-word {
+    display: grid;
+    grid-template-columns: minmax(0, auto);
+    justify-items: center;
+    max-width: 55%;
+    font-size: 1rem;
+}
+
+.dp-name {
+    max-width: 100%;
+    height: 26px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding: 0 5px;
+    border-radius: 5px;
+    line-height: 26px;
+    transition: color 200ms ease, background-color 200ms ease, box-shadow 200ms ease;
+}
+
+/* A long sentence. */
+.dp-close .dp-word {
+    font-size: 0.875rem;
+}
+
+.dp-close .dp-name {
+    padding: 0 3px;
+}
+
+.dp-close .dp-label {
+    padding: 0 2px;
+    font-size: 10.5px;
+}
+
+.dp-tag {
+    height: 15px;
+    color: var(--soft);
+    font-size: 11.5px;
+    line-height: 13px;
+}
+
+.dp-label {
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 4px;
+    background: var(--panel);
+    color: var(--new, var(--soft));
+    font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+    font-size: 11.5px;
+    line-height: 16px;
+    transition: color 200ms ease;
+}
+
+.dp-line {
+    fill: none;
+    stroke: var(--new, color-mix(in srgb, var(--soft) 78%, transparent));
+    stroke-width: 1.5;
+    transition: stroke 200ms ease, stroke-width 200ms ease;
+}
+
+.dp-tip {
+    fill: var(--new, var(--soft));
+    transition: fill 200ms ease;
+}
+
+:is(.dp-label, .dp-arc) {
+    visibility: hidden;
+}
+
+.dp-picture[data-past~="near"] .dp-near,
+.dp-picture[data-past~="far"] .dp-far,
+.dp-picture[data-past~="root"] .dp-root {
+    visibility: visible;
+}
+
+/* The arcs that a frame adds, and the root. */
+.dp-picture:not(.dp-lit)[data-stage="near"] .dp-near,
+.dp-picture:not(.dp-lit)[data-stage="far"] .dp-far,
+.dp-picture:not(.dp-lit)[data-stage="root"] .dp-root {
+    --new: var(--link);
+}
+
+.dp-picture:is([data-stage="root"], [data-stage="tree"]) .dp-top .dp-name {
+    box-shadow: 0 0 0 1.5px var(--link);
+}
+
+/* A phrase: a box round the words that hang from one word. */
+.dp-boxes,
+.dp-box {
+    position: absolute;
+    pointer-events: none;
+}
+
+.dp-boxes {
+    inset: 0;
+}
+
+.dp-box {
+    border: 1.5px solid var(--role, var(--soft));
+    border-radius: 9px;
+    background: color-mix(in srgb, var(--role, var(--soft)) 6%, transparent);
+}
+
+.dp-box i {
+    position: absolute;
+    bottom: -9px;
+    left: 10px;
+    padding: 0 5px;
+    border-radius: 4px;
+    background: var(--panel);
+    color: var(--ink);
+    font-size: 12px;
+    font-style: normal;
+    font-weight: 650;
+    line-height: 16px;
+}
+
+.dp-column .dp-box i {
+    bottom: auto;
+    top: calc(50% - 8px);
+    left: calc(100% + 2px);
+    background: none;
+}
+
+.dp-under {
+    border-style: dashed;
+}
+
+.dp-under.dp-around {
+    border-color: transparent;
+    outline: 1.5px dashed var(--ink);
+    outline-offset: 2px;
+    background: none;
+}
+
+:is([data-role="subject"], [data-role="agent"]) {
+    --role: var(--hue-0);
+}
+
+:is([data-role="object"], [data-role="passive subject"]) {
+    --role: var(--hue-5);
+}
+
+/* A little darker than its hue, for the arcs in the box. */
+[data-role="phrase"] {
+    --role: color-mix(in srgb, var(--hue-2) 85%, var(--ink));
+}
+
+.dp-arc[data-role] .dp-line {
+    stroke: var(--role);
+}
+
+.dp-arc[data-role] .dp-tip {
+    fill: var(--role);
+}
+
+/* What the reader points at: the word, its head, and what hangs under it. */
+.dp-lit .dp-name {
+    color: var(--soft);
+}
+
+.dp-lit :is(.main, .in, .head) .dp-name {
+    color: var(--ink);
+}
+
+.dp-lit .dp-word.main .dp-name {
+    background: var(--link);
+    color: var(--page);
+}
+
+.dp-lit .dp-word.head .dp-name {
+    box-shadow: 0 0 0 2px var(--link);
+}
+
+.dp-lit .dp-label.main {
+    color: var(--link);
+    font-weight: 700;
+}
+
+.dp-lit .dp-arc.main .dp-line {
+    stroke: var(--link);
+    stroke-width: 2.6;
+}
+
+.dp-lit .dp-arc.main .dp-tip {
+    fill: var(--link);
+}
+
+.dp-table td:last-child {
+    min-width: 12rem;
+    white-space: normal;
+}
+
+/* Room for the nine words of the lesson's first sentence. */
+.dp-figure .st-scroll {
+    max-height: 26rem;
+}
+
+/* The sentences of a text of several. */
+.dp-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin-bottom: 0.6rem;
+}
+
+.dp-tab {
+    padding: 0.3rem 0.65rem;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--page);
+    color: var(--soft);
+    font: inherit;
+    font-size: 0.92rem;
+    text-align: left;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+
+.dp-tab[aria-selected="true"] {
+    border-color: var(--link);
+    box-shadow: inset 0 0 0 1px var(--link);
+    color: var(--ink);
+}
+
+.dp-tab:focus-visible {
+    outline: 2px solid var(--link);
+    outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+    .dp-line {
+        stroke: CanvasText;
+    }
+
+    .dp-tip {
+        fill: CanvasText;
+    }
+
+    .dp-lit .dp-arc.main .dp-line {
+        stroke: Highlight;
+    }
+
+    .dp-lit .dp-arc.main .dp-tip {
+        fill: Highlight;
+    }
+
+    .dp-lit .dp-word:is(.main, .head) .dp-name,
+    .dp-table tr.lit {
+        outline: 2px solid Highlight;
+        outline-offset: -2px;
+    }
+
+    .dp-lit .dp-word.main .dp-name {
+        outline-width: 4px;
+    }
+}
+
+/* `run triples`, the picture: a text, and the table of who did what
+   that is filled from it (learn/triplerows.ts). A phrase has the colour
+   of its column in the text and in the table. */
+.svo-stage {
+    /* A phrase that sets off at the end of a line is longer than its first words there. */
+    overflow-x: clip;
+}
+
+.svo-picture {
+    display: grid;
+    gap: 0.9rem;
+    border-radius: 8px;
+}
+
+.svo-picture:focus-visible {
+    outline: 2px solid var(--link);
+    outline-offset: 5px;
+}
+
+.svo-w {
+    padding-block: 0.12em;
+    transition: background-color 400ms ease, color 200ms ease;
+}
+
+.svo-w[data-part] {
+    background: color-mix(in srgb, var(--part) 22%, transparent);
+}
+
+[data-part="who"],
+.svo-who {
+    --part: var(--hue-0);
+}
+
+[data-part="what"],
+.svo-what {
+    --part: var(--hue-5);
+}
+
+.svo-w[data-part="verb"] {
+    background: none;
+    box-shadow: inset 0 -2px var(--soft);
+}
+
+.svo-table {
+    display: grid;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--page);
+}
+
+.svo-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 6.5rem minmax(0, 1fr);
+    align-items: center;
+    padding: 0.2rem 0.5rem;
+    border-top: 1px solid var(--line);
+}
+
+.svo-heads {
+    padding-block: 0.3rem;
+    border-top: 0;
+    color: var(--soft);
+    font-size: 0.85rem;
+}
+
+.svo-heads > *,
+.svo-cell {
+    text-align: center;
+}
+
+.svo-heads > :first-child,
+.svo-who {
+    text-align: right;
+}
+
+.svo-heads > :last-child,
+.svo-what {
+    text-align: left;
+}
+
+.svo-cell {
+    visibility: hidden;
+    line-height: 1.35;
+}
+
+/* A phrase comes from the letters it has in the text, so it grows from its first one. */
+.svo-cell > span {
+    display: inline-block;
+    max-width: 100%;
+    padding: 0.12rem 0.5rem;
+    border-radius: 6px;
+    overflow-wrap: anywhere;
+    transform-origin: 0 0;
+}
+
+.svo-verb > span {
+    font-weight: 650;
+}
+
+:is(.svo-who, .svo-what) > span {
+    background: color-mix(in srgb, var(--part) 22%, var(--page));
+}
+
+.svo-shared .svo-who > span {
+    outline: 1.5px dashed color-mix(in srgb, var(--part) 60%, transparent);
+    outline-offset: -1.5px;
+}
+
+.svo-picture[data-past~="verbs"] .svo-verb,
+.svo-picture[data-past~="own"] .svo-own .svo-cell,
+.svo-picture[data-past~="shared"] .svo-shared .svo-cell,
+.svo-picture[data-past~="passive"] .svo-passive .svo-cell {
+    visibility: visible;
+}
+
+/* What the reader points at, and what a question finds. */
+.svo-lit .svo-row:not(.lit, .svo-heads) .svo-cell > span {
+    background: none;
+    color: var(--soft);
+}
+
+.svo-lit .svo-row.lit {
+    background: color-mix(in srgb, var(--hue-1) 16%, transparent);
+}
+
+.svo-lit .svo-w:not(.lit) {
+    background: none;
+    box-shadow: none;
+    color: var(--soft);
+}
+
+/* A frame that is turned to, and every frame for a reader who wants no motion. */
+:is(.dp-still, .svo-still),
+:is(.dp-still, .svo-still) * {
+    transition: none;
+}
+
+@media (max-width: 40rem) {
+    .svo-row {
+        grid-template-columns: minmax(0, 1fr) 4.6rem minmax(0, 1fr);
+        padding-inline: 0.2rem;
+    }
+
+    .svo-cell > span {
+        padding-inline: 0.2rem;
+        font-size: 0.94rem;
+    }
+}
+
+/* Six columns that fit the width of a lesson. */
+.svo-numbers :is(th, td) {
+    padding-inline: 0.45rem;
+}
+
+@media (forced-colors: active) {
+    .svo-w[data-part="verb"],
+    .svo-lit .svo-w[data-part="verb"].lit {
+        text-decoration: underline;
+    }
+
+    .svo-w[data-word].lit {
+        outline: 2px solid Highlight;
+    }
+
+    .svo-row.lit,
+    .svo-numbers tr.lit {
+        outline: 2px solid Highlight;
+        outline-offset: -2px;
+    }
+}

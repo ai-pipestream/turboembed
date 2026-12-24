@@ -185,6 +185,27 @@ stems. The lesson's own model has a licence to agree to, so its printout
 is tested only when `TURBO_MANUAL_MODELS_SERVER` names a server that has
 the model loaded.
 
+[`manual/examples/parse.rs`](../../manual/examples/parse.rs) is
+`run parse`: the `--text` lines, joined by line breaks, go to
+`AnalyzeDocumentProgressive` with three steps, which find the sentences
+and the words and have `--model` say each word's head and relation (when
+it is left out, the first model served that parses). For each sentence it
+prints one row for each word, indented by as many steps as the word is
+from the root, with its head and its relation, and under them the
+subject and the object of the root where it has them, or its passive
+subject and its agent. The lesson's own model has a licence to agree to,
+so its printout is tested only when `TURBO_MANUAL_MODELS_SERVER` names a
+server that has the model loaded.
+
+[`manual/examples/triples.rs`](../../manual/examples/triples.rs) is
+`run triples`: the same call, and from its answer one row for each verb
+with a subject and an object, with the pattern that found it. The
+program gives three patterns in spaCy's format to the library's
+`DependencyMatcher`, which runs in the program itself: one for a verb
+with a subject and an object of its own, one for a passive verb, and one
+for a verb that shares the subject of the verb it is joined to. For a
+text with no such verb it says so.
+
 [`manual/examples/stream.rs`](../../manual/examples/stream.rs) is
 `run stream`: the whole sample text named by `--sample`, one of the
 files under `demo/static/samples/texts/`, goes to

@@ -3,8 +3,8 @@
 // finding a block, pressing Run and waiting for the answer and for the
 // scroll to it to stop, the clock of a figure that moves, the tables the
 // page draws, the calls the page sends (each by name, or one with its
-// bodies) and the answers it gets, the
-// files it downloads, the order of its Tab stops, a block's Rust command run as a
+// bodies) and the answers it gets (as they come, or changed on the way),
+// the files it downloads, the order of its Tab stops, a block's Rust command run as a
 // reader would run it, and the lesson's own Markdown (its prose, its
 // tables, its fenced blocks and its run blocks' settings), so a test can
 // hold the page and the lesson to each other. A lesson's page
@@ -13,7 +13,10 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { fromBinary, toBinary } from "@bufbuild/protobuf";
 import type { Browser, Locator, Page } from "playwright";
+import { AnalyzePipelineRequestSchema, AnalyzeProgressiveEventSchema, type AnalyzePipelineRequest } from "../src/gen/turbo_analysis_pb.js";
+import type { TypedDocumentResult } from "../src/gen/turbo_typed_annotations_pb.js";
 
 export const SCALE = Number(process.env.TURBO_E2E_SCALE ?? "1");
 
@@ -229,6 +232,37 @@ export function envelopes(body: Uint8Array): Uint8Array[] {
     at += 5 + len;
   }
   return out;
+}
+
+/**
+ * Lets each `AnalyzeDocumentProgressive` of the page go to the server,
+ * and gives `change` the finished document of its answer before the page
+ * gets it: for a picture of something that a small test model does not
+ * answer. A call that `which` does not take goes by as it is.
+ */
+export async function changed(page: Page, change: (typed: TypedDocumentResult) => void, which: (request: AnalyzePipelineRequest) => boolean = () => true): Promise<void> {
+  await page.route(
+    (url) => url.pathname.endsWith("/AnalyzeDocumentProgressive"),
+    async (route) => {
+      const asked = new Uint8Array(route.request().postDataBuffer() ?? new Uint8Array());
+      if (!which(fromBinary(AnalyzePipelineRequestSchema, message(asked, true)))) return route.continue();
+      const response = await route.fetch();
+      const got = new Uint8Array(await response.body());
+      const out: number[] = [];
+      for (const bytes of envelopes(got)) {
+        const event = fromBinary(AnalyzeProgressiveEventSchema, bytes);
+        if (event.event.case === "complete" && event.event.value.typed) change(event.event.value.typed);
+        const now = toBinary(AnalyzeProgressiveEventSchema, event);
+        out.push(0, now.length >>> 24, (now.length >>> 16) & 255, (now.length >>> 8) & 255, now.length & 255);
+        for (const byte of now) out.push(byte);
+      }
+      // The envelope that ends the stream, as it came.
+      let at = 0;
+      while (at + 5 <= got.length && !(got[at] & 2)) at += 5 + new DataView(got.buffer, got.byteOffset + at + 1, 4).getUint32(0);
+      for (const byte of got.subarray(at)) out.push(byte);
+      await route.fulfill({ response, body: (globalThis as unknown as { Buffer: { from(bytes: number[]): string } }).Buffer.from(out) });
+    },
+  );
 }
 
 /** Presses `button` and gives the file it downloads: the name the page gives it and its bytes. */
