@@ -495,7 +495,8 @@ jobs:
       # and cut.py need only the image's torch, safetensors and numpy, at
       # the pins of its requirements.txt; the round trip also runs
       # turbo-bundle import, and the script on the recipe it derives.
-      # onnx_to_openvino_ir.py's test takes onnx and openvino instead.
+      # onnx_to_openvino_ir.py's test takes onnx, the protobuf it reads
+      # models with, and openvino instead.
       - name: bundle reference script tests
         if: contains(format(' {0} ', env.PACKAGES), ' -p turbo-bundle ')
         run: |
@@ -507,7 +508,7 @@ jobs:
               --extra-index-url https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match \
               $pins python -B -m unittest discover -s bundle/reference -p "$t"
           done
-          pins=$(grep -E '^(onnx|openvino|numpy)==' bundle/reference/requirements.txt | sed 's/^/--with /')
+          pins=$(grep -E '^(onnx|openvino|numpy|protobuf)==' bundle/reference/requirements.txt | sed 's/^/--with /')
           uv run --no-project --isolated --managed-python --python 3.12 \
             $pins python -B -m unittest discover -s bundle/reference -p test_onnx_to_openvino_ir.py
       - name: no test leaves files in the temp directory
