@@ -168,3 +168,32 @@ fn no_less_than_a_subsecond_moved_day_length_bounds_its_second() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+/// `more than` a length with a fraction of a second after a day is the
+/// open bound after the second the moved instant is in: 1.5 seconds
+/// after today is in 00:00:01, so the bound holds from 00:00:02 on, as
+/// `more than 1 second after today` does. `before` bounds 23:59:58.
+#[test]
+fn more_than_a_subsecond_moved_day_length_bounds_its_second() {
+    use QueryComparisonOp::{Gt, Lt};
+    let after = Some(local("2026-07-14T00:00:01"));
+    let before = Some(local("2026-07-13T23:59:58"));
+    let mut failures = Vec::new();
+    for (language, query, op, start, end) in [
+        ("en", "more than 1.5 seconds after today", Gt, after, None),
+        ("en", "more than 1 second after today", Gt, after, None),
+        ("en", "more than 1.5 seconds before today", Lt, None, before),
+        ("es", "más de 1,5 segundos después de hoy", Gt, after, None),
+        ("es", "más de 1 segundo después de hoy", Gt, after, None),
+        ("es", "más de 1,5 segundos antes de hoy", Lt, None, before),
+        ("nl", "meer dan 1,5 seconde na vandaag", Gt, after, None),
+        ("nl", "meer dan 1,5 seconde voor vandaag", Lt, None, before),
+    ] {
+        let want = (vec![(query.to_owned(), op, start, end)], String::new());
+        let got = rows(&analyzer(language), query);
+        if got != want {
+            failures.push(format!("{language} {query:?}:\n   got {got:?}\n  want {want:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}

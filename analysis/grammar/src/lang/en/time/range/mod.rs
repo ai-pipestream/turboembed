@@ -8,7 +8,7 @@ use turbo_analysis_layers::{Modifier, Portion, Relation, TimeGrain};
 use crate::engine::{Ctx, Item, Kind, Rule, node, opt_word, word};
 use crate::time::TimeValue;
 use crate::time::duration::{Duration, MILLI};
-use crate::time::spec::{Clock, DateSpec, Edge, Meridiem, MonthRef, Point, Range, Shown, TimeOfDay, YearRef};
+use crate::time::spec::{Clock, DateSpec, Edge, Meridiem, MonthRef, Point, Range, Season, Shown, TimeOfDay, YearRef};
 use crate::value::Value;
 
 use crate::lang::en::time::date::{month_of, unit_grain};
@@ -24,8 +24,8 @@ mod bounds;
 use bounds::past_cue_hyphen;
 pub(in crate::lang) use bounds::{
     NL_MONTHS, b_days_of, b_edge_point, b_empty, b_for_the_year_to_date, b_moded_to_date, b_month_days,
-    b_period_word_to_date, b_point, b_range, b_the_decade, b_tpoint, bare_to_date_start, bare_unit_goes_on,
-    counted_ago, counted_move, date_bound, days_of, filled_day_bound, open_day,
+    b_period_word_to_date, b_point, b_range, b_the_decade, b_the_season, b_tpoint, bare_to_date_start,
+    bare_unit_goes_on, counted_ago, counted_move, date_bound, days_of, filled_day_bound, open_day,
 };
 
 mod clocks;
