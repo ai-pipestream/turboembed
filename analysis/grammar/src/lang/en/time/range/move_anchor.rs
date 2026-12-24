@@ -269,6 +269,11 @@ pub(super) fn starts_at_move_anchor(c: &Ctx<'_>, a: &Value) -> bool {
     let glued = raw.len() > 1
         && raw.bytes().next().is_some_and(|b| b.is_ascii_digit())
         && matches!(raw.bytes().last(), Some(b'h' | b'H' | b'd' | b'D' | b'w' | b'W' | b'y' | b'Y'));
+    // Dutch has no letter units, so no move stands at `36h na vandaag`
+    // and the range after it keeps its reading.
+    if matches!(c.word(relation), "na" | "voor" | "vanaf") && matches!(c.word(unit), "h" | "d" | "w" | "y") {
+        return false;
+    }
     let (class, amount) = if glued {
         let letter = raw[raw.len() - 1..].to_ascii_lowercase();
         let Some(class) = unit_class(&letter) else { return false };

@@ -452,6 +452,16 @@ fn a_cap_or_a_window_head_keeps_the_range_after_its_length() {
         let got: Vec<String> = mentions(&annotator, text).into_iter().map(|(surface, _)| surface).collect();
         assert_eq!(got, want, "{text}");
     }
+    // Dutch reads no glued length, so no move stands before the range
+    // and it keeps the reading main gives it. English reads one.
+    for (annotator, text, want) in [
+        (TimeAnnotator::dutch(), "36h na vandaag tot morgen", vec!["vandaag tot morgen"]),
+        (TimeAnnotator::dutch(), "36h vanaf vandaag tot morgen", vec!["vanaf vandaag tot morgen"]),
+        (TimeAnnotator::english(), "36h after today to tomorrow", vec!["36h after today", "tomorrow"]),
+    ] {
+        let got: Vec<String> = mentions(&annotator, text).into_iter().map(|(surface, _)| surface).collect();
+        assert_eq!(got, want, "{text}");
+    }
     // The bare length still moves: the heads above are what keeps the range.
     let bare: Vec<String> = mentions(&TimeAnnotator::dutch(), "3 uur na vandaag tot morgen")
         .into_iter()
