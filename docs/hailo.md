@@ -210,7 +210,8 @@ in a container built locally, on the calibration texts the recipe
 carries. MiniLM on Hailo-8 uses `all-minilm-l6-v2.hailo8-calibration.jsonl`
 under `bundle/recipes/`. It includes the original 180 short texts and 23
 longer concatenations of those texts for the 128-token encoder, and its
-recipe lists `"a16": ["normalization"]` at default optimization (see
+recipe lists `"a16": ["normalization"]` with `compiler_optimization`
+`"max"` (see
 [MiniLM on Hailo-8](#minilm-on-hailo-8)). Hailo-8L
 uses `all-minilm-l6-v2.calibration.jsonl`. Both MiniLM recipes use the
 218 texts in `bge-base-en-v1.5.hailo10h-calibration.jsonl` for Hailo-10H.
@@ -484,8 +485,8 @@ one token vector of the reference cases does not: case 7, token 7, at a
 cosine of 0.9037 on both boards.
 
 The current build keeps the normalizations at 16 bits
-(`"a16": ["normalization"]`, default optimization, the same calibration
-texts). On a Raspberry Pi 5 and a Compute Module 5 with a Hailo-8
+(`"a16": ["normalization"]`, `compiler_optimization` `"max"`, the same
+calibration texts). On a Raspberry Pi 5 and a Compute Module 5 with a Hailo-8
 (HailoRT and firmware 4.23.0, 2026-12-23), the same numbers on both
 boards, frames a second from `hailortcli run2` (one frame at a time) and
 `hailortcli run --batch-size 32`:
@@ -495,11 +496,17 @@ boards, frames a second from `hailortcli run2` (one frame at a time) and
 | 8-bit, `"max"` (`b734c3b4`, manifest `4f56e01e`) | fail, 0.9037 on case 7 | 0.9348 | 15 of 16 | 70.8 | 417 |
 | 16-bit residual adds (`bfa765aa`) | fail, 0.9124 on case 7 | 0.9412 | 15 of 16 | 54.2 | 183 |
 | 16-bit normalizations (`2086c81e`, manifest `141768e2`) | minimum 0.9392 | 0.9642 | 16 of 16 | 66.4 | 360 |
+| 16-bit normalizations, `"max"` (`b754e285`, manifest `1af86e54`) | minimum 0.9392 | 0.9642 | 16 of 16 | 70.7 | 384 |
 | 16-bit residual adds and normalizations (`6339fb5f`) | minimum 0.9472 | 0.9684 | 16 of 16 | 57.1 | 200 |
 
 The 16-bit residual adds that the Hailo-10H build needs cost the Hailo-8
 half its batch throughput and are not what moves the low token, so the
-recipe names the normalizations alone. That build also passes
+recipe names the normalizations alone. `"max"` gives the same vectors
+and the frame time of the 8-bit build; its search took about three hours
+on a build machine busy with other work. Through the library on the
+Compute Module 5 (`turbo-bench record`, 32 rows of mixed length, the
+default-optimization build): 103.6 ms on the Hailo-8 against 225.1 ms on
+the CPU at exact precision. The recipe's build also passes
 `hailo8_minilm`, the four long Chapter I passages against CPU Exact. The
 browser windows of the receipt were not run again on it. The Hailo-8
 compiler takes `--a16` from the image
