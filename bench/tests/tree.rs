@@ -20,7 +20,10 @@
 //! gone when the run starts (tree/ci_base.rs). A failed release dry run on
 //! main reports every lane that did not pass (tree/release_dry_run.rs).
 //! The proto job runs the gRPC quick start replay with a packaged archive
-//! (tree/grpc_quickstart.rs). The Java clients build with a checksum-pinned
+//! (tree/grpc_quickstart.rs). The README's quick start runs as a reader
+//! runs it, in a fresh clone (tree/readme_quickstart.rs), where a release
+//! job asks for it, and the release jobs run the archive guide's own
+//! first-run commands (tree/first_run.rs). The Java clients build with a checksum-pinned
 //! Gradle Wrapper and one version catalog (tree/java_build.rs). The light
 //! server build links only the crates it is listed with
 //! (tree/kserve_lite.rs). The lessons under manual/ render, and their
@@ -41,6 +44,8 @@ mod device_nightly;
 mod duplicates;
 #[path = "tree/eval_records.rs"]
 mod eval_records;
+#[path = "tree/first_run.rs"]
+mod first_run;
 #[path = "tree/front_end.rs"]
 mod front_end;
 #[path = "tree/grpc_doc_names.rs"]
@@ -65,6 +70,8 @@ mod opennlp;
 mod orphans;
 #[path = "tree/priority_text.rs"]
 mod priority_text;
+#[path = "tree/readme_quickstart.rs"]
+mod readme_quickstart;
 #[path = "tree/release_dry_run.rs"]
 mod release_dry_run;
 #[path = "tree/retired_opennlp.rs"]

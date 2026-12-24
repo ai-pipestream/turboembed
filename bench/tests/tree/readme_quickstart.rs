@@ -8,16 +8,18 @@
 //! the clone, which takes minutes and the network, so it runs where
 //! `TURBO_TEST_README_QUICKSTART` is `1` and is skipped, with a line saying
 //! so, where it is not. The release workflow's quick start job sets it
-//! (tree/readme_quickstart.rs). The section fixes the listen address, so
-//! the replay is one test.
+//! (tree/first_run.rs). The section fixes the listen address, so the
+//! replay is one test.
 
 use std::fs::{self, File};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use turbo_scratch::Scratch;
+
+use crate::common::{git, workspace};
 
 /// Set to `1`, the replay must run in full.
 const LIVE: &str = "TURBO_TEST_README_QUICKSTART";
@@ -27,10 +29,6 @@ const ADDR: &str = "127.0.0.1:8081";
 const MODEL: &str = "potion-base-8M";
 /// The width of that bundle's vectors.
 const DIM: usize = 256;
-
-fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_owned()
-}
 
 /// What a line of the README is while it is read.
 enum At {
@@ -196,15 +194,9 @@ fn wait_within(child: &mut Child, limit: Duration) -> Option<ExitStatus> {
     }
 }
 
-fn git(dir: &Path, args: &[&str]) -> String {
-    let out = Command::new("git").arg("-C").arg(dir).args(args).output().unwrap();
-    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
-    String::from_utf8(out.stdout).unwrap().trim().to_owned()
-}
-
 #[test]
 fn the_quick_start_keeps_the_blocks_the_replay_runs() {
-    let readme = fs::read_to_string(root().join("README.md")).unwrap();
+    let readme = fs::read_to_string(workspace().join("README.md")).unwrap();
     let QuickStart { embed, build, serve, query } = quick_start(&readme);
     assert!(embed.contains("cargo build --release -p turbo ") && embed.contains(" docs/setup/embed.c "), "{embed}");
     assert!(embed.ends_with("\n./embed testdata/tiny-bert-bundle cpu model\n"), "{embed}");
@@ -237,8 +229,8 @@ fn the_quick_start_runs_in_a_fresh_clone() {
     let scratch = Scratch::at(std::env::temp_dir().join(format!("turbo-readme-quickstart-{}", std::process::id())));
     fs::create_dir_all(&*scratch).unwrap();
     let tree = scratch.join("turboembed");
-    let head = git(&root(), &["rev-parse", "HEAD"]);
-    git(&scratch, &["clone", "--quiet", "--no-checkout", root().to_str().unwrap(), "turboembed"]);
+    let head = git(&workspace(), &["rev-parse", "HEAD"]);
+    git(&scratch, &["clone", "--quiet", "--no-checkout", workspace().to_str().unwrap(), "turboembed"]);
     git(&tree, &["checkout", "--quiet", "--detach", &head]);
     let readme = fs::read_to_string(tree.join("README.md")).unwrap();
     let quick = quick_start(&readme);
