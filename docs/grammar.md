@@ -307,6 +307,10 @@ where they choose a reading:
 - A year after a month and two days dates both days, with or without
   `from`: `from july 1st to 3rd 2027` and `july 1st to 3rd 2027` are 1 to
   3 July 2027.
+- In a query, `ago` is also the Spanish abbreviation of August, held by
+  a day or a year beside it (`15 ago`, `ago 2025`). A digit a price
+  sign has taken is no such day: `$5 ago` is a price and the English
+  word, with no August in an English profile.
 - Two descending days of the same month, such as `July 31 to 2`,
   `del 31 al 2 de julio` and `van 31 tot 2 juli`, produce no date
   filter. The selected range owns its endpoints and any attached year
