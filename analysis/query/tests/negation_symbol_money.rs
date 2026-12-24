@@ -480,7 +480,8 @@ fn dutch_a_price_before_min_is_no_minutes() {
             ("kabel max € 20 min 5 meter", &[("max € 20", Lte, 20.0), ("min 5 meter", Gte, 5.0)], "kabel"),
             ("hond max € 500 min 10 kg", &[("max € 500", Lte, 500.0), ("min 10 kg", Gte, 10.0)], "hond"),
             ("max € 300000 min 100 m2", &[("max € 300000", Lte, 300_000.0), ("min 100 m2", Gte, 100.0)], ""),
-            ("€ 200 min € 50", &[("min € 50", Gte, 50.0)], "200"),
+            // The price that opens the query reads too (#4863).
+            ("€ 200 min € 50", &[("€ 200", Eq, 200.0), ("min € 50", Gte, 50.0)], ""),
             // Controls: real minutes and a plain subtraction stand.
             ("taxi 20 € 30 min", &[("30 min", Eq, 1_800_000.0)], "taxi 20"),
             ("massage 30 min € 45", &[("30 min", Eq, 1_800_000.0), ("€ 45", Eq, 45.0)], "massage"),

@@ -29,6 +29,7 @@ mod money;
 use money::*;
 
 mod amounts;
+pub(crate) use amounts::is_currency_sign;
 use amounts::*;
 
 mod table;
