@@ -497,7 +497,10 @@ where they choose a reading:
   is truncated to whole seconds, so `2026-07-14T09:30,5Z` is 09:30:30.
   A timestamp may write its separator as `t` and its UTC mark as `z`:
   `2026-07-14t09:30:00z` is the same instant over the same bytes, and
-  its TIMEX is written `2026-07-14T09:30:00Z`.
+  its TIMEX is written `2026-07-14T09:30:00Z`. A clock with no date
+  does the same: `09:30:00z` and `t09:30:00z` are the time `T09:30:00Z`,
+  while a word glued to the clock (`09:30zebra`, `at09:30z`) adds no
+  mark.
   A counted length before the relation word moves the instant, as the
   same length before a date moves the day: `3 days before
   2026-07-14T15:00` is 2026-07-11T15:00, `2 hours after
