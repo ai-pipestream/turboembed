@@ -112,6 +112,10 @@ fn an_elision_of_two_stopwords_is_a_stopword_in_french_and_italian() {
     {
         find(french, no, false);
     }
+    // Other marks that share the first bytes of U+2019 are no apostrophe.
+    for mark in ['\u{2018}', '\u{2032}', '\u{2026}', '\u{20AC}'] {
+        find(french, &format!("c{mark}était"), false);
+    }
     for yes in ["dov'è", "c'è", "dell'una", "l'ho"] {
         find(italian, yes, true);
     }
