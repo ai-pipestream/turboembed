@@ -869,6 +869,11 @@ evaluates contiguous partitions on independent model sessions and restores
 their original order. Per-sentence prompt batches fit the encoder context and
 decode together when guidelines are long. `train-gliner` uses the same batches
 and remaps gold label indexes for each batch.
+Before training, `train-gliner` removes from each corpus's train split the
+sentences that match, ignoring case and spacing, a dev or test sentence of
+another corpus in the mix, and records the count in that corpus's `skipped`
+and `split`. A corpus's own splits are left as published. On
+`wnut17,multiconer2-en` it removes nothing.
 A type is held out from this recipe, not proven absent from the pretrained
 checkpoint's own training data.
 This is an evaluation path, not evidence that the checkpoint passes a corpus's

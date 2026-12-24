@@ -1,12 +1,13 @@
 //! Multi-corpus open-span training records and independent zero-shot scoring.
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use turbo::head::OpenSpanMatcher;
 use turbo::manifest::{LicenseClass, WordPooling};
 use turbo_tagger::WordEncoder;
 
-use crate::corpus::{Corpus, CorpusRecord, Counts, Task};
+use crate::corpus::{Corpus, CorpusRecord, Counts, Sentence, Task};
 use crate::eval::{Seen, bootstrap, evaluate};
 use crate::open_span::{
     dictionary_baseline, embed_label_names, entity_types, filter_sentences, predict_from_features,
@@ -34,6 +35,43 @@ pub fn read_corpora(ids: &str, dir: &Path, unrecorded: bool) -> Result<Vec<Corpu
         out.push(read_open_span_corpus(id, Path::new(dir), unrecorded)?);
     }
     Ok(out)
+}
+
+/// A sentence's text ignoring case and spacing: its words run together,
+/// lowercased, with no whitespace.
+pub fn text_key(s: &Sentence) -> String {
+    s.words.iter().flat_map(|w| w.chars()).filter(|c| !c.is_whitespace()).flat_map(char::to_lowercase).collect()
+}
+
+/// Removes from each corpus's train split the sentences whose text,
+/// ignoring case and spacing ([`text_key`]), matches a dev or test
+/// sentence of another corpus in the mix, so a sentence scored on one
+/// corpus is not trained on through another (Few-NERD and MultiCoNER are
+/// both Wikipedia). A corpus's own splits stay as its publisher made
+/// them. Each count goes into the corpus record's `skipped` and `split`,
+/// and is returned in corpus order.
+pub fn remove_cross_split_matches(corpora: &mut [Corpus]) -> Vec<usize> {
+    let scored: Vec<HashSet<String>> =
+        corpora.iter().map(|c| c.splits.dev.iter().chain(&c.splits.test).map(text_key).collect()).collect();
+    let mut removed = Vec::with_capacity(corpora.len());
+    for (i, corpus) in corpora.iter_mut().enumerate() {
+        let before = corpus.splits.train.len();
+        corpus.splits.train.retain(|s| {
+            let key = text_key(s);
+            !scored.iter().enumerate().any(|(j, keys)| j != i && keys.contains(&key))
+        });
+        let n = before - corpus.splits.train.len();
+        if n > 0 {
+            corpus.record.skipped += n;
+            corpus.record.train = Counts::of(&corpus.splits.train);
+            corpus.record.split.push_str(&format!(
+                "; {n} train sentences removed for matching, ignoring case and spacing, a dev or test sentence \
+                 of another corpus in the mix"
+            ));
+        }
+        removed.push(n);
+    }
+    removed
 }
 
 /// Captures each corpus's full schema before any training truncation, plus

@@ -11,7 +11,9 @@ use turbo_trainer::rng::Rng;
 use turbo_trainer_recipes::corpus::{FileRecord, Sentence};
 use turbo_trainer_recipes::eval::{Majority, Seen, evaluate};
 use turbo_trainer_recipes::open_span::{dictionary_baseline, filter_sentences};
-use turbo_trainer_recipes::open_span_mix::{combine, evaluate_predictions, read_corpora, type_schema};
+use turbo_trainer_recipes::open_span_mix::{
+    combine, evaluate_predictions, read_corpora, remove_cross_split_matches, type_schema,
+};
 use turbo_trainer_recipes::peer::{Column, PeerRecord};
 use turbo_trainer_recipes::receipt::*;
 use turbo_trainer_recipes::run::replace;
@@ -76,6 +78,12 @@ pub(super) fn train(argv: &[String], corpus_id: &str, dir: &Path, unrecorded: bo
     let started = Instant::now();
     let mut corpora = read_corpora(corpus_id, dir, unrecorded)?;
     let (all_types, declared) = type_schema(&corpora)?;
+    let removed = remove_cross_split_matches(&mut corpora);
+    for (corpus, n) in corpora.iter().zip(removed) {
+        if n > 0 {
+            eprintln!("{}: {n} train sentences match another corpus's dev or test and are left out", corpus.record.id);
+        }
+    }
     if let Some(guidelines) = &guidelines {
         let unknown: Vec<&str> = guidelines.keys().filter(|x| !all_types.contains(*x)).map(String::as_str).collect();
         if !unknown.is_empty() {
