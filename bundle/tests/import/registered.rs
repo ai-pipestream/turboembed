@@ -99,6 +99,12 @@ fn granite_embedding_30m_english() {
 }
 
 #[test]
+fn granite_embedding_small_english_r2() {
+    // No Normalize module: the vectors are not normalized, as the card says.
+    derives("granite-embedding-small-english-r2", "granite-embedding-small-english-r2", |_| {});
+}
+
+#[test]
 fn modernbert_base() {
     // No sentence-transformers files: pooling and normalization are given.
     derives("modernbert-base", "modernbert-base", |o| {
