@@ -213,13 +213,15 @@ pub(super) fn is_present_phrase(rule: &str) -> bool {
 
 // Words the adverb `at present` stands before. Any other word joined to
 // it is the noun its `present` describes: `at present value`.
+#[rustfmt::skip]
 const AFTER_ADVERB: &[&str] = &[
-    "a", "about", "across", "all", "also", "although", "among", "an", "and", "any", "are", "around", "as", "at",
-    "because", "but", "by", "can", "could", "do", "does", "for", "from", "has", "have", "he", "how", "however", "i",
-    "if", "in", "inside", "into", "is", "it", "its", "my", "near", "no", "not", "on", "only", "or", "our", "outside",
-    "over", "per", "she", "so", "some", "than", "that", "the", "their", "there", "these", "they", "this", "those",
-    "though", "through", "to", "under", "we", "what", "when", "where", "which", "while", "who", "why", "will", "with",
-    "within", "without", "would", "you", "your",
+    "a", "about", "across", "all", "also", "although", "among", "an", "and", "any", "anybody", "anyone", "anything",
+    "are", "around", "as", "at", "because", "but", "by", "can", "could", "do", "does", "everybody", "everyone",
+    "everything", "for", "from", "has", "have", "he", "how", "however", "i", "if", "in", "inside", "into", "is", "it",
+    "its", "must", "my", "near", "no", "nobody", "none", "not", "nothing", "on", "only", "or", "our", "outside", "over",
+    "per", "shall", "she", "should", "so", "some", "somebody", "someone", "something", "than", "that", "the", "their",
+    "there", "these", "they", "this", "those", "though", "through", "to", "under", "we", "what", "when", "where", "which",
+    "while", "who", "why", "will", "with", "within", "without", "would", "you", "your",
 ];
 
 // Nouns `time` heads a compound with: `at this time zone`.
