@@ -245,7 +245,8 @@ In the index this is `LicenseRef-RestrictedPublic` on the training-data
 entry, with the card or dataset page that describes the data as its terms,
 which puts the checkpoint in `CLASS_LOCAL_ONLY`: fetched only from its
 publisher (`origin`), after the user accepts that page, never bundled,
-checked in or shipped, and any model trained from it stays local. It
+checked in or shipped, and any model trained from it stays local unless
+a person decides to publish it (docs/zoo.md, Publishing). It
 applies to `fastino-gliner2-base-v1`, `urchade-gliner-small-v2.1`,
 `urchade-gliner-multi-v2.1`, `gliner-community-gliner-small-v2.5`, and to `gliner_multi_pii-v1` and GlotLID
 when they are entered. Should the rule change, only the
@@ -585,6 +586,42 @@ and digests, without committing source text, raw span-bearing outputs or
 machine-specific locations. This is a project distribution rule, not a
 claim that every dataset licence legally propagates to trained weights.
 
+### Local-only heads in this repository's releases (decision 2026-12-24)
+
+The rule for publishing is that nothing is published against a
+licence's terms (docs/zoo.md, Publishing). By the maintainer's decision
+of 2026-12-24 the seven heads below stay published in this repository's
+releases and listed in the index. They are local-only through their
+encoders' lineage alone: each is a small head this project trained on
+cleared data over the outputs of an encoder its publisher released under
+a permissive licence, and those encoders were fine-tuned on MS MARCO,
+whose terms grant non-commercial research use only (the encoder rows
+above). The head files hold no MS MARCO data and no encoder weights,
+and no licence or terms in their lineage forbid publishing them. The
+three over `all-MiniLM-L6-v2` also inherit its PolyAI Reddit input,
+whose terms are unconfirmed (its row above); their files hold none of
+that text either, and the decision keeps them published as well.
+
+Nothing about fetching them changes: each stays `CLASS_LOCAL_ONLY`, with
+its release as its `origin`, so the zoo requests it only there and only
+after the user accepts MS MARCO's terms. None is bundled or checked in,
+`Index::shippable` does not list them, and none is in the default tier:
+there the GoEmotions and Civil Comments heads were replaced by
+`answerdotai/ModernBERT-base` heads (`models-sentiment-1732-1`,
+`CLASS_PERMISSIVE`), and the aspect head is experimental and not the
+default extractor. The decision covers these seven alone; another
+artifact needs its own.
+
+| Head (zoo id) | Release | File, size (bytes), SHA-256 | Encoder (licence) | Head trained on (licence) |
+|---|---|---|---|---|
+| `turbo-en-masc-3.0.0-aspect-sentiment-1` | `models-sentiment-924-1` | `aspect-sentiment-1.zip` (BIO and polarity heads with their configuration and evaluation), 25,106, `109c0eea8f2f0d5aa979b9f819820504456d236b372222a9ad9e34362d241be3` | `sentence-transformers/all-MiniLM-L6-v2` (Apache-2.0) | MASC 3.0.0 MPQA aspect, attitude and opinion annotations (CC-BY-3.0-US) |
+| `turbo-en-goemotions-minilm-l6-v2-head-1` | `models-goemotions-1` | `.tevh`, 43,251, `9b280043bff1293280808a38d35d0cf0489cde4c6f92c08423d5c88fc5021723` | `sentence-transformers/all-MiniLM-L6-v2` (Apache-2.0) | GoEmotions at `7de3624754e2b0f2` (CC-BY-4.0) |
+| `turbo-en-goemotions-bge-small-en-v1.5-head-1` | `models-goemotions-1` | `.tevh`, 43,235, `f82b1beb02642576d12e8932b6f3cf0b8487d3f150c0066b576c50011665123a` | `BAAI/bge-small-en-v1.5` (MIT) | GoEmotions at `7de3624754e2b0f2` (CC-BY-4.0) |
+| `turbo-en-civil-comments-minilm-l6-v2-head-1` | `models-civil-comments-1` | `.tivh`, 9,371, `26c1147d5431901e41ca6847ee482d0534c63b0ddcf63e9e99f2b22e472997ba` | `sentence-transformers/all-MiniLM-L6-v2` (Apache-2.0) | Civil Comments WILDS at `3fbfeca80bad0f3a` (CC0-1.0) |
+| `turbo-en-civil-comments-minilm-l6-v2-context-head-1` | `models-civil-comments-1` | `.tivh`, 18,587, `43f80c1aee79f005cbd058905c73649dfed5536708657172966032dbe36e9b4d` | `sentence-transformers/all-MiniLM-L6-v2` (Apache-2.0) | Civil Comments WILDS at `3fbfeca80bad0f3a` (CC0-1.0) |
+| `turbo-en-civil-comments-bge-small-en-v1.5-head-1` | `models-civil-comments-1` | `.tivh`, 9,355, `378ccd113df231a0db4cdb6e3dbe634a094151f8a4f0c02e71a596d172742fa3` | `BAAI/bge-small-en-v1.5` (MIT) | Civil Comments WILDS at `3fbfeca80bad0f3a` (CC0-1.0) |
+| `turbo-en-civil-comments-bge-small-en-v1.5-context-head-1` | `models-civil-comments-1` | `.tivh`, 18,571, `dfd34e2cca4cbe81d53ee6015ede61621950a10938c5e8f2c4a90d606bc6a5f7` | `BAAI/bge-small-en-v1.5` (MIT) | Civil Comments WILDS at `3fbfeca80bad0f3a` (CC0-1.0) |
+
 ## Unverified
 
 Not classified until someone reads their terms at the source; nothing
@@ -605,7 +642,10 @@ data"): requested only at addresses on the original host after the user
 accepts that host's terms, used for local training and evaluation only,
 and never carried, mirrored or checked in. Any model trained on it is
 local-only too and is never shipped; evaluation numbers on it may be
-recorded, the files not.
+recorded, the files not. The one exception is a model local-only only
+through an upstream model's lineage, which a person may decide to
+publish (docs/zoo.md, Publishing; the seven heads under "Local-only
+heads in this repository's releases").
 
 An index entry for one of these names `LicenseRef-RestrictedPublic`,
 the host's terms page as `license_terms`, and the publisher's own
@@ -634,7 +674,9 @@ licence; and neither the data nor any model trained on it is shipped,
 bundled, mirrored or checked in. By accepting, the user agrees to treat
 a model they train on it as non-commercial and keep it on their machine.
 These rules are this project's policy; the licences themselves allow
-sharing the data and adapted material for non-commercial purposes.
+sharing the data and adapted material for non-commercial purposes. The
+exception for a model local-only only through an upstream model's
+lineage (docs/zoo.md, Publishing) applies here as well.
 
 Data that is also no-derivatives (CC BY-NC-ND 4.0) stays refused, as
 CC BY-ND 4.0 data does. That is this project's default (2026-10-14), not
