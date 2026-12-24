@@ -5,6 +5,7 @@
 // parts show, which kinds have turned, what has the focus, and one
 // sentence. No page here: it is tested under Node.
 
+import { spanDecoder } from "./units.js";
 import type { ViewDoc, Word } from "../learn/viewdoc.js";
 import { FOLD } from "../learn/viewdoc.js";
 import { combining, escaped, labelled, labelOf } from "./charnames.js";
@@ -46,8 +47,7 @@ export interface ViewFrame {
 }
 
 const enc = new TextEncoder();
-const dec = new TextDecoder();
-const slice = (bytes: Uint8Array, s: Span): string => dec.decode(bytes.subarray(s.start, s.end));
+const slice = (bytes: Uint8Array, s: Span): string => spanDecoder.decode(bytes.subarray(s.start, s.end));
 const bytesOf = (text: string): number => enc.encode(text).length;
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 

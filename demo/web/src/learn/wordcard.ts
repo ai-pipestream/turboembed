@@ -7,6 +7,7 @@
 // upper row appears and its cells drop into the lower row along those
 // joins. The arithmetic is viz/cardlayout.ts; this only draws it.
 
+import { spanDecoder } from "../viz/units.js";
 import { el } from "../dom.js";
 import { cardLayout, sentOnly, written, type CardCell, type CardLayout, type CardRow, type Wedge } from "../viz/cardlayout.js";
 import { sentName, viewName } from "../viz/changes.js";
@@ -36,9 +37,8 @@ export const sentAs = sentName;
 export function cardReads(doc: ViewDoc, focus: Focus): string {
   if (focus === null) return "Point at a word or a change to see it here, byte by byte.";
   const enc = new TextEncoder();
-  const dec = new TextDecoder();
   const [src, view] = [enc.encode(doc.source), enc.encode(doc.text)];
-  const cutOf = (bytes: Uint8Array, s: Span): string => dec.decode(bytes.subarray(s.start, s.end));
+  const cutOf = (bytes: Uint8Array, s: Span): string => spanDecoder.decode(bytes.subarray(s.start, s.end));
   if ("word" in focus) {
     const w = doc.words[focus.word];
     if (!w) return "";

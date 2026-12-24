@@ -543,3 +543,17 @@ test("Where to go next: é written once as one character and once as e and its a
     assert.ok(((await narration(offsets).textContent()) ?? "").length > 0);
   });
 });
+
+test("U+FEFF is a character at the start of the text and at the start of an edit", async () => {
+  await onLesson(async (_page, { views, offsets }) => {
+    await boxes(views).fill("\\u{FEFF}Fo\\u{FEFF}gg");
+    await run(views);
+    assert.deepEqual((await changes(views)).map((c) => [c.sentSpan, c.sent, c.viewSpan, c.view]), [
+      ["0..3", "\ufeff", "0..0", ""],
+      ["5..8", "\ufeff", "2..2", ""],
+    ]);
+    await boxes(offsets).fill("\\u{FEFF}🚢 Fogg");
+    await run(offsets);
+    assert.deepEqual((await htmlTable(offsetTable(offsets))).at(-1), ["Fogg", "8..12", "4..8", "3..7"]);
+  });
+});

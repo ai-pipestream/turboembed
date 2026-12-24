@@ -3,6 +3,9 @@
 // points. A character is one code point; it is one to four bytes and one
 // or two UTF-16 units. The counts agree only while the text is ASCII.
 
+/** A byte span is part of a document. An initial U+FEFF belongs to the text and counts towards its offsets. */
+export const spanDecoder = new TextDecoder("utf-8", { ignoreBOM: true });
+
 /** A unit a place in a text is counted in, in the server's order (`OffsetMode`). */
 export type Unit = "utf8" | "utf16" | "codePoint";
 

@@ -2,6 +2,7 @@
 // text as it was sent, the normalized copy the words were read on, the
 // edits between the two, and each word's place in both.
 
+import { spanDecoder } from "../viz/units.js";
 import { create } from "@bufbuild/protobuf";
 import { AnalyzePipelineRequestSchema, type AnalyzePipelineRequest, type AnalyzeProgressiveEvent } from "../gen/turbo_analysis_pb.js";
 import { OffsetMode } from "../gen/turbo_typed_annotations_pb.js";
@@ -126,7 +127,7 @@ export interface ViewDoc {
 
 /** The bytes `[start, end)` of a text's UTF-8 form, as text. */
 export function cut(bytes: Uint8Array, s: Span): string {
-  return new TextDecoder().decode(bytes.subarray(s.start, s.end));
+  return spanDecoder.decode(bytes.subarray(s.start, s.end));
 }
 
 /** Reads the final event of an analysis that `viewRequest` asked for. */

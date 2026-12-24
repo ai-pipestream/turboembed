@@ -4,6 +4,8 @@
 // the lesson's needs against the answers, says what hardware the server
 // found, and mounts each `figure.turbo-block` from the registry.
 
+import { configureTextEncoding, getTextEncoding } from "@bufbuild/protobuf/wire";
+import { spanDecoder } from "../viz/units.js";
 import { el } from "../dom.js";
 import type { CapabilitiesResponse } from "../gen/turbo_analysis_pb.js";
 import * as rpc from "../rpc.js";
@@ -71,6 +73,12 @@ function broken(block: HTMLElement, why: string): void {
  * holds nothing of the reader's to lose.
  */
 export async function start(asks = 0): Promise<void> {
+  // The default protobuf decoder consumes a leading U+FEFF in string
+  // fields. Keep it on lesson pages, including in strict UTF-8 fields.
+  if (asks === 0) {
+    const strict = new TextDecoder("utf-8", { ignoreBOM: true, fatal: true });
+    configureTextEncoding({ ...getTextEncoding(), decodeUtf8: (bytes, fatal) => (fatal ? strict : spanDecoder).decode(bytes) });
+  }
   const blocks = [...document.querySelectorAll<HTMLElement>("figure.turbo-block")];
   const asked = needs();
   if (!blocks.length && !asked.length) return;

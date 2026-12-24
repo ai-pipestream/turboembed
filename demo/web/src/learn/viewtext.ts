@@ -8,6 +8,7 @@
 // over both panels joins the focused word's two places, drawn from the
 // elements' real boxes and drawn again when the layout changes.
 
+import { spanDecoder } from "../viz/units.js";
 import { el } from "../dom.js";
 import { combining, labelled, labelOf, codePoint, nameOf } from "../viz/charnames.js";
 import { pieces, type Kind } from "../viz/changes.js";
@@ -34,7 +35,6 @@ const STAGGER_MS = 900;
 const STEP_MS = 140;
 
 const enc = new TextEncoder();
-const dec = new TextDecoder();
 
 /** A text drawn with its labels: a character nobody can see as a small label, a combining mark on its dotted circle, a space inside a change as a faint dot. */
 function labelledNodes(text: string, dots: boolean): Node[] {
@@ -111,7 +111,7 @@ export function viewText(doc: ViewDoc, changes: Change[]): ViewText {
         if (!c) throw new Error(`change ${p.mark} has no kind`);
         node = mark(c, side);
       } else {
-        node = document.createTextNode(dec.decode((side === "upper" ? up : low).subarray(side === "upper" ? p.upper.start : p.lower.start, side === "upper" ? p.upper.end : p.lower.end)));
+        node = document.createTextNode(spanDecoder.decode((side === "upper" ? up : low).subarray(side === "upper" ? p.upper.start : p.lower.start, side === "upper" ? p.upper.end : p.lower.end)));
       }
       if (p.word === null) {
         word = null;

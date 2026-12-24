@@ -107,16 +107,16 @@ function varint64read() {
   }
   throw new Error("invalid varint");
 }
-function int64FromString(dec9) {
-  const minus = dec9[0] === "-";
+function int64FromString(dec7) {
+  const minus = dec7[0] === "-";
   if (minus) {
-    dec9 = dec9.slice(1);
+    dec7 = dec7.slice(1);
   }
   const base2 = 1e6;
   let lowBits = 0;
   let highBits = 0;
   function add1e6digit(begin, end) {
-    const digit1e6 = Number(dec9.slice(begin, end));
+    const digit1e6 = Number(dec7.slice(begin, end));
     highBits *= base2;
     lowBits = lowBits * base2 + digit1e6;
     if (lowBits >= TWO_PWR_32_DBL) {
@@ -5302,6 +5302,7 @@ var init_wire = __esm({
   "demo/web/node_modules/@bufbuild/protobuf/dist/esm/wire/index.js"() {
     init_binary_encoding();
     init_base64_encoding();
+    init_text_encoding();
     init_text_format();
     init_size_delimited();
   }
@@ -12331,12 +12332,12 @@ function pieces2(text, chunkStart, matches2) {
   const bytes4 = new TextEncoder().encode(text);
   const inside4 = matches2.map((m) => ({ ...m, start: boundary(bytes4, m.start - chunkStart), end: boundary(bytes4, m.end - chunkStart) })).filter((m, i) => matches2[i].start >= chunkStart && matches2[i].end - chunkStart <= bytes4.length && m.end > m.start && !(m.start === 0 && m.end === bytes4.length));
   const cuts2 = [.../* @__PURE__ */ new Set([0, bytes4.length, ...inside4.flatMap((m) => [m.start, m.end])])].sort((a2, b) => a2 - b);
-  const dec9 = new TextDecoder();
+  const dec7 = new TextDecoder();
   const out = [];
   for (let i = 0; i + 1 < cuts2.length; i++) {
     const [a2, b] = [cuts2[i], cuts2[i + 1]];
     const on = inside4.filter((m) => m.start <= a2 && m.end >= b);
-    const piece2 = { text: dec9.decode(bytes4.subarray(a2, b)), sources: [...new Set(on.map((m) => m.source))], labels: [...new Set(on.map((m) => m.label).filter(Boolean))] };
+    const piece2 = { text: dec7.decode(bytes4.subarray(a2, b)), sources: [...new Set(on.map((m) => m.source))], labels: [...new Set(on.map((m) => m.label).filter(Boolean))] };
     const last4 = out[out.length - 1];
     if (last4 && !last4.sources.length && !piece2.sources.length) last4.text += piece2.text;
     else out.push(piece2);
@@ -12689,11 +12690,11 @@ async function answer2(model4, question, context2) {
   const scores = output(r, "scores");
   const probs = output(r, "probabilities");
   const bytes4 = utf8.encode(context2);
-  const dec9 = new TextDecoder();
+  const dec7 = new TextDecoder();
   const rows5 = [];
   for (let i = 0; i < spans.shape[0]; i++) {
     const [s2, e] = [spans.dv.getInt32(i * 8, true), spans.dv.getInt32(i * 8 + 4, true)];
-    rows5.push([String(i + 1), el("span", { class: "quote", text: dec9.decode(bytes4.subarray(s2, e)) }), `${s2}..${e}`, scores.dv.getFloat64(i * 8, true).toFixed(3), probs.dv.getFloat64(i * 8, true).toFixed(4)]);
+    rows5.push([String(i + 1), el("span", { class: "quote", text: dec7.decode(bytes4.subarray(s2, e)) }), `${s2}..${e}`, scores.dv.getFloat64(i * 8, true).toFixed(3), probs.dv.getFloat64(i * 8, true).toFixed(4)]);
   }
   const p = r.parameters;
   const abstained = p.abstained?.parameterChoice.case === "boolParam" && p.abstained.parameterChoice.value;
@@ -13501,6 +13502,45 @@ function init17() {
 
 // demo/web/src/main.ts
 init_keep();
+
+// demo/web/src/learn/boot.ts
+init_wire();
+
+// demo/web/src/viz/units.ts
+var spanDecoder = new TextDecoder("utf-8", { ignoreBOM: true });
+var UNITS2 = ["utf8", "utf16", "codePoint"];
+function bytesOf(codePoint2) {
+  return codePoint2 < 128 ? 1 : codePoint2 < 2048 ? 2 : codePoint2 < 65536 ? 3 : 4;
+}
+function counts(text) {
+  const out = { chars: [], utf8: [0], utf16: [0], codePoint: [0] };
+  let [b, w, n3] = [0, 0, 0];
+  for (const ch of text) {
+    const cp = ch.codePointAt(0);
+    const lone = ch.length === 1 && cp >= 55296 && cp <= 57343;
+    b += lone ? 3 : bytesOf(cp);
+    w += ch.length;
+    n3 += 1;
+    out.chars.push(ch);
+    out.utf8.push(b);
+    out.utf16.push(w);
+    out.codePoint.push(n3);
+  }
+  return out;
+}
+function charAt(c, unit4, offset) {
+  const starts = c[unit4];
+  let [lo, hi] = [0, starts.length - 1];
+  while (lo < hi) {
+    const mid = lo + hi >> 1;
+    if (starts[mid] < offset) lo = mid + 1;
+    else hi = mid;
+  }
+  if (starts[lo] !== offset) {
+    throw new Error(offset < 0 || offset > starts[starts.length - 1] ? `offset ${offset} is outside the text` : `offset ${offset} is inside a character`);
+  }
+  return lo;
+}
 
 // demo/web/src/learn/boot.ts
 init_dom();
@@ -15358,7 +15398,7 @@ function runTime(us) {
   const tenths = Math.round(us / 100);
   return `${group(Math.floor(tenths / 10))}.${tenths % 10} ms`;
 }
-function bytesOf(n3) {
+function bytesOf2(n3) {
   if (n3 < 1e3) return n3 === 1 ? "1 byte" : `${n3} bytes`;
   const units = ["KB", "MB", "GB", "TB"];
   let v = n3 / 1e3;
@@ -15593,7 +15633,7 @@ function tableOf(run6) {
     stage: a2.stage === void 0 ? "" : String(a2.stage),
     wrote: a2.kind === "started" ? `the plan, ${counted(a2.plan?.length ?? 0, "step")}` : a2.kind === "complete" ? counted(a2.layers?.length ?? 0, "layer") : a2.kind === "receipt" ? `status ${a2.status ?? ""}, ${group(a2.executed ?? 0)} of ${counted(a2.requested ?? 0, "step")} ran` : a2.kind === "step_failed" ? `failed: ${a2.failure ?? ""}` : wroteOf(a2),
     ran: a2.durationUs === void 0 ? "" : runTime(a2.durationUs),
-    doc: a2.graph === void 0 ? "" : bytesOf(a2.graph),
+    doc: a2.graph === void 0 ? "" : bytesOf2(a2.graph),
     missing: false
   }));
   if (!run6.end) return out;
@@ -15612,7 +15652,7 @@ function captionOf(run6) {
   if (run6.end?.how === "complete" && total !== null && !never) {
     const copies = run6.arrivals.filter((a2) => a2.kind === "layers_ready" && a2.graph !== void 0);
     const sum3 = copies.reduce((s2, a2) => s2 + (a2.graph ?? 0), 0);
-    return `Every event, in the order it arrived. The ${counted(copies.length, "copy", "copies")} of the document in the steps' events ${copies.length === 1 ? "is" : "add up to"} ${bytesOf(sum3)}, for a text of ${bytesOf(run6.sent.bytes)}.${ran}`;
+    return `Every event, in the order it arrived. The ${counted(copies.length, "copy", "copies")} of the document in the steps' events ${copies.length === 1 ? "is" : "add up to"} ${bytesOf2(sum3)}, for a text of ${bytesOf2(run6.sent.bytes)}.${ran}`;
   }
   if (!run6.end) return (n3 ? `The ${counted(n3, "event")} that ${n3 === 1 ? "has" : "have"} arrived so far, in the order ${n3 === 1 ? "it" : "they"} arrived.` : "No event has arrived yet.") + ran;
   const ended = `the call ended at ${ms(run6.end.at)}`;
@@ -16791,7 +16831,7 @@ function viewRequest(settings) {
   });
 }
 function cut2(bytes4, s2) {
-  return new TextDecoder().decode(bytes4.subarray(s2.start, s2.end));
+  return spanDecoder.decode(bytes4.subarray(s2.start, s2.end));
 }
 function viewDoc(event2) {
   const typed2 = typedOf(event2);
@@ -19066,7 +19106,7 @@ function ordinal(n3) {
 }
 var days = (n3) => `${n3} ${n3 === 1 ? "day" : "days"}`;
 var TABLE_HEAD = ["#", "bytes", "as written", "comparison", "kind", "value", "from", "until"];
-function charAt(text, byte2) {
+function charAt2(text, byte2) {
   let bytes4 = 0;
   let i = 0;
   while (i < text.length) {
@@ -19123,8 +19163,8 @@ function runsSaid(t) {
 function shownOf(f, k, query) {
   const span5 = [f.spanStart, f.spanEnd];
   const value = [f.valueSpanStart, f.valueSpanEnd];
-  const chars2 = [charAt(query, f.spanStart), charAt(query, f.spanEnd)];
-  const words4 = f.valueSpanStart > f.spanStart ? [chars2[0], charAt(query, Math.min(f.valueSpanStart, f.spanEnd))] : null;
+  const chars2 = [charAt2(query, f.spanStart), charAt2(query, f.spanEnd)];
+  const words4 = f.valueSpanStart > f.spanStart ? [chars2[0], charAt2(query, Math.min(f.valueSpanStart, f.spanEnd))] : null;
   const at6 = `"${f.surface}" at bytes ${f.spanStart} to ${f.spanEnd}`;
   const sign2 = SIGN[f.comparison] ?? f.comparison;
   const base2 = { n: k + 1, span: span5, value, chars: chars2, words: words4, surface: f.surface, comparison: f.comparison, from: "", until: "" };
@@ -19260,7 +19300,7 @@ function story4(answer3, today) {
   const query = answer3.query;
   const filters2 = answer3.filters.map((f, k) => shownOf(f, k, query));
   const covered3 = (a2, b) => filters2.some((f) => a2 < f.chars[1] && b > f.chars[0]);
-  const free = answer3.residualTerms.map((r) => [charAt(query, r.spanStart), charAt(query, r.spanEnd)]).filter(([a2, b]) => b > a2 && !covered3(a2, b)).sort((x, y) => x[0] - y[0]);
+  const free = answer3.residualTerms.map((r) => [charAt2(query, r.spanStart), charAt2(query, r.spanEnd)]).filter(([a2, b]) => b > a2 && !covered3(a2, b)).sort((x, y) => x[0] - y[0]);
   const calendar = calendarOf(answer3.filters, today);
   const frames = [];
   const frame2 = (key4, says2, more = {}) => {
@@ -24619,15 +24659,15 @@ function countsOf2(doc2) {
   const k = (c) => doc2.annotations.filter((r) => r.value.case === c).length;
   return { numbers: k("number"), money: k("money"), quantities: k("quantity"), dates: k("temporal"), times: k("time") };
 }
-var bytesOf2 = (text) => enc.encode(text).length;
+var bytesOf3 = (text) => enc.encode(text).length;
 var dateSays = (doc2) => doc2.date ? `The document date is ${doc2.date.iso}.` : "The text has no date.";
 function summaryLine(doc2, mentions) {
   const c = countsOf2(doc2);
   const parts3 = [plural3(c.numbers, "number", "numbers"), plural3(c.money, "amount of money", "amounts of money"), plural3(c.quantities, "quantity", "quantities"), plural3(c.dates, "date", "dates"), plural3(c.times, "time", "times")];
-  return `${plural3(mentions.length, "mention", "mentions")} in ${plural3(bytesOf2(doc2.text), "byte", "bytes")}: ${listed8(parts3)}. ${dateSays(doc2)}`;
+  return `${plural3(mentions.length, "mention", "mentions")} in ${plural3(bytesOf3(doc2.text), "byte", "bytes")}: ${listed8(parts3)}. ${dateSays(doc2)}`;
 }
 function mentionsCaption(doc2, mentions) {
-  return `${plural3(mentions.length, "mention", "mentions")} in ${plural3(bytesOf2(doc2.text), "byte", "bytes")}.`;
+  return `${plural3(mentions.length, "mention", "mentions")} in ${plural3(bytesOf3(doc2.text), "byte", "bytes")}.`;
 }
 function annotationsCaption(doc2) {
   const k = plural3(doc2.annotations.length, "annotation", "annotations");
@@ -24658,7 +24698,7 @@ function story8(doc2) {
   const of2 = (c) => sorted2(doc2.annotations.filter((r) => r.value.case === c));
   const said4 = (r) => `"${written(doc2.text, r)}" is ${valueText(r.value)}`;
   const kinds3 = (k) => mentions.filter((m) => m.kind === k).length;
-  const bytes4 = bytesOf2(doc2.text);
+  const bytes4 = bytesOf3(doc2.text);
   const numbers = of2("number");
   const plainish = numbers.find((r) => written(doc2.text, r) !== r.value.plainValue);
   const numbersSays = numbers.length ? `The number step found ${plural3(numbers.length, "number", "numbers")}. ${plainish ? `It looks for digits and removes the thousands separators: ${said4(plainish)}.` : "It looks only at the digits."}` : "The number step found no number.";
@@ -27792,41 +27832,6 @@ function stripsOf(rows5, k, places, widths, span5) {
   return out;
 }
 
-// demo/web/src/viz/units.ts
-var UNITS2 = ["utf8", "utf16", "codePoint"];
-function bytesOf3(codePoint2) {
-  return codePoint2 < 128 ? 1 : codePoint2 < 2048 ? 2 : codePoint2 < 65536 ? 3 : 4;
-}
-function counts(text) {
-  const out = { chars: [], utf8: [0], utf16: [0], codePoint: [0] };
-  let [b, w, n3] = [0, 0, 0];
-  for (const ch of text) {
-    const cp = ch.codePointAt(0);
-    const lone = ch.length === 1 && cp >= 55296 && cp <= 57343;
-    b += lone ? 3 : bytesOf3(cp);
-    w += ch.length;
-    n3 += 1;
-    out.chars.push(ch);
-    out.utf8.push(b);
-    out.utf16.push(w);
-    out.codePoint.push(n3);
-  }
-  return out;
-}
-function charAt2(c, unit4, offset) {
-  const starts = c[unit4];
-  let [lo, hi] = [0, starts.length - 1];
-  while (lo < hi) {
-    const mid = lo + hi >> 1;
-    if (starts[mid] < offset) lo = mid + 1;
-    else hi = mid;
-  }
-  if (starts[lo] !== offset) {
-    throw new Error(offset < 0 || offset > starts[starts.length - 1] ? `offset ${offset} is outside the text` : `offset ${offset} is inside a character`);
-  }
-  return lo;
-}
-
 // demo/web/src/viz/tokenstory.ts
 var ROWS3 = ["sentences", "words", "pieces"];
 var MARKS = /* @__PURE__ */ new Set([".", "!", "?", "\u2026", "\u3002", "\uFF01", "\uFF1F"]);
@@ -29027,7 +29032,7 @@ function charsOf2(text) {
   let b = 0;
   for (const ch of text) {
     const cp = ch.codePointAt(0);
-    const n3 = ch.length === 1 && cp >= 55296 && cp <= 57343 ? 3 : bytesOf3(cp);
+    const n3 = ch.length === 1 && cp >= 55296 && cp <= 57343 ? 3 : bytesOf(cp);
     out.push({ ch, start: b, end: b + n3 });
     b += n3;
   }
@@ -29066,7 +29071,6 @@ function changeOf2(sent5, view) {
 function cardLayout(source, text, marks2, upper2, lower, width, folds = /* @__PURE__ */ new Set()) {
   const enc11 = new TextEncoder();
   const [srcBytes, viewBytes] = [enc11.encode(source), enc11.encode(text)];
-  const dec9 = new TextDecoder();
   const raw = [cellsOf4(source, upper2), cellsOf4(text, lower)];
   const most2 = Math.max(1, raw[0].length, raw[1].length);
   const names2 = width < CARD.narrow ? "above" : "left";
@@ -29134,7 +29138,7 @@ function cardLayout(source, text, marks2, upper2, lower, width, folds = /* @__PU
     const context2 = !overlaps3(m.upper, upper2) && !overlaps3(m.lower, lower);
     const u = indexRange(rows5[0], m.upper);
     const l = indexRange(rows5[1], m.lower);
-    const [sent5, view] = [dec9.decode(srcBytes.subarray(m.upper.start, m.upper.end)), dec9.decode(viewBytes.subarray(m.lower.start, m.lower.end))];
+    const [sent5, view] = [spanDecoder.decode(srcBytes.subarray(m.upper.start, m.upper.end)), spanDecoder.decode(viewBytes.subarray(m.lower.start, m.lower.end))];
     const { kind, label } = changeOf2(sent5, view);
     const hue2 = kindOf6(sent5, view, m.by.some((v) => folds.has(v)));
     const [t, b] = [xRange(rows5[0], u), xRange(rows5[1], l)];
@@ -29246,7 +29250,7 @@ function wordsOf5(c, unit4, spans) {
   for (const s2 of spans) {
     let from2, to2;
     try {
-      [from2, to2] = [charAt2(c, unit4, s2.start), charAt2(c, unit4, s2.end)];
+      [from2, to2] = [charAt(c, unit4, s2.start), charAt(c, unit4, s2.end)];
     } catch {
       return null;
     }
@@ -35043,8 +35047,7 @@ init_turbo_analysis_pb();
 
 // demo/web/src/viz/viewstory.ts
 var enc8 = new TextEncoder();
-var dec7 = new TextDecoder();
-var slice = (bytes4, s2) => dec7.decode(bytes4.subarray(s2.start, s2.end));
+var slice = (bytes4, s2) => spanDecoder.decode(bytes4.subarray(s2.start, s2.end));
 var bytesOf5 = (text) => enc8.encode(text).length;
 var plural7 = (n3, one3, many2) => `${n3} ${n3 === 1 ? one3 : many2}`;
 function changesOf(doc2) {
@@ -35172,7 +35175,6 @@ init_dom();
 var STAGGER_MS2 = 900;
 var STEP_MS = 140;
 var enc9 = new TextEncoder();
-var dec8 = new TextDecoder();
 function labelledNodes(text, dots) {
   const out = [];
   let run6 = "";
@@ -35234,7 +35236,7 @@ function viewText(doc2, changes) {
         if (!c) throw new Error(`change ${p.mark} has no kind`);
         node = mark2(c, side);
       } else {
-        node = document.createTextNode(dec8.decode((side === "upper" ? up : low).subarray(side === "upper" ? p.upper.start : p.lower.start, side === "upper" ? p.upper.end : p.lower.end)));
+        node = document.createTextNode(spanDecoder.decode((side === "upper" ? up : low).subarray(side === "upper" ? p.upper.start : p.lower.start, side === "upper" ? p.upper.end : p.lower.end)));
       }
       if (p.word === null) {
         word = null;
@@ -35477,9 +35479,8 @@ var sentAs2 = sentName;
 function cardReads(doc2, focus) {
   if (focus === null) return "Point at a word or a change to see it here, byte by byte.";
   const enc11 = new TextEncoder();
-  const dec9 = new TextDecoder();
   const [src, view] = [enc11.encode(doc2.source), enc11.encode(doc2.text)];
-  const cutOf = (bytes4, s2) => dec9.decode(bytes4.subarray(s2.start, s2.end));
+  const cutOf = (bytes4, s2) => spanDecoder.decode(bytes4.subarray(s2.start, s2.end));
   if ("word" in focus) {
     const w = doc2.words[focus.word];
     if (!w) return "";
@@ -35940,6 +35941,10 @@ function broken(block, why) {
   block.dataset.turboLive = "off";
 }
 async function start2(asks = 0) {
+  if (asks === 0) {
+    const strict = new TextDecoder("utf-8", { ignoreBOM: true, fatal: true });
+    configureTextEncoding({ ...getTextEncoding(), decodeUtf8: (bytes4, fatal) => (fatal ? strict : spanDecoder).decode(bytes4) });
+  }
   const blocks3 = [...document.querySelectorAll("figure.turbo-block")];
   const asked7 = needs2();
   if (!blocks3.length && !asked7.length) return;

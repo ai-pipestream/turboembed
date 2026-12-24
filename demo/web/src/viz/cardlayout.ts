@@ -5,6 +5,7 @@
 // the wedge each change makes between the rows. Offsets are UTF-8
 // bytes, as in viz/views.ts; nothing here touches a page.
 
+import { spanDecoder } from "./units.js";
 import type { Mark, Span } from "./views.js";
 import { bytesOf } from "./units.js";
 import { codePoint, combining, DOTTED, labelOf, labelled } from "./charnames.js";
@@ -191,7 +192,6 @@ export function changeOf(sent: string, view: string): { kind: ChangeKind; label:
 export function cardLayout(source: string, text: string, marks: readonly Mark[], upper: Span, lower: Span, width: number, folds: ReadonlySet<number> = new Set()): CardLayout {
   const enc = new TextEncoder();
   const [srcBytes, viewBytes] = [enc.encode(source), enc.encode(text)];
-  const dec = new TextDecoder();
   const raw = [cellsOf(source, upper), cellsOf(text, lower)];
   const most = Math.max(1, raw[0].length, raw[1].length);
   const names = width < CARD.narrow ? "above" : "left";
@@ -271,7 +271,7 @@ export function cardLayout(source: string, text: string, marks: readonly Mark[],
     const context = !overlaps(m.upper, upper) && !overlaps(m.lower, lower);
     const u = indexRange(rows[0], m.upper);
     const l = indexRange(rows[1], m.lower);
-    const [sent, view] = [dec.decode(srcBytes.subarray(m.upper.start, m.upper.end)), dec.decode(viewBytes.subarray(m.lower.start, m.lower.end))];
+    const [sent, view] = [spanDecoder.decode(srcBytes.subarray(m.upper.start, m.upper.end)), spanDecoder.decode(viewBytes.subarray(m.lower.start, m.lower.end))];
     const { kind, label } = changeOf(sent, view);
     const hue = kindOf(sent, view, m.by.some((v) => folds.has(v)));
     const [t, b] = [xRange(rows[0], u), xRange(rows[1], l)];
