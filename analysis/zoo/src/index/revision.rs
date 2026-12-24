@@ -150,6 +150,14 @@ impl Revisions {
     pub(super) fn with_active(&self, active: Option<RevisionNote>) -> Self {
         Revisions { entries: self.entries.clone(), active }
     }
+
+    /// Reconstructs a single active revision view from a lockfile entry.
+    pub(crate) fn active_only(date: RevisionDate, reason: String, bundle: Option<Bundle>, files: Vec<File>) -> Self {
+        Revisions {
+            entries: vec![Revision { date, reason: reason.clone(), bundle, files }],
+            active: Some(RevisionNote { date, reason }),
+        }
+    }
 }
 
 impl Deref for Revisions {
