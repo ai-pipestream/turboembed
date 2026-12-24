@@ -148,6 +148,55 @@ fn byte_level_bpe_without_the_gpt2_regex_is_refused() {
     assert_eq!(tokenizer(&ok, Named::default()).unwrap()["bpe"], json!({ "add_prefix_space": false }));
 }
 
+/// A Split with a pattern the core matches before a ByteLevel that
+/// splits nothing, as GPT-OSS's file and Granite Embedding R2
+/// multilingual's have it, names that pattern; any other Split or step
+/// order is refused.
+#[test]
+fn byte_level_bpe_after_a_split_names_its_pattern() {
+    let split = |regex: &str| json!({ "type": "Split", "pattern": { "Regex": regex }, "behavior": "Isolated", "invert": false });
+    let byte_level =
+        json!({ "type": "ByteLevel", "add_prefix_space": false, "trim_offsets": true, "use_regex": false });
+    let tok = |pre: Value| {
+        json!({
+            "added_tokens": [added("<s>", 0), added("</s>", 2)],
+            "normalizer": null,
+            "pre_tokenizer": pre,
+            "post_processor": { "type": "RobertaProcessing", "sep": ["</s>", 2], "cls": ["<s>", 0] },
+            "model": { "type": "BPE", "vocab": {}, "merges": [], "ignore_merges": true }
+        })
+    };
+    for (regex, name) in [
+        (turbo::bpe::O200K, "BPE_PATTERN_O200K"),
+        (turbo::bpe::LLAMA3, "BPE_PATTERN_LLAMA3"),
+        (turbo::bpe::QWEN2, "BPE_PATTERN_QWEN2"),
+    ] {
+        let pre = json!({ "type": "Sequence", "pretokenizers": [split(regex), byte_level.clone()] });
+        let got = tokenizer(&tok(pre), Named::default()).unwrap();
+        assert_eq!(got["bpe"], json!({ "add_prefix_space": false, "pattern": name, "ignore_merges": true }));
+    }
+    let mut regex_byte_level = byte_level.clone();
+    regex_byte_level["use_regex"] = true.into();
+    let mut inverted = split(turbo::bpe::O200K);
+    inverted["invert"] = true.into();
+    for (pre, want) in [
+        (
+            json!({ "type": "Sequence", "pretokenizers": [split(r"\s+"), byte_level.clone()] }),
+            "not one the core matches",
+        ),
+        (
+            json!({ "type": "Sequence", "pretokenizers": [split(turbo::bpe::O200K), regex_byte_level] }),
+            "without use_regex",
+        ),
+        (json!({ "type": "Sequence", "pretokenizers": [inverted, byte_level.clone()] }), "not inverted"),
+        (json!({ "type": "Sequence", "pretokenizers": [byte_level.clone(), split(turbo::bpe::O200K)] }), "not a Split"),
+        (json!({ "type": "Sequence", "pretokenizers": [split(turbo::bpe::O200K)] }), "of a Split and a ByteLevel"),
+    ] {
+        let err = tokenizer(&tok(pre), Named::default()).unwrap_err().to_string();
+        assert!(err.contains(want), "{want}: {err}");
+    }
+}
+
 #[test]
 fn config_json_pad_token_id_names_the_pad_and_must_agree_with_the_files() {
     // xlm-roberta-base keeps no special_tokens_map.json: config.json's
