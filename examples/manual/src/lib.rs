@@ -7,7 +7,9 @@
 //! what the block sends. `--server URL` names the server.
 
 pub mod book;
+pub mod checkdigits;
 pub mod lines;
+pub mod pii;
 pub mod samples;
 pub mod trees;
 

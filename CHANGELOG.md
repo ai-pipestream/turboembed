@@ -1110,6 +1110,16 @@ In what a release holds:
   parser has a licence to agree to, so what the lesson says of it is
   tested only on a server that has it loaded
   (`TURBO_MANUAL_MODELS_SERVER`) (#4426).
+- The manual's lesson on PII (`manual/privacy/pii.md`). `run checks`
+  sends a text to `AnalyzeDocumentProgressive` with `turbo-pii:pii` and
+  plays the sum behind the check digit of each card number, IBAN and
+  Spanish DNI in it on a dial. `run pii` marks what the server finds in
+  a text by how it knows it, adds the points of each kind up to the risk
+  score, and with a `mask` replaces what it found with stars or
+  placeholders and scores the new text. Each is a Rust program
+  (`manual/examples/checks.rs`, `manual/examples/pii.rs`). The tests hold
+  the lesson's numbers to the detector and to the table of its
+  evaluation in `docs/pii.md` (#4438).
 - The manual's lesson on chunking as an exact optimization
   (`manual/chunking/exact-cuts.md`). `run cuts` sends a text to
   `AnalyzeDocumentProgressive` and draws each sentence as a block as

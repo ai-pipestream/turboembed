@@ -2861,6 +2861,7 @@ dependencies = [
  "turbo-kserve",
  "turbo-manual",
  "turbo-matcher",
+ "turbo-pii",
  "turbo-pins",
  "turbo-scratch",
  "turbo-sentdetect",

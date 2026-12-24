@@ -33,7 +33,7 @@
 - [Named entities three ways]()
 - [Dependency parsing](syntax/dependency-parsing.md)
 - [Relations and the entity graph]()
-- [PII: find, score, mask]()
+- [Find, score and mask PII](privacy/pii.md)
 - [Keywords and sparse terms]()
 - [The document graph](graph/document-graph.md)
 - [Streaming analysis](document/streaming.md)

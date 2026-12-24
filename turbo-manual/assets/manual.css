@@ -3790,7 +3790,8 @@ body.manual {
 }
 
 /* What a screen reader reads in place of the cells. */
-.nz-spoken {
+.nz-spoken,
+.pi-spoken {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -10635,5 +10636,683 @@ table.fc-formats {
     .svo-numbers tr.lit {
         outline: 2px solid Highlight;
         outline-offset: -2px;
+    }
+}
+
+/* `run checks`: a number in its digits, what each of them counts as
+   under it, and the dial that they turn (learn/checkdial.ts). */
+.cd-picture {
+    position: relative;
+    border-radius: 8px;
+}
+
+.cd-picture:focus-visible {
+    outline: 2px solid var(--link);
+    outline-offset: 5px;
+}
+
+.cd-num {
+    --tile: 28px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 144px;
+    gap: 0.6rem;
+    align-items: center;
+    padding: 0.35rem 0;
+}
+
+.cd-num + .cd-num {
+    border-top: 1px solid var(--line);
+}
+
+.cd-close {
+    --tile: 20px;
+}
+
+.cd-before {
+    min-height: 1.5em;
+    margin: 0 0 0.2rem;
+    color: var(--soft);
+    font-size: 0.875rem;
+}
+
+.cd-marks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 11px;
+}
+
+.cd-close .cd-marks {
+    column-gap: 8px;
+}
+
+.cd-group {
+    display: flex;
+}
+
+/* The first four characters of an IBAN go to its end. */
+.cd-iban[data-past~="ready"] .cd-group:first-child {
+    order: 1;
+}
+
+.cd-mark {
+    display: grid;
+    grid-template-rows: 30px 14px 25px;
+    justify-items: center;
+    width: var(--tile);
+    cursor: default;
+}
+
+.cd-es-dni .cd-mark {
+    grid-template-rows: 30px;
+}
+
+/* The nine characters of a DNI are one group. Where they have no room beside the dial, the last ones go under the others. */
+.cd-es-dni .cd-group {
+    flex-wrap: wrap;
+}
+
+.cd-mark b {
+    border-radius: 5px;
+    font-variant-numeric: tabular-nums;
+    transition: color 200ms ease, background-color 200ms ease;
+}
+
+.cd-written {
+    width: calc(var(--tile) - 3px);
+    border: 1px solid var(--line);
+    background: var(--page);
+    font-size: 1.1rem;
+    font-weight: 600;
+    line-height: 28px;
+    text-align: center;
+}
+
+.cd-close .cd-written {
+    font-size: 0.95rem;
+}
+
+.cd-times {
+    grid-row: 2;
+    color: var(--hue-0);
+    font-size: 11px;
+    font-style: normal;
+    font-weight: 650;
+    line-height: 14px;
+}
+
+.cd-counts {
+    display: grid;
+    grid-row: 3;
+    place-items: center;
+    min-width: calc(var(--tile) - 5px);
+    height: 25px;
+    font-size: 1rem;
+    font-weight: 600;
+}
+
+.cd-counts > span {
+    grid-area: 1 / 1;
+}
+
+.cd-close .cd-counts {
+    font-size: 0.85rem;
+}
+
+:is(.cd-double, .cd-letter) .cd-counts {
+    background: color-mix(in srgb, var(--hue-0) 13%, transparent);
+    color: color-mix(in srgb, var(--hue-0) 82%, var(--ink));
+}
+
+/* What a stage has not come to yet. */
+:is(.cd-times, .cd-counts, .cd-short, .cd-told) {
+    visibility: hidden;
+}
+
+.cd-card[data-past~="ready"] :is(.cd-times, .cd-counts, .cd-long),
+.cd-card[data-past~="ready"] .cd-short:only-child,
+.cd-card[data-past~="counted"] .cd-short,
+.cd-card[data-past~="turned"] .cd-short,
+.cd-iban[data-past~="counted"] :is(.cd-counts, .cd-short),
+.cd-num[data-past~="told"] .cd-told {
+    visibility: visible;
+}
+
+.cd-card:is([data-past~="counted"], [data-past~="turned"]) .cd-long {
+    visibility: hidden;
+}
+
+.cd-flying {
+    position: absolute;
+    z-index: 2;
+    font-size: 1rem;
+    font-weight: 700;
+    pointer-events: none;
+}
+
+.cd-flying.cd-new {
+    color: var(--hue-0);
+}
+
+.cd-was {
+    grid-area: 1 / 1;
+}
+
+/* What the server says. */
+.cd-told {
+    display: flex;
+    gap: 0.35rem;
+    align-items: center;
+    min-height: 1.6em;
+    margin: 0.25rem 0 0;
+    font-size: 0.875rem;
+}
+
+.cd-told code {
+    white-space: nowrap;
+}
+
+.cd-sign {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: var(--end);
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 2.6;
+}
+
+[data-end="right"] {
+    --end: var(--hue-2);
+}
+
+[data-end="wrong"] {
+    --end: var(--hue-5);
+}
+
+/* The dial. */
+.cd-dial {
+    width: 100%;
+    overflow: visible;
+}
+
+.cd-ring {
+    fill: color-mix(in srgb, var(--page) 70%, transparent);
+    stroke: color-mix(in srgb, var(--soft) 30%, transparent);
+    stroke-width: 5;
+}
+
+.cd-halo {
+    fill: none;
+    opacity: 0;
+    stroke: var(--end);
+    stroke-width: 6;
+}
+
+.cd-tick {
+    stroke: var(--soft);
+    stroke-width: 1;
+}
+
+.cd-tick.long {
+    stroke-width: 1.5;
+}
+
+.cd-name {
+    fill: var(--soft);
+    font-size: 11px;
+    text-anchor: middle;
+}
+
+.cd-name.wants {
+    fill: var(--page);
+    font-weight: 750;
+}
+
+.cd-badge {
+    fill: var(--ink);
+}
+
+.cd-hand path {
+    stroke: var(--turn, var(--link));
+    stroke-linecap: round;
+    stroke-width: 3;
+}
+
+.cd-hand circle {
+    fill: var(--turn, var(--link));
+    stroke: var(--page);
+    stroke-width: 1.8;
+}
+
+.cd-tail {
+    fill: none;
+    opacity: 0.4;
+    stroke: var(--turn, var(--link));
+    stroke-width: 5;
+}
+
+.cd-middle {
+    fill: var(--ink);
+    font-size: 24px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+    text-anchor: middle;
+}
+
+.cd-num[data-stage="told"] {
+    --turn: var(--end);
+}
+
+/* How far a wrong number is from the place where the hand has to stop. */
+.cd-num[data-stage="told"] .cd-tail {
+    opacity: 1;
+}
+
+.cd-num[data-stage="told"][data-end="right"] .cd-ring {
+    stroke: color-mix(in srgb, var(--end) 55%, transparent);
+}
+
+/* What is not read, or not this frame's. */
+.cd-picture:not(.cd-lit) .cd-num:not(.on) :is(.cd-written, .cd-before),
+.cd-lit .cd-num:not(.lit) :is(.cd-written, .cd-counts, .cd-before) {
+    color: var(--soft);
+}
+
+.cd-lit .cd-mark.main .cd-written {
+    border-color: var(--link);
+    background: var(--link);
+    color: var(--page);
+}
+
+.cd-lit .cd-mark.main .cd-counts {
+    box-shadow: 0 0 0 1.5px var(--link);
+}
+
+/* Numbers may break at their spaces, and a long one that has none anywhere. */
+.cd-table :is(td, th[scope="row"]) {
+    white-space: normal;
+}
+
+.cd-table td:nth-child(2) {
+    min-width: 10.5rem;
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 40rem) {
+    .cd-num {
+        --tile: 19px;
+        grid-template-columns: minmax(0, 1fr) 106px;
+        gap: 0.3rem;
+    }
+
+    .cd-marks,
+    .cd-close .cd-marks {
+        gap: 6px 8px;
+    }
+
+    .cd-written {
+        font-size: 0.95rem;
+    }
+
+    .cd-counts {
+        font-size: 0.85rem;
+    }
+}
+
+@media (max-width: 24rem) {
+    .cd-num {
+        grid-template-columns: minmax(0, 1fr) 96px;
+    }
+
+    .cd-es-dni {
+        --tile: 15px;
+    }
+}
+
+@media (forced-colors: active) {
+    .cd-lit .cd-mark.main .cd-written {
+        outline: 2px solid Highlight;
+    }
+}
+
+/* `run pii`: a text with the PII in it, and a row for each kind with the
+   points that it adds to the text's score (learn/piitext.ts). */
+.pi-picture {
+    border-radius: 8px;
+}
+
+.pi-picture:focus-visible {
+    outline: 2px solid var(--link);
+    outline-offset: 5px;
+}
+
+[data-tier="format"] {
+    --tier: var(--hue-0);
+}
+
+[data-tier="labelled"] {
+    --tier: var(--hue-1);
+}
+
+:is([data-tier="checksum"], [data-tier="labelled-checksum"]) {
+    --tier: var(--hue-2);
+}
+
+/* The same colour for thin lines, dark enough on a light page. */
+.pi-picture [data-tier] {
+    --edge: color-mix(in srgb, var(--tier) 62%, var(--ink));
+}
+
+.pi-letter {
+    position: relative;
+    display: grid;
+}
+
+.pi-text {
+    grid-area: 1 / 1;
+    margin: 0 0 0.9rem;
+    font-size: 1rem;
+    line-height: 1.75;
+    white-space: nowrap;
+}
+
+/* A word is a box of its own, so that it can move. A line breaks at a
+   space, and where the text has a line break. */
+.pi-word {
+    display: inline-block;
+}
+
+.pi-gap {
+    white-space: pre-line;
+}
+
+.pi-long {
+    display: inline;
+    white-space: normal;
+    word-break: break-all;
+}
+
+/* Where stars take the place of letters, all of them are as wide as a star. */
+.pi-masks .pi-piece {
+    font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+    font-size: 0.88em;
+}
+
+.pi-piece {
+    margin: 0 -2px;
+    padding: 1px 2px;
+    border-radius: 4px;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+    transition: background-color 250ms ease, box-shadow 250ms ease, color 250ms ease;
+}
+
+.pi-picture[data-found] .pi-piece {
+    background: color-mix(in srgb, var(--tier) 17%, transparent);
+    box-shadow: inset 0 -2px 0 var(--edge);
+}
+
+/* What is not read, or not this frame's. */
+.pi-picture[data-found].pi-lit .pi-piece:not(.lit) {
+    background: none;
+    box-shadow: inset 0 -1px 0 var(--soft);
+}
+
+.pi-picture[data-found].pi-lit .pi-piece.lit {
+    background: color-mix(in srgb, var(--tier) 34%, transparent);
+}
+
+.pi-label.lit {
+    color: var(--ink);
+    text-decoration: underline 2px var(--hue-1);
+    text-underline-offset: 4px;
+}
+
+.pi-picture.pi-refused .pi-wrong {
+    text-decoration: underline wavy 1.5px var(--hue-5);
+    text-underline-offset: 4px;
+}
+
+/* The light that reads the text. */
+.pi-scan {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 3px;
+    height: 1.75em;
+    border-radius: 2px;
+    background: var(--link);
+    box-shadow: 0 0 12px 3px color-mix(in srgb, var(--link) 45%, transparent), -16px 0 22px 2px color-mix(in srgb, var(--link) 22%, transparent);
+    opacity: 0;
+    pointer-events: none;
+}
+
+/* A character that turns over, and what is behind it. */
+.pi-cell {
+    display: inline-grid;
+    justify-items: center;
+}
+
+.pi-cell > i {
+    grid-area: 1 / 1;
+    font-style: normal;
+    backface-visibility: hidden;
+}
+
+.pi-new,
+.pi-picture[data-now] .pi-old,
+.pi-text.pi-now,
+.pi-picture[data-now] .pi-was:not(:last-of-type) {
+    visibility: hidden;
+}
+
+.pi-picture[data-now] :is(.pi-new, .pi-now) {
+    visibility: visible;
+}
+
+.pi-gone {
+    position: absolute;
+    font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+    font-size: 0.88em;
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+.pi-gone.pi-plain {
+    font: inherit;
+}
+
+/* A piece is one box where it is a label. */
+.pi-now .pi-piece {
+    display: inline-block;
+    line-height: 1.5;
+}
+
+/* The new text has nothing left that is lit. */
+.pi-picture[data-stage="again"] .pi-piece {
+    background: none;
+    box-shadow: none;
+}
+
+.pi-rows {
+    display: grid;
+    gap: 2px;
+}
+
+.pi-row {
+    display: grid;
+    grid-template-columns: 11.5rem 6.6rem minmax(0, 1fr) 3.1rem;
+    gap: 0.6rem;
+    align-items: center;
+    min-height: 26px;
+    font-size: 0.875rem;
+    cursor: default;
+}
+
+.pi-by {
+    color: var(--soft);
+}
+
+.pi-by::before {
+    content: "";
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    margin-right: 6px;
+    border-radius: 2px;
+    background: var(--edge);
+}
+
+.pi-track {
+    position: relative;
+    height: 15px;
+}
+
+.pi-bar {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    box-sizing: border-box;
+    border: 1px solid var(--edge);
+    border-radius: 2px;
+    background: var(--tier);
+}
+
+.pi-points {
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    text-align: right;
+}
+
+.pi-picture:not([data-scored]) :is(.pi-points, .pi-level, .pi-pin) {
+    visibility: hidden;
+}
+
+.pi-picture:not([data-found]) .pi-row:not(.pi-total) {
+    visibility: hidden;
+}
+
+.pi-lit .pi-row:not(.lit, .pi-total) :is(.pi-name, .pi-points) {
+    color: var(--soft);
+}
+
+.pi-lit .pi-row:not(.lit, .pi-total) .pi-bar {
+    background: color-mix(in srgb, var(--tier) 25%, transparent);
+}
+
+.pi-none {
+    color: var(--soft);
+}
+
+/* A bar with nothing in it has no edge either. */
+.pi-bar.pi-none {
+    visibility: hidden;
+}
+
+.pi-total {
+    min-height: 40px;
+    border-top: 1px solid var(--line);
+}
+
+.pi-total :is(.pi-name, .pi-level) {
+    font-weight: 700;
+}
+
+.pi-total .pi-track {
+    height: 6px;
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--soft) 24%, transparent);
+}
+
+/* The number stands low enough that the pin never covers it. */
+.pi-mark {
+    position: absolute;
+    top: -2px;
+    height: 14px;
+    border-left: 1.5px solid var(--soft);
+    color: color-mix(in srgb, var(--soft) 60%, var(--ink));
+    font-size: 11px;
+    font-style: normal;
+    line-height: 40px;
+    text-indent: -4px;
+}
+
+.pi-pin {
+    position: absolute;
+    top: -5px;
+    width: 16px;
+    height: 16px;
+    margin-left: -8px;
+    border: 2px solid var(--page);
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--level) 80%, var(--ink));
+}
+
+[data-level="none"] {
+    --level: var(--hue-none);
+}
+
+[data-level="low"] {
+    --level: var(--hue-2);
+}
+
+[data-level="medium"] {
+    --level: var(--hue-1);
+}
+
+[data-level="high"],
+[data-level="critical"] {
+    --level: var(--hue-5);
+}
+
+/* The numbers may break at their spaces, so that the last column stays in view. */
+.pi-table td {
+    white-space: nowrap;
+}
+
+.pi-table :is(th[scope="row"], td:last-child) {
+    white-space: normal;
+}
+
+.pi-table :is(th, td) {
+    padding-inline: 0.5rem;
+}
+
+@media (max-width: 40rem) {
+    .pi-row {
+        grid-template-columns: minmax(0, 1fr) 6rem 2.6rem;
+        gap: 0 0.5rem;
+        padding: 3px 0;
+    }
+
+    .pi-row .pi-track {
+        grid-column: 1 / -1;
+        grid-row: 2;
+        height: 10px;
+    }
+
+    .pi-total .pi-track {
+        height: 6px;
+        margin: 6px 0 14px;
+    }
+}
+
+@media (forced-colors: active) {
+    .pi-picture[data-found]:not([data-stage="again"]) .pi-piece {
+        border-bottom: 2px solid;
+    }
+
+    .pi-picture[data-found].pi-lit .pi-piece.lit {
+        outline: 2px solid Highlight;
+    }
+
+    .pi-lit .pi-row.lit {
+        outline: 1px solid Highlight;
+    }
+
+    .pi-scan {
+        forced-color-adjust: none;
+        background: Highlight;
     }
 }

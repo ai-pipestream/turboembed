@@ -7,6 +7,7 @@ import type { Figure, Recipe } from "./contract.js";
 import { circle } from "./figures/circle.js";
 import { blocks } from "./runs/blocks.js";
 import { centroids } from "./runs/centroids.js";
+import { checks } from "./runs/checks.js";
 import { context } from "./runs/context.js";
 import { cosine } from "./runs/cosine.js";
 import { cuts } from "./runs/cuts.js";
@@ -22,6 +23,7 @@ import { normalize } from "./runs/normalize.js";
 import { offsets } from "./runs/offsets.js";
 import { pairs } from "./runs/pairs.js";
 import { parse } from "./runs/parse.js";
+import { pii } from "./runs/pii.js";
 import { quantize } from "./runs/quantize.js";
 import { recall } from "./runs/recall.js";
 import { roundtrip } from "./runs/roundtrip.js";
@@ -33,7 +35,7 @@ import { triples } from "./runs/triples.js";
 import { values } from "./runs/values.js";
 import { views } from "./runs/views.js";
 
-export const RUNS: Record<string, Recipe> = { blocks, centroids, context, cosine, cuts, embed, export: exportRun, filters, graph, kmeans: kmeansRun, lemmas, models, nearest, normalize, offsets, pairs, parse, quantize, recall, roundtrip, solve: solveRun, stems, stream, tokens, triples, values, views };
+export const RUNS: Record<string, Recipe> = { blocks, centroids, checks, context, cosine, cuts, embed, export: exportRun, filters, graph, kmeans: kmeansRun, lemmas, models, nearest, normalize, offsets, pairs, parse, pii, quantize, recall, roundtrip, solve: solveRun, stems, stream, tokens, triples, values, views };
 
 export const FIGURES: Record<string, Figure> = { "centroid-circle": circle };
 

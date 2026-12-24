@@ -88,6 +88,14 @@ name = "triples"
 path = "../../manual/examples/triples.rs"
 
 [[example]]
+name = "checks"
+path = "../../manual/examples/checks.rs"
+
+[[example]]
+name = "pii"
+path = "../../manual/examples/pii.rs"
+
+[[example]]
 name = "tokens"
 path = "../../manual/examples/tokens.rs"
 
@@ -132,6 +140,8 @@ turbo-analysis = { path = "../../analysis/core" }
 turbo-analysis-layers = { path = "../../analysis/layers" }
 
 [dev-dependencies]
+# The checks example's sums are held to the library's own check digits.
+turbo-pii = { path = "../../analysis/pii" }
 turbo-kserve = { path = "../../server" }
 turbo-manual = { path = "../../turbo-manual" }
 # The library's own centroids, scoring and k-means trainer: the centroids

@@ -206,6 +206,26 @@ with a subject and an object of its own, one for a passive verb, and one
 for a verb that shares the subject of the verb it is joined to. For a
 text with no such verb it says so.
 
+[`manual/examples/checks.rs`](../../manual/examples/checks.rs) is
+`run checks`: the `--text` lines, joined by line breaks, go to
+`AnalyzeDocumentProgressive` with the step that finds PII. For each
+number of the text that looks like a card number, an IBAN or a Spanish
+DNI it prints what the server reports it as, what the server reports
+for a part of it, or that it was not found, and the sum behind its check
+digit. The program does the sums itself, and its tests hold them to the
+library's.
+
+[`manual/examples/pii.rs`](../../manual/examples/pii.rs) is `run pii`:
+the `--text` lines, joined by line breaks, go to
+`AnalyzeDocumentProgressive` with the steps that find PII and score it.
+It prints one row for each kind, with what was found, how the server
+knows it and the points it adds, and then the score. With `--mask`
+(`stars`, `last-four` or `placeholders`) the request also carries a
+`RedactionPolicy`, and the program prints the rewritten text, the score
+of the text it sent and, from a second call, the score of the new one.
+An answer about PII does not repeat the values, so the program takes
+them from the text it sent.
+
 [`manual/examples/stream.rs`](../../manual/examples/stream.rs) is
 `run stream`: the whole sample text named by `--sample`, one of the
 files under `demo/static/samples/texts/`, goes to

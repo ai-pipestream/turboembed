@@ -118,11 +118,20 @@ mod parse;
 #[allow(dead_code)]
 #[path = "../../../manual/examples/triples.rs"]
 mod triples;
+// Run against a server in `tests/pii.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/checks.rs"]
+mod checks;
+// Run against a server in `tests/pii.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/pii.rs"]
+mod pii;
 
 /// The examples this crate's tests run.
-const RUN: [&str; 27] = [
+const RUN: [&str; 29] = [
     "blocks",
     "centroids",
+    "checks",
     "context",
     "cosine",
     "cuts",
@@ -138,6 +147,7 @@ const RUN: [&str; 27] = [
     "offsets",
     "pairs",
     "parse",
+    "pii",
     "quantize",
     "recall",
     "roundtrip",
@@ -394,6 +404,8 @@ async fn an_example_refuses_a_setting_its_block_does_not_have() {
     assert_eq!(lemmas::SETTINGS.map(str::to_owned).to_vec(), listed("lemmas"), "`run lemmas` in manual/blocks.md");
     assert_eq!(parse::SETTINGS.map(str::to_owned).to_vec(), listed("parse"), "`run parse` in manual/blocks.md");
     assert_eq!(triples::SETTINGS.map(str::to_owned).to_vec(), listed("triples"), "`run triples` in manual/blocks.md");
+    assert_eq!(checks::SETTINGS.map(str::to_owned).to_vec(), listed("checks"), "`run checks` in manual/blocks.md");
+    assert_eq!(pii::SETTINGS.map(str::to_owned).to_vec(), listed("pii"), "`run pii` in manual/blocks.md");
 }
 
 /// The command a lesson page shows under a block is typed into a shell,
