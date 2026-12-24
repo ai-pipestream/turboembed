@@ -5,11 +5,16 @@
 //! Set TURBO_NEMOTRON_PII_BUNDLE (catalog) and TURBO_NEMOTRON_PII_REFIT_BUNDLE
 //! (refit). Both must name the exact bundles measured in the training record.
 //! Run each at its own recorded calibration, not one shared temperature.
+//!
+//! `candidate_checks` (#2596) runs every check a new candidate must pass
+//! against the catalog head; see `pii_candidate.rs` in `common`.
 
+#[path = "common/pii_candidate.rs"]
+mod pii_candidate;
 #[path = "common/pii_memo.rs"]
 mod pii_memo;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use turbo_analysis::{Analyzer, Document, Layer};
 use turbo_analysis_embed::EncoderOptions;
@@ -179,11 +184,16 @@ struct Scores {
     memo_places: MemoErrors,
 }
 
-fn measure(var: &str, expected: &str, temperature: f32) -> Scores {
+/// The head alone and the head with the Places pack, from the bundle `var`
+/// names, whose manifest digest must be `expected` where one is given.
+fn open_bundle(var: &str, expected: Option<&str>, temperature: f32) -> (Analyzer, Analyzer) {
     let path = std::env::var_os(var).unwrap_or_else(|| panic!("{var} must name the measured PII bundle"));
     let bundle_dir = turbo_pins::require(Path::new(&path));
     let (_, digest) = turbo_pins::digest(&bundle_dir).unwrap();
-    assert_eq!(digest, expected, "{var} contains the wrong pinned bundle");
+    match expected {
+        Some(expected) => assert_eq!(digest, expected, "{var} contains the wrong pinned bundle"),
+        None => println!("{var}: bundle manifest {digest}"),
+    }
     let open = || {
         PiiTagger::open(&bundle_dir, None, &EncoderOptions::default())
             .unwrap()
@@ -198,15 +208,24 @@ fn measure(var: &str, expected: &str, temperature: f32) -> Scores {
         .add(open().with_rules(PiiDetector::pack(Pack::Places)))
         .build()
         .unwrap();
-    let people = count(&head, &with_rules, &PEOPLE, &["first-name", "last-name"]);
-    let reported = count(&head, &with_rules, &REPORTED, &["city"]);
-    let other = count(&head, &with_rules, &OTHER, &["city"]);
+    (head, with_rules)
+}
+
+fn scores(var: &str, temperature: f32, head: &Analyzer, with_rules: &Analyzer) -> Scores {
+    let people = count(head, with_rules, &PEOPLE, &["first-name", "last-name"]);
+    let reported = count(head, with_rules, &REPORTED, &["city"]);
+    let other = count(head, with_rules, &OTHER, &["city"]);
     let cities = (reported.0 + other.0, reported.1 + other.1);
     println!("{var} temperature {temperature}:");
-    let memo_head = memo_errors(&head, "head only");
-    let memo_places = memo_errors(&with_rules, "with Places");
+    let memo_head = memo_errors(head, "head only");
+    let memo_places = memo_errors(with_rules, "with Places");
     println!("{var}: people {people:?}/20, cities {cities:?}/22, reported {reported:?}/8");
     Scores { people, cities, reported, memo_head, memo_places }
+}
+
+fn measure(var: &str, expected: &str, temperature: f32) -> Scores {
+    let (head, with_rules) = open_bundle(var, Some(expected), temperature);
+    scores(var, temperature, &head, &with_rules)
 }
 
 fn at_least(actual: (usize, usize), floor: (usize, usize), which: &str) {
@@ -244,6 +263,47 @@ fn single_sentences_on_names_a_person_and_a_city_share() {
         pairs(&refit.memo_places)
     );
     memo_gate(&baseline.memo_places, &refit.memo_places);
+}
+
+/// The #2596 checks for a new candidate against the catalog head. Set
+/// `TURBO_NEMOTRON_PII_BUNDLE` (catalog), `TURBO_NEMOTRON_PII_CANDIDATE_BUNDLE`,
+/// `TURBO_NEMOTRON_PII_CANDIDATE_CALIBRATION` (its dev `calibration.json`)
+/// and `TURBO_NEMOTRON_PII_CANDIDATE_RECEIPT` (its test-split receipt).
+#[test]
+#[ignore = "requires the pinned catalog bundle and a candidate bundle with its receipts"]
+fn candidate_checks() {
+    let var = |name: &str| PathBuf::from(std::env::var_os(name).unwrap_or_else(|| panic!("{name} must be set")));
+    let report = |var: &str, expected: Option<&str>, temperature: f32, receipt: &Path| {
+        let (head, with_rules) = open_bundle(var, expected, temperature);
+        let s = scores(var, temperature, &head, &with_rules);
+        pii_candidate::holdout(&head, "head only");
+        pii_candidate::Report {
+            people: s.people,
+            cities: s.cities,
+            reported: s.reported,
+            memos: s.memo_places.map(|m| (m.false_cities, m.missed)),
+            holdout: pii_candidate::holdout(&with_rules, "with Places").map(pii_candidate::Counts::f1),
+            classes: pii_candidate::class_f1(receipt),
+        }
+    };
+    let catalog_receipt =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../trainer/recipes/records/nemotron-pii-1888/head.json");
+    let catalog = report(
+        "TURBO_NEMOTRON_PII_BUNDLE",
+        Some("19d3fb87daac08f0361390809b747af638bc2dbb93e447695c3f5609fc735b6d"),
+        NEMOTRON_PII_TEMPERATURE,
+        &catalog_receipt,
+    );
+    let temperature = pii_candidate::dev_temperature(&var("TURBO_NEMOTRON_PII_CANDIDATE_CALIBRATION"));
+    let candidate =
+        report("TURBO_NEMOTRON_PII_CANDIDATE_BUNDLE", None, temperature, &var("TURBO_NEMOTRON_PII_CANDIDATE_RECEIPT"));
+    println!("catalog {catalog:?}\ncandidate {candidate:?}");
+    let failed = pii_candidate::failures(&catalog, &candidate);
+    for f in &failed {
+        println!("FAIL {f}");
+    }
+    assert!(failed.is_empty(), "{} check(s) failed", failed.len());
+    println!("PASS: the candidate meets every #2596 check");
 }
 
 /// The with-Places memo errors recorded in nemotron-pii-serving-2596.

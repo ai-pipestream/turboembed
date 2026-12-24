@@ -16,7 +16,7 @@ both manifest digests and supplies v2's dev-fitted temperature explicitly.
 See the [catalog record](../nemotron-pii-1888) and [refit record](../nemotron-pii-names-2398).
 
 ```sh
-cargo test --locked -p turbo-tagger --test pii_shared_name_sentences -- --ignored --nocapture
+cargo test --locked -p turbo-tagger --test pii_shared_name_sentences single_sentences -- --ignored --nocapture
 ```
 
 ## Exact-span readings
