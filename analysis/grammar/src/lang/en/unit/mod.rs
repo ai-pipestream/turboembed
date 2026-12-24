@@ -144,12 +144,15 @@ pub(crate) fn unit_after_number(word: &str, raw: &str) -> bool {
 /// Whether `raw` is an ISO 4217 code that the money reader takes right
 /// after an amount: any code it knows in capitals (`XCD`, `XAU`, `LVL`),
 /// other than a testing code, or one of the few it also reads in
-/// lowercase (`sek`, `usd`).
+/// lowercase (`sek`, `usd`). Capitals with another common sense that the
+/// unit grammar does not list (`the 2020 TOP 10`, `the 2021 STD report`)
+/// are no code here.
 fn money_code(raw: &str) -> bool {
     use turbo_numeric::money::{LOWERCASE_ISO_CODES, is_iso_currency, is_test_currency};
     let &[a, b, c] = raw.as_bytes() else { return false };
     let capitals = [a, b, c].iter().all(u8::is_ascii_uppercase);
-    (capitals || LOWERCASE_ISO_CODES.contains(&raw))
+    !matches!(raw, "TOP" | "STD" | "SIT")
+        && (capitals || LOWERCASE_ISO_CODES.contains(&raw))
         && turbo_analysis_layers::Currency::new([a, b, c].map(|x| x.to_ascii_uppercase()))
             .is_some_and(|code| is_iso_currency(code) && !is_test_currency(code))
 }

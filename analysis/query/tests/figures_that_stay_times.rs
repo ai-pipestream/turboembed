@@ -244,3 +244,28 @@ fn en_punto_and_en_adelante_keep_a_dotted_clock() {
         ],
     );
 }
+
+/// A day or a part of the day after an hour with glued minutes makes it
+/// a clock under a sign, as under a word cue (`después de 15h30 hoy`).
+/// Alone after the sign it stays a length (`> 2h30`).
+#[test]
+fn a_glued_hour_under_a_sign_keeps_its_clock_before_a_day() {
+    check(
+        "es",
+        &[
+            (
+                "<= 15h30 hoy",
+                (&["<= 15h30 hoy|Lte|2026-07-14T15:30"], ""),
+                (&["<= 15h30 hoy|2026-07-14T15:30"], ""),
+                &["<= 15h30 hoy|Until|2026-07-14T15:30"],
+            ),
+            (
+                "vuelos > 15h30 el viernes",
+                (&["> 15h30 el viernes|Gt|XXXX-WXX-5T15:30"], "vuelos"),
+                (&["> 15h30 el viernes|XXXX-WXX-5T15:30"], "vuelos"),
+                &["> 15h30 el viernes|After|XXXX-WXX-5T15:30"],
+            ),
+            ("> 2h30", (&[], "2h30"), (&[], "2h30"), &[]),
+        ],
+    );
+}

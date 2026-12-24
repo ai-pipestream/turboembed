@@ -187,6 +187,28 @@ fn the_before_a_number_and_a_time_unit_reads_a_length() {
     ]);
 }
 
+/// A singular time noun, or capitals with another common sense, after a
+/// year or a date is no unit: the date keeps its bound on both paths.
+#[test]
+fn the_before_a_date_and_a_noun_keeps_its_bound() {
+    use QueryComparisonOp::{Gte, Lt};
+    use Relation::{After, Before};
+    check(&[
+        ("after the 2016 quarter results", &[("after the 2016", After)], &[("after the 2016", Gte)]),
+        ("after the 2019 decade", &[("after the 2019", After)], &[("after the 2019", Gte)]),
+        ("before the 2023 fortnight", &[("before the 2023", Before)], &[("before the 2023", Lt)]),
+        (
+            "tickets before the 2025 weekend sale",
+            &[("before the 2025", Before), ("weekend", Relation::None)],
+            &[("before the 2025", Lt), ("weekend", QueryComparisonOp::Range)],
+        ),
+        ("after the 7/4 weekend", &[("after the 7/4", After), ("weekend", Relation::None)], &[("after the 7/4", Gte)]),
+        // Three capitals that are a word or a short form before they are a code.
+        ("since the 2020 TOP 10 list", &[("since the 2020", Relation::Since)], &[("since the 2020", Gte)]),
+        ("after the 2021 STD report", &[("after the 2021", After)], &[("after the 2021", Gte)]),
+    ]);
+}
+
 /// Real times after the article keep their bound on both paths, and so
 /// do the same words without the article.
 #[test]

@@ -203,6 +203,9 @@ pub(super) fn refuses(rules: &[Rule], node: &Node, c: &Ctx<'_>) -> bool {
         }
         let alone = glued.start == node.start && glued.end == node.end;
         let sign = matches!(before(1), Some("<" | ">" | "=" | "\u{2264}" | "\u{2265}" | "\u{2a7d}" | "\u{2a7e}"));
-        sign || alone && !(before(1) == Some("de") && before(2) == Some("eso") && before(3) == Some("a"))
+        // A day or a part of the day after it makes a clock under a sign
+        // too (`> 15h30 hoy`), as it does under a word cue.
+        sign && glued.end == node.end
+            || alone && !(before(1) == Some("de") && before(2) == Some("eso") && before(3) == Some("a"))
     })
 }
