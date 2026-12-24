@@ -493,6 +493,20 @@ pub(super) const RANGE_MONTH_DAYS_YEAR: &[Item] = &[
 pub(super) const RANGE_BETWEEN_DAYS_IN: &[Item] =
     &[word("between"), opt_word("the"), node(MDAY), word("and"), opt_word("the"), node(MDAY), word("in"), node(DPOINT)];
 
+/// `from july 1st to 3rd 2027`: the year dates both days.
+pub(super) const RANGE_FROM_MONTH_DAYS_YEAR: &[Item] = &[
+    word("from"),
+    node(MONTH),
+    opt_word("the"),
+    node(MDAY),
+    node(TO),
+    opt_word("the"),
+    node(MDAY),
+    opt_word(","),
+    opt_word("in"),
+    node(YEAR),
+];
+
 pub(in crate::lang) fn b_month_days(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     // A dot belongs to a month abbreviation; a full name ends the sentence.
     if c.is_punct(c.start + 1, '.') && term(&v[0]).1 & crate::lang::en::time::ABBR == 0 {

@@ -304,6 +304,9 @@ where they choose a reading:
   the month: `between the 1st and the 3rd in july` is 1 to 3 July, as
   `between the 1st and the 3rd of july` and `from the 1st to the 3rd in
   july` are.
+- A year after a month and two days dates both days, with or without
+  `from`: `from july 1st to 3rd 2027` and `july 1st to 3rd 2027` are 1 to
+  3 July 2027.
 - Two descending days of the same month, such as `July 31 to 2`,
   `del 31 al 2 de julio` and `van 31 tot 2 juli`, produce no date
   filter. The selected range owns its endpoints and any attached year
