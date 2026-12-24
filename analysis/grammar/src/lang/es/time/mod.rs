@@ -10,6 +10,7 @@ mod lexicon;
 mod range;
 mod set;
 mod signed_hour;
+mod spelled_hour;
 use signed_hour::symbolic_bare_allowed;
 
 use std::sync::OnceLock;

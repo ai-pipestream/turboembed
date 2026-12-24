@@ -7,6 +7,8 @@ use super::*;
 use crate::engine::Parser;
 use crate::time::resolve;
 
+mod spelled_hour;
+
 /// Each mention as `text|kind|timex|modifier`, with its preferred
 /// reading, against the reference `at`.
 fn found(text: &str, at: &str) -> Vec<String> {
