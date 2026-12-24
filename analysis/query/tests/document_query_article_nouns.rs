@@ -143,6 +143,11 @@ fn the_before_a_number_and_any_unit_keeps_the_quantity() {
         ("before the 2000\u{b0} mark", "2000", "2000\u{b0}"),
         ("before the 2000 degrees mark", "2000", "2000 degrees"),
         ("before the 2000 celsius mark", "2000", "2000 celsius"),
+        // Codes the money reader knows and the unit grammar does not list.
+        ("before the 2000 sek limit", "2000", "2000 sek"),
+        ("after the 1500 XCD fee", "1500", "1500 XCD"),
+        ("before the 2000 XAU cap", "2000", "2000 XAU"),
+        ("after the 2000 LVL bond", "2000", "2000 LVL"),
     ];
     let plain: Vec<[(&str, Relation); 1]> = rows.iter().map(|&(_, number, _)| [(number, Plain)]).collect();
     let readings: Vec<Row<'_>> =
