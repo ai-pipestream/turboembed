@@ -163,6 +163,40 @@ fn an_adverb_before_the_cue_is_no_prose() {
     );
 }
 
+/// Every adverb of the cue, with and without its accent, leaves the clock
+/// alone at the start of a phrase and hides no prose before it, on all
+/// three paths.
+#[test]
+fn every_adverb_of_the_cue_reads_the_same() {
+    let paths = Paths::new("es");
+    let accented = ["sólo", "también", "aún", "todavía"];
+    for adverb in turbo_grammar::lang::es::CUE_ADVERBS.iter().copied().filter(|&w| w != "no").chain(accented) {
+        for (text, prose) in [
+            (format!("{adverb} desde 15.30"), false),
+            (format!("{adverb} no antes de 9.30"), false),
+            (format!("python {adverb} desde 3.10"), true),
+            (format!("python {adverb} no antes de 3.10"), true),
+            (format!("vuelos {adverb} > 15.30"), true),
+        ] {
+            let expected = usize::from(!prose);
+            let counts = [paths.one_pass(&text).0.len(), paths.profile(&text).0.len(), paths.document(&text).len()];
+            assert_eq!(counts, [expected; 3], "{text}");
+        }
+    }
+}
+
+/// Two adverbs, or a `no` before a sign or before `a partir de`, hide no
+/// prose either.
+#[test]
+fn a_no_and_a_second_adverb_hide_no_prose() {
+    let paths = Paths::new("es");
+    for text in ["vuelos no > 15.30", "vuelos ya no a partir de 15.30", "vuelos casi siempre antes de 9.30"] {
+        assert_eq!(paths.one_pass(text).0, Vec::<String>::new(), "{text}");
+        assert_eq!(paths.profile(text).0, Vec::<String>::new(), "{text}");
+        assert_eq!(paths.document(text), Vec::<String>::new(), "{text}");
+    }
+}
+
 /// Where the dotted figure ends its phrase it is the clock its cue
 /// bounds: at the end of the text, before punctuation or a line break,
 /// and before a date.

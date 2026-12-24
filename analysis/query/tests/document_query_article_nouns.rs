@@ -208,6 +208,9 @@ fn the_before_a_date_and_a_noun_keeps_its_bound() {
         // Three capitals that are a word or a short form before they are a code.
         ("since the 2020 TOP 10 list", &[("since the 2020", Relation::Since)], &[("since the 2020", Gte)]),
         ("after the 2021 STD report", &[("after the 2021", After)], &[("after the 2021", Gte)]),
+        ("after the 2020 SIT exam", &[("after the 2020", After)], &[("after the 2020", Gte)]),
+        ("after the 2020 XTS paper", &[("after the 2020", After)], &[("after the 2020", Gte)]),
+        ("after the 2020 ron award", &[("after the 2020", After)], &[("after the 2020", Gte)]),
     ]);
 }
 

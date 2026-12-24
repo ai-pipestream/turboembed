@@ -8,7 +8,7 @@ mod compose;
 mod date;
 mod duration;
 mod lexicon;
-mod phrase_end;
+pub(super) mod phrase_end;
 mod range;
 mod set;
 mod signed_hour;

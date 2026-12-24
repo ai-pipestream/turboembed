@@ -158,7 +158,11 @@ pub(crate) fn add_article_heads(doc: &Document, filters: &mut [QueryFilter]) {
             QueryComparisonOp::Lte => Relation::Until,
             _ => continue,
         };
-        if filters.iter().any(|other| other.span.start < f.span.start && span.start < other.span.end) {
+        // A bound after the length (`the 2 weeks or more`) stays out of the
+        // profile, as it does with no article.
+        if span.start >= f.span.start
+            || filters.iter().any(|other| other.span.start < f.span.start && span.start < other.span.end)
+        {
             continue;
         }
         let f = &mut filters[i];

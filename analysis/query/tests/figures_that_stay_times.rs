@@ -328,6 +328,20 @@ fn a_glued_hour_after_an_event_is_its_clock() {
             ("clase 1h30", (&[], "clase 1h30"), (&[], "clase 1h30"), &[]),
             ("vuelo 11h45", (&[], "vuelo 11h45"), (&[], "vuelo 11h45"), &[]),
             ("reducir la jornada a 7h30", (&[], "reducir jornada 7h30"), (&[], "reducir jornada 7h30"), &[]),
+            ("reducir la jornada a 8h30", (&[], "reducir jornada 8h30"), (&[], "reducir jornada 8h30"), &[]),
+            ("vuelo a 11h45", (&[], "vuelo 11h45"), (&[], "vuelo 11h45"), &[]),
+            ("jornada solo a 8h30", (&[], "jornada solo 8h30"), (&[], "jornada solo 8h30"), &[]),
+            // An adverb before the hour changes nothing.
+            (
+                "tren solo 15h30",
+                (&["15h30|Range|T15:30"], "tren solo"),
+                (&["15h30|T15:30"], "tren solo"),
+                &["15h30|None|T15:30"],
+            ),
+            ("tren ya a 15h30", (&["15h30|Range|T15:30"], "tren"), (&["15h30|T15:30"], "tren"), &["15h30|None|T15:30"]),
+            ("casi a 15h30", (&["15h30|Range|T15:30"], "casi"), (&["15h30|T15:30"], "casi"), &["15h30|None|T15:30"]),
+            // A line break ends the phrase of the noun.
+            ("tren\n15h30", (&[], "tren 15h30"), (&[], "tren 15h30"), &[]),
         ],
     );
 }
@@ -362,5 +376,32 @@ fn the_profile_carries_the_relation_of_a_length_after_the() {
         let FilterKind::Temporal(t) = &filter.kind else { panic!("{text}: {:?}", filter.kind) };
         assert_eq!((t.modifier.relation, t.start_inclusive), (relation, start_inclusive), "{text}");
         assert!(!t.end_inclusive, "{text}");
+    }
+}
+
+/// `no later than` keeps the length itself in the bound, a head after
+/// another filter is read on its own, and a bound after the length stays
+/// out of the profile, as it does with no article.
+#[test]
+fn the_profile_reads_the_head_of_a_length_after_the_and_nothing_after_it() {
+    use turbo_analysis_layers::Relation::{More, None, Until};
+    let paths = Paths::new("en");
+    for (text, surface, relation, end_inclusive) in [
+        ("no later than the 2000 mins", "no later than the 2000 mins", Until, true),
+        ("not after the 2000 mins", "not after the 2000 mins", Until, true),
+        ("$5 after the 2000 mins", "after the 2000 mins", More, false),
+        ("the 2 weeks or more", "2 weeks", None, false),
+        ("2 weeks or more", "2 weeks", None, false),
+    ] {
+        let analysis = paths.profile.analyze(text).unwrap();
+        let lengths: Vec<_> = analysis
+            .filters
+            .iter()
+            .filter_map(|f| match &f.kind {
+                FilterKind::Temporal(t) => Some((f.surface.as_str(), t.modifier.relation, t.end_inclusive)),
+                _ => Option::None,
+            })
+            .collect();
+        assert_eq!(lengths, [(surface, relation, end_inclusive)], "{text}");
     }
 }

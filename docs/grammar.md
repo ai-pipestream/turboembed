@@ -388,7 +388,10 @@ where they choose a reading:
   after `la` or `las` (`a las 15h30`, `sobre las 15h30`), after `a eso
   de`, and inside a longer reading that a relation word, a day or a part
   of the day makes (`después de 15h30`, `desde 15h30`, `hoy 15h30`,
-  `15h30 de la tarde`, `de 15h30 a 16h45`). Alone, after any other word
+  `15h30 de la tarde`, `de 15h30 a 16h45`). An hour of 8 or later is a clock after `a`
+  too (`reunión a 15h30`) and right after something with an hour in a
+  timetable (`tren 15h30`, `cita 9h15`), but not after `a` and a thing
+  that lasts (`jornada a 8h30`, `vuelo a 11h45`). Alone, after any other word
   or after a sign it is a length and reads nothing (`película de 1h45`,
   `durante 2h30`, `maratón en 2h30`, `> 2h30`), and so it is where the
   next words count it (`las 2h30 de vuelo`, `más de 2h30 de espera`).

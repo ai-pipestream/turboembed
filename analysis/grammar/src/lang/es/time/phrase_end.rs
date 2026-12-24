@@ -177,10 +177,38 @@ fn in_tree(c: &Ctx<'_>, rules: &[Rule], node: &Node, name: &str, test: &dyn Fn(&
         .any(|&kid| in_tree(c, rules, &c.chart.nodes[kid as usize], name, test))
 }
 
-/// Whether `word` negates or shades the relation word after it and
-/// measures nothing itself: `no`, `solo desde`, `justo antes de`.
-fn cue_adverb(word: &str) -> bool {
-    matches!(word, "no" | "ya" | "solo" | "solamente" | "justo" | "poco" | "siempre" | "nunca" | "incluso" | "tambien")
+/// The words, folded, that negate or shade the relation word or the hour
+/// after them and measure nothing themselves: `no`, `solo desde`, `justo
+/// antes de`, `muy cerca de`.
+pub const CUE_ADVERBS: [&str; 18] = [
+    "no",
+    "ya",
+    "solo",
+    "solamente",
+    "justo",
+    "poco",
+    "siempre",
+    "nunca",
+    "incluso",
+    "tambien",
+    "aun",
+    "todavia",
+    "tampoco",
+    "casi",
+    "mucho",
+    "muy",
+    "bastante",
+    "apenas",
+];
+
+/// The last lexeme before lexeme `at` that is no word of [`CUE_ADVERBS`].
+fn before_adverbs(c: &Ctx<'_>, at: usize) -> Option<usize> {
+    (0..at).rev().find(|&p| !CUE_ADVERBS.contains(&c.word(p)))
+}
+
+/// Whether only spaces of one line stand between the lexemes `from..=to`.
+fn on_one_line(c: &Ctx<'_>, from: usize, to: usize) -> bool {
+    (from..to).all(|i| c.text[c.lexeme(i).end as usize..c.lexeme(i + 1).start as usize].chars().all(horizontal_space))
 }
 
 /// Whether the word before the mention is ordinary prose on the same
@@ -190,16 +218,10 @@ fn cue_adverb(word: &str) -> bool {
 /// before it decides, so that the cue under a refused `no antes de` is not
 /// read without its negation.
 fn after_prose(c: &Ctx<'_>) -> bool {
-    let beside =
-        |i: usize| c.text[c.lexeme(i).end as usize..c.lexeme(i + 1).start as usize].chars().all(horizontal_space);
-    let mut before = c.before();
-    while let Some(p) = before.filter(|&p| cue_adverb(c.word(p))) {
-        before = p.checked_sub(1);
-    }
-    before.is_some_and(|p| {
+    before_adverbs(c, c.start).is_some_and(|p| {
         !time_word(c, p)
             && !matches!(c.word(p), "y" | "e" | "o" | "u" | "ni" | "pero" | "que")
-            && (p..c.start).all(beside)
+            && on_one_line(c, p, c.start)
     })
 }
 
@@ -225,14 +247,24 @@ fn scheduled(word: &str) -> bool {
     )
 }
 
+/// Whether `word` names something that lasts, so that `a` and a figure
+/// after it say how long (`reducir la jornada a 8h30`).
+fn lasting(word: &str) -> bool {
+    matches!(
+        word,
+        "jornada" | "jornadas" | "turno" | "turnos" | "duracion" | "tiempo" | "viaje" | "vuelo" | "trayecto" | "limite"
+    )
+}
+
 /// Whether the hour with glued minutes at lexeme `at` is a clock from the
-/// word before it: `a` (`reunión a 15h30`) or something with an hour in a
-/// timetable, on the same line.
+/// words before it on the same line: something with an hour in a timetable
+/// (`tren 15h30`), or `a` after anything but a thing that lasts (`reunión
+/// a 15h30`). An adverb between them changes nothing (`tren solo 15h30`).
 fn hour_of_a_schedule(c: &Ctx<'_>, at: usize) -> bool {
-    let Some(p) = at.checked_sub(1) else { return false };
-    let gap = &c.text[c.lexeme(p).end as usize..c.lexeme(at).start as usize];
-    (c.word(p) == "a" || scheduled(c.word(p)))
-        && gap.chars().all(horizontal_space)
+    let Some(p) = before_adverbs(c, at).filter(|&p| on_one_line(c, p, at)) else { return false };
+    let to_hour =
+        c.word(p) == "a" && !before_adverbs(c, p).is_some_and(|noun| lasting(c.word(noun)) && on_one_line(c, noun, p));
+    (to_hour || scheduled(c.word(p)))
         && crate::lang::en::time::clock::digits(c, at)
             .and_then(|hour| hour.parse().ok())
             .is_some_and(|hour: u32| hour >= SCHEDULE_HOUR)

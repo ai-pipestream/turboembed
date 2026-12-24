@@ -58,9 +58,8 @@ pub(super) fn after_workdays(text: &str, starts: &[u32], ends: &[u32], lo: usize
 /// the grammar (`python no desde 3.10`, `python solo > 3.10`).
 fn before_adverbs(text: &str, starts: &[u32], ends: &[u32], lo: usize) -> Option<usize> {
     let adverb = |k: usize| {
-        ["no", "ya", "solo", "solamente", "justo", "poco", "siempre", "nunca", "incluso", "tambien"]
-            .iter()
-            .any(|w| folded_word_eq(&text[starts[k] as usize..ends[k] as usize], w))
+        let word = &text[starts[k] as usize..ends[k] as usize];
+        turbo_grammar::lang::es::CUE_ADVERBS.iter().any(|w| folded_word_eq(word, w))
     };
     (0..lo).rev().find(|&k| !adverb(k))
 }
@@ -76,7 +75,8 @@ fn before_adverbs(text: &str, starts: &[u32], ends: &[u32], lo: usize) -> Option
 /// of the last time read (`hoy no antes de 9.30`). A window that opens on `de` and an hour
 /// with glued minutes takes in the `a eso` that makes it a clock (`a eso
 /// de 15h30`), and one that opens on such an hour takes in the word
-/// before it, which can make it a clock (`tren 15h30`, `reunión a 15h30`).
+/// before it, or the two before an `a`, which can make it a clock (`tren
+/// 15h30`, `reunión a 15h30`).
 pub(super) fn spanish_start(
     text: &str,
     starts: &[u32],
@@ -95,12 +95,21 @@ pub(super) fn spanish_start(
     {
         return starts[lo - 2] as usize;
     }
-    if lo > 0
-        && glued_hm_hour(token(lo))
-        && token(lo - 1).chars().all(char::is_alphabetic)
-        && !turbo_grammar::engine::lexer::in_address(text, starts[lo - 1] as usize, ends[lo - 1] as usize)
-    {
-        return starts[lo - 1] as usize;
+    let shown = |k: usize| {
+        token(k).chars().all(char::is_alphabetic)
+            && read.is_none_or(|&end| end <= starts[k])
+            && !turbo_grammar::engine::lexer::in_address(text, starts[k] as usize, ends[k] as usize)
+    };
+    // The noun before `a` says whether the figure is an hour or a length
+    // (`reunión a 15h30`, `jornada a 8h30`).
+    let to = |k: usize| token(k).eq_ignore_ascii_case("a");
+    let opens_on_hour = glued_hm_hour(token(lo));
+    if opens_on_hour || to(lo) && lo + 1 < hi && glued_hm_hour(token(lo + 1)) {
+        let before = |k: usize| before_adverbs(text, starts, ends, k).filter(|&k| shown(k));
+        if let Some(word) = before(lo) {
+            let noun = if opens_on_hour && to(word) { before(word) } else { None };
+            return starts[noun.unwrap_or(word)] as usize;
+        }
     }
     let cue = |k: usize| {
         [
