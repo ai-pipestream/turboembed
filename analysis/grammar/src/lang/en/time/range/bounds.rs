@@ -489,6 +489,10 @@ pub(super) const RANGE_MONTH_DAYS_YEAR: &[Item] = &[
 ];
 
 /// `November 18-19`, `april 9th through 17th`, with a year after.
+/// `between the 1st and the 3rd in july`.
+pub(super) const RANGE_BETWEEN_DAYS_IN: &[Item] =
+    &[word("between"), opt_word("the"), node(MDAY), word("and"), opt_word("the"), node(MDAY), word("in"), node(DPOINT)];
+
 pub(in crate::lang) fn b_month_days(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     // A dot belongs to a month abbreviation; a full name ends the sentence.
     if c.is_punct(c.start + 1, '.') && term(&v[0]).1 & crate::lang::en::time::ABBR == 0 {

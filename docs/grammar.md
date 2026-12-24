@@ -300,6 +300,10 @@ where they choose a reading:
   (`to date him`, `to date night`) suppresses both the standalone node
   and its use inside a larger time expression. These lexical checks are
   conservative; they do not perform general syntactic tagging.
+- Two days and one month make one range of days whichever word joins
+  the month: `between the 1st and the 3rd in july` is 1 to 3 July, as
+  `between the 1st and the 3rd of july` and `from the 1st to the 3rd in
+  july` are.
 - Two descending days of the same month, such as `July 31 to 2`,
   `del 31 al 2 de julio` and `van 31 tot 2 juli`, produce no date
   filter. The selected range owns its endpoints and any attached year

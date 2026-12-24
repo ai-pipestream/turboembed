@@ -126,6 +126,7 @@ static BEFORE_COUNTED: &[Rule] = &[
         ],
         b_days_of,
     ),
+    rr("range_between_days_in", RANGE, bounds::RANGE_BETWEEN_DAYS_IN, b_days_of),
     rr("range_month_days", RANGE, bounds::RANGE_MONTH_DAYS, b_month_days),
     rr("range_month_days_year", RANGE, bounds::RANGE_MONTH_DAYS_YEAR, b_month_days),
     rr(
