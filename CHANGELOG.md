@@ -1078,6 +1078,22 @@ In what a release holds:
   browser run holds every number the lesson states. The workbench has a
   fifth sample text, the Markdown page `around_the_world.md`, and its
   build takes `.md` files as well as `.txt` ones (#4431).
+- The manual's lesson on stemming, lemmas and stopwords
+  (`manual/text/stems-lemmas-stopwords.md`). `run stems` sends a text
+  and a search to `AnalyzeQuery` and plays how the words get to the
+  cards of an index: the stopwords go pale, the endings of the other
+  words fall off, the words with the same stem come together on one
+  card, and the search finds its card the same way. It takes the ten
+  languages that the server has both a stemmer and a list of stopwords
+  for, and the lesson runs it in English, French and Finnish.
+  `run lemmas` draws a line from each word of a text to the stem that
+  rules make of it and to the lemma that a model reads in its sentence.
+  Each is a Rust program (`manual/examples/stems.rs`,
+  `manual/examples/lemmas.rs`), and the browser run and the Rust tests
+  hold the numbers the lesson states, except the two times in its
+  table. The model of `run lemmas` has a licence to agree to, so its
+  numbers are tested only on a server that has it loaded
+  (`TURBO_MANUAL_MODELS_SERVER`) (#4421).
 - The manual's lesson on chunking as an exact optimization
   (`manual/chunking/exact-cuts.md`). `run cuts` sends a text to
   `AnalyzeDocumentProgressive` and draws each sentence as a block as

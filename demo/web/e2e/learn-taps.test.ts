@@ -6,8 +6,10 @@
 // spread over each picture, and at the first, the middle and the last row
 // of each table, they read what a mouse on it reads and then tap the same
 // point. The server is one of their own with the two models the lessons
-// are written about. The same pages show that a picture's buttons are
-// next to its sentence.
+// are written about, and a small test model for the block that draws
+// lemmas. The lemmas it gives mean nothing, but a tap reads them all the
+// same. The same pages show that a picture's buttons are next to its
+// sentence.
 
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
@@ -18,7 +20,7 @@ import { Stack } from "./stack.js";
 
 const BUNDLES = process.env.TURBO_E2E_LESSON_BUNDLES ?? "";
 const DEVICE = process.env.TURBO_E2E_DEVICE ?? "0";
-const MODELS = [`bundle=${BUNDLES}/potion-base-8M,device=${DEVICE},sessions=2`, `bundle=${BUNDLES}/potion-multilingual-128M,device=${DEVICE},sessions=2`];
+const MODELS = [`bundle=${BUNDLES}/potion-base-8M,device=${DEVICE},sessions=2`, `bundle=${BUNDLES}/potion-multilingual-128M,device=${DEVICE},sessions=2`, `bundle=testdata/tiny-bert-heads-bundle,device=${DEVICE},sessions=1`];
 const PHONE = { width: 390, height: 844, touch: true, reducedMotion: "reduce" } as const;
 
 /** The lessons that are written, as manual/SUMMARY.md lists them. */

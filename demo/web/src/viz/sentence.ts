@@ -33,3 +33,15 @@ export function say(words: TemplateStringsArray, ...parts: readonly (string | nu
 
 /** The sentence as plain text. */
 export const plain = (sentence: Sentence): string => sentence.map((p) => (typeof p === "string" ? p : p.code)).join("");
+
+/** Words of a text, in quotation marks. */
+export const quoted = (words: string): string => `“${words}”`;
+
+/** `1 word`, `2 words`: a count and its noun, plural when it is not 1. */
+export const count = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+
+/** Items in a row, the last two joined by "and". */
+export function listed(items: readonly string[]): string {
+  if (items.length < 2) return items.join("");
+  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}

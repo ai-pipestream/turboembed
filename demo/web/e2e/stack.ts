@@ -126,6 +126,8 @@ export interface StackOptions extends DemoOptions {
   catalog?: boolean;
   /** Variables added to the server's environment, such as a proxy that nothing answers. */
   env?: Record<string, string>;
+  /** The gRPC address of a server that is already running: only a demo is started, in front of it, and the other options of the server are not read. */
+  running?: string;
 }
 
 /** A server and one or more demos in front of it. */
@@ -136,11 +138,12 @@ export class Stack {
   private serverPort = 0;
   private serverArgs: string[] = [];
   private serverEnv: Record<string, string> = {};
+  private running = "";
   private work = "";
 
   /** The server's own gRPC address, for a client that is not the page. */
   get grpc(): string {
-    return `http://127.0.0.1:${this.serverPort}`;
+    return this.running || `http://127.0.0.1:${this.serverPort}`;
   }
 
   /** The server's `--vocabulary-dir`, for a test that obstructs a stored file. */
@@ -169,6 +172,16 @@ export class Stack {
   private static async once(o: StackOptions): Promise<Stack> {
     const s = new Stack();
     s.work = mkdtempSync(`${tmpdir()}/turbo-e2e-`);
+    if (o.running) {
+      s.running = o.running;
+      try {
+        s.url = await s.addDemo(o);
+      } catch (e) {
+        await s.close();
+        throw e;
+      }
+      return s;
+    }
     for (const d of ["vocabulary", "catalog", "training"]) mkdirSync(`${s.work}/${d}`);
     s.serverPort = await freePort();
     s.serverEnv = o.env ?? {};
@@ -226,7 +239,7 @@ export class Stack {
       const demoPort = await freePort();
       const demoArgs = [
         "--listen", `127.0.0.1:${demoPort}`,
-        "--server", `http://127.0.0.1:${this.serverPort}`,
+        "--server", this.grpc,
         ...(o.allow ?? []).flatMap((m) => ["--allow", m]),
         ...(o.user ? ["--user", o.user] : []),
         ...(o.manualDir ? ["--manual-dir", o.manualDir] : []),

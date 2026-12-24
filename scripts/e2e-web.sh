@@ -20,6 +20,10 @@
 # potion-multilingual-128M, made as manual/vectors/centroids.md says).
 # With it the lessons are also run on those models and held to what they
 # say; without it that check is skipped.
+# TURBO_MANUAL_MODELS_SERVER is the gRPC address of a running server that
+# has the models of manual/start/loading-models.md. Somebody has to agree
+# to the licence of one of them, which no test does, so the lesson that
+# uses it is held to what it says on that server, and skipped without.
 # Needs Node, npm and a headless Chromium that the pinned Playwright can
 # launch: after `npm ci --prefix demo/web`,
 # `demo/web/node_modules/.bin/playwright install chromium-headless-shell`

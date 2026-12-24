@@ -2852,6 +2852,7 @@ name = "turbo-manual-examples"
 version = "0.1.0"
 dependencies = [
  "tokio",
+ "turbo",
  "turbo-analysis",
  "turbo-analysis-embed",
  "turbo-analysis-layers",
@@ -2863,6 +2864,8 @@ dependencies = [
  "turbo-scratch",
  "turbo-sentdetect",
  "turbo-sha256",
+ "turbo-stem",
+ "turbo-stopword",
  "turbo-tokenize",
  "turbo-zoo",
 ]

@@ -164,6 +164,27 @@ its id. Subwords the server gives to no word are listed last. Its tests hold the
 three layers to the library's own sentence detector, word tokenizer
 and the test model's tokenizer, run in the test.
 
+[`manual/examples/stems.rs`](../../manual/examples/stems.rs) is
+`run stems`: the `--text` lines, joined by line breaks, and the
+`--query` go to `AnalyzeQuery`, each in a call of its own, in the
+language `--language` names (`en` when it is left out). It prints how
+many words, stopwords and stems the text has, what the query finds in it
+as it is written and by its stem, and one row for each stem with the
+words that have it. The ten languages it takes are the ones the server
+has both a stemmer and a list of stopwords for; any other is refused
+before a call is made. It needs no model.
+
+[`manual/examples/lemmas.rs`](../../manual/examples/lemmas.rs) is
+`run lemmas`: the `--text` lines, joined by line breaks, go to
+`AnalyzeDocumentProgressive` with six steps, which find the words, mark
+the stopwords, cut each word to its stem and have `--model` say its part
+of speech and its lemma (when it is left out, the first model served
+that does both). It prints one row for each word that is not a stopword,
+then the stems that have several lemmas and the lemmas that have several
+stems. The lesson's own model has a licence to agree to, so its printout
+is tested only when `TURBO_MANUAL_MODELS_SERVER` names a server that has
+the model loaded.
+
 [`manual/examples/stream.rs`](../../manual/examples/stream.rs) is
 `run stream`: the whole sample text named by `--sample`, one of the
 files under `demo/static/samples/texts/`, goes to

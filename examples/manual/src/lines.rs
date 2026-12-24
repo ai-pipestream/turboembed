@@ -1,5 +1,5 @@
 //! A text given as the lines of a block's settings, for the examples
-//! that send one text.
+//! that send one text, and what the lines of a printout are made of.
 
 use crate::Settings;
 
@@ -41,4 +41,41 @@ pub fn unescaped(line: &str) -> String {
     }
     out.push_str(rest);
     out
+}
+
+/// `1 word`, `2 words`: a count and its noun, plural when it is not 1.
+pub fn count(n: usize, noun: &str) -> String {
+    if n == 1 { format!("1 {noun}") } else { format!("{n} {noun}s") }
+}
+
+/// Rows of cells as lines: every column as wide as its widest cell and
+/// two spaces from the next, no line ending in a space.
+pub fn columns(rows: &[Vec<String>]) -> String {
+    let wide = |c: usize| rows.iter().filter_map(|row| row.get(c)).map(|cell| cell.chars().count()).max();
+    let widths: Vec<usize> = (0..).map_while(wide).collect();
+    let mut out = String::new();
+    for row in rows {
+        let cells: Vec<String> = row.iter().zip(&widths).map(|(cell, w)| format!("{cell:<w$}")).collect();
+        out.push_str(cells.join("  ").trim_end());
+        out.push('\n');
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_noun_is_plural_unless_there_is_one() {
+        assert_eq!([0, 1, 2].map(|n| count(n, "word")), ["0 words", "1 word", "2 words"]);
+    }
+
+    #[test]
+    fn columns_are_as_wide_as_their_widest_cell() {
+        let rows = [["stem", "words"], ["l'eleph", "éléphant ×2"], ["day", ""]];
+        let rows: Vec<Vec<String>> = rows.iter().map(|row| row.map(str::to_owned).to_vec()).collect();
+        assert_eq!(columns(&rows), "stem     words\nl'eleph  éléphant ×2\nday\n");
+        assert_eq!(columns(&[]), "");
+    }
 }

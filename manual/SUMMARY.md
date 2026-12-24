@@ -9,7 +9,7 @@
 # Text
 
 - [Tokens, sentences and subwords](text/tokens-sentences-subwords.md)
-- [Stemming, lemmas and stopwords]()
+- [Stemming, lemmas and stopwords](text/stems-lemmas-stopwords.md)
 - [Normalization in depth](text/normalization.md)
 - [Document structure](structure/blocks-and-tables.md)
 - [Numbers, dates, money and quantities](values/numbers-dates-money.md)

@@ -102,9 +102,17 @@ mod blocks;
 #[allow(dead_code)]
 #[path = "../../../manual/examples/context.rs"]
 mod context;
+// Run against a server in `tests/stems.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/stems.rs"]
+mod stems;
+// Run against a server in `tests/lemmas.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/lemmas.rs"]
+mod lemmas;
 
 /// The examples this crate's tests run.
-const RUN: [&str; 23] = [
+const RUN: [&str; 25] = [
     "blocks",
     "centroids",
     "context",
@@ -115,6 +123,7 @@ const RUN: [&str; 23] = [
     "filters",
     "graph",
     "kmeans",
+    "lemmas",
     "models",
     "nearest",
     "normalize",
@@ -124,6 +133,7 @@ const RUN: [&str; 23] = [
     "recall",
     "roundtrip",
     "solve",
+    "stems",
     "stream",
     "tokens",
     "values",
@@ -370,6 +380,8 @@ async fn an_example_refuses_a_setting_its_block_does_not_have() {
     assert_eq!(models::SETTINGS.map(str::to_owned).to_vec(), listed("models"), "`run models` in manual/blocks.md");
     assert_eq!(blocks::SETTINGS.map(str::to_owned).to_vec(), listed("blocks"), "`run blocks` in manual/blocks.md");
     assert_eq!(context::SETTINGS.map(str::to_owned).to_vec(), listed("context"), "`run context` in manual/blocks.md");
+    assert_eq!(stems::SETTINGS.map(str::to_owned).to_vec(), listed("stems"), "`run stems` in manual/blocks.md");
+    assert_eq!(lemmas::SETTINGS.map(str::to_owned).to_vec(), listed("lemmas"), "`run lemmas` in manual/blocks.md");
 }
 
 /// The command a lesson page shows under a block is typed into a shell,

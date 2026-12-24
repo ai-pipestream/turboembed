@@ -72,6 +72,14 @@ name = "pairs"
 path = "../../manual/examples/pairs.rs"
 
 [[example]]
+name = "stems"
+path = "../../manual/examples/stems.rs"
+
+[[example]]
+name = "lemmas"
+path = "../../manual/examples/lemmas.rs"
+
+[[example]]
 name = "tokens"
 path = "../../manual/examples/tokens.rs"
 
@@ -125,6 +133,13 @@ turbo-analysis-embed = { path = "../../analysis/embed" }
 turbo-sentdetect = { path = "../../analysis/sentdetect" }
 turbo-tokenize = { path = "../../analysis/tokenize" }
 turbo-analysis-layers = { path = "../../analysis/layers" }
+# The languages the stems lesson counts: the library's own lists of the
+# ones with a stemmer and of the ones with stopwords.
+turbo-stem = { path = "../../analysis/stem" }
+turbo-stopword = { path = "../../analysis/stopword" }
+# The same lesson says which words a lemma model's edits can turn into
+# which: the library parses and applies them, as the server does.
+turbo = { path = "../../core", default-features = false }
 # The graph example's receipt names the graph by the SHA-256 of its
 # bytes: the workspace's own SHA-256, which turbo-analysis builds on.
 turbo-sha256 = { path = "../../analysis/sha256" }

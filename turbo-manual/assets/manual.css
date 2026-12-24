@@ -9587,3 +9587,589 @@ table.fc-formats {
         background: CanvasText;
     }
 }
+
+/* `run stems`, the picture: a text, the words that are left of it
+   without its stopwords, and the cards of an index
+   (learn/stemcards.ts). Every stage has its place from the start, so
+   nothing moves but the words. */
+.st-picture {
+    position: relative;
+    display: grid;
+    gap: 0.75rem;
+    border-radius: 8px;
+    font-size: 1rem;
+}
+
+.st-picture:focus-visible {
+    outline: 2px solid var(--link);
+    outline-offset: 5px;
+}
+
+/* The search, over the text. */
+.st-search {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem 0.6rem;
+    padding: 0.4rem 0.8rem;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--page);
+}
+
+.st-lens {
+    flex: none;
+    width: 1.15rem;
+    height: 1.15rem;
+    fill: none;
+    stroke: var(--soft);
+    stroke-width: 2;
+    stroke-linecap: round;
+}
+
+/* The search as it was typed and, in the last frame, what becomes of its words. Both have one place, so the box has the same size in every frame. */
+.st-asked {
+    display: inline-grid;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.st-typed,
+.st-taken {
+    grid-area: 1 / 1;
+}
+
+.st-taken {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.1rem 0.4rem;
+}
+
+.st-search .st-chip {
+    padding: 0;
+    border: 0;
+    background: none;
+}
+
+.st-taken,
+.st-picture[data-stage="search"] .st-typed {
+    visibility: hidden;
+}
+
+.st-picture[data-stage="search"] .st-taken {
+    visibility: visible;
+}
+
+.st-finds {
+    display: grid;
+    margin-left: auto;
+    color: var(--soft);
+    font-size: 0.9rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.st-count {
+    grid-area: 1 / 1;
+    text-align: right;
+}
+
+.st-count-stems,
+.st-picture[data-stage="search"] .st-count-plain {
+    visibility: hidden;
+}
+
+.st-picture[data-stage="search"] .st-count-stems {
+    visibility: visible;
+    color: var(--ink);
+    font-weight: 650;
+}
+
+/* The text. A stopword goes pale, and a word that is found is marked as with a felt pen. */
+.st-text {
+    margin: 0;
+    font-size: 1.08rem;
+    line-height: 1.85;
+    overflow-wrap: anywhere;
+}
+
+.st-w {
+    padding: 0.08em 0.16em;
+    margin: 0 -0.16em;
+    border-radius: 0.25em;
+    background: linear-gradient(var(--pen), var(--pen)) no-repeat 0 / 0 100%;
+    transition: color 500ms ease, background-size 450ms ease var(--wait, 0ms);
+    --pen: color-mix(in srgb, var(--hue-1) 42%, transparent);
+}
+
+.st-picture[data-past~="stopwords"] .st-w.st-stop,
+.st-picture[data-stage="search"] .st-search .st-stop,
+.lm-picture .st-w.st-stop {
+    color: var(--soft);
+}
+
+.st-w.lit {
+    background-size: 100% 100%;
+}
+
+.st-picture .st-w.st-stop.lit {
+    color: var(--ink);
+}
+
+.st-w.main {
+    outline: 2px solid var(--hue-1);
+}
+
+/* The words on their way, and the cards, take the same room. */
+.st-bench {
+    display: grid;
+}
+
+.st-row,
+.st-cards {
+    grid-area: 1 / 1;
+    display: flex;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    align-items: flex-start;
+    gap: 0.5rem;
+    min-width: 0;
+    visibility: hidden;
+}
+
+.st-picture:is([data-stage="words"], [data-stage="cut"]) .st-row,
+.st-picture:is([data-stage="cards"], [data-stage="search"]) .st-cards {
+    visibility: visible;
+}
+
+.st-chip {
+    position: relative;
+    display: inline-block;
+    padding: 0.1rem 0.5rem;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--page);
+    transform-origin: 0 0;
+    overflow-wrap: anywhere;
+}
+
+.st-row .st-chip,
+.st-taken {
+    font-weight: 650;
+}
+
+.st-taken .st-stop {
+    font-weight: 400;
+}
+
+/* The ending that is cut off stays as a pale, struck copy, and the letters fall from it. */
+.st-picture[data-past~="cut"] .st-cut {
+    color: color-mix(in srgb, var(--hue-5) 62%, var(--soft));
+    text-decoration: line-through;
+    text-decoration-thickness: 1.5px;
+}
+
+/* Letters that come in have their room from the start, so that a word is as wide before its cut as after it. A card has no room for them: its stem is over them. */
+.st-add {
+    display: none;
+    color: var(--tip);
+    font-weight: 650;
+}
+
+:is(.st-row, .st-taken) .st-add {
+    display: inline-block;
+}
+
+.st-picture:not([data-past~="cut"]) .st-row .st-add {
+    visibility: hidden;
+}
+
+.st-falling {
+    position: absolute;
+    z-index: 2;
+    color: var(--hue-5);
+    font-weight: 700;
+    pointer-events: none;
+}
+
+.st-falling > span {
+    display: inline-block;
+    white-space: pre;
+}
+
+/* The stem of the search, on its way from the box to its card. */
+.st-sent {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 3;
+    padding: 0 0.45rem;
+    border: 2px solid var(--hue-1);
+    border-radius: 6px;
+    background: var(--page);
+    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.18);
+    font-weight: 700;
+    pointer-events: none;
+}
+
+/* A card of the index: the stem over its red line, and a word on each ruled line. */
+.st-card {
+    box-sizing: border-box;
+    min-width: 4.6rem;
+    max-width: 100%;
+    padding: 0.15rem 0.6rem 0.3rem;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: var(--page);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1), 0 3px 8px rgba(0, 0, 0, 0.05);
+    transition: transform 260ms ease var(--wait, 0ms), box-shadow 260ms ease var(--wait, 0ms), border-color 260ms ease var(--wait, 0ms), color 260ms ease var(--wait, 0ms);
+}
+
+.st-stem {
+    display: block;
+    margin: 0 -0.6rem;
+    padding: 0 0.6rem;
+    border-bottom: 1.5px solid color-mix(in srgb, var(--caution) 60%, transparent);
+    font-size: 0.98rem;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+
+.st-lines {
+    position: relative;
+    display: grid;
+    grid-auto-flow: column;
+    grid-template-rows: repeat(var(--lines), auto);
+    column-gap: 0.9rem;
+    font-size: 0.88rem;
+    line-height: 1.35rem;
+}
+
+.st-lines::before {
+    position: absolute;
+    inset: 0;
+    background: repeating-linear-gradient(transparent 0 calc(1.35rem - 1px), color-mix(in srgb, var(--hue-4) 40%, transparent) 0 1.35rem);
+    content: "";
+}
+
+.st-line {
+    position: relative;
+    justify-self: start;
+    border-radius: 3px;
+    transform-origin: 0 0;
+    overflow-wrap: anywhere;
+}
+
+/* Marked with a colour and not in bold, which would make the card wider. */
+.st-line.main {
+    background: color-mix(in srgb, var(--hue-1) 34%, transparent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--hue-1) 34%, transparent);
+}
+
+.st-lit .st-card:not(.lit) {
+    box-shadow: none;
+    color: var(--soft);
+}
+
+.st-card.lit {
+    border-color: var(--hue-1);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--hue-1) 70%, transparent), 0 6px 14px rgba(0, 0, 0, 0.14);
+    transform: translateY(-3px);
+}
+
+.st-chip.lit {
+    border-color: var(--hue-1);
+    background: color-mix(in srgb, var(--hue-1) 24%, var(--page));
+}
+
+.st-picture :is(.st-chip.lit, .st-line.main) .st-cut {
+    color: var(--ink);
+}
+
+.st-still,
+.st-still * {
+    transition: none !important;
+}
+
+.st-stage > .turbo-clock {
+    margin: 0.6rem 0 0.1rem;
+}
+
+.st-scroll {
+    max-height: 21rem;
+    overflow: auto;
+}
+
+.st-table .num {
+    text-align: right;
+}
+
+/* The words of a stem take as many lines as they need, so their count stays on the screen. */
+.st-table td:not(.num) {
+    white-space: normal;
+}
+
+.st-table tr.lit {
+    background: color-mix(in srgb, var(--hue-1) 20%, transparent);
+}
+
+@media (forced-colors: active) {
+    .st-picture[data-past~="stopwords"] .st-w.st-stop,
+    .st-picture[data-stage="search"] .st-search .st-stop,
+    .lm-picture .st-w.st-stop,
+    .st-picture[data-past~="cut"] .st-cut {
+        color: GrayText;
+    }
+
+    .st-w.lit,
+    .st-card.lit,
+    .st-chip.lit,
+    .st-line.main {
+        outline: 2px solid Highlight;
+    }
+
+    .st-w.main {
+        outline-width: 4px;
+    }
+
+    .st-table tr.lit {
+        outline: 2px solid Highlight;
+        outline-offset: -2px;
+    }
+}
+
+/* `run lemmas`, the picture: a word on each row, its stem at the left
+   and its lemma at the right (learn/lemmalanes.ts). The text over it and
+   the way letters fall are those of `run stems`. */
+.lm-bench {
+    --row: 1.72rem;
+}
+
+.lm-heads {
+    display: grid;
+    grid-template-columns: 27% 46% 27%;
+    margin-bottom: 0.15rem;
+    color: var(--soft);
+    font-size: 0.8rem;
+    text-align: center;
+}
+
+.lm-heads > :first-child {
+    padding-right: 0.6rem;
+    text-align: right;
+}
+
+.lm-heads > :last-child {
+    padding-left: 0.6rem;
+    text-align: left;
+}
+
+.lm-field {
+    position: relative;
+    height: calc(var(--rows) * var(--row));
+}
+
+.lm-lines {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+}
+
+.lm-line {
+    fill: none;
+    stroke: color-mix(in srgb, var(--soft) 78%, var(--page));
+    stroke-width: 1.4;
+    transition: stroke 200ms ease, stroke-width 200ms ease, opacity 200ms ease;
+}
+
+.lm-word,
+.lm-knot {
+    position: absolute;
+    top: calc(var(--at) * var(--row));
+    box-sizing: border-box;
+    width: fit-content;
+    height: calc(var(--row) - 0.25rem);
+    line-height: calc(var(--row) - 0.4rem);
+    font-size: 0.95rem;
+    white-space: nowrap;
+    transition: color 200ms ease;
+}
+
+.lm-word {
+    right: 0;
+    left: 0;
+    display: flex;
+    gap: 0.4em;
+    max-width: 42%;
+    margin: 0 auto;
+    padding: 0 0.3rem;
+    border-radius: 5px;
+}
+
+.lm-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.lm-tag {
+    color: var(--soft);
+    font-size: 0.82em;
+}
+
+.lm-knot {
+    max-width: 27%;
+    overflow: hidden;
+    padding: 0 0.55rem;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--page);
+    text-overflow: ellipsis;
+}
+
+.lm-knot b {
+    font-weight: 650;
+}
+
+.lm-stem {
+    right: 73%;
+}
+
+.lm-lemma {
+    left: 73%;
+}
+
+.lm-tag,
+.lm-knot,
+.lm-line {
+    visibility: hidden;
+}
+
+.lm-picture[data-past~="stems"] :is(.lm-stem, .lm-to-stem),
+.lm-picture[data-past~="tags"] .lm-tag,
+.lm-picture[data-past~="lemmas"] :is(.lm-lemma, .lm-to-lemma) {
+    visibility: visible;
+}
+
+/* A word on its way: what it loses is gone from it, and falls as single letters. */
+.lm-copy {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 2;
+    font-size: 0.95rem;
+    font-weight: 650;
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+.lm-copy .st-cut {
+    position: absolute;
+    visibility: hidden;
+}
+
+.lm-copy .st-add {
+    display: inline-block;
+}
+
+.lm-word.lit {
+    background: color-mix(in srgb, var(--hue-1) 30%, transparent);
+}
+
+.lm-word.lit .lm-tag {
+    color: var(--ink);
+}
+
+.lm-word.main {
+    outline: 2px solid var(--hue-1);
+}
+
+.lm-knot.lit {
+    border-color: var(--hue-1);
+    background: color-mix(in srgb, var(--hue-1) 24%, var(--page));
+    box-shadow: 0 0 0 1px var(--hue-1);
+}
+
+.lm-line.lit {
+    stroke: color-mix(in srgb, var(--hue-1) 72%, var(--ink));
+    stroke-width: 3;
+}
+
+.st-lit :is(.lm-word, .lm-knot):not(.lit) {
+    color: var(--soft);
+}
+
+.st-lit .lm-line:not(.lit) {
+    opacity: 0.5;
+}
+
+.lm-table tr.lit {
+    background: color-mix(in srgb, var(--hue-1) 20%, transparent);
+}
+
+/* On a phone the lemmas get more room than the stems, which are shorter. */
+@media (max-width: 40rem) {
+    .lm-heads {
+        grid-template-columns: 26% 44% 30%;
+    }
+
+    .lm-stem {
+        right: 74%;
+        max-width: 26%;
+    }
+
+    .lm-word {
+        left: 26%;
+        right: 30%;
+        max-width: 44%;
+    }
+
+    .lm-lemma {
+        left: 70%;
+        max-width: 30%;
+    }
+
+    .lm-word,
+    .lm-knot,
+    .lm-copy {
+        font-size: 0.88rem;
+    }
+
+    .lm-knot {
+        padding: 0 0.35rem;
+    }
+
+    .lm-word {
+        gap: 0.3em;
+        padding: 0 0.15rem;
+    }
+
+    .lm-table :is(th, td) {
+        padding-inline: 0.4rem;
+    }
+}
+
+@media (forced-colors: active) {
+    .lm-line {
+        stroke: CanvasText;
+    }
+
+    .lm-line.lit {
+        stroke: Highlight;
+    }
+
+    .lm-word.lit,
+    .lm-knot.lit,
+    .lm-table tr.lit {
+        outline: 2px solid Highlight;
+    }
+
+    .lm-word.main {
+        outline-width: 4px;
+    }
+
+    .lm-table tr.lit {
+        outline-offset: -2px;
+    }
+}
