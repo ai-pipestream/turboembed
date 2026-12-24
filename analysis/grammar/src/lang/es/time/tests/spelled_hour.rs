@@ -138,6 +138,10 @@ fn a_unit_or_an_ordinal_after_the_hour_counts() {
             "hasta las trece y catorce semanas",
             &["hasta las trece|timerange|T13|before", "catorce semanas|duration|P14W|"],
         ),
+        // A measure that does not agree with `las` counts nothing after it:
+        // the hour stays, as it does in `hasta las 20 kilos`.
+        ("hasta las veinte kilos", &["hasta las veinte|timerange|T20|before"]),
+        ("hasta las 20 kilos", &["hasta las 20|timerange|T20|before"]),
     ]);
     for text in [
         "antes de las quince primeras jornadas",
