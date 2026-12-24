@@ -24,14 +24,17 @@ fn approx_bound(c: &Ctx<'_>, v: &Value, relation: Relation) -> Option<Value> {
 /// whole point from it (`until around 4:30 pm until Friday`), the first
 /// words of the point are no bound either. Every live reading of the
 /// point is asked: the newest node at a word may be one with no longer
-/// sibling (`4:30 pm` in `4:30 pm tomorrow`), or a replaced one.
+/// sibling (`4:30 pm` in `4:30 pm tomorrow`), or a replaced one. A longer
+/// point that stops at the hour of a clock is no point (`July 20` in
+/// `before around July 20:30`), and takes no bound from the shorter one.
 fn point_goes_on(c: &Ctx<'_>, v: &Value) -> bool {
     use crate::engine::rule::Dim;
     (c.start + 1..c.end).any(|at| {
         let readings = c.chart.starting_at(at).map(|(_, n)| n);
+        let longer = |n: &crate::engine::Node| n.end as usize > c.end && !minutes_follow(c, n.end as usize);
         readings
             .filter(|n| n.dim != Dim::DEAD && n.end as usize == c.end && n.value == *v)
-            .any(|point| c.nodes_at(at, point.dim).any(|longer| longer.end as usize > c.end))
+            .any(|point| c.nodes_at(at, point.dim).any(longer))
     })
 }
 
@@ -39,13 +42,17 @@ fn point_goes_on(c: &Ctx<'_>, v: &Value) -> bool {
 /// `de 16` in `sinds rond de 16:00`. A colon or a full stop that ends a
 /// clause has no digit right after it (`open since around 2010.`).
 fn clock_goes_on(c: &Ctx<'_>) -> bool {
+    c.after().is_some_and(|a| minutes_follow(c, a))
+}
+
+/// Whether lexeme `a` is a glued colon or full stop with a glued number
+/// after it: the minutes of a clock whose hour stands before `a`.
+fn minutes_follow(c: &Ctx<'_>, a: usize) -> bool {
     let glued = |i: usize| i < c.lexed.len() && c.lexeme(i).glued;
-    c.after().is_some_and(|a| {
-        glued(a)
-            && (c.is_punct(a, ':') || c.is_punct(a, '.'))
-            && glued(a + 1)
-            && c.lexeme(a + 1).kind == crate::engine::Kind::Numeral
-    })
+    glued(a)
+        && (c.is_punct(a, ':') || c.is_punct(a, '.'))
+        && glued(a + 1)
+        && c.lexeme(a + 1).kind == crate::engine::Kind::Numeral
 }
 
 /// Whether a unit of time comes next, so that a day with no month is a

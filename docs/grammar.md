@@ -1396,7 +1396,9 @@ where they choose a reading:
   `from` names a source again: `photos from around 2010 or earlier` ends
   with 2010. A bound takes the whole point or none of it: `until around
   4:30 pm until Friday` keeps `around 4:30 pm` and `until Friday`, and
-  `uiterlijk rond de 20 juli of later` starts with July 20.
+  `uiterlijk rond de 20 juli of later` starts with July 20. A date that
+  stops at the hour of a clock is no such point: `before around July
+  20:30` is before July, and 20:30.
   A season is bounded as after the exact word (`until around spring
   2016` ends with May 2016). A number that goes on to its unit is a
   count and takes no bound: `sinds rond de 4 uur` and `tot rond de 4
