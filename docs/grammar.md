@@ -417,7 +417,12 @@ where they choose a reading:
   marks this reading.
   A `>` or `<` before a year that a measure or currency word follows
   compares nothing: `> 2016 km` is the plain year 2016 in a document, as a
-  query reads the distance and no time. `>=` and `<=` keep their bound, as
+  query reads the distance and no time. The word must name a unit the
+  query's quantity layer claims: a currency the grammar reads only in
+  context (English `won`, `real` and `mark` after a nation, a Spanish
+  degree spelling such as `ok` with no sign) or with no conventional
+  currency (`peso`, `franc`) keeps the bound, as the query keeps it.
+  `>=` and `<=` keep their bound, as
   the query keeps them, and a time word after the year (`> 2016 min`) is
   no quantity. A relation word stays on its paragraph: a blank line
   between the word and the time leaves the time plain in a document and a

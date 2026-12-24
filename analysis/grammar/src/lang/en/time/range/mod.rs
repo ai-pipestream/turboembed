@@ -79,14 +79,18 @@ pub(in crate::lang) use through::{Joiners, NUMBERED, b_query_only, b_through_per
 /// distance or another measure of the language's unit grammar, as the
 /// query's quantity layer reads it, so the sign compares nothing and
 /// the plain year stays. A counted move or a shifted point is no bare
-/// year, and a genuine year sign (`> 2016`) has no unit after it.
-pub(in crate::lang) fn year_amounts_a_quantity(v: &[Value], c: &Ctx<'_>, is_unit_word: fn(&str) -> bool) -> bool {
+/// year, and a genuine year sign (`> 2016`) has no unit after it. The
+/// `is_unit_word` guard takes the lexeme's lookup form and surface, and
+/// honors the unit grammar's own conditions: a spelling it reads only
+/// with its degree sign and a currency the money layer drops claim the
+/// number no more than the query claims it.
+pub(in crate::lang) fn year_amounts_a_quantity(v: &[Value], c: &Ctx<'_>, is_unit_word: fn(&str, &str) -> bool) -> bool {
     let Some(TimeValue::Point { point, .. }) = v.last().and_then(|value| tval(c, value)) else { return false };
     let bare_year = matches!(point.date, DateSpec::Cal { year: YearRef::Abs(_), month: 0, day: 0, .. });
     bare_year
         && point.shift.is_zero()
         && point.time == TimeOfDay::None
-        && c.after().is_some_and(|next| c.joins_previous(next) && is_unit_word(c.word(next)))
+        && c.after().is_some_and(|next| c.joins_previous(next) && is_unit_word(c.word(next), c.raw(next)))
 }
 
 /// A `>` or `<` bound of a bare year that a measure or currency word
@@ -96,7 +100,7 @@ pub(in crate::lang) fn year_amounts_a_quantity(v: &[Value], c: &Ctx<'_>, is_unit
 pub(in crate::lang) fn signed_gt_lt(
     v: &[Value],
     c: &Ctx<'_>,
-    is_unit_word: fn(&str) -> bool,
+    is_unit_word: fn(&str, &str) -> bool,
     bound: crate::engine::Build,
 ) -> Option<Value> {
     (!year_amounts_a_quantity(v, c, is_unit_word)).then(|| signed_bound(v, c, bound))?

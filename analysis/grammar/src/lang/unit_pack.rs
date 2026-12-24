@@ -71,7 +71,9 @@ pub(crate) struct Word {
 }
 
 impl Word {
-    fn accepts_spelling(&self, raw: &str) -> bool {
+    /// Whether `raw`, the surface the lexer read, may spell the word: a
+    /// degree-sign spelling only with its sign ([`needs_degree_sign`]).
+    pub(crate) fn accepts_spelling(&self, raw: &str) -> bool {
         !needs_degree_sign(self.word) || raw.starts_with('º')
     }
 }

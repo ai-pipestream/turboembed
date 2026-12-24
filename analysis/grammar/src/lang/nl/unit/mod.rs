@@ -20,8 +20,11 @@ static RULES: OnceLock<Vec<Rule>> = OnceLock::new();
 
 /// Whether `word`, in the lexer's lookup form, names a Dutch measure or
 /// currency unit: the guard the signed-year bound reads (`> 2016 km`).
-pub(crate) fn measure_unit_word(word: &str) -> bool {
-    crate::unit::is_measure_word(lexicon::WORDS, word)
+/// A currency with no conventional currency names no unit for the guard
+/// either, as the query's quantity layer keeps no claim for it, so the
+/// signed year keeps its bound there.
+pub(crate) fn measure_unit_word(word: &str, raw: &str) -> bool {
+    crate::unit::is_measure_word(lexicon::WORDS, word, raw)
 }
 
 impl Grammar for DutchUnits {

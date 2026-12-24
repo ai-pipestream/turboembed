@@ -111,10 +111,16 @@ pub static ENGLISH_UNITS: EnglishUnits = EnglishUnits { lexicon: OnceLock::new()
 
 /// Whether `word`, in the lexer's lookup form, names an English measure
 /// or currency unit: the guard the signed-year bound reads (`> 2016 km`).
-pub(crate) fn measure_unit_word(word: &str) -> bool {
+/// A money word the grammar reads only after a nation (`won`, `real`,
+/// `mark`) and a currency with no conventional currency (`franc`) name
+/// no unit for the guard either, as the query's quantity layer keeps no
+/// claim for them, so the signed year keeps its bound there.
+pub(crate) fn measure_unit_word(word: &str, _raw: &str) -> bool {
     word.len() >= 2
         && (lexicon::UNITS.iter().any(|w| w.word == word && crate::unit::is_measure(w.unit))
-            || lexicon::MONEY.iter().any(|w| w.word == word))
+            || lexicon::MONEY
+                .iter()
+                .any(|w| w.word == word && w.flags & NATION_ONLY == 0 && crate::unit::quantity_claims(w.unit)))
 }
 
 static RULES: OnceLock<Vec<Rule>> = OnceLock::new();
