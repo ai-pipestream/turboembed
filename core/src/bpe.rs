@@ -32,7 +32,10 @@ pub struct Bpe {
     /// The id of each byte's character, or NONE when the vocabulary has
     /// none.
     byte_ids: Box<[u32; 256]>,
-    unk_id: u32,
+    /// The SPECIAL_UNK id for a byte the vocabulary lacks, or None to
+    /// drop the byte, as upstream does when the model names no unknown
+    /// token.
+    unk_id: Option<u32>,
     add_prefix_space: bool,
     ignore_merges: bool,
     pattern: manifest::BpePattern,
@@ -43,8 +46,9 @@ const NONE: u32 = u32::MAX;
 
 impl Bpe {
     /// The model from the tokenizer file, checked against what the
-    /// manifest says of it. `unk_id` is the manifest's SPECIAL_UNK id.
-    pub fn parse(file: &str, json: &Value, m: &manifest::Bpe, unk_id: u32) -> Result<Bpe> {
+    /// manifest says of it. `unk_id` is the manifest's SPECIAL_UNK id, if
+    /// it has one.
+    pub fn parse(file: &str, json: &Value, m: &manifest::Bpe, unk_id: Option<u32>) -> Result<Bpe> {
         let disagree = |what: &str| invalid(format!("{file}: {what} is not what manifest.json says"));
         let model = &json["model"];
         // A file that names no model type (GPT-2's and RoBERTa's own) is
@@ -67,6 +71,15 @@ impl Bpe {
             if model[key].as_bool().unwrap_or(false) {
                 return Err(invalid(format!("{file}: model.{key}: the core runs byte-level BPE without it")));
             }
+        }
+        // Without a SPECIAL_UNK the core drops a byte the vocabulary
+        // lacks, which upstream does only when the model names no
+        // unknown token.
+        if unk_id.is_none() && !model["unk_token"].is_null() {
+            return Err(invalid(format!(
+                "{file}: model.unk_token is {}, and manifest.json has no SPECIAL_UNK",
+                model["unk_token"]
+            )));
         }
         if model["ignore_merges"].as_bool().unwrap_or(false) != m.ignore_merges {
             return Err(disagree("model.ignore_merges"));
@@ -236,11 +249,10 @@ impl Bpe {
         w.symbols.clear();
         for (i, &b) in bytes.iter().enumerate() {
             let id = self.byte_ids[b as usize];
-            w.symbols.push(Symbol {
-                id: if id == NONE { self.unk_id } else { id },
-                start: i as u32,
-                end: i as u32 + 1,
-            });
+            // A byte with no piece is the unknown token, or with none is
+            // dropped, and its neighbours merge across it, as upstream.
+            let Some(id) = (if id == NONE { self.unk_id } else { Some(id) }) else { continue };
+            w.symbols.push(Symbol { id, start: i as u32, end: i as u32 + 1 });
         }
         w.merge(&self.merges);
         for s in &w.symbols {
