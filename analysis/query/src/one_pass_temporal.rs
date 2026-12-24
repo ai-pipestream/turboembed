@@ -5,8 +5,7 @@ mod bounds;
 mod duration_value;
 
 use bounds::{BoundaryKind, anchors_nothing, apply_boundary, names_bare_unit};
-use bounds::{EARLIER_THAN, LATER_THAN};
-pub(crate) use bounds::{duration_head_relation, existing_temporal_op, is_unanchored, recovered_day};
+pub(crate) use bounds::{existing_temporal_op, is_unanchored, recovered_day};
 use turbo_analysis::Span;
 use turbo_analysis_layers::{DAY_SECONDS, Date, Portion, Relation, TimeGrain, TimeKind};
 
@@ -232,6 +231,27 @@ fn duration_suffix(src: &str, toks: &[Span], span: Span) -> Option<(Span, QueryC
     Some((Span::new(span.start, cue.end), op))
 }
 
+/// The comparative heads the duration rules accept before a length, as
+/// (head word, connector) pairs, the one list the connector paths, the
+/// window's joined admission, and the grammar guard read.
+pub(crate) const MORE_HEADS: &[(&str, &str)] =
+    &[("more", "than"), ("longer", "than"), ("m\u{e1}s", "de"), ("mas", "de")];
+pub(crate) const LESS_HEADS: &[(&str, &str)] = &[("less", "than"), ("shorter", "than"), ("menos", "de")];
+pub(crate) const LATER_THAN: &[(&str, &str)] = &[("later", "than")];
+pub(crate) const EARLIER_THAN: &[(&str, &str)] = &[("earlier", "than")];
+
+/// The (relation, op) a comparative head and its connector name.
+pub(crate) fn duration_head_relation(cue: &str, connector: &str) -> Option<(Relation, QueryComparisonOp)> {
+    let pair = (cue, connector);
+    if MORE_HEADS.contains(&pair) || LATER_THAN.contains(&pair) {
+        Some((Relation::More, QueryComparisonOp::Gt))
+    } else if LESS_HEADS.contains(&pair) || EARLIER_THAN.contains(&pair) {
+        Some((Relation::Less, QueryComparisonOp::Lt))
+    } else {
+        None
+    }
+}
+
 fn relate_temporal(
     src: &str,
     toks: &[Span],
@@ -368,15 +388,10 @@ fn find_directional_cue(src: &str, toks: &[Span], val: Span, t: &TemporalFilter)
     let val_start = val.start;
     let idx = toks.partition_point(|s| s.end <= val_start);
     let prefix = &toks[..idx];
-    // A duration that closes a span of counts keeps its own reading, as
-    // the grammar keeps it (`2 till 3 days before 2026-07-14T15:00` reads
-    // like `2 to 3 days`): the word before it is the span's joiner, not
-    // the duration's cue.
-    let span_closed = value == TimeKind::Duration && bounds::duration_closes_a_span(src, prefix);
     let cue_on_its_paragraph = |(at, _): (u32, BoundaryKind)| {
         value == TimeKind::DateTime || !paragraph_break_in(&src[at as usize..val_start as usize])
     };
-    if !span_closed && let Some(found) = match_directional_cue(src, prefix, val_start, val.end, whole, one_day) {
+    if let Some(found) = match_directional_cue(src, prefix, val_start, val.end, whole, one_day) {
         return cue_on_its_paragraph(found).then_some(found);
     }
     let det = prefix.last()?;

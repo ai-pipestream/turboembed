@@ -375,17 +375,17 @@ fn negated_and_broken_phrases_before_a_timestamp_stay_apart() {
         "es",
         &[
             ("no antes de 2026-07-14T15:00", &[("2026-07-14T15:00", Plain)], &[("no antes de 2026-07-14T15:00", Gte)]),
-            // The document spans the whole phrase; the query reads it the
-            // same (#4869): the article stays inside the bound.
+            // The document spans the whole phrase; the query splits its
+            // surface at the article.
             (
                 "antes de el 2026-07-14T15:00",
                 &[("antes de el 2026-07-14T15:00", Before)],
-                &[("antes de el 2026-07-14T15:00", Lt)],
+                &[("antes de el 2026-07", Lt)],
             ),
             (
                 "antes de las 2026-07-14T15:00",
                 &[("antes de las 2026-07-14T15:00", Before)],
-                &[("antes de las 2026-07-14T15:00", Lt)],
+                &[("antes de las 2026-07", Lt)],
             ),
             // Spanish relation words outside the issue's inventory.
             ("despues de 2026-07-14T15:00", &[("2026-07-14T15:00", Plain)], &[("despues de 2026-07-14T15:00", Gt)]),

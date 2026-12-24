@@ -16,22 +16,10 @@ pub(crate) fn es_walk_crossing(text: &str, starts: &[u32], ends: &[u32], lo: usi
     if word(lo - 1).eq_ignore_ascii_case("antes") {
         return true;
     }
-    // `u` joins two counts before an o sound (`7 u 8 días antes de`,
-    // `siete u 8 días antes de`), as `o` does: the window keeps the
-    // first count, spelled or in digits, so the span stays whole.
-    if lo >= 2
-        && word(lo - 1).eq_ignore_ascii_case("u")
-        && (word(lo - 2).bytes().all(|b| b.is_ascii_digit())
-            || with_lowercase(word(lo - 2), crate::lang_model::is_es_cardinal_word))
-    {
+    // `u` joins two counts before an o sound (`7 u 8 días antes de`), as
+    // `o` does: the window keeps the first count so the span stays whole.
+    if lo >= 2 && word(lo - 1).eq_ignore_ascii_case("u") && word(lo - 2).bytes().all(|b| b.is_ascii_digit()) {
         return true;
-    }
-    // A spelled count opens a span its joiner closes (`siete u 8 días`,
-    // `siete o 8 días`): keep it in the window so the grammar sees the
-    // span whole. A cardinal before an ordinary time word (`una mañana`)
-    // stays outside, as it always did.
-    if lo < i && with_lowercase(word(lo - 1), crate::lang_model::is_es_cardinal_word) {
-        return with_lowercase(word(lo), |w| matches!(w, "a" | "o" | "ó" | "u" | "y"));
     }
     (lo >= 2
         && (word(lo - 1).eq_ignore_ascii_case("de") || word(lo - 1).eq_ignore_ascii_case("del"))
@@ -44,26 +32,14 @@ pub(crate) fn es_walk_crossing(text: &str, starts: &[u32], ends: &[u32], lo: usi
 
 /// One past the day of an ISO calendar date when a window stops on its
 /// month. A window that reaches only `2026-02` of `después de el
-/// 2026-02-30` would read the month and leave the day out. The day can
-/// carry the start of the clock in one token (`2026-07-14T15`), as the
-/// tokenizer keeps the `T` inside it.
+/// 2026-02-30` would read the month and leave the day out.
 pub(crate) fn finish_iso_date(text: &str, starts: &[u32], ends: &[u32], hi: usize) -> usize {
     let digits = |i: usize, lens: &[usize]| {
         let s = text.get(starts[i] as usize..ends[i] as usize).unwrap_or_default();
         lens.contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit())
     };
     let dash = |i: usize| &text[ends[i] as usize..starts[i + 1] as usize] == "-";
-    let day_clock = |i: usize| {
-        let s = text.get(starts[i] as usize..ends[i] as usize).unwrap_or_default();
-        let day = s.split_once('T').map_or(s, |(day, _)| day);
-        !day.is_empty() && day.len() <= 2 && day.bytes().all(|b| b.is_ascii_digit())
-    };
     let ends_on_month = hi >= 2 && hi < starts.len() && digits(hi - 2, &[4]) && dash(hi - 2) && digits(hi - 1, &[1, 2]);
-    if ends_on_month && dash(hi - 1) && day_clock(hi) {
-        // The day opens the clock (`14T15`): own the minutes, seconds and
-        // zone after it, as a window ending on the day and hour does.
-        return finish_timestamp_minutes(text, starts, ends, hi + 1).unwrap_or(hi + 1);
-    }
     if ends_on_month && dash(hi - 1) && digits(hi, &[1, 2]) {
         return hi + 1;
     }
@@ -95,15 +71,8 @@ pub(crate) fn finish_timestamp_minutes(text: &str, starts: &[u32], ends: &[u32],
         && day_clock[2] == b'T'
         && day_clock[..2].iter().chain(&day_clock[3..]).all(u8::is_ascii_digit)
         && text.get(ends[hi - 1] as usize..starts[hi] as usize) == Some(":")
-        && (digits(hi, 2) || zulu_minutes(text, starts, ends, hi)))
+        && digits(hi, 2))
     .then(|| finish_timestamp_tail(text, starts, ends, hi + 1))
-}
-
-/// Whether token `i` is two minute digits carrying a glued zone letter
-/// (`00Z`): the minute field with its zone in one token.
-fn zulu_minutes(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
-    text.get(starts[i] as usize..ends[i] as usize)
-        .is_some_and(|s| s.len() == 3 && s[..2].bytes().all(|b| b.is_ascii_digit()) && s.ends_with(['Z', 'z']))
 }
 
 /// One past the seconds, the fraction and the zone after the minutes of

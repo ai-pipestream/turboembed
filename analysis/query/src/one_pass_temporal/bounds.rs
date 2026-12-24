@@ -10,48 +10,6 @@ use crate::one_pass_types::QueryComparisonOp;
 /// A split Spanish range leaves two plain day readings in the time
 /// layer, one unresolved. Its connector belongs to the pair. Reusing
 /// `desde` or `hasta` on the remaining day would discard one bound.
-pub(crate) fn duration_closes_a_span(src: &str, prefix: &[Span]) -> bool {
-    let Some([first, join]) = prefix.get(prefix.len().wrapping_sub(2)..) else { return false };
-    let joiner = with_lowercase(&src[join.range()], |lower| {
-        let folded: String = lower.chars().map(turbo_grammar::engine::lexer::fold).collect();
-        matches!(folded.as_str(), "to" | "or" | "and" | "through" | "thru" | "till" | "a" | "o" | "hasta" | "y" | "u")
-    });
-    let count = {
-        let w = &src[first.range()];
-        !w.is_empty() && w.bytes().all(|b| b.is_ascii_digit())
-            || with_lowercase(w, |lower| {
-                crate::lang_model::is_grammar_trigger(lower)
-                    || crate::lang_model::is_es_number_word(lower)
-                    || crate::lang_model::is_es_cardinal_word(lower)
-            })
-    };
-    joiner && count
-}
-
-/// The comparative heads the duration rules accept before a length, as
-/// (head word, connector) pairs, the one list the connector paths, the
-/// window's joined admission, and the grammar guard read.
-pub(crate) const MORE_HEADS: &[(&str, &str)] =
-    &[("more", "than"), ("longer", "than"), ("m\u{e1}s", "de"), ("mas", "de")];
-pub(crate) const LESS_HEADS: &[(&str, &str)] = &[("less", "than"), ("shorter", "than"), ("menos", "de")];
-pub(crate) const LATER_THAN: &[(&str, &str)] = &[("later", "than")];
-pub(crate) const EARLIER_THAN: &[(&str, &str)] = &[("earlier", "than")];
-
-/// The (relation, op) a comparative head and its connector name.
-pub(crate) fn duration_head_relation(cue: &str, connector: &str) -> Option<(Relation, QueryComparisonOp)> {
-    let pair = (cue, connector);
-    if MORE_HEADS.contains(&pair) || LATER_THAN.contains(&pair) {
-        Some((Relation::More, QueryComparisonOp::Gt))
-    } else if LESS_HEADS.contains(&pair) || EARLIER_THAN.contains(&pair) {
-        Some((Relation::Less, QueryComparisonOp::Lt))
-    } else {
-        None
-    }
-}
-
-/// A split Spanish range leaves two plain day readings in the time
-/// layer, one unresolved. Its connector belongs to the pair. Reusing
-/// `desde` or `hasta` on the remaining day would discard one bound.
 pub(crate) fn recovered_day(doc: &Document, span: Span, t: &TemporalFilter) -> bool {
     if t.kind != TimeKind::Date
         || !t.modifier.is_none()

@@ -48,7 +48,7 @@ pub(crate) static SPANISH_UNITS: &[(&str, i64)] = &[
 /// The identifier words before `start`, nearest first, each with its
 /// byte offset, while the gap between two words is horizontal space
 /// alone. The caller checks the gap from the nearest word to `start`.
-pub(crate) fn words_before(text: &str, start: usize) -> Vec<(usize, &str)> {
+pub(super) fn words_before(text: &str, start: usize) -> Vec<(usize, &str)> {
     let before = &text[..start];
     let mut end = before.char_indices().rev().find(|&(_, c)| identifier(c)).map_or(0, |(i, c)| i + c.len_utf8());
     let head = &before[..end];
@@ -83,52 +83,23 @@ fn move_word(text: &str, phrase_start: usize, relation: Relation) -> bool {
     matches!(word.to_lowercase().as_str(), "before" | "after" | "antes")
 }
 
-/// Whether the grammar is Spanish: its counted moves join a span with
-/// `u` (`7 u 8 días`), which English and Dutch text does not read as a
-/// joining word.
-fn spanish(grammar: &dyn Grammar) -> bool {
-    std::ptr::eq(grammar.iso_move_units(), SPANISH_UNITS)
-}
-
-/// Whether `word` is a spelled count of the grammar's number lexicon
-/// (`two`, `siete`), in the lexer's lookup form.
-fn spelled_count(grammar: &dyn Grammar, word: &str) -> bool {
-    let folds = grammar.words().folds();
-    let form: String = word.chars().flat_map(char::to_lowercase).map(|c| if folds { fold(c) } else { c }).collect();
-    !form.is_empty()
-        && form.chars().all(|c| c.is_alphabetic())
-        && grammar.lexicon().lookup(&form).iter().any(|e| e.dim.0 < crate::lang::unit_pack::NUMBER_DIMS)
-}
-
-/// Whether `word` joins the two counts of a span: `to`, `or`, `through`,
-/// `till`, Spanish `a`, `o`, `hasta` and, in Spanish text, `u`. The
-/// accent-folded `ó` reads as `o`.
-fn joins_counts(grammar: &dyn Grammar, word: &str) -> bool {
-    let folds = grammar.words().folds();
-    let form: String = word.chars().flat_map(char::to_lowercase).map(|c| if folds { fold(c) } else { c }).collect();
-    matches!(form.as_str(), "to" | "or" | "and" | "through" | "thru" | "till" | "a" | "o" | "hasta" | "y")
-        || (spanish(grammar) && form == "u")
-}
-
 /// Whether the count closes a span of counts spelled out with spaces:
-/// `2 to 3 days`, `2 or 3 days`, `two or 3 days`, `2 through 3 days`,
-/// Spanish `2 a 3 días`, `2 ó 3 días`, `7 u 8 días`, `siete u 8 días`,
-/// or a spaced dash (`2 - 3 days`, `2 -3 days`, `2 -- 3 days`). The
-/// count alone is not the length moved.
-fn spelled_span(before: &str, words: &[(usize, &str)], grammar: &dyn Grammar) -> bool {
+/// `2 to 3 days`, `2 or 3 days`, Spanish `2 a 3 días`, or a spaced
+/// dash (`2 - 3 days`). The count alone is not the length moved.
+fn spelled_span(before: &str, words: &[(usize, &str)]) -> bool {
     let number = |w: &str| !w.is_empty() && w.bytes().all(|b| b.is_ascii_digit());
     if let [_, _, (_, join), (_, first), ..] = words
-        && joins_counts(grammar, join)
-        && (number(first) || spelled_count(grammar, first))
+        && matches!(join.to_lowercase().as_str(), "to" | "or" | "and" | "a" | "o" | "u" | "y")
+        && number(first)
     {
         return true;
     }
-    // A dash run before the count, spaced or glued to it (`2 - 3`,
-    // `2 -3`, `2 -- 3`): the word before the dashes ends the span.
     let spaced = before.trim_end_matches(super::super::comparison::horizontal_space);
-    let dashed = spaced.trim_end_matches(['-', '\u{2013}', '\u{2014}']);
-    dashed.len() < spaced.len()
-        && dashed.trim_end_matches(super::super::comparison::horizontal_space).ends_with(|c: char| c.is_ascii_digit())
+    if spaced.len() == before.len() {
+        return false;
+    }
+    let Some(rest) = spaced.strip_suffix(['-', '\u{2013}', '\u{2014}']) else { return false };
+    rest.trim_end_matches(super::super::comparison::horizontal_space).ends_with(|c: char| c.is_ascii_digit())
 }
 
 /// Whether `word` is a unit word of the grammar's time lexicon, in the
@@ -214,7 +185,7 @@ pub(super) fn counted_move(
         || mark(a1)
         || span(b1, back.next())
         || span(a1, ahead.next())
-        || spelled_span(before, &words, grammar)
+        || spelled_span(before, &words)
         || summed(before, grammar)
     {
         return None;
