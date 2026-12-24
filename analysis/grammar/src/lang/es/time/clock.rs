@@ -281,6 +281,34 @@ fn half_past_cue(c: &Ctx<'_>, cue: usize) -> bool {
     }
 }
 
+/// A spelled hour said after `las` or `la`: `a las quince` is 15:00, the
+/// reading the digit path gives `a las 15`. Hours 1 to 12 keep their open
+/// meridiem through the English builder; hours 13 to 24 take the 24-hour
+/// reading (`Meridiem::Day`, hour 24 as midnight, like the digit `24`), so
+/// a spelled hour composes with a part of the day exactly as its digit
+/// does. A larger count is no hour and stays refused.
+fn b_bare_word(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let n = v[0].num()?;
+    (n.has(crate::value::flag::SPELLED) && !n.has(crate::value::flag::DIGITS)).then_some(())?;
+    let h = n.value.to_i64()?;
+    if h <= 12 {
+        return en::b_bare_word(v, c);
+    }
+    en::hm(c, h, 0, 0, Shown::Hour)
+}
+
+/// Whether the spelled hour at `c.start` heads a counted amount: `y` or
+/// `menos` and a counted number follow it, and a unit word follows those.
+/// `a las veinte y cinco minutos` counts twenty-five minutes, so the hour
+/// is no clock; the digit path keeps its bare hour in the same shape.
+fn counts_with_unit(c: &Ctx<'_>) -> bool {
+    let Some(next) = c.after() else { return false };
+    if !matches!(c.word(next), "y" | "menos") || next + 2 >= c.lexed.len() || !super::counted_number(c, next + 1) {
+        return false;
+    }
+    matches!(c.word(next + 2), "hora" | "horas" | "h" | "minuto" | "minutos" | "min" | "m")
+}
+
 /// A spelled count of minutes, 1 to 59.
 fn minutes(v: &Value) -> Option<i64> {
     let n = v.num()?;
@@ -318,10 +346,21 @@ fn b_quarter(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 /// `una y veintidós`: minutes in words after `y`; small ones only after
-/// `las`, as `dos y tres` more often counts.
+/// `las`, as `dos y tres` more often counts. A unit right after the
+/// minutes takes the count (`a las veinte y cinco minutos` is a duration,
+/// as the digit path reads it), so no clock is made.
 fn b_and_minutes(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let m = minutes(&v[1])?;
+    if unit_follows(c) {
+        return None;
+    }
     (m >= 10 || after_article(c)).then(|| after(c, &v[0], m))?
+}
+
+/// Whether an hour or minute unit follows the match: it counts the number
+/// before it rather than naming a clock (`veinte y cinco horas`).
+fn unit_follows(c: &Ctx<'_>) -> bool {
+    c.after().is_some_and(|n| matches!(c.word(n), "hora" | "horas" | "h" | "minuto" | "minutos" | "min" | "m"))
 }
 
 fn b_less_quarter(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
@@ -390,7 +429,9 @@ pub(super) static RULES: &[Rule] = &[
     rr("dig", DIG, &[node(NUMERAL)], en::b_dig),
     // Hours that need `las` before them.
     rr("bare_dig", BARE, &[node(DIG)], |v, c| (!starts_count(c)).then(|| b_bare_dig(v, c))?),
-    rr("bare_word", BARE, &[node(INT)], |v, c| (!starts_count(c)).then(|| en::b_bare_word(v, c))?),
+    rr("bare_word", BARE, &[node(INT)], |v, c| {
+        (!starts_count(c) && !counts_with_unit(c)).then(|| b_bare_word(v, c))?
+    }),
     rr("bare_dot", BARE, &[node(NUMERAL)], en::b_bare_dot),
     // Clock times.
     rr("clock_hm", CLOCK, &[node(DIG), glued_word(":"), glued(DIG)], |v, c| b_colon(v, c, Shown::Minute)),

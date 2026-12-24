@@ -382,6 +382,46 @@ fn a_clock_before_por_la_keeps_the_clock_in_the_part() {
     }
 }
 
+/// A spelled hour above twelve reads like its digit (#4042): the de la,
+/// por la and minute forms compose one clock, with and without `las`
+/// before them, and a spelled hour joins a range as its digit does.
+/// Thirteen and twenty-three are valid hours; twenty-four keeps the
+/// midnight reading of `a las 24`; an hour past twenty-four stays no
+/// clock, and a refused clock leaves a standing `por la` part while a
+/// `de la` part alone is no mention, as for digits. Counted controls keep
+/// their readings: `quince horas` stays a duration, `quince personas`
+/// counts, and a date keeps its day.
+#[test]
+fn spelled_hours_above_twelve_compose_like_their_digits() {
+    for (text, want) in [
+        ("a las quince de la tarde", &["quince de la tarde|time|T15|"][..]),
+        ("a las catorce de la tarde", &["catorce de la tarde|time|T14|"][..]),
+        ("quince y media de la tarde", &["quince y media de la tarde|time|T15:30|"][..]),
+        ("a las quince por la tarde", &["quince por la tarde|time|T15|"][..]),
+        ("a las quince y media por la tarde", &["quince y media por la tarde|time|T15:30|"][..]),
+        ("a las trece de la tarde", &["trece de la tarde|time|T13|"][..]),
+        ("a las veintitrés de la noche", &["veintitrés de la noche|time|T23|"][..]),
+        ("a las veinticuatro de la noche", &["veinticuatro de la noche|time|T00|"][..]),
+        ("a las quince y cuarto de la tarde", &["quince y cuarto de la tarde|time|T15:15|"][..]),
+        ("a las quince menos cuarto de la tarde", &["quince menos cuarto de la tarde|time|T14:45|"][..]),
+        ("las quince y media de la tarde", &["quince y media de la tarde|time|T15:30|"][..]),
+        ("entre las catorce y las quince", &["entre las catorce y las quince|timerange|(T14,T15,PT1H)|"][..]),
+        ("a las veinticinco por la tarde", &["por la tarde|timerange|TEV|"][..]),
+        ("a las quince horas", &["quince horas|duration|PT15H|"][..]),
+        ("a las quince", &["quince|time|T15|"][..]),
+        ("el quince de mayo a las quince", &["quince de mayo a las quince|datetime|XXXX-05-15T15|"][..]),
+    ] {
+        let want: Vec<String> = want.iter().map(|row| row.to_string()).collect();
+        assert_eq!(found(text, AT), want, "{text}");
+    }
+    // An invalid hour stays no clock; on the de la shapes the phrase reads
+    // as nothing, as it does for digits and as `de la tarde` alone does.
+    for text in ["a las veinticinco de la tarde", "a las treinta de la tarde"] {
+        none(text);
+    }
+    none("a las quince personas");
+}
+
 #[test]
 fn centuries() {
     let c21 = "|daterange|(2000-01-01,2100-01-01,P100Y)|";
