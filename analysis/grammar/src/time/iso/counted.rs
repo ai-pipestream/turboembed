@@ -129,7 +129,19 @@ fn summed(before: &str, grammar: &dyn Grammar) -> bool {
         rest = rest.strip_suffix(',').unwrap_or(rest).trim_end_matches(space);
         at = last_word(rest);
     }
-    at < rest.len() && time_unit_word(grammar, &rest[at..])
+    at < rest.len() && (time_unit_word(grammar, &rest[at..]) || letter_unit(rest, at))
+}
+
+/// Whether the word at `at` is a one letter unit after its count, which
+/// the duration rules read with no lexicon entry: `1h 30 minutes`, `2d 3
+/// hours`, Spanish `1 h y 30 minutos`.
+fn letter_unit(rest: &str, at: usize) -> bool {
+    let letter = rest[at..].trim_start_matches(|c: char| c.is_ascii_digit());
+    let counted = letter.len() < rest.len() - at
+        || rest[..at]
+            .trim_end_matches(super::super::comparison::horizontal_space)
+            .ends_with(|c: char| c.is_ascii_digit());
+    counted && ["h", "d", "w", "y"].iter().any(|unit| letter.eq_ignore_ascii_case(unit))
 }
 
 /// A bare counted length immediately before the relation phrase at
