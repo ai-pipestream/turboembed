@@ -64,6 +64,7 @@ import json
 import os
 import random
 import sys
+import tempfile
 
 import numpy as np
 import onnx
@@ -359,7 +360,13 @@ def main():
     a16 = [k for k in a.a16.split(",") if k]
     if any(k not in A16_KINDS for k in a16) or len(set(a16)) != len(a16):
         sys.exit(f"hef_compile: --a16 {a.a16!r}: distinct layer kinds of {', '.join(A16_KINDS)}")
+    with tempfile.TemporaryDirectory() as scratch:
+        compile_export(a, a16, scratch)
 
+
+def compile_export(a, a16, scratch):
+    """The HEF and its report, from the parsed arguments. The graphs the
+    export is cut to are written to the scratch folder."""
     # The compiler reads USER, which a container run as the caller's uid
     # does not set.
     os.environ.setdefault("USER", "turbo")
@@ -394,7 +401,7 @@ def main():
     states = classifier_input(export.graph, hidden)
     if states is not None:
         export = hidden_output(export, states, hidden)
-        source = "/tmp/hidden.onnx"
+        source = os.path.join(scratch, "hidden.onnx")
         onnx.save(export, source)
         export = onnx.load(source)
     queries = bias_queries(a.target, a.seq)
@@ -402,7 +409,7 @@ def main():
     rows, bias, masks = frames(tok, table, texts, a.seq, a.heads, queries)
     if a.outliers == "split":
         cut_model, wide = outliers.split(cut_model, [{"word_rows": r, "attn_bias": b[None]} for r, b in zip(rows, bias)])
-    cut_path = "/tmp/cut.onnx"
+    cut_path = os.path.join(scratch, "cut.onnx")
     onnx.save(cut_model, cut_path)
     worst = check_cut(source, cut_path, tok, texts, rows, bias, masks)
 
