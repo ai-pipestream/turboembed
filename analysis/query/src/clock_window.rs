@@ -17,6 +17,7 @@ mod impossible_pair;
 mod iso_date;
 mod less_head;
 mod quarter;
+mod spelled_hour;
 mod tail;
 mod year_pair;
 
@@ -34,6 +35,7 @@ pub(crate) use impossible_pair::{include_impossible_pair, peek_after_english_pai
 pub(crate) use iso_date::{include_iso_year, splits_iso_list};
 pub(crate) use less_head::{extend_less_than, extend_menos_head, joined_keeps_negation};
 pub(crate) use quarter::{lone_t_quarter, quarter_opens, quarter_token};
+pub(crate) use spelled_hour::above_twelve;
 pub(crate) use tail::{extend_clock_tail, finish_head, include_word_before_day_range, joined_bound, slash_day_trigger};
 pub(crate) use year_pair::spanish_year;
 
