@@ -1246,12 +1246,13 @@ taken out of it. Three parts of a Markdown card are not read as evidence:
 An incomplete-disclosure caveat is read in the card the entry and its verified
 files render to, and in a given card's own text: frontmatter, tables, code and
 copied index text included. A phrase counts across a line break, as a wrapped
-paragraph or a quote reads it, and a frontmatter scalar counts as YAML reads
-it (`"source\ is unconfirmed"` is `source is unconfirmed`). A score section
-is no text of the card, so a caveat typed in one is not read, and the
-`licence_and_data` details name a counted caveat in words that are none. A
-caveat goes when its text goes: take the sentence out of the card and the
-next score counts none.
+paragraph or a quote reads it, and a frontmatter scalar counts without its
+quotes and backslashes too, the way a score quotes it (`"source\ is
+unconfirmed"` is `source is unconfirmed`; no other escape is decoded). A
+score section is no text of the card, so a caveat typed in one is not read,
+and the `licence_and_data` details name a counted caveat in words that are
+none. A caveat goes when its text goes: take the sentence out of the card and
+the next score counts none.
 
 A verified `manifest.json`, `card.json` or `gate.json` speaks for itself: a
 card cannot add to what the file says. A rendered card also names what it
