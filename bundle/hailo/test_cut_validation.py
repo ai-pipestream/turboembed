@@ -11,7 +11,7 @@ from tokenizers import Tokenizer, models
 
 import onnxruntime as ort
 
-from hef_compile import check_cut, classifier_input, hidden_output
+from hef_compile import bias_queries, check_cut, classifier_input, hidden_output
 
 
 def graph(path, values, cut):
@@ -186,6 +186,22 @@ class ClassifierOutput(unittest.TestCase):
         self.assertEqual(logits.shape, (1, 2, 9))
         self.assertEqual([n.op_type for n in kept.graph.node], ["MatMul", "Relu"])
         self.assertEqual([t.name for t in kept.graph.initializer], ["encoder.w"])
+
+
+class BiasQueries(unittest.TestCase):
+    def test_the_hailo10h_takes_one_row_of_keys_up_to_128_tokens(self):
+        for seq in (32, 64, 128):
+            self.assertEqual(bias_queries("hailo10h", seq), 1)
+
+    def test_a_longer_window_takes_the_scores_shape(self):
+        # Dataflow Compiler 5.5.0 cannot place the repeat of one row at 256.
+        for seq in (129, 256, 512):
+            self.assertEqual(bias_queries("hailo10h", seq), seq)
+
+    def test_the_other_targets_take_the_scores_shape(self):
+        for target in ("hailo8", "hailo8l"):
+            for seq in (64, 128, 256):
+                self.assertEqual(bias_queries(target, seq), seq)
 
 
 if __name__ == "__main__":

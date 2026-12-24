@@ -6,11 +6,11 @@ file; it loads the HEF this writes.
 The HEF takes what the hailo backend gives it (docs/bundle.md, "Graph
 inputs"): the word-embedding rows the ids select, [seq, hidden], and an
 additive attention bias per head, 0 for a key the mask keeps and MASKED
-for one it drops: [heads, seq, seq] as the graph has it, or for the
-targets in ROW_BIAS_TARGETS one row of keys, [heads, 1, seq], which the
-device repeats over the queries. Every query sees the same keys, so the
-output is the same, and a bias the size of the scores costs MiniLM at 128
-tokens on a Hailo-10H 5 ms a frame (docs/hailo.md). It gives the last
+for one it drops: [heads, seq, seq] as the graph has it, or, for a target
+and window in ROW_BIAS_MAX_SEQ, one row of keys, [heads, 1, seq], which
+the device repeats over the queries. Every query sees the same keys, so
+the output is the same, and a bias the size of the scores costs MiniLM at
+128 tokens on a Hailo-10H 5 ms a frame (docs/hailo.md). It gives the last
 layer's hidden states, [seq, hidden]. Everything between the gather and
 the output is in the HEF: the position and token type add, the
 embeddings LayerNorm and every layer.
@@ -74,10 +74,12 @@ from tokenizers import Tokenizer
 MASKED = -100.0
 
 # The targets whose HEF takes one row of bias a head, [heads, 1, seq],
-# instead of the scores' [heads, seq, seq]. Measured on the Hailo-10H with
-# Dataflow Compiler 5.4.0 only: the Hailo-8's compiler is another major
-# version.
-ROW_BIAS_TARGETS = ("hailo10h",)
+# instead of the scores' [heads, seq, seq], and the longest window it takes
+# it at. Dataflow Compiler 5.5.0 places the layer that repeats the row on
+# the Hailo-10H at 128 tokens; at 256 it does not ("Titan defuse for node
+# resize1 has failed"), with BGE-small at 8 or at 16 bits. The Hailo-8's
+# compiler is another major version, not measured with one row.
+ROW_BIAS_MAX_SEQ = {"hailo10h": 128}
 
 # The model script. equalization and matmul correction as Hailo's own
 # MiniLM compile uses them, at optimization level 0 with no compression:
@@ -220,6 +222,12 @@ def hidden_output(model, name, hidden):
     return model
 
 
+def bias_queries(target, seq):
+    """The bias's query axis: 1 where the device repeats one row of keys
+    over the queries, else seq."""
+    return 1 if seq <= ROW_BIAS_MAX_SEQ.get(target, 0) else seq
+
+
 def cut(model, seq, hidden, heads, queries):
     """The export with word_rows and attn_bias as its inputs, fixed at [1, seq].
     queries is the bias's query axis: seq, or 1 for one row of keys."""
@@ -356,7 +364,7 @@ def main():
         source = "/tmp/hidden.onnx"
         onnx.save(export, source)
         export = onnx.load(source)
-    queries = 1 if a.target in ROW_BIAS_TARGETS else a.seq
+    queries = bias_queries(a.target, a.seq)
     cut_model, table = cut(export, a.seq, hidden, a.heads, queries)
     cut_path = "/tmp/cut.onnx"
     onnx.save(cut_model, cut_path)
