@@ -258,7 +258,7 @@ pub(super) fn extract_temporals(doc: &Document, pairs: &[super::day_pairs::Refus
             // when a malformed fractional tail prevents resolution.
             if raw_span.end - raw_span.start == 10
                 && turbo_analysis_layers::Date::parse(&doc.text(view)[raw_span.range()]).is_some()
-                && let Some(tail) = doc.text(view)[raw_span.end as usize..].strip_prefix('T')
+                && let Some(tail) = doc.text(view)[raw_span.end as usize..].strip_prefix(['T', 't'])
                 && tail.strip_prefix(':').unwrap_or(tail).starts_with(|c: char| c.is_ascii_digit())
             {
                 continue;

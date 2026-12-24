@@ -60,27 +60,44 @@ fn minute_fraction_seconds(digits: &[u8]) -> i64 {
 /// `yyyy-MM-ddTHH:mm[:ss]` text the clock ends.
 fn clock_value(local: &str, clock: &[u8]) -> Option<(DateTime, Fraction)> {
     if clock.len() == 5 {
-        return DateTime::parse(local).map(|v| (v, Fraction::None));
+        return stamp(local).map(|v| (v, Fraction::None));
     }
     // A two-digit fraction of a minute is as long as `HH:mm:ss`, so the
     // separator after the minutes, not the length, picks the form.
     if clock.len() > 6 && matches!(clock[5], b'.' | b',') && clock[6..].iter().all(u8::is_ascii_digit) {
         let extra = minute_fraction_seconds(&clock[6..]);
-        return DateTime::parse(&local[..16]).and_then(|v| v.plus_seconds(extra)).map(|v| (v, Fraction::Minute));
+        return stamp(&local[..16]).and_then(|v| v.plus_seconds(extra)).map(|v| (v, Fraction::Minute));
     }
     if clock.len() == 8 {
-        return DateTime::parse(local).map(|v| (v, Fraction::None));
+        return stamp(local).map(|v| (v, Fraction::None));
     }
     if clock.len() > 9 && matches!(clock[8], b'.' | b',') && clock[9..].iter().all(u8::is_ascii_digit) {
-        return DateTime::parse(&local[..19]).map(|v| (v, Fraction::Second));
+        return stamp(&local[..19]).map(|v| (v, Fraction::Second));
     }
     None
 }
 
-/// Whether the text can hold a token this module reads: a `T` timestamp
-/// separator or a clock colon.
+/// The date-time of a `yyyy-MM-ddTHH:mm[:ss]` text whose separator is
+/// written `T` or `t`.
+fn stamp(local: &str) -> Option<DateTime> {
+    let date = Date::parse(local.get(..10)?)?;
+    DateTime::parse(local).or_else(|| {
+        let clock = DateTime::parse(&["1970-01-01T", local.get(11..)?].concat())?;
+        local[10..].starts_with('t').then(|| DateTime::at(date, clock.second_of_day())).flatten()
+    })
+}
+
+/// Writes a timestamp's local text with its separator as `T`.
+fn push_local(timex: &mut String, local: &str) {
+    timex.push_str(&local[..10]);
+    timex.push('T');
+    timex.push_str(&local[11..]);
+}
+
+/// Whether the text can hold a token this module reads: a `T` or `t`
+/// timestamp separator or a clock colon.
 pub(crate) fn may_contain(text: &str) -> bool {
-    text.as_bytes().iter().any(|b| matches!(b, b'T' | b':'))
+    text.as_bytes().iter().any(|b| matches!(b, b'T' | b't' | b':'))
 }
 
 fn identifier(c: char) -> bool {
@@ -88,7 +105,7 @@ fn identifier(c: char) -> bool {
 }
 
 fn calendar_prefix(b: &[u8]) -> bool {
-    b.get(10) == Some(&b'T')
+    matches!(b.get(10), Some(b'T' | b't'))
         && b[..10].iter().enumerate().all(|(i, c)| match i {
             4 | 7 => *c == b'-',
             _ => c.is_ascii_digit(),
@@ -353,7 +370,7 @@ pub(crate) fn parse<'a>(parser: &mut Parser, text: &'a str, region: Option<Regio
     let mut covered: Vec<[u32; 2]> = Vec::new();
     for t in &parser.lexed().lexemes {
         let at = t.start as usize;
-        if at < 10 || at < consumed || text.as_bytes()[at] != b'T' || t.end != t.start + 1 {
+        if at < 10 || at < consumed || !matches!(text.as_bytes()[at], b'T' | b't') || t.end != t.start + 1 {
             continue;
         }
         let start = at - 10;
@@ -367,7 +384,7 @@ pub(crate) fn parse<'a>(parser: &mut Parser, text: &'a str, region: Option<Regio
         }
         let len = literal_end(tail);
         let tail = &tail[..len];
-        let clock_end = tail.find(['Z', '+', '-']).unwrap_or(len);
+        let clock_end = tail.find(['Z', 'z', '+', '-']).unwrap_or(len);
         let local = &text[start..at + 1 + clock_end];
         let mut end = at + 1 + len;
         let standalone = !text[..start].chars().next_back().is_some_and(|c| identifier(c) || matches!(c, '+' | '-'));
@@ -381,7 +398,7 @@ pub(crate) fn parse<'a>(parser: &mut Parser, text: &'a str, region: Option<Regio
                 end = z.end;
                 z.zone
             }),
-            "Z" => Some(Zone::Fixed(0)),
+            "Z" | "z" => Some(Zone::Fixed(0)),
             signed => match zone::numeric(signed) {
                 Some((offset, n)) if n == signed.len() && signed.as_bytes().get(2).is_some_and(u8::is_ascii_digit) => {
                     // Do not let a numeral cross this comma when the chart
@@ -507,11 +524,11 @@ impl Literal<'_> {
                     write!(timex, "{value}").expect("writing to String");
                 }
                 Fraction::Second if self.local.as_bytes()[19] == b',' => {
-                    timex.push_str(&self.local[..19]);
+                    push_local(timex, &self.local[..19]);
                     timex.push('.');
                     timex.push_str(&self.local[20..]);
                 }
-                Fraction::None | Fraction::Second => timex.push_str(self.local),
+                Fraction::None | Fraction::Second => push_local(timex, self.local),
             }
         }
         let mut start = Some(value.local_seconds());

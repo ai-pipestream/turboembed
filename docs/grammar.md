@@ -475,6 +475,9 @@ where they choose a reading:
   `> 2026-07-14T15:00:00.123Z` is after 15:00:00. The TIMEX keeps
   the fraction and uses a dot as its separator. A fractional minute
   is truncated to whole seconds, so `2026-07-14T09:30,5Z` is 09:30:30.
+  A timestamp may write its separator as `t` and its UTC mark as `z`:
+  `2026-07-14t09:30:00z` is the same instant over the same bytes, and
+  its TIMEX is written `2026-07-14T09:30:00Z`.
   A counted length before the relation word moves the instant, as the
   same length before a date moves the day: `3 days before
   2026-07-14T15:00` is 2026-07-11T15:00, `2 hours after
