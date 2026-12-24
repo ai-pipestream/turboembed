@@ -301,6 +301,14 @@ where they choose a reading:
   the neighboring year for its other endpoint; inclusive edges apply
   after pairing. This avoids combining independent year searches into
   multi-year ranges for adjacent calendar days.
+- A range from a day with no year to a bare weekday (`from July 20
+  until Friday`, `between July 20 and Friday`) reads the day as its
+  occurrence nearer to that weekday. A day still to come ends on the
+  weekday of its own week, or of the next week when the weekday falls
+  before it, so the range is a few days and not the year since the
+  day's last occurrence. A day already past keeps the coming weekday
+  (`from July 1 until Friday`, said in mid July). Spanish joins the
+  same pair into one range: `desde el 20 de julio hasta el viernes`.
 - A date with a dot after a full month name (`April. One`) is two
   sentences, and a slash pair after a number or before `of` (`21 1/4`,
   `3/4 of`) is a fraction.

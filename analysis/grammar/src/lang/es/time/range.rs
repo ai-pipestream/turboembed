@@ -201,8 +201,10 @@ fn not_weekend(c: &Ctx<'_>) -> bool {
 /// open year does not run to a bare year (`31-dic-1994` is one date).
 fn b_range(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let (a, b) = (date_of(c, &v[0]), date_of(c, v.last()?));
-    if let (Some(DateSpec::Cal { year: YearRef::Any, day: 1.., .. }), Some(DateSpec::Cal { month: 0, day: 0, .. })) =
-        (a, b)
+    if let (
+        Some(DateSpec::Cal { year: YearRef::Any, day: 1.., .. }),
+        Some(DateSpec::Cal { month: 0, day: 0, weekday: 0, .. }),
+    ) = (a, b)
     {
         return None;
     }
