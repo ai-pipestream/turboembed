@@ -1059,6 +1059,12 @@ where they choose a reading:
   may last until Friday` name no May. It stays the month beside a day or
   a year (`12 may 2026`) and where `last` opens a past period (`may last
   year`).
+- A Spanish number after `la` or `las` is an hour, so `del` and a digit
+  after it name a day of the month, also from 1 to 12: `a las 6 del 1`
+  is six on the first, as `a las 6 del 15` is six on the fifteenth, and
+  `a las 6 de 2 dosis` is the clock alone. Without the article the
+  digits are a date (`17 del 11` is November 17), and so they are where
+  a year follows (`las 9 de 8 de 1971`).
 - In Spanish queries, bare `mañana` selects all of tomorrow.
   The hour in `hoy a las dos` selects 02:00 to 03:00 today just as
   `hoy a las 2` does. In `hoy a las dos personas`, the number counts
