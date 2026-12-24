@@ -181,11 +181,14 @@ def split(model, frames, neurons=NEURONS):
 
 def a16_lines(layers, nodes):
     """The model script lines that keep the normalizations and the layers of
-    these nodes at 16 bits. A parsed layer names the nodes it was made from."""
-    found = {}
+    these nodes at 16 bits. A parsed layer names the nodes it was made from,
+    and a node that became two layers has both at 16 bits."""
+    found, names = set(), ["{normalization*}"]
     for name, layer in layers.items():
-        for node in set(layer.get("original_names") or ()) & set(nodes):
-            found[node] = name.rpartition("/")[2]
+        made = set(layer.get("original_names") or ()) & set(nodes)
+        if made:
+            found |= made
+            names.append(name.rpartition("/")[2])
     if len(found) != len(nodes):
         refuse(f"the compiler's parse names {len(found)} of {len(nodes)} layers that hold outliers")
-    return [f"quantization_param({name}, precision_mode=a16_w16)" for name in ["{normalization*}", *dict.fromkeys(found.values())]]
+    return [f"quantization_param({name}, precision_mode=a16_w16)" for name in names]

@@ -170,7 +170,11 @@ class SplitOutliers(unittest.TestCase):
         layers = {f"encoder/conv{i}": {"type": "conv", "original_names": [n.name]} for i, n in enumerate(self.split.graph.node)}
         layers["encoder/input_layer1"] = {"type": "input_layer"}
         want = ["{normalization*}", *(f"conv{i}" for i, n in enumerate(self.split.graph.node) if n.name in self.wide)]
-        self.assertEqual(outliers.a16_lines(layers, self.wide), [f"quantization_param({n}, precision_mode=a16_w16)" for n in want])
+        lines = lambda names: [f"quantization_param({n}, precision_mode=a16_w16)" for n in names]
+        self.assertEqual(outliers.a16_lines(layers, self.wide), lines(want))
+        # A node the parse made two layers of has both at 16 bits.
+        layers["encoder/ew_add99"] = {"type": "ew_add", "original_names": self.wide[:1]}
+        self.assertEqual(outliers.a16_lines(layers, self.wide), lines([*want, "ew_add99"]))
 
     def test_a_layer_the_compiler_does_not_name_is_refused(self):
         with self.assertRaises(SystemExit) as refused:
