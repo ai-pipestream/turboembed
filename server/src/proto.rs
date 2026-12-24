@@ -1,6 +1,6 @@
 //! Generated gRPC message and service definitions for `turbo-kserve`.
 
-#![allow(clippy::all)]
+#![allow(clippy::all, rustdoc::invalid_html_tags)]
 
 tonic::include_proto!("inference");
 

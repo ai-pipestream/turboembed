@@ -2,6 +2,7 @@
 //! and containment spines, KB entity linking, and relational cue widening) for
 //! [`crate::OnePassQueryAnalyzer`] (`#2339`).
 
+mod headed_length;
 mod joined_cue;
 mod places;
 
@@ -19,6 +20,7 @@ use crate::extract::{DICT_ENTITIES, REGEX_ENTITIES};
 use crate::model::{FilterKind, PlaceFilter, QuantityFilter, QueryFilter};
 use crate::one_pass_temporal::{comparison_dash_gap, enrich_temporal};
 use crate::one_pass_types::{ConvertedMoneyValue, QueryComparisonOp, StructuredFilterPayload, StructuredFilterPlan};
+pub(crate) use headed_length::{restore_heads, without_head};
 pub(crate) use joined_cue::{
     CUE_SEPARATORS, comma_duration_cue, cue_parts, joined_comparison, joined_duration_head,
     joined_duration_head_at_value, joined_negated_head, joined_window_comparison, words_form_cue,
@@ -141,6 +143,8 @@ fn plan_filter(
                 && crate::one_pass_temporal::recovered_day(doc, value_span, t)
             {
                 (value_span, value_span, QueryComparisonOp::Range, t.clone())
+            } else if let Some(headed) = headed_length::headed_length(src, value_span, t) {
+                headed
             } else {
                 enrich_temporal(src, &toks[free..], value_span, t.clone(), unit, dutch)?
             };

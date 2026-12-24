@@ -269,6 +269,17 @@ commit before them must be regenerated where a line says
 
 ### Added
 
+- `turbo-bundle make` builds the BGE v1.5 bundles (small, base, large)
+  with a second NPU graph, `openvino-embeddings-f16`, which starts at
+  word embeddings gathered on the host. A load still takes the token-id
+  graph unless it names the other (#4918, docs/npu.md).
+- `turbo_model_load_desc` loads a bundle with a `turbo_model_desc`,
+  whose `graph_input` chooses among the bundle's artifacts for the
+  device by where their graph starts (`TURBO_GRAPH_INPUT_TOKEN_IDS` or
+  `TURBO_GRAPH_INPUT_EMBEDDINGS`). On an npu device the
+  `TURBO_NPU_GRAPH_INPUT` variable makes the same choice for a load that
+  names none, so the MiniLM bundle's host-gather IR runs without
+  resealing it (#942, docs/npu.md).
 - The zoo index lists `minishlab-potion-base-8m`, the potion-base-8M
   static model as a sealed encoder bundle (`TYPE_ENCODER_BUNDLE`,
   `CLASS_PERMISSIVE`), its files published in this repository's
@@ -1198,6 +1209,29 @@ In what a release holds:
   `turbo_kserve_model_queue_depth`, the asks waiting in each lane of
   every model (docs/gliner.md, Sessions and limits in the server;
   docs/metrics.md) (#4725).
+- `turbo-kserve` refuses to start with `--max-message-bytes`
+  (`TURBO_KSERVE_MAX_MESSAGE_BYTES`) over 2 GiB, the most one protobuf
+  message may be. `--max-stream-bytes` counts the frames of a whole
+  call, each a message of its own, and may still be set past 2 GiB
+  (docs/grpc.md, #4787).
+
+- `turbo-kserve`: an `AnalyzeDocumentProgressive` step whose ask for a
+  session is refused because the model's queue is full now fails with
+  `TURBO_E_BUSY`, the code a unary call refused by the same queue gets,
+  where it reported `TURBO_E_INTERNAL`: the embedding steps,
+  `turbo:sat`, the `turbo-tagger:` head steps, `turbo:rerank`,
+  `turbo:extractive-qa`, `turbo:gliner` and `turbo:zero-shot-relations`.
+  The step's `AnalysisStepFailure` and each layer it could not write
+  carry the new error kind `LAYER_ERROR_KIND_BUSY` (16), and
+  `turbo_kserve_steps_total` counts the step under `TURBO_E_BUSY`. A
+  client generated before this reads the kind as an unknown number. A
+  document graph records such a failure as a new error record, which an
+  older reader refuses (docs/grpc.md, Flags; docs/gliner.md, Sessions
+  and limits in the server). In the library the same holds for an
+  annotator whose encoder run a run gate or session source refuses with
+  `BUSY`: it fails with `Error::Busy`, and `SchemaAnnotator` does too,
+  through the new `ExtractError::Busy` (docs/schema-extract.md, Layers)
+  (#4776).
 
 ### Fixed
 

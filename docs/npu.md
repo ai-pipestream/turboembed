@@ -419,6 +419,19 @@ and `bge-m3-8192` pin
 `turbo-reference@sha256:0e153c1db87c62f55ff6f918c7d8a0120c3d2e5d45d3f5a0336e81153c12dd6b`.
 Only the bge-m3 recipes pin `0e153c1d`.
 
+The three BGE v1.5 recipes also carry `openvino-embeddings-f16`, the
+`INPUT_EMBEDDINGS` cut described under The embeddings cut, listed after
+`openvino-f16`, so a load takes the token-id IR unless it names the
+other. They pin
+`turbo-reference@sha256:9655462999d56c8b4b38177d27a97aeec91bc586407e073035fb8301c0ece2db`,
+an image built with the converter that cuts the BGE exports, and stage
+the MiniLM calibration texts for the cut's check. `make` in that image
+sealed all three, every conversion with `produced_by.reproducible` true.
+Each cut records `calibration_texts` 180 and `onnx_cut_max_abs_diff` 0,
+and `cut_max_abs_diff` is 0.00179 for bge-small, 0.00198 for bge-base
+and 0.00298 for bge-large. Their NPU records are at the end of Speed,
+below.
+
 From the workspace root, on Linux or on Windows with Docker Desktop
 (PowerShell; the same commands):
 
@@ -489,7 +502,10 @@ export on a kept position. After `save_model` (`compress_to_fp16`,
 FP16 Results, SDPA lowered to opset 11 or below) the saved IR is
 compared the same way. `cut_max_abs_diff` is that second difference.
 FP16 compression is not the 1e-4 ONNX tolerance. The saved IR must be
-within 0.02. The MiniLM cut measured 0.00451 on these texts. Both
+within 0.02. The MiniLM cut measured 0.00451 on these texts. The bias is
+found as what every attention Softmax adds to its scores, whether the
+export scales the query-key product before that add, as BGE's do, or the
+query before the product, as MiniLM's does. Both
 checks compile with `INFERENCE_PRECISION_HINT`
 `f32`. The CPU plugin's default hint lowers the fused attention, and
 the static cut then disagrees with the export by about 1e-2 on a kept
@@ -499,9 +515,22 @@ inputs stay FP32.
 
 The recipe lists `openvino-f16` before `openvino-embeddings-f16`, and
 both name `npu`. The loader takes the first artifact it can run, so a
-bundle that contains both still loads the token-id IR. To run the
-gather, seal a copy of the recipe that drops the `openvino-f16`
-artifact (or lists the embeddings artifact first and keeps both files).
+bundle that contains both loads the token-id IR unless the load names
+the other:
+
+- `turbo_model_load_desc` with `turbo_model_desc.graph_input`
+  `TURBO_GRAPH_INPUT_EMBEDDINGS` or `TURBO_GRAPH_INPUT_TOKEN_IDS`;
+- else the `TURBO_NPU_GRAPH_INPUT` environment variable,
+  `INPUT_EMBEDDINGS` or `INPUT_TOKEN_IDS`, read at each load on an npu
+  device. Any other value fails the load with
+  `TURBO_E_INVALID_ARGUMENT`. `turbo-bench`, `turbo-kserve` and the
+  tests load through it.
+
+The choice belongs to the load, not to a session: the graph is compiled
+and its weights are placed when the model loads, and every session on
+the model runs that graph. A bundle without the cut asked for is
+`TURBO_E_BUNDLE_NO_ARTIFACT`, naming what each artifact has. The other
+cut is never loaded in its place.
 `seal` copies `weights/model.safetensors`, which is the host table.
 Set `TURBO_TEST_BUNDLE` to an absolute path or a path relative to the
 workspace root. The NPU, native NPU and conformance tests all use that
@@ -578,6 +607,18 @@ times, and live-row differences for each case. The host CPU (F32 hint)
 and both NPU runs use the first full frame for five warm-ups followed
 by 50 synchronous calls. The median and 95th percentile include input
 and output handling.
+
+For a sealed GLiNER small v2.1 S256 export, the optional relative-shift
+exporter folds c2p and p2c bucket selection into the constant projections.
+It checks every head's indices, preserves the mask and copies the sealed
+cases. It writes a new IR and CPU receipt in a fresh directory.
+
+```powershell
+python -m bundle.reference.deberta_relative_shift .\s256 .\s256-shift --cpu-sha256 $sha
+```
+
+Use the new receipt digest to run the intact Windows probe on the new IR.
+Layer splitting expects the original gather graph.
 
 For padded inputs, `--finite-mask` replaces the masked attention score
 with the lowest finite F16 value before NPU compilation. The F32 minimum
@@ -696,9 +737,14 @@ artifact. Lookup is `TURBO_STAGE_HOST` when that artifact is
 `INPUT_EMBEDDINGS` and `TURBO_STAGE_DEVICE` when it is
 `INPUT_TOKEN_IDS`. Upload, encode and download stay on the device.
 Pooling and normalize stay on the host. The loader takes the first
-`npu` artifact, so a bundle that lists `openvino-f16` first still
-reports lookup on the device. A seal that drops that artifact, or
-lists `openvino-embeddings-f16` first, reports lookup on the host.
+`npu` artifact, so a bundle that lists `openvino-f16` first reports
+lookup on the device, and with
+`TURBO_NPU_GRAPH_INPUT=INPUT_EMBEDDINGS` set, lookup on the host.
+`each_cut_runs_when_it_is_named_and_an_absent_one_is_refused` loads
+each cut by `turbo_model_desc.graph_input` and compares the two.
+With the variable at `INPUT_EMBEDDINGS`, the extractive QA conformance
+test checks instead that its bundle, which has the token-id graph alone
+(docs/extractive-qa.md), is refused.
 
 On Windows, run the full suite in a fresh PowerShell session before
 setting the NPU requirement for conformance. The device-specific tests
@@ -714,6 +760,16 @@ cargo test --locked -p turbo --features npu --test conformance -- --include-igno
 ```
 
 Use a separate shell for the CPU comparison.
+
+## The LSTM for the taggers
+
+The npu backend has no form of `turbo::device::lstm::Lstm`, and
+`Device::parse` refuses `npu`. The CPU packed path is faster: on the 20
+processors of a Core Ultra 7 265T it runs the sentence BiLSTM at the
+tagger's default sizes about twice as fast as static OpenVINO graphs on
+that chip's NPU in calls of 32 to 256 sentences, and 12 times as fast for
+one sentence. The NPU also computes in F16 alone
+(`docs/receipts/bilstm-npu-860/`).
 
 ## Host-only blocker
 
@@ -876,9 +932,10 @@ manifest `compute_dtype` that names the other is refused.
 
 ## Speed
 
-Eighteen npu speed records are committed: sixteen `NGRAPH_LITE`
-records for MiniLM and the three BGE models, and two `NATIVE` MiniLM
-records. The harness is `turbo-bench`
+Thirty npu speed records are committed: sixteen `NGRAPH_LITE`
+records for MiniLM and the three BGE models, two `NATIVE` MiniLM
+records, and twelve library-only `NATIVE` records of the BGE models'
+embeddings graph. The harness is `turbo-bench`
 with `--features npu` (docs/benchmarks.md). It measures the library
 on `--device npu`. OpenVINO `benchmark_app` is the kernel reference.
 TEI's CPU image is the end-to-end baseline. Both are references only.
@@ -929,7 +986,9 @@ case that fits 128, each in its own `[1, 128]` frame, so the count
 is 8 times 128, which is 1024. `--batch` stays 1.
 
 `library.settings` names `TURBO_NPU_GRAPH_FORMAT` and
-`TURBO_NPU_GRAPH_INPUT`. The format is the graph the load created.
+`TURBO_NPU_GRAPH_INPUT`. The input is the loaded artifact's, which is
+the one the variable of that name asked for when it was set. The format
+is the graph the load created.
 The `NGRAPH_LITE` records, made before `NATIVE` was the default, carry
 `ngraph-lite` after `npu` in their file names. A load that creates the
 graph from the native blob writes `TURBO_NPU_GRAPH_FORMAT=NATIVE` and
@@ -1021,7 +1080,7 @@ frames, `--no-tei`). Batch 1, seq 128, cases 0 through 7,
 0.999996097954919, `falls_short` none. On a Windows build of library
 `0.1.0` whose device arch is `arl-npu` and whose graph format is
 `NATIVE`, `MODEL` and `FASTEST` are SUPPORTED, and these are the only
-`NATIVE` records, so they back the cells:
+`NATIVE` records with a reference program, so they back the cells:
 
 - `benchmarks/records/arl-npu.npu.native.embed.model.b1.all-minilm-l6-v2-da08a0f9.db0514120b6a.json`:
   library p50 30.0209 ms, 263.0843436238007 rows/s; OpenVINO IR p50
@@ -1111,3 +1170,48 @@ Dense reference evidence, case 8:
 - `benchmarks/records/arl-npu.npu.ngraph-lite.embed.fastest-dense.b1.bge-large-en-v1-5-7ff68f5c.de964e7a6bcf.json`:
   library p50 40.89340000000001 ms, 24.2899285709714 rows/s; OpenVINO IR
   p50 40.32 ms; `speed_ratio` 1.0142212301587303.
+
+The same three models' embeddings graph (`openvino-embeddings-f16`,
+`TURBO_NPU_GRAPH_INPUT=INPUT_EMBEDDINGS`), from the bundles the recipes
+make, measured at library commit `c1a0b96` on the same machine and
+driver with the `NATIVE` format. Each is library-only (`--no-tei
+--no-openvino`), so `speed_ratio` is null and it backs no cell. The
+graph is slower than the token-id one on every model: its `MODEL` mixed
+p50 is 11% over the record above on bge-small, 14% on bge-base and 5%
+on bge-large, so token ids stay first in the recipes. On bge-large it
+is the closer of the two to the fp32 reference. All are batch 1, seq
+128, `DTYPE_F16`; mixed rows are cases 0 through 7 and dense rows are
+case 8.
+
+`bge-small-en-v1.5`, `conformance.min_cosine` 0.9999968637368213:
+
+- `benchmarks/records/arl-npu.npu.native-embeddings.embed.model.b1.bge-small-en-v1-5-d8a58c1a.c1a0b96f028a.json`:
+  library p50 60.5283 ms, 132.195690271777 rows/s.
+- `benchmarks/records/arl-npu.npu.native-embeddings.embed.fastest.b1.bge-small-en-v1-5-d8a58c1a.c1a0b96f028a.json`:
+  library p50 61.0491 ms, 131.15674453188475 rows/s.
+- `benchmarks/records/arl-npu.npu.native-embeddings.embed.model-dense.b1.bge-small-en-v1-5-d8a58c1a.c1a0b96f028a.json`:
+  library p50 7.4519 ms, 132.9976207390638 rows/s.
+- `benchmarks/records/arl-npu.npu.native-embeddings.embed.fastest-dense.b1.bge-small-en-v1-d8a58c1a.c1a0b96f028a.json`:
+  library p50 7.633 ms, 129.3655287049495 rows/s.
+
+`bge-base-en-v1.5`, `conformance.min_cosine` 0.9999893140234114:
+
+- `benchmarks/records/arl-npu.npu.native-embeddings.embed.model.b1.bge-base-en-v1-5-1612ec49.c1a0b96f028a.json`:
+  library p50 121.6703 ms, 65.4268523497093 rows/s.
+- `benchmarks/records/arl-npu.npu.native-embeddings.embed.fastest.b1.bge-base-en-v1-5-1612ec49.c1a0b96f028a.json`:
+  library p50 121.8906 ms, 65.28505802515555 rows/s.
+- `benchmarks/records/arl-npu.npu.native-embeddings.embed.model-dense.b1.bge-base-en-v1-5-1612ec49.c1a0b96f028a.json`:
+  library p50 14.926200000000001 ms, 67.06305852210858 rows/s.
+- `benchmarks/records/arl-npu.npu.native-embeddings.embed.fastest-dense.b1.bge-base-en-v1-1612ec49.c1a0b96f028a.json`:
+  library p50 15.3077 ms, 65.47091675487509 rows/s.
+
+`bge-large-en-v1.5`, `conformance.min_cosine` 0.9998875650416208:
+
+- `benchmarks/records/arl-npu.npu.native-embeddings.embed.model.b1.bge-large-en-v1-5-a52899c9.c1a0b96f028a.json`:
+  library p50 339.1282 ms, 23.50921289099654 rows/s.
+- `benchmarks/records/arl-npu.npu.native-embeddings.embed.fastest.b1.bge-large-en-v1-5-a52899c9.c1a0b96f028a.json`:
+  library p50 337.7388 ms, 23.503104566947155 rows/s.
+- `benchmarks/records/arl-npu.npu.native-embeddings.embed.model-dense.b1.bge-large-en-v1-5-a52899c9.c1a0b96f028a.json`:
+  library p50 42.2825 ms, 22.915601473124855 rows/s.
+- `benchmarks/records/arl-npu.npu.native-embeddings.embed.fastest-dense.b1.bge-large-en-v1-a52899c9.c1a0b96f028a.json`:
+  library p50 42.3204 ms, 23.627639925069193 rows/s.

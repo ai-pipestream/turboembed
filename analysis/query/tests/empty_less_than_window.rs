@@ -143,7 +143,7 @@ fn the_neighbouring_forms_keep_their_readings() {
             ),
             (
                 "less than 1 day ago",
-                vec![("less than 1 day ago", Range, day("2026-07-14T00:00"), day("2026-07-15T00:00"))],
+                vec![("less than 1 day ago", Range, day("2026-07-13T00:00"), day("2026-07-14T00:00"))],
             ),
             (
                 "less than 1 day, after christmas",

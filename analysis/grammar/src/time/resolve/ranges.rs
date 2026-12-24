@@ -2,7 +2,7 @@
 //! or past stretch of time, and the time within a duration from the
 //! reference.
 
-use turbo_analysis_layers::{Date, DateTime, Modifier, TimeGrain, TimeKind};
+use turbo_analysis_layers::{Date, DateTime, Modifier, Relation, TimeGrain, TimeKind};
 
 use super::super::calendar::weekday_of_week;
 use super::super::duration::{Duration, MILLI, Unit};
@@ -12,6 +12,8 @@ use super::dates::{Choice, DateTimex, Dated, dates, plus, relative};
 use super::points::{at, moment, point_timex, shift, whole_seconds};
 use super::{Instant, Moment, Resolution, Resolved, Span, finish};
 
+mod clock_pairs;
+use clock_pairs::clock_pairs;
 mod day_windows;
 mod undated_clock;
 pub(super) use undated_clock::anchors_length as anchors_undated_length;
@@ -24,13 +26,33 @@ mod toward;
 mod yearless;
 
 pub(super) fn resolve(r: &Range, modifier: Modifier, now: DateTime) -> Option<Resolved> {
-    let (kind, grain, ms) = match *r {
+    let (kind, grain, mut ms) = match *r {
         Range::Between { start, start_edge, end, end_edge } => between(&start, start_edge, &end, end_edge, now)?,
         Range::For { start, length } => for_length(&start, &length, now)?,
         Range::Next { length, align } => next(&length, align, now)?,
         Range::Within { length } => within(&length, now)?,
         Range::Toward { point, length } => toward::resolve(&point, &length, now)?,
     };
+    // A relation on a stretch from the reference opens it at the
+    // stretch's near or far edge, as the same relation on a named
+    // period point does (`tot volgende 3 dagen` is everything before it).
+    if matches!(r, Range::Next { .. } | Range::Within { .. })
+        && matches!(modifier.relation, Relation::Before | Relation::After | Relation::Since | Relation::Until)
+    {
+        let far = matches!(modifier.relation, Relation::Until | Relation::After);
+        let open_start = matches!(modifier.relation, Relation::Since | Relation::After);
+        for m in ms.iter_mut() {
+            let ends = match m.span {
+                Some(Span::Point(s)) => Some((s, s)),
+                Some(Span::Range(Some(s), Some(e))) => Some((s, e)),
+                _ => None,
+            };
+            if let Some((s, e)) = ends {
+                let edge = if far { e } else { s };
+                m.span = Some(if open_start { Span::Range(Some(edge), None) } else { Span::Range(None, Some(edge)) });
+            }
+        }
+    }
     let mut resolved = finish(kind, grain, modifier, &ms);
     // A day range with no year on either bound counts in the
     // reference's year: when that reading is entirely past it stays
@@ -150,7 +172,7 @@ fn between(
     if !start.shift.is_zero() || !end.shift.is_zero() {
         return moved_days::moved_day_range(start, se, end, ee, now)
             .or_else(|| clock_range(start, end, now))
-            .or_else(|| moved_instants::moved_instant_range(start, end, now));
+            .or_else(|| moved_instants::instant_range(start, se, end, ee, now));
     }
     if let (Some(cs), Some(ce)) = (date_choice(start, now), date_choice(end, now)) {
         let gs = if start.time == TimeOfDay::Now { TimeGrain::Day } else { start.date.grain()? };
@@ -161,7 +183,9 @@ fn between(
 }
 
 fn date_range(cs: &Choice, se: Edge, gs: TimeGrain, ce: &Choice, ee: Edge, ge: TimeGrain) -> Option<Vec<Moment>> {
-    if cs.past.span.is_none() || ce.past.span.is_none() {
+    // A part of a season (`late summer 2025`) has no documented dates.
+    let undated = |g: TimeGrain, edge: Edge| g == TimeGrain::Season && edge != Edge::Start;
+    if cs.past.span.is_none() || ce.past.span.is_none() || undated(gs, se) || undated(ge, ee) {
         let (DateTimex::Date(ds), DateTimex::Date(de)) = (cs.past.timex, ce.past.timex) else { return None };
         let timex = Timex::UnresolvedRange(
             TimexPoint { date: ds, time: TimexTime::None },
@@ -241,69 +265,6 @@ fn weekday_in_start_week(
 /// Whether a clock says which half of the day it is in.
 fn known(c: &Clock) -> bool {
     c.meridiem != Meridiem::Unknown || c.hour > 12 || c.hour == 0
-}
-
-/// The readings of a clock range as seconds after midnight, the end on
-/// the next day when it comes before the start: the halves of the day an
-/// open bound reads in follow from the other bound, and two open bounds
-/// read in both halves.
-fn clock_pairs(s: &Clock, e: &Clock) -> Vec<(u32, u32, u8, u8)> {
-    let secs = |c: &Clock, h: u8| c.seconds_at(h);
-    let after = |c: &Clock, from: u32| -> (u32, u8) {
-        let (hours, n) = c.hours();
-        let mut best: Option<(u32, u8)> = None;
-        for &h in &hours[..n] {
-            for wrap in [0, 86_400] {
-                let t = secs(c, h) + wrap;
-                if t > from && best.is_none_or(|(b, _)| t < b) {
-                    best = Some((t, h));
-                }
-            }
-        }
-        best.unwrap_or((secs(c, hours[0]) + 86_400, hours[0]))
-    };
-    let (sh, sn) = s.hours();
-    match (known(s) || sn == 1, known(e)) {
-        (true, true) => {
-            let eh = e.hours().0[0];
-            let et = secs(e, eh);
-            let st = secs(s, sh[0]);
-            let et = if et <= st { et + 86_400 } else { et };
-            vec![(st, et, sh[0], eh)]
-        }
-        (false, true) => {
-            let eh = e.hours().0[0];
-            let et = secs(e, eh);
-            // Hour 24 is the end of the day, so every reading of an open
-            // start falls before it. Keep the first reading: `9h` to `24h`
-            // is 09:00 to 24:00.
-            let pick = if eh == 24 {
-                sh[0]
-            } else {
-                sh[..sn].iter().copied().filter(|&h| secs(s, h) < et).max_by_key(|&h| secs(s, h)).unwrap_or(sh[0])
-            };
-            let st = secs(s, pick);
-            vec![(st, if et <= st { et + 86_400 } else { et }, pick, eh)]
-        }
-        (true, false) => {
-            let st = secs(s, sh[0]);
-            let (et, eh) = after(e, st);
-            vec![(st, et, sh[0], eh)]
-        }
-        // `10:30 to 3`: a morning start and an afternoon end.
-        (false, false) if s.hour > e.hour && e.hour < 12 && s.shown != Shown::Hour && e.shown == Shown::Hour => {
-            let (st, eh) = (secs(s, sh[0]), e.hour + 12);
-            vec![(st, secs(e, eh), sh[0], eh)]
-        }
-        (false, false) => sh[..sn]
-            .iter()
-            .map(|&h| {
-                let st = secs(s, h);
-                let (et, eh) = after(e, st);
-                (st, et, h, eh)
-            })
-            .collect(),
-    }
 }
 
 fn clock_of(p: &Point) -> Option<Clock> {

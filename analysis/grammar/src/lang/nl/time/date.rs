@@ -508,7 +508,9 @@ pub(super) static RULES: &[Rule] = &[
     rr("qtr_k", QTR, &[word("k"), glued(DIG)], en::b_qtr),
     rr("period_quarter", PERIOD, &[node(QTR)], en::b_quarter),
     rr("period_year_quarter", PERIOD, &[node(YEAR), node(QTR)], en::b_year_quarter),
+    rr("period_year_sep_quarter", PERIOD, &[node(YEAR), glued_word("-"), glued(QTR)], en::b_year_quarter),
     rr("period_quarter_year", PERIOD, &[node(QTR), node(YEAR)], en::b_quarter_year),
+    rr("period_quarter_sep_year", PERIOD, &[node(QTR), glued_word("-"), glued(YEAR)], en::b_quarter_year),
     rr("period_nth_quarter", PERIOD, &[node(ORD), node(UNIT), word("van"), node(PERIOD)], b_nth_quarter_of),
     rr(
         "period_nth_quarter_het",
@@ -533,6 +535,18 @@ pub(super) static RULES: &[Rule] = &[
     rr("period_season", PERIOD, &[node(SEASON)], en::b_season),
     rr("period_rel_season", PERIOD, &[node(RELW), node(SEASON)], en::b_rel_season),
     rr("period_season_year", PERIOD, &[node(SEASON), opt_word("van"), node(YEAR)], en::b_season_year),
+    rr(
+        "period_winter_years",
+        PERIOD,
+        &[node(SEASON), opt_word("van"), node(YEAR), node(SEP), node(YEAR)],
+        en::b_winter_years,
+    ),
+    rr(
+        "period_winter_years_en_dash",
+        PERIOD,
+        &[node(SEASON), opt_word("van"), node(YEAR), word("\u{2013}"), node(YEAR)],
+        en::b_winter_years,
+    ),
     rr("period_year_to_date", PERIOD, &[word("jaar"), word("tot"), word("op"), word("heden")], |_, c| {
         (!other_year_before(c)).then(|| emit_date(c, DateSpec::YearToDate))?
     }),

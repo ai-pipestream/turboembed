@@ -225,7 +225,20 @@ pub fn context_overlap_score(
     doc_terms: &HashSet<String>,
     providers: &[&dyn KbProvider],
 ) -> f64 {
-    let has_lexical_context = !local_terms.is_empty() || !doc_terms.is_empty();
+    let any = !local_terms.is_empty() || !doc_terms.is_empty();
+    context_overlap(cand, any, |t| local_terms.contains(t), |t| doc_terms.contains(t), providers)
+}
+
+/// [`context_overlap_score`] over any two sets of words: `near` and
+/// `anywhere` say whether a word is in the local context or the document's,
+/// and `has_lexical_context` whether either holds a word at all.
+pub(crate) fn context_overlap(
+    cand: &RawCandidate,
+    has_lexical_context: bool,
+    near: impl Fn(&str) -> bool,
+    anywhere: impl Fn(&str) -> bool,
+    providers: &[&dyn KbProvider],
+) -> f64 {
     let lexical = if !has_lexical_context || cand.context_terms.is_empty() {
         0.45
     } else {
@@ -236,9 +249,9 @@ pub fn context_overlap_score(
                 .find(|p| p.provider_id() == cand.provider_id)
                 .map_or(1.0, |p| p.term_idf(term))
                 .max(0.2);
-            if local_terms.contains(term) {
+            if near(term) {
                 weighted_hits += 2.2 * idf;
-            } else if doc_terms.contains(term) {
+            } else if anywhere(term) {
                 weighted_hits += 1.0 * idf;
             }
         }

@@ -298,12 +298,12 @@ fn a_length_under_any_word_keeps_its_range() {
         (
             &TimeAnnotator::english(),
             "maximum of 8 hours from today to Friday",
-            &[("8 hours", ""), ("from today to Friday", today)],
+            &[("maximum of 8 hours", ""), ("from today to Friday", today)],
         ),
         (
             &TimeAnnotator::dutch(),
             "maximaal 8 uur vanaf vandaag tot vrijdag",
-            &[("8 uur", ""), ("vanaf vandaag tot vrijdag", today)],
+            &[("maximaal 8 uur", ""), ("vanaf vandaag tot vrijdag", today)],
         ),
         (
             &TimeAnnotator::english(),
@@ -313,7 +313,7 @@ fn a_length_under_any_word_keeps_its_range() {
         (
             &TimeAnnotator::english(),
             "up to 2 hours and 30 minutes from today to Friday",
-            &[("2 hours and 30 minutes", ""), ("from today to Friday", today)],
+            &[("up to 2 hours and 30 minutes", ""), ("from today to Friday", today)],
         ),
         (
             &TimeAnnotator::english(),

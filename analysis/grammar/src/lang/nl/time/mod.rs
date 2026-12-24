@@ -15,6 +15,7 @@ mod clock;
 mod compose;
 mod date;
 mod duration;
+mod impossible;
 mod lexicon;
 mod range;
 mod set;
@@ -79,7 +80,8 @@ pub(crate) const APOS: Dim = Dim(NUMBER_DIMS + 38);
 pub(crate) const END_DAY: Dim = Dim(NUMBER_DIMS + 39);
 /// A bound of an interval, perhaps after an article: `de vorige week`.
 pub(crate) const ADPOINT: Dim = Dim(NUMBER_DIMS + 40);
-const DIMS: u16 = NUMBER_DIMS + 41;
+pub(crate) const SHIFT_LENGTH: Dim = Dim(NUMBER_DIMS + 41);
+const DIMS: u16 = NUMBER_DIMS + 42;
 
 /// The `-s` form of a part of the day, said after `'s`: `'s avonds`.
 pub(crate) const GENITIVE: u8 = 1 << 6;
@@ -152,9 +154,12 @@ impl Grammar for DutchTimes {
                 clock::RULES,
                 date::RULES,
                 compose::RULES,
+                compose::COMPARISONS,
+                compose::LENGTHS,
                 duration::RULES,
                 set::RULES,
                 range::RULES,
+                range::SIGNED_RULES,
                 range::COUNTED_RULES,
             ],
         );
@@ -164,11 +169,15 @@ impl Grammar for DutchTimes {
         let until: crate::engine::Build = crate::lang::en::time::range::b_until_period;
         let through: crate::engine::Build = range::b_until_including;
         let article = range::b_until_after_article;
+        let until_counted: crate::engine::Build = range::until_counted_query;
         let builds = [
             ("moded_until", until),
             ("moded_until_including", through),
             ("moded_until_de", article),
             ("moded_until_het", article),
+            ("moded_until_counted", until_counted),
+            ("moded_until_counted_de", until_counted),
+            ("moded_until_counted_het", until_counted),
         ];
         crate::lang::rebuild_rules(&QUERY_RULES, document, &builds)
     }
@@ -206,7 +215,15 @@ impl Grammar for DutchTimes {
     }
 
     fn keep(&self, output: Output, node: &Node, ctx: &Ctx<'_>) -> bool {
-        output == Output::Time && keep(self.rules(), node, ctx, self.query)
+        output == Output::Time
+            && keep(self.rules(), node, ctx, self.query)
+            && !(self.query && node.dim == RANGE && impossible::clipped_range(ctx, &node.value))
+            && !(self.query && node.dim == MODED && impossible::until_after_impossible_month(ctx))
+    }
+
+    fn reserve_time(&self, parser: &crate::engine::Parser, id: u32, ctx: &Ctx<'_>) -> Option<u32> {
+        let node = &parser.chart().nodes[id as usize];
+        (self.query && node.dim == DATE).then(|| impossible::impossible_named_day(ctx, &node.value))?
     }
 }
 
@@ -309,6 +326,10 @@ fn numeral_goes_on(ctx: &Ctx<'_>, a: usize) -> bool {
         _ => true,
     }
 }
+
+/// Where a length under a comparison head may stand.
+const HEADED: crate::lang::en::time::compared::length::Dims =
+    crate::lang::en::time::compared::length::Dims { length: DUR, moved: DT, bound: MODED, range: RANGE };
 
 /// Whether a candidate stands as a mention in its context.
 fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>, query: bool) -> bool {
@@ -458,7 +479,7 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>, query: bool) -> bool {
         }
         // A year in words needs `in`: `in tweeduizend twintig`.
         "period_year_spelled" => before == Some("in"),
-        _ => true,
+        name => crate::lang::en::time::compared::length::stands(name, ctx, &HEADED),
     }
 }
 

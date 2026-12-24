@@ -1,7 +1,7 @@
 //! Extracts a [`QueryAnalysis`] with source-byte spans and [`FilterEvidence`]
 //! from an analyzed [`Document`].
 
-use turbo_analysis::{Document, Error, Ix, Key, Layer, Span, ViewId};
+use turbo_analysis::{Annotator as _, Document, Error, Ix, Key, Layer, Span, View, ViewId};
 use turbo_analysis_layers::{
     Entities, Language, LanguageSpans, Money, Quantities, Terms as LinguisticTerms, Tokens, unit::Unit,
 };
@@ -19,6 +19,7 @@ use crate::model::{
 mod business_ranges;
 mod day_pairs;
 mod halved_money;
+mod impossible_months;
 mod refused_counts;
 mod refused_shifts;
 mod temporals;
@@ -28,6 +29,7 @@ pub(crate) use refused_counts::find_counted_ranges;
 pub(crate) use refused_shifts::is_unit;
 pub(crate) use written_amounts::{
     follows_bare_priced_fraction, follows_priced_amount, include_fraction, is_currency_adjacent, is_price_sign,
+    min_after_price,
 };
 
 #[cfg(test)]
@@ -80,12 +82,19 @@ pub(crate) fn extract_filters(doc: &Document) -> Vec<QueryFilter> {
     business_ranges::remove_rejected_suffixes(doc, &mut filters);
     crate::refused_comparison::drop_refused_moves(doc, &mut filters);
     refused_counts::drop_refused_counted_moves(doc, &mut filters, &refused);
+    crate::one_pass_filters::restore_heads(doc, &mut filters);
 
     filters.sort_by_key(|f| (f.span.start, f.span.end));
+    impossible_months::drop_impossible_months(doc, &mut filters);
     filters
 }
 
-pub(crate) fn extract_query_analysis(doc: &Document) -> Result<QueryAnalysis, Error> {
+/// Reads the analysis out of an annotated query. `terms_of` is the
+/// annotator that wrote the lexical layers.
+pub(crate) fn extract_query_analysis(
+    doc: &Document,
+    terms_of: &crate::QueryTermAnnotator,
+) -> Result<QueryAnalysis, Error> {
     let language = extract_language(doc);
     let filters = extract_filters(doc);
 
@@ -105,6 +114,16 @@ pub(crate) fn extract_query_analysis(doc: &Document) -> Result<QueryAnalysis, Er
     if let Some(tokens) = tokens {
         let view = tokens.spans.view();
         let src = doc.source();
+        let spans = tokens.spans.iter().map(|(ix, raw)| (ix.get(), doc.to_source(view, raw)));
+        let covered: Vec<Span> = filters.iter().map(|f| f.span).collect();
+        let source_view = doc.require(&Key::<View>::DEFAULT)?;
+        let mut glued = crate::glued_words::glued_words(src, source_view, spans, &covered, |words| {
+            let (_, vocab, indexed, stopwords) =
+                terms_of.annotate((source_view, words, doc.require(&Key::<Language>::DEFAULT)?))?;
+            Ok((vocab, indexed, stopwords))
+        })?
+        .into_iter()
+        .peekable();
         for (tok_ix, raw_span) in tokens.spans.iter() {
             let i = tok_ix.get();
             let span = doc.to_source(view, raw_span);
@@ -118,16 +137,26 @@ pub(crate) fn extract_query_analysis(doc: &Document) -> Result<QueryAnalysis, Er
                 .and_then(|v_ix| vocab.map(|v| v.get(v_ix).to_owned()));
             let is_stopword = stopwords.and_then(|sw| sw.stop.get(i).copied()).unwrap_or(false);
             let covered_by_filter = filters.iter().any(|f| f.span.overlaps(span));
+            // A stray negation cue no filter read stays, like any word a
+            // stopword list does not know (`#4238`).
+            let negation_kept = crate::lang_model::is_negation_word(&surface);
 
             if let Some(ref term_str) = indexed_term {
                 bm25_terms.push(term_str.clone());
-                if !covered_by_filter && !is_stopword {
+                if !covered_by_filter && (!is_stopword || negation_kept) {
                     residual_terms.push(term_str.clone());
                 }
             }
-            if !covered_by_filter && !is_stopword && indexed_term.is_some() {
+            if !covered_by_filter && (!is_stopword || negation_kept) && indexed_term.is_some() {
                 free_text_spans.push(span);
                 free_text_parts.push(src_slice);
+            }
+            while let Some(word) = glued.next_if(|word| word.token == i) {
+                if !word.is_stopword || crate::lang_model::is_negation_word(&src[word.span.range()]) {
+                    residual_terms.push(word.term);
+                    free_text_spans.push(word.span);
+                    free_text_parts.push(&src[word.span.range()]);
+                }
             }
 
             terms.push(QueryTerm {

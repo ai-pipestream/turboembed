@@ -97,7 +97,8 @@ pub(crate) fn is_grammar_trigger(lower: &str) -> bool {
             | "céntimos" | "dolar" | "dolares" | "dozen" | "dólar" | "dólares" | "eight" | "eighteen"
             | "eighth" | "eighty" | "eleven" | "fifteen" | "fifth" | "fifty" | "first" | "five"
             | "forty" | "four" | "fourteen" | "fourth" | "gulden" | "guldens" | "half" | "hundred"
-            | "million" | "minus" | "nine" | "nineteen" | "ninety" | "once" | "one" | "pair" | "per"
+            | "menos" | "million" | "minus" | "negatief" | "negative" | "nine" | "nineteen" | "ninety"
+            | "once" | "one" | "pair" | "per"
             | "por" | "quarter" | "second" | "seven" | "seventeen" | "seventy" | "six" | "sixteen"
             | "sixty" | "ten" | "tenth" | "third" | "thirteen" | "thirty" | "thousand" | "three"
             | "trillion" | "twelve" | "twentieth" | "twenty" | "twice" | "two" | "uren" | "uur"
@@ -300,6 +301,15 @@ pub(crate) fn joined_negation(token: &str) -> Option<usize> {
     }
 }
 
+/// Whether a word reads as a temporal negation cue: English `no` and
+/// `not`, and Dutch `niet`. The negation attachment only consumes the cue
+/// when it forms a negated comparison head; a stray cue that no filter
+/// read stays in the residual terms and the free text instead of dropping
+/// as a stopword (`#4238`).
+pub(crate) fn is_negation_word(word: &str) -> bool {
+    word.eq_ignore_ascii_case("no") || word.eq_ignore_ascii_case("not") || word.eq_ignore_ascii_case("niet")
+}
+
 pub(crate) fn is_negatable_relation(word: &str) -> bool {
     with_lowercase(word, |word| {
         if is_despues(word) || crate::move_head::is_mas(word) {
@@ -351,7 +361,11 @@ pub(crate) fn is_es_determiner(lower: &str) -> bool {
 }
 
 mod business_day;
+mod second_article;
+mod vague_length;
 pub(crate) use business_day::is_es_business_day_qualifier;
+pub(crate) use second_article::second_article_start;
+use vague_length::clock_unit_follows;
 
 /// Whether a token may sit in a time window around a trigger. `no` and
 /// `not` never do: the grammar reads `no later than 3pm` as `before`, so
@@ -377,7 +391,8 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
         return true;
     }
     // Keep words joined by an invisible separator in the window only
-    // when they form a comparison, alone or with a neighbouring word.
+    // when they form a comparison, alone or with a neighbouring word,
+    // or end in the than link the grammar guard reads on its own.
     if tok.contains(crate::one_pass_filters::CUE_SEPARATORS) && crate::one_pass_filters::cue_parts(tok).len() > 1 {
         let before = text.get(..s).unwrap_or_default().split_whitespace().next_back();
         let after = text.get(e..).unwrap_or_default().split_whitespace().next();
@@ -406,6 +421,10 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
                 | "comienzos" | "eod" | "fin" | "final" | "finales" | "fines" | "inicio" | "inicios" | "mediados" | "principios"
                 | "until" | "viene" | "within" | "working" | "y"
                 | "primer" | "primera" | "primero" | "tercer" | "tercera" | "tercero"
+                // The tail of a length, carried into the window so the
+                // grammar reads what follows its last part: `10 years
+                // old`, `5 years, respectively`, Dutch `3 dagen daarna`.
+                | "old" | "respectively" | "daarna"
         ) || crate::move_head::is_mas(lower) || is_grammar_trigger(lower)
             // `date` only as the end of `to date`: `current date format`
             // and `due date` stay search words.
@@ -469,6 +488,28 @@ pub(crate) fn is_es_number_word(lower: &str) -> bool {
         )
 }
 
+/// A lowercased token that can be part of a spelled cardinal: the lexicon
+/// lookup for ASCII words, the accent-folded number-word check otherwise.
+pub(crate) fn is_es_cardinal_word(w: &str) -> bool {
+    if w.is_ascii() {
+        turbo_grammar::lang::es::is_cardinal_word(w)
+    } else {
+        turbo_grammar::lang::es::is_number_word(&compose_es_accents(w))
+    }
+}
+
+/// Whether token `i` is a spelled cardinal word outside an address.
+pub(crate) fn is_es_cardinal_token(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
+    with_lowercase(&text[starts[i] as usize..ends[i] as usize], is_es_cardinal_word)
+        && !turbo_grammar::engine::lexer::in_address(text, starts[i] as usize, ends[i] as usize)
+}
+
+/// Whether nothing but whitespace separates token `i` from token `i + 1`.
+pub(crate) fn es_whitespace_join(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
+    let gap = &text[ends[i] as usize..starts[i + 1] as usize];
+    gap.trim().is_empty() && !turbo_grammar::engine::paragraph_break_in(gap)
+}
+
 /// A Spanish cardinal from one through thirty. The clock window also
 /// recognizes the multiword day `treinta y uno`.
 #[rustfmt::skip]
@@ -507,17 +548,6 @@ fn spelled_clock_hour(text: &str, s: usize, e: usize) -> bool {
             matches!(cue, "" | "a" | "de" | "hasta" | "desde" | "sobre" | "hacia" | "para" | "son")
         })
     })
-}
-
-/// Whether a sub-day unit of the English time lexicon follows byte `e`:
-/// `few hours`, `several minutes`. Day and longer units do not qualify,
-/// so a vague amount before one stays outside the time window.
-fn clock_unit_follows(text: &str, e: usize) -> bool {
-    let next = text.get(e..).unwrap_or_default().split_whitespace().next().unwrap_or_default();
-    let next = next.trim_matches(|c: char| !c.is_alphanumeric());
-    // `few` and `several` take a plural, so a singular unit after
-    // them is the adjective (`several second homes`), not a length.
-    with_lowercase(next, |n| matches!(n, "hours" | "hrs" | "minutes" | "mins" | "seconds" | "secs"))
 }
 
 /// Whether `de semana` follows byte `e`. `fin de semana` is the weekend, so

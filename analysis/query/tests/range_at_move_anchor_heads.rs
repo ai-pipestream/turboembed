@@ -277,8 +277,8 @@ fn a_spelled_cap_and_a_two_unit_length_keep_their_range() {
         "maximum of 8 hours from today to Friday",
         vec![cap("maximum of 8 hours"), week("from today to Friday")],
         "",
-        vec!["8 hours", "from today to Friday"],
-        "maximum",
+        vec!["maximum of 8 hours", "from today to Friday"],
+        "",
     );
     check(
         &mut failures,
@@ -295,7 +295,7 @@ fn a_spelled_cap_and_a_two_unit_length_keep_their_range() {
         "up to 2 hours and 30 minutes from today to Friday",
         vec![cap("up to 2 hours and 30 minutes"), week("from today to Friday")],
         "",
-        vec!["2 hours and 30 minutes", "from today to Friday"],
+        vec!["up to 2 hours and 30 minutes", "from today to Friday"],
         "",
     );
     for (query, length) in [

@@ -135,6 +135,10 @@ jobs:
         run: uv run --no-project --isolated --managed-python --python 3.13 python -B -m unittest discover -s scripts -p test_queued_review.py
       - name: approval gate rules (offline)
         run: uv run --no-project --isolated --managed-python --python 3.13 python -B -m unittest discover -s scripts -p test_approval_gate.py
+      - name: pull request hand-off rules (offline)
+        run: uv run --no-project --isolated --managed-python --python 3.13 python -B -m unittest discover -s scripts -p test_pr_handoff.py
+      - name: auto-queue rules (offline)
+        run: uv run --no-project --isolated --managed-python --python 3.13 python -B -m unittest discover -s scripts -p test_auto_queue.py
       - name: release publishing marks pre-releases and the latest release
         run: uv run --no-project --isolated --managed-python --python 3.13 scripts/publish-release-test.sh
       - name: release requires PyPI's copy of each wheel to be the one it built
@@ -495,6 +499,8 @@ jobs:
       # and cut.py need only the image's torch, safetensors and numpy, at
       # the pins of its requirements.txt; the round trip also runs
       # turbo-bundle import, and the script on the recipe it derives.
+      # onnx_to_openvino_ir.py's test takes onnx, the protobuf it reads
+      # models with, and openvino instead.
       - name: bundle reference script tests
         if: contains(format(' {0} ', env.PACKAGES), ' -p turbo-bundle ')
         run: |
@@ -506,6 +512,9 @@ jobs:
               --extra-index-url https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match \
               $pins python -B -m unittest discover -s bundle/reference -p "$t"
           done
+          pins=$(grep -E '^(onnx|openvino|numpy|protobuf)==' bundle/reference/requirements.txt | sed 's/^/--with /')
+          uv run --no-project --isolated --managed-python --python 3.12 \
+            $pins python -B -m unittest discover -s bundle/reference -p test_onnx_to_openvino_ir.py
       - name: no test leaves files in the temp directory
         run: |
           left=$(ls -A "$TEST_SCRATCH")

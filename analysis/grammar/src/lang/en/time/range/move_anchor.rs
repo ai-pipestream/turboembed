@@ -96,7 +96,7 @@ fn is_fraction_word(word: &str) -> bool {
 /// `up to 8 hours`), a relative span (`next 48 hours`), or a Dutch
 /// clock after `om` (`om 9 uur`). Such a length takes no anchor, so
 /// the range after it keeps the reading main gives it.
-pub(super) fn length_stands_alone(c: &Ctx<'_>, amount: usize) -> bool {
+fn length_stands_alone(c: &Ctx<'_>, amount: usize) -> bool {
     let word = |k: usize| amount.checked_sub(k).map(|i| c.word(i));
     let relative = [
         (crate::lang::en::time::ENGLISH_TIMES.lexicon(), crate::lang::en::time::RELW),
@@ -126,7 +126,7 @@ pub(super) fn length_stands_alone(c: &Ctx<'_>, amount: usize) -> bool {
 /// July 20 to July 25` a length and six. From a day counted from the
 /// reference (`today`, `tomorrow`) the move stands, as in `36 hours
 /// from today to tomorrow` (#4558).
-pub(super) fn range_keeps_named_day(relation: &str, date: DateSpec) -> bool {
+fn range_keeps_named_day(relation: &str, date: DateSpec) -> bool {
     matches!(relation, "from" | "partir" | "desde" | "vanaf") && !matches!(date, DateSpec::Rel { .. })
 }
 
@@ -163,8 +163,23 @@ fn stands_under_a_word(c: &Ctx<'_>, amount: usize) -> bool {
 
 /// Whether the match, a move whose length starts it, gives way to
 /// the range its own relation opens.
-pub(super) fn gives_way_to_range(c: &Ctx<'_>) -> bool {
+fn gives_way_to_range(c: &Ctx<'_>) -> bool {
     (c.start..c.end).any(|i| opens_a_range(c.word(i))) && stands_under_a_word(c, c.start)
+}
+
+/// Whether a move from `point` stands before a range connector as it
+/// stands alone. A range that would start at the move's own anchor day
+/// forms nothing (`36 hours after today to tomorrow` is no range from
+/// today). A move from a clock still leaves the range after it its
+/// start (`3 hours after 5pm to 7pm`), and so does `from` a named day
+/// (`24 hours from Monday to Friday`).
+pub(super) fn stands_before_a_range(c: &Ctx<'_>, point: &Point) -> bool {
+    point.time == TimeOfDay::None
+        && point.date.is_day()
+        && point.shift.is_zero()
+        && !length_stands_alone(c, c.start)
+        && !gives_way_to_range(c)
+        && !(c.start..c.end).any(|i| range_keeps_named_day(c.word(i), point.date))
 }
 
 /// Whether the match's first bound is the anchor of a move right

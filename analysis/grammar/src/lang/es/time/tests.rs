@@ -43,6 +43,11 @@ fn none(text: &str) {
     assert!(f.is_empty(), "{text}: {f:?}");
 }
 
+fn none_at(text: &str, at: &str) {
+    let f = found(text, at);
+    assert!(f.is_empty(), "{text}: {f:?}");
+}
+
 #[test]
 fn clock_times() {
     assert_eq!(one("Me voy a las cinco"), "cinco|time|T05|");
@@ -156,6 +161,62 @@ fn durations_shifts_and_sets() {
     assert_eq!(one("Abrimos todos los días"), "todos los días|set|P1D|");
     // `diario` is also a newspaper.
     none("Lo leí en el diario");
+}
+
+#[test]
+fn multiword_counts_form_one_duration() {
+    for (words, hours) in [
+        ("dos mil", 2000),
+        ("ciento veinte y cinco", 125),
+        ("veinte y una", 21),
+        ("doscientas treinta y dos", 232),
+        ("dos mil ciento veinte y nueve", 2129),
+    ] {
+        let text = format!("{words} horas");
+        assert_eq!(one(&text), format!("{text}|duration|PT{hours}H|"));
+    }
+    // Whole-day units take the same multiword counts: weeks, months and
+    // qualified business days, singular as well as plural.
+    for (count, unit, shown) in [
+        ("dos mil", "semanas", "P2000W"),
+        ("una", "semana", "P1W"),
+        ("ciento veinte y cinco", "meses", "P125M"),
+        ("dos mil", "días hábiles", "P2000BD"),
+        ("un", "día hábil", "P1BD"),
+        ("tres mil", "días laborables", "P3000BD"),
+        ("doscientas treinta y dos", "semanas", "P232W"),
+    ] {
+        let text = format!("{count} {unit}");
+        assert_eq!(one(&text), format!("{text}|duration|{shown}|"));
+    }
+    assert_eq!(one("a las dos y cinco"), "dos y cinco|time|T02:05|");
+    assert_eq!(one("a las veinte y cinco minutos"), "cinco minutos|duration|PT5M|");
+    assert_eq!(one("entre veinte y cinco horas"), "cinco horas|duration|PT5H|");
+    for text in ["diecinueve y cinco horas", "veinte y diez horas", "veinte y cero horas", "veinte, y cinco horas"] {
+        assert!(found(text, AT).iter().all(|m| !m.starts_with(text)), "{text}");
+    }
+}
+
+/// A multiword count before a whole-day unit keeps its day range and cue
+/// in one mention, like the digits and one-word counts do.
+#[test]
+fn multiword_counts_keep_their_moved_day_range() {
+    assert_eq!(
+        one("de hoy a dos mil días a partir de hoy"),
+        "de hoy a dos mil días a partir de hoy|daterange|(2024-05-15,2029-11-05,P2000D)|"
+    );
+    assert_eq!(
+        one("de hoy a doscientas treinta y dos semanas a partir de hoy"),
+        "de hoy a doscientas treinta y dos semanas a partir de hoy|daterange|(2024-05-15,2028-10-25,P1624D)|"
+    );
+    assert_eq!(
+        one("de hoy a tres días hábiles a partir de hoy"),
+        "de hoy a tres días hábiles a partir de hoy|daterange|(2024-05-15,2024-05-20,P5D)|"
+    );
+    assert_eq!(
+        one("de hoy a dos mil días hábiles a partir de hoy"),
+        "de hoy a dos mil días hábiles a partir de hoy|daterange|(2024-05-15,2032-01-14,P2800D)|"
+    );
 }
 
 /// `fin de semana` is the weekend, never the end of this week; `fin de
@@ -324,6 +385,41 @@ fn a_clock_before_por_la_keeps_the_clock_in_the_part() {
         let want: Vec<String> = want.iter().map(|row| row.to_string()).collect();
         assert_eq!(found(text, at), want, "{text}");
     }
+}
+
+/// A bare clock before `por la <parte>` stands alone when a skipped
+/// address chunk or a paragraph break between them refuses the #4019
+/// composite: the clock keeps its own mention beside the part, as the
+/// `de la` sibling and the day-plus-part rows already do (#4041). A
+/// visible word or one line break in the gap changes nothing, no-gap
+/// text still composes one clock, and the `por ciento` and `por favor`
+/// controls are unchanged.
+#[test]
+fn a_gap_before_por_la_keeps_the_bare_clock() {
+    let at = "2026-07-14T00:00:00";
+    for (text, want) in [
+        ("a las 3 https://x.example/a por la tarde", &["3|time|T03|", "por la tarde|timerange|TEV|"][..]),
+        ("a las 3 https://x.example/a por la mañana", &["3|time|T03|", "por la mañana|timerange|TMO|"][..]),
+        ("a las 15 https://x.example/a por la tarde", &["15|time|T15|", "por la tarde|timerange|TEV|"][..]),
+        ("a las tres https://x.example/a por la tarde", &["tres|time|T03|", "por la tarde|timerange|TEV|"][..]),
+        ("a las 3\n\npor la tarde", &["3|time|T03|", "por la tarde|timerange|TEV|"][..]),
+        ("a las 3\r\n\r\npor la tarde", &["3|time|T03|", "por la tarde|timerange|TEV|"][..]),
+        ("a las 3\u{2029}por la tarde", &["3|time|T03|", "por la tarde|timerange|TEV|"][..]),
+        ("a las 3 https://x.example/a de la tarde", &["3|time|T03|"][..]),
+        ("a las 3 https://x.example/a mañana", &["3|time|T03|", "mañana|date|2026-07-15|"][..]),
+        ("a las 3 gap por la tarde", &["3|time|T03|", "por la tarde|timerange|TEV|"][..]),
+        ("a las 3\npor la tarde", &["3\npor la tarde|time|T15|"][..]),
+        ("a las 3 por la tarde", &["3 por la tarde|time|T15|"][..]),
+        ("a las 3 por favor", &["3|time|T03|"][..]),
+        ("a las 3 por ciento", &[][..]),
+        ("a las 3 mas tarde por la noche", &["3|time|T03|", "mas tarde por la noche|timerange|TNI|end"][..]),
+    ] {
+        let want: Vec<String> = want.iter().map(|row| row.to_string()).collect();
+        assert_eq!(found(text, at), want, "{text}");
+    }
+    // `por la` with no part of the day after it is no composite either;
+    // the bare hour stays suppressed as before.
+    none_at("a las 3 https://x.example/a por la mesa", at);
 }
 
 #[test]

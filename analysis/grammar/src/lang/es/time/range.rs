@@ -5,7 +5,7 @@ use turbo_analysis_layers::{Portion, Relation, TimeGrain};
 
 use crate::engine::{Build, Ctx, Item, Rule, node, opt_word, word};
 use crate::lang::en::time::date::unit_grain;
-use crate::lang::en::time::range::{self as en, signed_bound};
+use crate::lang::en::time::range::{self as en, signed_bound, signed_gt_lt};
 use crate::lang::en::time::{date_of, r, term, tval};
 use crate::time::spec::{DateSpec, TimeValue, YearRef};
 use crate::value::Value;
@@ -261,9 +261,25 @@ static BEFORE_COUNTED: &[Rule] = &[
     rr("dpoint_hol", DPOINT, &[node(HOL)], en::b_point),
     rr("dpoint_dt", DPOINT, &[node(DT)], en::b_point),
     rr("dpoint_dtp", DPOINT, &[node(DTP)], en::b_point),
+    // A dotted clock with no article takes its cue the way `después de
+    // 15:30` does: `después de 3.30`, `hasta 3.30`. Only a dotted raw
+    // reaches here as a clock; a plain decimal reaches no reading, since
+    // a DPOINT stands only in a range or after a cue. After an article
+    // the dotted hour stays on the bare path, which asks where the
+    // clause ends (`> las 15.00 personas` counts, as that rule already
+    // holds), and a masculine article keeps its named-clock reading only.
+    rr("dpoint_dot", DPOINT, &[node(BARE)], |v, c| {
+        if !c.raw(c.start).contains('.')
+            || c.before().is_some_and(|p| matches!(c.word(p), "el" | "los" | "del" | "al" | "la" | "las"))
+        {
+            return None;
+        }
+        en::b_point(v, c)
+    }),
     rr("dpoint_clock", DPOINT, &[node(CLOCK)], en::b_point),
     rr("dpoint_partd", DPOINT, &[node(PARTD)], en::b_point),
     rr("dpoint_edge", DPOINT, &[node(MODED)], en::b_edge_point),
+    rr("range_moded", RANGE, &[node(MODED)], en::b_range_moded),
     rr("tpoint_clock", TPOINT, &[node(CLOCK)], en::b_tpoint),
     // A shorter range must not skip the article in "el 15 hasta las 20".
     rr("tpoint_bare", TPOINT, &[node(BARE)], |v, c| {
@@ -508,3 +524,11 @@ static AFTER_STARTING: &[Rule] = &[
     rr("moded_fin_de_dia", MODED, &[word("fin"), word("de"), word("dia")], en::b_end_of_day),
     rr("moded_el_fin_de_dia", MODED, &[word("el"), word("fin"), word("de"), word("dia")], en::b_end_of_day),
 ];
+
+/// Spanish relation words that bound an extended timestamp, which
+/// [`crate::time::iso`] reads outside the chart: `antes de`, also
+/// written `antes del`, as the chart's `moded_antes` reads it before a
+/// point (#4730). A `no` before the phrase leaves the timestamp
+/// unsigned.
+pub(crate) static ISO_RELATIONS: &[(&[&str], Relation)] =
+    &[(&["antes", "de"], Relation::Before), (&["antes", "del"], Relation::Before)];

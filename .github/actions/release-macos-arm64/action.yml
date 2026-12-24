@@ -1,0 +1,140 @@
+name: release-macos-arm64
+description: >
+  The macOS arm64 release build of .github/workflows/release.yml: builds
+  the library and the server with the metal backend, checks what they link
+  and load, packages the archive, installs it with install.sh, serves a
+  model and embeds on the cpu from the extracted archive, and uploads it.
+  Every attempt of the macOS build runs these same steps after checking
+  out the commit.
+runs:
+  using: composite
+  steps:
+    - uses: dtolnay/rust-toolchain@1.98
+    - name: the Xcode command line tools and the macOS SDK
+      shell: bash
+      run: |
+        xcode-select -p
+        xcrun --sdk macosx --show-sdk-version
+        xcrun --sdk macosx --find clang++
+    - name: build
+      shell: bash
+      run: cargo build --locked --release -p turbo -p turbo-kserve --features metal
+    - name: the library links only what every macOS has, and loads through @rpath
+      shell: bash
+      run: |
+        lib=target/release/libturbo.dylib
+        lipo -archs "$lib"
+        otool -D "$lib"
+        otool -L "$lib"
+        if [ "$(lipo -archs "$lib")" != "arm64" ]; then
+          echo "libturbo.dylib is not arm64 alone"; exit 1
+        fi
+        if [ "$(otool -D "$lib" | tail -1)" != "@rpath/libturbo.dylib" ]; then
+          echo "libturbo.dylib's install name is not @rpath/libturbo.dylib"; exit 1
+        fi
+        if otool -L "$lib" | tail -n +2 | grep -vE '^[[:space:]]+(/usr/lib/|/System/Library/|@rpath/libturbo\.dylib)'; then
+          echo "libturbo.dylib links a library outside /usr/lib and /System/Library"; exit 1
+        fi
+    - name: the server is arm64 and links only macOS system libraries
+      shell: bash
+      run: |
+        server=target/release/turbo-kserve
+        test "$(lipo -archs "$server")" = arm64
+        otool -L "$server"
+        if otool -L "$server" | tail -n +2 | grep -vE '^[[:space:]]+(/usr/lib/|/System/Library/)'; then
+          echo "$server links a library outside /usr/lib and /System/Library"; exit 1
+        fi
+    - name: the header compiles as C11 and C++17
+      shell: bash
+      run: |
+        printf '#include <turbo/turbo.h>\n#include <turbo/turbo_backend.h>\n' > "$RUNNER_TEMP/h.c"
+        cc  -std=c11   -Wall -Wextra -Werror -pedantic -fsyntax-only -Iinclude "$RUNNER_TEMP/h.c"
+        c++ -std=c++17 -Wall -Wextra -Werror -pedantic -fsyntax-only -x c++ -Iinclude "$RUNNER_TEMP/h.c"
+    - name: a C program links the library and it lists the metal backend
+      shell: bash
+      run: |
+        printf '#include <stdio.h>\n#include <turbo/turbo.h>\nint main(void) { puts(turbo_version()); return 0; }\n' > "$RUNNER_TEMP/v.c"
+        cc -std=c11 -Wall -Wextra -Werror -Iinclude "$RUNNER_TEMP/v.c" -Ltarget/release -lturbo \
+          -Wl,-rpath,"$PWD/target/release" -o "$RUNNER_TEMP/v"
+        v="$("$RUNNER_TEMP/v")"
+        echo "$v"
+        case "$v" in *" metal cpu"*) ;; *) echo "turbo_version() does not list metal and cpu"; exit 1 ;; esac
+    - name: package
+      id: package
+      shell: bash
+      run: |
+        # A pull request's ref is <number>/merge; an artifact's name has no /.
+        tag="${GITHUB_REF_NAME//\//-}"
+        name="turboembed-${tag}-macos-arm64"
+        mkdir -p "$name/lib" "$name/bin" "$name/include/turbo" "$name/licenses"
+        cp target/release/libturbo.dylib "$name/lib/"
+        cp target/release/turbo-kserve "$name/bin/"
+        cp include/turbo/turbo.h include/turbo/turbo_backend.h "$name/include/turbo/"
+        cp LICENSE "$name/licenses/LICENSE"
+        cp NOTICE "$name/licenses/NOTICE"
+        cmp NOTICE "$name/licenses/NOTICE"
+        cp docs/release.md "$name/README.md"
+        {
+          echo "turboembed ${tag}, commit ${GITHUB_SHA}"
+          echo "macos arm64, metal and cpu backends; bin/turbo-kserve, the gRPC server, with the same"
+          echo "built with rustc $(rustc --version | cut -d' ' -f2) against the macOS SDK $(xcrun --sdk macosx --show-sdk-version) ($(xcrun --sdk macosx clang --version | head -1))"
+          echo "runs on Apple silicon with macOS 14 or later; the Metal kernels compile when a context is made"
+        } > "$name/BUILD"
+        tar czf "$name.tar.gz" "$name"
+        shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256"
+        cp "$name/BUILD" "$name.BUILD"
+        echo "name=$name" >> "$GITHUB_OUTPUT"
+    # The provenance is attested after every build, in the checksums
+    # job; here install.sh checks the archive against its SHA-256 alone.
+    - name: install.sh picks the macOS archive and installs it, checked against its SHA-256
+      env:
+        ARCHIVE: ${{ steps.package.outputs.name }}
+      shell: bash
+      run: |
+        from=$(mktemp -d "$RUNNER_TEMP/turbo-macos-install.XXXXXX")
+        cp "$ARCHIVE.tar.gz" "$from/"
+        cp "$ARCHIVE.tar.gz.sha256" "$from/SHA256SUMS"
+        dest=$(/bin/sh scripts/install.sh --version "${GITHUB_REF_NAME//\//-}" --from "$from" --dir "$from/out")
+        test "$dest" = "$from/out/$ARCHIVE"
+        test -x "$dest/bin/turbo-kserve"
+        test "$(otool -D "$dest/lib/libturbo.dylib" | tail -1)" = "@rpath/libturbo.dylib"
+        rm -rf "$from"
+    - name: serve a model from the extracted archive
+      env:
+        ARCHIVE: ${{ steps.package.outputs.name }}
+      shell: bash
+      run: |
+        shasum -a 256 -c "$ARCHIVE.tar.gz.sha256"
+        smoke=$(mktemp -d "$RUNNER_TEMP/turbo-macos-smoke.XXXXXX")
+        tar xzf "$ARCHIVE.tar.gz" -C "$smoke"
+        bash scripts/check-release-server.sh "$smoke/$ARCHIVE/bin/turbo-kserve" \
+          "$PWD/testdata/tiny-bert-bundle" "$(git rev-parse HEAD)"
+    - name: build the C example in the extracted archive and embed on the cpu
+      env:
+        ARCHIVE: ${{ steps.package.outputs.name }}
+      shell: bash
+      run: |
+        src="$PWD"
+        work=$(mktemp -d "$RUNNER_TEMP/turbo-macos-embed.XXXXXX")
+        tar xzf "$ARCHIVE.tar.gz" -C "$work"
+        cd "$work/$ARCHIVE"
+        # The guide's own commands (bench/tests/tree/first_run.rs): the
+        # dylib resolves relative to the executable in the extracted archive.
+        cc -std=c11 -I include "$src/docs/setup/embed.c" -L lib -lturbo -Wl,-rpath,@executable_path/lib -o embed
+        out=$(./embed "$src/testdata/tiny-bert-bundle" cpu model)
+        echo "$out"
+        # The device the example picked is the cpu: its arch is the host's,
+        # where the GPU's is its name ("m2", say).
+        cpu=$(printf '%s\n' "$out" | sed -nE 's/^selected CPU device ([0-9]+)$/\1/p')
+        printf '%s\n' "$out" | grep -E "^device $cpu: .* \\(aarch64\\)\$"
+        line=$(printf '%s\n' "$out" | grep -E '^2 vectors of 32 values;')
+        # The dot product covers every value of both vectors, so one NaN or infinity anywhere shows here.
+        case "$line" in *nan*|*inf*) echo "non-finite tiny BERT output: $line"; exit 1 ;; esac
+    - uses: actions/upload-artifact@v4
+      with:
+        name: ${{ steps.package.outputs.name }}
+        path: |
+          ${{ steps.package.outputs.name }}.tar.gz
+          ${{ steps.package.outputs.name }}.tar.gz.sha256
+          ${{ steps.package.outputs.name }}.BUILD
+        if-no-files-found: error

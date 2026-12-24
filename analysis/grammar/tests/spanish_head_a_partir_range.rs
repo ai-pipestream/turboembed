@@ -52,7 +52,7 @@ fn real_a_partir_ranges_stay_separate_from_the_duration() {
         ),
         (
             "no menos de 3 días a partir del lunes hasta el viernes",
-            "menos de 3 días",
+            "no menos de 3 días",
             "P3D",
             "a partir del lunes hasta el viernes",
         ),

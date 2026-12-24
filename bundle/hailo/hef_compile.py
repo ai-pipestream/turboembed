@@ -70,7 +70,7 @@ from onnxsim import simplify
 from tokenizers import Tokenizer
 
 # The bias for a dropped key: exp(-100) underflows to 0 in the softmax.
-# The hailo backend writes the same value (core/hailo/embed.cpp).
+# The hailo backend writes the same value (core/hailo/frames.cpp).
 MASKED = -100.0
 
 # The targets whose HEF takes one row of bias a head, [heads, 1, seq],
@@ -163,24 +163,42 @@ def attention_bias(graph):
 def classifier_input(graph, hidden):
     """For a token-classification export, the tensor its classifier reads:
     the graph's one output is Add(MatMul(x, W), b) with W a [hidden, labels]
-    initializer and labels != hidden. None for an encoder export."""
+    initializer, labels != hidden, and b an initializer. None for an
+    encoder export. A classifier in another shape (a Gemm, the table as the
+    MatMul's first operand, a bias that is not an initializer) is refused:
+    read as an encoder export it would be compiled with its classifier and
+    its logits packaged as hidden states."""
     if len(graph.output) != 1:
         sys.exit(f"hef_compile: the export has {len(graph.output)} outputs; a BERT export has one")
     made = producers(graph)
     weights = {t.name: t for t in graph.initializer}
-    add = made.get(graph.output[0].name)
-    if add is None or add.op_type != "Add":
+
+    def table(name):
+        """A 2-D initializer with one side the hidden width and the other not."""
+        shape = tuple(weights[name].dims) if name in weights else ()
+        return len(shape) == 2 and (shape[0] == hidden) != (shape[1] == hidden)
+
+    last = made.get(graph.output[0].name)
+    if last is not None and last.op_type == "Gemm":
+        sys.exit(f"hef_compile: the export ends in Gemm {last.name}; a classifier is cut only as Add(MatMul(x, W), b)")
+    if last is None or last.op_type != "Add":
         return None
-    matmuls = [made[i] for i in add.input if i in made and made[i].op_type == "MatMul"]
-    biases = [i for i in add.input if i in weights]
-    if len(matmuls) != 1 or len(biases) != 1:
+    matmuls = [made[i] for i in last.input if i in made and made[i].op_type == "MatMul"]
+    if len(matmuls) != 1:
         return None
     x, w = matmuls[0].input
-    if w not in weights:
+    if table(x):
+        sys.exit(
+            f"hef_compile: MatMul {matmuls[0].name} has the classifier table {x} as its first operand; "
+            "a classifier is cut only as Add(MatMul(x, W), b)"
+        )
+    if not table(w) or tuple(weights[w].dims)[0] != hidden:
         return None
-    shape = tuple(weights[w].dims)
-    if len(shape) != 2 or shape[0] != hidden or shape[1] == hidden:
-        return None
+    if len([i for i in last.input if i in weights]) != 1:
+        sys.exit(
+            f"hef_compile: the classifier bias of Add {last.name} is not an initializer; "
+            "a classifier is cut only as Add(MatMul(x, W), b) with W and b initializers"
+        )
     return x
 
 

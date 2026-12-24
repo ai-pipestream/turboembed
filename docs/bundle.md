@@ -360,14 +360,14 @@ so any number of heads fit one artifact.
 |---|---|
 | `name` | Unique in the bundle; lowercase ASCII letters, digits, `_` and `-`, at most 64 bytes. |
 | `layer` | The layer id the analysis annotator writes the output to: `turboembed:` and a lowercase name, such as `turboembed:pos`. A tag head for a language's own tag set beside the universal tags names `turboembed:xpos`, which the server's `turbo-tagger:xpos` step runs (docs/grpc-analysis.md, Language-specific tags). |
-| `kind` | `HEAD_TOKEN_TAGGER`: one label per word. `HEAD_BIAFFINE_PARSER`: a head word and a relation per word, decoded to a tree. `HEAD_EDIT_TREE_LEMMATIZER`: an edit tree per word, the lemma being the tree applied to the word. `HEAD_SENTENCE_BOUNDARY`: whether each word ends its sentence. `HEAD_TOKEN_SPLIT`: the syntactic words of each token, as UD splits a multi-word token. `HEAD_SPAN_CLASSIFIER`: a label for every span of up to `span.max_words` words. `HEAD_OPEN_SPAN`: open-label span typing for every span of up to `span.max_words` words against caller-supplied label vectors. `HEAD_COREF_RANKER`: for each given mention, its antecedent among the mentions before it, or none. `HEAD_RELATION_CLASSIFIER`: the relations, none, one or several, of every ordered pair of the entities given with a sequence. |
+| `kind` | `HEAD_TOKEN_TAGGER`: one label per word. `HEAD_BIAFFINE_PARSER`: a head word and a relation per word, decoded to a tree. `HEAD_EDIT_TREE_LEMMATIZER`: an edit tree per word, the lemma being the tree applied to the word. `HEAD_SENTENCE_BOUNDARY`: whether each caller token ends its sentence (legacy input). `HEAD_SOURCE_SENTENCE_BOUNDARY_V1`: whether each source-boundary V1 token ends its sentence. `HEAD_TOKEN_SPLIT`: the syntactic words of each token, as UD splits a multi-word token. `HEAD_SPAN_CLASSIFIER`: a label for every span of up to `span.max_words` words. `HEAD_OPEN_SPAN`: open-label span typing for every span of up to `span.max_words` words against caller-supplied label vectors. `HEAD_COREF_RANKER`: for each given mention, its antecedent among the mentions before it, or none. `HEAD_RELATION_CLASSIFIER`: the relations, none, one or several, of every ordered pair of the entities given with a sequence. |
 | `labels` | The labels in output order: 1 to 4096, unique, non-empty, each readable under `scheme`. |
 | `scheme` | `SCHEME_TAGS` (each label a tag), `SCHEME_BIO` (`O`, `B-T`, `I-T`) or `SCHEME_BILOU` (adds `L-T` and `U-T`). BIO and BILOU need the label `O`. |
 | `word_pooling` | `WORD_POOLING_FIRST` (a word's first subword row) or `WORD_POOLING_MEAN` (the mean of its rows). |
 | `layer_mix` | Optional: `{ "layers": K }` (`1` to `128`, at most the encoder's layers) for a learned scalar mix of the encoder's last `K` layers (`gamma * sum_k softmax(weight)_k * tap_k`), or `{ "layers": K, "layer": k }` (`1 <= k < architecture.layers`, `K = architecture.layers - k + 1`) for a head trained on single 1-based encoder layer `k` (tap `0` of the encoder's last `K` layers, with no `mix` tensors), applied before the adapter and output layer. Not on a `HEAD_OPEN_SPAN`, which reads the final layer alone. |
 | `adapter.bilstm` | Optional stacked bidirectional LSTM over the pooled words: `hidden` 1 to 4096, `layers` 1 to 3. |
 | `decode` | A tagger's: `DECODE_ARGMAX` (each word's best label, ties to the lower index) or `DECODE_CRF` (the best sequence under a first-order CRF; under BIO and BILOU, sequences the scheme forbids are never chosen). A parser's: `DECODE_MST` (the maximum spanning tree, Chu-Liu-Edmonds) or `DECODE_EISNER` (the best projective tree), each with exactly one word on the root. A lemmatizer's: `DECODE_EDIT_TREE` (the best-scoring tree that fits the word, ties to the lower index; the word itself when none fits). A sentence boundary head's: `DECODE_ARGMAX` or `DECODE_CRF`, as a tagger's. A token split head's: `DECODE_EDIT_TREE` (the best-scoring label that fits the token; `_` always fits). A span classifier's or open-span head's: `DECODE_SPANS_NESTED` (every span whose best label is not `O` or exceeds the threshold) or `DECODE_SPANS_FLAT` (those spans from the highest margin down, each kept unless it overlaps one kept, ties to the earlier span). A coreference ranker's: `DECODE_ANTECEDENT` (each mention's highest-scoring antecedent when it scores above the dummy's 0, else none; a tie goes to none, then to the nearer mention). A relation classifier's: `DECODE_RELATIONS` (every label of an ordered pair of entities that scores above `none`, the pair's threshold) or `DECODE_RELATION` (the single-label variant: a pair's best label, ties to the lower index, kept only when it scores above `none`). |
-| `hash_embed` | Optional, for the kinds that score words as a tagger does (`HEAD_TOKEN_TAGGER`, `HEAD_SENTENCE_BOUNDARY`, `HEAD_TOKEN_SPLIT`): `dim` (1 to 1024) and `rows` (four counts, each 1 to 2^20). Hashed embeddings of the word's text, NORM, PREFIX, SUFFIX and SHAPE, joined after its pooled states; the annotator passes each word's text. Features and hashes are defined in `core/src/head/hash_embed.rs` and pinned by its tests. |
+| `hash_embed` | Optional, for the kinds that score words as a tagger does (`HEAD_TOKEN_TAGGER`, `HEAD_SENTENCE_BOUNDARY`, `HEAD_SOURCE_SENTENCE_BOUNDARY_V1`, `HEAD_TOKEN_SPLIT`): `dim` (1 to 1024) and `rows` (four counts, each 1 to 2^20). Hashed embeddings of the word's text, NORM, PREFIX, SUFFIX and SHAPE, joined after its pooled states; the annotator passes each word's text. Features and hashes are defined in `core/src/head/hash_embed.rs` and pinned by its tests. |
 | `language` | Optional, for `HEAD_TOKEN_TAGGER`, `HEAD_BIAFFINE_PARSER`, `HEAD_EDIT_TREE_LEMMATIZER` and `HEAD_TOKEN_SPLIT`: 1 to 128 unique `languages` and `dim` (1 to 1024). The selected language's learned embedding is joined after each word's pooled states and before any hashed text. A one-language head defaults to its only row; a multilingual head requires an explicit language and refuses unknown names. |
 | `seen` | Optional, for `HEAD_TOKEN_SPLIT` alone: `{ "min_count": K, "tokens": [{"token", "label"}] }`, the seen-token lookup. Each entry is a token whose every training occurrence split the same way over at least `min_count` occurrences, mapped to that split's label; the decode takes a looked-up token's label without reading the scorer's row for it, and the scorer decides every other token. `min_count` is at least 1, entries at most 65536, each token listed once, each label one of the head's, and each entry's split must fit its token, checked when the head loads. |
 | `biaffine` | A parser's MLP widths, `arc` and `rel`, each 1 to 4096; required for `HEAD_BIAFFINE_PARSER`, refused for any other kind. A parser's `scheme` is `SCHEME_TAGS` and its labels are the dependency relations. |
@@ -465,14 +465,16 @@ labels: `(h N T)` keeps the first `N` characters of the word and
 `N`, so a cut never keeps a word whole. Only the canonical form of a
 label is accepted, so one tree has one label.
 
-A `HEAD_SENTENCE_BOUNDARY` and a `HEAD_TOKEN_SPLIT` have a tagger's
+A `HEAD_SENTENCE_BOUNDARY`, `HEAD_SOURCE_SENTENCE_BOUNDARY_V1`, and a `HEAD_TOKEN_SPLIT` have a tagger's
 tensors and differ only in their labels and decode. A sentence boundary
 head's `scheme` is `SCHEME_TAGS` and its labels are exactly `inside` and
 `last`, in that order; a word whose decoded label is `last` ends its
 sentence, and the last word of a sequence always does, so the sentences
-cover every word. It reads words, the unit UD marks sentences in, so it
-trains on the same words as the bundle's other heads; SaT's boundary
-head, which reads subword pieces of raw text, stays its own model.
+cover every word. The legacy kind reads caller tokens; the V1 kind
+requires the Unicode 18 source input defined in
+[Sentence head input coverage](neural-annotators.md#sentence-head-input-coverage).
+The version is a distinct kind so an older loader cannot accept it as
+a legacy head. SaT's boundary head stays its own model.
 
 A token split head's `scheme` is `SCHEME_TAGS` and its labels are `_`,
 which keeps a token one word, and splits: two to eight edit trees
@@ -646,7 +648,11 @@ Status codes are the header's `TURBO_E_*`.
    `BUNDLE_NO_ARTIFACT`, with the message saying why each was skipped,
    before any artifact's file is read.
    A session's `precision` never picks another artifact; it says how the
-   chosen one computes.
+   chosen one computes. A load that names a graph input
+   (`turbo_model_desc.graph_input`, or on an npu device the
+   `TURBO_NPU_GRAPH_INPUT` variable) chooses the same way among the
+   artifacts with that `graph_input` alone, and one that starts elsewhere
+   is among the skipped.
 7. The chosen artifact's files, and its `host_weights` artifact's files,
    are verified by size, then SHA-256, before any byte is used. Where a
    backend's API takes memory, the bytes handed to it are the bytes
@@ -702,7 +708,11 @@ rerankers and the potion static models. Every other recipe in
 beside it: it reads a file kept next to the recipe, it is a second
 build of a catalogued model, or its training data puts it behind the
 zoo's acceptance step. A test fails when a recipe file is in neither
-list.
+list. A recipe made by name has no directory beside it, so the tool
+carries the one file such recipes read there (`LOCAL`, in the same
+source file): the calibration texts the BGE v1.5 encoders' NPU
+embeddings graph is checked on. `make` holds that copy to the recipe's
+SHA-256 pin, as it holds a file read from disk.
 
 The GLiNER, GLiNER2 and GLiREL encoder recipes pin files that no
 repository serves: `bundle/reference/gliner_encoder.py` writes their

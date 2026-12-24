@@ -1,8 +1,8 @@
 //! A length before or after a day: `more than 2 weeks before today`,
 //! `less than 3 hours after today`, `no less than 3 days after today`.
 
-use crate::lang::en::time::compared::bounds_a_move;
-use crate::lang::en::time::compose::head_words;
+use crate::lang::en::time::compared::{ENGLISH_HEADS, bounds_a_move};
+use crate::lang::en::time::compose::{head_words, today};
 use crate::lang::en::time::emit_point;
 use crate::time::duration::{MILLI, Unit};
 use crate::time::{ComparisonCue, comparison_cue};
@@ -10,6 +10,7 @@ use crate::time::{ComparisonCue, comparison_cue};
 use super::bounds::past_cue_hyphen;
 use super::for_length::length_start;
 use super::modifiers::{moved_point, part_of_day_follows};
+use super::starting::cuts_a_longer_date;
 use super::*;
 
 /// The words that join the two ends of an English range.
@@ -95,29 +96,48 @@ fn moved(c: &Ctx<'_>, d: Duration, base: &Value, to: &[&str]) -> Option<Value> {
             | [.., "meer" | "langer" | "minder" | "korter", "dan"]
     );
     let than = bare || matches!(lead.as_slice(), [.., "than"]);
-    let alone = after_within(c) || (bare && !matches!(lead.as_slice(), ["no" | "not", _, _]));
+    // `after_within` read from the words already gathered in `lead`.
+    let within = matches!(lead.as_slice(), [.., "within" | "binnen"] | [.., "dentro", "de"]);
+    let alone = within || (bare && !matches!(lead.as_slice(), ["no" | "not", _, _]));
     // Dutch `langer dan` and `korter dan` have no rule with a move after
     // them but `langer dan 3 maanden voor kerstmis`, which reads its own
     // move, so no move is built after them, the one always read neither:
     // `langer dan 3 maanden vanaf kerstmis` keeps its head on the length.
     let length_head = matches!(lead.as_slice(), [.., "langer" | "korter", "dan"]);
-    let left_behind = length_head || if alone { !always } else { than && !dated };
+    // A clock or exact fractional move from a plain day is built for a
+    // cue head to bound whole, as the same move written in days is: the
+    // head's rule bounds the moved instant, so `under 36 hours after
+    // christmas` reads as `under 1.5 days after christmas` does, under
+    // negated heads too (`no fewer than`, `no more than`), whose cue
+    // the head's rule states on the moved point. A move from a clock
+    // or a part of a day keeps the split below. The plain day is the
+    // landed anchor (`2 days ago` lands on its own day), and today is
+    // no plain day here: a written clock length from today counts
+    // from now, not from its 00:00, and keeps the split that anchor
+    // has always had under a strict upper head. A length with no exact
+    // move (`no less than 1.5 months before 2 days ago`) binds nothing,
+    // so the length and the point keep their own readings.
     let next = next_word(c);
     let starts_more =
         next.is_some_and(|w| to.contains(&w)) || c.after().is_some_and(|i| ends_an_hour(c, i)) || clock_goes_on(c);
-    // A range that would start at this move's own anchor day forms
-    // nothing (`36 hours after today to tomorrow` is no range from
-    // today), so a move from a plain day stands before a connector
-    // as it stands alone. A move from a clock still leaves the
-    // range after it its start (`3 hours after 5pm to 7pm`), and so
-    // does `from` a named day (`24 hours from Monday to Friday`).
-    let plain_day = point.time == TimeOfDay::None
+    // The cue, tail and landed-anchor checks run only where
+    // `plain_day` is read below: not behind a length head or alone,
+    // only for a `than` head on an undated point or a move that was
+    // not always read, and not where `starts_more` refuses anyway.
+    let plain_day = !length_head
+        && !alone
+        && ((than && !dated) || !always)
+        && (always || !starts_more)
+        && (clock || d.parts().iter().any(|(_, n)| n % MILLI != 0))
+        && d.subsecond().is_some_and(|(whole, _)| whole.exact_move().is_some())
         && point.date.is_day()
-        && point.shift.is_zero()
-        && !super::move_anchor::length_stands_alone(c, c.start)
-        && !super::move_anchor::gives_way_to_range(c)
-        && !(c.start..c.end).any(|i| super::move_anchor::range_keeps_named_day(c.word(i), point.date));
-    if left_behind || (!always && starts_more && !plain_day) {
+        && point.time == TimeOfDay::None
+        && bindable_head(c, &lead, &d, to)
+        && landed(point).date != today()
+        && !cuts_a_longer_date(base, c);
+    let left_behind = length_head || if alone { !always } else { than && !dated && !plain_day };
+    // A move from a clock leaves the range after it its start.
+    if left_behind || (!always && starts_more && !super::move_anchor::stands_before_a_range(c, &point)) {
         return None;
     }
     // An upper head (`at most`, `under`, `no more than`) bounds the far
@@ -125,7 +145,7 @@ fn moved(c: &Ctx<'_>, d: Duration, base: &Value, to: &[&str]) -> Option<Value> {
     // the move starts from. The move that was always read keeps the
     // reading of the head's rule (`at most 2 days after today`); after
     // any other move the length keeps its head and the point its bound.
-    if !alone && !always && upper_head(&lead) {
+    if !alone && !always && !plain_day && upper_head(c, &lead) {
         return None;
     }
     // Hours from a day followed by a part of it or a clock (`3 hours after
@@ -161,12 +181,17 @@ pub(in crate::lang) fn has_span(c: &Ctx<'_>, v: &Value) -> bool {
 
 /// Whether the head before the match states an upper bound: `at most`,
 /// `under`, `no more than`, Spanish `como máximo` and `no más de`.
-fn upper_head(lead: &[&str]) -> bool {
-    let cue = match lead {
-        [.., "no", "mas" | "más", "de"] => Some(ComparisonCue::Lte),
-        _ => comparison_cue(lead).map(|(_, cue)| cue),
+fn upper_head(c: &Ctx<'_>, lead: &[&str]) -> bool {
+    let Some((n, ComparisonCue::Lt | ComparisonCue::Lte)) = (match lead {
+        [.., "no", "mas" | "más", "de"] => Some((3, ComparisonCue::Lte)),
+        _ => comparison_cue(lead),
+    }) else {
+        return false;
     };
-    matches!(cue, Some(ComparisonCue::Lt | ComparisonCue::Lte))
+    // A limit on a previous line or across an address cannot take the
+    // duration, so it must not split an otherwise valid move.
+    let head = Ctx { end: c.start + 1, ..*c };
+    crate::time::comparison::horizontal_gaps(&head, c.start - n)
 }
 
 /// Whether the match stops inside a clock written with a colon or a full
@@ -180,6 +205,51 @@ fn clock_goes_on(c: &Ctx<'_>) -> bool {
             && glued(i + 1)
             && c.word(i + 1).starts_with(|ch: char| ch.is_ascii_digit())
     })
+}
+
+/// Only a head its own rule takes: plain words right before the
+/// length, on one line through the end of the match, no strict window
+/// that ends inside a second, and no tail that takes the moved point
+/// first. A hyphen, sign or invisible separator in or after the head
+/// keeps the length under it, and so do a soft hyphen before it, which
+/// joins it to its `not`, and a head with no rule beside these move
+/// words: `longer than`, or `max` and `under` before `36 uur na
+/// kerstmis`, since the cue table knows the heads of every language.
+fn bindable_head(c: &Ctx<'_>, lead: &[&str], d: &Duration, to: &[&str]) -> bool {
+    let Some((words, cue)) = comparison_cue(lead) else { return false };
+    let head = c.start - words;
+    (head..c.start).all(|i| c.lexeme(i).is_alnum())
+        && head.checked_sub(1).is_none_or(|i| c.punct(i) != Some('\u{ad}'))
+        && (to == TO_WORDS) == ENGLISH_HEADS.contains(&&lead[lead.len() - words..])
+        && !bound_follows(c)
+        && !(cue == ComparisonCue::Lt && d.subsecond().is_none_or(|(_, rest)| rest != 0))
+        && crate::time::comparison::horizontal_gaps(c, head)
+}
+
+/// Whether a tail that bounds the point itself follows the match:
+/// `or later`, `or after`, `and greater`, `o después`, `o más tarde`,
+/// `of later`, `en hoger`. It takes the moved point before a head can.
+fn bound_follows(c: &Ctx<'_>) -> bool {
+    let Some(i) = c.after() else { return false };
+    let word = |k: usize| (i + k < c.lexed.len()).then(|| c.word(i + k));
+    matches!(word(0), Some("or" | "and" | "o" | "y" | "of" | "en"))
+        && (matches!(
+            word(1),
+            Some(
+                "later"
+                    | "greater"
+                    | "earlier"
+                    | "after"
+                    | "before"
+                    | "despues"
+                    | "antes"
+                    | "posterior"
+                    | "anterior"
+                    | "eerder"
+                    | "daarna"
+                    | "hoger"
+            )
+        ) || (word(1) == Some("mas") && matches!(word(2), Some("tarde" | "temprano"))))
 }
 
 /// The word after the match. The full stop of `9 p.m.` does not hide the
@@ -325,6 +395,8 @@ pub(in crate::lang) fn b_niet_ago(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let head = negated_head(c)?;
     let point = crate::lang::en::time::compose::moved_from_now(duration_of(c, &v[0])?, true);
     let relation = if c.word(head) == "meer" { Relation::Since } else { Relation::Until };
+    let point =
+        if relation == Relation::Until { crate::lang::en::time::compared::at_moved_instant(point)? } else { point };
     emit(c, TimeValue::Point { point, modifier: Modifier::relation(relation), clip: false })
 }
 

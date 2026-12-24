@@ -63,10 +63,9 @@ fn english_moves_read_on_their_own() {
         ),
         (
             "1.5 days after today through tomorrow",
-            vec![
-                moved_frac.clone(),
-                ("through tomorrow".to_owned(), QueryComparisonOp::Lt, None, Some(at("2026-07-16T00:00:00"))),
-            ],
+            // A move by a fraction of a day bounds the range itself, as
+            // a whole-day move does.
+            vec![range("1.5 days after today through tomorrow", "2026-07-15T12:00:00", "2026-07-16T00:00:00")],
         ),
         (
             "1.5 days after today to 2 days after today",
@@ -103,7 +102,7 @@ fn spanish_and_dutch_moves_read_on_their_own() {
         (
             "es",
             "1,5 días después de hoy a mañana",
-            range("1,5 días después de hoy", "2026-07-15T12:00:00", "2026-07-15T13:00:00"),
+            range("1,5 días después de hoy a mañana", "2026-07-15T12:00:00", "2026-07-16T00:00:00"),
             &["después de hoy a mañana", "hoy a mañana"][..],
         ),
         (
@@ -121,7 +120,7 @@ fn spanish_and_dutch_moves_read_on_their_own() {
         (
             "nl",
             "1,5 dagen na vandaag tot morgen",
-            range("1,5 dagen na vandaag", "2026-07-15T12:00:00", "2026-07-15T13:00:00"),
+            range("1,5 dagen na vandaag tot morgen", "2026-07-15T12:00:00", "2026-07-16T00:00:00"),
             &["vandaag tot morgen"][..],
         ),
     ] {
@@ -193,7 +192,11 @@ fn prefixed_word_and_abbreviated_moves_read_on_their_own() {
     let moved36 = |surface: &str| range(surface, "2026-07-15T12:00:00", "2026-07-15T13:00:00");
     for (language, query, want) in [
         ("en", "36 hours from today to tomorrow", vec![moved36("36 hours from today"), tomorrow.clone()]),
-        ("en", "1.5 days from today to tomorrow", vec![moved36("1.5 days from today"), tomorrow.clone()]),
+        (
+            "en",
+            "1.5 days from today to tomorrow",
+            vec![range("1.5 days from today to tomorrow", "2026-07-15T12:00:00", "2026-07-16T00:00:00")],
+        ),
         ("en", "36h after today to tomorrow", vec![moved36("36h after today"), tomorrow.clone()]),
         ("en", "36 hrs after today to tomorrow", vec![moved36("36 hrs after today"), tomorrow.clone()]),
         (
@@ -463,7 +466,7 @@ fn a_length_that_is_no_move_keeps_its_range() {
         "en",
         "up to 8 hours from today to Friday",
         (vec![("up to 8 hours".to_owned(), Lte, None, None), week("from today to Friday")], "".into()),
-        vec!["8 hours", "from today to Friday"],
+        vec!["up to 8 hours", "from today to Friday"],
         "",
     );
     check(
