@@ -960,6 +960,15 @@ body.manual {
     white-space: normal;
 }
 
+/* A heading in two parts breaks between them, so its column is no wider than the longer part. */
+.turbo-verdicts th.two-parts {
+    white-space: normal;
+}
+
+.turbo-verdicts th.two-parts span {
+    white-space: nowrap;
+}
+
 /* While a table scrolls sideways in its box, its caption stays in view and wraps to the box. */
 .turbo-centroids .turbo-scroll {
     container-type: inline-size;
@@ -982,6 +991,290 @@ body.manual {
 .turbo-verdicts tr.lit,
 .turbo-verdicts tr:focus-visible {
     background: color-mix(in srgb, var(--link) 14%, transparent);
+}
+
+.turbo-under {
+    color: var(--soft);
+    font-style: italic;
+}
+
+.turbo-more {
+    margin-top: 0.8rem;
+    font-size: 0.9rem;
+}
+
+.turbo-more summary {
+    cursor: pointer;
+    color: var(--link);
+}
+
+/* The k-means figure: the seed to play, and many seeds side by side. */
+.turbo-seed-row {
+    margin-top: 0.8rem;
+}
+
+.turbo-seed-row input[type="number"] {
+    width: 6.5em;
+    padding: 0.3rem 0.4rem;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--page);
+    color: var(--ink);
+    font: inherit;
+}
+
+.turbo-seed-bars {
+    display: flex;
+    align-items: flex-end;
+    gap: 2px;
+    height: 7rem;
+    margin-top: 0.8rem;
+    padding: 0.4rem 0.4rem 0;
+    border-bottom: 1px solid var(--line);
+}
+
+.turbo-seed {
+    flex: 1 1 0;
+    min-width: 3px;
+    height: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 3px 3px 0 0;
+    background: var(--hue-none);
+    opacity: 0.55;
+    cursor: pointer;
+}
+
+.turbo-seeds.risen .turbo-seed {
+    height: var(--tall);
+}
+
+.turbo-seed.best {
+    background: var(--hue-2);
+    opacity: 1;
+}
+
+.turbo-seed.now {
+    outline: 2px solid var(--ink);
+    outline-offset: 1px;
+    opacity: 1;
+}
+
+.turbo-seed:hover,
+.turbo-seed:focus-visible {
+    opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .turbo-seed {
+        transition: height 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.2) var(--wait);
+    }
+}
+
+.turbo-matrix.turbo-cells th[scope="row"] {
+    min-width: 7rem;
+    font-weight: 400;
+}
+
+/* The circle of the centroids lesson. */
+.turbo-circle {
+    width: min(100%, 27rem);
+    margin: 0 auto;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.turbo-circle svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: hidden;
+}
+
+/* A soft glow of the palette's light blue round the disc, as round the globe, over a shadow. */
+.turbo-circle .disc {
+    filter: drop-shadow(0 0 9px color-mix(in srgb, var(--hue-4) 38%, transparent)) drop-shadow(0 3px 6px rgba(0, 0, 0, 0.12));
+}
+
+.turbo-circle .rim {
+    fill: none;
+    stroke: var(--ink);
+    stroke-opacity: 0.3;
+    stroke-width: 1;
+}
+
+.turbo-circle .ticks line {
+    stroke: var(--ink);
+    stroke-opacity: 0.22;
+    stroke-width: 1;
+    stroke-linecap: round;
+}
+
+.turbo-circle .axes text {
+    fill: var(--soft);
+    font-size: 11px;
+}
+
+.turbo-circle .centre {
+    fill: var(--ink);
+    opacity: 0.7;
+}
+
+.turbo-circle .rays line {
+    stroke: var(--hue-0);
+    stroke-opacity: 0.35;
+    stroke-width: 1.3;
+}
+
+.turbo-circle .links line {
+    stroke: var(--hue-0);
+    stroke-opacity: 0.5;
+    stroke-width: 1.4;
+    stroke-linecap: round;
+}
+
+.turbo-circle .spoke {
+    stroke: var(--hue-0);
+    stroke-width: 1.6;
+    stroke-dasharray: 5 4;
+    stroke-linecap: round;
+}
+
+.turbo-circle .average .mark {
+    fill: var(--hue-0);
+    stroke: var(--page);
+    stroke-width: 2;
+    filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.4));
+}
+
+.turbo-circle .average.under .mark {
+    display: none;
+}
+
+.turbo-circle .centroid .mark {
+    fill: var(--page);
+    stroke: var(--hue-0);
+    stroke-width: 2.5;
+    filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.25));
+}
+
+.turbo-circle .name {
+    fill: var(--ink);
+    font-size: 14px;
+    font-weight: 700;
+    paint-order: stroke;
+    stroke: var(--page);
+    stroke-width: 4px;
+    stroke-linejoin: round;
+    pointer-events: none;
+}
+
+.turbo-circle .average,
+.turbo-circle .centroid {
+    outline: none;
+}
+
+.turbo-circle .average:focus-visible .mark,
+.turbo-circle .centroid:focus-visible .mark {
+    stroke: var(--ink);
+}
+
+/* A handle is a bead a finger can take: only it stops the page from scrolling under a touch. */
+.turbo-circle .handle {
+    cursor: grab;
+    outline: none;
+    touch-action: none;
+}
+
+.turbo-circle .handle.held {
+    cursor: grabbing;
+}
+
+.turbo-circle .handle .hit {
+    fill: transparent;
+}
+
+.turbo-circle .handle .mark {
+    fill: var(--hue-0);
+    stroke: var(--page);
+    stroke-width: 2;
+    filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35));
+}
+
+.turbo-circle .handle .shine {
+    fill: #ffffff;
+    opacity: 0.55;
+    pointer-events: none;
+}
+
+.turbo-circle .handle .halo {
+    fill: var(--hue-0);
+    fill-opacity: 0.16;
+    stroke: var(--hue-0);
+    stroke-opacity: 0.5;
+    stroke-width: 1.5;
+    opacity: 0;
+    transition: opacity 120ms ease-out;
+}
+
+.turbo-circle .handle:hover .halo,
+.turbo-circle .handle.held .halo,
+.turbo-circle .handle:focus-visible .halo {
+    opacity: 1;
+}
+
+.turbo-circle .handle:focus-visible .mark {
+    stroke: var(--ink);
+    stroke-width: 2.4;
+}
+
+.turbo-circle-buttons {
+    justify-content: center;
+    margin: 0.4rem 0 0.4rem;
+}
+
+.turbo-circle-buttons button {
+    font-size: 0.92rem;
+    cursor: pointer;
+    transition: border-color 120ms ease-out, background-color 120ms ease-out;
+}
+
+.turbo-circle-buttons button:hover:not(:disabled) {
+    border-color: var(--link);
+    background: color-mix(in srgb, var(--link) 10%, var(--panel));
+}
+
+.turbo-circle-buttons button:disabled {
+    cursor: default;
+}
+
+.turbo-circle-table td.cell {
+    min-width: 4em;
+}
+
+/* The numbers' headings stand over them, on the right. */
+.turbo-circle-table thead th + th {
+    text-align: right;
+}
+
+/* At a phone's width the five columns fit without scrolling. */
+@media (max-width: 30rem) {
+    .turbo-circle-table th,
+    .turbo-circle-table td {
+        padding: 0.25rem 0.4rem;
+    }
+
+    .turbo-circle-table td.cell {
+        min-width: 0;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .turbo-circle .handle .mark,
+    .turbo-circle .handle .halo,
+    .turbo-circle-buttons button {
+        transition: none;
+    }
 }
 
 /* The nearest figure: circles of one cosine round the query, each with

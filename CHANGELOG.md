@@ -1018,6 +1018,27 @@ In what a release holds:
   clock (Play, Pause, Back, Step, a scrubber), which opens on the
   finished picture with `prefers-reduced-motion` (docs/manual.md, The
   drawings there are) (#4513).
+- The manual's lesson on centroids (`manual/vectors/centroids.md`), the
+  first with figures that move. `run centroids` averages labelled
+  example sentences into one centroid per label and labels new
+  sentences by the nearest, with a softmax temperature and a threshold
+  below which a sentence gets no label. `run kmeans` groups sentences
+  into clusters with the trainer's own arithmetic, plays any seed and
+  compares the seeds 1 to 50. `figure centroid-circle` shows why an
+  average is shorter than its vectors. Both run blocks play frame by
+  frame on a globe the reader turns, with every number in a table under
+  it, and each is a Rust program
+  (`manual/examples/centroids.rs`, `manual/examples/kmeans.rs`). A
+  figure that answers the reader's own Run press now opens playing;
+  with `prefers-reduced-motion` it still opens on the finished picture.
+  A run block with more than eight lines has Run above its boxes, and
+  the page scrolls to an answer drawn below the screen. The manual's
+  check no longer reports a link to a lesson that has a problem of its
+  own as leading nowhere.
+  The lesson's block in other languages runs on
+  potion-multilingual-128M, so the browser run now makes that bundle
+  too and holds every number the lesson states to the two models
+  (docs/manual.md, A figure that moves) (#4423).
 - The manual's lesson on embeddings and similarity
   (`manual/vectors/embeddings-and-similarity.md`). `run nearest` ranks
   sentences by their cosine to a query and plays it on a globe with the

@@ -4,9 +4,12 @@
 // holds (test/learn-registry.test.ts): a block is added in both places.
 
 import type { Figure, Recipe } from "./contract.js";
+import { circle } from "./figures/circle.js";
+import { centroids } from "./runs/centroids.js";
 import { cosine } from "./runs/cosine.js";
 import { embed } from "./runs/embed.js";
 import { filters } from "./runs/filters.js";
+import { kmeansRun } from "./runs/kmeans.js";
 import { models } from "./runs/models.js";
 import { nearest } from "./runs/nearest.js";
 import { normalize } from "./runs/normalize.js";
@@ -16,9 +19,9 @@ import { tokens } from "./runs/tokens.js";
 import { values } from "./runs/values.js";
 import { views } from "./runs/views.js";
 
-export const RUNS: Record<string, Recipe> = { cosine, embed, filters, models, nearest, normalize, offsets, pairs, tokens, values, views };
+export const RUNS: Record<string, Recipe> = { centroids, cosine, embed, filters, kmeans: kmeansRun, models, nearest, normalize, offsets, pairs, tokens, values, views };
 
-export const FIGURES: Record<string, Figure> = {};
+export const FIGURES: Record<string, Figure> = { "centroid-circle": circle };
 
 /** Every block as blocks.md writes it: `run embed`, `figure cuts`. */
 export function names(): string[] {

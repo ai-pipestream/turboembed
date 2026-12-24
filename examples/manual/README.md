@@ -65,6 +65,29 @@ adds, how many of the largest products reach half the cosine, and the
 cosine with its angle. Any other number of texts is refused, naming how
 many were given.
 
+[`manual/examples/centroids.rs`](../../manual/examples/centroids.rs)
+is `run centroids`: every `--example 'label: sentence'` and every
+`--text` go in one request, each label's example vectors are averaged
+and normalized to length 1, and each text is given the label of the
+nearest centroid. The mean, the dot product and the softmax are written
+out in the program, in f64 as the library computes them. It prints each
+label's example count and the length of its plain average, then each
+text's cosine with every centroid, the winner and its probability at
+temperature 0.1. A label whose examples average to zeros is refused by
+name rather than printed as NaN.
+
+[`manual/examples/kmeans.rs`](../../manual/examples/kmeans.rs) is
+`run kmeans`: every `--text` goes in one request, and the vectors that
+come back are divided into `--k` clusters (3 when left out) by the
+library's own spherical k-means trainer, `train_voronoi_centroids` from
+`turbo-analysis-embed`, from `--seed` (1 when left out). It does no
+sums of its own: it prints each text under its cluster with its cosine
+to that cluster's centroid, then the trainer's count of texts in each
+cluster and mean cosine. With `--restarts N` (50 when left out, 0 for none) it
+trains once for each seed from 1 to N and names the best mean cosine,
+the first seed that reaches it and how many do. Fewer texts than
+clusters is refused before any call is made.
+
 [`manual/examples/views.rs`](../../manual/examples/views.rs) is
 `run views`: the `--text` lines, joined by line breaks, go to
 `AnalyzeDocumentProgressive` with the normalization steps named by

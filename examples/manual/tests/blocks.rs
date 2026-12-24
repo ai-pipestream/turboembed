@@ -14,6 +14,14 @@ use turbo_manual_examples::Settings;
 #[allow(dead_code)]
 #[path = "../../../manual/examples/embed.rs"]
 mod embed;
+// Run against a server in `tests/centroids.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/centroids.rs"]
+mod centroids;
+// Run against a server in `tests/kmeans.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/kmeans.rs"]
+mod kmeans;
 // Run against a server in `tests/nearest.rs`; here for its settings.
 #[allow(dead_code)]
 #[path = "../../../manual/examples/nearest.rs"]
@@ -56,8 +64,21 @@ mod filters;
 mod models;
 
 /// The examples this crate's tests run.
-const RUN: [&str; 11] =
-    ["cosine", "embed", "filters", "models", "nearest", "normalize", "offsets", "pairs", "tokens", "values", "views"];
+const RUN: [&str; 13] = [
+    "centroids",
+    "cosine",
+    "embed",
+    "filters",
+    "kmeans",
+    "models",
+    "nearest",
+    "normalize",
+    "offsets",
+    "pairs",
+    "tokens",
+    "values",
+    "views",
+];
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -261,6 +282,12 @@ async fn an_example_refuses_a_setting_its_block_does_not_have() {
         names
     };
     assert_eq!(embed::SETTINGS.map(str::to_owned).to_vec(), listed("embed"), "`run embed` in manual/blocks.md");
+    assert_eq!(
+        centroids::SETTINGS.map(str::to_owned).to_vec(),
+        listed("centroids"),
+        "`run centroids` in manual/blocks.md"
+    );
+    assert_eq!(kmeans::SETTINGS.map(str::to_owned).to_vec(), listed("kmeans"), "`run kmeans` in manual/blocks.md");
     assert_eq!(nearest::SETTINGS.map(str::to_owned).to_vec(), listed("nearest"), "`run nearest` in manual/blocks.md");
     assert_eq!(cosine::SETTINGS.map(str::to_owned).to_vec(), listed("cosine"), "`run cosine` in manual/blocks.md");
     assert_eq!(views::SETTINGS.map(str::to_owned).to_vec(), listed("views"), "`run views` in manual/blocks.md");
