@@ -143,6 +143,13 @@ fn calibration_texts_only_the_embeddings_cut_reads_are_not_sealed_in() {
     fs::write(bundle.join("calibration/texts.jsonl"), "{}").unwrap();
     let e = seal::verify(&bundle).unwrap_err();
     assert!(e.contains("calibration/texts.jsonl is in the bundle directory but not in files"), "{e}");
+
+    // Only the recipe's own file goes: a directory that holds another stays.
+    let mut r = Recipe::load(&root().join("bundle/recipes/bge-small-en-v1.5.json")).unwrap();
+    r.local.retain(|l| l.to == "calibration/texts.jsonl");
+    fs::write(bundle.join("calibration/other.jsonl"), "{}").unwrap();
+    seal::drop_unnamed_local(&r, &bundle).unwrap();
+    assert!(!bundle.join("calibration/texts.jsonl").exists() && bundle.join("calibration/other.jsonl").exists());
 }
 
 /// The static-shape OpenVINO IR the npu backend loads: two files, made

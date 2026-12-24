@@ -76,10 +76,11 @@ pub fn drop_unnamed_local(recipe: &Recipe, bundle: &Path) -> Result<()> {
         // Its directories, innermost first, for as long as each is empty.
         let mut dir = path.parent();
         while let Some(d) = dir.filter(|d| *d != bundle) {
-            if fs::remove_dir(d).is_err() {
-                break;
+            match fs::remove_dir(d) {
+                Ok(()) => dir = d.parent(),
+                Err(e) if e.kind() == std::io::ErrorKind::DirectoryNotEmpty => break,
+                Err(e) => return Err(format!("{}: {e}", d.display())),
             }
-            dir = d.parent();
         }
     }
     Ok(())
