@@ -322,7 +322,9 @@ where they choose a reading:
   give the durations `PT14H` and `PT24H`, while `a las 24h`, `a las 24 h`
   and `a las 24 horas` before a date or part of the day (`del 15 de mayo
   de 2026`, `del lunes`, `de la noche`) read as `T24` (the end of that
-  day, next day's `00:00`). `hasta las 24h` and `hasta las 24 horas` are
+  day, next day's `00:00`). So they do right after a date on the same
+  line: `el lunes a las 24h` and `el 15 de mayo a las 24 horas` are one
+  date and time at the end of that day. `hasta las 24h` and `hasta las 24 horas` are
   that same end of day, and `desde las 9h hasta las 24h` runs from `T09`
   to `T24`. With no date, an end at `T24` is 86400 seconds from midnight
   (the only value past 86399 a time of day takes), and a start at `T24`

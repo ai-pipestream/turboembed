@@ -144,6 +144,20 @@ fn hour_24_follows(c: &Ctx<'_>) -> bool {
     matches!(c.word(a), "de" | "del" | "el" | "a" | ",") || !SPANISH_TIMES.lexicon().lookup(c.word(a)).is_empty()
 }
 
+/// Whether a weekday, a month, a holiday or a day word comes right before
+/// the cue of `a las 24h`: `el lunes a las 24h`, `el 15 de mayo a las 24h`,
+/// `hoy a las 24h`. The date then takes the end-of-day clock in.
+fn date_precedes(c: &Ctx<'_>) -> bool {
+    let Some(day) = c.start.checked_sub(3) else { return false };
+    c.word(c.start - 2) == "a"
+        && crate::time::comparison::horizontal_gaps(c, day)
+        && SPANISH_TIMES
+            .lexicon()
+            .lookup(c.word(day))
+            .iter()
+            .any(|e| [super::WEEKDAY, MONTH, HOLIDAY, super::DAYWORD].contains(&e.dim))
+}
+
 /// Colon clocks. Exact `24:00` and `24:00:00` keep the upstream midnight
 /// reading (`T00:00`), which signed query bounds rely on (`> las 24:00`).
 /// Hour 24 with a minute or second past zero (`24:01`, `24:00:01`) is
@@ -225,7 +239,7 @@ fn b_hour_word(v: &[Value], c: &Ctx<'_>, signed_spaced_h: bool) -> Option<Value>
         return None;
     }
     if h == 24 {
-        if !hour_24_follows(c) {
+        if !hour_24_follows(c) && !date_precedes(c) {
             return None;
         }
         return end_of_day(v, c);
