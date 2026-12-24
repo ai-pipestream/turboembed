@@ -514,6 +514,10 @@ pub(in crate::lang) fn b_month_days(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     }
     let month = u8::try_from(term(&v[0]).0).ok()?;
     let year = match v.get(4) {
+        // After `from` two digits open a clock or a count (`from july 1st
+        // to 3rd 10:30`, `from july 1 to 3 20 seats`), so only a year
+        // that stands for itself dates the days.
+        Some(y) if c.word(c.start) == "from" => crate::lang::en::time::date::full_year(y)?,
         Some(y) => year_ref(y),
         None => YearRef::Any,
     };

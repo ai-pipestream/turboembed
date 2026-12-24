@@ -150,3 +150,81 @@ fn what_follows_the_days_is_a_year_only_when_it_is_one() {
         )]
     );
 }
+
+/// Two digits after the days are no year: they open a clock or a count,
+/// so the days keep the reference year and the rest is read on its own.
+/// They used to date the days (`from july 1st to 3rd 10:30` was 1 to 3
+/// July 2010, and the clock was lost).
+#[test]
+fn two_digits_after_the_days_are_no_year() {
+    let july_2026 = |surface: &str| {
+        (surface.to_owned(), QueryComparisonOp::Range, Some(day("2026-07-01")), Some(day("2026-07-04")))
+    };
+    for language in ["en", "es", "nl"] {
+        let analyzer = analyzer(language);
+        // A clock keeps its hour: the second filter is the whole clock.
+        for (query, range, clock) in [
+            ("from july 1st to 3rd 10:30", "from july 1st to 3rd", "10:30"),
+            ("from july 1st to 3rd, 10:30", "from july 1st to 3rd", "10:30"),
+            ("from july 1st to 3rd 20:27", "from july 1st to 3rd", "20:27"),
+            ("from july 1st to 3rd 20:27:15", "from july 1st to 3rd", "20:27:15"),
+            ("from july 1st to 3rd 10 am", "from july 1st to 3rd", "10 am"),
+            ("from july 1st to 3rd 12 noon", "from july 1st to 3rd", "12 noon"),
+            ("from july the 1st to the 3rd 10:30", "from july the 1st to the 3rd", "10:30"),
+            ("from july 1st through 3rd 15:00", "from july 1st through 3rd", "15:00"),
+            ("from july 1-3 10:30", "from july 1-3", "10:30"),
+            ("FROM JULY 1ST TO 3RD 10:30", "FROM JULY 1ST TO 3RD", "10:30"),
+        ] {
+            let (found, free) = rows(&analyzer, query);
+            assert_eq!(found.len(), 2, "{language} {query}: {found:?}");
+            assert_eq!(found[0], july_2026(range), "{language} {query}");
+            assert_eq!((found[1].0.as_str(), free.as_str()), (clock, ""), "{language} {query}");
+        }
+        // A count keeps its number, and a bare pair of digits is left alone.
+        for (query, range, free) in [
+            ("from july 1 to 3 10 rooms", "from july 1 to 3", "10 rooms"),
+            ("book from july 1st to 3rd 20 seats", "from july 1st to 3rd", "book 20 seats"),
+            ("from july 1st to 3rd 20 people", "from july 1st to 3rd", "20 people"),
+            ("from july 1st to 3rd 27", "from july 1st to 3rd", "27"),
+            ("from july 1st to 3rd 05", "from july 1st to 3rd", "05"),
+            ("from july 1st to 3rd, 99", "from july 1st to 3rd", "99"),
+        ] {
+            assert_eq!(rows(&analyzer, query), (vec![july_2026(range)], free.to_owned()), "{language} {query}");
+        }
+        // A price and a share keep their amount as a filter of their own.
+        for (query, amount) in [("from july 1st to 3rd 20 usd", "20 usd"), ("from july 1st to 3rd 20%", "20%")] {
+            let plan = analyzer.analyze(query).unwrap();
+            let surfaces: Vec<&str> = plan.filters.iter().map(|f| f.surface.as_str()).collect();
+            assert_eq!(surfaces, ["from july 1st to 3rd", amount], "{language} {query}");
+            assert_eq!(rows(&analyzer, query), (vec![july_2026("from july 1st to 3rd")], String::new()), "{query}");
+        }
+    }
+    // The document grammar reads the same mentions.
+    let found = mentions("from july 1st to 3rd 10:30");
+    let days =
+        ("from july 1st to 3rd".to_owned(), TimeKind::DateRange, Some(day("2026-07-01")), Some(day("2026-07-03")));
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert_eq!(found[0], days);
+    assert_eq!((found[1].0.as_str(), found[1].1, found[1].2), ("10:30", TimeKind::Time, Some(37_800)));
+    assert_eq!(mentions("book from july 1st to 3rd 20 seats"), [days]);
+    // Four digits and a year in words still date the days, also before a clock.
+    one_range(
+        "from july 1st to 3rd nineteen ninety nine",
+        "from july 1st to 3rd nineteen ninety nine",
+        "",
+        "1999-07-01",
+        "1999-07-04",
+    );
+    let (found, free) = rows(&analyzer("en"), "from july 1st to 3rd 2027 10:30");
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert_eq!(
+        found[0],
+        (
+            "from july 1st to 3rd 2027".to_owned(),
+            QueryComparisonOp::Range,
+            Some(day("2027-07-01")),
+            Some(day("2027-07-04"))
+        )
+    );
+    assert_eq!((found[1].0.as_str(), free.as_str()), ("10:30", ""));
+}

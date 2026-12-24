@@ -306,7 +306,10 @@ where they choose a reading:
   july` are.
 - A year after a month and two days dates both days, with or without
   `from`: `from july 1st to 3rd 2027` and `july 1st to 3rd 2027` are 1 to
-  3 July 2027.
+  3 July 2027. After `from` that year has four digits or is spelled out:
+  two digits open a clock or a count, so `from july 1st to 3rd 10:30`
+  is 1 to 3 July and the clock 10:30, and the `20` of `from july 1st to
+  3rd 20 seats` stays with its seats.
 - In a query, `ago` is also the Spanish abbreviation of August, held by
   a day or a year beside it (`15 ago`, `ago 2025`). A digit a price
   sign has taken is no such day: `$5 ago` is a price and the English
