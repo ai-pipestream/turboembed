@@ -24,62 +24,64 @@ pub(super) fn strip_html_comments_inline(s: &str) -> String {
 
 /// Removes every `Card Quality Score` section from `markdown`: a rendered
 /// block between its markers, a section typed under such a heading, and a
-/// table with the score's own header row. The frontmatter and fenced code
-/// are left as they are, and so is any text after a rendered block.
+/// table with the score's own header row. The frontmatter is read once, from
+/// `markdown` as given, and left as it is; fenced code and any text after a
+/// rendered block are kept too.
 pub fn strip_rendered_score_section(markdown: &str) -> String {
-    let mut card = markdown.to_owned();
-    // Removing a section can join two lines into a heading, or put a marker
-    // next to a score heading or a `---` at the start of the card, so this
-    // runs until nothing is left to remove.
-    loop {
-        let (frontmatter, body) = card.split_at(body_offset(&card));
-        let body_left = strip_once(body);
-        if body_left.len() == body.len() {
-            return card;
-        }
-        card = format!("{frontmatter}{body_left}");
-    }
+    let (frontmatter, body) = markdown.split_at(body_offset(markdown));
+    format!("{frontmatter}{}", strip_score_sections(body))
 }
 
-fn strip_once(body: &str) -> String {
+/// Removes every score section from `body`, a card without its frontmatter.
+/// A marker counts only on a line of its own. Where a section between two
+/// lines of text goes, a blank line stays, so the lines around it keep the
+/// Markdown blocks they were in: they never join into a paragraph, a setext
+/// heading or a table. Nothing that is left is a score section, so one pass
+/// removes them all.
+pub(super) fn strip_score_sections(body: &str) -> String {
     let lines = lines(body);
     let mut out = String::with_capacity(body.len());
     let mut at = 0;
     while let Some(line) = lines.get(at) {
-        at = if let Some(level) = score_heading_level(line) {
-            typed_section_end(&lines, at, level, &mut out)
-        } else if is_start_marker(line) {
-            rendered_block_end(&lines, at).map_or(at + 1, |end| {
-                out.push_str(after_end_marker(&lines[end]));
-                end + 1
-            })
-        } else if is_end_marker(line) {
-            out.push_str(after_end_marker(line));
-            at + 1
-        } else if let Some(end) = score_table_end(&lines, at) {
-            end
-        } else {
+        let Some(end) = section_end(&lines, at) else {
             out.push_str(line.raw);
-            at + 1
+            at += 1;
+            continue;
         };
+        if ends_in_text(&out) && lines.get(end).is_some_and(|next| !next.raw.trim().is_empty()) {
+            out.push_str(if line.raw.ends_with("\r\n") { "\r\n" } else { "\n" });
+        }
+        at = end;
     }
     out
+}
+
+/// The line after the score section that starts at `at`, if one does.
+fn section_end(lines: &[Line<'_>], at: usize) -> Option<usize> {
+    let line = &lines[at];
+    if let Some(level) = score_heading_level(line) {
+        Some(typed_section_end(lines, at, level))
+    } else if is_start_marker(line) {
+        Some(rendered_block_end(lines, at).map_or(at + 1, |end| end + 1))
+    } else if is_end_marker(line) {
+        Some(at + 1)
+    } else {
+        score_table_end(lines, at)
+    }
+}
+
+/// Whether the last line of `out` holds text.
+fn ends_in_text(out: &str) -> bool {
+    let without_break = out.strip_suffix('\n').unwrap_or(out);
+    without_break.rsplit('\n').next().is_some_and(|last| !last.trim().is_empty())
 }
 
 fn is_start_marker(line: &Line<'_>) -> bool {
     line.text() == Some(SCORE_MARKER_START)
 }
 
-/// Whether `line` starts with the end marker; text may follow it.
 fn is_end_marker(line: &Line<'_>) -> bool {
-    line.text().is_some_and(|text| text.starts_with(SCORE_MARKER_END))
-}
-
-/// What follows the end marker on its own line, with the line break, or
-/// nothing when the marker is alone.
-fn after_end_marker<'a>(line: &Line<'a>) -> &'a str {
-    let rest = line.raw.trim_start().strip_prefix(SCORE_MARKER_END).unwrap_or("");
-    if rest.trim().is_empty() { "" } else { rest }
+    line.text() == Some(SCORE_MARKER_END)
 }
 
 /// The level of a heading that names a score section. A document title that
@@ -106,12 +108,11 @@ fn rendered_block_end(lines: &[Line<'_>], start: usize) -> Option<usize> {
 
 /// The end of the score section typed under the heading at `start`: the next
 /// heading of its level or above (any heading, under a document title), a
-/// marker, or the end of the card.
-fn typed_section_end(lines: &[Line<'_>], start: usize, level: usize, out: &mut String) -> usize {
+/// marker, or the end of the card. An end marker belongs to the section.
+fn typed_section_end(lines: &[Line<'_>], start: usize, level: usize) -> usize {
     let ends_at = if level == 1 { 6 } else { level };
     for (i, line) in lines.iter().enumerate().skip(start + 1) {
         if is_end_marker(line) {
-            out.push_str(after_end_marker(line));
             return i + 1;
         }
         let closes = matches!(line.kind, LineKind::Heading { level, .. } if level <= ends_at);

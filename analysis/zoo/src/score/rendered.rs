@@ -1,16 +1,10 @@
-//! The parts of a rendered card that a later scoring reads back: the block
-//! markers around text copied from the index, and the lines that name
-//! evidence from the bundle's own files.
+//! The lines of a rendered card that a later scoring reads back as evidence
+//! from the bundle's own files.
 
 use std::fmt;
 
 use crate::index::MANIFEST;
 use crate::index::RelPath;
-
-/// Start marker around card text copied from the index entry.
-pub(super) const INDEX_MARKER_START: &str = "<!-- turbo-zoo:index:start -->";
-/// End marker around card text copied from the index entry.
-pub(super) const INDEX_MARKER_END: &str = "<!-- turbo-zoo:index:end -->";
 
 const REFERENCE_PREFIX: &str = "- Pinned manifest parity reference: ";
 const PROVENANCE_PREFIX: &str = "- Manifest head provenance receipt: ";
@@ -121,13 +115,6 @@ fn is_lower_hex(s: &str) -> bool {
     s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-/// Text of the index entry as one line of a card: its line breaks become
-/// spaces, and it can hold no HTML comment, so it cannot end the block it
-/// is written in.
-pub(super) fn index_text(s: &str) -> String {
-    s.split_whitespace().collect::<Vec<_>>().join(" ").replace("<!--", "&lt;!--")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -163,13 +150,5 @@ mod tests {
         ] {
             assert_eq!(EvidenceLine::parse(&line), None, "{line}");
         }
-    }
-
-    #[test]
-    fn index_text_stays_on_one_line_and_holds_no_comment() {
-        assert_eq!(
-            index_text("a\n\nb <!-- turbo-zoo:index:end --> < 5 ms"),
-            "a b &lt;!-- turbo-zoo:index:end --> < 5 ms"
-        );
     }
 }

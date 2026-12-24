@@ -1,8 +1,10 @@
 //! Deterministic evaluation of all five card quality score parts.
 
 use super::bundle::{ManifestEvidence, RecipeEvidence};
+use super::hf_card::{HfCardOptions, draft_card};
+use super::index_block::IndexText;
 use super::markdown::ParsedCard;
-use super::text::{has_incomplete_data_caveat, scan_prose_metric};
+use super::text::{UNCONFIRMED_SOURCE, has_incomplete_data_caveat, scan_prose_metric};
 use super::{
     CardEvidence, CardQualityScore, CardScorePart, EVAL_RECEIPTS_WEIGHT, HARDWARE_RECORDS_WEIGHT,
     LICENCE_AND_DATA_WEIGHT, METRICS_WEIGHT, RECIPE_CARD, RECIPE_GATE, REVISION_NOTES_WEIGHT, SCORE_MAX, ScorePartId,
@@ -10,14 +12,26 @@ use super::{
 use crate::index::{Artifact, Format, Kind, MANIFEST, TrainingData};
 use crate::licence::{Licence, LicenceClass};
 
+/// Points for named training data or source provenance.
+const FULL_DATA_PTS: u8 = 15;
+/// Points for provenance that is partial or carries a caveat.
+const PARTIAL_DATA_PTS: u8 = 8;
+
 pub(super) fn evaluate(artifact: &Artifact, evidence: &CardEvidence<'_>) -> CardQualityScore {
     let known_datasets: Vec<&str> = artifact.trained_on.iter().map(|t| t.name.as_str()).collect();
-    let card = evidence.card_markdown.map(|md| ParsedCard::parse(md, &known_datasets)).unwrap_or_default();
+    let card = evidence
+        .card_markdown
+        .map(|md| ParsedCard::parse(md, &known_datasets, &IndexText::of(artifact)))
+        .unwrap_or_default();
     let (manifest, recipe) = bundle_evidence(artifact, evidence, &card);
+    // The card the entry and its verified files render to notes a caveat
+    // whether or not a card was given, and a given card cannot unsay it.
+    let rendered = draft_card(artifact, &HfCardOptions { evidence: *evidence, ..Default::default() });
+    let caveat = has_incomplete_data_caveat(&rendered) || card.has_incomplete_data_caveat;
 
     let parts = [
         score_metrics(artifact, &card, &manifest, &recipe, &known_datasets),
-        score_licence_and_data(artifact, &card),
+        score_licence_and_data(artifact, &card, caveat),
         score_eval_receipts(artifact, &card, &manifest, &recipe),
         score_hardware_records(artifact, &card, &manifest),
         score_revision_notes(artifact, &card),
@@ -79,10 +93,11 @@ fn score_metrics(
     part(ScorePartId::Metrics, 0, why)
 }
 
-fn score_licence_and_data(artifact: &Artifact, card: &ParsedCard) -> CardScorePart {
+/// `caveat` tells whether the card the entry renders to, or the card given,
+/// notes an incomplete data disclosure. A score that counts one names it in
+/// words a card reads back as a caveat.
+fn score_licence_and_data(artifact: &Artifact, card: &ParsedCard, caveat: bool) -> CardScorePart {
     const OWN_LICENCE_PTS: u8 = 10;
-    const FULL_DATA_PTS: u8 = 15;
-    const PARTIAL_DATA_PTS: u8 = 8;
 
     let attr_text = artifact.attribution.as_deref().map(str::trim).unwrap_or("");
     let own_licence_ok = artifact.license.class() != LicenceClass::Refused
@@ -90,31 +105,14 @@ fn score_licence_and_data(artifact: &Artifact, card: &ParsedCard) -> CardScorePa
         && (!artifact.requires_attribution() || !attr_text.is_empty());
 
     let own_pts = if own_licence_ok { OWN_LICENCE_PTS } else { 0 };
-    let caveat = has_incomplete_data_caveat(attr_text) || card.has_incomplete_data_caveat;
-
+    let named = !attr_text.is_empty() || card.has_training_data_section;
     let (data_pts, data_note) = match artifact.kind {
-        Kind::Dataset => {
-            if !attr_text.is_empty() || card.has_training_data_section {
-                if caveat {
-                    (PARTIAL_DATA_PTS, "corpus provenance carries an unconfirmed-source caveat".to_owned())
-                } else {
-                    (FULL_DATA_PTS, "dataset source provenance named".to_owned())
-                }
-            } else {
-                (0, "no dataset source provenance recorded".to_owned())
-            }
+        Kind::Dataset if named => (data_pts(caveat), "dataset source provenance named".to_owned()),
+        Kind::Dataset => (0, "no dataset source provenance recorded".to_owned()),
+        Kind::Lexicon if artifact.trained_on.is_empty() && named => {
+            (data_pts(caveat), "hand-crafted lexicon provenance named".to_owned())
         }
-        Kind::Lexicon if artifact.trained_on.is_empty() => {
-            if !attr_text.is_empty() || card.has_training_data_section {
-                if caveat {
-                    (PARTIAL_DATA_PTS, "lexicon provenance carries an unconfirmed-source caveat".to_owned())
-                } else {
-                    (FULL_DATA_PTS, "hand-crafted lexicon provenance named".to_owned())
-                }
-            } else {
-                (0, "no lexicon source provenance recorded".to_owned())
-            }
-        }
+        Kind::Lexicon if artifact.trained_on.is_empty() => (0, "no lexicon source provenance recorded".to_owned()),
         Kind::Model | Kind::Head | Kind::Centroids | Kind::Lexicon => score_training_lineage(artifact, card, caveat),
     };
 
@@ -124,13 +122,16 @@ fn score_licence_and_data(artifact: &Artifact, card: &ParsedCard) -> CardScorePa
     } else {
         "missing or refused artifact licence/attribution".to_owned()
     };
-    part(ScorePartId::LicenceAndData, earned, format!("{lic_note}; {data_note}"))
+    let caveat_note = if caveat { format!("; disclosure incomplete, {UNCONFIRMED_SOURCE}") } else { String::new() };
+    part(ScorePartId::LicenceAndData, earned, format!("{lic_note}; {data_note}{caveat_note}"))
+}
+
+/// Points for provenance that is named, with or without a caveat.
+const fn data_pts(caveat: bool) -> u8 {
+    if caveat { PARTIAL_DATA_PTS } else { FULL_DATA_PTS }
 }
 
 fn score_training_lineage(artifact: &Artifact, card: &ParsedCard, caveat: bool) -> (u8, String) {
-    const FULL_DATA_PTS: u8 = 15;
-    const PARTIAL_DATA_PTS: u8 = 8;
-
     let all_valid = !artifact.trained_on.is_empty()
         && artifact.trained_on.iter().all(|t| {
             !t.name.trim().is_empty()
@@ -144,28 +145,21 @@ fn score_training_lineage(artifact: &Artifact, card: &ParsedCard, caveat: bool) 
     let card_names_dataset = card.has_training_data_section || !card.frontmatter_datasets.is_empty();
 
     if all_valid && (!concrete_datasets.is_empty() || card_names_dataset) {
-        if caveat {
-            let first =
-                concrete_datasets.first().map(|t| t.name.as_str()).unwrap_or(artifact.trained_on[0].name.as_str());
-            (PARTIAL_DATA_PTS, format!("trained on {first}, with incomplete upstream disclosure noted"))
+        let names: Vec<String> =
+            concrete_datasets.iter().take(2).map(|t| format!("{} ({})", t.name, t.license)).collect();
+        let summary = if names.is_empty() {
+            "training dataset named on card".to_owned()
         } else {
-            let names: Vec<String> =
-                concrete_datasets.iter().take(2).map(|t| format!("{} ({})", t.name, t.license)).collect();
-            let summary = if names.is_empty() {
-                "training dataset named on card".to_owned()
-            } else {
-                format!("trained on {}", names.join(", "))
-            };
-            (FULL_DATA_PTS, summary)
-        }
+            format!("trained on {}", names.join(", "))
+        };
+        (data_pts(caveat), summary)
     } else if all_valid {
         (
             PARTIAL_DATA_PTS,
             format!("base lineage {} named without an explicit training corpus", artifact.trained_on[0].name),
         )
     } else if card_names_dataset {
-        let pts = if caveat { PARTIAL_DATA_PTS } else { FULL_DATA_PTS };
-        (pts, "training dataset named on card".to_owned())
+        (data_pts(caveat), "training dataset named on card".to_owned())
     } else if artifact.format == Format::Sentencepiece && artifact.component.is_none() {
         (0, "standalone tokenizer entry lists no training corpus".to_owned())
     } else {

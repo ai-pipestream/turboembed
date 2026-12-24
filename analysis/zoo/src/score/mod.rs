@@ -22,6 +22,7 @@
 mod bundle;
 mod frontmatter;
 mod hf_card;
+mod index_block;
 mod markdown;
 mod rendered;
 mod rules;

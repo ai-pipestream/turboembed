@@ -1216,17 +1216,30 @@ documentation and measurement completeness, never model quality itself.
 
 The score is always computed from the `Artifact` index entry and optional
 verified card or bundle files (`README.md`, `manifest.json`, `card.json`,
-`gate.json`); no manual score field exists in `zoo.json`. Three parts of a
-Markdown card are not read as evidence:
+`gate.json`); no manual score field exists in `zoo.json`. A card's YAML
+frontmatter is the block it opens with as given, found before anything is
+taken out of it. Three parts of a Markdown card are not read as evidence:
 
 - A `## Card Quality Score` section, rendered or typed, and any table with
-  its `Part`, `Score`, `Weight` and `Details` columns. Rendering a card again
-  replaces the section and keeps the text around it byte for byte.
+  its `Part`, `Score`, `Weight` and `Details` columns. A score marker counts
+  only on a line of its own; text after it on the same line is text. Rendering
+  a card again replaces the section and keeps the text around it byte for
+  byte, with a blank line where a section stood between two lines of text so
+  they never join into one paragraph, heading or table.
 - The file table under `## Files`.
 - Text copied from the index entry, which a rendered card puts between
   `<!-- turbo-zoo:index:start -->` and `<!-- turbo-zoo:index:end -->`. The
   entry is scored itself, so its description, attribution and revision
-  reasons count once and only for what they are.
+  reasons count once and only for what they are. A block counts as copied
+  only when it is closed and holds exactly what the renderer writes there for
+  the entry; markers around any other text, or left open, are comments like
+  any other.
+
+An incomplete-disclosure caveat is read everywhere: in the card the entry and
+its verified files render to, and anywhere in a given card, frontmatter,
+tables, score sections and copied text included. A caveat only takes points
+away, so no marker or section can hide one, and a score that counts one says
+so in its `licence_and_data` details, which a rewritten card reads back.
 
 A verified `manifest.json`, `card.json` or `gate.json` speaks for itself: a
 card cannot add to what the file says. A rendered card also names what it

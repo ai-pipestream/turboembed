@@ -5,8 +5,13 @@
 #[cfg(feature = "http")]
 #[path = "card_scores/cli.rs"]
 mod cli;
+#[cfg(feature = "http")]
+#[path = "card_scores/cli_forgery.rs"]
+mod cli_forgery;
 #[path = "card_scores/evidence.rs"]
 mod evidence;
+#[path = "card_scores/forgery.rs"]
+mod forgery;
 #[path = "card_scores/regressions.rs"]
 mod regressions;
 #[path = "card_scores/strip.rs"]

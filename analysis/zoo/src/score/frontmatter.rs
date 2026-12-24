@@ -16,6 +16,12 @@ pub(super) fn body_offset(markdown: &str) -> usize {
     frontmatter_bounds(markdown).map_or(bom_len, |(_, _, body_start)| body_start)
 }
 
+/// Whether `markdown` opens with a closed `--- ... ---` YAML frontmatter
+/// block, after any UTF-8 BOM.
+pub(super) fn opens_with_frontmatter(markdown: &str) -> bool {
+    frontmatter_bounds(markdown).is_some()
+}
+
 fn frontmatter_bounds(markdown: &str) -> Option<(usize, usize, usize)> {
     let trimmed = markdown.strip_prefix('\u{feff}').unwrap_or(markdown);
     let bom_len = markdown.len() - trimmed.len();

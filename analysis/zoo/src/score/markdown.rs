@@ -1,8 +1,9 @@
 //! Structural parser for Hugging Face model card Markdown (`README.md`).
 
 use super::frontmatter::parse_frontmatter;
-use super::rendered::{EvidenceLine, INDEX_MARKER_END, INDEX_MARKER_START};
-use super::strip::{strip_html_comments_inline, strip_rendered_score_section};
+use super::index_block::IndexText;
+use super::rendered::EvidenceLine;
+use super::strip::{strip_html_comments_inline, strip_score_sections};
 use super::structure::{LineKind, is_separator_row, lines, split_pipe_row};
 use super::text::{
     MetricFinding, clean_number_token, contains_pinned_digest, contains_token_phrase, find_hardware_device,
@@ -20,6 +21,9 @@ pub(super) struct ParsedCard {
     pub has_unpaired_metric: bool,
     pub frontmatter_datasets: Vec<String>,
     pub has_training_data_section: bool,
+    /// Whether the card says anywhere, score sections and copied index text
+    /// included, that its data disclosure is incomplete. A caveat takes
+    /// points away, so no marker or section can hide one.
     pub has_incomplete_data_caveat: bool,
     pub receipt_links: Vec<String>,
     pub receipt_has_digest: bool,
@@ -31,14 +35,17 @@ pub(super) struct ParsedCard {
 }
 
 impl ParsedCard {
-    pub fn parse(raw_markdown: &str, known_datasets: &[&str]) -> Self {
-        let cleaned = strip_rendered_score_section(raw_markdown);
-        let mut card = ParsedCard::default();
-        let body = parse_frontmatter(&cleaned, &mut card);
+    /// Reads `raw_markdown`. Its frontmatter is found once, in the card as
+    /// given, before score sections come out of the body; `index` is the
+    /// text a card rendered for the artifact copies from its index entry.
+    pub fn parse(raw_markdown: &str, known_datasets: &[&str], index: &IndexText) -> Self {
+        let mut card =
+            ParsedCard { has_incomplete_data_caveat: has_incomplete_data_caveat(raw_markdown), ..Default::default() };
+        let body = strip_score_sections(parse_frontmatter(raw_markdown, &mut card));
         let fm_owned = card.frontmatter_datasets.clone();
         let mut all_datasets: Vec<&str> = known_datasets.to_vec();
         all_datasets.extend(fm_owned.iter().map(String::as_str));
-        parse_markdown_body(body, &all_datasets, &mut card);
+        parse_markdown_body(&body, &all_datasets, index, &mut card);
         card
     }
 }
@@ -92,35 +99,37 @@ fn classify_heading(title: &str) -> SectionKind {
     }
 }
 
-fn parse_markdown_body(body: &str, known_datasets: &[&str], card: &mut ParsedCard) {
+fn parse_markdown_body(body: &str, known_datasets: &[&str], index: &IndexText, card: &mut ParsedCard) {
     let mut section = SectionKind::Other;
     let mut section_eval_hint: Option<String> = None;
     let mut table_lines: Vec<&str> = Vec::new();
-    let mut in_index_block = false;
+    let lines = lines(body);
+    let mut at = 0;
 
-    for line in &lines(body) {
+    while let Some(line) = lines.get(at) {
         let text = line.raw.trim();
         if line.kind == LineKind::Text && text.starts_with('|') && text.ends_with('|') && text.len() > 2 {
-            if !in_index_block {
-                table_lines.push(text);
-            }
+            table_lines.push(text);
+            at += 1;
             continue;
         }
         flush_table(&mut table_lines, section, section_eval_hint.as_deref(), known_datasets, card);
+        if let Some(end) = index.block_end(&lines, at) {
+            at = end + 1;
+            continue;
+        }
         match &line.kind {
             LineKind::Heading { title, .. } => {
                 section = classify_heading(title);
                 section_eval_hint =
                     if section == SectionKind::Files { None } else { find_named_eval(title, known_datasets) };
-                in_index_block = false;
             }
-            LineKind::Text if text == INDEX_MARKER_START => in_index_block = true,
-            LineKind::Text if text == INDEX_MARKER_END => in_index_block = false,
-            LineKind::Text if !text.is_empty() && !in_index_block && section != SectionKind::Files => {
+            LineKind::Text if !text.is_empty() && section != SectionKind::Files => {
                 inspect_content_line(text, section, &mut section_eval_hint, known_datasets, card);
             }
             LineKind::Text | LineKind::Fenced { .. } | LineKind::HeadingRest => {}
         }
+        at += 1;
     }
     flush_table(&mut table_lines, section, section_eval_hint.as_deref(), known_datasets, card);
 }
@@ -149,7 +158,6 @@ fn inspect_content_line(
         card.evidence_lines.push(evidence);
         return;
     }
-    card.has_incomplete_data_caveat |= has_incomplete_data_caveat(line);
     if section_eval_hint.is_none() {
         *section_eval_hint = find_named_eval(line, known_datasets);
     }

@@ -4,14 +4,17 @@
 use std::fmt::Write as _;
 
 use super::bundle::{ManifestEvidence, RecipeEvidence};
-use super::frontmatter::{body_offset, write_frontmatter};
-use super::rendered::{EvidenceLine, INDEX_MARKER_END, INDEX_MARKER_START, index_text};
-use super::strip::strip_rendered_score_section;
+use super::frontmatter::{body_offset, opens_with_frontmatter, write_frontmatter};
+use super::index_block::{
+    evaluation, hardware_targets, index_eval_rows, index_text, licence_and_data, overview, pinned_reference, revisions,
+    write_index_block,
+};
+use super::rendered::EvidenceLine;
+use super::strip::strip_score_sections;
 use super::structure::{LineKind, lines};
-use super::text::{MetricFinding, parse_assembled_attribution_metrics, scan_prose_metric};
+use super::text::MetricFinding;
 use super::{CardEvidence, CardQualityScore, SCORE_MARKER_END, SCORE_MARKER_START};
 use crate::index::Artifact;
-use crate::licence::{Licence, LocalOnlyReason, Policy};
 
 /// One evaluation table row for a rendered Hugging Face model card.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -100,11 +103,10 @@ pub fn upsert_score_section_with(
     existing_markdown: &str,
     evidence: &CardEvidence<'_>,
 ) -> (CardQualityScore, String) {
-    let stripped = strip_rendered_score_section(existing_markdown);
-    let combined = CardEvidence { card_markdown: Some(&stripped), from_cache: false, ..*evidence };
+    let combined = CardEvidence { card_markdown: Some(existing_markdown), from_cache: false, ..*evidence };
     let score = artifact.card_quality_score_with(&combined);
-    let block = render_score_section(&score);
-    let merged = splice_score_block(&stripped, &block);
+    let (front, body) = existing_markdown.split_at(body_offset(existing_markdown));
+    let merged = splice_score_block(front, &strip_score_sections(body), &render_score_section(&score));
     (score, merged)
 }
 
@@ -112,6 +114,17 @@ pub fn upsert_score_section_with(
 /// `options`, computing [`CardQualityScore`] from the substantive card and
 /// `options.evidence` before inserting `## Card Quality Score`.
 pub fn render_hugging_face_card(artifact: &Artifact, options: &HfCardOptions<'_>) -> (CardQualityScore, String) {
+    let draft = draft_card(artifact, options);
+    let eval_evidence = CardEvidence { card_markdown: Some(&draft), from_cache: false, ..options.evidence };
+    let score = artifact.card_quality_score_with(&eval_evidence);
+    let (front, body) = draft.split_at(body_offset(&draft));
+    let full = splice_score_block(front, body, &render_score_section(&score));
+    (score, full)
+}
+
+/// The card [`render_hugging_face_card`] writes for `artifact` and `options`,
+/// without its score section.
+pub(super) fn draft_card(artifact: &Artifact, options: &HfCardOptions<'_>) -> String {
     let manifest = options.evidence.manifest_json.map(ManifestEvidence::parse).unwrap_or_default();
     let recipe = RecipeEvidence::parse(options.evidence.card_json, options.evidence.gate_json);
     let recorded = recorded_eval_rows(options, &manifest, &recipe);
@@ -126,31 +139,18 @@ pub fn render_hugging_face_card(artifact: &Artifact, options: &HfCardOptions<'_>
         let _ = writeln!(draft);
     } else if !from_index.is_empty() {
         let _ = writeln!(draft, "## Evaluation\n");
-        write_index_block(&mut draft, |out| write_evaluation_table(out, &from_index));
+        write_index_block(&mut draft, &evaluation(&from_index));
     }
-    write_licence_and_data_section(&mut draft, artifact);
+    let _ = writeln!(draft, "## Licence and Training Data\n");
+    write_index_block(&mut draft, &licence_and_data(artifact));
     write_receipts_section(&mut draft, artifact, options, &manifest, &recipe);
     write_hardware_section(&mut draft, artifact, options, &manifest);
     write_revisions_section(&mut draft, artifact, options);
     write_files_section(&mut draft, artifact);
-
-    let eval_evidence = CardEvidence { card_markdown: Some(&draft), from_cache: false, ..options.evidence };
-    let score = artifact.card_quality_score_with(&eval_evidence);
-    let block = render_score_section(&score);
-    let full = splice_score_block(&draft, &block);
-    (score, full)
+    draft
 }
 
-/// Writes what `write` writes between the index markers, under the last
-/// heading written; a heading of its own would end the block. The index entry
-/// is scored itself, so a later scoring of the card skips the block.
-fn write_index_block(out: &mut String, write: impl FnOnce(&mut String)) {
-    let _ = writeln!(out, "{INDEX_MARKER_START}");
-    write(out);
-    let _ = writeln!(out, "{INDEX_MARKER_END}\n");
-}
-
-fn metric_to_eval_row(m: MetricFinding, default_split: &str) -> HfEvalRow {
+pub(super) fn metric_to_eval_row(m: MetricFinding, default_split: &str) -> HfEvalRow {
     HfEvalRow {
         head: m.head,
         dataset: m.eval_name,
@@ -176,49 +176,12 @@ fn recorded_eval_rows(
     recipe.metric.iter().cloned().map(|m| metric_to_eval_row(m, "held-out")).collect()
 }
 
-/// The metrics the index entry's own text names.
-fn index_eval_rows(artifact: &Artifact) -> Vec<HfEvalRow> {
-    let known: Vec<&str> = artifact.trained_on.iter().map(|t| t.name.as_str()).collect();
-    for text in [artifact.attribution.as_deref(), artifact.description.as_deref()].into_iter().flatten() {
-        let parsed = parse_assembled_attribution_metrics(text);
-        if !parsed.is_empty() {
-            return parsed.into_iter().map(|m| metric_to_eval_row(m, "test")).collect();
-        }
-        if let Some(m) = scan_prose_metric(text, &known).0 {
-            return vec![metric_to_eval_row(m, "held-out")];
-        }
-    }
-    Vec::new()
-}
-
 fn write_overview(out: &mut String, a: &Artifact) {
     let _ = writeln!(out, "# {}\n", index_text(&a.effective_title()));
-    write_index_block(out, |out| {
-        let _ = writeln!(
-            out,
-            "{}\n\n- **Zoo ID**: `{}`\n- **Version**: `{}`\n- **Kind / Format**: `{}` / `{}`",
-            index_paragraph(&a.summary_description()),
-            a.id,
-            a.display_version(),
-            a.kind,
-            a.format
-        );
-        if let Some(comp) = a.component {
-            let _ = writeln!(out, "- **Component**: `{comp}` ({})", comp.label());
-        }
-        let _ = writeln!(out, "- **Licence Class**: `{}`", a.class);
-    });
+    write_index_block(out, &overview(a));
 }
 
-/// Index text as a paragraph of its own: a leading mark that would open a
-/// heading, a table, a quote or a code fence is escaped.
-fn index_paragraph(s: &str) -> String {
-    let text = index_text(s);
-    let opens_block = text.starts_with(['#', '|', '>']) || text.starts_with("```") || text.starts_with("~~~");
-    if opens_block { format!("\\{text}") } else { text }
-}
-
-fn write_evaluation_table(out: &mut String, rows: &[HfEvalRow]) {
+pub(super) fn write_evaluation_table(out: &mut String, rows: &[HfEvalRow]) {
     let _ = writeln!(out, "| Head | Dataset | Split | Metric | Score | Baseline |\n|---|---|---|---|---:|---:|");
     for r in rows {
         let _ = writeln!(
@@ -234,42 +197,6 @@ fn write_evaluation_table(out: &mut String, rows: &[HfEvalRow]) {
     }
 }
 
-fn write_licence_and_data_section(out: &mut String, artifact: &Artifact) {
-    let _ = writeln!(out, "## Licence and Training Data\n");
-    write_index_block(out, |out| write_licence_and_data(out, artifact));
-}
-
-fn write_licence_and_data(out: &mut String, artifact: &Artifact) {
-    let _ = writeln!(
-        out,
-        "- **Artifact licence**: `{}` ({})\n- **Computed class**: `{}`",
-        artifact.license, artifact.license_terms, artifact.class
-    );
-    if !artifact.trained_on.is_empty() {
-        let _ = writeln!(out, "\n| Source / Dataset | Licence | Terms |\n|---|---|---|");
-        for t in &artifact.trained_on {
-            let _ = writeln!(out, "| {} | `{}` | {} |", escape_pipe(&t.name), t.license, t.license_terms);
-        }
-    }
-    if let Some(attr) = &artifact.attribution {
-        let _ = writeln!(out, "\n**Attribution**: {}", index_text(attr));
-    }
-    let reqs = artifact.licences_to_accept(Policy::default());
-    if !reqs.is_empty() {
-        let _ = writeln!(out);
-        for r in reqs {
-            let _ = writeln!(out, "- **Accept before fetch**: `turbo-zoo accept {}` ({})", r.licence, r.text);
-        }
-    }
-    let mut reasons: Vec<LocalOnlyReason> = Vec::new();
-    for reason in artifact.licences().filter_map(Licence::local_only) {
-        if !reasons.contains(&reason) {
-            let _ = writeln!(out, "- **Local-only policy**: {} {}", reason.terms(), reason.policy());
-            reasons.push(reason);
-        }
-    }
-}
-
 fn write_receipts_section(
     out: &mut String,
     artifact: &Artifact,
@@ -277,7 +204,7 @@ fn write_receipts_section(
     manifest: &ManifestEvidence,
     recipe: &RecipeEvidence,
 ) {
-    let pinned = artifact.files.iter().find(|f| f.path.as_str() == "reference/reference.safetensors");
+    let pinned = pinned_reference(artifact);
     let mut evidence = Vec::new();
     if let Some(path) = manifest.reference_file.clone().filter(|_| pinned.is_none()) {
         evidence.push(EvidenceLine::ManifestReference { path, sha256: manifest.reference_sha256.clone() });
@@ -298,10 +225,8 @@ fn write_receipts_section(
         return;
     }
     let _ = writeln!(out, "## Evaluation Receipts\n");
-    if let Some(f) = pinned {
-        write_index_block(out, |out| {
-            let _ = writeln!(out, "- Pinned parity reference `{}` (sha256 `{}`)", f.path, f.sha256);
-        });
+    if let Some(line) = &pinned {
+        write_index_block(out, line);
     }
     for link in options.receipt_links {
         let mut line = format!("- {}: `{}`", link.label, link.path_or_url);
@@ -325,14 +250,8 @@ fn write_hardware_section(
     options: &HfCardOptions<'_>,
     manifest: &ManifestEvidence,
 ) {
-    let compiled: Vec<&str> = artifact
-        .files
-        .iter()
-        .map(|f| f.path.as_str())
-        .filter(|p| p.ends_with(".hef") || p.starts_with("openvino/") || p.ends_with(".xml"))
-        .collect();
-    let in_index = !compiled.is_empty() || artifact.device_tier.is_some();
-    if options.hardware_rows.is_empty() && !in_index && manifest.backends.is_empty() {
+    let targets = hardware_targets(artifact);
+    if options.hardware_rows.is_empty() && targets.is_none() && manifest.backends.is_empty() {
         return;
     }
     let _ = writeln!(out, "## Hardware Records\n");
@@ -354,15 +273,8 @@ fn write_hardware_section(
     if !manifest.backends.is_empty() {
         let _ = writeln!(out, "{}\n", EvidenceLine::ManifestBackends(manifest.backends.clone()));
     }
-    if in_index {
-        write_index_block(out, |out| {
-            for path in compiled {
-                let _ = writeln!(out, "- Compiled target artifact: `{path}`");
-            }
-            if let Some(tier) = artifact.device_tier {
-                let _ = writeln!(out, "- Declared device tier: `{tier}`");
-            }
-        });
+    if let Some(targets) = &targets {
+        write_index_block(out, targets);
     }
 }
 
@@ -371,12 +283,8 @@ fn write_revisions_section(out: &mut String, artifact: &Artifact, options: &HfCa
         return;
     }
     let _ = writeln!(out, "## Revision Notes\n");
-    if !artifact.revisions.is_empty() {
-        write_index_block(out, |out| {
-            for rev in &artifact.revisions {
-                let _ = writeln!(out, "- **{}** (`{}`): {}", rev.date, artifact.version, index_text(&rev.reason));
-            }
-        });
+    if let Some(revisions) = revisions(artifact) {
+        write_index_block(out, &revisions);
     }
     for note in options.revision_notes {
         match &note.commit {
@@ -398,35 +306,22 @@ fn write_files_section(out: &mut String, artifact: &Artifact) {
     }
 }
 
-/// Puts `score_block` before the first section after the card's title. A
-/// card with no such section gets it at the end, but not inside a code
-/// fence that never closes.
-fn splice_score_block(stripped: &str, score_block: &str) -> String {
-    let mut pos = body_offset(stripped);
-    let mut insert_at = None;
-    let mut open_fence_at = None;
-    let mut saw_title = false;
-    for line in lines(&stripped[pos..]) {
-        match line.kind {
-            LineKind::Fenced { open: true } => _ = open_fence_at.get_or_insert(pos),
-            LineKind::Fenced { open: false } => open_fence_at = None,
-            LineKind::Heading { level: 1, .. } if !saw_title => saw_title = true,
-            LineKind::Heading { level: 1 | 2, .. } => {
-                insert_at = Some(pos);
-                break;
-            }
-            _ => {}
-        }
-        pos += line.raw.len();
-    }
-
-    let at = insert_at.or(open_fence_at).unwrap_or(stripped.len());
-    let head = stripped[..at].trim_end_matches(['\r', '\n']);
-    let tail = stripped[at..].trim_start_matches(['\r', '\n']);
-    let mut out = String::with_capacity(stripped.len() + score_block.len() + 4);
-    out.push_str(head);
+/// Puts `score_block` into the card whose frontmatter, as read before any
+/// score section was taken out, is `front` and whose body is `body`. A card
+/// with no frontmatter whose body opens like frontmatter gets the block
+/// first, so that body is never read as frontmatter once the card is read
+/// again; any other card gets it where [`insertion_point`] says.
+fn splice_score_block(front: &str, body: &str, score_block: &str) -> String {
+    let opens_like_frontmatter = front.trim_start_matches('\u{feff}').is_empty()
+        && opens_with_frontmatter(body.trim_start_matches(['\r', '\n']));
+    let at = if opens_like_frontmatter { 0 } else { insertion_point(body) };
+    let tail = body[at..].trim_start_matches(['\r', '\n']);
+    let mut out = String::with_capacity(front.len() + body.len() + score_block.len() + 4);
+    out.push_str(front);
+    out.push_str(&body[..at]);
+    out.truncate(out.trim_end_matches(['\r', '\n']).len());
     // A byte order mark alone is no text to set the block apart from.
-    if !head.trim_start_matches('\u{feff}').is_empty() {
+    if !out.trim_start_matches('\u{feff}').is_empty() {
         out.push_str("\n\n");
     }
     out.push_str(score_block.trim_end_matches('\n'));
@@ -441,7 +336,27 @@ fn splice_score_block(stripped: &str, score_block: &str) -> String {
     out
 }
 
-fn escape_pipe(s: &str) -> String {
+/// Where the score block goes in `body`: before the first section after the
+/// card's title. A card with no such section gets it at the end, but not
+/// inside a code fence that never closes.
+fn insertion_point(body: &str) -> usize {
+    let mut pos = 0;
+    let mut open_fence_at = None;
+    let mut saw_title = false;
+    for line in lines(body) {
+        match line.kind {
+            LineKind::Fenced { open: true } => _ = open_fence_at.get_or_insert(pos),
+            LineKind::Fenced { open: false } => open_fence_at = None,
+            LineKind::Heading { level: 1, .. } if !saw_title => saw_title = true,
+            LineKind::Heading { level: 1 | 2, .. } => return pos,
+            _ => {}
+        }
+        pos += line.raw.len();
+    }
+    open_fence_at.unwrap_or(body.len())
+}
+
+pub(super) fn escape_pipe(s: &str) -> String {
     s.replace('|', "\\|").replace("\r\n", " ").replace(['\r', '\n'], " ")
 }
 

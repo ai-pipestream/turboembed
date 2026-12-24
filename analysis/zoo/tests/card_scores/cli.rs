@@ -9,7 +9,7 @@ use turbo_zoo::{CatalogScoreReport, Index, Sha256, Sha512};
 
 use super::scratch;
 
-fn zoo(home: &Path, args: &[&str]) -> Output {
+pub(super) fn zoo(home: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_turbo-zoo"))
         .args(args)
         .env("TURBO_ZOO_HOME", home)
@@ -18,7 +18,7 @@ fn zoo(home: &Path, args: &[&str]) -> Output {
         .unwrap()
 }
 
-fn text(bytes: &[u8]) -> String {
+pub(super) fn text(bytes: &[u8]) -> String {
     String::from_utf8(bytes.to_vec()).unwrap()
 }
 
