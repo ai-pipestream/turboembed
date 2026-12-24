@@ -43,16 +43,24 @@ impl Parser {
         self.times.clear();
         self.starts.resize(n + 1, 0);
         self.starts[n] = 0;
-        let covered_lex: Vec<(usize, usize)> = covered
+        let mut covered_lex: Vec<(usize, usize)> = covered
             .iter()
             .map(|&[start, end]| {
                 let lex = &self.lexed.lexemes;
                 (lex.partition_point(|l| l.end <= start), lex.partition_point(|l| l.start < end))
             })
             .collect();
+        covered_lex.sort_unstable();
+        // The covered spans do not overlap and `s` only falls, so the last
+        // span that starts at or before `s` only moves back: one step per
+        // lexeme, however many literals the text holds.
+        let mut cover = covered_lex.len();
         let rules = self.grammar.rules();
         for s in (0..n).rev() {
-            if covered_lex.iter().any(|&(lo, hi)| lo <= s && s < hi) {
+            while cover > 0 && covered_lex[cover - 1].0 > s {
+                cover -= 1;
+            }
+            if cover > 0 && s < covered_lex[cover - 1].1 {
                 self.starts[s] = word_bit(self.lexed.word(s));
                 continue;
             }
