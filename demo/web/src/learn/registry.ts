@@ -5,8 +5,9 @@
 
 import type { Figure, Recipe } from "./contract.js";
 import { embed } from "./runs/embed.js";
+import { models } from "./runs/models.js";
 
-export const RUNS: Record<string, Recipe> = { embed };
+export const RUNS: Record<string, Recipe> = { embed, models };
 
 export const FIGURES: Record<string, Figure> = {};
 

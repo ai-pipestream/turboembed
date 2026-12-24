@@ -1,5 +1,14 @@
 // Built by scripts/build-web.sh from demo/web/src; do not edit.
 var __defProp = Object.defineProperty;
+var __getOwnPropNames = Object.getOwnPropertyNames;
+var __esm = (fn, res, err) => function __init() {
+  if (err) throw err[0];
+  try {
+    return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
+  } catch (e) {
+    throw err = [e], e;
+  }
+};
 var __export = (target, all) => {
   for (var name in all)
     __defProp(target, name, { get: all[name], enumerable: true });
@@ -42,16 +51,21 @@ function protoCamelCase(snakeCase) {
 function protoSnakeCase(lowerCamelCase) {
   return lowerCamelCase.replace(/[A-Z]/g, (letter) => "_" + letter.toLowerCase());
 }
-var reservedObjectProperties = /* @__PURE__ */ new Set([
-  // names reserved by JavaScript
-  "constructor",
-  "toString",
-  "toJSON",
-  "valueOf"
-]);
 function safeObjectProperty(name) {
   return reservedObjectProperties.has(name) ? name + "$" : name;
 }
+var reservedObjectProperties;
+var init_names = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/reflect/names.js"() {
+    reservedObjectProperties = /* @__PURE__ */ new Set([
+      // names reserved by JavaScript
+      "constructor",
+      "toString",
+      "toJSON",
+      "valueOf"
+    ]);
+  }
+});
 
 // demo/web/node_modules/@bufbuild/protobuf/dist/esm/wire/varint.js
 function varint64read() {
@@ -93,17 +107,16 @@ function varint64read() {
   }
   throw new Error("invalid varint");
 }
-var TWO_PWR_32_DBL = 4294967296;
-function int64FromString(dec) {
-  const minus = dec[0] === "-";
+function int64FromString(dec3) {
+  const minus = dec3[0] === "-";
   if (minus) {
-    dec = dec.slice(1);
+    dec3 = dec3.slice(1);
   }
   const base2 = 1e6;
   let lowBits = 0;
   let highBits = 0;
   function add1e6digit(begin, end) {
-    const digit1e6 = Number(dec.slice(begin, end));
+    const digit1e6 = Number(dec3.slice(begin, end));
     highBits *= base2;
     lowBits = lowBits * base2 + digit1e6;
     if (lowBits >= TWO_PWR_32_DBL) {
@@ -163,10 +176,6 @@ function negate(lowBits, highBits) {
   }
   return newBits(lowBits, highBits);
 }
-var decimalFrom1e7WithLeadingZeros = (digit1e7) => {
-  const partial = String(digit1e7);
-  return "0000000".slice(partial.length) + partial;
-};
 function varint32write(value, bytes3) {
   if (value >>> 0 < 128) {
     bytes3.push(value);
@@ -220,9 +229,18 @@ function varint32read() {
   this.assertBounds();
   return result2 >>> 0;
 }
+var TWO_PWR_32_DBL, decimalFrom1e7WithLeadingZeros;
+var init_varint = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/wire/varint.js"() {
+    TWO_PWR_32_DBL = 4294967296;
+    decimalFrom1e7WithLeadingZeros = (digit1e7) => {
+      const partial = String(digit1e7);
+      return "0000000".slice(partial.length) + partial;
+    };
+  }
+});
 
 // demo/web/node_modules/@bufbuild/protobuf/dist/esm/proto-int64.js
-var protoInt64 = /* @__PURE__ */ makeInt64Support();
 function makeInt64Support() {
   const dv = new DataView(new ArrayBuffer(8));
   const ok = typeof BigInt === "function" && typeof dv.getBigInt64 === "function" && typeof dv.getBigUint64 === "function" && typeof dv.setBigInt64 === "function" && typeof dv.setBigUint64 === "function" && (!!globalThis.Deno || !!globalThis.Bun || typeof process != "object" || typeof process.env != "object" || process.env.BUF_BIGINT_DISABLE !== "1");
@@ -323,26 +341,37 @@ function assertUInt64String(value) {
     throw new Error("invalid uint64: " + value);
   }
 }
+var protoInt64;
+var init_proto_int64 = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/proto-int64.js"() {
+    init_varint();
+    protoInt64 = /* @__PURE__ */ makeInt64Support();
+  }
+});
 
 // demo/web/node_modules/@bufbuild/protobuf/dist/esm/descriptors.js
 var ScalarType;
-(function(ScalarType2) {
-  ScalarType2[ScalarType2["DOUBLE"] = 1] = "DOUBLE";
-  ScalarType2[ScalarType2["FLOAT"] = 2] = "FLOAT";
-  ScalarType2[ScalarType2["INT64"] = 3] = "INT64";
-  ScalarType2[ScalarType2["UINT64"] = 4] = "UINT64";
-  ScalarType2[ScalarType2["INT32"] = 5] = "INT32";
-  ScalarType2[ScalarType2["FIXED64"] = 6] = "FIXED64";
-  ScalarType2[ScalarType2["FIXED32"] = 7] = "FIXED32";
-  ScalarType2[ScalarType2["BOOL"] = 8] = "BOOL";
-  ScalarType2[ScalarType2["STRING"] = 9] = "STRING";
-  ScalarType2[ScalarType2["BYTES"] = 12] = "BYTES";
-  ScalarType2[ScalarType2["UINT32"] = 13] = "UINT32";
-  ScalarType2[ScalarType2["SFIXED32"] = 15] = "SFIXED32";
-  ScalarType2[ScalarType2["SFIXED64"] = 16] = "SFIXED64";
-  ScalarType2[ScalarType2["SINT32"] = 17] = "SINT32";
-  ScalarType2[ScalarType2["SINT64"] = 18] = "SINT64";
-})(ScalarType || (ScalarType = {}));
+var init_descriptors = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/descriptors.js"() {
+    (function(ScalarType2) {
+      ScalarType2[ScalarType2["DOUBLE"] = 1] = "DOUBLE";
+      ScalarType2[ScalarType2["FLOAT"] = 2] = "FLOAT";
+      ScalarType2[ScalarType2["INT64"] = 3] = "INT64";
+      ScalarType2[ScalarType2["UINT64"] = 4] = "UINT64";
+      ScalarType2[ScalarType2["INT32"] = 5] = "INT32";
+      ScalarType2[ScalarType2["FIXED64"] = 6] = "FIXED64";
+      ScalarType2[ScalarType2["FIXED32"] = 7] = "FIXED32";
+      ScalarType2[ScalarType2["BOOL"] = 8] = "BOOL";
+      ScalarType2[ScalarType2["STRING"] = 9] = "STRING";
+      ScalarType2[ScalarType2["BYTES"] = 12] = "BYTES";
+      ScalarType2[ScalarType2["UINT32"] = 13] = "UINT32";
+      ScalarType2[ScalarType2["SFIXED32"] = 15] = "SFIXED32";
+      ScalarType2[ScalarType2["SFIXED64"] = 16] = "SFIXED64";
+      ScalarType2[ScalarType2["SINT32"] = 17] = "SINT32";
+      ScalarType2[ScalarType2["SINT64"] = 18] = "SINT64";
+    })(ScalarType || (ScalarType = {}));
+  }
+});
 
 // demo/web/node_modules/@bufbuild/protobuf/dist/esm/reflect/scalar.js
 function scalarZeroValue(type, longAsString) {
@@ -381,10 +410,14 @@ function isScalarZeroValue(type, value) {
       return value == 0;
   }
 }
+var init_scalar = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/reflect/scalar.js"() {
+    init_proto_int64();
+    init_descriptors();
+  }
+});
 
 // demo/web/node_modules/@bufbuild/protobuf/dist/esm/reflect/unsafe.js
-var IMPLICIT = 2;
-var unsafeLocal = /* @__PURE__ */ Symbol.for("reflect unsafe local");
 function unsafeOneofCase(target, oneof) {
   const c = target[oneof.localName].case;
   if (c === void 0) {
@@ -435,8 +468,8 @@ function unsafeSet(target, field3, value) {
     target[field3.localName] = value;
   }
 }
-function setOwn(obj, key3, value) {
-  if (key3 === "__proto__") {
+function setOwn(obj, key4, value) {
+  if (key4 === "__proto__") {
     Object.defineProperty(obj, "__proto__", {
       value,
       writable: true,
@@ -444,11 +477,11 @@ function setOwn(obj, key3, value) {
       configurable: true
     });
   } else {
-    obj[key3] = value;
+    obj[key4] = value;
   }
 }
-function getOwn(obj, key3) {
-  return Object.prototype.hasOwnProperty.call(obj, key3) ? obj[key3] : void 0;
+function getOwn(obj, key4) {
+  return Object.prototype.hasOwnProperty.call(obj, key4) ? obj[key4] : void 0;
 }
 function unsafeClear(target, field3) {
   const name = field3.localName;
@@ -476,6 +509,14 @@ function unsafeClear(target, field3) {
     }
   }
 }
+var IMPLICIT, unsafeLocal;
+var init_unsafe = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/reflect/unsafe.js"() {
+    init_scalar();
+    IMPLICIT = 2;
+    unsafeLocal = /* @__PURE__ */ Symbol.for("reflect unsafe local");
+  }
+});
 
 // demo/web/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/restore-json-names.js
 function restoreJsonNames(message) {
@@ -486,6 +527,12 @@ function restoreJsonNames(message) {
   }
   message.nestedType.forEach(restoreJsonNames);
 }
+var init_restore_json_names = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/restore-json-names.js"() {
+    init_names();
+    init_unsafe();
+  }
+});
 
 // demo/web/node_modules/@bufbuild/protobuf/dist/esm/wire/text-format.js
 function parseTextFormatEnumValue(descEnum, value) {
@@ -655,6 +702,12 @@ function unescapeBytesDefaultValue(str2) {
   }
   return new Uint8Array(b);
 }
+var init_text_format = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/wire/text-format.js"() {
+    init_descriptors();
+    init_proto_int64();
+  }
+});
 
 // demo/web/node_modules/@bufbuild/protobuf/dist/esm/reflect/nested-types.js
 function* nestedTypes(desc) {
@@ -678,9 +731,12 @@ function* nestedTypes(desc) {
       break;
   }
 }
+var init_nested_types = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/reflect/nested-types.js"() {
+  }
+});
 
 // demo/web/node_modules/@bufbuild/protobuf/dist/esm/wire/text-encoding.js
-var te;
 function configureTextEncoding(textEncoding) {
   var _a;
   te = Object.assign(Object.assign({}, textEncoding), { encodeUtf8Into: (_a = textEncoding.encodeUtf8Into) !== null && _a !== void 0 ? _a : emulateEncodeInto(textEncoding.encodeUtf8.bind(textEncoding)) });
@@ -738,335 +794,13 @@ function emulateEncodeInto(encodeUtf8) {
     return { written: bytes3.byteLength };
   };
 }
+var te;
+var init_text_encoding = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/wire/text-encoding.js"() {
+  }
+});
 
 // demo/web/node_modules/@bufbuild/protobuf/dist/esm/wire/binary-encoding.js
-var WireType;
-(function(WireType2) {
-  WireType2[WireType2["Varint"] = 0] = "Varint";
-  WireType2[WireType2["Bit64"] = 1] = "Bit64";
-  WireType2[WireType2["LengthDelimited"] = 2] = "LengthDelimited";
-  WireType2[WireType2["StartGroup"] = 3] = "StartGroup";
-  WireType2[WireType2["EndGroup"] = 4] = "EndGroup";
-  WireType2[WireType2["Bit32"] = 5] = "Bit32";
-})(WireType || (WireType = {}));
-var UINT32_MAX = 4294967295;
-var INT32_MAX = 2147483647;
-var INT32_MIN = -2147483648;
-var BinaryWriter = class {
-  constructor(encodeUtf8) {
-    this.stackPos = [];
-    this.encodeUtf8Into = encodeUtf8 ? emulateEncodeInto(encodeUtf8) : getTextEncoding().encodeUtf8Into;
-    this.buffer = EMPTY_BUFFER;
-    this.viewCache = EMPTY_VIEW;
-    this.pos = 0;
-  }
-  ensureCapacity(size2) {
-    const required = this.pos + size2;
-    if (required > this.buffer.length) {
-      let newLen = this.buffer.length || INITIAL_SIZE;
-      while (newLen < required)
-        newLen *= 2;
-      const newBuf = new Uint8Array(newLen);
-      if (this.pos > 0)
-        newBuf.set(this.buffer);
-      this.buffer = newBuf;
-    }
-  }
-  /**
-   * The DataView over `buffer`, rebuilt only if the buffer has grown since it
-   * was last used.
-   */
-  view() {
-    const bytes3 = this.buffer;
-    const view = this.viewCache;
-    if (view.byteLength === bytes3.byteLength)
-      return view;
-    const newView = new DataView(bytes3.buffer);
-    this.viewCache = newView;
-    return newView;
-  }
-  /**
-   * Return all bytes written and reset this writer.
-   */
-  finish() {
-    const result2 = this.buffer.slice(0, this.pos);
-    this.pos = 0;
-    this.stackPos = [];
-    return result2;
-  }
-  /**
-   * Start a new fork for length-delimited data like a message
-   * or a packed repeated field.
-   *
-   * Must be joined later with `join()`.
-   */
-  fork() {
-    this.stackPos.push(this.pos);
-    this.ensureCapacity(DEFAULT_LEN_PREFIX_SIZE);
-    this.buffer[this.pos++] = 0;
-    return this;
-  }
-  /**
-   * Join the last fork. Write its length and bytes, then
-   * return to the previous state.
-   */
-  join() {
-    const forkPos = this.stackPos.pop();
-    if (forkPos === void 0)
-      throw new Error("invalid state, fork stack empty");
-    const len = this.pos - forkPos - DEFAULT_LEN_PREFIX_SIZE;
-    const lenPrefixSize = varint32Size(len);
-    if (lenPrefixSize > DEFAULT_LEN_PREFIX_SIZE) {
-      this.ensureCapacity(lenPrefixSize - DEFAULT_LEN_PREFIX_SIZE);
-      this.buffer.copyWithin(forkPos + lenPrefixSize, forkPos + DEFAULT_LEN_PREFIX_SIZE, this.pos);
-    }
-    this.pos = forkPos;
-    this.uint32(len);
-    this.pos += len;
-    return this;
-  }
-  /**
-   * Writes a tag (field number and wire type).
-   *
-   * Equivalent to `uint32( (fieldNo << 3 | type) >>> 0 )`.
-   *
-   * Generated code should compute the tag ahead of time and call `uint32()`.
-   */
-  tag(fieldNo, type) {
-    return this.uint32((fieldNo << 3 | type) >>> 0);
-  }
-  /**
-   * Write a chunk of raw bytes.
-   */
-  raw(chunk) {
-    this.ensureCapacity(chunk.length);
-    this.buffer.set(chunk, this.pos);
-    this.pos += chunk.length;
-    return this;
-  }
-  /**
-   * Write a `uint32` value, an unsigned 32 bit varint.
-   */
-  uint32(value) {
-    assertUInt32(value);
-    this.ensureCapacity(5);
-    if (value < 128) {
-      this.buffer[this.pos++] = value;
-      return this;
-    }
-    while (value > 127) {
-      this.buffer[this.pos++] = value & 127 | 128;
-      value >>>= 7;
-    }
-    this.buffer[this.pos++] = value;
-    return this;
-  }
-  /**
-   * Write a `int32` value, a signed 32 bit varint.
-   */
-  int32(value) {
-    assertInt32(value);
-    if (value >= 0) {
-      return this.uint32(value);
-    }
-    this.ensureCapacity(10);
-    for (let i = 0; i < 9; i++) {
-      this.buffer[this.pos++] = value & 127 | 128;
-      value >>= 7;
-    }
-    this.buffer[this.pos++] = 1;
-    return this;
-  }
-  /**
-   * Write a `bool` value, a varint.
-   */
-  bool(value) {
-    this.ensureCapacity(1);
-    this.buffer[this.pos++] = value ? 1 : 0;
-    return this;
-  }
-  /**
-   * Write a `bytes` value, length-delimited arbitrary data.
-   */
-  bytes(value) {
-    this.uint32(value.byteLength);
-    return this.raw(value);
-  }
-  /**
-   * Write a `string` value, length-delimited data converted to UTF-8 text.
-   */
-  string(value) {
-    if (typeof value !== "string") {
-      value = String(value);
-    }
-    const len = value.length;
-    if (len <= ASCII_MAX_LENGTH) {
-      this.ensureCapacity(len + 1);
-      const ascii = this.buffer;
-      let pos = this.pos;
-      ascii[pos++] = len;
-      let i = 0;
-      for (; i < len; i++) {
-        const code = value.charCodeAt(i);
-        if (code > 127)
-          break;
-        ascii[pos++] = code;
-      }
-      if (i == len) {
-        this.pos = pos;
-        return this;
-      }
-    }
-    this.ensureCapacity(len * 3 + 5);
-    const lenPrefixSizeGuess = varint32Size(len);
-    const buf = this.buffer;
-    const start3 = this.pos;
-    const { written } = this.encodeUtf8Into(value, buf.subarray(start3 + lenPrefixSizeGuess));
-    const lenPrefixSize = varint32Size(written);
-    if (lenPrefixSize != lenPrefixSizeGuess) {
-      buf.copyWithin(start3 + lenPrefixSize, start3 + lenPrefixSizeGuess, start3 + lenPrefixSizeGuess + written);
-    }
-    this.uint32(written);
-    this.pos += written;
-    return this;
-  }
-  /**
-   * Write a `float` value, 32-bit floating point number.
-   */
-  float(value) {
-    assertFloat32(value);
-    this.ensureCapacity(4);
-    this.view().setFloat32(this.pos, value, true);
-    this.pos += 4;
-    return this;
-  }
-  /**
-   * Write a `double` value, a 64-bit floating point number.
-   */
-  double(value) {
-    this.ensureCapacity(8);
-    this.view().setFloat64(this.pos, value, true);
-    this.pos += 8;
-    return this;
-  }
-  /**
-   * Write a `fixed32` value, an unsigned, fixed-length 32-bit integer.
-   */
-  fixed32(value) {
-    assertUInt32(value);
-    this.ensureCapacity(4);
-    this.view().setUint32(this.pos, value, true);
-    this.pos += 4;
-    return this;
-  }
-  /**
-   * Write a `sfixed32` value, a signed, fixed-length 32-bit integer.
-   */
-  sfixed32(value) {
-    assertInt32(value);
-    this.ensureCapacity(4);
-    this.view().setInt32(this.pos, value, true);
-    this.pos += 4;
-    return this;
-  }
-  /**
-   * Write a `sint32` value, a signed, zigzag-encoded 32-bit varint.
-   */
-  sint32(value) {
-    assertInt32(value);
-    return this.uint32((value << 1 ^ value >> 31) >>> 0);
-  }
-  /**
-   * Write a `sfixed64` value, a signed, fixed-length 64-bit integer.
-   */
-  sfixed64(value) {
-    const tc = protoInt64.enc(value);
-    this.ensureCapacity(8);
-    const view = this.view();
-    view.setInt32(this.pos, tc.lo, true);
-    view.setInt32(this.pos + 4, tc.hi, true);
-    this.pos += 8;
-    return this;
-  }
-  /**
-   * Write a `fixed64` value, an unsigned, fixed-length 64 bit integer.
-   */
-  fixed64(value) {
-    const tc = protoInt64.uEnc(value);
-    this.ensureCapacity(8);
-    const view = this.view();
-    view.setInt32(this.pos, tc.lo, true);
-    view.setInt32(this.pos + 4, tc.hi, true);
-    this.pos += 8;
-    return this;
-  }
-  /**
-   * Write a `int64` value, a signed 64-bit varint.
-   */
-  int64(value) {
-    const tc = protoInt64.enc(value);
-    return this.writeVarint64(tc.lo, tc.hi);
-  }
-  /**
-   * Write a `sint64` value, a signed, zig-zag-encoded 64-bit varint.
-   */
-  sint64(value) {
-    const tc = protoInt64.enc(value), sign = tc.hi >> 31, lo = tc.lo << 1 ^ sign, hi = (tc.hi << 1 | tc.lo >>> 31) ^ sign;
-    return this.writeVarint64(lo, hi);
-  }
-  /**
-   * Write a `uint64` value, an unsigned 64-bit varint.
-   */
-  uint64(value) {
-    const tc = protoInt64.uEnc(value);
-    return this.writeVarint64(tc.lo, tc.hi);
-  }
-  /**
-   * Write a 64-bit varint directly into the buffer. Accepts the value as
-   * split low/high 32-bit words.
-   *
-   * Ported from varint64write() to avoid the intermediate number[] buffer.
-   * See https://github.com/protocolbuffers/protobuf/blob/8a71927d74a4ce34efe2d8769fda198f52d20d12/js/experimental/runtime/kernel/writer.js#L344
-   */
-  writeVarint64(lo, hi) {
-    this.ensureCapacity(10);
-    const buf = this.buffer;
-    let pos = this.pos;
-    for (let i = 0; i < 28; i = i + 7) {
-      const shift = lo >>> i;
-      const hasNext = !(shift >>> 7 == 0 && hi == 0);
-      buf[pos++] = (hasNext ? shift | 128 : shift) & 255;
-      if (!hasNext) {
-        this.pos = pos;
-        return this;
-      }
-    }
-    const splitBits = lo >>> 28 & 15 | (hi & 7) << 4;
-    const hasMoreBits = !(hi >> 3 == 0);
-    buf[pos++] = (hasMoreBits ? splitBits | 128 : splitBits) & 255;
-    if (!hasMoreBits) {
-      this.pos = pos;
-      return this;
-    }
-    for (let i = 3; i < 31; i = i + 7) {
-      const shift = hi >>> i;
-      const hasNext = !(shift >>> 7 == 0);
-      buf[pos++] = (hasNext ? shift | 128 : shift) & 255;
-      if (!hasNext) {
-        this.pos = pos;
-        return this;
-      }
-    }
-    buf[pos++] = hi >>> 31 & 1;
-    this.pos = pos;
-    return this;
-  }
-};
-var INITIAL_SIZE = 128;
-var DEFAULT_LEN_PREFIX_SIZE = 1;
-var EMPTY_BUFFER = new Uint8Array(0);
-var EMPTY_VIEW = new DataView(EMPTY_BUFFER.buffer);
-var ASCII_MAX_LENGTH = 32;
 function varint32Size(value) {
   if (value < 128)
     return 1;
@@ -1078,206 +812,6 @@ function varint32Size(value) {
     return 4;
   return 5;
 }
-var BinaryReader = class {
-  constructor(buf, decodeUtf8 = getTextEncoding().decodeUtf8) {
-    this.decodeUtf8 = decodeUtf8;
-    this.varint64Lo = 0;
-    this.varint64Hi = 0;
-    this.varint64 = varint64read;
-    this.uint32 = varint32read;
-    this.buf = buf;
-    this.len = buf.length;
-    this.pos = 0;
-    this.view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
-  }
-  /**
-   * Reads a tag - field number and wire type. Tags are uint32 varints; values
-   * that do not fit in uint32 are rejected.
-   */
-  tag() {
-    const start3 = this.pos;
-    const tag = this.uint32();
-    const bytesRead = this.pos - start3;
-    if (bytesRead > 5 || bytesRead == 5 && this.buf[this.pos - 1] > 15) {
-      throw new Error("illegal tag: varint overflows uint32");
-    }
-    const fieldNo = tag >>> 3;
-    const wireType = tag & 7;
-    if (fieldNo <= 0 || wireType > 5) {
-      throw new Error("illegal tag: field no " + fieldNo + " wire type " + wireType);
-    }
-    return [fieldNo, wireType];
-  }
-  /**
-   * Skip one element and return the skipped data.
-   *
-   * When skipping StartGroup, provide the tags field number to check for
-   * matching field number in the EndGroup tag. Recursion into nested groups
-   * is guarded by the `recursionLimit` argument: When the limit is reached,
-   * this method throws.
-   */
-  skip(wireType, fieldNo, recursionLimit = 100) {
-    let start3 = this.pos;
-    switch (wireType) {
-      case WireType.Varint:
-        while (this.buf[this.pos++] & 128) {
-        }
-        break;
-      // @ts-ignore TS7029: Fallthrough case in switch -- ignore instead of expect-error for compiler settings without noFallthroughCasesInSwitch: true
-      case WireType.Bit64:
-        this.pos += 4;
-      case WireType.Bit32:
-        this.pos += 4;
-        break;
-      case WireType.LengthDelimited:
-        let len = this.uint32();
-        this.pos += len;
-        break;
-      case WireType.StartGroup:
-        if (recursionLimit <= 0) {
-          throw new Error("maximum recursion depth reached");
-        }
-        for (; ; ) {
-          const [fn, wt] = this.tag();
-          if (wt === WireType.EndGroup) {
-            if (fieldNo !== void 0 && fn !== fieldNo) {
-              throw new Error("invalid end group tag");
-            }
-            break;
-          }
-          this.skip(wt, fn, recursionLimit - 1);
-        }
-        break;
-      default:
-        throw new Error("cant skip wire type " + wireType);
-    }
-    this.assertBounds();
-    return this.buf.subarray(start3, this.pos);
-  }
-  /**
-   * Throws error if position in byte array is out of range.
-   */
-  assertBounds() {
-    if (this.pos > this.len)
-      throw new RangeError("premature EOF");
-  }
-  /**
-   * Read a `int32` field, a signed 32 bit varint.
-   */
-  int32() {
-    return this.uint32() | 0;
-  }
-  /**
-   * Read a `sint32` field, a signed, zigzag-encoded 32-bit varint.
-   */
-  sint32() {
-    let zze = this.uint32();
-    return zze >>> 1 ^ -(zze & 1);
-  }
-  /**
-   * Read a `int64` field, a signed 64-bit varint.
-   */
-  int64() {
-    this.varint64();
-    return protoInt64.dec(this.varint64Lo, this.varint64Hi);
-  }
-  /**
-   * Read a `uint64` field, an unsigned 64-bit varint.
-   */
-  uint64() {
-    this.varint64();
-    return protoInt64.uDec(this.varint64Lo, this.varint64Hi);
-  }
-  /**
-   * Read a `sint64` field, a signed, zig-zag-encoded 64-bit varint.
-   */
-  sint64() {
-    this.varint64();
-    let lo = this.varint64Lo;
-    let hi = this.varint64Hi;
-    let s2 = -(lo & 1);
-    lo = (lo >>> 1 | (hi & 1) << 31) ^ s2;
-    hi = hi >>> 1 ^ s2;
-    return protoInt64.dec(lo, hi);
-  }
-  /**
-   * Read a `bool` field, a variant.
-   */
-  bool() {
-    const b = this.buf[this.pos];
-    if (b < 128) {
-      this.pos++;
-      return b !== 0;
-    }
-    this.varint64();
-    return this.varint64Lo !== 0 || this.varint64Hi !== 0;
-  }
-  /**
-   * Read a `fixed32` field, an unsigned, fixed-length 32-bit integer.
-   */
-  fixed32() {
-    return this.view.getUint32((this.pos += 4) - 4, true);
-  }
-  /**
-   * Read a `sfixed32` field, a signed, fixed-length 32-bit integer.
-   */
-  sfixed32() {
-    return this.view.getInt32((this.pos += 4) - 4, true);
-  }
-  /**
-   * Read a `fixed64` field, an unsigned, fixed-length 64 bit integer.
-   */
-  fixed64() {
-    return protoInt64.uDec(this.sfixed32(), this.sfixed32());
-  }
-  /**
-   * Read a `fixed64` field, a signed, fixed-length 64-bit integer.
-   */
-  sfixed64() {
-    return protoInt64.dec(this.sfixed32(), this.sfixed32());
-  }
-  /**
-   * Read a `float` field, 32-bit floating point number.
-   */
-  float() {
-    return this.view.getFloat32((this.pos += 4) - 4, true);
-  }
-  /**
-   * Read a `double` field, a 64-bit floating point number.
-   */
-  double() {
-    return this.view.getFloat64((this.pos += 8) - 8, true);
-  }
-  /**
-   * Read a `bytes` field, length-delimited arbitrary data.
-   */
-  bytes() {
-    let len = this.uint32(), start3 = this.pos;
-    this.pos += len;
-    this.assertBounds();
-    return this.buf.subarray(start3, start3 + len);
-  }
-  /**
-   * Read a `string` field, length-delimited data converted to UTF-8 text. If
-   * `strict` is true, throw on invalid UTF-8 instead of substituting U+FFFD.
-   */
-  string(strict) {
-    const bytes3 = this.bytes();
-    const len = bytes3.length;
-    if (len <= ASCII_MAX_LENGTH) {
-      const codes = new Array(len);
-      for (let i = 0; i < len; i++) {
-        const byte2 = bytes3[i];
-        if (byte2 > 127) {
-          return this.decodeUtf8(bytes3, strict);
-        }
-        codes[i] = byte2;
-      }
-      return String.fromCharCode.apply(String, codes);
-    }
-    return this.decodeUtf8(bytes3, strict);
-  }
-};
 function assertInt32(arg) {
   if (typeof arg == "string") {
     arg = Number(arg);
@@ -1310,6 +844,540 @@ function assertFloat32(arg) {
     throw new Error("invalid float32: " + arg);
   }
 }
+var WireType, UINT32_MAX, INT32_MAX, INT32_MIN, BinaryWriter, INITIAL_SIZE, DEFAULT_LEN_PREFIX_SIZE, EMPTY_BUFFER, EMPTY_VIEW, ASCII_MAX_LENGTH, BinaryReader;
+var init_binary_encoding = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/wire/binary-encoding.js"() {
+    init_varint();
+    init_proto_int64();
+    init_text_encoding();
+    (function(WireType2) {
+      WireType2[WireType2["Varint"] = 0] = "Varint";
+      WireType2[WireType2["Bit64"] = 1] = "Bit64";
+      WireType2[WireType2["LengthDelimited"] = 2] = "LengthDelimited";
+      WireType2[WireType2["StartGroup"] = 3] = "StartGroup";
+      WireType2[WireType2["EndGroup"] = 4] = "EndGroup";
+      WireType2[WireType2["Bit32"] = 5] = "Bit32";
+    })(WireType || (WireType = {}));
+    UINT32_MAX = 4294967295;
+    INT32_MAX = 2147483647;
+    INT32_MIN = -2147483648;
+    BinaryWriter = class {
+      constructor(encodeUtf8) {
+        this.stackPos = [];
+        this.encodeUtf8Into = encodeUtf8 ? emulateEncodeInto(encodeUtf8) : getTextEncoding().encodeUtf8Into;
+        this.buffer = EMPTY_BUFFER;
+        this.viewCache = EMPTY_VIEW;
+        this.pos = 0;
+      }
+      ensureCapacity(size2) {
+        const required = this.pos + size2;
+        if (required > this.buffer.length) {
+          let newLen = this.buffer.length || INITIAL_SIZE;
+          while (newLen < required)
+            newLen *= 2;
+          const newBuf = new Uint8Array(newLen);
+          if (this.pos > 0)
+            newBuf.set(this.buffer);
+          this.buffer = newBuf;
+        }
+      }
+      /**
+       * The DataView over `buffer`, rebuilt only if the buffer has grown since it
+       * was last used.
+       */
+      view() {
+        const bytes3 = this.buffer;
+        const view = this.viewCache;
+        if (view.byteLength === bytes3.byteLength)
+          return view;
+        const newView = new DataView(bytes3.buffer);
+        this.viewCache = newView;
+        return newView;
+      }
+      /**
+       * Return all bytes written and reset this writer.
+       */
+      finish() {
+        const result2 = this.buffer.slice(0, this.pos);
+        this.pos = 0;
+        this.stackPos = [];
+        return result2;
+      }
+      /**
+       * Start a new fork for length-delimited data like a message
+       * or a packed repeated field.
+       *
+       * Must be joined later with `join()`.
+       */
+      fork() {
+        this.stackPos.push(this.pos);
+        this.ensureCapacity(DEFAULT_LEN_PREFIX_SIZE);
+        this.buffer[this.pos++] = 0;
+        return this;
+      }
+      /**
+       * Join the last fork. Write its length and bytes, then
+       * return to the previous state.
+       */
+      join() {
+        const forkPos = this.stackPos.pop();
+        if (forkPos === void 0)
+          throw new Error("invalid state, fork stack empty");
+        const len = this.pos - forkPos - DEFAULT_LEN_PREFIX_SIZE;
+        const lenPrefixSize = varint32Size(len);
+        if (lenPrefixSize > DEFAULT_LEN_PREFIX_SIZE) {
+          this.ensureCapacity(lenPrefixSize - DEFAULT_LEN_PREFIX_SIZE);
+          this.buffer.copyWithin(forkPos + lenPrefixSize, forkPos + DEFAULT_LEN_PREFIX_SIZE, this.pos);
+        }
+        this.pos = forkPos;
+        this.uint32(len);
+        this.pos += len;
+        return this;
+      }
+      /**
+       * Writes a tag (field number and wire type).
+       *
+       * Equivalent to `uint32( (fieldNo << 3 | type) >>> 0 )`.
+       *
+       * Generated code should compute the tag ahead of time and call `uint32()`.
+       */
+      tag(fieldNo, type) {
+        return this.uint32((fieldNo << 3 | type) >>> 0);
+      }
+      /**
+       * Write a chunk of raw bytes.
+       */
+      raw(chunk) {
+        this.ensureCapacity(chunk.length);
+        this.buffer.set(chunk, this.pos);
+        this.pos += chunk.length;
+        return this;
+      }
+      /**
+       * Write a `uint32` value, an unsigned 32 bit varint.
+       */
+      uint32(value) {
+        assertUInt32(value);
+        this.ensureCapacity(5);
+        if (value < 128) {
+          this.buffer[this.pos++] = value;
+          return this;
+        }
+        while (value > 127) {
+          this.buffer[this.pos++] = value & 127 | 128;
+          value >>>= 7;
+        }
+        this.buffer[this.pos++] = value;
+        return this;
+      }
+      /**
+       * Write a `int32` value, a signed 32 bit varint.
+       */
+      int32(value) {
+        assertInt32(value);
+        if (value >= 0) {
+          return this.uint32(value);
+        }
+        this.ensureCapacity(10);
+        for (let i = 0; i < 9; i++) {
+          this.buffer[this.pos++] = value & 127 | 128;
+          value >>= 7;
+        }
+        this.buffer[this.pos++] = 1;
+        return this;
+      }
+      /**
+       * Write a `bool` value, a varint.
+       */
+      bool(value) {
+        this.ensureCapacity(1);
+        this.buffer[this.pos++] = value ? 1 : 0;
+        return this;
+      }
+      /**
+       * Write a `bytes` value, length-delimited arbitrary data.
+       */
+      bytes(value) {
+        this.uint32(value.byteLength);
+        return this.raw(value);
+      }
+      /**
+       * Write a `string` value, length-delimited data converted to UTF-8 text.
+       */
+      string(value) {
+        if (typeof value !== "string") {
+          value = String(value);
+        }
+        const len = value.length;
+        if (len <= ASCII_MAX_LENGTH) {
+          this.ensureCapacity(len + 1);
+          const ascii = this.buffer;
+          let pos = this.pos;
+          ascii[pos++] = len;
+          let i = 0;
+          for (; i < len; i++) {
+            const code = value.charCodeAt(i);
+            if (code > 127)
+              break;
+            ascii[pos++] = code;
+          }
+          if (i == len) {
+            this.pos = pos;
+            return this;
+          }
+        }
+        this.ensureCapacity(len * 3 + 5);
+        const lenPrefixSizeGuess = varint32Size(len);
+        const buf = this.buffer;
+        const start3 = this.pos;
+        const { written: written2 } = this.encodeUtf8Into(value, buf.subarray(start3 + lenPrefixSizeGuess));
+        const lenPrefixSize = varint32Size(written2);
+        if (lenPrefixSize != lenPrefixSizeGuess) {
+          buf.copyWithin(start3 + lenPrefixSize, start3 + lenPrefixSizeGuess, start3 + lenPrefixSizeGuess + written2);
+        }
+        this.uint32(written2);
+        this.pos += written2;
+        return this;
+      }
+      /**
+       * Write a `float` value, 32-bit floating point number.
+       */
+      float(value) {
+        assertFloat32(value);
+        this.ensureCapacity(4);
+        this.view().setFloat32(this.pos, value, true);
+        this.pos += 4;
+        return this;
+      }
+      /**
+       * Write a `double` value, a 64-bit floating point number.
+       */
+      double(value) {
+        this.ensureCapacity(8);
+        this.view().setFloat64(this.pos, value, true);
+        this.pos += 8;
+        return this;
+      }
+      /**
+       * Write a `fixed32` value, an unsigned, fixed-length 32-bit integer.
+       */
+      fixed32(value) {
+        assertUInt32(value);
+        this.ensureCapacity(4);
+        this.view().setUint32(this.pos, value, true);
+        this.pos += 4;
+        return this;
+      }
+      /**
+       * Write a `sfixed32` value, a signed, fixed-length 32-bit integer.
+       */
+      sfixed32(value) {
+        assertInt32(value);
+        this.ensureCapacity(4);
+        this.view().setInt32(this.pos, value, true);
+        this.pos += 4;
+        return this;
+      }
+      /**
+       * Write a `sint32` value, a signed, zigzag-encoded 32-bit varint.
+       */
+      sint32(value) {
+        assertInt32(value);
+        return this.uint32((value << 1 ^ value >> 31) >>> 0);
+      }
+      /**
+       * Write a `sfixed64` value, a signed, fixed-length 64-bit integer.
+       */
+      sfixed64(value) {
+        const tc = protoInt64.enc(value);
+        this.ensureCapacity(8);
+        const view = this.view();
+        view.setInt32(this.pos, tc.lo, true);
+        view.setInt32(this.pos + 4, tc.hi, true);
+        this.pos += 8;
+        return this;
+      }
+      /**
+       * Write a `fixed64` value, an unsigned, fixed-length 64 bit integer.
+       */
+      fixed64(value) {
+        const tc = protoInt64.uEnc(value);
+        this.ensureCapacity(8);
+        const view = this.view();
+        view.setInt32(this.pos, tc.lo, true);
+        view.setInt32(this.pos + 4, tc.hi, true);
+        this.pos += 8;
+        return this;
+      }
+      /**
+       * Write a `int64` value, a signed 64-bit varint.
+       */
+      int64(value) {
+        const tc = protoInt64.enc(value);
+        return this.writeVarint64(tc.lo, tc.hi);
+      }
+      /**
+       * Write a `sint64` value, a signed, zig-zag-encoded 64-bit varint.
+       */
+      sint64(value) {
+        const tc = protoInt64.enc(value), sign = tc.hi >> 31, lo = tc.lo << 1 ^ sign, hi = (tc.hi << 1 | tc.lo >>> 31) ^ sign;
+        return this.writeVarint64(lo, hi);
+      }
+      /**
+       * Write a `uint64` value, an unsigned 64-bit varint.
+       */
+      uint64(value) {
+        const tc = protoInt64.uEnc(value);
+        return this.writeVarint64(tc.lo, tc.hi);
+      }
+      /**
+       * Write a 64-bit varint directly into the buffer. Accepts the value as
+       * split low/high 32-bit words.
+       *
+       * Ported from varint64write() to avoid the intermediate number[] buffer.
+       * See https://github.com/protocolbuffers/protobuf/blob/8a71927d74a4ce34efe2d8769fda198f52d20d12/js/experimental/runtime/kernel/writer.js#L344
+       */
+      writeVarint64(lo, hi) {
+        this.ensureCapacity(10);
+        const buf = this.buffer;
+        let pos = this.pos;
+        for (let i = 0; i < 28; i = i + 7) {
+          const shift = lo >>> i;
+          const hasNext = !(shift >>> 7 == 0 && hi == 0);
+          buf[pos++] = (hasNext ? shift | 128 : shift) & 255;
+          if (!hasNext) {
+            this.pos = pos;
+            return this;
+          }
+        }
+        const splitBits = lo >>> 28 & 15 | (hi & 7) << 4;
+        const hasMoreBits = !(hi >> 3 == 0);
+        buf[pos++] = (hasMoreBits ? splitBits | 128 : splitBits) & 255;
+        if (!hasMoreBits) {
+          this.pos = pos;
+          return this;
+        }
+        for (let i = 3; i < 31; i = i + 7) {
+          const shift = hi >>> i;
+          const hasNext = !(shift >>> 7 == 0);
+          buf[pos++] = (hasNext ? shift | 128 : shift) & 255;
+          if (!hasNext) {
+            this.pos = pos;
+            return this;
+          }
+        }
+        buf[pos++] = hi >>> 31 & 1;
+        this.pos = pos;
+        return this;
+      }
+    };
+    INITIAL_SIZE = 128;
+    DEFAULT_LEN_PREFIX_SIZE = 1;
+    EMPTY_BUFFER = new Uint8Array(0);
+    EMPTY_VIEW = new DataView(EMPTY_BUFFER.buffer);
+    ASCII_MAX_LENGTH = 32;
+    BinaryReader = class {
+      constructor(buf, decodeUtf8 = getTextEncoding().decodeUtf8) {
+        this.decodeUtf8 = decodeUtf8;
+        this.varint64Lo = 0;
+        this.varint64Hi = 0;
+        this.varint64 = varint64read;
+        this.uint32 = varint32read;
+        this.buf = buf;
+        this.len = buf.length;
+        this.pos = 0;
+        this.view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+      }
+      /**
+       * Reads a tag - field number and wire type. Tags are uint32 varints; values
+       * that do not fit in uint32 are rejected.
+       */
+      tag() {
+        const start3 = this.pos;
+        const tag = this.uint32();
+        const bytesRead = this.pos - start3;
+        if (bytesRead > 5 || bytesRead == 5 && this.buf[this.pos - 1] > 15) {
+          throw new Error("illegal tag: varint overflows uint32");
+        }
+        const fieldNo = tag >>> 3;
+        const wireType = tag & 7;
+        if (fieldNo <= 0 || wireType > 5) {
+          throw new Error("illegal tag: field no " + fieldNo + " wire type " + wireType);
+        }
+        return [fieldNo, wireType];
+      }
+      /**
+       * Skip one element and return the skipped data.
+       *
+       * When skipping StartGroup, provide the tags field number to check for
+       * matching field number in the EndGroup tag. Recursion into nested groups
+       * is guarded by the `recursionLimit` argument: When the limit is reached,
+       * this method throws.
+       */
+      skip(wireType, fieldNo, recursionLimit = 100) {
+        let start3 = this.pos;
+        switch (wireType) {
+          case WireType.Varint:
+            while (this.buf[this.pos++] & 128) {
+            }
+            break;
+          // @ts-ignore TS7029: Fallthrough case in switch -- ignore instead of expect-error for compiler settings without noFallthroughCasesInSwitch: true
+          case WireType.Bit64:
+            this.pos += 4;
+          case WireType.Bit32:
+            this.pos += 4;
+            break;
+          case WireType.LengthDelimited:
+            let len = this.uint32();
+            this.pos += len;
+            break;
+          case WireType.StartGroup:
+            if (recursionLimit <= 0) {
+              throw new Error("maximum recursion depth reached");
+            }
+            for (; ; ) {
+              const [fn, wt] = this.tag();
+              if (wt === WireType.EndGroup) {
+                if (fieldNo !== void 0 && fn !== fieldNo) {
+                  throw new Error("invalid end group tag");
+                }
+                break;
+              }
+              this.skip(wt, fn, recursionLimit - 1);
+            }
+            break;
+          default:
+            throw new Error("cant skip wire type " + wireType);
+        }
+        this.assertBounds();
+        return this.buf.subarray(start3, this.pos);
+      }
+      /**
+       * Throws error if position in byte array is out of range.
+       */
+      assertBounds() {
+        if (this.pos > this.len)
+          throw new RangeError("premature EOF");
+      }
+      /**
+       * Read a `int32` field, a signed 32 bit varint.
+       */
+      int32() {
+        return this.uint32() | 0;
+      }
+      /**
+       * Read a `sint32` field, a signed, zigzag-encoded 32-bit varint.
+       */
+      sint32() {
+        let zze = this.uint32();
+        return zze >>> 1 ^ -(zze & 1);
+      }
+      /**
+       * Read a `int64` field, a signed 64-bit varint.
+       */
+      int64() {
+        this.varint64();
+        return protoInt64.dec(this.varint64Lo, this.varint64Hi);
+      }
+      /**
+       * Read a `uint64` field, an unsigned 64-bit varint.
+       */
+      uint64() {
+        this.varint64();
+        return protoInt64.uDec(this.varint64Lo, this.varint64Hi);
+      }
+      /**
+       * Read a `sint64` field, a signed, zig-zag-encoded 64-bit varint.
+       */
+      sint64() {
+        this.varint64();
+        let lo = this.varint64Lo;
+        let hi = this.varint64Hi;
+        let s2 = -(lo & 1);
+        lo = (lo >>> 1 | (hi & 1) << 31) ^ s2;
+        hi = hi >>> 1 ^ s2;
+        return protoInt64.dec(lo, hi);
+      }
+      /**
+       * Read a `bool` field, a variant.
+       */
+      bool() {
+        const b = this.buf[this.pos];
+        if (b < 128) {
+          this.pos++;
+          return b !== 0;
+        }
+        this.varint64();
+        return this.varint64Lo !== 0 || this.varint64Hi !== 0;
+      }
+      /**
+       * Read a `fixed32` field, an unsigned, fixed-length 32-bit integer.
+       */
+      fixed32() {
+        return this.view.getUint32((this.pos += 4) - 4, true);
+      }
+      /**
+       * Read a `sfixed32` field, a signed, fixed-length 32-bit integer.
+       */
+      sfixed32() {
+        return this.view.getInt32((this.pos += 4) - 4, true);
+      }
+      /**
+       * Read a `fixed64` field, an unsigned, fixed-length 64 bit integer.
+       */
+      fixed64() {
+        return protoInt64.uDec(this.sfixed32(), this.sfixed32());
+      }
+      /**
+       * Read a `fixed64` field, a signed, fixed-length 64-bit integer.
+       */
+      sfixed64() {
+        return protoInt64.dec(this.sfixed32(), this.sfixed32());
+      }
+      /**
+       * Read a `float` field, 32-bit floating point number.
+       */
+      float() {
+        return this.view.getFloat32((this.pos += 4) - 4, true);
+      }
+      /**
+       * Read a `double` field, a 64-bit floating point number.
+       */
+      double() {
+        return this.view.getFloat64((this.pos += 8) - 8, true);
+      }
+      /**
+       * Read a `bytes` field, length-delimited arbitrary data.
+       */
+      bytes() {
+        let len = this.uint32(), start3 = this.pos;
+        this.pos += len;
+        this.assertBounds();
+        return this.buf.subarray(start3, start3 + len);
+      }
+      /**
+       * Read a `string` field, length-delimited data converted to UTF-8 text. If
+       * `strict` is true, throw on invalid UTF-8 instead of substituting U+FFFD.
+       */
+      string(strict) {
+        const bytes3 = this.bytes();
+        const len = bytes3.length;
+        if (len <= ASCII_MAX_LENGTH) {
+          const codes = new Array(len);
+          for (let i = 0; i < len; i++) {
+            const byte2 = bytes3[i];
+            if (byte2 > 127) {
+              return this.decodeUtf8(bytes3, strict);
+            }
+            codes[i] = byte2;
+          }
+          return String.fromCharCode.apply(String, codes);
+        }
+        return this.decodeUtf8(bytes3, strict);
+      }
+    };
+  }
+});
 
 // demo/web/node_modules/@bufbuild/protobuf/dist/esm/registry.js
 function createFileRegistry(...args) {
@@ -1430,133 +1498,6 @@ function createBaseRegistry() {
     }
   };
 }
-var EDITION_PROTO2 = 998;
-var EDITION_PROTO3 = 999;
-var EDITION_UNSTABLE = 9999;
-var TYPE_STRING = 9;
-var TYPE_GROUP = 10;
-var TYPE_MESSAGE = 11;
-var TYPE_BYTES = 12;
-var TYPE_ENUM = 14;
-var LABEL_REPEATED = 3;
-var LABEL_REQUIRED = 2;
-var JS_STRING = 1;
-var IDEMPOTENCY_UNKNOWN = 0;
-var EXPLICIT = 1;
-var IMPLICIT2 = 2;
-var LEGACY_REQUIRED = 3;
-var PACKED = 1;
-var DELIMITED = 2;
-var OPEN = 1;
-var VERIFY = 2;
-var maximumEdition = 1002;
-var featureDefaults = {
-  // EDITION_PROTO2
-  998: {
-    fieldPresence: 1,
-    // EXPLICIT,
-    enumType: 2,
-    // CLOSED,
-    repeatedFieldEncoding: 2,
-    // EXPANDED,
-    utf8Validation: 3,
-    // NONE,
-    messageEncoding: 1,
-    // LENGTH_PREFIXED,
-    jsonFormat: 2,
-    // LEGACY_BEST_EFFORT,
-    enforceNamingStyle: 2,
-    // STYLE_LEGACY,
-    defaultSymbolVisibility: 1,
-    // EXPORT_ALL,
-    enforceProtoLimits: 1
-    // LEGACY_NO_EXPLICIT_LIMITS,
-  },
-  // EDITION_PROTO3
-  999: {
-    fieldPresence: 2,
-    // IMPLICIT,
-    enumType: 1,
-    // OPEN,
-    repeatedFieldEncoding: 1,
-    // PACKED,
-    utf8Validation: 2,
-    // VERIFY,
-    messageEncoding: 1,
-    // LENGTH_PREFIXED,
-    jsonFormat: 1,
-    // ALLOW,
-    enforceNamingStyle: 2,
-    // STYLE_LEGACY,
-    defaultSymbolVisibility: 1,
-    // EXPORT_ALL,
-    enforceProtoLimits: 1
-    // LEGACY_NO_EXPLICIT_LIMITS,
-  },
-  // EDITION_2023
-  1e3: {
-    fieldPresence: 1,
-    // EXPLICIT,
-    enumType: 1,
-    // OPEN,
-    repeatedFieldEncoding: 1,
-    // PACKED,
-    utf8Validation: 2,
-    // VERIFY,
-    messageEncoding: 1,
-    // LENGTH_PREFIXED,
-    jsonFormat: 1,
-    // ALLOW,
-    enforceNamingStyle: 2,
-    // STYLE_LEGACY,
-    defaultSymbolVisibility: 1,
-    // EXPORT_ALL,
-    enforceProtoLimits: 1
-    // LEGACY_NO_EXPLICIT_LIMITS,
-  },
-  // EDITION_2024
-  1001: {
-    fieldPresence: 1,
-    // EXPLICIT,
-    enumType: 1,
-    // OPEN,
-    repeatedFieldEncoding: 1,
-    // PACKED,
-    utf8Validation: 2,
-    // VERIFY,
-    messageEncoding: 1,
-    // LENGTH_PREFIXED,
-    jsonFormat: 1,
-    // ALLOW,
-    enforceNamingStyle: 1,
-    // STYLE2024,
-    defaultSymbolVisibility: 2,
-    // EXPORT_TOP_LEVEL,
-    enforceProtoLimits: 1
-    // LEGACY_NO_EXPLICIT_LIMITS,
-  },
-  // EDITION_2026
-  1002: {
-    fieldPresence: 1,
-    // EXPLICIT,
-    enumType: 1,
-    // OPEN,
-    repeatedFieldEncoding: 1,
-    // PACKED,
-    utf8Validation: 2,
-    // VERIFY,
-    messageEncoding: 1,
-    // LENGTH_PREFIXED,
-    jsonFormat: 1,
-    // ALLOW,
-    enforceNamingStyle: 3,
-    // STYLE2026,
-    defaultSymbolVisibility: 4,
-    // STRICT,
-    enforceProtoLimits: 2
-    // PROTO_LIMITS2026,
-  }
-};
 function addFile(proto, reg) {
   var _a, _b;
   const file = {
@@ -1855,8 +1796,8 @@ function newField(proto, parentOrFile, reg, oneof, mapEntries) {
     const mapEntry = type == TYPE_MESSAGE ? mapEntries === null || mapEntries === void 0 ? void 0 : mapEntries.get(trimLeadingDot(proto.typeName)) : void 0;
     if (mapEntry) {
       field3.fieldKind = "map";
-      const { key: key3, value } = findMapEntryFields(mapEntry);
-      field3.mapKey = key3.scalar;
+      const { key: key4, value } = findMapEntryFields(mapEntry);
+      field3.mapKey = key4.scalar;
       field3.mapKind = value.fieldKind;
       field3.message = value.message;
       field3.delimitedEncoding = false;
@@ -2051,10 +1992,10 @@ function isPackedField(proto, parent) {
   });
 }
 function findMapEntryFields(mapEntry) {
-  const key3 = mapEntry.fields.find((f) => f.number === 1);
+  const key4 = mapEntry.fields.find((f) => f.number === 1);
   const value = mapEntry.fields.find((f) => f.number === 2);
-  assert(key3 && key3.fieldKind == "scalar" && key3.scalar != ScalarType.BYTES && key3.scalar != ScalarType.FLOAT && key3.scalar != ScalarType.DOUBLE && value && value.fieldKind != "list" && value.fieldKind != "map");
-  return { key: key3, value };
+  assert(key4 && key4.fieldKind == "scalar" && key4.scalar != ScalarType.BYTES && key4.scalar != ScalarType.FLOAT && key4.scalar != ScalarType.DOUBLE && value && value.fieldKind != "list" && value.fieldKind != "map");
+  return { key: key4, value };
 }
 function isEnumOpen(desc) {
   var _a;
@@ -2104,6 +2045,144 @@ function assert(condition, msg) {
     throw new Error(msg);
   }
 }
+var EDITION_PROTO2, EDITION_PROTO3, EDITION_UNSTABLE, TYPE_STRING, TYPE_GROUP, TYPE_MESSAGE, TYPE_BYTES, TYPE_ENUM, LABEL_REPEATED, LABEL_REQUIRED, JS_STRING, IDEMPOTENCY_UNKNOWN, EXPLICIT, IMPLICIT2, LEGACY_REQUIRED, PACKED, DELIMITED, OPEN, VERIFY, maximumEdition, featureDefaults;
+var init_registry = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/registry.js"() {
+    init_descriptors();
+    init_text_format();
+    init_nested_types();
+    init_unsafe();
+    init_names();
+    init_binary_encoding();
+    EDITION_PROTO2 = 998;
+    EDITION_PROTO3 = 999;
+    EDITION_UNSTABLE = 9999;
+    TYPE_STRING = 9;
+    TYPE_GROUP = 10;
+    TYPE_MESSAGE = 11;
+    TYPE_BYTES = 12;
+    TYPE_ENUM = 14;
+    LABEL_REPEATED = 3;
+    LABEL_REQUIRED = 2;
+    JS_STRING = 1;
+    IDEMPOTENCY_UNKNOWN = 0;
+    EXPLICIT = 1;
+    IMPLICIT2 = 2;
+    LEGACY_REQUIRED = 3;
+    PACKED = 1;
+    DELIMITED = 2;
+    OPEN = 1;
+    VERIFY = 2;
+    maximumEdition = 1002;
+    featureDefaults = {
+      // EDITION_PROTO2
+      998: {
+        fieldPresence: 1,
+        // EXPLICIT,
+        enumType: 2,
+        // CLOSED,
+        repeatedFieldEncoding: 2,
+        // EXPANDED,
+        utf8Validation: 3,
+        // NONE,
+        messageEncoding: 1,
+        // LENGTH_PREFIXED,
+        jsonFormat: 2,
+        // LEGACY_BEST_EFFORT,
+        enforceNamingStyle: 2,
+        // STYLE_LEGACY,
+        defaultSymbolVisibility: 1,
+        // EXPORT_ALL,
+        enforceProtoLimits: 1
+        // LEGACY_NO_EXPLICIT_LIMITS,
+      },
+      // EDITION_PROTO3
+      999: {
+        fieldPresence: 2,
+        // IMPLICIT,
+        enumType: 1,
+        // OPEN,
+        repeatedFieldEncoding: 1,
+        // PACKED,
+        utf8Validation: 2,
+        // VERIFY,
+        messageEncoding: 1,
+        // LENGTH_PREFIXED,
+        jsonFormat: 1,
+        // ALLOW,
+        enforceNamingStyle: 2,
+        // STYLE_LEGACY,
+        defaultSymbolVisibility: 1,
+        // EXPORT_ALL,
+        enforceProtoLimits: 1
+        // LEGACY_NO_EXPLICIT_LIMITS,
+      },
+      // EDITION_2023
+      1e3: {
+        fieldPresence: 1,
+        // EXPLICIT,
+        enumType: 1,
+        // OPEN,
+        repeatedFieldEncoding: 1,
+        // PACKED,
+        utf8Validation: 2,
+        // VERIFY,
+        messageEncoding: 1,
+        // LENGTH_PREFIXED,
+        jsonFormat: 1,
+        // ALLOW,
+        enforceNamingStyle: 2,
+        // STYLE_LEGACY,
+        defaultSymbolVisibility: 1,
+        // EXPORT_ALL,
+        enforceProtoLimits: 1
+        // LEGACY_NO_EXPLICIT_LIMITS,
+      },
+      // EDITION_2024
+      1001: {
+        fieldPresence: 1,
+        // EXPLICIT,
+        enumType: 1,
+        // OPEN,
+        repeatedFieldEncoding: 1,
+        // PACKED,
+        utf8Validation: 2,
+        // VERIFY,
+        messageEncoding: 1,
+        // LENGTH_PREFIXED,
+        jsonFormat: 1,
+        // ALLOW,
+        enforceNamingStyle: 1,
+        // STYLE2024,
+        defaultSymbolVisibility: 2,
+        // EXPORT_TOP_LEVEL,
+        enforceProtoLimits: 1
+        // LEGACY_NO_EXPLICIT_LIMITS,
+      },
+      // EDITION_2026
+      1002: {
+        fieldPresence: 1,
+        // EXPLICIT,
+        enumType: 1,
+        // OPEN,
+        repeatedFieldEncoding: 1,
+        // PACKED,
+        utf8Validation: 2,
+        // VERIFY,
+        messageEncoding: 1,
+        // LENGTH_PREFIXED,
+        jsonFormat: 1,
+        // ALLOW,
+        enforceNamingStyle: 3,
+        // STYLE2026,
+        defaultSymbolVisibility: 4,
+        // STRICT,
+        enforceProtoLimits: 2
+        // PROTO_LIMITS2026,
+      }
+    };
+  }
+});
 
 // demo/web/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/boot.js
 function boot(boot2) {
@@ -2176,9 +2255,20 @@ function bootEnumDescriptorProto(init18) {
     value: init18.value.map((e) => Object.assign({ $typeName: "google.protobuf.EnumValueDescriptorProto" }, e))
   });
 }
+var init_boot = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/boot.js"() {
+    init_restore_json_names();
+    init_registry();
+  }
+});
+
+// demo/web/node_modules/@bufbuild/protobuf/dist/esm/fields.js
+var init_fields = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/fields.js"() {
+  }
+});
 
 // demo/web/node_modules/@bufbuild/protobuf/dist/esm/wire/base64-encoding.js
-var nativeSetFromBase64 = Uint8Array.prototype.setFromBase64;
 function base64Decode(base64Str) {
   const len = base64Str.length;
   let size2 = len - (len + 3 >> 2);
@@ -2186,20 +2276,20 @@ function base64Decode(base64Str) {
     size2 -= base64Str[len - 2] == "=" ? 2 : 1;
   }
   const bytes3 = new Uint8Array(size2);
-  let written = -1;
+  let written2 = -1;
   if (nativeSetFromBase64) {
     try {
       const result2 = nativeSetFromBase64.call(bytes3, base64Str);
       if (result2.read == len) {
-        written = result2.written;
+        written2 = result2.written;
       }
     } catch (_a) {
     }
   }
-  if (written < 0) {
-    written = setFromBase64(bytes3, base64Str);
+  if (written2 < 0) {
+    written2 = setFromBase64(bytes3, base64Str);
   }
-  return written == size2 ? bytes3 : bytes3.subarray(0, written);
+  return written2 == size2 ? bytes3 : bytes3.subarray(0, written2);
 }
 function setFromBase64(bytes3, base64Str) {
   const table2 = getDecodeTable();
@@ -2247,12 +2337,6 @@ function setFromBase64(bytes3, base64Str) {
     throw Error("invalid base64 string");
   return bytePos;
 }
-var nativeToBase64 = Uint8Array.prototype.toBase64;
-var toBase64OptionsMap = {
-  std: { alphabet: "base64", omitPadding: false },
-  std_raw: { alphabet: "base64", omitPadding: true },
-  url: { alphabet: "base64url", omitPadding: true }
-};
 function base64Encode(bytes3, encoding = "std") {
   if (nativeToBase64) {
     return nativeToBase64.call(bytes3, toBase64OptionsMap[encoding]);
@@ -2290,9 +2374,6 @@ function base64Encode(bytes3, encoding = "std") {
   }
   return base64;
 }
-var encodeTableStd;
-var encodeTableUrl;
-var decodeTable;
 function getEncodeTable(encoding) {
   if (!encodeTableStd) {
     encodeTableStd = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".split("");
@@ -2314,23 +2395,40 @@ function getDecodeTable() {
   }
   return decodeTable;
 }
+var nativeSetFromBase64, nativeToBase64, toBase64OptionsMap, encodeTableStd, encodeTableUrl, decodeTable;
+var init_base64_encoding = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/wire/base64-encoding.js"() {
+    nativeSetFromBase64 = Uint8Array.prototype.setFromBase64;
+    nativeToBase64 = Uint8Array.prototype.toBase64;
+    toBase64OptionsMap = {
+      std: { alphabet: "base64", omitPadding: false },
+      std_raw: { alphabet: "base64", omitPadding: true },
+      url: { alphabet: "base64url", omitPadding: true }
+    };
+  }
+});
 
 // demo/web/node_modules/@bufbuild/protobuf/dist/esm/reflect/error.js
-var errorNames = [
-  "FieldValueInvalidError",
-  "FieldListRangeError",
-  "ForeignFieldError"
-];
-var FieldError = class extends Error {
-  constructor(fieldOrOneof, message, name = "FieldValueInvalidError") {
-    super(message);
-    this.name = name;
-    this.field = () => fieldOrOneof;
-  }
-};
 function isFieldError(arg) {
   return arg instanceof Error && errorNames.includes(arg.name) && "field" in arg && typeof arg.field == "function";
 }
+var errorNames, FieldError;
+var init_error = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/reflect/error.js"() {
+    errorNames = [
+      "FieldValueInvalidError",
+      "FieldListRangeError",
+      "ForeignFieldError"
+    ];
+    FieldError = class extends Error {
+      constructor(fieldOrOneof, message, name = "FieldValueInvalidError") {
+        super(message);
+        this.name = name;
+        this.field = () => fieldOrOneof;
+      }
+    };
+  }
+});
 
 // demo/web/node_modules/@bufbuild/protobuf/dist/esm/is-message.js
 function isMessage(arg, schema) {
@@ -2343,6 +2441,10 @@ function isMessage(arg, schema) {
   }
   return schema.typeName === arg.$typeName;
 }
+var init_is_message = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/is-message.js"() {
+  }
+});
 
 // demo/web/node_modules/@bufbuild/protobuf/dist/esm/reflect/guard.js
 function isObject(arg) {
@@ -2374,6 +2476,11 @@ function isReflectMap(arg, field3) {
 function isReflectMessage(arg, messageDesc2) {
   return isObject(arg) && unsafeLocal in arg && "desc" in arg && isObject(arg.desc) && arg.desc.kind === "message" && (messageDesc2 === void 0 || arg.desc.typeName == messageDesc2.typeName);
 }
+var init_guard = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/reflect/guard.js"() {
+    init_unsafe();
+  }
+});
 
 // demo/web/node_modules/@bufbuild/protobuf/dist/esm/wkt/wrappers.js
 function isWrapper(arg) {
@@ -2397,32 +2504,33 @@ function hasCustomJsonRepresentation(desc) {
       return isWrapperDesc(desc);
   }
 }
-var wrapperTypeNames = /* @__PURE__ */ new Set([
-  "google.protobuf.DoubleValue",
-  "google.protobuf.FloatValue",
-  "google.protobuf.Int64Value",
-  "google.protobuf.UInt64Value",
-  "google.protobuf.Int32Value",
-  "google.protobuf.UInt32Value",
-  "google.protobuf.BoolValue",
-  "google.protobuf.StringValue",
-  "google.protobuf.BytesValue"
-]);
 function isWrapperTypeName(name) {
   return wrapperTypeNames.has(name);
 }
+var wrapperTypeNames;
+var init_wrappers = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/wkt/wrappers.js"() {
+    wrapperTypeNames = /* @__PURE__ */ new Set([
+      "google.protobuf.DoubleValue",
+      "google.protobuf.FloatValue",
+      "google.protobuf.Int64Value",
+      "google.protobuf.UInt64Value",
+      "google.protobuf.Int32Value",
+      "google.protobuf.UInt32Value",
+      "google.protobuf.BoolValue",
+      "google.protobuf.StringValue",
+      "google.protobuf.BytesValue"
+    ]);
+  }
+});
 
 // demo/web/node_modules/@bufbuild/protobuf/dist/esm/create.js
-var EDITION_PROTO32 = 999;
-var EDITION_PROTO22 = 998;
-var IMPLICIT3 = 2;
 function create(schema, init18) {
   if (isMessage(init18, schema)) {
     return init18;
   }
   return compiledCreate(schema)(init18);
 }
-var compiledCreates = /* @__PURE__ */ new WeakMap();
 function compiledCreate(desc) {
   let compiled = compiledCreates.get(desc);
   if (compiled === void 0) {
@@ -2431,10 +2539,6 @@ function compiledCreate(desc) {
   }
   return compiled;
 }
-var INIT_SINGULAR = 0;
-var INIT_LIST = 1;
-var INIT_MAP = 2;
-var INIT_ONEOF = 3;
 function compileCreate(desc) {
   const typeName = desc.typeName;
   const { properties, prototype } = compileInitMessage(desc);
@@ -2607,9 +2711,27 @@ function createZeroValue(field3) {
   }
   return field3.fieldKind == "scalar" ? scalarZeroValue(field3.scalar, field3.longAsString) : field3.enum.values[0].number;
 }
+var EDITION_PROTO32, EDITION_PROTO22, IMPLICIT3, compiledCreates, INIT_SINGULAR, INIT_LIST, INIT_MAP, INIT_ONEOF;
+var init_create = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/create.js"() {
+    init_is_message();
+    init_descriptors();
+    init_scalar();
+    init_guard();
+    init_unsafe();
+    init_wrappers();
+    EDITION_PROTO32 = 999;
+    EDITION_PROTO22 = 998;
+    IMPLICIT3 = 2;
+    compiledCreates = /* @__PURE__ */ new WeakMap();
+    INIT_SINGULAR = 0;
+    INIT_LIST = 1;
+    INIT_MAP = 2;
+    INIT_ONEOF = 3;
+  }
+});
 
 // demo/web/node_modules/@bufbuild/protobuf/dist/esm/reflect/message.js
-var NULL_VALUE = 0;
 function localMessageMapper(field3) {
   if (usesJsonRepresentation(field3)) {
     return {
@@ -2714,13 +2836,18 @@ function wktValueToReflect(json) {
   }
   return value;
 }
+var NULL_VALUE;
+var init_message = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/reflect/message.js"() {
+    init_create();
+    init_guard();
+    init_unsafe();
+    init_wrappers();
+    NULL_VALUE = 0;
+  }
+});
 
 // demo/web/node_modules/@bufbuild/protobuf/dist/esm/to-binary.js
-var IMPLICIT4 = 2;
-var LEGACY_REQUIRED2 = 3;
-var writeDefaults = {
-  writeUnknownFields: true
-};
 function makeWriteOptions(options2) {
   return options2 ? Object.assign(Object.assign({}, writeDefaults), options2) : writeDefaults;
 }
@@ -2729,7 +2856,6 @@ function toBinary(schema, message, options2) {
   compiledWriter(schema)(writer, makeWriteOptions(options2), message);
   return writer.finish();
 }
-var compiledWriters = /* @__PURE__ */ new WeakMap();
 function compiledWriter(desc) {
   let compiled = compiledWriters.get(desc);
   if (compiled === void 0) {
@@ -2921,11 +3047,11 @@ function compileMapField(field3) {
       const record = message[localName];
       const keys = Object.keys(record);
       for (let i = 0; i < keys.length; i++) {
-        const key3 = keys[i];
+        const key4 = keys[i];
         writer.tag(fieldNo, WireType.LengthDelimited).fork();
-        writeKey(writer, key3);
+        writeKey(writer, key4);
         writer.tag(2, WireType.LengthDelimited).fork();
-        writeMessage(writer, opts, toMessage(record[key3]));
+        writeMessage(writer, opts, toMessage(record[key4]));
         writer.join();
         writer.join();
       }
@@ -2938,11 +3064,11 @@ function compileMapField(field3) {
     const record = message[localName];
     const keys = Object.keys(record);
     for (let i = 0; i < keys.length; i++) {
-      const key3 = keys[i];
+      const key4 = keys[i];
       writer.tag(fieldNo, WireType.LengthDelimited).fork();
-      writeKey(writer, key3);
+      writeKey(writer, key4);
       writer.tag(2, valueWireType);
-      writeScalar(writer, record[key3]);
+      writeScalar(writer, record[key4]);
       writer.join();
     }
   };
@@ -2951,40 +3077,40 @@ function compileMapKey(field3) {
   const wireType = writeTypeOfScalar(field3.mapKey);
   const writeScalar = compileScalarValue(field3.mapKey, field3.parent.typeName, field3.name);
   const convertKey = compileMapKeyConverter(field3.mapKey);
-  return (writer, key3) => {
+  return (writer, key4) => {
     writer.tag(1, wireType);
-    writeScalar(writer, convertKey(key3));
+    writeScalar(writer, convertKey(key4));
   };
 }
 function compileMapKeyConverter(type) {
   switch (type) {
     case ScalarType.STRING:
-      return (key3) => key3;
+      return (key4) => key4;
     case ScalarType.BOOL:
-      return (key3) => key3 === "true" ? true : key3 === "false" ? false : key3;
+      return (key4) => key4 === "true" ? true : key4 === "false" ? false : key4;
     case ScalarType.UINT64:
     case ScalarType.FIXED64:
-      return (key3) => {
+      return (key4) => {
         try {
-          return protoInt64.uParse(key3);
+          return protoInt64.uParse(key4);
         } catch (_a) {
-          return key3;
+          return key4;
         }
       };
     case ScalarType.INT64:
     case ScalarType.SFIXED64:
     case ScalarType.SINT64:
-      return (key3) => {
+      return (key4) => {
         try {
-          return protoInt64.parse(key3);
+          return protoInt64.parse(key4);
         } catch (_a) {
-          return key3;
+          return key4;
         }
       };
     default:
-      return (key3) => {
-        const n2 = Number.parseInt(key3);
-        return Number.isFinite(n2) ? n2 : key3;
+      return (key4) => {
+        const n2 = Number.parseInt(key4);
+        return Number.isFinite(n2) ? n2 : key4;
       };
   }
 }
@@ -3071,6 +3197,23 @@ function writeTypeOfScalar(type) {
       return WireType.Varint;
   }
 }
+var IMPLICIT4, LEGACY_REQUIRED2, writeDefaults, compiledWriters;
+var init_to_binary = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/to-binary.js"() {
+    init_binary_encoding();
+    init_descriptors();
+    init_error();
+    init_unsafe();
+    init_message();
+    init_proto_int64();
+    IMPLICIT4 = 2;
+    LEGACY_REQUIRED2 = 3;
+    writeDefaults = {
+      writeUnknownFields: true
+    };
+    compiledWriters = /* @__PURE__ */ new WeakMap();
+  }
+});
 
 // demo/web/node_modules/@bufbuild/protobuf/dist/esm/reflect/reflect-check.js
 function checkField(field3, value) {
@@ -3099,14 +3242,14 @@ function checkListItem(field3, index, value) {
   }
   return void 0;
 }
-function checkMapEntry(field3, key3, value) {
-  const checkKey = checkScalarValue(field3.mapKey)(key3);
+function checkMapEntry(field3, key4, value) {
+  const checkKey = checkScalarValue(field3.mapKey)(key4);
   if (checkKey !== true) {
-    return new FieldError(field3, `invalid map key: ${reasonSingular({ scalar: field3.mapKey }, key3, checkKey)}`);
+    return new FieldError(field3, `invalid map key: ${reasonSingular({ scalar: field3.mapKey }, key4, checkKey)}`);
   }
   const checkVal = checkSingular(field3, value);
   if (checkVal !== true) {
-    return new FieldError(field3, `map entry ${formatVal(key3)}: ${reasonSingular(field3, value, checkVal)}`);
+    return new FieldError(field3, `map entry ${formatVal(key4)}: ${reasonSingular(field3, value, checkVal)}`);
   }
   return void 0;
 }
@@ -3297,242 +3440,27 @@ function scalarTypeDescription(scalar2) {
       return "number (int32)";
   }
 }
+var init_reflect_check = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/reflect/reflect-check.js"() {
+    init_descriptors();
+    init_is_message();
+    init_error();
+    init_guard();
+    init_binary_encoding();
+    init_text_encoding();
+    init_proto_int64();
+  }
+});
 
 // demo/web/node_modules/@bufbuild/protobuf/dist/esm/reflect/reflect.js
 function reflect(messageDesc2, message, check2 = true) {
   return new ReflectMessageImpl(messageDesc2, message, check2);
 }
-var messageSortedFields = /* @__PURE__ */ new WeakMap();
-var ReflectMessageImpl = class {
-  get sortedFields() {
-    const cached = messageSortedFields.get(this.desc);
-    if (cached) {
-      return cached;
-    }
-    const sortedFields = this.desc.fields.concat().sort((a, b) => a.number - b.number);
-    messageSortedFields.set(this.desc, sortedFields);
-    return sortedFields;
-  }
-  constructor(messageDesc2, message, check2 = true) {
-    this.lists = /* @__PURE__ */ new Map();
-    this.maps = /* @__PURE__ */ new Map();
-    this.check = check2;
-    this.desc = messageDesc2;
-    this.message = this[unsafeLocal] = message !== null && message !== void 0 ? message : create(messageDesc2);
-    this.fields = messageDesc2.fields;
-    this.oneofs = messageDesc2.oneofs;
-    this.members = messageDesc2.members;
-  }
-  findNumber(number) {
-    if (!this._fieldsByNumber) {
-      this._fieldsByNumber = new Map(this.desc.fields.map((f) => [f.number, f]));
-    }
-    return this._fieldsByNumber.get(number);
-  }
-  oneofCase(oneof) {
-    assertOwn(this.message, oneof);
-    return unsafeOneofCase(this.message, oneof);
-  }
-  isSet(field3) {
-    assertOwn(this.message, field3);
-    return unsafeIsSet(this.message, field3);
-  }
-  clear(field3) {
-    assertOwn(this.message, field3);
-    unsafeClear(this.message, field3);
-  }
-  get(field3) {
-    assertOwn(this.message, field3);
-    const value = unsafeGet(this.message, field3);
-    switch (field3.fieldKind) {
-      case "list":
-        let list5 = this.lists.get(field3);
-        if (!list5 || list5[unsafeLocal] !== value) {
-          this.lists.set(
-            field3,
-            // biome-ignore lint/suspicious/noAssignInExpressions: no
-            list5 = new ReflectListImpl(field3, value, this.check)
-          );
-        }
-        return list5;
-      case "map":
-        let map = this.maps.get(field3);
-        if (!map || map[unsafeLocal] !== value) {
-          this.maps.set(
-            field3,
-            // biome-ignore lint/suspicious/noAssignInExpressions: no
-            map = new ReflectMapImpl(field3, value, this.check)
-          );
-        }
-        return map;
-      case "message":
-        return messageToReflect(field3, value, this.check);
-      case "scalar":
-        return value === void 0 ? scalarZeroValue(field3.scalar, false) : longToReflect(field3, value);
-      case "enum":
-        return value !== null && value !== void 0 ? value : field3.enum.values[0].number;
-    }
-  }
-  set(field3, value) {
-    assertOwn(this.message, field3);
-    if (this.check) {
-      const err = checkField(field3, value);
-      if (err) {
-        throw err;
-      }
-    }
-    let local;
-    if (field3.fieldKind == "message") {
-      local = messageToLocal(field3, value);
-    } else if (isReflectMap(value) || isReflectList(value)) {
-      local = value[unsafeLocal];
-    } else {
-      local = longToLocal(field3, value);
-    }
-    unsafeSet(this.message, field3, local);
-  }
-  getUnknown() {
-    return this.message.$unknown;
-  }
-  setUnknown(value) {
-    this.message.$unknown = value;
-  }
-};
 function assertOwn(owner, member) {
   if (member.parent.typeName !== owner.$typeName) {
     throw new FieldError(member, `cannot use ${member.toString()} with message ${owner.$typeName}`, "ForeignFieldError");
   }
 }
-var ReflectListImpl = class {
-  field() {
-    return this._field;
-  }
-  get size() {
-    return this._arr.length;
-  }
-  constructor(field3, unsafeInput, check2) {
-    this._field = field3;
-    this._arr = this[unsafeLocal] = unsafeInput;
-    this.check = check2;
-  }
-  get(index) {
-    const item = this._arr[index];
-    return item === void 0 ? void 0 : listItemToReflect(this._field, item, this.check);
-  }
-  set(index, item) {
-    if (index < 0 || index >= this._arr.length) {
-      throw new FieldError(this._field, `list item #${index + 1}: out of range`);
-    }
-    if (this.check) {
-      const err = checkListItem(this._field, index, item);
-      if (err) {
-        throw err;
-      }
-    }
-    this._arr[index] = listItemToLocal(this._field, item);
-  }
-  add(item) {
-    if (this.check) {
-      const err = checkListItem(this._field, this._arr.length, item);
-      if (err) {
-        throw err;
-      }
-    }
-    this._arr.push(listItemToLocal(this._field, item));
-    return void 0;
-  }
-  clear() {
-    this._arr.splice(0, this._arr.length);
-  }
-  [Symbol.iterator]() {
-    return this.values();
-  }
-  keys() {
-    return this._arr.keys();
-  }
-  *values() {
-    for (const item of this._arr) {
-      yield listItemToReflect(this._field, item, this.check);
-    }
-  }
-  *entries() {
-    for (let i = 0; i < this._arr.length; i++) {
-      yield [i, listItemToReflect(this._field, this._arr[i], this.check)];
-    }
-  }
-};
-var ReflectMapImpl = class {
-  constructor(field3, unsafeInput, check2 = true) {
-    this.obj = this[unsafeLocal] = unsafeInput !== null && unsafeInput !== void 0 ? unsafeInput : {};
-    this.check = check2;
-    this._field = field3;
-  }
-  field() {
-    return this._field;
-  }
-  set(key3, value) {
-    if (this.check) {
-      const err = checkMapEntry(this._field, key3, value);
-      if (err) {
-        throw err;
-      }
-    }
-    setOwn(this.obj, mapKeyToLocal(key3), mapValueToLocal(this._field, value));
-    return this;
-  }
-  delete(key3) {
-    const k = mapKeyToLocal(key3);
-    const has2 = Object.prototype.hasOwnProperty.call(this.obj, k);
-    if (has2) {
-      delete this.obj[k];
-    }
-    return has2;
-  }
-  clear() {
-    for (const key3 of Object.keys(this.obj)) {
-      delete this.obj[key3];
-    }
-  }
-  get(key3) {
-    let val = getOwn(this.obj, mapKeyToLocal(key3));
-    if (val !== void 0) {
-      val = mapValueToReflect(this._field, val, this.check);
-    }
-    return val;
-  }
-  has(key3) {
-    return Object.prototype.hasOwnProperty.call(this.obj, mapKeyToLocal(key3));
-  }
-  *keys() {
-    for (const objKey of Object.keys(this.obj)) {
-      yield mapKeyToReflect(objKey, this._field.mapKey);
-    }
-  }
-  *entries() {
-    for (const objEntry of Object.entries(this.obj)) {
-      yield [
-        mapKeyToReflect(objEntry[0], this._field.mapKey),
-        mapValueToReflect(this._field, objEntry[1], this.check)
-      ];
-    }
-  }
-  [Symbol.iterator]() {
-    return this.entries();
-  }
-  get size() {
-    return Object.keys(this.obj).length;
-  }
-  *values() {
-    for (const val of Object.values(this.obj)) {
-      yield mapValueToReflect(this._field, val, this.check);
-    }
-  }
-  forEach(callbackfn, thisArg) {
-    for (const mapEntry of this.entries()) {
-      callbackfn.call(thisArg, mapEntry[1], mapEntry[0], this);
-    }
-  }
-};
 function messageToLocal(field3, value) {
   if (!isReflectMessage(value)) {
     return value;
@@ -3582,26 +3510,26 @@ function mapValueToReflect(field3, value, check2) {
   }
   return value;
 }
-function mapKeyToLocal(key3) {
-  return typeof key3 == "string" || typeof key3 == "number" ? key3 : String(key3);
+function mapKeyToLocal(key4) {
+  return typeof key4 == "string" || typeof key4 == "number" ? key4 : String(key4);
 }
-function mapKeyToReflect(key3, type) {
+function mapKeyToReflect(key4, type) {
   switch (type) {
     case ScalarType.STRING:
-      return key3;
+      return key4;
     case ScalarType.INT32:
     case ScalarType.FIXED32:
     case ScalarType.UINT32:
     case ScalarType.SFIXED32:
     case ScalarType.SINT32: {
-      const n2 = Number.parseInt(key3);
+      const n2 = Number.parseInt(key4);
       if (Number.isFinite(n2)) {
         return n2;
       }
       break;
     }
     case ScalarType.BOOL:
-      switch (key3) {
+      switch (key4) {
         case "true":
           return true;
         case "false":
@@ -3611,18 +3539,18 @@ function mapKeyToReflect(key3, type) {
     case ScalarType.UINT64:
     case ScalarType.FIXED64:
       try {
-        return protoInt64.uParse(key3);
+        return protoInt64.uParse(key4);
       } catch (_a) {
       }
       break;
     default:
       try {
-        return protoInt64.parse(key3);
+        return protoInt64.parse(key4);
       } catch (_b) {
       }
       break;
   }
-  return key3;
+  return key4;
 }
 function longToReflect(field3, value) {
   switch (field3.scalar) {
@@ -3664,177 +3592,432 @@ function longToLocal(field3, value) {
   }
   return value;
 }
+var messageSortedFields, ReflectMessageImpl, ReflectListImpl, ReflectMapImpl;
+var init_reflect = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/reflect/reflect.js"() {
+    init_descriptors();
+    init_reflect_check();
+    init_error();
+    init_unsafe();
+    init_create();
+    init_wrappers();
+    init_scalar();
+    init_proto_int64();
+    init_guard();
+    init_message();
+    messageSortedFields = /* @__PURE__ */ new WeakMap();
+    ReflectMessageImpl = class {
+      get sortedFields() {
+        const cached = messageSortedFields.get(this.desc);
+        if (cached) {
+          return cached;
+        }
+        const sortedFields = this.desc.fields.concat().sort((a, b) => a.number - b.number);
+        messageSortedFields.set(this.desc, sortedFields);
+        return sortedFields;
+      }
+      constructor(messageDesc2, message, check2 = true) {
+        this.lists = /* @__PURE__ */ new Map();
+        this.maps = /* @__PURE__ */ new Map();
+        this.check = check2;
+        this.desc = messageDesc2;
+        this.message = this[unsafeLocal] = message !== null && message !== void 0 ? message : create(messageDesc2);
+        this.fields = messageDesc2.fields;
+        this.oneofs = messageDesc2.oneofs;
+        this.members = messageDesc2.members;
+      }
+      findNumber(number) {
+        if (!this._fieldsByNumber) {
+          this._fieldsByNumber = new Map(this.desc.fields.map((f) => [f.number, f]));
+        }
+        return this._fieldsByNumber.get(number);
+      }
+      oneofCase(oneof) {
+        assertOwn(this.message, oneof);
+        return unsafeOneofCase(this.message, oneof);
+      }
+      isSet(field3) {
+        assertOwn(this.message, field3);
+        return unsafeIsSet(this.message, field3);
+      }
+      clear(field3) {
+        assertOwn(this.message, field3);
+        unsafeClear(this.message, field3);
+      }
+      get(field3) {
+        assertOwn(this.message, field3);
+        const value = unsafeGet(this.message, field3);
+        switch (field3.fieldKind) {
+          case "list":
+            let list5 = this.lists.get(field3);
+            if (!list5 || list5[unsafeLocal] !== value) {
+              this.lists.set(
+                field3,
+                // biome-ignore lint/suspicious/noAssignInExpressions: no
+                list5 = new ReflectListImpl(field3, value, this.check)
+              );
+            }
+            return list5;
+          case "map":
+            let map = this.maps.get(field3);
+            if (!map || map[unsafeLocal] !== value) {
+              this.maps.set(
+                field3,
+                // biome-ignore lint/suspicious/noAssignInExpressions: no
+                map = new ReflectMapImpl(field3, value, this.check)
+              );
+            }
+            return map;
+          case "message":
+            return messageToReflect(field3, value, this.check);
+          case "scalar":
+            return value === void 0 ? scalarZeroValue(field3.scalar, false) : longToReflect(field3, value);
+          case "enum":
+            return value !== null && value !== void 0 ? value : field3.enum.values[0].number;
+        }
+      }
+      set(field3, value) {
+        assertOwn(this.message, field3);
+        if (this.check) {
+          const err = checkField(field3, value);
+          if (err) {
+            throw err;
+          }
+        }
+        let local;
+        if (field3.fieldKind == "message") {
+          local = messageToLocal(field3, value);
+        } else if (isReflectMap(value) || isReflectList(value)) {
+          local = value[unsafeLocal];
+        } else {
+          local = longToLocal(field3, value);
+        }
+        unsafeSet(this.message, field3, local);
+      }
+      getUnknown() {
+        return this.message.$unknown;
+      }
+      setUnknown(value) {
+        this.message.$unknown = value;
+      }
+    };
+    ReflectListImpl = class {
+      field() {
+        return this._field;
+      }
+      get size() {
+        return this._arr.length;
+      }
+      constructor(field3, unsafeInput, check2) {
+        this._field = field3;
+        this._arr = this[unsafeLocal] = unsafeInput;
+        this.check = check2;
+      }
+      get(index) {
+        const item = this._arr[index];
+        return item === void 0 ? void 0 : listItemToReflect(this._field, item, this.check);
+      }
+      set(index, item) {
+        if (index < 0 || index >= this._arr.length) {
+          throw new FieldError(this._field, `list item #${index + 1}: out of range`);
+        }
+        if (this.check) {
+          const err = checkListItem(this._field, index, item);
+          if (err) {
+            throw err;
+          }
+        }
+        this._arr[index] = listItemToLocal(this._field, item);
+      }
+      add(item) {
+        if (this.check) {
+          const err = checkListItem(this._field, this._arr.length, item);
+          if (err) {
+            throw err;
+          }
+        }
+        this._arr.push(listItemToLocal(this._field, item));
+        return void 0;
+      }
+      clear() {
+        this._arr.splice(0, this._arr.length);
+      }
+      [Symbol.iterator]() {
+        return this.values();
+      }
+      keys() {
+        return this._arr.keys();
+      }
+      *values() {
+        for (const item of this._arr) {
+          yield listItemToReflect(this._field, item, this.check);
+        }
+      }
+      *entries() {
+        for (let i = 0; i < this._arr.length; i++) {
+          yield [i, listItemToReflect(this._field, this._arr[i], this.check)];
+        }
+      }
+    };
+    ReflectMapImpl = class {
+      constructor(field3, unsafeInput, check2 = true) {
+        this.obj = this[unsafeLocal] = unsafeInput !== null && unsafeInput !== void 0 ? unsafeInput : {};
+        this.check = check2;
+        this._field = field3;
+      }
+      field() {
+        return this._field;
+      }
+      set(key4, value) {
+        if (this.check) {
+          const err = checkMapEntry(this._field, key4, value);
+          if (err) {
+            throw err;
+          }
+        }
+        setOwn(this.obj, mapKeyToLocal(key4), mapValueToLocal(this._field, value));
+        return this;
+      }
+      delete(key4) {
+        const k = mapKeyToLocal(key4);
+        const has2 = Object.prototype.hasOwnProperty.call(this.obj, k);
+        if (has2) {
+          delete this.obj[k];
+        }
+        return has2;
+      }
+      clear() {
+        for (const key4 of Object.keys(this.obj)) {
+          delete this.obj[key4];
+        }
+      }
+      get(key4) {
+        let val = getOwn(this.obj, mapKeyToLocal(key4));
+        if (val !== void 0) {
+          val = mapValueToReflect(this._field, val, this.check);
+        }
+        return val;
+      }
+      has(key4) {
+        return Object.prototype.hasOwnProperty.call(this.obj, mapKeyToLocal(key4));
+      }
+      *keys() {
+        for (const objKey of Object.keys(this.obj)) {
+          yield mapKeyToReflect(objKey, this._field.mapKey);
+        }
+      }
+      *entries() {
+        for (const objEntry of Object.entries(this.obj)) {
+          yield [
+            mapKeyToReflect(objEntry[0], this._field.mapKey),
+            mapValueToReflect(this._field, objEntry[1], this.check)
+          ];
+        }
+      }
+      [Symbol.iterator]() {
+        return this.entries();
+      }
+      get size() {
+        return Object.keys(this.obj).length;
+      }
+      *values() {
+        for (const val of Object.values(this.obj)) {
+          yield mapValueToReflect(this._field, val, this.check);
+        }
+      }
+      forEach(callbackfn, thisArg) {
+        for (const mapEntry of this.entries()) {
+          callbackfn.call(thisArg, mapEntry[1], mapEntry[0], this);
+        }
+      }
+    };
+  }
+});
+
+// demo/web/node_modules/@bufbuild/protobuf/dist/esm/clone.js
+var init_clone = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/clone.js"() {
+  }
+});
 
 // demo/web/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/message.js
 function messageDesc(file, path3, ...paths) {
   return paths.reduce((acc, cur) => acc.nestedMessages[cur], file.messages[path3]);
 }
+var init_message2 = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/message.js"() {
+  }
+});
+
+// demo/web/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/enum.js
+var init_enum = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/enum.js"() {
+  }
+});
 
 // demo/web/node_modules/@bufbuild/protobuf/dist/esm/wkt/google/protobuf/descriptor_pb.js
-var file_google_protobuf_descriptor = /* @__PURE__ */ boot({ "name": "google/protobuf/descriptor.proto", "package": "google.protobuf", "messageType": [{ "name": "FileDescriptorSet", "field": [{ "name": "file", "number": 1, "type": 11, "label": 3, "typeName": ".google.protobuf.FileDescriptorProto" }], "extensionRange": [{ "start": 536e6, "end": 536000001 }] }, { "name": "FileDescriptorProto", "field": [{ "name": "name", "number": 1, "type": 9, "label": 1 }, { "name": "package", "number": 2, "type": 9, "label": 1 }, { "name": "dependency", "number": 3, "type": 9, "label": 3 }, { "name": "public_dependency", "number": 10, "type": 5, "label": 3 }, { "name": "weak_dependency", "number": 11, "type": 5, "label": 3 }, { "name": "option_dependency", "number": 15, "type": 9, "label": 3 }, { "name": "message_type", "number": 4, "type": 11, "label": 3, "typeName": ".google.protobuf.DescriptorProto" }, { "name": "enum_type", "number": 5, "type": 11, "label": 3, "typeName": ".google.protobuf.EnumDescriptorProto" }, { "name": "service", "number": 6, "type": 11, "label": 3, "typeName": ".google.protobuf.ServiceDescriptorProto" }, { "name": "extension", "number": 7, "type": 11, "label": 3, "typeName": ".google.protobuf.FieldDescriptorProto" }, { "name": "options", "number": 8, "type": 11, "label": 1, "typeName": ".google.protobuf.FileOptions" }, { "name": "source_code_info", "number": 9, "type": 11, "label": 1, "typeName": ".google.protobuf.SourceCodeInfo" }, { "name": "syntax", "number": 12, "type": 9, "label": 1 }, { "name": "edition", "number": 14, "type": 14, "label": 1, "typeName": ".google.protobuf.Edition" }] }, { "name": "DescriptorProto", "field": [{ "name": "name", "number": 1, "type": 9, "label": 1 }, { "name": "field", "number": 2, "type": 11, "label": 3, "typeName": ".google.protobuf.FieldDescriptorProto" }, { "name": "extension", "number": 6, "type": 11, "label": 3, "typeName": ".google.protobuf.FieldDescriptorProto" }, { "name": "nested_type", "number": 3, "type": 11, "label": 3, "typeName": ".google.protobuf.DescriptorProto" }, { "name": "enum_type", "number": 4, "type": 11, "label": 3, "typeName": ".google.protobuf.EnumDescriptorProto" }, { "name": "extension_range", "number": 5, "type": 11, "label": 3, "typeName": ".google.protobuf.DescriptorProto.ExtensionRange" }, { "name": "oneof_decl", "number": 8, "type": 11, "label": 3, "typeName": ".google.protobuf.OneofDescriptorProto" }, { "name": "options", "number": 7, "type": 11, "label": 1, "typeName": ".google.protobuf.MessageOptions" }, { "name": "reserved_range", "number": 9, "type": 11, "label": 3, "typeName": ".google.protobuf.DescriptorProto.ReservedRange" }, { "name": "reserved_name", "number": 10, "type": 9, "label": 3 }, { "name": "visibility", "number": 11, "type": 14, "label": 1, "typeName": ".google.protobuf.SymbolVisibility" }], "nestedType": [{ "name": "ExtensionRange", "field": [{ "name": "start", "number": 1, "type": 5, "label": 1 }, { "name": "end", "number": 2, "type": 5, "label": 1 }, { "name": "options", "number": 3, "type": 11, "label": 1, "typeName": ".google.protobuf.ExtensionRangeOptions" }] }, { "name": "ReservedRange", "field": [{ "name": "start", "number": 1, "type": 5, "label": 1 }, { "name": "end", "number": 2, "type": 5, "label": 1 }] }] }, { "name": "ExtensionRangeOptions", "field": [{ "name": "uninterpreted_option", "number": 999, "type": 11, "label": 3, "typeName": ".google.protobuf.UninterpretedOption" }, { "name": "declaration", "number": 2, "type": 11, "label": 3, "typeName": ".google.protobuf.ExtensionRangeOptions.Declaration", "options": { "retention": 2 } }, { "name": "features", "number": 50, "type": 11, "label": 1, "typeName": ".google.protobuf.FeatureSet" }, { "name": "verification", "number": 3, "type": 14, "label": 1, "typeName": ".google.protobuf.ExtensionRangeOptions.VerificationState", "defaultValue": "UNVERIFIED", "options": { "retention": 2 } }], "nestedType": [{ "name": "Declaration", "field": [{ "name": "number", "number": 1, "type": 5, "label": 1 }, { "name": "full_name", "number": 2, "type": 9, "label": 1 }, { "name": "type", "number": 3, "type": 9, "label": 1 }, { "name": "reserved", "number": 5, "type": 8, "label": 1 }, { "name": "repeated", "number": 6, "type": 8, "label": 1 }] }], "enumType": [{ "name": "VerificationState", "value": [{ "name": "DECLARATION", "number": 0 }, { "name": "UNVERIFIED", "number": 1 }] }], "extensionRange": [{ "start": 990, "end": 999 }, { "start": 1e3, "end": 536870912 }] }, { "name": "FieldDescriptorProto", "field": [{ "name": "name", "number": 1, "type": 9, "label": 1 }, { "name": "number", "number": 3, "type": 5, "label": 1 }, { "name": "label", "number": 4, "type": 14, "label": 1, "typeName": ".google.protobuf.FieldDescriptorProto.Label" }, { "name": "type", "number": 5, "type": 14, "label": 1, "typeName": ".google.protobuf.FieldDescriptorProto.Type" }, { "name": "type_name", "number": 6, "type": 9, "label": 1 }, { "name": "extendee", "number": 2, "type": 9, "label": 1 }, { "name": "default_value", "number": 7, "type": 9, "label": 1 }, { "name": "oneof_index", "number": 9, "type": 5, "label": 1 }, { "name": "json_name", "number": 10, "type": 9, "label": 1 }, { "name": "options", "number": 8, "type": 11, "label": 1, "typeName": ".google.protobuf.FieldOptions" }, { "name": "proto3_optional", "number": 17, "type": 8, "label": 1 }], "enumType": [{ "name": "Type", "value": [{ "name": "TYPE_DOUBLE", "number": 1 }, { "name": "TYPE_FLOAT", "number": 2 }, { "name": "TYPE_INT64", "number": 3 }, { "name": "TYPE_UINT64", "number": 4 }, { "name": "TYPE_INT32", "number": 5 }, { "name": "TYPE_FIXED64", "number": 6 }, { "name": "TYPE_FIXED32", "number": 7 }, { "name": "TYPE_BOOL", "number": 8 }, { "name": "TYPE_STRING", "number": 9 }, { "name": "TYPE_GROUP", "number": 10 }, { "name": "TYPE_MESSAGE", "number": 11 }, { "name": "TYPE_BYTES", "number": 12 }, { "name": "TYPE_UINT32", "number": 13 }, { "name": "TYPE_ENUM", "number": 14 }, { "name": "TYPE_SFIXED32", "number": 15 }, { "name": "TYPE_SFIXED64", "number": 16 }, { "name": "TYPE_SINT32", "number": 17 }, { "name": "TYPE_SINT64", "number": 18 }] }, { "name": "Label", "value": [{ "name": "LABEL_OPTIONAL", "number": 1 }, { "name": "LABEL_REPEATED", "number": 3 }, { "name": "LABEL_REQUIRED", "number": 2 }] }] }, { "name": "OneofDescriptorProto", "field": [{ "name": "name", "number": 1, "type": 9, "label": 1 }, { "name": "options", "number": 2, "type": 11, "label": 1, "typeName": ".google.protobuf.OneofOptions" }] }, { "name": "EnumDescriptorProto", "field": [{ "name": "name", "number": 1, "type": 9, "label": 1 }, { "name": "value", "number": 2, "type": 11, "label": 3, "typeName": ".google.protobuf.EnumValueDescriptorProto" }, { "name": "options", "number": 3, "type": 11, "label": 1, "typeName": ".google.protobuf.EnumOptions" }, { "name": "reserved_range", "number": 4, "type": 11, "label": 3, "typeName": ".google.protobuf.EnumDescriptorProto.EnumReservedRange" }, { "name": "reserved_name", "number": 5, "type": 9, "label": 3 }, { "name": "visibility", "number": 6, "type": 14, "label": 1, "typeName": ".google.protobuf.SymbolVisibility" }], "nestedType": [{ "name": "EnumReservedRange", "field": [{ "name": "start", "number": 1, "type": 5, "label": 1 }, { "name": "end", "number": 2, "type": 5, "label": 1 }] }] }, { "name": "EnumValueDescriptorProto", "field": [{ "name": "name", "number": 1, "type": 9, "label": 1 }, { "name": "number", "number": 2, "type": 5, "label": 1 }, { "name": "options", "number": 3, "type": 11, "label": 1, "typeName": ".google.protobuf.EnumValueOptions" }] }, { "name": "ServiceDescriptorProto", "field": [{ "name": "name", "number": 1, "type": 9, "label": 1 }, { "name": "method", "number": 2, "type": 11, "label": 3, "typeName": ".google.protobuf.MethodDescriptorProto" }, { "name": "options", "number": 3, "type": 11, "label": 1, "typeName": ".google.protobuf.ServiceOptions" }] }, { "name": "MethodDescriptorProto", "field": [{ "name": "name", "number": 1, "type": 9, "label": 1 }, { "name": "input_type", "number": 2, "type": 9, "label": 1 }, { "name": "output_type", "number": 3, "type": 9, "label": 1 }, { "name": "options", "number": 4, "type": 11, "label": 1, "typeName": ".google.protobuf.MethodOptions" }, { "name": "client_streaming", "number": 5, "type": 8, "label": 1, "defaultValue": "false" }, { "name": "server_streaming", "number": 6, "type": 8, "label": 1, "defaultValue": "false" }] }, { "name": "FileOptions", "field": [{ "name": "java_package", "number": 1, "type": 9, "label": 1 }, { "name": "java_outer_classname", "number": 8, "type": 9, "label": 1 }, { "name": "java_multiple_files", "number": 10, "type": 8, "label": 1, "defaultValue": "false", "options": {} }, { "name": "java_generate_equals_and_hash", "number": 20, "type": 8, "label": 1, "options": { "deprecated": true } }, { "name": "java_string_check_utf8", "number": 27, "type": 8, "label": 1, "defaultValue": "false" }, { "name": "optimize_for", "number": 9, "type": 14, "label": 1, "typeName": ".google.protobuf.FileOptions.OptimizeMode", "defaultValue": "SPEED" }, { "name": "go_package", "number": 11, "type": 9, "label": 1 }, { "name": "cc_generic_services", "number": 16, "type": 8, "label": 1, "defaultValue": "false" }, { "name": "java_generic_services", "number": 17, "type": 8, "label": 1, "defaultValue": "false" }, { "name": "py_generic_services", "number": 18, "type": 8, "label": 1, "defaultValue": "false" }, { "name": "deprecated", "number": 23, "type": 8, "label": 1, "defaultValue": "false" }, { "name": "cc_enable_arenas", "number": 31, "type": 8, "label": 1, "defaultValue": "true", "options": {} }, { "name": "objc_class_prefix", "number": 36, "type": 9, "label": 1 }, { "name": "csharp_namespace", "number": 37, "type": 9, "label": 1 }, { "name": "swift_prefix", "number": 39, "type": 9, "label": 1 }, { "name": "php_class_prefix", "number": 40, "type": 9, "label": 1 }, { "name": "php_namespace", "number": 41, "type": 9, "label": 1 }, { "name": "php_metadata_namespace", "number": 44, "type": 9, "label": 1 }, { "name": "ruby_package", "number": 45, "type": 9, "label": 1 }, { "name": "features", "number": 50, "type": 11, "label": 1, "typeName": ".google.protobuf.FeatureSet" }, { "name": "uninterpreted_option", "number": 999, "type": 11, "label": 3, "typeName": ".google.protobuf.UninterpretedOption" }], "enumType": [{ "name": "OptimizeMode", "value": [{ "name": "SPEED", "number": 1 }, { "name": "CODE_SIZE", "number": 2 }, { "name": "LITE_RUNTIME", "number": 3 }] }], "extensionRange": [{ "start": 990, "end": 999 }, { "start": 1e3, "end": 536870912 }] }, { "name": "MessageOptions", "field": [{ "name": "message_set_wire_format", "number": 1, "type": 8, "label": 1, "defaultValue": "false" }, { "name": "no_standard_descriptor_accessor", "number": 2, "type": 8, "label": 1, "defaultValue": "false" }, { "name": "deprecated", "number": 3, "type": 8, "label": 1, "defaultValue": "false" }, { "name": "map_entry", "number": 7, "type": 8, "label": 1 }, { "name": "deprecated_legacy_json_field_conflicts", "number": 11, "type": 8, "label": 1, "options": { "deprecated": true } }, { "name": "features", "number": 12, "type": 11, "label": 1, "typeName": ".google.protobuf.FeatureSet" }, { "name": "uninterpreted_option", "number": 999, "type": 11, "label": 3, "typeName": ".google.protobuf.UninterpretedOption" }], "extensionRange": [{ "start": 990, "end": 999 }, { "start": 1e3, "end": 536870912 }] }, { "name": "FieldOptions", "field": [{ "name": "ctype", "number": 1, "type": 14, "label": 1, "typeName": ".google.protobuf.FieldOptions.CType", "defaultValue": "STRING" }, { "name": "packed", "number": 2, "type": 8, "label": 1 }, { "name": "jstype", "number": 6, "type": 14, "label": 1, "typeName": ".google.protobuf.FieldOptions.JSType", "defaultValue": "JS_NORMAL" }, { "name": "lazy", "number": 5, "type": 8, "label": 1, "defaultValue": "false" }, { "name": "unverified_lazy", "number": 15, "type": 8, "label": 1, "defaultValue": "false" }, { "name": "deprecated", "number": 3, "type": 8, "label": 1, "defaultValue": "false" }, { "name": "weak", "number": 10, "type": 8, "label": 1, "defaultValue": "false", "options": { "deprecated": true } }, { "name": "debug_redact", "number": 16, "type": 8, "label": 1, "defaultValue": "false" }, { "name": "retention", "number": 17, "type": 14, "label": 1, "typeName": ".google.protobuf.FieldOptions.OptionRetention" }, { "name": "targets", "number": 19, "type": 14, "label": 3, "typeName": ".google.protobuf.FieldOptions.OptionTargetType" }, { "name": "edition_defaults", "number": 20, "type": 11, "label": 3, "typeName": ".google.protobuf.FieldOptions.EditionDefault" }, { "name": "features", "number": 21, "type": 11, "label": 1, "typeName": ".google.protobuf.FeatureSet" }, { "name": "feature_support", "number": 22, "type": 11, "label": 1, "typeName": ".google.protobuf.FieldOptions.FeatureSupport" }, { "name": "uninterpreted_option", "number": 999, "type": 11, "label": 3, "typeName": ".google.protobuf.UninterpretedOption" }], "nestedType": [{ "name": "EditionDefault", "field": [{ "name": "edition", "number": 3, "type": 14, "label": 1, "typeName": ".google.protobuf.Edition" }, { "name": "value", "number": 2, "type": 9, "label": 1 }] }, { "name": "FeatureSupport", "field": [{ "name": "edition_introduced", "number": 1, "type": 14, "label": 1, "typeName": ".google.protobuf.Edition" }, { "name": "edition_deprecated", "number": 2, "type": 14, "label": 1, "typeName": ".google.protobuf.Edition" }, { "name": "deprecation_warning", "number": 3, "type": 9, "label": 1 }, { "name": "edition_removed", "number": 4, "type": 14, "label": 1, "typeName": ".google.protobuf.Edition" }, { "name": "removal_error", "number": 5, "type": 9, "label": 1 }] }], "enumType": [{ "name": "CType", "value": [{ "name": "STRING", "number": 0 }, { "name": "CORD", "number": 1 }, { "name": "STRING_PIECE", "number": 2 }] }, { "name": "JSType", "value": [{ "name": "JS_NORMAL", "number": 0 }, { "name": "JS_STRING", "number": 1 }, { "name": "JS_NUMBER", "number": 2 }] }, { "name": "OptionRetention", "value": [{ "name": "RETENTION_UNKNOWN", "number": 0 }, { "name": "RETENTION_RUNTIME", "number": 1 }, { "name": "RETENTION_SOURCE", "number": 2 }] }, { "name": "OptionTargetType", "value": [{ "name": "TARGET_TYPE_UNKNOWN", "number": 0 }, { "name": "TARGET_TYPE_FILE", "number": 1 }, { "name": "TARGET_TYPE_EXTENSION_RANGE", "number": 2 }, { "name": "TARGET_TYPE_MESSAGE", "number": 3 }, { "name": "TARGET_TYPE_FIELD", "number": 4 }, { "name": "TARGET_TYPE_ONEOF", "number": 5 }, { "name": "TARGET_TYPE_ENUM", "number": 6 }, { "name": "TARGET_TYPE_ENUM_ENTRY", "number": 7 }, { "name": "TARGET_TYPE_SERVICE", "number": 8 }, { "name": "TARGET_TYPE_METHOD", "number": 9 }] }], "extensionRange": [{ "start": 990, "end": 999 }, { "start": 1e3, "end": 536870912 }] }, { "name": "OneofOptions", "field": [{ "name": "features", "number": 1, "type": 11, "label": 1, "typeName": ".google.protobuf.FeatureSet" }, { "name": "uninterpreted_option", "number": 999, "type": 11, "label": 3, "typeName": ".google.protobuf.UninterpretedOption" }], "extensionRange": [{ "start": 990, "end": 999 }, { "start": 1e3, "end": 536870912 }] }, { "name": "EnumOptions", "field": [{ "name": "allow_alias", "number": 2, "type": 8, "label": 1 }, { "name": "deprecated", "number": 3, "type": 8, "label": 1, "defaultValue": "false" }, { "name": "deprecated_legacy_json_field_conflicts", "number": 6, "type": 8, "label": 1, "options": { "deprecated": true } }, { "name": "features", "number": 7, "type": 11, "label": 1, "typeName": ".google.protobuf.FeatureSet" }, { "name": "uninterpreted_option", "number": 999, "type": 11, "label": 3, "typeName": ".google.protobuf.UninterpretedOption" }], "extensionRange": [{ "start": 990, "end": 999 }, { "start": 1e3, "end": 536870912 }] }, { "name": "EnumValueOptions", "field": [{ "name": "deprecated", "number": 1, "type": 8, "label": 1, "defaultValue": "false" }, { "name": "features", "number": 2, "type": 11, "label": 1, "typeName": ".google.protobuf.FeatureSet" }, { "name": "debug_redact", "number": 3, "type": 8, "label": 1, "defaultValue": "false" }, { "name": "feature_support", "number": 4, "type": 11, "label": 1, "typeName": ".google.protobuf.FieldOptions.FeatureSupport" }, { "name": "uninterpreted_option", "number": 999, "type": 11, "label": 3, "typeName": ".google.protobuf.UninterpretedOption" }], "extensionRange": [{ "start": 990, "end": 999 }, { "start": 1e3, "end": 536870912 }] }, { "name": "ServiceOptions", "field": [{ "name": "features", "number": 34, "type": 11, "label": 1, "typeName": ".google.protobuf.FeatureSet" }, { "name": "deprecated", "number": 33, "type": 8, "label": 1, "defaultValue": "false" }, { "name": "uninterpreted_option", "number": 999, "type": 11, "label": 3, "typeName": ".google.protobuf.UninterpretedOption" }], "extensionRange": [{ "start": 990, "end": 999 }, { "start": 1e3, "end": 536870912 }] }, { "name": "MethodOptions", "field": [{ "name": "deprecated", "number": 33, "type": 8, "label": 1, "defaultValue": "false" }, { "name": "idempotency_level", "number": 34, "type": 14, "label": 1, "typeName": ".google.protobuf.MethodOptions.IdempotencyLevel", "defaultValue": "IDEMPOTENCY_UNKNOWN" }, { "name": "features", "number": 35, "type": 11, "label": 1, "typeName": ".google.protobuf.FeatureSet" }, { "name": "uninterpreted_option", "number": 999, "type": 11, "label": 3, "typeName": ".google.protobuf.UninterpretedOption" }], "enumType": [{ "name": "IdempotencyLevel", "value": [{ "name": "IDEMPOTENCY_UNKNOWN", "number": 0 }, { "name": "NO_SIDE_EFFECTS", "number": 1 }, { "name": "IDEMPOTENT", "number": 2 }] }], "extensionRange": [{ "start": 990, "end": 999 }, { "start": 1e3, "end": 536870912 }] }, { "name": "UninterpretedOption", "field": [{ "name": "name", "number": 2, "type": 11, "label": 3, "typeName": ".google.protobuf.UninterpretedOption.NamePart" }, { "name": "identifier_value", "number": 3, "type": 9, "label": 1 }, { "name": "positive_int_value", "number": 4, "type": 4, "label": 1 }, { "name": "negative_int_value", "number": 5, "type": 3, "label": 1 }, { "name": "double_value", "number": 6, "type": 1, "label": 1 }, { "name": "string_value", "number": 7, "type": 12, "label": 1 }, { "name": "aggregate_value", "number": 8, "type": 9, "label": 1 }], "nestedType": [{ "name": "NamePart", "field": [{ "name": "name_part", "number": 1, "type": 9, "label": 2 }, { "name": "is_extension", "number": 2, "type": 8, "label": 2 }] }] }, { "name": "FeatureSet", "field": [{ "name": "field_presence", "number": 1, "type": 14, "label": 1, "typeName": ".google.protobuf.FeatureSet.FieldPresence", "options": { "retention": 1, "targets": [4, 1], "editionDefaults": [{ "value": "EXPLICIT", "edition": 900 }, { "value": "IMPLICIT", "edition": 999 }, { "value": "EXPLICIT", "edition": 1e3 }] } }, { "name": "enum_type", "number": 2, "type": 14, "label": 1, "typeName": ".google.protobuf.FeatureSet.EnumType", "options": { "retention": 1, "targets": [6, 1], "editionDefaults": [{ "value": "CLOSED", "edition": 900 }, { "value": "OPEN", "edition": 999 }] } }, { "name": "repeated_field_encoding", "number": 3, "type": 14, "label": 1, "typeName": ".google.protobuf.FeatureSet.RepeatedFieldEncoding", "options": { "retention": 1, "targets": [4, 1], "editionDefaults": [{ "value": "EXPANDED", "edition": 900 }, { "value": "PACKED", "edition": 999 }] } }, { "name": "utf8_validation", "number": 4, "type": 14, "label": 1, "typeName": ".google.protobuf.FeatureSet.Utf8Validation", "options": { "retention": 1, "targets": [4, 1], "editionDefaults": [{ "value": "NONE", "edition": 900 }, { "value": "VERIFY", "edition": 999 }] } }, { "name": "message_encoding", "number": 5, "type": 14, "label": 1, "typeName": ".google.protobuf.FeatureSet.MessageEncoding", "options": { "retention": 1, "targets": [4, 1], "editionDefaults": [{ "value": "LENGTH_PREFIXED", "edition": 900 }] } }, { "name": "json_format", "number": 6, "type": 14, "label": 1, "typeName": ".google.protobuf.FeatureSet.JsonFormat", "options": { "retention": 1, "targets": [3, 6, 1], "editionDefaults": [{ "value": "LEGACY_BEST_EFFORT", "edition": 900 }, { "value": "ALLOW", "edition": 999 }] } }, { "name": "enforce_naming_style", "number": 7, "type": 14, "label": 1, "typeName": ".google.protobuf.FeatureSet.EnforceNamingStyle", "options": { "retention": 2, "targets": [1, 2, 3, 4, 5, 6, 7, 8, 9], "editionDefaults": [{ "value": "STYLE_LEGACY", "edition": 900 }, { "value": "STYLE2024", "edition": 1001 }, { "value": "STYLE2026", "edition": 1002 }] } }, { "name": "default_symbol_visibility", "number": 8, "type": 14, "label": 1, "typeName": ".google.protobuf.FeatureSet.VisibilityFeature.DefaultSymbolVisibility", "options": { "retention": 2, "targets": [1], "editionDefaults": [{ "value": "EXPORT_ALL", "edition": 900 }, { "value": "EXPORT_TOP_LEVEL", "edition": 1001 }, { "value": "STRICT", "edition": 1002 }] } }, { "name": "enforce_proto_limits", "number": 9, "type": 14, "label": 1, "typeName": ".google.protobuf.FeatureSet.ProtoLimitsFeature.EnforceProtoLimits", "options": { "retention": 2, "targets": [6, 3, 4, 5], "editionDefaults": [{ "value": "LEGACY_NO_EXPLICIT_LIMITS", "edition": 900 }, { "value": "PROTO_LIMITS2026", "edition": 1002 }] } }], "nestedType": [{ "name": "VisibilityFeature", "enumType": [{ "name": "DefaultSymbolVisibility", "value": [{ "name": "DEFAULT_SYMBOL_VISIBILITY_UNKNOWN", "number": 0 }, { "name": "EXPORT_ALL", "number": 1 }, { "name": "EXPORT_TOP_LEVEL", "number": 2 }, { "name": "LOCAL_ALL", "number": 3 }, { "name": "STRICT", "number": 4 }] }] }, { "name": "ProtoLimitsFeature", "enumType": [{ "name": "EnforceProtoLimits", "value": [{ "name": "PROTO_LIMITS_UNKNOWN", "number": 0 }, { "name": "LEGACY_NO_EXPLICIT_LIMITS", "number": 1 }, { "name": "PROTO_LIMITS2026", "number": 2 }] }] }], "enumType": [{ "name": "FieldPresence", "value": [{ "name": "FIELD_PRESENCE_UNKNOWN", "number": 0 }, { "name": "EXPLICIT", "number": 1 }, { "name": "IMPLICIT", "number": 2 }, { "name": "LEGACY_REQUIRED", "number": 3 }] }, { "name": "EnumType", "value": [{ "name": "ENUM_TYPE_UNKNOWN", "number": 0 }, { "name": "OPEN", "number": 1 }, { "name": "CLOSED", "number": 2 }] }, { "name": "RepeatedFieldEncoding", "value": [{ "name": "REPEATED_FIELD_ENCODING_UNKNOWN", "number": 0 }, { "name": "PACKED", "number": 1 }, { "name": "EXPANDED", "number": 2 }] }, { "name": "Utf8Validation", "value": [{ "name": "UTF8_VALIDATION_UNKNOWN", "number": 0 }, { "name": "VERIFY", "number": 2 }, { "name": "NONE", "number": 3 }] }, { "name": "MessageEncoding", "value": [{ "name": "MESSAGE_ENCODING_UNKNOWN", "number": 0 }, { "name": "LENGTH_PREFIXED", "number": 1 }, { "name": "DELIMITED", "number": 2 }] }, { "name": "JsonFormat", "value": [{ "name": "JSON_FORMAT_UNKNOWN", "number": 0 }, { "name": "ALLOW", "number": 1 }, { "name": "LEGACY_BEST_EFFORT", "number": 2 }] }, { "name": "EnforceNamingStyle", "value": [{ "name": "ENFORCE_NAMING_STYLE_UNKNOWN", "number": 0 }, { "name": "STYLE2024", "number": 1 }, { "name": "STYLE_LEGACY", "number": 2 }, { "name": "STYLE2026", "number": 3 }] }], "extensionRange": [{ "start": 1e3, "end": 9995 }, { "start": 9995, "end": 1e4 }, { "start": 1e4, "end": 10001 }] }, { "name": "FeatureSetDefaults", "field": [{ "name": "defaults", "number": 1, "type": 11, "label": 3, "typeName": ".google.protobuf.FeatureSetDefaults.FeatureSetEditionDefault" }, { "name": "minimum_edition", "number": 4, "type": 14, "label": 1, "typeName": ".google.protobuf.Edition" }, { "name": "maximum_edition", "number": 5, "type": 14, "label": 1, "typeName": ".google.protobuf.Edition" }], "nestedType": [{ "name": "FeatureSetEditionDefault", "field": [{ "name": "edition", "number": 3, "type": 14, "label": 1, "typeName": ".google.protobuf.Edition" }, { "name": "overridable_features", "number": 4, "type": 11, "label": 1, "typeName": ".google.protobuf.FeatureSet" }, { "name": "fixed_features", "number": 5, "type": 11, "label": 1, "typeName": ".google.protobuf.FeatureSet" }] }] }, { "name": "SourceCodeInfo", "field": [{ "name": "location", "number": 1, "type": 11, "label": 3, "typeName": ".google.protobuf.SourceCodeInfo.Location" }], "nestedType": [{ "name": "Location", "field": [{ "name": "path", "number": 1, "type": 5, "label": 3, "options": { "packed": true } }, { "name": "span", "number": 2, "type": 5, "label": 3, "options": { "packed": true } }, { "name": "leading_comments", "number": 3, "type": 9, "label": 1 }, { "name": "trailing_comments", "number": 4, "type": 9, "label": 1 }, { "name": "leading_detached_comments", "number": 6, "type": 9, "label": 3 }] }], "extensionRange": [{ "start": 536e6, "end": 536000001 }] }, { "name": "GeneratedCodeInfo", "field": [{ "name": "annotation", "number": 1, "type": 11, "label": 3, "typeName": ".google.protobuf.GeneratedCodeInfo.Annotation" }], "nestedType": [{ "name": "Annotation", "field": [{ "name": "path", "number": 1, "type": 5, "label": 3, "options": { "packed": true } }, { "name": "source_file", "number": 2, "type": 9, "label": 1 }, { "name": "begin", "number": 3, "type": 5, "label": 1 }, { "name": "end", "number": 4, "type": 5, "label": 1 }, { "name": "semantic", "number": 5, "type": 14, "label": 1, "typeName": ".google.protobuf.GeneratedCodeInfo.Annotation.Semantic" }], "enumType": [{ "name": "Semantic", "value": [{ "name": "NONE", "number": 0 }, { "name": "SET", "number": 1 }, { "name": "ALIAS", "number": 2 }] }] }] }], "enumType": [{ "name": "Edition", "value": [{ "name": "EDITION_UNKNOWN", "number": 0 }, { "name": "EDITION_LEGACY", "number": 900 }, { "name": "EDITION_PROTO2", "number": 998 }, { "name": "EDITION_PROTO3", "number": 999 }, { "name": "EDITION_2023", "number": 1e3 }, { "name": "EDITION_2024", "number": 1001 }, { "name": "EDITION_2026", "number": 1002 }, { "name": "EDITION_UNSTABLE", "number": 9999 }, { "name": "EDITION_1_TEST_ONLY", "number": 1 }, { "name": "EDITION_2_TEST_ONLY", "number": 2 }, { "name": "EDITION_99997_TEST_ONLY", "number": 99997 }, { "name": "EDITION_99998_TEST_ONLY", "number": 99998 }, { "name": "EDITION_99999_TEST_ONLY", "number": 99999 }, { "name": "EDITION_MAX", "number": 2147483647 }] }, { "name": "SymbolVisibility", "value": [{ "name": "VISIBILITY_UNSET", "number": 0 }, { "name": "VISIBILITY_LOCAL", "number": 1 }, { "name": "VISIBILITY_EXPORT", "number": 2 }] }] });
-var FileDescriptorProtoSchema = /* @__PURE__ */ messageDesc(file_google_protobuf_descriptor, 1);
-var ExtensionRangeOptions_VerificationState;
-(function(ExtensionRangeOptions_VerificationState2) {
-  ExtensionRangeOptions_VerificationState2[ExtensionRangeOptions_VerificationState2["DECLARATION"] = 0] = "DECLARATION";
-  ExtensionRangeOptions_VerificationState2[ExtensionRangeOptions_VerificationState2["UNVERIFIED"] = 1] = "UNVERIFIED";
-})(ExtensionRangeOptions_VerificationState || (ExtensionRangeOptions_VerificationState = {}));
-var FieldDescriptorProto_Type;
-(function(FieldDescriptorProto_Type2) {
-  FieldDescriptorProto_Type2[FieldDescriptorProto_Type2["DOUBLE"] = 1] = "DOUBLE";
-  FieldDescriptorProto_Type2[FieldDescriptorProto_Type2["FLOAT"] = 2] = "FLOAT";
-  FieldDescriptorProto_Type2[FieldDescriptorProto_Type2["INT64"] = 3] = "INT64";
-  FieldDescriptorProto_Type2[FieldDescriptorProto_Type2["UINT64"] = 4] = "UINT64";
-  FieldDescriptorProto_Type2[FieldDescriptorProto_Type2["INT32"] = 5] = "INT32";
-  FieldDescriptorProto_Type2[FieldDescriptorProto_Type2["FIXED64"] = 6] = "FIXED64";
-  FieldDescriptorProto_Type2[FieldDescriptorProto_Type2["FIXED32"] = 7] = "FIXED32";
-  FieldDescriptorProto_Type2[FieldDescriptorProto_Type2["BOOL"] = 8] = "BOOL";
-  FieldDescriptorProto_Type2[FieldDescriptorProto_Type2["STRING"] = 9] = "STRING";
-  FieldDescriptorProto_Type2[FieldDescriptorProto_Type2["GROUP"] = 10] = "GROUP";
-  FieldDescriptorProto_Type2[FieldDescriptorProto_Type2["MESSAGE"] = 11] = "MESSAGE";
-  FieldDescriptorProto_Type2[FieldDescriptorProto_Type2["BYTES"] = 12] = "BYTES";
-  FieldDescriptorProto_Type2[FieldDescriptorProto_Type2["UINT32"] = 13] = "UINT32";
-  FieldDescriptorProto_Type2[FieldDescriptorProto_Type2["ENUM"] = 14] = "ENUM";
-  FieldDescriptorProto_Type2[FieldDescriptorProto_Type2["SFIXED32"] = 15] = "SFIXED32";
-  FieldDescriptorProto_Type2[FieldDescriptorProto_Type2["SFIXED64"] = 16] = "SFIXED64";
-  FieldDescriptorProto_Type2[FieldDescriptorProto_Type2["SINT32"] = 17] = "SINT32";
-  FieldDescriptorProto_Type2[FieldDescriptorProto_Type2["SINT64"] = 18] = "SINT64";
-})(FieldDescriptorProto_Type || (FieldDescriptorProto_Type = {}));
-var FieldDescriptorProto_Label;
-(function(FieldDescriptorProto_Label2) {
-  FieldDescriptorProto_Label2[FieldDescriptorProto_Label2["OPTIONAL"] = 1] = "OPTIONAL";
-  FieldDescriptorProto_Label2[FieldDescriptorProto_Label2["REPEATED"] = 3] = "REPEATED";
-  FieldDescriptorProto_Label2[FieldDescriptorProto_Label2["REQUIRED"] = 2] = "REQUIRED";
-})(FieldDescriptorProto_Label || (FieldDescriptorProto_Label = {}));
-var FileOptions_OptimizeMode;
-(function(FileOptions_OptimizeMode2) {
-  FileOptions_OptimizeMode2[FileOptions_OptimizeMode2["SPEED"] = 1] = "SPEED";
-  FileOptions_OptimizeMode2[FileOptions_OptimizeMode2["CODE_SIZE"] = 2] = "CODE_SIZE";
-  FileOptions_OptimizeMode2[FileOptions_OptimizeMode2["LITE_RUNTIME"] = 3] = "LITE_RUNTIME";
-})(FileOptions_OptimizeMode || (FileOptions_OptimizeMode = {}));
-var FieldOptions_CType;
-(function(FieldOptions_CType2) {
-  FieldOptions_CType2[FieldOptions_CType2["STRING"] = 0] = "STRING";
-  FieldOptions_CType2[FieldOptions_CType2["CORD"] = 1] = "CORD";
-  FieldOptions_CType2[FieldOptions_CType2["STRING_PIECE"] = 2] = "STRING_PIECE";
-})(FieldOptions_CType || (FieldOptions_CType = {}));
-var FieldOptions_JSType;
-(function(FieldOptions_JSType2) {
-  FieldOptions_JSType2[FieldOptions_JSType2["JS_NORMAL"] = 0] = "JS_NORMAL";
-  FieldOptions_JSType2[FieldOptions_JSType2["JS_STRING"] = 1] = "JS_STRING";
-  FieldOptions_JSType2[FieldOptions_JSType2["JS_NUMBER"] = 2] = "JS_NUMBER";
-})(FieldOptions_JSType || (FieldOptions_JSType = {}));
-var FieldOptions_OptionRetention;
-(function(FieldOptions_OptionRetention2) {
-  FieldOptions_OptionRetention2[FieldOptions_OptionRetention2["RETENTION_UNKNOWN"] = 0] = "RETENTION_UNKNOWN";
-  FieldOptions_OptionRetention2[FieldOptions_OptionRetention2["RETENTION_RUNTIME"] = 1] = "RETENTION_RUNTIME";
-  FieldOptions_OptionRetention2[FieldOptions_OptionRetention2["RETENTION_SOURCE"] = 2] = "RETENTION_SOURCE";
-})(FieldOptions_OptionRetention || (FieldOptions_OptionRetention = {}));
-var FieldOptions_OptionTargetType;
-(function(FieldOptions_OptionTargetType2) {
-  FieldOptions_OptionTargetType2[FieldOptions_OptionTargetType2["TARGET_TYPE_UNKNOWN"] = 0] = "TARGET_TYPE_UNKNOWN";
-  FieldOptions_OptionTargetType2[FieldOptions_OptionTargetType2["TARGET_TYPE_FILE"] = 1] = "TARGET_TYPE_FILE";
-  FieldOptions_OptionTargetType2[FieldOptions_OptionTargetType2["TARGET_TYPE_EXTENSION_RANGE"] = 2] = "TARGET_TYPE_EXTENSION_RANGE";
-  FieldOptions_OptionTargetType2[FieldOptions_OptionTargetType2["TARGET_TYPE_MESSAGE"] = 3] = "TARGET_TYPE_MESSAGE";
-  FieldOptions_OptionTargetType2[FieldOptions_OptionTargetType2["TARGET_TYPE_FIELD"] = 4] = "TARGET_TYPE_FIELD";
-  FieldOptions_OptionTargetType2[FieldOptions_OptionTargetType2["TARGET_TYPE_ONEOF"] = 5] = "TARGET_TYPE_ONEOF";
-  FieldOptions_OptionTargetType2[FieldOptions_OptionTargetType2["TARGET_TYPE_ENUM"] = 6] = "TARGET_TYPE_ENUM";
-  FieldOptions_OptionTargetType2[FieldOptions_OptionTargetType2["TARGET_TYPE_ENUM_ENTRY"] = 7] = "TARGET_TYPE_ENUM_ENTRY";
-  FieldOptions_OptionTargetType2[FieldOptions_OptionTargetType2["TARGET_TYPE_SERVICE"] = 8] = "TARGET_TYPE_SERVICE";
-  FieldOptions_OptionTargetType2[FieldOptions_OptionTargetType2["TARGET_TYPE_METHOD"] = 9] = "TARGET_TYPE_METHOD";
-})(FieldOptions_OptionTargetType || (FieldOptions_OptionTargetType = {}));
-var MethodOptions_IdempotencyLevel;
-(function(MethodOptions_IdempotencyLevel2) {
-  MethodOptions_IdempotencyLevel2[MethodOptions_IdempotencyLevel2["IDEMPOTENCY_UNKNOWN"] = 0] = "IDEMPOTENCY_UNKNOWN";
-  MethodOptions_IdempotencyLevel2[MethodOptions_IdempotencyLevel2["NO_SIDE_EFFECTS"] = 1] = "NO_SIDE_EFFECTS";
-  MethodOptions_IdempotencyLevel2[MethodOptions_IdempotencyLevel2["IDEMPOTENT"] = 2] = "IDEMPOTENT";
-})(MethodOptions_IdempotencyLevel || (MethodOptions_IdempotencyLevel = {}));
-var FeatureSet_VisibilityFeature_DefaultSymbolVisibility;
-(function(FeatureSet_VisibilityFeature_DefaultSymbolVisibility2) {
-  FeatureSet_VisibilityFeature_DefaultSymbolVisibility2[FeatureSet_VisibilityFeature_DefaultSymbolVisibility2["DEFAULT_SYMBOL_VISIBILITY_UNKNOWN"] = 0] = "DEFAULT_SYMBOL_VISIBILITY_UNKNOWN";
-  FeatureSet_VisibilityFeature_DefaultSymbolVisibility2[FeatureSet_VisibilityFeature_DefaultSymbolVisibility2["EXPORT_ALL"] = 1] = "EXPORT_ALL";
-  FeatureSet_VisibilityFeature_DefaultSymbolVisibility2[FeatureSet_VisibilityFeature_DefaultSymbolVisibility2["EXPORT_TOP_LEVEL"] = 2] = "EXPORT_TOP_LEVEL";
-  FeatureSet_VisibilityFeature_DefaultSymbolVisibility2[FeatureSet_VisibilityFeature_DefaultSymbolVisibility2["LOCAL_ALL"] = 3] = "LOCAL_ALL";
-  FeatureSet_VisibilityFeature_DefaultSymbolVisibility2[FeatureSet_VisibilityFeature_DefaultSymbolVisibility2["STRICT"] = 4] = "STRICT";
-})(FeatureSet_VisibilityFeature_DefaultSymbolVisibility || (FeatureSet_VisibilityFeature_DefaultSymbolVisibility = {}));
-var FeatureSet_ProtoLimitsFeature_EnforceProtoLimits;
-(function(FeatureSet_ProtoLimitsFeature_EnforceProtoLimits2) {
-  FeatureSet_ProtoLimitsFeature_EnforceProtoLimits2[FeatureSet_ProtoLimitsFeature_EnforceProtoLimits2["PROTO_LIMITS_UNKNOWN"] = 0] = "PROTO_LIMITS_UNKNOWN";
-  FeatureSet_ProtoLimitsFeature_EnforceProtoLimits2[FeatureSet_ProtoLimitsFeature_EnforceProtoLimits2["LEGACY_NO_EXPLICIT_LIMITS"] = 1] = "LEGACY_NO_EXPLICIT_LIMITS";
-  FeatureSet_ProtoLimitsFeature_EnforceProtoLimits2[FeatureSet_ProtoLimitsFeature_EnforceProtoLimits2["PROTO_LIMITS2026"] = 2] = "PROTO_LIMITS2026";
-})(FeatureSet_ProtoLimitsFeature_EnforceProtoLimits || (FeatureSet_ProtoLimitsFeature_EnforceProtoLimits = {}));
-var FeatureSet_FieldPresence;
-(function(FeatureSet_FieldPresence2) {
-  FeatureSet_FieldPresence2[FeatureSet_FieldPresence2["FIELD_PRESENCE_UNKNOWN"] = 0] = "FIELD_PRESENCE_UNKNOWN";
-  FeatureSet_FieldPresence2[FeatureSet_FieldPresence2["EXPLICIT"] = 1] = "EXPLICIT";
-  FeatureSet_FieldPresence2[FeatureSet_FieldPresence2["IMPLICIT"] = 2] = "IMPLICIT";
-  FeatureSet_FieldPresence2[FeatureSet_FieldPresence2["LEGACY_REQUIRED"] = 3] = "LEGACY_REQUIRED";
-})(FeatureSet_FieldPresence || (FeatureSet_FieldPresence = {}));
-var FeatureSet_EnumType;
-(function(FeatureSet_EnumType2) {
-  FeatureSet_EnumType2[FeatureSet_EnumType2["ENUM_TYPE_UNKNOWN"] = 0] = "ENUM_TYPE_UNKNOWN";
-  FeatureSet_EnumType2[FeatureSet_EnumType2["OPEN"] = 1] = "OPEN";
-  FeatureSet_EnumType2[FeatureSet_EnumType2["CLOSED"] = 2] = "CLOSED";
-})(FeatureSet_EnumType || (FeatureSet_EnumType = {}));
-var FeatureSet_RepeatedFieldEncoding;
-(function(FeatureSet_RepeatedFieldEncoding2) {
-  FeatureSet_RepeatedFieldEncoding2[FeatureSet_RepeatedFieldEncoding2["REPEATED_FIELD_ENCODING_UNKNOWN"] = 0] = "REPEATED_FIELD_ENCODING_UNKNOWN";
-  FeatureSet_RepeatedFieldEncoding2[FeatureSet_RepeatedFieldEncoding2["PACKED"] = 1] = "PACKED";
-  FeatureSet_RepeatedFieldEncoding2[FeatureSet_RepeatedFieldEncoding2["EXPANDED"] = 2] = "EXPANDED";
-})(FeatureSet_RepeatedFieldEncoding || (FeatureSet_RepeatedFieldEncoding = {}));
-var FeatureSet_Utf8Validation;
-(function(FeatureSet_Utf8Validation2) {
-  FeatureSet_Utf8Validation2[FeatureSet_Utf8Validation2["UTF8_VALIDATION_UNKNOWN"] = 0] = "UTF8_VALIDATION_UNKNOWN";
-  FeatureSet_Utf8Validation2[FeatureSet_Utf8Validation2["VERIFY"] = 2] = "VERIFY";
-  FeatureSet_Utf8Validation2[FeatureSet_Utf8Validation2["NONE"] = 3] = "NONE";
-})(FeatureSet_Utf8Validation || (FeatureSet_Utf8Validation = {}));
-var FeatureSet_MessageEncoding;
-(function(FeatureSet_MessageEncoding2) {
-  FeatureSet_MessageEncoding2[FeatureSet_MessageEncoding2["MESSAGE_ENCODING_UNKNOWN"] = 0] = "MESSAGE_ENCODING_UNKNOWN";
-  FeatureSet_MessageEncoding2[FeatureSet_MessageEncoding2["LENGTH_PREFIXED"] = 1] = "LENGTH_PREFIXED";
-  FeatureSet_MessageEncoding2[FeatureSet_MessageEncoding2["DELIMITED"] = 2] = "DELIMITED";
-})(FeatureSet_MessageEncoding || (FeatureSet_MessageEncoding = {}));
-var FeatureSet_JsonFormat;
-(function(FeatureSet_JsonFormat2) {
-  FeatureSet_JsonFormat2[FeatureSet_JsonFormat2["JSON_FORMAT_UNKNOWN"] = 0] = "JSON_FORMAT_UNKNOWN";
-  FeatureSet_JsonFormat2[FeatureSet_JsonFormat2["ALLOW"] = 1] = "ALLOW";
-  FeatureSet_JsonFormat2[FeatureSet_JsonFormat2["LEGACY_BEST_EFFORT"] = 2] = "LEGACY_BEST_EFFORT";
-})(FeatureSet_JsonFormat || (FeatureSet_JsonFormat = {}));
-var FeatureSet_EnforceNamingStyle;
-(function(FeatureSet_EnforceNamingStyle2) {
-  FeatureSet_EnforceNamingStyle2[FeatureSet_EnforceNamingStyle2["ENFORCE_NAMING_STYLE_UNKNOWN"] = 0] = "ENFORCE_NAMING_STYLE_UNKNOWN";
-  FeatureSet_EnforceNamingStyle2[FeatureSet_EnforceNamingStyle2["STYLE2024"] = 1] = "STYLE2024";
-  FeatureSet_EnforceNamingStyle2[FeatureSet_EnforceNamingStyle2["STYLE_LEGACY"] = 2] = "STYLE_LEGACY";
-  FeatureSet_EnforceNamingStyle2[FeatureSet_EnforceNamingStyle2["STYLE2026"] = 3] = "STYLE2026";
-})(FeatureSet_EnforceNamingStyle || (FeatureSet_EnforceNamingStyle = {}));
-var GeneratedCodeInfo_Annotation_Semantic;
-(function(GeneratedCodeInfo_Annotation_Semantic2) {
-  GeneratedCodeInfo_Annotation_Semantic2[GeneratedCodeInfo_Annotation_Semantic2["NONE"] = 0] = "NONE";
-  GeneratedCodeInfo_Annotation_Semantic2[GeneratedCodeInfo_Annotation_Semantic2["SET"] = 1] = "SET";
-  GeneratedCodeInfo_Annotation_Semantic2[GeneratedCodeInfo_Annotation_Semantic2["ALIAS"] = 2] = "ALIAS";
-})(GeneratedCodeInfo_Annotation_Semantic || (GeneratedCodeInfo_Annotation_Semantic = {}));
-var Edition;
-(function(Edition2) {
-  Edition2[Edition2["EDITION_UNKNOWN"] = 0] = "EDITION_UNKNOWN";
-  Edition2[Edition2["EDITION_LEGACY"] = 900] = "EDITION_LEGACY";
-  Edition2[Edition2["EDITION_PROTO2"] = 998] = "EDITION_PROTO2";
-  Edition2[Edition2["EDITION_PROTO3"] = 999] = "EDITION_PROTO3";
-  Edition2[Edition2["EDITION_2023"] = 1e3] = "EDITION_2023";
-  Edition2[Edition2["EDITION_2024"] = 1001] = "EDITION_2024";
-  Edition2[Edition2["EDITION_2026"] = 1002] = "EDITION_2026";
-  Edition2[Edition2["EDITION_UNSTABLE"] = 9999] = "EDITION_UNSTABLE";
-  Edition2[Edition2["EDITION_1_TEST_ONLY"] = 1] = "EDITION_1_TEST_ONLY";
-  Edition2[Edition2["EDITION_2_TEST_ONLY"] = 2] = "EDITION_2_TEST_ONLY";
-  Edition2[Edition2["EDITION_99997_TEST_ONLY"] = 99997] = "EDITION_99997_TEST_ONLY";
-  Edition2[Edition2["EDITION_99998_TEST_ONLY"] = 99998] = "EDITION_99998_TEST_ONLY";
-  Edition2[Edition2["EDITION_99999_TEST_ONLY"] = 99999] = "EDITION_99999_TEST_ONLY";
-  Edition2[Edition2["EDITION_MAX"] = 2147483647] = "EDITION_MAX";
-})(Edition || (Edition = {}));
-var SymbolVisibility;
-(function(SymbolVisibility2) {
-  SymbolVisibility2[SymbolVisibility2["VISIBILITY_UNSET"] = 0] = "VISIBILITY_UNSET";
-  SymbolVisibility2[SymbolVisibility2["VISIBILITY_LOCAL"] = 1] = "VISIBILITY_LOCAL";
-  SymbolVisibility2[SymbolVisibility2["VISIBILITY_EXPORT"] = 2] = "VISIBILITY_EXPORT";
-})(SymbolVisibility || (SymbolVisibility = {}));
+var file_google_protobuf_descriptor, FileDescriptorProtoSchema, ExtensionRangeOptions_VerificationState, FieldDescriptorProto_Type, FieldDescriptorProto_Label, FileOptions_OptimizeMode, FieldOptions_CType, FieldOptions_JSType, FieldOptions_OptionRetention, FieldOptions_OptionTargetType, MethodOptions_IdempotencyLevel, FeatureSet_VisibilityFeature_DefaultSymbolVisibility, FeatureSet_ProtoLimitsFeature_EnforceProtoLimits, FeatureSet_FieldPresence, FeatureSet_EnumType, FeatureSet_RepeatedFieldEncoding, FeatureSet_Utf8Validation, FeatureSet_MessageEncoding, FeatureSet_JsonFormat, FeatureSet_EnforceNamingStyle, GeneratedCodeInfo_Annotation_Semantic, Edition, SymbolVisibility;
+var init_descriptor_pb = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/wkt/google/protobuf/descriptor_pb.js"() {
+    init_boot();
+    init_message2();
+    file_google_protobuf_descriptor = /* @__PURE__ */ boot({ "name": "google/protobuf/descriptor.proto", "package": "google.protobuf", "messageType": [{ "name": "FileDescriptorSet", "field": [{ "name": "file", "number": 1, "type": 11, "label": 3, "typeName": ".google.protobuf.FileDescriptorProto" }], "extensionRange": [{ "start": 536e6, "end": 536000001 }] }, { "name": "FileDescriptorProto", "field": [{ "name": "name", "number": 1, "type": 9, "label": 1 }, { "name": "package", "number": 2, "type": 9, "label": 1 }, { "name": "dependency", "number": 3, "type": 9, "label": 3 }, { "name": "public_dependency", "number": 10, "type": 5, "label": 3 }, { "name": "weak_dependency", "number": 11, "type": 5, "label": 3 }, { "name": "option_dependency", "number": 15, "type": 9, "label": 3 }, { "name": "message_type", "number": 4, "type": 11, "label": 3, "typeName": ".google.protobuf.DescriptorProto" }, { "name": "enum_type", "number": 5, "type": 11, "label": 3, "typeName": ".google.protobuf.EnumDescriptorProto" }, { "name": "service", "number": 6, "type": 11, "label": 3, "typeName": ".google.protobuf.ServiceDescriptorProto" }, { "name": "extension", "number": 7, "type": 11, "label": 3, "typeName": ".google.protobuf.FieldDescriptorProto" }, { "name": "options", "number": 8, "type": 11, "label": 1, "typeName": ".google.protobuf.FileOptions" }, { "name": "source_code_info", "number": 9, "type": 11, "label": 1, "typeName": ".google.protobuf.SourceCodeInfo" }, { "name": "syntax", "number": 12, "type": 9, "label": 1 }, { "name": "edition", "number": 14, "type": 14, "label": 1, "typeName": ".google.protobuf.Edition" }] }, { "name": "DescriptorProto", "field": [{ "name": "name", "number": 1, "type": 9, "label": 1 }, { "name": "field", "number": 2, "type": 11, "label": 3, "typeName": ".google.protobuf.FieldDescriptorProto" }, { "name": "extension", "number": 6, "type": 11, "label": 3, "typeName": ".google.protobuf.FieldDescriptorProto" }, { "name": "nested_type", "number": 3, "type": 11, "label": 3, "typeName": ".google.protobuf.DescriptorProto" }, { "name": "enum_type", "number": 4, "type": 11, "label": 3, "typeName": ".google.protobuf.EnumDescriptorProto" }, { "name": "extension_range", "number": 5, "type": 11, "label": 3, "typeName": ".google.protobuf.DescriptorProto.ExtensionRange" }, { "name": "oneof_decl", "number": 8, "type": 11, "label": 3, "typeName": ".google.protobuf.OneofDescriptorProto" }, { "name": "options", "number": 7, "type": 11, "label": 1, "typeName": ".google.protobuf.MessageOptions" }, { "name": "reserved_range", "number": 9, "type": 11, "label": 3, "typeName": ".google.protobuf.DescriptorProto.ReservedRange" }, { "name": "reserved_name", "number": 10, "type": 9, "label": 3 }, { "name": "visibility", "number": 11, "type": 14, "label": 1, "typeName": ".google.protobuf.SymbolVisibility" }], "nestedType": [{ "name": "ExtensionRange", "field": [{ "name": "start", "number": 1, "type": 5, "label": 1 }, { "name": "end", "number": 2, "type": 5, "label": 1 }, { "name": "options", "number": 3, "type": 11, "label": 1, "typeName": ".google.protobuf.ExtensionRangeOptions" }] }, { "name": "ReservedRange", "field": [{ "name": "start", "number": 1, "type": 5, "label": 1 }, { "name": "end", "number": 2, "type": 5, "label": 1 }] }] }, { "name": "ExtensionRangeOptions", "field": [{ "name": "uninterpreted_option", "number": 999, "type": 11, "label": 3, "typeName": ".google.protobuf.UninterpretedOption" }, { "name": "declaration", "number": 2, "type": 11, "label": 3, "typeName": ".google.protobuf.ExtensionRangeOptions.Declaration", "options": { "retention": 2 } }, { "name": "features", "number": 50, "type": 11, "label": 1, "typeName": ".google.protobuf.FeatureSet" }, { "name": "verification", "number": 3, "type": 14, "label": 1, "typeName": ".google.protobuf.ExtensionRangeOptions.VerificationState", "defaultValue": "UNVERIFIED", "options": { "retention": 2 } }], "nestedType": [{ "name": "Declaration", "field": [{ "name": "number", "number": 1, "type": 5, "label": 1 }, { "name": "full_name", "number": 2, "type": 9, "label": 1 }, { "name": "type", "number": 3, "type": 9, "label": 1 }, { "name": "reserved", "number": 5, "type": 8, "label": 1 }, { "name": "repeated", "number": 6, "type": 8, "label": 1 }] }], "enumType": [{ "name": "VerificationState", "value": [{ "name": "DECLARATION", "number": 0 }, { "name": "UNVERIFIED", "number": 1 }] }], "extensionRange": [{ "start": 990, "end": 999 }, { "start": 1e3, "end": 536870912 }] }, { "name": "FieldDescriptorProto", "field": [{ "name": "name", "number": 1, "type": 9, "label": 1 }, { "name": "number", "number": 3, "type": 5, "label": 1 }, { "name": "label", "number": 4, "type": 14, "label": 1, "typeName": ".google.protobuf.FieldDescriptorProto.Label" }, { "name": "type", "number": 5, "type": 14, "label": 1, "typeName": ".google.protobuf.FieldDescriptorProto.Type" }, { "name": "type_name", "number": 6, "type": 9, "label": 1 }, { "name": "extendee", "number": 2, "type": 9, "label": 1 }, { "name": "default_value", "number": 7, "type": 9, "label": 1 }, { "name": "oneof_index", "number": 9, "type": 5, "label": 1 }, { "name": "json_name", "number": 10, "type": 9, "label": 1 }, { "name": "options", "number": 8, "type": 11, "label": 1, "typeName": ".google.protobuf.FieldOptions" }, { "name": "proto3_optional", "number": 17, "type": 8, "label": 1 }], "enumType": [{ "name": "Type", "value": [{ "name": "TYPE_DOUBLE", "number": 1 }, { "name": "TYPE_FLOAT", "number": 2 }, { "name": "TYPE_INT64", "number": 3 }, { "name": "TYPE_UINT64", "number": 4 }, { "name": "TYPE_INT32", "number": 5 }, { "name": "TYPE_FIXED64", "number": 6 }, { "name": "TYPE_FIXED32", "number": 7 }, { "name": "TYPE_BOOL", "number": 8 }, { "name": "TYPE_STRING", "number": 9 }, { "name": "TYPE_GROUP", "number": 10 }, { "name": "TYPE_MESSAGE", "number": 11 }, { "name": "TYPE_BYTES", "number": 12 }, { "name": "TYPE_UINT32", "number": 13 }, { "name": "TYPE_ENUM", "number": 14 }, { "name": "TYPE_SFIXED32", "number": 15 }, { "name": "TYPE_SFIXED64", "number": 16 }, { "name": "TYPE_SINT32", "number": 17 }, { "name": "TYPE_SINT64", "number": 18 }] }, { "name": "Label", "value": [{ "name": "LABEL_OPTIONAL", "number": 1 }, { "name": "LABEL_REPEATED", "number": 3 }, { "name": "LABEL_REQUIRED", "number": 2 }] }] }, { "name": "OneofDescriptorProto", "field": [{ "name": "name", "number": 1, "type": 9, "label": 1 }, { "name": "options", "number": 2, "type": 11, "label": 1, "typeName": ".google.protobuf.OneofOptions" }] }, { "name": "EnumDescriptorProto", "field": [{ "name": "name", "number": 1, "type": 9, "label": 1 }, { "name": "value", "number": 2, "type": 11, "label": 3, "typeName": ".google.protobuf.EnumValueDescriptorProto" }, { "name": "options", "number": 3, "type": 11, "label": 1, "typeName": ".google.protobuf.EnumOptions" }, { "name": "reserved_range", "number": 4, "type": 11, "label": 3, "typeName": ".google.protobuf.EnumDescriptorProto.EnumReservedRange" }, { "name": "reserved_name", "number": 5, "type": 9, "label": 3 }, { "name": "visibility", "number": 6, "type": 14, "label": 1, "typeName": ".google.protobuf.SymbolVisibility" }], "nestedType": [{ "name": "EnumReservedRange", "field": [{ "name": "start", "number": 1, "type": 5, "label": 1 }, { "name": "end", "number": 2, "type": 5, "label": 1 }] }] }, { "name": "EnumValueDescriptorProto", "field": [{ "name": "name", "number": 1, "type": 9, "label": 1 }, { "name": "number", "number": 2, "type": 5, "label": 1 }, { "name": "options", "number": 3, "type": 11, "label": 1, "typeName": ".google.protobuf.EnumValueOptions" }] }, { "name": "ServiceDescriptorProto", "field": [{ "name": "name", "number": 1, "type": 9, "label": 1 }, { "name": "method", "number": 2, "type": 11, "label": 3, "typeName": ".google.protobuf.MethodDescriptorProto" }, { "name": "options", "number": 3, "type": 11, "label": 1, "typeName": ".google.protobuf.ServiceOptions" }] }, { "name": "MethodDescriptorProto", "field": [{ "name": "name", "number": 1, "type": 9, "label": 1 }, { "name": "input_type", "number": 2, "type": 9, "label": 1 }, { "name": "output_type", "number": 3, "type": 9, "label": 1 }, { "name": "options", "number": 4, "type": 11, "label": 1, "typeName": ".google.protobuf.MethodOptions" }, { "name": "client_streaming", "number": 5, "type": 8, "label": 1, "defaultValue": "false" }, { "name": "server_streaming", "number": 6, "type": 8, "label": 1, "defaultValue": "false" }] }, { "name": "FileOptions", "field": [{ "name": "java_package", "number": 1, "type": 9, "label": 1 }, { "name": "java_outer_classname", "number": 8, "type": 9, "label": 1 }, { "name": "java_multiple_files", "number": 10, "type": 8, "label": 1, "defaultValue": "false", "options": {} }, { "name": "java_generate_equals_and_hash", "number": 20, "type": 8, "label": 1, "options": { "deprecated": true } }, { "name": "java_string_check_utf8", "number": 27, "type": 8, "label": 1, "defaultValue": "false" }, { "name": "optimize_for", "number": 9, "type": 14, "label": 1, "typeName": ".google.protobuf.FileOptions.OptimizeMode", "defaultValue": "SPEED" }, { "name": "go_package", "number": 11, "type": 9, "label": 1 }, { "name": "cc_generic_services", "number": 16, "type": 8, "label": 1, "defaultValue": "false" }, { "name": "java_generic_services", "number": 17, "type": 8, "label": 1, "defaultValue": "false" }, { "name": "py_generic_services", "number": 18, "type": 8, "label": 1, "defaultValue": "false" }, { "name": "deprecated", "number": 23, "type": 8, "label": 1, "defaultValue": "false" }, { "name": "cc_enable_arenas", "number": 31, "type": 8, "label": 1, "defaultValue": "true", "options": {} }, { "name": "objc_class_prefix", "number": 36, "type": 9, "label": 1 }, { "name": "csharp_namespace", "number": 37, "type": 9, "label": 1 }, { "name": "swift_prefix", "number": 39, "type": 9, "label": 1 }, { "name": "php_class_prefix", "number": 40, "type": 9, "label": 1 }, { "name": "php_namespace", "number": 41, "type": 9, "label": 1 }, { "name": "php_metadata_namespace", "number": 44, "type": 9, "label": 1 }, { "name": "ruby_package", "number": 45, "type": 9, "label": 1 }, { "name": "features", "number": 50, "type": 11, "label": 1, "typeName": ".google.protobuf.FeatureSet" }, { "name": "uninterpreted_option", "number": 999, "type": 11, "label": 3, "typeName": ".google.protobuf.UninterpretedOption" }], "enumType": [{ "name": "OptimizeMode", "value": [{ "name": "SPEED", "number": 1 }, { "name": "CODE_SIZE", "number": 2 }, { "name": "LITE_RUNTIME", "number": 3 }] }], "extensionRange": [{ "start": 990, "end": 999 }, { "start": 1e3, "end": 536870912 }] }, { "name": "MessageOptions", "field": [{ "name": "message_set_wire_format", "number": 1, "type": 8, "label": 1, "defaultValue": "false" }, { "name": "no_standard_descriptor_accessor", "number": 2, "type": 8, "label": 1, "defaultValue": "false" }, { "name": "deprecated", "number": 3, "type": 8, "label": 1, "defaultValue": "false" }, { "name": "map_entry", "number": 7, "type": 8, "label": 1 }, { "name": "deprecated_legacy_json_field_conflicts", "number": 11, "type": 8, "label": 1, "options": { "deprecated": true } }, { "name": "features", "number": 12, "type": 11, "label": 1, "typeName": ".google.protobuf.FeatureSet" }, { "name": "uninterpreted_option", "number": 999, "type": 11, "label": 3, "typeName": ".google.protobuf.UninterpretedOption" }], "extensionRange": [{ "start": 990, "end": 999 }, { "start": 1e3, "end": 536870912 }] }, { "name": "FieldOptions", "field": [{ "name": "ctype", "number": 1, "type": 14, "label": 1, "typeName": ".google.protobuf.FieldOptions.CType", "defaultValue": "STRING" }, { "name": "packed", "number": 2, "type": 8, "label": 1 }, { "name": "jstype", "number": 6, "type": 14, "label": 1, "typeName": ".google.protobuf.FieldOptions.JSType", "defaultValue": "JS_NORMAL" }, { "name": "lazy", "number": 5, "type": 8, "label": 1, "defaultValue": "false" }, { "name": "unverified_lazy", "number": 15, "type": 8, "label": 1, "defaultValue": "false" }, { "name": "deprecated", "number": 3, "type": 8, "label": 1, "defaultValue": "false" }, { "name": "weak", "number": 10, "type": 8, "label": 1, "defaultValue": "false", "options": { "deprecated": true } }, { "name": "debug_redact", "number": 16, "type": 8, "label": 1, "defaultValue": "false" }, { "name": "retention", "number": 17, "type": 14, "label": 1, "typeName": ".google.protobuf.FieldOptions.OptionRetention" }, { "name": "targets", "number": 19, "type": 14, "label": 3, "typeName": ".google.protobuf.FieldOptions.OptionTargetType" }, { "name": "edition_defaults", "number": 20, "type": 11, "label": 3, "typeName": ".google.protobuf.FieldOptions.EditionDefault" }, { "name": "features", "number": 21, "type": 11, "label": 1, "typeName": ".google.protobuf.FeatureSet" }, { "name": "feature_support", "number": 22, "type": 11, "label": 1, "typeName": ".google.protobuf.FieldOptions.FeatureSupport" }, { "name": "uninterpreted_option", "number": 999, "type": 11, "label": 3, "typeName": ".google.protobuf.UninterpretedOption" }], "nestedType": [{ "name": "EditionDefault", "field": [{ "name": "edition", "number": 3, "type": 14, "label": 1, "typeName": ".google.protobuf.Edition" }, { "name": "value", "number": 2, "type": 9, "label": 1 }] }, { "name": "FeatureSupport", "field": [{ "name": "edition_introduced", "number": 1, "type": 14, "label": 1, "typeName": ".google.protobuf.Edition" }, { "name": "edition_deprecated", "number": 2, "type": 14, "label": 1, "typeName": ".google.protobuf.Edition" }, { "name": "deprecation_warning", "number": 3, "type": 9, "label": 1 }, { "name": "edition_removed", "number": 4, "type": 14, "label": 1, "typeName": ".google.protobuf.Edition" }, { "name": "removal_error", "number": 5, "type": 9, "label": 1 }] }], "enumType": [{ "name": "CType", "value": [{ "name": "STRING", "number": 0 }, { "name": "CORD", "number": 1 }, { "name": "STRING_PIECE", "number": 2 }] }, { "name": "JSType", "value": [{ "name": "JS_NORMAL", "number": 0 }, { "name": "JS_STRING", "number": 1 }, { "name": "JS_NUMBER", "number": 2 }] }, { "name": "OptionRetention", "value": [{ "name": "RETENTION_UNKNOWN", "number": 0 }, { "name": "RETENTION_RUNTIME", "number": 1 }, { "name": "RETENTION_SOURCE", "number": 2 }] }, { "name": "OptionTargetType", "value": [{ "name": "TARGET_TYPE_UNKNOWN", "number": 0 }, { "name": "TARGET_TYPE_FILE", "number": 1 }, { "name": "TARGET_TYPE_EXTENSION_RANGE", "number": 2 }, { "name": "TARGET_TYPE_MESSAGE", "number": 3 }, { "name": "TARGET_TYPE_FIELD", "number": 4 }, { "name": "TARGET_TYPE_ONEOF", "number": 5 }, { "name": "TARGET_TYPE_ENUM", "number": 6 }, { "name": "TARGET_TYPE_ENUM_ENTRY", "number": 7 }, { "name": "TARGET_TYPE_SERVICE", "number": 8 }, { "name": "TARGET_TYPE_METHOD", "number": 9 }] }], "extensionRange": [{ "start": 990, "end": 999 }, { "start": 1e3, "end": 536870912 }] }, { "name": "OneofOptions", "field": [{ "name": "features", "number": 1, "type": 11, "label": 1, "typeName": ".google.protobuf.FeatureSet" }, { "name": "uninterpreted_option", "number": 999, "type": 11, "label": 3, "typeName": ".google.protobuf.UninterpretedOption" }], "extensionRange": [{ "start": 990, "end": 999 }, { "start": 1e3, "end": 536870912 }] }, { "name": "EnumOptions", "field": [{ "name": "allow_alias", "number": 2, "type": 8, "label": 1 }, { "name": "deprecated", "number": 3, "type": 8, "label": 1, "defaultValue": "false" }, { "name": "deprecated_legacy_json_field_conflicts", "number": 6, "type": 8, "label": 1, "options": { "deprecated": true } }, { "name": "features", "number": 7, "type": 11, "label": 1, "typeName": ".google.protobuf.FeatureSet" }, { "name": "uninterpreted_option", "number": 999, "type": 11, "label": 3, "typeName": ".google.protobuf.UninterpretedOption" }], "extensionRange": [{ "start": 990, "end": 999 }, { "start": 1e3, "end": 536870912 }] }, { "name": "EnumValueOptions", "field": [{ "name": "deprecated", "number": 1, "type": 8, "label": 1, "defaultValue": "false" }, { "name": "features", "number": 2, "type": 11, "label": 1, "typeName": ".google.protobuf.FeatureSet" }, { "name": "debug_redact", "number": 3, "type": 8, "label": 1, "defaultValue": "false" }, { "name": "feature_support", "number": 4, "type": 11, "label": 1, "typeName": ".google.protobuf.FieldOptions.FeatureSupport" }, { "name": "uninterpreted_option", "number": 999, "type": 11, "label": 3, "typeName": ".google.protobuf.UninterpretedOption" }], "extensionRange": [{ "start": 990, "end": 999 }, { "start": 1e3, "end": 536870912 }] }, { "name": "ServiceOptions", "field": [{ "name": "features", "number": 34, "type": 11, "label": 1, "typeName": ".google.protobuf.FeatureSet" }, { "name": "deprecated", "number": 33, "type": 8, "label": 1, "defaultValue": "false" }, { "name": "uninterpreted_option", "number": 999, "type": 11, "label": 3, "typeName": ".google.protobuf.UninterpretedOption" }], "extensionRange": [{ "start": 990, "end": 999 }, { "start": 1e3, "end": 536870912 }] }, { "name": "MethodOptions", "field": [{ "name": "deprecated", "number": 33, "type": 8, "label": 1, "defaultValue": "false" }, { "name": "idempotency_level", "number": 34, "type": 14, "label": 1, "typeName": ".google.protobuf.MethodOptions.IdempotencyLevel", "defaultValue": "IDEMPOTENCY_UNKNOWN" }, { "name": "features", "number": 35, "type": 11, "label": 1, "typeName": ".google.protobuf.FeatureSet" }, { "name": "uninterpreted_option", "number": 999, "type": 11, "label": 3, "typeName": ".google.protobuf.UninterpretedOption" }], "enumType": [{ "name": "IdempotencyLevel", "value": [{ "name": "IDEMPOTENCY_UNKNOWN", "number": 0 }, { "name": "NO_SIDE_EFFECTS", "number": 1 }, { "name": "IDEMPOTENT", "number": 2 }] }], "extensionRange": [{ "start": 990, "end": 999 }, { "start": 1e3, "end": 536870912 }] }, { "name": "UninterpretedOption", "field": [{ "name": "name", "number": 2, "type": 11, "label": 3, "typeName": ".google.protobuf.UninterpretedOption.NamePart" }, { "name": "identifier_value", "number": 3, "type": 9, "label": 1 }, { "name": "positive_int_value", "number": 4, "type": 4, "label": 1 }, { "name": "negative_int_value", "number": 5, "type": 3, "label": 1 }, { "name": "double_value", "number": 6, "type": 1, "label": 1 }, { "name": "string_value", "number": 7, "type": 12, "label": 1 }, { "name": "aggregate_value", "number": 8, "type": 9, "label": 1 }], "nestedType": [{ "name": "NamePart", "field": [{ "name": "name_part", "number": 1, "type": 9, "label": 2 }, { "name": "is_extension", "number": 2, "type": 8, "label": 2 }] }] }, { "name": "FeatureSet", "field": [{ "name": "field_presence", "number": 1, "type": 14, "label": 1, "typeName": ".google.protobuf.FeatureSet.FieldPresence", "options": { "retention": 1, "targets": [4, 1], "editionDefaults": [{ "value": "EXPLICIT", "edition": 900 }, { "value": "IMPLICIT", "edition": 999 }, { "value": "EXPLICIT", "edition": 1e3 }] } }, { "name": "enum_type", "number": 2, "type": 14, "label": 1, "typeName": ".google.protobuf.FeatureSet.EnumType", "options": { "retention": 1, "targets": [6, 1], "editionDefaults": [{ "value": "CLOSED", "edition": 900 }, { "value": "OPEN", "edition": 999 }] } }, { "name": "repeated_field_encoding", "number": 3, "type": 14, "label": 1, "typeName": ".google.protobuf.FeatureSet.RepeatedFieldEncoding", "options": { "retention": 1, "targets": [4, 1], "editionDefaults": [{ "value": "EXPANDED", "edition": 900 }, { "value": "PACKED", "edition": 999 }] } }, { "name": "utf8_validation", "number": 4, "type": 14, "label": 1, "typeName": ".google.protobuf.FeatureSet.Utf8Validation", "options": { "retention": 1, "targets": [4, 1], "editionDefaults": [{ "value": "NONE", "edition": 900 }, { "value": "VERIFY", "edition": 999 }] } }, { "name": "message_encoding", "number": 5, "type": 14, "label": 1, "typeName": ".google.protobuf.FeatureSet.MessageEncoding", "options": { "retention": 1, "targets": [4, 1], "editionDefaults": [{ "value": "LENGTH_PREFIXED", "edition": 900 }] } }, { "name": "json_format", "number": 6, "type": 14, "label": 1, "typeName": ".google.protobuf.FeatureSet.JsonFormat", "options": { "retention": 1, "targets": [3, 6, 1], "editionDefaults": [{ "value": "LEGACY_BEST_EFFORT", "edition": 900 }, { "value": "ALLOW", "edition": 999 }] } }, { "name": "enforce_naming_style", "number": 7, "type": 14, "label": 1, "typeName": ".google.protobuf.FeatureSet.EnforceNamingStyle", "options": { "retention": 2, "targets": [1, 2, 3, 4, 5, 6, 7, 8, 9], "editionDefaults": [{ "value": "STYLE_LEGACY", "edition": 900 }, { "value": "STYLE2024", "edition": 1001 }, { "value": "STYLE2026", "edition": 1002 }] } }, { "name": "default_symbol_visibility", "number": 8, "type": 14, "label": 1, "typeName": ".google.protobuf.FeatureSet.VisibilityFeature.DefaultSymbolVisibility", "options": { "retention": 2, "targets": [1], "editionDefaults": [{ "value": "EXPORT_ALL", "edition": 900 }, { "value": "EXPORT_TOP_LEVEL", "edition": 1001 }, { "value": "STRICT", "edition": 1002 }] } }, { "name": "enforce_proto_limits", "number": 9, "type": 14, "label": 1, "typeName": ".google.protobuf.FeatureSet.ProtoLimitsFeature.EnforceProtoLimits", "options": { "retention": 2, "targets": [6, 3, 4, 5], "editionDefaults": [{ "value": "LEGACY_NO_EXPLICIT_LIMITS", "edition": 900 }, { "value": "PROTO_LIMITS2026", "edition": 1002 }] } }], "nestedType": [{ "name": "VisibilityFeature", "enumType": [{ "name": "DefaultSymbolVisibility", "value": [{ "name": "DEFAULT_SYMBOL_VISIBILITY_UNKNOWN", "number": 0 }, { "name": "EXPORT_ALL", "number": 1 }, { "name": "EXPORT_TOP_LEVEL", "number": 2 }, { "name": "LOCAL_ALL", "number": 3 }, { "name": "STRICT", "number": 4 }] }] }, { "name": "ProtoLimitsFeature", "enumType": [{ "name": "EnforceProtoLimits", "value": [{ "name": "PROTO_LIMITS_UNKNOWN", "number": 0 }, { "name": "LEGACY_NO_EXPLICIT_LIMITS", "number": 1 }, { "name": "PROTO_LIMITS2026", "number": 2 }] }] }], "enumType": [{ "name": "FieldPresence", "value": [{ "name": "FIELD_PRESENCE_UNKNOWN", "number": 0 }, { "name": "EXPLICIT", "number": 1 }, { "name": "IMPLICIT", "number": 2 }, { "name": "LEGACY_REQUIRED", "number": 3 }] }, { "name": "EnumType", "value": [{ "name": "ENUM_TYPE_UNKNOWN", "number": 0 }, { "name": "OPEN", "number": 1 }, { "name": "CLOSED", "number": 2 }] }, { "name": "RepeatedFieldEncoding", "value": [{ "name": "REPEATED_FIELD_ENCODING_UNKNOWN", "number": 0 }, { "name": "PACKED", "number": 1 }, { "name": "EXPANDED", "number": 2 }] }, { "name": "Utf8Validation", "value": [{ "name": "UTF8_VALIDATION_UNKNOWN", "number": 0 }, { "name": "VERIFY", "number": 2 }, { "name": "NONE", "number": 3 }] }, { "name": "MessageEncoding", "value": [{ "name": "MESSAGE_ENCODING_UNKNOWN", "number": 0 }, { "name": "LENGTH_PREFIXED", "number": 1 }, { "name": "DELIMITED", "number": 2 }] }, { "name": "JsonFormat", "value": [{ "name": "JSON_FORMAT_UNKNOWN", "number": 0 }, { "name": "ALLOW", "number": 1 }, { "name": "LEGACY_BEST_EFFORT", "number": 2 }] }, { "name": "EnforceNamingStyle", "value": [{ "name": "ENFORCE_NAMING_STYLE_UNKNOWN", "number": 0 }, { "name": "STYLE2024", "number": 1 }, { "name": "STYLE_LEGACY", "number": 2 }, { "name": "STYLE2026", "number": 3 }] }], "extensionRange": [{ "start": 1e3, "end": 9995 }, { "start": 9995, "end": 1e4 }, { "start": 1e4, "end": 10001 }] }, { "name": "FeatureSetDefaults", "field": [{ "name": "defaults", "number": 1, "type": 11, "label": 3, "typeName": ".google.protobuf.FeatureSetDefaults.FeatureSetEditionDefault" }, { "name": "minimum_edition", "number": 4, "type": 14, "label": 1, "typeName": ".google.protobuf.Edition" }, { "name": "maximum_edition", "number": 5, "type": 14, "label": 1, "typeName": ".google.protobuf.Edition" }], "nestedType": [{ "name": "FeatureSetEditionDefault", "field": [{ "name": "edition", "number": 3, "type": 14, "label": 1, "typeName": ".google.protobuf.Edition" }, { "name": "overridable_features", "number": 4, "type": 11, "label": 1, "typeName": ".google.protobuf.FeatureSet" }, { "name": "fixed_features", "number": 5, "type": 11, "label": 1, "typeName": ".google.protobuf.FeatureSet" }] }] }, { "name": "SourceCodeInfo", "field": [{ "name": "location", "number": 1, "type": 11, "label": 3, "typeName": ".google.protobuf.SourceCodeInfo.Location" }], "nestedType": [{ "name": "Location", "field": [{ "name": "path", "number": 1, "type": 5, "label": 3, "options": { "packed": true } }, { "name": "span", "number": 2, "type": 5, "label": 3, "options": { "packed": true } }, { "name": "leading_comments", "number": 3, "type": 9, "label": 1 }, { "name": "trailing_comments", "number": 4, "type": 9, "label": 1 }, { "name": "leading_detached_comments", "number": 6, "type": 9, "label": 3 }] }], "extensionRange": [{ "start": 536e6, "end": 536000001 }] }, { "name": "GeneratedCodeInfo", "field": [{ "name": "annotation", "number": 1, "type": 11, "label": 3, "typeName": ".google.protobuf.GeneratedCodeInfo.Annotation" }], "nestedType": [{ "name": "Annotation", "field": [{ "name": "path", "number": 1, "type": 5, "label": 3, "options": { "packed": true } }, { "name": "source_file", "number": 2, "type": 9, "label": 1 }, { "name": "begin", "number": 3, "type": 5, "label": 1 }, { "name": "end", "number": 4, "type": 5, "label": 1 }, { "name": "semantic", "number": 5, "type": 14, "label": 1, "typeName": ".google.protobuf.GeneratedCodeInfo.Annotation.Semantic" }], "enumType": [{ "name": "Semantic", "value": [{ "name": "NONE", "number": 0 }, { "name": "SET", "number": 1 }, { "name": "ALIAS", "number": 2 }] }] }] }], "enumType": [{ "name": "Edition", "value": [{ "name": "EDITION_UNKNOWN", "number": 0 }, { "name": "EDITION_LEGACY", "number": 900 }, { "name": "EDITION_PROTO2", "number": 998 }, { "name": "EDITION_PROTO3", "number": 999 }, { "name": "EDITION_2023", "number": 1e3 }, { "name": "EDITION_2024", "number": 1001 }, { "name": "EDITION_2026", "number": 1002 }, { "name": "EDITION_UNSTABLE", "number": 9999 }, { "name": "EDITION_1_TEST_ONLY", "number": 1 }, { "name": "EDITION_2_TEST_ONLY", "number": 2 }, { "name": "EDITION_99997_TEST_ONLY", "number": 99997 }, { "name": "EDITION_99998_TEST_ONLY", "number": 99998 }, { "name": "EDITION_99999_TEST_ONLY", "number": 99999 }, { "name": "EDITION_MAX", "number": 2147483647 }] }, { "name": "SymbolVisibility", "value": [{ "name": "VISIBILITY_UNSET", "number": 0 }, { "name": "VISIBILITY_LOCAL", "number": 1 }, { "name": "VISIBILITY_EXPORT", "number": 2 }] }] });
+    FileDescriptorProtoSchema = /* @__PURE__ */ messageDesc(file_google_protobuf_descriptor, 1);
+    (function(ExtensionRangeOptions_VerificationState2) {
+      ExtensionRangeOptions_VerificationState2[ExtensionRangeOptions_VerificationState2["DECLARATION"] = 0] = "DECLARATION";
+      ExtensionRangeOptions_VerificationState2[ExtensionRangeOptions_VerificationState2["UNVERIFIED"] = 1] = "UNVERIFIED";
+    })(ExtensionRangeOptions_VerificationState || (ExtensionRangeOptions_VerificationState = {}));
+    (function(FieldDescriptorProto_Type2) {
+      FieldDescriptorProto_Type2[FieldDescriptorProto_Type2["DOUBLE"] = 1] = "DOUBLE";
+      FieldDescriptorProto_Type2[FieldDescriptorProto_Type2["FLOAT"] = 2] = "FLOAT";
+      FieldDescriptorProto_Type2[FieldDescriptorProto_Type2["INT64"] = 3] = "INT64";
+      FieldDescriptorProto_Type2[FieldDescriptorProto_Type2["UINT64"] = 4] = "UINT64";
+      FieldDescriptorProto_Type2[FieldDescriptorProto_Type2["INT32"] = 5] = "INT32";
+      FieldDescriptorProto_Type2[FieldDescriptorProto_Type2["FIXED64"] = 6] = "FIXED64";
+      FieldDescriptorProto_Type2[FieldDescriptorProto_Type2["FIXED32"] = 7] = "FIXED32";
+      FieldDescriptorProto_Type2[FieldDescriptorProto_Type2["BOOL"] = 8] = "BOOL";
+      FieldDescriptorProto_Type2[FieldDescriptorProto_Type2["STRING"] = 9] = "STRING";
+      FieldDescriptorProto_Type2[FieldDescriptorProto_Type2["GROUP"] = 10] = "GROUP";
+      FieldDescriptorProto_Type2[FieldDescriptorProto_Type2["MESSAGE"] = 11] = "MESSAGE";
+      FieldDescriptorProto_Type2[FieldDescriptorProto_Type2["BYTES"] = 12] = "BYTES";
+      FieldDescriptorProto_Type2[FieldDescriptorProto_Type2["UINT32"] = 13] = "UINT32";
+      FieldDescriptorProto_Type2[FieldDescriptorProto_Type2["ENUM"] = 14] = "ENUM";
+      FieldDescriptorProto_Type2[FieldDescriptorProto_Type2["SFIXED32"] = 15] = "SFIXED32";
+      FieldDescriptorProto_Type2[FieldDescriptorProto_Type2["SFIXED64"] = 16] = "SFIXED64";
+      FieldDescriptorProto_Type2[FieldDescriptorProto_Type2["SINT32"] = 17] = "SINT32";
+      FieldDescriptorProto_Type2[FieldDescriptorProto_Type2["SINT64"] = 18] = "SINT64";
+    })(FieldDescriptorProto_Type || (FieldDescriptorProto_Type = {}));
+    (function(FieldDescriptorProto_Label2) {
+      FieldDescriptorProto_Label2[FieldDescriptorProto_Label2["OPTIONAL"] = 1] = "OPTIONAL";
+      FieldDescriptorProto_Label2[FieldDescriptorProto_Label2["REPEATED"] = 3] = "REPEATED";
+      FieldDescriptorProto_Label2[FieldDescriptorProto_Label2["REQUIRED"] = 2] = "REQUIRED";
+    })(FieldDescriptorProto_Label || (FieldDescriptorProto_Label = {}));
+    (function(FileOptions_OptimizeMode2) {
+      FileOptions_OptimizeMode2[FileOptions_OptimizeMode2["SPEED"] = 1] = "SPEED";
+      FileOptions_OptimizeMode2[FileOptions_OptimizeMode2["CODE_SIZE"] = 2] = "CODE_SIZE";
+      FileOptions_OptimizeMode2[FileOptions_OptimizeMode2["LITE_RUNTIME"] = 3] = "LITE_RUNTIME";
+    })(FileOptions_OptimizeMode || (FileOptions_OptimizeMode = {}));
+    (function(FieldOptions_CType2) {
+      FieldOptions_CType2[FieldOptions_CType2["STRING"] = 0] = "STRING";
+      FieldOptions_CType2[FieldOptions_CType2["CORD"] = 1] = "CORD";
+      FieldOptions_CType2[FieldOptions_CType2["STRING_PIECE"] = 2] = "STRING_PIECE";
+    })(FieldOptions_CType || (FieldOptions_CType = {}));
+    (function(FieldOptions_JSType2) {
+      FieldOptions_JSType2[FieldOptions_JSType2["JS_NORMAL"] = 0] = "JS_NORMAL";
+      FieldOptions_JSType2[FieldOptions_JSType2["JS_STRING"] = 1] = "JS_STRING";
+      FieldOptions_JSType2[FieldOptions_JSType2["JS_NUMBER"] = 2] = "JS_NUMBER";
+    })(FieldOptions_JSType || (FieldOptions_JSType = {}));
+    (function(FieldOptions_OptionRetention2) {
+      FieldOptions_OptionRetention2[FieldOptions_OptionRetention2["RETENTION_UNKNOWN"] = 0] = "RETENTION_UNKNOWN";
+      FieldOptions_OptionRetention2[FieldOptions_OptionRetention2["RETENTION_RUNTIME"] = 1] = "RETENTION_RUNTIME";
+      FieldOptions_OptionRetention2[FieldOptions_OptionRetention2["RETENTION_SOURCE"] = 2] = "RETENTION_SOURCE";
+    })(FieldOptions_OptionRetention || (FieldOptions_OptionRetention = {}));
+    (function(FieldOptions_OptionTargetType2) {
+      FieldOptions_OptionTargetType2[FieldOptions_OptionTargetType2["TARGET_TYPE_UNKNOWN"] = 0] = "TARGET_TYPE_UNKNOWN";
+      FieldOptions_OptionTargetType2[FieldOptions_OptionTargetType2["TARGET_TYPE_FILE"] = 1] = "TARGET_TYPE_FILE";
+      FieldOptions_OptionTargetType2[FieldOptions_OptionTargetType2["TARGET_TYPE_EXTENSION_RANGE"] = 2] = "TARGET_TYPE_EXTENSION_RANGE";
+      FieldOptions_OptionTargetType2[FieldOptions_OptionTargetType2["TARGET_TYPE_MESSAGE"] = 3] = "TARGET_TYPE_MESSAGE";
+      FieldOptions_OptionTargetType2[FieldOptions_OptionTargetType2["TARGET_TYPE_FIELD"] = 4] = "TARGET_TYPE_FIELD";
+      FieldOptions_OptionTargetType2[FieldOptions_OptionTargetType2["TARGET_TYPE_ONEOF"] = 5] = "TARGET_TYPE_ONEOF";
+      FieldOptions_OptionTargetType2[FieldOptions_OptionTargetType2["TARGET_TYPE_ENUM"] = 6] = "TARGET_TYPE_ENUM";
+      FieldOptions_OptionTargetType2[FieldOptions_OptionTargetType2["TARGET_TYPE_ENUM_ENTRY"] = 7] = "TARGET_TYPE_ENUM_ENTRY";
+      FieldOptions_OptionTargetType2[FieldOptions_OptionTargetType2["TARGET_TYPE_SERVICE"] = 8] = "TARGET_TYPE_SERVICE";
+      FieldOptions_OptionTargetType2[FieldOptions_OptionTargetType2["TARGET_TYPE_METHOD"] = 9] = "TARGET_TYPE_METHOD";
+    })(FieldOptions_OptionTargetType || (FieldOptions_OptionTargetType = {}));
+    (function(MethodOptions_IdempotencyLevel2) {
+      MethodOptions_IdempotencyLevel2[MethodOptions_IdempotencyLevel2["IDEMPOTENCY_UNKNOWN"] = 0] = "IDEMPOTENCY_UNKNOWN";
+      MethodOptions_IdempotencyLevel2[MethodOptions_IdempotencyLevel2["NO_SIDE_EFFECTS"] = 1] = "NO_SIDE_EFFECTS";
+      MethodOptions_IdempotencyLevel2[MethodOptions_IdempotencyLevel2["IDEMPOTENT"] = 2] = "IDEMPOTENT";
+    })(MethodOptions_IdempotencyLevel || (MethodOptions_IdempotencyLevel = {}));
+    (function(FeatureSet_VisibilityFeature_DefaultSymbolVisibility2) {
+      FeatureSet_VisibilityFeature_DefaultSymbolVisibility2[FeatureSet_VisibilityFeature_DefaultSymbolVisibility2["DEFAULT_SYMBOL_VISIBILITY_UNKNOWN"] = 0] = "DEFAULT_SYMBOL_VISIBILITY_UNKNOWN";
+      FeatureSet_VisibilityFeature_DefaultSymbolVisibility2[FeatureSet_VisibilityFeature_DefaultSymbolVisibility2["EXPORT_ALL"] = 1] = "EXPORT_ALL";
+      FeatureSet_VisibilityFeature_DefaultSymbolVisibility2[FeatureSet_VisibilityFeature_DefaultSymbolVisibility2["EXPORT_TOP_LEVEL"] = 2] = "EXPORT_TOP_LEVEL";
+      FeatureSet_VisibilityFeature_DefaultSymbolVisibility2[FeatureSet_VisibilityFeature_DefaultSymbolVisibility2["LOCAL_ALL"] = 3] = "LOCAL_ALL";
+      FeatureSet_VisibilityFeature_DefaultSymbolVisibility2[FeatureSet_VisibilityFeature_DefaultSymbolVisibility2["STRICT"] = 4] = "STRICT";
+    })(FeatureSet_VisibilityFeature_DefaultSymbolVisibility || (FeatureSet_VisibilityFeature_DefaultSymbolVisibility = {}));
+    (function(FeatureSet_ProtoLimitsFeature_EnforceProtoLimits2) {
+      FeatureSet_ProtoLimitsFeature_EnforceProtoLimits2[FeatureSet_ProtoLimitsFeature_EnforceProtoLimits2["PROTO_LIMITS_UNKNOWN"] = 0] = "PROTO_LIMITS_UNKNOWN";
+      FeatureSet_ProtoLimitsFeature_EnforceProtoLimits2[FeatureSet_ProtoLimitsFeature_EnforceProtoLimits2["LEGACY_NO_EXPLICIT_LIMITS"] = 1] = "LEGACY_NO_EXPLICIT_LIMITS";
+      FeatureSet_ProtoLimitsFeature_EnforceProtoLimits2[FeatureSet_ProtoLimitsFeature_EnforceProtoLimits2["PROTO_LIMITS2026"] = 2] = "PROTO_LIMITS2026";
+    })(FeatureSet_ProtoLimitsFeature_EnforceProtoLimits || (FeatureSet_ProtoLimitsFeature_EnforceProtoLimits = {}));
+    (function(FeatureSet_FieldPresence2) {
+      FeatureSet_FieldPresence2[FeatureSet_FieldPresence2["FIELD_PRESENCE_UNKNOWN"] = 0] = "FIELD_PRESENCE_UNKNOWN";
+      FeatureSet_FieldPresence2[FeatureSet_FieldPresence2["EXPLICIT"] = 1] = "EXPLICIT";
+      FeatureSet_FieldPresence2[FeatureSet_FieldPresence2["IMPLICIT"] = 2] = "IMPLICIT";
+      FeatureSet_FieldPresence2[FeatureSet_FieldPresence2["LEGACY_REQUIRED"] = 3] = "LEGACY_REQUIRED";
+    })(FeatureSet_FieldPresence || (FeatureSet_FieldPresence = {}));
+    (function(FeatureSet_EnumType2) {
+      FeatureSet_EnumType2[FeatureSet_EnumType2["ENUM_TYPE_UNKNOWN"] = 0] = "ENUM_TYPE_UNKNOWN";
+      FeatureSet_EnumType2[FeatureSet_EnumType2["OPEN"] = 1] = "OPEN";
+      FeatureSet_EnumType2[FeatureSet_EnumType2["CLOSED"] = 2] = "CLOSED";
+    })(FeatureSet_EnumType || (FeatureSet_EnumType = {}));
+    (function(FeatureSet_RepeatedFieldEncoding2) {
+      FeatureSet_RepeatedFieldEncoding2[FeatureSet_RepeatedFieldEncoding2["REPEATED_FIELD_ENCODING_UNKNOWN"] = 0] = "REPEATED_FIELD_ENCODING_UNKNOWN";
+      FeatureSet_RepeatedFieldEncoding2[FeatureSet_RepeatedFieldEncoding2["PACKED"] = 1] = "PACKED";
+      FeatureSet_RepeatedFieldEncoding2[FeatureSet_RepeatedFieldEncoding2["EXPANDED"] = 2] = "EXPANDED";
+    })(FeatureSet_RepeatedFieldEncoding || (FeatureSet_RepeatedFieldEncoding = {}));
+    (function(FeatureSet_Utf8Validation2) {
+      FeatureSet_Utf8Validation2[FeatureSet_Utf8Validation2["UTF8_VALIDATION_UNKNOWN"] = 0] = "UTF8_VALIDATION_UNKNOWN";
+      FeatureSet_Utf8Validation2[FeatureSet_Utf8Validation2["VERIFY"] = 2] = "VERIFY";
+      FeatureSet_Utf8Validation2[FeatureSet_Utf8Validation2["NONE"] = 3] = "NONE";
+    })(FeatureSet_Utf8Validation || (FeatureSet_Utf8Validation = {}));
+    (function(FeatureSet_MessageEncoding2) {
+      FeatureSet_MessageEncoding2[FeatureSet_MessageEncoding2["MESSAGE_ENCODING_UNKNOWN"] = 0] = "MESSAGE_ENCODING_UNKNOWN";
+      FeatureSet_MessageEncoding2[FeatureSet_MessageEncoding2["LENGTH_PREFIXED"] = 1] = "LENGTH_PREFIXED";
+      FeatureSet_MessageEncoding2[FeatureSet_MessageEncoding2["DELIMITED"] = 2] = "DELIMITED";
+    })(FeatureSet_MessageEncoding || (FeatureSet_MessageEncoding = {}));
+    (function(FeatureSet_JsonFormat2) {
+      FeatureSet_JsonFormat2[FeatureSet_JsonFormat2["JSON_FORMAT_UNKNOWN"] = 0] = "JSON_FORMAT_UNKNOWN";
+      FeatureSet_JsonFormat2[FeatureSet_JsonFormat2["ALLOW"] = 1] = "ALLOW";
+      FeatureSet_JsonFormat2[FeatureSet_JsonFormat2["LEGACY_BEST_EFFORT"] = 2] = "LEGACY_BEST_EFFORT";
+    })(FeatureSet_JsonFormat || (FeatureSet_JsonFormat = {}));
+    (function(FeatureSet_EnforceNamingStyle2) {
+      FeatureSet_EnforceNamingStyle2[FeatureSet_EnforceNamingStyle2["ENFORCE_NAMING_STYLE_UNKNOWN"] = 0] = "ENFORCE_NAMING_STYLE_UNKNOWN";
+      FeatureSet_EnforceNamingStyle2[FeatureSet_EnforceNamingStyle2["STYLE2024"] = 1] = "STYLE2024";
+      FeatureSet_EnforceNamingStyle2[FeatureSet_EnforceNamingStyle2["STYLE_LEGACY"] = 2] = "STYLE_LEGACY";
+      FeatureSet_EnforceNamingStyle2[FeatureSet_EnforceNamingStyle2["STYLE2026"] = 3] = "STYLE2026";
+    })(FeatureSet_EnforceNamingStyle || (FeatureSet_EnforceNamingStyle = {}));
+    (function(GeneratedCodeInfo_Annotation_Semantic2) {
+      GeneratedCodeInfo_Annotation_Semantic2[GeneratedCodeInfo_Annotation_Semantic2["NONE"] = 0] = "NONE";
+      GeneratedCodeInfo_Annotation_Semantic2[GeneratedCodeInfo_Annotation_Semantic2["SET"] = 1] = "SET";
+      GeneratedCodeInfo_Annotation_Semantic2[GeneratedCodeInfo_Annotation_Semantic2["ALIAS"] = 2] = "ALIAS";
+    })(GeneratedCodeInfo_Annotation_Semantic || (GeneratedCodeInfo_Annotation_Semantic = {}));
+    (function(Edition2) {
+      Edition2[Edition2["EDITION_UNKNOWN"] = 0] = "EDITION_UNKNOWN";
+      Edition2[Edition2["EDITION_LEGACY"] = 900] = "EDITION_LEGACY";
+      Edition2[Edition2["EDITION_PROTO2"] = 998] = "EDITION_PROTO2";
+      Edition2[Edition2["EDITION_PROTO3"] = 999] = "EDITION_PROTO3";
+      Edition2[Edition2["EDITION_2023"] = 1e3] = "EDITION_2023";
+      Edition2[Edition2["EDITION_2024"] = 1001] = "EDITION_2024";
+      Edition2[Edition2["EDITION_2026"] = 1002] = "EDITION_2026";
+      Edition2[Edition2["EDITION_UNSTABLE"] = 9999] = "EDITION_UNSTABLE";
+      Edition2[Edition2["EDITION_1_TEST_ONLY"] = 1] = "EDITION_1_TEST_ONLY";
+      Edition2[Edition2["EDITION_2_TEST_ONLY"] = 2] = "EDITION_2_TEST_ONLY";
+      Edition2[Edition2["EDITION_99997_TEST_ONLY"] = 99997] = "EDITION_99997_TEST_ONLY";
+      Edition2[Edition2["EDITION_99998_TEST_ONLY"] = 99998] = "EDITION_99998_TEST_ONLY";
+      Edition2[Edition2["EDITION_99999_TEST_ONLY"] = 99999] = "EDITION_99999_TEST_ONLY";
+      Edition2[Edition2["EDITION_MAX"] = 2147483647] = "EDITION_MAX";
+    })(Edition || (Edition = {}));
+    (function(SymbolVisibility2) {
+      SymbolVisibility2[SymbolVisibility2["VISIBILITY_UNSET"] = 0] = "VISIBILITY_UNSET";
+      SymbolVisibility2[SymbolVisibility2["VISIBILITY_LOCAL"] = 1] = "VISIBILITY_LOCAL";
+      SymbolVisibility2[SymbolVisibility2["VISIBILITY_EXPORT"] = 2] = "VISIBILITY_EXPORT";
+    })(SymbolVisibility || (SymbolVisibility = {}));
+  }
+});
+
+// demo/web/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/embed.js
+var init_embed = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/embed.js"() {
+  }
+});
+
+// demo/web/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/extension.js
+var init_extension = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/extension.js"() {
+  }
+});
 
 // demo/web/node_modules/@bufbuild/protobuf/dist/esm/from-binary.js
 function makeReadContext(options2) {
@@ -3845,7 +4028,6 @@ function fromBinary(schema, bytes3, options2) {
   compiledReader(schema).read(message, new BinaryReader(bytes3), makeReadContext(options2), bytes3.byteLength);
   return message;
 }
-var compiledReaders = /* @__PURE__ */ new WeakMap();
 function compiledReader(desc) {
   let compiled = compiledReaders.get(desc);
   if (compiled === void 0) {
@@ -4089,7 +4271,7 @@ function compileMapFieldReader(field3) {
   }
   return (message, reader, ctx) => {
     const record = message[localName];
-    let key3;
+    let key4;
     let val;
     const len = reader.uint32();
     const end = reader.pos + len;
@@ -4097,20 +4279,20 @@ function compileMapFieldReader(field3) {
       const [fieldNo] = reader.tag();
       switch (fieldNo) {
         case 1:
-          key3 = readKey(reader);
+          key4 = readKey(reader);
           break;
         case 2:
           val = readValue(reader, ctx, val);
           break;
       }
     }
-    if (key3 === void 0) {
-      key3 = keyZero;
+    if (key4 === void 0) {
+      key4 = keyZero;
     }
     if (val === void 0) {
       val = valueDefault();
     }
-    setOwn(record, key3, val);
+    setOwn(record, key4, val);
   };
 }
 function compileScalarReader(type, utf8Validation, longAsString) {
@@ -4162,6 +4344,19 @@ function compileScalarReader(type, utf8Validation, longAsString) {
       return (reader) => reader.sint32();
   }
 }
+var compiledReaders;
+var init_from_binary = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/from-binary.js"() {
+    init_descriptors();
+    init_scalar();
+    init_unsafe();
+    init_message();
+    init_create();
+    init_binary_encoding();
+    init_varint();
+    compiledReaders = /* @__PURE__ */ new WeakMap();
+  }
+});
 
 // demo/web/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/file.js
 function fileDesc(b64, imports) {
@@ -4172,6 +4367,15 @@ function fileDesc(b64, imports) {
   const reg = createFileRegistry(root, (protoFileName) => imports === null || imports === void 0 ? void 0 : imports.find((f) => f.proto.name === protoFileName));
   return reg.getFile(root.name);
 }
+var init_file = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/file.js"() {
+    init_base64_encoding();
+    init_descriptor_pb();
+    init_registry();
+    init_restore_json_names();
+    init_from_binary();
+  }
+});
 
 // demo/web/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/service.js
 function serviceDesc(file, path3, ...paths) {
@@ -4180,67 +4384,200 @@ function serviceDesc(file, path3, ...paths) {
   }
   return file.services[path3];
 }
+var init_service = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/service.js"() {
+  }
+});
+
+// demo/web/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/symbols.js
+var packageName, legacyWktBarrel, wktPublicImportPaths, symbols;
+var init_symbols = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/symbols.js"() {
+    packageName = "@bufbuild/protobuf";
+    legacyWktBarrel = packageName + "/wkt";
+    wktPublicImportPaths = {
+      "google/protobuf/compiler/plugin.proto": legacyWktBarrel,
+      "google/protobuf/any.proto": legacyWktBarrel,
+      "google/protobuf/api.proto": packageName + "/wkt/google/protobuf/api_pb.js",
+      "google/protobuf/c_sharp_features.proto": packageName + "/wkt/google/protobuf/c_sharp_features_pb.js",
+      "google/protobuf/cpp_features.proto": packageName + "/wkt/google/protobuf/cpp_features_pb.js",
+      "google/protobuf/cpp_file_options.proto": packageName + "/wkt/google/protobuf/cpp_file_options_pb.js",
+      "google/protobuf/cpp_options.proto": packageName + "/wkt/google/protobuf/cpp_options_pb.js",
+      "google/protobuf/descriptor.proto": legacyWktBarrel,
+      "google/protobuf/duration.proto": legacyWktBarrel,
+      "google/protobuf/empty.proto": legacyWktBarrel,
+      "google/protobuf/field_mask.proto": legacyWktBarrel,
+      "google/protobuf/go_features.proto": packageName + "/wkt/google/protobuf/go_features_pb.js",
+      "google/protobuf/java_features.proto": packageName + "/wkt/google/protobuf/java_features_pb.js",
+      "google/protobuf/json_enumvalue_options.proto": packageName + "/wkt/google/protobuf/json_enumvalue_options_pb.js",
+      "google/protobuf/json_options.proto": packageName + "/wkt/google/protobuf/json_options_pb.js",
+      "google/protobuf/source_context.proto": packageName + "/wkt/google/protobuf/source_context_pb.js",
+      "google/protobuf/struct.proto": legacyWktBarrel,
+      "google/protobuf/timestamp.proto": legacyWktBarrel,
+      "google/protobuf/type.proto": packageName + "/wkt/google/protobuf/type_pb.js",
+      "google/protobuf/wrappers.proto": legacyWktBarrel
+    };
+    symbols = {
+      isMessage: { typeOnly: false, bootstrapWktFrom: "../is-message.js", from: packageName },
+      Message: { typeOnly: true, bootstrapWktFrom: "../types.js", from: packageName },
+      create: { typeOnly: false, bootstrapWktFrom: "../create.js", from: packageName },
+      fromJson: { typeOnly: false, bootstrapWktFrom: "../from-json.js", from: packageName },
+      fromJsonString: { typeOnly: false, bootstrapWktFrom: "../from-json.js", from: packageName },
+      fromBinary: { typeOnly: false, bootstrapWktFrom: "../from-binary.js", from: packageName },
+      toBinary: { typeOnly: false, bootstrapWktFrom: "../to-binary.js", from: packageName },
+      toJson: { typeOnly: false, bootstrapWktFrom: "../to-json.js", from: packageName },
+      toJsonString: { typeOnly: false, bootstrapWktFrom: "../to-json.js", from: packageName },
+      protoInt64: { typeOnly: false, bootstrapWktFrom: "../proto-int64.js", from: packageName },
+      JsonValue: { typeOnly: true, bootstrapWktFrom: "../json-value.js", from: packageName },
+      JsonObject: { typeOnly: true, bootstrapWktFrom: "../json-value.js", from: packageName },
+      UnknownEnum: { typeOnly: true, bootstrapWktFrom: "../types.js", from: packageName },
+      codegen: {
+        boot: { typeOnly: false, bootstrapWktFrom: "../codegenv2/boot.js", from: packageName + "/codegenv2" },
+        fileDesc: { typeOnly: false, bootstrapWktFrom: "../codegenv2/file.js", from: packageName + "/codegenv2" },
+        enumDesc: { typeOnly: false, bootstrapWktFrom: "../codegenv2/enum.js", from: packageName + "/codegenv2" },
+        extDesc: { typeOnly: false, bootstrapWktFrom: "../codegenv2/extension.js", from: packageName + "/codegenv2" },
+        messageDesc: { typeOnly: false, bootstrapWktFrom: "../codegenv2/message.js", from: packageName + "/codegenv2" },
+        serviceDesc: { typeOnly: false, bootstrapWktFrom: "../codegenv2/service.js", from: packageName + "/codegenv2" },
+        tsEnum: { typeOnly: false, bootstrapWktFrom: "../codegenv2/enum.js", from: packageName + "/codegenv2" },
+        objEnum: { typeOnly: false, bootstrapWktFrom: "../codegenv2/enum.js", from: packageName + "/codegenv2" },
+        GenFile: { typeOnly: true, bootstrapWktFrom: "../codegenv2/types.js", from: packageName + "/codegenv2" },
+        GenEnum: { typeOnly: true, bootstrapWktFrom: "../codegenv2/types.js", from: packageName + "/codegenv2" },
+        GenExtension: { typeOnly: true, bootstrapWktFrom: "../codegenv2/types.js", from: packageName + "/codegenv2" },
+        GenMessage: { typeOnly: true, bootstrapWktFrom: "../codegenv2/types.js", from: packageName + "/codegenv2" },
+        GenService: { typeOnly: true, bootstrapWktFrom: "../codegenv2/types.js", from: packageName + "/codegenv2" }
+      }
+    };
+  }
+});
+
+// demo/web/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/scalar.js
+var init_scalar2 = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/scalar.js"() {
+  }
+});
+
+// demo/web/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/types.js
+var init_types = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/types.js"() {
+  }
+});
+
+// demo/web/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/index.js
+var init_codegenv2 = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/index.js"() {
+    init_boot();
+    init_embed();
+    init_enum();
+    init_extension();
+    init_file();
+    init_message2();
+    init_service();
+    init_symbols();
+    init_scalar2();
+    init_types();
+  }
+});
 
 // demo/web/src/gen/turbo_typed_annotations_pb.ts
-var file_turbo_typed_annotations = /* @__PURE__ */ fileDesc("Ch10dXJib190eXBlZF9hbm5vdGF0aW9ucy5wcm90bxIPdHVyYm8ucmVzdWx0LnYxIjgKCE1vZGVsUmVmEgoKAmlkGAEgASgJEhAKCHJldmlzaW9uGAIgASgJEg4KBnNoYTI1NhgDIAEoCSKjAQoKTGF5ZXJFcnJvchItCgRraW5kGAEgASgOMh8udHVyYm8ucmVzdWx0LnYxLkxheWVyRXJyb3JLaW5kEhIKCnR1cmJvX2NvZGUYAiABKAUSNQoFbGF5ZXIYAyABKAsyIS50dXJiby5yZXN1bHQudjEuTGF5ZXJJbnN0YW5jZVJlZkgAiAEBEhEKCWFubm90YXRvchgEIAEoCUIICgZfbGF5ZXIiwQEKCFZpZXdJbmZvEhAKCGluc3RhbmNlGAEgASgJEjAKBnN0YXR1cxgCIAEoDjIgLnR1cmJvLnJlc3VsdC52MS5MYXllcldpcmVTdGF0dXMSEQoJYW5ub3RhdG9yGAQgASgJEg4KBnBhcmVudBgFIAEoCRIvCgVlcnJvchgGIAEoCzIbLnR1cmJvLnJlc3VsdC52MS5MYXllckVycm9ySACIAQFCCAoGX2Vycm9ySgQIAxAEUg1zdGF0dXNfZGV0YWlsIr4CChtJbnNwZWN0RG9jdW1lbnRHcmFwaFJlcXVlc3QSDgoGZG9jX2lkGAEgASgJEg0KBWdyYXBoGAIgASgMEgwKBHZpZXcYAyABKA0SLAoHb2Zmc2V0cxgEIAEoDjIbLnR1cmJvLnJlc3VsdC52MS5PZmZzZXRNb2RlEjMKB2JpbmRpbmcYBSABKAsyHS50dXJiby5yZXN1bHQudjEuSW5wdXRCaW5kaW5nSACIAQESFQoNb3BlcmF0aW9uX2tleRgGIAEoCRI1CgpwaWlfb3V0cHV0GAcgASgLMiEudHVyYm8ucmVzdWx0LnYxLlBpaU91dHB1dE9wdGlvbnMSNQoKcGlpX3BvbGljeRgIIAEoCzIhLnR1cmJvLnJlc3VsdC52MS5QaWlSZWxlYXNlUG9saWN5QgoKCF9iaW5kaW5nIj4KEFBpaVJlbGVhc2VQb2xpY3kSEAoGaW5saW5lGAEgASgMSAASDgoEbmFtZRgCIAEoCUgAQggKBnBvbGljeSJhCgxJbnB1dEJpbmRpbmcSFwoPc291cmNlX3JldmlzaW9uGAEgASgJEhkKEXBhcnNlX2FydGlmYWN0X2lkGAIgASgJEh0KFXBhcnNlX2FydGlmYWN0X2RpZ2VzdBgDIAEoDCK2AQoNSW5wdXRJZGVudGl0eRIzCgdiaW5kaW5nGAEgASgLMh0udHVyYm8ucmVzdWx0LnYxLklucHV0QmluZGluZ0gAiAEBEhgKEHJhd19ieXRlc19kaWdlc3QYAiABKAwSFQoNcmF3X2J5dGVzX2xlbhgDIAEoBBIaChJzb3VyY2VfdGV4dF9kaWdlc3QYBCABKAwSFwoPc291cmNlX3RleHRfbGVuGAUgASgNQgoKCF9iaW5kaW5nIpMBCg5SZXN1bHRJZGVudGl0eRIRCglyZXN1bHRfaWQYASABKAkSFgoOY29udGVudF9kaWdlc3QYAiABKAwSFwoPZ3JhcGhfYnl0ZXNfbGVuGAMgASgEEhwKFGdyYXBoX2Zvcm1hdF92ZXJzaW9uGAQgASgNEh8KF2VudmVsb3BlX3NjaGVtYV92ZXJzaW9uGAUgASgNIjMKEExheWVySW5zdGFuY2VSZWYSDQoFbGF5ZXIYASABKAkSEAoIaW5zdGFuY2UYAiABKAkixQIKD0xheWVyUHJvdmVuYW5jZRINCgVsYXllchgBIAEoCRIQCghpbnN0YW5jZRgCIAEoCRIRCgltb2RlbF9yZWYYAyABKAkSGQoRcHJvdmVuYW5jZV9kaWdlc3QYBCABKAwSGwoOY29udGVudF9kaWdlc3QYBSABKAxIAIgBARIiChVpbnB1dF9zbmFwc2hvdF9kaWdlc3QYBiABKAxIAYgBARIUCgxjb2RlY19zY2hlbWEYByABKA0SMAoFcmVhZHMYCCADKAsyIS50dXJiby5yZXN1bHQudjEuTGF5ZXJJbnN0YW5jZVJlZhItCgJvbhgJIAMoCzIhLnR1cmJvLnJlc3VsdC52MS5MYXllckluc3RhbmNlUmVmQhEKD19jb250ZW50X2RpZ2VzdEIYChZfaW5wdXRfc25hcHNob3RfZGlnZXN0In8KCVNjb3BlZFJlZhIRCglyZXN1bHRfaWQYASABKAkSDQoFbGF5ZXIYAiABKAkSEAoIaW5zdGFuY2UYAyABKAkSDQoFaW5kZXgYBCABKA0SFQoNdmlld19pbnN0YW5jZRgFIAEoCRIYChB2aWV3X3RleHRfZGlnZXN0GAYgASgMIm4KB0VkaXRSdW4SFAoMcGFyZW50X3N0YXJ0GAEgASgNEhQKDHBhcmVudF93aWR0aBgCIAEoDRITCgtjaGlsZF9zdGFydBgDIAEoDRITCgtjaGlsZF93aWR0aBgEIAEoDRINCgVjb3VudBgFIAEoDSKvAQoJVmlld0NoYWluEgwKBHZpZXcYASABKA0SEAoIaW5zdGFuY2UYAiABKAkSEwoGcGFyZW50GAMgASgNSACIAQESEwoLdGV4dF9kaWdlc3QYBCABKAwSEAoIdGV4dF9sZW4YBSABKA0SEgoKZWRpdF9jb3VudBgGIAEoDRInCgVlZGl0cxgHIAMoCzIYLnR1cmJvLnJlc3VsdC52MS5FZGl0UnVuQgkKB19wYXJlbnQiWgoNSW5saW5lTWFwcGluZxIeChZtYXBwaW5nX3NjaGVtYV92ZXJzaW9uGAEgASgNEikKBXZpZXdzGAIgAygLMhoudHVyYm8ucmVzdWx0LnYxLlZpZXdDaGFpbiJdCg5NYXBwaW5nUGF5bG9hZBIwCgZpbmxpbmUYASABKAsyHi50dXJiby5yZXN1bHQudjEuSW5saW5lTWFwcGluZ0gAQgkKB3BheWxvYWRKBAgCEANSCGFydGlmYWN0IicKCUJ5dGVSYW5nZRINCgVzdGFydBgBIAEoDRILCgNlbmQYAiABKA0iKgoLRGV0ZWN0b3JSZWYSCgoCaWQYASABKAkSDwoHdmVyc2lvbhgCIAEoCSKuAwoMTGF5ZXJSZWNlaXB0Eg0KBWxheWVyGAEgASgJEhAKCGluc3RhbmNlGAIgASgJEjEKBnN0YXR1cxgDIAEoDjIhLnR1cmJvLnJlc3VsdC52MS5Qcm9jZXNzaW5nU3RhdHVzEhIKCml0ZW1fY291bnQYBCABKA0SLAoIYXNzZXNzZWQYBSADKAsyGi50dXJiby5yZXN1bHQudjEuQnl0ZVJhbmdlEi8KCXJlcXVlc3RlZBgGIAMoCzIcLnR1cmJvLnJlc3VsdC52MS5EZXRlY3RvclJlZhIuCghleGVjdXRlZBgHIAMoCzIcLnR1cmJvLnJlc3VsdC52MS5EZXRlY3RvclJlZhI2Cgt0cnVuY2F0aW9ucxgIIAMoDjIhLnR1cmJvLnJlc3VsdC52MS5UcnVuY2F0aW9uUmVhc29uEi8KBWVycm9yGAkgASgLMhsudHVyYm8ucmVzdWx0LnYxLkxheWVyRXJyb3JIAIgBARIeChFwcm92ZW5hbmNlX2RpZ2VzdBgKIAEoDEgBiAEBQggKBl9lcnJvckIUChJfcHJvdmVuYW5jZV9kaWdlc3QijAMKEVByb2Nlc3NpbmdSZWNlaXB0Eh4KFnJlY2VpcHRfc2NoZW1hX3ZlcnNpb24YASABKA0SFQoNb3BlcmF0aW9uX2tleRgCIAEoCRISCgphdHRlbXB0X2lkGAMgASgJEi0KBWlucHV0GAQgASgLMh4udHVyYm8ucmVzdWx0LnYxLklucHV0SWRlbnRpdHkSNAoGcmVzdWx0GAUgASgLMh8udHVyYm8ucmVzdWx0LnYxLlJlc3VsdElkZW50aXR5SACIAQESMQoGc3RhdHVzGAYgASgOMiEudHVyYm8ucmVzdWx0LnYxLlByb2Nlc3NpbmdTdGF0dXMSEgoKaXRlbV9jb3VudBgHIAEoBBItCgZsYXllcnMYCCADKAsyHS50dXJiby5yZXN1bHQudjEuTGF5ZXJSZWNlaXB0EhcKD3JlcXVlc3RlZF9zdGVwcxgJIAMoCRIWCg5leGVjdXRlZF9zdGVwcxgKIAMoCRIVCg1jb25maWdfZGlnZXN0GAsgASgMQgkKB19yZXN1bHQiQwoNRXhlY3V0aW9uSW5mbxIPCgdiYWNrZW5kGAEgASgJEg4KBmRldmljZRgCIAEoCRIRCglwcmVjaXNpb24YAyABKAki3gEKD01vZGVsUHJvdmVuYW5jZRIRCgltb2RlbF9yZWYYASABKAkSEQoJYW5ub3RhdG9yGAIgASgJEg8KB3ZlcnNpb24YAyABKAkSEwoLY29uZmlnX2hhc2gYBCABKAQSLgoGYnVuZGxlGAUgASgLMhkudHVyYm8ucmVzdWx0LnYxLk1vZGVsUmVmSACIAQESNgoJZXhlY3V0aW9uGAYgASgLMh4udHVyYm8ucmVzdWx0LnYxLkV4ZWN1dGlvbkluZm9IAYgBAUIJCgdfYnVuZGxlQgwKCl9leGVjdXRpb24iTgoORnJhZ21lbnRNZW1iZXISDQoFaW5kZXgYASABKA0SLQoHb3V0Y29tZRgCIAEoDjIcLnR1cmJvLnJlc3VsdC52MS5TcGFuT3V0Y29tZSKLAQoMU3BhbkZyYWdtZW50Eg0KBXN0YXJ0GAEgASgNEgsKA2VuZBgCIAEoDRItCgdvdXRjb21lGAMgASgOMhwudHVyYm8ucmVzdWx0LnYxLlNwYW5PdXRjb21lEjAKB21lbWJlcnMYBCADKAsyHy50dXJiby5yZXN1bHQudjEuRnJhZ21lbnRNZW1iZXIiQQoPTGF5ZXJJbmRleEJvdW5kEg0KBWxheWVyGAEgASgJEhAKCGluc3RhbmNlGAIgASgJEg0KBWJvdW5kGAMgASgNIq8EChNUeXBlZERvY3VtZW50UmVzdWx0Eg4KBmRvY19pZBgBIAEoCRIQCghyYXdfdGV4dBgCIAEoCRIMCgR2aWV3GAMgASgNEiwKB29mZnNldHMYBCABKA4yGy50dXJiby5yZXN1bHQudjEuT2Zmc2V0TW9kZRIwCgZtb2RlbHMYBSADKAsyIC50dXJiby5yZXN1bHQudjEuTW9kZWxQcm92ZW5hbmNlEigKBXZpZXdzGAYgAygLMhkudHVyYm8ucmVzdWx0LnYxLlZpZXdJbmZvEisKBmxheWVycxgHIAMoCzIbLnR1cmJvLnJlc3VsdC52MS5UeXBlZExheWVyEi0KBWlucHV0GAggASgLMh4udHVyYm8ucmVzdWx0LnYxLklucHV0SWRlbnRpdHkSLwoGcmVzdWx0GAkgASgLMh8udHVyYm8ucmVzdWx0LnYxLlJlc3VsdElkZW50aXR5EjQKCnByb3ZlbmFuY2UYCiADKAsyIC50dXJiby5yZXN1bHQudjEuTGF5ZXJQcm92ZW5hbmNlEjAKB21hcHBpbmcYCyABKAsyHy50dXJiby5yZXN1bHQudjEuTWFwcGluZ1BheWxvYWQSMwoHcmVjZWlwdBgMIAEoCzIiLnR1cmJvLnJlc3VsdC52MS5Qcm9jZXNzaW5nUmVjZWlwdBIeChF3aXRoaGVsZF90ZXh0X2xlbhgUIAEoDUgAiAEBQhQKEl93aXRoaGVsZF90ZXh0X2xlbiLMAwoKVHlwZWRMYXllchIKCgJpZBgBIAEoCRIQCghpbnN0YW5jZRgCIAEoCRIwCgZzdGF0dXMYAyABKA4yIC50dXJiby5yZXN1bHQudjEuTGF5ZXJXaXJlU3RhdHVzEioKBXNjb3BlGAUgASgOMhsudHVyYm8ucmVzdWx0LnYxLkFuY2hvcktpbmQSEgoKbW9kZWxfcmVmcxgGIAMoCRIZCgxhbmNob3JfbGF5ZXIYByABKAlIAIgBARI1Cgthbm5vdGF0aW9ucxgIIAMoCzIgLnR1cmJvLnJlc3VsdC52MS5UeXBlZEFubm90YXRpb24SNwoNaW5kZXhlc19sYXllchgJIAMoCzIgLnR1cmJvLnJlc3VsdC52MS5MYXllckluZGV4Qm91bmQSGAoLbmF0aXZlX3ZpZXcYCiABKA1IAYgBARIvCgVlcnJvchgLIAEoCzIbLnR1cmJvLnJlc3VsdC52MS5MYXllckVycm9ySAKIAQESGAoQY3VzdG9tX3BpaV9raW5kcxgMIAMoCUIPCg1fYW5jaG9yX2xheWVyQg4KDF9uYXRpdmVfdmlld0IICgZfZXJyb3JKBAgEEAVSDXN0YXR1c19kZXRhaWwivwIKCkVudGl0eVZvdGUSEQoJYW5ub3RhdG9yGAEgASgJEhYKCW1vZGVsX3JlZhgCIAEoCUgAiAEBEiwKBXNwYW5zGAMgAygLMh0udHVyYm8ucmVzdWx0LnYxLlNwYW5GcmFnbWVudBIYCgtwcm9iYWJpbGl0eRgEIAEoAUgBiAEBEiMKFmNhbGlicmF0ZWRfcHJvYmFiaWxpdHkYBSABKAFIAogBARIXCgphYnN0ZW50aW9uGAYgASgJSAOIAQESEAoDaXJpGAcgASgJSASIAQESEwoGc2NoZW1lGAggASgJSAWIAQFCDAoKX21vZGVsX3JlZkIOCgxfcHJvYmFiaWxpdHlCGQoXX2NhbGlicmF0ZWRfcHJvYmFiaWxpdHlCDQoLX2Fic3RlbnRpb25CBgoEX2lyaUIJCgdfc2NoZW1lIjEKElNlbnRlbmNlQW5ub3RhdGlvbhINCgVpbmRleBgBIAEoDRIMCgR0ZXh0GAIgASgJIlIKD1Rva2VuQW5ub3RhdGlvbhIbCg5zZW50ZW5jZV9pbmRleBgBIAEoDUgAiAEBEg8KB3N1cmZhY2UYAiABKAlCEQoPX3NlbnRlbmNlX2luZGV4IocBCg5Xb3JkQW5ub3RhdGlvbhITCgt0b2tlbl9zdGFydBgBIAEoDRIRCgl0b2tlbl9lbmQYAiABKA0SMwoHc3Vic3BhbhgDIAEoCzIdLnR1cmJvLnJlc3VsdC52MS5TcGFuRnJhZ21lbnRIAIgBARIMCgRmb3JtGAQgASgJQgoKCF9zdWJzcGFuImAKEVN1YndvcmRBbm5vdGF0aW9uEhAKCHZvY2FiX2lkGAEgASgFEhgKC3Rva2VuX2luZGV4GAIgASgNSACIAQESDwoHc3VyZmFjZRgDIAEoCUIOCgxfdG9rZW5faW5kZXgiRQoQUG9zVGFnQW5ub3RhdGlvbhIOCgZ0YWdzZXQYASABKAkSCwoDdGFnGAIgASgJEhQKDHRhcmdldF9pbmRleBgDIAEoDSJBChdNb3JwaEZlYXR1cmVzQW5ub3RhdGlvbhIUCgx0YXJnZXRfaW5kZXgYASABKA0SEAoIZmVhdHVyZXMYAiABKAkiNgoPTGVtbWFBbm5vdGF0aW9uEhQKDHRhcmdldF9pbmRleBgBIAEoDRINCgVsZW1tYRgCIAEoCSIzCg5TdGVtQW5ub3RhdGlvbhITCgt0b2tlbl9pbmRleBgBIAEoDRIMCgRzdGVtGAIgASgJIoABCg5UZXJtQW5ub3RhdGlvbhITCgt0b2tlbl9pbmRleBgBIAEoDRIPCgdzdXJmYWNlGAIgASgJEg4KBmZvbGRlZBgDIAEoCRIRCgRzdGVtGAQgASgJSACIAQESEgoFbGVtbWEYBSABKAlIAYgBAUIHCgVfc3RlbUIICgZfbGVtbWEiRgoSQ2h1bmtUYWdBbm5vdGF0aW9uEg4KBnRhZ3NldBgBIAEoCRILCgN0YWcYAiABKAkSEwoLdG9rZW5faW5kZXgYAyABKA0iXQoVUGhyYXNlQ2h1bmtBbm5vdGF0aW9uEg4KBnRhZ3NldBgBIAEoCRIMCgRraW5kGAIgASgJEhMKC3Rva2VuX3N0YXJ0GAMgASgNEhEKCXRva2VuX2VuZBgEIAEoDSKYAQoQUGhyYXNlQW5ub3RhdGlvbhIOCgZ0YWdzZXQYASABKAkSDAoEa2luZBgCIAEoCRITCgt0b2tlbl9zdGFydBgDIAEoDRIRCgl0b2tlbl9lbmQYBCABKA0SEgoKaGVhZF90b2tlbhgFIAEoDRIZCgxwYXJlbnRfaW5kZXgYBiABKA1IAIgBAUIPCg1fcGFyZW50X2luZGV4InYKFERlcGVuZGVuY3lBbm5vdGF0aW9uEg4KBnRhZ3NldBgBIAEoCRIUCgx0YXJnZXRfaW5kZXgYAiABKA0SFwoKaGVhZF9pbmRleBgDIAEoDUgAiAEBEhAKCHJlbGF0aW9uGAQgASgJQg0KC19oZWFkX2luZGV4Iu8BChBFbnRpdHlBbm5vdGF0aW9uEg4KBnRhZ3NldBgBIAEoCRIMCgRraW5kGAIgASgJEhMKC3Rva2VuX3N0YXJ0GAMgASgNEhEKCXRva2VuX2VuZBgEIAEoDRIRCgljYW5vbmljYWwYBSABKAkSEgoFa2JfaWQYBiABKAlIAIgBARIqCgV2b3RlcxgHIAMoCzIbLnR1cmJvLnJlc3VsdC52MS5FbnRpdHlWb3RlEhAKA2lyaRgIIAEoCUgBiAEBEhMKBnNjaGVtZRgJIAEoCUgCiAEBQggKBl9rYl9pZEIGCgRfaXJpQgkKB19zY2hlbWUimwEKElJlbGF0aW9uQW5ub3RhdGlvbhIOCgZ0YWdzZXQYASABKAkSDAoEa2luZBgCIAEoCRIWCg5zdWJqZWN0X2VudGl0eRgDIAEoDRIVCg1vYmplY3RfZW50aXR5GAQgASgNEhAKA2lyaRgFIAEoCUgAiAEBEhMKBnNjaGVtZRgGIAEoCUgBiAEBQgYKBF9pcmlCCQoHX3NjaGVtZSL3AQoWQ29yZWZNZW50aW9uQW5ub3RhdGlvbhIWCg5zZW50ZW5jZV9pbmRleBgBIAEoDRITCgt0b2tlbl9zdGFydBgCIAEoDRIRCgl0b2tlbl9lbmQYAyABKA0SEgoKaGVhZF90b2tlbhgEIAEoDRIZCgxlbnRpdHlfaW5kZXgYBSABKA1IAIgBARIMCgRraW5kGAYgASgJEg4KBm9yaWdpbhgHIAEoCRIOCgZudW1iZXIYCCABKAkSDgoGZ2VuZGVyGAkgASgJEg8KB2FuaW1hY3kYCiABKAkSDgoGcGVyc29uGAsgASgJQg8KDV9lbnRpdHlfaW5kZXgiRwoUQ29yZWZDaGFpbkFubm90YXRpb24SFgoOcmVwcmVzZW50YXRpdmUYASABKAkSFwoPbWVudGlvbl9pbmRpY2VzGAIgAygNIiQKEVNwZWFrZXJBbm5vdGF0aW9uEg8KB3NwZWFrZXIYASABKAki9wEKFldvcmROZXRTZW5zZUFubm90YXRpb24SEwoLdG9rZW5faW5kZXgYASABKA0SFQoNc3luc2V0X29mZnNldBgCIAEoDRILCgNwb3MYAyABKAkSDwoHbGV4bmFtZRgEIAEoCRINCgVnbG9zcxgFIAEoCRIOCgZsZW1tYXMYBiADKAkSGAoQaHlwZXJueW1fb2Zmc2V0cxgHIAMoDRIRCglzeW5zZXRfaWQYCCABKAkSEAoIc2Vuc2VfaWQYCSABKAkSDQoFbGVtbWEYCiABKAkSEgoKc2Vuc2VfcmFuaxgLIAEoDRISCgpsZXhpY29uX2lkGAwgASgJIvoBChpMZXhpY2FsRXhwYW5zaW9uQW5ub3RhdGlvbhITCgt0b2tlbl9pbmRleBgBIAEoDRIQCghzeW5vbnltcxgCIAMoCRIRCgloeXBlcm55bXMYAyADKAkSEwoLZGVyaXZhdGlvbnMYBCADKAkSEwoLbW9ycGhfcm9vdHMYBSADKAkSDAoEdGVybRgGIAEoCRIQCghyZWxhdGlvbhgHIAEoDRINCgVkZXB0aBgIIAEoDRISCgpzZW5zZV9yYW5rGAkgASgNEg4KBndlaWdodBgKIAEoARIRCglzeW5zZXRfaWQYCyABKAkSEgoKbGV4aWNvbl9pZBgMIAEoCSKEAQoWR2xvc3NhcnlUZXJtQW5ub3RhdGlvbhIUCgxjYW5vbmljYWxfaWQYASABKAkSFwoPcHJlZmVycmVkX2xhYmVsGAIgASgJEhMKC2VudHJ5X2luZGV4GAMgASgNEhMKC3Rva2VuX3N0YXJ0GAQgASgNEhEKCXRva2VuX2VuZBgFIAEoDSLIAQoQTnVtYmVyQW5ub3RhdGlvbhIzCgxudW1lcmFsX3NwYW4YASABKAsyHS50dXJiby5yZXN1bHQudjEuU3BhbkZyYWdtZW50EhAKCG5lZ2F0aXZlGAIgASgIEhMKC2NvZWZmaWNpZW50GAMgASgJEg0KBXNjYWxlGAQgASgNEhIKCm11bHRpcGxpZXIYBSABKAkSDgoGbWFya2VyGAYgASgJEhAKCG5vdGF0aW9uGAcgASgJEhMKC3BsYWluX3ZhbHVlGAggASgJIjEKEU9yZGluYWxBbm5vdGF0aW9uEgwKBGJhc2UYASABKAkSDgoGb2Zmc2V0GAIgASgDIm8KD01vbmV5QW5ub3RhdGlvbhIQCghjdXJyZW5jeRgBIAEoCRIQCghuZWdhdGl2ZRgCIAEoCBITCgtjb2VmZmljaWVudBgDIAEoCRINCgVzY2FsZRgEIAEoBRIUCgxwbGFpbl9hbW91bnQYBSABKAkigQEKElF1YW50aXR5QW5ub3RhdGlvbhIMCgR1bml0GAEgASgJEhAKCG5lZ2F0aXZlGAIgASgIEhMKC2NvZWZmaWNpZW50GAMgASgJEg0KBXNjYWxlGAQgASgFEhMKC3BsYWluX3ZhbHVlGAUgASgJEhIKCmlzX3BlcmNlbnQYBiABKAgicQoSVGVtcG9yYWxBbm5vdGF0aW9uEhMKC2dyYW51bGFyaXR5GAEgASgJEg4KBm9yaWdpbhgCIAEoCRILCgNpc28YAyABKAkSDAoEeWVhchgEIAEoBRIOCgZwZXJpb2QYBSABKA0SCwoDZGF5GAYgASgNIsMBCg5UaW1lQW5ub3RhdGlvbhIMCgRraW5kGAEgASgJEg0KBWdyYWluGAIgASgJEhAKCG1vZGlmaWVyGAMgASgJEhIKBXN0YXJ0GAQgASgDSACIAQESEAoDZW5kGAUgASgDSAGIAQESGAoLZHVyYXRpb25fbXMYBiABKANIAogBARIRCglhbWJpZ3VvdXMYByABKAgSDQoFdGltZXgYCCABKAlCCAoGX3N0YXJ0QgYKBF9lbmRCDgoMX2R1cmF0aW9uX21zIk8KFkRvY3VtZW50RGF0ZUFubm90YXRpb24SDAoEeWVhchgBIAEoBRINCgVtb250aBgCIAEoDRILCgNkYXkYAyABKA0SCwoDaXNvGAQgASgJIu4BCg9QbGFjZVJlc29sdXRpb24SDgoGc291cmNlGAEgASgJEhEKCXJlY29yZF9pZBgCIAEoCRIWCg5jYW5vbmljYWxfbmFtZRgDIAEoCRIVCg1mZWF0dXJlX2NsYXNzGAQgASgJEhQKDGNvdW50cnlfY29kZRgFIAEoCRITCgthZG1pbjFfY29kZRgGIAEoCRITCgthZG1pbjJfY29kZRgHIAEoCRIQCghsYXRpdHVkZRgIIAEoARIRCglsb25naXR1ZGUYCSABKAESEgoKcG9wdWxhdGlvbhgKIAEoBBIQCgh0aW1lem9uZRgLIAEoCSI8ChJQbGFjZUFuY2VzdG9yUHJvdG8SCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIMCgRraW5kGAMgASgJIkoKEENvbnRhaW5tZW50Q2hhaW4SNgoJYW5jZXN0b3JzGAEgAygLMiMudHVyYm8ucmVzdWx0LnYxLlBsYWNlQW5jZXN0b3JQcm90byIxCgpSZWdpb25Wb3RlEhQKDGNvdW50cnlfY29kZRgBIAEoCRINCgVzaGFyZRgCIAEoASIxChJMYW5ndWFnZUFubm90YXRpb24SDAoEY29kZRgBIAEoCRINCgVzY29yZRgCIAEoASJKChZMYW5ndWFnZVNwYW5Bbm5vdGF0aW9uEgwKBGNvZGUYASABKAkSDgoGc2NyaXB0GAIgASgJEhIKCmNvbmZpZGVuY2UYAyABKAEiMgoSQ2F0ZWdvcnlTY29yZVByb3RvEg0KBWxhYmVsGAEgASgJEg0KBXNjb3JlGAIgASgBIpIBChJDYXRlZ29yeUFubm90YXRpb24SDgoGdGFnc2V0GAEgASgJEhIKCmJlc3RfbGFiZWwYAiABKAkSEQoJYWJzdGFpbmVkGAMgASgIEhAKCHNlbGVjdGVkGAQgAygJEjMKBnNjb3JlcxgFIAMoCzIjLnR1cmJvLnJlc3VsdC52MS5DYXRlZ29yeVNjb3JlUHJvdG8iXAoTU2VudGltZW50QW5ub3RhdGlvbhIQCghwb2xhcml0eRgBIAEoCRIQCghwb3NpdGl2ZRgCIAEoARIQCghuZWdhdGl2ZRgDIAEoARIPCgduZXV0cmFsGAQgASgBIkwKE0xhYmVsVG9rZW5TcGFuUHJvdG8SDQoFbGFiZWwYASABKAkSEwoLdG9rZW5fc3RhcnQYAiABKA0SEQoJdG9rZW5fZW5kGAMgASgNIoYBChFFbW90aW9uQW5ub3RhdGlvbhITCgt0YXJnZXRfa2luZBgBIAEoCRIUCgx0YXJnZXRfaW5kZXgYAiABKA0SDgoGc2NvcmVzGAMgAygBEjYKCGV2aWRlbmNlGAQgAygLMiQudHVyYm8ucmVzdWx0LnYxLkxhYmVsVG9rZW5TcGFuUHJvdG8ilgIKEEFzcGVjdEFubm90YXRpb24SGAoLdG9rZW5fc3RhcnQYASABKA1IAIgBARIWCgl0b2tlbl9lbmQYAiABKA1IAYgBARIbCg5zZW50ZW5jZV9pbmRleBgDIAEoDUgCiAEBEhUKCGNhdGVnb3J5GAQgASgJSAOIAQESEAoIcG9sYXJpdHkYBSABKAkSEAoIcG9zaXRpdmUYBiABKAESEAoIbmVnYXRpdmUYByABKAESDwoHbmV1dHJhbBgIIAEoARIXCg9vcGluaW9uX2luZGljZXMYCSADKA1CDgoMX3Rva2VuX3N0YXJ0QgwKCl90b2tlbl9lbmRCEQoPX3NlbnRlbmNlX2luZGV4QgsKCV9jYXRlZ29yeSJxChFPcGluaW9uQW5ub3RhdGlvbhITCgt0b2tlbl9zdGFydBgBIAEoDRIRCgl0b2tlbl9lbmQYAiABKA0SEAoIcG9sYXJpdHkYAyABKAESEQoJaW50ZW5zaXR5GAQgASgBEg8KB25lZ2F0ZWQYBSABKAgi8wEKFEluY2l2aWxpdHlBbm5vdGF0aW9uEhMKC3RhcmdldF9raW5kGAEgASgJEhQKDHRhcmdldF9pbmRleBgCIAEoDRIOCgZpbnN1bHQYAyABKAESEQoJcHJvZmFuaXR5GAQgASgBEg4KBnRocmVhdBgFIAEoARIXCg9pZGVudGl0eV9hdHRhY2sYBiABKAESEwoLaW50b2xlcmFuY2UYByABKAESFwoPc2V2ZXJlX3RveGljaXR5GAggASgBEjYKCGV2aWRlbmNlGAkgAygLMiQudHVyYm8ucmVzdWx0LnYxLkxhYmVsVG9rZW5TcGFuUHJvdG8ipQIKFFByYWdtYXRpY3NBbm5vdGF0aW9uEhYKDnNlbnRlbmNlX2luZGV4GAEgASgNEg0KBXNjb3JlGAIgASgBEiEKFHBvc2l0aXZlX3Rva2VuX3N0YXJ0GAMgASgNSACIAQESHwoScG9zaXRpdmVfdG9rZW5fZW5kGAQgASgNSAGIAQESIQoUbmVnYXRpdmVfdG9rZW5fc3RhcnQYBSABKA1IAogBARIfChJuZWdhdGl2ZV90b2tlbl9lbmQYBiABKA1IA4gBAUIXChVfcG9zaXRpdmVfdG9rZW5fc3RhcnRCFQoTX3Bvc2l0aXZlX3Rva2VuX2VuZEIXChVfbmVnYXRpdmVfdG9rZW5fc3RhcnRCFQoTX25lZ2F0aXZlX3Rva2VuX2VuZCJVCgpQaWlLaW5kUmVmEi0KB2J1aWx0aW4YASABKA4yGi50dXJiby5yZXN1bHQudjEuUGlpS2luZElkSAASEAoGY3VzdG9tGAIgASgNSABCBgoEa2luZCItCg5QaWlEZXRlY3RvclJlZhIKCgJpZBgBIAEoCRIPCgd2ZXJzaW9uGAIgASgJIhIKEFBpaVNoYXBlRXZpZGVuY2UiXwoTUGlpQ2hlY2tzdW1FdmlkZW5jZRI4CglhbGdvcml0aG0YASABKA4yJS50dXJiby5yZXN1bHQudjEuUGlpQ2hlY2tzdW1BbGdvcml0aG0SDgoGcGFzc2VkGAIgASgIIk8KEFBpaUxhYmVsRXZpZGVuY2USKwoEc3BhbhgBIAEoCzIdLnR1cmJvLnJlc3VsdC52MS5TcGFuRnJhZ21lbnQSDgoGcGhyYXNlGAIgASgNIjAKElBpaURlbnlIaXRFdmlkZW5jZRIMCgRsaXN0GAEgASgNEgwKBHRlcm0YAiABKA0iHwoPUGlpUnVsZUV2aWRlbmNlEgwKBHJ1bGUYASABKA0iogIKC1BpaUV2aWRlbmNlEjIKBXNoYXBlGAEgASgLMiEudHVyYm8ucmVzdWx0LnYxLlBpaVNoYXBlRXZpZGVuY2VIABI4CghjaGVja3N1bRgCIAEoCzIkLnR1cmJvLnJlc3VsdC52MS5QaWlDaGVja3N1bUV2aWRlbmNlSAASMgoFbGFiZWwYAyABKAsyIS50dXJiby5yZXN1bHQudjEuUGlpTGFiZWxFdmlkZW5jZUgAEjcKCGRlbnlfaGl0GAQgASgLMiMudHVyYm8ucmVzdWx0LnYxLlBpaURlbnlIaXRFdmlkZW5jZUgAEjAKBHJ1bGUYBSABKAsyIC50dXJiby5yZXN1bHQudjEuUGlpUnVsZUV2aWRlbmNlSABCBgoEZmFjdCKKAQoIUGlpU2NvcmUSDQoFdmFsdWUYASABKAISKwoEa2luZBgCIAEoDjIdLnR1cmJvLnJlc3VsdC52MS5QaWlTY29yZUtpbmQSLgoFbW9kZWwYAyABKAsyHy50dXJiby5yZXN1bHQudjEuUGlpRGV0ZWN0b3JSZWYSEgoKY2FsaWJyYXRlZBgEIAEoCCKAAwoKUGlpTWVudGlvbhIQCgRraW5kGAEgASgJQgIYARIbCg9jb25maWRlbmNlX3RpZXIYAiABKAlCAhgBEhYKCm5vcm1hbGl6ZWQYAyABKAlCAhgBEigKBXZhbHVlGAQgASgLMhkudHVyYm8ucmVzdWx0LnYxLlBpaVZhbHVlEjEKCGRldGVjdG9yGAUgASgLMh8udHVyYm8ucmVzdWx0LnYxLlBpaURldGVjdG9yUmVmEi4KCGV2aWRlbmNlGAYgAygLMhwudHVyYm8ucmVzdWx0LnYxLlBpaUV2aWRlbmNlEi0KBXNjb3JlGAcgASgLMhkudHVyYm8ucmVzdWx0LnYxLlBpaVNjb3JlSACIAQESLQoIa2luZF9yZWYYCiABKAsyGy50dXJiby5yZXN1bHQudjEuUGlpS2luZFJlZhI2Cgpjb25maWRlbmNlGAsgASgOMiIudHVyYm8ucmVzdWx0LnYxLlBpaUNvbmZpZGVuY2VUaWVyQggKBl9zY29yZSLGAQoIUGlpVmFsdWUSNQoId2l0aGhlbGQYASABKAsyIS50dXJiby5yZXN1bHQudjEuUGlpVmFsdWVXaXRoaGVsZEgAEi8KBXRva2VuGAIgASgLMh4udHVyYm8ucmVzdWx0LnYxLlBpaVZhbHVlVG9rZW5IABI5CgpjaXBoZXJ0ZXh0GAMgASgLMiMudHVyYm8ucmVzdWx0LnYxLlBpaVZhbHVlQ2lwaGVydGV4dEgAEg8KBWNsZWFyGAQgASgJSABCBgoEZm9ybSJGChBQaWlWYWx1ZVdpdGhoZWxkEjIKBnJlYXNvbhgBIAEoDjIiLnR1cmJvLnJlc3VsdC52MS5QaWlXaXRoaGVsZFJlYXNvbiJDCg1QaWlWYWx1ZVRva2VuEg0KBXRva2VuGAEgASgMEg4KBmtleV9pZBgCIAEoCRITCgtrZXlfdmVyc2lvbhgDIAEoDSJdChJQaWlWYWx1ZUNpcGhlcnRleHQSEgoKY2lwaGVydGV4dBgBIAEoDBIOCgZrZXlfaWQYAiABKAkSDgoGc2NoZW1lGAMgASgJEhMKC2tleV92ZXJzaW9uGAQgASgNInwKEFBpaU91dHB1dE9wdGlvbnMSFgoOcmV3cml0dGVuX3RleHQYASABKAgSEQoJZnVsbF90ZXh0GAIgASgIEg4KBmRldGFpbBgDIAEoCBItCgZ2YWx1ZXMYBCABKA4yHS50dXJiby5yZXN1bHQudjEuUGlpVmFsdWVGb3JtIk0KD1BpaUFsbG93UnVsZVJlZhIOCgR0ZXJtGAEgASgNSAASEQoHcGF0dGVybhgCIAEoDUgAEg8KBW93bmVyGAMgASgNSABCBgoEcnVsZSJxChBQaWlBbGxvd2VkQnlSdWxlEi0KBXNjb3BlGAEgASgOMh4udHVyYm8ucmVzdWx0LnYxLlBpaUFsbG93U2NvcGUSLgoEcnVsZRgCIAEoCzIgLnR1cmJvLnJlc3VsdC52MS5QaWlBbGxvd1J1bGVSZWYi0wEKDlBpaURpc3Bvc2l0aW9uEg4KBGtlcHQYASABKA1IABI8Cg9hbGxvd2VkX2J5X3J1bGUYAiABKAsyIS50dXJiby5yZXN1bHQudjEuUGlpQWxsb3dlZEJ5UnVsZUgAEhMKCW5lc3RlZF9pbhgDIAEoDUgAEjwKEHJlamVjdGVkX2J5X3J1bGUYBCABKA4yIC50dXJiby5yZXN1bHQudjEuUGlpUmVqZWN0UmVhc29uSAASEQoHcmVwZWF0cxgFIAEoDUgAQg0KC2Rpc3Bvc2l0aW9uIsoCChZQaWlDYW5kaWRhdGVBbm5vdGF0aW9uEikKBGtpbmQYASABKAsyGy50dXJiby5yZXN1bHQudjEuUGlpS2luZFJlZhIxCghkZXRlY3RvchgCIAEoCzIfLnR1cmJvLnJlc3VsdC52MS5QaWlEZXRlY3RvclJlZhIuCghldmlkZW5jZRgDIAMoCzIcLnR1cmJvLnJlc3VsdC52MS5QaWlFdmlkZW5jZRItCgVzY29yZRgEIAEoCzIZLnR1cmJvLnJlc3VsdC52MS5QaWlTY29yZUgAiAEBEjQKC2Rpc3Bvc2l0aW9uGAUgASgLMh8udHVyYm8ucmVzdWx0LnYxLlBpaURpc3Bvc2l0aW9uEjMKB3BsYW5uZWQYBiABKAsyIi50dXJiby5yZXN1bHQudjEuUGlpUGxhbm5lZFJld3JpdGVCCAoGX3Njb3JlIrABChFQaWlQbGFubmVkUmV3cml0ZRIqCgRydWxlGAEgASgLMhwudHVyYm8ucmVzdWx0LnYxLlBpaUVkaXRSdWxlEg8KB3J1bGVfaWQYAiABKAkSLgoIc3RyYXRlZ3kYAyABKA4yHC50dXJiby5yZXN1bHQudjEuUGlpU3RyYXRlZ3kSFwoPcG9saWN5X3JldmlzaW9uGAQgASgEEhUKDXBvbGljeV9kaWdlc3QYBSABKAwiWgoLUGlpRWRpdFJ1bGUSFgoMZGVmYXVsdF9ydWxlGAEgASgISAASKwoEa2luZBgCIAEoCzIbLnR1cmJvLnJlc3VsdC52MS5QaWlLaW5kUmVmSABCBgoEcnVsZSLwAQoRUGlpRWRpdEFubm90YXRpb24SLQoGc291cmNlGAEgASgLMh0udHVyYm8ucmVzdWx0LnYxLlNwYW5GcmFnbWVudBIPCgdtZW1iZXJzGAIgAygNEioKBHJ1bGUYAyABKAsyHC50dXJiby5yZXN1bHQudjEuUGlpRWRpdFJ1bGUSLgoIc3RyYXRlZ3kYBCABKA4yHC50dXJiby5yZXN1bHQudjEuUGlpU3RyYXRlZ3kSFwoPcG9saWN5X3JldmlzaW9uGAUgASgEEg8KB3J1bGVfaWQYBiABKAkSFQoNcG9saWN5X2RpZ2VzdBgHIAEoDCLhAQoLUGlpUmlza0tpbmQSKQoEa2luZBgBIAEoCzIbLnR1cmJvLnJlc3VsdC52MS5QaWlLaW5kUmVmEhAKCG1lbnRpb25zGAIgASgNEi4KCHNldmVyaXR5GAMgASgOMhwudHVyYm8ucmVzdWx0LnYxLlBpaVNldmVyaXR5EhYKDndlaWdodGVkX2NvdW50GAQgASgCEhQKDGNvbnRyaWJ1dGlvbhgFIAEoAhI3CglzdWdnZXN0ZWQYBiABKA4yJC50dXJiby5yZXN1bHQudjEuUGlpU3VnZ2VzdGVkUmV3cml0ZSLdAQoRUGlpUmlza0Fubm90YXRpb24SDQoFc2NvcmUYASABKAISLAoFbGV2ZWwYAiABKA4yHS50dXJiby5yZXN1bHQudjEuUGlpUmlza0xldmVsEhAKCG1lbnRpb25zGAMgASgNEh4KFmRlbnNpdHlfcGVyXzEwMDBfY2hhcnMYBCABKAISKwoFa2luZHMYBSADKAsyHC50dXJiby5yZXN1bHQudjEuUGlpUmlza0tpbmQSHQoVc2V2ZXJpdHlfdGFibGVfZGlnZXN0GAYgASgGEg0KBWNoYXJzGAcgASgNIiwKCU5vaXNlU3BhbhIQCghzZXZlcml0eRgBIAEoCRINCgVzY29yZRgCIAEoASIcCgxUZXh0QXJ0aWZhY3QSDAoEa2luZBgBIAEoCSLmAQoNRW1iZWRkZWRBc3NldBIOCgZmb3JtYXQYASABKAkSEgoKbWVkaWFfdHlwZRgCIAEoCRIVCg1kZWNsYXJlZF90eXBlGAMgASgJEhAKCGVuY29kaW5nGAQgASgJEjMKDHBheWxvYWRfc3BhbhgFIAEoCzIdLnR1cmJvLnJlc3VsdC52MS5TcGFuRnJhZ21lbnQSFQoNZGVjb2RlZF9ieXRlcxgGIAEoBBISCgV3aWR0aBgHIAEoDUgAiAEBEhMKBmhlaWdodBgIIAEoDUgBiAEBQggKBl93aWR0aEIJCgdfaGVpZ2h0Ij8KElNwZWxsaW5nQ29ycmVjdGlvbhISCgpzdWdnZXN0aW9uGAEgASgJEhUKDWVkaXRfZGlzdGFuY2UYAiABKA0iJQoVUGxhY2Vob2xkZXJBbm5vdGF0aW9uEgwKBGtpbmQYASABKAkiPQoPRW1vamlBbm5vdGF0aW9uEgwKBGtpbmQYASABKAkSDAoEbmFtZRgCIAEoCRIOCgZyZWdpb24YAyABKAkiKAoXUHJvdGVjdGVkU3BhbkFubm90YXRpb24SDQoFaW5kZXgYASABKA0iJgoWQWJicmV2aWF0aW9uQW5ub3RhdGlvbhIMCgRmb3JtGAEgASgJIlkKD01hdGNoQW5ub3RhdGlvbhITCgt0b2tlbl9zdGFydBgBIAEoDRIRCgl0b2tlbl9lbmQYAiABKA0SDQoFbGFiZWwYAyABKAkSDwoHcnVsZV9pZBgEIAEoDSJYChVCb2lsZXJwbGF0ZUFubm90YXRpb24SFAoMdGFyZ2V0X2luZGV4GAEgASgNEhEKBGtpbmQYAiABKAlIAIgBARINCgVzY29yZRgDIAEoAkIHCgVfa2luZCJAChRDb25maWRlbmNlQW5ub3RhdGlvbhIUCgx0YXJnZXRfaW5kZXgYASABKA0SEgoKY29uZmlkZW5jZRgCIAEoASJUChZTdG9wd29yZEZsYWdBbm5vdGF0aW9uEhMKC3Rva2VuX2luZGV4GAEgASgNEhAKCGxhbmd1YWdlGAIgASgJEhMKC2lzX3N0b3B3b3JkGAMgASgIIjcKEldvcmRUeXBlQW5ub3RhdGlvbhITCgt0b2tlbl9pbmRleBgBIAEoDRIMCgRraW5kGAIgASgJIpYBChFSZWFkaW5nQW5ub3RhdGlvbhITCgt0b2tlbl9pbmRleBgBIAEoDRIUCgdyZWFkaW5nGAIgASgJSACIAQESGgoNcHJvbnVuY2lhdGlvbhgDIAEoCUgBiAEBEhIKBWxlbW1hGAQgASgJSAKIAQFCCgoIX3JlYWRpbmdCEAoOX3Byb251bmNpYXRpb25CCAoGX2xlbW1hIlQKEUtleXdvcmRBbm5vdGF0aW9uEg4KBnBocmFzZRgBIAEoCRINCgVzY29yZRgCIAEoARIRCglhbGdvcml0aG0YAyABKAkSDQoFdGVybXMYBCABKA0iUgoYU291cmNlRW5jb2RpbmdBbm5vdGF0aW9uEhAKCGVuY29kaW5nGAEgASgJEhIKCmNvbmZpZGVuY2UYAiABKAISEAoIZXZpZGVuY2UYAyABKAkiVAoQVmVjdG9yQW5ub3RhdGlvbhIUCgx0YXJnZXRfaW5kZXgYASABKA0SCwoDZGltGAIgASgNEg0KBWVtcHR5GAMgASgIEg4KBnZhbHVlcxgEIAMoAiLcAgoPQ2h1bmtBbm5vdGF0aW9uEg0KBWxldmVsGAEgASgNEhkKDHBhcmVudF9pbmRleBgCIAEoDUgAiAEBEhYKDnNlbnRlbmNlX3N0YXJ0GAMgASgNEhQKDHNlbnRlbmNlX2VuZBgEIAEoDRISCgpjdXRfcmVhc29uGAUgASgJEgwKBGNvc3QYBiABKAMSFAoMbW9kZWxfdG9rZW5zGAcgASgNEhMKC292ZXJfYnVkZ2V0GAggASgIEhcKCnBhZ2Vfc3RhcnQYCSABKA1IAYgBARIVCghwYWdlX2VuZBgKIAEoDUgCiAEBEjkKCnBhZ2VfYm94ZXMYCyADKAsyJS50dXJiby5yZXN1bHQudjEuUGFnZUJvdW5kaW5nQm94UHJvdG8SDAoEdGV4dBgMIAEoCUIPCg1fcGFyZW50X2luZGV4Qg0KC19wYWdlX3N0YXJ0QgsKCV9wYWdlX2VuZCJfCg9MZXZlbEFubm90YXRpb24SDAoEa2luZBgBIAEoCRISCgp1bml0X2luZGV4GAIgASgNEhkKDHBhcmVudF9pbmRleBgDIAEoDUgAiAEBQg8KDV9wYXJlbnRfaW5kZXgiSgoSQm91bmRhcnlBbm5vdGF0aW9uEhYKDnNlbnRlbmNlX2luZGV4GAEgASgNEgwKBGNvc3QYAiABKAUSDgoGcmVhc29uGAMgASgJIl4KE1N0cnVjdHVyZUFubm90YXRpb24SDAoEa2luZBgBIAEoCRIZCgxwYXJlbnRfaW5kZXgYAiABKA1IAIgBARINCgVkZXB0aBgDIAEoDUIPCg1fcGFyZW50X2luZGV4InIKEEFuc3dlckFubm90YXRpb24SDQoFc2NvcmUYASABKAESEwoLcHJvYmFiaWxpdHkYAiABKAESEgoKbnVsbF9zY29yZRgDIAEoARIYChBudWxsX3Byb2JhYmlsaXR5GAQgASgBEgwKBHRleHQYBSABKAkiUwoORWRnZUFubm90YXRpb24SEgoKZnJvbV9pbmRleBgBIAEoDRIQCgh0b19pbmRleBgCIAEoDRIMCgRraW5kGAMgASgJEg0KBXNjb3JlGAQgASgBIiIKD0dyb3VwQW5ub3RhdGlvbhIPCgdtZW1iZXJzGAEgAygNIvEBChZMaW5rZWRFbnRpdHlBbm5vdGF0aW9uEhQKDGVudGl0eV9pbmRleBgBIAEoDRISCgVrYl9pZBgCIAEoCUgAiAEBEhMKC3Byb3ZpZGVyX2lkGAMgASgJEhYKDmNhbm9uaWNhbF9uYW1lGAQgASgJEhUKDW1hdGNoZWRfYWxpYXMYBSABKAkSDQoFc2NvcmUYBiABKAESFwoKbmlsX3JlYXNvbhgHIAEoCUgBiAEBEhgKC25pbF9jbHVzdGVyGAggASgNSAKIAQFCCAoGX2tiX2lkQg0KC19uaWxfcmVhc29uQg4KDF9uaWxfY2x1c3RlciKNAQoUQ2FsaWJyYXRlZEFubm90YXRpb24SFAoMdGFyZ2V0X2luZGV4GAEgASgNEgsKA3JhdxgCIAMoARISCgpjYWxpYnJhdGVkGAMgAygBEhYKDnByZWRpY3Rpb25fc2V0GAQgAygNEhcKCmFic3RlbnRpb24YBSABKAlIAIgBAUINCgtfYWJzdGVudGlvbiIzChtUb2tlblZlY3RvcldpbmRvd0Fubm90YXRpb24SFAoMd2luZG93X2luZGV4GAEgASgNIlgKE1V0ZjE2U3BhbkFubm90YXRpb24SFAoMdGFyZ2V0X2luZGV4GAEgASgNEg8KB3N0YXJ0MTYYAiABKA0SDQoFZW5kMTYYAyABKA0SCwoDY3V0GAQgASgIIpcBChJNb2RhbGl0eUFubm90YXRpb24SEAoIcG9sYXJpdHkYASABKAkSEQoJZXBpc3RlbWljGAIgASgJEg8KB2Rlb250aWMYAyABKAkSLwoDY3VlGAQgASgLMh0udHVyYm8ucmVzdWx0LnYxLlNwYW5GcmFnbWVudEgAiAEBEhIKCmNvbmZpZGVuY2UYBSABKAJCBgoEX2N1ZSKqAQoYQ29uc29saWRhdGVkTWVudGlvblByb3RvEisKBHNwYW4YASABKAsyHS50dXJiby5yZXN1bHQudjEuU3BhbkZyYWdtZW50EhkKDGVudGl0eV9pbmRleBgCIAEoDUgAiAEBEhkKEWlzX3JlcHJlc2VudGF0aXZlGAMgASgIEhEKBHJvbGUYBCABKAlIAYgBAUIPCg1fZW50aXR5X2luZGV4QgcKBV9yb2xlImQKE0VudGl0eVJlbGF0aW9uUHJvdG8SDwoHc3ViamVjdBgBIAEoDRIOCgZvYmplY3QYAiABKA0SDAoEa2luZBgDIAEoCRINCgVzY29yZRgEIAEoAhIPCgdzdXBwb3J0GAUgASgNIuwDChhEb2N1bWVudEVudGl0eUFubm90YXRpb24SFgoOY2Fub25pY2FsX25hbWUYASABKAkSDAoEa2luZBgCIAEoCRISCgVrYl9pZBgDIAEoCUgAiAEBEhUKCGxhdGl0dWRlGAQgASgCSAGIAQESFgoJbG9uZ2l0dWRlGAUgASgCSAKIAQESGQoMY291bnRyeV9jb2RlGAYgASgJSAOIAQESOwoIbWVudGlvbnMYByADKAsyKS50dXJiby5yZXN1bHQudjEuQ29uc29saWRhdGVkTWVudGlvblByb3RvEhUKDXN1YmplY3RfY291bnQYCCABKA0SFAoMb2JqZWN0X2NvdW50GAkgASgNEhYKDm1vZGlmaWVyX2NvdW50GAogASgNEhMKC290aGVyX2NvdW50GAsgASgNEhYKDm1lYW5fc2VudGltZW50GAwgASgCEhoKEnNlbnRpbWVudF9tZW50aW9ucxgNIAEoDRISCgpjb25maWRlbmNlGA4gASgCEjcKCXJlbGF0aW9ucxgPIAMoCzIkLnR1cmJvLnJlc3VsdC52MS5FbnRpdHlSZWxhdGlvblByb3RvQggKBl9rYl9pZEILCglfbGF0aXR1ZGVCDAoKX2xvbmdpdHVkZUIPCg1fY291bnRyeV9jb2RlIpcBChJFdmVudEFyZ3VtZW50UHJvdG8SKwoEc3BhbhgBIAEoCzIdLnR1cmJvLnJlc3VsdC52MS5TcGFuRnJhZ21lbnQSDAoEcm9sZRgCIAEoCRIWCg5hbmNob3JlZF9sYXllchgDIAEoCRIbCg5hbmNob3JlZF9pbmRleBgEIAEoDUgAiAEBQhEKD19hbmNob3JlZF9pbmRleCKjAQoPRXZlbnRBbm5vdGF0aW9uEhoKDXRyaWdnZXJfbGVtbWEYASABKAlIAIgBARIWCg5zZW50ZW5jZV9pbmRleBgCIAEoDRISCgpjb25maWRlbmNlGAMgASgCEjYKCWFyZ3VtZW50cxgEIAMoCzIjLnR1cmJvLnJlc3VsdC52MS5FdmVudEFyZ3VtZW50UHJvdG9CEAoOX3RyaWdnZXJfbGVtbWEiRAoNRWR1QW5ub3RhdGlvbhINCgVpbmRleBgBIAEoDRIWCg5zZW50ZW5jZV9pbmRleBgCIAEoDRIMCgR0ZXh0GAMgASgJIqYBChRTcGFyc2VUZXJtRW50cnlQcm90bxIPCgd0ZXJtX2lkGAEgASgNEg4KBndlaWdodBgCIAEoAhIwCgRzcGFuGAMgASgLMh0udHVyYm8ucmVzdWx0LnYxLlNwYW5GcmFnbWVudEgAiAEBEjIKC29jY3VycmVuY2VzGAQgAygLMh0udHVyYm8ucmVzdWx0LnYxLlNwYW5GcmFnbWVudEIHCgVfc3BhbiJlChVTcGFyc2VUZXJtc0Fubm90YXRpb24SFAoMdGFyZ2V0X2luZGV4GAEgASgNEjYKB2VudHJpZXMYAiADKAsyJS50dXJiby5yZXN1bHQudjEuU3BhcnNlVGVybUVudHJ5UHJvdG8ijwEKFUFsdGVybmF0aXZlQW5ub3RhdGlvbhIQCghwb3NpdGlvbhgBIAEoDRIXCg9wb3NpdGlvbl9sZW5ndGgYAiABKA0SEQoJbW9kZV9iaXRzGAMgASgNEhIKBXNjb3JlGAQgASgBSACIAQESEQoEZm9ybRgFIAEoCUgBiAEBQggKBl9zY29yZUIHCgVfZm9ybSJyChJUb2tlbkFyY0Fubm90YXRpb24SEAoIcG9zaXRpb24YASABKA0SFwoPcG9zaXRpb25fbGVuZ3RoGAIgASgNEgwKBHRlcm0YAyABKAkSDAoEa2luZBgEIAEoDRIVCg1udW1fcG9zaXRpb25zGAUgASgNInIKE05CZXN0Q2FuZGlkYXRlUHJvdG8SDAoEcmFuaxgBIAEoDRIWCg5zZXF1ZW5jZV9zY29yZRgCIAEoARILCgN0YWcYAyABKAkSGAoLcHJvYmFiaWxpdHkYBCABKAFIAIgBAUIOCgxfcHJvYmFiaWxpdHkicQoPTkJlc3RBbm5vdGF0aW9uEhQKDHRhcmdldF9pbmRleBgBIAEoDRIOCgZ0YWdzZXQYAiABKAkSOAoKY2FuZGlkYXRlcxgDIAMoCzIkLnR1cmJvLnJlc3VsdC52MS5OQmVzdENhbmRpZGF0ZVByb3RvIpMBChNUYWJsZUNlbGxBbm5vdGF0aW9uEhAKCHRhYmxlX2lkGAEgASgNEhEKCXJvd19pbmRleBgCIAEoDRIRCgljb2xfaW5kZXgYAyABKA0SEAoIcm93X3NwYW4YBCABKA0SEAoIY29sX3NwYW4YBSABKA0SEQoJaXNfaGVhZGVyGAYgASgIEg0KBWFsaWduGAcgASgJItkBChZLZXlWYWx1ZVBhaXJBbm5vdGF0aW9uEi8KCGtleV9zcGFuGAEgASgLMh0udHVyYm8ucmVzdWx0LnYxLlNwYW5GcmFnbWVudBI1Cg5zZXBhcmF0b3Jfc3BhbhgCIAEoCzIdLnR1cmJvLnJlc3VsdC52MS5TcGFuRnJhZ21lbnQSMQoKdmFsdWVfc3BhbhgDIAEoCzIdLnR1cmJvLnJlc3VsdC52MS5TcGFuRnJhZ21lbnQSEAoIa2V5X3RleHQYBCABKAkSEgoKdmFsdWVfdGV4dBgFIAEoCSKxAQoYRW50aXR5U2FsaWVuY2VBbm5vdGF0aW9uEhQKDGVudGl0eV9pbmRleBgBIAEoDRIQCghzYWxpZW5jZRgCIAEoAhIMCgRyYW5rGAMgASgNEhYKDnBvc2l0aW9uX3Njb3JlGAQgASgCEhQKDHN5bnRheF9zY29yZRgFIAEoAhIXCg9mcmVxdWVuY3lfc2NvcmUYBiABKAISGAoQY2VudHJhbGl0eV9zY29yZRgHIAEoAiKoAQoaQ2h1bmtUYWJsZUhlYWRlckFubm90YXRpb24SEwoLY2h1bmtfaW5kZXgYASABKA0SEAoIdGFibGVfaWQYAiABKA0SFwoPaXNfY29udGludWF0aW9uGAMgASgIEjMKDGhlYWRlcl9jZWxscxgEIAMoCzIdLnR1cmJvLnJlc3VsdC52MS5TcGFuRnJhZ21lbnQSFQoNaGVhZGVyX3ByZWZpeBgFIAEoCSKAAQoVUmVjb3JkVmFsdWVBbm5vdGF0aW9uEhQKDHJlY29yZF9pbmRleBgBIAEoDRITCgtyZWNvcmRfdHlwZRgCIAEoCRIQCghpbnN0YW5jZRgDIAEoDRIMCgRwYXRoGAQgASgJEg0KBXNjb3JlGAUgASgBEg0KBWxvZ2l0GAYgASgBIv0EChhRdWFsaXR5TWV0cmljc0Fubm90YXRpb24SHAoPY29tcG9zaXRlX3Njb3JlGAEgASgCSACIAQESIwoWbXRsZF9sZXhpY2FsX2RpdmVyc2l0eRgCIAEoAkgBiAEBEiEKFGZsZXNjaF9raW5jYWlkX2dyYWRlGAMgASgCSAKIAQESKAobYXV0b21hdGVkX3JlYWRhYmlsaXR5X2luZGV4GAQgASgCSAOIAQESHwoSY29sZW1hbl9saWF1X2luZGV4GAUgASgCSASIAQESIAoTaW5mb3JtYXRpb25fZGVuc2l0eRgGIAEoAkgFiAEBEhgKC2FscGhhX3JhdGlvGAcgASgCSAaIAQESGAoLZGlnaXRfcmF0aW8YCCABKAJIB4gBARIZCgxzeW1ib2xfcmF0aW8YCSABKAJICIgBARIdChB3aGl0ZXNwYWNlX3JhdGlvGAogASgCSAmIAQESHgoRcmVwbGFjZW1lbnRfcmF0aW8YCyABKAJICogBARINCgVmbGFncxgMIAEoDUISChBfY29tcG9zaXRlX3Njb3JlQhkKF19tdGxkX2xleGljYWxfZGl2ZXJzaXR5QhcKFV9mbGVzY2hfa2luY2FpZF9ncmFkZUIeChxfYXV0b21hdGVkX3JlYWRhYmlsaXR5X2luZGV4QhUKE19jb2xlbWFuX2xpYXVfaW5kZXhCFgoUX2luZm9ybWF0aW9uX2RlbnNpdHlCDgoMX2FscGhhX3JhdGlvQg4KDF9kaWdpdF9yYXRpb0IPCg1fc3ltYm9sX3JhdGlvQhMKEV93aGl0ZXNwYWNlX3JhdGlvQhQKEl9yZXBsYWNlbWVudF9yYXRpbyL9AgobR3JhbW1hckRpYWdub3N0aWNBbm5vdGF0aW9uEg8KB3J1bGVfaWQYASABKAkSTAoIY2F0ZWdvcnkYAiABKA4yNS50dXJiby5yZXN1bHQudjEuR3JhbW1hckRpYWdub3N0aWNBbm5vdGF0aW9uLkNhdGVnb3J5SACIAQESDwoHbWVzc2FnZRgDIAEoCRIUCgxyZXBsYWNlbWVudHMYBCADKAkSEgoKY29uZmlkZW5jZRgFIAEoAiK2AQoIQ2F0ZWdvcnkSGgoWU1VCSkVDVF9WRVJCX0FHUkVFTUVOVBAAEh0KGURFVEVSTUlORVJfTk9VTl9BR1JFRU1FTlQQARIVChFBUlRJQ0xFX1BIT05FVElDUxACEhcKE0FVWElMSUFSWV9WRVJCX0ZPUk0QAxISCg5SRVBFQVRFRF9UT0tFThAEEhMKD0NBU0VfR09WRVJOTUVOVBAFEhYKEkNMQVVTRV9QVU5DVFVBVElPThAGQgsKCV9jYXRlZ29yeSJOCg9FdmlkZW5jZVN1cHBvcnQSDQoFbGF5ZXIYASABKAkSEAoIaW5zdGFuY2UYAiABKAkSDQoFc3RhcnQYAyABKA0SCwoDZW5kGAQgASgNIqUCChJFdmlkZW5jZUFubm90YXRpb24SFAoMdGFyZ2V0X2luZGV4GAEgASgNEhYKCXJhd19zY29yZRgCIAEoAUgAiAEBEiMKFmNhbGlicmF0ZWRfcHJvYmFiaWxpdHkYAyABKAFIAYgBARIXCgphYnN0ZW50aW9uGAQgASgJSAKIAQESMQoHc3VwcG9ydBgFIAMoCzIgLnR1cmJvLnJlc3VsdC52MS5FdmlkZW5jZVN1cHBvcnQSEAoDaXJpGAYgASgJSAOIAQESEwoGc2NoZW1lGAcgASgJSASIAQFCDAoKX3Jhd19zY29yZUIZChdfY2FsaWJyYXRlZF9wcm9iYWJpbGl0eUINCgtfYWJzdGVudGlvbkIGCgRfaXJpQgkKB19zY2hlbWUiwAIKE1F1b3RhdGlvbkFubm90YXRpb24SPAoEa2luZBgBIAEoDjIpLnR1cmJvLnJlc3VsdC52MS5RdW90YXRpb25Bbm5vdGF0aW9uLktpbmRIAIgBARIXCgpjb25maWRlbmNlGAIgASgCSAGIAQESLgoHc3BlYWtlchgDIAEoCzIdLnR1cmJvLnJlc3VsdC52MS5TcGFuRnJhZ21lbnQSLwoIY3VlX3ZlcmIYBCABKAsyHS50dXJiby5yZXN1bHQudjEuU3BhbkZyYWdtZW50EhoKDXNwZWFrZXJfY2hhaW4YBSABKA1IAogBASIrCgRLaW5kEgoKBkRJUkVDVBAAEgwKCElORElSRUNUEAESCQoFTUlYRUQQAkIHCgVfa2luZEINCgtfY29uZmlkZW5jZUIQCg5fc3BlYWtlcl9jaGFpbiJUChRQYWdlQm91bmRpbmdCb3hQcm90bxIMCgRwYWdlGAEgASgNEgoKAngwGAIgASgCEgoKAnkwGAMgASgCEgoKAngxGAQgASgCEgoKAnkxGAUgASgCIlMKE0xheW91dEJveEFubm90YXRpb24SDAoEcGFnZRgBIAEoDRIKCgJ4MBgCIAEoAhIKCgJ5MBgDIAEoAhIKCgJ4MRgEIAEoAhIKCgJ5MRgFIAEoAiK1AQoXQ2h1bmtDaXRhdGlvbkFubm90YXRpb24SEwoLY2h1bmtfaW5kZXgYASABKA0SFwoKcGFnZV9zdGFydBgCIAEoDUgAiAEBEhUKCHBhZ2VfZW5kGAMgASgNSAGIAQESOQoKcGFnZV9ib3hlcxgEIAMoCzIlLnR1cmJvLnJlc3VsdC52MS5QYWdlQm91bmRpbmdCb3hQcm90b0INCgtfcGFnZV9zdGFydEILCglfcGFnZV9lbmQiqCsKD1R5cGVkQW5ub3RhdGlvbhIsCgVzcGFucxgBIAMoCzIdLnR1cmJvLnJlc3VsdC52MS5TcGFuRnJhZ21lbnQSGAoLcHJvYmFiaWxpdHkYAiABKAFIAYgBARIWCgltb2RlbF9yZWYYAyABKAlIAogBARI3CghzZW50ZW5jZRgKIAEoCzIjLnR1cmJvLnJlc3VsdC52MS5TZW50ZW5jZUFubm90YXRpb25IABIxCgV0b2tlbhgLIAEoCzIgLnR1cmJvLnJlc3VsdC52MS5Ub2tlbkFubm90YXRpb25IABIvCgR3b3JkGAwgASgLMh8udHVyYm8ucmVzdWx0LnYxLldvcmRBbm5vdGF0aW9uSAASNQoHc3Vid29yZBgNIAEoCzIiLnR1cmJvLnJlc3VsdC52MS5TdWJ3b3JkQW5ub3RhdGlvbkgAEjQKB3Bvc190YWcYDiABKAsyIS50dXJiby5yZXN1bHQudjEuUG9zVGFnQW5ub3RhdGlvbkgAEkIKDm1vcnBoX2ZlYXR1cmVzGA8gASgLMigudHVyYm8ucmVzdWx0LnYxLk1vcnBoRmVhdHVyZXNBbm5vdGF0aW9uSAASMQoFbGVtbWEYECABKAsyIC50dXJiby5yZXN1bHQudjEuTGVtbWFBbm5vdGF0aW9uSAASLwoEc3RlbRgRIAEoCzIfLnR1cmJvLnJlc3VsdC52MS5TdGVtQW5ub3RhdGlvbkgAEi8KBHRlcm0YEiABKAsyHy50dXJiby5yZXN1bHQudjEuVGVybUFubm90YXRpb25IABI4CgljaHVua190YWcYEyABKAsyIy50dXJiby5yZXN1bHQudjEuQ2h1bmtUYWdBbm5vdGF0aW9uSAASPgoMcGhyYXNlX2NodW5rGBQgASgLMiYudHVyYm8ucmVzdWx0LnYxLlBocmFzZUNodW5rQW5ub3RhdGlvbkgAEjMKBnBocmFzZRgVIAEoCzIhLnR1cmJvLnJlc3VsdC52MS5QaHJhc2VBbm5vdGF0aW9uSAASOwoKZGVwZW5kZW5jeRgWIAEoCzIlLnR1cmJvLnJlc3VsdC52MS5EZXBlbmRlbmN5QW5ub3RhdGlvbkgAEjMKBmVudGl0eRgXIAEoCzIhLnR1cmJvLnJlc3VsdC52MS5FbnRpdHlBbm5vdGF0aW9uSAASNwoIcmVsYXRpb24YGCABKAsyIy50dXJiby5yZXN1bHQudjEuUmVsYXRpb25Bbm5vdGF0aW9uSAASQAoNY29yZWZfbWVudGlvbhgZIAEoCzInLnR1cmJvLnJlc3VsdC52MS5Db3JlZk1lbnRpb25Bbm5vdGF0aW9uSAASPAoLY29yZWZfY2hhaW4YGiABKAsyJS50dXJiby5yZXN1bHQudjEuQ29yZWZDaGFpbkFubm90YXRpb25IABI1CgdzcGVha2VyGBsgASgLMiIudHVyYm8ucmVzdWx0LnYxLlNwZWFrZXJBbm5vdGF0aW9uSAASQAoNd29yZG5ldF9zZW5zZRgcIAEoCzInLnR1cmJvLnJlc3VsdC52MS5Xb3JkTmV0U2Vuc2VBbm5vdGF0aW9uSAASSAoRbGV4aWNhbF9leHBhbnNpb24YHSABKAsyKy50dXJiby5yZXN1bHQudjEuTGV4aWNhbEV4cGFuc2lvbkFubm90YXRpb25IABJACg1nbG9zc2FyeV90ZXJtGB4gASgLMicudHVyYm8ucmVzdWx0LnYxLkdsb3NzYXJ5VGVybUFubm90YXRpb25IABIzCgZudW1iZXIYHyABKAsyIS50dXJiby5yZXN1bHQudjEuTnVtYmVyQW5ub3RhdGlvbkgAEjUKB29yZGluYWwYICABKAsyIi50dXJiby5yZXN1bHQudjEuT3JkaW5hbEFubm90YXRpb25IABIxCgVtb25leRghIAEoCzIgLnR1cmJvLnJlc3VsdC52MS5Nb25leUFubm90YXRpb25IABI3CghxdWFudGl0eRgiIAEoCzIjLnR1cmJvLnJlc3VsdC52MS5RdWFudGl0eUFubm90YXRpb25IABI3Cgh0ZW1wb3JhbBgjIAEoCzIjLnR1cmJvLnJlc3VsdC52MS5UZW1wb3JhbEFubm90YXRpb25IABIvCgR0aW1lGCQgASgLMh8udHVyYm8ucmVzdWx0LnYxLlRpbWVBbm5vdGF0aW9uSAASQAoNZG9jdW1lbnRfZGF0ZRglIAEoCzInLnR1cmJvLnJlc3VsdC52MS5Eb2N1bWVudERhdGVBbm5vdGF0aW9uSAASMQoFcGxhY2UYJiABKAsyIC50dXJiby5yZXN1bHQudjEuUGxhY2VSZXNvbHV0aW9uSAASOAoLY29udGFpbm1lbnQYJyABKAsyIS50dXJiby5yZXN1bHQudjEuQ29udGFpbm1lbnRDaGFpbkgAEjIKC3JlZ2lvbl92b3RlGCggASgLMhsudHVyYm8ucmVzdWx0LnYxLlJlZ2lvblZvdGVIABI3CghsYW5ndWFnZRgpIAEoCzIjLnR1cmJvLnJlc3VsdC52MS5MYW5ndWFnZUFubm90YXRpb25IABJACg1sYW5ndWFnZV9zcGFuGCogASgLMicudHVyYm8ucmVzdWx0LnYxLkxhbmd1YWdlU3BhbkFubm90YXRpb25IABI3CghjYXRlZ29yeRgrIAEoCzIjLnR1cmJvLnJlc3VsdC52MS5DYXRlZ29yeUFubm90YXRpb25IABI5CglzZW50aW1lbnQYLCABKAsyJC50dXJiby5yZXN1bHQudjEuU2VudGltZW50QW5ub3RhdGlvbkgAEjUKB2Vtb3Rpb24YLSABKAsyIi50dXJiby5yZXN1bHQudjEuRW1vdGlvbkFubm90YXRpb25IABIzCgZhc3BlY3QYLiABKAsyIS50dXJiby5yZXN1bHQudjEuQXNwZWN0QW5ub3RhdGlvbkgAEjUKB29waW5pb24YLyABKAsyIi50dXJiby5yZXN1bHQudjEuT3BpbmlvbkFubm90YXRpb25IABI7CgppbmNpdmlsaXR5GDAgASgLMiUudHVyYm8ucmVzdWx0LnYxLkluY2l2aWxpdHlBbm5vdGF0aW9uSAASOwoKcHJhZ21hdGljcxgxIAEoCzIlLnR1cmJvLnJlc3VsdC52MS5QcmFnbWF0aWNzQW5ub3RhdGlvbkgAEioKA3BpaRgyIAEoCzIbLnR1cmJvLnJlc3VsdC52MS5QaWlNZW50aW9uSAASKwoFbm9pc2UYMyABKAsyGi50dXJiby5yZXN1bHQudjEuTm9pc2VTcGFuSAASMQoIYXJ0aWZhY3QYNCABKAsyHS50dXJiby5yZXN1bHQudjEuVGV4dEFydGlmYWN0SAASLwoFYXNzZXQYNSABKAsyHi50dXJiby5yZXN1bHQudjEuRW1iZWRkZWRBc3NldEgAEjkKCmNvcnJlY3Rpb24YNiABKAsyIy50dXJiby5yZXN1bHQudjEuU3BlbGxpbmdDb3JyZWN0aW9uSAASPQoLcGxhY2Vob2xkZXIYNyABKAsyJi50dXJiby5yZXN1bHQudjEuUGxhY2Vob2xkZXJBbm5vdGF0aW9uSAASMQoFZW1vamkYOCABKAsyIC50dXJiby5yZXN1bHQudjEuRW1vamlBbm5vdGF0aW9uSAASQgoOcHJvdGVjdGVkX3NwYW4YOSABKAsyKC50dXJiby5yZXN1bHQudjEuUHJvdGVjdGVkU3BhbkFubm90YXRpb25IABI/CgxhYmJyZXZpYXRpb24YOiABKAsyJy50dXJiby5yZXN1bHQudjEuQWJicmV2aWF0aW9uQW5ub3RhdGlvbkgAEjYKCnJ1bGVfbWF0Y2gYOyABKAsyIC50dXJiby5yZXN1bHQudjEuTWF0Y2hBbm5vdGF0aW9uSAASPQoLYm9pbGVycGxhdGUYPCABKAsyJi50dXJiby5yZXN1bHQudjEuQm9pbGVycGxhdGVBbm5vdGF0aW9uSAASOwoKY29uZmlkZW5jZRg9IAEoCzIlLnR1cmJvLnJlc3VsdC52MS5Db25maWRlbmNlQW5ub3RhdGlvbkgAEkAKDXN0b3B3b3JkX2ZsYWcYPiABKAsyJy50dXJiby5yZXN1bHQudjEuU3RvcHdvcmRGbGFnQW5ub3RhdGlvbkgAEjgKCXdvcmRfdHlwZRg/IAEoCzIjLnR1cmJvLnJlc3VsdC52MS5Xb3JkVHlwZUFubm90YXRpb25IABI1CgdyZWFkaW5nGEAgASgLMiIudHVyYm8ucmVzdWx0LnYxLlJlYWRpbmdBbm5vdGF0aW9uSAASNQoHa2V5d29yZBhBIAEoCzIiLnR1cmJvLnJlc3VsdC52MS5LZXl3b3JkQW5ub3RhdGlvbkgAEkQKD3NvdXJjZV9lbmNvZGluZxhCIAEoCzIpLnR1cmJvLnJlc3VsdC52MS5Tb3VyY2VFbmNvZGluZ0Fubm90YXRpb25IABIzCgZ2ZWN0b3IYQyABKAsyIS50dXJiby5yZXN1bHQudjEuVmVjdG9yQW5ub3RhdGlvbkgAEjEKBWNodW5rGEQgASgLMiAudHVyYm8ucmVzdWx0LnYxLkNodW5rQW5ub3RhdGlvbkgAEjYKCmxldmVsX3VuaXQYRSABKAsyIC50dXJiby5yZXN1bHQudjEuTGV2ZWxBbm5vdGF0aW9uSAASNwoIYm91bmRhcnkYRiABKAsyIy50dXJiby5yZXN1bHQudjEuQm91bmRhcnlBbm5vdGF0aW9uSAASOQoJc3RydWN0dXJlGEcgASgLMiQudHVyYm8ucmVzdWx0LnYxLlN0cnVjdHVyZUFubm90YXRpb25IABIzCgZhbnN3ZXIYSCABKAsyIS50dXJiby5yZXN1bHQudjEuQW5zd2VyQW5ub3RhdGlvbkgAEi8KBGVkZ2UYSSABKAsyHy50dXJiby5yZXN1bHQudjEuRWRnZUFubm90YXRpb25IABIxCgVncm91cBhKIAEoCzIgLnR1cmJvLnJlc3VsdC52MS5Hcm91cEFubm90YXRpb25IABJACg1saW5rZWRfZW50aXR5GEsgASgLMicudHVyYm8ucmVzdWx0LnYxLkxpbmtlZEVudGl0eUFubm90YXRpb25IABI7CgpjYWxpYnJhdGVkGEwgASgLMiUudHVyYm8ucmVzdWx0LnYxLkNhbGlicmF0ZWRBbm5vdGF0aW9uSAASSwoTdG9rZW5fdmVjdG9yX3dpbmRvdxhNIAEoCzIsLnR1cmJvLnJlc3VsdC52MS5Ub2tlblZlY3RvcldpbmRvd0Fubm90YXRpb25IABI6Cgp1dGYxNl9zcGFuGE4gASgLMiQudHVyYm8ucmVzdWx0LnYxLlV0ZjE2U3BhbkFubm90YXRpb25IABI3Cghtb2RhbGl0eRhPIAEoCzIjLnR1cmJvLnJlc3VsdC52MS5Nb2RhbGl0eUFubm90YXRpb25IABJECg9kb2N1bWVudF9lbnRpdHkYUCABKAsyKS50dXJiby5yZXN1bHQudjEuRG9jdW1lbnRFbnRpdHlBbm5vdGF0aW9uSAASMQoFZXZlbnQYUSABKAsyIC50dXJiby5yZXN1bHQudjEuRXZlbnRBbm5vdGF0aW9uSAASLQoDZWR1GFIgASgLMh4udHVyYm8ucmVzdWx0LnYxLkVkdUFubm90YXRpb25IABI+CgxzcGFyc2VfdGVybXMYUyABKAsyJi50dXJiby5yZXN1bHQudjEuU3BhcnNlVGVybXNBbm5vdGF0aW9uSAASPQoLYWx0ZXJuYXRpdmUYVCABKAsyJi50dXJiby5yZXN1bHQudjEuQWx0ZXJuYXRpdmVBbm5vdGF0aW9uSAASMQoFbmJlc3QYVSABKAsyIC50dXJiby5yZXN1bHQudjEuTkJlc3RBbm5vdGF0aW9uSAASOgoKdGFibGVfY2VsbBhWIAEoCzIkLnR1cmJvLnJlc3VsdC52MS5UYWJsZUNlbGxBbm5vdGF0aW9uSAASQQoOa2V5X3ZhbHVlX3BhaXIYVyABKAsyJy50dXJiby5yZXN1bHQudjEuS2V5VmFsdWVQYWlyQW5ub3RhdGlvbkgAEj4KDHJlY29yZF92YWx1ZRhYIAEoCzImLnR1cmJvLnJlc3VsdC52MS5SZWNvcmRWYWx1ZUFubm90YXRpb25IABJECg9lbnRpdHlfc2FsaWVuY2UYWSABKAsyKS50dXJiby5yZXN1bHQudjEuRW50aXR5U2FsaWVuY2VBbm5vdGF0aW9uSAASSQoSY2h1bmtfdGFibGVfaGVhZGVyGFogASgLMisudHVyYm8ucmVzdWx0LnYxLkNodW5rVGFibGVIZWFkZXJBbm5vdGF0aW9uSAASQQoMdGV4dF9xdWFsaXR5GFsgASgLMikudHVyYm8ucmVzdWx0LnYxLlF1YWxpdHlNZXRyaWNzQW5ub3RhdGlvbkgAEkEKDHNwYW5fcXVhbGl0eRhcIAEoCzIpLnR1cmJvLnJlc3VsdC52MS5RdWFsaXR5TWV0cmljc0Fubm90YXRpb25IABI3CghldmlkZW5jZRhdIAEoCzIjLnR1cmJvLnJlc3VsdC52MS5FdmlkZW5jZUFubm90YXRpb25IABI5CglxdW90YXRpb24YXiABKAsyJC50dXJiby5yZXN1bHQudjEuUXVvdGF0aW9uQW5ub3RhdGlvbkgAEjoKCmxheW91dF9ib3gYXyABKAsyJC50dXJiby5yZXN1bHQudjEuTGF5b3V0Qm94QW5ub3RhdGlvbkgAEkIKDmNodW5rX2NpdGF0aW9uGGAgASgLMigudHVyYm8ucmVzdWx0LnYxLkNodW5rQ2l0YXRpb25Bbm5vdGF0aW9uSAASSgoSZ3JhbW1hcl9kaWFnbm9zdGljGGEgASgLMiwudHVyYm8ucmVzdWx0LnYxLkdyYW1tYXJEaWFnbm9zdGljQW5ub3RhdGlvbkgAEjYKCHBpaV9lZGl0GGIgASgLMiIudHVyYm8ucmVzdWx0LnYxLlBpaUVkaXRBbm5vdGF0aW9uSAASQAoNcGlpX2NhbmRpZGF0ZRhjIAEoCzInLnR1cmJvLnJlc3VsdC52MS5QaWlDYW5kaWRhdGVBbm5vdGF0aW9uSAASNgoIcGlpX3Jpc2sYZCABKAsyIi50dXJiby5yZXN1bHQudjEuUGlpUmlza0Fubm90YXRpb25IABI4Cgl0b2tlbl9hcmMYZSABKAsyIy50dXJiby5yZXN1bHQudjEuVG9rZW5BcmNBbm5vdGF0aW9uSABCBwoFdmFsdWVCDgoMX3Byb2JhYmlsaXR5QgwKCl9tb2RlbF9yZWYqVQoKT2Zmc2V0TW9kZRIUChBPRkZTRVRfTU9ERV9VVEY4EAASFQoRT0ZGU0VUX01PREVfVVRGMTYQARIaChZPRkZTRVRfTU9ERV9DT0RFX1BPSU5UEAIqiwEKD0xheWVyV2lyZVN0YXR1cxIhCh1MQVlFUl9XSVJFX1NUQVRVU19VTlNQRUNJRklFRBAAEhgKFExBWUVSX1dJUkVfU1RBVFVTX09LEAESHQoZTEFZRVJfV0lSRV9TVEFUVVNfU0tJUFBFRBACEhwKGExBWUVSX1dJUkVfU1RBVFVTX0ZBSUxFRBADKvcDCg5MYXllckVycm9yS2luZBIgChxMQVlFUl9FUlJPUl9LSU5EX1VOU1BFQ0lGSUVEEAASHQoZTEFZRVJfRVJST1JfS0lORF9ERUNMSU5FRBABEh0KGUxBWUVSX0VSUk9SX0tJTkRfVVBTVFJFQU0QAhIcChhMQVlFUl9FUlJPUl9LSU5EX01JU1NJTkcQAxIeChpMQVlFUl9FUlJPUl9LSU5EX0RVUExJQ0FURRAEEhoKFkxBWUVSX0VSUk9SX0tJTkRfQ0xBU0gQBRIbChdMQVlFUl9FUlJPUl9LSU5EX0JPVU5EUxAGEh8KG0xBWUVSX0VSUk9SX0tJTkRfTUlTQUxJR05FRBAHEh4KGkxBWUVSX0VSUk9SX0tJTkRfVU5BTElHTkVEEAgSHAoYTEFZRVJfRVJST1JfS0lORF9JTlZBTElEEAkSHQoZTEFZRVJfRVJST1JfS0lORF9QSVBFTElORRAKEh4KGkxBWUVSX0VSUk9SX0tJTkRfQU5OT1RBVE9SEAsSGgoWTEFZRVJfRVJST1JfS0lORF9QQU5JQxAMEhsKF0xBWUVSX0VSUk9SX0tJTkRfT0ZGU0VUEA0SGwoXTEFZRVJfRVJST1JfS0lORF9TT1VSQ0UQDhIaChZMQVlFUl9FUlJPUl9LSU5EX0xJTUlUEA8q1wEKEFByb2Nlc3NpbmdTdGF0dXMSIQodUFJPQ0VTU0lOR19TVEFUVVNfVU5TUEVDSUZJRUQQABIeChpQUk9DRVNTSU5HX1NUQVRVU19DT01QTEVURRABEh0KGVBST0NFU1NJTkdfU1RBVFVTX1BBUlRJQUwQAhIiCh5QUk9DRVNTSU5HX1NUQVRVU19OT1RfQVNTRVNTRUQQAxIcChhQUk9DRVNTSU5HX1NUQVRVU19GQUlMRUQQBBIfChtQUk9DRVNTSU5HX1NUQVRVU19DQU5DRUxMRUQQBSq7AQoQVHJ1bmNhdGlvblJlYXNvbhIhCh1UUlVOQ0FUSU9OX1JFQVNPTl9VTlNQRUNJRklFRBAAEiIKHlRSVU5DQVRJT05fUkVBU09OX01BWF9TRVFVRU5DRRABEh8KG1RSVU5DQVRJT05fUkVBU09OX01BWF9JVEVNUxACEh8KG1RSVU5DQVRJT05fUkVBU09OX01BWF9CWVRFUxADEh4KGlRSVU5DQVRJT05fUkVBU09OX0RFQURMSU5FEAQqVQoKQW5jaG9yS2luZBIUChBBTkNIT1JfS0lORF9URVhUEAASFwoTQU5DSE9SX0tJTkRfQUxJR05FRBABEhgKFEFOQ0hPUl9LSU5EX0RPQ1VNRU5UEAIqdwoLU3Bhbk91dGNvbWUSHAoYU1BBTl9PVVRDT01FX1VOU1BFQ0lGSUVEEAASFgoSU1BBTl9PVVRDT01FX0VYQUNUEAESGAoUU1BBTl9PVVRDT01FX1dJREVORUQQAhIYChRTUEFOX09VVENPTUVfREVMRVRFRBADKqcJCglQaWlLaW5kSWQSGwoXUElJX0tJTkRfSURfVU5TUEVDSUZJRUQQABITCg9QSUlfS0lORF9JRF9KV1QQARIeChpQSUlfS0lORF9JRF9BV1NfQUNDRVNTX0tFWRACEhwKGFBJSV9LSU5EX0lEX0dJVEhVQl9UT0tFThADEh4KGlBJSV9LSU5EX0lEX1VSTF9DUkVERU5USUFMEAQSFQoRUElJX0tJTkRfSURfRU1BSUwQBRIUChBQSUlfS0lORF9JRF9JQkFOEAYSFAoQUElJX0tJTkRfSURfSU1FSRAHEhQKEFBJSV9LSU5EX0lEX0NBUkQQCBIbChdQSUlfS0lORF9JRF9CVENfQUREUkVTUxAJEhsKF1BJSV9LSU5EX0lEX0VUSF9BRERSRVNTEAoSEwoPUElJX0tJTkRfSURfTUFDEAsSFAoQUElJX0tJTkRfSURfSVBWNhAMEhQKEFBJSV9LSU5EX0lEX0lQVjQQDRIWChJQSUlfS0lORF9JRF9VU19TU04QDhIXChNQSUlfS0lORF9JRF9VU19JVElOEA8SFgoSUElJX0tJTkRfSURfVUtfTkhTEBASHAoYUElJX0tJTkRfSURfREVfU1RFVUVSX0lEEBESFgoSUElJX0tJTkRfSURfRVNfRE5JEBISFgoSUElJX0tJTkRfSURfRVNfTklFEBMSFgoSUElJX0tJTkRfSURfRVNfQ0lGEBQSIgoeUElJX0tJTkRfSURfREVfUEVSU09OQUxBVVNXRUlTEBUSFgoSUElJX0tJTkRfSURfRlJfTklSEBYSGAoUUElJX0tJTkRfSURfRlJfU0lSRU4QFxIYChRQSUlfS0lORF9JRF9GUl9TSVJFVBAYEhYKElBJSV9LSU5EX0lEX0JSX0NQRhAZEhcKE1BJSV9LSU5EX0lEX0JSX0NOUEoQGhITCg9QSUlfS0lORF9JRF9CSUMQGxIWChJQSUlfS0lORF9JRF9DQV9TSU4QHBIbChdQSUlfS0lORF9JRF9BQkFfUk9VVElORxAdEhUKEVBJSV9LSU5EX0lEX1BIT05FEB4SEwoPUElJX0tJTkRfSURfVklOEB8SHwobUElJX0tJTkRfSURfVFJBQ0tJTkdfTlVNQkVSECASFgoSUElJX0tJTkRfSURfVVNfRUlOECESEwoPUElJX0tJTkRfSURfVVJMECISGwoXUElJX0tJTkRfSURfVVNfUEFTU1BPUlQQIxIiCh5QSUlfS0lORF9JRF9VU19EUklWRVJTX0xJQ0VOQ0UQJBIWChJQSUlfS0lORF9JRF9VU19aSVAQJRIfChtQSUlfS0lORF9JRF9QSE9ORV9FWFRFTlNJT04QJhITCg9QSUlfS0lORF9JRF9BR0UQJxIeChpQSUlfS0lORF9JRF9TVFJFRVRfQUREUkVTUxAoEhQKEFBJSV9LSU5EX0lEX0RBVEUQKRIYChRQSUlfS0lORF9JRF9DVVJSRU5DWRAqEhUKEVBJSV9LSU5EX0lEX1NUQVRFECsSFgoSUElJX0tJTkRfSURfQ09VTlRZECwSFAoQUElJX0tJTkRfSURfQ0lUWRAtKscBChFQaWlDb25maWRlbmNlVGllchIjCh9QSUlfQ09ORklERU5DRV9USUVSX1VOU1BFQ0lGSUVEEAASHgoaUElJX0NPTkZJREVOQ0VfVElFUl9GT1JNQVQQARIgChxQSUlfQ09ORklERU5DRV9USUVSX0NIRUNLU1VNEAISKQolUElJX0NPTkZJREVOQ0VfVElFUl9MQUJFTExFRF9DSEVDS1NVTRADEiAKHFBJSV9DT05GSURFTkNFX1RJRVJfTEFCRUxMRUQQBCqvBQoUUGlpQ2hlY2tzdW1BbGdvcml0aG0SJgoiUElJX0NIRUNLU1VNX0FMR09SSVRITV9VTlNQRUNJRklFRBAAEh8KG1BJSV9DSEVDS1NVTV9BTEdPUklUSE1fTFVIThABEiAKHFBJSV9DSEVDS1NVTV9BTEdPUklUSE1fTU9EOTcQAhIgChxQSUlfQ0hFQ0tTVU1fQUxHT1JJVEhNX01PRDExEAMSIAocUElJX0NIRUNLU1VNX0FMR09SSVRITV9NT0QyMxAEEiEKHVBJSV9DSEVDS1NVTV9BTEdPUklUSE1fRVNfQ0lGEAUSKwonUElJX0NIRUNLU1VNX0FMR09SSVRITV9JU083MDY0X01PRDExXzEwEAYSIwofUElJX0NIRUNLU1VNX0FMR09SSVRITV9JQ0FPOTMwMxAHEiYKIlBJSV9DSEVDS1NVTV9BTEdPUklUSE1fQkFTRTU4Q0hFQ0sQCBIhCh1QSUlfQ0hFQ0tTVU1fQUxHT1JJVEhNX0JFQ0gzMhAJEiAKHFBJSV9DSEVDS1NVTV9BTEdPUklUSE1fRUlQNTUQChImCiJQSUlfQ0hFQ0tTVU1fQUxHT1JJVEhNX0FCQV9XRUlHSFRTEAsSIAocUElJX0NIRUNLU1VNX0FMR09SSVRITV9PVEhFUhAMEigKJFBJSV9DSEVDS1NVTV9BTEdPUklUSE1fTEFfUE9TVEVfTU9ENRANEh4KGlBJSV9DSEVDS1NVTV9BTEdPUklUSE1fVklOEA4SJAogUElJX0NIRUNLU1VNX0FMR09SSVRITV9VUFNfTU9EMTAQDxImCiJQSUlfQ0hFQ0tTVU1fQUxHT1JJVEhNX0ZFREVYX01PRDExEBASJAogUElJX0NIRUNLU1VNX0FMR09SSVRITV9HUzFfTU9EMTAQESqGAQoMUGlpU2NvcmVLaW5kEh4KGlBJSV9TQ09SRV9LSU5EX1VOU1BFQ0lGSUVEEAASHgoaUElJX1NDT1JFX0tJTkRfUFJPQkFCSUxJVFkQARIYChRQSUlfU0NPUkVfS0lORF9MT0dJVBACEhwKGFBJSV9TQ09SRV9LSU5EX0hFVVJJU1RJQxADKrMBChFQaWlXaXRoaGVsZFJlYXNvbhIjCh9QSUlfV0lUSEhFTERfUkVBU09OX1VOU1BFQ0lGSUVEEAASJQohUElJX1dJVEhIRUxEX1JFQVNPTl9OT1RfUkVRVUVTVEVEEAESIwofUElJX1dJVEhIRUxEX1JFQVNPTl9OT1RfR1JBTlRFRBACEi0KKVBJSV9XSVRISEVMRF9SRUFTT05fTk9UX0FMTE9XRURfQllfUE9MSUNZEAMqngEKDFBpaVZhbHVlRm9ybRIeChpQSUlfVkFMVUVfRk9STV9VTlNQRUNJRklFRBAAEhsKF1BJSV9WQUxVRV9GT1JNX1dJVEhIRUxEEAESGAoUUElJX1ZBTFVFX0ZPUk1fVE9LRU4QAhIdChlQSUlfVkFMVUVfRk9STV9DSVBIRVJURVhUEAMSGAoUUElJX1ZBTFVFX0ZPUk1fQ0xFQVIQBCqiAQoPUGlpUmVqZWN0UmVhc29uEiEKHVBJSV9SRUpFQ1RfUkVBU09OX1VOU1BFQ0lGSUVEEAASJAogUElJX1JFSkVDVF9SRUFTT05fTEFCRUxfUkVRVUlSRUQQARIfChtQSUlfUkVKRUNUX1JFQVNPTl9USFJFU0hPTEQQAhIlCiFQSUlfUkVKRUNUX1JFQVNPTl9SVUxFX1BSRUNFREVOQ0UQAyqFAQoNUGlpQWxsb3dTY29wZRIfChtQSUlfQUxMT1dfU0NPUEVfVU5TUEVDSUZJRUQQABIaChZQSUlfQUxMT1dfU0NPUEVfR0xPQkFMEAESGAoUUElJX0FMTE9XX1NDT1BFX0tJTkQQAhIdChlQSUlfQUxMT1dfU0NPUEVfRU5DTE9TSU5HEAMqggQKC1BpaVN0cmF0ZWd5EhwKGFBJSV9TVFJBVEVHWV9VTlNQRUNJRklFRBAAEhUKEVBJSV9TVFJBVEVHWV9NQVNLEAESGgoWUElJX1NUUkFURUdZX1BTRVVET05ZTRACEhUKEVBJSV9TVFJBVEVHWV9ITUFDEAMSFwoTUElJX1NUUkFURUdZX0ZPUk1BVBAEEhcKE1BJSV9TVFJBVEVHWV9TVEFUSUMQBRIXChNQSUlfU1RSQVRFR1lfU0hBMjU2EAYSFAoQUElJX1NUUkFURUdZX01BUBAHEhkKFVBJSV9TVFJBVEVHWV9UUlVOQ0FURRAIEhsKF1BJSV9TVFJBVEVHWV9BQkJSRVZJQVRFEAkSHAoYUElJX1NUUkFURUdZX0FFU18yNTZfR0NNEAoSFAoQUElJX1NUUkFURUdZX0ZGMRALEiAKHFBJSV9TVFJBVEVHWV9aSVBfU0FGRV9IQVJCT1IQDBIgChxQSUlfU1RSQVRFR1lfQUdFX1NBRkVfSEFSQk9SEA0SGgoWUElJX1NUUkFURUdZX0RBVEVfWUVBUhAOEhsKF1BJSV9TVFJBVEVHWV9EQVRFX1NISUZUEA8SHgoaUElJX1NUUkFURUdZX0RBVEVfUkVMQVRJVkUQEBIhCh1QSUlfU1RSQVRFR1lfREFURV9TQUZFX0hBUkJPUhARKrABCgxQaWlSaXNrTGV2ZWwSHgoaUElJX1JJU0tfTEVWRUxfVU5TUEVDSUZJRUQQABIXChNQSUlfUklTS19MRVZFTF9OT05FEAESFgoSUElJX1JJU0tfTEVWRUxfTE9XEAISGQoVUElJX1JJU0tfTEVWRUxfTUVESVVNEAMSFwoTUElJX1JJU0tfTEVWRUxfSElHSBAEEhsKF1BJSV9SSVNLX0xFVkVMX0NSSVRJQ0FMEAUqjAEKC1BpaVNldmVyaXR5EhwKGFBJSV9TRVZFUklUWV9VTlNQRUNJRklFRBAAEhQKEFBJSV9TRVZFUklUWV9MT1cQARIXChNQSUlfU0VWRVJJVFlfTUVESVVNEAISFQoRUElJX1NFVkVSSVRZX0hJR0gQAxIZChVQSUlfU0VWRVJJVFlfQ1JJVElDQUwQBCrTAQoTUGlpU3VnZ2VzdGVkUmV3cml0ZRIlCiFQSUlfU1VHR0VTVEVEX1JFV1JJVEVfVU5TUEVDSUZJRUQQABIeChpQSUlfU1VHR0VTVEVEX1JFV1JJVEVfTUFTSxABEioKJlBJSV9TVUdHRVNURURfUkVXUklURV9NQVNLX0tFRVBfRk9STUFUEAISHwobUElJX1NVR0dFU1RFRF9SRVdSSVRFX0xBQkVMEAMSKAokUElJX1NVR0dFU1RFRF9SRVdSSVRFX0tFRVBfTEFTVF9GT1VSEARiBnByb3RvMw");
-var TypedAnnotationSchema = /* @__PURE__ */ messageDesc(file_turbo_typed_annotations, 148);
-var LayerWireStatus = /* @__PURE__ */ ((LayerWireStatus2) => {
-  LayerWireStatus2[LayerWireStatus2["UNSPECIFIED"] = 0] = "UNSPECIFIED";
-  LayerWireStatus2[LayerWireStatus2["OK"] = 1] = "OK";
-  LayerWireStatus2[LayerWireStatus2["SKIPPED"] = 2] = "SKIPPED";
-  LayerWireStatus2[LayerWireStatus2["FAILED"] = 3] = "FAILED";
-  return LayerWireStatus2;
-})(LayerWireStatus || {});
-var LayerErrorKind = /* @__PURE__ */ ((LayerErrorKind2) => {
-  LayerErrorKind2[LayerErrorKind2["UNSPECIFIED"] = 0] = "UNSPECIFIED";
-  LayerErrorKind2[LayerErrorKind2["DECLINED"] = 1] = "DECLINED";
-  LayerErrorKind2[LayerErrorKind2["UPSTREAM"] = 2] = "UPSTREAM";
-  LayerErrorKind2[LayerErrorKind2["MISSING"] = 3] = "MISSING";
-  LayerErrorKind2[LayerErrorKind2["DUPLICATE"] = 4] = "DUPLICATE";
-  LayerErrorKind2[LayerErrorKind2["CLASH"] = 5] = "CLASH";
-  LayerErrorKind2[LayerErrorKind2["BOUNDS"] = 6] = "BOUNDS";
-  LayerErrorKind2[LayerErrorKind2["MISALIGNED"] = 7] = "MISALIGNED";
-  LayerErrorKind2[LayerErrorKind2["UNALIGNED"] = 8] = "UNALIGNED";
-  LayerErrorKind2[LayerErrorKind2["INVALID"] = 9] = "INVALID";
-  LayerErrorKind2[LayerErrorKind2["PIPELINE"] = 10] = "PIPELINE";
-  LayerErrorKind2[LayerErrorKind2["ANNOTATOR"] = 11] = "ANNOTATOR";
-  LayerErrorKind2[LayerErrorKind2["PANIC"] = 12] = "PANIC";
-  LayerErrorKind2[LayerErrorKind2["OFFSET"] = 13] = "OFFSET";
-  LayerErrorKind2[LayerErrorKind2["SOURCE"] = 14] = "SOURCE";
-  LayerErrorKind2[LayerErrorKind2["LIMIT"] = 15] = "LIMIT";
-  return LayerErrorKind2;
-})(LayerErrorKind || {});
-
-// demo/web/src/tabs/analyze-models.ts
-function analyzeModels(served2, required) {
-  return served2.filter((model3) => {
-    if (model3.task === "TASK_OPEN_SPAN") return true;
-    if (model3.task !== "TASK_EMBED") return false;
-    if (!required.includes("TASK_EMBED")) return !!(model3.vocabulary?.stopwords || model3.vocabulary?.glossary);
-    if (required.includes("head.any") && !model3.headSteps.length) return false;
-    return !required.includes("embed.sparse") || model3.sparseEmbeddings !== false;
-  }).map((model3) => model3.name);
-}
+var file_turbo_typed_annotations, TypedAnnotationSchema, LayerWireStatus, LayerErrorKind;
+var init_turbo_typed_annotations_pb = __esm({
+  "demo/web/src/gen/turbo_typed_annotations_pb.ts"() {
+    "use strict";
+    init_codegenv2();
+    file_turbo_typed_annotations = /* @__PURE__ */ fileDesc("Ch10dXJib190eXBlZF9hbm5vdGF0aW9ucy5wcm90bxIPdHVyYm8ucmVzdWx0LnYxIjgKCE1vZGVsUmVmEgoKAmlkGAEgASgJEhAKCHJldmlzaW9uGAIgASgJEg4KBnNoYTI1NhgDIAEoCSKjAQoKTGF5ZXJFcnJvchItCgRraW5kGAEgASgOMh8udHVyYm8ucmVzdWx0LnYxLkxheWVyRXJyb3JLaW5kEhIKCnR1cmJvX2NvZGUYAiABKAUSNQoFbGF5ZXIYAyABKAsyIS50dXJiby5yZXN1bHQudjEuTGF5ZXJJbnN0YW5jZVJlZkgAiAEBEhEKCWFubm90YXRvchgEIAEoCUIICgZfbGF5ZXIiwQEKCFZpZXdJbmZvEhAKCGluc3RhbmNlGAEgASgJEjAKBnN0YXR1cxgCIAEoDjIgLnR1cmJvLnJlc3VsdC52MS5MYXllcldpcmVTdGF0dXMSEQoJYW5ub3RhdG9yGAQgASgJEg4KBnBhcmVudBgFIAEoCRIvCgVlcnJvchgGIAEoCzIbLnR1cmJvLnJlc3VsdC52MS5MYXllckVycm9ySACIAQFCCAoGX2Vycm9ySgQIAxAEUg1zdGF0dXNfZGV0YWlsIr4CChtJbnNwZWN0RG9jdW1lbnRHcmFwaFJlcXVlc3QSDgoGZG9jX2lkGAEgASgJEg0KBWdyYXBoGAIgASgMEgwKBHZpZXcYAyABKA0SLAoHb2Zmc2V0cxgEIAEoDjIbLnR1cmJvLnJlc3VsdC52MS5PZmZzZXRNb2RlEjMKB2JpbmRpbmcYBSABKAsyHS50dXJiby5yZXN1bHQudjEuSW5wdXRCaW5kaW5nSACIAQESFQoNb3BlcmF0aW9uX2tleRgGIAEoCRI1CgpwaWlfb3V0cHV0GAcgASgLMiEudHVyYm8ucmVzdWx0LnYxLlBpaU91dHB1dE9wdGlvbnMSNQoKcGlpX3BvbGljeRgIIAEoCzIhLnR1cmJvLnJlc3VsdC52MS5QaWlSZWxlYXNlUG9saWN5QgoKCF9iaW5kaW5nIj4KEFBpaVJlbGVhc2VQb2xpY3kSEAoGaW5saW5lGAEgASgMSAASDgoEbmFtZRgCIAEoCUgAQggKBnBvbGljeSJhCgxJbnB1dEJpbmRpbmcSFwoPc291cmNlX3JldmlzaW9uGAEgASgJEhkKEXBhcnNlX2FydGlmYWN0X2lkGAIgASgJEh0KFXBhcnNlX2FydGlmYWN0X2RpZ2VzdBgDIAEoDCK2AQoNSW5wdXRJZGVudGl0eRIzCgdiaW5kaW5nGAEgASgLMh0udHVyYm8ucmVzdWx0LnYxLklucHV0QmluZGluZ0gAiAEBEhgKEHJhd19ieXRlc19kaWdlc3QYAiABKAwSFQoNcmF3X2J5dGVzX2xlbhgDIAEoBBIaChJzb3VyY2VfdGV4dF9kaWdlc3QYBCABKAwSFwoPc291cmNlX3RleHRfbGVuGAUgASgNQgoKCF9iaW5kaW5nIpMBCg5SZXN1bHRJZGVudGl0eRIRCglyZXN1bHRfaWQYASABKAkSFgoOY29udGVudF9kaWdlc3QYAiABKAwSFwoPZ3JhcGhfYnl0ZXNfbGVuGAMgASgEEhwKFGdyYXBoX2Zvcm1hdF92ZXJzaW9uGAQgASgNEh8KF2VudmVsb3BlX3NjaGVtYV92ZXJzaW9uGAUgASgNIjMKEExheWVySW5zdGFuY2VSZWYSDQoFbGF5ZXIYASABKAkSEAoIaW5zdGFuY2UYAiABKAkixQIKD0xheWVyUHJvdmVuYW5jZRINCgVsYXllchgBIAEoCRIQCghpbnN0YW5jZRgCIAEoCRIRCgltb2RlbF9yZWYYAyABKAkSGQoRcHJvdmVuYW5jZV9kaWdlc3QYBCABKAwSGwoOY29udGVudF9kaWdlc3QYBSABKAxIAIgBARIiChVpbnB1dF9zbmFwc2hvdF9kaWdlc3QYBiABKAxIAYgBARIUCgxjb2RlY19zY2hlbWEYByABKA0SMAoFcmVhZHMYCCADKAsyIS50dXJiby5yZXN1bHQudjEuTGF5ZXJJbnN0YW5jZVJlZhItCgJvbhgJIAMoCzIhLnR1cmJvLnJlc3VsdC52MS5MYXllckluc3RhbmNlUmVmQhEKD19jb250ZW50X2RpZ2VzdEIYChZfaW5wdXRfc25hcHNob3RfZGlnZXN0In8KCVNjb3BlZFJlZhIRCglyZXN1bHRfaWQYASABKAkSDQoFbGF5ZXIYAiABKAkSEAoIaW5zdGFuY2UYAyABKAkSDQoFaW5kZXgYBCABKA0SFQoNdmlld19pbnN0YW5jZRgFIAEoCRIYChB2aWV3X3RleHRfZGlnZXN0GAYgASgMIm4KB0VkaXRSdW4SFAoMcGFyZW50X3N0YXJ0GAEgASgNEhQKDHBhcmVudF93aWR0aBgCIAEoDRITCgtjaGlsZF9zdGFydBgDIAEoDRITCgtjaGlsZF93aWR0aBgEIAEoDRINCgVjb3VudBgFIAEoDSKvAQoJVmlld0NoYWluEgwKBHZpZXcYASABKA0SEAoIaW5zdGFuY2UYAiABKAkSEwoGcGFyZW50GAMgASgNSACIAQESEwoLdGV4dF9kaWdlc3QYBCABKAwSEAoIdGV4dF9sZW4YBSABKA0SEgoKZWRpdF9jb3VudBgGIAEoDRInCgVlZGl0cxgHIAMoCzIYLnR1cmJvLnJlc3VsdC52MS5FZGl0UnVuQgkKB19wYXJlbnQiWgoNSW5saW5lTWFwcGluZxIeChZtYXBwaW5nX3NjaGVtYV92ZXJzaW9uGAEgASgNEikKBXZpZXdzGAIgAygLMhoudHVyYm8ucmVzdWx0LnYxLlZpZXdDaGFpbiJdCg5NYXBwaW5nUGF5bG9hZBIwCgZpbmxpbmUYASABKAsyHi50dXJiby5yZXN1bHQudjEuSW5saW5lTWFwcGluZ0gAQgkKB3BheWxvYWRKBAgCEANSCGFydGlmYWN0IicKCUJ5dGVSYW5nZRINCgVzdGFydBgBIAEoDRILCgNlbmQYAiABKA0iKgoLRGV0ZWN0b3JSZWYSCgoCaWQYASABKAkSDwoHdmVyc2lvbhgCIAEoCSKuAwoMTGF5ZXJSZWNlaXB0Eg0KBWxheWVyGAEgASgJEhAKCGluc3RhbmNlGAIgASgJEjEKBnN0YXR1cxgDIAEoDjIhLnR1cmJvLnJlc3VsdC52MS5Qcm9jZXNzaW5nU3RhdHVzEhIKCml0ZW1fY291bnQYBCABKA0SLAoIYXNzZXNzZWQYBSADKAsyGi50dXJiby5yZXN1bHQudjEuQnl0ZVJhbmdlEi8KCXJlcXVlc3RlZBgGIAMoCzIcLnR1cmJvLnJlc3VsdC52MS5EZXRlY3RvclJlZhIuCghleGVjdXRlZBgHIAMoCzIcLnR1cmJvLnJlc3VsdC52MS5EZXRlY3RvclJlZhI2Cgt0cnVuY2F0aW9ucxgIIAMoDjIhLnR1cmJvLnJlc3VsdC52MS5UcnVuY2F0aW9uUmVhc29uEi8KBWVycm9yGAkgASgLMhsudHVyYm8ucmVzdWx0LnYxLkxheWVyRXJyb3JIAIgBARIeChFwcm92ZW5hbmNlX2RpZ2VzdBgKIAEoDEgBiAEBQggKBl9lcnJvckIUChJfcHJvdmVuYW5jZV9kaWdlc3QijAMKEVByb2Nlc3NpbmdSZWNlaXB0Eh4KFnJlY2VpcHRfc2NoZW1hX3ZlcnNpb24YASABKA0SFQoNb3BlcmF0aW9uX2tleRgCIAEoCRISCgphdHRlbXB0X2lkGAMgASgJEi0KBWlucHV0GAQgASgLMh4udHVyYm8ucmVzdWx0LnYxLklucHV0SWRlbnRpdHkSNAoGcmVzdWx0GAUgASgLMh8udHVyYm8ucmVzdWx0LnYxLlJlc3VsdElkZW50aXR5SACIAQESMQoGc3RhdHVzGAYgASgOMiEudHVyYm8ucmVzdWx0LnYxLlByb2Nlc3NpbmdTdGF0dXMSEgoKaXRlbV9jb3VudBgHIAEoBBItCgZsYXllcnMYCCADKAsyHS50dXJiby5yZXN1bHQudjEuTGF5ZXJSZWNlaXB0EhcKD3JlcXVlc3RlZF9zdGVwcxgJIAMoCRIWCg5leGVjdXRlZF9zdGVwcxgKIAMoCRIVCg1jb25maWdfZGlnZXN0GAsgASgMQgkKB19yZXN1bHQiQwoNRXhlY3V0aW9uSW5mbxIPCgdiYWNrZW5kGAEgASgJEg4KBmRldmljZRgCIAEoCRIRCglwcmVjaXNpb24YAyABKAki3gEKD01vZGVsUHJvdmVuYW5jZRIRCgltb2RlbF9yZWYYASABKAkSEQoJYW5ub3RhdG9yGAIgASgJEg8KB3ZlcnNpb24YAyABKAkSEwoLY29uZmlnX2hhc2gYBCABKAQSLgoGYnVuZGxlGAUgASgLMhkudHVyYm8ucmVzdWx0LnYxLk1vZGVsUmVmSACIAQESNgoJZXhlY3V0aW9uGAYgASgLMh4udHVyYm8ucmVzdWx0LnYxLkV4ZWN1dGlvbkluZm9IAYgBAUIJCgdfYnVuZGxlQgwKCl9leGVjdXRpb24iTgoORnJhZ21lbnRNZW1iZXISDQoFaW5kZXgYASABKA0SLQoHb3V0Y29tZRgCIAEoDjIcLnR1cmJvLnJlc3VsdC52MS5TcGFuT3V0Y29tZSKLAQoMU3BhbkZyYWdtZW50Eg0KBXN0YXJ0GAEgASgNEgsKA2VuZBgCIAEoDRItCgdvdXRjb21lGAMgASgOMhwudHVyYm8ucmVzdWx0LnYxLlNwYW5PdXRjb21lEjAKB21lbWJlcnMYBCADKAsyHy50dXJiby5yZXN1bHQudjEuRnJhZ21lbnRNZW1iZXIiQQoPTGF5ZXJJbmRleEJvdW5kEg0KBWxheWVyGAEgASgJEhAKCGluc3RhbmNlGAIgASgJEg0KBWJvdW5kGAMgASgNIq8EChNUeXBlZERvY3VtZW50UmVzdWx0Eg4KBmRvY19pZBgBIAEoCRIQCghyYXdfdGV4dBgCIAEoCRIMCgR2aWV3GAMgASgNEiwKB29mZnNldHMYBCABKA4yGy50dXJiby5yZXN1bHQudjEuT2Zmc2V0TW9kZRIwCgZtb2RlbHMYBSADKAsyIC50dXJiby5yZXN1bHQudjEuTW9kZWxQcm92ZW5hbmNlEigKBXZpZXdzGAYgAygLMhkudHVyYm8ucmVzdWx0LnYxLlZpZXdJbmZvEisKBmxheWVycxgHIAMoCzIbLnR1cmJvLnJlc3VsdC52MS5UeXBlZExheWVyEi0KBWlucHV0GAggASgLMh4udHVyYm8ucmVzdWx0LnYxLklucHV0SWRlbnRpdHkSLwoGcmVzdWx0GAkgASgLMh8udHVyYm8ucmVzdWx0LnYxLlJlc3VsdElkZW50aXR5EjQKCnByb3ZlbmFuY2UYCiADKAsyIC50dXJiby5yZXN1bHQudjEuTGF5ZXJQcm92ZW5hbmNlEjAKB21hcHBpbmcYCyABKAsyHy50dXJiby5yZXN1bHQudjEuTWFwcGluZ1BheWxvYWQSMwoHcmVjZWlwdBgMIAEoCzIiLnR1cmJvLnJlc3VsdC52MS5Qcm9jZXNzaW5nUmVjZWlwdBIeChF3aXRoaGVsZF90ZXh0X2xlbhgUIAEoDUgAiAEBQhQKEl93aXRoaGVsZF90ZXh0X2xlbiLMAwoKVHlwZWRMYXllchIKCgJpZBgBIAEoCRIQCghpbnN0YW5jZRgCIAEoCRIwCgZzdGF0dXMYAyABKA4yIC50dXJiby5yZXN1bHQudjEuTGF5ZXJXaXJlU3RhdHVzEioKBXNjb3BlGAUgASgOMhsudHVyYm8ucmVzdWx0LnYxLkFuY2hvcktpbmQSEgoKbW9kZWxfcmVmcxgGIAMoCRIZCgxhbmNob3JfbGF5ZXIYByABKAlIAIgBARI1Cgthbm5vdGF0aW9ucxgIIAMoCzIgLnR1cmJvLnJlc3VsdC52MS5UeXBlZEFubm90YXRpb24SNwoNaW5kZXhlc19sYXllchgJIAMoCzIgLnR1cmJvLnJlc3VsdC52MS5MYXllckluZGV4Qm91bmQSGAoLbmF0aXZlX3ZpZXcYCiABKA1IAYgBARIvCgVlcnJvchgLIAEoCzIbLnR1cmJvLnJlc3VsdC52MS5MYXllckVycm9ySAKIAQESGAoQY3VzdG9tX3BpaV9raW5kcxgMIAMoCUIPCg1fYW5jaG9yX2xheWVyQg4KDF9uYXRpdmVfdmlld0IICgZfZXJyb3JKBAgEEAVSDXN0YXR1c19kZXRhaWwivwIKCkVudGl0eVZvdGUSEQoJYW5ub3RhdG9yGAEgASgJEhYKCW1vZGVsX3JlZhgCIAEoCUgAiAEBEiwKBXNwYW5zGAMgAygLMh0udHVyYm8ucmVzdWx0LnYxLlNwYW5GcmFnbWVudBIYCgtwcm9iYWJpbGl0eRgEIAEoAUgBiAEBEiMKFmNhbGlicmF0ZWRfcHJvYmFiaWxpdHkYBSABKAFIAogBARIXCgphYnN0ZW50aW9uGAYgASgJSAOIAQESEAoDaXJpGAcgASgJSASIAQESEwoGc2NoZW1lGAggASgJSAWIAQFCDAoKX21vZGVsX3JlZkIOCgxfcHJvYmFiaWxpdHlCGQoXX2NhbGlicmF0ZWRfcHJvYmFiaWxpdHlCDQoLX2Fic3RlbnRpb25CBgoEX2lyaUIJCgdfc2NoZW1lIjEKElNlbnRlbmNlQW5ub3RhdGlvbhINCgVpbmRleBgBIAEoDRIMCgR0ZXh0GAIgASgJIlIKD1Rva2VuQW5ub3RhdGlvbhIbCg5zZW50ZW5jZV9pbmRleBgBIAEoDUgAiAEBEg8KB3N1cmZhY2UYAiABKAlCEQoPX3NlbnRlbmNlX2luZGV4IocBCg5Xb3JkQW5ub3RhdGlvbhITCgt0b2tlbl9zdGFydBgBIAEoDRIRCgl0b2tlbl9lbmQYAiABKA0SMwoHc3Vic3BhbhgDIAEoCzIdLnR1cmJvLnJlc3VsdC52MS5TcGFuRnJhZ21lbnRIAIgBARIMCgRmb3JtGAQgASgJQgoKCF9zdWJzcGFuImAKEVN1YndvcmRBbm5vdGF0aW9uEhAKCHZvY2FiX2lkGAEgASgFEhgKC3Rva2VuX2luZGV4GAIgASgNSACIAQESDwoHc3VyZmFjZRgDIAEoCUIOCgxfdG9rZW5faW5kZXgiRQoQUG9zVGFnQW5ub3RhdGlvbhIOCgZ0YWdzZXQYASABKAkSCwoDdGFnGAIgASgJEhQKDHRhcmdldF9pbmRleBgDIAEoDSJBChdNb3JwaEZlYXR1cmVzQW5ub3RhdGlvbhIUCgx0YXJnZXRfaW5kZXgYASABKA0SEAoIZmVhdHVyZXMYAiABKAkiNgoPTGVtbWFBbm5vdGF0aW9uEhQKDHRhcmdldF9pbmRleBgBIAEoDRINCgVsZW1tYRgCIAEoCSIzCg5TdGVtQW5ub3RhdGlvbhITCgt0b2tlbl9pbmRleBgBIAEoDRIMCgRzdGVtGAIgASgJIoABCg5UZXJtQW5ub3RhdGlvbhITCgt0b2tlbl9pbmRleBgBIAEoDRIPCgdzdXJmYWNlGAIgASgJEg4KBmZvbGRlZBgDIAEoCRIRCgRzdGVtGAQgASgJSACIAQESEgoFbGVtbWEYBSABKAlIAYgBAUIHCgVfc3RlbUIICgZfbGVtbWEiRgoSQ2h1bmtUYWdBbm5vdGF0aW9uEg4KBnRhZ3NldBgBIAEoCRILCgN0YWcYAiABKAkSEwoLdG9rZW5faW5kZXgYAyABKA0iXQoVUGhyYXNlQ2h1bmtBbm5vdGF0aW9uEg4KBnRhZ3NldBgBIAEoCRIMCgRraW5kGAIgASgJEhMKC3Rva2VuX3N0YXJ0GAMgASgNEhEKCXRva2VuX2VuZBgEIAEoDSKYAQoQUGhyYXNlQW5ub3RhdGlvbhIOCgZ0YWdzZXQYASABKAkSDAoEa2luZBgCIAEoCRITCgt0b2tlbl9zdGFydBgDIAEoDRIRCgl0b2tlbl9lbmQYBCABKA0SEgoKaGVhZF90b2tlbhgFIAEoDRIZCgxwYXJlbnRfaW5kZXgYBiABKA1IAIgBAUIPCg1fcGFyZW50X2luZGV4InYKFERlcGVuZGVuY3lBbm5vdGF0aW9uEg4KBnRhZ3NldBgBIAEoCRIUCgx0YXJnZXRfaW5kZXgYAiABKA0SFwoKaGVhZF9pbmRleBgDIAEoDUgAiAEBEhAKCHJlbGF0aW9uGAQgASgJQg0KC19oZWFkX2luZGV4Iu8BChBFbnRpdHlBbm5vdGF0aW9uEg4KBnRhZ3NldBgBIAEoCRIMCgRraW5kGAIgASgJEhMKC3Rva2VuX3N0YXJ0GAMgASgNEhEKCXRva2VuX2VuZBgEIAEoDRIRCgljYW5vbmljYWwYBSABKAkSEgoFa2JfaWQYBiABKAlIAIgBARIqCgV2b3RlcxgHIAMoCzIbLnR1cmJvLnJlc3VsdC52MS5FbnRpdHlWb3RlEhAKA2lyaRgIIAEoCUgBiAEBEhMKBnNjaGVtZRgJIAEoCUgCiAEBQggKBl9rYl9pZEIGCgRfaXJpQgkKB19zY2hlbWUimwEKElJlbGF0aW9uQW5ub3RhdGlvbhIOCgZ0YWdzZXQYASABKAkSDAoEa2luZBgCIAEoCRIWCg5zdWJqZWN0X2VudGl0eRgDIAEoDRIVCg1vYmplY3RfZW50aXR5GAQgASgNEhAKA2lyaRgFIAEoCUgAiAEBEhMKBnNjaGVtZRgGIAEoCUgBiAEBQgYKBF9pcmlCCQoHX3NjaGVtZSL3AQoWQ29yZWZNZW50aW9uQW5ub3RhdGlvbhIWCg5zZW50ZW5jZV9pbmRleBgBIAEoDRITCgt0b2tlbl9zdGFydBgCIAEoDRIRCgl0b2tlbl9lbmQYAyABKA0SEgoKaGVhZF90b2tlbhgEIAEoDRIZCgxlbnRpdHlfaW5kZXgYBSABKA1IAIgBARIMCgRraW5kGAYgASgJEg4KBm9yaWdpbhgHIAEoCRIOCgZudW1iZXIYCCABKAkSDgoGZ2VuZGVyGAkgASgJEg8KB2FuaW1hY3kYCiABKAkSDgoGcGVyc29uGAsgASgJQg8KDV9lbnRpdHlfaW5kZXgiRwoUQ29yZWZDaGFpbkFubm90YXRpb24SFgoOcmVwcmVzZW50YXRpdmUYASABKAkSFwoPbWVudGlvbl9pbmRpY2VzGAIgAygNIiQKEVNwZWFrZXJBbm5vdGF0aW9uEg8KB3NwZWFrZXIYASABKAki9wEKFldvcmROZXRTZW5zZUFubm90YXRpb24SEwoLdG9rZW5faW5kZXgYASABKA0SFQoNc3luc2V0X29mZnNldBgCIAEoDRILCgNwb3MYAyABKAkSDwoHbGV4bmFtZRgEIAEoCRINCgVnbG9zcxgFIAEoCRIOCgZsZW1tYXMYBiADKAkSGAoQaHlwZXJueW1fb2Zmc2V0cxgHIAMoDRIRCglzeW5zZXRfaWQYCCABKAkSEAoIc2Vuc2VfaWQYCSABKAkSDQoFbGVtbWEYCiABKAkSEgoKc2Vuc2VfcmFuaxgLIAEoDRISCgpsZXhpY29uX2lkGAwgASgJIvoBChpMZXhpY2FsRXhwYW5zaW9uQW5ub3RhdGlvbhITCgt0b2tlbl9pbmRleBgBIAEoDRIQCghzeW5vbnltcxgCIAMoCRIRCgloeXBlcm55bXMYAyADKAkSEwoLZGVyaXZhdGlvbnMYBCADKAkSEwoLbW9ycGhfcm9vdHMYBSADKAkSDAoEdGVybRgGIAEoCRIQCghyZWxhdGlvbhgHIAEoDRINCgVkZXB0aBgIIAEoDRISCgpzZW5zZV9yYW5rGAkgASgNEg4KBndlaWdodBgKIAEoARIRCglzeW5zZXRfaWQYCyABKAkSEgoKbGV4aWNvbl9pZBgMIAEoCSKEAQoWR2xvc3NhcnlUZXJtQW5ub3RhdGlvbhIUCgxjYW5vbmljYWxfaWQYASABKAkSFwoPcHJlZmVycmVkX2xhYmVsGAIgASgJEhMKC2VudHJ5X2luZGV4GAMgASgNEhMKC3Rva2VuX3N0YXJ0GAQgASgNEhEKCXRva2VuX2VuZBgFIAEoDSLIAQoQTnVtYmVyQW5ub3RhdGlvbhIzCgxudW1lcmFsX3NwYW4YASABKAsyHS50dXJiby5yZXN1bHQudjEuU3BhbkZyYWdtZW50EhAKCG5lZ2F0aXZlGAIgASgIEhMKC2NvZWZmaWNpZW50GAMgASgJEg0KBXNjYWxlGAQgASgNEhIKCm11bHRpcGxpZXIYBSABKAkSDgoGbWFya2VyGAYgASgJEhAKCG5vdGF0aW9uGAcgASgJEhMKC3BsYWluX3ZhbHVlGAggASgJIjEKEU9yZGluYWxBbm5vdGF0aW9uEgwKBGJhc2UYASABKAkSDgoGb2Zmc2V0GAIgASgDIm8KD01vbmV5QW5ub3RhdGlvbhIQCghjdXJyZW5jeRgBIAEoCRIQCghuZWdhdGl2ZRgCIAEoCBITCgtjb2VmZmljaWVudBgDIAEoCRINCgVzY2FsZRgEIAEoBRIUCgxwbGFpbl9hbW91bnQYBSABKAkigQEKElF1YW50aXR5QW5ub3RhdGlvbhIMCgR1bml0GAEgASgJEhAKCG5lZ2F0aXZlGAIgASgIEhMKC2NvZWZmaWNpZW50GAMgASgJEg0KBXNjYWxlGAQgASgFEhMKC3BsYWluX3ZhbHVlGAUgASgJEhIKCmlzX3BlcmNlbnQYBiABKAgicQoSVGVtcG9yYWxBbm5vdGF0aW9uEhMKC2dyYW51bGFyaXR5GAEgASgJEg4KBm9yaWdpbhgCIAEoCRILCgNpc28YAyABKAkSDAoEeWVhchgEIAEoBRIOCgZwZXJpb2QYBSABKA0SCwoDZGF5GAYgASgNIsMBCg5UaW1lQW5ub3RhdGlvbhIMCgRraW5kGAEgASgJEg0KBWdyYWluGAIgASgJEhAKCG1vZGlmaWVyGAMgASgJEhIKBXN0YXJ0GAQgASgDSACIAQESEAoDZW5kGAUgASgDSAGIAQESGAoLZHVyYXRpb25fbXMYBiABKANIAogBARIRCglhbWJpZ3VvdXMYByABKAgSDQoFdGltZXgYCCABKAlCCAoGX3N0YXJ0QgYKBF9lbmRCDgoMX2R1cmF0aW9uX21zIk8KFkRvY3VtZW50RGF0ZUFubm90YXRpb24SDAoEeWVhchgBIAEoBRINCgVtb250aBgCIAEoDRILCgNkYXkYAyABKA0SCwoDaXNvGAQgASgJIu4BCg9QbGFjZVJlc29sdXRpb24SDgoGc291cmNlGAEgASgJEhEKCXJlY29yZF9pZBgCIAEoCRIWCg5jYW5vbmljYWxfbmFtZRgDIAEoCRIVCg1mZWF0dXJlX2NsYXNzGAQgASgJEhQKDGNvdW50cnlfY29kZRgFIAEoCRITCgthZG1pbjFfY29kZRgGIAEoCRITCgthZG1pbjJfY29kZRgHIAEoCRIQCghsYXRpdHVkZRgIIAEoARIRCglsb25naXR1ZGUYCSABKAESEgoKcG9wdWxhdGlvbhgKIAEoBBIQCgh0aW1lem9uZRgLIAEoCSI8ChJQbGFjZUFuY2VzdG9yUHJvdG8SCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIMCgRraW5kGAMgASgJIkoKEENvbnRhaW5tZW50Q2hhaW4SNgoJYW5jZXN0b3JzGAEgAygLMiMudHVyYm8ucmVzdWx0LnYxLlBsYWNlQW5jZXN0b3JQcm90byIxCgpSZWdpb25Wb3RlEhQKDGNvdW50cnlfY29kZRgBIAEoCRINCgVzaGFyZRgCIAEoASIxChJMYW5ndWFnZUFubm90YXRpb24SDAoEY29kZRgBIAEoCRINCgVzY29yZRgCIAEoASJKChZMYW5ndWFnZVNwYW5Bbm5vdGF0aW9uEgwKBGNvZGUYASABKAkSDgoGc2NyaXB0GAIgASgJEhIKCmNvbmZpZGVuY2UYAyABKAEiMgoSQ2F0ZWdvcnlTY29yZVByb3RvEg0KBWxhYmVsGAEgASgJEg0KBXNjb3JlGAIgASgBIpIBChJDYXRlZ29yeUFubm90YXRpb24SDgoGdGFnc2V0GAEgASgJEhIKCmJlc3RfbGFiZWwYAiABKAkSEQoJYWJzdGFpbmVkGAMgASgIEhAKCHNlbGVjdGVkGAQgAygJEjMKBnNjb3JlcxgFIAMoCzIjLnR1cmJvLnJlc3VsdC52MS5DYXRlZ29yeVNjb3JlUHJvdG8iXAoTU2VudGltZW50QW5ub3RhdGlvbhIQCghwb2xhcml0eRgBIAEoCRIQCghwb3NpdGl2ZRgCIAEoARIQCghuZWdhdGl2ZRgDIAEoARIPCgduZXV0cmFsGAQgASgBIkwKE0xhYmVsVG9rZW5TcGFuUHJvdG8SDQoFbGFiZWwYASABKAkSEwoLdG9rZW5fc3RhcnQYAiABKA0SEQoJdG9rZW5fZW5kGAMgASgNIoYBChFFbW90aW9uQW5ub3RhdGlvbhITCgt0YXJnZXRfa2luZBgBIAEoCRIUCgx0YXJnZXRfaW5kZXgYAiABKA0SDgoGc2NvcmVzGAMgAygBEjYKCGV2aWRlbmNlGAQgAygLMiQudHVyYm8ucmVzdWx0LnYxLkxhYmVsVG9rZW5TcGFuUHJvdG8ilgIKEEFzcGVjdEFubm90YXRpb24SGAoLdG9rZW5fc3RhcnQYASABKA1IAIgBARIWCgl0b2tlbl9lbmQYAiABKA1IAYgBARIbCg5zZW50ZW5jZV9pbmRleBgDIAEoDUgCiAEBEhUKCGNhdGVnb3J5GAQgASgJSAOIAQESEAoIcG9sYXJpdHkYBSABKAkSEAoIcG9zaXRpdmUYBiABKAESEAoIbmVnYXRpdmUYByABKAESDwoHbmV1dHJhbBgIIAEoARIXCg9vcGluaW9uX2luZGljZXMYCSADKA1CDgoMX3Rva2VuX3N0YXJ0QgwKCl90b2tlbl9lbmRCEQoPX3NlbnRlbmNlX2luZGV4QgsKCV9jYXRlZ29yeSJxChFPcGluaW9uQW5ub3RhdGlvbhITCgt0b2tlbl9zdGFydBgBIAEoDRIRCgl0b2tlbl9lbmQYAiABKA0SEAoIcG9sYXJpdHkYAyABKAESEQoJaW50ZW5zaXR5GAQgASgBEg8KB25lZ2F0ZWQYBSABKAgi8wEKFEluY2l2aWxpdHlBbm5vdGF0aW9uEhMKC3RhcmdldF9raW5kGAEgASgJEhQKDHRhcmdldF9pbmRleBgCIAEoDRIOCgZpbnN1bHQYAyABKAESEQoJcHJvZmFuaXR5GAQgASgBEg4KBnRocmVhdBgFIAEoARIXCg9pZGVudGl0eV9hdHRhY2sYBiABKAESEwoLaW50b2xlcmFuY2UYByABKAESFwoPc2V2ZXJlX3RveGljaXR5GAggASgBEjYKCGV2aWRlbmNlGAkgAygLMiQudHVyYm8ucmVzdWx0LnYxLkxhYmVsVG9rZW5TcGFuUHJvdG8ipQIKFFByYWdtYXRpY3NBbm5vdGF0aW9uEhYKDnNlbnRlbmNlX2luZGV4GAEgASgNEg0KBXNjb3JlGAIgASgBEiEKFHBvc2l0aXZlX3Rva2VuX3N0YXJ0GAMgASgNSACIAQESHwoScG9zaXRpdmVfdG9rZW5fZW5kGAQgASgNSAGIAQESIQoUbmVnYXRpdmVfdG9rZW5fc3RhcnQYBSABKA1IAogBARIfChJuZWdhdGl2ZV90b2tlbl9lbmQYBiABKA1IA4gBAUIXChVfcG9zaXRpdmVfdG9rZW5fc3RhcnRCFQoTX3Bvc2l0aXZlX3Rva2VuX2VuZEIXChVfbmVnYXRpdmVfdG9rZW5fc3RhcnRCFQoTX25lZ2F0aXZlX3Rva2VuX2VuZCJVCgpQaWlLaW5kUmVmEi0KB2J1aWx0aW4YASABKA4yGi50dXJiby5yZXN1bHQudjEuUGlpS2luZElkSAASEAoGY3VzdG9tGAIgASgNSABCBgoEa2luZCItCg5QaWlEZXRlY3RvclJlZhIKCgJpZBgBIAEoCRIPCgd2ZXJzaW9uGAIgASgJIhIKEFBpaVNoYXBlRXZpZGVuY2UiXwoTUGlpQ2hlY2tzdW1FdmlkZW5jZRI4CglhbGdvcml0aG0YASABKA4yJS50dXJiby5yZXN1bHQudjEuUGlpQ2hlY2tzdW1BbGdvcml0aG0SDgoGcGFzc2VkGAIgASgIIk8KEFBpaUxhYmVsRXZpZGVuY2USKwoEc3BhbhgBIAEoCzIdLnR1cmJvLnJlc3VsdC52MS5TcGFuRnJhZ21lbnQSDgoGcGhyYXNlGAIgASgNIjAKElBpaURlbnlIaXRFdmlkZW5jZRIMCgRsaXN0GAEgASgNEgwKBHRlcm0YAiABKA0iHwoPUGlpUnVsZUV2aWRlbmNlEgwKBHJ1bGUYASABKA0iogIKC1BpaUV2aWRlbmNlEjIKBXNoYXBlGAEgASgLMiEudHVyYm8ucmVzdWx0LnYxLlBpaVNoYXBlRXZpZGVuY2VIABI4CghjaGVja3N1bRgCIAEoCzIkLnR1cmJvLnJlc3VsdC52MS5QaWlDaGVja3N1bUV2aWRlbmNlSAASMgoFbGFiZWwYAyABKAsyIS50dXJiby5yZXN1bHQudjEuUGlpTGFiZWxFdmlkZW5jZUgAEjcKCGRlbnlfaGl0GAQgASgLMiMudHVyYm8ucmVzdWx0LnYxLlBpaURlbnlIaXRFdmlkZW5jZUgAEjAKBHJ1bGUYBSABKAsyIC50dXJiby5yZXN1bHQudjEuUGlpUnVsZUV2aWRlbmNlSABCBgoEZmFjdCKKAQoIUGlpU2NvcmUSDQoFdmFsdWUYASABKAISKwoEa2luZBgCIAEoDjIdLnR1cmJvLnJlc3VsdC52MS5QaWlTY29yZUtpbmQSLgoFbW9kZWwYAyABKAsyHy50dXJiby5yZXN1bHQudjEuUGlpRGV0ZWN0b3JSZWYSEgoKY2FsaWJyYXRlZBgEIAEoCCKAAwoKUGlpTWVudGlvbhIQCgRraW5kGAEgASgJQgIYARIbCg9jb25maWRlbmNlX3RpZXIYAiABKAlCAhgBEhYKCm5vcm1hbGl6ZWQYAyABKAlCAhgBEigKBXZhbHVlGAQgASgLMhkudHVyYm8ucmVzdWx0LnYxLlBpaVZhbHVlEjEKCGRldGVjdG9yGAUgASgLMh8udHVyYm8ucmVzdWx0LnYxLlBpaURldGVjdG9yUmVmEi4KCGV2aWRlbmNlGAYgAygLMhwudHVyYm8ucmVzdWx0LnYxLlBpaUV2aWRlbmNlEi0KBXNjb3JlGAcgASgLMhkudHVyYm8ucmVzdWx0LnYxLlBpaVNjb3JlSACIAQESLQoIa2luZF9yZWYYCiABKAsyGy50dXJiby5yZXN1bHQudjEuUGlpS2luZFJlZhI2Cgpjb25maWRlbmNlGAsgASgOMiIudHVyYm8ucmVzdWx0LnYxLlBpaUNvbmZpZGVuY2VUaWVyQggKBl9zY29yZSLGAQoIUGlpVmFsdWUSNQoId2l0aGhlbGQYASABKAsyIS50dXJiby5yZXN1bHQudjEuUGlpVmFsdWVXaXRoaGVsZEgAEi8KBXRva2VuGAIgASgLMh4udHVyYm8ucmVzdWx0LnYxLlBpaVZhbHVlVG9rZW5IABI5CgpjaXBoZXJ0ZXh0GAMgASgLMiMudHVyYm8ucmVzdWx0LnYxLlBpaVZhbHVlQ2lwaGVydGV4dEgAEg8KBWNsZWFyGAQgASgJSABCBgoEZm9ybSJGChBQaWlWYWx1ZVdpdGhoZWxkEjIKBnJlYXNvbhgBIAEoDjIiLnR1cmJvLnJlc3VsdC52MS5QaWlXaXRoaGVsZFJlYXNvbiJDCg1QaWlWYWx1ZVRva2VuEg0KBXRva2VuGAEgASgMEg4KBmtleV9pZBgCIAEoCRITCgtrZXlfdmVyc2lvbhgDIAEoDSJdChJQaWlWYWx1ZUNpcGhlcnRleHQSEgoKY2lwaGVydGV4dBgBIAEoDBIOCgZrZXlfaWQYAiABKAkSDgoGc2NoZW1lGAMgASgJEhMKC2tleV92ZXJzaW9uGAQgASgNInwKEFBpaU91dHB1dE9wdGlvbnMSFgoOcmV3cml0dGVuX3RleHQYASABKAgSEQoJZnVsbF90ZXh0GAIgASgIEg4KBmRldGFpbBgDIAEoCBItCgZ2YWx1ZXMYBCABKA4yHS50dXJiby5yZXN1bHQudjEuUGlpVmFsdWVGb3JtIk0KD1BpaUFsbG93UnVsZVJlZhIOCgR0ZXJtGAEgASgNSAASEQoHcGF0dGVybhgCIAEoDUgAEg8KBW93bmVyGAMgASgNSABCBgoEcnVsZSJxChBQaWlBbGxvd2VkQnlSdWxlEi0KBXNjb3BlGAEgASgOMh4udHVyYm8ucmVzdWx0LnYxLlBpaUFsbG93U2NvcGUSLgoEcnVsZRgCIAEoCzIgLnR1cmJvLnJlc3VsdC52MS5QaWlBbGxvd1J1bGVSZWYi0wEKDlBpaURpc3Bvc2l0aW9uEg4KBGtlcHQYASABKA1IABI8Cg9hbGxvd2VkX2J5X3J1bGUYAiABKAsyIS50dXJiby5yZXN1bHQudjEuUGlpQWxsb3dlZEJ5UnVsZUgAEhMKCW5lc3RlZF9pbhgDIAEoDUgAEjwKEHJlamVjdGVkX2J5X3J1bGUYBCABKA4yIC50dXJiby5yZXN1bHQudjEuUGlpUmVqZWN0UmVhc29uSAASEQoHcmVwZWF0cxgFIAEoDUgAQg0KC2Rpc3Bvc2l0aW9uIsoCChZQaWlDYW5kaWRhdGVBbm5vdGF0aW9uEikKBGtpbmQYASABKAsyGy50dXJiby5yZXN1bHQudjEuUGlpS2luZFJlZhIxCghkZXRlY3RvchgCIAEoCzIfLnR1cmJvLnJlc3VsdC52MS5QaWlEZXRlY3RvclJlZhIuCghldmlkZW5jZRgDIAMoCzIcLnR1cmJvLnJlc3VsdC52MS5QaWlFdmlkZW5jZRItCgVzY29yZRgEIAEoCzIZLnR1cmJvLnJlc3VsdC52MS5QaWlTY29yZUgAiAEBEjQKC2Rpc3Bvc2l0aW9uGAUgASgLMh8udHVyYm8ucmVzdWx0LnYxLlBpaURpc3Bvc2l0aW9uEjMKB3BsYW5uZWQYBiABKAsyIi50dXJiby5yZXN1bHQudjEuUGlpUGxhbm5lZFJld3JpdGVCCAoGX3Njb3JlIrABChFQaWlQbGFubmVkUmV3cml0ZRIqCgRydWxlGAEgASgLMhwudHVyYm8ucmVzdWx0LnYxLlBpaUVkaXRSdWxlEg8KB3J1bGVfaWQYAiABKAkSLgoIc3RyYXRlZ3kYAyABKA4yHC50dXJiby5yZXN1bHQudjEuUGlpU3RyYXRlZ3kSFwoPcG9saWN5X3JldmlzaW9uGAQgASgEEhUKDXBvbGljeV9kaWdlc3QYBSABKAwiWgoLUGlpRWRpdFJ1bGUSFgoMZGVmYXVsdF9ydWxlGAEgASgISAASKwoEa2luZBgCIAEoCzIbLnR1cmJvLnJlc3VsdC52MS5QaWlLaW5kUmVmSABCBgoEcnVsZSLwAQoRUGlpRWRpdEFubm90YXRpb24SLQoGc291cmNlGAEgASgLMh0udHVyYm8ucmVzdWx0LnYxLlNwYW5GcmFnbWVudBIPCgdtZW1iZXJzGAIgAygNEioKBHJ1bGUYAyABKAsyHC50dXJiby5yZXN1bHQudjEuUGlpRWRpdFJ1bGUSLgoIc3RyYXRlZ3kYBCABKA4yHC50dXJiby5yZXN1bHQudjEuUGlpU3RyYXRlZ3kSFwoPcG9saWN5X3JldmlzaW9uGAUgASgEEg8KB3J1bGVfaWQYBiABKAkSFQoNcG9saWN5X2RpZ2VzdBgHIAEoDCLhAQoLUGlpUmlza0tpbmQSKQoEa2luZBgBIAEoCzIbLnR1cmJvLnJlc3VsdC52MS5QaWlLaW5kUmVmEhAKCG1lbnRpb25zGAIgASgNEi4KCHNldmVyaXR5GAMgASgOMhwudHVyYm8ucmVzdWx0LnYxLlBpaVNldmVyaXR5EhYKDndlaWdodGVkX2NvdW50GAQgASgCEhQKDGNvbnRyaWJ1dGlvbhgFIAEoAhI3CglzdWdnZXN0ZWQYBiABKA4yJC50dXJiby5yZXN1bHQudjEuUGlpU3VnZ2VzdGVkUmV3cml0ZSLdAQoRUGlpUmlza0Fubm90YXRpb24SDQoFc2NvcmUYASABKAISLAoFbGV2ZWwYAiABKA4yHS50dXJiby5yZXN1bHQudjEuUGlpUmlza0xldmVsEhAKCG1lbnRpb25zGAMgASgNEh4KFmRlbnNpdHlfcGVyXzEwMDBfY2hhcnMYBCABKAISKwoFa2luZHMYBSADKAsyHC50dXJiby5yZXN1bHQudjEuUGlpUmlza0tpbmQSHQoVc2V2ZXJpdHlfdGFibGVfZGlnZXN0GAYgASgGEg0KBWNoYXJzGAcgASgNIiwKCU5vaXNlU3BhbhIQCghzZXZlcml0eRgBIAEoCRINCgVzY29yZRgCIAEoASIcCgxUZXh0QXJ0aWZhY3QSDAoEa2luZBgBIAEoCSLmAQoNRW1iZWRkZWRBc3NldBIOCgZmb3JtYXQYASABKAkSEgoKbWVkaWFfdHlwZRgCIAEoCRIVCg1kZWNsYXJlZF90eXBlGAMgASgJEhAKCGVuY29kaW5nGAQgASgJEjMKDHBheWxvYWRfc3BhbhgFIAEoCzIdLnR1cmJvLnJlc3VsdC52MS5TcGFuRnJhZ21lbnQSFQoNZGVjb2RlZF9ieXRlcxgGIAEoBBISCgV3aWR0aBgHIAEoDUgAiAEBEhMKBmhlaWdodBgIIAEoDUgBiAEBQggKBl93aWR0aEIJCgdfaGVpZ2h0Ij8KElNwZWxsaW5nQ29ycmVjdGlvbhISCgpzdWdnZXN0aW9uGAEgASgJEhUKDWVkaXRfZGlzdGFuY2UYAiABKA0iJQoVUGxhY2Vob2xkZXJBbm5vdGF0aW9uEgwKBGtpbmQYASABKAkiPQoPRW1vamlBbm5vdGF0aW9uEgwKBGtpbmQYASABKAkSDAoEbmFtZRgCIAEoCRIOCgZyZWdpb24YAyABKAkiKAoXUHJvdGVjdGVkU3BhbkFubm90YXRpb24SDQoFaW5kZXgYASABKA0iJgoWQWJicmV2aWF0aW9uQW5ub3RhdGlvbhIMCgRmb3JtGAEgASgJIlkKD01hdGNoQW5ub3RhdGlvbhITCgt0b2tlbl9zdGFydBgBIAEoDRIRCgl0b2tlbl9lbmQYAiABKA0SDQoFbGFiZWwYAyABKAkSDwoHcnVsZV9pZBgEIAEoDSJYChVCb2lsZXJwbGF0ZUFubm90YXRpb24SFAoMdGFyZ2V0X2luZGV4GAEgASgNEhEKBGtpbmQYAiABKAlIAIgBARINCgVzY29yZRgDIAEoAkIHCgVfa2luZCJAChRDb25maWRlbmNlQW5ub3RhdGlvbhIUCgx0YXJnZXRfaW5kZXgYASABKA0SEgoKY29uZmlkZW5jZRgCIAEoASJUChZTdG9wd29yZEZsYWdBbm5vdGF0aW9uEhMKC3Rva2VuX2luZGV4GAEgASgNEhAKCGxhbmd1YWdlGAIgASgJEhMKC2lzX3N0b3B3b3JkGAMgASgIIjcKEldvcmRUeXBlQW5ub3RhdGlvbhITCgt0b2tlbl9pbmRleBgBIAEoDRIMCgRraW5kGAIgASgJIpYBChFSZWFkaW5nQW5ub3RhdGlvbhITCgt0b2tlbl9pbmRleBgBIAEoDRIUCgdyZWFkaW5nGAIgASgJSACIAQESGgoNcHJvbnVuY2lhdGlvbhgDIAEoCUgBiAEBEhIKBWxlbW1hGAQgASgJSAKIAQFCCgoIX3JlYWRpbmdCEAoOX3Byb251bmNpYXRpb25CCAoGX2xlbW1hIlQKEUtleXdvcmRBbm5vdGF0aW9uEg4KBnBocmFzZRgBIAEoCRINCgVzY29yZRgCIAEoARIRCglhbGdvcml0aG0YAyABKAkSDQoFdGVybXMYBCABKA0iUgoYU291cmNlRW5jb2RpbmdBbm5vdGF0aW9uEhAKCGVuY29kaW5nGAEgASgJEhIKCmNvbmZpZGVuY2UYAiABKAISEAoIZXZpZGVuY2UYAyABKAkiVAoQVmVjdG9yQW5ub3RhdGlvbhIUCgx0YXJnZXRfaW5kZXgYASABKA0SCwoDZGltGAIgASgNEg0KBWVtcHR5GAMgASgIEg4KBnZhbHVlcxgEIAMoAiLcAgoPQ2h1bmtBbm5vdGF0aW9uEg0KBWxldmVsGAEgASgNEhkKDHBhcmVudF9pbmRleBgCIAEoDUgAiAEBEhYKDnNlbnRlbmNlX3N0YXJ0GAMgASgNEhQKDHNlbnRlbmNlX2VuZBgEIAEoDRISCgpjdXRfcmVhc29uGAUgASgJEgwKBGNvc3QYBiABKAMSFAoMbW9kZWxfdG9rZW5zGAcgASgNEhMKC292ZXJfYnVkZ2V0GAggASgIEhcKCnBhZ2Vfc3RhcnQYCSABKA1IAYgBARIVCghwYWdlX2VuZBgKIAEoDUgCiAEBEjkKCnBhZ2VfYm94ZXMYCyADKAsyJS50dXJiby5yZXN1bHQudjEuUGFnZUJvdW5kaW5nQm94UHJvdG8SDAoEdGV4dBgMIAEoCUIPCg1fcGFyZW50X2luZGV4Qg0KC19wYWdlX3N0YXJ0QgsKCV9wYWdlX2VuZCJfCg9MZXZlbEFubm90YXRpb24SDAoEa2luZBgBIAEoCRISCgp1bml0X2luZGV4GAIgASgNEhkKDHBhcmVudF9pbmRleBgDIAEoDUgAiAEBQg8KDV9wYXJlbnRfaW5kZXgiSgoSQm91bmRhcnlBbm5vdGF0aW9uEhYKDnNlbnRlbmNlX2luZGV4GAEgASgNEgwKBGNvc3QYAiABKAUSDgoGcmVhc29uGAMgASgJIl4KE1N0cnVjdHVyZUFubm90YXRpb24SDAoEa2luZBgBIAEoCRIZCgxwYXJlbnRfaW5kZXgYAiABKA1IAIgBARINCgVkZXB0aBgDIAEoDUIPCg1fcGFyZW50X2luZGV4InIKEEFuc3dlckFubm90YXRpb24SDQoFc2NvcmUYASABKAESEwoLcHJvYmFiaWxpdHkYAiABKAESEgoKbnVsbF9zY29yZRgDIAEoARIYChBudWxsX3Byb2JhYmlsaXR5GAQgASgBEgwKBHRleHQYBSABKAkiUwoORWRnZUFubm90YXRpb24SEgoKZnJvbV9pbmRleBgBIAEoDRIQCgh0b19pbmRleBgCIAEoDRIMCgRraW5kGAMgASgJEg0KBXNjb3JlGAQgASgBIiIKD0dyb3VwQW5ub3RhdGlvbhIPCgdtZW1iZXJzGAEgAygNIvEBChZMaW5rZWRFbnRpdHlBbm5vdGF0aW9uEhQKDGVudGl0eV9pbmRleBgBIAEoDRISCgVrYl9pZBgCIAEoCUgAiAEBEhMKC3Byb3ZpZGVyX2lkGAMgASgJEhYKDmNhbm9uaWNhbF9uYW1lGAQgASgJEhUKDW1hdGNoZWRfYWxpYXMYBSABKAkSDQoFc2NvcmUYBiABKAESFwoKbmlsX3JlYXNvbhgHIAEoCUgBiAEBEhgKC25pbF9jbHVzdGVyGAggASgNSAKIAQFCCAoGX2tiX2lkQg0KC19uaWxfcmVhc29uQg4KDF9uaWxfY2x1c3RlciKNAQoUQ2FsaWJyYXRlZEFubm90YXRpb24SFAoMdGFyZ2V0X2luZGV4GAEgASgNEgsKA3JhdxgCIAMoARISCgpjYWxpYnJhdGVkGAMgAygBEhYKDnByZWRpY3Rpb25fc2V0GAQgAygNEhcKCmFic3RlbnRpb24YBSABKAlIAIgBAUINCgtfYWJzdGVudGlvbiIzChtUb2tlblZlY3RvcldpbmRvd0Fubm90YXRpb24SFAoMd2luZG93X2luZGV4GAEgASgNIlgKE1V0ZjE2U3BhbkFubm90YXRpb24SFAoMdGFyZ2V0X2luZGV4GAEgASgNEg8KB3N0YXJ0MTYYAiABKA0SDQoFZW5kMTYYAyABKA0SCwoDY3V0GAQgASgIIpcBChJNb2RhbGl0eUFubm90YXRpb24SEAoIcG9sYXJpdHkYASABKAkSEQoJZXBpc3RlbWljGAIgASgJEg8KB2Rlb250aWMYAyABKAkSLwoDY3VlGAQgASgLMh0udHVyYm8ucmVzdWx0LnYxLlNwYW5GcmFnbWVudEgAiAEBEhIKCmNvbmZpZGVuY2UYBSABKAJCBgoEX2N1ZSKqAQoYQ29uc29saWRhdGVkTWVudGlvblByb3RvEisKBHNwYW4YASABKAsyHS50dXJiby5yZXN1bHQudjEuU3BhbkZyYWdtZW50EhkKDGVudGl0eV9pbmRleBgCIAEoDUgAiAEBEhkKEWlzX3JlcHJlc2VudGF0aXZlGAMgASgIEhEKBHJvbGUYBCABKAlIAYgBAUIPCg1fZW50aXR5X2luZGV4QgcKBV9yb2xlImQKE0VudGl0eVJlbGF0aW9uUHJvdG8SDwoHc3ViamVjdBgBIAEoDRIOCgZvYmplY3QYAiABKA0SDAoEa2luZBgDIAEoCRINCgVzY29yZRgEIAEoAhIPCgdzdXBwb3J0GAUgASgNIuwDChhEb2N1bWVudEVudGl0eUFubm90YXRpb24SFgoOY2Fub25pY2FsX25hbWUYASABKAkSDAoEa2luZBgCIAEoCRISCgVrYl9pZBgDIAEoCUgAiAEBEhUKCGxhdGl0dWRlGAQgASgCSAGIAQESFgoJbG9uZ2l0dWRlGAUgASgCSAKIAQESGQoMY291bnRyeV9jb2RlGAYgASgJSAOIAQESOwoIbWVudGlvbnMYByADKAsyKS50dXJiby5yZXN1bHQudjEuQ29uc29saWRhdGVkTWVudGlvblByb3RvEhUKDXN1YmplY3RfY291bnQYCCABKA0SFAoMb2JqZWN0X2NvdW50GAkgASgNEhYKDm1vZGlmaWVyX2NvdW50GAogASgNEhMKC290aGVyX2NvdW50GAsgASgNEhYKDm1lYW5fc2VudGltZW50GAwgASgCEhoKEnNlbnRpbWVudF9tZW50aW9ucxgNIAEoDRISCgpjb25maWRlbmNlGA4gASgCEjcKCXJlbGF0aW9ucxgPIAMoCzIkLnR1cmJvLnJlc3VsdC52MS5FbnRpdHlSZWxhdGlvblByb3RvQggKBl9rYl9pZEILCglfbGF0aXR1ZGVCDAoKX2xvbmdpdHVkZUIPCg1fY291bnRyeV9jb2RlIpcBChJFdmVudEFyZ3VtZW50UHJvdG8SKwoEc3BhbhgBIAEoCzIdLnR1cmJvLnJlc3VsdC52MS5TcGFuRnJhZ21lbnQSDAoEcm9sZRgCIAEoCRIWCg5hbmNob3JlZF9sYXllchgDIAEoCRIbCg5hbmNob3JlZF9pbmRleBgEIAEoDUgAiAEBQhEKD19hbmNob3JlZF9pbmRleCKjAQoPRXZlbnRBbm5vdGF0aW9uEhoKDXRyaWdnZXJfbGVtbWEYASABKAlIAIgBARIWCg5zZW50ZW5jZV9pbmRleBgCIAEoDRISCgpjb25maWRlbmNlGAMgASgCEjYKCWFyZ3VtZW50cxgEIAMoCzIjLnR1cmJvLnJlc3VsdC52MS5FdmVudEFyZ3VtZW50UHJvdG9CEAoOX3RyaWdnZXJfbGVtbWEiRAoNRWR1QW5ub3RhdGlvbhINCgVpbmRleBgBIAEoDRIWCg5zZW50ZW5jZV9pbmRleBgCIAEoDRIMCgR0ZXh0GAMgASgJIqYBChRTcGFyc2VUZXJtRW50cnlQcm90bxIPCgd0ZXJtX2lkGAEgASgNEg4KBndlaWdodBgCIAEoAhIwCgRzcGFuGAMgASgLMh0udHVyYm8ucmVzdWx0LnYxLlNwYW5GcmFnbWVudEgAiAEBEjIKC29jY3VycmVuY2VzGAQgAygLMh0udHVyYm8ucmVzdWx0LnYxLlNwYW5GcmFnbWVudEIHCgVfc3BhbiJlChVTcGFyc2VUZXJtc0Fubm90YXRpb24SFAoMdGFyZ2V0X2luZGV4GAEgASgNEjYKB2VudHJpZXMYAiADKAsyJS50dXJiby5yZXN1bHQudjEuU3BhcnNlVGVybUVudHJ5UHJvdG8ijwEKFUFsdGVybmF0aXZlQW5ub3RhdGlvbhIQCghwb3NpdGlvbhgBIAEoDRIXCg9wb3NpdGlvbl9sZW5ndGgYAiABKA0SEQoJbW9kZV9iaXRzGAMgASgNEhIKBXNjb3JlGAQgASgBSACIAQESEQoEZm9ybRgFIAEoCUgBiAEBQggKBl9zY29yZUIHCgVfZm9ybSJyChJUb2tlbkFyY0Fubm90YXRpb24SEAoIcG9zaXRpb24YASABKA0SFwoPcG9zaXRpb25fbGVuZ3RoGAIgASgNEgwKBHRlcm0YAyABKAkSDAoEa2luZBgEIAEoDRIVCg1udW1fcG9zaXRpb25zGAUgASgNInIKE05CZXN0Q2FuZGlkYXRlUHJvdG8SDAoEcmFuaxgBIAEoDRIWCg5zZXF1ZW5jZV9zY29yZRgCIAEoARILCgN0YWcYAyABKAkSGAoLcHJvYmFiaWxpdHkYBCABKAFIAIgBAUIOCgxfcHJvYmFiaWxpdHkicQoPTkJlc3RBbm5vdGF0aW9uEhQKDHRhcmdldF9pbmRleBgBIAEoDRIOCgZ0YWdzZXQYAiABKAkSOAoKY2FuZGlkYXRlcxgDIAMoCzIkLnR1cmJvLnJlc3VsdC52MS5OQmVzdENhbmRpZGF0ZVByb3RvIpMBChNUYWJsZUNlbGxBbm5vdGF0aW9uEhAKCHRhYmxlX2lkGAEgASgNEhEKCXJvd19pbmRleBgCIAEoDRIRCgljb2xfaW5kZXgYAyABKA0SEAoIcm93X3NwYW4YBCABKA0SEAoIY29sX3NwYW4YBSABKA0SEQoJaXNfaGVhZGVyGAYgASgIEg0KBWFsaWduGAcgASgJItkBChZLZXlWYWx1ZVBhaXJBbm5vdGF0aW9uEi8KCGtleV9zcGFuGAEgASgLMh0udHVyYm8ucmVzdWx0LnYxLlNwYW5GcmFnbWVudBI1Cg5zZXBhcmF0b3Jfc3BhbhgCIAEoCzIdLnR1cmJvLnJlc3VsdC52MS5TcGFuRnJhZ21lbnQSMQoKdmFsdWVfc3BhbhgDIAEoCzIdLnR1cmJvLnJlc3VsdC52MS5TcGFuRnJhZ21lbnQSEAoIa2V5X3RleHQYBCABKAkSEgoKdmFsdWVfdGV4dBgFIAEoCSKxAQoYRW50aXR5U2FsaWVuY2VBbm5vdGF0aW9uEhQKDGVudGl0eV9pbmRleBgBIAEoDRIQCghzYWxpZW5jZRgCIAEoAhIMCgRyYW5rGAMgASgNEhYKDnBvc2l0aW9uX3Njb3JlGAQgASgCEhQKDHN5bnRheF9zY29yZRgFIAEoAhIXCg9mcmVxdWVuY3lfc2NvcmUYBiABKAISGAoQY2VudHJhbGl0eV9zY29yZRgHIAEoAiKoAQoaQ2h1bmtUYWJsZUhlYWRlckFubm90YXRpb24SEwoLY2h1bmtfaW5kZXgYASABKA0SEAoIdGFibGVfaWQYAiABKA0SFwoPaXNfY29udGludWF0aW9uGAMgASgIEjMKDGhlYWRlcl9jZWxscxgEIAMoCzIdLnR1cmJvLnJlc3VsdC52MS5TcGFuRnJhZ21lbnQSFQoNaGVhZGVyX3ByZWZpeBgFIAEoCSKAAQoVUmVjb3JkVmFsdWVBbm5vdGF0aW9uEhQKDHJlY29yZF9pbmRleBgBIAEoDRITCgtyZWNvcmRfdHlwZRgCIAEoCRIQCghpbnN0YW5jZRgDIAEoDRIMCgRwYXRoGAQgASgJEg0KBXNjb3JlGAUgASgBEg0KBWxvZ2l0GAYgASgBIv0EChhRdWFsaXR5TWV0cmljc0Fubm90YXRpb24SHAoPY29tcG9zaXRlX3Njb3JlGAEgASgCSACIAQESIwoWbXRsZF9sZXhpY2FsX2RpdmVyc2l0eRgCIAEoAkgBiAEBEiEKFGZsZXNjaF9raW5jYWlkX2dyYWRlGAMgASgCSAKIAQESKAobYXV0b21hdGVkX3JlYWRhYmlsaXR5X2luZGV4GAQgASgCSAOIAQESHwoSY29sZW1hbl9saWF1X2luZGV4GAUgASgCSASIAQESIAoTaW5mb3JtYXRpb25fZGVuc2l0eRgGIAEoAkgFiAEBEhgKC2FscGhhX3JhdGlvGAcgASgCSAaIAQESGAoLZGlnaXRfcmF0aW8YCCABKAJIB4gBARIZCgxzeW1ib2xfcmF0aW8YCSABKAJICIgBARIdChB3aGl0ZXNwYWNlX3JhdGlvGAogASgCSAmIAQESHgoRcmVwbGFjZW1lbnRfcmF0aW8YCyABKAJICogBARINCgVmbGFncxgMIAEoDUISChBfY29tcG9zaXRlX3Njb3JlQhkKF19tdGxkX2xleGljYWxfZGl2ZXJzaXR5QhcKFV9mbGVzY2hfa2luY2FpZF9ncmFkZUIeChxfYXV0b21hdGVkX3JlYWRhYmlsaXR5X2luZGV4QhUKE19jb2xlbWFuX2xpYXVfaW5kZXhCFgoUX2luZm9ybWF0aW9uX2RlbnNpdHlCDgoMX2FscGhhX3JhdGlvQg4KDF9kaWdpdF9yYXRpb0IPCg1fc3ltYm9sX3JhdGlvQhMKEV93aGl0ZXNwYWNlX3JhdGlvQhQKEl9yZXBsYWNlbWVudF9yYXRpbyL9AgobR3JhbW1hckRpYWdub3N0aWNBbm5vdGF0aW9uEg8KB3J1bGVfaWQYASABKAkSTAoIY2F0ZWdvcnkYAiABKA4yNS50dXJiby5yZXN1bHQudjEuR3JhbW1hckRpYWdub3N0aWNBbm5vdGF0aW9uLkNhdGVnb3J5SACIAQESDwoHbWVzc2FnZRgDIAEoCRIUCgxyZXBsYWNlbWVudHMYBCADKAkSEgoKY29uZmlkZW5jZRgFIAEoAiK2AQoIQ2F0ZWdvcnkSGgoWU1VCSkVDVF9WRVJCX0FHUkVFTUVOVBAAEh0KGURFVEVSTUlORVJfTk9VTl9BR1JFRU1FTlQQARIVChFBUlRJQ0xFX1BIT05FVElDUxACEhcKE0FVWElMSUFSWV9WRVJCX0ZPUk0QAxISCg5SRVBFQVRFRF9UT0tFThAEEhMKD0NBU0VfR09WRVJOTUVOVBAFEhYKEkNMQVVTRV9QVU5DVFVBVElPThAGQgsKCV9jYXRlZ29yeSJOCg9FdmlkZW5jZVN1cHBvcnQSDQoFbGF5ZXIYASABKAkSEAoIaW5zdGFuY2UYAiABKAkSDQoFc3RhcnQYAyABKA0SCwoDZW5kGAQgASgNIqUCChJFdmlkZW5jZUFubm90YXRpb24SFAoMdGFyZ2V0X2luZGV4GAEgASgNEhYKCXJhd19zY29yZRgCIAEoAUgAiAEBEiMKFmNhbGlicmF0ZWRfcHJvYmFiaWxpdHkYAyABKAFIAYgBARIXCgphYnN0ZW50aW9uGAQgASgJSAKIAQESMQoHc3VwcG9ydBgFIAMoCzIgLnR1cmJvLnJlc3VsdC52MS5FdmlkZW5jZVN1cHBvcnQSEAoDaXJpGAYgASgJSAOIAQESEwoGc2NoZW1lGAcgASgJSASIAQFCDAoKX3Jhd19zY29yZUIZChdfY2FsaWJyYXRlZF9wcm9iYWJpbGl0eUINCgtfYWJzdGVudGlvbkIGCgRfaXJpQgkKB19zY2hlbWUiwAIKE1F1b3RhdGlvbkFubm90YXRpb24SPAoEa2luZBgBIAEoDjIpLnR1cmJvLnJlc3VsdC52MS5RdW90YXRpb25Bbm5vdGF0aW9uLktpbmRIAIgBARIXCgpjb25maWRlbmNlGAIgASgCSAGIAQESLgoHc3BlYWtlchgDIAEoCzIdLnR1cmJvLnJlc3VsdC52MS5TcGFuRnJhZ21lbnQSLwoIY3VlX3ZlcmIYBCABKAsyHS50dXJiby5yZXN1bHQudjEuU3BhbkZyYWdtZW50EhoKDXNwZWFrZXJfY2hhaW4YBSABKA1IAogBASIrCgRLaW5kEgoKBkRJUkVDVBAAEgwKCElORElSRUNUEAESCQoFTUlYRUQQAkIHCgVfa2luZEINCgtfY29uZmlkZW5jZUIQCg5fc3BlYWtlcl9jaGFpbiJUChRQYWdlQm91bmRpbmdCb3hQcm90bxIMCgRwYWdlGAEgASgNEgoKAngwGAIgASgCEgoKAnkwGAMgASgCEgoKAngxGAQgASgCEgoKAnkxGAUgASgCIlMKE0xheW91dEJveEFubm90YXRpb24SDAoEcGFnZRgBIAEoDRIKCgJ4MBgCIAEoAhIKCgJ5MBgDIAEoAhIKCgJ4MRgEIAEoAhIKCgJ5MRgFIAEoAiK1AQoXQ2h1bmtDaXRhdGlvbkFubm90YXRpb24SEwoLY2h1bmtfaW5kZXgYASABKA0SFwoKcGFnZV9zdGFydBgCIAEoDUgAiAEBEhUKCHBhZ2VfZW5kGAMgASgNSAGIAQESOQoKcGFnZV9ib3hlcxgEIAMoCzIlLnR1cmJvLnJlc3VsdC52MS5QYWdlQm91bmRpbmdCb3hQcm90b0INCgtfcGFnZV9zdGFydEILCglfcGFnZV9lbmQiqCsKD1R5cGVkQW5ub3RhdGlvbhIsCgVzcGFucxgBIAMoCzIdLnR1cmJvLnJlc3VsdC52MS5TcGFuRnJhZ21lbnQSGAoLcHJvYmFiaWxpdHkYAiABKAFIAYgBARIWCgltb2RlbF9yZWYYAyABKAlIAogBARI3CghzZW50ZW5jZRgKIAEoCzIjLnR1cmJvLnJlc3VsdC52MS5TZW50ZW5jZUFubm90YXRpb25IABIxCgV0b2tlbhgLIAEoCzIgLnR1cmJvLnJlc3VsdC52MS5Ub2tlbkFubm90YXRpb25IABIvCgR3b3JkGAwgASgLMh8udHVyYm8ucmVzdWx0LnYxLldvcmRBbm5vdGF0aW9uSAASNQoHc3Vid29yZBgNIAEoCzIiLnR1cmJvLnJlc3VsdC52MS5TdWJ3b3JkQW5ub3RhdGlvbkgAEjQKB3Bvc190YWcYDiABKAsyIS50dXJiby5yZXN1bHQudjEuUG9zVGFnQW5ub3RhdGlvbkgAEkIKDm1vcnBoX2ZlYXR1cmVzGA8gASgLMigudHVyYm8ucmVzdWx0LnYxLk1vcnBoRmVhdHVyZXNBbm5vdGF0aW9uSAASMQoFbGVtbWEYECABKAsyIC50dXJiby5yZXN1bHQudjEuTGVtbWFBbm5vdGF0aW9uSAASLwoEc3RlbRgRIAEoCzIfLnR1cmJvLnJlc3VsdC52MS5TdGVtQW5ub3RhdGlvbkgAEi8KBHRlcm0YEiABKAsyHy50dXJiby5yZXN1bHQudjEuVGVybUFubm90YXRpb25IABI4CgljaHVua190YWcYEyABKAsyIy50dXJiby5yZXN1bHQudjEuQ2h1bmtUYWdBbm5vdGF0aW9uSAASPgoMcGhyYXNlX2NodW5rGBQgASgLMiYudHVyYm8ucmVzdWx0LnYxLlBocmFzZUNodW5rQW5ub3RhdGlvbkgAEjMKBnBocmFzZRgVIAEoCzIhLnR1cmJvLnJlc3VsdC52MS5QaHJhc2VBbm5vdGF0aW9uSAASOwoKZGVwZW5kZW5jeRgWIAEoCzIlLnR1cmJvLnJlc3VsdC52MS5EZXBlbmRlbmN5QW5ub3RhdGlvbkgAEjMKBmVudGl0eRgXIAEoCzIhLnR1cmJvLnJlc3VsdC52MS5FbnRpdHlBbm5vdGF0aW9uSAASNwoIcmVsYXRpb24YGCABKAsyIy50dXJiby5yZXN1bHQudjEuUmVsYXRpb25Bbm5vdGF0aW9uSAASQAoNY29yZWZfbWVudGlvbhgZIAEoCzInLnR1cmJvLnJlc3VsdC52MS5Db3JlZk1lbnRpb25Bbm5vdGF0aW9uSAASPAoLY29yZWZfY2hhaW4YGiABKAsyJS50dXJiby5yZXN1bHQudjEuQ29yZWZDaGFpbkFubm90YXRpb25IABI1CgdzcGVha2VyGBsgASgLMiIudHVyYm8ucmVzdWx0LnYxLlNwZWFrZXJBbm5vdGF0aW9uSAASQAoNd29yZG5ldF9zZW5zZRgcIAEoCzInLnR1cmJvLnJlc3VsdC52MS5Xb3JkTmV0U2Vuc2VBbm5vdGF0aW9uSAASSAoRbGV4aWNhbF9leHBhbnNpb24YHSABKAsyKy50dXJiby5yZXN1bHQudjEuTGV4aWNhbEV4cGFuc2lvbkFubm90YXRpb25IABJACg1nbG9zc2FyeV90ZXJtGB4gASgLMicudHVyYm8ucmVzdWx0LnYxLkdsb3NzYXJ5VGVybUFubm90YXRpb25IABIzCgZudW1iZXIYHyABKAsyIS50dXJiby5yZXN1bHQudjEuTnVtYmVyQW5ub3RhdGlvbkgAEjUKB29yZGluYWwYICABKAsyIi50dXJiby5yZXN1bHQudjEuT3JkaW5hbEFubm90YXRpb25IABIxCgVtb25leRghIAEoCzIgLnR1cmJvLnJlc3VsdC52MS5Nb25leUFubm90YXRpb25IABI3CghxdWFudGl0eRgiIAEoCzIjLnR1cmJvLnJlc3VsdC52MS5RdWFudGl0eUFubm90YXRpb25IABI3Cgh0ZW1wb3JhbBgjIAEoCzIjLnR1cmJvLnJlc3VsdC52MS5UZW1wb3JhbEFubm90YXRpb25IABIvCgR0aW1lGCQgASgLMh8udHVyYm8ucmVzdWx0LnYxLlRpbWVBbm5vdGF0aW9uSAASQAoNZG9jdW1lbnRfZGF0ZRglIAEoCzInLnR1cmJvLnJlc3VsdC52MS5Eb2N1bWVudERhdGVBbm5vdGF0aW9uSAASMQoFcGxhY2UYJiABKAsyIC50dXJiby5yZXN1bHQudjEuUGxhY2VSZXNvbHV0aW9uSAASOAoLY29udGFpbm1lbnQYJyABKAsyIS50dXJiby5yZXN1bHQudjEuQ29udGFpbm1lbnRDaGFpbkgAEjIKC3JlZ2lvbl92b3RlGCggASgLMhsudHVyYm8ucmVzdWx0LnYxLlJlZ2lvblZvdGVIABI3CghsYW5ndWFnZRgpIAEoCzIjLnR1cmJvLnJlc3VsdC52MS5MYW5ndWFnZUFubm90YXRpb25IABJACg1sYW5ndWFnZV9zcGFuGCogASgLMicudHVyYm8ucmVzdWx0LnYxLkxhbmd1YWdlU3BhbkFubm90YXRpb25IABI3CghjYXRlZ29yeRgrIAEoCzIjLnR1cmJvLnJlc3VsdC52MS5DYXRlZ29yeUFubm90YXRpb25IABI5CglzZW50aW1lbnQYLCABKAsyJC50dXJiby5yZXN1bHQudjEuU2VudGltZW50QW5ub3RhdGlvbkgAEjUKB2Vtb3Rpb24YLSABKAsyIi50dXJiby5yZXN1bHQudjEuRW1vdGlvbkFubm90YXRpb25IABIzCgZhc3BlY3QYLiABKAsyIS50dXJiby5yZXN1bHQudjEuQXNwZWN0QW5ub3RhdGlvbkgAEjUKB29waW5pb24YLyABKAsyIi50dXJiby5yZXN1bHQudjEuT3BpbmlvbkFubm90YXRpb25IABI7CgppbmNpdmlsaXR5GDAgASgLMiUudHVyYm8ucmVzdWx0LnYxLkluY2l2aWxpdHlBbm5vdGF0aW9uSAASOwoKcHJhZ21hdGljcxgxIAEoCzIlLnR1cmJvLnJlc3VsdC52MS5QcmFnbWF0aWNzQW5ub3RhdGlvbkgAEioKA3BpaRgyIAEoCzIbLnR1cmJvLnJlc3VsdC52MS5QaWlNZW50aW9uSAASKwoFbm9pc2UYMyABKAsyGi50dXJiby5yZXN1bHQudjEuTm9pc2VTcGFuSAASMQoIYXJ0aWZhY3QYNCABKAsyHS50dXJiby5yZXN1bHQudjEuVGV4dEFydGlmYWN0SAASLwoFYXNzZXQYNSABKAsyHi50dXJiby5yZXN1bHQudjEuRW1iZWRkZWRBc3NldEgAEjkKCmNvcnJlY3Rpb24YNiABKAsyIy50dXJiby5yZXN1bHQudjEuU3BlbGxpbmdDb3JyZWN0aW9uSAASPQoLcGxhY2Vob2xkZXIYNyABKAsyJi50dXJiby5yZXN1bHQudjEuUGxhY2Vob2xkZXJBbm5vdGF0aW9uSAASMQoFZW1vamkYOCABKAsyIC50dXJiby5yZXN1bHQudjEuRW1vamlBbm5vdGF0aW9uSAASQgoOcHJvdGVjdGVkX3NwYW4YOSABKAsyKC50dXJiby5yZXN1bHQudjEuUHJvdGVjdGVkU3BhbkFubm90YXRpb25IABI/CgxhYmJyZXZpYXRpb24YOiABKAsyJy50dXJiby5yZXN1bHQudjEuQWJicmV2aWF0aW9uQW5ub3RhdGlvbkgAEjYKCnJ1bGVfbWF0Y2gYOyABKAsyIC50dXJiby5yZXN1bHQudjEuTWF0Y2hBbm5vdGF0aW9uSAASPQoLYm9pbGVycGxhdGUYPCABKAsyJi50dXJiby5yZXN1bHQudjEuQm9pbGVycGxhdGVBbm5vdGF0aW9uSAASOwoKY29uZmlkZW5jZRg9IAEoCzIlLnR1cmJvLnJlc3VsdC52MS5Db25maWRlbmNlQW5ub3RhdGlvbkgAEkAKDXN0b3B3b3JkX2ZsYWcYPiABKAsyJy50dXJiby5yZXN1bHQudjEuU3RvcHdvcmRGbGFnQW5ub3RhdGlvbkgAEjgKCXdvcmRfdHlwZRg/IAEoCzIjLnR1cmJvLnJlc3VsdC52MS5Xb3JkVHlwZUFubm90YXRpb25IABI1CgdyZWFkaW5nGEAgASgLMiIudHVyYm8ucmVzdWx0LnYxLlJlYWRpbmdBbm5vdGF0aW9uSAASNQoHa2V5d29yZBhBIAEoCzIiLnR1cmJvLnJlc3VsdC52MS5LZXl3b3JkQW5ub3RhdGlvbkgAEkQKD3NvdXJjZV9lbmNvZGluZxhCIAEoCzIpLnR1cmJvLnJlc3VsdC52MS5Tb3VyY2VFbmNvZGluZ0Fubm90YXRpb25IABIzCgZ2ZWN0b3IYQyABKAsyIS50dXJiby5yZXN1bHQudjEuVmVjdG9yQW5ub3RhdGlvbkgAEjEKBWNodW5rGEQgASgLMiAudHVyYm8ucmVzdWx0LnYxLkNodW5rQW5ub3RhdGlvbkgAEjYKCmxldmVsX3VuaXQYRSABKAsyIC50dXJiby5yZXN1bHQudjEuTGV2ZWxBbm5vdGF0aW9uSAASNwoIYm91bmRhcnkYRiABKAsyIy50dXJiby5yZXN1bHQudjEuQm91bmRhcnlBbm5vdGF0aW9uSAASOQoJc3RydWN0dXJlGEcgASgLMiQudHVyYm8ucmVzdWx0LnYxLlN0cnVjdHVyZUFubm90YXRpb25IABIzCgZhbnN3ZXIYSCABKAsyIS50dXJiby5yZXN1bHQudjEuQW5zd2VyQW5ub3RhdGlvbkgAEi8KBGVkZ2UYSSABKAsyHy50dXJiby5yZXN1bHQudjEuRWRnZUFubm90YXRpb25IABIxCgVncm91cBhKIAEoCzIgLnR1cmJvLnJlc3VsdC52MS5Hcm91cEFubm90YXRpb25IABJACg1saW5rZWRfZW50aXR5GEsgASgLMicudHVyYm8ucmVzdWx0LnYxLkxpbmtlZEVudGl0eUFubm90YXRpb25IABI7CgpjYWxpYnJhdGVkGEwgASgLMiUudHVyYm8ucmVzdWx0LnYxLkNhbGlicmF0ZWRBbm5vdGF0aW9uSAASSwoTdG9rZW5fdmVjdG9yX3dpbmRvdxhNIAEoCzIsLnR1cmJvLnJlc3VsdC52MS5Ub2tlblZlY3RvcldpbmRvd0Fubm90YXRpb25IABI6Cgp1dGYxNl9zcGFuGE4gASgLMiQudHVyYm8ucmVzdWx0LnYxLlV0ZjE2U3BhbkFubm90YXRpb25IABI3Cghtb2RhbGl0eRhPIAEoCzIjLnR1cmJvLnJlc3VsdC52MS5Nb2RhbGl0eUFubm90YXRpb25IABJECg9kb2N1bWVudF9lbnRpdHkYUCABKAsyKS50dXJiby5yZXN1bHQudjEuRG9jdW1lbnRFbnRpdHlBbm5vdGF0aW9uSAASMQoFZXZlbnQYUSABKAsyIC50dXJiby5yZXN1bHQudjEuRXZlbnRBbm5vdGF0aW9uSAASLQoDZWR1GFIgASgLMh4udHVyYm8ucmVzdWx0LnYxLkVkdUFubm90YXRpb25IABI+CgxzcGFyc2VfdGVybXMYUyABKAsyJi50dXJiby5yZXN1bHQudjEuU3BhcnNlVGVybXNBbm5vdGF0aW9uSAASPQoLYWx0ZXJuYXRpdmUYVCABKAsyJi50dXJiby5yZXN1bHQudjEuQWx0ZXJuYXRpdmVBbm5vdGF0aW9uSAASMQoFbmJlc3QYVSABKAsyIC50dXJiby5yZXN1bHQudjEuTkJlc3RBbm5vdGF0aW9uSAASOgoKdGFibGVfY2VsbBhWIAEoCzIkLnR1cmJvLnJlc3VsdC52MS5UYWJsZUNlbGxBbm5vdGF0aW9uSAASQQoOa2V5X3ZhbHVlX3BhaXIYVyABKAsyJy50dXJiby5yZXN1bHQudjEuS2V5VmFsdWVQYWlyQW5ub3RhdGlvbkgAEj4KDHJlY29yZF92YWx1ZRhYIAEoCzImLnR1cmJvLnJlc3VsdC52MS5SZWNvcmRWYWx1ZUFubm90YXRpb25IABJECg9lbnRpdHlfc2FsaWVuY2UYWSABKAsyKS50dXJiby5yZXN1bHQudjEuRW50aXR5U2FsaWVuY2VBbm5vdGF0aW9uSAASSQoSY2h1bmtfdGFibGVfaGVhZGVyGFogASgLMisudHVyYm8ucmVzdWx0LnYxLkNodW5rVGFibGVIZWFkZXJBbm5vdGF0aW9uSAASQQoMdGV4dF9xdWFsaXR5GFsgASgLMikudHVyYm8ucmVzdWx0LnYxLlF1YWxpdHlNZXRyaWNzQW5ub3RhdGlvbkgAEkEKDHNwYW5fcXVhbGl0eRhcIAEoCzIpLnR1cmJvLnJlc3VsdC52MS5RdWFsaXR5TWV0cmljc0Fubm90YXRpb25IABI3CghldmlkZW5jZRhdIAEoCzIjLnR1cmJvLnJlc3VsdC52MS5FdmlkZW5jZUFubm90YXRpb25IABI5CglxdW90YXRpb24YXiABKAsyJC50dXJiby5yZXN1bHQudjEuUXVvdGF0aW9uQW5ub3RhdGlvbkgAEjoKCmxheW91dF9ib3gYXyABKAsyJC50dXJiby5yZXN1bHQudjEuTGF5b3V0Qm94QW5ub3RhdGlvbkgAEkIKDmNodW5rX2NpdGF0aW9uGGAgASgLMigudHVyYm8ucmVzdWx0LnYxLkNodW5rQ2l0YXRpb25Bbm5vdGF0aW9uSAASSgoSZ3JhbW1hcl9kaWFnbm9zdGljGGEgASgLMiwudHVyYm8ucmVzdWx0LnYxLkdyYW1tYXJEaWFnbm9zdGljQW5ub3RhdGlvbkgAEjYKCHBpaV9lZGl0GGIgASgLMiIudHVyYm8ucmVzdWx0LnYxLlBpaUVkaXRBbm5vdGF0aW9uSAASQAoNcGlpX2NhbmRpZGF0ZRhjIAEoCzInLnR1cmJvLnJlc3VsdC52MS5QaWlDYW5kaWRhdGVBbm5vdGF0aW9uSAASNgoIcGlpX3Jpc2sYZCABKAsyIi50dXJiby5yZXN1bHQudjEuUGlpUmlza0Fubm90YXRpb25IABI4Cgl0b2tlbl9hcmMYZSABKAsyIy50dXJiby5yZXN1bHQudjEuVG9rZW5BcmNBbm5vdGF0aW9uSABCBwoFdmFsdWVCDgoMX3Byb2JhYmlsaXR5QgwKCl9tb2RlbF9yZWYqVQoKT2Zmc2V0TW9kZRIUChBPRkZTRVRfTU9ERV9VVEY4EAASFQoRT0ZGU0VUX01PREVfVVRGMTYQARIaChZPRkZTRVRfTU9ERV9DT0RFX1BPSU5UEAIqiwEKD0xheWVyV2lyZVN0YXR1cxIhCh1MQVlFUl9XSVJFX1NUQVRVU19VTlNQRUNJRklFRBAAEhgKFExBWUVSX1dJUkVfU1RBVFVTX09LEAESHQoZTEFZRVJfV0lSRV9TVEFUVVNfU0tJUFBFRBACEhwKGExBWUVSX1dJUkVfU1RBVFVTX0ZBSUxFRBADKvcDCg5MYXllckVycm9yS2luZBIgChxMQVlFUl9FUlJPUl9LSU5EX1VOU1BFQ0lGSUVEEAASHQoZTEFZRVJfRVJST1JfS0lORF9ERUNMSU5FRBABEh0KGUxBWUVSX0VSUk9SX0tJTkRfVVBTVFJFQU0QAhIcChhMQVlFUl9FUlJPUl9LSU5EX01JU1NJTkcQAxIeChpMQVlFUl9FUlJPUl9LSU5EX0RVUExJQ0FURRAEEhoKFkxBWUVSX0VSUk9SX0tJTkRfQ0xBU0gQBRIbChdMQVlFUl9FUlJPUl9LSU5EX0JPVU5EUxAGEh8KG0xBWUVSX0VSUk9SX0tJTkRfTUlTQUxJR05FRBAHEh4KGkxBWUVSX0VSUk9SX0tJTkRfVU5BTElHTkVEEAgSHAoYTEFZRVJfRVJST1JfS0lORF9JTlZBTElEEAkSHQoZTEFZRVJfRVJST1JfS0lORF9QSVBFTElORRAKEh4KGkxBWUVSX0VSUk9SX0tJTkRfQU5OT1RBVE9SEAsSGgoWTEFZRVJfRVJST1JfS0lORF9QQU5JQxAMEhsKF0xBWUVSX0VSUk9SX0tJTkRfT0ZGU0VUEA0SGwoXTEFZRVJfRVJST1JfS0lORF9TT1VSQ0UQDhIaChZMQVlFUl9FUlJPUl9LSU5EX0xJTUlUEA8q1wEKEFByb2Nlc3NpbmdTdGF0dXMSIQodUFJPQ0VTU0lOR19TVEFUVVNfVU5TUEVDSUZJRUQQABIeChpQUk9DRVNTSU5HX1NUQVRVU19DT01QTEVURRABEh0KGVBST0NFU1NJTkdfU1RBVFVTX1BBUlRJQUwQAhIiCh5QUk9DRVNTSU5HX1NUQVRVU19OT1RfQVNTRVNTRUQQAxIcChhQUk9DRVNTSU5HX1NUQVRVU19GQUlMRUQQBBIfChtQUk9DRVNTSU5HX1NUQVRVU19DQU5DRUxMRUQQBSq7AQoQVHJ1bmNhdGlvblJlYXNvbhIhCh1UUlVOQ0FUSU9OX1JFQVNPTl9VTlNQRUNJRklFRBAAEiIKHlRSVU5DQVRJT05fUkVBU09OX01BWF9TRVFVRU5DRRABEh8KG1RSVU5DQVRJT05fUkVBU09OX01BWF9JVEVNUxACEh8KG1RSVU5DQVRJT05fUkVBU09OX01BWF9CWVRFUxADEh4KGlRSVU5DQVRJT05fUkVBU09OX0RFQURMSU5FEAQqVQoKQW5jaG9yS2luZBIUChBBTkNIT1JfS0lORF9URVhUEAASFwoTQU5DSE9SX0tJTkRfQUxJR05FRBABEhgKFEFOQ0hPUl9LSU5EX0RPQ1VNRU5UEAIqdwoLU3Bhbk91dGNvbWUSHAoYU1BBTl9PVVRDT01FX1VOU1BFQ0lGSUVEEAASFgoSU1BBTl9PVVRDT01FX0VYQUNUEAESGAoUU1BBTl9PVVRDT01FX1dJREVORUQQAhIYChRTUEFOX09VVENPTUVfREVMRVRFRBADKqcJCglQaWlLaW5kSWQSGwoXUElJX0tJTkRfSURfVU5TUEVDSUZJRUQQABITCg9QSUlfS0lORF9JRF9KV1QQARIeChpQSUlfS0lORF9JRF9BV1NfQUNDRVNTX0tFWRACEhwKGFBJSV9LSU5EX0lEX0dJVEhVQl9UT0tFThADEh4KGlBJSV9LSU5EX0lEX1VSTF9DUkVERU5USUFMEAQSFQoRUElJX0tJTkRfSURfRU1BSUwQBRIUChBQSUlfS0lORF9JRF9JQkFOEAYSFAoQUElJX0tJTkRfSURfSU1FSRAHEhQKEFBJSV9LSU5EX0lEX0NBUkQQCBIbChdQSUlfS0lORF9JRF9CVENfQUREUkVTUxAJEhsKF1BJSV9LSU5EX0lEX0VUSF9BRERSRVNTEAoSEwoPUElJX0tJTkRfSURfTUFDEAsSFAoQUElJX0tJTkRfSURfSVBWNhAMEhQKEFBJSV9LSU5EX0lEX0lQVjQQDRIWChJQSUlfS0lORF9JRF9VU19TU04QDhIXChNQSUlfS0lORF9JRF9VU19JVElOEA8SFgoSUElJX0tJTkRfSURfVUtfTkhTEBASHAoYUElJX0tJTkRfSURfREVfU1RFVUVSX0lEEBESFgoSUElJX0tJTkRfSURfRVNfRE5JEBISFgoSUElJX0tJTkRfSURfRVNfTklFEBMSFgoSUElJX0tJTkRfSURfRVNfQ0lGEBQSIgoeUElJX0tJTkRfSURfREVfUEVSU09OQUxBVVNXRUlTEBUSFgoSUElJX0tJTkRfSURfRlJfTklSEBYSGAoUUElJX0tJTkRfSURfRlJfU0lSRU4QFxIYChRQSUlfS0lORF9JRF9GUl9TSVJFVBAYEhYKElBJSV9LSU5EX0lEX0JSX0NQRhAZEhcKE1BJSV9LSU5EX0lEX0JSX0NOUEoQGhITCg9QSUlfS0lORF9JRF9CSUMQGxIWChJQSUlfS0lORF9JRF9DQV9TSU4QHBIbChdQSUlfS0lORF9JRF9BQkFfUk9VVElORxAdEhUKEVBJSV9LSU5EX0lEX1BIT05FEB4SEwoPUElJX0tJTkRfSURfVklOEB8SHwobUElJX0tJTkRfSURfVFJBQ0tJTkdfTlVNQkVSECASFgoSUElJX0tJTkRfSURfVVNfRUlOECESEwoPUElJX0tJTkRfSURfVVJMECISGwoXUElJX0tJTkRfSURfVVNfUEFTU1BPUlQQIxIiCh5QSUlfS0lORF9JRF9VU19EUklWRVJTX0xJQ0VOQ0UQJBIWChJQSUlfS0lORF9JRF9VU19aSVAQJRIfChtQSUlfS0lORF9JRF9QSE9ORV9FWFRFTlNJT04QJhITCg9QSUlfS0lORF9JRF9BR0UQJxIeChpQSUlfS0lORF9JRF9TVFJFRVRfQUREUkVTUxAoEhQKEFBJSV9LSU5EX0lEX0RBVEUQKRIYChRQSUlfS0lORF9JRF9DVVJSRU5DWRAqEhUKEVBJSV9LSU5EX0lEX1NUQVRFECsSFgoSUElJX0tJTkRfSURfQ09VTlRZECwSFAoQUElJX0tJTkRfSURfQ0lUWRAtKscBChFQaWlDb25maWRlbmNlVGllchIjCh9QSUlfQ09ORklERU5DRV9USUVSX1VOU1BFQ0lGSUVEEAASHgoaUElJX0NPTkZJREVOQ0VfVElFUl9GT1JNQVQQARIgChxQSUlfQ09ORklERU5DRV9USUVSX0NIRUNLU1VNEAISKQolUElJX0NPTkZJREVOQ0VfVElFUl9MQUJFTExFRF9DSEVDS1NVTRADEiAKHFBJSV9DT05GSURFTkNFX1RJRVJfTEFCRUxMRUQQBCqvBQoUUGlpQ2hlY2tzdW1BbGdvcml0aG0SJgoiUElJX0NIRUNLU1VNX0FMR09SSVRITV9VTlNQRUNJRklFRBAAEh8KG1BJSV9DSEVDS1NVTV9BTEdPUklUSE1fTFVIThABEiAKHFBJSV9DSEVDS1NVTV9BTEdPUklUSE1fTU9EOTcQAhIgChxQSUlfQ0hFQ0tTVU1fQUxHT1JJVEhNX01PRDExEAMSIAocUElJX0NIRUNLU1VNX0FMR09SSVRITV9NT0QyMxAEEiEKHVBJSV9DSEVDS1NVTV9BTEdPUklUSE1fRVNfQ0lGEAUSKwonUElJX0NIRUNLU1VNX0FMR09SSVRITV9JU083MDY0X01PRDExXzEwEAYSIwofUElJX0NIRUNLU1VNX0FMR09SSVRITV9JQ0FPOTMwMxAHEiYKIlBJSV9DSEVDS1NVTV9BTEdPUklUSE1fQkFTRTU4Q0hFQ0sQCBIhCh1QSUlfQ0hFQ0tTVU1fQUxHT1JJVEhNX0JFQ0gzMhAJEiAKHFBJSV9DSEVDS1NVTV9BTEdPUklUSE1fRUlQNTUQChImCiJQSUlfQ0hFQ0tTVU1fQUxHT1JJVEhNX0FCQV9XRUlHSFRTEAsSIAocUElJX0NIRUNLU1VNX0FMR09SSVRITV9PVEhFUhAMEigKJFBJSV9DSEVDS1NVTV9BTEdPUklUSE1fTEFfUE9TVEVfTU9ENRANEh4KGlBJSV9DSEVDS1NVTV9BTEdPUklUSE1fVklOEA4SJAogUElJX0NIRUNLU1VNX0FMR09SSVRITV9VUFNfTU9EMTAQDxImCiJQSUlfQ0hFQ0tTVU1fQUxHT1JJVEhNX0ZFREVYX01PRDExEBASJAogUElJX0NIRUNLU1VNX0FMR09SSVRITV9HUzFfTU9EMTAQESqGAQoMUGlpU2NvcmVLaW5kEh4KGlBJSV9TQ09SRV9LSU5EX1VOU1BFQ0lGSUVEEAASHgoaUElJX1NDT1JFX0tJTkRfUFJPQkFCSUxJVFkQARIYChRQSUlfU0NPUkVfS0lORF9MT0dJVBACEhwKGFBJSV9TQ09SRV9LSU5EX0hFVVJJU1RJQxADKrMBChFQaWlXaXRoaGVsZFJlYXNvbhIjCh9QSUlfV0lUSEhFTERfUkVBU09OX1VOU1BFQ0lGSUVEEAASJQohUElJX1dJVEhIRUxEX1JFQVNPTl9OT1RfUkVRVUVTVEVEEAESIwofUElJX1dJVEhIRUxEX1JFQVNPTl9OT1RfR1JBTlRFRBACEi0KKVBJSV9XSVRISEVMRF9SRUFTT05fTk9UX0FMTE9XRURfQllfUE9MSUNZEAMqngEKDFBpaVZhbHVlRm9ybRIeChpQSUlfVkFMVUVfRk9STV9VTlNQRUNJRklFRBAAEhsKF1BJSV9WQUxVRV9GT1JNX1dJVEhIRUxEEAESGAoUUElJX1ZBTFVFX0ZPUk1fVE9LRU4QAhIdChlQSUlfVkFMVUVfRk9STV9DSVBIRVJURVhUEAMSGAoUUElJX1ZBTFVFX0ZPUk1fQ0xFQVIQBCqiAQoPUGlpUmVqZWN0UmVhc29uEiEKHVBJSV9SRUpFQ1RfUkVBU09OX1VOU1BFQ0lGSUVEEAASJAogUElJX1JFSkVDVF9SRUFTT05fTEFCRUxfUkVRVUlSRUQQARIfChtQSUlfUkVKRUNUX1JFQVNPTl9USFJFU0hPTEQQAhIlCiFQSUlfUkVKRUNUX1JFQVNPTl9SVUxFX1BSRUNFREVOQ0UQAyqFAQoNUGlpQWxsb3dTY29wZRIfChtQSUlfQUxMT1dfU0NPUEVfVU5TUEVDSUZJRUQQABIaChZQSUlfQUxMT1dfU0NPUEVfR0xPQkFMEAESGAoUUElJX0FMTE9XX1NDT1BFX0tJTkQQAhIdChlQSUlfQUxMT1dfU0NPUEVfRU5DTE9TSU5HEAMqggQKC1BpaVN0cmF0ZWd5EhwKGFBJSV9TVFJBVEVHWV9VTlNQRUNJRklFRBAAEhUKEVBJSV9TVFJBVEVHWV9NQVNLEAESGgoWUElJX1NUUkFURUdZX1BTRVVET05ZTRACEhUKEVBJSV9TVFJBVEVHWV9ITUFDEAMSFwoTUElJX1NUUkFURUdZX0ZPUk1BVBAEEhcKE1BJSV9TVFJBVEVHWV9TVEFUSUMQBRIXChNQSUlfU1RSQVRFR1lfU0hBMjU2EAYSFAoQUElJX1NUUkFURUdZX01BUBAHEhkKFVBJSV9TVFJBVEVHWV9UUlVOQ0FURRAIEhsKF1BJSV9TVFJBVEVHWV9BQkJSRVZJQVRFEAkSHAoYUElJX1NUUkFURUdZX0FFU18yNTZfR0NNEAoSFAoQUElJX1NUUkFURUdZX0ZGMRALEiAKHFBJSV9TVFJBVEVHWV9aSVBfU0FGRV9IQVJCT1IQDBIgChxQSUlfU1RSQVRFR1lfQUdFX1NBRkVfSEFSQk9SEA0SGgoWUElJX1NUUkFURUdZX0RBVEVfWUVBUhAOEhsKF1BJSV9TVFJBVEVHWV9EQVRFX1NISUZUEA8SHgoaUElJX1NUUkFURUdZX0RBVEVfUkVMQVRJVkUQEBIhCh1QSUlfU1RSQVRFR1lfREFURV9TQUZFX0hBUkJPUhARKrABCgxQaWlSaXNrTGV2ZWwSHgoaUElJX1JJU0tfTEVWRUxfVU5TUEVDSUZJRUQQABIXChNQSUlfUklTS19MRVZFTF9OT05FEAESFgoSUElJX1JJU0tfTEVWRUxfTE9XEAISGQoVUElJX1JJU0tfTEVWRUxfTUVESVVNEAMSFwoTUElJX1JJU0tfTEVWRUxfSElHSBAEEhsKF1BJSV9SSVNLX0xFVkVMX0NSSVRJQ0FMEAUqjAEKC1BpaVNldmVyaXR5EhwKGFBJSV9TRVZFUklUWV9VTlNQRUNJRklFRBAAEhQKEFBJSV9TRVZFUklUWV9MT1cQARIXChNQSUlfU0VWRVJJVFlfTUVESVVNEAISFQoRUElJX1NFVkVSSVRZX0hJR0gQAxIZChVQSUlfU0VWRVJJVFlfQ1JJVElDQUwQBCrTAQoTUGlpU3VnZ2VzdGVkUmV3cml0ZRIlCiFQSUlfU1VHR0VTVEVEX1JFV1JJVEVfVU5TUEVDSUZJRUQQABIeChpQSUlfU1VHR0VTVEVEX1JFV1JJVEVfTUFTSxABEioKJlBJSV9TVUdHRVNURURfUkVXUklURV9NQVNLX0tFRVBfRk9STUFUEAISHwobUElJX1NVR0dFU1RFRF9SRVdSSVRFX0xBQkVMEAMSKAokUElJX1NVR0dFU1RFRF9SRVdSSVRFX0tFRVBfTEFTVF9GT1VSEARiBnByb3RvMw");
+    TypedAnnotationSchema = /* @__PURE__ */ messageDesc(file_turbo_typed_annotations, 148);
+    LayerWireStatus = /* @__PURE__ */ ((LayerWireStatus2) => {
+      LayerWireStatus2[LayerWireStatus2["UNSPECIFIED"] = 0] = "UNSPECIFIED";
+      LayerWireStatus2[LayerWireStatus2["OK"] = 1] = "OK";
+      LayerWireStatus2[LayerWireStatus2["SKIPPED"] = 2] = "SKIPPED";
+      LayerWireStatus2[LayerWireStatus2["FAILED"] = 3] = "FAILED";
+      return LayerWireStatus2;
+    })(LayerWireStatus || {});
+    LayerErrorKind = /* @__PURE__ */ ((LayerErrorKind2) => {
+      LayerErrorKind2[LayerErrorKind2["UNSPECIFIED"] = 0] = "UNSPECIFIED";
+      LayerErrorKind2[LayerErrorKind2["DECLINED"] = 1] = "DECLINED";
+      LayerErrorKind2[LayerErrorKind2["UPSTREAM"] = 2] = "UPSTREAM";
+      LayerErrorKind2[LayerErrorKind2["MISSING"] = 3] = "MISSING";
+      LayerErrorKind2[LayerErrorKind2["DUPLICATE"] = 4] = "DUPLICATE";
+      LayerErrorKind2[LayerErrorKind2["CLASH"] = 5] = "CLASH";
+      LayerErrorKind2[LayerErrorKind2["BOUNDS"] = 6] = "BOUNDS";
+      LayerErrorKind2[LayerErrorKind2["MISALIGNED"] = 7] = "MISALIGNED";
+      LayerErrorKind2[LayerErrorKind2["UNALIGNED"] = 8] = "UNALIGNED";
+      LayerErrorKind2[LayerErrorKind2["INVALID"] = 9] = "INVALID";
+      LayerErrorKind2[LayerErrorKind2["PIPELINE"] = 10] = "PIPELINE";
+      LayerErrorKind2[LayerErrorKind2["ANNOTATOR"] = 11] = "ANNOTATOR";
+      LayerErrorKind2[LayerErrorKind2["PANIC"] = 12] = "PANIC";
+      LayerErrorKind2[LayerErrorKind2["OFFSET"] = 13] = "OFFSET";
+      LayerErrorKind2[LayerErrorKind2["SOURCE"] = 14] = "SOURCE";
+      LayerErrorKind2[LayerErrorKind2["LIMIT"] = 15] = "LIMIT";
+      return LayerErrorKind2;
+    })(LayerErrorKind || {});
+  }
+});
 
 // demo/web/src/gen/turbo_search_projection_pb.ts
-var file_turbo_search_projection = /* @__PURE__ */ fileDesc("Ch10dXJib19zZWFyY2hfcHJvamVjdGlvbi5wcm90bxIPdHVyYm8ucmVzdWx0LnYxIsQCChxQcm9qZWN0U2VhcmNoRG9jdW1lbnRSZXF1ZXN0Eg4KBmRvY19pZBgBIAEoCRINCgVncmFwaBgCIAEoDBIMCgR2aWV3GAMgASgNEiwKB29mZnNldHMYBCABKA4yGy50dXJiby5yZXN1bHQudjEuT2Zmc2V0TW9kZRI1CgpwaWlfb3V0cHV0GAUgASgLMiEudHVyYm8ucmVzdWx0LnYxLlBpaU91dHB1dE9wdGlvbnMSMwoHYmluZGluZxgGIAEoCzIdLnR1cmJvLnJlc3VsdC52MS5JbnB1dEJpbmRpbmdIAIgBARIeChZhbmFseXplcl9jb25maWdfZGlnZXN0GAcgASgMEhcKD21lYXN1cmVfcXVhbGl0eRgIIAEoCBIYChBxdWFsaXR5X2xhbmd1YWdlGAkgASgJQgoKCF9iaW5kaW5nIpcBChRWaWV3QWxpZ25tZW50U3VtbWFyeRIPCgd2aWV3X2lkGAEgASgNEgwKBG5hbWUYAiABKAkSGAoLcGFyZW50X3ZpZXcYAyABKA1IAIgBARISCgp1dGY4X2J5dGVzGAQgASgNEhMKC3RleHRfc2hhMjU2GAUgASgMEg0KBWxvc3N5GAYgASgIQg4KDF9wYXJlbnRfdmlldyKAAgoWU2VhcmNoUmVwbGF5UHJvdmVuYW5jZRItCgVpbnB1dBgBIAEoCzIeLnR1cmJvLnJlc3VsdC52MS5JbnB1dElkZW50aXR5Ei8KBnJlc3VsdBgCIAEoCzIfLnR1cmJvLnJlc3VsdC52MS5SZXN1bHRJZGVudGl0eRI0CgV2aWV3cxgDIAMoCzIlLnR1cmJvLnJlc3VsdC52MS5WaWV3QWxpZ25tZW50U3VtbWFyeRIwCgZtb2RlbHMYBCADKAsyIC50dXJiby5yZXN1bHQudjEuTW9kZWxQcm92ZW5hbmNlEh4KFmFuYWx5emVyX2NvbmZpZ19kaWdlc3QYBSABKAwisgEKEVNlYXJjaFNlbnRlbmNlUm93Eg0KBWluZGV4GAEgASgNEhIKCnNwYW5fc3RhcnQYAiABKA0SEAoIc3Bhbl9lbmQYAyABKA0SHQoQYm9pbGVycGxhdGVfa2luZBgEIAEoCUgAiAEBEh4KEWJvaWxlcnBsYXRlX3Njb3JlGAUgASgCSAGIAQFCEwoRX2JvaWxlcnBsYXRlX2tpbmRCFAoSX2JvaWxlcnBsYXRlX3Njb3JlIosBCg9TZWFyY2hTa2V0Y2hSb3cSDwoHc2hpbmdsZRgBIAEoDRINCgV3b3JkcxgCIAEoDRIQCghleGFjdF9sbxgDIAEoBhIQCghleGFjdF9oaRgEIAEoBhISCgpzaGFwZV9oYXNoGAUgASgGEg8KB3NpbWhhc2gYBiABKAYSDwoHbWluaGFzaBgHIAMoDSKtAwoOU2VhcmNoQ2h1bmtSb3cSDQoFaW5kZXgYASABKA0SEgoKc3Bhbl9zdGFydBgCIAEoDRIQCghzcGFuX2VuZBgDIAEoDRINCgVsZXZlbBgEIAEoDRIZCgxwYXJlbnRfaW5kZXgYBSABKA1IAIgBARIWCg5zZW50ZW5jZV9zdGFydBgGIAEoDRIUCgxzZW50ZW5jZV9lbmQYByABKA0SEgoKY3V0X3JlYXNvbhgIIAEoCRISCgpjdXRfbWFyZ2luGAkgASgDEhQKDG1vZGVsX3Rva2VucxgKIAEoDRITCgtvdmVyX2J1ZGdldBgLIAEoCBIdChBib2lsZXJwbGF0ZV9raW5kGAwgASgJSAGIAQESHgoRYm9pbGVycGxhdGVfc2NvcmUYDSABKAJIAogBARI1CgZza2V0Y2gYDiABKAsyIC50dXJiby5yZXN1bHQudjEuU2VhcmNoU2tldGNoUm93SAOIAQFCDwoNX3BhcmVudF9pbmRleEITChFfYm9pbGVycGxhdGVfa2luZEIUChJfYm9pbGVycGxhdGVfc2NvcmVCCQoHX3NrZXRjaCK2AQoSU2VhcmNoTGV4aWNhbFRva2VuEhAKCGluc3RhbmNlGAEgASgJEgwKBHRlcm0YAiABKAkSCwoDcG9zGAMgASgNEg8KB3Bvc19sZW4YBCABKA0SEgoKc3Bhbl9zdGFydBgFIAEoDRIQCghzcGFuX2VuZBgGIAEoDRIbCg5zZW50ZW5jZV9pbmRleBgHIAEoDUgAiAEBEgwKBGtpbmQYCCABKAlCEQoPX3NlbnRlbmNlX2luZGV4IqwBChBTZWFyY2hNb25leVZhbHVlEhIKCnNwYW5fc3RhcnQYASABKA0SEAoIc3Bhbl9lbmQYAiABKA0SEAoIY3VycmVuY3kYAyABKAkSFwoKYW1vdW50X2Y2NBgEIAEoAUgAiAEBEhQKDHBsYWluX2Ftb3VudBgFIAEoCRILCgNwZXIYBiABKAkSFQoNZWNiX2NvbnZlcnRlZBgHIAEoCEINCgtfYW1vdW50X2Y2NCKYAQoTU2VhcmNoUXVhbnRpdHlWYWx1ZRISCgpzcGFuX3N0YXJ0GAEgASgNEhAKCHNwYW5fZW5kGAIgASgNEgwKBHVuaXQYAyABKAkSFgoJdmFsdWVfZjY0GAQgASgBSACIAQESEwoLcGxhaW5fdmFsdWUYBSABKAkSEgoKaXNfcGVyY2VudBgGIAEoCEIMCgpfdmFsdWVfZjY0Il0KDVNlYXJjaFV0Y0RhdGUSCwoDaXNvGAEgASgJEhUKDWVwb2NoX3NlY29uZHMYAiABKAMSDAoEeWVhchgDIAEoBRINCgVtb250aBgEIAEoDRILCgNkYXkYBSABKA0i3QEKE1NlYXJjaFRlbXBvcmFsUmFuZ2USEgoKc3Bhbl9zdGFydBgBIAEoDRIQCghzcGFuX2VuZBgCIAEoDRITCgtncmFudWxhcml0eRgDIAEoCRIOCgZvcmlnaW4YBCABKAkSCwoDaXNvGAUgASgJEiAKE3N0YXJ0X2Vwb2NoX3NlY29uZHMYBiABKANIAIgBARIeChFlbmRfZXBvY2hfc2Vjb25kcxgHIAEoA0gBiAEBQhYKFF9zdGFydF9lcG9jaF9zZWNvbmRzQhQKEl9lbmRfZXBvY2hfc2Vjb25kcyL8AQoPU2VhcmNoVGltZVJhbmdlEhIKCnNwYW5fc3RhcnQYASABKA0SEAoIc3Bhbl9lbmQYAiABKA0SDAoEa2luZBgDIAEoCRINCgVncmFpbhgEIAEoCRINCgV0aW1leBgFIAEoCRIbCg5zdGFydF9lcG9jaF9tcxgGIAEoA0gAiAEBEhkKDGVuZF9lcG9jaF9tcxgHIAEoA0gBiAEBEhgKC2R1cmF0aW9uX21zGAggASgDSAKIAQESEQoJYW1iaWd1b3VzGAkgASgIQhEKD19zdGFydF9lcG9jaF9tc0IPCg1fZW5kX2Vwb2NoX21zQg4KDF9kdXJhdGlvbl9tcyLCAgocU2VhcmNoTnVtZXJpY1RlbXBvcmFsQ29sdW1ucxIwCgVtb25leRgBIAMoCzIhLnR1cmJvLnJlc3VsdC52MS5TZWFyY2hNb25leVZhbHVlEjgKCnF1YW50aXRpZXMYAiADKAsyJC50dXJiby5yZXN1bHQudjEuU2VhcmNoUXVhbnRpdHlWYWx1ZRI6Cg1kb2N1bWVudF9kYXRlGAMgASgLMh4udHVyYm8ucmVzdWx0LnYxLlNlYXJjaFV0Y0RhdGVIAIgBARI3Cgl0ZW1wb3JhbHMYBCADKAsyJC50dXJiby5yZXN1bHQudjEuU2VhcmNoVGVtcG9yYWxSYW5nZRIvCgV0aW1lcxgFIAMoCzIgLnR1cmJvLnJlc3VsdC52MS5TZWFyY2hUaW1lUmFuZ2VCEAoOX2RvY3VtZW50X2RhdGUiSQoNU2VhcmNoR2VvQmJveBIMCgR3ZXN0GAEgASgBEg0KBXNvdXRoGAIgASgBEgwKBGVhc3QYAyABKAESDQoFbm9ydGgYBCABKAEi4QIKDlNlYXJjaEdlb1BvaW50EhIKCnNwYW5fc3RhcnQYASABKA0SEAoIc3Bhbl9lbmQYAiABKA0SDgoGc291cmNlGAMgASgJEhEKCXJlY29yZF9pZBgEIAEoCRIWCg5jYW5vbmljYWxfbmFtZRgFIAEoCRIVCg1mZWF0dXJlX2NsYXNzGAYgASgJEhQKDGNvdW50cnlfY29kZRgHIAEoCRIQCghsYXRpdHVkZRgIIAEoARIRCglsb25naXR1ZGUYCSABKAESMQoEYmJveBgKIAEoCzIeLnR1cmJvLnJlc3VsdC52MS5TZWFyY2hHZW9CYm94SACIAQESOAoLY29udGFpbm1lbnQYCyADKAsyIy50dXJiby5yZXN1bHQudjEuUGxhY2VBbmNlc3RvclByb3RvEhIKCnNwaW5lX3BhdGgYDCABKAkSEgoKY29uZmlkZW5jZRgNIAEoAUIHCgVfYmJveCLKAQoRU2VhcmNoQ2F0ZWdvcnlSb3cSDQoFc2NvcGUYASABKAkSDgoGdGFnc2V0GAIgASgJEhIKCmJlc3RfbGFiZWwYAyABKAkSEQoJYWJzdGFpbmVkGAQgASgIEhgKC3Byb2JhYmlsaXR5GAUgASgBSACIAQESEAoIc2VsZWN0ZWQYBiADKAkSMwoGc2NvcmVzGAcgAygLMiMudHVyYm8ucmVzdWx0LnYxLkNhdGVnb3J5U2NvcmVQcm90b0IOCgxfcHJvYmFiaWxpdHkipgEKE1NlYXJjaEFzcGVjdFN1bW1hcnkSEgoKc3Bhbl9zdGFydBgBIAEoDRIQCghzcGFuX2VuZBgCIAEoDRIVCghjYXRlZ29yeRgDIAEoCUgAiAEBEhAKCHBvbGFyaXR5GAQgASgJEhAKCHBvc2l0aXZlGAUgASgBEhAKCG5lZ2F0aXZlGAYgASgBEg8KB25ldXRyYWwYByABKAFCCwoJX2NhdGVnb3J5IuwBChdTZWFyY2hDYXRlZ29yeVNlbnRpbWVudBI2CgpjYXRlZ29yaWVzGAEgAygLMiIudHVyYm8ucmVzdWx0LnYxLlNlYXJjaENhdGVnb3J5Um93EhwKD3NlbnRpbWVudF9sYWJlbBgCIAEoCUgAiAEBEhwKD3NlbnRpbWVudF9zY29yZRgDIAEoAUgBiAEBEjUKB2FzcGVjdHMYBCADKAsyJC50dXJiby5yZXN1bHQudjEuU2VhcmNoQXNwZWN0U3VtbWFyeUISChBfc2VudGltZW50X2xhYmVsQhIKEF9zZW50aW1lbnRfc2NvcmUieAoUU2VhcmNoU3BhblF1YWxpdHlSb3cSEgoKc3Bhbl9zdGFydBgBIAEoDRIQCghzcGFuX2VuZBgCIAEoDRI6CgdtZXRyaWNzGAMgASgLMikudHVyYm8ucmVzdWx0LnYxLlF1YWxpdHlNZXRyaWNzQW5ub3RhdGlvbiLbBAoYU2VhcmNoUXVhbGl0eU1lYXN1cmVtZW50EjAKBGtpbmQYASABKA4yIi50dXJiby5yZXN1bHQudjEuU2VhcmNoUXVhbGl0eUtpbmQSNQoFc3RhdGUYAiABKA4yJi50dXJiby5yZXN1bHQudjEuU2VhcmNoQXNzZXNzbWVudFN0YXRlEjkKCnByb3ZlbmFuY2UYAyABKAsyIC50dXJiby5yZXN1bHQudjEuTGF5ZXJQcm92ZW5hbmNlSACIAQESFQoNbGluZWFnZV92aWV3cxgEIAMoDRIvCgVlcnJvchgFIAEoCzIbLnR1cmJvLnJlc3VsdC52MS5MYXllckVycm9ySAGIAQESHgoRd29yc3Rfbm9pc2Vfc2NvcmUYBiABKAFIAogBARIeChF1bmlvbl9ub2lzZV9jaGFycxgHIAEoA0gDiAEBEhsKDmFydGlmYWN0X2NvdW50GAggASgDSASIAQESPwoHbWV0cmljcxgJIAEoCzIpLnR1cmJvLnJlc3VsdC52MS5RdWFsaXR5TWV0cmljc0Fubm90YXRpb25IBYgBARI0CgVzcGFucxgKIAMoCzIlLnR1cmJvLnJlc3VsdC52MS5TZWFyY2hTcGFuUXVhbGl0eVJvdxIbChNzZW50ZW5jZXNfbW9kZWxfcmVmGAsgASgJQg0KC19wcm92ZW5hbmNlQggKBl9lcnJvckIUChJfd29yc3Rfbm9pc2Vfc2NvcmVCFAoSX3VuaW9uX25vaXNlX2NoYXJzQhEKD19hcnRpZmFjdF9jb3VudEIKCghfbWV0cmljcyLVAQoRU2VhcmNoVmlld1F1YWxpdHkSNAoEcm9sZRgBIAEoDjImLnR1cmJvLnJlc3VsdC52MS5TZWFyY2hRdWFsaXR5Vmlld1JvbGUSDwoHdmlld19pZBgCIAEoDRIRCgl2aWV3X25hbWUYAyABKAkSEwoLdGV4dF9zaGEyNTYYBCABKAwSPwoMbWVhc3VyZW1lbnRzGAUgAygLMikudHVyYm8ucmVzdWx0LnYxLlNlYXJjaFF1YWxpdHlNZWFzdXJlbWVudBIQCgh0ZXh0X2xlbhgGIAEoDSK8BAoUU2VhcmNoUXVhbGl0eVN1bW1hcnkSOwoLbm9pc2Vfc3RhdGUYASABKA4yJi50dXJiby5yZXN1bHQudjEuU2VhcmNoQXNzZXNzbWVudFN0YXRlEj8KD2FydGlmYWN0c19zdGF0ZRgCIAEoDjImLnR1cmJvLnJlc3VsdC52MS5TZWFyY2hBc3Nlc3NtZW50U3RhdGUSQgoSdGV4dF9xdWFsaXR5X3N0YXRlGAMgASgOMiYudHVyYm8ucmVzdWx0LnYxLlNlYXJjaEFzc2Vzc21lbnRTdGF0ZRIZChF3b3JzdF9ub2lzZV9zY29yZRgEIAEoARIZChF1bmlvbl9ub2lzZV9jaGFycxgFIAEoAxIWCg5hcnRpZmFjdF9jb3VudBgGIAEoAxI/CgdtZXRyaWNzGAcgASgLMikudHVyYm8ucmVzdWx0LnYxLlF1YWxpdHlNZXRyaWNzQW5ub3RhdGlvbkgAiAEBEjUKC25vaXNlX2Vycm9yGAggASgLMhsudHVyYm8ucmVzdWx0LnYxLkxheWVyRXJyb3JIAYgBARI5Cg9hcnRpZmFjdHNfZXJyb3IYCSABKAsyGy50dXJiby5yZXN1bHQudjEuTGF5ZXJFcnJvckgCiAEBEjEKBXZpZXdzGAogAygLMiIudHVyYm8ucmVzdWx0LnYxLlNlYXJjaFZpZXdRdWFsaXR5QgoKCF9tZXRyaWNzQg4KDF9ub2lzZV9lcnJvckISChBfYXJ0aWZhY3RzX2Vycm9yIpUCChJTZWFyY2hMaW5rZWRFbnRpdHkSFAoMZW50aXR5X2luZGV4GAEgASgNEhIKCnNwYW5fc3RhcnQYAiABKA0SEAoIc3Bhbl9lbmQYAyABKA0SEwoLZW50aXR5X2tpbmQYBCABKAkSEgoFa2JfaWQYBSABKAlIAIgBARITCgtwcm92aWRlcl9pZBgGIAEoCRIWCg5jYW5vbmljYWxfbmFtZRgHIAEoCRIVCg1tYXRjaGVkX2FsaWFzGAggASgJEg0KBXNjb3JlGAkgASgBEhAKCHBvbGFyaXR5GAogASgJEhEKCWVwaXN0ZW1pYxgLIAEoCRIQCgNjdWUYDCABKAlIAYgBAUIICgZfa2JfaWRCBgoEX2N1ZSK9AQoWU2VhcmNoRW50aXR5UG9sYXJpdGllcxI1CghhZmZpcm1lZBgBIAMoCzIjLnR1cmJvLnJlc3VsdC52MS5TZWFyY2hMaW5rZWRFbnRpdHkSNAoHbmVnYXRlZBgCIAMoCzIjLnR1cmJvLnJlc3VsdC52MS5TZWFyY2hMaW5rZWRFbnRpdHkSNgoJdW5jZXJ0YWluGAMgAygLMiMudHVyYm8ucmVzdWx0LnYxLlNlYXJjaExpbmtlZEVudGl0eSL0BQoYU2VhcmNoRG9jdW1lbnRQcm9qZWN0aW9uEg4KBmRvY19pZBgBIAEoCRITCgt0YXJnZXRfdmlldxgCIAEoDRIwCgtvZmZzZXRfbW9kZRgDIAEoDjIbLnR1cmJvLnJlc3VsdC52MS5PZmZzZXRNb2RlEhcKD3RhcmdldF90ZXh0X2xlbhgEIAEoDRI7Cgpwcm92ZW5hbmNlGAUgASgLMicudHVyYm8ucmVzdWx0LnYxLlNlYXJjaFJlcGxheVByb3ZlbmFuY2USNQoJc2VudGVuY2VzGAYgAygLMiIudHVyYm8ucmVzdWx0LnYxLlNlYXJjaFNlbnRlbmNlUm93Ei8KBmNodW5rcxgHIAMoCzIfLnR1cmJvLnJlc3VsdC52MS5TZWFyY2hDaHVua1JvdxIzCgZ0b2tlbnMYCCADKAsyIy50dXJiby5yZXN1bHQudjEuU2VhcmNoTGV4aWNhbFRva2VuEkcKEG51bWVyaWNfdGVtcG9yYWwYCSABKAsyLS50dXJiby5yZXN1bHQudjEuU2VhcmNoTnVtZXJpY1RlbXBvcmFsQ29sdW1ucxI2Cg1nZW9fbG9jYXRpb25zGAogAygLMh8udHVyYm8ucmVzdWx0LnYxLlNlYXJjaEdlb1BvaW50EkYKFGNhdGVnb3JpZXNfc2VudGltZW50GAsgASgLMigudHVyYm8ucmVzdWx0LnYxLlNlYXJjaENhdGVnb3J5U2VudGltZW50EjYKB3F1YWxpdHkYDCABKAsyJS50dXJiby5yZXN1bHQudjEuU2VhcmNoUXVhbGl0eVN1bW1hcnkSOQoIZW50aXRpZXMYDSABKAsyJy50dXJiby5yZXN1bHQudjEuU2VhcmNoRW50aXR5UG9sYXJpdGllcxI+Cg9kb2N1bWVudF9za2V0Y2gYDiABKAsyIC50dXJiby5yZXN1bHQudjEuU2VhcmNoU2tldGNoUm93SACIAQFCEgoQX2RvY3VtZW50X3NrZXRjaCqvAQoVU2VhcmNoQXNzZXNzbWVudFN0YXRlEiYKIlNFQVJDSF9BU1NFU1NNRU5UX1NUQVRFX1VOQVNTRVNTRUQQABIkCiBTRUFSQ0hfQVNTRVNTTUVOVF9TVEFURV9BU1NFU1NFRBABEiIKHlNFQVJDSF9BU1NFU1NNRU5UX1NUQVRFX0ZBSUxFRBACEiQKIFNFQVJDSF9BU1NFU1NNRU5UX1NUQVRFX1dJVEhIRUxEEAMqkAEKFVNlYXJjaFF1YWxpdHlWaWV3Um9sZRIoCiRTRUFSQ0hfUVVBTElUWV9WSUVXX1JPTEVfVU5TUEVDSUZJRUQQABIlCiFTRUFSQ0hfUVVBTElUWV9WSUVXX1JPTEVfT1JJR0lOQUwQARImCiJTRUFSQ0hfUVVBTElUWV9WSUVXX1JPTEVfUkVXUklUVEVOEAIqxgEKEVNlYXJjaFF1YWxpdHlLaW5kEiMKH1NFQVJDSF9RVUFMSVRZX0tJTkRfVU5TUEVDSUZJRUQQABIdChlTRUFSQ0hfUVVBTElUWV9LSU5EX05PSVNFEAESIQodU0VBUkNIX1FVQUxJVFlfS0lORF9BUlRJRkFDVFMQAhIkCiBTRUFSQ0hfUVVBTElUWV9LSU5EX1RFWFRfUVVBTElUWRADEiQKIFNFQVJDSF9RVUFMSVRZX0tJTkRfU1BBTl9RVUFMSVRZEARiBnByb3RvMw", [file_turbo_typed_annotations]);
+var file_turbo_search_projection;
+var init_turbo_search_projection_pb = __esm({
+  "demo/web/src/gen/turbo_search_projection_pb.ts"() {
+    "use strict";
+    init_codegenv2();
+    init_turbo_typed_annotations_pb();
+    file_turbo_search_projection = /* @__PURE__ */ fileDesc("Ch10dXJib19zZWFyY2hfcHJvamVjdGlvbi5wcm90bxIPdHVyYm8ucmVzdWx0LnYxIsQCChxQcm9qZWN0U2VhcmNoRG9jdW1lbnRSZXF1ZXN0Eg4KBmRvY19pZBgBIAEoCRINCgVncmFwaBgCIAEoDBIMCgR2aWV3GAMgASgNEiwKB29mZnNldHMYBCABKA4yGy50dXJiby5yZXN1bHQudjEuT2Zmc2V0TW9kZRI1CgpwaWlfb3V0cHV0GAUgASgLMiEudHVyYm8ucmVzdWx0LnYxLlBpaU91dHB1dE9wdGlvbnMSMwoHYmluZGluZxgGIAEoCzIdLnR1cmJvLnJlc3VsdC52MS5JbnB1dEJpbmRpbmdIAIgBARIeChZhbmFseXplcl9jb25maWdfZGlnZXN0GAcgASgMEhcKD21lYXN1cmVfcXVhbGl0eRgIIAEoCBIYChBxdWFsaXR5X2xhbmd1YWdlGAkgASgJQgoKCF9iaW5kaW5nIpcBChRWaWV3QWxpZ25tZW50U3VtbWFyeRIPCgd2aWV3X2lkGAEgASgNEgwKBG5hbWUYAiABKAkSGAoLcGFyZW50X3ZpZXcYAyABKA1IAIgBARISCgp1dGY4X2J5dGVzGAQgASgNEhMKC3RleHRfc2hhMjU2GAUgASgMEg0KBWxvc3N5GAYgASgIQg4KDF9wYXJlbnRfdmlldyKAAgoWU2VhcmNoUmVwbGF5UHJvdmVuYW5jZRItCgVpbnB1dBgBIAEoCzIeLnR1cmJvLnJlc3VsdC52MS5JbnB1dElkZW50aXR5Ei8KBnJlc3VsdBgCIAEoCzIfLnR1cmJvLnJlc3VsdC52MS5SZXN1bHRJZGVudGl0eRI0CgV2aWV3cxgDIAMoCzIlLnR1cmJvLnJlc3VsdC52MS5WaWV3QWxpZ25tZW50U3VtbWFyeRIwCgZtb2RlbHMYBCADKAsyIC50dXJiby5yZXN1bHQudjEuTW9kZWxQcm92ZW5hbmNlEh4KFmFuYWx5emVyX2NvbmZpZ19kaWdlc3QYBSABKAwisgEKEVNlYXJjaFNlbnRlbmNlUm93Eg0KBWluZGV4GAEgASgNEhIKCnNwYW5fc3RhcnQYAiABKA0SEAoIc3Bhbl9lbmQYAyABKA0SHQoQYm9pbGVycGxhdGVfa2luZBgEIAEoCUgAiAEBEh4KEWJvaWxlcnBsYXRlX3Njb3JlGAUgASgCSAGIAQFCEwoRX2JvaWxlcnBsYXRlX2tpbmRCFAoSX2JvaWxlcnBsYXRlX3Njb3JlIosBCg9TZWFyY2hTa2V0Y2hSb3cSDwoHc2hpbmdsZRgBIAEoDRINCgV3b3JkcxgCIAEoDRIQCghleGFjdF9sbxgDIAEoBhIQCghleGFjdF9oaRgEIAEoBhISCgpzaGFwZV9oYXNoGAUgASgGEg8KB3NpbWhhc2gYBiABKAYSDwoHbWluaGFzaBgHIAMoDSKtAwoOU2VhcmNoQ2h1bmtSb3cSDQoFaW5kZXgYASABKA0SEgoKc3Bhbl9zdGFydBgCIAEoDRIQCghzcGFuX2VuZBgDIAEoDRINCgVsZXZlbBgEIAEoDRIZCgxwYXJlbnRfaW5kZXgYBSABKA1IAIgBARIWCg5zZW50ZW5jZV9zdGFydBgGIAEoDRIUCgxzZW50ZW5jZV9lbmQYByABKA0SEgoKY3V0X3JlYXNvbhgIIAEoCRISCgpjdXRfbWFyZ2luGAkgASgDEhQKDG1vZGVsX3Rva2VucxgKIAEoDRITCgtvdmVyX2J1ZGdldBgLIAEoCBIdChBib2lsZXJwbGF0ZV9raW5kGAwgASgJSAGIAQESHgoRYm9pbGVycGxhdGVfc2NvcmUYDSABKAJIAogBARI1CgZza2V0Y2gYDiABKAsyIC50dXJiby5yZXN1bHQudjEuU2VhcmNoU2tldGNoUm93SAOIAQFCDwoNX3BhcmVudF9pbmRleEITChFfYm9pbGVycGxhdGVfa2luZEIUChJfYm9pbGVycGxhdGVfc2NvcmVCCQoHX3NrZXRjaCK2AQoSU2VhcmNoTGV4aWNhbFRva2VuEhAKCGluc3RhbmNlGAEgASgJEgwKBHRlcm0YAiABKAkSCwoDcG9zGAMgASgNEg8KB3Bvc19sZW4YBCABKA0SEgoKc3Bhbl9zdGFydBgFIAEoDRIQCghzcGFuX2VuZBgGIAEoDRIbCg5zZW50ZW5jZV9pbmRleBgHIAEoDUgAiAEBEgwKBGtpbmQYCCABKAlCEQoPX3NlbnRlbmNlX2luZGV4IqwBChBTZWFyY2hNb25leVZhbHVlEhIKCnNwYW5fc3RhcnQYASABKA0SEAoIc3Bhbl9lbmQYAiABKA0SEAoIY3VycmVuY3kYAyABKAkSFwoKYW1vdW50X2Y2NBgEIAEoAUgAiAEBEhQKDHBsYWluX2Ftb3VudBgFIAEoCRILCgNwZXIYBiABKAkSFQoNZWNiX2NvbnZlcnRlZBgHIAEoCEINCgtfYW1vdW50X2Y2NCKYAQoTU2VhcmNoUXVhbnRpdHlWYWx1ZRISCgpzcGFuX3N0YXJ0GAEgASgNEhAKCHNwYW5fZW5kGAIgASgNEgwKBHVuaXQYAyABKAkSFgoJdmFsdWVfZjY0GAQgASgBSACIAQESEwoLcGxhaW5fdmFsdWUYBSABKAkSEgoKaXNfcGVyY2VudBgGIAEoCEIMCgpfdmFsdWVfZjY0Il0KDVNlYXJjaFV0Y0RhdGUSCwoDaXNvGAEgASgJEhUKDWVwb2NoX3NlY29uZHMYAiABKAMSDAoEeWVhchgDIAEoBRINCgVtb250aBgEIAEoDRILCgNkYXkYBSABKA0i3QEKE1NlYXJjaFRlbXBvcmFsUmFuZ2USEgoKc3Bhbl9zdGFydBgBIAEoDRIQCghzcGFuX2VuZBgCIAEoDRITCgtncmFudWxhcml0eRgDIAEoCRIOCgZvcmlnaW4YBCABKAkSCwoDaXNvGAUgASgJEiAKE3N0YXJ0X2Vwb2NoX3NlY29uZHMYBiABKANIAIgBARIeChFlbmRfZXBvY2hfc2Vjb25kcxgHIAEoA0gBiAEBQhYKFF9zdGFydF9lcG9jaF9zZWNvbmRzQhQKEl9lbmRfZXBvY2hfc2Vjb25kcyL8AQoPU2VhcmNoVGltZVJhbmdlEhIKCnNwYW5fc3RhcnQYASABKA0SEAoIc3Bhbl9lbmQYAiABKA0SDAoEa2luZBgDIAEoCRINCgVncmFpbhgEIAEoCRINCgV0aW1leBgFIAEoCRIbCg5zdGFydF9lcG9jaF9tcxgGIAEoA0gAiAEBEhkKDGVuZF9lcG9jaF9tcxgHIAEoA0gBiAEBEhgKC2R1cmF0aW9uX21zGAggASgDSAKIAQESEQoJYW1iaWd1b3VzGAkgASgIQhEKD19zdGFydF9lcG9jaF9tc0IPCg1fZW5kX2Vwb2NoX21zQg4KDF9kdXJhdGlvbl9tcyLCAgocU2VhcmNoTnVtZXJpY1RlbXBvcmFsQ29sdW1ucxIwCgVtb25leRgBIAMoCzIhLnR1cmJvLnJlc3VsdC52MS5TZWFyY2hNb25leVZhbHVlEjgKCnF1YW50aXRpZXMYAiADKAsyJC50dXJiby5yZXN1bHQudjEuU2VhcmNoUXVhbnRpdHlWYWx1ZRI6Cg1kb2N1bWVudF9kYXRlGAMgASgLMh4udHVyYm8ucmVzdWx0LnYxLlNlYXJjaFV0Y0RhdGVIAIgBARI3Cgl0ZW1wb3JhbHMYBCADKAsyJC50dXJiby5yZXN1bHQudjEuU2VhcmNoVGVtcG9yYWxSYW5nZRIvCgV0aW1lcxgFIAMoCzIgLnR1cmJvLnJlc3VsdC52MS5TZWFyY2hUaW1lUmFuZ2VCEAoOX2RvY3VtZW50X2RhdGUiSQoNU2VhcmNoR2VvQmJveBIMCgR3ZXN0GAEgASgBEg0KBXNvdXRoGAIgASgBEgwKBGVhc3QYAyABKAESDQoFbm9ydGgYBCABKAEi4QIKDlNlYXJjaEdlb1BvaW50EhIKCnNwYW5fc3RhcnQYASABKA0SEAoIc3Bhbl9lbmQYAiABKA0SDgoGc291cmNlGAMgASgJEhEKCXJlY29yZF9pZBgEIAEoCRIWCg5jYW5vbmljYWxfbmFtZRgFIAEoCRIVCg1mZWF0dXJlX2NsYXNzGAYgASgJEhQKDGNvdW50cnlfY29kZRgHIAEoCRIQCghsYXRpdHVkZRgIIAEoARIRCglsb25naXR1ZGUYCSABKAESMQoEYmJveBgKIAEoCzIeLnR1cmJvLnJlc3VsdC52MS5TZWFyY2hHZW9CYm94SACIAQESOAoLY29udGFpbm1lbnQYCyADKAsyIy50dXJiby5yZXN1bHQudjEuUGxhY2VBbmNlc3RvclByb3RvEhIKCnNwaW5lX3BhdGgYDCABKAkSEgoKY29uZmlkZW5jZRgNIAEoAUIHCgVfYmJveCLKAQoRU2VhcmNoQ2F0ZWdvcnlSb3cSDQoFc2NvcGUYASABKAkSDgoGdGFnc2V0GAIgASgJEhIKCmJlc3RfbGFiZWwYAyABKAkSEQoJYWJzdGFpbmVkGAQgASgIEhgKC3Byb2JhYmlsaXR5GAUgASgBSACIAQESEAoIc2VsZWN0ZWQYBiADKAkSMwoGc2NvcmVzGAcgAygLMiMudHVyYm8ucmVzdWx0LnYxLkNhdGVnb3J5U2NvcmVQcm90b0IOCgxfcHJvYmFiaWxpdHkipgEKE1NlYXJjaEFzcGVjdFN1bW1hcnkSEgoKc3Bhbl9zdGFydBgBIAEoDRIQCghzcGFuX2VuZBgCIAEoDRIVCghjYXRlZ29yeRgDIAEoCUgAiAEBEhAKCHBvbGFyaXR5GAQgASgJEhAKCHBvc2l0aXZlGAUgASgBEhAKCG5lZ2F0aXZlGAYgASgBEg8KB25ldXRyYWwYByABKAFCCwoJX2NhdGVnb3J5IuwBChdTZWFyY2hDYXRlZ29yeVNlbnRpbWVudBI2CgpjYXRlZ29yaWVzGAEgAygLMiIudHVyYm8ucmVzdWx0LnYxLlNlYXJjaENhdGVnb3J5Um93EhwKD3NlbnRpbWVudF9sYWJlbBgCIAEoCUgAiAEBEhwKD3NlbnRpbWVudF9zY29yZRgDIAEoAUgBiAEBEjUKB2FzcGVjdHMYBCADKAsyJC50dXJiby5yZXN1bHQudjEuU2VhcmNoQXNwZWN0U3VtbWFyeUISChBfc2VudGltZW50X2xhYmVsQhIKEF9zZW50aW1lbnRfc2NvcmUieAoUU2VhcmNoU3BhblF1YWxpdHlSb3cSEgoKc3Bhbl9zdGFydBgBIAEoDRIQCghzcGFuX2VuZBgCIAEoDRI6CgdtZXRyaWNzGAMgASgLMikudHVyYm8ucmVzdWx0LnYxLlF1YWxpdHlNZXRyaWNzQW5ub3RhdGlvbiLbBAoYU2VhcmNoUXVhbGl0eU1lYXN1cmVtZW50EjAKBGtpbmQYASABKA4yIi50dXJiby5yZXN1bHQudjEuU2VhcmNoUXVhbGl0eUtpbmQSNQoFc3RhdGUYAiABKA4yJi50dXJiby5yZXN1bHQudjEuU2VhcmNoQXNzZXNzbWVudFN0YXRlEjkKCnByb3ZlbmFuY2UYAyABKAsyIC50dXJiby5yZXN1bHQudjEuTGF5ZXJQcm92ZW5hbmNlSACIAQESFQoNbGluZWFnZV92aWV3cxgEIAMoDRIvCgVlcnJvchgFIAEoCzIbLnR1cmJvLnJlc3VsdC52MS5MYXllckVycm9ySAGIAQESHgoRd29yc3Rfbm9pc2Vfc2NvcmUYBiABKAFIAogBARIeChF1bmlvbl9ub2lzZV9jaGFycxgHIAEoA0gDiAEBEhsKDmFydGlmYWN0X2NvdW50GAggASgDSASIAQESPwoHbWV0cmljcxgJIAEoCzIpLnR1cmJvLnJlc3VsdC52MS5RdWFsaXR5TWV0cmljc0Fubm90YXRpb25IBYgBARI0CgVzcGFucxgKIAMoCzIlLnR1cmJvLnJlc3VsdC52MS5TZWFyY2hTcGFuUXVhbGl0eVJvdxIbChNzZW50ZW5jZXNfbW9kZWxfcmVmGAsgASgJQg0KC19wcm92ZW5hbmNlQggKBl9lcnJvckIUChJfd29yc3Rfbm9pc2Vfc2NvcmVCFAoSX3VuaW9uX25vaXNlX2NoYXJzQhEKD19hcnRpZmFjdF9jb3VudEIKCghfbWV0cmljcyLVAQoRU2VhcmNoVmlld1F1YWxpdHkSNAoEcm9sZRgBIAEoDjImLnR1cmJvLnJlc3VsdC52MS5TZWFyY2hRdWFsaXR5Vmlld1JvbGUSDwoHdmlld19pZBgCIAEoDRIRCgl2aWV3X25hbWUYAyABKAkSEwoLdGV4dF9zaGEyNTYYBCABKAwSPwoMbWVhc3VyZW1lbnRzGAUgAygLMikudHVyYm8ucmVzdWx0LnYxLlNlYXJjaFF1YWxpdHlNZWFzdXJlbWVudBIQCgh0ZXh0X2xlbhgGIAEoDSK8BAoUU2VhcmNoUXVhbGl0eVN1bW1hcnkSOwoLbm9pc2Vfc3RhdGUYASABKA4yJi50dXJiby5yZXN1bHQudjEuU2VhcmNoQXNzZXNzbWVudFN0YXRlEj8KD2FydGlmYWN0c19zdGF0ZRgCIAEoDjImLnR1cmJvLnJlc3VsdC52MS5TZWFyY2hBc3Nlc3NtZW50U3RhdGUSQgoSdGV4dF9xdWFsaXR5X3N0YXRlGAMgASgOMiYudHVyYm8ucmVzdWx0LnYxLlNlYXJjaEFzc2Vzc21lbnRTdGF0ZRIZChF3b3JzdF9ub2lzZV9zY29yZRgEIAEoARIZChF1bmlvbl9ub2lzZV9jaGFycxgFIAEoAxIWCg5hcnRpZmFjdF9jb3VudBgGIAEoAxI/CgdtZXRyaWNzGAcgASgLMikudHVyYm8ucmVzdWx0LnYxLlF1YWxpdHlNZXRyaWNzQW5ub3RhdGlvbkgAiAEBEjUKC25vaXNlX2Vycm9yGAggASgLMhsudHVyYm8ucmVzdWx0LnYxLkxheWVyRXJyb3JIAYgBARI5Cg9hcnRpZmFjdHNfZXJyb3IYCSABKAsyGy50dXJiby5yZXN1bHQudjEuTGF5ZXJFcnJvckgCiAEBEjEKBXZpZXdzGAogAygLMiIudHVyYm8ucmVzdWx0LnYxLlNlYXJjaFZpZXdRdWFsaXR5QgoKCF9tZXRyaWNzQg4KDF9ub2lzZV9lcnJvckISChBfYXJ0aWZhY3RzX2Vycm9yIpUCChJTZWFyY2hMaW5rZWRFbnRpdHkSFAoMZW50aXR5X2luZGV4GAEgASgNEhIKCnNwYW5fc3RhcnQYAiABKA0SEAoIc3Bhbl9lbmQYAyABKA0SEwoLZW50aXR5X2tpbmQYBCABKAkSEgoFa2JfaWQYBSABKAlIAIgBARITCgtwcm92aWRlcl9pZBgGIAEoCRIWCg5jYW5vbmljYWxfbmFtZRgHIAEoCRIVCg1tYXRjaGVkX2FsaWFzGAggASgJEg0KBXNjb3JlGAkgASgBEhAKCHBvbGFyaXR5GAogASgJEhEKCWVwaXN0ZW1pYxgLIAEoCRIQCgNjdWUYDCABKAlIAYgBAUIICgZfa2JfaWRCBgoEX2N1ZSK9AQoWU2VhcmNoRW50aXR5UG9sYXJpdGllcxI1CghhZmZpcm1lZBgBIAMoCzIjLnR1cmJvLnJlc3VsdC52MS5TZWFyY2hMaW5rZWRFbnRpdHkSNAoHbmVnYXRlZBgCIAMoCzIjLnR1cmJvLnJlc3VsdC52MS5TZWFyY2hMaW5rZWRFbnRpdHkSNgoJdW5jZXJ0YWluGAMgAygLMiMudHVyYm8ucmVzdWx0LnYxLlNlYXJjaExpbmtlZEVudGl0eSL0BQoYU2VhcmNoRG9jdW1lbnRQcm9qZWN0aW9uEg4KBmRvY19pZBgBIAEoCRITCgt0YXJnZXRfdmlldxgCIAEoDRIwCgtvZmZzZXRfbW9kZRgDIAEoDjIbLnR1cmJvLnJlc3VsdC52MS5PZmZzZXRNb2RlEhcKD3RhcmdldF90ZXh0X2xlbhgEIAEoDRI7Cgpwcm92ZW5hbmNlGAUgASgLMicudHVyYm8ucmVzdWx0LnYxLlNlYXJjaFJlcGxheVByb3ZlbmFuY2USNQoJc2VudGVuY2VzGAYgAygLMiIudHVyYm8ucmVzdWx0LnYxLlNlYXJjaFNlbnRlbmNlUm93Ei8KBmNodW5rcxgHIAMoCzIfLnR1cmJvLnJlc3VsdC52MS5TZWFyY2hDaHVua1JvdxIzCgZ0b2tlbnMYCCADKAsyIy50dXJiby5yZXN1bHQudjEuU2VhcmNoTGV4aWNhbFRva2VuEkcKEG51bWVyaWNfdGVtcG9yYWwYCSABKAsyLS50dXJiby5yZXN1bHQudjEuU2VhcmNoTnVtZXJpY1RlbXBvcmFsQ29sdW1ucxI2Cg1nZW9fbG9jYXRpb25zGAogAygLMh8udHVyYm8ucmVzdWx0LnYxLlNlYXJjaEdlb1BvaW50EkYKFGNhdGVnb3JpZXNfc2VudGltZW50GAsgASgLMigudHVyYm8ucmVzdWx0LnYxLlNlYXJjaENhdGVnb3J5U2VudGltZW50EjYKB3F1YWxpdHkYDCABKAsyJS50dXJiby5yZXN1bHQudjEuU2VhcmNoUXVhbGl0eVN1bW1hcnkSOQoIZW50aXRpZXMYDSABKAsyJy50dXJiby5yZXN1bHQudjEuU2VhcmNoRW50aXR5UG9sYXJpdGllcxI+Cg9kb2N1bWVudF9za2V0Y2gYDiABKAsyIC50dXJiby5yZXN1bHQudjEuU2VhcmNoU2tldGNoUm93SACIAQFCEgoQX2RvY3VtZW50X3NrZXRjaCqvAQoVU2VhcmNoQXNzZXNzbWVudFN0YXRlEiYKIlNFQVJDSF9BU1NFU1NNRU5UX1NUQVRFX1VOQVNTRVNTRUQQABIkCiBTRUFSQ0hfQVNTRVNTTUVOVF9TVEFURV9BU1NFU1NFRBABEiIKHlNFQVJDSF9BU1NFU1NNRU5UX1NUQVRFX0ZBSUxFRBACEiQKIFNFQVJDSF9BU1NFU1NNRU5UX1NUQVRFX1dJVEhIRUxEEAMqkAEKFVNlYXJjaFF1YWxpdHlWaWV3Um9sZRIoCiRTRUFSQ0hfUVVBTElUWV9WSUVXX1JPTEVfVU5TUEVDSUZJRUQQABIlCiFTRUFSQ0hfUVVBTElUWV9WSUVXX1JPTEVfT1JJR0lOQUwQARImCiJTRUFSQ0hfUVVBTElUWV9WSUVXX1JPTEVfUkVXUklUVEVOEAIqxgEKEVNlYXJjaFF1YWxpdHlLaW5kEiMKH1NFQVJDSF9RVUFMSVRZX0tJTkRfVU5TUEVDSUZJRUQQABIdChlTRUFSQ0hfUVVBTElUWV9LSU5EX05PSVNFEAESIQodU0VBUkNIX1FVQUxJVFlfS0lORF9BUlRJRkFDVFMQAhIkCiBTRUFSQ0hfUVVBTElUWV9LSU5EX1RFWFRfUVVBTElUWRADEiQKIFNFQVJDSF9RVUFMSVRZX0tJTkRfU1BBTl9RVUFMSVRZEARiBnByb3RvMw", [file_turbo_typed_annotations]);
+  }
+});
 
 // demo/web/src/gen/turbo_analyze_query_pb.ts
-var file_turbo_analyze_query = /* @__PURE__ */ fileDesc("Chl0dXJib19hbmFseXplX3F1ZXJ5LnByb3RvEg90dXJiby5yZXN1bHQudjEiUgoVUXVlcnlTeW5vbnltUnVsZVByb3RvEg8KB3RyaWdnZXIYASADKAkSEQoJZXhwYW5zaW9uGAIgAygJEhUKDWJpZGlyZWN0aW9uYWwYAyABKAgiqAIKFlF1ZXJ5RmllbGRQcm9maWxlUHJvdG8SDQoFZmllbGQYASABKAkSPAoJdG9rZW5pemVyGAIgASgOMikudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5RmllbGRUb2tlbml6ZXJQcm90bxI2Cgl0ZXJtX2Zvcm0YAyABKA4yIy50dXJiby5yZXN1bHQudjEuUXVlcnlUZXJtRm9ybVByb3RvEhAKCGxhbmd1YWdlGAQgASgJEhYKDmtlZXBfaW52aXNpYmxlGAUgASgIEiUKHWluY2x1ZGVfc3RvcHdvcmRzX2luX3Jlc2lkdWFsGAYgASgIEjgKCHN5bm9ueW1zGAcgAygLMiYudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5U3lub255bVJ1bGVQcm90byKkAQoVUXVlcnlEZW5zZVRhcmdldFByb3RvEhEKCXRhcmdldF9pZBgBIAEoCRINCgVtb2RlbBgCIAEoCRIXCg9tYXRyeW9zaGthX2RpbXMYAyADKA0SGQoRdXNlX3Jlc2lkdWFsX3RleHQYBCABKAgSFwoPdHVyYm9xdWFudF9iaXRzGAUgASgNEhwKFHR1cmJvcXVhbnRfY2FsaWJyYXRlGAYgASgIIrkBChZRdWVyeVNwbGFkZVRhcmdldFByb3RvEhEKCXRhcmdldF9pZBgBIAEoCRINCgVtb2RlbBgCIAEoCRINCgV0b3BfaxgDIAEoDRINCgVmbG9vchgEIAEoAhITCgtpbXBhY3RfYml0cxgFIAEoDRIXCg9pbXBhY3RfY2xpcF9tYXgYBiABKAISFgoOZW1pdF90ZXJtX2tleXMYByABKAgSGQoRdXNlX3Jlc2lkdWFsX3RleHQYCCABKAgiigMKE0FuYWx5emVRdWVyeVJlcXVlc3QSDQoFcXVlcnkYASABKAkSLAoHb2Zmc2V0cxgCIAEoDjIbLnR1cmJvLnJlc3VsdC52MS5PZmZzZXRNb2RlEhgKEGRlZmF1bHRfbGFuZ3VhZ2UYAyABKAkSGgoScmVmZXJlbmNlX2RhdGVfaXNvGAQgASgJEj8KDmZpZWxkX3Byb2ZpbGVzGAUgAygLMicudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5RmllbGRQcm9maWxlUHJvdG8SPwoPZ2xvYmFsX3N5bm9ueW1zGAYgAygLMiYudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5U3lub255bVJ1bGVQcm90bxI9Cg1kZW5zZV90YXJnZXRzGAcgAygLMiYudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5RGVuc2VUYXJnZXRQcm90bxI/Cg5zcGxhZGVfdGFyZ2V0cxgIIAMoCzInLnR1cmJvLnJlc3VsdC52MS5RdWVyeVNwbGFkZVRhcmdldFByb3RvIq4BChVRdWVyeU9yZGluYWxUZXJtUHJvdG8SDAoEdGVybRgBIAEoCRIPCgdvcmRpbmFsGAIgASgNEg8KB3Bvc19sZW4YAyABKA0SEgoKc3Bhbl9zdGFydBgEIAEoDRIQCghzcGFuX2VuZBgFIAEoDRIPCgdzdXJmYWNlGAYgASgJEhMKC2lzX3N0b3B3b3JkGAcgASgIEhkKEWNvdmVyZWRfYnlfZmlsdGVyGAggASgIIpsBChZRdWVyeVN5bm9ueW1NYXRjaFByb3RvEhUKDXN0YXJ0X29yZGluYWwYASABKA0SEwoLZW5kX29yZGluYWwYAiABKA0SDwoHcG9zX2xlbhgDIAEoDRISCgpzcGFuX3N0YXJ0GAQgASgNEhAKCHNwYW5fZW5kGAUgASgNEg8KB3N1cmZhY2UYBiABKAkSDQoFdGVybXMYByADKAkinAIKE1F1ZXJ5RmllbGRQbGFuUHJvdG8SDQoFZmllbGQYASABKAkSHAoUdG90YWxfdG9rZW5fb3JkaW5hbHMYAiABKA0SIQoZZW1wdHlfbm9ybWFsaXplZF9vcmRpbmFscxgDIAMoDRI6CgpibTI1X3Rlcm1zGAQgAygLMiYudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5T3JkaW5hbFRlcm1Qcm90bxI+Cg5yZXNpZHVhbF90ZXJtcxgFIAMoCzImLnR1cmJvLnJlc3VsdC52MS5RdWVyeU9yZGluYWxUZXJtUHJvdG8SOQoIc3lub255bXMYBiADKAsyJy50dXJiby5yZXN1bHQudjEuUXVlcnlTeW5vbnltTWF0Y2hQcm90byKIAgoYUXVlcnlUZW1wb3JhbEZpbHRlclByb3RvEiAKE3N0YXJ0X2Vwb2NoX3NlY29uZHMYASABKANIAIgBARIeChFlbmRfZXBvY2hfc2Vjb25kcxgCIAEoA0gBiAEBEhgKC2R1cmF0aW9uX21zGAMgASgDSAKIAQESEgoKdmFsdWVfdGV4dBgEIAEoCRIMCgRraW5kGAUgASgJEg0KBWdyYWluGAYgASgJEg4KBm9yaWdpbhgHIAEoCRIRCglhbWJpZ3VvdXMYCCABKAhCFgoUX3N0YXJ0X2Vwb2NoX3NlY29uZHNCFAoSX2VuZF9lcG9jaF9zZWNvbmRzQg4KDF9kdXJhdGlvbl9tcyLwAQoVUXVlcnlNb25leUZpbHRlclByb3RvEhAKCGN1cnJlbmN5GAEgASgJEhQKDGRlY2ltYWxfdGV4dBgCIAEoCRISCgphbW91bnRfZjY0GAMgASgBEgsKA3BlchgEIAEoCRIZCgxlY2JfY3VycmVuY3kYBSABKAlIAIgBARIdChBlY2JfZGVjaW1hbF90ZXh0GAYgASgJSAGIAQESGwoOZWNiX2Ftb3VudF9mNjQYByABKAFIAogBAUIPCg1fZWNiX2N1cnJlbmN5QhMKEV9lY2JfZGVjaW1hbF90ZXh0QhEKD19lY2JfYW1vdW50X2Y2NCKmAQoYUXVlcnlRdWFudGl0eUZpbHRlclByb3RvEhQKDHdyaXR0ZW5fdW5pdBgBIAEoCRIcChR3cml0dGVuX2RlY2ltYWxfdGV4dBgCIAEoCRIUCgxzaV9iYXNlX3VuaXQYAyABKAkSFgoOc2lfcGxhaW5fdmFsdWUYBCABKAkSFAoMc2lfdmFsdWVfZjY0GAUgASgBEhIKCmlzX3BlcmNlbnQYBiABKAgiowIKFVF1ZXJ5UGxhY2VGaWx0ZXJQcm90bxIOCgZzb3VyY2UYASABKAkSEQoJcmVjb3JkX2lkGAIgASgJEhYKDmNhbm9uaWNhbF9uYW1lGAMgASgJEhQKDGNvdW50cnlfY29kZRgEIAEoCRITCgtjb250YWlubWVudBgFIAMoCRISCgpzcGluZV9wYXRoGAYgASgJEhUKDWZlYXR1cmVfY2xhc3MYByABKAkSEAoIbGF0aXR1ZGUYCCABKAESEQoJbG9uZ2l0dWRlGAkgASgBEiwKBGJib3gYCiABKAsyHi50dXJiby5yZXN1bHQudjEuU2VhcmNoR2VvQmJveBISCgpwb3B1bGF0aW9uGAsgASgDEhIKCmNvbmZpZGVuY2UYDCABKAEiSQoYUXVlcnlHbG9zc2FyeUZpbHRlclByb3RvEgoKAmlkGAEgASgJEgwKBHRlcm0YAiABKAkSEwoLZW50cnlfaW5kZXgYAyABKA0itAEKFlF1ZXJ5RW50aXR5RmlsdGVyUHJvdG8SEwoLZW50aXR5X3R5cGUYASABKAkSDQoFc2NvcmUYAiABKAESEgoFa2JfaWQYAyABKAlIAIgBARIYCgtwcm92aWRlcl9pZBgEIAEoCUgBiAEBEhsKDmNhbm9uaWNhbF9uYW1lGAUgASgJSAKIAQFCCAoGX2tiX2lkQg4KDF9wcm92aWRlcl9pZEIRCg9fY2Fub25pY2FsX25hbWUiswQKGlF1ZXJ5U3RydWN0dXJlZEZpbHRlclByb3RvEhIKCnNwYW5fc3RhcnQYASABKA0SEAoIc3Bhbl9lbmQYAiABKA0SGAoQdmFsdWVfc3Bhbl9zdGFydBgDIAEoDRIWCg52YWx1ZV9zcGFuX2VuZBgEIAEoDRIPCgdzdXJmYWNlGAUgASgJEhIKCmNvbXBhcmlzb24YBiABKAkSEAoIbGF5ZXJfaWQYByABKAkSEQoJYW5ub3RhdG9yGAggASgJEj0KCHRlbXBvcmFsGAkgASgLMikudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5VGVtcG9yYWxGaWx0ZXJQcm90b0gAEjcKBW1vbmV5GAogASgLMiYudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5TW9uZXlGaWx0ZXJQcm90b0gAEj0KCHF1YW50aXR5GAsgASgLMikudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5UXVhbnRpdHlGaWx0ZXJQcm90b0gAEjcKBXBsYWNlGAwgASgLMiYudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5UGxhY2VGaWx0ZXJQcm90b0gAEj0KCGdsb3NzYXJ5GA0gASgLMikudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5R2xvc3NhcnlGaWx0ZXJQcm90b0gAEjkKBmVudGl0eRgOIAEoCzInLnR1cmJvLnJlc3VsdC52MS5RdWVyeUVudGl0eUZpbHRlclByb3RvSABCCQoHcGF5bG9hZCKlAQoVUXVlcnlWZWN0b3JTbGljZVByb3RvEgsKA2RpbRgBIAEoDRIMCgRkYXRhGAIgASgMEhAKCGludl9ub3JtGAMgASgCEg4KBnNoYTI1NhgEIAEoDBIXCg90dXJib3F1YW50X2JpdHMYBSABKA0SHAoUdHVyYm9xdWFudF9jYWxpYnJhdGUYBiABKAgSGAoQdHVyYm9xdWFudF9jb2RlcxgHIAEoDCLGAQoVUXVlcnlEZW5zZVJlc3VsdFByb3RvEhEKCXRhcmdldF9pZBgBIAEoCRIoCgVtb2RlbBgCIAEoCzIZLnR1cmJvLnJlc3VsdC52MS5Nb2RlbFJlZhI0CgRmdWxsGAMgASgLMiYudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5VmVjdG9yU2xpY2VQcm90bxI6CgptYXRyeW9zaGthGAQgAygLMiYudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5VmVjdG9yU2xpY2VQcm90byLJAgoWUXVlcnlTcGxhZGVSZXN1bHRQcm90bxIRCgl0YXJnZXRfaWQYASABKAkSKAoFbW9kZWwYAiABKAsyGS50dXJiby5yZXN1bHQudjEuTW9kZWxSZWYSDwoHdGVybV9pZBgDIAMoDRIOCgZ3ZWlnaHQYBCADKAISEAoIaGFzX3NwYW4YBSADKAgSEgoKc3Bhbl9zdGFydBgGIAMoDRIQCghzcGFuX2VuZBgHIAMoDRITCgtpbXBhY3RfYml0cxgIIAEoDRIOCgZpbXBhY3QYCSADKA0SFAoMaW1wYWN0X3NjYWxlGAogASgCEhcKD2ltcGFjdF9jbGlwX21heBgLIAEoAhIZChFsMV9yb3VuZGluZ19ib3VuZBgMIAEoARIXCg9kb3Rfc2xhY2tfYm91bmQYDSABKAESEQoJdGVybV9rZXlzGA4gAygJIs0DChRBbmFseXplUXVlcnlSZXNwb25zZRINCgVxdWVyeRgBIAEoCRIsCgdvZmZzZXRzGAIgASgOMhsudHVyYm8ucmVzdWx0LnYxLk9mZnNldE1vZGUSGQoRZGV0ZWN0ZWRfbGFuZ3VhZ2UYAyABKAkSFgoObGFuZ3VhZ2Vfc2NvcmUYBCABKAESNAoGZmllbGRzGAUgAygLMiQudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5RmllbGRQbGFuUHJvdG8SPAoHZmlsdGVycxgGIAMoCzIrLnR1cmJvLnJlc3VsdC52MS5RdWVyeVN0cnVjdHVyZWRGaWx0ZXJQcm90bxI+Cg5yZXNpZHVhbF90ZXJtcxgHIAMoCzImLnR1cmJvLnJlc3VsdC52MS5RdWVyeU9yZGluYWxUZXJtUHJvdG8SEQoJZnJlZV90ZXh0GAggASgJEj0KDWRlbnNlX3Jlc3VsdHMYCSADKAsyJi50dXJiby5yZXN1bHQudjEuUXVlcnlEZW5zZVJlc3VsdFByb3RvEj8KDnNwbGFkZV9yZXN1bHRzGAogAygLMicudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5U3BsYWRlUmVzdWx0UHJvdG8qYAoYUXVlcnlGaWVsZFRva2VuaXplclByb3RvEh4KGlFVRVJZX0ZJRUxEX1RPS0VOSVpFUl9XT1JEEAASJAogUVVFUllfRklFTERfVE9LRU5JWkVSX1dISVRFU1BBQ0UQASqCAQoSUXVlcnlUZXJtRm9ybVByb3RvEhgKFFFVRVJZX1RFUk1fRk9STV9TVEVNEAASGgoWUVVFUllfVEVSTV9GT1JNX0ZPTERFRBABEhsKF1FVRVJZX1RFUk1fRk9STV9TVVJGQUNFEAISGQoVUVVFUllfVEVSTV9GT1JNX0xFTU1BEANiBnByb3RvMw", [file_turbo_typed_annotations, file_turbo_search_projection]);
+var file_turbo_analyze_query;
+var init_turbo_analyze_query_pb = __esm({
+  "demo/web/src/gen/turbo_analyze_query_pb.ts"() {
+    "use strict";
+    init_codegenv2();
+    init_turbo_typed_annotations_pb();
+    init_turbo_search_projection_pb();
+    file_turbo_analyze_query = /* @__PURE__ */ fileDesc("Chl0dXJib19hbmFseXplX3F1ZXJ5LnByb3RvEg90dXJiby5yZXN1bHQudjEiUgoVUXVlcnlTeW5vbnltUnVsZVByb3RvEg8KB3RyaWdnZXIYASADKAkSEQoJZXhwYW5zaW9uGAIgAygJEhUKDWJpZGlyZWN0aW9uYWwYAyABKAgiqAIKFlF1ZXJ5RmllbGRQcm9maWxlUHJvdG8SDQoFZmllbGQYASABKAkSPAoJdG9rZW5pemVyGAIgASgOMikudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5RmllbGRUb2tlbml6ZXJQcm90bxI2Cgl0ZXJtX2Zvcm0YAyABKA4yIy50dXJiby5yZXN1bHQudjEuUXVlcnlUZXJtRm9ybVByb3RvEhAKCGxhbmd1YWdlGAQgASgJEhYKDmtlZXBfaW52aXNpYmxlGAUgASgIEiUKHWluY2x1ZGVfc3RvcHdvcmRzX2luX3Jlc2lkdWFsGAYgASgIEjgKCHN5bm9ueW1zGAcgAygLMiYudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5U3lub255bVJ1bGVQcm90byKkAQoVUXVlcnlEZW5zZVRhcmdldFByb3RvEhEKCXRhcmdldF9pZBgBIAEoCRINCgVtb2RlbBgCIAEoCRIXCg9tYXRyeW9zaGthX2RpbXMYAyADKA0SGQoRdXNlX3Jlc2lkdWFsX3RleHQYBCABKAgSFwoPdHVyYm9xdWFudF9iaXRzGAUgASgNEhwKFHR1cmJvcXVhbnRfY2FsaWJyYXRlGAYgASgIIrkBChZRdWVyeVNwbGFkZVRhcmdldFByb3RvEhEKCXRhcmdldF9pZBgBIAEoCRINCgVtb2RlbBgCIAEoCRINCgV0b3BfaxgDIAEoDRINCgVmbG9vchgEIAEoAhITCgtpbXBhY3RfYml0cxgFIAEoDRIXCg9pbXBhY3RfY2xpcF9tYXgYBiABKAISFgoOZW1pdF90ZXJtX2tleXMYByABKAgSGQoRdXNlX3Jlc2lkdWFsX3RleHQYCCABKAgiigMKE0FuYWx5emVRdWVyeVJlcXVlc3QSDQoFcXVlcnkYASABKAkSLAoHb2Zmc2V0cxgCIAEoDjIbLnR1cmJvLnJlc3VsdC52MS5PZmZzZXRNb2RlEhgKEGRlZmF1bHRfbGFuZ3VhZ2UYAyABKAkSGgoScmVmZXJlbmNlX2RhdGVfaXNvGAQgASgJEj8KDmZpZWxkX3Byb2ZpbGVzGAUgAygLMicudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5RmllbGRQcm9maWxlUHJvdG8SPwoPZ2xvYmFsX3N5bm9ueW1zGAYgAygLMiYudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5U3lub255bVJ1bGVQcm90bxI9Cg1kZW5zZV90YXJnZXRzGAcgAygLMiYudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5RGVuc2VUYXJnZXRQcm90bxI/Cg5zcGxhZGVfdGFyZ2V0cxgIIAMoCzInLnR1cmJvLnJlc3VsdC52MS5RdWVyeVNwbGFkZVRhcmdldFByb3RvIq4BChVRdWVyeU9yZGluYWxUZXJtUHJvdG8SDAoEdGVybRgBIAEoCRIPCgdvcmRpbmFsGAIgASgNEg8KB3Bvc19sZW4YAyABKA0SEgoKc3Bhbl9zdGFydBgEIAEoDRIQCghzcGFuX2VuZBgFIAEoDRIPCgdzdXJmYWNlGAYgASgJEhMKC2lzX3N0b3B3b3JkGAcgASgIEhkKEWNvdmVyZWRfYnlfZmlsdGVyGAggASgIIpsBChZRdWVyeVN5bm9ueW1NYXRjaFByb3RvEhUKDXN0YXJ0X29yZGluYWwYASABKA0SEwoLZW5kX29yZGluYWwYAiABKA0SDwoHcG9zX2xlbhgDIAEoDRISCgpzcGFuX3N0YXJ0GAQgASgNEhAKCHNwYW5fZW5kGAUgASgNEg8KB3N1cmZhY2UYBiABKAkSDQoFdGVybXMYByADKAkinAIKE1F1ZXJ5RmllbGRQbGFuUHJvdG8SDQoFZmllbGQYASABKAkSHAoUdG90YWxfdG9rZW5fb3JkaW5hbHMYAiABKA0SIQoZZW1wdHlfbm9ybWFsaXplZF9vcmRpbmFscxgDIAMoDRI6CgpibTI1X3Rlcm1zGAQgAygLMiYudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5T3JkaW5hbFRlcm1Qcm90bxI+Cg5yZXNpZHVhbF90ZXJtcxgFIAMoCzImLnR1cmJvLnJlc3VsdC52MS5RdWVyeU9yZGluYWxUZXJtUHJvdG8SOQoIc3lub255bXMYBiADKAsyJy50dXJiby5yZXN1bHQudjEuUXVlcnlTeW5vbnltTWF0Y2hQcm90byKIAgoYUXVlcnlUZW1wb3JhbEZpbHRlclByb3RvEiAKE3N0YXJ0X2Vwb2NoX3NlY29uZHMYASABKANIAIgBARIeChFlbmRfZXBvY2hfc2Vjb25kcxgCIAEoA0gBiAEBEhgKC2R1cmF0aW9uX21zGAMgASgDSAKIAQESEgoKdmFsdWVfdGV4dBgEIAEoCRIMCgRraW5kGAUgASgJEg0KBWdyYWluGAYgASgJEg4KBm9yaWdpbhgHIAEoCRIRCglhbWJpZ3VvdXMYCCABKAhCFgoUX3N0YXJ0X2Vwb2NoX3NlY29uZHNCFAoSX2VuZF9lcG9jaF9zZWNvbmRzQg4KDF9kdXJhdGlvbl9tcyLwAQoVUXVlcnlNb25leUZpbHRlclByb3RvEhAKCGN1cnJlbmN5GAEgASgJEhQKDGRlY2ltYWxfdGV4dBgCIAEoCRISCgphbW91bnRfZjY0GAMgASgBEgsKA3BlchgEIAEoCRIZCgxlY2JfY3VycmVuY3kYBSABKAlIAIgBARIdChBlY2JfZGVjaW1hbF90ZXh0GAYgASgJSAGIAQESGwoOZWNiX2Ftb3VudF9mNjQYByABKAFIAogBAUIPCg1fZWNiX2N1cnJlbmN5QhMKEV9lY2JfZGVjaW1hbF90ZXh0QhEKD19lY2JfYW1vdW50X2Y2NCKmAQoYUXVlcnlRdWFudGl0eUZpbHRlclByb3RvEhQKDHdyaXR0ZW5fdW5pdBgBIAEoCRIcChR3cml0dGVuX2RlY2ltYWxfdGV4dBgCIAEoCRIUCgxzaV9iYXNlX3VuaXQYAyABKAkSFgoOc2lfcGxhaW5fdmFsdWUYBCABKAkSFAoMc2lfdmFsdWVfZjY0GAUgASgBEhIKCmlzX3BlcmNlbnQYBiABKAgiowIKFVF1ZXJ5UGxhY2VGaWx0ZXJQcm90bxIOCgZzb3VyY2UYASABKAkSEQoJcmVjb3JkX2lkGAIgASgJEhYKDmNhbm9uaWNhbF9uYW1lGAMgASgJEhQKDGNvdW50cnlfY29kZRgEIAEoCRITCgtjb250YWlubWVudBgFIAMoCRISCgpzcGluZV9wYXRoGAYgASgJEhUKDWZlYXR1cmVfY2xhc3MYByABKAkSEAoIbGF0aXR1ZGUYCCABKAESEQoJbG9uZ2l0dWRlGAkgASgBEiwKBGJib3gYCiABKAsyHi50dXJiby5yZXN1bHQudjEuU2VhcmNoR2VvQmJveBISCgpwb3B1bGF0aW9uGAsgASgDEhIKCmNvbmZpZGVuY2UYDCABKAEiSQoYUXVlcnlHbG9zc2FyeUZpbHRlclByb3RvEgoKAmlkGAEgASgJEgwKBHRlcm0YAiABKAkSEwoLZW50cnlfaW5kZXgYAyABKA0itAEKFlF1ZXJ5RW50aXR5RmlsdGVyUHJvdG8SEwoLZW50aXR5X3R5cGUYASABKAkSDQoFc2NvcmUYAiABKAESEgoFa2JfaWQYAyABKAlIAIgBARIYCgtwcm92aWRlcl9pZBgEIAEoCUgBiAEBEhsKDmNhbm9uaWNhbF9uYW1lGAUgASgJSAKIAQFCCAoGX2tiX2lkQg4KDF9wcm92aWRlcl9pZEIRCg9fY2Fub25pY2FsX25hbWUiswQKGlF1ZXJ5U3RydWN0dXJlZEZpbHRlclByb3RvEhIKCnNwYW5fc3RhcnQYASABKA0SEAoIc3Bhbl9lbmQYAiABKA0SGAoQdmFsdWVfc3Bhbl9zdGFydBgDIAEoDRIWCg52YWx1ZV9zcGFuX2VuZBgEIAEoDRIPCgdzdXJmYWNlGAUgASgJEhIKCmNvbXBhcmlzb24YBiABKAkSEAoIbGF5ZXJfaWQYByABKAkSEQoJYW5ub3RhdG9yGAggASgJEj0KCHRlbXBvcmFsGAkgASgLMikudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5VGVtcG9yYWxGaWx0ZXJQcm90b0gAEjcKBW1vbmV5GAogASgLMiYudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5TW9uZXlGaWx0ZXJQcm90b0gAEj0KCHF1YW50aXR5GAsgASgLMikudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5UXVhbnRpdHlGaWx0ZXJQcm90b0gAEjcKBXBsYWNlGAwgASgLMiYudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5UGxhY2VGaWx0ZXJQcm90b0gAEj0KCGdsb3NzYXJ5GA0gASgLMikudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5R2xvc3NhcnlGaWx0ZXJQcm90b0gAEjkKBmVudGl0eRgOIAEoCzInLnR1cmJvLnJlc3VsdC52MS5RdWVyeUVudGl0eUZpbHRlclByb3RvSABCCQoHcGF5bG9hZCKlAQoVUXVlcnlWZWN0b3JTbGljZVByb3RvEgsKA2RpbRgBIAEoDRIMCgRkYXRhGAIgASgMEhAKCGludl9ub3JtGAMgASgCEg4KBnNoYTI1NhgEIAEoDBIXCg90dXJib3F1YW50X2JpdHMYBSABKA0SHAoUdHVyYm9xdWFudF9jYWxpYnJhdGUYBiABKAgSGAoQdHVyYm9xdWFudF9jb2RlcxgHIAEoDCLGAQoVUXVlcnlEZW5zZVJlc3VsdFByb3RvEhEKCXRhcmdldF9pZBgBIAEoCRIoCgVtb2RlbBgCIAEoCzIZLnR1cmJvLnJlc3VsdC52MS5Nb2RlbFJlZhI0CgRmdWxsGAMgASgLMiYudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5VmVjdG9yU2xpY2VQcm90bxI6CgptYXRyeW9zaGthGAQgAygLMiYudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5VmVjdG9yU2xpY2VQcm90byLJAgoWUXVlcnlTcGxhZGVSZXN1bHRQcm90bxIRCgl0YXJnZXRfaWQYASABKAkSKAoFbW9kZWwYAiABKAsyGS50dXJiby5yZXN1bHQudjEuTW9kZWxSZWYSDwoHdGVybV9pZBgDIAMoDRIOCgZ3ZWlnaHQYBCADKAISEAoIaGFzX3NwYW4YBSADKAgSEgoKc3Bhbl9zdGFydBgGIAMoDRIQCghzcGFuX2VuZBgHIAMoDRITCgtpbXBhY3RfYml0cxgIIAEoDRIOCgZpbXBhY3QYCSADKA0SFAoMaW1wYWN0X3NjYWxlGAogASgCEhcKD2ltcGFjdF9jbGlwX21heBgLIAEoAhIZChFsMV9yb3VuZGluZ19ib3VuZBgMIAEoARIXCg9kb3Rfc2xhY2tfYm91bmQYDSABKAESEQoJdGVybV9rZXlzGA4gAygJIs0DChRBbmFseXplUXVlcnlSZXNwb25zZRINCgVxdWVyeRgBIAEoCRIsCgdvZmZzZXRzGAIgASgOMhsudHVyYm8ucmVzdWx0LnYxLk9mZnNldE1vZGUSGQoRZGV0ZWN0ZWRfbGFuZ3VhZ2UYAyABKAkSFgoObGFuZ3VhZ2Vfc2NvcmUYBCABKAESNAoGZmllbGRzGAUgAygLMiQudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5RmllbGRQbGFuUHJvdG8SPAoHZmlsdGVycxgGIAMoCzIrLnR1cmJvLnJlc3VsdC52MS5RdWVyeVN0cnVjdHVyZWRGaWx0ZXJQcm90bxI+Cg5yZXNpZHVhbF90ZXJtcxgHIAMoCzImLnR1cmJvLnJlc3VsdC52MS5RdWVyeU9yZGluYWxUZXJtUHJvdG8SEQoJZnJlZV90ZXh0GAggASgJEj0KDWRlbnNlX3Jlc3VsdHMYCSADKAsyJi50dXJiby5yZXN1bHQudjEuUXVlcnlEZW5zZVJlc3VsdFByb3RvEj8KDnNwbGFkZV9yZXN1bHRzGAogAygLMicudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5U3BsYWRlUmVzdWx0UHJvdG8qYAoYUXVlcnlGaWVsZFRva2VuaXplclByb3RvEh4KGlFVRVJZX0ZJRUxEX1RPS0VOSVpFUl9XT1JEEAASJAogUVVFUllfRklFTERfVE9LRU5JWkVSX1dISVRFU1BBQ0UQASqCAQoSUXVlcnlUZXJtRm9ybVByb3RvEhgKFFFVRVJZX1RFUk1fRk9STV9TVEVNEAASGgoWUVVFUllfVEVSTV9GT1JNX0ZPTERFRBABEhsKF1FVRVJZX1RFUk1fRk9STV9TVVJGQUNFEAISGQoVUVVFUllfVEVSTV9GT1JNX0xFTU1BEANiBnByb3RvMw", [file_turbo_typed_annotations, file_turbo_search_projection]);
+  }
+});
 
 // demo/web/src/gen/turbo_rerank_highlight_pb.ts
-var file_turbo_rerank_highlight = /* @__PURE__ */ fileDesc("Chx0dXJib19yZXJhbmtfaGlnaGxpZ2h0LnByb3RvEg90dXJiby5yZXN1bHQudjEiOAoUUmVyYW5rUGxhdHRTcGVjUHJvdG8SDQoFc2xvcGUYASABKAESEQoJaW50ZXJjZXB0GAIgASgBIjcKF1JlcmFua0lzb3RvbmljU3BlY1Byb3RvEg0KBXVwcGVyGAEgAygBEg0KBXZhbHVlGAIgAygBIvIBChpSZXJhbmtDYWxpYnJhdGlvblNwZWNQcm90bxIVCgt0ZW1wZXJhdHVyZRgBIAEoAUgAEjYKBXBsYXR0GAIgASgLMiUudHVyYm8ucmVzdWx0LnYxLlJlcmFua1BsYXR0U3BlY1Byb3RvSAASPAoIaXNvdG9uaWMYAyABKAsyKC50dXJiby5yZXN1bHQudjEuUmVyYW5rSXNvdG9uaWNTcGVjUHJvdG9IABIXCg10Y2FsX2FydGlmYWN0GAQgASgMSAASDgoGZG9tYWluGAUgASgJEhYKDmluZmVyZW5jZV9oYXNoGAYgASgEQgYKBGtpbmQiiAEKGVJlcmFua0NhbmRpZGF0ZUlucHV0UHJvdG8SDgoGZG9jX2lkGAEgASgJEgwKBHRleHQYAiABKAkSFQoNcGFyZW50X29mZnNldBgDIAEoBBIbChNzZW50ZW5jZV9zcGFuX3N0YXJ0GAQgAygNEhkKEXNlbnRlbmNlX3NwYW5fZW5kGAUgAygNIvgEChlSZXJhbmtBbmRIaWdobGlnaHRSZXF1ZXN0Eg0KBXF1ZXJ5GAEgASgJEhQKDHJlcmFua19tb2RlbBgCIAEoCRITCgtlbWJlZF9tb2RlbBgDIAEoCRIQCghxYV9tb2RlbBgEIAEoCRI+CgpjYW5kaWRhdGVzGAUgAygLMioudHVyYm8ucmVzdWx0LnYxLlJlcmFua0NhbmRpZGF0ZUlucHV0UHJvdG8SLAoHb2Zmc2V0cxgGIAEoDjIbLnR1cmJvLnJlc3VsdC52MS5PZmZzZXRNb2RlEkAKC2NhbGlicmF0aW9uGAcgASgLMisudHVyYm8ucmVzdWx0LnYxLlJlcmFua0NhbGlicmF0aW9uU3BlY1Byb3RvEjwKDmhpZ2hsaWdodF9tb2RlGAggASgOMiQudHVyYm8ucmVzdWx0LnYxLlJlcmFua0hpZ2hsaWdodE1vZGUSFwoPaGlnaGxpZ2h0X3RvcF9rGAkgASgNEiIKGm1heF9zbmlwcGV0c19wZXJfY2FuZGlkYXRlGAogASgNEhAKCGxhbmd1YWdlGAsgASgJEhQKDHF1ZXJ5X3Rva2VucxgMIAEoDRISCgptYXhfdG9rZW5zGA0gASgNEg4KBnN0cmlkZRgOIAEoDRIZChFtYXhfYW5zd2VyX3Rva2VucxgPIAEoDRIeChFxYV9udWxsX3RocmVzaG9sZBgQIAEoAUgAiAEBEg0KBXRvcF9uGBEgASgNEiAKE2hpZ2hsaWdodF9taW5fc2NvcmUYEiABKAFIAYgBAUIUChJfcWFfbnVsbF90aHJlc2hvbGRCFgoUX2hpZ2hsaWdodF9taW5fc2NvcmUilgEKGlNlbWFudGljSGlnaGxpZ2h0U3BhblByb3RvEhIKCnNwYW5fc3RhcnQYASABKA0SEAoIc3Bhbl9lbmQYAiABKA0SGQoRcGFyZW50X3NwYW5fc3RhcnQYAyABKAQSFwoPcGFyZW50X3NwYW5fZW5kGAQgASgEEg0KBXNjb3JlGAUgASgBEg8KB3N1cmZhY2UYBiABKAkitwIKFlJlcmFua2VkQ2FuZGlkYXRlUHJvdG8SEwoLaW5wdXRfaW5kZXgYASABKA0SDgoGZG9jX2lkGAIgASgJEhEKCXJhd19sb2dpdBgDIAEoAhIeChZjYWxpYnJhdGVkX3Byb2JhYmlsaXR5GAQgASgBEh4KEWNvbmZvcm1hbF9wX3ZhbHVlGAUgASgBSACIAQESPwoKaGlnaGxpZ2h0cxgGIAMoCzIrLnR1cmJvLnJlc3VsdC52MS5TZW1hbnRpY0hpZ2hsaWdodFNwYW5Qcm90bxIUCgxxYV9hYnN0YWluZWQYByABKAgSIAoTcWFfbnVsbF9wcm9iYWJpbGl0eRgIIAEoAUgBiAEBQhQKEl9jb25mb3JtYWxfcF92YWx1ZUIWChRfcWFfbnVsbF9wcm9iYWJpbGl0eSKuAgoaUmVyYW5rQW5kSGlnaGxpZ2h0UmVzcG9uc2USDQoFcXVlcnkYASABKAkSLwoMcmVyYW5rX21vZGVsGAIgASgLMhkudHVyYm8ucmVzdWx0LnYxLk1vZGVsUmVmEjcKD2hpZ2hsaWdodF9tb2RlbBgDIAEoCzIZLnR1cmJvLnJlc3VsdC52MS5Nb2RlbFJlZkgAiAEBEiwKB29mZnNldHMYBCABKA4yGy50dXJiby5yZXN1bHQudjEuT2Zmc2V0TW9kZRI4CgdyZXN1bHRzGAUgAygLMicudHVyYm8ucmVzdWx0LnYxLlJlcmFua2VkQ2FuZGlkYXRlUHJvdG8SGwoTcmVyYW5rX2lucHV0X3Rva2VucxgGIAEoBEISChBfaGlnaGxpZ2h0X21vZGVsKs4BChNSZXJhbmtIaWdobGlnaHRNb2RlEh4KGlJFUkFOS19ISUdITElHSFRfTU9ERV9BVVRPEAASKAokUkVSQU5LX0hJR0hMSUdIVF9NT0RFX1NVQldPUkRfTUFYU0lNEAESJAogUkVSQU5LX0hJR0hMSUdIVF9NT0RFX1JBTkdFX1BPT0wQAhInCiNSRVJBTktfSElHSExJR0hUX01PREVfRVhUUkFDVElWRV9RQRADEh4KGlJFUkFOS19ISUdITElHSFRfTU9ERV9OT05FEARiBnByb3RvMw", [file_turbo_typed_annotations]);
+var file_turbo_rerank_highlight;
+var init_turbo_rerank_highlight_pb = __esm({
+  "demo/web/src/gen/turbo_rerank_highlight_pb.ts"() {
+    "use strict";
+    init_codegenv2();
+    init_turbo_typed_annotations_pb();
+    file_turbo_rerank_highlight = /* @__PURE__ */ fileDesc("Chx0dXJib19yZXJhbmtfaGlnaGxpZ2h0LnByb3RvEg90dXJiby5yZXN1bHQudjEiOAoUUmVyYW5rUGxhdHRTcGVjUHJvdG8SDQoFc2xvcGUYASABKAESEQoJaW50ZXJjZXB0GAIgASgBIjcKF1JlcmFua0lzb3RvbmljU3BlY1Byb3RvEg0KBXVwcGVyGAEgAygBEg0KBXZhbHVlGAIgAygBIvIBChpSZXJhbmtDYWxpYnJhdGlvblNwZWNQcm90bxIVCgt0ZW1wZXJhdHVyZRgBIAEoAUgAEjYKBXBsYXR0GAIgASgLMiUudHVyYm8ucmVzdWx0LnYxLlJlcmFua1BsYXR0U3BlY1Byb3RvSAASPAoIaXNvdG9uaWMYAyABKAsyKC50dXJiby5yZXN1bHQudjEuUmVyYW5rSXNvdG9uaWNTcGVjUHJvdG9IABIXCg10Y2FsX2FydGlmYWN0GAQgASgMSAASDgoGZG9tYWluGAUgASgJEhYKDmluZmVyZW5jZV9oYXNoGAYgASgEQgYKBGtpbmQiiAEKGVJlcmFua0NhbmRpZGF0ZUlucHV0UHJvdG8SDgoGZG9jX2lkGAEgASgJEgwKBHRleHQYAiABKAkSFQoNcGFyZW50X29mZnNldBgDIAEoBBIbChNzZW50ZW5jZV9zcGFuX3N0YXJ0GAQgAygNEhkKEXNlbnRlbmNlX3NwYW5fZW5kGAUgAygNIvgEChlSZXJhbmtBbmRIaWdobGlnaHRSZXF1ZXN0Eg0KBXF1ZXJ5GAEgASgJEhQKDHJlcmFua19tb2RlbBgCIAEoCRITCgtlbWJlZF9tb2RlbBgDIAEoCRIQCghxYV9tb2RlbBgEIAEoCRI+CgpjYW5kaWRhdGVzGAUgAygLMioudHVyYm8ucmVzdWx0LnYxLlJlcmFua0NhbmRpZGF0ZUlucHV0UHJvdG8SLAoHb2Zmc2V0cxgGIAEoDjIbLnR1cmJvLnJlc3VsdC52MS5PZmZzZXRNb2RlEkAKC2NhbGlicmF0aW9uGAcgASgLMisudHVyYm8ucmVzdWx0LnYxLlJlcmFua0NhbGlicmF0aW9uU3BlY1Byb3RvEjwKDmhpZ2hsaWdodF9tb2RlGAggASgOMiQudHVyYm8ucmVzdWx0LnYxLlJlcmFua0hpZ2hsaWdodE1vZGUSFwoPaGlnaGxpZ2h0X3RvcF9rGAkgASgNEiIKGm1heF9zbmlwcGV0c19wZXJfY2FuZGlkYXRlGAogASgNEhAKCGxhbmd1YWdlGAsgASgJEhQKDHF1ZXJ5X3Rva2VucxgMIAEoDRISCgptYXhfdG9rZW5zGA0gASgNEg4KBnN0cmlkZRgOIAEoDRIZChFtYXhfYW5zd2VyX3Rva2VucxgPIAEoDRIeChFxYV9udWxsX3RocmVzaG9sZBgQIAEoAUgAiAEBEg0KBXRvcF9uGBEgASgNEiAKE2hpZ2hsaWdodF9taW5fc2NvcmUYEiABKAFIAYgBAUIUChJfcWFfbnVsbF90aHJlc2hvbGRCFgoUX2hpZ2hsaWdodF9taW5fc2NvcmUilgEKGlNlbWFudGljSGlnaGxpZ2h0U3BhblByb3RvEhIKCnNwYW5fc3RhcnQYASABKA0SEAoIc3Bhbl9lbmQYAiABKA0SGQoRcGFyZW50X3NwYW5fc3RhcnQYAyABKAQSFwoPcGFyZW50X3NwYW5fZW5kGAQgASgEEg0KBXNjb3JlGAUgASgBEg8KB3N1cmZhY2UYBiABKAkitwIKFlJlcmFua2VkQ2FuZGlkYXRlUHJvdG8SEwoLaW5wdXRfaW5kZXgYASABKA0SDgoGZG9jX2lkGAIgASgJEhEKCXJhd19sb2dpdBgDIAEoAhIeChZjYWxpYnJhdGVkX3Byb2JhYmlsaXR5GAQgASgBEh4KEWNvbmZvcm1hbF9wX3ZhbHVlGAUgASgBSACIAQESPwoKaGlnaGxpZ2h0cxgGIAMoCzIrLnR1cmJvLnJlc3VsdC52MS5TZW1hbnRpY0hpZ2hsaWdodFNwYW5Qcm90bxIUCgxxYV9hYnN0YWluZWQYByABKAgSIAoTcWFfbnVsbF9wcm9iYWJpbGl0eRgIIAEoAUgBiAEBQhQKEl9jb25mb3JtYWxfcF92YWx1ZUIWChRfcWFfbnVsbF9wcm9iYWJpbGl0eSKuAgoaUmVyYW5rQW5kSGlnaGxpZ2h0UmVzcG9uc2USDQoFcXVlcnkYASABKAkSLwoMcmVyYW5rX21vZGVsGAIgASgLMhkudHVyYm8ucmVzdWx0LnYxLk1vZGVsUmVmEjcKD2hpZ2hsaWdodF9tb2RlbBgDIAEoCzIZLnR1cmJvLnJlc3VsdC52MS5Nb2RlbFJlZkgAiAEBEiwKB29mZnNldHMYBCABKA4yGy50dXJiby5yZXN1bHQudjEuT2Zmc2V0TW9kZRI4CgdyZXN1bHRzGAUgAygLMicudHVyYm8ucmVzdWx0LnYxLlJlcmFua2VkQ2FuZGlkYXRlUHJvdG8SGwoTcmVyYW5rX2lucHV0X3Rva2VucxgGIAEoBEISChBfaGlnaGxpZ2h0X21vZGVsKs4BChNSZXJhbmtIaWdobGlnaHRNb2RlEh4KGlJFUkFOS19ISUdITElHSFRfTU9ERV9BVVRPEAASKAokUkVSQU5LX0hJR0hMSUdIVF9NT0RFX1NVQldPUkRfTUFYU0lNEAESJAogUkVSQU5LX0hJR0hMSUdIVF9NT0RFX1JBTkdFX1BPT0wQAhInCiNSRVJBTktfSElHSExJR0hUX01PREVfRVhUUkFDVElWRV9RQRADEh4KGlJFUkFOS19ISUdITElHSFRfTU9ERV9OT05FEARiBnByb3RvMw", [file_turbo_typed_annotations]);
+  }
+});
 
 // demo/web/src/gen/turbo_pii_policy_pb.ts
-var file_turbo_pii_policy = /* @__PURE__ */ fileDesc("ChZ0dXJib19waWlfcG9saWN5LnByb3RvEg90dXJiby5yZXN1bHQudjEi8wIKD1JlZGFjdGlvblBvbGljeRIKCgJpZBgBIAEoCRIQCghyZXZpc2lvbhgCIAEoBBIUCgxjdXN0b21fa2luZHMYAyADKAkSMAoKa2luZF9ydWxlcxgEIAMoCzIcLnR1cmJvLnJlc3VsdC52MS5QaWlLaW5kUnVsZRI9ChBkZWZhdWx0X3N0cmF0ZWd5GAUgASgLMiMudHVyYm8ucmVzdWx0LnYxLlBpaURlZmF1bHRTdHJhdGVneRIsCgVhbGxvdxgGIAEoCzIdLnR1cmJvLnJlc3VsdC52MS5QaWlBbGxvd0xpc3QSKgoEZGVueRgHIAMoCzIcLnR1cmJvLnJlc3VsdC52MS5QaWlEZW55TGlzdBJAChJjdXN0b21faWRlbnRpZmllcnMYCCADKAsyJC50dXJiby5yZXN1bHQudjEuUGlpQ3VzdG9tSWRlbnRpZmllchIfChdyZWRhY3RfYW5kX2ZsYWdfdW5rbm93bhgJIAEoCCLMAgoLUGlpS2luZFJ1bGUSDwoHcnVsZV9pZBgBIAEoCRIpCgRraW5kGAIgASgLMhsudHVyYm8ucmVzdWx0LnYxLlBpaUtpbmRSZWYSLAoFc3RhdGUYAyABKA4yHS50dXJiby5yZXN1bHQudjEuUGlpUnVsZVN0YXRlEjUKCnN0cmF0ZWdpZXMYBCADKAsyIS50dXJiby5yZXN1bHQudjEuUGlpU3RyYXRlZ3lFbnRyeRIsCgVhbGxvdxgFIAEoCzIdLnR1cmJvLnJlc3VsdC52MS5QaWlBbGxvd0xpc3QSMQoGbGFiZWxzGAYgASgLMiEudHVyYm8ucmVzdWx0LnYxLlBpaUxhYmVsT3ZlcnJpZGUSOwoPcmVsZWFzZV9jZWlsaW5nGAcgASgLMiIudHVyYm8ucmVzdWx0LnYxLlBpaVJlbGVhc2VDZWlsaW5nIkEKEVBpaVJlbGVhc2VDZWlsaW5nEiwKBWZvcm1zGAEgAygOMh0udHVyYm8ucmVzdWx0LnYxLlBpaVZhbHVlRm9ybSJ5ChBQaWlMYWJlbE92ZXJyaWRlEjkKC3JlcXVpcmVtZW50GAEgASgOMiQudHVyYm8ucmVzdWx0LnYxLlBpaUxhYmVsUmVxdWlyZW1lbnQSFAoMd2luZG93X3dvcmRzGAIgASgNEhQKDGV4dHJhX2xhYmVscxgDIAMoCSJ+ChBQaWlTdHJhdGVneUVudHJ5EjMKBHdoZW4YASADKAsyJS50dXJiby5yZXN1bHQudjEuUGlpU3RyYXRlZ3lDb25kaXRpb24SNQoIc3RyYXRlZ3kYAiABKAsyIy50dXJiby5yZXN1bHQudjEuUGlpUmV3cml0ZVN0cmF0ZWd5IqMCChRQaWlTdHJhdGVneUNvbmRpdGlvbhJGCg9jaGVja3N1bV9wYXNzZWQYASABKAsyKy50dXJiby5yZXN1bHQudjEuUGlpQ2hlY2tzdW1QYXNzZWRDb25kaXRpb25IABJCCg1sYWJlbF9wcmVzZW50GAIgASgLMikudHVyYm8ucmVzdWx0LnYxLlBpaUxhYmVsUHJlc2VudENvbmRpdGlvbkgAEjkKCGRldGVjdG9yGAMgASgLMiUudHVyYm8ucmVzdWx0LnYxLlBpaURldGVjdG9yQ29uZGl0aW9uSAASPAoOc2NvcmVfYXRfbGVhc3QYBCABKAsyIi50dXJiby5yZXN1bHQudjEuUGlpU2NvcmVDb25kaXRpb25IAEIGCgR0ZXN0IlcKGlBpaUNoZWNrc3VtUGFzc2VkQ29uZGl0aW9uEjkKCmFsZ29yaXRobXMYASADKA4yJS50dXJiby5yZXN1bHQudjEuUGlpQ2hlY2tzdW1BbGdvcml0aG0iGgoYUGlpTGFiZWxQcmVzZW50Q29uZGl0aW9uIjMKFFBpaURldGVjdG9yQ29uZGl0aW9uEgoKAmlkGAEgASgJEg8KB3ZlcnNpb24YAiABKAkiYQoRUGlpU2NvcmVDb25kaXRpb24SKwoEa2luZBgBIAEoDjIdLnR1cmJvLnJlc3VsdC52MS5QaWlTY29yZUtpbmQSCwoDbWluGAIgASgCEhIKCmNhbGlicmF0ZWQYAyABKAgi+gYKElBpaVJld3JpdGVTdHJhdGVneRIwCgRtYXNrGAEgASgLMiAudHVyYm8ucmVzdWx0LnYxLlBpaU1hc2tTdHJhdGVneUgAEjQKBmZvcm1hdBgCIAEoCzIiLnR1cmJvLnJlc3VsdC52MS5QaWlGb3JtYXRTdHJhdGVneUgAEi4KA21hcBgDIAEoCzIfLnR1cmJvLnJlc3VsdC52MS5QaWlNYXBTdHJhdGVneUgAEjgKCHRydW5jYXRlGAQgASgLMiQudHVyYm8ucmVzdWx0LnYxLlBpaVRydW5jYXRlU3RyYXRlZ3lIABIzCgZsYXN0X24YBSABKAsyIS50dXJiby5yZXN1bHQudjEuUGlpTGFzdE5TdHJhdGVneUgAEjwKCmFiYnJldmlhdGUYBiABKAsyJi50dXJiby5yZXN1bHQudjEuUGlpQWJicmV2aWF0ZVN0cmF0ZWd5SAASPQoLa2V5ZWRfdG9rZW4YByABKAsyJi50dXJiby5yZXN1bHQudjEuUGlpS2V5ZWRUb2tlblN0cmF0ZWd5SAASNAoGc2hhMjU2GAggASgLMiIudHVyYm8ucmVzdWx0LnYxLlBpaVNoYTI1NlN0cmF0ZWd5SAASOQoLc3RhdGljX3RleHQYCSABKAsyIi50dXJiby5yZXN1bHQudjEuUGlpU3RhdGljU3RyYXRlZ3lIABI6Cglwc2V1ZG9ueW0YCiABKAsyJS50dXJiby5yZXN1bHQudjEuUGlpUHNldWRvbnltU3RyYXRlZ3lIABJECg96aXBfc2FmZV9oYXJib3IYCyABKAsyKS50dXJiby5yZXN1bHQudjEuUGlpWmlwU2FmZUhhcmJvclN0cmF0ZWd5SAASRAoPYWdlX3NhZmVfaGFyYm9yGAwgASgLMikudHVyYm8ucmVzdWx0LnYxLlBpaUFnZVNhZmVIYXJib3JTdHJhdGVneUgAEjAKBGRhdGUYDSABKAsyIC50dXJiby5yZXN1bHQudjEuUGlpRGF0ZVN0cmF0ZWd5SAASOQoLYWVzXzI1Nl9nY20YDiABKAsyIi50dXJiby5yZXN1bHQudjEuUGlpQWVzR2NtU3RyYXRlZ3lIABIuCgNmZjEYDyABKAsyHy50dXJiby5yZXN1bHQudjEuUGlpRmYxU3RyYXRlZ3lIAEIKCghzdHJhdGVneSKRAQoSUGlpRGVmYXVsdFN0cmF0ZWd5EjAKBG1hc2sYASABKAsyIC50dXJiby5yZXN1bHQudjEuUGlpTWFza1N0cmF0ZWd5SAASPQoLa2V5ZWRfdG9rZW4YAiABKAsyJi50dXJiby5yZXN1bHQudjEuUGlpS2V5ZWRUb2tlblN0cmF0ZWd5SABCCgoIc3RyYXRlZ3kiOQoPUGlpTWFza1N0cmF0ZWd5EhEKCW1hc2tfY2hhchgBIAEoCRITCgtrZWVwX2Zvcm1hdBgCIAEoCCIlChFQaWlGb3JtYXRTdHJhdGVneRIQCgh0ZW1wbGF0ZRgBIAEoCSJ4ChNQaWlUcnVuY2F0ZVN0cmF0ZWd5EioKBHNpZGUYASABKA4yHC50dXJiby5yZXN1bHQudjEuUGlpS2VlcFNpZGUSDQoFY291bnQYAiABKA0SEQoJbWFza19jaGFyGAMgASgJEhMKC2tlZXBfZm9ybWF0GAQgASgIIkkKEFBpaUxhc3ROU3RyYXRlZ3kSDQoFY291bnQYASABKA0SEQoJbWFza19jaGFyGAIgASgJEhMKC2tlZXBfZm9ybWF0GAMgASgIIm0KFVBpaUFiYnJldmlhdGVTdHJhdGVneRIRCglzZXBhcmF0b3IYASABKAkSEAoIdHJhaWxpbmcYAiABKAkSGAoQcHJlc2VydmVfaHlwaGVucxgDIAEoCBIVCg1wcmVzZXJ2ZV9jYXNlGAQgASgIIkoKGFBpaVppcFNhZmVIYXJib3JTdHJhdGVneRIRCgltYXNrX2NoYXIYASABKAkSGwoTcmVzdHJpY3RlZF9wcmVmaXhlcxgCIAMoCSItChhQaWlBZ2VTYWZlSGFyYm9yU3RyYXRlZ3kSEQoJbWFza19jaGFyGAEgASgJIvsBCg9QaWlEYXRlU3RyYXRlZ3kSLAoEeWVhchgBIAEoCzIcLnR1cmJvLnJlc3VsdC52MS5QaWlEYXRlWWVhckgAEi4KBXNoaWZ0GAIgASgLMh0udHVyYm8ucmVzdWx0LnYxLlBpaURhdGVTaGlmdEgAEjQKCHJlbGF0aXZlGAMgASgLMiAudHVyYm8ucmVzdWx0LnYxLlBpaURhdGVSZWxhdGl2ZUgAEjkKC3NhZmVfaGFyYm9yGAUgASgLMiIudHVyYm8ucmVzdWx0LnYxLlBpaURhdGVTYWZlSGFyYm9ySAASEQoJbWFza19jaGFyGAQgASgJQgYKBG1vZGUiDQoLUGlpRGF0ZVllYXIijQEKDFBpaURhdGVTaGlmdBINCgV5ZWFycxgBIAEoBRIOCgZtb250aHMYAiABKAUSDAoEZGF5cxgDIAEoBRItCgNrZXkYBCABKAsyIC50dXJiby5yZXN1bHQudjEuUGlpUG9saWN5S2V5UmVmEhAKCG1heF9kYXlzGAUgASgNEg8KB2NvbnRleHQYBiABKAkiJAoPUGlpRGF0ZVJlbGF0aXZlEhEKCXJlZmVyZW5jZRgBIAEoCSImChFQaWlEYXRlU2FmZUhhcmJvchIRCglyZWZlcmVuY2UYASABKAkiUwoRUGlpQWVzR2NtU3RyYXRlZ3kSLQoDa2V5GAEgASgLMiAudHVyYm8ucmVzdWx0LnYxLlBpaVBvbGljeUtleVJlZhIPCgdjb250ZXh0GAIgASgJIoEBCg5QaWlGZjFTdHJhdGVneRItCgNrZXkYASABKAsyIC50dXJiby5yZXN1bHQudjEuUGlpUG9saWN5S2V5UmVmEjEKCGFscGhhYmV0GAIgASgOMh8udHVyYm8ucmVzdWx0LnYxLlBpaUZmMUFscGhhYmV0Eg0KBXR3ZWFrGAMgASgJIi4KD1BpaVBvbGljeUtleVJlZhIKCgJpZBgBIAEoCRIPCgd2ZXJzaW9uGAIgASgNIlYKFVBpaUtleWVkVG9rZW5TdHJhdGVneRItCgNrZXkYASABKAsyIC50dXJiby5yZXN1bHQudjEuUGlpUG9saWN5S2V5UmVmEg4KBmxlbmd0aBgCIAEoDSJIChFQaWlTaGEyNTZTdHJhdGVneRIOCgZsZW5ndGgYASABKA0SEwoLa2luZF9wcmVmaXgYAiABKAgSDgoGcHJlZml4GAMgASgJIigKEVBpaVN0YXRpY1N0cmF0ZWd5EhMKC3JlcGxhY2VtZW50GAEgASgJIjYKFFBpaVBzZXVkb255bVN0cmF0ZWd5Eg4KBnByZWZpeBgBIAEoCRIOCgZzdWZmaXgYAiABKAkigwIKDlBpaU1hcFN0cmF0ZWd5EjEKB2VudHJpZXMYASABKAsyHi50dXJiby5yZXN1bHQudjEuUGlpTWFwRW50cmllc0gAEjcKCmRpY3Rpb25hcnkYAiABKAsyIS50dXJiby5yZXN1bHQudjEuUGlpRGljdGlvbmFyeVJlZkgAEhYKDmNhc2Vfc2Vuc2l0aXZlGAMgASgIEi0KBnRhcmdldBgEIAEoDjIdLnR1cmJvLnJlc3VsdC52MS5QaWlNYXBUYXJnZXQSNQoIZmFsbGJhY2sYBSABKAsyIy50dXJiby5yZXN1bHQudjEuUGlpUmV3cml0ZVN0cmF0ZWd5QgcKBXRhYmxlIn0KDVBpaU1hcEVudHJpZXMSPAoHZW50cmllcxgBIAMoCzIrLnR1cmJvLnJlc3VsdC52MS5QaWlNYXBFbnRyaWVzLkVudHJpZXNFbnRyeRouCgxFbnRyaWVzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASI3ChBQaWlEaWN0aW9uYXJ5UmVmEhMKC2FydGlmYWN0X2lkGAEgASgJEg4KBnNoYTI1NhgCIAEoCSJ+Cg1QaWlUZXJtU291cmNlEioKBXRlcm1zGAEgASgLMhkudHVyYm8ucmVzdWx0LnYxLlBpaVRlcm1zSAASNwoKZGljdGlvbmFyeRgCIAEoCzIhLnR1cmJvLnJlc3VsdC52MS5QaWlEaWN0aW9uYXJ5UmVmSABCCAoGc291cmNlIhkKCFBpaVRlcm1zEg0KBXRlcm1zGAEgAygJIm0KD1BpaUFsbG93UGF0dGVybhIxCgZzeW50YXgYASABKA4yIS50dXJiby5yZXN1bHQudjEuUGlpUGF0dGVyblN5bnRheBIPCgdwYXR0ZXJuGAIgASgJEhYKDmNhc2Vfc2Vuc2l0aXZlGAMgASgIIokBCgxQaWlBbGxvd0xpc3QSLQoFdGVybXMYASADKAsyHi50dXJiby5yZXN1bHQudjEuUGlpVGVybVNvdXJjZRIWCg5jYXNlX3NlbnNpdGl2ZRgCIAEoCBIyCghwYXR0ZXJucxgDIAMoCzIgLnR1cmJvLnJlc3VsdC52MS5QaWlBbGxvd1BhdHRlcm4ivQEKC1BpaURlbnlMaXN0Eg8KB3J1bGVfaWQYASABKAkSKQoEa2luZBgCIAEoCzIbLnR1cmJvLnJlc3VsdC52MS5QaWlLaW5kUmVmEi0KBXRlcm1zGAMgASgLMh4udHVyYm8ucmVzdWx0LnYxLlBpaVRlcm1Tb3VyY2USFgoOY2FzZV9zZW5zaXRpdmUYBCABKAgSEQoJbWF4X2VkaXRzGAUgASgNEhgKEGNhcGl0YWxpemVkX29ubHkYBiABKAgieAoTUGlpQ3VzdG9tSWRlbnRpZmllchIPCgdydWxlX2lkGAEgASgJEikKBGtpbmQYAiABKAsyGy50dXJiby5yZXN1bHQudjEuUGlpS2luZFJlZhINCgVzaGFwZRgDIAEoCRIWCg5jYXNlX3NlbnNpdGl2ZRgEIAEoCCJ2ChVQaWlSZWRhY3Rpb25TZWxlY3Rpb24SMgoGaW5saW5lGAEgASgLMiAudHVyYm8ucmVzdWx0LnYxLlJlZGFjdGlvblBvbGljeUgAEg4KBG5hbWUYAiABKAlIABIPCgdkcnlfcnVuGAMgASgIQggKBnBvbGljeSpnCgxQaWlSdWxlU3RhdGUSHgoaUElJX1JVTEVfU1RBVEVfVU5TUEVDSUZJRUQQABIaChZQSUlfUlVMRV9TVEFURV9FTkFCTEVEEAESGwoXUElJX1JVTEVfU1RBVEVfRElTQUJMRUQQAiqiAQoTUGlpTGFiZWxSZXF1aXJlbWVudBIlCiFQSUlfTEFCRUxfUkVRVUlSRU1FTlRfVU5TUEVDSUZJRUQQABIeChpQSUlfTEFCRUxfUkVRVUlSRU1FTlRfTk9ORRABEiIKHlBJSV9MQUJFTF9SRVFVSVJFTUVOVF9SRVFVSVJFRBACEiAKHFBJSV9MQUJFTF9SRVFVSVJFTUVOVF9CT09TVFMQAypcCgtQaWlLZWVwU2lkZRIdChlQSUlfS0VFUF9TSURFX1VOU1BFQ0lGSUVEEAASFwoTUElJX0tFRVBfU0lERV9TVEFSVBABEhUKEVBJSV9LRUVQX1NJREVfRU5EEAIqmwEKDlBpaUZmMUFscGhhYmV0EiAKHFBJSV9GRjFfQUxQSEFCRVRfVU5TUEVDSUZJRUQQABIbChdQSUlfRkYxX0FMUEhBQkVUX0RJR0lUUxABEicKI1BJSV9GRjFfQUxQSEFCRVRfVVBQRVJfQUxQSEFOVU1FUklDEAISIQodUElJX0ZGMV9BTFBIQUJFVF9BTFBIQU5VTUVSSUMQAyqTAQoMUGlpTWFwVGFyZ2V0Eh4KGlBJSV9NQVBfVEFSR0VUX1VOU1BFQ0lGSUVEEAASKAokUElJX01BUF9UQVJHRVRfTk9STUFMSVpFRF9PUl9TVVJGQUNFEAESHQoZUElJX01BUF9UQVJHRVRfTk9STUFMSVpFRBACEhoKFlBJSV9NQVBfVEFSR0VUX1NVUkZBQ0UQAypxChBQaWlQYXR0ZXJuU3ludGF4EiIKHlBJSV9QQVRURVJOX1NZTlRBWF9VTlNQRUNJRklFRBAAEhwKGFBJSV9QQVRURVJOX1NZTlRBWF9TSEFQRRABEhsKF1BJSV9QQVRURVJOX1NZTlRBWF9HTE9CEAJiBnByb3RvMw", [file_turbo_typed_annotations]);
+var file_turbo_pii_policy;
+var init_turbo_pii_policy_pb = __esm({
+  "demo/web/src/gen/turbo_pii_policy_pb.ts"() {
+    "use strict";
+    init_codegenv2();
+    init_turbo_typed_annotations_pb();
+    file_turbo_pii_policy = /* @__PURE__ */ fileDesc("ChZ0dXJib19waWlfcG9saWN5LnByb3RvEg90dXJiby5yZXN1bHQudjEi8wIKD1JlZGFjdGlvblBvbGljeRIKCgJpZBgBIAEoCRIQCghyZXZpc2lvbhgCIAEoBBIUCgxjdXN0b21fa2luZHMYAyADKAkSMAoKa2luZF9ydWxlcxgEIAMoCzIcLnR1cmJvLnJlc3VsdC52MS5QaWlLaW5kUnVsZRI9ChBkZWZhdWx0X3N0cmF0ZWd5GAUgASgLMiMudHVyYm8ucmVzdWx0LnYxLlBpaURlZmF1bHRTdHJhdGVneRIsCgVhbGxvdxgGIAEoCzIdLnR1cmJvLnJlc3VsdC52MS5QaWlBbGxvd0xpc3QSKgoEZGVueRgHIAMoCzIcLnR1cmJvLnJlc3VsdC52MS5QaWlEZW55TGlzdBJAChJjdXN0b21faWRlbnRpZmllcnMYCCADKAsyJC50dXJiby5yZXN1bHQudjEuUGlpQ3VzdG9tSWRlbnRpZmllchIfChdyZWRhY3RfYW5kX2ZsYWdfdW5rbm93bhgJIAEoCCLMAgoLUGlpS2luZFJ1bGUSDwoHcnVsZV9pZBgBIAEoCRIpCgRraW5kGAIgASgLMhsudHVyYm8ucmVzdWx0LnYxLlBpaUtpbmRSZWYSLAoFc3RhdGUYAyABKA4yHS50dXJiby5yZXN1bHQudjEuUGlpUnVsZVN0YXRlEjUKCnN0cmF0ZWdpZXMYBCADKAsyIS50dXJiby5yZXN1bHQudjEuUGlpU3RyYXRlZ3lFbnRyeRIsCgVhbGxvdxgFIAEoCzIdLnR1cmJvLnJlc3VsdC52MS5QaWlBbGxvd0xpc3QSMQoGbGFiZWxzGAYgASgLMiEudHVyYm8ucmVzdWx0LnYxLlBpaUxhYmVsT3ZlcnJpZGUSOwoPcmVsZWFzZV9jZWlsaW5nGAcgASgLMiIudHVyYm8ucmVzdWx0LnYxLlBpaVJlbGVhc2VDZWlsaW5nIkEKEVBpaVJlbGVhc2VDZWlsaW5nEiwKBWZvcm1zGAEgAygOMh0udHVyYm8ucmVzdWx0LnYxLlBpaVZhbHVlRm9ybSJ5ChBQaWlMYWJlbE92ZXJyaWRlEjkKC3JlcXVpcmVtZW50GAEgASgOMiQudHVyYm8ucmVzdWx0LnYxLlBpaUxhYmVsUmVxdWlyZW1lbnQSFAoMd2luZG93X3dvcmRzGAIgASgNEhQKDGV4dHJhX2xhYmVscxgDIAMoCSJ+ChBQaWlTdHJhdGVneUVudHJ5EjMKBHdoZW4YASADKAsyJS50dXJiby5yZXN1bHQudjEuUGlpU3RyYXRlZ3lDb25kaXRpb24SNQoIc3RyYXRlZ3kYAiABKAsyIy50dXJiby5yZXN1bHQudjEuUGlpUmV3cml0ZVN0cmF0ZWd5IqMCChRQaWlTdHJhdGVneUNvbmRpdGlvbhJGCg9jaGVja3N1bV9wYXNzZWQYASABKAsyKy50dXJiby5yZXN1bHQudjEuUGlpQ2hlY2tzdW1QYXNzZWRDb25kaXRpb25IABJCCg1sYWJlbF9wcmVzZW50GAIgASgLMikudHVyYm8ucmVzdWx0LnYxLlBpaUxhYmVsUHJlc2VudENvbmRpdGlvbkgAEjkKCGRldGVjdG9yGAMgASgLMiUudHVyYm8ucmVzdWx0LnYxLlBpaURldGVjdG9yQ29uZGl0aW9uSAASPAoOc2NvcmVfYXRfbGVhc3QYBCABKAsyIi50dXJiby5yZXN1bHQudjEuUGlpU2NvcmVDb25kaXRpb25IAEIGCgR0ZXN0IlcKGlBpaUNoZWNrc3VtUGFzc2VkQ29uZGl0aW9uEjkKCmFsZ29yaXRobXMYASADKA4yJS50dXJiby5yZXN1bHQudjEuUGlpQ2hlY2tzdW1BbGdvcml0aG0iGgoYUGlpTGFiZWxQcmVzZW50Q29uZGl0aW9uIjMKFFBpaURldGVjdG9yQ29uZGl0aW9uEgoKAmlkGAEgASgJEg8KB3ZlcnNpb24YAiABKAkiYQoRUGlpU2NvcmVDb25kaXRpb24SKwoEa2luZBgBIAEoDjIdLnR1cmJvLnJlc3VsdC52MS5QaWlTY29yZUtpbmQSCwoDbWluGAIgASgCEhIKCmNhbGlicmF0ZWQYAyABKAgi+gYKElBpaVJld3JpdGVTdHJhdGVneRIwCgRtYXNrGAEgASgLMiAudHVyYm8ucmVzdWx0LnYxLlBpaU1hc2tTdHJhdGVneUgAEjQKBmZvcm1hdBgCIAEoCzIiLnR1cmJvLnJlc3VsdC52MS5QaWlGb3JtYXRTdHJhdGVneUgAEi4KA21hcBgDIAEoCzIfLnR1cmJvLnJlc3VsdC52MS5QaWlNYXBTdHJhdGVneUgAEjgKCHRydW5jYXRlGAQgASgLMiQudHVyYm8ucmVzdWx0LnYxLlBpaVRydW5jYXRlU3RyYXRlZ3lIABIzCgZsYXN0X24YBSABKAsyIS50dXJiby5yZXN1bHQudjEuUGlpTGFzdE5TdHJhdGVneUgAEjwKCmFiYnJldmlhdGUYBiABKAsyJi50dXJiby5yZXN1bHQudjEuUGlpQWJicmV2aWF0ZVN0cmF0ZWd5SAASPQoLa2V5ZWRfdG9rZW4YByABKAsyJi50dXJiby5yZXN1bHQudjEuUGlpS2V5ZWRUb2tlblN0cmF0ZWd5SAASNAoGc2hhMjU2GAggASgLMiIudHVyYm8ucmVzdWx0LnYxLlBpaVNoYTI1NlN0cmF0ZWd5SAASOQoLc3RhdGljX3RleHQYCSABKAsyIi50dXJiby5yZXN1bHQudjEuUGlpU3RhdGljU3RyYXRlZ3lIABI6Cglwc2V1ZG9ueW0YCiABKAsyJS50dXJiby5yZXN1bHQudjEuUGlpUHNldWRvbnltU3RyYXRlZ3lIABJECg96aXBfc2FmZV9oYXJib3IYCyABKAsyKS50dXJiby5yZXN1bHQudjEuUGlpWmlwU2FmZUhhcmJvclN0cmF0ZWd5SAASRAoPYWdlX3NhZmVfaGFyYm9yGAwgASgLMikudHVyYm8ucmVzdWx0LnYxLlBpaUFnZVNhZmVIYXJib3JTdHJhdGVneUgAEjAKBGRhdGUYDSABKAsyIC50dXJiby5yZXN1bHQudjEuUGlpRGF0ZVN0cmF0ZWd5SAASOQoLYWVzXzI1Nl9nY20YDiABKAsyIi50dXJiby5yZXN1bHQudjEuUGlpQWVzR2NtU3RyYXRlZ3lIABIuCgNmZjEYDyABKAsyHy50dXJiby5yZXN1bHQudjEuUGlpRmYxU3RyYXRlZ3lIAEIKCghzdHJhdGVneSKRAQoSUGlpRGVmYXVsdFN0cmF0ZWd5EjAKBG1hc2sYASABKAsyIC50dXJiby5yZXN1bHQudjEuUGlpTWFza1N0cmF0ZWd5SAASPQoLa2V5ZWRfdG9rZW4YAiABKAsyJi50dXJiby5yZXN1bHQudjEuUGlpS2V5ZWRUb2tlblN0cmF0ZWd5SABCCgoIc3RyYXRlZ3kiOQoPUGlpTWFza1N0cmF0ZWd5EhEKCW1hc2tfY2hhchgBIAEoCRITCgtrZWVwX2Zvcm1hdBgCIAEoCCIlChFQaWlGb3JtYXRTdHJhdGVneRIQCgh0ZW1wbGF0ZRgBIAEoCSJ4ChNQaWlUcnVuY2F0ZVN0cmF0ZWd5EioKBHNpZGUYASABKA4yHC50dXJiby5yZXN1bHQudjEuUGlpS2VlcFNpZGUSDQoFY291bnQYAiABKA0SEQoJbWFza19jaGFyGAMgASgJEhMKC2tlZXBfZm9ybWF0GAQgASgIIkkKEFBpaUxhc3ROU3RyYXRlZ3kSDQoFY291bnQYASABKA0SEQoJbWFza19jaGFyGAIgASgJEhMKC2tlZXBfZm9ybWF0GAMgASgIIm0KFVBpaUFiYnJldmlhdGVTdHJhdGVneRIRCglzZXBhcmF0b3IYASABKAkSEAoIdHJhaWxpbmcYAiABKAkSGAoQcHJlc2VydmVfaHlwaGVucxgDIAEoCBIVCg1wcmVzZXJ2ZV9jYXNlGAQgASgIIkoKGFBpaVppcFNhZmVIYXJib3JTdHJhdGVneRIRCgltYXNrX2NoYXIYASABKAkSGwoTcmVzdHJpY3RlZF9wcmVmaXhlcxgCIAMoCSItChhQaWlBZ2VTYWZlSGFyYm9yU3RyYXRlZ3kSEQoJbWFza19jaGFyGAEgASgJIvsBCg9QaWlEYXRlU3RyYXRlZ3kSLAoEeWVhchgBIAEoCzIcLnR1cmJvLnJlc3VsdC52MS5QaWlEYXRlWWVhckgAEi4KBXNoaWZ0GAIgASgLMh0udHVyYm8ucmVzdWx0LnYxLlBpaURhdGVTaGlmdEgAEjQKCHJlbGF0aXZlGAMgASgLMiAudHVyYm8ucmVzdWx0LnYxLlBpaURhdGVSZWxhdGl2ZUgAEjkKC3NhZmVfaGFyYm9yGAUgASgLMiIudHVyYm8ucmVzdWx0LnYxLlBpaURhdGVTYWZlSGFyYm9ySAASEQoJbWFza19jaGFyGAQgASgJQgYKBG1vZGUiDQoLUGlpRGF0ZVllYXIijQEKDFBpaURhdGVTaGlmdBINCgV5ZWFycxgBIAEoBRIOCgZtb250aHMYAiABKAUSDAoEZGF5cxgDIAEoBRItCgNrZXkYBCABKAsyIC50dXJiby5yZXN1bHQudjEuUGlpUG9saWN5S2V5UmVmEhAKCG1heF9kYXlzGAUgASgNEg8KB2NvbnRleHQYBiABKAkiJAoPUGlpRGF0ZVJlbGF0aXZlEhEKCXJlZmVyZW5jZRgBIAEoCSImChFQaWlEYXRlU2FmZUhhcmJvchIRCglyZWZlcmVuY2UYASABKAkiUwoRUGlpQWVzR2NtU3RyYXRlZ3kSLQoDa2V5GAEgASgLMiAudHVyYm8ucmVzdWx0LnYxLlBpaVBvbGljeUtleVJlZhIPCgdjb250ZXh0GAIgASgJIoEBCg5QaWlGZjFTdHJhdGVneRItCgNrZXkYASABKAsyIC50dXJiby5yZXN1bHQudjEuUGlpUG9saWN5S2V5UmVmEjEKCGFscGhhYmV0GAIgASgOMh8udHVyYm8ucmVzdWx0LnYxLlBpaUZmMUFscGhhYmV0Eg0KBXR3ZWFrGAMgASgJIi4KD1BpaVBvbGljeUtleVJlZhIKCgJpZBgBIAEoCRIPCgd2ZXJzaW9uGAIgASgNIlYKFVBpaUtleWVkVG9rZW5TdHJhdGVneRItCgNrZXkYASABKAsyIC50dXJiby5yZXN1bHQudjEuUGlpUG9saWN5S2V5UmVmEg4KBmxlbmd0aBgCIAEoDSJIChFQaWlTaGEyNTZTdHJhdGVneRIOCgZsZW5ndGgYASABKA0SEwoLa2luZF9wcmVmaXgYAiABKAgSDgoGcHJlZml4GAMgASgJIigKEVBpaVN0YXRpY1N0cmF0ZWd5EhMKC3JlcGxhY2VtZW50GAEgASgJIjYKFFBpaVBzZXVkb255bVN0cmF0ZWd5Eg4KBnByZWZpeBgBIAEoCRIOCgZzdWZmaXgYAiABKAkigwIKDlBpaU1hcFN0cmF0ZWd5EjEKB2VudHJpZXMYASABKAsyHi50dXJiby5yZXN1bHQudjEuUGlpTWFwRW50cmllc0gAEjcKCmRpY3Rpb25hcnkYAiABKAsyIS50dXJiby5yZXN1bHQudjEuUGlpRGljdGlvbmFyeVJlZkgAEhYKDmNhc2Vfc2Vuc2l0aXZlGAMgASgIEi0KBnRhcmdldBgEIAEoDjIdLnR1cmJvLnJlc3VsdC52MS5QaWlNYXBUYXJnZXQSNQoIZmFsbGJhY2sYBSABKAsyIy50dXJiby5yZXN1bHQudjEuUGlpUmV3cml0ZVN0cmF0ZWd5QgcKBXRhYmxlIn0KDVBpaU1hcEVudHJpZXMSPAoHZW50cmllcxgBIAMoCzIrLnR1cmJvLnJlc3VsdC52MS5QaWlNYXBFbnRyaWVzLkVudHJpZXNFbnRyeRouCgxFbnRyaWVzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASI3ChBQaWlEaWN0aW9uYXJ5UmVmEhMKC2FydGlmYWN0X2lkGAEgASgJEg4KBnNoYTI1NhgCIAEoCSJ+Cg1QaWlUZXJtU291cmNlEioKBXRlcm1zGAEgASgLMhkudHVyYm8ucmVzdWx0LnYxLlBpaVRlcm1zSAASNwoKZGljdGlvbmFyeRgCIAEoCzIhLnR1cmJvLnJlc3VsdC52MS5QaWlEaWN0aW9uYXJ5UmVmSABCCAoGc291cmNlIhkKCFBpaVRlcm1zEg0KBXRlcm1zGAEgAygJIm0KD1BpaUFsbG93UGF0dGVybhIxCgZzeW50YXgYASABKA4yIS50dXJiby5yZXN1bHQudjEuUGlpUGF0dGVyblN5bnRheBIPCgdwYXR0ZXJuGAIgASgJEhYKDmNhc2Vfc2Vuc2l0aXZlGAMgASgIIokBCgxQaWlBbGxvd0xpc3QSLQoFdGVybXMYASADKAsyHi50dXJiby5yZXN1bHQudjEuUGlpVGVybVNvdXJjZRIWCg5jYXNlX3NlbnNpdGl2ZRgCIAEoCBIyCghwYXR0ZXJucxgDIAMoCzIgLnR1cmJvLnJlc3VsdC52MS5QaWlBbGxvd1BhdHRlcm4ivQEKC1BpaURlbnlMaXN0Eg8KB3J1bGVfaWQYASABKAkSKQoEa2luZBgCIAEoCzIbLnR1cmJvLnJlc3VsdC52MS5QaWlLaW5kUmVmEi0KBXRlcm1zGAMgASgLMh4udHVyYm8ucmVzdWx0LnYxLlBpaVRlcm1Tb3VyY2USFgoOY2FzZV9zZW5zaXRpdmUYBCABKAgSEQoJbWF4X2VkaXRzGAUgASgNEhgKEGNhcGl0YWxpemVkX29ubHkYBiABKAgieAoTUGlpQ3VzdG9tSWRlbnRpZmllchIPCgdydWxlX2lkGAEgASgJEikKBGtpbmQYAiABKAsyGy50dXJiby5yZXN1bHQudjEuUGlpS2luZFJlZhINCgVzaGFwZRgDIAEoCRIWCg5jYXNlX3NlbnNpdGl2ZRgEIAEoCCJ2ChVQaWlSZWRhY3Rpb25TZWxlY3Rpb24SMgoGaW5saW5lGAEgASgLMiAudHVyYm8ucmVzdWx0LnYxLlJlZGFjdGlvblBvbGljeUgAEg4KBG5hbWUYAiABKAlIABIPCgdkcnlfcnVuGAMgASgIQggKBnBvbGljeSpnCgxQaWlSdWxlU3RhdGUSHgoaUElJX1JVTEVfU1RBVEVfVU5TUEVDSUZJRUQQABIaChZQSUlfUlVMRV9TVEFURV9FTkFCTEVEEAESGwoXUElJX1JVTEVfU1RBVEVfRElTQUJMRUQQAiqiAQoTUGlpTGFiZWxSZXF1aXJlbWVudBIlCiFQSUlfTEFCRUxfUkVRVUlSRU1FTlRfVU5TUEVDSUZJRUQQABIeChpQSUlfTEFCRUxfUkVRVUlSRU1FTlRfTk9ORRABEiIKHlBJSV9MQUJFTF9SRVFVSVJFTUVOVF9SRVFVSVJFRBACEiAKHFBJSV9MQUJFTF9SRVFVSVJFTUVOVF9CT09TVFMQAypcCgtQaWlLZWVwU2lkZRIdChlQSUlfS0VFUF9TSURFX1VOU1BFQ0lGSUVEEAASFwoTUElJX0tFRVBfU0lERV9TVEFSVBABEhUKEVBJSV9LRUVQX1NJREVfRU5EEAIqmwEKDlBpaUZmMUFscGhhYmV0EiAKHFBJSV9GRjFfQUxQSEFCRVRfVU5TUEVDSUZJRUQQABIbChdQSUlfRkYxX0FMUEhBQkVUX0RJR0lUUxABEicKI1BJSV9GRjFfQUxQSEFCRVRfVVBQRVJfQUxQSEFOVU1FUklDEAISIQodUElJX0ZGMV9BTFBIQUJFVF9BTFBIQU5VTUVSSUMQAyqTAQoMUGlpTWFwVGFyZ2V0Eh4KGlBJSV9NQVBfVEFSR0VUX1VOU1BFQ0lGSUVEEAASKAokUElJX01BUF9UQVJHRVRfTk9STUFMSVpFRF9PUl9TVVJGQUNFEAESHQoZUElJX01BUF9UQVJHRVRfTk9STUFMSVpFRBACEhoKFlBJSV9NQVBfVEFSR0VUX1NVUkZBQ0UQAypxChBQaWlQYXR0ZXJuU3ludGF4EiIKHlBJSV9QQVRURVJOX1NZTlRBWF9VTlNQRUNJRklFRBAAEhwKGFBJSV9QQVRURVJOX1NZTlRBWF9TSEFQRRABEhsKF1BJSV9QQVRURVJOX1NZTlRBWF9HTE9CEAJiBnByb3RvMw", [file_turbo_typed_annotations]);
+  }
+});
 
 // demo/web/src/gen/turbo_analysis_pb.ts
-var file_turbo_analysis = /* @__PURE__ */ fileDesc("ChR0dXJib19hbmFseXNpcy5wcm90bxIPdHVyYm8ucmVzdWx0LnYxIhUKE0NhcGFiaWxpdGllc1JlcXVlc3QitQMKFENhcGFiaWxpdGllc1Jlc3BvbnNlEjQKB2J1bmRsZXMYASADKAsyIy50dXJiby5yZXN1bHQudjEuQnVuZGxlQ2FwYWJpbGl0aWVzEi0KBmxpbWl0cxgCIAEoCzIdLnR1cmJvLnJlc3VsdC52MS5SZXN1bHRMaW1pdHMSLQoGc2VydmVyGAMgASgLMh0udHVyYm8ucmVzdWx0LnYxLlNlcnZlckxpbWl0cxI2Cghwcm9maWxlcxgEIAMoCzIkLnR1cmJvLnJlc3VsdC52MS5Qcm9maWxlQ2FwYWJpbGl0aWVzEjoKEHJ1bnRpbWVfd2FybmluZ3MYBSADKAsyIC50dXJiby5yZXN1bHQudjEuUnVudGltZUxvZ0VudHJ5EiAKGHJ1bnRpbWVfd2FybmluZ3NfZHJvcHBlZBgGIAEoBBIPCgdtZXRob2RzGAcgAygJEjAKB2RldmljZXMYCCADKAsyHy50dXJiby5yZXN1bHQudjEuRGV0ZWN0ZWREZXZpY2USMAoIYmFja2VuZHMYCSADKAsyHi50dXJiby5yZXN1bHQudjEuQmFja2VuZFN0YXR1cyJTCg9SdW50aW1lTG9nRW50cnkSLwoFbGV2ZWwYASABKA4yIC50dXJiby5yZXN1bHQudjEuUnVudGltZUxvZ0xldmVsEg8KB21lc3NhZ2UYAiABKAkibQoTUHJvZmlsZUNhcGFiaWxpdGllcxIMCgRuYW1lGAEgASgJEg8KB3ZlcnNpb24YAiABKAkSDQoFc3RlcHMYAyADKAkSDgoGbGF5ZXJzGAQgAygJEhgKEHJlcXVpcmVkX2J1bmRsZXMYBSADKAkieAoMU2VydmVyTGltaXRzEh4KFm1heF9zZXNzaW9uc19wZXJfbW9kZWwYASABKA0SGQoRbWF4X2xvYWRlZF9tb2RlbHMYAiABKA0SLQoGc3RyZWFtGAMgASgLMh0udHVyYm8ucmVzdWx0LnYxLlN0cmVhbUxpbWl0cyKABAoSQnVuZGxlQ2FwYWJpbGl0aWVzEgwKBG5hbWUYASABKAkSKAoFbW9kZWwYAiABKAsyGS50dXJiby5yZXN1bHQudjEuTW9kZWxSZWYSDAoEdGFzaxgDIAEoCRINCgVyb2xlcxgEIAMoCRIOCgZ3aWR0aHMYBSADKA0SFQoNY29udGV4dF9saW1pdBgGIAEoDRITCgtiYXRjaF9saW1pdBgHIAEoDRItCgZzY2hlbWEYCCABKAsyHS50dXJiby5yZXN1bHQudjEuU2NoZW1hTGltaXRzEhIKCmhlYWRfc3RlcHMYCSADKAkSOwoKdm9jYWJ1bGFyeRgKIAEoCzIiLnR1cmJvLnJlc3VsdC52MS5Wb2NhYnVsYXJ5QmluZGluZ0gAiAEBEjMKCWV4ZWN1dGlvbhgLIAEoCzIgLnR1cmJvLnJlc3VsdC52MS5CdW5kbGVFeGVjdXRpb24SFgoOdHJ1bmNhdGVfbGltaXQYDCABKA0SGQoRY2hlY2twb2ludF9zaGEyNTYYDSABKAkSHgoRc3BhcnNlX2VtYmVkZGluZ3MYDiABKAhIAYgBARIsCgZzb3VyY2UYDyABKAsyHC50dXJiby5yZXN1bHQudjEuTW9kZWxTb3VyY2VCDQoLX3ZvY2FidWxhcnlCFAoSX3NwYXJzZV9lbWJlZGRpbmdzIjwKFVZvY2FidWxhcnlBcnRpZmFjdFJlZhITCgthcnRpZmFjdF9pZBgBIAEoCRIOCgZzaGEyNTYYAiABKAkirQEKEVZvY2FidWxhcnlCaW5kaW5nEj4KCXN0b3B3b3JkcxgBIAEoCzImLnR1cmJvLnJlc3VsdC52MS5Wb2NhYnVsYXJ5QXJ0aWZhY3RSZWZIAIgBARI9CghnbG9zc2FyeRgCIAEoCzImLnR1cmJvLnJlc3VsdC52MS5Wb2NhYnVsYXJ5QXJ0aWZhY3RSZWZIAYgBAUIMCgpfc3RvcHdvcmRzQgsKCV9nbG9zc2FyeSKiAgoMU2NoZW1hTGltaXRzEhgKEG1heF9lbnRpdHlfdHlwZXMYASABKA0SIAoYbWF4X2NsYXNzaWZpY2F0aW9uX3Rhc2tzGAUgASgNEhsKE21heF9sYWJlbHNfcGVyX3Rhc2sYBiABKA0SFgoObWF4X3N0cnVjdHVyZXMYByABKA0SIAoYbWF4X2ZpZWxkc19wZXJfc3RydWN0dXJlGAggASgNEhYKDm1heF90ZXh0X2J5dGVzGAkgASgNEhsKE21heF9wcm9tcHRfc3Vid29yZHMYCiABKA0SEQoJbWF4X3dvcmRzGAsgASgNSgQIAhADSgQIAxAESgQIBBAFUg5tYXhfbGFiZWxfc2V0c1IKbWF4X2ZpZWxkc1IJbWF4X2RlcHRoItoCCgxSZXN1bHRMaW1pdHMSGgoSbWF4X3NwYXJzZV9lbnRyaWVzGAEgASgEEh4KFm1heF9zcGFyc2Vfb2NjdXJyZW5jZXMYAiABKAQSHgoWbWF4X3Rva2VuX3ZlY3Rvcl9ieXRlcxgDIAEoBBIYChBtYXhfcmVyYW5rX2l0ZW1zGAQgASgEEhMKC21heF9hbnN3ZXJzGAUgASgEEhwKFG1heF9hbnN3ZXJfZnJhZ21lbnRzGAYgASgEEhMKC21heF93aW5kb3dzGAcgASgEEhIKCm1heF9jaHVua3MYCCABKAQSEgoKbWF4X2xldmVscxgJIAEoBBIVCg1tYXhfZnJhZ21lbnRzGAogASgEEhcKD21heF9ncmFwaF9ieXRlcxgLIAEoBBIZChFtYXhfcmVjb3JkX3ZhbHVlcxgMIAEoBBIZChFtYXhfbWFwcGluZ19lZGl0cxgNIAEoBCLbAgoRTG9hZEJ1bmRsZVJlcXVlc3QSDAoEbmFtZRgBIAEoCRIOCgZidW5kbGUYAiABKAkSDgoGZGV2aWNlGAMgASgNEhAKCHNlc3Npb25zGAQgASgNEhEKCXByZWNpc2lvbhgFIAEoDRIRCgltYXhfYmF0Y2gYBiABKA0SDwoHbWF4X3NlcRgHIAEoDRIVCg1zZWxlY3RfZGV2aWNlGAsgASgIEjUKC2RldmljZV9uYW1lGA4gASgLMhsudHVyYm8ucmVzdWx0LnYxLkRldmljZU5hbWVIAIgBARIMCgR1c2VyGAwgASgJEjsKCnZvY2FidWxhcnkYDSABKAsyIi50dXJiby5yZXN1bHQudjEuVm9jYWJ1bGFyeUJpbmRpbmdIAYgBARIXCg9hY2NlcHRfbGljZW5jZXMYDyADKAlCDgoMX2RldmljZV9uYW1lQg0KC192b2NhYnVsYXJ5IrACCg9CdW5kbGVFeGVjdXRpb24SLwoHYmFja2VuZBgBIAEoDjIeLnR1cmJvLnJlc3VsdC52MS5EZXZpY2VCYWNrZW5kEikKBGtpbmQYAiABKA4yGy50dXJiby5yZXN1bHQudjEuRGV2aWNlS2luZBITCgtkZXZpY2VfbmFtZRgDIAEoCRIPCgdvcmRpbmFsGAQgASgNEi0KDWNvbXB1dGVfZHR5cGUYBSABKA4yFi50dXJiby5yZXN1bHQudjEuRHR5cGUSLQoJcHJlY2lzaW9uGAYgASgOMhoudHVyYm8ucmVzdWx0LnYxLlByZWNpc2lvbhIzCgVwYXJ0cxgHIAEoCzIfLnR1cmJvLnJlc3VsdC52MS5FeGVjdXRpb25QYXJ0c0gAiAEBQggKBl9wYXJ0cyKtAQoORXhlY3V0aW9uUGFydHMSLAoHZW5jb2RlchgBIAEoCzIbLnR1cmJvLnJlc3VsdC52MS5EZXZpY2VOYW1lEjMKCXJlY3VycmVudBgCIAEoCzIbLnR1cmJvLnJlc3VsdC52MS5EZXZpY2VOYW1lSACIAQESKgoFaGVhZHMYAyABKAsyGy50dXJiby5yZXN1bHQudjEuRGV2aWNlTmFtZUIMCgpfcmVjdXJyZW50Ik4KCkRldmljZU5hbWUSLwoHYmFja2VuZBgBIAEoDjIeLnR1cmJvLnJlc3VsdC52MS5EZXZpY2VCYWNrZW5kEg8KB29yZGluYWwYAiABKA0ixgEKDkRldGVjdGVkRGV2aWNlEi8KB2JhY2tlbmQYASABKA4yHi50dXJiby5yZXN1bHQudjEuRGV2aWNlQmFja2VuZBIpCgRraW5kGAIgASgOMhsudHVyYm8ucmVzdWx0LnYxLkRldmljZUtpbmQSEwoLZGV2aWNlX25hbWUYAyABKAkSDwoHb3JkaW5hbBgEIAEoDRIMCgRhcmNoGAUgASgJEg4KBnZlbmRvchgGIAEoCRIUCgxtZW1vcnlfdG90YWwYByABKAQieAoNQmFja2VuZFN0YXR1cxIvCgdiYWNrZW5kGAEgASgOMh4udHVyYm8ucmVzdWx0LnYxLkRldmljZUJhY2tlbmQSDgoGbGlua2VkGAIgASgIEg8KB2RldmljZXMYAyABKA0SFQoNcHJvYmVfZmFpbHVyZRgEIAEoCSJPChJMb2FkQnVuZGxlUmVzcG9uc2USOQoMY2FwYWJpbGl0aWVzGAEgASgLMiMudHVyYm8ucmVzdWx0LnYxLkJ1bmRsZUNhcGFiaWxpdGllcyIjChNVbmxvYWRCdW5kbGVSZXF1ZXN0EgwKBG5hbWUYASABKAkiFgoUVW5sb2FkQnVuZGxlUmVzcG9uc2UiFQoTUmVsb2FkQ29uZmlnUmVxdWVzdCJtChRSZWxvYWRDb25maWdSZXNwb25zZRINCgVhZGRlZBgBIAMoCRIQCghyZXBsYWNlZBgCIAMoCRIPCgdyZW1vdmVkGAMgAygJEhEKCXVuY2hhbmdlZBgEIAMoCRIQCghwcm9maWxlcxgFIAMoCSK1AwoRU3BhcnNlVGVybXNSZXN1bHQSKAoFbW9kZWwYASABKAsyGS50dXJiby5yZXN1bHQudjEuTW9kZWxSZWYSCwoDcm93GAIgAygNEgwKBHRlcm0YAyADKA0SDgoGd2VpZ2h0GAQgAygCEhAKCGhhc19zcGFuGAUgAygIEhIKCnNwYW5fc3RhcnQYBiADKA0SEAoIc3Bhbl9lbmQYByADKA0SEQoJb2NjX3N0YXJ0GAggAygNEg8KB29jY19lbmQYCSADKA0SDgoGb2NjX2F0GAogAygNEgwKBHRleHQYCyABKAkSLAoHb2Zmc2V0cxgMIAEoDjIbLnR1cmJvLnJlc3VsdC52MS5PZmZzZXRNb2RlEg4KBmltcGFjdBgNIAMoDRITCgtpbXBhY3RfYml0cxgOIAEoDRIUCgxpbXBhY3Rfc2NhbGUYDyABKAISFAoMaW1wYWN0X3dfbWF4GBAgASgCEiAKGGltcGFjdF9sMV9yb3VuZGluZ19ib3VuZBgRIAEoAhIeChZpbXBhY3RfZG90X2Vycm9yX2JvdW5kGBIgASgCEhAKCHRlcm1fa2V5GBMgAygJItwBChJUb2tlblZlY3RvcnNSZXN1bHQSKAoFbW9kZWwYASABKAsyGS50dXJiby5yZXN1bHQudjEuTW9kZWxSZWYSCwoDZGltGAIgASgNEgwKBGRhdGEYAyABKAwSDQoFZW1wdHkYBCADKA0SDAoEdmlldxgHIAEoDRIUCgx3aW5kb3dfc3RhcnQYBSADKA0SEgoKd2luZG93X2VuZBgGIAMoDRIMCgR0ZXh0GAggASgJEiwKB29mZnNldHMYCSABKA4yGy50dXJiby5yZXN1bHQudjEuT2Zmc2V0TW9kZSKxAQoSUmVyYW5rU2NvcmVzUmVzdWx0EigKBW1vZGVsGAEgASgLMhkudHVyYm8ucmVzdWx0LnYxLk1vZGVsUmVmEg4KBnNvdXJjZRgCIAEoCRIXCg9zb3VyY2VfaW5zdGFuY2UYBSABKAkSDAoEaXRlbRgDIAMoDRINCgVzY29yZRgEIAMoAhIrCgVxdWVyeRgGIAEoCzIcLnR1cmJvLnJlc3VsdC52MS5JbnB1dFRva2VucyK1AgoQRXh0cmFjdGlvblJlc3VsdBIoCgVtb2RlbBgBIAEoCzIZLnR1cmJvLnJlc3VsdC52MS5Nb2RlbFJlZhIMCgR2aWV3GAIgASgNEhIKCnNwYW5fc3RhcnQYAyADKA0SEAoIc3Bhbl9lbmQYBCADKA0SDQoFc2NvcmUYBSADKAESEwoLcHJvYmFiaWxpdHkYBiADKAESEgoKbnVsbF9zY29yZRgHIAEoARIYChBudWxsX3Byb2JhYmlsaXR5GAggASgBEhIKCmZyYWdfc3RhcnQYCSADKA0SEAoIZnJhZ19lbmQYCiADKA0SDwoHZnJhZ19hdBgLIAMoDRIMCgR0ZXh0GAwgASgJEiwKB29mZnNldHMYDSABKA4yGy50dXJiby5yZXN1bHQudjEuT2Zmc2V0TW9kZSLlBAoNUmVjb3Jkc1Jlc3VsdBIoCgVtb2RlbBgBIAEoCzIZLnR1cmJvLnJlc3VsdC52MS5Nb2RlbFJlZhIMCgR0ZXh0GAIgASgJEgwKBHZpZXcYAyABKA0SLAoHb2Zmc2V0cxgEIAEoDjIbLnR1cmJvLnJlc3VsdC52MS5PZmZzZXRNb2RlEhIKCnR5cGVzX25hbWUYBSABKAkSDQoFdHlwZXMYBiADKAkSEgoKcGF0aHNfbmFtZRgHIAEoCRINCgVwYXRocxgIIAMoCRIUCgxjaG9pY2VzX25hbWUYCSABKAkSDwoHY2hvaWNlcxgKIAMoCRITCgtyZWNvcmRfdHlwZRgLIAMoDRIXCg9yZWNvcmRfaW5zdGFuY2UYDCADKA0SGAoQdmFsdWVfZnJhZ19zdGFydBgNIAMoDRIWCg52YWx1ZV9mcmFnX2VuZBgOIAMoDRIVCg12YWx1ZV9mcmFnX2F0GA8gAygNEhQKDHZhbHVlX3JlY29yZBgQIAMoDRISCgp2YWx1ZV9wYXRoGBEgAygNEhMKC3ZhbHVlX3Njb3JlGBIgAygBEhMKC3ZhbHVlX2xvZ2l0GBMgAygBEhMKC3N1cHBvcnRfZW5kGBQgAygNEhYKDnN1cHBvcnRfc291cmNlGBUgAygNEhMKC3N1cHBvcnRfcm93GBYgAygNEhUKDWNob2ljZV9yZWNvcmQYFyADKA0SEwoLY2hvaWNlX3BhdGgYGCADKA0SDgoGY2hvaWNlGBkgAygNEhQKDGNob2ljZV9zY29yZRgaIAMoARIUCgxjaG9pY2VfbG9naXQYGyADKAEijAEKFEFuYWx5emVTdHJlYW1SZXF1ZXN0EjYKBmhlYWRlchgBIAEoCzIkLnR1cmJvLnJlc3VsdC52MS5BbmFseXplU3RyZWFtSGVhZGVySAASNAoIZG9jdW1lbnQYAiABKAsyIC50dXJiby5yZXN1bHQudjEuQW5hbHl6ZURvY3VtZW50SABCBgoEa2luZCJyChNBbmFseXplU3RyZWFtSGVhZGVyEiwKBW9yZGVyGAEgASgOMh0udHVyYm8ucmVzdWx0LnYxLkFuYWx5emVPcmRlchIUCgxtYXhfaW5mbGlnaHQYAiABKA0SFwoPYmF0Y2hfbGluZ2VyX21zGAMgASgNIvgCCg5BbmFseXplT3B0aW9ucxIQCgh0cnVuY2F0ZRgBIAEoDRISCgptYXhfdG9rZW5zGAIgASgNEhMKC3Byb21wdF9yb2xlGAMgASgNEhEKCW5vcm1hbGl6ZRgEIAEoDRIPCgdwb29saW5nGAUgASgNEhIKCm91dHB1dF9kaW0YBiABKA0SFAoMc3BhcnNlX3RvcF9rGAcgASgNEhQKDHNwYXJzZV9mbG9vchgIIAEoAhIUCgx0b2tlbl9zdHJpZGUYCSABKA0SFAoMcXVhbnRpemF0aW9uGAogASgNEhMKC2ludDhfcmFuZ2VzGAsgAygCEhcKD21hdHJ5b3Noa2FfZGltcxgPIAMoDRIdChVlbWl0X3NlbnRlbmNlX3ZlY3RvcnMYECABKAgSFwoPZW1pdF9yb3dfc2hhMjU2GBEgASgIEhcKD3R1cmJvcXVhbnRfYml0cxgSIAEoDRIcChR0dXJib3F1YW50X2NhbGlicmF0ZRgTIAEoCCLXAgoPQW5hbHl6ZURvY3VtZW50EgoKAmlkGAEgASgJEg0KBW1vZGVsGAIgASgJEgwKBHRleHQYAyABKAwSMAoHb3B0aW9ucxgEIAEoCzIfLnR1cmJvLnJlc3VsdC52MS5BbmFseXplT3B0aW9ucxIuCgZvdXRwdXQYBSABKA4yHi50dXJiby5yZXN1bHQudjEuQW5hbHl6ZU91dHB1dBIsCgdvZmZzZXRzGAYgASgOMhsudHVyYm8ucmVzdWx0LnYxLk9mZnNldE1vZGUSMwoHYmluZGluZxgHIAEoCzIdLnR1cmJvLnJlc3VsdC52MS5JbnB1dEJpbmRpbmdIAIgBARI7Cgp2b2NhYnVsYXJ5GAggASgLMiIudHVyYm8ucmVzdWx0LnYxLlZvY2FidWxhcnlCaW5kaW5nSAGIAQFCCgoIX2JpbmRpbmdCDQoLX3ZvY2FidWxhcnkikwQKFUFuYWx5emVTdHJlYW1SZXNwb25zZRIKCgJpZBgBIAEoCRIyCgd2ZWN0b3JzGAIgASgLMh8udHVyYm8ucmVzdWx0LnYxLkFuYWx5emVWZWN0b3JzSAASMgoHZmFpbHVyZRgDIAEoCzIfLnR1cmJvLnJlc3VsdC52MS5BbmFseXplRmFpbHVyZUgAEjoKDHNwYXJzZV90ZXJtcxgEIAEoCzIiLnR1cmJvLnJlc3VsdC52MS5TcGFyc2VUZXJtc1Jlc3VsdEgAEjwKDXRva2VuX3ZlY3RvcnMYBSABKAsyIy50dXJiby5yZXN1bHQudjEuVG9rZW5WZWN0b3JzUmVzdWx0SAASOgoMdmVjdG9yX2NvZGVzGAYgASgLMiIudHVyYm8ucmVzdWx0LnYxLlZlY3RvckNvZGVzUmVzdWx0SAASQAoOZG9jdW1lbnRfZ3JhcGgYCCABKAsyJi50dXJiby5yZXN1bHQudjEuRG9jdW1lbnRHcmFwaFJlc3BvbnNlSAASQgoQbXVsdGlyZXNfdmVjdG9ycxgJIAEoCzImLnR1cmJvLnJlc3VsdC52MS5NdWx0aVJlc1ZlY3RvcnNSZXN1bHRIABIzCgdiaW5kaW5nGAcgASgLMh0udHVyYm8ucmVzdWx0LnYxLklucHV0QmluZGluZ0gBiAEBQgkKB291dGNvbWVCCgoIX2JpbmRpbmcijwEKDkFuYWx5emVWZWN0b3JzEg0KBW1vZGVsGAEgASgJEg8KB3ZlcnNpb24YAiABKAkSCwoDZGltGAMgASgNEgwKBGRhdGEYBCABKAwSFAoMcXVhbnRpemF0aW9uGAUgASgNEiwKBnRva2VucxgGIAEoCzIcLnR1cmJvLnJlc3VsdC52MS5JbnB1dFRva2VucyJKCgtJbnB1dFRva2VucxIMCgRrZXB0GAEgASgNEhEKBHNlZW4YAiABKA1IAIgBARIRCgl0cnVuY2F0ZWQYAyABKAhCBwoFX3NlZW4ikgEKEVZlY3RvckNvZGVzUmVzdWx0Eg0KBW1vZGVsGAEgASgJEg8KB3ZlcnNpb24YAiABKAkSCwoDZGltGAMgASgNEgwKBGRhdGEYBCABKAwSFAoMcXVhbnRpemF0aW9uGAUgASgNEiwKBnRva2VucxgGIAEoCzIcLnR1cmJvLnJlc3VsdC52MS5JbnB1dFRva2VucyKIAgoOVmVjdG9yVGllcldpcmUSCwoDZGltGAEgASgNEgwKBHJvd3MYAiABKA0SDAoEZGF0YRgDIAEoDBINCgVlbXB0eRgEIAMoDRIQCghpbnZfbm9ybRgFIAMoAhIUCgxyYXdfaW52X25vcm0YBiADKAISFgoOY29udGVudF9zaGEyNTYYByABKAwSEgoKcm93X3NoYTI1NhgIIAEoDBIXCg90dXJib3F1YW50X2JpdHMYCSABKA0SHAoUdHVyYm9xdWFudF9jYWxpYnJhdGUYCiABKAgSGgoSdHVyYm9xdWFudF9jb21wYWN0GAsgASgMEhcKD3R1cmJvcXVhbnRfcm93cxgMIAMoDSL1AgoVTXVsdGlSZXNWZWN0b3JzUmVzdWx0EigKBW1vZGVsGAEgASgLMhkudHVyYm8ucmVzdWx0LnYxLk1vZGVsUmVmEhUKDWwyX25vcm1hbGl6ZWQYAiABKAgSLQoEZnVsbBgDIAEoCzIfLnR1cmJvLnJlc3VsdC52MS5WZWN0b3JUaWVyV2lyZRIxCghwcmVmaXhlcxgEIAMoCzIfLnR1cmJvLnJlc3VsdC52MS5WZWN0b3JUaWVyV2lyZRI3CglzZW50ZW5jZXMYBSABKAsyHy50dXJiby5yZXN1bHQudjEuVmVjdG9yVGllcldpcmVIAIgBARIbChNzZW50ZW5jZV9zcGFuX3N0YXJ0GAYgAygNEhkKEXNlbnRlbmNlX3NwYW5fZW5kGAcgAygNEgwKBHRleHQYCCABKAkSLAoHb2Zmc2V0cxgJIAEoDjIbLnR1cmJvLnJlc3VsdC52MS5PZmZzZXRNb2RlQgwKCl9zZW50ZW5jZXMiRAoOQW5hbHl6ZUZhaWx1cmUSEgoKdHVyYm9fY29kZRgBIAEoBRINCgVmaWVsZBgCIAEoDRIPCgdtZXNzYWdlGAMgASgJIv8BCgxTdHJlYW1MaW1pdHMSIwobbWF4X3F1ZXVlZF9pdGVtc19wZXJfc3RyZWFtGAEgASgEEiMKG21heF9xdWV1ZWRfYnl0ZXNfcGVyX3N0cmVhbRgCIAEoBBIfChdtYXhfcXVldWVkX2l0ZW1zX3NlcnZlchgDIAEoBBIfChdtYXhfcXVldWVkX2J5dGVzX3NlcnZlchgEIAEoBBIlCh1tYXhfaW5mbGlnaHRfaXRlbXNfcGVyX3N0cmVhbRgFIAEoBBIfChdkZWZhdWx0X2JhdGNoX2xpbmdlcl9tcxgGIAEoBBIbChNtYXhfYmF0Y2hfbGluZ2VyX21zGAcgASgEIqACCglMYXllckluZm8SDQoFbGF5ZXIYASABKAkSEAoIaW5zdGFuY2UYAiABKAkSMAoGc3RhdHVzGAMgASgOMiAudHVyYm8ucmVzdWx0LnYxLkxheWVyV2lyZVN0YXR1cxIRCglhbm5vdGF0b3IYBSABKAkSDwoHdmVyc2lvbhgGIAEoCRIoCgVtb2RlbBgHIAEoCzIZLnR1cmJvLnJlc3VsdC52MS5Nb2RlbFJlZhITCgtjb25maWdfaGFzaBgIIAEoBBINCgVpdGVtcxgJIAEoDRIvCgVlcnJvchgKIAEoCzIbLnR1cmJvLnJlc3VsdC52MS5MYXllckVycm9ySACIAQFCCAoGX2Vycm9ySgQIBBAFUg1zdGF0dXNfZGV0YWlsIlwKFERvY3VtZW50R3JhcGhSZXF1ZXN0Eg0KBWdyYXBoGAEgASgMEjUKCnBpaV9vdXRwdXQYAiABKAsyIS50dXJiby5yZXN1bHQudjEuUGlpT3V0cHV0T3B0aW9ucyL+AQoVRG9jdW1lbnRHcmFwaFJlc3BvbnNlEg0KBWdyYXBoGAEgASgMEioKBmxheWVycxgCIAMoCzIaLnR1cmJvLnJlc3VsdC52MS5MYXllckluZm8SKAoFdmlld3MYAyADKAsyGS50dXJiby5yZXN1bHQudjEuVmlld0luZm8SEwoLc291cmNlX3RleHQYBCABKAkSNgoIZmluZGluZ3MYBSABKAsyJC50dXJiby5yZXN1bHQudjEuVHlwZWREb2N1bWVudFJlc3VsdBIzCgV0eXBlZBgGIAEoCzIkLnR1cmJvLnJlc3VsdC52MS5UeXBlZERvY3VtZW50UmVzdWx0IrEGChFDaHVua0xldmVsc1Jlc3VsdBIMCgR0ZXh0GAEgASgJEgwKBHZpZXcYAiABKA0SLAoHb2Zmc2V0cxgDIAEoDjIbLnR1cmJvLnJlc3VsdC52MS5PZmZzZXRNb2RlEhgKEGNodW5rX2ZyYWdfc3RhcnQYBCADKA0SFgoOY2h1bmtfZnJhZ19lbmQYBSADKA0SFQoNY2h1bmtfZnJhZ19hdBgGIAMoDRITCgtjaHVua19sZXZlbBgHIAMoDRIUCgxjaHVua19wYXJlbnQYCCADKAUSHAoUY2h1bmtfc2VudGVuY2Vfc3RhcnQYCSADKA0SGgoSY2h1bmtfc2VudGVuY2VfZW5kGAogAygNEhEKCWNodW5rX2N1dBgLIAMoDRIXCg9jaHVua19jdXRfYmxvY2sYDCADKA0SEgoKY2h1bmtfY29zdBgNIAMoAxIaChJjaHVua19tb2RlbF90b2tlbnMYGCADKA0SGQoRY2h1bmtfb3Zlcl9idWRnZXQYGSADKAgSGAoQbGV2ZWxfZnJhZ19zdGFydBgOIAMoDRIWCg5sZXZlbF9mcmFnX2VuZBgPIAMoDRIVCg1sZXZlbF9mcmFnX2F0GBAgAygNEhIKCmxldmVsX2tpbmQYESADKA0SEAoIbGV2ZWxfaXgYEiADKA0SFAoMbGV2ZWxfcGFyZW50GBMgAygFEigKBW1vZGVsGBQgASgLMhkudHVyYm8ucmVzdWx0LnYxLk1vZGVsUmVmEgsKA2RpbRgVIAEoDRIMCgRkYXRhGBYgASgMEg0KBWVtcHR5GBcgAygNEhgKEGNodW5rX3BhZ2Vfc3RhcnQYGiADKA0SFgoOY2h1bmtfcGFnZV9lbmQYGyADKA0SGwoTY2h1bmtfaGFzX3BhZ2Vfc3BhbhgcIAMoCBIVCg1jaHVua19ib3hfcm93GB0gAygNEhYKDmNodW5rX2JveF9wYWdlGB4gAygNEhQKDGNodW5rX2JveF94MBgfIAMoAhIUCgxjaHVua19ib3hfeTAYICADKAISFAoMY2h1bmtfYm94X3gxGCEgAygCEhQKDGNodW5rX2JveF95MRgiIAMoAiKMBwoWQW5hbHl6ZVBpcGVsaW5lUmVxdWVzdBIOCgZkb2NfaWQYASABKAkSDAoEdGV4dBgCIAEoCRIUCgxzb3VyY2VfYnl0ZXMYAyABKAwSLAoHb2Zmc2V0cxgEIAEoDjIbLnR1cmJvLnJlc3VsdC52MS5PZmZzZXRNb2RlEg8KB3Byb2ZpbGUYBSABKAkSDQoFc3RlcHMYBiADKAkSDQoFbW9kZWwYByABKAkSFQoNaW5pdGlhbF9ncmFwaBgIIAEoDBI2Cg5zdHJ1Y3R1cmVfc2VlZBgJIAEoCzIeLnR1cmJvLnJlc3VsdC52MS5TdHJ1Y3R1cmVTZWVkEhUKDW9wZXJhdGlvbl9rZXkYCiABKAkSNQoKcGlpX291dHB1dBgLIAEoCzIhLnR1cmJvLnJlc3VsdC52MS5QaWlPdXRwdXRPcHRpb25zEj0KDXBpaV9yZWRhY3Rpb24YDCABKAsyJi50dXJiby5yZXN1bHQudjEuUGlpUmVkYWN0aW9uU2VsZWN0aW9uEjMKB2JpbmRpbmcYDSABKAsyHS50dXJiby5yZXN1bHQudjEuSW5wdXRCaW5kaW5nSACIAQESMgoJb3Blbl9zcGFuGA4gASgLMh8udHVyYm8ucmVzdWx0LnYxLk9wZW5TcGFuU2NoZW1hEjYKCXJlbGF0aW9ucxgPIAEoCzIjLnR1cmJvLnJlc3VsdC52MS5PcGVuUmVsYXRpb25TY2hlbWESFgoOcmVsYXRpb25fbW9kZWwYECABKAkSOwoKdm9jYWJ1bGFyeRgRIAEoCzIiLnR1cmJvLnJlc3VsdC52MS5Wb2NhYnVsYXJ5QmluZGluZ0gBiAEBEj4KDHR5cGVkX3Jlc3VsdBgSIAEoCzIjLnR1cmJvLnJlc3VsdC52MS5UeXBlZFJlc3VsdE9wdGlvbnNIAogBARI3CgxjaHVua19idWRnZXQYEyABKAsyHC50dXJiby5yZXN1bHQudjEuQ2h1bmtCdWRnZXRIA4gBARIyCgVxdWVyeRgUIAEoCzIeLnR1cmJvLnJlc3VsdC52MS5QaXBlbGluZVF1ZXJ5SASIAQESGwoTcGlwZXN0cmVhbV9kb2N1bWVudBgVIAEoDEIKCghfYmluZGluZ0INCgtfdm9jYWJ1bGFyeUIPCg1fdHlwZWRfcmVzdWx0Qg8KDV9jaHVua19idWRnZXRCCAoGX3F1ZXJ5Ik0KC0NodW5rQnVkZ2V0EhIKCm1heF90b2tlbnMYASABKA0SFQoNdGFyZ2V0X3Rva2VucxgCIAEoDRITCgtzaXplX3dlaWdodBgDIAEoDSJFCg1QaXBlbGluZVF1ZXJ5EgwKBHRleHQYASABKAkSFAoMcmVyYW5rX21vZGVsGAIgASgJEhAKCHFhX21vZGVsGAMgASgJImQKElR5cGVkUmVzdWx0T3B0aW9ucxIMCgR2aWV3GAEgASgNEiwKB29mZnNldHMYAiABKA4yGy50dXJiby5yZXN1bHQudjEuT2Zmc2V0TW9kZRISCgpjaHVua190ZXh0GAMgASgIIuYBCg5PcGVuU3BhblNjaGVtYRIOCgZsYWJlbHMYASADKAkSFgoJdGhyZXNob2xkGAIgASgCSACIAQESDgoGbmVzdGVkGAMgASgIEg8KB3Byb21wdHMYBCADKAkSMQoIZW5zZW1ibGUYBSABKAsyHy50dXJiby5yZXN1bHQudjEuRW50aXR5RW5zZW1ibGUSFQoNdG9rZW5fd2luZG93cxgGIAEoCBIzCgtsYWJlbF9zcGVjcxgHIAMoCzIeLnR1cmJvLnJlc3VsdC52MS5PcGVuU3BhbkxhYmVsQgwKCl90aHJlc2hvbGQidwoNT3BlblNwYW5MYWJlbBIMCgRuYW1lGAEgASgJEhMKBnByb21wdBgCIAEoCUgAiAEBEhAKA2lyaRgDIAEoCUgBiAEBEhMKBnNjaGVtZRgEIAEoCUgCiAEBQgkKB19wcm9tcHRCBgoEX2lyaUIJCgdfc2NoZW1lIj4KDkVudGl0eUVuc2VtYmxlEhkKEWFkZGl0aW9uYWxfbW9kZWxzGAEgAygJEhEKCW1pbl92b3RlcxgCIAEoDSKHAQoST3BlblJlbGF0aW9uU2NoZW1hEjIKBmxhYmVscxgBIAMoCzIiLnR1cmJvLnJlc3VsdC52MS5PcGVuUmVsYXRpb25MYWJlbBIWCgl0aHJlc2hvbGQYAiABKAJIAIgBARIXCg93aXRoaW5fc2VudGVuY2UYAyABKAhCDAoKX3RocmVzaG9sZCKzAQoRT3BlblJlbGF0aW9uTGFiZWwSDAoEbmFtZRgBIAEoCRIWCgl0aHJlc2hvbGQYAiABKAJIAIgBARIRCglzeW1tZXRyaWMYAyABKAgSDgoGZG9tYWluGAQgAygJEg0KBXJhbmdlGAUgAygJEhAKA2lyaRgGIAEoCUgBiAEBEhMKBnNjaGVtZRgHIAEoCUgCiAEBQgwKCl90aHJlc2hvbGRCBgoEX2lyaUIJCgdfc2NoZW1lIk4KDVN0cnVjdHVyZVNlZWQSDAoEdGV4dBgBIAEoCRIvCgZibG9ja3MYAiADKAsyHy50dXJiby5yZXN1bHQudjEuU3RydWN0dXJlQmxvY2sijgEKDlN0cnVjdHVyZUJsb2NrEjEKBGtpbmQYASABKA4yIy50dXJiby5yZXN1bHQudjEuU3RydWN0dXJlQmxvY2tLaW5kEg0KBXN0YXJ0GAIgASgNEgsKA2VuZBgDIAEoDRINCgVsZXZlbBgEIAEoDRITCgZwYXJlbnQYBSABKA1IAIgBAUIJCgdfcGFyZW50ItYCChdBbmFseXplUHJvZ3Jlc3NpdmVFdmVudBIQCghzZXF1ZW5jZRgBIAEoBBIzCgdzdGFydGVkGAIgASgLMiAudHVyYm8ucmVzdWx0LnYxLkFuYWx5c2lzU3RhcnRlZEgAEjsKDGxheWVyc19yZWFkeRgDIAEoCzIjLnR1cmJvLnJlc3VsdC52MS5BbmFseXNpc0xheWVyQmF0Y2hIABI7CgtzdGVwX2ZhaWxlZBgEIAEoCzIkLnR1cmJvLnJlc3VsdC52MS5BbmFseXNpc1N0ZXBGYWlsdXJlSAASOgoIY29tcGxldGUYBSABKAsyJi50dXJiby5yZXN1bHQudjEuRG9jdW1lbnRHcmFwaFJlc3BvbnNlSAASNQoHcmVjZWlwdBgGIAEoCzIiLnR1cmJvLnJlc3VsdC52MS5Qcm9jZXNzaW5nUmVjZWlwdEgAQgcKBWV2ZW50IosBCg9BbmFseXNpc1N0YXJ0ZWQSDgoGZG9jX2lkGAEgASgJEiwKB29mZnNldHMYAiABKA4yGy50dXJiby5yZXN1bHQudjEuT2Zmc2V0TW9kZRIQCghzdGVwX2lkcxgDIAMoCRIoCgV2aWV3cxgEIAMoCzIZLnR1cmJvLnJlc3VsdC52MS5WaWV3SW5mbyK1AQoSQW5hbHlzaXNMYXllckJhdGNoEhYKDmNvbXBsZXRlZF9zdGVwGAEgASgJEg0KBXN0YWdlGAIgASgNEhMKC2R1cmF0aW9uX3VzGAMgASgEEioKBmxheWVycxgEIAMoCzIaLnR1cmJvLnJlc3VsdC52MS5MYXllckluZm8SKAoFdmlld3MYBSADKAsyGS50dXJiby5yZXN1bHQudjEuVmlld0luZm8SDQoFZ3JhcGgYBiABKAwi8AEKE0FuYWx5c2lzU3RlcEZhaWx1cmUSDwoHc3RlcF9pZBgBIAEoCRINCgVzdGFnZRgCIAEoDRITCgtkdXJhdGlvbl91cxgDIAEoBBIwCgdmYWlsdXJlGAQgASgLMh8udHVyYm8ucmVzdWx0LnYxLkFuYWx5emVGYWlsdXJlEhoKEnNraXBwZWRfZGVwZW5kZW50cxgFIAMoCRIqCgZsYXllcnMYBiADKAsyGi50dXJiby5yZXN1bHQudjEuTGF5ZXJJbmZvEioKBWVycm9yGAcgASgLMhsudHVyYm8ucmVzdWx0LnYxLkxheWVyRXJyb3IiNgoTTGF5ZXJJbnN0YW5jZUZpbHRlchINCgVsYXllchgBIAEoCRIQCghpbnN0YW5jZRgCIAEoCSLkAgoVRG9jdW1lbnRXaW5kb3dSZXF1ZXN0Eg0KBWdyYXBoGAEgASgMEgwKBHZpZXcYAiABKA0SLAoHb2Zmc2V0cxgDIAEoDjIbLnR1cmJvLnJlc3VsdC52MS5PZmZzZXRNb2RlEhEKCXBhZ2Vfc2l6ZRgEIAEoDRIMCgRwYWdlGAUgASgNEhUKDWZpbHRlcl9sYXllcnMYBiADKAkSRAoWZmlsdGVyX2xheWVyX2luc3RhbmNlcxgKIAMoCzIkLnR1cmJvLnJlc3VsdC52MS5MYXllckluc3RhbmNlRmlsdGVyEhcKD2hlYXRtYXBfYnVja2V0cxgHIAEoDRIdChB4cmF5X3RhcmdldF92aWV3GAggASgNSACIAQESNQoKcGlpX291dHB1dBgJIAEoCzIhLnR1cmJvLnJlc3VsdC52MS5QaWlPdXRwdXRPcHRpb25zQhMKEV94cmF5X3RhcmdldF92aWV3ItIBChlEb2N1bWVudFNoYXBlU3VtbWFyeVByb3RvEgwKBHZpZXcYASABKA0SEwoLdG90YWxfYnl0ZXMYAiABKA0SEwoLdG90YWxfdW5pdHMYAyABKA0SEgoKdmlld19jb3VudBgEIAEoDRITCgtsYXllcl9jb3VudBgFIAEoDRIqCgZsYXllcnMYBiADKAsyGi50dXJiby5yZXN1bHQudjEuTGF5ZXJJbmZvEigKBXZpZXdzGAcgAygLMhkudHVyYm8ucmVzdWx0LnYxLlZpZXdJbmZvIqYBChNEb2N1bWVudFdpbmRvd1Byb3RvEgwKBHZpZXcYASABKA0SEgoKYnl0ZV9zdGFydBgCIAEoDRIQCghieXRlX2VuZBgDIAEoDRINCgVzdGFydBgEIAEoDRILCgNlbmQYBSABKA0SDAoEcGFnZRgGIAEoDRISCgpwYWdlX2NvdW50GAcgASgNEg8KB2NsYW1wZWQYCCABKAgSDAoEdGV4dBgJIAEoCSJlChZTZWdtZW50QW5ub3RhdGlvblByb3RvEg0KBWxheWVyGAEgASgJEhAKCGluc3RhbmNlGAIgASgJEgwKBGl0ZW0YAyABKA0SDQoFbGFiZWwYBCABKAkSDQoFc2NvcmUYBSABKAEifgoUQ29tYmluZWRTZWdtZW50UHJvdG8SDQoFc3RhcnQYASABKA0SCwoDZW5kGAIgASgNEgwKBHRleHQYAyABKAkSPAoLYW5ub3RhdGlvbnMYBCADKAsyJy50dXJiby5yZXN1bHQudjEuU2VnbWVudEFubm90YXRpb25Qcm90byJSChFEb2N1bWVudENoaXBQcm90bxINCgVsYXllchgBIAEoCRIQCghpbnN0YW5jZRgCIAEoCRINCgVsYWJlbBgDIAEoCRINCgVzY29yZRgEIAEoASKgAQoSSGVhdG1hcEJ1Y2tldFByb3RvEg0KBXN0YXJ0GAEgASgNEgsKA2VuZBgCIAEoDRINCgVzY29yZRgDIAEoAhINCgVjb3VudBgEIAEoDRIZCgxwcmltYXJ5X2l0ZW0YBSABKA1IAIgBARISCgpieXRlX3N0YXJ0GAYgASgNEhAKCGJ5dGVfZW5kGAcgASgNQg8KDV9wcmltYXJ5X2l0ZW0ilgEKEEhlYXRtYXBMYW5lUHJvdG8SCgoCaWQYASABKAkSDAoEa2luZBgCIAEoCRIMCgR2aWV3GAMgASgNEhEKCW1pbl9zY29yZRgEIAEoAhIRCgltYXhfc2NvcmUYBSABKAISNAoHYnVja2V0cxgGIAMoCzIjLnR1cmJvLnJlc3VsdC52MS5IZWF0bWFwQnVja2V0UHJvdG8ivwEKEFhyYXlFZGl0UnVuUHJvdG8SFAoMcGFyZW50X3N0YXJ0GAEgASgNEhIKCnBhcmVudF9lbmQYAiABKA0SEwoLY2hpbGRfc3RhcnQYAyABKA0SEQoJY2hpbGRfZW5kGAQgASgNEjAKBGtpbmQYBSABKA4yIi50dXJiby5yZXN1bHQudjEuWHJheUVkaXRLaW5kUHJvdG8SEwoLcGFyZW50X3RleHQYBiABKAkSEgoKY2hpbGRfdGV4dBgHIAEoCSLYAQoUWHJheVN0ZXBTdW1tYXJ5UHJvdG8SDAoEdmlldxgBIAEoDRIYCgtwYXJlbnRfdmlldxgCIAEoDUgAiAEBEhAKCGluc3RhbmNlGAMgASgJEhEKCWFubm90YXRvchgEIAEoCRIPCgd2ZXJzaW9uGAUgASgJEhMKC2NvbmZpZ19oYXNoGAYgASgEEhIKCmVkaXRfY291bnQYByABKA0SFAoMcGFyZW50X2J5dGVzGAggASgNEhMKC2NoaWxkX2J5dGVzGAkgASgNQg4KDF9wYXJlbnRfdmlldyLRAQoWTm9ybWFsaXphdGlvblhyYXlQcm90bxIRCglmcm9tX3ZpZXcYASABKA0SDwoHdG9fdmlldxgCIAEoDRIsCgdvZmZzZXRzGAMgASgOMhsudHVyYm8ucmVzdWx0LnYxLk9mZnNldE1vZGUSLwoEcnVucxgEIAMoCzIhLnR1cmJvLnJlc3VsdC52MS5YcmF5RWRpdFJ1blByb3RvEjQKBXN0ZXBzGAUgAygLMiUudHVyYm8ucmVzdWx0LnYxLlhyYXlTdGVwU3VtbWFyeVByb3RvIv8CChZEb2N1bWVudFdpbmRvd1Jlc3BvbnNlEjsKB3N1bW1hcnkYASABKAsyKi50dXJiby5yZXN1bHQudjEuRG9jdW1lbnRTaGFwZVN1bW1hcnlQcm90bxI0CgZ3aW5kb3cYAiABKAsyJC50dXJiby5yZXN1bHQudjEuRG9jdW1lbnRXaW5kb3dQcm90bxI3CghzZWdtZW50cxgDIAMoCzIlLnR1cmJvLnJlc3VsdC52MS5Db21iaW5lZFNlZ21lbnRQcm90bxI6Cg5kb2N1bWVudF9jaGlwcxgEIAMoCzIiLnR1cmJvLnJlc3VsdC52MS5Eb2N1bWVudENoaXBQcm90bxI4Cg1oZWF0bWFwX2xhbmVzGAUgAygLMiEudHVyYm8ucmVzdWx0LnYxLkhlYXRtYXBMYW5lUHJvdG8SOgoEeHJheRgGIAEoCzInLnR1cmJvLnJlc3VsdC52MS5Ob3JtYWxpemF0aW9uWHJheVByb3RvSACIAQFCBwoFX3hyYXkiggEKCkJ1ZGdldFNwZWMSDAoEbmFtZRgBIAEoCRISCgptYXhfdG9rZW5zGAIgASgNEhUKDXRhcmdldF90b2tlbnMYAyABKA0SEwoLc2l6ZV93ZWlnaHQYBCABKA0SEAoIb3ZlcmhlYWQYBSABKA0SFAoMZmlsbF9hbmRfY3V0GAYgASgIIpUDChRQcm9qZWN0Q2h1bmtzUmVxdWVzdBINCgVncmFwaBgBIAEoDBIsCgdvZmZzZXRzGAIgASgOMhsudHVyYm8ucmVzdWx0LnYxLk9mZnNldE1vZGUSEAoIcGNhX2RpbXMYAyABKA0SGgoSbWF4X3N0YWNrX3NlZ21lbnRzGAQgASgNEhsKE2luY2x1ZGVfZHJpZnRfY3VydmUYBSABKAgSHwoXaW5jbHVkZV9zdHJhdGVneV9tYXRyaXgYBiABKAgSNQoQc3RyYXRlZ3lfYnVkZ2V0cxgHIAMoCzIbLnR1cmJvLnJlc3VsdC52MS5CdWRnZXRTcGVjEjUKCnBpaV9vdXRwdXQYCCABKAsyIS50dXJiby5yZXN1bHQudjEuUGlpT3V0cHV0T3B0aW9ucxI7CghwYWlyd2lzZRgJIAEoCzIkLnR1cmJvLnJlc3VsdC52MS5QYWlyd2lzZUNvc2luZXNTcGVjSACIAQESEgoFcXVlcnkYCiABKAlIAYgBAUILCglfcGFpcndpc2VCCAoGX3F1ZXJ5IjcKE1BhaXJ3aXNlQ29zaW5lc1NwZWMSDQoFbGV2ZWwYASABKA0SEQoJbWF4X2l0ZW1zGAIgASgNIkUKFFBhaXJ3aXNlQ29zaW5lc1Byb3RvEg0KBWxldmVsGAEgASgNEg0KBWl0ZW1zGAIgAygNEg8KB2Nvc2luZXMYAyADKAIiVwoPUXVlcnlQb2ludFByb3RvEgkKAXgYASABKAISCQoBeRgCIAEoAhIJCgF6GAMgASgCEg8KB2Nvc2luZXMYBCADKAISEgoKbW9kZWxfbmFtZRgFIAEoCSKwAQoTUHJvamVjdGVkUG9pbnRQcm90bxIMCgRpdGVtGAEgASgNEg0KBXN0YXJ0GAIgASgNEgsKA2VuZBgDIAEoDRINCgVsZXZlbBgEIAEoDRIJCgF4GAUgASgCEgkKAXkYBiABKAISCQoBehgHIAEoAhINCgVlbXB0eRgIIAEoCBIcCg9hZGphY2VudF9jb3NpbmUYCSABKAJIAIgBAUISChBfYWRqYWNlbnRfY29zaW5lIqUBChVWZWN0b3JQcm9qZWN0aW9uUHJvdG8SKAoFbW9kZWwYASABKAsyGS50dXJiby5yZXN1bHQudjEuTW9kZWxSZWYSEAoIcGNhX2RpbXMYAiABKA0SGgoSZXhwbGFpbmVkX3ZhcmlhbmNlGAMgAygCEjQKBnBvaW50cxgEIAMoCzIkLnR1cmJvLnJlc3VsdC52MS5Qcm9qZWN0ZWRQb2ludFByb3RvIvsBChJEcmlmdEdhcFBvaW50UHJvdG8SEAoIc2VudGVuY2UYASABKA0SEgoKZ2FwX29mZnNldBgCIAEoDRIdChByYXdfY29zaW5lX21pY3JvGAMgASgDSACIAQESIgoVc21vb3RoZWRfY29zaW5lX21pY3JvGAQgASgDSAGIAQESGQoRZGVwdGhfc2NvcmVfbWljcm8YBSABKAMSDAoEY29zdBgGIAEoBRIOCgZyZWFzb24YByABKA0SFAoMaXNfY2h1bmtfY3V0GAggASgIQhMKEV9yYXdfY29zaW5lX21pY3JvQhgKFl9zbW9vdGhlZF9jb3NpbmVfbWljcm8ibwoXQm91bmRhcnlEcmlmdEN1cnZlUHJvdG8SDgoGd2luZG93GAEgASgNEhEKCXNtb290aGluZxgCIAEoDRIxCgRnYXBzGAMgAygLMiMudHVyYm8ucmVzdWx0LnYxLkRyaWZ0R2FwUG9pbnRQcm90byKiAQoWVGVybVdlaWdodFNlZ21lbnRQcm90bxIMCgR0ZXJtGAEgASgJEg8KB3Rlcm1faWQYAiABKA0SEQoJZnJlcXVlbmN5GAMgASgNEg4KBndlaWdodBgEIAEoAhINCgVzaGFyZRgFIAEoAhITCgtpc19leHBhbmRlZBgGIAEoCBIRCglvY2Nfc3RhcnQYByADKA0SDwoHb2NjX2VuZBgIIAMoDSLsAQoUVGVybVZlY3RvclN0YWNrUHJvdG8SDAoEdW5pdBgBIAEoDRI5CghzZWdtZW50cxgCIAMoCzInLnR1cmJvLnJlc3VsdC52MS5UZXJtV2VpZ2h0U2VnbWVudFByb3RvEhMKC3RvdGFsX3Rlcm1zGAMgASgNEhcKD3RvdGFsX2ZyZXF1ZW5jeRgEIAEoBBIUCgx0b3RhbF93ZWlnaHQYBSABKAISGAoQb3RoZXJfdGVybV9jb3VudBgGIAEoDRIXCg9vdGhlcl9mcmVxdWVuY3kYByABKAQSFAoMb3RoZXJfd2VpZ2h0GAggASgCIogBChBDdXREZWNpc2lvblByb3RvEg0KBWNodW5rGAEgASgNEhEKCWJlc3RfY29zdBgCIAEoAxIdChBzZWNvbmRfYmVzdF9jb3N0GAMgASgDSACIAQESEwoGbWFyZ2luGAQgASgDSAGIAQFCEwoRX3NlY29uZF9iZXN0X2Nvc3RCCQoHX21hcmdpbiJ+Cg5DaHVua1BsYW5Qcm90bxISCgpjdXRfc3RhcnRzGAEgAygNEhQKDGNodW5rX3Rva2VucxgCIAMoDRITCgtjaHVua19jb3N0cxgDIAMoAxISCgp0b3RhbF9jb3N0GAQgASgDEhkKEW92ZXJfYnVkZ2V0X2NvdW50GAUgASgNIv0CChxTdHJhdGVneUNvbXBhcmlzb25FbnRyeVByb3RvEgwKBG5hbWUYASABKAkSKwoGYnVkZ2V0GAIgASgLMhsudHVyYm8ucmVzdWx0LnYxLkJ1ZGdldFNwZWMSEwoLY2h1bmtfY291bnQYAyABKA0SGQoRb3Zlcl9idWRnZXRfY291bnQYBCABKA0SEgoKdG90YWxfY29zdBgFIAEoAxIiChptYXRjaGVkX2N1dHNfd2l0aF9iYXNlbGluZRgGIAEoDRIjChtkaXNhZ3JlZW1lbnRzX3dpdGhfYmFzZWxpbmUYByABKA0SEgoKY3V0X3N0YXJ0cxgIIAMoDRI6CgxmaWxsX2FuZF9jdXQYCSABKAsyHy50dXJiby5yZXN1bHQudjEuQ2h1bmtQbGFuUHJvdG9IAIgBARI0CglkZWNpc2lvbnMYCiADKAsyIS50dXJiby5yZXN1bHQudjEuQ3V0RGVjaXNpb25Qcm90b0IPCg1fZmlsbF9hbmRfY3V0IlgKE1N0cmF0ZWd5TWF0cml4UHJvdG8SQQoKc3RyYXRlZ2llcxgBIAMoCzItLnR1cmJvLnJlc3VsdC52MS5TdHJhdGVneUNvbXBhcmlzb25FbnRyeVByb3RvIq0EChVQcm9qZWN0Q2h1bmtzUmVzcG9uc2USOgoKcHJvamVjdGlvbhgBIAEoCzImLnR1cmJvLnJlc3VsdC52MS5WZWN0b3JQcm9qZWN0aW9uUHJvdG8SQgoLZHJpZnRfY3VydmUYAiABKAsyKC50dXJiby5yZXN1bHQudjEuQm91bmRhcnlEcmlmdEN1cnZlUHJvdG9IAIgBARJAChFjaHVua190ZXJtX3N0YWNrcxgDIAMoCzIlLnR1cmJvLnJlc3VsdC52MS5UZXJtVmVjdG9yU3RhY2tQcm90bxJHChNkb2N1bWVudF90ZXJtX3N0YWNrGAQgASgLMiUudHVyYm8ucmVzdWx0LnYxLlRlcm1WZWN0b3JTdGFja1Byb3RvSAGIAQESQgoPc3RyYXRlZ3lfbWF0cml4GAUgASgLMiQudHVyYm8ucmVzdWx0LnYxLlN0cmF0ZWd5TWF0cml4UHJvdG9IAogBARI8CghwYWlyd2lzZRgGIAEoCzIlLnR1cmJvLnJlc3VsdC52MS5QYWlyd2lzZUNvc2luZXNQcm90b0gDiAEBEjQKBXF1ZXJ5GAcgASgLMiAudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5UG9pbnRQcm90b0gEiAEBQg4KDF9kcmlmdF9jdXJ2ZUIWChRfZG9jdW1lbnRfdGVybV9zdGFja0ISChBfc3RyYXRlZ3lfbWF0cml4QgsKCV9wYWlyd2lzZUIICgZfcXVlcnkiGgoYTGlzdE91dHB1dEZvcm1hdHNSZXF1ZXN0IsIBChtPdXRwdXRGb3JtYXREZXNjcmlwdG9yUHJvdG8SEQoJZm9ybWF0X2lkGAEgASgJEhQKDGRpc3BsYXlfbmFtZRgCIAEoCRISCgptZWRpYV90eXBlGAMgASgJEhYKDmZpbGVfZXh0ZW5zaW9uGAQgASgJEg4KBmJpbmFyeRgFIAEoCBIQCghsb3NzbGVzcxgGIAEoCBIXCg9yZXF1aXJlZF9sYXllcnMYByADKAkSEwoLZGVzY3JpcHRpb24YCCABKAkiWgoZTGlzdE91dHB1dEZvcm1hdHNSZXNwb25zZRI9Cgdmb3JtYXRzGAEgAygLMiwudHVyYm8ucmVzdWx0LnYxLk91dHB1dEZvcm1hdERlc2NyaXB0b3JQcm90byKuAQoVRm9ybWF0RG9jdW1lbnRSZXF1ZXN0Eg4KBmRvY19pZBgBIAEoCRINCgVncmFwaBgCIAEoDBIRCglmb3JtYXRfaWQYAyABKAkSLAoHb2Zmc2V0cxgEIAEoDjIbLnR1cmJvLnJlc3VsdC52MS5PZmZzZXRNb2RlEjUKCnBpaV9vdXRwdXQYBSABKAsyIS50dXJiby5yZXN1bHQudjEuUGlpT3V0cHV0T3B0aW9ucyJoChZGb3JtYXREb2N1bWVudFJlc3BvbnNlEhEKCWZvcm1hdF9pZBgBIAEoCRISCgptZWRpYV90eXBlGAIgASgJEhYKDmZpbGVfZXh0ZW5zaW9uGAMgASgJEg8KB2NvbnRlbnQYBCABKAwiMQoLTW9kZWxTb3VyY2USEgoKcmVwb3NpdG9yeRgBIAEoCRIOCgZjb21taXQYAiABKAkqcAoPUnVudGltZUxvZ0xldmVsEiEKHVJVTlRJTUVfTE9HX0xFVkVMX1VOU1BFQ0lGSUVEEAASGwoXUlVOVElNRV9MT0dfTEVWRUxfRVJST1IQARIdChlSVU5USU1FX0xPR19MRVZFTF9XQVJOSU5HEAIqygEKDURldmljZUJhY2tlbmQSHgoaREVWSUNFX0JBQ0tFTkRfVU5TUEVDSUZJRUQQABIWChJERVZJQ0VfQkFDS0VORF9DUFUQARIXChNERVZJQ0VfQkFDS0VORF9DVURBEAISHAoYREVWSUNFX0JBQ0tFTkRfTEVWRUxaRVJPEAMSGAoUREVWSUNFX0JBQ0tFTkRfTUVUQUwQBBIYChRERVZJQ0VfQkFDS0VORF9IQUlMTxAFEhYKEkRFVklDRV9CQUNLRU5EX05QVRAGKn4KCkRldmljZUtpbmQSGwoXREVWSUNFX0tJTkRfVU5TUEVDSUZJRUQQABITCg9ERVZJQ0VfS0lORF9DUFUQARITCg9ERVZJQ0VfS0lORF9HUFUQAhIUChBERVZJQ0VfS0lORF9JR1BVEAMSEwoPREVWSUNFX0tJTkRfTlBVEAQqlQEKBUR0eXBlEhUKEURUWVBFX1VOU1BFQ0lGSUVEEAASDAoIRFRZUEVfSTgQARIMCghEVFlQRV9VOBACEg0KCURUWVBFX0kzMhADEg0KCURUWVBFX0k2NBAEEg0KCURUWVBFX0YxNhAFEg4KCkRUWVBFX0JGMTYQBhINCglEVFlQRV9GMzIQBxINCglEVFlQRV9GNjQQCCpnCglQcmVjaXNpb24SGQoVUFJFQ0lTSU9OX1VOU1BFQ0lGSUVEEAASEwoPUFJFQ0lTSU9OX01PREVMEAESFQoRUFJFQ0lTSU9OX0ZBU1RFU1QQAhITCg9QUkVDSVNJT05fRVhBQ1QQAypFCgxBbmFseXplT3JkZXISFwoTQU5BTFlaRV9PUkRFUl9JTlBVVBAAEhwKGEFOQUxZWkVfT1JERVJfQ09NUExFVElPThABKtcBCg1BbmFseXplT3V0cHV0EhoKFkFOQUxZWkVfT1VUUFVUX1ZFQ1RPUlMQABIfChtBTkFMWVpFX09VVFBVVF9TUEFSU0VfVEVSTVMQARIgChxBTkFMWVpFX09VVFBVVF9UT0tFTl9WRUNUT1JTEAISHwobQU5BTFlaRV9PVVRQVVRfVkVDVE9SX0NPREVTEAMSIQodQU5BTFlaRV9PVVRQVVRfRE9DVU1FTlRfR1JBUEgQBBIjCh9BTkFMWVpFX09VVFBVVF9NVUxUSVJFU19WRUNUT1JTEAUq4gQKElN0cnVjdHVyZUJsb2NrS2luZBIkCiBTVFJVQ1RVUkVfQkxPQ0tfS0lORF9VTlNQRUNJRklFRBAAEiAKHFNUUlVDVFVSRV9CTE9DS19LSU5EX1NFQ1RJT04QARIgChxTVFJVQ1RVUkVfQkxPQ0tfS0lORF9IRUFESU5HEAISIgoeU1RSVUNUVVJFX0JMT0NLX0tJTkRfUEFSQUdSQVBIEAMSHQoZU1RSVUNUVVJFX0JMT0NLX0tJTkRfTElTVBAEEiIKHlNUUlVDVFVSRV9CTE9DS19LSU5EX0xJU1RfSVRFTRAFEh4KGlNUUlVDVFVSRV9CTE9DS19LSU5EX1RBQkxFEAYSIgoeU1RSVUNUVVJFX0JMT0NLX0tJTkRfVEFCTEVfUk9XEAcSIwofU1RSVUNUVVJFX0JMT0NLX0tJTkRfVEFCTEVfQ0VMTBAIEh0KGVNUUlVDVFVSRV9CTE9DS19LSU5EX0NPREUQCRIeChpTVFJVQ1RVUkVfQkxPQ0tfS0lORF9RVU9URRAKEiAKHFNUUlVDVFVSRV9CTE9DS19LSU5EX0NBUFRJT04QCxIhCh1TVFJVQ1RVUkVfQkxPQ0tfS0lORF9GT09UTk9URRAMEiQKIFNUUlVDVFVSRV9CTE9DS19LSU5EX1BBR0VfSEVBREVSEA0SJAogU1RSVUNUVVJFX0JMT0NLX0tJTkRfUEFHRV9GT09URVIQDhIjCh9TVFJVQ1RVUkVfQkxPQ0tfS0lORF9MT09TRV9MSVNUEA8SHQoZU1RSVUNUVVJFX0JMT0NLX0tJTkRfSFRNTBAQKpsBChFYcmF5RWRpdEtpbmRQcm90bxIeChpYUkFZX0VESVRfS0lORF9QUk9UT19FUVVBTBAAEiEKHVhSQVlfRURJVF9LSU5EX1BST1RPX1JFUExBQ0VEEAESIQodWFJBWV9FRElUX0tJTkRfUFJPVE9fSU5TRVJURUQQAhIgChxYUkFZX0VESVRfS0lORF9QUk9UT19ERUxFVEVEEAMykxUKD0FuYWx5c2lzU2VydmljZRJdCgxDYXBhYmlsaXRpZXMSJC50dXJiby5yZXN1bHQudjEuQ2FwYWJpbGl0aWVzUmVxdWVzdBolLnR1cmJvLnJlc3VsdC52MS5DYXBhYmlsaXRpZXNSZXNwb25zZSIAElcKCkxvYWRCdW5kbGUSIi50dXJiby5yZXN1bHQudjEuTG9hZEJ1bmRsZVJlcXVlc3QaIy50dXJiby5yZXN1bHQudjEuTG9hZEJ1bmRsZVJlc3BvbnNlIgASXQoMVW5sb2FkQnVuZGxlEiQudHVyYm8ucmVzdWx0LnYxLlVubG9hZEJ1bmRsZVJlcXVlc3QaJS50dXJiby5yZXN1bHQudjEuVW5sb2FkQnVuZGxlUmVzcG9uc2UiABJdCgxSZWxvYWRDb25maWcSJC50dXJiby5yZXN1bHQudjEuUmVsb2FkQ29uZmlnUmVxdWVzdBolLnR1cmJvLnJlc3VsdC52MS5SZWxvYWRDb25maWdSZXNwb25zZSIAEmAKFFJvdW5kVHJpcFNwYXJzZVRlcm1zEiIudHVyYm8ucmVzdWx0LnYxLlNwYXJzZVRlcm1zUmVzdWx0GiIudHVyYm8ucmVzdWx0LnYxLlNwYXJzZVRlcm1zUmVzdWx0IgASYwoVUm91bmRUcmlwVG9rZW5WZWN0b3JzEiMudHVyYm8ucmVzdWx0LnYxLlRva2VuVmVjdG9yc1Jlc3VsdBojLnR1cmJvLnJlc3VsdC52MS5Ub2tlblZlY3RvcnNSZXN1bHQiABJsChhSb3VuZFRyaXBNdWx0aVJlc1ZlY3RvcnMSJi50dXJiby5yZXN1bHQudjEuTXVsdGlSZXNWZWN0b3JzUmVzdWx0GiYudHVyYm8ucmVzdWx0LnYxLk11bHRpUmVzVmVjdG9yc1Jlc3VsdCIAEmMKFVJvdW5kVHJpcFJlcmFua1Njb3JlcxIjLnR1cmJvLnJlc3VsdC52MS5SZXJhbmtTY29yZXNSZXN1bHQaIy50dXJiby5yZXN1bHQudjEuUmVyYW5rU2NvcmVzUmVzdWx0IgASXQoTUm91bmRUcmlwRXh0cmFjdGlvbhIhLnR1cmJvLnJlc3VsdC52MS5FeHRyYWN0aW9uUmVzdWx0GiEudHVyYm8ucmVzdWx0LnYxLkV4dHJhY3Rpb25SZXN1bHQiABJUChBSb3VuZFRyaXBSZWNvcmRzEh4udHVyYm8ucmVzdWx0LnYxLlJlY29yZHNSZXN1bHQaHi50dXJiby5yZXN1bHQudjEuUmVjb3Jkc1Jlc3VsdCIAEmAKFFJvdW5kVHJpcENodW5rTGV2ZWxzEiIudHVyYm8ucmVzdWx0LnYxLkNodW5rTGV2ZWxzUmVzdWx0GiIudHVyYm8ucmVzdWx0LnYxLkNodW5rTGV2ZWxzUmVzdWx0IgASaQoWUm91bmRUcmlwRG9jdW1lbnRHcmFwaBIlLnR1cmJvLnJlc3VsdC52MS5Eb2N1bWVudEdyYXBoUmVxdWVzdBomLnR1cmJvLnJlc3VsdC52MS5Eb2N1bWVudEdyYXBoUmVzcG9uc2UiABJsChRJbnNwZWN0RG9jdW1lbnRHcmFwaBIsLnR1cmJvLnJlc3VsdC52MS5JbnNwZWN0RG9jdW1lbnRHcmFwaFJlcXVlc3QaJC50dXJiby5yZXN1bHQudjEuVHlwZWREb2N1bWVudFJlc3VsdCIAEmYKFlJvdW5kVHJpcFR5cGVkRG9jdW1lbnQSJC50dXJiby5yZXN1bHQudjEuVHlwZWREb2N1bWVudFJlc3VsdBokLnR1cmJvLnJlc3VsdC52MS5UeXBlZERvY3VtZW50UmVzdWx0IgAScwoVUHJvamVjdFNlYXJjaERvY3VtZW50Ei0udHVyYm8ucmVzdWx0LnYxLlByb2plY3RTZWFyY2hEb2N1bWVudFJlcXVlc3QaKS50dXJiby5yZXN1bHQudjEuU2VhcmNoRG9jdW1lbnRQcm9qZWN0aW9uIgAScwoZUm91bmRUcmlwU2VhcmNoUHJvamVjdGlvbhIpLnR1cmJvLnJlc3VsdC52MS5TZWFyY2hEb2N1bWVudFByb2plY3Rpb24aKS50dXJiby5yZXN1bHQudjEuU2VhcmNoRG9jdW1lbnRQcm9qZWN0aW9uIgASXQoMQW5hbHl6ZVF1ZXJ5EiQudHVyYm8ucmVzdWx0LnYxLkFuYWx5emVRdWVyeVJlcXVlc3QaJS50dXJiby5yZXN1bHQudjEuQW5hbHl6ZVF1ZXJ5UmVzcG9uc2UiABJnChVSb3VuZFRyaXBBbmFseXplUXVlcnkSJS50dXJiby5yZXN1bHQudjEuQW5hbHl6ZVF1ZXJ5UmVzcG9uc2UaJS50dXJiby5yZXN1bHQudjEuQW5hbHl6ZVF1ZXJ5UmVzcG9uc2UiABJvChJSZXJhbmtBbmRIaWdobGlnaHQSKi50dXJiby5yZXN1bHQudjEuUmVyYW5rQW5kSGlnaGxpZ2h0UmVxdWVzdBorLnR1cmJvLnJlc3VsdC52MS5SZXJhbmtBbmRIaWdobGlnaHRSZXNwb25zZSIAEnkKG1JvdW5kVHJpcFJlcmFua0FuZEhpZ2hsaWdodBIrLnR1cmJvLnJlc3VsdC52MS5SZXJhbmtBbmRIaWdobGlnaHRSZXNwb25zZRorLnR1cmJvLnJlc3VsdC52MS5SZXJhbmtBbmRIaWdobGlnaHRSZXNwb25zZSIAEmQKDUFuYWx5emVTdHJlYW0SJS50dXJiby5yZXN1bHQudjEuQW5hbHl6ZVN0cmVhbVJlcXVlc3QaJi50dXJiby5yZXN1bHQudjEuQW5hbHl6ZVN0cmVhbVJlc3BvbnNlIgAoATABEnMKGkFuYWx5emVEb2N1bWVudFByb2dyZXNzaXZlEicudHVyYm8ucmVzdWx0LnYxLkFuYWx5emVQaXBlbGluZVJlcXVlc3QaKC50dXJiby5yZXN1bHQudjEuQW5hbHl6ZVByb2dyZXNzaXZlRXZlbnQiADABEmoKFUluc3BlY3REb2N1bWVudFdpbmRvdxImLnR1cmJvLnJlc3VsdC52MS5Eb2N1bWVudFdpbmRvd1JlcXVlc3QaJy50dXJiby5yZXN1bHQudjEuRG9jdW1lbnRXaW5kb3dSZXNwb25zZSIAEmAKDVByb2plY3RDaHVua3MSJS50dXJiby5yZXN1bHQudjEuUHJvamVjdENodW5rc1JlcXVlc3QaJi50dXJiby5yZXN1bHQudjEuUHJvamVjdENodW5rc1Jlc3BvbnNlIgASbAoRTGlzdE91dHB1dEZvcm1hdHMSKS50dXJiby5yZXN1bHQudjEuTGlzdE91dHB1dEZvcm1hdHNSZXF1ZXN0GioudHVyYm8ucmVzdWx0LnYxLkxpc3RPdXRwdXRGb3JtYXRzUmVzcG9uc2UiABJjCg5Gb3JtYXREb2N1bWVudBImLnR1cmJvLnJlc3VsdC52MS5Gb3JtYXREb2N1bWVudFJlcXVlc3QaJy50dXJiby5yZXN1bHQudjEuRm9ybWF0RG9jdW1lbnRSZXNwb25zZSIAUABQAVACUANiBnByb3RvMw", [file_turbo_typed_annotations, file_turbo_search_projection, file_turbo_analyze_query, file_turbo_rerank_highlight, file_turbo_pii_policy]);
-var AnalysisService = /* @__PURE__ */ serviceDesc(file_turbo_analysis, 0);
+var file_turbo_analysis, AnalyzePipelineRequestSchema, AnalysisService;
+var init_turbo_analysis_pb = __esm({
+  "demo/web/src/gen/turbo_analysis_pb.ts"() {
+    "use strict";
+    init_codegenv2();
+    init_turbo_typed_annotations_pb();
+    init_turbo_search_projection_pb();
+    init_turbo_analyze_query_pb();
+    init_turbo_rerank_highlight_pb();
+    init_turbo_pii_policy_pb();
+    file_turbo_analysis = /* @__PURE__ */ fileDesc("ChR0dXJib19hbmFseXNpcy5wcm90bxIPdHVyYm8ucmVzdWx0LnYxIhUKE0NhcGFiaWxpdGllc1JlcXVlc3QitQMKFENhcGFiaWxpdGllc1Jlc3BvbnNlEjQKB2J1bmRsZXMYASADKAsyIy50dXJiby5yZXN1bHQudjEuQnVuZGxlQ2FwYWJpbGl0aWVzEi0KBmxpbWl0cxgCIAEoCzIdLnR1cmJvLnJlc3VsdC52MS5SZXN1bHRMaW1pdHMSLQoGc2VydmVyGAMgASgLMh0udHVyYm8ucmVzdWx0LnYxLlNlcnZlckxpbWl0cxI2Cghwcm9maWxlcxgEIAMoCzIkLnR1cmJvLnJlc3VsdC52MS5Qcm9maWxlQ2FwYWJpbGl0aWVzEjoKEHJ1bnRpbWVfd2FybmluZ3MYBSADKAsyIC50dXJiby5yZXN1bHQudjEuUnVudGltZUxvZ0VudHJ5EiAKGHJ1bnRpbWVfd2FybmluZ3NfZHJvcHBlZBgGIAEoBBIPCgdtZXRob2RzGAcgAygJEjAKB2RldmljZXMYCCADKAsyHy50dXJiby5yZXN1bHQudjEuRGV0ZWN0ZWREZXZpY2USMAoIYmFja2VuZHMYCSADKAsyHi50dXJiby5yZXN1bHQudjEuQmFja2VuZFN0YXR1cyJTCg9SdW50aW1lTG9nRW50cnkSLwoFbGV2ZWwYASABKA4yIC50dXJiby5yZXN1bHQudjEuUnVudGltZUxvZ0xldmVsEg8KB21lc3NhZ2UYAiABKAkibQoTUHJvZmlsZUNhcGFiaWxpdGllcxIMCgRuYW1lGAEgASgJEg8KB3ZlcnNpb24YAiABKAkSDQoFc3RlcHMYAyADKAkSDgoGbGF5ZXJzGAQgAygJEhgKEHJlcXVpcmVkX2J1bmRsZXMYBSADKAkieAoMU2VydmVyTGltaXRzEh4KFm1heF9zZXNzaW9uc19wZXJfbW9kZWwYASABKA0SGQoRbWF4X2xvYWRlZF9tb2RlbHMYAiABKA0SLQoGc3RyZWFtGAMgASgLMh0udHVyYm8ucmVzdWx0LnYxLlN0cmVhbUxpbWl0cyKABAoSQnVuZGxlQ2FwYWJpbGl0aWVzEgwKBG5hbWUYASABKAkSKAoFbW9kZWwYAiABKAsyGS50dXJiby5yZXN1bHQudjEuTW9kZWxSZWYSDAoEdGFzaxgDIAEoCRINCgVyb2xlcxgEIAMoCRIOCgZ3aWR0aHMYBSADKA0SFQoNY29udGV4dF9saW1pdBgGIAEoDRITCgtiYXRjaF9saW1pdBgHIAEoDRItCgZzY2hlbWEYCCABKAsyHS50dXJiby5yZXN1bHQudjEuU2NoZW1hTGltaXRzEhIKCmhlYWRfc3RlcHMYCSADKAkSOwoKdm9jYWJ1bGFyeRgKIAEoCzIiLnR1cmJvLnJlc3VsdC52MS5Wb2NhYnVsYXJ5QmluZGluZ0gAiAEBEjMKCWV4ZWN1dGlvbhgLIAEoCzIgLnR1cmJvLnJlc3VsdC52MS5CdW5kbGVFeGVjdXRpb24SFgoOdHJ1bmNhdGVfbGltaXQYDCABKA0SGQoRY2hlY2twb2ludF9zaGEyNTYYDSABKAkSHgoRc3BhcnNlX2VtYmVkZGluZ3MYDiABKAhIAYgBARIsCgZzb3VyY2UYDyABKAsyHC50dXJiby5yZXN1bHQudjEuTW9kZWxTb3VyY2VCDQoLX3ZvY2FidWxhcnlCFAoSX3NwYXJzZV9lbWJlZGRpbmdzIjwKFVZvY2FidWxhcnlBcnRpZmFjdFJlZhITCgthcnRpZmFjdF9pZBgBIAEoCRIOCgZzaGEyNTYYAiABKAkirQEKEVZvY2FidWxhcnlCaW5kaW5nEj4KCXN0b3B3b3JkcxgBIAEoCzImLnR1cmJvLnJlc3VsdC52MS5Wb2NhYnVsYXJ5QXJ0aWZhY3RSZWZIAIgBARI9CghnbG9zc2FyeRgCIAEoCzImLnR1cmJvLnJlc3VsdC52MS5Wb2NhYnVsYXJ5QXJ0aWZhY3RSZWZIAYgBAUIMCgpfc3RvcHdvcmRzQgsKCV9nbG9zc2FyeSKiAgoMU2NoZW1hTGltaXRzEhgKEG1heF9lbnRpdHlfdHlwZXMYASABKA0SIAoYbWF4X2NsYXNzaWZpY2F0aW9uX3Rhc2tzGAUgASgNEhsKE21heF9sYWJlbHNfcGVyX3Rhc2sYBiABKA0SFgoObWF4X3N0cnVjdHVyZXMYByABKA0SIAoYbWF4X2ZpZWxkc19wZXJfc3RydWN0dXJlGAggASgNEhYKDm1heF90ZXh0X2J5dGVzGAkgASgNEhsKE21heF9wcm9tcHRfc3Vid29yZHMYCiABKA0SEQoJbWF4X3dvcmRzGAsgASgNSgQIAhADSgQIAxAESgQIBBAFUg5tYXhfbGFiZWxfc2V0c1IKbWF4X2ZpZWxkc1IJbWF4X2RlcHRoItoCCgxSZXN1bHRMaW1pdHMSGgoSbWF4X3NwYXJzZV9lbnRyaWVzGAEgASgEEh4KFm1heF9zcGFyc2Vfb2NjdXJyZW5jZXMYAiABKAQSHgoWbWF4X3Rva2VuX3ZlY3Rvcl9ieXRlcxgDIAEoBBIYChBtYXhfcmVyYW5rX2l0ZW1zGAQgASgEEhMKC21heF9hbnN3ZXJzGAUgASgEEhwKFG1heF9hbnN3ZXJfZnJhZ21lbnRzGAYgASgEEhMKC21heF93aW5kb3dzGAcgASgEEhIKCm1heF9jaHVua3MYCCABKAQSEgoKbWF4X2xldmVscxgJIAEoBBIVCg1tYXhfZnJhZ21lbnRzGAogASgEEhcKD21heF9ncmFwaF9ieXRlcxgLIAEoBBIZChFtYXhfcmVjb3JkX3ZhbHVlcxgMIAEoBBIZChFtYXhfbWFwcGluZ19lZGl0cxgNIAEoBCLbAgoRTG9hZEJ1bmRsZVJlcXVlc3QSDAoEbmFtZRgBIAEoCRIOCgZidW5kbGUYAiABKAkSDgoGZGV2aWNlGAMgASgNEhAKCHNlc3Npb25zGAQgASgNEhEKCXByZWNpc2lvbhgFIAEoDRIRCgltYXhfYmF0Y2gYBiABKA0SDwoHbWF4X3NlcRgHIAEoDRIVCg1zZWxlY3RfZGV2aWNlGAsgASgIEjUKC2RldmljZV9uYW1lGA4gASgLMhsudHVyYm8ucmVzdWx0LnYxLkRldmljZU5hbWVIAIgBARIMCgR1c2VyGAwgASgJEjsKCnZvY2FidWxhcnkYDSABKAsyIi50dXJiby5yZXN1bHQudjEuVm9jYWJ1bGFyeUJpbmRpbmdIAYgBARIXCg9hY2NlcHRfbGljZW5jZXMYDyADKAlCDgoMX2RldmljZV9uYW1lQg0KC192b2NhYnVsYXJ5IrACCg9CdW5kbGVFeGVjdXRpb24SLwoHYmFja2VuZBgBIAEoDjIeLnR1cmJvLnJlc3VsdC52MS5EZXZpY2VCYWNrZW5kEikKBGtpbmQYAiABKA4yGy50dXJiby5yZXN1bHQudjEuRGV2aWNlS2luZBITCgtkZXZpY2VfbmFtZRgDIAEoCRIPCgdvcmRpbmFsGAQgASgNEi0KDWNvbXB1dGVfZHR5cGUYBSABKA4yFi50dXJiby5yZXN1bHQudjEuRHR5cGUSLQoJcHJlY2lzaW9uGAYgASgOMhoudHVyYm8ucmVzdWx0LnYxLlByZWNpc2lvbhIzCgVwYXJ0cxgHIAEoCzIfLnR1cmJvLnJlc3VsdC52MS5FeGVjdXRpb25QYXJ0c0gAiAEBQggKBl9wYXJ0cyKtAQoORXhlY3V0aW9uUGFydHMSLAoHZW5jb2RlchgBIAEoCzIbLnR1cmJvLnJlc3VsdC52MS5EZXZpY2VOYW1lEjMKCXJlY3VycmVudBgCIAEoCzIbLnR1cmJvLnJlc3VsdC52MS5EZXZpY2VOYW1lSACIAQESKgoFaGVhZHMYAyABKAsyGy50dXJiby5yZXN1bHQudjEuRGV2aWNlTmFtZUIMCgpfcmVjdXJyZW50Ik4KCkRldmljZU5hbWUSLwoHYmFja2VuZBgBIAEoDjIeLnR1cmJvLnJlc3VsdC52MS5EZXZpY2VCYWNrZW5kEg8KB29yZGluYWwYAiABKA0ixgEKDkRldGVjdGVkRGV2aWNlEi8KB2JhY2tlbmQYASABKA4yHi50dXJiby5yZXN1bHQudjEuRGV2aWNlQmFja2VuZBIpCgRraW5kGAIgASgOMhsudHVyYm8ucmVzdWx0LnYxLkRldmljZUtpbmQSEwoLZGV2aWNlX25hbWUYAyABKAkSDwoHb3JkaW5hbBgEIAEoDRIMCgRhcmNoGAUgASgJEg4KBnZlbmRvchgGIAEoCRIUCgxtZW1vcnlfdG90YWwYByABKAQieAoNQmFja2VuZFN0YXR1cxIvCgdiYWNrZW5kGAEgASgOMh4udHVyYm8ucmVzdWx0LnYxLkRldmljZUJhY2tlbmQSDgoGbGlua2VkGAIgASgIEg8KB2RldmljZXMYAyABKA0SFQoNcHJvYmVfZmFpbHVyZRgEIAEoCSJPChJMb2FkQnVuZGxlUmVzcG9uc2USOQoMY2FwYWJpbGl0aWVzGAEgASgLMiMudHVyYm8ucmVzdWx0LnYxLkJ1bmRsZUNhcGFiaWxpdGllcyIjChNVbmxvYWRCdW5kbGVSZXF1ZXN0EgwKBG5hbWUYASABKAkiFgoUVW5sb2FkQnVuZGxlUmVzcG9uc2UiFQoTUmVsb2FkQ29uZmlnUmVxdWVzdCJtChRSZWxvYWRDb25maWdSZXNwb25zZRINCgVhZGRlZBgBIAMoCRIQCghyZXBsYWNlZBgCIAMoCRIPCgdyZW1vdmVkGAMgAygJEhEKCXVuY2hhbmdlZBgEIAMoCRIQCghwcm9maWxlcxgFIAMoCSK1AwoRU3BhcnNlVGVybXNSZXN1bHQSKAoFbW9kZWwYASABKAsyGS50dXJiby5yZXN1bHQudjEuTW9kZWxSZWYSCwoDcm93GAIgAygNEgwKBHRlcm0YAyADKA0SDgoGd2VpZ2h0GAQgAygCEhAKCGhhc19zcGFuGAUgAygIEhIKCnNwYW5fc3RhcnQYBiADKA0SEAoIc3Bhbl9lbmQYByADKA0SEQoJb2NjX3N0YXJ0GAggAygNEg8KB29jY19lbmQYCSADKA0SDgoGb2NjX2F0GAogAygNEgwKBHRleHQYCyABKAkSLAoHb2Zmc2V0cxgMIAEoDjIbLnR1cmJvLnJlc3VsdC52MS5PZmZzZXRNb2RlEg4KBmltcGFjdBgNIAMoDRITCgtpbXBhY3RfYml0cxgOIAEoDRIUCgxpbXBhY3Rfc2NhbGUYDyABKAISFAoMaW1wYWN0X3dfbWF4GBAgASgCEiAKGGltcGFjdF9sMV9yb3VuZGluZ19ib3VuZBgRIAEoAhIeChZpbXBhY3RfZG90X2Vycm9yX2JvdW5kGBIgASgCEhAKCHRlcm1fa2V5GBMgAygJItwBChJUb2tlblZlY3RvcnNSZXN1bHQSKAoFbW9kZWwYASABKAsyGS50dXJiby5yZXN1bHQudjEuTW9kZWxSZWYSCwoDZGltGAIgASgNEgwKBGRhdGEYAyABKAwSDQoFZW1wdHkYBCADKA0SDAoEdmlldxgHIAEoDRIUCgx3aW5kb3dfc3RhcnQYBSADKA0SEgoKd2luZG93X2VuZBgGIAMoDRIMCgR0ZXh0GAggASgJEiwKB29mZnNldHMYCSABKA4yGy50dXJiby5yZXN1bHQudjEuT2Zmc2V0TW9kZSKxAQoSUmVyYW5rU2NvcmVzUmVzdWx0EigKBW1vZGVsGAEgASgLMhkudHVyYm8ucmVzdWx0LnYxLk1vZGVsUmVmEg4KBnNvdXJjZRgCIAEoCRIXCg9zb3VyY2VfaW5zdGFuY2UYBSABKAkSDAoEaXRlbRgDIAMoDRINCgVzY29yZRgEIAMoAhIrCgVxdWVyeRgGIAEoCzIcLnR1cmJvLnJlc3VsdC52MS5JbnB1dFRva2VucyK1AgoQRXh0cmFjdGlvblJlc3VsdBIoCgVtb2RlbBgBIAEoCzIZLnR1cmJvLnJlc3VsdC52MS5Nb2RlbFJlZhIMCgR2aWV3GAIgASgNEhIKCnNwYW5fc3RhcnQYAyADKA0SEAoIc3Bhbl9lbmQYBCADKA0SDQoFc2NvcmUYBSADKAESEwoLcHJvYmFiaWxpdHkYBiADKAESEgoKbnVsbF9zY29yZRgHIAEoARIYChBudWxsX3Byb2JhYmlsaXR5GAggASgBEhIKCmZyYWdfc3RhcnQYCSADKA0SEAoIZnJhZ19lbmQYCiADKA0SDwoHZnJhZ19hdBgLIAMoDRIMCgR0ZXh0GAwgASgJEiwKB29mZnNldHMYDSABKA4yGy50dXJiby5yZXN1bHQudjEuT2Zmc2V0TW9kZSLlBAoNUmVjb3Jkc1Jlc3VsdBIoCgVtb2RlbBgBIAEoCzIZLnR1cmJvLnJlc3VsdC52MS5Nb2RlbFJlZhIMCgR0ZXh0GAIgASgJEgwKBHZpZXcYAyABKA0SLAoHb2Zmc2V0cxgEIAEoDjIbLnR1cmJvLnJlc3VsdC52MS5PZmZzZXRNb2RlEhIKCnR5cGVzX25hbWUYBSABKAkSDQoFdHlwZXMYBiADKAkSEgoKcGF0aHNfbmFtZRgHIAEoCRINCgVwYXRocxgIIAMoCRIUCgxjaG9pY2VzX25hbWUYCSABKAkSDwoHY2hvaWNlcxgKIAMoCRITCgtyZWNvcmRfdHlwZRgLIAMoDRIXCg9yZWNvcmRfaW5zdGFuY2UYDCADKA0SGAoQdmFsdWVfZnJhZ19zdGFydBgNIAMoDRIWCg52YWx1ZV9mcmFnX2VuZBgOIAMoDRIVCg12YWx1ZV9mcmFnX2F0GA8gAygNEhQKDHZhbHVlX3JlY29yZBgQIAMoDRISCgp2YWx1ZV9wYXRoGBEgAygNEhMKC3ZhbHVlX3Njb3JlGBIgAygBEhMKC3ZhbHVlX2xvZ2l0GBMgAygBEhMKC3N1cHBvcnRfZW5kGBQgAygNEhYKDnN1cHBvcnRfc291cmNlGBUgAygNEhMKC3N1cHBvcnRfcm93GBYgAygNEhUKDWNob2ljZV9yZWNvcmQYFyADKA0SEwoLY2hvaWNlX3BhdGgYGCADKA0SDgoGY2hvaWNlGBkgAygNEhQKDGNob2ljZV9zY29yZRgaIAMoARIUCgxjaG9pY2VfbG9naXQYGyADKAEijAEKFEFuYWx5emVTdHJlYW1SZXF1ZXN0EjYKBmhlYWRlchgBIAEoCzIkLnR1cmJvLnJlc3VsdC52MS5BbmFseXplU3RyZWFtSGVhZGVySAASNAoIZG9jdW1lbnQYAiABKAsyIC50dXJiby5yZXN1bHQudjEuQW5hbHl6ZURvY3VtZW50SABCBgoEa2luZCJyChNBbmFseXplU3RyZWFtSGVhZGVyEiwKBW9yZGVyGAEgASgOMh0udHVyYm8ucmVzdWx0LnYxLkFuYWx5emVPcmRlchIUCgxtYXhfaW5mbGlnaHQYAiABKA0SFwoPYmF0Y2hfbGluZ2VyX21zGAMgASgNIvgCCg5BbmFseXplT3B0aW9ucxIQCgh0cnVuY2F0ZRgBIAEoDRISCgptYXhfdG9rZW5zGAIgASgNEhMKC3Byb21wdF9yb2xlGAMgASgNEhEKCW5vcm1hbGl6ZRgEIAEoDRIPCgdwb29saW5nGAUgASgNEhIKCm91dHB1dF9kaW0YBiABKA0SFAoMc3BhcnNlX3RvcF9rGAcgASgNEhQKDHNwYXJzZV9mbG9vchgIIAEoAhIUCgx0b2tlbl9zdHJpZGUYCSABKA0SFAoMcXVhbnRpemF0aW9uGAogASgNEhMKC2ludDhfcmFuZ2VzGAsgAygCEhcKD21hdHJ5b3Noa2FfZGltcxgPIAMoDRIdChVlbWl0X3NlbnRlbmNlX3ZlY3RvcnMYECABKAgSFwoPZW1pdF9yb3dfc2hhMjU2GBEgASgIEhcKD3R1cmJvcXVhbnRfYml0cxgSIAEoDRIcChR0dXJib3F1YW50X2NhbGlicmF0ZRgTIAEoCCLXAgoPQW5hbHl6ZURvY3VtZW50EgoKAmlkGAEgASgJEg0KBW1vZGVsGAIgASgJEgwKBHRleHQYAyABKAwSMAoHb3B0aW9ucxgEIAEoCzIfLnR1cmJvLnJlc3VsdC52MS5BbmFseXplT3B0aW9ucxIuCgZvdXRwdXQYBSABKA4yHi50dXJiby5yZXN1bHQudjEuQW5hbHl6ZU91dHB1dBIsCgdvZmZzZXRzGAYgASgOMhsudHVyYm8ucmVzdWx0LnYxLk9mZnNldE1vZGUSMwoHYmluZGluZxgHIAEoCzIdLnR1cmJvLnJlc3VsdC52MS5JbnB1dEJpbmRpbmdIAIgBARI7Cgp2b2NhYnVsYXJ5GAggASgLMiIudHVyYm8ucmVzdWx0LnYxLlZvY2FidWxhcnlCaW5kaW5nSAGIAQFCCgoIX2JpbmRpbmdCDQoLX3ZvY2FidWxhcnkikwQKFUFuYWx5emVTdHJlYW1SZXNwb25zZRIKCgJpZBgBIAEoCRIyCgd2ZWN0b3JzGAIgASgLMh8udHVyYm8ucmVzdWx0LnYxLkFuYWx5emVWZWN0b3JzSAASMgoHZmFpbHVyZRgDIAEoCzIfLnR1cmJvLnJlc3VsdC52MS5BbmFseXplRmFpbHVyZUgAEjoKDHNwYXJzZV90ZXJtcxgEIAEoCzIiLnR1cmJvLnJlc3VsdC52MS5TcGFyc2VUZXJtc1Jlc3VsdEgAEjwKDXRva2VuX3ZlY3RvcnMYBSABKAsyIy50dXJiby5yZXN1bHQudjEuVG9rZW5WZWN0b3JzUmVzdWx0SAASOgoMdmVjdG9yX2NvZGVzGAYgASgLMiIudHVyYm8ucmVzdWx0LnYxLlZlY3RvckNvZGVzUmVzdWx0SAASQAoOZG9jdW1lbnRfZ3JhcGgYCCABKAsyJi50dXJiby5yZXN1bHQudjEuRG9jdW1lbnRHcmFwaFJlc3BvbnNlSAASQgoQbXVsdGlyZXNfdmVjdG9ycxgJIAEoCzImLnR1cmJvLnJlc3VsdC52MS5NdWx0aVJlc1ZlY3RvcnNSZXN1bHRIABIzCgdiaW5kaW5nGAcgASgLMh0udHVyYm8ucmVzdWx0LnYxLklucHV0QmluZGluZ0gBiAEBQgkKB291dGNvbWVCCgoIX2JpbmRpbmcijwEKDkFuYWx5emVWZWN0b3JzEg0KBW1vZGVsGAEgASgJEg8KB3ZlcnNpb24YAiABKAkSCwoDZGltGAMgASgNEgwKBGRhdGEYBCABKAwSFAoMcXVhbnRpemF0aW9uGAUgASgNEiwKBnRva2VucxgGIAEoCzIcLnR1cmJvLnJlc3VsdC52MS5JbnB1dFRva2VucyJKCgtJbnB1dFRva2VucxIMCgRrZXB0GAEgASgNEhEKBHNlZW4YAiABKA1IAIgBARIRCgl0cnVuY2F0ZWQYAyABKAhCBwoFX3NlZW4ikgEKEVZlY3RvckNvZGVzUmVzdWx0Eg0KBW1vZGVsGAEgASgJEg8KB3ZlcnNpb24YAiABKAkSCwoDZGltGAMgASgNEgwKBGRhdGEYBCABKAwSFAoMcXVhbnRpemF0aW9uGAUgASgNEiwKBnRva2VucxgGIAEoCzIcLnR1cmJvLnJlc3VsdC52MS5JbnB1dFRva2VucyKIAgoOVmVjdG9yVGllcldpcmUSCwoDZGltGAEgASgNEgwKBHJvd3MYAiABKA0SDAoEZGF0YRgDIAEoDBINCgVlbXB0eRgEIAMoDRIQCghpbnZfbm9ybRgFIAMoAhIUCgxyYXdfaW52X25vcm0YBiADKAISFgoOY29udGVudF9zaGEyNTYYByABKAwSEgoKcm93X3NoYTI1NhgIIAEoDBIXCg90dXJib3F1YW50X2JpdHMYCSABKA0SHAoUdHVyYm9xdWFudF9jYWxpYnJhdGUYCiABKAgSGgoSdHVyYm9xdWFudF9jb21wYWN0GAsgASgMEhcKD3R1cmJvcXVhbnRfcm93cxgMIAMoDSL1AgoVTXVsdGlSZXNWZWN0b3JzUmVzdWx0EigKBW1vZGVsGAEgASgLMhkudHVyYm8ucmVzdWx0LnYxLk1vZGVsUmVmEhUKDWwyX25vcm1hbGl6ZWQYAiABKAgSLQoEZnVsbBgDIAEoCzIfLnR1cmJvLnJlc3VsdC52MS5WZWN0b3JUaWVyV2lyZRIxCghwcmVmaXhlcxgEIAMoCzIfLnR1cmJvLnJlc3VsdC52MS5WZWN0b3JUaWVyV2lyZRI3CglzZW50ZW5jZXMYBSABKAsyHy50dXJiby5yZXN1bHQudjEuVmVjdG9yVGllcldpcmVIAIgBARIbChNzZW50ZW5jZV9zcGFuX3N0YXJ0GAYgAygNEhkKEXNlbnRlbmNlX3NwYW5fZW5kGAcgAygNEgwKBHRleHQYCCABKAkSLAoHb2Zmc2V0cxgJIAEoDjIbLnR1cmJvLnJlc3VsdC52MS5PZmZzZXRNb2RlQgwKCl9zZW50ZW5jZXMiRAoOQW5hbHl6ZUZhaWx1cmUSEgoKdHVyYm9fY29kZRgBIAEoBRINCgVmaWVsZBgCIAEoDRIPCgdtZXNzYWdlGAMgASgJIv8BCgxTdHJlYW1MaW1pdHMSIwobbWF4X3F1ZXVlZF9pdGVtc19wZXJfc3RyZWFtGAEgASgEEiMKG21heF9xdWV1ZWRfYnl0ZXNfcGVyX3N0cmVhbRgCIAEoBBIfChdtYXhfcXVldWVkX2l0ZW1zX3NlcnZlchgDIAEoBBIfChdtYXhfcXVldWVkX2J5dGVzX3NlcnZlchgEIAEoBBIlCh1tYXhfaW5mbGlnaHRfaXRlbXNfcGVyX3N0cmVhbRgFIAEoBBIfChdkZWZhdWx0X2JhdGNoX2xpbmdlcl9tcxgGIAEoBBIbChNtYXhfYmF0Y2hfbGluZ2VyX21zGAcgASgEIqACCglMYXllckluZm8SDQoFbGF5ZXIYASABKAkSEAoIaW5zdGFuY2UYAiABKAkSMAoGc3RhdHVzGAMgASgOMiAudHVyYm8ucmVzdWx0LnYxLkxheWVyV2lyZVN0YXR1cxIRCglhbm5vdGF0b3IYBSABKAkSDwoHdmVyc2lvbhgGIAEoCRIoCgVtb2RlbBgHIAEoCzIZLnR1cmJvLnJlc3VsdC52MS5Nb2RlbFJlZhITCgtjb25maWdfaGFzaBgIIAEoBBINCgVpdGVtcxgJIAEoDRIvCgVlcnJvchgKIAEoCzIbLnR1cmJvLnJlc3VsdC52MS5MYXllckVycm9ySACIAQFCCAoGX2Vycm9ySgQIBBAFUg1zdGF0dXNfZGV0YWlsIlwKFERvY3VtZW50R3JhcGhSZXF1ZXN0Eg0KBWdyYXBoGAEgASgMEjUKCnBpaV9vdXRwdXQYAiABKAsyIS50dXJiby5yZXN1bHQudjEuUGlpT3V0cHV0T3B0aW9ucyL+AQoVRG9jdW1lbnRHcmFwaFJlc3BvbnNlEg0KBWdyYXBoGAEgASgMEioKBmxheWVycxgCIAMoCzIaLnR1cmJvLnJlc3VsdC52MS5MYXllckluZm8SKAoFdmlld3MYAyADKAsyGS50dXJiby5yZXN1bHQudjEuVmlld0luZm8SEwoLc291cmNlX3RleHQYBCABKAkSNgoIZmluZGluZ3MYBSABKAsyJC50dXJiby5yZXN1bHQudjEuVHlwZWREb2N1bWVudFJlc3VsdBIzCgV0eXBlZBgGIAEoCzIkLnR1cmJvLnJlc3VsdC52MS5UeXBlZERvY3VtZW50UmVzdWx0IrEGChFDaHVua0xldmVsc1Jlc3VsdBIMCgR0ZXh0GAEgASgJEgwKBHZpZXcYAiABKA0SLAoHb2Zmc2V0cxgDIAEoDjIbLnR1cmJvLnJlc3VsdC52MS5PZmZzZXRNb2RlEhgKEGNodW5rX2ZyYWdfc3RhcnQYBCADKA0SFgoOY2h1bmtfZnJhZ19lbmQYBSADKA0SFQoNY2h1bmtfZnJhZ19hdBgGIAMoDRITCgtjaHVua19sZXZlbBgHIAMoDRIUCgxjaHVua19wYXJlbnQYCCADKAUSHAoUY2h1bmtfc2VudGVuY2Vfc3RhcnQYCSADKA0SGgoSY2h1bmtfc2VudGVuY2VfZW5kGAogAygNEhEKCWNodW5rX2N1dBgLIAMoDRIXCg9jaHVua19jdXRfYmxvY2sYDCADKA0SEgoKY2h1bmtfY29zdBgNIAMoAxIaChJjaHVua19tb2RlbF90b2tlbnMYGCADKA0SGQoRY2h1bmtfb3Zlcl9idWRnZXQYGSADKAgSGAoQbGV2ZWxfZnJhZ19zdGFydBgOIAMoDRIWCg5sZXZlbF9mcmFnX2VuZBgPIAMoDRIVCg1sZXZlbF9mcmFnX2F0GBAgAygNEhIKCmxldmVsX2tpbmQYESADKA0SEAoIbGV2ZWxfaXgYEiADKA0SFAoMbGV2ZWxfcGFyZW50GBMgAygFEigKBW1vZGVsGBQgASgLMhkudHVyYm8ucmVzdWx0LnYxLk1vZGVsUmVmEgsKA2RpbRgVIAEoDRIMCgRkYXRhGBYgASgMEg0KBWVtcHR5GBcgAygNEhgKEGNodW5rX3BhZ2Vfc3RhcnQYGiADKA0SFgoOY2h1bmtfcGFnZV9lbmQYGyADKA0SGwoTY2h1bmtfaGFzX3BhZ2Vfc3BhbhgcIAMoCBIVCg1jaHVua19ib3hfcm93GB0gAygNEhYKDmNodW5rX2JveF9wYWdlGB4gAygNEhQKDGNodW5rX2JveF94MBgfIAMoAhIUCgxjaHVua19ib3hfeTAYICADKAISFAoMY2h1bmtfYm94X3gxGCEgAygCEhQKDGNodW5rX2JveF95MRgiIAMoAiKMBwoWQW5hbHl6ZVBpcGVsaW5lUmVxdWVzdBIOCgZkb2NfaWQYASABKAkSDAoEdGV4dBgCIAEoCRIUCgxzb3VyY2VfYnl0ZXMYAyABKAwSLAoHb2Zmc2V0cxgEIAEoDjIbLnR1cmJvLnJlc3VsdC52MS5PZmZzZXRNb2RlEg8KB3Byb2ZpbGUYBSABKAkSDQoFc3RlcHMYBiADKAkSDQoFbW9kZWwYByABKAkSFQoNaW5pdGlhbF9ncmFwaBgIIAEoDBI2Cg5zdHJ1Y3R1cmVfc2VlZBgJIAEoCzIeLnR1cmJvLnJlc3VsdC52MS5TdHJ1Y3R1cmVTZWVkEhUKDW9wZXJhdGlvbl9rZXkYCiABKAkSNQoKcGlpX291dHB1dBgLIAEoCzIhLnR1cmJvLnJlc3VsdC52MS5QaWlPdXRwdXRPcHRpb25zEj0KDXBpaV9yZWRhY3Rpb24YDCABKAsyJi50dXJiby5yZXN1bHQudjEuUGlpUmVkYWN0aW9uU2VsZWN0aW9uEjMKB2JpbmRpbmcYDSABKAsyHS50dXJiby5yZXN1bHQudjEuSW5wdXRCaW5kaW5nSACIAQESMgoJb3Blbl9zcGFuGA4gASgLMh8udHVyYm8ucmVzdWx0LnYxLk9wZW5TcGFuU2NoZW1hEjYKCXJlbGF0aW9ucxgPIAEoCzIjLnR1cmJvLnJlc3VsdC52MS5PcGVuUmVsYXRpb25TY2hlbWESFgoOcmVsYXRpb25fbW9kZWwYECABKAkSOwoKdm9jYWJ1bGFyeRgRIAEoCzIiLnR1cmJvLnJlc3VsdC52MS5Wb2NhYnVsYXJ5QmluZGluZ0gBiAEBEj4KDHR5cGVkX3Jlc3VsdBgSIAEoCzIjLnR1cmJvLnJlc3VsdC52MS5UeXBlZFJlc3VsdE9wdGlvbnNIAogBARI3CgxjaHVua19idWRnZXQYEyABKAsyHC50dXJiby5yZXN1bHQudjEuQ2h1bmtCdWRnZXRIA4gBARIyCgVxdWVyeRgUIAEoCzIeLnR1cmJvLnJlc3VsdC52MS5QaXBlbGluZVF1ZXJ5SASIAQESGwoTcGlwZXN0cmVhbV9kb2N1bWVudBgVIAEoDEIKCghfYmluZGluZ0INCgtfdm9jYWJ1bGFyeUIPCg1fdHlwZWRfcmVzdWx0Qg8KDV9jaHVua19idWRnZXRCCAoGX3F1ZXJ5Ik0KC0NodW5rQnVkZ2V0EhIKCm1heF90b2tlbnMYASABKA0SFQoNdGFyZ2V0X3Rva2VucxgCIAEoDRITCgtzaXplX3dlaWdodBgDIAEoDSJFCg1QaXBlbGluZVF1ZXJ5EgwKBHRleHQYASABKAkSFAoMcmVyYW5rX21vZGVsGAIgASgJEhAKCHFhX21vZGVsGAMgASgJImQKElR5cGVkUmVzdWx0T3B0aW9ucxIMCgR2aWV3GAEgASgNEiwKB29mZnNldHMYAiABKA4yGy50dXJiby5yZXN1bHQudjEuT2Zmc2V0TW9kZRISCgpjaHVua190ZXh0GAMgASgIIuYBCg5PcGVuU3BhblNjaGVtYRIOCgZsYWJlbHMYASADKAkSFgoJdGhyZXNob2xkGAIgASgCSACIAQESDgoGbmVzdGVkGAMgASgIEg8KB3Byb21wdHMYBCADKAkSMQoIZW5zZW1ibGUYBSABKAsyHy50dXJiby5yZXN1bHQudjEuRW50aXR5RW5zZW1ibGUSFQoNdG9rZW5fd2luZG93cxgGIAEoCBIzCgtsYWJlbF9zcGVjcxgHIAMoCzIeLnR1cmJvLnJlc3VsdC52MS5PcGVuU3BhbkxhYmVsQgwKCl90aHJlc2hvbGQidwoNT3BlblNwYW5MYWJlbBIMCgRuYW1lGAEgASgJEhMKBnByb21wdBgCIAEoCUgAiAEBEhAKA2lyaRgDIAEoCUgBiAEBEhMKBnNjaGVtZRgEIAEoCUgCiAEBQgkKB19wcm9tcHRCBgoEX2lyaUIJCgdfc2NoZW1lIj4KDkVudGl0eUVuc2VtYmxlEhkKEWFkZGl0aW9uYWxfbW9kZWxzGAEgAygJEhEKCW1pbl92b3RlcxgCIAEoDSKHAQoST3BlblJlbGF0aW9uU2NoZW1hEjIKBmxhYmVscxgBIAMoCzIiLnR1cmJvLnJlc3VsdC52MS5PcGVuUmVsYXRpb25MYWJlbBIWCgl0aHJlc2hvbGQYAiABKAJIAIgBARIXCg93aXRoaW5fc2VudGVuY2UYAyABKAhCDAoKX3RocmVzaG9sZCKzAQoRT3BlblJlbGF0aW9uTGFiZWwSDAoEbmFtZRgBIAEoCRIWCgl0aHJlc2hvbGQYAiABKAJIAIgBARIRCglzeW1tZXRyaWMYAyABKAgSDgoGZG9tYWluGAQgAygJEg0KBXJhbmdlGAUgAygJEhAKA2lyaRgGIAEoCUgBiAEBEhMKBnNjaGVtZRgHIAEoCUgCiAEBQgwKCl90aHJlc2hvbGRCBgoEX2lyaUIJCgdfc2NoZW1lIk4KDVN0cnVjdHVyZVNlZWQSDAoEdGV4dBgBIAEoCRIvCgZibG9ja3MYAiADKAsyHy50dXJiby5yZXN1bHQudjEuU3RydWN0dXJlQmxvY2sijgEKDlN0cnVjdHVyZUJsb2NrEjEKBGtpbmQYASABKA4yIy50dXJiby5yZXN1bHQudjEuU3RydWN0dXJlQmxvY2tLaW5kEg0KBXN0YXJ0GAIgASgNEgsKA2VuZBgDIAEoDRINCgVsZXZlbBgEIAEoDRITCgZwYXJlbnQYBSABKA1IAIgBAUIJCgdfcGFyZW50ItYCChdBbmFseXplUHJvZ3Jlc3NpdmVFdmVudBIQCghzZXF1ZW5jZRgBIAEoBBIzCgdzdGFydGVkGAIgASgLMiAudHVyYm8ucmVzdWx0LnYxLkFuYWx5c2lzU3RhcnRlZEgAEjsKDGxheWVyc19yZWFkeRgDIAEoCzIjLnR1cmJvLnJlc3VsdC52MS5BbmFseXNpc0xheWVyQmF0Y2hIABI7CgtzdGVwX2ZhaWxlZBgEIAEoCzIkLnR1cmJvLnJlc3VsdC52MS5BbmFseXNpc1N0ZXBGYWlsdXJlSAASOgoIY29tcGxldGUYBSABKAsyJi50dXJiby5yZXN1bHQudjEuRG9jdW1lbnRHcmFwaFJlc3BvbnNlSAASNQoHcmVjZWlwdBgGIAEoCzIiLnR1cmJvLnJlc3VsdC52MS5Qcm9jZXNzaW5nUmVjZWlwdEgAQgcKBWV2ZW50IosBCg9BbmFseXNpc1N0YXJ0ZWQSDgoGZG9jX2lkGAEgASgJEiwKB29mZnNldHMYAiABKA4yGy50dXJiby5yZXN1bHQudjEuT2Zmc2V0TW9kZRIQCghzdGVwX2lkcxgDIAMoCRIoCgV2aWV3cxgEIAMoCzIZLnR1cmJvLnJlc3VsdC52MS5WaWV3SW5mbyK1AQoSQW5hbHlzaXNMYXllckJhdGNoEhYKDmNvbXBsZXRlZF9zdGVwGAEgASgJEg0KBXN0YWdlGAIgASgNEhMKC2R1cmF0aW9uX3VzGAMgASgEEioKBmxheWVycxgEIAMoCzIaLnR1cmJvLnJlc3VsdC52MS5MYXllckluZm8SKAoFdmlld3MYBSADKAsyGS50dXJiby5yZXN1bHQudjEuVmlld0luZm8SDQoFZ3JhcGgYBiABKAwi8AEKE0FuYWx5c2lzU3RlcEZhaWx1cmUSDwoHc3RlcF9pZBgBIAEoCRINCgVzdGFnZRgCIAEoDRITCgtkdXJhdGlvbl91cxgDIAEoBBIwCgdmYWlsdXJlGAQgASgLMh8udHVyYm8ucmVzdWx0LnYxLkFuYWx5emVGYWlsdXJlEhoKEnNraXBwZWRfZGVwZW5kZW50cxgFIAMoCRIqCgZsYXllcnMYBiADKAsyGi50dXJiby5yZXN1bHQudjEuTGF5ZXJJbmZvEioKBWVycm9yGAcgASgLMhsudHVyYm8ucmVzdWx0LnYxLkxheWVyRXJyb3IiNgoTTGF5ZXJJbnN0YW5jZUZpbHRlchINCgVsYXllchgBIAEoCRIQCghpbnN0YW5jZRgCIAEoCSLkAgoVRG9jdW1lbnRXaW5kb3dSZXF1ZXN0Eg0KBWdyYXBoGAEgASgMEgwKBHZpZXcYAiABKA0SLAoHb2Zmc2V0cxgDIAEoDjIbLnR1cmJvLnJlc3VsdC52MS5PZmZzZXRNb2RlEhEKCXBhZ2Vfc2l6ZRgEIAEoDRIMCgRwYWdlGAUgASgNEhUKDWZpbHRlcl9sYXllcnMYBiADKAkSRAoWZmlsdGVyX2xheWVyX2luc3RhbmNlcxgKIAMoCzIkLnR1cmJvLnJlc3VsdC52MS5MYXllckluc3RhbmNlRmlsdGVyEhcKD2hlYXRtYXBfYnVja2V0cxgHIAEoDRIdChB4cmF5X3RhcmdldF92aWV3GAggASgNSACIAQESNQoKcGlpX291dHB1dBgJIAEoCzIhLnR1cmJvLnJlc3VsdC52MS5QaWlPdXRwdXRPcHRpb25zQhMKEV94cmF5X3RhcmdldF92aWV3ItIBChlEb2N1bWVudFNoYXBlU3VtbWFyeVByb3RvEgwKBHZpZXcYASABKA0SEwoLdG90YWxfYnl0ZXMYAiABKA0SEwoLdG90YWxfdW5pdHMYAyABKA0SEgoKdmlld19jb3VudBgEIAEoDRITCgtsYXllcl9jb3VudBgFIAEoDRIqCgZsYXllcnMYBiADKAsyGi50dXJiby5yZXN1bHQudjEuTGF5ZXJJbmZvEigKBXZpZXdzGAcgAygLMhkudHVyYm8ucmVzdWx0LnYxLlZpZXdJbmZvIqYBChNEb2N1bWVudFdpbmRvd1Byb3RvEgwKBHZpZXcYASABKA0SEgoKYnl0ZV9zdGFydBgCIAEoDRIQCghieXRlX2VuZBgDIAEoDRINCgVzdGFydBgEIAEoDRILCgNlbmQYBSABKA0SDAoEcGFnZRgGIAEoDRISCgpwYWdlX2NvdW50GAcgASgNEg8KB2NsYW1wZWQYCCABKAgSDAoEdGV4dBgJIAEoCSJlChZTZWdtZW50QW5ub3RhdGlvblByb3RvEg0KBWxheWVyGAEgASgJEhAKCGluc3RhbmNlGAIgASgJEgwKBGl0ZW0YAyABKA0SDQoFbGFiZWwYBCABKAkSDQoFc2NvcmUYBSABKAEifgoUQ29tYmluZWRTZWdtZW50UHJvdG8SDQoFc3RhcnQYASABKA0SCwoDZW5kGAIgASgNEgwKBHRleHQYAyABKAkSPAoLYW5ub3RhdGlvbnMYBCADKAsyJy50dXJiby5yZXN1bHQudjEuU2VnbWVudEFubm90YXRpb25Qcm90byJSChFEb2N1bWVudENoaXBQcm90bxINCgVsYXllchgBIAEoCRIQCghpbnN0YW5jZRgCIAEoCRINCgVsYWJlbBgDIAEoCRINCgVzY29yZRgEIAEoASKgAQoSSGVhdG1hcEJ1Y2tldFByb3RvEg0KBXN0YXJ0GAEgASgNEgsKA2VuZBgCIAEoDRINCgVzY29yZRgDIAEoAhINCgVjb3VudBgEIAEoDRIZCgxwcmltYXJ5X2l0ZW0YBSABKA1IAIgBARISCgpieXRlX3N0YXJ0GAYgASgNEhAKCGJ5dGVfZW5kGAcgASgNQg8KDV9wcmltYXJ5X2l0ZW0ilgEKEEhlYXRtYXBMYW5lUHJvdG8SCgoCaWQYASABKAkSDAoEa2luZBgCIAEoCRIMCgR2aWV3GAMgASgNEhEKCW1pbl9zY29yZRgEIAEoAhIRCgltYXhfc2NvcmUYBSABKAISNAoHYnVja2V0cxgGIAMoCzIjLnR1cmJvLnJlc3VsdC52MS5IZWF0bWFwQnVja2V0UHJvdG8ivwEKEFhyYXlFZGl0UnVuUHJvdG8SFAoMcGFyZW50X3N0YXJ0GAEgASgNEhIKCnBhcmVudF9lbmQYAiABKA0SEwoLY2hpbGRfc3RhcnQYAyABKA0SEQoJY2hpbGRfZW5kGAQgASgNEjAKBGtpbmQYBSABKA4yIi50dXJiby5yZXN1bHQudjEuWHJheUVkaXRLaW5kUHJvdG8SEwoLcGFyZW50X3RleHQYBiABKAkSEgoKY2hpbGRfdGV4dBgHIAEoCSLYAQoUWHJheVN0ZXBTdW1tYXJ5UHJvdG8SDAoEdmlldxgBIAEoDRIYCgtwYXJlbnRfdmlldxgCIAEoDUgAiAEBEhAKCGluc3RhbmNlGAMgASgJEhEKCWFubm90YXRvchgEIAEoCRIPCgd2ZXJzaW9uGAUgASgJEhMKC2NvbmZpZ19oYXNoGAYgASgEEhIKCmVkaXRfY291bnQYByABKA0SFAoMcGFyZW50X2J5dGVzGAggASgNEhMKC2NoaWxkX2J5dGVzGAkgASgNQg4KDF9wYXJlbnRfdmlldyLRAQoWTm9ybWFsaXphdGlvblhyYXlQcm90bxIRCglmcm9tX3ZpZXcYASABKA0SDwoHdG9fdmlldxgCIAEoDRIsCgdvZmZzZXRzGAMgASgOMhsudHVyYm8ucmVzdWx0LnYxLk9mZnNldE1vZGUSLwoEcnVucxgEIAMoCzIhLnR1cmJvLnJlc3VsdC52MS5YcmF5RWRpdFJ1blByb3RvEjQKBXN0ZXBzGAUgAygLMiUudHVyYm8ucmVzdWx0LnYxLlhyYXlTdGVwU3VtbWFyeVByb3RvIv8CChZEb2N1bWVudFdpbmRvd1Jlc3BvbnNlEjsKB3N1bW1hcnkYASABKAsyKi50dXJiby5yZXN1bHQudjEuRG9jdW1lbnRTaGFwZVN1bW1hcnlQcm90bxI0CgZ3aW5kb3cYAiABKAsyJC50dXJiby5yZXN1bHQudjEuRG9jdW1lbnRXaW5kb3dQcm90bxI3CghzZWdtZW50cxgDIAMoCzIlLnR1cmJvLnJlc3VsdC52MS5Db21iaW5lZFNlZ21lbnRQcm90bxI6Cg5kb2N1bWVudF9jaGlwcxgEIAMoCzIiLnR1cmJvLnJlc3VsdC52MS5Eb2N1bWVudENoaXBQcm90bxI4Cg1oZWF0bWFwX2xhbmVzGAUgAygLMiEudHVyYm8ucmVzdWx0LnYxLkhlYXRtYXBMYW5lUHJvdG8SOgoEeHJheRgGIAEoCzInLnR1cmJvLnJlc3VsdC52MS5Ob3JtYWxpemF0aW9uWHJheVByb3RvSACIAQFCBwoFX3hyYXkiggEKCkJ1ZGdldFNwZWMSDAoEbmFtZRgBIAEoCRISCgptYXhfdG9rZW5zGAIgASgNEhUKDXRhcmdldF90b2tlbnMYAyABKA0SEwoLc2l6ZV93ZWlnaHQYBCABKA0SEAoIb3ZlcmhlYWQYBSABKA0SFAoMZmlsbF9hbmRfY3V0GAYgASgIIpUDChRQcm9qZWN0Q2h1bmtzUmVxdWVzdBINCgVncmFwaBgBIAEoDBIsCgdvZmZzZXRzGAIgASgOMhsudHVyYm8ucmVzdWx0LnYxLk9mZnNldE1vZGUSEAoIcGNhX2RpbXMYAyABKA0SGgoSbWF4X3N0YWNrX3NlZ21lbnRzGAQgASgNEhsKE2luY2x1ZGVfZHJpZnRfY3VydmUYBSABKAgSHwoXaW5jbHVkZV9zdHJhdGVneV9tYXRyaXgYBiABKAgSNQoQc3RyYXRlZ3lfYnVkZ2V0cxgHIAMoCzIbLnR1cmJvLnJlc3VsdC52MS5CdWRnZXRTcGVjEjUKCnBpaV9vdXRwdXQYCCABKAsyIS50dXJiby5yZXN1bHQudjEuUGlpT3V0cHV0T3B0aW9ucxI7CghwYWlyd2lzZRgJIAEoCzIkLnR1cmJvLnJlc3VsdC52MS5QYWlyd2lzZUNvc2luZXNTcGVjSACIAQESEgoFcXVlcnkYCiABKAlIAYgBAUILCglfcGFpcndpc2VCCAoGX3F1ZXJ5IjcKE1BhaXJ3aXNlQ29zaW5lc1NwZWMSDQoFbGV2ZWwYASABKA0SEQoJbWF4X2l0ZW1zGAIgASgNIkUKFFBhaXJ3aXNlQ29zaW5lc1Byb3RvEg0KBWxldmVsGAEgASgNEg0KBWl0ZW1zGAIgAygNEg8KB2Nvc2luZXMYAyADKAIiVwoPUXVlcnlQb2ludFByb3RvEgkKAXgYASABKAISCQoBeRgCIAEoAhIJCgF6GAMgASgCEg8KB2Nvc2luZXMYBCADKAISEgoKbW9kZWxfbmFtZRgFIAEoCSKwAQoTUHJvamVjdGVkUG9pbnRQcm90bxIMCgRpdGVtGAEgASgNEg0KBXN0YXJ0GAIgASgNEgsKA2VuZBgDIAEoDRINCgVsZXZlbBgEIAEoDRIJCgF4GAUgASgCEgkKAXkYBiABKAISCQoBehgHIAEoAhINCgVlbXB0eRgIIAEoCBIcCg9hZGphY2VudF9jb3NpbmUYCSABKAJIAIgBAUISChBfYWRqYWNlbnRfY29zaW5lIqUBChVWZWN0b3JQcm9qZWN0aW9uUHJvdG8SKAoFbW9kZWwYASABKAsyGS50dXJiby5yZXN1bHQudjEuTW9kZWxSZWYSEAoIcGNhX2RpbXMYAiABKA0SGgoSZXhwbGFpbmVkX3ZhcmlhbmNlGAMgAygCEjQKBnBvaW50cxgEIAMoCzIkLnR1cmJvLnJlc3VsdC52MS5Qcm9qZWN0ZWRQb2ludFByb3RvIvsBChJEcmlmdEdhcFBvaW50UHJvdG8SEAoIc2VudGVuY2UYASABKA0SEgoKZ2FwX29mZnNldBgCIAEoDRIdChByYXdfY29zaW5lX21pY3JvGAMgASgDSACIAQESIgoVc21vb3RoZWRfY29zaW5lX21pY3JvGAQgASgDSAGIAQESGQoRZGVwdGhfc2NvcmVfbWljcm8YBSABKAMSDAoEY29zdBgGIAEoBRIOCgZyZWFzb24YByABKA0SFAoMaXNfY2h1bmtfY3V0GAggASgIQhMKEV9yYXdfY29zaW5lX21pY3JvQhgKFl9zbW9vdGhlZF9jb3NpbmVfbWljcm8ibwoXQm91bmRhcnlEcmlmdEN1cnZlUHJvdG8SDgoGd2luZG93GAEgASgNEhEKCXNtb290aGluZxgCIAEoDRIxCgRnYXBzGAMgAygLMiMudHVyYm8ucmVzdWx0LnYxLkRyaWZ0R2FwUG9pbnRQcm90byKiAQoWVGVybVdlaWdodFNlZ21lbnRQcm90bxIMCgR0ZXJtGAEgASgJEg8KB3Rlcm1faWQYAiABKA0SEQoJZnJlcXVlbmN5GAMgASgNEg4KBndlaWdodBgEIAEoAhINCgVzaGFyZRgFIAEoAhITCgtpc19leHBhbmRlZBgGIAEoCBIRCglvY2Nfc3RhcnQYByADKA0SDwoHb2NjX2VuZBgIIAMoDSLsAQoUVGVybVZlY3RvclN0YWNrUHJvdG8SDAoEdW5pdBgBIAEoDRI5CghzZWdtZW50cxgCIAMoCzInLnR1cmJvLnJlc3VsdC52MS5UZXJtV2VpZ2h0U2VnbWVudFByb3RvEhMKC3RvdGFsX3Rlcm1zGAMgASgNEhcKD3RvdGFsX2ZyZXF1ZW5jeRgEIAEoBBIUCgx0b3RhbF93ZWlnaHQYBSABKAISGAoQb3RoZXJfdGVybV9jb3VudBgGIAEoDRIXCg9vdGhlcl9mcmVxdWVuY3kYByABKAQSFAoMb3RoZXJfd2VpZ2h0GAggASgCIogBChBDdXREZWNpc2lvblByb3RvEg0KBWNodW5rGAEgASgNEhEKCWJlc3RfY29zdBgCIAEoAxIdChBzZWNvbmRfYmVzdF9jb3N0GAMgASgDSACIAQESEwoGbWFyZ2luGAQgASgDSAGIAQFCEwoRX3NlY29uZF9iZXN0X2Nvc3RCCQoHX21hcmdpbiJ+Cg5DaHVua1BsYW5Qcm90bxISCgpjdXRfc3RhcnRzGAEgAygNEhQKDGNodW5rX3Rva2VucxgCIAMoDRITCgtjaHVua19jb3N0cxgDIAMoAxISCgp0b3RhbF9jb3N0GAQgASgDEhkKEW92ZXJfYnVkZ2V0X2NvdW50GAUgASgNIv0CChxTdHJhdGVneUNvbXBhcmlzb25FbnRyeVByb3RvEgwKBG5hbWUYASABKAkSKwoGYnVkZ2V0GAIgASgLMhsudHVyYm8ucmVzdWx0LnYxLkJ1ZGdldFNwZWMSEwoLY2h1bmtfY291bnQYAyABKA0SGQoRb3Zlcl9idWRnZXRfY291bnQYBCABKA0SEgoKdG90YWxfY29zdBgFIAEoAxIiChptYXRjaGVkX2N1dHNfd2l0aF9iYXNlbGluZRgGIAEoDRIjChtkaXNhZ3JlZW1lbnRzX3dpdGhfYmFzZWxpbmUYByABKA0SEgoKY3V0X3N0YXJ0cxgIIAMoDRI6CgxmaWxsX2FuZF9jdXQYCSABKAsyHy50dXJiby5yZXN1bHQudjEuQ2h1bmtQbGFuUHJvdG9IAIgBARI0CglkZWNpc2lvbnMYCiADKAsyIS50dXJiby5yZXN1bHQudjEuQ3V0RGVjaXNpb25Qcm90b0IPCg1fZmlsbF9hbmRfY3V0IlgKE1N0cmF0ZWd5TWF0cml4UHJvdG8SQQoKc3RyYXRlZ2llcxgBIAMoCzItLnR1cmJvLnJlc3VsdC52MS5TdHJhdGVneUNvbXBhcmlzb25FbnRyeVByb3RvIq0EChVQcm9qZWN0Q2h1bmtzUmVzcG9uc2USOgoKcHJvamVjdGlvbhgBIAEoCzImLnR1cmJvLnJlc3VsdC52MS5WZWN0b3JQcm9qZWN0aW9uUHJvdG8SQgoLZHJpZnRfY3VydmUYAiABKAsyKC50dXJiby5yZXN1bHQudjEuQm91bmRhcnlEcmlmdEN1cnZlUHJvdG9IAIgBARJAChFjaHVua190ZXJtX3N0YWNrcxgDIAMoCzIlLnR1cmJvLnJlc3VsdC52MS5UZXJtVmVjdG9yU3RhY2tQcm90bxJHChNkb2N1bWVudF90ZXJtX3N0YWNrGAQgASgLMiUudHVyYm8ucmVzdWx0LnYxLlRlcm1WZWN0b3JTdGFja1Byb3RvSAGIAQESQgoPc3RyYXRlZ3lfbWF0cml4GAUgASgLMiQudHVyYm8ucmVzdWx0LnYxLlN0cmF0ZWd5TWF0cml4UHJvdG9IAogBARI8CghwYWlyd2lzZRgGIAEoCzIlLnR1cmJvLnJlc3VsdC52MS5QYWlyd2lzZUNvc2luZXNQcm90b0gDiAEBEjQKBXF1ZXJ5GAcgASgLMiAudHVyYm8ucmVzdWx0LnYxLlF1ZXJ5UG9pbnRQcm90b0gEiAEBQg4KDF9kcmlmdF9jdXJ2ZUIWChRfZG9jdW1lbnRfdGVybV9zdGFja0ISChBfc3RyYXRlZ3lfbWF0cml4QgsKCV9wYWlyd2lzZUIICgZfcXVlcnkiGgoYTGlzdE91dHB1dEZvcm1hdHNSZXF1ZXN0IsIBChtPdXRwdXRGb3JtYXREZXNjcmlwdG9yUHJvdG8SEQoJZm9ybWF0X2lkGAEgASgJEhQKDGRpc3BsYXlfbmFtZRgCIAEoCRISCgptZWRpYV90eXBlGAMgASgJEhYKDmZpbGVfZXh0ZW5zaW9uGAQgASgJEg4KBmJpbmFyeRgFIAEoCBIQCghsb3NzbGVzcxgGIAEoCBIXCg9yZXF1aXJlZF9sYXllcnMYByADKAkSEwoLZGVzY3JpcHRpb24YCCABKAkiWgoZTGlzdE91dHB1dEZvcm1hdHNSZXNwb25zZRI9Cgdmb3JtYXRzGAEgAygLMiwudHVyYm8ucmVzdWx0LnYxLk91dHB1dEZvcm1hdERlc2NyaXB0b3JQcm90byKuAQoVRm9ybWF0RG9jdW1lbnRSZXF1ZXN0Eg4KBmRvY19pZBgBIAEoCRINCgVncmFwaBgCIAEoDBIRCglmb3JtYXRfaWQYAyABKAkSLAoHb2Zmc2V0cxgEIAEoDjIbLnR1cmJvLnJlc3VsdC52MS5PZmZzZXRNb2RlEjUKCnBpaV9vdXRwdXQYBSABKAsyIS50dXJiby5yZXN1bHQudjEuUGlpT3V0cHV0T3B0aW9ucyJoChZGb3JtYXREb2N1bWVudFJlc3BvbnNlEhEKCWZvcm1hdF9pZBgBIAEoCRISCgptZWRpYV90eXBlGAIgASgJEhYKDmZpbGVfZXh0ZW5zaW9uGAMgASgJEg8KB2NvbnRlbnQYBCABKAwiMQoLTW9kZWxTb3VyY2USEgoKcmVwb3NpdG9yeRgBIAEoCRIOCgZjb21taXQYAiABKAkqcAoPUnVudGltZUxvZ0xldmVsEiEKHVJVTlRJTUVfTE9HX0xFVkVMX1VOU1BFQ0lGSUVEEAASGwoXUlVOVElNRV9MT0dfTEVWRUxfRVJST1IQARIdChlSVU5USU1FX0xPR19MRVZFTF9XQVJOSU5HEAIqygEKDURldmljZUJhY2tlbmQSHgoaREVWSUNFX0JBQ0tFTkRfVU5TUEVDSUZJRUQQABIWChJERVZJQ0VfQkFDS0VORF9DUFUQARIXChNERVZJQ0VfQkFDS0VORF9DVURBEAISHAoYREVWSUNFX0JBQ0tFTkRfTEVWRUxaRVJPEAMSGAoUREVWSUNFX0JBQ0tFTkRfTUVUQUwQBBIYChRERVZJQ0VfQkFDS0VORF9IQUlMTxAFEhYKEkRFVklDRV9CQUNLRU5EX05QVRAGKn4KCkRldmljZUtpbmQSGwoXREVWSUNFX0tJTkRfVU5TUEVDSUZJRUQQABITCg9ERVZJQ0VfS0lORF9DUFUQARITCg9ERVZJQ0VfS0lORF9HUFUQAhIUChBERVZJQ0VfS0lORF9JR1BVEAMSEwoPREVWSUNFX0tJTkRfTlBVEAQqlQEKBUR0eXBlEhUKEURUWVBFX1VOU1BFQ0lGSUVEEAASDAoIRFRZUEVfSTgQARIMCghEVFlQRV9VOBACEg0KCURUWVBFX0kzMhADEg0KCURUWVBFX0k2NBAEEg0KCURUWVBFX0YxNhAFEg4KCkRUWVBFX0JGMTYQBhINCglEVFlQRV9GMzIQBxINCglEVFlQRV9GNjQQCCpnCglQcmVjaXNpb24SGQoVUFJFQ0lTSU9OX1VOU1BFQ0lGSUVEEAASEwoPUFJFQ0lTSU9OX01PREVMEAESFQoRUFJFQ0lTSU9OX0ZBU1RFU1QQAhITCg9QUkVDSVNJT05fRVhBQ1QQAypFCgxBbmFseXplT3JkZXISFwoTQU5BTFlaRV9PUkRFUl9JTlBVVBAAEhwKGEFOQUxZWkVfT1JERVJfQ09NUExFVElPThABKtcBCg1BbmFseXplT3V0cHV0EhoKFkFOQUxZWkVfT1VUUFVUX1ZFQ1RPUlMQABIfChtBTkFMWVpFX09VVFBVVF9TUEFSU0VfVEVSTVMQARIgChxBTkFMWVpFX09VVFBVVF9UT0tFTl9WRUNUT1JTEAISHwobQU5BTFlaRV9PVVRQVVRfVkVDVE9SX0NPREVTEAMSIQodQU5BTFlaRV9PVVRQVVRfRE9DVU1FTlRfR1JBUEgQBBIjCh9BTkFMWVpFX09VVFBVVF9NVUxUSVJFU19WRUNUT1JTEAUq4gQKElN0cnVjdHVyZUJsb2NrS2luZBIkCiBTVFJVQ1RVUkVfQkxPQ0tfS0lORF9VTlNQRUNJRklFRBAAEiAKHFNUUlVDVFVSRV9CTE9DS19LSU5EX1NFQ1RJT04QARIgChxTVFJVQ1RVUkVfQkxPQ0tfS0lORF9IRUFESU5HEAISIgoeU1RSVUNUVVJFX0JMT0NLX0tJTkRfUEFSQUdSQVBIEAMSHQoZU1RSVUNUVVJFX0JMT0NLX0tJTkRfTElTVBAEEiIKHlNUUlVDVFVSRV9CTE9DS19LSU5EX0xJU1RfSVRFTRAFEh4KGlNUUlVDVFVSRV9CTE9DS19LSU5EX1RBQkxFEAYSIgoeU1RSVUNUVVJFX0JMT0NLX0tJTkRfVEFCTEVfUk9XEAcSIwofU1RSVUNUVVJFX0JMT0NLX0tJTkRfVEFCTEVfQ0VMTBAIEh0KGVNUUlVDVFVSRV9CTE9DS19LSU5EX0NPREUQCRIeChpTVFJVQ1RVUkVfQkxPQ0tfS0lORF9RVU9URRAKEiAKHFNUUlVDVFVSRV9CTE9DS19LSU5EX0NBUFRJT04QCxIhCh1TVFJVQ1RVUkVfQkxPQ0tfS0lORF9GT09UTk9URRAMEiQKIFNUUlVDVFVSRV9CTE9DS19LSU5EX1BBR0VfSEVBREVSEA0SJAogU1RSVUNUVVJFX0JMT0NLX0tJTkRfUEFHRV9GT09URVIQDhIjCh9TVFJVQ1RVUkVfQkxPQ0tfS0lORF9MT09TRV9MSVNUEA8SHQoZU1RSVUNUVVJFX0JMT0NLX0tJTkRfSFRNTBAQKpsBChFYcmF5RWRpdEtpbmRQcm90bxIeChpYUkFZX0VESVRfS0lORF9QUk9UT19FUVVBTBAAEiEKHVhSQVlfRURJVF9LSU5EX1BST1RPX1JFUExBQ0VEEAESIQodWFJBWV9FRElUX0tJTkRfUFJPVE9fSU5TRVJURUQQAhIgChxYUkFZX0VESVRfS0lORF9QUk9UT19ERUxFVEVEEAMykxUKD0FuYWx5c2lzU2VydmljZRJdCgxDYXBhYmlsaXRpZXMSJC50dXJiby5yZXN1bHQudjEuQ2FwYWJpbGl0aWVzUmVxdWVzdBolLnR1cmJvLnJlc3VsdC52MS5DYXBhYmlsaXRpZXNSZXNwb25zZSIAElcKCkxvYWRCdW5kbGUSIi50dXJiby5yZXN1bHQudjEuTG9hZEJ1bmRsZVJlcXVlc3QaIy50dXJiby5yZXN1bHQudjEuTG9hZEJ1bmRsZVJlc3BvbnNlIgASXQoMVW5sb2FkQnVuZGxlEiQudHVyYm8ucmVzdWx0LnYxLlVubG9hZEJ1bmRsZVJlcXVlc3QaJS50dXJiby5yZXN1bHQudjEuVW5sb2FkQnVuZGxlUmVzcG9uc2UiABJdCgxSZWxvYWRDb25maWcSJC50dXJiby5yZXN1bHQudjEuUmVsb2FkQ29uZmlnUmVxdWVzdBolLnR1cmJvLnJlc3VsdC52MS5SZWxvYWRDb25maWdSZXNwb25zZSIAEmAKFFJvdW5kVHJpcFNwYXJzZVRlcm1zEiIudHVyYm8ucmVzdWx0LnYxLlNwYXJzZVRlcm1zUmVzdWx0GiIudHVyYm8ucmVzdWx0LnYxLlNwYXJzZVRlcm1zUmVzdWx0IgASYwoVUm91bmRUcmlwVG9rZW5WZWN0b3JzEiMudHVyYm8ucmVzdWx0LnYxLlRva2VuVmVjdG9yc1Jlc3VsdBojLnR1cmJvLnJlc3VsdC52MS5Ub2tlblZlY3RvcnNSZXN1bHQiABJsChhSb3VuZFRyaXBNdWx0aVJlc1ZlY3RvcnMSJi50dXJiby5yZXN1bHQudjEuTXVsdGlSZXNWZWN0b3JzUmVzdWx0GiYudHVyYm8ucmVzdWx0LnYxLk11bHRpUmVzVmVjdG9yc1Jlc3VsdCIAEmMKFVJvdW5kVHJpcFJlcmFua1Njb3JlcxIjLnR1cmJvLnJlc3VsdC52MS5SZXJhbmtTY29yZXNSZXN1bHQaIy50dXJiby5yZXN1bHQudjEuUmVyYW5rU2NvcmVzUmVzdWx0IgASXQoTUm91bmRUcmlwRXh0cmFjdGlvbhIhLnR1cmJvLnJlc3VsdC52MS5FeHRyYWN0aW9uUmVzdWx0GiEudHVyYm8ucmVzdWx0LnYxLkV4dHJhY3Rpb25SZXN1bHQiABJUChBSb3VuZFRyaXBSZWNvcmRzEh4udHVyYm8ucmVzdWx0LnYxLlJlY29yZHNSZXN1bHQaHi50dXJiby5yZXN1bHQudjEuUmVjb3Jkc1Jlc3VsdCIAEmAKFFJvdW5kVHJpcENodW5rTGV2ZWxzEiIudHVyYm8ucmVzdWx0LnYxLkNodW5rTGV2ZWxzUmVzdWx0GiIudHVyYm8ucmVzdWx0LnYxLkNodW5rTGV2ZWxzUmVzdWx0IgASaQoWUm91bmRUcmlwRG9jdW1lbnRHcmFwaBIlLnR1cmJvLnJlc3VsdC52MS5Eb2N1bWVudEdyYXBoUmVxdWVzdBomLnR1cmJvLnJlc3VsdC52MS5Eb2N1bWVudEdyYXBoUmVzcG9uc2UiABJsChRJbnNwZWN0RG9jdW1lbnRHcmFwaBIsLnR1cmJvLnJlc3VsdC52MS5JbnNwZWN0RG9jdW1lbnRHcmFwaFJlcXVlc3QaJC50dXJiby5yZXN1bHQudjEuVHlwZWREb2N1bWVudFJlc3VsdCIAEmYKFlJvdW5kVHJpcFR5cGVkRG9jdW1lbnQSJC50dXJiby5yZXN1bHQudjEuVHlwZWREb2N1bWVudFJlc3VsdBokLnR1cmJvLnJlc3VsdC52MS5UeXBlZERvY3VtZW50UmVzdWx0IgAScwoVUHJvamVjdFNlYXJjaERvY3VtZW50Ei0udHVyYm8ucmVzdWx0LnYxLlByb2plY3RTZWFyY2hEb2N1bWVudFJlcXVlc3QaKS50dXJiby5yZXN1bHQudjEuU2VhcmNoRG9jdW1lbnRQcm9qZWN0aW9uIgAScwoZUm91bmRUcmlwU2VhcmNoUHJvamVjdGlvbhIpLnR1cmJvLnJlc3VsdC52MS5TZWFyY2hEb2N1bWVudFByb2plY3Rpb24aKS50dXJiby5yZXN1bHQudjEuU2VhcmNoRG9jdW1lbnRQcm9qZWN0aW9uIgASXQoMQW5hbHl6ZVF1ZXJ5EiQudHVyYm8ucmVzdWx0LnYxLkFuYWx5emVRdWVyeVJlcXVlc3QaJS50dXJiby5yZXN1bHQudjEuQW5hbHl6ZVF1ZXJ5UmVzcG9uc2UiABJnChVSb3VuZFRyaXBBbmFseXplUXVlcnkSJS50dXJiby5yZXN1bHQudjEuQW5hbHl6ZVF1ZXJ5UmVzcG9uc2UaJS50dXJiby5yZXN1bHQudjEuQW5hbHl6ZVF1ZXJ5UmVzcG9uc2UiABJvChJSZXJhbmtBbmRIaWdobGlnaHQSKi50dXJiby5yZXN1bHQudjEuUmVyYW5rQW5kSGlnaGxpZ2h0UmVxdWVzdBorLnR1cmJvLnJlc3VsdC52MS5SZXJhbmtBbmRIaWdobGlnaHRSZXNwb25zZSIAEnkKG1JvdW5kVHJpcFJlcmFua0FuZEhpZ2hsaWdodBIrLnR1cmJvLnJlc3VsdC52MS5SZXJhbmtBbmRIaWdobGlnaHRSZXNwb25zZRorLnR1cmJvLnJlc3VsdC52MS5SZXJhbmtBbmRIaWdobGlnaHRSZXNwb25zZSIAEmQKDUFuYWx5emVTdHJlYW0SJS50dXJiby5yZXN1bHQudjEuQW5hbHl6ZVN0cmVhbVJlcXVlc3QaJi50dXJiby5yZXN1bHQudjEuQW5hbHl6ZVN0cmVhbVJlc3BvbnNlIgAoATABEnMKGkFuYWx5emVEb2N1bWVudFByb2dyZXNzaXZlEicudHVyYm8ucmVzdWx0LnYxLkFuYWx5emVQaXBlbGluZVJlcXVlc3QaKC50dXJiby5yZXN1bHQudjEuQW5hbHl6ZVByb2dyZXNzaXZlRXZlbnQiADABEmoKFUluc3BlY3REb2N1bWVudFdpbmRvdxImLnR1cmJvLnJlc3VsdC52MS5Eb2N1bWVudFdpbmRvd1JlcXVlc3QaJy50dXJiby5yZXN1bHQudjEuRG9jdW1lbnRXaW5kb3dSZXNwb25zZSIAEmAKDVByb2plY3RDaHVua3MSJS50dXJiby5yZXN1bHQudjEuUHJvamVjdENodW5rc1JlcXVlc3QaJi50dXJiby5yZXN1bHQudjEuUHJvamVjdENodW5rc1Jlc3BvbnNlIgASbAoRTGlzdE91dHB1dEZvcm1hdHMSKS50dXJiby5yZXN1bHQudjEuTGlzdE91dHB1dEZvcm1hdHNSZXF1ZXN0GioudHVyYm8ucmVzdWx0LnYxLkxpc3RPdXRwdXRGb3JtYXRzUmVzcG9uc2UiABJjCg5Gb3JtYXREb2N1bWVudBImLnR1cmJvLnJlc3VsdC52MS5Gb3JtYXREb2N1bWVudFJlcXVlc3QaJy50dXJiby5yZXN1bHQudjEuRm9ybWF0RG9jdW1lbnRSZXNwb25zZSIAUABQAVACUANiBnByb3RvMw", [file_turbo_typed_annotations, file_turbo_search_projection, file_turbo_analyze_query, file_turbo_rerank_highlight, file_turbo_pii_policy]);
+    AnalyzePipelineRequestSchema = /* @__PURE__ */ messageDesc(file_turbo_analysis, 42);
+    AnalysisService = /* @__PURE__ */ serviceDesc(file_turbo_analysis, 0);
+  }
+});
 
 // demo/web/src/keep.ts
-var PREFIX = "turbo-demo.input.";
-var TABS = ["embed", "semantic", "analyze", "search", "vocabulary"];
 function storable(tag, type) {
   const t = tag.toLowerCase();
   if (t === "textarea" || t === "select") return true;
@@ -4279,7 +4616,6 @@ function put(f, v) {
     if ([...f.options].some((o) => o.value === v)) f.value = v;
   } else f.value = v;
 }
-var restored = /* @__PURE__ */ new WeakSet();
 function restore(select5) {
   if (restored.has(select5) || !select5.closest(TABS.map((t) => `#tab-${t}`).join(", "))) return;
   const v = kept(select5.id, select5.hasAttribute("data-unkept"), select5.id ? recall(select5.id) : null, [...select5.options].map((o) => o.value));
@@ -4293,8 +4629,6 @@ function kept(id, unkept, v, values) {
 function offered(v, values) {
   return v !== null && values.includes(v);
 }
-var resetting = false;
-var resets = /* @__PURE__ */ new Map();
 function onReset(tab, again) {
   resets.set(tab, [...resets.get(tab) ?? [], again]);
 }
@@ -4344,6 +4678,17 @@ function recallList(id) {
 function forgetOwn(id) {
   forget(id);
 }
+var PREFIX, TABS, restored, resetting, resets;
+var init_keep = __esm({
+  "demo/web/src/keep.ts"() {
+    "use strict";
+    PREFIX = "turbo-demo.input.";
+    TABS = ["embed", "semantic", "analyze", "search", "vocabulary"];
+    restored = /* @__PURE__ */ new WeakSet();
+    resetting = false;
+    resets = /* @__PURE__ */ new Map();
+  }
+});
 
 // demo/web/src/dom.ts
 function $(id) {
@@ -4373,16 +4718,16 @@ function append(e, children) {
     else e.append(c);
   }
 }
-function stat(value, key3) {
-  return el("div", { class: "stat" }, el("div", { class: "v", text: value }), el("div", { class: "k", text: key3 }));
+function stat(value, key4) {
+  return el("div", { class: "stat" }, el("div", { class: "v", text: value }), el("div", { class: "k", text: key4 }));
 }
-function table(head, rows3, cls = "", none = "None.") {
-  if (!rows3.length) return el("p", { class: "muted empty", text: none });
+function table(head2, rows4, cls = "", none = "None.") {
+  if (!rows4.length) return el("p", { class: "muted empty", text: none });
   return el(
     "table",
     { class: cls || void 0 },
-    el("tr", {}, head.map((h) => el("th", { text: h }))),
-    rows3.map((r) => el("tr", {}, r.map((c) => el("td", {}, c))))
+    el("tr", {}, head2.map((h) => el("th", { text: h }))),
+    rows4.map((r) => el("tr", {}, r.map((c) => el("td", {}, c))))
   );
 }
 function options(select5, values, labels, none = "") {
@@ -4414,11 +4759,11 @@ function sending(box6, what) {
   box6.replaceChildren(line, bar3);
   box6.className = "note busy upload";
   box6.hidden = false;
-  return (sent, total) => {
+  return (sent2, total) => {
     bar3.max = Math.max(1, total);
-    bar3.value = sent;
-    const share2 = total ? Math.floor(100 * sent / total) : 100;
-    line.textContent = sent < total ? `Uploading ${what}: ${size(sent)} of ${size(total)} (${share2}%)` : `Sent ${size(total)} (${what}). The server is working on it\u2026`;
+    bar3.value = sent2;
+    const share2 = total ? Math.floor(100 * sent2 / total) : 100;
+    line.textContent = sent2 < total ? `Uploading ${what}: ${size(sent2)} of ${size(total)} (${share2}%)` : `Sent ${size(total)} (${what}). The server is working on it\u2026`;
   };
 }
 function failed(x) {
@@ -4483,139 +4828,78 @@ function lazy(details, render7) {
     }
   };
 }
-
-// demo/web/src/tabs/ensemble.ts
-var checked = () => Array.from($("ensemble-members").querySelectorAll("input:checked"), (e) => e.value);
-function checkpoints(models3) {
-  const unique = /* @__PURE__ */ new Map();
-  const accelerated = (m) => Number((m.execution?.parts?.encoder?.backend ?? m.execution?.backend ?? 0 /* UNSPECIFIED */) > 1 /* CPU */);
-  for (const model3 of models3.filter((m) => m.task === "TASK_OPEN_SPAN")) {
-    const hash = model3.checkpointSha256;
-    if (!hash) continue;
-    const previous = unique.get(hash);
-    if (!previous || accelerated(model3) > accelerated(previous) || accelerated(model3) === accelerated(previous) && model3.contextLimit > previous.contextLimit) unique.set(hash, model3);
+var init_dom = __esm({
+  "demo/web/src/dom.ts"() {
+    "use strict";
+    init_keep();
   }
-  return [...unique.values()];
-}
-function members(primary, models3) {
-  const previous = new Set(checked());
-  const toggle = input("ensemble-enable");
-  const choices = checkpoints(models3);
-  const hash = models3.find((m) => m.task === "TASK_OPEN_SPAN" && m.name === primary)?.checkpointSha256;
-  $("ensemble-picker").hidden = !choices.length;
-  toggle.disabled = choices.length < 2;
-  $("ensemble-hint").hidden = choices.length !== 1;
-  if (toggle.disabled || !hash) toggle.checked = false;
-  $("ensemble-settings").hidden = !toggle.checked;
-  const rest = choices.filter((m) => m.checkpointSha256 !== hash).map((m) => m.name);
-  $("ensemble-members").replaceChildren(...rest.map((name) => {
-    const box6 = el("input", { type: "checkbox", value: name });
-    box6.checked = previous.has(name);
-    return el("label", {}, box6, name);
-  }));
-}
-function ensembleRequest() {
-  if (!input("ensemble-enable").checked) return void 0;
-  const additionalModels = checked();
-  const minVotes = input("ensemble-quorum").valueAsNumber;
-  if (!additionalModels.length || additionalModels.length > 7) throw new Error("Choose one to seven additional voters.");
-  if (!Number.isInteger(minVotes) || minVotes < 1 || minVotes > additionalModels.length + 1) {
-    throw new Error(`Enter a voting threshold from 1 to ${additionalModels.length + 1}.`);
-  }
-  return { additionalModels, minVotes };
-}
-function isVoter(l) {
-  return l.id === "turbo:entities" && /^ner-voter-[1-8]$/.test(l.instance);
-}
-function voterName(r, layer) {
-  const ref = r.provenance.find((p) => p.layer === layer.id && p.instance === layer.instance)?.modelRef;
-  const m = r.models.find((m2) => m2.modelRef === ref);
-  return m?.bundle?.id ?? layer.instance;
-}
-function comparison(r) {
-  const voters = r.layers.filter(isVoter);
-  if (!voters.length) return null;
-  const bySpan = /* @__PURE__ */ new Map();
-  for (const layer of [...voters, ...r.layers.filter((l) => l.id === "turbo:entities" && !l.instance)]) {
-    const name = layer.instance;
-    for (const a of layer.annotations) {
-      if (a.value.case !== "entity" || !a.spans.length) continue;
-      const start3 = a.spans[0].start, end = a.spans[a.spans.length - 1].end, kind = a.value.value.kind;
-      const key3 = `${start3}/${end}/${kind}`;
-      const row = bySpan.get(key3) ?? { start: start3, end, kind, names: /* @__PURE__ */ new Set(), kept: false };
-      if (isVoter(layer)) row.names.add(name);
-      else row.kept = true;
-      bySpan.set(key3, row);
-    }
-  }
-  const rows3 = [...bySpan.values()].filter((e) => e.names.size < voters.length).sort((a, b) => a.start - b.start || b.end - a.end || a.kind.localeCompare(b.kind));
-  const names2 = new Map(voters.map((l) => [l.instance, voterName(r, l)]));
-  const devices = voters.map((l) => {
-    const ref = r.provenance.find((p) => p.layer === l.id && p.instance === l.instance)?.modelRef;
-    const m = r.models.find((m2) => m2.modelRef === ref);
-    const exec = m?.execution;
-    return `${voterName(r, l)} (${l.status !== 1 /* OK */ ? "unavailable" : exec?.device || "device unreported"})`;
-  });
-  return el(
-    "section",
-    { id: "ensemble-disagreements" },
-    el("h3", { text: "Model disagreements" }),
-    el("p", { class: "muted", text: devices.join(" \xB7 ") }),
-    rows3.length ? el("p", { text: "Each row shows an exact span or label the models disagreed on. Overlapping spans with the same label can vote together." }) : null,
-    table(["Document span", "UTF-16 offsets", "Label", "Exact span proposed by", "In consensus"], rows3.map((e) => [
-      r.rawText.slice(e.start, e.end),
-      `${e.start}\u2013${e.end}`,
-      e.kind,
-      [...e.names].map((n2) => names2.get(n2) ?? n2).join(", "),
-      e.kept ? "Yes" : "No"
-    ]), "", voters.some((l) => l.status !== 1 /* OK */) ? "A voter did not finish." : "All voters proposed the same spans and labels.")
-  );
-}
-
-// demo/web/src/rpc.ts
-var rpc_exports = {};
-__export(rpc_exports, {
-  analysis: () => analysis,
-  base: () => base,
-  cancelled: () => cancelled,
-  catalog: () => catalog,
-  declinedOver: () => declinedOver,
-  demo: () => demo,
-  describe: () => describe,
-  explain: () => explain,
-  inference: () => inference,
-  refused: () => refused,
-  search: () => search,
-  setToken: () => setToken,
-  token: () => token,
-  training: () => training,
-  vocabulary: () => vocabulary
 });
 
 // demo/web/node_modules/@connectrpc/connect/dist/esm/code.js
 var Code;
-(function(Code2) {
-  Code2[Code2["Canceled"] = 1] = "Canceled";
-  Code2[Code2["Unknown"] = 2] = "Unknown";
-  Code2[Code2["InvalidArgument"] = 3] = "InvalidArgument";
-  Code2[Code2["DeadlineExceeded"] = 4] = "DeadlineExceeded";
-  Code2[Code2["NotFound"] = 5] = "NotFound";
-  Code2[Code2["AlreadyExists"] = 6] = "AlreadyExists";
-  Code2[Code2["PermissionDenied"] = 7] = "PermissionDenied";
-  Code2[Code2["ResourceExhausted"] = 8] = "ResourceExhausted";
-  Code2[Code2["FailedPrecondition"] = 9] = "FailedPrecondition";
-  Code2[Code2["Aborted"] = 10] = "Aborted";
-  Code2[Code2["OutOfRange"] = 11] = "OutOfRange";
-  Code2[Code2["Unimplemented"] = 12] = "Unimplemented";
-  Code2[Code2["Internal"] = 13] = "Internal";
-  Code2[Code2["Unavailable"] = 14] = "Unavailable";
-  Code2[Code2["DataLoss"] = 15] = "DataLoss";
-  Code2[Code2["Unauthenticated"] = 16] = "Unauthenticated";
-})(Code || (Code = {}));
+var init_code = __esm({
+  "demo/web/node_modules/@connectrpc/connect/dist/esm/code.js"() {
+    (function(Code2) {
+      Code2[Code2["Canceled"] = 1] = "Canceled";
+      Code2[Code2["Unknown"] = 2] = "Unknown";
+      Code2[Code2["InvalidArgument"] = 3] = "InvalidArgument";
+      Code2[Code2["DeadlineExceeded"] = 4] = "DeadlineExceeded";
+      Code2[Code2["NotFound"] = 5] = "NotFound";
+      Code2[Code2["AlreadyExists"] = 6] = "AlreadyExists";
+      Code2[Code2["PermissionDenied"] = 7] = "PermissionDenied";
+      Code2[Code2["ResourceExhausted"] = 8] = "ResourceExhausted";
+      Code2[Code2["FailedPrecondition"] = 9] = "FailedPrecondition";
+      Code2[Code2["Aborted"] = 10] = "Aborted";
+      Code2[Code2["OutOfRange"] = 11] = "OutOfRange";
+      Code2[Code2["Unimplemented"] = 12] = "Unimplemented";
+      Code2[Code2["Internal"] = 13] = "Internal";
+      Code2[Code2["Unavailable"] = 14] = "Unavailable";
+      Code2[Code2["DataLoss"] = 15] = "DataLoss";
+      Code2[Code2["Unauthenticated"] = 16] = "Unauthenticated";
+    })(Code || (Code = {}));
+  }
+});
+
+// demo/web/node_modules/@bufbuild/protobuf/dist/esm/types.js
+var init_types2 = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/types.js"() {
+  }
+});
+
+// demo/web/node_modules/@bufbuild/protobuf/dist/esm/wkt/google/protobuf/timestamp_pb.js
+var init_timestamp_pb = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/wkt/google/protobuf/timestamp_pb.js"() {
+  }
+});
+
+// demo/web/node_modules/@bufbuild/protobuf/dist/esm/wkt/timestamp.js
+var init_timestamp = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/wkt/timestamp.js"() {
+  }
+});
+
+// demo/web/node_modules/@bufbuild/protobuf/dist/esm/wkt/google/protobuf/duration_pb.js
+var init_duration_pb = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/wkt/google/protobuf/duration_pb.js"() {
+  }
+});
+
+// demo/web/node_modules/@bufbuild/protobuf/dist/esm/wkt/duration.js
+var init_duration = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/wkt/duration.js"() {
+  }
+});
 
 // demo/web/node_modules/@bufbuild/protobuf/dist/esm/wkt/google/protobuf/any_pb.js
-var file_google_protobuf_any = /* @__PURE__ */ fileDesc("Chlnb29nbGUvcHJvdG9idWYvYW55LnByb3RvEg9nb29nbGUucHJvdG9idWYiJgoDQW55EhAKCHR5cGVfdXJsGAEgASgJEg0KBXZhbHVlGAIgASgMQnYKE2NvbS5nb29nbGUucHJvdG9idWZCCEFueVByb3RvUAFaLGdvb2dsZS5nb2xhbmcub3JnL3Byb3RvYnVmL3R5cGVzL2tub3duL2FueXBiogIDR1BCqgIeR29vZ2xlLlByb3RvYnVmLldlbGxLbm93blR5cGVzYgZwcm90bzM");
-var AnySchema = /* @__PURE__ */ messageDesc(file_google_protobuf_any, 0);
+var file_google_protobuf_any, AnySchema;
+var init_any_pb = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/wkt/google/protobuf/any_pb.js"() {
+    init_file();
+    init_message2();
+    file_google_protobuf_any = /* @__PURE__ */ fileDesc("Chlnb29nbGUvcHJvdG9idWYvYW55LnByb3RvEg9nb29nbGUucHJvdG9idWYiJgoDQW55EhAKCHR5cGVfdXJsGAEgASgJEg0KBXZhbHVlGAIgASgMQnYKE2NvbS5nb29nbGUucHJvdG9idWZCCEFueVByb3RvUAFaLGdvb2dsZS5nb2xhbmcub3JnL3Byb3RvYnVmL3R5cGVzL2tub3duL2FueXBiogIDR1BCqgIeR29vZ2xlLlByb3RvYnVmLldlbGxLbm93blR5cGVzYgZwcm90bzM");
+    AnySchema = /* @__PURE__ */ messageDesc(file_google_protobuf_any, 0);
+  }
+});
 
 // demo/web/node_modules/@bufbuild/protobuf/dist/esm/wkt/any.js
 function anyPack(schema, message, into) {
@@ -4657,16 +4941,196 @@ function typeUrlToName(url) {
   }
   return name;
 }
+var init_any = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/wkt/any.js"() {
+    init_any_pb();
+    init_create();
+    init_to_binary();
+    init_from_binary();
+  }
+});
+
+// demo/web/node_modules/@bufbuild/protobuf/dist/esm/wkt/google/protobuf/source_context_pb.js
+var init_source_context_pb = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/wkt/google/protobuf/source_context_pb.js"() {
+  }
+});
+
+// demo/web/node_modules/@bufbuild/protobuf/dist/esm/wkt/google/protobuf/type_pb.js
+var Field_Kind, Field_Cardinality, Syntax;
+var init_type_pb = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/wkt/google/protobuf/type_pb.js"() {
+    (function(Field_Kind2) {
+      Field_Kind2[Field_Kind2["TYPE_UNKNOWN"] = 0] = "TYPE_UNKNOWN";
+      Field_Kind2[Field_Kind2["TYPE_DOUBLE"] = 1] = "TYPE_DOUBLE";
+      Field_Kind2[Field_Kind2["TYPE_FLOAT"] = 2] = "TYPE_FLOAT";
+      Field_Kind2[Field_Kind2["TYPE_INT64"] = 3] = "TYPE_INT64";
+      Field_Kind2[Field_Kind2["TYPE_UINT64"] = 4] = "TYPE_UINT64";
+      Field_Kind2[Field_Kind2["TYPE_INT32"] = 5] = "TYPE_INT32";
+      Field_Kind2[Field_Kind2["TYPE_FIXED64"] = 6] = "TYPE_FIXED64";
+      Field_Kind2[Field_Kind2["TYPE_FIXED32"] = 7] = "TYPE_FIXED32";
+      Field_Kind2[Field_Kind2["TYPE_BOOL"] = 8] = "TYPE_BOOL";
+      Field_Kind2[Field_Kind2["TYPE_STRING"] = 9] = "TYPE_STRING";
+      Field_Kind2[Field_Kind2["TYPE_GROUP"] = 10] = "TYPE_GROUP";
+      Field_Kind2[Field_Kind2["TYPE_MESSAGE"] = 11] = "TYPE_MESSAGE";
+      Field_Kind2[Field_Kind2["TYPE_BYTES"] = 12] = "TYPE_BYTES";
+      Field_Kind2[Field_Kind2["TYPE_UINT32"] = 13] = "TYPE_UINT32";
+      Field_Kind2[Field_Kind2["TYPE_ENUM"] = 14] = "TYPE_ENUM";
+      Field_Kind2[Field_Kind2["TYPE_SFIXED32"] = 15] = "TYPE_SFIXED32";
+      Field_Kind2[Field_Kind2["TYPE_SFIXED64"] = 16] = "TYPE_SFIXED64";
+      Field_Kind2[Field_Kind2["TYPE_SINT32"] = 17] = "TYPE_SINT32";
+      Field_Kind2[Field_Kind2["TYPE_SINT64"] = 18] = "TYPE_SINT64";
+    })(Field_Kind || (Field_Kind = {}));
+    (function(Field_Cardinality2) {
+      Field_Cardinality2[Field_Cardinality2["UNKNOWN"] = 0] = "UNKNOWN";
+      Field_Cardinality2[Field_Cardinality2["OPTIONAL"] = 1] = "OPTIONAL";
+      Field_Cardinality2[Field_Cardinality2["REQUIRED"] = 2] = "REQUIRED";
+      Field_Cardinality2[Field_Cardinality2["REPEATED"] = 3] = "REPEATED";
+    })(Field_Cardinality || (Field_Cardinality = {}));
+    (function(Syntax2) {
+      Syntax2[Syntax2["PROTO2"] = 0] = "PROTO2";
+      Syntax2[Syntax2["PROTO3"] = 1] = "PROTO3";
+      Syntax2[Syntax2["EDITIONS"] = 2] = "EDITIONS";
+    })(Syntax || (Syntax = {}));
+  }
+});
+
+// demo/web/node_modules/@bufbuild/protobuf/dist/esm/wkt/google/protobuf/api_pb.js
+var init_api_pb = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/wkt/google/protobuf/api_pb.js"() {
+  }
+});
+
+// demo/web/node_modules/@bufbuild/protobuf/dist/esm/wkt/google/protobuf/cpp_features_pb.js
+var CppFeatures_StringType, CppFeatures_RepeatedType;
+var init_cpp_features_pb = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/wkt/google/protobuf/cpp_features_pb.js"() {
+    (function(CppFeatures_StringType2) {
+      CppFeatures_StringType2[CppFeatures_StringType2["STRING_TYPE_UNKNOWN"] = 0] = "STRING_TYPE_UNKNOWN";
+      CppFeatures_StringType2[CppFeatures_StringType2["VIEW"] = 1] = "VIEW";
+      CppFeatures_StringType2[CppFeatures_StringType2["CORD"] = 2] = "CORD";
+      CppFeatures_StringType2[CppFeatures_StringType2["STRING"] = 3] = "STRING";
+    })(CppFeatures_StringType || (CppFeatures_StringType = {}));
+    (function(CppFeatures_RepeatedType2) {
+      CppFeatures_RepeatedType2[CppFeatures_RepeatedType2["REPEATED_TYPE_UNKNOWN"] = 0] = "REPEATED_TYPE_UNKNOWN";
+      CppFeatures_RepeatedType2[CppFeatures_RepeatedType2["LEGACY"] = 1] = "LEGACY";
+      CppFeatures_RepeatedType2[CppFeatures_RepeatedType2["PROXY"] = 2] = "PROXY";
+    })(CppFeatures_RepeatedType || (CppFeatures_RepeatedType = {}));
+  }
+});
+
+// demo/web/node_modules/@bufbuild/protobuf/dist/esm/wkt/google/protobuf/empty_pb.js
+var init_empty_pb = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/wkt/google/protobuf/empty_pb.js"() {
+  }
+});
+
+// demo/web/node_modules/@bufbuild/protobuf/dist/esm/wkt/google/protobuf/field_mask_pb.js
+var init_field_mask_pb = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/wkt/google/protobuf/field_mask_pb.js"() {
+  }
+});
+
+// demo/web/node_modules/@bufbuild/protobuf/dist/esm/wkt/google/protobuf/go_features_pb.js
+var GoFeatures_OptimizeModeFeature_OptimizeMode, GoFeatures_APILevel, GoFeatures_StripEnumPrefix;
+var init_go_features_pb = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/wkt/google/protobuf/go_features_pb.js"() {
+    (function(GoFeatures_OptimizeModeFeature_OptimizeMode2) {
+      GoFeatures_OptimizeModeFeature_OptimizeMode2[GoFeatures_OptimizeModeFeature_OptimizeMode2["OPTIMIZE_MODE_UNSPECIFIED"] = 0] = "OPTIMIZE_MODE_UNSPECIFIED";
+      GoFeatures_OptimizeModeFeature_OptimizeMode2[GoFeatures_OptimizeModeFeature_OptimizeMode2["SPEED"] = 1] = "SPEED";
+      GoFeatures_OptimizeModeFeature_OptimizeMode2[GoFeatures_OptimizeModeFeature_OptimizeMode2["CODE_SIZE"] = 2] = "CODE_SIZE";
+    })(GoFeatures_OptimizeModeFeature_OptimizeMode || (GoFeatures_OptimizeModeFeature_OptimizeMode = {}));
+    (function(GoFeatures_APILevel2) {
+      GoFeatures_APILevel2[GoFeatures_APILevel2["API_LEVEL_UNSPECIFIED"] = 0] = "API_LEVEL_UNSPECIFIED";
+      GoFeatures_APILevel2[GoFeatures_APILevel2["API_OPEN"] = 1] = "API_OPEN";
+      GoFeatures_APILevel2[GoFeatures_APILevel2["API_HYBRID"] = 2] = "API_HYBRID";
+      GoFeatures_APILevel2[GoFeatures_APILevel2["API_OPAQUE"] = 3] = "API_OPAQUE";
+    })(GoFeatures_APILevel || (GoFeatures_APILevel = {}));
+    (function(GoFeatures_StripEnumPrefix2) {
+      GoFeatures_StripEnumPrefix2[GoFeatures_StripEnumPrefix2["UNSPECIFIED"] = 0] = "UNSPECIFIED";
+      GoFeatures_StripEnumPrefix2[GoFeatures_StripEnumPrefix2["KEEP"] = 1] = "KEEP";
+      GoFeatures_StripEnumPrefix2[GoFeatures_StripEnumPrefix2["GENERATE_BOTH"] = 2] = "GENERATE_BOTH";
+      GoFeatures_StripEnumPrefix2[GoFeatures_StripEnumPrefix2["STRIP"] = 3] = "STRIP";
+    })(GoFeatures_StripEnumPrefix || (GoFeatures_StripEnumPrefix = {}));
+  }
+});
+
+// demo/web/node_modules/@bufbuild/protobuf/dist/esm/wkt/google/protobuf/java_features_pb.js
+var JavaFeatures_NestInFileClassFeature_NestInFileClass, JavaFeatures_Utf8Validation;
+var init_java_features_pb = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/wkt/google/protobuf/java_features_pb.js"() {
+    (function(JavaFeatures_NestInFileClassFeature_NestInFileClass2) {
+      JavaFeatures_NestInFileClassFeature_NestInFileClass2[JavaFeatures_NestInFileClassFeature_NestInFileClass2["NEST_IN_FILE_CLASS_UNKNOWN"] = 0] = "NEST_IN_FILE_CLASS_UNKNOWN";
+      JavaFeatures_NestInFileClassFeature_NestInFileClass2[JavaFeatures_NestInFileClassFeature_NestInFileClass2["NO"] = 1] = "NO";
+      JavaFeatures_NestInFileClassFeature_NestInFileClass2[JavaFeatures_NestInFileClassFeature_NestInFileClass2["YES"] = 2] = "YES";
+      JavaFeatures_NestInFileClassFeature_NestInFileClass2[JavaFeatures_NestInFileClassFeature_NestInFileClass2["LEGACY"] = 3] = "LEGACY";
+    })(JavaFeatures_NestInFileClassFeature_NestInFileClass || (JavaFeatures_NestInFileClassFeature_NestInFileClass = {}));
+    (function(JavaFeatures_Utf8Validation2) {
+      JavaFeatures_Utf8Validation2[JavaFeatures_Utf8Validation2["UTF8_VALIDATION_UNKNOWN"] = 0] = "UTF8_VALIDATION_UNKNOWN";
+      JavaFeatures_Utf8Validation2[JavaFeatures_Utf8Validation2["DEFAULT"] = 1] = "DEFAULT";
+      JavaFeatures_Utf8Validation2[JavaFeatures_Utf8Validation2["VERIFY"] = 2] = "VERIFY";
+    })(JavaFeatures_Utf8Validation || (JavaFeatures_Utf8Validation = {}));
+  }
+});
 
 // demo/web/node_modules/@bufbuild/protobuf/dist/esm/wkt/google/protobuf/struct_pb.js
-var file_google_protobuf_struct = /* @__PURE__ */ fileDesc("Chxnb29nbGUvcHJvdG9idWYvc3RydWN0LnByb3RvEg9nb29nbGUucHJvdG9idWYihAEKBlN0cnVjdBIzCgZmaWVsZHMYASADKAsyIy5nb29nbGUucHJvdG9idWYuU3RydWN0LkZpZWxkc0VudHJ5GkUKC0ZpZWxkc0VudHJ5EgsKA2tleRgBIAEoCRIlCgV2YWx1ZRgCIAEoCzIWLmdvb2dsZS5wcm90b2J1Zi5WYWx1ZToCOAEi6gEKBVZhbHVlEjAKCm51bGxfdmFsdWUYASABKA4yGi5nb29nbGUucHJvdG9idWYuTnVsbFZhbHVlSAASFgoMbnVtYmVyX3ZhbHVlGAIgASgBSAASFgoMc3RyaW5nX3ZhbHVlGAMgASgJSAASFAoKYm9vbF92YWx1ZRgEIAEoCEgAEi8KDHN0cnVjdF92YWx1ZRgFIAEoCzIXLmdvb2dsZS5wcm90b2J1Zi5TdHJ1Y3RIABIwCgpsaXN0X3ZhbHVlGAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLkxpc3RWYWx1ZUgAQgYKBGtpbmQiMwoJTGlzdFZhbHVlEiYKBnZhbHVlcxgBIAMoCzIWLmdvb2dsZS5wcm90b2J1Zi5WYWx1ZSobCglOdWxsVmFsdWUSDgoKTlVMTF9WQUxVRRAAQn8KE2NvbS5nb29nbGUucHJvdG9idWZCC1N0cnVjdFByb3RvUAFaL2dvb2dsZS5nb2xhbmcub3JnL3Byb3RvYnVmL3R5cGVzL2tub3duL3N0cnVjdHBi+AEBogIDR1BCqgIeR29vZ2xlLlByb3RvYnVmLldlbGxLbm93blR5cGVzYgZwcm90bzM");
-var StructSchema = /* @__PURE__ */ messageDesc(file_google_protobuf_struct, 0);
-var ValueSchema = /* @__PURE__ */ messageDesc(file_google_protobuf_struct, 1);
-var ListValueSchema = /* @__PURE__ */ messageDesc(file_google_protobuf_struct, 2);
-var NullValue;
-(function(NullValue2) {
-  NullValue2[NullValue2["NULL_VALUE"] = 0] = "NULL_VALUE";
-})(NullValue || (NullValue = {}));
+var file_google_protobuf_struct, StructSchema, ValueSchema, ListValueSchema, NullValue;
+var init_struct_pb = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/wkt/google/protobuf/struct_pb.js"() {
+    init_file();
+    init_message2();
+    file_google_protobuf_struct = /* @__PURE__ */ fileDesc("Chxnb29nbGUvcHJvdG9idWYvc3RydWN0LnByb3RvEg9nb29nbGUucHJvdG9idWYihAEKBlN0cnVjdBIzCgZmaWVsZHMYASADKAsyIy5nb29nbGUucHJvdG9idWYuU3RydWN0LkZpZWxkc0VudHJ5GkUKC0ZpZWxkc0VudHJ5EgsKA2tleRgBIAEoCRIlCgV2YWx1ZRgCIAEoCzIWLmdvb2dsZS5wcm90b2J1Zi5WYWx1ZToCOAEi6gEKBVZhbHVlEjAKCm51bGxfdmFsdWUYASABKA4yGi5nb29nbGUucHJvdG9idWYuTnVsbFZhbHVlSAASFgoMbnVtYmVyX3ZhbHVlGAIgASgBSAASFgoMc3RyaW5nX3ZhbHVlGAMgASgJSAASFAoKYm9vbF92YWx1ZRgEIAEoCEgAEi8KDHN0cnVjdF92YWx1ZRgFIAEoCzIXLmdvb2dsZS5wcm90b2J1Zi5TdHJ1Y3RIABIwCgpsaXN0X3ZhbHVlGAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLkxpc3RWYWx1ZUgAQgYKBGtpbmQiMwoJTGlzdFZhbHVlEiYKBnZhbHVlcxgBIAMoCzIWLmdvb2dsZS5wcm90b2J1Zi5WYWx1ZSobCglOdWxsVmFsdWUSDgoKTlVMTF9WQUxVRRAAQn8KE2NvbS5nb29nbGUucHJvdG9idWZCC1N0cnVjdFByb3RvUAFaL2dvb2dsZS5nb2xhbmcub3JnL3Byb3RvYnVmL3R5cGVzL2tub3duL3N0cnVjdHBi+AEBogIDR1BCqgIeR29vZ2xlLlByb3RvYnVmLldlbGxLbm93blR5cGVzYgZwcm90bzM");
+    StructSchema = /* @__PURE__ */ messageDesc(file_google_protobuf_struct, 0);
+    ValueSchema = /* @__PURE__ */ messageDesc(file_google_protobuf_struct, 1);
+    ListValueSchema = /* @__PURE__ */ messageDesc(file_google_protobuf_struct, 2);
+    (function(NullValue2) {
+      NullValue2[NullValue2["NULL_VALUE"] = 0] = "NULL_VALUE";
+    })(NullValue || (NullValue = {}));
+  }
+});
+
+// demo/web/node_modules/@bufbuild/protobuf/dist/esm/wkt/google/protobuf/wrappers_pb.js
+var init_wrappers_pb = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/wkt/google/protobuf/wrappers_pb.js"() {
+  }
+});
+
+// demo/web/node_modules/@bufbuild/protobuf/dist/esm/wkt/google/protobuf/compiler/plugin_pb.js
+var CodeGeneratorResponse_Feature;
+var init_plugin_pb = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/wkt/google/protobuf/compiler/plugin_pb.js"() {
+    (function(CodeGeneratorResponse_Feature2) {
+      CodeGeneratorResponse_Feature2[CodeGeneratorResponse_Feature2["NONE"] = 0] = "NONE";
+      CodeGeneratorResponse_Feature2[CodeGeneratorResponse_Feature2["PROTO3_OPTIONAL"] = 1] = "PROTO3_OPTIONAL";
+      CodeGeneratorResponse_Feature2[CodeGeneratorResponse_Feature2["SUPPORTS_EDITIONS"] = 2] = "SUPPORTS_EDITIONS";
+    })(CodeGeneratorResponse_Feature || (CodeGeneratorResponse_Feature = {}));
+  }
+});
+
+// demo/web/node_modules/@bufbuild/protobuf/dist/esm/wkt/index.js
+var init_wkt = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/wkt/index.js"() {
+    init_timestamp();
+    init_duration();
+    init_any();
+    init_wrappers();
+    init_any_pb();
+    init_api_pb();
+    init_cpp_features_pb();
+    init_descriptor_pb();
+    init_duration_pb();
+    init_empty_pb();
+    init_field_mask_pb();
+    init_go_features_pb();
+    init_java_features_pb();
+    init_source_context_pb();
+    init_struct_pb();
+    init_timestamp_pb();
+    init_type_pb();
+    init_wrappers_pb();
+    init_plugin_pb();
+  }
+});
 
 // demo/web/node_modules/@bufbuild/protobuf/dist/esm/extensions.js
 function getExtension(message, extension, options2) {
@@ -4733,21 +5197,54 @@ function assertExtendee(extension, message) {
     throw new Error(`extension ${extension.typeName} can only be applied to message ${extension.extendee.typeName}`);
   }
 }
+var init_extensions = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/extensions.js"() {
+    init_create();
+    init_from_binary();
+    init_reflect();
+    init_scalar();
+    init_to_binary();
+    init_binary_encoding();
+    init_wrappers();
+  }
+});
+
+// demo/web/node_modules/@bufbuild/protobuf/dist/esm/equals.js
+var init_equals = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/equals.js"() {
+  }
+});
 
 // demo/web/node_modules/@bufbuild/protobuf/dist/esm/wkt/json.js
-var timestampMsMin = /* @__PURE__ */ Date.parse("0001-01-01T00:00:00Z");
-var timestampMsMax = /* @__PURE__ */ Date.parse("9999-12-31T23:59:59Z");
-var durationSecondsMin = -315576e6;
-var durationSecondsMax = 315576e6;
+var timestampMsMin, timestampMsMax, durationSecondsMin, durationSecondsMax;
+var init_json = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/wkt/json.js"() {
+    timestampMsMin = /* @__PURE__ */ Date.parse("0001-01-01T00:00:00Z");
+    timestampMsMax = /* @__PURE__ */ Date.parse("9999-12-31T23:59:59Z");
+    durationSecondsMin = -315576e6;
+    durationSecondsMax = 315576e6;
+  }
+});
+
+// demo/web/node_modules/@bufbuild/protobuf/dist/esm/wire/size-delimited.js
+var defaultReadMaxBytes;
+var init_size_delimited = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/wire/size-delimited.js"() {
+    defaultReadMaxBytes = 64 * 1024 * 1024;
+  }
+});
+
+// demo/web/node_modules/@bufbuild/protobuf/dist/esm/wire/index.js
+var init_wire = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/wire/index.js"() {
+    init_binary_encoding();
+    init_base64_encoding();
+    init_text_format();
+    init_size_delimited();
+  }
+});
 
 // demo/web/node_modules/@bufbuild/protobuf/dist/esm/to-json.js
-var LEGACY_REQUIRED3 = 3;
-var IMPLICIT5 = 2;
-var jsonWriteDefaults = {
-  alwaysEmitImplicit: false,
-  enumAsInteger: false,
-  useProtoFieldName: false
-};
 function makeWriteOptions2(options2) {
   return options2 ? Object.assign(Object.assign({}, jsonWriteDefaults), options2) : jsonWriteDefaults;
 }
@@ -4759,7 +5256,6 @@ function toJsonString(schema, message, options2) {
   const jsonValue = toJson(schema, message, options2);
   return JSON.stringify(jsonValue, null, (_a = options2 === null || options2 === void 0 ? void 0 : options2.prettySpaces) !== null && _a !== void 0 ? _a : 0);
 }
-var compiledWriters2 = /* @__PURE__ */ new WeakMap();
 function compiledWriter2(desc) {
   let compiled = compiledWriters2.get(desc);
   if (compiled === void 0) {
@@ -4808,8 +5304,8 @@ function writeOwnKeys(writeField2) {
   return (opts, message, json) => {
     const tmp = /* @__PURE__ */ Object.create(null);
     writeField2(opts, message, tmp);
-    for (const key3 of Object.keys(tmp)) {
-      setOwn(json, key3, tmp[key3]);
+    for (const key4 of Object.keys(tmp)) {
+      setOwn(json, key4, tmp[key4]);
     }
   };
 }
@@ -5001,8 +5497,8 @@ function compileMapValue(field3) {
     }
     const jsonObject = {};
     for (let i = 0; i < keys.length; i++) {
-      const key3 = keys[i];
-      setOwn(jsonObject, key3, writeMapValue(opts, record[key3]));
+      const key4 = keys[i];
+      setOwn(jsonObject, key4, writeMapValue(opts, record[key4]));
     }
     return jsonObject;
   };
@@ -5197,8 +5693,8 @@ function structToJson(val) {
   const json = {};
   const keys = Object.keys(val.fields);
   for (let i = 0; i < keys.length; i++) {
-    const key3 = keys[i];
-    setOwn(json, key3, valueToJson(val.fields[key3]));
+    const key4 = keys[i];
+    setOwn(json, key4, valueToJson(val.fields[key4]));
   }
   return json;
 }
@@ -5250,9 +5746,33 @@ function timestampToJson(val) {
   }
   return new Date(ms).toISOString().replace(".000Z", z);
 }
+var LEGACY_REQUIRED3, IMPLICIT5, jsonWriteDefaults, compiledWriters2;
+var init_to_json = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/to-json.js"() {
+    init_descriptors();
+    init_names();
+    init_wkt();
+    init_wrappers();
+    init_json();
+    init_wire();
+    init_extensions();
+    init_reflect_check();
+    init_error();
+    init_unsafe();
+    init_scalar();
+    init_message();
+    LEGACY_REQUIRED3 = 3;
+    IMPLICIT5 = 2;
+    jsonWriteDefaults = {
+      alwaysEmitImplicit: false,
+      enumAsInteger: false,
+      useProtoFieldName: false
+    };
+    compiledWriters2 = /* @__PURE__ */ new WeakMap();
+  }
+});
 
 // demo/web/node_modules/@bufbuild/protobuf/dist/esm/from-json.js
-var IMPLICIT6 = 2;
 function makeReadContext2(options2) {
   return Object.assign(Object.assign({ ignoreUnknownFields: false, recursionLimit: 100 }, options2), { depth: 0 });
 }
@@ -5276,7 +5796,6 @@ function readMessage(schema, message, json, options2) {
     throw e;
   }
 }
-var compiledReaders2 = /* @__PURE__ */ new WeakMap();
 function compiledReader2(desc) {
   let compiled = compiledReaders2.get(desc);
   if (compiled === void 0) {
@@ -5641,11 +6160,11 @@ function compileMapFieldReader2(field3) {
     for (let i = 0; i < jsonMapKeys.length; i++) {
       const jsonMapKey = jsonMapKeys[i];
       const jsonMapValue = json[jsonMapKey];
-      const key3 = parseMapKey(jsonMapKey);
-      if (seen2.has(key3)) {
+      const key4 = parseMapKey(jsonMapKey);
+      if (seen2.has(key4)) {
         throw new FieldError(field3, `duplicate map key "${jsonMapKey}"`);
       }
-      seen2.add(key3);
+      seen2.add(key4);
       if (jsonMapValue === null && nullResets) {
         throw new FieldError(field3, "map value must not be null");
       }
@@ -5653,21 +6172,20 @@ function compileMapFieldReader2(field3) {
       if (value === tokenIgnoredUnknownEnum) {
         continue;
       }
-      const checkKey = checkMapKey(key3);
+      const checkKey = checkMapKey(key4);
       if (checkKey !== true) {
-        throw new FieldError(field3, `invalid map key: ${reasonSingular({ scalar: mapKey }, key3, checkKey)}`);
+        throw new FieldError(field3, `invalid map key: ${reasonSingular({ scalar: mapKey }, key4, checkKey)}`);
       }
       if (checkValue !== void 0) {
         const check2 = checkValue(value);
         if (check2 !== true) {
-          throw new FieldError(field3, `map entry ${formatVal(key3)}: ${reasonSingular(field3, value, check2)}`);
+          throw new FieldError(field3, `map entry ${formatVal(key4)}: ${reasonSingular(field3, value, check2)}`);
         }
       }
-      setOwn(record, key3, toLocalValue(value));
+      setOwn(record, key4, toLocalValue(value));
     }
   };
 }
-var tokenIgnoredUnknownEnum = /* @__PURE__ */ Symbol();
 function compileEnumConverter(desc) {
   const zero = desc.values[0].number;
   const numbers = /* @__PURE__ */ new Map();
@@ -5954,9 +6472,9 @@ function anyFromJson(any, json, ctx) {
     compiledReader2(desc)(message, json.value, ctx);
   } else {
     const copy2 = {};
-    for (const key3 of Object.keys(json)) {
-      if (key3 !== "@type") {
-        setOwn(copy2, key3, json[key3]);
+    for (const key4 of Object.keys(json)) {
+      if (key4 !== "@type") {
+        setOwn(copy2, key4, json[key4]);
       }
     }
     compiledReader2(desc)(message, copy2, ctx);
@@ -6029,10 +6547,10 @@ function structFromJson(struct, json, ctx) {
   }
   const keys = Object.keys(json);
   for (let i = 0; i < keys.length; i++) {
-    const key3 = keys[i];
+    const key4 = keys[i];
     const parsedValue = create(ValueSchema);
-    valueFromJson(parsedValue, json[key3], ctx);
-    setOwn(struct.fields, key3, parsedValue);
+    valueFromJson(parsedValue, json[key4], ctx);
+    setOwn(struct.fields, key4, parsedValue);
   }
 }
 function valueFromJson(value, json, ctx) {
@@ -6078,6 +6596,60 @@ function listValueFromJson(listValue, json, ctx) {
     listValue.values.push(value);
   }
 }
+var IMPLICIT6, compiledReaders2, tokenIgnoredUnknownEnum;
+var init_from_json = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/from-json.js"() {
+    init_descriptors();
+    init_proto_int64();
+    init_create();
+    init_error();
+    init_reflect_check();
+    init_names();
+    init_scalar();
+    init_unsafe();
+    init_message();
+    init_base64_encoding();
+    init_wkt();
+    init_extensions();
+    init_json();
+    IMPLICIT6 = 2;
+    compiledReaders2 = /* @__PURE__ */ new WeakMap();
+    tokenIgnoredUnknownEnum = /* @__PURE__ */ Symbol();
+  }
+});
+
+// demo/web/node_modules/@bufbuild/protobuf/dist/esm/merge.js
+var init_merge = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/merge.js"() {
+  }
+});
+
+// demo/web/node_modules/@bufbuild/protobuf/dist/esm/unknown-enum.js
+var init_unknown_enum = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/unknown-enum.js"() {
+  }
+});
+
+// demo/web/node_modules/@bufbuild/protobuf/dist/esm/index.js
+var init_esm = __esm({
+  "demo/web/node_modules/@bufbuild/protobuf/dist/esm/index.js"() {
+    init_types2();
+    init_is_message();
+    init_create();
+    init_clone();
+    init_descriptors();
+    init_equals();
+    init_fields();
+    init_registry();
+    init_to_binary();
+    init_from_binary();
+    init_to_json();
+    init_from_json();
+    init_merge();
+    init_proto_int64();
+    init_unknown_enum();
+  }
+});
 
 // demo/web/node_modules/@connectrpc/connect/dist/esm/protocol-connect/code-string.js
 function codeToString(value) {
@@ -6087,7 +6659,6 @@ function codeToString(value) {
   }
   return name[0].toLowerCase() + name.substring(1).replace(/[A-Z]/g, (c) => "_" + c.toLowerCase());
 }
-var stringToCode;
 function codeFromString(value) {
   if (!stringToCode) {
     stringToCode = {};
@@ -6100,97 +6671,115 @@ function codeFromString(value) {
   }
   return stringToCode[value];
 }
+var stringToCode;
+var init_code_string = __esm({
+  "demo/web/node_modules/@connectrpc/connect/dist/esm/protocol-connect/code-string.js"() {
+    init_code();
+  }
+});
 
 // demo/web/node_modules/@connectrpc/connect/dist/esm/connect-error.js
-var ConnectError = class _ConnectError extends Error {
-  /**
-   * Create a new ConnectError.
-   * If no code is provided, code "unknown" is used.
-   * Outgoing details are only relevant for the server side - a service may
-   * raise an error with details, and it is up to the protocol implementation
-   * to encode and send the details along with the error.
-   */
-  constructor(message, code = Code.Unknown, metadata, outgoingDetails, cause) {
-    super(createMessage(message, code));
-    this.name = "ConnectError";
-    this.isWireError = false;
-    Object.setPrototypeOf(this, new.target.prototype);
-    this.rawMessage = message;
-    this.code = code;
-    this.metadata = new Headers(metadata !== null && metadata !== void 0 ? metadata : {});
-    this.details = outgoingDetails !== null && outgoingDetails !== void 0 ? outgoingDetails : [];
-    this.cause = cause;
-  }
-  /**
-   * Convert any value - typically a caught error into a ConnectError,
-   * following these rules:
-   * - If the value is already a ConnectError, return it as is.
-   * - If the value is an AbortError or TimeoutError from the fetch API, return
-   *   the message of the error with code Canceled.
-   * - For other Errors, return the error message with code Unknown by default.
-   * - For other values, return the values String representation as a message,
-   *   with the code Unknown by default.
-   * The original value will be used for the "cause" property for the new
-   * ConnectError.
-   */
-  static from(reason, code = Code.Unknown) {
-    if (reason instanceof _ConnectError) {
-      return reason;
-    }
-    if (reason instanceof Error) {
-      if (reason.name == "AbortError" || reason.name == "TimeoutError") {
-        return new _ConnectError(reason.message, Code.Canceled);
-      }
-      return new _ConnectError(reason.message, code, void 0, void 0, reason);
-    }
-    return new _ConnectError(String(reason), code, void 0, void 0, reason);
-  }
-  static [Symbol.hasInstance](v) {
-    if (!(v instanceof Error)) {
-      return false;
-    }
-    if (Object.getPrototypeOf(v) === _ConnectError.prototype) {
-      return true;
-    }
-    return v.name === "ConnectError" && "code" in v && typeof v.code === "number" && "metadata" in v && "details" in v && Array.isArray(v.details) && "rawMessage" in v && typeof v.rawMessage == "string" && "cause" in v;
-  }
-  findDetails(typeOrRegistry) {
-    const registry = typeOrRegistry.kind === "message" ? {
-      getMessage: (typeName) => typeName === typeOrRegistry.typeName ? typeOrRegistry : void 0
-    } : typeOrRegistry;
-    const details = [];
-    for (const data of this.details) {
-      if ("desc" in data) {
-        if (registry.getMessage(data.desc.typeName)) {
-          details.push(create(data.desc, data.value));
-        }
-        continue;
-      }
-      const desc = registry.getMessage(data.type);
-      if (desc) {
-        try {
-          details.push(fromBinary(desc, data.value));
-        } catch (_) {
-        }
-      }
-    }
-    return details;
-  }
-};
 function createMessage(message, code) {
   return message.length ? `[${codeToString(code)}] ${message}` : `[${codeToString(code)}]`;
 }
+var ConnectError;
+var init_connect_error = __esm({
+  "demo/web/node_modules/@connectrpc/connect/dist/esm/connect-error.js"() {
+    init_code();
+    init_esm();
+    init_code_string();
+    ConnectError = class _ConnectError extends Error {
+      /**
+       * Create a new ConnectError.
+       * If no code is provided, code "unknown" is used.
+       * Outgoing details are only relevant for the server side - a service may
+       * raise an error with details, and it is up to the protocol implementation
+       * to encode and send the details along with the error.
+       */
+      constructor(message, code = Code.Unknown, metadata, outgoingDetails, cause) {
+        super(createMessage(message, code));
+        this.name = "ConnectError";
+        this.isWireError = false;
+        Object.setPrototypeOf(this, new.target.prototype);
+        this.rawMessage = message;
+        this.code = code;
+        this.metadata = new Headers(metadata !== null && metadata !== void 0 ? metadata : {});
+        this.details = outgoingDetails !== null && outgoingDetails !== void 0 ? outgoingDetails : [];
+        this.cause = cause;
+      }
+      /**
+       * Convert any value - typically a caught error into a ConnectError,
+       * following these rules:
+       * - If the value is already a ConnectError, return it as is.
+       * - If the value is an AbortError or TimeoutError from the fetch API, return
+       *   the message of the error with code Canceled.
+       * - For other Errors, return the error message with code Unknown by default.
+       * - For other values, return the values String representation as a message,
+       *   with the code Unknown by default.
+       * The original value will be used for the "cause" property for the new
+       * ConnectError.
+       */
+      static from(reason, code = Code.Unknown) {
+        if (reason instanceof _ConnectError) {
+          return reason;
+        }
+        if (reason instanceof Error) {
+          if (reason.name == "AbortError" || reason.name == "TimeoutError") {
+            return new _ConnectError(reason.message, Code.Canceled);
+          }
+          return new _ConnectError(reason.message, code, void 0, void 0, reason);
+        }
+        return new _ConnectError(String(reason), code, void 0, void 0, reason);
+      }
+      static [Symbol.hasInstance](v) {
+        if (!(v instanceof Error)) {
+          return false;
+        }
+        if (Object.getPrototypeOf(v) === _ConnectError.prototype) {
+          return true;
+        }
+        return v.name === "ConnectError" && "code" in v && typeof v.code === "number" && "metadata" in v && "details" in v && Array.isArray(v.details) && "rawMessage" in v && typeof v.rawMessage == "string" && "cause" in v;
+      }
+      findDetails(typeOrRegistry) {
+        const registry = typeOrRegistry.kind === "message" ? {
+          getMessage: (typeName) => typeName === typeOrRegistry.typeName ? typeOrRegistry : void 0
+        } : typeOrRegistry;
+        const details = [];
+        for (const data of this.details) {
+          if ("desc" in data) {
+            if (registry.getMessage(data.desc.typeName)) {
+              details.push(create(data.desc, data.value));
+            }
+            continue;
+          }
+          const desc = registry.getMessage(data.type);
+          if (desc) {
+            try {
+              details.push(fromBinary(desc, data.value));
+            } catch (_) {
+            }
+          }
+        }
+        return details;
+      }
+    };
+  }
+});
 
 // demo/web/node_modules/@connectrpc/connect/dist/esm/http-headers.js
 function appendHeaders(...headers) {
   const h = new Headers();
   for (const e of headers) {
-    e.forEach((value, key3) => {
-      h.append(key3, value);
+    e.forEach((value, key4) => {
+      h.append(key4, value);
     });
   }
   return h;
 }
+var init_http_headers = __esm({
+  "demo/web/node_modules/@connectrpc/connect/dist/esm/http-headers.js"() {
+  }
+});
 
 // demo/web/node_modules/@connectrpc/connect/dist/esm/any-client.js
 function makeAnyClient(service, createMethod) {
@@ -6203,9 +6792,18 @@ function makeAnyClient(service, createMethod) {
   }
   return client2;
 }
+var init_any_client = __esm({
+  "demo/web/node_modules/@connectrpc/connect/dist/esm/any-client.js"() {
+  }
+});
 
 // demo/web/node_modules/@connectrpc/connect/dist/esm/protocol/compression.js
-var compressedFlag = 1;
+var compressedFlag;
+var init_compression = __esm({
+  "demo/web/node_modules/@connectrpc/connect/dist/esm/protocol/compression.js"() {
+    compressedFlag = 1;
+  }
+});
 
 // demo/web/node_modules/@connectrpc/connect/dist/esm/protocol/limit-io.js
 function assertReadMaxBytes(readMaxBytes, bytesRead, totalSizeKnown = false) {
@@ -6217,82 +6815,17 @@ function assertReadMaxBytes(readMaxBytes, bytesRead, totalSizeKnown = false) {
     throw new ConnectError(message, Code.ResourceExhausted);
   }
 }
+var init_limit_io = __esm({
+  "demo/web/node_modules/@connectrpc/connect/dist/esm/protocol/limit-io.js"() {
+    init_connect_error();
+    init_code();
+  }
+});
 
 // demo/web/node_modules/@connectrpc/connect/dist/esm/protocol/envelope.js
 function createEnvelopeDecoder(readMaxBytes) {
   return new EnvelopeDecoderImpl(readMaxBytes);
 }
-var EnvelopeDecoderImpl = class {
-  constructor(readMaxBytes) {
-    this.readMaxBytes = readMaxBytes;
-    this.header = new Uint8Array(5);
-    this.headerView = new DataView(this.header.buffer);
-    this.buf = [];
-  }
-  get byteLength() {
-    return this.buf.reduce((a, b) => a + b.byteLength, 0);
-  }
-  decode(chunk) {
-    this.buf.push(chunk);
-    const envs = [];
-    for (; ; ) {
-      let env = this.pop();
-      if (!env) {
-        break;
-      }
-      envs.push(env);
-    }
-    return envs;
-  }
-  // consume an enveloped message
-  pop() {
-    if (!this.env) {
-      this.env = this.head();
-      if (!this.env) {
-        return void 0;
-      }
-    }
-    if (this.cons(this.env.data)) {
-      const env = this.env;
-      this.env = void 0;
-      return env;
-    }
-    return void 0;
-  }
-  // consume header
-  head() {
-    if (!this.cons(this.header)) {
-      return void 0;
-    }
-    const flags = this.headerView.getUint8(0);
-    const length = this.headerView.getUint32(1);
-    assertReadMaxBytes(this.readMaxBytes, length, true);
-    return {
-      flags,
-      data: new Uint8Array(length)
-    };
-  }
-  // consume from buffer, fill target
-  cons(target) {
-    const wantLength = target.byteLength;
-    if (this.byteLength < wantLength) {
-      return false;
-    }
-    let offset = 0;
-    while (offset < wantLength) {
-      const chunk = this.buf.shift();
-      if (chunk.byteLength > wantLength - offset) {
-        target.set(chunk.subarray(0, wantLength - offset), offset);
-        this.buf.unshift(chunk.subarray(wantLength - offset));
-        offset += wantLength - offset;
-      } else {
-        target.set(chunk, offset);
-        offset += chunk.byteLength;
-      }
-    }
-    return true;
-  }
-};
 function createEnvelopeReadableStream(stream) {
   let reader;
   const buffer = createEnvelopeDecoder(4294967295);
@@ -6327,167 +6860,175 @@ function encodeEnvelope(flags, data) {
   v.setUint32(1, data.length);
   return bytes3;
 }
+var EnvelopeDecoderImpl;
+var init_envelope = __esm({
+  "demo/web/node_modules/@connectrpc/connect/dist/esm/protocol/envelope.js"() {
+    init_connect_error();
+    init_code();
+    init_limit_io();
+    EnvelopeDecoderImpl = class {
+      constructor(readMaxBytes) {
+        this.readMaxBytes = readMaxBytes;
+        this.header = new Uint8Array(5);
+        this.headerView = new DataView(this.header.buffer);
+        this.buf = [];
+      }
+      get byteLength() {
+        return this.buf.reduce((a, b) => a + b.byteLength, 0);
+      }
+      decode(chunk) {
+        this.buf.push(chunk);
+        const envs = [];
+        for (; ; ) {
+          let env = this.pop();
+          if (!env) {
+            break;
+          }
+          envs.push(env);
+        }
+        return envs;
+      }
+      // consume an enveloped message
+      pop() {
+        if (!this.env) {
+          this.env = this.head();
+          if (!this.env) {
+            return void 0;
+          }
+        }
+        if (this.cons(this.env.data)) {
+          const env = this.env;
+          this.env = void 0;
+          return env;
+        }
+        return void 0;
+      }
+      // consume header
+      head() {
+        if (!this.cons(this.header)) {
+          return void 0;
+        }
+        const flags = this.headerView.getUint8(0);
+        const length = this.headerView.getUint32(1);
+        assertReadMaxBytes(this.readMaxBytes, length, true);
+        return {
+          flags,
+          data: new Uint8Array(length)
+        };
+      }
+      // consume from buffer, fill target
+      cons(target) {
+        const wantLength = target.byteLength;
+        if (this.byteLength < wantLength) {
+          return false;
+        }
+        let offset = 0;
+        while (offset < wantLength) {
+          const chunk = this.buf.shift();
+          if (chunk.byteLength > wantLength - offset) {
+            target.set(chunk.subarray(0, wantLength - offset), offset);
+            this.buf.unshift(chunk.subarray(wantLength - offset));
+            offset += wantLength - offset;
+          } else {
+            target.set(chunk, offset);
+            offset += chunk.byteLength;
+          }
+        }
+        return true;
+      }
+    };
+  }
+});
 
 // demo/web/node_modules/@connectrpc/connect/dist/esm/protocol/async-iterable.js
-var __asyncValues = function(o) {
-  if (!Symbol.asyncIterator) throw new TypeError("Symbol.asyncIterator is not defined.");
-  var m = o[Symbol.asyncIterator], i;
-  return m ? m.call(o) : (o = typeof __values === "function" ? __values(o) : o[Symbol.iterator](), i = {}, verb("next"), verb("throw"), verb("return"), i[Symbol.asyncIterator] = function() {
-    return this;
-  }, i);
-  function verb(n2) {
-    i[n2] = o[n2] && function(v) {
-      return new Promise(function(resolve, reject) {
-        v = o[n2](v), settle2(resolve, reject, v.done, v.value);
-      });
-    };
-  }
-  function settle2(resolve, reject, d, v) {
-    Promise.resolve(v).then(function(v2) {
-      resolve({ value: v2, done: d });
-    }, reject);
-  }
-};
-var __await = function(v) {
-  return this instanceof __await ? (this.v = v, this) : new __await(v);
-};
-var __asyncGenerator = function(thisArg, _arguments, generator) {
-  if (!Symbol.asyncIterator) throw new TypeError("Symbol.asyncIterator is not defined.");
-  var g = generator.apply(thisArg, _arguments || []), i, q = [];
-  return i = Object.create((typeof AsyncIterator === "function" ? AsyncIterator : Object).prototype), verb("next"), verb("throw"), verb("return", awaitReturn), i[Symbol.asyncIterator] = function() {
-    return this;
-  }, i;
-  function awaitReturn(f) {
-    return function(v) {
-      return Promise.resolve(v).then(f, reject);
-    };
-  }
-  function verb(n2, f) {
-    if (g[n2]) {
-      i[n2] = function(v) {
-        return new Promise(function(a, b) {
-          q.push([n2, v, a, b]) > 1 || resume(n2, v);
-        });
-      };
-      if (f) i[n2] = f(i[n2]);
-    }
-  }
-  function resume(n2, v) {
-    try {
-      step(g[n2](v));
-    } catch (e) {
-      settle2(q[0][3], e);
-    }
-  }
-  function step(r) {
-    r.value instanceof __await ? Promise.resolve(r.value.v).then(fulfill, reject) : settle2(q[0][2], r);
-  }
-  function fulfill(value) {
-    resume("next", value);
-  }
-  function reject(value) {
-    resume("throw", value);
-  }
-  function settle2(f, v) {
-    if (f(v), q.shift(), q.length) resume(q[0][0], q[0][1]);
-  }
-};
-var __asyncDelegator = function(o) {
-  var i, p;
-  return i = {}, verb("next"), verb("throw", function(e) {
-    throw e;
-  }), verb("return"), i[Symbol.iterator] = function() {
-    return this;
-  }, i;
-  function verb(n2, f) {
-    i[n2] = o[n2] ? function(v) {
-      return (p = !p) ? { value: __await(o[n2](v)), done: false } : f ? f(v) : v;
-    } : f;
-  }
-};
 function createAsyncIterable(items) {
   return __asyncGenerator(this, arguments, function* createAsyncIterable_1() {
     yield __await(yield* __asyncDelegator(__asyncValues(items)));
   });
 }
+var __asyncValues, __await, __asyncGenerator, __asyncDelegator;
+var init_async_iterable = __esm({
+  "demo/web/node_modules/@connectrpc/connect/dist/esm/protocol/async-iterable.js"() {
+    __asyncValues = function(o) {
+      if (!Symbol.asyncIterator) throw new TypeError("Symbol.asyncIterator is not defined.");
+      var m = o[Symbol.asyncIterator], i;
+      return m ? m.call(o) : (o = typeof __values === "function" ? __values(o) : o[Symbol.iterator](), i = {}, verb("next"), verb("throw"), verb("return"), i[Symbol.asyncIterator] = function() {
+        return this;
+      }, i);
+      function verb(n2) {
+        i[n2] = o[n2] && function(v) {
+          return new Promise(function(resolve, reject) {
+            v = o[n2](v), settle2(resolve, reject, v.done, v.value);
+          });
+        };
+      }
+      function settle2(resolve, reject, d, v) {
+        Promise.resolve(v).then(function(v2) {
+          resolve({ value: v2, done: d });
+        }, reject);
+      }
+    };
+    __await = function(v) {
+      return this instanceof __await ? (this.v = v, this) : new __await(v);
+    };
+    __asyncGenerator = function(thisArg, _arguments, generator) {
+      if (!Symbol.asyncIterator) throw new TypeError("Symbol.asyncIterator is not defined.");
+      var g = generator.apply(thisArg, _arguments || []), i, q = [];
+      return i = Object.create((typeof AsyncIterator === "function" ? AsyncIterator : Object).prototype), verb("next"), verb("throw"), verb("return", awaitReturn), i[Symbol.asyncIterator] = function() {
+        return this;
+      }, i;
+      function awaitReturn(f) {
+        return function(v) {
+          return Promise.resolve(v).then(f, reject);
+        };
+      }
+      function verb(n2, f) {
+        if (g[n2]) {
+          i[n2] = function(v) {
+            return new Promise(function(a, b) {
+              q.push([n2, v, a, b]) > 1 || resume(n2, v);
+            });
+          };
+          if (f) i[n2] = f(i[n2]);
+        }
+      }
+      function resume(n2, v) {
+        try {
+          step(g[n2](v));
+        } catch (e) {
+          settle2(q[0][3], e);
+        }
+      }
+      function step(r) {
+        r.value instanceof __await ? Promise.resolve(r.value.v).then(fulfill, reject) : settle2(q[0][2], r);
+      }
+      function fulfill(value) {
+        resume("next", value);
+      }
+      function reject(value) {
+        resume("throw", value);
+      }
+      function settle2(f, v) {
+        if (f(v), q.shift(), q.length) resume(q[0][0], q[0][1]);
+      }
+    };
+    __asyncDelegator = function(o) {
+      var i, p;
+      return i = {}, verb("next"), verb("throw", function(e) {
+        throw e;
+      }), verb("return"), i[Symbol.iterator] = function() {
+        return this;
+      }, i;
+      function verb(n2, f) {
+        i[n2] = o[n2] ? function(v) {
+          return (p = !p) ? { value: __await(o[n2](v)), done: false } : f ? f(v) : v;
+        } : f;
+      }
+    };
+  }
+});
 
 // demo/web/node_modules/@connectrpc/connect/dist/esm/promise-client.js
-var __asyncValues2 = function(o) {
-  if (!Symbol.asyncIterator) throw new TypeError("Symbol.asyncIterator is not defined.");
-  var m = o[Symbol.asyncIterator], i;
-  return m ? m.call(o) : (o = typeof __values === "function" ? __values(o) : o[Symbol.iterator](), i = {}, verb("next"), verb("throw"), verb("return"), i[Symbol.asyncIterator] = function() {
-    return this;
-  }, i);
-  function verb(n2) {
-    i[n2] = o[n2] && function(v) {
-      return new Promise(function(resolve, reject) {
-        v = o[n2](v), settle2(resolve, reject, v.done, v.value);
-      });
-    };
-  }
-  function settle2(resolve, reject, d, v) {
-    Promise.resolve(v).then(function(v2) {
-      resolve({ value: v2, done: d });
-    }, reject);
-  }
-};
-var __await2 = function(v) {
-  return this instanceof __await2 ? (this.v = v, this) : new __await2(v);
-};
-var __asyncDelegator2 = function(o) {
-  var i, p;
-  return i = {}, verb("next"), verb("throw", function(e) {
-    throw e;
-  }), verb("return"), i[Symbol.iterator] = function() {
-    return this;
-  }, i;
-  function verb(n2, f) {
-    i[n2] = o[n2] ? function(v) {
-      return (p = !p) ? { value: __await2(o[n2](v)), done: false } : f ? f(v) : v;
-    } : f;
-  }
-};
-var __asyncGenerator2 = function(thisArg, _arguments, generator) {
-  if (!Symbol.asyncIterator) throw new TypeError("Symbol.asyncIterator is not defined.");
-  var g = generator.apply(thisArg, _arguments || []), i, q = [];
-  return i = Object.create((typeof AsyncIterator === "function" ? AsyncIterator : Object).prototype), verb("next"), verb("throw"), verb("return", awaitReturn), i[Symbol.asyncIterator] = function() {
-    return this;
-  }, i;
-  function awaitReturn(f) {
-    return function(v) {
-      return Promise.resolve(v).then(f, reject);
-    };
-  }
-  function verb(n2, f) {
-    if (g[n2]) {
-      i[n2] = function(v) {
-        return new Promise(function(a, b) {
-          q.push([n2, v, a, b]) > 1 || resume(n2, v);
-        });
-      };
-      if (f) i[n2] = f(i[n2]);
-    }
-  }
-  function resume(n2, v) {
-    try {
-      step(g[n2](v));
-    } catch (e) {
-      settle2(q[0][3], e);
-    }
-  }
-  function step(r) {
-    r.value instanceof __await2 ? Promise.resolve(r.value.v).then(fulfill, reject) : settle2(q[0][2], r);
-  }
-  function fulfill(value) {
-    resume("next", value);
-  }
-  function reject(value) {
-    resume("throw", value);
-  }
-  function settle2(f, v) {
-    if (f(v), q.shift(), q.length) resume(q[0][0], q[0][1]);
-  }
-};
 function createClient(service, transport2) {
   return makeAnyClient(service, (method) => {
     switch (method.methodKind) {
@@ -6570,6 +7111,91 @@ function handleStreamResponse(stream, options2) {
     })
   };
 }
+var __asyncValues2, __await2, __asyncDelegator2, __asyncGenerator2;
+var init_promise_client = __esm({
+  "demo/web/node_modules/@connectrpc/connect/dist/esm/promise-client.js"() {
+    init_any_client();
+    init_connect_error();
+    init_code();
+    init_async_iterable();
+    __asyncValues2 = function(o) {
+      if (!Symbol.asyncIterator) throw new TypeError("Symbol.asyncIterator is not defined.");
+      var m = o[Symbol.asyncIterator], i;
+      return m ? m.call(o) : (o = typeof __values === "function" ? __values(o) : o[Symbol.iterator](), i = {}, verb("next"), verb("throw"), verb("return"), i[Symbol.asyncIterator] = function() {
+        return this;
+      }, i);
+      function verb(n2) {
+        i[n2] = o[n2] && function(v) {
+          return new Promise(function(resolve, reject) {
+            v = o[n2](v), settle2(resolve, reject, v.done, v.value);
+          });
+        };
+      }
+      function settle2(resolve, reject, d, v) {
+        Promise.resolve(v).then(function(v2) {
+          resolve({ value: v2, done: d });
+        }, reject);
+      }
+    };
+    __await2 = function(v) {
+      return this instanceof __await2 ? (this.v = v, this) : new __await2(v);
+    };
+    __asyncDelegator2 = function(o) {
+      var i, p;
+      return i = {}, verb("next"), verb("throw", function(e) {
+        throw e;
+      }), verb("return"), i[Symbol.iterator] = function() {
+        return this;
+      }, i;
+      function verb(n2, f) {
+        i[n2] = o[n2] ? function(v) {
+          return (p = !p) ? { value: __await2(o[n2](v)), done: false } : f ? f(v) : v;
+        } : f;
+      }
+    };
+    __asyncGenerator2 = function(thisArg, _arguments, generator) {
+      if (!Symbol.asyncIterator) throw new TypeError("Symbol.asyncIterator is not defined.");
+      var g = generator.apply(thisArg, _arguments || []), i, q = [];
+      return i = Object.create((typeof AsyncIterator === "function" ? AsyncIterator : Object).prototype), verb("next"), verb("throw"), verb("return", awaitReturn), i[Symbol.asyncIterator] = function() {
+        return this;
+      }, i;
+      function awaitReturn(f) {
+        return function(v) {
+          return Promise.resolve(v).then(f, reject);
+        };
+      }
+      function verb(n2, f) {
+        if (g[n2]) {
+          i[n2] = function(v) {
+            return new Promise(function(a, b) {
+              q.push([n2, v, a, b]) > 1 || resume(n2, v);
+            });
+          };
+          if (f) i[n2] = f(i[n2]);
+        }
+      }
+      function resume(n2, v) {
+        try {
+          step(g[n2](v));
+        } catch (e) {
+          settle2(q[0][3], e);
+        }
+      }
+      function step(r) {
+        r.value instanceof __await2 ? Promise.resolve(r.value.v).then(fulfill, reject) : settle2(q[0][2], r);
+      }
+      function fulfill(value) {
+        resume("next", value);
+      }
+      function reject(value) {
+        resume("throw", value);
+      }
+      function settle2(f, v) {
+        if (f(v), q.shift(), q.length) resume(q[0][0], q[0][1]);
+      }
+    };
+  }
+});
 
 // demo/web/node_modules/@connectrpc/connect/dist/esm/protocol/signals.js
 function createLinkedAbortController(...signals) {
@@ -6620,37 +7246,56 @@ function getAbortSignalReason(signal) {
   e.name = "AbortError";
   return e;
 }
+var init_signals = __esm({
+  "demo/web/node_modules/@connectrpc/connect/dist/esm/protocol/signals.js"() {
+    init_connect_error();
+    init_code();
+  }
+});
 
 // demo/web/node_modules/@connectrpc/connect/dist/esm/context-values.js
 function createContextValues() {
   return {
-    get(key3) {
-      return key3.id in this ? this[key3.id] : key3.defaultValue;
+    get(key4) {
+      return key4.id in this ? this[key4.id] : key4.defaultValue;
     },
-    set(key3, value) {
-      this[key3.id] = value;
+    set(key4, value) {
+      this[key4.id] = value;
       return this;
     },
-    delete(key3) {
-      delete this[key3.id];
+    delete(key4) {
+      delete this[key4.id];
       return this;
     }
   };
 }
+var init_context_values = __esm({
+  "demo/web/node_modules/@connectrpc/connect/dist/esm/context-values.js"() {
+  }
+});
 
 // demo/web/node_modules/@connectrpc/connect/dist/esm/protocol-connect/headers.js
-var headerContentType = "Content-Type";
-var headerUnaryContentLength = "Content-Length";
-var headerUnaryEncoding = "Content-Encoding";
-var headerUnaryAcceptEncoding = "Accept-Encoding";
-var headerTimeout = "Connect-Timeout-Ms";
-var headerProtocolVersion = "Connect-Protocol-Version";
-var headerUserAgent = "User-Agent";
+var headerContentType, headerUnaryContentLength, headerUnaryEncoding, headerUnaryAcceptEncoding, headerTimeout, headerProtocolVersion, headerUserAgent;
+var init_headers = __esm({
+  "demo/web/node_modules/@connectrpc/connect/dist/esm/protocol-connect/headers.js"() {
+    headerContentType = "Content-Type";
+    headerUnaryContentLength = "Content-Length";
+    headerUnaryEncoding = "Content-Encoding";
+    headerUnaryAcceptEncoding = "Accept-Encoding";
+    headerTimeout = "Connect-Timeout-Ms";
+    headerProtocolVersion = "Connect-Protocol-Version";
+    headerUserAgent = "User-Agent";
+  }
+});
 
 // demo/web/node_modules/@connectrpc/connect/dist/esm/protocol/create-method-url.js
 function createMethodUrl(baseUrl, method) {
   return baseUrl.toString().replace(/\/?$/, `/${method.parent.typeName}/${method.name}`);
 }
+var init_create_method_url = __esm({
+  "demo/web/node_modules/@connectrpc/connect/dist/esm/protocol/create-method-url.js"() {
+  }
+});
 
 // demo/web/node_modules/@connectrpc/connect/dist/esm/protocol/normalize.js
 function normalize(desc, message) {
@@ -6682,6 +7327,11 @@ function normalizeIterable(desc, input2) {
     }
   };
 }
+var init_normalize = __esm({
+  "demo/web/node_modules/@connectrpc/connect/dist/esm/protocol/normalize.js"() {
+    init_esm();
+  }
+});
 
 // demo/web/node_modules/@connectrpc/connect/dist/esm/interceptor.js
 function applyInterceptors(next, interceptors) {
@@ -6693,6 +7343,10 @@ function applyInterceptors(next, interceptors) {
   }
   return next;
 }
+var init_interceptor = __esm({
+  "demo/web/node_modules/@connectrpc/connect/dist/esm/interceptor.js"() {
+  }
+});
 
 // demo/web/node_modules/@connectrpc/connect/dist/esm/protocol/serialization.js
 function getJsonOptions(options2) {
@@ -6750,13 +7404,15 @@ function createJsonSerialization(desc, options2) {
     }
   };
 }
+var init_serialization = __esm({
+  "demo/web/node_modules/@connectrpc/connect/dist/esm/protocol/serialization.js"() {
+    init_esm();
+    init_connect_error();
+    init_code();
+  }
+});
 
 // demo/web/node_modules/@connectrpc/connect/dist/esm/protocol-connect/content-type.js
-var contentTypeRegExp = /^application\/(connect\+)?(?:(json)(?:; ?charset=utf-?8)?|(proto))$/i;
-var contentTypeUnaryProto = "application/proto";
-var contentTypeUnaryJson = "application/json";
-var contentTypeStreamProto = "application/connect+proto";
-var contentTypeStreamJson = "application/connect+json";
 function parseContentType(contentType) {
   const match = contentType === null || contentType === void 0 ? void 0 : contentType.match(contentTypeRegExp);
   if (!match) {
@@ -6766,12 +7422,22 @@ function parseContentType(contentType) {
   const binary = !!match[3];
   return { stream, binary };
 }
+var contentTypeRegExp, contentTypeUnaryProto, contentTypeUnaryJson, contentTypeStreamProto, contentTypeStreamJson;
+var init_content_type = __esm({
+  "demo/web/node_modules/@connectrpc/connect/dist/esm/protocol-connect/content-type.js"() {
+    contentTypeRegExp = /^application\/(connect\+)?(?:(json)(?:; ?charset=utf-?8)?|(proto))$/i;
+    contentTypeUnaryProto = "application/proto";
+    contentTypeUnaryJson = "application/json";
+    contentTypeStreamProto = "application/connect+proto";
+    contentTypeStreamJson = "application/connect+json";
+  }
+});
 
 // demo/web/node_modules/@connectrpc/connect/dist/esm/protocol-connect/error-json.js
 function errorFromJson(jsonValue, metadata, fallback) {
   var _a;
   if (metadata) {
-    new Headers(metadata).forEach((value, key3) => fallback.metadata.append(key3, value));
+    new Headers(metadata).forEach((value, key4) => fallback.metadata.append(key4, value));
   }
   if (typeof jsonValue !== "object" || jsonValue == null || Array.isArray(jsonValue)) {
     throw fallback;
@@ -6804,9 +7470,15 @@ function errorFromJson(jsonValue, metadata, fallback) {
   }
   return error2;
 }
+var init_error_json = __esm({
+  "demo/web/node_modules/@connectrpc/connect/dist/esm/protocol-connect/error-json.js"() {
+    init_wire();
+    init_connect_error();
+    init_code_string();
+  }
+});
 
 // demo/web/node_modules/@connectrpc/connect/dist/esm/protocol-connect/end-stream.js
-var endStreamFlag = 2;
 function endStreamFromJson(data) {
   const parseErr = new ConnectError("invalid end stream", Code.Unknown);
   let jsonValue;
@@ -6823,18 +7495,27 @@ function endStreamFromJson(data) {
     if (typeof jsonValue.metadata != "object" || jsonValue.metadata == null || Array.isArray(jsonValue.metadata)) {
       throw parseErr;
     }
-    for (const [key3, values] of Object.entries(jsonValue.metadata)) {
+    for (const [key4, values] of Object.entries(jsonValue.metadata)) {
       if (!Array.isArray(values) || values.some((value) => typeof value != "string")) {
         throw parseErr;
       }
       for (const value of values) {
-        metadata.append(key3, value);
+        metadata.append(key4, value);
       }
     }
   }
   const error2 = "error" in jsonValue && jsonValue.error != null ? errorFromJson(jsonValue.error, metadata, parseErr) : void 0;
   return { metadata, error: error2 };
 }
+var endStreamFlag;
+var init_end_stream = __esm({
+  "demo/web/node_modules/@connectrpc/connect/dist/esm/protocol-connect/end-stream.js"() {
+    init_error_json();
+    init_connect_error();
+    init_code();
+    endStreamFlag = 2;
+  }
+});
 
 // demo/web/node_modules/@connectrpc/connect/dist/esm/protocol-connect/http-status.js
 function codeFromHttpStatus(httpStatus) {
@@ -6859,22 +7540,36 @@ function codeFromHttpStatus(httpStatus) {
       return Code.Unknown;
   }
 }
+var init_http_status = __esm({
+  "demo/web/node_modules/@connectrpc/connect/dist/esm/protocol-connect/http-status.js"() {
+    init_code();
+  }
+});
 
 // demo/web/node_modules/@connectrpc/connect/dist/esm/protocol-connect/trailer-mux.js
 function trailerDemux(header) {
   const h = new Headers(), t = new Headers();
-  header.forEach((value, key3) => {
-    if (key3.toLowerCase().startsWith("trailer-")) {
-      t.append(key3.substring(8), value);
+  header.forEach((value, key4) => {
+    if (key4.toLowerCase().startsWith("trailer-")) {
+      t.append(key4.substring(8), value);
     } else {
-      h.append(key3, value);
+      h.append(key4, value);
     }
   });
   return [h, t];
 }
+var init_trailer_mux = __esm({
+  "demo/web/node_modules/@connectrpc/connect/dist/esm/protocol-connect/trailer-mux.js"() {
+  }
+});
 
 // demo/web/node_modules/@connectrpc/connect/dist/esm/protocol-connect/version.js
-var protocolVersion = "1";
+var protocolVersion;
+var init_version = __esm({
+  "demo/web/node_modules/@connectrpc/connect/dist/esm/protocol-connect/version.js"() {
+    protocolVersion = "1";
+  }
+});
 
 // demo/web/node_modules/@connectrpc/connect/dist/esm/protocol-connect/request-header.js
 function requestHeader(methodKind, useBinaryFormat, timeoutMs, userProvidedHeaders, setUserAgent) {
@@ -6889,6 +7584,13 @@ function requestHeader(methodKind, useBinaryFormat, timeoutMs, userProvidedHeade
   }
   return result2;
 }
+var init_request_header = __esm({
+  "demo/web/node_modules/@connectrpc/connect/dist/esm/protocol-connect/request-header.js"() {
+    init_headers();
+    init_version();
+    init_content_type();
+  }
+});
 
 // demo/web/node_modules/@connectrpc/connect/dist/esm/protocol-connect/validate-response.js
 function validateResponse(methodKind, useBinaryFormat, status3, headers) {
@@ -6910,9 +7612,17 @@ function validateResponse(methodKind, useBinaryFormat, status3, headers) {
   }
   return { isUnaryError: false };
 }
+var init_validate_response = __esm({
+  "demo/web/node_modules/@connectrpc/connect/dist/esm/protocol-connect/validate-response.js"() {
+    init_code();
+    init_http_status();
+    init_connect_error();
+    init_content_type();
+    init_headers();
+  }
+});
 
 // demo/web/node_modules/@connectrpc/connect/dist/esm/protocol-connect/get-request.js
-var contentTypePrefix = "application/";
 function encodeMessageForUrl(message, useBase64) {
   if (useBase64) {
     return base64Encode(message, "url");
@@ -6953,6 +7663,15 @@ function transformConnectPostToGetRequest(request, message, useBase64) {
     header
   });
 }
+var contentTypePrefix;
+var init_get_request = __esm({
+  "demo/web/node_modules/@connectrpc/connect/dist/esm/protocol-connect/get-request.js"() {
+    init_wire();
+    init_headers();
+    init_version();
+    contentTypePrefix = "application/";
+  }
+});
 
 // demo/web/node_modules/@connectrpc/connect/dist/esm/protocol/run-call.js
 function runUnaryCall(opt) {
@@ -7019,6 +7738,50 @@ function setupSignal(opt) {
     }
   ];
 }
+var init_run_call = __esm({
+  "demo/web/node_modules/@connectrpc/connect/dist/esm/protocol/run-call.js"() {
+    init_interceptor();
+    init_connect_error();
+    init_signals();
+    init_normalize();
+    init_code();
+  }
+});
+
+// demo/web/node_modules/@connectrpc/connect/dist/esm/index.js
+var init_esm2 = __esm({
+  "demo/web/node_modules/@connectrpc/connect/dist/esm/index.js"() {
+    init_connect_error();
+    init_code();
+    init_http_headers();
+    init_promise_client();
+    init_context_values();
+  }
+});
+
+// demo/web/node_modules/@connectrpc/connect/dist/esm/protocol/index.js
+var init_protocol = __esm({
+  "demo/web/node_modules/@connectrpc/connect/dist/esm/protocol/index.js"() {
+    init_create_method_url();
+    init_run_call();
+    init_serialization();
+    init_envelope();
+    init_compression();
+  }
+});
+
+// demo/web/node_modules/@connectrpc/connect/dist/esm/protocol-connect/index.js
+var init_protocol_connect = __esm({
+  "demo/web/node_modules/@connectrpc/connect/dist/esm/protocol-connect/index.js"() {
+    init_request_header();
+    init_end_stream();
+    init_error_json();
+    init_validate_response();
+    init_trailer_mux();
+    init_headers();
+    init_get_request();
+  }
+});
 
 // demo/web/node_modules/@connectrpc/connect-web/dist/esm/assert-fetch-api.js
 function assertFetchApi() {
@@ -7028,55 +7791,12 @@ function assertFetchApi() {
     throw new Error("connect-web requires the fetch API. Are you running on an old version of Node.js? Node.js is not supported in Connect for Web - please stay tuned for Connect for Node.");
   }
 }
+var init_assert_fetch_api = __esm({
+  "demo/web/node_modules/@connectrpc/connect-web/dist/esm/assert-fetch-api.js"() {
+  }
+});
 
 // demo/web/node_modules/@connectrpc/connect-web/dist/esm/connect-transport.js
-var __await3 = function(v) {
-  return this instanceof __await3 ? (this.v = v, this) : new __await3(v);
-};
-var __asyncGenerator3 = function(thisArg, _arguments, generator) {
-  if (!Symbol.asyncIterator) throw new TypeError("Symbol.asyncIterator is not defined.");
-  var g = generator.apply(thisArg, _arguments || []), i, q = [];
-  return i = Object.create((typeof AsyncIterator === "function" ? AsyncIterator : Object).prototype), verb("next"), verb("throw"), verb("return", awaitReturn), i[Symbol.asyncIterator] = function() {
-    return this;
-  }, i;
-  function awaitReturn(f) {
-    return function(v) {
-      return Promise.resolve(v).then(f, reject);
-    };
-  }
-  function verb(n2, f) {
-    if (g[n2]) {
-      i[n2] = function(v) {
-        return new Promise(function(a, b) {
-          q.push([n2, v, a, b]) > 1 || resume(n2, v);
-        });
-      };
-      if (f) i[n2] = f(i[n2]);
-    }
-  }
-  function resume(n2, v) {
-    try {
-      step(g[n2](v));
-    } catch (e) {
-      settle2(q[0][3], e);
-    }
-  }
-  function step(r) {
-    r.value instanceof __await3 ? Promise.resolve(r.value.v).then(fulfill, reject) : settle2(q[0][2], r);
-  }
-  function fulfill(value) {
-    resume("next", value);
-  }
-  function reject(value) {
-    resume("throw", value);
-  }
-  function settle2(f, v) {
-    if (f(v), q.shift(), q.length) resume(q[0][0], q[0][1]);
-  }
-};
-var fetchOptions = {
-  redirect: "error"
-};
 function createConnectTransport(options2) {
   var _a;
   assertFetchApi();
@@ -7146,12 +7866,12 @@ function createConnectTransport(options2) {
               const endStream = endStreamFromJson(data);
               if (endStream.error) {
                 const error2 = endStream.error;
-                header2.forEach((value, key3) => {
-                  error2.metadata.append(key3, value);
+                header2.forEach((value, key4) => {
+                  error2.metadata.append(key4, value);
                 });
                 throw error2;
               }
-              endStream.metadata.forEach((value, key3) => trailerTarget.set(key3, value));
+              endStream.metadata.forEach((value, key4) => trailerTarget.set(key4, value));
               continue;
             }
             yield yield __await3(parse(data));
@@ -7205,6 +7925,71 @@ function createConnectTransport(options2) {
     }
   };
 }
+var __await3, __asyncGenerator3, fetchOptions;
+var init_connect_transport = __esm({
+  "demo/web/node_modules/@connectrpc/connect-web/dist/esm/connect-transport.js"() {
+    init_esm();
+    init_esm2();
+    init_protocol();
+    init_protocol_connect();
+    init_assert_fetch_api();
+    init_wkt();
+    __await3 = function(v) {
+      return this instanceof __await3 ? (this.v = v, this) : new __await3(v);
+    };
+    __asyncGenerator3 = function(thisArg, _arguments, generator) {
+      if (!Symbol.asyncIterator) throw new TypeError("Symbol.asyncIterator is not defined.");
+      var g = generator.apply(thisArg, _arguments || []), i, q = [];
+      return i = Object.create((typeof AsyncIterator === "function" ? AsyncIterator : Object).prototype), verb("next"), verb("throw"), verb("return", awaitReturn), i[Symbol.asyncIterator] = function() {
+        return this;
+      }, i;
+      function awaitReturn(f) {
+        return function(v) {
+          return Promise.resolve(v).then(f, reject);
+        };
+      }
+      function verb(n2, f) {
+        if (g[n2]) {
+          i[n2] = function(v) {
+            return new Promise(function(a, b) {
+              q.push([n2, v, a, b]) > 1 || resume(n2, v);
+            });
+          };
+          if (f) i[n2] = f(i[n2]);
+        }
+      }
+      function resume(n2, v) {
+        try {
+          step(g[n2](v));
+        } catch (e) {
+          settle2(q[0][3], e);
+        }
+      }
+      function step(r) {
+        r.value instanceof __await3 ? Promise.resolve(r.value.v).then(fulfill, reject) : settle2(q[0][2], r);
+      }
+      function fulfill(value) {
+        resume("next", value);
+      }
+      function reject(value) {
+        resume("throw", value);
+      }
+      function settle2(f, v) {
+        if (f(v), q.shift(), q.length) resume(q[0][0], q[0][1]);
+      }
+    };
+    fetchOptions = {
+      redirect: "error"
+    };
+  }
+});
+
+// demo/web/node_modules/@connectrpc/connect-web/dist/esm/index.js
+var init_esm3 = __esm({
+  "demo/web/node_modules/@connectrpc/connect-web/dist/esm/index.js"() {
+    init_connect_transport();
+  }
+});
 
 // demo/web/src/errors.ts
 function codeName(code) {
@@ -7225,38 +8010,21 @@ function declined(e) {
   if (!(e instanceof ConnectError)) return false;
   return ASKED_TOO_MUCH.includes(e.code);
 }
-var ASKED_TOO_MUCH = [Code.InvalidArgument, Code.FailedPrecondition, Code.NotFound, Code.OutOfRange, Code.ResourceExhausted];
 function declinedOver(e, part2) {
   return declined(e) && unprefixed(e.rawMessage).startsWith(part2);
 }
-var EMPTY = {
-  index_name: "Pick or create an index first.",
-  natural_query: "Enter something to search for.",
-  query: "Enter a query.",
-  text: "Enter some text first.",
-  name: "Enter a name.",
-  bundle: "Give the bundle's path on the server.",
-  collection_name: "Name the collection.",
-  teacher: "Pick a teacher model.",
-  model: "Pick a model.",
-  model_name: "Pick a model.",
-  artifact_id: "Pick an artifact.",
-  graph: "Analyze a document first.",
-  labels: "Enter at least one label."
-};
-var EMPTY_ENDS = [" must not be empty", " is required", " is empty", " must be set"];
 function unprefixed(message) {
   const at = message.indexOf(": ");
   if (at < 0 || !message.startsWith("TURBO_E_")) return message;
-  const head = message.slice(0, at);
-  const space2 = head.indexOf(" ");
-  const code = space2 < 0 ? head : head.slice(0, space2);
+  const head2 = message.slice(0, at);
+  const space2 = head2.indexOf(" ");
+  const code = space2 < 0 ? head2 : head2.slice(0, space2);
   for (const ch of code) {
     const ok = ch === "_" || ch >= "A" && ch <= "Z" || ch >= "0" && ch <= "9";
     if (!ok) return message;
   }
   if (space2 >= 0) {
-    const field3 = head.slice(space2 + 1);
+    const field3 = head2.slice(space2 + 1);
     if (!field3.startsWith("field ")) return message;
     const digits = field3.slice("field ".length);
     if (!digits || [...digits].some((ch) => ch < "0" || ch > "9")) return message;
@@ -7268,8 +8036,8 @@ function sentence(message) {
   if (!m) return "";
   const first = String.fromCodePoint(m.codePointAt(0));
   const rest = m.slice(first.length);
-  const last3 = m[m.length - 1];
-  return first.toUpperCase() + rest + (last3 === "." || last3 === "!" || last3 === "?" ? "" : ".");
+  const last4 = m[m.length - 1];
+  return first.toUpperCase() + rest + (last4 === "." || last4 === "!" || last4 === "?" ? "" : ".");
 }
 function emptyField(message) {
   for (const end of EMPTY_ENDS) {
@@ -7324,65 +8092,143 @@ function explain(e) {
   if (tf && tf !== "0") parts.push(`field ${tf}`);
   return { text: plain(e.code, message), details: `${parts.join(", ")}: ${e.rawMessage}` };
 }
+var ASKED_TOO_MUCH, EMPTY, EMPTY_ENDS;
+var init_errors = __esm({
+  "demo/web/src/errors.ts"() {
+    "use strict";
+    init_esm2();
+    ASKED_TOO_MUCH = [Code.InvalidArgument, Code.FailedPrecondition, Code.NotFound, Code.OutOfRange, Code.ResourceExhausted];
+    EMPTY = {
+      index_name: "Pick or create an index first.",
+      natural_query: "Enter something to search for.",
+      query: "Enter a query.",
+      text: "Enter some text first.",
+      name: "Enter a name.",
+      bundle: "Give the bundle's path on the server.",
+      collection_name: "Name the collection.",
+      teacher: "Pick a teacher model.",
+      model: "Pick a model.",
+      model_name: "Pick a model.",
+      artifact_id: "Pick an artifact.",
+      graph: "Analyze a document first.",
+      labels: "Enter at least one label."
+    };
+    EMPTY_ENDS = [" must not be empty", " is required", " is empty", " must be set"];
+  }
+});
 
 // demo/web/src/gen/open_inference_grpc_pb.ts
-var file_open_inference_grpc = /* @__PURE__ */ fileDesc("ChlvcGVuX2luZmVyZW5jZV9ncnBjLnByb3RvEglpbmZlcmVuY2UiEwoRU2VydmVyTGl2ZVJlcXVlc3QiIgoSU2VydmVyTGl2ZVJlc3BvbnNlEgwKBGxpdmUYASABKAgiFAoSU2VydmVyUmVhZHlSZXF1ZXN0IiQKE1NlcnZlclJlYWR5UmVzcG9uc2USDQoFcmVhZHkYASABKAgiMgoRTW9kZWxSZWFkeVJlcXVlc3QSDAoEbmFtZRgBIAEoCRIPCgd2ZXJzaW9uGAIgASgJIiMKEk1vZGVsUmVhZHlSZXNwb25zZRINCgVyZWFkeRgBIAEoCCIXChVTZXJ2ZXJNZXRhZGF0YVJlcXVlc3QiSwoWU2VydmVyTWV0YWRhdGFSZXNwb25zZRIMCgRuYW1lGAEgASgJEg8KB3ZlcnNpb24YAiABKAkSEgoKZXh0ZW5zaW9ucxgDIAMoCSI1ChRNb2RlbE1ldGFkYXRhUmVxdWVzdBIMCgRuYW1lGAEgASgJEg8KB3ZlcnNpb24YAiABKAkihgMKFU1vZGVsTWV0YWRhdGFSZXNwb25zZRIMCgRuYW1lGAEgASgJEhAKCHZlcnNpb25zGAIgAygJEhAKCHBsYXRmb3JtGAMgASgJEj8KBmlucHV0cxgEIAMoCzIvLmluZmVyZW5jZS5Nb2RlbE1ldGFkYXRhUmVzcG9uc2UuVGVuc29yTWV0YWRhdGESQAoHb3V0cHV0cxgFIAMoCzIvLmluZmVyZW5jZS5Nb2RlbE1ldGFkYXRhUmVzcG9uc2UuVGVuc29yTWV0YWRhdGESRAoKcHJvcGVydGllcxgGIAMoCzIwLmluZmVyZW5jZS5Nb2RlbE1ldGFkYXRhUmVzcG9uc2UuUHJvcGVydGllc0VudHJ5Gj8KDlRlbnNvck1ldGFkYXRhEgwKBG5hbWUYASABKAkSEAoIZGF0YXR5cGUYAiABKAkSDQoFc2hhcGUYAyADKAMaMQoPUHJvcGVydGllc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEi7gYKEU1vZGVsSW5mZXJSZXF1ZXN0EhIKCm1vZGVsX25hbWUYASABKAkSFQoNbW9kZWxfdmVyc2lvbhgCIAEoCRIKCgJpZBgDIAEoCRJACgpwYXJhbWV0ZXJzGAQgAygLMiwuaW5mZXJlbmNlLk1vZGVsSW5mZXJSZXF1ZXN0LlBhcmFtZXRlcnNFbnRyeRI9CgZpbnB1dHMYBSADKAsyLS5pbmZlcmVuY2UuTW9kZWxJbmZlclJlcXVlc3QuSW5mZXJJbnB1dFRlbnNvchJICgdvdXRwdXRzGAYgAygLMjcuaW5mZXJlbmNlLk1vZGVsSW5mZXJSZXF1ZXN0LkluZmVyUmVxdWVzdGVkT3V0cHV0VGVuc29yEhoKEnJhd19pbnB1dF9jb250ZW50cxgHIAMoDBqUAgoQSW5mZXJJbnB1dFRlbnNvchIMCgRuYW1lGAEgASgJEhAKCGRhdGF0eXBlGAIgASgJEg0KBXNoYXBlGAMgAygDElEKCnBhcmFtZXRlcnMYBCADKAsyPS5pbmZlcmVuY2UuTW9kZWxJbmZlclJlcXVlc3QuSW5mZXJJbnB1dFRlbnNvci5QYXJhbWV0ZXJzRW50cnkSMAoIY29udGVudHMYBSABKAsyHi5pbmZlcmVuY2UuSW5mZXJUZW5zb3JDb250ZW50cxpMCg9QYXJhbWV0ZXJzRW50cnkSCwoDa2V5GAEgASgJEigKBXZhbHVlGAIgASgLMhkuaW5mZXJlbmNlLkluZmVyUGFyYW1ldGVyOgI4ARrVAQoaSW5mZXJSZXF1ZXN0ZWRPdXRwdXRUZW5zb3ISDAoEbmFtZRgBIAEoCRJbCgpwYXJhbWV0ZXJzGAIgAygLMkcuaW5mZXJlbmNlLk1vZGVsSW5mZXJSZXF1ZXN0LkluZmVyUmVxdWVzdGVkT3V0cHV0VGVuc29yLlBhcmFtZXRlcnNFbnRyeRpMCg9QYXJhbWV0ZXJzRW50cnkSCwoDa2V5GAEgASgJEigKBXZhbHVlGAIgASgLMhkuaW5mZXJlbmNlLkluZmVyUGFyYW1ldGVyOgI4ARpMCg9QYXJhbWV0ZXJzRW50cnkSCwoDa2V5GAEgASgJEigKBXZhbHVlGAIgASgLMhkuaW5mZXJlbmNlLkluZmVyUGFyYW1ldGVyOgI4ASLVBAoSTW9kZWxJbmZlclJlc3BvbnNlEhIKCm1vZGVsX25hbWUYASABKAkSFQoNbW9kZWxfdmVyc2lvbhgCIAEoCRIKCgJpZBgDIAEoCRJBCgpwYXJhbWV0ZXJzGAQgAygLMi0uaW5mZXJlbmNlLk1vZGVsSW5mZXJSZXNwb25zZS5QYXJhbWV0ZXJzRW50cnkSQAoHb3V0cHV0cxgFIAMoCzIvLmluZmVyZW5jZS5Nb2RlbEluZmVyUmVzcG9uc2UuSW5mZXJPdXRwdXRUZW5zb3ISGwoTcmF3X291dHB1dF9jb250ZW50cxgGIAMoDBqXAgoRSW5mZXJPdXRwdXRUZW5zb3ISDAoEbmFtZRgBIAEoCRIQCghkYXRhdHlwZRgCIAEoCRINCgVzaGFwZRgDIAMoAxJTCgpwYXJhbWV0ZXJzGAQgAygLMj8uaW5mZXJlbmNlLk1vZGVsSW5mZXJSZXNwb25zZS5JbmZlck91dHB1dFRlbnNvci5QYXJhbWV0ZXJzRW50cnkSMAoIY29udGVudHMYBSABKAsyHi5pbmZlcmVuY2UuSW5mZXJUZW5zb3JDb250ZW50cxpMCg9QYXJhbWV0ZXJzRW50cnkSCwoDa2V5GAEgASgJEigKBXZhbHVlGAIgASgLMhkuaW5mZXJlbmNlLkluZmVyUGFyYW1ldGVyOgI4ARpMCg9QYXJhbWV0ZXJzRW50cnkSCwoDa2V5GAEgASgJEigKBXZhbHVlGAIgASgLMhkuaW5mZXJlbmNlLkluZmVyUGFyYW1ldGVyOgI4ASKZAQoOSW5mZXJQYXJhbWV0ZXISFAoKYm9vbF9wYXJhbRgBIAEoCEgAEhUKC2ludDY0X3BhcmFtGAIgASgDSAASFgoMc3RyaW5nX3BhcmFtGAMgASgJSAASFgoMZG91YmxlX3BhcmFtGAQgASgBSAASFgoMdWludDY0X3BhcmFtGAUgASgESABCEgoQcGFyYW1ldGVyX2Nob2ljZSLQAQoTSW5mZXJUZW5zb3JDb250ZW50cxIVCg1ib29sX2NvbnRlbnRzGAEgAygIEhQKDGludF9jb250ZW50cxgCIAMoBRIWCg5pbnQ2NF9jb250ZW50cxgDIAMoAxIVCg11aW50X2NvbnRlbnRzGAQgAygNEhcKD3VpbnQ2NF9jb250ZW50cxgFIAMoBBIVCg1mcDMyX2NvbnRlbnRzGAYgAygCEhUKDWZwNjRfY29udGVudHMYByADKAESFgoOYnl0ZXNfY29udGVudHMYCCADKAwy/AMKFEdSUENJbmZlcmVuY2VTZXJ2aWNlEksKClNlcnZlckxpdmUSHC5pbmZlcmVuY2UuU2VydmVyTGl2ZVJlcXVlc3QaHS5pbmZlcmVuY2UuU2VydmVyTGl2ZVJlc3BvbnNlIgASTgoLU2VydmVyUmVhZHkSHS5pbmZlcmVuY2UuU2VydmVyUmVhZHlSZXF1ZXN0Gh4uaW5mZXJlbmNlLlNlcnZlclJlYWR5UmVzcG9uc2UiABJLCgpNb2RlbFJlYWR5EhwuaW5mZXJlbmNlLk1vZGVsUmVhZHlSZXF1ZXN0Gh0uaW5mZXJlbmNlLk1vZGVsUmVhZHlSZXNwb25zZSIAElcKDlNlcnZlck1ldGFkYXRhEiAuaW5mZXJlbmNlLlNlcnZlck1ldGFkYXRhUmVxdWVzdBohLmluZmVyZW5jZS5TZXJ2ZXJNZXRhZGF0YVJlc3BvbnNlIgASVAoNTW9kZWxNZXRhZGF0YRIfLmluZmVyZW5jZS5Nb2RlbE1ldGFkYXRhUmVxdWVzdBogLmluZmVyZW5jZS5Nb2RlbE1ldGFkYXRhUmVzcG9uc2UiABJLCgpNb2RlbEluZmVyEhwuaW5mZXJlbmNlLk1vZGVsSW5mZXJSZXF1ZXN0Gh0uaW5mZXJlbmNlLk1vZGVsSW5mZXJSZXNwb25zZSIAYgZwcm90bzM");
-var ModelInferRequestSchema = /* @__PURE__ */ messageDesc(file_open_inference_grpc, 10);
-var InferParameterSchema = /* @__PURE__ */ messageDesc(file_open_inference_grpc, 12);
-var GRPCInferenceService = /* @__PURE__ */ serviceDesc(file_open_inference_grpc, 0);
+var file_open_inference_grpc, ModelInferRequestSchema, InferParameterSchema, GRPCInferenceService;
+var init_open_inference_grpc_pb = __esm({
+  "demo/web/src/gen/open_inference_grpc_pb.ts"() {
+    "use strict";
+    init_codegenv2();
+    file_open_inference_grpc = /* @__PURE__ */ fileDesc("ChlvcGVuX2luZmVyZW5jZV9ncnBjLnByb3RvEglpbmZlcmVuY2UiEwoRU2VydmVyTGl2ZVJlcXVlc3QiIgoSU2VydmVyTGl2ZVJlc3BvbnNlEgwKBGxpdmUYASABKAgiFAoSU2VydmVyUmVhZHlSZXF1ZXN0IiQKE1NlcnZlclJlYWR5UmVzcG9uc2USDQoFcmVhZHkYASABKAgiMgoRTW9kZWxSZWFkeVJlcXVlc3QSDAoEbmFtZRgBIAEoCRIPCgd2ZXJzaW9uGAIgASgJIiMKEk1vZGVsUmVhZHlSZXNwb25zZRINCgVyZWFkeRgBIAEoCCIXChVTZXJ2ZXJNZXRhZGF0YVJlcXVlc3QiSwoWU2VydmVyTWV0YWRhdGFSZXNwb25zZRIMCgRuYW1lGAEgASgJEg8KB3ZlcnNpb24YAiABKAkSEgoKZXh0ZW5zaW9ucxgDIAMoCSI1ChRNb2RlbE1ldGFkYXRhUmVxdWVzdBIMCgRuYW1lGAEgASgJEg8KB3ZlcnNpb24YAiABKAkihgMKFU1vZGVsTWV0YWRhdGFSZXNwb25zZRIMCgRuYW1lGAEgASgJEhAKCHZlcnNpb25zGAIgAygJEhAKCHBsYXRmb3JtGAMgASgJEj8KBmlucHV0cxgEIAMoCzIvLmluZmVyZW5jZS5Nb2RlbE1ldGFkYXRhUmVzcG9uc2UuVGVuc29yTWV0YWRhdGESQAoHb3V0cHV0cxgFIAMoCzIvLmluZmVyZW5jZS5Nb2RlbE1ldGFkYXRhUmVzcG9uc2UuVGVuc29yTWV0YWRhdGESRAoKcHJvcGVydGllcxgGIAMoCzIwLmluZmVyZW5jZS5Nb2RlbE1ldGFkYXRhUmVzcG9uc2UuUHJvcGVydGllc0VudHJ5Gj8KDlRlbnNvck1ldGFkYXRhEgwKBG5hbWUYASABKAkSEAoIZGF0YXR5cGUYAiABKAkSDQoFc2hhcGUYAyADKAMaMQoPUHJvcGVydGllc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEi7gYKEU1vZGVsSW5mZXJSZXF1ZXN0EhIKCm1vZGVsX25hbWUYASABKAkSFQoNbW9kZWxfdmVyc2lvbhgCIAEoCRIKCgJpZBgDIAEoCRJACgpwYXJhbWV0ZXJzGAQgAygLMiwuaW5mZXJlbmNlLk1vZGVsSW5mZXJSZXF1ZXN0LlBhcmFtZXRlcnNFbnRyeRI9CgZpbnB1dHMYBSADKAsyLS5pbmZlcmVuY2UuTW9kZWxJbmZlclJlcXVlc3QuSW5mZXJJbnB1dFRlbnNvchJICgdvdXRwdXRzGAYgAygLMjcuaW5mZXJlbmNlLk1vZGVsSW5mZXJSZXF1ZXN0LkluZmVyUmVxdWVzdGVkT3V0cHV0VGVuc29yEhoKEnJhd19pbnB1dF9jb250ZW50cxgHIAMoDBqUAgoQSW5mZXJJbnB1dFRlbnNvchIMCgRuYW1lGAEgASgJEhAKCGRhdGF0eXBlGAIgASgJEg0KBXNoYXBlGAMgAygDElEKCnBhcmFtZXRlcnMYBCADKAsyPS5pbmZlcmVuY2UuTW9kZWxJbmZlclJlcXVlc3QuSW5mZXJJbnB1dFRlbnNvci5QYXJhbWV0ZXJzRW50cnkSMAoIY29udGVudHMYBSABKAsyHi5pbmZlcmVuY2UuSW5mZXJUZW5zb3JDb250ZW50cxpMCg9QYXJhbWV0ZXJzRW50cnkSCwoDa2V5GAEgASgJEigKBXZhbHVlGAIgASgLMhkuaW5mZXJlbmNlLkluZmVyUGFyYW1ldGVyOgI4ARrVAQoaSW5mZXJSZXF1ZXN0ZWRPdXRwdXRUZW5zb3ISDAoEbmFtZRgBIAEoCRJbCgpwYXJhbWV0ZXJzGAIgAygLMkcuaW5mZXJlbmNlLk1vZGVsSW5mZXJSZXF1ZXN0LkluZmVyUmVxdWVzdGVkT3V0cHV0VGVuc29yLlBhcmFtZXRlcnNFbnRyeRpMCg9QYXJhbWV0ZXJzRW50cnkSCwoDa2V5GAEgASgJEigKBXZhbHVlGAIgASgLMhkuaW5mZXJlbmNlLkluZmVyUGFyYW1ldGVyOgI4ARpMCg9QYXJhbWV0ZXJzRW50cnkSCwoDa2V5GAEgASgJEigKBXZhbHVlGAIgASgLMhkuaW5mZXJlbmNlLkluZmVyUGFyYW1ldGVyOgI4ASLVBAoSTW9kZWxJbmZlclJlc3BvbnNlEhIKCm1vZGVsX25hbWUYASABKAkSFQoNbW9kZWxfdmVyc2lvbhgCIAEoCRIKCgJpZBgDIAEoCRJBCgpwYXJhbWV0ZXJzGAQgAygLMi0uaW5mZXJlbmNlLk1vZGVsSW5mZXJSZXNwb25zZS5QYXJhbWV0ZXJzRW50cnkSQAoHb3V0cHV0cxgFIAMoCzIvLmluZmVyZW5jZS5Nb2RlbEluZmVyUmVzcG9uc2UuSW5mZXJPdXRwdXRUZW5zb3ISGwoTcmF3X291dHB1dF9jb250ZW50cxgGIAMoDBqXAgoRSW5mZXJPdXRwdXRUZW5zb3ISDAoEbmFtZRgBIAEoCRIQCghkYXRhdHlwZRgCIAEoCRINCgVzaGFwZRgDIAMoAxJTCgpwYXJhbWV0ZXJzGAQgAygLMj8uaW5mZXJlbmNlLk1vZGVsSW5mZXJSZXNwb25zZS5JbmZlck91dHB1dFRlbnNvci5QYXJhbWV0ZXJzRW50cnkSMAoIY29udGVudHMYBSABKAsyHi5pbmZlcmVuY2UuSW5mZXJUZW5zb3JDb250ZW50cxpMCg9QYXJhbWV0ZXJzRW50cnkSCwoDa2V5GAEgASgJEigKBXZhbHVlGAIgASgLMhkuaW5mZXJlbmNlLkluZmVyUGFyYW1ldGVyOgI4ARpMCg9QYXJhbWV0ZXJzRW50cnkSCwoDa2V5GAEgASgJEigKBXZhbHVlGAIgASgLMhkuaW5mZXJlbmNlLkluZmVyUGFyYW1ldGVyOgI4ASKZAQoOSW5mZXJQYXJhbWV0ZXISFAoKYm9vbF9wYXJhbRgBIAEoCEgAEhUKC2ludDY0X3BhcmFtGAIgASgDSAASFgoMc3RyaW5nX3BhcmFtGAMgASgJSAASFgoMZG91YmxlX3BhcmFtGAQgASgBSAASFgoMdWludDY0X3BhcmFtGAUgASgESABCEgoQcGFyYW1ldGVyX2Nob2ljZSLQAQoTSW5mZXJUZW5zb3JDb250ZW50cxIVCg1ib29sX2NvbnRlbnRzGAEgAygIEhQKDGludF9jb250ZW50cxgCIAMoBRIWCg5pbnQ2NF9jb250ZW50cxgDIAMoAxIVCg11aW50X2NvbnRlbnRzGAQgAygNEhcKD3VpbnQ2NF9jb250ZW50cxgFIAMoBBIVCg1mcDMyX2NvbnRlbnRzGAYgAygCEhUKDWZwNjRfY29udGVudHMYByADKAESFgoOYnl0ZXNfY29udGVudHMYCCADKAwy/AMKFEdSUENJbmZlcmVuY2VTZXJ2aWNlEksKClNlcnZlckxpdmUSHC5pbmZlcmVuY2UuU2VydmVyTGl2ZVJlcXVlc3QaHS5pbmZlcmVuY2UuU2VydmVyTGl2ZVJlc3BvbnNlIgASTgoLU2VydmVyUmVhZHkSHS5pbmZlcmVuY2UuU2VydmVyUmVhZHlSZXF1ZXN0Gh4uaW5mZXJlbmNlLlNlcnZlclJlYWR5UmVzcG9uc2UiABJLCgpNb2RlbFJlYWR5EhwuaW5mZXJlbmNlLk1vZGVsUmVhZHlSZXF1ZXN0Gh0uaW5mZXJlbmNlLk1vZGVsUmVhZHlSZXNwb25zZSIAElcKDlNlcnZlck1ldGFkYXRhEiAuaW5mZXJlbmNlLlNlcnZlck1ldGFkYXRhUmVxdWVzdBohLmluZmVyZW5jZS5TZXJ2ZXJNZXRhZGF0YVJlc3BvbnNlIgASVAoNTW9kZWxNZXRhZGF0YRIfLmluZmVyZW5jZS5Nb2RlbE1ldGFkYXRhUmVxdWVzdBogLmluZmVyZW5jZS5Nb2RlbE1ldGFkYXRhUmVzcG9uc2UiABJLCgpNb2RlbEluZmVyEhwuaW5mZXJlbmNlLk1vZGVsSW5mZXJSZXF1ZXN0Gh0uaW5mZXJlbmNlLk1vZGVsSW5mZXJSZXNwb25zZSIAYgZwcm90bzM");
+    ModelInferRequestSchema = /* @__PURE__ */ messageDesc(file_open_inference_grpc, 10);
+    InferParameterSchema = /* @__PURE__ */ messageDesc(file_open_inference_grpc, 12);
+    GRPCInferenceService = /* @__PURE__ */ serviceDesc(file_open_inference_grpc, 0);
+  }
+});
 
 // demo/web/src/gen/turbo_demo_pb.ts
-var file_turbo_demo = /* @__PURE__ */ fileDesc("ChB0dXJib19kZW1vLnByb3RvEg10dXJiby5kZW1vLnYxIhEKD0Rlc2NyaWJlUmVxdWVzdCI+ChBEZXNjcmliZVJlc3BvbnNlEhgKEGZvcndhcmRlZF93cml0ZXMYASADKAkSEAoIaGFzX3VzZXIYAiABKAgyWgoLRGVtb1NlcnZpY2USSwoIRGVzY3JpYmUSHi50dXJiby5kZW1vLnYxLkRlc2NyaWJlUmVxdWVzdBofLnR1cmJvLmRlbW8udjEuRGVzY3JpYmVSZXNwb25zZWIGcHJvdG8z");
-var DemoService = /* @__PURE__ */ serviceDesc(file_turbo_demo, 0);
+var file_turbo_demo, DemoService;
+var init_turbo_demo_pb = __esm({
+  "demo/web/src/gen/turbo_demo_pb.ts"() {
+    "use strict";
+    init_codegenv2();
+    file_turbo_demo = /* @__PURE__ */ fileDesc("ChB0dXJib19kZW1vLnByb3RvEg10dXJiby5kZW1vLnYxIhEKD0Rlc2NyaWJlUmVxdWVzdCI+ChBEZXNjcmliZVJlc3BvbnNlEhgKEGZvcndhcmRlZF93cml0ZXMYASADKAkSEAoIaGFzX3VzZXIYAiABKAgyWgoLRGVtb1NlcnZpY2USSwoIRGVzY3JpYmUSHi50dXJiby5kZW1vLnYxLkRlc2NyaWJlUmVxdWVzdBofLnR1cmJvLmRlbW8udjEuRGVzY3JpYmVSZXNwb25zZWIGcHJvdG8z");
+    DemoService = /* @__PURE__ */ serviceDesc(file_turbo_demo, 0);
+  }
+});
 
 // demo/web/src/gen/turbo_search_pb.ts
-var file_turbo_search = /* @__PURE__ */ fileDesc("ChJ0dXJib19zZWFyY2gucHJvdG8SD3R1cmJvLnNlYXJjaC52MSI9Cg1Nb2RlbElkZW50aXR5EgoKAmlkGAEgASgJEhAKCHJldmlzaW9uGAIgASgJEg4KBnNoYTI1NhgDIAEoCSKCAQoJU3BhY2VTcGVjEi0KBW1vZGVsGAEgASgLMh4udHVyYm8uc2VhcmNoLnYxLk1vZGVsSWRlbnRpdHkSCwoDZGltGAIgASgNEjkKDW5vcm1hbGl6YXRpb24YAyABKA4yIi50dXJiby5zZWFyY2gudjEuTm9ybWFsaXphdGlvbk1vZGUiqQIKCUluZGV4U3BlYxISCgppbmRleF9uYW1lGAEgASgJEikKBXNwYWNlGAIgASgLMhoudHVyYm8uc2VhcmNoLnYxLlNwYWNlU3BlYxIvCgZtZXRyaWMYAyABKA4yHy50dXJiby5zZWFyY2gudjEuRGlzdGFuY2VNZXRyaWMSMwoHc3RvcmFnZRgEIAEoDjIiLnR1cmJvLnNlYXJjaC52MS5WZWN0b3JTdG9yYWdlS2luZBISCgpxdWFudF9iaXRzGAUgASgNEhcKD3F1YW50X2NhbGlicmF0ZRgGIAEoCBIXCg9jb2xsZWN0aW9uX25hbWUYByABKAkSFAoMZW1iZWRfYnVuZGxlGAggASgJEhsKE2NodW5rX2J1ZGdldF90b2tlbnMYCSABKA0i7wIKDEluZGV4U3VtbWFyeRISCgppbmRleF9uYW1lGAEgASgJEikKBXNwYWNlGAIgASgLMhoudHVyYm8uc2VhcmNoLnYxLlNwYWNlU3BlYxIvCgZtZXRyaWMYAyABKA4yHy50dXJiby5zZWFyY2gudjEuRGlzdGFuY2VNZXRyaWMSMwoHc3RvcmFnZRgEIAEoDjIiLnR1cmJvLnNlYXJjaC52MS5WZWN0b3JTdG9yYWdlS2luZBISCgpxdWFudF9iaXRzGAUgASgNEg4KBnNlYWxlZBgGIAEoCBIWCg5kb2N1bWVudF9jb3VudBgHIAEoDRITCgtjaHVua19jb3VudBgIIAEoDRIXCg9kZW5zZV9yb3dfY291bnQYCSABKA0SGAoQc3BhcnNlX3Jvd19jb3VudBgKIAEoDRIdChV0b2tlbl9jYW5kaWRhdGVfY291bnQYCyABKA0SFwoPY29sbGVjdGlvbl9uYW1lGAwgASgJIkkKGFNlYXJjaFByb3ZpZGVyRGVzY3JpcHRvchIKCgJpZBgBIAEoCRIMCgRraW5kGAIgASgJEhMKC2Rlc2NyaXB0aW9uGAMgASgJIhwKGkxpc3RTZWFyY2hQcm92aWRlcnNSZXF1ZXN0IlsKG0xpc3RTZWFyY2hQcm92aWRlcnNSZXNwb25zZRI8Cglwcm92aWRlcnMYASADKAsyKS50dXJiby5zZWFyY2gudjEuU2VhcmNoUHJvdmlkZXJEZXNjcmlwdG9yIhQKEkxpc3RJbmRleGVzUmVxdWVzdCJFChNMaXN0SW5kZXhlc1Jlc3BvbnNlEi4KB2luZGV4ZXMYASADKAsyHS50dXJiby5zZWFyY2gudjEuSW5kZXhTdW1tYXJ5IlYKEkNyZWF0ZUluZGV4UmVxdWVzdBIoCgRzcGVjGAEgASgLMhoudHVyYm8uc2VhcmNoLnYxLkluZGV4U3BlYxIWCg5sb2FkX2Zyb21fcGF0aBgCIAEoCSJFChNDcmVhdGVJbmRleFJlc3BvbnNlEi4KB3N1bW1hcnkYASABKAsyHS50dXJiby5zZWFyY2gudjEuSW5kZXhTdW1tYXJ5IigKEkRlbGV0ZUluZGV4UmVxdWVzdBISCgppbmRleF9uYW1lGAEgASgJIhUKE0RlbGV0ZUluZGV4UmVzcG9uc2UifgoQU3BhcnNlRW50cnlQcm90bxIPCgd0ZXJtX2lkGAEgASgNEhEKCXRlcm1fdGV4dBgCIAEoCRIOCgZ3ZWlnaHQYAyABKAISEgoKc3Bhbl9zdGFydBgEIAEoDRIQCghzcGFuX2VuZBgFIAEoDRIQCghoYXNfc3BhbhgGIAEoCCJaChBUb2tlblZlY3RvcklucHV0Eg4KBnZhbHVlcxgBIAMoAhISCgpzcGFuX3N0YXJ0GAIgASgNEhAKCHNwYW5fZW5kGAMgASgNEhAKCGhhc19zcGFuGAQgASgIIlQKFFBhZ2VCb3VuZGluZ0JveFByb3RvEgwKBHBhZ2UYASABKA0SCgoCeDAYAiABKAISCgoCeTAYAyABKAISCgoCeDEYBCABKAISCgoCeTEYBSABKAIieAoOTGF5b3V0Qm94SW5wdXQSKAoEc3BhbhgBIAEoCzIaLnR1cmJvLnNlYXJjaC52MS5TcGFuUHJvdG8SDAoEcGFnZRgCIAEoDRIKCgJ4MBgDIAEoAhIKCgJ5MBgEIAEoAhIKCgJ4MRgFIAEoAhIKCgJ5MRgGIAEoAiKLBAoKQ2h1bmtJbnB1dBIQCghjaHVua19pZBgBIAEoCRISCgpsZXZlbF9raW5kGAIgASgJEhIKCnNwYW5fc3RhcnQYAyABKA0SEAoIc3Bhbl9lbmQYBCABKA0SFAoMcGFyZW50X3N0YXJ0GAUgASgNEhIKCnBhcmVudF9lbmQYBiABKA0SEgoKaGFzX3BhcmVudBgHIAEoCBIUCgxkZW5zZV92ZWN0b3IYCCADKAISNwoMc3BhcnNlX3Rlcm1zGAkgAygLMiEudHVyYm8uc2VhcmNoLnYxLlNwYXJzZUVudHJ5UHJvdG8SOAoNdG9rZW5fdmVjdG9ycxgKIAMoCzIhLnR1cmJvLnNlYXJjaC52MS5Ub2tlblZlY3RvcklucHV0Ej8KCmF0dHJpYnV0ZXMYCyADKAsyKy50dXJiby5zZWFyY2gudjEuQ2h1bmtJbnB1dC5BdHRyaWJ1dGVzRW50cnkSEgoKcGFnZV9zdGFydBgMIAEoDRIQCghwYWdlX2VuZBgNIAEoDRIVCg1oYXNfcGFnZV9zcGFuGA4gASgIEjkKCnBhZ2VfYm94ZXMYDyADKAsyJS50dXJiby5zZWFyY2gudjEuUGFnZUJvdW5kaW5nQm94UHJvdG8aMQoPQXR0cmlidXRlc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiuQIKFEluZGV4RG9jdW1lbnRSZXF1ZXN0EhIKCmluZGV4X25hbWUYASABKAkSDgoGZG9jX2lkGAIgASgJEgwKBHRleHQYAyABKAkSDQoFZ3JhcGgYBCABKAwSKwoGY2h1bmtzGAUgAygLMhsudHVyYm8uc2VhcmNoLnYxLkNodW5rSW5wdXQSSQoKYXR0cmlidXRlcxgGIAMoCzI1LnR1cmJvLnNlYXJjaC52MS5JbmRleERvY3VtZW50UmVxdWVzdC5BdHRyaWJ1dGVzRW50cnkSNQoMbGF5b3V0X2JveGVzGAcgAygLMh8udHVyYm8uc2VhcmNoLnYxLkxheW91dEJveElucHV0GjEKD0F0dHJpYnV0ZXNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIpYBChZJbmRleERvY3VtZW50c1Jlc3BvbnNlEhIKCmluZGV4X25hbWUYASABKAkSGQoRaW5kZXhlZF9kb2N1bWVudHMYAiABKA0SFgoOaW5kZXhlZF9jaHVua3MYAyABKA0SNQoFZHJpZnQYBCABKAsyJi50dXJiby5zZWFyY2gudjEuVm9jYWJ1bGFyeURyaWZ0UmVwb3J0InoKDlNlbWFudGljQ2xhdXNlEhQKDHF1ZXJ5X3ZlY3RvchgBIAMoAhIvCgtxdWVyeV9zcGFjZRgCIAEoCzIaLnR1cmJvLnNlYXJjaC52MS5TcGFjZVNwZWMSEgoKcXVlcnlfdGV4dBgDIAEoCRINCgV0b3BfaxgEIAEoDSJYCgpUZXJtQ2xhdXNlEg0KBXRlcm1zGAEgAygJEiwKBG1vZGUYAiABKA4yHi50dXJiby5zZWFyY2gudjEuVGVybU1hdGNoTW9kZRINCgV0b3BfaxgDIAEoDSI6CgxQaHJhc2VDbGF1c2USDQoFdGVybXMYASADKAkSDAoEc2xvcBgCIAEoDRINCgV0b3BfaxgDIAEoDSJVCgxTcGFyc2VDbGF1c2USNgoLcXVlcnlfdGVybXMYASADKAsyIS50dXJiby5zZWFyY2gudjEuU3BhcnNlRW50cnlQcm90bxINCgV0b3BfaxgCIAEoDSJ0ChVMYXRlSW50ZXJhY3Rpb25DbGF1c2USGwoTcXVlcnlfdG9rZW5fdmVjdG9ycxgBIAMoAhIvCgtxdWVyeV9zcGFjZRgCIAEoCzIaLnR1cmJvLnNlYXJjaC52MS5TcGFjZVNwZWMSDQoFdG9wX2sYAyABKA0ivwEKDEZpbHRlckNsYXVzZRIOCgZkb2NfaWQYASABKAkSEgoKbGV2ZWxfa2luZBgCIAEoCRJBCgphdHRyaWJ1dGVzGAMgAygLMi0udHVyYm8uc2VhcmNoLnYxLkZpbHRlckNsYXVzZS5BdHRyaWJ1dGVzRW50cnkSFQoNY29udGFpbnNfdGV4dBgEIAEoCRoxCg9BdHRyaWJ1dGVzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASJHCgtCb29zdENsYXVzZRIpCgVjaGlsZBgBIAEoCzIaLnR1cmJvLnNlYXJjaC52MS5RdWVyeU5vZGUSDQoFYm9vc3QYAiABKAIipQEKCkpvaW5DbGF1c2USKQoCb3AYASABKA4yHS50dXJiby5zZWFyY2gudjEuSm9pbk9wZXJhdG9yEi8KBmZ1c2lvbhgCIAEoDjIfLnR1cmJvLnNlYXJjaC52MS5GdXNpb25TdHJhdGVneRIsCghjaGlsZHJlbhgDIAMoCzIaLnR1cmJvLnNlYXJjaC52MS5RdWVyeU5vZGUSDQoFcnJmX2sYBCABKAIiqgMKCVF1ZXJ5Tm9kZRIzCghzZW1hbnRpYxgBIAEoCzIfLnR1cmJvLnNlYXJjaC52MS5TZW1hbnRpY0NsYXVzZUgAEisKBHRlcm0YAiABKAsyGy50dXJiby5zZWFyY2gudjEuVGVybUNsYXVzZUgAEi8KBnBocmFzZRgDIAEoCzIdLnR1cmJvLnNlYXJjaC52MS5QaHJhc2VDbGF1c2VIABIvCgZzcGFyc2UYBCABKAsyHS50dXJiby5zZWFyY2gudjEuU3BhcnNlQ2xhdXNlSAASQgoQbGF0ZV9pbnRlcmFjdGlvbhgFIAEoCzImLnR1cmJvLnNlYXJjaC52MS5MYXRlSW50ZXJhY3Rpb25DbGF1c2VIABIvCgZmaWx0ZXIYBiABKAsyHS50dXJiby5zZWFyY2gudjEuRmlsdGVyQ2xhdXNlSAASLQoFYm9vc3QYByABKAsyHC50dXJiby5zZWFyY2gudjEuQm9vc3RDbGF1c2VIABIrCgRqb2luGAggASgLMhsudHVyYm8uc2VhcmNoLnYxLkpvaW5DbGF1c2VIAEIICgZjbGF1c2UiQQoTUGFyZW50RXhwYW5zaW9uU3BlYxIPCgdlbmFibGVkGAEgASgIEhkKEW1heF9wYXJlbnRfdG9rZW5zGAIgASgNIpYCCg1TZWFyY2hSZXF1ZXN0EhIKCmluZGV4X25hbWUYASABKAkSFQoNbmF0dXJhbF9xdWVyeRgCIAEoCRItCglxdWVyeV9hc3QYAyABKAsyGi50dXJiby5zZWFyY2gudjEuUXVlcnlOb2RlEhQKDHF1ZXJ5X3ZlY3RvchgEIAMoAhIvCgtxdWVyeV9zcGFjZRgFIAEoCzIaLnR1cmJvLnNlYXJjaC52MS5TcGFjZVNwZWMSDQoFdG9wX2sYBiABKA0SPgoQcGFyZW50X2V4cGFuc2lvbhgHIAEoCzIkLnR1cmJvLnNlYXJjaC52MS5QYXJlbnRFeHBhbnNpb25TcGVjEhUKDXJlcmFua19idW5kbGUYCCABKAkiJwoJU3BhblByb3RvEg0KBXN0YXJ0GAEgASgNEgsKA2VuZBgCIAEoDSJlCgtNYXRjaGVkU3BhbhIOCgZzb3VyY2UYASABKAkSDQoFbGFiZWwYAiABKAkSKAoEc3BhbhgDIAEoCzIaLnR1cmJvLnNlYXJjaC52MS5TcGFuUHJvdG8SDQoFc2NvcmUYBCABKAIiyAEKEENodW5rQXR0cmlidXRpb24SMwoNbWF0Y2hlZF9zcGFucxgBIAMoCzIcLnR1cmJvLnNlYXJjaC52MS5NYXRjaGVkU3BhbhJKCg1zaWduYWxfc2NvcmVzGAIgAygLMjMudHVyYm8uc2VhcmNoLnYxLkNodW5rQXR0cmlidXRpb24uU2lnbmFsU2NvcmVzRW50cnkaMwoRU2lnbmFsU2NvcmVzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgCOgI4ASKLBAoJU2VhcmNoSGl0EhAKCGNodW5rX2lkGAEgASgJEg4KBmRvY19pZBgCIAEoCRISCgpsZXZlbF9raW5kGAMgASgJEg0KBXNjb3JlGAQgASgCEi4KCmNodW5rX3NwYW4YBSABKAsyGi50dXJiby5zZWFyY2gudjEuU3BhblByb3RvEi8KC3BhcmVudF9zcGFuGAYgASgLMhoudHVyYm8uc2VhcmNoLnYxLlNwYW5Qcm90bxISCgpoYXNfcGFyZW50GAcgASgIEgwKBHRleHQYCCABKAkSEwoLcGFyZW50X3RleHQYCSABKAkSNgoLYXR0cmlidXRpb24YCiABKAsyIS50dXJiby5zZWFyY2gudjEuQ2h1bmtBdHRyaWJ1dGlvbhI+CgphdHRyaWJ1dGVzGAsgAygLMioudHVyYm8uc2VhcmNoLnYxLlNlYXJjaEhpdC5BdHRyaWJ1dGVzRW50cnkSEgoKcGFnZV9zdGFydBgMIAEoDRIQCghwYWdlX2VuZBgNIAEoDRIVCg1oYXNfcGFnZV9zcGFuGA4gASgIEjkKCnBhZ2VfYm94ZXMYDyADKAsyJS50dXJiby5zZWFyY2gudjEuUGFnZUJvdW5kaW5nQm94UHJvdG8aMQoPQXR0cmlidXRlc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiWAoLSGVhdFNlZ21lbnQSKAoEc3BhbhgBIAEoCzIaLnR1cmJvLnNlYXJjaC52MS5TcGFuUHJvdG8SDQoFc2NvcmUYAiABKAISEAoIY2h1bmtfaWQYAyABKAkiYQoMRG9jdW1lbnRIZWF0Eg4KBmRvY19pZBgBIAEoCRIRCgltYXhfc2NvcmUYAiABKAISLgoIc2VnbWVudHMYAyADKAsyHC50dXJiby5zZWFyY2gudjEuSGVhdFNlZ21lbnQiXwoURXh0cmFjdGVkRmlsdGVyUHJvdG8SDAoEa2luZBgBIAEoCRIPCgdzdW1tYXJ5GAIgASgJEigKBHNwYW4YAyABKAsyGi50dXJiby5zZWFyY2gudjEuU3BhblByb3RvIugBCg5TZWFyY2hSZXNwb25zZRIWCg5yZXNvbHZlZF9pbmRleBgBIAEoCRIoCgRoaXRzGAIgAygLMhoudHVyYm8uc2VhcmNoLnYxLlNlYXJjaEhpdBI0Cg1kb2N1bWVudF9oZWF0GAMgAygLMh0udHVyYm8uc2VhcmNoLnYxLkRvY3VtZW50SGVhdBIcChRhbmFseXplZF9xdWVyeV90ZXJtcxgEIAMoCRJAChFleHRyYWN0ZWRfZmlsdGVycxgFIAMoCzIlLnR1cmJvLnNlYXJjaC52MS5FeHRyYWN0ZWRGaWx0ZXJQcm90byI3ChNQZXJzaXN0SW5kZXhSZXF1ZXN0EhIKCmluZGV4X25hbWUYASABKAkSDAoEcGF0aBgCIAEoCSJBChRQZXJzaXN0SW5kZXhSZXNwb25zZRISCgppbmRleF9uYW1lGAEgASgJEhUKDWJ5dGVzX3dyaXR0ZW4YAiABKAQiJgoQU2VhbEluZGV4UmVxdWVzdBISCgppbmRleF9uYW1lGAEgASgJIkMKEVNlYWxJbmRleFJlc3BvbnNlEi4KB3N1bW1hcnkYASABKAsyHS50dXJiby5zZWFyY2gudjEuSW5kZXhTdW1tYXJ5ImsKDlJlaW5kZXhSZXF1ZXN0EhQKDHNvdXJjZV9pbmRleBgBIAEoCRIvCgt0YXJnZXRfc3BlYxgCIAEoCzIaLnR1cmJvLnNlYXJjaC52MS5JbmRleFNwZWMSEgoKc3dhcF9hbGlhcxgDIAEoCSJYCg9SZWluZGV4UmVzcG9uc2USLgoHc3VtbWFyeRgBIAEoCzIdLnR1cmJvLnNlYXJjaC52MS5JbmRleFN1bW1hcnkSFQoNc3dhcHBlZF9hbGlhcxgCIAEoCSI0Cg9TZXRBbGlhc1JlcXVlc3QSDQoFYWxpYXMYASABKAkSEgoKaW5kZXhfbmFtZRgCIAEoCSISChBTZXRBbGlhc1Jlc3BvbnNlIiMKEkRlbGV0ZUFsaWFzUmVxdWVzdBINCgVhbGlhcxgBIAEoCSIVChNEZWxldGVBbGlhc1Jlc3BvbnNlIi8KCkFsaWFzRW50cnkSDQoFYWxpYXMYASABKAkSEgoKaW5kZXhfbmFtZRgCIAEoCSIUChJMaXN0QWxpYXNlc1JlcXVlc3QiQwoTTGlzdEFsaWFzZXNSZXNwb25zZRIsCgdhbGlhc2VzGAEgAygLMhsudHVyYm8uc2VhcmNoLnYxLkFsaWFzRW50cnkiPgoSVGVybUZyZXF1ZW5jeUVudHJ5EgwKBHRlcm0YASABKAkSGgoSZG9jdW1lbnRfZnJlcXVlbmN5GAIgASgEImQKFFNldENvbGxlY3Rpb25SZXF1ZXN0EhcKD2NvbGxlY3Rpb25fbmFtZRgBIAEoCRIWCg5iYXNlbGluZV90ZXJtcxgCIAMoCRIbChNvb3ZfYWxlcnRfdGhyZXNob2xkGAMgASgBIkwKFVNldENvbGxlY3Rpb25SZXNwb25zZRIzCgpjb2xsZWN0aW9uGAEgASgLMh8udHVyYm8uc2VhcmNoLnYxLkNvbGxlY3Rpb25JbmZvIi8KFEdldENvbGxlY3Rpb25SZXF1ZXN0EhcKD2NvbGxlY3Rpb25fbmFtZRgBIAEoCSJMChVHZXRDb2xsZWN0aW9uUmVzcG9uc2USMwoKY29sbGVjdGlvbhgBIAEoCzIfLnR1cmJvLnNlYXJjaC52MS5Db2xsZWN0aW9uSW5mbyIYChZMaXN0Q29sbGVjdGlvbnNSZXF1ZXN0Ik8KF0xpc3RDb2xsZWN0aW9uc1Jlc3BvbnNlEjQKC2NvbGxlY3Rpb25zGAEgAygLMh8udHVyYm8uc2VhcmNoLnYxLkNvbGxlY3Rpb25JbmZvIjIKF0RlbGV0ZUNvbGxlY3Rpb25SZXF1ZXN0EhcKD2NvbGxlY3Rpb25fbmFtZRgBIAEoCSIaChhEZWxldGVDb2xsZWN0aW9uUmVzcG9uc2UiwQEKDkNvbGxlY3Rpb25JbmZvEhcKD2NvbGxlY3Rpb25fbmFtZRgBIAEoCRITCgt0b3RhbF91bml0cxgCIAEoBBITCgttZWFuX2xlbmd0aBgDIAEoARIXCg92b2NhYnVsYXJ5X3NpemUYBCABKAQSGwoTb292X2FsZXJ0X3RocmVzaG9sZBgFIAEoARI2Cgl0b3BfdGVybXMYBiADKAsyIy50dXJiby5zZWFyY2gudjEuVGVybUZyZXF1ZW5jeUVudHJ5IsABChVWb2NhYnVsYXJ5RHJpZnRSZXBvcnQSFwoPY29sbGVjdGlvbl9uYW1lGAEgASgJEhsKE3ZvY2FidWxhcnlfY292ZXJhZ2UYAiABKAESEQoJb292X3JhdGlvGAMgASgBEhEKCW5ld190ZXJtcxgEIAMoCRI2Cgl0b3BfdGVybXMYBSADKAsyIy50dXJiby5zZWFyY2gudjEuVGVybUZyZXF1ZW5jeUVudHJ5EhMKC3RvdGFsX3VuaXRzGAYgASgEIkgKFldhdGNoQ29sbGVjdGlvblJlcXVlc3QSFwoPY29sbGVjdGlvbl9uYW1lGAEgASgJEhUKDW1pbl9vb3ZfcmF0aW8YAiABKAEieAoPQ29sbGVjdGlvbkV2ZW50EhcKD2NvbGxlY3Rpb25fbmFtZRgBIAEoCRIUCgxzb3VyY2VfaW5kZXgYAiABKAkSNgoGcmVwb3J0GAMgASgLMiYudHVyYm8uc2VhcmNoLnYxLlZvY2FidWxhcnlEcmlmdFJlcG9ydCpaChFWZWN0b3JTdG9yYWdlS2luZBIgChxWRUNUT1JfU1RPUkFHRV9LSU5EX0ZMQVRfRjMyEAASIwofVkVDVE9SX1NUT1JBR0VfS0lORF9UVVJCT19RVUFOVBABKkUKDkRpc3RhbmNlTWV0cmljEhoKFkRJU1RBTkNFX01FVFJJQ19DT1NJTkUQABIXChNESVNUQU5DRV9NRVRSSUNfRE9UEAEqTQoRTm9ybWFsaXphdGlvbk1vZGUSGwoXTk9STUFMSVpBVElPTl9NT0RFX05PTkUQABIbChdOT1JNQUxJWkFUSU9OX01PREVfVU5JVBABKkEKDVRlcm1NYXRjaE1vZGUSFwoTVEVSTV9NQVRDSF9NT0RFX0FOWRAAEhcKE1RFUk1fTUFUQ0hfTU9ERV9BTEwQASo7CgxKb2luT3BlcmF0b3ISFAoQSk9JTl9PUEVSQVRPUl9PUhAAEhUKEUpPSU5fT1BFUkFUT1JfQU5EEAEqUAoORnVzaW9uU3RyYXRlZ3kSGQoVRlVTSU9OX1NUUkFURUdZX1NDT1JFEAASIwofRlVTSU9OX1NUUkFURUdZX1JFQ0lQUk9DQUxfUkFOSxABMtgMChJUdXJib1NlYXJjaFNlcnZpY2UScgoTTGlzdFNlYXJjaFByb3ZpZGVycxIrLnR1cmJvLnNlYXJjaC52MS5MaXN0U2VhcmNoUHJvdmlkZXJzUmVxdWVzdBosLnR1cmJvLnNlYXJjaC52MS5MaXN0U2VhcmNoUHJvdmlkZXJzUmVzcG9uc2UiABJaCgtMaXN0SW5kZXhlcxIjLnR1cmJvLnNlYXJjaC52MS5MaXN0SW5kZXhlc1JlcXVlc3QaJC50dXJiby5zZWFyY2gudjEuTGlzdEluZGV4ZXNSZXNwb25zZSIAEloKC0NyZWF0ZUluZGV4EiMudHVyYm8uc2VhcmNoLnYxLkNyZWF0ZUluZGV4UmVxdWVzdBokLnR1cmJvLnNlYXJjaC52MS5DcmVhdGVJbmRleFJlc3BvbnNlIgASWgoLRGVsZXRlSW5kZXgSIy50dXJiby5zZWFyY2gudjEuRGVsZXRlSW5kZXhSZXF1ZXN0GiQudHVyYm8uc2VhcmNoLnYxLkRlbGV0ZUluZGV4UmVzcG9uc2UiABJkCg5JbmRleERvY3VtZW50cxIlLnR1cmJvLnNlYXJjaC52MS5JbmRleERvY3VtZW50UmVxdWVzdBonLnR1cmJvLnNlYXJjaC52MS5JbmRleERvY3VtZW50c1Jlc3BvbnNlIgAoARJLCgZTZWFyY2gSHi50dXJiby5zZWFyY2gudjEuU2VhcmNoUmVxdWVzdBofLnR1cmJvLnNlYXJjaC52MS5TZWFyY2hSZXNwb25zZSIAEl0KDFBlcnNpc3RJbmRleBIkLnR1cmJvLnNlYXJjaC52MS5QZXJzaXN0SW5kZXhSZXF1ZXN0GiUudHVyYm8uc2VhcmNoLnYxLlBlcnNpc3RJbmRleFJlc3BvbnNlIgASVAoJU2VhbEluZGV4EiEudHVyYm8uc2VhcmNoLnYxLlNlYWxJbmRleFJlcXVlc3QaIi50dXJiby5zZWFyY2gudjEuU2VhbEluZGV4UmVzcG9uc2UiABJOCgdSZWluZGV4Eh8udHVyYm8uc2VhcmNoLnYxLlJlaW5kZXhSZXF1ZXN0GiAudHVyYm8uc2VhcmNoLnYxLlJlaW5kZXhSZXNwb25zZSIAElEKCFNldEFsaWFzEiAudHVyYm8uc2VhcmNoLnYxLlNldEFsaWFzUmVxdWVzdBohLnR1cmJvLnNlYXJjaC52MS5TZXRBbGlhc1Jlc3BvbnNlIgASWgoLRGVsZXRlQWxpYXMSIy50dXJiby5zZWFyY2gudjEuRGVsZXRlQWxpYXNSZXF1ZXN0GiQudHVyYm8uc2VhcmNoLnYxLkRlbGV0ZUFsaWFzUmVzcG9uc2UiABJaCgtMaXN0QWxpYXNlcxIjLnR1cmJvLnNlYXJjaC52MS5MaXN0QWxpYXNlc1JlcXVlc3QaJC50dXJiby5zZWFyY2gudjEuTGlzdEFsaWFzZXNSZXNwb25zZSIAEmAKDVNldENvbGxlY3Rpb24SJS50dXJiby5zZWFyY2gudjEuU2V0Q29sbGVjdGlvblJlcXVlc3QaJi50dXJiby5zZWFyY2gudjEuU2V0Q29sbGVjdGlvblJlc3BvbnNlIgASYAoNR2V0Q29sbGVjdGlvbhIlLnR1cmJvLnNlYXJjaC52MS5HZXRDb2xsZWN0aW9uUmVxdWVzdBomLnR1cmJvLnNlYXJjaC52MS5HZXRDb2xsZWN0aW9uUmVzcG9uc2UiABJmCg9MaXN0Q29sbGVjdGlvbnMSJy50dXJiby5zZWFyY2gudjEuTGlzdENvbGxlY3Rpb25zUmVxdWVzdBooLnR1cmJvLnNlYXJjaC52MS5MaXN0Q29sbGVjdGlvbnNSZXNwb25zZSIAEmkKEERlbGV0ZUNvbGxlY3Rpb24SKC50dXJiby5zZWFyY2gudjEuRGVsZXRlQ29sbGVjdGlvblJlcXVlc3QaKS50dXJiby5zZWFyY2gudjEuRGVsZXRlQ29sbGVjdGlvblJlc3BvbnNlIgASYAoPV2F0Y2hDb2xsZWN0aW9uEicudHVyYm8uc2VhcmNoLnYxLldhdGNoQ29sbGVjdGlvblJlcXVlc3QaIC50dXJiby5zZWFyY2gudjEuQ29sbGVjdGlvbkV2ZW50IgAwAWIGcHJvdG8z");
-var IndexDocumentRequestSchema = /* @__PURE__ */ messageDesc(file_turbo_search, 18);
-var VectorStorageKind = /* @__PURE__ */ ((VectorStorageKind2) => {
-  VectorStorageKind2[VectorStorageKind2["FLAT_F32"] = 0] = "FLAT_F32";
-  VectorStorageKind2[VectorStorageKind2["TURBO_QUANT"] = 1] = "TURBO_QUANT";
-  return VectorStorageKind2;
-})(VectorStorageKind || {});
-var DistanceMetric = /* @__PURE__ */ ((DistanceMetric2) => {
-  DistanceMetric2[DistanceMetric2["COSINE"] = 0] = "COSINE";
-  DistanceMetric2[DistanceMetric2["DOT"] = 1] = "DOT";
-  return DistanceMetric2;
-})(DistanceMetric || {});
-var TurboSearchService = /* @__PURE__ */ serviceDesc(file_turbo_search, 0);
+var file_turbo_search, IndexDocumentRequestSchema, VectorStorageKind, DistanceMetric, TurboSearchService;
+var init_turbo_search_pb = __esm({
+  "demo/web/src/gen/turbo_search_pb.ts"() {
+    "use strict";
+    init_codegenv2();
+    file_turbo_search = /* @__PURE__ */ fileDesc("ChJ0dXJib19zZWFyY2gucHJvdG8SD3R1cmJvLnNlYXJjaC52MSI9Cg1Nb2RlbElkZW50aXR5EgoKAmlkGAEgASgJEhAKCHJldmlzaW9uGAIgASgJEg4KBnNoYTI1NhgDIAEoCSKCAQoJU3BhY2VTcGVjEi0KBW1vZGVsGAEgASgLMh4udHVyYm8uc2VhcmNoLnYxLk1vZGVsSWRlbnRpdHkSCwoDZGltGAIgASgNEjkKDW5vcm1hbGl6YXRpb24YAyABKA4yIi50dXJiby5zZWFyY2gudjEuTm9ybWFsaXphdGlvbk1vZGUiqQIKCUluZGV4U3BlYxISCgppbmRleF9uYW1lGAEgASgJEikKBXNwYWNlGAIgASgLMhoudHVyYm8uc2VhcmNoLnYxLlNwYWNlU3BlYxIvCgZtZXRyaWMYAyABKA4yHy50dXJiby5zZWFyY2gudjEuRGlzdGFuY2VNZXRyaWMSMwoHc3RvcmFnZRgEIAEoDjIiLnR1cmJvLnNlYXJjaC52MS5WZWN0b3JTdG9yYWdlS2luZBISCgpxdWFudF9iaXRzGAUgASgNEhcKD3F1YW50X2NhbGlicmF0ZRgGIAEoCBIXCg9jb2xsZWN0aW9uX25hbWUYByABKAkSFAoMZW1iZWRfYnVuZGxlGAggASgJEhsKE2NodW5rX2J1ZGdldF90b2tlbnMYCSABKA0i7wIKDEluZGV4U3VtbWFyeRISCgppbmRleF9uYW1lGAEgASgJEikKBXNwYWNlGAIgASgLMhoudHVyYm8uc2VhcmNoLnYxLlNwYWNlU3BlYxIvCgZtZXRyaWMYAyABKA4yHy50dXJiby5zZWFyY2gudjEuRGlzdGFuY2VNZXRyaWMSMwoHc3RvcmFnZRgEIAEoDjIiLnR1cmJvLnNlYXJjaC52MS5WZWN0b3JTdG9yYWdlS2luZBISCgpxdWFudF9iaXRzGAUgASgNEg4KBnNlYWxlZBgGIAEoCBIWCg5kb2N1bWVudF9jb3VudBgHIAEoDRITCgtjaHVua19jb3VudBgIIAEoDRIXCg9kZW5zZV9yb3dfY291bnQYCSABKA0SGAoQc3BhcnNlX3Jvd19jb3VudBgKIAEoDRIdChV0b2tlbl9jYW5kaWRhdGVfY291bnQYCyABKA0SFwoPY29sbGVjdGlvbl9uYW1lGAwgASgJIkkKGFNlYXJjaFByb3ZpZGVyRGVzY3JpcHRvchIKCgJpZBgBIAEoCRIMCgRraW5kGAIgASgJEhMKC2Rlc2NyaXB0aW9uGAMgASgJIhwKGkxpc3RTZWFyY2hQcm92aWRlcnNSZXF1ZXN0IlsKG0xpc3RTZWFyY2hQcm92aWRlcnNSZXNwb25zZRI8Cglwcm92aWRlcnMYASADKAsyKS50dXJiby5zZWFyY2gudjEuU2VhcmNoUHJvdmlkZXJEZXNjcmlwdG9yIhQKEkxpc3RJbmRleGVzUmVxdWVzdCJFChNMaXN0SW5kZXhlc1Jlc3BvbnNlEi4KB2luZGV4ZXMYASADKAsyHS50dXJiby5zZWFyY2gudjEuSW5kZXhTdW1tYXJ5IlYKEkNyZWF0ZUluZGV4UmVxdWVzdBIoCgRzcGVjGAEgASgLMhoudHVyYm8uc2VhcmNoLnYxLkluZGV4U3BlYxIWCg5sb2FkX2Zyb21fcGF0aBgCIAEoCSJFChNDcmVhdGVJbmRleFJlc3BvbnNlEi4KB3N1bW1hcnkYASABKAsyHS50dXJiby5zZWFyY2gudjEuSW5kZXhTdW1tYXJ5IigKEkRlbGV0ZUluZGV4UmVxdWVzdBISCgppbmRleF9uYW1lGAEgASgJIhUKE0RlbGV0ZUluZGV4UmVzcG9uc2UifgoQU3BhcnNlRW50cnlQcm90bxIPCgd0ZXJtX2lkGAEgASgNEhEKCXRlcm1fdGV4dBgCIAEoCRIOCgZ3ZWlnaHQYAyABKAISEgoKc3Bhbl9zdGFydBgEIAEoDRIQCghzcGFuX2VuZBgFIAEoDRIQCghoYXNfc3BhbhgGIAEoCCJaChBUb2tlblZlY3RvcklucHV0Eg4KBnZhbHVlcxgBIAMoAhISCgpzcGFuX3N0YXJ0GAIgASgNEhAKCHNwYW5fZW5kGAMgASgNEhAKCGhhc19zcGFuGAQgASgIIlQKFFBhZ2VCb3VuZGluZ0JveFByb3RvEgwKBHBhZ2UYASABKA0SCgoCeDAYAiABKAISCgoCeTAYAyABKAISCgoCeDEYBCABKAISCgoCeTEYBSABKAIieAoOTGF5b3V0Qm94SW5wdXQSKAoEc3BhbhgBIAEoCzIaLnR1cmJvLnNlYXJjaC52MS5TcGFuUHJvdG8SDAoEcGFnZRgCIAEoDRIKCgJ4MBgDIAEoAhIKCgJ5MBgEIAEoAhIKCgJ4MRgFIAEoAhIKCgJ5MRgGIAEoAiKLBAoKQ2h1bmtJbnB1dBIQCghjaHVua19pZBgBIAEoCRISCgpsZXZlbF9raW5kGAIgASgJEhIKCnNwYW5fc3RhcnQYAyABKA0SEAoIc3Bhbl9lbmQYBCABKA0SFAoMcGFyZW50X3N0YXJ0GAUgASgNEhIKCnBhcmVudF9lbmQYBiABKA0SEgoKaGFzX3BhcmVudBgHIAEoCBIUCgxkZW5zZV92ZWN0b3IYCCADKAISNwoMc3BhcnNlX3Rlcm1zGAkgAygLMiEudHVyYm8uc2VhcmNoLnYxLlNwYXJzZUVudHJ5UHJvdG8SOAoNdG9rZW5fdmVjdG9ycxgKIAMoCzIhLnR1cmJvLnNlYXJjaC52MS5Ub2tlblZlY3RvcklucHV0Ej8KCmF0dHJpYnV0ZXMYCyADKAsyKy50dXJiby5zZWFyY2gudjEuQ2h1bmtJbnB1dC5BdHRyaWJ1dGVzRW50cnkSEgoKcGFnZV9zdGFydBgMIAEoDRIQCghwYWdlX2VuZBgNIAEoDRIVCg1oYXNfcGFnZV9zcGFuGA4gASgIEjkKCnBhZ2VfYm94ZXMYDyADKAsyJS50dXJiby5zZWFyY2gudjEuUGFnZUJvdW5kaW5nQm94UHJvdG8aMQoPQXR0cmlidXRlc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiuQIKFEluZGV4RG9jdW1lbnRSZXF1ZXN0EhIKCmluZGV4X25hbWUYASABKAkSDgoGZG9jX2lkGAIgASgJEgwKBHRleHQYAyABKAkSDQoFZ3JhcGgYBCABKAwSKwoGY2h1bmtzGAUgAygLMhsudHVyYm8uc2VhcmNoLnYxLkNodW5rSW5wdXQSSQoKYXR0cmlidXRlcxgGIAMoCzI1LnR1cmJvLnNlYXJjaC52MS5JbmRleERvY3VtZW50UmVxdWVzdC5BdHRyaWJ1dGVzRW50cnkSNQoMbGF5b3V0X2JveGVzGAcgAygLMh8udHVyYm8uc2VhcmNoLnYxLkxheW91dEJveElucHV0GjEKD0F0dHJpYnV0ZXNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIpYBChZJbmRleERvY3VtZW50c1Jlc3BvbnNlEhIKCmluZGV4X25hbWUYASABKAkSGQoRaW5kZXhlZF9kb2N1bWVudHMYAiABKA0SFgoOaW5kZXhlZF9jaHVua3MYAyABKA0SNQoFZHJpZnQYBCABKAsyJi50dXJiby5zZWFyY2gudjEuVm9jYWJ1bGFyeURyaWZ0UmVwb3J0InoKDlNlbWFudGljQ2xhdXNlEhQKDHF1ZXJ5X3ZlY3RvchgBIAMoAhIvCgtxdWVyeV9zcGFjZRgCIAEoCzIaLnR1cmJvLnNlYXJjaC52MS5TcGFjZVNwZWMSEgoKcXVlcnlfdGV4dBgDIAEoCRINCgV0b3BfaxgEIAEoDSJYCgpUZXJtQ2xhdXNlEg0KBXRlcm1zGAEgAygJEiwKBG1vZGUYAiABKA4yHi50dXJiby5zZWFyY2gudjEuVGVybU1hdGNoTW9kZRINCgV0b3BfaxgDIAEoDSI6CgxQaHJhc2VDbGF1c2USDQoFdGVybXMYASADKAkSDAoEc2xvcBgCIAEoDRINCgV0b3BfaxgDIAEoDSJVCgxTcGFyc2VDbGF1c2USNgoLcXVlcnlfdGVybXMYASADKAsyIS50dXJiby5zZWFyY2gudjEuU3BhcnNlRW50cnlQcm90bxINCgV0b3BfaxgCIAEoDSJ0ChVMYXRlSW50ZXJhY3Rpb25DbGF1c2USGwoTcXVlcnlfdG9rZW5fdmVjdG9ycxgBIAMoAhIvCgtxdWVyeV9zcGFjZRgCIAEoCzIaLnR1cmJvLnNlYXJjaC52MS5TcGFjZVNwZWMSDQoFdG9wX2sYAyABKA0ivwEKDEZpbHRlckNsYXVzZRIOCgZkb2NfaWQYASABKAkSEgoKbGV2ZWxfa2luZBgCIAEoCRJBCgphdHRyaWJ1dGVzGAMgAygLMi0udHVyYm8uc2VhcmNoLnYxLkZpbHRlckNsYXVzZS5BdHRyaWJ1dGVzRW50cnkSFQoNY29udGFpbnNfdGV4dBgEIAEoCRoxCg9BdHRyaWJ1dGVzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASJHCgtCb29zdENsYXVzZRIpCgVjaGlsZBgBIAEoCzIaLnR1cmJvLnNlYXJjaC52MS5RdWVyeU5vZGUSDQoFYm9vc3QYAiABKAIipQEKCkpvaW5DbGF1c2USKQoCb3AYASABKA4yHS50dXJiby5zZWFyY2gudjEuSm9pbk9wZXJhdG9yEi8KBmZ1c2lvbhgCIAEoDjIfLnR1cmJvLnNlYXJjaC52MS5GdXNpb25TdHJhdGVneRIsCghjaGlsZHJlbhgDIAMoCzIaLnR1cmJvLnNlYXJjaC52MS5RdWVyeU5vZGUSDQoFcnJmX2sYBCABKAIiqgMKCVF1ZXJ5Tm9kZRIzCghzZW1hbnRpYxgBIAEoCzIfLnR1cmJvLnNlYXJjaC52MS5TZW1hbnRpY0NsYXVzZUgAEisKBHRlcm0YAiABKAsyGy50dXJiby5zZWFyY2gudjEuVGVybUNsYXVzZUgAEi8KBnBocmFzZRgDIAEoCzIdLnR1cmJvLnNlYXJjaC52MS5QaHJhc2VDbGF1c2VIABIvCgZzcGFyc2UYBCABKAsyHS50dXJiby5zZWFyY2gudjEuU3BhcnNlQ2xhdXNlSAASQgoQbGF0ZV9pbnRlcmFjdGlvbhgFIAEoCzImLnR1cmJvLnNlYXJjaC52MS5MYXRlSW50ZXJhY3Rpb25DbGF1c2VIABIvCgZmaWx0ZXIYBiABKAsyHS50dXJiby5zZWFyY2gudjEuRmlsdGVyQ2xhdXNlSAASLQoFYm9vc3QYByABKAsyHC50dXJiby5zZWFyY2gudjEuQm9vc3RDbGF1c2VIABIrCgRqb2luGAggASgLMhsudHVyYm8uc2VhcmNoLnYxLkpvaW5DbGF1c2VIAEIICgZjbGF1c2UiQQoTUGFyZW50RXhwYW5zaW9uU3BlYxIPCgdlbmFibGVkGAEgASgIEhkKEW1heF9wYXJlbnRfdG9rZW5zGAIgASgNIpYCCg1TZWFyY2hSZXF1ZXN0EhIKCmluZGV4X25hbWUYASABKAkSFQoNbmF0dXJhbF9xdWVyeRgCIAEoCRItCglxdWVyeV9hc3QYAyABKAsyGi50dXJiby5zZWFyY2gudjEuUXVlcnlOb2RlEhQKDHF1ZXJ5X3ZlY3RvchgEIAMoAhIvCgtxdWVyeV9zcGFjZRgFIAEoCzIaLnR1cmJvLnNlYXJjaC52MS5TcGFjZVNwZWMSDQoFdG9wX2sYBiABKA0SPgoQcGFyZW50X2V4cGFuc2lvbhgHIAEoCzIkLnR1cmJvLnNlYXJjaC52MS5QYXJlbnRFeHBhbnNpb25TcGVjEhUKDXJlcmFua19idW5kbGUYCCABKAkiJwoJU3BhblByb3RvEg0KBXN0YXJ0GAEgASgNEgsKA2VuZBgCIAEoDSJlCgtNYXRjaGVkU3BhbhIOCgZzb3VyY2UYASABKAkSDQoFbGFiZWwYAiABKAkSKAoEc3BhbhgDIAEoCzIaLnR1cmJvLnNlYXJjaC52MS5TcGFuUHJvdG8SDQoFc2NvcmUYBCABKAIiyAEKEENodW5rQXR0cmlidXRpb24SMwoNbWF0Y2hlZF9zcGFucxgBIAMoCzIcLnR1cmJvLnNlYXJjaC52MS5NYXRjaGVkU3BhbhJKCg1zaWduYWxfc2NvcmVzGAIgAygLMjMudHVyYm8uc2VhcmNoLnYxLkNodW5rQXR0cmlidXRpb24uU2lnbmFsU2NvcmVzRW50cnkaMwoRU2lnbmFsU2NvcmVzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgCOgI4ASKLBAoJU2VhcmNoSGl0EhAKCGNodW5rX2lkGAEgASgJEg4KBmRvY19pZBgCIAEoCRISCgpsZXZlbF9raW5kGAMgASgJEg0KBXNjb3JlGAQgASgCEi4KCmNodW5rX3NwYW4YBSABKAsyGi50dXJiby5zZWFyY2gudjEuU3BhblByb3RvEi8KC3BhcmVudF9zcGFuGAYgASgLMhoudHVyYm8uc2VhcmNoLnYxLlNwYW5Qcm90bxISCgpoYXNfcGFyZW50GAcgASgIEgwKBHRleHQYCCABKAkSEwoLcGFyZW50X3RleHQYCSABKAkSNgoLYXR0cmlidXRpb24YCiABKAsyIS50dXJiby5zZWFyY2gudjEuQ2h1bmtBdHRyaWJ1dGlvbhI+CgphdHRyaWJ1dGVzGAsgAygLMioudHVyYm8uc2VhcmNoLnYxLlNlYXJjaEhpdC5BdHRyaWJ1dGVzRW50cnkSEgoKcGFnZV9zdGFydBgMIAEoDRIQCghwYWdlX2VuZBgNIAEoDRIVCg1oYXNfcGFnZV9zcGFuGA4gASgIEjkKCnBhZ2VfYm94ZXMYDyADKAsyJS50dXJiby5zZWFyY2gudjEuUGFnZUJvdW5kaW5nQm94UHJvdG8aMQoPQXR0cmlidXRlc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiWAoLSGVhdFNlZ21lbnQSKAoEc3BhbhgBIAEoCzIaLnR1cmJvLnNlYXJjaC52MS5TcGFuUHJvdG8SDQoFc2NvcmUYAiABKAISEAoIY2h1bmtfaWQYAyABKAkiYQoMRG9jdW1lbnRIZWF0Eg4KBmRvY19pZBgBIAEoCRIRCgltYXhfc2NvcmUYAiABKAISLgoIc2VnbWVudHMYAyADKAsyHC50dXJiby5zZWFyY2gudjEuSGVhdFNlZ21lbnQiXwoURXh0cmFjdGVkRmlsdGVyUHJvdG8SDAoEa2luZBgBIAEoCRIPCgdzdW1tYXJ5GAIgASgJEigKBHNwYW4YAyABKAsyGi50dXJiby5zZWFyY2gudjEuU3BhblByb3RvIugBCg5TZWFyY2hSZXNwb25zZRIWCg5yZXNvbHZlZF9pbmRleBgBIAEoCRIoCgRoaXRzGAIgAygLMhoudHVyYm8uc2VhcmNoLnYxLlNlYXJjaEhpdBI0Cg1kb2N1bWVudF9oZWF0GAMgAygLMh0udHVyYm8uc2VhcmNoLnYxLkRvY3VtZW50SGVhdBIcChRhbmFseXplZF9xdWVyeV90ZXJtcxgEIAMoCRJAChFleHRyYWN0ZWRfZmlsdGVycxgFIAMoCzIlLnR1cmJvLnNlYXJjaC52MS5FeHRyYWN0ZWRGaWx0ZXJQcm90byI3ChNQZXJzaXN0SW5kZXhSZXF1ZXN0EhIKCmluZGV4X25hbWUYASABKAkSDAoEcGF0aBgCIAEoCSJBChRQZXJzaXN0SW5kZXhSZXNwb25zZRISCgppbmRleF9uYW1lGAEgASgJEhUKDWJ5dGVzX3dyaXR0ZW4YAiABKAQiJgoQU2VhbEluZGV4UmVxdWVzdBISCgppbmRleF9uYW1lGAEgASgJIkMKEVNlYWxJbmRleFJlc3BvbnNlEi4KB3N1bW1hcnkYASABKAsyHS50dXJiby5zZWFyY2gudjEuSW5kZXhTdW1tYXJ5ImsKDlJlaW5kZXhSZXF1ZXN0EhQKDHNvdXJjZV9pbmRleBgBIAEoCRIvCgt0YXJnZXRfc3BlYxgCIAEoCzIaLnR1cmJvLnNlYXJjaC52MS5JbmRleFNwZWMSEgoKc3dhcF9hbGlhcxgDIAEoCSJYCg9SZWluZGV4UmVzcG9uc2USLgoHc3VtbWFyeRgBIAEoCzIdLnR1cmJvLnNlYXJjaC52MS5JbmRleFN1bW1hcnkSFQoNc3dhcHBlZF9hbGlhcxgCIAEoCSI0Cg9TZXRBbGlhc1JlcXVlc3QSDQoFYWxpYXMYASABKAkSEgoKaW5kZXhfbmFtZRgCIAEoCSISChBTZXRBbGlhc1Jlc3BvbnNlIiMKEkRlbGV0ZUFsaWFzUmVxdWVzdBINCgVhbGlhcxgBIAEoCSIVChNEZWxldGVBbGlhc1Jlc3BvbnNlIi8KCkFsaWFzRW50cnkSDQoFYWxpYXMYASABKAkSEgoKaW5kZXhfbmFtZRgCIAEoCSIUChJMaXN0QWxpYXNlc1JlcXVlc3QiQwoTTGlzdEFsaWFzZXNSZXNwb25zZRIsCgdhbGlhc2VzGAEgAygLMhsudHVyYm8uc2VhcmNoLnYxLkFsaWFzRW50cnkiPgoSVGVybUZyZXF1ZW5jeUVudHJ5EgwKBHRlcm0YASABKAkSGgoSZG9jdW1lbnRfZnJlcXVlbmN5GAIgASgEImQKFFNldENvbGxlY3Rpb25SZXF1ZXN0EhcKD2NvbGxlY3Rpb25fbmFtZRgBIAEoCRIWCg5iYXNlbGluZV90ZXJtcxgCIAMoCRIbChNvb3ZfYWxlcnRfdGhyZXNob2xkGAMgASgBIkwKFVNldENvbGxlY3Rpb25SZXNwb25zZRIzCgpjb2xsZWN0aW9uGAEgASgLMh8udHVyYm8uc2VhcmNoLnYxLkNvbGxlY3Rpb25JbmZvIi8KFEdldENvbGxlY3Rpb25SZXF1ZXN0EhcKD2NvbGxlY3Rpb25fbmFtZRgBIAEoCSJMChVHZXRDb2xsZWN0aW9uUmVzcG9uc2USMwoKY29sbGVjdGlvbhgBIAEoCzIfLnR1cmJvLnNlYXJjaC52MS5Db2xsZWN0aW9uSW5mbyIYChZMaXN0Q29sbGVjdGlvbnNSZXF1ZXN0Ik8KF0xpc3RDb2xsZWN0aW9uc1Jlc3BvbnNlEjQKC2NvbGxlY3Rpb25zGAEgAygLMh8udHVyYm8uc2VhcmNoLnYxLkNvbGxlY3Rpb25JbmZvIjIKF0RlbGV0ZUNvbGxlY3Rpb25SZXF1ZXN0EhcKD2NvbGxlY3Rpb25fbmFtZRgBIAEoCSIaChhEZWxldGVDb2xsZWN0aW9uUmVzcG9uc2UiwQEKDkNvbGxlY3Rpb25JbmZvEhcKD2NvbGxlY3Rpb25fbmFtZRgBIAEoCRITCgt0b3RhbF91bml0cxgCIAEoBBITCgttZWFuX2xlbmd0aBgDIAEoARIXCg92b2NhYnVsYXJ5X3NpemUYBCABKAQSGwoTb292X2FsZXJ0X3RocmVzaG9sZBgFIAEoARI2Cgl0b3BfdGVybXMYBiADKAsyIy50dXJiby5zZWFyY2gudjEuVGVybUZyZXF1ZW5jeUVudHJ5IsABChVWb2NhYnVsYXJ5RHJpZnRSZXBvcnQSFwoPY29sbGVjdGlvbl9uYW1lGAEgASgJEhsKE3ZvY2FidWxhcnlfY292ZXJhZ2UYAiABKAESEQoJb292X3JhdGlvGAMgASgBEhEKCW5ld190ZXJtcxgEIAMoCRI2Cgl0b3BfdGVybXMYBSADKAsyIy50dXJiby5zZWFyY2gudjEuVGVybUZyZXF1ZW5jeUVudHJ5EhMKC3RvdGFsX3VuaXRzGAYgASgEIkgKFldhdGNoQ29sbGVjdGlvblJlcXVlc3QSFwoPY29sbGVjdGlvbl9uYW1lGAEgASgJEhUKDW1pbl9vb3ZfcmF0aW8YAiABKAEieAoPQ29sbGVjdGlvbkV2ZW50EhcKD2NvbGxlY3Rpb25fbmFtZRgBIAEoCRIUCgxzb3VyY2VfaW5kZXgYAiABKAkSNgoGcmVwb3J0GAMgASgLMiYudHVyYm8uc2VhcmNoLnYxLlZvY2FidWxhcnlEcmlmdFJlcG9ydCpaChFWZWN0b3JTdG9yYWdlS2luZBIgChxWRUNUT1JfU1RPUkFHRV9LSU5EX0ZMQVRfRjMyEAASIwofVkVDVE9SX1NUT1JBR0VfS0lORF9UVVJCT19RVUFOVBABKkUKDkRpc3RhbmNlTWV0cmljEhoKFkRJU1RBTkNFX01FVFJJQ19DT1NJTkUQABIXChNESVNUQU5DRV9NRVRSSUNfRE9UEAEqTQoRTm9ybWFsaXphdGlvbk1vZGUSGwoXTk9STUFMSVpBVElPTl9NT0RFX05PTkUQABIbChdOT1JNQUxJWkFUSU9OX01PREVfVU5JVBABKkEKDVRlcm1NYXRjaE1vZGUSFwoTVEVSTV9NQVRDSF9NT0RFX0FOWRAAEhcKE1RFUk1fTUFUQ0hfTU9ERV9BTEwQASo7CgxKb2luT3BlcmF0b3ISFAoQSk9JTl9PUEVSQVRPUl9PUhAAEhUKEUpPSU5fT1BFUkFUT1JfQU5EEAEqUAoORnVzaW9uU3RyYXRlZ3kSGQoVRlVTSU9OX1NUUkFURUdZX1NDT1JFEAASIwofRlVTSU9OX1NUUkFURUdZX1JFQ0lQUk9DQUxfUkFOSxABMtgMChJUdXJib1NlYXJjaFNlcnZpY2UScgoTTGlzdFNlYXJjaFByb3ZpZGVycxIrLnR1cmJvLnNlYXJjaC52MS5MaXN0U2VhcmNoUHJvdmlkZXJzUmVxdWVzdBosLnR1cmJvLnNlYXJjaC52MS5MaXN0U2VhcmNoUHJvdmlkZXJzUmVzcG9uc2UiABJaCgtMaXN0SW5kZXhlcxIjLnR1cmJvLnNlYXJjaC52MS5MaXN0SW5kZXhlc1JlcXVlc3QaJC50dXJiby5zZWFyY2gudjEuTGlzdEluZGV4ZXNSZXNwb25zZSIAEloKC0NyZWF0ZUluZGV4EiMudHVyYm8uc2VhcmNoLnYxLkNyZWF0ZUluZGV4UmVxdWVzdBokLnR1cmJvLnNlYXJjaC52MS5DcmVhdGVJbmRleFJlc3BvbnNlIgASWgoLRGVsZXRlSW5kZXgSIy50dXJiby5zZWFyY2gudjEuRGVsZXRlSW5kZXhSZXF1ZXN0GiQudHVyYm8uc2VhcmNoLnYxLkRlbGV0ZUluZGV4UmVzcG9uc2UiABJkCg5JbmRleERvY3VtZW50cxIlLnR1cmJvLnNlYXJjaC52MS5JbmRleERvY3VtZW50UmVxdWVzdBonLnR1cmJvLnNlYXJjaC52MS5JbmRleERvY3VtZW50c1Jlc3BvbnNlIgAoARJLCgZTZWFyY2gSHi50dXJiby5zZWFyY2gudjEuU2VhcmNoUmVxdWVzdBofLnR1cmJvLnNlYXJjaC52MS5TZWFyY2hSZXNwb25zZSIAEl0KDFBlcnNpc3RJbmRleBIkLnR1cmJvLnNlYXJjaC52MS5QZXJzaXN0SW5kZXhSZXF1ZXN0GiUudHVyYm8uc2VhcmNoLnYxLlBlcnNpc3RJbmRleFJlc3BvbnNlIgASVAoJU2VhbEluZGV4EiEudHVyYm8uc2VhcmNoLnYxLlNlYWxJbmRleFJlcXVlc3QaIi50dXJiby5zZWFyY2gudjEuU2VhbEluZGV4UmVzcG9uc2UiABJOCgdSZWluZGV4Eh8udHVyYm8uc2VhcmNoLnYxLlJlaW5kZXhSZXF1ZXN0GiAudHVyYm8uc2VhcmNoLnYxLlJlaW5kZXhSZXNwb25zZSIAElEKCFNldEFsaWFzEiAudHVyYm8uc2VhcmNoLnYxLlNldEFsaWFzUmVxdWVzdBohLnR1cmJvLnNlYXJjaC52MS5TZXRBbGlhc1Jlc3BvbnNlIgASWgoLRGVsZXRlQWxpYXMSIy50dXJiby5zZWFyY2gudjEuRGVsZXRlQWxpYXNSZXF1ZXN0GiQudHVyYm8uc2VhcmNoLnYxLkRlbGV0ZUFsaWFzUmVzcG9uc2UiABJaCgtMaXN0QWxpYXNlcxIjLnR1cmJvLnNlYXJjaC52MS5MaXN0QWxpYXNlc1JlcXVlc3QaJC50dXJiby5zZWFyY2gudjEuTGlzdEFsaWFzZXNSZXNwb25zZSIAEmAKDVNldENvbGxlY3Rpb24SJS50dXJiby5zZWFyY2gudjEuU2V0Q29sbGVjdGlvblJlcXVlc3QaJi50dXJiby5zZWFyY2gudjEuU2V0Q29sbGVjdGlvblJlc3BvbnNlIgASYAoNR2V0Q29sbGVjdGlvbhIlLnR1cmJvLnNlYXJjaC52MS5HZXRDb2xsZWN0aW9uUmVxdWVzdBomLnR1cmJvLnNlYXJjaC52MS5HZXRDb2xsZWN0aW9uUmVzcG9uc2UiABJmCg9MaXN0Q29sbGVjdGlvbnMSJy50dXJiby5zZWFyY2gudjEuTGlzdENvbGxlY3Rpb25zUmVxdWVzdBooLnR1cmJvLnNlYXJjaC52MS5MaXN0Q29sbGVjdGlvbnNSZXNwb25zZSIAEmkKEERlbGV0ZUNvbGxlY3Rpb24SKC50dXJiby5zZWFyY2gudjEuRGVsZXRlQ29sbGVjdGlvblJlcXVlc3QaKS50dXJiby5zZWFyY2gudjEuRGVsZXRlQ29sbGVjdGlvblJlc3BvbnNlIgASYAoPV2F0Y2hDb2xsZWN0aW9uEicudHVyYm8uc2VhcmNoLnYxLldhdGNoQ29sbGVjdGlvblJlcXVlc3QaIC50dXJiby5zZWFyY2gudjEuQ29sbGVjdGlvbkV2ZW50IgAwAWIGcHJvdG8z");
+    IndexDocumentRequestSchema = /* @__PURE__ */ messageDesc(file_turbo_search, 18);
+    VectorStorageKind = /* @__PURE__ */ ((VectorStorageKind2) => {
+      VectorStorageKind2[VectorStorageKind2["FLAT_F32"] = 0] = "FLAT_F32";
+      VectorStorageKind2[VectorStorageKind2["TURBO_QUANT"] = 1] = "TURBO_QUANT";
+      return VectorStorageKind2;
+    })(VectorStorageKind || {});
+    DistanceMetric = /* @__PURE__ */ ((DistanceMetric2) => {
+      DistanceMetric2[DistanceMetric2["COSINE"] = 0] = "COSINE";
+      DistanceMetric2[DistanceMetric2["DOT"] = 1] = "DOT";
+      return DistanceMetric2;
+    })(DistanceMetric || {});
+    TurboSearchService = /* @__PURE__ */ serviceDesc(file_turbo_search, 0);
+  }
+});
 
 // demo/web/src/gen/turbo_training_pb.ts
-var file_turbo_training = /* @__PURE__ */ fileDesc("ChR0dXJib190cmFpbmluZy5wcm90bxIRdHVyYm8udHJhaW5pbmcudjEiXgoLTW9kZWxTb3VyY2USDAoEbmFtZRgBIAEoCRIPCgdhZGRyZXNzGAIgASgJEjAKB3NpZ25faW4YAyABKA4yHy50dXJiby50cmFpbmluZy52MS5Tb3VyY2VTaWduSW4iJwoXTGlzdE1vZGVsU291cmNlc1JlcXVlc3QSDAoEdXNlchgBIAEoCSJ/ChhMaXN0TW9kZWxTb3VyY2VzUmVzcG9uc2USDAoEdXNlchgBIAEoCRIvCgdzb3VyY2VzGAIgAygLMh4udHVyYm8udHJhaW5pbmcudjEuTW9kZWxTb3VyY2USDQoFYWRtaW4YAyABKAgSFQoNZHJpdmVfc2lnbl9pbhgEIAEoCCKGAQoaUmVnaXN0ZXJNb2RlbFNvdXJjZVJlcXVlc3QSDAoEdXNlchgBIAEoCRIMCgRuYW1lGAIgASgJEg8KB2FkZHJlc3MYAyABKAkSDwoHYXBpX2tleRgEIAEoCRIqCgdzM19rZXlzGAUgASgLMhkudHVyYm8udHJhaW5pbmcudjEuUzNLZXlzInMKBlMzS2V5cxIVCg1hY2Nlc3Nfa2V5X2lkGAEgASgJEhkKEXNlY3JldF9hY2Nlc3Nfa2V5GAIgASgJEhUKDXNlc3Npb25fdG9rZW4YAyABKAkSDgoGcmVnaW9uGAQgASgJEhAKCGVuZHBvaW50GAUgASgJIlsKG1JlZ2lzdGVyTW9kZWxTb3VyY2VSZXNwb25zZRIMCgR1c2VyGAEgASgJEi4KBnNvdXJjZRgCIAEoCzIeLnR1cmJvLnRyYWluaW5nLnYxLk1vZGVsU291cmNlIjYKGFJlbW92ZU1vZGVsU291cmNlUmVxdWVzdBIMCgR1c2VyGAEgASgJEgwKBG5hbWUYAiABKAkiQQoZUmVtb3ZlTW9kZWxTb3VyY2VSZXNwb25zZRIMCgR1c2VyGAEgASgJEhYKDndhc19yZWdpc3RlcmVkGAIgASgIIkYKF1N0YXJ0RHJpdmVTaWduSW5SZXF1ZXN0EgwKBHVzZXIYASABKAkSDAoEbmFtZRgCIAEoCRIPCgdhZGRyZXNzGAMgASgJIlQKGFN0YXJ0RHJpdmVTaWduSW5SZXNwb25zZRIVCg1hdXRob3JpemVfdXJsGAEgASgJEg0KBXN0YXRlGAIgASgJEhIKCmV4cGlyZXNfaW4YAyABKA0iRQoYRmluaXNoRHJpdmVTaWduSW5SZXF1ZXN0EgwKBHVzZXIYASABKAkSDQoFc3RhdGUYAiABKAkSDAoEY29kZRgDIAEoCSJZChlGaW5pc2hEcml2ZVNpZ25JblJlc3BvbnNlEgwKBHVzZXIYASABKAkSLgoGc291cmNlGAIgASgLMh4udHVyYm8udHJhaW5pbmcudjEuTW9kZWxTb3VyY2UiLQoMTGljZW5jZVRlcm1zEg8KB2xpY2VuY2UYASABKAkSDAoEdGV4dBgCIAEoCSJGCg5UcmFpbmluZ1NvdXJjZRIMCgRuYW1lGAEgASgJEg8KB2xpY2VuY2UYAiABKAkSFQoNbGljZW5jZV90ZXJtcxgDIAEoCSKqAQoLQ2F0YWxvZ0ZpbGUSDAoEcGF0aBgBIAEoCRILCgN1cmwYAiABKAkSDAoEc2l6ZRgDIAEoBBIOCgZzaGEyNTYYBCABKAkSDgoGc2hhNTEyGAUgASgJEhMKC2NvbXByZXNzaW9uGAYgASgJEhYKDmRvd25sb2FkX2J5dGVzGAcgASgEEhcKD2Rvd25sb2FkX3NoYTI1NhgIIAEoCRIMCgRhbHNvGAkgAygJIrgDCgxDYXRhbG9nRW50cnkSCgoCaWQYASABKAkSDAoEa2luZBgCIAEoCRIRCgljb21wb25lbnQYAyABKAkSEAoIbGFuZ3VhZ2UYBCABKAkSDgoGZm9ybWF0GAUgASgJEg8KB3ZlcnNpb24YBiABKAkSDwoHbGljZW5jZRgHIAEoCRIVCg1saWNlbmNlX3Rlcm1zGAggASgJEhUKDWxpY2VuY2VfY2xhc3MYCSABKAkSEwoLYXR0cmlidXRpb24YCiABKAkSNQoKdHJhaW5lZF9vbhgLIAMoCzIhLnR1cmJvLnRyYWluaW5nLnYxLlRyYWluaW5nU291cmNlEi0KBWZpbGVzGAwgAygLMh4udHVyYm8udHJhaW5pbmcudjEuQ2F0YWxvZ0ZpbGUSEwoLdG90YWxfYnl0ZXMYDSABKAQSLgoFdGVybXMYDiADKAsyHy50dXJiby50cmFpbmluZy52MS5MaWNlbmNlVGVybXMSNgoNbWlzc2luZ190ZXJtcxgPIAMoCzIfLnR1cmJvLnRyYWluaW5nLnYxLkxpY2VuY2VUZXJtcxIRCglpbnN0YWxsZWQYECABKAgiRwoXTGlzdE1vZGVsQ2F0YWxvZ1JlcXVlc3QSDAoEdXNlchgBIAEoCRIMCgRraW5kGAIgASgJEhAKCGxhbmd1YWdlGAMgASgJIkwKGExpc3RNb2RlbENhdGFsb2dSZXNwb25zZRIwCgdlbnRyaWVzGAEgAygLMh8udHVyYm8udHJhaW5pbmcudjEuQ2F0YWxvZ0VudHJ5Il4KDkluc3RhbGxlZE1vZGVsEgoKAmlkGAEgASgJEg8KB3ZlcnNpb24YAiABKAkSCwoDZGlyGAMgASgJEg0KBWZpbGVzGAQgAygJEhMKC3RvdGFsX2J5dGVzGAUgASgEIhwKGkxpc3RJbnN0YWxsZWRNb2RlbHNSZXF1ZXN0IlAKG0xpc3RJbnN0YWxsZWRNb2RlbHNSZXNwb25zZRIxCgZtb2RlbHMYASADKAsyIS50dXJiby50cmFpbmluZy52MS5JbnN0YWxsZWRNb2RlbCJ4Ch5SZWNvcmRMaWNlbmNlQWNjZXB0YW5jZVJlcXVlc3QSDAoEdXNlchgBIAEoCRIPCgdsaWNlbmNlGAIgASgJEg0KBXRlcm1zGAMgASgJEhMKC2FydGlmYWN0X2lkGAQgASgJEhMKC3RleHRfc2hhMjU2GAUgASgJIncKH1JlY29yZExpY2VuY2VBY2NlcHRhbmNlUmVzcG9uc2USDAoEdXNlchgBIAEoCRIxCghhY2NlcHRlZBgCIAEoCzIfLnR1cmJvLnRyYWluaW5nLnYxLkxpY2VuY2VUZXJtcxITCgthY2NlcHRlZF9hdBgDIAEoBCJOCh5SZXZva2VMaWNlbmNlQWNjZXB0YW5jZVJlcXVlc3QSDAoEdXNlchgBIAEoCRIPCgdsaWNlbmNlGAIgASgJEg0KBXRlcm1zGAMgASgJIncKH1Jldm9rZUxpY2VuY2VBY2NlcHRhbmNlUmVzcG9uc2USDAoEdXNlchgBIAEoCRIwCgdyZXZva2VkGAIgASgLMh8udHVyYm8udHJhaW5pbmcudjEuTGljZW5jZVRlcm1zEhQKDHdhc19hY2NlcHRlZBgDIAEoCCKCAQoRTGljZW5jZUFjY2VwdGFuY2USLgoFdGVybXMYASABKAsyHy50dXJiby50cmFpbmluZy52MS5MaWNlbmNlVGVybXMSEwoLYWNjZXB0ZWRfYXQYAiABKAQSEwoLYXJ0aWZhY3RfaWQYAyABKAkSEwoLdGV4dF9zaGEyNTYYBCABKAkiLQodTGlzdExpY2VuY2VBY2NlcHRhbmNlc1JlcXVlc3QSDAoEdXNlchgBIAEoCSJ1Ch5MaXN0TGljZW5jZUFjY2VwdGFuY2VzUmVzcG9uc2USDAoEdXNlchgBIAEoCRI2CghhY2NlcHRlZBgCIAMoCzIkLnR1cmJvLnRyYWluaW5nLnYxLkxpY2VuY2VBY2NlcHRhbmNlEg0KBWFkbWluGAMgASgIIjgKE0luc3RhbGxNb2RlbFJlcXVlc3QSDAoEdXNlchgBIAEoCRITCgthcnRpZmFjdF9pZBgCIAEoCSKGAQoPSW5zdGFsbFByb2dyZXNzEi4KBXN0YWdlGAEgASgOMh8udHVyYm8udHJhaW5pbmcudjEuSW5zdGFsbFN0YWdlEhIKCmZpbGVfaW5kZXgYAiABKA0SEgoKZmlsZV9jb3VudBgDIAEoDRIMCgRwYXRoGAQgASgJEg0KBWJ5dGVzGAUgASgEIo4BChJJbnN0YWxsTW9kZWxVcGRhdGUSNgoIcHJvZ3Jlc3MYASABKAsyIi50dXJiby50cmFpbmluZy52MS5JbnN0YWxsUHJvZ3Jlc3NIABI2CglpbnN0YWxsZWQYAiABKAsyIS50dXJiby50cmFpbmluZy52MS5JbnN0YWxsZWRNb2RlbEgAQggKBnVwZGF0ZSI5ChREZXNjcmliZU1vZGVsUmVxdWVzdBIMCgR1c2VyGAEgASgJEhMKC2FydGlmYWN0X2lkGAIgASgJIkcKFURlc2NyaWJlTW9kZWxSZXNwb25zZRIuCgVlbnRyeRgBIAEoCzIfLnR1cmJvLnRyYWluaW5nLnYxLkNhdGFsb2dFbnRyeSJIChNSZXNvbHZlTW9kZWxSZXF1ZXN0Eg4KBnNoYTI1NhgBIAEoCRITCgthcnRpZmFjdF9pZBgCIAEoCRIMCgR1c2VyGAMgASgJIlQKFFJlc29sdmVNb2RlbFJlc3BvbnNlEi4KBWVudHJ5GAEgASgLMh8udHVyYm8udHJhaW5pbmcudjEuQ2F0YWxvZ0VudHJ5EgwKBHBhdGgYAiABKAkiVwoUUmVhZE1vZGVsRmlsZVJlcXVlc3QSDAoEdXNlchgBIAEoCRITCgthcnRpZmFjdF9pZBgCIAEoCRIMCgRwYXRoGAMgASgJEg4KBnNoYTI1NhgEIAEoCSJZCg5Nb2RlbEZpbGVDaHVuaxIuCgRmaWxlGAEgASgLMh4udHVyYm8udHJhaW5pbmcudjEuQ2F0YWxvZ0ZpbGVIABIOCgRkYXRhGAIgASgMSABCBwoFZnJhbWUieAoHVGVhY2hlchIMCgRuYW1lGAEgASgJEhAKCG1vZGVsX2lkGAIgASgJEhAKCHJldmlzaW9uGAMgASgJEhcKD21hbmlmZXN0X3NoYTI1NhgEIAEoCRIOCgZoaWRkZW4YBSABKA0SEgoKdm9jYWJfc2l6ZRgGIAEoDSIVChNMaXN0VGVhY2hlcnNSZXF1ZXN0IkQKFExpc3RUZWFjaGVyc1Jlc3BvbnNlEiwKCHRlYWNoZXJzGAEgAygLMhoudHVyYm8udHJhaW5pbmcudjEuVGVhY2hlciL5AQoXVHJhaW5TdGF0aWNNb2RlbFJlcXVlc3QSDAoEbmFtZRgBIAEoCRIPCgd0ZWFjaGVyGAIgASgJEhAKCHBjYV9kaW1zGAMgASgNEhcKD3NpZl9jb2VmZmljaWVudBgEIAEoARItCgVkdHlwZRgFIAEoDjIeLnR1cmJvLnRyYWluaW5nLnYxLlN0YXRpY0R0eXBlEhIKCm1heF9sZW5ndGgYBiABKA0SHgoWdm9jYWJ1bGFyeV9hcnRpZmFjdF9pZBgHIAEoCRINCgV0ZXJtcxgIIAMoCRIQCghyZXZpc2lvbhgJIAEoCRIQCghzZXNzaW9ucxgKIAEoDSL2AQoYVHJhaW5TdGF0aWNNb2RlbFByb2dyZXNzEiwKBXN0YWdlGAEgASgOMh0udHVyYm8udHJhaW5pbmcudjEuVHJhaW5TdGFnZRIXCg9jb21wbGV0ZWRfaXRlbXMYAiABKAQSEwoLdG90YWxfaXRlbXMYAyABKAQSEwoLYWRkZWRfdGVybXMYBCABKAQSFQoNcmVmdXNlZF90ZXJtcxgFIAEoBBIaChJleHBsYWluZWRfdmFyaWFuY2UYBiABKAESNgoHcXVhbGl0eRgHIAEoCzIlLnR1cmJvLnRyYWluaW5nLnYxLlN0YXRpY01vZGVsUXVhbGl0eSJQChFUZWFjaGVyUHJvdmVuYW5jZRIQCghtb2RlbF9pZBgBIAEoCRIQCghyZXZpc2lvbhgCIAEoCRIXCg9tYW5pZmVzdF9zaGEyNTYYAyABKAkiWQoSU3RhdGljTW9kZWxRdWFsaXR5EhEKCWJhc2VfdG9wMRgBIAEoARITCgtzdGF0aWNfdG9wMRgCIAEoARIbChNzaW1pbGFyaXR5X3NwZWFybWFuGAMgASgBIjoKDEFydGlmYWN0RmlsZRIMCgRwYXRoGAEgASgJEgwKBHNpemUYAiABKAQSDgoGc2hhMjU2GAMgASgJIvwCChVTdGF0aWNNb2RlbERlc2NyaXB0b3ISDAoEbmFtZRgBIAEoCRIQCghtb2RlbF9pZBgCIAEoCRIQCghyZXZpc2lvbhgDIAEoCRIXCg9tYW5pZmVzdF9zaGEyNTYYBCABKAkSDAoEZGltcxgFIAEoDRISCgp2b2NhYl9zaXplGAYgASgNEhUKDWxlYXJuZWRfdGVybXMYByABKA0SDQoFZHR5cGUYCCABKAkSNQoHdGVhY2hlchgJIAEoCzIkLnR1cmJvLnRyYWluaW5nLnYxLlRlYWNoZXJQcm92ZW5hbmNlEjYKB3F1YWxpdHkYCiABKAsyJS50dXJiby50cmFpbmluZy52MS5TdGF0aWNNb2RlbFF1YWxpdHkSLgoFZmlsZXMYCyADKAsyHy50dXJiby50cmFpbmluZy52MS5BcnRpZmFjdEZpbGUSEAoIdmVyaWZpZWQYDCABKAgSDwoHcHJvYmxlbRgNIAEoCRIOCgZzZXJ2ZWQYDiABKAgiKwoLUmVmdXNlZFRlcm0SDAoEdGVybRgBIAEoCRIOCgZyZWFzb24YAiABKAki1AEKElRyYWluZWRTdGF0aWNNb2RlbBI3CgVtb2RlbBgBIAEoCzIoLnR1cmJvLnRyYWluaW5nLnYxLlN0YXRpY01vZGVsRGVzY3JpcHRvchITCgthZGRlZF90ZXJtcxgCIAMoCRI1Cg1yZWZ1c2VkX3Rlcm1zGAMgAygLMh4udHVyYm8udHJhaW5pbmcudjEuUmVmdXNlZFRlcm0SHgoWdm9jYWJ1bGFyeV9hcnRpZmFjdF9pZBgEIAEoCRIZChF2b2NhYnVsYXJ5X3NoYTI1NhgFIAEoCSKdAQoWVHJhaW5TdGF0aWNNb2RlbFVwZGF0ZRI/Cghwcm9ncmVzcxgBIAEoCzIrLnR1cmJvLnRyYWluaW5nLnYxLlRyYWluU3RhdGljTW9kZWxQcm9ncmVzc0gAEjgKB3RyYWluZWQYAiABKAsyJS50dXJiby50cmFpbmluZy52MS5UcmFpbmVkU3RhdGljTW9kZWxIAEIICgZ1cGRhdGUiGQoXTGlzdFN0YXRpY01vZGVsc1JlcXVlc3QiVAoYTGlzdFN0YXRpY01vZGVsc1Jlc3BvbnNlEjgKBm1vZGVscxgBIAMoCzIoLnR1cmJvLnRyYWluaW5nLnYxLlN0YXRpY01vZGVsRGVzY3JpcHRvciIoChhEZWxldGVTdGF0aWNNb2RlbFJlcXVlc3QSDAoEbmFtZRgBIAEoCSItChlEZWxldGVTdGF0aWNNb2RlbFJlc3BvbnNlEhAKCHVubG9hZGVkGAEgASgIIu4BChNUcmFpbkNvbXBvbmVudFN0YXJ0EjMKCWNvbXBvbmVudBgBIAEoDjIgLnR1cmJvLnRyYWluaW5nLnYxLkNvbXBvbmVudEtpbmQSEAoIbGFuZ3VhZ2UYAiABKAkSSgoKcGFyYW1ldGVycxgDIAMoCzI2LnR1cmJvLnRyYWluaW5nLnYxLlRyYWluQ29tcG9uZW50U3RhcnQuUGFyYW1ldGVyc0VudHJ5EhEKCW5hbWVfdHlwZRgEIAEoCRoxCg9QYXJhbWV0ZXJzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASJrChVUcmFpbkNvbXBvbmVudFJlcXVlc3QSNwoFc3RhcnQYASABKAsyJi50dXJiby50cmFpbmluZy52MS5UcmFpbkNvbXBvbmVudFN0YXJ0SAASEQoHc2FtcGxlcxgCIAEoDEgAQgYKBHBhcnQirwEKFlRyYWluQ29tcG9uZW50UHJvZ3Jlc3MSMAoFc3RhZ2UYASABKA4yIS50dXJiby50cmFpbmluZy52MS5Db21wb25lbnRTdGFnZRIPCgdzYW1wbGVzGAIgASgEEhEKCWl0ZXJhdGlvbhgDIAEoDRIPCgdjb3JyZWN0GAQgASgEEg4KBmV2ZW50cxgFIAEoBBIPCgdtZWFzdXJlGAYgASgJEg0KBXZhbHVlGAcgASgBInYKEFRyYWluZWRDb21wb25lbnQSMwoJY29tcG9uZW50GAEgASgOMiAudHVyYm8udHJhaW5pbmcudjEuQ29tcG9uZW50S2luZBIPCgdzYW1wbGVzGAIgASgEEgwKBHNpemUYAyABKAQSDgoGc2hhMjU2GAQgASgJIqgBChRUcmFpbkNvbXBvbmVudFVwZGF0ZRI9Cghwcm9ncmVzcxgBIAEoCzIpLnR1cmJvLnRyYWluaW5nLnYxLlRyYWluQ29tcG9uZW50UHJvZ3Jlc3NIABIPCgVtb2RlbBgCIAEoDEgAEjYKB3RyYWluZWQYAyABKAsyIy50dXJiby50cmFpbmluZy52MS5UcmFpbmVkQ29tcG9uZW50SABCCAoGdXBkYXRlIqgBChhTdHJlYW1pbmdUcmFpbmluZ1JlcXVlc3QSOgoFc3RhcnQYASABKAsyKS50dXJiby50cmFpbmluZy52MS5TdHJlYW1pbmdUcmFpbmluZ1N0YXJ0SAASNQoIZG9jdW1lbnQYAiABKAsyIS50dXJiby50cmFpbmluZy52MS5Db3JwdXNEb2N1bWVudEgAEhEKB3NhbXBsZXMYAyABKAxIAEIGCgRwYXJ0IpUBChZTdHJlYW1pbmdUcmFpbmluZ1N0YXJ0EjMKBmNvcnB1cxgBIAEoCzIhLnR1cmJvLnRyYWluaW5nLnYxLkNvcnB1c1RyYWluaW5nSAASPwoJY29tcG9uZW50GAIgASgLMioudHVyYm8udHJhaW5pbmcudjEuTmV1cmFsQ29tcG9uZW50VHJhaW5pbmdIAEIFCgNqb2IiLgoOQ29ycHVzRG9jdW1lbnQSDgoGZG9jX2lkGAEgASgJEgwKBHRleHQYAiABKAkiswEKDkNvcnB1c1RyYWluaW5nEjcKCnZvY2FidWxhcnkYASABKAsyIy50dXJiby50cmFpbmluZy52MS5Db3JwdXNWb2NhYnVsYXJ5EjkKBW1vZGVsGAIgASgLMioudHVyYm8udHJhaW5pbmcudjEuVHJhaW5TdGF0aWNNb2RlbFJlcXVlc3QSLQoFaW5kZXgYAyABKAsyHi50dXJiby50cmFpbmluZy52MS5Db3JwdXNJbmRleCL5AQoQQ29ycHVzVm9jYWJ1bGFyeRIaChJtaW5fdGVybV9mcmVxdWVuY3kYASABKA0SEQoJbWF4X3Rlcm1zGAIgASgNEhEKCWxvd2VyY2FzZRgDIAEoCBIYChBmaWx0ZXJfc3RvcHdvcmRzGAQgASgIEhYKDmluY2x1ZGVfbmdyYW1zGAUgASgIEhYKDm1pbl9uZ3JhbV9zaXplGAYgASgNEhYKDm1heF9uZ3JhbV9zaXplGAcgASgNEg8KB21pbl9wbWkYCCABKAESHgoWZGljdGlvbmFyeV9hcnRpZmFjdF9pZBgJIAEoCRIQCghsYW5ndWFnZRgKIAEoCSK8AQoLQ29ycHVzSW5kZXgSEgoKaW5kZXhfbmFtZRgBIAEoCRI2CgdzdG9yYWdlGAIgASgOMiUudHVyYm8udHJhaW5pbmcudjEuQ29ycHVzSW5kZXhTdG9yYWdlEhIKCnF1YW50X2JpdHMYAyABKA0SFwoPcXVhbnRfY2FsaWJyYXRlGAQgASgIEhcKD2NvbGxlY3Rpb25fbmFtZRgFIAEoCRIbChNjaHVua19idWRnZXRfdG9rZW5zGAYgASgNIuYDChdOZXVyYWxDb21wb25lbnRUcmFpbmluZxI5Cgljb21wb25lbnQYASABKA4yJi50dXJiby50cmFpbmluZy52MS5OZXVyYWxDb21wb25lbnRLaW5kEi8KBnRhZ3NldBgCIAEoDjIfLnR1cmJvLnRyYWluaW5nLnYxLkNvbmxsdVRhZ3NldBIWCg5lbWJlZGRpbmdfc2l6ZRgDIAEoDRITCgtoaWRkZW5fc2l6ZRgEIAEoDRIOCgZlcG9jaHMYBSABKA0SEgoKYmF0Y2hfc2l6ZRgGIAEoDRIVCg1sZWFybmluZ19yYXRlGAcgASgBEg8KAmwyGAggASgBSACIAQESFAoHZHJvcG91dBgJIAEoAUgBiAEBEhgKC3dvcmRfY3V0b2ZmGAogASgNSAKIAQESEQoEc2VlZBgLIAEoA0gDiAEBEjoKBmxheW91dBgMIAEoDjIqLnR1cmJvLnRyYWluaW5nLnYxLkRlcGVuZGVuY3lGZWF0dXJlTGF5b3V0EjsKCmFjdGl2YXRpb24YDSABKA4yJy50dXJiby50cmFpbmluZy52MS5EZXBlbmRlbmN5QWN0aXZhdGlvbkIFCgNfbDJCCgoIX2Ryb3BvdXRCDgoMX3dvcmRfY3V0b2ZmQgcKBV9zZWVkIswBChlTdHJlYW1pbmdUcmFpbmluZ1Byb2dyZXNzEjAKBXN0YWdlGAEgASgOMiEudHVyYm8udHJhaW5pbmcudjEuU3RyZWFtaW5nU3RhZ2USFwoPY29tcGxldGVkX2l0ZW1zGAIgASgEEhMKC3RvdGFsX2l0ZW1zGAMgASgEEkEKDGRpc3RpbGxhdGlvbhgEIAEoCzIrLnR1cmJvLnRyYWluaW5nLnYxLlRyYWluU3RhdGljTW9kZWxQcm9ncmVzcxIMCgRsb3NzGAUgASgBIpgCCg1Db3JwdXNUcmFpbmVkEh4KFnZvY2FidWxhcnlfYXJ0aWZhY3RfaWQYASABKAkSGQoRdm9jYWJ1bGFyeV9zaGEyNTYYAiABKAkSGgoSdm9jYWJ1bGFyeV9jcmVhdGVkGAMgASgIEhgKEHZvY2FidWxhcnlfdGVybXMYBCABKAQSGQoRdm9jYWJ1bGFyeV9uZ3JhbXMYBSABKAQSNAoFbW9kZWwYBiABKAsyJS50dXJiby50cmFpbmluZy52MS5UcmFpbmVkU3RhdGljTW9kZWwSEgoKaW5kZXhfbmFtZRgHIAEoCRIZChFpbmRleGVkX2RvY3VtZW50cxgIIAEoBBIWCg5pbmRleGVkX2NodW5rcxgJIAEoBCKCAQoWVHJhaW5lZE5ldXJhbENvbXBvbmVudBI5Cgljb21wb25lbnQYASABKA4yJi50dXJiby50cmFpbmluZy52MS5OZXVyYWxDb21wb25lbnRLaW5kEg8KB3NhbXBsZXMYAiABKAQSDAoEc2l6ZRgDIAEoBBIOCgZzaGEyNTYYBCABKAki6gEKF1N0cmVhbWluZ1RyYWluaW5nVXBkYXRlEkAKCHByb2dyZXNzGAEgASgLMiwudHVyYm8udHJhaW5pbmcudjEuU3RyZWFtaW5nVHJhaW5pbmdQcm9ncmVzc0gAEg8KBW1vZGVsGAIgASgMSAASMgoGY29ycHVzGAMgASgLMiAudHVyYm8udHJhaW5pbmcudjEuQ29ycHVzVHJhaW5lZEgAEj4KCWNvbXBvbmVudBgEIAEoCzIpLnR1cmJvLnRyYWluaW5nLnYxLlRyYWluZWROZXVyYWxDb21wb25lbnRIAEIICgZ1cGRhdGUqoQEKDFNvdXJjZVNpZ25JbhIeChpTT1VSQ0VfU0lHTl9JTl9VTlNQRUNJRklFRBAAEh4KGlNPVVJDRV9TSUdOX0lOX0VOVklST05NRU5UEAESGQoVU09VUkNFX1NJR05fSU5fR09PR0xFEAISGgoWU09VUkNFX1NJR05fSU5fQVBJX0tFWRADEhoKFlNPVVJDRV9TSUdOX0lOX1MzX0tFWVMQBCqiAQoMSW5zdGFsbFN0YWdlEh0KGUlOU1RBTExfU1RBR0VfVU5TUEVDSUZJRUQQABIaChZJTlNUQUxMX1NUQUdFX0FETUlUVEVEEAESHQoZSU5TVEFMTF9TVEFHRV9ET1dOTE9BRElORxACEhwKGElOU1RBTExfU1RBR0VfRE9XTkxPQURFRBADEhoKFklOU1RBTExfU1RBR0VfVkVSSUZJRUQQBCpXCgtTdGF0aWNEdHlwZRIcChhTVEFUSUNfRFRZUEVfVU5TUEVDSUZJRUQQABIUChBTVEFUSUNfRFRZUEVfRjMyEAESFAoQU1RBVElDX0RUWVBFX0YxNhACKtcBCgpUcmFpblN0YWdlEhsKF1RSQUlOX1NUQUdFX1VOU1BFQ0lGSUVEEAASGAoUVFJBSU5fU1RBR0VfQURNSVRURUQQARIUChBUUkFJTl9TVEFHRV9LRVBUEAISGQoVVFJBSU5fU1RBR0VfRU1CRURESU5HEAMSFwoTVFJBSU5fU1RBR0VfUkVEVUNFRBAEEhgKFFRSQUlOX1NUQUdFX01FQVNVUkVEEAUSFgoSVFJBSU5fU1RBR0VfU0VBTEVEEAYSFgoSVFJBSU5fU1RBR0VfTE9BREVEEAcqvAIKDUNvbXBvbmVudEtpbmQSHgoaQ09NUE9ORU5UX0tJTkRfVU5TUEVDSUZJRUQQABIkCiBDT01QT05FTlRfS0lORF9TRU5URU5DRV9ERVRFQ1RPUhABEhwKGENPTVBPTkVOVF9LSU5EX1RPS0VOSVpFUhACEh0KGUNPTVBPTkVOVF9LSU5EX1BPU19UQUdHRVIQAxIdChlDT01QT05FTlRfS0lORF9MRU1NQVRJWkVSEAQSGgoWQ09NUE9ORU5UX0tJTkRfQ0hVTktFUhAFEh4KGkNPTVBPTkVOVF9LSU5EX05BTUVfRklOREVSEAYSJwojQ09NUE9ORU5UX0tJTkRfRE9DVU1FTlRfQ0FURUdPUklaRVIQBxIkCiBDT01QT05FTlRfS0lORF9MQU5HVUFHRV9ERVRFQ1RPUhAIKqYBCg5Db21wb25lbnRTdGFnZRIfChtDT01QT05FTlRfU1RBR0VfVU5TUEVDSUZJRUQQABIcChhDT01QT05FTlRfU1RBR0VfQURNSVRURUQQARIYChRDT01QT05FTlRfU1RBR0VfUkVBRBACEh0KGUNPTVBPTkVOVF9TVEFHRV9JVEVSQVRJT04QAxIcChhDT01QT05FTlRfU1RBR0VfUEFDS0FHRUQQBCpdChJDb3JwdXNJbmRleFN0b3JhZ2USIQodQ09SUFVTX0lOREVYX1NUT1JBR0VfRkxBVF9GMzIQABIkCiBDT1JQVVNfSU5ERVhfU1RPUkFHRV9UVVJCT19RVUFOVBABKmkKE05ldXJhbENvbXBvbmVudEtpbmQSJQohTkVVUkFMX0NPTVBPTkVOVF9LSU5EX1VOU1BFQ0lGSUVEEAASKwonTkVVUkFMX0NPTVBPTkVOVF9LSU5EX0RFUEVOREVOQ1lfUEFSU0VSEAEqPgoMQ29ubGx1VGFnc2V0EhYKEkNPTkxMVV9UQUdTRVRfVVBPUxAAEhYKEkNPTkxMVV9UQUdTRVRfWFBPUxABKnIKF0RlcGVuZGVuY3lGZWF0dXJlTGF5b3V0Ei0KKURFUEVOREVOQ1lfRkVBVFVSRV9MQVlPVVRfQ0hFTl9NQU5OSU5HXzE4EAASKAokREVQRU5ERU5DWV9GRUFUVVJFX0xBWU9VVF9DT01QQUNUXzE0EAEqVgoURGVwZW5kZW5jeUFjdGl2YXRpb24SHgoaREVQRU5ERU5DWV9BQ1RJVkFUSU9OX0NVQkUQABIeChpERVBFTkRFTkNZX0FDVElWQVRJT05fUkVMVRABKs0CCg5TdHJlYW1pbmdTdGFnZRIfChtTVFJFQU1JTkdfU1RBR0VfVU5TUEVDSUZJRUQQABIcChhTVFJFQU1JTkdfU1RBR0VfQURNSVRURUQQARIdChlTVFJFQU1JTkdfU1RBR0VfQU5BTFlaSU5HEAISJwojU1RSRUFNSU5HX1NUQUdFX0xFQVJOSU5HX1ZPQ0FCVUxBUlkQAxIkCiBTVFJFQU1JTkdfU1RBR0VfRElTVElMTElOR19NT0RFTBAEEhwKGFNUUkVBTUlOR19TVEFHRV9JTkRFWElORxAFEh0KGVNUUkVBTUlOR19TVEFHRV9DT01QTEVURUQQBhIYChRTVFJFQU1JTkdfU1RBR0VfUkVBRBAHEhkKFVNUUkVBTUlOR19TVEFHRV9FUE9DSBAIEhwKGFNUUkVBTUlOR19TVEFHRV9QQUNLQUdFRBAJMrIMChNUdXJib0NhdGFsb2dTZXJ2aWNlEmsKEExpc3RNb2RlbENhdGFsb2cSKi50dXJiby50cmFpbmluZy52MS5MaXN0TW9kZWxDYXRhbG9nUmVxdWVzdBorLnR1cmJvLnRyYWluaW5nLnYxLkxpc3RNb2RlbENhdGFsb2dSZXNwb25zZRJ0ChNMaXN0SW5zdGFsbGVkTW9kZWxzEi0udHVyYm8udHJhaW5pbmcudjEuTGlzdEluc3RhbGxlZE1vZGVsc1JlcXVlc3QaLi50dXJiby50cmFpbmluZy52MS5MaXN0SW5zdGFsbGVkTW9kZWxzUmVzcG9uc2USgAEKF1JlY29yZExpY2VuY2VBY2NlcHRhbmNlEjEudHVyYm8udHJhaW5pbmcudjEuUmVjb3JkTGljZW5jZUFjY2VwdGFuY2VSZXF1ZXN0GjIudHVyYm8udHJhaW5pbmcudjEuUmVjb3JkTGljZW5jZUFjY2VwdGFuY2VSZXNwb25zZRJfCgxJbnN0YWxsTW9kZWwSJi50dXJiby50cmFpbmluZy52MS5JbnN0YWxsTW9kZWxSZXF1ZXN0GiUudHVyYm8udHJhaW5pbmcudjEuSW5zdGFsbE1vZGVsVXBkYXRlMAESYgoNRGVzY3JpYmVNb2RlbBInLnR1cmJvLnRyYWluaW5nLnYxLkRlc2NyaWJlTW9kZWxSZXF1ZXN0GigudHVyYm8udHJhaW5pbmcudjEuRGVzY3JpYmVNb2RlbFJlc3BvbnNlEl8KDFJlc29sdmVNb2RlbBImLnR1cmJvLnRyYWluaW5nLnYxLlJlc29sdmVNb2RlbFJlcXVlc3QaJy50dXJiby50cmFpbmluZy52MS5SZXNvbHZlTW9kZWxSZXNwb25zZRJdCg1SZWFkTW9kZWxGaWxlEicudHVyYm8udHJhaW5pbmcudjEuUmVhZE1vZGVsRmlsZVJlcXVlc3QaIS50dXJiby50cmFpbmluZy52MS5Nb2RlbEZpbGVDaHVuazABEoABChdSZXZva2VMaWNlbmNlQWNjZXB0YW5jZRIxLnR1cmJvLnRyYWluaW5nLnYxLlJldm9rZUxpY2VuY2VBY2NlcHRhbmNlUmVxdWVzdBoyLnR1cmJvLnRyYWluaW5nLnYxLlJldm9rZUxpY2VuY2VBY2NlcHRhbmNlUmVzcG9uc2USfQoWTGlzdExpY2VuY2VBY2NlcHRhbmNlcxIwLnR1cmJvLnRyYWluaW5nLnYxLkxpc3RMaWNlbmNlQWNjZXB0YW5jZXNSZXF1ZXN0GjEudHVyYm8udHJhaW5pbmcudjEuTGlzdExpY2VuY2VBY2NlcHRhbmNlc1Jlc3BvbnNlEmsKEExpc3RNb2RlbFNvdXJjZXMSKi50dXJiby50cmFpbmluZy52MS5MaXN0TW9kZWxTb3VyY2VzUmVxdWVzdBorLnR1cmJvLnRyYWluaW5nLnYxLkxpc3RNb2RlbFNvdXJjZXNSZXNwb25zZRJ0ChNSZWdpc3Rlck1vZGVsU291cmNlEi0udHVyYm8udHJhaW5pbmcudjEuUmVnaXN0ZXJNb2RlbFNvdXJjZVJlcXVlc3QaLi50dXJiby50cmFpbmluZy52MS5SZWdpc3Rlck1vZGVsU291cmNlUmVzcG9uc2USbgoRUmVtb3ZlTW9kZWxTb3VyY2USKy50dXJiby50cmFpbmluZy52MS5SZW1vdmVNb2RlbFNvdXJjZVJlcXVlc3QaLC50dXJiby50cmFpbmluZy52MS5SZW1vdmVNb2RlbFNvdXJjZVJlc3BvbnNlEmsKEFN0YXJ0RHJpdmVTaWduSW4SKi50dXJiby50cmFpbmluZy52MS5TdGFydERyaXZlU2lnbkluUmVxdWVzdBorLnR1cmJvLnRyYWluaW5nLnYxLlN0YXJ0RHJpdmVTaWduSW5SZXNwb25zZRJuChFGaW5pc2hEcml2ZVNpZ25JbhIrLnR1cmJvLnRyYWluaW5nLnYxLkZpbmlzaERyaXZlU2lnbkluUmVxdWVzdBosLnR1cmJvLnRyYWluaW5nLnYxLkZpbmlzaERyaXZlU2lnbkluUmVzcG9uc2UynAUKFFR1cmJvVHJhaW5pbmdTZXJ2aWNlEl8KDExpc3RUZWFjaGVycxImLnR1cmJvLnRyYWluaW5nLnYxLkxpc3RUZWFjaGVyc1JlcXVlc3QaJy50dXJiby50cmFpbmluZy52MS5MaXN0VGVhY2hlcnNSZXNwb25zZRJrChBUcmFpblN0YXRpY01vZGVsEioudHVyYm8udHJhaW5pbmcudjEuVHJhaW5TdGF0aWNNb2RlbFJlcXVlc3QaKS50dXJiby50cmFpbmluZy52MS5UcmFpblN0YXRpY01vZGVsVXBkYXRlMAESawoQTGlzdFN0YXRpY01vZGVscxIqLnR1cmJvLnRyYWluaW5nLnYxLkxpc3RTdGF0aWNNb2RlbHNSZXF1ZXN0GisudHVyYm8udHJhaW5pbmcudjEuTGlzdFN0YXRpY01vZGVsc1Jlc3BvbnNlEm4KEURlbGV0ZVN0YXRpY01vZGVsEisudHVyYm8udHJhaW5pbmcudjEuRGVsZXRlU3RhdGljTW9kZWxSZXF1ZXN0GiwudHVyYm8udHJhaW5pbmcudjEuRGVsZXRlU3RhdGljTW9kZWxSZXNwb25zZRJnCg5UcmFpbkNvbXBvbmVudBIoLnR1cmJvLnRyYWluaW5nLnYxLlRyYWluQ29tcG9uZW50UmVxdWVzdBonLnR1cmJvLnRyYWluaW5nLnYxLlRyYWluQ29tcG9uZW50VXBkYXRlKAEwARJwChFTdHJlYW1pbmdUcmFpbmluZxIrLnR1cmJvLnRyYWluaW5nLnYxLlN0cmVhbWluZ1RyYWluaW5nUmVxdWVzdBoqLnR1cmJvLnRyYWluaW5nLnYxLlN0cmVhbWluZ1RyYWluaW5nVXBkYXRlKAEwAWIGcHJvdG8z");
-var InstallStage = /* @__PURE__ */ ((InstallStage2) => {
-  InstallStage2[InstallStage2["UNSPECIFIED"] = 0] = "UNSPECIFIED";
-  InstallStage2[InstallStage2["ADMITTED"] = 1] = "ADMITTED";
-  InstallStage2[InstallStage2["DOWNLOADING"] = 2] = "DOWNLOADING";
-  InstallStage2[InstallStage2["DOWNLOADED"] = 3] = "DOWNLOADED";
-  InstallStage2[InstallStage2["VERIFIED"] = 4] = "VERIFIED";
-  return InstallStage2;
-})(InstallStage || {});
-var TrainStage = /* @__PURE__ */ ((TrainStage2) => {
-  TrainStage2[TrainStage2["UNSPECIFIED"] = 0] = "UNSPECIFIED";
-  TrainStage2[TrainStage2["ADMITTED"] = 1] = "ADMITTED";
-  TrainStage2[TrainStage2["KEPT"] = 2] = "KEPT";
-  TrainStage2[TrainStage2["EMBEDDING"] = 3] = "EMBEDDING";
-  TrainStage2[TrainStage2["REDUCED"] = 4] = "REDUCED";
-  TrainStage2[TrainStage2["MEASURED"] = 5] = "MEASURED";
-  TrainStage2[TrainStage2["SEALED"] = 6] = "SEALED";
-  TrainStage2[TrainStage2["LOADED"] = 7] = "LOADED";
-  return TrainStage2;
-})(TrainStage || {});
-var TurboCatalogService = /* @__PURE__ */ serviceDesc(file_turbo_training, 0);
-var TurboTrainingService = /* @__PURE__ */ serviceDesc(file_turbo_training, 1);
+var file_turbo_training, ListModelCatalogRequestSchema, ListModelCatalogResponseSchema, InstallStage, TrainStage, TurboCatalogService, TurboTrainingService;
+var init_turbo_training_pb = __esm({
+  "demo/web/src/gen/turbo_training_pb.ts"() {
+    "use strict";
+    init_codegenv2();
+    file_turbo_training = /* @__PURE__ */ fileDesc("ChR0dXJib190cmFpbmluZy5wcm90bxIRdHVyYm8udHJhaW5pbmcudjEiXgoLTW9kZWxTb3VyY2USDAoEbmFtZRgBIAEoCRIPCgdhZGRyZXNzGAIgASgJEjAKB3NpZ25faW4YAyABKA4yHy50dXJiby50cmFpbmluZy52MS5Tb3VyY2VTaWduSW4iJwoXTGlzdE1vZGVsU291cmNlc1JlcXVlc3QSDAoEdXNlchgBIAEoCSJ/ChhMaXN0TW9kZWxTb3VyY2VzUmVzcG9uc2USDAoEdXNlchgBIAEoCRIvCgdzb3VyY2VzGAIgAygLMh4udHVyYm8udHJhaW5pbmcudjEuTW9kZWxTb3VyY2USDQoFYWRtaW4YAyABKAgSFQoNZHJpdmVfc2lnbl9pbhgEIAEoCCKGAQoaUmVnaXN0ZXJNb2RlbFNvdXJjZVJlcXVlc3QSDAoEdXNlchgBIAEoCRIMCgRuYW1lGAIgASgJEg8KB2FkZHJlc3MYAyABKAkSDwoHYXBpX2tleRgEIAEoCRIqCgdzM19rZXlzGAUgASgLMhkudHVyYm8udHJhaW5pbmcudjEuUzNLZXlzInMKBlMzS2V5cxIVCg1hY2Nlc3Nfa2V5X2lkGAEgASgJEhkKEXNlY3JldF9hY2Nlc3Nfa2V5GAIgASgJEhUKDXNlc3Npb25fdG9rZW4YAyABKAkSDgoGcmVnaW9uGAQgASgJEhAKCGVuZHBvaW50GAUgASgJIlsKG1JlZ2lzdGVyTW9kZWxTb3VyY2VSZXNwb25zZRIMCgR1c2VyGAEgASgJEi4KBnNvdXJjZRgCIAEoCzIeLnR1cmJvLnRyYWluaW5nLnYxLk1vZGVsU291cmNlIjYKGFJlbW92ZU1vZGVsU291cmNlUmVxdWVzdBIMCgR1c2VyGAEgASgJEgwKBG5hbWUYAiABKAkiQQoZUmVtb3ZlTW9kZWxTb3VyY2VSZXNwb25zZRIMCgR1c2VyGAEgASgJEhYKDndhc19yZWdpc3RlcmVkGAIgASgIIkYKF1N0YXJ0RHJpdmVTaWduSW5SZXF1ZXN0EgwKBHVzZXIYASABKAkSDAoEbmFtZRgCIAEoCRIPCgdhZGRyZXNzGAMgASgJIlQKGFN0YXJ0RHJpdmVTaWduSW5SZXNwb25zZRIVCg1hdXRob3JpemVfdXJsGAEgASgJEg0KBXN0YXRlGAIgASgJEhIKCmV4cGlyZXNfaW4YAyABKA0iRQoYRmluaXNoRHJpdmVTaWduSW5SZXF1ZXN0EgwKBHVzZXIYASABKAkSDQoFc3RhdGUYAiABKAkSDAoEY29kZRgDIAEoCSJZChlGaW5pc2hEcml2ZVNpZ25JblJlc3BvbnNlEgwKBHVzZXIYASABKAkSLgoGc291cmNlGAIgASgLMh4udHVyYm8udHJhaW5pbmcudjEuTW9kZWxTb3VyY2UiLQoMTGljZW5jZVRlcm1zEg8KB2xpY2VuY2UYASABKAkSDAoEdGV4dBgCIAEoCSJGCg5UcmFpbmluZ1NvdXJjZRIMCgRuYW1lGAEgASgJEg8KB2xpY2VuY2UYAiABKAkSFQoNbGljZW5jZV90ZXJtcxgDIAEoCSKqAQoLQ2F0YWxvZ0ZpbGUSDAoEcGF0aBgBIAEoCRILCgN1cmwYAiABKAkSDAoEc2l6ZRgDIAEoBBIOCgZzaGEyNTYYBCABKAkSDgoGc2hhNTEyGAUgASgJEhMKC2NvbXByZXNzaW9uGAYgASgJEhYKDmRvd25sb2FkX2J5dGVzGAcgASgEEhcKD2Rvd25sb2FkX3NoYTI1NhgIIAEoCRIMCgRhbHNvGAkgAygJIrgDCgxDYXRhbG9nRW50cnkSCgoCaWQYASABKAkSDAoEa2luZBgCIAEoCRIRCgljb21wb25lbnQYAyABKAkSEAoIbGFuZ3VhZ2UYBCABKAkSDgoGZm9ybWF0GAUgASgJEg8KB3ZlcnNpb24YBiABKAkSDwoHbGljZW5jZRgHIAEoCRIVCg1saWNlbmNlX3Rlcm1zGAggASgJEhUKDWxpY2VuY2VfY2xhc3MYCSABKAkSEwoLYXR0cmlidXRpb24YCiABKAkSNQoKdHJhaW5lZF9vbhgLIAMoCzIhLnR1cmJvLnRyYWluaW5nLnYxLlRyYWluaW5nU291cmNlEi0KBWZpbGVzGAwgAygLMh4udHVyYm8udHJhaW5pbmcudjEuQ2F0YWxvZ0ZpbGUSEwoLdG90YWxfYnl0ZXMYDSABKAQSLgoFdGVybXMYDiADKAsyHy50dXJiby50cmFpbmluZy52MS5MaWNlbmNlVGVybXMSNgoNbWlzc2luZ190ZXJtcxgPIAMoCzIfLnR1cmJvLnRyYWluaW5nLnYxLkxpY2VuY2VUZXJtcxIRCglpbnN0YWxsZWQYECABKAgiRwoXTGlzdE1vZGVsQ2F0YWxvZ1JlcXVlc3QSDAoEdXNlchgBIAEoCRIMCgRraW5kGAIgASgJEhAKCGxhbmd1YWdlGAMgASgJIkwKGExpc3RNb2RlbENhdGFsb2dSZXNwb25zZRIwCgdlbnRyaWVzGAEgAygLMh8udHVyYm8udHJhaW5pbmcudjEuQ2F0YWxvZ0VudHJ5Il4KDkluc3RhbGxlZE1vZGVsEgoKAmlkGAEgASgJEg8KB3ZlcnNpb24YAiABKAkSCwoDZGlyGAMgASgJEg0KBWZpbGVzGAQgAygJEhMKC3RvdGFsX2J5dGVzGAUgASgEIhwKGkxpc3RJbnN0YWxsZWRNb2RlbHNSZXF1ZXN0IlAKG0xpc3RJbnN0YWxsZWRNb2RlbHNSZXNwb25zZRIxCgZtb2RlbHMYASADKAsyIS50dXJiby50cmFpbmluZy52MS5JbnN0YWxsZWRNb2RlbCJ4Ch5SZWNvcmRMaWNlbmNlQWNjZXB0YW5jZVJlcXVlc3QSDAoEdXNlchgBIAEoCRIPCgdsaWNlbmNlGAIgASgJEg0KBXRlcm1zGAMgASgJEhMKC2FydGlmYWN0X2lkGAQgASgJEhMKC3RleHRfc2hhMjU2GAUgASgJIncKH1JlY29yZExpY2VuY2VBY2NlcHRhbmNlUmVzcG9uc2USDAoEdXNlchgBIAEoCRIxCghhY2NlcHRlZBgCIAEoCzIfLnR1cmJvLnRyYWluaW5nLnYxLkxpY2VuY2VUZXJtcxITCgthY2NlcHRlZF9hdBgDIAEoBCJOCh5SZXZva2VMaWNlbmNlQWNjZXB0YW5jZVJlcXVlc3QSDAoEdXNlchgBIAEoCRIPCgdsaWNlbmNlGAIgASgJEg0KBXRlcm1zGAMgASgJIncKH1Jldm9rZUxpY2VuY2VBY2NlcHRhbmNlUmVzcG9uc2USDAoEdXNlchgBIAEoCRIwCgdyZXZva2VkGAIgASgLMh8udHVyYm8udHJhaW5pbmcudjEuTGljZW5jZVRlcm1zEhQKDHdhc19hY2NlcHRlZBgDIAEoCCKCAQoRTGljZW5jZUFjY2VwdGFuY2USLgoFdGVybXMYASABKAsyHy50dXJiby50cmFpbmluZy52MS5MaWNlbmNlVGVybXMSEwoLYWNjZXB0ZWRfYXQYAiABKAQSEwoLYXJ0aWZhY3RfaWQYAyABKAkSEwoLdGV4dF9zaGEyNTYYBCABKAkiLQodTGlzdExpY2VuY2VBY2NlcHRhbmNlc1JlcXVlc3QSDAoEdXNlchgBIAEoCSJ1Ch5MaXN0TGljZW5jZUFjY2VwdGFuY2VzUmVzcG9uc2USDAoEdXNlchgBIAEoCRI2CghhY2NlcHRlZBgCIAMoCzIkLnR1cmJvLnRyYWluaW5nLnYxLkxpY2VuY2VBY2NlcHRhbmNlEg0KBWFkbWluGAMgASgIIjgKE0luc3RhbGxNb2RlbFJlcXVlc3QSDAoEdXNlchgBIAEoCRITCgthcnRpZmFjdF9pZBgCIAEoCSKGAQoPSW5zdGFsbFByb2dyZXNzEi4KBXN0YWdlGAEgASgOMh8udHVyYm8udHJhaW5pbmcudjEuSW5zdGFsbFN0YWdlEhIKCmZpbGVfaW5kZXgYAiABKA0SEgoKZmlsZV9jb3VudBgDIAEoDRIMCgRwYXRoGAQgASgJEg0KBWJ5dGVzGAUgASgEIo4BChJJbnN0YWxsTW9kZWxVcGRhdGUSNgoIcHJvZ3Jlc3MYASABKAsyIi50dXJiby50cmFpbmluZy52MS5JbnN0YWxsUHJvZ3Jlc3NIABI2CglpbnN0YWxsZWQYAiABKAsyIS50dXJiby50cmFpbmluZy52MS5JbnN0YWxsZWRNb2RlbEgAQggKBnVwZGF0ZSI5ChREZXNjcmliZU1vZGVsUmVxdWVzdBIMCgR1c2VyGAEgASgJEhMKC2FydGlmYWN0X2lkGAIgASgJIkcKFURlc2NyaWJlTW9kZWxSZXNwb25zZRIuCgVlbnRyeRgBIAEoCzIfLnR1cmJvLnRyYWluaW5nLnYxLkNhdGFsb2dFbnRyeSJIChNSZXNvbHZlTW9kZWxSZXF1ZXN0Eg4KBnNoYTI1NhgBIAEoCRITCgthcnRpZmFjdF9pZBgCIAEoCRIMCgR1c2VyGAMgASgJIlQKFFJlc29sdmVNb2RlbFJlc3BvbnNlEi4KBWVudHJ5GAEgASgLMh8udHVyYm8udHJhaW5pbmcudjEuQ2F0YWxvZ0VudHJ5EgwKBHBhdGgYAiABKAkiVwoUUmVhZE1vZGVsRmlsZVJlcXVlc3QSDAoEdXNlchgBIAEoCRITCgthcnRpZmFjdF9pZBgCIAEoCRIMCgRwYXRoGAMgASgJEg4KBnNoYTI1NhgEIAEoCSJZCg5Nb2RlbEZpbGVDaHVuaxIuCgRmaWxlGAEgASgLMh4udHVyYm8udHJhaW5pbmcudjEuQ2F0YWxvZ0ZpbGVIABIOCgRkYXRhGAIgASgMSABCBwoFZnJhbWUieAoHVGVhY2hlchIMCgRuYW1lGAEgASgJEhAKCG1vZGVsX2lkGAIgASgJEhAKCHJldmlzaW9uGAMgASgJEhcKD21hbmlmZXN0X3NoYTI1NhgEIAEoCRIOCgZoaWRkZW4YBSABKA0SEgoKdm9jYWJfc2l6ZRgGIAEoDSIVChNMaXN0VGVhY2hlcnNSZXF1ZXN0IkQKFExpc3RUZWFjaGVyc1Jlc3BvbnNlEiwKCHRlYWNoZXJzGAEgAygLMhoudHVyYm8udHJhaW5pbmcudjEuVGVhY2hlciL5AQoXVHJhaW5TdGF0aWNNb2RlbFJlcXVlc3QSDAoEbmFtZRgBIAEoCRIPCgd0ZWFjaGVyGAIgASgJEhAKCHBjYV9kaW1zGAMgASgNEhcKD3NpZl9jb2VmZmljaWVudBgEIAEoARItCgVkdHlwZRgFIAEoDjIeLnR1cmJvLnRyYWluaW5nLnYxLlN0YXRpY0R0eXBlEhIKCm1heF9sZW5ndGgYBiABKA0SHgoWdm9jYWJ1bGFyeV9hcnRpZmFjdF9pZBgHIAEoCRINCgV0ZXJtcxgIIAMoCRIQCghyZXZpc2lvbhgJIAEoCRIQCghzZXNzaW9ucxgKIAEoDSL2AQoYVHJhaW5TdGF0aWNNb2RlbFByb2dyZXNzEiwKBXN0YWdlGAEgASgOMh0udHVyYm8udHJhaW5pbmcudjEuVHJhaW5TdGFnZRIXCg9jb21wbGV0ZWRfaXRlbXMYAiABKAQSEwoLdG90YWxfaXRlbXMYAyABKAQSEwoLYWRkZWRfdGVybXMYBCABKAQSFQoNcmVmdXNlZF90ZXJtcxgFIAEoBBIaChJleHBsYWluZWRfdmFyaWFuY2UYBiABKAESNgoHcXVhbGl0eRgHIAEoCzIlLnR1cmJvLnRyYWluaW5nLnYxLlN0YXRpY01vZGVsUXVhbGl0eSJQChFUZWFjaGVyUHJvdmVuYW5jZRIQCghtb2RlbF9pZBgBIAEoCRIQCghyZXZpc2lvbhgCIAEoCRIXCg9tYW5pZmVzdF9zaGEyNTYYAyABKAkiWQoSU3RhdGljTW9kZWxRdWFsaXR5EhEKCWJhc2VfdG9wMRgBIAEoARITCgtzdGF0aWNfdG9wMRgCIAEoARIbChNzaW1pbGFyaXR5X3NwZWFybWFuGAMgASgBIjoKDEFydGlmYWN0RmlsZRIMCgRwYXRoGAEgASgJEgwKBHNpemUYAiABKAQSDgoGc2hhMjU2GAMgASgJIvwCChVTdGF0aWNNb2RlbERlc2NyaXB0b3ISDAoEbmFtZRgBIAEoCRIQCghtb2RlbF9pZBgCIAEoCRIQCghyZXZpc2lvbhgDIAEoCRIXCg9tYW5pZmVzdF9zaGEyNTYYBCABKAkSDAoEZGltcxgFIAEoDRISCgp2b2NhYl9zaXplGAYgASgNEhUKDWxlYXJuZWRfdGVybXMYByABKA0SDQoFZHR5cGUYCCABKAkSNQoHdGVhY2hlchgJIAEoCzIkLnR1cmJvLnRyYWluaW5nLnYxLlRlYWNoZXJQcm92ZW5hbmNlEjYKB3F1YWxpdHkYCiABKAsyJS50dXJiby50cmFpbmluZy52MS5TdGF0aWNNb2RlbFF1YWxpdHkSLgoFZmlsZXMYCyADKAsyHy50dXJiby50cmFpbmluZy52MS5BcnRpZmFjdEZpbGUSEAoIdmVyaWZpZWQYDCABKAgSDwoHcHJvYmxlbRgNIAEoCRIOCgZzZXJ2ZWQYDiABKAgiKwoLUmVmdXNlZFRlcm0SDAoEdGVybRgBIAEoCRIOCgZyZWFzb24YAiABKAki1AEKElRyYWluZWRTdGF0aWNNb2RlbBI3CgVtb2RlbBgBIAEoCzIoLnR1cmJvLnRyYWluaW5nLnYxLlN0YXRpY01vZGVsRGVzY3JpcHRvchITCgthZGRlZF90ZXJtcxgCIAMoCRI1Cg1yZWZ1c2VkX3Rlcm1zGAMgAygLMh4udHVyYm8udHJhaW5pbmcudjEuUmVmdXNlZFRlcm0SHgoWdm9jYWJ1bGFyeV9hcnRpZmFjdF9pZBgEIAEoCRIZChF2b2NhYnVsYXJ5X3NoYTI1NhgFIAEoCSKdAQoWVHJhaW5TdGF0aWNNb2RlbFVwZGF0ZRI/Cghwcm9ncmVzcxgBIAEoCzIrLnR1cmJvLnRyYWluaW5nLnYxLlRyYWluU3RhdGljTW9kZWxQcm9ncmVzc0gAEjgKB3RyYWluZWQYAiABKAsyJS50dXJiby50cmFpbmluZy52MS5UcmFpbmVkU3RhdGljTW9kZWxIAEIICgZ1cGRhdGUiGQoXTGlzdFN0YXRpY01vZGVsc1JlcXVlc3QiVAoYTGlzdFN0YXRpY01vZGVsc1Jlc3BvbnNlEjgKBm1vZGVscxgBIAMoCzIoLnR1cmJvLnRyYWluaW5nLnYxLlN0YXRpY01vZGVsRGVzY3JpcHRvciIoChhEZWxldGVTdGF0aWNNb2RlbFJlcXVlc3QSDAoEbmFtZRgBIAEoCSItChlEZWxldGVTdGF0aWNNb2RlbFJlc3BvbnNlEhAKCHVubG9hZGVkGAEgASgIIu4BChNUcmFpbkNvbXBvbmVudFN0YXJ0EjMKCWNvbXBvbmVudBgBIAEoDjIgLnR1cmJvLnRyYWluaW5nLnYxLkNvbXBvbmVudEtpbmQSEAoIbGFuZ3VhZ2UYAiABKAkSSgoKcGFyYW1ldGVycxgDIAMoCzI2LnR1cmJvLnRyYWluaW5nLnYxLlRyYWluQ29tcG9uZW50U3RhcnQuUGFyYW1ldGVyc0VudHJ5EhEKCW5hbWVfdHlwZRgEIAEoCRoxCg9QYXJhbWV0ZXJzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASJrChVUcmFpbkNvbXBvbmVudFJlcXVlc3QSNwoFc3RhcnQYASABKAsyJi50dXJiby50cmFpbmluZy52MS5UcmFpbkNvbXBvbmVudFN0YXJ0SAASEQoHc2FtcGxlcxgCIAEoDEgAQgYKBHBhcnQirwEKFlRyYWluQ29tcG9uZW50UHJvZ3Jlc3MSMAoFc3RhZ2UYASABKA4yIS50dXJiby50cmFpbmluZy52MS5Db21wb25lbnRTdGFnZRIPCgdzYW1wbGVzGAIgASgEEhEKCWl0ZXJhdGlvbhgDIAEoDRIPCgdjb3JyZWN0GAQgASgEEg4KBmV2ZW50cxgFIAEoBBIPCgdtZWFzdXJlGAYgASgJEg0KBXZhbHVlGAcgASgBInYKEFRyYWluZWRDb21wb25lbnQSMwoJY29tcG9uZW50GAEgASgOMiAudHVyYm8udHJhaW5pbmcudjEuQ29tcG9uZW50S2luZBIPCgdzYW1wbGVzGAIgASgEEgwKBHNpemUYAyABKAQSDgoGc2hhMjU2GAQgASgJIqgBChRUcmFpbkNvbXBvbmVudFVwZGF0ZRI9Cghwcm9ncmVzcxgBIAEoCzIpLnR1cmJvLnRyYWluaW5nLnYxLlRyYWluQ29tcG9uZW50UHJvZ3Jlc3NIABIPCgVtb2RlbBgCIAEoDEgAEjYKB3RyYWluZWQYAyABKAsyIy50dXJiby50cmFpbmluZy52MS5UcmFpbmVkQ29tcG9uZW50SABCCAoGdXBkYXRlIqgBChhTdHJlYW1pbmdUcmFpbmluZ1JlcXVlc3QSOgoFc3RhcnQYASABKAsyKS50dXJiby50cmFpbmluZy52MS5TdHJlYW1pbmdUcmFpbmluZ1N0YXJ0SAASNQoIZG9jdW1lbnQYAiABKAsyIS50dXJiby50cmFpbmluZy52MS5Db3JwdXNEb2N1bWVudEgAEhEKB3NhbXBsZXMYAyABKAxIAEIGCgRwYXJ0IpUBChZTdHJlYW1pbmdUcmFpbmluZ1N0YXJ0EjMKBmNvcnB1cxgBIAEoCzIhLnR1cmJvLnRyYWluaW5nLnYxLkNvcnB1c1RyYWluaW5nSAASPwoJY29tcG9uZW50GAIgASgLMioudHVyYm8udHJhaW5pbmcudjEuTmV1cmFsQ29tcG9uZW50VHJhaW5pbmdIAEIFCgNqb2IiLgoOQ29ycHVzRG9jdW1lbnQSDgoGZG9jX2lkGAEgASgJEgwKBHRleHQYAiABKAkiswEKDkNvcnB1c1RyYWluaW5nEjcKCnZvY2FidWxhcnkYASABKAsyIy50dXJiby50cmFpbmluZy52MS5Db3JwdXNWb2NhYnVsYXJ5EjkKBW1vZGVsGAIgASgLMioudHVyYm8udHJhaW5pbmcudjEuVHJhaW5TdGF0aWNNb2RlbFJlcXVlc3QSLQoFaW5kZXgYAyABKAsyHi50dXJiby50cmFpbmluZy52MS5Db3JwdXNJbmRleCL5AQoQQ29ycHVzVm9jYWJ1bGFyeRIaChJtaW5fdGVybV9mcmVxdWVuY3kYASABKA0SEQoJbWF4X3Rlcm1zGAIgASgNEhEKCWxvd2VyY2FzZRgDIAEoCBIYChBmaWx0ZXJfc3RvcHdvcmRzGAQgASgIEhYKDmluY2x1ZGVfbmdyYW1zGAUgASgIEhYKDm1pbl9uZ3JhbV9zaXplGAYgASgNEhYKDm1heF9uZ3JhbV9zaXplGAcgASgNEg8KB21pbl9wbWkYCCABKAESHgoWZGljdGlvbmFyeV9hcnRpZmFjdF9pZBgJIAEoCRIQCghsYW5ndWFnZRgKIAEoCSK8AQoLQ29ycHVzSW5kZXgSEgoKaW5kZXhfbmFtZRgBIAEoCRI2CgdzdG9yYWdlGAIgASgOMiUudHVyYm8udHJhaW5pbmcudjEuQ29ycHVzSW5kZXhTdG9yYWdlEhIKCnF1YW50X2JpdHMYAyABKA0SFwoPcXVhbnRfY2FsaWJyYXRlGAQgASgIEhcKD2NvbGxlY3Rpb25fbmFtZRgFIAEoCRIbChNjaHVua19idWRnZXRfdG9rZW5zGAYgASgNIuYDChdOZXVyYWxDb21wb25lbnRUcmFpbmluZxI5Cgljb21wb25lbnQYASABKA4yJi50dXJiby50cmFpbmluZy52MS5OZXVyYWxDb21wb25lbnRLaW5kEi8KBnRhZ3NldBgCIAEoDjIfLnR1cmJvLnRyYWluaW5nLnYxLkNvbmxsdVRhZ3NldBIWCg5lbWJlZGRpbmdfc2l6ZRgDIAEoDRITCgtoaWRkZW5fc2l6ZRgEIAEoDRIOCgZlcG9jaHMYBSABKA0SEgoKYmF0Y2hfc2l6ZRgGIAEoDRIVCg1sZWFybmluZ19yYXRlGAcgASgBEg8KAmwyGAggASgBSACIAQESFAoHZHJvcG91dBgJIAEoAUgBiAEBEhgKC3dvcmRfY3V0b2ZmGAogASgNSAKIAQESEQoEc2VlZBgLIAEoA0gDiAEBEjoKBmxheW91dBgMIAEoDjIqLnR1cmJvLnRyYWluaW5nLnYxLkRlcGVuZGVuY3lGZWF0dXJlTGF5b3V0EjsKCmFjdGl2YXRpb24YDSABKA4yJy50dXJiby50cmFpbmluZy52MS5EZXBlbmRlbmN5QWN0aXZhdGlvbkIFCgNfbDJCCgoIX2Ryb3BvdXRCDgoMX3dvcmRfY3V0b2ZmQgcKBV9zZWVkIswBChlTdHJlYW1pbmdUcmFpbmluZ1Byb2dyZXNzEjAKBXN0YWdlGAEgASgOMiEudHVyYm8udHJhaW5pbmcudjEuU3RyZWFtaW5nU3RhZ2USFwoPY29tcGxldGVkX2l0ZW1zGAIgASgEEhMKC3RvdGFsX2l0ZW1zGAMgASgEEkEKDGRpc3RpbGxhdGlvbhgEIAEoCzIrLnR1cmJvLnRyYWluaW5nLnYxLlRyYWluU3RhdGljTW9kZWxQcm9ncmVzcxIMCgRsb3NzGAUgASgBIpgCCg1Db3JwdXNUcmFpbmVkEh4KFnZvY2FidWxhcnlfYXJ0aWZhY3RfaWQYASABKAkSGQoRdm9jYWJ1bGFyeV9zaGEyNTYYAiABKAkSGgoSdm9jYWJ1bGFyeV9jcmVhdGVkGAMgASgIEhgKEHZvY2FidWxhcnlfdGVybXMYBCABKAQSGQoRdm9jYWJ1bGFyeV9uZ3JhbXMYBSABKAQSNAoFbW9kZWwYBiABKAsyJS50dXJiby50cmFpbmluZy52MS5UcmFpbmVkU3RhdGljTW9kZWwSEgoKaW5kZXhfbmFtZRgHIAEoCRIZChFpbmRleGVkX2RvY3VtZW50cxgIIAEoBBIWCg5pbmRleGVkX2NodW5rcxgJIAEoBCKCAQoWVHJhaW5lZE5ldXJhbENvbXBvbmVudBI5Cgljb21wb25lbnQYASABKA4yJi50dXJiby50cmFpbmluZy52MS5OZXVyYWxDb21wb25lbnRLaW5kEg8KB3NhbXBsZXMYAiABKAQSDAoEc2l6ZRgDIAEoBBIOCgZzaGEyNTYYBCABKAki6gEKF1N0cmVhbWluZ1RyYWluaW5nVXBkYXRlEkAKCHByb2dyZXNzGAEgASgLMiwudHVyYm8udHJhaW5pbmcudjEuU3RyZWFtaW5nVHJhaW5pbmdQcm9ncmVzc0gAEg8KBW1vZGVsGAIgASgMSAASMgoGY29ycHVzGAMgASgLMiAudHVyYm8udHJhaW5pbmcudjEuQ29ycHVzVHJhaW5lZEgAEj4KCWNvbXBvbmVudBgEIAEoCzIpLnR1cmJvLnRyYWluaW5nLnYxLlRyYWluZWROZXVyYWxDb21wb25lbnRIAEIICgZ1cGRhdGUqoQEKDFNvdXJjZVNpZ25JbhIeChpTT1VSQ0VfU0lHTl9JTl9VTlNQRUNJRklFRBAAEh4KGlNPVVJDRV9TSUdOX0lOX0VOVklST05NRU5UEAESGQoVU09VUkNFX1NJR05fSU5fR09PR0xFEAISGgoWU09VUkNFX1NJR05fSU5fQVBJX0tFWRADEhoKFlNPVVJDRV9TSUdOX0lOX1MzX0tFWVMQBCqiAQoMSW5zdGFsbFN0YWdlEh0KGUlOU1RBTExfU1RBR0VfVU5TUEVDSUZJRUQQABIaChZJTlNUQUxMX1NUQUdFX0FETUlUVEVEEAESHQoZSU5TVEFMTF9TVEFHRV9ET1dOTE9BRElORxACEhwKGElOU1RBTExfU1RBR0VfRE9XTkxPQURFRBADEhoKFklOU1RBTExfU1RBR0VfVkVSSUZJRUQQBCpXCgtTdGF0aWNEdHlwZRIcChhTVEFUSUNfRFRZUEVfVU5TUEVDSUZJRUQQABIUChBTVEFUSUNfRFRZUEVfRjMyEAESFAoQU1RBVElDX0RUWVBFX0YxNhACKtcBCgpUcmFpblN0YWdlEhsKF1RSQUlOX1NUQUdFX1VOU1BFQ0lGSUVEEAASGAoUVFJBSU5fU1RBR0VfQURNSVRURUQQARIUChBUUkFJTl9TVEFHRV9LRVBUEAISGQoVVFJBSU5fU1RBR0VfRU1CRURESU5HEAMSFwoTVFJBSU5fU1RBR0VfUkVEVUNFRBAEEhgKFFRSQUlOX1NUQUdFX01FQVNVUkVEEAUSFgoSVFJBSU5fU1RBR0VfU0VBTEVEEAYSFgoSVFJBSU5fU1RBR0VfTE9BREVEEAcqvAIKDUNvbXBvbmVudEtpbmQSHgoaQ09NUE9ORU5UX0tJTkRfVU5TUEVDSUZJRUQQABIkCiBDT01QT05FTlRfS0lORF9TRU5URU5DRV9ERVRFQ1RPUhABEhwKGENPTVBPTkVOVF9LSU5EX1RPS0VOSVpFUhACEh0KGUNPTVBPTkVOVF9LSU5EX1BPU19UQUdHRVIQAxIdChlDT01QT05FTlRfS0lORF9MRU1NQVRJWkVSEAQSGgoWQ09NUE9ORU5UX0tJTkRfQ0hVTktFUhAFEh4KGkNPTVBPTkVOVF9LSU5EX05BTUVfRklOREVSEAYSJwojQ09NUE9ORU5UX0tJTkRfRE9DVU1FTlRfQ0FURUdPUklaRVIQBxIkCiBDT01QT05FTlRfS0lORF9MQU5HVUFHRV9ERVRFQ1RPUhAIKqYBCg5Db21wb25lbnRTdGFnZRIfChtDT01QT05FTlRfU1RBR0VfVU5TUEVDSUZJRUQQABIcChhDT01QT05FTlRfU1RBR0VfQURNSVRURUQQARIYChRDT01QT05FTlRfU1RBR0VfUkVBRBACEh0KGUNPTVBPTkVOVF9TVEFHRV9JVEVSQVRJT04QAxIcChhDT01QT05FTlRfU1RBR0VfUEFDS0FHRUQQBCpdChJDb3JwdXNJbmRleFN0b3JhZ2USIQodQ09SUFVTX0lOREVYX1NUT1JBR0VfRkxBVF9GMzIQABIkCiBDT1JQVVNfSU5ERVhfU1RPUkFHRV9UVVJCT19RVUFOVBABKmkKE05ldXJhbENvbXBvbmVudEtpbmQSJQohTkVVUkFMX0NPTVBPTkVOVF9LSU5EX1VOU1BFQ0lGSUVEEAASKwonTkVVUkFMX0NPTVBPTkVOVF9LSU5EX0RFUEVOREVOQ1lfUEFSU0VSEAEqPgoMQ29ubGx1VGFnc2V0EhYKEkNPTkxMVV9UQUdTRVRfVVBPUxAAEhYKEkNPTkxMVV9UQUdTRVRfWFBPUxABKnIKF0RlcGVuZGVuY3lGZWF0dXJlTGF5b3V0Ei0KKURFUEVOREVOQ1lfRkVBVFVSRV9MQVlPVVRfQ0hFTl9NQU5OSU5HXzE4EAASKAokREVQRU5ERU5DWV9GRUFUVVJFX0xBWU9VVF9DT01QQUNUXzE0EAEqVgoURGVwZW5kZW5jeUFjdGl2YXRpb24SHgoaREVQRU5ERU5DWV9BQ1RJVkFUSU9OX0NVQkUQABIeChpERVBFTkRFTkNZX0FDVElWQVRJT05fUkVMVRABKs0CCg5TdHJlYW1pbmdTdGFnZRIfChtTVFJFQU1JTkdfU1RBR0VfVU5TUEVDSUZJRUQQABIcChhTVFJFQU1JTkdfU1RBR0VfQURNSVRURUQQARIdChlTVFJFQU1JTkdfU1RBR0VfQU5BTFlaSU5HEAISJwojU1RSRUFNSU5HX1NUQUdFX0xFQVJOSU5HX1ZPQ0FCVUxBUlkQAxIkCiBTVFJFQU1JTkdfU1RBR0VfRElTVElMTElOR19NT0RFTBAEEhwKGFNUUkVBTUlOR19TVEFHRV9JTkRFWElORxAFEh0KGVNUUkVBTUlOR19TVEFHRV9DT01QTEVURUQQBhIYChRTVFJFQU1JTkdfU1RBR0VfUkVBRBAHEhkKFVNUUkVBTUlOR19TVEFHRV9FUE9DSBAIEhwKGFNUUkVBTUlOR19TVEFHRV9QQUNLQUdFRBAJMrIMChNUdXJib0NhdGFsb2dTZXJ2aWNlEmsKEExpc3RNb2RlbENhdGFsb2cSKi50dXJiby50cmFpbmluZy52MS5MaXN0TW9kZWxDYXRhbG9nUmVxdWVzdBorLnR1cmJvLnRyYWluaW5nLnYxLkxpc3RNb2RlbENhdGFsb2dSZXNwb25zZRJ0ChNMaXN0SW5zdGFsbGVkTW9kZWxzEi0udHVyYm8udHJhaW5pbmcudjEuTGlzdEluc3RhbGxlZE1vZGVsc1JlcXVlc3QaLi50dXJiby50cmFpbmluZy52MS5MaXN0SW5zdGFsbGVkTW9kZWxzUmVzcG9uc2USgAEKF1JlY29yZExpY2VuY2VBY2NlcHRhbmNlEjEudHVyYm8udHJhaW5pbmcudjEuUmVjb3JkTGljZW5jZUFjY2VwdGFuY2VSZXF1ZXN0GjIudHVyYm8udHJhaW5pbmcudjEuUmVjb3JkTGljZW5jZUFjY2VwdGFuY2VSZXNwb25zZRJfCgxJbnN0YWxsTW9kZWwSJi50dXJiby50cmFpbmluZy52MS5JbnN0YWxsTW9kZWxSZXF1ZXN0GiUudHVyYm8udHJhaW5pbmcudjEuSW5zdGFsbE1vZGVsVXBkYXRlMAESYgoNRGVzY3JpYmVNb2RlbBInLnR1cmJvLnRyYWluaW5nLnYxLkRlc2NyaWJlTW9kZWxSZXF1ZXN0GigudHVyYm8udHJhaW5pbmcudjEuRGVzY3JpYmVNb2RlbFJlc3BvbnNlEl8KDFJlc29sdmVNb2RlbBImLnR1cmJvLnRyYWluaW5nLnYxLlJlc29sdmVNb2RlbFJlcXVlc3QaJy50dXJiby50cmFpbmluZy52MS5SZXNvbHZlTW9kZWxSZXNwb25zZRJdCg1SZWFkTW9kZWxGaWxlEicudHVyYm8udHJhaW5pbmcudjEuUmVhZE1vZGVsRmlsZVJlcXVlc3QaIS50dXJiby50cmFpbmluZy52MS5Nb2RlbEZpbGVDaHVuazABEoABChdSZXZva2VMaWNlbmNlQWNjZXB0YW5jZRIxLnR1cmJvLnRyYWluaW5nLnYxLlJldm9rZUxpY2VuY2VBY2NlcHRhbmNlUmVxdWVzdBoyLnR1cmJvLnRyYWluaW5nLnYxLlJldm9rZUxpY2VuY2VBY2NlcHRhbmNlUmVzcG9uc2USfQoWTGlzdExpY2VuY2VBY2NlcHRhbmNlcxIwLnR1cmJvLnRyYWluaW5nLnYxLkxpc3RMaWNlbmNlQWNjZXB0YW5jZXNSZXF1ZXN0GjEudHVyYm8udHJhaW5pbmcudjEuTGlzdExpY2VuY2VBY2NlcHRhbmNlc1Jlc3BvbnNlEmsKEExpc3RNb2RlbFNvdXJjZXMSKi50dXJiby50cmFpbmluZy52MS5MaXN0TW9kZWxTb3VyY2VzUmVxdWVzdBorLnR1cmJvLnRyYWluaW5nLnYxLkxpc3RNb2RlbFNvdXJjZXNSZXNwb25zZRJ0ChNSZWdpc3Rlck1vZGVsU291cmNlEi0udHVyYm8udHJhaW5pbmcudjEuUmVnaXN0ZXJNb2RlbFNvdXJjZVJlcXVlc3QaLi50dXJiby50cmFpbmluZy52MS5SZWdpc3Rlck1vZGVsU291cmNlUmVzcG9uc2USbgoRUmVtb3ZlTW9kZWxTb3VyY2USKy50dXJiby50cmFpbmluZy52MS5SZW1vdmVNb2RlbFNvdXJjZVJlcXVlc3QaLC50dXJiby50cmFpbmluZy52MS5SZW1vdmVNb2RlbFNvdXJjZVJlc3BvbnNlEmsKEFN0YXJ0RHJpdmVTaWduSW4SKi50dXJiby50cmFpbmluZy52MS5TdGFydERyaXZlU2lnbkluUmVxdWVzdBorLnR1cmJvLnRyYWluaW5nLnYxLlN0YXJ0RHJpdmVTaWduSW5SZXNwb25zZRJuChFGaW5pc2hEcml2ZVNpZ25JbhIrLnR1cmJvLnRyYWluaW5nLnYxLkZpbmlzaERyaXZlU2lnbkluUmVxdWVzdBosLnR1cmJvLnRyYWluaW5nLnYxLkZpbmlzaERyaXZlU2lnbkluUmVzcG9uc2UynAUKFFR1cmJvVHJhaW5pbmdTZXJ2aWNlEl8KDExpc3RUZWFjaGVycxImLnR1cmJvLnRyYWluaW5nLnYxLkxpc3RUZWFjaGVyc1JlcXVlc3QaJy50dXJiby50cmFpbmluZy52MS5MaXN0VGVhY2hlcnNSZXNwb25zZRJrChBUcmFpblN0YXRpY01vZGVsEioudHVyYm8udHJhaW5pbmcudjEuVHJhaW5TdGF0aWNNb2RlbFJlcXVlc3QaKS50dXJiby50cmFpbmluZy52MS5UcmFpblN0YXRpY01vZGVsVXBkYXRlMAESawoQTGlzdFN0YXRpY01vZGVscxIqLnR1cmJvLnRyYWluaW5nLnYxLkxpc3RTdGF0aWNNb2RlbHNSZXF1ZXN0GisudHVyYm8udHJhaW5pbmcudjEuTGlzdFN0YXRpY01vZGVsc1Jlc3BvbnNlEm4KEURlbGV0ZVN0YXRpY01vZGVsEisudHVyYm8udHJhaW5pbmcudjEuRGVsZXRlU3RhdGljTW9kZWxSZXF1ZXN0GiwudHVyYm8udHJhaW5pbmcudjEuRGVsZXRlU3RhdGljTW9kZWxSZXNwb25zZRJnCg5UcmFpbkNvbXBvbmVudBIoLnR1cmJvLnRyYWluaW5nLnYxLlRyYWluQ29tcG9uZW50UmVxdWVzdBonLnR1cmJvLnRyYWluaW5nLnYxLlRyYWluQ29tcG9uZW50VXBkYXRlKAEwARJwChFTdHJlYW1pbmdUcmFpbmluZxIrLnR1cmJvLnRyYWluaW5nLnYxLlN0cmVhbWluZ1RyYWluaW5nUmVxdWVzdBoqLnR1cmJvLnRyYWluaW5nLnYxLlN0cmVhbWluZ1RyYWluaW5nVXBkYXRlKAEwAWIGcHJvdG8z");
+    ListModelCatalogRequestSchema = /* @__PURE__ */ messageDesc(file_turbo_training, 16);
+    ListModelCatalogResponseSchema = /* @__PURE__ */ messageDesc(file_turbo_training, 17);
+    InstallStage = /* @__PURE__ */ ((InstallStage2) => {
+      InstallStage2[InstallStage2["UNSPECIFIED"] = 0] = "UNSPECIFIED";
+      InstallStage2[InstallStage2["ADMITTED"] = 1] = "ADMITTED";
+      InstallStage2[InstallStage2["DOWNLOADING"] = 2] = "DOWNLOADING";
+      InstallStage2[InstallStage2["DOWNLOADED"] = 3] = "DOWNLOADED";
+      InstallStage2[InstallStage2["VERIFIED"] = 4] = "VERIFIED";
+      return InstallStage2;
+    })(InstallStage || {});
+    TrainStage = /* @__PURE__ */ ((TrainStage2) => {
+      TrainStage2[TrainStage2["UNSPECIFIED"] = 0] = "UNSPECIFIED";
+      TrainStage2[TrainStage2["ADMITTED"] = 1] = "ADMITTED";
+      TrainStage2[TrainStage2["KEPT"] = 2] = "KEPT";
+      TrainStage2[TrainStage2["EMBEDDING"] = 3] = "EMBEDDING";
+      TrainStage2[TrainStage2["REDUCED"] = 4] = "REDUCED";
+      TrainStage2[TrainStage2["MEASURED"] = 5] = "MEASURED";
+      TrainStage2[TrainStage2["SEALED"] = 6] = "SEALED";
+      TrainStage2[TrainStage2["LOADED"] = 7] = "LOADED";
+      return TrainStage2;
+    })(TrainStage || {});
+    TurboCatalogService = /* @__PURE__ */ serviceDesc(file_turbo_training, 0);
+    TurboTrainingService = /* @__PURE__ */ serviceDesc(file_turbo_training, 1);
+  }
+});
 
 // demo/web/src/gen/turbo_vocabulary_pb.ts
-var file_turbo_vocabulary = /* @__PURE__ */ fileDesc("ChZ0dXJib192b2NhYnVsYXJ5LnByb3RvEhN0dXJiby52b2NhYnVsYXJ5LnYxIh4KHExpc3REaWN0aW9uYXJ5Rm9ybWF0c1JlcXVlc3QiZgoQRGljdGlvbmFyeUZvcm1hdBIRCglmb3JtYXRfaWQYASABKAkSEwoLZGVzY3JpcHRpb24YAiABKAkSEgoKaW1wb3J0YWJsZRgDIAEoCBIWCg5uZWVkc19sYW5ndWFnZRgEIAEoCCKfAQoLU3RvcmVMaW1pdHMSDQoFc3RvcmUYASABKAgSDQoFYWRtaW4YAiABKAgSIwobbWF4X2RpY3Rpb25hcnlfdXBsb2FkX2J5dGVzGAMgASgEEhcKD21heF9sZWFybl9ieXRlcxgEIAEoBBIWCg5tYXhfbmdyYW1fc2l6ZRgFIAEoDRIcChRkb3dubG9hZF9jaHVua19ieXRlcxgGIAEoDSKJAQodTGlzdERpY3Rpb25hcnlGb3JtYXRzUmVzcG9uc2USNgoHZm9ybWF0cxgBIAMoCzIlLnR1cmJvLnZvY2FidWxhcnkudjEuRGljdGlvbmFyeUZvcm1hdBIwCgZsaW1pdHMYAiABKAsyIC50dXJiby52b2NhYnVsYXJ5LnYxLlN0b3JlTGltaXRzIp4BChxEaWN0aW9uYXJ5QXJ0aWZhY3REZXNjcmlwdG9yEhMKC2FydGlmYWN0X2lkGAEgASgJEhEKCWZvcm1hdF9pZBgCIAEoCRIQCghsYW5ndWFnZRgDIAEoCRIMCgRuYW1lGAQgASgJEhMKC2VudHJ5X2NvdW50GAUgASgEEhEKCWJ5dGVfc2l6ZRgGIAEoBBIOCgZzaGEyNTYYByABKAki2QEKHFZvY2FidWxhcnlBcnRpZmFjdERlc2NyaXB0b3ISEwoLYXJ0aWZhY3RfaWQYASABKAkSEAoIbGFuZ3VhZ2UYAiABKAkSEQoJZG9jdW1lbnRzGAMgASgEEg4KBnRva2VucxgEIAEoBBISCgp0ZXJtX2NvdW50GAUgASgEEhMKC25ncmFtX2NvdW50GAYgASgEEhEKCWJ5dGVfc2l6ZRgHIAEoBBIOCgZzaGEyNTYYCCABKAkSIwobc2VlZF9kaWN0aW9uYXJ5X2FydGlmYWN0X2lkGAkgASgJIhkKF0xpc3REaWN0aW9uYXJpZXNSZXF1ZXN0ImMKGExpc3REaWN0aW9uYXJpZXNSZXNwb25zZRJHCgxkaWN0aW9uYXJpZXMYASADKAsyMS50dXJiby52b2NhYnVsYXJ5LnYxLkRpY3Rpb25hcnlBcnRpZmFjdERlc2NyaXB0b3IiGQoXTGlzdFZvY2FidWxhcmllc1JlcXVlc3QiYwoYTGlzdFZvY2FidWxhcmllc1Jlc3BvbnNlEkcKDHZvY2FidWxhcmllcxgBIAMoCzIxLnR1cmJvLnZvY2FidWxhcnkudjEuVm9jYWJ1bGFyeUFydGlmYWN0RGVzY3JpcHRvciI2Ch9EZWxldGVWb2NhYnVsYXJ5QXJ0aWZhY3RSZXF1ZXN0EhMKC2FydGlmYWN0X2lkGAEgASgJIiIKIERlbGV0ZVZvY2FidWxhcnlBcnRpZmFjdFJlc3BvbnNlIoYBChZJbXBvcnREaWN0aW9uYXJ5SGVhZGVyEhEKCWZvcm1hdF9pZBgBIAEoCRIQCghsYW5ndWFnZRgCIAEoCRIMCgRuYW1lGAMgASgJEhEKCWJ5dGVfc2l6ZRgEIAEoBBIOCgZzaGEyNTYYBSABKAkSFgoOaGFzX2hlYWRlcl9yb3cYBiABKAgicgoXSW1wb3J0RGljdGlvbmFyeVJlcXVlc3QSPQoGaGVhZGVyGAEgASgLMisudHVyYm8udm9jYWJ1bGFyeS52MS5JbXBvcnREaWN0aW9uYXJ5SGVhZGVySAASDwoFY2h1bmsYAiABKAxIAEIHCgVmcmFtZSL+AQoVTGVhcm5Wb2NhYnVsYXJ5SGVhZGVyEhoKEm1pbl90ZXJtX2ZyZXF1ZW5jeRgBIAEoDRIRCgltYXhfdGVybXMYAiABKA0SEQoJbG93ZXJjYXNlGAMgASgIEhgKEGZpbHRlcl9zdG9wd29yZHMYBCABKAgSFgoOaW5jbHVkZV9uZ3JhbXMYBSABKAgSFgoObWluX25ncmFtX3NpemUYBiABKA0SFgoObWF4X25ncmFtX3NpemUYByABKA0SDwoHbWluX3BtaRgIIAEoARIeChZkaWN0aW9uYXJ5X2FydGlmYWN0X2lkGAkgASgJEhAKCGxhbmd1YWdlGAogASgJIicKF0xlYXJuVm9jYWJ1bGFyeURvY3VtZW50EgwKBHRleHQYASABKAkioQEKFkxlYXJuVm9jYWJ1bGFyeVJlcXVlc3QSPAoGaGVhZGVyGAEgASgLMioudHVyYm8udm9jYWJ1bGFyeS52MS5MZWFyblZvY2FidWxhcnlIZWFkZXJIABJACghkb2N1bWVudBgCIAEoCzIsLnR1cmJvLnZvY2FidWxhcnkudjEuTGVhcm5Wb2NhYnVsYXJ5RG9jdW1lbnRIAEIHCgVmcmFtZSIwChlEb3dubG9hZFZvY2FidWxhcnlSZXF1ZXN0EhMKC2FydGlmYWN0X2lkGAEgASgJIsEDChdWb2NhYnVsYXJ5QXJ0aWZhY3RDaHVuaxJHCgpkaWN0aW9uYXJ5GAEgASgLMjEudHVyYm8udm9jYWJ1bGFyeS52MS5EaWN0aW9uYXJ5QXJ0aWZhY3REZXNjcmlwdG9ySAASRwoKdm9jYWJ1bGFyeRgCIAEoCzIxLnR1cmJvLnZvY2FidWxhcnkudjEuVm9jYWJ1bGFyeUFydGlmYWN0RGVzY3JpcHRvckgAEg4KBGRhdGEYAyABKAxIABJQCg9zdWdnZXN0X2xleGljb24YBCABKAsyNS50dXJiby52b2NhYnVsYXJ5LnYxLlN1Z2dlc3RMZXhpY29uQXJ0aWZhY3REZXNjcmlwdG9ySAASVAoRY29ycHVzX3N0YXRpc3RpY3MYBSABKAsyNy50dXJiby52b2NhYnVsYXJ5LnYxLkNvcnB1c1N0YXRpc3RpY3NBcnRpZmFjdERlc2NyaXB0b3JIABJTChF2b3Jvbm9pX2NlbnRyb2lkcxgGIAEoCzI2LnR1cmJvLnZvY2FidWxhcnkudjEuVm9yb25vaUNlbnRyb2lkQXJ0aWZhY3REZXNjcmlwdG9ySABCBwoFZnJhbWUilQEKIFN1Z2dlc3RMZXhpY29uQXJ0aWZhY3REZXNjcmlwdG9yEhMKC2FydGlmYWN0X2lkGAEgASgJEhAKCGxhbmd1YWdlGAIgASgJEhMKC2VudHJ5X2NvdW50GAMgASgEEhIKCnN0ZW1fY291bnQYBCABKAQSEQoJYnl0ZV9zaXplGAUgASgEEg4KBnNoYTI1NhgGIAEoCSIcChpMaXN0U3VnZ2VzdExleGljb25zUmVxdWVzdCJmChtMaXN0U3VnZ2VzdExleGljb25zUmVzcG9uc2USRwoIbGV4aWNvbnMYASADKAsyNS50dXJiby52b2NhYnVsYXJ5LnYxLlN1Z2dlc3RMZXhpY29uQXJ0aWZhY3REZXNjcmlwdG9yIm8KGUJ1aWxkU3VnZ2VzdExleGljb25IZWFkZXISEAoIbGFuZ3VhZ2UYASABKAkSFAoMdG9wX2tfcHJlZml4GAIgASgNEhIKCnRvcF9rX3N0ZW0YAyABKA0SFgoOY291bnRfZG9jX2ZyZXEYBCABKAgiQgoSU3VnZ2VzdE9ic2VydmF0aW9uEg8KB3N1cmZhY2UYASABKAkSDAoEc3RlbRgCIAEoCRINCgVjb3VudBgDIAEoBCLpAQoaQnVpbGRTdWdnZXN0TGV4aWNvblJlcXVlc3QSQAoGaGVhZGVyGAEgASgLMi4udHVyYm8udm9jYWJ1bGFyeS52MS5CdWlsZFN1Z2dlc3RMZXhpY29uSGVhZGVySAASPgoLb2JzZXJ2YXRpb24YAiABKAsyJy50dXJiby52b2NhYnVsYXJ5LnYxLlN1Z2dlc3RPYnNlcnZhdGlvbkgAEkAKCGRvY3VtZW50GAMgASgLMiwudHVyYm8udm9jYWJ1bGFyeS52MS5MZWFyblZvY2FidWxhcnlEb2N1bWVudEgAQgcKBWZyYW1lIkoKFFN1Z2dlc3RQcmVmaXhSZXF1ZXN0EhMKC2FydGlmYWN0X2lkGAEgASgJEg4KBnByZWZpeBgCIAEoCRINCgVsaW1pdBgDIAEoDSJFChVTdXJmYWNlQ29tcGxldGlvbkl0ZW0SDwoHc3VyZmFjZRgBIAEoCRIMCgRzdGVtGAIgASgJEg0KBWNvdW50GAMgASgEIlgKFVN1Z2dlc3RQcmVmaXhSZXNwb25zZRI/Cgtjb21wbGV0aW9ucxgBIAMoCzIqLnR1cmJvLnZvY2FidWxhcnkudjEuU3VyZmFjZUNvbXBsZXRpb25JdGVtIk0KGUxvb2t1cFN0ZW1TdXJmYWNlc1JlcXVlc3QSEwoLYXJ0aWZhY3RfaWQYASABKAkSDAoEc3RlbRgCIAEoCRINCgVsaW1pdBgDIAEoDSIxCg9TdGVtU3VyZmFjZUl0ZW0SDwoHc3VyZmFjZRgBIAEoCRINCgVjb3VudBgCIAEoBCJUChpMb29rdXBTdGVtU3VyZmFjZXNSZXNwb25zZRI2CghzdXJmYWNlcxgBIAMoCzIkLnR1cmJvLnZvY2FidWxhcnkudjEuU3RlbVN1cmZhY2VJdGVtIiwKDlNwZWxsY2hlY2tTcGFuEg0KBXN0YXJ0GAEgASgNEgsKA2VuZBgCIAEoDSLcAQoWU3BlbGxjaGVja1F1ZXJ5UmVxdWVzdBIeChZ2b2NhYnVsYXJ5X2FydGlmYWN0X2lkGAEgASgJEg0KBXF1ZXJ5GAIgASgJEjoKB29mZnNldHMYAyABKA4yKS50dXJiby52b2NhYnVsYXJ5LnYxLlNwZWxsY2hlY2tPZmZzZXRNb2RlEjwKD3Byb3RlY3RlZF9zcGFucxgEIAMoCzIjLnR1cmJvLnZvY2FidWxhcnkudjEuU3BlbGxjaGVja1NwYW4SGQoRbWF4X2VkaXRfZGlzdGFuY2UYBSABKA0ihQEKElNwZWxsY2hlY2tFZGl0SXRlbRIxCgRzcGFuGAEgASgLMiMudHVyYm8udm9jYWJ1bGFyeS52MS5TcGVsbGNoZWNrU3BhbhIQCghvcmlnaW5hbBgCIAEoCRITCgtyZXBsYWNlbWVudBgDIAEoCRIVCg1lZGl0X2Rpc3RhbmNlGAQgASgNIs4BChdTcGVsbGNoZWNrUXVlcnlSZXNwb25zZRIXCg9jb3JyZWN0ZWRfcXVlcnkYASABKAkSEgoKZGlkX2NoYW5nZRgCIAEoCBISCgpjb25maWRlbmNlGAMgASgBEjoKB29mZnNldHMYBCABKA4yKS50dXJiby52b2NhYnVsYXJ5LnYxLlNwZWxsY2hlY2tPZmZzZXRNb2RlEjYKBWVkaXRzGAUgAygLMicudHVyYm8udm9jYWJ1bGFyeS52MS5TcGVsbGNoZWNrRWRpdEl0ZW0iSwoWQ29ycHVzU3RhdGlzdGljc0hlYWRlchIQCghsYW5ndWFnZRgBIAEoCRIRCglkb2NfY291bnQYAiABKAQSDAoEbmFtZRgDIAEoCSI6ChhDb3JwdXNUZXJtRnJlcXVlbmN5RW50cnkSDAoEdGVybRgBIAEoCRIQCghkb2NfZnJlcRgCIAEoBCJaChhDb3JwdXNUZXJtRnJlcXVlbmN5QmF0Y2gSPgoHZW50cmllcxgBIAMoCzItLnR1cmJvLnZvY2FidWxhcnkudjEuQ29ycHVzVGVybUZyZXF1ZW5jeUVudHJ5IqcBCh1JbXBvcnRDb3JwdXNTdGF0aXN0aWNzUmVxdWVzdBI9CgZoZWFkZXIYASABKAsyKy50dXJiby52b2NhYnVsYXJ5LnYxLkNvcnB1c1N0YXRpc3RpY3NIZWFkZXJIABI+CgViYXRjaBgCIAEoCzItLnR1cmJvLnZvY2FidWxhcnkudjEuQ29ycHVzVGVybUZyZXF1ZW5jeUJhdGNoSABCBwoFZnJhbWUiowEKIkNvcnB1c1N0YXRpc3RpY3NBcnRpZmFjdERlc2NyaXB0b3ISEwoLYXJ0aWZhY3RfaWQYASABKAkSEAoIbGFuZ3VhZ2UYAiABKAkSDAoEbmFtZRgDIAEoCRIRCglkb2NfY291bnQYBCABKAQSEgoKdGVybV9jb3VudBgFIAEoBBIRCglieXRlX3NpemUYBiABKAQSDgoGc2hhMjU2GAcgASgJIh0KG0xpc3RDb3JwdXNTdGF0aXN0aWNzUmVxdWVzdCJrChxMaXN0Q29ycHVzU3RhdGlzdGljc1Jlc3BvbnNlEksKCnN0YXRpc3RpY3MYASADKAsyNy50dXJiby52b2NhYnVsYXJ5LnYxLkNvcnB1c1N0YXRpc3RpY3NBcnRpZmFjdERlc2NyaXB0b3IizQEKG1RyYWluVm9yb25vaUNlbnRyb2lkc0hlYWRlchIQCghtb2RlbF9pZBgBIAEoCRIWCg5tb2RlbF9yZXZpc2lvbhgCIAEoCRIUCgxtb2RlbF9zaGEyNTYYAyABKAkSCwoDZGltGAQgASgNEhUKDW51bV9jZW50cm9pZHMYBSABKA0SEQoJbWF4X2l0ZXJzGAYgASgNEgwKBHNlZWQYByABKAQSFAoMdGFnX3NldF9uYW1lGAggASgJEhMKC3RlbXBlcmF0dXJlGAkgASgBIiQKElZvcm9ub2lTYW1wbGVCYXRjaBIOCgZ2YWx1ZXMYASADKAIipQEKHFRyYWluVm9yb25vaUNlbnRyb2lkc1JlcXVlc3QSQgoGaGVhZGVyGAEgASgLMjAudHVyYm8udm9jYWJ1bGFyeS52MS5UcmFpblZvcm9ub2lDZW50cm9pZHNIZWFkZXJIABI4CgViYXRjaBgCIAEoCzInLnR1cmJvLnZvY2FidWxhcnkudjEuVm9yb25vaVNhbXBsZUJhdGNoSABCBwoFZnJhbWUiggIKIVZvcm9ub2lDZW50cm9pZEFydGlmYWN0RGVzY3JpcHRvchITCgthcnRpZmFjdF9pZBgBIAEoCRIQCghtb2RlbF9pZBgCIAEoCRIWCg5tb2RlbF9yZXZpc2lvbhgDIAEoCRIUCgxtb2RlbF9zaGEyNTYYBCABKAkSCwoDZGltGAUgASgNEhUKDW51bV9jZW50cm9pZHMYBiABKA0SFAoMc2FtcGxlX2NvdW50GAcgASgEEhMKC21lYW5fY29zaW5lGAggASgBEhEKCWJ5dGVfc2l6ZRgJIAEoBBIOCgZzaGEyNTYYCiABKAkSFgoOY2x1c3Rlcl9jb3VudHMYCyADKAQiHQobTGlzdFZvcm9ub2lDZW50cm9pZHNSZXF1ZXN0ImkKHExpc3RWb3Jvbm9pQ2VudHJvaWRzUmVzcG9uc2USSQoJY2VudHJvaWRzGAEgAygLMjYudHVyYm8udm9jYWJ1bGFyeS52MS5Wb3Jvbm9pQ2VudHJvaWRBcnRpZmFjdERlc2NyaXB0b3IqgAEKFFNwZWxsY2hlY2tPZmZzZXRNb2RlEh8KG1NQRUxMQ0hFQ0tfT0ZGU0VUX01PREVfVVRGOBAAEiAKHFNQRUxMQ0hFQ0tfT0ZGU0VUX01PREVfVVRGMTYQARIlCiFTUEVMTENIRUNLX09GRlNFVF9NT0RFX0NPREVfUE9JTlQQAjLbDwoWVHVyYm9Wb2NhYnVsYXJ5U2VydmljZRKAAQoVTGlzdERpY3Rpb25hcnlGb3JtYXRzEjEudHVyYm8udm9jYWJ1bGFyeS52MS5MaXN0RGljdGlvbmFyeUZvcm1hdHNSZXF1ZXN0GjIudHVyYm8udm9jYWJ1bGFyeS52MS5MaXN0RGljdGlvbmFyeUZvcm1hdHNSZXNwb25zZSIAEnEKEExpc3REaWN0aW9uYXJpZXMSLC50dXJiby52b2NhYnVsYXJ5LnYxLkxpc3REaWN0aW9uYXJpZXNSZXF1ZXN0Gi0udHVyYm8udm9jYWJ1bGFyeS52MS5MaXN0RGljdGlvbmFyaWVzUmVzcG9uc2UiABJxChBMaXN0Vm9jYWJ1bGFyaWVzEiwudHVyYm8udm9jYWJ1bGFyeS52MS5MaXN0Vm9jYWJ1bGFyaWVzUmVxdWVzdBotLnR1cmJvLnZvY2FidWxhcnkudjEuTGlzdFZvY2FidWxhcmllc1Jlc3BvbnNlIgASiQEKGERlbGV0ZVZvY2FidWxhcnlBcnRpZmFjdBI0LnR1cmJvLnZvY2FidWxhcnkudjEuRGVsZXRlVm9jYWJ1bGFyeUFydGlmYWN0UmVxdWVzdBo1LnR1cmJvLnZvY2FidWxhcnkudjEuRGVsZXRlVm9jYWJ1bGFyeUFydGlmYWN0UmVzcG9uc2UiABJ3ChBJbXBvcnREaWN0aW9uYXJ5EiwudHVyYm8udm9jYWJ1bGFyeS52MS5JbXBvcnREaWN0aW9uYXJ5UmVxdWVzdBoxLnR1cmJvLnZvY2FidWxhcnkudjEuRGljdGlvbmFyeUFydGlmYWN0RGVzY3JpcHRvciIAKAESdQoPTGVhcm5Wb2NhYnVsYXJ5EisudHVyYm8udm9jYWJ1bGFyeS52MS5MZWFyblZvY2FidWxhcnlSZXF1ZXN0GjEudHVyYm8udm9jYWJ1bGFyeS52MS5Wb2NhYnVsYXJ5QXJ0aWZhY3REZXNjcmlwdG9yIgAoARJ2ChJEb3dubG9hZFZvY2FidWxhcnkSLi50dXJiby52b2NhYnVsYXJ5LnYxLkRvd25sb2FkVm9jYWJ1bGFyeVJlcXVlc3QaLC50dXJiby52b2NhYnVsYXJ5LnYxLlZvY2FidWxhcnlBcnRpZmFjdENodW5rIgAwARJ6ChNMaXN0U3VnZ2VzdExleGljb25zEi8udHVyYm8udm9jYWJ1bGFyeS52MS5MaXN0U3VnZ2VzdExleGljb25zUmVxdWVzdBowLnR1cmJvLnZvY2FidWxhcnkudjEuTGlzdFN1Z2dlc3RMZXhpY29uc1Jlc3BvbnNlIgASgQEKE0J1aWxkU3VnZ2VzdExleGljb24SLy50dXJiby52b2NhYnVsYXJ5LnYxLkJ1aWxkU3VnZ2VzdExleGljb25SZXF1ZXN0GjUudHVyYm8udm9jYWJ1bGFyeS52MS5TdWdnZXN0TGV4aWNvbkFydGlmYWN0RGVzY3JpcHRvciIAKAESaAoNU3VnZ2VzdFByZWZpeBIpLnR1cmJvLnZvY2FidWxhcnkudjEuU3VnZ2VzdFByZWZpeFJlcXVlc3QaKi50dXJiby52b2NhYnVsYXJ5LnYxLlN1Z2dlc3RQcmVmaXhSZXNwb25zZSIAEncKEkxvb2t1cFN0ZW1TdXJmYWNlcxIuLnR1cmJvLnZvY2FidWxhcnkudjEuTG9va3VwU3RlbVN1cmZhY2VzUmVxdWVzdBovLnR1cmJvLnZvY2FidWxhcnkudjEuTG9va3VwU3RlbVN1cmZhY2VzUmVzcG9uc2UiABJuCg9TcGVsbGNoZWNrUXVlcnkSKy50dXJiby52b2NhYnVsYXJ5LnYxLlNwZWxsY2hlY2tRdWVyeVJlcXVlc3QaLC50dXJiby52b2NhYnVsYXJ5LnYxLlNwZWxsY2hlY2tRdWVyeVJlc3BvbnNlIgASiQEKFkltcG9ydENvcnB1c1N0YXRpc3RpY3MSMi50dXJiby52b2NhYnVsYXJ5LnYxLkltcG9ydENvcnB1c1N0YXRpc3RpY3NSZXF1ZXN0GjcudHVyYm8udm9jYWJ1bGFyeS52MS5Db3JwdXNTdGF0aXN0aWNzQXJ0aWZhY3REZXNjcmlwdG9yIgAoARJ9ChRMaXN0Q29ycHVzU3RhdGlzdGljcxIwLnR1cmJvLnZvY2FidWxhcnkudjEuTGlzdENvcnB1c1N0YXRpc3RpY3NSZXF1ZXN0GjEudHVyYm8udm9jYWJ1bGFyeS52MS5MaXN0Q29ycHVzU3RhdGlzdGljc1Jlc3BvbnNlIgAShgEKFVRyYWluVm9yb25vaUNlbnRyb2lkcxIxLnR1cmJvLnZvY2FidWxhcnkudjEuVHJhaW5Wb3Jvbm9pQ2VudHJvaWRzUmVxdWVzdBo2LnR1cmJvLnZvY2FidWxhcnkudjEuVm9yb25vaUNlbnRyb2lkQXJ0aWZhY3REZXNjcmlwdG9yIgAoARJ9ChRMaXN0Vm9yb25vaUNlbnRyb2lkcxIwLnR1cmJvLnZvY2FidWxhcnkudjEuTGlzdFZvcm9ub2lDZW50cm9pZHNSZXF1ZXN0GjEudHVyYm8udm9jYWJ1bGFyeS52MS5MaXN0Vm9yb25vaUNlbnRyb2lkc1Jlc3BvbnNlIgBiBnByb3RvMw");
-var ImportDictionaryHeaderSchema = /* @__PURE__ */ messageDesc(file_turbo_vocabulary, 12);
-var LearnVocabularyHeaderSchema = /* @__PURE__ */ messageDesc(file_turbo_vocabulary, 14);
-var LearnVocabularyDocumentSchema = /* @__PURE__ */ messageDesc(file_turbo_vocabulary, 15);
-var TurboVocabularyService = /* @__PURE__ */ serviceDesc(file_turbo_vocabulary, 0);
+var file_turbo_vocabulary, ImportDictionaryHeaderSchema, LearnVocabularyHeaderSchema, LearnVocabularyDocumentSchema, TurboVocabularyService;
+var init_turbo_vocabulary_pb = __esm({
+  "demo/web/src/gen/turbo_vocabulary_pb.ts"() {
+    "use strict";
+    init_codegenv2();
+    file_turbo_vocabulary = /* @__PURE__ */ fileDesc("ChZ0dXJib192b2NhYnVsYXJ5LnByb3RvEhN0dXJiby52b2NhYnVsYXJ5LnYxIh4KHExpc3REaWN0aW9uYXJ5Rm9ybWF0c1JlcXVlc3QiZgoQRGljdGlvbmFyeUZvcm1hdBIRCglmb3JtYXRfaWQYASABKAkSEwoLZGVzY3JpcHRpb24YAiABKAkSEgoKaW1wb3J0YWJsZRgDIAEoCBIWCg5uZWVkc19sYW5ndWFnZRgEIAEoCCKfAQoLU3RvcmVMaW1pdHMSDQoFc3RvcmUYASABKAgSDQoFYWRtaW4YAiABKAgSIwobbWF4X2RpY3Rpb25hcnlfdXBsb2FkX2J5dGVzGAMgASgEEhcKD21heF9sZWFybl9ieXRlcxgEIAEoBBIWCg5tYXhfbmdyYW1fc2l6ZRgFIAEoDRIcChRkb3dubG9hZF9jaHVua19ieXRlcxgGIAEoDSKJAQodTGlzdERpY3Rpb25hcnlGb3JtYXRzUmVzcG9uc2USNgoHZm9ybWF0cxgBIAMoCzIlLnR1cmJvLnZvY2FidWxhcnkudjEuRGljdGlvbmFyeUZvcm1hdBIwCgZsaW1pdHMYAiABKAsyIC50dXJiby52b2NhYnVsYXJ5LnYxLlN0b3JlTGltaXRzIp4BChxEaWN0aW9uYXJ5QXJ0aWZhY3REZXNjcmlwdG9yEhMKC2FydGlmYWN0X2lkGAEgASgJEhEKCWZvcm1hdF9pZBgCIAEoCRIQCghsYW5ndWFnZRgDIAEoCRIMCgRuYW1lGAQgASgJEhMKC2VudHJ5X2NvdW50GAUgASgEEhEKCWJ5dGVfc2l6ZRgGIAEoBBIOCgZzaGEyNTYYByABKAki2QEKHFZvY2FidWxhcnlBcnRpZmFjdERlc2NyaXB0b3ISEwoLYXJ0aWZhY3RfaWQYASABKAkSEAoIbGFuZ3VhZ2UYAiABKAkSEQoJZG9jdW1lbnRzGAMgASgEEg4KBnRva2VucxgEIAEoBBISCgp0ZXJtX2NvdW50GAUgASgEEhMKC25ncmFtX2NvdW50GAYgASgEEhEKCWJ5dGVfc2l6ZRgHIAEoBBIOCgZzaGEyNTYYCCABKAkSIwobc2VlZF9kaWN0aW9uYXJ5X2FydGlmYWN0X2lkGAkgASgJIhkKF0xpc3REaWN0aW9uYXJpZXNSZXF1ZXN0ImMKGExpc3REaWN0aW9uYXJpZXNSZXNwb25zZRJHCgxkaWN0aW9uYXJpZXMYASADKAsyMS50dXJiby52b2NhYnVsYXJ5LnYxLkRpY3Rpb25hcnlBcnRpZmFjdERlc2NyaXB0b3IiGQoXTGlzdFZvY2FidWxhcmllc1JlcXVlc3QiYwoYTGlzdFZvY2FidWxhcmllc1Jlc3BvbnNlEkcKDHZvY2FidWxhcmllcxgBIAMoCzIxLnR1cmJvLnZvY2FidWxhcnkudjEuVm9jYWJ1bGFyeUFydGlmYWN0RGVzY3JpcHRvciI2Ch9EZWxldGVWb2NhYnVsYXJ5QXJ0aWZhY3RSZXF1ZXN0EhMKC2FydGlmYWN0X2lkGAEgASgJIiIKIERlbGV0ZVZvY2FidWxhcnlBcnRpZmFjdFJlc3BvbnNlIoYBChZJbXBvcnREaWN0aW9uYXJ5SGVhZGVyEhEKCWZvcm1hdF9pZBgBIAEoCRIQCghsYW5ndWFnZRgCIAEoCRIMCgRuYW1lGAMgASgJEhEKCWJ5dGVfc2l6ZRgEIAEoBBIOCgZzaGEyNTYYBSABKAkSFgoOaGFzX2hlYWRlcl9yb3cYBiABKAgicgoXSW1wb3J0RGljdGlvbmFyeVJlcXVlc3QSPQoGaGVhZGVyGAEgASgLMisudHVyYm8udm9jYWJ1bGFyeS52MS5JbXBvcnREaWN0aW9uYXJ5SGVhZGVySAASDwoFY2h1bmsYAiABKAxIAEIHCgVmcmFtZSL+AQoVTGVhcm5Wb2NhYnVsYXJ5SGVhZGVyEhoKEm1pbl90ZXJtX2ZyZXF1ZW5jeRgBIAEoDRIRCgltYXhfdGVybXMYAiABKA0SEQoJbG93ZXJjYXNlGAMgASgIEhgKEGZpbHRlcl9zdG9wd29yZHMYBCABKAgSFgoOaW5jbHVkZV9uZ3JhbXMYBSABKAgSFgoObWluX25ncmFtX3NpemUYBiABKA0SFgoObWF4X25ncmFtX3NpemUYByABKA0SDwoHbWluX3BtaRgIIAEoARIeChZkaWN0aW9uYXJ5X2FydGlmYWN0X2lkGAkgASgJEhAKCGxhbmd1YWdlGAogASgJIicKF0xlYXJuVm9jYWJ1bGFyeURvY3VtZW50EgwKBHRleHQYASABKAkioQEKFkxlYXJuVm9jYWJ1bGFyeVJlcXVlc3QSPAoGaGVhZGVyGAEgASgLMioudHVyYm8udm9jYWJ1bGFyeS52MS5MZWFyblZvY2FidWxhcnlIZWFkZXJIABJACghkb2N1bWVudBgCIAEoCzIsLnR1cmJvLnZvY2FidWxhcnkudjEuTGVhcm5Wb2NhYnVsYXJ5RG9jdW1lbnRIAEIHCgVmcmFtZSIwChlEb3dubG9hZFZvY2FidWxhcnlSZXF1ZXN0EhMKC2FydGlmYWN0X2lkGAEgASgJIsEDChdWb2NhYnVsYXJ5QXJ0aWZhY3RDaHVuaxJHCgpkaWN0aW9uYXJ5GAEgASgLMjEudHVyYm8udm9jYWJ1bGFyeS52MS5EaWN0aW9uYXJ5QXJ0aWZhY3REZXNjcmlwdG9ySAASRwoKdm9jYWJ1bGFyeRgCIAEoCzIxLnR1cmJvLnZvY2FidWxhcnkudjEuVm9jYWJ1bGFyeUFydGlmYWN0RGVzY3JpcHRvckgAEg4KBGRhdGEYAyABKAxIABJQCg9zdWdnZXN0X2xleGljb24YBCABKAsyNS50dXJiby52b2NhYnVsYXJ5LnYxLlN1Z2dlc3RMZXhpY29uQXJ0aWZhY3REZXNjcmlwdG9ySAASVAoRY29ycHVzX3N0YXRpc3RpY3MYBSABKAsyNy50dXJiby52b2NhYnVsYXJ5LnYxLkNvcnB1c1N0YXRpc3RpY3NBcnRpZmFjdERlc2NyaXB0b3JIABJTChF2b3Jvbm9pX2NlbnRyb2lkcxgGIAEoCzI2LnR1cmJvLnZvY2FidWxhcnkudjEuVm9yb25vaUNlbnRyb2lkQXJ0aWZhY3REZXNjcmlwdG9ySABCBwoFZnJhbWUilQEKIFN1Z2dlc3RMZXhpY29uQXJ0aWZhY3REZXNjcmlwdG9yEhMKC2FydGlmYWN0X2lkGAEgASgJEhAKCGxhbmd1YWdlGAIgASgJEhMKC2VudHJ5X2NvdW50GAMgASgEEhIKCnN0ZW1fY291bnQYBCABKAQSEQoJYnl0ZV9zaXplGAUgASgEEg4KBnNoYTI1NhgGIAEoCSIcChpMaXN0U3VnZ2VzdExleGljb25zUmVxdWVzdCJmChtMaXN0U3VnZ2VzdExleGljb25zUmVzcG9uc2USRwoIbGV4aWNvbnMYASADKAsyNS50dXJiby52b2NhYnVsYXJ5LnYxLlN1Z2dlc3RMZXhpY29uQXJ0aWZhY3REZXNjcmlwdG9yIm8KGUJ1aWxkU3VnZ2VzdExleGljb25IZWFkZXISEAoIbGFuZ3VhZ2UYASABKAkSFAoMdG9wX2tfcHJlZml4GAIgASgNEhIKCnRvcF9rX3N0ZW0YAyABKA0SFgoOY291bnRfZG9jX2ZyZXEYBCABKAgiQgoSU3VnZ2VzdE9ic2VydmF0aW9uEg8KB3N1cmZhY2UYASABKAkSDAoEc3RlbRgCIAEoCRINCgVjb3VudBgDIAEoBCLpAQoaQnVpbGRTdWdnZXN0TGV4aWNvblJlcXVlc3QSQAoGaGVhZGVyGAEgASgLMi4udHVyYm8udm9jYWJ1bGFyeS52MS5CdWlsZFN1Z2dlc3RMZXhpY29uSGVhZGVySAASPgoLb2JzZXJ2YXRpb24YAiABKAsyJy50dXJiby52b2NhYnVsYXJ5LnYxLlN1Z2dlc3RPYnNlcnZhdGlvbkgAEkAKCGRvY3VtZW50GAMgASgLMiwudHVyYm8udm9jYWJ1bGFyeS52MS5MZWFyblZvY2FidWxhcnlEb2N1bWVudEgAQgcKBWZyYW1lIkoKFFN1Z2dlc3RQcmVmaXhSZXF1ZXN0EhMKC2FydGlmYWN0X2lkGAEgASgJEg4KBnByZWZpeBgCIAEoCRINCgVsaW1pdBgDIAEoDSJFChVTdXJmYWNlQ29tcGxldGlvbkl0ZW0SDwoHc3VyZmFjZRgBIAEoCRIMCgRzdGVtGAIgASgJEg0KBWNvdW50GAMgASgEIlgKFVN1Z2dlc3RQcmVmaXhSZXNwb25zZRI/Cgtjb21wbGV0aW9ucxgBIAMoCzIqLnR1cmJvLnZvY2FidWxhcnkudjEuU3VyZmFjZUNvbXBsZXRpb25JdGVtIk0KGUxvb2t1cFN0ZW1TdXJmYWNlc1JlcXVlc3QSEwoLYXJ0aWZhY3RfaWQYASABKAkSDAoEc3RlbRgCIAEoCRINCgVsaW1pdBgDIAEoDSIxCg9TdGVtU3VyZmFjZUl0ZW0SDwoHc3VyZmFjZRgBIAEoCRINCgVjb3VudBgCIAEoBCJUChpMb29rdXBTdGVtU3VyZmFjZXNSZXNwb25zZRI2CghzdXJmYWNlcxgBIAMoCzIkLnR1cmJvLnZvY2FidWxhcnkudjEuU3RlbVN1cmZhY2VJdGVtIiwKDlNwZWxsY2hlY2tTcGFuEg0KBXN0YXJ0GAEgASgNEgsKA2VuZBgCIAEoDSLcAQoWU3BlbGxjaGVja1F1ZXJ5UmVxdWVzdBIeChZ2b2NhYnVsYXJ5X2FydGlmYWN0X2lkGAEgASgJEg0KBXF1ZXJ5GAIgASgJEjoKB29mZnNldHMYAyABKA4yKS50dXJiby52b2NhYnVsYXJ5LnYxLlNwZWxsY2hlY2tPZmZzZXRNb2RlEjwKD3Byb3RlY3RlZF9zcGFucxgEIAMoCzIjLnR1cmJvLnZvY2FidWxhcnkudjEuU3BlbGxjaGVja1NwYW4SGQoRbWF4X2VkaXRfZGlzdGFuY2UYBSABKA0ihQEKElNwZWxsY2hlY2tFZGl0SXRlbRIxCgRzcGFuGAEgASgLMiMudHVyYm8udm9jYWJ1bGFyeS52MS5TcGVsbGNoZWNrU3BhbhIQCghvcmlnaW5hbBgCIAEoCRITCgtyZXBsYWNlbWVudBgDIAEoCRIVCg1lZGl0X2Rpc3RhbmNlGAQgASgNIs4BChdTcGVsbGNoZWNrUXVlcnlSZXNwb25zZRIXCg9jb3JyZWN0ZWRfcXVlcnkYASABKAkSEgoKZGlkX2NoYW5nZRgCIAEoCBISCgpjb25maWRlbmNlGAMgASgBEjoKB29mZnNldHMYBCABKA4yKS50dXJiby52b2NhYnVsYXJ5LnYxLlNwZWxsY2hlY2tPZmZzZXRNb2RlEjYKBWVkaXRzGAUgAygLMicudHVyYm8udm9jYWJ1bGFyeS52MS5TcGVsbGNoZWNrRWRpdEl0ZW0iSwoWQ29ycHVzU3RhdGlzdGljc0hlYWRlchIQCghsYW5ndWFnZRgBIAEoCRIRCglkb2NfY291bnQYAiABKAQSDAoEbmFtZRgDIAEoCSI6ChhDb3JwdXNUZXJtRnJlcXVlbmN5RW50cnkSDAoEdGVybRgBIAEoCRIQCghkb2NfZnJlcRgCIAEoBCJaChhDb3JwdXNUZXJtRnJlcXVlbmN5QmF0Y2gSPgoHZW50cmllcxgBIAMoCzItLnR1cmJvLnZvY2FidWxhcnkudjEuQ29ycHVzVGVybUZyZXF1ZW5jeUVudHJ5IqcBCh1JbXBvcnRDb3JwdXNTdGF0aXN0aWNzUmVxdWVzdBI9CgZoZWFkZXIYASABKAsyKy50dXJiby52b2NhYnVsYXJ5LnYxLkNvcnB1c1N0YXRpc3RpY3NIZWFkZXJIABI+CgViYXRjaBgCIAEoCzItLnR1cmJvLnZvY2FidWxhcnkudjEuQ29ycHVzVGVybUZyZXF1ZW5jeUJhdGNoSABCBwoFZnJhbWUiowEKIkNvcnB1c1N0YXRpc3RpY3NBcnRpZmFjdERlc2NyaXB0b3ISEwoLYXJ0aWZhY3RfaWQYASABKAkSEAoIbGFuZ3VhZ2UYAiABKAkSDAoEbmFtZRgDIAEoCRIRCglkb2NfY291bnQYBCABKAQSEgoKdGVybV9jb3VudBgFIAEoBBIRCglieXRlX3NpemUYBiABKAQSDgoGc2hhMjU2GAcgASgJIh0KG0xpc3RDb3JwdXNTdGF0aXN0aWNzUmVxdWVzdCJrChxMaXN0Q29ycHVzU3RhdGlzdGljc1Jlc3BvbnNlEksKCnN0YXRpc3RpY3MYASADKAsyNy50dXJiby52b2NhYnVsYXJ5LnYxLkNvcnB1c1N0YXRpc3RpY3NBcnRpZmFjdERlc2NyaXB0b3IizQEKG1RyYWluVm9yb25vaUNlbnRyb2lkc0hlYWRlchIQCghtb2RlbF9pZBgBIAEoCRIWCg5tb2RlbF9yZXZpc2lvbhgCIAEoCRIUCgxtb2RlbF9zaGEyNTYYAyABKAkSCwoDZGltGAQgASgNEhUKDW51bV9jZW50cm9pZHMYBSABKA0SEQoJbWF4X2l0ZXJzGAYgASgNEgwKBHNlZWQYByABKAQSFAoMdGFnX3NldF9uYW1lGAggASgJEhMKC3RlbXBlcmF0dXJlGAkgASgBIiQKElZvcm9ub2lTYW1wbGVCYXRjaBIOCgZ2YWx1ZXMYASADKAIipQEKHFRyYWluVm9yb25vaUNlbnRyb2lkc1JlcXVlc3QSQgoGaGVhZGVyGAEgASgLMjAudHVyYm8udm9jYWJ1bGFyeS52MS5UcmFpblZvcm9ub2lDZW50cm9pZHNIZWFkZXJIABI4CgViYXRjaBgCIAEoCzInLnR1cmJvLnZvY2FidWxhcnkudjEuVm9yb25vaVNhbXBsZUJhdGNoSABCBwoFZnJhbWUiggIKIVZvcm9ub2lDZW50cm9pZEFydGlmYWN0RGVzY3JpcHRvchITCgthcnRpZmFjdF9pZBgBIAEoCRIQCghtb2RlbF9pZBgCIAEoCRIWCg5tb2RlbF9yZXZpc2lvbhgDIAEoCRIUCgxtb2RlbF9zaGEyNTYYBCABKAkSCwoDZGltGAUgASgNEhUKDW51bV9jZW50cm9pZHMYBiABKA0SFAoMc2FtcGxlX2NvdW50GAcgASgEEhMKC21lYW5fY29zaW5lGAggASgBEhEKCWJ5dGVfc2l6ZRgJIAEoBBIOCgZzaGEyNTYYCiABKAkSFgoOY2x1c3Rlcl9jb3VudHMYCyADKAQiHQobTGlzdFZvcm9ub2lDZW50cm9pZHNSZXF1ZXN0ImkKHExpc3RWb3Jvbm9pQ2VudHJvaWRzUmVzcG9uc2USSQoJY2VudHJvaWRzGAEgAygLMjYudHVyYm8udm9jYWJ1bGFyeS52MS5Wb3Jvbm9pQ2VudHJvaWRBcnRpZmFjdERlc2NyaXB0b3IqgAEKFFNwZWxsY2hlY2tPZmZzZXRNb2RlEh8KG1NQRUxMQ0hFQ0tfT0ZGU0VUX01PREVfVVRGOBAAEiAKHFNQRUxMQ0hFQ0tfT0ZGU0VUX01PREVfVVRGMTYQARIlCiFTUEVMTENIRUNLX09GRlNFVF9NT0RFX0NPREVfUE9JTlQQAjLbDwoWVHVyYm9Wb2NhYnVsYXJ5U2VydmljZRKAAQoVTGlzdERpY3Rpb25hcnlGb3JtYXRzEjEudHVyYm8udm9jYWJ1bGFyeS52MS5MaXN0RGljdGlvbmFyeUZvcm1hdHNSZXF1ZXN0GjIudHVyYm8udm9jYWJ1bGFyeS52MS5MaXN0RGljdGlvbmFyeUZvcm1hdHNSZXNwb25zZSIAEnEKEExpc3REaWN0aW9uYXJpZXMSLC50dXJiby52b2NhYnVsYXJ5LnYxLkxpc3REaWN0aW9uYXJpZXNSZXF1ZXN0Gi0udHVyYm8udm9jYWJ1bGFyeS52MS5MaXN0RGljdGlvbmFyaWVzUmVzcG9uc2UiABJxChBMaXN0Vm9jYWJ1bGFyaWVzEiwudHVyYm8udm9jYWJ1bGFyeS52MS5MaXN0Vm9jYWJ1bGFyaWVzUmVxdWVzdBotLnR1cmJvLnZvY2FidWxhcnkudjEuTGlzdFZvY2FidWxhcmllc1Jlc3BvbnNlIgASiQEKGERlbGV0ZVZvY2FidWxhcnlBcnRpZmFjdBI0LnR1cmJvLnZvY2FidWxhcnkudjEuRGVsZXRlVm9jYWJ1bGFyeUFydGlmYWN0UmVxdWVzdBo1LnR1cmJvLnZvY2FidWxhcnkudjEuRGVsZXRlVm9jYWJ1bGFyeUFydGlmYWN0UmVzcG9uc2UiABJ3ChBJbXBvcnREaWN0aW9uYXJ5EiwudHVyYm8udm9jYWJ1bGFyeS52MS5JbXBvcnREaWN0aW9uYXJ5UmVxdWVzdBoxLnR1cmJvLnZvY2FidWxhcnkudjEuRGljdGlvbmFyeUFydGlmYWN0RGVzY3JpcHRvciIAKAESdQoPTGVhcm5Wb2NhYnVsYXJ5EisudHVyYm8udm9jYWJ1bGFyeS52MS5MZWFyblZvY2FidWxhcnlSZXF1ZXN0GjEudHVyYm8udm9jYWJ1bGFyeS52MS5Wb2NhYnVsYXJ5QXJ0aWZhY3REZXNjcmlwdG9yIgAoARJ2ChJEb3dubG9hZFZvY2FidWxhcnkSLi50dXJiby52b2NhYnVsYXJ5LnYxLkRvd25sb2FkVm9jYWJ1bGFyeVJlcXVlc3QaLC50dXJiby52b2NhYnVsYXJ5LnYxLlZvY2FidWxhcnlBcnRpZmFjdENodW5rIgAwARJ6ChNMaXN0U3VnZ2VzdExleGljb25zEi8udHVyYm8udm9jYWJ1bGFyeS52MS5MaXN0U3VnZ2VzdExleGljb25zUmVxdWVzdBowLnR1cmJvLnZvY2FidWxhcnkudjEuTGlzdFN1Z2dlc3RMZXhpY29uc1Jlc3BvbnNlIgASgQEKE0J1aWxkU3VnZ2VzdExleGljb24SLy50dXJiby52b2NhYnVsYXJ5LnYxLkJ1aWxkU3VnZ2VzdExleGljb25SZXF1ZXN0GjUudHVyYm8udm9jYWJ1bGFyeS52MS5TdWdnZXN0TGV4aWNvbkFydGlmYWN0RGVzY3JpcHRvciIAKAESaAoNU3VnZ2VzdFByZWZpeBIpLnR1cmJvLnZvY2FidWxhcnkudjEuU3VnZ2VzdFByZWZpeFJlcXVlc3QaKi50dXJiby52b2NhYnVsYXJ5LnYxLlN1Z2dlc3RQcmVmaXhSZXNwb25zZSIAEncKEkxvb2t1cFN0ZW1TdXJmYWNlcxIuLnR1cmJvLnZvY2FidWxhcnkudjEuTG9va3VwU3RlbVN1cmZhY2VzUmVxdWVzdBovLnR1cmJvLnZvY2FidWxhcnkudjEuTG9va3VwU3RlbVN1cmZhY2VzUmVzcG9uc2UiABJuCg9TcGVsbGNoZWNrUXVlcnkSKy50dXJiby52b2NhYnVsYXJ5LnYxLlNwZWxsY2hlY2tRdWVyeVJlcXVlc3QaLC50dXJiby52b2NhYnVsYXJ5LnYxLlNwZWxsY2hlY2tRdWVyeVJlc3BvbnNlIgASiQEKFkltcG9ydENvcnB1c1N0YXRpc3RpY3MSMi50dXJiby52b2NhYnVsYXJ5LnYxLkltcG9ydENvcnB1c1N0YXRpc3RpY3NSZXF1ZXN0GjcudHVyYm8udm9jYWJ1bGFyeS52MS5Db3JwdXNTdGF0aXN0aWNzQXJ0aWZhY3REZXNjcmlwdG9yIgAoARJ9ChRMaXN0Q29ycHVzU3RhdGlzdGljcxIwLnR1cmJvLnZvY2FidWxhcnkudjEuTGlzdENvcnB1c1N0YXRpc3RpY3NSZXF1ZXN0GjEudHVyYm8udm9jYWJ1bGFyeS52MS5MaXN0Q29ycHVzU3RhdGlzdGljc1Jlc3BvbnNlIgAShgEKFVRyYWluVm9yb25vaUNlbnRyb2lkcxIxLnR1cmJvLnZvY2FidWxhcnkudjEuVHJhaW5Wb3Jvbm9pQ2VudHJvaWRzUmVxdWVzdBo2LnR1cmJvLnZvY2FidWxhcnkudjEuVm9yb25vaUNlbnRyb2lkQXJ0aWZhY3REZXNjcmlwdG9yIgAoARJ9ChRMaXN0Vm9yb25vaUNlbnRyb2lkcxIwLnR1cmJvLnZvY2FidWxhcnkudjEuTGlzdFZvcm9ub2lDZW50cm9pZHNSZXF1ZXN0GjEudHVyYm8udm9jYWJ1bGFyeS52MS5MaXN0Vm9yb25vaUNlbnRyb2lkc1Jlc3BvbnNlIgBiBnByb3RvMw");
+    ImportDictionaryHeaderSchema = /* @__PURE__ */ messageDesc(file_turbo_vocabulary, 12);
+    LearnVocabularyHeaderSchema = /* @__PURE__ */ messageDesc(file_turbo_vocabulary, 14);
+    LearnVocabularyDocumentSchema = /* @__PURE__ */ messageDesc(file_turbo_vocabulary, 15);
+    TurboVocabularyService = /* @__PURE__ */ serviceDesc(file_turbo_vocabulary, 0);
+  }
+});
 
 // demo/web/src/rpc.ts
-var TOKEN_KEY = "turbo-demo-token";
+var rpc_exports = {};
+__export(rpc_exports, {
+  analysis: () => analysis,
+  base: () => base,
+  cancelled: () => cancelled,
+  catalog: () => catalog,
+  declinedOver: () => declinedOver,
+  demo: () => demo,
+  describe: () => describe,
+  explain: () => explain,
+  inference: () => inference,
+  refused: () => refused,
+  search: () => search,
+  setToken: () => setToken,
+  token: () => token,
+  training: () => training,
+  vocabulary: () => vocabulary
+});
 function token() {
   return sessionStorage.getItem(TOKEN_KEY) ?? "";
 }
@@ -7390,30 +8236,12 @@ function setToken(t) {
   if (t) sessionStorage.setItem(TOKEN_KEY, t);
   else sessionStorage.removeItem(TOKEN_KEY);
 }
-var bearer = (next) => async (req) => {
-  const t = token();
-  if (t) req.header.set("authorization", `Bearer ${t}`);
-  return next(req);
-};
 function base() {
   return location.origin;
 }
-var transport = createConnectTransport({
-  baseUrl: base(),
-  useBinaryFormat: true,
-  useHttpGet: false,
-  interceptors: [bearer]
-});
 function client(service) {
   return createClient(service, transport);
 }
-var inference = client(GRPCInferenceService);
-var analysis = client(AnalysisService);
-var search = client(TurboSearchService);
-var vocabulary = client(TurboVocabularyService);
-var catalog = client(TurboCatalogService);
-var training = client(TurboTrainingService);
-var demo = client(DemoService);
 function describe(e) {
   return explain(e).text;
 }
@@ -7421,15 +8249,47 @@ function refused(e) {
   const c = ConnectError.from(e).code;
   return c === Code.PermissionDenied || c === Code.Unauthenticated || c === Code.Unimplemented;
 }
+var TOKEN_KEY, bearer, transport, inference, analysis, search, vocabulary, catalog, training, demo;
+var init_rpc = __esm({
+  "demo/web/src/rpc.ts"() {
+    "use strict";
+    init_esm2();
+    init_esm3();
+    init_errors();
+    init_open_inference_grpc_pb();
+    init_turbo_analysis_pb();
+    init_turbo_demo_pb();
+    init_turbo_search_pb();
+    init_turbo_training_pb();
+    init_turbo_vocabulary_pb();
+    init_errors();
+    TOKEN_KEY = "turbo-demo-token";
+    bearer = (next) => async (req) => {
+      const t = token();
+      if (t) req.header.set("authorization", `Bearer ${t}`);
+      return next(req);
+    };
+    transport = createConnectTransport({
+      baseUrl: base(),
+      useBinaryFormat: true,
+      useHttpGet: false,
+      interceptors: [bearer]
+    });
+    inference = client(GRPCInferenceService);
+    analysis = client(AnalysisService);
+    search = client(TurboSearchService);
+    vocabulary = client(TurboVocabularyService);
+    catalog = client(TurboCatalogService);
+    training = client(TurboTrainingService);
+    demo = client(DemoService);
+  }
+});
 
 // demo/web/src/act.ts
-var running = /* @__PURE__ */ new WeakSet();
-var disabled = /* @__PURE__ */ new WeakMap();
 function setDisabled(button, off2) {
   disabled.set(button, off2);
   button.disabled = off2 || running.has(button);
 }
-var stoppable = /* @__PURE__ */ new WeakMap();
 function hold(stop6, by) {
   const n2 = Math.max(0, (stoppable.get(stop6) ?? 0) + by);
   stoppable.set(stop6, n2);
@@ -7495,8 +8355,467 @@ function confirmed(label, question, act3, off2 = "") {
   first();
   return box6;
 }
+var running, disabled, stoppable;
+var init_act = __esm({
+  "demo/web/src/act.ts"() {
+    "use strict";
+    init_dom();
+    init_rpc();
+    running = /* @__PURE__ */ new WeakSet();
+    disabled = /* @__PURE__ */ new WeakMap();
+    stoppable = /* @__PURE__ */ new WeakMap();
+  }
+});
+
+// demo/web/src/permit.ts
+function path(m) {
+  return `/${m.parent.typeName}/${m.name}`;
+}
+function set(forwarded, hasUser = true) {
+  const was = key();
+  writes = forwarded ? new Set(forwarded) : null;
+  user = forwarded === null || hasUser;
+  for (const [box6, m] of locked) apply(box6, m);
+  if (key() !== was) changed.forEach((l) => l());
+}
+function key() {
+  return writes ? `${user} ${[...writes].sort().join(" ")}` : "none";
+}
+function onChange(l) {
+  changed.push(l);
+}
+function off(m) {
+  if (!writes) return "";
+  if (!writes.has(path(m))) return `Off: the demo does not forward this write. Start it with --allow ${path(m).slice(1)}`;
+  if (!user && m.parent.typeName === FOR_A_USER) return "Off: this acts for a user. Start the demo with --user NAME";
+  return "";
+}
+function apply(box6, m) {
+  const why = off(m);
+  box6.inert = why !== "";
+  box6.classList.toggle("off", why !== "");
+  const id = `${box6.id}-off`;
+  const old = document.getElementById(id);
+  if (!why) return void old?.remove();
+  const line = old ?? document.createElement("p");
+  line.id = id;
+  line.className = "muted off-why";
+  line.textContent = why;
+  if (!old) box6.after(line);
+}
+function lock(box6, m) {
+  locked.push([box6, m]);
+  apply(box6, m);
+}
+var writes, user, FOR_A_USER, locked, changed;
+var init_permit = __esm({
+  "demo/web/src/permit.ts"() {
+    "use strict";
+    writes = null;
+    user = true;
+    FOR_A_USER = "turbo.training.v1.TurboCatalogService";
+    locked = [];
+    changed = [];
+  }
+});
+
+// demo/web/src/sha256.ts
+async function sha256Blob(b, progress) {
+  const s2 = new Sha256();
+  const reader = b.stream().getReader();
+  let read = 0;
+  for (; ; ) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    s2.update(value);
+    read += value.length;
+    progress?.(read);
+  }
+  return s2.hex();
+}
+var K, Sha256;
+var init_sha256 = __esm({
+  "demo/web/src/sha256.ts"() {
+    "use strict";
+    K = new Uint32Array([
+      1116352408,
+      1899447441,
+      3049323471,
+      3921009573,
+      961987163,
+      1508970993,
+      2453635748,
+      2870763221,
+      3624381080,
+      310598401,
+      607225278,
+      1426881987,
+      1925078388,
+      2162078206,
+      2614888103,
+      3248222580,
+      3835390401,
+      4022224774,
+      264347078,
+      604807628,
+      770255983,
+      1249150122,
+      1555081692,
+      1996064986,
+      2554220882,
+      2821834349,
+      2952996808,
+      3210313671,
+      3336571891,
+      3584528711,
+      113926993,
+      338241895,
+      666307205,
+      773529912,
+      1294757372,
+      1396182291,
+      1695183700,
+      1986661051,
+      2177026350,
+      2456956037,
+      2730485921,
+      2820302411,
+      3259730800,
+      3345764771,
+      3516065817,
+      3600352804,
+      4094571909,
+      275423344,
+      430227734,
+      506948616,
+      659060556,
+      883997877,
+      958139571,
+      1322822218,
+      1537002063,
+      1747873779,
+      1955562222,
+      2024104815,
+      2227730452,
+      2361852424,
+      2428436474,
+      2756734187,
+      3204031479,
+      3329325298
+    ]);
+    Sha256 = class {
+      h = new Uint32Array([
+        1779033703,
+        3144134277,
+        1013904242,
+        2773480762,
+        1359893119,
+        2600822924,
+        528734635,
+        1541459225
+      ]);
+      block = new Uint8Array(64);
+      filled = 0;
+      total = 0;
+      w = new Uint32Array(64);
+      update(data) {
+        let i = 0;
+        this.total += data.length;
+        if (this.filled) {
+          const take2 = Math.min(64 - this.filled, data.length);
+          this.block.set(data.subarray(0, take2), this.filled);
+          this.filled += take2;
+          i = take2;
+          if (this.filled < 64) return this;
+          this.compress(this.block, 0);
+          this.filled = 0;
+        }
+        for (; i + 64 <= data.length; i += 64) this.compress(data, i);
+        if (i < data.length) {
+          this.block.set(data.subarray(i));
+          this.filled = data.length - i;
+        }
+        return this;
+      }
+      /** The digest as lowercase hex. The hasher is spent. */
+      hex() {
+        const bits = this.total * 8;
+        const pad = new Uint8Array((this.filled < 56 ? 56 : 120) - this.filled + 8);
+        pad[0] = 128;
+        const dv = new DataView(pad.buffer);
+        dv.setUint32(pad.length - 8, Math.floor(bits / 4294967296), false);
+        dv.setUint32(pad.length - 4, bits >>> 0, false);
+        this.update(pad);
+        let out = "";
+        for (const v of this.h) out += v.toString(16).padStart(8, "0");
+        return out;
+      }
+      compress(b, at) {
+        const w = this.w;
+        for (let t = 0; t < 16; t++) {
+          const j = at + t * 4;
+          w[t] = b[j] << 24 | b[j + 1] << 16 | b[j + 2] << 8 | b[j + 3];
+        }
+        for (let t = 16; t < 64; t++) {
+          const x = w[t - 15];
+          const y = w[t - 2];
+          const s0 = (x >>> 7 | x << 25) ^ (x >>> 18 | x << 14) ^ x >>> 3;
+          const s1 = (y >>> 17 | y << 15) ^ (y >>> 19 | y << 13) ^ y >>> 10;
+          w[t] = w[t - 16] + s0 + w[t - 7] + s1 | 0;
+        }
+        const h = this.h;
+        let [a, bb, c, d, e, f, g, hh] = [h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7]];
+        for (let t = 0; t < 64; t++) {
+          const S1 = (e >>> 6 | e << 26) ^ (e >>> 11 | e << 21) ^ (e >>> 25 | e << 7);
+          const ch = e & f ^ ~e & g;
+          const t1 = hh + S1 + ch + K[t] + w[t] | 0;
+          const S0 = (a >>> 2 | a << 30) ^ (a >>> 13 | a << 19) ^ (a >>> 22 | a << 10);
+          const maj = a & bb ^ a & c ^ bb & c;
+          const t2 = S0 + maj | 0;
+          hh = g;
+          g = f;
+          f = e;
+          e = d + t1 | 0;
+          d = c;
+          c = bb;
+          bb = a;
+          a = t1 + t2 | 0;
+        }
+        h[0] += a;
+        h[1] += bb;
+        h[2] += c;
+        h[3] += d;
+        h[4] += e;
+        h[5] += f;
+        h[6] += g;
+        h[7] += hh;
+      }
+    };
+  }
+});
+
+// demo/web/src/tabs/licences.ts
+var licences_exports = {};
+__export(licences_exports, {
+  accept: () => accept,
+  acceptance: () => acceptance,
+  acceptedTable: () => acceptedTable,
+  revoke: () => revoke,
+  termsBlock: () => termsBlock,
+  textSha256: () => textSha256,
+  who: () => who
+});
+function who(r) {
+  if (!r.user) return { user: "", canChange: false, why: "read-only: the demo was started without --user" };
+  if (!r.admin) return { user: r.user, canChange: false, why: "read-only: the server was started without --admin or --zoo" };
+  return { user: r.user, canChange: true, why: "" };
+}
+function textSha256(text) {
+  return new Sha256().update(new TextEncoder().encode(text)).hex();
+}
+function address(text) {
+  let secure2 = false;
+  try {
+    secure2 = new URL(text).protocol === "https:";
+  } catch {
+    secure2 = false;
+  }
+  if (!secure2) return el("code", { text });
+  return el("a", { href: text, target: "_blank", rel: "noopener noreferrer", text });
+}
+function termsBlock(e, t, w, accepted) {
+  const sources = e.trainedOn.map((s2) => `${s2.name} (${s2.licence})`).join(", ");
+  const facts2 = el(
+    "dl",
+    {},
+    el("dt", { text: "Licence" }),
+    el("dd", { text: `${t.licence}, ${e.licenceClass}` }),
+    el("dt", { text: "Terms" }),
+    el("dd", {}, address(t.text)),
+    e.attribution ? [el("dt", { text: "Attribution" }), el("dd", { text: e.attribution })] : null,
+    sources ? [el("dt", { text: "Trained on" }), el("dd", { text: sources })] : null
+  );
+  const notice = el("p", { class: "muted", text: NOTICES[e.licenceClass] ?? "" });
+  const body2 = [facts2, notice];
+  const refused3 = off(TurboCatalogService.method.recordLicenceAcceptance);
+  if (w.canChange && refused3) {
+    body2.push(el("p", { class: "muted", text: refused3 }));
+  } else if (w.canChange) {
+    const read = el("input", { type: "checkbox" });
+    const button = el("button", { type: "button", text: `Accept ${t.licence}` });
+    button.disabled = true;
+    read.addEventListener("change", () => button.disabled = !read.checked);
+    button.addEventListener("click", () => void busy(button, () => accepted(t)));
+    body2.push(el("label", {}, read, ` I have read the ${t.licence} terms above and accept them`), " ", button);
+  } else {
+    body2.push(el("p", { class: "muted", text: w.why }));
+  }
+  return el("details", {}, el("summary", { text: `${t.licence} terms to accept` }), body2);
+}
+function acceptance(e, t) {
+  return {
+    licence: t.licence,
+    terms: t.licence.startsWith("LicenseRef-") ? t.text : "",
+    artifactId: e.id,
+    textSha256: textSha256(t.text)
+  };
+}
+async function accept(e, t) {
+  const r = await catalog.recordLicenceAcceptance(acceptance(e, t));
+  return `${r.user} accepted ${r.accepted?.licence ?? t.licence} at ${when(r.acceptedAt)}.`;
+}
+function when(seconds) {
+  return new Date(Number(seconds) * 1e3).toLocaleString();
+}
+function acceptedTable(r, w, revoked) {
+  if (!w.user) return el("p", { class: "muted", text: w.why });
+  if (!r.accepted.length) return el("p", { class: "muted", text: `${w.user} has accepted no terms.` });
+  return table(
+    ["licence", "terms", "accepted", "on the page of", ""],
+    r.accepted.map((a) => {
+      const t = a.terms;
+      let control = "";
+      if (t && w.canChange) {
+        control = confirmed("Revoke", `Revoke ${t.licence}?`, () => revoked(t), off(TurboCatalogService.method.revokeLicenceAcceptance));
+      }
+      return [t?.licence ?? "", t ? address(t.text) : "", when(a.acceptedAt), a.artifactId, control];
+    })
+  );
+}
+async function revoke(t) {
+  const r = await catalog.revokeLicenceAcceptance({ licence: t.licence, terms: t.licence.startsWith("LicenseRef-") ? t.text : "" });
+  return r.wasAccepted ? `${r.user} revoked ${t.licence}.` : `${r.user} had not accepted ${t.licence}.`;
+}
+var NOTICES;
+var init_licences = __esm({
+  "demo/web/src/tabs/licences.ts"() {
+    "use strict";
+    init_turbo_training_pb();
+    init_permit();
+    init_act();
+    init_dom();
+    init_rpc();
+    init_sha256();
+    NOTICES = {
+      CLASS_SHARE_ALIKE: "Share-alike: you may use it, and what you share that is built from it carries the same licence. This project does not redistribute it.",
+      CLASS_LGPL: "LGPL: you may use it; changes to it that you distribute are released under the LGPL.",
+      CLASS_GPL: "GPL: software you distribute that includes it is released under the GPL.",
+      CLASS_LOCAL_ONLY: "Local only: restricted or non-commercial terms. It is fetched only from its publisher, stays on this machine, and no model trained on it is shipped. Not for commercial use."
+    };
+  }
+});
+
+// demo/web/src/tabs/analyze.ts
+init_turbo_typed_annotations_pb();
+
+// demo/web/src/tabs/analyze-models.ts
+function analyzeModels(served2, required) {
+  return served2.filter((model3) => {
+    if (model3.task === "TASK_OPEN_SPAN") return true;
+    if (model3.task !== "TASK_EMBED") return false;
+    if (!required.includes("TASK_EMBED")) return !!(model3.vocabulary?.stopwords || model3.vocabulary?.glossary);
+    if (required.includes("head.any") && !model3.headSteps.length) return false;
+    return !required.includes("embed.sparse") || model3.sparseEmbeddings !== false;
+  }).map((model3) => model3.name);
+}
+
+// demo/web/src/tabs/ensemble.ts
+init_turbo_analysis_pb();
+init_dom();
+init_turbo_typed_annotations_pb();
+var checked = () => Array.from($("ensemble-members").querySelectorAll("input:checked"), (e) => e.value);
+function checkpoints(models4) {
+  const unique = /* @__PURE__ */ new Map();
+  const accelerated = (m) => Number((m.execution?.parts?.encoder?.backend ?? m.execution?.backend ?? 0 /* UNSPECIFIED */) > 1 /* CPU */);
+  for (const model3 of models4.filter((m) => m.task === "TASK_OPEN_SPAN")) {
+    const hash = model3.checkpointSha256;
+    if (!hash) continue;
+    const previous = unique.get(hash);
+    if (!previous || accelerated(model3) > accelerated(previous) || accelerated(model3) === accelerated(previous) && model3.contextLimit > previous.contextLimit) unique.set(hash, model3);
+  }
+  return [...unique.values()];
+}
+function members(primary, models4) {
+  const previous = new Set(checked());
+  const toggle = input("ensemble-enable");
+  const choices = checkpoints(models4);
+  const hash = models4.find((m) => m.task === "TASK_OPEN_SPAN" && m.name === primary)?.checkpointSha256;
+  $("ensemble-picker").hidden = !choices.length;
+  toggle.disabled = choices.length < 2;
+  $("ensemble-hint").hidden = choices.length !== 1;
+  if (toggle.disabled || !hash) toggle.checked = false;
+  $("ensemble-settings").hidden = !toggle.checked;
+  const rest = choices.filter((m) => m.checkpointSha256 !== hash).map((m) => m.name);
+  $("ensemble-members").replaceChildren(...rest.map((name) => {
+    const box6 = el("input", { type: "checkbox", value: name });
+    box6.checked = previous.has(name);
+    return el("label", {}, box6, name);
+  }));
+}
+function ensembleRequest() {
+  if (!input("ensemble-enable").checked) return void 0;
+  const additionalModels = checked();
+  const minVotes = input("ensemble-quorum").valueAsNumber;
+  if (!additionalModels.length || additionalModels.length > 7) throw new Error("Choose one to seven additional voters.");
+  if (!Number.isInteger(minVotes) || minVotes < 1 || minVotes > additionalModels.length + 1) {
+    throw new Error(`Enter a voting threshold from 1 to ${additionalModels.length + 1}.`);
+  }
+  return { additionalModels, minVotes };
+}
+function isVoter(l) {
+  return l.id === "turbo:entities" && /^ner-voter-[1-8]$/.test(l.instance);
+}
+function voterName(r, layer3) {
+  const ref = r.provenance.find((p) => p.layer === layer3.id && p.instance === layer3.instance)?.modelRef;
+  const m = r.models.find((m2) => m2.modelRef === ref);
+  return m?.bundle?.id ?? layer3.instance;
+}
+function comparison(r) {
+  const voters = r.layers.filter(isVoter);
+  if (!voters.length) return null;
+  const bySpan = /* @__PURE__ */ new Map();
+  for (const layer3 of [...voters, ...r.layers.filter((l) => l.id === "turbo:entities" && !l.instance)]) {
+    const name = layer3.instance;
+    for (const a of layer3.annotations) {
+      if (a.value.case !== "entity" || !a.spans.length) continue;
+      const start3 = a.spans[0].start, end = a.spans[a.spans.length - 1].end, kind = a.value.value.kind;
+      const key4 = `${start3}/${end}/${kind}`;
+      const row = bySpan.get(key4) ?? { start: start3, end, kind, names: /* @__PURE__ */ new Set(), kept: false };
+      if (isVoter(layer3)) row.names.add(name);
+      else row.kept = true;
+      bySpan.set(key4, row);
+    }
+  }
+  const rows4 = [...bySpan.values()].filter((e) => e.names.size < voters.length).sort((a, b) => a.start - b.start || b.end - a.end || a.kind.localeCompare(b.kind));
+  const names2 = new Map(voters.map((l) => [l.instance, voterName(r, l)]));
+  const devices = voters.map((l) => {
+    const ref = r.provenance.find((p) => p.layer === l.id && p.instance === l.instance)?.modelRef;
+    const m = r.models.find((m2) => m2.modelRef === ref);
+    const exec = m?.execution;
+    return `${voterName(r, l)} (${l.status !== 1 /* OK */ ? "unavailable" : exec?.device || "device unreported"})`;
+  });
+  return el(
+    "section",
+    { id: "ensemble-disagreements" },
+    el("h3", { text: "Model disagreements" }),
+    el("p", { class: "muted", text: devices.join(" \xB7 ") }),
+    rows4.length ? el("p", { text: "Each row shows an exact span or label the models disagreed on. Overlapping spans with the same label can vote together." }) : null,
+    table(["Document span", "UTF-16 offsets", "Label", "Exact span proposed by", "In consensus"], rows4.map((e) => [
+      r.rawText.slice(e.start, e.end),
+      `${e.start}\u2013${e.end}`,
+      e.kind,
+      [...e.names].map((n2) => names2.get(n2) ?? n2).join(", "),
+      e.kept ? "Yes" : "No"
+    ]), "", voters.some((l) => l.status !== 1 /* OK */) ? "A voter did not finish." : "All voters proposed the same spans and labels.")
+  );
+}
+
+// demo/web/src/tabs/analyze.ts
+init_act();
+init_dom();
 
 // demo/web/src/doc.ts
+init_turbo_typed_annotations_pb();
 var PLACED = ["turbo:embeddings<turbo:chunks>", "turbo:embeddings<turbo:sentences>"];
 function hasVectors(layers) {
   return layers.some((l) => PLACED.includes(l.layer) && l.instance === "" && l.status === 1 /* OK */ && l.items > 0);
@@ -7515,15 +8834,15 @@ function onDoc(l) {
 }
 
 // demo/web/src/marks.ts
-function layerKey(layer, instance) {
-  return `${layer}#${instance}`;
+function layerKey(layer3, instance) {
+  return `${layer3}#${instance}`;
 }
-function layerName(layer, instance) {
-  return instance ? `${layer} [${instance}]` : layer;
+function layerName(layer3, instance) {
+  return instance ? `${layer3} [${instance}]` : layer3;
 }
 var NAMING = ["entities", "pii", "numbers", "language"];
-function names(layer) {
-  const l = layer.toLowerCase();
+function names(layer3) {
+  const l = layer3.toLowerCase();
   return NAMING.some((n2) => l.includes(n2));
 }
 var ORDER = ["subwords", "tokens", "sentences", "chunks", "structure"];
@@ -7577,10 +8896,10 @@ function found(segs) {
   for (const s2 of segs) {
     for (const a of s2.annotations) {
       if (rank(a) !== 0) continue;
-      const key3 = `${layerKey(a.layer, a.instance)}#${a.item}`;
-      const it = items.get(key3);
+      const key4 = `${layerKey(a.layer, a.instance)}#${a.item}`;
+      const it = items.get(key4);
       if (it) it.text += s2.text;
-      else items.set(key3, { label: a.label, text: s2.text });
+      else items.set(key4, { label: a.label, text: s2.text });
     }
   }
   const groups2 = /* @__PURE__ */ new Map();
@@ -7594,6 +8913,7 @@ function found(segs) {
 }
 
 // demo/web/src/learn/figures/annotated.ts
+init_dom();
 var COLOURS = 8;
 function colour(index) {
   return `var(--m${index % COLOURS})`;
@@ -7635,8 +8955,8 @@ function annotated(segs, filter2) {
     mark.addEventListener("focus", show4);
     text.append(mark);
   }
-  const key3 = swatches.length ? el("div", { class: "legend" }, swatches.map((s2) => el("span", { class: "swatch", style: `--mark: ${colour(s2.index)}` }, el("i", {}), ` ${s2.name} `, el("span", { class: "muted", text: String(s2.items) })))) : el("p", { class: "muted", text: "Nothing is marked: pick a layer above to mark it in the text." });
-  return el("div", { class: "annotated" }, key3, text, panel);
+  const key4 = swatches.length ? el("div", { class: "legend" }, swatches.map((s2) => el("span", { class: "swatch", style: `--mark: ${colour(s2.index)}` }, el("i", {}), ` ${s2.name} `, el("span", { class: "muted", text: String(s2.items) })))) : el("p", { class: "muted", text: "Nothing is marked: pick a layer above to mark it in the text." });
+  return el("div", { class: "annotated" }, key4, text, panel);
 }
 function foundList(segs) {
   const groups2 = found(segs);
@@ -7649,6 +8969,9 @@ function foundList(segs) {
   );
 }
 
+// demo/web/src/tabs/analyze.ts
+init_rpc();
+
 // demo/web/src/latest.ts
 function latest() {
   let n2 = 0;
@@ -7658,51 +8981,9 @@ function latest() {
   };
 }
 
-// demo/web/src/permit.ts
-var writes = null;
-var user = true;
-var FOR_A_USER = "turbo.training.v1.TurboCatalogService";
-var locked = [];
-var changed = [];
-function path(m) {
-  return `/${m.parent.typeName}/${m.name}`;
-}
-function set(forwarded, hasUser = true) {
-  const was = key();
-  writes = forwarded ? new Set(forwarded) : null;
-  user = forwarded === null || hasUser;
-  for (const [box6, m] of locked) apply(box6, m);
-  if (key() !== was) changed.forEach((l) => l());
-}
-function key() {
-  return writes ? `${user} ${[...writes].sort().join(" ")}` : "none";
-}
-function onChange(l) {
-  changed.push(l);
-}
-function off(m) {
-  if (!writes) return "";
-  if (!writes.has(path(m))) return `Off: the demo does not forward this write. Start it with --allow ${path(m).slice(1)}`;
-  if (!user && m.parent.typeName === FOR_A_USER) return "Off: this acts for a user. Start the demo with --user NAME";
-  return "";
-}
-function apply(box6, m) {
-  const why = off(m);
-  box6.inert = why !== "";
-  box6.classList.toggle("off", why !== "");
-  const id = `${box6.id}-off`;
-  const old = document.getElementById(id);
-  if (!why) return void old?.remove();
-  const line = old ?? document.createElement("p");
-  line.id = id;
-  line.className = "muted off-why";
-  line.textContent = why;
-  if (!old) box6.after(line);
-}
-function lock(box6, m) {
-  locked.push([box6, m]);
-  apply(box6, m);
-}
+// demo/web/src/state.ts
+init_permit();
+init_rpc();
 
 // demo/web/src/status.ts
 function stale(was, now) {
@@ -7815,9 +9096,9 @@ async function run() {
   const ac = new AbortController();
   running2 = ac;
   const note5 = $("analyze-note");
-  const steps = $("analyze-steps");
+  const steps2 = $("analyze-steps");
   const layersBox = $("analyze-layers");
-  steps.replaceChildren();
+  steps2.replaceChildren();
   layersBox.replaceChildren();
   $("analyze-window").replaceChildren();
   $("analyze-export-out").replaceChildren();
@@ -7877,11 +9158,11 @@ async function run() {
       const ms = (performance.now() - t0).toFixed(1);
       const e = ev.event;
       if (e.case === "started") {
-        steps.append(el("li", { class: "muted", text: `started: ${e.value.stepIds.join(" \u2192 ")}` }));
+        steps2.append(el("li", { class: "muted", text: `started: ${e.value.stepIds.join(" \u2192 ")}` }));
       } else if (e.case === "layersReady") {
         const b = e.value;
         for (const l of b.layers) layers.set(`${l.layer}#${l.instance}`, l);
-        steps.append(
+        steps2.append(
           el(
             "li",
             {},
@@ -7896,7 +9177,7 @@ async function run() {
       } else if (e.case === "stepFailed") {
         const f = e.value;
         failure3 ||= f.failure?.message || f.stepId;
-        steps.append(
+        steps2.append(
           el("li", { class: "error", text: `${f.stepId} failed: ${f.failure?.message ?? ""}; skipped ${f.skippedDependents.join(", ") || "nothing"}` })
         );
       } else if (e.case === "complete") {
@@ -7905,7 +9186,7 @@ async function run() {
         source = e.value.sourceText;
         for (const l of e.value.layers) layers.set(`${l.layer}#${l.instance}`, l);
         layersBox.replaceChildren(layerRows(layers));
-        steps.append(el("li", { class: "muted", text: `complete at ${ms} ms, ${graph.length} graph bytes` }));
+        steps2.append(el("li", { class: "muted", text: `complete at ${ms} ms, ${graph.length} graph bytes` }));
       }
     }
     if (failure3) say(note5, failure3, "error");
@@ -7956,12 +9237,12 @@ async function showWindow() {
     const win = w.window;
     shape = w.summary?.layers ?? [];
     const chips = shape.map((l) => {
-      const key3 = layerKey(l.layer, l.instance);
-      const on = filter.has(key3);
+      const key4 = layerKey(l.layer, l.instance);
+      const on = filter.has(key4);
       const b = el("button", { type: "button", class: on ? "chip on" : "chip", "aria-pressed": String(on), text: `${layerName(l.layer, l.instance)} ${l.items}` });
       b.addEventListener("click", () => {
-        if (on) filter.delete(key3);
-        else filter.add(key3);
+        if (on) filter.delete(key4);
+        else filter.add(key4);
         void showWindow();
       });
       return b;
@@ -8038,8 +9319,8 @@ function groups() {
 }
 function modelOptions() {
   const required = profiles.get(select("analyze-profile").value) ?? [];
-  const models3 = analyzeModels(served, required);
-  options(select("analyze-model"), ["", ...models3], [required.includes("TASK_EMBED") ? "automatic" : "none", ...models3]);
+  const models4 = analyzeModels(served, required);
+  options(select("analyze-model"), ["", ...models4], [required.includes("TASK_EMBED") ? "automatic" : "none", ...models4]);
 }
 function init2() {
   const go2 = $("analyze-run");
@@ -8087,6 +9368,11 @@ function init2() {
 }
 
 // demo/web/src/tabs/collections.ts
+init_act();
+init_dom();
+init_turbo_search_pb();
+init_permit();
+init_rpc();
 var watching = null;
 var note = () => $("coll-note");
 var freshList = latest();
@@ -8198,6 +9484,9 @@ function init3() {
   $("coll-stop").addEventListener("click", stop2);
 }
 
+// demo/web/src/tabs/drawer.ts
+init_turbo_typed_annotations_pb();
+
 // demo/web/src/brief.ts
 var LISTED = 6;
 var TEXT = 48;
@@ -8259,7 +9548,18 @@ function brief(desc, m, depth = 0, skip = []) {
   return out.join(", ");
 }
 
+// demo/web/src/tabs/drawer.ts
+init_dom();
+init_rpc();
+
+// demo/web/src/tabs/xray.ts
+init_turbo_typed_annotations_pb();
+init_dom();
+init_rpc();
+
 // demo/web/src/learn/figures/xray.ts
+init_turbo_analysis_pb();
+init_dom();
 function runs(x) {
   const text = el("div", { class: "doc xray" });
   for (const r of x.runs) {
@@ -8385,11 +9685,11 @@ function draw() {
     });
     return b;
   });
-  const layer = r.layers.find((l) => key2(l) === picked);
+  const layer3 = r.layers.find((l) => key2(l) === picked);
   box2().replaceChildren(
     el("p", { class: "muted", text: `${r.layers.length} layers on view ${r.view}. Pick one to open its annotations.` }),
     el("div", { class: "chips" }, chips),
-    layer ? rows(r, layer) : "",
+    layer3 ? rows(r, layer3) : "",
     r.models.length ? el("h3", { text: "Models" }) : "",
     r.models.length ? table(
       ["ref", "annotator", "version", "bundle", "ran on"],
@@ -8429,6 +9729,12 @@ function init5() {
   viewSelect().addEventListener("change", () => void render2());
 }
 
+// demo/web/src/tabs/embed.ts
+init_esm();
+init_open_inference_grpc_pb();
+init_act();
+init_dom();
+
 // demo/web/src/csv.ts
 function inert(v) {
   const lead = v.trimStart().charAt(0);
@@ -8441,12 +9747,12 @@ function field2(raw) {
   const quote = v.includes(",") || v.includes('"') || v.includes("\n") || v.includes("\r") || v.startsWith(" ") || v.endsWith(" ");
   return quote ? `"${v.replaceAll('"', '""')}"` : v;
 }
-function csv(rows3) {
-  return rows3.map((r) => r.map(field2).join(",") + "\r\n").join("");
+function csv(rows4) {
+  return rows4.map((r) => r.map(field2).join(",") + "\r\n").join("");
 }
-function tsv(rows3) {
+function tsv(rows4) {
   const flat = (v) => v.replaceAll("	", " ").replaceAll("\r\n", " ").replaceAll("\n", " ").replaceAll("\r", " ");
-  return rows3.map((r) => r.map((v) => inert(flat(v))).join("	")).join("\n");
+  return rows4.map((r) => r.map((v) => inert(flat(v))).join("	")).join("\n");
 }
 function fileName(name) {
   let out = "";
@@ -8459,6 +9765,7 @@ function fileName(name) {
 }
 
 // demo/web/src/tabs/take.ts
+init_dom();
 async function copy(text) {
   try {
     await navigator.clipboard.writeText(text);
@@ -8473,18 +9780,22 @@ async function copy(text) {
     return ok;
   }
 }
-function take(name, rows3) {
+function take(name, rows4) {
   const copyButton = el("button", { type: "button", class: "small", text: "Copy", title: "Copy as tab-separated rows, which a spreadsheet pastes into cells" });
   const said = el("span", { class: "muted", role: "status" });
   copyButton.addEventListener("click", async () => {
-    const all = rows3();
+    const all = rows4();
     said.textContent = await copy(tsv(all)) ? `Copied ${all.length - 1} rows.` : "The browser did not allow the copy.";
     setTimeout(() => said.textContent = "", 4e3);
   });
   const save = el("button", { type: "button", class: "small", text: "Download CSV" });
-  save.addEventListener("click", () => download(fileName(name), [csv(rows3())], "text/csv;charset=utf-8"));
+  save.addEventListener("click", () => download(fileName(name), [csv(rows4())], "text/csv;charset=utf-8"));
   return el("div", { class: "take", "data-take": name }, copyButton, save, said);
 }
+
+// demo/web/src/tabs/embed.ts
+init_keep();
+init_rpc();
 
 // demo/web/src/heat.ts
 function range(m) {
@@ -8515,6 +9826,7 @@ function strength(t) {
 }
 
 // demo/web/src/tabs/simtable.ts
+init_dom();
 var own = true;
 function shade(t) {
   return `background: rgba(var(--heat), ${strength(t).toFixed(3)})`;
@@ -8547,8 +9859,8 @@ function simTable(labels, sim, name = "Cosine similarity") {
     el("label", {}, pick, ` colour by this matrix's own range, ${lo.toFixed(3)} to ${hi.toFixed(3)}`),
     el("span", { class: "muted", text: "outlined: each row's best match" })
   );
-  const rows3 = () => [["", ...labels.map((l) => l.full)], ...sim.map((row, i) => [labels[i].full, ...row.map((x) => x.toFixed(6))])];
-  return el("div", {}, scale2, table2, take(name, rows3));
+  const rows4 = () => [["", ...labels.map((l) => l.full)], ...sim.map((row, i) => [labels[i].full, ...row.map((x) => x.toFixed(6))])];
+  return el("div", {}, scale2, table2, take(name, rows4));
 }
 
 // demo/web/src/short.ts
@@ -8584,17 +9896,17 @@ function vectorsOf(reply, expectedRows) {
   const out = reply.outputs[0];
   const raw = reply.rawOutputContents[0];
   if (!out || !raw) throw new Error("the reply has no vectors");
-  const [rows3, dim] = out.shape.map(Number);
-  if (out.shape.length !== 2 || !Number.isSafeInteger(rows3) || !Number.isSafeInteger(dim) || rows3 <= 0 || dim <= 0) {
+  const [rows4, dim] = out.shape.map(Number);
+  if (out.shape.length !== 2 || !Number.isSafeInteger(rows4) || !Number.isSafeInteger(dim) || rows4 <= 0 || dim <= 0) {
     throw new Error("Expected a matrix of vectors with a positive row count and width.");
   }
-  if (expectedRows !== void 0 && rows3 !== expectedRows) throw new Error(`Expected ${expectedRows} ${expectedRows === 1 ? "row" : "rows"}, received ${rows3}.`);
+  if (expectedRows !== void 0 && rows4 !== expectedRows) throw new Error(`Expected ${expectedRows} ${expectedRows === 1 ? "row" : "rows"}, received ${rows4}.`);
   const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
   const width = out.datatype === "FP32" ? 4 : out.datatype === "FP16" || out.datatype === "BF16" ? 2 : 0;
   if (!width) throw new Error(`vectors in ${out.datatype} are not shown`);
-  if (raw.byteLength !== rows3 * dim * width) throw new Error(`${raw.byteLength} bytes for a ${rows3}x${dim} ${out.datatype} tensor`);
+  if (raw.byteLength !== rows4 * dim * width) throw new Error(`${raw.byteLength} bytes for a ${rows4}x${dim} ${out.datatype} tensor`);
   const v = [];
-  for (let r = 0; r < rows3; r++) {
+  for (let r = 0; r < rows4; r++) {
     const row = [];
     for (let c = 0; c < dim; c++) {
       const at = (r * dim + c) * width;
@@ -8718,15 +10030,15 @@ async function run2() {
   render3(texts2, results);
 }
 function card(texts2, r) {
-  const head = el("div", { class: "head" }, el("h3", {}, r.name, el("span", { class: "tag", text: tier(r.meta) })));
+  const head2 = el("div", { class: "head" }, el("h3", {}, r.name, el("span", { class: "tag", text: tier(r.meta) })));
   if (!r.vectors || !r.reply) {
-    return el("div", { class: "card" }, head, el("p", { class: "error", text: r.error ?? "" }), stat(`${r.ms.toFixed(1)} ms`, "browser round trip"));
+    return el("div", { class: "card" }, head2, el("p", { class: "error", text: r.error ?? "" }), stat(`${r.ms.toFixed(1)} ms`, "browser round trip"));
   }
   const v = r.vectors;
   const p = r.reply.parameters;
   const str2 = (k) => p[k]?.parameterChoice.case === "stringParam" ? String(p[k].parameterChoice.value) : "";
   const sim = simTable(texts2.map((t) => ({ short: short(t, 22), full: t })), matrix(v), `Cosine similarity ${r.name}`);
-  const whole = () => [["text", "norm", ...v[0].map((_, d) => `d${d}`)], ...v.map((row, i) => [texts2[i], String(norm(row)), ...row.map(String)])];
+  const whole2 = () => [["text", "norm", ...v[0].map((_, d) => `d${d}`)], ...v.map((row, i) => [texts2[i], String(norm(row)), ...row.map(String)])];
   const previews = el(
     "table",
     {},
@@ -8748,7 +10060,7 @@ function card(texts2, r) {
   return el(
     "div",
     { class: "card" },
-    head,
+    head2,
     el(
       "div",
       { class: "stats" },
@@ -8760,7 +10072,7 @@ function card(texts2, r) {
     ),
     el("h2", { text: "Cosine similarity" }),
     sim,
-    el("details", {}, el("summary", { text: "Vectors" }), previews, take(`Vectors ${r.name}`, whole))
+    el("details", {}, el("summary", { text: "Vectors" }), previews, take(`Vectors ${r.name}`, whole2))
   );
 }
 function comparison2(texts2, ok) {
@@ -8768,14 +10080,14 @@ function comparison2(texts2, ok) {
   const all = sims.map((m) => range(m));
   const lo = Math.min(...all.map((r) => r[0]));
   const hi = Math.max(...all.map((r) => r[1]));
-  const rows3 = [];
+  const rows4 = [];
   let widest = 0;
   for (let i = 0; i < texts2.length; i++) {
     for (let j = i + 1; j < texts2.length; j++) {
       const vals = sims.map((m) => m[i][j]);
       const spread2 = Math.max(...vals) - Math.min(...vals);
       widest = Math.max(widest, spread2);
-      rows3.push(
+      rows4.push(
         el(
           "tr",
           {},
@@ -8807,7 +10119,7 @@ ${texts2[j]}`, text: `#${i + 1} \xB7 #${j + 1}` }),
     "table",
     { class: "sim cmp" },
     el("tr", {}, el("th", { class: "text", text: "pair" }), ok.map((r) => el("th", { text: `${r.name} (${tier(r.meta)})` })), el("th", { text: "spread" })),
-    rows3,
+    rows4,
     el("tr", {}, el("th", { class: "text wrap", text: `lowest cosine to ${ok[0].name}, same text` }), agree.map((a) => el("td", { text: a })), el("td", {}))
   );
   return el(
@@ -8862,6 +10174,10 @@ function init6() {
     else say($("embed-error"), explain(e));
   });
 }
+
+// demo/web/src/tabs/samples.ts
+init_dom();
+init_act();
 
 // demo/web/src/samples.ts
 async function asset(path3) {
@@ -8922,6 +10238,13 @@ async function init7() {
   }
 }
 
+// demo/web/src/tabs/entities.ts
+init_turbo_typed_annotations_pb();
+init_dom();
+
+// demo/web/src/learn/figures/constellation.ts
+init_dom();
+
 // demo/web/src/viz/entities.ts
 function keyOf(m) {
   const name = (m.canonical || m.text).normalize("NFKC").toLocaleLowerCase().split(" ").filter((w) => w.length).join(" ");
@@ -8948,12 +10271,12 @@ function link(relations, of) {
     const from2 = of[r.subject];
     const to2 = of[r.object];
     if (from2 === void 0 || to2 === void 0 || from2 < 0 || to2 < 0 || from2 === to2) continue;
-    const key3 = `${from2}\0${to2}\0${r.kind}`;
-    const e = edges.get(key3);
+    const key4 = `${from2}\0${to2}\0${r.kind}`;
+    const e = edges.get(key4);
     if (e) {
       e.support += 1;
       if (r.score !== void 0) e.score = Math.max(e.score ?? r.score, r.score);
-    } else edges.set(key3, { from: from2, to: to2, kind: r.kind, support: 1, score: r.score });
+    } else edges.set(key4, { from: from2, to: to2, kind: r.kind, support: 1, score: r.score });
   }
   return [...edges.values()];
 }
@@ -9045,10 +10368,10 @@ function together(mentions, of, sentences) {
     const inside = [...new Set(mentions.flatMap((m, i) => m.start >= s2.start && m.end <= s2.end && of[i] >= 0 ? [of[i]] : []))].sort((a, b) => a - b);
     for (let i = 0; i < inside.length; i++) {
       for (let j = i + 1; j < inside.length; j++) {
-        const key3 = `${inside[i]}\0${inside[j]}`;
-        const p = pairs2.get(key3) ?? { from: inside[i], to: inside[j], count: 0 };
+        const key4 = `${inside[i]}\0${inside[j]}`;
+        const p = pairs2.get(key4) ?? { from: inside[i], to: inside[j], count: 0 };
         p.count += 1;
-        pairs2.set(key3, p);
+        pairs2.set(key4, p);
       }
     }
   }
@@ -9111,23 +10434,23 @@ function telling(here, there, listedIn, count2) {
   const rare = count2 > 1 ? Math.log(count2 / Math.max(1, listedIn)) : 1;
   return here * Math.log(here / there) * rare;
 }
-function distinctive(chunk, chunkTotal, doc2, docTotal, k, listed2 = /* @__PURE__ */ new Map(), count2 = 1) {
+function distinctive(chunk, chunkTotal, doc2, docTotal, k, listed3 = /* @__PURE__ */ new Map(), count2 = 1) {
   if (!chunk.length || chunkTotal <= 0 || docTotal <= 0) return [];
   const shares = new Map(doc2.map((t) => [t.term, t.weight / docTotal]));
   const floor = doc2.length ? Math.min(...doc2.map((t) => t.weight / docTotal)) : 1;
-  return chunk.map((t) => ({ term: t.term, score: telling(t.weight / chunkTotal, shares.get(t.term) ?? floor, listed2.get(t.term) ?? 1, count2) })).filter((t) => t.score > 0).sort((a, b) => b.score - a.score || (a.term < b.term ? -1 : 1)).slice(0, k).map((t) => t.term);
+  return chunk.map((t) => ({ term: t.term, score: telling(t.weight / chunkTotal, shares.get(t.term) ?? floor, listed3.get(t.term) ?? 1, count2) })).filter((t) => t.score > 0).sort((a, b) => b.score - a.score || (a.term < b.term ? -1 : 1)).slice(0, k).map((t) => t.term);
 }
 function riverTerms(doc2, docTotal, chunks, k, uneven) {
   let picked2;
   if (uneven) {
     const shares = new Map(doc2.map((t) => [t.term, t.weight / docTotal]));
-    const listed2 = spread(chunks.map((c) => c.terms));
+    const listed3 = spread(chunks.map((c) => c.terms));
     const best2 = /* @__PURE__ */ new Map();
     for (const c of chunks) {
       for (const t of c.terms) {
         const there = shares.get(t.term);
         if (there === void 0 || c.total <= 0) continue;
-        best2.set(t.term, Math.max(best2.get(t.term) ?? 0, telling(t.weight / c.total, there, listed2.get(t.term) ?? 1, chunks.length)));
+        best2.set(t.term, Math.max(best2.get(t.term) ?? 0, telling(t.weight / c.total, there, listed3.get(t.term) ?? 1, chunks.length)));
       }
     }
     picked2 = [...best2].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, k).map(([t]) => t);
@@ -9229,9 +10552,9 @@ function constellation(v, info, light, onLight) {
     const [bx, by] = at[e.to];
     const d = Math.max(1, Math.hypot(bx - ax, by - ay));
     const [ra, rb] = [size2(v.entities[e.from]) + 2, size2(v.entities[e.to]) + 4];
-    const key3 = pairKey(e), lane = used.get(key3) ?? 0;
-    used.set(key3, lane + 1);
-    const bend = (lane - ((totals.get(key3) ?? 1) - 1) / 2) * 46 * (e.from < e.to ? 1 : -1);
+    const key4 = pairKey(e), lane = used.get(key4) ?? 0;
+    used.set(key4, lane + 1);
+    const bend = (lane - ((totals.get(key4) ?? 1) - 1) / 2) * 46 * (e.from < e.to ? 1 : -1);
     const cx = (ax + bx) / 2 - (by - ay) / d * bend, cy = (ay + by) / 2 + (bx - ax) / d * bend;
     const da = Math.max(1, Math.hypot(cx - ax, cy - ay)), db = Math.max(1, Math.hypot(cx - bx, cy - by));
     const x1 = ax + (cx - ax) * ra / da, y1 = ay + (cy - ay) * ra / da;
@@ -9296,7 +10619,7 @@ function strips(v, info, light, onLight) {
     svg.append(s("text", { x: GUTTER2 - 8, y: 17, class: "row-name", "text-anchor": "end" }, "chunks"));
     v.chunks.forEach((c, i) => svg.append(s("rect", { x: n(x(c.start) + 1), y: 6, width: n(Math.max(1, x(c.end) - x(c.start) - 2)), height: 12, rx: 3, class: "band plain" }, s("title", {}, `Chunk ${i + 1}`))));
   }
-  const rows3 = v.entities.map((e, i) => {
+  const rows4 = v.entities.map((e, i) => {
     const y = top + i * ROW2;
     const g = s(
       "g",
@@ -9320,11 +10643,12 @@ function strips(v, info, light, onLight) {
     svg.append(g);
     return g;
   });
-  onLight((e) => rows3.forEach((g, i) => g.classList.toggle("lit", i === e)));
+  onLight((e) => rows4.forEach((g, i) => g.classList.toggle("lit", i === e)));
   return el("div", { class: "scroll" }, svg);
 }
 
 // demo/web/src/tabs/entities.ts
+init_rpc();
 var MOST = 30;
 var box3 = () => $("entities-out");
 var picker = () => $("entities-layer");
@@ -9355,16 +10679,16 @@ function show(r) {
   if (!layers.length) {
     return void box3().replaceChildren(el("p", { class: "muted", text: "No entities in this graph. Analyze with an open-span model and labels, or with a profile that has an entity step (default-v1 finds place names)." }));
   }
-  const layer = layers.find((l) => keyOf2(l) === keep) ?? (ensemble ? layers.find((l) => l.id === "turbo:entities" && !l.instance) : void 0) ?? [...layers].sort((a, b) => b.annotations.length - a.annotations.length)[0];
-  picker().value = keyOf2(layer);
-  const mentions = layer.annotations.map((a) => {
+  const layer3 = layers.find((l) => keyOf2(l) === keep) ?? (ensemble ? layers.find((l) => l.id === "turbo:entities" && !l.instance) : void 0) ?? [...layers].sort((a, b) => b.annotations.length - a.annotations.length)[0];
+  picker().value = keyOf2(layer3);
+  const mentions = layer3.annotations.map((a) => {
     const start3 = a.spans[0]?.start ?? 0;
     const end = a.spans[a.spans.length - 1]?.end ?? start3;
     const e = a.value.case === "entity" ? a.value.value : null;
     return { start: start3, end, kind: e?.kind || "entity", canonical: e?.canonical ?? "", text: r.rawText.slice(start3, end) };
   });
   const all = gather(mentions);
-  const edgesAll = link(relationsOf(r, layer), all.of);
+  const edgesAll = link(relationsOf(r, layer3), all.of);
   const entities = all.entities.slice(0, MOST);
   const edges = edgesAll.filter((e) => e.from < MOST && e.to < MOST);
   const slots = kindSlots(all.entities.map((e) => e.kind), KINDS);
@@ -9385,12 +10709,12 @@ function show(r) {
     edges.length ? el("span", { class: "swatch arrow-key" }, el("i", {}), " a relation, from subject to object") : null,
     pairs2.length ? el("span", { class: "swatch together-key" }, el("i", {}), " mentioned in the same sentence") : null
   );
-  const relationLayer = r.layers.find((l) => l.id === "turbo:relations" && l.status === 1 /* OK */ && indexesEntities(l, layer));
+  const relationLayer = r.layers.find((l) => l.id === "turbo:relations" && l.status === 1 /* OK */ && indexesEntities(l, layer3));
   const provenance2 = relationLayer && r.provenance.find((p) => p.layer === relationLayer.id && p.instance === relationLayer.instance);
   const model3 = provenance2 && r.models.find((m) => m.modelRef === provenance2.modelRef);
   const votes = comparison(r);
   box3().replaceChildren(
-    el("p", { class: "muted", text: `${count(all.entities.length, "entity", "entities")} from ${count(mentions.length, "mention")} in ${nameOf(layer)}${edgesAll.length ? `, ${count(edgesAll.length, "relation")}` : relationLayer ? ", 0 relations" : "; no relation layer indexes it, so there are no arrows (a relation model adds them)"}.${all.entities.length > MOST ? ` The ${MOST} most mentioned are drawn.` : ""}` }),
+    el("p", { class: "muted", text: `${count(all.entities.length, "entity", "entities")} from ${count(mentions.length, "mention")} in ${nameOf(layer3)}${edgesAll.length ? `, ${count(edgesAll.length, "relation")}` : relationLayer ? ", 0 relations" : "; no relation layer indexes it, so there are no arrows (a relation model adds them)"}.${all.entities.length > MOST ? ` The ${MOST} most mentioned are drawn.` : ""}` }),
     ...model3?.bundle ? [el("p", { id: "entities-relation-model", class: "muted", text: `Relation model: ${model3.bundle.id}${model3.execution?.device ? " \xB7 " + model3.execution.device + " encoder" : ""}` })] : [],
     el("h3", { text: "Entity constellation" }),
     el("div", { class: "figure" }, constellation(seen2, info, light, onLight), legend2),
@@ -9462,6 +10786,7 @@ function needs(tab, tasks) {
 var HINTED = ["embed", "semantic", "search"];
 
 // demo/web/src/tabs/hints.ts
+init_dom();
 function init9() {
   const show4 = (tasks) => {
     for (const tab of HINTED) {
@@ -9476,6 +10801,9 @@ function init9() {
     if (!up) show4(null);
   });
 }
+
+// demo/web/src/tabs/models.ts
+init_turbo_training_pb();
 
 // demo/web/src/catalogfilter.ts
 var PURPOSES = {
@@ -9548,260 +10876,17 @@ function kinds(entries) {
   return [...count2];
 }
 
-// demo/web/src/sha256.ts
-var K = new Uint32Array([
-  1116352408,
-  1899447441,
-  3049323471,
-  3921009573,
-  961987163,
-  1508970993,
-  2453635748,
-  2870763221,
-  3624381080,
-  310598401,
-  607225278,
-  1426881987,
-  1925078388,
-  2162078206,
-  2614888103,
-  3248222580,
-  3835390401,
-  4022224774,
-  264347078,
-  604807628,
-  770255983,
-  1249150122,
-  1555081692,
-  1996064986,
-  2554220882,
-  2821834349,
-  2952996808,
-  3210313671,
-  3336571891,
-  3584528711,
-  113926993,
-  338241895,
-  666307205,
-  773529912,
-  1294757372,
-  1396182291,
-  1695183700,
-  1986661051,
-  2177026350,
-  2456956037,
-  2730485921,
-  2820302411,
-  3259730800,
-  3345764771,
-  3516065817,
-  3600352804,
-  4094571909,
-  275423344,
-  430227734,
-  506948616,
-  659060556,
-  883997877,
-  958139571,
-  1322822218,
-  1537002063,
-  1747873779,
-  1955562222,
-  2024104815,
-  2227730452,
-  2361852424,
-  2428436474,
-  2756734187,
-  3204031479,
-  3329325298
-]);
-var Sha256 = class {
-  h = new Uint32Array([
-    1779033703,
-    3144134277,
-    1013904242,
-    2773480762,
-    1359893119,
-    2600822924,
-    528734635,
-    1541459225
-  ]);
-  block = new Uint8Array(64);
-  filled = 0;
-  total = 0;
-  w = new Uint32Array(64);
-  update(data) {
-    let i = 0;
-    this.total += data.length;
-    if (this.filled) {
-      const take2 = Math.min(64 - this.filled, data.length);
-      this.block.set(data.subarray(0, take2), this.filled);
-      this.filled += take2;
-      i = take2;
-      if (this.filled < 64) return this;
-      this.compress(this.block, 0);
-      this.filled = 0;
-    }
-    for (; i + 64 <= data.length; i += 64) this.compress(data, i);
-    if (i < data.length) {
-      this.block.set(data.subarray(i));
-      this.filled = data.length - i;
-    }
-    return this;
-  }
-  /** The digest as lowercase hex. The hasher is spent. */
-  hex() {
-    const bits = this.total * 8;
-    const pad = new Uint8Array((this.filled < 56 ? 56 : 120) - this.filled + 8);
-    pad[0] = 128;
-    const dv = new DataView(pad.buffer);
-    dv.setUint32(pad.length - 8, Math.floor(bits / 4294967296), false);
-    dv.setUint32(pad.length - 4, bits >>> 0, false);
-    this.update(pad);
-    let out = "";
-    for (const v of this.h) out += v.toString(16).padStart(8, "0");
-    return out;
-  }
-  compress(b, at) {
-    const w = this.w;
-    for (let t = 0; t < 16; t++) {
-      const j = at + t * 4;
-      w[t] = b[j] << 24 | b[j + 1] << 16 | b[j + 2] << 8 | b[j + 3];
-    }
-    for (let t = 16; t < 64; t++) {
-      const x = w[t - 15];
-      const y = w[t - 2];
-      const s0 = (x >>> 7 | x << 25) ^ (x >>> 18 | x << 14) ^ x >>> 3;
-      const s1 = (y >>> 17 | y << 15) ^ (y >>> 19 | y << 13) ^ y >>> 10;
-      w[t] = w[t - 16] + s0 + w[t - 7] + s1 | 0;
-    }
-    const h = this.h;
-    let [a, bb, c, d, e, f, g, hh] = [h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7]];
-    for (let t = 0; t < 64; t++) {
-      const S1 = (e >>> 6 | e << 26) ^ (e >>> 11 | e << 21) ^ (e >>> 25 | e << 7);
-      const ch = e & f ^ ~e & g;
-      const t1 = hh + S1 + ch + K[t] + w[t] | 0;
-      const S0 = (a >>> 2 | a << 30) ^ (a >>> 13 | a << 19) ^ (a >>> 22 | a << 10);
-      const maj = a & bb ^ a & c ^ bb & c;
-      const t2 = S0 + maj | 0;
-      hh = g;
-      g = f;
-      f = e;
-      e = d + t1 | 0;
-      d = c;
-      c = bb;
-      bb = a;
-      a = t1 + t2 | 0;
-    }
-    h[0] += a;
-    h[1] += bb;
-    h[2] += c;
-    h[3] += d;
-    h[4] += e;
-    h[5] += f;
-    h[6] += g;
-    h[7] += hh;
-  }
-};
-async function sha256Blob(b, progress) {
-  const s2 = new Sha256();
-  const reader = b.stream().getReader();
-  let read = 0;
-  for (; ; ) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    s2.update(value);
-    read += value.length;
-    progress?.(read);
-  }
-  return s2.hex();
-}
+// demo/web/src/tabs/models.ts
+init_act();
+init_dom();
+init_permit();
+init_rpc();
+init_licences();
 
-// demo/web/src/tabs/licences.ts
-function who(r) {
-  if (!r.user) return { user: "", canChange: false, why: "read-only: the demo was started without --user" };
-  if (!r.admin) return { user: r.user, canChange: false, why: "read-only: the server was started without --admin or --zoo" };
-  return { user: r.user, canChange: true, why: "" };
-}
-var NOTICES = {
-  CLASS_SHARE_ALIKE: "Share-alike: you may use it, and what you share that is built from it carries the same licence. This project does not redistribute it.",
-  CLASS_LGPL: "LGPL: you may use it; changes to it that you distribute are released under the LGPL.",
-  CLASS_GPL: "GPL: software you distribute that includes it is released under the GPL.",
-  CLASS_LOCAL_ONLY: "Local only: restricted or non-commercial terms. It is fetched only from its publisher, stays on this machine, and no model trained on it is shipped. Not for commercial use."
-};
-function textSha256(text) {
-  return new Sha256().update(new TextEncoder().encode(text)).hex();
-}
-function address(text) {
-  let secure = false;
-  try {
-    secure = new URL(text).protocol === "https:";
-  } catch {
-    secure = false;
-  }
-  if (!secure) return el("code", { text });
-  return el("a", { href: text, target: "_blank", rel: "noopener noreferrer", text });
-}
-function termsBlock(e, t, w, accepted) {
-  const sources = e.trainedOn.map((s2) => `${s2.name} (${s2.licence})`).join(", ");
-  const facts2 = el(
-    "dl",
-    {},
-    el("dt", { text: "Licence" }),
-    el("dd", { text: `${t.licence}, ${e.licenceClass}` }),
-    el("dt", { text: "Terms" }),
-    el("dd", {}, address(t.text)),
-    e.attribution ? [el("dt", { text: "Attribution" }), el("dd", { text: e.attribution })] : null,
-    sources ? [el("dt", { text: "Trained on" }), el("dd", { text: sources })] : null
-  );
-  const notice = el("p", { class: "muted", text: NOTICES[e.licenceClass] ?? "" });
-  const body2 = [facts2, notice];
-  const refused2 = off(TurboCatalogService.method.recordLicenceAcceptance);
-  if (w.canChange && refused2) {
-    body2.push(el("p", { class: "muted", text: refused2 }));
-  } else if (w.canChange) {
-    const read = el("input", { type: "checkbox" });
-    const button = el("button", { type: "button", text: `Accept ${t.licence}` });
-    button.disabled = true;
-    read.addEventListener("change", () => button.disabled = !read.checked);
-    button.addEventListener("click", () => void busy(button, () => accepted(t)));
-    body2.push(el("label", {}, read, ` I have read the ${t.licence} terms above and accept them`), " ", button);
-  } else {
-    body2.push(el("p", { class: "muted", text: w.why }));
-  }
-  return el("details", {}, el("summary", { text: `${t.licence} terms to accept` }), body2);
-}
-async function accept(e, t) {
-  const r = await catalog.recordLicenceAcceptance({
-    licence: t.licence,
-    terms: t.licence.startsWith("LicenseRef-") ? t.text : "",
-    artifactId: e.id,
-    textSha256: textSha256(t.text)
-  });
-  return `${r.user} accepted ${r.accepted?.licence ?? t.licence} at ${when(r.acceptedAt)}.`;
-}
-function when(seconds) {
-  return new Date(Number(seconds) * 1e3).toLocaleString();
-}
-function acceptedTable(r, w, revoked) {
-  if (!w.user) return el("p", { class: "muted", text: w.why });
-  if (!r.accepted.length) return el("p", { class: "muted", text: `${w.user} has accepted no terms.` });
-  return table(
-    ["licence", "terms", "accepted", "on the page of", ""],
-    r.accepted.map((a) => {
-      const t = a.terms;
-      let control = "";
-      if (t && w.canChange) {
-        control = confirmed("Revoke", `Revoke ${t.licence}?`, () => revoked(t), off(TurboCatalogService.method.revokeLicenceAcceptance));
-      }
-      return [t?.licence ?? "", t ? address(t.text) : "", when(a.acceptedAt), a.artifactId, control];
-    })
-  );
-}
-async function revoke(t) {
-  const r = await catalog.revokeLicenceAcceptance({ licence: t.licence, terms: t.licence.startsWith("LicenseRef-") ? t.text : "" });
-  return r.wasAccepted ? `${r.user} revoked ${t.licence}.` : `${r.user} had not accepted ${t.licence}.`;
-}
+// demo/web/src/tabs/download.ts
+init_rpc();
+init_sha256();
+init_dom();
 
 // demo/web/src/modelfile.ts
 function nc(licence) {
@@ -9840,7 +10925,15 @@ async function download2(e, f, status3, signal) {
   status3.textContent = `${e.id}/${f.path}: ${size(f.size)}, SHA-256 checked, saved.`;
 }
 
+// demo/web/src/tabs/sources.ts
+init_turbo_training_pb();
+init_permit();
+init_act();
+init_dom();
+init_rpc();
+
 // demo/web/src/sourcetext.ts
+init_turbo_training_pb();
 function signInText(s2) {
   if (s2 === 2 /* GOOGLE */) return "Google sign-in";
   if (s2 === 3 /* API_KEY */) return "API key";
@@ -9923,7 +11016,7 @@ async function load() {
 function add(ev) {
   ev.preventDefault();
   const name = input("sources-name").value.trim();
-  const address2 = input("sources-address").value.trim();
+  const address3 = input("sources-address").value.trim();
   const apiKey = input("sources-key").value.trim();
   const s3Keys = s3KeysOf({
     accessKeyId: input("sources-s3-key-id").value,
@@ -9932,7 +11025,7 @@ function add(ev) {
     endpoint: input("sources-s3-endpoint").value
   });
   const register = async () => {
-    const r = await catalog.registerModelSource({ name, address: address2, apiKey, s3Keys });
+    const r = await catalog.registerModelSource({ name, address: address3, apiKey, s3Keys });
     input("sources-key").value = "";
     input("sources-s3-key-id").value = "";
     input("sources-s3-secret").value = "";
@@ -9943,9 +11036,9 @@ function add(ev) {
 function connect() {
   const name = input("sources-drive-name").value.trim() || "Google Drive";
   const folder = input("sources-drive-folder").value.trim() || "root";
-  const address2 = folder.startsWith("gdrive://") ? folder : `gdrive://${folder}`;
+  const address3 = folder.startsWith("gdrive://") ? folder : `gdrive://${folder}`;
   return act(async () => {
-    const r = await catalog.startDriveSignIn({ name, address: address2 });
+    const r = await catalog.startDriveSignIn({ name, address: address3 });
     location.assign(r.authorizeUrl);
     return "Opening Google sign-in.";
   }, async () => void 0);
@@ -10038,8 +11131,8 @@ function entryRow(e, w) {
 }
 function catalogTable(entries, w) {
   if (!entries.length) return el("p", { class: "muted", text: "The catalog lists nothing." });
-  const rows3 = entries.map((e) => entryRow(e, w));
-  const list5 = el("div", { class: "catalog" }, rows3);
+  const rows4 = entries.map((e) => entryRow(e, w));
+  const list5 = el("div", { class: "catalog" }, rows4);
   const count2 = el("span", { class: "muted", id: "models-count", role: "status" });
   const box6 = el("input", { id: "models-filter", type: "search", placeholder: "filter by name, purpose, kind, language or licence", autocomplete: "off", "aria-label": "Filter the catalog" });
   box6.value = filterText;
@@ -10057,7 +11150,7 @@ function catalogTable(entries, w) {
     let shown3 = 0;
     entries.forEach((e, i) => {
       const on = matches(e, filterKind, filterText);
-      rows3[i].hidden = !on;
+      rows4[i].hidden = !on;
       if (on) shown3++;
     });
     for (const [k, chip] of chips) {
@@ -10212,13 +11305,13 @@ async function train(ev) {
     stopTraining();
     const ac = new AbortController();
     trainingRun = ac;
-    const steps = $("train-steps");
+    const steps2 = $("train-steps");
     const progress = bar(0, 1);
-    steps.replaceChildren();
+    steps2.replaceChildren();
     $("train-progress").replaceChildren(progress);
     say($("train-note"), "Training\u2026", "busy");
     const t0 = performance.now();
-    let last3 = -1;
+    let last4 = -1;
     try {
       const req = {
         name: input("train-name").value.trim(),
@@ -10241,14 +11334,14 @@ async function train(ev) {
             p.quality ? `top-1 ${p.quality.staticTop1.toFixed(3)} (teacher ${p.quality.baseTop1.toFixed(3)}), rho ${p.quality.similaritySpearman.toFixed(3)}` : ""
           ].filter(Boolean);
           const line = el("li", {}, el("span", { class: "badge", text: ms }), ` ${TrainStage[p.stage]}${facts2.length ? `: ${facts2.join(", ")}` : ""}`);
-          if (p.stage === last3 && steps.lastElementChild) steps.lastElementChild.replaceWith(line);
-          else steps.append(line);
-          last3 = p.stage;
+          if (p.stage === last4 && steps2.lastElementChild) steps2.lastElementChild.replaceWith(line);
+          else steps2.append(line);
+          last4 = p.stage;
         } else if (u.update.case === "trained") {
           const t = u.update.value;
           progress.value = progress.max;
-          const refused2 = t.refusedTerms.map((r) => `${r.term} (${r.reason})`).join(", ");
-          steps.append(el("li", {}, el("span", { class: "badge", text: ms }), ` trained ${t.model?.name ?? ""}: ${t.model?.dims ?? 0} dims, ${t.model?.vocabSize ?? 0} words${t.addedTerms.length ? `, added ${t.addedTerms.join(" ")}` : ""}${refused2 ? `; refused ${refused2}` : ""}`));
+          const refused3 = t.refusedTerms.map((r) => `${r.term} (${r.reason})`).join(", ");
+          steps2.append(el("li", {}, el("span", { class: "badge", text: ms }), ` trained ${t.model?.name ?? ""}: ${t.model?.dims ?? 0} dims, ${t.model?.vocabSize ?? 0} words${t.addedTerms.length ? `, added ${t.addedTerms.join(" ")}` : ""}${refused3 ? `; refused ${refused3}` : ""}`));
         }
       }
       await Promise.all([loadTraining(), refresh()]);
@@ -10301,6 +11394,12 @@ function init11() {
   init10();
 }
 
+// demo/web/src/tabs/projection.ts
+init_turbo_typed_annotations_pb();
+init_act();
+init_dom();
+init_rpc();
+
 // demo/web/src/viz/link.ts
 function linker() {
   const focus = { chunk: null, term: null };
@@ -10347,8 +11446,8 @@ function share(v, lo, hi) {
 function blocks(groups2, rowOf) {
   const out = [];
   for (const g of groups2) {
-    const rows3 = g.flatMap((leaf) => rowOf.has(leaf) ? [rowOf.get(leaf)] : []);
-    if (rows3.length >= 2) out.push({ from: Math.min(...rows3), to: Math.max(...rows3) });
+    const rows4 = g.flatMap((leaf) => rowOf.has(leaf) ? [rowOf.get(leaf)] : []);
+    if (rows4.length >= 2) out.push({ from: Math.min(...rows4), to: Math.max(...rows4) });
   }
   return out;
 }
@@ -10357,9 +11456,9 @@ function nearest(cosines, k) {
   return all.sort((a, b) => b.cosine - a.cosine || a.at - b.at).slice(0, Math.max(0, k));
 }
 function labelled(n2) {
-  const every = n2 <= 24 ? 1 : n2 <= 60 ? 5 : n2 <= 140 ? 10 : n2 <= 300 ? 25 : 50;
+  const every2 = n2 <= 24 ? 1 : n2 <= 60 ? 5 : n2 <= 140 ? 10 : n2 <= 300 ? 25 : 50;
   const out = [];
-  for (let i = 0; i < n2; i++) if (i === 0 || (i + 1) % every === 0) out.push(i);
+  for (let i = 0; i < n2; i++) if (i === 0 || (i + 1) % every2 === 0) out.push(i);
   return out;
 }
 function channel(hex2, at) {
@@ -10390,6 +11489,7 @@ function mix(from2, to2, t) {
 }
 
 // demo/web/src/tabs/chunktext.ts
+init_dom();
 function chunkText(text, chunks, link2, marks, near = /* @__PURE__ */ new Map()) {
   const box6 = el("div", { class: "doc chunked", tabindex: "0", "aria-label": "The document, by chunk" });
   let drawn2;
@@ -10423,6 +11523,7 @@ function follow(box6, link2) {
 }
 
 // demo/web/src/learn/figures/matrix.ts
+init_dom();
 var SIDE = 520;
 function similarityMatrix(m, link2) {
   const n2 = m.rows.length;
@@ -10439,10 +11540,10 @@ function similarityMatrix(m, link2) {
     if (!g) return;
     const css = getComputedStyle(document.documentElement);
     const [from2, to2] = [css.getPropertyValue("--seq-from"), css.getPropertyValue("--seq-to")];
-    const steps = Array.from({ length: 64 }, (_, i) => mix(from2, to2, i / 63));
+    const steps2 = Array.from({ length: 64 }, (_, i) => mix(from2, to2, i / 63));
     for (let a = 0; a < n2; a++) {
       for (let b = 0; b < n2; b++) {
-        g.fillStyle = steps[a === b ? 63 : Math.round(63 * share(cosineAt(m.upper, n2, a, b), lo, hi))];
+        g.fillStyle = steps2[a === b ? 63 : Math.round(63 * share(cosineAt(m.upper, n2, a, b), lo, hi))];
         g.fillRect(b * px, a * px, px, px);
       }
     }
@@ -10517,23 +11618,24 @@ function similarityMatrix(m, link2) {
   const top = el("div", { class: "ticks top", "aria-hidden": "true", style: `width: ${side}px` }, ...marks.map((i) => el("span", { style: `left: ${(i + 0.5) / n2 * 100}%`, text: String(m.rows[i] + 1) })));
   const left = el("div", { class: "ticks left", "aria-hidden": "true" }, ...marks.map((i) => el("span", { style: `top: ${(i + 0.5) / n2 * 100}%`, text: String(m.rows[i] + 1) })));
   const outlined = over.querySelector(".block") !== null;
-  const without = m.chunks.length - n2;
+  const without2 = m.chunks.length - n2;
   const legend2 = el(
     "div",
     { class: "legend" },
     el("span", { class: "swatch ramp-key" }, `cosine ${lo.toFixed(3)} `, el("i", {}), ` ${hi.toFixed(3)}; a chunk with itself takes the far end`),
     outlined ? el("span", { class: "swatch block-key" }, el("i", {}), " chunks one coarser unit holds") : null,
-    without > 0 ? el("span", { class: "muted", text: `${without} ${without === 1 ? "chunk has" : "chunks have"} no vector and no row` }) : null
+    without2 > 0 ? el("span", { class: "muted", text: `${without2} ${without2 === 1 ? "chunk has" : "chunks have"} no vector and no row` }) : null
   );
-  const rows3 = () => {
+  const rows4 = () => {
     const out = [["chunk", "other chunk", "cosine"]];
     for (let a = 0; a < n2; a++) for (let b = a + 1; b < n2; b++) out.push([String(m.rows[a] + 1), String(m.rows[b] + 1), String(cosineAt(m.upper, n2, a, b))]);
     return out;
   };
-  return el("div", { class: "figure matrix" }, el("div", { class: "scroll" }, el("div", { class: "grid" }, el("div", {}), top, left, plot)), legend2, info, take("Similarity matrix", rows3));
+  return el("div", { class: "figure matrix" }, el("div", { class: "scroll" }, el("div", { class: "grid" }, el("div", {}), top, left, plot)), legend2, info, take("Similarity matrix", rows4));
 }
 
 // demo/web/src/learn/figures/meaningmap.ts
+init_dom();
 var W2 = 640;
 var H = 340;
 var PAD = { l: 34, r: 16, t: 16, b: 34 };
@@ -10638,6 +11740,7 @@ function meaningMap(m, link2) {
 }
 
 // demo/web/src/learn/figures/river.ts
+init_dom();
 var W3 = 640;
 var H2 = 210;
 var PAD2 = { l: 12, r: 12, t: 22, b: 10 };
@@ -10703,6 +11806,7 @@ function river(m, link2) {
 }
 
 // demo/web/src/learn/figures/seismograph.ts
+init_dom();
 var W4 = 640;
 var GUTTER = 150;
 var RIGHT = 12;
@@ -10757,11 +11861,11 @@ function seismograph(m, link2) {
     svg.append(s("line", { x1: n(gx), x2: n(gx), y1: curveTop, y2: base2, class: "cut-line" }), s("path", { d: `M${n(gx)} ${n(gy - 6)} L${n(gx + 5)} ${n(gy)} L${n(gx)} ${n(gy + 6)} L${n(gx - 5)} ${n(gy)} Z`, class: "cut-mark" }));
   }
   const profile = m.gaps.filter((g) => g.cut).map((g) => g.offset);
-  const rows3 = [
+  const rows4 = [
     { name: "this profile", note: `${m.chunks.length} chunks`, cuts: m.chunks.slice(1).map((c) => c.start) },
     ...m.strategies.map((t) => ({ name: t.name, note: `${t.chunks} chunks, ${t.shared} cuts shared, ${t.apart} not`, cuts: t.cuts.filter((c) => c > 0) }))
   ];
-  rows3.forEach((r, i) => {
+  rows4.forEach((r, i) => {
     const ry = rowsTop + i * ROW;
     const near = (c) => profile.some((p) => Math.abs(p - c) <= 2) || m.chunks.some((k) => k.start === c);
     svg.append(
@@ -10853,10 +11957,10 @@ function show2(r, text) {
   const stacks = new Map(r.chunkTermStacks.map((k) => [k.unit, k]));
   const docTerms = r.documentTermStack?.segments ?? [];
   const docTotal = r.documentTermStack?.totalWeight ?? 0;
-  const listed2 = spread(chunks.map((c) => stacks.get(c.item)?.segments ?? []));
-  const named3 = chunks.map((c) => {
+  const listed3 = spread(chunks.map((c) => stacks.get(c.item)?.segments ?? []));
+  const named4 = chunks.map((c) => {
     const k = stacks.get(c.item);
-    return k ? distinctive(k.segments, k.totalWeight, docTerms, docTotal, 3, listed2, chunks.length) : [];
+    return k ? distinctive(k.segments, k.totalWeight, docTerms, docTotal, 3, listed3, chunks.length) : [];
   });
   const cosines = new Map((r.projection?.points ?? []).map((q) => [q.item, q.adjacentCosine]));
   const parts = [];
@@ -10878,7 +11982,7 @@ function show2(r, text) {
     parts.push(
       el("h3", { text: "Meaning map" }),
       el("p", { class: "muted", text: `Each dot is one chunk's vector from ${model3 ? `${model3.id}@${model3.revision}` : "the graph"}, placed by its two main directions of meaning. The line follows reading order: a document that wanders draws a long trail, and one that stays on a topic stays in one place.` }),
-      el("div", { class: "map-and-text" }, meaningMap({ units, chunks, variance: r.projection?.explainedVariance ?? [], terms: (i) => named3[i], toNext: (i) => cosines.get(chunks[i].item), text, third: r.projection?.pcaDims === 3, spot: spot ? { text: spot.text, x: spot.x, y: spot.y, cosine: (i) => toQuery[i] } : void 0 }, link2), el("div", {}, el("h4", { text: "The text, by chunk" }), reader))
+      el("div", { class: "map-and-text" }, meaningMap({ units, chunks, variance: r.projection?.explainedVariance ?? [], terms: (i) => named4[i], toNext: (i) => cosines.get(chunks[i].item), text, third: r.projection?.pcaDims === 3, spot: spot ? { text: spot.text, x: spot.x, y: spot.y, cosine: (i) => toQuery[i] } : void 0 }, link2), el("div", {}, el("h4", { text: "The text, by chunk" }), reader))
     );
     if (spot && close.length) {
       const list5 = el("ol", { class: "closest", id: "projection-closest" });
@@ -10894,12 +11998,12 @@ function show2(r, text) {
       parts.push(el("h4", { text: `Closest to "${short(spot.text, 60)}" by cosine` }), list5, el("p", { class: "muted", text: "The glow and this list are the true cosines between the query's vector and each chunk's. Where the query sits is its shadow in the map's two directions, so the closest chunk is not always the nearest dot." }));
     }
     const place3 = new Map(chunks.map((c, i) => [c.item, i]));
-    const rows4 = pairs ? pairs.items.flatMap((item) => place3.has(item) ? [place3.get(item)] : []) : [];
-    if (pairs && rows4.length === pairs.items.length && rows4.length > 1) {
+    const rows5 = pairs ? pairs.items.flatMap((item) => place3.has(item) ? [place3.get(item)] : []) : [];
+    if (pairs && rows5.length === pairs.items.length && rows5.length > 1) {
       parts.push(
         el("h3", { text: "Similarity matrix" }),
         el("p", { class: "muted", text: "Every chunk against every other: a cell is the cosine between two chunks' vectors, shaded within this document's own range, so the picture has contrast even when every pair is close. A square in the diagonal's own colour around it is a run of chunks that say similar things; a cell of that colour far from the diagonal is the text coming back to something it said before." }),
-        similarityMatrix({ chunks, rows: rows4, upper: pairs.upper, groups: regions(units, chunks).map((g) => g.members), text }, link2)
+        similarityMatrix({ chunks, rows: rows5, upper: pairs.upper, groups: regions(units, chunks).map((g) => g.members), text }, link2)
       );
     } else if (unpaired !== null) {
       parts.push(el("h3", { text: "Similarity matrix" }), el("p", { class: "muted", id: "matrix-none", text: `Not drawn: ${unpaired}` }));
@@ -10938,14 +12042,14 @@ function show2(r, text) {
     }
   }
   const m = r.strategyMatrix;
-  const rows3 = chunks.map((c, i) => [String(i + 1), `${c.start}..${c.end}`, named3[i].join(", "), (stacks.get(c.item)?.segments ?? []).slice(0, 6).map((t) => `${t.term} ${t.weight.toFixed(1)}`).join(", "), short(text.slice(c.start, c.end), 60)]);
+  const rows4 = chunks.map((c, i) => [String(i + 1), `${c.start}..${c.end}`, named4[i].join(", "), (stacks.get(c.item)?.segments ?? []).slice(0, 6).map((t) => `${t.term} ${t.weight.toFixed(1)}`).join(", "), short(text.slice(c.start, c.end), 60)]);
   parts.push(
     el(
       "details",
       { class: "tables" },
       el("summary", { text: "As tables" }),
-      chunks.length ? table(["chunk", "characters", "told apart by", "heaviest terms", "text"], rows3) : "",
-      chunks.length ? take("Chunks", () => [["chunk", "start", "end", "told apart by", "x", "y", "text"], ...chunks.map((c, i) => [String(i + 1), String(c.start), String(c.end), named3[i].join(" "), String(c.x), String(c.y), text.slice(c.start, c.end)])]) : "",
+      chunks.length ? table(["chunk", "characters", "told apart by", "heaviest terms", "text"], rows4) : "",
+      chunks.length ? take("Chunks", () => [["chunk", "start", "end", "told apart by", "x", "y", "text"], ...chunks.map((c, i) => [String(i + 1), String(c.start), String(c.end), named4[i].join(" "), String(c.x), String(c.y), text.slice(c.start, c.end)])]) : "",
       m?.strategies.length ? el("h4", { text: "Chunking budgets" }) : "",
       m?.strategies.length ? table(
         ["strategy", "max", "target", "chunks", "over budget", "cost", "cuts shared", "disagreements"],
@@ -11073,7 +12177,15 @@ function init12() {
   });
 }
 
+// demo/web/src/tabs/search.ts
+init_turbo_search_pb();
+init_act();
+init_dom();
+
 // demo/web/src/frames.ts
+init_esm();
+init_turbo_vocabulary_pb();
+init_turbo_search_pb();
 var MAX_FRAME_BYTES = (64 << 20) - 16;
 var MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024;
 function bytes(b) {
@@ -11109,9 +12221,9 @@ function fieldHead(field3, n2) {
   out.set(len, tag.length);
   return out;
 }
-function textFrame(head, field3, text) {
+function textFrame(head2, field3, text) {
   const fh = fieldHead(field3, text.size);
-  return [prefix(head.length + fh.length + text.size), head, fh, text];
+  return [prefix(head2.length + fh.length + text.size), head2, fh, text];
 }
 function body(parts) {
   const b = new Blob(parts, { type: "application/octet-stream" });
@@ -11139,8 +12251,8 @@ function indexBody(index, docs) {
       const m = create(IndexDocumentRequestSchema, { indexName: index, docId: d.id, text: d.text });
       parts.push(envelope(toBinary(IndexDocumentRequestSchema, m)));
     } else {
-      const head = bytes(toBinary(IndexDocumentRequestSchema, create(IndexDocumentRequestSchema, { indexName: index, docId: d.id })));
-      parts.push(...textFrame(head, 3, d.text));
+      const head2 = bytes(toBinary(IndexDocumentRequestSchema, create(IndexDocumentRequestSchema, { indexName: index, docId: d.id })));
+      parts.push(...textFrame(head2, 3, d.text));
     }
   }
   return body(parts);
@@ -11156,14 +12268,14 @@ function pieces2(text, chunkStart, matches2) {
   const bytes3 = new TextEncoder().encode(text);
   const inside = matches2.map((m) => ({ ...m, start: boundary(bytes3, m.start - chunkStart), end: boundary(bytes3, m.end - chunkStart) })).filter((m, i) => matches2[i].start >= chunkStart && matches2[i].end - chunkStart <= bytes3.length && m.end > m.start && !(m.start === 0 && m.end === bytes3.length));
   const cuts = [.../* @__PURE__ */ new Set([0, bytes3.length, ...inside.flatMap((m) => [m.start, m.end])])].sort((a, b) => a - b);
-  const dec = new TextDecoder();
+  const dec3 = new TextDecoder();
   const out = [];
   for (let i = 0; i + 1 < cuts.length; i++) {
     const [a, b] = [cuts[i], cuts[i + 1]];
     const on = inside.filter((m) => m.start <= a && m.end >= b);
-    const piece = { text: dec.decode(bytes3.subarray(a, b)), sources: [...new Set(on.map((m) => m.source))], labels: [...new Set(on.map((m) => m.label).filter(Boolean))] };
-    const last3 = out[out.length - 1];
-    if (last3 && !last3.sources.length && !piece.sources.length) last3.text += piece.text;
+    const piece = { text: dec3.decode(bytes3.subarray(a, b)), sources: [...new Set(on.map((m) => m.source))], labels: [...new Set(on.map((m) => m.label).filter(Boolean))] };
+    const last4 = out[out.length - 1];
+    if (last4 && !last4.sources.length && !piece.sources.length) last4.text += piece.text;
     else out.push(piece);
   }
   return out;
@@ -11173,8 +12285,15 @@ function unplaced(text, chunkStart, matches2) {
   return matches2.filter((m) => m.start < chunkStart || m.end - chunkStart > length || m.end <= m.start || m.start === chunkStart && m.end - chunkStart === length);
 }
 
+// demo/web/src/tabs/search.ts
+init_permit();
+init_rpc();
+
 // demo/web/src/upload.ts
-function put2(method, bodyBlob, signal, sent) {
+init_esm();
+init_esm2();
+init_rpc();
+function put2(method, bodyBlob, signal, sent2) {
   return new Promise((resolve, reject) => {
     const stopped = () => reject(new ConnectError("the upload was stopped", Code.Canceled));
     if (signal?.aborted) return stopped();
@@ -11185,8 +12304,8 @@ function put2(method, bodyBlob, signal, sent) {
     const t = token();
     if (t) x.setRequestHeader("authorization", `Bearer ${t}`);
     const total = bodyBlob.size;
-    x.upload.addEventListener("progress", (e) => sent?.(e.loaded, total));
-    x.upload.addEventListener("load", () => sent?.(total, total));
+    x.upload.addEventListener("progress", (e) => sent2?.(e.loaded, total));
+    x.upload.addEventListener("load", () => sent2?.(total, total));
     const abort = () => x.abort();
     signal?.addEventListener("abort", abort, { once: true });
     x.addEventListener("loadend", () => signal?.removeEventListener("abort", abort));
@@ -11200,7 +12319,7 @@ function put2(method, bodyBlob, signal, sent) {
         reject(e);
       }
     });
-    sent?.(0, total);
+    sent2?.(0, total);
     x.send(bodyBlob);
   });
 }
@@ -11383,10 +12502,10 @@ async function runSearch(ev) {
           rest.length ? el("p", { class: "muted", text: `matched the whole passage: ${[...new Set(rest)].join("; ")}` }) : null
         );
       });
-      const key3 = sources.length ? el("div", { class: "legend" }, el("span", { class: "muted", text: "matched by" }), sources.map((x) => el("span", { class: "swatch", style: `--mark: ${colour2(x)}` }, el("i", {}), ` ${x}`))) : null;
+      const key4 = sources.length ? el("div", { class: "legend" }, el("span", { class: "muted", text: "matched by" }), sources.map((x) => el("span", { class: "swatch", style: `--mark: ${colour2(x)}` }, el("i", {}), ` ${x}`))) : null;
       out.replaceChildren(
         el("p", { class: "muted", text: `${r.hits.length} hits in ${r.resolvedIndex}; query terms: ${r.analyzedQueryTerms.join(" ") || "none"}` }),
-        key3 ?? "",
+        key4 ?? "",
         ...hits,
         r.hits.length ? take(`Search hits ${r.resolvedIndex}`, () => [
           ["rank", "document", "chunk", "score", "text", "signals"],
@@ -11435,6 +12554,12 @@ function init13() {
 }
 
 // demo/web/src/tabs/semantic.ts
+init_esm();
+init_open_inference_grpc_pb();
+init_act();
+init_dom();
+init_keep();
+init_rpc();
 var utf8 = new TextEncoder();
 var select3 = (id) => $(id);
 var caps2 = null;
@@ -11482,12 +12607,12 @@ async function rerank(model3, query, passages) {
     const { dv } = output(r, "scores");
     part2.forEach((_, i) => logits.push(dv.getFloat32(i * 4, true)));
   }
-  const scored = logits.map((s2, i) => ({ i, s: s2 })).sort((a, b) => b.s - a.s);
+  const scored2 = logits.map((s2, i) => ({ i, s: s2 })).sort((a, b) => b.s - a.s);
   $("sem-rerank-out").replaceChildren(
     el("h3", { text: `Reranked (${model3})` }),
     el("p", { class: "muted", text: "Relevance logits from the cross-encoder, one per (query, passage) pair; higher is more relevant." }),
-    table(["rank", "passage", "logit", "sigmoid"], scored.map((x, r) => [String(r + 1), el("span", { class: "quote", title: passages[x.i], text: `#${x.i + 1} ${short(passages[x.i], 60)}` }), x.s.toFixed(4), (1 / (1 + Math.exp(-x.s))).toFixed(4)])),
-    take(`Reranked ${model3}`, () => [["rank", "passage number", "passage", "logit", "sigmoid"], ...scored.map((x, r) => [String(r + 1), String(x.i + 1), passages[x.i], x.s.toFixed(6), (1 / (1 + Math.exp(-x.s))).toFixed(6)])])
+    table(["rank", "passage", "logit", "sigmoid"], scored2.map((x, r) => [String(r + 1), el("span", { class: "quote", title: passages[x.i], text: `#${x.i + 1} ${short(passages[x.i], 60)}` }), x.s.toFixed(4), (1 / (1 + Math.exp(-x.s))).toFixed(4)])),
+    take(`Reranked ${model3}`, () => [["rank", "passage number", "passage", "logit", "sigmoid"], ...scored2.map((x, r) => [String(r + 1), String(x.i + 1), passages[x.i], x.s.toFixed(6), (1 / (1 + Math.exp(-x.s))).toFixed(6)])])
   );
 }
 async function answer2(model3, question, context) {
@@ -11501,11 +12626,11 @@ async function answer2(model3, question, context) {
   const scores = output(r, "scores");
   const probs = output(r, "probabilities");
   const bytes3 = utf8.encode(context);
-  const dec = new TextDecoder();
-  const rows3 = [];
+  const dec3 = new TextDecoder();
+  const rows4 = [];
   for (let i = 0; i < spans.shape[0]; i++) {
     const [s2, e] = [spans.dv.getInt32(i * 8, true), spans.dv.getInt32(i * 8 + 4, true)];
-    rows3.push([String(i + 1), el("span", { class: "quote", text: dec.decode(bytes3.subarray(s2, e)) }), `${s2}..${e}`, scores.dv.getFloat64(i * 8, true).toFixed(3), probs.dv.getFloat64(i * 8, true).toFixed(4)]);
+    rows4.push([String(i + 1), el("span", { class: "quote", text: dec3.decode(bytes3.subarray(s2, e)) }), `${s2}..${e}`, scores.dv.getFloat64(i * 8, true).toFixed(3), probs.dv.getFloat64(i * 8, true).toFixed(4)]);
   }
   const p = r.parameters;
   const abstained = p.abstained?.parameterChoice.case === "boolParam" && p.abstained.parameterChoice.value;
@@ -11513,7 +12638,7 @@ async function answer2(model3, question, context) {
   $("sem-qa-out").replaceChildren(
     el("h3", { text: `Answers (${model3})` }),
     el("p", { class: abstained ? "error" : "muted", text: `${abstained ? "The model abstains: no answer clears the null score." : "Spans in the passages, as UTF-8 byte offsets."}${Number.isNaN(nullP) ? "" : ` No-answer probability ${nullP.toFixed(4)}.`}` }),
-    rows3.length ? table(["#", "answer", "bytes", "score", "probability"], rows3) : el("p", { class: "muted", text: "No span." })
+    rows4.length ? table(["#", "answer", "bytes", "score", "probability"], rows4) : el("p", { class: "muted", text: "No span." })
   );
 }
 async function run3() {
@@ -11576,7 +12701,15 @@ function init14() {
   });
 }
 
+// demo/web/src/tabs/server.ts
+init_esm2();
+init_act();
+init_dom();
+init_rpc();
+init_permit();
+
 // demo/web/src/loadterms.ts
+init_esm2();
 function licencesToAccept(e) {
   if (!(e instanceof ConnectError) || e.code !== Code.FailedPrecondition) return [];
   const raw = e.metadata.get("turbo-licence");
@@ -11594,6 +12727,7 @@ function allAccepted(ticked) {
 }
 
 // demo/web/src/tabs/server.ts
+init_turbo_analysis_pb();
 var EVERY_MS = 1e4;
 var checking = null;
 function unreached(e) {
@@ -11729,8 +12863,8 @@ async function load2(ev) {
     } catch (e) {
       document.getElementById("server-load-terms")?.remove();
       say(note5, explain(e));
-      const asked = licencesToAccept(e);
-      if (asked.length > 0) note5.after(termsBox(asked, send));
+      const asked2 = licencesToAccept(e);
+      if (asked2.length > 0) note5.after(termsBox(asked2, send));
     }
   };
   await busy(submitter(ev), () => send([]));
@@ -11750,6 +12884,12 @@ function init15() {
 }
 
 // demo/web/src/tabs/vocabulary.ts
+init_turbo_vocabulary_pb();
+init_act();
+init_dom();
+init_permit();
+init_rpc();
+init_sha256();
 var inFlight = /* @__PURE__ */ new Set();
 var select4 = (id) => $(id);
 async function stoppable2(job) {
@@ -11921,6 +13061,10 @@ function init16() {
   onChange(() => void list4());
   $("vocab-stop").addEventListener("click", stop5);
 }
+
+// demo/web/src/tabs/wire.ts
+init_act();
+init_dom();
 
 // demo/web/src/graphwire.ts
 var MAGIC = "TGRF";
@@ -12208,6 +13352,7 @@ function hex(bytes3, p, n2 = 32) {
 }
 
 // demo/web/src/learn/figures/wire.ts
+init_dom();
 function bar2(p, total) {
   const pct = total ? 100 * p.len / total : 0;
   return el("span", { class: "share", title: `${pct.toFixed(1)}%` }, el("span", { style: `width: ${pct.toFixed(2)}%` }));
@@ -12235,6 +13380,7 @@ function wireTree(graph) {
 }
 
 // demo/web/src/tabs/wire.ts
+init_rpc();
 var box5 = () => $("wire-out");
 var note4 = () => $("wire-note");
 function render6() {
@@ -12290,6 +13436,13 @@ function init17() {
   });
 }
 
+// demo/web/src/main.ts
+init_keep();
+
+// demo/web/src/learn/boot.ts
+init_dom();
+init_rpc();
+
 // demo/web/src/learn/contract.ts
 function recipe(r) {
   return r;
@@ -12314,18 +13467,18 @@ function path2(method) {
 }
 function settingsOf(attributes, over = {}) {
   const all = valuesOf(attributes, over);
-  return { one: (key3) => all.get(key3)?.[0], all: (key3) => all.get(key3) ?? [] };
+  return { one: (key4) => all.get(key4)?.[0], all: (key4) => all.get(key4) ?? [] };
 }
 function valuesOf(attributes, over) {
   const all = /* @__PURE__ */ new Map();
   for (const a of attributes) if (a.name.startsWith("data-set-")) all.set(a.name.slice(9), a.value.split("\n"));
-  for (const [key3, values] of Object.entries(over)) all.set(key3, values);
+  for (const [key4, values] of Object.entries(over)) all.set(key4, values);
   return all;
 }
 function commandOf(name, attributes, over = {}) {
   let out = `cargo run -p turbo-manual-examples --example ${name} --`;
-  for (const [key3, values] of valuesOf(attributes, over)) {
-    for (const value of values) out += ` --${key3} '${value.replaceAll("'", "'\\''")}'`;
+  for (const [key4, values] of valuesOf(attributes, over)) {
+    for (const value of values) out += ` --${key4} '${value.replaceAll("'", "'\\''")}'`;
   }
   return out;
 }
@@ -12340,6 +13493,8 @@ async function each(items, bring, broken2) {
 }
 
 // demo/web/src/learn/devices.ts
+init_turbo_analysis_pb();
+init_dom();
 var BACKEND = {
   [1 /* CPU */]: "CPU",
   [2 /* CUDA */]: "CUDA",
@@ -12381,6 +13536,8 @@ function where(served2, name) {
 }
 
 // demo/web/src/learn/needs.ts
+init_esm2();
+init_errors();
 var NO_ANSWER = "The server did not answer, so this lesson's calls cannot run. Start turbo-kserve and load the page again.";
 function down(e) {
   if (ConnectError.from(e).code === Code.Unauthenticated) {
@@ -12438,14 +13595,14 @@ function unmet(need, served2, forwarded, down2 = NO_ANSWER) {
     return "";
   }
   if (need.kind === "write") {
-    const whole = name.replace(/^\//, "");
-    const is = (path3) => whole.includes("/") ? path3 === `/${whole}` : path3.endsWith(`/${whole}`);
+    const whole2 = name.replace(/^\//, "");
+    const is = (path3) => whole2.includes("/") ? path3 === `/${whole2}` : path3.endsWith(`/${whole2}`);
     const answered = served2.methods.find(is);
-    if (served2.methods.length && !answered) return `This server cannot run ${whole}. The running build does not include that call.`;
-    const sent = (path3) => answered ? path3 === answered : is(path3);
-    if (forwarded && !forwarded.some(sent)) {
-      const path3 = (answered ?? whole).replace(/^\//, "");
-      return `The workbench does not forward ${whole}, a call that changes the server. Start the server with --workbench-allow ${path3} (--allow on turbo-kserve-demo).`;
+    if (served2.methods.length && !answered) return `This server cannot run ${whole2}. The running build does not include that call.`;
+    const sent2 = (path3) => answered ? path3 === answered : is(path3);
+    if (forwarded && !forwarded.some(sent2)) {
+      const path3 = (answered ?? whole2).replace(/^\//, "");
+      return `The workbench does not forward ${whole2}, a call that changes the server. Start the server with --workbench-allow ${path3} (--allow on turbo-kserve-demo).`;
     }
     return "";
   }
@@ -12460,7 +13617,13 @@ function missing(needs3, served2, forwarded, down2) {
   return out;
 }
 
+// demo/web/src/learn/runs/embed.ts
+init_esm();
+init_dom();
+init_open_inference_grpc_pb();
+
 // demo/web/src/learn/figures/similarity.ts
+init_dom();
 function reading(i, j, cosine2) {
   if (i === j) return `Text ${i + 1} with itself: ${cosine2.toFixed(3)}`;
   return `Text ${i + 1} and text ${j + 1}: cosine ${cosine2.toFixed(3)}`;
@@ -12474,8 +13637,8 @@ function counted(vectors, width) {
 function similarity(box6, texts2, vectors) {
   const sim = matrix(vectors);
   const outlined = texts2.length > 2;
-  const head = el("tr", {}, el("td", {}), texts2.map((_, j) => el("th", { scope: "col", text: `#${j + 1}` })));
-  const rows3 = sim.map((row, i) => {
+  const head2 = el("tr", {}, el("td", {}), texts2.map((_, j) => el("th", { scope: "col", text: `#${j + 1}` })));
+  const rows4 = sim.map((row, i) => {
     const top = outlined ? best(sim, i) : -1;
     const cells = row.map(
       (x, j) => el("td", {
@@ -12490,7 +13653,7 @@ function similarity(box6, texts2, vectors) {
   const dim = vectors[0]?.length ?? 0;
   box6.replaceChildren(
     el("p", { class: "turbo-note", text: `${counted(vectors.length, dim)} Each cell compares two texts. Darker cells mean higher cosine similarity. A score of 1 means the vectors point in the same direction.${outlined ? " The outline marks the closest match in each row." : ""}` }),
-    el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": "Cosine similarity between the texts" }, el("table", { class: "turbo-matrix" }, head, rows3))
+    el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": "Cosine similarity between the texts" }, el("table", { class: "turbo-matrix" }, head2, rows4))
   );
 }
 
@@ -12542,11 +13705,1594 @@ var embed2 = recipe({
   }
 });
 
-// demo/web/src/learn/registry.ts
-var RUNS = { embed: embed2 };
-var FIGURES = {};
+// demo/web/src/learn/runs/models.ts
+init_esm();
+init_esm2();
+init_turbo_analysis_pb();
+init_turbo_training_pb();
+init_turbo_typed_annotations_pb();
+
+// demo/web/src/viz/modeltags.ts
+var PENN = {
+  CC: "joining word, such as and or but",
+  CD: "number",
+  DT: "determiner, such as the, a or this",
+  EX: "there, as in there is",
+  FW: "foreign word",
+  IN: "preposition",
+  JJ: "adjective",
+  JJR: "adjective, comparative, such as bigger",
+  JJS: "adjective, superlative, such as biggest",
+  LS: "number or letter of a list item",
+  MD: "modal verb, such as can or would",
+  NN: "noun",
+  NNS: "noun, plural",
+  NNP: "proper noun",
+  NNPS: "proper noun, plural",
+  PDT: "word before a determiner, such as all in all the",
+  POS: "possessive ending, 's",
+  PRP: "personal pronoun",
+  PRP$: "possessive pronoun",
+  RB: "adverb",
+  RBR: "adverb, comparative, such as faster",
+  RBS: "adverb, superlative, such as fastest",
+  RP: "particle, such as up in give up",
+  SYM: "symbol",
+  TO: "to",
+  UH: "interjection, such as oh",
+  VB: "verb, base form",
+  VBD: "verb, past tense",
+  VBG: "verb, ending in -ing",
+  VBN: "verb, past participle",
+  VBP: "verb, present tense",
+  VBZ: "verb, present tense, after he, she or it",
+  WDT: "which or that, opening a clause",
+  WP: "who or what",
+  WP$: "whose",
+  WRB: "when, where, why or how"
+};
+var RELATIONS = {
+  root: "the word the sentence hangs on",
+  nsubj: "the subject",
+  "nsubj:pass": "the subject of a passive verb",
+  "nsubj:outer": "the subject of the outer clause",
+  csubj: "a clause that is the subject",
+  "csubj:pass": "a clause that is the subject of a passive verb",
+  obj: "the object",
+  iobj: "the one who receives the object",
+  obl: "says when, where or how",
+  "obl:agent": "the one who does it, after by",
+  "obl:unmarked": "says when, where or how, with no preposition",
+  xcomp: "completes the verb and shares its subject",
+  ccomp: "a clause that completes the verb",
+  advcl: "a clause that says when, why or how",
+  advmod: "an adverb: says how, when or how much",
+  amod: "an adjective that describes a noun",
+  acl: "a clause that describes a noun",
+  "acl:relcl": "a clause that describes a noun, after who, which or that",
+  nmod: "a noun that describes another noun",
+  "nmod:unmarked": "describes a noun, with no preposition",
+  "nmod:poss": "the owner",
+  nummod: "a number that says how many",
+  appos: "another name for the same thing",
+  det: "a word such as the, a or this",
+  "det:predet": "a word before the determiner, such as all in all the",
+  case: "the preposition of its phrase",
+  mark: "the word that opens a clause, such as that or because",
+  aux: "a helping verb, such as had or would",
+  "aux:pass": "the helping verb of a passive",
+  cop: "the verb be, between a subject and what it is",
+  cc: "the joining word, such as and or but",
+  "cc:preconj": "the first of a pair of joining words, such as both in both and",
+  conj: "joined to the word above by and, or or but",
+  compound: "part of a compound, such as train in train ticket",
+  "compound:prt": "the particle of a verb, such as up in give up",
+  flat: "part of the same name",
+  fixed: "part of a fixed expression, such as of in because of",
+  expl: "a stand-in subject, such as it in it rains",
+  vocative: "the one who is spoken to",
+  discourse: "a word such as oh, well or please",
+  parataxis: "a clause that stands beside this one",
+  dislocated: "a part moved to the front or the end of its clause",
+  list: "another item of a list",
+  orphan: "a part whose verb is left out",
+  goeswith: "part of a word that was written apart",
+  reparandum: "a word the speaker corrected",
+  clf: "a counting word",
+  punct: "punctuation",
+  dep: "a link of no known kind"
+};
+
+// demo/web/src/viz/streamstory.ts
+function group(n2) {
+  const [whole2, part2] = String(Math.abs(n2)).split(".");
+  const grouped2 = whole2.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return `${n2 < 0 ? "-" : ""}${grouped2}${part2 === void 0 ? "" : `.${part2}`}`;
+}
+function counted2(n2, one2, many = `${one2}s`) {
+  return `${group(n2)} ${n2 === 1 ? one2 : many}`;
+}
+function listed2(items) {
+  return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+function steps() {
+  const out = [];
+  for (let p = 1; p <= 1e9; p *= 10) out.push(p, 2 * p, ...p >= 10 ? [2.5 * p] : [], 5 * p);
+  return out;
+}
+var STEPS = steps();
+
+// demo/web/src/viz/valuestory.ts
+var LAYER_OF = {
+  number: "turbo:numbers",
+  money: "turbo:money",
+  quantity: "turbo:quantities",
+  temporal: "turbo:temporal",
+  time: "turbo:times"
+};
+var LAYER_ORDER = ["number", "money", "quantity", "temporal", "time"];
+var DATE_LAYER = "turbo:document-date";
+var enc = new TextEncoder();
+var dec = new TextDecoder();
+function written(text, s2) {
+  return dec.decode(enc.encode(text).subarray(s2.start, s2.end));
+}
+var big = (v) => v === void 0 ? void 0 : v.toString();
+function annotationOf(a) {
+  if (!a.spans.length) throw new Error("an annotation has no span");
+  const at = { start: a.spans[0].start, end: a.spans[a.spans.length - 1].end };
+  const v = a.value;
+  const flag = (b) => b ? true : void 0;
+  const scale2 = (k) => k ? k : void 0;
+  switch (v.case) {
+    case "number": {
+      const x = v.value;
+      return { ...at, value: { case: "number", negative: flag(x.negative), coefficient: x.coefficient, scale: scale2(x.scale), multiplier: x.multiplier, marker: x.marker, notation: x.notation, plainValue: x.plainValue } };
+    }
+    case "money": {
+      const x = v.value;
+      return { ...at, value: { case: "money", currency: x.currency, negative: flag(x.negative), coefficient: x.coefficient, scale: scale2(x.scale), plainAmount: x.plainAmount } };
+    }
+    case "quantity": {
+      const x = v.value;
+      return { ...at, value: { case: "quantity", unit: x.unit, negative: flag(x.negative), coefficient: x.coefficient, scale: scale2(x.scale), plainValue: x.plainValue, isPercent: flag(x.isPercent) } };
+    }
+    case "temporal": {
+      const x = v.value;
+      return { ...at, value: { case: "temporal", granularity: x.granularity, origin: x.origin, iso: x.iso, year: x.year || void 0, period: x.period || void 0, day: x.day || void 0 } };
+    }
+    case "time": {
+      const x = v.value;
+      return {
+        ...at,
+        value: { case: "time", kind: x.kind, grain: x.grain, modifier: x.modifier || void 0, start: big(x.start), end: big(x.end), durationMs: big(x.durationMs), ambiguous: flag(x.ambiguous), timex: x.timex || void 0 }
+      };
+    }
+    default:
+      return null;
+  }
+}
+function layer(typed2, id) {
+  const all = typed2.layers.filter((l) => l.id === id);
+  const one2 = all.find((l) => l.instance === "") ?? all[0];
+  return one2 ? one2.annotations : [];
+}
+function valueDoc(typed2) {
+  const annotations = [];
+  for (const c of LAYER_ORDER) {
+    const got = layer(typed2, LAYER_OF[c]).map(annotationOf).filter((r) => r !== null && r.value.case === c);
+    annotations.push(...got.sort((a, b) => a.start - b.start || b.end - a.end));
+  }
+  const dated = layer(typed2, DATE_LAYER).find((a) => a.value.case === "documentDate");
+  let date = null;
+  if (dated && dated.value.case === "documentDate") {
+    const d = dated.value.value;
+    date = { start: dated.spans[0]?.start ?? 0, end: dated.spans[0]?.end ?? 0, year: d.year, month: d.month, day: d.day, iso: d.iso };
+  }
+  return { text: typed2.rawText, annotations, date };
+}
+function kindOfValue(v) {
+  if (v.case === "temporal") return "date";
+  if (v.case === "time") return v.kind === "date" || v.kind === "daterange" ? "date" : "time";
+  return v.case;
+}
+function sorted(annotations) {
+  return annotations.map((r, k) => ({ r, k })).sort((a, b) => a.r.start - b.r.start || b.r.end - a.r.end || a.k - b.k).map((x) => x.r);
+}
+function mentionsOf(doc2) {
+  const out = [];
+  for (const r of sorted(doc2.annotations)) {
+    const last4 = out[out.length - 1];
+    if (last4 && r.start < last4.end) {
+      last4.end = Math.max(last4.end, r.end);
+      last4.annotations.push(r);
+    } else out.push({ n: out.length + 1, start: r.start, end: r.end, written: "", kind: "number", annotations: [r] });
+  }
+  for (const m of out) {
+    m.written = written(doc2.text, m);
+    m.kind = kindOf2(m.annotations);
+  }
+  return out;
+}
+function kindOf2(annotations) {
+  const has2 = (k) => annotations.some((r) => r.value.case !== "number" && kindOfValue(r.value) === k);
+  return ["money", "quantity", "date", "time"].find(has2) ?? "number";
+}
+
+// demo/web/src/viz/modelfinds.ts
+var BUILT_IN_STEPS = ["turbo-structure:blocks", "turbo-sentdetect:rules", "turbo-tokenize:uax29-untyped", "turbo-geo:names", "turbo-namefind:rule-entities"];
+function stepsOf(kind) {
+  const own3 = { pos: "turbo-tagger:pos", dependencies: "turbo-tagger:dependencies", lemmas: "turbo-tagger:lemmas" }[kind];
+  return ["turbo-structure:blocks", "turbo-sentdetect:rules", "turbo-tokenize:uax29-untyped", own3];
+}
+var enc2 = new TextEncoder();
+var dec2 = new TextDecoder();
+function layer2(typed2, id) {
+  const all = typed2.layers.filter((l) => l.id === id);
+  return (all.find((l) => l.instance === "") ?? all[0])?.annotations;
+}
+function asked(typed2, id) {
+  const found2 = layer2(typed2, id);
+  if (!found2) throw new Error(`the answer has no ${id} layer`);
+  return found2;
+}
+function placeOf(a, bytes3) {
+  const [first, last4] = [a.spans[0], a.spans[a.spans.length - 1]];
+  if (!first || !last4) throw new Error("an annotation has no span");
+  if (!(first.start <= last4.end && last4.end <= bytes3.length)) throw new Error(`a span runs from ${first.start} to ${last4.end}, and the text has ${bytes3.length} bytes`);
+  return { start: first.start, end: last4.end };
+}
+function sentencesOf(typed2) {
+  const bytes3 = enc2.encode(typed2.rawText);
+  return asked(typed2, "turbo:sentences").map((a) => placeOf(a, bytes3)).sort((a, b) => a.start - b.start).map((s2, i) => ({ n: i + 1, ...s2, text: dec2.decode(bytes3.subarray(s2.start, s2.end)) }));
+}
+function wordsOf(typed2, sentences) {
+  const bytes3 = enc2.encode(typed2.rawText);
+  return asked(typed2, "turbo:tokens").map((a, i) => {
+    const s2 = placeOf(a, bytes3);
+    const at = sentences.find((x) => x.start <= s2.start && s2.end <= x.end);
+    return { n: i + 1, text: dec2.decode(bytes3.subarray(s2.start, s2.end)), sentence: at?.n ?? 0 };
+  });
+}
+function grouped(plain3) {
+  const [, sign, whole2, rest] = /^([-+]?)(\d+)(.*)$/.exec(plain3) ?? [];
+  if (whole2 === void 0) return plain3;
+  return `${sign}${whole2.replace(/\B(?=(?:\d{3})+$)/g, ",")}${rest}`;
+}
+var once = (parts) => [...new Set(parts)].join(" and ");
+function amountOf(values) {
+  return `(${once(values.flatMap((v) => v.case === "money" ? [`${grouped(v.plainAmount)} ${v.currency}`] : []))})`;
+}
+var DATE_KINDS = ["date", "daterange", "datetime", "datetimerange"];
+function dayOf(values) {
+  const iso = values.flatMap((v) => v.case === "temporal" ? [v.iso] : []);
+  const timex = values.flatMap((v) => v.case === "time" && v.timex ? [v.timex] : []);
+  const said = once(iso.length ? iso : timex);
+  if (!said) return "(no day of the calendar)";
+  return said.startsWith("(") ? said : `(${said})`;
+}
+function valueMarks(typed2, kind, keep, read) {
+  const doc2 = valueDoc(typed2);
+  return mentionsOf({ ...doc2, annotations: doc2.annotations.filter(keep) }).map((m) => ({ kind, start: m.start, end: m.end, written: m.written, item: `${m.written} ${read(m.annotations.map((r) => r.value))}` }));
+}
+function foundIn(typed2) {
+  const bytes3 = enc2.encode(typed2.rawText);
+  const places = /* @__PURE__ */ new Map();
+  for (const l of typed2.layers.filter((x) => x.id === "turbo:entities")) {
+    for (const a of l.annotations) {
+      if (a.value.case !== "entity" || a.value.value.tagset !== "turbo-geo:names" || a.value.value.kind !== "location") continue;
+      const s2 = placeOf(a, bytes3);
+      const written2 = dec2.decode(bytes3.subarray(s2.start, s2.end));
+      places.set(`${s2.start}..${s2.end}`, { kind: "place", ...s2, written: written2, item: written2 });
+    }
+  }
+  const dates = valueMarks(typed2, "date", (r) => r.value.case === "temporal" || r.value.case === "time" && DATE_KINDS.includes(r.value.kind), dayOf);
+  const money = valueMarks(typed2, "money", (r) => r.value.case === "money", amountOf);
+  const marks = [...places.values(), ...dates, ...money].sort((a, b) => a.start - b.start || b.end - a.end);
+  return { text: typed2.rawText, sentences: sentencesOf(typed2), words: asked(typed2, "turbo:tokens").length, marks };
+}
+var BUILT_IN = "Built into the server";
+var CITIES = 7342;
+var BUILT_IN_WHAT = `Named entity recognition (NER) with rules and a list of ${group(CITIES)} cities from Natural Earth, which is in the public domain. No model to download, nothing to agree to.`;
+var SAMPLE_NAME = "The sample, with its sentences numbered and its places, dates and money marked. The arrow keys move from one mark to the next.";
+var FOUND_NAME = "What the server finds with no model. The arrow keys move from one item to the next.";
+var NONE = "none in this sample";
+function rowsOf(found2) {
+  const of = (kind) => found2.marks.flatMap((m, i) => m.kind === kind ? [{ text: m.item, mark: i }] : []);
+  const n2 = found2.sentences.length;
+  return [
+    { kind: "sentence", label: "Sentences", items: n2 ? [{ text: group(n2), mark: null }] : [] },
+    { kind: "place", label: "Places", items: of("place") },
+    { kind: "date", label: "Dates", items: of("date") },
+    { kind: "money", label: "Money", items: of("money") }
+  ];
+}
+var NAMED = 5;
+function rowSays(found2) {
+  const names2 = [...new Set(found2.marks.filter((m) => m.kind === "place").map((m) => m.written))];
+  const count2 = (kind) => found2.marks.filter((m) => m.kind === kind).length;
+  const shown3 = names2.length > NAMED ? [...names2.slice(0, NAMED), `${names2.length - NAMED} more`] : names2;
+  return [
+    `The rules find ${counted2(found2.sentences.length, "sentence")}.`,
+    names2.length ? `The list of cities has ${listed2(shown3)}.` : "The list of cities has no place in this sample.",
+    `The rules read ${count2("date") ? counted2(count2("date"), "date") : "no date"}.`,
+    `The rules read ${count2("money") ? counted2(count2("money"), "amount of money", "amounts of money") : "no amount of money"}.`
+  ];
+}
+function markReads(found2, mark) {
+  if (mark === null) return found2.sentences.length === 1 ? "One sentence." : `${group(found2.sentences.length)} sentences, each with its number before it.`;
+  const m = found2.marks[mark];
+  return `${m.item}: ${{ place: "a place", date: "a date", money: "an amount of money" }[m.kind]}.`;
+}
+function piecesOf(found2) {
+  const bytes3 = enc2.encode(found2.text);
+  const cuts = /* @__PURE__ */ new Set([0, bytes3.length]);
+  for (const s2 of found2.sentences) cuts.add(s2.start).add(s2.end);
+  for (const m of found2.marks) cuts.add(m.start).add(m.end);
+  const at = [...cuts].sort((a, b) => a - b);
+  return at.slice(0, -1).map((start3, i) => {
+    const end = at[i + 1];
+    const over = found2.marks.flatMap((m, k) => m.start <= start3 && end <= m.end ? [k] : []);
+    return {
+      text: dec2.decode(bytes3.subarray(start3, end)),
+      sentence: found2.sentences.find((s2) => s2.start === start3)?.n ?? null,
+      marks: over,
+      starts: over.filter((k) => found2.marks[k].start === start3)
+    };
+  });
+}
+var EVERY_WORD = "Every word";
+var CLOSEST2 = "closest";
+var SCORE_HEAD = ["Sentence", "Cosine similarity"];
+var PAIRS_NAME = "The first sentence, each word with its tag";
+var TREE_NAME = "The first sentence as a tree";
+var TAG_HEAD = ["Tag", "Meaning"];
+var LABEL_HEAD = ["Label", "Meaning"];
+var LEMMA_HEAD = ["Word", "Lemma"];
+var NO_QUESTION = "Type a question into the box above and click Run.";
+var NO_WORD = "The server finds no word in this sample, so there is nothing for the model to read.";
+var NOT_A_TREE = "The model's answer for this sentence is not a tree.";
+function notTried(kind, question, found2) {
+  if (!found2.words) return NO_WORD;
+  return kind === "embeddings" && !question ? NO_QUESTION : "";
+}
+var FIRST_WORDS = 48;
+function firstWords(sentence4, most = FIRST_WORDS) {
+  const all = [...sentence4];
+  if (all.length <= most) return sentence4;
+  const head2 = all.slice(0, most).join("");
+  const space2 = head2.lastIndexOf(" ");
+  return `${(space2 > most / 2 ? head2.slice(0, space2) : head2).replace(/[\s.,;:!?]+$/, "")}\u2026`;
+}
+function three(c) {
+  const s2 = c.toFixed(3);
+  return s2 === "-0.000" ? "0.000" : s2;
+}
+function scored(question, sentences, answer3) {
+  const [q, ...rest] = vectorsOf(answer3, sentences.length + 1);
+  const cosines = rest.map((v) => cosine(q, v));
+  const best2 = three(Math.max(...cosines));
+  const rows4 = sentences.map((s2, i) => ({ n: s2.n, words: firstWords(s2.text), cosine: three(cosines[i]), share: Math.min(1, Math.max(0, cosines[i])), closest: three(cosines[i]) === best2 }));
+  const won = rows4.filter((r) => r.closest).map((r) => String(r.n));
+  const line = q.every((x) => x === 0) ? "The model found no word that it knows in the question, so every score is 0." : `"${question}" is closest to ${won.length === 1 ? "sentence" : "sentences"} ${listed2(won)}.`;
+  return { kind: "embeddings", line, says: line, rows: q.every((x) => x === 0) ? rows4.map((r) => ({ ...r, closest: false })) : rows4 };
+}
+function widthOf(answer3) {
+  return Number(answer3.outputs[0]?.shape[1] ?? 0n);
+}
+function grouping(words2, sentences, cells) {
+  const groups2 = sentences.map((s2) => ({ title: `Sentence ${s2.n}`, rows: words2.filter((w) => w.sentence === s2.n).map((w) => [String(w.n), w.text, ...cells(w)]) }));
+  const outside = words2.filter((w) => w.sentence === 0).map((w) => [String(w.n), w.text, ...cells(w)]);
+  return outside.length ? [...groups2, { title: "In no sentence", rows: outside }] : groups2;
+}
+function keyOf3(terms, meanings) {
+  return [...new Set(terms)].filter(Boolean).map((term) => ({ term, meaning: Object.hasOwn(meanings, term) ? meanings[term] : "" }));
+}
+function readWords(typed2, id, read) {
+  const sentences = sentencesOf(typed2);
+  const words2 = wordsOf(typed2, sentences);
+  const said = /* @__PURE__ */ new Map();
+  for (const a of asked(typed2, id)) {
+    const one2 = read(a);
+    if (one2 && one2[0] < words2.length) said.set(...one2);
+  }
+  return { sentences, words: words2, said };
+}
+function taggedWords(typed2) {
+  const { sentences, words: words2, said } = readWords(typed2, "turbo:pos", (a) => a.value.case === "posTag" ? [a.value.value.targetIndex, a.value.value.tag] : null);
+  const tag = (w) => said.get(w.n - 1) ?? "";
+  const pairs2 = words2.filter((w) => w.sentence === 1).map((w) => ({ word: w.text, tag: tag(w) }));
+  return {
+    kind: "pos",
+    line: "The first sentence, with the model's tag under each word.",
+    says: `The model has a tag for ${said.size === words2.length ? "each of the" : `${group(said.size)} of the`} ${counted2(words2.length, "word")}.`,
+    pairs: pairs2,
+    key: keyOf3(pairs2.map((p) => p.tag), PENN),
+    every: { head: ["#", "Word", "Tag"], groups: grouping(words2, sentences, (w) => [tag(w)]) }
+  };
+}
+function treeOf(words2, arcs) {
+  const under = /* @__PURE__ */ new Map();
+  for (const w of words2) {
+    const arc = arcs.get(w.n - 1);
+    if (arc) under.set(arc.head, [...under.get(arc.head) ?? [], w]);
+  }
+  const root = under.get(null)?.[0];
+  if (!root) return null;
+  const lines = [];
+  const walk = (w, branch, rest) => {
+    lines.push({ branch, word: w.text, label: arcs.get(w.n - 1)?.relation ?? "" });
+    const next = under.get(w.n - 1) ?? [];
+    next.forEach((d, i) => {
+      const last4 = i === next.length - 1;
+      walk(d, `${rest}${last4 ? "\u2514\u2500 " : "\u251C\u2500 "}`, `${rest}${last4 ? "   " : "\u2502  "}`);
+    });
+  };
+  walk(root, "", "");
+  return lines.length === words2.length ? lines : null;
+}
+function treeText(lines) {
+  const long = (l) => [...l.branch, ...l.word].length;
+  const column = Math.max(...lines.map(long)) + 2;
+  return lines.map((l) => `${l.branch}${l.word}${" ".repeat(column - long(l))}${l.label}`.trimEnd());
+}
+function parsedWords(typed2) {
+  const { sentences, words: words2, said } = readWords(typed2, "turbo:dependencies", (a) => a.value.case === "dependency" ? [a.value.value.targetIndex, { head: a.value.value.headIndex ?? null, relation: a.value.value.relation }] : null);
+  const tree3 = treeOf(words2.filter((w) => w.sentence === 1), said);
+  const on = (w) => {
+    const arc = said.get(w.n - 1);
+    if (!arc) return "";
+    if (arc.head === null) return "none";
+    const head2 = words2[arc.head];
+    return head2 ? `${head2.text} (${head2.n})` : "";
+  };
+  return {
+    kind: "dependencies",
+    line: tree3 ? "The first sentence as a tree: each word under the word it depends on." : NOT_A_TREE,
+    says: tree3 ? `The first sentence hangs on the word "${tree3[0].word}".` : NOT_A_TREE,
+    tree: tree3,
+    key: keyOf3((tree3 ?? []).map((l) => l.label), RELATIONS),
+    every: { head: ["#", "Word", "Depends on", "Label"], groups: grouping(words2, sentences, (w) => [on(w), said.get(w.n - 1)?.relation ?? ""]) }
+  };
+}
+function lemmaWords(typed2) {
+  const { sentences, words: words2, said } = readWords(typed2, "turbo:lemmas", (a) => a.value.case === "lemma" ? [a.value.value.targetIndex, a.value.value.lemma] : null);
+  const lemma = (w) => said.get(w.n - 1) ?? "";
+  const rows4 = words2.filter((w) => lemma(w) && lemma(w).toLowerCase() !== w.text.toLowerCase()).map((w) => ({ word: w.text, lemma: lemma(w) }));
+  const [n2, m] = [group(rows4.length), counted2(words2.length, "word")];
+  const line = !rows4.length ? `None of the ${m} differs from its dictionary form.` : `${n2} of ${m} ${rows4.length === 1 ? "is not in its" : "are not in their"} dictionary form.`;
+  return { kind: "lemmas", line, says: line, rows: rows4, every: { head: ["#", "Word", "Lemma"], groups: grouping(words2, sentences, (w) => [lemma(w)]) } };
+}
+
+// demo/web/src/viz/modelstory.ts
+init_turbo_training_pb();
+init_turbo_analysis_pb();
+init_dom();
+
+// demo/web/src/viz/modelterms.ts
+function classOf(licenceClass) {
+  if (licenceClass === "CLASS_PERMISSIVE") return "open";
+  if (licenceClass === "CLASS_SHARE_ALIKE") return "alike";
+  if (licenceClass === "CLASS_LOCAL_ONLY") return "local";
+  return "other";
+}
+function licenceName(id) {
+  const cc = /^CC-(BY(?:-[A-Z]{2})*)-(\d+\.\d+)(?:-(.+))?$/.exec(id);
+  if (!cc) return id;
+  return `CC ${cc[1]} ${cc[2]}${cc[3] ? ` ${cc[3]}` : ""}`;
+}
+function namesOf(terms) {
+  return [...new Set(terms.map((t) => licenceName(t.licence)))];
+}
+function sameTerms(a, b) {
+  return a.licence === b.licence && a.text === b.text;
+}
+var PLAIN = {
+  open: "Use it for anything, at work too. If you pass it on, keep its licence with it and say where it came from.",
+  alike: "Use it for anything, at work too. If you pass on the model, or something you built from it, that goes out under the same licence, names its source and says what you changed.",
+  local: "Not for commercial use. Many of these terms allow research only: read them at the address below.",
+  other: "Read the terms at the address below before you use it."
+};
+var KNOW = "What to know";
+var OUR_READING = "This is our reading. The licence's own text is what counts.";
+function knowLines(entry) {
+  return [PLAIN[classOf(entry.licenceClass)], OUR_READING];
+}
+var COLUMNS = [", UPOS", ", XPOS", ", FEATS", ", lemma", ", deps"];
+function sourcesOf(entry) {
+  const seen2 = /* @__PURE__ */ new Map();
+  for (const s2 of entry.trainedOn) {
+    const column = COLUMNS.find((c) => s2.name.endsWith(c));
+    const name = column ? s2.name.slice(0, -column.length) : s2.name;
+    const key4 = `${name}
+${s2.licence}`;
+    if (!seen2.has(key4)) seen2.set(key4, { name, licence: s2.licence, terms: s2.licenceTerms });
+  }
+  return [...seen2.values()];
+}
+function becauseLine(entry, licence) {
+  const under = sourcesOf(entry).filter((s2) => s2.licence === licence);
+  if (!under.length) return `The model itself is under ${licenceName(licence)}.`;
+  return `It learned from ${listed2(under.map((s2) => s2.name))}, which ${under.length === 1 ? "is" : "are"} under ${licenceName(licence)}.`;
+}
+function becauseLines(entry, asked2) {
+  return [...new Set(asked2.map((t) => t.licence))].map((l) => becauseLine(entry, l));
+}
+function creditOf(attribution) {
+  const parts = [...new Set(attribution.split(" | "))];
+  if (parts.length === 1) return parts[0];
+  let same = 0;
+  while (parts.every((p) => same < p.length && p[same] === parts[0][same])) same++;
+  const end = parts[0].lastIndexOf(". ", same - 1);
+  if (end < 0) return parts.join(" | ");
+  return `${parts[0].slice(0, end + 2)}${parts.map((p) => p.slice(end + 2)).join("; ")}`;
+}
+function secure(address3) {
+  try {
+    return new URL(address3).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+var legalLabel = (licence) => `The text of ${licenceName(licence)}`;
+var SAME_TEXT = "The same text at its publisher: ";
+var NO_TEXT = "This page has no copy of it. Before you agree, read it at ";
+function recordsLine(user2, licences, button) {
+  if (!user2) return "This server does not know who you are, so it cannot record an agreement.";
+  return `Clicking "${button}" records on this server that ${user2} agreed to ${listed2(licences)}, with the time and the name of this model.`;
+}
+var OWN_LICENCE = (licence) => `Its own licence: ${licenceName(licence)}`;
+var LEARNED_FROM = (s2) => `Learned from ${s2.name}, under ${licenceName(s2.licence)}`;
+var AGREED_TO = (licence) => `The terms you agreed to: ${licenceName(licence)}`;
+var CREDIT = "Credit line to copy";
+var COPY = "Copy";
+var COPIED = "Copied.";
+var NOT_COPIED = "The browser did not allow the copy.";
+var FILES = "Files";
+function isRule(line) {
+  const t = line.trim();
+  return t.length >= 3 && (/^=+$/.test(t) || /^-+$/.test(t));
+}
+var ITEM = /^((?:[a-z]{1,4}|\d{1,2})\.)\s+/;
+var indentOf = (line) => line.length - line.trimStart().length;
+function legalBlocks(text) {
+  const out = [];
+  let lines = [];
+  const end = () => {
+    if (!lines.length) return;
+    const item = ITEM.exec(lines[0].trimStart());
+    out.push({ kind: "para", text: lines.map((l) => l.trim()).join(" "), indent: indentOf(lines[0]), hang: item ? item[1].length + 1 : 0 });
+    lines = [];
+  };
+  for (const line of text.split("\n")) {
+    if (!line.trim()) end();
+    else if (isRule(line)) {
+      end();
+      out.push({ kind: "rule" });
+    } else {
+      if (ITEM.test(line.trimStart())) end();
+      lines.push(line);
+    }
+  }
+  end();
+  return out;
+}
+
+// demo/web/src/viz/modelstory.ts
+var TITLES = { embeddings: "Embeddings", pos: "Part of speech", dependencies: "Dependencies", lemmas: "Lemmas" };
+var KIND_LIST = "embeddings, pos, dependencies or lemmas";
+function readModel(value, line) {
+  const [head2, kind, ...rest] = value.trim().split(/\s+/);
+  const eq = head2.indexOf("=");
+  const id = eq < 0 ? head2 : head2.slice(0, eq);
+  const name = eq < 0 ? id : head2.slice(eq + 1) || id;
+  if (!id) throw new Error(`Model line ${line} has no catalog id. A model line is an id, a kind and a sentence.`);
+  if (!kind) throw new Error(`Model line ${line}, ${id}, has no kind. Write ${KIND_LIST} after the id.`);
+  if (!Object.hasOwn(TITLES, kind)) throw new Error(`Model line ${line}, ${id}, has the kind ${kind}, which this block does not know. A kind is ${KIND_LIST}.`);
+  const sentence4 = rest.join(" ");
+  if (!sentence4) throw new Error(`Model line ${line}, ${id}, has no sentence after its kind that says what the model does.`);
+  return { id, name, kind, sentence: sentence4 };
+}
+function readModels(values) {
+  if (!values.length) throw new Error("This block has no model line. It needs one for each card.");
+  const models4 = [];
+  values.forEach((v, i) => {
+    const model3 = readModel(v, i + 1);
+    const before = models4.findIndex((m) => m.id === model3.id);
+    if (before >= 0) throw new Error(`Model line ${i + 1} names ${model3.id} again. Model line ${before + 1} has it already: name each model once.`);
+    models4.push(model3);
+  });
+  return models4;
+}
+function sampleOf(lines) {
+  const said = lines.map((l) => l.trim()).filter(Boolean);
+  if (!said.length) throw new Error("There is no sample. Write a sentence or more in the first box.");
+  return said.join(" ");
+}
+function agreementsOf(r) {
+  return (r?.accepted ?? []).flatMap((a) => a.terms ? [{ terms: a.terms, at: a.acceptedAt }] : []);
+}
+function without(agreed, terms) {
+  return agreed.filter((a) => !terms.some((t) => sameTerms(a.terms, t)));
+}
+function recorded(agreed, terms, at) {
+  return [...without(agreed, [terms]), { terms, at }];
+}
+function missingOf(entry, agreed) {
+  return (entry?.terms ?? []).filter((t) => !agreed.some((a) => sameTerms(a.terms, t)));
+}
+function timeOf(seconds, zone) {
+  const parts = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: zone }).formatToParts(new Date(Number(seconds) * 1e3));
+  const of = (type) => parts.find((p) => p.type === type)?.value ?? "";
+  return `${of("day")} ${of("month")} ${of("year")} at ${of("hour")}:${of("minute")}`;
+}
+var STATE_WORDS = {
+  absent: "Not installed",
+  waiting: "Waiting",
+  installing: "Installing",
+  installed: "Installed",
+  loading: "Loading",
+  trying: "Trying it on the sample",
+  loaded: "Loaded",
+  failed: "Failed"
+};
+var READY = "Ready";
+function stateGlyph(state) {
+  return state === "loaded" || state === "ready" ? "\u2713" : state === "failed" ? "\u2715" : "";
+}
+function stateOf(card2, served2) {
+  if (card2.doing.kind !== "idle") return card2.doing.kind;
+  if (served2.includes(card2.model.name)) return "loaded";
+  return card2.installed ? "installed" : "absent";
+}
+function atWork(card2) {
+  return ["waiting", "installing", "loading", "trying"].includes(card2.doing.kind);
+}
+function runOff(cards, queued) {
+  return queued > 0 || cards.some(atWork) ? "Run and the two boxes are off while a card is at work." : "";
+}
+function canLoad(entry) {
+  return entry.files.some((f) => f.path === "manifest.json");
+}
+function nextOf(card2, served2) {
+  const e = card2.entry;
+  if (!e || served2.includes(card2.model.name)) return null;
+  if (card2.installed && !canLoad(e)) return null;
+  if (card2.missing.length) return "terms";
+  return card2.installed ? "load" : "install";
+}
+function mayWork(card2, a) {
+  const e = card2.entry;
+  if (!e || !a.live || !a.user || !a.admin) return false;
+  if (card2.missing.length && a.off.includes("RecordLicenceAcceptance")) return false;
+  if (!card2.installed && a.off.includes("InstallModel")) return false;
+  return !canLoad(e) || !a.off.includes("LoadBundle");
+}
+var LABELS = { terms: "Read the terms", install: "Install", load: "Load" };
+function buttonOf(card2, served2, a) {
+  if (atWork(card2)) return null;
+  const does = nextOf(card2, served2);
+  if (!does) return null;
+  return { label: card2.doing.kind === "failed" ? "Try again" : LABELS[does], does, enabled: does === "terms" || mayWork(card2, a) };
+}
+var agreeLabel = (card2) => card2.installed ? "I agree: load" : "I agree: install";
+var NOT_NOW = "Not now";
+var TRY_AGAIN = "Try it again";
+function asksOf(card2, agreed, zone) {
+  const terms = card2.entry?.terms ?? [];
+  if (!terms.length) return "nothing to agree to";
+  if (card2.missing.length) return `asks you to agree to ${listed2(namesOf(card2.missing))}`;
+  const said = agreed.filter((a) => terms.some((t) => sameTerms(a.terms, t))).map((a) => `${licenceName(a.terms.licence)} on ${timeOf(a.at, zone)}`);
+  return `you agreed to ${listed2(said)}`;
+}
+function factsOf(card2, agreed, zone) {
+  const e = card2.entry;
+  if (!e) return [card2.model.id, "not in the catalog"];
+  return [card2.model.id, `${size(e.totalBytes)} in ${counted2(e.files.length, "file")}`, `its own licence: ${licenceName(e.licence)}`, asksOf(card2, agreed, zone)];
+}
+var FACT_DOT = " \xB7 ";
+function fileFact(bytes3) {
+  const exact = counted2(Number(bytes3), "byte");
+  return bytes3 < 1024n ? exact : `${size(bytes3)} (${exact})`;
+}
+var FROM = "Where it comes from";
+var NO_ENTRY = (id) => `The catalog has no entry named ${id}.`;
+var CANNOT_LOAD = "The files are on the server. An entry of this kind is not loaded as a model.";
+function deviceOf(execution) {
+  if (!execution) return null;
+  return { cpu: execution.kind === 1 /* CPU */, name: execution.deviceName };
+}
+function loadedLine(name, device) {
+  if (!device) return `Loaded as ${name}.`;
+  if (device.cpu) return device.name ? `Loaded as ${name} on the CPU (${device.name}).` : `Loaded as ${name} on the CPU.`;
+  return device.name ? `Loaded as ${name} on ${device.name}.` : `Loaded as ${name}.`;
+}
+function lineOf(card2, served2) {
+  if (card2.doing.kind !== "idle") return "";
+  if (served2.includes(card2.model.name)) return loadedLine(card2.model.name, card2.device);
+  if (!card2.entry) return NO_ENTRY(card2.model.id);
+  return card2.installed && !canLoad(card2.entry) ? CANNOT_LOAD : "";
+}
+function soFar(ms) {
+  const s2 = Math.max(0, Math.floor(ms / 1e3));
+  return s2 < 60 ? `${s2} s` : `${Math.floor(s2 / 60)} min ${String(s2 % 60).padStart(2, "0")} s`;
+}
+var loadingLine = (ms) => `The server is loading the model: ${soFar(ms)} so far.`;
+function tryingLine(ms, first) {
+  return `The model is running on the sample: ${soFar(ms)} so far.${first ? " The first call to a model that was just loaded is slow." : ""}`;
+}
+var BAR_GLYPH = { empty: "\u25CB", asked: "\u2193", arrived: "\u25CF", checked: "\u2713", failed: "\u2715" };
+var BAR_WORDS = { empty: "not asked for yet", asked: "on its way", arrived: "arrived", checked: "checked", failed: "failed" };
+function foldBars(bars, stage, fileIndex) {
+  const next = [...bars];
+  if (stage === 4 /* VERIFIED */) return next.map(() => "checked");
+  if (fileIndex < 0 || fileIndex >= next.length) return next;
+  if (stage === 2 /* DOWNLOADING */) next[fileIndex] = "asked";
+  if (stage === 3 /* DOWNLOADED */) next[fileIndex] = "arrived";
+  return next;
+}
+function failBars(bars) {
+  const at = bars.includes("asked") ? bars.lastIndexOf("asked") : bars.lastIndexOf("arrived");
+  if (at < 0) return bars.every((b) => b === "checked") ? [...bars] : [];
+  return bars.map((b, i) => i === at ? "failed" : b);
+}
+function filesLine(bars, of, ms) {
+  const k = of.length;
+  const named4 = (i) => `File ${i + 1} of ${k}, ${of[i].path}`;
+  const asked2 = bars.lastIndexOf("asked");
+  if (asked2 >= 0) return `${named4(asked2)}, ${size(of[asked2].size)}: requested ${soFar(ms)} ago. The server reports a file when all of it has arrived.`;
+  const arrived = bars.lastIndexOf("arrived");
+  if (arrived >= 0) return `${named4(arrived)}, has arrived. The server is checking it: ${soFar(ms)} so far.`;
+  if (bars.every((b) => b === "checked")) return k === 1 ? "The file is checked." : `All ${counted2(k, "file")} are checked.`;
+  return `Asked the server to install the model ${soFar(ms)} ago.`;
+}
+function pathParts(path3) {
+  return path3.match(/[^/]*\/+|[^/]+$/g) ?? [path3];
+}
+function wholeParts(text) {
+  return text.split(/(CC BY[A-Z-]* \d\.\d(?: US)?|\d[\d.,]* (?:s|[KMG]iB)\b)/);
+}
+var SERVING = "Serving now:";
+function servingLine(names2) {
+  return names2.length ? `${SERVING} ${names2.join(", ")}.` : `${SERVING} nothing yet.`;
+}
+function onward(sentence4) {
+  return /^(?:The|This|There|It|A) /.test(sentence4) ? sentence4[0].toLowerCase() + sentence4.slice(1) : sentence4;
+}
+var says = {
+  asking: (title, id) => `${title}: asking the server to install ${id}.`,
+  /** `bytes` is what is still to fetch: less than the whole when an earlier install left files that are checked. */
+  admitted: (title, bytes3, entry) => {
+    if (bytes3 === 0n) return `${title}: nothing to fetch, the files are already there.`;
+    if (bytes3 < entry.totalBytes) return `${title}: the server will fetch the ${size(bytes3)} that are not there yet.`;
+    return `${title}: the server will fetch ${size(bytes3)} in ${counted2(entry.files.length, "file")}.`;
+  },
+  asked: (title, f, k, path3) => `${title}: file ${f} of ${k}, ${path3}, is on its way.`,
+  arrived: (title, f, k, path3) => `${title}: file ${f} of ${k}, ${path3}, has arrived.`,
+  verified: (title, k, bytes3) => k === 1 ? `${title}: the file is checked, ${size(bytes3)}.` : `${title}: all ${counted2(k, "file")} are checked, ${size(bytes3)} in all.`,
+  loading: (title, name) => `${title}: the server is loading the model as ${name}.`,
+  trying: (title) => `${title}: the model is running on the sample.`,
+  waiting: (title) => `${title}: this card waits its turn. The page works on one card at a time.`,
+  opened: (title) => `${title}: the terms are open. Nothing is sent until you agree.`,
+  closed: (title) => `${title}: the terms are closed again, and nothing was recorded.`,
+  agreeing: (title, user2, licence) => `${title}: asking the server to record that ${user2} agrees to ${licenceName(licence)}.`,
+  /** What a card came to in the end, in the words the card has: a result, a failure, files that are not loaded. */
+  ended: (title, sentence4) => `${title}: ${onward(sentence4)}`
+};
+var NO_CATALOG = 'This server has no model catalog, so there is nothing to install from this page. Start it as "Start a server with a catalog" below shows, then click Run again.';
+var WHERE_TO_GO = 'The section "Start a server with a catalog" below has the command.';
+var NO_ZOO = `This server lists its catalog and will not install from it: it was started without --zoo. The cards show what there is. ${WHERE_TO_GO}`;
+var NO_USER = `This server was started without --workbench-user, so it cannot record who agrees or installs. ${WHERE_TO_GO}`;
+function offNotice(off2) {
+  return `This page may not send ${listed2([...off2])}: the server was started without --workbench-allow for ${off2.length === 1 ? "it" : "them"}. ${WHERE_TO_GO}`;
+}
+function noticesOf(acc, off2) {
+  if (!acc) return off2.length ? [offNotice(off2)] : [];
+  if (!acc.admin) return [NO_ZOO];
+  const out = [];
+  if (!acc.user) out.push(NO_USER);
+  if (off2.length) out.push(offNotice(off2));
+  return out;
+}
+var WRITES = ["RecordLicenceAcceptance", "InstallModel", "LoadBundle"];
+function offCalls(forwarded, paths) {
+  if (!forwarded) return [];
+  return WRITES.filter((m) => paths[m] && !forwarded.includes(paths[m]));
+}
+var answers = {
+  catalog: (n2) => counted2(n2, "entry", "entries"),
+  agreements: (r) => {
+    if (!r.user) return "no user named";
+    const licences = [...new Set(agreementsOf(r).map((a) => licenceName(a.terms.licence)))];
+    return licences.length ? `${r.user} has agreed to ${listed2(licences)}` : `${r.user} has agreed to nothing yet`;
+  },
+  capabilities: (n2) => n2 === 0 ? "serving no model" : `serving ${counted2(n2, "model")}`,
+  sample: (found2) => {
+    const n2 = (kind) => found2.marks.filter((m) => m.kind === kind).length;
+    return [counted2(found2.sentences.length, "sentence"), counted2(n2("place"), "place"), counted2(n2("date"), "date"), counted2(n2("money"), "amount of money", "amounts of money")].join(", ");
+  },
+  recorded: (user2) => `recorded for ${user2}`,
+  installed: (messages, bytes3) => `${counted2(messages, "message")}, ${counted2(Number(bytes3), "byte")} verified`,
+  folder: (there) => there ? "found its folder" : "has no folder for it",
+  loaded: (name, device) => {
+    if (device?.cpu) return `serves as ${name} on the CPU`;
+    return device?.name ? `serves as ${name} on ${device.name}` : `serves as ${name}`;
+  },
+  vectors: (n2, width) => `${n2} vectors of ${width} numbers`,
+  words: (n2, kind) => {
+    const with_ = { pos: "a tag", dependencies: "the word it depends on", lemmas: "a lemma" }[kind];
+    return `${counted2(n2, "word")}, each with ${with_}`;
+  }
+};
+var RUNNING = "still running";
+var STOPPED = "stopped before the answer came";
+var FOR_RUN = "Run";
+var FAILED_CALL = "Failed: ";
+var LOG_HEAD = ["#", "Call", "For", "Answer", "Took"];
+var LOG_TITLE = "What the page sent";
+var logSummary = (n2) => `${LOG_TITLE}: ${counted2(n2, "call")}`;
+function took(ms) {
+  if (ms === null) return "";
+  const whole2 = Math.max(1, Math.round(ms));
+  return whole2 < 1e3 ? `${whole2} ms` : `${(ms / 1e3).toFixed(1)} s`;
+}
+function deviceAsk(devices) {
+  return devices.some((d) => d.kind !== 1 /* CPU */ && d.kind !== 0 /* UNSPECIFIED */) ? "select" : "cpu";
+}
+function retryOnCpu(message) {
+  return message.includes("TURBO_E_DEVICE_NOT_FOUND");
+}
+
+// demo/web/src/learn/analysis.ts
+init_esm2();
+async function analyzed(request, ctx, seen2) {
+  let done;
+  for await (const event2 of ctx.clients.analysis.analyzeDocumentProgressive(request, { signal: ctx.signal })) {
+    seen2?.(event2);
+    if (event2.event.case === "complete") done = event2;
+  }
+  if (!done) throw new ConnectError("the stream ended without its final answer", Code.DataLoss);
+  return done;
+}
+function finalOf(event2) {
+  if (event2.event.case !== "complete") throw new Error("the answer is not the stream's final event");
+  return event2.event.value;
+}
+function typedOf(event2) {
+  const typed2 = finalOf(event2).typed;
+  if (!typed2) throw new Error("the answer has no typed projection");
+  return typed2;
+}
+function layerOf(typed2, id) {
+  const all = typed2.layers.filter((l) => l.id === id);
+  return all.find((l) => l.instance === "") ?? all[0];
+}
+function annotationsOf(typed2, id) {
+  const layer3 = layerOf(typed2, id);
+  if (!layer3) throw new Error(`the answer has no ${id} layer`);
+  return layer3.annotations;
+}
+
+// demo/web/src/learn/modelcards.ts
+init_esm();
+init_esm2();
+init_dom();
+init_errors();
+init_turbo_analysis_pb();
+init_turbo_training_pb();
+init_turbo_typed_annotations_pb();
+
+// demo/web/src/viz/modelfaults.ts
+init_esm2();
+init_dom();
+init_errors();
+var SAID = "What the server said";
+var CODE = {
+  invalidArgument: 256,
+  invalidState: 261,
+  outOfMemory: 768,
+  busy: 769,
+  capacity: 771,
+  deviceNotFound: 1024,
+  deviceUnavailable: 1025,
+  runtime: 1026,
+  notFound: 1280,
+  invalid: 1281,
+  integrity: 1282,
+  noArtifact: 1283
+};
+var turboCode = (e) => Number(e.metadata.get("turbo-code") ?? 0);
+function away(e) {
+  return e.cause instanceof TypeError || (e.code === Code.Unavailable || e.code === Code.Unknown) && !turboCode(e);
+}
+function statusWords(code) {
+  return codeName(code).replaceAll("_", " ");
+}
+function statusName2(code) {
+  return codeName(code).toUpperCase();
+}
+function saidOf(e) {
+  return `${statusName2(e.code)}: ${e.rawMessage}`;
+}
+var sized2 = (bytes3) => size(bytes3).replace(".0 ", " ");
+function atAddress(message) {
+  return /^.*(?:: |; )address: (.*?)(?:; registry: .*)?$/.exec(message)?.[1] ?? message;
+}
+function fetchFault(message, file) {
+  const what = file || "a file";
+  const answered = /http status: (\d{3})/.exec(message);
+  if (answered) return `The server could not download ${what}: its address answered ${answered[1]}.`;
+  if (/timeout: (?!resolve|connect)/i.test(message)) return `The server could not download ${what}: its address stopped answering.`;
+  if (/host not found|failed to lookup address|connection failed|connection refused|timeout: (?:resolve|connect)|network is unreachable|no route to host/i.test(message)) return `The server could not reach the address of ${what}. Check that this machine is online.`;
+  return `The server could not download ${what}.`;
+}
+var CHECKS = {
+  size: "its size is",
+  "SHA-256": "its SHA-256 is",
+  "SHA-512": "its SHA-512 is",
+  "download size": "the size of its download is",
+  "download SHA-256": "the SHA-256 of its download is",
+  "unpacked file": "what its download unpacks to is"
+};
+var CHECKED = new RegExp(`([^:;]+): (${Object.keys(CHECKS).join("|")}) is .*, the index says `);
+function checkFault(message, about) {
+  const found2 = CHECKED.exec(message);
+  if (!found2) return "The server checked the files, and they are not the ones the catalog lists.";
+  const file = found2[1].trim().replace(`${about.id}/`, "");
+  return `The server checked ${file} and did not keep it: ${CHECKS[found2[2]]} not what the catalog lists.`;
+}
+function roomFault(message) {
+  const n2 = /needs (\d+) bytes and a margin of (\d+) bytes; .* has (\d+) free/.exec(message);
+  if (!n2) return "The server's disk has no room for this model.";
+  return `The server's disk has no room for this model: it needs ${sized2(BigInt(n2[1]))} with ${sized2(BigInt(n2[2]))} to spare, and ${sized2(BigInt(n2[3]))} are free.`;
+}
+var unagreed = (about, before) => {
+  const licences = about.licences.length ? listed2(about.licences.map(licenceName)) : "this model's terms";
+  return `The server has no agreement from ${about.user || "you"} to ${licences}, and it needs one before it ${before} the model.`;
+};
+function unmarked(message) {
+  return message.replace(/^TURBO_E_[A-Z0-9_]+(?: field \d+)?: /, "");
+}
+var refused2 = (e) => `The server refused: ${statusWords(e.code)}.`;
+function installSentence(e, about) {
+  const message = unmarked(e.rawMessage);
+  switch (turboCode(e)) {
+    case CODE.busy:
+      return "The server is busy with another install, and it takes one at a time. Try again when that one has ended.";
+    case CODE.notFound:
+      return `The server's catalog has no entry named ${about.id}.`;
+    case CODE.invalidState:
+      return wantsAgreement(e) ? unagreed(about, "fetches") : refused2(e);
+    case CODE.capacity:
+      return roomFault(message);
+    case CODE.integrity:
+      return checkFault(message, about);
+    case CODE.runtime: {
+      if (!message.startsWith("GET ")) return /no space left/i.test(message) ? "The server's disk is full." : refused2(e);
+      const said = atAddress(message);
+      return CHECKED.test(said) ? checkFault(said, about) : fetchFault(said, about.file);
+    }
+    default:
+      return refused2(e);
+  }
+}
+var NOT_INSTALLED = "The model is not installed.";
+var NOT_LOADED = "The model's files are installed, and the model is not loaded.";
+var own2 = (e, after2) => ({ sentence: `${e instanceof Error ? e.message : String(e)} ${after2}`, said: "" });
+function installFault(e, about) {
+  const after2 = about.verified ? NOT_LOADED : NOT_INSTALLED;
+  if (!(e instanceof ConnectError)) return own2(e, after2);
+  if (away(e)) return { sentence: about.verified ? `The server stopped answering. ${after2}` : "The server stopped answering before it said that the model is installed. Look at its terminal, then click Run.", said: saidOf(e) };
+  return { sentence: `${installSentence(e, about)} ${after2}`, said: saidOf(e) };
+}
+function alreadyServed(e) {
+  return e instanceof ConnectError && /a model named .+ is already served/.test(e.rawMessage);
+}
+function wantsAgreement(e) {
+  return e instanceof ConnectError && turboCode(e) === CODE.invalidState && /has not accepted/.test(e.rawMessage);
+}
+function loadSentence(e, about) {
+  switch (turboCode(e)) {
+    case CODE.invalidState:
+      return wantsAgreement(e) ? unagreed(about, "loads") : refused2(e);
+    case CODE.outOfMemory:
+      return "The server has too little memory left for this model.";
+    case CODE.deviceNotFound:
+      return "The server has no device that can run this model.";
+    case CODE.deviceUnavailable:
+      return "The device for this model cannot be used now: it may be busy or gone.";
+    case CODE.notFound:
+    case CODE.invalid:
+    case CODE.integrity:
+    case CODE.noArtifact:
+      return "The server could not read the model from its files.";
+    default:
+      if (e.code === Code.Unimplemented) return "This server does not load a model while it runs: it was started without --admin.";
+      return refused2(e);
+  }
+}
+function loadFault(e, about) {
+  if (!(e instanceof ConnectError)) return { sentence: e instanceof Error ? e.message : String(e), said: "" };
+  if (away(e)) return { sentence: "The server stopped answering before it said that the model is loaded. Look at its terminal, then click Run.", said: saidOf(e) };
+  return { sentence: `${loadSentence(e, about)} ${NOT_LOADED}`, said: saidOf(e) };
+}
+var NO_DIR = "The server ended the install without saying where the model is.";
+var noFolder = (id) => `The server lists no folder for ${id} any more. Click Run to read its catalog again.`;
+function agreeFault(e, licence, installed) {
+  const after2 = `Your agreement to ${licenceName(licence)} is not recorded. ${installed ? NOT_LOADED : NOT_INSTALLED}`;
+  if (!(e instanceof ConnectError)) return own2(e, after2);
+  return { sentence: `${away(e) ? "The server did not answer." : refused2(e)} ${after2}`, said: saidOf(e) };
+}
+function notServed(e) {
+  return e instanceof ConnectError && turboCode(e) === CODE.notFound && /no model .+ is served here/.test(e.rawMessage);
+}
+function tryFault(e) {
+  if (!(e instanceof ConnectError)) return { sentence: `The model is loaded, and this page could not read its answer to the sample: ${e instanceof Error ? e.message : String(e)}.`, said: "" };
+  if (notServed(e)) return { sentence: "The server does not serve this model any more: it was unloaded, or the server was started again.", said: saidOf(e) };
+  if (away(e)) return { sentence: "The server stopped answering while the model ran on the sample. Look at its terminal, then click Run.", said: saidOf(e) };
+  return { sentence: `The model is loaded, and the call to try it on the sample failed (${statusName2(e.code)}).`, said: saidOf(e) };
+}
+
+// demo/web/src/learn/modellog.ts
+init_dom();
+init_errors();
+
+// demo/web/src/learn/modelparts.ts
+init_dom();
+
+// demo/web/src/learn/licencetexts.ts
+var TEXTS = {
+  "CC-BY-SA-4.0": `Attribution-ShareAlike 4.0 International
+
+=======================================================================
+
+Creative Commons Corporation ("Creative Commons") is not a law firm and
+does not provide legal services or legal advice. Distribution of
+Creative Commons public licenses does not create a lawyer-client or
+other relationship. Creative Commons makes its licenses and related
+information available on an "as-is" basis. Creative Commons gives no
+warranties regarding its licenses, any material licensed under their
+terms and conditions, or any related information. Creative Commons
+disclaims all liability for damages resulting from their use to the
+fullest extent possible.
+
+Using Creative Commons Public Licenses
+
+Creative Commons public licenses provide a standard set of terms and
+conditions that creators and other rights holders may use to share
+original works of authorship and other material subject to copyright
+and certain other rights specified in the public license below. The
+following considerations are for informational purposes only, are not
+exhaustive, and do not form part of our licenses.
+
+     Considerations for licensors: Our public licenses are
+     intended for use by those authorized to give the public
+     permission to use material in ways otherwise restricted by
+     copyright and certain other rights. Our licenses are
+     irrevocable. Licensors should read and understand the terms
+     and conditions of the license they choose before applying it.
+     Licensors should also secure all rights necessary before
+     applying our licenses so that the public can reuse the
+     material as expected. Licensors should clearly mark any
+     material not subject to the license. This includes other CC-
+     licensed material, or material used under an exception or
+     limitation to copyright. More considerations for licensors:
+     wiki.creativecommons.org/Considerations_for_licensors
+
+     Considerations for the public: By using one of our public
+     licenses, a licensor grants the public permission to use the
+     licensed material under specified terms and conditions. If
+     the licensor's permission is not necessary for any reason--for
+     example, because of any applicable exception or limitation to
+     copyright--then that use is not regulated by the license. Our
+     licenses grant only permissions under copyright and certain
+     other rights that a licensor has authority to grant. Use of
+     the licensed material may still be restricted for other
+     reasons, including because others have copyright or other
+     rights in the material. A licensor may make special requests,
+     such as asking that all changes be marked or described.
+     Although not required by our licenses, you are encouraged to
+     respect those requests where reasonable. More_considerations
+     for the public:
+     wiki.creativecommons.org/Considerations_for_licensees
+
+=======================================================================
+
+Creative Commons Attribution-ShareAlike 4.0 International Public
+License
+
+By exercising the Licensed Rights (defined below), You accept and agree
+to be bound by the terms and conditions of this Creative Commons
+Attribution-ShareAlike 4.0 International Public License ("Public
+License"). To the extent this Public License may be interpreted as a
+contract, You are granted the Licensed Rights in consideration of Your
+acceptance of these terms and conditions, and the Licensor grants You
+such rights in consideration of benefits the Licensor receives from
+making the Licensed Material available under these terms and
+conditions.
+
+
+Section 1 -- Definitions.
+
+  a. Adapted Material means material subject to Copyright and Similar
+     Rights that is derived from or based upon the Licensed Material
+     and in which the Licensed Material is translated, altered,
+     arranged, transformed, or otherwise modified in a manner requiring
+     permission under the Copyright and Similar Rights held by the
+     Licensor. For purposes of this Public License, where the Licensed
+     Material is a musical work, performance, or sound recording,
+     Adapted Material is always produced where the Licensed Material is
+     synched in timed relation with a moving image.
+
+  b. Adapter's License means the license You apply to Your Copyright
+     and Similar Rights in Your contributions to Adapted Material in
+     accordance with the terms and conditions of this Public License.
+
+  c. BY-SA Compatible License means a license listed at
+     creativecommons.org/compatiblelicenses, approved by Creative
+     Commons as essentially the equivalent of this Public License.
+
+  d. Copyright and Similar Rights means copyright and/or similar rights
+     closely related to copyright including, without limitation,
+     performance, broadcast, sound recording, and Sui Generis Database
+     Rights, without regard to how the rights are labeled or
+     categorized. For purposes of this Public License, the rights
+     specified in Section 2(b)(1)-(2) are not Copyright and Similar
+     Rights.
+
+  e. Effective Technological Measures means those measures that, in the
+     absence of proper authority, may not be circumvented under laws
+     fulfilling obligations under Article 11 of the WIPO Copyright
+     Treaty adopted on December 20, 1996, and/or similar international
+     agreements.
+
+  f. Exceptions and Limitations means fair use, fair dealing, and/or
+     any other exception or limitation to Copyright and Similar Rights
+     that applies to Your use of the Licensed Material.
+
+  g. License Elements means the license attributes listed in the name
+     of a Creative Commons Public License. The License Elements of this
+     Public License are Attribution and ShareAlike.
+
+  h. Licensed Material means the artistic or literary work, database,
+     or other material to which the Licensor applied this Public
+     License.
+
+  i. Licensed Rights means the rights granted to You subject to the
+     terms and conditions of this Public License, which are limited to
+     all Copyright and Similar Rights that apply to Your use of the
+     Licensed Material and that the Licensor has authority to license.
+
+  j. Licensor means the individual(s) or entity(ies) granting rights
+     under this Public License.
+
+  k. Share means to provide material to the public by any means or
+     process that requires permission under the Licensed Rights, such
+     as reproduction, public display, public performance, distribution,
+     dissemination, communication, or importation, and to make material
+     available to the public including in ways that members of the
+     public may access the material from a place and at a time
+     individually chosen by them.
+
+  l. Sui Generis Database Rights means rights other than copyright
+     resulting from Directive 96/9/EC of the European Parliament and of
+     the Council of 11 March 1996 on the legal protection of databases,
+     as amended and/or succeeded, as well as other essentially
+     equivalent rights anywhere in the world.
+
+  m. You means the individual or entity exercising the Licensed Rights
+     under this Public License. Your has a corresponding meaning.
+
+
+Section 2 -- Scope.
+
+  a. License grant.
+
+       1. Subject to the terms and conditions of this Public License,
+          the Licensor hereby grants You a worldwide, royalty-free,
+          non-sublicensable, non-exclusive, irrevocable license to
+          exercise the Licensed Rights in the Licensed Material to:
+
+            a. reproduce and Share the Licensed Material, in whole or
+               in part; and
+
+            b. produce, reproduce, and Share Adapted Material.
+
+       2. Exceptions and Limitations. For the avoidance of doubt, where
+          Exceptions and Limitations apply to Your use, this Public
+          License does not apply, and You do not need to comply with
+          its terms and conditions.
+
+       3. Term. The term of this Public License is specified in Section
+          6(a).
+
+       4. Media and formats; technical modifications allowed. The
+          Licensor authorizes You to exercise the Licensed Rights in
+          all media and formats whether now known or hereafter created,
+          and to make technical modifications necessary to do so. The
+          Licensor waives and/or agrees not to assert any right or
+          authority to forbid You from making technical modifications
+          necessary to exercise the Licensed Rights, including
+          technical modifications necessary to circumvent Effective
+          Technological Measures. For purposes of this Public License,
+          simply making modifications authorized by this Section 2(a)
+          (4) never produces Adapted Material.
+
+       5. Downstream recipients.
+
+            a. Offer from the Licensor -- Licensed Material. Every
+               recipient of the Licensed Material automatically
+               receives an offer from the Licensor to exercise the
+               Licensed Rights under the terms and conditions of this
+               Public License.
+
+            b. Additional offer from the Licensor -- Adapted Material.
+               Every recipient of Adapted Material from You
+               automatically receives an offer from the Licensor to
+               exercise the Licensed Rights in the Adapted Material
+               under the conditions of the Adapter's License You apply.
+
+            c. No downstream restrictions. You may not offer or impose
+               any additional or different terms or conditions on, or
+               apply any Effective Technological Measures to, the
+               Licensed Material if doing so restricts exercise of the
+               Licensed Rights by any recipient of the Licensed
+               Material.
+
+       6. No endorsement. Nothing in this Public License constitutes or
+          may be construed as permission to assert or imply that You
+          are, or that Your use of the Licensed Material is, connected
+          with, or sponsored, endorsed, or granted official status by,
+          the Licensor or others designated to receive attribution as
+          provided in Section 3(a)(1)(A)(i).
+
+  b. Other rights.
+
+       1. Moral rights, such as the right of integrity, are not
+          licensed under this Public License, nor are publicity,
+          privacy, and/or other similar personality rights; however, to
+          the extent possible, the Licensor waives and/or agrees not to
+          assert any such rights held by the Licensor to the limited
+          extent necessary to allow You to exercise the Licensed
+          Rights, but not otherwise.
+
+       2. Patent and trademark rights are not licensed under this
+          Public License.
+
+       3. To the extent possible, the Licensor waives any right to
+          collect royalties from You for the exercise of the Licensed
+          Rights, whether directly or through a collecting society
+          under any voluntary or waivable statutory or compulsory
+          licensing scheme. In all other cases the Licensor expressly
+          reserves any right to collect such royalties.
+
+
+Section 3 -- License Conditions.
+
+Your exercise of the Licensed Rights is expressly made subject to the
+following conditions.
+
+  a. Attribution.
+
+       1. If You Share the Licensed Material (including in modified
+          form), You must:
+
+            a. retain the following if it is supplied by the Licensor
+               with the Licensed Material:
+
+                 i. identification of the creator(s) of the Licensed
+                    Material and any others designated to receive
+                    attribution, in any reasonable manner requested by
+                    the Licensor (including by pseudonym if
+                    designated);
+
+                ii. a copyright notice;
+
+               iii. a notice that refers to this Public License;
+
+                iv. a notice that refers to the disclaimer of
+                    warranties;
+
+                 v. a URI or hyperlink to the Licensed Material to the
+                    extent reasonably practicable;
+
+            b. indicate if You modified the Licensed Material and
+               retain an indication of any previous modifications; and
+
+            c. indicate the Licensed Material is licensed under this
+               Public License, and include the text of, or the URI or
+               hyperlink to, this Public License.
+
+       2. You may satisfy the conditions in Section 3(a)(1) in any
+          reasonable manner based on the medium, means, and context in
+          which You Share the Licensed Material. For example, it may be
+          reasonable to satisfy the conditions by providing a URI or
+          hyperlink to a resource that includes the required
+          information.
+
+       3. If requested by the Licensor, You must remove any of the
+          information required by Section 3(a)(1)(A) to the extent
+          reasonably practicable.
+
+  b. ShareAlike.
+
+     In addition to the conditions in Section 3(a), if You Share
+     Adapted Material You produce, the following conditions also apply.
+
+       1. The Adapter's License You apply must be a Creative Commons
+          license with the same License Elements, this version or
+          later, or a BY-SA Compatible License.
+
+       2. You must include the text of, or the URI or hyperlink to, the
+          Adapter's License You apply. You may satisfy this condition
+          in any reasonable manner based on the medium, means, and
+          context in which You Share Adapted Material.
+
+       3. You may not offer or impose any additional or different terms
+          or conditions on, or apply any Effective Technological
+          Measures to, Adapted Material that restrict exercise of the
+          rights granted under the Adapter's License You apply.
+
+
+Section 4 -- Sui Generis Database Rights.
+
+Where the Licensed Rights include Sui Generis Database Rights that
+apply to Your use of the Licensed Material:
+
+  a. for the avoidance of doubt, Section 2(a)(1) grants You the right
+     to extract, reuse, reproduce, and Share all or a substantial
+     portion of the contents of the database;
+
+  b. if You include all or a substantial portion of the database
+     contents in a database in which You have Sui Generis Database
+     Rights, then the database in which You have Sui Generis Database
+     Rights (but not its individual contents) is Adapted Material,
+
+     including for purposes of Section 3(b); and
+  c. You must comply with the conditions in Section 3(a) if You Share
+     all or a substantial portion of the contents of the database.
+
+For the avoidance of doubt, this Section 4 supplements and does not
+replace Your obligations under this Public License where the Licensed
+Rights include other Copyright and Similar Rights.
+
+
+Section 5 -- Disclaimer of Warranties and Limitation of Liability.
+
+  a. UNLESS OTHERWISE SEPARATELY UNDERTAKEN BY THE LICENSOR, TO THE
+     EXTENT POSSIBLE, THE LICENSOR OFFERS THE LICENSED MATERIAL AS-IS
+     AND AS-AVAILABLE, AND MAKES NO REPRESENTATIONS OR WARRANTIES OF
+     ANY KIND CONCERNING THE LICENSED MATERIAL, WHETHER EXPRESS,
+     IMPLIED, STATUTORY, OR OTHER. THIS INCLUDES, WITHOUT LIMITATION,
+     WARRANTIES OF TITLE, MERCHANTABILITY, FITNESS FOR A PARTICULAR
+     PURPOSE, NON-INFRINGEMENT, ABSENCE OF LATENT OR OTHER DEFECTS,
+     ACCURACY, OR THE PRESENCE OR ABSENCE OF ERRORS, WHETHER OR NOT
+     KNOWN OR DISCOVERABLE. WHERE DISCLAIMERS OF WARRANTIES ARE NOT
+     ALLOWED IN FULL OR IN PART, THIS DISCLAIMER MAY NOT APPLY TO YOU.
+
+  b. TO THE EXTENT POSSIBLE, IN NO EVENT WILL THE LICENSOR BE LIABLE
+     TO YOU ON ANY LEGAL THEORY (INCLUDING, WITHOUT LIMITATION,
+     NEGLIGENCE) OR OTHERWISE FOR ANY DIRECT, SPECIAL, INDIRECT,
+     INCIDENTAL, CONSEQUENTIAL, PUNITIVE, EXEMPLARY, OR OTHER LOSSES,
+     COSTS, EXPENSES, OR DAMAGES ARISING OUT OF THIS PUBLIC LICENSE OR
+     USE OF THE LICENSED MATERIAL, EVEN IF THE LICENSOR HAS BEEN
+     ADVISED OF THE POSSIBILITY OF SUCH LOSSES, COSTS, EXPENSES, OR
+     DAMAGES. WHERE A LIMITATION OF LIABILITY IS NOT ALLOWED IN FULL OR
+     IN PART, THIS LIMITATION MAY NOT APPLY TO YOU.
+
+  c. The disclaimer of warranties and limitation of liability provided
+     above shall be interpreted in a manner that, to the extent
+     possible, most closely approximates an absolute disclaimer and
+     waiver of all liability.
+
+
+Section 6 -- Term and Termination.
+
+  a. This Public License applies for the term of the Copyright and
+     Similar Rights licensed here. However, if You fail to comply with
+     this Public License, then Your rights under this Public License
+     terminate automatically.
+
+  b. Where Your right to use the Licensed Material has terminated under
+     Section 6(a), it reinstates:
+
+       1. automatically as of the date the violation is cured, provided
+          it is cured within 30 days of Your discovery of the
+          violation; or
+
+       2. upon express reinstatement by the Licensor.
+
+     For the avoidance of doubt, this Section 6(b) does not affect any
+     right the Licensor may have to seek remedies for Your violations
+     of this Public License.
+
+  c. For the avoidance of doubt, the Licensor may also offer the
+     Licensed Material under separate terms or conditions or stop
+     distributing the Licensed Material at any time; however, doing so
+     will not terminate this Public License.
+
+  d. Sections 1, 5, 6, 7, and 8 survive termination of this Public
+     License.
+
+
+Section 7 -- Other Terms and Conditions.
+
+  a. The Licensor shall not be bound by any additional or different
+     terms or conditions communicated by You unless expressly agreed.
+
+  b. Any arrangements, understandings, or agreements regarding the
+     Licensed Material not stated herein are separate from and
+     independent of the terms and conditions of this Public License.
+
+
+Section 8 -- Interpretation.
+
+  a. For the avoidance of doubt, this Public License does not, and
+     shall not be interpreted to, reduce, limit, restrict, or impose
+     conditions on any use of the Licensed Material that could lawfully
+     be made without permission under this Public License.
+
+  b. To the extent possible, if any provision of this Public License is
+     deemed unenforceable, it shall be automatically reformed to the
+     minimum extent necessary to make it enforceable. If the provision
+     cannot be reformed, it shall be severed from this Public License
+     without affecting the enforceability of the remaining terms and
+     conditions.
+
+  c. No term or condition of this Public License will be waived and no
+     failure to comply consented to unless expressly agreed to by the
+     Licensor.
+
+  d. Nothing in this Public License constitutes or may be interpreted
+     as a limitation upon, or waiver of, any privileges and immunities
+     that apply to the Licensor or You, including from the legal
+     processes of any jurisdiction or authority.
+
+
+=======================================================================
+
+Creative Commons is not a party to its public licenses.
+Notwithstanding, Creative Commons may elect to apply one of its public
+licenses to material it publishes and in those instances will be
+considered the "Licensor." Except for the limited purpose of indicating
+that material is shared under a Creative Commons public license or as
+otherwise permitted by the Creative Commons policies published at
+creativecommons.org/policies, Creative Commons does not authorize the
+use of the trademark "Creative Commons" or any other trademark or logo
+of Creative Commons without its prior written consent including,
+without limitation, in connection with any unauthorized modifications
+to any of its public licenses or any other arrangements,
+understandings, or agreements concerning use of licensed material. For
+the avoidance of doubt, this paragraph does not form part of the public
+licenses.
+
+Creative Commons may be contacted at creativecommons.org.
+`
+};
+
+// demo/web/src/learn/modelparts.ts
+var ids = 0;
+function named(e) {
+  e.id = `ms-${++ids}`;
+  return e;
+}
+var hidden = (text) => el("span", { class: "ms-sr", text });
+var glyph = (text) => el("span", { class: "ms-glyph", "aria-hidden": "true", text });
+function breaking(path3) {
+  return pathParts(path3).flatMap((part2, i) => i ? [el("wbr"), part2] : [part2]);
+}
+function address2(text) {
+  if (!secure(text)) return el("code", { class: "ms-addr" }, breaking(text));
+  return el("a", { class: "ms-addr", href: text, target: "_blank", rel: "noopener noreferrer" }, breaking(text));
+}
+function whole(text) {
+  return wholeParts(text).map((part2, i) => i % 2 ? el("span", { class: "ms-whole", text: part2 }) : part2);
+}
+function chipParts(state) {
+  const g = stateGlyph(state);
+  return [...g ? [glyph(g)] : [], state === "ready" ? READY : STATE_WORDS[state]];
+}
+function factsParts(facts2) {
+  return facts2.map((f, i) => el("span", { class: i ? "ms-fact" : "ms-fact ms-id" }, whole(f), i < facts2.length - 1 ? FACT_DOT : null));
+}
+function knowPart(entry) {
+  return el("div", { class: "ms-know" }, el("h4", { text: KNOW }), el("ul", {}, knowLines(entry).map((line) => el("li", { text: line }))));
+}
+function creditPart(text) {
+  const head2 = el("div", { class: "ms-credit-head" }, el("h4", { text: CREDIT }));
+  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+    const done = el("span", { class: "ms-copied", role: "status" });
+    const button = el("button", { type: "button", class: "ms-copy", text: COPY });
+    button.addEventListener("click", () => {
+      navigator.clipboard.writeText(text).then(
+        () => void (done.textContent = COPIED),
+        () => void (done.textContent = NOT_COPIED)
+      );
+    });
+    head2.append(done, button);
+  }
+  return el("div", { class: "ms-credit" }, head2, el("p", { class: "ms-credit-text" }, breaking(text)));
+}
+function fromParts(entry, asks) {
+  const parts = [
+    asks ? null : knowPart(entry),
+    el(
+      "ul",
+      { class: "ms-learned" },
+      el("li", {}, whole(OWN_LICENCE(entry.licence)), ", ", address2(entry.licenceTerms)),
+      asks ? null : entry.terms.map((t) => el("li", {}, whole(AGREED_TO(t.licence)), ", ", address2(t.text))),
+      sourcesOf(entry).map((s2) => el("li", {}, whole(LEARNED_FROM(s2)), s2.terms ? [", ", address2(s2.terms)] : null))
+    ),
+    entry.attribution ? creditPart(creditOf(entry.attribution)) : null,
+    el("div", { class: "ms-files" }, el("h4", { text: FILES }), el("ul", {}, entry.files.map((f) => el("li", {}, el("code", { class: "ms-path" }, breaking(f.path)), `, ${fileFact(f.size)}`))))
+  ];
+  return parts.filter((p) => p !== null);
+}
+function legalPart(t) {
+  const text = TEXTS[t.licence];
+  const label = legalLabel(t.licence);
+  const title = el("strong", {}, whole(`${label}. `));
+  if (!text) return [el("p", { class: "ms-read" }, title, NO_TEXT, address2(t.text))];
+  const box6 = el(
+    "div",
+    { class: "ms-legal", tabindex: "0", role: "region", "aria-label": label },
+    // The publisher's hard-wrapped lines flow as paragraphs. An indent stays, and an item's own number hangs in the margin.
+    legalBlocks(text).map((b) => b.kind === "rule" ? el("hr") : el("p", { style: b.indent || b.hang ? `--in: ${b.indent}; --hang: ${b.hang}` : void 0, text: b.text }))
+  );
+  return [el("p", { class: "ms-read" }, title, SAME_TEXT, address2(t.text)), box6];
+}
+function termsPart(entry, missing2, user2, button) {
+  const heading = named(el("h4", { tabindex: "-1", text: KNOW }));
+  const agree = el("button", { type: "button", class: "ms-go ms-agree", text: button });
+  const notNow = el("button", { type: "button", class: "ms-not-now", text: NOT_NOW });
+  const root = el(
+    "section",
+    { class: "ms-terms", "aria-labelledby": heading.id },
+    heading,
+    el("ul", { class: "ms-know-lines" }, [...knowLines(entry), ...becauseLines(entry, missing2)].map((line) => el("li", {}, whole(line)))),
+    missing2.map(legalPart),
+    el("p", { class: "ms-records" }, whole(recordsLine(user2, namesOf(missing2), button))),
+    el("div", { class: "ms-buttons" }, agree, notNow)
+  );
+  return { root: named(root), heading, agree, notNow };
+}
+function barsPart(entry, bars, ticking) {
+  return el(
+    "ul",
+    { class: ticking ? "ms-bars ms-ticking" : "ms-bars" },
+    entry.files.map((f, i) => {
+      const bar3 = bars[i] ?? "empty";
+      return el(
+        "li",
+        { class: "ms-file", "data-bar": bar3, style: `--i: ${i}` },
+        el("code", { class: "ms-path" }, breaking(f.path)),
+        el("span", { class: "ms-size", text: size(f.size) }),
+        el("span", { class: "ms-bar", "aria-hidden": "true" }, el("i")),
+        el("span", { class: "ms-mark", "aria-hidden": "true", text: BAR_GLYPH[bar3] }),
+        hidden(`: ${BAR_WORDS[bar3]}`)
+      );
+    })
+  );
+}
+function faultPart(fault, button) {
+  return el(
+    "div",
+    { class: "ms-fault" },
+    el("p", { class: "ms-error", text: fault.sentence }),
+    fault.said ? el("details", { class: "ms-said" }, el("summary", { text: SAID }), el("p", {}, el("code", {}, breaking(fault.said)))) : null,
+    button ? el("div", { class: "ms-buttons" }, button) : null
+  );
+}
+
+// demo/web/src/learn/run.ts
+init_esm();
+init_esm2();
+init_dom();
+init_keep();
+init_errors();
 
 // demo/web/src/learn/call.ts
+init_dom();
 function typeOf(f) {
   const one2 = () => {
     if (f.message) return f.message.name;
@@ -12665,7 +15411,7 @@ function shown2(fill) {
 }
 var open2 = /* @__PURE__ */ new Set();
 var boxesDrawn = 0;
-function named(name, reset2, box6) {
+function named2(name, reset2, box6) {
   boxesDrawn += 1;
   box6.id = `turbo-box-${boxesDrawn}`;
   return el("div", { class: "turbo-lines" }, el("span", {}, el("label", { for: box6.id }, name), " ", reset2), box6);
@@ -12679,9 +15425,9 @@ function rows2(lines) {
 }
 var HEADROOM = 16;
 function reach(top, bottom, height) {
-  const hidden = bottom + HEADROOM - height;
-  if (hidden <= 0 || top <= HEADROOM) return 0;
-  return Math.min(hidden, top - HEADROOM);
+  const hidden2 = bottom + HEADROOM - height;
+  if (hidden2 <= 0 || top <= HEADROOM) return 0;
+  return Math.min(hidden2, top - HEADROOM);
 }
 function reveal2(answer3, from2 = answer3) {
   if (typeof scrollBy !== "function" || typeof answer3.getBoundingClientRect !== "function") return;
@@ -12693,10 +15439,10 @@ function reveal2(answer3, from2 = answer3) {
   scrollBy({ top: down2, behavior: calm ? "auto" : "smooth" });
 }
 function tripLine(ms) {
-  const took = Math.round(ms) < 1e3 ? `${Math.max(1, Math.round(ms))} ms` : elapsed(ms);
-  return `Answered in ${took}, measured in this browser: the round trip through the workbench.`;
+  const took2 = Math.round(ms) < 1e3 ? `${Math.max(1, Math.round(ms))} ms` : elapsed(ms);
+  return `Answered in ${took2}, measured in this browser: the round trip through the workbench.`;
 }
-async function once(recipe2, settings, ctx, name) {
+async function once2(recipe2, settings, ctx, name) {
   const request = recipe2.request(settings, ctx);
   const source = ctx.source;
   const reply = source.kind === "live" ? await recipe2.call(request, ctx) : fromBinary(recipe2.method.output, await source.bytes(name));
@@ -12708,8 +15454,8 @@ function mount(block, recipe2, page2) {
   const context = (signal) => ({ ...page2.context, signal });
   const never = new AbortController().signal;
   const why = [...page2.unmet];
-  const own2 = recipe2.off(settings(), context(never));
-  if (own2 && !why.length) why.push(own2);
+  const own3 = recipe2.off(settings(), context(never));
+  if (own3 && !why.length) why.push(own3);
   const run4 = el("button", { type: "button", class: "turbo-run", text: "Run" });
   run4.disabled = why.length > 0;
   const stop6 = el("button", { type: "button", class: "turbo-stop", text: "Stop" });
@@ -12748,8 +15494,8 @@ function mount(block, recipe2, page2) {
   const empty = () => lineKeys.some((k) => !settings().all(k).length);
   let running3 = null;
   let revision = 0;
-  const changed2 = (key3, values) => {
-    chosen[key3] = values;
+  const changed2 = (key4, values) => {
+    chosen[key4] = values;
     showCommand();
     if (call.open) showCall();
     revision++;
@@ -12787,7 +15533,7 @@ function mount(block, recipe2, page2) {
         box6.value = p.value;
         read();
       });
-      boxes.push(named(p.label, reset2, box6));
+      boxes.push(named2(p.label, reset2, box6));
     } else {
       lineKeys.push(p.key);
       lessonLines += rows2(p.values);
@@ -12812,7 +15558,7 @@ function mount(block, recipe2, page2) {
         box6.value = p.values.join("\n");
         read();
       });
-      boxes.push(named(p.label, reset2, box6));
+      boxes.push(named2(p.label, reset2, box6));
     }
   }
   showCommand();
@@ -12846,7 +15592,7 @@ function mount(block, recipe2, page2) {
         drew = true;
         return;
       }
-      const { request, reply } = await once(recipe2, settings(), ctx, block.dataset.turboName ?? "");
+      const { request, reply } = await once2(recipe2, settings(), ctx, block.dataset.turboName ?? "");
       if (submitted !== revision) return;
       if (mine.signal.aborted) {
         status3.textContent = "Stopped.";
@@ -12884,7 +15630,7 @@ function mount(block, recipe2, page2) {
     }
   });
   const off2 = why.length ? el("p", { class: "turbo-off", text: `Off: ${why[0]}` }) : null;
-  let onward = null;
+  let onward2 = null;
   const home = document.querySelector("a.manual-workbench")?.getAttribute("href");
   const to2 = why.length || !home ? void 0 : recipe2.tab?.(settings(), context(never));
   if (to2) {
@@ -12906,11 +15652,11 @@ function mount(block, recipe2, page2) {
     link2.addEventListener("auxclick", (event2) => {
       if (event2.button === 1) handover(event2);
     });
-    onward = el("p", { class: "turbo-open" }, link2, warning);
+    onward2 = el("p", { class: "turbo-open" }, link2, warning);
   }
   const controls = el("div", { class: "turbo-controls" }, picks, run4, stop6, status3);
   const lead = lessonLines > LEAD_LINES;
-  const live = el("div", { class: lead ? "turbo-live turbo-lead" : "turbo-live" }, lead ? [controls, ...boxes] : [...boxes, controls], off2, answer3, call, onward);
+  const live = el("div", { class: lead ? "turbo-live turbo-lead" : "turbo-live" }, lead ? [controls, ...boxes] : [...boxes, controls], off2, answer3, call, onward2);
   block.querySelector(".turbo-live")?.remove();
   const fallback = block.querySelector(".turbo-fallback");
   if (fallback) fallback.after(live);
@@ -12918,6 +15664,876 @@ function mount(block, recipe2, page2) {
   block.dataset.turboLive = why.length ? "off" : "on";
   for (const fit of fits) fit();
 }
+
+// demo/web/src/learn/pointing.ts
+var last3 = /* @__PURE__ */ new Map();
+var latest2 = "";
+if (typeof document !== "undefined") {
+  const note5 = (e) => {
+    last3.set(e.pointerType, [e.clientX, e.clientY]);
+    latest2 = e.pointerType;
+  };
+  document.addEventListener("pointermove", note5, true);
+  document.addEventListener("pointerdown", note5, true);
+}
+function resting(at, x, y) {
+  return at !== void 0 && at[0] === x && at[1] === y;
+}
+var rests = (e) => resting(last3.get(e.pointerType), e.clientX, e.clientY);
+var stray = (e) => e.pointerType === "touch" || latest2 === "touch" && rests(e);
+var taps = 0;
+function onTap(part2, read) {
+  let press = null;
+  part2.addEventListener("pointerdown", (e) => void (press = e.pointerType === "mouse" ? null : e));
+  part2.addEventListener("pointercancel", () => void (press = null));
+  part2.addEventListener("click", () => {
+    const tap = press;
+    press = null;
+    if (!tap) return;
+    taps++;
+    read(tap);
+  });
+}
+function listen(part2, over, read, leave, tap) {
+  part2.addEventListener(over, (e) => stray(e) || read(e));
+  part2.addEventListener("pointerleave", (e) => stray(e) || leave());
+  if (tap) onTap(part2, tap);
+}
+function pointIn(area, read, leave, tap = read) {
+  listen(area, "pointermove", read, leave, tap);
+}
+
+// demo/web/src/learn/rowwalk.ts
+var walking = null;
+if (typeof document !== "undefined") {
+  const scrolled = (e) => {
+    const walk = walking;
+    if (walk === null || !rests(e) || walk.box.contains(e.target)) return;
+    e.target?.addEventListener(e.type, walk.again, { once: true });
+  };
+  document.addEventListener("pointerenter", scrolled, true);
+  document.addEventListener("pointerleave", scrolled, true);
+}
+function walkKey(count2, at, key4) {
+  if (key4 === "Escape") return at === null ? void 0 : null;
+  if (count2 <= 0) return void 0;
+  switch (key4) {
+    case "ArrowDown":
+      return at === null ? 0 : Math.min(count2 - 1, at + 1);
+    case "ArrowUp":
+      return at === null ? 0 : Math.max(0, at - 1);
+    case "Home":
+      return 0;
+    case "End":
+      return count2 - 1;
+    default:
+      return void 0;
+  }
+}
+function rowWalk(box6, rows4, point) {
+  let all = [];
+  let at = null;
+  let from2 = null;
+  let over = null;
+  const me = { box: box6, row: () => at === null ? void 0 : all[at], again: () => void (at !== null && point(at, "keys")) };
+  const go2 = (i) => {
+    at = i;
+    from2 = over = null;
+    walking = i === null ? null : me;
+    point(i, "keys");
+    if (i !== null) all[i]?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  };
+  const take2 = (next) => {
+    all = next;
+    at = from2 = over = null;
+    for (const r of all) r.removeAttribute("tabindex");
+  };
+  take2(rows4);
+  const rowOf = (e) => {
+    const i = all.findIndex((r) => r.contains(e.target));
+    return i < 0 ? null : i;
+  };
+  const hover = (e, i) => {
+    if (stray(e) || at !== null && rests(e) || i === over) return;
+    over = i;
+    if (i === null && at !== null) point(at, "keys");
+    else point(i, "over");
+  };
+  box6.addEventListener("pointerover", (e) => hover(e, rowOf(e)));
+  box6.addEventListener("pointerleave", (e) => hover(e, null));
+  onTap(box6, (press) => {
+    const i = rowOf(press);
+    if (i !== null) point(i, "tap");
+  });
+  box6.addEventListener("click", (e) => void (from2 = rowOf(e) ?? from2));
+  box6.addEventListener("keydown", (e) => {
+    const next = walkKey(all.length, at ?? from2, e.key);
+    if (next === void 0) return;
+    e.preventDefault();
+    if (next !== null || at !== null) return go2(next);
+    from2 = null;
+    point(null, "tap");
+  });
+  box6.addEventListener("blur", () => {
+    from2 = null;
+    if (at !== null) go2(null);
+  });
+  return {
+    rows: take2,
+    at: () => at
+  };
+}
+
+// demo/web/src/learn/modellog.ts
+async function timed(add2, call, who2, send, answer3) {
+  const t0 = performance.now();
+  const row = { call, for: who2, answer: RUNNING, ms: null, failed: false };
+  const again = add2(row);
+  const over = (said, failed2) => {
+    Object.assign(row, { answer: said, ms: performance.now() - t0, failed: failed2 });
+    again();
+  };
+  try {
+    const r = await send();
+    over(answer3(r), false);
+    return r;
+  } catch (e) {
+    const stopped = cancelled(e);
+    over(stopped ? STOPPED : failure2(e).status || (e instanceof Error ? e.message : String(e)), !stopped);
+    throw e;
+  }
+}
+function callLog(rows4) {
+  const summary = el("summary");
+  const body2 = el("tbody", { role: "rowgroup" });
+  const box6 = el("div", { class: "turbo-scroll ms-log-box", tabindex: "0", role: "group", "aria-label": LOG_TITLE });
+  const root = el("details", { class: "ms-log" }, summary, box6);
+  const drawn2 = [];
+  const walk = rowWalk(box6, [], (k) => drawn2.forEach((r, i) => r.classList.toggle("lit", i === k)));
+  const cell = (cls, ...parts) => el("td", { class: cls, role: "cell" }, ...parts);
+  const newest = () => {
+    if (root.open) box6.scrollTop = box6.scrollHeight;
+  };
+  const add2 = (r) => {
+    const answer3 = cell("ms-answer");
+    const time = cell("ms-took");
+    const row = el("tr", { role: "row" }, cell("ms-n", String(drawn2.length + 1)), cell("ms-call", el("code", { text: r.call })), cell("ms-for", r.for), answer3, time);
+    const fill = () => {
+      row.classList.toggle("ms-running", r.ms === null);
+      row.classList.toggle("ms-failed", r.failed);
+      answer3.replaceChildren(...r.failed ? [el("span", { "aria-hidden": "true", text: "\u2715 " }), hidden(FAILED_CALL)] : [], ...breaking(r.answer));
+      time.textContent = took(r.ms);
+      if (row === drawn2[drawn2.length - 1]) newest();
+    };
+    drawn2.push(row);
+    body2.append(row);
+    walk.rows(drawn2);
+    summary.textContent = logSummary(drawn2.length);
+    fill();
+    return fill;
+  };
+  box6.append(el("table", { class: "ms-table", role: "table" }, el("thead", { role: "rowgroup" }, el("tr", { role: "row" }, LOG_HEAD.map((h) => el("th", { scope: "col", role: "columnheader", text: h })))), body2));
+  summary.textContent = logSummary(0);
+  for (const r of rows4) add2(r);
+  return { root, add: add2, newest };
+}
+
+// demo/web/src/learn/modelresults.ts
+init_dom();
+var IN_MS = 800;
+var APART_MS = 90;
+function delay(i, n2) {
+  return `--wait: ${Math.round(i * Math.min(APART_MS, IN_MS / Math.max(1, n2)))}ms`;
+}
+var head = (names2) => el("thead", {}, el("tr", {}, names2.map((h) => el("th", { scope: "col", text: h }))));
+function rows3(cls, names2, cells, from2 = 0, of = cells.length) {
+  return el("table", { class: `ms-rows ${cls}` }, head(names2), el("tbody", {}, cells.map((r, i) => el("tr", { class: "ms-in", style: delay(from2 + i, of) }, r.map((c) => el("td", {}, c))))));
+}
+var key3 = (names2, meanings, from2) => rows3("ms-key", names2, meanings.map((m) => [el("code", { text: m.term }), m.meaning]), from2, from2 + meanings.length);
+function tree2(lines) {
+  const text = treeText(lines);
+  return el(
+    "pre",
+    { class: "ms-tree", tabindex: "0", role: "group", "aria-label": TREE_NAME },
+    lines.map((l, i) => [
+      el("span", { class: "ms-in", style: delay(i, lines.length) }, l.branch ? el("span", { class: "ms-branch", "aria-hidden": "true", text: l.branch }) : null, text[i].slice(l.branch.length)),
+      i < lines.length - 1 ? "\n" : null
+    ])
+  );
+}
+function every(e) {
+  const all = [];
+  const row = (cells) => {
+    const r = el("tr", {}, cells.map((c, i) => el("td", { class: i ? void 0 : "ms-n", text: c })));
+    all.push(r);
+    return r;
+  };
+  const box6 = el(
+    "div",
+    { class: "turbo-scroll ms-every-box", tabindex: "0", role: "group", "aria-label": EVERY_WORD },
+    el("table", { class: "ms-rows ms-every-table" }, head(e.head), e.groups.map((g) => el("tbody", {}, el("tr", { class: "ms-sentence" }, el("th", { scope: "rowgroup", colspan: String(e.head.length), text: g.title })), g.rows.map(row))))
+  );
+  rowWalk(box6, all, (k) => all.forEach((r, i) => r.classList.toggle("lit", i === k)));
+  return el("details", { class: "ms-every" }, el("summary", { text: EVERY_WORD }), box6);
+}
+function drawResult(r) {
+  const parts = [];
+  if (r.kind === "embeddings") {
+    parts.push(
+      rows3(
+        "ms-scores",
+        SCORE_HEAD,
+        r.rows.map((s2) => [
+          [el("span", { class: "ms-n", text: `${s2.n} ` }), s2.words],
+          el(
+            "div",
+            { class: "ms-score" },
+            el("span", { class: "ms-cos", text: s2.cosine }),
+            el("span", { class: "ms-track", "aria-hidden": "true" }, s2.share > 0 ? el("i", { style: `--share: ${s2.share.toFixed(4)}` }) : null),
+            s2.closest ? el("span", { class: "ms-closest", text: CLOSEST2 }) : null
+          )
+        ])
+      )
+    );
+  }
+  if (r.kind === "pos") {
+    const n2 = r.pairs.length + r.key.length;
+    parts.push(
+      el("ol", { class: "ms-pairs", "aria-label": PAIRS_NAME }, r.pairs.map((p, i) => el("li", { class: "ms-pair" }, el("span", { class: "ms-word", text: p.word }), el("code", { class: "ms-tag", style: delay(i, n2), text: p.tag })))),
+      key3(TAG_HEAD, r.key, r.pairs.length),
+      every(r.every)
+    );
+  }
+  if (r.kind === "dependencies") parts.push(r.tree ? [tree2(r.tree), key3(LABEL_HEAD, r.key, 0)] : null, every(r.every));
+  if (r.kind === "lemmas") parts.push(r.rows.length ? rows3("ms-lemmas", LEMMA_HEAD, r.rows.map((w) => [w.word, w.lemma])) : null, every(r.every));
+  return el("section", { class: "ms-result", "data-kind": r.kind }, el("p", { class: "ms-line", text: r.line }), parts);
+}
+
+// demo/web/src/learn/modelsample.ts
+init_dom();
+var APART_MS2 = 350;
+var REACH = 16;
+var ORDER2 = ["sentence", "place", "date", "money"];
+function drawSample(found2) {
+  const spots = /* @__PURE__ */ new Map();
+  const spot2 = (e, mark) => {
+    const k = mark ?? -1;
+    e.dataset.m = String(k);
+    spots.set(k, [...spots.get(k) ?? [], e]);
+    return e;
+  };
+  const text = el("p", { class: "ms-text", tabindex: "0", role: "group", "aria-label": SAMPLE_NAME });
+  for (const piece of piecesOf(found2)) {
+    if (piece.sentence !== null) text.append(spot2(el("span", { class: "ms-no", "data-in": "sentence", text: String(piece.sentence) }), null));
+    let inner = [piece.text];
+    if (piece.starts.length) {
+      const cut = (piece.text + " ").indexOf(" ");
+      const kinds2 = [...new Set(piece.starts.map((k) => found2.marks[k].kind))].join(" and ");
+      inner = [el("span", { class: "ms-first" }, piece.text.slice(0, cut), el("span", { class: "ms-kind", text: kinds2 })), piece.text.slice(cut)];
+    }
+    for (const k of [...piece.marks].reverse()) inner = [spot2(el("span", { class: "ms-spot", "data-in": found2.marks[k].kind }, inner), k)];
+    text.append(...inner);
+  }
+  const rows4 = rowsOf(found2);
+  const walk = [];
+  const table2 = el(
+    "table",
+    { class: "ms-found" },
+    el(
+      "tbody",
+      {},
+      rows4.map(
+        (r) => el(
+          "tr",
+          { "data-in": r.kind },
+          el("th", { scope: "row", text: r.label }),
+          el(
+            "td",
+            {},
+            r.items.length ? r.items.map((item, i) => {
+              walk.push(item.mark ?? -1);
+              return [spot2(el("span", { class: "ms-find", text: item.text }), item.mark), i < r.items.length - 1 ? ", " : null];
+            }) : NONE
+          )
+        )
+      )
+    )
+  );
+  const title = named(el("h3", { class: "ms-title", text: BUILT_IN }));
+  const box6 = el("div", { class: "ms-found-box", tabindex: "0", role: "group", "aria-label": FOUND_NAME }, table2);
+  const read = el("p", { class: "ms-sr", role: "status" });
+  const card2 = el(
+    "article",
+    { class: "ms-card ms-built", "data-state": "ready", "aria-labelledby": title.id },
+    el("div", { class: "ms-head" }, title, el("span", { class: "ms-state", "data-state": "ready" }, chipParts("ready"))),
+    el("p", { class: "ms-what", text: BUILT_IN_WHAT }),
+    box6,
+    read
+  );
+  let held = null;
+  let over = null;
+  let shown3 = null;
+  const light = () => {
+    const next = over ?? held;
+    if (next === shown3) return;
+    if (shown3 !== null) for (const e of spots.get(shown3) ?? []) e.classList.remove("lit");
+    if (next !== null) for (const e of spots.get(next) ?? []) e.classList.add("lit");
+    shown3 = next;
+  };
+  const hold2 = (k) => {
+    held = k;
+    light();
+    read.textContent = k === null ? "" : markReads(found2, k < 0 ? null : k);
+  };
+  const at = (e) => {
+    const hit = e.target instanceof Element ? e.target.closest("[data-m]") : null;
+    if (hit) return Number(hit.dataset.m);
+    let best2 = null;
+    let near = REACH;
+    for (const [k, all] of spots) {
+      for (const r of all.filter((x) => e.currentTarget.contains(x)).flatMap((x) => [...x.getClientRects()])) {
+        const away2 = Math.hypot(Math.max(r.left - e.clientX, 0, e.clientX - r.right), Math.max(r.top - e.clientY, 0, e.clientY - r.bottom));
+        if (away2 <= near) [best2, near] = [k, away2];
+      }
+    }
+    return best2;
+  };
+  const inText = [-1, ...found2.marks.keys()].filter((k) => spots.has(k));
+  for (const [area, order] of [[text, inText], [box6, walk]]) {
+    const hover = (hit) => {
+      over = hit ? Number(hit.dataset.m) : null;
+      light();
+    };
+    pointIn(area, (e) => hover(e.target?.closest?.("[data-m]")), () => hover(null), null);
+    area.addEventListener("click", (e) => hold2(at(e)));
+    area.addEventListener("blur", () => hold2(null));
+    area.addEventListener("keydown", (e) => {
+      if (!order.length) return;
+      const now = held === null ? -1 : order.indexOf(held);
+      const to2 = { ArrowRight: now + 1, ArrowDown: now + 1, ArrowLeft: Math.max(0, now - 1), ArrowUp: Math.max(0, now - 1), Home: 0, End: order.length - 1 };
+      if (e.key === "Escape" && held !== null) hold2(null);
+      else if (Object.hasOwn(to2, e.key)) hold2(order[Math.min(order.length - 1, to2[e.key])]);
+      else return;
+      e.preventDefault();
+    });
+  }
+  const reveal3 = (kind) => {
+    for (const root of [text, card2]) for (const e of root.querySelectorAll(`[data-in="${kind}"]`)) e.classList.add("in");
+  };
+  return {
+    text,
+    card: card2,
+    async play(say2, signal) {
+      const lines = rowSays(found2);
+      if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        ORDER2.forEach(reveal3);
+        return say2(lines[lines.length - 1]);
+      }
+      for (const [i, kind] of ORDER2.entries()) {
+        if (i) await new Promise((done) => setTimeout(done, APART_MS2));
+        if (signal.aborted) return;
+        reveal3(kind);
+        say2(lines[i]);
+      }
+    }
+  };
+}
+
+// demo/web/src/learn/modelcards.ts
+var working = /* @__PURE__ */ new WeakMap();
+var TICK_MS = 250;
+function drawModels(box6, read, ctx) {
+  const before = working.get(box6);
+  before?.stop.abort();
+  const stop6 = new AbortController();
+  ctx.signal.addEventListener("abort", () => stop6.abort(), { once: true });
+  const signal = stop6.signal;
+  const log = callLog(read.log);
+  log.root.open = before?.log.open ?? false;
+  working.set(box6, { stop: stop6, log: log.root });
+  const add2 = (row) => {
+    if (signal.aborted) return () => void 0;
+    read.log.push(row);
+    return log.add(row);
+  };
+  const saying = el("span");
+  const why = named(el("span", { class: "ms-why" }));
+  const line = el("p", { class: "turbo-says ms-says", role: "status", "aria-atomic": "false" }, saying, " ", why);
+  const say2 = (text) => void (saying.textContent = text);
+  const live = ctx.source.kind === "live";
+  const user2 = read.acceptances?.user ?? "";
+  const allowed = { user: user2, admin: read.acceptances?.admin ?? false, off: read.off, live: live && read.acceptances !== null };
+  const notes = (read.catalog ? read.acceptances ? noticesOf(read.acceptances, read.off) : [] : [NO_CATALOG]).map((text) => named(el("p", { class: "ms-note", text })));
+  const because = notes.map((n2) => n2.id).join(" ");
+  const bundles2 = read.capabilities?.bundles ?? [];
+  const served2 = bundles2.map((b) => b.name);
+  const serving = el("p", { class: "ms-serving" });
+  const drawServing = () => {
+    const pills = served2.map((name, i) => el("span", { class: "ms-item" }, el("span", { class: "ms-pill", text: name }), i === served2.length - 1 ? "." : ", "));
+    serving.replaceChildren(...served2.length ? [el("span", { class: "ms-label", text: `${SERVING} ` }), ...pills] : [servingLine([])]);
+  };
+  const entries = new Map((read.catalog?.entries ?? []).map((e) => [e.id, e]));
+  let agreed = agreementsOf(read.acceptances);
+  const cards = (read.catalog ? read.models : []).map((model3) => {
+    const entry = entries.get(model3.id);
+    const device = deviceOf(bundles2.find((b) => b.name === model3.name)?.execution);
+    return { model: model3, entry, missing: missingOf(entry, agreed), installed: entry?.installed ?? false, doing: { kind: "idle" }, device };
+  });
+  const agreedNow = (all) => {
+    agreed = all;
+    for (const c of cards) c.missing = missingOf(c.entry, agreed);
+  };
+  const views = /* @__PURE__ */ new Map();
+  const view = (c) => views.get(c);
+  const title = (c) => TITLES[c.model.kind];
+  const dirs = /* @__PURE__ */ new Map();
+  const queue = [];
+  let busy2 = false;
+  const drain = async () => {
+    if (busy2) return;
+    busy2 = true;
+    for (let job = queue.shift(); job && !signal.aborted; job = queue.shift()) await job();
+    busy2 = false;
+    lock2();
+  };
+  let locked2 = false;
+  const lock2 = () => {
+    const reason = signal.aborted ? "" : runOff(cards, queue.length);
+    why.textContent = reason;
+    const block = box6.closest(".turbo-block");
+    if (!block || locked2 === (reason !== "")) return;
+    locked2 = reason !== "";
+    const run4 = block.querySelector(".turbo-run");
+    if (run4) {
+      run4.disabled = locked2;
+      if (locked2) run4.setAttribute("aria-describedby", why.id);
+      else run4.removeAttribute("aria-describedby");
+    }
+    for (const b of block.querySelectorAll(".turbo-lines textarea, .turbo-lines input")) b.readOnly = locked2;
+    for (const b of block.querySelectorAll(".turbo-reset")) b.disabled = locked2;
+  };
+  let counting = null;
+  let timer;
+  const tick = () => {
+    if (!counting || signal.aborted) {
+      clearInterval(timer);
+      timer = void 0;
+      return;
+    }
+    const text = counting.line(performance.now() - counting.t0);
+    const now = view(counting.c).now;
+    if (now.textContent !== text) now.replaceChildren(...whole(text));
+  };
+  const count2 = (c, text) => {
+    counting = { c, t0: performance.now(), line: text };
+    tick();
+    timer ??= setInterval(tick, TICK_MS);
+  };
+  const drawCard = (c) => {
+    const v = view(c);
+    const inside = v.root.contains(document.activeElement);
+    const state = stateOf(c, served2);
+    v.root.dataset.state = state;
+    v.chip.dataset.state = state;
+    v.chip.replaceChildren(...chipParts(state));
+    v.facts.replaceChildren(...factsParts(factsOf(c, agreed)));
+    const asks = c.missing.length > 0;
+    if (c.entry && v.from && v.asked !== asks) v.from.replaceChildren(...fromParts(c.entry, asks));
+    v.asked = asks;
+    const button = buttonOf(c, served2, allowed);
+    const again = button && c.doing.kind === "failed" ? el("button", { type: "button", class: "ms-go ms-again" }) : null;
+    v.button.hidden = !button || again !== null;
+    const on = again ?? v.button;
+    if (button) {
+      on.textContent = button.label;
+      on.disabled = !button.enabled;
+      if (!button.enabled && because) on.setAttribute("aria-describedby", because);
+      else on.removeAttribute("aria-describedby");
+      on.onclick = () => button.does === "terms" ? v.open ? closeTerms(c) : openTerms(c) : start3(c);
+      if (button.does === "terms") on.setAttribute("aria-expanded", String(v.open !== null));
+      else on.removeAttribute("aria-expanded");
+      if (v.open) on.setAttribute("aria-controls", v.open.root.id);
+      else on.removeAttribute("aria-controls");
+    }
+    v.fault.replaceChildren(...c.doing.kind === "failed" ? [faultPart(c.doing.fault, again)] : []);
+    if (counting?.c !== c) v.now.textContent = lineOf(c, served2);
+    const lost = inside && (!v.root.contains(document.activeElement) || v.button.hidden && document.activeElement === v.button);
+    if (again && !again.disabled && (lost || document.activeElement === v.root)) again.focus({ preventScroll: true });
+    else if (lost) v.root.focus({ preventScroll: true });
+  };
+  const refresh3 = (...only) => {
+    for (const c of only.length ? only : cards) drawCard(c);
+    lock2();
+  };
+  const drawBars = (c, bars, ticking = false) => {
+    view(c).bars.replaceChildren(...c.entry && bars.length ? [barsPart(c.entry, bars, ticking)] : []);
+  };
+  const closeTerms = (c) => {
+    const v = view(c);
+    if (!v.open) return;
+    v.open = null;
+    v.terms.replaceChildren();
+    say2(says.closed(title(c)));
+    drawCard(c);
+    (v.button.hidden ? v.fault.querySelector(".ms-again") : v.button)?.focus();
+  };
+  const openTerms = (c) => {
+    const v = view(c);
+    if (!c.entry) return;
+    const t = termsPart(c.entry, c.missing, user2, agreeLabel(c));
+    v.open = t;
+    t.agree.disabled = !mayWork(c, allowed);
+    if (t.agree.disabled && because) t.agree.setAttribute("aria-describedby", because);
+    t.agree.addEventListener("click", () => void agree(c));
+    t.notNow.addEventListener("click", () => closeTerms(c));
+    t.root.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      closeTerms(c);
+    });
+    v.terms.replaceChildren(t.root);
+    say2(says.opened(title(c)));
+    drawCard(c);
+    t.heading.focus();
+  };
+  const fail = (c, fault) => {
+    c.doing = { kind: "failed", fault };
+    say2(says.ended(title(c), fault.sentence));
+    refresh3(c);
+  };
+  const halted = (c, e) => {
+    if (!signal.aborted && !cancelled(e)) return false;
+    counting = null;
+    c.doing = { kind: "idle" };
+    if (!signal.aborted) refresh3(c);
+    return true;
+  };
+  const agree = async (c) => {
+    const e = c.entry;
+    const v = view(c);
+    if (!e || !v.open) return;
+    const asked2 = [...c.missing];
+    v.open = null;
+    c.doing = { kind: "waiting" };
+    v.root.focus({ preventScroll: true });
+    v.terms.replaceChildren();
+    refresh3(c);
+    v.root.scrollIntoView({ block: "nearest" });
+    let licence = "";
+    try {
+      const { acceptance: acceptance2 } = await Promise.resolve().then(() => (init_licences(), licences_exports));
+      for (const t of asked2) {
+        licence = t.licence;
+        say2(says.agreeing(title(c), user2, licence));
+        const r = await timed(add2, "RecordLicenceAcceptance", title(c), () => ctx.clients.catalog.recordLicenceAcceptance(acceptance2(e, t), { signal }), (x) => answers.recorded(x.user));
+        agreedNow(recorded(agreed, t, r.acceptedAt));
+        for (const other of cards.filter((x) => view(x).open && !x.missing.length)) {
+          view(other).open = null;
+          view(other).terms.replaceChildren();
+        }
+      }
+    } catch (err) {
+      if (!halted(c, err)) fail(c, agreeFault(err, licence, c.installed));
+      return refresh3();
+    }
+    refresh3();
+    start3(c);
+  };
+  const install = async (c, e, about) => {
+    let bars = e.files.map(() => "empty");
+    let messages = 0;
+    let bytes3 = 0n;
+    const moved = () => {
+      drawBars(c, bars, about.verified);
+      count2(c, (ms) => filesLine(bars, e.files, ms));
+    };
+    moved();
+    try {
+      await timed(
+        add2,
+        "InstallModel",
+        title(c),
+        async () => {
+          for await (const u of ctx.clients.catalog.installModel({ artifactId: c.model.id }, { signal })) {
+            messages++;
+            if (u.update.case === "installed") dirs.set(c.model.id, u.update.value.dir);
+            if (u.update.case !== "progress") continue;
+            const p = u.update.value;
+            const k = p.fileCount || e.files.length;
+            const path3 = e.files[p.fileIndex]?.path ?? p.path;
+            bars = foldBars(bars, p.stage, p.fileIndex);
+            if (p.stage === 1 /* ADMITTED */) say2(says.admitted(title(c), p.bytes, e));
+            if (p.stage === 2 /* DOWNLOADING */) {
+              about.file = path3;
+              say2(says.asked(title(c), p.fileIndex + 1, k, path3));
+            }
+            if (p.stage === 3 /* DOWNLOADED */) say2(says.arrived(title(c), p.fileIndex + 1, k, path3));
+            if (p.stage === 4 /* VERIFIED */) {
+              about.verified = true;
+              bytes3 = p.bytes;
+              say2(says.verified(title(c), k, p.bytes));
+            }
+            moved();
+          }
+          if (!dirs.has(c.model.id)) throw new Error(NO_DIR);
+        },
+        () => answers.installed(messages, bytes3)
+      );
+    } catch (err) {
+      drawBars(c, failBars(bars));
+      throw err;
+    }
+  };
+  const load3 = async (c) => {
+    const id = c.model.id;
+    let dir = dirs.get(id);
+    if (!dir) {
+      const r = await timed(add2, "ListInstalledModels", title(c), () => ctx.clients.catalog.listInstalledModels({}, { signal }), (x) => answers.folder(x.models.some((m) => m.id === id)));
+      dir = r.models.find((m) => m.id === id)?.dir;
+      if (!dir) throw new Error(noFolder(id));
+    }
+    const bundle = dir;
+    const send = async (how2) => {
+      const device = how2 === "select" ? { selectDevice: true } : { deviceName: { backend: 1 /* CPU */, ordinal: 0 } };
+      const r = await timed(
+        add2,
+        "LoadBundle",
+        title(c),
+        () => ctx.clients.analysis.loadBundle({ name: c.model.name, bundle, sessions: 1, ...device }, { signal }),
+        (x) => answers.loaded(c.model.name, deviceOf(x.capabilities?.execution))
+      );
+      c.device = deviceOf(r.capabilities?.execution);
+    };
+    const how = deviceAsk(read.capabilities?.devices ?? []);
+    try {
+      await send(how);
+    } catch (e) {
+      if (how === "select" && e instanceof ConnectError && retryOnCpu(e.rawMessage)) await send("cpu");
+      else if (!alreadyServed(e)) throw e;
+    }
+  };
+  const ask3 = async (c, found3) => {
+    const { kind, name } = c.model;
+    if (kind === "embeddings") {
+      const texts2 = [read.question, ...found3.sentences.map((s2) => s2.text)];
+      const enc3 = new TextEncoder();
+      const r = await timed(
+        add2,
+        "ModelInfer",
+        title(c),
+        () => ctx.clients.inference.modelInfer({ modelName: name, inputs: [{ name: "texts", datatype: "BYTES", shape: [BigInt(texts2.length)], contents: { bytesContents: texts2.map((t) => enc3.encode(t)) } }] }, { signal }),
+        (x) => answers.vectors(texts2.length, widthOf(x))
+      );
+      return scored(read.question, found3.sentences, r);
+    }
+    const request = create(AnalyzePipelineRequestSchema, { docId: "lesson", text: read.sample, model: name, steps: stepsOf(kind), typedResult: { view: 0, offsets: 0 /* UTF8 */ } });
+    const typed2 = typedOf(await timed(add2, "AnalyzeDocumentProgressive", title(c), () => analyzed(request, { ...ctx, signal }), (x) => answers.words(annotationsOf(typedOf(x), "turbo:tokens").length, kind)));
+    return { pos: taggedWords, dependencies: parsedWords, lemmas: lemmaWords }[kind](typed2);
+  };
+  const attempt = async (c, found3, first) => {
+    const v = view(c);
+    const nothing = notTried(c.model.kind, read.question, found3);
+    if (nothing) {
+      c.doing = { kind: "idle" };
+      counting = null;
+      v.result.replaceChildren(el("p", { class: "ms-line", text: nothing }));
+      say2(says.ended(title(c), nothing));
+      return refresh3(c);
+    }
+    c.doing = { kind: "trying" };
+    v.result.replaceChildren();
+    count2(c, (ms) => tryingLine(ms, first));
+    say2(says.trying(title(c)));
+    refresh3(c);
+    let ended;
+    try {
+      const result2 = await ask3(c, found3);
+      ended = result2.says;
+      v.result.replaceChildren(drawResult(result2));
+    } catch (err) {
+      if (halted(c, err)) return;
+      const fault = tryFault(err);
+      const at = notServed(err) ? served2.indexOf(c.model.name) : -1;
+      let again = null;
+      if (at >= 0) {
+        served2.splice(at, 1);
+        drawServing();
+      } else {
+        again = el("button", { type: "button", class: "ms-go ms-again", text: TRY_AGAIN });
+        again.addEventListener("click", () => {
+          v.root.focus({ preventScroll: true });
+          v.result.replaceChildren();
+          queue.push(() => attempt(c, found3, false));
+          void drain();
+        });
+      }
+      ended = fault.sentence;
+      v.result.replaceChildren(faultPart(fault, again));
+    }
+    counting = null;
+    c.doing = { kind: "idle" };
+    say2(says.ended(title(c), ended));
+    refresh3(c);
+  };
+  const work = async (c) => {
+    const e = c.entry;
+    if (!e) return;
+    const about = { id: c.model.id, name: c.model.name, user: user2, licences: e.terms.map((t) => t.licence), file: "", verified: false };
+    view(c).result.replaceChildren();
+    try {
+      if (!c.installed) {
+        c.doing = { kind: "installing" };
+        say2(says.asking(title(c), c.model.id));
+        refresh3(c);
+        await install(c, e, about);
+        c.installed = true;
+      }
+      if (!canLoad(e)) {
+        counting = null;
+        c.doing = { kind: "idle" };
+        say2(says.ended(title(c), CANNOT_LOAD));
+        return refresh3(c);
+      }
+      c.doing = { kind: "loading" };
+      count2(c, loadingLine);
+      say2(says.loading(title(c), c.model.name));
+      refresh3(c);
+      await load3(c);
+      if (!served2.includes(c.model.name)) served2.push(c.model.name);
+      drawServing();
+    } catch (err) {
+      if (halted(c, err)) return;
+      counting = null;
+      c.installed ||= about.verified;
+      if (wantsAgreement(err)) agreedNow(without(agreed, e.terms));
+      fail(c, c.doing.kind === "loading" ? loadFault(err, about) : installFault(err, about));
+      return refresh3();
+    }
+    if (read.found) await attempt(c, read.found, true);
+  };
+  const start3 = (c) => {
+    if (signal.aborted) return;
+    if (busy2) {
+      c.doing = { kind: "waiting" };
+      say2(says.waiting(title(c)));
+      refresh3(c);
+    }
+    queue.push(() => work(c));
+    void drain();
+  };
+  for (const c of cards) {
+    const heading = named(el("h3", { class: "ms-title", text: title(c) }));
+    const v = {
+      root: el("article", { class: "ms-card", "data-id": c.model.id, "data-kind": c.model.kind, tabindex: "-1", "aria-labelledby": heading.id }),
+      chip: el("span", { class: "ms-state" }),
+      button: el("button", { type: "button", class: "ms-go" }),
+      facts: el("p", { class: "ms-facts" }),
+      from: c.entry ? el("div", { class: "ms-from-body" }) : null,
+      asked: null,
+      bars: el("div", { class: "ms-slot" }),
+      now: el("p", { class: "ms-now" }),
+      fault: el("div", { class: "ms-slot" }),
+      terms: el("div", { class: "ms-slot" }),
+      result: el("div", { class: "ms-slot" }),
+      open: null
+    };
+    v.root.append(
+      el("div", { class: "ms-head" }, heading, v.chip, v.button),
+      el("p", { class: "ms-what", text: c.model.sentence }),
+      v.facts,
+      ...v.from ? [el("details", { class: "ms-from" }, el("summary", { text: FROM }), v.from)] : [],
+      v.bars,
+      v.now,
+      v.fault,
+      v.terms,
+      v.result
+    );
+    views.set(c, v);
+  }
+  const sample = read.found ? drawSample(read.found) : null;
+  drawServing();
+  box6.replaceChildren(
+    el("div", { class: "ms-run" }, notes, serving, sample ? [sample.text, sample.card] : null, cards.map((c) => view(c).root), line, log.root)
+  );
+  for (const c of cards) drawCard(c);
+  log.newest();
+  if (!sample || !live) return;
+  const found2 = read.found;
+  void sample.play((text) => void (busy2 || say2(text)), signal).then(() => {
+    if (signal.aborted) return;
+    for (const c of cards) if (served2.includes(c.model.name) && c.doing.kind === "idle" && !view(c).result.childElementCount) queue.push(() => attempt(c, found2, false));
+    lock2();
+    return drain();
+  });
+}
+
+// demo/web/src/learn/runs/models.ts
+var WRITE_PATHS = {
+  RecordLicenceAcceptance: path2(TurboCatalogService.method.recordLicenceAcceptance),
+  InstallModel: path2(TurboCatalogService.method.installModel),
+  LoadBundle: path2(AnalysisService.method.loadBundle)
+};
+var settled = /* @__PURE__ */ new WeakMap();
+var alongside = /* @__PURE__ */ new WeakMap();
+var sent = /* @__PURE__ */ new WeakMap();
+function rowsFor(clients) {
+  const rows4 = sent.get(clients) ?? [];
+  sent.set(clients, rows4);
+  return rows4;
+}
+function modelsRequest(settings) {
+  const models4 = readModels(settings.all("model"));
+  const sample = sampleOf(settings.all("text"));
+  const request = create(ListModelCatalogRequestSchema);
+  settled.set(request, { models: models4, sample, question: (settings.one("question") ?? "").trim() });
+  return request;
+}
+function noCatalog(e) {
+  return e instanceof ConnectError && e.code === Code.Unimplemented;
+}
+var models3 = recipe({
+  method: TurboCatalogService.method.listModelCatalog,
+  // Never off: the block says itself what is missing.
+  off: () => "",
+  picks: (settings) => [
+    { kind: "lines", key: "text", label: "Sample", values: settings.all("text") },
+    { kind: "line", key: "question", label: "Question", value: settings.one("question") ?? "", optional: true }
+  ],
+  request: (settings) => modelsRequest(settings),
+  async call(request, ctx) {
+    const rows4 = rowsFor(ctx.clients);
+    const add2 = (r) => {
+      rows4.push(r);
+      return () => void 0;
+    };
+    const read = (call, send, answer4) => timed(add2, call, FOR_RUN, send, answer4);
+    const { catalog: calls, analysis: analysis2 } = ctx.clients;
+    const with_ = { signal: ctx.signal };
+    let catalog2 = null;
+    try {
+      catalog2 = await read("ListModelCatalog", () => calls.listModelCatalog(request, with_), (r) => answers.catalog(r.entries.length));
+    } catch (e) {
+      if (!noCatalog(e)) throw e;
+    }
+    const acceptances = catalog2 && await read("ListLicenceAcceptances", () => calls.listLicenceAcceptances({}, with_), answers.agreements);
+    const capabilities2 = await read("Capabilities", () => analysis2.capabilities({}, with_), (r) => answers.capabilities(r.bundles.length));
+    const text = settled.get(request)?.sample ?? "";
+    const steps2 = create(AnalyzePipelineRequestSchema, { docId: "lesson", text, steps: BUILT_IN_STEPS, typedResult: { view: 0, offsets: 0 /* UTF8 */ } });
+    const found2 = await read("AnalyzeDocumentProgressive", async () => foundIn(typedOf(await analyzed(steps2, ctx))), answers.sample);
+    const answer3 = catalog2 ?? create(ListModelCatalogResponseSchema);
+    alongside.set(answer3, { catalog: catalog2, acceptances, capabilities: capabilities2, found: found2 });
+    return answer3;
+  },
+  draw(box6, answer3, request, ctx) {
+    const read = alongside.get(answer3) ?? { catalog: answer3, acceptances: null, capabilities: ctx.served, found: null };
+    const set3 = settled.get(request) ?? { models: [], sample: "", question: "" };
+    drawModels(box6, { ...read, ...set3, off: offCalls(ctx.forwarded, WRITE_PATHS), log: rowsFor(ctx.clients) }, ctx);
+  }
+});
+
+// demo/web/src/learn/registry.ts
+var RUNS = { embed: embed2, models: models3 };
+var FIGURES = {};
 
 // demo/web/src/learn/boot.ts
 function isLesson() {
@@ -12957,8 +16573,8 @@ function broken(block, why) {
 }
 async function start(asks = 0) {
   const blocks2 = [...document.querySelectorAll("figure.turbo-block")];
-  const asked = needs2();
-  if (!blocks2.length && !asked.length) return;
+  const asked2 = needs2();
+  if (!blocks2.length && !asked2.length) return;
   const [capabilities2, described, ready] = await Promise.all([
     ask2((signal) => analysis.capabilities({}, { signal })),
     ask2((signal) => demo.describe({}, { signal })),
@@ -12969,9 +16585,9 @@ async function start(asks = 0) {
   const loading2 = Boolean(served2 && ready.answer && !ready.answer.ready);
   const patient = loading2 && asks < TRIES;
   const silent = !served2 ? down(capabilities2.failed) : loading2 ? loading(patient) : "";
-  const unmet2 = silent ? [silent] : missing(asked.map((a) => a.need), served2, forwarded);
+  const unmet2 = silent ? [silent] : missing(asked2.map((a) => a.need), served2, forwarded);
   const reasons = [];
-  for (const { need, item } of asked) {
+  for (const { need, item } of asked2) {
     const why = silent || missing([need], served2, forwarded)[0];
     item.classList.toggle("unmet", Boolean(why));
     item.querySelector(".need-why")?.remove();
@@ -13024,7 +16640,7 @@ function show3(name) {
   for (const b of document.querySelectorAll("nav.tabs button")) b.setAttribute("aria-selected", String(b.dataset.tab === name));
   for (const p of document.querySelectorAll("section.panel")) p.hidden = p.id !== `tab-${name}`;
 }
-function named2() {
+function named3() {
   const want = location.hash.slice(1);
   return document.getElementById(`tab-${want}`) ? want : "embed";
 }
@@ -13062,9 +16678,9 @@ async function start2() {
   init3();
   init16();
   init11();
-  addEventListener("hashchange", () => show3(named2()));
-  addEventListener("popstate", () => show3(named2()));
-  const first = named2();
+  addEventListener("hashchange", () => show3(named3()));
+  addEventListener("popstate", () => show3(named3()));
+  const first = named3();
   if (location.hash !== `#${first}`) history.replaceState(null, "", `#${first}`);
   show3(first);
 }

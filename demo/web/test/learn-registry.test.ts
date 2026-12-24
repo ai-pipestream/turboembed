@@ -43,3 +43,11 @@ test("a run block calls a method of a generated service", () => {
     assert.ok(["unary", "server_streaming"].includes(recipe.method.methodKind), `${name}: the bridge forwards unary and server-streaming calls`);
   }
 });
+
+test("run models is registered, calls the unary ListModelCatalog and reads a sample, a question and its models", () => {
+  const recipe = RUNS.models;
+  assert.ok(recipe, "run models has no recipe");
+  assert.equal(path(recipe.method), "/turbo.training.v1.TurboCatalogService/ListModelCatalog");
+  assert.equal(recipe.method.methodKind, "unary");
+  assert.deepEqual(rows().find(([b]) => b === "run models"), ["run models", ["text", "question", "model"]]);
+});

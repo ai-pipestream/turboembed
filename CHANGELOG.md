@@ -1026,6 +1026,26 @@ In what a release holds:
   shown at the window's edge (`demo/web/src/learn/readbar.ts`). The
   browser run holds both for every lesson that `manual/SUMMARY.md`
   lists (docs/manual.md, The rules every block keeps) (#4412).
+- The manual's lesson on loading models
+  (`manual/start/loading-models.md`), the second of "Getting started".
+  `run models` marks the places, dates and amounts of money that the
+  server finds in a sample with no model, and draws a card for each of
+  four models of the catalog: embeddings, part of speech, dependencies
+  and lemmas. A card says what the model does, its size, its licence
+  and what it asks, and has one button, which installs the model, loads
+  it and tries it on the sample. The files have a bar each, which fills
+  when the file has arrived and gets a tick when the server has checked
+  it. A model whose terms need an agreement opens them first: the
+  licence in plain words, its text in a box that scrolls, and the
+  button that records the agreement. The page sends only calls the
+  server was started to forward and lists each one in a table. On a
+  server without a catalog, without `--zoo` or without the forwarded
+  calls it says what is missing and switches the buttons off. The
+  lesson explains the three kinds of terms in plain words and gives the
+  command that starts a server with a catalog. Its Rust program
+  (`manual/examples/models.rs`) runs the same sample and changes
+  nothing. `run models` is the first run block that changes the server
+  (docs/manual.md, A block that changes the server).
 
 ### Changed
 

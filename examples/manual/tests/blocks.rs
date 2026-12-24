@@ -14,9 +14,13 @@ use turbo_manual_examples::Settings;
 #[allow(dead_code)]
 #[path = "../../../manual/examples/embed.rs"]
 mod embed;
+// Run against a server in `tests/models.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/models.rs"]
+mod models;
 
 /// The examples this crate's tests run.
-const RUN: [&str; 1] = ["embed"];
+const RUN: [&str; 2] = ["embed", "models"];
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -220,6 +224,7 @@ async fn an_example_refuses_a_setting_its_block_does_not_have() {
         names
     };
     assert_eq!(embed::SETTINGS.map(str::to_owned).to_vec(), listed("embed"), "`run embed` in manual/blocks.md");
+    assert_eq!(models::SETTINGS.map(str::to_owned).to_vec(), listed("models"), "`run models` in manual/blocks.md");
 }
 
 /// The command a lesson page shows under a block is typed into a shell,

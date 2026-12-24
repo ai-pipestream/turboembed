@@ -49,6 +49,25 @@ and refuses an answer in another datatype. A text with nothing in it to
 embed may come back as zeros, and its cosine with any vector prints as
 0.000, as the lesson's page draws it.
 
+[`manual/examples/models.rs`](../../manual/examples/models.rs) is
+`run models`. It only reads: it sends `ListModelCatalog`,
+`Capabilities`, one `AnalyzeDocumentProgressive` for the steps that need
+no model, and one call to try each named model that the server serves
+(`ModelInfer` for embeddings, `AnalyzeDocumentProgressive` with the
+model and the one step of its kind for the others). It records no
+agreement, installs nothing and loads nothing. `--text` is the sample,
+`--question` the question for the embeddings model, and each `--model`
+is `ID[=NAME] KIND` (`embeddings`, `pos`, `dependencies` or `lemmas`),
+with the card's sentence after it if you like. It prints the catalog's
+size and one row for each named model, what the server finds in the
+sample with no model, and each loaded model's result. With `--user NAME`
+the licences in the table are the ones that user has still to agree to.
+A setting it cannot read is refused before any call is made, and a
+server started without `--catalog-dir` is one sentence that says so.
+The test of the lesson's command against the four real models runs only
+when `TURBO_MANUAL_MODELS_SERVER` names a server that has them loaded,
+for example `http://127.0.0.1:8081`; it only reads and runs them.
+
 ## Tests
 
 ```sh

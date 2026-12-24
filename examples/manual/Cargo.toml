@@ -15,6 +15,10 @@ name = "turbo_manual_examples"
 name = "embed"
 path = "../../manual/examples/embed.rs"
 
+[[example]]
+name = "models"
+path = "../../manual/examples/models.rs"
+
 [dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 # The generated gRPC stubs alone: no in-process inference.
