@@ -74,7 +74,8 @@ device.
   `fixed_batch` given, `fixed_batch` 1, with an F32 `word_embeddings`
   table in its `host_weights`. Anything else is refused, naming what.
   `VDevice::create_infer_model` reads the HEF from the bytes the core
-  hashed, and the model is configured once. Its two inputs, the word
+  hashed, and the model is configured when it loads, and again after a
+  run that failed (Sessions, below). Its two inputs, the word
   rows `[fixed_seq, hidden]` and the attention bias
   `[fixed_seq, heads * fixed_seq]` or, when the HEF takes one row for
   every query, `[heads * fixed_seq]`, and its output, the hidden states
@@ -110,8 +111,8 @@ device.
   `cargo test --release -p turbo --features hailo --test hailo_scheduler -- --ignored`.
   Hailo-10H encodes each input twice. Both callbacks must succeed.
   Before pooling, the runtime compares all hidden-state bytes and rejects
-  mismatched or entirely zero frames with `TURBO_E_RUNTIME`. The request
-  fails and the session must be released. A session allocates space for
+  mismatched or entirely zero frames with `TURBO_E_RUNTIME`. That fails
+  the run, as any failed frame does (below). A session allocates space for
   one extra frame on the host. Transfer counters include both copies.
   This costs an additional inference and cannot detect identical errors
   in both copies. Accuracy relative to CPU depends on quantization.
@@ -120,29 +121,45 @@ device.
   Verification is required because successful callbacks have returned
   inconsistent frames.
 
-  A frame that fails or times out on the device (10 s) fails the run with
-  `TURBO_E_RUNTIME`
-  and HailoRT's status, and the session then refuses every write and run
-  with `TURBO_E_INVALID_STATE`: the device may still own the frame's
-  memory. Session release takes the shared VDevice lock and detaches the
-  jobs without waiting for their frames. Each submission reserves its three
-  aligned host buffers until HailoRT's completion callback says it no longer
-  uses them: on success, on `HAILO_STREAM_ABORT` (the frame was canceled
-  after its channels stopped, as when a timed-out frame's model is
-  deactivated) and on `HAILO_STREAM_NOT_ACTIVATED` (the transfer was refused
+  A frame that fails on the device, that is not back after 10 s or that
+  HailoRT refuses fails its run with `TURBO_E_RUNTIME` and HailoRT's
+  status. It fails that run only: the session can be written and run
+  again at once, and so can every other session on the device. HailoRT
+  itself takes no more frames on a configured model once it has refused
+  one. So a run that fails releases the configured model before it
+  returns, which cancels the frames it still had in flight, and the next
+  run or session configures the model again. With up to 64 MiniLM frames
+  in flight the release took at most 132 ms on a Hailo-8 and 74 ms on a
+  Hailo-10H, and configuring again took 1 ms and 57 ms. On a device that
+  stopped answering, the failed run returns once HailoRT's own shutdown
+  has given up on it.
+
+  Models loaded from the same HEF share its streams in HailoRT, which
+  cancels frames only when the last of them is released. Before that a
+  release waits for its frames, up to ten minutes on a device that
+  stopped answering. So a failed run first releases the other models of
+  its HEF on the device. None of them has a frame in flight, because runs
+  take turns, and each is configured again when it is next used.
+
+  Session release takes the shared VDevice lock and detaches the jobs
+  without waiting for their frames. Each submission reserves its three
+  aligned host buffers until HailoRT's completion callback says it no
+  longer uses them: on success, on `HAILO_STREAM_ABORT` (the frame was
+  canceled after its channels stopped, as when a failed run releases its
+  model) and on `HAILO_STREAM_NOT_ACTIVATED` (the transfer was refused
   before launch). The run still fails on such a frame. A late completion
-  releases the reservation even after the session and model close. A missing
-  callback, or one with any other status, leaves the buffers charged across
-  device reopen. A submission `run_async` refuses fails the run and the
-  session. On a Hailo-8, Hailo-8L or Hailo-8 A0 that HailoRT runs in this
-  process (the scan finds PCIe devices, and no multi-process service),
-  `HAILO_QUEUE_IS_FULL` returns the reservation immediately. Other errors
-  can leave the output queued, so the reservation stays charged unless a
-  completion releases it. Any other device (a Hailo-10H, a Hailo-15, or a
-  Hailo-8 behind the multi-process service) goes through HailoRT's server,
-  where a refusal can follow a partial transfer even when the queue is
-  full, so any refusal keeps its reservation unless a completion releases
-  it.
+  releases the reservation even after the session and model close, and
+  the next run gives a frame that is not back new memory. A missing
+  callback, or one with any other status, leaves the buffers charged
+  across device reopen. HailoRT calls no callback for a submission that
+  `run_async` refuses. On a Hailo-8, Hailo-8L or Hailo-8 A0 that HailoRT
+  runs in this process (the scan finds PCIe devices, and no
+  multi-process service), `HAILO_QUEUE_IS_FULL` returns the reservation
+  immediately. Other errors can leave the output queued, so the
+  reservation stays charged. Any other device (a Hailo-10H, a Hailo-15,
+  or a Hailo-8 behind the multi-process service) goes through HailoRT's
+  server, where a refusal can follow a partial transfer even when the
+  queue is full, so every refusal there keeps its reservation.
   The Linux image containing the Hailo callback
   stays mapped until process exit once a Hailo session initializes. This
   also keeps the callback's C++ destructor callable after logical runtime
@@ -165,22 +182,21 @@ device.
   MiniLM uses at most two 576 KiB frames. Scheduled burst 32 can use up
   to 64 such frames. These limits cover submitted
   buffers only; idle sessions and SDK allocations use additional memory.
-  A submission that would exceed either limit fails with `TURBO_E_RUNTIME`
-  before dispatch. Release the failed session and create a fresh one once
-  completions free enough space. If callbacks never confirm enough
-  completions, restart the process to clear the retained reservations.
-  Model release can still spend time in HailoRT shutdown.
+  A submission that would exceed either limit fails its run with
+  `TURBO_E_RUNTIME` before dispatch. Runs work again once completions
+  free enough space. If callbacks never confirm enough completions, and
+  for refused submissions they never do, restart the process to clear the
+  retained reservations.
   `TURBO_HAILO_FRAME_TIMEOUT_MS`, read when a session is made, sets the
   frame timeout to a whole number of ms from 0 to 600000 instead of 10 s;
   any other value refuses the session with `TURBO_E_INVALID_ARGUMENT`.
   `core/tests/hailo_release.rs` sets 0, so frames genuinely miss it on a
-  device that answers, and checks that the release then returns at once,
-  that the frame sets kept are freed once their frames come back, over
-  timeouts and recoveries repeated, that the model released straight
-  after such a session returns as soon as the device answers, and that
-  the device runs a new session. A token type other
-  than 0 is `TURBO_E_UNSUPPORTED_OPTION`, naming the row: the HEF
-  computes type 0 only.
+  device that answers. It checks that the same session, one made before
+  the failure and a new one then give the vectors they gave before, over
+  failures repeated, that no frame's memory is kept, and that the
+  release of such a session, and of its model straight after, returns at
+  once. A token type other than 0 is `TURBO_E_UNSUPPORTED_OPTION`,
+  naming the row: the HEF computes type 0 only.
 - **Late pooling and `cpu_threads`.** The session is made through
   `session_open`, and its vectors hold `max(max_batch, max_ranges)`
   rows. After `turbo_embed_write_ranges` the run sends every row as
@@ -961,8 +977,8 @@ TURBO_TEST_BUNDLE=<bundle-dir> TURBO_TEST_DEVICE=hailo \
 # or device required.
 cargo test -p turbo --test hailo_frame_ownership -- --include-ignored
 
-# A session released after its frames missed their timeout (in a binary of
-# its own, since it sets TURBO_HAILO_FRAME_TIMEOUT_MS):
+# Sessions used again and released after frames missed their timeout (in a
+# binary of its own, since it sets TURBO_HAILO_FRAME_TIMEOUT_MS):
 TURBO_TEST_BUNDLE=<bundle-dir> \
     cargo test --release -p turbo --features hailo --test hailo_release -- --include-ignored --nocapture
 ```
