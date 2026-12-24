@@ -260,3 +260,30 @@ fn a_number_alone_keeps_the_spaced_minus() {
         assert_eq!(quantities(grammar, "laptop - 2 kg"), [("2 kg".to_owned(), 2.0)]);
     }
 }
+
+#[test]
+fn a_spaced_dash_after_a_comparison_is_a_minus() {
+    let kilos = |surface| [(surface, -5.0)];
+    for text in
+        ["below - 5 kg", "more than - 5 kg", "at least - 5 kg", "< - 5 kg", "> - 5 kg", "= - 5 kg", "from - 5 kg"]
+    {
+        check(&ENGLISH_UNITS, &[(text, &kilos("- 5 kg"))]);
+    }
+    for text in ["menos de - 5 kg", "m\u{e1}s de - 5 kg", "mayor que - 5 kg", "entre - 5 kg"] {
+        check(&SPANISH_UNITS, &[(text, &kilos("- 5 kg"))]);
+    }
+    for text in ["minder dan - 5 kg", "onder - 5 kg", "tussen - 5 kg"] {
+        check(&DUTCH_UNITS, &[(text, &kilos("- 5 kg"))]);
+    }
+    // Words take no spaced dash, a line of a list is none of the
+    // comparison before it, and a quoted line's mark compares nothing.
+    check(
+        &ENGLISH_UNITS,
+        &[
+            ("below - five kilos", &[("five kilos", 5.0)]),
+            ("see below\n- 5 kg of flour", &[("5 kg", 5.0)]),
+            ("they wrote\n> - 5 kg of flour", &[("5 kg", 5.0)]),
+        ],
+    );
+    check(&SPANISH_UNITS, &[("bolsa de - 5 kg", &[("5 kg", 5.0)])]);
+}

@@ -2,20 +2,23 @@
 //! grammars. Only a dash that touches the amount is a minus (`-5
 //! dollars`, `-$5`, `-five kilos`). A dash set off by a space separates,
 //! lists or joins a range (`laptop - 500 dollars`, `- 2 pounds of
-//! flour`), and the amount after it is positive. A temperature in digits
-//! alone takes the spaced dash too (`- 20 degrees Fahrenheit`).
+//! flour`), and the amount after it is positive. Digits take the spaced
+//! dash too in a temperature (`- 20 degrees Fahrenheit`) and right after a
+//! comparison (`below - 5%`), where the dash has nothing to separate.
 
 use std::sync::OnceLock;
 
 use super::en::rules::{b_neg_sign, minus_opens};
 use crate::engine::{Ctx, Dim, Kind, Rule};
+use crate::time::comparison::{horizontal_gaps, quote_prefix};
 use crate::unit::Unit;
 use crate::value::{Quantity, Value};
 
 /// The rules of a unit grammar, made once in `cell`: the number grammar's
 /// and then the unit rules. The number grammar reads a sign with a space
 /// after it (`- 5.5`); before a unit that dash is no sign, so the sign
-/// rules ask for a glued one here. A number that stands alone keeps the
+/// rules ask for a glued one here, or for a comparison before the dash.
+/// A number that stands alone keeps the
 /// spaced sign (`x = - 3` is -3, as the number grammar reads it): the
 /// same rules make it in `plain`, a dim that goes to the numbers output
 /// and that no unit rule takes.
@@ -42,7 +45,25 @@ pub(crate) fn unit_rules(
 const SIGN_RULES: [&str; 2] = ["num_neg_sign", "num_neg_minus_sign"];
 
 fn glued_sign(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
-    if ctx.lexeme(ctx.start + 1).glued { b_neg_sign(v, ctx) } else { None }
+    if ctx.lexeme(ctx.start + 1).glued || after_comparison(ctx) { b_neg_sign(v, ctx) } else { None }
+}
+
+/// Whether the match comes right after a comparison sign, or the last word
+/// of a comparison or before a range, on its line: `< - 5%`, `more than -
+/// 5%`, `menos de - 5%`, `between - 5% and 5%`. The `>` of a quoted line
+/// compares nothing.
+fn after_comparison(ctx: &Ctx<'_>) -> bool {
+    let Some(p) = ctx.before() else { return false };
+    let compares = match ctx.word(p) {
+        "than" | "under" | "below" | "above" | "over" | "least" | "most" | "exceeding" | "between" | "from" => true,
+        "entre" | "desde" | "dan" | "onder" | "boven" | "tussen" | "vanaf" => true,
+        "de" | "que" => p > 0 && matches!(ctx.word(p - 1), "menos" | "mas" | "menor" | "mayor"),
+        _ => match ctx.punct(p) {
+            Some('>') => !quote_prefix(&ctx.text[..ctx.lexeme(p).start as usize]),
+            sign => matches!(sign, Some('<' | '=' | '\u{2264}' | '\u{2265}')),
+        },
+    };
+    compares && horizontal_gaps(ctx, p)
 }
 
 fn spaced_sign(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {

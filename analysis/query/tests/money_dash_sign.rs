@@ -234,3 +234,21 @@ fn a_measure_reads_the_dash_as_money_does() {
         assert_eq!(plan.free_text, free, "{query}");
     }
 }
+
+#[test]
+fn a_comparison_keeps_the_spaced_minus_after_it() {
+    for (query, op, amount) in [
+        ("returns below - 5%", QueryComparisonOp::Lt, "-5"),
+        ("growth more than - 2 percent", QueryComparisonOp::Gt, "-2"),
+        ("growth >= - 5 percent", QueryComparisonOp::Gte, "-5"),
+        ("elevation under - 100 meters", QueryComparisonOp::Lt, "-100"),
+        ("altitude at least - 30 feet", QueryComparisonOp::Gte, "-30"),
+    ] {
+        let plan = analyzer("en").analyze(query).unwrap();
+        let [filter] = &plan.filters[..] else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Quantity { raw, .. } = &filter.payload else {
+            panic!("{query}: {:?}", filter.payload)
+        };
+        assert_eq!((filter.comparison, raw.decimal_text.as_str()), (op, amount), "{query}");
+    }
+}
