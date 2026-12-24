@@ -335,7 +335,7 @@ fn relate_temporal(
         // Keep its source span even in a query such as `on 2016-07-14T15:00`.
         let on_timestamp = w1.eq_ignore_ascii_case("on")
             && t.kind == TimeKind::DateTime
-            && src[val_span.range()].split_once('T').is_some_and(|(date, _)| Date::parse(date).is_some());
+            && src[val_span.range()].split_once(['T', 't']).is_some_and(|(date, _)| Date::parse(date).is_some());
         if !on_timestamp {
             span.start = sp1.start;
         }
