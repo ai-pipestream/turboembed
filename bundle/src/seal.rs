@@ -16,12 +16,15 @@ use turbo::tokenizer::Tokenizer;
 use crate::recipe::Recipe;
 use crate::{Result, check_rel};
 
-/// Copy the upstream files the bundle carries from `upstream` into `bundle`.
+/// Copy the upstream files the bundle carries from `upstream` into `bundle`,
+/// and the recipe's own files that the finished manifest names: a copy of a
+/// recipe without its HEFs still lists their calibration texts, and `verify`
+/// refuses a file the manifest does not name.
 pub fn stage(recipe: &Recipe, upstream: &Path, bundle: &Path) -> Result<()> {
     stage_named(recipe, upstream, bundle, None)
 }
 
-/// As `stage`, copying a local file only when `keep` names its bundle path; `None` copies every local file.
+/// As `stage`, copying only the files whose bundle paths `keep` names.
 fn stage_named(recipe: &Recipe, upstream: &Path, bundle: &Path, keep: Option<&BTreeSet<String>>) -> Result<()> {
     check_classifier_config(recipe, upstream, keep.is_none())?;
     crate::lookahead::check(recipe, upstream)?;
@@ -45,8 +48,16 @@ fn stage_named(recipe: &Recipe, upstream: &Path, bundle: &Path, keep: Option<&BT
         crate::fetch::write_atomic(&bundle.join(&b.to), &bytes)?;
     }
     // The recipe's own files, each checked against its pinned hash.
+    let named = match keep {
+        Some(k) => k.clone(),
+        None => {
+            let inputs = crate::convert::conversions(recipe)?.into_iter().flat_map(|c| c.inputs);
+            named_paths(&recipe.manifest)?.into_iter().chain(inputs).collect()
+        }
+    };
     for l in &recipe.local {
-        if keep.is_some_and(|k| !k.contains(&l.to)) {
+        if !named.contains(&l.to) {
+            println!("stage: left out {}: no artifact of this bundle reads it", l.to);
             continue;
         }
         let from = recipe.dir.join(&l.path);
@@ -156,7 +167,7 @@ pub fn seal_staged(recipe: &mut Recipe, upstream: &Path, bundle: &Path) -> Resul
             }
             Staged::Ready(report_path) => {
                 let reported: Value = read_json(&report_path)?;
-                require_ir_report(&c, &report_path, &reported)?;
+                require_ir_report(recipe, &c, &report_path, &reported)?;
                 require_hef_report(recipe, &c, &reported)?;
                 made.push((c.name.clone(), conversion_produced_by(&reported, &c)?));
                 reports.push(report_path);
@@ -296,8 +307,11 @@ fn require_hef_report(recipe: &Recipe, c: &crate::convert::Conversion, reported:
 
 /// Two OpenVINO IRs in one directory must not share a receipt. The
 /// embeddings artifact's report carries `cut=embeddings` and
-/// `cut_max_abs_diff`. The token-id IR's report carries neither.
-fn require_ir_report(c: &crate::convert::Conversion, report: &Path, reported: &Value) -> Result<()> {
+/// `cut_max_abs_diff`. The token-id IR's report carries neither. The
+/// manifest names the texts the embeddings cut was checked on, so its
+/// report must be of a run on them: it says how many there were, and a
+/// copied `produced_by` which file.
+fn require_ir_report(recipe: &Recipe, c: &crate::convert::Conversion, report: &Path, reported: &Value) -> Result<()> {
     if c.script != crate::convert::ONNX_TO_OPENVINO_IR {
         return Ok(());
     }
@@ -319,6 +333,21 @@ fn require_ir_report(c: &crate::convert::Conversion, report: &Path, reported: &V
              does not",
             c.name
         ));
+    }
+    if embeddings {
+        let to = c.inputs.first().ok_or(format!("{}: no calibration texts", c.name))?;
+        let local = recipe.local.iter().find(|l| l.to == *to).ok_or(format!("{}: {to} is not staged", c.name))?;
+        let from = recipe.dir.join(&local.path);
+        let texts = fs::read_to_string(&from).map_err(|e| format!("local {}: {e}", from.display()))?;
+        let want = format!("calibration_texts={}", texts.lines().filter(|l| !l.trim().is_empty()).count());
+        let got: Vec<&String> = fields.iter().filter(|s| s.starts_with("calibration_texts=")).collect();
+        if got != [&want] || reported.get("inputs").is_some_and(|i| *i != json!(c.inputs)) {
+            return Err(format!(
+                "{}: {path} is not of a run on the recipe's {to}. The report needs {want}, and its inputs, when it \
+                 has them, name that file",
+                c.name
+            ));
+        }
     }
     Ok(())
 }

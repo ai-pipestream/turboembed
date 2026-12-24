@@ -104,6 +104,8 @@ cargo run -p turbo-bundle -- make bundle/recipes/all-minilm-l6-v2.json upstream/
    use `true` if their HEF bytes match and `false` if they differ. If either
    the image identity or the comparison is unavailable, obtain that evidence
    before sealing.
+   An embeddings IR's report keeps `calibration_texts`, which must be the
+   number of texts in the calibration file the recipe gives that IR.
 6. **verify**: the core opens the bundle (loader rules 1 to 5, so its
    tokenizer must give the reference's ids exactly), every listed file is
    checked by size and hash, nothing unlisted is in the directory, and

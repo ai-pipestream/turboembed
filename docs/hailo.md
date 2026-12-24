@@ -288,8 +288,10 @@ does in a second is not measured.
 | MiniLM, 16-bit normalizations, the 203 texts (`f2065fcb`, manifest `71f9b578`) | minimum 0.964 | minimum 0.939 | 16 of 16 |
 
 The first row is the build BGE-small's recipe named before, with the
-fault of its first Hailo-8 build. BGE-base's Hailo-8L HEF is unchanged
-and fails the same check: 0.9224 on case 0, 13 of 16.
+fault of its first Hailo-8 build. BGE-base's HEFs for both chips are
+unchanged and fail the same check on case 0, the empty text: the Hailo-8L
+HEF (`f64ab0d9`) at 0.9224, 13 of 16, and the Hailo-8 HEF (`8f9da0c6`) at
+0.922.
 
 `bundle/recipes/bge-small-en-v1.5-hailo-s256.json` is BGE-small for longer
 texts: its one HEF, `hef-hailo10h-s256`, takes 256 tokens and is 8-bit

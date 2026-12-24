@@ -169,6 +169,70 @@ fn both_openvino_irs_bind_their_own_reports() {
     fs::remove_dir_all(d).unwrap();
 }
 
+/// The manifest names the texts the embeddings cut was checked on, so the
+/// report must be of a run on them. The recipe's cut reads the 180 short
+/// texts; the Hailo-8's file has 203.
+#[test]
+fn a_staged_embeddings_cut_brings_a_report_on_the_texts_it_names() {
+    let settings = |rows: &[&str]| {
+        let mut report = reported_embeddings();
+        let list = report["settings"].as_array_mut().unwrap();
+        list.retain(|s| !s.as_str().unwrap().starts_with("calibration_texts="));
+        list.extend(rows.iter().map(|r| json!(r)));
+        report
+    };
+    // A produced_by copied from a sealed bundle has args, and inputs since
+    // the seal records them.
+    let copied = |inputs: Value| {
+        let mut report = reported_embeddings();
+        report["args"] = report["settings"].take();
+        report.as_object_mut().unwrap().remove("settings");
+        if !inputs.is_null() {
+            report["inputs"] = inputs;
+        }
+        report
+    };
+    for (report, accepted) in [
+        (settings(&["calibration_texts=180"]), true),
+        (settings(&["calibration_texts=203"]), false),
+        (settings(&["calibration_texts=180", "calibration_texts=203"]), false),
+        (settings(&[]), false),
+        (copied(json!(["calibration/texts.jsonl"])), true),
+        (copied(Value::Null), true),
+        (copied(json!(["calibration/hailo8-texts.jsonl"])), false),
+        (copied(json!([])), false),
+    ] {
+        let d = scratch("embeddings-texts");
+        let (mut r, upstream, bundle) = staged_ir(&d);
+        fs::write(bundle.join("openvino/embeddings.xml"), b"<emb-ir>").unwrap();
+        fs::write(bundle.join("openvino/embeddings.bin"), b"<emb-weights>").unwrap();
+        let path = bundle.join("openvino/embeddings.xml.report.json");
+        fs::write(&path, serde_json::to_vec(&report).unwrap()).unwrap();
+        match seal::seal_staged(&mut r, &upstream, &bundle) {
+            Ok(()) => assert!(accepted, "{report}"),
+            Err(e) => {
+                assert!(!accepted && e.contains("calibration/texts.jsonl"), "{e}: {report}");
+                assert!(!bundle.join("manifest.json").exists());
+            }
+        }
+        fs::remove_dir_all(d).unwrap();
+    }
+}
+
+/// docs/setup/bundles.md: without the Dataflow Compiler's image, delete the
+/// HEFs from a copy of the recipe. Their calibration texts stay in its
+/// `local` list, and the bundle is made without them.
+#[test]
+fn a_recipe_copy_without_its_hefs_is_made_without_their_calibration_texts() {
+    let (bundle, out) = sealed("no-hefs", |r| {
+        r.manifest["artifacts"].as_array_mut().unwrap().retain(|a| a["format"] != "FORMAT_HEF");
+        assert!(r.local.len() > 1, "the HEFs' texts are still listed");
+    });
+    out.unwrap();
+    let staged: Vec<_> = fs::read_dir(bundle.join("calibration")).unwrap().map(|e| e.unwrap().file_name()).collect();
+    assert_eq!(staged, ["texts.jsonl"], "the embeddings cut's own");
+}
+
 #[test]
 fn a_staged_ir_without_its_report_or_its_reference_is_refused() {
     let d = scratch("staged-no-report");

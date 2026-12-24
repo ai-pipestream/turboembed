@@ -480,8 +480,9 @@ report `seal` opens for this artifact is:
 `openvino\embeddings.xml.report.json`. It is not `openvino\report.json`.
 That file is the token-id IR's report, and a seal of both files that
 bound it here would be refused. The embeddings report must contain
-`cut=embeddings` and `cut_max_abs_diff`. The token-id report must
-contain neither.
+`cut=embeddings`, `cut_max_abs_diff` and the `calibration_texts` of a run
+on the file the recipe gives this IR. The token-id report must contain
+neither of the first two.
 
 The rows are the Hailo calibration texts plus one synthetic row with a
 mask hole. The ONNX cut, before lowering, must be within 1e-4 of the
