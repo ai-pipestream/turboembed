@@ -29,7 +29,8 @@ fn reads_at(c: &Ctx<'_>, at: usize, dims: &[Dim]) -> bool {
 /// Whether the second bound of a range starts at lexeme `at`: a date or
 /// a clock of more than one lexeme (`las 5`, `el viernes`, `16h45`). A
 /// lone number after `a` or `hasta` is as often the end of an amount
-/// (`de 2 a 4 partidos`, `desde 3.30 hasta 20 euros`).
+/// (`dos semanas antes de 2 a 4 partidos`, `3 días después de 15 a 20
+/// personas`).
 fn second_bound_at(c: &Ctx<'_>, at: usize) -> bool {
     [DPOINT, TPOINT, ADPOINT, ATPOINT].iter().any(|&dim| c.nodes_at(at, dim).any(|n| n.end - n.start > 1))
 }
