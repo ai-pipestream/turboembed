@@ -130,7 +130,12 @@ the recipe.
 | `turbo-bundle verify <bundle-dir>` | Check a bundle as the library loads it. |
 | `turbo-bundle import <checkpoint-dir> <bundle-dir>` | Make a bundle from a fine-tuned checkpoint directory with no recipe and no container (below). |
 
-`fetch` and `make` are the only commands that use the network.
+`fetch` and `make` are the only commands that use the network. A file
+the host answers with 429 Too Many Requests or 503 Service Unavailable,
+as Hugging Face does while a client is over its request rate, is asked
+for again, up to four tries in all, after the wait the answer's
+`Retry-After` gives (at most two minutes) or else after 5, 10 and 20
+seconds. Any other error stops the fetch at once.
 
 ### Importing a checkpoint
 

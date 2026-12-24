@@ -140,19 +140,68 @@ fn default_agent() -> &'static ureq::Agent {
     AGENT.get_or_init(|| turbo_zoo::fetch::agent_config().https_only(true).build().into())
 }
 
-/// A GET through an agent that keeps every request and redirect on HTTPS,
-/// follows at most 10 redirects, and bounds resolving, connecting and
-/// each read, as the zoo's does.
+/// How a GET that the host turns away for now, with 429 Too Many Requests
+/// or 503 Service Unavailable, is asked again: `attempts` tries in all,
+/// each wait the `Retry-After` seconds the answer gives, up to `cap`, or
+/// without one `first`, doubled after each try, up to `cap`.
 #[cfg(feature = "http")]
-fn get(url: &str) -> Result<Vec<u8>> {
-    get_with(default_agent(), url)
+#[derive(Clone, Copy, Debug)]
+struct Retry {
+    attempts: u32,
+    first: std::time::Duration,
+    cap: std::time::Duration,
 }
 
-/// One GET of `url` through `agent`. Every error names `url`.
+/// Four tries: waits of 5, 10 and 20 seconds, or what the host asks, up
+/// to two minutes each. Hugging Face answers 429 while a client, or an
+/// address many clients share, is over its request rate, and serves the
+/// file once the window has passed.
 #[cfg(feature = "http")]
-fn get_with(agent: &ureq::Agent, url: &str) -> Result<Vec<u8>> {
-    let mut resp = agent.get(url).call().map_err(|e| format!("GET {url}: {e}"))?;
-    resp.body_mut().with_config().limit(u64::MAX).read_to_vec().map_err(|e| format!("GET {url}: {e}"))
+const RETRY: Retry =
+    Retry { attempts: 4, first: std::time::Duration::from_secs(5), cap: std::time::Duration::from_secs(120) };
+
+/// A GET through an agent that keeps every request and redirect on HTTPS,
+/// follows at most 10 redirects, and bounds resolving, connecting and
+/// each read, as the zoo's does, asked again as [`RETRY`] says.
+#[cfg(feature = "http")]
+fn get(url: &str) -> Result<Vec<u8>> {
+    get_with(default_agent(), url, RETRY)
+}
+
+/// A GET of `url` through `agent`, made again as `retry` says while the
+/// host answers 429 or 503. Any other status, and every transport error,
+/// fails at once. Every error names `url`.
+#[cfg(feature = "http")]
+fn get_with(agent: &ureq::Agent, url: &str, retry: Retry) -> Result<Vec<u8>> {
+    let mut wait = retry.first;
+    let mut attempt = 1;
+    loop {
+        let request = agent.get(url).config().http_status_as_error(false).build();
+        let mut resp = request.call().map_err(|e| format!("GET {url}: {e}"))?;
+        let status = resp.status();
+        if status.is_success() {
+            let body = resp.body_mut().with_config().limit(u64::MAX).read_to_vec();
+            return body.map_err(|e| format!("GET {url}: {e}"));
+        }
+        let busy = status.as_u16() == 429 || status.as_u16() == 503;
+        if !busy {
+            return Err(format!("GET {url}: http status: {}", status.as_u16()));
+        }
+        if attempt == retry.attempts {
+            return Err(format!("GET {url}: http status: {} on each of {attempt} tries", status.as_u16()));
+        }
+        let asked = resp.headers().get("retry-after").and_then(|v| v.to_str().ok());
+        let asked = asked.and_then(|v| v.trim().parse::<u64>().ok()).map(std::time::Duration::from_secs);
+        let pause = asked.unwrap_or(wait).min(retry.cap);
+        eprintln!(
+            "turbo-bundle: GET {url}: http status: {}, asking again in {pause:?} (try {attempt} of {})",
+            status.as_u16(),
+            retry.attempts
+        );
+        std::thread::sleep(pause);
+        wait = (wait * 2).min(retry.cap);
+        attempt += 1;
+    }
 }
 
 /// Built without the http feature: nothing is fetched.
@@ -314,7 +363,7 @@ mod tests {
         let agent = test_agent();
         let d = dir("stalled");
         let started = std::time::Instant::now();
-        let e = download(&recipe_at(&base), &d, &|u| get_with(&agent, &u.url)).unwrap_err();
+        let e = download(&recipe_at(&base), &d, &|u| get_with(&agent, &u.url, RETRY)).unwrap_err();
         assert!(started.elapsed() < std::time::Duration::from_millis(1500), "waited {:?}: {e}", started.elapsed());
         assert!(e.contains(&want_url), "{e}");
         assert!(e.to_ascii_lowercase().contains("timeout"), "{e}");
@@ -344,11 +393,129 @@ mod tests {
         let agent = test_agent();
         let d = dir("trickle");
         let started = std::time::Instant::now();
-        let files = download(&recipe_at(&base), &d, &|u| get_with(&agent, &u.url)).unwrap();
+        let files = download(&recipe_at(&base), &d, &|u| get_with(&agent, &u.url, RETRY)).unwrap();
         server.join().unwrap();
         assert!(started.elapsed() > std::time::Duration::from_millis(400), "took {:?}", started.elapsed());
         assert_eq!(files, vec![("file.bin".to_string(), sha256_hex(&payload))]);
         assert_eq!(fs::read(d.join("file.bin")).unwrap(), payload);
         fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// A loopback host that answers its connections in turn, one answer
+    /// each, and returns when each request came in. It stops waiting for
+    /// the next connection after 10 s, so a fetch that gives up early ends
+    /// the test instead of leaving it waiting.
+    #[cfg(feature = "http")]
+    fn host(answers: Vec<String>) -> (String, std::thread::JoinHandle<Vec<std::time::Instant>>) {
+        use std::io::Write;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        listener.set_nonblocking(true).unwrap();
+        let server = std::thread::spawn(move || {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            let mut asked = Vec::new();
+            for answer in answers {
+                let mut conn = loop {
+                    match listener.accept() {
+                        Ok((conn, _)) => break conn,
+                        Err(e)
+                            if e.kind() == std::io::ErrorKind::WouldBlock && std::time::Instant::now() < deadline =>
+                        {
+                            std::thread::sleep(std::time::Duration::from_millis(10))
+                        }
+                        Err(_) => return asked,
+                    }
+                };
+                conn.set_nonblocking(false).unwrap();
+                read_request(&conn);
+                asked.push(std::time::Instant::now());
+                conn.write_all(answer.as_bytes()).unwrap();
+            }
+            asked
+        });
+        (base, server)
+    }
+
+    #[cfg(feature = "http")]
+    fn answer(status: &str, headers: &str, body: &str) -> String {
+        format!("HTTP/1.1 {status}\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
+    }
+
+    /// Three tries, the first wait 100 ms, no wait past 5 s.
+    #[cfg(feature = "http")]
+    const QUICK: Retry =
+        Retry { attempts: 3, first: std::time::Duration::from_millis(100), cap: std::time::Duration::from_secs(5) };
+
+    /// What [`fetched`] saw: the download's result, the time between one
+    /// request and the next, and the directory it wrote to.
+    #[cfg(feature = "http")]
+    struct Fetched {
+        got: Result<Vec<(String, String)>>,
+        gaps: Vec<std::time::Duration>,
+        dir: turbo_scratch::Scratch,
+    }
+
+    /// The test recipe's one file downloaded from a [`host`] giving
+    /// `answers`, asked again as `retry` says.
+    #[cfg(feature = "http")]
+    fn fetched(answers: Vec<String>, retry: Retry, label: &str) -> Fetched {
+        let (base, server) = host(answers);
+        let agent = test_agent();
+        let dir = dir(label);
+        let got = download(&recipe_at(&base), &dir, &|u| get_with(&agent, &u.url, retry));
+        let asked = server.join().unwrap();
+        Fetched { got, gaps: asked.windows(2).map(|w| w[1] - w[0]).collect(), dir }
+    }
+
+    #[cfg(feature = "http")]
+    #[test]
+    fn a_host_that_asks_for_a_wait_is_asked_again_after_its_retry_after() {
+        let busy = answer("429 Too Many Requests", "Retry-After: 1\r\n", "");
+        let Fetched { got, gaps, dir: d } = fetched(vec![busy, answer("200 OK", "", "abc")], QUICK, "retry-after");
+        assert_eq!(got.unwrap(), vec![("file.bin".to_string(), sha256_hex(b"abc"))]);
+        assert_eq!(fs::read(d.join("file.bin")).unwrap(), b"abc");
+        assert!(gaps[0] >= std::time::Duration::from_secs(1), "asked again after {:?}", gaps[0]);
+    }
+
+    #[cfg(feature = "http")]
+    #[test]
+    fn a_busy_host_without_retry_after_is_asked_again_after_growing_waits() {
+        let busy = answer("503 Service Unavailable", "", "");
+        let Fetched { got, gaps, dir: d } =
+            fetched(vec![busy.clone(), busy, answer("200 OK", "", "abc")], QUICK, "backoff");
+        got.unwrap();
+        assert_eq!(fs::read(d.join("file.bin")).unwrap(), b"abc");
+        assert!(gaps[0] >= QUICK.first && gaps[1] >= QUICK.first * 2, "asked again after {gaps:?}");
+    }
+
+    #[cfg(feature = "http")]
+    #[test]
+    fn a_retry_after_past_the_cap_waits_the_cap() {
+        let retry = Retry { cap: std::time::Duration::from_millis(300), ..QUICK };
+        let busy = answer("429 Too Many Requests", "Retry-After: 3600\r\n", "");
+        let Fetched { got, gaps, .. } = fetched(vec![busy, answer("200 OK", "", "abc")], retry, "cap");
+        got.unwrap();
+        assert!(gaps[0] >= retry.cap && gaps[0] < std::time::Duration::from_secs(3), "asked again after {:?}", gaps[0]);
+    }
+
+    #[cfg(feature = "http")]
+    #[test]
+    fn a_host_that_keeps_refusing_fails_after_the_last_try_and_leaves_no_file() {
+        let busy = answer("429 Too Many Requests", "", "");
+        let Fetched { got, gaps, dir: d } = fetched(vec![busy.clone(), busy.clone(), busy], QUICK, "refusing");
+        let e = got.unwrap_err();
+        assert!(e.contains("/resolve/abc/file.bin") && e.ends_with("http status: 429 on each of 3 tries"), "{e}");
+        assert_eq!(gaps.len(), 2, "three requests in all");
+        assert_eq!(fs::read_dir(&d).unwrap().count(), 0, "no file is left");
+    }
+
+    #[cfg(feature = "http")]
+    #[test]
+    fn any_other_status_fails_at_once() {
+        let Fetched { got, gaps, dir: d } = fetched(vec![answer("404 Not Found", "", "")], QUICK, "not-found");
+        let e = got.unwrap_err();
+        assert!(e.ends_with("/resolve/abc/file.bin: http status: 404"), "{e}");
+        assert!(gaps.is_empty());
+        assert_eq!(fs::read_dir(&d).unwrap().count(), 0, "no file is left");
     }
 }
