@@ -323,9 +323,9 @@ fn a_number_that_ends_its_phrase_is_the_day_to_count_from() {
 
 /// Every unit of the English time lexicon after `the` and a number
 /// makes the number a length, also the ones the unit grammar does not
-/// list (`mins`, `secs`, `hrs`, `wk`, `nights`, `fortnight`, `weekend`,
-/// `quarters`, `decade`, `centuries`). A year before an event keeps its
-/// bound.
+/// list (`mins`, `secs`, `hrs`, `wk`, `nights`, `fortnight`, `weekends`,
+/// `quarters`, `decade`, `centuries`). A year before an event, or before
+/// one weekend or quarter, keeps its bound.
 #[test]
 fn the_before_a_number_and_any_time_unit_is_a_length() {
     check(
@@ -380,10 +380,10 @@ fn the_before_a_number_and_any_time_unit_is_a_length() {
                 &["1500 weekdays|None|P1500WD"],
             ),
             (
-                "after the 1500 weekend",
-                (&["after the 1500 weekend|Gt|P1500WE"], ""),
-                (&["1500 weekend|P1500WE"], ""),
-                &["1500 weekend|None|P1500WE"],
+                "after the 1500 weekends",
+                (&["after the 1500 weekends|Gt|P1500WE"], ""),
+                (&["1500 weekends|P1500WE"], ""),
+                &["1500 weekends|None|P1500WE"],
             ),
             (
                 "after the 1500 quarters",

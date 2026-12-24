@@ -173,7 +173,6 @@ fn the_before_a_number_and_a_time_unit_reads_a_length() {
         ("before the 2000 mins mark", &[("2000 mins", Plain)], &[("before the 2000 mins", Lt)]),
         ("after the 1500 hrs", &[("1500 hrs", Plain)], &[("after the 1500 hrs", Gt)]),
         ("since the 2000 fortnight", &[("2000 fortnight", Plain)], &[("since the 2000 fortnight", Gte)]),
-        ("before the 2000 weekend", &[("2000 weekend", Plain)], &[("before the 2000 weekend", Lt)]),
         // Time units the time lexicon spells and the unit grammar does not.
         ("before the 2000 mins", &[("2000 mins", Plain)], &[("before the 2000 mins", Lt)]),
         ("since the 1500 secs", &[("1500 secs", Plain)], &[("since the 1500 secs", Gte)]),
@@ -187,7 +186,7 @@ fn the_before_a_number_and_a_time_unit_reads_a_length() {
     ]);
 }
 
-/// A singular time noun, or capitals with another common sense, after a
+/// One weekend or quarter, or capitals with another common sense, after a
 /// year or a date is no unit: the date keeps its bound on both paths.
 #[test]
 fn the_before_a_date_and_a_noun_keeps_its_bound() {
@@ -195,8 +194,11 @@ fn the_before_a_date_and_a_noun_keeps_its_bound() {
     use Relation::{After, Before};
     check(&[
         ("after the 2016 quarter results", &[("after the 2016", After)], &[("after the 2016", Gte)]),
-        ("after the 2019 decade", &[("after the 2019", After)], &[("after the 2019", Gte)]),
-        ("before the 2023 fortnight", &[("before the 2023", Before)], &[("before the 2023", Lt)]),
+        (
+            "before the 2000 weekend",
+            &[("before the 2000", Before), ("weekend", Relation::None)],
+            &[("before the 2000", Lt), ("weekend", QueryComparisonOp::Range)],
+        ),
         (
             "tickets before the 2025 weekend sale",
             &[("before the 2025", Before), ("weekend", Relation::None)],
