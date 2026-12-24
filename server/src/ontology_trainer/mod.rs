@@ -4,11 +4,12 @@
 #![cfg(feature = "full")]
 
 mod convert;
+mod keep;
 mod typed_ingest;
 mod typed_tokens;
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use tonic::{Request, Response, Status};
 use turbo::TURBO_TASK_EMBED;
@@ -35,11 +36,20 @@ use crate::sink::SinkReceiver;
 use crate::state::State;
 use crate::status::to_status;
 
+pub(crate) use keep::Keeper;
+use keep::SnapshotFile;
+
 const MAX_STORED_REVISIONS: usize = 64;
 
 struct RuntimeInner {
     store: VocabularyEvidenceStore,
-    snapshot_file: Option<PathBuf>,
+    /// Whether the store changed since its file was last written. Without a
+    /// file nothing reads it.
+    unsaved: bool,
+    /// Why the last save failed.
+    snapshot_error: Option<String>,
+    /// Why the last automatic training run failed.
+    auto_train_error: Option<String>,
     revisions: Vec<(OntologyRevision, ConceptEmbeddingSet)>,
     auto_train_interval: u64,
     auto_train_model: Option<String>,
@@ -53,14 +63,16 @@ struct RuntimeInner {
 /// and generated [`OntologyRevision`] history.
 pub struct OntologyTrainerRuntime {
     inner: Mutex<RuntimeInner>,
+    /// Where the store is kept; `None` keeps it in memory only.
+    file: Option<SnapshotFile>,
 }
 
 impl OntologyTrainerRuntime {
     /// Opens or initializes an [`OntologyTrainerRuntime`], loading an existing
     /// `evidence.tevs` binary snapshot when `dir` is provided and already contains one.
     pub(crate) fn open(dir: Option<&PathBuf>) -> Result<Arc<Self>, String> {
-        let snapshot_file = dir.map(|d| d.join("evidence.tevs"));
-        let store = match &snapshot_file {
+        let path = dir.map(|d| d.join("evidence.tevs"));
+        let store = match &path {
             Some(path) if path.is_file() => {
                 VocabularyEvidenceStore::load_from_path(path).map_err(|e| format!("ontology evidence store: {e}"))?
             }
@@ -77,7 +89,9 @@ impl OntologyTrainerRuntime {
         Ok(Arc::new(Self {
             inner: Mutex::new(RuntimeInner {
                 store,
-                snapshot_file,
+                unsaved: false,
+                snapshot_error: None,
+                auto_train_error: None,
                 revisions: Vec::new(),
                 auto_train_interval: 0,
                 auto_train_model: None,
@@ -85,18 +99,22 @@ impl OntologyTrainerRuntime {
                 auto_train_seed: None,
                 last_auto_train_docs: docs,
             }),
+            file: path.map(SnapshotFile::new),
         }))
+    }
+
+    fn lock(&self) -> MutexGuard<'_, RuntimeInner> {
+        self.inner.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Ingests an accepted `DocumentSinkItem` into the vocabulary evidence store
     /// and runs an automatic snapshot training pass if `auto_train_document_interval` is reached.
+    /// The store's file is written by [`Keeper`], never here.
     pub(crate) fn ingest_sink_item(&self, state: &State, item: &DocumentSinkItem) {
         let auto_job = {
-            let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            let mut guard = self.lock();
             typed_ingest::ingest_sink_item(&mut guard.store, item);
-            if let Some(path) = &guard.snapshot_file {
-                let _ = guard.store.save_to_path(path);
-            }
+            guard.unsaved = true;
             let docs = guard.store.documents_ingested();
             if guard.auto_train_interval > 0
                 && docs >= guard.last_auto_train_docs.saturating_add(guard.auto_train_interval)
@@ -109,12 +127,25 @@ impl OntologyTrainerRuntime {
                 None
             }
         };
+        if let Some(file) = &self.file {
+            file.wake();
+        }
 
         if let Some((snapshot, model_name, mut cfg, seed)) = auto_job {
             cfg.revision_id = Some(format!("auto-rev-snap-{}", snapshot.snapshot_version));
-            if let Ok((rev, emb)) = execute_training(state, &model_name, &cfg, seed.as_ref(), &snapshot) {
-                let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-                push_revision(&mut guard.revisions, rev, emb);
+            let trained = execute_training(state, &model_name, &cfg, seed.as_ref(), &snapshot);
+            let mut guard = self.lock();
+            match trained {
+                Ok((rev, emb)) => {
+                    push_revision(&mut guard.revisions, rev, emb);
+                    guard.auto_train_error = None;
+                }
+                Err(e) => {
+                    if guard.auto_train_error.as_ref() != Some(&e.message) {
+                        eprintln!("turbo-kserve: automatic ontology training failed: {}", e.message);
+                    }
+                    guard.auto_train_error = Some(e.message);
+                }
             }
         }
     }
@@ -143,6 +174,8 @@ impl OntologyTrainerRuntime {
             revisions_count: guard.revisions.len() as u64,
             latest_revision_id: guard.revisions.last().map(|(r, _)| r.revision_id.clone()),
             auto_train_document_interval: guard.auto_train_interval,
+            snapshot_error: guard.snapshot_error.clone(),
+            auto_train_error: guard.auto_train_error.clone(),
         }
     }
 }
@@ -218,22 +251,26 @@ impl TurboOntologyTrainerService for OntologyTrainerService {
             )));
         }
 
-        let mut guard = self.runtime.inner.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(pii) = new_pii {
-            guard.store.set_pii_filter(pii).map_err(|e| plain(convert::map_trainer_error(e, 1)))?;
+        {
+            let mut guard = self.runtime.lock();
+            guard.unsaved = true;
+            if let Some(pii) = new_pii {
+                guard.store.set_pii_filter(pii).map_err(|e| plain(convert::map_trainer_error(e, 1)))?;
+            }
+            if let Some(lang) = &req.default_language {
+                guard.store.set_default_language(lang).map_err(|e| plain(convert::map_trainer_error(e, 2)))?;
+            }
+            guard.auto_train_interval = req.auto_train_document_interval;
+            guard.auto_train_model = req.auto_train_model.map(|s| s.trim().to_owned());
+            guard.auto_train_config = auto_cfg;
+            guard.auto_train_seed = auto_seed;
+            guard.auto_train_error = None;
+            guard.last_auto_train_docs = guard.store.documents_ingested();
         }
-        if let Some(lang) = &req.default_language {
-            guard.store.set_default_language(lang).map_err(|e| plain(convert::map_trainer_error(e, 2)))?;
-        }
-        guard.auto_train_interval = req.auto_train_document_interval;
-        guard.auto_train_model = req.auto_train_model.map(|s| s.trim().to_owned());
-        guard.auto_train_config = auto_cfg;
-        guard.auto_train_seed = auto_seed;
-        guard.last_auto_train_docs = guard.store.documents_ingested();
-        if let Some(path) = &guard.snapshot_file {
-            let _ = guard.store.save_to_path(path);
-        }
-        let status = OntologyTrainerRuntime::status_snapshot(&guard);
+        // Saved before the answer: a filter turned back on stays on when the
+        // server is killed right after.
+        self.runtime.save_off_thread().await;
+        let status = OntologyTrainerRuntime::status_snapshot(&self.runtime.lock());
         Ok(Response::new(ConfigureOntologyEvidenceResponse { status: Some(status) }))
     }
 
@@ -241,7 +278,7 @@ impl TurboOntologyTrainerService for OntologyTrainerService {
         &self,
         _: Request<GetVocabularyEvidenceStatusRequest>,
     ) -> Reply<GetVocabularyEvidenceStatusResponse> {
-        let guard = self.runtime.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let guard = self.runtime.lock();
         let status = OntologyTrainerRuntime::status_snapshot(&guard);
         Ok(Response::new(GetVocabularyEvidenceStatusResponse { status: Some(status) }))
     }
@@ -275,7 +312,7 @@ impl TurboOntologyTrainerService for OntologyTrainerService {
         };
 
         let snapshot = {
-            let guard = self.runtime.inner.lock().unwrap_or_else(|e| e.into_inner());
+            let guard = self.runtime.lock();
             guard.store.snapshot()
         };
 
@@ -299,7 +336,7 @@ impl TurboOntologyTrainerService for OntologyTrainerService {
                     &emb,
                 )?;
             }
-            let mut guard = runtime.inner.lock().unwrap_or_else(|e| e.into_inner());
+            let mut guard = runtime.lock();
             push_revision(&mut guard.revisions, rev.clone(), emb.clone());
             Ok((rev, emb))
         })
@@ -317,7 +354,7 @@ impl TurboOntologyTrainerService for OntologyTrainerService {
         &self,
         _: Request<ListOntologyRevisionsRequest>,
     ) -> Reply<ListOntologyRevisionsResponse> {
-        let guard = self.runtime.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let guard = self.runtime.lock();
         let revisions = guard
             .revisions
             .iter()
@@ -345,7 +382,7 @@ impl TurboOntologyTrainerService for OntologyTrainerService {
         if target.is_empty() {
             return Err(plain(Failure::new(TURBO_E_INVALID_ARGUMENT, 1, "revision_id is required")));
         }
-        let guard = self.runtime.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let guard = self.runtime.lock();
         let Some((rev, emb)) = guard.revisions.iter().find(|(r, _)| r.revision_id == target) else {
             return Err(plain(Failure::new(
                 TURBO_E_BUNDLE_NOT_FOUND,

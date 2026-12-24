@@ -20,6 +20,8 @@ mod common;
 mod deleted_spans;
 #[path = "ontology_trainer_served/helpers.rs"]
 mod helpers;
+#[path = "ontology_trainer_served/kept_store.rs"]
+mod kept_store;
 #[path = "ontology_trainer_served/refused_configure.rs"]
 mod refused_configure;
 #[path = "ontology_trainer_served/round2_regressions.rs"]

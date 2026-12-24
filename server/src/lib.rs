@@ -142,6 +142,8 @@ pub struct Server {
     workbench: Option<turbo_web::Demo>,
     #[cfg(feature = "full")]
     sink: Option<Arc<SinkForwarder>>,
+    #[cfg(feature = "full")]
+    ontology: ontology_trainer::Keeper,
     tracer: Option<otel::TracerHandle>,
 }
 
@@ -350,7 +352,7 @@ impl Server {
         #[cfg(feature = "full")]
         let ontology = TurboOntologyTrainerServiceServer::new(ontology_trainer::OntologyTrainerService {
             state: state.clone(),
-            runtime: ontology_runtime,
+            runtime: Arc::clone(&ontology_runtime),
             admin: serve.admin,
         })
         .max_decoding_message_size(max_message_bytes)
@@ -425,6 +427,8 @@ impl Server {
             workbench,
             #[cfg(feature = "full")]
             sink,
+            #[cfg(feature = "full")]
+            ontology: ontology_trainer::Keeper::start(ontology_runtime),
             tracer: tracer_handle,
         })
     }

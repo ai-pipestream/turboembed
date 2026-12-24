@@ -132,6 +132,8 @@ itself.
 | `--zoo` | Zoo mode (docs/grpc-catalog.md, Zoo mode): any caller records an acceptance and installs, a `ReadModelFile` of a permitted artifact not yet installed fetches it first, and the server may start with zero models. Needs `--catalog-dir`. | Off. |
 | `--catalog-prefetch permissive` | Install every permissive artifact in the background at start (docs/grpc-catalog.md, Prefetch). Needs `--catalog-dir`. | Off. |
 | `--training-dir PATH` | The directory static models are trained into, one sealed bundle per child, made when it does not exist (docs/grpc-training.md). | No training directory: every training call but `ListTeachers`, `TrainComponent` and a `StreamingTraining` component job refuses with `UNIMPLEMENTED`. |
+| `--ontology-trainer-sink` | Serve `TurboSinkService.StreamDocuments` on this port and capture vocabulary evidence from the documents that arrive, for `TurboOntologyTrainerService` to train on (docs/entity-graph.md, Vocabulary capture and ontology training). | Off: the store stays empty and `StreamDocuments` answers `UNIMPLEMENTED`. |
+| `--ontology-trainer-dir PATH` | The directory the vocabulary evidence is kept in, made when it does not exist; a server started again on it has the evidence back (docs/entity-graph.md, Feeding and keeping the store). | Evidence is held in memory and gone when the server stops. |
 | `--sink-endpoint URI` | Forward every document an `AnalyzeStream` completes to the `TurboSinkService` at this address, such as `http://sink:8081` (docs/grpc-sink.md). | No forwarding. |
 | `--sink-queue-items N` | The most documents waiting for the sink; one more is dropped and counted. Needs `--sink-endpoint`. | 1024. |
 | `--sink-queue-bytes N` | The most encoded bytes waiting for the sink. Needs `--sink-endpoint`. | 64 MiB. |
@@ -295,6 +297,8 @@ twice; `TURBO_KSERVE_MODELS` lists every model in one.
 | `TURBO_KSERVE_CATALOG_PREFETCH` | `--catalog-prefetch` |
 | `TURBO_KSERVE_ZOO` | `--zoo` (`1`, `true`, `yes`, `0`, `false`, `no`) |
 | `TURBO_KSERVE_TRAINING_DIR` | `--training-dir` |
+| `TURBO_KSERVE_ONTOLOGY_TRAINER_SINK` | `--ontology-trainer-sink` (`1`, `true`, `yes`, `0`, `false`, `no`) |
+| `TURBO_KSERVE_ONTOLOGY_TRAINER_DIR` | `--ontology-trainer-dir` |
 | `TURBO_KSERVE_SINK_PII_OUTPUT` | `--sink-pii-output` |
 | `TURBO_KSERVE_PII_OUTPUT_ALLOW` | `--pii-output-allow` |
 | `TURBO_KSERVE_PII_GRANTS` | `--pii-grant`, one or more values separated by `;` |

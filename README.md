@@ -303,6 +303,7 @@ these services on one port ([grpc.md](docs/grpc.md),
 | `turbo.training.v1.TurboCatalogService` | `server/proto/turbo_training.proto` | the model zoo catalog, installed models, licence acceptance and streamed installs ([grpc-catalog.md](docs/grpc-catalog.md)) |
 | `turbo.training.v1.TurboTrainingService` | `server/proto/turbo_training.proto` | static models distilled from a served encoder and served once sealed, and classical components trained from streamed samples ([grpc-training.md](docs/grpc-training.md)) |
 | `turbo.vocabulary.v1.TurboVocabularyService` | `server/proto/turbo_vocabulary.proto` | dictionary import, corpus vocabulary learning and download ([grpc-vocabulary.md](docs/grpc-vocabulary.md)) |
+| `turbo.ontology.v1.TurboOntologyTrainerService` | `server/proto/turbo_ontology.proto` | vocabulary evidence captured from analyzed documents, and SKOS ontology revisions with concept embeddings trained over it ([entity-graph.md](docs/entity-graph.md)) |
 | `grpc.health.v1.Health` | `server/proto/health.proto` | standard gRPC health checks |
 
 With `--sink-endpoint`, the server is a client of
@@ -311,9 +312,10 @@ streams every document an analysis stream completes to the sink at that
 address through a bounded queue (`--sink-queue-items`,
 `--sink-queue-bytes`), with `--sink-documents` the complete graph of
 every progressive analysis too, and with `--sink-typed-offsets` each
-graph's typed projection. The receiving side of that service is in the
-`turbo-kserve` library for programs that embed the server and want to
-accept documents themselves; the `turbo-kserve` binary does not serve it
+graph's typed projection. With `--ontology-trainer-sink` the server
+serves that sink itself and captures vocabulary evidence from what
+arrives. The `turbo-kserve` library serves it for programs that embed the
+server and want to accept documents themselves
 ([grpc-sink.md](docs/grpc-sink.md)).
 
 Calls that change server state (bundle loading and unloading, index

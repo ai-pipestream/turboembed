@@ -1,6 +1,7 @@
 //! Incremental, versioned [`VocabularyEvidenceStore`] and entry mutation helpers.
 
 use std::collections::BTreeMap;
+use std::io::Write;
 use std::path::Path;
 
 use turbo_analysis::Document;
@@ -204,7 +205,12 @@ impl VocabularyEvidenceStore {
 
     /// Atomically writes the binary store snapshot to `path`.
     pub fn save_to_path(&self, path: &Path) -> Result<(), TrainerError> {
-        let bytes = self.encode_snapshot();
+        Self::write_snapshot(path, &self.encode_snapshot())
+    }
+
+    /// Writes the bytes of an [`Self::encode_snapshot`] to `path`, synced under
+    /// another name first: `path` holds the old snapshot or the whole new one.
+    pub fn write_snapshot(path: &Path, bytes: &[u8]) -> Result<(), TrainerError> {
         if let Some(parent) = path.parent()
             && !parent.as_os_str().is_empty()
         {
@@ -212,7 +218,8 @@ impl VocabularyEvidenceStore {
                 .map_err(|e| TrainerError::Io { path: parent.display().to_string(), detail: e.to_string() })?;
         }
         let tmp = path.with_extension("tevs.tmp");
-        std::fs::write(&tmp, &bytes)
+        std::fs::File::create(&tmp)
+            .and_then(|mut f| f.write_all(bytes).and_then(|()| f.sync_all()))
             .map_err(|e| TrainerError::Io { path: tmp.display().to_string(), detail: e.to_string() })?;
         std::fs::rename(&tmp, path)
             .map_err(|e| TrainerError::Io { path: path.display().to_string(), detail: e.to_string() })

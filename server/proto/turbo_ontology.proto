@@ -191,6 +191,13 @@ message VocabularyEvidenceStatus {
   uint64 revisions_count = 5;
   optional string latest_revision_id = 6;
   uint64 auto_train_document_interval = 7;
+  // Why the store's file could not be written last time. The evidence stays in
+  // memory and the write is tried again. Absent after a write that succeeded,
+  // and on a server that keeps the store in memory only.
+  optional string snapshot_error = 8;
+  // Why the last automatic training run made no revision. Absent when it made
+  // one, and until the first run after ConfigureOntologyEvidence.
+  optional string auto_train_error = 9;
 }
 
 message ConfigureOntologyEvidenceResponse {

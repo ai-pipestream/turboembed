@@ -191,6 +191,38 @@ optional live registration into `ConceptSchemes`), and lists or fetches stored
 revisions and `ConceptEmbeddingSet` vectors (`ListOntologyRevisions`,
 `GetOntologyRevision`).
 
+### Feeding and keeping the store
+
+One server analyzes and another captures. The second serves the document sink
+and is where the ontology calls go:
+
+```
+turbo-kserve --listen 0.0.0.0:8082 --admin --model bundle=/models/nomic,device=cuda:0,sessions=1 \
+  --ontology-trainer-sink --ontology-trainer-dir /data/ontology
+turbo-kserve --listen 0.0.0.0:8081 --model bundle=/models/ner,device=cuda:0,sessions=4 \
+  --sink-endpoint http://trainer:8082
+```
+
+Every document the first server completes on an `AnalyzeStream` call reaches
+the store, and with `--sink-documents` those of `AnalyzeDocumentProgressive`
+too (docs/grpc-sink.md). A document whose text was withheld for PII adds
+nothing.
+
+With `--ontology-trainer-dir` the store is kept in `evidence.tevs` there. The
+file is the whole store, about half a kilobyte a term, so documents do not
+write it. One task does, at most once a second and for at most a twentieth of
+the time, however large the store is. `ConfigureOntologyEvidence` saves before
+it answers, and a server that stops saves last. A server that is killed loses
+the documents that came in since the last save. When the file cannot be
+written, `VocabularyEvidenceStatus.snapshot_error` says why, the server logs
+it, and the write is tried again; the documents stay in memory meanwhile.
+
+The file holds the evidence, the PII filter and the default language. The
+trained revisions and the automatic training settings are in memory only: fetch
+a revision to keep it, and send `ConfigureOntologyEvidence` again after a
+restart. An automatic run that fails puts its reason in
+`VocabularyEvidenceStatus.auto_train_error`.
+
 `analysis/entity-linker/tests/ontology_vocabulary_eval.rs` holds out 8 of 20
 SKOS concepts plus 4 seed `skos:altLabel`s across a 20-document clean-energy
 and grid-telemetry corpus and compares text-only evidence against full analysis
