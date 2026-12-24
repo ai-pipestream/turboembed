@@ -1,0 +1,146 @@
+//! The words that belong to a clock and stand after it: its time zone
+//! and how exact it is. `at 5pm EST a week ago` and `at 5pm exactly a
+//! week ago` name the same day as `at 5pm a week ago`, so these words
+//! do not part a clock from the offset that follows it.
+
+use turbo_grammar::time::zone::{self, Region};
+
+/// The words of `gap`, the text after a clock, without the ones that
+/// belong to the clock: a time zone in any spelling the grammar reads
+/// (`EST`, `utc`, `UTC+2`, `Central European time`), also in brackets,
+/// between commas or as a pair (`EST/EDT`); a region or `local` before
+/// `time`; and a word on how exact the clock is (`sharp`, `o'clock`,
+/// `exactly`, `or so`).
+pub(super) fn after_clock(gap: &str) -> &str {
+    let wraps = |c: char| c.is_whitespace() || matches!(c, '(' | '[' | ')' | ']' | ',' | '/');
+    let mut pos = 0;
+    loop {
+        let rest = gap[pos..].trim_start_matches(wraps);
+        let at = gap.len() - rest.len();
+        if rest.is_empty() {
+            return rest;
+        }
+        pos = match zone::at(gap, at, Region::Unspecified) {
+            Some(found) if found.end > at => found.end,
+            _ => match phrase(rest) {
+                Some(len) => at + len,
+                None => return rest,
+            },
+        };
+    }
+}
+
+/// The byte length of the clock's own words at the start of `rest`.
+fn phrase(rest: &str) -> Option<usize> {
+    let mut ends = Vec::with_capacity(3);
+    let mut words = Vec::with_capacity(3);
+    for word in rest.split_whitespace().take(3) {
+        ends.push(word.as_ptr() as usize - rest.as_ptr() as usize + word.len());
+        let bare = word.trim_matches(|c: char| !c.is_alphanumeric() && c != '\'' && c != '\u{2019}');
+        words.push(bare.to_lowercase().replace('\u{2019}', "'"));
+    }
+    let word = |i: usize| words.get(i).map_or("", String::as_str);
+    let region = |w: &str| {
+        matches!(
+            w,
+            "local"
+                | "pacific"
+                | "mountain"
+                | "central"
+                | "eastern"
+                | "western"
+                | "atlantic"
+                | "british"
+                | "irish"
+                | "european"
+                | "standard"
+                | "daylight"
+                | "summer"
+                | "winter"
+        )
+    };
+    let count = if region(word(0)) && region(word(1)) && word(2) == "time"
+        || (word(0), word(1), word(2)) == ("on", "the", "dot")
+    {
+        3
+    } else if region(word(0)) && word(1) == "time"
+        || matches!((word(0), word(1)), ("hora", "local") | ("lokale", "tijd") | ("or", "so") | ("en", "punto"))
+    {
+        2
+    } else if matches!(
+        word(0),
+        "sharp"
+            | "o'clock"
+            | "exactly"
+            | "precisely"
+            | "approx"
+            | "approximately"
+            | "ish"
+            | "hrs"
+            | "precies"
+            | "ongeveer"
+            | "exactamente"
+            | "aproximadamente"
+    ) || rest.split_whitespace().next() == Some("Z")
+    {
+        1
+    } else {
+        return None;
+    };
+    Some(ends[count - 1])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::after_clock;
+
+    #[test]
+    fn the_clocks_own_words_are_set_aside() {
+        for gap in [
+            " EST ",
+            " utc ",
+            " UTC+2 ",
+            " GMT-5 ",
+            " Central European time ",
+            " EST/EDT ",
+            " EST, ",
+            ", EST, ",
+            " (EST) ",
+            " [UTC] ",
+            " British Summer Time ",
+            " Z ",
+            " hora local ",
+            " lokale tijd ",
+            " o'clock ",
+            " o\u{2019}clock ",
+            " exactly ",
+            " approx ",
+            " or so ",
+            "-ish ",
+            " on the dot ",
+            " hrs ",
+            " precies ",
+            " sharp EST ",
+            " EST sharp ",
+            " local time ",
+            " Pacific time ",
+            " en punto ",
+            " ",
+            "",
+        ] {
+            assert_eq!(after_clock(gap), "", "{gap:?}");
+        }
+        for (gap, rest) in [
+            (" EST at ", "at "),
+            (" meeting ", "meeting "),
+            (" EST meeting ", "meeting "),
+            (" response time ", "response time "),
+            (" est. sales ", ". sales "),
+            (" or EST ", "or EST "),
+            (" (meeting) ", "meeting) "),
+            (" on the ", "on the "),
+        ] {
+            assert_eq!(after_clock(gap), rest, "{gap:?}");
+        }
+    }
+}

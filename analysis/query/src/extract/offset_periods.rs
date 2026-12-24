@@ -160,29 +160,6 @@ fn joined(gap: &str, comma: bool) -> bool {
     })
 }
 
-/// The gap after a clock without the words that belong to the clock: a
-/// time zone written as an abbreviation in capitals (`5pm EST`), a
-/// region or `local` before `time` (`9am Pacific time`), or `sharp`.
-fn after_clock(gap: &str) -> &str {
-    let mut rest = gap.trim_start();
-    loop {
-        let (word, tail) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
-        let (next, after) = tail.trim_start().split_once(char::is_whitespace).unwrap_or((tail.trim_start(), ""));
-        let zone = (2..=5).contains(&word.len()) && word.bytes().all(|b| b.is_ascii_uppercase());
-        let region = matches!(
-            word.to_lowercase().as_str(),
-            "local" | "pacific" | "mountain" | "central" | "eastern" | "atlantic" | "standard" | "daylight"
-        ) && next.eq_ignore_ascii_case("time");
-        if region {
-            rest = after.trim_start();
-        } else if zone || word.eq_ignore_ascii_case("sharp") {
-            rest = tail.trim_start();
-        } else {
-            return rest;
-        }
-    }
-}
-
 /// Gives each selected offset in `offsets` its reading: the period it
 /// lands in, or the day it lands on when another time filter is joined
 /// to it, which is then read with that day, or when the word before it
@@ -230,7 +207,7 @@ pub(super) fn settle(src: &str, filters: &mut [QueryFilter], offsets: &[Offset])
         // (`christmas 2 years ago`) is its own filter.
         let before = i.checked_sub(1).map(|p| &filters[p]).is_some_and(|prev| {
             let gap = &src[prev.span.end.min(span.start) as usize..span.start as usize];
-            let gap = if clock(prev) { after_clock(gap) } else { gap };
+            let gap = if clock(prev) { super::offset_clock_tail::after_clock(gap) } else { gap };
             prev.span.end <= span.start
                 && within_a_day(prev)
                 && (clock(prev) || !gap.trim().is_empty())

@@ -73,6 +73,53 @@ fn a_zone_after_the_clock_keeps_the_day_of_the_offset() {
     }
 }
 
+/// Every spelling of a zone, and a word on how exact the clock is.
+#[test]
+fn a_zone_in_any_spelling_or_an_exactness_word_keeps_the_day() {
+    let week = [
+        "at 5pm utc a week ago",
+        "at 5pm est a week ago",
+        "5pm UTC+2 a week ago",
+        "at 5pm GMT-5 a week ago",
+        "at 5pm Central European time a week ago",
+        "at 5pm EST/EDT a week ago",
+        "at 5pm EST, a week ago",
+        "at 5pm, EST, a week ago",
+        "at 5pm (EST) a week ago",
+        "at 5pm [UTC] a week ago",
+        "at 5pm British Summer Time a week ago",
+        "at 5pm Z a week ago",
+        "at 5 o'clock a week ago",
+        "at 5pm exactly a week ago",
+        "at 5pm approx a week ago",
+        "at 5pm or so a week ago",
+        "at 5pm-ish a week ago",
+        "at 5pm on the dot a week ago",
+        "at 17:00 hrs a week ago",
+    ];
+    for query in week {
+        let end = local("2026-07-07").map(|s| s + 86_400);
+        let found = offset("en", query, "a week ago");
+        assert_eq!(found, (TimeKind::Date, local("2026-07-07"), end, TimeGrain::Day), "{query}");
+    }
+    for (language, query, surface, day) in [
+        ("en", "at 5pm utc 3 weeks ago", "3 weeks ago", "2026-06-23"),
+        ("en", "at 5pm (EST) 3 weeks ago", "3 weeks ago", "2026-06-23"),
+        ("en", "at 5pm exactly 3 months ago", "3 months ago", "2026-04-14"),
+        ("es", "a las 17:00 (UTC) hace un mes", "hace un mes", "2026-06-14"),
+        ("es", "a las 17:00 hora local hace un mes", "hace un mes", "2026-06-14"),
+        ("es", "a las 17:00 hora local hace 3 meses", "hace 3 meses", "2026-04-14"),
+        ("nl", "om 17:00 (CET) een maand geleden", "een maand geleden", "2026-06-14"),
+        ("nl", "om 17:00 lokale tijd een maand geleden", "een maand geleden", "2026-06-14"),
+        ("nl", "om 5 uur precies een maand geleden", "een maand geleden", "2026-06-14"),
+        ("nl", "om 17:00 (CET) 3 maanden geleden", "3 maanden geleden", "2026-04-14"),
+    ] {
+        let end = local(day).map(|s| s + 86_400);
+        let found = offset(language, query, surface);
+        assert_eq!(found, (TimeKind::Date, local(day), end, TimeGrain::Day), "{language} {query}");
+    }
+}
+
 #[test]
 fn another_word_after_the_clock_leaves_the_period() {
     for (query, surface, start, end) in [
@@ -81,6 +128,9 @@ fn another_word_after_the_clock_leaves_the_period() {
         ("at 5pm EST meeting 3 weeks ago", "3 weeks ago", "2026-06-22", "2026-06-29"),
         ("at 5pm est. sales 3 months ago", "3 months ago", "2026-04-01", "2026-05-01"),
         ("5pm or EST 3 weeks ago", "3 weeks ago", "2026-06-22", "2026-06-29"),
+        ("at 5pm (meeting) 3 weeks ago", "3 weeks ago", "2026-06-22", "2026-06-29"),
+        ("at 5pm exactly one meeting 3 weeks ago", "3 weeks ago", "2026-06-22", "2026-06-29"),
+        ("at 5pm on the agenda 3 weeks ago", "3 weeks ago", "2026-06-22", "2026-06-29"),
     ] {
         let found = offset("en", query, surface);
         assert_eq!((found.0, found.1, found.2), (TimeKind::DateRange, local(start), local(end)), "{query}");
