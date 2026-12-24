@@ -247,6 +247,11 @@ workflows="$(dirname "$workflow")"
 [[ $(grep -Fx -c '    branches: [develop]' "$workflows/compile.yml") == 1 ]]
 ! grep -E '^    if:' "$workflows/compile.yml" >/dev/null
 grep -Fx '        run: cargo check --locked --workspace --all-targets' "$workflows/compile.yml" >/dev/null
+# A newer full run on develop cancels the older one; main's hourly runs
+# never cancel each other.
+grep -Fx "  cancel-in-progress: \${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/develop' }}" "$workflow" >/dev/null
+# and a develop run cancelled that way files no tracked issue.
+job_if report-main-hourly | grep -F "(github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' && !cancelled())" >/dev/null
 # Each push to develop starts the full run, the same lanes as the hourly
 # run on main.
 grep -Fx '    branches: [develop]' "$workflows/develop.yml" >/dev/null

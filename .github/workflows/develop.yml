@@ -2,8 +2,8 @@ name: develop
 
 # Every push to develop runs all of ci.yml's lanes on it, the same lanes as
 # the hourly run on main: Linux, macOS and Windows. The run is started by
-# hand (workflow_dispatch), so ci.yml keeps one full-run path. Runs on
-# develop queue one at a time; a newer push replaces a run still waiting.
+# hand (workflow_dispatch), so ci.yml keeps one full-run path. A newer
+# push to develop cancels the run on the older commit, which it covers.
 on:
   push:
     branches: [develop]
