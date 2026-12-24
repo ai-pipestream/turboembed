@@ -1243,14 +1243,20 @@ where they choose a reading:
   `after` is a preposition before any word, so `or after` and `and after`
   bound only where the phrase ends: `2026 and after the merger` is the
   plain year, and `3pm or after 5pm` is `3pm` and `after 5pm`.
-- In an English query a bare counted offset names the period it lands
-  in: with a reference of 2026-07-14, `3 months ago` selects April 2026,
-  `in 3 months` October 2026, `3 weeks ago` the week of June 22 and `in
-  2 years` the year 2028, as `last month` and `next week` select whole
-  periods. An offset counted from a named day lands on one day (`2 weeks
-  from today`, `3 months before friday`), and a bound on an offset is
-  bound at its day (`since 3 months ago` starts on 2026-04-14). The
-  document grammar marks the day the offset lands on in every case.
+- In a query a bare counted offset names the period it lands in: with
+  a reference of 2026-07-14, `3 months ago` selects April 2026, `in 3
+  months` October 2026, `3 weeks ago` the week of June 22 and `in 2
+  years` the year 2028, as `last month` and `next week` select whole
+  periods. The count may be a word (`a month ago`, `three months ago`,
+  `in a week`), and the Spanish and Dutch offsets read the same way:
+  `hace 3 meses` and `3 maanden geleden` select April 2026, `en 3
+  semanas`, `over 3 weken` and `in 3 weken` the week of August 3. A
+  count of days lands on its day, as a compound count does (`3 months
+  and 2 days ago`). An offset counted from a named day lands on one day
+  (`2 weeks from today`, `3 months before friday`, `2 semanas desde
+  hoy`), and a bound on an offset is bound at its day (`since 3 months
+  ago` starts on 2026-04-14, `desde hace 3 meses` too). The document
+  grammar marks the day the offset lands on in every case.
 - In Spanish queries, bare `mañana` selects all of tomorrow.
   The hour in `hoy a las dos` selects 02:00 to 03:00 today just as
   `hoy a las 2` does. In `hoy a las dos personas`, the number counts

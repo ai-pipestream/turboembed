@@ -245,6 +245,7 @@ fn ordinal_mark_follows(src: &str, span: Span) -> bool {
 
 pub(super) fn extract_temporals(doc: &Document, pairs: &[super::day_pairs::Refusal]) -> Vec<QueryFilter> {
     let mut candidates: Vec<(u8, QueryFilter)> = Vec::new();
+    let mut offsets = Vec::new();
 
     let temp_key = Key::<Temporals>::DEFAULT;
     if let Some(temporals) = doc.get_key(&temp_key)
@@ -301,6 +302,11 @@ pub(super) fn extract_temporals(doc: &Document, pairs: &[super::day_pairs::Refus
         {
             let dutch = time_key.name == NL_TIMES;
             let english = time_key.name.is_empty();
+            let language = match (english, dutch) {
+                (true, _) => super::offset_periods::Language::English,
+                (_, true) => super::offset_periods::Language::Dutch,
+                _ => super::offset_periods::Language::Spanish,
+            };
             let ev = evidence_for(doc, &time_key);
             let view = times.spans.view();
             for (ix, raw_span) in times.spans.iter() {
@@ -380,6 +386,10 @@ pub(super) fn extract_temporals(doc: &Document, pairs: &[super::day_pairs::Refus
                     origin,
                     ambiguous: m.ambiguous,
                 };
+                let before = &doc.source()[..span.start as usize];
+                offsets.extend(
+                    super::offset_periods::landing_period(&surface, before, &m, language).map(|period| (span, period)),
+                );
                 // Reject failed ranges early so a valid endpoint can still
                 // win. A single date must first mask nested readings such
                 // as the bare year inside "30 de febrero de 2026".
@@ -414,6 +424,7 @@ pub(super) fn extract_temporals(doc: &Document, pairs: &[super::day_pairs::Refus
     });
     super::day_pairs::arbitrate(pairs, &mut candidates);
     let mut filters = select_non_overlapping(candidates);
+    super::offset_periods::widen(doc.source(), &mut filters, &offsets);
     // A bare `to date` adds no filter, and neither does `year to date`
     // after another kind of year the window hides from the grammar.
     filters.retain(|f| !bare_to_date(doc.source(), f) && !other_year_to_date(doc.source(), f));
