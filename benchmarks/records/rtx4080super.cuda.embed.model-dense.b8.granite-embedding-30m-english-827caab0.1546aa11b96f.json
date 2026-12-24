@@ -1,0 +1,97 @@
+{
+  "record_version": 1,
+  "recorded_at": "2026-12-24T22:30:16Z",
+  "machine": {
+    "arch": "rtx4080super",
+    "host_cpu": "AMD Ryzen 9 9950X3D 16-Core Processor",
+    "os": "linux"
+  },
+  "device": {
+    "backend": "cuda",
+    "kind": "DEVICE_GPU",
+    "name": "NVIDIA GeForce RTX 4080 SUPER",
+    "vendor": "NVIDIA",
+    "driver_version": "620.73.04, CUDA 13.5",
+    "runtime_version": "12.4",
+    "memory_total": 16769024000
+  },
+  "library": {
+    "version": "0.1.0",
+    "build": "0.1.0 cuda cpu",
+    "commit": "1546aa11b96fe37bb918130d07f738ca01fae901",
+    "pushed_to": [
+      "origin/claude/project-thread-blotbe"
+    ],
+    "settings": [
+      "TURBO_CUDA_TUNED=default",
+      "TURBO_CUDA_CHOICES=le256:qkv=kt/sk4,out=kt/sk4,ffn1=kt/sk4,ffn2=kt/sk4,attn=fma-tiled32,ln=separate;le1k:qkv=kt/sk4,out=kt/sk4,ffn1=kt/sk4,ffn2=kt/sk4,attn=fma-tiled,ln=separate;le4k:qkv=kt/sk4,out=kt/sk4,ffn1=kt/sk4,ffn2=kt/sk4,attn=fma-tiled,ln=separate;pool=groups;forced="
+    ]
+  },
+  "task": "TASK_EMBED",
+  "precision": "PRECISION_MODEL",
+  "compute_dtype": "DTYPE_F32",
+  "bundle": {
+    "model_id": "ibm-granite/granite-embedding-30m-english",
+    "revision": "1",
+    "manifest_sha256": "827caab05952b8bce4f2e7cb5324f15d96c5a397457d903696d0d3dc82c245fb",
+    "artifact_sha256": "59ad2a589f9608e3d37b963f1d03831fef0ff0a44dd67f965a389b7bb15a8f44",
+    "tokenizer_sha256": "33465117406b9007673e8ba283f7f1383d9b5094df947481af60eec94ed7d7bd"
+  },
+  "rows": {
+    "kind": "ROWS_DENSE",
+    "batch": 8,
+    "seq": 256,
+    "live_tokens": 2048,
+    "cases": [
+      8,
+      9,
+      8,
+      9,
+      8,
+      9,
+      8,
+      9
+    ],
+    "sha256": "fae86791e9977bd5ca12266d9f1208124ddac4f6380e5ae3605896db856ec5e9"
+  },
+  "timing": {
+    "warmup": 20,
+    "iterations": 200,
+    "p50_ms": 2.060581,
+    "p99_ms": 4.04351,
+    "mean_ms": 2.1713681900000004,
+    "min_ms": 1.921857,
+    "max_ms": 5.354706,
+    "rows_per_second": 3683.1150140436366,
+    "computed_tokens": 2048
+  },
+  "conformance": {
+    "rows": 8,
+    "min_cosine": 0.9999999999988487,
+    "max_abs_diff": 2.60770320892334e-7
+  },
+  "references": [
+    {
+      "name": "text-embeddings-inference",
+      "role": "end_to_end",
+      "pinned": "",
+      "version": "",
+      "commands": [],
+      "procedure": "",
+      "measured": null,
+      "not_run": "disabled on the command line (--no-tei)"
+    },
+    {
+      "name": "tensorrt",
+      "role": "kernel",
+      "pinned": "",
+      "version": "",
+      "commands": [],
+      "procedure": "",
+      "measured": null,
+      "not_run": "disabled on the command line (--no-tensorrt)"
+    }
+  ],
+  "speed_ratio": null,
+  "speed_reference": null
+}

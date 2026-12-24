@@ -1,0 +1,142 @@
+{
+  "record_version": 1,
+  "recorded_at": "2026-12-24T22:49:23Z",
+  "machine": {
+    "arch": "x86_64",
+    "host_cpu": "AMD Ryzen 9 9950X3D 16-Core Processor",
+    "os": "linux"
+  },
+  "device": {
+    "backend": "cpu",
+    "kind": "DEVICE_CPU",
+    "name": "AMD Ryzen 9 9950X3D 16-Core Processor",
+    "vendor": "AuthenticAMD",
+    "driver_version": "",
+    "runtime_version": "",
+    "memory_total": 130162577408
+  },
+  "library": {
+    "version": "0.1.0",
+    "build": "0.1.0 cuda cpu",
+    "commit": "1546aa11b96fe37bb918130d07f738ca01fae901",
+    "pushed_to": [
+      "origin/claude/project-thread-blotbe"
+    ],
+    "settings": [
+      "TURBO_CPU_THREADS=16"
+    ]
+  },
+  "task": "TASK_EMBED",
+  "precision": "PRECISION_MODEL",
+  "compute_dtype": "DTYPE_F32",
+  "bundle": {
+    "model_id": "BAAI/bge-small-en-v1.5",
+    "revision": "1",
+    "manifest_sha256": "d8a58c1a9c0c8b109c27defb28f7a10b0d18e216e336eb0e54a90a1cf0885989",
+    "artifact_sha256": "3c9f31665447c8911517620762200d2245a2518d6e7208acc78cd9db317e21ad",
+    "tokenizer_sha256": "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66"
+  },
+  "rows": {
+    "kind": "ROWS_DENSE",
+    "batch": 64,
+    "seq": 256,
+    "live_tokens": 16384,
+    "cases": [
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8,
+      8
+    ],
+    "sha256": "225b764afb9244d9191f43e7d4e0c5c8407c0ae5834260232ac42c4344abab65"
+  },
+  "timing": {
+    "warmup": 20,
+    "iterations": 200,
+    "p50_ms": 897.496644,
+    "p99_ms": 1286.2174770000001,
+    "mean_ms": 937.2381032400003,
+    "min_ms": 535.7283160000001,
+    "max_ms": 1353.964615,
+    "rows_per_second": 68.28570658303933,
+    "computed_tokens": 16384
+  },
+  "conformance": {
+    "rows": 8,
+    "min_cosine": 0.9999999999980735,
+    "max_abs_diff": 4.116445779800415e-7
+  },
+  "references": [
+    {
+      "name": "text-embeddings-inference",
+      "role": "end_to_end",
+      "pinned": "",
+      "version": "",
+      "commands": [],
+      "procedure": "",
+      "measured": null,
+      "not_run": "disabled on the command line (--no-tei)"
+    }
+  ],
+  "speed_ratio": null,
+  "speed_reference": null
+}
