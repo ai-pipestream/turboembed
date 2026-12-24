@@ -196,8 +196,10 @@ possessive of more than one is `mis` (`15 mi totales`, `15 mi recorridas`,
 `15 mi antes del lunes`). A listed word that ends in `s` and names one thing
 keeps the possessive (`en 2015 mi país`, `el 15 mi cumpleaños`). A gerund (`15
 mi corriendo`) follows no possessive either, and a number under a comparison is
-a measure whatever comes next (`> 15 mi máximo`, `más de 15 mi cerca de casa`),
-except four plain digits, which stay a year (`> 2015 mi familia`). A word on
+a measure whatever comes next (`> 15 mi máximo`, `más de 15 mi cerca de casa`,
+`como máximo 15 mi total`: a sign, `más de`, `menos de` and every comparison
+word the query filters read), except four plain digits, which stay a year
+(`> 2015 mi familia`). A word on
 the next line is no word after it. `in` before the second word of a Latin
 phrase is no inch (`15 in situ`, `in vitro`, `in itinere`) and stays the inch
 before any other word, as a listing writes it (`monitor 27 in curvo`).

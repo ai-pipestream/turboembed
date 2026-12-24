@@ -304,6 +304,18 @@ fn mi_and_in_before_a_word_are_no_amounts() {
             // no possessive. Four digits under a sign stay a year.
             ("> 15 mi máximo", (&["> 15 mi|Gt|15 mi"], "máximo"), (&["15 mi|15 mi"], "máximo"), &[]),
             ("al menos 15 mi total", (&["al menos 15 mi|Gte|15 mi"], "total"), (&["15 mi|15 mi"], "menos total"), &[]),
+            (
+                "como máximo 15 mi total",
+                (&["como máximo 15 mi|Lte|15 mi"], "total"),
+                (&["15 mi|15 mi"], "máximo total"),
+                &[],
+            ),
+            (
+                "por lo menos 15 mi cerca de casa",
+                (&["por lo menos 15 mi|Gte|15 mi"], "cerca casa"),
+                (&["15 mi|15 mi"], "menos cerca casa"),
+                &[],
+            ),
             ("15 mi corriendo", (&["15 mi|Eq|15 mi"], "corriendo"), (&["15 mi|15 mi"], "corriendo"), &[]),
             (
                 "> 2015 mi familia",

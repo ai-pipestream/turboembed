@@ -119,10 +119,13 @@ pub(crate) fn is_word_not_unit(c: &Ctx<'_>, at: usize) -> bool {
 }
 
 /// Whether a comparison stands right before the amount matched at `c`:
-/// a sign (`> 15 mi`), `más de`, `menos de` or `al menos`. A number
-/// under one is a measure, so its `mi` is the mile whatever follows
-/// (`> 15 mi máximo`, `más de 15 mi cerca de casa`). Four plain digits
-/// are as well a year, which a sign bounds too (`> 2015 mi familia`).
+/// a sign (`> 15 mi`), `más de`, `menos de`, or a cue of the table the
+/// query filters read (`al menos`, `como máximo`, `por lo menos`, `un
+/// mínimo de`, [`crate::time::comparison_cue`]). A number under one is a
+/// measure, so its `mi` is the mile whatever follows (`> 15 mi máximo`,
+/// `más de 15 mi cerca de casa`, `como máximo 15 mi total`). Four plain
+/// digits are as well a year, which a sign bounds too (`> 2015 mi
+/// familia`).
 fn compared(c: &Ctx<'_>) -> bool {
     let Some(p) = c.before() else { return false };
     let first = c.word(c.start);
@@ -131,7 +134,8 @@ fn compared(c: &Ctx<'_>) -> bool {
     }
     let word = |i: usize| p.checked_sub(i).map_or("", |at| c.word(at));
     matches!(word(0), "<" | ">" | "=" | "\u{2264}" | "\u{2265}")
-        || matches!((word(1), word(0)), ("mas" | "menos", "de") | ("al", "menos"))
+        || matches!((word(1), word(0)), ("mas" | "menos", "de"))
+        || crate::time::comparison_cue(&[word(2), word(1), word(0)]).is_some()
 }
 
 /// Whether the word at lexeme `at` makes the day of the month before it

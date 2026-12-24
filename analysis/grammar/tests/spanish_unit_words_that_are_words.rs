@@ -229,6 +229,30 @@ fn mi_is_the_mile_after_a_comparison() {
     assert_eq!(quantities("> 15 in situ"), []);
 }
 
+/// The comparison is any cue the query filters read from the shared table
+/// (`comparison_cue`), in words as well as in signs.
+#[test]
+fn mi_is_the_mile_after_each_comparison_cue_the_filters_read() {
+    #[rustfmt::skip]
+    let heads = [
+        "como máximo", "como mínimo", "por lo menos", "no menos de", "un máximo de", "un mínimo de", "máximo de",
+        "mínimo de", "no menos", "max", "min",
+    ];
+    for head in heads {
+        for word in ["máximo", "total", "cerca de casa", "diario", "familia"] {
+            let text = format!("{head} 15 mi {word}");
+            assert_eq!(quantities(&text), [("15 mi", 15.0, MILE)], "{text}");
+        }
+        let text = format!("{head} 2015 mi familia");
+        assert_eq!(quantities(&text), [], "{text}");
+    }
+    // Part of a cue compares nothing.
+    for head in ["como", "por lo", "lo menos", "un", "de"] {
+        let text = format!("{head} 15 mi familia");
+        assert_eq!(quantities(&text), [], "{text}");
+    }
+}
+
 /// A word that ends in `s` and names one thing keeps the possessive:
 /// `en 2015 mi país`, `el 15 mi cumpleaños`.
 #[test]
