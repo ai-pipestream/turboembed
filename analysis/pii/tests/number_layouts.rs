@@ -32,7 +32,7 @@ fn marked(source: &str) -> Labelled {
 }
 
 /// Phones of ten or eleven digits with no phone word near them.
-const PHONES: [&str; 26] = [
+const PHONES: [&str; 29] = [
     "Office [phone|202-555-0143] or [phone|(202) 555-0187].",
     "Ask for Ms. Lee at [phone|1-800-555-0199] before noon.",
     "Reach the desk on [phone|1 (312) 555-0123] or [phone|312 5550123].",
@@ -53,6 +53,10 @@ const PHONES: [&str; 26] = [
     "Moscow [phone|495 555-01-23] or [phone|8 495 555-01-23].",
     "Istanbul [phone|0212 555 01 23].",
     "Bogota [phone|300 123 4567].",
+    // Mobile prefixes that no North American area code can have.
+    "Milano [phone|391 234 5678], Roma [phone|393-123-4567].",
+    "Torino [phone|(392) 555 0123] or [phone|397 555 0123].",
+    "Medellin [phone|311 234 5678], Cali [phone|(311) 555-0123].",
     // A phone word near the number allows other groupings.
     "Phone: [phone|4155 550 123]",
     "tel [phone|123-456-7890]",

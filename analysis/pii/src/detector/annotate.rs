@@ -10,9 +10,9 @@ use crate::scan::Extractor;
 
 impl Annotator for PiiDetector {
     const ID: &'static str = "turbo-pii:pii";
-    /// 2: phones, cards and passports are told from other numbers of the
+    /// 1: phones, cards and passports are told from other numbers of the
     /// same length by their layout, length and label.
-    const VERSION: &'static str = "2";
+    const VERSION: &'static str = "1";
     type Reads = (View,);
     type Writes = (Pii, PiiCandidates);
 

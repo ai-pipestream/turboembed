@@ -1241,7 +1241,7 @@ In what a release holds:
   IBAN, a mistyped NHS number, an ISBN and a hardware address are no
   phones; a `card` has to have a length its network issues, so an IMEI is
   no card; and `IMEI code` and `IMEI number` label an `imei`. On the
-  external documents false phones go from 15 to 3 and false cards from 4
+  external documents false phones go from 15 to 4 and false cards from 4
   to 0, both `imei` are found, and one 14-digit American Express test
   number is lost.
 - PII: `us-passport` is reported only when the text next to the passport

@@ -930,8 +930,9 @@ out, how many there are, and the label right before them.
   America: after a leading `1`, the area code and the exchange, with an
   area code the plan can assign (not starting with 0 or 1, no 9 in the
   middle, not ending in `11`). Plans with a trunk `0`: groups of two
-  digits or more after it. Mexico, Brazil, India, China, Russia and
-  Turkey: the groups in the module's table. With a phone label in the
+  digits or more after it. Italian and Colombian mobiles
+  (`391 234 5678`), Mexico, Brazil, India, China, Russia and Turkey: the
+  groups in the module's table. With a phone label in the
   word window (`tel`, `phone`, `mobile`, `cell`, `fax`) any groups of two
   digits or more are taken.
 - No phone is read from digits joined by a hyphen to another token with a
@@ -941,9 +942,15 @@ out, how many there are, and the label right before them.
   groups. `NHS 943 476 5918` is a mistyped NHS number;
   `NHS 0300 123 4567` is a phone. Without a label `943 476 5919` stays
   both `uk-nhs` and `phone`.
-- What this no longer finds: unlabelled numbers in other groups
-  (`4155 550 123`), and unlabelled made-up numbers whose area code
-  cannot exist (`123-456-7890`). A phone label brings both back.
+- What this no longer finds without a phone label: numbers in other
+  groups (`4155 550 123`), made-up numbers that start with 1
+  (`123-456-7890`), and real numbers in groups of three, three and four
+  whose first group no plan above allows. The rule about the 9 leaves out
+  Mexican numbers with the area codes 993, 998 and 999
+  (`998 123 4567`) and Indian mobiles written that way
+  (`798 123 4567`). An Italian or Colombian mobile whose prefix has a 9
+  in the middle or ends in `11` is missed when its last seven digits are
+  one group (`391 2345678`). A phone label brings all of them back.
 - `card`: the number of digits has to be one the network behind the first
   digits issues: Visa 13, 16 or 19 (18 in the former Switch ranges),
   American Express 15, Mastercard 16, JCB and Mir 16 to 19, Diners Club 14
@@ -1849,13 +1856,13 @@ These rows never pool with the mixed set above.
 | `ipv6` | external (RFC 3849) | 3 | 0 | 0 | 1.000 | 1.000 |
 | `jwt` | external (RFC 7519) | 0 | 0 | 2 | N/A | 0.000 |
 | `mac` | external (RFC 7042) | 29 | 0 | 0 | 1.000 | 1.000 |
-| `phone` | external (RFC 5737, RFC 7042) | 5 | 3 | 0 | 0.625 | 1.000 |
+| `phone` | external (RFC 5737, RFC 7042) | 5 | 4 | 0 | 0.556 | 1.000 |
 | `url-credential` | external (Everything curl URL authentication chapter) | 1 | 0 | 0 | 1.000 | 1.000 |
 | `uk-nhs` | external (Wikipedia NHS wikitext) | 1 | 1 | 3 | 0.500 | 0.250 |
 | `tracking-number` | external (Test Payment Cards gateway list) | 0 | 1 | 0 | 0.000 | N/A |
 | `us-itin` | external (Uphold itin-validator README) | 2 | 0 | 2 | 1.000 | 0.500 |
 | `us-ssn` | external (Wikipedia SSN wikitext) | 3 | 0 | 0 | 1.000 | 1.000 |
-| **all kinds** | **external (`491` gold; false mentions of kinds without gold included, `url` not annotated and not scored)** | **432** | **10** | **59** | **0.977** | **0.880** |
+| **all kinds** | **external (`491` gold; false mentions of kinds without gold included, `url` not annotated and not scored)** | **432** | **11** | **59** | **0.975** | **0.880** |
 
 Zero prediction or gold support makes the corresponding precision or
 recall **N/A**, including the card recall when no card is gold-labelled.
@@ -1873,11 +1880,12 @@ What the external false positives and misses are:
   `url-credential` gold; the tail is not an address occurrence and
   is not labelled.
 
-- **`phone` false positives (3)**: `987 654 4321`, `010 100 0000` and
-  `943 476 5919` in the NHS article, which are NHS numbers in the groups
-  of a phone, with no label next to them. The first and the last have an
-  area code North America can assign, and the second is laid out like a
-  number with a trunk `0`. The last one is also found as `uk-nhs`.
+- **`phone` false positives (4)**: `987 654 4321`, `010 100 0000`,
+  `311 299 9999` and `943 476 5919` in the NHS article, which are NHS
+  numbers in the groups of a phone, with no label next to them. The first
+  and the last have an area code North America can assign, the second is
+  laid out like a number with a trunk `0`, and the third like a Colombian
+  mobile. The last one is also found as `uk-nhs`.
 - **`card` misses (42)**: all in the Test Payment Cards list: 34 Pay360
   test numbers in the 9905 and 9900 ranges and two 1-series UATP
   numbers, whose first digit is outside the scanner's 2-to-6 or 81

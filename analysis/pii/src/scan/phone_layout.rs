@@ -9,8 +9,9 @@
 //! - North America: an area code, an exchange and four digits, with breaks
 //!   only at those three places and after a leading `1`. No area code
 //!   starts with 0 or 1, ends in `11` or has a 9 in the middle (reserved
-//!   for a longer plan). The exchange is not checked, because Italian and
-//!   Colombian mobile numbers are written the same way.
+//!   for a longer plan). The exchange is not checked, because Mexican
+//!   numbers with a three-digit area code are written the same way and
+//!   theirs may start with 1 (`222 123 4567`).
 //! - Plans with a trunk `0`: groups of two digits or more after it.
 //! - The other plans that write ten or eleven digits, in [`PLANS`].
 //!
@@ -34,7 +35,10 @@ pub(super) struct Written<'a> {
 /// digits that goes with them.
 type Plan = (&'static [usize], fn(&[u8]) -> bool);
 
-const PLANS: [Plan; 7] = [
+const PLANS: [Plan; 8] = [
+    // Italian and Colombian mobiles, whose prefixes may have a 9 in the
+    // middle or end in 11: `391 234 5678`, `311 234 5678`.
+    (&[3, 3, 4], |d| d[0] == b'3'),
     // Mexico, and Brazilian fixed lines: `55 1234 5678`.
     (&[2, 4, 4], |d| d[0] != b'0'),
     // Brazilian mobiles, whose subscriber number starts with 9.
