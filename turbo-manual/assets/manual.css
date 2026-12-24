@@ -1033,6 +1033,55 @@ body.manual {
     background: none;
 }
 
+.turbo-nearest-table td.turbo-cos {
+    min-width: 6.5em;
+    vertical-align: top;
+}
+
+.turbo-nearest-table td.cell {
+    vertical-align: top;
+}
+
+/* The bar stands under its number, as long as the cosine is a share of 1. */
+.turbo-cos-number {
+    display: block;
+}
+
+.turbo-cos-bar {
+    display: block;
+    width: calc(100% * var(--share));
+    height: 3px;
+    margin-top: 0.2rem;
+    border-radius: 2px;
+    background: var(--hue-0);
+    opacity: 0.6;
+}
+
+.turbo-nearest-table tr.nearest .turbo-cos-bar {
+    background: var(--hue-1);
+    opacity: 0.9;
+}
+
+.turbo-nearest-table tr.nearest th[scope="row"] {
+    font-weight: 600;
+}
+
+/* At a phone's width the ranking fits without scrolling. */
+@media (max-width: 30rem) {
+    .turbo-nearest-table th,
+    .turbo-nearest-table td {
+        padding: 0.25rem 0.4rem;
+    }
+
+    .turbo-matrix.turbo-nearest-table th[scope="row"] {
+        min-width: 6rem;
+    }
+
+    .turbo-nearest-table td.turbo-cos {
+        min-width: 3.6em;
+    }
+}
+
 /* The cosine strip: two vectors as bars, their products and the total
    so far, one column per dimension, and a cursor that reads one. On
    a phone the strip keeps a readable width and scrolls in its box. */
@@ -1213,6 +1262,46 @@ body.manual {
     vertical-align: 0.25em;
     border-radius: 1px;
     background: var(--ink);
+}
+
+.turbo-sum-tables {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 0 1.6rem;
+    margin-top: 0.6rem;
+}
+
+.turbo-sum-tables .turbo-scroll {
+    flex: 0 1 auto;
+}
+
+.turbo-sum-parts tr.lit,
+.turbo-sum-tops tr.lit,
+.turbo-sum-tops tr:focus-visible {
+    background: color-mix(in srgb, var(--link) 14%, transparent);
+}
+
+.turbo-sum-tops tbody + tbody {
+    border-top: 2px solid var(--line);
+}
+
+.turbo-sum-tops td.cell .turbo-swatch {
+    margin-right: 0.4em;
+}
+
+.turbo-sum-parts th[scope="row"],
+.turbo-sum-tops th[scope="row"] {
+    font-variant-numeric: tabular-nums;
+}
+
+/* At a phone's width the largest products fit without scrolling. */
+@media (max-width: 30rem) {
+    .turbo-sum-tops th,
+    .turbo-sum-tops td {
+        padding: 0.25rem 0.3rem;
+        font-size: 0.875rem;
+    }
 }
 
 /* A hairline from a dot's tag that had to stand further out, so it is clear whose it is. */

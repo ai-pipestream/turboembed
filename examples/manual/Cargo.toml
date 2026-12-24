@@ -16,6 +16,14 @@ name = "embed"
 path = "../../manual/examples/embed.rs"
 
 [[example]]
+name = "nearest"
+path = "../../manual/examples/nearest.rs"
+
+[[example]]
+name = "cosine"
+path = "../../manual/examples/cosine.rs"
+
+[[example]]
 name = "views"
 path = "../../manual/examples/views.rs"
 

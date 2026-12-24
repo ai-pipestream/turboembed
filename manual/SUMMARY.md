@@ -16,7 +16,7 @@
 
 # Vectors
 
-- [Embeddings and similarity]()
+- [Embeddings and similarity](vectors/embeddings-and-similarity.md)
 - [Centroids]()
 - [Prompts, pooling and vector widths]()
 - [Quantization]()

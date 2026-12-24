@@ -1018,6 +1018,17 @@ In what a release holds:
   clock (Play, Pause, Back, Step, a scrubber), which opens on the
   finished picture with `prefers-reduced-motion` (docs/manual.md, The
   drawings there are) (#4513).
+- The manual's lesson on embeddings and similarity
+  (`manual/vectors/embeddings-and-similarity.md`). `run nearest` ranks
+  sentences by their cosine to a query and plays it on a globe with the
+  query at the top: each sentence lands at its own angle from it, among
+  circles of equal cosine. `run cosine` adds one cosine up from its
+  products, as two strips of bars with the product in every dimension
+  and the total growing across them, in eight
+  parts and then largest first. Each is a Rust program
+  (`manual/examples/nearest.rs`, `manual/examples/cosine.rs`), and the
+  browser run holds every number the lesson states to potion-base-8M
+  and potion-multilingual-128M (#4422).
 - The manual's lesson on views and offsets
   (`manual/start/views-and-offsets.md`). `run views` sends a text with
   soft hyphens, no-break spaces, a ligature and full-width digits to

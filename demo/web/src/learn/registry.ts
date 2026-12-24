@@ -4,9 +4,11 @@
 // holds (test/learn-registry.test.ts): a block is added in both places.
 
 import type { Figure, Recipe } from "./contract.js";
+import { cosine } from "./runs/cosine.js";
 import { embed } from "./runs/embed.js";
 import { filters } from "./runs/filters.js";
 import { models } from "./runs/models.js";
+import { nearest } from "./runs/nearest.js";
 import { normalize } from "./runs/normalize.js";
 import { offsets } from "./runs/offsets.js";
 import { pairs } from "./runs/pairs.js";
@@ -14,7 +16,7 @@ import { tokens } from "./runs/tokens.js";
 import { values } from "./runs/values.js";
 import { views } from "./runs/views.js";
 
-export const RUNS: Record<string, Recipe> = { embed, filters, models, normalize, offsets, pairs, tokens, values, views };
+export const RUNS: Record<string, Recipe> = { cosine, embed, filters, models, nearest, normalize, offsets, pairs, tokens, values, views };
 
 export const FIGURES: Record<string, Figure> = {};
 

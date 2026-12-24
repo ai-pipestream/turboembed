@@ -49,6 +49,22 @@ and refuses an answer in another datatype. A text with nothing in it to
 embed may come back as zeros, and its cosine with any vector prints as
 0.000, as the lesson's page draws it.
 
+[`manual/examples/nearest.rs`](../../manual/examples/nearest.rs) is
+`run nearest`: one `--query` and every `--text` go in one request,
+every vector is scaled to length 1, and the texts are printed nearest
+first with their cosine to the query and its angle in degrees. Of two
+texts with the same cosine the earlier comes first. No query, a second
+query or no text is refused before any call is made.
+
+[`manual/examples/cosine.rs`](../../manual/examples/cosine.rs) is
+`run cosine`: exactly two `--text` go in one request, both vectors are
+scaled to length 1, and their cosine is added up dimension by
+dimension in f64. It prints what each of eight groups of dimensions
+adds and the total so far, how many products are positive and negative and what each kind
+adds, how many of the largest products reach half the cosine, and the
+cosine with its angle. Any other number of texts is refused, naming how
+many were given.
+
 [`manual/examples/views.rs`](../../manual/examples/views.rs) is
 `run views`: the `--text` lines, joined by line breaks, go to
 `AnalyzeDocumentProgressive` with the normalization steps named by
