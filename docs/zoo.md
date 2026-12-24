@@ -467,9 +467,9 @@ are locked transitively beside the requested entry:
 
 ### Commands: `init`, `add`, `lock`, and `sync`
 
-All four commands default to `./turbo-zoo.yaml` and
-`./turbo-zoo.lock.json`, and accept `--dir <dir>`, `--project <file>`,
-and `--lock <file>` to point elsewhere:
+All four commands default to `turbo-zoo.yaml` and
+`turbo-zoo.lock.json` in the current directory, and accept `--dir <dir>`,
+`--project <file>`, and `--lock <file>` to point elsewhere:
 
 - `turbo-zoo init`: creates `turbo-zoo.yaml` and an empty
   `turbo-zoo.lock.json`, refusing when either file already exists.
