@@ -1,6 +1,7 @@
 //! The tuner: which kernels run a session's linear layers.
 
 use std::ffi::c_void;
+use std::time::Duration;
 
 use super::session::*;
 use super::*;
@@ -203,10 +204,9 @@ pub(super) enum Measured {
 
 /// Times one layer of the encoder with each variant's linear layers, in
 /// order, on rows of max_seq tokens with ids 1 (TUNE_TOKENS in all at
-/// most): one untimed run, then TUNE_RUNS timed ones while the budget
-/// lasts, which the untimed runs (where a variant's kernels are built)
-/// do not count against. A variant whose times are apart is timed again,
-/// TUNE_TRIES times in all.
+/// most): one untimed run, then the timed ones `times_of` asks for while
+/// the budget lasts, which the untimed runs (where a variant's kernels are
+/// built) do not count against.
 pub(super) fn measure(s: &mut Session, order: [Linear; 2], budget_ms: u32) -> Res<Measured> {
     let d = &s.model().desc;
     let batch = (TUNE_TOKENS / s.max_seq).clamp(1, s.max_batch);
@@ -238,37 +238,46 @@ pub(super) fn measure(s: &mut Session, order: [Linear; 2], budget_ms: u32) -> Re
     s.output_dim = rows.output_dim;
     s.written = false;
     let bin = ["le256", "le1k", "le4k", "le16k", "gt16k"][crate::tuning::tcap_bin(tokens) as usize];
-    let budget = std::time::Duration::from_millis(budget_ms as u64);
-    let mut spent = std::time::Duration::ZERO;
+    let budget = Duration::from_millis(budget_ms as u64);
+    let mut spent = Duration::ZERO;
     let mut timed = Vec::new();
     for l in order {
         s.linear = l;
         s.encode_and_wait(1)?;
-        let mut tries = 0;
-        let times = loop {
-            let mut times = Vec::with_capacity(TUNE_RUNS);
-            while times.len() < TUNE_RUNS && spent < budget {
-                let t0 = std::time::Instant::now();
-                s.encode_and_wait(1)?;
-                let e = t0.elapsed();
-                spent += e;
-                times.push(e.as_secs_f64() * 1e3);
-            }
-            tries += 1;
-            if times.len() < 2 {
-                break times;
-            }
-            let (least, median) = least_and_median(&times);
-            if median <= least * (1.0 + TUNE_APART) {
-                break times;
-            }
-            if tries == TUNE_TRIES {
-                return Ok(Measured::Apart(l));
-            }
+        let run = || {
+            let t0 = std::time::Instant::now();
+            s.encode_and_wait(1)?;
+            Ok(t0.elapsed())
+        };
+        let Some(times) = times_of(run, budget, &mut spent)? else {
+            return Ok(Measured::Apart(l));
         };
         if !times.is_empty() {
             timed.push((l, times));
         }
     }
     Ok(Measured::Timed(bin, timed))
+}
+
+/// One variant's times in ms: TUNE_RUNS runs, each made and timed by
+/// `run`, while what they have `spent` is under the budget. Runs whose
+/// times are apart are made again, TUNE_TRIES times in all; None when they
+/// stayed apart. Empty when the budget is spent before the first run.
+fn times_of(mut run: impl FnMut() -> Res<Duration>, budget: Duration, spent: &mut Duration) -> Res<Option<Vec<f64>>> {
+    for _ in 0..TUNE_TRIES {
+        let mut times = Vec::with_capacity(TUNE_RUNS);
+        while times.len() < TUNE_RUNS && *spent < budget {
+            let e = run()?;
+            *spent += e;
+            times.push(e.as_secs_f64() * 1e3);
+        }
+        if times.len() < 2 {
+            return Ok(Some(times));
+        }
+        let (least, median) = least_and_median(&times);
+        if median <= least * (1.0 + TUNE_APART) {
+            return Ok(Some(times));
+        }
+    }
+    Ok(None)
 }
