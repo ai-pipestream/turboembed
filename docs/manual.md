@@ -540,6 +540,20 @@ drifted excerpt, an unknown block, a missing example) and requires the
 check to name each. The header and Markdown checks are held by the
 crate's own tests.
 
+## Keeping the lessons working
+
+It's a rule that if your change breaks a lesson's example, you update
+the lesson in the same pull request. The code, the example and the
+words around it change together: the numbers a lesson shows, what it
+says they mean, and the program in `manual/examples/`.
+
+Two tests run the examples. `examples/manual/tests/blocks.rs` runs each
+run block's program against a server in the test, and
+`demo/web/e2e/learn.test.ts` opens the lessons in a browser and checks
+the numbers they show on the models they name. When one of them fails,
+read the lesson before you change the test: the test holds what the
+lesson tells its reader.
+
 ## Reading the lessons
 
 The lessons read on GitHub as they are, starting from
@@ -631,9 +645,71 @@ never used TurboEmbed and may not know what an embedding is.
   something the reader can now do with their own text.
 - End with two or three things to try, and links to the reference pages
   under `docs/`.
-- Sample texts are in the public domain or ours. A lesson that needs a
-  model with licence terms to accept says so before the step that
-  fetches it.
+- Sample texts are in the public domain or ours, and come from the list
+  under [Sample texts](#sample-texts) where one fits. A lesson that
+  needs a model with licence terms to accept says so before the step
+  that fetches it.
+
+## Sample texts
+
+Readers come from everywhere, so the samples do too. *Around the World
+in Eighty Days* is the story that runs through the lessons: it has
+dates, times, money, places, a cast of characters and an itinerary. Use
+the others where a lesson needs what they have.
+
+| Text | Good for | Languages cleared for use |
+|---|---|---|
+| *Around the World in Eighty Days*, Jules Verne (1872) | The running story: tokens, dates and amounts, names, tables, search | [French](https://www.gutenberg.org/ebooks/800), the original; [English](https://www.gutenberg.org/ebooks/103), George M. Towle; [Dutch](https://www.gutenberg.org/ebooks/11318), Gerard Keller; [Finnish](https://www.gutenberg.org/ebooks/46393), Samuli Suomalainen |
+| *Universal Declaration of Human Rights*, United Nations (1948) | The same sentence in six languages: embeddings, similarity, centroids | [English](https://www.un.org/en/about-us/universal-declaration-of-human-rights), [French](https://www.un.org/fr/about-us/universal-declaration-of-human-rights), [Spanish](https://www.un.org/es/about-us/universal-declaration-of-human-rights), [Russian](https://www.un.org/ru/about-us/universal-declaration-of-human-rights), [Chinese](https://www.un.org/zh/about-us/universal-declaration-of-human-rights) and [Arabic](https://www.un.org/ar/about-us/universal-declaration-of-human-rights), the UN's official texts |
+| *Don Quixote*, Miguel de Cervantes (1605) | Two readings of one scene: similarity, dialogue, chunking | [Spanish](https://www.gutenberg.org/ebooks/2000), the original; [English](https://www.gutenberg.org/ebooks/996), John Ormsby; [French](https://www.gutenberg.org/ebooks/16066), Louis Viardot |
+| *The Bremen Town Musicians*, Jacob and Wilhelm Grimm | A short whole story: chunking, centroids, normalization | [German](https://www.gutenberg.org/ebooks/77905), the original; [English](https://www.gutenberg.org/ebooks/5314), Margaret Hunt |
+| *Journey to the West*, Wu Cheng'en (16th century) | Text with no spaces: tokens, subwords, offsets | [Chinese](https://www.gutenberg.org/ebooks/23962), the original. Write the English yourself: the well-known translations are in copyright |
+
+Choosing a passage:
+
+- Pick one to three sentences with something happening in them: a bet,
+  a joke, a mistake. The reader should want to know what comes next.
+- Quote it exactly, and name the author, the translator and the source
+  under it. When a lesson needs a change, or a sentence of its own, say
+  that the wording is ours.
+- Choose one without an em dash, since the repository's files hold none.
+  Printed dialogue in Spanish and French is full of them, so take the
+  sentence before the dialogue starts.
+- Read the page around it. These books are of their time, and some
+  chapters describe peoples and religions in ways no lesson should
+  repeat.
+
+Checking the rights:
+
+- Check each translation by itself. A translation has its own
+  copyright, however old the book is.
+- A translation is cleared when it was published more than 95 years ago
+  and its translator, named in the source, died more than 70 years ago.
+  Leave out one whose translator is not named.
+- "Public domain in the USA" on a Project Gutenberg page is about the
+  United States only, so it does not settle the second half of that
+  rule.
+- Take the words and leave the illustrations, introductions and notes,
+  which can have rights of their own.
+- For the Declaration, use only the six official texts, and link the UN
+  page the words came from. Other translations have terms of their own.
+
+Checking the language:
+
+- A text in another language needs a model and steps that know it. Most
+  of the steps the server runs on text are for English: sentences,
+  stems, stop words, keywords, dates, times and amounts
+  ([grpc-analysis.md](grpc-analysis.md)). So are the
+  published models for parts of speech, dependencies, coreference,
+  personal data and answers. Give those lessons English text.
+- Embeddings, tokens, subwords, offsets and chunks are where other
+  languages belong. `potion-base-8M` is an English model, so a lesson
+  that compares languages needs a multilingual one, such as the recipe
+  `bundle/recipes/potion/potion-multilingual-128M.json`. It needs its
+  row in [licences.md](licences.md) before a lesson uses it.
+- Run the passage before you write about it. The amounts are read from
+  digits: "twenty thousand pounds" is not found as money, and "£20,000"
+  is.
 
 ## Where the code is
 

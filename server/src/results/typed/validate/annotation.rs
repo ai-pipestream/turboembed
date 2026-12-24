@@ -318,6 +318,7 @@ fn validate_structure_and_tail(
         Value::PiiEdit(e) => pii_edits::edit(ctx, i, e)?,
         Value::PiiRisk(r) => pii_risk::risk(ctx, i, ann, r)?,
         Value::TokenArc(arc) => token_graph::record(ctx, i, ann, arc)?,
+        Value::ConceptTag(ct) => concepts::record(ctx, i, spans, ct)?,
         _ => {}
     }
 

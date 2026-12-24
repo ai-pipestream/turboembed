@@ -2156,6 +2156,25 @@ message ChunkCitationAnnotation
   repeated PageBoundingBoxProto page_boxes = 4;
 }
 
+// One linked ontology concept occurrence in turbo:concepts.
+message ConceptTagAnnotation
+{
+  // Identifier of the concept scheme owning concept_iri.
+  string scheme_id = 1;
+  // Canonical RFC 3987 absolute IRI of the linked concept.
+  string concept_iri = 2;
+  // Preferred display label of the linked concept.
+  string pref_label = 3;
+  // Disambiguation score in [0.0, 1.0].
+  double score = 4;
+  // Identifier of the concept provider that produced this link.
+  string provider_id = 5;
+  // Retrieval path ("alias", "dense", or "both") that matched the concept.
+  string candidate_path = 6;
+  // Document occurrence family ("entity", "keyword", or "noun_chunk").
+  string input_source = 7;
+}
+
 message TypedAnnotation
 {
   repeated SpanFragment spans = 1;
@@ -2259,5 +2278,7 @@ message TypedAnnotation
     PiiRiskAnnotation pii_risk = 100;
     // turbo:token-graph (#2340).
     TokenArcAnnotation token_arc = 101;
+    // turbo:concepts (#4578).
+    ConceptTagAnnotation concept_tag = 102;
   }
 }

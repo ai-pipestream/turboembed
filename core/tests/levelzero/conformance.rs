@@ -176,6 +176,46 @@ fn each_linear_kernel_matches_the_cpu_and_is_reported() {
     assert_eq!(e.code, INVALID_ARGUMENT, "{e:?}");
 }
 
+/// A tuned session opens on a shared device, however small its tuning
+/// budget. Beside another session's runs a variant's times are often
+/// apart, and a budget of 2 ms leaves nothing to time it again with: the
+/// session then keeps the kernels it had and reports them as its default.
+/// Without oneDNN there is one path, and nothing is timed.
+#[test]
+fn a_tuned_session_opens_when_its_budget_runs_out() {
+    let _t = turn();
+    let Some(_) = encoder_gpu("a_tuned_session_opens_when_its_budget_runs_out") else { return };
+    let dir = tiny_bundle();
+    let (g, other) = (on_gpu(&dir), on_gpu(&dir));
+    let busy = Session::create(other.m, None).unwrap();
+    let i = busy.info();
+    let t = Tokens::new(&vec![vec![1; i.max_seq as usize]; i.max_batch as usize], 0);
+    let m = g.m as usize;
+    let opened = std::thread::scope(|scope| {
+        let tuned = scope.spawn(move || {
+            let open = |n: usize| {
+                let mut d = session_desc(0, 0, [TURBO_PRECISION_MODEL, TURBO_PRECISION_FASTEST][n % 2]);
+                (d.tuning, d.tuning_budget_ms) = (TURBO_AUTOTUNE_RETUNE, 2);
+                Session::create(m as *mut turbo_model, Some(&d)).map(|s| s.info())
+            };
+            (0..600).map(open).collect::<Vec<_>>()
+        });
+        while !tuned.is_finished() {
+            busy.write_tokens(&t.batch(), None).unwrap();
+            busy.run().unwrap();
+        }
+        tuned.join().unwrap()
+    });
+    let refused: Vec<_> = opened.iter().filter_map(|o| o.as_ref().err()).collect();
+    assert!(refused.is_empty(), "{} of {} sessions refused, the first: {:?}", refused.len(), opened.len(), refused[0]);
+    let lines: &[&str] =
+        if cfg!(feature = "levelzero-onednn") { &["linear=own;forced=", "linear=onednn;forced="] } else { &[""] };
+    for i in opened.iter().flatten() {
+        assert!([TURBO_TUNED_DEFAULT, TURBO_TUNED_MEASURED].contains(&i.tuned), "tuned {}", i.tuned);
+        assert!(lines.contains(&field(&i.choices).as_str()), "{}", field(&i.choices));
+    }
+}
+
 #[test]
 fn the_largest_shape_matches_the_cpu() {
     let _t = turn();

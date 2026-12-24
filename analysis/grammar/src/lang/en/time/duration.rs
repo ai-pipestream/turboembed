@@ -2,6 +2,8 @@
 //! week`, `one hour and a half`, `1 hour and 30 minutes`, `more than 4
 //! days`.
 
+mod summed;
+
 use turbo_analysis_layers::{Modifier, Relation};
 
 use crate::engine::{Ctx, Dim, Grammar, Item, Lexicon, Rule, glued_word, node, opt_word, word};
@@ -12,6 +14,8 @@ use crate::value::Value;
 use super::super::{ARTICLE, NUM, VULGAR};
 use super::lexicon::{self, NIGHT};
 use super::{AMOUNT, DUR, PLURAL, SHIFT_LENGTH, UNIT, emit, r, term, term_value, tval};
+pub(super) use summed::moves_unread_sum;
+use summed::same_unit_under_head;
 
 /// An amount said with an article, which a lone `a second` is not.
 pub(crate) const ARTICLE_AMOUNT: u8 = 1;
@@ -151,15 +155,42 @@ pub(crate) fn b_zero_shift(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 pub(crate) fn b_dur_sum(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    if c.has_paragraph_break() {
-        return None;
-    }
+    dur_sum_of_own_words(v, c, HeadWords::English, super::ENGLISH_TIMES.lexicon(), UNIT)
+}
+
+/// Which language's comparison heads may license a same-unit sum in a
+/// grammar: only heads that grammar and the query layer state as a
+/// comparison on the summed length itself.
+#[derive(Copy, Clone)]
+pub(crate) enum HeadWords {
+    English,
+    Spanish,
+    Dutch,
+}
+
+/// A sum of two lengths, in the grammar whose `words` lexicon and
+/// `unit` dimension are given.
+pub(crate) fn dur_sum_of_own_words(
+    v: &[Value],
+    c: &Ctx<'_>,
+    heads: HeadWords,
+    words: &Lexicon,
+    unit: Dim,
+) -> Option<Value> {
     let (a, b) = (duration_of(c, &v[0])?, duration_of(c, &v[1])?);
     // Largest unit first: `1 hour and 30 minutes`, not `30 minutes 1 hour`.
-    if a.finest()? >= b.parts().first()?.0 {
+    // Two parts in one unit read apart as two lengths, except under one
+    // comparison head of this grammar's own language joined to the sum,
+    // where they can only be the one length it compares (`less than
+    // 2 days and 3 days` is a 5-day length, not a 2-day one).
+    let (finest, first) = (a.finest()?, b.parts().first()?.0);
+    if finest > first || c.has_paragraph_break() {
         return None;
     }
-    emit_duration(c, a.plus(&b)?, Modifier::NONE)
+    if finest == first && !same_unit_under_head(v, c, heads, words, unit) {
+        return None;
+    }
+    emit_duration(c, a.summed(&b)?, Modifier::NONE)
 }
 
 /// `one hour and a half`: a fraction more of the duration's one unit.
@@ -237,6 +268,20 @@ pub(crate) fn b_less(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     modified(c, v.last()?, Relation::Less)
 }
 
+/// A sign before a duration compares the length: `> 3 days` is `More`,
+/// `<= the 3 days` is `Until`, as the query's boundary step reads them.
+/// The sign must compare (not quote or bracket the text) and take the
+/// article on its own line, as a sign before a point does. A length a
+/// `starting` or `beginning` phrase follows keeps its own reading
+/// (`< 2 hours starting now` is the plain length beside the window), as
+/// the comparison heads hold it.
+pub(crate) fn b_signed_duration(v: &[Value], c: &Ctx<'_>, relation: Relation) -> Option<Value> {
+    if c.after().is_some_and(|next| matches!(c.word(next), "starting" | "beginning")) {
+        return None;
+    }
+    crate::time::comparison::is_time_comparison(c).then(|| modified(c, v.last()?, relation))?
+}
+
 /// `business day`: a working day.
 pub(crate) fn b_business(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     let (u, f) = term(&v[0]);
@@ -287,4 +332,12 @@ pub(super) static RULES: &[Rule] = &[
     rr("dur_and_quarter", DUR, &[node(DUR), word("and"), word("a"), word("quarter")], b_dur_and_quarter),
     rr("dur_more", DUR, &[word("more"), word("than"), node(DUR)], b_more),
     rr("dur_less", DUR, &[word("less"), word("than"), node(DUR)], b_less),
+    rr("dur_gt", DUR, &[word(">"), opt_word("the"), node(DUR)], |v, c| b_signed_duration(v, c, Relation::More)),
+    rr("dur_lt", DUR, &[word("<"), opt_word("the"), node(DUR)], |v, c| b_signed_duration(v, c, Relation::Less)),
+    rr("dur_ge", DUR, &[word(">"), word("="), opt_word("the"), node(DUR)], |v, c| {
+        b_signed_duration(v, c, Relation::Since)
+    }),
+    rr("dur_le", DUR, &[word("<"), word("="), opt_word("the"), node(DUR)], |v, c| {
+        b_signed_duration(v, c, Relation::Until)
+    }),
 ];

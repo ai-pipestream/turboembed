@@ -9,12 +9,79 @@ use crate::lang::unit_pack::money_and_half;
 
 // Quantities.
 
-pub(super) fn b_amount_unit(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
+pub(super) fn b_amount_unit(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
+    // The count of prefix money is spent there: `$5 and a half liter`
+    // is no 5.5 liters.
+    if crate::lang::half_count_is_prefix_money(ctx) {
+        return None;
+    }
     quantity(num(&v[0]).value, unit(&v[1]))
 }
 
-pub(super) fn b_unit_amount(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
+pub(super) fn b_unit_amount(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
+    // A half the number took in before a unit of its own is that
+    // unit's: `$5 and a half dollars` is $5 and a half dollars.
+    if half_of_what_follows(ctx) {
+        return None;
+    }
+    // A unit right after its own count closes that amount: `10 USD
+    // minus 5 USD` is no `USD minus 5`, as in Spanish subtraction.
+    let counts = |p: usize| {
+        ctx.lexeme(p).kind == Kind::Numeral || ENGLISH.lexicon().lookup(ctx.word(p)).iter().any(|e| e.dim.0 <= DOZEN.0)
+    };
+    if ctx.start + 1 < ctx.end
+        && matches!(ctx.word(ctx.start + 1), "minus" | "negative")
+        && ctx.before().is_some_and(counts)
+    {
+        return None;
+    }
     quantity(num(&v[1]).value, unit(&v[0]))
+}
+
+/// Whether the half that ends prefix money stands before an article
+/// and a time word that is no temporal reference: `$5 and a half an
+/// hour` is the rate 5.5 dollars an hour, as its word twin reads in
+/// [`b_major_half`], and no 5 dollars beside half an hour. `$5 and a
+/// half an hour ago` keeps the half with the reference.
+fn half_before_rate(ctx: &Ctx<'_>) -> bool {
+    let word = |i: usize| (i < ctx.lexed.len() && ctx.lexeme(i).kind == Kind::Word).then(|| ctx.word(i));
+    ctx.word(ctx.end - 1) == "half"
+        && matches!(word(ctx.end), Some("a" | "an"))
+        && word(ctx.end + 1).is_some_and(|w| ENGLISH_UNITS.lexicon().lookup(w).iter().any(|e| e.dim == TIMEW))
+        && !word(ctx.end + 2).is_some_and(is_temporal_reference_word)
+}
+
+/// Whether the half that ends the number of prefix money belongs to
+/// what follows it: to a unit of its own (`$5 and a half dollars`,
+/// but not the rate of [`half_before_rate`]) or to a clock (`$5 and a
+/// half past six`, see [`clock_after_half`]).
+fn half_of_what_follows(ctx: &Ctx<'_>) -> bool {
+    !half_before_rate(ctx) && crate::lang::half_ends_before_own_unit(ctx, "and")
+        || ctx.word(ctx.end - 1) == "half" && clock_after_half(ctx)
+}
+
+/// `minus $5`, `negative USD 5`: a negation word before prefix money
+/// negates it, as it does before the number in `minus 5 dollars`.
+/// The halved number refuses a half that belongs to what follows, as
+/// in [`b_unit_amount`], so `minus $5 and a half dollars` and `minus
+/// $5 and a half past six` split as their word twins do.
+pub(super) fn b_neg_unit_amount(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
+    if half_of_what_follows(ctx) || !crate::lang::en::rules::neg_word_opens(ctx, ctx.start) {
+        return None;
+    }
+    quantity(num(&v[2]).value.negated(), unit(&v[1]))
+}
+
+/// `minus $3.5m`: the negated glued multiplier form.
+pub(super) fn b_neg_unit_amount_multiplier(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
+    if !crate::lang::en::rules::neg_word_opens(ctx, ctx.start) {
+        return None;
+    }
+    let value = num(&v[2]).value;
+    if value.is_negative() {
+        return None;
+    }
+    quantity(value.checked_mul(pow10(term(&v[3]).0)?)?.negated(), unit(&v[1]))
 }
 
 /// `$3.5m`, `€2bn`.
@@ -41,9 +108,26 @@ pub(super) fn b_million_code_amount(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     quantity(num(&v[1]).value.checked_mul(pow10(6)?)?, million_code(&v[0])?)
 }
 
-/// `13 dollars and 45 cents`, `10 $ 30 cent`, `3 pounds 20 pence`.
-pub(super) fn b_major_minor(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
+/// `13 dollars and 45 cents`, `10 $ 30 cent`, `3 pounds 20 pence`. A
+/// compound after money a negation word opens does not read the
+/// amount back unsigned: `minus $5 one cent` is no 5.01 with the
+/// `minus` left over. The money that word opens takes the minor unit
+/// under its sign instead, so `minus $5 and 50 cents` and `minus 5
+/// dollars and 50 cents` are -5.50. No other negative amount takes
+/// one.
+pub(super) fn b_major_minor(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
+    if ctx
+        .before()
+        .is_some_and(|p| matches!(ctx.word(p), "minus" | "negative") && crate::lang::en::rules::neg_word_opens(ctx, p))
+    {
+        return None;
+    }
     let (major, n) = (qty(&v[0]), num(&v[1]));
+    let negated =
+        matches!(ctx.word(ctx.start), "minus" | "negative") && crate::lang::en::rules::neg_word_opens(ctx, ctx.start);
+    if major.value().is_negative() && !negated {
+        return None;
+    }
     let Unit::Currency(CurrencyUnit::Minor(m)) = unit(&v[2]) else { return None };
     let Unit::Currency(c) = major.unit() else { return None };
     let (of, e) = m.major();
@@ -53,7 +137,8 @@ pub(super) fn b_major_minor(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     if !fits || !n.value.is_integer() || n.value.is_negative() || n.value >= pow10(i64::from(e))? {
         return None;
     }
-    quantity(major.value().checked_add(n.value.shift(-i32::from(e))?)?, major.unit())
+    let minor = n.value.shift(-i32::from(e))?;
+    quantity(major.value().checked_add(if negated { minor.negated() } else { minor })?, major.unit())
 }
 
 /// `5 dollars and a half`, `3 USD and half`, `three dollars and a half`:
@@ -118,6 +203,15 @@ const HOUR_WORDS: &[&str] = &[
 /// the sentence or a clause, or comes before `more`, `less`, `extra` or
 /// `each`, so `15 dollars 3 times` is no 15.03.
 pub(super) fn b_major_hundredths(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
+    // Hundredths after money a negation word opens do not read the
+    // amount back unsigned, as in [`b_major_minor`]: `minus $5 and
+    // 50` keeps the signed `minus $5`.
+    if ctx
+        .before()
+        .is_some_and(|p| matches!(ctx.word(p), "minus" | "negative") && crate::lang::en::rules::neg_word_opens(ctx, p))
+    {
+        return None;
+    }
     // A dozen count ends in its dozen word and counts items, never
     // hundredths: `5 dollars and a half dozen` is 5 dollars.
     if ENGLISH.lexicon().lookup(ctx.word(ctx.end - 1)).iter().any(|e| e.dim == DOZEN) {
@@ -143,7 +237,7 @@ pub(super) fn b_major_hundredths(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     quantity(major.value().checked_add(n.value.shift(-2)?)?, major.unit())
 }
 
-pub(super) fn is_currency_sign(c: char) -> bool {
+pub(crate) fn is_currency_sign(c: char) -> bool {
     general_category(c) == GeneralCategory::Sc
 }
 
@@ -215,13 +309,16 @@ pub(super) fn b_major_minor_bare(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     quantity(major.value().checked_add(n.value.checked_div(Dec::from_i64(div))?)?, major.unit())
 }
 
-/// `5 ft 2 in`, `5 feet and 2 inches`.
+/// `5 ft 2 in`, `5 feet and 2 inches`. The inches of a negative length
+/// lengthen it: `minus 5 feet 6 inches` is -5.5 feet.
 pub(super) fn b_feet_inches(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     let (f, n) = (qty(&v[0]), num(&v[1]));
     if n.value >= Dec::from_i64(12) {
         return None;
     }
-    quantity(f.value().checked_add(n.value.checked_div(Dec::from_i64(12))?)?, f.unit())
+    let inches = n.value.checked_div(Dec::from_i64(12))?;
+    let inches = if f.value().is_negative() { inches.negated() } else { inches };
+    quantity(f.value().checked_add(inches)?, f.unit())
 }
 
 /// `6'2"`, `6′2″`: feet and inches with marks.

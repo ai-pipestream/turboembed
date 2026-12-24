@@ -267,6 +267,7 @@ mod tests {
             sparse: None,
             matryoshka: None,
             dir: std::path::PathBuf::new(),
+            by_name: false,
         }
     }
 

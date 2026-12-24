@@ -24,7 +24,7 @@ pub(super) fn list(
     };
     let cache = catalog.cache();
     let mut out = Vec::new();
-    for a in catalog.index.list() {
+    for a in catalog.index.latest() {
         if !kind.is_empty() && a.kind.to_string() != kind {
             continue;
         }
@@ -50,7 +50,7 @@ pub(super) fn entry(a: &Artifact, who: Option<(&UserId, &Acceptances)>, cache: &
         component: a.component.map(|c| c.to_string()).unwrap_or_default(),
         language: a.language.as_ref().map(|l| l.to_string()).unwrap_or_default(),
         format: a.format.to_string(),
-        version: a.version.clone(),
+        version: a.display_version().into_owned(),
         licence: a.license.to_string(),
         licence_terms: a.license_terms.to_string(),
         licence_class: a.class.to_string(),
@@ -100,7 +100,7 @@ fn compression(c: turbo_zoo::Compression) -> &'static str {
 /// bundle whose manifest does not describe its entry is not installed:
 /// a fetch refuses it.
 pub(super) fn installed(cache: &Path, a: &Artifact) -> Option<InstalledModel> {
-    let dir = cache.join(a.id.as_str());
+    let dir = cache.join(a.cache_dir_name().as_ref());
     let mut files = Vec::with_capacity(a.files.len());
     for f in &a.files {
         let p = dir.join(f.path.as_str());
@@ -116,7 +116,7 @@ pub(super) fn installed(cache: &Path, a: &Artifact) -> Option<InstalledModel> {
     }
     Some(InstalledModel {
         id: a.id.to_string(),
-        version: a.version.clone(),
+        version: a.display_version().into_owned(),
         dir: dir.to_string_lossy().into_owned(),
         files,
         total_bytes: a.files.iter().map(|f| f.size).sum(),

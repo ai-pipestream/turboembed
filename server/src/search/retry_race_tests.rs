@@ -1,8 +1,7 @@
 //! The `Reindex` retry checks taken before staging and at publish, where
 //! another identical call may have published first (#2634).
 
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, OnceLock, mpsc};
 use std::time::{Duration, Instant};
 
 use tonic::Code;
@@ -152,11 +151,16 @@ enum Held {
     Aliases,
 }
 
-/// Runs a `Reindex` while another thread holds `held` for 2 s. It must end
-/// within 1.5 s of the start, at a 300 ms deadline or, when `cancel`, at a
-/// client cancellation 300 ms in, with other tasks on the RPC worker still
-/// running meanwhile.
+/// Runs a `Reindex` while another thread holds `held`, and lets go only once
+/// the call has ended. A task on the call's own RPC worker takes ten turns
+/// and then ends the call: at its deadline, on a clock only that task moves,
+/// or, when `cancel`, by a client cancellation. So the call ends only if the
+/// worker runs other tasks while the call waits, however slow the machine.
+/// It must return within 1.2 s of that.
 async fn reindex_behind(srv: &crate::Server, held: Held, cancel: bool) {
+    /// Lets go of the lock of a call that does not end, so the test fails
+    /// instead of hanging.
+    const NEVER_ENDS: Duration = Duration::from_secs(30);
     let reg = Arc::clone(&srv.search_registry);
     let (_, src) = reg.resolve_index("src").unwrap();
     let (taken, release) = (mpsc::channel(), mpsc::channel::<()>());
@@ -165,7 +169,7 @@ async fn reindex_behind(srv: &crate::Server, held: Held, cancel: bool) {
         std::thread::spawn(move || {
             let hold = || {
                 taken.0.send(()).unwrap();
-                let _ = release.1.recv_timeout(Duration::from_secs(2));
+                let _ = release.1.recv_timeout(NEVER_ENDS);
             };
             match held {
                 Held::Source => drop((src.write().unwrap(), hold())),
@@ -175,35 +179,32 @@ async fn reindex_behind(srv: &crate::Server, held: Held, cancel: bool) {
         })
     };
     taken.1.recv().unwrap();
-    let beats = Arc::new(AtomicUsize::new(0));
-    let beat = Arc::clone(&beats);
-    let heart = tokio::spawn(async move {
-        loop {
-            beat.fetch_add(1, Ordering::Relaxed);
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    });
-    let deadline = if cancel { Deadline::none() } else { Deadline::with_timeout(Duration::from_millis(300)) };
-    let client_drop = deadline.clone();
-    let canceller = cancel.then(|| {
+    let timeout = Duration::from_millis(300);
+    tokio::time::pause();
+    let deadline = if cancel { Deadline::none() } else { Deadline::with_timeout(timeout) };
+    let ended = Arc::new(OnceLock::new());
+    let ender = {
+        let (client_drop, ended) = (deadline.clone(), Arc::clone(&ended));
         tokio::spawn(async move {
-            tokio::time::sleep(Duration::from_millis(300)).await;
-            client_drop.trip();
+            for _ in 0..10 {
+                // The tokio clock stands still, so the turns are 10 ms apart on a thread's.
+                tokio::task::spawn_blocking(|| std::thread::sleep(Duration::from_millis(10))).await.unwrap();
+            }
+            ended.set(Instant::now()).unwrap();
+            if cancel { client_drop.trip() } else { tokio::time::advance(timeout).await }
         })
-    });
-    let started = Instant::now();
+    };
     let out = run_reindex(reg, Arc::clone(&srv.state), req("live"), Priority::Bulk, deadline).await;
-    let waited = started.elapsed();
+    let returned = Instant::now();
     let _ = release.0.send(());
     holder.join().unwrap();
-    heart.abort();
-    if let Some(c) = canceller {
-        c.abort();
-    }
-    let err = out.expect_err(&format!("{held:?} stayed held past the end of the call"));
+    ender.abort();
+    tokio::time::resume();
+    let err = out.expect_err(&format!("{held:?}, cancel {cancel}: the RPC worker stopped while the call waited"));
     assert!(err.message.contains("deadline"), "{held:?}: {}", err.message);
-    assert!(waited < Duration::from_millis(1500), "{held:?}, cancel {cancel}: waited {waited:?}");
-    assert!(beats.load(Ordering::Relaxed) >= 10, "{held:?}: the RPC worker stopped while the call waited");
+    let ended = ended.get().unwrap_or_else(|| panic!("{held:?}, cancel {cancel}: the call gave up before its end"));
+    let late = returned - *ended;
+    assert!(late < Duration::from_millis(1200), "{held:?}, cancel {cancel}: returned {late:?} after its end");
 }
 
 #[tokio::test(flavor = "current_thread")]

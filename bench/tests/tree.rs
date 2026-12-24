@@ -18,7 +18,8 @@
 //! shortcuts skip only lanes that are safe to skip (tree/ci_shortcuts.rs),
 //! and no workflow names a pull request's base by its branch, which can be
 //! gone when the run starts (tree/ci_base.rs). A failed release dry run on
-//! main reports every lane that did not pass (tree/release_dry_run.rs).
+//! main reports every lane that did not pass, and the release asks for the
+//! macOS build again only after no runner took it (tree/release_dry_run.rs).
 //! The proto job runs the gRPC quick start replay with a packaged archive
 //! (tree/grpc_quickstart.rs). The Java clients build with a checksum-pinned
 //! Gradle Wrapper and one version catalog (tree/java_build.rs). The light

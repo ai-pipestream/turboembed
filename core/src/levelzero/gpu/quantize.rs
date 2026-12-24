@@ -61,6 +61,10 @@ pub(crate) unsafe extern "C" fn buffer_quantize(
                 return Err(fail(INVALID_ARGUMENT, format!("{floats} F32 values to quantize is over 2^31 - 1")));
             }
             let c = &*b.ctx;
+            let name = if quantization == TURBO_QUANTIZE_INT8 { "quantize_int8" } else { "quantize_ubinary" };
+            // Resolve the kernel before allocating buffers so an UNSUPPORTED
+            // device allocates nothing and adds nothing to run.device_allocs.
+            let k = c.kernel(name, [256, 1, 1])?;
             let codes = c.alloc_device(code_bytes as usize)?;
             let mut ranges_pin = std::ptr::null_mut();
             let word = c.bad.cast::<i32>();
@@ -94,8 +98,6 @@ pub(crate) unsafe extern "C" fn buffer_quantize(
                     ];
                     &slots[..5]
                 };
-                let name = if quantization == TURBO_QUANTIZE_INT8 { "quantize_int8" } else { "quantize_ubinary" };
-                let k = c.kernel(name, [256, 1, 1])?;
                 let n = if quantization == TURBO_QUANTIZE_INT8 { floats } else { code_bytes }.max(1);
                 let groups = [n.div_ceil(256) as u32, 1, 1];
                 k.launch(c, &mut q, name, args, groups)?;
