@@ -49,6 +49,28 @@ and refuses an answer in another datatype. A text with nothing in it to
 embed may come back as zeros, and its cosine with any vector prints as
 0.000, as the lesson's page draws it.
 
+[`manual/examples/views.rs`](../../manual/examples/views.rs) is
+`run views`: the `--text` lines, joined by line breaks, go to
+`AnalyzeDocumentProgressive` with the normalization steps named by
+`--step` (`turbo:normalize` when none is given, and
+`turbo:normalize:case-fold` last with `--fold yes`) and then `turbo-tokenize:uax29-untyped`, with
+the answer asked for on the last view. In a `--text` line `\u{AD}`
+stands for the character U+00AD. Each word's place in the text as sent
+is its place in the view walked up through every view's edits with the
+library's own `Alignment` from `turbo-analysis`. It prints every place
+the text as sent and the view differ, each character as its code point,
+and every word whose bytes as sent are not what the view reads, with
+its place in both. It needs no model.
+
+[`manual/examples/offsets.rs`](../../manual/examples/offsets.rs) is
+`run offsets`: the same method with `turbo-tokenize:uax29-untyped`
+alone, called three times, the words' places asked for in UTF-8 bytes,
+UTF-16 units and code points. It prints the text's length in all three
+and every word's place in all three, the unit named by `--offsets`
+(`utf16` when it is left out, `utf8` or `code-point`) marked with `*`.
+It fails if the three answers do not hold the same words. It needs no
+model.
+
 [`manual/examples/models.rs`](../../manual/examples/models.rs) is
 `run models`. It only reads: it sends `ListModelCatalog`,
 `Capabilities`, one `AnalyzeDocumentProgressive` for the steps that need

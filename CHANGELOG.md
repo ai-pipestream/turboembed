@@ -1018,6 +1018,18 @@ In what a release holds:
   clock (Play, Pause, Back, Step, a scrubber), which opens on the
   finished picture with `prefers-reduced-motion` (docs/manual.md, The
   drawings there are) (#4513).
+- The manual's lesson on views and offsets
+  (`manual/start/views-and-offsets.md`). `run views` sends a text with
+  soft hyphens, no-break spaces, a ligature and full-width digits to
+  `AnalyzeDocumentProgressive` and shows it above the view the server
+  read, with every place the two differ marked by its kind, each word
+  joined to its place in the text as sent, and a card that shows one
+  word byte by byte in both. `run offsets` draws a text one character
+  to a cell with a row of UTF-8 bytes, a row of UTF-16 units and a row
+  of code points, and a cursor whose three counters run apart. Neither
+  needs a model. Each is a Rust program (`manual/examples/views.rs`,
+  `manual/examples/offsets.rs`), and the browser run holds every
+  number the lesson states (#4419).
 - The manual's figures work under a finger. In every lesson a tap on a
   mark of a picture or on a row of a table reads what pointing at it
   with a mouse reads, and the reading stays when the finger lifts

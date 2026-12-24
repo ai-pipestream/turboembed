@@ -16,6 +16,14 @@ name = "embed"
 path = "../../manual/examples/embed.rs"
 
 [[example]]
+name = "views"
+path = "../../manual/examples/views.rs"
+
+[[example]]
+name = "offsets"
+path = "../../manual/examples/offsets.rs"
+
+[[example]]
 name = "models"
 path = "../../manual/examples/models.rs"
 

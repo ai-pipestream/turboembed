@@ -4,7 +4,7 @@
 
 - [Your first call](start/first-call.md)
 - [Loading models](start/loading-models.md)
-- [Views and offsets]()
+- [Views and offsets](start/views-and-offsets.md)
 
 # Text
 

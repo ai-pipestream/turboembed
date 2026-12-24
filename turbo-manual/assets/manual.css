@@ -1223,6 +1223,294 @@ body.manual {
     pointer-events: none;
 }
 
+/* The zoom card of `run views` and the ladder of `run offsets`: one word
+   as two rows of character cells, and a text as cells with a row per
+   unit it is counted in. Bytes are blue squares, UTF-16 units amber
+   bars, code points green dots, in the card and in the ladder. */
+.turbo-card {
+    margin: 0.4rem 0 0;
+}
+
+.turbo-card-box {
+    margin: 0;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--page);
+}
+
+.turbo-card-svg {
+    display: block;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+.turbo-card-svg .row-name {
+    fill: var(--soft);
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+}
+
+.turbo-card-svg .box,
+.turbo-ladder .box {
+    fill: var(--panel);
+    stroke: color-mix(in srgb, var(--ink) 20%, transparent);
+    stroke-width: 1;
+}
+
+.turbo-card-svg .look-invisible .box,
+.turbo-ladder .look-invisible .box {
+    fill: color-mix(in srgb, var(--hue-5) 7%, var(--page));
+    stroke: color-mix(in srgb, var(--hue-5) 70%, var(--soft));
+    stroke-dasharray: 3 2.5;
+}
+
+.turbo-card-svg .look-space .box,
+.turbo-ladder .look-space .box {
+    fill: none;
+    stroke-dasharray: 1.5 2.5;
+}
+
+.turbo-card-svg .glyph,
+.turbo-ladder .glyph {
+    fill: var(--ink);
+    text-anchor: middle;
+}
+
+.turbo-card-svg .label,
+.turbo-ladder .label {
+    fill: color-mix(in srgb, var(--hue-5) 75%, var(--ink));
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    text-anchor: middle;
+}
+
+.turbo-card-svg .look-combining .glyph {
+    fill: color-mix(in srgb, var(--hue-3) 70%, var(--ink));
+}
+
+.turbo-card-svg [class*="vt-k-"].look-invisible .box {
+    fill: color-mix(in srgb, var(--k) 8%, var(--page));
+    stroke: color-mix(in srgb, var(--k) 70%, var(--soft));
+}
+
+.turbo-card-svg [class*="vt-k-"] .label {
+    fill: color-mix(in srgb, var(--k) 75%, var(--ink));
+}
+
+.turbo-card-svg [class*="vt-k-"].look-combining .glyph {
+    fill: color-mix(in srgb, var(--k) 75%, var(--ink));
+}
+
+.turbo-card-svg .row-name.waiting {
+    opacity: 0.4;
+}
+
+.turbo-card-svg .space-dot,
+.turbo-ladder .space-dot {
+    fill: var(--soft);
+}
+
+.turbo-card-svg .code {
+    fill: var(--soft);
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 9.5px;
+    text-anchor: middle;
+}
+
+.turbo-card-svg .pip {
+    fill: var(--hue-0);
+}
+
+/* A cell of context shows its letter alone, in the soft ink, which keeps
+   3:1 and more on the card in both schemes; its box is fainter. Joins
+   and wedges of context are only fainter. */
+.turbo-card-svg .context {
+    opacity: 0.4;
+}
+
+.turbo-card-svg .cell.context {
+    opacity: 1;
+}
+
+.turbo-card-svg .cell.context .box {
+    stroke-opacity: 0.45;
+}
+
+.turbo-card-svg .cell.context .glyph,
+.turbo-card-svg .cell.context .label,
+.turbo-card-svg .cell.context.look-combining .glyph {
+    fill: var(--soft);
+}
+
+.turbo-card-svg .rule,
+.turbo-card-svg .tick {
+    stroke: var(--soft);
+    stroke-width: 1;
+}
+
+.turbo-card-svg .num {
+    fill: var(--ink);
+    font-size: 10.5px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    text-anchor: middle;
+}
+
+.turbo-card-svg .join {
+    stroke: var(--soft);
+    stroke-opacity: 0.6;
+    stroke-width: 1;
+}
+
+.turbo-card-svg .join.context {
+    stroke-opacity: 0.28;
+}
+
+/* A wedge, and a cell inside a change, take the hue of the change's kind
+   (--k, set by the .vt-k-* classes of viz/changes.ts), as the marks in
+   the panels of `run views` and their key do. */
+.turbo-card-svg .wedge:not([class*="vt-k-"]) {
+    --k: var(--hue-none);
+}
+
+.turbo-card-svg .wedge path {
+    fill: color-mix(in srgb, var(--k) 30%, transparent);
+    stroke: var(--k);
+    stroke-width: 1;
+    stroke-linejoin: round;
+}
+
+.turbo-card-svg .wedge.context {
+    opacity: 0.45;
+}
+
+.turbo-card-svg .wedge-name {
+    fill: var(--ink);
+    font-size: 11px;
+    font-weight: 600;
+    text-anchor: middle;
+    paint-order: stroke;
+    stroke: var(--page);
+    stroke-width: 3.5px;
+    stroke-linejoin: round;
+}
+
+.turbo-card-svg .ghost .box {
+    fill: color-mix(in srgb, var(--link) 12%, var(--panel));
+    stroke: color-mix(in srgb, var(--link) 55%, transparent);
+}
+
+.turbo-card-svg .empty {
+    fill: var(--soft);
+    font-size: 13px;
+    text-anchor: middle;
+}
+
+.turbo-card-reads {
+    min-height: 3em;
+    margin: 0.35rem 0 0;
+    font-size: 0.9rem;
+    color: var(--soft);
+}
+
+/* `run views`: the text as it was sent above the view the server read.
+   Every change is a mark with faces (as sent, labelled, as the view holds
+   it); a frame picks the face and these rules move between them. A
+   ribbon joins the focused word's two places. Kinds of change take the
+   palette's hues in the order of viz/changes.ts. */
+.vt-pair {
+    position: relative;
+    display: grid;
+    gap: 1.9rem;
+    margin: 0.15rem 0 0.2rem;
+}
+
+.vt-panel {
+    min-width: 0;
+    padding: 0.5rem 0.95rem 0.7rem;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--page);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+/* The lower panel stands framed and empty until the copy is made; then
+   its text rises into it. */
+.vt-lower {
+    background: color-mix(in srgb, var(--panel) 55%, var(--page));
+}
+
+.vt-lower > .vt-text {
+    opacity: 0;
+    transform: translateY(8px);
+    visibility: hidden;
+    transition: opacity 700ms ease, transform 900ms cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 700ms;
+}
+
+.vt-lower.on > .vt-text {
+    opacity: 1;
+    transform: none;
+    visibility: visible;
+    transition-delay: 0s;
+}
+
+/* The lower title keeps the room of the longest it can be, and its
+   count keeps its place while it is not shown. */
+.vt-titles {
+    display: inline-grid;
+}
+
+.vt-titles > * {
+    grid-area: 1 / 1;
+}
+
+.vt-bytes.vt-none {
+    visibility: hidden;
+}
+
+.vt-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 1rem;
+    margin-bottom: 0.2rem;
+    font-size: 0.74rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--soft);
+}
+
+.vt-bytes {
+    flex: none;
+    font-weight: 400;
+    letter-spacing: 0.02em;
+    text-transform: none;
+    font-size: 0.82rem;
+    font-variant-numeric: tabular-nums;
+}
+
+/* A panel's text is never taller than about 12 lines: a longer text
+   scrolls inside its panel, so the figure has a ceiling. */
+.vt-text {
+    max-height: calc(12 * 2.05em);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    font-size: 1.06rem;
+    line-height: 2.05;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    overflow-x: clip;
+    overflow-clip-margin: 0.4em;
+    border-radius: 6px;
+}
+
+.vt-text:focus-visible {
+    outline: 2px solid var(--link);
+    outline-offset: 3px;
+}
+
 .vt-k-invisible { --k: var(--hue-0); }
 .vt-k-space { --k: var(--hue-1); }
 .vt-k-composed { --k: var(--hue-2); }
@@ -1230,10 +1518,226 @@ body.manual {
 .vt-k-case { --k: var(--hue-4); }
 .vt-k-other { --k: var(--hue-5); }
 
+/* A mark and its faces. A face is as wide as what it holds (--w, measured
+   by the page) when it shows, and nothing when it does not. */
+.vt-mark {
+    position: relative;
+    border-radius: 0.3em;
+    transition: background-color 600ms ease var(--delay, 0ms), box-shadow 400ms ease;
+}
+
+.vt-face {
+    display: inline-block;
+    width: 0;
+    white-space: pre;
+    vertical-align: baseline;
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(0.32em);
+    clip-path: inset(-0.5em -2px);
+    transition:
+        width 860ms cubic-bezier(0.65, 0, 0.35, 1) var(--delay, 0ms),
+        opacity 560ms ease var(--delay, 0ms),
+        visibility 560ms linear var(--delay, 0ms),
+        transform 860ms cubic-bezier(0.22, 1, 0.36, 1) var(--delay, 0ms);
+}
+
+/* A face not shown is no part of the text: not read, not copied. */
+.vt-face[aria-hidden="true"] {
+    user-select: none;
+}
+
+.vt-mark[data-face="plain"] > .plain,
+.vt-mark[data-face="shown"] > .shown,
+.vt-mark[data-face="view"] > .view {
+    width: var(--w, auto);
+    opacity: 1;
+    visibility: inherit;
+    transform: none;
+}
+
+.vt-mark[data-face="shown"] > .plain,
+.vt-mark[data-face="view"] > .shown {
+    transform: translateY(-0.32em);
+}
+
+.vt-measure .vt-face {
+    width: auto !important;
+    transition: none !important;
+}
+
+.vt-upper.labels .vt-mark,
+.vt-lower .vt-mark[data-face="shown"] {
+    background-color: color-mix(in srgb, var(--k) 16%, transparent);
+}
+
+.vt-lower .vt-mark[data-face="view"] {
+    background-color: color-mix(in srgb, var(--k) 8%, transparent);
+    box-shadow: inset 0 -1.5px 0 color-mix(in srgb, var(--k) 48%, transparent);
+}
+
+.vt-lower .vt-mark.deleted[data-face="view"] {
+    background-color: transparent;
+    box-shadow: none;
+}
+
+/* A deletion in the view: a thin caret between the two characters it
+   stood between. */
+.vt-lower .vt-mark.deleted::after {
+    content: "";
+    position: absolute;
+    left: -1px;
+    top: 0.15em;
+    bottom: 0.05em;
+    width: 2px;
+    border-radius: 1px;
+    background: var(--k);
+    opacity: 0;
+    transform: scaleY(0.2);
+    transition: opacity 320ms ease, transform 320ms ease;
+}
+
+.vt-lower .vt-mark.deleted[data-face="view"]::after {
+    opacity: 0.85;
+    transform: none;
+    transition: opacity 420ms ease calc(var(--delay, 0ms) + 640ms), transform 520ms cubic-bezier(0.22, 1, 0.36, 1) calc(var(--delay, 0ms) + 640ms);
+}
+
+/* The brief glow in the kind's hue on the marks that are turning. */
+.vt-mark::before {
+    content: "";
+    position: absolute;
+    inset: -0.1em -0.16em;
+    border-radius: 0.45em;
+    pointer-events: none;
+    opacity: 0;
+    background: color-mix(in srgb, var(--k) 12%, transparent);
+    box-shadow: 0 0 0.85em 0.2em color-mix(in srgb, var(--k) 42%, transparent);
+}
+
+.vt-mark.glow::before {
+    animation: vt-glow 1500ms ease-out var(--delay, 0ms) backwards;
+}
+
 @keyframes vt-glow {
     0% { opacity: 0; }
     30% { opacity: 1; }
     100% { opacity: 0; }
+}
+
+/* A character nobody can see, as a small rounded label in its place. */
+.vt-label {
+    display: inline-block;
+    margin: 0 0.06em;
+    padding: 0 0.34em;
+    border-radius: 0.5em;
+    font: 650 0.58em/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    letter-spacing: 0.04em;
+    vertical-align: 0.2em;
+    color: color-mix(in srgb, var(--k) 70%, var(--ink));
+    background: color-mix(in srgb, var(--k) 10%, var(--page));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--k) 50%, transparent);
+}
+
+.vt-comb {
+    color: color-mix(in srgb, var(--k) 75%, var(--ink));
+}
+
+.vt-dot {
+    background: radial-gradient(circle, color-mix(in srgb, var(--soft) 80%, transparent) 0 0.08em, transparent 0.1em) center / 100% 100% no-repeat;
+}
+
+/* Each word of the view, underlined with a hairline once the story
+   reaches the words, drawn along the text. */
+.vt-lower .vt-word {
+    background-image: linear-gradient(color-mix(in srgb, var(--soft) 70%, transparent), color-mix(in srgb, var(--soft) 70%, transparent));
+    background-repeat: no-repeat;
+    background-position: 0 92%;
+    background-size: 0% 1px;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+    transition: background-size 640ms cubic-bezier(0.65, 0, 0.35, 1) calc(min(var(--wi, 0) * 24ms, 900ms)), background-color 200ms ease;
+}
+
+/* The line stops short of the word's end, so words with no space between them, as in Japanese, stay apart. */
+.vt-lower.words .vt-word {
+    background-size: calc(100% - 3px) 1px;
+}
+
+.vt-word,
+.vt-mark {
+    cursor: default;
+}
+
+/* A word never breaks at a mark inside it. */
+.vt-word {
+    white-space: nowrap;
+}
+
+/* A word longer than its line (the page marks it) breaks inside the
+   line, as the text around it does, and never pushes the page sideways. */
+.vt-word.vt-long {
+    white-space: pre-wrap;
+}
+
+.vt-word.lit,
+.vt-mark.lit {
+    border-radius: 3px;
+    background-color: color-mix(in srgb, var(--important) 17%, transparent);
+    box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--important) 62%, transparent);
+}
+
+.vt-ribbon {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+}
+
+.vt-ribbon .joined {
+    opacity: 0;
+    transition: opacity 260ms ease;
+}
+
+.vt-ribbon .joined.on {
+    opacity: 1;
+}
+
+.vt-ribbon .end {
+    stop-color: var(--important);
+    stop-opacity: 0.3;
+}
+
+.vt-ribbon .middle {
+    stop-color: var(--important);
+    stop-opacity: 0.09;
+}
+
+.vt-ribbon .edge {
+    fill: none;
+    stroke: var(--important);
+    stroke-opacity: 0.4;
+    stroke-width: 1;
+}
+
+.vt-legend {
+    margin-top: 0.55rem;
+}
+
+.vt-swatch {
+    display: inline-block;
+    width: 0.72em;
+    height: 0.72em;
+    margin-right: 0.4em;
+    border-radius: 0.22em;
+    vertical-align: -0.04em;
+    background: var(--k);
+}
+
+.vt-card:not(:empty) {
+    margin-top: 0.7rem;
 }
 
 /* The narration stands above the panels, the reading line above the
@@ -1265,6 +1769,17 @@ body.manual {
 
 .vt-reads-box {
     margin-top: 0.35rem;
+}
+
+.vt-stage > .turbo-clock {
+    margin: 0.55rem 0 0.1rem;
+}
+
+/* A digit, a fraction slash and a digit stay three characters here, as the
+   server's view has them. The page's font would draw them as one fraction,
+   and the view of "9½" would look like the text it was made from. */
+.vt-figure {
+    font-feature-settings: "frac" 0, "numr" 0, "dnom" 0;
 }
 
 .vt-tables {
@@ -1332,6 +1847,238 @@ body.manual {
 
 .vt-nothing {
     font-style: italic;
+}
+
+.vt-pair.still *,
+.vt-pair.still *::before,
+.vt-pair.still *::after {
+    transition: none !important;
+    animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .vt-pair *,
+    .vt-pair *::before,
+    .vt-pair *::after,
+    .vt-lower {
+        transition: none !important;
+        animation: none !important;
+    }
+}
+
+.turbo-ladder-wrap {
+    margin: 0.2rem 0 0.4rem;
+}
+
+.turbo-ladder-box {
+    margin: 0;
+    border-radius: 10px;
+}
+
+.turbo-ladder-wrap:has(.turbo-ladder:focus-visible) .turbo-ladder-box {
+    outline: 2px solid var(--link);
+    outline-offset: -2px;
+}
+
+.turbo-ladder {
+    display: block;
+    cursor: text;
+    touch-action: pan-x pan-y;
+    user-select: none;
+    -webkit-user-select: none;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+.turbo-ladder:focus,
+.turbo-ladder:focus-visible {
+    outline: none;
+}
+
+.turbo-ladder .hue-0,
+.turbo-mark.hue-0 {
+    --mark: var(--hue-0);
+}
+
+.turbo-ladder .hue-1,
+.turbo-mark.hue-1 {
+    --mark: var(--hue-1);
+}
+
+.turbo-ladder .hue-2,
+.turbo-mark.hue-2 {
+    --mark: var(--hue-2);
+}
+
+.turbo-ladder .hue-3,
+.turbo-mark.hue-3 {
+    --mark: var(--hue-3);
+}
+
+.turbo-ladder .hue-4,
+.turbo-mark.hue-4 {
+    --mark: var(--hue-4);
+}
+
+.turbo-ladder .hue-5,
+.turbo-mark.hue-5 {
+    --mark: var(--hue-5);
+}
+
+.turbo-ladder .mark {
+    fill: var(--mark);
+}
+
+.turbo-ladder .band {
+    fill: color-mix(in srgb, var(--mark) 30%, transparent);
+    stroke: color-mix(in srgb, var(--mark) 70%, transparent);
+    stroke-width: 1;
+    transition: fill 160ms ease-out;
+}
+
+.turbo-ladder .band.lit {
+    fill: var(--mark);
+}
+
+.turbo-ladder .cell.lit .box {
+    fill: color-mix(in srgb, var(--hue-3) 16%, var(--panel));
+    stroke: color-mix(in srgb, var(--hue-3) 70%, transparent);
+}
+
+.turbo-ladder .row-name {
+    fill: var(--soft);
+    font-size: 11.5px;
+    font-weight: 600;
+}
+
+.turbo-ladder .row-name.asked {
+    fill: var(--ink);
+    font-weight: 700;
+}
+
+.turbo-ladder .tick {
+    stroke: var(--soft);
+    stroke-opacity: 0.7;
+    stroke-width: 1;
+}
+
+.turbo-ladder .num {
+    fill: var(--soft);
+    font-size: 9px;
+    font-variant-numeric: tabular-nums;
+    text-anchor: middle;
+}
+
+.turbo-ladder .cursor line {
+    stroke: var(--ink);
+    stroke-width: 1.5;
+}
+
+.turbo-ladder .cursor .head {
+    fill: var(--ink);
+}
+
+.turbo-counters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem 1.6rem;
+    margin: 0.2rem 0 0.6rem;
+    font-size: 0.95rem;
+}
+
+.turbo-counters .counter {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0 0.4em;
+    color: var(--soft);
+}
+
+.turbo-counters .value {
+    min-width: 2ch;
+    color: var(--ink);
+    font-size: 1.35rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.turbo-counters .name {
+    white-space: nowrap;
+}
+
+/* At a phone's width the legend says which row the server counted in. */
+.turbo-ladder-wrap.narrow .turbo-counters .note {
+    display: none;
+}
+
+.turbo-counters .note {
+    margin-left: 0.3em;
+    font-size: 0.8rem;
+    font-style: italic;
+}
+
+.turbo-mark {
+    display: inline-block;
+    width: 0.6em;
+    height: 0.6em;
+    margin-right: 0.35em;
+    background: var(--mark, var(--hue-none));
+}
+
+.turbo-mark.square {
+    border-radius: 1px;
+}
+
+.turbo-mark.bar {
+    width: 1em;
+    height: 0.42em;
+    border-radius: 0.21em;
+}
+
+.turbo-mark.dot {
+    border-radius: 50%;
+}
+
+.turbo-mark.band {
+    width: 1.3em;
+    height: 0.55em;
+    border-radius: 0.28em;
+    background: color-mix(in srgb, var(--mark) 45%, transparent);
+}
+
+/* The legend names the rows only where the picture has no room for them, at a phone's width. */
+.turbo-ladder-legend {
+    display: none;
+}
+
+.turbo-ladder-wrap.narrow .turbo-ladder-legend {
+    display: flex;
+    justify-content: flex-start;
+    margin: 0 0 0.5rem;
+}
+
+.turbo-ladder-legend .asked {
+    color: var(--ink);
+}
+
+.turbo-offsets-table td.asked,
+.turbo-offsets-table th.asked {
+    font-weight: 700;
+}
+
+.turbo-offsets-table tr.lit,
+.turbo-offsets-table tr:focus-visible {
+    background: color-mix(in srgb, var(--hue-3) 16%, transparent);
+}
+
+/* The caption wraps to the table's width rather than widening it. */
+.turbo-offsets-table caption {
+    contain: inline-size;
+}
+
+.lesson table.turbo-offsets-table {
+    width: auto;
+}
+
+.turbo-offsets-table td.cell {
+    font-variant-numeric: tabular-nums;
 }
 
 @keyframes nz-hop {
