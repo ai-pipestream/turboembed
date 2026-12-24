@@ -73,6 +73,9 @@ fn impossible_month_bound_is_clipped_in_both_profiles() {
     for (query, kept, free, start, end) in [
         ("van 31 april 2026 tot 3 mei", "3 mei", "31 april 2026", "2027-05-03", "2027-05-04"),
         ("van 3 mei tot 31 april 2026", "3 mei", "31 april 2026", "2027-05-03", "2027-05-04"),
+        ("van 5 mei tot 31ste april 2026", "5 mei", "31ste april 2026", "2027-05-05", "2027-05-06"),
+        ("van 5 mei tot 31e april 2026", "5 mei", "31e april 2026", "2027-05-05", "2027-05-06"),
+        ("tussen 5 mei en 31ste april 2026", "5 mei", "tussen 31ste april 2026", "2027-05-05", "2027-05-06"),
         ("tussen 31 april 2026 en 3 mei", "3 mei", "tussen 31 april 2026", "2027-05-03", "2027-05-04"),
         ("van 31ste april 2026 tot 3 mei", "3 mei", "31ste april 2026", "2027-05-03", "2027-05-04"),
         ("van 31 september 2026 tot 3 oktober", "3 oktober", "31 september 2026", "2026-10-03", "2026-10-04"),
