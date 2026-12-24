@@ -1,7 +1,9 @@
 //! The heads' BiLSTM on turbo::cpu::lstm (#859) against PyTorch's LSTM
 //! formula in f64, its two biases added separately, on the real-weight
-//! head slice: one sequence of 1, 2 and 40 projected words.
-use super::{Dense, Heads, Mlp, SpanHead, Work};
+//! head slice: one sequence of 1, 2 and 40 projected words. And out_project,
+//! whose first layer runs once a word, against its product over each span.
+use super::{Dense, Heads, Mlp, OutputHead, PairLayer, SpanHead, Work};
+use turbo::cpu::MatrixWorkers;
 use turbo::head::sigmoid_f64 as sigmoid;
 use turbo::safetensors::{Dtype, File};
 
@@ -125,5 +127,71 @@ fn the_bilstm_matches_torch_at_1_2_and_40_words() {
         let worst = work.words.iter().zip(want).map(|(&a, b)| (f64::from(a) - b).abs()).fold(0.0, f64::max);
         assert_eq!(work.words.len(), n * 16);
         assert!(worst < 1e-5, "{n} words: max abs diff {worst:e}");
+    }
+}
+
+/// `len` values in [-2, 2).
+fn values(seed: &mut u32, len: usize) -> Vec<f32> {
+    let next = |_| {
+        *seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (*seed >> 8) as f32 / (1 << 24) as f32 * 4.0 - 2.0
+    };
+    (0..len).map(next).collect()
+}
+
+/// x W^T + b in f64 for one row x, W [b.len(), x.len()].
+fn product(w: &[f32], b: &[f32], x: &[f64]) -> Vec<f64> {
+    let row = |(w, &b): (&[f32], &f32)| w.iter().zip(x).map(|(&w, x)| f64::from(w) * x).sum::<f64>() + f64::from(b);
+    w.chunks_exact(x.len()).zip(b).map(row).collect()
+}
+
+#[test]
+fn a_span_adds_its_two_words_rows_to_out_projects_product() {
+    let (d, words) = (6, 5);
+    let spans: Vec<(usize, usize)> = (0..words).flat_map(|i| (i..words).map(move |j| (i, j))).collect();
+    let mut seed = 11;
+    let (starts, ends) = (values(&mut seed, words * d), values(&mut seed, words * d));
+    // An MLP of 9, as GLiNER 0.2 has it, and one layer, as before it.
+    for middle in [Some(9), None] {
+        let n = middle.unwrap_or(d);
+        let (w, b) = (values(&mut seed, n * 2 * d), values(&mut seed, n));
+        let (w1, b1) = (values(&mut seed, d * n), values(&mut seed, d));
+        let head = OutputHead {
+            first: PairLayer::new(w.clone(), b.clone(), n, d).unwrap(),
+            last: middle.map(|_| Dense::new(&w1, b1.clone(), d, n).unwrap()),
+        };
+        let (mut firsts, mut lasts, mut mid, mut y) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        let mut workers = MatrixWorkers::default();
+        head.first.run((&starts, &ends), words, &mut firsts, &mut lasts, &mut workers).unwrap();
+        head.run(&spans, (&firsts, &lasts), &mut mid, &mut y, &mut workers).unwrap();
+        assert_eq!(y.len(), spans.len() * d);
+        for (&(i, j), got) in spans.iter().zip(y.chunks_exact(d)) {
+            let x: Vec<f64> =
+                starts[i * d..(i + 1) * d].iter().chain(&ends[j * d..(j + 1) * d]).map(|&v| f64::from(v)).collect();
+            let mut want = product(&w, &b, &x);
+            if middle.is_some() {
+                want.iter_mut().for_each(|v| *v = v.max(0.0));
+                want = product(&w1, &b1, &want);
+            }
+            let worst = got.iter().zip(&want).map(|(&a, b)| (f64::from(a) - b).abs()).fold(0.0, f64::max);
+            assert!(worst < 2e-5, "words {i} to {j}, middle {middle:?}: max abs diff {worst:e}");
+        }
+    }
+}
+
+#[test]
+fn out_project_refuses_other_shapes_and_values_that_are_not_finite() {
+    for (weight, bias, n, d) in [(11, 2, 2, 3), (12, 3, 2, 3), (12, 2, 3, 2), (0, 2, 2, 0)] {
+        let layer = PairLayer::new(vec![1.0; weight], vec![0.0; bias], n, d);
+        assert_eq!(layer.err().as_deref(), Some("gliner head shape mismatch"), "{weight} {bias} {n} {d}");
+    }
+    // The ReLU that follows would turn a NaN into 0.
+    let layer = PairLayer::new(vec![1.0; 4], vec![0.0; 1], 1, 2).unwrap();
+    let (mut firsts, mut lasts, mut workers) = (Vec::new(), Vec::new(), MatrixWorkers::default());
+    for bad in 0..4 {
+        let mut rows = [0.5; 4];
+        rows[bad] = f32::NAN;
+        let made = layer.run((&rows[..2], &rows[2..]), 1, &mut firsts, &mut lasts, &mut workers);
+        assert_eq!(made, Err("gliner non-finite head activation".to_string()), "row value {bad}");
     }
 }

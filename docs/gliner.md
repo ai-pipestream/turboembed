@@ -277,13 +277,19 @@ use the checkpoint's ReLU and linear layers in evaluation mode. Dot products
 produce logits and stable sigmoid scores. Only valid spans up to `max_width`
 are scored. Every head layer is one packed product (`turbo::cpu::Matrix`) over
 all of its rows: the projection over prompt and word rows together, the LSTM
-input weights over all words for both directions, and out_project and label
-scoring over blocks of 128 spans, `[spans, 2*hidden]` in and
-`[spans, hidden] x [hidden, labels]` out. Only the LSTM recurrent step runs word
-by word, in one workspace per call. Flat decoding greedily removes all overlap; nested decoding permits
-containment but rejects crossing intervals and duplicate interval labels.
-Threshold comparison is strict `score > threshold`, matching the reference.
-Equal-score ordering is stable in start, width, then caller-label order.
+input weights and the boundary MLPs over all words, and label scoring over
+blocks of 128 spans, `[spans, hidden] x [hidden, labels]`. out_project's first
+layer reads a span's start and end rows side by side, `[2*hidden]`. It runs as
+two products over all words, one for a word as a start and one for it as an
+end, and a span adds its two rows: with spans of up to 12 words that is a
+twelfth of the product over every span. Products of at least 8 Mi
+multiply-adds are split over up to four threads, fewer when
+`TURBO_CPU_THREADS` says so. Only the LSTM recurrent step runs word by word, in
+one workspace per call. Flat decoding greedily removes all overlap; nested
+decoding permits containment but rejects crossing intervals and duplicate
+interval labels. Threshold comparison is strict `score > threshold`, matching
+the reference. Equal-score ordering is stable in start, width, then
+caller-label order.
 
 Hard limits precede expensive operations: 32 nonempty unique labels, 128 UTF-8
 bytes per label, 384 input tokens, 4096 bytes per token, encoder context length,
