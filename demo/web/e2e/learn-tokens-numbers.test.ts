@@ -1021,7 +1021,7 @@ test(
       "フォッグ氏は八十日間で世界を一周した。パスパルトゥーは彼の後を追った。",
     );
     says(
-      'The two sentences say "Mr. Fogg went round the world in eighty days. Passepartout followed him."',
+      'The two sentences were written for this lesson. They say "Mr. Fogg went round the world in eighty days. Passepartout followed him."',
     );
     assert.ok(
       LESSON.fences(TERMINAL, "sh")[0].includes(`--text '${PARAGRAPH}'`),

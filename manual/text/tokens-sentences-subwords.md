@@ -223,9 +223,9 @@ caption: Two Japanese sentences split into 24 words and into the 27 subwords of 
 image: figures/tokens-japanese.webp
 ```
 
-The two sentences say "Mr. Fogg went round the world in eighty days.
-Passepartout followed him." There is no space in them, and the server
-still finds both sentences, because `。` ends a sentence as a full
+The two sentences were written for this lesson. They say "Mr. Fogg went
+round the world in eighty days. Passepartout followed him." There is no
+space in them, and the server still finds both sentences, because `。` ends a sentence as a full
 stop does. The second sentence starts at byte 57, the byte where the
 first one ends.
 
