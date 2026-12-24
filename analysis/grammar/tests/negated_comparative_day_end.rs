@@ -29,10 +29,15 @@ fn an_unrecognized_negated_comparative_stays_two_readings() {
     let two = ["3 days|duration|P3D|", "after the end of the day|datetimerange|2026-07-14|after-end"];
     for text in [
         "no fewer 3 days after the end of the day",
+        "no lower 3 days after the end of the day",
         "no greater 3 days after the end of the day",
         "not higher 3 days after the end of the day",
         "no larger 3 days after the end of the day",
         "no\u{2060}fewer 3 days after the end of the day",
+        "no\u{2060}lower 3 days after the end of the day",
+        "no\u{feff}lower 3 days after the end of the day",
+        "no\u{200b}lower 3 days after the end of the day",
+        "no-lower 3 days after the end of the day",
         "no\u{feff}fewer 3 days after the end of the day",
         "no\u{200b}fewer 3 days after the end of the day",
         "no-fewer 3 days after the end of the day",

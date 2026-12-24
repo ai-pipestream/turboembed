@@ -42,6 +42,13 @@ pub(in crate::lang) fn b_the_decade(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     (modifier.is_none() && point.shift.is_zero() && matches!(point.date, DateSpec::Decade { .. })).then_some(v[0])
 }
 
+/// A season with its year and its article, as a bound: `from the summer of
+/// 2025 to the fall of 2025`, `through the next summer`. A season with no
+/// year is no bound.
+pub(in crate::lang) fn b_the_season(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    matches!(date_of(c, &v[0])?, DateSpec::Season { year: YearRef::Abs(_) | YearRef::Rel(_), .. }).then_some(v[0])
+}
+
 /// A clock time or an hour, as a bound of a clock range.
 pub(in crate::lang) fn b_tpoint(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     clock_of(c, &v[0]).map(|_| v[0])
@@ -129,8 +136,9 @@ pub(in crate::lang) fn open_day(d: DateSpec) -> bool {
 /// it takes. A day moved by whole days, weeks, months or years is a bound
 /// too (`9 days from today`); a clock move is not, nor a move by a
 /// fraction (`1.5 days after today` names 12:00 tomorrow, not a day).
-/// There the range declines and each phrase reads on its own, as with
-/// `36 hours after today`: `between Monday and 1.5 days after today`.
+/// A whole-hour fraction bounds the range at its instant instead
+/// (`fractional_between` in the fractional module), while `36 hours after today` still
+/// declines and each phrase reads on its own.
 pub(in crate::lang) fn date_bound(c: &Ctx<'_>, v: &Value) -> Option<(Point, Edge)> {
     let TimeValue::Point { point, modifier, clip: false } = tval(c, v)? else { return None };
     if open_day(point.date) {
@@ -307,6 +315,9 @@ pub(super) fn between(c: &Ctx<'_>, a: &Value, b: &Value) -> Option<Value> {
         let range = Range::Between { start: s, start_edge: Edge::Start, end: e, end_edge: Edge::Start };
         return emit(c, TimeValue::range(range));
     }
+    if let Some(value) = super::fractional::fractional_between(c, a, b) {
+        return Some(value);
+    }
     let (mut sp, se) = date_bound(c, a).or_else(|| filled_day_bound(c, a, date_of(c, b)?, true))?;
     let (mut ep, ee) = date_bound(c, b).or_else(|| filled_day_bound(c, b, date_of(c, a)?, false))?;
     sp.date = with_end_year(sp.date, ep.date);
@@ -327,7 +338,15 @@ pub(in crate::lang) fn b_range(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     {
         return None;
     }
-    if date_of(c, v.last()?).is_some_and(|end| bare_unit_goes_on(end, c)) {
+    let end = date_of(c, v.last()?);
+    if end.is_some_and(|end| bare_unit_goes_on(end, c)) {
+        return None;
+    }
+    // `the winter of 2025-2026` is one winter (`b_winter_years`).
+    if let Some(DateSpec::Season { year: YearRef::Abs(from), season: Season::Winter }) = date_of(c, &v[0])
+        && end == Some(DateSpec::Cal { year: YearRef::Abs(from + 1), month: 0, day: 0, weekday: 0 })
+        && matches!(c.word(c.end - 2), "-" | "\u{2013}")
+    {
         return None;
     }
     between(c, &v[0], v.last()?)

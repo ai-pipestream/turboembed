@@ -100,3 +100,49 @@ fn a_holding_week_or_quarter_keeps_the_range() {
     assert_eq!(bounds(&document, "from February 1 to Q1"), [(day(2026, 2, 1), day(2027, 1, 1))]);
     assert_eq!(bounds(&inclusive, "from February 1 to Q1"), [(day(2027, 2, 1), day(2027, 4, 1))]);
 }
+
+/// The decade named from now and a decade still to come end the range
+/// too, in documents, in queries and with the inclusive end.
+#[test]
+fn this_decade_and_a_future_decade_end_the_range_that_starts_in_them() {
+    let (en, es, nl) = (TimeAnnotator::english, TimeAnnotator::spanish, TimeAnnotator::dutch);
+    let (en_query, es_query, nl_query) =
+        (TimeAnnotator::english_for_queries, TimeAnnotator::spanish_for_queries, TimeAnnotator::dutch_for_queries);
+    let cases: [Case; 12] = [
+        (en, "from 2024 to this decade", 2024, 2030),
+        (en_query, "from 2024 to this decade", 2024, 2030),
+        (en, "from 2085 to the 80s", 2085, 2090),
+        (en_query, "from 2085 to the 80s", 2085, 2090),
+        (es, "desde 2024 hasta esta década", 2024, 2030),
+        (es_query, "desde 2024 hasta esta década", 2024, 2030),
+        (es, "desde 2085 hasta los años 80", 2085, 2090),
+        (es_query, "desde 2085 hasta los años 80", 2085, 2090),
+        (nl, "van 2024 tot dit decennium", 2024, 2030),
+        (nl_query, "van 2024 tot dit decennium", 2024, 2030),
+        (nl, "van 2085 tot de jaren 80", 2085, 2090),
+        (nl_query, "van 2085 tot de jaren 80", 2085, 2090),
+    ];
+    for (annotator, text, start, end) in cases {
+        let want = [(year(start), year(end))];
+        assert_eq!(bounds(&annotator(), text), want, "{text:?}");
+        assert_eq!(bounds(&annotator().with_inclusive_end_day(), text), want, "inclusive {text:?}");
+    }
+}
+
+/// With no reference date the century of `90s` is open, so the range is
+/// one mention over the whole phrase with no bounds. It is never a range
+/// that ends before it starts.
+#[test]
+fn a_holding_decade_with_no_reference_date_is_one_unresolved_mention() {
+    for (mode, annotator) in [("document", TimeAnnotator::english()), ("query", TimeAnnotator::english_for_queries())] {
+        let text = "from 1995 to 90s";
+        let times = annotator.find(text, ViewId::SOURCE, None);
+        let got: Vec<_> = times
+            .spans
+            .iter()
+            .map(|(i, span)| (&text[span.range()], times.get(i)))
+            .map(|(surface, m)| (surface, m.start, m.end, m.relative, m.timex))
+            .collect();
+        assert_eq!(got, [(text, None, None, true, "")], "{mode}");
+    }
+}

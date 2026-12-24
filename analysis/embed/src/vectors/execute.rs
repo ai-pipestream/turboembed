@@ -75,7 +75,7 @@ impl VectorAnnotator {
     ) -> Vec<Result<Output, Error>> {
         let st = &mut *guard;
         if let Err(e) = self.run(st, inputs, &mut out) {
-            let e = Error::Annotator { annotator, detail: e.to_string() };
+            let e = crate::run_error(annotator, &e);
             for o in out.iter_mut().filter(|o| o.is_ok()) {
                 *o = Err(e.clone());
             }

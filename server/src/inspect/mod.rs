@@ -47,7 +47,7 @@ fn bad(message: impl Into<String>) -> Failure {
 /// Executes `InspectDocumentWindow` on a binary [`DocumentGraph`], returning
 /// the shape summary, paginated viewport window, sweep-line combined
 /// elementary segments, document-level chips, multi-lane heatmaps, and
-/// optional [`NormalizationXrayProto`] in the requested [`OffsetMode`],
+/// optional `NormalizationXrayProto` in the requested [`OffsetMode`],
 /// under [`PiiOutputPolicy::ALL`].
 #[cfg(feature = "full")]
 pub fn inspect_document_window(req: &DocumentWindowRequest) -> Result<DocumentWindowResponse, Failure> {
