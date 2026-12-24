@@ -66,7 +66,7 @@ fn counts(word: &str) -> bool {
     word.bytes().all(|b| b.is_ascii_digit())
         || super::written_amounts::is_number_word(word)
         || crate::lang_model::is_es_cardinal_word(word)
-        || matches!(word, "couple" | "of" | "and" | "y" | "mil" | "par" | "de" | "en" | "paar" | "duizend")
+        || matches!(word, "couple" | "of" | "and" | "y" | "mil" | "par" | "de" | "en" | "paar" | "duizend" | "miljoen")
 }
 
 /// The words of a bare offset between its cue and its unit: the count
@@ -174,18 +174,33 @@ pub(super) fn settle(src: &str, filters: &mut [QueryFilter], offsets: &[Offset])
         // A length or a frequency is never the time the offset is read
         // at (`calls over 30 minutes 3 weeks ago`, `every day 3 weeks ago`).
         let within_a_day = |f: &QueryFilter| {
-            matches!(&f.kind, FilterKind::Temporal(t) if !matches!(t.kind, TimeKind::Duration | TimeKind::Set) && matches!(
-                t.grain,
-                TimeGrain::Day | TimeGrain::PartOfDay | TimeGrain::Hour | TimeGrain::Minute | TimeGrain::Second
-            ))
+            !offsets.iter().any(|o| o.span == f.span)
+                && matches!(
+                    &f.kind,
+                    FilterKind::Temporal(t)
+                        if !matches!(t.kind, TimeKind::Duration | TimeKind::Set | TimeKind::TimeZone)
+                            && matches!(
+                                t.grain,
+                                TimeGrain::Day
+                                    | TimeGrain::PartOfDay
+                                    | TimeGrain::Hour
+                                    | TimeGrain::Minute
+                                    | TimeGrain::Second
+                            )
+                )
         };
         // A clock or a part of a day, which a day is read with on
         // either side of it (`at 5pm a month ago`).
         let clock = |f: &QueryFilter| {
-            matches!(&f.kind, FilterKind::Temporal(t) if matches!(
-                t.grain,
-                TimeGrain::PartOfDay | TimeGrain::Hour | TimeGrain::Minute | TimeGrain::Second
-            ))
+            matches!(
+                &f.kind,
+                FilterKind::Temporal(t)
+                    if !matches!(t.kind, TimeKind::Duration | TimeKind::Set | TimeKind::TimeZone)
+                        && matches!(
+                            t.grain,
+                            TimeGrain::PartOfDay | TimeGrain::Hour | TimeGrain::Minute | TimeGrain::Second
+                        )
+            )
         };
         // Before the offset a day needs its joining word written (`the
         // morning of a month ago`); a day that only stands before it
