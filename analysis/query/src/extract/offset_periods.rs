@@ -57,6 +57,18 @@ fn unit(word: &str, language: Language) -> Option<Granularity> {
     })
 }
 
+/// Whether `word`, lowercased, is part of a written count: digits, a
+/// number word or an article of one of the query languages, or a word
+/// that joins them (`a couple of`, `ciento veinte y cinco`, `vijf en
+/// twintig`). A word with punctuation on it is none: `2 years, 3 months
+/// ago` is a compound.
+fn counts(word: &str) -> bool {
+    word.bytes().all(|b| b.is_ascii_digit())
+        || super::written_amounts::is_number_word(word)
+        || crate::lang_model::is_es_cardinal_word(word)
+        || matches!(word, "couple" | "of" | "and" | "y" | "mil" | "par" | "de" | "en" | "paar" | "duizend")
+}
+
 /// The words of a bare offset between its cue and its unit: the count
 /// and the unit, as `(count words, unit word)`. The cue stands before
 /// the count (`in`, `hace`, `en`, `over`) or after the unit (`ago`,
@@ -76,19 +88,22 @@ fn counted(words: &[String], language: Language) -> Option<(&[String], &str)> {
     Some((count, unit))
 }
 
-/// The period a bare counted offset lands in, when `m` is one: a day
-/// the grammar moved from the reference by a count of weeks, months,
-/// quarters or years, with no day named and no bound on it. A count of
-/// days lands on its day, and so does a compound count (`3 months and 2
-/// days ago`), an offset from a named day (`2 weeks from today`) and an
-/// offset under a bound (`since a month ago`). `before` is the text
-/// before the mention: a `from` there bounds it (`from a month ago`).
-pub(super) fn landing_period(
-    surface: &str,
-    before: &str,
-    m: &TimeMention<'_>,
-    language: Language,
-) -> Option<TemporalValue> {
+/// A bare counted offset the grammar read: its span, the period of its
+/// unit that it lands in, and the day it lands on.
+pub(super) struct Offset {
+    span: Span,
+    period: TemporalValue,
+    day: Date,
+}
+
+/// The bare counted offset `m` is, if it is one: a day the grammar moved
+/// from the reference by a count of weeks, months, quarters or years,
+/// with no day named and no bound on it. A count of days lands on its
+/// day, and so does a compound count (`3 months and 2 days ago`, `2
+/// years, 3 months ago`), an offset from a named day (`2 weeks from
+/// today`, `friday 2 weeks ago`) and an offset under a bound (`since a
+/// month ago`).
+pub(super) fn bare_offset(span: Span, surface: &str, m: &TimeMention<'_>, language: Language) -> Option<Offset> {
     if m.kind != TimeKind::Date
         || m.grain != TimeGrain::Day
         || !m.relative
@@ -99,21 +114,19 @@ pub(super) fn landing_period(
         return None;
     }
     let start = m.start.filter(|s| s.rem_euclid(DAY_SECONDS) == 0)?;
-    if before.split_whitespace().next_back().is_some_and(|w| w.eq_ignore_ascii_case("from")) {
-        return None;
-    }
     // A decomposed accent reads as its composed letter (`años`, `atrás`).
     let words: Vec<String> =
         surface.split_whitespace().map(|w| compose_es_accents(&w.to_lowercase()).into_owned()).collect();
     let (count, unit_word) = counted(&words, language)?;
     let granularity = unit(unit_word, language).filter(|g| *g != Granularity::Day)?;
-    // One count of one unit: a second unit makes the offset a compound,
-    // and so does a half, and both land on their day.
-    let half = |w: &str| matches!(w, "half" | "medio" | "media" | "halve");
-    if count.is_empty() || count.iter().any(|w| unit(w, language).is_some() || half(w)) {
+    // One count of one unit, and nothing else: a second unit or a half
+    // makes the offset a compound, and a day named before the count
+    // (`friday 2 weeks ago`) is the day the offset lands on.
+    if count.is_empty() || !count.iter().all(|w| counts(w)) {
         return None;
     }
-    Some(TemporalValue::of_date(Date::from_epoch_day(start / DAY_SECONDS)?, granularity))
+    let day = Date::from_epoch_day(start / DAY_SECONDS)?;
+    Some(Offset { span, period: TemporalValue::of_date(day, granularity), day })
 }
 
 /// Whether only words that join a day to its clock or its date stand
@@ -146,28 +159,45 @@ fn joined(gap: &str) -> bool {
     })
 }
 
-/// Turns each selected offset in `offsets` into the period it lands in.
-/// An offset another time filter is joined to keeps its day: that
-/// filter and the day are read together.
-pub(super) fn widen(src: &str, filters: &mut [QueryFilter], offsets: &[(Span, TemporalValue)]) {
+/// Gives each selected offset in `offsets` its reading: the period it
+/// lands in, or the day it lands on when another time filter is joined
+/// to it, which is then read with that day. The reading is the same
+/// whether the count is written in digits or in words.
+pub(super) fn settle(src: &str, filters: &mut [QueryFilter], offsets: &[Offset]) {
     for i in 0..filters.len() {
         let span = filters[i].span;
-        let Some(&(_, period)) = offsets.iter().find(|(s, _)| *s == span) else { continue };
-        let before = i.checked_sub(1).is_some_and(|p| {
-            let end = filters[p].span.end;
-            end <= span.start && joined(&src[end as usize..span.start as usize])
+        let Some(offset) = offsets.iter().find(|o| o.span == span) else { continue };
+        // A day, a part of a day or a clock; a month or a year beside
+        // the offset is a filter of its own (`3 months ago in 2025`).
+        let within_a_day = |f: &QueryFilter| {
+            matches!(&f.kind, FilterKind::Temporal(t) if matches!(
+                t.grain,
+                TimeGrain::Day | TimeGrain::PartOfDay | TimeGrain::Hour | TimeGrain::Minute | TimeGrain::Second
+            ))
+        };
+        // Before the offset the joining word must be written (`the
+        // morning of a month ago`); a day that only stands before it
+        // (`christmas 2 years ago`) is its own filter.
+        let before = i.checked_sub(1).map(|p| &filters[p]).is_some_and(|prev| {
+            let gap = &src[prev.span.end.min(span.start) as usize..span.start as usize];
+            prev.span.end <= span.start && within_a_day(prev) && !gap.trim().is_empty() && joined(gap)
         });
         let after = filters.get(i + 1).is_some_and(|next| {
-            span.end <= next.span.start && joined(&src[span.end as usize..next.span.start as usize])
+            span.end <= next.span.start
+                && within_a_day(next)
+                && joined(&src[span.end as usize..next.span.start as usize])
         });
         let FilterKind::Temporal(t) = &mut filters[i].kind else { continue };
-        if before || after || t.kind != TimeKind::Date {
+        if !matches!(t.kind, TimeKind::Date | TimeKind::DateRange) || t.modifier.relation != Relation::None {
             continue;
         }
-        let (start, end, grain) = resolve_temporal_value_range(period);
+        let keeps_day = before || after;
+        let value = if keeps_day { TemporalValue::Day(offset.day) } else { offset.period };
+        let (start, end, grain) = resolve_temporal_value_range(value);
         (t.start_epoch_seconds, t.end_epoch_seconds, t.grain) = (start, end, grain);
         t.duration_ms = start.zip(end).map(|(s, e)| e.saturating_sub(s).saturating_mul(1_000));
-        (t.value_text, t.kind) = (period.to_string(), TimeKind::DateRange);
+        t.value_text = value.to_string();
+        t.kind = if keeps_day { TimeKind::Date } else { TimeKind::DateRange };
     }
 }
 

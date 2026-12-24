@@ -386,10 +386,7 @@ pub(super) fn extract_temporals(doc: &Document, pairs: &[super::day_pairs::Refus
                     origin,
                     ambiguous: m.ambiguous,
                 };
-                let before = &doc.source()[..span.start as usize];
-                offsets.extend(
-                    super::offset_periods::landing_period(&surface, before, &m, language).map(|period| (span, period)),
-                );
+                offsets.extend(super::offset_periods::bare_offset(span, &surface, &m, language));
                 // Reject failed ranges early so a valid endpoint can still
                 // win. A single date must first mask nested readings such
                 // as the bare year inside "30 de febrero de 2026".
@@ -424,7 +421,7 @@ pub(super) fn extract_temporals(doc: &Document, pairs: &[super::day_pairs::Refus
     });
     super::day_pairs::arbitrate(pairs, &mut candidates);
     let mut filters = select_non_overlapping(candidates);
-    super::offset_periods::widen(doc.source(), &mut filters, &offsets);
+    super::offset_periods::settle(doc.source(), &mut filters, &offsets);
     // A bare `to date` adds no filter, and neither does `year to date`
     // after another kind of year the window hides from the grammar.
     filters.retain(|f| !bare_to_date(doc.source(), f) && !other_year_to_date(doc.source(), f));

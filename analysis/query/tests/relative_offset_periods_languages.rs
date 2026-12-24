@@ -123,6 +123,13 @@ fn the_article_reads_as_the_digit_does() {
             "{} before friday",
             "{} and 2 days ago",
             "{} ago on friday",
+            "{} ago at 5pm",
+            "{} ago today",
+            "{} ago in 2025",
+            "from {} ago",
+            "the report from {} ago",
+            "friday {} ago",
+            "{}, 3 days ago",
             "from {} ago to today",
             "between 3 years ago and {} ago",
         ] {
@@ -208,8 +215,6 @@ fn an_offset_that_names_its_day_keeps_it() {
         ("en", "a month ago on friday", Day, Range, day("2026-06-19"), day("2026-06-20")),
         ("en", "since a month ago", DateRange, Gte, day("2026-06-14"), None),
         ("en", "before a month ago", DateRange, Lt, None, day("2026-06-14")),
-        ("en", "from a month ago", Day, Gte, day("2026-06-14"), None),
-        ("en", "from in a week", Day, Gte, day("2026-07-21"), None),
         ("en", "more than a month ago", DateRange, Lt, None, day("2026-06-14")),
         ("es", "hace 3 días", Day, Range, day("2026-07-11"), day("2026-07-12")),
         ("es", "hace 3 meses y 2 días", Day, Range, day("2026-04-12"), day("2026-04-13")),
@@ -245,9 +250,11 @@ fn an_offset_joined_to_a_clock_or_a_day_keeps_its_day() {
     let day = |s: &str| Some(local(&format!("{s}T00:00")));
     for (language, query, offset, start, other) in [
         ("en", "a month ago at 5pm", "a month ago", "2026-06-14", "5pm"),
+        ("en", "3 months ago at 5pm", "3 months ago", "2026-04-14", "5pm"),
+        ("en", "in 1 week at 5pm", "in 1 week", "2026-07-21", "5pm"),
+        ("en", "3 months ago today", "3 months ago", "2026-04-14", "today"),
         ("en", "a month ago at noon", "a month ago", "2026-06-14", "noon"),
         ("en", "a week ago today", "a week ago", "2026-07-07", "today"),
-        ("en", "in a month in june", "in a month", "2026-08-14", "in june"),
         ("es", "hace 3 meses a las 5", "hace 3 meses", "2026-04-14", "5"),
         ("es", "hace 3 meses el viernes", "hace 3 meses", "2026-04-14", "viernes"),
         ("es", "hace un mes por la mañana", "hace un mes", "2026-06-14", "por la mañana"),
@@ -265,12 +272,129 @@ fn an_offset_joined_to_a_clock_or_a_day_keeps_its_day() {
     // A filter that is only listed beside the offset leaves it its period.
     for (language, query, at, start, end) in [
         ("en", "last week and a month ago", 1, "2026-06-01", "2026-07-01"),
+        ("en", "a month ago in 2025", 0, "2026-06-01", "2026-07-01"),
+        ("en", "3 months ago in 2025", 0, "2026-04-01", "2026-05-01"),
+        ("en", "in a month in june", 0, "2026-08-01", "2026-09-01"),
+        ("en", "christmas 2 years ago", 1, "2024-01-01", "2025-01-01"),
+        ("en", "july a year ago", 1, "2025-01-01", "2026-01-01"),
         ("en", "a month ago, 2025", 0, "2026-06-01", "2026-07-01"),
         ("es", "hace 3 meses, 2025", 0, "2026-04-01", "2026-05-01"),
         ("nl", "3 maanden geleden, 2025", 0, "2026-04-01", "2026-05-01"),
     ] {
         let (rows, _) = one_pass(language, query);
         assert_eq!((rows[at].1, rows[at].3, rows[at].4), (TimeKind::DateRange, day(start), day(end)), "{query}");
+    }
+}
+
+/// A day named before the offset is the day it lands on, whether the
+/// count is a digit or a word.
+#[test]
+fn a_day_named_before_the_offset_keeps_its_day() {
+    let day = |s: &str| Some(local(&format!("{s}T00:00")));
+    for (query, start) in [
+        ("friday 2 weeks ago", "2026-07-03"),
+        ("friday a week ago", "2026-07-10"),
+        ("on friday a week ago", "2026-07-10"),
+        ("monday 3 months ago", "2026-04-20"),
+        ("saturday a year ago", "2025-07-19"),
+        ("sunday 3 quarters ago", "2025-10-19"),
+        ("friday 3 days ago", "2026-07-10"),
+        ("friday in 2 weeks", "2026-07-31"),
+        ("a week from friday", "2026-07-24"),
+    ] {
+        let (rows, free) = one_pass("en", query);
+        let [row] = rows.as_slice() else { panic!("{query}: {rows:?}") };
+        let end = day(start).map(|s| s + 86_400);
+        assert_eq!(
+            (row.0.as_str(), row.1, row.2, row.3, row.4, row.5),
+            (query, TimeKind::Date, QueryComparisonOp::Range, day(start), end, TimeGrain::Day),
+            "{query}"
+        );
+        assert_eq!(free, "", "{query}");
+        let found = profile(query);
+        let [(_, from, to, grain)] = found.as_slice() else { panic!("{query}: {found:?}") };
+        assert_eq!((*from, *to, *grain), (day(start), end, TimeGrain::Day), "{query}");
+    }
+    // Where the day is a filter of its own, it stands beside the period
+    // the offset lands in: the Friday and the week, not two days.
+    for (language, query, offset, start) in [
+        ("es", "viernes hace 2 semanas", "hace 2 semanas", "2026-06-29"),
+        ("es", "el lunes hace 3 meses", "hace 3 meses", "2026-04-01"),
+        ("nl", "vrijdag 2 weken geleden", "2 weken geleden", "2026-06-29"),
+        ("nl", "maandag een week geleden", "een week geleden", "2026-07-06"),
+    ] {
+        let (rows, _) = one_pass(language, query);
+        let [_, row] = rows.as_slice() else { panic!("{language} {query}: {rows:?}") };
+        assert_eq!((row.0.as_str(), row.1, row.3), (offset, TimeKind::DateRange, day(start)), "{language} {query}");
+    }
+}
+
+/// `from` before an offset is the word of `logs from 3 weeks ago`: the
+/// profile filters on the period, and the one-pass bound starts where
+/// the period does, for a digit and for a word alike.
+#[test]
+fn from_before_an_offset_starts_at_its_period() {
+    let day = |s: &str| Some(local(&format!("{s}T00:00")));
+    for (query, offset, start, end, grain) in [
+        ("logs from 3 weeks ago", "3 weeks ago", "2026-06-22", "2026-06-29", TimeGrain::Week),
+        ("logs from three weeks ago", "three weeks ago", "2026-06-22", "2026-06-29", TimeGrain::Week),
+        ("logs from a month ago", "a month ago", "2026-06-01", "2026-07-01", TimeGrain::Month),
+    ] {
+        assert_eq!(profile(query), [(offset.to_owned(), day(start), day(end), grain)], "{query}");
+        let (rows, free) = one_pass("en", query);
+        let [row] = rows.as_slice() else { panic!("{query}: {rows:?}") };
+        assert_eq!(
+            (row.0.as_str(), row.2, row.3, row.4),
+            (format!("from {offset}").as_str(), QueryComparisonOp::Gte, day(start), None),
+            "{query}"
+        );
+        assert_eq!(free, "logs", "{query}");
+    }
+}
+
+/// A compound count lands on its day however its parts are joined: a
+/// comma, `and`, or a space.
+#[test]
+fn a_compound_count_keeps_its_day() {
+    let day = |s: &str| Some(local(&format!("{s}T00:00")));
+    for (language, query, start) in [
+        ("en", "2 years, 3 months ago", "2024-04-14"),
+        ("en", "a year, a month ago", "2025-06-14"),
+        ("en", "in 2 years, 3 months", "2028-10-14"),
+        ("en", "2 years 3 months ago", "2024-04-14"),
+        ("en", "a year and a month ago", "2025-06-14"),
+        ("es", "hace 2 años, 3 meses", "2024-04-14"),
+        ("es", "en 2 años, 3 meses", "2028-10-14"),
+        ("es", "hace dos años y tres meses", "2024-04-14"),
+        ("nl", "2 jaar, 3 maanden geleden", "2024-04-14"),
+        ("nl", "over 2 jaar, 3 maanden", "2028-10-14"),
+    ] {
+        let (rows, free) = one_pass(language, query);
+        let [row] = rows.as_slice() else { panic!("{language} {query}: {rows:?}") };
+        let end = day(start).map(|s| s + 86_400);
+        assert_eq!(
+            (row.0.as_str(), row.1, row.3, row.4, row.5),
+            (query, TimeKind::Date, day(start), end, TimeGrain::Day),
+            "{language} {query}"
+        );
+        assert_eq!(free, "", "{language} {query}");
+    }
+}
+
+/// A count of several words is still one count.
+#[test]
+fn a_count_of_several_words_is_the_period() {
+    use TimeGrain::{Month, Week};
+    for (language, query, start, end, grain) in [
+        ("en", "twenty five weeks ago", "2026-01-19", "2026-01-26", Week),
+        ("en", "one hundred and five weeks ago", "2024-07-08", "2024-07-15", Week),
+        ("en", "in twenty-five months", "2028-08-01", "2028-09-01", Month),
+        ("es", "hace veinticinco semanas", "2026-01-19", "2026-01-26", Week),
+        ("es", "hace ciento veinte y cinco meses", "2016-02-01", "2016-03-01", Month),
+        ("nl", "vijfentwintig weken geleden", "2026-01-19", "2026-01-26", Week),
+        ("nl", "een paar weken geleden", "2026-06-29", "2026-07-06", Week),
+    ] {
+        period(language, query, query, start, end, grain, "");
     }
 }
 

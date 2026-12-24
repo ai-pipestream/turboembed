@@ -1252,11 +1252,15 @@ where they choose a reading:
   `hace 3 meses` and `3 maanden geleden` select April 2026, `en 3
   semanas`, `over 3 weken` and `in 3 weken` the week of August 3. A
   count of days lands on its day, as a compound count does (`3 months
-  and 2 days ago`). An offset counted from a named day lands on one day
-  (`2 weeks from today`, `3 months before friday`, `2 semanas desde
-  hoy`), and a bound on an offset is bound at its day (`since 3 months
-  ago` starts on 2026-04-14, `desde hace 3 meses` too). The document
-  grammar marks the day the offset lands on in every case.
+  and 2 days ago`, `2 years, 3 months ago`). An offset counted from a
+  named day lands on one day (`2 weeks from today`, `3 months before
+  friday`, `friday 2 weeks ago`, `2 semanas desde hoy`), and a bound on
+  an offset is bound at its day (`since 3 months ago` starts on
+  2026-04-14, `desde hace 3 meses` too). An offset another time is
+  joined to is read with that time, on its day: `3 months ago at 5pm`
+  and `a month ago at 5pm` are the day and the clock. After `from` the
+  offset keeps its period (`logs from 3 weeks ago` is that week). The
+  document grammar marks the day the offset lands on in every case.
 - In Spanish queries, bare `mañana` selects all of tomorrow.
   The hour in `hoy a las dos` selects 02:00 to 03:00 today just as
   `hoy a las 2` does. In `hoy a las dos personas`, the number counts
