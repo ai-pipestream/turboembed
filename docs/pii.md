@@ -1367,10 +1367,15 @@ What was kept instead:
   (`trainer/recipes/src/nemotron_pii/shared_names.rs`): names a
   person and a city share, as a person and as a city in the same
   document, at a sentence's start and inside it, with and without a
-  preposition. The generator cuts its name lists and sentence templates
-  into training, development and a frozen holdout that share no name
-  and no template; the holdout is checked in as `shared-names-holdout`
-  (`analysis/pii/tests/data/human-eval`). None of the memos' names or
+  preposition. Training, development and a frozen holdout share no name
+  and no name template: the holdout has pinned lists of its own (`15`
+  shared names, `4` given names, `4` cities, `14` templates), and
+  training and development are cut from the rest by a hash of each
+  entry. The holdout is checked in as `shared-names-holdout`
+  (`analysis/pii/tests/data/human-eval`); a score on it measures those
+  `23` names and `14` templates only, and it judges version 3 and
+  later, not the version 2 candidate below, which trained on the lists
+  before the split. None of the memos' names or
   sentences is used, and no name of the single sentences of
   `pii_shared_name_sentences`. The mix of the candidate below has `48`
   shared names, `13` of them names of those sentences, so its
