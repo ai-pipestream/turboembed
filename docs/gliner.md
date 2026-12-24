@@ -871,9 +871,14 @@ decode together when guidelines are long. `train-gliner` uses the same batches
 and remaps gold label indexes for each batch.
 Before training, `train-gliner` removes from each corpus's train split the
 sentences that match, ignoring case and spacing, a dev or test sentence of
-another corpus in the mix, and records the count in that corpus's `skipped`
-and `split`. A corpus's own splits are left as published. On
-`wnut17,multiconer2-en` it removes nothing.
+any corpus in the mix, its own included, and records the count in that
+corpus's `skipped` and `split`. Dev and test are left as published. On
+`wnut17,multiconer2-en` it removes 443 MultiCoNER train sentences: in the
+published train, 15 repeat a dev sentence and 442 a test sentence (14
+repeat both).
+`eval-gliner --leave-out-train-matches` instead leaves out of scoring the
+dev and test sentences that match a published train sentence, so a model
+trained before this removal can be scored on the sentences it never saw.
 A type is held out from this recipe, not proven absent from the pretrained
 checkpoint's own training data.
 This is an evaluation path, not evidence that the checkpoint passes a corpus's

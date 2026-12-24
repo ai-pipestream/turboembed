@@ -81,7 +81,7 @@ pub(super) fn train(argv: &[String], corpus_id: &str, dir: &Path, unrecorded: bo
     let removed = remove_cross_split_matches(&mut corpora);
     for (corpus, n) in corpora.iter().zip(removed) {
         if n > 0 {
-            eprintln!("{}: {n} train sentences match another corpus's dev or test and are left out", corpus.record.id);
+            eprintln!("{}: {n} train sentences match a dev or test sentence and are left out", corpus.record.id);
         }
     }
     if let Some(guidelines) = &guidelines {

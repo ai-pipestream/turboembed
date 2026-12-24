@@ -35,6 +35,7 @@
 //! turbo-train-head eval-gliner --corpus wnut-17 ... --package <converted GLiNER> --hold-out <types>
 //!     [--encoder-bundle <sealed encoder> --device cpu|cuda|levelzero|metal] [--threshold X] [--threads N]
 //!     [--split dev --calibrate | --thresholds <dev thresholds.json>] [--guidelines <label-to-prompt json>]
+//!     [--leave-out-train-matches]
 //! turbo-train-head eval-gliner2 --corpus wnut-17 ... --package <GLiNER2 checkpoint> --hold-out <types>
 //!     [--threshold X] [--threads N] [--split dev --calibrate | --thresholds <dev thresholds.json>]
 //!     [--guidelines <label-to-description json>]

@@ -45,28 +45,55 @@ pub fn text_key(s: &Sentence) -> String {
 
 /// Removes from each corpus's train split the sentences whose text,
 /// ignoring case and spacing ([`text_key`]), matches a dev or test
-/// sentence of another corpus in the mix, so a sentence scored on one
-/// corpus is not trained on through another (Few-NERD and MultiCoNER are
-/// both Wikipedia). A corpus's own splits stay as its publisher made
-/// them. Each count goes into the corpus record's `skipped` and `split`,
-/// and is returned in corpus order.
+/// sentence of any corpus in the mix, its own included, so a sentence
+/// that is scored is never trained on (Few-NERD and MultiCoNER are both
+/// Wikipedia, and MultiCoNER's published train repeats some of its own
+/// dev and test). Dev and test stay as published. Each count goes into
+/// the corpus record's `skipped` and `split`, and is returned in corpus
+/// order.
 pub fn remove_cross_split_matches(corpora: &mut [Corpus]) -> Vec<usize> {
-    let scored: Vec<HashSet<String>> =
-        corpora.iter().map(|c| c.splits.dev.iter().chain(&c.splits.test).map(text_key).collect()).collect();
+    let scored: HashSet<String> =
+        corpora.iter().flat_map(|c| c.splits.dev.iter().chain(&c.splits.test)).map(text_key).collect();
     let mut removed = Vec::with_capacity(corpora.len());
-    for (i, corpus) in corpora.iter_mut().enumerate() {
+    for corpus in corpora.iter_mut() {
         let before = corpus.splits.train.len();
-        corpus.splits.train.retain(|s| {
-            let key = text_key(s);
-            !scored.iter().enumerate().any(|(j, keys)| j != i && keys.contains(&key))
-        });
+        corpus.splits.train.retain(|s| !scored.contains(&text_key(s)));
         let n = before - corpus.splits.train.len();
         if n > 0 {
             corpus.record.skipped += n;
             corpus.record.train = Counts::of(&corpus.splits.train);
             corpus.record.split.push_str(&format!(
                 "; {n} train sentences removed for matching, ignoring case and spacing, a dev or test sentence \
-                 of another corpus in the mix"
+                 in the mix"
+            ));
+        }
+        removed.push(n);
+    }
+    removed
+}
+
+/// Removes from each corpus's dev and test splits the sentences whose
+/// text, ignoring case and spacing, matches a train sentence of any
+/// corpus in the mix as published. `eval-gliner --leave-out-train-matches`
+/// uses it to score a model trained on the published train splits on
+/// only the sentences it never saw. Each count is appended to the corpus
+/// record's `split`, and the (dev, test) counts are returned in corpus
+/// order.
+pub fn remove_scored_train_matches(corpora: &mut [Corpus]) -> Vec<(usize, usize)> {
+    let trained: HashSet<String> = corpora.iter().flat_map(|c| &c.splits.train).map(text_key).collect();
+    let mut removed = Vec::with_capacity(corpora.len());
+    for corpus in corpora.iter_mut() {
+        let (dev, test) = (corpus.splits.dev.len(), corpus.splits.test.len());
+        corpus.splits.dev.retain(|s| !trained.contains(&text_key(s)));
+        corpus.splits.test.retain(|s| !trained.contains(&text_key(s)));
+        let n = (dev - corpus.splits.dev.len(), test - corpus.splits.test.len());
+        if n != (0, 0) {
+            corpus.record.dev = Counts::of(&corpus.splits.dev);
+            corpus.record.test = Counts::of(&corpus.splits.test);
+            corpus.record.split.push_str(&format!(
+                "; {} dev and {} test sentences left out of scoring for matching, ignoring case and spacing, a \
+                 train sentence in the mix",
+                n.0, n.1
             ));
         }
         removed.push(n);

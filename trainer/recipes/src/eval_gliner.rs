@@ -12,7 +12,9 @@ use turbo_gliner::{Decode, ExtractionSchema, Model};
 use turbo_trainer_recipes::corpus::Sentence;
 use turbo_trainer_recipes::eval::{Majority, Seen, evaluate};
 use turbo_trainer_recipes::open_span::{dictionary_baseline, filter_sentences};
-use turbo_trainer_recipes::open_span_mix::{combine, evaluate_predictions, read_corpora, type_schema};
+use turbo_trainer_recipes::open_span_mix::{
+    combine, evaluate_predictions, read_corpora, remove_scored_train_matches, type_schema,
+};
 use turbo_trainer_recipes::peer::{Column, PeerRecord};
 use turbo_trainer_recipes::receipt::*;
 use turbo_trainer_recipes::run::replace;
@@ -32,6 +34,7 @@ pub(super) fn evaluate_command(
     let hold_out_arg = a.required("--hold-out")?;
     let threshold: f32 = a.parsed("--threshold", 0.5)?;
     let calibrate = a.flag("--calibrate");
+    let leave_out_train_matches = a.flag("--leave-out-train-matches");
     let calibration_path = a.value("--thresholds")?.map(PathBuf::from);
     let guidelines = a
         .value("--guidelines")?
@@ -63,7 +66,16 @@ pub(super) fn evaluate_command(
     }
 
     let t = Instant::now();
-    let corpora = read_corpora(corpus_id, dir, unrecorded)?;
+    let mut corpora = read_corpora(corpus_id, dir, unrecorded)?;
+    if leave_out_train_matches {
+        let removed = remove_scored_train_matches(&mut corpora);
+        for (corpus, (dev, test)) in corpora.iter().zip(removed) {
+            eprintln!(
+                "{}: {dev} dev and {test} test sentences match a train sentence and are not scored",
+                corpus.record.id
+            );
+        }
+    }
     let (all_types, _) = type_schema(&corpora)?;
     if let Some(guidelines) = &guidelines {
         let unknown: Vec<&str> =
