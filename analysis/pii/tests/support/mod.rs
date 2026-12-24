@@ -317,3 +317,40 @@ pub const HUMAN_DOCS: [(&str, bool, &str, &str); 10] = [
     ),
     ("intake-memos", false, "intake-memos.txt", "5fdc30947b05300e1d392a941232cfb2718f72e318f2c92481111000646297c0"),
 ];
+
+/// Asserts that the section of docs/pii.md under `heading` says what an evaluation measured: every phrase
+/// of `says`, a table row per kind of `rows`, and the total row.
+#[track_caller]
+pub fn assert_documented(heading: &str, says: &[String], rows: &[(&str, &Counts)], total: &Counts) {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/pii.md");
+    let doc = std::fs::read_to_string(&path).unwrap();
+    let (_, rest) = doc.split_once(&format!("\n### {heading}")).unwrap_or_else(|| panic!("no section {heading:?}"));
+    let section = rest.split("\n### ").next().unwrap();
+    let prose = section.split_whitespace().collect::<Vec<_>>().join(" ");
+    for phrase in says {
+        assert!(prose.contains(phrase.as_str()), "docs/pii.md, {heading:?} does not say {phrase:?}");
+    }
+    let table: Vec<String> = section.lines().filter(|l| l.starts_with('|')).map(|l| l.replace('*', "")).collect();
+    for &(name, c) in rows.iter().chain([&("all kinds", total)]) {
+        let label = if name.contains(' ') { format!("| {name}") } else { format!("| `{name}`") };
+        let (p, r) = (ratio_text(c.tp, c.tp + c.fp), ratio_text(c.tp, c.tp + c.fn_));
+        let cells = format!("| {} | {} | {} | {p} | {r} |", c.tp, c.fp, c.fn_);
+        assert!(
+            table.iter().any(|l| l.starts_with(&label) && l.ends_with(&cells)),
+            "docs/pii.md, {heading:?} has no row {label} ... {cells}"
+        );
+    }
+}
+
+/// `n` with a comma before every three digits, as the documents write sizes.
+pub fn with_commas(n: usize) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, d) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(d);
+    }
+    out
+}

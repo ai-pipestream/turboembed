@@ -18,15 +18,17 @@ The evaluation set is a mixed corpus:
 - One project-authored US identifier memo file (`us-identifiers-memos.txt`,
   `2,635` bytes, `31` gold spans, #1878) and one project-authored operational memo collection (`operational-memos.txt`,
   `6,072` bytes, `57` gold spans: `3` `phone` spans and every gold
-  mention of the remaining 17 built-in kinds).
+  mention of 17 other built-in kinds).
 - One project-authored clinic intake memo file (`intake-memos.txt`,
   `1,057` bytes, `14` gold spans: `7` `age` and `7` `street-address`,
   #1886).
+- Six `url` gold spans in the MASC, specification and operational memo
+  documents, beside the counts above.
 
 On its own, this mixed corpus does not complete #968's requirement
 for licensed human-written text with labelled spans per kind; the
-external partition below does. Within the mixed set only `phone` has
-unedited third-party prose coverage; the separate external partition below
+external partition below does. Within the mixed set only `phone`,
+`us-zip` and `street-address` have unedited third-party prose coverage; the separate external partition below
 adds unedited third-party coverage for every built-in kind:
 `aba-routing`, `aws-access-key`, `btc-address`, `ca-sin`, `card`,
 `de-steuer-id`, `email`, `eth-address`, `github-token`, `iban`,

@@ -1251,6 +1251,11 @@ In what a release holds:
   allow list or label rule kept for `us-passport` has to name
   `passport-number` as well, and a caller's own kind called
   `passport-number` has to be renamed.
+- docs/pii.md: the evaluation tables give what the tests measure. The
+  mixed set was described with 9 documents and 131 gold mentions and has
+  10 and 147, and the synthetic table counted 40 false mentions where the
+  test found 43. The tests now fail when a table or a count in the
+  document differs from the measurement.
 - `ProjectSearchDocument`, `InspectDocumentWindow` and `turbo-stem:terms`
   now read the word-anchored tagging layers (`turbo:pos<turbo:words>`,
   `turbo:lemmas<turbo:words>`, `turbo:dependencies<turbo:words>`) over

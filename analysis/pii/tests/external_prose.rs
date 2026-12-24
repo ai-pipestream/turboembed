@@ -9,7 +9,7 @@
 
 mod support;
 
-use support::{Counts, load_labelled, measure, ratio, ratio_text, rows, wide};
+use support::{Counts, assert_documented, load_labelled, measure, ratio, ratio_text, rows, wide, with_commas};
 
 /// (id, goldens-escaped, file, pinned SHA-256 of the document text).
 const EXTERNAL_DOCS: [(&str, bool, &str, &str); 23] = [
@@ -197,6 +197,14 @@ fn precision_and_recall_on_external_prose() {
         assert_eq!((c.tp, c.fp, c.fn_), (tp, fp, fn_), "{kind}");
     }
     assert_eq!((total.tp, total.fp, total.fn_), (432, 10, 59));
+
+    let says = [format!(
+        "(`{}` bytes, `{}` gold mentions,",
+        with_commas(set.iter().map(|l| l.text.len()).sum::<usize>()),
+        total.tp + total.fn_
+    )];
+    let rows: Vec<_> = by_kind.iter().map(|(&kind, c)| (kind, c)).collect();
+    assert_documented("External prose partition", &says, &rows, &total);
 }
 
 #[test]

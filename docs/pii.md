@@ -1693,17 +1693,20 @@ each in a sentence, and near misses of the checksummed kinds with no
 label) together with the checked-in true and false positive corpora
 (`analysis/pii/tests/data/golden-true-positives.tsv` and
 `analysis/pii/tests/data/golden-false-positives.txt`):
-1917 texts, 1120 labels made in the test.
+1917 texts, 1080 labels made in the test.
 
 | | true | false | missed | precision | recall |
 |---|---|---|---|---|---|
-| all kinds | 1144 | 40 | 0 | 0.966 | 1.000 |
-| `phone` | 122 | 40 | 0 | 0.753 | 1.000 |
-| every other kind | 1022 | 0 | 0 | 1.000 | 1.000 |
+| all kinds | 1102 | 3 | 0 | 0.997 | 1.000 |
+| `phone` | 81 | 0 | 0 | 1.000 | 1.000 |
+| `url` | 0 | 3 | 0 | 0.000 | N/A |
+| every other kind | 1021 | 0 | 0 | 1.000 | 1.000 |
 
-The false mentions are a phone in each near miss NHS number (ten grouped
-digits are a phone shape); phones and cards nested inside grouped IBANs
-and NHS numbers nested inside US phone numbers are dropped by default.
+The three false mentions are the web addresses with a port in the false
+positive corpus (`https://example.com:8443/path` and two like it), which
+that corpus holds for their ports and gives no label. Phones and cards
+nested inside grouped IBANs and NHS numbers nested inside US phone
+numbers are dropped by default.
 The set is made to pass the checks the scanners make, so recall on it
 says the scanners find what they are built to find, not how they do on
 text written by people.
@@ -1711,18 +1714,18 @@ text written by people.
 ### Mixed evaluation set (third-party MASC, adapted specifications, and project-authored memos)
 
 `precision_and_recall_on_human_written_text` scores the same pack on a
-mixed nine-document evaluation set (`48,036` UTF-8 bytes, `131` gold
-mentions across 28 of the 38 built-in kinds in
+mixed set of 10 documents (`49,093` UTF-8 bytes, `147` gold
+mentions across 30 of the 46 built-in kinds in
 `analysis/pii/tests/data/human-eval/labels.tsv`; licences and SHA-256
 digests in `analysis/pii/tests/data/human-eval/README.md` and
 `docs/licences.md`). On its own, this mixed set is partial; the external partition below completes its licensed
-human-written-text requirement per kind. In the mixed set, only
-`phone` is evaluated on unedited third-party prose
+human-written-text requirement per kind. In the mixed set, `phone`,
+`us-zip` and `street-address` have gold in unedited third-party prose
 (`masc-*.escaped`), `btc-address`
 and `eth-address` are evaluated on project-adapted specification summaries
 embedding the canonical BIP-173/350 and ERC-55 test vectors, and the
-remaining 17 kinds are evaluated on project-authored operational memos
-(`operational-memos.txt`):
+other kinds are evaluated on project-authored memos (web addresses are
+gold in every document that has one):
 
 - Five third-party documents from MASC 3.0.0 (`34,969` bytes, CC BY 3.0
   US, `21` gold spans: `12` `phone` with `10` true, `0` false, `2` missed,
@@ -1744,7 +1747,7 @@ remaining 17 kinds are evaluated on project-authored operational memos
 - Project-authored incident, treasury, network, payroll/tax, clinical
   and mobile fleet memos (`analysis/pii/tests/data/human-eval/operational-memos.txt`,
   `6,072` bytes, Apache-2.0, `57` gold spans: `3` `phone` spans and every
-  gold mention of the remaining 17 kinds) written with documentation,
+  gold mention of 17 other kinds) written with documentation,
   test, and synthetic checksum-valid specimen identifiers (RFC 2606,
   RFC 5737, RFC 3849, RFC 7042, RFC 7519, AWS documentation example keys,
   ISO 13616 / Bundesbank specimen IBANs, Federal Reserve routing numbers,
@@ -1849,7 +1852,7 @@ These rows never pool with the mixed set above.
 | `phone` | external (RFC 5737, RFC 7042) | 5 | 3 | 0 | 0.625 | 1.000 |
 | `url-credential` | external (Everything curl URL authentication chapter) | 1 | 0 | 0 | 1.000 | 1.000 |
 | `uk-nhs` | external (Wikipedia NHS wikitext) | 1 | 1 | 3 | 0.500 | 0.250 |
-| `tracking-number` | external (Test Payment Cards gateway list) | 0 | 1 | 0 | 0.000 | n/a |
+| `tracking-number` | external (Test Payment Cards gateway list) | 0 | 1 | 0 | 0.000 | N/A |
 | `us-itin` | external (Uphold itin-validator README) | 2 | 0 | 2 | 1.000 | 0.500 |
 | `us-ssn` | external (Wikipedia SSN wikitext) | 3 | 0 | 0 | 1.000 | 1.000 |
 | **all kinds** | **external (`491` gold; false mentions of kinds without gold included, `url` not annotated and not scored)** | **432** | **10** | **59** | **0.977** | **0.880** |

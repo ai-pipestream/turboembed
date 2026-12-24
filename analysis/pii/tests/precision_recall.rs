@@ -16,7 +16,10 @@
 
 mod support;
 
-use support::{Counts, HUMAN_DOCS, Labelled, layer, load_labelled, measure, ratio, ratio_text, wide};
+use support::{
+    Counts, HUMAN_DOCS, Labelled, assert_documented, layer, load_labelled, measure, ratio, ratio_text, wide,
+    with_commas,
+};
 use turbo_analysis::Layer as _;
 use turbo_pii::PiiKind;
 use turbo_pii::checksum::{base58, es, icao9303, keccak, luhn, mod11, mod97};
@@ -378,10 +381,21 @@ fn precision_and_recall_on_the_synthetic_set() {
     assert!(labels_made > 700, "{labels_made} labels");
     assert!(precision >= PRECISION_FLOOR, "precision {precision:.4}");
     assert!(recall >= RECALL_FLOOR, "recall {recall:.4}");
+
+    let url = &by_kind["url"];
+    let phone = &by_kind["phone"];
+    let other = Counts {
+        tp: total.tp - url.tp - phone.tp,
+        fp: total.fp - url.fp - phone.fp,
+        fn_: total.fn_ - url.fn_ - phone.fn_,
+    };
+    let says = [format!("{} texts, {labels_made} labels made in the test.", set.len())];
+    let rows = [("phone", phone), ("url", url), ("every other kind", &other)];
+    assert_documented("Synthetic set", &says, &rows, &total);
 }
 
 /// The measured totals are precision 0.9973 and recall 1.0. The three false mentions are web addresses in
-/// the corpus of true positives. Cards nested inside grouped IBANs and NHS numbers nested inside US phones
+/// the corpus of false positives. Cards nested inside grouped IBANs and NHS numbers nested inside US phones
 /// are dropped by default. docs/pii.md has the table.
 const PRECISION_FLOOR: f64 = 0.99;
 const RECALL_FLOOR: f64 = 1.0;
@@ -465,4 +479,13 @@ fn precision_and_recall_on_human_written_text() {
         assert_eq!((c.tp, c.fp, c.fn_), (tp, fp, fn_), "{kind}");
     }
     assert_eq!((total.tp, total.fp, total.fn_), (141, 2, 6));
+
+    let says = [
+        format!("mixed set of {} documents", set.len()),
+        format!("(`{}` UTF-8 bytes,", with_commas(set.iter().map(|l| l.text.len()).sum::<usize>())),
+        format!("`{}` gold mentions", total.tp + total.fn_),
+        format!("across {} of the {} built-in kinds", by_kind.len(), PiiKind::MAX_BUILTIN_ID),
+    ];
+    let rows: Vec<_> = by_kind.iter().map(|(&kind, c)| (kind, c)).collect();
+    assert_documented("Mixed evaluation set", &says, &rows, &total);
 }
