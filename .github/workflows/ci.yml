@@ -55,13 +55,19 @@ env:
 # a browser's libraries, the CUDA toolkit and clang 20: in the queue and the
 # hourly run they go to the runners named by TURBO_CI_LINUX_FULL, set once
 # those hosts run the image that carries them (.github/runner/README.md).
-# java-jni and static-parity (Docker), pull request lint and proto,
-# and fork pull requests stay hosted.
+# Pull request proto and backends-linux, and fork pull requests, stay
+# hosted. java-jni, parity and static-parity follow the test lanes' pools.
+# TURBO_CI_POOL, when set, names one shared pool ahead of all of the
+# above for changes, shortcuts, lint, bench-throughput, gate-tests, check,
+# test, fuzz, features, java-jni, parity and static-parity, in the queue,
+# the hourly run and same-repository pull requests, so any free runner
+# takes the next of these jobs. Pull request lint, bench-throughput and
+# gate-tests then leave hosted Ubuntu too.
 jobs:
   # What this run may skip (docs/ci-shortcuts.md): lanes a queue run on an
   # already tested tree passed before.
   shortcuts:
-    runs-on: ${{ github.event_name == 'merge_group' && vars.TURBO_CI_MERGE && fromJSON(vars.TURBO_CI_MERGE) || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR_GATE && fromJSON(vars.TURBO_CI_PR_GATE) || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.TURBO_CI_POOL && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.TURBO_CI_POOL) || github.event_name == 'merge_group' && vars.TURBO_CI_MERGE && fromJSON(vars.TURBO_CI_MERGE) || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR_GATE && fromJSON(vars.TURBO_CI_PR_GATE) || 'ubuntu-24.04' }}
     permissions:
       contents: read
       actions: read
@@ -96,7 +102,7 @@ jobs:
   lint:
     needs: [changes, shortcuts]
     if: "!contains(fromJSON(needs.shortcuts.outputs.reused || '[]'), 'lint')"
-    runs-on: ${{ github.event_name == 'merge_group' && vars.TURBO_CI_MERGE && fromJSON(vars.TURBO_CI_MERGE) || github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.TURBO_CI_POOL && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.TURBO_CI_POOL) || github.event_name == 'merge_group' && vars.TURBO_CI_MERGE && fromJSON(vars.TURBO_CI_MERGE) || github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -420,7 +426,7 @@ jobs:
   bench-throughput:
     needs: changes
     if: github.event_name != 'pull_request' || contains(fromJSON(needs.changes.outputs.packages || '[]'), 'turbo-bench')
-    runs-on: ${{ github.event_name == 'merge_group' && vars.TURBO_CI_MERGE && fromJSON(vars.TURBO_CI_MERGE) || github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.TURBO_CI_POOL && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.TURBO_CI_POOL) || github.event_name == 'merge_group' && vars.TURBO_CI_MERGE && fromJSON(vars.TURBO_CI_MERGE) || github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -452,7 +458,7 @@ jobs:
     name: ${{ github.event_name == 'pull_request' && needs.changes.outputs.shards == '[1]' && 'changed crate tests' || format('test (shard {0}/4)', matrix.shard) }}
     needs: changes
     if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') || needs.changes.outputs.ordinary == 'true'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR && fromJSON(vars.TURBO_CI_PR) || github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.TURBO_CI_POOL && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.TURBO_CI_POOL) || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR && fromJSON(vars.TURBO_CI_PR) || github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
     strategy:
       fail-fast: false
       matrix:
@@ -536,7 +542,7 @@ jobs:
     name: test (turbo-fuzz)
     needs: changes
     if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') || contains(fromJSON(needs.changes.outputs.packages || '[]'), 'turbo-fuzz')
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR && fromJSON(vars.TURBO_CI_PR) || github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.TURBO_CI_POOL && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.TURBO_CI_POOL) || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR && fromJSON(vars.TURBO_CI_PR) || github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -554,7 +560,7 @@ jobs:
   features:
     needs: changes
     if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') || needs.changes.outputs.features == 'true'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR && fromJSON(vars.TURBO_CI_PR) || github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.TURBO_CI_POOL && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.TURBO_CI_POOL) || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR && fromJSON(vars.TURBO_CI_PR) || github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
     env:
       CORE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') || contains(fromJSON(needs.changes.outputs.packages || '[]'), 'turbo') }}
       SERVER: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') || contains(fromJSON(needs.changes.outputs.packages || '[]'), 'turbo-kserve') }}
@@ -698,7 +704,7 @@ jobs:
   # Windows CUDA watches crate manifests and build scripts under analysis/,
   # server/, bundle/ and trainer/. The hourly build runs all three lanes.
   changes:
-    runs-on: ${{ github.event_name == 'merge_group' && vars.TURBO_CI_MERGE && fromJSON(vars.TURBO_CI_MERGE) || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR_GATE && fromJSON(vars.TURBO_CI_PR_GATE) || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.TURBO_CI_POOL && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.TURBO_CI_POOL) || github.event_name == 'merge_group' && vars.TURBO_CI_MERGE && fromJSON(vars.TURBO_CI_MERGE) || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR_GATE && fromJSON(vars.TURBO_CI_PR_GATE) || 'ubuntu-24.04' }}
     outputs:
       packages: ${{ steps.pr.outputs.packages }}
       shards: ${{ steps.pr.outputs.shards }}
@@ -904,7 +910,7 @@ jobs:
   java-jni:
     needs: changes
     if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') || contains(fromJSON(needs.changes.outputs.lanes || '[]'), 'java')
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.TURBO_CI_POOL && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.TURBO_CI_POOL) || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR && fromJSON(vars.TURBO_CI_PR) || github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -955,7 +961,7 @@ jobs:
   parity:
     # PRs touching sentdetect run its conformance test in the owning crate.
     if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.TURBO_CI_POOL && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.TURBO_CI_POOL) || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR && fromJSON(vars.TURBO_CI_PR) || github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -975,15 +981,17 @@ jobs:
   # smallest potion model, is fetched at its recipe's pinned commit, and
   # turbo-bundle checks every file's SHA-256 before it uses it; the cache
   # is keyed by the recipe, so it changes only with those digests. The
-  # golden image is built from bundle/model2vec-golden, whose base is
-  # pinned by digest and whose packages are pinned by version and commit;
-  # its layers are cached by content, so a run rebuilds it only when one of
-  # those files changes. The goldens are made from the repository's
-  # tokenizer texts, with no network in the container.
+  # goldens come from bundle/model2vec-golden/golden.py in a virtual
+  # environment of uv's managed Python 3.12, holding the packages that
+  # bundle/model2vec-golden/requirements.txt pins by version and commit,
+  # the same ones the golden image installs. No Docker is needed, so the
+  # lane runs on the self-hosted runners, whose job containers get no
+  # Docker socket. The goldens are made from the repository's tokenizer
+  # texts, with the Hugging Face hub set offline.
   static-parity:
     needs: changes
     if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') || contains(fromJSON(needs.changes.outputs.lanes || '[]'), 'static')
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.TURBO_CI_POOL && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.TURBO_CI_POOL) || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR && fromJSON(vars.TURBO_CI_PR) || github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -996,23 +1004,19 @@ jobs:
           key: potion-base-2M-${{ hashFiles('bundle/recipes/potion/potion-base-2M.json') }}
       - name: the potion-base-2M bundle, from its pinned files
         run: cargo run -q --release -p turbo-bundle -- make minishlab/potion-base-2M .potion/upstream .potion/bundle
-      - uses: docker/setup-buildx-action@v3
-      - name: the Model2Vec golden image
-        uses: docker/build-push-action@v6
-        with:
-          context: bundle/model2vec-golden
-          load: true
-          tags: turbo-model2vec-golden
-          cache-from: type=gha,scope=model2vec-golden
-          cache-to: type=gha,scope=model2vec-golden,mode=max
+      - uses: astral-sh/setup-uv@v7
+      - name: Model2Vec at its pinned commit, in a Python 3.12 environment
+        run: |
+          uv venv --managed-python --python 3.12 "$RUNNER_TEMP/model2vec-golden"
+          uv pip install --python "$RUNNER_TEMP/model2vec-golden" -r bundle/model2vec-golden/requirements.txt
       - name: Model2Vec's ids and vectors for the tokenizer texts
+        env:
+          HF_HUB_OFFLINE: "1"
         run: |
           mkdir -p .potion/golden
           cp testdata/tokenizer-texts.jsonl .potion/golden/texts.jsonl
-          docker run --rm --network none --user "$(id -u):$(id -g)" \
-            --mount type=bind,src="$PWD/.potion/upstream",dst=/model,readonly \
-            --mount type=bind,src="$PWD/.potion/golden",dst=/golden \
-            turbo-model2vec-golden /model /golden/texts.jsonl /golden/out
+          "$RUNNER_TEMP/model2vec-golden/bin/python" -I bundle/model2vec-golden/golden.py \
+            .potion/upstream .potion/golden/texts.jsonl .potion/golden/out
       # The core's tests build in a target directory of their own (#358,
       # the features lane).
       - name: parity with Model2Vec, to the bit
@@ -1027,7 +1031,7 @@ jobs:
     needs: [changes, shortcuts]
     # Workflow PRs exercise the queue test job before merge.
     if: "(github.event_name != 'pull_request' || needs.changes.outputs.workflow == 'true') && !contains(fromJSON(needs.shortcuts.outputs.reused || '[]'), 'gate-tests')"
-    runs-on: ${{ github.event_name == 'merge_group' && vars.TURBO_CI_MERGE && fromJSON(vars.TURBO_CI_MERGE) || github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.TURBO_CI_POOL && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.TURBO_CI_POOL) || github.event_name == 'merge_group' && vars.TURBO_CI_MERGE && fromJSON(vars.TURBO_CI_MERGE) || github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -1056,7 +1060,7 @@ jobs:
     if: "!cancelled() || github.event_name != 'pull_request'"
     needs: [shortcuts, lint, proto, bench-throughput, gate-tests, test, fuzz, features, changes, backends-linux, backends-macos, backends-macos-abandoned, backends-macos-retry, java-jni, parity, static-parity, windows-lint, windows-test, windows-fuzz, windows-core, windows-cuda]
     # Keep the final result off the runners that build PR test suites.
-    runs-on: ${{ github.event_name == 'merge_group' && vars.TURBO_CI_MERGE && fromJSON(vars.TURBO_CI_MERGE) || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR_GATE && fromJSON(vars.TURBO_CI_PR_GATE) || github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.TURBO_CI_POOL && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.TURBO_CI_POOL) || github.event_name == 'merge_group' && vars.TURBO_CI_MERGE && fromJSON(vars.TURBO_CI_MERGE) || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR_GATE && fromJSON(vars.TURBO_CI_PR_GATE) || github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v7
       - name: every required lane passed
