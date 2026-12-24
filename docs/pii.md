@@ -1364,11 +1364,17 @@ What was kept instead:
   its bar, so layers cached before it are computed again.
 - A refitted head. The training mix `nemotron-pii-names` adds `6,000`
   generated documents to `Nemotron-PII`
-  (`trainer/recipes/src/nemotron_pii/shared_names.rs`): `48` names a
+  (`trainer/recipes/src/nemotron_pii/shared_names.rs`): names a
   person and a city share, as a person and as a city in the same
   document, at a sentence's start and inside it, with and without a
-  preposition. None of the memos' names or sentences is used. The
-  candidate `turbo-en-nemotron-pii-modernbert-base-2` (not released;
+  preposition. The generator cuts its name lists and sentence templates
+  into training, development and a frozen holdout that share no name
+  and no template; the holdout is checked in as `shared-names-holdout`
+  (`analysis/pii/tests/data/human-eval`). None of the memos' names or
+  sentences is used, and no name of the single sentences of
+  `pii_shared_name_sentences`. The mix of the candidate below has `48`
+  shared names, `13` of them names of those sentences, so its
+  single-sentence results are not held out. The candidate `turbo-en-nemotron-pii-modernbert-base-2` (not released;
   receipts in `trainer/recipes/records/nemotron-pii-names-2398`) read,
   against the released head:
 

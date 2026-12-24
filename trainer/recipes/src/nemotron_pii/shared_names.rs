@@ -17,7 +17,15 @@
 //! The names of the three person-name memos that score the head
 //! (`places-person-names.txt` and its `-2` and `-3` of `turbo-pii`) are
 //! left out, and no sentence of the memos is used, so
-//! the memos stay held out.
+//! the memos stay held out. Nor is any name of the single sentences of
+//! the real-head gate (`pii_shared_name_sentences.rs` of `turbo-tagger`).
+//!
+//! The name lists and the sentence templates are cut into three parts
+//! ([`Part`]): training, development and a frozen holdout, which share
+//! no name and no template. The holdout is not part of the corpus; it
+//! is checked in as a memo pair under `analysis/pii/tests/data/human-eval`
+//! ([`HOLDOUT_TEXT`], [`HOLDOUT_LABELS`]) for scoring a candidate once
+//! after selection on development (#2596).
 
 use crate::Result;
 use crate::corpus::Sentence;
@@ -29,13 +37,13 @@ pub const TRAIN_DOCUMENTS: usize = 6_000;
 /// Documents added to the development split.
 pub const DEV_DOCUMENTS: usize = 600;
 
-/// Names a person and a city share. None is a name of the memos.
-pub const SHARED: [&str; 48] = [
+/// Names a person and a city share. None is a name of the memos or of
+/// the single sentences of `pii_shared_name_sentences`.
+pub const SHARED: [&str; 35] = [
     "Abilene",
     "Alexandria",
     "Augusta",
     "Aurora",
-    "Austin",
     "Bethany",
     "Beverly",
     "Bristol",
@@ -43,19 +51,14 @@ pub const SHARED: [&str; 48] = [
     "Camden",
     "Carmel",
     "Carson",
-    "Charlotte",
     "Chelsea",
     "Clayton",
     "Cleveland",
-    "Dallas",
-    "Denver",
     "Devon",
     "Elizabeth",
     "Eugene",
-    "Florence",
     "Geneva",
     "Helena",
-    "Houston",
     "Irving",
     "Jackson",
     "Kimberley",
@@ -66,19 +69,12 @@ pub const SHARED: [&str; 48] = [
     "Memphis",
     "Odessa",
     "Olympia",
-    "Orlando",
-    "Phoenix",
     "Preston",
     "Regina",
-    "Santiago",
-    "Savannah",
     "Selma",
     "Shelby",
-    "Sofia",
-    "Sydney",
     "Trenton",
     "Tyler",
-    "Valencia",
 ];
 
 /// Given names that are no well-known city.
@@ -231,6 +227,56 @@ pub const PLAIN_SENTENCES: [&str; 12] = [
     "Everything fit in one box.",
 ];
 
+/// The three parts the lists are cut into, so that training, development
+/// and the frozen holdout share no name and no sentence template.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    Train,
+    Dev,
+    Holdout,
+}
+
+impl Part {
+    /// The part of the entry at `index` of a list: one in eight to the
+    /// holdout, one in eight to development, the rest to training.
+    pub fn of(index: usize) -> Self {
+        match index % 8 {
+            0 => Self::Holdout,
+            1 => Self::Dev,
+            _ => Self::Train,
+        }
+    }
+
+    /// The entries of `list` that fall to this part, in list order.
+    pub fn take(self, list: &[&'static str]) -> Vec<&'static str> {
+        list.iter().enumerate().filter(|&(i, _)| Self::of(i) == self).map(|(_, &s)| s).collect()
+    }
+}
+
+/// The lists of one part.
+struct Lists {
+    shared: Vec<&'static str>,
+    people: Vec<&'static str>,
+    cities: Vec<&'static str>,
+    person_sentences: Vec<&'static str>,
+    city_sentences: Vec<&'static str>,
+}
+
+impl Lists {
+    fn of(part: Part) -> Self {
+        Self {
+            shared: part.take(&SHARED),
+            people: part.take(&PEOPLE),
+            cities: part.take(&CITIES),
+            person_sentences: part.take(&PERSON_SENTENCES),
+            city_sentences: part.take(&CITY_SENTENCES),
+        }
+    }
+}
+
+/// Documents in the frozen holdout, which no training or selection reads.
+pub const HOLDOUT_DOCUMENTS: usize = 300;
+
 /// A fixed linear congruential generator, so the documents are the same
 /// on every run.
 struct Lcg(u64);
@@ -250,25 +296,31 @@ impl Lcg {
 }
 
 /// A sentence template, the names of its own kind and its label.
-type Template = (&'static str, &'static [&'static str], &'static str);
+type Template<'a> = (&'static str, &'a [&'static str], &'static str);
 
-fn template(rng: &mut Lcg) -> Template {
+fn template<'a>(rng: &mut Lcg, lists: &'a Lists) -> Template<'a> {
     match rng.below(9) {
         0 => (PLAIN_SENTENCES[rng.below(PLAIN_SENTENCES.len())], &[], ""),
-        1..=4 => (PERSON_SENTENCES[rng.below(PERSON_SENTENCES.len())], &PEOPLE, "first_name"),
-        _ => (CITY_SENTENCES[rng.below(CITY_SENTENCES.len())], &CITIES, "city"),
+        1..=4 => {
+            (lists.person_sentences[rng.below(lists.person_sentences.len())], lists.people.as_slice(), "first_name")
+        }
+        _ => (lists.city_sentences[rng.below(lists.city_sentences.len())], lists.cities.as_slice(), "city"),
     }
 }
 
-/// One document's text and the spans of its names as (start, end, label).
-fn document(rng: &mut Lcg) -> (String, Vec<(usize, usize, &'static str)>) {
+/// A generated document: its text and the spans of its names as (start,
+/// end, label).
+pub type Document = (String, Vec<(usize, usize, &'static str)>);
+
+/// One document of a part.
+fn document(rng: &mut Lcg, lists: &Lists) -> Document {
     let mut text = String::new();
     let mut names = Vec::new();
-    let pool = [(); 3].map(|()| SHARED[rng.below(SHARED.len())]);
+    let pool = [(); 3].map(|()| lists.shared[rng.below(lists.shared.len())]);
     // Whether the sentence before was left open for a joining word.
     let mut open = false;
     for _ in 0..3 + rng.below(5) {
-        let (template, own, label) = template(rng);
+        let (template, own, label) = template(rng, lists);
         let mut rest = template;
         if open {
             text.push_str(JOINS[rng.below(JOINS.len())]);
@@ -304,101 +356,67 @@ fn document(rng: &mut Lcg) -> (String, Vec<(usize, usize, &'static str)>) {
     (text, names)
 }
 
+/// `count` documents of `part`, each from a generator seeded by the part.
+pub fn generate(part: Part, count: usize) -> Vec<Document> {
+    let lists = Lists::of(part);
+    let seed = match part {
+        Part::Train => 2398,
+        Part::Dev => 2399,
+        Part::Holdout => 2596,
+    };
+    let mut rng = Lcg(seed);
+    (0..count).map(|_| document(&mut rng, &lists)).collect()
+}
+
+/// A document tokenized and labelled as the `Nemotron-PII` rows are.
+fn to_sentence(file: &str, row: usize, (text, names): &Document) -> Result<Sentence> {
+    let repr: Vec<String> = names
+        .iter()
+        .map(|(s, e, label)| format!("{{'start': {s}, 'end': {e}, 'text': 'x', 'label': '{label}'}}"))
+        .collect();
+    let sentence = spans::to_sentence(file, row, text, &format!("[{}]", repr.join(", ")))?;
+    Ok(sentence.expect("a document has words"))
+}
+
 /// The documents added to the training and the development split, each
-/// tokenized and labelled as the `Nemotron-PII` rows are.
+/// tokenized and labelled as the `Nemotron-PII` rows are. The holdout
+/// part is not among them; it is checked in as the memo files
+/// [`HOLDOUT_TEXT`] and [`HOLDOUT_LABELS`].
 ///
 /// # Errors
 ///
 /// A span that does not fall on word boundaries, which no document here
 /// has.
 pub fn documents() -> Result<(Vec<Sentence>, Vec<Sentence>)> {
-    let mut rng = Lcg(2398);
-    let mut make = |count: usize, file: &str| -> Result<Vec<Sentence>> {
-        let mut out = Vec::with_capacity(count);
-        for row in 0..count {
-            let (text, names) = document(&mut rng);
-            let repr: Vec<String> = names
-                .iter()
-                .map(|(s, e, label)| format!("{{'start': {s}, 'end': {e}, 'text': 'x', 'label': '{label}'}}"))
-                .collect();
-            let sentence = spans::to_sentence(file, row, &text, &format!("[{}]", repr.join(", ")))?;
-            out.push(sentence.expect("a document has words"));
-        }
-        Ok(out)
+    let make = |part: Part, count: usize, file: &str| -> Result<Vec<Sentence>> {
+        generate(part, count).iter().enumerate().map(|(row, d)| to_sentence(file, row, d)).collect()
     };
-    Ok((make(TRAIN_DOCUMENTS, "shared-names-train")?, make(DEV_DOCUMENTS, "shared-names-dev")?))
+    Ok((make(Part::Train, TRAIN_DOCUMENTS, "shared-names-train")?, make(Part::Dev, DEV_DOCUMENTS, "shared-names-dev")?))
+}
+
+/// The holdout text, one document a line, under
+/// `analysis/pii/tests/data/human-eval`.
+pub const HOLDOUT_TEXT: &str = "shared-names-holdout.txt";
+/// The holdout's gold spans in the memo label format.
+pub const HOLDOUT_LABELS: &str = "labels-shared-names-holdout.tsv";
+
+/// The holdout files' contents: the text, and its labels with `city` and
+/// `first-name` spans counted in bytes over the whole text.
+pub fn holdout_files() -> (String, String) {
+    let mut text = String::new();
+    let mut labels = String::from("# document\tstart\tend\tkind\tcovered_text\n");
+    for (doc, names) in generate(Part::Holdout, HOLDOUT_DOCUMENTS) {
+        let base = text.len();
+        for (s, e, label) in names {
+            let kind = if label == "city" { "city" } else { "first-name" };
+            labels.push_str(&format!("shared-names-holdout\t{}\t{}\t{kind}\t{}\n", base + s, base + e, &doc[s..e]));
+        }
+        text.push_str(&doc);
+        text.push('\n');
+    }
+    (text, labels)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The names of the memos that score the head, which stay held out.
-    const MEMO_NAMES: [&str; 15] = [
-        "Paris", "Madison", "Columbus", "Salem", "Dayton", "Adelaide", "Raleigh", "Verona", "Kingston", "Milan",
-        "Vienna", "Kobe", "Denton", "Windsor", "Irvine",
-    ];
-
-    #[test]
-    fn the_lists_are_sorted_distinct_and_hold_no_name_of_the_memos() {
-        for list in [&SHARED[..], &PEOPLE[..], &CITIES[..]] {
-            assert!(list.windows(2).all(|w| w[0] < w[1]), "sorted and distinct: {list:?}");
-            assert!(list.iter().all(|n| !MEMO_NAMES.contains(n)));
-        }
-        assert!(SHARED.iter().all(|n| !PEOPLE.contains(n) && !CITIES.contains(n)));
-        assert!(PEOPLE.iter().all(|n| !CITIES.contains(n)));
-    }
-
-    #[test]
-    fn every_name_is_labelled_and_nothing_else_is() {
-        let (train, dev) = documents().unwrap();
-        assert_eq!((train.len(), dev.len()), (TRAIN_DOCUMENTS, DEV_DOCUMENTS));
-        let known = |w: &str| SHARED.contains(&w) || PEOPLE.contains(&w) || CITIES.contains(&w);
-        let (mut person, mut city) = (0usize, 0usize);
-        let mut as_person = std::collections::BTreeSet::new();
-        let mut as_city = std::collections::BTreeSet::new();
-        for s in train.iter().chain(&dev) {
-            assert_eq!(s.words.len(), s.labels.len());
-            for (w, l) in s.words.iter().zip(&s.labels) {
-                match l.as_str() {
-                    "B-first_name" => {
-                        person += 1;
-                        as_person.insert(w.as_str());
-                    }
-                    "B-city" => {
-                        city += 1;
-                        as_city.insert(w.as_str());
-                    }
-                    "O" => assert!(!known(w), "an unlabelled name {w} in {:?}", s.words),
-                    other => panic!("label {other}"),
-                }
-                assert_eq!(l != "O", known(w), "{w} in {:?}", s.words);
-            }
-        }
-        // Every shared name stands in both roles, and the roles are of like size.
-        assert!(SHARED.iter().all(|n| as_person.contains(n) && as_city.contains(n)));
-        assert!(person.abs_diff(city) * 5 < person + city, "{person} people, {city} cities");
-    }
-
-    #[test]
-    fn the_documents_are_the_same_on_every_run_and_differ_between_splits() {
-        let (train, dev) = documents().unwrap();
-        let (again, _) = documents().unwrap();
-        assert_eq!(train[0].words, again[0].words);
-        assert_eq!(train[TRAIN_DOCUMENTS - 1].words, again[TRAIN_DOCUMENTS - 1].words);
-        assert_ne!(train[0].words, dev[0].words);
-    }
-
-    #[test]
-    fn no_sentence_of_the_memos_is_a_template() {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../analysis/pii/tests/data/human-eval");
-        for file in ["places-person-names.txt", "places-person-names-2.txt", "places-person-names-3.txt"] {
-            let memo = std::fs::read_to_string(dir.join(file)).unwrap().replace('\n', " ");
-            for t in PERSON_SENTENCES.iter().chain(&CITY_SENTENCES) {
-                // The words after the name, as far as the next slot.
-                let tail = t.rsplit('}').next().unwrap().trim_end_matches('.');
-                assert!(tail.len() < 8 || !memo.contains(tail), "{file} holds {tail:?}");
-            }
-        }
-    }
-}
+#[path = "shared_names_tests.rs"]
+mod tests;
