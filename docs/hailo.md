@@ -362,14 +362,36 @@ compiled with `"outliers": "split"` (see
 Raspberry Pi 5 boards with a Hailo-10H (HailoRT and firmware 5.5.0,
 2026-12-23 and 24) every HEF below gives the names the CPU gives on
 the texts of `a_device_finds_the_names_the_cpu_finds`
-(`analysis/namefind-dl/tests/device.rs`). Only the last one, which the
-recipe names, passes the token check:
+(`analysis/namefind-dl/tests/device.rs`): plain sentences, letters
+outside ASCII, a combining mark, emoji, punctuation, texts without a name
+and one longer than a chunk of words. Only the last HEF, which the recipe
+names, passes the token check and the test's bound of 0.05 on the
+probabilities:
 
 | Hailo-10H HEF | Token vectors | Largest probability difference from the CPU, word decoding | piece decoding | `run2` | batch 32 |
 |---|---|---|---|---|---|
-| 5.4.0, full bias (`2d32ff41`, one board) | fail, 0.9116 on case 1 | 0.0021 over 17 names | 0.12 over 19 names | 64.0 | 213 |
-| 5.5.0, one row (`dff694a2`, manifest `1ea7d7b4`) | fail, 0.9116 on case 1 | 0.0021 over 17 names | 0.12 over 19 names | 63.6 | 227 |
-| 5.5.0, one row, the loud neurons split off (`097a9bff`, manifest `7cd21ac0`) | minimum 0.9716 | 0.0008 over 17 names | 0.016 over 19 names | 58.5 | 214 |
+| 5.4.0, full bias (`2d32ff41`, one board) | fail, 0.9116 on case 1 | 0.011 over 34 names | 0.12 over 38 names | 64.0 | 213 |
+| 5.5.0, one row (`dff694a2`, manifest `1ea7d7b4`) | fail, 0.9116 on case 1 | 0.011 over 34 names | 0.12 over 38 names | 63.6 | 227 |
+| 5.5.0, one row, the loud neurons split off (`097a9bff`, manifest `7cd21ac0`) | minimum 0.9716 | 0.0017 over 34 names | 0.016 over 38 names | 58.5 | 214 |
+
+The CPU gives each of these names 0.9 or more. Where it is less sure, the
+rounding shows more: in piece decoding "Zo" of "Zoë" has 0.51 on the CPU and
+0.60 on the device, and in word decoding a name in the middle of a
+broken-off sentence has 0.77 and 0.72. The names were the CPU's in every
+text tried.
+
+A call's time on one of those boards, and the memory of the process
+(`analysis/namefind-dl/examples/device_timing.rs`, 128 tokens, word decoding):
+
+| | Hailo-10H (`097a9bff`) | of that, CPU time of the host | CPU, F32, 4 threads |
+|---|---|---|---|
+| a sentence of 16 words | 35.7 ms | 0.8 ms | 82 ms |
+| 8 of them in one call | 129 ms | 7 ms | 476 ms |
+| 40 of them as one text | 258 ms | 32 ms | 4,652 ms |
+| peak resident memory | 600 MiB | | 799 MiB |
+
+A Hailo-10H encodes every row twice and compares the two answers, so one
+sentence takes two frames of 17.1 ms.
 
 The compiler is not the same for every chip. Every Hailo-10H recipe names
 Dataflow Compiler 5.5.0 (`bundle/hailo/Dockerfile`, image
