@@ -688,6 +688,20 @@ class WiringTests(unittest.TestCase):
         self.assertIn("TURBO_QUEUE_TOKEN: ${{ secrets.TURBO_QUEUE_TOKEN }}", self.TEXT)
         self.assertIn("persist-credentials: false", self.TEXT)
 
+    def test_the_queue_token_comes_from_the_environment_that_only_main_may_use(self):
+        """A workflow on any branch can read a repository secret. The branch
+        rule itself is a setting of the environment, not of this file."""
+        job = self.TEXT.split("\n  auto-queue:\n", 1)[1]
+        self.assertIn("\n    environment:\n      name: merge-queue\n      deployment: false\n", job)
+        others = [p for p in (ROOT / ".github/workflows").glob("*.yml") if p.name != "auto-queue.yml"]
+        self.assertTrue(others)
+        for path in others:
+            with self.subTest(path=path.name):
+                text = path.read_text()
+                self.assertNotIn("TURBO_QUEUE_TOKEN", text)
+                self.assertNotIn("name: merge-queue", text)
+                self.assertNotIn("environment: merge-queue", text)
+
     def test_the_trusted_job_names_match_the_jobs(self):
         self.assertIn("    name: auto-queue\n", self.TEXT)
         gate_text = (ROOT / ".github/workflows/approval-gate.yml").read_text()
