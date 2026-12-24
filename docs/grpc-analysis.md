@@ -327,19 +327,29 @@ head reads follows from the request, by one rule:
   between two sentences belongs to, is below.
 - **The request does not run `turbo-tagger:words`** (the bundle has no
   split head, or the steps are named one by one without it). The same
-  steps read the search tokens and write `PosTags` (and its `xpos`
-  instance), `MorphFeatures<Tokens>`, `Lemmas` and `Dependencies<Tokens>`.
-  The dependency step reads the punctuation too: each token is one word
-  to it, and each mark between the tokens (the rules below) another, so
+  steps write `PosTags` (and its `xpos` instance),
+  `MorphFeatures<Tokens>`, `Lemmas` and `Dependencies<Tokens>`, a row a
+  search token. They read the punctuation too: each token is one word to
+  them, and each mark between the tokens (the rules below) another, so
   `The detective followed Fogg, watched him and sent a telegram.` is
-  parsed with its comma and its full stop, as the head was trained. No
-  `turbo:words` layer is written, and the tree on the tokens is the
-  parsed one with the marks left out, by the rule for dependencies below.
-  On the test part of UD English EWT r2.18 the parser head of
-  `turbo-en-ewt-deps-modernbert-base-lora16-1` finds 0.9399 of the heads,
-  and 0.9132 of the heads with their relations, over the 21,865 words
-  that are no punctuation; read without the punctuation it found 0.9195
-  and 0.8882.
+  read with its comma and its full stop, as the heads were trained. No
+  `turbo:words` layer is written. The marks' own tags and lemmas are left
+  out, and the tree on the tokens is the parsed one without the marks, by
+  the rule for dependencies below. This read does not depend on the other
+  steps of the request, so a tag is the same with the dependency step and
+  without it.
+
+  Over the 21,865 words of the test part of UD English EWT r2.18 that are
+  no punctuation, read by the tokens alone and with the marks:
+
+  | Head | Bundle | Tokens alone | With the marks |
+  |---|---|---|---|
+  | Heads of the tree (UAS) | `turbo-en-ewt-deps-modernbert-base-lora16-1` | 0.9195 | 0.9399 |
+  | Heads and relations (LAS) | the same | 0.8882 | 0.9132 |
+  | Universal tags | `turbo-en-ewt-syntax-modernbert-base-1` | 0.9020 | 0.9219 |
+  | Language-specific tags | the same | 0.8944 | 0.9128 |
+  | Morphology, every feature right | the same | 0.9073 | 0.9243 |
+  | Lemmas | the same | 0.9459 | 0.9501 |
 
 The entity, span, relation, coreference and sentence steps read the
 tokens in both cases, and so does the split head itself. A sentence
@@ -349,9 +359,10 @@ sentence with a split word or a mark is read again by its words, which
 for running text is nearly every sentence. A request that runs the
 tagging steps beside the split step therefore reads such a sentence
 twice, once by its tokens and once by its words. So does a request
-without the split step that runs `turbo-tagger:dependencies` beside
-another head step; where the dependency step is the only one and every
-sentence holds a mark, each is read once.
+without the split step that runs a part-of-speech, morphology, lemma or
+dependency step beside an entity, span, relation, coreference or sentence
+step. Where only the first four kinds run, each sentence is read once for
+all of them.
 
 The marks follow three rules:
 
@@ -489,9 +500,10 @@ When the request runs `turbo-tagger:words`, the steps that read the words
 tokens, and one more read for the rest: the sentences holding a split
 word, each by its word forms, or under a whole-view head the view's
 words as one sequence. The second read is cached for the request like
-the first, so the four word-anchored steps share it. Without
-`turbo-tagger:words` the dependency step makes that second read, for the
-sentences that hold a punctuation mark, and shares it with no other.
+the first, so the word-anchored steps share it. Without
+`turbo-tagger:words` the same steps share the read of the sentences that
+hold a punctuation mark. It is a second read only when another head step
+of the request reads the tokens.
 
 The span, relation and coreference steps decode through the tagger
 crate's decoders (`SpanHead`, `RelationHead`, `CorefHead`) and open no

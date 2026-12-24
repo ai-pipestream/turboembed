@@ -77,6 +77,30 @@ impl GroupHead {
     }
 }
 
+/// The configuration of a step over the tokens: [`config`], and for a head
+/// that reads the punctuation beside them, that it does.
+fn token_config(group: &HeadGroup, step: HeadStep) -> u64 {
+    let config = config(group, step);
+    if step.reads_marks() { Fnv1a::new().u64(config).str(READS_MARKS).finish() } else { config }
+}
+
+/// The token-anchored layer `L` of the head of `step`, from the group's
+/// read of the tokens, or where the head reads the punctuation beside them
+/// (`HeadStep::reads_marks`) from the read that has it.
+fn on_tokens<L: HeadLayer>(
+    group: &HeadGroup,
+    step: HeadStep,
+    (view, tokens, subwords, sentences): (&View, &Tokens, Option<&Subwords>, Option<&Sentences>),
+) -> Result<L, RunFailure> {
+    let head = layer_head(group, step)?;
+    if step.reads_marks()
+        && let Some(words) = marked_words(view, tokens)?
+    {
+        return Ok(L::write(head, &group.marked_input(view, tokens, &words, sentences, subwords)?)?);
+    }
+    Ok(L::write(head, &group.input(view, tokens, sentences, subwords)?)?)
+}
+
 macro_rules! provenance {
     ($step:expr) => {
         fn model(&self) -> Option<ModelRef> {
@@ -88,13 +112,13 @@ macro_rules! provenance {
         }
 
         fn config_hash(&self) -> u64 {
-            config(&self.group, $step)
+            token_config(&self.group, $step)
         }
     };
 }
 
-/// A shared head step: layer `L` from its group's one encoder read. The
-/// dependency layer is parsed with the punctuation the tokens leave out
+/// A shared head step: layer `L` from its group's one encoder read, with
+/// the punctuation the tokens leave out for a head trained on it
 /// (`HeadGroup::marked_input`).
 pub struct GroupStep<L: GroupLayer> {
     group: Arc<HeadGroup>,
@@ -119,34 +143,12 @@ impl<L: GroupLayer> Annotator for GroupStep<L> {
     type Reads = (View, Tokens, Option<Subwords>, Option<Sentences>);
     type Writes = (L,);
 
-    fn annotate(&self, (view, tokens, subwords, sentences): Refs<'_, Self>) -> Result<Self::Writes, Error> {
-        let run = || -> Result<L, RunFailure> {
-            let head = layer_head(&self.group, L::STEP)?;
-            if L::STEP == HeadStep::Dependencies
-                && let Some(words) = marked_words(view, tokens)?
-            {
-                return Ok(L::write(head, &self.group.marked_input(view, tokens, &words, sentences, subwords)?)?);
-            }
-            Ok(L::write(head, &self.group.input(view, tokens, sentences, subwords)?)?)
-        };
-        run().map(|l| (l,)).map_err(failed(Self::ID))
+    fn annotate(&self, refs: Refs<'_, Self>) -> Result<Self::Writes, Error> {
+        const { assert!(L::WITH_MARKS == L::STEP.reads_marks(), "the step and its layer read the same words") };
+        on_tokens(&self.group, L::STEP, refs).map(|l| (l,)).map_err(failed(Self::ID))
     }
 
-    fn model(&self) -> Option<ModelRef> {
-        Some(self.group.model.clone())
-    }
-
-    fn execution(&self) -> Option<Execution> {
-        Some(self.group.execution.clone())
-    }
-
-    fn config_hash(&self) -> u64 {
-        let config = config(&self.group, L::STEP);
-        match L::STEP {
-            HeadStep::Dependencies => Fnv1a::new().u64(config).str(READS_MARKS).finish(),
-            _ => config,
-        }
-    }
+    provenance!(L::STEP);
 }
 
 /// A tagging head step over the syntactic words (#4476): the
@@ -206,12 +208,8 @@ impl Annotator for XposStep {
     type Reads = (View, Tokens, Option<Subwords>, Option<Sentences>);
     type Writes = (PosTags,);
 
-    fn annotate(&self, (view, tokens, subwords, sentences): Refs<'_, Self>) -> Result<Self::Writes, Error> {
-        let run = || -> Result<PosTags, RunFailure> {
-            let head = layer_head(&self.group, HeadStep::Xpos)?;
-            Ok(PosTags::write(head, &self.group.input(view, tokens, sentences, subwords)?)?)
-        };
-        run().map(|l| (l,)).map_err(failed(Self::ID))
+    fn annotate(&self, refs: Refs<'_, Self>) -> Result<Self::Writes, Error> {
+        on_tokens(&self.group, HeadStep::Xpos, refs).map(|l| (l,)).map_err(failed(Self::ID))
     }
 
     provenance!(HeadStep::Xpos);

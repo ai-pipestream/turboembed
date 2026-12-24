@@ -15,7 +15,7 @@ use turbo_analysis_embed::EncoderOptions;
 use turbo_analysis_layers::{Dependencies, Sentences, Subwords, Tag, Tokens, WordDependencies, WordOrTokenAnchor};
 
 use crate::annotate::{HeadRunner, find_head, model_ref, open_words, outside, refuse};
-use crate::multi::{READS_MARKS, marked_input, marked_words};
+use crate::multi::{READS_MARKS, marked_words, read_marked};
 use crate::words::WordEncoder;
 
 pub use turbo::head::run::Parse;
@@ -91,11 +91,7 @@ impl DependencyParser {
         let pooling = self.parser.spec().word_pooling;
         let mut words = self.words.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(marked) = marked_words(view, tokens)? {
-            let unmarked = |words: &mut WordEncoder, plain: &[usize]| {
-                let plain: Vec<Vec<usize>> = plain.iter().map(|&s| seqs[s].clone()).collect();
-                Ok(vec![words.token_features(view, tokens, &plain, subwords, pooling)?])
-            };
-            let read = marked_input(&mut words, view, tokens, &marked, &seqs, &[pooling], Some(unmarked))?;
+            let read = read_marked(&mut words, view, tokens, &marked, &seqs, subwords, &[pooling])?;
             drop(words);
             let parses = parse_with(&self.parser, read.features(pooling)?, None).map_err(|e| e.to_string())?;
             let deps: WordDependencies = dep_layer(read.count, "word", &read.seqs, &parses, &self.relations)?;

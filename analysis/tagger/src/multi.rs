@@ -3,9 +3,10 @@
 //! head asks for from that one read (`WordEncoder::token_features_pooled`),
 //! and decodes each output layer on the host.
 //!
-//! The token-anchored dependency layer is the one layer that asks for more: a
-//! parser needs the punctuation the tokens leave out, so a sentence that has
-//! any is read a second time with it (`multi/marks.rs`).
+//! The heads of the token-anchored syntax layers (part of speech, morphology,
+//! lemmas, dependencies) read each sentence with the punctuation the tokens
+//! leave out (`multi/marks.rs`), and share that one read. Only beside a head
+//! that reads the tokens alone is a sentence with punctuation read twice.
 //!
 //! Without a sentence head (or when prior sentences are supplied), each layer
 //! matches its single-head annotator ([`crate::PosTagger`],
@@ -253,8 +254,9 @@ impl<'a> Input<'a> {
 
     /// Gives a token input the read of the same sentences with the marks the
     /// tokens leave out: `words` is [`marked_words`] and `read` an input
-    /// [`of_words`](Input::of_words) over it. The token-anchored dependency
-    /// layer is decoded from `read` where there is one, and no other layer.
+    /// [`of_words`](Input::of_words) over it. The token-anchored
+    /// layers that read the marks ([`HeadLayer::WITH_MARKS`]) are decoded
+    /// from `read` where there is one, and no other layer.
     pub fn with_marks(mut self, words: &'a Words, read: Input<'a>) -> Input<'a> {
         self.marked = Some((words, Box::new(read)));
         self
@@ -285,8 +287,8 @@ mod layers;
 mod marks;
 mod word_layers;
 pub use layers::*;
-pub(crate) use marks::marked_input;
 pub use marks::{READS_MARKS, marked_words};
+pub(crate) use marks::{lemmas_on_tokens, marked_input, read_marked, tags_on_tokens};
 pub use word_layers::{word_forms, word_sequences};
 
 pub(crate) fn wrong_head<T>() -> Result<T, String> {
@@ -431,11 +433,18 @@ impl<W: Outputs> MultiTask<W> {
         } else {
             None
         };
-        let parses = self.heads.iter().any(|h| matches!(h, Head::Parser { .. }));
-        let marks = if parses { marked_words(view, tokens)? } else { None };
+        let marks = if W::WITH_MARKS.contains(&true) { marked_words(view, tokens)? } else { None };
         let Some(boundary) = boundary else {
             let seqs = HeadRunner::sequences(view, tokens, sentences)?;
             let mut words = self.words.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(marks) = marks.as_ref().filter(|_| !W::WITH_MARKS.contains(&false)) {
+                // No head reads the tokens alone.
+                let read = read_marked(&mut words, view, tokens, marks, &seqs, subwords, &self.poolings)?;
+                drop(words);
+                let read = Input { language: self.language.as_deref(), ..read };
+                let input = Input::new(view, tokens, seqs, Vec::new(), Arc::default()).with_marks(marks, read);
+                return W::write(&self.heads, &input);
+            }
             let read = words.token_features_pooled(view, tokens, &seqs, subwords, &self.poolings);
             let (taps, features) = (words.taps(), Arc::new(read.map_err(|failure| failure.detail)?));
             let marked = self.marked(&mut words, view, tokens, marks.as_ref(), &seqs, false, &features)?;
@@ -486,7 +495,7 @@ impl<W: Outputs> MultiTask<W> {
         W::write(&self.heads, &input)
     }
 
-    /// The read with the marks the tokens leave out, for the parser heads:
+    /// The read with the marks the tokens leave out, beside the token read:
     /// a sentence without a mark keeps the token read's `features`.
     #[allow(clippy::too_many_arguments)]
     fn marked<'a>(
@@ -528,9 +537,9 @@ impl<W: Outputs> Annotator for MultiTask<W> {
 
     fn config_hash(&self) -> u64 {
         let mut h = Fnv1a::new();
-        for head in &self.heads {
+        for (head, &with_marks) in self.heads.iter().zip(W::WITH_MARKS) {
             h.str(&head.spec().name);
-            if matches!(head, Head::Parser { .. }) {
+            if with_marks {
                 h.str(READS_MARKS);
             }
         }

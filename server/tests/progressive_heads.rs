@@ -362,12 +362,13 @@ fn one_encoder_pass_serves_every_head_step_of_a_request() {
     let all = [HeadStep::Pos, HeadStep::Entities, HeadStep::Dependencies, HeadStep::Lemmas];
     let plain = DOC.replace([',', '.'], "");
     assert_eq!(rows_read(&dir, &all, &plain), rows_read(&dir, &[HeadStep::Pos], &plain));
-    assert_eq!(rows_read(&dir, &[HeadStep::Pos, HeadStep::Entities, HeadStep::Lemmas], DOC), one);
-    // The parser reads each sentence with the punctuation the tokens leave
-    // out: that one read more beside other heads, and the only one alone.
-    let marked = rows_read(&dir, &[HeadStep::Dependencies], DOC);
-    assert!((one..=one + 2).contains(&marked), "three marks more in two sentences: {marked} rows for {one}");
-    assert_eq!(rows_read(&dir, &all, DOC), one + marked);
+    // The part-of-speech, lemma and dependency heads read each sentence
+    // with the punctuation the tokens leave out, all three once. The entity
+    // head reads the tokens.
+    assert_eq!(rows_read(&dir, &[HeadStep::Pos, HeadStep::Dependencies, HeadStep::Lemmas], DOC), one);
+    let tokens = rows_read(&dir, &[HeadStep::Entities], DOC);
+    assert!((tokens..=tokens + 2).contains(&one), "three marks more in two sentences: {one} rows for {tokens}");
+    assert_eq!(rows_read(&dir, &all, DOC), one + tokens);
 }
 
 /// The rule and token steps and the part of speech step over a group

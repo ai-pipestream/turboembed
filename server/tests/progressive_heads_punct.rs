@@ -6,9 +6,10 @@
 //! serves the raw text of the first: `FormatDocument` `conllu` gives the
 //! treebank's rows back, the full stop's among them.
 //!
-//! A bundle with no split head writes no words, and its parser still has
-//! to read the punctuation it was trained on: there the tree is written
-//! on the tokens, with the marks left out of it.
+//! A bundle with no split head writes no words, and its parser and tag
+//! heads still have to read the punctuation they were trained on: there
+//! the tree and the tags are written on the tokens, with the marks left
+//! out of them.
 
 #![cfg(feature = "full")]
 
@@ -22,12 +23,12 @@ use bundle::*;
 use harness::*;
 use serde_json::json;
 use turbo::manifest::{HeadSpec, WordPooling};
-use turbo_analysis_layers::{Dependencies, Tokens, Words};
+use turbo_analysis_layers::{Dependencies, PosTags, Tokens, Words};
 use turbo_kserve::proto::result::typed_annotation::Value;
 use turbo_kserve::proto::result::*;
 use turbo_tagger::WordEncoder;
 use turbo_trainer::fit_parse::attachment;
-use turbo_trainer::{Config, ParseExample, fit_parser};
+use turbo_trainer::{Config, Example, ParseExample, fit, fit_parser};
 
 /// The sentence of #4476.
 const DOC: &str = "She didn't answer the second question.";
@@ -68,7 +69,7 @@ fn parser_head() -> serde_json::Value {
 
 /// The bundle's parser head fitted on the sentences of `treebank`, each
 /// word read by its form as the server reads the words of a split sentence.
-fn fit(dir: &std::path::Path, treebank: &[&[Row]]) {
+fn fit_deps(dir: &std::path::Path, treebank: &[&[Row]]) {
     let spec: HeadSpec = serde_json::from_value(parser_head()).unwrap();
     let forms: Vec<Vec<&str>> = treebank.iter().map(|s| s.iter().map(|r| r.0).collect()).collect();
     let features = WordEncoder::open(dir, &encoder_options(MAX_SEQ)).unwrap().features(&forms, WordPooling::First);
@@ -87,6 +88,38 @@ fn fit(dir: &std::path::Path, treebank: &[&[Row]]) {
     let (model, _) = fit_parser(&spec, hidden, &examples, &examples, &c).unwrap();
     let fitted = attachment(&model.to_core().unwrap(), &examples).unwrap();
     assert_eq!(fitted.las(), 1.0, "the parser fits its sentences");
+    set_tensors(dir, &spec.tensor_prefix, &model.tensors());
+}
+
+/// A tag head whose tags are the words' relations.
+fn tag_head() -> serde_json::Value {
+    json!({
+        "name": "pos", "layer": "turboembed:pos", "kind": "HEAD_TOKEN_TAGGER",
+        "labels": RELATIONS, "scheme": "SCHEME_TAGS", "word_pooling": "WORD_POOLING_FIRST",
+        "adapter": {"bilstm": {"hidden": 8, "layers": 1}},
+        "decode": "DECODE_ARGMAX", "artifact": "weights-f32", "tensor_prefix": "heads.pos"
+    })
+}
+
+/// The bundle's tag head fitted on the sentences of `treebank` as
+/// [`fit_deps`] fits the parser head.
+fn fit_tags(dir: &std::path::Path, treebank: &[&[Row]]) {
+    let spec: HeadSpec = serde_json::from_value(tag_head()).unwrap();
+    let forms: Vec<Vec<&str>> = treebank.iter().map(|s| s.iter().map(|r| r.0).collect()).collect();
+    let mut encoder = WordEncoder::open(dir, &encoder_options(MAX_SEQ)).unwrap();
+    let examples: Vec<Example> = treebank
+        .iter()
+        .zip(encoder.features(&forms, WordPooling::First).unwrap())
+        .map(|(sentence, features)| Example {
+            features,
+            labels: sentence.iter().map(|r| RELATIONS.iter().position(|l| *l == r.2).unwrap() as u32).collect(),
+            forms: Vec::new(),
+            language: None,
+        })
+        .collect();
+    let c = Config { epochs: 900, batch: treebank.len(), lr: 1e-2, patience: 0, threads: 1, ..Config::default() };
+    let (model, report) = fit(&spec, encoder.hidden(), &examples, &examples, &c).unwrap();
+    assert_eq!(report.dev[report.best_epoch], 1.0, "the tag head fits its sentences");
     set_tensors(dir, &spec.tensor_prefix, &model.tensors());
 }
 
@@ -145,7 +178,7 @@ async fn conllu(client: &mut common::Analysis, graph: &[u8], offsets: OffsetMode
 #[tokio::test]
 async fn the_full_stop_the_tokens_leave_out_is_a_punct_row() {
     let dir = bundle("punct", |m| m["heads"] = json!([parser_head(), contraction_head()]));
-    fit(&dir, &[&GOLD, &MET, &SLEPT]);
+    fit_deps(&dir, &[&GOLD, &MET, &SLEPT]);
     let (server, mut client) = serve_models(vec![model(&dir, "syntax", MAX_SEQ)]).await;
     let events = run(&mut client, request(DOC, "annotate-v1", &[])).await;
     let complete = complete(&events);
@@ -225,9 +258,10 @@ async fn the_full_stop_the_tokens_leave_out_is_a_punct_row() {
 }
 
 #[tokio::test]
-async fn a_parser_without_a_split_head_reads_the_marks_its_tokens_leave_out() {
-    let dir = bundle("punct-tokens", |m| m["heads"] = json!([parser_head()]));
-    fit(&dir, &PAIRS);
+async fn without_a_split_head_the_syntax_heads_read_the_marks_the_tokens_leave_out() {
+    let dir = bundle("punct-tokens", |m| m["heads"] = json!([parser_head(), tag_head()]));
+    fit_deps(&dir, &PAIRS);
+    fit_tags(&dir, &PAIRS);
     let (server, mut client) = serve_models(vec![model(&dir, "syntax", MAX_SEQ)]).await;
     let texts = ["Eat Bob.", "Eat, Bob.", "Ann saw Bob, fed him and slept.", "Ann saw Bob \" fed him and slept."];
     // Each sentence as a document, and all of them as one.
@@ -238,14 +272,19 @@ async fn a_parser_without_a_split_head_reads_the_marks_its_tokens_leave_out() {
         .chain([(texts.join("\n\n"), PAIRS.to_vec())])
         .collect();
     for (text, sentences) in cases {
+        // Both heads, and each on its own: a tag is the same without the tree.
+        let on =
+            |heads: &[&'static str]| [&["turbo-sentdetect:rules", "turbo-tokenize:uax29-untyped"][..], heads].concat();
         for (profile, steps) in [
-            ("annotate-v1", &[][..]),
-            ("", &["turbo-sentdetect:rules", "turbo-tokenize:uax29-untyped", "turbo-tagger:dependencies"][..]),
+            ("annotate-v1", Vec::new()),
+            ("", on(&["turbo-tagger:pos", "turbo-tagger:dependencies"])),
+            ("", on(&["turbo-tagger:dependencies"])),
+            ("", on(&["turbo-tagger:pos"])),
         ] {
-            let events = run(&mut client, request(&text, profile, steps)).await;
+            let events = run(&mut client, request(&text, profile, &steps)).await;
             let doc = document(complete(&events));
             assert!(doc.get::<Words>().is_none(), "no step writes words");
-            let (tokens, deps) = (doc.get::<Tokens>().unwrap(), doc.get::<Dependencies<Tokens>>().unwrap());
+            let tokens = doc.get::<Tokens>().unwrap();
             let mut want = Vec::new();
             for rows in &sentences {
                 let first = want.len() as u32;
@@ -253,6 +292,14 @@ async fn a_parser_without_a_split_head_reads_the_marks_its_tokens_leave_out() {
                     (form.to_owned(), if head == 0 { 0 } else { first + head }, rel.to_owned())
                 }));
             }
+            let runs = |step: &str| steps.is_empty() || steps.contains(&step);
+            assert_eq!(doc.get::<PosTags>().is_some(), runs("turbo-tagger:pos"));
+            if let Some(pos) = doc.get::<PosTags>() {
+                let got: Vec<&str> = pos.tags.iter().map(|&t| pos.tagset.label(t)).collect();
+                assert_eq!(got, want.iter().map(|w| w.2.as_str()).collect::<Vec<_>>(), "{text:?} {steps:?}");
+            }
+            assert_eq!(doc.get::<Dependencies<Tokens>>().is_some(), runs("turbo-tagger:dependencies"));
+            let Some(deps) = doc.get::<Dependencies<Tokens>>() else { continue };
             let got: Vec<(String, u32, String)> = (0..tokens.spans.len())
                 .map(|i| {
                     let span = tokens.spans.get(turbo_analysis::Ix::new(i as u32));
@@ -263,7 +310,7 @@ async fn a_parser_without_a_split_head_reads_the_marks_its_tokens_leave_out() {
                     )
                 })
                 .collect();
-            assert_eq!(got, want, "{text:?} {profile:?}");
+            assert_eq!(got, want, "{text:?} {steps:?}");
         }
     }
     server.stop().await;

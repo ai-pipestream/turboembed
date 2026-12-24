@@ -1251,15 +1251,21 @@ In what a release holds:
   allow list or label rule kept for `us-passport` has to name
   `passport-number` as well, and a caller's own kind called
   `passport-number` has to be renamed.
-- `turbo-tagger:dependencies` on a bundle without a token split head, and
-  `DependencyParser` and `MultiTask` in the library, parse a sentence with
-  its commas and other punctuation, as the head was trained; they read the
-  search tokens alone, which leave punctuation out, and lists of verbs
-  came out wrong. The layer is still `Dependencies<Tokens>` with one row
-  a token. On UD English EWT r2.18 test the parser head of
-  `turbo-en-ewt-deps-modernbert-base-lora16-1` goes from UAS
-  0.9195 and LAS 0.8882 to 0.9399 and 0.9132, over the words that are no
-  punctuation. Beside other head steps the encoder reads the sentences
+- On a bundle without a token split head, the part-of-speech (`pos` and
+  `xpos`), morphology, lemma and dependency steps, and `PosTagger`,
+  `Lemmatizer`, `DependencyParser` and `MultiTask` in the library, read a
+  sentence with its commas and other punctuation, as their heads were
+  trained; they read the search tokens alone, which leave punctuation
+  out, and lists of verbs came out wrong. The layers are still on the
+  tokens, one row a token, and tags, lemmas and trees change. On UD
+  English EWT r2.18 test, over the words that are no punctuation, the
+  parser head of `turbo-en-ewt-deps-modernbert-base-lora16-1` goes from
+  UAS 0.9195 and LAS 0.8882 to 0.9399 and 0.9132, and the heads of
+  `turbo-en-ewt-syntax-modernbert-base-1` go from 0.9020 to 0.9219
+  (universal tags), 0.8944 to 0.9128 (`xpos`), 0.9073 to 0.9243
+  (morphology) and 0.9459 to 0.9501 (lemmas). These steps share one
+  encoder read. Beside an entity, span, relation, coreference or sentence
+  step, which read the tokens as before, the encoder reads the sentences
   that hold punctuation a second time. `Words::project_dependencies` gives
   a sentence whose root is a punctuation mark one root token instead of
   several.

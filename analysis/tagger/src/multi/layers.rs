@@ -9,19 +9,26 @@ use turbo_analysis::annotate::Writes;
 
 use turbo_analysis::{Ix, Layer, Span, Spans, TagSet};
 use turbo_analysis_layers::{
-    Dependencies, Entities, Lemmas, MorphFeatures, PosTags, Sentences, Strs, Tokens, WordDependencies, Words,
+    Dependencies, Entities, Lemmas, MorphFeatures, PosTags, Sentences, Strs, Tokens, WordDependencies, WordLemmas,
+    Words,
 };
 
-use crate::annotate::{Decoded, decode_with, entity_layer, find_head, pos_layer, refuse, tail_taps};
+use crate::annotate::{Decoded, decode_with, entity_layer, find_head, outside, pos_layer, refuse, tags_of, tail_taps};
 use crate::lemma::{lemma_layer, lemmas_with};
 use crate::parse::{Parse, dep_layer, parse_with};
 use crate::segment::{sentence_ranges, split_with, word_layer};
 
+use super::marks::{lemmas_on_tokens, tags_on_tokens};
 use super::{Head, Input, language_of, pooling_of, spec_taps, wrong_head};
 
 /// A layer a head writes: its head kind, how it is opened, and how it decodes shared features.
 pub trait HeadLayer: Layer {
     const KIND: HeadKind;
+    /// Whether the layer is over the tokens and its head reads them with
+    /// the punctuation they leave out (`multi/marks.rs`): the heads trained
+    /// on a treebank's words. Such a layer decodes from the read given by
+    /// [`Input::with_marks`] where there is one.
+    const WITH_MARKS: bool = false;
     fn open(bundle: &Bundle, spec: &HeadSpec) -> Result<Head, CoreError>;
     fn write(head: &Head, input: &Input<'_>) -> Result<Self, String>;
 }
@@ -86,11 +93,17 @@ pub(super) fn decode_lemmas(head: &Head, input: &Input<'_>) -> Result<Vec<Vec<St
 
 impl HeadLayer for PosTags {
     const KIND: HeadKind = HeadKind::TokenTagger;
+    const WITH_MARKS: bool = true;
     fn open(bundle: &Bundle, spec: &HeadSpec) -> Result<Head, CoreError> {
         open_tags(bundle, spec, "part-of-speech")
     }
     fn write(head: &Head, input: &Input<'_>) -> Result<Self, String> {
         anchored::<Self>(input, false)?;
+        if let Some((words, read)) = &input.marked {
+            let (set, decoded) = decode_tags(head, read)?;
+            let (tags, prob) = tags_of(read.count, &read.seqs, &decoded).ok_or_else(|| outside("word"))?;
+            return Ok(tags_on_tokens(words, &tags, &prob, set));
+        }
         let (set, decoded) = decode_tags(head, input)?;
         pos_layer(input.tokens, &input.seqs, &decoded, set)
     }
@@ -121,16 +134,16 @@ impl HeadLayer for Entities {
 
 impl HeadLayer for MorphFeatures<Tokens> {
     const KIND: HeadKind = HeadKind::TokenTagger;
+    const WITH_MARKS: bool = true;
     fn open(bundle: &Bundle, spec: &HeadSpec) -> Result<Head, CoreError> {
         open_tags(bundle, spec, "morphology")
     }
     fn write(head: &Head, input: &Input<'_>) -> Result<Self, String> {
         anchored::<Self>(input, false)?;
-        let (set, decoded) = decode_tags(head, input)?;
-        let tags = pos_layer(input.tokens, &input.seqs, &decoded, set)?;
+        let tags = PosTags::write(head, input)?;
         let mut feats = Strs::default();
         for &t in &tags.tags {
-            feats.push(set.label(t));
+            feats.push(tags.tagset.label(t));
         }
         Ok(MorphFeatures::new(feats))
     }
@@ -138,6 +151,7 @@ impl HeadLayer for MorphFeatures<Tokens> {
 
 impl HeadLayer for Dependencies<Tokens> {
     const KIND: HeadKind = HeadKind::BiaffineParser;
+    const WITH_MARKS: bool = true;
     fn open(bundle: &Bundle, spec: &HeadSpec) -> Result<Head, CoreError> {
         let parser = BiaffineParser::load(bundle, &spec.name)?;
         let labels: Vec<&str> = parser.labels().iter().map(String::as_str).collect();
@@ -155,6 +169,7 @@ impl HeadLayer for Dependencies<Tokens> {
 
 impl HeadLayer for Lemmas {
     const KIND: HeadKind = HeadKind::EditTreeLemmatizer;
+    const WITH_MARKS: bool = true;
     fn open(bundle: &Bundle, spec: &HeadSpec) -> Result<Head, CoreError> {
         let lemmatizer = EditTreeLemmatizer::load(bundle, &spec.name)?;
         let pos = spec.pos_input.as_ref().map(|p| TokenTagger::load(bundle, &p.head)).transpose()?;
@@ -162,6 +177,9 @@ impl HeadLayer for Lemmas {
     }
     fn write(head: &Head, input: &Input<'_>) -> Result<Self, String> {
         anchored::<Self>(input, false)?;
+        if let Some((words, read)) = &input.marked {
+            return Ok(lemmas_on_tokens(words, &WordLemmas::write(head, read)?.lemma));
+        }
         lemma_layer(input.tokens, &input.seqs, decode_lemmas(head, input)?)
     }
 }
@@ -214,6 +232,8 @@ impl HeadLayer for Words {
 
 /// The layers a [`MultiTask`](super::MultiTask) writes: one head each.
 pub trait Outputs: Writes + Sized {
+    /// Each output's [`HeadLayer::WITH_MARKS`].
+    const WITH_MARKS: &'static [bool];
     fn open(bundle: &Bundle, names: &[Option<&str>]) -> Result<Vec<Head>, CoreError>;
     fn write(heads: &[Head], input: &Input<'_>) -> Result<Self, String>;
 }
@@ -221,6 +241,7 @@ pub trait Outputs: Writes + Sized {
 macro_rules! outputs {
     ($($L:ident $i:tt),+) => {
         impl<$($L: HeadLayer),+> Outputs for ($($L,)+) {
+            const WITH_MARKS: &'static [bool] = &[$($L::WITH_MARKS),+];
             fn open(bundle: &Bundle, names: &[Option<&str>]) -> Result<Vec<Head>, CoreError> {
                 Ok(vec![$($L::open(bundle, find_head(bundle, names[$i], $L::ID, $L::KIND)?)?),+])
             }

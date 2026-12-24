@@ -1,21 +1,27 @@
-//! The read behind [`Dependencies<Tokens>`](turbo_analysis_layers::Dependencies):
-//! each sentence with the punctuation its tokens leave out.
+//! The read behind the token-anchored syntax layers, part of speech,
+//! morphology, lemmas and dependencies: each sentence with the punctuation
+//! its tokens leave out.
 //!
-//! A parser is trained on a treebank's words, commas and full stops among
-//! them, and a comma is what tells it that `watched` in `followed Fogg,
-//! watched him and sent a telegram` starts a second verb of a list. The
-//! search tokens hold no punctuation, so a parser that reads them alone
-//! reads a sentence no treebank has. With no split head to give words,
-//! each token is one word here and every punctuation mark between the
-//! tokens another (`Words::from_tokens_and_marks`). The parse is of those
-//! words, and `Words::project_dependencies` leaves the marks out of the
-//! tree it gives the tokens.
+//! Their heads are trained on a treebank's words, commas and full stops
+//! among them, and a comma is what tells a parser that `watched` in
+//! `followed Fogg, watched him and sent a telegram` starts a second verb
+//! of a list. The search tokens hold no punctuation, so a head that reads
+//! them alone reads a sentence no treebank has. With no split head to give
+//! words, each token is one word here and every punctuation mark between
+//! the tokens another (`Words::from_tokens_and_marks`). The heads decode
+//! those words, and a layer on the tokens leaves the marks' rows out
+//! ([`tags_on_tokens`], [`lemmas_on_tokens`], and for the tree
+//! `Words::project_dependencies`).
+//!
+//! The layers that read this way say so ([`WITH_MARKS`](super::HeadLayer::WITH_MARKS)),
+//! whatever other layers are written
+//! beside them, so a tag is the same in every request.
 
 use std::sync::Arc;
 
 use turbo::manifest::WordPooling;
-use turbo_analysis::{Layer as _, View};
-use turbo_analysis_layers::{Tokens, Words};
+use turbo_analysis::{Layer as _, TagSet, View};
+use turbo_analysis_layers::{Lemmas, PosTags, Strs, Subwords, Tag, Tokens, Words};
 
 use super::{Input, slice_tapped, word_forms, word_sequences};
 use crate::annotate::forms_of;
@@ -24,12 +30,12 @@ use crate::words::WordEncoder;
 /// Each pooling's features of each sequence.
 type Features = Vec<Vec<Vec<f32>>>;
 
-/// Hashed into the configuration of a step that parses this read, so a
-/// tree made from the tokens alone is not taken for one of its own.
+/// Hashed into the configuration of a step that decodes this read, so a
+/// layer made from the tokens alone is not taken for one of its own.
 pub const READS_MARKS: &str = "words and marks";
 
 /// The tokens and the marks they leave out as words, or `None` where they
-/// leave none out: the tokens are then all a parser needs.
+/// leave none out: the tokens are then all the heads need.
 pub fn marked_words(view: &View, tokens: &Tokens) -> Result<Option<Words>, String> {
     let words = Words::from_tokens_and_marks(view.text(), tokens)?;
     Ok((words.len() > tokens.spans.len()).then_some(words))
@@ -83,4 +89,46 @@ pub(crate) fn marked_input<'a>(
         fresh.iter().map(|f| ranges.iter().map(|r| slice_tapped(&f[0], taps, hidden, r)).collect()).collect()
     };
     Ok(Input::of_words(view, tokens, words, seqs, poolings.to_vec(), Arc::new(features)).with_taps(taps))
+}
+
+/// [`marked_input`] for heads that read nothing else: a sentence with no
+/// mark is read by its tokens here, its pieces from `subwords` when the
+/// encoder reads them (`WordEncoder::reads`).
+pub(crate) fn read_marked<'a>(
+    encoder: &mut WordEncoder,
+    view: &'a View,
+    tokens: &'a Tokens,
+    words: &'a Words,
+    token_seqs: &[Vec<usize>],
+    subwords: Option<&Subwords>,
+    poolings: &[WordPooling],
+) -> Result<Input<'a>, String> {
+    let unmarked = |encoder: &mut WordEncoder, plain: &[usize]| {
+        let plain: Vec<Vec<usize>> = plain.iter().map(|&s| token_seqs[s].clone()).collect();
+        encoder.token_features_pooled(view, tokens, &plain, subwords, poolings).map_err(|failure| failure.detail)
+    };
+    marked_input(encoder, view, tokens, words, token_seqs, poolings, Some(unmarked))
+}
+
+/// The word of each token, in order: [`marked_words`] without the marks.
+fn token_words(words: &Words) -> impl Iterator<Item = usize> + '_ {
+    words.tokens.iter().enumerate().filter(|(_, tokens)| !tokens.is_empty()).map(|(word, _)| word)
+}
+
+/// The tokens' tags among the tags of the `words` ([`marked_words`]).
+pub(crate) fn tags_on_tokens(words: &Words, tags: &[Tag], prob: &[f64], tagset: &Arc<TagSet>) -> PosTags {
+    PosTags {
+        tagset: tagset.clone(),
+        tags: token_words(words).map(|w| tags[w]).collect(),
+        prob: Some(token_words(words).map(|w| prob[w]).collect()),
+    }
+}
+
+/// The tokens' lemmas among the lemmas of the `words` ([`marked_words`]).
+pub(crate) fn lemmas_on_tokens(words: &Words, lemmas: &Strs) -> Lemmas {
+    let mut lemma = Strs::default();
+    for w in token_words(words) {
+        lemma.push(lemmas.get(w));
+    }
+    Lemmas { lemma }
 }
