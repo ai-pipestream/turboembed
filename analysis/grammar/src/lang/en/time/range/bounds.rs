@@ -497,6 +497,7 @@ pub(super) const RANGE_BETWEEN_DAYS_IN: &[Item] =
 pub(super) const RANGE_FROM_MONTH_DAYS_YEAR: &[Item] = &[
     word("from"),
     node(MONTH),
+    opt_word("."),
     opt_word("the"),
     node(MDAY),
     node(TO),
@@ -507,9 +508,14 @@ pub(super) const RANGE_FROM_MONTH_DAYS_YEAR: &[Item] = &[
     node(YEAR),
 ];
 
+/// `from jul. 1 to 3`: the days of one month after `from`.
+pub(super) const RANGE_FROM_MONTH_DAYS: &[Item] =
+    &[word("from"), node(MONTH), opt_word("."), opt_word("the"), node(MDAY), node(TO), opt_word("the"), node(MDAY)];
+
 pub(in crate::lang) fn b_month_days(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     // A dot belongs to a month abbreviation; a full name ends the sentence.
-    if c.is_punct(c.start + 1, '.') && term(&v[0]).1 & crate::lang::en::time::ABBR == 0 {
+    let from = c.word(c.start) == "from";
+    if c.is_punct(c.start + 1 + usize::from(from), '.') && term(&v[0]).1 & crate::lang::en::time::ABBR == 0 {
         return None;
     }
     let month = u8::try_from(term(&v[0]).0).ok()?;
@@ -517,7 +523,7 @@ pub(in crate::lang) fn b_month_days(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
         // After `from` two digits open a clock or a count (`from july 1st
         // to 3rd 10:30`, `from july 1 to 3 20 seats`), so only a year
         // that stands for itself dates the days.
-        Some(y) if c.word(c.start) == "from" => crate::lang::en::time::date::full_year(y)?,
+        Some(y) if from => crate::lang::en::time::date::full_year(y)?,
         Some(y) => year_ref(y),
         None => YearRef::Any,
     };
