@@ -1099,6 +1099,12 @@ where they choose a reading:
   15 horas`), a choice of hours (`alrededor de las 3 o 4 de la tarde`)
   or the second clock of a range (`entre las 2 y alrededor de las 4`)
   is left as a word, and the query keeps the reading it has without it.
+- A direction word in front of `around` bounds the approximate point:
+  `since around 4pm` starts at 16:00, and `until around 4pm`, `till
+  around 4pm` and `by around 4pm` end there, as `before around 4pm`
+  does. A query reads `from around 4pm` as a start too; a document
+  leaves `from` out, since it names a source as often (`photos from
+  around 2018`). `from around 4pm to 6pm` stays a range.
 - `later this week` is clipped at the reference and shows no modifier;
   `end of tomorrow` is its last second, with second grain, so a query
   filter for it covers that one second (`TimeAnnotator` version 15).
@@ -1695,6 +1701,10 @@ readings of their own are Dutch:
   `rond 11 uur` keeps the approximate modifier and the hour from 11:00
   up to 12:00. The explicit direction in `na rond 11 uur` sets a strict
   lower bound at 11:00.
+  `sinds`, `tot` and `uiterlijk` bound a point after `rond` or
+  `omstreeks` the same way: `sinds rond 11 uur` starts at 11:00 and `tot
+  omstreeks 11 uur` ends there. A query reads `vanaf rond 11 uur` as a
+  start too; a document keeps `rond 11 uur` alone.
   Each bound of `.. tot ..`, `van .. tot ..` and `tussen .. en ..` may
   take `de` or `het` before a relative period: `van de vorige week tot de
   volgende week` and `de vorige week tot de volgende week` are one range

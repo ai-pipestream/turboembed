@@ -171,7 +171,8 @@ impl Grammar for EnglishTimes {
         if !self.query {
             return document;
         }
-        QUERY_RULES.get_or_init(|| document.iter().map(compose::query_rule).collect())
+        QUERY_RULES
+            .get_or_init(|| document.iter().map(|rule| range::loose_query_rule(compose::query_rule(rule))).collect())
     }
 
     fn dims(&self) -> u16 {

@@ -57,7 +57,10 @@ pub(in crate::lang) use moved_day::{
 
 mod counted;
 mod declined;
+mod loose;
 pub(in crate::lang) use declined::declined_tail;
+pub(super) use loose::query_rule as loose_query_rule;
+pub(in crate::lang) use loose::{b_since_around, b_until_around};
 use rules::rr;
 mod rules;
 pub(super) use rules::rules;

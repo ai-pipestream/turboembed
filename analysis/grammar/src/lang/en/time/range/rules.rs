@@ -17,7 +17,14 @@ pub(in crate::lang::en::time) fn rules() -> &'static [Rule] {
     static ALL: std::sync::OnceLock<Vec<Rule>> = std::sync::OnceLock::new();
     crate::lang::concat_rules(
         &ALL,
-        &[BEFORE_COUNTED, super::counted::RULES, AFTER_COUNTED, super::suffix::RULES, super::declined::RULES],
+        &[
+            BEFORE_COUNTED,
+            super::counted::RULES,
+            AFTER_COUNTED,
+            super::suffix::RULES,
+            super::declined::RULES,
+            super::loose::RULES,
+        ],
     )
 }
 

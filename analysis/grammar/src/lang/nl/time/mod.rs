@@ -17,6 +17,7 @@ mod date;
 mod declined;
 mod duration;
 mod lexicon;
+mod loose;
 mod range;
 mod set;
 
@@ -160,6 +161,7 @@ impl Grammar for DutchTimes {
                 range::RULES,
                 range::COUNTED_RULES,
                 declined::RULES,
+                loose::RULES,
             ],
         );
         if !self.query {
@@ -177,6 +179,8 @@ impl Grammar for DutchTimes {
             ("moded_until_counted", until_counted),
             ("moded_until_counted_de", until_counted),
             ("moded_until_counted_het", until_counted),
+            ("moded_from_around", loose::FROM),
+            ("moded_from_about", loose::FROM),
         ];
         crate::lang::rebuild_rules(&QUERY_RULES, document, &builds)
     }
