@@ -1258,7 +1258,9 @@ where they choose a reading:
   an offset is bound at its day (`since 3 months ago` starts on
   2026-04-14, `desde hace 3 meses` too). An offset another time is
   joined to is read with that time, on its day: `3 months ago at 5pm`
-  and `a month ago at 5pm` are the day and the clock. After `from` the
+  and `a month ago at 5pm` are the day and the clock, as are `at 5pm a
+  month ago` and `a month ago, at 5pm`. So is an offset after `day`,
+  `date` or `time` (`this day a year ago` is 2025-07-14). After `from` the
   offset keeps its period (`logs from 3 weeks ago` is that week). The
   document grammar marks the day the offset lands on in every case.
 - In Spanish queries, bare `mañana` selects all of tomorrow.

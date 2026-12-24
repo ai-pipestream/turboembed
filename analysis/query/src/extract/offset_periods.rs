@@ -133,9 +133,10 @@ pub(super) fn bare_offset(span: Span, surface: &str, m: &TimeMention<'_>, langua
 /// between two filters, or nothing does: the other filter then names
 /// the day or the hour the offset is read with (`a month ago at 5pm`,
 /// `hace 3 meses el viernes`, `hace 3 meses desde el lunes`, `the
-/// morning of a month ago`).
-fn joined(gap: &str) -> bool {
-    gap.split_whitespace().all(|w| {
+/// morning of a month ago`). Beside a clock a comma joins too (`a month
+/// ago, at 5pm`); beside a day it lists (`a month ago, friday`).
+fn joined(gap: &str, comma: bool) -> bool {
+    gap.split_whitespace().map(|w| if comma { w.trim_matches(',') } else { w }).filter(|w| !w.is_empty()).all(|w| {
         matches!(
             w.to_lowercase().as_str(),
             "at" | "on"
@@ -161,7 +162,8 @@ fn joined(gap: &str) -> bool {
 
 /// Gives each selected offset in `offsets` its reading: the period it
 /// lands in, or the day it lands on when another time filter is joined
-/// to it, which is then read with that day. The reading is the same
+/// to it, which is then read with that day, or when the word before it
+/// names a day (`this day a year ago`). The reading is the same
 /// whether the count is written in digits or in words.
 pub(super) fn settle(src: &str, filters: &mut [QueryFilter], offsets: &[Offset]) {
     for i in 0..filters.len() {
@@ -175,23 +177,42 @@ pub(super) fn settle(src: &str, filters: &mut [QueryFilter], offsets: &[Offset])
                 TimeGrain::Day | TimeGrain::PartOfDay | TimeGrain::Hour | TimeGrain::Minute | TimeGrain::Second
             ))
         };
-        // Before the offset the joining word must be written (`the
+        // A clock or a part of a day, which a day is read with on
+        // either side of it (`at 5pm a month ago`).
+        let clock = |f: &QueryFilter| {
+            matches!(&f.kind, FilterKind::Temporal(t) if matches!(
+                t.grain,
+                TimeGrain::PartOfDay | TimeGrain::Hour | TimeGrain::Minute | TimeGrain::Second
+            ))
+        };
+        // Before the offset a day needs its joining word written (`the
         // morning of a month ago`); a day that only stands before it
         // (`christmas 2 years ago`) is its own filter.
         let before = i.checked_sub(1).map(|p| &filters[p]).is_some_and(|prev| {
             let gap = &src[prev.span.end.min(span.start) as usize..span.start as usize];
-            prev.span.end <= span.start && within_a_day(prev) && !gap.trim().is_empty() && joined(gap)
+            prev.span.end <= span.start
+                && within_a_day(prev)
+                && (clock(prev) || !gap.trim().is_empty())
+                && joined(gap, clock(prev))
         });
         let after = filters.get(i + 1).is_some_and(|next| {
             span.end <= next.span.start
                 && within_a_day(next)
-                && joined(&src[span.end as usize..next.span.start as usize])
+                && joined(&src[span.end as usize..next.span.start as usize], clock(next))
         });
         let FilterKind::Temporal(t) = &mut filters[i].kind else { continue };
         if !matches!(t.kind, TimeKind::Date | TimeKind::DateRange) || t.modifier.relation != Relation::None {
             continue;
         }
-        let keeps_day = before || after;
+        // `this day a year ago`, `the same date a year ago`: the word
+        // before the offset says that one day is meant.
+        let named = src[..span.start as usize].split_whitespace().next_back().is_some_and(|w| {
+            matches!(
+                compose_es_accents(&w.to_lowercase()).as_ref(),
+                "day" | "date" | "time" | "día" | "dia" | "fecha" | "dag" | "datum"
+            )
+        });
+        let keeps_day = before || after || named;
         let value = if keeps_day { TemporalValue::Day(offset.day) } else { offset.period };
         let (start, end, grain) = resolve_temporal_value_range(value);
         (t.start_epoch_seconds, t.end_epoch_seconds, t.grain) = (start, end, grain);

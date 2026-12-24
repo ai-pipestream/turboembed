@@ -269,6 +269,67 @@ fn an_offset_joined_to_a_clock_or_a_day_keeps_its_day() {
     }
     let (rows, _) = one_pass("en", "the morning of a month ago");
     assert_eq!((rows[1].0.as_str(), rows[1].1, rows[1].3), ("a month ago", TimeKind::Date, day("2026-06-14")));
+    // A clock or a part of a day before the offset is read with its day
+    // too, with no joining word and across a comma, on either side.
+    for (language, query, clock, offset, start) in [
+        ("en", "at 5pm a month ago", "5pm", "a month ago", "2026-06-14"),
+        ("en", "5pm a month ago", "5pm", "a month ago", "2026-06-14"),
+        ("en", "5pm three months ago", "5pm", "three months ago", "2026-04-14"),
+        ("en", "5pm 3 months ago", "5pm", "3 months ago", "2026-04-14"),
+        ("en", "noon a week ago", "noon", "a week ago", "2026-07-07"),
+        ("en", "at 5pm, a month ago", "5pm", "a month ago", "2026-06-14"),
+        ("es", "a las 5 hace un mes", "5", "hace un mes", "2026-06-14"),
+        ("es", "a las 5 hace 3 meses", "5", "hace 3 meses", "2026-04-14"),
+        ("es", "por la mañana hace un mes", "por la mañana", "hace un mes", "2026-06-14"),
+        ("nl", "om 17 uur een maand geleden", "17 uur", "een maand geleden", "2026-06-14"),
+        ("nl", "om 17 uur 3 maanden geleden", "17 uur", "3 maanden geleden", "2026-04-14"),
+        ("nl", "'s ochtends een maand geleden", "'s ochtends", "een maand geleden", "2026-06-14"),
+        ("en", "9:30am a month ago", "9:30am", "a month ago", "2026-06-14"),
+        ("en", "17:00 a month ago", "17:00", "a month ago", "2026-06-14"),
+        ("en", "in the morning a week ago", "in the morning", "a week ago", "2026-07-07"),
+        ("en", "10am-11am a week ago", "10am-11am", "a week ago", "2026-07-07"),
+        ("en", "5pm in a week", "5pm", "in a week", "2026-07-21"),
+        ("en", "5 pm a year ago", "5 pm", "a year ago", "2025-07-14"),
+        ("es", "a las 17:00 hace un mes", "17:00", "hace un mes", "2026-06-14"),
+        ("es", "17:00 hace una semana", "17:00", "hace una semana", "2026-07-07"),
+        ("nl", "om 17:00 een maand geleden", "17:00", "een maand geleden", "2026-06-14"),
+        ("nl", "17:00 een week geleden", "17:00", "een week geleden", "2026-07-07"),
+        ("nl", "om 5 uur over een week", "5 uur", "over een week", "2026-07-21"),
+    ] {
+        let (rows, _) = one_pass(language, query);
+        let [first, second] = rows.as_slice() else { panic!("{language} {query}: {rows:?}") };
+        let end = day(start).map(|s| s + 86_400);
+        assert_eq!(first.0, clock, "{language} {query}");
+        assert_eq!(
+            (second.0.as_str(), second.1, second.3, second.4),
+            (offset, TimeKind::Date, day(start), end),
+            "{query}"
+        );
+    }
+    for (query, at, offset, start) in [
+        ("a month ago, at 5pm", 0, "a month ago", "2026-06-14"),
+        ("3 months ago, at 5pm", 0, "3 months ago", "2026-04-14"),
+        ("a month ago, 5pm", 0, "a month ago", "2026-06-14"),
+        ("meeting at 5pm a week ago", 1, "a week ago", "2026-07-07"),
+    ] {
+        let (rows, _) = one_pass("en", query);
+        assert_eq!((rows[at].0.as_str(), rows[at].1, rows[at].3), (offset, TimeKind::Date, day(start)), "{query}");
+        let listed = profile(query);
+        assert_eq!(
+            (listed[at].0.as_str(), listed[at].1, listed[at].3),
+            (offset, day(start), TimeGrain::Day),
+            "{query}"
+        );
+    }
+    for (language, query, offset, start) in [
+        ("es", "hace un mes, a las 5", "hace un mes", "2026-06-14"),
+        ("es", "hace 3 meses, a las 5", "hace 3 meses", "2026-04-14"),
+        ("nl", "een maand geleden, om 5 uur", "een maand geleden", "2026-06-14"),
+        ("nl", "3 maanden geleden, om 5 uur", "3 maanden geleden", "2026-04-14"),
+    ] {
+        let (rows, _) = one_pass(language, query);
+        assert_eq!((rows[0].0.as_str(), rows[0].1, rows[0].3), (offset, TimeKind::Date, day(start)), "{query}");
+    }
     // A filter that is only listed beside the offset leaves it its period.
     for (language, query, at, start, end) in [
         ("en", "last week and a month ago", 1, "2026-06-01", "2026-07-01"),
@@ -276,6 +337,10 @@ fn an_offset_joined_to_a_clock_or_a_day_keeps_its_day() {
         ("en", "3 months ago in 2025", 0, "2026-04-01", "2026-05-01"),
         ("en", "in a month in june", 0, "2026-08-01", "2026-09-01"),
         ("en", "christmas 2 years ago", 1, "2024-01-01", "2025-01-01"),
+        ("en", "christmas, 2 years ago", 1, "2024-01-01", "2025-01-01"),
+        ("en", "a month ago, friday", 0, "2026-06-01", "2026-07-01"),
+        ("en", "5pm and a month ago", 1, "2026-06-01", "2026-07-01"),
+        ("en", "5pm or a week ago", 1, "2026-07-06", "2026-07-13"),
         ("en", "july a year ago", 1, "2025-01-01", "2026-01-01"),
         ("en", "a month ago, 2025", 0, "2026-06-01", "2026-07-01"),
         ("es", "hace 3 meses, 2025", 0, "2026-04-01", "2026-05-01"),
@@ -288,6 +353,45 @@ fn an_offset_joined_to_a_clock_or_a_day_keeps_its_day() {
 
 /// A day named before the offset is the day it lands on, whether the
 /// count is a digit or a word.
+#[test]
+fn a_day_word_before_the_offset_keeps_its_day() {
+    let day = |s: &str| Some(local(&format!("{s}T00:00")));
+    for (language, query, offset, start) in [
+        ("en", "this day a year ago", "a year ago", "2025-07-14"),
+        ("en", "on this day a year ago", "a year ago", "2025-07-14"),
+        ("en", "photos from this day a year ago", "a year ago", "2025-07-14"),
+        ("en", "on this date a year ago", "a year ago", "2025-07-14"),
+        ("en", "the same day a year ago", "a year ago", "2025-07-14"),
+        ("en", "this time a year ago", "a year ago", "2025-07-14"),
+        ("en", "this day two months ago", "two months ago", "2026-05-14"),
+        ("en", "this day 3 months ago", "3 months ago", "2026-04-14"),
+        ("en", "This Day a week ago", "a week ago", "2026-07-07"),
+        ("es", "este día hace un año", "hace un año", "2025-07-14"),
+        ("es", "la misma fecha hace un año", "hace un año", "2025-07-14"),
+        ("nl", "deze dag een jaar geleden", "een jaar geleden", "2025-07-14"),
+        ("nl", "dezelfde datum een jaar geleden", "een jaar geleden", "2025-07-14"),
+    ] {
+        let (rows, _) = one_pass(language, query);
+        let found = rows.iter().find(|r| r.0 == offset).unwrap_or_else(|| panic!("{language} {query}: {rows:?}"));
+        let end = day(start).map(|s| s + 86_400);
+        assert_eq!((found.1, found.3, found.4, found.5), (TimeKind::Date, day(start), end, TimeGrain::Day), "{query}");
+    }
+    for query in ["this day a year ago", "this time a year ago", "the same day a year ago"] {
+        let listed = profile(query);
+        let found = listed.iter().find(|r| r.0 == "a year ago").unwrap_or_else(|| panic!("{query}: {listed:?}"));
+        assert_eq!((found.1, found.3), (day("2025-07-14"), TimeGrain::Day), "{query}");
+    }
+    // Another word before the offset leaves it its period.
+    for (query, start, end) in [
+        ("birthday a year ago", "2025-01-01", "2026-01-01"),
+        ("update a month ago", "2026-06-01", "2026-07-01"),
+        ("overtime a week ago", "2026-07-06", "2026-07-13"),
+    ] {
+        let (rows, _) = one_pass("en", query);
+        assert_eq!((rows[0].1, rows[0].3, rows[0].4), (TimeKind::DateRange, day(start), day(end)), "{query}");
+    }
+}
+
 #[test]
 fn a_day_named_before_the_offset_keeps_its_day() {
     let day = |s: &str| Some(local(&format!("{s}T00:00")));
