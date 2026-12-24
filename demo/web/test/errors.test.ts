@@ -36,6 +36,12 @@ test("a missing token, a server that is away and a slow call each read plainly",
   assert.equal(explain(refusal("", Code.Internal)).text, "The call failed (internal).");
 });
 
+test("a server whose sessions are all taken is busy, not away", () => {
+  const x = explain(refusal("TURBO_E_BUSY: all 2 sessions of the model are held", Code.Unavailable, { "turbo-code": "769" }));
+  assert.equal(x.text, "The server is busy with other calls. Try again in a moment.");
+  assert.equal(x.details, "unavailable, turbo-code 769: TURBO_E_BUSY: all 2 sessions of the model are held");
+});
+
 test("an error the page raised is its own message, with no details", () => {
   assert.deepEqual(explain(new Error("Enter at least one open-span label.")), { text: "Enter at least one open-span label.", details: "" });
 });

@@ -8060,7 +8060,7 @@ function emptyField(message) {
   }
   return "";
 }
-function plain(code2, message) {
+function plain(code2, message, busy2) {
   switch (code2) {
     case Code.PermissionDenied: {
       const at5 = message.indexOf(" is not on the demo's allowlist");
@@ -8076,7 +8076,7 @@ function plain(code2, message) {
     case Code.Unimplemented:
       return message ? `Not served: ${sentence(message)}` : "The server does not serve this call.";
     case Code.Unavailable:
-      return "The server is not reachable through the demo.";
+      return busy2 ? "The server is busy with other calls. Try again in a moment." : "The server is not reachable through the demo.";
     case Code.DeadlineExceeded:
       return "The call took too long and was stopped.";
     case Code.InvalidArgument:
@@ -8103,7 +8103,7 @@ function explain(e) {
   const tf = e.metadata.get("turbo-field");
   if (tc) parts3.push(`turbo-code ${tc}`);
   if (tf && tf !== "0") parts3.push(`field ${tf}`);
-  return { text: plain(e.code, message), details: `${parts3.join(", ")}: ${e.rawMessage}` };
+  return { text: plain(e.code, message, e.rawMessage.startsWith("TURBO_E_BUSY")), details: `${parts3.join(", ")}: ${e.rawMessage}` };
 }
 var ASKED_TOO_MUCH, EMPTY, EMPTY_ENDS;
 var init_errors = __esm({

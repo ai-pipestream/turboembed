@@ -1640,6 +1640,9 @@ In what a release holds:
   from a path with no acceptance on record. A head whose `license_class`
   needs acceptance and that names no such licence is refused by name
   (docs/grpc-analysis.md, #4478).
+- The workbench says that the server is busy when a call finds every
+  session of a model in use (`UNAVAILABLE`, `TURBO_E_BUSY`). It said that
+  the server was not reachable (#4412).
 
 ### Breaking
 
