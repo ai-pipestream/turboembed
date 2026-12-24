@@ -2,7 +2,10 @@
 //! function whose match is exhaustive, so a new variant does not compile
 //! here until it is given a place, and then its name has to be listed.
 
-use turbo_analysis_layers::{Block, BoilerplateKind, Cut, EpistemicStatus, QualityFlags, QualityMetrics, TimeGrain};
+use turbo_analysis_layers::{
+    Block, BoilerplateKind, ConceptCandidatePath, ConceptInputSource, Cut, EpistemicStatus, QualityFlags,
+    QualityMetrics, TimeGrain,
+};
 
 use super::*;
 
@@ -88,6 +91,24 @@ fn next_epistemic(e: EpistemicStatus) -> Option<EpistemicStatus> {
         Reported => Conditional,
         Conditional => Presupposed,
         Presupposed => return None,
+    })
+}
+
+fn next_concept_path(p: ConceptCandidatePath) -> Option<ConceptCandidatePath> {
+    use ConceptCandidatePath::*;
+    Some(match p {
+        Alias => Dense,
+        Dense => Both,
+        Both => return None,
+    })
+}
+
+fn next_concept_source(s: ConceptInputSource) -> Option<ConceptInputSource> {
+    use ConceptInputSource::*;
+    Some(match s {
+        Entity => Keyword,
+        Keyword => NounChunk,
+        NounChunk => return None,
     })
 }
 
@@ -192,6 +213,19 @@ fn names_are_distinct_within_an_enum() {
     distinct(walk(TimeGrain::Second, next_grain).into_iter().map(|g| time_grain(g).to_owned()).collect());
     distinct(walk(Block::Section, next_block).into_iter().map(|b| block(b).to_owned()).collect());
     distinct(walk(Block::Section, next_block).into_iter().map(|b| cut(Cut::Inside(b))).collect());
+}
+
+#[test]
+fn concept_paths_and_input_sources_keep_their_names() {
+    let paths = walk(ConceptCandidatePath::Alias, next_concept_path);
+    assert_eq!(paths, ConceptCandidatePath::ALL);
+    let path_names: Vec<&str> = paths.into_iter().map(concept_candidate_path).collect();
+    assert_eq!(path_names, ["alias", "dense", "both"]);
+
+    let sources = walk(ConceptInputSource::Entity, next_concept_source);
+    assert_eq!(sources, ConceptInputSource::ALL);
+    let source_names: Vec<&str> = sources.into_iter().map(concept_input_source).collect();
+    assert_eq!(source_names, ["entity", "keyword", "noun_chunk"]);
 }
 
 #[test]

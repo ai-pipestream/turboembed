@@ -66,8 +66,9 @@ cargo run -p turbo-bundle -- make bundle/recipes/all-minilm-l6-v2.json upstream/
      conversion after the Hailo cut: `word_rows` and `attn_bias`,
      checked against the export on CPU before it is saved. If the recipe
      stages several local JSONL files, set `produced_by.calibration`
-     to the staged path of the one used for this check. The seal records
-     that path in the artifact's `inputs`. An image
+     to the staged path of the one used for this check. The texts are
+     staged for the check only: the sealed bundle carries them when a
+     HEF names them as its `inputs`, and not otherwise. An image
      built before that script was added to it cannot; build it again and
      pin the new id (docs/npu.md).
    - a HEF for a Hailo device (`produced_by` names `from`, `container` and
@@ -104,8 +105,6 @@ cargo run -p turbo-bundle -- make bundle/recipes/all-minilm-l6-v2.json upstream/
    use `true` if their HEF bytes match and `false` if they differ. If either
    the image identity or the comparison is unavailable, obtain that evidence
    before sealing.
-   An embeddings IR's report keeps `calibration_texts`, which must be the
-   number of texts in the calibration file the recipe gives that IR.
 6. **verify**: the core opens the bundle (loader rules 1 to 5, so its
    tokenizer must give the reference's ids exactly), every listed file is
    checked by size and hash, nothing unlisted is in the directory, and

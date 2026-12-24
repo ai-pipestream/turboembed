@@ -174,6 +174,7 @@ pub(super) fn build_pipeline(
             vocabulary: req.vocabulary.as_ref(),
             chunk_budget: req.chunk_budget.as_ref(),
             query: pinned.as_ref().and_then(|p| p.query.as_ref()).or(req.query.as_ref()),
+            concepts: req.concepts.as_ref(),
             scope,
         },
     )

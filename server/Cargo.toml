@@ -51,6 +51,7 @@ turbo-keywords = { path = "../analysis/keywords", optional = true }
 turbo-matcher = { path = "../analysis/matcher" }
 turbo-normalize = { path = "../analysis/normalize" }
 turbo-normalize-layers = { path = "../analysis/normalize-layers" }
+turbo-phrase-chunker = { path = "../analysis/phrase-chunker", optional = true }
 turbo-relation = { path = "../analysis/relation", optional = true }
 # The structured records of a schema extraction and the limits its
 # schemas are held to.
@@ -164,6 +165,7 @@ full = [
     "dep:turbo-group",
     "dep:turbo-keywords",
     "dep:turbo-namefind",
+    "dep:turbo-phrase-chunker",
     "dep:turbo-query",
     "dep:turbo-relation",
     "dep:turbo-sat",

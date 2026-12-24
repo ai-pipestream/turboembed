@@ -225,6 +225,8 @@ pub(crate) fn zoo_status(e: ZooError) -> Status {
         ZooError::Index(_)
         | ZooError::Acceptances(_)
         | ZooError::Holders(_)
+        | ZooError::Project(_)
+        | ZooError::Lock(_)
         | ZooError::Import { .. }
         | ZooError::Refused { .. }
         | ZooError::NotAccepted { .. }

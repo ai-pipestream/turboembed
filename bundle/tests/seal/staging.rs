@@ -146,13 +146,6 @@ fn both_openvino_irs_bind_their_own_reports() {
     assert!(!token.iter().any(|s| s.contains("cut=")), "the token-id IR kept its own report: {token:?}");
     assert!(emb.iter().any(|s| s == "cut=embeddings"), "{emb:?}");
     assert!(emb.iter().any(|s| s == "cut_max_abs_diff=0.012"), "{emb:?}");
-    // The texts the cut was checked on, staged and named without a HEF.
-    let inputs = |name: &str| {
-        m["artifacts"].as_array().unwrap().iter().find(|a| a["name"] == name).unwrap()["produced_by"]["inputs"].clone()
-    };
-    assert_eq!(inputs("openvino-embeddings-f16"), json!(["calibration/texts.jsonl"]));
-    assert_eq!(inputs("openvino-f16"), Value::Null);
-    assert!(bundle.join("calibration/texts.jsonl").is_file());
     assert!(!bundle.join("openvino/report.json").exists());
     assert!(!bundle.join("openvino/embeddings.xml.report.json").exists());
     fs::remove_dir_all(d).unwrap();
@@ -167,70 +160,6 @@ fn both_openvino_irs_bind_their_own_reports() {
     let e = seal::seal_staged(&mut r, &upstream, &bundle).unwrap_err();
     assert!(e.contains("openvino-embeddings-f16") && e.contains("cut=embeddings") && e.contains("report.json"), "{e}");
     fs::remove_dir_all(d).unwrap();
-}
-
-/// The manifest names the texts the embeddings cut was checked on, so the
-/// report must be of a run on them. The recipe's cut reads the 180 short
-/// texts; the Hailo-8's file has 203.
-#[test]
-fn a_staged_embeddings_cut_brings_a_report_on_the_texts_it_names() {
-    let settings = |rows: &[&str]| {
-        let mut report = reported_embeddings();
-        let list = report["settings"].as_array_mut().unwrap();
-        list.retain(|s| !s.as_str().unwrap().starts_with("calibration_texts="));
-        list.extend(rows.iter().map(|r| json!(r)));
-        report
-    };
-    // A produced_by copied from a sealed bundle has args, and inputs since
-    // the seal records them.
-    let copied = |inputs: Value| {
-        let mut report = reported_embeddings();
-        report["args"] = report["settings"].take();
-        report.as_object_mut().unwrap().remove("settings");
-        if !inputs.is_null() {
-            report["inputs"] = inputs;
-        }
-        report
-    };
-    for (report, accepted) in [
-        (settings(&["calibration_texts=180"]), true),
-        (settings(&["calibration_texts=203"]), false),
-        (settings(&["calibration_texts=180", "calibration_texts=203"]), false),
-        (settings(&[]), false),
-        (copied(json!(["calibration/texts.jsonl"])), true),
-        (copied(Value::Null), true),
-        (copied(json!(["calibration/hailo8-texts.jsonl"])), false),
-        (copied(json!([])), false),
-    ] {
-        let d = scratch("embeddings-texts");
-        let (mut r, upstream, bundle) = staged_ir(&d);
-        fs::write(bundle.join("openvino/embeddings.xml"), b"<emb-ir>").unwrap();
-        fs::write(bundle.join("openvino/embeddings.bin"), b"<emb-weights>").unwrap();
-        let path = bundle.join("openvino/embeddings.xml.report.json");
-        fs::write(&path, serde_json::to_vec(&report).unwrap()).unwrap();
-        match seal::seal_staged(&mut r, &upstream, &bundle) {
-            Ok(()) => assert!(accepted, "{report}"),
-            Err(e) => {
-                assert!(!accepted && e.contains("calibration/texts.jsonl"), "{e}: {report}");
-                assert!(!bundle.join("manifest.json").exists());
-            }
-        }
-        fs::remove_dir_all(d).unwrap();
-    }
-}
-
-/// docs/setup/bundles.md: without the Dataflow Compiler's image, delete the
-/// HEFs from a copy of the recipe. Their calibration texts stay in its
-/// `local` list, and the bundle is made without them.
-#[test]
-fn a_recipe_copy_without_its_hefs_is_made_without_their_calibration_texts() {
-    let (bundle, out) = sealed("no-hefs", |r| {
-        r.manifest["artifacts"].as_array_mut().unwrap().retain(|a| a["format"] != "FORMAT_HEF");
-        assert!(r.local.len() > 1, "the HEFs' texts are still listed");
-    });
-    out.unwrap();
-    let staged: Vec<_> = fs::read_dir(bundle.join("calibration")).unwrap().map(|e| e.unwrap().file_name()).collect();
-    assert_eq!(staged, ["texts.jsonl"], "the embeddings cut's own");
 }
 
 #[test]
@@ -408,34 +337,4 @@ fn staged_hefs_require_the_recipe_calibration_digest_for_every_target() {
         let args = stored["produced_by"]["args"].as_array().unwrap();
         assert!(args.ends_with(report["settings"].as_array().unwrap()));
     }
-}
-
-/// A recipe lists no local file that nothing in it reads. A file that an
-/// artifact does read is staged, and the manifest names it through
-/// `produced_by.inputs`, or `verify` refuses it. MiniLM's 256-token NPU
-/// recipe could not be sealed: only the embeddings IR's check reads its
-/// short calibration texts, and that conversion recorded no inputs.
-#[test]
-fn every_local_file_a_recipe_stages_is_named_in_its_manifest() {
-    let mut staged = 0;
-    let mut entries: Vec<_> = fs::read_dir(root().join("bundle/recipes")).unwrap().map(|e| e.unwrap().path()).collect();
-    entries.sort();
-    for path in entries.iter().filter(|p| p.extension().is_some_and(|e| e == "json")) {
-        let text: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
-        if text["local"].as_array().is_none_or(Vec::is_empty) {
-            continue;
-        }
-        let r = Recipe::load(path).unwrap();
-        let mut m = r.manifest.clone();
-        for c in convert::conversions(&r).unwrap() {
-            let a = m["artifacts"].as_array_mut().unwrap().iter_mut().find(|a| a["name"] == c.name.as_str()).unwrap();
-            a["produced_by"]["inputs"] = json!(c.inputs);
-        }
-        let named = seal::named_paths(&m).unwrap();
-        for l in &r.local {
-            assert!(named.contains(&l.to), "{}: {} is staged and not named", path.display(), l.to);
-            staged += 1;
-        }
-    }
-    assert!(staged > 0, "no recipe stages a local file");
 }

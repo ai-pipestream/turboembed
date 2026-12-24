@@ -41,6 +41,7 @@ blobs/sha256/ac7828a81a121b72c338eb5fd1662226cc44c2fe248e8e4e2c94d0fb46e14176  b
 
 # Bundles the benchmark records, eval records and receipts were made with.
 blobs/sha256/0ecbae3e134445be5963318db4ff8a94cbb0757e0864c96d3653d1279ab92848  bundle  BAAI/bge-base-en-v1.5 (first recorded in benchmarks/records/b70.levelzero.embed.exact-dense.bge-base-en-v1-5-0ecbae3e.63c64065f42f.json)
+blobs/sha256/1612ec4931e66db12a694451c0ca449799b16755092bd1a686b9b95804ad29cd  bundle  BAAI/bge-base-en-v1.5 (both NPU graphs, bundle/recipes/bge-base-en-v1.5.json, #942)
 blobs/sha256/16dfb6a8b98742cff180a357db2a1adcda7ffec8c320fcc7030f875c6f1bf09a  bundle  BAAI/bge-base-en-v1.5 (earlier eval records, replaced under #1652)
 blobs/sha256/5e903b0140e1c3efce0ac0cd7a9911005012086907c741e39b8bab75dd02795a  bundle  BAAI/bge-base-en-v1.5 (first recorded in benchmarks/records/arl-npu.npu.ngraph-lite.embed.fastest-dense.b1.bge-base-en-v1-5-5e903b01.e56bb0bfad5f.json)
 blobs/sha256/8685892d070d4a9c2fa842da5d28fc416e811c33da6254d431b94b93e06c5a16  bundle  BAAI/bge-base-en-v1.5 (first recorded in analysis/eval/records/bge-base-turbo-chunker-254-200-instruction/arguana.json)
@@ -48,6 +49,7 @@ blobs/sha256/88af168ed235447885296f16cf8d28f2d5992f35edb245f099f5675587df67cc  b
 blobs/sha256/fd11eab406647ca0c909e1618b8a24c9866310c1493e8020e7ce23e659f0546b  bundle  BAAI/bge-base-en-v1.5 (earlier eval records, replaced under #1652)
 blobs/sha256/6961016910fa740056d8719fa8a6d40f2796ffad6a83239c19114e5922a49407  bundle  BAAI/bge-large-en-v1.5 (first recorded in benchmarks/records/b70.levelzero.embed.exact-dense.bge-large-en-v1-5-69610169.63c64065f42f.json)
 blobs/sha256/7ff68f5c3f3a570e49a15d300621f00c93c5462c50fe20bf4e4c71d8b386caf3  bundle  BAAI/bge-large-en-v1.5 (first recorded in benchmarks/records/arl-npu.npu.ngraph-lite.embed.fastest-dense.b1.bge-large-en-v1-5-7ff68f5c.de964e7a6bcf.json)
+blobs/sha256/a52899c9ded8834f19af6819ec3f870962fc989bf40979a23ce15275ba6bbaeb  bundle  BAAI/bge-large-en-v1.5 (both NPU graphs, bundle/recipes/bge-large-en-v1.5.json, #942)
 blobs/sha256/dce186f35bcbed9ddd41204960713357608ec4d22734488c6c2c09965af242ab  bundle  BAAI/bge-reranker-base (first recorded in benchmarks/rerank/aarch64.cpu.rerank.exact.bge-reranker-base-dce186f3.e051ae76366b.json)
 blobs/sha256/094ef1aa8a61db376e638e4991dbd5f77be22fc0734304768085b556eb2d3ef5  bundle  BAAI/bge-small-en-v1.5 (first recorded in docs/receipts/goemotions-926/bge-small-en-v1.5.json)
 blobs/sha256/1ce4999d83fb7b5d774cbfce3352e94220e6222c4e759e7cb2344225fffe7b8f  bundle  BAAI/bge-small-en-v1.5 (earlier eval records, replaced under #1652)
@@ -56,6 +58,7 @@ blobs/sha256/6980d0126b610042daad7ec2e17d4436dc60141804248e04954b72c8787480bb  b
 blobs/sha256/88ce3fd5f2915b8658ecea1a66b537192db02e1153bdc6c16eeefe4f0f189e80  bundle  BAAI/bge-small-en-v1.5 with the 256-token Hailo-10H HEF only (weights, ONNX and hef-hailo10h-s256 of bundle/recipes/bge-small-en-v1.5-hailo-s256.json), for the core conformance test on the Hailo-10H
 blobs/sha256/cb28c3c7cd30bfafe809994c0c9ea0df921f75b2bc9c5856275854b14bcfcbaa  bundle  BAAI/bge-small-en-v1.5 (first recorded in benchmarks/records/b70.levelzero.embed.exact-dense.bge-small-en-v1-5-cb28c3c7.63c64065f42f.json)
 blobs/sha256/d44a36cd22071f7545443839fcc6878adbe3af2b69282a7cbc2c448822f0f0cc  bundle  BAAI/bge-small-en-v1.5 (first recorded in benchmarks/records/arl-npu.npu.ngraph-lite.embed.fastest-dense.b1.bge-small-en-v1-5-d44a36cd.ab1d3d9984b3.json)
+blobs/sha256/d8a58c1a9c0c8b109c27defb28f7a10b0d18e216e336eb0e54a90a1cf0885989  bundle  BAAI/bge-small-en-v1.5 (both NPU graphs, bundle/recipes/bge-small-en-v1.5.json, #942)
 blobs/sha256/fcf51f8bf202ec9431778dc9ff42dd69a303d8d58c4dda27a64b9bfce7dc21dc  bundle  BAAI/bge-small-en-v1.5 with the Hailo-10H HEF only (weights, ONNX and hef-hailo10h-s128 of bundle/recipes/bge-small-en-v1.5-hailo.json), for the core conformance test on the Hailo-10H
 blobs/sha256/65a0720298fc5fe7f229ee57ffbe1ccf0eb3836a91526840ca23fa30a5937ac8  bundle  answerdotai/ModernBERT-base (first recorded in benchmarks/records/m2.metal.embed.fastest-dense.b8.modernbert-base-65a07202.4cc4468fe7e1.json)
 blobs/sha256/bb57a12c1646762a831dac4e7d7f52ab8ab4ab2edfd0dfa826d7f8d486a650ea  bundle  cross-encoder/ms-marco-MiniLM-L6-v2 (first recorded in benchmarks/rerank/aarch64.cpu.rerank.exact.ms-marco-minilm-l6-v2-bb57a12c.e051ae76366b.json)

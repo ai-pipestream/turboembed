@@ -66,6 +66,7 @@ pub use describe::{CPU_TIER_MAX_BYTES, DeviceTier, EDGE_TIER_MAX_BYTES, ZooTask}
 pub use model_type::{Bundle, MANIFEST, ModelType, Task, check_manifest};
 pub use reference::{ArtifactRef, RefSelector};
 pub use revision::{Revision, RevisionDate, RevisionNote, Revisions};
+pub(crate) use validate::check_artifact;
 
 constant_enum! {
     /// What an artifact is.
@@ -380,6 +381,10 @@ impl Index {
     /// artifact is among them.
     pub fn list(&self) -> &[Artifact] {
         &self.artifacts
+    }
+
+    pub(crate) fn refused(&self) -> &[Refusal] {
+        &self.refused
     }
 
     /// The active (latest-revision) materialized view of each listed

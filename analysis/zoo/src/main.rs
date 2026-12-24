@@ -10,6 +10,7 @@ use turbo_zoo::{
 };
 
 mod import_cmd;
+mod project_cmd;
 mod search_cmd;
 
 const USAGE: &str = "usage: turbo-zoo [--index <zoo.json>] <command>
@@ -29,6 +30,12 @@ const USAGE: &str = "usage: turbo-zoo [--index <zoo.json>] <command>
                        withdraw an acceptance
   accepted             the licences you have accepted
   fetch <ref>          fetch and verify an artifact or revision; prints its local files
+  init [--dir <dir>]   create turbo-zoo.yaml and an empty turbo-zoo.lock.json
+  add <ref>...         resolve, pin in turbo-zoo.yaml and turbo-zoo.lock.json, and fetch
+  lock [--upgrade]     resolve turbo-zoo.yaml into turbo-zoo.lock.json (--upgrade moves
+                       unpinned entries to the newest revision the index lists)
+  sync [--lock <file>] restore and verify every file in turbo-zoo.lock.json from the
+                       lock alone, refusing on any digest mismatch
   hash <file>...       size, SHA-256 and SHA-512 of files, for an index entry
   index                the index in its canonical form, to start an index file from
   import-bundle <bundle-dir> --id <id> --base <url> --license-terms <url> [...]
@@ -238,6 +245,10 @@ fn run(mut args: Vec<String>) -> Result<(), String> {
             }
             Ok(())
         }
+        ["init", rest @ ..] => project_cmd::init(rest),
+        ["add", rest @ ..] => project_cmd::add(&index, rest),
+        ["lock", rest @ ..] => project_cmd::lock(&index, rest),
+        ["sync", rest @ ..] => project_cmd::sync(rest),
         ["index"] => {
             print!("{}", Index::to_canonical_json(&Index::written(&text).map_err(e)?));
             Ok(())

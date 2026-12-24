@@ -27,6 +27,7 @@ pub use abbreviations::{AbbreviationForm, Abbreviations, DEFINITION, MENTION, ab
 pub use boilerplate::{Boilerplate, BoilerplateKind, Covered};
 pub use calibrated::{Calibrated, CalibratedRow};
 pub use categories::{Categories, CategoryRow, CategoryScope};
+pub use concepts::{ConceptCandidatePath, ConceptInputSource, ConceptOccurrence, Concepts};
 pub use containment::{Containment, ContainmentChain, ContainmentError, PlaceAncestor, PlaceAncestorRef};
 pub use date::{DAY_SECONDS, Date, DateTime, write_year};
 pub use dec::Dec;
@@ -162,6 +163,9 @@ mod categories;
 #[cfg(test)]
 mod categories_tests;
 mod columns;
+mod concepts;
+#[cfg(test)]
+mod concepts_tests;
 mod containment;
 #[cfg(test)]
 mod core_tests;

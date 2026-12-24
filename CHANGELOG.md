@@ -269,6 +269,10 @@ commit before them must be regenerated where a line says
 
 ### Added
 
+- `turbo-bundle make` builds the BGE v1.5 bundles (small, base, large)
+  with a second NPU graph, `openvino-embeddings-f16`, which starts at
+  word embeddings gathered on the host. A load still takes the token-id
+  graph unless it names the other (#4918, docs/npu.md).
 - `turbo_model_load_desc` loads a bundle with a `turbo_model_desc`,
   whose `graph_input` chooses among the bundle's artifacts for the
   device by where their graph starts (`TURBO_GRAPH_INPUT_TOKEN_IDS` or

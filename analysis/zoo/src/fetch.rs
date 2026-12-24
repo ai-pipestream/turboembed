@@ -27,7 +27,7 @@ mod s3;
 #[cfg(feature = "http")]
 pub mod sigv4;
 mod sources;
-mod status;
+pub(crate) mod status;
 mod transport;
 
 pub use bucket::valid_bucket;
@@ -256,7 +256,7 @@ pub fn verify(artifact: &Artifact, file: &File, bytes: &[u8]) -> Result<(), ZooE
 /// made below it: a symlink or a non-directory on the way is an error, so
 /// the zoo never creates, reads or writes anything outside the cache. The
 /// cache directory itself is the caller's choice and may be a symlink.
-fn make_dirs(cache: &Path, id: &str, path: &str) -> Result<(), ZooError> {
+pub(crate) fn make_dirs(cache: &Path, id: &str, path: &str) -> Result<(), ZooError> {
     let io = |p: &Path, e: std::io::Error| ZooError::Io { path: p.to_path_buf(), message: e.to_string() };
     fs::create_dir_all(cache).map_err(|e| io(cache, e))?;
     let mut dir = cache.to_path_buf();

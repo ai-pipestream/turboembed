@@ -335,7 +335,6 @@ fn ir_conversion(
     // maxOVOpsetVersionSupported. The script's default is the same cap.
     let mut args =
         vec!["--seq".into(), seq.to_string(), "--batch".into(), batch.to_string(), "--max-opset".into(), "11".into()];
-    let mut inputs = Vec::new();
     if embeddings {
         let tokenizer = recipe.str_at("/tokenizer/file")?;
         let calibration = calibration_texts(recipe, a["produced_by"].get("calibration")).map_err(|e| refuse(&e))?;
@@ -350,9 +349,6 @@ fn ir_conversion(
             "--calibration".into(),
             format!("/bundle/{calibration}"),
         ]);
-        // The check's texts, so the manifest names the staged file even when
-        // no HEF is calibrated on it.
-        inputs.push(calibration);
     }
     Ok(Conversion {
         name: name.to_owned(),
@@ -363,7 +359,7 @@ fn ir_conversion(
         from_upstream: false,
         script: ONNX_TO_OPENVINO_IR,
         container: None,
-        inputs,
+        inputs: Vec::new(),
         args,
     })
 }
