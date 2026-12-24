@@ -121,29 +121,127 @@ fn every_adverb_of_the_cue_reads_the_same() {
     }
 }
 
-/// `nunca`, `tampoco` and a `no` parted from the cue by an adverb negate
-/// what follows, and no path reads the bound they state. The cue without
-/// its negation would state the opposite one, so no path reads that.
+/// Every negation but a `no` right before the cue leaves no bound, alone,
+/// after prose and beside a day, for a dotted figure, an hour with glued
+/// minutes, a clock with a colon or `las`, and a day. The cue without its
+/// negation would state the opposite bound, so no path reads that.
 #[test]
 fn a_negation_the_cue_does_not_take_in_leaves_no_bound() {
     let paths = Paths::new("es");
-    for negation in
-        ["nunca", "tampoco", "ya nunca", "casi nunca", "no siempre", "no muy", "no mucho", "no justo", "no solo"]
-    {
-        for cue in ["antes de 9.30", "después de 15.30", "desde 15.30", "hasta 15.30", "cerca de 15.30", "> 15.30"] {
-            for lead in ["", "vuelos "] {
-                let text = format!("{lead}{negation} {cue}");
-                assert_eq!(paths.one_pass(&text).0, Vec::<String>::new(), "{text}");
-                assert_eq!(paths.profile(&text).0, Vec::<String>::new(), "{text}");
-                assert_eq!(paths.document(&text), Vec::<String>::new(), "{text}");
+    let negations = [
+        "nunca",
+        "tampoco",
+        "jamás",
+        "ni",
+        "sin",
+        "ya nunca",
+        "casi nunca",
+        "no siempre",
+        "no muy",
+        "no mucho",
+        "no justo",
+        "no solo",
+    ];
+    let cues = [
+        "antes de",
+        "después de",
+        "desde",
+        "hasta",
+        "a partir de",
+        "más tarde de",
+        "posterior a",
+        "anterior a",
+        "cerca de",
+        "alrededor de",
+        ">",
+        "<=",
+    ];
+    for (negation, cue) in negations.iter().flat_map(|n| cues.iter().map(move |c| (n, c))) {
+        for (lead, figure, tail) in [
+            ("", "15.30", ""),
+            ("vuelos ", "9.30", ""),
+            ("", "9.30", " hoy"),
+            ("vuelos ", "15.30", " el viernes"),
+            ("reunión ", "9.30", ", luego"),
+            ("", "15h30", ""),
+            ("", "15h30", " hoy"),
+            ("", "9.30", " este mes"),
+            ("", "9:30", ""),
+            ("vuelos ", "15:30", ""),
+            ("", "9:30", " hoy"),
+            ("", "las 9.30", ""),
+            ("", "las 15:30", ""),
+            ("vuelos ", "las 15:30", " el viernes"),
+            ("", "el lunes", ""),
+            ("vuelos ", "mañana", ""),
+            ("", "el 5 de mayo", ""),
+            ("", "2020", ""),
+        ] {
+            // `cerca de` and `alrededor de` bound nothing: a time after them
+            // that needs no cue keeps its own reading.
+            if matches!(*cue, "cerca de" | "alrededor de") && !matches!(figure, "15.30" | "9.30" | "15h30") {
+                continue;
             }
+            let text = format!("{lead}{negation} {cue} {figure}{tail}");
+            // The figure is in no mention. A day beside it may stand alone.
+            let unread = |mentions: &[String]| mentions.iter().all(|m| !m.contains(figure));
+            assert!(unread(&paths.one_pass(&text).0), "{text}: {:?}", paths.one_pass(&text));
+            assert!(unread(&paths.profile(&text).0), "{text}: {:?}", paths.profile(&text));
+            assert!(unread(&paths.document(&text)), "{text}: {:?}", paths.document(&text));
         }
     }
     // An hour with glued minutes takes no negation at all.
-    for text in ["tren no 15h30", "tren nunca 15h30", "no a 15h30", "nunca a 15h30", "tren no solo a 15h30"] {
+    for text in
+        ["tren no 15h30", "tren nunca 15h30", "no a 15h30", "nunca a 15h30", "jamás a 15h30", "tren no solo a 15h30"]
+    {
         assert_eq!(paths.one_pass(text).0, Vec::<String>::new(), "{text}");
         assert_eq!(paths.profile(text).0, Vec::<String>::new(), "{text}");
         assert_eq!(paths.document(text), Vec::<String>::new(), "{text}");
+    }
+}
+
+/// No part of a barred bound is read as a time of its own. A day after the
+/// barred clock, another time and a range from one time to another are.
+#[test]
+fn a_barred_bound_leaves_no_part_of_itself() {
+    let paths = Paths::new("es");
+    for (text, left) in [
+        ("nunca antes de mayo de 2020", None),
+        ("nunca hasta el 5 de mayo de 2020", None),
+        ("nunca antes de hoy a las 9:30", None),
+        ("nunca a partir del lunes a las 5", None),
+        ("nunca más tarde de las 9:30", None),
+        ("nunca antes de las 5 de la tarde del lunes", Some("lunes")),
+        ("nunca antes de 9:30 hoy por la tarde", Some("hoy")),
+        ("nunca antes de 9:30, siempre a las 10:30", Some("10:30")),
+        ("no a las 15h30", Some("15h30")),
+        ("nunca más a partir del lunes", None),
+        ("ni siquiera antes de las 15.30", None),
+        // `que nunca` compares and negates nothing.
+        ("mejor que nunca desde 2020", Some("desde 2020")),
+        ("más fuerte que nunca desde el lunes", Some("desde el lunes")),
+        ("dice que nunca desde el lunes", None),
+        ("reunión sin fecha hasta el lunes", Some("hasta el lunes")),
+        ("ni hoy", Some("hoy")),
+        ("nunca el lunes", Some("lunes")),
+        ("nunca desde el lunes hasta el viernes", Some("desde el lunes hasta el viernes")),
+    ] {
+        let surfaces = |mentions: Vec<String>| -> Vec<String> {
+            mentions.iter().map(|m| m.split('|').next().unwrap_or_default().to_owned()).collect()
+        };
+        let left: Vec<&str> = left.into_iter().collect();
+        assert_eq!(surfaces(paths.one_pass(text).0), left, "{text}");
+        assert_eq!(surfaces(paths.profile(text).0), left, "{text}");
+        assert_eq!(surfaces(paths.document(text)), left, "{text}");
+    }
+}
+
+/// `sin` and `ni` before a sign are no Spanish words in an English query.
+#[test]
+fn an_english_query_keeps_the_bound_after_ni_and_sin() {
+    let paths = Paths::new("en");
+    for text in ["sin > 2020", "ni > 2020"] {
+        assert_eq!(paths.one_pass(text).0, ["> 2020|Gte|2020"], "{text}");
     }
 }
 
@@ -161,6 +259,8 @@ fn a_document_reads_the_no_of_every_cue() {
         ("no hasta las 15.30", "Gte|T15:30", "Since|T15:30"),
         ("no más tarde de 9:30", "Lte|T09:30", "Until|T09:30"),
         ("no más tarde de 15.30", "Lte|T15:30", "Until|T15:30"),
+        ("no posterior a 15.30", "Lte|T15:30", "Until|T15:30"),
+        ("no anterior a 9:30", "Gte|T09:30", "Since|T09:30"),
         ("no desde el lunes", "Lt|XXXX-WXX-1", "Before|XXXX-WXX-1"),
         ("no hasta el lunes", "Gte|XXXX-WXX-1", "Since|XXXX-WXX-1"),
         ("no a partir del 5 de mayo", "Lt|XXXX-05-05", "Before|XXXX-05-05"),
@@ -171,10 +271,21 @@ fn a_document_reads_the_no_of_every_cue() {
         assert_eq!(paths.one_pass(text).0, [format!("{mention}|{plan}")], "{text}");
         assert_eq!(paths.document(text), [format!("{mention}|{document}")], "{text}");
     }
+    assert_eq!(paths.one_pass("no antes de 9.30 hoy").0, ["no antes de 9.30|Gte|T09:30", "hoy|Range|2026-07-14"]);
+    assert_eq!(paths.document("no antes de 9.30 hoy"), ["no antes de 9.30|Since|T09:30", "hoy|None|2026-07-14"]);
     // The grammar takes no `no` in before a sign, so a document reads none.
-    for text in ["no > 15.30", "ya no <= 9.30", "vuelos, no > 15.30", "no > 15.30 hoy"] {
-        assert!(paths.document(text).iter().all(|m| !m.contains(".30|")), "{text}");
+    for text in ["no > 15.30", "ya no <= 9.30", "vuelos, no > 15.30", "no > 15.30 hoy", "no <= 15h30 hoy"] {
+        assert!(paths.document(text).iter().all(|m| !m.contains("30")), "{text}");
         assert!(paths.one_pass(text).0.iter().any(|m| m.starts_with("no ")), "{text}");
+    }
+    // Before any other time the document keeps the time and states no bound.
+    for (text, document, plan) in [
+        ("no > 9:30", "9:30|None|T09:30", "no > 9:30|Lte|T09:30"),
+        ("no >= 2020", "2020|None|2020", "no >= 2020|Lt|2020"),
+        ("no > 3 días", "3 días|None|P3D", "no > 3 días|Lte|P3D"),
+    ] {
+        assert_eq!(paths.document(text), [document], "{text}");
+        assert_eq!(paths.one_pass(text).0, [plan], "{text}");
     }
 }
 

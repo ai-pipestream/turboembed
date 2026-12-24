@@ -330,7 +330,10 @@ fn a_glued_hour_after_an_event_is_its_clock() {
             ("reducir la jornada a 7h30", (&[], "reducir jornada 7h30"), (&[], "reducir jornada 7h30"), &[]),
             ("reducir la jornada a 8h30", (&[], "reducir jornada 8h30"), (&[], "reducir jornada 8h30"), &[]),
             ("vuelo a 11h45", (&[], "vuelo 11h45"), (&[], "vuelo 11h45"), &[]),
+            ("vuelo a 12h30", (&[], "vuelo 12h30"), (&[], "vuelo 12h30"), &[]),
+            ("duración a 15h30", (&[], "duración 15h30"), (&[], "duración 15h30"), &[]),
             // No flight takes that long: it is when it leaves.
+            ("vuelo a 13h00", (&["13h00|Range|T13:00"], "vuelo"), (&["13h00|T13:00"], "vuelo"), &["13h00|None|T13:00"]),
             ("vuelo a 15h30", (&["15h30|Range|T15:30"], "vuelo"), (&["15h30|T15:30"], "vuelo"), &["15h30|None|T15:30"]),
             ("jornada solo a 8h30", (&[], "jornada solo 8h30"), (&[], "jornada solo 8h30"), &[]),
             // An adverb before the hour changes nothing.
@@ -346,6 +349,48 @@ fn a_glued_hour_after_an_event_is_its_clock() {
             ("tren\n15h30", (&[], "tren 15h30"), (&[], "tren 15h30"), &[]),
         ],
     );
+}
+
+/// A sign and an hour with glued minutes that a day follows: under 8 it is
+/// a length and only the day is read, and so is any hour that a thing that
+/// lasts measures. From 8 on, or with a part of the day, it is a clock.
+#[test]
+fn a_signed_glued_hour_before_a_day_is_a_clock_from_eight_on() {
+    const TODAY: (&[&str], &[&str], &[&str]) =
+        (&["hoy|Range|2026-07-14"], &["hoy|2026-07-14"], &["hoy|None|2026-07-14"]);
+    const MONDAY: (&[&str], &[&str], &[&str]) =
+        (&["lunes|Range|XXXX-WXX-1"], &["lunes|XXXX-WXX-1"], &["lunes|None|XXXX-WXX-1"]);
+    let paths = Paths::new("es");
+    for (text, (plan, profile, document), words) in [
+        ("< 1h45 hoy", TODAY, "1h45"),
+        ("llamadas > 2h30 hoy", TODAY, "llamadas 2h30"),
+        ("espera > 2h30 hoy", TODAY, "espera 2h30"),
+        ("película >= 7h30 hoy", TODAY, "película 7h30"),
+        ("<= 2h30 el lunes", MONDAY, "2h30"),
+        ("duración < 1h45 el lunes", MONDAY, "duración 1h45"),
+        ("duración < 15h30 el lunes", MONDAY, "duración 15h30"),
+        ("jornada > 8h30 el lunes", MONDAY, "jornada 8h30"),
+    ] {
+        assert_eq!(paths.one_pass(text), (plan.iter().map(|s| s.to_string()).collect(), words.to_owned()), "{text}");
+        assert_eq!(paths.profile(text), (profile.iter().map(|s| s.to_string()).collect(), words.to_owned()), "{text}");
+        assert_eq!(paths.document(text), document, "{text}");
+    }
+    for (text, op, relation, value) in [
+        ("> 2h30 de la madrugada", "Gt", "After", "T02:30"),
+        ("< 7h30 de la mañana", "Lt", "Before", "T07:30"),
+        ("> 2h30 hoy por la tarde", "Gt", "After", "2026-07-14T14:30"),
+        ("> 8h30 hoy", "Gt", "After", "2026-07-14T08:30"),
+        ("< 8h00 hoy", "Lt", "Before", "2026-07-14T08:00"),
+        (">= 15h30 hoy", "Gte", "Since", "2026-07-14T15:30"),
+        ("<= 15h30 hoy", "Lte", "Until", "2026-07-14T15:30"),
+        ("< 8h30 el lunes", "Lt", "Before", "XXXX-WXX-1T08:30"),
+    ] {
+        assert_eq!(paths.one_pass(text), (vec![format!("{text}|{op}|{value}")], String::new()), "{text}");
+        assert_eq!(paths.profile(text), (vec![format!("{text}|{value}")], String::new()), "{text}");
+        assert_eq!(paths.document(text), [format!("{text}|{relation}|{value}")], "{text}");
+    }
+    // A second time after it makes a clock of any hour.
+    assert_eq!(paths.document("tren > 7h30 a 16h45"), ["7h30 a 16h45|None|(T07:30,T16:45,PT9H15M)"]);
 }
 
 /// `cent` after a Spanish amount is its cents, as `céntimos` is. A

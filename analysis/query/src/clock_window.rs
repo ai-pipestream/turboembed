@@ -170,7 +170,7 @@ fn is_es_duration_unit(lower: &str) -> bool {
 }
 
 /// A weekday a moved day anchors to: `a partir del lunes`.
-fn is_es_weekday(lower: &str) -> bool {
+pub(crate) fn is_es_weekday(lower: &str) -> bool {
     matches!(
         compose_es_accents(lower).as_ref(),
         "domingo" | "jueves" | "lunes" | "martes" | "miércoles" | "miercoles" | "sábado" | "sabado" | "viernes"

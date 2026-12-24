@@ -213,6 +213,17 @@ pub(super) static RULES: &[Rule] = &[
     rr("moded_no_a_partir", MODED, NO_A_PARTIR, en::b_negated_since),
     rr("moded_no_hasta", MODED, &[word("no"), word("hasta"), node(ADPOINT)], en::b_negated_before),
     rr("moded_no_mas_tarde_de", MODED, NO_MAS_TARDE_DE, en::b_negated_after),
+    rr("moded_no_posterior", MODED, &[word("no"), word("posterior"), node(DE), node(ADPOINT)], en::b_negated_after),
+    rr("moded_no_posterior_a", MODED, &[word("no"), word("posterior"), word("a"), node(ADPOINT)], en::b_negated_after),
+    rr(
+        "moded_no_posterior_al",
+        MODED,
+        &[word("no"), word("posterior"), word("al"), node(ADPOINT)],
+        en::b_negated_after,
+    ),
+    rr("moded_no_anterior", MODED, &[word("no"), word("anterior"), node(DE), node(ADPOINT)], en::b_negated_before),
+    rr("moded_no_anterior_a", MODED, &[word("no"), word("anterior"), word("a"), node(ADPOINT)], en::b_negated_before),
+    rr("moded_no_anterior_al", MODED, &[word("no"), word("anterior"), word("al"), node(ADPOINT)], en::b_negated_before),
     rr("moded_tan_pronto", MODED, &[word("tan"), word("pronto"), word("como"), node(ADPOINT)], en::b_since),
     rr(
         "moded_tan_temprano",

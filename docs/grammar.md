@@ -393,7 +393,11 @@ where they choose a reading:
   timetable (`tren 15h30`, `cita 9h15`), but not after `a` and a thing
   that lasts (`jornada a 8h30`, `vuelo a 11h45`) unless the hour is 13 or later. Alone, after any other word
   or after a sign it is a length and reads nothing (`película de 1h45`,
-  `durante 2h30`, `maratón en 2h30`, `> 2h30`), and so it is where the
+  `durante 2h30`, `maratón en 2h30`, `> 2h30`). A sign and a day after it
+  make a clock of an hour of 8 or later (`> 15h30 hoy`), but not of one
+  under 8 (`< 1h45 hoy` reads today) nor after a thing that lasts
+  (`duración < 15h30 el lunes`); a part of the day makes one of any hour
+  (`< 7h30 de la mañana`). It is a length too where the
   next words count it (`las 2h30 de vuelo`, `más de 2h30 de espera`).
   `antes de` and `después de` count nothing and open a new phrase, so
   the clock after `las` stands before them (`a las 15h30 antes de la
@@ -412,11 +416,16 @@ where they choose a reading:
   nothing there:
   `vuelos no antes de 9.30` reads no clock either, and never the
   relation word without its `no`.
-  `nunca`, `tampoco` and a `no` that an adverb parts from the relation
-  word (`no siempre antes de 9.30`) leave the figure unread, since the
-  relation word alone would state the opposite bound. A `no` right
-  before `antes de`, `después de`, `desde`, `a partir de`, `hasta` or
-  `más tarde de` is read with it (`no desde las 9` is before nine).
+  `nunca`, `tampoco`, `jamás`, `ni`, `sin` and a `no` that an adverb
+  parts from the relation word (`no siempre antes de 9.30`) leave the
+  bound and its time unread, whatever the time is (`nunca antes de
+  9:30`, `tampoco después de las 15:30`, `nunca desde el lunes`), since
+  the relation word or the sign alone would state the opposite bound. A
+  day after the clock still reads (`nunca antes de 9:30 hoy`), and so does
+  a range from one time to another. A `no` before a sign leaves a document
+  the time without a bound (`no > 9:30`). A `no` right
+  before `antes de`, `después de`, `anterior a`, `posterior a`, `desde`,
+  `a partir de`, `hasta` or `más tarde de` is read with it (`no desde las 9` is before nine).
   A bare number after a move and `de` (`9 días después de 15`) is the
   day the move counts from only where it ends its phrase: at the end of
   the text or of its line, before clause punctuation (a colon before a
