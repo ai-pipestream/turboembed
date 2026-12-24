@@ -3,7 +3,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 
 use turbo_scratch::Scratch;
 use turbo_trainer_recipes::assemble::assemble_bundle;
@@ -33,12 +33,11 @@ fn write_multiconer(dir: &Path) {
     }
 }
 
-#[test]
-fn assembled_bundle_renders_full_score_idempotent_hugging_face_card_and_cli_card_out() {
+/// Trains a tiny name finder head into `run_dir`, with a receipt that says
+/// its corpus is a recorded one.
+fn train_run(enc: &Path, run_dir: &Path) {
     let data = scratch("corpus");
     write_multiconer(&data);
-    let run_dir = scratch("run");
-    let enc = tiny();
     let train_out = Command::new(env!("CARGO_BIN_EXE_turbo-train-head"))
         .args([
             "train",
@@ -67,6 +66,27 @@ fn assembled_bundle_renders_full_score_idempotent_hugging_face_card_and_cli_card
     let mut receipt: Receipt = serde_json::from_slice(&fs::read(run_dir.join("receipt.json")).unwrap()).unwrap();
     receipt.corpus.recorded = true;
     fs::write(run_dir.join("receipt.json"), serde_json::to_vec_pretty(&receipt).unwrap()).unwrap();
+}
+
+/// `turbo-train-head assemble` of the run in `run_dir`, with `extra` flags.
+fn assemble_cli(enc: &Path, run_dir: &Path, out: &Path, extra: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_turbo-train-head"))
+        .args(["assemble", "--bundle"])
+        .arg(enc)
+        .arg("--run")
+        .arg(run_dir)
+        .arg("--out")
+        .arg(out)
+        .args(extra)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn assembled_bundle_renders_full_score_idempotent_hugging_face_card_and_cli_card_out() {
+    let enc = tiny();
+    let run_dir = scratch("run");
+    train_run(&enc, &run_dir);
 
     let bundle_dir = scratch("assembled");
     let assembled = assemble_bundle(&enc, &[&run_dir], &bundle_dir).unwrap();
@@ -101,15 +121,11 @@ fn assembled_bundle_renders_full_score_idempotent_hugging_face_card_and_cli_card
     fs::create_dir_all(&files_dir).unwrap();
     let zoo_path = files_dir.join("entry.json");
     let card_path = files_dir.join("README.md");
-    let cli_ok = Command::new(env!("CARGO_BIN_EXE_turbo-train-head"))
-        .args([
-            "assemble",
-            "--bundle",
-            enc.to_str().unwrap(),
-            "--run",
-            run_dir.to_str().unwrap(),
-            "--out",
-            cli_bundle_dir.to_str().unwrap(),
+    let cli_ok = assemble_cli(
+        &enc,
+        &run_dir,
+        &cli_bundle_dir,
+        &[
             "--zoo-id",
             "turbo-en-multiconer-tiny-1",
             "--component",
@@ -124,27 +140,13 @@ fn assembled_bundle_renders_full_score_idempotent_hugging_face_card_and_cli_card
             zoo_path.to_str().unwrap(),
             "--card-out",
             card_path.to_str().unwrap(),
-        ])
-        .output()
-        .unwrap();
+        ],
+    );
     assert!(cli_ok.status.success(), "{}", String::from_utf8_lossy(&cli_ok.stderr));
     let written_card = fs::read_to_string(&card_path).unwrap();
     assert_eq!(entry.card_quality_score_with_card(&written_card).total, 100);
 
     let bad_dir = scratch("cli-bad");
-    let cli_bad = Command::new(env!("CARGO_BIN_EXE_turbo-train-head"))
-        .args([
-            "assemble",
-            "--bundle",
-            enc.to_str().unwrap(),
-            "--run",
-            run_dir.to_str().unwrap(),
-            "--out",
-            bad_dir.to_str().unwrap(),
-            "--card-out",
-            card_path.to_str().unwrap(),
-        ])
-        .output()
-        .unwrap();
+    let cli_bad = assemble_cli(&enc, &run_dir, &bad_dir, &["--card-out", card_path.to_str().unwrap()]);
     assert!(!cli_bad.status.success());
 }

@@ -5,8 +5,12 @@
 #[cfg(feature = "http")]
 #[path = "card_scores/cli.rs"]
 mod cli;
+#[path = "card_scores/evidence.rs"]
+mod evidence;
 #[path = "card_scores/regressions.rs"]
 mod regressions;
+#[path = "card_scores/strip.rs"]
+mod strip;
 
 use std::fs;
 use std::path::Path;
@@ -266,7 +270,7 @@ CUDA 5000 words/s
 }
 
 #[test]
-fn score_ladder_covers_every_part_from_zero_through_one_hundred_and_cache_verification() {
+fn score_ladder_covers_every_part_from_zero_through_one_hundred() {
     // 0/100: refused licence and no metadata.
     let mut zero = minimal_artifact("zero-entry", Kind::Model);
     zero.license = Licence::ResearchOnly;
@@ -334,9 +338,12 @@ fn score_ladder_covers_every_part_from_zero_through_one_hundred_and_cache_verifi
     assert!(s100.parts.iter().all(|p| p.is_full()));
     let reparsed = full.card_quality_score_with_card(&rendered_100);
     assert_eq!(reparsed.total, 100, "{reparsed:?}");
+}
 
-    // Cache verification: verified manifest.json in cache upgrades score and sets ScoreSource::IndexAndCache;
-    // tampered manifest.json is ignored.
+/// A verified manifest.json in the cache upgrades the score and its source;
+/// one with a changed byte is ignored.
+#[test]
+fn a_cached_manifest_counts_only_while_its_digest_holds() {
     let cache = scratch("cache-verify");
     let testdata_bert = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/tiny-bert-bundle");
     let manifest_bytes = fs::read(testdata_bert.join("manifest.json")).unwrap();

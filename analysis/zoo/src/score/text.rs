@@ -40,45 +40,6 @@ impl MetricFinding {
     }
 }
 
-pub(super) fn update_fence(fence: &mut Option<(u8, usize)>, line: &str) {
-    let trimmed = line.trim_start_matches(' ');
-    if line.len() - trimmed.len() > 3 {
-        return;
-    }
-    let bytes = trimmed.as_bytes();
-    let Some(&ch @ (b'`' | b'~')) = bytes.first() else {
-        return;
-    };
-    let count = bytes.iter().take_while(|&&b| b == ch).count();
-    if count < 3 {
-        return;
-    }
-    match *fence {
-        None => *fence = Some((ch, count)),
-        Some((open_ch, open_count)) if open_ch == ch && count >= open_count && trimmed[count..].trim().is_empty() => {
-            *fence = None;
-        }
-        Some(_) => {}
-    }
-}
-
-pub(super) fn parse_atx_heading(line: &str) -> Option<(usize, &str)> {
-    let trimmed = line.trim_start_matches(' ');
-    if line.len() - trimmed.len() > 3 {
-        return None;
-    }
-    let hashes = trimmed.bytes().take_while(|&b| b == b'#').count();
-    if !(1..=6).contains(&hashes) {
-        return None;
-    }
-    let rest = &trimmed[hashes..];
-    if !rest.is_empty() && !rest.starts_with([' ', '\t']) {
-        return None;
-    }
-    let title = rest.trim().trim_end_matches('#').trim();
-    Some((hashes, title))
-}
-
 pub(super) fn normalize_words(s: &str) -> String {
     let mut out = String::new();
     for word in s.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()) {
@@ -315,6 +276,7 @@ pub(super) fn is_metric_token(raw: &str) -> bool {
             | "entity_f1"
             | "token_f1"
             | "f1-score"
+            | "f_measure"
             | "accuracy"
             | "acc"
             | "las"
@@ -452,6 +414,14 @@ pub(super) fn find_hardware_measurement(lower: &str) -> Option<&'static str> {
         (" ms", "latency ms"),
     ];
     UNITS.iter().find(|&&(needle, _)| lower.contains(needle)).map(|&(_, label)| label)
+}
+
+/// Whether `text` says its training or source data is not fully known.
+pub(super) fn has_incomplete_data_caveat(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    lower.contains("does not enumerate")
+        || lower.contains("source is unconfirmed")
+        || lower.contains("states no source")
 }
 
 pub(super) fn has_iso_date(s: &str) -> bool {

@@ -19,11 +19,14 @@
 //! [`CardEvidence`], never stored in `zoo.json` or read back from a rendered
 //! score block.
 
+mod bundle;
 mod frontmatter;
 mod hf_card;
 mod markdown;
+mod rendered;
 mod rules;
 mod strip;
+mod structure;
 mod text;
 
 use std::collections::BTreeMap;

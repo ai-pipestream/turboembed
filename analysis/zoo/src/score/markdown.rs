@@ -1,33 +1,30 @@
 //! Structural parser for Hugging Face model card Markdown (`README.md`).
 
 use super::frontmatter::parse_frontmatter;
+use super::rendered::{EvidenceLine, INDEX_MARKER_END, INDEX_MARKER_START};
 use super::strip::{strip_html_comments_inline, strip_rendered_score_section};
+use super::structure::{LineKind, is_separator_row, lines, split_pipe_row};
 use super::text::{
     MetricFinding, clean_number_token, contains_pinned_digest, find_hardware_device, find_hardware_measurement,
-    find_named_eval, has_iso_date, is_metric_number, is_metric_token, normalize_words, parse_atx_heading,
-    scan_prose_metric, update_fence,
+    find_named_eval, has_incomplete_data_caveat, has_iso_date, is_metric_number, is_metric_token, normalize_words,
+    scan_prose_metric,
 };
 
-pub(super) const MANIFEST_REF_PREFIX: &str = "- Pinned manifest parity reference:";
-pub(super) const MANIFEST_PROV_PREFIX: &str = "- Manifest head provenance receipt:";
-pub(super) const VERIFIED_GATE_PREFIX: &str = "- Verified evaluation gate receipt:";
-pub(super) const MANIFEST_BACKENDS_PREFIX: &str = "- Declared manifest hardware backends:";
-
 /// Evidence extracted from a model card's YAML frontmatter and Markdown body
-/// after removing any rendered score summary section.
+/// after removing any rendered score summary section. Text a rendered card
+/// copied from the index is no evidence: the index entry is scored itself.
 #[derive(Debug, Default)]
 pub(super) struct ParsedCard {
     pub metrics: Vec<MetricFinding>,
+    pub frontmatter_metrics: Vec<MetricFinding>,
     pub has_unpaired_metric: bool,
     pub frontmatter_datasets: Vec<String>,
     pub has_training_data_section: bool,
     pub has_incomplete_data_caveat: bool,
     pub receipt_links: Vec<String>,
     pub receipt_has_digest: bool,
-    pub has_manifest_reference: bool,
-    pub has_manifest_head_provenance: bool,
-    pub has_verified_gate_receipt: bool,
-    pub manifest_backends: Vec<String>,
+    /// Evidence lines a rendered card copied from the bundle's own files.
+    pub evidence_lines: Vec<EvidenceLine>,
     pub hardware_measured: Option<String>,
     pub hardware_declared: Option<String>,
     pub revision_note: Option<String>,
@@ -38,12 +35,10 @@ impl ParsedCard {
         let cleaned = strip_rendered_score_section(raw_markdown);
         let mut card = ParsedCard::default();
         let body = parse_frontmatter(&cleaned, &mut card);
-        let frontmatter_metrics = std::mem::take(&mut card.metrics);
         let fm_owned = card.frontmatter_datasets.clone();
         let mut all_datasets: Vec<&str> = known_datasets.to_vec();
         all_datasets.extend(fm_owned.iter().map(String::as_str));
         parse_markdown_body(body, &all_datasets, &mut card);
-        card.metrics.extend(frontmatter_metrics);
         card
     }
 }
@@ -98,35 +93,33 @@ fn classify_heading(title: &str) -> SectionKind {
 }
 
 fn parse_markdown_body(body: &str, known_datasets: &[&str], card: &mut ParsedCard) {
-    let mut fence: Option<(u8, usize)> = None;
     let mut section = SectionKind::Other;
     let mut section_eval_hint: Option<String> = None;
     let mut table_lines: Vec<&str> = Vec::new();
+    let mut in_index_block = false;
 
-    for raw_line in body.lines() {
-        let trimmed = raw_line.trim();
-        update_fence(&mut fence, raw_line);
-        if fence.is_some() {
-            flush_table(&mut table_lines, section, section_eval_hint.as_deref(), known_datasets, card);
-            continue;
-        }
-        if let Some((_, title)) = parse_atx_heading(raw_line) {
-            flush_table(&mut table_lines, section, section_eval_hint.as_deref(), known_datasets, card);
-            section = classify_heading(title);
-            section_eval_hint =
-                if section == SectionKind::Files { None } else { find_named_eval(title, known_datasets) };
-            continue;
-        }
-        if section == SectionKind::Files {
-            continue;
-        }
-        if trimmed.starts_with('|') && trimmed.ends_with('|') && trimmed.len() > 2 {
-            table_lines.push(trimmed);
+    for line in &lines(body) {
+        let text = line.raw.trim();
+        if line.kind == LineKind::Text && text.starts_with('|') && text.ends_with('|') && text.len() > 2 {
+            if !in_index_block {
+                table_lines.push(text);
+            }
             continue;
         }
         flush_table(&mut table_lines, section, section_eval_hint.as_deref(), known_datasets, card);
-        if !trimmed.is_empty() {
-            inspect_content_line(trimmed, section, &mut section_eval_hint, known_datasets, card);
+        match &line.kind {
+            LineKind::Heading { title, .. } => {
+                section = classify_heading(title);
+                section_eval_hint =
+                    if section == SectionKind::Files { None } else { find_named_eval(title, known_datasets) };
+                in_index_block = false;
+            }
+            LineKind::Text if text == INDEX_MARKER_START => in_index_block = true,
+            LineKind::Text if text == INDEX_MARKER_END => in_index_block = false,
+            LineKind::Text if !text.is_empty() && !in_index_block && section != SectionKind::Files => {
+                inspect_content_line(text, section, &mut section_eval_hint, known_datasets, card);
+            }
+            LineKind::Text | LineKind::Fenced { .. } | LineKind::HeadingRest => {}
         }
     }
     flush_table(&mut table_lines, section, section_eval_hint.as_deref(), known_datasets, card);
@@ -145,20 +138,6 @@ fn flush_table(
     lines.clear();
 }
 
-fn is_rendered_overview_bullet(line: &str) -> bool {
-    [
-        "- **Zoo ID**:",
-        "- **Version**:",
-        "- **Kind / Format**:",
-        "- **Component**:",
-        "- **Licence Class**:",
-        "- **Artifact licence**:",
-        "- **Computed class**:",
-    ]
-    .iter()
-    .any(|prefix| line.starts_with(prefix))
-}
-
 fn inspect_content_line(
     line: &str,
     section: SectionKind,
@@ -166,41 +145,11 @@ fn inspect_content_line(
     known_datasets: &[&str],
     card: &mut ParsedCard,
 ) {
-    if is_rendered_overview_bullet(line)
-        || line.starts_with("- Compiled target artifact:")
-        || line.starts_with("- Declared device tier:")
-    {
+    if let Some(evidence) = EvidenceLine::parse(line) {
+        card.evidence_lines.push(evidence);
         return;
     }
-    if line.starts_with(MANIFEST_REF_PREFIX) {
-        card.has_manifest_reference = true;
-        return;
-    }
-    if line.starts_with(MANIFEST_PROV_PREFIX) && contains_pinned_digest(line) {
-        card.has_manifest_head_provenance = true;
-        return;
-    }
-    if line.starts_with(VERIFIED_GATE_PREFIX) && contains_pinned_digest(line) {
-        card.has_verified_gate_receipt = true;
-        return;
-    }
-    if let Some(rest) = line.strip_prefix(MANIFEST_BACKENDS_PREFIX) {
-        for item in rest.trim().trim_matches('`').split(',') {
-            let clean = item.trim().trim_matches('`');
-            if !clean.is_empty() && !card.manifest_backends.iter().any(|e| e == clean) {
-                card.manifest_backends.push(clean.to_owned());
-            }
-        }
-        return;
-    }
-
-    let lower = line.to_ascii_lowercase();
-    if lower.contains("does not enumerate")
-        || lower.contains("source is unconfirmed")
-        || lower.contains("states no source")
-    {
-        card.has_incomplete_data_caveat = true;
-    }
+    card.has_incomplete_data_caveat |= has_incomplete_data_caveat(line);
     if section_eval_hint.is_none() {
         *section_eval_hint = find_named_eval(line, known_datasets);
     }
@@ -333,20 +282,6 @@ fn record_table_metric(card: &mut ParsedCard, ctx: &RowMetricContext<'_>, metric
         }),
         None => card.has_unpaired_metric = true,
     }
-}
-
-fn split_pipe_row(line: &str) -> Vec<&str> {
-    let inner = line.trim().strip_prefix('|').unwrap_or(line).strip_suffix('|').unwrap_or(line);
-    inner.split('|').map(str::trim).collect()
-}
-
-fn is_separator_row(line: &str) -> bool {
-    let cells = split_pipe_row(line);
-    !cells.is_empty()
-        && cells.iter().all(|c| {
-            let s = c.trim_matches(':');
-            s.len() >= 3 && s.bytes().all(|b| b == b'-')
-        })
 }
 
 fn is_placeholder_cell(cell: &str) -> bool {

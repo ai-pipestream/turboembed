@@ -22,24 +22,8 @@ fn text(bytes: &[u8]) -> String {
     String::from_utf8(bytes.to_vec()).unwrap()
 }
 
-#[test]
-fn show_prints_score_and_parts_and_upgrades_from_cache_or_card_flag() {
-    let home = scratch("cli-show");
-    let out = zoo(&home, &["show", "turbo-en-masc-pos-modernbert-base-2"]);
-    assert!(out.status.success(), "{out:?}");
-    let shown = text(&out.stdout);
-    assert!(shown.contains("quality score: 60/100 (source: index)\n"), "{shown}");
-    assert!(shown.contains("  metrics: 25/25 (metrics against a named eval:"), "{shown}");
-    assert!(shown.contains("  licence_and_data: 25/25 (licence and training data named:"), "{shown}");
-    assert!(shown.contains("  eval_receipts: 10/20 (eval receipts linked:"), "{shown}");
-    assert!(shown.contains("  hardware_records: 0/20 (hardware records present:"), "{shown}");
-    assert!(shown.contains("  revision_notes: 0/10 (revision notes:"), "{shown}");
-
-    // Passing --card upgrades an unmeasured head and marks source: index+card.
-    let card_path = home.join("README.md");
-    fs::write(
-        &card_path,
-        "\
+/// A card that documents all five parts for the GoEmotions head.
+const FULL_CARD: &str = "\
 # GoEmotions ModernBERT Head
 
 ## Evaluation
@@ -61,18 +45,36 @@ fn show_prints_score_and_parts_and_upgrades_from_cache_or_card_flag() {
 ## Revision Notes
 
 - **v1** (2026-10-15): Initial ModernBERT GoEmotions head release.
-",
-    )
-    .unwrap();
+";
+
+#[test]
+fn show_prints_score_and_parts_and_upgrades_from_the_card_flag() {
+    let home = scratch("cli-show");
+    let out = zoo(&home, &["show", "turbo-en-masc-pos-modernbert-base-2"]);
+    assert!(out.status.success(), "{out:?}");
+    let shown = text(&out.stdout);
+    assert!(shown.contains("quality score: 60/100 (source: index)\n"), "{shown}");
+    assert!(shown.contains("  metrics: 25/25 (metrics against a named eval:"), "{shown}");
+    assert!(shown.contains("  licence_and_data: 25/25 (licence and training data named:"), "{shown}");
+    assert!(shown.contains("  eval_receipts: 10/20 (eval receipts linked:"), "{shown}");
+    assert!(shown.contains("  hardware_records: 0/20 (hardware records present:"), "{shown}");
+    assert!(shown.contains("  revision_notes: 0/10 (revision notes:"), "{shown}");
+
+    // Passing --card upgrades an unmeasured head and marks source: index+card.
+    let card_path = home.join("README.md");
+    fs::write(&card_path, FULL_CARD).unwrap();
 
     let with_card =
         zoo(&home, &["show", "turbo-en-goemotions-modernbert-base-head-1", "--card", card_path.to_str().unwrap()]);
     assert!(with_card.status.success(), "{with_card:?}");
     let shown_card = text(&with_card.stdout);
     assert!(shown_card.contains("quality score: 100/100 (source: index+card)\n"), "{shown_card}");
+}
 
-    // Seed verified README.md into cache for a custom index entry and verify source: index+cache.
-    let card_bytes = fs::read(&card_path).unwrap();
+#[test]
+fn show_reads_a_verified_card_from_the_cache() {
+    let home = scratch("cli-show-cache");
+    let card_bytes = FULL_CARD.as_bytes();
     let idx_json = format!(
         r#"{{
   "zoo_version": 1,
@@ -108,8 +110,8 @@ fn show_prints_score_and_parts_and_upgrades_from_cache_or_card_flag() {
   ]
 }}"#,
         card_bytes.len(),
-        Sha256::of(&card_bytes),
-        Sha512::of(&card_bytes),
+        Sha256::of(card_bytes),
+        Sha512::of(card_bytes),
     );
     let idx_path = home.join("custom-zoo.json");
     fs::write(&idx_path, &idx_json).unwrap();
@@ -120,7 +122,7 @@ fn show_prints_score_and_parts_and_upgrades_from_cache_or_card_flag() {
 
     let cache_dir = home.join("artifacts/cached-card-head");
     fs::create_dir_all(&cache_dir).unwrap();
-    fs::write(cache_dir.join("README.md"), &card_bytes).unwrap();
+    fs::write(cache_dir.join("README.md"), card_bytes).unwrap();
 
     let after_cache = zoo(&home, &["--index", idx_path.to_str().unwrap(), "show", "cached-card-head"]);
     assert!(after_cache.status.success());

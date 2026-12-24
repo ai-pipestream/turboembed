@@ -32,7 +32,7 @@ fn frontmatter_bounds(markdown: &str) -> Option<(usize, usize, usize)> {
 }
 
 /// Extracts leading `--- ... ---` YAML frontmatter when present, populating
-/// `card.frontmatter_datasets` and `card.metrics`, and returns the Markdown body.
+/// `card.frontmatter_datasets` and `card.frontmatter_metrics`, and returns the Markdown body.
 pub(super) fn parse_frontmatter<'a>(markdown: &'a str, card: &mut ParsedCard) -> &'a str {
     let Some((yaml_start, yaml_end, body_start)) = frontmatter_bounds(markdown) else {
         return markdown;
@@ -41,157 +41,145 @@ pub(super) fn parse_frontmatter<'a>(markdown: &'a str, card: &mut ParsedCard) ->
     &markdown[body_start..]
 }
 
+/// Reads the `datasets:` and `model-index:` keys of a card's frontmatter.
+/// This is no YAML parser: it knows the block layout the Hugging Face hub
+/// and [`write_frontmatter`] write.
 fn scan_frontmatter_yaml(yaml: &str, card: &mut ParsedCard) {
     let mut in_datasets = false;
-    let mut in_model_index = false;
-    let mut current_dataset: Option<String> = None;
-    let mut current_split: Option<String> = None;
-    let mut current_metric_type: Option<String> = None;
-    let mut current_metric_val: Option<String> = None;
-    let mut in_dataset_block = false;
-    let mut in_metrics_block = false;
-
+    let mut model_index: Option<ModelIndex> = None;
     for raw_line in yaml.lines() {
-        let line = raw_line.split('#').next().unwrap_or("").trim_end();
-        if line.trim().is_empty() {
-            continue;
-        }
-        let indent = line.len() - line.trim_start().len();
+        let line = without_yaml_comment(raw_line);
         let trimmed = line.trim();
-
-        if indent == 0 {
-            flush_metric(
-                &current_dataset,
-                &current_split,
-                &mut current_metric_type,
-                &mut current_metric_val,
-                &mut card.metrics,
-            );
-            in_datasets = false;
-            in_model_index = false;
-            in_dataset_block = false;
-            in_metrics_block = false;
-            if let Some(rest) = trimmed.strip_prefix("datasets:") {
-                let inline = rest.trim();
-                if inline.is_empty() {
-                    in_datasets = true;
-                } else {
-                    for item in inline.trim_matches(['[', ']']).split(',') {
-                        let clean = unquote_yaml(item.trim());
-                        if !clean.is_empty() {
-                            card.frontmatter_datasets.push(clean.to_owned());
-                        }
-                    }
-                }
-            } else if trimmed.starts_with("model-index:") {
-                in_model_index = true;
+        if trimmed.is_empty() {
+            continue;
+        }
+        // A list under a top level key may start at the margin too.
+        if !line.starts_with([' ', '-']) {
+            card.frontmatter_metrics.extend(model_index.take().into_iter().flat_map(ModelIndex::finish));
+            let datasets = trimmed.strip_prefix("datasets:").map(str::trim);
+            in_datasets = datasets == Some("");
+            model_index = trimmed.starts_with("model-index:").then(ModelIndex::default);
+            if let Some(inline) = datasets.filter(|d| !d.is_empty()) {
+                let names = inline.trim_matches(['[', ']']).split(',');
+                card.frontmatter_datasets.extend(names.map(unquote_yaml).filter(|n| !n.is_empty()));
             }
-            continue;
         }
+        if let Some(index) = &mut model_index {
+            index.read(trimmed);
+        } else if in_datasets && let Some(item) = trimmed.strip_prefix('-') {
+            card.frontmatter_datasets.extend(Some(unquote_yaml(item)).filter(|n| !n.is_empty()));
+        }
+    }
+    card.frontmatter_metrics.extend(model_index.into_iter().flat_map(ModelIndex::finish));
+}
 
-        if in_datasets && let Some(item) = trimmed.strip_prefix('-') {
-            let clean = unquote_yaml(item.trim());
-            if !clean.is_empty() {
-                card.frontmatter_datasets.push(clean.to_owned());
-            }
-            continue;
-        }
+/// The block of a `model-index` result the scanner is in.
+#[derive(Default, PartialEq)]
+enum IndexBlock {
+    #[default]
+    Other,
+    Dataset,
+    Metrics,
+}
 
-        if !in_model_index {
-            continue;
-        }
+/// The metrics of a `model-index`, read line by line.
+#[derive(Default)]
+struct ModelIndex {
+    block: IndexBlock,
+    dataset: Option<String>,
+    split: Option<String>,
+    metric: Option<String>,
+    value: Option<String>,
+    found: Vec<MetricFinding>,
+}
+
+impl ModelIndex {
+    fn read(&mut self, trimmed: &str) {
         let entry = trimmed.strip_prefix('-').map(str::trim_start).unwrap_or(trimmed);
         if entry.starts_with("dataset:") {
-            flush_metric(
-                &current_dataset,
-                &current_split,
-                &mut current_metric_type,
-                &mut current_metric_val,
-                &mut card.metrics,
-            );
-            current_dataset = None;
-            current_split = None;
-            in_dataset_block = true;
-            in_metrics_block = false;
-            continue;
+            self.flush();
+            (self.dataset, self.split) = (None, None);
+            self.block = IndexBlock::Dataset;
+            return;
         }
         if entry.starts_with("metrics:") {
-            in_dataset_block = false;
-            in_metrics_block = true;
-            continue;
+            self.block = IndexBlock::Metrics;
+            return;
         }
         if entry.starts_with("task:") || entry == "results:" {
-            in_dataset_block = false;
-            in_metrics_block = false;
-            continue;
+            self.block = IndexBlock::Other;
+            return;
         }
-        if trimmed.starts_with('-') && in_metrics_block {
-            flush_metric(
-                &current_dataset,
-                &current_split,
-                &mut current_metric_type,
-                &mut current_metric_val,
-                &mut card.metrics,
-            );
+        if trimmed.starts_with('-') && self.block == IndexBlock::Metrics {
+            self.flush();
         }
-        if let Some((k, v)) = entry.split_once(':') {
-            let key = k.trim();
-            let val = unquote_yaml(v.trim());
-            if in_dataset_block {
-                if matches!(key, "name" | "type") && !val.is_empty() && current_dataset.is_none() {
-                    current_dataset = Some(val.to_owned());
-                } else if key == "split" && !val.is_empty() {
-                    current_split = Some(val.to_owned());
-                }
-            } else if in_metrics_block {
-                if matches!(key, "type" | "name") && !val.is_empty() && current_metric_type.is_none() {
-                    current_metric_type = Some(val.to_owned());
-                } else if key == "value" && is_metric_number(val) {
-                    current_metric_val = Some(val.to_owned());
-                }
+        let Some((key, value)) = entry.split_once(':') else { return };
+        let (key, value) = (key.trim(), unquote_yaml(value));
+        if value.is_empty() {
+            return;
+        }
+        match (&self.block, key) {
+            (IndexBlock::Dataset, "name" | "type") => _ = self.dataset.get_or_insert(value),
+            (IndexBlock::Dataset, "split") => self.split = Some(value),
+            (IndexBlock::Metrics, "name" | "type") => _ = self.metric.get_or_insert(value),
+            (IndexBlock::Metrics, "value") if is_metric_number(&value) => self.value = Some(value),
+            _ => {}
+        }
+    }
+
+    /// Records the metric read so far, when it has a dataset and a value.
+    fn flush(&mut self) {
+        let (metric, value) = (self.metric.take(), self.value.take());
+        if let (Some(eval_name), Some(metric), Some(value)) = (self.dataset.clone(), metric, value) {
+            let split = self.split.clone();
+            self.found.push(MetricFinding { head: None, eval_name, split, metric, value, baseline: None });
+        }
+    }
+
+    fn finish(mut self) -> Vec<MetricFinding> {
+        self.flush();
+        self.found
+    }
+}
+
+/// `line` without its trailing comment. A `#` starts one at the start of
+/// the line or after white space, outside a quoted scalar (YAML 1.2, 6.6).
+fn without_yaml_comment(line: &str) -> &str {
+    let mut quote: Option<char> = None;
+    let mut before = ' ';
+    let mut escaped = false;
+    for (at, c) in line.char_indices() {
+        match quote {
+            Some('"') if escaped => escaped = false,
+            Some('"') if c == '\\' => escaped = true,
+            Some(open) if c == open => quote = None,
+            Some(_) => {}
+            None if c == '#' && before.is_whitespace() => return line[..at].trim_end(),
+            None if matches!(c, '"' | '\'') && (before.is_whitespace() || matches!(before, '[' | ',')) => {
+                quote = Some(c);
             }
+            None => {}
         }
+        before = c;
     }
-    flush_metric(
-        &current_dataset,
-        &current_split,
-        &mut current_metric_type,
-        &mut current_metric_val,
-        &mut card.metrics,
-    );
+    line.trim_end()
 }
 
-fn flush_metric(
-    ds: &Option<String>,
-    split: &Option<String>,
-    m_type: &mut Option<String>,
-    m_val: &mut Option<String>,
-    out: &mut Vec<MetricFinding>,
-) {
-    if let (Some(eval_name), Some(metric), Some(value)) = (ds.as_ref(), m_type.take(), m_val.take()) {
-        out.push(MetricFinding {
-            head: None,
-            eval_name: eval_name.clone(),
-            split: split.clone(),
-            metric,
-            value,
-            baseline: None,
-        });
+/// The text of a YAML scalar on one line, without its quotes and escapes.
+fn unquote_yaml(s: &str) -> String {
+    let s = s.trim();
+    let inner = |q: char| s.strip_prefix(q).and_then(|rest| rest.strip_suffix(q));
+    if let Some(quoted) = inner('"') {
+        let mut out = String::with_capacity(quoted.len());
+        let mut chars = quoted.chars();
+        while let Some(c) = chars.next() {
+            out.push(if c == '\\' { chars.next().unwrap_or(c) } else { c });
+        }
+        out
+    } else if let Some(quoted) = inner('\'') {
+        quoted.replace("''", "'")
     } else {
-        *m_type = None;
-        *m_val = None;
-    }
-}
-
-fn unquote_yaml(s: &str) -> &str {
-    let trimmed = s.trim();
-    if trimmed.len() >= 2
-        && ((trimmed.starts_with('"') && trimmed.ends_with('"'))
-            || (trimmed.starts_with('\'') && trimmed.ends_with('\'')))
-    {
-        &trimmed[1..trimmed.len() - 1]
-    } else {
-        trimmed
+        s.to_owned()
     }
 }
 
@@ -282,6 +270,36 @@ const fn hf_pipeline_tag(component: Component) -> Option<&'static str> {
     }
 }
 
+/// `s` as the inside of a double quoted YAML scalar on one line.
 fn escape_yaml(s: &str) -> String {
-    s.replace('\\', "\\\\").replace('"', "\\\"")
+    s.replace('\\', "\\\\").replace('"', "\\\"").split(char::is_control).collect::<Vec<_>>().join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_comment_starts_at_a_hash_outside_quotes() {
+        for (line, want) in [
+            ("# note", ""),
+            ("name: a # b", "name: a"),
+            ("name: \"WNUT #17\" # b", "name: \"WNUT #17\""),
+            (r#"name: "a \" # b" # c"#, r#"name: "a \" # b""#),
+            ("name: 'a # b'", "name: 'a # b'"),
+            ("name: C# corpus", "name: C# corpus"),
+            ("name: don't # b", "name: don't"),
+        ] {
+            assert_eq!(without_yaml_comment(line), want, "{line}");
+        }
+    }
+
+    #[test]
+    fn a_quoted_scalar_reads_back_as_written() {
+        for name in ["WNUT #17", r#"the "gold" set"#, r"back\slash", "it's"] {
+            assert_eq!(unquote_yaml(&format!(" \"{}\"", escape_yaml(name))), name);
+        }
+        assert_eq!(unquote_yaml(&format!("\"{}\"", escape_yaml("two\nlines"))), "two lines");
+        assert_eq!(unquote_yaml("'it''s'"), "it's");
+    }
 }

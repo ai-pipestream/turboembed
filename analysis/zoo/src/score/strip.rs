@@ -1,11 +1,12 @@
-//! Fence-aware stripping of rendered or forged `Card Quality Score` sections
-//! and HTML comment markers.
+//! Removal of rendered or typed `Card Quality Score` sections from a card.
 
-use super::text::{normalize_words, parse_atx_heading, update_fence};
+use super::frontmatter::body_offset;
+use super::structure::{Line, LineKind, is_score_table_header, is_separator_row, lines};
+use super::text::normalize_words;
 use super::{SCORE_MARKER_END, SCORE_MARKER_START};
 
-/// Removes inline `<!-- ... -->` HTML comments from a single line or heading
-/// title so hidden comments cannot disguise section headings.
+/// Removes inline `<!-- ... -->` HTML comments from a heading title, so a
+/// hidden comment cannot disguise which section it opens.
 pub(super) fn strip_html_comments_inline(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
@@ -21,185 +22,112 @@ pub(super) fn strip_html_comments_inline(s: &str) -> String {
     out
 }
 
-pub(super) fn is_score_heading(title: &str) -> bool {
-    let clean = strip_html_comments_inline(title);
-    let norm = normalize_words(&clean);
-    matches!(norm.as_str(), "card quality score" | "zoo card quality score" | "quality score")
-}
-
-/// Removes any rendered `Card Quality Score` section or marker block from
-/// `markdown` while respecting fenced code blocks so re-scoring a rendered
-/// Hugging Face card is byte-for-byte idempotent and forged score blocks
-/// cannot leak rows into the card body.
+/// Removes every `Card Quality Score` section from `markdown`: a rendered
+/// block between its markers, a section typed under such a heading, and a
+/// table with the score's own header row. The frontmatter and fenced code
+/// are left as they are, and so is any text after a rendered block.
 pub fn strip_rendered_score_section(markdown: &str) -> String {
-    let without_headings = strip_score_heading_sections(markdown);
-    strip_marker_blocks_outside_fences(&without_headings)
+    let mut card = markdown.to_owned();
+    // Removing a section can join two lines into a heading, or put a marker
+    // next to a score heading or a `---` at the start of the card, so this
+    // runs until nothing is left to remove.
+    loop {
+        let (frontmatter, body) = card.split_at(body_offset(&card));
+        let body_left = strip_once(body);
+        if body_left.len() == body.len() {
+            return card;
+        }
+        card = format!("{frontmatter}{body_left}");
+    }
 }
 
-fn strip_score_heading_sections(markdown: &str) -> String {
-    let mut out: Vec<&str> = Vec::new();
-    let mut fence: Option<(u8, usize)> = None;
-    let mut skipping: Option<(usize, bool)> = None;
-    let mut saw_end_in_skip = false;
-
-    for line in markdown.split_inclusive('\n') {
-        let bare = line.trim_end_matches(['\r', '\n']);
-        let trimmed = bare.trim();
-        let was_fenced = fence.is_some();
-        update_fence(&mut fence, bare);
-        let outside_fence = !was_fenced && fence.is_none();
-
-        if outside_fence {
-            if skipping.is_none()
-                && let Some(level) = parse_setext_underline(bare)
-                && out.last().is_some_and(|prev| is_setext_score_title(prev))
-            {
-                out.pop();
-                let had_start = out.last().is_some_and(|l| l.trim() == SCORE_MARKER_START);
-                skipping = Some((level, had_start));
-                saw_end_in_skip = false;
-                continue;
-            }
-            if let Some((level, title)) = parse_atx_heading(bare) {
-                if is_score_heading(title) {
-                    skipping = match skipping {
-                        Some((active, had_start)) => Some((active.min(level), had_start)),
-                        None => {
-                            saw_end_in_skip = false;
-                            let had_start = out.last().is_some_and(|l| l.trim() == SCORE_MARKER_START);
-                            Some((level, had_start))
-                        }
-                    };
-                    continue;
-                }
-                if let Some((active, had_start)) = skipping
-                    && level <= active
-                {
-                    if saw_end_in_skip && had_start && out.last().is_some_and(|l| l.trim() == SCORE_MARKER_START) {
-                        out.pop();
-                    }
-                    skipping = None;
-                    saw_end_in_skip = false;
-                }
-            }
-        }
-
-        if skipping.is_some() {
-            if trimmed.contains(SCORE_MARKER_END) {
-                saw_end_in_skip = true;
-            }
-            continue;
-        }
-        out.push(line);
+fn strip_once(body: &str) -> String {
+    let lines = lines(body);
+    let mut out = String::with_capacity(body.len());
+    let mut at = 0;
+    while let Some(line) = lines.get(at) {
+        at = if let Some(level) = score_heading_level(line) {
+            typed_section_end(&lines, at, level, &mut out)
+        } else if is_start_marker(line) {
+            rendered_block_end(&lines, at).map_or(at + 1, |end| {
+                out.push_str(after_end_marker(&lines[end]));
+                end + 1
+            })
+        } else if is_end_marker(line) {
+            out.push_str(after_end_marker(line));
+            at + 1
+        } else if let Some(end) = score_table_end(&lines, at) {
+            end
+        } else {
+            out.push_str(line.raw);
+            at + 1
+        };
     }
+    out
+}
 
-    if let Some((_, had_start)) = skipping
-        && saw_end_in_skip
-        && had_start
-        && out.last().is_some_and(|l| l.trim() == SCORE_MARKER_START)
+fn is_start_marker(line: &Line<'_>) -> bool {
+    line.text() == Some(SCORE_MARKER_START)
+}
+
+/// Whether `line` starts with the end marker; text may follow it.
+fn is_end_marker(line: &Line<'_>) -> bool {
+    line.text().is_some_and(|text| text.starts_with(SCORE_MARKER_END))
+}
+
+/// What follows the end marker on its own line, with the line break, or
+/// nothing when the marker is alone.
+fn after_end_marker<'a>(line: &Line<'a>) -> &'a str {
+    let rest = line.raw.trim_start().strip_prefix(SCORE_MARKER_END).unwrap_or("");
+    if rest.trim().is_empty() { "" } else { rest }
+}
+
+/// The level of a heading that names a score section. A document title that
+/// only says `Quality score` may be a model's own name, so it is not one.
+fn score_heading_level(line: &Line<'_>) -> Option<usize> {
+    let LineKind::Heading { level, title } = &line.kind else { return None };
+    let named = match normalize_words(&strip_html_comments_inline(title)).as_str() {
+        "card quality score" | "zoo card quality score" => true,
+        "quality score" => *level > 1,
+        _ => false,
+    };
+    named.then_some(*level)
+}
+
+/// The line of the end marker that closes the rendered block opened at
+/// `start`. A start marker with no score heading under it, or with another
+/// start marker before the end, opens no block.
+fn rendered_block_end(lines: &[Line<'_>], start: usize) -> Option<usize> {
+    let first = (start + 1..lines.len()).find(|&i| !lines[i].raw.trim().is_empty())?;
+    score_heading_level(&lines[first])?;
+    let next = (first..lines.len()).find(|&i| is_start_marker(&lines[i]) || is_end_marker(&lines[i]))?;
+    is_end_marker(&lines[next]).then_some(next)
+}
+
+/// The end of the score section typed under the heading at `start`: the next
+/// heading of its level or above (any heading, under a document title), a
+/// marker, or the end of the card.
+fn typed_section_end(lines: &[Line<'_>], start: usize, level: usize, out: &mut String) -> usize {
+    let ends_at = if level == 1 { 6 } else { level };
+    for (i, line) in lines.iter().enumerate().skip(start + 1) {
+        if is_end_marker(line) {
+            out.push_str(after_end_marker(line));
+            return i + 1;
+        }
+        let closes = matches!(line.kind, LineKind::Heading { level, .. } if level <= ends_at);
+        if closes || is_start_marker(line) || score_heading_level(line).is_some() {
+            return i;
+        }
+    }
+    lines.len()
+}
+
+/// The end of the score table whose header is at `start`, if one is there.
+fn score_table_end(lines: &[Line<'_>], start: usize) -> Option<usize> {
+    if !lines[start].text().is_some_and(is_score_table_header)
+        || !lines.get(start + 1).and_then(Line::text).is_some_and(is_separator_row)
     {
-        out.pop();
-    }
-    out.concat()
-}
-
-fn parse_setext_underline(bare: &str) -> Option<usize> {
-    let lead = bare.trim_start_matches(' ');
-    if bare.len() - lead.len() > 3 {
         return None;
     }
-    let trimmed = lead.trim_end();
-    if trimmed.len() >= 3 && trimmed.bytes().all(|b| b == b'=') {
-        Some(1)
-    } else if trimmed.len() >= 3 && trimmed.bytes().all(|b| b == b'-') {
-        Some(2)
-    } else {
-        None
-    }
-}
-
-fn is_setext_score_title(prev_line: &str) -> bool {
-    let trimmed = prev_line.trim();
-    !trimmed.is_empty() && !trimmed.starts_with(['#', '|', '-', '*', '+', '>']) && is_score_heading(trimmed)
-}
-
-fn strip_marker_blocks_outside_fences(text: &str) -> String {
-    let mut lines: Vec<(&str, bool)> = Vec::new();
-    let mut fence: Option<(u8, usize)> = None;
-    for line in text.split_inclusive('\n') {
-        let bare = line.trim_end_matches(['\r', '\n']);
-        let was_fenced = fence.is_some();
-        update_fence(&mut fence, bare);
-        lines.push((line, !was_fenced && fence.is_none()));
-    }
-
-    let mut out = String::with_capacity(text.len());
-    let mut i = 0usize;
-    while i < lines.len() {
-        let (line, outside_fence) = lines[i];
-        if !outside_fence {
-            out.push_str(line);
-            i += 1;
-            continue;
-        }
-        let trimmed = line.trim_end_matches(['\r', '\n']).trim();
-        if trimmed == SCORE_MARKER_START {
-            if let Some(j) = find_closing_marker_line(&lines, i + 1) {
-                append_after_end_marker(&mut out, lines[j].0);
-                i = j + 1;
-            } else {
-                i += 1;
-            }
-            continue;
-        }
-        if trimmed == SCORE_MARKER_END {
-            i += 1;
-            continue;
-        }
-        if line.contains(SCORE_MARKER_START) {
-            let cleaned = strip_same_line_marker_pairs(line);
-            if let Some(start_idx) = cleaned.find(SCORE_MARKER_START)
-                && let Some(j) = find_closing_marker_line(&lines, i + 1)
-            {
-                out.push_str(&cleaned[..start_idx]);
-                append_after_end_marker(&mut out, lines[j].0);
-                i = j + 1;
-                continue;
-            }
-            out.push_str(&cleaned);
-            i += 1;
-            continue;
-        }
-        out.push_str(line);
-        i += 1;
-    }
-    out
-}
-
-fn find_closing_marker_line(lines: &[(&str, bool)], from: usize) -> Option<usize> {
-    (from..lines.len()).find(|&j| lines[j].1 && lines[j].0.contains(SCORE_MARKER_END))
-}
-
-fn append_after_end_marker(out: &mut String, line: &str) {
-    if line.trim_end_matches(['\r', '\n']).trim() == SCORE_MARKER_END {
-        return;
-    }
-    if let Some(at) = line.find(SCORE_MARKER_END) {
-        out.push_str(&line[at + SCORE_MARKER_END.len()..]);
-    }
-}
-
-fn strip_same_line_marker_pairs(line: &str) -> String {
-    let mut out = String::with_capacity(line.len());
-    let mut rest = line;
-    while let Some(start) = rest.find(SCORE_MARKER_START) {
-        let after = &rest[start + SCORE_MARKER_START.len()..];
-        let Some(end) = after.find(SCORE_MARKER_END) else {
-            break;
-        };
-        out.push_str(&rest[..start]);
-        rest = &after[end + SCORE_MARKER_END.len()..];
-    }
-    out.push_str(rest);
-    out
+    Some((start + 2..lines.len()).find(|&i| !lines[i].text().is_some_and(|t| t.contains('|'))).unwrap_or(lines.len()))
 }

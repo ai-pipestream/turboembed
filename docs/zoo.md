@@ -1216,11 +1216,22 @@ documentation and measurement completeness, never model quality itself.
 
 The score is always computed from the `Artifact` index entry and optional
 verified card or bundle files (`README.md`, `manifest.json`, `card.json`,
-`gate.json`); no manual score field exists in `zoo.json`. Any rendered or
-hand-edited `## Card Quality Score` section and file-manifest table
-(`## Files`) inside a Markdown card are ignored before scoring so forged
-score rows and rendered file listings never inflate a score and
-re-rendering a card is byte-for-byte idempotent.
+`gate.json`); no manual score field exists in `zoo.json`. Three parts of a
+Markdown card are not read as evidence:
+
+- A `## Card Quality Score` section, rendered or typed, and any table with
+  its `Part`, `Score`, `Weight` and `Details` columns. Rendering a card again
+  replaces the section and keeps the text around it byte for byte.
+- The file table under `## Files`.
+- Text copied from the index entry, which a rendered card puts between
+  `<!-- turbo-zoo:index:start -->` and `<!-- turbo-zoo:index:end -->`. The
+  entry is scored itself, so its description, attribution and revision
+  reasons count once and only for what they are.
+
+A verified `manifest.json`, `card.json` or `gate.json` speaks for itself: a
+card cannot add to what the file says. A rendered card also names what it
+read from those files, one line for each, so it scores the same on a machine
+that has not fetched the bundle.
 
 ### Scoring parts and weights
 
@@ -1228,10 +1239,10 @@ The five parts sum to `100` points (`SCORE_MAX`):
 
 | Part | Weight | Rule |
 |---|---:|---|
-| `metrics` (metrics against a named eval) | `25` | `25` points when at least one quantitative evaluation metric (`accuracy`, `f1`, `span_f1`, `conll_f1`, `macro_f1`, `micro_f1`, `las`, `uas`, `ndcg`, `ndcg@k`, `mrr`, `mrr@k`, `map`, `recall`, `recall@k`, `precision`, `spearman`, `pearson`, `roc_auc`, `auroc`, `brier`, `exact_match`) with a finite numeric score is paired with a named evaluation dataset, benchmark, or held-out split (from `manifest.json` `head_provenance`, `card.json`, YAML `model-index`, a card evaluation table, or a structured metric clause in `attribution`, `description`, or card prose). `0` points when absent or unpaired with a named evaluation. |
+| `metrics` (metrics against a named eval) | `25` | `25` points when at least one quantitative evaluation metric (`accuracy`, `f1`, `f_measure`, `span_f1`, `conll_f1`, `macro_f1`, `micro_f1`, `las`, `uas`, `ndcg`, `ndcg@k`, `mrr`, `mrr@k`, `map`, `recall`, `recall@k`, `precision`, `spearman`, `pearson`, `roc_auc`, `auroc`, `brier`, `exact_match`) with a finite numeric score is paired with a named evaluation dataset, benchmark, or held-out split (from `manifest.json` `head_provenance`, `gate.json`, `card.json`, YAML `model-index`, a card evaluation table, or a structured metric clause in `attribution`, `description`, or card prose). `0` points when absent or unpaired with a named evaluation. |
 | `licence_and_data` (licence and training data named) | `25` | `10` points when the artifact's own `license` is a non-refused SPDX identifier, `license_terms` is present, and `attribution` is non-empty whenever `Licence::requires_attribution` holds, plus up to `15` points for data provenance. For `KIND_MODEL`, `KIND_HEAD`, and `KIND_CENTROIDS`: `15` points when at least one concrete training dataset is named in `trained_on` (with non-refused `license` and `license_terms` distinct from a Hugging Face model repository or self-referential `LicenseRef-RestrictedPublic` model card) or in YAML `datasets:` / a `## Training Data` card section, with no incomplete-disclosure caveat (`does not enumerate`, `source is unconfirmed`, `states no source`); `8` points when `trained_on` names only a base checkpoint or restricted-card notice, or carries an incomplete-disclosure caveat; `0` points when no training data is named. For `KIND_DATASET` and hand-written `KIND_LEXICON` (`trained_on` empty): `15` points when `attribution` or the card names source provenance without an unconfirmed-source caveat (`8` points with a caveat, `0` points when absent). Derived `KIND_LEXICON` entries with `trained_on` follow the `trained_on` rule. |
 | `eval_receipts` (eval receipts linked) | `20` | `10` points for a pinned verification or parity file in the artifact (`reference/reference.safetensors`, `gate.json`, `receipt.json`, or `card.json` in `files[]` with SHA-256 and SHA-512 digests, or verified `manifest.json` `reference`), plus `10` points for a linked or embedded evaluation receipt (`manifest.json` `head_provenance` with commit and corpus SHA-256 digests, verified `gate.json`/`card.json`, or a card reference to `<dir>/receipt.json`, `gate.json`, `summary.json`, `trainer/recipes/records/<dir>/<file>.json`, or `analysis/eval/records/<dir>/<file>.json`). A card that links an evaluation receipt together with a pinned SHA-256 or git commit digest earns the full `20` points. `0` points otherwise. |
-| `hardware_records` (hardware records present) | `20` | `20` points when the card documents measured hardware execution on a named device or backend (`CPU`, `CUDA`, `Metal`, `Level Zero`, `NPU`, `Hailo`, or named processor/accelerator) paired with latency (`ms`, `p50`, `p99`), throughput (`rows/s`, `tokens/s`, `words/s`, `docs/s`, `qps`), device conformance (`min_cosine`, `max_abs_diff`), or a link to `benchmarks/records/<record>.json` or `benchmarks/ranges/<record>.json`. `10` points when target hardware is declared or compiled without benchmark measurements (compiled `.hef` or OpenVINO IR `.xml` in `files[]`, explicit `device_tier` on the entry, or verified `manifest.json` `artifacts[].backends`). `0` points otherwise. |
+| `hardware_records` (hardware records present) | `20` | `20` points when the card documents measured hardware execution on a named device or backend (`CPU`, `CUDA`, `Metal`, `Level Zero`, `NPU`, `Hailo`, or named processor/accelerator) paired with latency (`ms`, `p50`, `p99`), throughput (`rows/s`, `tokens/s`, `words/s`, `docs/s`, `qps`), device conformance (`min_cosine`, `max_abs_diff`), or a link to `benchmarks/records/<record>.json` or `benchmarks/ranges/<record>.json`. `10` points when target hardware is declared or compiled without benchmark measurements (compiled `.hef` or OpenVINO IR `.xml` in `files[]`, explicit `device_tier` on the entry, or verified `manifest.json` `artifacts[].backends` that name `cpu`, `cuda`, `metal`, `levelzero`, `npu` or `hailo`). `0` points otherwise. |
 | `revision_notes` (revision notes) | `10` | `10` points when the artifact has non-empty chronological `revisions` (each with a validated `YYYY-MM-DD` `date` and non-empty `reason`), or the card contains a `Revision Notes` (`Revisions`, `Revision History`, `Changelog`, `Release Notes`, `Version History`) section with at least one dated, versioned, or commit-pinned note. `0` points otherwise. |
 
 ### Viewing scores, rendering Hugging Face cards, and CI reporting
