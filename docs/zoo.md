@@ -1220,12 +1220,20 @@ verified card or bundle files (`README.md`, `manifest.json`, `card.json`,
 frontmatter is the block it opens with as given, found before anything is
 taken out of it. Three parts of a Markdown card are not read as evidence:
 
-- A `## Card Quality Score` section, rendered or typed, and any table with
-  its `Part`, `Score`, `Weight` and `Details` columns. A score marker counts
-  only on a line of its own; text after it on the same line is text. Rendering
-  a card again replaces the section and keeps the text around it byte for
-  byte, with a blank line where a section stood between two lines of text so
-  they never join into one paragraph, heading or table.
+- A `## Card Quality Score` section, rendered or typed: everything from that
+  heading to the next heading of its level or above, or to the end of the
+  card. A score marker is a comment and ends no section, so text typed under
+  the heading is the score's with or without markers, and a section of its
+  own behind it is the card's. A table with the score's `Part`, `Score`,
+  `Weight` and `Details` columns is not read either, and a score marker
+  counts only on a line of its own; text after it on the same line is text.
+  Rendering a card again replaces the section, so text typed in it goes. The
+  text around it stays byte for byte, with a blank line where a section stood
+  between two lines of text so they never join into one paragraph, heading or
+  table. The block goes before the first section after the card's title, or
+  at the end of the card, in front of a code fence that never closes. A body
+  that would open like frontmatter once a marker is out keeps a blank first
+  line, so it stays a body.
 - The file table under `## Files`.
 - Text copied from the index entry, which a rendered card puts between
   `<!-- turbo-zoo:index:start -->` and `<!-- turbo-zoo:index:end -->`. The
@@ -1235,11 +1243,15 @@ taken out of it. Three parts of a Markdown card are not read as evidence:
   the entry; markers around any other text, or left open, are comments like
   any other.
 
-An incomplete-disclosure caveat is read everywhere: in the card the entry and
-its verified files render to, and anywhere in a given card, frontmatter,
-tables, score sections and copied text included. A caveat only takes points
-away, so no marker or section can hide one, and a score that counts one says
-so in its `licence_and_data` details, which a rewritten card reads back.
+An incomplete-disclosure caveat is read in the card the entry and its verified
+files render to, and in a given card's own text: frontmatter, tables, code and
+copied index text included. A phrase counts across a line break, as a wrapped
+paragraph or a quote reads it, and a frontmatter scalar counts as YAML reads
+it (`"source\ is unconfirmed"` is `source is unconfirmed`). A score section
+is no text of the card, so a caveat typed in one is not read, and the
+`licence_and_data` details name a counted caveat in words that are none. A
+caveat goes when its text goes: take the sentence out of the card and the
+next score counts none.
 
 A verified `manifest.json`, `card.json` or `gate.json` speaks for itself: a
 card cannot add to what the file says. A rendered card also names what it

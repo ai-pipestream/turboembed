@@ -4,7 +4,7 @@ use std::fmt::Write as _;
 
 use super::hf_card::HfEvalRow;
 use super::markdown::ParsedCard;
-use super::text::{MetricFinding, is_metric_number};
+use super::text::{MetricFinding, has_incomplete_data_caveat, is_metric_number};
 use crate::index::{Artifact, Component, Kind};
 use crate::licence::Licence;
 
@@ -40,13 +40,27 @@ fn frontmatter_bounds(markdown: &str) -> Option<(usize, usize, usize)> {
 }
 
 /// Extracts leading `--- ... ---` YAML frontmatter when present, populating
-/// `card.frontmatter_datasets` and `card.frontmatter_metrics`, and returns the Markdown body.
+/// `card.frontmatter_datasets`, `card.frontmatter_metrics` and the caveat the
+/// frontmatter notes, and returns the Markdown body.
 pub(super) fn parse_frontmatter<'a>(markdown: &'a str, card: &mut ParsedCard) -> &'a str {
     let Some((yaml_start, yaml_end, body_start)) = frontmatter_bounds(markdown) else {
         return &markdown[body_offset(markdown)..];
     };
-    scan_frontmatter_yaml(&markdown[yaml_start..yaml_end], card);
+    let yaml = &markdown[yaml_start..yaml_end];
+    scan_frontmatter_yaml(yaml, card);
+    card.has_incomplete_data_caveat = has_incomplete_data_caveat(yaml)
+        || yaml.lines().any(scalar_notes_a_caveat)
+        || card.frontmatter_datasets.iter().any(|name| has_incomplete_data_caveat(name));
     &markdown[body_start..]
+}
+
+/// Whether the scalar on `line` notes an incomplete data disclosure once its
+/// quotes and escapes are read, as `name: "Web (source\ is unconfirmed)"`
+/// does. A score quotes a scalar as read, so a caveat counts as read too.
+fn scalar_notes_a_caveat(line: &str) -> bool {
+    let entry = without_yaml_comment(line).trim().trim_start_matches('-');
+    let value = entry.split_once(':').map_or(entry, |(_, value)| value);
+    [entry, value].into_iter().any(|scalar| has_incomplete_data_caveat(&unquote_yaml(scalar)))
 }
 
 /// Reads the `datasets:` and `model-index:` keys of a card's frontmatter.

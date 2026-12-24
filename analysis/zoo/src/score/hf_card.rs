@@ -4,13 +4,13 @@
 use std::fmt::Write as _;
 
 use super::bundle::{ManifestEvidence, RecipeEvidence};
-use super::frontmatter::{body_offset, opens_with_frontmatter, write_frontmatter};
+use super::frontmatter::{body_offset, write_frontmatter};
 use super::index_block::{
     evaluation, hardware_targets, index_eval_rows, index_text, licence_and_data, overview, pinned_reference, revisions,
     write_index_block,
 };
 use super::rendered::EvidenceLine;
-use super::strip::strip_score_sections;
+use super::strip::body_without_score_sections;
 use super::structure::{LineKind, lines};
 use super::text::MetricFinding;
 use super::{CardEvidence, CardQualityScore, SCORE_MARKER_END, SCORE_MARKER_START};
@@ -106,7 +106,7 @@ pub fn upsert_score_section_with(
     let combined = CardEvidence { card_markdown: Some(existing_markdown), from_cache: false, ..*evidence };
     let score = artifact.card_quality_score_with(&combined);
     let (front, body) = existing_markdown.split_at(body_offset(existing_markdown));
-    let merged = splice_score_block(front, &strip_score_sections(body), &render_score_section(&score));
+    let merged = splice_score_block(front, &body_without_score_sections(front, body), &render_score_section(&score));
     (score, merged)
 }
 
@@ -307,14 +307,11 @@ fn write_files_section(out: &mut String, artifact: &Artifact) {
 }
 
 /// Puts `score_block` into the card whose frontmatter, as read before any
-/// score section was taken out, is `front` and whose body is `body`. A card
-/// with no frontmatter whose body opens like frontmatter gets the block
-/// first, so that body is never read as frontmatter once the card is read
-/// again; any other card gets it where [`insertion_point`] says.
+/// score section was taken out, is `front` and whose body is `body`, where
+/// [`insertion_point`] says. The section under the block's heading is the
+/// score's, so the block never stands in front of text that is read.
 fn splice_score_block(front: &str, body: &str, score_block: &str) -> String {
-    let opens_like_frontmatter = front.trim_start_matches('\u{feff}').is_empty()
-        && opens_with_frontmatter(body.trim_start_matches(['\r', '\n']));
-    let at = if opens_like_frontmatter { 0 } else { insertion_point(body) };
+    let at = insertion_point(body);
     let tail = body[at..].trim_start_matches(['\r', '\n']);
     let mut out = String::with_capacity(front.len() + body.len() + score_block.len() + 4);
     out.push_str(front);
@@ -338,7 +335,9 @@ fn splice_score_block(front: &str, body: &str, score_block: &str) -> String {
 
 /// Where the score block goes in `body`: before the first section after the
 /// card's title. A card with no such section gets it at the end, but not
-/// inside a code fence that never closes.
+/// inside a code fence that never closes. Either way a heading of the
+/// block's level or above, that fence or nothing comes after it, which is
+/// where a score section ends.
 fn insertion_point(body: &str) -> usize {
     let mut pos = 0;
     let mut open_fence_at = None;

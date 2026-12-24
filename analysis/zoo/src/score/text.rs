@@ -426,15 +426,15 @@ fn has_milliseconds(lower: &str) -> bool {
     })
 }
 
-/// A phrase that notes an incomplete data disclosure. A score that counts a
-/// caveat says it with this phrase, so a card written with that score reads
-/// the same caveat back even when the text that noted it is gone.
-pub(super) const UNCONFIRMED_SOURCE: &str = "source is unconfirmed";
-
-/// Whether `text` says its training or source data is not fully known.
+/// Whether `text` says its training or source data is not fully known. A
+/// phrase counts across a line break too, as a wrapped paragraph or a quote
+/// (`>`) reads it.
 pub(super) fn has_incomplete_data_caveat(text: &str) -> bool {
-    let lower = text.to_ascii_lowercase();
-    lower.contains("does not enumerate") || lower.contains(UNCONFIRMED_SOURCE) || lower.contains("states no source")
+    let quote_mark = |c: char| c == '>' || c.is_whitespace();
+    let words: Vec<&str> =
+        text.lines().flat_map(|line| line.trim_start_matches(quote_mark).split_whitespace()).collect();
+    let lower = words.join(" ").to_ascii_lowercase();
+    ["does not enumerate", "source is unconfirmed", "states no source"].iter().any(|phrase| lower.contains(phrase))
 }
 
 pub(super) fn has_iso_date(s: &str) -> bool {

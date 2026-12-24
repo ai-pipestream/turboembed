@@ -4,7 +4,7 @@ use super::bundle::{ManifestEvidence, RecipeEvidence};
 use super::hf_card::{HfCardOptions, draft_card};
 use super::index_block::IndexText;
 use super::markdown::ParsedCard;
-use super::text::{UNCONFIRMED_SOURCE, has_incomplete_data_caveat, scan_prose_metric};
+use super::text::{has_incomplete_data_caveat, scan_prose_metric};
 use super::{
     CardEvidence, CardQualityScore, CardScorePart, EVAL_RECEIPTS_WEIGHT, HARDWARE_RECORDS_WEIGHT,
     LICENCE_AND_DATA_WEIGHT, METRICS_WEIGHT, RECIPE_CARD, RECIPE_GATE, REVISION_NOTES_WEIGHT, SCORE_MAX, ScorePartId,
@@ -25,7 +25,8 @@ pub(super) fn evaluate(artifact: &Artifact, evidence: &CardEvidence<'_>) -> Card
         .unwrap_or_default();
     let (manifest, recipe) = bundle_evidence(artifact, evidence, &card);
     // The card the entry and its verified files render to notes a caveat
-    // whether or not a card was given, and a given card cannot unsay it.
+    // whether or not a card was given, and a given card cannot unsay it. A
+    // given card notes one in its own text, never in a score section.
     let rendered = draft_card(artifact, &HfCardOptions { evidence: *evidence, ..Default::default() });
     let caveat = has_incomplete_data_caveat(&rendered) || card.has_incomplete_data_caveat;
 
@@ -94,8 +95,8 @@ fn score_metrics(
 }
 
 /// `caveat` tells whether the card the entry renders to, or the card given,
-/// notes an incomplete data disclosure. A score that counts one names it in
-/// words a card reads back as a caveat.
+/// notes an incomplete data disclosure. A score that counts one says so in
+/// words that are no caveat themselves.
 fn score_licence_and_data(artifact: &Artifact, card: &ParsedCard, caveat: bool) -> CardScorePart {
     const OWN_LICENCE_PTS: u8 = 10;
 
@@ -122,7 +123,7 @@ fn score_licence_and_data(artifact: &Artifact, card: &ParsedCard, caveat: bool) 
     } else {
         "missing or refused artifact licence/attribution".to_owned()
     };
-    let caveat_note = if caveat { format!("; disclosure incomplete, {UNCONFIRMED_SOURCE}") } else { String::new() };
+    let caveat_note = if caveat { "; data disclosure noted as incomplete" } else { "" };
     part(ScorePartId::LicenceAndData, earned, format!("{lic_note}; {data_note}{caveat_note}"))
 }
 

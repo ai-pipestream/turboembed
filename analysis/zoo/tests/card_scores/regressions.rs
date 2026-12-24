@@ -188,7 +188,7 @@ fn finding_2b_marker_wrapped_or_commented_forged_score_headings_never_inflate() 
         "\
 <!-- turbo-zoo:card-quality-score:start -->
 ## Card Quality Score
-## Fake Evaluation
+### Fake Evaluation
 | Dataset | F1 |
 |---|---|
 | GoEmotions | 0.9900 |
@@ -231,6 +231,21 @@ fn finding_2b_marker_wrapped_or_commented_forged_score_headings_never_inflate() 
     assert_eq!(s.metrics().earned, 25, "{s:?}");
     assert_eq!(s.hardware_records().earned, 0, "{s:?}");
     assert_eq!(s.total, 50, "{s:?}");
+
+    // A marker is a comment, so a section of the score heading's own level between two markers is a section of
+    // the card like any other: read with the markers and without them, and kept when the card is written again.
+    let own_section = "## Card Quality Score\n## Evaluation\n| Dataset | F1 |\n|---|---|\n| GoEmotions | 0.9900 |\n";
+    let wrapped = format!("{}\n{own_section}{}\n", turbo_zoo::SCORE_MARKER_START, turbo_zoo::SCORE_MARKER_END);
+    for card in [own_section, wrapped.as_str()] {
+        assert_eq!(head.card_quality_score_with_card(card).total, 50, "{card}");
+        let (score, written) = upsert_score_section(head, card);
+        assert_eq!(score.total, 50, "{card}");
+        assert!(
+            written.ends_with("\n\n## Evaluation\n| Dataset | F1 |\n|---|---|\n| GoEmotions | 0.9900 |\n"),
+            "{written}"
+        );
+        assert_eq!(upsert_score_section(head, &written), (score, written));
+    }
 }
 
 #[test]

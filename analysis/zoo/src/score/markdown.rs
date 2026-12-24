@@ -21,9 +21,10 @@ pub(super) struct ParsedCard {
     pub has_unpaired_metric: bool,
     pub frontmatter_datasets: Vec<String>,
     pub has_training_data_section: bool,
-    /// Whether the card says anywhere, score sections and copied index text
-    /// included, that its data disclosure is incomplete. A caveat takes
-    /// points away, so no marker or section can hide one.
+    /// Whether the card's frontmatter or its text, copied index text
+    /// included, says that its data disclosure is incomplete. A score
+    /// section is no text of the card: what stands in one goes when the card
+    /// is written again, so a caveat in one is never read back.
     pub has_incomplete_data_caveat: bool,
     pub receipt_links: Vec<String>,
     pub receipt_has_digest: bool,
@@ -39,9 +40,9 @@ impl ParsedCard {
     /// given, before score sections come out of the body; `index` is the
     /// text a card rendered for the artifact copies from its index entry.
     pub fn parse(raw_markdown: &str, known_datasets: &[&str], index: &IndexText) -> Self {
-        let mut card =
-            ParsedCard { has_incomplete_data_caveat: has_incomplete_data_caveat(raw_markdown), ..Default::default() };
+        let mut card = ParsedCard::default();
         let body = strip_score_sections(parse_frontmatter(raw_markdown, &mut card));
+        card.has_incomplete_data_caveat |= has_incomplete_data_caveat(&body);
         let fm_owned = card.frontmatter_datasets.clone();
         let mut all_datasets: Vec<&str> = known_datasets.to_vec();
         all_datasets.extend(fm_owned.iter().map(String::as_str));

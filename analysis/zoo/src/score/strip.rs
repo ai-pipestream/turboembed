@@ -1,6 +1,6 @@
 //! Removal of rendered or typed `Card Quality Score` sections from a card.
 
-use super::frontmatter::body_offset;
+use super::frontmatter::{body_offset, opens_with_frontmatter};
 use super::structure::{Line, LineKind, is_score_table_header, is_separator_row, lines};
 use super::text::normalize_words;
 use super::{SCORE_MARKER_END, SCORE_MARKER_START};
@@ -22,14 +22,26 @@ pub(super) fn strip_html_comments_inline(s: &str) -> String {
     out
 }
 
-/// Removes every `Card Quality Score` section from `markdown`: a rendered
-/// block between its markers, a section typed under such a heading, and a
-/// table with the score's own header row. The frontmatter is read once, from
-/// `markdown` as given, and left as it is; fenced code and any text after a
-/// rendered block are kept too.
+/// Removes every `Card Quality Score` section from `markdown`: the section
+/// under such a heading, rendered or typed, a marker on a line of its own,
+/// and a table with the score's own header row. The frontmatter is read once,
+/// from `markdown` as given, and left as it is; fenced code is kept too. The
+/// card that comes back reads as the same frontmatter and body.
 pub fn strip_rendered_score_section(markdown: &str) -> String {
     let (frontmatter, body) = markdown.split_at(body_offset(markdown));
-    format!("{frontmatter}{}", strip_score_sections(body))
+    format!("{frontmatter}{}", body_without_score_sections(frontmatter, body))
+}
+
+/// `body` without its score sections, as it goes back behind `frontmatter`.
+/// A body that would open like frontmatter, behind none, gets a blank first
+/// line: frontmatter is what a card opens with, so the body stays a body
+/// when the card is read again.
+pub(super) fn body_without_score_sections(frontmatter: &str, body: &str) -> String {
+    let stripped = strip_score_sections(body);
+    if frontmatter.trim_start_matches('\u{feff}').is_empty() && opens_with_frontmatter(&stripped) {
+        return format!("\n{stripped}");
+    }
+    stripped
 }
 
 /// Removes every score section from `body`, a card without its frontmatter.
@@ -60,10 +72,8 @@ pub(super) fn strip_score_sections(body: &str) -> String {
 fn section_end(lines: &[Line<'_>], at: usize) -> Option<usize> {
     let line = &lines[at];
     if let Some(level) = score_heading_level(line) {
-        Some(typed_section_end(lines, at, level))
-    } else if is_start_marker(line) {
-        Some(rendered_block_end(lines, at).map_or(at + 1, |end| end + 1))
-    } else if is_end_marker(line) {
+        Some(heading_section_end(lines, at, level))
+    } else if is_marker(line) {
         Some(at + 1)
     } else {
         score_table_end(lines, at)
@@ -76,12 +86,9 @@ fn ends_in_text(out: &str) -> bool {
     without_break.rsplit('\n').next().is_some_and(|last| !last.trim().is_empty())
 }
 
-fn is_start_marker(line: &Line<'_>) -> bool {
-    line.text() == Some(SCORE_MARKER_START)
-}
-
-fn is_end_marker(line: &Line<'_>) -> bool {
-    line.text() == Some(SCORE_MARKER_END)
+/// Whether `line` is a score marker on a line of its own.
+fn is_marker(line: &Line<'_>) -> bool {
+    matches!(line.text(), Some(SCORE_MARKER_START | SCORE_MARKER_END))
 }
 
 /// The level of a heading that names a score section. A document title that
@@ -96,31 +103,20 @@ fn score_heading_level(line: &Line<'_>) -> Option<usize> {
     named.then_some(*level)
 }
 
-/// The line of the end marker that closes the rendered block opened at
-/// `start`. A start marker with no score heading under it, or with another
-/// start marker before the end, opens no block.
-fn rendered_block_end(lines: &[Line<'_>], start: usize) -> Option<usize> {
-    let first = (start + 1..lines.len()).find(|&i| !lines[i].raw.trim().is_empty())?;
-    score_heading_level(&lines[first])?;
-    let next = (first..lines.len()).find(|&i| is_start_marker(&lines[i]) || is_end_marker(&lines[i]))?;
-    is_end_marker(&lines[next]).then_some(next)
-}
-
-/// The end of the score section typed under the heading at `start`: the next
-/// heading of its level or above (any heading, under a document title), a
-/// marker, or the end of the card. An end marker belongs to the section.
-fn typed_section_end(lines: &[Line<'_>], start: usize, level: usize) -> usize {
+/// The end of the score section under the heading at `start`: the next
+/// heading of its level or above (any heading, under a document title), or
+/// the end of the card. A marker ends no section, because a comment closes
+/// no heading: what stands under a score heading is the score's, with or
+/// without markers. A code fence that never closes is the one thing left at
+/// the end of the card. No heading can follow it and code is no evidence, so
+/// the block a card gets in front of such a fence takes none of it along.
+fn heading_section_end(lines: &[Line<'_>], start: usize, level: usize) -> usize {
     let ends_at = if level == 1 { 6 } else { level };
-    for (i, line) in lines.iter().enumerate().skip(start + 1) {
-        if is_end_marker(line) {
-            return i + 1;
-        }
-        let closes = matches!(line.kind, LineKind::Heading { level, .. } if level <= ends_at);
-        if closes || is_start_marker(line) || score_heading_level(line).is_some() {
-            return i;
-        }
-    }
-    lines.len()
+    let open_fence = |line: &Line<'_>| line.kind == LineKind::Fenced { open: true };
+    let text_end = lines.iter().rposition(|line| !open_fence(line)).map_or(0, |last| last + 1);
+    (start + 1..text_end)
+        .find(|&i| matches!(lines[i].kind, LineKind::Heading { level, .. } if level <= ends_at))
+        .unwrap_or(text_end)
 }
 
 /// The end of the score table whose header is at `start`, if one is there.
