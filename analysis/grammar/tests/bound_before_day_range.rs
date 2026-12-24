@@ -220,3 +220,53 @@ fn timed_days_after_the_bound_leave_it_its_day() {
         assert_eq!(rows(&annotator, text)[0], rows(&annotator, "after 3pm, monday")[0], "{text}");
     }
 }
+
+/// The before-sign bound gives the range its first day back like a
+/// relation word. The `=` sign and the article form are not bounds on
+/// this grammar: the time and the whole range stand exactly as each
+/// reads alone.
+#[test]
+fn sign_and_article_forms_read_as_they_do_alone() {
+    for annotator in english() {
+        let text = "< 3pm, july 1 to july 5";
+        assert_eq!(rows(&annotator, text), bound_then_range(&annotator, "< 3pm", "july 1 to july 5"), "{text}");
+        for text in ["= 3pm, july 1 to july 5", "after the 3pm, july 1 to july 5"] {
+            let (bound, range) = text.split_once(", ").unwrap();
+            assert_eq!(rows(&annotator, text), bound_then_range(&annotator, bound, range), "{text}");
+        }
+    }
+}
+
+/// The bound keeps only its time inside a larger sentence, and several
+/// bounds and ranges pair up in one line, each beside its own range.
+#[test]
+fn a_bound_inside_a_sentence_and_several_bounds_keep_their_ranges() {
+    for annotator in english() {
+        let text = "meet after 3pm, july 1 to july 5 please";
+        assert_eq!(rows(&annotator, text), bound_then_range(&annotator, "after 3pm", "july 1 to july 5"), "{text}");
+        let text = "after 3pm, july 1 to july 5 and before 5pm, july 10 to july 12";
+        let mut expected = bound_then_range(&annotator, "after 3pm", "july 1 to july 5");
+        expected.extend(bound_then_range(&annotator, "before 5pm", "july 10 to july 12"));
+        assert_eq!(rows(&annotator, text), expected, "{text}");
+    }
+}
+
+/// A weekday range and a year after the range stay whole, and the bound
+/// still gives its day back. A valid comma date-time on a weekday with
+/// no range after it keeps its date.
+#[test]
+fn weekday_ranges_a_year_and_a_date_time_control_hold() {
+    for annotator in english() {
+        let text = "since 3pm, monday to friday";
+        assert_eq!(rows(&annotator, text), bound_then_range(&annotator, "since 3pm", "monday to friday"), "{text}");
+        let text = "after 3pm, july 1 to july 5, 2026";
+        assert_eq!(
+            rows(&annotator, text),
+            bound_then_range(&annotator, "after 3pm", "july 1 to july 5, 2026"),
+            "{text}"
+        );
+        let alone = rows(&annotator, "after 3pm, monday");
+        assert_eq!(alone.len(), 1);
+        assert_eq!(alone[0].0, "after 3pm, monday");
+    }
+}

@@ -87,6 +87,15 @@ pub(crate) fn range_head(range: TimeValue, reading: TimeValue) -> RangeHead {
     RangeHead::Rest(rest)
 }
 
+/// Whether `range` is a range of whole days with no modifier, the only
+/// reading that can take its first day back from a bound.
+pub(crate) fn is_day_range(range: TimeValue) -> bool {
+    let TimeValue::Range { range: Range::Between { start, end, .. }, modifier } = range else {
+        return false;
+    };
+    modifier.is_none() && whole_day(start) && whole_day(end)
+}
+
 fn whole_day(point: Point) -> bool {
     point.date.is_day() && point.time == TimeOfDay::None && point.shift.is_zero()
 }

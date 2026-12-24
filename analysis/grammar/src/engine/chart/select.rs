@@ -1,6 +1,6 @@
 use super::*;
 use crate::engine::lexer::Lexeme;
-use crate::time::range_tail::{RangeHead, RangeTail, range_head, range_tail};
+use crate::time::range_tail::{RangeHead, RangeTail, is_day_range, range_head, range_tail};
 use turbo_analysis::Span;
 
 impl Parser {
@@ -256,7 +256,21 @@ fn cut_range_tails(nodes: &[Node], lex: &[Lexeme], times: &Interned, cands: &mut
 /// bound or a range the grammar reserved ([`Grammar::reserve_time`]) is
 /// left as it is.
 fn yield_range_heads(nodes: &[Node], lex: &[Lexeme], times: &Interned, taken: &[bool], cands: &mut Vec<Cand>) {
+    // Only a day range takes its first day back, and it starts inside the
+    // bound's reading, so each bound looks only at the day ranges that
+    // start there. A long document holds many candidates and few day
+    // ranges.
+    let mut ranges: Vec<(u32, usize)> = (0..cands.len())
+        .filter(|&j| !cands[j].reserved && cands[j].id != NONE)
+        .filter(|&j| times.get(&cands[j].value).is_some_and(is_day_range))
+        .map(|j| (nodes[cands[j].id as usize].start, j))
+        .collect();
+    if ranges.is_empty() {
+        return;
+    }
+    ranges.sort_unstable();
     let extent = |c: &Cand| c.first as usize..lex.partition_point(|l| l.start < c.end);
+    let mut found = Vec::new();
     let mut dropped = false;
     for i in 0..cands.len() {
         let bound = cands[i];
@@ -266,7 +280,15 @@ fn yield_range_heads(nodes: &[Node], lex: &[Lexeme], times: &Interned, taken: &[
         let Some(value) = times.get(&bound.value) else { continue };
         let reading = &nodes[bound.id as usize];
         let inside = extent(&bound);
-        for j in 0..cands.len() {
+        let from = ranges.partition_point(|&(start, _)| start <= bound.first);
+        let to = ranges.partition_point(|&(start, _)| start < reading.end).max(from);
+        found.clear();
+        found.extend(ranges[from..to].iter().map(|&(_, j)| j));
+        // The first range in candidate order settles the bound.
+        found.sort_unstable();
+        for &j in &found {
+            #[cfg(test)]
+            tests::HEAD_LOOKS.set(tests::HEAD_LOOKS.get() + 1);
             let whole = cands[j];
             if whole.reserved {
                 continue;
@@ -358,4 +380,38 @@ fn yield_to_endpoint_readings(chart: &Chart, times: &Interned, candidates: &mut 
         }
     }
     candidates.retain(|c| c.id != NONE);
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use crate::TimeAnnotator;
+    use turbo_analysis::ViewId;
+
+    thread_local! {
+        /// Day ranges that `yield_range_heads` looked at on this thread.
+        pub(super) static HEAD_LOOKS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    /// The mentions in `lines` copies of one line, and the day ranges
+    /// the range-head step looked at for them.
+    fn head_looks(lines: usize) -> (usize, usize) {
+        let line = "monday to friday at 5pm, > 2016 and 14 july. after 3pm, july 1 to july 5.\n";
+        HEAD_LOOKS.set(0);
+        let times = TimeAnnotator::english().find(&line.repeat(lines), ViewId::SOURCE, None);
+        (times.spans.len(), HEAD_LOOKS.get())
+    }
+
+    /// A bound looks only at the day ranges that start inside its
+    /// reading, so the work grows with the document, not with its square.
+    #[test]
+    fn a_bound_looks_only_at_the_day_ranges_inside_it() {
+        let (one, _) = head_looks(1);
+        let (short, short_looks) = head_looks(100);
+        let (long, long_looks) = head_looks(400);
+        assert_eq!((short, long), (100 * one, 400 * one));
+        assert!(short_looks > 0 && long_looks > 0, "{short_looks} head looks for 100 lines, {long_looks} for 400");
+        assert!(long_looks <= 4 * short_looks, "{short_looks} head looks for 100 lines, {long_looks} for 400");
+    }
 }
