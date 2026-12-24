@@ -30,18 +30,49 @@ const ALSO_A_WORD: &[&str] = &["franco", "marco", "peso"];
 /// The words that go on after a measure: the prepositions and
 /// conjunctions of Spanish and the `x` of a size (`15 mi al norte`, `15
 /// mi por hora`, `15 mi y 300 ft`), the words that say when, where or
-/// how often (`15 mi hoy`, `15 mi antes del lunes`, `15 mi cada día`,
-/// `15 mi diarias`, `15 mi ida y vuelta`), and what describes a length
-/// (`15 mi cuadradas`, `15 mi náuticas`, `15 mi aprox`). Written
-/// lowercase with accents folded.
+/// how often (`15 mi hoy`, `15 mi mañana`, `15 mi sábado`, `15 mi
+/// enero`, `15 mi cada día`, `15 mi ida y vuelta`), and what describes
+/// a length (`15 mi cuadrada`, `15 mi aprox`, `15 mi extra`). The ones
+/// that end in `s` (`antes`, `después`, `más`, `diarias`, `lunes`) need
+/// no place here: [`ONE_IN_S`]. Written lowercase with accents folded,
+/// as the lexer writes a word: it keeps the `ñ`.
 #[rustfmt::skip]
 const AFTER_MEASURE: &[&str] = &[
-    "a", "al", "alrededor", "ante", "antes", "aprox", "aproximadamente", "aunque", "ayer", "bajo", "cada", "como",
-    "con", "contra", "cuadrada", "cuadradas", "cuadrado", "cuadrados", "cuando", "cubica", "cubicas", "cubico",
-    "cubicos", "de", "del", "dentro", "desde", "despues", "diarias", "diarios", "donde", "durante", "e", "en",
-    "entre", "excepto", "fuera", "hacia", "hasta", "hoy", "ida", "mas", "mediante", "menos", "mientras", "nautica",
-    "nauticas", "ni", "o", "para", "pero", "por", "porque", "que", "salvo", "segun", "si", "sin", "sobre",
-    "terrestre", "terrestres", "todas", "todos", "tras", "u", "x", "y", "ya",
+    "a", "abril", "agosto", "ahora", "al", "alrededor", "anoche", "ante", "anteayer", "aprox", "aproximadamente",
+    "aunque", "ayer", "bajo", "cada", "como", "con", "contra", "cuadrada", "cuadrado", "cuando", "cubica", "cubico",
+    "de", "del", "dentro", "desde", "diciembre", "domingo", "donde", "durante", "e", "en", "enero", "entre",
+    "excepto", "extra", "febrero", "fuera", "hacia", "hasta", "hoy", "ida", "julio", "junio", "luego", "mañana",
+    "marzo", "mayo", "mediante", "nautica", "ni", "noviembre", "o", "octubre", "para", "pero", "por", "porque",
+    "que", "sabado", "salvo", "segun", "septiembre", "setiembre", "si", "sin", "sobre", "terrestre", "u", "x", "y",
+    "ya",
+];
+
+/// The words the possessive never stands before, so a `mi` before one
+/// is the mile: the articles (`15 mi el lunes`, `15 mi la semana
+/// pasada`), the demonstratives (`15 mi esta semana`), the other
+/// possessives, `no`, the pronouns before a verb (`15 mi te separan`),
+/// the forms of `ser` and `equivaler` and the verbs of a way still to
+/// go (`15 mi son 24 km`, `15 mi quedan`) and the counts from two to ten
+/// (`15 mi cuatro veces`). Those that end in `s` (`los`, `estas`, `sus`,
+/// `es`, `tres`) need no place here: [`ONE_IN_S`].
+#[rustfmt::skip]
+const NEVER_POSSESSED: &[&str] = &[
+    "aquel", "aquella", "aquello", "cinco", "cuatro", "diez", "el", "equivale", "equivalen", "era", "eran", "esa",
+    "ese", "eso", "esta", "este", "esto", "faltan", "fue", "fueron", "la", "le", "lo", "me", "no", "nueve", "ocho",
+    "quedan", "se", "separan", "siete", "son", "su", "te", "tu", "un", "una",
+];
+
+/// `mi` is the possessive of one thing and more than one take `mis`, so
+/// a `mi` before a word that ends in `s` is the mile (`15 mi totales`,
+/// `15 mi recorridas`, `15 mi antes del lunes`), unless the word names
+/// one thing all the same. These do: `en 2015 mi país`, `el 15 mi
+/// cumpleaños`. A weekday is left out, since it says when (`15 mi
+/// lunes`), and any other singular reads the mile, as it did.
+#[rustfmt::skip]
+const ONE_IN_S: &[&str] = &[
+    "analisis", "autobus", "bus", "campus", "compas", "crisis", "cumpleaños", "dios", "dosis", "enfasis", "estres",
+    "frances", "gas", "hipotesis", "ingles", "interes", "jesus", "mes", "pais", "paraguas", "tenis", "tesis", "tos",
+    "virus",
 ];
 
 /// The second words of the Latin phrases Spanish writes with `in`: `in
@@ -54,9 +85,11 @@ const LATIN_AFTER_IN: &[&str] = &[
 
 /// Whether the `mi` or `in` at lexeme `at` is the Spanish word and no
 /// unit, so the number before it is no amount. `mi` is the possessive
-/// before a word on its line that goes on after no measure
-/// ([`AFTER_MEASURE`]): `en 2015 mi familia`, `el 15 mi hermana`. `in`
-/// opens a Latin phrase before one of [`LATIN_AFTER_IN`] (`15 in
+/// before a word on its line (`en 2015 mi familia`, `el 15 mi
+/// hermana`), unless that word goes on after a measure
+/// ([`AFTER_MEASURE`]), is one the possessive never stands before
+/// ([`NEVER_POSSESSED`]) or ends in the `s` of a plural ([`ONE_IN_S`]).
+/// `in` opens a Latin phrase before one of [`LATIN_AFTER_IN`] (`15 in
 /// situ`); before any other word it is the inch of a listing (`broca
 /// 1/4 in acero`).
 pub(crate) fn is_word_not_unit(c: &Ctx<'_>, at: usize) -> bool {
@@ -66,8 +99,13 @@ pub(crate) fn is_word_not_unit(c: &Ctx<'_>, at: usize) -> bool {
         && !c.text[c.lexeme(at).end as usize..c.lexeme(next).start as usize]
             .chars()
             .any(|c| turbo_unicode::whitespace::is_line_break(c as u32));
+    let after_mile = |word: &str| {
+        AFTER_MEASURE.contains(&word)
+            || NEVER_POSSESSED.contains(&word)
+            || word.ends_with('s') && !ONE_IN_S.contains(&word)
+    };
     match c.word(at) {
-        "mi" => word_follows && !AFTER_MEASURE.contains(&c.word(next)),
+        "mi" => word_follows && !after_mile(c.word(next)),
         "in" => word_follows && LATIN_AFTER_IN.contains(&c.word(next)),
         _ => false,
     }

@@ -266,6 +266,54 @@ fn mi_and_in_before_a_word_are_no_amounts() {
                 (&["15 mi|15 mi", "cada día|P1D"], "correr"),
                 &["cada día|None|P1D"],
             ),
+            // Nor does an article, a demonstrative, a verb, a day or a
+            // plural follow the possessive, so the mile stays before one.
+            (
+                "corrí 15 mi el lunes",
+                (&["15 mi|Eq|15 mi", "lunes|Range|XXXX-WXX-1"], "corrí"),
+                (&["15 mi|15 mi", "lunes|XXXX-WXX-1"], "corrí"),
+                &["lunes|None|XXXX-WXX-1"],
+            ),
+            (
+                "15 mi la semana pasada",
+                (&["15 mi|Eq|15 mi", "la semana pasada|Range|2026-W28"], ""),
+                (&["15 mi|15 mi", "la semana pasada|2026-W28"], ""),
+                &["la semana pasada|None|2026-W28"],
+            ),
+            (
+                "15 mi mañana",
+                (&["15 mi|Eq|15 mi", "mañana|Range|2026-07-15"], ""),
+                (&["15 mi|15 mi", "mañana|2026-07-15"], ""),
+                &["mañana|None|2026-07-15"],
+            ),
+            (
+                "15 mi son 24 km",
+                (&["15 mi|Eq|15 mi", "24 km|Eq|24 km"], ""),
+                (&["15 mi|15 mi", "24 km|24 km"], ""),
+                &[],
+            ),
+            (
+                "> 15 mi el lunes",
+                (&["> 15 mi|Gt|15 mi", "lunes|Range|XXXX-WXX-1"], ""),
+                (&["15 mi|15 mi", "lunes|XXXX-WXX-1"], ""),
+                &["lunes|None|XXXX-WXX-1"],
+            ),
+            ("15 mi totales", (&["15 mi|Eq|15 mi"], "totales"), (&["15 mi|15 mi"], "totales"), &[]),
+            ("15 mi tres veces", (&["15 mi|Eq|15 mi"], "tres veces"), (&["15 mi|15 mi"], "tres veces"), &[]),
+            // One thing that ends in `s` keeps the possessive, and the day
+            // before it.
+            (
+                "en 2015 mi país cambió",
+                (&["2015|Range|2015"], "país cambió"),
+                (&["2015|2015"], "país cambió"),
+                &["2015|None|2015"],
+            ),
+            (
+                "3 días después del 15 mi país cambia",
+                (&["3 días después del 15|Range|2026-07-18"], "país cambia"),
+                (&["3 días después del 15|2026-07-18"], "país cambia"),
+                &["3 días después del 15|None|2026-07-18"],
+            ),
             ("pagar 15 in", (&["15 in|Eq|15 in"], "pagar"), (&["15 in|15 in"], "pagar"), &[]),
             // A listing writes the inch before a noun.
             ("monitor 27 in curvo", (&["27 in|Eq|27 in"], "monitor curvo"), (&["27 in|27 in"], "monitor curvo"), &[]),

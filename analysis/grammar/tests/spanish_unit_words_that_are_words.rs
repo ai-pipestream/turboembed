@@ -140,6 +140,84 @@ fn mi_is_the_mile_before_a_phrase_that_says_when_or_how() {
     }
 }
 
+/// The possessive stands before no article, demonstrative, other
+/// possessive, `no`, pronoun before a verb, form of `ser` or
+/// `equivaler`, verb of a way still to go, or count of two to ten, so
+/// `mi` before one is the mile.
+#[test]
+fn mi_is_the_mile_before_a_word_the_possessive_never_stands_before() {
+    #[rustfmt::skip]
+    let words = [
+        "el", "la", "los", "las", "un", "una", "unos", "unas", "lo",
+        "este", "esta", "esto", "estos", "estas", "ese", "esa", "eso", "esos", "esas",
+        "aquel", "aquella", "aquello", "aquellos", "aquellas",
+        "mis", "tu", "tus", "su", "sus", "no", "me", "te", "se", "nos", "le", "les",
+        "es", "son", "fue", "fueron", "era", "eran", "equivale", "equivalen", "faltan", "quedan", "separan",
+        "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez",
+    ];
+    for word in words {
+        let text = format!("recorrió 15 mi {word} casa");
+        assert_eq!(quantities(&text), [("15 mi", 15.0, MILE)], "{text}");
+    }
+    let km = |n| Unit::Length(if n == 0 { Length::Mile } else { Length::Kilometer });
+    assert_eq!(quantities("15 mi son 24 km"), [("15 mi", 15.0, km(0)), ("24 km", 24.0, km(1))]);
+    assert_eq!(quantities("100 mi equivalen a 160 km"), [("100 mi", 100.0, km(0)), ("160 km", 160.0, km(1))]);
+    for text in ["corrí 15 mi el lunes", "15 mi la semana pasada", "15 mi esta semana", "15 mi este mes"] {
+        assert_eq!(quantities(text), [("15 mi", 15.0, MILE)], "{text}");
+    }
+    for text in ["15 mi tres veces", "15 mi cuatro veces", "15 mi no es mucho", "solo 15 mi te separan"] {
+        assert_eq!(quantities(text), [("15 mi", 15.0, MILE)], "{text}");
+    }
+}
+
+/// `mi` is the possessive of one thing, and more than one take `mis`.
+/// So `mi` before a plural is the mile.
+#[test]
+fn mi_is_the_mile_before_a_plural() {
+    #[rustfmt::skip]
+    let words = [
+        "totales", "recorridas", "seguidas", "restantes", "lineales", "semanales", "mensuales", "anuales",
+        "completas", "exactas", "millas", "kilómetros", "veces", "varias", "muchos",
+    ];
+    for word in words {
+        let text = format!("recorrió 15 mi {word}");
+        assert_eq!(quantities(&text), [("15 mi", 15.0, MILE)], "{text}");
+    }
+}
+
+/// A word that ends in `s` and names one thing keeps the possessive:
+/// `en 2015 mi país`, `el 15 mi cumpleaños`.
+#[test]
+fn mi_before_a_singular_that_ends_in_s_is_the_possessive() {
+    #[rustfmt::skip]
+    let words = [
+        "análisis", "autobús", "bus", "campus", "compás", "crisis", "cumpleaños", "dios", "dosis", "énfasis",
+        "estrés", "francés", "gas", "hipótesis", "inglés", "interés", "Jesús", "mes", "país", "paraguas",
+        "tenis", "tesis", "tos", "virus",
+    ];
+    for word in words {
+        let text = format!("en 2015 mi {word} cambió");
+        assert_eq!(quantities(&text), [], "{text}");
+    }
+}
+
+/// A word that says when stands after the mile: a day (`mañana`,
+/// `anoche`, `el` before it or not), a weekday or a month.
+#[test]
+fn mi_is_the_mile_before_a_day_or_a_month() {
+    #[rustfmt::skip]
+    let words = [
+        "ahora", "anoche", "anteayer", "luego", "mañana",
+        "lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo",
+        "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "setiembre",
+        "octubre", "noviembre", "diciembre",
+    ];
+    for word in words {
+        let text = format!("correr 15 mi {word}");
+        assert_eq!(quantities(&text), [("15 mi", 15.0, MILE)], "{text}");
+    }
+}
+
 /// So does a word that describes the length. The masculine forms make
 /// the area and the volume the unit rules read.
 #[test]
@@ -147,6 +225,7 @@ fn mi_is_the_mile_before_a_word_that_describes_a_length() {
     for word in [
         "aprox",
         "aproximadamente",
+        "extra",
         "cuadrada",
         "cuadradas",
         "cúbica",
