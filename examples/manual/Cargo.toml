@@ -60,6 +60,10 @@ name = "tokens"
 path = "../../manual/examples/tokens.rs"
 
 [[example]]
+name = "stream"
+path = "../../manual/examples/stream.rs"
+
+[[example]]
 name = "values"
 path = "../../manual/examples/values.rs"
 

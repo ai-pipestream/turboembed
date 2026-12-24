@@ -36,7 +36,7 @@
 - [PII: find, score, mask]()
 - [Keywords and sparse terms]()
 - [The document graph](graph/document-graph.md)
-- [Streaming analysis]()
+- [Streaming analysis](document/streaming.md)
 
 # Search
 

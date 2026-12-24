@@ -6,6 +6,8 @@
 //! line of the block, so the command a lesson shows under a block sends
 //! what the block sends. `--server URL` names the server.
 
+pub mod samples;
+
 use std::error::Error;
 
 use turbo_client::proto::result::CapabilitiesRequest;
@@ -63,6 +65,17 @@ impl Settings {
     /// Every value of `key`, in order.
     pub fn all(&self, key: &str) -> Vec<&str> {
         self.pairs.iter().filter(|(k, _)| k == key).map(|(_, value)| value.as_str()).collect()
+    }
+
+    /// The value of `key` when it is a whole number of at least 1, or
+    /// none when the block does not give it. `what` says what the number
+    /// is, for the refusal.
+    pub fn whole(&self, key: &str, what: &str) -> Result<Option<u32>, String> {
+        let Some(value) = self.one(key) else { return Ok(None) };
+        match value.trim().parse::<u32>() {
+            Ok(n) if n >= 1 => Ok(Some(n)),
+            _ => Err(format!("--{key} `{value}` is not a whole number of at least 1: it is {what}")),
+        }
     }
 
     /// Refuses a setting that is not one of `keys`, the block's settings
@@ -189,6 +202,16 @@ mod tests {
         assert_eq!(parsed(&["--text", "a", "--modle", "m"]).unwrap().only(&block), Err(format!("--modle {said}")));
         assert_eq!(parsed(&["--texts", "a"]).unwrap().only(&block), Err(format!("--texts {said}")));
         assert_eq!(parsed(&["--Text", "a"]).unwrap().only(&block), Err(format!("--Text {said}")));
+    }
+
+    #[test]
+    fn a_whole_number_is_read_and_anything_else_is_refused_by_name() {
+        let s = parsed(&["--candidates", "40", "--calibrate", "0", "--stop-after", "two"]).unwrap();
+        assert_eq!(s.whole("candidates", "how many"), Ok(Some(40)));
+        assert_eq!(s.whole("deadline-ms", "how long"), Ok(None));
+        let said = "is not a whole number of at least 1: it is how many";
+        assert_eq!(s.whole("calibrate", "how many"), Err(format!("--calibrate `0` {said}")));
+        assert_eq!(s.whole("stop-after", "how many"), Err(format!("--stop-after `two` {said}")));
     }
 
     #[test]

@@ -660,6 +660,8 @@ included, is in `turbo_kserve_model_queue_wait_seconds`; the calls joined
 per batch are in `turbo_kserve_model_batch_requests` and the rows per
 forward pass in `turbo_kserve_batch_size` ([metrics.md](metrics.md)).
 
+### Deadlines
+
 Per-call `grpc-timeout` metadata is propagated into unary (`ModelInfer`,
 `AnalyzeQuery`, `RerankAndHighlight`, `ProjectChunks`, `Search`, `CreateIndex`, `Reindex`)
 and streaming (`AnalyzeStream`, `AnalyzeDocumentProgressive`, `IndexDocuments`)

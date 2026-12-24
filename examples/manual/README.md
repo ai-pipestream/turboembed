@@ -164,6 +164,25 @@ its id. Subwords the server gives to no word are listed last. Its tests hold the
 three layers to the library's own sentence detector, word tokenizer
 and the test model's tokenizer, run in the test.
 
+[`manual/examples/stream.rs`](../../manual/examples/stream.rs) is
+`run stream`: the whole sample text named by `--sample`, one of the
+files under `demo/static/samples/texts/`, goes to
+`AnalyzeDocumentProgressive` with the profile `default-v1` and
+`--model` (the first embedding model served when it is left out). It
+prints a line the moment each event arrives: the milliseconds since it
+sent the call, the event's number, the event, and for each finished
+step its stage, how long it ran on the server and each layer it wrote
+with its number of annotations. It ends with how many events arrived and
+when. With `--stop-after N` it cancels the call once N events have
+arrived. With
+`--deadline-ms N` the request carries a deadline of N milliseconds as
+`grpc-timeout`, and the program prints the status the call ended with:
+the server's `DEADLINE_EXCEEDED`, after a `CANCELLED` receipt that
+lists the steps that ran, or tonic's own `CANCELLED: Timeout expired`
+when the time is up before the server has answered at all. A sample
+name with a folder in it, or one that is not there, is refused before
+any call is made, naming the samples there are.
+
 [`manual/examples/values.rs`](../../manual/examples/values.rs) is
 `run values`: the `--text` lines, joined by line breaks, go to
 `AnalyzeDocumentProgressive` with the six steps that find numbers,

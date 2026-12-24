@@ -1098,6 +1098,24 @@ In what a release holds:
   (`manual/examples/tokens.rs`), held to the library's own sentence
   detector, word tokenizer and subword tokenizer, and the browser run
   holds every number the lesson states to the two models (#4420).
+- The manual's lesson on streaming analysis
+  (`manual/document/streaming.md`). `run stream` sends a whole
+  sample book to `AnalyzeDocumentProgressive` and draws every event of
+  the stream on a time axis the moment it arrives in the browser: the
+  plan, one event for each step, the finished document and the receipt.
+  A second block cancels the call after four events and a third gives
+  the call a deadline, and the reader can press Stop. It is a Rust program
+  (`manual/examples/stream.rs`). A run recipe may now load what its
+  request is made of (`ready`) and may draw its call while it runs
+  (`watch`) (docs/manual.md, A run recipe). While such a call runs the
+  page keeps the block's Stop button on the screen. The text on
+  deadlines in docs/grpc.md has a heading of its own, so the lesson
+  can link to it. The sample texts are
+  loaded by one module that the Analyze tab and the lessons share
+  (`demo/web/src/samples.ts`). A frame of any figure that plays now
+  stays as long as its sentence takes to read, counting the words the
+  sentence before it did not have (`readingTimes` in
+  `demo/web/src/learn/clock.ts`) (#4428).
 - The manual's lesson on text normalization
   (`manual/text/normalization.md`). `run normalize` sends a telegram
   and the queries of a search through the same normalization steps, and
