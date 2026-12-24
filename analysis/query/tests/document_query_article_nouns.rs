@@ -2,8 +2,9 @@
 //! point only where the point is a time. A word with another common
 //! sense (`the sun`, `the March on Washington`, `the may fair`), a dotted
 //! number (`the 3.5 release`, `the 2.2% reduction`) and a number that a
-//! unit word follows (`the 1500 meters`, `the 1/2 inch`) are bounded by
-//! nothing, as without the relation word. Real times after the article
+//! unit follows, as a word or a sign (`the 1500 meters`, `the 1/2 inch`,
+//! `the 1500 m race`, `the 2000€ limit`, `the 2000 hour mark`),
+//! read as without the relation word. Real times after the article
 //! keep their bound. Each row is held on both paths: the document
 //! annotator's surface and relation, and the query filter's surface and
 //! comparison. Reference: 2026-07-14.
@@ -14,7 +15,7 @@ use turbo_grammar::TimeAnnotator;
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
 /// A text, its document readings and its query filters.
-type Row = (&'static str, &'static [(&'static str, Relation)], &'static [(&'static str, QueryComparisonOp)]);
+type Row<'a> = (&'a str, &'a [(&'a str, Relation)], &'a [(&'a str, QueryComparisonOp)]);
 
 fn query() -> OnePassQueryAnalyzer {
     OnePassQueryAnalyzer::builder()
@@ -26,7 +27,7 @@ fn query() -> OnePassQueryAnalyzer {
 
 /// Each row reads its document readings in a document and its temporal
 /// filters in a query; every miss is listed.
-fn check(rows: &[Row]) {
+fn check(rows: &[Row<'_>]) {
     let reference = DateTime::parse("2026-07-14T00:00").unwrap();
     let (document, query) = (TimeAnnotator::english(), query());
     let mut misses = Vec::new();
@@ -83,6 +84,26 @@ fn the_before_a_dotted_number_bounds_nothing() {
     ]);
 }
 
+/// Each text keeps its quantity filter in the query plan; every miss is
+/// listed.
+fn keeps_quantity(rows: &[(&str, &str)]) {
+    let query = query();
+    let mut misses = Vec::new();
+    for &(text, quantity) in rows {
+        let plan = query.analyze(text).unwrap();
+        let surfaces: Vec<&str> = plan
+            .filters
+            .iter()
+            .filter(|f| !matches!(f.payload, StructuredFilterPayload::Temporal(_)))
+            .map(|f| f.surface.as_str())
+            .collect();
+        if !surfaces.contains(&quantity) {
+            misses.push(format!("{text:?}: no {quantity:?} filter in {surfaces:?}"));
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
 /// A number that a unit word follows after the article is a quantity:
 /// the document keeps the plain number, and the query keeps its quantity
 /// filter (`1500 meters`, `1/2 inch`, `2.2%`) and no temporal one.
@@ -90,21 +111,59 @@ fn the_before_a_dotted_number_bounds_nothing() {
 fn the_before_a_number_and_a_unit_keeps_the_quantity() {
     use Relation::None as Plain;
     check(&[("after the 1500 meters", &[("1500", Plain)], &[]), ("by the 1/2 inch", &[("1/2", Plain)], &[])]);
-    let query = query();
-    for (text, quantity) in [
+    keeps_quantity(&[
         ("after the 1500 meters", "1500 meters"),
         ("by the 1/2 inch", "1/2 inch"),
         ("driven by the 2.2% absolute reduction", "2.2%"),
-    ] {
-        let plan = query.analyze(text).unwrap();
-        assert!(
-            plan.filters
-                .iter()
-                .any(|f| !matches!(f.payload, StructuredFilterPayload::Temporal(_)) && f.surface == quantity),
-            "{text:?}: no {quantity:?} filter in {:?}",
-            plan.filters.iter().map(|f| &f.surface).collect::<Vec<_>>()
-        );
-    }
+    ]);
+}
+
+/// Every kind of unit the unit grammar reads after a number declines the
+/// article's bound, written as a word or a sign, glued or after a space:
+/// a one-letter unit, a currency code or sign, a percent sign or word, a
+/// degree or a temperature scale. Each text reads as without the
+/// relation word, and the query keeps its quantity.
+#[test]
+fn the_before_a_number_and_any_unit_keeps_the_quantity() {
+    use Relation::None as Plain;
+    let rows: &[(&str, &str, &str)] = &[
+        ("before the 1500 m race", "1500", "1500 m"),
+        ("until the 1500 m mark", "1500", "1500 m"),
+        ("before the 1/2 l bottle", "1/2", "1/2 l"),
+        ("before the 1500 g bag", "1500", "1500 g"),
+        ("before the 2000 usd limit", "2000", "2000 usd"),
+        ("before the 2000 gbp limit", "2000", "2000 gbp"),
+        ("before the 2000\u{20ac} limit", "2000", "2000\u{20ac}"),
+        ("before the 2000$ limit", "2000", "2000$"),
+        ("before the 2000\u{a3} limit", "2000", "2000\u{a3}"),
+        ("before the 1500% rise", "1500", "1500%"),
+        ("before the 1500 % rise", "1500", "1500 %"),
+        ("before the 1500 percent rise", "1500", "1500 percent"),
+        ("before the 1500%", "1500", "1500%"),
+        ("before the 2000\u{b0} mark", "2000", "2000\u{b0}"),
+        ("before the 2000 degrees mark", "2000", "2000 degrees"),
+        ("before the 2000 celsius mark", "2000", "2000 celsius"),
+    ];
+    let plain: Vec<[(&str, Relation); 1]> = rows.iter().map(|&(_, number, _)| [(number, Plain)]).collect();
+    let readings: Vec<Row<'_>> =
+        rows.iter().zip(&plain).map(|(&(text, _, _), number)| (text, &number[..], &[][..])).collect();
+    check(&readings);
+    keeps_quantity(&rows.iter().map(|&(text, _, quantity)| (text, quantity)).collect::<Vec<_>>());
+}
+
+/// A time unit after the article makes the number a length, as without
+/// the article: the document reads the plain length and the query bounds
+/// it, as both paths read it on main.
+#[test]
+fn the_before_a_number_and_a_time_unit_reads_a_length() {
+    use QueryComparisonOp::{Gt, Gte, Lt};
+    use Relation::None as Plain;
+    check(&[
+        ("before the 2000 hour mark", &[("2000 hour", Plain)], &[("before the 2000 hour", Lt)]),
+        ("after the 1500 days", &[("1500 days", Plain)], &[("after the 1500 days", Gt)]),
+        ("since the 2000 weeks", &[("2000 weeks", Plain)], &[("since the 2000 weeks", Gte)]),
+        ("before the 2000 minutes", &[("2000 minutes", Plain)], &[("before the 2000 minutes", Lt)]),
+    ]);
 }
 
 /// Real times after the article keep their bound on both paths, and so

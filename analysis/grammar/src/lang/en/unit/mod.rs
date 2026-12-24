@@ -117,6 +117,23 @@ pub(crate) fn measure_unit_word(word: &str) -> bool {
             || lexicon::MONEY.iter().any(|w| w.word == word))
 }
 
+/// Whether a word or sign right after a number names a unit there, as
+/// this grammar reads it: a unit of measure (one that is only lowercase
+/// when written so), a money word or sign other than one read only after
+/// a country (`won`), a currency code (an ambiguous one such as `try`
+/// only in capitals), a time word, a temperature scale, a degree or a
+/// percent word. `word` is the lexer's lookup form and `raw` the text as
+/// written.
+pub(crate) fn unit_after_number(word: &str, raw: &str) -> bool {
+    ENGLISH_UNITS.lexicon().lookup(word).iter().any(|e| match e.dim {
+        UWORD => e.flags & LOWER == 0 || !raw.chars().any(char::is_uppercase),
+        CURW => e.flags & NATION_ONLY == 0,
+        CODE => e.flags & AMBIG == 0 || !raw.chars().any(char::is_lowercase),
+        MCODE | TIMEW | TSCALE | DEG | super::PCT_WORD => true,
+        _ => false,
+    })
+}
+
 static RULES: OnceLock<Vec<Rule>> = OnceLock::new();
 
 impl Grammar for EnglishUnits {

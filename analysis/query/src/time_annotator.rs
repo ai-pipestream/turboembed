@@ -489,7 +489,7 @@ impl QueryTimeAnnotator {
                     && (peeks::after_workdays(text, starts, ends, tok_lo, tok_hi)
                         || peeks::after_article_amount(text, starts, ends, tok_lo, tok_hi)));
             let parse_end = if peek_only {
-                ends[tok_hi] as usize
+                ends.get(tok_hi).map_or(text.len(), |&end| end as usize)
             } else if half_noun > tok_hi {
                 // Show the grammar `de la cirugía` without opening its own filter.
                 ends[half_noun - 1] as usize

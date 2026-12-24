@@ -18,9 +18,12 @@ fn the_year_to_date(v: &[Value], c: &Ctx<'_>) -> bool {
 /// amount, not a date: a word with another common sense (`before the sun
 /// came up`, `after the March on Washington`, `until the may fair`), a
 /// dotted number (`after the 3.5 release`, `driven by the 2.2%
-/// reduction`), or a number that a unit or `%` follows (`after the 1500
-/// meters`, `by the 1/2 inch`). Without the article nothing changes: a
-/// bare `may` asks for its month cue and a dotted day stands after `on`.
+/// reduction`), or a number that a unit follows, as the unit grammar
+/// reads one there: a measure, money, a currency code or sign, a time
+/// word, a degree or `%` (`after the 1500 meters`, `by the 1/2 inch`,
+/// `before the 1500 m race`, `before the 2000€ limit`, `before the 2000
+/// hour mark`). Without the article nothing changes: a bare `may` asks
+/// for its month cue and a dotted day stands after `on`.
 fn article_names_no_time(c: &Ctx<'_>) -> bool {
     let Some(the) = (c.start..c.end).find(|&i| c.word(i).eq_ignore_ascii_case("the")) else { return false };
     let point = the + 1..c.end;
@@ -38,7 +41,7 @@ fn article_names_no_time(c: &Ctx<'_>) -> bool {
     amount
         && c.after().is_some_and(|next| {
             c.joins_previous(next)
-                && (c.punct(next) == Some('%') || crate::lang::en::unit::measure_unit_word(c.word(next)))
+                && (c.punct(next) == Some('%') || crate::lang::en::unit::unit_after_number(c.word(next), c.raw(next)))
         })
 }
 
