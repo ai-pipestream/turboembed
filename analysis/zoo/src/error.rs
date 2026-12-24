@@ -43,6 +43,10 @@ pub enum ZooError {
     Acceptances(String),
     /// The holders file is malformed, or a holder is not one it takes.
     Holders(String),
+    /// The project file (`turbo-zoo.yaml`) is malformed or inconsistent.
+    Project(String),
+    /// The lock file (`turbo-zoo.lock.json`) is malformed, out of sync, or violates policy.
+    Lock(String),
     /// An artifact reference (`<id>@...`) is syntactically malformed.
     InvalidReference(String),
     /// No artifact of the index matches this id or reference.
@@ -75,6 +79,8 @@ impl fmt::Display for ZooError {
             ZooError::Index(m) => write!(f, "zoo index: {m}"),
             ZooError::Acceptances(m) => write!(f, "acceptance file: {m}"),
             ZooError::Holders(m) => write!(f, "holders: {m}"),
+            ZooError::Project(m) => write!(f, "zoo project: {m}"),
+            ZooError::Lock(m) => write!(f, "zoo lock: {m}"),
             ZooError::InvalidReference(m) => write!(f, "artifact reference: {m}"),
             ZooError::NotFound(id) => write!(f, "{id}: the zoo has no artifact with this id"),
             ZooError::LocalOnly { id } => {

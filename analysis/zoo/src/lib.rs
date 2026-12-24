@@ -33,6 +33,7 @@ pub mod home;
 pub mod import;
 pub mod index;
 pub mod licence;
+pub mod project;
 pub mod search;
 pub mod transfer;
 
@@ -56,6 +57,10 @@ pub use index::{
 };
 pub use licence::{
     GplAcceptance, Licence, LicenceClass, LocalOnlyReason, Policy, RefusalReason, Requirement, class_of,
+};
+pub use project::{
+    LOCK_FILE, LOCK_VERSION, LockMode, LockedArtifact, LockedRevision, Lockfile, PROJECT_FILE, PROJECT_VERSION,
+    Project, ProjectPaths, SyncOptions, SyncedArtifact,
 };
 pub use search::{DEFAULT_SEARCH_LIMIT, FacetCount, SearchFacets, SearchQuery, SearchResults};
 pub use transfer::{Compression, Download};
