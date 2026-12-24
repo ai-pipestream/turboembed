@@ -127,24 +127,6 @@ pub(crate) fn joined_duration_head_at_value(
     joined_duration_head(&parts, val_span, t, neg_before)
 }
 
-/// The spans of the token at `span` that no covered span overlaps, one
-/// per cue part: a word glued before or after a complete joined cue
-/// (`know<U+2060>less<U+2060>than 3 hours`) stays free text like the
-/// spaced form (#4292), with the separators at the cuts dropped out.
-/// Empty when the token is wholly covered, not covered at all, or holds
-/// no separator.
-pub(crate) fn uncovered_joined_parts(src: &str, span: Span, covered: &[Span]) -> Vec<Span> {
-    let text = &src[span.range()];
-    if !text.contains(CUE_SEPARATORS) || covered.iter().all(|c| !c.overlaps(span)) {
-        return Vec::new();
-    }
-    cue_parts(text)
-        .into_iter()
-        .map(|(at, part)| Span::new(span.start + at as u32, span.start + (at + part.len()) as u32))
-        .filter(|p| covered.iter().all(|c| !c.overlaps(*p)))
-        .collect()
-}
-
 /// Whether a joined token may enter a time window: its own words are
 /// a comparator head, or they become one with the negation just
 /// before the token or the link word just after it (`than` in

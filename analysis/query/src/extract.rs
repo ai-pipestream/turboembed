@@ -1,7 +1,7 @@
 //! Extracts a [`QueryAnalysis`] with source-byte spans and [`FilterEvidence`]
 //! from an analyzed [`Document`].
 
-use turbo_analysis::{Document, Error, Ix, Key, Layer, Span, ViewId};
+use turbo_analysis::{Annotator as _, Document, Error, Ix, Key, Layer, Span, View, ViewId};
 use turbo_analysis_layers::{
     Entities, Language, LanguageSpans, Money, Quantities, Terms as LinguisticTerms, Tokens, unit::Unit,
 };
@@ -85,7 +85,12 @@ pub(crate) fn extract_filters(doc: &Document) -> Vec<QueryFilter> {
     filters
 }
 
-pub(crate) fn extract_query_analysis(doc: &Document) -> Result<QueryAnalysis, Error> {
+/// Reads the analysis out of an annotated query. `terms_of` is the
+/// annotator that wrote the lexical layers.
+pub(crate) fn extract_query_analysis(
+    doc: &Document,
+    terms_of: &crate::QueryTermAnnotator,
+) -> Result<QueryAnalysis, Error> {
     let language = extract_language(doc);
     let filters = extract_filters(doc);
 
@@ -105,6 +110,16 @@ pub(crate) fn extract_query_analysis(doc: &Document) -> Result<QueryAnalysis, Er
     if let Some(tokens) = tokens {
         let view = tokens.spans.view();
         let src = doc.source();
+        let spans = tokens.spans.iter().map(|(ix, raw)| (ix.get(), doc.to_source(view, raw)));
+        let covered: Vec<Span> = filters.iter().map(|f| f.span).collect();
+        let source_view = doc.require(&Key::<View>::DEFAULT)?;
+        let mut glued = crate::glued_words::glued_words(src, source_view, spans, &covered, |words| {
+            let (_, vocab, indexed, stopwords) =
+                terms_of.annotate((source_view, words, doc.require(&Key::<Language>::DEFAULT)?))?;
+            Ok((vocab, indexed, stopwords))
+        })?
+        .into_iter()
+        .peekable();
         for (tok_ix, raw_span) in tokens.spans.iter() {
             let i = tok_ix.get();
             let span = doc.to_source(view, raw_span);
@@ -132,19 +147,11 @@ pub(crate) fn extract_query_analysis(doc: &Document) -> Result<QueryAnalysis, Er
                 free_text_spans.push(span);
                 free_text_parts.push(src_slice);
             }
-            // A word glued before or after a joined cue inside one token
-            // (`know<U+2060>less<U+2060>than 3 hours`) stays free text,
-            // like the spaced form (#4292), under the same stopword rule
-            // as whole tokens.
-            if covered_by_filter && !is_stopword {
-                let covered: Vec<Span> = filters.iter().map(|f| f.span).collect();
-                let list = stopwords.map(|sw| turbo_stopword::StopwordList::bundled(sw.language));
-                for part in crate::one_pass_filters::uncovered_joined_parts(src, span, &covered) {
-                    if list.is_some_and(|l| l.contains(&src[part.range()])) {
-                        continue;
-                    }
-                    free_text_spans.push(part);
-                    free_text_parts.push(&src[part.range()]);
+            while let Some(word) = glued.next_if(|word| word.token == i) {
+                if !word.is_stopword || crate::lang_model::is_negation_word(&src[word.span.range()]) {
+                    residual_terms.push(word.term);
+                    free_text_spans.push(word.span);
+                    free_text_parts.push(&src[word.span.range()]);
                 }
             }
 

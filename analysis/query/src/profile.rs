@@ -308,6 +308,7 @@ impl QueryProfileBuilder {
         Ok(QueryAnalysisProfile {
             query_analyzer,
             document_analyzer,
+            term_annotator: crate::QueryTermAnnotator::new(&self.default_language, self.term_form),
             term_form: self.term_form,
             reference_datetime: self.reference_datetime,
         })
@@ -438,6 +439,9 @@ where
 pub struct QueryAnalysisProfile {
     query_analyzer: Analyzer,
     document_analyzer: Analyzer,
+    /// As both analyzers have it, for the words a filter leaves over
+    /// inside a token.
+    term_annotator: crate::QueryTermAnnotator,
     term_form: TermForm,
     reference_datetime: Option<DateTime>,
 }
@@ -507,7 +511,7 @@ impl QueryAnalysisProfile {
     /// Analyzes `query` and returns both the layered [`Document`] and the extracted [`QueryAnalysis`].
     pub fn analyze_document(&self, query: &str) -> Result<(Document, QueryAnalysis), Error> {
         let doc = self.annotate_query(query)?;
-        let analysis = extract_query_analysis(&doc)?;
+        let analysis = extract_query_analysis(&doc, &self.term_annotator)?;
         Ok((doc, analysis))
     }
 
