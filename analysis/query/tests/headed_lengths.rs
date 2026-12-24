@@ -221,7 +221,7 @@ fn the_profile_reads_the_head_with_its_length() {
 /// the part of the length on the next line is lost or left in free text.
 #[test]
 fn a_headed_length_loses_nothing_around_it() {
-    use QueryComparisonOp::{Gte, Lte};
+    use QueryComparisonOp::{Eq, Gte, Lte};
     let hour = DAY / 24;
     check(
         "en",
@@ -269,6 +269,22 @@ fn a_headed_length_loses_nothing_around_it() {
                     length("niet meer dan anderhalve maand", "anderhalve maand", Lte, 45 * DAY),
                     "na vrijdag om 10 uur|Gt".to_owned(),
                 ],
+                "",
+            ),
+            // A Dutch `niet` head stays on its line and is not left in the free text.
+            (
+                "niet meer dan 2 dagen\n1 uur",
+                &[length("niet meer dan 2 dagen", "2 dagen", Lte, 48 * hour), length("1 uur", "1 uur", Eq, hour)],
+                "",
+            ),
+            (
+                "niet korter dan 2 dagen\nen 3 uur",
+                &[length("niet korter dan 2 dagen", "2 dagen", Gte, 48 * hour), length("3 uur", "3 uur", Eq, 3 * hour)],
+                "",
+            ),
+            (
+                "hooguit 2 dagen\nen 3 uur",
+                &[length("hooguit 2 dagen\nen 3 uur", "2 dagen\nen 3 uur", Lte, 51 * hour)],
                 "",
             ),
             (

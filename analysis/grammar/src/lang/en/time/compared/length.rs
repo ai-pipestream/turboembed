@@ -126,7 +126,11 @@ pub(crate) fn stands(name: &str, c: &Ctx<'_>, dims: &Dims) -> bool {
     let Some((length, node)) = (c.start + head..c.end).find_map(|at| Some((at, of(at)?))) else { return true };
     let goes_on = |n: &Node| n.end as usize > c.end && reads(length, n);
     let below = |n: &Node| !horizontal_gaps(&Ctx { end: n.end as usize, ..*c }, length);
-    if c.nodes_at(length, dims.length).any(|n| goes_on(n) && below(n)) {
+    // The query step puts a head back on the whole length from the words
+    // before it. It knows no Dutch `niet` head, so that one keeps the part
+    // of the length on its own line.
+    let dutch_negated = c.word(c.start) == "niet" || (inner && head_words(c).last() == Some(&"niet"));
+    if !dutch_negated && c.nodes_at(length, dims.length).any(|n| goes_on(n) && below(n)) {
         return false;
     }
     let moved_end = c.nodes_at(length, dims.moved).filter(|n| goes_on(n)).map(|n| n.end as usize).max();
