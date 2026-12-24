@@ -12,7 +12,8 @@
 //!   docs/setup/release-archive.md gives each system under "A first run",
 //!   so the guide cannot drift from what runs. The Linux check runs on a
 //!   runner of its own, builds nothing from the tree, and a tag publishes
-//!   only once it passed.
+//!   only once it passed;
+//! - the Potion bundle those jobs serve is no release asset.
 
 use crate::common::workspace;
 use crate::device_nightly::{jobs, key, uncommented};
@@ -57,10 +58,37 @@ fn one_release_job_runs_the_readme_replay_in_full() {
     let installed = replay.find("grpcurl@").expect("readme-quickstart does not install grpcurl");
     assert!(installed < replay.find(FILTER).unwrap(), "grpcurl is installed after the replay");
 
+    // `publish` runs under `!cancelled()`, so a job it needs that failed
+    // stops it only where its condition asks for that job's success.
     let publish = needs_of(&jobs, "publish");
+    let when = key(job(&jobs, "publish"), "if");
     for lane in ["readme-quickstart", "linux-x86_64-check"] {
         assert!(publish.iter().any(|id| id == lane), "a tag publishes without waiting on {lane}: {publish:?}");
     }
+    for lane in &publish {
+        assert!(
+            when.contains(&format!("needs.{lane}.result == 'success'")),
+            "a tag publishes when {lane} failed: {when}"
+        );
+    }
+}
+
+/// The Potion bundles are handed from a build job to its check, and are no
+/// release assets.
+#[test]
+fn a_tag_publishes_no_test_model() {
+    let code = uncommented(&read(WORKFLOW));
+    let jobs = jobs(&code);
+    let fixtures: Vec<&str> = code
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("name: "))
+        .filter(|n| n.ends_with("-potion-fixture"))
+        .collect();
+    assert!(fixtures.contains(&"linux-potion-fixture") && fixtures.contains(&"windows-potion-fixture"), "{fixtures:?}");
+    assert!(
+        job(&jobs, "publish").contains("\n          pattern: '!*-potion-fixture'\n"),
+        "publish downloads {fixtures:?}"
+    );
 }
 
 #[test]

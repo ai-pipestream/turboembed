@@ -944,6 +944,8 @@ jobs:
     if: >-
       ${{ !cancelled() && github.event_name == 'push' &&
         needs.linux-x86_64.result == 'success' &&
+        needs.linux-x86_64-check.result == 'success' &&
+        needs.readme-quickstart.result == 'success' &&
         needs.macos-arm64-check.result == 'success' &&
         needs.linux-aarch64.result == 'success' &&
         needs.windows-x86_64-check.result == 'success' &&
@@ -961,7 +963,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: dist
-          pattern: '!windows-potion-fixture'
+          pattern: '!*-potion-fixture'
           merge-multiple: true
       # A tag with a pre-release suffix is published as a pre-release. A
       # full release is published without Latest, and Latest is then put
