@@ -16,7 +16,6 @@ use crate::one_pass_filters::{
 };
 use crate::one_pass_types::QueryComparisonOp;
 pub(crate) use crate::temporal_negation::negate_temporal;
-use turbo_grammar::engine::paragraph_break_in;
 
 /// Resolves relational comparison cues (optionally across a determiner) and
 /// leading `no`/`not` negations around a temporal filter.
@@ -391,7 +390,7 @@ fn find_directional_cue(src: &str, toks: &[Span], val: Span, t: &TemporalFilter)
     let idx = toks.partition_point(|s| s.end <= val_start);
     let prefix = &toks[..idx];
     let cue_on_its_paragraph = |(at, _): (u32, BoundaryKind)| {
-        value == TimeKind::DateTime || !paragraph_break_in(&src[at as usize..val_start as usize])
+        value == TimeKind::DateTime || !turbo_grammar::engine::paragraph_break_in(&src[at as usize..val_start as usize])
     };
     if let Some(found) = match_directional_cue(src, prefix, val_start, val.end, whole, one_day) {
         return cue_on_its_paragraph(found).then_some(found);
