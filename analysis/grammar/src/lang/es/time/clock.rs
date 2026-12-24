@@ -191,7 +191,10 @@ fn b_glued_hm(_: &[Value], c: &Ctx<'_>) -> Option<Value> {
     if unit < c.lexed.len() && c.lexeme(unit).glued && matches!(c.word(unit), "m" | "min" | "minuto" | "minutos") {
         return None;
     }
-    if super::counted_after(c, unit - 1) {
+    // `antes` opens a new phrase after hour and minutes, as `después`
+    // does (`a las 15h30 antes de la cena`), and counts no hours.
+    let antes = unit < c.lexed.len() && c.word(unit) == "antes";
+    if !antes && super::counted_after(c, unit - 1) {
         return None;
     }
     en::hm(c, i64::from(h), i64::from(m), 0, Shown::Minute)

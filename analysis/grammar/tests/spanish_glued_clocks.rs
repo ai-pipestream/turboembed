@@ -114,11 +114,19 @@ fn glued_hour_and_minutes_without_a_clock_cue_read_nothing() {
         "después de 2h30 de vuelo",
         "> 2h30",
         "Reunión 15h30.",
+        "2h30 antes de la cena",
+        "hace 2h30 antes de comer",
     ] {
         assert!(rows(text, reference).is_empty(), "{text}");
     }
-    // A clock cue, a part of the day or a day beside it keeps the clock.
+    // A clock cue, a part of the day or a day beside it keeps the clock,
+    // and after `las` so does `antes de`, which opens a new phrase as
+    // `después de` does.
     for (text, span, timex) in [
+        ("a las 15h30 antes de la cena", "15h30", "T15:30"),
+        ("a las 15h30 antes", "15h30", "T15:30"),
+        ("desde las 9h30 antes de comer", "desde las 9h30", "T09:30"),
+        ("a las 15h30 después de la cena", "15h30", "T15:30"),
         ("a eso de 15h30", "15h30", "T15:30"),
         ("sobre las 15h30", "15h30", "T15:30"),
         ("15h30 de la tarde", "15h30 de la tarde", "T15:30"),
@@ -147,6 +155,8 @@ fn a_dotted_figure_beside_a_unit_or_prose_reads_no_clock() {
         "después de 3.30 dólares",
         "desde 3.30 personas",
         "desde 3.30 por acción",
+        "desde 3.30 en euros",
+        "desde 3.30 en total",
         "desde 3.30 y 5.30 euros",
         "> 3.30 euros",
         ">= 15.30 %",
@@ -164,8 +174,13 @@ fn a_dotted_figure_beside_a_unit_or_prose_reads_no_clock() {
     // `y` joins no second clock: only the clock after it reads.
     let joined: Vec<String> = rows("desde 3.30 y las 5", None).into_iter().map(|row| row.0).collect();
     assert_eq!(joined, ["5"]);
-    // Punctuation, a line break, a date or a second bound ends the phrase.
+    // Punctuation, a bracket, a line break, a date or a second bound
+    // ends the phrase, and `en punto` and `en adelante` say a clock.
     for (text, span) in [
+        ("desde 3.30 en punto", "desde 3.30"),
+        ("desde 3.30 en adelante", "desde 3.30"),
+        ("desde 3.30 (aprox)", "desde 3.30"),
+        ("desde 3.30: precios", "desde 3.30"),
         ("desde 3.30, luego", "desde 3.30"),
         ("Abre (desde 3.30).", "desde 3.30"),
         ("desde 3.30\nsegunda línea", "desde 3.30"),

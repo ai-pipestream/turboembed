@@ -6,13 +6,13 @@ use super::*;
 /// de 15`): the next occurrence of the day anchors the move, as `9 days
 /// after the 15th` does in English and `9 días después de el día 15`
 /// does here. Only a genuine day number in the cue's object position
-/// qualifies, and only where it ends its phrase
-/// ([`crate::lang::es::time::phrase_end::bare_day_stands`]): a clock
+/// qualifies, and only where
+/// [`crate::lang::es::time::phrase_end::bare_day_stands`]: a clock
 /// follower (`15:30`, `3 pm`, `3 y media`), a counted length (`3 días`),
-/// a month (`15 de agosto`), a counted noun or an amount (`15 personas`,
-/// `15 euros`, `15 %`) keeps its own reading. The day never stands
-/// alone as a mention (`después de 15` reads nothing, like `after the
-/// 15th`).
+/// a month (`15 de agosto`) or an amount (`15 euros`, `15 %`) keeps its
+/// own reading, and so does a counted noun where no article stands
+/// before the number (`de 15 personas`). The day never stands alone as a
+/// mention (`después de 15` reads nothing, like `after the 15th`).
 pub(in super::super) fn b_dom_after_cue(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     if c.start < 2 {
         return None;
@@ -29,7 +29,7 @@ pub(in super::super) fn b_dom_after_cue(v: &[Value], c: &Ctx<'_>) -> Option<Valu
     if !positioned {
         return None;
     }
-    if !crate::lang::es::time::phrase_end::bare_day_stands(c) {
+    if !crate::lang::es::time::phrase_end::bare_day_stands(c, matches!(particle, "del" | "al")) {
         return None;
     }
     en::b_dom(v, c)

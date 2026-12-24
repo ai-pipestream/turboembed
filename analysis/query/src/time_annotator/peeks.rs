@@ -103,18 +103,25 @@ pub(super) fn ends_in_glued_clock(text: &str, starts: &[u32], ends: &[u32], lo: 
             && glued_hm_hour(token(hi - 2))
 }
 
-/// The parse end that shows the Spanish grammar the word or sign after
-/// a window ending in a figure which only that word decides: a dotted
-/// figure after a cue or a sign (`desde 3.30 euros` and `> 15.30 %`
-/// are amounts, `desde 3.30` is a clock) and a number after a move cue (`3 días después de 15
-/// personas` counts people, `3 días después de 15` counts from the
-/// 15th). A sign with no token (`%`, `€`) is seen up to the next token
-/// or the end of the text. A web address stays out.
+/// The parse end that shows the Spanish grammar the words or sign after
+/// a window ending in a figure which only they decide: a dotted figure
+/// after a cue or a sign (`desde 3.30 euros` and `> 15.30 %` are
+/// amounts, `desde 3.30` is a clock) and a number after a move cue (`3
+/// días después de 15 personas` counts people, `3 días después de 15`
+/// counts from the 15th). Two words are shown, since the second decides
+/// `por ciento` and `en punto`. A sign with no token (`%`, `€`) is seen
+/// up to the next token or the end of the text. A web address stays out.
 pub(super) fn after_spanish_figure(text: &str, starts: &[u32], ends: &[u32], lo: usize, hi: usize) -> Option<usize> {
     let token = |i: usize| &text[starts[i] as usize..ends[i] as usize];
     let last = hi - 1;
-    let dotted = crate::clock_window::dotted_hour(token(last))
-        && !(last > 0 && (token(last - 1).eq_ignore_ascii_case("la") || token(last - 1).eq_ignore_ascii_case("las")));
+    // The window takes in a particle after the figure and stops there
+    // (`desde 3.30 en` before `adelante` or `euros`, `del quince a`
+    // before `m`).
+    let particle = ["en", "a", "de", "del", "por", "menos"].iter().any(|w| token(last).eq_ignore_ascii_case(w));
+    let figure = if last > lo && particle { last - 1 } else { last };
+    let dotted = crate::clock_window::dotted_hour(token(figure))
+        && !(figure > 0
+            && (token(figure - 1).eq_ignore_ascii_case("la") || token(figure - 1).eq_ignore_ascii_case("las")));
     // The cue, its particle, and nothing but a day number of at most
     // three words after them (`15`, `treinta y uno`).
     let day = |i: usize| {
@@ -123,16 +130,19 @@ pub(super) fn after_spanish_figure(text: &str, starts: &[u32], ends: &[u32], lo:
             || word.eq_ignore_ascii_case("y")
             || crate::lang_model::with_lowercase(word, crate::lang_model::is_es_day_number)
     };
-    let moved = (lo..last.saturating_sub(1)).rev().take(3).any(|cue| {
+    let moved = (lo..figure.saturating_sub(1)).rev().take(3).any(|cue| {
         ["despues", "antes", "posterior", "anterior", "partir"].iter().any(|w| folded_word_eq(token(cue), w))
             && ["de", "del", "a", "al"].iter().any(|w| token(cue + 1).eq_ignore_ascii_case(w))
-            && (cue + 2..=last).all(day)
+            && (cue + 2..=figure).all(day)
     });
     if !(dotted || moved) {
         return None;
     }
+    let address = |i: usize| turbo_grammar::engine::lexer::in_address(text, starts[i] as usize, ends[i] as usize);
     match starts.get(hi) {
-        Some(&next) if turbo_grammar::engine::lexer::in_address(text, next as usize, ends[hi] as usize) => None,
+        Some(_) if address(hi) => None,
+        // A second word decides `por ciento` and `en punto`.
+        Some(_) if hi + 1 < starts.len() => Some(ends[hi + 1] as usize),
         Some(_) => Some(ends[hi] as usize),
         None => ((ends[last] as usize) < text.len()).then_some(text.len()),
     }

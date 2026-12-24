@@ -364,25 +364,37 @@ where they choose a reading:
   or after a sign it is a length and reads nothing (`película de 1h45`,
   `durante 2h30`, `maratón en 2h30`, `> 2h30`), and so it is where the
   next words count it (`las 2h30 de vuelo`, `más de 2h30 de espera`).
+  `antes de` and `después de` count nothing and open a new phrase, so
+  the clock after `las` stands before them (`a las 15h30 antes de la
+  cena`).
   A dotted figure after a relation word or a sign (`desde 3.30`, `hasta
   3.30`, `después de 3.30`, `> 15.30`) is a clock only where it ends its
   phrase: at the end of the text or of its line, before clause
-  punctuation, before a second bound of more than one word (`a las 5`,
-  `a 16h45`) and before a part of the day or a date (`del lunes`,
-  `hoy`). A unit, a currency, a percent sign or any other word after it
-  makes it an amount (`desde 3.30 euros`, `después de 3.30 metros`,
-  `desde 3.30 personas`), and a word of prose before the relation word
-  makes it a version or a price (`python desde 3.10`, `kernel hasta
-  6.12`).
-  A bare number after a move (`9 días después de 15`, `9 días después
-  del 15`) is the day the move counts from only where it ends its
-  phrase: at the end of the text or of its line, before clause
-  punctuation, before a second bound with its article (`a las 3`, `hasta
-  el viernes`) and before `de` with a year or a period (`de 2020`, `de
-  este mes`). A noun, a unit or an amount sign after it makes it a count
-  or an amount, and the move reads as without the number: `3 días
-  después de 15 personas` is three days from today, and `dos semanas
-  antes de 15 %` keeps its two weeks and its 15 %.
+  punctuation or a bracket, before a second bound of more than one word
+  (`a las 5`, `a 16h45`) and before a part of the day or a date (`del
+  lunes`, `hoy`). `en punto` and `en adelante` after it say a clock in
+  so many words. A unit, a currency, a percent sign or any other word
+  after it makes it an amount (`desde 3.30 euros`, `después de 3.30
+  metros`, `desde 3.30 personas`), and a word of prose before the
+  relation word makes it a version or a price (`python desde 3.10`,
+  `kernel hasta 6.12`).
+  A bare number after a move and `de` (`9 días después de 15`) is the
+  day the move counts from only where it ends its phrase: at the end of
+  the text or of its line, before clause punctuation (a colon before a
+  word too) or a bracket, before a second bound with its article (`a las
+  3`, `hasta el viernes`)
+  and before `de` with a year or a period (`de 2020`, `de este mes`). A
+  noun, a unit or an amount sign after it makes it a count or an amount,
+  and the move reads as without the number: `3 días después de 15
+  personas` is three days from today, and `dos semanas antes de 15 %`
+  keeps its two weeks and its 15 %. With its article (`9 días después
+  del 15`) the number is the day whatever word follows, since a counted
+  noun cannot follow the singular article (`9 días después del 15 en
+  Madrid`, `vence 30 días después del 15 si no paga`). Only an amount, a
+  clock or a length takes it then: a percent sign or `por ciento`, a
+  currency, a unit, a scale word (`millones`), a decimal, an hour sign,
+  the minutes or the part of the day of a clock, and a month name, which
+  reads the day with its month or not at all (`del 31 noviembre`).
 - In English, a number after a relation word and `the` is a length
   before any time unit, also an abbreviated one (`before the 2000 mins`,
   `after the 1500 nights`, `since the 1500 secs`), and a year before any

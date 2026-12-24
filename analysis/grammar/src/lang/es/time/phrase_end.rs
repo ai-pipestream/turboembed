@@ -7,16 +7,23 @@
 use super::*;
 use crate::time::comparison::horizontal_space;
 
+/// What follows lexeme `end - 1`, past the spaces on its line.
+fn tail<'a>(c: &Ctx<'a>, end: usize) -> &'a str {
+    c.text[c.lexeme(end - 1).end as usize..].trim_start_matches(horizontal_space)
+}
+
 /// Whether a phrase ends after lexeme `end - 1`: at the end of the text,
-/// at a line break or before clause punctuation. A stop or a comma before
-/// a digit is part of a number, and a sign of an amount (`%`, `€`, `º`)
-/// ends nothing.
+/// at a line break, before clause punctuation or before a bracket (`del
+/// 15 (festivo)`). A stop, a comma or a colon before a digit is part of
+/// a number or a clock, and a sign of an amount (`%`, `€`, `º`) ends
+/// nothing.
 pub(super) fn ends_phrase(c: &Ctx<'_>, end: usize) -> bool {
-    let tail = c.text[c.lexeme(end - 1).end as usize..].trim_start_matches(horizontal_space);
-    let mut chars = tail.chars();
+    let mut chars = tail(c, end).chars();
     match chars.next() {
-        None | Some(';' | '!' | '?' | ')' | ']' | '}' | '"' | '\u{bb}' | '\u{201d}' | '\u{2026}') => true,
-        Some('.' | ',') => !chars.next().is_some_and(|d| d.is_ascii_digit()),
+        None | Some(';' | '!' | '?' | '(' | ')' | '[' | ']' | '{' | '}' | '"' | '\u{bb}' | '\u{201d}' | '\u{2026}') => {
+            true
+        }
+        Some('.' | ',' | ':') => !chars.next().is_some_and(|d| d.is_ascii_digit()),
         Some(other) => turbo_unicode::whitespace::is_line_break(other as u32),
     }
 }
@@ -53,6 +60,10 @@ pub(super) fn dotted_point_stands(c: &Ctx<'_>) -> bool {
     if matches!(c.word(next), "a" | "hasta") {
         return second_bound_at(c, next + 1);
     }
+    // `en punto` and `en adelante` say a clock in so many words.
+    if c.word(next) == "en" && next + 1 < c.lexed.len() && matches!(c.word(next + 1), "punto" | "adelante") {
+        return true;
+    }
     let mut at = next;
     if matches!(c.word(at), "de" | "del") {
         at += 1;
@@ -62,20 +73,81 @@ pub(super) fn dotted_point_stands(c: &Ctx<'_>) -> bool {
         || (at < c.lexed.len() && matches!(c.word(at), "el" | "la" | "los" | "las") && reads_at(c, at + 1, &CALENDAR))
 }
 
+/// Whether the word at `i` says the minutes of a spoken clock after `y`
+/// or `menos`: `cuarto`, `media`, or a number (`tres menos diez`).
+fn spoken_minutes(c: &Ctx<'_>, i: usize) -> bool {
+    matches!(c.word(i), "cuarto" | "media" | "medio")
+        || c.lexeme(i).kind == Kind::Numeral
+        || SPANISH_TIMES.lexicon().lookup(c.word(i)).iter().any(|e| e.dim.0 < NUMBER_DIMS)
+}
+
+/// Whether `tail` opens with a meridiem in any spelling: `pm`, `p.m.`,
+/// `p. m.`, `a m`.
+fn meridiem(tail: &str) -> bool {
+    let mut chars = tail.chars().map(|c| c.to_ascii_lowercase());
+    if !matches!(chars.next(), Some('a' | 'p')) {
+        return false;
+    }
+    let mut rest = chars.skip_while(|&c| c == '.' || horizontal_space(c));
+    rest.next() == Some('m') && !rest.next().is_some_and(char::is_alphanumeric)
+}
+
+/// Whether the word or sign after a day with its article (`del 15`, `al
+/// 15`) makes the number something else: an amount (`del 15 %`, `del 15
+/// por ciento`, `del 15,5`, `del 15 millones`, a currency or a unit), a
+/// clock (`15:30`, `3 pm`, `3 p. m.`, `3 y cuarto`, `tres menos diez`, `3
+/// en punto`, `3 de la tarde`), a counted length (`3 días`, `15 h`), or
+/// the day of a month, which reads whole or not at all (`15 de agosto`,
+/// `31 noviembre`).
+fn article_day_yields(c: &Ctx<'_>, next: usize) -> bool {
+    let lexicon = SPANISH_TIMES.lexicon();
+    let w = c.word(next);
+    let then = |i: usize| (next + i < c.lexed.len()).then(|| c.word(next + i));
+    let part_of_day =
+        |w: Option<&str>| matches!(w, Some("manana" | "tarde" | "noche" | "madrugada" | "mediodia" | "medianoche"));
+    // A stop or a comma is here before a digit only (`quince,5 %`): a
+    // phrase ends at any other.
+    let sign = ['%', '\u{2030}', '\u{ba}', ':', ',', '.'];
+    let currency = |c| turbo_unicode::category::general_category(c) == turbo_unicode::category::GeneralCategory::Sc;
+    tail(c, c.end).starts_with(sign)
+        || tail(c, c.end).starts_with(currency)
+        || w == "por" && matches!(then(1), Some("ciento" | "cien" | "mil"))
+        || crate::lang::es::unit::amount_word_after_number(w, c.raw(next))
+        || meridiem(tail(c, c.end))
+        || matches!(w, "y" | "menos") && next + 1 < c.lexed.len() && spoken_minutes(c, next + 1)
+        || w == "en" && then(1) == Some("punto")
+        || w == "h"
+        || lexicon.lookup(w).iter().any(|e| matches!(e.dim, UNIT | MONTH) || e.dim == crate::lang::es::SCALE)
+        || matches!(w, "de" | "del")
+            && (part_of_day(then(1))
+                || matches!(then(1), Some("la" | "el")) && part_of_day(then(2))
+                || then(1).is_some_and(|m| lexicon.lookup(m).iter().any(|e| e.dim == MONTH)))
+}
+
 /// Whether a bare number after a move cue is the day the move counts
-/// from (`9 días después de 15`): only where it ends its phrase, where a
-/// range goes on to its second bound (`hasta el viernes`, `a las 3`), or
-/// before `de` and a year or a period (`de 2020`, `de este mes`), not
-/// any four figures (`de 5000`). A month after `de` is no period: the
-/// date rules read `15 de mayo` whole. Any other word or sign makes the
-/// number a count or an amount (`3 días después de 15 personas`, `dos
-/// semanas antes de 15 %`), a clock (`15:30`, `3 pm`, `3 y media`) or a
-/// length (`3 días`).
-pub(super) fn bare_day_stands(c: &Ctx<'_>) -> bool {
+/// from (`9 días después de 15`, `9 días después del 15`).
+///
+/// With its article (`del 15`, `al 15`) the number is the day whatever
+/// word follows, since a counted noun cannot follow the singular article
+/// (`9 días después del 15 en Madrid`), unless that word or sign makes it
+/// an amount, a clock or a length ([`article_day_yields`]).
+///
+/// Without the article it is the day only where it ends its phrase,
+/// where a range goes on to its second bound (`hasta el viernes`, `a las
+/// 3`), or before `de` and a year or a period (`de 2020`, `de este
+/// mes`), not any four figures (`de 5000`). A month after `de` is no
+/// period: the date rules read `15 de mayo` whole. Any other word or
+/// sign makes the number a count or an amount (`3 días después de 15
+/// personas`, `dos semanas antes de 15 %`), a clock (`15:30`, `3 pm`, `3
+/// y media`) or a length (`3 días`).
+pub(super) fn bare_day_stands(c: &Ctx<'_>, article: bool) -> bool {
     if ends_phrase(c, c.end) {
         return true;
     }
     let Some(next) = c.after() else { return false };
+    if article {
+        return !article_day_yields(c, next);
+    }
     let after = next + 1;
     match c.word(next) {
         "hasta" | "a" => second_bound_at(c, after),

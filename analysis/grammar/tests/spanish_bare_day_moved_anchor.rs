@@ -5,9 +5,10 @@
 //! nothing, like `after the 15th` in English. Invalid days, clocks,
 //! durations and the month forms keep their readings. Covers the cases
 //! filed as ai-pipestream/turboembed #4179. Holds in both document and
-//! query grammars. The number is a day only where it ends its phrase: a
-//! noun, a unit or an amount sign after it makes it a count or an amount
-//! (#4959).
+//! query grammars. Without an article the number is a day only where it
+//! ends its phrase: a noun, a unit or an amount sign after it makes it a
+//! count or an amount. With its article (`del 15`) it is the day before
+//! any word that names no amount, clock or length (#4959).
 
 use turbo_analysis::{Layer, ViewId};
 use turbo_analysis_layers::DateTime;
@@ -81,10 +82,35 @@ fn invalid_days_clocks_durations_and_month_forms_keep_their_readings() {
     check_both("9 días después de 3 menos cuarto", &[("9 días", "P9D"), ("después de 3 menos cuarto", "T02:45")]);
     check_both("9 días después de tres y diez", &[("9 días", "P9D"), ("después de tres y diez", "T03:10")]);
     check_both("9 días después de 3 de la tarde", &[("9 días", "P9D"), ("después de 3 de la tarde", "T15")]);
+    // With its article the hour keeps the same clocks, in every
+    // spelling of the meridiem.
+    check_both("9 días después del 3 pm", &[("9 días", "P9D"), ("después del 3 pm", "T15")]);
+    check_both("9 días después del 3 p.m.", &[("9 días", "P9D"), ("después del 3 p.m.", "T15")]);
+    check_both("9 días después del 3 a. m.", &[("9 días", "P9D"), ("después del 3 a. m.", "T03")]);
+    check_both("9 días después del 3 a m", &[("9 días", "P9D"), ("después del 3 a m", "T03")]);
+    check_both("9 días después del 15:30", &[("9 días", "P9D"), ("después del 15:30", "T15:30")]);
+    check_both("9 días después del 3 en punto", &[("9 días", "P9D"), ("después del 3 en punto", "T03")]);
+    check_both("9 días después del 3 y cuarto", &[("9 días", "P9D"), ("después del 3 y cuarto", "T03:15")]);
+    check_both("9 días después del tres menos diez", &[("9 días", "P9D"), ("después del tres menos diez", "T02:50")]);
+    check_both("9 días después del 3 de la tarde", &[("9 días", "P9D"), ("después del 3 de la tarde", "T15")]);
     // A counted length after the cue is no day anchor: the move keeps the
     // default-day reading it has without an anchor, and the length reads
     // on its own, as before.
     check_both("9 días después de 3 días", &[("9 días después", "2026-07-23"), ("3 días", "P3D")]);
+    check_both("9 días después del 3 días", &[("9 días después", "2026-07-23"), ("3 días", "P3D")]);
+    // Inside a window the clock and the length keep the number too.
+    check_both(
+        "de hoy a 9 días después del 3 en punto",
+        &[("hoy", "2026-07-14"), ("9 días", "P9D"), ("después del 3 en punto", "T03")],
+    );
+    check_both(
+        "de hoy a 9 días después del 3 de la tarde",
+        &[("hoy", "2026-07-14"), ("9 días", "P9D"), ("después del 3 de la tarde", "T15")],
+    );
+    check_both(
+        "de hoy a 9 días después del 3 días",
+        &[("de hoy a 9 días después", "(2026-07-14,2026-07-23,P9D)"), ("3 días", "P3D")],
+    );
     // The month forms bind end to end, with the month, unchanged.
     check_both("9 días después de 15 de agosto", &[("9 días después de 15 de agosto", "2026-08-24")]);
     check_both("9 días después del 15 de agosto", &[("9 días después del 15 de agosto", "2026-08-24")]);
@@ -94,8 +120,9 @@ fn invalid_days_clocks_durations_and_month_forms_keep_their_readings() {
 }
 
 /// A noun, a unit, a currency or a percent sign after the number makes
-/// it a count or an amount, after `de` and after `del` alike: the move
-/// reads as it does without the number (#4959).
+/// it a count or an amount, and so does an amount, an hour sign or a
+/// month after the number with its article: the move reads as it does
+/// without the number (#4959).
 #[test]
 fn a_number_before_a_noun_or_an_amount_is_no_day_anchor() {
     for text in [
@@ -108,6 +135,33 @@ fn a_number_before_a_noun_or_an_amount_is_no_day_anchor() {
         "3 días después de 15 %",
         "3 días después del 15 %",
         "3 días después del 15 por ciento",
+        "3 días después del 15 por cien",
+        "3 días después del 15 por mil",
+        "3 días después del 15 €",
+        "3 días después del 15 $",
+        "3 días después del 15 £",
+        "3 días después del 15 ¥",
+        "3 días después del 15 ₹",
+        "3 días después del 15 ¢",
+        "3 días después del 15 ‰",
+        "3 días después del 15 º",
+        "3 días después del 15 °C",
+        "3 días después del 15 euros",
+        "3 días después del 15 usd",
+        "3 días después del 15,5 %",
+        "3 días después del quince,5 %",
+        "3 días después del quince.5 km",
+        "3 días después del 15 kg",
+        "3 días después del 15 g",
+        "3 días después del 15 m",
+        "3 días después del 15 millones",
+        "3 días después del 15 h",
+        "3 días después del 31 noviembre",
+        "3 días después del 15 horas",
+        "3 días después del 15 min",
+        "3 días después del 15 RON",
+        "3 días después del 15 y 20",
+        "3 días después del 15 menos 20",
         "3 días después de 15 llegó",
         "3 días después de 15 a 20 personas",
         "3 días después de 15 de 5000",
@@ -129,12 +183,41 @@ fn a_number_before_a_noun_or_an_amount_is_no_day_anchor() {
     );
 }
 
+/// With its article the number is the day whatever word follows, since
+/// a counted noun cannot follow the singular article.
+#[test]
+fn a_day_with_its_article_is_the_anchor_before_any_word() {
+    for (text, span, day) in [
+        ("9 días después del 15 en madrid", "9 días después del 15", "2026-07-24"),
+        ("pagos 3 días después del 15 pendientes", "3 días después del 15", "2026-07-18"),
+        ("vence 30 días después del 15 si no paga", "30 días después del 15", "2026-08-14"),
+        ("una semana después del 15 (festivo)", "una semana después del 15", "2026-07-22"),
+        ("entrega 10 días después del 5 sin falta", "10 días después del 5", "2026-08-15"),
+        ("2 semanas antes del 20 con descuento", "2 semanas antes del 20", "2026-07-06"),
+        ("3 días después del 15 personas", "3 días después del 15", "2026-07-18"),
+        ("3 días después del 15 a 20", "3 días después del 15", "2026-07-18"),
+        ("3 días después del 15: pagos", "3 días después del 15", "2026-07-18"),
+        // `ron` is a currency code only in capitals, and `o` no unit.
+        ("3 días después del 15 ron y cola", "3 días después del 15", "2026-07-18"),
+        ("3 días después del 15 o 20", "3 días después del 15", "2026-07-18"),
+        // `a m` is a meridiem only where the `m` ends its word.
+        ("3 días después del 15 a madrid", "3 días después del 15", "2026-07-18"),
+        ("3 días después del 15 amigos", "3 días después del 15", "2026-07-18"),
+    ] {
+        check_both(text, &[(span, day)]);
+    }
+}
+
 /// Where the number ends its phrase it is the day: before punctuation,
-/// a line break, a second bound with its article, and `de` with a year
-/// or a period.
+/// a bracket, a line break, a second bound with its article, and `de`
+/// with a year or a period.
 #[test]
 fn a_number_that_ends_its_phrase_is_the_day_anchor() {
     check_both("3 días después de 15, luego", &[("3 días después de 15", "2026-07-18")]);
+    check_both("3 días después de 15: pagos", &[("3 días después de 15", "2026-07-18")]);
+    check_both("3 días después de 15 (festivo)", &[("3 días después de 15", "2026-07-18")]);
+    check_both("3 días después de 15 [festivo]", &[("3 días después de 15", "2026-07-18")]);
+    check_both("3 días después de 15 {festivo}", &[("3 días después de 15", "2026-07-18")]);
     check_both("(3 días después de 15)", &[("3 días después de 15", "2026-07-18")]);
     check_both("3 días después de 15\notra línea", &[("3 días después de 15", "2026-07-18")]);
     check_both("3 días después de 15 a las 3", &[("3 días después de 15 a las 3", "2026-07-18T03:00:00")]);
