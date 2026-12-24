@@ -104,6 +104,25 @@ pub(super) fn month_year(c: &Ctx<'_>, month: &Value, year: &Value, said: bool) -
     emit_date(c, en::cal(year_ref(year), term(month).0, 0, 0)?)
 }
 
+/// `2 de julio de 2010`, `2 de julio 2010`, `28 de febrero en 2032`:
+/// the day-month-year path takes a bare short year no more than
+/// `month_year` does, so `2 de julio 10 kg` leaves `10` to its own
+/// quantity. A short year said with a word still reads, as in
+/// `2 de julio de 10`.
+pub(super) fn md_year(c: &Ctx<'_>, v: &[Value], said: bool) -> Option<Value> {
+    if term(v.last()?).1 & SHORT != 0 && !said {
+        return None;
+    }
+    en::b_md_year(v, c)
+}
+
+/// `28 de febrero-2032`: a glued year after a day and month, a full
+/// year only, as `b_month_sep_year` takes after the month alone.
+pub(super) fn md_sep_year(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    en::full_year(v.last()?)?;
+    en::b_md_year(v, c)
+}
+
 /// `el lunes pasado`: the relative word after the weekday.
 pub(super) fn b_wd_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::b_wd_rel(&[v[1], v[0]], c)
@@ -330,6 +349,31 @@ pub(super) fn b_period_rel(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::b_period_rel(v, c)
 }
 
+/// `el fin de semana de la semana que viene`: the weekend of the week
+/// the period names, one mention. Only a relative week qualifies: a dated
+/// week, Holy Week or a holiday's week names no weekend here, and the
+/// bare-weekend guard refuses the fallback. Neither does a bare `la
+/// semana`, which the next word may name (`la semana grande`), nor a week
+/// that what follows places: `la semana anterior a la boda`, `la última
+/// semana de julio`. A relative word that heads the weekend keeps it.
+pub(super) fn b_weekend_of_week(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let DateSpec::Rel { grain: TimeGrain::Week, n } = crate::lang::en::time::date_of(c, v.last()?)? else {
+        return None;
+    };
+    let week = [c.word(c.end - 2), c.word(c.end - 1)];
+    let next = c.after().filter(|&a| c.joins_previous(a)).map(|a| c.word(a));
+    let has = |w: &str| week.contains(&w);
+    let placed = match next {
+        Some("de" | "del") => has("anterior") || has("siguiente") || has("ultima"),
+        Some("a" | "al") => has("anterior") || has("siguiente"),
+        _ => false,
+    };
+    if week == ["la", "semana"] || placed || relative_heads(c) {
+        return None;
+    }
+    emit_date(c, DateSpec::Rel { grain: TimeGrain::Weekend, n })
+}
+
 /// Whether `raw` is written as a Roman numeral, all in one case and as
 /// the subtractive rule spells its value: `XXXI` and `cd` are, `CIVIL`,
 /// `XIIII`, `IL` and `Xxi` are not.
@@ -464,7 +508,41 @@ pub(super) fn b_dom_ordinal(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// word, folded: feminine ends in `a` (`primera`, `1ª`), masculine in `o`,
 /// `os` or `er` (`primero`, `primer`, `1º`).
 pub(super) fn b_mday_ordinal(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    (!heads_es_period(c) && !c.word(c.end - 1).ends_with('a')).then(|| en::b_mday_ordinal(v, c))?
+    (!heads_es_period(c) && !c.word(c.end - 1).ends_with('a') && !un_segundo(v, c)).then(|| en::b_mday_ordinal(v, c))?
+}
+
+/// Whether the match is `un segundo` or `un 2º`, the unit word after the
+/// indefinite article: a length, never the 2nd, as `a second` is in
+/// English. The article may stand directly before the word, be glued to
+/// it by a dash (`un-segundo`, `un-2º`), or stand across one adjective
+/// that sizes a length, spaced (`un solo segundo`) or dash-glued
+/// (`un-solo-segundo`). The word `dia` after it in the same paragraph
+/// names the day, and so does any other ordinal after `un` (`un primero
+/// de agosto`).
+fn un_segundo(v: &[Value], c: &Ctx<'_>) -> bool {
+    let day_after = c.after().is_some_and(|n| c.word(n) == "dia" && c.joins_previous(n));
+    if day_after || en::opens_day_range(c) || !v.first().is_some_and(|f| en::nth(f) == Some(2)) {
+        return false;
+    }
+    let glued = |i: usize| c.lexeme(i).end == c.lexeme(i + 1).start;
+    let article = |i: usize| c.word(i) == "un";
+    let Some(p) = c.before().filter(|_| c.joins_previous(c.start)) else { return false };
+    if article(p) {
+        return true;
+    }
+    // A dash may glue the article to the word, also across one sizing
+    // adjective, as `indefinite_before` reads `a-2nd` and `an-second`.
+    if c.is_punct(p, '-') && glued(p) {
+        let before_dash = p.checked_sub(1).filter(|&a| glued(a));
+        return before_dash.is_some_and(|a| {
+            article(a)
+                || crate::lang::sizes_a_second(c.word(a))
+                    && a.checked_sub(1).is_some_and(|b| {
+                        c.is_punct(b, '-') && glued(b) && b.checked_sub(1).is_some_and(|d| article(d) && glued(d))
+                    })
+        });
+    }
+    crate::lang::sizes_a_second(c.word(p)) && p.checked_sub(1).is_some_and(|a| c.word(a) == "un" && c.joins_previous(p))
 }
 
 pub(super) fn hol(c: &Ctx<'_>, i: i64) -> Option<Value> {

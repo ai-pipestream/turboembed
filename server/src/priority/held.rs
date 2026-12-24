@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use crate::api::{self, Failure, Output, TURBO_E_INVALID_STATE};
 use crate::deadline::Deadline;
-use crate::metrics::{Lane, Metrics, Refusal};
+use crate::metrics::{Lane, Metrics, ModelMetrics, Refusal};
 use crate::state::{Loaded, Slot};
 
 /// Checks `deadline` right before device execution or session acquisition; when
@@ -41,7 +41,34 @@ impl Drop for Held {
     }
 }
 
+/// Where a pool's lanes count the asks that got no session: the series
+/// of the model the pool is in front of, and the server's count of calls
+/// ended before a session.
+#[derive(Clone, Copy)]
+pub(super) struct Tally<'a> {
+    pub(super) series: &'a ModelMetrics,
+    pub(super) metrics: &'a Metrics,
+}
+
+impl Tally<'_> {
+    /// An ask in `lane` refused at once: its queue is full.
+    pub(super) fn busy(&self, lane: Lane) {
+        self.series.refused(lane, Refusal::Busy);
+    }
+
+    /// An ask in `lane` that ended before a session: its deadline passed
+    /// or its caller went away.
+    pub(super) fn cancelled(&self, lane: Lane) {
+        self.metrics.record_cancelled_before_exec();
+        self.series.refused(lane, Refusal::Cancelled);
+    }
+}
+
 impl Loaded {
+    pub(super) fn tally(&self) -> Tally<'_> {
+        Tally { series: &self.series, metrics: &self.metrics }
+    }
+
     /// The session `index`, just taken from the pool in `lane` after
     /// `waited` (None when the caller reports the wait itself).
     pub(super) fn grant(self: &Arc<Loaded>, index: usize, lane: Lane, waited: Option<Duration>) -> Held {
@@ -51,15 +78,14 @@ impl Loaded {
 
     /// An ask in `lane` refused at once: its queue is full.
     pub(super) fn busy(&self, lane: Lane) {
-        self.series.refused(lane, Refusal::Busy);
+        self.tally().busy(lane);
     }
 
     /// An ask in `lane` that ended before a session: its deadline passed
     /// or its caller went away. A call dropped from the batching queue
     /// (`crate::batching`) counts here too, in its batch's lane.
     pub(crate) fn cancelled(&self, lane: Lane) {
-        self.metrics.record_cancelled_before_exec();
-        self.series.refused(lane, Refusal::Cancelled);
+        self.tally().cancelled(lane);
     }
 
     /// [`check_before_exec`] for an ask in `lane`, counted against the

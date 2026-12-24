@@ -222,6 +222,15 @@ impl Gliner2Relations {
         Ok(self)
     }
 
+    /// The same model with `gate` in front of its core encoder sessions
+    /// ([`DebertaEncoder::set_run_gate`]): each call's encoder run asks it
+    /// for leave first, so the host bounds how long a call waits for a
+    /// session.
+    pub fn with_run_gate(mut self, gate: std::sync::Arc<dyn turbo_analysis_embed::encoder::RunGate>) -> Self {
+        self.encoder.set_run_gate(gate);
+        self
+    }
+
     /// Full runtime and session placement read back after opening the encoder.
     pub fn session_placement(&self) -> Option<&turbo_analysis_embed::SessionPlacement> {
         self.encoder.session_placement()
@@ -303,7 +312,7 @@ pub fn run<'a>(encoder: &impl EncoderStates, heads: &Heads, prompt: Prompt<'a>) 
     // label's [P] and two [R] markers.
     let at: Vec<usize> = prompt.word_first.iter().copied().chain(prompt.markers.iter().flatten().copied()).collect();
     let mut data = Vec::new();
-    encoder.states(&prompt.ids, &at, &mut data).map_err(RelationError::Scorer)?;
+    encoder.states(&prompt.ids, &at, &mut data).map_err(RelationError::of_run)?;
     let (d, n) = (c.hidden, prompt.word_first.len());
     let row = |i: usize| &data[i * d..(i + 1) * d];
     if heads.heads_device() != turbo::device::Device::Cpu {

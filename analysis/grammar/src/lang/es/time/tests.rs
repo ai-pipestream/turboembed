@@ -75,10 +75,22 @@ fn dates() {
 #[test]
 fn relative_weekdays() {
     // 2024-05-15 is a Wednesday.
+    assert_eq!(one("el día lunes"), "el día lunes|date|XXXX-WXX-1|");
+    assert_eq!(one("desde el día lunes"), "desde el día lunes|daterange|XXXX-WXX-1|since");
+    assert_eq!(one("a partir del día lunes"), "a partir del día lunes|daterange|XXXX-WXX-1|since");
+    assert_eq!(one("el día viernes pasado"), "el día viernes pasado|date|2024-05-10|");
     assert_eq!(one("el lunes que viene"), "lunes que viene|date|2024-05-20|");
     assert_eq!(one("el viernes pasado"), "viernes pasado|date|2024-05-10|");
     assert_eq!(one("este pasado lunes"), "este pasado lunes|date|2024-05-13|");
     assert_eq!(one("el jueves de la próxima semana"), "jueves de la próxima semana|date|2024-05-23|");
+}
+
+#[test]
+fn del_only_anchors_dia_in_the_same_phrase() {
+    assert_eq!(one("a partir del\ndía lunes"), "a partir del\ndía lunes|daterange|XXXX-WXX-1|since");
+    for gap in ["\n\n", "\u{2029}", " https://x.example/a "] {
+        assert_eq!(found(&format!("del{gap}día lunes"), AT), found("día lunes", AT), "{gap:?}");
+    }
 }
 
 #[test]
@@ -144,6 +156,62 @@ fn durations_shifts_and_sets() {
     assert_eq!(one("Abrimos todos los días"), "todos los días|set|P1D|");
     // `diario` is also a newspaper.
     none("Lo leí en el diario");
+}
+
+#[test]
+fn multiword_counts_form_one_duration() {
+    for (words, hours) in [
+        ("dos mil", 2000),
+        ("ciento veinte y cinco", 125),
+        ("veinte y una", 21),
+        ("doscientas treinta y dos", 232),
+        ("dos mil ciento veinte y nueve", 2129),
+    ] {
+        let text = format!("{words} horas");
+        assert_eq!(one(&text), format!("{text}|duration|PT{hours}H|"));
+    }
+    // Whole-day units take the same multiword counts: weeks, months and
+    // qualified business days, singular as well as plural.
+    for (count, unit, shown) in [
+        ("dos mil", "semanas", "P2000W"),
+        ("una", "semana", "P1W"),
+        ("ciento veinte y cinco", "meses", "P125M"),
+        ("dos mil", "días hábiles", "P2000BD"),
+        ("un", "día hábil", "P1BD"),
+        ("tres mil", "días laborables", "P3000BD"),
+        ("doscientas treinta y dos", "semanas", "P232W"),
+    ] {
+        let text = format!("{count} {unit}");
+        assert_eq!(one(&text), format!("{text}|duration|{shown}|"));
+    }
+    assert_eq!(one("a las dos y cinco"), "dos y cinco|time|T02:05|");
+    assert_eq!(one("a las veinte y cinco minutos"), "cinco minutos|duration|PT5M|");
+    assert_eq!(one("entre veinte y cinco horas"), "cinco horas|duration|PT5H|");
+    for text in ["diecinueve y cinco horas", "veinte y diez horas", "veinte y cero horas", "veinte, y cinco horas"] {
+        assert!(found(text, AT).iter().all(|m| !m.starts_with(text)), "{text}");
+    }
+}
+
+/// A multiword count before a whole-day unit keeps its day range and cue
+/// in one mention, like the digits and one-word counts do.
+#[test]
+fn multiword_counts_keep_their_moved_day_range() {
+    assert_eq!(
+        one("de hoy a dos mil días a partir de hoy"),
+        "de hoy a dos mil días a partir de hoy|daterange|(2024-05-15,2029-11-05,P2000D)|"
+    );
+    assert_eq!(
+        one("de hoy a doscientas treinta y dos semanas a partir de hoy"),
+        "de hoy a doscientas treinta y dos semanas a partir de hoy|daterange|(2024-05-15,2028-10-25,P1624D)|"
+    );
+    assert_eq!(
+        one("de hoy a tres días hábiles a partir de hoy"),
+        "de hoy a tres días hábiles a partir de hoy|daterange|(2024-05-15,2024-05-20,P5D)|"
+    );
+    assert_eq!(
+        one("de hoy a dos mil días hábiles a partir de hoy"),
+        "de hoy a dos mil días hábiles a partir de hoy|daterange|(2024-05-15,2032-01-14,P2800D)|"
+    );
 }
 
 /// `fin de semana` is the weekend, never the end of this week; `fin de

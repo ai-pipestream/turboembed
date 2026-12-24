@@ -128,7 +128,7 @@ impl ModelConfig {
             (Some(_), Some(_)) => return Err("--model: bundle and id each name the model; give one".into()),
             (Some(b), None) => b,
             (None, Some(i)) => {
-                name = name.or_else(|| i.rsplit('/').next().map(str::to_owned));
+                name = name.or_else(|| Some(default_model_name(i).to_owned()));
                 i.clone()
             }
             (None, None) => return Err("--model: bundle is required (or id)".into()),
@@ -146,11 +146,29 @@ impl ModelConfig {
     }
 }
 
-/// A model id as `id=` takes it: a zoo artifact id, a model id such as
-/// `BAAI/bge-small-en-v1.5`, or its last component. ASCII letters, digits,
-/// `.`, `_` and `-` in components joined by single `/`, none of them `.`
-/// or `..`. The error never repeats the value (refused.rs).
+/// Default served model name for a `--model id=` value: strips any `@...`
+/// version/revision pin first, then takes the last `/` component.
+pub(super) fn default_model_name(id: &str) -> &str {
+    let base = id.split('@').next().unwrap_or(id);
+    base.rsplit('/').next().unwrap_or(base)
+}
+
+/// A model id as `id=` takes it: a zoo artifact id or `@`-pinned zoo
+/// artifact reference, a model id such as `BAAI/bge-small-en-v1.5`, or its
+/// last component. ASCII letters, digits, `.`, `_` and `-` in components
+/// joined by single `/`, none of them `.` or `..`, or a valid
+/// [`turbo_zoo::ArtifactRef`]. The error never repeats the value (refused.rs).
 pub(super) fn model_id(v: &str) -> Result<String, String> {
+    if v.contains('@') {
+        if v.len() <= 256 && v.parse::<turbo_zoo::ArtifactRef>().is_ok() {
+            return Ok(v.to_owned());
+        }
+        return Err(refused(
+            "--model id",
+            v,
+            "a zoo artifact reference (<id>@<version>, <id>@<version>-revision-<YYYY-MM-DD>, or <id>@<version>-no-revision)",
+        ));
+    }
     let ok_char = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-');
     let ok = v.len() <= 256 && v.split('/').all(|c| !c.is_empty() && c != "." && c != ".." && c.bytes().all(ok_char));
     if ok {

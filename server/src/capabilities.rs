@@ -161,6 +161,10 @@ fn with_devices(state: &State, found: devices::Detected) -> api::Result<Capabili
         methods: state.methods.clone(),
         devices: found.devices,
         backends: found.backends,
+        #[cfg(feature = "full")]
+        concept_schemes: state.concept_schemes.capabilities(),
+        #[cfg(not(feature = "full"))]
+        concept_schemes: Vec::new(),
     })
 }
 

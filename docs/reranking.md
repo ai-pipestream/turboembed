@@ -64,7 +64,9 @@ exports only `TURBO_HANDLE_HOST_PTR`, which is the address
 `turbo-vector-index` hits. The row map connects index rows to typed level
 indices. Only those candidates are scored. Discontinuous fragments are
 joined with a single space. Results retain typed source indices, descending
-scores, and model provenance; equal scores retain shortlist order. Use
+scores, and model provenance; equal scores retain shortlist order, and a
+score of `-0.0` reads `0.0`, so it ties a `0.0`
+(`turbo_analysis_embed::rerank::best_first`). Use
 `RerankAnnotator::on(key)` for a named Levels instance. Invalid references,
 view mismatches, non-finite input hit scores, and invalid UTF-8 spans fail
 before inference.

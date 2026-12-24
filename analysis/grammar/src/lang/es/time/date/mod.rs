@@ -284,10 +284,15 @@ pub(super) fn relative_opens_next(ctx: &Ctx<'_>) -> bool {
 /// and this shorter reading stands down so the relative word is never
 /// left over.
 pub(super) fn b_holiday_weekend_de_la(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let heads = c.before().is_some_and(|b| {
+    if relative_heads(c) { None } else { en::b_holiday_weekend(v, c) }
+}
+
+/// Whether a relative word stands right before the match in its
+/// paragraph: the `próximo` of `próximo fin de semana de la navidad`.
+pub(super) fn relative_heads(c: &Ctx<'_>) -> bool {
+    c.before().is_some_and(|b| {
         c.joins_previous(c.start) && super::SPANISH_TIMES.lexicon().lookup(c.word(b)).iter().any(|e| e.dim == RELW)
-    });
-    if heads { None } else { en::b_holiday_weekend(v, c) }
+    })
 }
 
 /// `el próximo fin de semana de navidad`, `este finde de la navidad`:

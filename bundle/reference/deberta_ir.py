@@ -102,6 +102,9 @@ def export(bundle, out, seq):
         cpu = ov.compile_model(loaded, "CPU", ir.CHECK_COMPILE)
         cases = saved / "cases.npz"
         checks = check_rows(model, cpu, reference, seq, cases)
+        # Windows cannot rename the directory while the CPU plugin or the
+        # graph still maps model.bin.
+        del cpu, loaded
         receipt = {
             "device": "CPU", "openvino": ov.get_version(), "model": manifest["model"]["id"],
             "manifest_sha256": digest(manifest_path), "fixed_batch": 1, "fixed_seq": seq,

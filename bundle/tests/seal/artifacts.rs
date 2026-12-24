@@ -121,6 +121,37 @@ fn the_recipe_carries_upstreams_onnx_export_for_reference_programs_only() {
     );
 }
 
+/// The shape of the catalogued BGE recipes: an embeddings cut is the only
+/// reader of the calibration texts, and no HEF names them as its inputs.
+/// `make` stages them for the cut's check and seals a bundle without them,
+/// as a staged seal does. Put back, they are refused as any unlisted file is.
+#[test]
+fn calibration_texts_only_the_embeddings_cut_reads_are_not_sealed_in() {
+    let (bundle, out) = sealed("cut-calibration", |r| {
+        r.local.retain(|l| l.to == "calibration/texts.jsonl");
+        r.manifest["artifacts"].as_array_mut().unwrap().retain(|a| a["format"] != "FORMAT_HEF");
+    });
+    out.expect("sealed without the calibration texts");
+    let m: Value = serde_json::from_slice(&fs::read(bundle.join("manifest.json")).unwrap()).unwrap();
+    let names: Vec<&str> = m["artifacts"].as_array().unwrap().iter().map(|a| a["name"].as_str().unwrap()).collect();
+    assert!(names.contains(&"openvino-embeddings-f16"), "the cut is sealed: {names:?}");
+    let paths: Vec<&str> = m["files"].as_array().unwrap().iter().map(|f| f["path"].as_str().unwrap()).collect();
+    assert!(!paths.iter().any(|p| p.starts_with("calibration/")), "{paths:?}");
+    assert!(!bundle.join("calibration").exists(), "the directory the texts left empty goes with them");
+
+    fs::create_dir_all(bundle.join("calibration")).unwrap();
+    fs::write(bundle.join("calibration/texts.jsonl"), "{}").unwrap();
+    let e = seal::verify(&bundle).unwrap_err();
+    assert!(e.contains("calibration/texts.jsonl is in the bundle directory but not in files"), "{e}");
+
+    // Only the recipe's own file goes: a directory that holds another stays.
+    let mut r = Recipe::load(&root().join("bundle/recipes/bge-small-en-v1.5.json")).unwrap();
+    r.local.retain(|l| l.to == "calibration/texts.jsonl");
+    fs::write(bundle.join("calibration/other.jsonl"), "{}").unwrap();
+    seal::drop_unnamed_local(&r, &bundle).unwrap();
+    assert!(!bundle.join("calibration/texts.jsonl").exists() && bundle.join("calibration/other.jsonl").exists());
+}
+
 /// The static-shape OpenVINO IR the npu backend loads: two files, made
 /// from the upstream export in the reference container.
 #[test]
@@ -224,5 +255,51 @@ fn weights_may_be_cast_to_f32_from_the_upstream_checkpoint() {
     fs::write(&p, serde_json::to_vec(&r).unwrap()).unwrap();
     let e = Recipe::load(&p).map(|r| convert::conversions(&r).unwrap()).unwrap_err();
     assert!(e.contains("DTYPE_F32, the one cast"), "{e}");
+    fs::remove_dir_all(d).unwrap();
+}
+
+/// A tied alias the bundle never reads (an MLM decoder over the word
+/// embeddings) may be left out of the weights written from a
+/// `pytorch_model.bin`, by name; a key the tensor names read, a repeated
+/// name and a safetensors source, which holds no tie, are refused before
+/// anything runs.
+#[test]
+fn a_tied_alias_the_bundle_never_reads_may_be_left_out_of_the_weights() {
+    let d = scratch("weights-tied-left-out");
+    let load = |path: &str, edit: &dyn Fn(&mut Value)| {
+        let mut r: Value = serde_json::from_slice(&fs::read(root().join(path)).unwrap()).unwrap();
+        edit(&mut r["manifest"]["artifacts"][0]["produced_by"]);
+        let p = d.join("recipe.json");
+        fs::write(&p, serde_json::to_vec(&r).unwrap()).unwrap();
+        Recipe::load(&p).and_then(|r| convert::conversions(&r)).map(|c| c[0].args.clone())
+    };
+    let sat = "bundle/recipes/sat-3l.json";
+    let left_out = |v: Value| move |pb: &mut Value| pb["tied_left_out"] = v.clone();
+    assert_eq!(load(sat, &|_| {}).unwrap(), Vec::<String>::new());
+    let decoder = json!(["lm_head.decoder.weight", "cls.predictions.decoder.weight"]);
+    assert_eq!(
+        load(sat, &left_out(decoder.clone())).unwrap(),
+        ["tied_left_out=lm_head.decoder.weight", "tied_left_out=cls.predictions.decoder.weight"]
+    );
+    let cast = |pb: &mut Value| {
+        pb["tied_left_out"] = json!(["lm_head.decoder.weight"]);
+        pb["dtype"] = json!("DTYPE_F32");
+    };
+    assert_eq!(load(sat, &cast).unwrap(), ["float32", "tied_left_out=lm_head.decoder.weight"]);
+
+    for (v, why) in [
+        (json!("lm_head.decoder.weight"), "a list of tensor names"),
+        (json!([]), "a list of tensor names"),
+        (json!([""]), "a list of tensor names"),
+        (json!(["a.weight", "a.weight"]), "names a.weight twice"),
+        (json!(["roberta.embeddings.word_embeddings.weight"]), "which tensor_names reads"),
+        (json!(["roberta.encoder.layer.2.attention.self.query.weight"]), "which tensor_names reads"),
+    ] {
+        let e = load(sat, &left_out(v.clone())).unwrap_err();
+        assert!(e.contains(why), "{v}: {e}");
+    }
+    let granite = "bundle/recipes/granite-embedding-30m-english.json";
+    let e = load(granite, &left_out(json!(["lm_head.decoder.weight"]))).unwrap_err();
+    assert!(e.contains("a safetensors file does not hold"), "{e}");
     fs::remove_dir_all(d).unwrap();
 }

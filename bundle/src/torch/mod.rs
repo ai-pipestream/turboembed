@@ -30,6 +30,13 @@ pub struct Tensor<'a> {
 
 /// Every tensor of the checkpoint, by name.
 pub fn read(bytes: &[u8]) -> Result<BTreeMap<String, Tensor<'_>>> {
+    Ok(read_storages(bytes)?.0)
+}
+
+/// [`read`], and the bytes of the storages the tensors read, each storage
+/// once at its full size, however many keys read it or however little of
+/// it one reads.
+fn read_storages(bytes: &[u8]) -> Result<(BTreeMap<String, Tensor<'_>>, u64)> {
     if !bytes.starts_with(b"PK\x03\x04") {
         return Err("torch: not a zip archive; the legacy torch.save format is not read".into());
     }
@@ -46,6 +53,7 @@ pub fn read(bytes: &[u8]) -> Result<BTreeMap<String, Tensor<'_>>> {
         return Err("torch: only little-endian checkpoints are read".into());
     }
     let mut out = BTreeMap::new();
+    let mut storages = BTreeMap::new();
     for (name, t) in pickle::state_dict(pkl.data)? {
         let storage = file(&format!("data/{}", t.key)).ok_or_else(|| format!("torch: {name}: no storage {}", t.key))?;
         let elem =
@@ -70,19 +78,28 @@ pub fn read(bytes: &[u8]) -> Result<BTreeMap<String, Tensor<'_>>> {
         if out.insert(name.clone(), Tensor { dtype: t.dtype, shape, data }).is_some() {
             return Err(format!("torch: {name} listed twice"));
         }
+        storages.insert(t.key, storage.len() as u64);
     }
-    Ok(out)
+    Ok((out, storages.values().sum()))
 }
 
-/// The keys that read the same bytes, each group sorted and the groups in
+/// The keys that are one tensor, each group sorted and the groups in
 /// order: tied weights, as `torch.save` writes an input embedding and the
-/// output layer tied to it, two keys over one storage. Safetensors refuses
-/// overlapping tensors, so [`to_safetensors`] writes a tie once per key;
-/// a caller that knows which key it reads may leave the others out.
+/// output layer tied to it, two keys over one storage. Keys are tied when
+/// they read the same bytes as the same dtype and shape; a key over the
+/// same bytes reshaped or read as another dtype is a tensor of its own.
+/// [`read`] takes only row-major tensors, so the shape fixes the stride of
+/// every dimension longer than one, and a dimension of one element steps
+/// nowhere: keys tied here read the same elements in the same order, the
+/// rule bin_to_safetensors.py ties by.
+/// Safetensors refuses overlapping tensors, so [`to_safetensors`] writes a
+/// tie once per key; a caller that knows which key it reads may leave the
+/// others out.
 pub fn ties(tensors: &BTreeMap<String, Tensor<'_>>) -> Vec<Vec<String>> {
-    let mut by_bytes = BTreeMap::<(usize, usize), Vec<String>>::new();
+    let mut by_bytes = BTreeMap::<(usize, usize, &str, &[usize]), Vec<String>>::new();
     for (name, t) in tensors.iter().filter(|(_, t)| !t.data.is_empty()) {
-        by_bytes.entry((t.data.as_ptr() as usize, t.data.len())).or_default().push(name.clone());
+        let key = (t.data.as_ptr() as usize, t.data.len(), t.dtype.name(), t.shape.as_slice());
+        by_bytes.entry(key).or_default().push(name.clone());
     }
     let mut groups: Vec<Vec<String>> = by_bytes.into_values().filter(|g| g.len() > 1).collect();
     groups.sort();

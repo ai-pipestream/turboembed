@@ -300,6 +300,15 @@ pub(crate) fn joined_negation(token: &str) -> Option<usize> {
     }
 }
 
+/// Whether a word reads as a temporal negation cue: English `no` and
+/// `not`, and Dutch `niet`. The negation attachment only consumes the cue
+/// when it forms a negated comparison head; a stray cue that no filter
+/// read stays in the residual terms and the free text instead of dropping
+/// as a stopword (`#4238`).
+pub(crate) fn is_negation_word(word: &str) -> bool {
+    word.eq_ignore_ascii_case("no") || word.eq_ignore_ascii_case("not") || word.eq_ignore_ascii_case("niet")
+}
+
 pub(crate) fn is_negatable_relation(word: &str) -> bool {
     with_lowercase(word, |word| {
         if is_despues(word) || crate::move_head::is_mas(word) {
@@ -351,7 +360,9 @@ pub(crate) fn is_es_determiner(lower: &str) -> bool {
 }
 
 mod business_day;
+mod second_article;
 pub(crate) use business_day::is_es_business_day_qualifier;
+pub(crate) use second_article::second_article_start;
 
 /// Whether a token may sit in a time window around a trigger. `no` and
 /// `not` never do: the grammar reads `no later than 3pm` as `before`, so
@@ -458,6 +469,28 @@ pub(crate) fn is_es_number_word(lower: &str) -> bool {
             lower,
             "cero" | "cuarenta" | "cincuenta" | "sesenta" | "setenta" | "ochenta" | "noventa" | "cien" | "ciento"
         )
+}
+
+/// A lowercased token that can be part of a spelled cardinal: the lexicon
+/// lookup for ASCII words, the accent-folded number-word check otherwise.
+pub(crate) fn is_es_cardinal_word(w: &str) -> bool {
+    if w.is_ascii() {
+        turbo_grammar::lang::es::is_cardinal_word(w)
+    } else {
+        turbo_grammar::lang::es::is_number_word(&compose_es_accents(w))
+    }
+}
+
+/// Whether token `i` is a spelled cardinal word outside an address.
+pub(crate) fn is_es_cardinal_token(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
+    with_lowercase(&text[starts[i] as usize..ends[i] as usize], is_es_cardinal_word)
+        && !turbo_grammar::engine::lexer::in_address(text, starts[i] as usize, ends[i] as usize)
+}
+
+/// Whether nothing but whitespace separates token `i` from token `i + 1`.
+pub(crate) fn es_whitespace_join(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
+    let gap = &text[ends[i] as usize..starts[i + 1] as usize];
+    gap.trim().is_empty() && !turbo_grammar::engine::paragraph_break_in(gap)
 }
 
 /// A Spanish cardinal from one through thirty. The clock window also

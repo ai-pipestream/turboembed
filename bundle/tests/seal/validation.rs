@@ -343,6 +343,43 @@ fn the_calibration_pin_is_the_committed_lf_bytes() {
     assert_eq!(turbo::bundle::sha256_hex(&crlf), "9e6ac4eb099b4934d86adb2af92fdc3d5817b84ecd9d7bf1445d1b832d37d940");
 }
 
+/// The Hailo-8 compiler image whose `hef_compile.py` takes `--a16`: the
+/// 3.34.0 image of the 8-bit builds with the current script.
+const HAILO8_A16_IMAGE: &str =
+    "turbo-hailo-dfc3@sha256:e8452af1b01f91d4d255b7bc98f1b5e87ece1a027c1788d14dc96facb054f43f";
+
+/// BGE-small's Hailo-8 HEF is quantized on the 218 texts that reach 128
+/// tokens, with 16-bit normalizations. On the short
+/// MiniLM texts a 128-token reference case fell to a cosine of 0.448 on
+/// the device (#938). The Hailo-8L HEF has had no device run and is
+/// left as it was.
+#[test]
+fn bge_small_hailo_targets_use_the_long_calibration_and_16_bit_layers() {
+    let dir = root().join("bundle/recipes");
+    let recipe = Recipe::load(&dir.join("bge-small-en-v1.5-hailo.json")).unwrap();
+    let conversions = convert::conversions(&recipe).unwrap();
+    let hef = conversions.iter().find(|c| c.name == "hef-hailo8-s128").unwrap();
+    assert_eq!(hef.inputs, ["calibration/hailo10h-texts.jsonl"]);
+    assert_eq!(hef.container.as_deref(), Some(HAILO8_A16_IMAGE));
+    assert_eq!(hef.args[10..], ["--a16", "normalization"]);
+    let file = recipe.local.iter().find(|l| l.to == hef.inputs[0]).unwrap();
+    let bytes = fs::read(dir.join(&file.path)).unwrap();
+    assert_eq!(turbo::bundle::sha256_hex(&bytes), file.sha256);
+    assert_eq!(std::str::from_utf8(&bytes).unwrap().lines().count(), 218);
+    // The Hailo-10H HEF is compiled as MiniLM's is: the 8-bit build has a
+    // token vector at 0.8906 on the device (#1820).
+    let hef10h = conversions.iter().find(|c| c.name == "hef-hailo10h-s128").unwrap();
+    assert_eq!(hef10h.inputs, ["calibration/hailo10h-texts.jsonl"]);
+    assert_eq!(
+        hef10h.container.as_deref(),
+        Some("turbo-hailo-dfc@sha256:967e37e49674b31cdeb946d7da43ae415a2fe28849b2ca257e4dce237e5715d1")
+    );
+    assert_eq!(hef10h.args[10..], ["--compiler-optimization", "max", "--a16", "ew_add,normalization"]);
+    let hef8l = conversions.iter().find(|c| c.name == "hef-hailo8l-s128").unwrap();
+    assert_eq!(hef8l.inputs, ["calibration/texts.jsonl"]);
+    assert_eq!(hef8l.args[10..], ["--compiler-optimization", "max"]);
+}
+
 #[test]
 fn minilm_uses_each_targets_calibration_and_precision() {
     let dir = root().join("bundle/recipes");
@@ -367,9 +404,15 @@ fn minilm_uses_each_targets_calibration_and_precision() {
                 assert_eq!(std::str::from_utf8(&bytes).unwrap().lines().count(), 218);
                 assert_eq!(
                     hef.container.as_deref(),
-                    Some("turbo-hailo-dfc@sha256:c7d6ded66be3eb361d6830eb3fa075f39af748224b73a984dfd8696b63d067d2")
+                    Some("turbo-hailo-dfc@sha256:967e37e49674b31cdeb946d7da43ae415a2fe28849b2ca257e4dce237e5715d1")
                 );
                 assert_eq!(hef.args[10..], ["--compiler-optimization", "max", "--a16", "ew_add,normalization"]);
+            } else if name == "hef-hailo8-s128" {
+                // 16-bit normalizations alone clear the token floor on the
+                // device; with the residual adds too the HEF is slower
+                // (#4816).
+                assert_eq!(hef.container.as_deref(), Some(HAILO8_A16_IMAGE));
+                assert_eq!(hef.args[10..], ["--compiler-optimization", "max", "--a16", "normalization"]);
             } else {
                 assert_eq!(hef.args[10..], ["--compiler-optimization", "max"]);
             }

@@ -197,3 +197,25 @@ fn manifest_refuses_each_kind_with_another_kind_s_fields() {
     refused("hash", |m| m["heads"][2]["hash_embed"] = json!({"dim": 2, "rows": [4, 4, 4, 4]}), "hash_embed");
     refused("decode", |m| m["heads"][2]["decode"] = json!("DECODE_ARGMAX"), "HEAD_SPAN_CLASSIFIER takes");
 }
+
+#[test]
+fn source_sentence_kind_is_explicit_and_unknown_versions_are_refused() {
+    use turbo::manifest::HeadKind;
+    let legacy = bundle("legacy-kind", |_| {});
+    let legacy = Bundle::open(&legacy).unwrap();
+    assert_eq!(SentenceBoundary::load(&legacy, "sents").unwrap().spec().kind, HeadKind::SentenceBoundary);
+
+    let v1 = bundle("source-v1", |m| m["heads"][0]["kind"] = json!("HEAD_SOURCE_SENTENCE_BOUNDARY_V1"));
+    let v1 = Bundle::open(&v1).unwrap();
+    let spec = SentenceBoundary::load(&v1, "sents").unwrap();
+    assert_eq!(spec.spec().kind, HeadKind::SourceSentenceBoundaryV1);
+    assert!(TokenTagger::load(&v1, "sents").is_err());
+
+    let v2 = bundle("source-v2", |m| m["heads"][0]["kind"] = json!("HEAD_SOURCE_SENTENCE_BOUNDARY_V2"));
+    assert!(Bundle::open(&v2).is_err());
+    let wrong = bundle("source-wrong-labels", |m| {
+        m["heads"][0]["kind"] = json!("HEAD_SOURCE_SENTENCE_BOUNDARY_V1");
+        m["heads"][0]["labels"] = json!(["O", "last"]);
+    });
+    assert!(Bundle::open(&wrong).is_err());
+}

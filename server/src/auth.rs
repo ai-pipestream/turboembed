@@ -22,8 +22,10 @@ use tonic::codegen::http::{HeaderMap, Request, Response};
 const ADMIN_METHODS: &[&str] = &[
     "/turbo.audit.v1.TurboAuditService/RecordPiiAccess",
     "/turbo.result.v1.AnalysisService/LoadBundle",
+    "/turbo.result.v1.AnalysisService/LoadConceptScheme",
     "/turbo.result.v1.AnalysisService/ReloadConfig",
     "/turbo.result.v1.AnalysisService/UnloadBundle",
+    "/turbo.result.v1.AnalysisService/UnloadConceptScheme",
     "/turbo.search.v1.TurboSearchService/CreateIndex",
     "/turbo.search.v1.TurboSearchService/DeleteAlias",
     "/turbo.search.v1.TurboSearchService/DeleteCollection",

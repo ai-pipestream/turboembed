@@ -15,6 +15,43 @@ use crate::one_pass_filters::source_word_spans;
 use crate::one_pass_temporal::{existing_temporal_op, is_unanchored, negate_temporal};
 use crate::one_pass_types::QueryComparisonOp;
 
+/// The season's own year is no filter of its own: do not let a different
+/// time layer substitute the entire year for `verano de 2020` or `zomer 2020`.
+fn season_year(src: &str, span: Span) -> bool {
+    use crate::lang_model::{compose_es_accents, with_lowercase};
+    if span.end - span.start != 4 || !src[span.range()].bytes().all(|b| b.is_ascii_digit()) {
+        return false;
+    }
+    fn previous(prefix: &str) -> Option<(&str, &str)> {
+        let trimmed = prefix.trim_end();
+        if trimmed.len() == prefix.len() || turbo_grammar::engine::paragraph_break_in(&prefix[trimmed.len()..]) {
+            return None;
+        }
+        let word = trimmed
+            .rsplit(|c: char| {
+                !c.is_alphanumeric() && c != '_' && !turbo_unicode::category::general_category(c).is_mark()
+            })
+            .next()?;
+        Some((&trimmed[..trimmed.len() - word.len()], word))
+    }
+    let Some((prefix, last)) = previous(&src[..span.start as usize]) else { return false };
+    let (before, season, link) = if with_lowercase(last, |w| matches!(w, "of" | "de" | "van")) {
+        let Some((before, word)) = previous(prefix) else { return false };
+        (before, word, Some(last))
+    } else {
+        (prefix, last, None)
+    };
+    with_lowercase(season, |w| turbo_grammar::lang::season_before_year(&compose_es_accents(w), link))
+        && !turbo_grammar::engine::lexer::in_address(src, before.len(), before.len() + season.len())
+}
+
+/// Whether `f` is a season that takes only a part of `span`.
+fn season_inside(f: &QueryFilter, span: Span) -> bool {
+    matches!(&f.kind, FilterKind::Temporal(t) if t.grain == TimeGrain::Season)
+        && f.span != span
+        && span.contains(f.span)
+}
+
 fn is_subspan_of_money_or_quantity(doc: &Document, span: Span) -> bool {
     let span_len = span.end.saturating_sub(span.start);
     for key in [Key::<Money>::DEFAULT, GRAMMAR_MONEY] {
@@ -36,9 +73,16 @@ fn is_subspan_of_money_or_quantity(doc: &Document, span: Span) -> bool {
             let view = q.spans.view();
             if q.spans.iter().any(|(ix, raw)| {
                 let s = doc.to_source(view, raw);
-                s.overlaps(span)
-                    && s.end.saturating_sub(s.start) > span_len
-                    && !joins_a_tm_range(doc.source(), s, q.get(ix).unit)
+                if !s.overlaps(span) {
+                    return false;
+                }
+                // A refused fraction still masks a date inside its amount
+                // (`1/0 m`). Its suffix must not hide a longer date starting
+                // before the numerator (`1/2/2026 meters`).
+                if let Some(full) = super::cut_physical_amount(doc.source(), s, q.unit(ix)) {
+                    return full.contains(span);
+                }
+                s.end.saturating_sub(s.start) > span_len && !joins_a_tm_range(doc.source(), s, q.unit(ix))
             }) {
                 return true;
             }
@@ -300,6 +344,12 @@ pub(super) fn extract_temporals(doc: &Document, pairs: &[super::day_pairs::Refus
                     && !strict_window(&filter)
                     && is_unanchored(&filter)
                 {
+                    // `winter 2025` is English and Dutch: the English season
+                    // is no filter inside a Dutch phrase that dates none
+                    // (`tot eind winter 2025`).
+                    if dutch {
+                        candidates.retain(|(_, f)| !season_inside(f, span));
+                    }
                     continue;
                 }
                 candidates.push((
@@ -310,7 +360,10 @@ pub(super) fn extract_temporals(doc: &Document, pairs: &[super::day_pairs::Refus
         }
     }
 
-    candidates.retain(|(_, f)| !super::written_amounts::priced_partial_temporal(doc.source(), f));
+    candidates.retain(|(_, f)| {
+        !super::written_amounts::priced_partial_temporal(doc.source(), f)
+            && !matches!(&f.kind, FilterKind::Temporal(t) if t.grain == TimeGrain::Year && season_year(doc.source(), f.span))
+    });
     super::day_pairs::arbitrate(pairs, &mut candidates);
     let mut filters = select_non_overlapping(candidates);
     // A bare `to date` adds no filter, and neither does `year to date`
@@ -428,13 +481,20 @@ pub(super) fn filter_bounds(m: &TimeMention<'_>) -> (Option<i64>, Option<i64>, b
     let start = m.start.map(|s| if after_day { point_end_from_grain(s, TimeGrain::Day) } else { night(s) });
     // A whole day's last included instant precedes the next midnight.
     let end = m.end.map(|e| if until_day { point_end_from_grain(e, TimeGrain::Day) } else { night(e) });
+    // A counted stretch that the grammar opened at one edge (`na komende
+    // 3 uur`) keeps its length, which no clock does: its edge is the end
+    // of a period whatever the unit, as a sign bounds it (`> komende 3
+    // uur`).
+    let stretch_edge = m.duration_ms.is_some()
+        && m.start.is_some() != m.end.is_some()
+        && matches!(m.kind, TimeKind::DateRange | TimeKind::DateTimeRange);
     let start_inclusive = match m.modifier.relation {
-        Relation::After => !after_an_instant(m),
+        Relation::After => stretch_edge || !after_an_instant(m),
         Relation::More => false,
         _ => true,
     };
     // A clock, `now` or a clock moved by days; not the start of a period.
-    let at_a_clock = after_an_instant(m) && m.modifier.portion != Portion::Start;
+    let at_a_clock = !stretch_edge && after_an_instant(m) && m.modifier.portion != Portion::Start;
     let up_to_now = m.modifier.relation == Relation::After && m.start.is_some() && m.end.is_some();
     (start, end, start_inclusive, at_a_clock && (m.modifier.relation == Relation::Until || up_to_now))
 }

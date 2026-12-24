@@ -110,6 +110,7 @@ fn request(doc_id: &str, profile: &str, steps: &[&str]) -> AnalyzePipelineReques
         chunk_budget: None,
         query: None,
         pipestream_document: Vec::new(),
+        concepts: None,
     }
 }
 

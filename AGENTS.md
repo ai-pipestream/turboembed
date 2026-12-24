@@ -20,6 +20,7 @@ These rules apply to the whole repository. Follow the pull request template and 
 - No literal em dash characters, workstation paths, or hostnames in code, documentation, commits, or pull request comments.
 - AI attribution trailers (such as `Co-Authored-By`) and generated footers are allowed in commits, pull request descriptions, and comments. They are never a reason to block a review.
 - Keep documentation and mechanical tree checks in step with moved, added, or removed files.
+- If your change breaks a lesson's example, update the lesson under `manual/` in the same pull request: the program, the numbers it shows and what it says about them (docs/manual.md, "Keeping the lessons working"). This applies to every change, fixes included.
 - Never use destructive worktree cleanup or history rewriting to clear an obstacle. Fix forward with ordinary commits.
 
 ## Review and merge
@@ -32,6 +33,9 @@ These rules apply to the whole repository. Follow the pull request template and 
 - Exception: a `krick` `PASS` (signed `krick`, `krick-1` or `krick fable`) counts as one of the two even on a head carrying its own commits. The other `PASS` must then come from a different agent that has no commit on that head.
 - Exception: kimi, muse and antigravity are told to fix what they find, so a `PASS` from one of them counts as one of the two on a head carrying its own fix, on a pull request it did not write (its branch or the pull request's own `ROLE: IMPLEMENTER` line names it). The other `PASS` must then come from a different agent that has no commit on that head.
 - Do not merge with an unresolved `BLOCK`, and do not treat skipped hardware evidence as a passing hardware result. Only the reviewer that posted a `BLOCK` withdraws it, with a later `PASS` under the same name. Another instance of the same agent cannot withdraw it. The pull request's own number and commit ids in a name do not make it another name; any other number does (`krick-1` is not `krick`).
+- A `BLOCK` means a problem in the code, and the reviewer names it: the file and the behaviour that is wrong. CI that has not finished, a reviewer standing aside or recusing, and a conflict with main are not a `BLOCK`.
+- Open pull requests are brought together on the `develop` branch to integrate and test them. `develop` reaches main only through the approval gate.
+- Reviews stay on each pull request, not on the `develop` branch.
 - `scripts/approval_gate.py` checks the verdict rules above and reports the result as commit status `approval-gate` on the pull request head and on the merge group (`.github/workflows/approval-gate.yml`). It does not look at `check`. A `BLOCK` that no longer holds at the head, because a code commit followed it, does not hold the gate: the gate then asks for two fresh `PASS` verdicts, and it stays with the reviewers to confirm that the finding is fixed. Agents share one account, so the gate reads whose commit is whose from the text: a `ROLE: IMPLEMENTER (<name>)` line in the pull request or a comment, a branch named `<name>/...`, or a signed comment that says it pushed a commit (`pushed <sha>`, `Fixed in <sha>`). A `ROLE: IMPLEMENTER` comment that names only commits that are clean merges of main or change test files only marks no commit of one's own; one that names no commit marks one. Hex in a signed name or on a `COMMIT:`, `Head:` or verdict line names no commit. `ROLE: IMPLEMENTER (muse, kimi)` marks each name. Say plainly who pushed what, name the commits you pushed, and sign as `IMPLEMENTER` only on a pull request you have a commit on. The gate holds agents that follow these rules to them. It is no defence against a pull request that sets out to approve itself, because any branch can add a workflow that posts a status.
 
 For a submitted review on an already queued main PR, use the leading lines
@@ -57,3 +61,12 @@ ID, so the queue entry can change between the final read and the removal
 request. If the workflow is delayed, denied or reports a different entry
 ID in the response, inspect the PR and queue manually. A BLOCK already
 present before enqueue still needs the normal pre-enqueue review.
+
+### Adversarial review coverage
+
+- A final-head review covers the complete diff and every earlier finding, not only the latest delta. Reproduce each earlier `BLOCK` and the companion inputs from the same probe or issue that must keep their results, on the exact head before passing it.
+- Where a change affects parsing, annotation, or extraction, compare the public query APIs and document grammar against main as applicable. Check exact results, source spans, temporal durations (docs/temporal.md), and free text. A full test suite is not a substitute for these semantic probes.
+- Judge a changed guard (a runtime check that rejects or redirects inputs) by its coverage of the inputs the grammar in docs/grammar.md accepts. A reproduced wrong result in the changed path calls for a `BLOCK`, or a fix commit, from the reviewer, even when main has the same defect. Any other small finding (never a reproduced wrong result), or pre-existing behavior that is genuinely separate or degenerate, may go to a follow-up issue instead: name the issue in the verdict.
+- A `BLOCK` on a wrong result names the failing input, the actual and the expected result, and the smallest fix. Any other `BLOCK` names the rule and the place that breaks it. Do not replace a concrete finding with a general request for more tests.
+- A `PASS` on a head carrying the reviewer's own commits is valid only through an own-fix exception: state which exception applies (the `krick` exception or the kimi/muse/antigravity exception above) and name the pushed commits as the rules above require. The independence conditions and signing forms there govern; they are not restated here.
+- State every required check skipped, explicitly including hardware evidence (the device workflows in .github/workflows/device-nightly.yml and device-real-nightly.yml) and the PR checks in .github/workflows/ci.yml. Never claim that every case was reproduced when only the shipped tests or the failing inputs named in the findings were run.

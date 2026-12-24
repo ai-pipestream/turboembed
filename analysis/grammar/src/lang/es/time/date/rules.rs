@@ -44,9 +44,17 @@ pub(crate) static RULES: &[Rule] = &[
     // Dates.
     rr("date_md", DATE, &[node(MD)], en::b_same),
     rr("date_wd", DATE, &[node(WD)], en::b_same),
+    rr("date_el_dia_wd", DATE, &[word("el"), word("dia"), node(WD)], en::b_same),
+    rr("date_del_dia_wd", DATE, &[word("del"), word("dia"), node(WD)], en::b_same),
+    // In `a partir del día lunes` the bound consumes `del` itself.
+    rr("date_dia_wd", DATE, &[word("dia"), node(WD)], |v, c| {
+        c.before().is_some_and(|i| c.word(i) == "del" && c.joins_previous(c.start)).then_some(v[0])
+    }),
     rr("date_dom", DATE, &[node(DOM)], en::b_same),
-    rr("date_md_year", DATE, &[node(MD), opt_word(","), node(YEAR)], en::b_md_year),
-    rr("date_md_de_year", DATE, &[node(MD), opt_word(","), node(DE), node(YEAR)], en::b_md_year),
+    rr("date_md_year", DATE, &[node(MD), opt_word(","), node(YEAR)], |v, c| md_year(c, v, false)),
+    rr("date_md_de_year", DATE, &[node(MD), opt_word(","), node(DE), node(YEAR)], |v, c| md_year(c, v, true)),
+    rr("date_md_en_year", DATE, &[node(MD), word("en"), node(YEAR)], |v, c| md_year(c, v, true)),
+    rr("date_md_sep_year", DATE, &[node(MD), glued(SEP), glued(YEAR)], md_sep_year),
     rr("date_dmy_slash", DATE, &[node(DIG), glued_word("/"), glued(DIG), glued_word("/"), glued(DIG)], |v, c| {
         en::b_dmy(&[v[0], v[1], v[2]], c)
     }),
@@ -228,6 +236,22 @@ pub(crate) static RULES: &[Rule] = &[
         &[word("el"), node(RELW), word("finde"), word("de"), word("la"), node(HOL)],
         |v, c| holiday_weekend_near(c, &v[0], v.last()?),
     ),
+    // `el fin de semana de la semana que viene`: the weekend of a named
+    // week, one mention. A name or period the grammar reads no weekend
+    // from leaves the bare-weekend guard to refuse the fallback (#4300).
+    rr(
+        "period_weekend_de_la_week",
+        PERIOD,
+        &[word("fin"), word("de"), word("semana"), word("de"), word("la"), node(PERIOD)],
+        b_weekend_of_week,
+    ),
+    rr(
+        "period_el_weekend_de_la_week",
+        PERIOD,
+        &[word("el"), word("fin"), word("de"), word("semana"), word("de"), word("la"), node(PERIOD)],
+        b_weekend_of_week,
+    ),
+    rr("period_finde_de_la_week", PERIOD, &[word("finde"), word("de"), word("la"), node(PERIOD)], b_weekend_of_week),
     rr("period_same_f", PERIOD, &[word("misma"), node(UNIT)], en::b_undefined),
     rr("period_ese", PERIOD, &[word("ese"), node(UNIT)], en::b_undefined),
     rr("period_esa", PERIOD, &[word("esa"), node(UNIT)], en::b_undefined),
@@ -291,6 +315,7 @@ pub(crate) static RULES: &[Rule] = &[
     ),
     rr("qtr", QTR, &[word("t"), glued(DIG)], en::b_qtr),
     rr("period_quarter", PERIOD, &[node(QTR)], en::b_quarter),
+    rr("period_quarter_year", PERIOD, &[node(QTR), node(YEAR)], en::b_quarter_year),
     rr("period_year_quarter", PERIOD, &[node(YEAR), node(QTR)], en::b_year_quarter),
     rr("period_year_sep_quarter", PERIOD, &[node(YEAR), glued_word("-"), glued(QTR)], en::b_year_quarter),
     rr("period_nth_part", PERIOD, &[node(ORD), node(UNIT), node(DE), node(PERIOD)], b_nth_part_of),
@@ -308,12 +333,12 @@ pub(crate) static RULES: &[Rule] = &[
     rr("period_decenio_of", PERIOD, &[word("decenio"), node(DE), node(DIG)], b_decade_of),
     rr("period_decade_of_tens", PERIOD, &[word("decada"), word("de"), word("los"), node(TENS)], b_years_tens),
     rr("period_decade_of_teen", PERIOD, &[word("decada"), word("de"), word("los"), node(TEEN)], b_years_tens),
-    rr("period_decade_of_digits", PERIOD, &[word("decada"), word("de"), word("los"), node(DIG)], b_years_tens),
+    rr("period_decade_of_digits", PERIOD, &[word("decada"), word("de"), word("los"), node(DIG)], b_years_digits),
     rr("period_decade_del_tens", PERIOD, &[word("decada"), word("del"), node(TENS)], b_years_tens),
     rr("period_decade_del_teen", PERIOD, &[word("decada"), word("del"), node(TEEN)], b_years_tens),
     rr("period_decenio_of_tens", PERIOD, &[word("decenio"), word("de"), word("los"), node(TENS)], b_years_tens),
     rr("period_decenio_of_teen", PERIOD, &[word("decenio"), word("de"), word("los"), node(TEEN)], b_years_tens),
-    rr("period_decenio_of_digits", PERIOD, &[word("decenio"), word("de"), word("los"), node(DIG)], b_years_tens),
+    rr("period_decenio_of_digits", PERIOD, &[word("decenio"), word("de"), word("los"), node(DIG)], b_years_digits),
     rr("period_decenio_del_tens", PERIOD, &[word("decenio"), word("del"), node(TENS)], b_years_tens),
     rr("period_decenio_del_teen", PERIOD, &[word("decenio"), word("del"), node(TEEN)], b_years_tens),
     rr("period_century_roman", PERIOD, &[word("siglo"), node(ROMAN)], b_century_roman),
@@ -335,6 +360,19 @@ pub(crate) static RULES: &[Rule] = &[
     rr("period_rel_season", PERIOD, &[node(RELW), node(SEASON)], en::b_rel_season),
     rr("period_season_rel", PERIOD, &[node(SEASON), node(RELW)], b_season_after),
     rr("period_season_year", PERIOD, &[node(SEASON), opt_word("de"), node(YEAR)], en::b_season_year),
+    rr("period_season_del_year", PERIOD, &[node(SEASON), word("del"), node(YEAR)], en::b_season_year),
+    rr(
+        "period_winter_years",
+        PERIOD,
+        &[node(SEASON), opt_word("de"), node(YEAR), node(SEP), node(YEAR)],
+        en::b_winter_years,
+    ),
+    rr(
+        "period_winter_years_en_dash",
+        PERIOD,
+        &[node(SEASON), opt_word("de"), node(YEAR), word("\u{2013}"), node(YEAR)],
+        en::b_winter_years,
+    ),
     rr("period_year_kind", PERIOD, &[word("año"), node(KIND)], b_other_year),
     rr("period_kind_year", PERIOD, &[node(KIND), word("año")], b_other_year),
     rr("period_year_kind_n", PERIOD, &[word("año"), node(KIND), opt_word("de"), node(YEAR)], b_other_year_n),

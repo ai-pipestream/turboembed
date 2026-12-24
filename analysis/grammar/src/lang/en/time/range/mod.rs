@@ -8,7 +8,7 @@ use turbo_analysis_layers::{Modifier, Portion, Relation, TimeGrain};
 use crate::engine::{Ctx, Item, Kind, Rule, node, opt_word, word};
 use crate::time::TimeValue;
 use crate::time::duration::{Duration, MILLI};
-use crate::time::spec::{Clock, DateSpec, Edge, Meridiem, MonthRef, Point, Range, Shown, TimeOfDay, YearRef};
+use crate::time::spec::{Clock, DateSpec, Edge, Meridiem, MonthRef, Point, Range, Season, Shown, TimeOfDay, YearRef};
 use crate::value::Value;
 
 use crate::lang::en::time::date::{month_of, unit_grain};
@@ -21,11 +21,12 @@ use crate::lang::en::time::{
 };
 
 mod bounds;
+mod fractional;
 use bounds::past_cue_hyphen;
 pub(in crate::lang) use bounds::{
     NL_MONTHS, b_days_of, b_edge_point, b_empty, b_for_the_year_to_date, b_moded_to_date, b_month_days,
-    b_period_word_to_date, b_point, b_range, b_the_decade, b_tpoint, bare_to_date_start, bare_unit_goes_on,
-    counted_ago, counted_move, date_bound, days_of, filled_day_bound, open_day,
+    b_period_word_to_date, b_point, b_range, b_the_decade, b_the_season, b_tpoint, bare_to_date_start,
+    bare_unit_goes_on, counted_ago, counted_move, date_bound, days_of, filled_day_bound, open_day,
 };
 
 mod clocks;
@@ -51,7 +52,8 @@ use modifiers::{b_later_than, b_no_later_than, moved_point};
 mod moved_day;
 pub(in crate::lang) use moved_day::{
     TO_WORDS, after_within, b_less_after, b_less_before, b_more_after, b_more_before, b_niet_ago, b_no_less_after,
-    b_no_less_before, b_no_less_before_day, b_no_more_after, b_no_more_before_day, has_span, moved_after, moved_before,
+    b_no_less_before, b_no_less_before_day, b_no_more_after, b_no_more_before_day, fraction_opens_a_for_window,
+    has_span, moved_after, moved_before,
 };
 
 mod counted;

@@ -2,7 +2,9 @@
 //! from an analyzed [`Document`].
 
 use turbo_analysis::{Document, Error, Ix, Key, Layer, Span, ViewId};
-use turbo_analysis_layers::{Entities, Language, LanguageSpans, Money, Quantities, Terms as LinguisticTerms, Tokens};
+use turbo_analysis_layers::{
+    Entities, Language, LanguageSpans, Money, Quantities, Terms as LinguisticTerms, Tokens, unit::Unit,
+};
 use turbo_chunker::terms::{IndexedTerms, Vocabulary};
 use turbo_geo::Locations;
 use turbo_glossary_layers::GlossaryTerms;
@@ -116,14 +118,17 @@ pub(crate) fn extract_query_analysis(doc: &Document) -> Result<QueryAnalysis, Er
                 .and_then(|v_ix| vocab.map(|v| v.get(v_ix).to_owned()));
             let is_stopword = stopwords.and_then(|sw| sw.stop.get(i).copied()).unwrap_or(false);
             let covered_by_filter = filters.iter().any(|f| f.span.overlaps(span));
+            // A stray negation cue no filter read stays, like any word a
+            // stopword list does not know (`#4238`).
+            let negation_kept = crate::lang_model::is_negation_word(&surface);
 
             if let Some(ref term_str) = indexed_term {
                 bm25_terms.push(term_str.clone());
-                if !covered_by_filter && !is_stopword {
+                if !covered_by_filter && (!is_stopword || negation_kept) {
                     residual_terms.push(term_str.clone());
                 }
             }
-            if !covered_by_filter && !is_stopword && indexed_term.is_some() {
+            if !covered_by_filter && (!is_stopword || negation_kept) && indexed_term.is_some() {
                 free_text_spans.push(span);
                 free_text_parts.push(src_slice);
             }
@@ -272,9 +277,74 @@ fn extract_quantities(doc: &Document, temporals: &[QueryFilter], money: &[QueryF
         }
     }
     let mut filters = select_non_overlapping(candidates);
+    let mut previous_end = 0;
+    filters.retain(|filter| {
+        let FilterKind::Quantity(q) = &filter.kind else { return true };
+        if let Some(full) = cut_physical_amount(doc.source(), filter.span, &q.unit)
+            // A slash can separate independent values: `$5 / 2 meters`,
+            // `1/2 / 3 mm` (a date), or `2 m2 / 3 mm`.
+            && full.start >= previous_end
+            && !temporals.iter().chain(money).any(|f| f.span.overlaps(full))
+        {
+            return false;
+        }
+        previous_end = filter.span.end;
+        true
+    });
     written_amounts::drop_cut_amounts(doc, &mut filters);
     written_amounts::drop_halved_quantities(doc, &mut filters);
     filters
+}
+
+/// The unit grammar already reads `1/2 mm` and `1 1/2 meters` with the
+/// full amount and its SI conversion. When it refuses the fraction, e.g.
+/// `1/0 mm`, it can still start a new quantity at the denominator. Return
+/// the span including the missing numerator, without re-parsing the unit
+/// words or mistaking the slash in a speed symbol for an amount separator.
+fn cut_physical_amount(src: &str, span: Span, unit: &str) -> Option<Span> {
+    use crate::one_pass_filters::same_line_gap_char as gap;
+    use turbo_unicode::java::is_digit;
+
+    let slash = |c| matches!(c, '/' | '⁄' | '∕' | '／');
+    let before = src[..span.start as usize].trim_end_matches(gap);
+    let before = before.strip_suffix(['+', '-', '−']).unwrap_or(before).trim_end_matches(gap);
+    let left = before.strip_suffix(slash)?.trim_end_matches(|c| slash(c) || gap(c));
+    if !left.ends_with(is_digit) {
+        return None;
+    }
+    let prefix = left.trim_end_matches(is_digit);
+    let amount = src[span.range()].trim_start_matches(['+', '-', '−']).trim_start_matches(gap);
+    let rest = amount.trim_start_matches(is_digit);
+    if rest.len() == amount.len() || rest.starts_with('/') {
+        return None;
+    }
+    // With a spaced separator, a label (`x2 / 3 mm`) and a complete
+    // mixed number (`20 / 1 1/2 kg`) are independent. With no space,
+    // `2 1/2 kg` in `1/2 1/2 kg` still opens at a denominator.
+    if src[left.len()..span.start as usize].contains(gap)
+        && (prefix.ends_with(char::is_alphabetic)
+            || rest.trim_start_matches(gap).trim_start_matches(is_digit).starts_with('/'))
+    {
+        return None;
+    }
+    let unit = Unit::from_symbol(unit)?;
+    match unit {
+        Unit::Length(_)
+        | Unit::Area(_)
+        | Unit::Volume(_)
+        | Unit::Weight(_)
+        | Unit::Speed(_)
+        | Unit::Information(_)
+        | Unit::Duration(_)
+        | Unit::Angle(_)
+        | Unit::Frequency(_)
+        | Unit::Power(_)
+        | Unit::Energy(_)
+        | Unit::Temperature(_)
+        | Unit::Age(_) => Some(Span::new(prefix.len() as u32, span.end)),
+        Unit::Rate(_) if unit.currency().is_none() => Some(Span::new(prefix.len() as u32, span.end)),
+        _ => None,
+    }
 }
 
 /// The text after a `t/m` gap: leading whitespace with no paragraph

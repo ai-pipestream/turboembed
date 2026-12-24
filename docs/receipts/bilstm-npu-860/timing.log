@@ -1,0 +1,109 @@
+### 2026-12-22T20:41:03 -08:00 head bf37e752d26e2ba6eb8ca98496b9f5b81eb92a05 status []
+### 2026-12-22T20:41:03 -08:00 BEGIN 860c-build cargo test --locked --release -p turbo-postag --test bilstm_batched --no-run
+### 2026-12-22T20:41:04 -08:00 END 860c-build exit 0 in 1s passed=0 failed=0 ignored=0 
+### 2026-12-22T20:41:04 -08:00 BEGIN 860c-cpu-1 cargo test --locked --release -p turbo-postag --test bilstm_batched -- --include-ignored --nocapture --test-threads 1 timing
+### 2026-12-22T20:41:19 -08:00 END 860c-cpu-1 exit 0 in 14s passed=2 failed=0 ignored=0 
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 13.75s
+test batched_tagger_timing ... layers 1, 1 sentences (8 words): cold median 0.267 ms, warm median 0.133 ms
+layers 1, 32 sentences (641 words): cold median 13.182 ms, warm median 8.650 ms
+layers 1, 64 sentences (1201 words): cold median 22.175 ms, warm median 15.936 ms
+layers 1, 256 sentences (5519 words): cold median 84.386 ms, warm median 74.747 ms
+layers 2, 1 sentences (8 words): cold median 0.413 ms, warm median 0.282 ms
+layers 2, 32 sentences (641 words): cold median 20.233 ms, warm median 15.614 ms
+layers 2, 64 sentences (1201 words): cold median 35.770 ms, warm median 29.829 ms
+layers 2, 256 sentences (5519 words): cold median 149.581 ms, warm median 139.005 ms
+test sentence_lstm_timing ... 1 sentences (8 words, longest 8): sentence BiLSTM p50 0.106 ms
+32 sentences (641 words, longest 40): sentence BiLSTM p50 6.006 ms
+64 sentences (1201 words, longest 40): sentence BiLSTM p50 11.164 ms
+256 sentences (5519 words, longest 40): sentence BiLSTM p50 53.567 ms
+### 2026-12-22T20:41:35 -08:00 END 860c-ov-NPU-1 exit 0
+openvino 2026.5.0-23311-786052d995f, NPU: Intel(R) AI Boost
+word [1, 40]: ['NPU.0'] compile 528 ms, min 1.062 p50 1.305 mean 1.509 p99 2.428, max difference 2.57e-04
+char [1, 40]: ['NPU.0'] compile 569 ms, min 1.319 p50 1.405 mean 1.415 p99 1.656, max difference 3.79e-04
+word [32, 40]: ['NPU.0'] compile 577 ms, min 1.986 p50 2.061 mean 2.099 p99 2.602, max difference 1.03e-03
+char [32, 40]: ['NPU.0'] compile 666 ms, min 1.568 p50 1.702 mean 1.737 p99 2.071, max difference 8.10e-04
+word [64, 40]: ['NPU.0'] compile 580 ms, min 3.129 p50 3.270 mean 3.292 p99 3.814, max difference 1.03e-03
+char [64, 40]: ['NPU.0'] compile 658 ms, min 2.039 p50 2.101 mean 2.125 p99 2.480, max difference 6.46e-04
+word [256, 40]: ['NPU.0'] compile 622 ms, min 12.735 p50 13.335 mean 13.348 p99 13.915, max difference 1.09e-03
+char [256, 40]: ['NPU.0'] compile 1012 ms, min 7.077 p50 7.422 mean 7.605 p99 10.903, max difference 8.48e-04
+### 2026-12-22T20:41:44 -08:00 END 860c-ov-CPU-1 exit 0
+openvino 2026.5.0-23311-786052d995f, CPU: Intel(R) Core(TM) Ultra 7 265T
+word [1, 40]: ['CPU'] compile 76 ms, min 0.461 p50 0.503 mean 0.520 p99 0.877, max difference 1.06e-07
+char [1, 40]: ['CPU'] compile 19 ms, min 0.346 p50 0.378 mean 0.381 p99 0.432, max difference 4.51e-08
+word [32, 40]: ['CPU'] compile 19 ms, min 2.195 p50 2.246 mean 2.308 p99 3.310, max difference 2.82e-07
+char [32, 40]: ['CPU'] compile 18 ms, min 1.050 p50 1.081 mean 1.090 p99 1.235, max difference 6.53e-08
+word [64, 40]: ['CPU'] compile 21 ms, min 3.800 p50 3.975 mean 4.024 p99 4.767, max difference 3.41e-07
+char [64, 40]: ['CPU'] compile 19 ms, min 1.593 p50 1.644 mean 1.678 p99 2.009, max difference 8.52e-08
+word [256, 40]: ['CPU'] compile 23 ms, min 15.078 p50 15.427 mean 15.594 p99 17.465, max difference 3.20e-07
+char [256, 40]: ['CPU'] compile 15 ms, min 6.216 p50 6.841 mean 6.903 p99 7.629, max difference 7.53e-08
+### 2026-12-22T20:41:44 -08:00 BEGIN 860c-cpu-2 cargo test --locked --release -p turbo-postag --test bilstm_batched -- --include-ignored --nocapture --test-threads 1 timing
+### 2026-12-22T20:41:58 -08:00 END 860c-cpu-2 exit 0 in 14s passed=2 failed=0 ignored=0 
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 13.41s
+test batched_tagger_timing ... layers 1, 1 sentences (8 words): cold median 0.255 ms, warm median 0.126 ms
+layers 1, 32 sentences (641 words): cold median 12.867 ms, warm median 8.348 ms
+layers 1, 64 sentences (1201 words): cold median 21.415 ms, warm median 15.580 ms
+layers 1, 256 sentences (5519 words): cold median 82.710 ms, warm median 72.695 ms
+layers 2, 1 sentences (8 words): cold median 0.403 ms, warm median 0.270 ms
+layers 2, 32 sentences (641 words): cold median 19.571 ms, warm median 15.078 ms
+layers 2, 64 sentences (1201 words): cold median 39.648 ms, warm median 36.540 ms
+layers 2, 256 sentences (5519 words): cold median 142.833 ms, warm median 132.850 ms
+test sentence_lstm_timing ... 1 sentences (8 words, longest 8): sentence BiLSTM p50 0.098 ms
+32 sentences (641 words, longest 40): sentence BiLSTM p50 5.786 ms
+64 sentences (1201 words, longest 40): sentence BiLSTM p50 10.812 ms
+256 sentences (5519 words, longest 40): sentence BiLSTM p50 51.021 ms
+### 2026-12-22T20:42:13 -08:00 END 860c-ov-NPU-2 exit 0
+openvino 2026.5.0-23311-786052d995f, NPU: Intel(R) AI Boost
+word [1, 40]: ['NPU.0'] compile 479 ms, min 1.063 p50 1.264 mean 1.475 p99 2.497, max difference 2.57e-04
+char [1, 40]: ['NPU.0'] compile 596 ms, min 1.320 p50 1.404 mean 1.420 p99 1.678, max difference 3.79e-04
+word [32, 40]: ['NPU.0'] compile 547 ms, min 2.012 p50 2.057 mean 2.067 p99 2.255, max difference 1.03e-03
+char [32, 40]: ['NPU.0'] compile 639 ms, min 1.652 p50 1.699 mean 1.708 p99 1.883, max difference 8.10e-04
+word [64, 40]: ['NPU.0'] compile 567 ms, min 3.154 p50 3.366 mean 3.461 p99 4.776, max difference 1.03e-03
+char [64, 40]: ['NPU.0'] compile 651 ms, min 2.014 p50 2.115 mean 2.147 p99 2.438, max difference 6.46e-04
+word [256, 40]: ['NPU.0'] compile 601 ms, min 12.866 p50 13.345 mean 13.381 p99 14.819, max difference 1.09e-03
+char [256, 40]: ['NPU.0'] compile 1011 ms, min 7.063 p50 7.444 mean 7.632 p99 11.617, max difference 8.48e-04
+### 2026-12-22T20:42:22 -08:00 END 860c-ov-CPU-2 exit 0
+openvino 2026.5.0-23311-786052d995f, CPU: Intel(R) Core(TM) Ultra 7 265T
+word [1, 40]: ['CPU'] compile 24 ms, min 0.458 p50 0.482 mean 0.504 p99 0.697, max difference 1.06e-07
+char [1, 40]: ['CPU'] compile 17 ms, min 0.325 p50 0.387 mean 0.391 p99 0.481, max difference 4.51e-08
+word [32, 40]: ['CPU'] compile 20 ms, min 2.218 p50 2.279 mean 2.352 p99 3.301, max difference 2.82e-07
+char [32, 40]: ['CPU'] compile 18 ms, min 1.057 p50 1.085 mean 1.095 p99 1.257, max difference 6.53e-08
+word [64, 40]: ['CPU'] compile 21 ms, min 3.832 p50 5.044 mean 5.198 p99 8.790, max difference 3.41e-07
+char [64, 40]: ['CPU'] compile 21 ms, min 1.618 p50 2.049 mean 2.102 p99 3.049, max difference 8.52e-08
+word [256, 40]: ['CPU'] compile 25 ms, min 15.123 p50 15.575 mean 17.023 p99 32.535, max difference 3.20e-07
+char [256, 40]: ['CPU'] compile 16 ms, min 6.596 p50 6.798 mean 6.888 p99 7.691, max difference 7.53e-08
+### 2026-12-22T20:42:22 -08:00 BEGIN 860c-cpu-3 cargo test --locked --release -p turbo-postag --test bilstm_batched -- --include-ignored --nocapture --test-threads 1 timing
+### 2026-12-22T20:42:35 -08:00 END 860c-cpu-3 exit 0 in 13s passed=2 failed=0 ignored=0 
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 13.12s
+test batched_tagger_timing ... layers 1, 1 sentences (8 words): cold median 0.253 ms, warm median 0.128 ms
+layers 1, 32 sentences (641 words): cold median 12.895 ms, warm median 8.413 ms
+layers 1, 64 sentences (1201 words): cold median 21.217 ms, warm median 15.626 ms
+layers 1, 256 sentences (5519 words): cold median 82.320 ms, warm median 72.613 ms
+layers 2, 1 sentences (8 words): cold median 0.407 ms, warm median 0.272 ms
+layers 2, 32 sentences (641 words): cold median 19.473 ms, warm median 15.116 ms
+layers 2, 64 sentences (1201 words): cold median 34.105 ms, warm median 28.505 ms
+layers 2, 256 sentences (5519 words): cold median 142.856 ms, warm median 133.337 ms
+test sentence_lstm_timing ... 1 sentences (8 words, longest 8): sentence BiLSTM p50 0.099 ms
+32 sentences (641 words, longest 40): sentence BiLSTM p50 5.740 ms
+64 sentences (1201 words, longest 40): sentence BiLSTM p50 10.804 ms
+256 sentences (5519 words, longest 40): sentence BiLSTM p50 50.673 ms
+### 2026-12-22T20:42:51 -08:00 END 860c-ov-NPU-3 exit 0
+openvino 2026.5.0-23311-786052d995f, NPU: Intel(R) AI Boost
+word [1, 40]: ['NPU.0'] compile 483 ms, min 1.153 p50 1.279 mean 1.472 p99 2.622, max difference 2.57e-04
+char [1, 40]: ['NPU.0'] compile 502 ms, min 1.317 p50 1.409 mean 1.428 p99 1.654, max difference 3.79e-04
+word [32, 40]: ['NPU.0'] compile 544 ms, min 2.044 p50 2.104 mean 2.172 p99 2.533, max difference 1.03e-03
+char [32, 40]: ['NPU.0'] compile 642 ms, min 1.635 p50 1.695 mean 1.707 p99 1.926, max difference 8.10e-04
+word [64, 40]: ['NPU.0'] compile 547 ms, min 3.149 p50 3.391 mean 3.395 p99 3.589, max difference 1.03e-03
+char [64, 40]: ['NPU.0'] compile 643 ms, min 2.026 p50 2.147 mean 2.399 p99 3.952, max difference 6.46e-04
+word [256, 40]: ['NPU.0'] compile 596 ms, min 12.641 p50 13.400 mean 13.472 p99 15.630, max difference 1.09e-03
+char [256, 40]: ['NPU.0'] compile 995 ms, min 6.959 p50 7.451 mean 7.602 p99 11.260, max difference 8.48e-04
+### 2026-12-22T20:43:00 -08:00 END 860c-ov-CPU-3 exit 0
+openvino 2026.5.0-23311-786052d995f, CPU: Intel(R) Core(TM) Ultra 7 265T
+word [1, 40]: ['CPU'] compile 23 ms, min 0.466 p50 0.507 mean 0.519 p99 0.713, max difference 1.06e-07
+char [1, 40]: ['CPU'] compile 18 ms, min 0.354 p50 0.378 mean 0.382 p99 0.448, max difference 4.51e-08
+word [32, 40]: ['CPU'] compile 19 ms, min 2.197 p50 2.247 mean 2.293 p99 2.690, max difference 2.82e-07
+char [32, 40]: ['CPU'] compile 19 ms, min 1.059 p50 1.092 mean 1.108 p99 1.241, max difference 6.53e-08
+word [64, 40]: ['CPU'] compile 23 ms, min 3.774 p50 3.969 mean 3.993 p99 4.805, max difference 3.41e-07
+char [64, 40]: ['CPU'] compile 18 ms, min 1.562 p50 1.616 mean 1.644 p99 2.051, max difference 8.52e-08
+word [256, 40]: ['CPU'] compile 23 ms, min 15.091 p50 15.351 mean 15.485 p99 17.424, max difference 3.20e-07
+char [256, 40]: ['CPU'] compile 23 ms, min 6.661 p50 7.204 mean 7.255 p99 8.323, max difference 7.53e-08
+### 2026-12-22T20:43:00 -08:00 DONE lstm2

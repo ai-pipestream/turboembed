@@ -8,13 +8,11 @@ use turbo_grammar::engine::lexer::in_address;
 use crate::clock_window::{extend_clock_tail, finish_head, is_clock_qualifier_ctx, joined_keeps_negation};
 use crate::lang_model::{
     COMMON_EN_TIME_PHRASES, COMMON_ES_TIME_PHRASES, glued_bound_suffix, is_en_time_trigger, is_es_determiner,
-    is_es_time_trigger, is_numeric_time_token, is_time_ctx, is_time_modifier, joined_negation, signed_window_start,
-    with_lowercase,
+    is_es_time_trigger, is_numeric_time_token, is_time_ctx, is_time_modifier, joined_negation, second_article_start,
+    signed_window_start, with_lowercase,
 };
 use crate::last_verb::is_last_verb_cue;
-use crate::spanish_clock::{
-    bare_hour_follower_end, is_standalone_signed_clock, preceding_clock_sign, signed_window_end,
-};
+use crate::spanish_clock::{is_standalone_signed_clock, preceding_clock_sign, signed_window_end};
 
 mod day_pairs;
 mod phrases;
@@ -32,24 +30,6 @@ pub struct QueryTimeAnnotator {
     is_spanish: bool,
     und_as_english: bool,
     config_hash: u64,
-}
-
-impl QueryTimeAnnotator {
-    pub fn english(reference: Option<DateTime>) -> Self {
-        Self::build(TimeAnnotator::english_for_queries(), reference, COMMON_EN_TIME_PHRASES, false)
-    }
-
-    pub fn spanish(reference: Option<DateTime>) -> Self {
-        Self::build(TimeAnnotator::spanish_for_queries(), reference, COMMON_ES_TIME_PHRASES, true)
-    }
-
-    pub fn with_und_as_english(mut self) -> Self {
-        if !self.und_as_english {
-            self.config_hash ^= 0x0075_6e64_5f65_6e67;
-        }
-        self.und_as_english = true;
-        self
-    }
 }
 
 impl Annotator for QueryTimeAnnotator {
@@ -90,15 +70,18 @@ impl QueryTimeAnnotator {
         }
         let sole_english = self.is_spanish && lang.is_some_and(|l| l.code.len() == 1 && l.code.get(0) == "eng");
         let english_ago = self.und_as_english && lang.is_some_and(|l| l.code.len() == 1 && l.code.get(0) == "und");
-        // Keep bare `ago` out of Spanish windows in English-default und text, except in dates.
+        // Keep English `ago` out of Spanish windows, except in dates: bare in
+        // English-default und text, or after an English unit in any profile.
         let ago_is_english_at = |idx: usize| {
-            english_ago
-                && with_lowercase(&text[starts[idx] as usize..ends[idx] as usize], |l| l == "ago")
+            with_lowercase(&text[starts[idx] as usize..ends[idx] as usize], |l| l == "ago")
                 && !crate::clock_window::beside_number(text, starts, ends, idx)
+                && (english_ago
+                    || (self.is_spanish && crate::clock_window::english_unit_before_ago(text, starts, ends, idx)))
         };
         let doc_ref = doc_date.and_then(|d| d.date).map(DateTime::midnight);
         let r = doc_ref.or(self.reference);
-
+        let ref_year = i64::from(r.map(|d| d.date().year()).unwrap_or(1970));
+        let spanish_year = crate::clock_window::spanish_year;
         let mut stack_trig = [false; 64];
         let mut heap_trig = Vec::new();
         let is_trig: &mut [bool] = if n <= 64 {
@@ -162,6 +145,7 @@ impl QueryTimeAnnotator {
                         || (tok.eq_ignore_ascii_case("man\u{303}ana") && approximate(idx + 1))
                         || is_clock_en_punto(idx)
                         || crate::clock_window::bare_decade(text, starts, ends, idx)
+                        || (has_digit && !is_currency_num && spanish_year(text, starts, ends, idx, ref_year))
                         || (has_digit && is_standalone_signed_clock(text, starts, ends, idx))
                         || crate::clock_window::article_clock(text, starts, ends, is_trig, idx)
                         || crate::clock_window::slash_day_trigger(text, starts, ends, idx)
@@ -186,7 +170,9 @@ impl QueryTimeAnnotator {
             if !trigger {
                 continue;
             }
-            let (mut lo, mut hi) = (i, i + 1);
+            let mut lo = crate::clock_window::duration_count_start(self.is_spanish, text, starts, ends, i);
+            let left_anchor = lo + usize::from(lo < i);
+            let mut hi = i + 1;
             let token = |k: usize| &text[starts[k] as usize..ends[k] as usize];
             let in_time_context = |k: usize| {
                 if turbo_grammar::engine::lexer::in_address(text, starts[k] as usize, ends[k] as usize) {
@@ -205,15 +191,14 @@ impl QueryTimeAnnotator {
                 {
                     return false;
                 }
-                // Keep the hour in the window so its qualifiers and units can
-                // join it, a spelled hour before `en punto` too.
+                // Keep the hour in the window so its qualifiers and units can join it, `en punto` too.
                 is_time_ctx(text, starts[k] as usize, ends[k] as usize, is_trig[k])
                     || crate::holiday_window::in_phrase(text, starts, ends, k, self.is_spanish)
                     || crate::clock_window::is_negated_less_ctx(text, starts, ends, k)
                     || (approximate(k) && approximate_time(k + 1, is_trig))
                     || after_signed_article(k)
                     || (self.is_spanish && k > 0 && word(k, "mismo") && word(k - 1, "ahora"))
-                    || (!self.is_spanish && crate::possessive::ends_counted_quarter(text, starts, ends, k))
+                    || (!self.is_spanish && phrases::english_tail(text, starts, ends, k))
                     || (self.is_spanish && crate::roman::numeral_after_siglo(text, starts, ends, k))
                     || (self.is_spanish
                         && k > 0
@@ -225,7 +210,7 @@ impl QueryTimeAnnotator {
                         && crate::lang_model::is_es_business_day_qualifier(token(k - 1), token(k))
             };
             while lo > 0
-                && i - lo < 4
+                && left_anchor - lo < 4
                 && (in_time_context(lo - 1)
                     // A determiner before `mañana` starts `la mañana`, the morning.
                     || (self.is_spanish
@@ -244,12 +229,11 @@ impl QueryTimeAnnotator {
             if crate::move_head::move_word_before_head(token, lo, i) {
                 lo -= 1;
             }
-            // A Spanish window stopped by its reach in the middle of a
-            // clock (`en punto de la tarde`) goes back to the clock's hour.
-            let reach = finish_head(self.is_spanish, text, starts, ends, &mut lo, i, &in_time_context);
+            // A window stopped by its reach inside a clock (`en punto de la tarde`) takes the clock's hour.
+            let reach = finish_head(self.is_spanish, text, starts, ends, &mut lo, left_anchor, &in_time_context);
             // Keep a relation attached to a time phrase at the window boundary.
             if lo > 0
-                && reach == Some(i - lo)
+                && reach == Some(left_anchor - lo)
                 && !in_address(text, starts[lo - 1] as usize, ends[lo - 1] as usize)
                 && with_lowercase(token(lo - 1), |w| is_time_modifier(w) && (w != "final" || in_time_context(lo - 1)))
             {
@@ -334,6 +318,8 @@ impl QueryTimeAnnotator {
             }
             // A negated head after the move word is read with it.
             lo = crate::move_head::move_word_start(text, starts, ends, lo);
+            // Keep `a full` before `second` so the grammar sees the article.
+            lo = second_article_start(text, starts, ends, lo);
             // Keep the hour and its follower to distinguish a clock at the
             // end of a clause (`> las 5`) from a count (`> las 5 personas`).
             while hi < n
@@ -428,7 +414,7 @@ impl QueryTimeAnnotator {
                                 || (tok_lo..trig_lo).chain(trig_hi..tok_hi).any(|k| {
                                     let w = &text[starts[k] as usize..ends[k] as usize];
                                     w.bytes().any(|b| b.is_ascii_digit())
-                                        || crate::holiday_window::changes_cached(text, starts, ends, k, self.is_spanish)
+                                        || phrases::changes_cached(text, starts, ends, k, trig_hi, self.is_spanish)
                                         // `la mañana` is the morning, not the cached tomorrow.
                                         || self.is_spanish && k + 1 == trig_lo && with_lowercase(w, is_es_determiner)
                                         // `will last ...` is a verb + duration, not a cached past range.
@@ -497,7 +483,9 @@ impl QueryTimeAnnotator {
             };
             let day_peek = self.is_spanish && crate::clock_window::peek_after_day(text, starts, ends, tok_lo, tok_hi);
             let century_peek = self.is_spanish && crate::roman::peek_after_century(text, starts, ends, tok_lo, tok_hi);
-            let peek_only = day_peek || century_peek;
+            let peek_only = day_peek
+                || century_peek
+                || (!self.is_spanish && crate::clock_window::peek_after_workdays(text, starts, ends, tok_lo, tok_hi));
             let parse_end = if peek_only {
                 ends[tok_hi] as usize
             } else if half_noun > tok_hi {
@@ -525,10 +513,9 @@ impl QueryTimeAnnotator {
             {
                 ends[tok_hi] as usize
             } else if self.is_spanish
-                && let Some(end) = bare_hour_follower_end(text, starts, ends, tok_hi)
+                && let Some(end) = crate::clock_window::half_or_bare_end(text, starts, ends, tok_hi)
             {
-                // The grammar decides `a las 2 personas` from the next word.
-                end
+                end // The grammar decides the half and `a las 2 personas` from the next word.
             } else {
                 byte_hi
             };

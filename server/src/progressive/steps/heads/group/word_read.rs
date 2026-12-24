@@ -7,15 +7,22 @@
 //! its own by its form (`WordEncoder::features_pooled`), the read the
 //! trainer makes, in the windows the group's plan gives the tokens.
 //!
+//! The words hold the punctuation the search tokens leave out (#4495),
+//! each mark a word of the sentence it belongs to
+//! (`Words::of_token_runs`), so a sentence is read as a treebank writes
+//! it, `She did n't answer .`, and its marks get tags and `punct` arcs.
+//!
 //! Where the words of a sequence are its tokens, their features are the
-//! token read's and nothing is read again: a document the split head
-//! leaves whole costs no encoder row, and one sentence at a time only the
-//! sentences holding a split are read a second time. Over the whole view
-//! one split changes the one sequence, which is read again whole.
+//! token read's and nothing is read again: a sentence with no split and
+//! no punctuation costs no encoder row, and one sentence at a time only
+//! the sentences holding a split or a mark are read a second time. Over
+//! the whole view one split or mark changes the one sequence, which is
+//! read again whole.
 
 use std::sync::{Arc, PoisonError};
 
 use turbo_analysis::{Fnv1a, Key, View};
+use turbo_analysis_embed::RunFailure;
 use turbo_analysis_layers::{Sentences, Subwords, Tokens, Words};
 use turbo_tagger::multi::{Input, word_forms, word_sequences};
 
@@ -32,13 +39,13 @@ impl HeadGroup {
         words: &'a Words,
         sentences: Option<&Sentences>,
         subwords: Option<&Subwords>,
-    ) -> Result<Input<'a>, String> {
+    ) -> Result<Input<'a>, RunFailure> {
         if words.tokens_key.id() != Key::<Tokens>::DEFAULT.id() {
             return Err("the words index another token layer than the one read".into());
         }
         words.check_against(view.text(), tokens)?;
         let on_tokens = self.input(view, tokens, sentences, subwords)?;
-        let seqs = word_sequences(words, &on_tokens.seqs)?;
+        let seqs = word_sequences(view.text(), tokens, words, &on_tokens.seqs)?;
         let forms = word_forms(view, tokens, words, &seqs);
         let changed: Vec<usize> = (0..seqs.len()).filter(|&s| forms[s] != on_tokens.forms[s]).collect();
         let features = if changed.is_empty() {
@@ -58,7 +65,7 @@ impl HeadGroup {
         seqs: &[Vec<usize>],
         forms: &[Vec<&str>],
         changed: &[usize],
-    ) -> Result<Features, String> {
+    ) -> Result<Features, RunFailure> {
         // The token read's key (the view and its token spans), since the
         // unchanged sequences are its features, then the word forms.
         let (view, (starts, ends)) = (on_tokens.view, on_tokens.tokens.spans.columns());
@@ -93,7 +100,7 @@ impl HeadGroup {
         let mut encoder = self.words.lock();
         encoder.set_taps(self.taps, self.alone);
         let before = encoder.rows();
-        let fresh = encoder.features_pooled(&read, &self.poolings).map_err(|e| e.to_string())?;
+        let fresh = encoder.features_pooled(&read, &self.poolings).map_err(|e| RunFailure::of(&e))?;
         self.rows.fetch_add(encoder.rows() - before, std::sync::atomic::Ordering::Relaxed);
         drop(encoder);
         let features: Vec<Vec<Vec<f32>>> = if self.whole {

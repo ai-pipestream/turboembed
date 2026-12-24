@@ -157,6 +157,8 @@ function error(c: Cursor): Part {
         ]);
       case 12:
         return one("over limit", [str(c, "annotator"), str(c, "limit"), u32(c, "max"), u32(c, "got")]);
+      case 13:
+        return one("busy", [str(c, "annotator")]);
       default:
         throw tagError(c, "an error", tag);
     }

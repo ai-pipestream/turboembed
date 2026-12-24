@@ -41,9 +41,8 @@ pub struct Args {
     /// The models named by id (`id=`), each one of `models` by its name,
     /// whose bundle the start fills in (catalog::by_id).
     pub by_id: Vec<ModelById>,
-    /// `--accept-terms`: startup accept-first models (by `id`, or by `bundle`
-    /// with a catalog) record missing acceptances for `--catalog-user`, else
-    /// `$USER`, in the catalog's acceptance file. No variable.
+    /// `--accept-terms`: record missing accept-first terms for the start
+    /// user in the catalog or zoo home at startup. No variable.
     pub accept_terms: bool,
     /// The largest request message gRPC reads.
     pub max_message_bytes: usize,
@@ -90,8 +89,8 @@ pub struct Args {
     /// `--catalog-prefetch permissive`: install every permissive artifact
     /// in the background at start.
     pub catalog_prefetch: bool,
-    /// Optional user whose recorded catalog licence acceptances govern
-    /// startup models (`--catalog-user USER`).
+    /// Optional user whose licence acceptances in the catalog or zoo home
+    /// govern startup models (`--catalog-user USER`).
     pub catalog_user: Option<String>,
     /// The directory static models are trained into, made when absent.
     pub training_dir: Option<String>,
@@ -125,6 +124,13 @@ pub struct Args {
 
 /// `--max-message-bytes` when absent: 64 MiB.
 pub const DEFAULT_MAX_MESSAGE_BYTES: usize = 64 << 20;
+
+/// The most `--max-message-bytes` may be: 2 GiB, the most one protobuf
+/// message may be in every implementation, so a limit over it admits a
+/// message a caller's own protobuf library cannot build or read. It holds
+/// one message only: a stream's frames are messages of their own, so
+/// `--max-stream-bytes`, which counts them all, may pass it.
+pub const PROTOBUF_CEILING: u64 = 2 << 30;
 
 /// `--max-stream-bytes` when absent: 2 GiB, the most one call's request
 /// carries in all, frames and their prefixes included. Past one message's
@@ -201,7 +207,7 @@ impl Args {
     /// The command line, with the process environment filling in what it
     /// leaves out.
     pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
-        Args::parse_with(args, |k| std::env::var(k).ok())
+        Self::parse_os(args, |k| std::env::var_os(k))
     }
 
     /// `parse` with `env` as the environment.
@@ -209,6 +215,15 @@ impl Args {
         args: impl IntoIterator<Item = String>,
         env: impl Fn(&str) -> Option<String>,
     ) -> Result<Args, String> {
+        Self::parse_os(args, |k| env(k).map(Into::into))
+    }
+
+    fn parse_os(
+        args: impl IntoIterator<Item = String>,
+        vars: impl Fn(&str) -> Option<std::ffi::OsString>,
+    ) -> Result<Args, String> {
+        // Zoo home paths need not be UTF-8. All server settings are text.
+        let env = |k: &str| vars(k)?.into_string().ok();
         let (mut listen, mut metrics_listen, mut http_listen) = (None, None, None);
         let (mut otlp_endpoint, mut otlp_protocol) = (None, None);
         let (mut max_message_bytes, mut max_stream_bytes) = (None, None);
@@ -354,6 +369,11 @@ impl Args {
             max_stream_bytes = Some(v.parse().map_err(|_| refused(ENV_MAX_STREAM_BYTES, &v, "a byte count"))?);
         }
         let max_stream_bytes = max_stream_bytes.unwrap_or(DEFAULT_MAX_STREAM_BYTES);
+        if max_message_bytes as u64 > PROTOBUF_CEILING {
+            return Err(format!(
+                "--max-message-bytes {max_message_bytes} is over protobuf's {PROTOBUF_CEILING}-byte ceiling (2 GiB)"
+            ));
+        }
         if max_stream_bytes < max_message_bytes as u64 {
             return Err(format!("max stream bytes {max_stream_bytes} is under max message bytes {max_message_bytes}"));
         }
@@ -365,11 +385,11 @@ impl Args {
         let search_snapshot_sync = switch(search_snapshot_sync, ENV_SEARCH_SNAPSHOT_SYNC)?;
         vocabulary_dir = from_env(vocabulary_dir, ENV_VOCABULARY_DIR);
         training_dir = from_env(training_dir, ENV_TRAINING_DIR);
-        let cat = catalog_flags.resolve(&env)?;
+        let cat = catalog_flags.resolve(&env, || turbo_zoo::Home::from_vars(&vars).is_some())?;
         let zoo = cat.zoo;
         #[cfg(feature = "full")]
-        let (sink, sink_search_projection) = sink_flags.resolve(&env)?;
-        let pii_output = pii::resolve(pii_output_allow, &env)?;
+        let (sink, sink_search_projection) = sink_flags.resolve(env)?;
+        let pii_output = pii::resolve(pii_output_allow, env)?;
         #[cfg(feature = "full")]
         if let Some(s) = &sink
             && !pii_output.allows(&s.pii_output)
@@ -388,7 +408,7 @@ impl Args {
             _ => return Err("--tls-cert and --tls-key must be given together".into()),
         };
         #[cfg(feature = "full")]
-        let (pii_release, pii_encryption_keys) = release_flags.resolve(&env, tls.as_ref())?;
+        let (pii_release, pii_encryption_keys) = release_flags.resolve(env, tls.as_ref())?;
         let auth = auth_flags.resolve(&env)?;
         #[cfg(feature = "workbench")]
         let workbench = workbench_flags.resolve(&env, tls.as_ref())?;
@@ -425,7 +445,7 @@ impl Args {
         let listen = listen.ok_or("--listen is required")?;
         names_with(&models, admin || zoo)?;
         batching::distinct(&batching)?;
-        let otlp = crate::otel::OtlpConfig::resolve(otlp_endpoint, otlp_protocol, &env)?;
+        let otlp = crate::otel::OtlpConfig::resolve(otlp_endpoint, otlp_protocol, env)?;
         Ok(Args {
             listen,
             models,

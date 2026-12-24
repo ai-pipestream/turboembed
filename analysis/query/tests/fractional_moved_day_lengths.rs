@@ -116,8 +116,9 @@ fn joined_negation_keeps_the_fractional_lower_bound() {
     check(&want);
 }
 
-/// Moved-day lengths that do not come to whole seconds are refused
-/// instead of silently truncating the subsecond part.
+/// `less than` a moved-day length that does not come to whole seconds is
+/// a window with no end inside a second, so it is refused instead of
+/// silently truncating the subsecond part.
 #[test]
 fn subsecond_moved_day_lengths_are_refused() {
     for (language, queries) in [
@@ -126,16 +127,14 @@ fn subsecond_moved_day_lengths_are_refused() {
             &[
                 "less than 0.5 seconds after today",
                 "less than 1.5 seconds after today",
-                "no less than 1.5 seconds after today",
-                "not less than 1.5 seconds after today",
                 "less than 1 day and 1.5 seconds after today",
                 "less than 90.5 seconds after today",
                 "less than 1.001 minutes after today",
                 "less than 0.001 hours after today",
             ][..],
         ),
-        ("es", &["menos de 1,5 segundos después de hoy", "no menos de 1,5 segundos después de hoy"][..]),
-        ("nl", &["minder dan 1,5 seconden na vandaag", "niet minder dan 1,5 seconden na vandaag"][..]),
+        ("es", &["menos de 1,5 segundos después de hoy"][..]),
+        ("nl", &["minder dan 1,5 seconden na vandaag"][..]),
     ] {
         let analyzer = analyzer(language);
         for &query in queries {
@@ -146,4 +145,55 @@ fn subsecond_moved_day_lengths_are_refused() {
             );
         }
     }
+}
+
+/// `no less than` a moved-day length that does not come to whole seconds
+/// bounds the second the moved instant lands in from below, as the same
+/// bound on a whole length does: 1.5 seconds after today is in 00:00:01.
+#[test]
+fn no_less_than_a_subsecond_moved_day_length_bounds_its_second() {
+    use QueryComparisonOp::Gte;
+    let mut failures = Vec::new();
+    for (language, query) in [
+        ("en", "no less than 1.5 seconds after today"),
+        ("en", "not less than 1.5 seconds after today"),
+        ("es", "no menos de 1,5 segundos después de hoy"),
+        ("nl", "niet minder dan 1,5 seconden na vandaag"),
+    ] {
+        let row = (query.to_owned(), Gte, Some(local("2026-07-14T00:00:01")), None);
+        let got = rows(&analyzer(language), query);
+        if got != (vec![row.clone()], String::new()) {
+            failures.push(format!("{language} {query:?}:\n   got {got:?}\n  want [{row:?}]"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// `more than` a length with a fraction of a second after a day is the
+/// open bound after the second the moved instant is in: 1.5 seconds
+/// after today is in 00:00:01, so the bound holds from 00:00:02 on, as
+/// `more than 1 second after today` does. `before` bounds 23:59:58.
+#[test]
+fn more_than_a_subsecond_moved_day_length_bounds_its_second() {
+    use QueryComparisonOp::{Gt, Lt};
+    let after = Some(local("2026-07-14T00:00:01"));
+    let before = Some(local("2026-07-13T23:59:58"));
+    let mut failures = Vec::new();
+    for (language, query, op, start, end) in [
+        ("en", "more than 1.5 seconds after today", Gt, after, None),
+        ("en", "more than 1 second after today", Gt, after, None),
+        ("en", "more than 1.5 seconds before today", Lt, None, before),
+        ("es", "más de 1,5 segundos después de hoy", Gt, after, None),
+        ("es", "más de 1 segundo después de hoy", Gt, after, None),
+        ("es", "más de 1,5 segundos antes de hoy", Lt, None, before),
+        ("nl", "meer dan 1,5 seconde na vandaag", Gt, after, None),
+        ("nl", "meer dan 1,5 seconde voor vandaag", Lt, None, before),
+    ] {
+        let want = (vec![(query.to_owned(), op, start, end)], String::new());
+        let got = rows(&analyzer(language), query);
+        if got != want {
+            failures.push(format!("{language} {query:?}:\n   got {got:?}\n  want {want:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

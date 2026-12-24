@@ -415,9 +415,10 @@ a single `--model` `bundle=` path
 across CPU, CUDA, Level Zero, Metal and Hailo when the package carries its
 sealed `encoder-bundle/` subdirectory
 ([glirel-relations.md](glirel-relations.md#on-a-device-and-in-the-server)).
-Accept-first GLiREL packages (`CC-BY-NC-SA-4.0`) require `--catalog-dir` and a
-user with recorded licence acceptance (`--catalog-user` at startup or
-`LoadBundleRequest.user` on `LoadBundle`). Name a
+For accept-first GLiREL packages (`CC-BY-NC-SA-4.0`), the server checks the
+user's acceptance in the catalog or zoo home unless the operator accepts
+at startup or the caller accepts for that load
+([Licences at load](kserve.md#licences-at-load)). Name a
 package with `--model`, for example
 `--model bundle=/models/gliner,device=cuda:0,sessions=1`,
 `--model bundle=/models/gliner,device=select,sessions=1`, or load it with
@@ -586,9 +587,32 @@ a run, not the model's limit:
   `turbo:zero-shot-relations` step takes an idle session for its encoder
   run and gives it back, so that many steps encode at the same time when
   the backend runs those sessions together. A backend that locks the
-  model for a run still runs one of them at a time. A step that finds
-  every session taken waits for one; it is not refused. Each session
+  model for a run still runs one of them at a time. Each session
   holds its own device memory for `max_batch` rows of `max_seq` tokens.
+- A step that finds every session taken waits for one in its call's
+  priority lane (`x-turbo-priority`, `interactive` when the call names
+  none), behind the asks already waiting there, as an embedding step
+  waits for a session of its model ([grpc.md](grpc.md), Flags). The
+  wait is inside the call: once the call's deadline (`grpc-timeout`)
+  passes, the stream ends with `DEADLINE_EXCEEDED`, and once the client
+  goes away the step stops waiting; neither takes a session, and a step
+  with more encoder runs to make stops before the next one. The wait
+  itself is bounded too: a step that asks while 128 asks already wait
+  in the package's two lanes (`MAX_QUEUE_DEPTH`) is not queued. It
+  fails at once with `TURBO_E_BUSY`, the code of a unary call refused
+  by a full queue: its `AnalysisStepFailure` carries that code, the
+  layers it could not write have the error kind
+  `LAYER_ERROR_KIND_BUSY`, and the call goes on with the steps that do
+  not need it. Nothing is wrong
+  with the text or the package, so the same call may be made again.
+  Each ask, how
+  long it waited and how long the session was held are in the
+  package's `turbo_kserve_model_*` series, and the asks waiting now in
+  `turbo_kserve_model_queue_depth` ([metrics.md](metrics.md)). A
+  library caller has no lanes: `Model::with_run_gate`,
+  `Gliner2Relations::with_run_gate` and `GlirelRelations::with_run_gate`
+  put a host's own gate in front of the sessions, and without one a
+  call waits for a session as long as it takes.
 - `max_batch` is the rows a GLiNER session takes in one run. The windows
   of a long document go through the encoder that many at a time, and the
   heads read each window's rows apart, so a window's entities do not

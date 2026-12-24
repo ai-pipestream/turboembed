@@ -191,6 +191,8 @@ fn article_rules_answer_to_the_bare_rules_context_guards() {
         ("prijzen vanaf vorig jaar per maand", &["vorig jaar|daterange|2020|"]),
         ("prijzen vanaf het vorige jaar per maand", &["vorige jaar|daterange|2020|"]),
         ("sinds de vorige week", &["sinds de vorige week|daterange|2021-W23|since"]),
+        ("uiterlijk de volgende week", &["uiterlijk de volgende week|daterange|2021-W25|before"]),
+        ("later dan de vorige zomer", &["later dan de vorige zomer|daterange|2020-SU|after"]),
         ("sinds het vorige jaar", &["sinds het vorige jaar|daterange|2020|since"]),
         ("vanaf het vorige jaar", &["vanaf het vorige jaar|daterange|2020|since"]),
         ("na het vorige jaar", &["na het vorige jaar|daterange|2020|after"]),
@@ -351,4 +353,32 @@ fn a_bare_interval_takes_an_article_on_either_bound() {
         assert_eq!(found(text, AT), [format!("{text}|{WEEKS}")], "{text}");
     }
     check(&[("de 5 tot de 10", &[])]);
+}
+
+/// `tot` bounds a counted stretch as it bounds a named period, and
+/// `voor` and `na` keep their bounds before the same stretch.
+#[test]
+fn a_relation_before_a_counted_stretch_bounds_it() {
+    check(&[
+        ("tot volgende 3 dagen", &["tot volgende 3 dagen|daterange|(2021-06-16,2021-06-19,P3D)|before"]),
+        ("tot de komende 3 dagen", &["tot de komende 3 dagen|daterange|(2021-06-16,2021-06-19,P3D)|before"]),
+        ("tot afgelopen 2 weken", &["tot afgelopen 2 weken|daterange|(2021-06-01,2021-06-15,P2W)|before"]),
+        ("tot de afgelopen 2 weken", &["tot de afgelopen 2 weken|daterange|(2021-06-01,2021-06-15,P2W)|before"]),
+        ("voor komende 3 dagen", &["voor komende 3 dagen|daterange|(2021-06-16,2021-06-19,P3D)|before"]),
+        ("voor afgelopen 2 weken", &["voor afgelopen 2 weken|daterange|(2021-06-01,2021-06-15,P2W)|before"]),
+        ("na komende 3 dagen", &["na komende 3 dagen|daterange|(2021-06-16,2021-06-19,P3D)|after"]),
+        ("na afgelopen 2 weken", &["na afgelopen 2 weken|daterange|(2021-06-01,2021-06-15,P2W)|after"]),
+    ]);
+}
+
+/// `na` takes an article before a counted stretch, as `tot` does there
+/// and as `na` does before a named period. `voor de` before a period is
+/// no bound, so the stretch after it stays a plain range.
+#[test]
+fn na_takes_an_article_before_a_counted_stretch() {
+    check(&[
+        ("na de komende 3 dagen", &["na de komende 3 dagen|daterange|(2021-06-16,2021-06-19,P3D)|after"]),
+        ("na de afgelopen 2 weken", &["na de afgelopen 2 weken|daterange|(2021-06-01,2021-06-15,P2W)|after"]),
+        ("voor de komende 3 dagen", &["komende 3 dagen|daterange|(2021-06-16,2021-06-19,P3D)|"]),
+    ]);
 }
