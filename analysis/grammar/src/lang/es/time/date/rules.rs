@@ -281,7 +281,6 @@ pub(crate) static RULES: &[Rule] = &[
     rr("period_quarter_year", PERIOD, &[node(QTR), node(YEAR)], en::b_quarter_year),
     rr("period_year_quarter", PERIOD, &[node(YEAR), node(QTR)], en::b_year_quarter),
     rr("period_year_sep_quarter", PERIOD, &[node(YEAR), glued_word("-"), glued(QTR)], en::b_year_quarter),
-    rr("period_quarter_year", PERIOD, &[node(QTR), node(YEAR)], en::b_quarter_year),
     rr("period_quarter_sep_year", PERIOD, &[node(QTR), glued_word("-"), glued(YEAR)], en::b_quarter_year),
     rr("period_quarter_de_year", PERIOD, &[node(QTR), node(DE), node(YEAR)], en::b_quarter_year),
     rr("period_nth_part", PERIOD, &[node(ORD), node(UNIT), node(DE), node(PERIOD)], b_nth_part_of),

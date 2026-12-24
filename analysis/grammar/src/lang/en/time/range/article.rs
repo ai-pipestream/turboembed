@@ -2,20 +2,56 @@
 //! week`, `since the 2016 release`, `any time from the 3pm`.
 
 use super::*;
+use crate::engine::Grammar;
+use crate::lang::en::time::{AMBIG, ENGLISH_TIMES};
 
 /// Whether an English relation word or sign takes `the` before `year to
 /// date`. `since the year to date` is the year to date, read from `since
 /// the year` and `to date` ([`b_moded_to_date`]), so the article rules
 /// leave that point alone.
-pub(in crate::lang) fn the_year_to_date(v: &[Value], c: &Ctx<'_>) -> bool {
+fn the_year_to_date(v: &[Value], c: &Ctx<'_>) -> bool {
     v.last().and_then(|point| date_of(c, point)) == Some(DateSpec::YearToDate)
         && (c.start..c.end).any(|i| c.word(i).eq_ignore_ascii_case("the"))
 }
 
+/// Whether `the` stands right before the point and makes it a noun or an
+/// amount, not a date: a word with another common sense (`before the sun
+/// came up`, `after the March on Washington`, `until the may fair`), a
+/// dotted number (`after the 3.5 release`, `driven by the 2.2%
+/// reduction`), or a number that a unit or `%` follows (`after the 1500
+/// meters`, `by the 1/2 inch`). Without the article nothing changes: a
+/// bare `may` asks for its month cue and a dotted day stands after `on`.
+fn article_names_no_time(c: &Ctx<'_>) -> bool {
+    let Some(the) = (c.start..c.end).find(|&i| c.word(i).eq_ignore_ascii_case("the")) else { return false };
+    let point = the + 1..c.end;
+    if point.is_empty() || !c.nodes_at(point.start, DPOINT).any(|node| node.end as usize == c.end) {
+        return false;
+    }
+    if point.len() == 1 {
+        let homograph = ENGLISH_TIMES.lexicon().lookup(c.word(point.start)).iter().any(|e| e.flags & AMBIG != 0);
+        let dotted = c.lexeme(point.start).kind == Kind::Numeral && c.raw(point.start).contains('.');
+        if homograph || dotted {
+            return true;
+        }
+    }
+    let amount = point.clone().all(|i| c.lexeme(i).kind != Kind::Word);
+    amount
+        && c.after().is_some_and(|next| {
+            c.joins_previous(next)
+                && (c.punct(next) == Some('%') || crate::lang::en::unit::measure_unit_word(c.word(next)))
+        })
+}
+
+/// Whether the article rules leave the point alone: [`the_year_to_date`],
+/// or a point the article makes a noun or an amount.
+pub(in crate::lang) fn article_declines(v: &[Value], c: &Ctx<'_>) -> bool {
+    the_year_to_date(v, c) || article_names_no_time(c)
+}
+
 /// A bound that a relation word takes across `the` (`before the next
-/// week`), unless the point is [`the_year_to_date`].
+/// week`), unless [`article_declines`] the point.
 pub(in crate::lang) fn article_bound(v: &[Value], c: &Ctx<'_>, bound: crate::engine::Build) -> Option<Value> {
-    (!the_year_to_date(v, c)).then(|| bound(v, c))?
+    (!article_declines(v, c)).then(|| bound(v, c))?
 }
 
 /// `any time from X` stays one lower bound only while no range opens at

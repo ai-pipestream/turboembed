@@ -21,7 +21,7 @@ use crate::lang::en::time::{
 };
 
 mod article;
-pub(in crate::lang) use article::{article_bound, b_any_time_from, the_year_to_date};
+pub(in crate::lang) use article::{article_bound, article_declines, b_any_time_from};
 
 mod bounds;
 use bounds::past_cue_hyphen;
