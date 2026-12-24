@@ -450,6 +450,10 @@ fn ends_reading(ctx: &Ctx<'_>, i: usize) -> bool {
 /// mañana fue fría`.
 const MORNING_CUES: &[&str] = &["la", "una", "esta", "esa", "cada", "toda", "buena", "misma"];
 
+/// Where a length under a comparison head may stand.
+const HEADED: crate::lang::en::time::compared::length::Dims =
+    crate::lang::en::time::compared::length::Dims { length: DUR, moved: DT, bound: MODED, range: RANGE };
+
 /// Whether a candidate stands as a mention in its context.
 fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
     // Two times on either side of a paragraph break are no single
@@ -574,7 +578,7 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
             crate::time::comparison::horizontal_gaps(ctx, ctx.start)
                 && ctx.after().is_none_or(|a| ctx.lexeme(a).kind == Kind::Punct)
         }
-        name => crate::lang::en::time::compared::length::stands(name, ctx),
+        name => crate::lang::en::time::compared::length::stands(name, ctx, &HEADED),
     }
 }
 

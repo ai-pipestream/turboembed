@@ -243,6 +243,9 @@ fn rule_name(rules: &[Rule], node: &Node) -> &'static str {
     rules.get(usize::from(node.rule)).map_or("", |r| r.name)
 }
 
+/// Where a length under a comparison head may stand.
+const HEADED: compared::length::Dims = compared::length::Dims { length: DUR, moved: DT, bound: MODED, range: RANGE };
+
 /// Whether a candidate stands as a mention in its context.
 fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
     if ctx.has_paragraph_break() {
@@ -420,7 +423,7 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         "moded_before" | "moded_before_around" => !cued_unit_before(ctx, &["since", "after"]),
         // A year in words needs `in`: `in nineteen ninety six`.
         "period_year_spelled" => before == Some("in"),
-        name => compared::length::stands(name, ctx),
+        name => compared::length::stands(name, ctx, &HEADED),
     }
 }
 

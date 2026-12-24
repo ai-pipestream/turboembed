@@ -1588,7 +1588,12 @@ language and direction:
   menos`, `por lo menos`, `como mínimo`, `como máximo` and `un máximo
   de`, and the Dutch heads above, read the same way. The words of a
   negated head can be joined as before a moved point, and the head
-  stays on the line of its length. A document still reads the plain
+  stays on the line of its length. A length that goes on over the next
+  line (`no more than 2 days`, then `and 3 hours`) is one plain length in
+  a document, and the query plan applies the head to all of it. A window
+  before a headed length (`last 1.5 days and at least 3 hours`) and a
+  bound or range after it keep their own readings. A document still reads
+  the plain
   length after one word (`over`, `under`, `max`), after `no more` or `no
   less` with no `than`, after `longer than`, `shorter than`, `greater
   than`, `higher than` and `lower than` with no negation, and after a
