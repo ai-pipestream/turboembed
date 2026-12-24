@@ -8,6 +8,7 @@ pub mod chain;
 mod chunk_text;
 mod entry;
 pub mod identity;
+mod layers_concepts;
 mod layers_context;
 mod layers_core;
 mod layers_domain;
@@ -362,6 +363,7 @@ pub fn document_to_typed_bound(
         }
         if let Some(typed) = layers_core::project_core_layer(&mut cx, key)
             .or_else(|| layers_entities::project_entity_layer(&mut cx, key))
+            .or_else(|| layers_concepts::project_concepts_layer(&mut cx, key))
             .or_else(|| layers_evidence::project_evidence_layer(&mut cx, key))
             .or_else(|| layers_domain::project_domain_layer(&mut cx, key))
             .or_else(|| layers_sentiment::project_sentiment_layer(&mut cx, key))

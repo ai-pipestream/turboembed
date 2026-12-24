@@ -78,8 +78,7 @@ impl Context {
         let rc = unsafe { (self.api.module_create)(self.handle, self.device, &desc, &mut handle, &mut log) };
         let text = self.build_log(log);
         if rc != 0 {
-            let text = if text.trim().is_empty() { "the driver gave no build log".to_owned() } else { text };
-            return Err(format!("levelzero: building the encoder's kernels failed with 0x{rc:08x}: {text}"));
+            return Err(format_build_failure(rc, &text));
         }
         self.say(LOG_DEBUG, &format!("levelzero device {}: the encoder's kernels are built", self.ordinal));
         Ok(handle)
@@ -339,3 +338,30 @@ pub(super) fn profiling() -> bool {
 }
 
 unsafe impl Send for Queue {}
+
+fn format_build_failure(rc: ze::Status, log: &str) -> String {
+    let trimmed = log.trim();
+    let text = if trimmed.is_empty() { "the driver gave no build log" } else { trimmed };
+    format!("levelzero: building the encoder's kernels failed with 0x{rc:08x}: {text}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::format_build_failure;
+
+    #[test]
+    fn build_failure_names_empty_and_present_logs() {
+        assert_eq!(
+            format_build_failure(0x7000_0004, ""),
+            "levelzero: building the encoder's kernels failed with 0x70000004: the driver gave no build log"
+        );
+        assert_eq!(
+            format_build_failure(0x7000_0004, "  \n\t  "),
+            "levelzero: building the encoder's kernels failed with 0x70000004: the driver gave no build log"
+        );
+        assert_eq!(
+            format_build_failure(0x7000_0004, "error: unsupported extension\n"),
+            "levelzero: building the encoder's kernels failed with 0x70000004: error: unsupported extension"
+        );
+    }
+}

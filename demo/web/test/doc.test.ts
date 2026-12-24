@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { hasVectors } from "../src/doc.js";
+import { hasVectors, presentLayers } from "../src/doc.js";
 import { LayerWireStatus } from "../src/gen/turbo_typed_annotations_pb.js";
 
 const CHUNKS = "turbo:embeddings<turbo:chunks>";
@@ -26,4 +26,15 @@ test("a vectors layer that was skipped, failed, is empty or is a named instance 
   assert.equal(hasVectors([layer(CHUNKS, LayerWireStatus.UNSPECIFIED, 4)]), false);
   assert.equal(hasVectors([layer(CHUNKS, LayerWireStatus.OK, 4, "other")]), false);
   assert.equal(hasVectors([layer(CHUNKS, LayerWireStatus.OK, 4, "other"), layer(CHUNKS)]), true);
+});
+
+test("presentLayers keeps default-instance OK layers including zero-item layers", () => {
+  const present = presentLayers([
+    layer("turbo:tokens", LayerWireStatus.OK, 5),
+    layer("turbo:concepts", LayerWireStatus.OK, 0),
+    layer("turbo:entities", LayerWireStatus.SKIPPED, 0),
+    layer("turbo:pos", LayerWireStatus.FAILED, 0),
+    layer("turbo:pos", LayerWireStatus.OK, 5, "xpos"),
+  ]);
+  assert.deepEqual([...present], ["turbo:tokens", "turbo:concepts"]);
 });

@@ -15,6 +15,8 @@
 mod lexicon;
 mod rules;
 
+pub(crate) use rules::is_currency_sign;
+
 use std::sync::OnceLock;
 
 use crate::dec::Dec;
@@ -60,7 +62,10 @@ pub(crate) const CURP: Dim = Dim(NUMBER_DIMS + 13);
 pub(crate) const QTY: Dim = Dim(NUMBER_DIMS + 14);
 pub(crate) const MONEY: Dim = Dim(NUMBER_DIMS + 15);
 pub(crate) const AGE: Dim = Dim(NUMBER_DIMS + 16);
-const DIMS: u16 = NUMBER_DIMS + 17;
+/// A digit number alone after a spaced minus: `- 5.5`. It goes to the
+/// numbers output and no unit rule takes it.
+pub(crate) const PLAIN_NEG: Dim = Dim(NUMBER_DIMS + 17);
+const DIMS: u16 = NUMBER_DIMS + 18;
 
 // Flags on unit words.
 /// A word with a common other sense: a unit only after a number.
@@ -109,6 +114,31 @@ pub struct EnglishUnits {
 /// The one instance; its lexicon and rules are put together on first use.
 pub static ENGLISH_UNITS: EnglishUnits = EnglishUnits { lexicon: OnceLock::new() };
 
+/// Whether `word`, in the lexer's lookup form, names an English measure
+/// or currency unit: the guard the signed-year bound reads (`> 2016 km`).
+pub(crate) fn measure_unit_word(word: &str) -> bool {
+    word.len() >= 2
+        && (lexicon::UNITS.iter().any(|w| w.word == word && crate::unit::is_measure(w.unit))
+            || lexicon::MONEY.iter().any(|w| w.word == word))
+}
+
+/// Whether a word or sign right after a number names a unit there, as
+/// this grammar reads it: a unit of measure (one that is only lowercase
+/// when written so), a money word or sign other than one read only after
+/// a country (`won`), a currency code (an ambiguous one such as `try`
+/// only in capitals), a time word, a temperature scale, a degree or a
+/// percent word. `word` is the lexer's lookup form and `raw` the text as
+/// written.
+pub(crate) fn unit_after_number(word: &str, raw: &str) -> bool {
+    ENGLISH_UNITS.lexicon().lookup(word).iter().any(|e| match e.dim {
+        UWORD => e.flags & LOWER == 0 || !raw.chars().any(char::is_uppercase),
+        CURW => e.flags & NATION_ONLY == 0,
+        CODE => e.flags & AMBIG == 0 || !raw.chars().any(char::is_lowercase),
+        MCODE | TIMEW | TSCALE | DEG | super::PCT_WORD => true,
+        _ => false,
+    })
+}
+
 static RULES: OnceLock<Vec<Rule>> = OnceLock::new();
 
 impl Grammar for EnglishUnits {
@@ -125,7 +155,7 @@ impl Grammar for EnglishUnits {
     }
 
     fn rules(&self) -> &'static [Rule] {
-        crate::lang::concat_rules(&RULES, &[ENGLISH.rules(), rules::RULES])
+        crate::lang::signed_amount::unit_rules(&RULES, ENGLISH.rules(), rules::RULES, PLAIN_NEG)
     }
 
     fn dims(&self) -> u16 {
@@ -147,6 +177,7 @@ impl Grammar for EnglishUnits {
     fn output(&self, dim: Dim) -> Option<Output> {
         match dim {
             UNIT | CUR | QTY | MONEY | AGE => Some(Output::Quantity),
+            PLAIN_NEG => Some(Output::Number),
             _ => ENGLISH.output(dim),
         }
     }

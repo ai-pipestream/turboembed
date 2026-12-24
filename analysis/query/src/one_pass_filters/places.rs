@@ -41,7 +41,7 @@ pub(super) fn article_span(src: &str, toks: &[Span], span: Span) -> Option<[Span
     with_lowercase(&src[article.range()], |w| matches!(w, "a" | "an" | "un" | "una")).then_some([article, unit])
 }
 
-fn explicit_location(src: &str, toks: &[Span], place: Span) -> bool {
+pub(super) fn explicit_location(src: &str, toks: &[Span], place: Span) -> bool {
     let (Some((_, word)), prior, _) = prev_tokens(src, toks, place.start) else { return false };
     is_preposition(word)
         || word.eq_ignore_ascii_case("de") && prior.is_some_and(|(_, w)| w.eq_ignore_ascii_case("cerca"))

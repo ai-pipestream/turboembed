@@ -194,11 +194,13 @@ fn a_negated_head_with_a_loose_hyphen_degrades_instead_of_bounding() {
     use QueryComparisonOp::{Eq, Gte, Range};
     let day_start = Some(local("2026-07-14T00:00"));
     let day_end = Some(local("2026-07-15T00:00"));
+    // The loose hyphen keeps the negation out of the head, and the stray
+    // negation word stays in the free text (`#4238`).
     let en_cases: &[(&str, &str, &str)] = &[
-        ("no less- than 3 hours after today", "less", "less than"),
-        ("not less- than 3 hours after today", "less", "not less than"),
+        ("no less- than 3 hours after today", "no less", "no less than"),
+        ("not less- than 3 hours after today", "not less", "not less than"),
     ];
-    let es_cases: &[(&str, &str)] = &[("no menos- de 3 horas después de hoy", "menos")];
+    let es_cases: &[(&str, &str)] = &[("no menos- de 3 horas después de hoy", "no menos")];
     for language in ["en", "es"] {
         let analyzer = analyzer(language);
         for &(query, en_free, es_free) in en_cases {
@@ -212,7 +214,7 @@ fn a_negated_head_with_a_loose_hyphen_degrades_instead_of_bounding() {
                 "{language} {query:?}"
             );
         }
-        let free = if language == "en" { "menos de de" } else { "menos" };
+        let free = if language == "en" { "no menos de de" } else { "no menos" };
         for &(query, _) in es_cases {
             assert_eq!(
                 rows(&analyzer, query),
@@ -332,20 +334,21 @@ fn dutch_negated_less_than_keeps_its_lower_bound() {
     }
 }
 
-/// Bare three-part durations joined by separators keep their cue as
-/// free text and read the duration alone.
+/// Bare three-part durations joined by separators: `no mas de` is one
+/// head with its duration, as it is spaced, and `not menos de`, which is
+/// no head, keeps its words as free text and the duration alone.
 #[test]
-fn joined_bare_durations_read_the_duration_alone() {
-    use QueryComparisonOp::Eq;
+fn joined_bare_durations_read_a_whole_head_or_the_duration_alone() {
+    use QueryComparisonOp::{Eq, Lte};
     for language in ["en", "es"] {
         let analyzer = analyzer(language);
-        for (query, free) in [
-            ("no\u{2060}mas\u{2060}de 3 dias", "no\u{2060}mas\u{2060}de"),
-            ("not\u{2060}menos\u{2060}de 3 dias", "not\u{2060}menos\u{2060}de"),
+        for (query, surface, op, free) in [
+            ("no\u{2060}mas\u{2060}de 3 dias", "no\u{2060}mas\u{2060}de 3 dias", Lte, ""),
+            ("not\u{2060}menos\u{2060}de 3 dias", "3 dias", Eq, "not\u{2060}menos\u{2060}de"),
         ] {
             assert_eq!(
                 rows(&analyzer, query),
-                (vec![("3 dias".to_owned(), Eq, None, None)], free.to_owned()),
+                (vec![(surface.to_owned(), op, None, None)], free.to_owned()),
                 "{language} {query:?}"
             );
         }
