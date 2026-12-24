@@ -60,8 +60,18 @@ class CheckedGraph(unittest.TestCase):
             table.CopyFrom(onnx.numpy_helper.from_array(onnx.numpy_helper.to_array(table) / 2, table.name))
             return graph, wide
 
-        with mock.patch.object(outliers, "split", halved), self.assertRaises(AssertionError):
+        with mock.patch.object(outliers, "split", halved), self.assertRaisesRegex(ValueError, "frame 0: a token's state"):
             checked_graph(self.model, self.frames, self.path, split=True)
+
+    def test_a_state_is_judged_by_its_length(self):
+        # In one value, 5e-5 of the length is rounding and 2e-4 another state.
+        state = self.frames["reference"][3, 2]
+        value, length = state[0], np.linalg.norm(state)
+        state[0] = value + 5e-5 * length
+        checked_graph(self.model, self.frames, self.path)
+        state[0] = value + 2e-4 * length
+        with self.assertRaisesRegex(ValueError, "frame 3: a token's state is 0.0002 of its length"):
+            checked_graph(self.model, self.frames, self.path)
 
     def test_every_frame_needs_its_reference(self):
         self.frames["reference"] = self.frames["reference"][:-1]

@@ -19,6 +19,9 @@ from hef_compile import CONTEXT_BUCKETS, MODEL_SCRIPT
 # The MatMul of either feed-forward projection, in any block.
 FEED_FORWARD = re.compile(r"/layers\.(\d+)/(?:intermediate|feed_forward)/dense/MatMul")
 
+# How far a token's state may be from the original encoder's: export_deberta.py's rule.
+STATE_TOLERANCE = 1e-4
+
 # The graph's inputs, as export_deberta.py --frames records them.
 INPUTS = ("word_rows", "attn_bias", "token_live")
 
@@ -45,7 +48,9 @@ def checked_graph(model, frames, path, split=False):
         reference = frames["reference"][i : i + 1]
         if actual.shape != reference.shape or not np.isfinite(reference).all():
             raise ValueError(f"invalid reference or output shape for frame {i}")
-        np.testing.assert_allclose(actual, reference, rtol=1e-4, atol=1e-4, equal_nan=False)
+        error = np.linalg.norm(actual - reference, axis=-1) / np.maximum(np.linalg.norm(reference, axis=-1), 1e-30)
+        if not (error <= STATE_TOLERANCE).all():
+            raise ValueError(f"frame {i}: a token's state is {error.max():.2g} of its length away from the original encoder's")
     return wide
 
 

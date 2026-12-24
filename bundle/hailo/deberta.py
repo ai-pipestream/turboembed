@@ -5,6 +5,7 @@ query and head (0 or -100), and a live-token flag (1 or 0) repeated across featu
 The checkpoint's host reference supplies the weights. Only shared-key
 disentangled attention with both relative terms is implemented.
 """
+import copy
 import math
 
 import torch
@@ -41,6 +42,13 @@ class RelativeScore(nn.Module):
 
         self.cos_coeff = projection(basis[:, :self.length])
         self.sin_coeff = projection(basis[:, self.length:])
+        if not transposed:
+            # Frequency 0 adds one number to every score of a query, which the
+            # softmax does not see. It is also the largest coefficient, in the
+            # last block of GLiNER multilingual v2.1 4857 where no other
+            # passes 84, so it would set the 8-bit range of all of them.
+            self.cos_coeff.weight[::self.length] = 0
+            self.cos_coeff.bias[::self.length] = 0
         for name, values in (("cos", cosine), ("sin", sine)):
             at_key = values[:self.length].float()
             self.register_buffer(name + "_shift", at_key.flip(0).repeat(1, heads)[None, :, :])
@@ -102,18 +110,43 @@ class Attention(nn.Module):
     def heads_of(self, x):
         return x.reshape(1, -1, self.heads, self.width).transpose(1, 2)
 
-    def forward(self, x, bias, live):
-        q, k, v = (self.heads_of(proj(x)) for proj in (self.query, self.key, self.value))
+    def scores(self, x, bias, live):
+        q, k = self.heads_of(self.query(x)), self.heads_of(self.key(x))
         scale = math.sqrt(3 * self.width)
+        c2p = self.c2p(x, live) / scale
+        p2c = self.p2c(x, live) / scale
+        return q, torch.matmul(q, k.transpose(-2, -1) / scale) + (c2p + p2c) + bias
+
+    def center_keys(self, queries, best):
+        """Takes one vector a head from all of its keys: the one whose product
+        with a query comes closest to that query's best score. queries is
+        [heads, count, width], best the largest score of each. All scores of
+        a query move by the same, so no share changes. Returns the span of the
+        best scores before and after, and keeps the keys as they are when the
+        span would not at least halve."""
+        q, best = queries.double(), best.double()
+        square = q.transpose(1, 2) @ q
+        # A little ridge: a head's queries need not span all of its width.
+        ridge = 1e-3 * square.diagonal(dim1=1, dim2=2).mean(1)[:, None, None] * torch.eye(self.width, dtype=q.dtype)
+        shared = torch.linalg.solve(square + ridge, q.transpose(1, 2) @ best[:, :, None])[:, :, 0]
+        moved = best - torch.einsum("hnd,hd->hn", q, shared)
+        before, after = ((x.max() - x.min()).item() for x in (best, moved))
+        if after > before / 2:
+            return before, before
+        # The content product divides by the scale after the key's bias. The
+        # p2c term has the key projection in its own table and keeps it, and
+        # so does the checkpoint's module, which this block was made from.
+        self.key = copy.deepcopy(self.key)
+        self.key.bias -= (shared * math.sqrt(3 * self.width)).reshape(-1).to(self.key.bias.dtype)
+        return before, after
+
+    def forward(self, x, bias, live):
         length = x.shape[1]
         live = live[..., :self.heads * length]
         query_live = live.reshape(1, length, self.heads, length).transpose(1, 2)
-        c2p = self.c2p(x, live) / scale
-        p2c = self.p2c(x, live) / scale
-        scores = torch.matmul(q, k.transpose(-2, -1) / scale) + (c2p + p2c)
         # An excluded query has uniform attention in the upstream encoder.
-        prob = torch.softmax((scores + bias) * query_live, dim=-1)
-        context = torch.matmul(prob, v).transpose(1, 2).reshape_as(x)
+        prob = torch.softmax(self.scores(x, bias, live)[1] * query_live, dim=-1)
+        context = torch.matmul(prob, self.heads_of(self.value(x))).transpose(1, 2).reshape_as(x)
         attention = self.output(context, x)
         return self.feed_forward(self.intermediate(attention), attention)
 
@@ -137,6 +170,21 @@ class FixedEncoder(nn.Module):
         offsets = torch.cat((buckets[1:, 0].flip(0), buckets[0]))
         relative = model.encoder.get_rel_embedding()
         self.layers = nn.ModuleList(Attention(block, relative, offsets) for block in model.encoder.layer)
+
+    @torch.no_grad()
+    def center_keys(self, passages):
+        """Attention.center_keys in every block, over the queries of these
+        passages: (word_rows, attn_bias, live) of each. Returns the spans."""
+        seen = [([], []) for _ in self.layers]
+        for word_rows, attn_bias, live in passages:
+            kept = live[0, :, 0] > 0
+            x = self.embedding_norm(word_rows) * live[..., :word_rows.shape[-1]]
+            for layer, (queries, best) in zip(self.layers, seen):
+                q, scores = layer.scores(x, attn_bias, live[..., :layer.heads * x.shape[1]])
+                queries.append(q[0][:, kept])
+                best.append(scores[0].amax(-1)[:, kept])
+                x = layer(x, attn_bias, live)
+        return [layer.center_keys(torch.cat(q, 1), torch.cat(b, 1)) for layer, (q, b) in zip(self.layers, seen)]
 
     def forward(self, word_rows, attn_bias, live):
         x = self.embedding_norm(word_rows) * live[..., :word_rows.shape[-1]]

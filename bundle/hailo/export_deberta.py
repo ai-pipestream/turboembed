@@ -4,9 +4,12 @@ Run in the GLiNER reference environment:
     python export_deberta.py BUNDLE CALIBRATION.jsonl ENCODER.onnx --seq 32
 
 Calibration lines contain packed "ids" or a "text" field. Export only after comparing the lowered
-graph with the upstream encoder on every passage and on boundary masks.
+graph with the upstream encoder on every passage and on boundary masks. The upstream encoder runs at
+64 bits: with scores in the thousands, as in the last block of GLiNER multilingual v2.1, it rounds
+more at 32 bits than the lowered graph does.
 """
 import argparse
+import copy
 import hashlib
 import json
 from pathlib import Path
@@ -61,52 +64,64 @@ def load(bundle):
     return model, tokenizer
 
 
+# How far a token's state may be from the upstream encoder's, as a share of its
+# length. A few channels of a state are a hundred times louder than most, and
+# the others carry their rounding, so no single value decides.
+STATE_TOLERANCE = 1e-4
+
+
+def packed(line, tokenizer, seq, vocab):
+    """The token IDs of a calibration line."""
+    sample = json.loads(line)
+    # Native callers may supply the exact packed prompt and document
+    # IDs for calibration, including model-specific boundary markers.
+    if "ids" not in sample:
+        return tokenizer.encode(sample["text"]).ids
+    ids = sample["ids"]
+    if not isinstance(ids, list) or not 1 <= len(ids) <= seq or not all(type(i) is int and 0 <= i < vocab for i in ids):
+        raise ValueError("expected one to seq in-vocabulary token IDs")
+    return ids
+
+
 @torch.no_grad()
 def export(bundle, calibration, out, seq, frames=None):
     from deberta import FixedEncoder
 
     model, tokenizer = load(bundle)
     fixed = FixedEncoder(model, seq).eval()
+    upstream = copy.deepcopy(model).double()
     tokenizer.enable_truncation(seq)
-    captured = {k: [] for k in ("word_rows", "attn_bias", "token_live", "reference")} if frames else None
-    count = 0
-    largest = 0.
+
+    def inputs(tokens, mask):
+        rows = model.embeddings.word_embeddings(tokens)
+        bias = ((mask.float() - 1) * 100)[:, None, None, :].expand(1, model.config.num_attention_heads, seq, seq).contiguous()
+        return rows, bias, mask.float().unsqueeze(-1).expand(-1, -1, fixed.live_width).contiguous()
+
     with calibration.open(encoding="utf-8") as samples:
-        for line in samples:
-            if not line.strip():
-                continue
-            sample = json.loads(line)
-            # Native callers may supply the exact packed prompt and document
-            # IDs for calibration, including model-specific boundary markers.
-            if "ids" in sample:
-                ids = sample["ids"]
-                if not isinstance(ids, list) or not 1 <= len(ids) <= seq or not all(
-                    type(i) is int and 0 <= i < model.config.vocab_size for i in ids
-                ):
-                    raise ValueError("expected one to seq in-vocabulary token IDs")
-            else:
-                ids = tokenizer.encode(sample["text"]).ids
-            length = len(ids)
-            tokens = torch.tensor([ids + [0] * (seq - length)], dtype=torch.long)
-            live = torch.arange(seq).unsqueeze(0) < length
-            rows = model.embeddings.word_embeddings(tokens)
-            masks = [live]
-            if not count:
-                masks.extend([torch.ones_like(live), torch.zeros_like(live), torch.arange(seq)[None, :] % 2 == 0])
-            for i, mask in enumerate(masks):
-                bias = ((mask.float() - 1) * 100)[:, None, None, :].expand(1, model.config.num_attention_heads, seq, seq).contiguous()
-                reference = model(input_ids=tokens, attention_mask=mask.long()).last_hidden_state
-                token_live = mask.float().unsqueeze(-1).expand(-1, -1, fixed.live_width).contiguous()
-                actual = fixed(rows, bias, token_live)
-                torch.testing.assert_close(actual, reference, rtol=1e-4, atol=1e-4)
-                largest = max(largest, (actual - reference).abs().max().item())
-                if captured is not None and i == 0:
-                    for key, tensor in zip(captured, (rows, bias, token_live, reference)):
-                        captured[key].append(tensor.numpy())
-            count += 1
-    if not count:
+        passages = [packed(line, tokenizer, seq, model.config.vocab_size) for line in samples if line.strip()]
+    if not passages:
         raise ValueError("at least one calibration passage is required")
-    print(f"{count} passages plus boundary masks, max absolute hidden-state error {largest:g}")
+    passages = [(torch.tensor([ids + [0] * (seq - len(ids))]), torch.arange(seq).unsqueeze(0) < len(ids)) for ids in passages]
+    for block, (before, after) in enumerate(fixed.center_keys(inputs(*passage) for passage in passages)):
+        if after < before:
+            print(f"block {block}: keys centred, best attention scores span {after:.1f} and not {before:.1f}")
+
+    captured = {k: [] for k in ("word_rows", "attn_bias", "token_live", "reference")} if frames else None
+    largest = 0.
+    for i, (tokens, live) in enumerate(passages):
+        masks = [live] if i else [live, torch.ones_like(live), torch.zeros_like(live), torch.arange(seq)[None, :] % 2 == 0]
+        for mask in masks:
+            feed = inputs(tokens, mask)
+            reference = upstream(input_ids=tokens, attention_mask=mask.long()).last_hidden_state
+            error = ((fixed(*feed) - reference).norm(dim=-1) / reference.norm(dim=-1).clamp(min=1e-30)).max().item()
+            if not error <= STATE_TOLERANCE:
+                raise ValueError(f"passage {i}: a token's state is {error:.2g} of its length away from the upstream encoder's")
+            largest = max(largest, error)
+            if captured is not None and mask is live:
+                for key, tensor in zip(captured, (*feed, reference.float())):
+                    captured[key].append(tensor.numpy())
+    print(f"{len(passages)} passages plus boundary masks, largest error of a token's state {largest:.2g} of its length")
+    rows, bias, token_live = inputs(*passages[-1])
     torch.onnx.export(fixed, (rows, bias, token_live), str(out), input_names=["word_rows", "attn_bias", "token_live"],
                       output_names=["hidden_states"], opset_version=17, dynamo=False)
     if captured is not None:
