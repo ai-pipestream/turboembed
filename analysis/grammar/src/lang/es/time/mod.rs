@@ -206,7 +206,8 @@ pub(crate) fn after_article(ctx: &Ctx<'_>) -> bool {
 }
 
 /// `Las dos personas` and `la una persona` count when the hour and noun
-/// agree in number. An unfamiliar or disagreeing word can start a clause or
+/// agree in number, and so does `las dos buenas personas`, with listed
+/// adjectives before the noun. An unfamiliar or disagreeing word can start a clause or
 /// agenda entry (`a las tres puedes llamarme`, `a las 10 reunión`), so keep
 /// the hour by default.
 pub(super) fn counted_noun_at(ctx: &Ctx<'_>, hour: usize, noun: usize) -> bool {
@@ -221,10 +222,32 @@ pub(super) fn counted_noun_at(ctx: &Ctx<'_>, hour: usize, noun: usize) -> bool {
         return zone::on_line(ctx.text, ctx.lexeme(noun - 1).end as usize, zone::Region::Unspecified).is_none();
     }
     match ctx.word(hour - 1) {
-        "las" => !clock::is_hour_one(ctx, hour) && lexicon::PLURAL_COUNTED_NOUNS.contains(&word),
+        "las" => {
+            !clock::is_hour_one(ctx, hour)
+                && lexicon::PLURAL_COUNTED_NOUNS.contains(&ctx.word(after_count_adjectives(ctx, noun)))
+        }
         "la" => clock::is_singular_one(ctx, hour) && lexicon::SINGULAR_COUNTED_NOUNS.contains(&word),
         _ => false,
     }
+}
+
+/// Whether `folded`, a word as the lexer folds it, is an adjective that
+/// stands between a count and its noun: `buenas` in `las dos buenas
+/// personas`.
+pub(crate) fn is_count_adjective(folded: &str) -> bool {
+    lexicon::PLURAL_COUNT_ADJECTIVES.contains(&folded)
+}
+
+/// The lexeme a count after `las` names: `at`, or the word after a run
+/// of at most three [`is_count_adjective`] words on the same line (`dos
+/// buenas personas`, `tres primeras grandes ciudades`). A verb is no
+/// such word, so `a las tres tienes personas` keeps its clock.
+fn after_count_adjectives(ctx: &Ctx<'_>, at: usize) -> usize {
+    let mut head = at;
+    while head < at + 3 && head + 1 < ctx.lexed.len() && is_count_adjective(ctx.word(head)) {
+        head += 1;
+    }
+    if head > at && crate::time::comparison::horizontal_gaps(&Ctx { end: head + 1, ..*ctx }, at) { head } else { at }
 }
 
 fn por_favor(ctx: &Ctx<'_>, noun: usize) -> bool {

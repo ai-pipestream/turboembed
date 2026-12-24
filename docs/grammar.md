@@ -1200,6 +1200,12 @@ where they choose a reading:
   The hour in `hoy a las dos` selects 02:00 to 03:00 today just as
   `hoy a las 2` does. In `hoy a las dos personas`, the number counts
   people and the filter covers the whole day.
+  A listed plural adjective before the noun leaves the count a count,
+  in a document and in a query: `hoy a las dos buenas personas`, `a las
+  tres primeras grandes ciudades`. A verb in that place starts a clause,
+  so `a las tres tienes personas` and `a las tres necesitas sillas` keep
+  their clock, and adjective forms that are also verb forms (`últimas`,
+  `cortas`, `varias`) are not listed.
   `Por la mañana` and `en la mañana` select 08:00 to 12:00 without
   a date, and `mañana por la mañana` selects those hours tomorrow.
   On their own, `la mañana`, `de la mañana`, `esa mañana` and `esa
