@@ -1,5 +1,5 @@
 //! Broader, narrower, and related link resolution across seed and newly
-//! proposed SKOS concepts in an [`OntologyRevision`].
+//! proposed SKOS concepts in an [`super::OntologyRevision`].
 
 use std::collections::{BTreeMap, BTreeSet};
 
