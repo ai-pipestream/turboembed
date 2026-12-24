@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 const page = new EventTarget();
 Object.assign(globalThis, { document: page });
 const { onTap, pointAt, pointIn, resting, rests, stray } = await import("../src/learn/pointing.js");
+const { rowWalk } = await import("../src/learn/rowwalk.js");
 
 /** A pointer event of `kind` at (`x`, `y`). */
 function pointer(type: string, kind: string, x = 0, y = 0): PointerEvent {
@@ -123,4 +124,32 @@ test("a mouse left at rest reads nothing while the reader scrolls with a finger,
   assert.deepEqual(said, ["read", "read"], "what the finger tapped stays");
   send(part, "pointerleave", "mouse", 101, 500);
   assert.deepEqual(said, ["read", "read", "leave"]);
+});
+
+/** A table's box or a row of it, as far as learn/rowwalk.ts uses them. */
+class Part extends EventTarget {
+  removeAttribute(): void {}
+  contains(other: unknown): boolean {
+    return other === this;
+  }
+}
+
+test("a row of a new table that comes under a mouse at rest is read once the mouse moves", () => {
+  send(new EventTarget(), "pointerdown", "mouse", 5, 6);
+  const [box, row] = [new Part(), new Part()];
+  const said: (number | null)[] = [];
+  rowWalk(box as unknown as HTMLElement, [row] as unknown as HTMLElement[], (i) => said.push(i));
+  /** An event on the row, as it reaches the box. */
+  const over = (type: string, x: number, y: number): void => {
+    const e = pointer(type, "mouse", x, y);
+    if (type === "pointermove") page.dispatchEvent(pointer(type, "mouse", x, y));
+    Object.defineProperty(e, "target", { value: row });
+    box.dispatchEvent(e);
+  };
+  over("pointerover", 5, 6);
+  assert.deepEqual(said, [], "the page put the row there, not the reader");
+  over("pointermove", 6, 6);
+  assert.deepEqual(said, [0], "the first move may stay inside the row");
+  over("pointermove", 7, 6);
+  assert.deepEqual(said, [0]);
 });

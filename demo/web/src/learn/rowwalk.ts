@@ -8,8 +8,10 @@
 // Walking scrolls the page under a resting pointer, and the browser
 // reports that as if the pointer had moved. No reader pointed there, so
 // the row walked to stays the one read (`rests` in learn/pointing.ts).
-// In a table whose rows change places (`moved`), a mouse at rest goes on
-// reading the row it was put on, wherever that is now.
+// Run scrolls to its answer in the same way: a row of the new table that
+// comes under the mouse is not read until the mouse moves. In a table
+// whose rows change places (`moved`), a mouse at rest goes on reading the
+// row it was put on, wherever that is now.
 
 import { lastPlace, onTap, resting, rests, stray } from "./pointing.js";
 
@@ -79,7 +81,7 @@ export function rowWalk(box: HTMLElement, rows: HTMLElement[], point: (i: number
   // The row last clicked or tapped, which the keys go on from, and the row the mouse is over.
   let from: number | null = null;
   let over: number | null | undefined = null;
-  // Where the mouse was when the rows changed places, until it moves from there.
+  // Where the mouse was when the table was made or its rows changed places, until it moves from there.
   let put: ReturnType<typeof lastPlace>;
   const me = { box, row: () => (at === null ? undefined : all[at]), again: (): void => void (at !== null && point(at, "keys")) };
   const go = (i: number | null): void => {
@@ -96,6 +98,7 @@ export function rowWalk(box: HTMLElement, rows: HTMLElement[], point: (i: number
     for (const r of all) r.removeAttribute("tabindex");
   };
   take(rows);
+  put = lastPlace();
   /** The row an event is in, or null between the rows and over the head. */
   const rowOf = (e: Event): number | null => {
     const i = all.findIndex((r) => r.contains(e.target as Node));
@@ -108,7 +111,7 @@ export function rowWalk(box: HTMLElement, rows: HTMLElement[], point: (i: number
     if (i === null && at !== null) point(at, "keys");
     else point(i, "over");
   };
-  /** Whether the mouse has moved since the rows changed places. */
+  /** Whether the mouse has moved since the table was made or its rows changed places. */
   const free = (e: PointerEvent): boolean => {
     if (resting(put, e.clientX, e.clientY)) return false;
     put = undefined;

@@ -16092,6 +16092,7 @@ function rowWalk(box6, rows4, point) {
     for (const r of all) r.removeAttribute("tabindex");
   };
   take2(rows4);
+  put3 = lastPlace();
   const rowOf2 = (e) => {
     const i = all.findIndex((r) => r.contains(e.target));
     return i < 0 ? null : i;
