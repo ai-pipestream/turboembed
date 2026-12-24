@@ -312,6 +312,65 @@ class RuleTests(Base):
         serve_pr(comments=TWO_PASSES, checks=GREEN + [check_run("signal", None, "queued", rid=6)])
         self.assertTrue(self.evaluate()["ready"])
 
+    def test_a_cancelled_run_gives_way_to_a_later_attempt_of_its_lane_that_passed(self):
+        # No runner took the macOS build, so the workflow asked for it again
+        # (scripts/ci-runner-abandoned.sh): the first attempt checked nothing.
+        first = [check_run("macos-arm64", "cancelled", rid=4), check_run("macos-arm64-abandoned", rid=5)]
+        serve_pr(comments=TWO_PASSES, checks=GREEN + first + [check_run("macos-arm64-retry", rid=6)])
+        self.assertTrue(self.evaluate()["ready"])
+        # Two attempts that no runner took, then one that built.
+        second = [check_run("macos-arm64-retry", "cancelled", rid=6), check_run("macos-arm64-retry-abandoned", rid=7)]
+        serve_pr(comments=TWO_PASSES, checks=GREEN + first + second + [check_run("macos-arm64-retry-2", rid=8)])
+        self.assertTrue(self.evaluate()["ready"])
+
+    def test_a_cancelled_run_stands_without_a_later_attempt_that_passed(self):
+        cancelled = check_run("macos-arm64", "cancelled", rid=5)
+        cases = {
+            "no later attempt": ([], "macos-arm64"),
+            "the later attempt was skipped, as after a run a runner took": (
+                [check_run("macos-arm64-retry", "skipped", rid=6)], "macos-arm64"),
+            "the later attempt failed": (
+                [check_run("macos-arm64-retry", "failure", rid=6)], "macos-arm64, macos-arm64-retry"),
+            "the later attempt was cancelled too": (
+                [check_run("macos-arm64-retry", "cancelled", rid=6)], "macos-arm64, macos-arm64-retry"),
+            "the later attempt is still running": (
+                [check_run("macos-arm64-retry", None, "in_progress", rid=6)], "macos-arm64"),
+            "the attempt that passed started first": ([check_run("macos-arm64-retry", rid=4)], "macos-arm64"),
+            "another lane's attempt passed": ([check_run("windows-x86_64-retry", rid=6)], "macos-arm64"),
+            "the lane's gate is no attempt": ([check_run("macos-arm64-check", rid=6)], "macos-arm64"),
+            "another app's run is no attempt": (
+                [dict(check_run("macos-arm64-retry", rid=6), app={"slug": "another-app"})], "macos-arm64"),
+        }
+        for what, (others, failed) in cases.items():
+            with self.subTest(what=what):
+                serve_pr(comments=TWO_PASSES, checks=GREEN + [cancelled] + others)
+                self.assertEqual(self.evaluate()["reasons"], [f"failed on the head: {failed}"])
+        # A run that failed keeps its result, whatever followed it.
+        ran = [check_run("macos-arm64", "failure", rid=5), check_run("macos-arm64-retry", rid=6)]
+        serve_pr(comments=TWO_PASSES, checks=GREEN + ran)
+        self.assertEqual(self.evaluate()["reasons"], ["failed on the head: macos-arm64"])
+        # `check` itself has to pass: no other run stands for it.
+        again = [check_run("check", "cancelled", rid=1), check_run("check-retry", rid=2)]
+        serve_pr(comments=TWO_PASSES, checks=again)
+        self.assertEqual(self.evaluate()["reasons"], ["check is cancelled"])
+
+    def test_the_queue_token_is_out_of_the_environment_while_a_run_reads(self):
+        # The git processes a run starts get its environment; only the
+        # queueing call needs the queue token.
+        serve_pr(comments=TWO_PASSES)
+        self.env(TURBO_QUEUE_TOKEN=QUEUE_TOKEN)
+        seen, evaluate = [], aq.evaluate
+
+        def reading(*args):
+            seen.append(os.environ.get("TURBO_QUEUE_TOKEN"))
+            return evaluate(*args)
+
+        aq.evaluate = reading
+        self.addCleanup(setattr, aq, "evaluate", evaluate)
+        self.assertEqual(aq.run(["--pr", "100"]), 0)
+        self.assertEqual(seen, [None])
+        self.assertEqual(SERVER.enqueued(), [(f"Bearer {QUEUE_TOKEN}", {"id": "PR_node_100", "head": HEAD})])
+
     def test_a_queued_pull_request_is_not_queued_again(self):
         serve_pr(comments=TWO_PASSES)
         SERVER.queued.add(100)
@@ -407,8 +466,8 @@ class QueueHistoryTests(Base):
         self.assertEqual(self.reason(timeline), [
             "krickert took it out of the merge queue at 2026-12-23T09:42:36Z; out until the head moves or someone queues it again"])
         # Run after run, it is never queued again.
-        self.env(TURBO_QUEUE_TOKEN=QUEUE_TOKEN)
         for _ in range(4):
+            self.env(TURBO_QUEUE_TOKEN=QUEUE_TOKEN)
             self.assertEqual(aq.run(["--pr", "100"]), 0)
         self.assertEqual(SERVER.enqueued(), [])
 

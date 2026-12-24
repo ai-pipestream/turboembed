@@ -10,7 +10,11 @@ A pull request is queued when, at its live head:
   - the latest `check` run on the head passed and no other latest check run on
     it failed (the approval gate's job and this one's aside: this script
     decides the approval itself, and an earlier run of its own says nothing
-    about the code);
+    about the code). A run that was cancelled has not failed once a later
+    attempt of its lane passed (`<lane>-retry`, `<lane>-retry-2`): the
+    workflows start such an attempt only after a probe found that no runner
+    took the one before it, so that one built and checked nothing
+    (scripts/ci-runner-abandoned.sh);
   - each device whose paths it changes (.github/device-paths.json: a changed
     path counts for a device when it starts with one of the device's entries)
     has a passing device run that holds at the head, and no later failing one;
@@ -49,7 +53,8 @@ Add --dry-run to report without queueing, --json for machine output and
 checked (approval_gate.Git).
 
 Tokens: GITHUB_TOKEN or GH_TOKEN for every read, TURBO_QUEUE_TOKEN for the
-queueing call alone. GitHub starts no workflow for an event made with a
+queueing call alone: a run takes it out of its environment before it reads
+anything, so the git processes it starts do not get it. GitHub starts no workflow for an event made with a
 workflow's own token, so a pull request queued with GITHUB_TOKEN would get no
 merge_group run and wait in the queue until it timed out. Without
 TURBO_QUEUE_TOKEN a run reports what it would queue and queues nothing.
@@ -76,6 +81,8 @@ QUEUE_BOT = "github-merge-queue[bot]"
 QUEUE_DROPS_AT_ONE_HEAD = 2
 OWN_JOBS = frozenset({"approval-gate-evaluate", "auto-queue"})
 GOOD_CONCLUSIONS = frozenset({"success", "skipped", "neutral"})
+# A later attempt of a lane: `macos-arm64-retry-2` is an attempt of `macos-arm64`.
+RETRY_RE = re.compile(r"-retry(?:-\d+)?$")
 DEVICE_PATHS = Path(__file__).resolve().parent.parent / ".github" / "device-paths.json"
 
 DEVICE_RE = re.compile(
@@ -190,7 +197,8 @@ def check_runs(head: str) -> list[dict]:
 def checks_reason(runs: list[dict]) -> str:
     """Why the head's checks are not green; empty when they are. Only the
     latest run of each name counts: a run started again replaces the one
-    before it."""
+    before it, and a later attempt of a lane that passed replaces the
+    cancelled attempts before it."""
     latest: dict[tuple[str, str], dict] = {}
     for r in sorted(runs, key=lambda r: (r.get("started_at") or "", r.get("id") or 0)):
         latest[(r.get("name") or "?", (r.get("app") or {}).get("slug") or "")] = r
@@ -201,9 +209,24 @@ def checks_reason(runs: list[dict]) -> str:
         return f"{CHECK} is {last.get('status')}"
     if last.get("conclusion") != "success":
         return f"{CHECK} is {last.get('conclusion')}"
+
+    def retried(name: str, app: str, r: dict) -> bool:
+        """Whether `r` was cancelled and a later attempt of its lane passed.
+        A run that failed, or that no passing attempt followed, keeps its
+        result."""
+        if r.get("conclusion") != "cancelled":
+            return False
+        return any(
+            other_app == app and RETRY_RE.search(other) and RETRY_RE.sub("", other) == RETRY_RE.sub("", name)
+            and o.get("status") == "completed" and o.get("conclusion") == "success"
+            and (o.get("started_at") or "", o.get("id") or 0) > (r.get("started_at") or "", r.get("id") or 0)
+            for (other, other_app), o in latest.items()
+        )
+
     failed = sorted({
-        name for (name, _app), r in latest.items()
+        name for (name, app), r in latest.items()
         if r.get("status") == "completed" and r.get("conclusion") not in GOOD_CONCLUSIONS and name not in OWN_JOBS
+        and not retried(name, app, r)
     })
     return f"failed on the head: {', '.join(failed)}" if failed else ""
 
@@ -386,7 +409,8 @@ def summary(r: dict) -> str:
 
 def run(argv: list[str]) -> int:
     git = gate.Git(argv[argv.index("--git-dir") + 1] if "--git-dir" in argv else None)
-    queue_token = os.environ.get("TURBO_QUEUE_TOKEN", "")
+    # Taken out of the environment, so no git process this run starts gets it.
+    queue_token = os.environ.pop("TURBO_QUEUE_TOKEN", "")
     dry_run = "--dry-run" in argv
     if not dry_run and not queue_token:
         print("::notice::TURBO_QUEUE_TOKEN is not set: reporting what would be queued, queueing nothing")
