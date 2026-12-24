@@ -15,7 +15,11 @@ A pull request is queued when, at its live head:
     path counts for a device when it starts with one of the device's entries)
     has a passing device run that holds at the head, and no later failing one;
   - approval_gate.analyze approves it: two counted PASS verdicts and no open
-    BLOCK.
+    BLOCK;
+  - no earlier removal from the queue holds it out (queue_history_reason): a
+    person who took it out keeps it out until the head moves or someone
+    queues it again, and a second drop by the merge queue at the same head
+    keeps it out too.
 
 A device run is reported in an issue comment or a submitted review from a
 trusted author (approval_gate.is_trusted_author), outside quotes and code
@@ -66,6 +70,10 @@ import approval_gate as gate  # noqa: E402
 
 HOLD_LABEL = "queue:hold"
 CHECK = "check"
+QUEUE_BOT = "github-merge-queue[bot]"
+# The merge queue also drops an entry when a runner is lost, so its first drop
+# at a head earns one more try; its second keeps the pull request out.
+QUEUE_DROPS_AT_ONE_HEAD = 2
 OWN_JOBS = frozenset({"approval-gate-evaluate", "auto-queue"})
 GOOD_CONCLUSIONS = frozenset({"success", "skipped", "neutral"})
 DEVICE_PATHS = Path(__file__).resolve().parent.parent / ".github" / "device-paths.json"
@@ -200,6 +208,47 @@ def checks_reason(runs: list[dict]) -> str:
     return f"failed on the head: {', '.join(failed)}" if failed else ""
 
 
+def queue_history_reason(n: int, head: str) -> str:
+    """Why an earlier removal from the merge queue keeps pull request `n` out
+    at `head`; empty when none does. The removal that counts is the last one
+    with no `added_to_merge_queue` after it. Removed by a person: out until
+    the head moves or someone queues it again. Dropped by the merge queue: one
+    more try at the same head, then out. Removed by anything else (the
+    queued-review workflow on a BLOCK): no hold of its own, since the BLOCK
+    keeps it out until it is withdrawn.
+
+    The timeline lists the pull request's commits among its events. The head
+    has moved since a removal when the head's commit is listed after it. A
+    head the timeline does not list counts as not moved, which keeps the pull
+    request out rather than in."""
+    events = gate.get_all(f"repos/{gate.REPO}/issues/{n}/timeline")
+    since = -1
+    for i, e in enumerate(events):
+        if e.get("event") == "committed" and (e.get("sha") or "").lower() == head:
+            since = i
+    last: tuple[int, dict] | None = None
+    drops = 0
+    for i, e in enumerate(events):
+        if e.get("event") == "added_to_merge_queue":
+            last = None
+        elif e.get("event") == "removed_from_merge_queue":
+            last = (i, e)
+            if i > since and ((e.get("actor") or {}).get("login") or "") == QUEUE_BOT:
+                drops += 1
+    if last is None or last[0] < since:
+        return ""
+    actor = last[1].get("actor") or {}
+    login = actor.get("login") or "?"
+    when = last[1].get("created_at") or "?"
+    if login == QUEUE_BOT:
+        if drops < QUEUE_DROPS_AT_ONE_HEAD:
+            return ""
+        return f"the merge queue dropped it {drops} times at this head, last at {when}; out until the head moves or someone queues it"
+    if actor.get("type") == "User":
+        return f"{login} took it out of the merge queue at {when}; out until the head moves or someone queues it again"
+    return ""
+
+
 def in_queue(n: int) -> bool:
     owner, name = gate.REPO.split("/", 1)
     data = gate.graphql(QUEUE_STATE_QUERY, {"owner": owner, "name": name, "number": n})
@@ -263,6 +312,9 @@ def evaluate(n: int, git: gate.Git, hold: set[int], devices: dict[str, list[str]
             result["reasons"].append(f"{len(stale)} verdicts on earlier commits do not hold at this head")
         return result
     result["passes"] = approval["passes"]
+    why = queue_history_reason(n, head)
+    if why:
+        return stop(why)
     if in_queue(n):
         return stop("already in the merge queue")
     result["ready"] = True

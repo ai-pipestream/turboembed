@@ -8,7 +8,9 @@
       "core/src/device/cuda_",
       "core/tests/cuda_",
       "trainer/cuda/",
-      "trainer/src/encoder/cuda/"
+      "trainer/src/encoder/cuda/",
+      "trainer/tests/encoder_cuda",
+      "trainer/tests/tuned_cuda"
     ],
     "levelzero": [
       "core/levelzero/",

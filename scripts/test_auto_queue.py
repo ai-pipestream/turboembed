@@ -149,11 +149,31 @@ def check_run(name: str, conclusion: str | None = "success", status: str = "comp
             "started_at": f"2026-12-14T09:{rid:02d}:00Z", "app": {"slug": "github-actions"}}
 
 
+def committed(sha: str) -> dict:
+    return {"event": "committed", "sha": sha}
+
+
+def queue_event(kind: str, login: str, at: str, user_type: str = "User") -> dict:
+    return {"event": f"{kind}_merge_queue", "created_at": at, "actor": {"login": login, "type": user_type}}
+
+
+def added(at: str, login: str = "krickert") -> dict:
+    return queue_event("added_to", login, at)
+
+
+def removed(at: str, login: str = "krickert", user_type: str = "User") -> dict:
+    return queue_event("removed_from", login, at, user_type)
+
+
+def dropped(at: str) -> dict:
+    return removed(at, "github-merge-queue[bot]", "Bot")
+
+
 GREEN = [check_run("check", rid=1), check_run("lint", rid=2), check_run("windows-lint", "skipped", rid=3)]
 
 
 def serve_pr(n: int = 100, head: str = HEAD, files=("analysis/time/src/lib.rs",), comments=(), checks=None,
-             commits=None, main: str = BASE, **fields) -> dict:
+             commits=None, main: str = BASE, timeline=None, **fields) -> dict:
     """Routes for one pull request; `fields` override the pull request's own."""
     pr = {
         "number": n, "node_id": f"PR_node_{n}", "state": "open", "draft": False, "body": "ROLE: IMPLEMENTER (opus)",
@@ -175,6 +195,7 @@ def serve_pr(n: int = 100, head: str = HEAD, files=("analysis/time/src/lib.rs",)
         f"/repos/{REPO}/issues/{n}/comments": list(comments),
         f"/repos/{REPO}/commits/{head}/check-runs": {"total_count": len(runs), "check_runs": runs},
         f"/repos/{REPO}/commits/heads/main": {"sha": main},
+        f"/repos/{REPO}/issues/{n}/timeline": [committed(c) for c in commits] if timeline is None else timeline,
     }
     SERVER.routes.update(routes)
     return pr
@@ -374,6 +395,62 @@ class DeviceTests(Base):
         serve_pr(files=self.LZ, comments=[verdict("muse", 1)])
         r = self.evaluate()
         self.assertEqual(r["reasons"], [f"no levelzero device run holds at {HEAD[:9]}"])
+
+
+class QueueHistoryTests(Base):
+    def reason(self, timeline: list[dict], head: str = HEAD, comments=TWO_PASSES) -> list[str]:
+        serve_pr(head=head, comments=comments, timeline=timeline, commits=[OLD, head])
+        return self.evaluate()["reasons"]
+
+    def test_taken_out_by_a_person_stays_out_at_the_same_head(self):
+        timeline = [committed(HEAD), added("2026-12-23T08:48:46Z"), removed("2026-12-23T09:42:36Z")]
+        self.assertEqual(self.reason(timeline), [
+            "krickert took it out of the merge queue at 2026-12-23T09:42:36Z; out until the head moves or someone queues it again"])
+        # Run after run, it is never queued again.
+        self.env(TURBO_QUEUE_TOKEN=QUEUE_TOKEN)
+        for _ in range(4):
+            self.assertEqual(aq.run(["--pr", "100"]), 0)
+        self.assertEqual(SERVER.enqueued(), [])
+
+    def test_taken_out_by_a_person_comes_back_when_the_head_moves(self):
+        timeline = [committed(OLD), added("2026-12-23T08:48:46Z"), removed("2026-12-23T09:42:36Z"), committed(HEAD)]
+        self.assertEqual(self.reason(timeline), [])
+
+    def test_taken_out_by_a_person_comes_back_when_someone_queues_it_again(self):
+        timeline = [committed(HEAD), added("2026-12-23T08:48:46Z"), removed("2026-12-23T09:42:36Z"),
+                    added("2026-12-23T17:14:03Z")]
+        self.assertEqual(self.reason(timeline), [])
+
+    def test_a_head_the_timeline_does_not_list_counts_as_not_moved(self):
+        timeline = [added("2026-12-23T08:48:46Z"), removed("2026-12-23T09:42:36Z")]
+        self.assertIn("took it out of the merge queue", self.reason(timeline)[0])
+
+    def test_one_drop_by_the_merge_queue_gets_one_more_try(self):
+        timeline = [committed(HEAD), added("2026-12-15T13:31:32Z"), dropped("2026-12-15T13:44:37Z")]
+        self.assertEqual(self.reason(timeline), [])
+        self.env(TURBO_QUEUE_TOKEN=QUEUE_TOKEN)
+        aq.run(["--pr", "100"])
+        self.assertEqual(len(SERVER.enqueued()), 1)
+
+    def test_a_second_drop_at_the_same_head_keeps_it_out(self):
+        timeline = [committed(HEAD), added("2026-12-15T13:31:32Z"), dropped("2026-12-15T13:44:37Z"),
+                    added("2026-12-15T13:50:00Z"), dropped("2026-12-15T14:05:00Z")]
+        self.assertEqual(self.reason(timeline), [
+            "the merge queue dropped it 2 times at this head, last at 2026-12-15T14:05:00Z; "
+            "out until the head moves or someone queues it"])
+
+    def test_drops_before_the_head_moved_do_not_count(self):
+        timeline = [committed(OLD), added("2026-12-15T13:31:32Z"), dropped("2026-12-15T13:44:37Z"),
+                    committed(HEAD), added("2026-12-16T01:00:00Z"), dropped("2026-12-16T01:20:00Z")]
+        self.assertEqual(self.reason(timeline), [])
+
+    def test_a_removal_by_the_queued_review_workflow_leaves_it_to_the_block(self):
+        timeline = [committed(HEAD), added("2026-12-15T13:31:32Z"),
+                    removed("2026-12-15T13:40:00Z", "github-actions[bot]", "Bot")]
+        block = TWO_PASSES + [verdict("opus", 3, kind="BLOCK")]
+        self.assertIn("open BLOCK from opus", self.reason(timeline, comments=block))
+        withdrawn = block + [verdict("opus", 4)]
+        self.assertEqual(self.reason(timeline, comments=withdrawn), [])
 
 
 class Repo:
