@@ -1,14 +1,14 @@
 //! The `export` example, run against a real server in this process on a
 //! graph the `graph` example saved: the lesson's printed block, the
-//! formats the server lists against the lesson's table, the `tsv` file
-//! against what the lesson says of it, two formats that leave the vectors
+//! formats this graph has the layers for against the lesson's table, the
+//! `tsv` file against what the lesson says of it, two formats that leave the vectors
 //! out, and the refusals. The lesson's block needs the lesson's own
 //! model, potion-base-8M; the tiny test model checks the mechanics.
 
 use std::path::{Path, PathBuf};
 
-use turbo_client::proto::result::ListOutputFormatsRequest;
 use turbo_client::proto::result::analysis_service_client::AnalysisServiceClient;
+use turbo_client::proto::result::{DocumentGraphRequest, ListOutputFormatsRequest};
 use turbo_kserve::config::{DEFAULT_MAX_MESSAGE_BYTES, ModelConfig};
 use turbo_kserve::{Serve, Server};
 use turbo_manual_examples::Settings;
@@ -148,20 +148,30 @@ async fn export_prints_the_lessons_block() {
 }
 
 #[tokio::test]
-async fn export_writes_the_formats_the_server_lists() {
+async fn export_writes_the_formats_that_the_graph_has_the_layers_for() {
     let (server, at) = serving("tiny-bert", &root().join("testdata/tiny-bert-bundle")).await;
     let dir = folder("formats");
     let file = saved(&at, &dir, false).await;
 
-    // The formats the server lists, with the extensions of the lesson's table.
+    // The formats the server lists whose layers are all in the graph, with
+    // the extensions of the lesson's table.
     let mut client = AnalysisServiceClient::connect(at.clone()).await.unwrap();
     let listed = client.list_output_formats(ListOutputFormatsRequest {}).await.unwrap().into_inner().formats;
+    let request = DocumentGraphRequest { graph: std::fs::read(&file).unwrap().into(), ..Default::default() };
+    let layers = client.round_trip_document_graph(request).await.unwrap().into_inner().layers;
+    let (fits, lacks): (Vec<_>, Vec<_>) =
+        listed.iter().partition(|f| f.required_layers.iter().all(|need| layers.iter().any(|l| l.layer == *need)));
     let mut served: Vec<(String, String)> =
-        listed.iter().map(|f| (f.format_id.clone(), format!(".{}", f.file_extension))).collect();
+        fits.iter().map(|f| (f.format_id.clone(), format!(".{}", f.file_extension))).collect();
     served.sort();
     let stated: Vec<(String, String)> =
         table("| Format | File | What it is |").into_iter().map(|r| (r[0].clone(), r[1].clone())).collect();
     assert_eq!(served, stated, "the lesson's table of formats");
+    // The block leaves out the others because the server refuses them.
+    for f in lacks {
+        let why = printed(&at, &file, Some(&f.format_id)).await.unwrap_err();
+        assert!(why.starts_with(&format!("the server did not write {}: ", f.format_id)), "{why}");
+    }
 
     // The `tsv` file, also with the format left out: a line of names and a line a word.
     let tsv = printed(&at, &file, Some("tsv")).await.unwrap();

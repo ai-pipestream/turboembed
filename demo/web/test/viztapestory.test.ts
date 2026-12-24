@@ -31,7 +31,7 @@ import {
   viewsSays,
   whereIs,
 } from "../src/viz/tapestory.js";
-import { fileNameOf, formatChoices, formatRows, linesIn, noteOf, readCsv, readTsv, tableOf, textOf } from "../src/learn/runs/export.js";
+import { fileNameOf, formatChoices, formatRows, formatsFor, layersIn, linesIn, noteOf, readCsv, readTsv, tableOf, textOf } from "../src/learn/runs/export.js";
 import { walkGraph, type Part } from "../src/graphwire.js";
 import { CSV, GRAPH, TSV } from "./graphfixture.js";
 
@@ -362,4 +362,22 @@ test("the Format choices are the block's own first, then the server's others, ea
     ["brat", "Brat Standoff (.ann)", ".ann", "", "brat file"],
     ["tsv", "Token TSV Table", ".tsv", "turbo:tokens", "tsv file"],
   ]);
+});
+
+test("a graph can be written to the formats whose layers it has", () => {
+  assert.deepEqual([...(layersIn(GRAPH) ?? [])], LAYERS);
+  const [brat, tsv, concepts, both] = [[], ["turbo:tokens"], ["turbo:concepts"], ["turbo:tokens", "turbo:concepts"]].map((requiredLayers) => ({ requiredLayers }));
+  assert.deepEqual(formatsFor([brat, tsv, concepts, both], layersIn(GRAPH)), [brat, tsv]);
+  // Before there is a graph, and for bytes that are none, every format stays.
+  assert.deepEqual(formatsFor([brat, tsv, concepts, both], null), [brat, tsv, concepts, both]);
+  assert.equal(layersIn(new Uint8Array([1, 2, 3])), null);
+});
+
+test("a layer whose step failed is not there for a format", () => {
+  const layers = walkGraph(GRAPH).parts?.find((p) => p.name === "layers")?.parts ?? [];
+  const at = layers[2].parts?.find((p) => p.name === "status")?.at ?? -1;
+  assert.equal(GRAPH[at], 0);
+  // The status of the tokens, from complete (0) to skipped (1) for a reason of no characters.
+  const skipped = new Uint8Array([...GRAPH.subarray(0, at), 1, 0, 0, 0, 0, ...GRAPH.subarray(at + 1)]);
+  assert.deepEqual([...(layersIn(skipped) ?? [])], LAYERS.filter((l) => l !== "turbo:tokens"));
 });

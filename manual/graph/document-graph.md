@@ -14,14 +14,13 @@ come back later for the parts you need. TurboEmbed has one object for
 that, the **document graph**. It holds the text and everything the
 server found in it, and you can save it to a file and load it again.
 
-The box below retells the journey in Jules Verne's *Around the World in
-Eighty Days*. Each line of the box is one paragraph, and a line that
-starts with `#` is a heading. If a **Model** menu appears, choose
-`potion-base-8M`. Click **Run**.
-
-You need a workbench that serves an embedding model.
+You need a workbench with an embedding model loaded.
 [Your first call](../start/first-call.md#start-a-local-workbench) shows
-how to start one.
+how to start one. The box below retells the journey in Jules Verne's
+*Around the World in Eighty Days*. Each line of the box is one paragraph,
+and a line that starts with `#` is a heading. If a **Model** menu
+appears, choose `potion-base-8M` to follow the numbers in this lesson.
+Click **Run**.
 
 ```turbo run graph
 max-tokens: 48
@@ -266,8 +265,10 @@ caption: The graph of the first block written out as a table of its 71 words, on
 image: figures/graph-export.webp
 ```
 
-The choices under **Format** are what the server offers. They come
-from one more call, `ListOutputFormats`:
+The choices under **Format** come from one more call,
+`ListOutputFormats`. It lists the formats that the server can write and
+the layers that each of them needs. This graph has the layers for these
+seven:
 
 | Format | File | What it is |
 |---|---|---|

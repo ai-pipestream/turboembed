@@ -767,7 +767,7 @@ test("the box of the text has its label as its name, the Model menu is named Mod
       assert.equal(await named.evaluate((n, b) => n === b, await box.elementHandle()), true, `the box beside "${label}" is the one named so`);
     }
     if (await graph.locator("select").count()) assert.equal(await graph.getByRole("combobox", { name: "Model", exact: true }).count(), 1, "the menu is named Model");
-    LESSON.says("If a **Model** menu appears, choose `potion-base-8M`.");
+    LESSON.says("If a **Model** menu appears, choose `potion-base-8M` to follow the numbers in this lesson.");
     await run(graph);
     for (const n of [0, 5, FRAMES - 1]) {
       await seek(graph, n);

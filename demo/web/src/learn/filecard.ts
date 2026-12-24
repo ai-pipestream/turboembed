@@ -3,7 +3,7 @@
 // file is a real table, its first line the column heads, one row a
 // line; any other is its text with the lines numbered, in a box that
 // scrolls inside itself. Each is one Tab stop. Under the card, the
-// formats the server offers, one per row.
+// formats that the graph can be written to, one per row.
 
 import { download, el } from "../dom.js";
 import type { FormatDocumentResponse } from "../gen/turbo_analysis_pb.js";
@@ -57,13 +57,13 @@ export function fileCard(answer: FormatDocumentResponse, name: string, text: str
   return el("div", { class: "fc-card" }, head, file);
 }
 
-/** The formats the server offers, one per row, the row of the format on show marked. */
+/** The formats that the graph can be written to, one per row, the row of the format on show marked. */
 export function formatsTable(rows: string[][], shown: string): HTMLElement {
   const trs = rows.map((cells) =>
     el("tr", { "aria-current": cells[0] === shown ? "true" : undefined, class: cells[0] === shown ? "fc-current" : undefined }, el("th", { scope: "row", text: cells[0] }), cells.slice(1).map((c) => el("td", { text: c }))),
   );
-  const table = el("table", { class: "turbo-matrix fc-formats" }, el("caption", { text: "The formats this server offers, one per row." }), el("tr", {}, FORMATS_HEAD.map((h) => el("th", { scope: "col", text: h }))), trs);
-  const box = el("div", { class: "turbo-scroll fc-formats-box", tabindex: "0", role: "group", "aria-label": "The formats this server offers, one per row" }, table);
+  const table = el("table", { class: "turbo-matrix fc-formats" }, el("caption", { text: "The formats this graph can be written to, one per row." }), el("tr", {}, FORMATS_HEAD.map((h) => el("th", { scope: "col", text: h }))), trs);
+  const box = el("div", { class: "turbo-scroll fc-formats-box", tabindex: "0", role: "group", "aria-label": "The formats this graph can be written to, one per row" }, table);
   rowWalk(box, trs, (k) => trs.forEach((r, i) => r.classList.toggle("lit", i === k)));
   return box;
 }

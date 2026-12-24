@@ -2,14 +2,17 @@
 // (learn/desk.ts) sent to `FormatDocument`, which writes it out as a
 // file another tool reads. The block draws the file the server made (a
 // table for `tsv` and `csv`, the text with its lines numbered for any
-// other), a button that saves it, and the formats the server offers,
-// which `ListOutputFormats` lists once for the page.
+// other), a button that saves it, and the formats that the graph can be
+// written to. `ListOutputFormats` lists every format of the server once
+// for the page, with the layers that each of them needs.
 
 import { create } from "@bufbuild/protobuf";
 import { el } from "../../dom.js";
 import { AnalysisService, FormatDocumentRequestSchema, type FormatDocumentRequest, type FormatDocumentResponse, type OutputFormatDescriptorProto } from "../../gen/turbo_analysis_pb.js";
+import { walkGraph, type Part } from "../../graphwire.js";
 import { group } from "../../viz/streamstory.js";
 import { recipe, type Pick as Box, type Settings } from "../contract.js";
+import { kept, watch } from "../desk.js";
 import { fileCard, formatsTable } from "../filecard.js";
 import { followCalls, graphName, keptGraph, staleWhenKept } from "./roundtrip.js";
 
@@ -111,6 +114,23 @@ export function tableOf(formatId: string, text: string): string[][] | null {
   return null;
 }
 
+/** The layers in the bytes of a graph, by id: those that their step finished. Null for bytes that are no graph this page can read. */
+export function layersIn(graph: Uint8Array): Set<string> | null {
+  let layers: Part[];
+  try {
+    layers = walkGraph(graph).parts?.find((p) => p.name === "layers")?.parts ?? [];
+  } catch {
+    return null;
+  }
+  const field = (layer: Part, name: string): string => layer.parts?.find((p) => p.name === name)?.value ?? "";
+  return new Set(layers.filter((l) => field(l, "status") === "complete" && !field(l, "instance")).map((l) => field(l, "layer")));
+}
+
+/** The formats that a graph with these layers can be written to: the server refuses a format that needs a layer which is not there. With null, no graph is known yet, and every format stays. */
+export function formatsFor<T extends { requiredLayers: readonly string[] }>(formats: readonly T[], layers: ReadonlySet<string> | null): T[] {
+  return formats.filter((f) => !layers || f.requiredLayers.every((layer) => layers.has(layer)));
+}
+
 /** The choices under Format: the block's own first, then the others in the server's order, each its id with its display name. */
 export function formatChoices(formats: readonly OutputFormatDescriptorProto[] | null, own: string): { value: string; label: string }[] {
   if (!formats?.length) return [{ value: own, label: own }];
@@ -135,6 +155,38 @@ export const formats = {
     listed = f;
   },
 };
+
+/** The choices under Format for the graph kept under `name`. */
+function choicesFor(name: string, own: string): { value: string; label: string }[] {
+  const graph = kept(name);
+  return formatChoices(listed && formatsFor(listed, graph ? layersIn(graph) : null), own);
+}
+
+/** The names whose blocks' Format already follows the desk. */
+const followed = new Set<string>();
+
+/**
+ * Each time a graph is kept under `name`, Format offers what this graph
+ * can be written to, in every block that sends it. When the format on
+ * show is not among them, the block's own takes its place, as if the
+ * reader had chosen it.
+ */
+function followFormats(name: string): void {
+  if (followed.has(name) || typeof document === "undefined") return;
+  followed.add(name);
+  watch(name, () => {
+    for (const block of document.querySelectorAll<HTMLElement>('figure.turbo-block[data-turbo-name="export"]')) {
+      const select = block.querySelector<HTMLSelectElement>(".turbo-pick select");
+      if (!select || block.dataset.setGraph !== name) continue;
+      const now = select.value;
+      const choices = choicesFor(name, block.dataset.setFormat || DEFAULT_FORMAT);
+      select.replaceChildren(...choices.map((c) => el("option", { value: c.value, text: c.label })));
+      const stays = choices.some((c) => c.value === now);
+      select.value = stays ? now : choices[0].value;
+      if (!stays) select.dispatchEvent(new Event("change"));
+    }
+  });
+}
 
 /** The graph's name each request was made for: the file is named after it. */
 const named = new WeakMap<FormatDocumentRequest, string>();
@@ -161,10 +213,13 @@ export const exportRun = recipe<FormatDocumentRequest, FormatDocumentResponse>({
     await asking;
   },
   picks(settings): Box[] {
-    // An open "Show the call" lists the graph the first block keeps now, not the one it kept when the panel opened.
-    const graph = settings.one("graph");
-    if (graph) followCalls(graph);
-    return [{ kind: "choice", key: "format", label: "Format", options: formatChoices(listed, formatOf(settings)) }];
+    const graph = settings.one("graph") ?? "";
+    if (graph) {
+      // An open "Show the call" lists the graph the first block keeps now, not the one it kept when the panel opened.
+      followCalls(graph);
+      followFormats(graph);
+    }
+    return [{ kind: "choice", key: "format", label: "Format", options: choicesFor(graph, formatOf(settings)) }];
   },
   request: exportRequest,
   call: (request, ctx) => ctx.clients.analysis.formatDocument(request, { signal: ctx.signal }),
@@ -173,12 +228,14 @@ export const exportRun = recipe<FormatDocumentRequest, FormatDocumentResponse>({
     const name = fileNameOf(graph, answer.fileExtension || answer.formatId);
     const text = textOf(answer.content);
     const descriptor = listed?.find((f) => f.formatId === answer.formatId);
+    // A recorded answer was made from a graph that is not here.
+    const fitting = listed && formatsFor(listed, request.graph.length ? layersIn(request.graph) : null);
     const drawn = el(
       "div",
       { class: "fc-run" },
       el("p", { class: "turbo-note fc-note", text: noteOf(name, answer.content.length, linesIn(text), answer.mediaType) }),
       fileCard(answer, name, text, tableOf(answer.formatId, text), descriptor?.binary ?? false),
-      listed ? formatsTable(formatRows(listed), answer.formatId) : el("p", { class: "turbo-note", text: "The server did not list its formats." }),
+      fitting ? formatsTable(formatRows(fitting), answer.formatId) : el("p", { class: "turbo-note", text: "The server did not list its formats." }),
     );
     box.replaceChildren(drawn);
     if (named.has(request)) staleWhenKept(box, graph, drawn);

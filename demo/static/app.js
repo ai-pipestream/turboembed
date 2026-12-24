@@ -18561,7 +18561,7 @@ function listMoves(root, table2, body2) {
 
 // demo/web/src/learn/contextlist.ts
 var barOf = (cosine3) => `${(100 * Math.min(1, Math.max(0, cosine3))).toFixed(1)}%`;
-function contextList(passages, rows5, followed2, label) {
+function contextList(passages, rows5, followed3, label) {
   const body2 = el("tbody", {});
   const table2 = el("table", {}, el("thead", {}, el("tr", {}, el("th", { scope: "col", class: "cx-place", text: "#" }), el("th", { scope: "col", text: "passage" }), el("th", { scope: "col", class: "cx-score", text: "cosine" }))), body2);
   const root = el("div", { class: "cx-list", tabindex: "0", role: "group", "aria-label": label, style: `--rows: ${rows5}` }, table2);
@@ -18579,7 +18579,7 @@ function contextList(passages, rows5, followed2, label) {
     const own4 = context2 ? partsOf(passage).map((p) => el("span", { class: p.context ? "cx-name" : void 0, text: p.text })) : [el("span", { text: passage.alone })];
     const tr = el(
       "tr",
-      { class: row2.passage === followed2 ? "cx-followed" : void 0 },
+      { class: row2.passage === followed3 ? "cx-followed" : void 0 },
       el("td", { class: "cx-place", text: String(row2.place) }),
       el("td", { class: "cx-text" }, around3, el("span", { class: "cx-own" }, own4)),
       el("td", { class: "cx-score" }, el("span", { text: f33(row2.cosine) }), el("span", { class: "cx-bar", "aria-hidden": "true" }, bar5))
@@ -21164,8 +21164,8 @@ function formatsTable(rows5, shown4) {
   const trs = rows5.map(
     (cells4) => el("tr", { "aria-current": cells4[0] === shown4 ? "true" : void 0, class: cells4[0] === shown4 ? "fc-current" : void 0 }, el("th", { scope: "row", text: cells4[0] }), cells4.slice(1).map((c) => el("td", { text: c })))
   );
-  const table2 = el("table", { class: "turbo-matrix fc-formats" }, el("caption", { text: "The formats this server offers, one per row." }), el("tr", {}, FORMATS_HEAD.map((h) => el("th", { scope: "col", text: h }))), trs);
-  const box6 = el("div", { class: "turbo-scroll fc-formats-box", tabindex: "0", role: "group", "aria-label": "The formats this server offers, one per row" }, table2);
+  const table2 = el("table", { class: "turbo-matrix fc-formats" }, el("caption", { text: "The formats this graph can be written to, one per row." }), el("tr", {}, FORMATS_HEAD.map((h) => el("th", { scope: "col", text: h }))), trs);
+  const box6 = el("div", { class: "turbo-scroll fc-formats-box", tabindex: "0", role: "group", "aria-label": "The formats this graph can be written to, one per row" }, table2);
   rowWalk(box6, trs, (k) => trs.forEach((r, i) => r.classList.toggle("lit", i === k)));
   return box6;
 }
@@ -21245,6 +21245,19 @@ function tableOf2(formatId, text) {
   if (formatId === "csv") return readCsv(text);
   return null;
 }
+function layersIn(graph2) {
+  let layers;
+  try {
+    layers = walkGraph(graph2).parts?.find((p) => p.name === "layers")?.parts ?? [];
+  } catch {
+    return null;
+  }
+  const field3 = (layer3, name) => layer3.parts?.find((p) => p.name === name)?.value ?? "";
+  return new Set(layers.filter((l) => field3(l, "status") === "complete" && !field3(l, "instance")).map((l) => field3(l, "layer")));
+}
+function formatsFor(formats, layers) {
+  return formats.filter((f) => !layers || f.requiredLayers.every((layer3) => layers.has(layer3)));
+}
 function formatChoices(formats, own4) {
   if (!formats?.length) return [{ value: own4, label: own4 }];
   const named10 = (f) => ({ value: f.formatId, label: `${f.formatId}: ${f.displayName}` });
@@ -21256,6 +21269,27 @@ function formatRows(formats) {
 }
 var listed6 = null;
 var asking = null;
+function choicesFor(name, own4) {
+  const graph2 = kept3(name);
+  return formatChoices(listed6 && formatsFor(listed6, graph2 ? layersIn(graph2) : null), own4);
+}
+var followed2 = /* @__PURE__ */ new Set();
+function followFormats(name) {
+  if (followed2.has(name) || typeof document === "undefined") return;
+  followed2.add(name);
+  watch3(name, () => {
+    for (const block of document.querySelectorAll('figure.turbo-block[data-turbo-name="export"]')) {
+      const select5 = block.querySelector(".turbo-pick select");
+      if (!select5 || block.dataset.setGraph !== name) continue;
+      const now = select5.value;
+      const choices = choicesFor(name, block.dataset.setFormat || DEFAULT_FORMAT);
+      select5.replaceChildren(...choices.map((c) => el("option", { value: c.value, text: c.label })));
+      const stays = choices.some((c) => c.value === now);
+      select5.value = stays ? now : choices[0].value;
+      if (!stays) select5.dispatchEvent(new Event("change"));
+    }
+  });
+}
 var named = /* @__PURE__ */ new WeakMap();
 function exportRequest(settings, ctx) {
   const graph2 = keptGraph(settings, ctx);
@@ -21276,9 +21310,12 @@ var exportRun = recipe({
     await asking;
   },
   picks(settings) {
-    const graph2 = settings.one("graph");
-    if (graph2) followCalls(graph2);
-    return [{ kind: "choice", key: "format", label: "Format", options: formatChoices(listed6, formatOf(settings)) }];
+    const graph2 = settings.one("graph") ?? "";
+    if (graph2) {
+      followCalls(graph2);
+      followFormats(graph2);
+    }
+    return [{ kind: "choice", key: "format", label: "Format", options: choicesFor(graph2, formatOf(settings)) }];
   },
   request: exportRequest,
   call: (request, ctx) => ctx.clients.analysis.formatDocument(request, { signal: ctx.signal }),
@@ -21287,12 +21324,13 @@ var exportRun = recipe({
     const name = fileNameOf(graph2, answer3.fileExtension || answer3.formatId);
     const text = textOf4(answer3.content);
     const descriptor = listed6?.find((f) => f.formatId === answer3.formatId);
+    const fitting = listed6 && formatsFor(listed6, request.graph.length ? layersIn(request.graph) : null);
     const drawn2 = el(
       "div",
       { class: "fc-run" },
       el("p", { class: "turbo-note fc-note", text: noteOf2(name, answer3.content.length, linesIn(text), answer3.mediaType) }),
       fileCard(answer3, name, text, tableOf2(answer3.formatId, text), descriptor?.binary ?? false),
-      listed6 ? formatsTable(formatRows(listed6), answer3.formatId) : el("p", { class: "turbo-note", text: "The server did not list its formats." })
+      fitting ? formatsTable(formatRows(fitting), answer3.formatId) : el("p", { class: "turbo-note", text: "The server did not list its formats." })
     );
     box6.replaceChildren(drawn2);
     if (named.has(request)) staleWhenKept(box6, graph2, drawn2);

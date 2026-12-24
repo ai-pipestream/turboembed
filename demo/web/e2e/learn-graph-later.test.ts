@@ -10,9 +10,9 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fromBinary } from "@bufbuild/protobuf";
+import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { chromium, type Browser, type Locator, type Page } from "playwright";
-import { DocumentGraphRequestSchema, DocumentGraphResponseSchema, FormatDocumentRequestSchema, FormatDocumentResponseSchema } from "../src/gen/turbo_analysis_pb.js";
+import { DocumentGraphRequestSchema, DocumentGraphResponseSchema, FormatDocumentRequestSchema, FormatDocumentResponseSchema, ListOutputFormatsResponseSchema, OutputFormatDescriptorProtoSchema } from "../src/gen/turbo_analysis_pb.js";
 import { missing } from "../src/learn/desk.js";
 import { flipSays } from "../src/viz/tapestory.js";
 import {
@@ -470,6 +470,44 @@ test("export's Format offers the seven formats of the lesson's table; each runs 
     }
     await oneTableStop(page, exp.locator("div.fc-formats-box"), "formats");
   });
+});
+
+test("a format that needs a layer this graph does not have goes from Format when the first block has run, and the block's own takes its place", async () => {
+  const browser: Browser = await chromium.launch();
+  try {
+    const errors: string[] = [];
+    const page = await open(browser, { width: 1280, height: 900, reducedMotion: "reduce" }, errors);
+    // The server's own list, and one more format, which needs a layer that no step of the lesson writes.
+    await page.route("**/ListOutputFormats", async (route) => {
+      const response = await route.fetch();
+      const { formats } = fromBinary(ListOutputFormatsResponseSchema, await response.body());
+      const more = create(OutputFormatDescriptorProtoSchema, { formatId: "letters", displayName: "Letters", fileExtension: "txt", requiredLayers: ["turbo:tokens", "turbo:letters"] });
+      await route.fulfill({ response, body: Buffer.from(toBinary(ListOutputFormatsResponseSchema, create(ListOutputFormatsResponseSchema, { formats: [more, ...formats] }))) });
+    });
+    const find: Find = await openLesson(page, BASE, PATH, 3);
+    const [graph, exp] = [find("graph"), find("export")];
+    const format = exp.locator("select");
+    const offered = (): Promise<string[]> => format.locator("option").evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
+    assert.deepEqual((await offered()).slice(0, 2), ["tsv", "letters"], "every format of the server until there is a graph");
+    await format.selectOption("letters");
+    await run(graph);
+    const fitting = await offered();
+    assert.ok(!fitting.includes("letters") && fitting.includes("csv"), fitting.join(" "));
+    assert.equal(await format.inputValue(), "tsv");
+    assert.equal(await status(exp).textContent(), "Changed. Press Run.");
+    await run(exp, ".fc-card");
+    assert.match(await formatNote(exp), /^journey\.tsv: /, "the run sends the format on show");
+    assert.deepEqual((await htmlTable(exp.locator("table.fc-formats"))).map((r) => r[0]).sort(), [...fitting].sort(), "the table under the file has the same formats");
+    // A choice that the next graph can be written to as well stays.
+    await format.selectOption("csv");
+    await run(exp, ".fc-card");
+    await run(graph);
+    assert.deepEqual([await format.inputValue(), await offered()], ["csv", fitting]);
+    assert.match(await formatNote(exp), /^journey\.csv: /, "the answer on show stays too");
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
 });
 
 test("running the first block again puts one line over the answers of roundtrip and export, and each line goes with that block's next run", async () => {

@@ -232,7 +232,7 @@ test("the lesson's rule for the graph's size, held on invented lengths, since no
 // The document graph (the opening)
 
 test("The opening: the block sends the six paragraphs of the account to potion-base-8M, the one model served, so no Model menu appears", { skip: !BUNDLES }, async () => {
-  says("If a **Model** menu appears, choose `potion-base-8M`.");
+  says("If a **Model** menu appears, choose `potion-base-8M` to follow the numbers in this lesson.");
   says("The box below retells the journey in Jules Verne's *Around the World in Eighty Days*.");
   await onLesson(async (page, { graph }) => {
     assert.deepEqual(await offered(graph), [], "one embedding model served: no menu");
@@ -566,11 +566,11 @@ test("A graph that is not whole is refused: 0, 4 and 100 are refused with the le
 // ---------------------------------------------------------------------
 // The graph in other formats
 
-test("The graph in other formats: the seven formats of ListOutputFormats; the tsv file is 2,183 bytes, a line of column names and 71 lines, token 10 London is B-location, Hong Kong B-location and I-location, every word outside a name O, pos, lemma and stem empty", { skip: !BUNDLES }, async () => {
+test("The graph in other formats: the seven formats of ListOutputFormats that this graph has the layers for; the tsv file is 2,183 bytes, a line of column names and 71 lines, token 10 London is B-location, Hong Kong B-location and I-location, every word outside a name O, pos, lemma and stem empty", { skip: !BUNDLES }, async () => {
   await onLesson(async (_page, { graph, export: exp }) => {
     await run(graph);
     await run(exp, ".fc-card");
-    says("The choices under **Format** are what the server offers. They come from one more call, `ListOutputFormats`:");
+    says("The choices under **Format** come from one more call, `ListOutputFormats`. It lists the formats that the server can write and the layers that each of them needs. This graph has the layers for these seven:");
     const formats = await htmlTable(exp.locator("table.fc-formats"));
     const want = LESSON.table("The graph in other formats");
     assert.deepEqual(formats.map((r) => [r[0], r[2]]), want.map((r) => [strip(r[0]), strip(r[1])]));
