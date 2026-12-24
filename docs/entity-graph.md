@@ -108,3 +108,34 @@ clean-energy SKOS Turtle scheme:
 | alias match alone | none | 1.000 | 0.650 | 0.788 |
 | hybrid (alias + dense + coherence) | deterministic CI index | 1.000 | 1.000 | 1.000 |
 | hybrid (alias + dense + coherence) | `nomic-ai/nomic-embed-text-v1.5` (CUDA) | 0.950 | 0.950 | 0.950 |
+
+## Concept tag layer (`turbo:concepts`) and interchange exports
+
+`Concepts` (`turbo:concepts`, in `turbo-analysis-layers`) stores linked concept
+occurrences keyed directly by scheme identifier and canonical RFC 3987 absolute
+concept IRI rather than surface text:
+
+| Column | Meaning |
+| --- | --- |
+| `spans` | continuous or multi-fragment occurrence span (`Overlap::Any`) |
+| `scheme_id` | validated concept scheme identifier owning `concept_iri` |
+| `concept_iri` | canonical RFC 3987 absolute IRI of the linked concept |
+| `pref_label` | preferred display label selected for the requested or detected language |
+| `score` | disambiguation score in `[0.0, 1.0]` |
+| `provider_id` | identifier of the `OntologyProvider` or `ConceptProviderEntry` that produced the link |
+| `candidate_path` | `ConceptCandidatePath` (`alias`, `dense`, or `both`) recording how the winning concept was retrieved |
+| `input_source` | `ConceptInputSource` (`entity`, `keyword`, or `noun_chunk`) recording which occurrence family supplied the span |
+
+`ConceptTagger` (in `turbo-entity-linker`) runs one or more `ConceptProviderEntry`
+instances (dense + alias `OntologyProvider` or encoder-free alias-only
+`ConceptScheme`) over caller-selected document inputs (`Entities`,
+`turbo:keywords`, and `NP` noun chunks from `PhraseChunks` or derived from
+`PosTags` and `Dependencies`), reusing precomputed `Vectors<Entities>` when
+compatible or batch-encoding occurrence slices through `ConceptEncoder`.
+
+In `turbo-formats`, `JsonLdFormatter` (`jsonld`) emits `"turbo:concepts"` with
+`"@id"` set to `concept_iri`, and `parse_jsonld_concepts` round-trips those
+IRIs, metadata columns, and UTF-8 / UTF-16 / code-point spans back into a
+validated `Concepts` layer on `ViewId::SOURCE`. `ConceptsJsonlFormatter`
+(`concepts-jsonl`) and `ConceptsCsvFormatter` (`concepts-csv`) export the layer
+as LF-terminated JSON Lines and RFC 4180 CRLF CSV respectively.

@@ -708,7 +708,11 @@ rerankers and the potion static models. Every other recipe in
 beside it: it reads a file kept next to the recipe, it is a second
 build of a catalogued model, or its training data puts it behind the
 zoo's acceptance step. A test fails when a recipe file is in neither
-list.
+list. A recipe made by name has no directory beside it, so the tool
+carries the one file such recipes read there (`LOCAL`, in the same
+source file): the calibration texts the BGE v1.5 encoders' NPU
+embeddings graph is checked on. `make` holds that copy to the recipe's
+SHA-256 pin, as it holds a file read from disk.
 
 The GLiNER, GLiNER2 and GLiREL encoder recipes pin files that no
 repository serves: `bundle/reference/gliner_encoder.py` writes their
