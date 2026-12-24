@@ -83,8 +83,31 @@ fn a_day_in_digits_needs_a_year_to_be_a_month() {
 }
 
 #[test]
-fn a_date_with_its_year_takes_the_end_of_day_clock() {
-    let want = [("15 de mayo de 2026 a las 24h".to_owned(), "2026-05-15T24".to_owned())];
-    assert_eq!(plan("el 15 de mayo de 2026 a las 24h").0, want);
-    assert_eq!(document("el 15 de mayo de 2026 a las 24h"), want);
+fn a_date_in_any_form_takes_the_end_of_day_clock() {
+    for (query, surface, value) in [
+        ("el 15 de mayo de 2026 a las 24h", "15 de mayo de 2026 a las 24h", "2026-05-15T24"),
+        ("2026-05-15 a las 24h", "2026-05-15 a las 24h", "2026-05-15T24"),
+        ("15/05/2026 a las 24h", "15/05/2026 a las 24h", "2026-05-15T24"),
+        ("el lunes 20 a las 24h", "lunes 20 a las 24h", "XXXX-WXX-1T24"),
+    ] {
+        let want = [(surface.to_owned(), value.to_owned())];
+        assert_eq!(plan(query).0, want, "{query}");
+        assert_eq!(document(query), want, "{query}");
+    }
+    // A number that is no date leaves the day of hours as it was.
+    assert_eq!(document("tengo 20 a las 24h"), [("24h".to_owned(), "PT24H".to_owned())]);
+}
+
+#[test]
+fn a_bound_takes_the_hour_and_its_day() {
+    for (query, value) in [
+        ("hasta las 20 del 12", "XXXX-XX-12T20"),
+        ("desde las 6 del 15", "XXXX-XX-15T06"),
+        ("antes de las 20 del 12", "XXXX-XX-12T20"),
+    ] {
+        let (rows, free) = plan(query);
+        assert_eq!(rows, [(query.to_owned(), value.to_owned())], "{query}");
+        assert_eq!(free, "", "{query}");
+        assert_eq!(document(query), [(query.to_owned(), value.to_owned())], "{query}");
+    }
 }

@@ -154,7 +154,7 @@ pub(super) fn relate(c: &Ctx<'_>, v: &Value, relation: Relation) -> Option<Value
     // A clipped day is still a whole part of it (`after late tomorrow`);
     // a clipped week, month or year stops at the reference.
     let clip = clip && !point.date.is_day();
-    if modifier.relation != Relation::None || clip || modifier.portion == Portion::Undefined || open_day(point.date) {
+    if modifier.relation != Relation::None || clip || modifier.portion == Portion::Undefined || unclocked(&point) {
         return None;
     }
     let portion = if relation == Relation::Approx { Portion::Whole } else { modifier.portion };

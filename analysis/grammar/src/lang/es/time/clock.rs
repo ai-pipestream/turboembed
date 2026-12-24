@@ -146,18 +146,22 @@ fn hour_24_follows(c: &Ctx<'_>) -> bool {
 
 /// Whether a weekday, a month, a holiday or a day word comes right before
 /// the cue of `a las 24h`: `el lunes a las 24h`, `el 15 de mayo a las 24h`,
-/// `hoy a las 24h`. The date then takes the end-of-day clock in.
+/// `hoy a las 24h`, `2026-05-15 a las 24h`. The date then takes the end-of-day clock in.
 fn date_precedes(c: &Ctx<'_>) -> bool {
     let Some(day) = c.start.checked_sub(3) else { return false };
     let year = c.word(day).len() == 4 && c.word(day).bytes().all(|b| b.is_ascii_digit());
     let day = if year && day >= 2 && matches!(c.word(day - 1), "de" | "del") { day - 2 } else { day };
+    let names = |i: usize, dims: &[crate::engine::Dim]| {
+        SPANISH_TIMES.lexicon().lookup(c.word(i)).iter().any(|e| dims.contains(&e.dim))
+    };
+    // The last figure of a date in digits, or the day after a weekday:
+    // `2026-05-15`, `15/05/2026`, `el lunes 20`.
+    let figure = day >= 1
+        && c.lexeme(day).kind == Kind::Numeral
+        && (c.lexeme(day).glued && matches!(c.word(day - 1), "-" | "/") || names(day - 1, &[super::WEEKDAY]));
     c.word(c.start - 2) == "a"
         && crate::time::comparison::horizontal_gaps(c, day)
-        && SPANISH_TIMES
-            .lexicon()
-            .lookup(c.word(day))
-            .iter()
-            .any(|e| [super::WEEKDAY, MONTH, HOLIDAY, super::DAYWORD].contains(&e.dim))
+        && (figure || names(day, &[super::WEEKDAY, MONTH, HOLIDAY, super::DAYWORD]))
 }
 
 /// Colon clocks. Exact `24:00` and `24:00:00` keep the upstream midnight
