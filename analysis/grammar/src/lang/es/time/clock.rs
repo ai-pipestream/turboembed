@@ -187,7 +187,9 @@ fn b_colon(v: &[Value], c: &Ctx<'_>, shown: Shown) -> Option<Value> {
 /// `15:30`: the hour in one or two digits, the minutes in two, the half of
 /// the day left open under 13. Hour 24 with minutes stays refused
 /// (`24h01`, `24h30`), as the colon rules refuse it, and a minute unit
-/// after the minutes (`15h30min`) stays a duration.
+/// after the minutes (`15h30min`) stays a duration. So does a length
+/// that the next words count (`las 2h30 de vuelo`, `2h10 de duración`),
+/// as in `a las 2 horas de nacer`.
 fn b_glued_hm(_: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let hour = en::digits(c, c.start)?;
     if hour.len() > 2 {
@@ -203,6 +205,12 @@ fn b_glued_hm(_: &[Value], c: &Ctx<'_>) -> Option<Value> {
     }
     let unit = c.start + 3;
     if unit < c.lexed.len() && c.lexeme(unit).glued && matches!(c.word(unit), "m" | "min" | "minuto" | "minutos") {
+        return None;
+    }
+    // `antes` opens a new phrase after hour and minutes, as `después`
+    // does (`a las 15h30 antes de la cena`), and counts no hours.
+    let antes = unit < c.lexed.len() && c.word(unit) == "antes";
+    if !antes && super::counted_after(c, unit - 1) {
         return None;
     }
     en::hm(c, i64::from(h), i64::from(m), 0, Shown::Minute)

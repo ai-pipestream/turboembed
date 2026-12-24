@@ -309,7 +309,7 @@ pub(crate) fn coded(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
 
 /// Whether `written` may be the currency code `code`: one that is also a
 /// common word only in capitals (`uñas de gel 45 min`, `cata de ron`).
-fn code_fits(code: &str, written: &str) -> bool {
+pub(crate) fn code_fits(code: &str, written: &str) -> bool {
     const WORDS: &[&str] =
         &["all", "bob", "cop", "cup", "dem", "esp", "gel", "las", "mad", "pen", "ron", "son", "sos", "try"];
     !WORDS.contains(&code) || !written.chars().any(turbo_unicode::props::lowercase)
