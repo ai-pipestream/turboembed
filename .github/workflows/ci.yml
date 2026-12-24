@@ -653,7 +653,8 @@ jobs:
         run: |
           if ! git diff --quiet "$BASE...HEAD" -- .github/workflows/ci.yml scripts/check-ci-lanes.sh scripts/check-ci-lanes-test.sh \
               .github/ci-shortcuts.json scripts/ci-shortcuts.sh scripts/ci-shortcuts-test.sh \
-              scripts/machine-records.sh scripts/machine-records-test.sh scripts/lane-lint.sh scripts/lane-gate-tests.sh \
+              scripts/machine-records.sh scripts/machine-records-test.sh scripts/machine-run.sh scripts/machine-run-test.sh \
+              scripts/lane-lint.sh scripts/lane-gate-tests.sh \
               scripts/ci-runner-abandoned.sh scripts/ci-runner-abandoned-api-test.sh scripts/ci-runner-abandoned-condition-test.sh; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
@@ -670,6 +671,21 @@ jobs:
         env:
           TURBO_TEST_REQUIRE_SSH_KEYGEN: ${{ runner.environment == 'github-hosted' && '1' || '0' }}
         run: scripts/machine-records-test.sh
+      # The machine runner builds and tests a commit as a near-powerless
+      # user in a locked-down systemd service, never as the user that signs
+      # (docs/ci-shortcuts.md). The hosted runner has systemd and
+      # passwordless sudo, so make such a user there and prove a lane
+      # reaches none of the signing key, root, a GitHub login, or what an
+      # earlier lane left. Self-hosted PR runners are unprivileged
+      # containers, so this step is theirs to skip.
+      - name: a machine lane reaches none of the key, root or the login
+        if: runner.environment == 'github-hosted'
+        env:
+          TURBO_MACHINE_USER: turbo-lanes
+        run: |
+          id -u turbo-lanes >/dev/null 2>&1 || sudo useradd --system --user-group \
+            --create-home --home-dir /var/lib/turbo-lanes --shell /usr/sbin/nologin turbo-lanes
+          scripts/machine-run-test.sh
       # The release workflow no longer runs on pull requests, so its macOS
       # gate, runner probe condition and build-info check are tested here
       # before merge.
