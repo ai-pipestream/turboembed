@@ -58,6 +58,14 @@ fn a_word_that_is_no_unit_of_the_hour_stays_a_search_word() {
     let (rows, free) = plan("vuelos después de las 20\nh");
     assert_eq!(rows[0].0, "después de las 20");
     assert_eq!(free, "vuelos h");
+    // `y media` after a clock with its minutes joins nothing: the bound
+    // ends at the minutes.
+    for query in ["antes de las 19:30 horas y media", "desde las 19:30 horas y media"] {
+        let (rows, free) = plan(query);
+        assert_eq!(rows[0].0, query.trim_end_matches(" horas y media"), "{query}");
+        assert_eq!(free, "horas media", "{query}");
+    }
+    assert_eq!(plan("antes de las 19 horas y media").0[0].0, "antes de las 19 horas y media");
     // A bound with no unit is unchanged.
     assert_eq!(plan("antes de las 19").0[0].0, "antes de las 19");
 }

@@ -184,6 +184,8 @@ impl Grammar for DutchTimes {
             ("moded_until_counted_het", until_counted),
             ("moded_from_around", loose::FROM),
             ("moded_from_about", loose::FROM),
+            ("moded_until_around", loose::UNTIL),
+            ("moded_until_about", loose::UNTIL),
         ];
         crate::lang::rebuild_rules(&QUERY_RULES, document, &builds)
     }

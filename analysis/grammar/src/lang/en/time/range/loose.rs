@@ -23,15 +23,33 @@ fn opens_range(c: &Ctx<'_>) -> bool {
     let ends = |i: usize| {
         i < c.lexed.len() && (crate::lang::en::time::opens_range_end(c, i) || c.joins_previous(i) && c.word(i) == "tot")
     };
-    c.after().is_some_and(|a| ends(a) || c.lexeme(a).kind == crate::engine::Kind::Numeral && ends(a + 1))
+    // The point is the hour of a clock that goes on: `de 16` in `sinds rond de 16:00`.
+    let clock = |a: usize| c.lexeme(a).glued && (c.is_punct(a, ':') || c.is_punct(a, '.'));
+    c.after().is_some_and(|a| clock(a) || ends(a) || c.lexeme(a).kind == crate::engine::Kind::Numeral && ends(a + 1))
+}
+
+/// `until around 2010` in a query: the bound takes the named day or
+/// period in where `until 2010` does, so both end with 2010.
+pub(in crate::lang) fn b_until_around_query(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let relation = super::bounds::DateCue::Until.relation(c, v.last()?)?;
+    (!opens_range(c)).then(|| approx_bound(c, v.last()?, relation))?
+}
+
+/// `by around July 20` in a query takes that day in, as `by July 20` does.
+fn b_by_around_query(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let relation = super::bounds::DateCue::By.relation(c, v.last()?)?;
+    (!opens_range(c)).then(|| approx_bound(c, v.last()?, relation))?
 }
 
 /// A document rule as the query grammar reads it: `from` names a source
 /// as often as a start (`photos from around 2018`), so only a query
-/// reads `from around` as a bound.
+/// reads `from around` as a bound. An upper bound is read as the query
+/// reads it without `around`.
 pub(in crate::lang::en::time) fn query_rule(rule: Rule) -> Rule {
     match rule.name {
         "moded_from_around" => Rule { build: b_since_around, ..rule },
+        "moded_until_around" | "moded_till_around" => Rule { build: b_until_around_query, ..rule },
+        "moded_by_around" => Rule { build: b_by_around_query, ..rule },
         _ => rule,
     }
 }

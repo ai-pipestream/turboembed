@@ -9,12 +9,17 @@ use super::{ADPOINT, DPOINT, MODED, RANGE, TO};
 use crate::engine::{Ctx, Rule, node, word};
 use crate::lang::en::time::r;
 use crate::lang::en::time::range::{
-    Heads, b_after_around, b_before_around, b_query_only, b_range, b_since_around, b_until_around, until_first,
+    Heads, b_after_around, b_before_around, b_query_only, b_range, b_since_around, b_until_around,
+    b_until_around_query, until_first,
 };
 use crate::value::Value;
 
 /// The query builder of the `vanaf` rules.
 pub(super) const FROM: crate::engine::Build = b_since_around;
+
+/// The query builder of the `tot` rules: `tot rond 2010` ends with 2010,
+/// as `tot 2010` does in a query.
+pub(super) const UNTIL: crate::engine::Build = b_until_around_query;
 
 const HEADS: Heads = Heads {
     joins: &["tot", "met", "m", "-", "\u{2013}"],

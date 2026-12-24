@@ -155,3 +155,54 @@ fn documents_read_the_bound_but_not_a_source() {
     assert_eq!(mentions(&TimeAnnotator::english(), "photos from around 2018"), [("around 2018".to_owned(), approx)]);
     assert_eq!(mentions(&TimeAnnotator::dutch(), "misselijk vanaf rond 13.00"), [("rond 13.00".to_owned(), approx)]);
 }
+
+/// An upper bound said loosely ends where the same bound said exactly
+/// ends: `until around 2010` takes 2010 in, as `until 2010` does, and
+/// `by around July 20` takes that day in. A clock is an instant either
+/// way (`until around 4pm`, above).
+#[test]
+fn a_loose_upper_bound_ends_where_the_exact_one_does() {
+    use QueryComparisonOp::Lt;
+    for (language, loose, exact, end) in [
+        ("en", "until around 2010", "until 2010", "2011-01-01T00:00"),
+        ("en", "till around july", "till july", "2026-08-01T00:00"),
+        ("en", "until around last week", "until last week", "2026-07-13T00:00"),
+        ("en", "until around July 20", "until July 20", "2026-07-21T00:00"),
+        ("en", "by around July 20", "by July 20", "2026-07-21T00:00"),
+        // `by` takes a day in and ends before a longer period.
+        ("en", "by around 2010", "by 2010", "2010-01-01T00:00"),
+        ("en", "until around monday", "until monday", "2026-07-21T00:00"),
+        ("en", "by around monday", "by monday", "2026-07-21T00:00"),
+        ("nl", "tot rond 2010", "tot 2010", "2011-01-01T00:00"),
+        ("nl", "tot omstreeks 20 juli", "tot 20 juli", "2026-07-21T00:00"),
+        ("nl", "tot rond juli", "tot juli", "2026-08-01T00:00"),
+        ("nl", "tot rond maandag", "tot maandag", "2026-07-21T00:00"),
+        // Dutch `uiterlijk` ends before its day, said loosely or not.
+        ("nl", "uiterlijk rond 20 juli", "uiterlijk 20 juli", "2026-07-20T00:00"),
+    ] {
+        let end = Some(local(end));
+        assert_eq!(filters(language, loose), [(loose.to_owned(), Lt, None, end)], "{loose}");
+        assert_eq!(filters(language, exact), [(exact.to_owned(), Lt, None, end)], "{exact}");
+    }
+    // A document keeps `Before`, as it does for the exact bound.
+    for (annotator, loose, exact) in [
+        (TimeAnnotator::english(), "until around 2010", "until 2010"),
+        (TimeAnnotator::dutch(), "tot rond 2010", "tot 2010"),
+    ] {
+        assert_eq!(mentions(&annotator, loose), [(loose.to_owned(), Relation::Before)]);
+        assert_eq!(mentions(&annotator, exact), [(exact.to_owned(), Relation::Before)]);
+    }
+}
+
+/// `de 16` before a colon is the hour of a clock, not a day of the month
+/// for the loose bound to take.
+#[test]
+fn a_dutch_clock_after_its_article_is_not_cut() {
+    for query in ["sinds rond de 16:00", "vanaf omstreeks de 16:00", "uiterlijk rond de 16:00", "tot rond de 16:00"] {
+        let rows = filters("nl", query);
+        assert_eq!(rows.len(), 1, "{query}: {rows:?}");
+        assert_eq!((rows[0].0.as_str(), rows[0].2), ("16:00", Some(16 * 3_600)), "{query}");
+    }
+    let rows = filters("nl", "sinds rond 16:00");
+    assert_eq!(rows[0].0, "sinds rond 16:00");
+}

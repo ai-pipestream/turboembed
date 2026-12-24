@@ -1258,7 +1258,9 @@ where they choose a reading:
 - A direction word in front of `around` bounds the approximate point:
   `since around 4pm` starts at 16:00, and `until around 4pm`, `till
   around 4pm` and `by around 4pm` end there, as `before around 4pm`
-  does. A query reads `from around 4pm` as a start too; a document
+  does. A day or a period after `until`, `till` or `by` is taken in as
+  it is without `around`: `until around 2010` ends with 2010, as `until
+  2010` does, and `by around July 20` takes that day in. A query reads `from around 4pm` as a start too; a document
   leaves `from` out, since it names a source as often (`photos from
   around 2018`). Before a range end the direction word bounds nothing:
   `from around 4pm to 6pm` and `since around 4pm to 6pm` stay ranges.

@@ -377,6 +377,9 @@ pub(crate) fn bound_unit_end(text: &str, starts: &[u32], ends: &[u32], end: u32)
     let hour = token_at(text, starts, ends, first);
     let article = first >= 1 && ["las", "la"].iter().any(|a| token_is(text, starts, ends, first - 1, a));
     let said = ["h", "hora", "horas"].iter().any(|u| token_is(text, starts, ends, unit, u));
+    // `19:30 horas y media` is no clock with its unit; the bound stays as it was.
+    let half = unit + 2 < starts.len() && token_is(text, starts, ends, unit + 1, "y") && first + 1 < unit;
+    let said = said && !(half && crate::spanish_clock::folded_word_eq(token_at(text, starts, ends, unit + 2), "media"));
     let same_line = text[end as usize..starts[unit] as usize].chars().all(|c| c == ' ' || c == '\t' || c == '\u{a0}');
     if article && said && same_line && !hour.is_empty() && figure(first) && figure(unit - 1) { ends[unit] } else { end }
 }

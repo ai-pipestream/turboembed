@@ -66,7 +66,7 @@ mod loose;
 mod negated;
 pub(in crate::lang) use declined::declined_tail;
 pub(super) use loose::query_rule as loose_query_rule;
-pub(in crate::lang) use loose::{b_since_around, b_until_around};
+pub(in crate::lang) use loose::{b_since_around, b_until_around, b_until_around_query};
 pub(in crate::lang) use negated::{b_negated_after, b_negated_before};
 use rules::rr;
 mod rules;

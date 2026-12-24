@@ -93,9 +93,10 @@ fn names_day(c: &Ctx<'_>) -> bool {
 fn b_clock_of_day(v: &[Value], c: &Ctx<'_>, bare_first: bool) -> Option<Value> {
     clock_said(c, &v[0], bare_first)?;
     names_day(c).then_some(())?;
-    // `del 3 de la semana` counts the days of a week, not of a month.
+    // `del 3 de la semana`, `del 3 de la próxima semana` count the days
+    // of a week, not of a month.
     let week = |i: usize| i < c.lexed.len() && c.word(i) == "semana";
-    if c.after().is_some_and(|a| c.word(a) == "de" && (week(a + 1) || week(a + 2))) {
+    if c.after().is_some_and(|a| c.word(a) == "de" && (a + 1..=a + 3).any(week)) {
         return None;
     }
     let day = u8::try_from(term(v.last()?).0).ok()?;

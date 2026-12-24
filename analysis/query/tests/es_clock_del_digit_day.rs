@@ -78,6 +78,9 @@ fn a_day_in_digits_needs_a_year_to_be_a_month() {
         ("a las 6 del 5 de cada mes", "6 del 5", "XXXX-XX-05T06"),
         // A day of the week in digits is no day of a month.
         ("a las 9 del 3 de la semana", "9", "T09"),
+        ("a las 9 del 3 de la próxima semana", "9", "T09"),
+        ("a las 9 del 3 de la pasada semana", "9", "T09"),
+        ("a las 9 del 3 de la primera semana de julio", "9", "T09"),
     ] {
         let (rows, _) = plan(query);
         assert_eq!(rows[0], (surface.to_owned(), value.to_owned()), "{query}");

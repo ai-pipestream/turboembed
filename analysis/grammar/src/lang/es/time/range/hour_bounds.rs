@@ -104,7 +104,19 @@ fn event_counts(c: &Ctx<'_>, unit: usize) -> bool {
     let day = |i: usize| {
         matches!(
             c.word(i),
-            "día" | "dia" | "días" | "dias" | "víspera" | "vispera" | "jornada" | "fecha" | "fin" | "semana" | "mes"
+            "día"
+                | "dia"
+                | "días"
+                | "dias"
+                | "víspera"
+                | "vispera"
+                | "jornada"
+                | "fecha"
+                | "fin"
+                | "semana"
+                | "mes"
+                | "feriado"
+                | "festivo"
         ) || day_name(c.word(i))
     };
     if (i..c.lexed.len().min(unit + 6)).any(day) {
@@ -124,11 +136,11 @@ fn number_word(word: &str) -> bool {
     super::super::SPANISH_TIMES.lexicon().lookup(word).iter().any(|e| e.dim.0 < crate::lang::es::DIMS)
 }
 
-/// A weekday or a month: `de un lunes`, `del pasado julio`.
+/// A weekday, a month or a holiday: `de un lunes`, `del pasado julio`.
 fn day_name(word: &str) -> bool {
     use crate::engine::Grammar as _;
     let entries = super::super::SPANISH_TIMES.lexicon().lookup(word);
-    entries.iter().any(|e| e.dim == super::super::WEEKDAY || e.dim == super::super::MONTH)
+    entries.iter().any(|e| [super::super::WEEKDAY, super::super::MONTH, super::super::HOLIDAY].contains(&e.dim))
 }
 
 /// A comparison or range cannot stop just before the unit in `las 9 horas`.

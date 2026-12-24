@@ -90,6 +90,10 @@ fn a_lone_bound_or_one_before_a_day_stays_a_clock() {
         ("hasta las 10 horas de algunos días", "hasta las 10 horas", 10),
         ("hasta las 10 horas de tales días", "hasta las 10 horas", 10),
         ("hasta las 10 horas del primer lunes", "hasta las 10 horas", 10),
+        // A holiday is a day too.
+        ("hasta las 8 horas del feriado", "hasta las 8 horas", 8),
+        ("hasta las 8 horas del festivo", "hasta las 8 horas", 8),
+        ("hasta las 8 horas de la navidad", "hasta las 8 horas", 8),
         ("abierto hasta las 20 horas de lunes a viernes", "hasta las 20 horas", 20),
     ] {
         let (rows, _) = plan(query);
