@@ -24,7 +24,10 @@ pub(crate) use day_range::{extend_day_range_head, token_is_spelled_hour};
 pub(crate) use decade::{bare_decade, bare_decade_end, extend_decade_tail};
 pub(crate) use dutch::splits_dutch_week;
 pub(crate) use less_head::{extend_less_than, extend_menos_head, joined_keeps_negation};
-pub(crate) use tail::{extend_clock_tail, finish_head, include_word_before_day_range, joined_bound, slash_day_trigger};
+pub(crate) use tail::{
+    extend_clock_tail, finish_head, include_word_before_day_range, include_word_before_length, joined_bound,
+    slash_day_trigger,
+};
 pub(crate) use year_pair::spanish_year;
 
 fn token_at<'a>(text: &'a str, starts: &[u32], ends: &[u32], k: usize) -> &'a str {

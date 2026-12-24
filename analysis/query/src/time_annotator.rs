@@ -360,13 +360,12 @@ impl QueryTimeAnnotator {
             if self.is_spanish {
                 hi = crate::clock_window::extend_decade_tail(text, starts, ends, i, hi);
             }
-            if let Some(last) = windows.last_mut()
-                && lo <= last.1
-            {
-                last.1 = last.1.max(hi);
-                last.3 = i + 1;
-            } else {
-                windows.push((lo, hi, i, i + 1));
+            match windows.last_mut() {
+                Some(last) if lo <= last.1 => {
+                    last.1 = last.1.max(hi);
+                    last.3 = i + 1;
+                }
+                _ => windows.push((lo, hi, i, i + 1)),
             }
         }
 
@@ -386,6 +385,7 @@ impl QueryTimeAnnotator {
                 if self.is_spanish {
                     byte_lo = crate::clock_window::include_word_before_day_range(text, starts, ends, tok_lo);
                 }
+                byte_lo = crate::clock_window::include_word_before_length(text, starts, ends, tok_lo, tok_hi, byte_lo);
             }
             // English reads an equals sign as part of a year. An equals
             // sign belonging to a refused comparison stays outside.
