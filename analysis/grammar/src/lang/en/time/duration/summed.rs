@@ -34,23 +34,36 @@ fn last_part_goes_on(c: &Ctx<'_>, second: usize, last: Duration) -> bool {
 
 /// Whether the words after the sum take its last part on their own:
 /// `or less` and `or more` bound that part (`over 5 minutes and 10
-/// minutes or less`), `earlier`, `later` and Dutch `in de toekomst`
-/// move it from now (`more than 2 weeks and 1 week later`), and `after`
-/// or `before` moves it from an event (`over 2 hours and 3 hours after
-/// the surgery`). Such parts stay two mentions. A day or a clock after
-/// `after` moves the summed length as it moves one length.
+/// minutes or less`), `max`, `maximum`, `at most`, `or under`, Spanish
+/// `como máximo` and `o menos de` with no length after `de` (`al menos
+/// 3 días y 7 días como máximo`, `5 años o menos de experiencia`)
+/// bound it the same way, `earlier`, `later`, Spanish `más tarde`,
+/// Dutch `daarna` and Dutch `in de toekomst` move it from now (`more
+/// than 2 weeks and 1 week later`), `old` and `, respectively` name it
+/// on their own (`10 years old`), and `after` or `before` moves it
+/// from an event (`over 2 hours and 3 hours after the surgery`). Such
+/// parts stay two mentions. A day or a clock after `after` moves the
+/// summed length as it moves one length.
 fn last_part_stands_apart(c: &Ctx<'_>, last: Duration) -> bool {
     let word = |i: usize| if c.joins_previous(i) { c.word(i) } else { "" };
     let (first, next, third) = (word(c.end), word(c.end + 1), word(c.end + 2));
     let joined = matches!(third, "than" | "de" | "dan");
+    // `o menos de experiencia` names the bounded thing after `de`, it
+    // does not join the next length. Only a length right after `de`
+    // (`o menos de 5 días`) keeps the sum under the head.
+    let de_continues = third == "de" && c.chart.starting_at(c.end + 3).any(|(_, n)| duration_of(c, &n.value).is_some());
     let moves = |time| {
         let TimeValue::Point { point, .. } = time else { return false };
         point.date.grain().map_or(last.finest().is_some_and(Unit::is_clock), |grain| grain == TimeGrain::Day)
     };
     match (first, next) {
         ("or", "less" | "more" | "fewer" | "longer" | "shorter") => !joined,
-        ("o", "menos" | "más" | "mas") => !joined,
+        ("o", "menos" | "más" | "mas") => !joined || (third == "de" && !de_continues),
         ("of", "minder" | "meer" | "langer" | "korter") => !joined,
+        ("or", "under") | ("at", "most") => true,
+        ("max" | "maximum", _) | ("daarna", _) | ("old", _) | ("respectively", _) => true,
+        (",", "respectively") => true,
+        ("como", "maximo" | "máximo" | "ma\u{0301}ximo") => true,
         ("earlier" | "later" | "eerder", _) | ("más" | "mas", "tarde") => true,
         ("in", "de") => third == "toekomst",
         // Spanish moves a length only from a day, or from a clock for

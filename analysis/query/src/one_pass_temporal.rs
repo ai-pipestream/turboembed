@@ -4,7 +4,7 @@
 mod bounds;
 mod duration_value;
 
-use bounds::{BoundaryKind, anchors_nothing, apply_boundary, names_bare_unit};
+use bounds::{BoundaryKind, anchors_nothing, apply_boundary, duration_suffix, names_bare_unit};
 pub(crate) use bounds::{existing_temporal_op, is_unanchored, recovered_day};
 use turbo_analysis::Span;
 use turbo_analysis_layers::{DAY_SECONDS, Date, Portion, Relation, TimeGrain, TimeKind};
@@ -201,34 +201,6 @@ pub(crate) fn joins_temporal_negation(cue: &str, gap: &str, phrase: &str, dutch:
         return !separator_before_gap && turbo_grammar::time::negated_less(cue, head);
     }
     gap.chars().all(|c| same_line_gap_char(c) || CUE_SEPARATORS.contains(&c))
-}
-
-/// `or more` includes the stated duration. In `or more than 5 days`
-/// the comparison belongs to the next value instead.
-fn duration_suffix(src: &str, toks: &[Span], span: Span) -> Option<(Span, QueryComparisonOp)> {
-    let next = toks.partition_point(|t| t.end <= span.end);
-    let [link, cue, rest @ ..] = &toks[next..] else { return None };
-    let adjacent =
-        |a: Span, b: Span| a.end < b.start && same_line_whitespace_gap(&src[a.end as usize..b.start as usize]);
-    if turbo_grammar::engine::lexer::in_address(src, link.start as usize, link.end as usize)
-        || turbo_grammar::engine::lexer::in_address(src, cue.start as usize, cue.end as usize)
-        || !adjacent(span, *link)
-        || !adjacent(*link, *cue)
-        || rest
-            .first()
-            .is_some_and(|t| adjacent(*cue, *t) && with_lowercase(&src[t.range()], |w| matches!(w, "than" | "de")))
-    {
-        return None;
-    }
-    let op = with_lowercase(&src[link.range()], |link| {
-        with_lowercase(&src[cue.range()], |cue| match (link, cue) {
-            ("or", "more") => Some(QueryComparisonOp::Gte),
-            ("o", w) if crate::move_head::is_mas(w) => Some(QueryComparisonOp::Gte),
-            ("or", "less") | ("o", "menos") => Some(QueryComparisonOp::Lte),
-            _ => None,
-        })
-    })?;
-    Some((Span::new(span.start, cue.end), op))
 }
 
 /// The comparative heads the duration rules accept before a length, as

@@ -8,7 +8,10 @@
 //! only through the same gates as every other head: a paragraph break
 //! between the head and the parts, a different unit word (`dagen`
 //! against `nachten`), or a profile of another language leaves the
-//! parts two lengths.
+//! parts two lengths. The round-3 event tails (`después de` plus an
+//! event, Dutch `in de toekomst`) live in summed_length_event_tails.rs.
+//! The words a bound or a move leaves unread (issue #4860) are pinned
+//! beside `a_last_part_taken_by_what_follows_is_not_summed` below.
 
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
@@ -270,6 +273,16 @@ fn a_comma_or_space_alone_lists_lengths() {
 /// `después`) moves it to the next event. Then nothing is summed
 /// and both mentions read as on main. `or more than` belongs to
 /// the next length, so the sum before it stays.
+///
+/// Issue #4860: the words a bound or a move leaves unread take the
+/// last part the same way, so a headed sum never swallows it:
+/// `max`, `maximum`, `at most`, `or under`, Spanish `como máximo`
+/// and `o menos de` with no length after `de` bound it (`hotel at
+/// least 3 nights and 7 nights max` is at least 3 and at most 7
+/// nights); Spanish `más tarde` and Dutch `daarna` move it from
+/// now; `old` and `, respectively` name it on their own. The same
+/// words bound one length too, and the shipped gates (`after that`,
+/// `or less than`) and the plain sums stay as they were.
 #[test]
 fn a_last_part_taken_by_what_follows_is_not_summed() {
     use QueryComparisonOp::{Eq, Gt, Gte, Lt, Lte, Range};
@@ -328,6 +341,42 @@ fn a_last_part_taken_by_what_follows_is_not_summed() {
                 vec![length("more than 2 weeks", Gt, 14), length("1 week", Eq, 7)],
                 "earlier",
             ),
+            // Issue #4860: the last part is bounded, moved or named by
+            // the words that follow it, so no sum swallows it. Each row
+            // reads as on main beside the new single-length bound.
+            (
+                "hotel at least 3 nights and 7 nights max",
+                vec![length("at least 3 nights", Gte, 3), length("7 nights max", Lte, 7)],
+                "hotel",
+            ),
+            (
+                "at least 2 years and 5 years at most",
+                vec![years("at least 2 years", Gte, 63_072_000_000), years("5 years at most", Lte, 157_680_000_000)],
+                "",
+            ),
+            (
+                "over 5 minutes and 10 minutes or under",
+                vec![minutes("over 5 minutes", Gt, 5), minutes("10 minutes or under", Lte, 10)],
+                "",
+            ),
+            (
+                "kids over 5 years and 10 years old",
+                vec![
+                    years("over 5 years", Gt, 157_680_000_000),
+                    ("10 years old (not temporal)".to_owned(), Eq, None, None, None),
+                ],
+                "kids",
+            ),
+            (
+                "more than 2 years and 5 years, respectively",
+                vec![years("more than 2 years", Gt, 63_072_000_000), years("5 years", Eq, 157_680_000_000)],
+                "respectively",
+            ),
+            (
+                "he stayed more than 2 days and 3 days after that he left",
+                vec![length("more than 2 days", Gt, 2), length("3 days", Eq, 3)],
+                "stayed left",
+            ),
             // Controls: the shipped gate and the plain sum stay.
             (
                 "no longer than 2 days and 3 days later",
@@ -371,6 +420,25 @@ fn a_last_part_taken_by_what_follows_is_not_summed() {
                 vec![length("menos de 2 días", Lt, 2), length("3 días o más", Gte, 3)],
                 "",
             ),
+            // Issue #4860 rows and their single-length twins.
+            (
+                "al menos 3 días y 7 días como máximo",
+                vec![length("al menos 3 días", Gte, 3), length("7 días como máximo", Lte, 7)],
+                "",
+            ),
+            (
+                "más de 2 años y 5 años o menos de experiencia",
+                vec![years("más de 2 años", Gt, 63_072_000_000), years("5 años o menos", Lte, 157_680_000_000)],
+                "experiencia",
+            ),
+            (
+                "se quedó más de 2 días y 3 días más tarde se fue",
+                vec![
+                    length("más de 2 días", Gt, 2),
+                    span("3 días más tarde", Range, "2026-07-17T00:00", Some("2026-07-18T00:00"), Some(1)),
+                ],
+                "quedó",
+            ),
         ],
     );
     check(
@@ -397,7 +465,47 @@ fn a_last_part_taken_by_what_follows_is_not_summed() {
                 vec![length("meer dan 2 dagen", Gt, 2), length("3 dagen", Eq, 3)],
                 "minder",
             ),
+            (
+                "langer dan 2 dagen en 3 dagen daarna vertrok hij",
+                vec![
+                    length("langer dan 2 dagen", Gt, 2),
+                    span("3 dagen daarna", Range, "2026-07-17T00:00", Some("2026-07-18T00:00"), Some(1)),
+                ],
+                "vertrok",
+            ),
         ],
+    );
+    // The bounds after one length read the same way, and the moves
+    // move one length; a plain length keeps main's reading.
+    check(
+        &["en"],
+        &[
+            ("7 days max", vec![length("7 days max", Lte, 7)], ""),
+            ("7 days maximum", vec![length("7 days maximum", Lte, 7)], ""),
+            ("10 minutes or under", vec![minutes("10 minutes or under", Lte, 10)], ""),
+            ("5 years at most", vec![years("5 years at most", Lte, 157_680_000_000)], ""),
+            ("3 days after that", vec![length("3 days", Eq, 3)], ""),
+        ],
+    );
+    check(
+        &["es"],
+        &[
+            ("7 días como máximo", vec![length("7 días como máximo", Lte, 7)], ""),
+            ("5 años o menos de experiencia", vec![years("5 años o menos", Lte, 157_680_000_000)], "experiencia"),
+            (
+                "3 días más tarde",
+                vec![span("3 días más tarde", Range, "2026-07-17T00:00", Some("2026-07-18T00:00"), Some(1))],
+                "",
+            ),
+        ],
+    );
+    check(
+        &["nl"],
+        &[(
+            "3 dagen daarna",
+            vec![span("3 dagen daarna", Range, "2026-07-17T00:00", Some("2026-07-18T00:00"), Some(1))],
+            "",
+        )],
     );
     // The profile names the first length with a head the grammar reads
     // (`at least`), and without a one-word head (`over`) or an `or less`
@@ -429,138 +537,26 @@ fn a_last_part_taken_by_what_follows_is_not_summed() {
         ("en", "more than 2 weeks and 1 week earlier", vec!["more than 2 weeks", "1 week"], "earlier"),
         ("es", "más de 2 horas y 3 horas más tarde", vec!["más de 2 horas", "3 horas"], "tarde"),
         ("nl", "meer dan 2 dagen en 3 dagen later", vec!["meer dan 2 dagen", "3 dagen later"], ""),
-    ] {
-        let profile = turbo_query::QueryAnalysisProfile::builder()
-            .with_default_language(language)
-            .with_reference_date(Date::new(2026, 7, 14).unwrap())
-            .build()
-            .unwrap();
-        let result = profile.analyze(query).unwrap();
-        let surfaces: Vec<&str> = result.temporal_filters().map(|(f, _)| f.surface.as_str()).collect();
-        assert_eq!((surfaces, result.free_text.as_str()), (want, free), "{language} {query:?} profile");
-    }
-}
-
-/// Round 3: `después de` or `después del` plus an event takes the last
-/// part on its own, as bare `después` does: only where a day or a clock
-/// really starts after `de`, `del` or their article does the summed
-/// length move from it. Dutch `in de toekomst` takes its length as
-/// `later` does. The refused rows read as on main; the day and clock
-/// controls keep the summed move.
-#[test]
-fn an_event_after_despues_de_stays_apart() {
-    use QueryComparisonOp::{Eq, Gt, Gte, Range};
-    let hours = |surface: &str, op: QueryComparisonOp, ms: i64| (surface.to_owned(), op, None, None, Some(ms));
-    check(
-        &["es"],
-        &[
-            (
-                "duró más de 2 horas y 3 horas después de la cirugía",
-                vec![
-                    hours("más de 2 horas", Gt, 7_200_000),
-                    (
-                        "3 horas después".to_owned(),
-                        Range,
-                        Some(local("2026-07-14T03:00")),
-                        Some(local("2026-07-14T04:00")),
-                        Some(3_600_000),
-                    ),
-                ],
-                "duró cirugía",
-            ),
-            (
-                "duró más de 2 días y 3 días después del parto",
-                vec![length("más de 2 días", Gt, 2), length("3 días", Eq, 3)],
-                "duró después parto",
-            ),
-            (
-                "más de 2 días y 3 días después de la fiesta",
-                vec![length("más de 2 días", Gt, 2), length("3 días", Eq, 3)],
-                "después fiesta",
-            ),
-            // Controls: a day really starts after `de` or `del`, so the
-            // summed length still moves from it.
-            (
-                "menos de 2 días y 3 días después de hoy",
-                vec![span(
-                    "menos de 2 días y 3 días después de hoy",
-                    Range,
-                    "2026-07-15T00:00",
-                    Some("2026-07-19T00:00"),
-                    Some(4),
-                )],
-                "",
-            ),
-            (
-                "más de 2 días y 3 días después del lunes",
-                vec![(
-                    "más de 2 días y 3 días después del lunes".to_owned(),
-                    Gte,
-                    Some(local("2026-07-26T00:00")),
-                    None,
-                    None,
-                )],
-                "",
-            ),
-        ],
-    );
-    for (query, want, free) in [
+        ("en", "hotel at least 3 nights and 7 nights max", vec!["3 nights", "7 nights"], "hotel least max"),
+        ("en", "at least 2 years and 5 years at most", vec!["2 years", "5 years"], "least"),
+        ("en", "over 5 minutes and 10 minutes or under", vec!["5 minutes", "10 minutes"], ""),
+        ("en", "kids over 5 years and 10 years old", vec!["5 years"], "kids"),
+        ("en", "more than 2 years and 5 years, respectively", vec!["more than 2 years", "5 years"], "respectively"),
         (
-            "duró más de 2 horas y 3 horas después de la cirugía",
-            vec!["más de 2 horas", "3 horas después"],
-            "duró cirugía",
+            "en",
+            "he stayed more than 2 days and 3 days after that he left",
+            vec!["more than 2 days", "3 days"],
+            "stayed left",
         ),
-        ("duró más de 2 días y 3 días después del parto", vec!["más de 2 días", "3 días"], "duró después parto"),
-    ] {
-        let profile = turbo_query::QueryAnalysisProfile::builder()
-            .with_default_language("es")
-            .with_reference_date(Date::new(2026, 7, 14).unwrap())
-            .build()
-            .unwrap();
-        let result = profile.analyze(query).unwrap();
-        let surfaces: Vec<&str> = result.temporal_filters().map(|(f, _)| f.surface.as_str()).collect();
-        assert_eq!((surfaces, result.free_text.as_str()), (want, free), "{query:?} profile");
-    }
-}
-
-/// Round 3: Dutch `in de toekomst` takes its length as `later` does,
-/// so the comparison keeps the first length alone, as on main.
-#[test]
-fn in_de_toekomst_stays_apart() {
-    use QueryComparisonOp::{Gt, Range};
-    let hours = |surface: &str, op: QueryComparisonOp, ms: i64| (surface.to_owned(), op, None, None, Some(ms));
-    check(
-        &["nl"],
-        &[
-            (
-                "meer dan 2 uur en 3 uur in de toekomst",
-                vec![
-                    hours("meer dan 2 uur", Gt, 7_200_000),
-                    (
-                        "3 uur in de toekomst".to_owned(),
-                        Range,
-                        Some(local("2026-07-14T00:00")),
-                        Some(local("2026-07-14T03:00")),
-                        Some(10_800_000),
-                    ),
-                ],
-                "",
-            ),
-            (
-                "meer dan 2 dagen en 3 dagen in de toekomst",
-                vec![
-                    length("meer dan 2 dagen", Gt, 2),
-                    span("3 dagen in de toekomst", Range, "2026-07-15T00:00", Some("2026-07-18T00:00"), Some(3)),
-                ],
-                "",
-            ),
-            // Control: the plain joined sum stays.
-            ("meer dan 2 uur en 3 uur", vec![hours("meer dan 2 uur en 3 uur", Gt, 18_000_000)], ""),
-        ],
-    );
-    for (language, query, want, free) in [
-        ("nl", "meer dan 2 uur en 3 uur in de toekomst", vec!["meer dan 2 uur", "3 uur in de toekomst"], ""),
-        ("nl", "meer dan 2 dagen en 3 dagen in de toekomst", vec!["meer dan 2 dagen", "3 dagen in de toekomst"], ""),
+        ("es", "al menos 3 días y 7 días como máximo", vec!["3 días", "7 días"], "menos máximo"),
+        ("es", "más de 2 años y 5 años o menos de experiencia", vec!["más de 2 años", "5 años"], "menos experiencia"),
+        ("es", "se quedó más de 2 días y 3 días más tarde se fue", vec!["más de 2 días", "3 días más tarde"], "quedó"),
+        (
+            "nl",
+            "langer dan 2 dagen en 3 dagen daarna vertrok hij",
+            vec!["langer dan 2 dagen", "3 dagen daarna"],
+            "vertrok",
+        ),
     ] {
         let profile = turbo_query::QueryAnalysisProfile::builder()
             .with_default_language(language)
