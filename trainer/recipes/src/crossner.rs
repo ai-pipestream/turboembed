@@ -7,16 +7,16 @@
 //! files are left out, so adding a CrossNER domain to a `train-gliner`
 //! mix leaves the dev score of the other corpora as it was.
 //!
-//! Three source labels are renamed or dropped before training:
+//! A sentence with a span of a held-out kind of the open-span release
+//! bar (`location`, `VisualWork`, `Scientist`, `Clothing`), under any
+//! name, is removed whole, so those spans are not trained as negatives:
 //!
-//! - `country` becomes `location`. CrossNER splits countries from other
-//!   places; WNUT-17's `location`, the held-out kind of the open-span
-//!   release bar, takes both. Left as `country`, it would teach the
-//!   held-out kind under another name.
-//! - `scientist` and `researcher` become `Scientist`, the MultiCoNER
-//!   type of the same meaning, which the release bar also holds out.
-//! - `misc` becomes `O`. It is a catch-all that holds, among others,
-//!   film titles, the held-out `VisualWork` kind.
+//! - `location`, and `country`, which WNUT-17's `location` also covers;
+//! - `scientist` and `researcher`, MultiCoNER's `Scientist`;
+//! - `misc`, a catch-all that includes film titles (`VisualWork`).
+//!
+//! The record gives how many sentences each rule removed; a sentence can
+//! match more than one.
 //!
 //! The repository's `LICENSE` is MIT; the sentences are Wikipedia text
 //! (the paper's dataset section, arXiv 2012.04373), so it is taken as
@@ -39,7 +39,8 @@ pub const ATTRIBUTION: &str = "Trained on CrossNER (Liu, Xu, Yu, Dai, Ji, Cahyaw
     CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).";
 
 /// One CrossNER domain: its corpus id, its pinned train file, the
-/// source labels it declares and the types it trains after renaming.
+/// source labels it declares and the types it trains, which are those
+/// labels less the excluded ones.
 pub struct Domain {
     pub id: &'static str,
     pub name: &'static str,
@@ -77,13 +78,11 @@ pub const DOMAINS: [Domain; 5] = [
             "algorithm",
             "conference",
             "field",
-            "location",
             "metrics",
             "organisation",
             "person",
             "product",
             "programlang",
-            "Scientist",
             "task",
             "university",
         ],
@@ -110,18 +109,7 @@ pub const DOMAINS: [Domain; 5] = [
             "poem",
             "writer",
         ],
-        types: &[
-            "award",
-            "book",
-            "event",
-            "literarygenre",
-            "location",
-            "magazine",
-            "organisation",
-            "person",
-            "poem",
-            "writer",
-        ],
+        types: &["award", "book", "event", "literarygenre", "magazine", "organisation", "person", "poem", "writer"],
     },
     Domain {
         id: "crossner-music",
@@ -151,7 +139,6 @@ pub const DOMAINS: [Domain; 5] = [
             "award",
             "band",
             "event",
-            "location",
             "musicalartist",
             "musicalinstrument",
             "musicgenre",
@@ -179,7 +166,7 @@ pub const DOMAINS: [Domain; 5] = [
             "politicalparty",
             "politician",
         ],
-        types: &["election", "event", "location", "organisation", "person", "politicalparty", "politician"],
+        types: &["election", "event", "organisation", "person", "politicalparty", "politician"],
     },
     Domain {
         id: "crossner-science",
@@ -217,11 +204,9 @@ pub const DOMAINS: [Domain; 5] = [
             "discipline",
             "enzyme",
             "event",
-            "location",
             "organisation",
             "person",
             "protein",
-            "Scientist",
             "theory",
             "university",
         ],
@@ -233,14 +218,25 @@ pub fn find(id: &str) -> Option<&'static Domain> {
     DOMAINS.iter().find(|d| d.id == id)
 }
 
-/// The type a source label trains as, or `None` for a label left out.
-pub fn rename(label: &str) -> Option<&str> {
+/// The rules that remove a sentence, by the held-out kind each keeps out.
+pub const RULES: [&str; 3] = ["location", "Scientist", "misc"];
+
+/// The rule a source label falls under, if any.
+pub fn excluded(label: &str) -> Option<&'static str> {
     match label {
-        "country" => Some("location"),
-        "scientist" | "researcher" => Some("Scientist"),
-        "misc" => None,
-        other => Some(other),
+        "location" | "country" => Some(RULES[0]),
+        "scientist" | "researcher" => Some(RULES[1]),
+        "misc" => Some(RULES[2]),
+        _ => None,
     }
+}
+
+/// The rules a sentence's spans fall under.
+fn rules(s: &Sentence) -> Vec<&'static str> {
+    let mut out: Vec<&str> = s.labels.iter().filter_map(|l| l.get(2..)).filter_map(excluded).collect();
+    out.sort_unstable();
+    out.dedup();
+    out
 }
 
 /// Reads one domain's pinned train file. Unrecorded data is for local
@@ -253,10 +249,26 @@ pub fn read(domain: &Domain, dir: &Path, unrecorded: bool) -> Result<Corpus> {
     {
         return Err(Error(format!("{} is not the recorded release: {e}", domain.name)));
     }
-    let train = parse(domain, &bytes)?;
-    if train.is_empty() {
-        return Err(Error(format!("{}: the train file holds no sentences", domain.name)));
+    let parsed = parse(domain, &bytes)?;
+    if parsed.is_empty() {
+        return Err(Error(format!("{}: the train file has no sentences", domain.name)));
     }
+    let mut removed = [0usize; RULES.len()];
+    let total = parsed.len();
+    let train: Vec<Sentence> = parsed
+        .into_iter()
+        .filter(|s| {
+            let found = rules(s);
+            for r in &found {
+                removed[RULES.iter().position(|x| x == r).expect("a known rule")] += 1;
+            }
+            found.is_empty()
+        })
+        .collect();
+    if train.is_empty() {
+        return Err(Error(format!("{}: every sentence has a span of a held-out kind", domain.name)));
+    }
+    let skipped = total - train.len();
     let record = CorpusRecord {
         id: domain.id.into(),
         name: format!("{} (train file)", domain.name),
@@ -269,21 +281,22 @@ pub fn read(domain: &Domain, dir: &Path, unrecorded: bool) -> Result<Corpus> {
         corpus_sha256: String::new(),
         files: vec![file],
         split: format!(
-            "publisher train file at {COMMIT}; its dev and test files are not read; country trains as location, \
-             scientist and researcher as Scientist, misc is dropped"
+            "publisher train file at {COMMIT}; dev and test files not read; {skipped} of {total} sentences removed \
+             for a span of a held-out kind: location or country {}, scientist or researcher {}, misc {}",
+            removed[0], removed[1], removed[2]
         ),
         train: Counts::of(&train),
         dev: Counts::default(),
         test: Counts::default(),
-        skipped: 0,
+        skipped,
         recipe_only: false,
     };
     Ok(Corpus { record, splits: Splits { train, ..Splits::default() } })
 }
 
 /// Parses `token<TAB>BIO label` lines with blank lines between sentences.
-/// Every label is checked against the domain's source labels before it is
-/// renamed, so an unknown annotation cannot silently become `O`.
+/// Every label is checked against the domain's source labels, so an
+/// unknown annotation is refused rather than read as some other kind.
 pub fn parse(domain: &Domain, bytes: &[u8]) -> Result<Vec<Sentence>> {
     let file = domain.train.path;
     let text = std::str::from_utf8(bytes).map_err(|e| Error(format!("{file}: UTF-8: {e}")))?;
@@ -317,10 +330,7 @@ pub fn parse(domain: &Domain, bytes: &[u8]) -> Result<Vec<Sentence>> {
                 return Err(fail("I label does not continue the preceding entity"));
             }
             previous = Some(kind);
-            match rename(kind) {
-                Some(kind) => format!("{prefix}-{kind}"),
-                None => "O".to_owned(),
-            }
+            label.to_owned()
         };
         current.words.push(word.to_owned());
         current.labels.push(out_label);

@@ -5,12 +5,17 @@ use std::path::PathBuf;
 
 use turbo::manifest::LicenseClass;
 use turbo_trainer_recipes::corpus::Sentence;
-use turbo_trainer_recipes::crossner::{DOMAINS, find, parse, read, rename};
-use turbo_trainer_recipes::open_span::{entity_types, filter_sentences, read_open_span_corpus};
+use turbo_trainer_recipes::crossner::{DOMAINS, RULES, excluded, find, parse, read};
+use turbo_trainer_recipes::open_span::{entity_types, read_open_span_corpus};
 use turbo_trainer_recipes::{corpora, fixed_entity_types, read_corpus};
 
-const AI: &str = "Kurzweil\tB-researcher\nbuilt\tO\nthe\tO\nKurzweil\tB-product\nReader\tI-product\nin\tO\nthe\tO\nUnited\tB-country\nStates\tI-country\n.\tO\n\n\
-The\tO\nfilm\tO\nBlade\tB-misc\nRunner\tI-misc\nwas\tO\nshown\tO\nat\tO\nNeurIPS\tB-conference\nin\tO\nMontreal\tB-location\n.\tO\n\n";
+/// Five sentences: a researcher and a country, a film under misc, a
+/// city, two kept.
+const AI: &str = "Kurzweil\tB-researcher\nbuilt\tO\nit\tO\nin\tO\nthe\tO\nUnited\tB-country\nStates\tI-country\n.\tO\n\n\
+The\tO\nfilm\tO\nBlade\tB-misc\nRunner\tI-misc\nwas\tO\nshown\tO\n.\tO\n\n\
+NeurIPS\tB-conference\nmet\tO\nin\tO\nMontreal\tB-location\n.\tO\n\n\
+The\tO\nKurzweil\tB-product\nReader\tI-product\nreads\tO\naloud\tO\n.\tO\n\n\
+NeurIPS\tB-conference\naccepted\tO\nthe\tO\npaper\tO\n.\tO\n\n";
 
 fn fixture(name: &str, file: &str, text: &str) -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("crossner-{name}-{}", std::process::id()));
@@ -21,53 +26,62 @@ fn fixture(name: &str, file: &str, text: &str) -> PathBuf {
     dir
 }
 
-fn spans(s: &Sentence) -> Vec<(usize, String)> {
-    s.labels.iter().enumerate().filter(|(_, l)| l.starts_with("B-")).map(|(i, l)| (i, l[2..].to_owned())).collect()
+fn kinds(s: &Sentence) -> Vec<String> {
+    s.labels.iter().filter_map(|l| l.strip_prefix("B-")).map(str::to_owned).collect()
 }
 
 #[test]
-fn renames_reach_the_held_out_kinds_and_drop_misc() {
-    assert_eq!(rename("country"), Some("location"));
-    assert_eq!(rename("scientist"), Some("Scientist"));
-    assert_eq!(rename("researcher"), Some("Scientist"));
-    assert_eq!(rename("misc"), None);
-    assert_eq!(rename("politician"), Some("politician"));
+fn every_label_of_a_held_out_kind_falls_under_a_rule() {
+    assert_eq!(RULES, ["location", "Scientist", "misc"]);
+    assert_eq!(excluded("location"), Some("location"));
+    assert_eq!(excluded("country"), Some("location"));
+    assert_eq!(excluded("scientist"), Some("Scientist"));
+    assert_eq!(excluded("researcher"), Some("Scientist"));
+    assert_eq!(excluded("misc"), Some("misc"));
+    assert_eq!(excluded("politician"), None);
+    assert_eq!(excluded("O"), None);
 }
 
 #[test]
-fn each_domain_declares_its_renamed_labels_and_fits_one_label_batch() {
+fn each_domain_declares_its_kept_labels_and_fits_one_label_batch() {
     let ids: Vec<&str> = DOMAINS.iter().map(|d| d.id).collect();
     assert_eq!(ids, ["crossner-ai", "crossner-literature", "crossner-music", "crossner-politics", "crossner-science"]);
     for d in &DOMAINS {
-        let renamed: BTreeSet<&str> = d.labels.iter().filter_map(|l| rename(l)).collect();
+        let kept: BTreeSet<&str> = d.labels.iter().copied().filter(|l| excluded(l).is_none()).collect();
         let declared: BTreeSet<&str> = d.types.iter().copied().collect();
         assert_eq!(declared.len(), d.types.len(), "{}: a type is listed twice", d.id);
-        assert_eq!(declared, renamed, "{}: types are the renamed source labels", d.id);
+        assert_eq!(declared, kept, "{}: types are the source labels less the excluded ones", d.id);
         assert!(d.types.len() <= turbo_gliner::MAX_LABELS, "{}", d.id);
-        for gone in ["country", "misc", "scientist", "researcher"] {
-            assert!(!d.types.contains(&gone), "{}: {gone}", d.id);
-        }
         assert!(corpora().iter().any(|c| c == d.id), "{} is registered", d.id);
         assert_eq!(fixed_entity_types(d.id), Some(d.types));
     }
 }
 
 #[test]
-fn reads_the_train_file_with_renamed_spans_and_no_dev_or_test() {
+fn sentences_with_a_held_out_kind_are_removed_whole() {
     let dir = fixture("read", "ai/train.txt", AI);
     let corpus = read_corpus("crossner-ai", &dir, true).unwrap();
     assert!(!corpus.record.recorded, "an authored file is never the release");
     assert_eq!(corpus.record.class().unwrap(), LicenseClass::ShareAlike);
     assert_eq!(corpus.record.files.len(), 1);
     assert_eq!(corpus.record.files[0].path, "ai/train.txt");
-    assert_eq!((corpus.record.train.sentences, corpus.record.train.words), (2, 21));
+    assert_eq!((corpus.record.train.sentences, corpus.record.train.words), (2, 11));
+    assert_eq!(corpus.record.skipped, 3);
+    assert!(
+        corpus.record.split.contains(
+            "3 of 5 sentences removed for a span of a held-out kind: location or country 2, \
+             scientist or researcher 1, misc 1"
+        ),
+        "{}",
+        corpus.record.split
+    );
     assert!(corpus.splits.dev.is_empty() && corpus.splits.test.is_empty());
     assert_eq!(corpus.record.dev.sentences + corpus.record.test.sentences, 0);
-    let [first, second] = &corpus.splits.train[..] else { panic!("two sentences") };
-    assert_eq!(spans(first), [(0, "Scientist".to_owned()), (3, "product".to_owned()), (7, "location".to_owned())]);
-    assert_eq!(first.labels[8], "I-location");
-    assert_eq!(spans(second), [(7, "conference".to_owned()), (9, "location".to_owned())]);
-    assert_eq!(second.labels[2..4], ["O", "O"], "misc spans train as outside");
+    let left: Vec<Vec<String>> = corpus.splits.train.iter().map(kinds).collect();
+    assert_eq!(left, [vec!["product".to_owned()], vec!["conference".to_owned()]]);
+    let open = read_open_span_corpus("crossner-ai", &dir, true).unwrap();
+    let types = entity_types(&open).unwrap();
+    assert!(!types.iter().any(|t| ["location", "Scientist", "country", "misc"].contains(&t.as_str())));
     fs::remove_dir_all(dir).unwrap();
 }
 
@@ -77,19 +91,6 @@ fn an_unpinned_file_is_refused_unless_asked_for() {
     let e = read(find("crossner-ai").unwrap(), &dir, false).unwrap_err().to_string();
     assert!(e.contains("not the recorded release"), "{e}");
     assert!(read_corpus("crossner-ai", &dir.join("missing"), true).is_err());
-    fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
-fn holding_out_location_and_scientist_removes_the_renamed_spans() {
-    let dir = fixture("hold", "ai/train.txt", AI);
-    let corpus = read_open_span_corpus("crossner-ai", &dir, true).unwrap();
-    let types = entity_types(&corpus).unwrap();
-    assert!(types.iter().any(|t| t == "location") && types.iter().any(|t| t == "Scientist"));
-    let seen: Vec<String> = types.into_iter().filter(|t| t != "location" && t != "Scientist").collect();
-    let kept = filter_sentences(&corpus.splits.train, &seen);
-    let left: Vec<String> = kept.iter().flat_map(spans).map(|(_, k)| k).collect();
-    assert_eq!(left, ["product", "conference"]);
     fs::remove_dir_all(dir).unwrap();
 }
 
@@ -115,7 +116,11 @@ fn malformed_lines_are_refused_by_line() {
     assert!(parse(ai, b"\xff\tO\n").is_err());
     let dir = fixture("empty", "ai/train.txt", "\n\n");
     assert!(read_corpus("crossner-ai", &dir, true).unwrap_err().to_string().contains("no sentences"));
+    let dir2 = fixture("all-held", "ai/train.txt", "Rome\tB-location\n\n");
+    let e = read_corpus("crossner-ai", &dir2, true).unwrap_err().to_string();
+    assert!(e.contains("every sentence has a span of a held-out kind"), "{e}");
     fs::remove_dir_all(dir).unwrap();
+    fs::remove_dir_all(dir2).unwrap();
 }
 
 /// The pinned release, read from a local copy of the publisher's
@@ -124,15 +129,15 @@ fn malformed_lines_are_refused_by_line() {
 #[ignore = "needs the CrossNER train files"]
 fn release_files_match_their_pins() {
     let dir = PathBuf::from(std::env::var("TURBO_CROSSNER_DIR").expect("TURBO_CROSSNER_DIR"));
-    let mut total = 0;
-    for (d, sentences) in DOMAINS.iter().zip([100, 100, 100, 200, 200]) {
+    let mut kept = 0;
+    for (d, (sentences, left)) in DOMAINS.iter().zip([(100, 49), (100, 51), (100, 64), (200, 90), (200, 62)]) {
         let corpus = read_corpus(d.id, &dir, false).unwrap();
         assert!(corpus.record.recorded, "{}", d.id);
-        assert_eq!(corpus.record.train.sentences, sentences, "{}", d.id);
-        let found: BTreeSet<String> = corpus.splits.train.iter().flat_map(spans).map(|(_, k)| k).collect();
-        let declared: BTreeSet<String> = d.types.iter().map(|t| (*t).to_owned()).collect();
-        assert_eq!(found, declared, "{}: every declared type occurs", d.id);
-        total += sentences;
+        assert_eq!(corpus.record.train.sentences, left, "{}", d.id);
+        assert_eq!(corpus.record.skipped, sentences - left, "{}", d.id);
+        let found: BTreeSet<String> = corpus.splits.train.iter().flat_map(kinds).collect();
+        assert!(found.iter().all(|k| d.types.contains(&k.as_str())), "{}: {found:?}", d.id);
+        kept += left;
     }
-    assert_eq!(total, 700);
+    assert_eq!(kept, 316);
 }
