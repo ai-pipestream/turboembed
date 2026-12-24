@@ -269,7 +269,7 @@ fn compile_pipeline_with(
     let mut norm = norm::NormState::new(step_names, has_cased_reader)?;
     let learned_sentences = head_plan.as_ref().is_some_and(|p| p.learned_sentences);
 
-    let mut builder = block5::register_given_layers(Analyzer::builder(), initial_doc);
+    let mut builder = block5::register_given_layers(Analyzer::builder(), initial_doc, step_names);
     for &name in step_names {
         if name == "turbo:gliner" {
             let (target, schema) = gliner.as_ref().expect("GLiNER step resolved");
