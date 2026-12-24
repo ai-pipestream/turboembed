@@ -5,7 +5,7 @@
 //! target, and `RUSTDOCFLAGS` overrides stripped.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -97,6 +97,70 @@ fn assert_anchors(doc_root: &Path, expected: &[(&str, &[&str])], mode: &str) {
     }
 }
 
+/// Every `<a href="...">` on a page, as (href, link text).
+fn links(html: &str) -> Vec<(&str, &str)> {
+    let mut found = Vec::new();
+    let mut rest = html;
+    while let Some(start) = rest.find("<a href=\"") {
+        rest = &rest[start + "<a href=\"".len()..];
+        let Some(href_end) = rest.find('"') else { break };
+        let href = &rest[..href_end];
+        let Some(tag_end) = rest.find('>') else { break };
+        let Some(text_end) = rest[tag_end..].find("</a>") else { break };
+        found.push((href, &rest[tag_end + 1..tag_end + text_end]));
+        rest = &rest[tag_end..];
+    }
+    found
+}
+
+/// The link text of an expected `<a ...>text</a>` snippet, or the target of
+/// an expected `href="..."` snippet.
+fn expected_link(anchor: &str) -> (Option<&str>, Option<&str>) {
+    if let Some(href) = anchor.strip_prefix("href=\"").and_then(|a| a.strip_suffix('"')) {
+        return (Some(href), None);
+    }
+    let text_start = anchor.find('>').expect("expected snippet is an <a> element") + 1;
+    let text_end = anchor.rfind("</a>").expect("expected snippet is an <a> element");
+    (None, Some(&anchor[text_start..text_end]))
+}
+
+/// The generated page a link on `page` points to, when that file exists.
+fn resolved(page: &Path, href: &str) -> Option<PathBuf> {
+    let target = page.parent()?.join(href.split('#').next()?);
+    target.is_file().then_some(target)
+}
+
+/// With private items documented, rustdoc releases differ in which path a
+/// re-exported item is linked at (Rust 1.101 links the private module that
+/// defines it). Each expected link is therefore checked by its text or
+/// target, and must lead to a page rustdoc generated.
+fn assert_links_resolve(page: &Path, anchors: &[&str], mode: &str) {
+    let html = fs::read_to_string(page)
+        .unwrap_or_else(|e| panic!("({mode}) expected generated doc page {}: {e}", page.display()));
+    let found = links(&html);
+    for &anchor in anchors {
+        let (href, text) = expected_link(anchor);
+        let ok = found.iter().any(|&(h, t)| {
+            href.is_none_or(|want| want == h) && text.is_none_or(|want| want == t) && resolved(page, h).is_some()
+        });
+        assert!(ok, "({mode}) {} has no resolving link for {anchor}", page.display());
+    }
+    assert!(
+        !html.contains("[<code>OffsetTable</code>]"),
+        "({mode}) {} contains unresolved [OffsetTable] intra-doc link",
+        page.display()
+    );
+}
+
+/// The page that `index`'s link with `text` leads to.
+fn linked_page(index: &Path, text: &str, mode: &str) -> PathBuf {
+    let html = fs::read_to_string(index).unwrap();
+    links(&html)
+        .into_iter()
+        .find_map(|(h, t)| (t == text).then(|| resolved(index, h)).flatten())
+        .unwrap_or_else(|| panic!("({mode}) {} has no resolving link for {text}", index.display()))
+}
+
 #[test]
 fn rustdoc_builds_cleanly_for_public_and_private_items_and_resolves_links() {
     let workspace_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
@@ -138,6 +202,13 @@ fn rustdoc_builds_cleanly_for_public_and_private_items_and_resolves_links() {
         &["--all-features", "--document-private-items"],
     );
     assert_clean_doc(&private_out, "document-private-items");
-    assert_anchors(&doc_root, PUBLIC_ANCHORS, "document-private-items");
-    assert_anchors(&doc_root, PRIVATE_ANCHORS, "document-private-items");
+    let mode = "document-private-items";
+    for &(rel_path, anchors) in PUBLIC_ANCHORS.iter().chain(PRIVATE_ANCHORS) {
+        if rel_path.ends_with("index.html") {
+            assert_links_resolve(&doc_root.join(rel_path), anchors, mode);
+        }
+    }
+    // The enum's own page is wherever doc_export's index links it.
+    let offset_mode = linked_page(&doc_root.join("doc_export/index.html"), "<code>ExportOffsetMode</code>", mode);
+    assert_links_resolve(&offset_mode, &["<a><code>OffsetTable</code></a>"], mode);
 }

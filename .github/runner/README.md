@@ -6,6 +6,27 @@ these jobs run on hosted Ubuntu.
 
     gh variable set TURBO_CI_LINUX --body '["self-hosted", "turbo-ci"]'
 
+## One shared pool
+
+Separate pools leave runners idle while another pool's jobs wait. To let
+any free runner take the next job, give every CI runner one shared label
+(keep its other labels; leave it off the device runners), let active jobs
+finish, restart each supervisor, and then name that label once:
+
+    # in every CI runner's settings file, e.g. LABELS=turbo-pr,x86-64
+    LABELS=turbo-ci,turbo-pr,x86-64
+
+    gh variable set TURBO_CI_POOL --body '["self-hosted", "turbo-ci"]'
+
+`TURBO_CI_POOL` comes before every pool variable below. It covers
+`changes`, `shortcuts`, `lint`, `bench-throughput`, `gate-tests`, `check`,
+`test`, `fuzz`, `features`, `java-jni`, `parity` and `static-parity` in
+the merge queue, the hourly run and same-repository pull requests. Fork
+pull requests stay on hosted Ubuntu. `proto` and `backends-linux` keep
+`TURBO_CI_LINUX_FULL` (below), and the device lanes keep their own
+runners. `gh variable delete TURBO_CI_POOL` returns every job to the
+separate pools.
+
 ## Pull request tests
 
 Pull requests run `test`, `fuzz` and `features` on hosted Ubuntu by default.
