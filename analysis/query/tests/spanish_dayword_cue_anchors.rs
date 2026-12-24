@@ -1,11 +1,10 @@
-//! Every Spanish DAYWORD the grammar's lexicon holds anchors a moved-day
-//! range (#4175): `antier` (-2, the same reading as `anteayer`) and
-//! `anoche` (-1, the same day as `ayer`) join `ahora`, `anteayer`, `ayer`,
-//! `hoy` and `mañana` in the `moves_duration` object check, so
-//! `de hoy a 9 días después de antier` is one moved-day range exactly like
-//! its `anteayer` twin. `anoche` keeps its own night filter, as the
-//! grammar reads it as a part of the day, while the counted range absorbs
-//! the cue with the night before today as its anchor. `pasado` before a
+//! Every Spanish DAYWORD that names a whole day anchors a moved-day
+//! range (#4175): `antier` (-2, the same reading as `anteayer`) joins
+//! `ahora`, `anteayer`, `ayer`, `hoy` and `mañana` in the
+//! `moves_duration` object check, so `de hoy a 9 días después de antier`
+//! is one moved-day range exactly like its `anteayer` twin. `anoche` is a
+//! part of a day that the grammar does not move by days, so it still cuts
+//! into the day, the length and the relation. `pasado` before a
 //! weekday (`del pasado lunes`) binds through the day-picker skip and
 //! reads like `del lunes pasado`; non-day objects (`la semana pasada`,
 //! a bare year) still cut. The rows run through the one-pass analyzer in
@@ -57,12 +56,6 @@ fn moved(surface: &str, start: &str, end: &str) -> Row {
     (surface.to_owned(), QueryComparisonOp::Range, Some(day(start)), Some(day(end)))
 }
 
-/// A moved-day range with explicit epoch bounds, for ends the day helper
-/// cannot name (the night before today and the weekday-anchor rows).
-fn moved_epochs(surface: &str, start: i64, end: i64) -> Row {
-    (surface.to_owned(), QueryComparisonOp::Range, Some(start), Some(end))
-}
-
 fn eq(surface: &str) -> Row {
     (surface.to_owned(), QueryComparisonOp::Eq, None, None)
 }
@@ -96,12 +89,11 @@ fn check(cases: &[(&str, Vec<Row>, &str, &str, &str)]) {
     }
 }
 
-/// The DAYWORD anchors: `antier` and `anoche` bind the moved-day range
-/// like their twins `anteayer` and `ayer`, `pasado lunes` reads like
+/// The DAYWORD anchors: `antier` binds the moved-day range like its
+/// twin `anteayer`, `pasado lunes` reads like
 /// `lunes pasado`, and the long-standing anchors keep their ranges.
 #[test]
 fn dayword_objects_bind_the_moved_day() {
-    let hoy = day("2026-07-14");
     let cases = [
         (
             "de hoy a 9 días después de anteayer",
@@ -123,19 +115,6 @@ fn dayword_objects_bind_the_moved_day() {
             vec![moved("de hoy a 9 días después de ayer", "2026-07-14", "2026-07-23")],
             "",
             "",
-            "",
-        ),
-        // #4175: `anoche` anchors the move as the night before today; the
-        // grammar reads it as a part of the day, so it keeps its own night
-        // filter next to the range that absorbed the cue.
-        (
-            "de hoy a 9 días después de anoche",
-            vec![
-                moved_epochs("de hoy a 9 días después", hoy, hoy + 10 * 86400),
-                moved_epochs("anoche", hoy - 4 * 3600, hoy),
-            ],
-            "",
-            "de",
             "",
         ),
         (
@@ -198,7 +177,16 @@ fn non_day_objects_still_cut() {
         ),
         (
             "de hoy a 9 días después de 2026",
-            vec![hoy, eq("9 días"), clock("después de 2026", QueryComparisonOp::Gte, day("2027-01-01"))],
+            vec![hoy.clone(), eq("9 días"), clock("después de 2026", QueryComparisonOp::Gte, day("2027-01-01"))],
+            "",
+            "de",
+            "a",
+        ),
+        // `anoche` is a part of a day: a range that ended 9 days after
+        // today and kept the night beside it would be a wrong reading.
+        (
+            "de hoy a 9 días después de anoche",
+            vec![hoy, eq("9 días"), clock("después de anoche", QueryComparisonOp::Gte, day("2026-07-14"))],
             "",
             "de",
             "a",
@@ -208,8 +196,8 @@ fn non_day_objects_still_cut() {
 }
 
 /// The QueryAnalysisProfile public profile pins the exact spans and epochs:
-/// one whole filter for the day anchors, the night beside its range for
-/// `anoche`, and three non-overlapping filters for the period object.
+/// one whole filter for the day anchors, and three non-overlapping
+/// filters for `anoche` and for the period object.
 #[test]
 fn profile_spans_bind_or_cut() {
     let hoy = (Some(day("2026-07-14")), Some(day("2026-07-15")));
@@ -223,8 +211,9 @@ fn profile_spans_bind_or_cut() {
             "de hoy a 9 días después de anoche",
             "de",
             vec![
-                ("de hoy a 9 días después".to_owned(), 0, 25, hoy.0, Some(day("2026-07-24"))),
-                ("anoche".to_owned(), 29, 35, Some(day("2026-07-14") - 4 * 3600), hoy.0),
+                ("hoy".to_owned(), 3, 6, hoy.0, hoy.1),
+                ("9 días".to_owned(), 9, 16, None, None),
+                ("después de anoche".to_owned(), 17, 35, hoy.0, None),
             ],
         ),
         (

@@ -338,15 +338,16 @@ pub(crate) fn split_before_cues(
             }
             true
         };
-        // Every DAYWORD the grammar's lexicon holds anchors the move,
-        // whichever offset it names (`anteayer`/`antier` -2,
-        // `anoche`/`ayer` -1, `hoy` 0, `mañana` +1), as do a weekday, a
-        // day number, `pasado mañana`, a holiday, and a month with a day.
+        // A DAYWORD that names a whole day anchors the move, whichever
+        // offset it names (`anteayer`/`antier` -2, `ayer` -1, `hoy` 0,
+        // `mañana` +1), as do a weekday, a day number, `pasado mañana`, a
+        // holiday, and a month with a day. `anoche` is a part of a day,
+        // which the grammar does not move by days, so it still cuts.
         // A `pasado` before a weekday (`del pasado lunes`) already reaches
         // the weekday through the day-picker skip above.
         o < hi
             && (with_lowercase(token(o), |w| {
-                matches!(compose_es_accents(w).as_ref(), "ahora" | "anteayer" | "antier" | "anoche" | "ayer" | "hoy" | "mañana")
+                matches!(compose_es_accents(w).as_ref(), "ahora" | "anteayer" | "antier" | "ayer" | "hoy" | "mañana")
                     || is_es_weekday(w)
                     || crate::lang_model::is_es_day_number(w)
                     || w == "pasado" && o + 1 < hi && with_lowercase(token(o + 1), |w| compose_es_accents(w) == "mañana")

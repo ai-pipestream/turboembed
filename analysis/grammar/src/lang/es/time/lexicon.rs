@@ -243,7 +243,7 @@ pub const ENTRIES: &[Entry] = &[
     // Relative day words, by offset from today: `antier` reads the same
     // as `anteayer`, and `anoche` is yesterday carrying the night's
     // LAST_NIGHT flags. The query layer anchors its moved-day ranges on
-    // this same set of DAYWORDs.
+    // the whole-day words of this set, not on `anoche`.
     e("hoy", DAYWORD, 0, 0),
     e("mañana", DAYWORD, 1, 0),
     e("ayer", DAYWORD, -1, 0),
