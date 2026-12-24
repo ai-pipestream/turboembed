@@ -370,6 +370,52 @@ fn a_spelled_cap_and_a_two_unit_length_keep_their_range() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// A cap or a window head before a length that `after` would move
+/// keeps the length and the range from the anchor day, in a query as
+/// in a document: the Dutch caps, as `at most` and `como máximo` do,
+/// and `within` over a vague amount.
+#[test]
+fn a_cap_or_a_window_head_before_an_after_move_keeps_its_range() {
+    use QueryComparisonOp::{Gte, Lte};
+    let (today, _tomorrow, day_after, friday_end) = DAYS;
+    let cap = |surface: &str| (surface.to_owned(), Lte, None, None);
+    let mut failures = Vec::new();
+    for head in ["maximaal", "hooguit", "hoogstens"] {
+        let length = format!("{head} 3 uur");
+        check(
+            &mut failures,
+            "nl",
+            &format!("{length} na vandaag tot morgen"),
+            vec![cap(&length), range("vandaag tot morgen", today, day_after)],
+            "",
+            vec![&length, "vandaag tot morgen"],
+            "",
+        );
+    }
+    check(
+        &mut failures,
+        "nl",
+        "hooguit een paar uur na vandaag tot vrijdag",
+        vec![cap("hooguit een paar uur"), range("vandaag tot vrijdag", today, friday_end)],
+        "",
+        vec!["hooguit een paar uur", "vandaag tot vrijdag"],
+        "",
+    );
+    check(
+        &mut failures,
+        "en",
+        "within a couple of hours after today to Friday",
+        vec![
+            range("within a couple of hours", today, "2026-07-14T02:00:00"),
+            ("after today to Friday".to_owned(), Gte, Some(at(friday_end)), None),
+        ],
+        "",
+        vec!["within a couple of hours", "today to Friday"],
+        "",
+    );
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 /// Opening hours whose first clock carries minutes keep the clock
 /// range and the day range after it, as on main: the minutes of
 /// `9:00` and the Spanish `a` before `17` are no parts of a length,

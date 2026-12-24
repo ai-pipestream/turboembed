@@ -413,3 +413,49 @@ fn a_cap_keeps_a_vague_amount_with_its_article() {
         assert_eq!(got, want, "{text}");
     }
 }
+
+/// Every cap of the shared table keeps the range from the anchor day,
+/// as `at most` and `como máximo` do: the Dutch caps and `a maximum
+/// of`. So does a window head over a vague amount, whose move must not
+/// start behind the article and leave `within a` unread.
+#[test]
+fn a_cap_or_a_window_head_keeps_the_range_after_its_length() {
+    for (annotator, text, want) in [
+        (TimeAnnotator::dutch(), "maximaal 3 uur na vandaag tot morgen", ["maximaal 3 uur", "vandaag tot morgen"]),
+        (TimeAnnotator::dutch(), "hoogstens 3 uur na vandaag tot morgen", ["hoogstens 3 uur", "vandaag tot morgen"]),
+        (
+            TimeAnnotator::dutch(),
+            "hooguit een paar uur na vandaag tot vrijdag",
+            ["hooguit een paar uur", "vandaag tot vrijdag"],
+        ),
+        (
+            TimeAnnotator::english(),
+            "a maximum of 3 hours after today to Friday",
+            ["a maximum of 3 hours", "today to Friday"],
+        ),
+        (
+            TimeAnnotator::english(),
+            "a maximum of a couple of hours after today to Friday",
+            ["a maximum of a couple of hours", "today to Friday"],
+        ),
+        (
+            TimeAnnotator::english(),
+            "within a couple of hours after today to Friday",
+            ["within a couple of hours", "today to Friday"],
+        ),
+        (
+            TimeAnnotator::english(),
+            "within a few hours after today to Friday",
+            ["within a few hours", "today to Friday"],
+        ),
+    ] {
+        let got: Vec<String> = mentions(&annotator, text).into_iter().map(|(surface, _)| surface).collect();
+        assert_eq!(got, want, "{text}");
+    }
+    // The bare length still moves: the heads above are what keeps the range.
+    let bare: Vec<String> = mentions(&TimeAnnotator::dutch(), "3 uur na vandaag tot morgen")
+        .into_iter()
+        .map(|(surface, _)| surface)
+        .collect();
+    assert_eq!(bare, ["3 uur na vandaag", "tot morgen"]);
+}

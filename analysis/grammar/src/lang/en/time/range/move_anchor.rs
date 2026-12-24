@@ -170,14 +170,18 @@ fn gives_way_to_range(c: &Ctx<'_>) -> bool {
 }
 
 /// Whether the match starts inside a vague amount under a head, behind
-/// its article: `few hours after 5pm` of `up to a few hours after 5pm`.
-/// The head takes the whole amount and leaves the move unread, so the
-/// rest of it is no move either, or the head would be lost.
+/// its article: `few hours after 5pm` of `up to a few hours after 5pm`,
+/// `couple of hours after today` of `within a couple of hours after
+/// today to Friday`. The head takes the whole amount and leaves the
+/// move unread, so the rest of it is no move either, or the head would
+/// be lost.
 pub(super) fn leaves_its_article(c: &Ctx<'_>) -> bool {
     matches!(c.word(c.start), "few" | "couple" | "paar" | "par")
         && c.before().filter(|&b| matches!(c.word(b), "a" | "een" | "un")).is_some_and(|article| {
             let lead = head_words(&Ctx { start: article, ..*c });
-            matches!(lead.last(), Some(&("than" | "dan" | "de"))) || comparison_cue(&lead).is_some()
+            matches!(lead.last(), Some(&("than" | "dan" | "de")))
+                || comparison_cue(&lead).is_some()
+                || length_stands_alone(c, article)
         })
 }
 
@@ -292,7 +296,10 @@ pub(super) fn starts_at_move_anchor(c: &Ctx<'_>, a: &Value) -> bool {
     }
     // A comparison head before the length (`más de 3 días después
     // del lunes hasta el viernes`) keeps the length as a duration
-    // beside the range from the anchor day, as it always has.
+    // beside the range from the anchor day, as it always has. The
+    // heads of the shared table count too, so `a maximum of` and the
+    // Dutch caps (`maximaal`, `hooguit`, `ten minste`) keep it as the
+    // English and Spanish ones do.
     const HEAD_WORDS: &[&str] = &[
         "de", "than", "dan", "more", "less", "fewer", "lower", "higher", "greater", "under", "below", "over", "above",
         "least", "most", "mas", "menos", "minimo", "maximo", "meer", "minder", "langer", "korter",
@@ -301,7 +308,9 @@ pub(super) fn starts_at_move_anchor(c: &Ctx<'_>, a: &Value) -> bool {
     while head > 0 && (is_amount_word(c, head - 1) || matches!(c.word(head - 1), "and" | "y" | "en")) {
         head -= 1;
     }
-    if head.checked_sub(1).is_some_and(|h| HEAD_WORDS.contains(&c.word(h))) {
+    if head.checked_sub(1).is_some_and(|h| HEAD_WORDS.contains(&c.word(h)))
+        || comparison_cue(&head_words(&Ctx { start: head, ..*c })).is_some()
+    {
         return false;
     }
     if length_stands_alone(c, head) || (opens_a_range(c.word(relation)) && stands_under_a_word(c, amount)) {
