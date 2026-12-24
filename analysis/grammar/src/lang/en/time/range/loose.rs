@@ -12,7 +12,7 @@ fn approx_bound(c: &Ctx<'_>, v: &Value, relation: Relation) -> Option<Value> {
         return None;
     }
     let TimeValue::Point { point, modifier, clip: false } = tval(c, v)? else { return None };
-    if !modifier.is_none() || super::open_day(point.date) && unit_follows(c) {
+    if !modifier.is_none() || super::open_day(point.date) && (unit_follows(c) || period_follows(c)) {
         return None;
     }
     emit(c, TimeValue::Point { point, modifier: Modifier { relation, portion: Portion::Approx }, clip: false })
@@ -45,6 +45,16 @@ fn unit_follows(c: &Ctx<'_>) -> bool {
             || named(es::SPANISH_TIMES.lexicon(), w, es::UNIT)
             || named(nl::DUTCH_TIMES.lexicon(), w, nl::UNIT)
     })
+}
+
+/// Whether the period the day is counted in comes next: `the 20th` in
+/// `since around the 20th of last month`, `de 20e` in `sinds rond de 20e
+/// van vorige maand`. Alone the day would be the 20th of the running
+/// month, a second bound beside the month named. Each language has its
+/// own word: the Dutch `of` is "or" (`tot rond de 4 of eerder`).
+fn period_follows(c: &Ctx<'_>) -> bool {
+    let of = if (c.start..c.end).any(|i| c.word(i) == "around") { "of" } else { "van" };
+    c.after().is_some_and(|a| c.word(a) == of)
 }
 
 pub(in crate::lang) fn b_before_around(v: &[Value], c: &Ctx<'_>) -> Option<Value> {

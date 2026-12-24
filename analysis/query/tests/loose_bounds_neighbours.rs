@@ -1,7 +1,10 @@
 //! What stands next to a bound said loosely (#3810): a season is bounded
-//! as it is after the exact word, and a number that goes on to its unit
-//! is no day of the month.
+//! as it is after the exact word, a number that goes on to its unit is
+//! no day of the month, and neither is the day of a period named after
+//! it.
 
+use turbo_analysis::ViewId;
+use turbo_grammar::TimeAnnotator;
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
 fn local(s: &str) -> i64 {
@@ -87,4 +90,58 @@ fn a_dutch_clock_after_omstreeks_de_is_not_cut() {
         let (rows, _) = plan("nl", query);
         assert_eq!(rows, [("16:00".to_owned(), QueryComparisonOp::Range, Some(16 * 3_600), Some(16 * 3_600 + 60))]);
     }
+}
+
+/// The words of each mention the document grammar reads in `text`.
+fn mentions(annotator: &TimeAnnotator, text: &str) -> Vec<String> {
+    let times = annotator.find(text, ViewId::SOURCE, DateTime::parse("2026-07-14T00:00"));
+    times.spans.iter().map(|(_, s)| text[s.range()].to_owned()).collect()
+}
+
+/// `the 20th of last month` is a day of that month, which no rule reads
+/// as one date yet. The bound word takes no 20th of the running month
+/// out of it: that would ask for 20 July on and for June at once. The
+/// month stands alone, as it does after the exact word.
+#[test]
+fn the_day_of_a_period_named_after_it_is_no_day_of_this_month() {
+    use QueryComparisonOp::{Gte, Lt, Range};
+    let june = (Range, Some(local("2026-06-01T00:00")), Some(local("2026-07-01T00:00")));
+    for bound in ["since", "from", "until", "till", "by", "before", "after"] {
+        for day in ["the 20th", "the 20", "the twentieth"] {
+            let query = format!("{bound} around {day} of last month");
+            let (rows, free) = plan("en", &query);
+            assert_eq!(rows, [("last month".to_owned(), june.0, june.1, june.2)], "{query}");
+            assert!(free.contains("around"), "{query}: {free}");
+        }
+    }
+    for bound in ["sinds", "vanaf", "tot", "uiterlijk", "voor", "na"] {
+        for about in ["rond", "omstreeks"] {
+            for day in ["de 20e", "de 20", "de twintigste"] {
+                let query = format!("{bound} {about} {day} van vorige maand");
+                let (rows, free) = plan("nl", &query);
+                assert_eq!(rows, [("vorige maand".to_owned(), june.0, june.1, june.2)], "{query}");
+                assert!(free.contains(about), "{query}: {free}");
+            }
+        }
+    }
+    let august = (Some(local("2026-08-01T00:00")), Some(local("2026-09-01T00:00")));
+    let (rows, _) = plan("nl", "uiterlijk rond de 15e van volgende maand");
+    assert_eq!(rows, [("volgende maand".to_owned(), Range, august.0, august.1)]);
+    assert_eq!(mentions(&TimeAnnotator::english(), "open since around the 20th of last month"), ["last month"]);
+    assert_eq!(mentions(&TimeAnnotator::dutch(), "open sinds rond de 20e van vorige maand"), ["vorige maand"]);
+    // With its month the day is a day, and the bound holds. So it does
+    // where the month follows with no `of`, and where nothing follows.
+    for (language, query, op, start, end) in [
+        ("en", "since around the 20th of July", Gte, Some("2026-07-20T00:00"), None),
+        ("en", "since around the 20th last month", Gte, Some("2026-06-20T00:00"), None),
+        ("en", "since around the 20th", Gte, Some("2026-07-20T00:00"), None),
+        ("nl", "tot rond de 20e van juli", Lt, None, Some("2026-07-21T00:00")),
+        ("nl", "tot rond de 20e", Lt, None, Some("2026-07-21T00:00")),
+    ] {
+        let row = (query.to_owned(), op, start.map(local), end.map(local));
+        assert_eq!(plan(language, query).0, [row], "{query}");
+    }
+    // The Dutch `of` is "or" and names no period.
+    let fourth = ("tot rond de 4".to_owned(), Lt, None, Some(local("2026-08-05T00:00")));
+    assert_eq!(plan("nl", "tot rond de 4 of eerder"), (vec![fourth], "eerder".to_owned()));
 }
