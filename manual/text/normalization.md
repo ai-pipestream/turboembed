@@ -48,7 +48,8 @@ step, and the second one lists all 21 changes.
 ## Why the search finds nothing
 
 Jules Verne wrote *Around the World in Eighty Days* in French, and this
-is the telegram from its fifth chapter. In English it says:
+is the telegram from chapter 5 of [the original](https://www.gutenberg.org/ebooks/800).
+In our translation it says:
 
 > Suez to London. Rowan, commissioner of police, central office,
 > Scotland Yard. I am following the bank robber, Phileas Fogg. Send a
