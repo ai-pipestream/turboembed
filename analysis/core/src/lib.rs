@@ -20,6 +20,7 @@ pub mod alternatives;
 pub mod analyzer;
 pub mod annotate;
 pub mod bytes;
+mod contain;
 pub mod corpus_idf;
 pub mod doc;
 pub mod error;
@@ -51,6 +52,7 @@ pub use analyzer::{
 };
 pub use annotate::{Annotator, Bound, Locality, Placed, Refs, Step};
 pub use bytes::{DecodeBuilder, MAX_SOURCE_LEN, SourceBytes, SourceError};
+pub use contain::panic_is_contained;
 pub use corpus_idf::{CORPUS_IDF_MAGIC, CorpusIdf};
 pub use doc::{
     ContentDigest, Document, DuplicateLayerPolicy, InputSnapshotDigest, LayerStatus, PROCESSING_CONFIG_DIGEST_RULE,

@@ -9,6 +9,7 @@
 import { fromBinary, type DescMessage, type DescMethod, type MessageShape } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { base, token } from "./rpc.js";
+import { current } from "./frames.js";
 
 /** Called as the body goes out: bytes sent so far, of how many. */
 export type Sent = (sent: number, total: number) => void;
@@ -60,7 +61,7 @@ function refusal(http: number, header: (name: string) => string | null): Connect
     // Left as sent.
   }
   if (http === 415) message = "the demo wants application/octet-stream";
-  if (http === 413) message = `${message} (HTTP 413: over the 2 GiB cap)`;
+  if (http === 413) message = `${message} (HTTP 413: over the ${current().uploadBytes} byte cap)`;
   const meta = new Headers();
   for (const k of ["turbo-code", "turbo-field"]) {
     const v = header(k);

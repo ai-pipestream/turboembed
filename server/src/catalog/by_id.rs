@@ -2,7 +2,7 @@
 //! by id). The id is a zoo encoder bundle (`TYPE_ENCODER_BUNDLE`) or a
 //! catalogue recipe (bundle/src/catalogue.rs), by its zoo id, its model
 //! id (`BAAI/bge-small-en-v1.5`) or that id's last component, or by its
-//! zoo id alone a bundle of heads the trainer assembled ([`holds_bundle`]).
+//! zoo id alone a bundle of heads the trainer assembled (`holds_bundle`).
 //! A zoo bundle is fetched into the zoo's cache as InstallModel fetches it, each
 //! file checked by size, SHA-256 and SHA-512 (docs/zoo.md, Fetch rules).
 //! For a redistributable static recipe the server checks `--catalog-store`
@@ -37,7 +37,7 @@ use crate::config::{ModelById, ModelConfig};
 #[derive(Debug)]
 pub enum Found<'a> {
     /// A zoo encoder bundle, or a bundle of heads listed as an analysis
-    /// artifact ([`holds_bundle`]).
+    /// artifact (`holds_bundle`).
     Bundle(&'a Artifact),
     /// A catalogue recipe: its model id and its text.
     Recipe(&'a str, &'a str),
@@ -100,12 +100,13 @@ impl ById<'_> {
     /// A zoo encoder bundle, through the zoo's own fetch: the licence check,
     /// then every file from the cache or the catalog's transport, verified.
     fn zoo_bundle(&self, a: &Artifact) -> Result<PathBuf, String> {
-        self.admit(a.id.as_str(), &a.licences_to_accept(Policy::default()), None)?;
+        let target = a.reference().to_string();
+        self.admit(&target, &a.licences_to_accept(Policy::default()), None)?;
         let anyone: UserId = "turbo-kserve".parse()?;
         let user = self.user.as_ref().unwrap_or(&anyone);
         let index = (*self.catalog.index).clone();
         let zoo = Zoo::new(index, self.catalog.cache(), Policy::default(), &*self.catalog.transport);
-        let fetched = zoo.fetch_with(a.id.as_str(), user, || self.catalog.acceptances()).map_err(|e| e.to_string())?;
+        let fetched = zoo.fetch_with(&target, user, || self.catalog.acceptances()).map_err(|e| e.to_string())?;
         Ok(fetched.dir)
     }
 
@@ -154,17 +155,31 @@ impl ById<'_> {
 /// models of that last component, or two zoo bundles of one model, are
 /// refused by name. A zoo artifact of that id that is not an encoder
 /// bundle is served when no model is named by it and it holds a bundle
-/// ([`holds_bundle`]), and refused otherwise; an id the index
+/// (`holds_bundle`), and refused otherwise; an id the index
 /// refuses is refused naming its licences. An id naming nothing is not
 /// repeated: it may be text pasted into the wrong flag (config/refused.rs).
 pub fn find<'a>(id: &str, index: &'a Index, recipes: &[(&'a str, &'a str)]) -> Result<Found<'a>, String> {
+    let known_base = || id.split_once('@').is_some_and(|(base, _)| !base.contains('@') && index.get(base).is_ok());
     let other = match index.get(id) {
         Ok(a) if a.model_type == ModelType::EncoderBundle => return Ok(Found::Bundle(a)),
         Ok(a) => Some(a),
         Err(e @ turbo_zoo::ZooError::Refused { .. }) => return Err(e.to_string()),
+        Err(e @ turbo_zoo::ZooError::InvalidReference(_)) => {
+            if known_base() {
+                return Err(e.to_string());
+            }
+            return Err(format!("--model id ({} bytes, not shown) is not a valid zoo artifact reference", id.len()));
+        }
+        Err(e @ turbo_zoo::ZooError::NotFound(_)) => {
+            if known_base() {
+                return Err(e.to_string());
+            }
+            None
+        }
         Err(_) => None,
     };
-    let bundles: Vec<&'a Artifact> = index.list().iter().filter(|a| a.model_type == ModelType::EncoderBundle).collect();
+    let bundles: Vec<&'a Artifact> =
+        index.latest().iter().filter(|a| a.model_type == ModelType::EncoderBundle).collect();
     let model_of = |a: &'a Artifact| a.bundle.as_ref().map_or("", |b| b.model.as_str());
     let mut names: Vec<&'a str> = bundles.iter().map(|a| model_of(a)).chain(recipes.iter().map(|(m, _)| *m)).collect();
     names.retain(|m| *m == id || m.rsplit('/').next() == Some(id));

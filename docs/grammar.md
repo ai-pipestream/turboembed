@@ -682,11 +682,44 @@ where they choose a reading:
   day written out does: `2 weeks starting march` is 2026-03-01 to 03-15,
   in the reference's year, as `2 weeks starting march 1` is, and `30
   minutes starting march` is 2027-03-01 00:00 to 00:30, the next March
-  1, as `30 minutes starting march 1` is. A season or fiscal year has no dates to start on,
-  so the rule is refused and `2 weeks starting FY2027` reads as `2 weeks`
-  and `starting FY2027`. A season's year stays in the query text:
-  `summer 2020`, `verano de 2020` and `zomer van 2020` do not filter
-  on all of 2020, regardless of the default language.
+  1, as `30 minutes starting march 1` is. A length never starts on a
+  season or a fiscal year, so the rule is refused and each part reads on
+  its own: in a query `2 weeks starting FY2027` filters on `2 weeks` and
+  leaves `starting FY2027` in the free text, and `2 weeks starting summer
+  2027` filters on `2 weeks` and on `starting summer 2027`, from
+  2027-06-01. `more than`, `at least` and `less than` before the length
+  bound the length there.
+- A season with an explicit or reference-resolved year is a bounded
+  filter with the documented convention: meteorological
+  Northern-hemisphere seasons, spring March 1 to June 1, summer June 1
+  to September 1, fall September 1 to December 1, and winter December 1
+  to March 1 of the next year. With today 2026-07-14, `summer 2026`,
+  `this summer` and Spanish `verano de 2026` filter on 2026-06-01 to
+  2026-09-01 and `fall 2025` on 2025-09-01 to 2025-12-01, each as one
+  range over the whole phrase; `from summer 2025 to fall 2025` is one
+  range, 2025-06-01 to 2025-12-01: a query takes in the last season a
+  range names, as `from 2015 to 2018` takes in 2018, and the document
+  grammar ends at its first day, 2025-09-01, as it does for every
+  period. `winter 2025-2026`, `winter 2025/26` and Spanish `invierno de
+  2025-2026` are one winter, 2025-12-01 to 2026-03-01; `winter 2025 to
+  2026` stays a range. `this winter` in January or February is the winter
+  that began the December before, and `last winter` and `next winter`
+  count from it. `coming`, `upcoming` and `past` (Dutch `komende`,
+  `aankomende`, `afgelopen`) name the nearest season, which the grammar
+  does not date, so they stay free text. A relation takes the season after
+  its article: Dutch `na de zomer van 2025` starts on 2025-09-01, and
+  `through the next summer` and Dutch `tot en met de volgende zomer` end
+  before 2027-09-01. `the day after summer 2025` is 2025-09-01. A part of
+  a season, such as `early summer 2026`, has no documented dates and stays
+  unresolved, and so does a range that starts or ends on one: `from late
+  summer 2025 to early fall 2025` stays free text. A season filters on its
+  own months, never on all of its year: `summer 2020`, `verano de 2020`
+  and `zomer van 2020` do not filter on all of 2020, regardless of the
+  default language, and the season's own year adds no year filter: `zomer
+  2019, reports 2020` binds the `zomer 2019` season under a Dutch default
+  and 2020, never 2019. A bare `summer` with no year stays unresolved and its
+  words stay in the free text, and so does a fiscal or school year such
+  as `FY2026`: the grammar bounds no fiscal year and pins none.
 - A fraction of a day or a week in `less than`, `no less than`, `more
   than` or a cue head (`under`, `below`, `fewer than`, `at most`, `at
   least`, `over` and their kin) `N after` or `before <day>` is that
@@ -760,11 +793,23 @@ where they choose a reading:
   moves no day (`36 hours after today` reads one filter over the whole
   phrase). A weekday next to a fraction stays its own mention
   (`Sunday 1.5 days after today` is Sunday and 12:00 on 2026-07-15), as
-  it does next to `36 hours`. Such a fraction bounds no range of days
-  either: `between Monday and 1.5 days after today` and `entre el lunes
-  y 1,5 días después de hoy` read Monday and 12:00 on 2026-07-15 on
-  their own, where `between Monday and 2 days after today` is the days
-  from 2026-07-13 to 2026-07-16. A strict upper head (`under`, `below`,
+  it does next to `36 hours`. Such a fraction bounds a range of days
+  at the instant it lands on: `between Monday and 1.5 days after today`
+  and `entre el lunes y 1,5 días después de hoy` run from 2026-07-13
+  to the end of that hour, 2026-07-15 13:00, where `between Monday and
+  2 days after today` is the days from 2026-07-13 to 2026-07-16. A
+  second bound named at the start of a day ends at that midnight:
+  `between 1.5 days after today and the start of Friday` ends
+  2026-07-17 00:00, while `Friday` alone includes its whole day. An
+  inverted candidate (`between tomorrow and 0.5 days after today`)
+  reads as its two mentions on their own instead, and `now` never
+  bounds such a range. Nor does the range form where its second bound
+  only opens a longer time: a clock or a part of the day in any of the
+  languages (`... después de hoy por la mañana`, `... en vandaag 's
+  ochtends`, `between 1.5 days ago and today at noon`), a comparison
+  after it (`... or later`) or a range of its own (`... and Friday to
+  Sunday`). That longer reading stands whole and the first bound reads
+  on its own. A strict upper head (`under`, `below`,
   `fewer than`) on such a fraction reads the window `less than` reads
   from now: `in under 1.5 days` and `under 1.5 days from now` run from
   now to 12:00 on 2026-07-15, and `under 1.5 days ago` from 12:00 on
@@ -1457,7 +1502,19 @@ where they choose a reading:
   `paasweekend` is not read. In a query with the English or Spanish
   profile, a weekend named with `day` or `día` that the grammar does
   not know as a holiday (`presidents day weekend`, `fin de semana del
-  día de la madre`) leaves no weekend filter.
+  día de la madre`) leaves no weekend filter. Neither does a Spanish
+  weekend before `de la` and a name the grammar reads no holiday from
+  (`el fin de semana de la madre`, `fin de semana de la
+  independencia`), while `fin de semana de la semana santa` reads Holy
+  Week alone. A relative week after `de la` names its weekend in one
+  mention: `el fin de semana de la semana que viene` and `el fin de
+  semana de la próxima semana` are that week's Saturday through Monday
+  (2026-07-25 to 2026-07-27 for a 2026-07-14 reference), never the
+  reference's own weekend beside the week. A week that what follows
+  places or names (`la última semana de agosto`, `la semana anterior a
+  la boda`, `la semana grande`) names no weekend, and a relative word
+  before the weekend keeps its own reading (`este fin de semana de la
+  semana que viene` is this weekend, and next week).
 - `every other Friday` and `every second Thursday` are sets with the
   weekday's value (`XXXX-WXX-5`), as Recognizers-Text writes them;
   `every other day` and `every second week` double the unit (`P2D`).
@@ -1660,7 +1717,13 @@ readings of their own are Dutch:
   Each bound of `.. tot ..`, `van .. tot ..` and `tussen .. en ..` may
   take `de` or `het` before a relative period: `van de vorige week tot de
   volgende week` and `de vorige week tot de volgende week` are one range
-  each, as without the articles.
+  each, as without the articles. A relation takes the same period after
+  its article: `tegen de volgende week`, `uiterlijk de volgende week`,
+  `later dan de vorige week` and `rond de vorige maand` read as `tegen
+  volgende week` and the others do without it, and a query reads `tot en
+  met de volgende week` as `tot en met volgende week`. `voor` takes only a
+  numbered one (`voor de week 31`): `voor de komende week` is "for the
+  coming week".
 
 Like the English and Spanish keeps, the Dutch context checks drop a
 candidate that spans a web-address chunk the lexer skipped, so

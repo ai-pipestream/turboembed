@@ -463,9 +463,10 @@ fn niet_does_not_negate_english_or_spanish_bounds() {
         (&en, "en", "niet more than 3 days ago", Lt, "more than 3 days ago", "niet"),
         (&es, "es", "niet antes de mañana", Lt, "antes de mañana", "niet"),
         (&es, "es", "niet antes de las 3pm", Lt, "antes de las 3pm", "niet"),
-        // In the `nl` profile `niet` is a stopword, so it drops from free text;
-        // the English bound still keeps its unnegated op and surface.
-        (&nl, "nl", "niet before 3pm", Lt, "before 3pm", ""),
+        // In the `nl` profile `niet` is a stopword, but a stray `niet` no
+        // negated comparison read stays in the free text (`#4238`); the
+        // English bound still keeps its unnegated op and surface.
+        (&nl, "nl", "niet before 3pm", Lt, "before 3pm", "niet"),
     ];
     for (analyzer, lang, query, want_op, want_surface, want_free) in cases {
         let plan = analyzer.analyze(query).unwrap();

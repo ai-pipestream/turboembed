@@ -170,7 +170,7 @@ fn between(
     if !start.shift.is_zero() || !end.shift.is_zero() {
         return moved_days::moved_day_range(start, se, end, ee, now)
             .or_else(|| clock_range(start, end, now))
-            .or_else(|| moved_instants::moved_instant_range(start, end, now));
+            .or_else(|| moved_instants::instant_range(start, se, end, ee, now));
     }
     if let (Some(cs), Some(ce)) = (date_choice(start, now), date_choice(end, now)) {
         let gs = if start.time == TimeOfDay::Now { TimeGrain::Day } else { start.date.grain()? };
@@ -181,7 +181,9 @@ fn between(
 }
 
 fn date_range(cs: &Choice, se: Edge, gs: TimeGrain, ce: &Choice, ee: Edge, ge: TimeGrain) -> Option<Vec<Moment>> {
-    if cs.past.span.is_none() || ce.past.span.is_none() {
+    // A part of a season (`late summer 2025`) has no documented dates.
+    let undated = |g: TimeGrain, edge: Edge| g == TimeGrain::Season && edge != Edge::Start;
+    if cs.past.span.is_none() || ce.past.span.is_none() || undated(gs, se) || undated(ge, ee) {
         let (DateTimex::Date(ds), DateTimex::Date(de)) = (cs.past.timex, ce.past.timex) else { return None };
         let timex = Timex::UnresolvedRange(
             TimexPoint { date: ds, time: TimexTime::None },

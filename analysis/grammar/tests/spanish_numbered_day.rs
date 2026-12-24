@@ -80,3 +80,32 @@ fn a_bound_on_del_dia_needs_its_month() {
         assert_eq!(rows, expected, "{text}");
     }
 }
+
+/// `primero` is how Spanish writes the first of a month, so `el día
+/// primero` is `el día 1`: one day, never `el día` as today with
+/// `primero` left over.
+#[test]
+fn el_dia_primero_is_the_first_of_the_month() {
+    let day = |s| DateTime::parse(s).map(DateTime::local_seconds);
+    let (august, may) = (day("2026-08-01T00:00"), day("2027-05-01T00:00"));
+    for (mode, annotator) in [("document", TimeAnnotator::spanish()), ("query", TimeAnnotator::spanish_for_queries())] {
+        for (text, span, timex, start) in [
+            ("el día primero", "el día primero", "XXXX-XX-01", august),
+            ("el día 1", "el día 1", "XXXX-XX-01", august),
+            ("el dia primero", "el dia primero", "XXXX-XX-01", august),
+            ("EL DÍA PRIMERO", "EL DÍA PRIMERO", "XXXX-XX-01", august),
+            ("del día primero", "del día primero", "XXXX-XX-01", august),
+            ("reunión el día primero", "el día primero", "XXXX-XX-01", august),
+            ("el día primero de mayo", "el día primero de mayo", "XXXX-05-01", may),
+        ] {
+            let times = annotator.find(text, ViewId::SOURCE, DateTime::parse("2026-07-14T12:00"));
+            let rows: Vec<_> = times
+                .spans
+                .iter()
+                .map(|(i, s)| (&text[s.range()], times.get(i)))
+                .map(|(surface, m)| (surface, m.kind, m.timex, m.start))
+                .collect();
+            assert_eq!(rows, [(span, TimeKind::Date, timex, start)], "{mode} {text}");
+        }
+    }
+}
