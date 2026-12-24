@@ -33,6 +33,7 @@ Every change reaches main through `develop`.
 - A pull request targets `develop` and starts as a draft. A draft is open for review, and a reviewer may push fixes to it after first commenting on the pull request that they are working on it.
 - A pull request into `develop`, draft or ready, runs only the compile check (`.github/workflows/compile.yml`). A draft into main runs no CI.
 - Marked ready for review, a pull request is merged into `develop`. It is reviewed there, as merged: its verdicts name the `develop` commit that holds it and go on the pull request. It needs two `PASS` verdicts, or three for a complex change, under the reviewer rules below.
+- A pull request from a fork is reviewed before it merges: it gets its `PASS` verdicts on its own head first. Code on `develop` runs on the self-hosted runners, which a fork's pull request never reaches by itself.
 - Each push to `develop` runs the full CI suite, every Linux, macOS and Windows lane of `.github/workflows/ci.yml` (`.github/workflows/develop.yml` starts it). Only one such run goes at a time; a newer push replaces a run still waiting.
 - When one pull request breaks `develop` (its full run fails, or a `BLOCK` on it is not fixed at once), revert its merge on `develop` with an ordinary revert commit and reopen the work as a new pull request. The rest of `develop` carries on.
 - What a review finds is fixed in the same work, on the pull request or on `develop`, not moved to a follow-up issue.
