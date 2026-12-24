@@ -358,7 +358,8 @@ pub(crate) fn finish_head(
 }
 
 /// The end of a Spanish clock bound with the hour unit said after it:
-/// `más tarde de las 20 h`, `antes de las 19 horas`. The grammar's span
+/// `más tarde de las 20 h`, `antes de las 19 horas`, `antes de las 19:30
+/// horas`. The grammar's span
 /// stops at the hour, and the unit is still the clock's own word, not a
 /// search term. `end` is where the mention ends; the result is the end of
 /// the unit, or `end` when no unit of that hour follows on the line.
@@ -367,13 +368,15 @@ pub(crate) fn bound_unit_end(text: &str, starts: &[u32], ends: &[u32], end: u32)
     if unit < 2 || unit >= starts.len() || ends[unit - 1] != end {
         return end;
     }
-    let hour = token_at(text, starts, ends, unit - 1);
-    let article = token_is(text, starts, ends, unit - 2, "las") || token_is(text, starts, ends, unit - 2, "la");
+    // The clock's own tokens: `19`, or `19:30` however the colon splits.
+    let figure = |k: usize| token_at(text, starts, ends, k).bytes().all(|b| b.is_ascii_digit() || b == b':');
+    let mut first = unit - 1;
+    while first > 1 && unit - first < 5 && figure(first - 1) && ends[first - 1] + 1 >= starts[first] {
+        first -= 1;
+    }
+    let hour = token_at(text, starts, ends, first);
+    let article = first >= 1 && ["las", "la"].iter().any(|a| token_is(text, starts, ends, first - 1, a));
     let said = ["h", "hora", "horas"].iter().any(|u| token_is(text, starts, ends, unit, u));
     let same_line = text[end as usize..starts[unit] as usize].chars().all(|c| c == ' ' || c == '\t' || c == '\u{a0}');
-    if article && said && same_line && !hour.is_empty() && hour.bytes().all(|b| b.is_ascii_digit()) {
-        ends[unit]
-    } else {
-        end
-    }
+    if article && said && same_line && !hour.is_empty() && figure(first) && figure(unit - 1) { ends[unit] } else { end }
 }

@@ -527,7 +527,7 @@ impl QueryTimeAnnotator {
             let keep = |m: &mut TimeMention<'_>, from: u32| {
                 let (start, mut end) = (m.span.start + from, m.span.end + from);
                 if self.is_spanish
-                    && m.grain == TimeGrain::Hour
+                    && matches!(m.grain, TimeGrain::Hour | TimeGrain::Minute)
                     && m.modifier.relation != turbo_analysis_layers::Relation::None
                 {
                     end = crate::clock_window::tail::bound_unit_end(text, starts, ends, end);

@@ -37,6 +37,10 @@ fn the_unit_after_a_clock_bound_is_in_the_filter() {
         ("desde las 8 h", "desde las 8 h", Gte, Some(28800), None, ""),
         ("hasta las 14 horas", "hasta las 14 horas", Lt, None, Some(50400), ""),
         ("tren hasta la 1 hora", "hasta la 1 hora", Lt, None, Some(3600), "tren"),
+        // A clock with its minutes takes the unit in as well.
+        ("antes de las 19:30 horas", "antes de las 19:30 horas", Lt, None, Some(70200), ""),
+        ("antes de las 19:30 h", "antes de las 19:30 h", Lt, None, Some(70200), ""),
+        ("vuelos desde las 8:15 horas", "desde las 8:15 horas", Gte, Some(29700), None, "vuelos"),
     ] {
         let (rows, free) = plan(query);
         assert_eq!(rows, [(surface.to_owned(), op, start, end)], "{query}");
