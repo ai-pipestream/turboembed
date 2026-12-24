@@ -495,8 +495,18 @@ pub(super) fn filter_bounds(m: &TimeMention<'_>) -> (Option<i64>, Option<i64>, b
     };
     // A clock, `now` or a clock moved by days; not the start of a period.
     let at_a_clock = !stretch_edge && after_an_instant(m) && m.modifier.portion != Portion::Start;
+    // `<=` before the start or middle of a period is bound at the start
+    // of that portion, an instant, and takes it in: the upper mirror of
+    // `after` there, which leaves the same instant out.
+    let until_portion_start =
+        m.modifier.relation == Relation::Until && matches!(m.modifier.portion, Portion::Start | Portion::Mid);
     let up_to_now = m.modifier.relation == Relation::After && m.start.is_some() && m.end.is_some();
-    (start, end, start_inclusive, at_a_clock && (m.modifier.relation == Relation::Until || up_to_now))
+    (
+        start,
+        end,
+        start_inclusive,
+        (at_a_clock || until_portion_start) && (m.modifier.relation == Relation::Until || up_to_now),
+    )
 }
 
 /// Whether an `after` row is bound at an instant, which `after` leaves

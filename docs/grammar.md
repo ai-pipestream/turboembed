@@ -387,8 +387,13 @@ where they choose a reading:
   A standalone query such as `> 2016` still compares the year.
 - In English and Spanish, `<` and `>` exclude the named time. For
   example, `< 2016` ends at the start of 2016 and `> 2016` starts at the
-  start of 2017. Use `<=` or `>=` to include the named time. A sign
-  glued after another operator sign (`->`, `=>`, `<>`, `!>`) compares
+  start of 2017. Use `<=` or `>=` to include the named time. A portion
+  reads the same way: `<= the start of july` and `<= the middle of
+  tomorrow` include the portion's start instant, which `< the start of
+  july` and `until the middle of tomorrow` end before, while `<= the end
+  of july` ends before august, as `until the end of july` does. A
+  sign glued after another operator sign (`->`, `=>`, `<>`, `!>`)
+  compares
   nothing: `2015 -> 2016` is two years. `TimeAnnotator` version 41
   marks this reading.
 - In English, Spanish and Dutch, a sign before an extended calendar

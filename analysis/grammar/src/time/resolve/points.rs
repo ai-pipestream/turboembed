@@ -441,7 +441,17 @@ pub(super) fn modify(
             Relation::Before => Span::Range(None, Some(if portion == Portion::End { pe } else { ps })),
             Relation::After => Span::Range(Some(if portion == Portion::Start { ps } else { pe }), None),
             Relation::Since => Span::Range(Some(ps), None),
-            Relation::Until => Span::Range(None, Some(pe)),
+            // `<=` before the start or middle of a period names the start
+            // of that portion, the instant `until` bounds before, which
+            // the inclusive sign takes in. The end of a period and the
+            // whole period keep their exclusive end.
+            Relation::Until => Span::Range(
+                None,
+                Some(match portion {
+                    Portion::Start | Portion::Mid => ps,
+                    _ => pe,
+                }),
+            ),
             _ => return None,
         };
         // Keep the full mention unresolved when the strict window is empty.
