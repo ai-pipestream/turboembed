@@ -129,6 +129,100 @@ fn spaced_negated_prose_and_other_joins_keep_their_readings() {
 }
 
 #[test]
+fn an_unrecognized_joined_than_head_stays_two_readings() {
+    use QueryComparisonOp::{Eq, Gte};
+    let j = "\u{2060}";
+    let b = "\u{feff}";
+    let w = "\u{200b}";
+    // A joined head the cue table and the duration lists do not know
+    // (`sooner`, `rather`, `other` + `than`) keeps both readings the
+    // spaced form keeps: the plain duration beside the day end. Every
+    // invisible separator reads like whitespace; a `no` before the
+    // joined head does not change it. The joined head is not turned
+    // into a comparison: the first reading is the plain `3 days`.
+    for (text, free) in [
+        (format!("sooner{j}than 3 days after the end of the day"), format!("sooner{j}than")),
+        (format!("sooner{b}than 3 days after the end of the day"), format!("sooner{b}than")),
+        (format!("sooner{w}than 3 days after the end of the day"), "sooner".to_owned()),
+        (format!("rather{j}than 3 days after the end of the day"), format!("rather{j}than")),
+        (format!("rather{b}than 3 days after the end of the day"), format!("rather{b}than")),
+        (format!("other{j}than 3 days after the end of the day"), format!("other{j}than")),
+        (format!("no sooner{j}than 3 days after the end of the day"), format!("sooner{j}than")),
+        ("sooner than 3 days after the end of the day".to_owned(), "sooner".to_owned()),
+        ("rather than 3 days after the end of the day".to_owned(), "rather".to_owned()),
+        ("other than 3 days after the end of the day".to_owned(), String::new()),
+        ("no sooner than 3 days after the end of the day".to_owned(), "sooner".to_owned()),
+    ] {
+        let plan = analyzer().analyze(&text).unwrap();
+        let rows: Vec<_> = plan
+            .filters
+            .iter()
+            .filter_map(|f| match &f.payload {
+                StructuredFilterPayload::Temporal(t) => Some((f.surface.clone(), f.comparison, t.duration_ms)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            [("3 days".to_owned(), Eq, Some(259200000)), ("after the end of the day".to_owned(), Gte, None)],
+            "{text}: {rows:?}"
+        );
+        assert_eq!(plan.free_text, free, "{text}");
+    }
+}
+
+#[test]
+fn joined_cue_and_duration_heads_keep_their_accepted_comparisons() {
+    use QueryComparisonOp::{Gt, Lt};
+    let j = "\u{2060}";
+    // Recognized joined heads are unchanged beside the fix: the shared
+    // cue table and the duration lists still own their comparisons, and
+    // their words are consumed by the filter, not left in the free text.
+    for (text, surface, comparison) in [
+        (format!("higher{j}than 3 days after the end of the day"), format!("higher{j}than 3 days"), Gt),
+        (format!("more{j}than 3 days after the end of the day"), format!("more{j}than 3 days"), Gt),
+        (format!("fewer{j}than 3 days after the end of the day"), format!("fewer{j}than 3 days"), Lt),
+    ] {
+        let plan = analyzer().analyze(&text).unwrap();
+        let rows: Vec<_> = plan
+            .filters
+            .iter()
+            .filter_map(|f| match &f.payload {
+                StructuredFilterPayload::Temporal(_) => Some((f.surface.clone(), f.comparison)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(rows.len(), 2, "{text}: {rows:?}");
+        assert_eq!(rows[0], (surface, comparison), "{text}: {rows:?}");
+        assert_eq!(rows[1], ("after the end of the day".to_owned(), QueryComparisonOp::Gte), "{text}: {rows:?}");
+        assert_eq!(plan.free_text, "", "{text}");
+    }
+}
+
+#[test]
+fn the_profile_api_matches_the_one_pass_plan() {
+    let j = "\u{2060}";
+    let profile = turbo_query::QueryAnalysisProfile::builder()
+        .with_default_language("en")
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap();
+    for (text, free) in [
+        (format!("sooner{j}than 3 days after the end of the day"), format!("sooner{j}than")),
+        ("sooner than 3 days after the end of the day".to_owned(), "sooner".to_owned()),
+    ] {
+        let analysis = profile.analyze(&text).unwrap();
+        let rows: Vec<_> = analysis.temporal_filters().map(|(f, t)| (f.surface.clone(), t.duration_ms)).collect();
+        assert_eq!(
+            rows,
+            [("3 days".to_owned(), Some(259200000)), ("after the end of the day".to_owned(), None)],
+            "{text}: {rows:?}"
+        );
+        assert_eq!(analysis.free_text, free, "{text}");
+    }
+}
+
+#[test]
 fn a_joined_negation_keeps_its_polarity_and_source_case() {
     use QueryComparisonOp::{Gte, Lte};
     for join in ["\u{2060}", "\u{feff}"] {

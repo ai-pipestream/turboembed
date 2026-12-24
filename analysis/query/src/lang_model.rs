@@ -379,7 +379,8 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
         return true;
     }
     // Keep words joined by an invisible separator in the window only
-    // when they form a comparison, alone or with a neighbouring word.
+    // when they form a comparison, alone or with a neighbouring word,
+    // or end in the than link the grammar guard reads on its own.
     if tok.contains(crate::one_pass_filters::CUE_SEPARATORS) && crate::one_pass_filters::cue_parts(tok).len() > 1 {
         let before = text.get(..s).unwrap_or_default().split_whitespace().next_back();
         let after = text.get(e..).unwrap_or_default().split_whitespace().next();
