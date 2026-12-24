@@ -5,7 +5,7 @@
 use turbo_analysis_layers::Relation;
 
 use super::modifiers::relate;
-use super::{Ctx, DPOINT, MODED, Rule, TimeOfDay, Value, node, plain, rr, word};
+use super::{Ctx, DPOINT, MODED, Rule, TimeOfDay, Value, node, rr, word};
 use crate::engine::{Dim, Grammar as _, Kind};
 use crate::lang::en::time::{ENGLISH_TIMES, MONTH};
 
@@ -91,7 +91,7 @@ pub(in crate::lang) fn until_first(v: &[Value], c: &Ctx<'_>, heads: &Heads) -> O
     if headed(c, heads) || bounded(c, heads) {
         return None;
     }
-    let instant = matches!(plain(c, &v[0])?.time, TimeOfDay::Clock(_) | TimeOfDay::Now);
+    let instant = matches!(crate::lang::en::time::any_point(c, &v[0])?.0.time, TimeOfDay::Clock(_) | TimeOfDay::Now);
     if instant && c.word(c.end - 1) == "earlier" && c.word(c.end - 2) == "or" {
         return None;
     }

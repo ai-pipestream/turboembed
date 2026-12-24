@@ -116,42 +116,53 @@ fn the_suffix_ends_its_clause_and_yields_to_a_bound_in_front() {
 }
 
 #[test]
-fn a_portion_or_a_range_in_front_stays_whole() {
-    let range = QueryComparisonOp::Range;
-    for (language, query, surface, start, end) in [
-        ("en", "early july or earlier", "early july", "2026-07-01T00:00", "2026-07-16T00:00"),
-        ("en", "mid 2027 or earlier", "mid 2027", "2027-05-01T00:00", "2027-09-01T00:00"),
-        ("en", "mid-2027 or earlier", "mid-2027", "2027-05-01T00:00", "2027-09-01T00:00"),
-        ("en", "the end of july or earlier", "the end of july", "2026-07-16T00:00", "2026-08-01T00:00"),
-        ("en", "july 1 to july 5 or earlier", "july 1 to july 5", "2026-07-01T00:00", "2026-07-06T00:00"),
-        ("en", "monday to friday or earlier", "monday to friday", "2026-07-13T00:00", "2026-07-18T00:00"),
-        ("en", "2010 to 2016 or earlier", "2010 to 2016", "2010-01-01T00:00", "2017-01-01T00:00"),
-        ("nl", "begin juli of eerder", "begin juli", "2026-07-01T00:00", "2026-07-16T00:00"),
-        ("nl", "van 1 juli tot 5 juli of eerder", "van 1 juli tot 5 juli", "2026-07-01T00:00", "2026-07-06T00:00"),
-        ("es", "finales de julio o antes", "finales de julio", "2026-07-16T00:00", "2026-08-01T00:00"),
-        ("es", "del 1 al 5 de julio o anterior", "del 1 al 5 de julio", "2026-07-01T00:00", "2026-07-06T00:00"),
-        // A range that names its month or year once.
-        ("es", "1 al 5 de julio o anterior", "1 al 5 de julio", "2026-07-01T00:00", "2026-07-06T00:00"),
-        ("es", "1-5 de julio o anterior", "1-5 de julio", "2026-07-01T00:00", "2026-07-06T00:00"),
-        ("nl", "1 tot 5 juli of eerder", "1 tot 5 juli", "2026-07-01T00:00", "2026-07-06T00:00"),
-        ("nl", "1-5 juli of eerder", "1-5 juli", "2026-07-01T00:00", "2026-07-06T00:00"),
-        ("nl", "1 t/m 5 juli of eerder", "1 t/m 5 juli", "2026-07-01T00:00", "2026-07-06T00:00"),
-        ("nl", "2010 t/m 2016 of eerder", "2010 t/m 2016", "2010-01-01T00:00", "2017-01-01T00:00"),
-        ("en", "july 1-5, 2016 or earlier", "july 1-5, 2016", "2016-07-01T00:00", "2016-07-06T00:00"),
-        // More portion words.
-        ("en", "later in july or earlier", "later in july", "", ""),
-        ("es", "inicio de 2016 o anterior", "inicio de 2016", "", ""),
-        ("nl", "einde juli of eerder", "einde juli", "", ""),
+fn a_portion_or_a_range_in_front_is_bounded_whole() {
+    // The bound ends where the portion or the range ends, and nothing is
+    // left as a search word: the mirror of `early july or later`.
+    for (language, query, end) in [
+        ("en", "early july or earlier", "2026-07-16T00:00"),
+        ("en", "early july or before", "2026-07-16T00:00"),
+        ("en", "mid 2027 or earlier", "2027-09-01T00:00"),
+        ("en", "mid-2027 or earlier", "2027-09-01T00:00"),
+        ("en", "the end of july or earlier", "2026-08-01T00:00"),
+        ("en", "later in july or earlier", "2026-08-01T00:00"),
+        ("en", "july 1 to july 5 or earlier", "2026-07-06T00:00"),
+        ("en", "july 1 to july 5 and before", "2026-07-06T00:00"),
+        ("en", "monday to friday or earlier", "2026-07-18T00:00"),
+        ("en", "2010 to 2016 or earlier", "2017-01-01T00:00"),
+        ("en", "july 1-5, 2016 or earlier", "2016-07-06T00:00"),
+        ("nl", "begin juli of eerder", "2026-07-16T00:00"),
+        ("nl", "einde juli of eerder", "2026-08-01T00:00"),
+        ("nl", "van 1 juli tot 5 juli of eerder", "2026-07-06T00:00"),
+        ("nl", "1 tot 5 juli of eerder", "2026-07-06T00:00"),
+        ("nl", "1-5 juli of eerder", "2026-07-06T00:00"),
+        ("nl", "1 t/m 5 juli of eerder", "2026-07-06T00:00"),
+        ("nl", "2010 t/m 2016 of eerder", "2017-01-01T00:00"),
+        ("es", "finales de julio o antes", "2026-08-01T00:00"),
+        ("es", "principios de julio o anterior", "2026-07-16T00:00"),
+        ("es", "inicio de 2016 o anterior", ""),
+        ("es", "del 1 al 5 de julio o anterior", "2026-07-06T00:00"),
+        ("es", "1 al 5 de julio o anterior", "2026-07-06T00:00"),
+        ("es", "1-5 de julio o anterior", "2026-07-06T00:00"),
     ] {
         let rows = filters(language, query);
-        if start.is_empty() {
-            // Only the surface and the kind of filter are pinned.
-            assert_eq!(rows.len(), 1, "{query}: {rows:?}");
-            assert_eq!((rows[0].0.as_str(), rows[0].1), (surface, range), "{query}");
-        } else {
-            assert_eq!(rows, [(surface.to_owned(), range, Some(local(start)), Some(local(end)))], "{query}");
+        assert_eq!(rows.len(), 1, "{query}: {rows:?}");
+        assert_eq!((rows[0].0.as_str(), rows[0].1, rows[0].2), (query, QueryComparisonOp::Lt, None), "{query}");
+        if !end.is_empty() {
+            assert_eq!(rows[0].3, Some(local(end)), "{query}");
         }
     }
+    // The start of the range is where it was said to start, so the
+    // mirror still bounds from there.
+    assert_eq!(
+        filters("en", "july 1 to july 5 or later"),
+        [("july 1 to july 5 or later".to_owned(), QueryComparisonOp::Gte, Some(local("2026-07-01T00:00")), None)]
+    );
+    // A verb before `back to` starts no range.
+    assert_eq!(
+        filters("en", "letters dating back to 1950 or earlier"),
+        [("1950 or earlier".to_owned(), QueryComparisonOp::Lt, None, Some(local("1951-01-01T00:00")))]
+    );
     // A full date keeps its bound.
     for (query, end) in [("5 july 2016 or earlier", "2016-07-06T00:00"), ("july 2016 or earlier", "2016-08-01T00:00")] {
         assert_eq!(

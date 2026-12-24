@@ -543,6 +543,12 @@ fn find_directional_suffix(src: &str, toks: &[Span], val_span: Span, time: TimeK
             | ("o", "posterior")
             | ("o" | "y", "después" | "despues" | "despue\u{0301}s") => Some(BoundaryKind::Since),
             ("or", "earlier") if matches!(time, TimeKind::Time | TimeKind::DateTime) => Some(BoundaryKind::Until),
+            // A range the grammar read whole takes the upper bound here.
+            ("or" | "and", "earlier" | "before") | ("o", "anterior" | "antes") | ("of", "eerder")
+                if time == TimeKind::DateRange =>
+            {
+                Some(BoundaryKind::Until)
+            }
             _ => None,
         })
     })?;
