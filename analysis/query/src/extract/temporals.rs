@@ -545,10 +545,14 @@ pub(super) fn filter_bounds(m: &TimeMention<'_>) -> (Option<i64>, Option<i64>, b
     // days); `until` a counted clock window ends at the window's end,
     // which the bound leaves out, as a closed window's did. The end of
     // an instant the bound keeps (`as late as 2026-07-14T15:00`).
+    // `<=` before the start of a period is bound at that start, an
+    // instant, and takes it in: the upper mirror of `after` there, which
+    // leaves the same instant out.
+    let at_a_start = m.modifier.relation == Relation::Until && m.modifier.portion == Portion::Start;
     let end_inclusive = match (m.kind, m.modifier.relation) {
         (TimeKind::Duration, Relation::Until) => true,
-        (TimeKind::DateTimeRange, Relation::Until) => m.duration_ms.is_none() && at_a_clock,
-        _ => at_a_clock && (m.modifier.relation == Relation::Until || up_to_now),
+        (TimeKind::DateTimeRange, Relation::Until) => m.duration_ms.is_none() && (at_a_clock || at_a_start),
+        _ => at_a_start || (at_a_clock && (m.modifier.relation == Relation::Until || up_to_now)),
     };
     (start, end, start_inclusive, end_inclusive)
 }
