@@ -317,7 +317,8 @@ where they choose a reading:
   before it, so the range is a few days and not the year since the
   day's last occurrence. A day already past keeps the coming weekday
   (`from July 1 until Friday`, said in mid July). Spanish joins the
-  same pair into one range: `desde el 20 de julio hasta el viernes`.
+  same pair into one range: `desde el 20 de julio hasta el viernes`,
+  and so does Dutch: `van 20 juli tot vrijdag`.
 - A date with a dot after a full month name (`April. One`) is two
   sentences, and a slash pair after a number or before `of` (`21 1/4`,
   `3/4 of`) is a fraction.
@@ -341,7 +342,9 @@ where they choose a reading:
   de 2026`, `del lunes`, `de la noche`) read as `T24` (the end of that
   day, next day's `00:00`). So they do right after a date on the same
   line: `el lunes a las 24h` and `el 15 de mayo a las 24 horas` are one
-  date and time at the end of that day. `hasta las 24h` and `hasta las 24 horas` are
+  date and time at the end of that day, and so are a date in digits and
+  a weekday with its day (`2026-05-15 a las 24h`, `15/05/2026 a las
+  24h`, `el lunes 20 a las 24h`). `hasta las 24h` and `hasta las 24 horas` are
   that same end of day, and `desde las 9h hasta las 24h` runs from `T09`
   to `T24`. With no date, an end at `T24` is 86400 seconds from midnight
   (the only value past 86399 a time of day takes), and a start at `T24`
@@ -1179,9 +1182,12 @@ where they choose a reading:
   same way: `hasta las 2 horas de la cirugía` is a length of two hours,
   which a query bounds from above, while `hasta las 2 horas` alone and
   `hasta las 2 horas del lunes` keep the clock. So do an hour past noon,
-  a noun for the day and a name after the unit, the words of a notice:
-  `hasta las 20 horas de ese día`, `desde las 8 horas de la víspera`,
-  `hasta las 20 horas de Madrid`.
+  a noun for the day and a bare `de` after the unit, the words of a
+  notice: `hasta las 20 horas de ese día`, `desde las 8 horas de la
+  víspera`, `desde las 8 horas de un lunes`, `hasta las 20 horas de
+  Madrid`, `hasta las 8 horas de madrid`, `hasta las 2 horas de viaje`.
+  The event that counts the hours is said with its article: `de la
+  cirugía`, `del parto`, `de una cirugía`.
 - A clock or `now` followed by `or earlier` sets an inclusive upper
   bound unless `earlier` starts a following temporal expression:
   `earlier today`, `earlier yesterday`, `this`, `next` or `last` with a
@@ -1205,10 +1211,12 @@ where they choose a reading:
   the suffix must end its clause, so `2016 or earlier appointments`
   stays the year, and a bound word in front keeps its own reading
   (`before 2016 or earlier` is `before 2016`). Spanish reads `o
-  anterior` and `o antes` the same way, Dutch `of eerder`. A portion or
-  a range in front stays whole and the suffix is left as a word: `early
-  july or earlier` is early July, `july 1 to july 5 or earlier` the five
-  days.
+  anterior` and `o antes` the same way, Dutch `of eerder`. A portion
+  in front is bounded at its own end, so `early july or earlier` ends
+  when early July does and `the end of july or earlier` with the month.
+  A query bounds a range in front the same way: `july 1 to july 5 or
+  earlier` ends with July 5, as `july 1 to july 5 or later` starts with
+  July 1.
 - In a query, the Spanish month abbreviation `may` is not read where it
   is the English modal before the verb `last`: `may last 2 days` and `it
   may last until Friday` name no May. It stays the month beside a day or
@@ -1221,11 +1229,14 @@ where they choose a reading:
   digits are a date (`17 del 11` is November 17), and so they are where
   a year follows (`las 9 de 8 de 1971`). A query keeps the same reading
   as a document: `a las 6 del 15` and `a las 6:30 del 15` are one filter
-  for that hour on the fifteenth.
+  for that hour on the fifteenth. A bound takes the hour and its day
+  together: `hasta las 20 del 12` ends at 20:00 on the twelfth, as
+  `before 8pm on the 12th` does.
 - In a Spanish query, the hour unit said after a clock bound belongs to
   the filter: the surface of `vuelos más tarde de las 20 h` is `más tarde
-  de las 20 h`, and `h` or `horas` is no search word. The document
-  mention still ends at the hour.
+  de las 20 h`, and `h` or `horas` is no search word. A clock with its
+  minutes takes the unit in the same way (`antes de las 19:30 horas`).
+  The document mention still ends at the hour.
 - In Spanish queries, bare `mañana` selects all of tomorrow.
   The hour in `hoy a las dos` selects 02:00 to 03:00 today just as
   `hoy a las 2` does. In `hoy a las dos personas`, the number counts
@@ -1891,7 +1902,9 @@ readings of their own are Dutch:
   `sinds`, `tot` and `uiterlijk` bound a point after `rond` or
   `omstreeks` the same way: `sinds rond 11 uur` starts at 11:00 and `tot
   omstreeks 11 uur` ends there. A query reads `vanaf rond 11 uur` as a
-  start too; a document keeps `rond 11 uur` alone.
+  start too; a document keeps `rond 11 uur` alone. Where the other end
+  follows, the loose start opens one range: `vanaf omstreeks 2010 tot
+  2016` and `sinds rond 1 juli tot 5 juli`.
   Each bound of `.. tot ..`, `van .. tot ..` and `tussen .. en ..` may
   take `de` or `het` before a relative period: `van de vorige week tot de
   volgende week` and `de vorige week tot de volgende week` are one range
@@ -2358,7 +2371,8 @@ A clock-first within expression such as `within one hour and two business days`
 also produces no time annotation or time filter. A comma joins the same way
 (`within one hour, two business days`). The declined expression takes its
 tail with it, so `from now`, `vanaf nu`, `desde ahora` or a further `and 5
-minutes` after it is no bound or length of its own. `or` does not: the hour range stays,
+minutes` after it is no bound or length of its own. A range that goes on
+from there is read whole (`from monday to friday`). `or` does not: the hour range stays,
 and so does a calendar range in the same sentence. A paragraph break keeps
 both durations. Spanish declines `dentro de una hora y 2 días hábiles`,
 `dentro de una hora y 1 día laborable`, and `dentro de una hora y 1 hábil`.
