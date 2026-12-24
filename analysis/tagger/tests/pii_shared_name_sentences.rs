@@ -277,12 +277,14 @@ fn candidate_checks() {
         let (head, with_rules) = open_bundle(var, expected, temperature);
         let s = scores(var, temperature, &head, &with_rules);
         pii_candidate::holdout(&head, "head only");
+        let places = pii_candidate::holdout(&with_rules, "with Places");
         pii_candidate::Report {
             people: s.people,
             cities: s.cities,
             reported: s.reported,
             memos: s.memo_places.map(|m| (m.false_cities, m.missed)),
-            holdout: pii_candidate::holdout(&with_rules, "with Places").map(pii_candidate::Counts::f1),
+            holdout: places.person.map(pii_candidate::Counts::f1),
+            holdout_strict: places.strict.map(pii_candidate::Counts::f1),
             classes: pii_candidate::class_f1(receipt),
         }
     };
@@ -298,6 +300,12 @@ fn candidate_checks() {
     let candidate =
         report("TURBO_NEMOTRON_PII_CANDIDATE_BUNDLE", None, temperature, &var("TURBO_NEMOTRON_PII_CANDIDATE_RECEIPT"));
     println!("catalog {catalog:?}\ncandidate {candidate:?}");
+    let strict = |r: &pii_candidate::Report| r.holdout_strict;
+    println!(
+        "holdout strict F1 (city, first-name): catalog {:?}, candidate {:?}",
+        strict(&catalog),
+        strict(&candidate)
+    );
     let failed = pii_candidate::failures(&catalog, &candidate);
     for f in &failed {
         println!("FAIL {f}");

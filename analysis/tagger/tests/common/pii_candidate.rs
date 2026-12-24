@@ -34,9 +34,16 @@ fn human_eval() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../pii/tests/data/human-eval")
 }
 
-/// Scores the analyzer's mentions on the holdout, one document a line,
-/// by exact span and kind.
-pub fn holdout(analyzer: &Analyzer, mode: &str) -> [Counts; 2] {
+/// The holdout scores by exact span: strict, by exact kind; and with a
+/// `last-name` answer counted as a person, as the person sentences and
+/// the memos already count it. The checks use the second; both print.
+pub struct Holdout {
+    pub strict: [Counts; 2],
+    pub person: [Counts; 2],
+}
+
+/// Scores the analyzer's mentions on the holdout, one document a line.
+pub fn holdout(analyzer: &Analyzer, mode: &str) -> Holdout {
     let dir = human_eval();
     let text = std::fs::read_to_string(dir.join("shared-names-holdout.txt")).unwrap();
     let labels = std::fs::read_to_string(dir.join("labels-shared-names-holdout.tsv")).unwrap();
@@ -52,6 +59,7 @@ pub fn holdout(analyzer: &Analyzer, mode: &str) -> [Counts; 2] {
     for &(_, _, kind) in &gold {
         counts[kind].gold += 1;
     }
+    let mut person = counts;
     let mut base = 0;
     for line in text.split_inclusive('\n') {
         let mut docs = vec![Document::new(line.trim_end_matches('\n'))];
@@ -60,17 +68,23 @@ pub fn holdout(analyzer: &Analyzer, mode: &str) -> [Counts; 2] {
         }
         let pii = docs[0].get::<Pii>().unwrap();
         for m in pii.mentions() {
-            let Some(kind) = pii.kind_name(m.kind).and_then(|k| HOLDOUT_KINDS.iter().position(|h| *h == k)) else {
-                continue;
-            };
-            counts[kind].found += 1;
-            let span = (base + m.span.start as usize, base + m.span.end as usize, kind);
-            counts[kind].correct += usize::from(gold.contains(&span));
+            let Some(name) = pii.kind_name(m.kind) else { continue };
+            let (start, end) = (base + m.span.start as usize, base + m.span.end as usize);
+            if let Some(kind) = HOLDOUT_KINDS.iter().position(|h| *h == name) {
+                counts[kind].found += 1;
+                counts[kind].correct += usize::from(gold.contains(&(start, end, kind)));
+            }
+            let as_person = if name == "last-name" { "first-name" } else { name };
+            if let Some(kind) = HOLDOUT_KINDS.iter().position(|h| *h == as_person) {
+                person[kind].found += 1;
+                person[kind].correct += usize::from(gold.contains(&(start, end, kind)));
+            }
         }
         base += line.len();
     }
-    println!("holdout ({mode}): {:?}", HOLDOUT_KINDS.iter().zip(counts.map(Counts::f1)).collect::<Vec<_>>());
-    counts
+    let f1 = |c: [Counts; 2]| HOLDOUT_KINDS.iter().zip(c.map(Counts::f1)).collect::<Vec<_>>();
+    println!("holdout ({mode}): strict {:?}, last-name as person {:?}", f1(counts), f1(person));
+    Holdout { strict: counts, person }
 }
 
 /// The per-class test F1 in a `turbo-train-head` receipt of the
@@ -106,8 +120,11 @@ pub struct Report {
     pub reported: (usize, usize),
     /// (false, missed) cities with Places on each memo.
     pub memos: [(usize, usize); 3],
-    /// Holdout F1 with Places, by [`HOLDOUT_KINDS`].
+    /// Holdout F1 with Places, by [`HOLDOUT_KINDS`], a `last-name` answer
+    /// counted as a person.
     pub holdout: [f64; 2],
+    /// The same, by exact kind; printed, not checked.
+    pub holdout_strict: [f64; 2],
     /// Test F1 by [`CLASSES`].
     pub classes: [f64; 4],
 }
@@ -152,6 +169,7 @@ mod tests {
             reported: (0, 0),
             memos: [(4, 0), (5, 0), (5, 0)],
             holdout: [0.5, 0.5],
+            holdout_strict: [0.5, 0.5],
             classes: [0.7382, 0.5425, 0.9243, 0.8905],
         };
         let refit = Report {
@@ -160,6 +178,7 @@ mod tests {
             reported: (6, 7),
             memos: [(4, 0), (3, 0), (4, 1)],
             holdout: [0.5, 0.5],
+            holdout_strict: [0.5, 0.5],
             classes: [0.7287, 0.5111, 0.9258, 0.8872],
         };
         (catalog, refit)

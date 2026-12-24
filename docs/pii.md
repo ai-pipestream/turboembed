@@ -1441,7 +1441,11 @@ must, against the catalog head at its own temperature:
 - have no more false and no more missed cities with Places on each of
   the three person-name memos;
 - reach at least the catalog's F1 with Places for `city` and
-  `first-name` on the frozen `shared-names-holdout`;
+  `first-name` on the frozen `shared-names-holdout`, a `last-name`
+  answer on a person counted as a person (as the person sentences
+  and memos count it, since `Nemotron-PII` marks names such as
+  `Nelson` as last names more often than first names); the strict
+  score, by exact kind, is printed beside it for each head;
 - reach at least the catalog's `Nemotron-PII` test F1 for `city`,
   `company_name`, `first_name` and `last_name`, the catalog's from
   `trainer/recipes/records/nemotron-pii-1888/head.json`.
