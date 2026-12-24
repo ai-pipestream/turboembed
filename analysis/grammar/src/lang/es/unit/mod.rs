@@ -22,6 +22,18 @@ pub static SPANISH_UNITS: SpanishUnits = SpanishUnits { lexicon: OnceLock::new()
 pub(crate) fn measure_unit_word(word: &str) -> bool {
     crate::unit::is_measure_word(lexicon::WORDS, word)
 }
+
+/// Whether the word after a number makes it an amount as this grammar
+/// reads one: a measure or money word (`15 euros`, `15 km`), a
+/// one-letter symbol (`15 g`, `15 m`; `o` is the word "or"), or a
+/// currency code (`15 usd`), one that is also a common word only in
+/// capitals. `word` is the lexer's lookup form and `raw` the text as
+/// written.
+pub(crate) fn amount_word_after_number(word: &str, raw: &str) -> bool {
+    is_amount_unit_word(raw)
+        || raw.len() == 1 && word != "o" && lexicon::WORDS.iter().any(|w| w.word == word)
+        || SPANISH_UNITS.lexicon().lookup(word).iter().any(|e| e.dim == CODE) && unit_pack::code_fits(word, raw)
+}
 static RULES: OnceLock<Vec<Rule>> = OnceLock::new();
 
 /// Words that make a bare `k` after an amount kelvin.
