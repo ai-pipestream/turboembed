@@ -148,6 +148,7 @@ fn an_adverb_before_the_cue_is_no_prose() {
                 &["antes de 9.30|Before|T09:30"],
             ),
             ("python solo desde 3.10", (&[], "python solo 3.10"), (&[], "python solo 3.10"), &[]),
+            ("vuelos solo > 15.30", (&[], "vuelos solo 15.30"), (&[], "vuelos solo 15.30"), &[]),
             ("vuelos cerca de 15.30", (&[], "vuelos cerca 15.30"), (&[], "vuelos cerca 15.30"), &[]),
             ("vuelos posterior a 15.30", (&[], "vuelos posterior 15.30"), (&[], "vuelos posterior 15.30"), &[]),
             ("vuelos más tarde de 15.30", (&[], "vuelos tarde 15.30"), (&[], "vuelos tarde 15.30"), &[]),

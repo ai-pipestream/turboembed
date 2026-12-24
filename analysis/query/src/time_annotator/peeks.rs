@@ -53,6 +53,18 @@ pub(super) fn after_workdays(text: &str, starts: &[u32], ends: &[u32], lo: usize
         && !turbo_grammar::engine::lexer::in_address(text, starts[hi] as usize, ends[hi] as usize)
 }
 
+/// The last token before token `lo` that is no `no` and no adverb of the
+/// cue: the word that decides whether a dotted figure is a clock, as in
+/// the grammar (`python no desde 3.10`, `python solo > 3.10`).
+fn before_adverbs(text: &str, starts: &[u32], ends: &[u32], lo: usize) -> Option<usize> {
+    let adverb = |k: usize| {
+        ["no", "ya", "solo", "solamente", "justo", "poco", "siempre", "nunca", "incluso", "tambien"]
+            .iter()
+            .any(|w| folded_word_eq(&text[starts[k] as usize..ends[k] as usize], w))
+    };
+    (0..lo).rev().find(|&k| !adverb(k))
+}
+
 /// The start of a Spanish window for the grammar. A window that opens on
 /// a cue and a dotted figure (`desde 3.10`, `después de 3.30`) takes in
 /// the word before it, since after a word of prose the figure versions
@@ -115,14 +127,7 @@ pub(super) fn spanish_start(
         && (lo + 1..hi.min(lo + 6))
             .find(|&i| !cue(i))
             .is_some_and(|i| crate::clock_window::dotted_hour(token(i)) && (lo..i).all(cue));
-    // The word before `no` or an adverb of the cue decides, as in the
-    // grammar (`python no desde 3.10`, `python solo desde 3.10`).
-    let adverb = |k: usize| {
-        ["no", "ya", "solo", "solamente", "justo", "poco", "siempre", "nunca", "incluso", "tambien"]
-            .iter()
-            .any(|w| folded_word_eq(token(k), w))
-    };
-    match (0..lo).rev().find(|&k| !adverb(k)) {
+    match before_adverbs(text, starts, ends, lo) {
         Some(prose)
             if cued_dotted
                 && read.is_none_or(|&end| end <= starts[prose])
@@ -140,13 +145,21 @@ pub(super) fn spanish_start(
 /// dotted figure at token `lo`. It takes in a word of prose on the same
 /// line, since after one the figure is what that word measures (`precio >
 /// 15.30`), as it is after a word cue ([`spanish_start`]).
-pub(super) fn signed_figure_start(text: &str, starts: &[u32], ends: &[u32], lo: usize, sign: usize) -> usize {
-    let Some(before) = lo.checked_sub(1) else { return sign };
-    let (start, end) = (starts[before] as usize, ends[before] as usize);
+pub(super) fn signed_figure_start(
+    text: &str,
+    starts: &[u32],
+    ends: &[u32],
+    lo: usize,
+    sign: usize,
+    read: Option<&u32>,
+) -> usize {
+    let Some(prose) = before_adverbs(text, starts, ends, lo) else { return sign };
+    let (start, end) = (starts[prose] as usize, ends[prose] as usize);
     let measured = crate::clock_window::dotted_hour(&text[starts[lo] as usize..ends[lo] as usize])
-        && end <= sign
+        && ends[lo - 1] as usize <= sign
         && text[start..end].chars().all(char::is_alphabetic)
-        && text[end..sign].chars().all(crate::one_pass_filters::same_line_gap_char)
+        && text[ends[lo - 1] as usize..sign].chars().all(crate::one_pass_filters::same_line_gap_char)
+        && read.is_none_or(|&end| end as usize <= start)
         && !turbo_grammar::engine::lexer::in_address(text, start, end);
     if measured { start } else { sign }
 }
