@@ -1203,6 +1203,14 @@ where they choose a reading:
   after the meeting`), and any other following day stays its own date
   (`3pm or later tomorrow`, `3pm or later Wednesday`), as after `or
   earlier`. `at 6 or later appointments` bounds as `at 6 or later` does.
+- In an English query a bare counted offset names the period it lands
+  in: with a reference of 2026-07-14, `3 months ago` selects April 2026,
+  `in 3 months` October 2026, `3 weeks ago` the week of June 22 and `in
+  2 years` the year 2028, as `last month` and `next week` select whole
+  periods. An offset counted from a named day lands on one day (`2 weeks
+  from today`, `3 months before friday`), and a bound on an offset is
+  bound at its day (`since 3 months ago` starts on 2026-04-14). The
+  document grammar marks the day the offset lands on in every case.
 - In Spanish queries, bare `mañana` selects all of tomorrow.
   The hour in `hoy a las dos` selects 02:00 to 03:00 today just as
   `hoy a las 2` does. In `hoy a las dos personas`, the number counts
