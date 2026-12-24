@@ -4,7 +4,9 @@ use std::collections::BTreeSet;
 
 use super::model_type;
 use super::origin::{origin_is_a_location, under_origin};
-use super::{Artifact, Format};
+use super::reference::valid_version_text;
+use super::revision::RevisionDate;
+use super::{Artifact, File, Format, Url};
 use crate::error::ZooError;
 use crate::licence::LicenceClass;
 
@@ -32,31 +34,34 @@ pub(super) fn check_artifact(a: &Artifact, ids: &mut BTreeSet<super::ArtifactId>
         return Err(ZooError::Index(format!("{}: no files", a.id)));
     }
     model_type::check(a).map_err(|e| ZooError::Index(format!("{}: {e}", a.id)))?;
-    check_origin(a, computed)?;
-    check_files(a, computed)?;
+    check_origin(&a.id, a.origin.as_ref(), &a.files, computed)?;
+    check_files(&a.id.to_string(), &a.files, computed)?;
     check_metadata_strings(a)?;
+    check_revisions(a, computed)?;
     Ok(computed)
 }
 
-fn check_origin(a: &Artifact, computed: LicenceClass) -> Result<(), ZooError> {
-    match (&a.origin, computed == LicenceClass::LocalOnly) {
-        (None, true) => {
-            Err(ZooError::Index(format!("{}: {computed} needs origin, its publisher's own location", a.id)))
-        }
-        (Some(_), false) => Err(ZooError::Index(format!("{}: origin is only for {}", a.id, LicenceClass::LocalOnly))),
+fn check_origin(
+    id: &super::ArtifactId,
+    origin: Option<&Url>,
+    files: &[File],
+    computed: LicenceClass,
+) -> Result<(), ZooError> {
+    match (origin, computed == LicenceClass::LocalOnly) {
+        (None, true) => Err(ZooError::Index(format!("{id}: {computed} needs origin, its publisher's own location"))),
+        (Some(_), false) => Err(ZooError::Index(format!("{id}: origin is only for {}", LicenceClass::LocalOnly))),
         (Some(origin), true) => {
             if !origin_is_a_location(origin) {
                 return Err(ZooError::Index(format!(
-                    "{}: origin {origin} is not a location: it is a whole host, or it has user \
+                    "{id}: origin {origin} is not a location: it is a whole host, or it has user \
                      information, a query or fragment, or a path form the zoo refuses (a `.` or `..` \
-                     segment, a backslash, a `;`, or a malformed or refused percent-encoding)",
-                    a.id
+                     segment, a backslash, a `;`, or a malformed or refused percent-encoding)"
                 )));
             }
-            if let Some(f) = a.files.iter().find(|f| !under_origin(origin, &f.url)) {
+            if let Some(f) = files.iter().find(|f| !under_origin(origin, &f.url)) {
                 return Err(ZooError::Index(format!(
-                    "{}: {} is fetched from {}, which is not under its origin {origin}",
-                    a.id, f.path, f.url
+                    "{id}: {} is fetched from {}, which is not under its origin {origin}",
+                    f.path, f.url
                 )));
             }
             Ok(())
@@ -65,36 +70,72 @@ fn check_origin(a: &Artifact, computed: LicenceClass) -> Result<(), ZooError> {
     }
 }
 
-fn check_files(a: &Artifact, computed: LicenceClass) -> Result<(), ZooError> {
+fn check_files(label: &str, files: &[File], computed: LicenceClass) -> Result<(), ZooError> {
     let mut paths = BTreeSet::new();
-    for f in &a.files {
-        f.check_also(computed).map_err(|e| ZooError::Index(format!("{}: {e}", a.id)))?;
+    for f in files {
+        f.check_also(computed).map_err(|e| ZooError::Index(format!("{label}: {e}")))?;
         let p = f.path.as_str();
         if p.split('/').any(|part| part.ends_with(".partial") || part.contains(".partial.")) {
             return Err(ZooError::Index(format!(
-                "{}: {} uses a .partial name, which the cache reserves for temporary files",
-                a.id, f.path
+                "{label}: {} uses a .partial name, which the cache reserves for temporary files",
+                f.path
             )));
         }
         if !paths.insert(p) {
-            return Err(ZooError::Index(format!("{}: {} listed twice", a.id, f.path)));
+            return Err(ZooError::Index(format!("{label}: {} listed twice", f.path)));
         }
     }
     for &p in &paths {
         for (i, _) in p.match_indices('/') {
             let dir = &p[..i];
             if paths.contains(dir) {
-                return Err(ZooError::Index(format!("{}: {dir} is both a file and a directory of {p}", a.id)));
+                return Err(ZooError::Index(format!("{label}: {dir} is both a file and a directory of {p}")));
             }
         }
     }
     Ok(())
 }
 
+fn check_revisions(a: &Artifact, computed: LicenceClass) -> Result<(), ZooError> {
+    let mut prev_date: Option<RevisionDate> = None;
+    for rev in &a.revisions {
+        let label = format!("{}: revision {}", a.id, rev.date);
+        if let Some(prev) = prev_date {
+            if rev.date == prev {
+                return Err(ZooError::Index(format!("{label} listed twice")));
+            }
+            if rev.date < prev {
+                return Err(ZooError::Index(format!("{label} must follow {prev} in ascending date order")));
+            }
+        }
+        prev_date = Some(rev.date);
+        if !plain_text(&rev.reason) {
+            return Err(ZooError::Index(format!(
+                "{label} reason {:?} is empty, padded or holds a control character",
+                rev.reason
+            )));
+        }
+        if rev.files.is_empty() {
+            return Err(ZooError::Index(format!("{label}: no files")));
+        }
+        model_type::check_revision(a, rev).map_err(|e| ZooError::Index(format!("{label}: {e}")))?;
+        if let Some(origin) = &a.origin
+            && let Some(f) = rev.files.iter().find(|f| !under_origin(origin, &f.url))
+        {
+            return Err(ZooError::Index(format!(
+                "{label}: {} is fetched from {}, which is not under its origin {origin}",
+                f.path, f.url
+            )));
+        }
+        check_files(&label, &rev.files, computed)?;
+    }
+    Ok(())
+}
+
 fn check_metadata_strings(a: &Artifact) -> Result<(), ZooError> {
-    if a.version.is_empty() || a.version.chars().any(char::is_control) {
+    if !valid_version_text(&a.version) {
         return Err(ZooError::Index(format!(
-            "{}: version {:?} is empty or holds a control character",
+            "{}: version {:?} is empty, padded, holds '@' or a control character, or carries a revision suffix",
             a.id, a.version
         )));
     }
