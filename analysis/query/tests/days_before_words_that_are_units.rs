@@ -300,6 +300,17 @@ fn mi_and_in_before_a_word_are_no_amounts() {
             ),
             ("15 mi totales", (&["15 mi|Eq|15 mi"], "totales"), (&["15 mi|15 mi"], "totales"), &[]),
             ("15 mi tres veces", (&["15 mi|Eq|15 mi"], "tres veces"), (&["15 mi|15 mi"], "tres veces"), &[]),
+            // A number under a comparison is a measure, and a gerund follows
+            // no possessive. Four digits under a sign stay a year.
+            ("> 15 mi máximo", (&["> 15 mi|Gt|15 mi"], "máximo"), (&["15 mi|15 mi"], "máximo"), &[]),
+            ("al menos 15 mi total", (&["al menos 15 mi|Gte|15 mi"], "total"), (&["15 mi|15 mi"], "menos total"), &[]),
+            ("15 mi corriendo", (&["15 mi|Eq|15 mi"], "corriendo"), (&["15 mi|15 mi"], "corriendo"), &[]),
+            (
+                "> 2015 mi familia",
+                (&["> 2015|Gte|2015"], "familia"),
+                (&["> 2015|2015"], "familia"),
+                &["2015|None|2015"],
+            ),
             // One thing that ends in `s` keeps the possessive, and the day
             // before it.
             (

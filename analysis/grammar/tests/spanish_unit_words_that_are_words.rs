@@ -185,6 +185,50 @@ fn mi_is_the_mile_before_a_plural() {
     }
 }
 
+/// No gerund follows a possessive, so `mi` before one is the mile. A
+/// noun or a name that ends as a gerund keeps the possessive.
+#[test]
+fn mi_is_the_mile_before_a_gerund() {
+    for word in ["corriendo", "caminando", "andando", "nadando", "pedaleando", "subiendo"] {
+        let text = format!("hice 15 mi {word}");
+        assert_eq!(quantities(&text), [("15 mi", 15.0, MILE)], "{text}");
+    }
+    for word in [
+        "Armando",
+        "bando",
+        "comando",
+        "contrabando",
+        "Fernando",
+        "Hernando",
+        "mando",
+        "Orlando",
+        "Rolando",
+        "dividendo",
+    ] {
+        let text = format!("el 15 mi {word} falla");
+        assert_eq!(quantities(&text), [], "{text}");
+    }
+}
+
+/// A number under a comparison is a measure, whatever follows its `mi`.
+/// Four digits stay a year.
+#[test]
+fn mi_is_the_mile_after_a_comparison() {
+    for head in [">", "<", ">=", "<=", "=", "\u{2265}", "\u{2264}", "más de", "menos de", "al menos"] {
+        for word in ["máximo", "total", "cerca de casa", "corriendo", "familia"] {
+            let text = format!("{head} 15 mi {word}");
+            assert_eq!(quantities(&text), [("15 mi", 15.0, MILE)], "{text}");
+        }
+        let text = format!("{head} 2015 mi familia");
+        assert_eq!(quantities(&text), [], "{text}");
+    }
+    assert_eq!(quantities("más de quince mi total"), [("quince mi", 15.0, MILE)]);
+    assert_eq!(quantities("menos de 15,5 mi total"), [("15,5 mi", 15.5, MILE)]);
+    // The figure before the comparison word is no part of it.
+    assert_eq!(quantities("después de 15 mi hermana llega"), []);
+    assert_eq!(quantities("> 15 in situ"), []);
+}
+
 /// A word that ends in `s` and names one thing keeps the possessive:
 /// `en 2015 mi país`, `el 15 mi cumpleaños`.
 #[test]

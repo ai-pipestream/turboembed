@@ -75,6 +75,11 @@ const ONE_IN_S: &[&str] = &[
     "virus",
 ];
 
+/// The nouns and names that end as a gerund does (`corriendo`,
+/// `andando`), before which `mi` stays the possessive: `el 15 mi mando`.
+const NOT_A_GERUND: &[&str] =
+    &["armando", "bando", "comando", "contrabando", "fernando", "hernando", "mando", "orlando", "rolando"];
+
 /// The second words of the Latin phrases Spanish writes with `in`: `in
 /// situ`, `in vitro`, `in itinere`.
 #[rustfmt::skip]
@@ -88,7 +93,8 @@ const LATIN_AFTER_IN: &[&str] = &[
 /// before a word on its line (`en 2015 mi familia`, `el 15 mi
 /// hermana`), unless that word goes on after a measure
 /// ([`AFTER_MEASURE`]), is one the possessive never stands before
-/// ([`NEVER_POSSESSED`]) or ends in the `s` of a plural ([`ONE_IN_S`]).
+/// ([`NEVER_POSSESSED`]), ends in the `s` of a plural ([`ONE_IN_S`]) or
+/// is a gerund (`15 mi corriendo`, [`NOT_A_GERUND`]).
 /// `in` opens a Latin phrase before one of [`LATIN_AFTER_IN`] (`15 in
 /// situ`); before any other word it is the inch of a listing (`broca
 /// 1/4 in acero`).
@@ -103,12 +109,29 @@ pub(crate) fn is_word_not_unit(c: &Ctx<'_>, at: usize) -> bool {
         AFTER_MEASURE.contains(&word)
             || NEVER_POSSESSED.contains(&word)
             || word.ends_with('s') && !ONE_IN_S.contains(&word)
+            || (word.ends_with("ando") || word.ends_with("iendo")) && !NOT_A_GERUND.contains(&word)
     };
     match c.word(at) {
         "mi" => word_follows && !after_mile(c.word(next)),
         "in" => word_follows && LATIN_AFTER_IN.contains(&c.word(next)),
         _ => false,
     }
+}
+
+/// Whether a comparison stands right before the amount matched at `c`:
+/// a sign (`> 15 mi`), `más de`, `menos de` or `al menos`. A number
+/// under one is a measure, so its `mi` is the mile whatever follows
+/// (`> 15 mi máximo`, `más de 15 mi cerca de casa`). Four plain digits
+/// are as well a year, which a sign bounds too (`> 2015 mi familia`).
+fn compared(c: &Ctx<'_>) -> bool {
+    let Some(p) = c.before() else { return false };
+    let first = c.word(c.start);
+    if first.len() == 4 && first.bytes().all(|b| b.is_ascii_digit()) {
+        return false;
+    }
+    let word = |i: usize| p.checked_sub(i).map_or("", |at| c.word(at));
+    matches!(word(0), "<" | ">" | "=" | "\u{2264}" | "\u{2265}")
+        || matches!((word(1), word(0)), ("mas" | "menos", "de") | ("al", "menos"))
 }
 
 /// Whether the word at lexeme `at` makes the day of the month before it
@@ -245,7 +268,7 @@ impl Grammar for SpanishUnits {
         };
         // A `mi` or an `in` that ends the quantity is as often the
         // Spanish word: `en 2015 mi familia`, `15 in situ`.
-        if is_word_not_unit(ctx, ctx.end - 1) {
+        if is_word_not_unit(ctx, ctx.end - 1) && !(ctx.word(ctx.end - 1) == "mi" && compared(ctx)) {
             return false;
         }
         if amount.is_none()
