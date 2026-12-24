@@ -10,12 +10,14 @@ use super::extract_relations::{
     RelationObservation, clean_coref_alias, record_relation_pair, record_symmetric_variant,
 };
 use super::pii_filter::{DocumentPiiGuard, PiiFilterConfig, SpanPiiVerdict};
+use super::span_index::SentenceWindows;
 use super::store::{
     VocabularyEvidenceStore, is_worthy_folded_term, push_broader_cue, push_concept_link, push_variant_cue,
     record_entity_on_entry,
 };
 use super::types::{
-    BroaderCueKind, ContextSentenceSample, EvidencePointer, VariantCueKind, normalize_lang_tag, trim_whitespace_span,
+    BroaderCueKind, ContextSentenceSample, EvidencePointer, MAX_CONTEXT_SENTENCE_BYTES, VariantCueKind,
+    normalize_lang_tag, trim_whitespace_span, truncate_utf8_clean,
 };
 
 /// Candidate term observation passed to [`DocumentEvidenceWriter::record_candidate`].
@@ -49,7 +51,7 @@ pub struct DocumentEvidenceWriter<'a> {
     doc_id: String,
     raw_text: &'a str,
     language: String,
-    sentences: Vec<Span>,
+    sentences: SentenceWindows,
     pii_guard: DocumentPiiGuard,
     filter: PiiFilterConfig,
     categories: Vec<(String, f64)>,
@@ -76,7 +78,7 @@ impl<'a> DocumentEvidenceWriter<'a> {
             doc_id: doc_id.into(),
             raw_text,
             language: lang,
-            sentences: sents,
+            sentences: SentenceWindows::new(sents),
             pii_guard,
             filter,
             categories: Vec::new(),
@@ -262,30 +264,27 @@ pub(super) fn split_fallback_sentences(text: &str) -> Vec<Span> {
     out
 }
 
+/// The sentence around `term_span`, cut to the length an entry keeps, unless PII rules withhold it.
 pub(super) fn select_context_sentence(
     doc_id: &str,
     text: &str,
     term_span: Span,
     surface: &str,
-    sentences: &[Span],
+    sentences: &SentenceWindows,
     pii_guard: &DocumentPiiGuard,
     filter: &PiiFilterConfig,
 ) -> Option<ContextSentenceSample> {
-    let sent_span = sentences
-        .iter()
-        .copied()
-        .find(|s| s.start <= term_span.start && term_span.end <= s.end)
-        .or_else(|| sentences.iter().copied().find(|s| s.start < term_span.end && term_span.start < s.end))
-        .unwrap_or(Span::new(0, text.len() as u32));
+    let sent_span = sentences.around(term_span).unwrap_or(Span::new(0, text.len() as u32));
     let SpanPiiVerdict::Permitted(sent_pii) = pii_guard.evaluate(sent_span, filter) else {
         return None;
     };
     let (trimmed_span, slice) = trim_whitespace_span(text, sent_span)?;
+    let sentence = truncate_utf8_clean(slice, MAX_CONTEXT_SENTENCE_BYTES);
     Some(ContextSentenceSample {
-        sentence: slice.to_owned(),
+        score: score_definitional_sentence(&sentence, surface),
+        sentence,
         doc_id: doc_id.to_owned(),
         span: trimmed_span,
-        score: score_definitional_sentence(slice, surface),
         pii_tags: sent_pii,
     })
 }

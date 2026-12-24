@@ -1,5 +1,7 @@
 //! Multi-layer vocabulary evidence extraction from an in-memory [`Document`].
 
+use std::collections::HashMap;
+
 use turbo_analysis::{Document, Ix, Key, Layer, Span, View};
 use turbo_analysis_layers::{
     Categories, ConceptInputSource, Concepts, DocumentDate, Entities, Language, Sentences, TemporalValue, Temporals,
@@ -15,6 +17,7 @@ use crate::similarity::fold_alias;
 use super::error::TrainerError;
 use super::extract_syntax::{SyntaxTable, extract_structural_cues};
 use super::pii_filter::{DocumentPiiGuard, PiiFilterConfig, SpanPiiVerdict};
+use super::span_index::{RowsBySpan, SentenceWindows, SpanCover};
 use super::store::{
     VocabularyEvidenceStore, is_worthy_folded_term, push_broader_cue, push_concept_link, push_variant_cue,
     record_entity_on_entry,
@@ -38,15 +41,15 @@ pub(super) struct DocIngestContext<'a> {
 }
 
 struct DocMetaLayers<'a> {
-    doc: &'a Document,
-    view: &'a View,
-    sentences: Vec<Span>,
+    sentences: SentenceWindows,
     syntax: SyntaxTable<'a>,
-    glossary_spans: Option<Vec<(Span, String)>>,
+    /// Text the glossary layer matched, `None` when no glossary ran.
+    glossary_cover: Option<SpanCover>,
     concept_links: Vec<(Span, String, String, f64)>,
+    concept_links_by_span: RowsBySpan,
     doc_categories: Vec<(String, f64)>,
     doc_epoch_day: Option<i64>,
-    keywords: Option<&'a Keywords>,
+    keywords: KeywordScores,
     entities: Option<&'a Entities>,
 }
 
@@ -54,11 +57,73 @@ struct OccurrenceMeta<'a> {
     source: ConceptInputSource,
     ner_kind: &'a str,
     ent_score: f64,
-    kw_scores: (Option<f64>, Option<f64>),
+    kw_scores: AlgorithmScores,
     is_glossary_miss: bool,
     doc_categories: &'a [(String, f64)],
     doc_epoch_day: Option<i64>,
     ctx: Option<ContextSentenceSample>,
+}
+
+/// Best score each keyword algorithm gave a phrase.
+#[derive(Clone, Copy, Default)]
+struct AlgorithmScores {
+    yake: Option<f64>,
+    textrank: Option<f64>,
+}
+
+impl AlgorithmScores {
+    fn raise(&mut self, other: Self) {
+        self.yake = higher(self.yake, other.yake);
+        self.textrank = higher(self.textrank, other.textrank);
+    }
+}
+
+fn higher(a: Option<f64>, b: Option<f64>) -> Option<f64> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(a.max(b)),
+        _ => a.or(b),
+    }
+}
+
+/// Keyword scores of one document, found by span or by folded phrase.
+#[derive(Default)]
+struct KeywordScores {
+    by_span: HashMap<Span, AlgorithmScores>,
+    by_phrase: HashMap<String, AlgorithmScores>,
+}
+
+impl KeywordScores {
+    fn new(doc: &Document, view: &View) -> Self {
+        let mut index = Self::default();
+        let Some(keywords) = doc.get_key(&Key::<Keywords>::DEFAULT) else { return index };
+        for i in 0..keywords.len() {
+            let item = keywords.get(i);
+            let scores = if item.algorithm.eq_ignore_ascii_case(YAKE) {
+                AlgorithmScores { yake: Some(item.score), textrank: None }
+            } else if item.algorithm.eq_ignore_ascii_case(TEXTRANK) {
+                AlgorithmScores { yake: None, textrank: Some(item.score) }
+            } else {
+                continue;
+            };
+            let span = keywords.span(i);
+            let mapped = if keywords.spans.view() == view.id() {
+                Some(span)
+            } else {
+                doc.map_span(keywords.spans.view(), view.id(), span).ok()
+            };
+            if let Some(mapped) = mapped {
+                index.by_span.entry(mapped).or_default().raise(scores);
+            }
+            index.by_phrase.entry(fold_alias(item.phrase)).or_default().raise(scores);
+        }
+        index
+    }
+
+    fn lookup(&self, span: Span, folded: &str) -> AlgorithmScores {
+        let mut scores = self.by_span.get(&span).copied().unwrap_or_default();
+        scores.raise(self.by_phrase.get(folded).copied().unwrap_or_default());
+        scores
+    }
 }
 
 /// Extracts candidate vocabulary and all supporting analysis layer evidence from `doc` into `store`.
@@ -82,16 +147,17 @@ pub(super) fn ingest_analysis_document(
     let (occurrences, _) = collect_occurrences(ANNOTATOR_ID, doc, view, ConceptInputSelection::all())
         .map_err(|e| TrainerError::Analysis { detail: e.to_string() })?;
 
+    let glossary_spans = collect_glossary_spans(doc, view);
+    let concept_links = collect_doc_concept_links(doc, view);
     let meta = DocMetaLayers {
-        doc,
-        view,
-        sentences: collect_sentence_windows(doc, view_id, text),
+        sentences: SentenceWindows::new(collect_sentence_windows(doc, view_id, text)),
         syntax: SyntaxTable::from_document(doc, view_id, text),
-        glossary_spans: collect_glossary_spans(doc, view),
-        concept_links: collect_doc_concept_links(doc, view),
+        glossary_cover: glossary_spans.as_ref().map(|spans| SpanCover::new(spans.iter().map(|&(sp, _)| sp))),
+        concept_links_by_span: RowsBySpan::new(concept_links.iter().map(|&(sp, ..)| sp)),
+        concept_links,
         doc_categories: extract_doc_categories(doc),
         doc_epoch_day: extract_doc_epoch_day(doc),
-        keywords: doc.get_key(&Key::<Keywords>::DEFAULT),
+        keywords: KeywordScores::new(doc, view),
         entities: doc.get_key(&Key::<Entities>::DEFAULT),
     };
     let doc_seq = store.begin_document_batch();
@@ -103,7 +169,7 @@ pub(super) fn ingest_analysis_document(
         occurrences.iter().map(|occ| usize::from(ingest_one_occurrence(store, &ctx, &meta, occ))).sum()
     };
 
-    if let Some(gspans) = &meta.glossary_spans {
+    if let Some(gspans) = &glossary_spans {
         ingest_glossary_links(store, &ctx, gspans);
     }
     extract_structural_cues(store, &ctx, doc, view_id, &meta.syntax);
@@ -140,19 +206,17 @@ fn ingest_one_occurrence(
         ctx.pii_guard,
         ctx.filter,
     );
-    let kw_scores = lookup_keyword_scores(meta.doc, meta.view, meta.keywords, occ.envelope, &folded);
+    let kw_scores = meta.keywords.lookup(occ.envelope, &folded);
     let ent_score =
         occ.entity_index.and_then(|idx| meta.entities.and_then(|e| e.score.get(idx).copied())).unwrap_or(0.85);
-    let is_glossary_miss = meta.glossary_spans.as_ref().is_some_and(|gspans| {
-        !gspans.iter().any(|&(gsp, _)| gsp.start <= trimmed_span.start && trimmed_span.end <= gsp.end)
-    });
+    let is_glossary_miss = meta.glossary_cover.as_ref().is_some_and(|cover| !cover.contains(trimmed_span));
 
     let mut recorded = false;
     if let Some(entry) = store.touch_term(ctx.doc_seq, &surface_str, ctx.lang, Some(ptr.clone()), &term_pii, true) {
         recorded = true;
         apply_occurrence_metadata(
             entry,
-            &OccurrenceMeta {
+            OccurrenceMeta {
                 source: occ.source,
                 ner_kind: occ.ner_kind,
                 ent_score,
@@ -171,10 +235,9 @@ fn ingest_one_occurrence(
         for head_surf in &broader_heads {
             push_broader_cue(entry, head_surf, BroaderCueKind::CompoundHead, ptr.clone());
         }
-        for (l_sp, scheme_id, iri, score) in &meta.concept_links {
-            if *l_sp == occ.envelope || *l_sp == trimmed_span {
-                push_concept_link(entry, scheme_id, iri, *score, ptr.clone());
-            }
+        for row in meta.concept_links_by_span.at_either(occ.envelope, trimmed_span) {
+            let (_, scheme_id, iri, score) = &meta.concept_links[row];
+            push_concept_link(entry, scheme_id, iri, *score, ptr.clone());
         }
     }
 
@@ -202,7 +265,7 @@ fn ingest_glossary_links(store: &mut VocabularyEvidenceStore, ctx: &DocIngestCon
     }
 }
 
-fn apply_occurrence_metadata(entry: &mut TermEvidenceEntry, meta: &OccurrenceMeta<'_>) {
+fn apply_occurrence_metadata(entry: &mut TermEvidenceEntry, meta: OccurrenceMeta<'_>) {
     match meta.source {
         ConceptInputSource::Entity => {
             entry.entity_mention_count = entry.entity_mention_count.saturating_add(1);
@@ -213,10 +276,10 @@ fn apply_occurrence_metadata(entry: &mut TermEvidenceEntry, meta: &OccurrenceMet
         }
         ConceptInputSource::Keyword => {}
     }
-    if let Some(y) = meta.kw_scores.0 {
+    if let Some(y) = meta.kw_scores.yake {
         entry.yake_score = Some(entry.yake_score.map_or(y, |prev| prev.max(y)));
     }
-    if let Some(tr) = meta.kw_scores.1 {
+    if let Some(tr) = meta.kw_scores.textrank {
         entry.textrank_score = Some(entry.textrank_score.map_or(tr, |prev| prev.max(tr)));
     }
     if meta.is_glossary_miss {
@@ -230,8 +293,8 @@ fn apply_occurrence_metadata(entry: &mut TermEvidenceEntry, meta: &OccurrenceMet
     if let Some(day) = meta.doc_epoch_day {
         entry.observe_date(day);
     }
-    if let Some(ref sample) = meta.ctx {
-        entry.update_context(sample.clone());
+    if let Some(sample) = meta.ctx {
+        entry.update_context(sample);
     }
 }
 
@@ -297,31 +360,6 @@ fn collect_sentence_windows(doc: &Document, view_id: turbo_analysis::ViewId, tex
     split_fallback_sentences(text)
 }
 
-fn lookup_keyword_scores(
-    doc: &Document,
-    view: &View,
-    keywords: Option<&Keywords>,
-    span: Span,
-    folded: &str,
-) -> (Option<f64>, Option<f64>) {
-    let Some(kw) = keywords else { return (None, None) };
-    let (mut yake, mut textrank) = (None::<f64>, None::<f64>);
-    for i in 0..kw.len() {
-        let item = kw.get(i);
-        let ksp = kw.span(i);
-        let mapped =
-            if kw.spans.view() == view.id() { Some(ksp) } else { doc.map_span(kw.spans.view(), view.id(), ksp).ok() };
-        if mapped == Some(span) || fold_alias(item.phrase) == folded {
-            if item.algorithm.eq_ignore_ascii_case(YAKE) {
-                yake = Some(yake.map_or(item.score, |p| p.max(item.score)));
-            } else if item.algorithm.eq_ignore_ascii_case(TEXTRANK) {
-                textrank = Some(textrank.map_or(item.score, |p| p.max(item.score)));
-            }
-        }
-    }
-    (yake, textrank)
-}
-
 fn collect_glossary_spans(doc: &Document, view: &View) -> Option<Vec<(Span, String)>> {
     let gl = doc.get_key(&Key::<GlossaryTerms>::DEFAULT)?;
     let mut out = Vec::with_capacity(gl.len());
@@ -382,7 +420,7 @@ fn collect_doc_concept_links(doc: &Document, view: &View) -> Vec<(Span, String, 
 fn ingest_raw_text_fallback(
     store: &mut VocabularyEvidenceStore,
     ctx: &DocIngestContext<'_>,
-    sentences: &[Span],
+    sentences: &SentenceWindows,
     doc_categories: &[(String, f64)],
     doc_epoch_day: Option<i64>,
 ) -> usize {

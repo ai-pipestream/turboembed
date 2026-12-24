@@ -152,24 +152,23 @@ fn extract_consolidated_relations(
     ctx: &DocIngestContext<'_>,
     doc_ents: &DocumentEntities,
 ) {
+    if doc_ents.relations.is_empty() {
+        return;
+    }
+    let resolved: Vec<_> = doc_ents.entities.iter().map(|ent| (ent, resolve_consolidated_entity(ent, ctx))).collect();
     for rel in &doc_ents.relations {
-        let (Some(s_ent), Some(o_ent)) =
-            (doc_ents.entities.get(rel.subject as usize), doc_ents.entities.get(rel.object as usize))
-        else {
-            continue;
-        };
-        let (Some((s_sp, s_surf, s_pii)), Some((o_sp, o_surf, _))) =
-            (resolve_consolidated_entity(s_ent, ctx), resolve_consolidated_entity(o_ent, ctx))
+        let (Some((s_ent, Some((s_sp, s_surf, s_pii)))), Some((o_ent, Some((o_sp, o_surf, _))))) =
+            (resolved.get(rel.subject as usize), resolved.get(rel.object as usize))
         else {
             continue;
         };
         let obs = RelationObservation {
-            subj: (s_sp, s_surf, &s_ent.kind),
-            obj: (o_sp, o_surf, &o_ent.kind),
+            subj: (*s_sp, s_surf, &s_ent.kind),
+            obj: (*o_sp, o_surf, &o_ent.kind),
             rel_kind: &rel.kind,
             score: f64::from(rel.score),
         };
-        commit_relation_observation(store, ctx, &obs, &s_pii);
+        commit_relation_observation(store, ctx, &obs, s_pii);
     }
 }
 

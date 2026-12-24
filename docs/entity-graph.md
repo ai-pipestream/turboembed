@@ -152,10 +152,11 @@ versioned SKOS revisions (`OntologyRevision`), and publish dense embeddings
 monotonically versioned incremental snapshots in the `TEVS0001` binary codec,
 and retains counts, kinds, scores, `(doc_id, byte_span)` pointers, and at most
 one bounded context sentence per entry rather than copies of full documents.
-Every analysis layer present on an ingested `Document` (through
-`EvidenceCaptureStep`) or `TypedDocumentResult` (streamed over
-`TurboSinkService.StreamDocuments`) enriches the store without changing the
-trainer:
+Every analysis layer present on an ingested document enriches the store without
+changing the trainer. Documents come in as a `Document` (through
+`EvidenceCaptureStep`) or over `TurboSinkService.StreamDocuments`, as a
+`TypedDocumentResult`, as binary `DocumentGraph` bytes, or as the
+`DocumentGraph` outcome that `AnalyzeStream` returns:
 
 | Layer | Evidence saved | Decision it informs |
 | --- | --- | --- |
@@ -177,9 +178,10 @@ on the evidence, propagates those tags onto every concept, label, and
 definition built from it, and saves the active `PiiFilterConfig` on the output
 `OntologyRevision`. At training time, `OntologyTrainer` re-evaluates stored
 term, seed, and context-sentence `PiiTag`s against the run's effective
-`PiiFilterConfig`, dropping any label or extractive definition whose PII kind
-is later filtered out before building `OntologyRevision` or
-`ConceptEmbeddingSet`.
+`PiiFilterConfig` before it builds `OntologyRevision` or `ConceptEmbeddingSet`.
+When a PII kind is filtered out later, that drops the labels and extractive
+definitions that carry it, seed concepts left without a label, links to dropped
+concepts, the `DecisionEvidence` rows that quote it, and the tag itself.
 
 On the server, `TurboOntologyTrainerService` (`turbo.ontology.v1`) configures
 evidence capture and optional automatic snapshot training intervals

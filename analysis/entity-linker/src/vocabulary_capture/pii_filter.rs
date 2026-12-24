@@ -8,12 +8,13 @@
 //! reference), which is recorded alongside the PII kind on every resulting
 //! evidence entry, label, definition, and proposed concept.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use turbo_analysis::{Document, Key, Span, ViewId};
 use turbo_analysis_layers::{Pii, PiiCandidates, PiiDisposition};
 
 use super::error::TrainerError;
+use super::span_index::{MergedSpans, SpanCover};
 
 /// Recorded PII kind and policy/consent permission reference attached to
 /// evidence, labels, definitions, and concepts derived from an opted-in PII span.
@@ -171,16 +172,11 @@ pub enum SpanPiiVerdict {
     Permitted(Vec<PiiTag>),
 }
 
-#[derive(Clone, Debug)]
-struct ActivePiiSpan {
-    span: Span,
-    kind: String,
-}
-
 /// Resolved PII spans for one document on `target_view`, honoring `PiiCandidates` allow rules first.
 #[derive(Clone, Debug, Default)]
 pub struct DocumentPiiGuard {
-    active: Vec<ActivePiiSpan>,
+    /// Text covered by the mentions of each PII kind.
+    active: Vec<(String, MergedSpans)>,
 }
 
 impl DocumentPiiGuard {
@@ -216,20 +212,21 @@ impl DocumentPiiGuard {
     /// Builds a [`DocumentPiiGuard`] from raw `(span, kind_name)` PII mentions and
     /// allow-rule-suppressed `(span, kind_name)` spans.
     pub fn from_raw_spans(mentions: &[(Span, String)], allowed_by_rule: &[(Span, String)]) -> Self {
-        let mut active = Vec::with_capacity(mentions.len());
-        for (sp, kind) in mentions {
-            if sp.is_empty() {
-                continue;
-            }
-            let norm_kind = kind.trim().to_ascii_lowercase();
-            let suppressed = allowed_by_rule
-                .iter()
-                .any(|(allow_sp, allow_kind)| spans_contain(*allow_sp, *sp) && allow_kind == &norm_kind);
-            if !suppressed {
-                active.push(ActivePiiSpan { span: *sp, kind: norm_kind });
+        let mut allow_spans: BTreeMap<&str, Vec<Span>> = BTreeMap::new();
+        for (span, kind) in allowed_by_rule {
+            allow_spans.entry(kind).or_default().push(*span);
+        }
+        let allowed: BTreeMap<&str, SpanCover> =
+            allow_spans.into_iter().map(|(kind, spans)| (kind, SpanCover::new(spans))).collect();
+
+        let mut active: BTreeMap<String, Vec<Span>> = BTreeMap::new();
+        for (span, kind) in mentions {
+            let kind = kind.trim().to_ascii_lowercase();
+            if !span.is_empty() && !allowed.get(kind.as_str()).is_some_and(|cover| cover.contains(*span)) {
+                active.entry(kind).or_default().push(*span);
             }
         }
-        Self { active }
+        Self { active: active.into_iter().map(|(kind, spans)| (kind, MergedSpans::new(spans))).collect() }
     }
 
     /// Evaluates `span` against active PII mentions under `filter`.
@@ -238,9 +235,9 @@ impl DocumentPiiGuard {
             return SpanPiiVerdict::Permitted(Vec::new());
         }
         let mut tags = BTreeSet::new();
-        for item in &self.active {
-            if spans_overlap(span, item.span) {
-                match filter.check_kind(&item.kind) {
+        for (kind, mentions) in &self.active {
+            if mentions.overlaps(span) {
+                match filter.check_kind(kind) {
                     Some(tag) => {
                         tags.insert(tag);
                     }
@@ -250,14 +247,6 @@ impl DocumentPiiGuard {
         }
         SpanPiiVerdict::Permitted(tags.into_iter().collect())
     }
-}
-
-fn spans_overlap(a: Span, b: Span) -> bool {
-    a.start < b.end && b.start < a.end
-}
-
-fn spans_contain(outer: Span, inner: Span) -> bool {
-    outer.start <= inner.start && inner.end <= outer.end
 }
 
 fn project_span(doc: &Document, from: ViewId, to: ViewId, sp: Span) -> Result<Option<Span>, TrainerError> {

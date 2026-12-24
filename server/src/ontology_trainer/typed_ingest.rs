@@ -5,7 +5,7 @@
 use turbo_analysis::Span;
 use turbo_analysis::export::{DocumentGraph, import};
 use turbo_entity_linker::vocabulary_capture::{
-    CandidateObservation, DocumentEvidenceWriter, SyntaxTable, VariantCueKind, VocabularyEvidenceStore,
+    CandidateObservation, DocumentEvidenceWriter, SpanCover, SyntaxTable, VariantCueKind, VocabularyEvidenceStore,
     trim_whitespace_span,
 };
 
@@ -25,7 +25,8 @@ struct WireDocContext<'a> {
     text: &'a str,
     offsetter: Offsetter,
     syntax: SyntaxTable<'a>,
-    glossary_spans: Option<Vec<Span>>,
+    /// Text the glossary layer matched, `None` when no glossary ran.
+    glossary_cover: Option<SpanCover>,
 }
 
 /// Updates `store` from an accepted `DocumentSinkItem`, preferring `item.typed`
@@ -84,7 +85,7 @@ pub(super) fn ingest_typed_document_result(
     let ctx = WireDocContext {
         text,
         syntax: wire_syntax_table(&typed.layers, text, &offsetter),
-        glossary_spans: extract_wire_glossary(&typed.layers, text, &offsetter),
+        glossary_cover: extract_wire_glossary(&typed.layers, text, &offsetter).map(SpanCover::new),
         offsetter,
     };
 
@@ -102,6 +103,15 @@ pub(super) fn ingest_typed_document_result(
     ctx.syntax.emit_copulas_and_appositions(&mut writer, ctx.text);
 }
 
+/// What one candidate layer row adds to the term it stands on.
+#[derive(Clone, Copy, Default)]
+struct CandidateSignals<'a> {
+    entity_kind: Option<(&'a str, f64)>,
+    is_noun_chunk: bool,
+    yake_score: Option<f64>,
+    textrank_score: Option<f64>,
+}
+
 fn ingest_wire_keywords(
     writer: &mut DocumentEvidenceWriter<'_>,
     ctx: &WireDocContext<'_>,
@@ -109,27 +119,12 @@ fn ingest_wire_keywords(
 ) {
     for ann in annotations {
         let Some(AnnValue::Keyword(kw)) = &ann.value else { continue };
-        let Some(frags) = non_empty_fragments(&ann.spans, ctx.text, &ctx.offsetter) else { continue };
-        let raw_env = Span::new(frags[0].start, frags[frags.len() - 1].end);
-        if !ctx.syntax.is_clean_nominal_span(raw_env) {
-            continue;
-        }
-        let Some((sp, surf)) = wire_span_and_surface(&ann.spans, ctx.text, &ctx.offsetter, &ctx.syntax) else {
-            continue;
-        };
-        let (lp, heads) =
-            if frags.len() == 1 { ctx.syntax.analyze_candidate_span(ctx.text, sp) } else { (None, Vec::new()) };
-        writer.record_candidate(&CandidateObservation {
-            span: sp,
-            surface: &surf,
-            entity_kind: None,
-            is_noun_chunk: false,
+        let signals = CandidateSignals {
             yake_score: kw.algorithm.eq_ignore_ascii_case("yake").then_some(kw.score),
             textrank_score: kw.algorithm.eq_ignore_ascii_case("textrank").then_some(kw.score),
-            is_glossary_miss: is_miss(&ctx.glossary_spans, sp),
-            lemma_pos: lp.as_ref().map(|(l, p)| (l.as_str(), p.as_str())),
-            compound_heads: &heads,
-        });
+            ..Default::default()
+        };
+        record_wire_candidate(writer, ctx, ann, signals);
     }
 }
 
@@ -140,23 +135,8 @@ fn ingest_wire_entities(
 ) {
     for ann in annotations {
         let Some(AnnValue::Entity(ent)) = &ann.value else { continue };
-        let Some(frags) = non_empty_fragments(&ann.spans, ctx.text, &ctx.offsetter) else { continue };
-        let Some((sp, surf)) = wire_span_and_surface(&ann.spans, ctx.text, &ctx.offsetter, &ctx.syntax) else {
-            continue;
-        };
-        let (lp, heads) =
-            if frags.len() == 1 { ctx.syntax.analyze_candidate_span(ctx.text, sp) } else { (None, Vec::new()) };
-        writer.record_candidate(&CandidateObservation {
-            span: sp,
-            surface: &surf,
-            entity_kind: Some((&ent.kind, ann.probability.unwrap_or(0.85))),
-            is_noun_chunk: false,
-            yake_score: None,
-            textrank_score: None,
-            is_glossary_miss: is_miss(&ctx.glossary_spans, sp),
-            lemma_pos: lp.as_ref().map(|(l, p)| (l.as_str(), p.as_str())),
-            compound_heads: &heads,
-        });
+        let entity_kind = Some((ent.kind.as_str(), ann.probability.unwrap_or(0.85)));
+        record_wire_candidate(writer, ctx, ann, CandidateSignals { entity_kind, ..Default::default() });
     }
 }
 
@@ -166,36 +146,45 @@ fn ingest_wire_phrases(
     annotations: &[TypedAnnotation],
 ) {
     for ann in annotations {
-        let is_np = match &ann.value {
+        let is_noun_chunk = match &ann.value {
             Some(AnnValue::PhraseChunk(pc)) => pc.kind == "NP",
             Some(AnnValue::Phrase(ph)) => ph.kind == "NP",
             _ => false,
         };
-        if !is_np {
-            continue;
+        if is_noun_chunk {
+            record_wire_candidate(writer, ctx, ann, CandidateSignals { is_noun_chunk, ..Default::default() });
         }
-        let Some(frags) = non_empty_fragments(&ann.spans, ctx.text, &ctx.offsetter) else { continue };
-        let raw_env = Span::new(frags[0].start, frags[frags.len() - 1].end);
-        if !ctx.syntax.is_clean_nominal_span(raw_env) {
-            continue;
-        }
-        let Some((sp, surf)) = wire_span_and_surface(&ann.spans, ctx.text, &ctx.offsetter, &ctx.syntax) else {
-            continue;
-        };
-        let (lp, heads) =
-            if frags.len() == 1 { ctx.syntax.analyze_candidate_span(ctx.text, sp) } else { (None, Vec::new()) };
-        writer.record_candidate(&CandidateObservation {
-            span: sp,
-            surface: &surf,
-            entity_kind: None,
-            is_noun_chunk: true,
-            yake_score: None,
-            textrank_score: None,
-            is_glossary_miss: is_miss(&ctx.glossary_spans, sp),
-            lemma_pos: lp.as_ref().map(|(l, p)| (l.as_str(), p.as_str())),
-            compound_heads: &heads,
-        });
     }
+}
+
+/// Records the term under `ann`. Rows other than entities must stand on a clean noun phrase.
+fn record_wire_candidate(
+    writer: &mut DocumentEvidenceWriter<'_>,
+    ctx: &WireDocContext<'_>,
+    ann: &TypedAnnotation,
+    signals: CandidateSignals<'_>,
+) {
+    let Some(frags) = non_empty_fragments(&ann.spans, ctx.text, &ctx.offsetter) else { return };
+    let envelope = Span::new(frags[0].start, frags[frags.len() - 1].end);
+    if signals.entity_kind.is_none() && !ctx.syntax.is_clean_nominal_span(envelope) {
+        return;
+    }
+    let Some((span, surface)) = wire_span_and_surface(&ann.spans, ctx.text, &ctx.offsetter, &ctx.syntax) else {
+        return;
+    };
+    let (lemma_pos, compound_heads) =
+        if frags.len() == 1 { ctx.syntax.analyze_candidate_span(ctx.text, span) } else { (None, Vec::new()) };
+    writer.record_candidate(&CandidateObservation {
+        span,
+        surface: &surface,
+        entity_kind: signals.entity_kind,
+        is_noun_chunk: signals.is_noun_chunk,
+        yake_score: signals.yake_score,
+        textrank_score: signals.textrank_score,
+        is_glossary_miss: ctx.glossary_cover.as_ref().is_some_and(|cover| !cover.contains(span)),
+        lemma_pos: lemma_pos.as_ref().map(|(lemma, pos)| (lemma.as_str(), pos.as_str())),
+        compound_heads: &compound_heads,
+    });
 }
 
 fn ingest_wire_concept_tags(
@@ -423,8 +412,4 @@ fn collect_mention_spans<'a>(
             trim_whitespace_span(text, envelope_span(&ann.spans, text, offsetter)?)
         })
         .collect()
-}
-
-fn is_miss(glossary: &Option<Vec<Span>>, sp: Span) -> bool {
-    glossary.as_ref().is_some_and(|g| !g.iter().any(|gsp| gsp.start <= sp.start && sp.end <= gsp.end))
 }

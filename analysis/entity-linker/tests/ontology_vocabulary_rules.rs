@@ -4,6 +4,8 @@
 //! incremental multi-batch training without re-reading earlier streams.
 
 mod common;
+#[path = "ontology_vocabulary_rules/large_documents.rs"]
+mod large_documents;
 #[path = "ontology_vocabulary_rules/regressions.rs"]
 mod regressions;
 #[path = "ontology_vocabulary_rules/round2_regressions.rs"]

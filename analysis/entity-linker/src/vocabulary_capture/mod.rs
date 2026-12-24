@@ -14,6 +14,7 @@ mod pii_filter;
 mod revision;
 mod revision_types;
 mod seed_sanitize;
+mod span_index;
 mod step;
 mod store;
 mod trainer;
@@ -28,6 +29,7 @@ pub use revision_types::{
     ConceptEmbeddingRow, ConceptEmbeddingSet, ConceptStatus, DecisionEvidence, DecisionKind, ExtractiveDefinition,
     LocalizedLabel, OntologyConcept, OntologyRevision, OntologySchemeHeader,
 };
+pub use span_index::SpanCover;
 pub use step::{EvidenceCaptureStep, VocabularyEvidenceHook};
 pub use store::VocabularyEvidenceStore;
 pub use trainer::OntologyTrainer;

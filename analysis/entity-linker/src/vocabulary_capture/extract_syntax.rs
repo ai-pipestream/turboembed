@@ -15,6 +15,7 @@ use super::extract_relations::{
     extract_abbreviations, extract_coreference_variants, extract_relation_edges, record_symmetric_variant,
 };
 use super::pii_filter::SpanPiiVerdict;
+use super::span_index::{DependencyIndex, base_rel};
 use super::store::{VocabularyEvidenceStore, push_broader_cue};
 use super::types::{BroaderCueKind, EvidencePointer, VariantCueKind, trim_determiner_span, trim_whitespace_span};
 use super::writer::DocumentEvidenceWriter;
@@ -22,7 +23,8 @@ use super::writer::DocumentEvidenceWriter;
 /// Raw token or word syntax columns used to build a [`SyntaxTable`] from wire projections.
 #[derive(Clone, Debug)]
 pub struct RawSyntaxColumns<'a> {
-    /// Non-empty token or word byte spans in document order.
+    /// Non-empty token or word byte spans in document order. A table whose spans
+    /// run out of order carries no usable syntax and is read as an empty one.
     pub spans: Vec<Span>,
     /// Token or word surface slices aligned 1-to-1 with `spans`.
     pub forms: Vec<&'a str>,
@@ -45,7 +47,7 @@ pub struct RawSyntaxColumns<'a> {
 }
 
 /// Flattened token/word view over one document for fast span-to-syntax queries.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct SyntaxTable<'a> {
     spans: Vec<Span>,
     forms: Vec<&'a str>,
@@ -56,13 +58,17 @@ pub struct SyntaxTable<'a> {
     has_pos: bool,
     has_lemmas: bool,
     has_deps: bool,
+    /// For each token, the first token at or after it that is no determiner.
+    content_from: Vec<usize>,
+    /// Copulas, subjects and noun phrase bounds, empty without a dependency layer.
+    dependencies: DependencyIndex,
 }
 
 impl<'a> SyntaxTable<'a> {
     /// Extracts token or word syntax columns from an in-memory [`Document`].
     pub fn from_document(doc: &'a Document, view_id: ViewId, text: &'a str) -> Self {
         let Some(tokens) = doc.get_key(&Key::<Tokens>::DEFAULT).filter(|t| t.spans.view() == view_id) else {
-            return Self::empty();
+            return Self::default();
         };
         if let Some(words) = doc.get_key(&Key::<Words>::DEFAULT)
             && let Some(wpos) = doc.get_key(&Key::<WordPosTags>::DEFAULT).filter(|p| p.len() == words.len())
@@ -104,7 +110,9 @@ impl<'a> SyntaxTable<'a> {
             has_pos: true,
             has_lemmas: wlemmas.is_some(),
             has_deps: wdeps.is_some(),
+            ..Self::default()
         }
+        .indexed()
     }
 
     fn from_token_layers(doc: &'a Document, tokens: &'a Tokens, text: &'a str) -> Self {
@@ -143,11 +151,16 @@ impl<'a> SyntaxTable<'a> {
             has_pos: pos_layer.is_some(),
             has_lemmas,
             has_deps: deps.is_some(),
+            ..Self::default()
         }
+        .indexed()
     }
 
     /// Builds a [`SyntaxTable`] from pre-projected wire token or word columns.
     pub fn from_raw_columns(mut cols: RawSyntaxColumns<'a>) -> Self {
+        if cols.spans.windows(2).any(|w| w[1].start < w[0].start || w[1].end < w[0].end) {
+            return Self::default();
+        }
         if cols.synthesize_word_lemmas && !cols.has_lemmas && cols.has_pos {
             for i in 0..cols.spans.len() {
                 cols.lemmas[i] = Cow::Owned(simple_nominal_lemma(cols.forms[i], cols.pos[i]));
@@ -169,21 +182,25 @@ impl<'a> SyntaxTable<'a> {
             has_pos: cols.has_pos,
             has_lemmas: cols.has_lemmas,
             has_deps: cols.has_deps,
+            ..Self::default()
         }
+        .indexed()
     }
 
-    fn empty() -> Self {
-        Self {
-            spans: Vec::new(),
-            forms: Vec::new(),
-            pos: Vec::new(),
-            lemmas: Vec::new(),
-            heads: Vec::new(),
-            rels: Vec::new(),
-            has_pos: false,
-            has_lemmas: false,
-            has_deps: false,
+    /// Fills the per-token lookups once the columns are in place.
+    fn indexed(mut self) -> Self {
+        let mut next = self.spans.len();
+        self.content_from = vec![next; next];
+        for i in (0..self.spans.len()).rev() {
+            if !is_det_tag(self.pos[i]) && !is_article_word(self.forms[i]) {
+                next = i;
+            }
+            self.content_from[i] = next;
         }
+        if self.has_deps {
+            self.dependencies = DependencyIndex::new(&self.heads, &self.rels);
+        }
+        self
     }
 
     /// Maps a byte `span` to its overlapping `[lo, hi)` token index range.
@@ -210,11 +227,8 @@ impl<'a> SyntaxTable<'a> {
             && !(lo..hi).any(|i| is_clause_verb_tag(self.pos[i]))
     }
 
-    fn trim_determiners(&self, mut lo: usize, hi: usize) -> (usize, usize) {
-        while lo < hi && (is_det_tag(self.pos[lo]) || is_article_word(self.forms[lo])) {
-            lo += 1;
-        }
-        (lo, hi)
+    fn trim_determiners(&self, lo: usize, hi: usize) -> (usize, usize) {
+        (self.content_from.get(lo).map_or(hi, |&content| content.min(hi)), hi)
     }
 
     /// Trims leading determiners and surrounding Unicode whitespace from a contiguous `span`
@@ -298,24 +312,9 @@ impl<'a> SyntaxTable<'a> {
         hi - 1
     }
 
+    /// The noun phrase headed by token `center`, without its determiners, up to six tokens long.
     fn expand_np_around<'b>(&self, text: &'b str, center: usize) -> Option<(Span, &'b str)> {
-        if center >= self.spans.len() {
-            return None;
-        }
-        let mut lo = center;
-        let mut hi = center + 1;
-        if self.has_deps {
-            for i in 0..self.spans.len() {
-                if self.heads[i] == Some(center) && is_np_modifier_rel(self.rels[i]) {
-                    lo = lo.min(i);
-                    hi = hi.max(i + 1);
-                }
-            }
-        } else if self.has_pos {
-            while lo > 0 && is_prenominal_modifier_tag(self.pos[lo - 1]) {
-                lo -= 1;
-            }
-        }
+        let (lo, hi) = self.dependencies.noun_phrase(center)?;
         let (lo, hi) = self.trim_determiners(lo, hi);
         if lo >= hi || hi - lo > 6 {
             return None;
@@ -328,18 +327,13 @@ impl<'a> SyntaxTable<'a> {
         if !self.has_deps {
             return;
         }
-        let n = self.spans.len();
-        for pred in 0..n {
-            let has_cop = (0..n).any(|c| self.heads[c] == Some(pred) && base_rel(self.rels[c]) == "cop");
-            if has_cop
+        for pred in 0..self.spans.len() {
+            if self.dependencies.has_copula(pred)
                 && is_nominal_tag_or_unknown(self.pos[pred], self.has_pos)
                 && let Some(pred_np) = self.expand_np_around(text, pred)
             {
-                for subj in 0..n {
-                    if self.heads[subj] == Some(pred)
-                        && matches!(base_rel(self.rels[subj]), "nsubj" | "nsubjpass")
-                        && let Some(subj_np) = self.expand_np_around(text, subj)
-                    {
+                for subj in self.dependencies.subjects(pred) {
+                    if let Some(subj_np) = self.expand_np_around(text, subj) {
                         on_cue(SyntaxCue::Copula { subj: subj_np, pred: pred_np });
                     }
                 }
@@ -410,14 +404,6 @@ fn extract_dependency_copulas_and_appos(
     });
 }
 
-fn base_rel(rel: &str) -> &str {
-    rel.split(':').next().unwrap_or(rel)
-}
-
-fn is_np_modifier_rel(rel: &str) -> bool {
-    matches!(base_rel(rel), "compound" | "amod" | "flat" | "nummod")
-}
-
 fn is_nominal_tag(tag: &str) -> bool {
     matches!(tag, "NOUN" | "PROPN" | "NN" | "NNS" | "NNP" | "NNPS")
 }
@@ -426,16 +412,12 @@ fn is_nominal_tag_or_unknown(tag: &str, has_pos: bool) -> bool {
     !has_pos || tag.is_empty() || is_nominal_tag(tag)
 }
 
-fn is_prenominal_modifier_tag(tag: &str) -> bool {
-    is_nominal_tag(tag) || matches!(tag, "ADJ" | "JJ" | "JJR" | "JJS" | "NUM" | "CD")
-}
-
 fn is_det_tag(tag: &str) -> bool {
     matches!(tag, "DET" | "DT" | "PDT" | "WDT")
 }
 
 fn is_article_word(w: &str) -> bool {
-    matches!(w.to_ascii_lowercase().as_str(), "a" | "an" | "the")
+    ["a", "an", "the"].iter().any(|article| w.eq_ignore_ascii_case(article))
 }
 
 fn is_function_or_verb_tag(tag: &str) -> bool {
