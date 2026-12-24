@@ -234,6 +234,24 @@ fn ends_in_bare_hour(ctx: &Ctx<'_>) -> bool {
 fn por_favor(ctx: &Ctx<'_>, noun: usize) -> bool {
     noun + 1 < ctx.lexed.len() && ctx.word(noun) == "por" && ctx.word(noun + 1) == "favor"
 }
+
+/// Whether the `por la <part>` at `por` after the bare hour forms a
+/// composite the #4019 gap guard refuses: a part of the day follows
+/// `por la`, and the span from the hour through the part crosses a
+/// skipped address chunk or a paragraph break, so the composite never
+/// forms. The bare clock then stands alone beside the part, as the
+/// day-plus-part rows keep both singles (#4041).
+fn refused_por_part_gap(ctx: &Ctx<'_>, por: usize) -> bool {
+    if por + 2 >= ctx.lexed.len() || ctx.word(por + 1) != "la" {
+        return false;
+    }
+    if !SPANISH_TIMES.lexicon().lookup(ctx.word(por + 2)).iter().any(|e| e.dim == PART) {
+        return false;
+    }
+    let span = Ctx { start: ctx.start, end: por + 3, ..*ctx };
+    span.has_paragraph_break() || span.has_skipped_address()
+}
+
 /// Whether a percent starts at `at`: `%`, `por ciento` or `por cien`.
 pub(super) fn percent_at(ctx: &Ctx<'_>, at: usize) -> bool {
     at < ctx.lexed.len()
@@ -502,7 +520,8 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         name if node.dim == BARE => {
             after_article(ctx)
                 && !ctx.after().is_some_and(|noun| {
-                    matches!(ctx.word(noun), "%") || (ctx.word(noun) == "por" && !por_favor(ctx, noun))
+                    matches!(ctx.word(noun), "%")
+                        || (ctx.word(noun) == "por" && !por_favor(ctx, noun) && !refused_por_part_gap(ctx, noun))
                 })
                 && (name == "bare_dot" || !ctx.after().is_some_and(|noun| counted_noun_at(ctx, ctx.start, noun)))
                 && symbolic_bare_allowed(ctx, ctx.start - 1)
