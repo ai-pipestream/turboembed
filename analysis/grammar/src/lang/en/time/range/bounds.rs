@@ -48,6 +48,13 @@ pub(in crate::lang) fn b_the_decade(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     (modifier.is_none() && point.shift.is_zero() && matches!(point.date, DateSpec::Decade { .. })).then_some(v[0])
 }
 
+/// A season with its year and its article, as a bound: `from the summer of
+/// 2025 to the fall of 2025`, `through the next summer`. A season with no
+/// year is no bound.
+pub(in crate::lang) fn b_the_season(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    matches!(date_of(c, &v[0])?, DateSpec::Season { year: YearRef::Abs(_) | YearRef::Rel(_), .. }).then_some(v[0])
+}
+
 /// A clock time or an hour, as a bound of a clock range.
 pub(in crate::lang) fn b_tpoint(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     clock_of(c, &v[0]).map(|_| v[0])
@@ -333,7 +340,15 @@ pub(in crate::lang) fn b_range(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     {
         return None;
     }
-    if date_of(c, v.last()?).is_some_and(|end| bare_unit_goes_on(end, c)) {
+    let end = date_of(c, v.last()?);
+    if end.is_some_and(|end| bare_unit_goes_on(end, c)) {
+        return None;
+    }
+    // `the winter of 2025-2026` is one winter (`b_winter_years`).
+    if let Some(DateSpec::Season { year: YearRef::Abs(from), season: Season::Winter }) = date_of(c, &v[0])
+        && end == Some(DateSpec::Cal { year: YearRef::Abs(from + 1), month: 0, day: 0, weekday: 0 })
+        && matches!(c.word(c.end - 2), "-" | "\u{2013}")
+    {
         return None;
     }
     between(c, &v[0], v.last()?)
@@ -359,38 +374,6 @@ pub(in crate::lang) fn b_period_word_to_date(c: &Ctx<'_>, grain: TimeGrain) -> O
         end_edge: Edge::Start,
     };
     emit(c, TimeValue::range(range))
-}
-
-/// Whether an English relation word or sign takes `the` before `year to
-/// date`. `since the year to date` is the year to date, read from `since
-/// the year` and `to date` ([`b_moded_to_date`]), so the article rules
-/// leave that point alone.
-pub(in crate::lang) fn the_year_to_date(v: &[Value], c: &Ctx<'_>) -> bool {
-    v.last().and_then(|point| date_of(c, point)) == Some(DateSpec::YearToDate)
-        && (c.start..c.end).any(|i| c.word(i).eq_ignore_ascii_case("the"))
-}
-
-/// A bound that a relation word takes across `the` (`before the next
-/// week`), unless the point is [`the_year_to_date`].
-pub(in crate::lang) fn article_bound(v: &[Value], c: &Ctx<'_>, bound: crate::engine::Build) -> Option<Value> {
-    (!the_year_to_date(v, c)).then(|| bound(v, c))?
-}
-
-/// `any time from X` stays one lower bound only while no range opens at
-/// its `from` and runs past X. `any time from 3pm to 5pm` reads as the
-/// range `from 3pm to 5pm` in a document, as in a query (#4764), and
-/// `any time from 3pm` keeps its whole surface as a lower bound (#4749).
-pub(in crate::lang) fn b_any_time_from(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let from = c.start + 2;
-    // `to date` after the point closes the bound itself (`any time from
-    // the year to date`), so a range that opens at `from` there yields.
-    let to_date = c.nodes_at(c.end, DATE).any(|node| date_of(c, &node.value) == Some(DateSpec::CurrentDate));
-    if !to_date
-        && [RANGE, TRANGE, LRANGE].into_iter().any(|dim| c.nodes_at(from, dim).any(|node| node.end as usize > c.end))
-    {
-        return None;
-    }
-    article_bound(v, c, b_since)
 }
 
 /// `since 2024 to date`, `after 2024 to date`: a lower bound closed by

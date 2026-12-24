@@ -414,9 +414,8 @@ pub(crate) fn part_of_day(c: &Ctx<'_>, v: &Value) -> bool {
 /// day back, and its following day starts one full calendar period ahead.
 fn adjacent_day(c: &Ctx<'_>, base: &Value, after: bool) -> Option<Value> {
     crate::time::comparison::horizontal_gaps(c, c.start).then_some(())?;
-    let point = plain(c, base)?;
-    let date = point.date;
-    if date == DateSpec::None || !matches!(point.time, TimeOfDay::None | TimeOfDay::Clock(_)) {
+    let Point { date, time, .. } = plain(c, base)?;
+    if date == DateSpec::None || !matches!(time, TimeOfDay::None | TimeOfDay::Clock(_)) {
         return None;
     }
     let (unit, count) = match date {
@@ -429,13 +428,14 @@ fn adjacent_day(c: &Ctx<'_>, base: &Value, after: bool) -> Option<Value> {
         | DateSpec::Cal { .. }
         | DateSpec::Week { .. }
         | DateSpec::Quarter { .. }
+        | DateSpec::Season { .. }
         | DateSpec::Half { .. }
         | DateSpec::Decade { .. }
         | DateSpec::Century { .. } => match date.grain()? {
             TimeGrain::Week => (Unit::Week, 1),
             TimeGrain::Weekend => (Unit::Day, 2),
             TimeGrain::Month => (Unit::Month, 1),
-            TimeGrain::Quarter => (Unit::Month, 3),
+            TimeGrain::Quarter | TimeGrain::Season => (Unit::Month, 3),
             TimeGrain::Half => (Unit::Month, 6),
             TimeGrain::Year => (Unit::Year, 1),
             TimeGrain::Decade => (Unit::Year, 10),

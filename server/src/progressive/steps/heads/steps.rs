@@ -174,7 +174,7 @@ impl<L: GroupLayer> Annotator for WordStep<L> {
 /// The language-specific tag head's tags (#4477): the part-of-speech
 /// layer of a second tag head of the bundle, decoded as the universal
 /// one is from the same read. The step is bound to write the layer's
-/// [`XPOS_INSTANCE`] instance ([`add`]), so the default instance stays
+/// [`XPOS_INSTANCE`] instance (`add`), so the default instance stays
 /// the universal head's and no reader of it sees these tags.
 pub struct XposStep {
     pub group: Arc<HeadGroup>,

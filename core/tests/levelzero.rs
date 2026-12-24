@@ -10,9 +10,10 @@
 //!
 //! Built with the `levelzero` feature only. A test that needs a device
 //! fails when the backend lists none, and a test that runs the encoder
-//! fails too when the device listed cannot run it (its embed cell is
-//! UNSUPPORTED, as on a GPU without 2D block reads), naming the reason;
-//! nothing is run on anything else in its place.
+//! fails too when the first device listed is a GPU without 2D block reads
+//! (its embed cell is UNSUPPORTED for that reason), naming the reason;
+//! nothing is run on anything else in its place. A cell UNSUPPORTED for
+//! any other reason is no reason to skip: the test fails on the device.
 //! TURBO_TEST_REQUIRE_LEVELZERO=0 lets either say it was skipped, and
 //! pass. docs/levelzero.md says how to run them.
 
@@ -219,9 +220,9 @@ fn gpu_device(test: &str) -> Option<u32> {
 
 /// The first levelzero device, where it can run the encoder, or None
 /// after saying why the test is skipped: the backend lists no device, or
-/// the one it lists cannot run the encoder (its embed cell is UNSUPPORTED,
-/// with the reason). Either fails the test unless
-/// TURBO_TEST_REQUIRE_LEVELZERO=0.
+/// the first it lists has no 2D block reads (its embed cell is UNSUPPORTED
+/// for that reason, which the line gives). Either fails the test unless
+/// TURBO_TEST_REQUIRE_LEVELZERO=0; any other refusal fails it regardless.
 fn encoder_gpu(test: &str) -> Option<u32> {
     let rt = Rt::new();
     first_runnable(rt.0, "levelzero").map_err(|why| skip_or_fail(test, "levelzero", &why)).ok()
