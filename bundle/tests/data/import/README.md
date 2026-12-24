@@ -24,6 +24,7 @@ unchanged, except:
 | `bge-small-en-v1.5`, `bge-base-en-v1.5`, `bge-large-en-v1.5` | BAAI/bge-*-en-v1.5 | MIT |
 | `bge-m3` | BAAI/bge-m3 (both bge-m3 recipes) | MIT |
 | `granite-embedding-30m-english` | ibm-granite/granite-embedding-30m-english | Apache-2.0 |
+| `granite-embedding-small-english-r2` | ibm-granite/granite-embedding-small-english-r2 | Apache-2.0 |
 | `modernbert-base` | answerdotai/ModernBERT-base | Apache-2.0 |
 | `nomic-embed-text-v1.5` | nomic-ai/nomic-embed-text-v1.5 | Apache-2.0 |
 | `xlm-roberta-base` | FacebookAI/xlm-roberta-base | MIT |
