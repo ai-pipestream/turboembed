@@ -8,8 +8,10 @@
 // Walking scrolls the page under a resting pointer, and the browser
 // reports that as if the pointer had moved. No reader pointed there, so
 // the row walked to stays the one read (`rests` in learn/pointing.ts).
+// In a table whose rows change places (`moved`), a mouse at rest goes on
+// reading the row it was put on, wherever that is now.
 
-import { onTap, rests, stray } from "./pointing.js";
+import { lastPlace, onTap, resting, rests, stray } from "./pointing.js";
 
 /** The table with a row walked to, if any. One at most: one box at a time has the focus. */
 let walking: { box: HTMLElement; row: () => HTMLElement | undefined; again: () => void } | null = null;
@@ -58,6 +60,8 @@ export type By = "over" | "tap" | "keys";
 export interface RowWalk {
   /** Hands the walk the rows of a table filled again; their Tab stops go, and the walk lets go. */
   rows(rows: HTMLElement[]): void;
+  /** The same for rows that change places. The ones that come under the mouse are not pointed at until it moves. */
+  moved(rows: HTMLElement[]): void;
   /** The row walked to, from 0, or null. */
   at(): number | null;
 }
@@ -74,7 +78,9 @@ export function rowWalk(box: HTMLElement, rows: HTMLElement[], point: (i: number
   let at: number | null = null;
   // The row last clicked or tapped, which the keys go on from, and the row the mouse is over.
   let from: number | null = null;
-  let over: number | null = null;
+  let over: number | null | undefined = null;
+  // Where the mouse was when the rows changed places, until it moves from there.
+  let put: ReturnType<typeof lastPlace>;
   const me = { box, row: () => (at === null ? undefined : all[at]), again: (): void => void (at !== null && point(at, "keys")) };
   const go = (i: number | null): void => {
     at = i;
@@ -86,6 +92,7 @@ export function rowWalk(box: HTMLElement, rows: HTMLElement[], point: (i: number
   const take = (next: HTMLElement[]): void => {
     all = next;
     at = from = over = null;
+    put = undefined;
     for (const r of all) r.removeAttribute("tabindex");
   };
   take(rows);
@@ -101,14 +108,27 @@ export function rowWalk(box: HTMLElement, rows: HTMLElement[], point: (i: number
     if (i === null && at !== null) point(at, "keys");
     else point(i, "over");
   };
-  box.addEventListener("pointerover", (e) => hover(e, rowOf(e)));
-  box.addEventListener("pointerleave", (e) => hover(e, null));
+  /** Whether the mouse has moved since the rows changed places. */
+  const free = (e: PointerEvent): boolean => {
+    if (resting(put, e.clientX, e.clientY)) return false;
+    put = undefined;
+    return true;
+  };
+  box.addEventListener("pointerover", (e) => free(e) && hover(e, rowOf(e)));
+  // Its first move may stay inside the row that came under it, which it then never enters.
+  box.addEventListener("pointermove", (e) => put !== undefined && free(e) && hover(e, rowOf(e)));
+  box.addEventListener("pointerleave", (e) => {
+    free(e);
+    hover(e, null);
+  });
   onTap(box, (press) => {
     const i = rowOf(press);
     if (i !== null) point(i, "tap");
   });
   box.addEventListener("click", (e) => void (from = rowOf(e) ?? from));
   box.addEventListener("keydown", (e) => {
+    // Alt+Left and its like are the browser's own.
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
     const next = walkKey(all.length, at ?? from, e.key);
     if (next === undefined) return;
     e.preventDefault();
@@ -122,6 +142,12 @@ export function rowWalk(box: HTMLElement, rows: HTMLElement[], point: (i: number
   });
   return {
     rows: take,
+    moved(next) {
+      take(next);
+      // What the mouse was put on is still read, so leaving lets go of it.
+      over = undefined;
+      put = lastPlace();
+    },
     at: () => at,
   };
 }

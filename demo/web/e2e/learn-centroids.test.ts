@@ -270,6 +270,8 @@ test("pointing at a row lights its dot, a dot reached with Tab reads its sentenc
     // On the last frame every new sentence has its dot.
     await seek(first, FRAMES - 1);
     const pointed = first.locator(".turbo-stage .turbo-pointed");
+    // Where Run was pressed the mouse may have a row under it once the page has scrolled.
+    await page.mouse.move(1, 1);
     const idle = (await pointed.textContent()) ?? "";
     const rows = first.locator("table.turbo-verdicts tr:has(td)");
     const text = (await verdicts(first))[1].text;
@@ -334,10 +336,17 @@ test("the circle figure's sentence follows its points, from the lesson's four an
     const handles = circle.locator("svg g.handle");
     const table = async (): Promise<string[][]> =>
       circle.locator("table.turbo-circle-table tbody tr").evaluateAll((rows) => rows.map((r) => [...r.children].map((c) => c.textContent ?? "")));
+    // The sentence changes while the points travel, so what is returned is the text that was found and not the one a moment later.
     const saying = async (part: string): Promise<string> => {
-      const handle = await says.elementHandle();
-      await page.waitForFunction(([e, p]) => ((e as Element).textContent ?? "").includes(p as string), [handle, part] as const, { timeout: 15000 });
-      return (await says.textContent()) ?? "";
+      const found = await page.waitForFunction(
+        ([e, p]) => {
+          const text = (e as Element).textContent ?? "";
+          return text.includes(p as string) ? text : "";
+        },
+        [await says.elementHandle(), part] as const,
+        { timeout: 15000 },
+      );
+      return (await found.jsonValue()) as string;
     };
     // The lesson's own four angles: the sea examples' length and their mean cosine, as the lesson says.
     assert.deepEqual((await circle.getAttribute("data-set-angle"))?.split("\n"), ["10", "60", "90", "145"]);
@@ -461,6 +470,8 @@ test("the table of new sentences and the table of clusters are each one Tab stop
     const box = first.locator("div.turbo-scroll:has(> table.turbo-verdicts)");
     await oneTableStop(page, box, "new sentences");
     const line = first.locator(".turbo-stage .turbo-pointed");
+    // Where Run was pressed the mouse may have a row under it once the page has scrolled.
+    await page.mouse.move(1, 1);
     const idle = (await line.textContent()) ?? "";
     const texts = (await verdicts(first)).map((v) => v.text);
     const rows = first.locator("table.turbo-verdicts tr:has(td)");
@@ -497,6 +508,7 @@ test("the table of new sentences and the table of clusters are each one Tab stop
       }
       assert.match((await kmeans.locator("table.turbo-cells caption").textContent()) ?? "", new RegExp(`^Seed ${seed}: `));
       await seek(kmeans, Number(await scrubber(kmeans).getAttribute("max")));
+      await page.mouse.move(1, 1);
       const kbox = kmeans.locator("div.turbo-scroll:has(> table.turbo-cells)");
       assert.equal(await kbox.count(), 1, "one table of clusters");
       await oneTableStop(page, kbox, `seed ${seed}'s clusters`);

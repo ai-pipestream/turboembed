@@ -14,11 +14,11 @@ import { keepInSight } from "./readbar.js";
 import type { By } from "./rowwalk.js";
 import { worded } from "./worded.js";
 
-/** How a focus was set: by pointing (it lasts while the pointer stays) or by a click or a key (it stays). */
+/** How a focus was set: by pointing (it lasts while the pointer stays) or by a tap or a key (it stays). */
 export type How = "hover" | "pick";
 
 /** How a table's row that was reached `by` something counts. */
-export const howOf = (by: By): How => (by === "tap" ? "pick" : "hover");
+export const howOf = (by: By): How => (by === "over" ? "hover" : "pick");
 
 /** The picture of one figure. `F` is what a reader can point at in it. */
 export interface Picture<F> {
@@ -77,7 +77,7 @@ export function narrated<F>(picture: Picture<F>, reduced: boolean): Narrated<F> 
     picture.light(focus, at);
     line.replaceChildren(...worded(focus === null ? idle : picture.reads(focus, at)));
     keepInSight(line, focus !== null);
-    // The line is read aloud only for what was reached with the keys or held with a click, never for the pointer passing.
+    // The line is read aloud only for what was reached with the keys or held with a tap, never for the pointer passing.
     line.setAttribute("aria-live", hovered === null && picked !== null ? "polite" : "off");
   };
 

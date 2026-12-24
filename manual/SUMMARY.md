@@ -19,7 +19,7 @@
 - [Embeddings and similarity](vectors/embeddings-and-similarity.md)
 - [Centroids](vectors/centroids.md)
 - [Prompts, pooling and vector widths]()
-- [Quantization]()
+- [Quantization](vectors/quantization.md)
 - [Precision tiers and GPU acceleration]()
 
 # Chunking

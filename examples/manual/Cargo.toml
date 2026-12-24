@@ -32,6 +32,14 @@ name = "kmeans"
 path = "../../manual/examples/kmeans.rs"
 
 [[example]]
+name = "recall"
+path = "../../manual/examples/recall.rs"
+
+[[example]]
+name = "quantize"
+path = "../../manual/examples/quantize.rs"
+
+[[example]]
 name = "cuts"
 path = "../../manual/examples/cuts.rs"
 
@@ -88,7 +96,7 @@ name = "models"
 path = "../../manual/examples/models.rs"
 
 [dependencies]
-tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
 # The generated gRPC stubs alone: no in-process inference.
 turbo-client = { path = "../../clients/rust", default-features = false, features = ["grpc"] }
 # The library's own optimizer: the solve example fills its table with it.

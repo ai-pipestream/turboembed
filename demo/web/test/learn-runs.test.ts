@@ -497,7 +497,7 @@ test("run stream sends the chosen sample's text with the profile and the model n
   }
 });
 
-test("run stream's picks: the sample first, the model when none is named, then a cancel or a deadline with the block's own value first", () => {
+test("run stream's picks: the sample first, the model when none is named, then a cancel or a deadline with the block's own value chosen", () => {
   const ctx = servedCtx(["potion-base-8M", "potion-multilingual-128M"]);
   const picks = (values: Record<string, string[]>) => streamRun.picks(lines(values), ctx);
   const plain = picks({ sample: ["alice_in_wonderland.txt"] });
@@ -509,19 +509,21 @@ test("run stream's picks: the sample first, the model when none is named, then a
   const cancel = picks({ sample: ["company.txt"], model: ["potion-base-8M"], "stop-after": ["4"] })[1];
   assert.equal(cancel.label, "Cancel");
   assert.deepEqual(optionsOf(cancel), [
-    { value: "4", label: "after event 4" },
     { value: "2", label: "after event 2" },
+    { value: "4", label: "after event 4" },
     { value: "6", label: "after event 6" },
     { value: "8", label: "after event 8" },
   ]);
+  assert.equal(cancel.kind === "choice" && cancel.now, "4");
   const own = picks({ sample: ["company.txt"], model: ["potion-base-8M"], "stop-after": ["3"] })[1];
-  assert.deepEqual(optionsOf(own).map((o) => o.value), ["3", "2", "4", "6", "8"]);
+  assert.deepEqual(optionsOf(own).map((o) => o.value), ["2", "3", "4", "6", "8"]);
+  assert.equal(own.kind === "choice" && own.now, "3");
   const deadline = picks({ sample: ["company.txt"], model: ["potion-base-8M"], "deadline-ms": ["50"] })[1];
   assert.equal(deadline.label, "Deadline");
   assert.deepEqual(optionsOf(deadline), [
-    { value: "50", label: "50 ms" },
     { value: "1", label: "1 ms" },
     { value: "20", label: "20 ms" },
+    { value: "50", label: "50 ms" },
     { value: "100", label: "100 ms" },
     { value: "200", label: "200 ms" },
     { value: "1000", label: "1,000 ms" },

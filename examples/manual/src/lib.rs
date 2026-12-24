@@ -6,6 +6,7 @@
 //! line of the block, so the command a lesson shows under a block sends
 //! what the block sends. `--server URL` names the server.
 
+pub mod book;
 pub mod samples;
 
 use std::error::Error;

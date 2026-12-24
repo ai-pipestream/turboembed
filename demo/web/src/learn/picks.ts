@@ -11,8 +11,8 @@ export function countOf(settings: Settings, key: string): number | undefined {
   return n;
 }
 
-/** A choice with the block's own value first, then `others` without it. */
+/** A choice among `others` and the block's `own` value, from the smallest up. The block's own is chosen at first. */
 export function choiceOf(key: string, label: string, own: string, others: number[], name: (v: string) => string): Pick {
-  const values = [own, ...others.map(String).filter((v) => v !== own)];
-  return { kind: "choice", key, label, options: values.map((value) => ({ value, label: name(value) })) };
+  const values = [own, ...others.map(String).filter((v) => v !== own)].sort((a, b) => Number(a) - Number(b));
+  return { kind: "choice", key, label, options: values.map((value) => ({ value, label: name(value) })), now: own };
 }

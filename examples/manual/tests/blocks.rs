@@ -50,6 +50,14 @@ mod normalize;
 #[allow(dead_code)]
 #[path = "../../../manual/examples/pairs.rs"]
 mod pairs;
+// Run against a server in `tests/recall.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/recall.rs"]
+mod recall;
+// Run against a server in `tests/quantize.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/quantize.rs"]
+mod quantize;
 // Run against a server in `tests/offsets.rs`; here for its settings.
 #[allow(dead_code)]
 #[path = "../../../manual/examples/offsets.rs"]
@@ -88,7 +96,7 @@ mod export;
 mod models;
 
 /// The examples this crate's tests run.
-const RUN: [&str; 19] = [
+const RUN: [&str; 21] = [
     "centroids",
     "cosine",
     "cuts",
@@ -102,6 +110,8 @@ const RUN: [&str; 19] = [
     "normalize",
     "offsets",
     "pairs",
+    "quantize",
+    "recall",
     "roundtrip",
     "solve",
     "stream",
@@ -329,6 +339,12 @@ async fn an_example_refuses_a_setting_its_block_does_not_have() {
         "`run normalize` in manual/blocks.md"
     );
     assert_eq!(pairs::SETTINGS.map(str::to_owned).to_vec(), listed("pairs"), "`run pairs` in manual/blocks.md");
+    assert_eq!(recall::SETTINGS.map(str::to_owned).to_vec(), listed("recall"), "`run recall` in manual/blocks.md");
+    assert_eq!(
+        quantize::SETTINGS.map(str::to_owned).to_vec(),
+        listed("quantize"),
+        "`run quantize` in manual/blocks.md"
+    );
     assert_eq!(offsets::SETTINGS.map(str::to_owned).to_vec(), listed("offsets"), "`run offsets` in manual/blocks.md");
     assert_eq!(tokens::SETTINGS.map(str::to_owned).to_vec(), listed("tokens"), "`run tokens` in manual/blocks.md");
     assert_eq!(stream::SETTINGS.map(str::to_owned).to_vec(), listed("stream"), "`run stream` in manual/blocks.md");

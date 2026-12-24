@@ -233,7 +233,8 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
     if (p.kind === "choice") {
       if (p.options.length < 2) continue;
       const select = el("select", {}, p.options.map((o) => el("option", { value: o.value, text: o.label })));
-      chosen[p.key] = [p.options[0].value];
+      select.value = p.now ?? p.options[0].value;
+      chosen[p.key] = [select.value];
       select.addEventListener("change", () => changed(p.key, [select.value]));
       picks.push(el("label", { class: "turbo-pick" }, `${p.label} `, select));
     } else if (p.kind === "line") {

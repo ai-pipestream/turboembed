@@ -18,6 +18,8 @@ import { nearest } from "./runs/nearest.js";
 import { normalize } from "./runs/normalize.js";
 import { offsets } from "./runs/offsets.js";
 import { pairs } from "./runs/pairs.js";
+import { quantize } from "./runs/quantize.js";
+import { recall } from "./runs/recall.js";
 import { roundtrip } from "./runs/roundtrip.js";
 import { solveRun } from "./runs/solve.js";
 import { stream } from "./runs/stream.js";
@@ -25,7 +27,7 @@ import { tokens } from "./runs/tokens.js";
 import { values } from "./runs/values.js";
 import { views } from "./runs/views.js";
 
-export const RUNS: Record<string, Recipe> = { centroids, cosine, cuts, embed, export: exportRun, filters, graph, kmeans: kmeansRun, models, nearest, normalize, offsets, pairs, roundtrip, solve: solveRun, stream, tokens, values, views };
+export const RUNS: Record<string, Recipe> = { centroids, cosine, cuts, embed, export: exportRun, filters, graph, kmeans: kmeansRun, models, nearest, normalize, offsets, pairs, quantize, recall, roundtrip, solve: solveRun, stream, tokens, values, views };
 
 export const FIGURES: Record<string, Figure> = { "centroid-circle": circle };
 

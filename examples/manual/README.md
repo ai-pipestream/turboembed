@@ -183,6 +183,28 @@ when the time is up before the server has answered at all. A sample
 name with a folder in it, or one that is not there, is refused before
 any call is made, naming the samples there are.
 
+[`manual/examples/recall.rs`](../../manual/examples/recall.rs) is
+`run recall`: the sample text named by `--sample` is split into
+sentences by `AnalyzeDocumentProgressive`, and the vectors of
+`--calibrate` of them (100 when it is left out), evenly spaced through
+the text, give every dimension its range for int8. Then every sentence
+and every `--query` go to `ModelInfer` with those ranges, and one run of
+`--model` (the first embedding model served when it is left out) answers
+with the vectors as float32, int8 and binary. It prints what each form
+takes in bytes, and for each query how many of the ten sentences that
+float32 finds are also found by int8, by binary, and by binary with the
+first `--candidates` (40 when it is left out) compared again by float32.
+A call has as many texts as the model's metadata says it takes, and
+1,000 at most.
+
+[`manual/examples/quantize.rs`](../../manual/examples/quantize.rs) is
+`run quantize`: the same calibration, and then one `--text` with the same
+three outputs. It prints the first eight dimensions, each with its
+value, its range, its int8 code, what the code reads back as and its
+bit, then the dimensions whose value is outside its range, and the
+cosine between the vector and its codes read back. Its tests hold the
+server's codes and bits to the rules the lesson states.
+
 [`manual/examples/values.rs`](../../manual/examples/values.rs) is
 `run values`: the `--text` lines, joined by line breaks, go to
 `AnalyzeDocumentProgressive` with the six steps that find numbers,

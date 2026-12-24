@@ -129,6 +129,8 @@ export function keepInSight(line: HTMLElement, on: boolean): void {
     if (area) replaced.observe(area, { childList: true });
   }
   reading = line;
+  // A line that is off the page would keep its whole figure in memory.
+  for (const old of roomy) if (!old.isConnected) roomy.delete(old);
   roomy.add(line);
   said = words;
   later();

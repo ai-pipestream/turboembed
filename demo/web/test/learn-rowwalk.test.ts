@@ -52,8 +52,8 @@ function tap(box: Fake, target: Fake): void {
   for (const type of ["pointerover", "pointerdown", "pointerup", "click"]) pointer(box, type, target, "touch");
 }
 
-function press(box: Fake, key: string): boolean {
-  const e = new Event("keydown", { cancelable: true });
+function press(box: Fake, key: string, held: { altKey?: boolean; ctrlKey?: boolean; metaKey?: boolean } = {}): boolean {
+  const e = Object.assign(new Event("keydown", { cancelable: true }), held);
   Object.defineProperty(e, "key", { value: key });
   box.dispatchEvent(e);
   return e.defaultPrevented;
@@ -86,6 +86,14 @@ test("the rows lose their Tab stops; the box's keys point at each row, scroll it
   assert.ok(again.every((r) => !r.attrs.has("tabindex")));
   press(box, "End");
   assert.equal(walk.at(), 1);
+});
+
+test("a key with Alt, Control or the Windows key is the browser's own", () => {
+  const { box, said, walk } = table();
+  press(box, "ArrowDown");
+  for (const held of [{ altKey: true }, { ctrlKey: true }, { metaKey: true }])
+    for (const key of ["ArrowDown", "Home", "End", "Escape"]) assert.equal(press(box, key, held), false, key);
+  assert.deepEqual([walk.at(), said], [0, [[0, "keys"]]]);
 });
 
 /** A box of three rows with its walk, and what was said of them. */

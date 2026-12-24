@@ -1050,6 +1050,20 @@ In what a release holds:
   (`manual/examples/nearest.rs`, `manual/examples/cosine.rs`), and the
   browser run holds every number the lesson states to potion-base-8M
   and potion-multilingual-128M (#4422).
+- The manual's lesson on quantization
+  (`manual/vectors/quantization.md`). `run recall` searches *Alice's
+  Adventures in Wonderland* four times, by float32 vectors, by int8
+  codes, by bits, and by bits with the first results compared again by
+  float32, and counts how many of the ten sentences that float32 finds
+  the smaller vectors still find. The index is drawn as a cat of
+  squares, each 1,024 bytes, that keeps its head as int8 and its grin
+  as binary. `run quantize` follows one number of a vector to its int8
+  code and back on a ruler with its range, and shows all 256 as strips.
+  Both ask `ModelInfer` for `vectors`, `vectors_int8` and
+  `vectors_ubinary` together, from one run of the model. Each is a Rust
+  program (`manual/examples/recall.rs`, `manual/examples/quantize.rs`),
+  held to the server's rules for the codes and the bits, and the browser
+  run holds every number the lesson states to the model (#4434).
 - The manual's lesson on chunking as an exact optimization
   (`manual/chunking/exact-cuts.md`). `run cuts` sends a text to
   `AnalyzeDocumentProgressive` and draws each sentence as a block as

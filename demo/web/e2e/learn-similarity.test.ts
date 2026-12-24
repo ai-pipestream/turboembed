@@ -250,6 +250,8 @@ test("the nearest block's table is one Tab stop whose arrow keys walk the rankin
     const box = nearest.locator("div.turbo-scroll:has(> table.turbo-nearest-table)");
     await oneTableStop(page, box, "nearest");
     const rows = await ranking(nearest);
+    // Where Run was pressed the mouse may have a row under it once the page has scrolled.
+    await page.mouse.move(1, 1);
     const idle = (await pointed(nearest).textContent()) ?? "";
     const lit = nearest.locator(".turbo-globe svg g.dot.lit");
     const walked = async (i: number): Promise<void> => {

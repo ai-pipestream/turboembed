@@ -3004,6 +3004,11 @@ body.manual {
     visibility: hidden;
 }
 
+/* A reading keeps its room as the paragraph it is: as a grid, each of its code words would take a row. */
+.vt-reads-box > .vt-room {
+    display: block;
+}
+
 .vt-says-box {
     margin-bottom: 0.55rem;
 }
@@ -3029,10 +3034,12 @@ body.manual {
     margin-top: 0.6rem;
 }
 
+/* A caption may quote what the reader wrote: a long address in it breaks, so the page keeps its width. */
 .vt-caption {
     margin: 0.7rem 0 0;
     font-size: 0.9rem;
     color: var(--soft);
+    overflow-wrap: anywhere;
 }
 
 .vt-tables .turbo-scroll {
@@ -8311,3 +8318,786 @@ table.fc-formats {
     }
 }
 
+/* `run recall`, the stage: the index as a cat of squares that lies on
+   the list of results, and the first hundred places of the search with
+   the sentences to find on them (learn/catview.ts, learn/hitlist.ts,
+   learn/placegrid.ts). A sentence to find has a filled mark with its
+   place by float32, and any other sentence has an outlined one, so
+   colour is never alone. */
+.rc-figure {
+    --rc-want: color-mix(in srgb, var(--hue-2) 78%, var(--ink));
+}
+
+.rc-query {
+    margin: 0 0 0.9rem;
+}
+
+.rc-query select {
+    padding: 0.3rem 0.6rem;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--panel);
+    color: var(--ink);
+    font: inherit;
+}
+
+.rc-tabs {
+    display: grid;
+    grid-template-columns: repeat(var(--tabs), minmax(0, 1fr));
+    gap: 0.4rem;
+}
+
+.rc-tab {
+    display: grid;
+    gap: 0.05rem;
+    min-width: 0;
+    padding: 0.3rem 0.5rem 0.35rem;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--page);
+    color: var(--soft);
+    font: inherit;
+    font-size: 0.82rem;
+    line-height: 1.35;
+    text-align: left;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+}
+
+.rc-tab[aria-selected="true"] {
+    border-color: var(--link);
+    box-shadow: inset 0 0 0 1px var(--link);
+    color: var(--ink);
+}
+
+.rc-tab:focus-visible,
+.rc-list:focus-visible {
+    outline: 2px solid var(--link);
+    outline-offset: 2px;
+}
+
+.rc-name {
+    font-weight: 650;
+}
+
+.rc-found {
+    color: var(--ink);
+}
+
+/* The panel: the places on the left, and on the right the cat, which
+   lies on the list under both. */
+.rc-panel {
+    display: grid;
+    grid-template-columns: 10rem minmax(0, 1fr);
+    grid-template-areas: "side sofa" "list list";
+    column-gap: 1.4rem;
+    align-items: end;
+    margin-top: 0.6rem;
+}
+
+.rc-side {
+    grid-area: side;
+    padding-bottom: 0.5rem;
+}
+
+.rc-sofa {
+    grid-area: sofa;
+    justify-self: end;
+    width: 100%;
+    max-width: 27rem;
+}
+
+.rc-list {
+    grid-area: list;
+}
+
+.rc-cat {
+    display: block;
+    width: 100%;
+    height: auto;
+    margin-bottom: -1px;
+}
+
+.rc-cat rect {
+    fill: color-mix(in srgb, var(--line) 55%, transparent);
+    transition: fill 160ms linear;
+}
+
+.rc-cat .rc-fur.on {
+    fill: color-mix(in oklab, var(--important) 58%, var(--page));
+}
+
+.rc-cat .rc-stripe.on {
+    fill: var(--important);
+}
+
+.rc-cat .rc-eye.on {
+    fill: var(--hue-1);
+}
+
+.rc-cat .rc-pupil.on {
+    fill: #1c2024;
+}
+
+.rc-cat .rc-nose.on {
+    fill: var(--hue-3);
+}
+
+.rc-cat .rc-grin.on {
+    fill: var(--hue-5);
+}
+
+.rc-catbox {
+    position: relative;
+}
+
+/* What a square is, over the cat's back. */
+.rc-unit-key {
+    position: absolute;
+    top: 5%;
+    left: 33%;
+    margin: 0;
+    font-size: 0.8rem;
+    color: var(--soft);
+}
+
+.rc-square {
+    display: inline-block;
+    width: 0.55em;
+    height: 0.55em;
+    margin-right: 0.4em;
+    border-radius: 1.5px;
+    background: var(--important);
+}
+
+/* The list of results. */
+.rc-list {
+    position: relative;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--page);
+    overflow: hidden;
+}
+
+.rc-list table {
+    width: 100%;
+    margin: 0;
+    border-collapse: collapse;
+    table-layout: fixed;
+    font-size: 0.84rem;
+    line-height: 1.35;
+}
+
+.rc-list :is(th, td) {
+    height: 1.48rem;
+    padding: 0 0.6rem;
+    border: 0;
+    background: none;
+    overflow: hidden;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.rc-list th {
+    color: var(--soft);
+    font-size: 0.78rem;
+    font-weight: 600;
+    vertical-align: middle;
+}
+
+.rc-list .rc-place {
+    width: 2.6rem;
+}
+
+.rc-list .rc-score {
+    width: 6.6rem;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.rc-list tr.lit,
+.rc-table tr.lit {
+    background: color-mix(in srgb, var(--important) 12%, transparent);
+}
+
+/* One of the sentences to find that the search leaves out. */
+.rc-list .rc-out :is(.rc-text, .rc-score) {
+    color: var(--soft);
+}
+
+/* While the rows move they cover one another, the ones to find on top,
+   and take no pointer. The rows that leave are in a copy over them. */
+.rc-list.moving tbody {
+    pointer-events: none;
+}
+
+.rc-list.moving tbody tr {
+    position: relative;
+    background: var(--page);
+}
+
+.rc-list.moving tbody .wanted {
+    z-index: 1;
+}
+
+.rc-list .rc-ghost {
+    position: absolute;
+    inset: 0 auto auto 0;
+    z-index: 2;
+    pointer-events: none;
+}
+
+.rc-list abbr {
+    text-decoration: none;
+}
+
+.rc-mark {
+    box-sizing: border-box;
+    display: inline-block;
+    min-width: 1.75em;
+    padding: 0 0.3em;
+    border: 1.5px solid var(--rc-want);
+    border-radius: 5px;
+    background: var(--rc-want);
+    color: var(--page);
+    font-size: 0.92em;
+    font-weight: 650;
+    line-height: 1.4;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+}
+
+.rc-mark.rc-other {
+    border: 1.5px dashed var(--hue-none);
+    background: none;
+    color: var(--ink);
+}
+
+/* The places. */
+.rc-caption,
+.rc-further {
+    margin: 0 0 0.25rem;
+    font-size: 0.8rem;
+    color: var(--soft);
+}
+
+.rc-further {
+    min-height: 1.6em;
+    margin: 0.15rem 0 0;
+}
+
+.rc-places {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
+.rc-cell {
+    fill: color-mix(in srgb, var(--line) 45%, transparent);
+    transition: fill 160ms linear;
+}
+
+.rc-cell.in {
+    fill: color-mix(in srgb, var(--link) 34%, transparent);
+}
+
+.rc-chip {
+    cursor: default;
+    transition: transform var(--ms, 0ms) cubic-bezier(0.65, 0, 0.35, 1), opacity var(--ms, 0ms) linear;
+}
+
+.rc-chip rect {
+    fill: var(--rc-want);
+}
+
+.rc-chip text {
+    fill: var(--page);
+    font: 650 9.6px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    text-anchor: middle;
+}
+
+.rc-chip.far {
+    opacity: 0;
+}
+
+.rc-chip.lit rect {
+    stroke: var(--ink);
+    stroke-width: 2;
+}
+
+.rc-dial {
+    display: flex;
+    width: max-content;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.85rem;
+}
+
+.rc-dial[hidden] {
+    display: none;
+}
+
+.rc-dial input {
+    flex: none;
+    width: 7rem;
+    min-width: 0;
+    accent-color: var(--link);
+}
+
+.rc-dial output {
+    min-width: 1.8em;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.rc-key-in {
+    display: inline-block;
+    width: 0.8em;
+    height: 0.8em;
+    margin-right: 0.35em;
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--link) 34%, transparent);
+    vertical-align: -0.05em;
+}
+
+.rc-legend .rc-mark {
+    margin-right: 0.35em;
+    font-size: 0.85em;
+}
+
+.rc-table .num {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.rc-table .rc-full {
+    min-width: 16rem;
+}
+
+.rc-table .rc-now th[scope="row"] {
+    font-weight: 700;
+}
+
+@media (max-width: 40rem) {
+    .rc-panel {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-areas: "sofa" "list" "side";
+    }
+
+    .rc-side {
+        display: grid;
+        grid-template-columns: 9.5rem minmax(0, 1fr);
+        column-gap: 1.2rem;
+        align-items: center;
+        padding: 0.8rem 0 0;
+    }
+
+    .rc-dial {
+        flex-wrap: wrap;
+        width: auto;
+    }
+
+    .rc-dial input {
+        order: 1;
+        flex: 1 1 100%;
+        width: auto;
+    }
+
+    /* The column that the slider changes stays in view. */
+    .rc-recalls th[scope="row"] {
+        min-width: 6rem;
+        white-space: normal;
+    }
+
+    .rc-tab {
+        padding: 0.25rem 0.35rem 0.3rem;
+        font-size: 0.74rem;
+    }
+
+    .rc-found {
+        text-wrap: balance;
+    }
+
+    .rc-tabs {
+        gap: 0.25rem;
+    }
+
+    .rc-unit {
+        display: none;
+    }
+
+    .rc-list :is(th, td) {
+        padding: 0 0.35rem;
+    }
+
+    /* Room for a place of four digits. */
+    .rc-list .rc-place {
+        width: 2.1rem;
+    }
+
+    .rc-list .rc-mark {
+        padding: 0 0.1em;
+    }
+
+    .rc-list .rc-score {
+        width: 3.4rem;
+    }
+
+    /* A sentence has two lines here, and every row their room, so the rows keep their places from search to search. */
+    .rc-list td {
+        height: 2.35rem;
+    }
+
+    .rc-text > span {
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        overflow: hidden;
+        line-height: 1.25;
+        white-space: normal;
+    }
+
+    .rc-legend {
+        justify-content: flex-start;
+    }
+
+    /* The longest name of the scores takes two lines here, and the row keeps their room in every frame. */
+    .rc-list th {
+        height: 2.3rem;
+        white-space: normal;
+        line-height: 1.15;
+        vertical-align: bottom;
+    }
+}
+
+@media (max-width: 380px) {
+    .rc-tab {
+        padding-inline: 0.22rem;
+        font-size: 0.7rem;
+    }
+}
+
+/* `run quantize`, the stage: the vector as three strips, and the ruler
+   of one dimension on a card that points at its column
+   (learn/quantview.ts). It is drawn at the width it has, so these sizes
+   are the sizes on the page. A value that is outside its range has a
+   triangle, a value read back is a ring, and a bit is a bar up or down,
+   so colour is never alone. */
+.qz-box {
+    margin-top: 0.7rem;
+}
+
+.qz-view {
+    display: block;
+    max-width: 100%;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    touch-action: pan-y;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.qz-view:focus-visible {
+    outline: 2px solid var(--link);
+    outline-offset: 4px;
+    border-radius: 8px;
+}
+
+.qz-view text {
+    fill: var(--ink);
+}
+
+.qz-area {
+    fill: transparent;
+}
+
+/* The name of a strip that is still empty waits in soft colour. */
+.qz-form {
+    fill: var(--soft);
+}
+
+.qz-name.on .qz-form {
+    fill: var(--ink);
+    font-weight: 650;
+}
+
+.qz-view .qz-size,
+.qz-view .qz-end,
+.qz-view .qz-key text,
+.qz-view .qz-nought text {
+    fill: var(--soft);
+}
+
+.qz-middle {
+    stroke: var(--line);
+}
+
+.qz-bar {
+    fill: var(--important);
+}
+
+.qz-bar.qz-zero {
+    fill: color-mix(in oklab, var(--important) 45%, var(--page));
+}
+
+.qz-band,
+.qz-is-band {
+    fill: color-mix(in srgb, var(--link) 20%, transparent);
+}
+
+.qz-out,
+.qz-is-out {
+    fill: var(--caution);
+}
+
+.qz-cursor {
+    fill: none;
+    stroke: var(--ink);
+    stroke-width: 1.2;
+}
+
+.qz-card {
+    fill: var(--page);
+    stroke: var(--line);
+}
+
+.qz-title {
+    font-size: 13px;
+    font-weight: 650;
+}
+
+.qz-dot {
+    fill: var(--hue-0);
+    fill-opacity: 0.62;
+}
+
+.qz-line {
+    stroke: var(--line);
+    stroke-width: 1.5;
+}
+
+.qz-range {
+    fill: color-mix(in srgb, var(--link) 13%, transparent);
+}
+
+.qz-wall {
+    stroke: var(--link);
+    stroke-width: 2.2;
+    stroke-linecap: round;
+}
+
+.qz-steps {
+    stroke: color-mix(in srgb, var(--ink) 55%, transparent);
+    stroke-width: 7;
+}
+
+.qz-nought line {
+    stroke: var(--soft);
+}
+
+.qz-nought text {
+    text-anchor: middle;
+}
+
+.qz-nought.near text {
+    display: none;
+}
+
+.qz-pin line {
+    stroke: var(--important);
+    stroke-width: 1.6;
+}
+
+.qz-pin circle,
+.qz-runner {
+    fill: var(--important);
+    stroke: var(--page);
+    stroke-width: 1.4;
+}
+
+.qz-view .qz-value {
+    fill: var(--important);
+    font-size: 13px;
+    font-weight: 700;
+    text-anchor: middle;
+}
+
+.qz-ring {
+    fill: none;
+    stroke: var(--ink);
+    stroke-width: 1.8;
+}
+
+.qz-view .qz-back {
+    font-weight: 650;
+    paint-order: stroke;
+    stroke: var(--page);
+    stroke-width: 4px;
+    stroke-linejoin: round;
+}
+
+.qz-pushed {
+    fill: none;
+    stroke: var(--caution);
+    stroke-width: 1.8;
+}
+
+.qz-fan {
+    fill: color-mix(in srgb, var(--ink) 7%, transparent);
+}
+
+.qz-cell rect {
+    fill: var(--page);
+    stroke: var(--line);
+}
+
+.qz-cell text {
+    fill: var(--soft);
+    text-anchor: middle;
+}
+
+.qz-cell.past rect {
+    fill: color-mix(in srgb, var(--ink) 8%, var(--page));
+    stroke-dasharray: 3 3;
+}
+
+.qz-cell.own rect {
+    fill: color-mix(in srgb, var(--important) 16%, var(--page));
+}
+
+.qz-cell.own text {
+    fill: var(--ink);
+    font-size: 14px;
+    font-weight: 700;
+}
+
+.qz-side {
+    fill: none;
+}
+
+.qz-side.own {
+    fill: color-mix(in srgb, var(--important) 14%, transparent);
+}
+
+.qz-view .qz-bit {
+    fill: var(--soft);
+}
+
+.qz-view .qz-bit.own {
+    fill: var(--ink);
+    font-weight: 700;
+}
+
+/* The four numbers of the dimension. */
+.qz-chips {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.4rem;
+    margin: 0.55rem 0 0.2rem;
+}
+
+.qz-chip {
+    display: grid;
+    align-content: start;
+    min-width: 0;
+    min-height: 4.1rem;
+    padding: 0.3rem 0.55rem 0.35rem;
+    border: 1px dashed var(--line);
+    border-radius: 9px;
+    color: var(--soft);
+    font-size: 0.8rem;
+    line-height: 1.35;
+    font-variant-numeric: tabular-nums;
+}
+
+.qz-chip.on {
+    border-style: solid;
+    background: var(--page);
+}
+
+.qz-chip-name small {
+    display: inline-block;
+    margin-left: 0.4em;
+    font-size: 1em;
+    font-weight: 400;
+}
+
+.qz-chip.on .qz-chip-name {
+    color: var(--ink);
+    font-weight: 600;
+}
+
+.qz-chip.on small {
+    color: var(--soft);
+}
+
+/* A number that has a mark on the ruler has it here too. */
+.qz-chip i {
+    display: inline-block;
+    box-sizing: border-box;
+    width: 0.62em;
+    height: 0.62em;
+    margin-right: 0.4em;
+    border-radius: 50%;
+    visibility: hidden;
+}
+
+.qz-chip.on i {
+    visibility: visible;
+}
+
+.qz-is-value {
+    background: var(--important);
+}
+
+.qz-is-back {
+    border: 1.8px solid var(--ink);
+}
+
+.qz-number {
+    color: var(--ink);
+    font-size: 1.05rem;
+    font-weight: 650;
+}
+
+/* On a narrow page they are two by two. */
+@media (max-width: 760px) {
+    .qz-chips {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+.qz-scroll {
+    max-height: 22rem;
+}
+
+.qz-table .qz-past td:nth-child(2) {
+    color: var(--caution);
+    font-weight: 650;
+}
+
+/* A click or a tap leaves no ring around the strips and the ruler. The keys do. */
+.qz-view:focus:not(:focus-visible) {
+    outline: none;
+}
+
+/* Forced colours take a background away. The swatches keep theirs, and
+   the tab that is chosen and the row that is read have an outline. */
+@media (forced-colors: active) {
+    .rc-tab[aria-selected="true"] {
+        outline: 2px solid Highlight;
+        outline-offset: -3px;
+    }
+
+    .rc-key-in,
+    .rc-square,
+    .qz-is-value {
+        forced-color-adjust: none;
+    }
+
+    .rc-list tr.lit,
+    .rc-table tr.lit {
+        outline: 2px solid Highlight;
+        outline-offset: -2px;
+    }
+}
