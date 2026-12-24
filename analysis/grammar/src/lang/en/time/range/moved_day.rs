@@ -76,7 +76,7 @@ pub(in crate::lang) fn fraction_opens_a_for_window(c: &Ctx<'_>, d: &Duration) ->
 /// and `tomorrow at 9 p.m. to friday` is not moved without its full stop.
 fn moved(c: &Ctx<'_>, d: Duration, base: &Value, to: &[&str]) -> Option<Value> {
     let (point, d) = (plain(c, base)?, d.for_shift());
-    if fraction_opens_a_for_window(c, &d) {
+    if fraction_opens_a_for_window(c, &d) || super::move_anchor::leaves_its_article(c) {
         return None;
     }
     // From a clock or `now` the move is exact, as `more than` moves it: a

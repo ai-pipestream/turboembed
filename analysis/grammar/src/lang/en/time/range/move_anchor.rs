@@ -2,6 +2,8 @@
 //! before it (#4558).
 
 use crate::engine::Grammar as _;
+use crate::lang::en::time::compose::head_words;
+use crate::time::comparison_cue;
 
 use super::*;
 
@@ -165,6 +167,18 @@ fn stands_under_a_word(c: &Ctx<'_>, amount: usize) -> bool {
 /// the range its own relation opens.
 fn gives_way_to_range(c: &Ctx<'_>) -> bool {
     (c.start..c.end).any(|i| opens_a_range(c.word(i))) && stands_under_a_word(c, c.start)
+}
+
+/// Whether the match starts inside a vague amount under a head, behind
+/// its article: `few hours after 5pm` of `up to a few hours after 5pm`.
+/// The head takes the whole amount and leaves the move unread, so the
+/// rest of it is no move either, or the head would be lost.
+pub(super) fn leaves_its_article(c: &Ctx<'_>) -> bool {
+    matches!(c.word(c.start), "few" | "couple" | "paar" | "par")
+        && c.before().filter(|&b| matches!(c.word(b), "a" | "een" | "un")).is_some_and(|article| {
+            let lead = head_words(&Ctx { start: article, ..*c });
+            matches!(lead.last(), Some(&("than" | "dan" | "de"))) || comparison_cue(&lead).is_some()
+        })
 }
 
 /// Whether a move from `point` stands before a range connector as it

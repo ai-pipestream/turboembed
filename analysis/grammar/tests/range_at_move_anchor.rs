@@ -394,3 +394,22 @@ fn a_clock_with_minutes_keeps_its_ranges() {
         assert_eq!(got, want, "{text}");
     }
 }
+
+/// The article of a vague amount belongs to it, so a cap keeps the whole
+/// length and the move does not start at `few`, `couple` or `paar`.
+#[test]
+fn a_cap_keeps_a_vague_amount_with_its_article() {
+    for (annotator, text, want) in [
+        (TimeAnnotator::english(), "up to a few hours after 5pm", ["up to a few hours", "after 5pm"]),
+        (TimeAnnotator::english(), "up to a couple of hours after 5pm", ["up to a couple of hours", "after 5pm"]),
+        (
+            TimeAnnotator::english(),
+            "less than a few hours before tomorrow",
+            ["less than a few hours", "before tomorrow"],
+        ),
+        (TimeAnnotator::dutch(), "hooguit een paar uur na 17:00", ["hooguit een paar uur", "na 17:00"]),
+    ] {
+        let got: Vec<String> = mentions(&annotator, text).into_iter().map(|(surface, _)| surface).collect();
+        assert_eq!(got, want, "{text}");
+    }
+}

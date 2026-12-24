@@ -220,3 +220,46 @@ fn min_amount_words_and_bare_moves_keep_their_readings() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+/// Under a cap a vague amount keeps its article: the move does not start
+/// at `few hours` and leave `up to a` behind, so the cap stays on the
+/// length and the point keeps its own bound.
+#[test]
+fn a_cap_before_an_article_keeps_the_vague_amount() {
+    use QueryComparisonOp::{Gt, Gte, Lt, Lte};
+    let cap = |surface: &str, op| (surface.to_owned(), op, None, None);
+    let five = Some(61_200);
+    for (language, query, want) in [
+        (
+            "en",
+            "up to a few hours after 5pm",
+            vec![cap("up to a few hours", Lte), ("after 5pm".to_owned(), Gt, five, None)],
+        ),
+        (
+            "en",
+            "at most a few hours from today",
+            vec![
+                cap("at most a few hours", Lte),
+                ("from today".to_owned(), Gte, Some(at("2026-07-14T00:00:00")), None),
+            ],
+        ),
+        (
+            "en",
+            "less than a few hours before tomorrow",
+            vec![cap("less than a few hours", Lt), lt("before tomorrow", "2026-07-15T00:00:00")],
+        ),
+        (
+            "nl",
+            "maximaal een paar uur na 17:00",
+            vec![cap("maximaal een paar uur", Lte), ("na 17:00".to_owned(), Gt, five, None)],
+        ),
+        // With no head the whole amount moves, article and all.
+        (
+            "en",
+            "a few hours after today",
+            vec![range("a few hours after today", "2026-07-14T03:00:00", "2026-07-14T04:00:00")],
+        ),
+    ] {
+        assert_eq!(rows(&analyzer(language), query), (want, String::new()), "{language} {query}");
+    }
+}
