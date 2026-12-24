@@ -163,6 +163,16 @@ fn the_before_a_number_and_a_time_unit_reads_a_length() {
         ("after the 1500 days", &[("1500 days", Plain)], &[("after the 1500 days", Gt)]),
         ("since the 2000 weeks", &[("2000 weeks", Plain)], &[("since the 2000 weeks", Gte)]),
         ("before the 2000 minutes", &[("2000 minutes", Plain)], &[("before the 2000 minutes", Lt)]),
+        // Time units the time lexicon spells and the unit grammar does not.
+        ("before the 2000 mins", &[("2000 mins", Plain)], &[("before the 2000 mins", Lt)]),
+        ("since the 1500 secs", &[("1500 secs", Plain)], &[("since the 1500 secs", Gte)]),
+        ("before the 2000 hrs", &[("2000 hrs", Plain)], &[("before the 2000 hrs", Lt)]),
+        ("after the 1500 wks", &[("1500 wks", Plain)], &[("after the 1500 wks", Gt)]),
+        ("after the 1500 nights", &[("1500 nights", Plain)], &[("after the 1500 nights", Gt)]),
+        ("after the 1500 weekdays", &[("1500 weekdays", Plain)], &[("after the 1500 weekdays", Gt)]),
+        ("after the 2000 weekends", &[("2000 weekends", Plain)], &[("after the 2000 weekends", Gt)]),
+        ("before the 1500 quarters", &[("1500 quarters", Plain)], &[("before the 1500 quarters", Lt)]),
+        ("before the 1500 decades", &[("1500 decades", Plain)], &[("before the 1500 decades", Lt)]),
     ]);
 }
 
