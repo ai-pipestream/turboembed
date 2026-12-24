@@ -213,7 +213,8 @@ longer concatenations of those texts for the 128-token encoder, and its
 recipe lists `"a16": ["normalization"]` with `compiler_optimization`
 `"max"` (see
 [MiniLM on Hailo-8](#minilm-on-hailo-8)). Hailo-8L
-uses `all-minilm-l6-v2.calibration.jsonl`. Both MiniLM recipes use the
+takes the same texts and the same `a16`, at the default optimization.
+Both MiniLM recipes use the
 218 texts in `bge-base-en-v1.5.hailo10h-calibration.jsonl` for Hailo-10H.
 They keep the S128 frame and use 16-bit residual adds and normalizations
 with `compiler_optimization` set to `"max"`.
@@ -268,10 +269,27 @@ floor), frames a second from `hailortcli run2` and
 | 16-bit residual adds and normalizations (`d9888b8d`) | minimum 0.971 | minimum 0.946 | 16 of 16 | 29.5 | 95 |
 | 16-bit normalizations (`b5f892ac`, manifest `680fe34d`) | minimum 0.969 | minimum 0.950 | 16 of 16 | 33.4 | 158 |
 
-The first row is the build the recipe named before: a 128-token case
+The first row is the build the recipe named before: a 118-token case
 falls to 0.448 because no calibration text was that long. The last row is
-the recipe's. The Hailo-8L HEF of both BGE recipes and of MiniLM is
-unchanged and has had no device run.
+the recipe's.
+
+The Hailo-8L HEFs of MiniLM and BGE-small are quantized as their Hailo-8
+HEFs are, at the default optimization. No Hailo-8L board was at hand.
+HailoRT runs a Hailo-8L HEF on a Hailo-8, more slowly than one compiled
+for it, so the vectors were checked there: on the Compute Module 5 of the
+table above, 2026-12-23, with test bundles that offer the HEF as `hailo8`
+(the library loads a HEF only on its own architecture). What a Hailo-8L
+does in a second is not measured.
+
+| Hailo-8L HEF, on a Hailo-8 | Pooled vectors | Token vectors | Conformance |
+|---|---|---|---|
+| BGE-small, 8-bit, `"max"`, the 180 short MiniLM texts (`0d5aeeb3`) | fail, 0.448 on case 7 | fail | 12 of 16 |
+| BGE-small, 16-bit normalizations, the 218 texts (`cab05fba`, manifest `d9f2d4dc`) | minimum 0.969 | minimum 0.950 | 16 of 16 |
+| MiniLM, 16-bit normalizations, the 203 texts (`f2065fcb`, manifest `71f9b578`) | minimum 0.964 | minimum 0.939 | 16 of 16 |
+
+The first row is the build BGE-small's recipe named before, with the
+fault of its first Hailo-8 build. BGE-base's Hailo-8L HEF is unchanged
+and fails the same check: 0.9224 on case 0, 13 of 16.
 
 `bundle/recipes/bge-small-en-v1.5-hailo-s256.json` is BGE-small for longer
 texts: its one HEF, `hef-hailo10h-s256`, takes 256 tokens and is 8-bit

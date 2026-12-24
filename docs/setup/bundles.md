@@ -92,8 +92,8 @@ cp bundle/recipes/bge-small-en-v1.5.json models/recipes/
 The builder reads each `local` file beside the recipe. With either MiniLM
 recipe, copy these files from `bundle/recipes/` into the same directory.
 
-- `all-minilm-l6-v2.calibration.jsonl` for the OpenVINO cut and Hailo-8L
-- `all-minilm-l6-v2.hailo8-calibration.jsonl` for Hailo-8
+- `all-minilm-l6-v2.calibration.jsonl` for the OpenVINO cut
+- `all-minilm-l6-v2.hailo8-calibration.jsonl` for Hailo-8 and Hailo-8L
 - `bge-base-en-v1.5.hailo10h-calibration.jsonl` for Hailo-10H
 
 ### Make

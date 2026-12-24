@@ -41,21 +41,19 @@ or `hailo8l`, as HailoRT's identify reports it.
 ## A bundle
 
 The bundle needs a `FORMAT_HEF` artifact whose `target` is the board's
-architecture, compiled by Hailo's Dataflow Compiler 3.x (the generation
-that pairs with HailoRT 4.x; 5.x compiles for the Hailo-10H only). No
-recipe in `bundle/recipes/` carries one: the MiniLM recipe's HEF is for
-the Hailo-10H, and the loader passes over an artifact whose `target` is
-not the device's `arch`, so on a Hailo-8 that bundle has no artifact
-(`TURBO_E_BUNDLE_NO_ARTIFACT`). The match is exact: a HEF for `hailo8`
-does not load on a `hailo8l`, and the other way round.
+architecture, compiled by Hailo's Dataflow Compiler 3.34.0 (the 3.x
+generation pairs with HailoRT 4.x; 5.x compiles for the Hailo-10H). Three
+recipes in `bundle/recipes/` carry one for each chip, `hef-hailo8-s128`
+and `hef-hailo8l-s128`: `all-minilm-l6-v2.json`,
+`bge-small-en-v1.5-hailo.json` and `bge-base-en-v1.5-hailo.json`
+([hailo.md](../hailo.md) has what each scores). The loader passes over an
+artifact whose `target` is not the device's `arch`, and a bundle left with
+none is refused (`TURBO_E_BUNDLE_NO_ARTIFACT`). The match is exact: a HEF
+for `hailo8` does not load on a `hailo8l`, and the other way round.
 
-To compile one, add a HEF artifact to a copy of the recipe, modelled on
-`hef-hailo10h-s128`, with `target` `hailo8` (or `hailo8l`) and
-`produced_by.container` naming a Dataflow Compiler 3.x image built from
-`bundle/hailo/Dockerfile` with the 3.x wheel. The Dockerfile's base
-image is Python 3.12: check the Python versions the wheel supports
-before building, since the compiler installs its own dependencies with
-it. `scripts/setup/bundle-tool.sh --hailo` reports the wheel it finds in
+`produced_by.container` names the compiler image, which is built locally
+from `bundle/hailo/Dockerfile.hailo8` with the 3.34.0 wheel for Python
+3.10. `scripts/setup/bundle-tool.sh --hailo` reports the wheel it finds in
 `bundle/hailo/` and its generation.
 
 ## Conformance
