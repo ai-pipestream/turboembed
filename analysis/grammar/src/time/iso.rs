@@ -12,6 +12,8 @@ use crate::engine::Parser;
 
 mod clock;
 pub(crate) mod counted;
+#[cfg(test)]
+mod span_tests;
 
 pub(crate) struct Literal<'a> {
     pub span: Span,
@@ -348,6 +350,7 @@ pub(crate) fn parse<'a>(parser: &mut Parser, text: &'a str, region: Option<Regio
     let mut dated = Vec::new();
     // Use the lexer's visible T tokens so a skipped URL cannot produce a row.
     let mut consumed = 0;
+    let mut covered: Vec<[u32; 2]> = Vec::new();
     for t in &parser.lexed().lexemes {
         let at = t.start as usize;
         if at < 10 || at < consumed || text.as_bytes()[at] != b'T' || t.end != t.start + 1 {
@@ -397,6 +400,11 @@ pub(crate) fn parse<'a>(parser: &mut Parser, text: &'a str, region: Option<Regio
         consumed = end;
         dated.push((start, end));
         let mut moved = false;
+        // The calendar token's own extent, before a sign or relation phrase
+        // moves the mention's start: the chart parse below leaves it
+        // unseeded, as the literal this loop builds is the reading
+        // selection keeps.
+        let own_start = start;
         let (start, relation) = if let Some((signed, sign_relation)) = super::comparison::literal_sign(text, start, end)
         {
             (signed, sign_relation)
@@ -427,6 +435,13 @@ pub(crate) fn parse<'a>(parser: &mut Parser, text: &'a str, region: Option<Regio
             fraction,
             moved,
         });
+        if value.is_some() {
+            // A resolved literal is the reading selection keeps; the chart
+            // skips its span. An unresolved one (an invalid field, an
+            // embedded token, a window cut short) keeps the chart parse,
+            // which supplies the partial readings.
+            covered.push([own_start as u32, end as u32]);
+        }
     }
     clock::date_free_clocks(parser, text, &dated, &mut out, &mut breaks);
     out.sort_by_key(|literal| literal.span.start);
@@ -434,7 +449,7 @@ pub(crate) fn parse<'a>(parser: &mut Parser, text: &'a str, region: Option<Regio
     if !breaks.is_empty() {
         parser.lex(text, breaks.into_iter());
     }
-    parser.parse_lexed(text);
+    parser.parse_lexed_covered(text, &covered);
     clock::drop_composed(parser, text, &mut out);
     out
 }
