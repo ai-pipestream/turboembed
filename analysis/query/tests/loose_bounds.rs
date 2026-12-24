@@ -112,11 +112,17 @@ fn a_range_after_any_direction_word_keeps_its_two_ends() {
     }
     let (july_1, july_6) = (Some(local("2026-07-01T00:00")), Some(local("2026-07-06T00:00")));
     let week = (Some(local("2026-07-13T00:00")), Some(local("2026-07-18T00:00")));
-    for (query, surface, start, end) in [
-        ("vanaf omstreeks 1 juli tot 5 juli", "1 juli tot 5 juli", july_1, july_6),
-        ("sinds omstreeks 1 juli tot 5 juli", "1 juli tot 5 juli", july_1, july_6),
-        ("vanaf omstreeks maandag tot vrijdag", "maandag tot vrijdag", week.0, week.1),
+    let years = (Some(local("2010-01-01T00:00")), Some(local("2017-01-01T00:00")));
+    for (query, start, end) in [
+        ("vanaf omstreeks 1 juli tot 5 juli", july_1, july_6),
+        ("sinds omstreeks 1 juli tot 5 juli", july_1, july_6),
+        ("vanaf omstreeks maandag tot vrijdag", week.0, week.1),
+        ("vanaf omstreeks 2010 tot 2016", years.0, years.1),
+        ("sinds omstreeks 2010 tot 2016", years.0, years.1),
+        ("vanaf rond 2010 tot 2016", years.0, years.1),
     ] {
+        // The loose start is part of the one range.
+        let surface = query;
         assert_eq!(filters("nl", query), [(surface.to_owned(), range, start, end)], "{query}");
     }
     for (query, surface) in

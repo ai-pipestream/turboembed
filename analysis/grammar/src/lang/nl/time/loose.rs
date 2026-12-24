@@ -5,11 +5,11 @@
 //! grammar reads it as a bound. `2016 of eerder` is the upper bound said
 //! after its point.
 
-use super::{ADPOINT, DPOINT, MODED};
+use super::{ADPOINT, DPOINT, MODED, RANGE, TO};
 use crate::engine::{Ctx, Rule, node, word};
 use crate::lang::en::time::r;
 use crate::lang::en::time::range::{
-    Heads, b_after_around, b_before_around, b_query_only, b_since_around, b_until_around, until_first,
+    Heads, b_after_around, b_before_around, b_query_only, b_range, b_since_around, b_until_around, until_first,
 };
 use crate::value::Value;
 
@@ -29,7 +29,21 @@ fn b_or_earlier(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     until_first(v, c, &HEADS)
 }
 
+/// `vanaf omstreeks 2010 tot 2016`: a range whose start is said loosely
+/// is still one range.
+const fn loose_range(from: &'static str, about: &'static str) -> [crate::engine::Item; 5] {
+    [word(from), word(about), node(ADPOINT), node(TO), node(ADPOINT)]
+}
+static FROM_AROUND: [crate::engine::Item; 5] = loose_range("vanaf", "rond");
+static FROM_ABOUT: [crate::engine::Item; 5] = loose_range("vanaf", "omstreeks");
+static SINCE_AROUND: [crate::engine::Item; 5] = loose_range("sinds", "rond");
+static SINCE_ABOUT: [crate::engine::Item; 5] = loose_range("sinds", "omstreeks");
+
 pub(super) static RULES: &[Rule] = &[
+    r("range_from_around", RANGE, 0, &FROM_AROUND, b_range),
+    r("range_from_about", RANGE, 0, &FROM_ABOUT, b_range),
+    r("range_since_around", RANGE, 0, &SINCE_AROUND, b_range),
+    r("range_since_about", RANGE, 0, &SINCE_ABOUT, b_range),
     r("moded_or_earlier", MODED, 0, &[node(DPOINT), word("of"), word("eerder")], b_or_earlier),
     r("moded_since_around", MODED, 0, &[word("sinds"), word("rond"), node(ADPOINT)], b_since_around),
     r("moded_since_about", MODED, 0, &[word("sinds"), word("omstreeks"), node(ADPOINT)], b_since_around),

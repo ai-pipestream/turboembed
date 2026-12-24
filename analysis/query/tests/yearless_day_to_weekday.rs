@@ -65,3 +65,21 @@ fn spanish_joins_a_dated_start_and_a_weekday_end() {
     }
     assert_range_in("es", "desde el 1 de julio hasta el viernes", "2026-07-01T00:00", "2026-07-18T00:00");
 }
+
+#[test]
+fn dutch_joins_a_dated_start_and_a_weekday_end() {
+    for query in ["van 20 juli tot vrijdag", "van 20 juli tot en met vrijdag", "20 juli tot vrijdag"] {
+        assert_range_in("nl", query, "2026-07-20T00:00", "2026-07-25T00:00");
+    }
+    assert_range_in("nl", "van 1 juli tot vrijdag", "2026-07-01T00:00", "2026-07-18T00:00");
+    // A day of an open year still does not run to a bare year.
+    let analyzer = OnePassQueryAnalyzer::builder()
+        .with_default_language("nl")
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap();
+    let plan = analyzer.analyze("18 nov-2014").unwrap();
+    let StructuredFilterPayload::Temporal(t) = &plan.filters[0].payload else { panic!("{:?}", plan.filters) };
+    assert_eq!(t.start_epoch_seconds, Some(local("2014-11-18T00:00")));
+    assert_eq!(t.end_epoch_seconds, Some(local("2014-11-19T00:00")));
+}
