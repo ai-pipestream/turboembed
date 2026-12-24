@@ -15,7 +15,7 @@ use super::error::TrainerError;
 use super::links::{
     build_revision_label_map, concept_embedding_passage, resolve_proposed_links, symmetrize_revision_links,
 };
-use super::pii_filter::{PiiTag, merge_pii_tags};
+use super::pii_filter::{PiiFilterConfig, PiiTag, merge_pii_tags, sanitize_seed_concepts};
 use super::revision_types::{
     ConceptEmbeddingRow, ConceptEmbeddingSet, ConceptStatus, DecisionEvidence, DecisionKind, ExtractiveDefinition,
     LocalizedLabel, OntologyConcept, OntologyRevision, OntologySchemeHeader,
@@ -53,17 +53,17 @@ impl OntologyTrainer {
             .unwrap_or_else(|| format!("rev-snap-{}", snapshot.snapshot_version));
         let namespace = config.effective_namespace();
 
-        let seed_index = SeedIndex::from_seed(seed);
+        let mut concepts: Vec<OntologyConcept> = sanitize_seed_concepts(seed, &effective_pii);
+        let seed_index = SeedIndex::from_concepts(&concepts);
         let (seed_alt_proposals, clusters) =
             partition_and_cluster(config, snapshot, &effective_pii, &seed_index, encoder)?;
 
-        let mut concepts: Vec<OntologyConcept> = seed.map_or_else(Vec::new, |s| s.concepts.clone());
         apply_seed_alt_proposals(&mut concepts, seed_alt_proposals);
 
         let mut used_iris: BTreeSet<String> = concepts.iter().map(|c| c.iri.clone()).collect();
         let proposed_offset = concepts.len();
         for cluster in &clusters {
-            concepts.push(build_cluster_concept(cluster, &namespace, &mut used_iris)?);
+            concepts.push(build_cluster_concept(cluster, &effective_pii, &namespace, &mut used_iris)?);
         }
 
         let label_map = build_revision_label_map(&concepts);
@@ -150,6 +150,7 @@ fn apply_seed_alt_proposals(concepts: &mut [OntologyConcept], proposals: Vec<See
 
 fn build_cluster_concept(
     cluster: &CandidateCluster<'_>,
+    effective_pii: &PiiFilterConfig,
     namespace: &str,
     used_iris: &mut BTreeSet<String>,
 ) -> Result<OntologyConcept, TrainerError> {
@@ -158,14 +159,13 @@ fn build_cluster_concept(
 
     let mut concept_pii: Vec<PiiTag> = Vec::new();
     for m in &cluster.members {
-        merge_pii_tags(&mut concept_pii, &m.pii_tags);
+        if let Some(resolved) = effective_pii.resolve_tags(&m.pii_tags) {
+            merge_pii_tags(&mut concept_pii, &resolved);
+        }
     }
 
-    let pref_label = LocalizedLabel {
-        text: pref_text.clone(),
-        lang: cluster.language.clone(),
-        pii_tags: pref_entry.pii_tags.clone(),
-    };
+    let pref_pii = effective_pii.resolve_tags(&pref_entry.pii_tags).unwrap_or_default();
+    let pref_label = LocalizedLabel { text: pref_text.clone(), lang: cluster.language.clone(), pii_tags: pref_pii };
     let mut evidence = vec![
         DecisionEvidence {
             decision: DecisionKind::ProposeConcept,
@@ -201,6 +201,7 @@ fn build_cluster_concept(
     let mut alt_labels: Vec<LocalizedLabel> = Vec::new();
     let mut seen_alt_folded: BTreeSet<String> = BTreeSet::from([fold_alias(&pref_text)]);
     for member in &cluster.members {
+        let member_pii = effective_pii.resolve_tags(&member.pii_tags).unwrap_or_default();
         for (surf, &cnt) in &member.surface_counts {
             let f = fold_alias(surf);
             if f.is_empty() || !seen_alt_folded.insert(f) {
@@ -209,7 +210,7 @@ fn build_cluster_concept(
             alt_labels.push(LocalizedLabel {
                 text: surf.clone(),
                 lang: cluster.language.clone(),
-                pii_tags: member.pii_tags.clone(),
+                pii_tags: member_pii.clone(),
             });
             evidence.push(DecisionEvidence {
                 decision: DecisionKind::AlternativeLabel,
@@ -227,19 +228,23 @@ fn build_cluster_concept(
     }
 
     let mut definitions = Vec::new();
-    if let Some((best_ctx, ctx_owner)) = cluster
+    if let Some((best_ctx, ctx_owner, ctx_pii)) = cluster
         .members
         .iter()
-        .filter_map(|m| m.best_context.as_ref().map(|c| (c, *m)))
-        .max_by(|(ca, _), (cb, _)| ca.score.total_cmp(&cb.score))
+        .filter_map(|m| {
+            let ctx = m.best_context.as_ref()?;
+            let pii = effective_pii.resolve_tags(&ctx.pii_tags)?;
+            Some((ctx, *m, pii))
+        })
+        .max_by(|(ca, _, _), (cb, _, _)| ca.score.total_cmp(&cb.score))
     {
-        merge_pii_tags(&mut concept_pii, &best_ctx.pii_tags);
+        merge_pii_tags(&mut concept_pii, &ctx_pii);
         definitions.push(ExtractiveDefinition {
             text: best_ctx.sentence.clone(),
             lang: cluster.language.clone(),
             source_doc_id: best_ctx.doc_id.clone(),
             source_span: best_ctx.span,
-            pii_tags: best_ctx.pii_tags.clone(),
+            pii_tags: ctx_pii,
         });
         evidence.push(DecisionEvidence {
             decision: DecisionKind::Definition,

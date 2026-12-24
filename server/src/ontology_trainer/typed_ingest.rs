@@ -5,10 +5,10 @@ use turbo_analysis::Span;
 use turbo_analysis::export::{DocumentGraph, import};
 use turbo_analysis_layers::{Date, PiiKind};
 use turbo_entity_linker::vocabulary_capture::{
-    DocumentEvidenceWriter, DocumentPiiGuard, VariantCueKind, VocabularyEvidenceStore,
+    DocumentEvidenceWriter, DocumentPiiGuard, VariantCueKind, VocabularyEvidenceStore, trim_whitespace_span,
 };
 
-use super::typed_tokens::{WireTokens, envelope_span};
+use super::typed_tokens::{WireTokens, envelope_span, non_empty_fragments, wire_span_and_surface};
 use crate::offsets::{OffsetMode, Offsetter};
 use crate::proto::result::pii_disposition::Disposition as WireDisposition;
 use crate::proto::result::pii_kind_ref::Kind as WirePiiKind;
@@ -63,17 +63,21 @@ pub(super) fn ingest_typed_document_result(
             "turbo:keywords" => {
                 for ann in &layer.annotations {
                     let Some(AnnValue::Keyword(kw)) = &ann.value else { continue };
-                    let Some(sp) = envelope_span(&ann.spans, text, &offsetter) else { continue };
-                    if !toks.is_clean_nominal(sp) {
+                    let Some(frags) = non_empty_fragments(&ann.spans, text, &offsetter) else { continue };
+                    let raw_env = Span::new(frags[0].start, frags[frags.len() - 1].end);
+                    if !toks.is_clean_nominal(raw_env) {
                         continue;
                     }
-                    let (sp, surf) = toks.trim_det_span(text, sp);
+                    let Some((sp, surf)) = wire_span_and_surface(&ann.spans, text, &offsetter, &toks) else {
+                        continue;
+                    };
                     let yake = kw.algorithm.eq_ignore_ascii_case("yake").then_some(kw.score);
                     let tr = kw.algorithm.eq_ignore_ascii_case("textrank").then_some(kw.score);
-                    let (lp, heads) = toks.lemma_and_heads(text, sp);
+                    let (lp, heads) =
+                        if frags.len() == 1 { toks.lemma_and_heads(text, sp) } else { (None, Vec::new()) };
                     writer.record_candidate(
                         sp,
-                        surf,
+                        &surf,
                         None,
                         false,
                         yake,
@@ -87,13 +91,16 @@ pub(super) fn ingest_typed_document_result(
             "turbo:entities" => {
                 for ann in &layer.annotations {
                     let Some(AnnValue::Entity(ent)) = &ann.value else { continue };
-                    let Some(sp) = envelope_span(&ann.spans, text, &offsetter) else { continue };
-                    let (sp, surf) = toks.trim_det_span(text, sp);
+                    let Some(frags) = non_empty_fragments(&ann.spans, text, &offsetter) else { continue };
+                    let Some((sp, surf)) = wire_span_and_surface(&ann.spans, text, &offsetter, &toks) else {
+                        continue;
+                    };
                     let score = ann.probability.unwrap_or(0.85);
-                    let (lp, heads) = toks.lemma_and_heads(text, sp);
+                    let (lp, heads) =
+                        if frags.len() == 1 { toks.lemma_and_heads(text, sp) } else { (None, Vec::new()) };
                     writer.record_candidate(
                         sp,
-                        surf,
+                        &surf,
                         Some((&ent.kind, score)),
                         false,
                         None,
@@ -114,15 +121,19 @@ pub(super) fn ingest_typed_document_result(
                     if !is_np {
                         continue;
                     }
-                    let Some(sp) = envelope_span(&ann.spans, text, &offsetter) else { continue };
-                    if !toks.is_clean_nominal(sp) {
+                    let Some(frags) = non_empty_fragments(&ann.spans, text, &offsetter) else { continue };
+                    let raw_env = Span::new(frags[0].start, frags[frags.len() - 1].end);
+                    if !toks.is_clean_nominal(raw_env) {
                         continue;
                     }
-                    let (sp, surf) = toks.trim_det_span(text, sp);
-                    let (lp, heads) = toks.lemma_and_heads(text, sp);
+                    let Some((sp, surf)) = wire_span_and_surface(&ann.spans, text, &offsetter, &toks) else {
+                        continue;
+                    };
+                    let (lp, heads) =
+                        if frags.len() == 1 { toks.lemma_and_heads(text, sp) } else { (None, Vec::new()) };
                     writer.record_candidate(
                         sp,
-                        surf,
+                        &surf,
                         None,
                         true,
                         None,
@@ -136,9 +147,10 @@ pub(super) fn ingest_typed_document_result(
             "turbo:concepts" => {
                 for ann in &layer.annotations {
                     let Some(AnnValue::ConceptTag(ct)) = &ann.value else { continue };
-                    let Some(sp) = envelope_span(&ann.spans, text, &offsetter) else { continue };
-                    let (sp, surf) = toks.trim_det_span(text, sp);
-                    writer.record_concept_link(sp, surf, &ct.scheme_id, &ct.concept_iri, ct.score);
+                    let Some((sp, surf)) = wire_span_and_surface(&ann.spans, text, &offsetter, &toks) else {
+                        continue;
+                    };
+                    writer.record_concept_link(sp, &surf, &ct.scheme_id, &ct.concept_iri, ct.score);
                 }
             }
             _ => {}
@@ -156,13 +168,13 @@ fn ingest_wire_links_coref_and_relations(
     offsetter: &Offsetter,
     toks: &WireTokens,
 ) {
-    let ent_rows: Vec<(Span, String)> = layers
+    let ent_rows: Vec<Option<(Span, String)>> = layers
         .iter()
         .find(|l| l.id == "turbo:entities" && l.instance.is_empty())
         .map(|el| {
             el.annotations
                 .iter()
-                .filter_map(|a| {
+                .map(|a| {
                     let sp = envelope_span(&a.spans, text, offsetter)?;
                     let kind = match &a.value {
                         Some(AnnValue::Entity(e)) => e.kind.clone(),
@@ -182,22 +194,27 @@ fn ingest_wire_links_coref_and_relations(
                 .iter()
                 .map(|a| {
                     let sp = envelope_span(&a.spans, text, offsetter)?;
-                    Some((sp, text.get(sp.range())?.trim()))
+                    trim_whitespace_span(text, sp)
                 })
                 .collect()
         })
         .unwrap_or_default();
 
     for layer in layers {
+        if !layer.instance.is_empty() {
+            continue;
+        }
         match layer.id.as_str() {
             "turbo:linked_entities" => {
                 for ann in &layer.annotations {
                     if let Some(AnnValue::LinkedEntity(le)) = &ann.value
                         && let Some(kb_id) = &le.kb_id
-                        && let Some(&(sp, _)) = ent_rows.get(le.entity_index as usize)
+                        && let Some(Some((sp, _))) = ent_rows.get(le.entity_index as usize)
                     {
-                        let (sp, surf) = toks.trim_det_span(text, sp);
-                        writer.record_concept_link(sp, surf, &le.provider_id, kb_id, le.score);
+                        let (sp, surf) = toks.trim_det_span(text, *sp);
+                        if !surf.is_empty() {
+                            writer.record_concept_link(sp, surf, &le.provider_id, kb_id, le.score);
+                        }
                     }
                 }
             }
@@ -214,23 +231,59 @@ fn ingest_wire_links_coref_and_relations(
             id if id.starts_with("turbo:edges") && id.contains("turbo:entities") => {
                 for ann in &layer.annotations {
                     if let Some(AnnValue::Edge(ed)) = &ann.value
-                        && let (Some((s_sp, s_k)), Some((o_sp, o_k))) =
+                        && let (Some(Some((s_sp, s_k))), Some(Some((o_sp, o_k)))) =
                             (ent_rows.get(ed.from_index as usize), ent_rows.get(ed.to_index as usize))
                     {
-                        let (_, s_txt) = toks.trim_det_span(text, *s_sp);
-                        let (_, o_txt) = toks.trim_det_span(text, *o_sp);
-                        writer.record_relation((*s_sp, s_txt, s_k), (*o_sp, o_txt, o_k), &ed.kind, ed.score);
+                        let (s_sp, s_txt) = toks.trim_det_span(text, *s_sp);
+                        let (o_sp, o_txt) = toks.trim_det_span(text, *o_sp);
+                        if !s_txt.is_empty() && !o_txt.is_empty() {
+                            writer.record_relation((s_sp, s_txt, s_k), (o_sp, o_txt, o_k), &ed.kind, ed.score);
+                        }
+                    }
+                }
+            }
+            "turbo:relations" => {
+                for ann in &layer.annotations {
+                    if let Some(AnnValue::Relation(rel)) = &ann.value
+                        && let (Some(Some((s_sp, s_k))), Some(Some((o_sp, o_k)))) =
+                            (ent_rows.get(rel.subject_entity as usize), ent_rows.get(rel.object_entity as usize))
+                    {
+                        let (s_sp, s_txt) = toks.trim_det_span(text, *s_sp);
+                        let (o_sp, o_txt) = toks.trim_det_span(text, *o_sp);
+                        let score = ann.probability.unwrap_or(0.85);
+                        if !s_txt.is_empty() && !o_txt.is_empty() {
+                            writer.record_relation((s_sp, s_txt, s_k), (o_sp, o_txt, o_k), &rel.kind, score);
+                        }
                     }
                 }
             }
             id if id.starts_with("turbo:groups") && id.contains("turbo:mentions") => {
                 let mention_spans = collect_mention_spans(layers, text, offsetter);
                 for ann in &layer.annotations {
+                    let indices: &[u32] = match &ann.value {
+                        Some(AnnValue::Group(gr)) => &gr.members,
+                        Some(AnnValue::CorefChain(cc)) => &cc.mention_indices,
+                        _ => continue,
+                    };
+                    let valid: Vec<(Span, &str)> =
+                        indices.iter().filter_map(|&m| mention_spans.get(m as usize).copied().flatten()).collect();
+                    if let Some(&anchor) = valid.first() {
+                        for &other in &valid[1..] {
+                            writer.record_variant_pair(anchor, other, VariantCueKind::CorefChain);
+                        }
+                    }
+                }
+            }
+            id if id.starts_with("turbo:groups") && id.contains("turbo:entities") => {
+                for ann in &layer.annotations {
                     if let Some(AnnValue::Group(gr)) = &ann.value {
                         let valid: Vec<(Span, &str)> = gr
                             .members
                             .iter()
-                            .filter_map(|&m| mention_spans.get(m as usize).copied().flatten())
+                            .filter_map(|&m| {
+                                let (sp, _) = ent_rows.get(m as usize)?.as_ref()?;
+                                trim_whitespace_span(text, *sp)
+                            })
                             .collect();
                         if let Some(&anchor) = valid.first() {
                             for &other in &valid[1..] {
@@ -261,7 +314,7 @@ fn collect_mention_spans<'a>(
                 return None;
             }
             let sp = envelope_span(&ann.spans, text, offsetter)?;
-            Some((sp, text.get(sp.range())?.trim()))
+            trim_whitespace_span(text, sp)
         })
         .collect()
 }

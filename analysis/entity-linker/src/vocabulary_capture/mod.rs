@@ -33,5 +33,6 @@ pub use types::{
     BroaderCueKind, ConceptLinkEvidence, ContextSentenceSample, EvidencePointer, MAX_CONTEXT_SENTENCE_BYTES,
     MAX_CUES_PER_TERM, MAX_POINTERS_PER_TERM, MAX_SURFACES_PER_TERM, RelationEvidence, SyntacticBroaderCue,
     TermEvidenceEntry, TermEvidenceKey, VariantCueKind, VariantSurfaceCue, VocabularyEvidenceSnapshot,
+    trim_determiner_span, trim_whitespace_span,
 };
 pub use writer::DocumentEvidenceWriter;

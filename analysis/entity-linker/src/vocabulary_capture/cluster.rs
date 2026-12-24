@@ -9,7 +9,7 @@ use crate::similarity::fold_alias;
 use super::config::TrainerConfig;
 use super::error::TrainerError;
 use super::pii_filter::{PiiFilterConfig, PiiTag, merge_pii_tags};
-use super::revision_types::{ConceptStatus, DecisionEvidence, DecisionKind, OntologyRevision};
+use super::revision_types::{ConceptStatus, DecisionEvidence, DecisionKind};
 use super::types::{TermEvidenceEntry, TermEvidenceKey, VariantCueKind, VocabularyEvidenceSnapshot};
 
 /// Seed concept lookup index built from an optional parent [`OntologyRevision`].
@@ -25,28 +25,26 @@ pub(super) struct SeedIndex {
 }
 
 impl SeedIndex {
-    pub(super) fn from_seed(seed: Option<&OntologyRevision>) -> Self {
+    pub(super) fn from_concepts(concepts: &[super::OntologyConcept]) -> Self {
         let mut label_to_iri = BTreeMap::new();
         let mut any_lang_to_iri = BTreeMap::new();
         let mut rejected_folded = BTreeSet::new();
         let mut active_iris = BTreeSet::new();
 
-        if let Some(rev) = seed {
-            for concept in &rev.concepts {
-                let all_labels = concept.pref_labels.iter().chain(&concept.alt_labels).chain(&concept.hidden_labels);
-                if concept.status == ConceptStatus::Rejected {
-                    for lbl in all_labels {
-                        rejected_folded.insert(fold_alias(&lbl.text));
-                    }
-                    continue;
-                }
-                active_iris.insert(concept.iri.clone());
+        for concept in concepts {
+            let all_labels = concept.pref_labels.iter().chain(&concept.alt_labels).chain(&concept.hidden_labels);
+            if concept.status == ConceptStatus::Rejected {
                 for lbl in all_labels {
-                    let f = fold_alias(&lbl.text);
-                    if !f.is_empty() {
-                        label_to_iri.entry((f.clone(), lbl.lang.clone())).or_insert_with(|| concept.iri.clone());
-                        any_lang_to_iri.entry(f).or_insert_with(|| concept.iri.clone());
-                    }
+                    rejected_folded.insert(fold_alias(&lbl.text));
+                }
+                continue;
+            }
+            active_iris.insert(concept.iri.clone());
+            for lbl in all_labels {
+                let f = fold_alias(&lbl.text);
+                if !f.is_empty() {
+                    label_to_iri.entry((f.clone(), lbl.lang.clone())).or_insert_with(|| concept.iri.clone());
+                    any_lang_to_iri.entry(f).or_insert_with(|| concept.iri.clone());
                 }
             }
         }
@@ -115,12 +113,12 @@ pub(super) fn partition_and_cluster<'a>(
         if entry.term_count == 0 {
             continue;
         }
-        if let Some(prop) = check_seed_link_alt_label(entry, config, seed_index) {
+        if let Some(prop) = check_seed_link_alt_label(entry, effective_pii, config, seed_index) {
             claimed_for_seed.insert(key.clone());
             seed_alt_proposals.push(prop);
             continue;
         }
-        if let Some(prop) = check_seed_variant_alt_label(entry, &allowed_entries, config, seed_index) {
+        if let Some(prop) = check_seed_variant_alt_label(entry, &allowed_entries, effective_pii, config, seed_index) {
             claimed_for_seed.insert(key.clone());
             seed_alt_proposals.push(prop);
         }
@@ -228,19 +226,16 @@ pub(super) fn partition_and_cluster<'a>(
 }
 
 fn entry_allowed_by_pii(entry: &TermEvidenceEntry, pii: &PiiFilterConfig) -> bool {
-    for tag in &entry.pii_tags {
-        if pii.check_kind(&tag.kind).is_none() {
-            return false;
-        }
-    }
-    true
+    pii.resolve_tags(&entry.pii_tags).is_some()
 }
 
 fn check_seed_link_alt_label(
     entry: &TermEvidenceEntry,
+    effective_pii: &PiiFilterConfig,
     config: &TrainerConfig,
     seed_index: &SeedIndex,
 ) -> Option<SeedAltLabelProposal> {
+    let pii_tags = effective_pii.resolve_tags(&entry.pii_tags)?;
     let best = entry
         .existing_links
         .iter()
@@ -251,7 +246,7 @@ fn check_seed_link_alt_label(
         concept_iri: best.concept_iri.clone(),
         surface: surface.clone(),
         lang: entry.key.language.clone(),
-        pii_tags: entry.pii_tags.clone(),
+        pii_tags,
         evidence: DecisionEvidence {
             decision: DecisionKind::ExistingConceptAltLabel,
             subject_iri: best.concept_iri.clone(),
@@ -270,9 +265,11 @@ fn check_seed_link_alt_label(
 fn check_seed_variant_alt_label(
     entry: &TermEvidenceEntry,
     all_entries: &BTreeMap<&TermEvidenceKey, &TermEvidenceEntry>,
+    effective_pii: &PiiFilterConfig,
     config: &TrainerConfig,
     seed_index: &SeedIndex,
 ) -> Option<SeedAltLabelProposal> {
+    let entry_pii = effective_pii.resolve_tags(&entry.pii_tags)?;
     for cue in &entry.variant_cues {
         // Inflected plurals of a known seed label do not need to be proposed as separate altLabels,
         // whereas appositions, abbreviations, and coref aliases DO add genuine new lexical synonyms!
@@ -298,10 +295,11 @@ fn check_seed_variant_alt_label(
         };
         if let Some((concept_iri, score)) = target_iri {
             let surface = entry.most_frequent_surface().to_owned();
-            let mut pii = entry.pii_tags.clone();
+            let mut pii = entry_pii;
             let probe_key = TermEvidenceKey::new(cue.variant_folded.clone(), entry.key.language.clone());
             if let Some(te) = all_entries.get(&probe_key) {
-                merge_pii_tags(&mut pii, &te.pii_tags);
+                let te_pii = effective_pii.resolve_tags(&te.pii_tags)?;
+                merge_pii_tags(&mut pii, &te_pii);
             }
             let layer = match cue.cue_kind {
                 VariantCueKind::Abbreviation => "turbo:abbreviations",

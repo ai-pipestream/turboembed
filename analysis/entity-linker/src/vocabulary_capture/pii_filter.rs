@@ -148,6 +148,17 @@ impl PiiFilterConfig {
         }
         None
     }
+
+    /// Evaluates whether every [`PiiTag`] in `tags` remains permitted under `self`,
+    /// returning the sorted, deduplicated effective [`PiiTag`]s with `self`'s active
+    /// `permission_ref`s, or `None` if any tag's kind is filtered out.
+    pub fn resolve_tags(&self, tags: &[PiiTag]) -> Option<Vec<PiiTag>> {
+        let mut resolved = BTreeSet::new();
+        for tag in tags {
+            resolved.insert(self.check_kind(&tag.kind)?);
+        }
+        Some(resolved.into_iter().collect())
+    }
 }
 
 /// Decision produced when checking a candidate term or sentence span against a document's PII spans.
@@ -268,4 +279,94 @@ pub(crate) fn merge_pii_tags(dst: &mut Vec<PiiTag>, incoming: &[PiiTag]) {
         }
     }
     dst.sort();
+}
+
+/// Clones `seed` concepts while removing any concept, label, or extractive definition
+/// whose recorded [`PiiTag`]s are disallowed under `effective_pii`, and refreshing
+/// surviving `permission_ref`s to match `effective_pii`.
+pub(super) fn sanitize_seed_concepts(
+    seed: Option<&super::OntologyRevision>,
+    effective_pii: &PiiFilterConfig,
+) -> Vec<super::OntologyConcept> {
+    use super::revision_types::{DecisionKind, ExtractiveDefinition, LocalizedLabel, OntologyConcept};
+
+    let Some(rev) = seed else { return Vec::new() };
+    let filter_labels = |labels: &[LocalizedLabel]| -> Vec<LocalizedLabel> {
+        labels
+            .iter()
+            .filter_map(|l| {
+                let tags = effective_pii.resolve_tags(&l.pii_tags)?;
+                Some(LocalizedLabel { text: l.text.clone(), lang: l.lang.clone(), pii_tags: tags })
+            })
+            .collect()
+    };
+
+    let mut kept = Vec::with_capacity(rev.concepts.len());
+    let mut kept_iris = BTreeSet::new();
+    for c in &rev.concepts {
+        let pref_labels = filter_labels(&c.pref_labels);
+        if pref_labels.is_empty() {
+            continue;
+        }
+        let alt_labels = filter_labels(&c.alt_labels);
+        let hidden_labels = filter_labels(&c.hidden_labels);
+        let definitions: Vec<ExtractiveDefinition> = c
+            .definitions
+            .iter()
+            .filter_map(|d| {
+                let tags = effective_pii.resolve_tags(&d.pii_tags)?;
+                Some(ExtractiveDefinition {
+                    text: d.text.clone(),
+                    lang: d.lang.clone(),
+                    source_doc_id: d.source_doc_id.clone(),
+                    source_span: d.source_span,
+                    pii_tags: tags,
+                })
+            })
+            .collect();
+        let mut pii_tags = Vec::new();
+        for l in pref_labels.iter().chain(&alt_labels).chain(&hidden_labels) {
+            merge_pii_tags(&mut pii_tags, &l.pii_tags);
+        }
+        for d in &definitions {
+            merge_pii_tags(&mut pii_tags, &d.pii_tags);
+        }
+        for tag in &c.pii_tags {
+            if let Some(resolved) = effective_pii.check_kind(&tag.kind) {
+                merge_pii_tags(&mut pii_tags, &[resolved]);
+            }
+        }
+        let mut evidence = c.evidence.clone();
+        if definitions.len() < c.definitions.len() && definitions.is_empty() {
+            evidence.retain(|ev| ev.decision != DecisionKind::Definition);
+        }
+        kept_iris.insert(c.iri.clone());
+        kept.push(OntologyConcept {
+            iri: c.iri.clone(),
+            status: c.status,
+            pref_labels,
+            alt_labels,
+            hidden_labels,
+            definitions,
+            broader: c.broader.clone(),
+            narrower: c.narrower.clone(),
+            related: c.related.clone(),
+            entity_kinds: c.entity_kinds.clone(),
+            categories: c.categories.clone(),
+            first_seen_epoch_day: c.first_seen_epoch_day,
+            last_seen_epoch_day: c.last_seen_epoch_day,
+            pii_tags,
+            evidence,
+        });
+    }
+    if kept.len() < rev.concepts.len() {
+        let dropped: BTreeSet<&str> =
+            rev.concepts.iter().map(|c| c.iri.as_str()).filter(|iri| !kept_iris.contains(*iri)).collect();
+        for c in &mut kept {
+            c.broader.retain(|iri| !dropped.contains(iri.as_str()));
+            c.narrower.retain(|iri| !dropped.contains(iri.as_str()));
+            c.related.retain(|iri| !dropped.contains(iri.as_str()));
+        }
+    }
+    kept
 }

@@ -16,6 +16,8 @@
 #![cfg(feature = "full")]
 
 mod common;
+#[path = "ontology_trainer_served/deleted_spans.rs"]
+mod deleted_spans;
 #[path = "ontology_trainer_served/helpers.rs"]
 mod helpers;
 

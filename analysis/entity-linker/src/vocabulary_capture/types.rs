@@ -347,3 +347,58 @@ pub(crate) fn truncate_utf8_clean(s: &str, max_bytes: usize) -> String {
     }
     s[..end].trim_end().to_owned()
 }
+
+/// Trims leading and trailing Unicode whitespace from `span` in `text`,
+/// advancing `span.start` and retreating `span.end` by exact UTF-8 byte lengths.
+///
+/// Returns `None` if `span` is out of bounds, does not lie on UTF-8 character
+/// boundaries of `text`, or contains only whitespace.
+pub fn trim_whitespace_span(text: &str, span: Span) -> Option<(Span, &str)> {
+    let raw = text.get(span.range())?;
+    let trimmed_end = raw.trim_end();
+    if trimmed_end.is_empty() {
+        return None;
+    }
+    let new_end = (span.start as usize).checked_add(trimmed_end.len())?;
+    let trimmed = trimmed_end.trim_start();
+    let lead_bytes = trimmed_end.len() - trimmed.len();
+    let new_start = (span.start as usize).checked_add(lead_bytes)?;
+    if new_start >= new_end || !text.is_char_boundary(new_start) || !text.is_char_boundary(new_end) {
+        return None;
+    }
+    let slice = text.get(new_start..new_end)?;
+    Some((Span::new(new_start as u32, new_end as u32), slice))
+}
+
+/// Trims leading and trailing Unicode whitespace plus any leading English article
+/// (`"the"`, `"an"`, `"a"`, case-insensitive) and all following whitespace from a
+/// contiguous `span` in `text`, returning the exact UTF-8 byte [`Span`] and `&str` slice.
+///
+/// Returns `None` if `span` does not slice valid non-whitespace UTF-8 text in `text`.
+pub fn trim_determiner_span(text: &str, span: Span) -> Option<(Span, &str)> {
+    let (ws_span, trimmed) = trim_whitespace_span(text, span)?;
+    let base_start = ws_span.start as usize;
+    let end = ws_span.end as usize;
+    for det in ["the", "an", "a"] {
+        if let Some(after_det) = strip_ascii_case_prefix(trimmed, det) {
+            let rest = after_det.trim_start();
+            if rest.len() < after_det.len() && !rest.is_empty() {
+                let ws_after = after_det.len() - rest.len();
+                let new_start = base_start + det.len() + ws_after;
+                if new_start < end
+                    && text.is_char_boundary(new_start)
+                    && text.is_char_boundary(end)
+                    && let Some(slice) = text.get(new_start..end)
+                {
+                    return Some((Span::new(new_start as u32, end as u32), slice));
+                }
+            }
+        }
+    }
+    Some((ws_span, trimmed))
+}
+
+fn strip_ascii_case_prefix<'a>(s: &'a str, ascii_prefix: &str) -> Option<&'a str> {
+    let head = s.get(..ascii_prefix.len())?;
+    head.eq_ignore_ascii_case(ascii_prefix).then(|| &s[ascii_prefix.len()..])
+}

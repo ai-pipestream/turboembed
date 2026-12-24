@@ -21,6 +21,7 @@ use super::store::{
 };
 use super::types::{
     BroaderCueKind, ContextSentenceSample, EvidencePointer, TermEvidenceEntry, VariantCueKind, normalize_lang_tag,
+    trim_determiner_span, trim_whitespace_span,
 };
 
 const ANNOTATOR_ID: &str = "turbo-entity-linker:vocabulary-evidence";
@@ -76,7 +77,8 @@ pub(super) fn ingest_analysis_document(
             if occ.source != ConceptInputSource::Entity && !syntax.is_clean_nominal_span(occ.envelope) {
                 continue;
             }
-            let (trimmed_span, surface_str) = trim_occurrence_determiner(text, occ.envelope, &occ.surface, &syntax);
+            let (trimmed_span, surface_str) =
+                trim_occurrence_determiner(text, &occ.fragments, occ.envelope, &occ.surface, &syntax);
             let SpanPiiVerdict::Permitted(term_pii) = pii_guard.evaluate(trimmed_span, &filter) else {
                 continue;
             };
@@ -137,10 +139,10 @@ pub(super) fn ingest_analysis_document(
     if let Some(gspans) = &glossary_spans {
         for (gsp, id) in gspans {
             if turbo_analysis::iri::check_absolute_iri(id).is_ok()
-                && let Some(surf) = text.get(gsp.range()).map(str::trim)
-                && let SpanPiiVerdict::Permitted(g_pii) = pii_guard.evaluate(*gsp, &filter)
+                && let Some((g_trimmed, surf)) = trim_whitespace_span(text, *gsp)
+                && let SpanPiiVerdict::Permitted(g_pii) = pii_guard.evaluate(g_trimmed, &filter)
             {
-                let ptr = EvidencePointer { doc_id: doc_id.to_owned(), span: *gsp };
+                let ptr = EvidencePointer { doc_id: doc_id.to_owned(), span: g_trimmed };
                 if let Some(entry) = store.touch_term(doc_seq, surf, &lang, Some(ptr.clone()), &g_pii, true) {
                     push_concept_link(entry, "glossary", id, 1.0, ptr);
                 }
@@ -196,21 +198,27 @@ fn apply_occurrence_metadata(
     }
 }
 
-fn trim_occurrence_determiner(text: &str, span: Span, surface: &str, syntax: &SyntaxTable<'_>) -> (Span, String) {
+fn trim_occurrence_determiner(
+    text: &str,
+    fragments: &[Span],
+    span: Span,
+    surface: &str,
+    syntax: &SyntaxTable<'_>,
+) -> (Span, String) {
+    if fragments.len() != 1 {
+        return (span, surface.trim().to_owned());
+    }
     if let Some((raw_lo, hi)) = syntax.range_for_span(span) {
         let (lo, hi) = syntax.trim_determiners(raw_lo, hi);
         if lo < hi && lo > raw_lo {
-            let trimmed = Span::new(syntax.spans[lo].start, syntax.spans[hi - 1].end);
-            if let Some(s) = text.get(trimmed.range()) {
-                return (trimmed, s.trim().to_owned());
+            let tok_span = Span::new(syntax.spans[lo].start, syntax.spans[hi - 1].end);
+            if let Some((trimmed, s)) = trim_whitespace_span(text, tok_span) {
+                return (trimmed, s.to_owned());
             }
         }
-        return (span, surface.trim().to_owned());
     }
-    for prefix in ["the ", "The ", "a ", "A ", "an ", "An "] {
-        if let Some(rest) = surface.strip_prefix(prefix) {
-            return (Span::new(span.start.saturating_add(prefix.len() as u32), span.end), rest.trim().to_owned());
-        }
+    if let Some((trimmed, s)) = trim_determiner_span(text, span) {
+        return (trimmed, s.to_owned());
     }
     (span, surface.trim().to_owned())
 }
@@ -297,11 +305,11 @@ pub fn select_context_sentence(
     let SpanPiiVerdict::Permitted(sent_pii) = pii_guard.evaluate(sent_span, filter) else {
         return None;
     };
-    let slice = text.get(sent_span.range())?.trim();
-    (!slice.is_empty()).then(|| ContextSentenceSample {
+    let (trimmed_span, slice) = trim_whitespace_span(text, sent_span)?;
+    Some(ContextSentenceSample {
         sentence: slice.to_owned(),
         doc_id: doc_id.to_owned(),
-        span: sent_span,
+        span: trimmed_span,
         score: score_definitional_sentence(slice, surface),
         pii_tags: sent_pii,
     })

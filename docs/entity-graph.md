@@ -175,7 +175,11 @@ saved as candidate terms or context sentences. Opting out a specific PII kind
 (refused by parameter name when blank), records `PiiTag { kind, permission_ref }`
 on the evidence, propagates those tags onto every concept, label, and
 definition built from it, and saves the active `PiiFilterConfig` on the output
-`OntologyRevision`.
+`OntologyRevision`. At training time, `OntologyTrainer` re-evaluates stored
+term, seed, and context-sentence `PiiTag`s against the run's effective
+`PiiFilterConfig`, dropping any label or extractive definition whose PII kind
+is later filtered out before building `OntologyRevision` or
+`ConceptEmbeddingSet`.
 
 On the server, `TurboOntologyTrainerService` (`turbo.ontology.v1`) configures
 evidence capture and optional automatic snapshot training intervals

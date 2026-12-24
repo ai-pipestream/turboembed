@@ -1,8 +1,12 @@
 //! Token, POS, lemma, and dependency table reconstruction from wire [`TypedLayer`]s
 //! for `TypedDocumentResult` vocabulary evidence ingestion.
 
+use std::borrow::Cow;
+
 use turbo_analysis::Span;
-use turbo_entity_linker::vocabulary_capture::{BroaderCueKind, DocumentEvidenceWriter, VariantCueKind};
+use turbo_entity_linker::vocabulary_capture::{
+    BroaderCueKind, DocumentEvidenceWriter, VariantCueKind, trim_determiner_span, trim_whitespace_span,
+};
 
 use crate::offsets::Offsetter;
 use crate::proto::result::typed_annotation::Value as AnnValue;
@@ -21,61 +25,80 @@ pub(super) struct WireTokens {
 
 impl WireTokens {
     pub(super) fn from_layers(layers: &[TypedLayer], text: &str, offsetter: &Offsetter) -> Self {
+        let use_words = layers.iter().any(|l| l.id == "turbo:pos<turbo:words>" && l.instance.is_empty())
+            && layers.iter().any(|l| l.id == "turbo:words" && l.instance.is_empty());
+        let anchor_id = if use_words { "turbo:words" } else { "turbo:tokens" };
+        let pos_id = if use_words { "turbo:pos<turbo:words>" } else { "turbo:pos" };
+        let lemma_id = if use_words { "turbo:lemmas<turbo:words>" } else { "turbo:lemmas" };
+        let dep_id = if use_words { "turbo:dependencies<turbo:words>" } else { "turbo:dependencies" };
+
         let mut spans = Vec::new();
-        if let Some(tl) = layers.iter().find(|l| l.id == "turbo:tokens" && l.instance.is_empty()) {
+        let mut orig_to_compact: Vec<Option<usize>> = Vec::new();
+        if let Some(tl) = layers.iter().find(|l| l.id == anchor_id && l.instance.is_empty()) {
+            orig_to_compact.reserve(tl.annotations.len());
             for ann in &tl.annotations {
                 if let Some(sp) = envelope_span(&ann.spans, text, offsetter) {
+                    let c_idx = spans.len();
                     spans.push(sp);
+                    orig_to_compact.push(Some(c_idx));
+                } else {
+                    orig_to_compact.push(None);
                 }
             }
         }
+
         let n = spans.len();
         let mut pos = vec![String::new(); n];
         let mut lemmas = vec![String::new(); n];
         let mut heads = vec![None; n];
         let mut rels = vec![String::new(); n];
         let (mut has_pos, mut has_lemmas, mut has_deps) = (false, false, false);
+        let explicit_lemmas_present = layers.iter().any(|l| l.id == lemma_id && l.instance.is_empty());
+        let map_idx = |orig: u32| -> Option<usize> { orig_to_compact.get(orig as usize).copied().flatten() };
 
         for layer in layers {
+            if !layer.instance.is_empty() {
+                continue;
+            }
             match layer.id.as_str() {
-                "turbo:pos" if layer.instance.is_empty() => {
+                id if id == pos_id => {
                     for ann in &layer.annotations {
                         if let Some(AnnValue::PosTag(pt)) = &ann.value
-                            && (pt.target_index as usize) < n
+                            && let Some(c_idx) = map_idx(pt.target_index)
                         {
-                            pos[pt.target_index as usize].clone_from(&pt.tag);
+                            pos[c_idx].clone_from(&pt.tag);
                             has_pos = true;
                         }
                     }
                 }
-                "turbo:lemmas" if layer.instance.is_empty() => {
+                id if id == lemma_id => {
                     for ann in &layer.annotations {
                         if let Some(AnnValue::Lemma(lm)) = &ann.value
-                            && (lm.target_index as usize) < n
+                            && let Some(c_idx) = map_idx(lm.target_index)
                         {
-                            lemmas[lm.target_index as usize].clone_from(&lm.lemma);
+                            lemmas[c_idx].clone_from(&lm.lemma);
                             has_lemmas = true;
                         }
                     }
                 }
-                "turbo:terms" if layer.instance.is_empty() && !has_lemmas => {
+                "turbo:terms" if !use_words && !explicit_lemmas_present => {
                     for ann in &layer.annotations {
                         if let Some(AnnValue::Term(tm)) = &ann.value
                             && let Some(l) = &tm.lemma
-                            && (tm.token_index as usize) < n
+                            && let Some(c_idx) = map_idx(tm.token_index)
                         {
-                            lemmas[tm.token_index as usize].clone_from(l);
+                            lemmas[c_idx].clone_from(l);
                             has_lemmas = true;
                         }
                     }
                 }
-                "turbo:dependencies" if layer.instance.is_empty() => {
+                id if id == dep_id => {
                     for ann in &layer.annotations {
                         if let Some(AnnValue::Dependency(dp)) = &ann.value
-                            && (dp.target_index as usize) < n
+                            && let Some(c_idx) = map_idx(dp.target_index)
                         {
-                            heads[dp.target_index as usize] = dp.head_index.map(|h| h as usize);
-                            rels[dp.target_index as usize].clone_from(&dp.relation);
+                            heads[c_idx] = dp.head_index.and_then(map_idx);
+                            rels[c_idx].clone_from(&dp.relation);
                             has_deps = true;
                         }
                     }
@@ -93,7 +116,7 @@ impl WireTokens {
         let Some((lo, hi)) = self.range_of(sp) else { return true };
         let last = self.pos[hi - 1].as_str();
         let first = self.pos[lo].as_str();
-        matches!(last, "NOUN" | "PROPN" | "NN" | "NNS" | "NNP" | "NNPS")
+        is_nominal_pos(last)
             && !matches!(
                 first,
                 "DET"
@@ -125,16 +148,10 @@ impl WireTokens {
     }
 
     pub(super) fn trim_det_span<'a>(&self, text: &'a str, sp: Span) -> (Span, &'a str) {
-        let raw = text.get(sp.range()).unwrap_or("").trim();
-        for p in ["the ", "The ", "a ", "A ", "an ", "An "] {
-            if let Some(rest) = raw.strip_prefix(p) {
-                let shifted = Span::new(sp.start.saturating_add(p.len() as u32), sp.end);
-                if text.get(shifted.range()).is_some() {
-                    return (shifted, rest.trim());
-                }
-            }
+        if let Some((trimmed_sp, slice)) = trim_determiner_span(text, sp) {
+            return (trimmed_sp, slice);
         }
-        (sp, raw)
+        (sp, text.get(sp.range()).map_or("", str::trim))
     }
 
     pub(super) fn lemma_and_heads(&self, text: &str, sp: Span) -> (Option<(String, String)>, Vec<String>) {
@@ -143,7 +160,7 @@ impl WireTokens {
             let lems: Vec<&str> = (lo..hi)
                 .map(|i| {
                     let l = self.lemmas[i].trim();
-                    if !l.is_empty() && (i + 1 == hi || self.has_lemmas) {
+                    if !l.is_empty() && l != "_" && (i + 1 == hi || self.has_lemmas) {
                         l
                     } else {
                         text.get(self.spans[i].range()).unwrap_or("")
@@ -155,23 +172,42 @@ impl WireTokens {
         });
         let mut heads = Vec::new();
         if hi - lo >= 2 && (self.has_pos || self.has_deps) {
-            let h = hi - 1;
-            if h >= lo + 2 {
-                let sub = Span::new(self.spans[h - 1].start, self.spans[h].end);
-                if let Some(s) = text.get(sub.range()).map(str::trim).filter(|s| !s.is_empty()) {
-                    heads.push(s.to_owned());
+            let h = self.find_span_head(lo, hi);
+            if h > lo {
+                if h >= lo + 2 {
+                    let sub = Span::new(self.spans[h - 1].start, self.spans[h].end);
+                    if let Some(s) = text.get(sub.range()).map(str::trim).filter(|s| !s.is_empty()) {
+                        heads.push(s.to_owned());
+                    }
                 }
-            }
-            let h_lem = if self.has_lemmas && !self.lemmas[h].trim().is_empty() {
-                self.lemmas[h].trim().to_owned()
-            } else {
-                text.get(self.spans[h].range()).unwrap_or("").trim().to_owned()
-            };
-            if !h_lem.is_empty() && !heads.contains(&h_lem) {
-                heads.push(h_lem);
+                let h_lem = if self.has_lemmas && !self.lemmas[h].trim().is_empty() && self.lemmas[h].trim() != "_" {
+                    self.lemmas[h].trim().to_owned()
+                } else {
+                    text.get(self.spans[h].range()).unwrap_or("").trim().to_owned()
+                };
+                if !h_lem.is_empty() && !heads.contains(&h_lem) {
+                    heads.push(h_lem);
+                }
             }
         }
         (lp, heads)
+    }
+
+    fn find_span_head(&self, lo: usize, hi: usize) -> usize {
+        if self.has_deps {
+            for i in (lo..hi).rev() {
+                let outside = self.heads[i].is_none_or(|h| h < lo || h >= hi);
+                if outside && (!self.has_pos || self.pos[i].is_empty() || is_nominal_pos(&self.pos[i])) {
+                    return i;
+                }
+            }
+        }
+        for i in (lo..hi).rev() {
+            if !self.has_pos || self.pos[i].is_empty() || is_nominal_pos(&self.pos[i]) {
+                return i;
+            }
+        }
+        hi - 1
     }
 
     fn expand_np<'a>(&self, text: &'a str, center: usize) -> Option<(Span, &'a str)> {
@@ -218,9 +254,55 @@ impl WireTokens {
     }
 }
 
+fn is_nominal_pos(tag: &str) -> bool {
+    matches!(tag, "NOUN" | "PROPN" | "NN" | "NNS" | "NNP" | "NNPS")
+}
+
+pub(super) fn non_empty_fragments(frags: &[SpanFragment], text: &str, offsetter: &Offsetter) -> Option<Vec<Span>> {
+    let mut out: Vec<Span> = Vec::new();
+    for f in frags {
+        let sp = offsetter.from_wire(text, "span", f.start, f.end).ok()?;
+        if sp.is_empty() {
+            continue;
+        }
+        if let Some(last) = out.last_mut()
+            && last.end >= sp.start
+        {
+            last.end = last.end.max(sp.end);
+        } else {
+            out.push(sp);
+        }
+    }
+    (!out.is_empty()).then_some(out)
+}
+
 pub(super) fn envelope_span(frags: &[SpanFragment], text: &str, offsetter: &Offsetter) -> Option<Span> {
-    let first = frags.first()?;
-    let last = frags.last()?;
-    let s = offsetter.from_wire(text, "span", first.start, last.end).ok()?;
-    (!s.is_empty()).then_some(s)
+    let non_empty = non_empty_fragments(frags, text, offsetter)?;
+    let first = non_empty.first()?;
+    let last = non_empty.last()?;
+    Some(Span::new(first.start, last.end))
+}
+
+pub(super) fn wire_span_and_surface<'a>(
+    frags: &[SpanFragment],
+    text: &'a str,
+    offsetter: &Offsetter,
+    toks: &WireTokens,
+) -> Option<(Span, Cow<'a, str>)> {
+    let non_empty = non_empty_fragments(frags, text, offsetter)?;
+    if let [single] = non_empty.as_slice() {
+        let (sp, surf) = toks.trim_det_span(text, *single);
+        return (!surf.is_empty()).then_some((sp, Cow::Borrowed(surf)));
+    }
+    let env = Span::new(non_empty.first()?.start, non_empty.last()?.end);
+    let mut joined = String::new();
+    for f in non_empty {
+        if let Some((_, part)) = trim_whitespace_span(text, f) {
+            if !joined.is_empty() {
+                joined.push(' ');
+            }
+            joined.push_str(part);
+        }
+    }
+    (!joined.is_empty()).then_some((env, Cow::Owned(joined)))
 }

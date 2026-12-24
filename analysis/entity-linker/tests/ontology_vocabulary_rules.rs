@@ -4,6 +4,8 @@
 //! incremental multi-batch training without re-reading earlier streams.
 
 mod common;
+#[path = "ontology_vocabulary_rules/regressions.rs"]
+mod regressions;
 
 use std::path::Path;
 
@@ -20,12 +22,12 @@ use turbo_entity_linker::vocabulary_capture::{
     TrainerError, VocabularyEvidenceStore,
 };
 
-fn open_test_encoder() -> ConceptEncoder {
+pub(crate) fn open_test_encoder() -> ConceptEncoder {
     let dir = turbo_pins::require(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/tiny-bert-bundle"));
     ConceptEncoder::open(&dir, &EncoderOptions::default()).unwrap()
 }
 
-fn build_pii_test_doc(
+pub(crate) fn build_pii_test_doc(
     text: &str,
     entity_terms: &[(&str, &str)],
     pii_items: &[(&str, PiiKind, bool)],
