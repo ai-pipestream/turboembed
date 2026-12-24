@@ -24,6 +24,14 @@ name = "cosine"
 path = "../../manual/examples/cosine.rs"
 
 [[example]]
+name = "blocks"
+path = "../../manual/examples/blocks.rs"
+
+[[example]]
+name = "context"
+path = "../../manual/examples/context.rs"
+
+[[example]]
 name = "centroids"
 path = "../../manual/examples/centroids.rs"
 

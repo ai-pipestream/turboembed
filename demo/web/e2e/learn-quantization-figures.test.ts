@@ -37,7 +37,7 @@ import {
   walkTable,
   widths,
 } from "./lesson-page.js";
-import { ALICE, ANALYZE, candidates, cat, chips, INFER, leftOut, menu, noteOf, onLesson, places, PRIDE, QUERIES, reading, results, ruler, tabs, TEXT } from "./quant-page.js";
+import { ALICE, ANALYZE, candidates, cat, chips, INFER, leftOut, menu, noteOf, onLesson, places, PRIDE, QUERIES, reading, results, ruler, SAMPLES, tabs, TEXT } from "./quant-page.js";
 
 // A folder of the real bundles the lessons name, each under its model's name.
 const BUNDLES = process.env.TURBO_E2E_LESSON_BUNDLES ?? "";
@@ -68,7 +68,7 @@ test("the boxes and the menus start with the lesson's settings, and the first Ru
     assert.equal(await lineBoxes(quantize).inputValue(), TEXT);
     for (const block of [recall, quantize]) {
       assert.equal(await menu(block, "Text").inputValue(), ALICE);
-      assert.equal(await menu(block, "Text").locator("option").count(), 4);
+      assert.deepEqual((await menu(block, "Text").locator("option").evaluateAll((all) => all.map((o) => (o as HTMLOptionElement).value))).sort(), [...SAMPLES].sort());
       assert.equal(await menu(block, "Calibrate int8 on").inputValue(), "100");
       assert.deepEqual(await menu(block, "Calibrate int8 on").locator("option").allTextContents(), ["2 sentences", "10 sentences", "100 sentences", "1,000 sentences"]);
     }
@@ -627,7 +627,7 @@ for (const width of [1280, 390]) {
 test("the arrow keys hold the story at the row they walk to, and a screen reader is told what it reads", { skip: !BUNDLES }, async () => {
   await onLesson(MODELS, { width: 1280, height: 900, reducedMotion: "no-preference" }, async (page, { recall }) => {
     await run(recall);
-    const [list, rows, play] = [recall.locator(".rc-list"), recall.locator(".rc-list > table:not(.rc-ghost) tbody tr"), clockButton(recall, "play")];
+    const [list, rows, play] = [recall.locator(".rc-list"), recall.locator(".rc-list > table:not(.turbo-leaving) tbody tr"), clockButton(recall, "play")];
     // Control and End scroll the page: the mouse is where no row comes under it.
     await page.mouse.move(1, 1);
     const idle = await read(recall);
@@ -652,7 +652,7 @@ test("the arrow keys hold the story at the row they walk to, and a screen reader
 test("the rows that leave fade out over the list, and a mouse at rest on a sentence follows it from search to search", { skip: !BUNDLES }, async () => {
   await onLesson(MODELS, { width: 1280, height: 900, reducedMotion: "no-preference" }, async (page, { recall }) => {
     await run(recall);
-    const [list, ghost] = [recall.locator(".rc-list"), recall.locator(".rc-ghost")];
+    const [list, ghost] = [recall.locator(".rc-list"), recall.locator(".turbo-leaving")];
     await clockButton(recall, "play").click();
     await seek(recall, 4);
     await seek(recall, 1);
@@ -664,7 +664,7 @@ test("the rows that leave fade out over the list, and a mouse at rest on a sente
     await seek(recall, 1);
     const at = before.findIndex((s, i) => next.includes(s) && next.indexOf(s) !== i);
     assert.ok(at >= 0, "a sentence that moves");
-    const rows = list.locator("table:not(.rc-ghost) tbody tr");
+    const rows = list.locator("table:not(.turbo-leaving) tbody tr");
     await rows.nth(at).scrollIntoViewIfNeeded();
     await clockButton(recall, "step").focus();
     await rows.nth(at).hover();

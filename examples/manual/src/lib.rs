@@ -7,6 +7,7 @@
 //! what the block sends. `--server URL` names the server.
 
 pub mod book;
+pub mod lines;
 pub mod samples;
 
 use std::error::Error;

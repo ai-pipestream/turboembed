@@ -1251,8 +1251,9 @@ runs it.
 ## Entity voting and relationships
 
 In Analyze, load a sample passage, Chapter I of *Pride and Prejudice*, or a full
-document. Add a text under `demo/static/samples/texts/` and an entry in
-`demo/static/samples/catalog.json` to include another sample in the build.
+document. Add a `.txt` or `.md` file under `demo/static/samples/texts/` and
+an entry in `demo/static/samples/catalog.json` to include another sample in
+the build.
 The passage starts at the catalog's `passage` text. An optional `chapter`
 gives its title and the last text to include.
 

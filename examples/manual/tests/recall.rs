@@ -149,7 +149,8 @@ async fn a_malformed_command_is_refused_before_any_call() {
     // No server is at this address, and none is asked.
     let base = [("server", "http://127.0.0.1:9"), ("query", "a cat")];
     let with = |more: &[(&'static str, &'static str)]| [&base[..], more].concat();
-    let samples = "alice_in_wonderland.txt, company.txt, constitution.txt, pride_and_prejudice.txt";
+    let samples =
+        "alice_in_wonderland.txt, around_the_world.md, company.txt, constitution.txt, pride_and_prejudice.txt";
     assert_eq!(
         refused(&[base[0], ("sample", "company.txt")]).await,
         "the block has no query: give one or more --query 'text'"

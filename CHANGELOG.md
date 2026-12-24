@@ -1064,6 +1064,20 @@ In what a release holds:
   program (`manual/examples/recall.rs`, `manual/examples/quantize.rs`),
   held to the server's rules for the codes and the bits, and the browser
   run holds every number the lesson states to the model (#4434).
+- The manual's lesson on document structure
+  (`manual/structure/blocks-and-tables.md`). `run blocks` sends a page
+  of Markdown to the step `turbo-structure:blocks` and plays how the
+  page comes apart into its sections, tables, rows, lists and items,
+  each as a card in front of the block it is in, and in the end what one
+  line is part of. The reader rotates the page, and may put a page of
+  their own in its box. `run context` reads the blocks
+  back out of the saved graph with `InspectDocumentWindow` and ranks the
+  page's passages against a question twice, each by itself and each with
+  its headings, items and column names in front. Each is a Rust program
+  (`manual/examples/blocks.rs`, `manual/examples/context.rs`), and the
+  browser run holds every number the lesson states. The workbench has a
+  fifth sample text, the Markdown page `around_the_world.md`, and its
+  build takes `.md` files as well as `.txt` ones (#4431).
 - The manual's lesson on chunking as an exact optimization
   (`manual/chunking/exact-cuts.md`). `run cuts` sends a text to
   `AnalyzeDocumentProgressive` and draws each sentence as a block as

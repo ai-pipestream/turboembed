@@ -447,11 +447,11 @@ export async function restingPointer(page: Page, box: Locator, rows: Locator, li
   return under;
 }
 
-/** The command under "The same call in Rust" of a block, as it reads with what the block holds now. */
+/** The command under "The same call in Rust" of a block, as it reads, and is copied, with what the block holds now. */
 export async function shownCommand(block: Locator): Promise<string> {
   const call = block.locator("details.turbo-call");
   if (!(await call.evaluate((d) => (d as HTMLDetailsElement).open))) await call.locator("summary").click();
-  return (await call.locator(".turbo-rust p code").textContent()) ?? "";
+  return call.locator(".turbo-rust p code").innerText();
 }
 
 /** The values a command passes, each `'...'` in it, in order. */

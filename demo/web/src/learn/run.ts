@@ -205,7 +205,9 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
   const showCommand = (): void => void (command && (command.textContent = commandOf(block.dataset.turboName ?? "", block.attributes, chosen)));
   // The settings the reader writes line by line: a run needs a line in each.
   const lineKeys: string[] = [];
-  const empty = (): boolean => lineKeys.some((k) => !settings().all(k).length);
+  // What each box starts with. A recipe may fill one from elsewhere, such as from a sample text, and then the settings do not have it.
+  const given: Record<string, readonly string[]> = {};
+  const empty = (): boolean => lineKeys.some((k) => !(chosen[k] ?? given[k]).length);
   let running: AbortController | null = null;
   let revision = 0;
   const changed = (key: string, values: string[]): void => {
@@ -240,6 +242,7 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
     } else if (p.kind === "line") {
       // One line, sent as typed; a box left blank is a setting not given, which an optional box allows.
       if (!p.optional) lineKeys.push(p.key);
+      given[p.key] = p.value.trim() ? [p.value] : [];
       lessonLines += 1;
       const box = el("input", { type: "text", class: "turbo-line", spellcheck: "false", autocomplete: "off" });
       box.value = p.value;
@@ -259,6 +262,7 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
       boxes.push(named(p.label, reset, box));
     } else {
       lineKeys.push(p.key);
+      given[p.key] = p.values;
       lessonLines += rows(p.values);
       const box = el("textarea", { spellcheck: "false" });
       box.value = p.values.join("\n");

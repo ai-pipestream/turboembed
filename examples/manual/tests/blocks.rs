@@ -94,10 +94,20 @@ mod export;
 #[allow(dead_code)]
 #[path = "../../../manual/examples/models.rs"]
 mod models;
+// Run against a server in `tests/structure.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/blocks.rs"]
+mod blocks;
+// Run against a server in `tests/structure.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/context.rs"]
+mod context;
 
 /// The examples this crate's tests run.
-const RUN: [&str; 21] = [
+const RUN: [&str; 23] = [
+    "blocks",
     "centroids",
+    "context",
     "cosine",
     "cuts",
     "embed",
@@ -358,6 +368,8 @@ async fn an_example_refuses_a_setting_its_block_does_not_have() {
     );
     assert_eq!(export::SETTINGS.map(str::to_owned).to_vec(), listed("export"), "`run export` in manual/blocks.md");
     assert_eq!(models::SETTINGS.map(str::to_owned).to_vec(), listed("models"), "`run models` in manual/blocks.md");
+    assert_eq!(blocks::SETTINGS.map(str::to_owned).to_vec(), listed("blocks"), "`run blocks` in manual/blocks.md");
+    assert_eq!(context::SETTINGS.map(str::to_owned).to_vec(), listed("context"), "`run context` in manual/blocks.md");
 }
 
 /// The command a lesson page shows under a block is typed into a shell,

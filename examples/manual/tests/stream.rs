@@ -339,7 +339,7 @@ async fn a_model_the_server_does_not_serve_is_refused_in_the_servers_words() {
 async fn stream_refuses_what_its_block_refuses_before_it_calls() {
     let nowhere = ("server", "http://127.0.0.1:9");
     let refused = async |pairs: &[(&str, &str)]| stream::run(&Settings::of(pairs)).await.unwrap_err().to_string();
-    let names = "alice_in_wonderland.txt, company.txt, constitution.txt, pride_and_prejudice.txt";
+    let names = "alice_in_wonderland.txt, around_the_world.md, company.txt, constitution.txt, pride_and_prejudice.txt";
     assert_eq!(refused(&[nowhere]).await, format!("the block has no sample: give --sample and one of {names}"));
     assert_eq!(
         refused(&[nowhere, ("sample", "moby_dick.txt")]).await,

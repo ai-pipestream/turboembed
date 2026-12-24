@@ -10,7 +10,7 @@ fn main() {
     for entry in fs::read_dir(texts).expect("read sample texts") {
         let entry = entry.expect("read sample entry");
         let file = entry.file_name().into_string().expect("UTF-8 sample filename");
-        assert!(entry.file_type().unwrap().is_file() && file.ends_with(".txt"));
+        assert!(entry.file_type().unwrap().is_file() && (file.ends_with(".txt") || file.ends_with(".md")));
         assert!(file.bytes().all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c)));
         files.insert(file);
     }

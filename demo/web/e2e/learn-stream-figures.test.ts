@@ -146,9 +146,8 @@ test("the first Run button is on the first screen at 1280 by 800", { skip: !BUND
   });
 });
 
-test("each block's Text menu lists the catalog's four samples, the block's own first, and only the blocks that ask for one have a Cancel or a Deadline menu", { skip: !BUNDLES }, async () => {
+test("each block's Text menu lists the catalog's samples, the block's own first, and only the blocks that ask for one have a Cancel or a Deadline menu", { skip: !BUNDLES }, async () => {
   await onLesson(MODELS, { width: 1280, height: 900 }, async (_page, { whole, cancel, deadline }) => {
-    assert.equal(CATALOG.length, 4);
     const own = CATALOG.find((s) => s.file === ALICE);
     if (!own) throw new Error(`the catalog has no ${ALICE}`);
     const expected = [own, ...CATALOG.filter((s) => s !== own)];

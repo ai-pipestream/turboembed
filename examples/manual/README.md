@@ -250,6 +250,30 @@ sentence that names the program that writes it.
 file's media type, its size in bytes and in lines, and then the file
 the server wrote.
 
+[`manual/examples/blocks.rs`](../../manual/examples/blocks.rs) is
+`run blocks`: a page of Markdown, the sample text named by `--sample`
+or the `--text` lines, goes to `AnalyzeDocumentProgressive` with the
+one step `turbo-structure:blocks`. It prints the size of the page, how
+many blocks it has and how deep they are nested, and the size of the
+graph. Then it prints the outline: every block under the block it is in,
+with its number, its bytes in the page and its kind, and the first line
+of its text when no other block is inside it. With `--save FILE` it
+writes the graph's bytes to that file, for the next program. It needs no
+model.
+
+[`manual/examples/context.rs`](../../manual/examples/context.rs) is
+`run context`: the file `--graph` names goes to
+`InspectDocumentWindow`, which gives back the page's text and its blocks
+with no new analysis. The program puts together each passage (a
+paragraph, a row of a table below its header, or a piece of code) and
+its context: the headings of the sections it is in, the first paragraph
+of every list item or quote it is in, and the column names of its table.
+`--query` and every passage, first by itself and then with its context
+in front, go to `ModelInfer` with `--model` (the first embedding model
+served when it is left out). It prints every passage's place and cosine
+both ways, in the order they come in with their context, and the first
+three texts as they were sent.
+
 [`manual/examples/models.rs`](../../manual/examples/models.rs) is
 `run models`. It only reads: it sends `ListModelCatalog`,
 `Capabilities`, one `AnalyzeDocumentProgressive` for the steps that need

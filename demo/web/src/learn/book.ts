@@ -34,13 +34,25 @@ export function models(ctx: Pick<Context, "served">): string[] {
   return (ctx.served?.bundles ?? []).filter((b) => b.task === "TASK_EMBED").map((b) => b.name);
 }
 
-/** Why a block on a book cannot run: its model is not served, or the page has no sample texts. */
-export function bookOff(settings: Settings, ctx: Pick<Context, "served">): string {
+/** Why a block that embeds cannot run: its model is not served. */
+export function modelOff(settings: Settings, ctx: Pick<Context, "served">): string {
   const [want, served] = [settings.one("model"), models(ctx)];
   if (!ctx.served) return "";
   if (want && !served.includes(want)) return `The server does not serve the embedding model ${want}. Load it in the workbench's Models tab.`;
   if (!served.length) return "No embedding model is loaded. Install and load one in the workbench's Models tab.";
-  return listed() ? "" : "This page has no sample texts to search: they come with the workbench.";
+  return "";
+}
+
+/** Why a block on a book cannot run: its model is not served, or the page has no sample texts. */
+export function bookOff(settings: Settings, ctx: Pick<Context, "served">): string {
+  return modelOff(settings, ctx) || (!ctx.served || listed() ? "" : "This page has no sample texts to search: they come with the workbench.");
+}
+
+/** The choice of the model, for a block whose settings name none. */
+export function modelPick(settings: Settings, ctx: Pick<Context, "served">): Choice[] {
+  if (settings.one("model")) return [];
+  const named = (name: string): string => [name, where(ctx.served, name)].filter(Boolean).join(" on ");
+  return [{ kind: "choice", key: "model", label: "Model", options: models(ctx).map((name) => ({ value: name, label: named(name) })) }];
 }
 
 /** How many sentences the block's settings calibrate int8 on. */
@@ -48,10 +60,9 @@ export const calibrateOf = (settings: Settings): number => countOf(settings, "ca
 
 /** The choices of the book, the model and how many sentences int8 is calibrated on. */
 export function bookPicks(settings: Settings, ctx: Pick<Context, "served">): Choice[] {
-  const named = (name: string): string => [name, where(ctx.served, name)].filter(Boolean).join(" on ");
   return [
     samplePick(sampleFile(settings)),
-    ...(settings.one("model") ? [] : [{ kind: "choice" as const, key: "model", label: "Model", options: models(ctx).map((name) => ({ value: name, label: named(name) })) }]),
+    ...modelPick(settings, ctx),
     choiceOf("calibrate", "Calibrate int8 on", String(calibrateOf(settings)), CALIBRATE, (v) => `${grouped(Number(v))} sentences`),
   ];
 }
@@ -165,6 +176,16 @@ export function batches(texts: readonly string[], most: number): string[][] {
   return Array.from({ length: Math.ceil(texts.length / most) }, (_, i) => texts.slice(i * most, (i + 1) * most));
 }
 
+/** The vectors of `texts` as float32, asked for in as many calls as the model needs. */
+export async function embedded(model: string, texts: readonly string[], ctx: Context): Promise<Float32Array[]> {
+  const out: Float32Array[] = [];
+  for (const some of batches(texts, await textsPerCall(model, ctx))) {
+    const answer = await infer(create(ModelInferRequestSchema, { modelName: model, inputs: [textsInput(some)] }), ctx);
+    out.push(...floatsOf(answer, some.length));
+  }
+  return out;
+}
+
 /** The sentences of the sample `file`, each on one line. A text is split once. */
 export async function sentencesOf(file: string, ctx: Context): Promise<string[]> {
   const before = splits.get(file);
@@ -187,11 +208,7 @@ export async function calibrationOf(file: string, model: string, size: number, c
   if (before) return before;
   const sentences = await sentencesOf(file, ctx);
   const at = evenly(sentences.length, size);
-  const vectors: Float32Array[] = [];
-  for (const texts of batches(at.map((i) => sentences[i]), await textsPerCall(model, ctx))) {
-    const answer = await infer(create(ModelInferRequestSchema, { modelName: model, inputs: [textsInput(texts)] }), ctx);
-    vectors.push(...floatsOf(answer, texts.length));
-  }
+  const vectors = await embedded(model, at.map((i) => sentences[i]), ctx);
   const calibration = { at, vectors, ranges: rangesOf(vectors) };
   calibrations.set(key, calibration);
   return calibration;

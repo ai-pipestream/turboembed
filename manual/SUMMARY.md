@@ -11,7 +11,7 @@
 - [Tokens, sentences and subwords](text/tokens-sentences-subwords.md)
 - [Stemming, lemmas and stopwords]()
 - [Normalization in depth](text/normalization.md)
-- [Structure: blocks, tables and key-values]()
+- [Document structure](structure/blocks-and-tables.md)
 - [Numbers, dates, money and quantities](values/numbers-dates-money.md)
 
 # Vectors

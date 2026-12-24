@@ -543,6 +543,12 @@ body.manual {
     overflow-wrap: anywhere;
 }
 
+/* A command is copied from here: every space in it counts. */
+.turbo-rust p code,
+.turbo-example p code {
+    white-space: pre-wrap;
+}
+
 .turbo-clock {
     display: flex;
     flex-wrap: wrap;
@@ -768,8 +774,8 @@ body.manual {
     cursor: grab;
     user-select: none;
     -webkit-user-select: none;
-    /* A finger moving up or down scrolls the page; across, it turns the globe. */
-    touch-action: pan-y;
+    /* A finger moving up or down scrolls the page; across, it turns the globe. Two fingers zoom the page. */
+    touch-action: pan-y pinch-zoom;
 }
 
 .turbo-globe.held {
@@ -1418,7 +1424,7 @@ body.manual {
     height: auto;
     border-radius: 8px;
     cursor: crosshair;
-    touch-action: pan-x pan-y;
+    touch-action: manipulation;
     user-select: none;
     -webkit-user-select: none;
 }
@@ -2019,7 +2025,7 @@ body.manual {
     overflow: visible;
     font-family: inherit;
     cursor: crosshair;
-    touch-action: pan-x pan-y;
+    touch-action: manipulation;
     user-select: none;
     -webkit-user-select: none;
 }
@@ -3131,7 +3137,7 @@ body.manual {
 .turbo-ladder {
     display: block;
     cursor: text;
-    touch-action: pan-x pan-y;
+    touch-action: manipulation;
     user-select: none;
     -webkit-user-select: none;
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -4292,7 +4298,7 @@ body.manual {
 .tk-rows {
     display: block;
     cursor: default;
-    touch-action: pan-x pan-y;
+    touch-action: manipulation;
     user-select: none;
     -webkit-user-select: none;
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -5524,7 +5530,8 @@ table.vl-table {
 
 .vl-scroll thead th {
     position: sticky;
-    top: 0;
+    /* A pixel higher than the box, or a row that is scrolled away shows over them. */
+    top: -1px;
     z-index: 1;
     background: var(--panel);
 }
@@ -6153,7 +6160,7 @@ table.vc-table {
     border: 1px solid var(--line);
     border-radius: 12px;
     background: var(--page);
-    touch-action: pan-y;
+    touch-action: pan-y pinch-zoom;
 }
 
 .sc-score:focus-visible {
@@ -8528,7 +8535,7 @@ table.fc-formats {
 
 /* While the rows move they cover one another, the ones to find on top,
    and take no pointer. The rows that leave are in a copy over them. */
-.rc-list.moving tbody {
+:is(.rc-list, .cx-list).moving tbody {
     pointer-events: none;
 }
 
@@ -8541,7 +8548,7 @@ table.fc-formats {
     z-index: 1;
 }
 
-.rc-list .rc-ghost {
+:is(.rc-list, .cx-list) .turbo-leaving {
     position: absolute;
     inset: 0 auto auto 0;
     z-index: 2;
@@ -8793,7 +8800,7 @@ table.fc-formats {
     max-width: 100%;
     font-size: 12px;
     font-variant-numeric: tabular-nums;
-    touch-action: pan-y;
+    touch-action: pan-y pinch-zoom;
     -webkit-tap-highlight-color: transparent;
 }
 
@@ -9099,5 +9106,453 @@ table.fc-formats {
     .rc-table tr.lit {
         outline: 2px solid Highlight;
         outline-offset: -2px;
+    }
+}
+
+/* `run blocks`, the stage: a page of Markdown whose blocks come off it
+   as cards, one level of their tree in front of another
+   (learn/pageview.ts). The outline of a card has the hue of its kind,
+   and the reading line and the table say the kind, so colour is never
+   alone. */
+.pl-section { --k: var(--hue-0); }
+/* The hue by itself is too pale for a thin line on a light page. */
+.pl-heading { --k: color-mix(in srgb, var(--hue-1) 80%, var(--ink)); }
+.pl-table { --k: var(--hue-2); }
+.pl-list { --k: var(--hue-3); }
+.pl-quote { --k: var(--hue-4); }
+.pl-code { --k: var(--hue-5); }
+.pl-text,
+.pl-other { --k: var(--hue-none); }
+
+/* The columns of a table in the page's own text line up in its box. */
+.turbo-block[data-turbo-name="blocks"] textarea {
+    font: 0.86rem/1.5 ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", "Noto Sans Mono", monospace;
+}
+
+@media (max-width: 40rem) {
+    /* A row stays on one line, and the box scrolls to its end. */
+    .turbo-block[data-turbo-name="blocks"] textarea {
+        font-size: 1rem;
+        white-space: pre;
+        overflow-x: auto;
+    }
+}
+
+.pl-box {
+    position: relative;
+    min-width: 0;
+}
+
+.pl-view {
+    display: block;
+    overflow: hidden;
+    border-radius: 8px;
+    cursor: grab;
+    touch-action: pan-y pinch-zoom;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.pl-view:active {
+    cursor: grabbing;
+}
+
+.pl-view:focus-visible {
+    outline: 2px solid var(--link);
+    outline-offset: 2px;
+}
+
+.pl-sheet {
+    fill: var(--page);
+    stroke: var(--line);
+}
+
+.pl-view text {
+    fill: var(--ink);
+    font: 13px ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", "Noto Sans Mono", monospace;
+    white-space: pre;
+}
+
+.pl-view .pl-marks {
+    fill: var(--soft);
+}
+
+.pl-card {
+    fill: var(--page);
+    fill-opacity: calc(0.8 * var(--card, 0));
+    stroke: var(--k);
+    stroke-width: 1.3;
+    stroke-opacity: var(--card, 0);
+}
+
+.pl-shade {
+    fill: #000;
+    fill-opacity: calc(0.07 * var(--card, 0));
+    pointer-events: none;
+}
+
+.pl-block {
+    transition: opacity 160ms linear;
+}
+
+.pl-view.lit .pl-block:not(.on, .name) {
+    opacity: 0.5;
+}
+
+.pl-block.on > .pl-card {
+    fill-opacity: 0.96;
+    stroke-width: 2.4;
+}
+
+.pl-block.top > .pl-card {
+    fill: color-mix(in srgb, var(--k) 18%, var(--page));
+}
+
+/* The key to the hues, and beside it the slider that turns the page. */
+.pl-under {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.35rem 1.2rem;
+    margin-top: 0.4rem;
+    font-size: 0.82rem;
+    color: var(--soft);
+}
+
+.pl-key {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.1rem 0.9rem;
+    margin: 0;
+}
+
+.pl-turn {
+    display: flex;
+    flex: 1 1 10rem;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.6rem;
+    white-space: nowrap;
+}
+
+.pl-turn input {
+    flex: 0 1 8rem;
+    width: 4rem;
+    min-width: 0;
+    accent-color: var(--link);
+}
+
+.pl-stage > .turbo-clock {
+    margin: 0.35rem 0 0.1rem;
+}
+
+/* The table has a row for every block of the page, which can be
+   thousands. On a layer of its own it is not painted again each time the
+   picture is. */
+.pl-scroll,
+.cx-scroll {
+    max-height: 21rem;
+    overflow: auto;
+    overscroll-behavior: contain;
+    will-change: transform;
+}
+
+/* A row walked to with the keys stops under the headings, which stay at the top of the box. */
+.pl-scroll { scroll-padding-top: 2.4rem; }
+.cx-scroll { scroll-padding-top: 4.6rem; }
+
+/* The rows share their borders, so the headings begin half a pixel under the top of the table: a pixel higher, nothing shows over them. */
+:is(.pl-scroll, .cx-scroll) thead {
+    position: sticky;
+    top: -1px;
+    z-index: 1;
+    background: var(--panel);
+    box-shadow: 0 1px var(--line);
+}
+
+.pl-rows :is(.num, td:last-child) {
+    white-space: nowrap;
+}
+
+.pl-rows .num {
+    font-variant-numeric: tabular-nums;
+}
+
+.pl-rows tr.lit {
+    background: color-mix(in srgb, var(--important) 12%, transparent);
+}
+
+.pl-kind {
+    display: inline-block;
+    padding-left: calc(var(--in, 0) * 0.85rem);
+    white-space: nowrap;
+}
+
+.pl-kind::before {
+    content: "";
+    display: inline-block;
+    width: 0.62em;
+    height: 0.62em;
+    margin-right: 0.45em;
+    border: 1.6px solid var(--k);
+    border-radius: 2px;
+}
+
+/* `run context`, the stage: the lines of a page in the order of a
+   ranking (learn/contextlist.ts). A row keeps the room for the context
+   that comes to stand over its line, so the rows keep their places. */
+.cx-query {
+    margin: 0 0 0.4rem;
+    font-size: 0.95rem;
+    color: var(--soft);
+}
+
+.cx-query q {
+    color: var(--ink);
+    font-weight: 600;
+}
+
+.cx-list {
+    position: relative;
+    --row: 2.55rem;
+    --around: 1.05rem;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--page);
+    overflow: hidden;
+}
+
+.cx-list:focus-visible {
+    outline: 2px solid var(--link);
+    outline-offset: 2px;
+}
+
+.cx-list table {
+    width: 100%;
+    height: calc(1.6rem + var(--rows) * var(--row));
+    margin: 0;
+    border-collapse: collapse;
+    table-layout: fixed;
+}
+
+.cx-list :is(th, td) {
+    padding: 0 0.6rem;
+    border: 0;
+    background: none;
+    overflow: hidden;
+    text-align: left;
+    vertical-align: middle;
+}
+
+.cx-list th {
+    height: 1.6rem;
+    color: var(--soft);
+    font-size: 0.78rem;
+    font-weight: 600;
+}
+
+.cx-list td {
+    height: var(--row);
+}
+
+.cx-list tbody tr {
+    background: var(--page);
+}
+
+.cx-list .cx-place {
+    width: 2.2rem;
+    color: var(--soft);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+
+.cx-list .cx-score {
+    width: 5rem;
+    text-align: right;
+}
+
+.cx-score > span:first-child {
+    font-size: 0.86rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.cx-bar {
+    display: block;
+    height: 4px;
+    margin-top: 1px;
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--line) 70%, transparent);
+    overflow: hidden;
+}
+
+.cx-bar i {
+    display: block;
+    height: 100%;
+    border-radius: 2px;
+    background: var(--link);
+}
+
+.cx-around,
+.cx-own {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.cx-around {
+    height: var(--around);
+    font-size: 0.74rem;
+    line-height: var(--around);
+}
+
+.cx-around,
+.cx-name {
+    color: var(--important);
+}
+
+/* Where a context has no room, its parts get shorter, the last one, which is the nearest to the passage, only when it has no room by itself. */
+.cx-around > span,
+.cx-around > span > span {
+    display: flex;
+    min-width: 0;
+    white-space: pre;
+}
+
+.cx-around > span > span:last-child {
+    flex-shrink: 0;
+    max-width: 100%;
+}
+
+.cx-around > span > span > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.cx-own {
+    font-size: 0.9rem;
+    line-height: 1.2rem;
+}
+
+/* With no context yet, a passage is in the middle of its row. */
+.cx-list.bare .cx-own {
+    transform: translateY(calc(var(--around) / -2));
+}
+
+/* The context is there, and the scores are still those from before it. */
+.cx-list.old .cx-score > * {
+    opacity: 0.65;
+}
+
+.cx-followed .cx-own {
+    font-weight: 700;
+}
+
+.cx-followed .cx-place {
+    box-shadow: inset 4px 0 0 var(--important);
+    color: var(--ink);
+    font-weight: 700;
+}
+
+/* The passage the story follows goes over the others on its way. */
+.cx-list tbody .cx-followed {
+    position: relative;
+    z-index: 1;
+    background: color-mix(in srgb, var(--important) 9%, var(--page));
+}
+
+.cx-gap {
+    color: var(--soft);
+}
+
+.cx-list tbody tr.lit,
+.cx-table tr.lit {
+    background: color-mix(in srgb, var(--important) 14%, var(--page));
+}
+
+.cx-stage > .turbo-clock {
+    margin: 0.55rem 0 0.1rem;
+}
+
+.cx-table .num {
+    font-variant-numeric: tabular-nums;
+}
+
+.turbo-matrix.cx-table {
+    width: 100%;
+}
+
+.turbo-matrix.cx-table .cx-full {
+    min-width: 9rem;
+    max-width: none;
+    white-space: normal;
+}
+
+.cx-table thead tr + tr th {
+    font-weight: 400;
+}
+
+@media (max-width: 40rem) {
+    .cx-list {
+        --row: 3.7rem;
+        --around: 1.9rem;
+    }
+
+    .cx-list :is(th, td) {
+        padding: 0 0.35rem;
+    }
+
+    .cx-list .cx-place {
+        width: 1.7rem;
+    }
+
+    .cx-list .cx-score {
+        width: 3.4rem;
+    }
+
+    /* The context has two lines here, one for each of the two nearest parts. The reading line has them all. */
+    .cx-around {
+        font-size: 0.7rem;
+        line-height: 0.95rem;
+    }
+
+    .cx-around > span {
+        display: block;
+    }
+
+    .cx-around > span > span:not(:nth-last-child(-n + 2)) {
+        display: none;
+    }
+
+    .cx-around > span > span:nth-last-child(2):not(:first-child)::before {
+        flex: none;
+        content: "\2026  > ";
+    }
+
+    /* A part that is alone may take both lines. */
+    .cx-around > span > span:only-child,
+    .cx-around > span > span:only-child > span {
+        display: inline;
+        white-space: normal;
+    }
+}
+
+/* Forced colours take a background away: the row that is read has an outline, and a bar its border. */
+@media (forced-colors: active) {
+    .pl-rows tr.lit,
+    .cx-list tbody tr.lit,
+    .cx-table tr.lit {
+        outline: 2px solid Highlight;
+        outline-offset: -2px;
+    }
+
+    .cx-bar {
+        height: 6px;
+        border: 1px solid CanvasText;
+    }
+
+    .cx-bar i {
+        background: CanvasText;
     }
 }

@@ -30,6 +30,8 @@ export const LESSON = lessonText(PATH);
 export const MODEL = "potion-base-8M";
 export const ALICE = "alice_in_wonderland.txt";
 export const PRIDE = "pride_and_prejudice.txt";
+/** The files of the workbench's sample texts. */
+export const SAMPLES = (JSON.parse(new TextDecoder().decode(readFileSync("demo/static/samples/catalog.json"))) as { file: string }[]).map((s) => s.file);
 /** The queries of the first block and the text of the second, as the lesson sets them. */
 export const QUERIES = LESSON.runs[0].lines.get("query") ?? [];
 export const TEXT = (LESSON.runs[1].lines.get("text") ?? [])[0];
