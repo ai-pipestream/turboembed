@@ -22,11 +22,16 @@ fn approx_bound(c: &Ctx<'_>, v: &Value, relation: Relation) -> Option<Value> {
 /// `4:30` in `until around 4:30 pm`, `de 20` in `voor omstreeks de 20
 /// juli`. The bound belongs to the whole point. Where a tail takes the
 /// whole point from it (`until around 4:30 pm until Friday`), the first
-/// words of the point are no bound either.
+/// words of the point are no bound either. Every live reading of the
+/// point is asked: the newest node at a word may be one with no longer
+/// sibling (`4:30 pm` in `4:30 pm tomorrow`), or a replaced one.
 fn point_goes_on(c: &Ctx<'_>, v: &Value) -> bool {
+    use crate::engine::rule::Dim;
     (c.start + 1..c.end).any(|at| {
-        let point = c.chart.starting_at(at).map(|(_, n)| n).find(|n| n.end as usize == c.end && n.value == *v);
-        point.is_some_and(|p| c.nodes_at(at, p.dim).any(|n| n.end as usize > c.end))
+        let readings = c.chart.starting_at(at).map(|(_, n)| n);
+        readings
+            .filter(|n| n.dim != Dim::DEAD && n.end as usize == c.end && n.value == *v)
+            .any(|point| c.nodes_at(at, point.dim).any(|longer| longer.end as usize > c.end))
     })
 }
 

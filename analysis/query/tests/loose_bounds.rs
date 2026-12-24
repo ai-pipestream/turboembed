@@ -204,6 +204,8 @@ fn a_loose_bound_takes_the_whole_point_or_none() {
         ("en", "by around 4:30 pm to 2020", &["around 4:30 pm", "2020"]),
         ("en", "until around 4:30 pm or later", &["4:30 pm or later"]),
         ("en", "before around spring 2016 to 2020", &["spring 2016 to 2020"]),
+        // The newest reading of `4pm` alone has no longer sibling; the clock with its day has.
+        ("en", "until around 4pm tomorrow until Friday", &["around 4pm", "tomorrow until Friday"]),
         ("nl", "vanaf omstreeks 20 juli om 16 uur tot 25 juli", &["omstreeks 20 juli om 16 uur", "tot 25 juli"]),
         ("nl", "tot omstreeks 20 juli om 16 uur of later", &["omstreeks 20 juli om 16 uur"]),
         ("nl", "uiterlijk omstreeks vrijdag 20 juli tot 25 juli", &["vrijdag 20 juli tot 25 juli"]),
