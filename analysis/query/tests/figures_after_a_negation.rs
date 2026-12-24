@@ -347,3 +347,27 @@ fn a_no_and_a_second_adverb_hide_no_prose() {
         assert_eq!(paths.document(text), Vec::<String>::new(), "{text}");
     }
 }
+
+/// A counted length before the hour moves it, and a negation before the
+/// length is before the move, not before the hour. A document reads the
+/// one moved time there, as both query paths do and as it does without
+/// the negation, and never the end of the move as a bound of its own
+/// (`antes de 9h30 hoy`).
+#[test]
+fn a_negation_before_a_counted_move_splits_nothing() {
+    let paths = Paths::new("es");
+    for (text, plain) in [
+        ("no 3 días antes de 9h30 hoy", "3 días antes de 9h30 hoy"),
+        ("no es 3 días antes de 9h30 hoy", "3 días antes de 9h30 hoy"),
+        ("ya no 3 días antes de 9h30 hoy", "3 días antes de 9h30 hoy"),
+    ] {
+        assert_eq!(paths.document(text), paths.document(plain), "{text}");
+        assert_eq!(paths.one_pass(text).0, paths.one_pass(plain).0, "{text}");
+        assert_eq!(paths.profile(text).0, paths.profile(plain).0, "{text}");
+    }
+    for text in ["nunca más de 3 días después de 9h30 hoy", "no menos de 3 días desde 9h30 hoy"] {
+        let read = paths.document(text);
+        assert!(read.iter().all(|m| !m.starts_with("9h30") && !m.starts_with("desde")), "{text}: {read:?}");
+        assert_eq!(read.len(), 1, "{text}: {read:?}");
+    }
+}

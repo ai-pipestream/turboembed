@@ -469,8 +469,20 @@ pub(super) fn refuses(rules: &[Rule], node: &Node, c: &Ctx<'_>) -> bool {
     // `no solo desde 15h30` states its bound. A dotted figure is as often no
     // clock, and stays unread there.
     let unread = |negated: &dyn Fn(usize) -> bool| negated(c.start) || cued && negated(start);
+    // After a counted length and its move word the negation is before the
+    // move, not before the hour (`no 3 días antes de 9h30 hoy`): refusing
+    // the move would leave its end standing as a bound of its own. A
+    // length before a range end moves nothing (`no antes de 3h hasta
+    // 16h45`).
+    let moved = |glued: &Node| {
+        (c.start..glued.start as usize).any(|k| {
+            c.nodes_at(k, SHIFT_LENGTH)
+                .any(|n| n.end < glued.start && matches!(c.word(n.end as usize), "antes" | "despues" | "desde"))
+        })
+    };
     if figure("dpoint_dot") && unread(&|at| negated(c, at))
-        || figure("clock_glued_hm") && unread(&|at| no_before(c, at) || denied(c, at))
+        || in_tree(c, rules, node, "clock_glued_hm", &|glued| !moved(glued))
+            && unread(&|at| no_before(c, at) || denied(c, at))
     {
         return true;
     }
