@@ -79,3 +79,15 @@ fn the_other_part_of_day_links_read_the_same_time() {
         ("a las 3 a la tarde", "3 a la tarde", "T15", "1970-01-01T15:00"),
     ]);
 }
+
+/// A spelled hour above twelve composes with the part of the day exactly
+/// as its digit does (#4042), in the document grammar, the query grammar
+/// and a query.
+#[test]
+fn spelled_hours_above_twelve_compose_like_their_digits() {
+    check(&[
+        ("a las quince de la tarde", "quince de la tarde", "T15", "1970-01-01T15:00"),
+        ("a las catorce de la tarde", "catorce de la tarde", "T14", "1970-01-01T14:00"),
+        ("a las quince por la tarde", "quince por la tarde", "T15", "1970-01-01T15:00"),
+    ]);
+}

@@ -67,6 +67,9 @@ use rules::rr;
 mod rules;
 pub(super) use rules::rules;
 
+mod suffix;
+pub(in crate::lang::en::time) use suffix::suffix_stands;
+
 mod starting;
 pub(super) use starting::{HEAD_LOWER, HEAD_UPPER};
 use starting::{b_less_starting, b_more_starting};

@@ -264,13 +264,15 @@ static BEFORE_COUNTED: &[Rule] = &[
     // A dotted clock with no article takes its cue the way `después de
     // 15:30` does: `después de 3.30`, `hasta 3.30`. Only a dotted raw
     // reaches here as a clock; a plain decimal reaches no reading, since
-    // a DPOINT stands only in a range or after a cue. After an article
-    // the dotted hour stays on the bare path, which asks where the
-    // clause ends (`> las 15.00 personas` counts, as that rule already
+    // a DPOINT stands only in a range or after a cue, and only where
+    // the figure ends its phrase (`desde 3.30 euros` is a price). After
+    // an article the dotted hour stays on the bare path, which asks where
+    // the clause ends (`> las 15.00 personas` counts, as that rule already
     // holds), and a masculine article keeps its named-clock reading only.
     rr("dpoint_dot", DPOINT, &[node(BARE)], |v, c| {
         if !c.raw(c.start).contains('.')
             || c.before().is_some_and(|p| matches!(c.word(p), "el" | "los" | "del" | "al" | "la" | "las"))
+            || !super::phrase_end::dotted_point_stands(c)
         {
             return None;
         }
@@ -306,6 +308,8 @@ static BEFORE_COUNTED: &[Rule] = &[
     rr("atpoint_hora", ATPOINT, &[node(ART), node(DIG), word("hora")], b_hour_bound),
     rr("atpoint_horas", ATPOINT, &[node(ART), node(DIG), word("horas")], b_hour_bound),
     rr("atpoint_h", ATPOINT, &[node(ART), node(DIG), word("h")], b_hour_bound),
+    rr("atpoint_hrs", ATPOINT, &[node(ART), node(DIG), word("hrs")], b_hour_bound),
+    rr("atpoint_hs", ATPOINT, &[node(ART), node(DIG), word("hs")], b_hour_bound),
     // Date ranges.
     rr("range", RANGE, &[node(DPOINT), node(TO), node(ADPOINT)], b_bare_range),
     // A bare day beside a full date: `del 5 al 15/06`, `del 15/06 al 31`.
