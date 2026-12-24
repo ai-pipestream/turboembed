@@ -27,7 +27,7 @@ model: turbo-en-masc-pos-modernbert-base-2 pos Tags every word with its part of 
 model: turbo-en-ewt-deps-modernbert-base-lora16-1 dependencies Finds, for every word, the word it depends on and how.
 model: turbo-en-ewt-syntax-modernbert-base-1 lemmas Gives every word its lemma, the form you would look up in a dictionary.
 image: figures/models-cards.webp
-caption: The sample with its places, dates and money marked, a card with what the server finds with no model, and one card for each of the four models. Each says what the model does, how big it is and what its licence asks, and has one button. Once a model is loaded, its card shows what it finds in the sample.
+caption: The sample with its places, dates and money marked, a card with what the server finds with no model, and one card for each of the four models.
 ```
 
 ## Before any download
@@ -106,12 +106,12 @@ name the other lessons call it by. It answers calls from this moment.
 ## The other three
 
 They work the same way and take longer. Each is close to 600 MiB,
-because most of each one is the network it is built on, ModernBERT-base.
-The server reports a file only when all of it has arrived, so the bar
-of a large file stays striped until then, close to a minute at
-100 Mbit/s, and the card counts the seconds while you wait. The server
-installs one model at a time: if you click a second card while the first
-is busy, it reads **Waiting** and takes its turn.
+because most of each one is the neural network it is built on,
+ModernBERT-base. The server reports a file only when all of it has
+arrived, so the bar of a large file stays striped until then, close to a
+minute at 100 Mbit/s, and the card counts the seconds while you wait.
+The server installs one model at a time: if you click a second card
+while the first is busy, it reads **Waiting** and takes its turn.
 
 The first call to a model that was just loaded takes longer than the
 ones after it: about two seconds for each of these three on the machine
@@ -232,9 +232,9 @@ The catalog has three kinds of model.
   before you agree. None of the four here is of this kind. The catalog
   has 18 of them.
 
-These are our short readings, written so that you know what you are
-agreeing to, and each card says so. The licence's own text is what
-counts. If a term matters for your work, read it.
+These are our short summaries of the licences, written so that you know
+what you are agreeing to, and each card says so. The licence's own text
+is what counts. If a term matters for your work, read it.
 
 Now the **Dependencies** card. Click **Read the terms**. The card
 opens three lines under **What to know**, then the text of
