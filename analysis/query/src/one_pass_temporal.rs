@@ -378,11 +378,13 @@ fn relate_temporal(
 
 fn find_directional_cue(src: &str, toks: &[Span], val: Span, t: &TemporalFilter) -> Option<(u32, BoundaryKind)> {
     let value = t.kind;
-    // A whole day or longer period, as the grammar left it without its
-    // cue (`hasta Q3 2024`): `until`, `till`, `til` and `hasta` take it
-    // in, and `by` takes in one day only.
-    let whole = matches!(value, TimeKind::Date | TimeKind::DateRange) && t.modifier.portion == Portion::Whole;
-    let one_day = whole
+    // A whole day or longer period, or its end part (`til the end of the
+    // month`), as the grammar left it without its cue (`hasta Q3 2024`):
+    // `until`, `till`, `til` and `hasta` take it in, `by` one day only.
+    let period = matches!(value, TimeKind::Date | TimeKind::DateRange);
+    let whole = period && matches!(t.modifier.portion, Portion::Whole | Portion::End);
+    let one_day = period
+        && t.modifier.portion == Portion::Whole
         && matches!((t.start_epoch_seconds, t.end_epoch_seconds), (Some(start), Some(end)) if end - start == DAY_SECONDS);
     let val_start = val.start;
     let idx = toks.partition_point(|s| s.end <= val_start);
