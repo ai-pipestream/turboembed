@@ -4,9 +4,11 @@
 //!
 //! At snowball-data commit da07690d20ce69ee16b5fb95796f92090cc9b4a1, the
 //! one that matches the Snowball commit OpenNLP's classes were generated
-//! from, every word must stem to its line of `output.txt`. At any other
-//! commit the test fails where Snowball changed since, and prints how many
-//! words differ per language and the first few of them.
+//! from, every word must stem to its line of `output.txt`, except in French
+//! and Italian: their algorithms are those of Snowball 3.2.1, so they match
+//! the vocabularies of that release. At any other commit the test fails
+//! where Snowball changed since, and prints how many words differ per
+//! language and the first few of them.
 
 use std::fs;
 use std::path::Path;

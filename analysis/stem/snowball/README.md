@@ -11,8 +11,31 @@ except that OpenNLP replaced the method-handle lookups of its routine tables
 with method references. OpenNLP's `SnowballProgram` and `Among` are Snowball's
 Java runtime of that commit, changed the same way and reformatted.
 
+The French and Italian sources are newer: they come from release 3.2.1,
+commit `dfa0d1823b8dfed6ae4f16cdd04b523f281d245b` (December 2026). See below.
+
 Snowball and its generated code are under the BSD 3-clause license in
-`COPYING` (copied from that commit).
+`COPYING` (copied from release 3.2.1; the older commit's differs in one line,
+the years of one copyright holder).
+
+## Why French and Italian are newer
+
+The algorithms of the older commit leave an elided article or pronoun on the
+word: `l'éléphant` stems to `l'éleph` and `éléphant` to `éleph`, so a search
+for one does not find the other. Snowball takes the elision off since release
+3.0 for French and since 3.1 for Italian. The two `.sbl` files are taken whole
+from the release and compiled by the same compiler as the others, so their
+stems are those of the release's own `stemwords`.
+
+The French algorithm brings the release's other changes with it. On the 43,165
+distinct words of UD French GSD 3,808 stems change; 3,738 have an apostrophe,
+and the other 70 are mostly feminine forms in `-aise` (`française` is now
+`franc`, as `français` is), plurals in `-oux` (`bijoux`, `bijou`) and words the
+old algorithm cut too short (`palais`, `mauvais`). No Italian word without an
+apostrophe changed on the 6,386 distinct words of UD Italian MarkIT.
+
+Both algorithms know the apostrophe U+0027 only. `SnowballStemmer` reads
+U+2019 as that for the two languages and for no other.
 
 ## Why the compiler is patched
 
@@ -40,7 +63,8 @@ backend generate the same program over UTF-16 code units:
 ## Regenerating
 
 `generate.sh` clones Snowball (or adds a worktree of a given checkout), checks
-out the commit, applies the patch, builds the compiler, generates the 21
+out the commit, applies the patch, builds the compiler, takes the French and
+Italian sources from the release, generates the 21
 languages of `SnowballStemmer.ALGORITHM` and formats them with the workspace's
 `rustfmt.toml`. It needs git, a C compiler, make and rustfmt.
 

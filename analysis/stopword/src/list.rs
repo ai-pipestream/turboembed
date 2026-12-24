@@ -63,7 +63,20 @@ impl StopwordList {
     /// Unicode normalization forms all count as different words. The crate
     /// documentation says why this is exactly what OpenNLP's
     /// case-insensitive lookup does for these lists.
+    ///
+    /// French and Italian add one rule OpenNLP does not have: a token of two
+    /// words joined by an apostrophe (U+0027 or U+2019) is a stopword when
+    /// both are. The lists hold the elided forms (`c`, `qu`, `dell`), so
+    /// `C'était` and `dov'è` are found and `l'éléphant` is not.
     pub fn contains(&self, token: &str) -> bool {
+        self.contains_word(token)
+            || matches!(self.language, StopwordLanguage::French | StopwordLanguage::Italian)
+                && token
+                    .split_once(['\'', '\u{2019}'])
+                    .is_some_and(|(elided, word)| self.contains_word(elided) && self.contains_word(word))
+    }
+
+    fn contains_word(&self, token: &str) -> bool {
         // Lowercased text has at least one byte per character and the input
         // at most four, so a token longer than this cannot lowercase to a
         // word of the list.

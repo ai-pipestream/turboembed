@@ -135,6 +135,7 @@ impl QueryTermAnnotator {
 
 impl turbo_analysis::Annotator for QueryTermAnnotator {
     const ID: &'static str = "turbo-query:terms";
+    const VERSION: &'static str = "1";
     type Reads = (turbo_analysis::View, turbo_analysis_layers::Tokens, turbo_analysis_layers::Language);
     type Writes = (
         turbo_analysis_layers::Terms,
