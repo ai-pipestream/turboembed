@@ -4,11 +4,11 @@
 
 use turbo_analysis_layers::{Modifier, Portion, Relation};
 
-use super::{Ctx, DPOINT, MODED, Rule, TimeValue, Value, emit, node, rr, tval, word};
+use super::{Ctx, DPOINT, DateSpec, MODED, Rule, TimeValue, Value, YearRef, emit, node, rr, tval, word};
 
 /// `before around 2pm`: a bound said loosely.
 fn approx_bound(c: &Ctx<'_>, v: &Value, relation: Relation) -> Option<Value> {
-    if clock_goes_on(c) {
+    if clock_goes_on(c) || point_goes_on(c, v) {
         return None;
     }
     let TimeValue::Point { point, modifier, clip: false } = tval(c, v)? else { return None };
@@ -16,6 +16,18 @@ fn approx_bound(c: &Ctx<'_>, v: &Value, relation: Relation) -> Option<Value> {
         return None;
     }
     emit(c, TimeValue::Point { point, modifier: Modifier { relation, portion: Portion::Approx }, clip: false })
+}
+
+/// Whether a longer point starts where the point `v` of this bound does:
+/// `4:30` in `until around 4:30 pm`, `de 20` in `voor omstreeks de 20
+/// juli`. The bound belongs to the whole point. Where a tail takes the
+/// whole point from it (`until around 4:30 pm until Friday`), the first
+/// words of the point are no bound either.
+fn point_goes_on(c: &Ctx<'_>, v: &Value) -> bool {
+    (c.start + 1..c.end).any(|at| {
+        let point = c.chart.starting_at(at).map(|(_, n)| n).find(|n| n.end as usize == c.end && n.value == *v);
+        point.is_some_and(|p| c.nodes_at(at, p.dim).any(|n| n.end as usize > c.end))
+    })
 }
 
 /// Whether the match stops at the hour of a clock whose minutes follow:
@@ -58,12 +70,11 @@ fn period_follows(c: &Ctx<'_>) -> bool {
 }
 
 pub(in crate::lang) fn b_before_around(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    (!season_range_follows(v, c) && !dutch_end_follows(c) && !dutch_later_follows(c))
-        .then(|| approx_bound(c, v.last()?, Relation::Before))?
+    (!season_range_follows(v, c)).then(|| approx_bound(c, v.last()?, Relation::Before))?
 }
 
 pub(in crate::lang) fn b_after_around(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    (!season_range_follows(v, c) && !dutch_end_follows(c)).then(|| approx_bound(c, v.last()?, Relation::After))?
+    (!season_range_follows(v, c)).then(|| approx_bound(c, v.last()?, Relation::After))?
 }
 
 pub(in crate::lang) fn b_since_around(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
@@ -75,42 +86,31 @@ pub(in crate::lang) fn b_until_around(v: &[Value], c: &Ctx<'_>) -> Option<Value>
 }
 
 /// Whether a range end follows the point: `since around 4pm to 6pm` and
-/// `vanaf omstreeks 1 juli tot 5 juli` are ranges, which the range rules
-/// read without the loose bound. The day of a longer point may stand
-/// between (`July` in `July 1 to July 5`).
-fn opens_range(c: &Ctx<'_>) -> bool {
-    let ends = |i: usize| {
-        i < c.lexed.len() && (crate::lang::en::time::opens_range_end(c, i) || c.joins_previous(i) && c.word(i) == "tot")
-    };
-    c.after().is_some_and(|a| ends(a) || c.lexeme(a).kind == crate::engine::Kind::Numeral && ends(a + 1))
+/// `vanaf omstreeks 1 juli t/m 5 juli` are ranges, which the range rules
+/// read without the loose bound.
+pub(in crate::lang) fn opens_range(c: &Ctx<'_>) -> bool {
+    use crate::lang::{en::time as en, nl::time as nl};
+    c.after().is_some_and(|a| en::opens_range_end(c, a) || nl::opens_range_end(c, a))
 }
 
 /// A lower bound after the loose upper-bound point supersedes it: `until
 /// around 2010 or later`, `tot omstreeks 2010 of later`.
 fn later_follows(c: &Ctx<'_>) -> bool {
-    c.after().is_some_and(|a| {
-        a + 1 < c.lexed.len() && matches!((c.word(a), c.word(a + 1)), ("or" | "of", "later"))
-            || c.lexeme(a).kind == crate::engine::Kind::Numeral
-                && a + 2 < c.lexed.len()
-                && matches!((c.word(a + 1), c.word(a + 2)), ("or" | "of", "later"))
-    })
+    c.after().is_some_and(|a| a + 1 < c.lexed.len() && matches!((c.word(a), c.word(a + 1)), ("or" | "of", "later")))
 }
 
-/// `na omstreeks maandag tot vrijdag` is the range of its two days, as
-/// `na maandag tot vrijdag` is.
-fn dutch_end_follows(c: &Ctx<'_>) -> bool {
-    let tot = |i: usize| i < c.lexed.len() && c.word(i) == "tot";
-    c.after().is_some_and(|a| tot(a) || c.lexeme(a).kind == crate::engine::Kind::Numeral && tot(a + 1))
-}
-
-fn dutch_later_follows(c: &Ctx<'_>) -> bool {
-    c.after().is_some_and(|a| a + 1 < c.lexed.len() && c.word(a) == "of" && c.word(a + 1) == "later")
-}
-
+/// Whether the season of a loose bound opens a range: `before around
+/// summer 2016 to 2018`, `before around spring to summer`. A season with
+/// no year opens one with another season alone. Before any other end the
+/// range would have no dates (`after around spring until today`), and the
+/// end is read by itself.
 fn season_range_follows(v: &[Value], c: &Ctx<'_>) -> bool {
+    use crate::engine::rule::Grammar;
+    use crate::lang::en::time::{ENGLISH_TIMES, SEASON, opens_range_end};
     let Some(TimeValue::Point { point, .. }) = v.last().and_then(|value| tval(c, value)) else { return false };
-    let english_end = c.after().is_some_and(|a| crate::lang::en::time::opens_range_end(c, a));
-    matches!(point.date, crate::time::spec::DateSpec::Season { .. }) && english_end
+    let DateSpec::Season { year, .. } = point.date else { return false };
+    let season = |i: usize| ENGLISH_TIMES.lexicon().lookup(c.word(i)).iter().any(|e| e.dim == SEASON);
+    c.after().is_some_and(|a| opens_range_end(c, a) && (year != YearRef::Any || a + 1 < c.lexed.len() && season(a + 1)))
 }
 
 /// `from around 2010` in a query. Before a tail that bounds the point from

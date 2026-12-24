@@ -483,7 +483,9 @@ fn clip_at_reference(span: Span, now: DateTime) -> Option<Span> {
 }
 
 /// The month of a clock on a day the month does not have: `9 del 31 del
-/// mes pasado` read in July. The day names nothing, but the month does.
+/// mes pasado` read in July. The day names nothing, but the month does,
+/// and it is no bound (`hasta las 9 del 31 del mes pasado`): one drawn at
+/// its start would leave the whole month out.
 fn month_without_the_day(p: &Point, now: DateTime) -> Option<Point> {
     let (DateSpec::RelMonthDay { months, day: 1..=31 }, TimeOfDay::Clock(_)) = (p.date, p.time) else { return None };
     let missing = p.shift.is_zero() && dates(p.date, now)?.readings().all(|(_, d)| d.span.is_none());
@@ -492,6 +494,7 @@ fn month_without_the_day(p: &Point, now: DateTime) -> Option<Point> {
 
 pub(super) fn resolve(p: &Point, modifier: Modifier, clip: bool, now: DateTime) -> Option<Resolved> {
     let month = month_without_the_day(p, now);
+    let modifier = if month.is_some() { Modifier::NONE } else { modifier };
     let p = month.as_ref().unwrap_or(p);
     let (kind, mut ms) = moments(p, now)?;
     // A calendar shift resolves to a single date regardless of its displacement unit.

@@ -493,7 +493,7 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>, query: bool) -> bool {
 }
 
 /// Whether lexeme `i` opens the end of a `van` range: `tot`, `t/m`, `-`, `~`.
-pub(super) fn opens_range_end(ctx: &Ctx<'_>, i: usize) -> bool {
+pub(in crate::lang) fn opens_range_end(ctx: &Ctx<'_>, i: usize) -> bool {
     ctx.joins_previous(i)
         && (matches!(ctx.word(i), "tot" | "-" | "~" | "\u{2013}")
             || ctx.word(i) == "t" && i + 2 < ctx.lexed.len() && ctx.word(i + 1) == "/" && ctx.word(i + 2) == "m")

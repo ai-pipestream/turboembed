@@ -91,7 +91,12 @@ fn a_day_in_digits_needs_a_year_to_be_a_month() {
 
 #[test]
 fn a_numbered_week_day_does_not_turn_a_clock_into_hours() {
-    for query in ["a las 18 horas del 3 de la semana", "a las 18 horas del 3 de la próxima semana"] {
+    for query in [
+        "a las 18 horas del 3 de la semana",
+        "a las 18 horas del 3 de la próxima semana",
+        "a las 18 horas del 1º de la próxima semana",
+        "a las 18 horas del 1º del próximo año",
+    ] {
         let (rows, _) = plan(query);
         assert!(rows.iter().any(|(surface, value)| surface == "18 horas" && value == "T18"), "{rows:?}");
         assert!(rows.iter().all(|(_, value)| value != "PT18H"), "{rows:?}");
@@ -103,15 +108,26 @@ fn a_numbered_week_day_does_not_turn_a_clock_into_hours() {
 
 #[test]
 fn a_day_of_this_year_stays_the_next_such_day() {
-    let values: Vec<String> = plan("a las 18 horas del 15 de este año").0.into_iter().map(|(_, value)| value).collect();
-    assert_eq!(values, ["XXXX-XX-15T18", "2026"]);
+    for query in ["a las 18 horas del 15 de este año", "a las 6 de la tarde del 15 de este año"] {
+        let values: Vec<String> = plan(query).0.into_iter().map(|(_, value)| value).collect();
+        assert_eq!(values, ["XXXX-XX-15T18", "2026"], "{query}");
+    }
 }
 
 #[test]
-fn minutes_stay_when_the_month_may_lack_the_day() {
-    for query in ["a las 6:30 del 31 del mes pasado", "a las 6:30 del 31 del pasado mes"] {
-        let values: Vec<String> = plan(query).0.into_iter().map(|(_, value)| value).collect();
-        assert_eq!(values, ["T06:30", "2026-06"], "{query}");
+fn a_clock_with_minutes_or_a_part_of_the_day_joins_the_last_days_of_a_relative_month() {
+    for (query, value) in [
+        ("a las 9 de la noche del 30 de este mes", "2026-07-30T21"),
+        ("a las 9 pm del 31 del mes", "2026-07-31T21"),
+        ("a las siete y media del 30 de este mes", "2026-07-30T07:30"),
+        ("a las 18:30 del 31 de este mes", "2026-07-31T18:30"),
+        ("a las 18:30 del 29 del mes pasado", "2026-06-29T18:30"),
+        ("a las 18:30 del 31 del próximo mes", "2026-08-31T18:30"),
+        ("a las 18:30 del 31 del mes que viene", "2026-08-31T18:30"),
+    ] {
+        let want = [(query.strip_prefix("a las ").unwrap().to_owned(), value.to_owned())];
+        assert_eq!(plan(query).0, want, "{query}");
+        assert_eq!(document(query), want, "{query}");
     }
 }
 
@@ -123,6 +139,8 @@ fn a_day_before_a_year_makes_no_date_outside_it() {
         ("a las 9 del 15 del 2025", "2025"),
         ("a las 9 del 15 del próximo año", "2027"),
         ("a las 18 horas del 15 del próximo año", "2027"),
+        ("antes de las 9 del 1º del próximo año", "2027"),
+        ("antes de las 9 del 1º del mes de mayo", "XXXX-05"),
     ] {
         let rows = plan(query).0;
         assert_eq!(rows.len(), 2, "{query}: {rows:?}");
@@ -133,9 +151,16 @@ fn a_day_before_a_year_makes_no_date_outside_it() {
 
 #[test]
 fn a_day_the_relative_month_does_not_have_leaves_the_month() {
-    for query in
-        ["a las 9 del 31 del mes pasado", "a las 18 horas del 31 del mes pasado", "a las 9 del 31 del pasado mes"]
-    {
+    for query in [
+        "a las 9 del 31 del mes pasado",
+        "a las 18 horas del 31 del mes pasado",
+        "a las 9 del 31 del pasado mes",
+        "a las 6:30 del 31 del mes pasado",
+        "a las 6:30 del 31 del pasado mes",
+        // The month is no bound: one at its start would leave June out.
+        "antes de las 9 del 31 del mes pasado",
+        "hasta las 9 del 31 del mes pasado",
+    ] {
         let rows = plan(query).0;
         assert_eq!(rows.iter().map(|(_, value)| value.as_str()).collect::<Vec<_>>(), ["2026-06"], "{query}");
     }

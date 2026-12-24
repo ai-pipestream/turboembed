@@ -118,21 +118,24 @@ fn of_named_month_or_year(c: &Ctx<'_>, i: usize) -> bool {
 }
 
 /// Whether the hour goes on to a numbered day that makes no date with it
-/// (`18 horas del 3 de la semana`). The day counts no hours either.
+/// (`18 horas del 3 de la semana`, `18 horas del 1º del próximo año`). The
+/// day counts no hours either.
 pub(super) fn numbered_day_apart(c: &Ctx<'_>) -> bool {
     c.after().is_some_and(|del| {
+        // An ordinal's suffix is glued to its digits: `1º`, `1.º`, `1er`.
+        let suffix = (del + 2..c.lexed.len()).take_while(|&i| c.lexeme(i).glued).count();
         c.word(del) == "del"
             && del + 1 < c.lexed.len()
             && (c.lexeme(del + 1).kind == Kind::Numeral || super::counted_number(c, del + 1))
-            && of_week_or_year(c, del + 2)
+            && of_week_or_year(c, del + 2 + suffix)
     })
 }
 
-/// Whether the month may lack the day a clock with no hour unit names
-/// (`6:30 del 31 del mes pasado`). The clock then stands on its own, so
-/// that a day no month has does not take it along.
-fn day_may_be_missing(c: &Ctx<'_>, day: i64, bare_first: bool) -> bool {
-    day > 28 && !bare_first && !hour_unit_said(c)
+/// Whether the words after the day say which month, week or year it is
+/// counted in, so that the clock and the day alone would name another date.
+fn day_stands_apart(c: &Ctx<'_>) -> bool {
+    let hours = hour_unit_said(c);
+    c.after().is_some_and(|a| of_week_or_year(c, a) && !of_this_year(c, a) || !hours && of_named_month_or_year(c, a))
 }
 
 /// `siete del 15`, `6:30 del quince`: an hour of a day of the month.
@@ -141,13 +144,7 @@ fn day_may_be_missing(c: &Ctx<'_>, day: i64, bare_first: bool) -> bool {
 /// names the day.
 fn b_clock_of_day(v: &[Value], c: &Ctx<'_>, bare_first: bool) -> Option<Value> {
     clock_said(c, &v[0], bare_first)?;
-    names_day(c).then_some(())?;
-    let hours = hour_unit_said(c);
-    let apart =
-        |a: usize| of_week_or_year(c, a) && !(hours && of_this_year(c, a)) || !hours && of_named_month_or_year(c, a);
-    if c.after().is_some_and(apart) {
-        return None;
-    }
+    (names_day(c) && !day_stands_apart(c)).then_some(())?;
     let day = u8::try_from(term(v.last()?).0).ok()?;
     let date = DateSpec::Cal { year: YearRef::Any, month: 0, day, weekday: 0 };
     en::at(c, date, clock_of(c, &v[0])?)
@@ -157,9 +154,6 @@ fn b_clock_of_day(v: &[Value], c: &Ctx<'_>, bare_first: bool) -> Option<Value> {
 /// `este`, `próximo` or `pasado`.
 fn b_clock_of_day_this_month(v: &[Value], c: &Ctx<'_>, bare_first: bool) -> Option<Value> {
     clock_said(c, &v[0], bare_first)?;
-    if day_may_be_missing(c, term(&v[1]).0, bare_first) {
-        return None;
-    }
     let date = crate::lang::en::time::date::b_rel_month_day(&[v[1], v[3]], c)?;
     en::b_clock_date(&[v[0], date], c)
 }
@@ -169,9 +163,6 @@ fn b_clock_of_day_relative_month(v: &[Value], c: &Ctx<'_>, bare_first: bool) -> 
     clock_said(c, &v[0], bare_first)?;
     let (_, month) = crate::lang::en::time::date::month_of(c, &v[2])?;
     let crate::time::spec::MonthRef::Rel(months) = month else { return None };
-    if day_may_be_missing(c, term(&v[1]).0, bare_first) {
-        return None;
-    }
     let day = u8::try_from(term(&v[1]).0).ok()?;
     let date = crate::lang::en::time::emit_date(c, DateSpec::RelMonthDay { months, day })?;
     en::b_clock_date(&[v[0], date], c)
@@ -183,7 +174,7 @@ fn b_clock_of_day_relative_month(v: &[Value], c: &Ctx<'_>, bare_first: bool) -> 
 fn b_clock_de_date(v: &[Value], c: &Ctx<'_>, bare_first: bool) -> Option<Value> {
     clock_said(c, &v[0], bare_first)?;
     let day_alone = matches!(date_of(c, v.last()?)?, DateSpec::Cal { month: 0, day: 1.., .. });
-    (!day_alone || names_day(c)).then_some(())?;
+    (!day_alone || names_day(c) && !day_stands_apart(c)).then_some(())?;
     en::b_clock_date(v, c)
 }
 

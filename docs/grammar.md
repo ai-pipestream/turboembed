@@ -1277,6 +1277,12 @@ where they choose a reading:
   cirugía`, `del parto`, `de una cirugía`. It is one of a list of events
   (surgery, birth, accident, admission, intake and the like); any other
   noun keeps the clock: `hasta las 8 horas del turno`, `del cierre`.
+- A Spanish clock on a day of a relative month is one date and time: `a
+  las 9 de la noche del 30 de este mes`, `a las 18:30 del 31 del mes que
+  viene`. Where the month has no such day (`a las 9 del 31 del mes
+  pasado` in July), the month is read alone and is no bound. A day of a
+  week or of another year joins no clock: `a las 9 del 15 del año
+  pasado` is 09:00 and that year.
 - A clock or `now` followed by `or earlier` sets an inclusive upper
   bound unless `earlier` starts a following temporal expression:
   `earlier today`, `earlier yesterday`, `this`, `next` or `last` with a
@@ -1388,7 +1394,9 @@ where they choose a reading:
   `from around 4pm to 6pm` and `since around 4pm to 6pm` stay ranges. A full stop or a colon that ends the clause leaves the bound
   as it is (`open since around 2010.`), and before `or earlier` the word
   `from` names a source again: `photos from around 2010 or earlier` ends
-  with 2010.
+  with 2010. A bound takes the whole point or none of it: `until around
+  4:30 pm until Friday` keeps `around 4:30 pm` and `until Friday`, and
+  `uiterlijk rond de 20 juli of later` starts with July 20.
   A season is bounded as after the exact word (`until around spring
   2016` ends with May 2016). A number that goes on to its unit is a
   count and takes no bound: `sinds rond de 4 uur` and `tot rond de 4

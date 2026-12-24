@@ -156,16 +156,116 @@ fn an_opposing_later_tail_takes_precedence_over_a_loose_upper_bound() {
     );
 }
 
+/// The first words of a longer point are no bound by themselves: `de 20`
+/// in `de 20 juli of later`, `20 juli` in `20 juli 2026 of later`.
+#[test]
+fn a_later_tail_is_seen_past_the_rest_of_the_point() {
+    use QueryComparisonOp::{Gte, Range};
+    let day = (Some(local("2026-07-20T00:00")), Some(local("2026-07-21T00:00")));
+    for (query, surface) in [
+        ("uiterlijk rond de 20 juli of later", "de 20 juli of later"),
+        ("uiterlijk rond de 20e juli of later", "de 20e juli of later"),
+        ("uiterlijk rond de 20 juli 2026 of later", "de 20 juli 2026 of later"),
+        ("tot rond de 20 juli of later", "de 20 juli of later"),
+    ] {
+        assert_eq!(filters("nl", query), [(surface.to_owned(), Gte, day.0, None)], "{query}");
+    }
+    // `omstreeks` and its point stay the approximate day, month or season,
+    // as in `voor omstreeks 2010 of later`.
+    let july = (Some(local("2026-07-01T00:00")), Some(local("2026-08-01T00:00")));
+    let spring = (Some(local("2016-03-01T00:00")), Some(local("2016-06-01T00:00")));
+    for (query, surface, (start, end)) in [
+        ("uiterlijk omstreeks de 20 juli of later", "omstreeks de 20 juli", day),
+        ("voor omstreeks de 20 juli of later", "omstreeks de 20 juli", day),
+        ("voor omstreeks 20 juli 2026 of later", "omstreeks 20 juli 2026", day),
+        ("voor omstreeks de 20 juli 2026 of later", "omstreeks de 20 juli 2026", day),
+        ("uiterlijk omstreeks maandag 20 juli of later", "omstreeks maandag 20 juli", day),
+        ("voor omstreeks juli 2026 of later", "omstreeks juli 2026", july),
+        ("voor omstreeks lente 2016 of later", "omstreeks lente 2016", spring),
+    ] {
+        assert_eq!(filters("nl", query), [(surface.to_owned(), Range, start, end)], "{query}");
+    }
+    // A document reads no upper bound in them either.
+    for text in ["uiterlijk rond de 20 juli of later", "voor omstreeks 20 juli 2026 of later"] {
+        let read = mentions(&TimeAnnotator::dutch(), text);
+        assert!(read.iter().all(|(_, relation)| *relation != Relation::Before), "{text}: {read:?}");
+    }
+}
+
+/// A bound takes the whole point or none of it: where a tail takes the
+/// point away, `4:30` is no bound without its `pm`, nor `20 juli om 16`
+/// without its `uur`.
+#[test]
+fn a_loose_bound_takes_the_whole_point_or_none() {
+    #[rustfmt::skip]
+    let rows: &[(&str, &str, &[&str])] = &[
+        ("en", "until around 4:30 pm until Friday", &["around 4:30 pm", "until Friday"]),
+        ("en", "since around 4:30 pm to July 25", &["around 4:30 pm", "July 25"]),
+        ("en", "by around 4:30 pm to 2020", &["around 4:30 pm", "2020"]),
+        ("en", "until around 4:30 pm or later", &["4:30 pm or later"]),
+        ("en", "before around spring 2016 to 2020", &["spring 2016 to 2020"]),
+        ("nl", "vanaf omstreeks 20 juli om 16 uur tot 25 juli", &["omstreeks 20 juli om 16 uur", "tot 25 juli"]),
+        ("nl", "tot omstreeks 20 juli om 16 uur of later", &["omstreeks 20 juli om 16 uur"]),
+        ("nl", "uiterlijk omstreeks vrijdag 20 juli tot 25 juli", &["vrijdag 20 juli tot 25 juli"]),
+        ("nl", "voor omstreeks de 20 juli tot 2020", &["omstreeks de 20 juli", "tot 2020"]),
+        ("nl", "voor omstreeks kerst 2025 of later", &["omstreeks kerst 2025"]),
+        // With no such tail the bound holds the whole point.
+        ("en", "until around 4:30 pm on foot", &["until around 4:30 pm"]),
+        ("nl", "vanaf omstreeks 20 juli om 16 uur open", &["vanaf omstreeks 20 juli om 16 uur"]),
+        ("nl", "voor omstreeks de 20 juli klaar", &["voor omstreeks de 20 juli"]),
+    ];
+    for (language, query, want) in rows {
+        let read: Vec<_> = filters(language, query).into_iter().map(|(text, ..)| text).collect();
+        assert_eq!(read, *want, "{query}");
+    }
+    for (annotator, text) in [
+        (TimeAnnotator::english(), "until around 4:30 pm until Friday"),
+        (TimeAnnotator::dutch(), "tot omstreeks 20 juli om 16 uur tot 25 juli"),
+    ] {
+        let read = mentions(&annotator, text);
+        assert!(!read.iter().any(|(surface, _)| surface.ends_with("4:30") || surface.ends_with("16")), "{read:?}");
+    }
+}
+
 #[test]
 fn dutch_before_and_after_give_way_to_a_range() {
-    for query in ["na omstreeks maandag tot vrijdag", "voor omstreeks maandag tot vrijdag"] {
+    for query in [
+        "na omstreeks maandag tot vrijdag",
+        "voor omstreeks maandag tot vrijdag",
+        "na omstreeks maandag t/m vrijdag",
+        "tot omstreeks maandag t/m vrijdag",
+        "uiterlijk omstreeks maandag t/m vrijdag",
+    ] {
         let want = [(
-            "maandag tot vrijdag".to_owned(),
+            query[query.find("maandag").unwrap()..].to_owned(),
             QueryComparisonOp::Range,
             Some(local("2026-07-13T00:00")),
             Some(local("2026-07-18T00:00")),
         )];
         assert_eq!(filters("nl", query), want, "{query}");
+    }
+    // `rond` keeps its bound before a `tot` or an `of later` that makes no
+    // range with it, as `na 17 uur tot sluiting` does.
+    for (query, surface, op) in [
+        ("na rond 17 uur tot sluiting", "na rond 17 uur", QueryComparisonOp::Gt),
+        ("voor rond 17 uur tot sluiting", "voor rond 17 uur", QueryComparisonOp::Lt),
+        ("na rond 2010 tot de zomer", "na rond 2010", QueryComparisonOp::Gte),
+        ("voor rond 2010 of later", "voor rond 2010", QueryComparisonOp::Lt),
+    ] {
+        let read: Vec<_> = filters("nl", query).into_iter().map(|(text, op, ..)| (text, op)).collect();
+        assert_eq!(read, [(surface.to_owned(), op)], "{query}");
+    }
+}
+
+#[test]
+fn an_end_after_a_loose_season_with_no_year_keeps_its_filter() {
+    for (query, surface) in [
+        ("after around spring until today", "until today"),
+        ("before around spring until friday", "until friday"),
+        ("after around spring to 2012", "2012"),
+    ] {
+        let read: Vec<_> = filters("en", query).into_iter().map(|(text, ..)| text).collect();
+        assert_eq!(read, [surface], "{query}");
     }
 }
 
