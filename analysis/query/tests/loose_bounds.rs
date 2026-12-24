@@ -136,6 +136,51 @@ fn a_range_after_any_direction_word_keeps_its_two_ends() {
 }
 
 #[test]
+fn an_opposing_later_tail_takes_precedence_over_a_loose_upper_bound() {
+    use QueryComparisonOp::{Gte, Range};
+    let year_start = Some(local("2010-01-01T00:00"));
+    let year_end = Some(local("2011-01-01T00:00"));
+    for query in ["until around 2010 or later", "by around 2010 or later"] {
+        assert_eq!(filters("en", query), [("2010 or later".to_owned(), Gte, year_start, None)], "{query}");
+    }
+    assert_eq!(
+        filters("en", "until around july 20 or later"),
+        [("july 20 or later".to_owned(), Gte, Some(local("2026-07-20T00:00")), None)]
+    );
+    for query in ["tot omstreeks 2010 of later", "voor omstreeks 2010 of later"] {
+        assert_eq!(filters("nl", query), [("omstreeks 2010".to_owned(), Range, year_start, year_end)], "{query}");
+    }
+    assert_eq!(
+        filters("nl", "tot omstreeks 20 juli of later"),
+        [("omstreeks 20 juli".to_owned(), Range, Some(local("2026-07-20T00:00")), Some(local("2026-07-21T00:00")))]
+    );
+}
+
+#[test]
+fn dutch_before_and_after_give_way_to_a_range() {
+    for query in ["na omstreeks maandag tot vrijdag", "voor omstreeks maandag tot vrijdag"] {
+        let want = [(
+            "maandag tot vrijdag".to_owned(),
+            QueryComparisonOp::Range,
+            Some(local("2026-07-13T00:00")),
+            Some(local("2026-07-18T00:00")),
+        )];
+        assert_eq!(filters("nl", query), want, "{query}");
+    }
+}
+
+#[test]
+fn before_and_after_around_give_way_to_a_season_range() {
+    for query in ["before around spring to summer", "after around spring to summer"] {
+        assert_eq!(
+            mentions(&TimeAnnotator::english(), query),
+            [("spring to summer".to_owned(), Relation::None)],
+            "{query}"
+        );
+    }
+}
+
+#[test]
 fn documents_read_the_bound_but_not_a_source() {
     assert_eq!(
         mentions(&TimeAnnotator::english(), "open since around 4pm"),

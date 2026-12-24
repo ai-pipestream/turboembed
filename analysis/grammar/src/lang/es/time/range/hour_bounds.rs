@@ -86,6 +86,7 @@ fn event_counts(c: &Ctx<'_>, unit: usize) -> bool {
         "sexto",
         "todos",
         "los",
+        "las",
         "esos",
         "dichos",
         "ambos",
@@ -129,8 +130,51 @@ fn event_counts(c: &Ctx<'_>, unit: usize) -> bool {
     while i < c.lexed.len() && i < unit + 5 && (DETERMINERS.contains(&c.word(i)) || number_word(c.word(i))) {
         i += 1;
     }
-    !(i == c.lexed.len() && i > unit + 2)
+    i < c.lexed.len() && EVENTS.contains(&c.word(i).strip_suffix('s').unwrap_or(c.word(i)))
 }
+
+/// Events whose hours are counted. Any other noun keeps the clock (`del
+/// turno`, `del cierre`, `de la capital`).
+const EVENTS: &[&str] = &[
+    "accidente",
+    "administración",
+    "administracion",
+    "admisión",
+    "admision",
+    "alta",
+    "anestesia",
+    "cesárea",
+    "cesarea",
+    "cirugía",
+    "cirugia",
+    "exposición",
+    "exposicion",
+    "extracción",
+    "extraccion",
+    "infarto",
+    "ingesta",
+    "ingreso",
+    "intervención",
+    "intervencion",
+    "intervencione",
+    "inyección",
+    "inyeccion",
+    "inyeccione",
+    "lesión",
+    "lesion",
+    "lesione",
+    "nacimiento",
+    "operación",
+    "operacion",
+    "operacione",
+    "parto",
+    "procedimiento",
+    "toma",
+    "trasplante",
+    "traumatismo",
+    "vacunación",
+    "vacunacion",
+];
 
 /// A number or an ordinal said in words.
 fn number_word(word: &str) -> bool {

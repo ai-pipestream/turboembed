@@ -2,7 +2,7 @@
 //! and two business days` mixes clock units with working days and names
 //! no window, so the words that go on from it (`from now`, `and 5
 //! minutes`) are part of the same declined phrase and no reading of
-//! their own.
+//! their own. A calendar date after `from` remains a bound of its own.
 
 use super::{Ctx, DPOINT, DUR, RANGE, Range, Rule, TimeValue, UNIT, Value, node, opt_word, rr, tval, word};
 use crate::engine::{Dim, Grammar, Lexicon};
@@ -19,7 +19,10 @@ pub(in crate::lang) fn declined_tail(v: &[Value], c: &Ctx<'_>, lexicon: &Lexicon
         crate::lang::en::time::opens_range_end(c, a)
             || c.joins_previous(a) && matches!(c.word(a), "a" | "al" | "hasta" | "tot")
     };
-    if c.has_paragraph_break() || c.after().is_some_and(range_end) {
+    let from_calendar_date = (c.start..c.end)
+        .find(|&i| c.word(i) == "from")
+        .is_some_and(|from| from + 1 < c.end && !matches!(c.word(from + 1), "now" | "today" | "tomorrow"));
+    if c.has_paragraph_break() || c.after().is_some_and(range_end) || from_calendar_date {
         return None;
     }
     let TimeValue::Range { range: Range::Within { length }, .. } = tval(c, &v[0])? else { return None };

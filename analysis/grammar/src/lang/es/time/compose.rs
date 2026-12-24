@@ -6,7 +6,7 @@
 
 use turbo_analysis_layers::{Modifier, TimeGrain};
 
-use crate::engine::{Ctx, Grammar, Item, Rule, node, opt_word, word};
+use crate::engine::{Ctx, Grammar, Item, Kind, Rule, node, opt_word, word};
 use crate::lang::en::time::compared::{after, before};
 use crate::lang::en::time::compose as en;
 use crate::lang::en::time::{clock_of, date_of, plain, r, term};
@@ -16,7 +16,7 @@ use crate::value::Value;
 
 use super::lexicon::LAST_NIGHT;
 use super::{
-    ADPOINT, ART, BARE, CLOCK, DATE, DAYWORD, DE, DT, DTP, DUR, HOL, HOUR_ART, MDAY, MODED, PART, PARTD, RELW,
+    ADPOINT, ART, BARE, CLOCK, DATE, DAYWORD, DE, DT, DTP, DUR, HOL, HOUR_ART, MDAY, MODED, PART, PARTD, PERIOD, RELW,
     SHIFT_LENGTH, after_article,
 };
 
@@ -86,6 +86,55 @@ fn names_day(c: &Ctx<'_>) -> bool {
     (c.start..c.end).any(|i| c.word(i) == "del")
 }
 
+/// Whether the clock before `del` is an hour with its unit: `18 horas
+/// del 15`.
+fn hour_unit_said(c: &Ctx<'_>) -> bool {
+    (c.start + 1..c.end).find(|&i| c.word(i) == "del").is_some_and(|i| matches!(c.word(i - 1), "h" | "hora" | "horas"))
+}
+
+/// Whether a number before lexeme `i` counts the days of a week or a
+/// year, not of a month: `3 de la próxima semana`, `15 del año pasado`,
+/// `15 del próximo año`, `15 del año 2025`.
+fn of_week_or_year(c: &Ctx<'_>, i: usize) -> bool {
+    let any = |to: usize, word: &str| (i + 1..=to).any(|k| k < c.lexed.len() && c.word(k) == word);
+    i < c.lexed.len()
+        && (c.word(i) == "de" && any(i + 3, "semana") || matches!(c.word(i), "de" | "del") && any(i + 2, "año"))
+}
+
+/// `de este año`, `del año actual`: the year that holds the next such day.
+fn of_this_year(c: &Ctx<'_>, i: usize) -> bool {
+    i + 2 < c.lexed.len()
+        && (c.word(i + 1) == "este" && c.word(i + 2) == "año"
+            || c.word(i + 1) == "año" && matches!(c.word(i + 2), "actual" | "en"))
+}
+
+/// Whether a month named from the reference, or a year in figures, follows
+/// at lexeme `i`: `del mes pasado`, `de este mes`, `de 2025`.
+fn of_named_month_or_year(c: &Ctx<'_>, i: usize) -> bool {
+    let word = |k: usize| if k < c.lexed.len() { c.word(k) } else { "" };
+    let year = word(i + 1).len() == 4 && word(i + 1).bytes().all(|b| b.is_ascii_digit());
+    matches!(word(i), "de" | "del")
+        && (year || word(i + 1) == "mes" || word(i + 2) == "mes" && !matches!(word(i + 1), "cada" | "un" | "otro"))
+}
+
+/// Whether the hour goes on to a numbered day that makes no date with it
+/// (`18 horas del 3 de la semana`). The day counts no hours either.
+pub(super) fn numbered_day_apart(c: &Ctx<'_>) -> bool {
+    c.after().is_some_and(|del| {
+        c.word(del) == "del"
+            && del + 1 < c.lexed.len()
+            && (c.lexeme(del + 1).kind == Kind::Numeral || super::counted_number(c, del + 1))
+            && of_week_or_year(c, del + 2)
+    })
+}
+
+/// Whether the month may lack the day a clock with no hour unit names
+/// (`6:30 del 31 del mes pasado`). The clock then stands on its own, so
+/// that a day no month has does not take it along.
+fn day_may_be_missing(c: &Ctx<'_>, day: i64, bare_first: bool) -> bool {
+    day > 28 && !bare_first && !hour_unit_said(c)
+}
+
 /// `siete del 15`, `6:30 del quince`: an hour of a day of the month.
 /// A digit, ordinal, or spelled cardinal after a bare `de` (`a las 6 de una
 /// cirugía`, `de dos dosis`, `de 15 dosis`) counts something; only `del`
@@ -93,10 +142,10 @@ fn names_day(c: &Ctx<'_>) -> bool {
 fn b_clock_of_day(v: &[Value], c: &Ctx<'_>, bare_first: bool) -> Option<Value> {
     clock_said(c, &v[0], bare_first)?;
     names_day(c).then_some(())?;
-    // `del 3 de la semana`, `del 3 de la próxima semana` count the days
-    // of a week, not of a month.
-    let week = |i: usize| i < c.lexed.len() && c.word(i) == "semana";
-    if c.after().is_some_and(|a| c.word(a) == "de" && (a + 1..=a + 3).any(week)) {
+    let hours = hour_unit_said(c);
+    let apart =
+        |a: usize| of_week_or_year(c, a) && !(hours && of_this_year(c, a)) || !hours && of_named_month_or_year(c, a);
+    if c.after().is_some_and(apart) {
         return None;
     }
     let day = u8::try_from(term(v.last()?).0).ok()?;
@@ -108,7 +157,23 @@ fn b_clock_of_day(v: &[Value], c: &Ctx<'_>, bare_first: bool) -> Option<Value> {
 /// `este`, `próximo` or `pasado`.
 fn b_clock_of_day_this_month(v: &[Value], c: &Ctx<'_>, bare_first: bool) -> Option<Value> {
     clock_said(c, &v[0], bare_first)?;
+    if day_may_be_missing(c, term(&v[1]).0, bare_first) {
+        return None;
+    }
     let date = crate::lang::en::time::date::b_rel_month_day(&[v[1], v[3]], c)?;
+    en::b_clock_date(&[v[0], date], c)
+}
+
+/// `9 del 15 del mes pasado`, `9 del 15 del mes que viene`, `9 del 15 del mes`.
+fn b_clock_of_day_relative_month(v: &[Value], c: &Ctx<'_>, bare_first: bool) -> Option<Value> {
+    clock_said(c, &v[0], bare_first)?;
+    let (_, month) = crate::lang::en::time::date::month_of(c, &v[2])?;
+    let crate::time::spec::MonthRef::Rel(months) = month else { return None };
+    if day_may_be_missing(c, term(&v[1]).0, bare_first) {
+        return None;
+    }
+    let day = u8::try_from(term(&v[1]).0).ok()?;
+    let date = crate::lang::en::time::emit_date(c, DateSpec::RelMonthDay { months, day })?;
     en::b_clock_date(&[v[0], date], c)
 }
 
@@ -210,6 +275,18 @@ pub(super) static RULES: &[Rule] = &[
         DT,
         &[node(CLOCK), word("del"), node(MDAY), node(DE), node(RELW), word("mes")],
         |v, c| b_clock_of_day_this_month(v, c, false),
+    ),
+    rr(
+        "dt_bare_del_day_relative_month",
+        DT,
+        &[node(BARE), word("del"), node(MDAY), word("del"), node(PERIOD)],
+        |v, c| b_clock_of_day_relative_month(v, c, true),
+    ),
+    rr(
+        "dt_clock_del_day_relative_month",
+        DT,
+        &[node(CLOCK), word("del"), node(MDAY), word("del"), node(PERIOD)],
+        |v, c| b_clock_of_day_relative_month(v, c, false),
     ),
     rr("dt_bare_de_day", DT, &[node(BARE), node(DE), node(MDAY)], |v, c| b_clock_of_day(v, c, true)),
     rr("dt_clock_de_day", DT, &[node(CLOCK), node(DE), node(MDAY)], |v, c| b_clock_of_day(v, c, false)),

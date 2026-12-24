@@ -56,6 +56,12 @@ fn hours_an_event_counts_are_a_length_under_the_bound() {
         ("hasta las 2 horas del segundo parto", "hasta las 2 horas", QueryComparisonOp::Lt, 2, "segundo parto"),
         ("hasta las 2 horas de una segunda cirugía", "hasta las 2 horas", QueryComparisonOp::Lt, 2, "segunda cirugía"),
         ("desde las 3 horas del parto", "desde las 3 horas", QueryComparisonOp::Gte, 3, "parto"),
+        ("hasta las 2 horas de la operación", "hasta las 2 horas", QueryComparisonOp::Lt, 2, "operación"),
+        ("hasta las 2 horas de las operaciones", "hasta las 2 horas", QueryComparisonOp::Lt, 2, "operaciones"),
+        ("hasta las 2 horas de la intervención", "hasta las 2 horas", QueryComparisonOp::Lt, 2, "intervención"),
+        ("hasta las 2 horas de la ingesta", "hasta las 2 horas", QueryComparisonOp::Lt, 2, "ingesta"),
+        ("hasta las 2 horas del accidente", "hasta las 2 horas", QueryComparisonOp::Lt, 2, "accidente"),
+        ("hasta las 2 horas del nacimiento", "hasta las 2 horas", QueryComparisonOp::Lt, 2, "nacimiento"),
         ("dolor hasta las 6 horas de la cirugía", "hasta las 6 horas", QueryComparisonOp::Lt, 6, "dolor cirugía"),
     ] {
         let (rows, free) = plan(query);
@@ -81,6 +87,11 @@ fn a_lone_bound_or_one_before_a_day_stays_a_clock() {
         ("hasta las 2 horas de viaje", "hasta las 2 horas", 2),
         ("hasta las 8 horas de un lunes", "hasta las 8 horas", 8),
         ("hasta las 8 horas de un viernes", "hasta las 8 horas", 8),
+        ("hasta las 8 horas del turno", "hasta las 8 horas", 8),
+        ("hasta las 8 horas del puente", "hasta las 8 horas", 8),
+        ("hasta las 8 horas del vencimiento", "hasta las 8 horas", 8),
+        ("hasta las 8 horas del cierre", "hasta las 8 horas", 8),
+        ("hasta las 8 horas de la capital", "hasta las 8 horas", 8),
         ("hasta las 9 horas de bogotá", "hasta las 9 horas", 9),
         ("hasta las 8 horas de sevilla", "hasta las 8 horas", 8),
         // Any word before the noun for the day.

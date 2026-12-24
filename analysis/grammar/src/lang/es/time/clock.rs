@@ -270,7 +270,7 @@ pub(super) fn keep_hour_word(node: &Node, c: &Ctx<'_>) -> bool {
     if clock_of(c, &node.value).is_some_and(|k| k.hour == 24) {
         return false;
     }
-    !counts_hours(c) || de_calendar_period(c)
+    !counts_hours(c) || de_calendar_period(c) || super::compose::numbered_day_apart(c)
 }
 
 /// A whole hour from 0 to 23 said with `h`, `hora` or `horas` after `a la`

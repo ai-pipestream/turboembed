@@ -90,6 +90,92 @@ fn a_day_in_digits_needs_a_year_to_be_a_month() {
 }
 
 #[test]
+fn a_numbered_week_day_does_not_turn_a_clock_into_hours() {
+    for query in ["a las 18 horas del 3 de la semana", "a las 18 horas del 3 de la próxima semana"] {
+        let (rows, _) = plan(query);
+        assert!(rows.iter().any(|(surface, value)| surface == "18 horas" && value == "T18"), "{rows:?}");
+        assert!(rows.iter().all(|(_, value)| value != "PT18H"), "{rows:?}");
+        let mentions = document(query);
+        assert!(mentions.iter().any(|(surface, value)| surface == "18 horas" && value == "T18"), "{mentions:?}");
+        assert!(mentions.iter().all(|(_, value)| value != "PT18H"), "{mentions:?}");
+    }
+}
+
+#[test]
+fn a_day_of_this_year_stays_the_next_such_day() {
+    let values: Vec<String> = plan("a las 18 horas del 15 de este año").0.into_iter().map(|(_, value)| value).collect();
+    assert_eq!(values, ["XXXX-XX-15T18", "2026"]);
+}
+
+#[test]
+fn minutes_stay_when_the_month_may_lack_the_day() {
+    for query in ["a las 6:30 del 31 del mes pasado", "a las 6:30 del 31 del pasado mes"] {
+        let values: Vec<String> = plan(query).0.into_iter().map(|(_, value)| value).collect();
+        assert_eq!(values, ["T06:30", "2026-06"], "{query}");
+    }
+}
+
+#[test]
+fn a_day_before_a_year_makes_no_date_outside_it() {
+    for (query, year) in [
+        ("a las 9 del 15 del año 2025", "2025"),
+        ("a las 9 del 15 de 2025", "2025"),
+        ("a las 9 del 15 del 2025", "2025"),
+        ("a las 9 del 15 del próximo año", "2027"),
+        ("a las 18 horas del 15 del próximo año", "2027"),
+    ] {
+        let rows = plan(query).0;
+        assert_eq!(rows.len(), 2, "{query}: {rows:?}");
+        assert!(rows[0].1 == "T09" || rows[0].1 == "T18", "{query}: {rows:?}");
+        assert_eq!(rows[1].1, year, "{query}");
+    }
+}
+
+#[test]
+fn a_day_the_relative_month_does_not_have_leaves_the_month() {
+    for query in
+        ["a las 9 del 31 del mes pasado", "a las 18 horas del 31 del mes pasado", "a las 9 del 31 del pasado mes"]
+    {
+        let rows = plan(query).0;
+        assert_eq!(rows.iter().map(|(_, value)| value.as_str()).collect::<Vec<_>>(), ["2026-06"], "{query}");
+    }
+}
+
+#[test]
+fn a_day_joins_its_relative_month_but_not_its_relative_year() {
+    for (query, value) in [
+        ("a las 9 del 15 del mes pasado", "2026-06-15T09"),
+        ("a las 9 del 15 del mes que viene", "2026-08-15T09"),
+        ("a las 9 del 15 del mes", "2026-07-15T09"),
+    ] {
+        let surface = query.strip_prefix("a las ").unwrap();
+        let want = [(surface.to_owned(), value.to_owned())];
+        assert_eq!(plan(query).0, want, "{query}");
+        assert_eq!(document(query), want, "{query}");
+    }
+
+    let query = "a las 9 del 15 del año pasado";
+    let (rows, _) = plan(query);
+    assert!(rows.iter().any(|(surface, value)| surface == "9" && value == "T09"), "{rows:?}");
+    assert!(rows.iter().any(|(surface, value)| surface == "año pasado" && value == "2025"), "{rows:?}");
+    assert!(rows.iter().all(|(surface, _)| !surface.contains("del 15")), "{rows:?}");
+    let mentions = document(query);
+    assert!(mentions.iter().any(|(surface, value)| surface == "9" && value == "T09"), "{mentions:?}");
+    assert!(mentions.iter().any(|(surface, value)| surface == "año pasado" && value == "2025"), "{mentions:?}");
+    assert!(mentions.iter().all(|(surface, _)| !surface.contains("del 15")), "{mentions:?}");
+
+    let query = "a las 18 horas del 3 del año pasado";
+    let (rows, _) = plan(query);
+    assert!(rows.iter().any(|(surface, value)| surface == "18 horas" && value == "T18"), "{rows:?}");
+    assert!(rows.iter().any(|(surface, value)| surface == "año pasado" && value == "2025"), "{rows:?}");
+    assert!(rows.iter().all(|(surface, _)| !surface.contains("del 3")), "{rows:?}");
+    let mentions = document(query);
+    assert!(mentions.iter().any(|(surface, value)| surface == "18 horas" && value == "T18"), "{mentions:?}");
+    assert!(mentions.iter().any(|(surface, value)| surface == "año pasado" && value == "2025"), "{mentions:?}");
+    assert!(mentions.iter().all(|(surface, _)| !surface.contains("del 3")), "{mentions:?}");
+}
+
+#[test]
 fn a_date_in_any_form_takes_the_end_of_day_clock() {
     for (query, surface, value) in [
         ("el 15 de mayo de 2026 a las 24h", "15 de mayo de 2026 a las 24h", "2026-05-15T24"),

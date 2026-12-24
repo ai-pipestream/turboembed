@@ -1274,7 +1274,9 @@ where they choose a reading:
   víspera`, `desde las 8 horas de un lunes`, `hasta las 20 horas de
   Madrid`, `hasta las 8 horas de madrid`, `hasta las 2 horas de viaje`.
   The event that counts the hours is said with its article: `de la
-  cirugía`, `del parto`, `de una cirugía`.
+  cirugía`, `del parto`, `de una cirugía`. It is one of a list of events
+  (surgery, birth, accident, admission, intake and the like); any other
+  noun keeps the clock: `hasta las 8 horas del turno`, `del cierre`.
 - A clock or `now` followed by `or earlier` sets an inclusive upper
   bound unless `earlier` starts a following temporal expression:
   `earlier today`, `earlier yesterday`, `this`, `next` or `last` with a
