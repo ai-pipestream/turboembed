@@ -11,7 +11,8 @@ pub mod it;
 
 pub mod pt;
 
-mod unit_pack;
+mod signed_amount;
+pub(crate) mod unit_pack;
 mod whole_count;
 
 pub use unit_pack::{negation_word, scale_power};
@@ -211,6 +212,18 @@ pub(crate) fn rebuild_rules(
     })
 }
 
+/// `word` lowercased with accents folded, borrowed when it already
+/// has that form: each character is its own one-character lowercase
+/// and folds to itself.
+fn folded_lower(word: &str) -> std::borrow::Cow<'_, str> {
+    use crate::engine::fold;
+    let plain = word.chars().all(|c| {
+        let mut lower = c.to_lowercase();
+        lower.next() == Some(c) && lower.next().is_none() && fold(c) == c
+    });
+    if plain { word.into() } else { word.chars().flat_map(char::to_lowercase).map(fold).collect::<String>().into() }
+}
+
 /// A half can begin a separate count after a duration. In `un año y
 /// medio millón` the year and the half million are independent. Check
 /// the original text since a time window can end just before the scale.
@@ -230,9 +243,9 @@ pub fn half_starts_count(word: &str, rest: &str) -> bool {
     let run = rest.len() - rest.trim_start().len();
     let next = if crate::engine::paragraph_break_in(&rest[..run]) { "" } else { &rest[run..] };
     let next = next.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
-    let next: String = next.chars().flat_map(char::to_lowercase).map(fold).collect();
+    let next = folded_lower(next);
     if half {
-        matches!(next.as_str(), "a" | "an")
+        matches!(&*next, "a" | "an")
             || en::ENGLISH.lexicon().lookup(&next).iter().any(|e| matches!(e.dim, en::SCALE | en::DOZEN))
             || nl::DUTCH.lexicon().lookup(&next).iter().any(|e| matches!(e.dim, nl::SCALE | nl::DOZEN))
     } else {
@@ -294,8 +307,8 @@ pub fn sizes_a_second(word: &str) -> bool {
 /// before a noun it heads is that noun's too, though the noun is no unit:
 /// `5 euros y medio ambiente`, `80 euros y media pensión`.
 pub fn half_opens_unit(link: &str, next: &str) -> bool {
-    use crate::engine::{Grammar, fold};
-    let next: String = next.chars().flat_map(char::to_lowercase).map(fold).collect();
+    use crate::engine::Grammar;
+    let next = folded_lower(next);
     let packed = |units: &dyn Grammar| {
         !unit_pack::needs_degree_sign(&next)
             && units.lexicon().lookup(&next).iter().any(|e| e.dim.0 >= unit_pack::NUMBER_DIMS)
@@ -309,6 +322,108 @@ pub fn half_opens_unit(link: &str, next: &str) -> bool {
     } else {
         link.eq_ignore_ascii_case("en") && packed(&nl::DUTCH_UNITS)
     }
+}
+
+/// Whether a match ending in a half (`$5 and a half`, `€5 y medio`,
+/// `€5 en een half`) holds a half that belongs to what follows, as
+/// [`unit_pack::money_and_half`] asks after word money: a unit of its
+/// own after the half (`a half dollars`), a count the half opens
+/// (`a half dozen`, `half a liter`), a percent (`a half percent`,
+/// `een half procent`, `medio por ciento`), a currency or per mille
+/// sign glued after it in one paragraph, or a dash joining it to the
+/// next word (`a half-hour`). Prefix money that took the half in with
+/// its number must refuse that reading, so the shorter amount and the
+/// half with its unit both stand.
+pub(crate) fn half_ends_before_own_unit(ctx: &crate::engine::Ctx<'_>, link: &str) -> bool {
+    use crate::engine::Kind;
+    use turbo_unicode::category::{GeneralCategory, general_category};
+    let Some(last) = ctx.end.checked_sub(1) else { return false };
+    let half = ctx.word(last);
+    if !matches!(half, "half" | "medio" | "media") {
+        return false;
+    }
+    let Some(after) = ctx.after() else { return false };
+    // The punctuation and the join are read once for the sign, dash
+    // and percent readings of what stands after the half.
+    let punct = ctx.punct(after);
+    let joined = ctx.joins_previous(after);
+    let sign_after = punct.is_some_and(|c| general_category(c) == GeneralCategory::Sc || c == '\u{2030}')
+        && joined
+        && !(after + 1 < ctx.lexed.len() && ctx.lexeme(after + 1).glued && ctx.lexeme(after + 1).kind == Kind::Numeral);
+    let dash_after = punct.is_some_and(|c| general_category(c) == GeneralCategory::Pd)
+        && joined
+        && after + 1 < ctx.lexed.len()
+        && ctx.joins_previous(after + 1)
+        && ctx.lexeme(after + 1).kind != Kind::Punct;
+    if sign_after || dash_after || ctx.is_punct(after, '%') && joined {
+        return true;
+    }
+    if ctx.lexeme(after).kind != Kind::Word {
+        return false;
+    }
+    let next = ctx.word(after);
+    let percent = matches!(next, "percent" | "percents" | "percentage" | "percentages" | "procent" | "procenten")
+        || next == "per" && after + 1 < ctx.lexed.len() && ctx.word(after + 1) == "cent"
+        || next == "por"
+            && after + 1 < ctx.lexed.len()
+            && matches!(ctx.word(after + 1), "ciento" | "cien")
+            && !(ctx.word(after + 1) == "cien"
+                && after + 2 < ctx.lexed.len()
+                && half_opens_unit(link, ctx.word(after + 2)));
+    percent
+        || half_opens_unit(link, ctx.raw(after))
+        || half_starts_count(half, &ctx.text[ctx.lexeme(last).end as usize..])
+}
+
+/// Whether a count with a half in it (`5 y medio` in `5 y medio
+/// litro`) is the count of prefix money right before it, a currency
+/// sign or code ending where the count starts (`€5 y medio litro`,
+/// `USD 5 and a half liter`): that count is the money's, so reading
+/// it again with the unit after the half would spend it twice. The
+/// money and the half with its unit are the two amounts there.
+///
+/// A code opens money here only in capitals, as a word that merely
+/// spells one opens none: `all 5 and a half liters` is 5.5 liters.
+/// A sign or code right after a count closes the amount before it, so
+/// the count after it is free: `20€ 2 y medio litros` is 20 euros and
+/// 2.5 liters, `20 USD 2 and a half liters` 20 dollars and 2.5
+/// liters, and a count in words closes it the same way (`ten $ 2
+/// and a half liters`). Only a count glued to a sign that stands
+/// apart from that count is still that sign's: `$20 $2 and a half
+/// liters`.
+pub(crate) fn half_count_is_prefix_money(ctx: &crate::engine::Ctx<'_>) -> bool {
+    use crate::engine::Kind;
+    use turbo_unicode::category::{GeneralCategory, general_category};
+    // A count with no half in it is never this money's, whatever
+    // stands before it, so the sign, code and count-before checks
+    // below run only for a count that holds one.
+    if !(ctx.start + 1..ctx.end).any(|i| matches!(ctx.word(i), "half" | "medio" | "media")) {
+        return false;
+    }
+    let Some(before) = ctx.before() else { return false };
+    let sign = ctx.punct(before).is_some_and(|c| general_category(c) == GeneralCategory::Sc);
+    let coded = ctx.lexeme(before).kind == Kind::Word
+        && !ctx.raw(before).chars().any(turbo_unicode::props::lowercase)
+        && crate::unit::currency::CODES.binary_search_by(|(code, _)| (*code).cmp(ctx.word(before))).is_ok();
+    if !sign && !coded {
+        return false;
+    }
+    // The letters of a nation dollar (`US$`, `C$`) open with their sign.
+    let lettered = sign && ctx.lexeme(before).glued && before > 0 && ctx.lexeme(before - 1).kind == Kind::Word;
+    let opener = if lettered { before - 1 } else { before };
+    // A count ending where the sign or code starts closes its amount
+    // there, in digits or in words: the last word of a spelled count
+    // is a number word (`ten`, `veinte`, `tien`, the `five` of
+    // `twenty five`), which the three number lexicons share dims for.
+    let spelled_count = opener > 0 && {
+        let word = ctx.word(opener - 1);
+        [&en::ENGLISH as &dyn Grammar, &es::SPANISH, &nl::DUTCH]
+            .iter()
+            .any(|g| g.lexicon().lookup(word).iter().any(|e| e.dim.0 <= 5))
+    };
+    let count_before = opener > 0 && (ctx.lexeme(opener - 1).kind == Kind::Numeral || spelled_count);
+    let closes_amount = count_before && !(ctx.lexeme(ctx.start).glued && !ctx.lexeme(opener).glued);
+    !closes_amount
 }
 
 #[cfg(test)]

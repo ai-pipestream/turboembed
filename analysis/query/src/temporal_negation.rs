@@ -115,9 +115,9 @@ fn window_side(op: QueryComparisonOp, t: &TemporalFilter) -> Option<QueryCompari
 /// shared cue table reads: `ten minste`, `minstens`, `minimaal`, `ten
 /// hoogste`, `hoogstens`, `hooguit`, `maximaal`. `niet` before one
 /// negates the length as `not` negates `at most 3 hours`: `niet hooguit
-/// 3 uur` is longer than three hours. After `niet`, a length under `meer
-/// dan`, `minder dan`, `langer dan` or `korter dan` keeps its own head
-/// and leaves `niet` unread, as before.
+/// 3 uur` is longer than three hours. The grammar reads `niet meer dan`,
+/// `niet minder dan`, `niet langer dan` and `niet korter dan` before a
+/// length as one head, so no `niet` is left to join here.
 fn opens_with_dutch_inclusive_head(phrase: &str) -> bool {
     let mut words = phrase.split(|c: char| !c.is_alphabetic()).filter(|w| !w.is_empty());
     let (Some(first), second) = (words.next(), words.next()) else { return false };

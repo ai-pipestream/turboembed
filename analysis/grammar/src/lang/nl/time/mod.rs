@@ -155,9 +155,11 @@ impl Grammar for DutchTimes {
                 date::RULES,
                 compose::RULES,
                 compose::COMPARISONS,
+                compose::LENGTHS,
                 duration::RULES,
                 set::RULES,
                 range::RULES,
+                range::SIGNED_RULES,
                 range::COUNTED_RULES,
             ],
         );
@@ -325,6 +327,10 @@ fn numeral_goes_on(ctx: &Ctx<'_>, a: usize) -> bool {
     }
 }
 
+/// Where a length under a comparison head may stand.
+const HEADED: crate::lang::en::time::compared::length::Dims =
+    crate::lang::en::time::compared::length::Dims { length: DUR, moved: DT, bound: MODED, range: RANGE };
+
 /// Whether a candidate stands as a mention in its context.
 fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>, query: bool) -> bool {
     // Two times on either side of a paragraph break are no single
@@ -473,7 +479,7 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>, query: bool) -> bool {
         }
         // A year in words needs `in`: `in tweeduizend twintig`.
         "period_year_spelled" => before == Some("in"),
-        _ => true,
+        name => crate::lang::en::time::compared::length::stands(name, ctx, &HEADED),
     }
 }
 

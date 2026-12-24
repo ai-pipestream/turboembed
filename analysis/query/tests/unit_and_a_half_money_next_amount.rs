@@ -85,7 +85,9 @@ fn a_half_that_starts_a_count_leaves_the_amount_whole() {
 /// reads the rate with the money.
 #[test]
 fn a_percent_of_two_words_takes_the_half() {
-    check(&ALL, &[("$5 and a half per cent", &[("$5", "5 USD")])]);
+    check(&["es", "nl"], &[("$5 and a half per cent", &[("$5", "5 USD")])]);
+    // In English the symbol form splits as its word twin below does.
+    check(&["en"], &[("$5 and a half per cent", &[("$5", "5 USD"), ("a half per cent", "0.5%")])]);
     check(&["es", "nl"], &[("5 dollars and a half per hour", &[("5 dollars and a half", "5.5 USD")])]);
     check(&["en"], &[("5 dollars and a half per hour", &[("5 dollars and a half per hour", "5.5 USD")])]);
     check(
@@ -131,7 +133,6 @@ fn a_sign_that_opens_the_next_amount_leaves_the_half_to_the_money() {
             ("5 dollars and a half $3", &[("5 dollars and a half", "5.5 USD"), ("$3", "3 USD")]),
             ("5 dollars and a half EUR 3", &[("5 dollars and a half", "5.5 USD"), ("EUR 3", "3 EUR")]),
             ("5 dollars and a half EUR3", &[("5 dollars and a half", "5.5 USD"), ("EUR3", "3 EUR")]),
-            ("$5 and a half %50", &[("$5", "5 USD")]),
             ("5 dollars and a half \u{2030}3", &[("5 dollars", "5 USD")]),
         ],
     );
@@ -143,9 +144,12 @@ fn a_sign_that_opens_the_next_amount_leaves_the_half_to_the_money() {
             ("5 dollars and a half %50", &[("5 dollars", "5 USD")]),
         ],
     );
+    check(&["es", "nl"], &[("$5 and a half %50", &[("$5", "5 USD")])]);
     check(
         &["en"],
         &[
+            // The symbol form splits as its word twin does.
+            ("$5 and a half %50", &[("$5", "5 USD"), ("a half %", "0.5%")]),
             ("5 dollars and a half %50", &[("5 dollars", "5 USD"), ("a half %", "0.5%")]),
             ("5 dollars and a half % 50", &[("5 dollars", "5 USD"), ("a half %", "0.5%")]),
         ],

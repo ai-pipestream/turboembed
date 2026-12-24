@@ -1,6 +1,11 @@
 //! The unchanged MIT-licensed Spanish NumberWithUnit corpus at the pinned
-//! Recognizers-Text revision. Only localized resolution labels and decimal
-//! commas are translated for the shared, exact-span comparator.
+//! Recognizers-Text revision. Only localized resolution labels, decimal
+//! commas, and two documented policy differences are translated for the
+//! shared, exact-span comparator: under the English clause-end condition
+//! for a bare count after money (#4863), the `50` before the verb
+//! `puedes` in the Currency `Por 15 dolares 50 puedes almorzar` and
+//! `Por 15 USD 50 puedes almorzar` cases stays outside the money, so
+//! the amount is 15, not 15.5.
 #[allow(dead_code)]
 #[path = "spec/units.rs"]
 mod units;
@@ -95,6 +100,17 @@ fn spanish_number_with_unit_specifications() {
                 if let Some(value) = resolution["value"].as_str() {
                     resolution["value"] = value.replace(',', ".").into();
                 }
+            }
+            // #4863: the bare count before the verb `puedes` is no
+            // longer hundredths; the money ends at the major unit.
+            if model == "Currency" && matches!(i, 116 | 117) {
+                let result = &mut case["Results"][0];
+                let text = result["Text"].as_str().unwrap();
+                let start = result["Start"].as_u64().unwrap();
+                let keep = text.len() - " 50".len();
+                result["Text"] = text[..keep].into();
+                result["End"] = (start + keep as u64 - 1).into();
+                result["Resolution"]["value"] = "15".into();
             }
             let parsed: units::UnitCase = serde_json::from_value(case.clone()).unwrap();
             let (pass, got) = units::run(&mut parser, measure, &parsed);
