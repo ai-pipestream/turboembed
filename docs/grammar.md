@@ -172,9 +172,10 @@ What the rules read, by kind:
   `laptop - 500 dollars`, `- 5 dollars and a half` and `- 2 pounds of
   flour` are positive, and a dash glued to the word or number before it
   joins (`under-50 dollars`, `5-10 euros`). Digits keep the spaced
-  minus in a temperature (`- 20 °C`) and right after a comparison or the
-  word that opens a range (`below - 5%`, `< - 5 kg`, `between - 100 m and
-  200 m`), and an age takes no sign.
+  minus in a temperature (`- 20 °C`), right after a comparison (`below -
+  5%`, `< - 5 kg`, `up to - 5 kg`, `ten minste - 5 kg`) and at both bounds
+  of a range that a word opens (`between - 100 m and - 50 m`). An age
+  takes no sign.
 - Fractions in words: a spelled numerator and an ordinal denominator,
   with one taking the singular and anything else the plural (`one
   fifth`, `three fifths`, `twenty twenty-fifths`); `a` or `an` and a

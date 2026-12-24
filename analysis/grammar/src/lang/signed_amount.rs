@@ -10,7 +10,7 @@ use std::sync::OnceLock;
 
 use super::en::rules::{b_neg_sign, minus_opens};
 use crate::engine::{Ctx, Dim, Kind, Rule};
-use crate::time::comparison::{horizontal_gaps, quote_prefix};
+use crate::time::comparison::{comparison_cue, horizontal_gaps, quote_prefix};
 use crate::unit::Unit;
 use crate::value::{Quantity, Value};
 
@@ -48,22 +48,53 @@ fn glued_sign(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     if ctx.lexeme(ctx.start + 1).glued || after_comparison(ctx) { b_neg_sign(v, ctx) } else { None }
 }
 
-/// Whether the match comes right after a comparison sign, or the last word
-/// of a comparison or before a range, on its line: `< - 5%`, `more than -
-/// 5%`, `menos de - 5%`, `between - 5% and 5%`. The `>` of a quoted line
-/// compares nothing.
+/// Whether the match comes right after a comparison, on its line: a
+/// comparison sign (`< - 5%`), a cue of the table that the query step
+/// reads too (`up to - 5%`, `min - 5%`, `ten minste - 5%`), the last word
+/// of another comparison (`more than - 5%`, `menos de - 5%`), the word
+/// that opens a range (`between - 5% and 5%`), or the word that joins the
+/// bounds of a range so opened (`between - 10% and - 5%`). The `>` of a
+/// quoted line compares nothing.
 fn after_comparison(ctx: &Ctx<'_>) -> bool {
     let Some(p) = ctx.before() else { return false };
-    let compares = match ctx.word(p) {
-        "than" | "under" | "below" | "above" | "over" | "least" | "most" | "exceeding" | "between" | "from" => true,
-        "entre" | "desde" | "dan" | "onder" | "boven" | "tussen" | "vanaf" => true,
-        "de" | "que" => p > 0 && matches!(ctx.word(p - 1), "menos" | "mas" | "menor" | "mayor"),
-        _ => match ctx.punct(p) {
+    if !horizontal_gaps(ctx, p) {
+        return false;
+    }
+    if ctx.lexeme(p).kind != Kind::Word {
+        return match ctx.punct(p) {
             Some('>') => !quote_prefix(&ctx.text[..ctx.lexeme(p).start as usize]),
-            sign => matches!(sign, Some('<' | '=' | '\u{2264}' | '\u{2265}')),
-        },
-    };
-    compares && horizontal_gaps(ctx, p)
+            sign => matches!(sign, Some('<' | '=' | '\u{2264}' | '\u{2265}' | '\u{2a7d}' | '\u{2a7e}')),
+        };
+    }
+    match ctx.word(p) {
+        "than" | "least" | "most" | "dan" | "onder" | "boven" => true,
+        "de" | "que" if p > 0 && matches!(ctx.word(p - 1), "menos" | "mas" | "menor" | "mayor") => true,
+        word => opens_range(word) || cue_ends_at(ctx, p) || joins_an_open_range(ctx, p),
+    }
+}
+
+fn opens_range(word: &str) -> bool {
+    matches!(word, "between" | "from" | "entre" | "desde" | "tussen" | "vanaf")
+}
+
+/// Whether a cue of the comparison table ends at word `p`. The `min`
+/// after a number is the minutes of a duration (`30 min - 5 km`).
+fn cue_ends_at(ctx: &Ctx<'_>, p: usize) -> bool {
+    let words: Vec<&str> = (p.saturating_sub(2)..=p).map(|i| ctx.word(i)).collect();
+    let minutes = ctx.word(p) == "min" && p > 0 && ctx.lexeme(p - 1).kind == Kind::Numeral;
+    !minutes && comparison_cue(&words).is_some()
+}
+
+/// How far before the word that joins two bounds the word that opened
+/// their range is looked for, in lexemes: `between - 5 ft 6 in and - 5 ft`.
+const RANGE_LOOK_BACK: usize = 8;
+
+/// Whether word `p` joins the bounds of a range that a word before it on
+/// the line opened. Without that word the dash after `and` or `to` lists
+/// or separates, as any other does.
+fn joins_an_open_range(ctx: &Ctx<'_>, p: usize) -> bool {
+    matches!(ctx.word(p), "and" | "to" | "through" | "y" | "a" | "hasta" | "en" | "tot")
+        && (p.saturating_sub(RANGE_LOOK_BACK)..p).any(|i| opens_range(ctx.word(i)) && horizontal_gaps(ctx, i))
 }
 
 fn spaced_sign(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {

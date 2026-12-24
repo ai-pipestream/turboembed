@@ -252,3 +252,67 @@ fn a_comparison_keeps_the_spaced_minus_after_it() {
         assert_eq!((filter.comparison, raw.decimal_text.as_str()), (op, amount), "{query}");
     }
 }
+
+/// The cues of the comparison table that the filter step reads: each
+/// keeps its comparison and the minus, in the three languages.
+#[test]
+fn a_cue_of_the_comparison_table_keeps_the_spaced_minus_after_it() {
+    use QueryComparisonOp::{Gte, Lte};
+    for (language, query, op) in [
+        ("en", "growth up to - 5%", Lte),
+        ("en", "growth min - 5%", Gte),
+        ("en", "growth minimum - 5 percent", Gte),
+        ("en", "growth max - 5%", Lte),
+        ("en", "a maximum of - 5 kg", Lte),
+        ("en", "a minimum of - 5 kg", Gte),
+        ("es", "al menos - 5%", Gte),
+        ("es", "por lo menos - 5 kg", Gte),
+        ("es", "como m\u{e1}ximo - 5%", Lte),
+        ("es", "como m\u{ed}nimo - 5%", Gte),
+        ("es", "un m\u{e1}ximo de - 5 kg", Lte),
+        ("nl", "minstens - 5%", Gte),
+        ("nl", "ten minste - 5%", Gte),
+        ("nl", "minimaal - 5%", Gte),
+        ("nl", "hoogstens - 5%", Lte),
+        ("nl", "hooguit - 5 kg", Lte),
+        ("nl", "ten hoogste - 5%", Lte),
+        ("nl", "maximaal - 5 kg", Lte),
+    ] {
+        let plan = analyzer(language).analyze(query).unwrap();
+        let [filter] = &plan.filters[..] else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Quantity { raw, .. } = &filter.payload else {
+            panic!("{query}: {:?}", filter.payload)
+        };
+        assert_eq!((filter.comparison, raw.decimal_text.as_str()), (op, "-5"), "{query}");
+    }
+    // The minutes of a duration are no minimum: the dash separates.
+    let plan = analyzer("en").analyze("walk 30 min - 5 km").unwrap();
+    let Some(StructuredFilterPayload::Quantity { raw, .. }) = plan.filters.last().map(|f| &f.payload) else {
+        panic!("{:?}", plan.filters)
+    };
+    assert_eq!(raw.decimal_text, "5");
+}
+
+/// Both bounds of a range that a word opened keep their spaced minus.
+#[test]
+fn both_bounds_of_an_opened_range_keep_the_spaced_minus() {
+    for (language, query) in [
+        ("en", "between - 10% and - 5%"),
+        ("en", "from - 10 meters to - 5 meters"),
+        ("es", "entre - 10% y - 5%"),
+        ("es", "desde - 10 kg hasta - 5 kg"),
+        ("nl", "tussen - 10% en - 5%"),
+        ("nl", "vanaf - 10 kg tot - 5 kg"),
+    ] {
+        let plan = analyzer(language).analyze(query).unwrap();
+        let amounts: Vec<&str> = plan
+            .filters
+            .iter()
+            .map(|filter| match &filter.payload {
+                StructuredFilterPayload::Quantity { raw, .. } => raw.decimal_text.as_str(),
+                other => panic!("{query}: {other:?}"),
+            })
+            .collect();
+        assert_eq!(amounts, ["-10", "-5"], "{query}");
+    }
+}
