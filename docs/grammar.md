@@ -306,7 +306,10 @@ where they choose a reading:
   july` are.
 - A year after a month and two days dates both days, with or without
   `from`: `from july 1st to 3rd 2027` and `july 1st to 3rd 2027` are 1 to
-  3 July 2027.
+  3 July 2027. After `from` that year has four digits or is spelled out:
+  two digits open a clock or a count, so `from july 1st to 3rd 10:30`
+  is 1 to 3 July and the clock 10:30, and the `20` of `from july 1st to
+  3rd 20 seats` stays with its seats.
 - In a query, `ago` is also the Spanish abbreviation of August, held by
   a day or a year beside it (`15 ago`, `ago 2025`). A digit a price
   sign has taken is no such day: `$5 ago` is a price and the English
@@ -1219,14 +1222,16 @@ where they choose a reading:
   `greater` the bound also stands before a following word: `3pm or later
   appointments`, `2018 and later reports` and `monday or later; notes`
   bound as `3pm or later` does alone, in a document and in a query, where
-  the filter has `comparison = "gte"` and no end. That bound yields only
+  the filter has `comparison = "gte"` and no end. That bound yields
   where its last word starts a temporal expression of its own: `later
   today`, `later` with `this`, `next` or `last` and a unit or weekday
   (`later this week`), `later in the week`, `later than` with a point and
   `greater than` with one. A head word alone keeps the bound (`3pm or
   later than expected`), and any other following day stays its own date
   (`3pm or later tomorrow`, `3pm or later Wednesday`), as after `or
-  earlier`. `at 6 or later appointments` bounds as `at 6 or later` does.
+  earlier`. It also yields before a word when a bound or a range in front
+  already ends with the point: `until 2018 or later growth` is `until
+  2018`. `at 6 or later appointments` bounds as `at 6 or later` does.
   `after` is a preposition before any word, so `or after` and `and after`
   bound only where the phrase ends: `2026 and after the merger` is the
   plain year, and `3pm or after 5pm` is `3pm` and `after 5pm`.
