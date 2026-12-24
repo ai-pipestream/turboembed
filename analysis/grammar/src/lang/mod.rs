@@ -255,6 +255,26 @@ pub fn half_starts_count(word: &str, rest: &str) -> bool {
     }
 }
 
+/// Whether `word`, a raw Spanish token, is an adjective that stands
+/// between a count and its noun (`buenas` in `las dos buenas personas`),
+/// so a query window shows the grammar the noun after it.
+pub fn spanish_count_adjective(word: &str) -> bool {
+    // Fold as the lexer does: a combining tilde makes `n` an `ñ`, and
+    // any other combining mark is dropped with its accent.
+    let mut folded = String::with_capacity(word.len());
+    for c in word.chars().flat_map(char::to_lowercase) {
+        match c {
+            '\u{303}' if folded.ends_with('n') => {
+                folded.pop();
+                folded.push('ñ');
+            }
+            '\u{300}'..='\u{36f}' => {}
+            c => folded.push(crate::engine::fold(c)),
+        }
+    }
+    es::time::is_count_adjective(&folded)
+}
+
 /// An unambiguous currency or a unit after an English count.
 pub(crate) fn english_count_unit(word: &str) -> bool {
     use en::unit::{AMBIG, CODE, CURW, DEG, NATION_ONLY, TIMEW, UWORD};

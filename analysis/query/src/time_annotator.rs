@@ -463,11 +463,12 @@ impl QueryTimeAnnotator {
             };
             // `Siguientes` already opens a time window. Its event can
             // start just outside the window in `siguientes a la cirugía`.
+            let hour_word = |i: usize| ["hora", "horas", "hrs", "hs"].iter().any(|unit| word(i, unit));
             let event_anchor = self.is_spanish
                 && (tok_lo..tok_hi).rev().take(3).any(|i| {
                     i > tok_lo
                         && (word(i, "siguiente") || word(i, "siguientes"))
-                        && (word(i - 1, "h") || word(i - 1, "hora") || word(i - 1, "horas"))
+                        && (word(i - 1, "h") || hour_word(i - 1))
                 });
             // A signed Spanish window is parsed a word past its end, and
             // a guarded `or earlier` / `or later` suffix lets the grammar
@@ -511,7 +512,7 @@ impl QueryTimeAnnotator {
                 && let Some(end) = signed_window_end(text, sub_text, starts, ends, tok_lo, tok_hi)
             {
                 end
-            } else if event_anchor || self.is_spanish && (word(tok_hi - 1, "hora") || word(tok_hi - 1, "horas")) {
+            } else if event_anchor || self.is_spanish && hour_word(tok_hi - 1) {
                 ends.get(tok_hi + 1).map_or(text.len(), |&end| end as usize)
             } else if !self.is_spanish
                 && byte_hi < text.len()

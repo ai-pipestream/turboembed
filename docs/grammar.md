@@ -303,6 +303,23 @@ where they choose a reading:
   (`to date him`, `to date night`) suppresses both the standalone node
   and its use inside a larger time expression. These lexical checks are
   conservative; they do not perform general syntactic tagging.
+- Two days and one month make one range of days whichever word joins
+  the month: `between the 1st and the 3rd in july` is 1 to 3 July, as
+  `between the 1st and the 3rd of july` and `from the 1st to the 3rd in
+  july` are.
+- A year after a month and two days dates both days, with or without
+  `from`: `from july 1st to 3rd 2027` and `july 1st to 3rd 2027` are 1 to
+  3 July 2027. After `from` that year has four digits or is spelled out:
+  two digits open a clock or a count, so `from july 1st to 3rd 10:30`
+  is 1 to 3 July and the clock 10:30, and the `20` of `from july 1st to
+  3rd 20 seats` stays with its seats.
+- In a query, `ago` is also the Spanish abbreviation of August, held by
+  a day or a year beside it (`15 ago`, `ago 2025`). A digit a price
+  sign has taken is no such day: `$5 ago` is a price and the English
+  word, with no August in an English profile.
+  The digits of a clock are no such day either: `hour ago 3pm` and
+  `hour ago 3:30` are an English `hour ago` and the clock, in every
+  profile.
 - Two descending days of the same month, such as `July 31 to 2`,
   `del 31 al 2 de julio` and `van 31 tot 2 juli`, produce no date
   filter. The selected range owns its endpoints and any attached year
@@ -326,7 +343,15 @@ where they choose a reading:
   `v2:30 hours` and `3:12/25/2024` keep their duration or date.
   `TimeAnnotator` version 8 marks this reading.
 - In Spanish, `a las 14 horas`, `a las 14 h` and `a las 14h` give the time of day
-  `T14`, for hours 0 to 23 after `a la` or `a las`. A Spanish query
+  `T14`, for hours 0 to 23 after `a la` or `a las`. The abbreviations
+  `hrs` and `hs` read as `horas` does: `a las 15 hrs` and `a las 15 hs`
+  are `T15`, in a range too (`desde las 9 hrs hasta las 15 hrs`), and a
+  count of hours stays a count with them wherever it does with `horas`
+  (`a las 15 hrs de la cirugía`, `dura 15 hs`). An hour and its minutes
+  joined by a period before one of these words is a clock, never a
+  decimal count of hours: `a las 15.30 horas`, `a las 15.30 hrs` and
+  `a las 15.30 h` are `T15:30`, while `dura 15.30 horas` and `a las 7.5
+  horas` stay lengths. A Spanish query
   keeps the abbreviation with the clock in `el martes a las 14 h` and
   `a las 14 h del martes`. Without a clock cue, `14h` is a duration in a
   query, as is `2h` in `a las 2h de la cirugía`. A line break or address separates the hour
@@ -518,6 +543,9 @@ where they choose a reading:
   `> 2026-07-14T15:00:00.123Z` is after 15:00:00. The TIMEX keeps
   the fraction and uses a dot as its separator. A fractional minute
   is truncated to whole seconds, so `2026-07-14T09:30,5Z` is 09:30:30.
+  A timestamp may write its separator as `t` and its UTC mark as `z`:
+  `2026-07-14t09:30:00z` is the same instant over the same bytes, and
+  its TIMEX is written `2026-07-14T09:30:00Z`.
   A counted length before the relation word moves the instant, as the
   same length before a date moves the day: `3 days before
   2026-07-14T15:00` is 2026-07-11T15:00, `2 hours after
@@ -1240,10 +1268,42 @@ where they choose a reading:
   filter with `comparison = "lte"` and no start. For `3pm or earlier`,
   the end is 54000 local seconds from midnight. For a dated clock, the
   end includes its date.
+- A point followed by `or later`, `and later`, `or after`, `and after`
+  or `and greater` sets an inclusive lower bound. With `later` and
+  `greater` the bound also stands before a following word: `3pm or later
+  appointments`, `2018 and later reports` and `monday or later; notes`
+  bound as `3pm or later` does alone, in a document and in a query, where
+  the filter has `comparison = "gte"` and no end. That bound yields
+  where its last word starts a temporal expression of its own: `later
+  today`, `later` with `this`, `next` or `last` and a unit or weekday
+  (`later this week`), `later in the week`, `later than` with a point and
+  `greater than` with one. A head word alone keeps the bound (`3pm or
+  later than expected`), and any other following day stays its own date
+  (`3pm or later tomorrow`, `3pm or later Wednesday`), as after `or
+  earlier`. It also yields before a word when a bound or a range in front
+  already ends with the point: `until 2018 or later growth` is `until
+  2018`. `at 6 or later appointments` bounds as `at 6 or later` does.
+  `after` is a preposition before any word, so `or after` and `and after`
+  bound only where the phrase ends: `2026 and after the merger` is the
+  plain year, and `3pm or after 5pm` is `3pm` and `after 5pm`.
+- In an English query a bare counted offset names the period it lands
+  in: with a reference of 2026-07-14, `3 months ago` selects April 2026,
+  `in 3 months` October 2026, `3 weeks ago` the week of June 22 and `in
+  2 years` the year 2028, as `last month` and `next week` select whole
+  periods. An offset counted from a named day lands on one day (`2 weeks
+  from today`, `3 months before friday`), and a bound on an offset is
+  bound at its day (`since 3 months ago` starts on 2026-04-14). The
+  document grammar marks the day the offset lands on in every case.
 - In Spanish queries, bare `mañana` selects all of tomorrow.
   The hour in `hoy a las dos` selects 02:00 to 03:00 today just as
   `hoy a las 2` does. In `hoy a las dos personas`, the number counts
   people and the filter covers the whole day.
+  A listed plural adjective before the noun leaves the count a count,
+  in a document and in a query: `hoy a las dos buenas personas`, `a las
+  tres primeras grandes ciudades`. A verb in that place starts a clause,
+  so `a las tres tienes personas` and `a las tres necesitas sillas` keep
+  their clock, and adjective forms that are also verb forms (`últimas`,
+  `cortas`, `varias`) are not listed.
   `Por la mañana` and `en la mañana` select 08:00 to 12:00 without
   a date, and `mañana por la mañana` selects those hours tomorrow.
   On their own, `la mañana`, `de la mañana`, `esa mañana` and `esa

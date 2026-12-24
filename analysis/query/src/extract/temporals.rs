@@ -258,7 +258,7 @@ pub(super) fn extract_temporals(doc: &Document, pairs: &[super::day_pairs::Refus
             // when a malformed fractional tail prevents resolution.
             if raw_span.end - raw_span.start == 10
                 && turbo_analysis_layers::Date::parse(&doc.text(view)[raw_span.range()]).is_some()
-                && let Some(tail) = doc.text(view)[raw_span.end as usize..].strip_prefix('T')
+                && let Some(tail) = doc.text(view)[raw_span.end as usize..].strip_prefix(['T', 't'])
                 && tail.strip_prefix(':').unwrap_or(tail).starts_with(|c: char| c.is_ascii_digit())
             {
                 continue;
@@ -354,15 +354,18 @@ pub(super) fn extract_temporals(doc: &Document, pairs: &[super::day_pairs::Refus
                 let dated = matches!(m.kind, TimeKind::Date | TimeKind::DateTime);
                 // A Spanish clock cue distinguishes `a las 14h` from the
                 // English duration on the same bytes. Keep bare `14h` a duration.
+                // `hrs` is an English unit too: the Spanish clock of `a las
+                // 15 hrs` stands over the English length on the same bytes.
                 let clock = time_key.name == ES_TIMES
                     && m.kind == TimeKind::Time
-                    && crate::spanish_clock::joined_hour(&surface)
-                    && doc.get::<Tokens>().filter(|t| t.spans.view() == view).is_some_and(|tokens| {
-                        let (starts, ends) = tokens.spans.columns();
-                        starts
-                            .binary_search(&raw_span.start)
-                            .is_ok_and(|i| crate::spanish_clock::hour_abbreviation(doc.text(view), starts, ends, i))
-                    });
+                    && (surface.get(surface.len().saturating_sub(4)..).is_some_and(|w| w.eq_ignore_ascii_case(" hrs"))
+                        || crate::spanish_clock::joined_hour(&surface)
+                            && doc.get::<Tokens>().filter(|t| t.spans.view() == view).is_some_and(|tokens| {
+                                let (starts, ends) = tokens.spans.columns();
+                                starts.binary_search(&raw_span.start).is_ok_and(|i| {
+                                    crate::spanish_clock::hour_abbreviation(doc.text(view), starts, ends, i)
+                                })
+                            }));
                 let priority = if clock || (dutch && dated && m.start.is_some()) { 0 } else { 2 };
                 let filter = TemporalFilter {
                     start_epoch_seconds,
