@@ -272,10 +272,22 @@ for job in lint gate-tests; do
     exit 1
   fi
 done
+# The lint job runs its checks through scripts/lane-lint.sh, as a machine
+# does (docs/ci-shortcuts.md); the tree suites run there, once.
 tree='-p turbo-bench -p turbo-pins --test tree'
-[[ $(grep -Fc -- "$tree" "$workflow") == 1 ]]
-job_body lint | grep -F 'scripts/test-in-scratch.sh' | grep -F -- "$tree" >/dev/null
-job_body lint | grep -F 'rmdir "$TEST_SCRATCH"' >/dev/null
+lane_lint="$(dirname "$0")/lane-lint.sh"
+job_body lint | grep -Fx '        run: scripts/lane-lint.sh' >/dev/null
+[[ $(cat "$workflow" "$lane_lint" | grep -Fc -- "$tree") == 1 ]]
+grep -F 'scripts/test-in-scratch.sh' "$lane_lint" | grep -F -- "$tree" >/dev/null
+grep -Fx 'rmdir "$TEST_SCRATCH"' "$lane_lint" >/dev/null
+# A machine has no workflow `env:`, so each lane script a machine runs sets
+# every variable of it itself, and a warning fails there as it does in CI.
+workflow_env=$(awk '/^env:$/ {on = 1; next} on && /^[^ #]/ {exit} on && /^  [A-Z_]+:/ {sub(/^  /, ""); sub(/: /, "="); gsub(/"/, ""); print}' "$workflow")
+[[ $workflow_env == $'CARGO_TERM_COLOR=always\nRUSTFLAGS=-D warnings\nCARGO_PROFILE_DEV_DEBUG=0' ]]
+for lane in lint gate-tests; do
+  grep -Fx "export RUSTFLAGS='-D warnings' CARGO_PROFILE_DEV_DEBUG=0" "$(dirname "$0")/lane-$lane.sh" >/dev/null
+  grep -Fx 'unset CARGO_ENCODED_RUSTFLAGS' "$(dirname "$0")/lane-$lane.sh" >/dev/null
+done
 
 # proto and backends-linux go to TURBO_CI_LINUX_FULL off pull requests, and
 # that image's CUDA toolkit is the one backends-linux builds against.

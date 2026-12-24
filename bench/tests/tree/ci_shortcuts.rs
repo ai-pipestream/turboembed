@@ -7,7 +7,11 @@
 //!   event, the base or another job, and it is one job named by its id
 //!   (no matrix, no `name:`), so the jobs API lists it under that name;
 //! - every listed lane skips on the reused list and needs the shortcuts
-//!   job, no unlisted lane reads the list, and check needs them all.
+//!   job, no unlisted lane reads the list, and check needs them all;
+//! - a lane a machine may run (`machine`) is reusable, and its job is
+//!   setup actions and one step, `scripts/lane-<id>.sh`, so what a machine
+//!   runs is what CI runs. The scripts that lane script names are held to
+//!   the same rules as the job's own.
 
 use std::collections::BTreeMap;
 
@@ -26,6 +30,9 @@ const EVENT_TEXT: &[&str] = &[
     "needs.",
 ];
 const SAVE_IF: &str = "save-if: ${{ github.ref == 'refs/heads/main' }}";
+/// The actions a lane a machine may run uses to set up: they install
+/// tools and restore caches, and run nothing of the lane.
+const SETUP: &[&str] = &["actions/checkout@", "dtolnay/rust-toolchain@", "Swatinem/rust-cache@", "astral-sh/setup-uv@"];
 
 /// One job of the workflow: its id, its job-level keys and all its lines.
 struct Job<'a> {
@@ -168,7 +175,13 @@ fn findings(workflow: &str, config: &serde_json::Value, read: &dyn Fn(&str) -> O
                     found.push(format!("{id}: reads {text}: {trimmed}"));
                 }
             }
-            for path in named_paths(trimmed) {
+            let mut paths = named_paths(trimmed);
+            let mut seen = Vec::new();
+            while let Some(path) = paths.pop() {
+                if seen.contains(&path) {
+                    continue;
+                }
+                seen.push(path.clone());
                 let body = read(&path).or_else(|| read(&format!("{path}/action.yml")));
                 let Some(body) = body else {
                     found.push(format!("{id}: names {path}, which is not a committed file"));
@@ -179,6 +192,53 @@ fn findings(workflow: &str, config: &serde_json::Value, read: &dyn Fn(&str) -> O
                         found.push(format!("{id}: {path} reads {text}"));
                     }
                 }
+                if path.starts_with("scripts/lane-") {
+                    let code = body.lines().filter(|l| !l.trim_start().starts_with('#'));
+                    paths.extend(code.flat_map(named_paths));
+                }
+            }
+        }
+    }
+    found.extend(machine_findings(&jobs, config));
+    found
+}
+
+/// The rules for the lanes a machine may run (docs/ci-shortcuts.md).
+fn machine_findings(jobs: &[Job], config: &serde_json::Value) -> Vec<String> {
+    let mut found = Vec::new();
+    let reusable = list(config, "reusable");
+    let machine = list(config, "machine");
+    if !config["machine_platform"].as_str().is_some_and(|p| !p.is_empty()) {
+        found.push("ci-shortcuts.json: machine_platform is missing".into());
+    }
+    let devices = config["devices"].as_object();
+    let patterns_ok = |v: &serde_json::Value| {
+        v.as_array().is_some_and(|a| !a.is_empty() && a.iter().all(|p| p.as_str().is_some_and(|p| p.starts_with('^'))))
+    };
+    if !devices.is_some_and(|d| !d.is_empty() && d.values().all(patterns_ok)) {
+        found.push("ci-shortcuts.json: devices must map each device to anchored path patterns".into());
+    }
+    for &id in &machine {
+        if !reusable.contains(&id) {
+            found.push(format!("{id}: a machine may run it but it is not reusable"));
+        }
+        let Some(job) = jobs.iter().find(|j| j.id == id) else { continue };
+        let steps: Vec<&str> = job
+            .lines
+            .iter()
+            .skip_while(|line| **line != "    steps:")
+            .skip(1)
+            .map(|line| line.trim())
+            .filter(|line| line.starts_with("- uses:") || line.starts_with("- run:") || line.starts_with("run:"))
+            .collect();
+        let lane = format!("run: scripts/lane-{id}.sh");
+        let runs: Vec<&&str> = steps.iter().filter(|s| s.trim_start_matches("- ").starts_with("run:")).collect();
+        if runs.len() != 1 || runs[0].trim_start_matches("- ") != lane {
+            found.push(format!("{id}: a machine may run it, so its one run step must be `{lane}`"));
+        }
+        for step in steps.iter().filter_map(|s| s.strip_prefix("- uses:")) {
+            if !SETUP.iter().any(|a| step.trim().starts_with(a)) {
+                found.push(format!("{id}: a machine may run it, so it may not use {}", step.trim()));
             }
         }
     }
@@ -210,7 +270,7 @@ const SAMPLE: &str = "jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: scripts/clean.sh
+      - run: scripts/lane-lint.sh
   linux:
     needs: [changes, shortcuts]
     if: >-
@@ -225,14 +285,20 @@ const SAMPLE: &str = "jobs:
 ";
 
 fn sample(workflow: &str, reusable: &[&str], scripts: &[(&str, &str)]) -> Vec<String> {
-    let config = serde_json::json!({ "reusable": reusable });
+    let devices = serde_json::json!({ "cuda": ["^core/cuda/"] });
+    let machine: Vec<&str> = reusable.iter().copied().filter(|l| *l == "lint").collect();
+    let config = serde_json::json!({ "reusable": reusable, "machine": machine,
+        "machine_platform": "Linux x86_64", "devices": devices });
     let scripts: Vec<(String, String)> = scripts.iter().map(|(p, b)| (p.to_string(), b.to_string())).collect();
     findings(workflow, &config, &move |path| scripts.iter().find(|(p, _)| p == path).map(|(_, b)| b.clone()))
 }
 
 #[test]
 fn the_shortcut_rules_fire_on_each_unsafe_change() {
-    let clean = [("scripts/clean.sh", "cargo test\n")];
+    let clean = [
+        ("scripts/lane-lint.sh", "# calls scripts/old.sh no more\nscripts/clean.sh\n"),
+        ("scripts/clean.sh", "cargo test\n"),
+    ];
     let both = ["lint", "linux"];
     assert_eq!(sample(SAMPLE, &both, &clean), Vec::<String>::new());
     let has = |found: Vec<String>, text: &str| {
@@ -244,17 +310,46 @@ fn the_shortcut_rules_fire_on_each_unsafe_change() {
     );
     has(sample(&alternate_ref, &both, &clean), "lint: first step must check out the workflow commit");
     // A reusable lane whose step reads the event or another job.
-    let event = SAMPLE.replace("- run: scripts/clean.sh", "- run: echo ${{ github.event_name }}");
+    let event = SAMPLE.replace("- run: scripts/lane-lint.sh", "- run: echo ${{ github.event_name }}");
     has(sample(&event, &both, &clean), "lint: reads github.event");
-    let other = SAMPLE.replace("- run: scripts/clean.sh", "- run: echo ${{ needs.changes.outputs.lanes }}");
+    let other = SAMPLE.replace("- run: scripts/lane-lint.sh", "- run: echo ${{ needs.changes.outputs.lanes }}");
     has(sample(&other, &both, &clean), "lint: reads needs.");
     // The job-level if: may read other jobs; a step's may not.
     let step_if = SAMPLE
         .replace("      - run: cargo clippy", "      - if: needs.changes.outputs.linux\n        run: cargo clippy");
     has(sample(&step_if, &both, &clean), "linux: reads needs.");
     // A script it calls that reads the event or the base.
-    has(sample(SAMPLE, &both, &[("scripts/clean.sh", "git diff origin/main\n")]), "reads origin/");
-    has(sample(SAMPLE, &both, &[("scripts/clean.sh", "echo $GITHUB_EVENT_NAME\n")]), "GITHUB_EVENT");
+    // A script it calls, or one its lane script calls, that reads the event or the base.
+    let calls = ("scripts/lane-lint.sh", "scripts/clean.sh\n");
+    has(
+        sample(SAMPLE, &both, &[calls, ("scripts/clean.sh", "git diff origin/main\n")]),
+        "scripts/clean.sh reads origin/",
+    );
+    has(sample(SAMPLE, &both, &[calls, ("scripts/clean.sh", "echo $GITHUB_EVENT_NAME\n")]), "GITHUB_EVENT");
+    has(
+        sample(SAMPLE, &both, &[("scripts/lane-lint.sh", "echo $GITHUB_EVENT_NAME\n")]),
+        "lane-lint.sh reads GITHUB_EVENT",
+    );
+    // A lane a machine may run does more than its lane script.
+    let machine = "a machine may run it, so its one run step must be `run: scripts/lane-lint.sh`";
+    let extra = SAMPLE
+        .replace("      - run: scripts/lane-lint.sh\n", "      - run: scripts/lane-lint.sh\n      - run: cargo test\n");
+    has(sample(&extra, &both, &clean), machine);
+    let multi = SAMPLE.replace(
+        "      - run: scripts/lane-lint.sh\n",
+        "      - name: lane\n        run: |\n          scripts/lane-lint.sh\n",
+    );
+    has(sample(&multi, &both, &clean), machine);
+    let action = SAMPLE.replace(
+        "      - run: scripts/lane-lint.sh\n",
+        "      - uses: ./.github/actions/tests\n      - run: scripts/lane-lint.sh\n",
+    );
+    has(sample(&action, &both, &clean), "may not use ./.github/actions/tests");
+    let config = serde_json::json!({ "reusable": ["linux"], "machine": ["lint"], "devices": { "cuda": ["core/"] } });
+    let found = findings(SAMPLE, &config, &|_| Some(String::new()));
+    has(found.clone(), "lint: a machine may run it but it is not reusable");
+    has(found.clone(), "machine_platform is missing");
+    has(found, "devices must map each device to anchored path patterns");
     has(sample(SAMPLE, &both, &[]), "not a committed file");
     // A lane that does not skip on the list, or is listed without a job.
     let no_skip = SAMPLE.replace("!contains(fromJSON(needs.shortcuts.outputs.reused || '[]'), 'lint')", "true");
