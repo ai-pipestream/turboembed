@@ -77,16 +77,6 @@ pub(crate) const SHIFT_LENGTH: Dim = Dim(NUMBER_DIMS + 44);
 pub(crate) const ROMAN: Dim = Dim(NUMBER_DIMS + 45);
 const DIMS: u16 = NUMBER_DIMS + 46;
 
-/// Spanish relation words that bound an extended timestamp, which
-/// [`crate::time::iso`] reads outside the chart: `antes de`, also
-/// written `antes del`, as the chart's `moded_antes` reads it before a
-/// point (#4730). A `no` before the phrase leaves the timestamp
-/// unsigned.
-pub(crate) static ISO_RELATIONS: &[(&[&str], turbo_analysis_layers::Relation)] = &[
-    (&["antes", "de"], turbo_analysis_layers::Relation::Before),
-    (&["antes", "del"], turbo_analysis_layers::Relation::Before),
-];
-
 /// The dims whose values are times.
 const TIME_OUTPUT: [Dim; 17] =
     [BARE, CLOCK, PARTD, DATE, HOL, MONTHD, PERIOD, DT, DTP, DUR, TRANGE, RANGE, SET, MODED, WD, DOM, MD];
@@ -178,7 +168,7 @@ impl Grammar for SpanishTimes {
     }
 
     fn iso_relations(&self) -> &'static [(&'static [&'static str], turbo_analysis_layers::Relation)] {
-        ISO_RELATIONS
+        range::ISO_RELATIONS
     }
 
     fn iso_move_units(&self) -> &'static [(&'static str, i64)] {
@@ -232,21 +222,6 @@ pub(super) fn counted_noun_at(ctx: &Ctx<'_>, hour: usize, noun: usize) -> bool {
     }
 }
 
-/// Whether the match ends in a bare hour after its article: `las 2`, `la
-/// una`. A written clock (`15:00`, `14.45`, `15h`, `3 pm`, `3 de la
-/// tarde`) or a date ends in something else, and a noun after one of
-/// those does not take it back.
-fn ends_in_bare_hour(ctx: &Ctx<'_>) -> bool {
-    let Some(i) = ctx.end.checked_sub(1).filter(|&i| i >= 1) else { return false };
-    let raw = ctx.raw(i);
-    let hour = match ctx.lexeme(i).kind {
-        Kind::Numeral => raw.len() <= 2 && raw.bytes().all(|b| b.is_ascii_digit()),
-        Kind::Word => SPANISH_TIMES.lexicon().lookup(ctx.word(i)).iter().any(|e| e.dim.0 < NUMBER_DIMS),
-        _ => false,
-    };
-    hour && matches!(ctx.word(i - 1), "la" | "las")
-}
-
 fn por_favor(ctx: &Ctx<'_>, noun: usize) -> bool {
     noun + 1 < ctx.lexed.len() && ctx.word(noun) == "por" && ctx.word(noun + 1) == "favor"
 }
@@ -279,7 +254,7 @@ pub(super) fn percent_at(ctx: &Ctx<'_>, at: usize) -> bool {
 /// when nothing counts it: `hoy a las dos`, not `hoy a las dos personas`
 /// or `hoy a las 3 por ciento`.
 fn bare_hour_stands(ctx: &Ctx<'_>) -> bool {
-    if !ends_in_bare_hour(ctx) {
+    if !clock::ends_in_bare_hour(ctx) {
         return true;
     }
     let Some(noun) = ctx.after() else { return true };
