@@ -169,6 +169,12 @@ changing the trainer. Documents come in as a `Document` (through
 | `Categories`, `Language`, `DocumentDate` | domain category, BCP 47 tag, first/last seen dates | domain scoping, language-tagged labels, and trend timestamps |
 | `Keywords` (`turbo:keywords`), glossary misses | YAKE / TextRank salience and document frequency | candidate selection and cluster salience ranking |
 
+The store reads the default instance of each layer. `Words`, coreference
+chains, and relation or abbreviation edges under the default name that index
+another instance of their layer (the tokens of a second tokenization, a gold
+entity layer) are left out: their indices are not indices into the default
+layers.
+
 `PiiFilterConfig` is enabled by default: spans overlapping `turbo:pii` mentions
 that were not exempted by an existing `PiiCandidates` allow rule are never
 saved as candidate terms or context sentences. Opting out a specific PII kind

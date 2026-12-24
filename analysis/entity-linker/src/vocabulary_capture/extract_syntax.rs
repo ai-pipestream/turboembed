@@ -10,6 +10,8 @@ use turbo_analysis_layers::{
     Dependencies, Lemmas, PosTags, Terms, Tokens, WordDependencies, WordLemmas, WordPosTags, Words,
 };
 
+use crate::ontology::occurrences::words_of_default_tokens;
+
 use super::extract_doc::DocIngestContext;
 use super::extract_relations::{
     extract_abbreviations, extract_coreference_variants, extract_relation_edges, record_symmetric_variant,
@@ -70,7 +72,8 @@ impl<'a> SyntaxTable<'a> {
         let Some(tokens) = doc.get_key(&Key::<Tokens>::DEFAULT).filter(|t| t.spans.view() == view_id) else {
             return Self::default();
         };
-        if let Some(words) = doc.get_key(&Key::<Words>::DEFAULT)
+        if let Some(words) =
+            doc.get_key(&Key::<Words>::DEFAULT).filter(|words| words_of_default_tokens(doc, words, tokens, text))
             && let Some(wpos) = doc.get_key(&Key::<WordPosTags>::DEFAULT).filter(|p| p.len() == words.len())
         {
             return Self::from_word_layers(doc, tokens, words, wpos, text);

@@ -7,6 +7,7 @@ use turbo_analysis_layers::{
 };
 use turbo_coref::{MentionKind, Mentions};
 
+use crate::ontology::occurrences::indexes_default;
 use crate::similarity::fold_alias;
 
 use super::extract_doc::DocIngestContext;
@@ -35,7 +36,11 @@ pub(super) fn extract_abbreviations(
     let Some(abbrevs) = doc.get_key(&Key::<Abbreviations>::DEFAULT).filter(|a| a.spans.view() == view_id) else {
         return;
     };
-    let Some(links) = doc.get_key(&Key::<Edges<Abbreviations, Abbreviations>>::DEFAULT) else {
+    let key = Key::<Edges<Abbreviations, Abbreviations>>::DEFAULT;
+    let Some(links) = doc
+        .get_key(&key)
+        .filter(|l| indexes_default::<Abbreviations>(doc, key.id(), &[l.from_key.id(), l.to_key.id()]))
+    else {
         return;
     };
     for i in 0..abbrevs.len() {
@@ -60,10 +65,9 @@ pub(super) fn extract_coreference_variants(
     doc: &Document,
     view_id: ViewId,
 ) {
-    if let (Some(mentions), Some(groups)) = (
-        doc.get_key(&Key::<Mentions>::DEFAULT).filter(|m| m.spans.view() == view_id),
-        doc.get_key(&Key::<Groups<Mentions>>::DEFAULT),
-    ) {
+    if let (Some(mentions), Some(groups)) =
+        (doc.get_key(&Key::<Mentions>::DEFAULT).filter(|m| m.spans.view() == view_id), default_groups::<Mentions>(doc))
+    {
         for group_idx in 0..groups.len() {
             let mut valid: Vec<(Span, &str)> = Vec::new();
             for &m_ix in groups.get(Ix::new(group_idx as u32)) {
@@ -81,10 +85,9 @@ pub(super) fn extract_coreference_variants(
         }
     }
 
-    if let (Some(entities), Some(groups)) = (
-        doc.get_key(&Key::<Entities>::DEFAULT).filter(|e| e.spans.view() == view_id),
-        doc.get_key(&Key::<Groups<Entities>>::DEFAULT),
-    ) {
+    if let (Some(entities), Some(groups)) =
+        (doc.get_key(&Key::<Entities>::DEFAULT).filter(|e| e.spans.view() == view_id), default_groups::<Entities>(doc))
+    {
         for group_idx in 0..groups.len() {
             let mut valid: Vec<(Span, &str)> = Vec::new();
             for &e_ix in groups.get(Ix::new(group_idx as u32)) {
@@ -99,6 +102,12 @@ pub(super) fn extract_coreference_variants(
             link_chain_members(store, ctx, &valid);
         }
     }
+}
+
+/// The default chains over `L`, when they are chains over its default instance.
+fn default_groups<L: Layer>(doc: &Document) -> Option<&Groups<L>> {
+    let key = Key::<Groups<L>>::DEFAULT;
+    doc.get_key(&key).filter(|groups| indexes_default::<L>(doc, key.id(), &[groups.of_key.id()]))
 }
 
 fn link_chain_members(store: &mut VocabularyEvidenceStore, ctx: &DocIngestContext<'_>, members: &[(Span, &str)]) {
@@ -121,7 +130,10 @@ pub(super) fn extract_relation_edges(
 ) {
     if let (Some(entities), Some(edges)) = (
         doc.get_key(&Key::<Entities>::DEFAULT).filter(|e| e.spans.view() == view_id),
-        doc.get_key(&Key::<Edges<Entities, Entities>>::DEFAULT),
+        doc.get_key(&Key::<Edges<Entities, Entities>>::DEFAULT).filter(|e| {
+            let key = Key::<Edges<Entities, Entities>>::DEFAULT.id();
+            indexes_default::<Entities>(doc, key, &[e.from_key.id(), e.to_key.id()])
+        }),
     ) {
         for r in 0..edges.from.len() {
             let (from, to) = (edges.from[r], edges.to[r]);

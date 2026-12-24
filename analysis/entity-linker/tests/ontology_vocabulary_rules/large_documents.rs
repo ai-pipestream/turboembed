@@ -62,6 +62,26 @@ impl Columns {
         self.text.push(' ');
         sentence
     }
+
+    /// The document of these columns: its sentences, tokens, tags and parse.
+    fn document(self, sentences: Spans<Sentences>) -> Document {
+        let mut doc = Document::new(self.text);
+        let mut spans = Spans::<Tokens>::new(ViewId::SOURCE);
+        for &token in &self.tokens {
+            spans.push(token);
+        }
+        doc.add(&Key::DEFAULT, Sentences { spans: sentences }, Provenance::by("test:sentences")).unwrap();
+        doc.add(&Key::DEFAULT, Tokens { spans, sentence: None }, Provenance::by("test:tokens")).unwrap();
+        let on_tokens = |annotator: &'static str| {
+            let tokens = Key::<Tokens>::DEFAULT.id();
+            Provenance { reads: vec![tokens], on: vec![tokens], ..Provenance::by(annotator) }
+        };
+        doc.add(&Key::DEFAULT, PosTags { tagset: self.upos, tags: self.tags, prob: None }, on_tokens("test:pos"))
+            .unwrap();
+        let dependencies = Dependencies::<Tokens> { head: self.heads, relation: self.relations, relations: self.ud };
+        doc.add(&Key::DEFAULT, dependencies, on_tokens("test:dependencies")).unwrap();
+        doc
+    }
 }
 
 /// `pairs` times `Busbar7 is a copper conductor. Ask ops7@example.com today.`, with every layer the
@@ -117,22 +137,7 @@ fn parsed_document(pairs: usize) -> Document {
         });
     }
 
-    let mut doc = Document::new(columns.text);
-    let mut spans = Spans::<Tokens>::new(ViewId::SOURCE);
-    for &token in &columns.tokens {
-        spans.push(token);
-    }
-    doc.add(&Key::DEFAULT, Sentences { spans: sentences }, Provenance::by("test:sentences")).unwrap();
-    doc.add(&Key::DEFAULT, Tokens { spans, sentence: None }, Provenance::by("test:tokens")).unwrap();
-    let on_tokens = |annotator: &'static str| {
-        let tokens = Key::<Tokens>::DEFAULT.id();
-        Provenance { reads: vec![tokens], on: vec![tokens], ..Provenance::by(annotator) }
-    };
-    doc.add(&Key::DEFAULT, PosTags { tagset: columns.upos, tags: columns.tags, prob: None }, on_tokens("test:pos"))
-        .unwrap();
-    let dependencies =
-        Dependencies::<Tokens> { head: columns.heads, relation: columns.relations, relations: columns.ud };
-    doc.add(&Key::DEFAULT, dependencies, on_tokens("test:dependencies")).unwrap();
+    let mut doc = columns.document(sentences);
     doc.add(&Key::DEFAULT, chunks, Provenance::by("test:chunks")).unwrap();
     doc.add(&Key::DEFAULT, keywords, Provenance::by("test:keywords")).unwrap();
     doc.add(&Key::DEFAULT, glossed, Provenance::by("test:glossary")).unwrap();
@@ -173,6 +178,38 @@ fn a_long_parsed_document_is_recorded_without_rescanning_it_per_token() {
     );
     assert!(!store.snapshot().entries.iter().any(|(key, _)| key.folded_surface.contains("example.com")));
     assert!(took < DEADLINE, "8 x {pairs} tokens took {took:?}");
+}
+
+#[test]
+fn a_long_parsed_document_with_no_chunk_layer_has_its_chunks_read_off_the_parse_once() {
+    // `Busbar7 converts voltage.` with tags and a parse, and no `PhraseChunks`
+    // layer: the noun chunks are derived from the parse.
+    let sentences = 120_000;
+    let mut columns = Columns::new();
+    let mut spans = Spans::<Sentences>::new(ViewId::SOURCE);
+    for i in 0..sentences {
+        let busbar = format!("Busbar{i}");
+        let rows = [
+            (busbar.as_str(), "NOUN", Some(1), "nsubj"),
+            ("converts", "VERB", None, "root"),
+            ("voltage", "NOUN", Some(1), "obj"),
+        ];
+        spans.push(columns.sentence(&rows));
+    }
+    let doc = columns.document(spans);
+    let mut store = VocabularyEvidenceStore::with_default_pii_filter();
+
+    let started = Instant::now();
+    store.ingest_document("long", &doc).unwrap();
+    let took = started.elapsed();
+
+    for subject in ["busbar0".to_owned(), format!("busbar{}", sentences - 1)] {
+        let entry = store.get(&TermEvidenceKey::new(subject.as_str(), "en")).expect("each subject is a noun chunk");
+        assert_eq!(entry.term_count, 1, "{subject}");
+    }
+    let object = store.get(&TermEvidenceKey::new("voltage", "en")).expect("the object is a noun chunk");
+    assert_eq!(object.term_count, sentences as u64);
+    assert!(took < DEADLINE, "3 x {sentences} tokens took {took:?}");
 }
 
 /// Wire syntax columns for `words`, all nouns, with the given heads and relations.

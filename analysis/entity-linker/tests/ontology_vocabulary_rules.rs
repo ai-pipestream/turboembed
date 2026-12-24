@@ -6,6 +6,8 @@
 mod common;
 #[path = "ontology_vocabulary_rules/large_documents.rs"]
 mod large_documents;
+#[path = "ontology_vocabulary_rules/named_layers.rs"]
+mod named_layers;
 #[path = "ontology_vocabulary_rules/regressions.rs"]
 mod regressions;
 #[path = "ontology_vocabulary_rules/round2_regressions.rs"]

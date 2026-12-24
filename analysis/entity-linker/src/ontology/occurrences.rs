@@ -14,6 +14,24 @@ use turbo_phrase_chunker::{ChunkKind, DependencyChunker, PatternChunker, TokenTa
 
 use crate::context::MentionContexts;
 
+/// Whether the default `layer` indexes the default instance of `L`: by each
+/// key it names (`named`), and by what the document recorded when the layer
+/// was added. A step that read another instance (`turbo:tokens@gold`) writes
+/// indices into that one, under a default key as well, and they are no
+/// indices into the default instance.
+pub(crate) fn indexes_default<L: Layer>(doc: &Document, layer: KeyId, named: &[KeyId]) -> bool {
+    let target = Key::<L>::DEFAULT.id();
+    named.iter().all(|&key| key == target) && doc.made_on(layer).contains(&target)
+}
+
+/// Whether the default words are the words of `tokens`, the default
+/// tokenization. A document can hold a second tokenization under another
+/// name with the default words on it.
+pub(crate) fn words_of_default_tokens(doc: &Document, words: &Words, tokens: &Tokens, text: &str) -> bool {
+    indexes_default::<Tokens>(doc, Key::<Words>::DEFAULT.id(), &[words.tokens_key.id()])
+        && words.check_against(text, tokens).is_ok()
+}
+
 /// Chooses which document occurrence families [`super::ConceptTagger`] links.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct ConceptInputSelection {
@@ -341,6 +359,7 @@ fn collect_noun_chunks<'a>(
         doc.get_key(&Key::<WordPosTags>::DEFAULT),
     ) && tokens.spans.view() == vid
         && words.len() == wpos.len()
+        && words_of_default_tokens(doc, words, tokens, text)
     {
         push_read(reads, Key::<Tokens>::DEFAULT.id());
         push_read(reads, Key::<Words>::DEFAULT.id());
