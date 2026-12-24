@@ -19,7 +19,7 @@ mod nfc;
 mod split;
 #[cfg(test)]
 use split::{Class, class};
-pub use split::{LLAMA3, QWEN2, split, split_digits};
+pub use split::{LLAMA3, O200K, QWEN2, split, split_cased, split_digits, split_regex};
 
 type Merges = HashMap<u64, (u32, u32), BuildHasherDefault<Fx>>;
 
@@ -268,8 +268,8 @@ fn check_normalizer(file: &str, n: &Value, nfc: bool) -> Result<()> {
 /// ByteLevel that splits nothing, which never puts a space in front.
 fn check_pre_tokenizer(file: &str, pre: &Value, m: &manifest::Bpe) -> Result<()> {
     let disagree = |what: &str| invalid(format!("{file}: {what} is not what manifest.json says"));
-    let byte_level = match m.pattern {
-        manifest::BpePattern::Gpt2 => {
+    let byte_level = match split_regex(m.pattern) {
+        None => {
             if pre["type"] != "ByteLevel" || !pre["use_regex"].as_bool().unwrap_or(true) {
                 return Err(invalid(format!(
                     "{file}: pre_tokenizer is {}: manifest.json says ByteLevel with GPT-2's pattern",
@@ -278,8 +278,7 @@ fn check_pre_tokenizer(file: &str, pre: &Value, m: &manifest::Bpe) -> Result<()>
             }
             pre
         }
-        p => {
-            let want = if p == manifest::BpePattern::Llama3 { LLAMA3 } else { QWEN2 };
+        Some(want) => {
             let steps = pre["pretokenizers"].as_array().map(Vec::as_slice).unwrap_or_default();
             let [split, byte_level] = steps else {
                 return Err(invalid(format!(
