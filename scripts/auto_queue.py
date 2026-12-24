@@ -38,7 +38,9 @@ dashes and underscores in it are ignored (`Level Zero` is `levelzero`). A
 PASS without a SPEED line does not count. `DEVICE RUN: FAIL (levelzero)`
 needs none. One comment may report several devices for one COMMIT, and a
 DEVICE RUN line may name its own commit (`DEVICE RUN: PASS (cuda) at <sha>`).
-The latest report for a device decides. A report holds at a newer head only
+The latest report for a device decides: a FAIL counts from its last edit, a
+PASS from its creation, as the approval gate counts a BLOCK and a PASS. A
+report holds at a newer head only
 when every commit after the one it names is a clean merge of main: a commit
 that changes only tests still changes what the device ran.
 
@@ -157,21 +159,29 @@ def merges_only(git: gate.Git, named: str, head: str, main: str) -> bool:
 
 
 def device_reasons(needed: list[str], head: str, events: list[dict], commit_shas: list[str], git: gate.Git) -> list[str]:
-    """What keeps the device runs from covering `head`; empty when they do."""
-    latest: dict[str, tuple[str, str]] = {}
-    tip: list[str] = []
+    """What keeps the device runs from covering `head`; empty when they do.
+    Reports are ordered as the approval gate orders verdicts: a FAIL is as
+    late as its last edit, a PASS only as late as its creation, so an edited
+    old PASS cannot pass a newer FAIL, and a report edited to FAIL is newer
+    than every PASS posted before the edit."""
+    reports = []
     for e in events:
         for kind, device, sha in parse_device_runs(e["body"]):
-            if device not in needed:
+            if device in needed:
+                when = e["edited"] if kind == "FAIL" else e["created"]
+                reports.append((when, e["created"], e["id"], kind, device, sha))
+    reports.sort(key=lambda r: r[:3])
+    latest: dict[str, tuple[str, str]] = {}
+    tip: list[str] = []
+    for _when, _created, _id, kind, device, sha in reports:
+        if sha != head:
+            if sha not in commit_shas:
                 continue
-            if sha != head:
-                if sha not in commit_shas:
-                    continue
-                if not tip:
-                    tip.append(gate.main_sha())
-                if not merges_only(git, sha, head, tip[0]):
-                    continue
-            latest[device] = (kind, sha)
+            if not tip:
+                tip.append(gate.main_sha())
+            if not merges_only(git, sha, head, tip[0]):
+                continue
+        latest[device] = (kind, sha)
     reasons = []
     for device in needed:
         kind, sha = latest.get(device, ("", ""))

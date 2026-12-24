@@ -127,9 +127,9 @@ def tearDownModule():
             os.environ[k] = v
 
 
-def comment(body: str, cid: int, at: str = "", assoc: str = "MEMBER", login: str = "krickert") -> dict:
+def comment(body: str, cid: int, at: str = "", assoc: str = "MEMBER", login: str = "krickert", edited: str = "") -> dict:
     at = at or f"2026-12-14T10:{cid:02d}:00Z"
-    return {"id": cid, "body": body, "created_at": at, "updated_at": at, "author_association": assoc,
+    return {"id": cid, "body": body, "created_at": at, "updated_at": edited or at, "author_association": assoc,
             "user": {"login": login, "type": "User"}}
 
 
@@ -433,6 +433,31 @@ class DeviceTests(Base):
         self.assertEqual(self.evaluate()["reasons"], [f"levelzero device run failed at {HEAD[:9]}"])
         late_pass = [device_run("levelzero", 3, kind="FAIL"), device_run("levelzero", 4)]
         serve_pr(files=self.LZ, comments=TWO_PASSES + late_pass)
+        self.assertTrue(self.evaluate()["ready"])
+
+    def test_a_report_edited_to_fail_after_a_newer_pass_keeps_it_out(self):
+        reports = [
+            device_run("cuda", 3, kind="FAIL", speed=False, at="2026-12-14T10:00:00Z", edited="2026-12-14T12:00:00Z"),
+            device_run("cuda", 4, at="2026-12-14T11:00:00Z"),
+        ]
+        serve_pr(files=("core/cuda/kernels.cu",), comments=TWO_PASSES + reports)
+        self.assertEqual(self.evaluate()["reasons"], [f"cuda device run failed at {HEAD[:9]}"])
+        # The same FAIL posted as a new comment at the time of the edit.
+        reports = [device_run("cuda", 3, at="2026-12-14T10:00:00Z"), device_run("cuda", 4, at="2026-12-14T11:00:00Z"),
+                   device_run("cuda", 5, kind="FAIL", speed=False, at="2026-12-14T12:00:00Z")]
+        serve_pr(files=("core/cuda/kernels.cu",), comments=TWO_PASSES + reports)
+        self.assertEqual(self.evaluate()["reasons"], [f"cuda device run failed at {HEAD[:9]}"])
+
+    def test_an_old_pass_edited_after_a_newer_fail_does_not_pass_it(self):
+        reports = [
+            device_run("cuda", 3, at="2026-12-14T10:00:00Z", edited="2026-12-14T12:00:00Z"),
+            device_run("cuda", 4, kind="FAIL", speed=False, at="2026-12-14T11:00:00Z"),
+        ]
+        serve_pr(files=("core/cuda/kernels.cu",), comments=TWO_PASSES + reports)
+        self.assertEqual(self.evaluate()["reasons"], [f"cuda device run failed at {HEAD[:9]}"])
+        # A PASS posted after the FAIL still withdraws it.
+        serve_pr(files=("core/cuda/kernels.cu",), comments=TWO_PASSES + reports + [
+            device_run("cuda", 5, at="2026-12-14T13:00:00Z")])
         self.assertTrue(self.evaluate()["ready"])
 
     def test_a_device_run_on_another_head_or_from_outside_does_not_count(self):
