@@ -1054,7 +1054,10 @@ where they choose a reading:
   hours. Whole hours bounded by `hasta` or `desde` are counted the
   same way: `hasta las 2 horas de la cirugía` is a length of two hours,
   which a query bounds from above, while `hasta las 2 horas` alone and
-  `hasta las 2 horas del lunes` keep the clock.
+  `hasta las 2 horas del lunes` keep the clock. So do an hour past noon,
+  a noun for the day and a name after the unit, the words of a notice:
+  `hasta las 20 horas de ese día`, `desde las 8 horas de la víspera`,
+  `hasta las 20 horas de Madrid`.
 - A clock or `now` followed by `or earlier` sets an inclusive upper
   bound unless `earlier` starts a following temporal expression:
   `earlier today`, `earlier yesterday`, `this`, `next` or `last` with a

@@ -49,6 +49,33 @@ fn part_at(c: &Ctx<'_>, de: usize) -> bool {
 }
 
 /// A comparison or range cannot stop just before the unit in `las 9 horas`.
+/// Whether an event counts the whole hours of a `desde` or `hasta` bound
+/// with its unit at `unit` (`hasta las 2 horas de la cirugía`). An hour
+/// past noon, a noun for the day (`de ese día`, `del mismo día`, `de la
+/// víspera`) and a name (`de Madrid`) keep the clock of a notice: `hasta
+/// las 20 horas de ese día`.
+fn event_counts(c: &Ctx<'_>, unit: usize) -> bool {
+    if !c.word(unit - 1).parse::<u8>().is_ok_and(|hour| hour <= 12) || !super::super::counted_after(c, unit) {
+        return false;
+    }
+    let mut i = unit + 2;
+    if i > c.lexed.len() || !matches!(c.word(unit + 1), "de" | "del") {
+        return true;
+    }
+    if i < c.lexed.len() && c.word(unit + 1) == "de" && c.raw(i).starts_with(char::is_uppercase) {
+        return false;
+    }
+    const DETERMINERS: &[&str] = &[
+        "el", "la", "ese", "esa", "este", "esta", "aquel", "aquella", "mismo", "misma", "primer", "primera", "cada",
+        "dicho", "dicha", "propio", "propia",
+    ];
+    while i < c.lexed.len() && i < unit + 5 && DETERMINERS.contains(&c.word(i)) {
+        i += 1;
+    }
+    !(i < c.lexed.len()
+        && matches!(c.word(i), "día" | "dia" | "víspera" | "vispera" | "jornada" | "fecha" | "fin" | "semana" | "mes"))
+}
+
 /// A lone bound after `desde` or `hasta` is still a clock (`hasta las 14
 /// horas`), unless the other bound with its own unit is next to it or the
 /// words after the unit count its hours (`hasta las 2 horas de la
@@ -99,7 +126,7 @@ pub(in crate::lang::es::time) fn unit_follows(c: &Ctx<'_>) -> bool {
             let join = unit + 1;
             let end = if join + 1 < c.lexed.len() && article(join + 1) { join + 2 } else { join + 1 };
             (hour(unit - 1) && join < c.lexed.len() && matches!(c.word(join), "hasta" | "a") && one_line(cue, end))
-                || super::super::counted_after(c, unit)
+                || event_counts(c, unit)
         }
         // `desde las 9 horas hasta las 14 horas`: the start is a bound with
         // its unit, not a count of hours or a clock (`9 horas hasta las 14 horas`).
@@ -111,7 +138,7 @@ pub(in crate::lang::es::time) fn unit_follows(c: &Ctx<'_>) -> bool {
                 && article(cue - 3)
                 && matches!(c.word(cue - 4), "de" | "desde" | "entre")
                 && one_line(cue - 4, unit)
-                || super::super::counted_after(c, unit)
+                || event_counts(c, unit)
         }
         // The start of a range: its join comes after the unit.
         "de" | "entre" if hour(unit - 1) && joins(c.word(cue) == "entre") => true,
