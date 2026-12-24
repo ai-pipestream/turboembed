@@ -11,7 +11,8 @@ from tokenizers import Tokenizer, models, pre_tokenizers
 
 import onnxruntime as ort
 
-from hef_compile import MASKED, bias_queries, check_cut, classifier_input, frames, hidden_output
+from hef_compile import MASKED, SCORE_ROOM, bias_queries, check_cut, classifier_input, frames, hidden_output, with_score_room
+from test_outliers import Encoder, frames as random_frames, run
 
 
 def graph(path, values, cut):
@@ -202,6 +203,29 @@ class CalibrationFrames(unittest.TestCase):
         self.assertEqual(bias.shape, (2, 2, 1, 5))
         for head in range(2):
             np.testing.assert_array_equal(bias[:, head, 0], [[0, 0, MASKED, MASKED, MASKED], [0, 0, 0, 0, 0]])
+
+    def test_every_frame_comes_a_second_time_with_its_kept_keys_lower(self):
+        rows = np.arange(12, dtype=np.float32).reshape(2, 1, 3, 2)
+        bias = np.array([[[[0, 0, MASKED]]], [[[0, 0, 0]]]], np.float32)
+        twice, lower = with_score_room(rows, bias)
+        np.testing.assert_array_equal(twice, [*rows, *rows])
+        low = -SCORE_ROOM
+        np.testing.assert_array_equal(lower, [*bias, [[[low, low, MASKED]]], [[[low, low, low]]]])
+        self.assertEqual((twice.dtype, lower.dtype), (np.float32, np.float32))
+
+    def test_the_second_time_only_the_attention_scores_are_lower(self):
+        # The compiler takes every range from these frames, so any other tensor
+        # that came out different would get another range too.
+        encoder, count = Encoder().model(), 8
+        scores = [n.input[0] for n in encoder.graph.node if n.op_type == "Softmax"]
+        others = [o for n in encoder.graph.node for o in n.output if o not in scores]
+        got = run(encoder, scores + others, *with_score_room(*random_frames(count, 1)))
+        self.assertEqual(len(scores), 2)
+        for x in got[len(scores):]:
+            np.testing.assert_allclose(x[count:], x[:count], rtol=1e-4, atol=1e-4)
+        for x in got[:len(scores)]:
+            best = x.max(axis=-1)
+            np.testing.assert_allclose(best[count:], best[:count] - SCORE_ROOM, atol=1e-4)
 
 
 class BiasQueries(unittest.TestCase):

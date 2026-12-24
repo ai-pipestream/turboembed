@@ -36,8 +36,8 @@ classifier's input.
 
 The compiler then parses the cut graph for the target, quantizes it to
 8 bits on the calibration texts (tokenized by the bundle's tokenizer,
-their word rows gathered and their bias built as the backend does), and
-compiles it.
+their word rows gathered and their bias built as the backend does, each a
+second time with lower attention scores: SCORE_ROOM), and compiles it.
 
 Arguments: the ONNX file, the HEF to write, the JSON file that says what
 ran, then --tokenizer, --calibration (JSON lines, one {"text": ...} each),
@@ -117,6 +117,17 @@ CONTEXT_BUCKETS = (
 
 # The allocator's message when it cannot order the contexts.
 PARTITION_ERROR = "Context-Partition topology error"
+
+# How far the 8-bit range of the attention scores reaches below the
+# calibration texts' own. The compiler starts it 6.24 (ln 512) under the
+# lowest best score any query has in calibration, so that a dropped key's
+# share rounds to 0 for a query with no lower one. For a query with a lower
+# one, every dropped key gets a share, and a short text in a long window has
+# hundreds of them: with no room BGE-small at 256 tokens gave "login" a
+# vector at a cosine of 0.85 to the CPU's. Over 899 words and short texts the
+# best score fell up to 2.3 below the calibration's (BGE-small, BGE-base,
+# BERT-NER).
+SCORE_ROOM = 3.0
 
 # How far the cut graph may be from the export on a kept position.
 CUT_TOLERANCE = 1e-4
@@ -282,6 +293,15 @@ def frames(tok, table, texts, seq, heads, queries):
     return np.stack(rows), np.stack(bias), np.stack(masks)
 
 
+def with_score_room(rows, bias):
+    """Every frame twice, the second time with the scores of its kept keys
+    SCORE_ROOM lower. A softmax of scores that are all lower by the same gives
+    the same shares, so the encoder computes the same from both, and nothing
+    but the range of the scores is changed by the second."""
+    lower = np.where(bias == MASKED, bias, bias - np.float32(SCORE_ROOM))
+    return np.concatenate([rows, rows]), np.concatenate([bias, lower])
+
+
 def check_cut(export, cut_path, tok, texts, rows, bias, masks):
     """The cut graph gives the export's hidden states on every kept position.
 
@@ -390,15 +410,16 @@ def main():
         "word_rows": [Dims.BATCH, Dims.WIDTH, Dims.CHANNELS],
         "attn_bias": [Dims.BATCH, Dims.GROUPS, Dims.WIDTH, Dims.CHANNELS],
     }
+    rows, bias = with_score_room(rows, bias)
     # The compiler's layout of the bias: [queries, heads * seq], each
     # query's keys once per head.
-    hailo_bias = bias.transpose(0, 2, 1, 3).reshape(len(texts), 1, queries, a.heads * a.seq)
+    hailo_bias = bias.transpose(0, 2, 1, 3).reshape(len(rows), 1, queries, a.heads * a.seq)
 
     def build(placement):
         """The HEF, and the model script it was compiled with."""
         runner = ClientRunner(hw_arch=a.target)
         runner.translate_onnx_model(cut_path, "encoder", net_input_format=fmt)
-        script = [line.format(calibset=len(texts)) for line in MODEL_SCRIPT]
+        script = [line.format(calibset=len(rows)) for line in MODEL_SCRIPT]
         script += [f"quantization_param({{{k}*}}, precision_mode=a16_w16)" for k in a16]
         if a.outliers == "split":
             script += outliers.a16_lines(runner.get_hn_dict()["layers"], wide)
@@ -439,6 +460,7 @@ def main():
             f"a16={','.join(a16)}",
             f"outliers={a.outliers}",
             f"calibration_texts={len(texts)}",
+            f"score_room={SCORE_ROOM!r}",
             f"cut_max_abs_diff={worst:.3g}",
             f"output={'classifier_input' if states is not None else 'export'}",
         ]
