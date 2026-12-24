@@ -1235,6 +1235,16 @@ In what a release holds:
 
 ### Fixed
 
+- hailo: a run of up to 32 rows takes one pass through the model's
+  contexts on a Hailo-8 and two on a Hailo-10H, which encodes each row
+  twice. It took two or more, because HailoRT's scheduler starts on the
+  first frame queued. Two rows now take 41% to 46% less time on a Hailo-8
+  and 29% to 38% less on a Hailo-10H; 32 rows take 10% to 19% less and up
+  to 8% less. The two copies of a row on a Hailo-10H now always go in
+  separate passes. With HailoRT 4 the backend sets
+  `HAILO_DISABLE_IDLE_OPT=1` in the process's environment once it finds a
+  device, unless the caller set the variable (docs/hailo.md, Rows a run)
+  (#5000).
 - `ProjectSearchDocument`, `InspectDocumentWindow` and `turbo-stem:terms`
   now read the word-anchored tagging layers (`turbo:pos<turbo:words>`,
   `turbo:lemmas<turbo:words>`, `turbo:dependencies<turbo:words>`) over

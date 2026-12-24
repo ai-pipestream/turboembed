@@ -99,20 +99,39 @@ device.
   last live one), cut to `output_dim`, and normalized on the host as the
   frame comes back. Model configuration and release, session creation and
   release, and runs on every configured model of one vdevice take turns
-  on the shared lock. Hailo-10H defaults to verified round-robin
-  scheduling with a burst of 32. Before opening the device, set
-  `TURBO_HAILO10H_SCHEDULER_BURST` to `32` for the default, `1` for
-  single frames or `direct` for activation and deactivation per run. Other values fail context creation.
+  on the shared lock.
+
+  Every pass through a HEF's contexts loads their weights, and HailoRT's
+  scheduler starts one as soon as a frame is queued. A run therefore has it
+  wait for the frames of a pass, up to 32
+  (`ConfiguredInferModel::set_scheduler_threshold`), and before its last
+  frame asks for one again, because all models made from one HEF share the
+  number. [Rows a run](#rows-a-run) has the times. HailoRT 4 starts an idle
+  device on one frame whatever it was asked, unless
+  `HAILO_DISABLE_IDLE_OPT=1` is in the environment. When the backend finds
+  a device there it sets that, unless the caller has set the variable: with
+  `0`, a run of a few rows on a Hailo-8 takes two passes or more. HailoRT 5
+  needs no such setting.
+
+  Hailo-10H defaults to verified round-robin scheduling with a burst of 32.
+  Before opening the device, set `TURBO_HAILO10H_SCHEDULER_BURST` to `32`
+  for the default, `1` for single frames or `direct` for activation and
+  deactivation per run. Other values fail context creation.
   All contexts sharing a device must use the same setting. Release them
   and their models before switching modes. Other architectures ignore
   this setting. All three Hailo-10H modes keep the device lock and verify outputs.
   To check mode changes on a 10H with TURBO_TEST_BUNDLE set, run
   `cargo test --release -p turbo --features hailo --test hailo_scheduler -- --ignored`.
-  Hailo-10H encodes each input twice. Both callbacks must succeed.
+  Hailo-10H encodes each row twice. The two copies go in separate passes:
+  a pass loads the weights once for all its frames, so weights that are
+  loaded wrong can change both copies of a row alike. A run sends the first
+  copies of up to 32 rows and then their second ones, and with fewer than 32
+  rows the chip waits for each half. Both callbacks must succeed.
   Before pooling, the runtime compares all hidden-state bytes and rejects
   mismatched or entirely zero frames with `TURBO_E_RUNTIME`. The request
-  fails and the session must be released. A session allocates space for
-  one extra frame on the host. Transfer counters include both copies.
+  fails and the session must be released. A session keeps space on the host
+  for the first outputs of 32 rows, or of `max_batch` rows if that is less.
+  Transfer counters include both copies.
   This costs an additional inference and cannot detect identical errors
   in both copies. Accuracy relative to CPU depends on quantization.
   On Raspberry Pi 5 with HailoRT 5.1.1, direct MiniLM S128 batches
@@ -493,6 +512,57 @@ a74f0b5a, 2026-10-23):
 
 The two give the same cosines to the reference cases and to 60
 held-out texts (minimum 0.937, mean 0.972).
+
+### Rows a run
+
+A pass through a HEF's contexts loads the weights of each, whether one
+frame goes through or 32, so what a small run costs is mostly its number of
+passes. Left to itself, HailoRT's scheduler starts on the first frame a run
+queues. That frame goes alone, and the frames queued meanwhile load every
+context again. A run therefore says how many frames a pass has (see
+Sessions, above).
+
+The p50 of a run in ms, before that (`5a1dcc57c`) and after (`5d0a23fb2`),
+from `turbo-bench record --precision model --rows mixed` at batches of 1 to
+64, 128 tokens a row where the column says nothing else. Each is the mean of
+two rounds on 2026-12-24, which agree within 3% but for one cell (MiniLM at 4
+rows on the Hailo-10H, before: 31.0 and 29.0). On a Compute Module 5 with a
+Hailo-8 (HailoRT and firmware 4.23.0):
+
+| Rows a run | MiniLM | BGE-small | BGE-base |
+|---:|---:|---:|---:|
+| 1 | 14.1 / 14.1 | 29.8 / 29.8 | 93.6 / 93.6 |
+| 2 | 28.2 / 16.2 | 59.7 / 35.0 | 187.2 / 101.8 |
+| 4 | 38.1 / 20.2 | 74.4 / 45.3 | 210.1 / 118.4 |
+| 8 | 47.8 / 29.4 | 95.3 / 67.3 | 245.0 / 152.6 |
+| 16 | 66.1 / 48.7 | 138.6 / 111.7 | 315.8 / 225.5 |
+| 32 | 102.2 / 87.6 | 225.1 / 201.8 | 460.2 / 371.0 |
+| 64 | 189.9 / 170.8 | 423.8 / 398.9 | 832.9 / 744.3 |
+
+BGE-base's HEF there is `6148d2f0`. With `HAILO_DISABLE_IDLE_OPT=0` in the
+environment the times are those before the change.
+
+On a Raspberry Pi 5 with a Hailo-10H (HailoRT and firmware 5.5.0), each run
+started with the chip under 68 °C:
+
+| Rows a run | MiniLM | BGE-small | BGE-base | BGE-small, 256 tokens |
+|---:|---:|---:|---:|---:|
+| 1 | 9.6 / 9.6 | 18.0 / 17.9 | 35.7 / 35.8 | 32.1 / 32.1 |
+| 2 | 18.2 / 11.8 | 35.0 / 21.8 | 70.3 / 44.8 | 61.9 / 44.2 |
+| 4 | 30.0 / 15.7 | 48.2 / 28.6 | 95.0 / 62.8 | 90.0 / 68.1 |
+| 8 | 35.4 / 23.7 | 60.7 / 42.3 | 128.9 / 98.6 | 130.9 / 115.8 |
+| 16 | 47.4 / 39.9 | 84.8 / 70.1 | 197.1 / 170.7 | 222.9 / 210.8 |
+| 32 | 80.4 / 73.7 | 134.3 / 133.9 | 334.0 / 319.9 | 385.9 / 374.0 |
+| 64 | 137.4 / 137.5 | 250.7 / 249.8 | 617.0 / 617.8 | 719.6 / 720.1 |
+
+The Hailo-10H encodes each row twice, in separate passes, so a run of up to
+32 rows takes two passes there and a run of one row takes what it took. The
+frames of a pass come back close together, which shows where the next one
+starts. A program that queues frames in this order ran each of the four HEFs
+300 times at ten sizes from 1 to 31 rows. The first pass always held the first
+copy of every row and no second copy. With the copies of a row side by side,
+as before, 92 to 100% of the rows after a run's first had both in one pass
+(100 runs of each size from 2 to 32 rows).
 
 ### MiniLM on Hailo-8
 
