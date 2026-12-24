@@ -230,13 +230,13 @@ texts to the catalogued BGE recipes, so a BGE bundle made by name still
 needs no compiler image. Both quantize the HEFs of all three chips on the
 same 218 texts. BGE-small's first Hailo-10H HEF was 8-bit throughout,
 compiled by 5.4.0. On a Hailo-10H every pooled reference case
-reaches a cosine of 0.953 or more against the F32 reference, 65 held-out
+reaches a cosine of 0.953 or more against the F32 reference, 65 more
 texts (empty and one-word texts, sentences, BGE queries and 128-token
 passages) reach 0.958 or more against the CPU, and `hailortcli run2` runs
 it at 113 frames/s, the same on HailoRT 5.1.1 and 5.5.0. Quantized on the
 short MiniLM texts alone, the compiler's emulator gave 0.68 on a 128-token
-passage. With 16-bit residual adds and normalizations the held-out texts
-reach 0.975, at 91 frames/s.
+passage. With 16-bit residual adds and normalizations the 65 texts reach
+0.975, at 91 frames/s.
 
 That 8-bit HEF fails the token check: reference case 5, token 1, is at
 0.8906. The recipe's HEF is now compiled as MiniLM's is: Dataflow
@@ -313,7 +313,7 @@ second from `hailortcli run`, one frame at a time and with
 How far the first HEFs were off on other texts the reference cases do not
 show. The mean and the lowest cosine between the Hailo-8's vector and the
 CPU's (F32), with BGE's first-token pooling; for either build the Hailo-8L
-HEF gives the same vectors as the Hailo-8 HEF:
+HEF gives the same numbers as the Hailo-8 HEF:
 
 | Texts | 8-bit (`8f9da0c6`) | the loud neurons split off (`6148d2f0`) |
 |---|---|---|
@@ -328,9 +328,9 @@ the weights over PCIe: about 85 ms whatever the pass carries, and about
 9 ms for each frame in it. The module's own CPU (four Cortex-A76 cores,
 F32) takes 43 ms for a text of 16 tokens, 153 ms for 64 tokens and 311 ms
 for 128. One text of up to about 35 tokens is therefore faster on the CPU,
-and longer texts and batches are faster on the chip: 32 texts of mixed
-length take under half a second there and 1.8 s on the CPU, and 32 full
-rows take the CPU 10.3 s.
+and longer texts and batches of 8 or more are faster on the chip: 32 texts
+of mixed length take under half a second there and 1.8 s on the CPU, and 32
+full rows take the CPU 10.3 s.
 
 `bundle/recipes/bge-small-en-v1.5-hailo-s256.json` is BGE-small for longer
 texts: its one HEF, `hef-hailo10h-s256`, takes 256 tokens. It is a recipe
