@@ -695,11 +695,6 @@ test(
         says(
           "The sentences and the words stay as they were, because those steps use no model. The subword row has 19 bars, and 7 words have nothing under them:",
         );
-        assert.ok(
-          LESSON.captions[1].endsWith(
-            "Choose the other model and 7 of the words have no subword under them.",
-          ),
-        );
         const walked = await walkWords(japanese);
         const none = walked
           .filter((w) => wordOf(w.line).rest.startsWith(NO_PIECE))

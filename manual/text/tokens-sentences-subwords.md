@@ -219,7 +219,7 @@ needs the second model of [Embeddings and similarity](../vectors/embeddings-and-
 ```turbo run tokens
 model: potion-multilingual-128M
 text: フォッグ氏は八十日間で世界を一周した。パスパルトゥーは彼の後を追った。
-caption: Two Japanese sentences split into 24 words and into the 27 subwords of a model that learned Japanese. Choose the other model and 7 of the words have no subword under them.
+caption: Two Japanese sentences split into 24 words and into the 27 subwords of a model that learned Japanese.
 image: figures/tokens-japanese.webp
 ```
 
