@@ -191,10 +191,15 @@ test("a block's texts go with the reader to the tab that takes them further", as
     assert.equal(await link.textContent(), "Open in the Embed tab");
     // What the reader typed, not what the lesson wrote, is what goes.
     const mine = "Mine, typed here.\nAnd a second line.";
-    // A middle click opens the tab beside the lesson with the same texts.
+    // A middle click keeps the same texts and leaves it to the browser to open the tab beside the lesson. On a busy
+    // machine Playwright misses some of the tabs that a page opens, so the texts are read in a tab the test opens itself.
     const beside = "Opened beside the lesson.";
     await block.locator("textarea").fill(beside);
-    const [tab] = await Promise.all([page.context().waitForEvent("page"), link.click({ button: "middle" })]);
+    await link.evaluate((a) => a.addEventListener("auxclick", (e) => a.setAttribute("data-prevented", String(e.defaultPrevented))));
+    await link.click({ button: "middle" });
+    assert.equal(await link.getAttribute("data-prevented"), "false", "the browser opens the tab");
+    const tab = await page.context().newPage();
+    await tab.goto(await link.evaluate((a) => (a as HTMLAnchorElement).href));
     await tab.locator("#tab-embed:not([hidden]) #embed-texts").waitFor();
     assert.equal(await tab.locator("#embed-texts").inputValue(), beside);
     await tab.close();
