@@ -332,7 +332,7 @@ pub(crate) fn spelled_minute_follower(text: &str, starts: &[u32], ends: &[u32], 
     Some(link + if long { 4 } else { 2 })
 }
 
-/// A bare hour in digits (`2`, `14`) or words (`dos`, `doce`).
+/// A bare hour in digits (`2`, `14`) or words (`dos`, `doce`, `quince`).
 pub(crate) fn is_bare_hour_token(tok: &str) -> bool {
     if tok.bytes().all(|b| b.is_ascii_digit()) {
         return (1..=2).contains(&tok.len()) && tok.parse::<u16>().is_ok_and(|h| h <= 24);
@@ -340,6 +340,7 @@ pub(crate) fn is_bare_hour_token(tok: &str) -> bool {
     ["una", "uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez", "once", "doce"]
         .iter()
         .any(|hour| tok.eq_ignore_ascii_case(hour))
+        || crate::lang_model::with_lowercase(tok, crate::clock_window::above_twelve)
 }
 
 /// The zone can end inside a query token, as in `Pacífico:reunión`.
