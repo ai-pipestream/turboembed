@@ -13,8 +13,6 @@ use super::types::{
     TermEvidenceEntry, TermEvidenceKey, VariantCueKind, VariantSurfaceCue,
 };
 
-const MAX_COLLECTION_LEN: usize = 1_000_000;
-
 struct BinReader<'a> {
     data: &'a [u8],
     at: usize,
@@ -75,10 +73,14 @@ impl<'a> BinReader<'a> {
         Ok(val)
     }
 
+    /// A count of bytes or of items still to read. Every item takes at least one
+    /// byte, so a count past the bytes that are left cannot be met. That is the
+    /// only bound: the store has no limit on its terms or on the length of a
+    /// document id, and what it writes it must be able to read back.
     fn len(&mut self) -> Result<usize, TrainerError> {
         let raw = self.u64()?;
         let n = usize::try_from(raw).map_err(|_| bad_snap("length exceeds usize"))?;
-        if n > MAX_COLLECTION_LEN || n > self.data.len().saturating_sub(self.at) {
+        if n > self.data.len().saturating_sub(self.at) {
             return Err(bad_snap(format!("collection length {n} exceeds remaining snapshot bounds")));
         }
         Ok(n)

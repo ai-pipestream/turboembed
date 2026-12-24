@@ -10,6 +10,8 @@ mod large_documents;
 mod regressions;
 #[path = "ontology_vocabulary_rules/round2_regressions.rs"]
 mod round2_regressions;
+#[path = "ontology_vocabulary_rules/snapshot_bounds.rs"]
+mod snapshot_bounds;
 
 use std::path::Path;
 
