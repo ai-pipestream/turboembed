@@ -282,3 +282,33 @@ fn finding_3_rendered_card_uses_and_carries_verified_cached_manifest_evidence() 
     assert_eq!(with_ev_score.total, 30);
     assert!(with_ev_md.contains("**30/100**"), "{with_ev_md}");
 }
+
+#[test]
+fn a_word_that_holds_a_unit_or_a_licence_name_is_neither() {
+    let bare = minimal_artifact("word-probe", Kind::Model);
+    let total = |card: &str| bare.card_quality_score_with_card(card).total;
+    // 10 points are the entry's own licence.
+    for card in [
+        "# M\n\n## Notes\n\nTrained on MS MARCO; runs on CPU; 384 dimensions.\n",
+        "# M\n\n## Notes\n\nRuns on x86_64 after fine-tuning on MS MARCO.\n",
+        "# M\n\n## Notes\n\nThe CPU build takes batches of 8 msgs.\n",
+        "# M\n\n## Training Data\n\n- We will submit the full data list in a later commit.\n",
+        "# M\n\n## Training Data\n\n- Sentences are limited to 512 tokens before training.\n",
+    ] {
+        assert_eq!(total(card), 10, "{card}");
+    }
+    for card in [
+        "# M\n\n## Notes\n\nMS MARCO queries take 12 ms on CPU.\n",
+        "# M\n\n## Notes\n\nOn CUDA a batch takes under 3.5ms.\n",
+        "# M\n\n## Hardware\n\n| Device | Latency |\n|---|---|\n| CPU | 12 ms |\n",
+    ] {
+        assert_eq!(total(card), 30, "{card}");
+    }
+    for card in [
+        "# M\n\n## Training Data\n\n- GoEmotions, 58k Reddit comments, MIT\n",
+        "# M\n\n## Training Data\n\n- GoEmotions (mit licence), 58k Reddit comments\n",
+        "# M\n\n## Training Data\n\n| Dataset | Licence |\n|---|---|\n| GoEmotions | MIT-0 |\n",
+    ] {
+        assert_eq!(total(card), 25, "{card}");
+    }
+}

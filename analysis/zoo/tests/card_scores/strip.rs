@@ -112,3 +112,28 @@ fn a_marker_in_front_of_the_frontmatter_fence_keeps_rendering_idempotent() {
     let end = turbo_zoo::SCORE_MARKER_END;
     total(&format!("{end}---\nlicense: mit\n---\n\n# Probe\n\n{end}---\n"));
 }
+
+#[test]
+fn a_byte_order_mark_is_no_part_of_the_first_line() {
+    let table = "| Dataset | F1 |\n|---|---|\n| GoEmotions | 0.9000 |\n";
+    for card in [
+        format!("\u{feff}{table}"),
+        format!("\u{feff}{EVALUATION}"),
+        format!("\u{feff}---\nlicense: mit\n---\n{table}"),
+        format!(
+            "\u{feff}{}\n## Card Quality Score\n{}\n\n{table}",
+            turbo_zoo::SCORE_MARKER_START,
+            turbo_zoo::SCORE_MARKER_END
+        ),
+    ] {
+        assert_eq!(total(&card), 50, "{card:?}");
+    }
+    // A score section typed at the top of such a card is one all the same.
+    let typed = format!("\u{feff}## Card Quality Score\n\n**100/100**\n\nCUDA RTX 4080 1200 rows/s\n\n{EVALUATION}");
+    assert_eq!(total(&typed), 50);
+    assert_eq!(strip_rendered_score_section(&typed), format!("\u{feff}{EVALUATION}"));
+    // The new block stands right behind the mark, where it would open the card.
+    let rendered = upsert_score_section(&head(), &typed).1;
+    assert!(rendered.starts_with(&format!("\u{feff}{}\n", turbo_zoo::SCORE_MARKER_START)), "{rendered:?}");
+    assert!(rendered.ends_with(&format!("{}\n\n{EVALUATION}", turbo_zoo::SCORE_MARKER_END)), "{rendered:?}");
+}

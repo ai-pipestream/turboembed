@@ -10,8 +10,10 @@ use crate::licence::Licence;
 
 /// Returns the byte offset in `markdown` immediately after any leading UTF-8
 /// BOM and closed `--- ... ---` YAML frontmatter block, or `0` when absent.
+/// A BOM is no part of the body's first line, with or without frontmatter.
 pub(super) fn body_offset(markdown: &str) -> usize {
-    frontmatter_bounds(markdown).map_or(0, |(_, _, body_start)| body_start)
+    let bom_len = markdown.len() - markdown.strip_prefix('\u{feff}').unwrap_or(markdown).len();
+    frontmatter_bounds(markdown).map_or(bom_len, |(_, _, body_start)| body_start)
 }
 
 fn frontmatter_bounds(markdown: &str) -> Option<(usize, usize, usize)> {
@@ -35,7 +37,7 @@ fn frontmatter_bounds(markdown: &str) -> Option<(usize, usize, usize)> {
 /// `card.frontmatter_datasets` and `card.frontmatter_metrics`, and returns the Markdown body.
 pub(super) fn parse_frontmatter<'a>(markdown: &'a str, card: &mut ParsedCard) -> &'a str {
     let Some((yaml_start, yaml_end, body_start)) = frontmatter_bounds(markdown) else {
-        return markdown;
+        return &markdown[body_offset(markdown)..];
     };
     scan_frontmatter_yaml(&markdown[yaml_start..yaml_end], card);
     &markdown[body_start..]

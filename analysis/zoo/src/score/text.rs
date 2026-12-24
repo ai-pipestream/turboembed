@@ -411,9 +411,19 @@ pub(super) fn find_hardware_measurement(lower: &str) -> Option<&'static str> {
         ("p99", "p99 latency"),
         ("min_cosine", "device conformance cosine"),
         ("max_abs_diff", "device conformance max_abs_diff"),
-        (" ms", "latency ms"),
     ];
-    UNITS.iter().find(|&&(needle, _)| lower.contains(needle)).map(|&(_, label)| label)
+    let named = UNITS.iter().find(|&&(needle, _)| lower.contains(needle)).map(|&(_, label)| label);
+    named.or_else(|| has_milliseconds(lower).then_some("latency ms"))
+}
+
+/// Whether `lower` gives a time in milliseconds: `ms` as a word after a
+/// number (`12 ms`, `3.5ms`). `MS MARCO` and `8 msgs` name no time.
+fn has_milliseconds(lower: &str) -> bool {
+    let bytes = lower.as_bytes();
+    lower.match_indices("ms").any(|(at, _)| {
+        let number = lower[..at].strip_suffix(' ').unwrap_or(&lower[..at]);
+        number.ends_with(|c: char| c.is_ascii_digit()) && !bytes.get(at + 2).is_some_and(u8::is_ascii_alphanumeric)
+    })
 }
 
 /// Whether `text` says its training or source data is not fully known.

@@ -5,9 +5,9 @@ use super::rendered::{EvidenceLine, INDEX_MARKER_END, INDEX_MARKER_START};
 use super::strip::{strip_html_comments_inline, strip_rendered_score_section};
 use super::structure::{LineKind, is_separator_row, lines, split_pipe_row};
 use super::text::{
-    MetricFinding, clean_number_token, contains_pinned_digest, find_hardware_device, find_hardware_measurement,
-    find_named_eval, has_incomplete_data_caveat, has_iso_date, is_metric_number, is_metric_token, normalize_words,
-    scan_prose_metric,
+    MetricFinding, clean_number_token, contains_pinned_digest, contains_token_phrase, find_hardware_device,
+    find_hardware_measurement, find_named_eval, has_incomplete_data_caveat, has_iso_date, is_metric_number,
+    is_metric_token, normalize_words, scan_prose_metric,
 };
 
 /// Evidence extracted from a model card's YAML frontmatter and Markdown body
@@ -381,11 +381,15 @@ fn extract_paths_and_urls(line: &str) -> Vec<&str> {
     out
 }
 
+/// Whether `line` names a licence. `MIT` is one as a word only: `submit`,
+/// `limited` and `commit` hold its letters.
 fn has_licence_mention(line: &str) -> bool {
     let lower = line.to_ascii_lowercase();
+    if contains_token_phrase(&lower, "mit") {
+        return true;
+    }
     [
         "apache",
-        "mit",
         "bsd",
         "cc-by",
         "cc by",

@@ -424,8 +424,9 @@ fn splice_score_block(stripped: &str, score_block: &str) -> String {
     let head = stripped[..at].trim_end_matches(['\r', '\n']);
     let tail = stripped[at..].trim_start_matches(['\r', '\n']);
     let mut out = String::with_capacity(stripped.len() + score_block.len() + 4);
-    if !head.is_empty() {
-        out.push_str(head);
+    out.push_str(head);
+    // A byte order mark alone is no text to set the block apart from.
+    if !head.trim_start_matches('\u{feff}').is_empty() {
         out.push_str("\n\n");
     }
     out.push_str(score_block.trim_end_matches('\n'));
