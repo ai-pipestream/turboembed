@@ -194,11 +194,13 @@ fn a_negated_head_with_a_loose_hyphen_degrades_instead_of_bounding() {
     use QueryComparisonOp::{Eq, Gte, Range};
     let day_start = Some(local("2026-07-14T00:00"));
     let day_end = Some(local("2026-07-15T00:00"));
+    // The loose hyphen keeps the negation out of the head, and the stray
+    // negation word stays in the free text (`#4238`).
     let en_cases: &[(&str, &str, &str)] = &[
-        ("no less- than 3 hours after today", "less", "less than"),
-        ("not less- than 3 hours after today", "less", "not less than"),
+        ("no less- than 3 hours after today", "no less", "no less than"),
+        ("not less- than 3 hours after today", "not less", "not less than"),
     ];
-    let es_cases: &[(&str, &str)] = &[("no menos- de 3 horas después de hoy", "menos")];
+    let es_cases: &[(&str, &str)] = &[("no menos- de 3 horas después de hoy", "no menos")];
     for language in ["en", "es"] {
         let analyzer = analyzer(language);
         for &(query, en_free, es_free) in en_cases {
@@ -212,7 +214,7 @@ fn a_negated_head_with_a_loose_hyphen_degrades_instead_of_bounding() {
                 "{language} {query:?}"
             );
         }
-        let free = if language == "en" { "menos de de" } else { "menos" };
+        let free = if language == "en" { "no menos de de" } else { "no menos" };
         for &(query, _) in es_cases {
             assert_eq!(
                 rows(&analyzer, query),

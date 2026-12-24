@@ -55,12 +55,17 @@ macro_rules! constant_enum {
 
 mod component;
 mod describe;
+mod immutable;
 mod model_type;
+mod reference;
+mod revision;
 mod validate;
 
 pub use component::Component;
 pub use describe::{CPU_TIER_MAX_BYTES, DeviceTier, EDGE_TIER_MAX_BYTES, ZooTask};
 pub use model_type::{Bundle, MANIFEST, ModelType, Task, check_manifest};
+pub use reference::{ArtifactRef, RefSelector};
+pub use revision::{Revision, RevisionDate, RevisionNote, Revisions};
 
 constant_enum! {
     /// What an artifact is.
@@ -255,6 +260,10 @@ pub struct Artifact {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bundle: Option<Bundle>,
     pub files: Vec<File>,
+    /// Chronological revisions of this `(id, version)`, each immutable once
+    /// published. Empty on an unrevised artifact.
+    #[serde(default, skip_serializing_if = "Revisions::is_empty")]
+    pub revisions: Revisions,
 }
 
 impl Artifact {
@@ -317,6 +326,8 @@ pub struct Refusal {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Index {
     artifacts: Vec<Artifact>,
+    latest: Vec<Artifact>,
+    snapshots: Vec<Artifact>,
     refused: Vec<Refusal>,
 }
 
@@ -338,6 +349,8 @@ impl Index {
         }
         let mut ids = BTreeSet::new();
         let mut artifacts = Vec::new();
+        let mut latest = Vec::new();
+        let mut snapshots = Vec::new();
         let mut refused = Vec::new();
         for a in file.artifacts {
             let computed = validate::check_artifact(&a, &mut ids)?;
@@ -345,10 +358,13 @@ impl Index {
                 let licences = a.licences().filter(|l| l.class() == LicenceClass::Refused).collect();
                 refused.push(Refusal { id: a.id, licences });
             } else {
+                let (active, all) = revision::materialize(&a);
                 artifacts.push(a);
+                latest.push(active);
+                snapshots.extend(all);
             }
         }
-        Ok(Index { artifacts, refused })
+        Ok(Index { artifacts, latest, snapshots, refused })
     }
 
     /// Every artifact the index `bytes` writes down, the refused ones
@@ -360,30 +376,29 @@ impl Index {
         Ok(file.artifacts)
     }
 
-    /// The artifacts the zoo lists, in index order. No refused artifact is
-    /// among them.
+    /// The canonical entries the zoo lists, in index order. No refused
+    /// artifact is among them.
     pub fn list(&self) -> &[Artifact] {
         &self.artifacts
     }
 
-    /// The artifacts that may be bundled and shipped: the permissive ones.
-    /// A `CLASS_LOCAL_ONLY` artifact, or a model trained on one, is never
-    /// among them.
-    pub fn shippable(&self) -> impl Iterator<Item = &Artifact> + '_ {
-        self.artifacts.iter().filter(|a| a.class.may_bundle())
+    /// The active (latest-revision) materialized view of each listed
+    /// artifact, in index order.
+    pub fn latest(&self) -> &[Artifact] {
+        &self.latest
     }
 
-    /// The artifact `id`. A refused one is `ZooError::Refused`, naming its
-    /// refused licences; one the index does not have is
-    /// `ZooError::NotFound`.
-    pub fn get(&self, id: &str) -> Result<&Artifact, ZooError> {
-        if let Some(a) = self.artifacts.iter().find(|a| a.id.as_str() == id) {
-            return Ok(a);
-        }
-        if let Some(r) = self.refused.iter().find(|r| r.id.as_str() == id) {
-            return Err(ZooError::Refused { id: r.id.clone(), licences: r.licences.clone() });
-        }
-        Err(ZooError::NotFound(id.to_owned()))
+    /// Every materialized release of each listed artifact (original
+    /// `-no-revision` followed by each dated revision), in index order.
+    pub fn all_revisions(&self) -> &[Artifact] {
+        &self.snapshots
+    }
+
+    /// The artifacts that may be bundled and shipped: the permissive ones,
+    /// at their latest revision. A `CLASS_LOCAL_ONLY` artifact, or a model
+    /// trained on one, is never among them.
+    pub fn shippable(&self) -> impl Iterator<Item = &Artifact> + '_ {
+        self.latest.iter().filter(|a| a.class.may_bundle())
     }
 
     /// `artifacts` written as an index in the canonical form: serde_json's

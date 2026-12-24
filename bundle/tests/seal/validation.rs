@@ -354,7 +354,7 @@ const HAILO8_A16_IMAGE: &str =
 /// the device (#938). The Hailo-8L HEF has had no device run and is
 /// left as it was.
 #[test]
-fn bge_small_hailo8_uses_the_long_calibration_and_16_bit_layers() {
+fn bge_small_hailo_targets_use_the_long_calibration_and_16_bit_layers() {
     let dir = root().join("bundle/recipes");
     let recipe = Recipe::load(&dir.join("bge-small-en-v1.5-hailo.json")).unwrap();
     let conversions = convert::conversions(&recipe).unwrap();
@@ -366,6 +366,15 @@ fn bge_small_hailo8_uses_the_long_calibration_and_16_bit_layers() {
     let bytes = fs::read(dir.join(&file.path)).unwrap();
     assert_eq!(turbo::bundle::sha256_hex(&bytes), file.sha256);
     assert_eq!(std::str::from_utf8(&bytes).unwrap().lines().count(), 218);
+    // The Hailo-10H HEF is compiled as MiniLM's is: the 8-bit build has a
+    // token vector at 0.8906 on the device (#1820).
+    let hef10h = conversions.iter().find(|c| c.name == "hef-hailo10h-s128").unwrap();
+    assert_eq!(hef10h.inputs, ["calibration/hailo10h-texts.jsonl"]);
+    assert_eq!(
+        hef10h.container.as_deref(),
+        Some("turbo-hailo-dfc@sha256:967e37e49674b31cdeb946d7da43ae415a2fe28849b2ca257e4dce237e5715d1")
+    );
+    assert_eq!(hef10h.args[10..], ["--compiler-optimization", "max", "--a16", "ew_add,normalization"]);
     let hef8l = conversions.iter().find(|c| c.name == "hef-hailo8l-s128").unwrap();
     assert_eq!(hef8l.inputs, ["calibration/texts.jsonl"]);
     assert_eq!(hef8l.args[10..], ["--compiler-optimization", "max"]);
@@ -403,7 +412,7 @@ fn minilm_uses_each_targets_calibration_and_precision() {
                 // device; with the residual adds too the HEF is slower
                 // (#4816).
                 assert_eq!(hef.container.as_deref(), Some(HAILO8_A16_IMAGE));
-                assert_eq!(hef.args[10..], ["--a16", "normalization"]);
+                assert_eq!(hef.args[10..], ["--compiler-optimization", "max", "--a16", "normalization"]);
             } else {
                 assert_eq!(hef.args[10..], ["--compiler-optimization", "max"]);
             }

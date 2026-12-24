@@ -751,10 +751,11 @@ Use a separate shell for the CPU comparison.
 ## The LSTM for the taggers
 
 The npu backend has no form of `turbo::device::lstm::Lstm`, and
-`Device::parse` refuses `npu`. Measured as static OpenVINO graphs at the
-tagger's default sizes, the NPU runs the sentence BiLSTM 2.8 to 3.8 times
-as fast as the CPU packed path in calls of 32 to 256 sentences and 13
-times slower for one sentence, in F16 alone
+`Device::parse` refuses `npu`. The CPU packed path is faster: on the 20
+processors of a Core Ultra 7 265T it runs the sentence BiLSTM at the
+tagger's default sizes about twice as fast as static OpenVINO graphs on
+that chip's NPU in calls of 32 to 256 sentences, and 12 times as fast for
+one sentence. The NPU also computes in F16 alone
 (`docs/receipts/bilstm-npu-860/`).
 
 ## Host-only blocker

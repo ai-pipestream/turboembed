@@ -119,14 +119,17 @@ pub(crate) fn extract_query_analysis(doc: &Document) -> Result<QueryAnalysis, Er
                 .and_then(|v_ix| vocab.map(|v| v.get(v_ix).to_owned()));
             let is_stopword = stopwords.and_then(|sw| sw.stop.get(i).copied()).unwrap_or(false);
             let covered_by_filter = filters.iter().any(|f| f.span.overlaps(span));
+            // A stray negation cue no filter read stays, like any word a
+            // stopword list does not know (`#4238`).
+            let negation_kept = crate::lang_model::is_negation_word(&surface);
 
             if let Some(ref term_str) = indexed_term {
                 bm25_terms.push(term_str.clone());
-                if !covered_by_filter && !is_stopword {
+                if !covered_by_filter && (!is_stopword || negation_kept) {
                     residual_terms.push(term_str.clone());
                 }
             }
-            if !covered_by_filter && !is_stopword && indexed_term.is_some() {
+            if !covered_by_filter && (!is_stopword || negation_kept) && indexed_term.is_some() {
                 free_text_spans.push(span);
                 free_text_parts.push(src_slice);
             }

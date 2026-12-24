@@ -163,14 +163,18 @@ bundle path, as does `id` in a `--config` file's model or in
 before it starts (`server/src/catalog/by_id.rs`). The device and
 sessions are still required. The id is, in this order:
 
-1. A zoo artifact id of an encoder bundle entry (`TYPE_ENCODER_BUNDLE`,
-   docs/zoo.md). An artifact of the id that is not an encoder bundle is
-   served when the id names no model as below and the artifact is a
-   bundle of heads that `turbo-train-head assemble` wrote (a `KIND_HEAD`
-   or `KIND_MODEL` entry in `FORMAT_SAFETENSORS` whose files include
-   `manifest.json`, such as the MASC POS and UD English EWT models), and
-   refused otherwise. Such a bundle is named by its zoo id only. An id
-   the index refuses is refused naming its licences.
+1. A zoo artifact id or `@`-pinned reference (`<id>`, `<id>@<version>`,
+   `<id>@<version>-revision-<YYYY-MM-DD>`, or `<id>@<version>-no-revision`,
+   docs/zoo.md) of an encoder bundle entry (`TYPE_ENCODER_BUNDLE`).
+   `<id>` and `<id>@<version>` resolve to the latest revision, while
+   `-revision-<date>` and `-no-revision` pin that exact release. An
+   artifact that is not an encoder bundle is served when the id names no
+   model as below and the artifact is a bundle of heads that
+   `turbo-train-head assemble` wrote (a `KIND_HEAD` or `KIND_MODEL` entry
+   in `FORMAT_SAFETENSORS` whose files include `manifest.json`, such as
+   the MASC POS and UD English EWT models), and refused otherwise. Such a
+   bundle is named by its zoo id or zoo reference only. An id the index
+   refuses is refused naming its licences.
 2. A model id, such as `BAAI/bge-small-en-v1.5`, or its last component,
    `bge-small-en-v1.5`: the zoo's encoder bundle of that model when the
    index has one, else the bundle tool's catalogue recipe of it
@@ -179,7 +183,8 @@ sessions are still required. The id is, in this order:
    naming each; give the whole id or the zoo id. An id that names
    nothing is refused without being repeated, as any refused value is.
 
-The model's name, unless `name` is given, is the id's last component.
+The model's name, unless `name` is given, is the id's last component
+(with any `@...` version or revision pin stripped).
 
 The zoo index is the catalog's (`--catalog-dir`, `--catalog-index`),
 else the built-in index under the zoo home (`$TURBO_ZOO_HOME`, else
@@ -187,7 +192,9 @@ else the built-in index under the zoo home (`$TURBO_ZOO_HOME`, else
 bundle's files are fetched as `InstallModel` fetches them, through the
 catalog's store or data directory when it has one, each checked by
 size, SHA-256 and SHA-512 before it is written, into the zoo cache at
-`artifacts/<id>/`, which is the bundle directory.
+`artifacts/<id>/` for an original release or
+`artifacts/<id>@revision-<date>/` for a dated revision, which is the
+bundle directory.
 
 The server seals a catalogue recipe itself only for a static model (the
 potion models), whose reference the bundle tool computes in Rust with no

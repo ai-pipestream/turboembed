@@ -301,6 +301,7 @@ impl LanguageCard {
                     download: None,
                 },
             ],
+            revisions: Default::default(),
         })
     }
 

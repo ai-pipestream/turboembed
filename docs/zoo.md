@@ -237,7 +237,7 @@ is in that form and a test keeps it there.
 | `.language` | string | no | A language tag: two or three lowercase letters, then optional `-` subtags of one to eight letters or digits. Absent for a multilingual artifact. |
 | `.format` | enum | yes | `FORMAT_SAFETENSORS`, `FORMAT_CONLLU`, `FORMAT_TEXT`, `FORMAT_TSV`, `FORMAT_CSV`, `FORMAT_PARQUET`, `FORMAT_ZIP`, `FORMAT_TAR_BZ2`, `FORMAT_PYTORCH` (a `torch.save` checkpoint in its zip form, read without running its pickle), `FORMAT_SENTENCEPIECE` (an `spm.model` with the model's `config.json`), `FORMAT_HEAD` (a binary classifier head over an encoder, `TEVH`, `TIVH` or `THEAD001`), `FORMAT_BUNDLE` (a sealed bundle directory, docs/bundle.md, whatever format each of its files has), or a packaged `.bin` archive. |
 | `.device_tier` | enum | no | Target hardware tier: `TIER_EDGE`, `TIER_CPU`, `TIER_GPU`, `TIER_NPU` or `TIER_HAILO`. Derived from compiled device files or total byte size when left out ("Searching the index", below). |
-| `.version` | string | yes | The publisher's version. Not empty. |
+| `.version` | string | yes | The publisher's version. Not empty, no leading or trailing whitespace, no `@` or control character, and no `-no-revision` or `-revision-` revision selector. |
 | `.title` | string | no | Short display title. Not empty, no leading or trailing whitespace, no control character. Derived from `.bundle.model`, `.attribution`, `.component` or `.id` when left out. |
 | `.description` | string | no | Plain one-line summary of what the artifact computes or holds, under the same rule as `.title`. Derived from the component or kind purpose, `.trained_on` and `.attribution` when left out. |
 | `.license` | SPDX string | yes | The artifact's own licence. |
@@ -264,6 +264,11 @@ is in that form and a test keeps it there.
 | `.files[].download.compression` | `gzip` or `zstd` | yes | `gzip` is one RFC 1952 member, whose trailer CRC-32 and length must match; `zstd` is one or more RFC 8878 frames. |
 | `.files[].download.download_bytes` | uint64 | yes | The compressed bytes' size. |
 | `.files[].download.download_sha256` | 64 lowercase hex | yes | The compressed bytes' SHA-256. |
+| `.revisions[]` | message | no | Chronological corrections of this `(id, version)` ("Immutable artifacts and revisions", below), in strictly ascending `.date` order; omitted when empty. `.files[]` (and `.bundle`, when present) on the entry itself always keep the original release (`<id>@<version>-no-revision`). |
+| `.revisions[].date` | `YYYY-MM-DD` | yes | Calendar date of the revision (validated year, month, and day, leap years included), unique within the artifact and strictly after any earlier revision's `.date`. |
+| `.revisions[].reason` | string | yes | Plain-text reason the revision was published. Not empty, no leading or trailing whitespace, no control character. |
+| `.revisions[].bundle` | message | no | Updated `.bundle` manifest summary for a re-sealed `TYPE_ENCODER_BUNDLE` entry; inherits the entry's `.bundle` when omitted, and rejected on `TYPE_ANALYSIS_ARTIFACT`. |
+| `.revisions[].files[]` | message | yes | At least one file, held to every rule of `.files[]` (including `.origin` containment for `CLASS_LOCAL_ONLY` and `manifest.json` presence for `TYPE_ENCODER_BUNDLE`). |
 
 Every field of type https URL (`.license_terms`,
 `.trained_on[].license_terms`, `.origin`, `.files[].url` and
@@ -278,6 +283,79 @@ is read: it is not listed, and asking for it is an error naming the
 refused licences. The built-in index holds none; a test keeps it so.
 Refused artifacts are listed in docs/licences.md instead, with the
 reason.
+
+## Immutable artifacts and revisions
+
+Published zoo files never change in place. Once an artifact is published
+at `<id>` and `<version>`, its original `.files[]` (and `.bundle`) stay
+pinned at those exact digests forever. When a corrected artifact of the
+same version is published (a re-sealed bundle, a fixed card, or a
+re-trained head of the same version), it is appended to `.revisions[]`
+with a strictly ascending `YYYY-MM-DD` calendar `.date`, a non-empty
+plain-text `.reason`, and the revision's `.files[]` (plus an updated
+`.bundle` when a re-sealed encoder bundle changes its manifest summary):
+
+```json
+"revisions": [
+  {
+    "date": "2026-05-01",
+    "reason": "Re-seal bundle with corrected manifest metadata.",
+    "files": [
+      {
+        "path": "manifest.json",
+        "url": "https://github.com/ai-pipestream/turboembed/releases/download/models-potion-2026-05-01/manifest.json",
+        "size": 4128,
+        "sha256": "...",
+        "sha512": "..."
+      }
+    ]
+  }
+]
+```
+
+### Reference forms and resolution
+
+`turbo-zoo` (`Index::resolve`, `Index::get`, `Zoo::fetch`, `turbo-zoo
+show`, `turbo-zoo fetch`), `TurboCatalogService` (`DescribeModel`,
+`InstallModel`, `ResolveModel`, `ReadModelFile`), and `turbo-kserve
+--model id=<ref>` accept four reference forms (`ArtifactRef`):
+
+| Reference | Resolves to | Cache directory |
+|---|---|---|
+| `<id>` | The latest revision of `<id>` (or the original release when `.revisions` is empty). | `artifacts/<id>@revision-<latest-date>/` when revised, `artifacts/<id>/` when unrevised. |
+| `<id>@<version>` | The latest revision of `<id>` at `<version>` (or the original release when `.revisions` is empty). `NotFound` when `<id>` has another version. | `artifacts/<id>@revision-<latest-date>/` when revised, `artifacts/<id>/` when unrevised. |
+| `<id>@<version>-revision-<YYYY-MM-DD>` | That exact dated revision of `<id>` at `<version>`. `NotFound` when `<version>` or `<date>` is absent. | `artifacts/<id>@revision-<YYYY-MM-DD>/` |
+| `<id>@<version>-no-revision` | Strictly the original unrevised release of `<id>` at `<version>`, even when newer revisions exist. | `artifacts/<id>/` |
+
+Because `ArtifactId` never contains `@`, `artifacts/<id>/` and
+`artifacts/<id>@revision-<date>/` never collide on disk: a deployment or
+lockfile that pins `<id>@<version>-no-revision` and another that pins
+`<id>@<version>-revision-<date>` share one cache without overwriting each
+other's verified files. A refused artifact returns `ZooError::Refused`
+under every reference form, and malformed `@` syntax returns
+`ZooError::InvalidReference`.
+
+### Refusal of in-place digest changes
+
+`Index::check_immutable_update(&published, &candidate)` and
+`Index::check_immutable_bytes(published_bytes, candidate_bytes)` reject
+any candidate index that mutates an already-published release in place:
+
+- Changing a published file's `sha256`, `sha512`, `size`, or `download`
+  metadata on `<id>@<version>-no-revision` or on any existing
+  `<id>@<version>-revision-<date>`.
+- Adding or removing files, or changing `.version` or `.bundle`, in
+  place on an already-published release.
+- Removing an already-published revision or inserting a revision whose
+  date is not after the latest published revision date.
+
+Adding a new artifact, adding further mirror locations (`.files[].also[]`)
+that serve the identical pinned digests, or appending a new chronological
+revision with its `.reason` is permitted. `turbo-zoo import-bundle`,
+`import-hf`, and `import-oci` enforce this check whenever `--into
+<zoo.json>` updates an existing index file: replacing an entry's file
+digests in place without `--revision <YYYY-MM-DD> --reason <text>` is
+refused.
 
 ## Model types
 
@@ -345,7 +423,8 @@ does not say of itself:
 | `--origin <https url>` | `origin`, for a class of `CLASS_LOCAL_ONLY`; `--base` must lie under it. |
 | `--component <COMPONENT_*>` | `component`. Without it an embedding bundle is `COMPONENT_DENSE_ENCODER`, an extractive QA bundle `COMPONENT_EXTRACTIVE_QA`, and a reranker `COMPONENT_RERANKER`. |
 | `--language <tag>` | `language`. |
-| `--into <zoo.json>` | Adds the entry to that index file, last or in the place of the entry of the same id, and writes the file in the canonical form through a temporary name. Every other entry of the file is kept, one the zoo refuses and does not list among them, and a file that does not load as an index is left as it is. A file that is absent is made holding the one entry. Without the flag the entry is printed as an index of its own. |
+| `--into <zoo.json>` | Adds a new entry to that index file (or updates an existing entry only when no published file digest or bundle summary changes in place), and writes the file in the canonical form through a temporary name. Every other entry of the file is kept, one the zoo refuses and does not list among them, and a file that does not load as an index or violates immutability is left as it is. A file that is absent is made holding the one entry. Without the flag the entry is printed as an index of its own. |
+| `--revision <YYYY-MM-DD> --reason <text>` | With `--into <zoo.json>`, appends the imported files as a new dated revision on the existing entry of `--id`, leaving the original release and earlier revisions untouched. |
 
 A file that is absent, a symlink, under a directory of the bundle that
 is a symlink, or not the bytes its manifest pins refuses the import (no
