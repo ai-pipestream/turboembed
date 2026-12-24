@@ -1067,7 +1067,9 @@ where they choose a reading:
   is six on the first, as `a las 6 del 15` is six on the fifteenth, and
   `a las 6 de 2 dosis` is the clock alone. Without the article the
   digits are a date (`17 del 11` is November 17), and so they are where
-  a year follows (`las 9 de 8 de 1971`).
+  a year follows (`las 9 de 8 de 1971`). A query keeps the same reading
+  as a document: `a las 6 del 15` and `a las 6:30 del 15` are one filter
+  for that hour on the fifteenth.
 - In Spanish queries, bare `mañana` selects all of tomorrow.
   The hour in `hoy a las dos` selects 02:00 to 03:00 today just as
   `hoy a las 2` does. In `hoy a las dos personas`, the number counts

@@ -139,3 +139,10 @@ pub(crate) fn approximate_after_day(text: &str, starts: &[u32], ends: &[u32], tr
         && crate::spanish_clock::horizontal_gaps(text, starts, ends, i - 1..i + 2)
         && cached_day_phrase_at(text, starts, ends, triggers, i - 2)
 }
+
+/// A day of the month in one or two digits: `15`, `01`.
+pub(super) fn digit_day(token: &str) -> bool {
+    token.len() <= 2
+        && token.bytes().all(|b| b.is_ascii_digit())
+        && token.parse::<u8>().is_ok_and(|d| (1..=31).contains(&d))
+}

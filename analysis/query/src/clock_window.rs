@@ -404,7 +404,8 @@ pub(crate) fn dotted_hour(tok: &str) -> bool {
 }
 
 /// Use the day as a trigger so the window can reach both the clock
-/// article and the whole date in `a las 6 del treinta y uno de mayo`.
+/// article and the whole date in `a las 6 del treinta y uno de mayo` and
+/// `a las 6 del 15`.
 /// A bare `de` needs a month, since `de dos dosis` is a count.
 pub(crate) fn spelled_day_after_clock(
     text: &str,
@@ -430,7 +431,8 @@ pub(crate) fn spelled_day_after_clock(
         || !horizontal_gaps(text, starts, ends, hour - 1..hour)
         || !(with_lowercase(token_at(text, starts, ends, day), is_es_day_number)
             || is(day, "primero")
-            || is(day, "una"))
+            || is(day, "una")
+            || article::digit_day(token_at(text, starts, ends, day)))
     {
         return false;
     }
