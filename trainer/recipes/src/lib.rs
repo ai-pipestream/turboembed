@@ -7,6 +7,7 @@
 //! |---|---|
 //! | `corpus` | Sentences, splits, file pins and the corpus record |
 //! | `masc_pos` | MASC 3.0.0 Penn tags on the recipes' recorded release and split |
+//! | `crossner` | CrossNER's five domains, train files only, one open-span corpus a domain |
 //! | `multiconer` | MultiCoNER v2 English, pinned file by file, and its coarse groups |
 //! | `ud` | Universal Dependencies treebanks as syntactic words, one tag corpus a column |
 //! | `ud_heads` | Lemma and dependency heads on a treebank, their examples and baselines |
@@ -31,6 +32,7 @@ pub mod cache;
 pub mod cached_ud;
 pub mod cli;
 pub mod corpus;
+pub mod crossner;
 pub mod distill;
 pub mod eval;
 pub mod fit_cache;
@@ -87,7 +89,8 @@ impl std::error::Error for Error {}
 pub type Result<T> = std::result::Result<T, Error>;
 
 /// The corpora the trainer reads, by id: MASC, MultiCoNER, WNUT-17,
-/// GermEval, LitBank, and a tag corpus for each column of each UD treebank.
+/// GermEval, LitBank, the CrossNER domains, and a tag corpus for each
+/// column of each UD treebank.
 pub fn corpora() -> Vec<String> {
     let mut all = vec![
         masc_ne::ID.to_owned(),
@@ -99,6 +102,7 @@ pub fn corpora() -> Vec<String> {
         litbank::ID.to_owned(),
     ];
     all.extend([germeval::OUTER.to_owned(), germeval::INNER.to_owned()]);
+    all.extend(crossner::DOMAINS.iter().map(|d| d.id.to_owned()));
     all.extend(ud::corpus_ids());
     all
 }
@@ -111,6 +115,9 @@ pub fn corpora() -> Vec<String> {
 pub fn read_corpus(id: &str, dir: &std::path::Path, unrecorded: bool) -> Result<corpus::Corpus> {
     if let Some(level) = germeval::Level::from_id(id) {
         return germeval::read(level, dir, unrecorded);
+    }
+    if let Some(domain) = crossner::find(id) {
+        return crossner::read(domain, dir, unrecorded);
     }
     match id {
         masc_pos::ID => masc_pos::read(dir, unrecorded),
@@ -159,6 +166,9 @@ pub fn coarse(id: &str) -> Option<fn(&str) -> &str> {
 /// The publisher-declared types of fixed-schema NER recipes, independent
 /// of which labels happen to occur in an individual training split.
 pub fn fixed_entity_types(id: &str) -> Option<&'static [&'static str]> {
+    if let Some(domain) = crossner::find(id) {
+        return Some(domain.types);
+    }
     match id {
         wnut17::ID => Some(&wnut17::TYPES),
         masc_ne::ID => Some(&masc_ne::TYPES),
