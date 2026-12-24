@@ -22,6 +22,7 @@ pub mod annotators;
 mod clock_window;
 mod day_window;
 mod extract;
+mod glued_words;
 mod grammar_step;
 mod holiday_window;
 mod iso_move;

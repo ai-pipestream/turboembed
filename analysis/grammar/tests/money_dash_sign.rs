@@ -260,3 +260,109 @@ fn a_number_alone_keeps_the_spaced_minus() {
         assert_eq!(quantities(grammar, "laptop - 2 kg"), [("2 kg".to_owned(), 2.0)]);
     }
 }
+
+#[test]
+fn a_spaced_dash_after_a_comparison_is_a_minus() {
+    let kilos = |surface| [(surface, -5.0)];
+    for text in
+        ["below - 5 kg", "more than - 5 kg", "at least - 5 kg", "< - 5 kg", "> - 5 kg", "= - 5 kg", "from - 5 kg"]
+    {
+        check(&ENGLISH_UNITS, &[(text, &kilos("- 5 kg"))]);
+    }
+    for text in ["menos de - 5 kg", "m\u{e1}s de - 5 kg", "mayor que - 5 kg", "entre - 5 kg"] {
+        check(&SPANISH_UNITS, &[(text, &kilos("- 5 kg"))]);
+    }
+    for text in ["minder dan - 5 kg", "onder - 5 kg", "tussen - 5 kg"] {
+        check(&DUTCH_UNITS, &[(text, &kilos("- 5 kg"))]);
+    }
+    // Words take no spaced dash, a line of a list is none of the
+    // comparison before it, and a quoted line's mark compares nothing.
+    check(
+        &ENGLISH_UNITS,
+        &[
+            ("below - five kilos", &[("five kilos", 5.0)]),
+            ("see below\n- 5 kg of flour", &[("5 kg", 5.0)]),
+            ("they wrote\n> - 5 kg of flour", &[("5 kg", 5.0)]),
+        ],
+    );
+    check(&SPANISH_UNITS, &[("bolsa de - 5 kg", &[("5 kg", 5.0)])]);
+}
+
+/// A cue of the comparison table that the query step reads keeps the
+/// spaced minus after it, as the comparisons above do.
+#[test]
+fn a_cue_of_the_comparison_table_keeps_the_spaced_minus() {
+    let kilos: &[(&str, f64)] = &[("- 5 kg", -5.0)];
+    for text in [
+        "up to - 5 kg",
+        "min - 5 kg",
+        "minimum - 5 kg",
+        "max - 5 kg",
+        "maximum of - 5 kg",
+        "a minimum of - 5 kg",
+        "not over - 5 kg",
+        "\u{2a7e} - 5 kg",
+    ] {
+        check(&ENGLISH_UNITS, &[(text, kilos)]);
+    }
+    for text in [
+        "al menos - 5 kg",
+        "por lo menos - 5 kg",
+        "como m\u{e1}ximo - 5 kg",
+        "como m\u{ed}nimo - 5 kg",
+        "un m\u{e1}ximo de - 5 kg",
+    ] {
+        check(&SPANISH_UNITS, &[(text, kilos)]);
+    }
+    for text in [
+        "minstens - 5 kg",
+        "ten minste - 5 kg",
+        "minimaal - 5 kg",
+        "hoogstens - 5 kg",
+        "hooguit - 5 kg",
+        "ten hoogste - 5 kg",
+        "maximaal - 5 kg",
+    ] {
+        check(&DUTCH_UNITS, &[(text, kilos)]);
+    }
+    // The `min` after a number is its minutes, and a cue on the line
+    // before compares nothing.
+    for text in ["30 min - 5 kg", "up to\n- 5 kg of flour"] {
+        assert_eq!(quantities(&ENGLISH_UNITS, text).last(), Some(&("5 kg".to_owned(), 5.0)), "{text}");
+    }
+}
+
+/// Where a word opened a range on the line, the word that joins its
+/// bounds keeps the spaced minus of the second one.
+#[test]
+fn the_second_bound_of_an_opened_range_keeps_the_spaced_minus() {
+    let both: &[(&str, f64)] = &[("- 10 kg", -10.0), ("- 5 kg", -5.0)];
+    check(
+        &ENGLISH_UNITS,
+        &[
+            ("between - 10 kg and - 5 kg", both),
+            ("from - 10 kg to - 5 kg", both),
+            ("from - 10 kg through - 5 kg", both),
+            ("between -10 kg and - 5 kg", &[("-10 kg", -10.0), ("- 5 kg", -5.0)]),
+            ("from 2 kg to - 5 kg", &[("2 kg", 2.0), ("- 5 kg", -5.0)]),
+        ],
+    );
+    check(&SPANISH_UNITS, &[("entre - 10 kg y - 5 kg", both), ("desde - 10 kg hasta - 5 kg", both)]);
+    check(&DUTCH_UNITS, &[("tussen - 10 kg en - 5 kg", both), ("vanaf - 10 kg tot - 5 kg", both)]);
+    // With no such word, or with it on another line, the dash lists or
+    // separates as any other does.
+    let neither: &[(&str, f64)] = &[("10 kg", 10.0), ("5 kg", 5.0)];
+    check(
+        &ENGLISH_UNITS,
+        &[
+            ("salt and - 5 kg", &[("5 kg", 5.0)]),
+            ("- 10 kg to - 5 kg", neither),
+            ("between\n- 10 kg and\n- 5 kg", neither),
+            ("choose between\nsalt and - 5 kg", &[("5 kg", 5.0)]),
+            ("from one shop a bag of the best fine sea salt and - 5 kg", &[("5 kg", 5.0)]),
+            ("between 2 kg and 3 kg - 5 kg", &[("2 kg", 2.0), ("3 kg", 3.0), ("5 kg", 5.0)]),
+        ],
+    );
+    check(&SPANISH_UNITS, &[("sal y - 5 kg", &[("5 kg", 5.0)])]);
+    check(&DUTCH_UNITS, &[("zout en - 5 kg", &[("5 kg", 5.0)])]);
+}

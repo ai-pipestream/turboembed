@@ -13,7 +13,7 @@ use crate::value::Value;
 
 use super::super::{ARTICLE, NUM, VULGAR};
 use super::lexicon::{self, NIGHT};
-use super::{AMOUNT, DUR, PLURAL, SHIFT_LENGTH, UNIT, emit, r, term, term_value, tval};
+use super::{AMOUNT, DPOINT, DUR, PLURAL, SHIFT_LENGTH, UNIT, emit, r, term, term_value, tval};
 pub(super) use summed::moves_unread_sum;
 use summed::same_unit_under_head;
 
@@ -98,8 +98,9 @@ pub(crate) fn b_amount_and_half(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
 pub(crate) fn b_dur(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let (amount, flags) = term(&v[0]);
     let (unit, _) = unit_of(&v[1])?;
-    // `a second` is an ordinal more often than a duration.
-    if flags & ARTICLE_AMOUNT != 0 && unit == Unit::Second && amount == 1000 {
+    // `a second` is an ordinal more often than a duration; only a move
+    // past a point (`a second after 5pm`) takes it as one second (#4059).
+    if flags & ARTICLE_AMOUNT != 0 && unit == Unit::Second && amount == 1000 && !moves_a_point(c) {
         return None;
     }
     // `one night` counts days, but `a night` is a part of the day.
@@ -111,6 +112,17 @@ pub(crate) fn b_dur(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
         return None;
     }
     emit_duration(c, length(amount, &v[1])?, Modifier::NONE)
+}
+
+/// Whether an `after` or `before` and a point follow the match, the one
+/// shape where `a second` is a move, not an ordinal. The parse runs right
+/// to left, so the point node is already in the chart when `b_dur` builds.
+fn moves_a_point(c: &Ctx<'_>) -> bool {
+    let Some(next) = c.after() else { return false };
+    if !c.joins_previous(next) || !matches!(c.word(next), "after" | "before") {
+        return false;
+    }
+    c.nodes_at(next + 1, DPOINT).next().is_some()
 }
 
 /// `3h`, `10d`, `2w`, `3y`: a number and a unit letter.

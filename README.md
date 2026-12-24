@@ -387,6 +387,12 @@ Docker and need the reference image built first
 cargo run --release -p turbo-bundle -- make \
     minishlab/potion-base-8M upstream/potion-base-8M bundles/potion-base-8M
 cargo build --release -p turbo-kserve             # add --features cuda for CUDA
+```
+
+Start the server. It prints `turbo-kserve: ready` once the bundle is
+loaded:
+
+```sh
 target/release/turbo-kserve --listen 127.0.0.1:8081 \
     --model bundle=bundles/potion-base-8M,device=cpu,sessions=2
 ```

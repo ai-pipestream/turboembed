@@ -199,8 +199,7 @@ impl Grammar for SpanishTimes {
     }
 }
 
-/// Whether the lexeme before the match says a clock time follows: `a las
-/// 5`, `de la una`.
+/// Whether the lexeme before the match says a clock time follows: `a las 5`, `de la una`.
 pub(crate) fn after_article(ctx: &Ctx<'_>) -> bool {
     ctx.before().is_some_and(|p| matches!(ctx.word(p), "las" | "la"))
 }
@@ -490,11 +489,9 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
                 || before.is_some_and(|b| CUES.contains(&b))
         }
         "date_dayword" => !(ctx.word(ctx.start) == "mañana" && before.is_some_and(|b| MORNING_CUES.contains(&b))),
-        // `de la tarde` sets a clock's half of the day; alone it is no
-        // mention.
+        // `de la tarde` sets a clock's half of the day; alone it is no mention.
         "partd_of" => false,
-        // `el año anterior a la revolución` relates the year to what
-        // follows.
+        // `el año anterior a la revolución` relates the year to what follows.
         "period_rel_after" => !matches!(after, Some("a" | "al" | "de" | "del")),
         // `la navidad anterior a la boda` relates the holiday in the same
         // way, and `navidad próximo año` opens the next phrase.
