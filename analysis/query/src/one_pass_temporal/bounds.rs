@@ -5,7 +5,71 @@ use turbo_analysis_layers::{Relation, TimeKind, Times};
 
 use crate::lang_model::with_lowercase;
 use crate::model::TemporalFilter;
+use crate::one_pass_filters::same_line_whitespace_gap;
 use crate::one_pass_types::QueryComparisonOp;
+
+/// The words right after a duration that bound it as `or less` does.
+/// `or more` includes the stated duration; `max`, `maximum`, `at
+/// most`, `or under` and Spanish `como máximo` bound it the same way,
+/// and `o menos de experiencia` bounds it where no length follows
+/// `de`. In `or more than 5 days` and `o menos de 5 días` the
+/// comparison belongs to the next value instead.
+pub(crate) fn duration_suffix(src: &str, toks: &[Span], span: Span) -> Option<(Span, QueryComparisonOp)> {
+    let next = toks.partition_point(|t| t.end <= span.end);
+    let tail = &toks[next..];
+    let first = tail.first()?;
+    let adjacent =
+        |a: Span, b: Span| a.end < b.start && same_line_whitespace_gap(&src[a.end as usize..b.start as usize]);
+    if turbo_grammar::engine::lexer::in_address(src, first.start as usize, first.end as usize)
+        || !adjacent(span, *first)
+    {
+        return None;
+    }
+    let first_word = src[first.range()].to_lowercase();
+    let (end, op) = match first_word.as_str() {
+        // `7 days max`, `7 days maximum`.
+        "max" | "maximum" => (first.end, QueryComparisonOp::Lte),
+        _ => {
+            let cue = tail.get(1)?;
+            if turbo_grammar::engine::lexer::in_address(src, cue.start as usize, cue.end as usize)
+                || !adjacent(*first, *cue)
+            {
+                return None;
+            }
+            // `or less than 5 days` and `o menos de 5 días` belong to
+            // the next value; `o menos de experiencia` bounds this one.
+            if tail[2..].first().is_some_and(|t| {
+                adjacent(*cue, *t)
+                    && with_lowercase(&src[t.range()], |w| {
+                        matches!(w, "than") || (w == "de" && tail.get(2).is_some_and(|n| starts_value(src, *n)))
+                    })
+            }) {
+                return None;
+            }
+            let cue_word = src[cue.range()].to_lowercase();
+            let op = match (first_word.as_str(), cue_word.as_str()) {
+                ("or", "more") => QueryComparisonOp::Gte,
+                ("o", w) if crate::move_head::is_mas(w) => QueryComparisonOp::Gte,
+                ("or", "less") | ("o", "menos") => QueryComparisonOp::Lte,
+                ("or", "under") | ("at", "most") => QueryComparisonOp::Lte,
+                ("como", "máximo" | "maximo" | "ma\u{0301}ximo") => QueryComparisonOp::Lte,
+                _ => return None,
+            };
+            (cue.end, op)
+        }
+    };
+    Some((Span::new(span.start, end), op))
+}
+
+/// Whether the token right after Spanish `de` opens the next value: a
+/// numeral or a number word (`o menos de 5 días`, `o menos de cinco
+/// días`). Any other word names the thing bounded (`o menos de
+/// experiencia`).
+fn starts_value(src: &str, token: Span) -> bool {
+    let text = &src[token.range()];
+    text.bytes().any(|b| b.is_ascii_digit())
+        || with_lowercase(text, |w| matches!(w, "un" | "una") || crate::lang_model::is_es_number_word(w))
+}
 
 /// A split Spanish range leaves two plain day readings in the time
 /// layer, one unresolved. Its connector belongs to the pair. Reusing

@@ -74,6 +74,14 @@ fn a_full_stop_ends_the_sentence_of_the_move() {
 /// (`or less` bounds it, `later` moves it to the next event) is no
 /// sum in the document grammar either: both mentions read as on
 /// main. The plain joined sum under a head stays one mention.
+///
+/// Issue #4860: the words a bound or a move leaves unread take the
+/// last part the same way, and the move cues move one length too:
+/// `max`, `at most`, `or under`, `como máximo`, `o menos de` with no
+/// length after `de`, `old` and `, respectively` leave two mentions
+/// in the grammar (the query layer bounds the second), and `más
+/// tarde` / `daarna` move one day length from now, as `después` and
+/// `later` move theirs.
 #[test]
 fn a_last_part_taken_by_what_follows_is_not_summed() {
     check(
@@ -86,7 +94,15 @@ fn a_last_part_taken_by_what_follows_is_not_summed() {
             ("he stayed more than 2 weeks and 1 week later he was gone", &["more than 2 weeks", "1 week later"]),
             ("the job took less than 2 days and 3 days later it failed", &["less than 2 days", "3 days later"]),
             ("more than 2 weeks and 1 week earlier", &["more than 2 weeks", "1 week"]),
+            ("hotel at least 3 nights and 7 nights max", &["3 nights", "7 nights"]),
+            ("at least 2 years and 5 years at most", &["2 years", "5 years"]),
+            ("over 5 minutes and 10 minutes or under", &["5 minutes", "10 minutes"]),
+            ("kids over 5 years and 10 years old", &["5 years", "10 years"]),
+            ("more than 2 years and 5 years, respectively", &["more than 2 years", "5 years"]),
+            ("he stayed more than 2 days and 3 days after that he left", &["more than 2 days", "3 days"]),
             ("less than 2 days and 3 days", &["less than 2 days and 3 days"]),
+            ("10 years old", &["10 years"]),
+            ("3 days after that", &["3 days"]),
         ],
     );
     check(
@@ -97,6 +113,11 @@ fn a_last_part_taken_by_what_follows_is_not_summed() {
             ("más de 2 horas y 3 horas más tarde", &["más de 2 horas", "3 horas"]),
             // `después de hoy` anchors the move, so the sum stays whole.
             ("menos de 2 días y 3 días después de hoy", &["menos de 2 días y 3 días después de hoy"]),
+            ("al menos 3 días y 7 días como máximo", &["3 días", "7 días"]),
+            ("más de 2 años y 5 años o menos de experiencia", &["más de 2 años", "5 años"]),
+            ("se quedó más de 2 días y 3 días más tarde se fue", &["más de 2 días", "3 días más tarde"]),
+            ("3 días más tarde", &["3 días más tarde"]),
+            ("3 horas más tarde", &["3 horas"]),
         ],
     );
     check(
@@ -104,8 +125,27 @@ fn a_last_part_taken_by_what_follows_is_not_summed() {
         &[
             ("meer dan 2 dagen en 3 dagen later", &["meer dan 2 dagen", "3 dagen later"]),
             ("meer dan 2 dagen en 3 dagen", &["meer dan 2 dagen en 3 dagen"]),
+            ("langer dan 2 dagen en 3 dagen daarna vertrok hij", &["langer dan 2 dagen", "3 dagen daarna"]),
+            ("3 dagen daarna", &["3 dagen daarna"]),
+            ("3 uur daarna", &["3 uur"]),
         ],
     );
+    // The new moves read alike in the document and query grammars; a
+    // clock length keeps main's plain reading.
+    let spanish: &[(&str, &[&str])] = &[
+        ("se quedó más de 2 días y 3 días más tarde se fue", &["más de 2 días", "3 días más tarde"]),
+        ("3 días más tarde", &["3 días más tarde"]),
+        ("3 horas más tarde", &["3 horas"]),
+    ];
+    check(&TimeAnnotator::spanish(), spanish);
+    check(&TimeAnnotator::spanish_for_queries(), spanish);
+    let dutch: &[(&str, &[&str])] = &[
+        ("langer dan 2 dagen en 3 dagen daarna vertrok hij", &["langer dan 2 dagen", "3 dagen daarna"]),
+        ("3 dagen daarna", &["3 dagen daarna"]),
+        ("3 uur daarna", &["3 uur"]),
+    ];
+    check(&TimeAnnotator::dutch(), dutch);
+    check(&TimeAnnotator::dutch_for_queries(), dutch);
 }
 
 /// An event after the sum takes the last part alone, and a day or a
