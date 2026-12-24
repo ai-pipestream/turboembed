@@ -175,6 +175,7 @@ fn a_classifier_bundle_checks_config_id2label_and_verifies_head_and_reference_lo
 
     let pb = reference::produced_by(&reported(), CONTAINER).unwrap();
     let made = converted(&r, &bundle);
+    seal::drop_unnamed_local(&r, &bundle).unwrap();
     seal::seal(&r, &bundle, pb, made).expect("classifier bundle sealed and verified");
 
     // Wrong logits shape in reference.safetensors is refused by verify.

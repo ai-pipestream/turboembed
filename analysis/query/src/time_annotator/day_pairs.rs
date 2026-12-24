@@ -49,6 +49,47 @@ impl Collector {
     }
 }
 
+/// Widen a sub-parse that starts on an impossible day to include the
+/// month that owns it; the shift rebases the mentions that follow.
+pub(crate) fn widen_impossible_pair<'a>(
+    text: &'a str,
+    starts: &[u32],
+    ends: &[u32],
+    input: &'a str,
+) -> (&'a str, usize) {
+    let base = (input.as_ptr() as usize).wrapping_sub(text.as_ptr() as usize);
+    // Comparison passes can hand find a re-joined buffer that is not a
+    // slice of the source text; only a provable slice may widen.
+    let end = base.checked_add(input.len());
+    let in_text = end.is_some_and(|end| end <= text.len() && text.get(base..end) == Some(input));
+    let first = starts.partition_point(|&sp| sp < base as u32);
+    if !in_text || starts.get(first) != Some(&(base as u32)) {
+        return (input, 0);
+    }
+    let lo = crate::clock_window::include_impossible_pair(text, starts, ends, first);
+    (&text[starts[lo] as usize..base + input.len()], base - starts[lo] as usize)
+}
+
+/// Shift every mention back by `shift`: a widened sub-parse rebased on
+/// the window it was cut from.
+pub(crate) fn rebase(mut times: Times, shift: u32, view: turbo_analysis::ViewId) -> Times {
+    if shift == 0 {
+        return times;
+    }
+    let mut shifted = Times::new(view);
+    for (i, _) in times.spans.iter() {
+        let mut m = times.get(i);
+        // A mention before the window base belongs to the window that
+        // owns those words; it is rebased away, not shifted under zero.
+        if m.span.start >= shift {
+            m.span = Span::new(m.span.start - shift, m.span.end - shift);
+            shifted.push(m);
+        }
+    }
+    times = shifted;
+    times
+}
+
 /// Publish the supplementary layer only for queries with evidence.
 /// The ordinary path has the same single Times output as the public wrapper.
 pub(crate) struct QueryTimes(pub(super) Times, Vec<InvertedDayPair>);

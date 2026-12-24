@@ -254,10 +254,9 @@ fn a_compared_duration_before_a_day_end_stays_apart() {
             after_end.clone()
         ]
     );
-    // Every other head the shared cue table accepts, in its one, two
-    // and three word forms and with its negations, stays apart in the
-    // same way: a plain duration and the day end on their own. The
-    // `than` and `de` heads the duration rules accept are here too.
+    // A head no length rule reads stays apart in the same way: a plain
+    // duration and the day end on their own. So do the Spanish heads,
+    // which the English grammar does not know.
     let plain = ("3 days".to_string(), expect(TimeKind::Duration, TimeGrain::Day, "", None, None));
     for head in [
         "over",
@@ -269,41 +268,22 @@ fn a_compared_duration_before_a_day_end_stays_apart() {
         "minimum",
         "max",
         "maximum",
-        "at least",
-        "at most",
-        "up to",
         "no less",
         "no more",
         "greater than",
         "higher than",
-        "fewer than",
         "lower than",
         "longer than",
         "shorter than",
         "earlier than",
         "later than",
-        "no fewer than",
-        "not fewer than",
-        "no greater than",
-        "not greater than",
-        "no higher than",
-        "not higher than",
-        "no lower than",
-        "not lower than",
-        "not over",
         "no over",
-        "not above",
         "no above",
-        "not exceeding",
         "no exceeding",
-        "not under",
         "no under",
-        "not below",
         "no below",
         "no-less",
         "no-more",
-        "not-over",
-        "not\u{200b}over",
         "al menos",
         "por lo menos",
         "como minimo",
@@ -313,12 +293,6 @@ fn a_compared_duration_before_a_day_end_stays_apart() {
         "más de",
         "mas de",
         "menos de",
-        "a maximum of",
-        "a minimum of",
-        "maximum of",
-        "minimum of",
-        "a max of",
-        "max of",
         "un máximo de",
         "un mínimo de",
         "máximo de",
@@ -327,17 +301,55 @@ fn a_compared_duration_before_a_day_end_stays_apart() {
         let text = format!("{head} 3 days after the end of the day");
         assert_eq!(rows(&text), [plain.clone(), after_end.clone()], "{text}");
     }
-    // A negated `more than` or `less than` keeps the modified
-    // duration the grammar reads, with the negation outside it.
-    for (head, surface, modifier) in [
-        ("no more than", "more than 3 days", "more"),
-        ("not more than", "more than 3 days", "more"),
-        ("no less than", "less than 3 days", "less"),
-        ("not less than", "less than 3 days", "less"),
+    // A head the duration rules read with its length keeps it, the
+    // negation too, and the day end is still its own mention.
+    for (heads, relation) in [
+        (
+            &[
+                "at most",
+                "up to",
+                "no more than",
+                "not more than",
+                "no greater than",
+                "not greater than",
+                "no higher than",
+                "not higher than",
+                "not over",
+                "not-over",
+                "not\u{200b}over",
+                "not above",
+                "not exceeding",
+                "a maximum of",
+                "maximum of",
+                "a max of",
+                "max of",
+            ][..],
+            "until",
+        ),
+        (
+            &[
+                "at least",
+                "no less than",
+                "not less than",
+                "no fewer than",
+                "not fewer than",
+                "no lower than",
+                "not lower than",
+                "not under",
+                "not below",
+                "a minimum of",
+                "minimum of",
+            ],
+            "since",
+        ),
+        (&["fewer than", "less than"], "less"),
+        (&["more than"], "more"),
     ] {
-        let text = format!("{head} 3 days after the end of the day");
-        let dur = (surface.to_string(), expect(TimeKind::Duration, TimeGrain::Day, modifier, None, None));
-        assert_eq!(rows(&text), [dur, after_end.clone()], "{text}");
+        for head in heads {
+            let text = format!("{head} 3 days after the end of the day");
+            let dur = (format!("{head} 3 days"), expect(TimeKind::Duration, TimeGrain::Day, relation, None, None));
+            assert_eq!(rows(&text), [dur, after_end.clone()], "{text}");
+        }
     }
     // A head on a move from the day end, and a trailing `or more` or
     // `or less` on the duration, stay apart too.
@@ -345,9 +357,12 @@ fn a_compared_duration_before_a_day_end_stays_apart() {
         "the end of the day".to_string(),
         expect(TimeKind::DateTime, TimeGrain::Second, "", Some("2026-07-14T23:59:59"), None),
     );
-    for head in ["over", "at least", "at most"] {
+    for (head, surface, relation) in
+        [("over", "3 days", ""), ("at least", "at least 3 days", "since"), ("at most", "at most 3 days", "until")]
+    {
         let text = format!("{head} 3 days from the end of the day");
-        assert_eq!(rows(&text), [plain.clone(), today_end.clone()], "{text}");
+        let dur = (surface.to_string(), expect(TimeKind::Duration, TimeGrain::Day, relation, None, None));
+        assert_eq!(rows(&text), [dur, today_end.clone()], "{text}");
     }
     for text in ["3 days or more after the end of the day", "3 days or less after the end of the day"] {
         assert_eq!(rows(text), [plain.clone(), after_end.clone()], "{text}");
