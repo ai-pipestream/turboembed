@@ -200,22 +200,6 @@ pub(crate) static RULES: &[Rule] = &[
         en::b_holiday_weekend,
     ),
     rr("period_finde_de_la_hol", PERIOD, &[word("finde"), word("de"), word("la"), node(HOL)], b_holiday_weekend_de_la),
-    // `el fin de semana de la semana que viene`: the weekend of a named
-    // week, one mention. A name or period the grammar reads no weekend
-    // from leaves the bare-weekend guard to refuse the fallback (#4300).
-    rr(
-        "period_weekend_de_la_week",
-        PERIOD,
-        &[word("fin"), word("de"), word("semana"), word("de"), word("la"), node(PERIOD)],
-        b_weekend_of_week,
-    ),
-    rr(
-        "period_el_weekend_de_la_week",
-        PERIOD,
-        &[word("el"), word("fin"), word("de"), word("semana"), word("de"), word("la"), node(PERIOD)],
-        b_weekend_of_week,
-    ),
-    rr("period_finde_de_la_week", PERIOD, &[word("finde"), word("de"), word("la"), node(PERIOD)], b_weekend_of_week),
     // A relative word before the weekend names the holiday's own weekend.
     rr(
         "period_rel_weekend_de_hol",
@@ -259,6 +243,22 @@ pub(crate) static RULES: &[Rule] = &[
         &[word("el"), node(RELW), word("finde"), word("de"), word("la"), node(HOL)],
         |v, c| holiday_weekend_near(c, &v[0], v.last()?),
     ),
+    // `el fin de semana de la semana que viene`: the weekend of a named
+    // week, one mention. A name or period the grammar reads no weekend
+    // from leaves the bare-weekend guard to refuse the fallback (#4300).
+    rr(
+        "period_weekend_de_la_week",
+        PERIOD,
+        &[word("fin"), word("de"), word("semana"), word("de"), word("la"), node(PERIOD)],
+        b_weekend_of_week,
+    ),
+    rr(
+        "period_el_weekend_de_la_week",
+        PERIOD,
+        &[word("el"), word("fin"), word("de"), word("semana"), word("de"), word("la"), node(PERIOD)],
+        b_weekend_of_week,
+    ),
+    rr("period_finde_de_la_week", PERIOD, &[word("finde"), word("de"), word("la"), node(PERIOD)], b_weekend_of_week),
     rr("period_same_f", PERIOD, &[word("misma"), node(UNIT)], en::b_undefined),
     rr("period_ese", PERIOD, &[word("ese"), node(UNIT)], en::b_undefined),
     rr("period_esa", PERIOD, &[word("esa"), node(UNIT)], en::b_undefined),

@@ -1598,8 +1598,8 @@ where they choose a reading:
   `este fin de semana de pascua` the Easter weekend of the reference
   year. An explicit holiday year wins. The relative word must agree
   with `fin`. Except for `este`, it cannot be taken from a period or
-  holiday before it. A Dutch compound such as
-  `paasweekend` is not read. In a query with the English or Spanish
+  holiday before it. A Dutch compound such as `paasweekend` is not
+  read. In a query with the English or Spanish
   profile, a weekend named with `day` or `día` that the grammar does
   not know as a holiday (`presidents day weekend`, `fin de semana del
   día de la madre`) leaves no weekend filter. Neither does a Spanish
