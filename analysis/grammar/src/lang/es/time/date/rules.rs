@@ -193,6 +193,22 @@ pub(crate) static RULES: &[Rule] = &[
         en::b_holiday_weekend,
     ),
     rr("period_finde_de_la_hol", PERIOD, &[word("finde"), word("de"), word("la"), node(HOL)], b_holiday_weekend_de_la),
+    // `el fin de semana de la semana que viene`: the weekend of a named
+    // week, one mention. A name or period the grammar reads no weekend
+    // from leaves the bare-weekend guard to refuse the fallback (#4300).
+    rr(
+        "period_weekend_de_la_week",
+        PERIOD,
+        &[word("fin"), word("de"), word("semana"), word("de"), word("la"), node(PERIOD)],
+        b_weekend_of_week,
+    ),
+    rr(
+        "period_el_weekend_de_la_week",
+        PERIOD,
+        &[word("el"), word("fin"), word("de"), word("semana"), word("de"), word("la"), node(PERIOD)],
+        b_weekend_of_week,
+    ),
+    rr("period_finde_de_la_week", PERIOD, &[word("finde"), word("de"), word("la"), node(PERIOD)], b_weekend_of_week),
     rr("period_same_f", PERIOD, &[word("misma"), node(UNIT)], en::b_undefined),
     rr("period_ese", PERIOD, &[word("ese"), node(UNIT)], en::b_undefined),
     rr("period_esa", PERIOD, &[word("esa"), node(UNIT)], en::b_undefined),
@@ -301,6 +317,19 @@ pub(crate) static RULES: &[Rule] = &[
     rr("period_rel_season", PERIOD, &[node(RELW), node(SEASON)], en::b_rel_season),
     rr("period_season_rel", PERIOD, &[node(SEASON), node(RELW)], b_season_after),
     rr("period_season_year", PERIOD, &[node(SEASON), opt_word("de"), node(YEAR)], en::b_season_year),
+    rr("period_season_del_year", PERIOD, &[node(SEASON), word("del"), node(YEAR)], en::b_season_year),
+    rr(
+        "period_winter_years",
+        PERIOD,
+        &[node(SEASON), opt_word("de"), node(YEAR), node(SEP), node(YEAR)],
+        en::b_winter_years,
+    ),
+    rr(
+        "period_winter_years_en_dash",
+        PERIOD,
+        &[node(SEASON), opt_word("de"), node(YEAR), word("\u{2013}"), node(YEAR)],
+        en::b_winter_years,
+    ),
     rr("period_year_kind", PERIOD, &[word("año"), node(KIND)], b_other_year),
     rr("period_kind_year", PERIOD, &[node(KIND), word("año")], b_other_year),
     rr("period_year_kind_n", PERIOD, &[word("año"), node(KIND), opt_word("de"), node(YEAR)], b_other_year_n),

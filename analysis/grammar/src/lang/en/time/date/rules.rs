@@ -269,6 +269,18 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("period_season", PERIOD, &[node(SEASON)], b_season),
     rr("period_rel_season", PERIOD, &[node(RELW), node(SEASON)], b_rel_season),
     rr("period_season_year", PERIOD, &[node(SEASON), opt_word("of"), node(YEAR)], b_season_year),
+    rr(
+        "period_winter_years",
+        PERIOD,
+        &[node(SEASON), opt_word("of"), node(YEAR), node(SEP), node(YEAR)],
+        b_winter_years,
+    ),
+    rr(
+        "period_winter_years_en_dash",
+        PERIOD,
+        &[node(SEASON), opt_word("of"), node(YEAR), word("\u{2013}"), node(YEAR)],
+        b_winter_years,
+    ),
     rr("period_fiscal_year", PERIOD, &[word("fiscal"), word("year")], b_other_year),
     rr("period_school_year", PERIOD, &[word("school"), word("year")], b_other_year),
     rr("period_fiscal_year_n", PERIOD, &[word("fiscal"), word("year"), node(YEAR)], b_other_year_n),

@@ -181,7 +181,9 @@ fn between(
 }
 
 fn date_range(cs: &Choice, se: Edge, gs: TimeGrain, ce: &Choice, ee: Edge, ge: TimeGrain) -> Option<Vec<Moment>> {
-    if cs.past.span.is_none() || ce.past.span.is_none() {
+    // A part of a season (`late summer 2025`) has no documented dates.
+    let undated = |g: TimeGrain, edge: Edge| g == TimeGrain::Season && edge != Edge::Start;
+    if cs.past.span.is_none() || ce.past.span.is_none() || undated(gs, se) || undated(ge, ee) {
         let (DateTimex::Date(ds), DateTimex::Date(de)) = (cs.past.timex, ce.past.timex) else { return None };
         let timex = Timex::UnresolvedRange(
             TimexPoint { date: ds, time: TimexTime::None },

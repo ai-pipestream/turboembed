@@ -3,8 +3,9 @@
 //! span head on the device, as tests/cuda_qa.rs holds CUDA.
 //!
 //! Built with the `levelzero` feature only. A test that needs a device
-//! fails when the backend lists none, or when the device it lists cannot
-//! run the encoder (its embed cell is UNSUPPORTED), naming why.
+//! fails when the backend lists none, or when the first device it lists
+//! is a GPU without 2D block reads, naming why. A device refused for any
+//! other reason fails the test with or without the variable below.
 //! TURBO_TEST_REQUIRE_LEVELZERO=0 lets it say it was skipped, and pass.
 
 #![cfg(feature = "levelzero")]
@@ -31,9 +32,9 @@ fn turn() -> MutexGuard<'static, ()> {
 
 /// The first levelzero device, where it can run the encoder, or None
 /// after saying why the test is skipped: the backend lists no device, or
-/// the one it lists cannot run the encoder (its embed cell is
-/// UNSUPPORTED, with the reason). Either fails the test unless
-/// TURBO_TEST_REQUIRE_LEVELZERO=0.
+/// the first it lists has no 2D block reads (its embed cell is UNSUPPORTED
+/// for that reason, which the line gives). Either fails the test unless
+/// TURBO_TEST_REQUIRE_LEVELZERO=0; any other refusal fails it regardless.
 fn gpu_device(test: &str) -> Option<u32> {
     let mut rt = ptr::null_mut();
     assert_eq!(unsafe { turbo::turbo_runtime_create(ptr::null(), &mut rt, &mut new_error()) }, 0);

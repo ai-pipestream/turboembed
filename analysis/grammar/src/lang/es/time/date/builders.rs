@@ -349,6 +349,31 @@ pub(super) fn b_period_rel(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::b_period_rel(v, c)
 }
 
+/// `el fin de semana de la semana que viene`: the weekend of the week
+/// the period names, one mention. Only a relative week qualifies: a dated
+/// week, Holy Week or a holiday's week names no weekend here, and the
+/// bare-weekend guard refuses the fallback. Neither does a bare `la
+/// semana`, which the next word may name (`la semana grande`), nor a week
+/// that what follows places: `la semana anterior a la boda`, `la última
+/// semana de julio`. A relative word that heads the weekend keeps it.
+pub(super) fn b_weekend_of_week(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let DateSpec::Rel { grain: TimeGrain::Week, n } = crate::lang::en::time::date_of(c, v.last()?)? else {
+        return None;
+    };
+    let week = [c.word(c.end - 2), c.word(c.end - 1)];
+    let next = c.after().filter(|&a| c.joins_previous(a)).map(|a| c.word(a));
+    let has = |w: &str| week.contains(&w);
+    let placed = match next {
+        Some("de" | "del") => has("anterior") || has("siguiente") || has("ultima"),
+        Some("a" | "al") => has("anterior") || has("siguiente"),
+        _ => false,
+    };
+    if week == ["la", "semana"] || placed || relative_heads(c) {
+        return None;
+    }
+    emit_date(c, DateSpec::Rel { grain: TimeGrain::Weekend, n })
+}
+
 /// Whether `raw` is written as a Roman numeral, all in one case and as
 /// the subtractive rule spells its value: `XXXI` and `cd` are, `CIVIL`,
 /// `XIIII`, `IL` and `Xxi` are not.

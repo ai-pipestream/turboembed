@@ -51,7 +51,7 @@ mod named;
 pub(in crate::lang) use named::{
     b_calendar_year_glued, b_holiday, b_holiday_near, b_holiday_near_en, b_holiday_of_year, b_holiday_weekend,
     b_holiday_weekend_year, b_holiday_year, b_other_year, b_other_year_glued, b_other_year_n, b_rel_calendar_year,
-    b_rel_other_year, b_rel_season, b_season, b_season_year, b_sep, b_week_of, hol,
+    b_rel_other_year, b_rel_season, b_season, b_season_year, b_sep, b_week_of, b_winter_years, hol,
 };
 
 mod rules;

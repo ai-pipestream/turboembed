@@ -114,3 +114,36 @@ fn el_dia_before_no_day_number_is_still_today() {
         }
     }
 }
+
+/// `el día primero` is `el día 1`, the next first of a month, and leaves
+/// no `primero` in free text. A bound on it with no month is none, as on
+/// `el día 1`.
+#[test]
+fn el_dia_primero_is_the_first_of_the_month() {
+    let mut wrong = Vec::new();
+    for language in ["en", "es"] {
+        let analyzer = analyzer(language);
+        for (query, surface, start, end, free) in [
+            ("el día primero", "el día primero", "2026-08-01", "2026-08-02", ""),
+            ("el día 1", "el día 1", "2026-08-01", "2026-08-02", ""),
+            ("el dia primero", "el dia primero", "2026-08-01", "2026-08-02", ""),
+            ("EL DÍA PRIMERO", "EL DÍA PRIMERO", "2026-08-01", "2026-08-02", ""),
+            ("del día primero", "del día primero", "2026-08-01", "2026-08-02", ""),
+            ("reunión el día primero", "el día primero", "2026-08-01", "2026-08-02", "reunión"),
+            ("el día primero de mayo", "el día primero de mayo", "2027-05-01", "2027-05-02", ""),
+        ] {
+            let want = vec![(surface.to_owned(), QueryComparisonOp::Range, Some(day(start)), Some(day(end)))];
+            let got = rows(&analyzer, query);
+            if got != (want.clone(), free.to_owned()) {
+                wrong.push(format!("{language} {query:?}: {got:?}, want {want:?} free {free:?}"));
+            }
+        }
+        for (query, words) in [("desde el día primero", "día primero"), ("hasta el día primero", "día primero")] {
+            let (got, free) = rows(&analyzer, query);
+            if !got.is_empty() || !free.contains(words) {
+                wrong.push(format!("{language} {query:?}: {got:?} free {free:?}, want no filter"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
