@@ -412,6 +412,11 @@ where they choose a reading:
   nothing there:
   `vuelos no antes de 9.30` reads no clock either, and never the
   relation word without its `no`.
+  `nunca`, `tampoco` and a `no` that an adverb parts from the relation
+  word (`no siempre antes de 9.30`) leave the figure unread, since the
+  relation word alone would state the opposite bound. A `no` right
+  before `antes de`, `después de`, `desde`, `a partir de`, `hasta` or
+  `más tarde de` is read with it (`no desde las 9` is before nine).
   A bare number after a move and `de` (`9 días después de 15`) is the
   day the move counts from only where it ends its phrase: at the end of
   the text or of its line, before clause punctuation (a colon before a

@@ -53,15 +53,13 @@ pub(super) fn after_workdays(text: &str, starts: &[u32], ends: &[u32], lo: usize
         && !turbo_grammar::engine::lexer::in_address(text, starts[hi] as usize, ends[hi] as usize)
 }
 
-/// The last token before token `lo` that is no `no` and no adverb of the
-/// cue: the word that decides whether a dotted figure is a clock, as in
-/// the grammar (`python no desde 3.10`, `python solo > 3.10`).
+/// The token before the cue at token `lo` that decides whether a dotted
+/// figure is a clock, as in the grammar (`python no desde 3.10`, `python
+/// solo > 3.10`, `nunca antes de 9.30`).
 fn before_adverbs(text: &str, starts: &[u32], ends: &[u32], lo: usize) -> Option<usize> {
-    let adverb = |k: usize| {
-        let word = &text[starts[k] as usize..ends[k] as usize];
-        turbo_grammar::lang::es::CUE_ADVERBS.iter().any(|w| folded_word_eq(word, w))
-    };
-    (0..lo).rev().find(|&k| !adverb(k))
+    turbo_grammar::lang::es::before_cue_adverbs(lo, |k, word| {
+        folded_word_eq(&text[starts[k] as usize..ends[k] as usize], word)
+    })
 }
 
 /// The start of a Spanish window for the grammar. A window that opens on
@@ -105,7 +103,8 @@ pub(super) fn spanish_start(
     let to = |k: usize| token(k).eq_ignore_ascii_case("a");
     let opens_on_hour = glued_hm_hour(token(lo));
     if opens_on_hour || to(lo) && lo + 1 < hi && glued_hm_hour(token(lo + 1)) {
-        let before = |k: usize| before_adverbs(text, starts, ends, k).filter(|&k| shown(k));
+        // A `no` that opens the phrase is shown too (`no a 15h30`).
+        let before = |k: usize| before_adverbs(text, starts, ends, k).or(k.checked_sub(1)).filter(|&k| shown(k));
         if let Some(word) = before(lo) {
             let noun = if opens_on_hour && to(word) { before(word) } else { None };
             return starts[noun.unwrap_or(word)] as usize;
@@ -168,6 +167,7 @@ pub(super) fn signed_figure_start(
         && ends[lo - 1] as usize <= sign
         && text[start..end].chars().all(char::is_alphabetic)
         && text[ends[lo - 1] as usize..sign].chars().all(crate::one_pass_filters::same_line_gap_char)
+        && crate::spanish_clock::horizontal_gaps(text, starts, ends, prose..lo - 1)
         && read.is_none_or(|&end| end as usize <= start)
         && !turbo_grammar::engine::lexer::in_address(text, start, end);
     if measured { start } else { sign }

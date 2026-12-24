@@ -177,23 +177,20 @@ fn in_tree(c: &Ctx<'_>, rules: &[Rule], node: &Node, name: &str, test: &dyn Fn(&
         .any(|&kid| in_tree(c, rules, &c.chart.nodes[kid as usize], name, test))
 }
 
-/// The words, folded, that negate or shade the relation word or the hour
-/// after them and measure nothing themselves: `no`, `solo desde`, `justo
-/// antes de`, `muy cerca de`.
-pub const CUE_ADVERBS: [&str; 18] = [
-    "no",
+/// The words, folded, that shade the relation word or the hour after them
+/// and neither measure nor negate anything: `solo desde`, `justo antes
+/// de`, `muy cerca de`.
+pub const CUE_ADVERBS: [&str; 15] = [
     "ya",
     "solo",
     "solamente",
     "justo",
     "poco",
     "siempre",
-    "nunca",
     "incluso",
     "tambien",
     "aun",
     "todavia",
-    "tampoco",
     "casi",
     "mucho",
     "muy",
@@ -201,9 +198,24 @@ pub const CUE_ADVERBS: [&str; 18] = [
     "apenas",
 ];
 
-/// The last lexeme before lexeme `at` that is no word of [`CUE_ADVERBS`].
+/// The last word before the cue at word `at` that is no word of
+/// [`CUE_ADVERBS`] and no `no` right before the cue, which the cue takes
+/// in (`no antes de`). Any other negation is such a word: `nunca antes de
+/// 9.30` and `no siempre antes de 9.30` state no bound, and the cue alone
+/// would state the opposite one. `is` compares word `k` with a folded word.
+pub fn before_cue_adverbs(at: usize, is: impl Fn(usize, &str) -> bool) -> Option<usize> {
+    (0..at).rev().find(|&k| !(k + 1 == at && is(k, "no") || CUE_ADVERBS.iter().any(|w| is(k, w))))
+}
+
 fn before_adverbs(c: &Ctx<'_>, at: usize) -> Option<usize> {
-    (0..at).rev().find(|&p| !CUE_ADVERBS.contains(&c.word(p)))
+    before_cue_adverbs(at, |k, word| c.word(k) == word)
+}
+
+/// Whether the words before word `at` negate it: `no a 15h30`, `nunca
+/// 15h30`, `no solo a 15h30`.
+fn negated(c: &Ctx<'_>, at: usize) -> bool {
+    let negation = |k: usize| matches!(c.word(k), "no" | "nunca" | "tampoco") && on_one_line(c, k, at);
+    at.checked_sub(1).is_some_and(negation) || before_adverbs(c, at).is_some_and(negation)
 }
 
 /// Whether only spaces of one line stand between the lexemes `from..=to`.
@@ -219,7 +231,7 @@ fn on_one_line(c: &Ctx<'_>, from: usize, to: usize) -> bool {
 /// read without its negation.
 fn after_prose(c: &Ctx<'_>) -> bool {
     before_adverbs(c, c.start).is_some_and(|p| {
-        !time_word(c, p)
+        (c.word(p) == "no" || !time_word(c, p))
             && !matches!(c.word(p), "y" | "e" | "o" | "u" | "ni" | "pero" | "que")
             && on_one_line(c, p, c.start)
     })
@@ -269,8 +281,16 @@ fn hour_of_a_schedule(c: &Ctx<'_>, at: usize) -> bool {
     let Some(hour) = crate::lang::en::time::clock::digits(c, at).and_then(|hour| hour.parse::<u32>().ok()) else {
         return false;
     };
+    if negated(c, at) || c.word(p) == "a" && negated(c, p) {
+        return false;
+    }
     let lasts = || before_adverbs(c, p).is_some_and(|noun| lasting(c.word(noun)) && on_one_line(c, noun, p));
     hour >= SCHEDULE_HOUR && (scheduled(c.word(p)) || c.word(p) == "a" && (hour >= LONGEST_HOURS || !lasts()))
+}
+
+/// Whether lexeme `i` is a comparison sign or its last part.
+fn sign(c: &Ctx<'_>, i: usize) -> bool {
+    matches!(c.word(i), "<" | ">" | "=" | "\u{2264}" | "\u{2265}" | "\u{2a7d}" | "\u{2a7e}")
 }
 
 /// Whether a mention rests on a figure that is no time where it stands.
@@ -290,6 +310,11 @@ fn hour_of_a_schedule(c: &Ctx<'_>, at: usize) -> bool {
 /// Alone or after a sign it is a length: `película de 1h45`, `durante
 /// 2h30`, `maratón en 2h30`, `> 2h30`.
 pub(super) fn refuses(rules: &[Rule], node: &Node, c: &Ctx<'_>) -> bool {
+    // A sign takes no `no` in, and alone it states the opposite bound.
+    let unread_no = sign(c, c.start) && c.before().is_some_and(|p| c.word(p) == "no" && on_one_line(c, p, c.start));
+    if unread_no && in_tree(c, rules, node, "dpoint_dot", &|_| true) {
+        return true;
+    }
     if after_prose(c)
         && in_tree(c, rules, node, "dpoint_dot", &|dot| {
             !calendar_at(c, dot.end as usize, &DAYS) && !reads_at(c, c.start, &DAYS)
@@ -304,10 +329,9 @@ pub(super) fn refuses(rules: &[Rule], node: &Node, c: &Ctx<'_>) -> bool {
             return false;
         }
         let alone = glued.start == node.start && glued.end == node.end;
-        let sign = matches!(before(1), Some("<" | ">" | "=" | "\u{2264}" | "\u{2265}" | "\u{2a7d}" | "\u{2a7e}"));
         // A day or a part of the day after it makes a clock under a sign
         // too (`> 15h30 hoy`), as it does under a word cue.
-        sign && glued.end == node.end
+        at > 0 && sign(c, at - 1) && glued.end == node.end
             || alone
                 && !(before(1) == Some("de") && before(2) == Some("eso") && before(3) == Some("a"))
                 && !hour_of_a_schedule(c, at)

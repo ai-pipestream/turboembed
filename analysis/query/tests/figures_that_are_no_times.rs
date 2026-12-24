@@ -170,7 +170,7 @@ fn an_adverb_before_the_cue_is_no_prose() {
 fn every_adverb_of_the_cue_reads_the_same() {
     let paths = Paths::new("es");
     let accented = ["sólo", "también", "aún", "todavía"];
-    for adverb in turbo_grammar::lang::es::CUE_ADVERBS.iter().copied().filter(|&w| w != "no").chain(accented) {
+    for adverb in turbo_grammar::lang::es::CUE_ADVERBS.iter().copied().chain(accented) {
         for (text, prose) in [
             (format!("{adverb} desde 15.30"), false),
             (format!("{adverb} no antes de 9.30"), false),
@@ -182,6 +182,63 @@ fn every_adverb_of_the_cue_reads_the_same() {
             let counts = [paths.one_pass(&text).0.len(), paths.profile(&text).0.len(), paths.document(&text).len()];
             assert_eq!(counts, [expected; 3], "{text}");
         }
+    }
+}
+
+/// `nunca`, `tampoco` and a `no` parted from the cue by an adverb negate
+/// what follows, and no path reads the bound they state. The cue without
+/// its negation would state the opposite one, so no path reads that.
+#[test]
+fn a_negation_the_cue_does_not_take_in_leaves_no_bound() {
+    let paths = Paths::new("es");
+    for negation in
+        ["nunca", "tampoco", "ya nunca", "casi nunca", "no siempre", "no muy", "no mucho", "no justo", "no solo"]
+    {
+        for cue in ["antes de 9.30", "después de 15.30", "desde 15.30", "hasta 15.30", "cerca de 15.30", "> 15.30"] {
+            for lead in ["", "vuelos "] {
+                let text = format!("{lead}{negation} {cue}");
+                assert_eq!(paths.one_pass(&text).0, Vec::<String>::new(), "{text}");
+                assert_eq!(paths.profile(&text).0, Vec::<String>::new(), "{text}");
+                assert_eq!(paths.document(&text), Vec::<String>::new(), "{text}");
+            }
+        }
+    }
+    // An hour with glued minutes takes no negation at all.
+    for text in ["tren no 15h30", "tren nunca 15h30", "no a 15h30", "nunca a 15h30", "tren no solo a 15h30"] {
+        assert_eq!(paths.one_pass(text).0, Vec::<String>::new(), "{text}");
+        assert_eq!(paths.profile(text).0, Vec::<String>::new(), "{text}");
+        assert_eq!(paths.document(text), Vec::<String>::new(), "{text}");
+    }
+}
+
+/// A document takes the `no` of every cue in, as a query does. The bound
+/// without it would be the opposite one.
+#[test]
+fn a_document_reads_the_no_of_every_cue() {
+    let paths = Paths::new("es");
+    for (text, plan, document) in [
+        ("no desde 9:30", "Lt|T09:30", "Before|T09:30"),
+        ("no desde 15.30", "Lt|T15:30", "Before|T15:30"),
+        ("ya no desde 15.30", "Lt|T15:30", "Before|T15:30"),
+        ("no a partir de 9:30", "Lt|T09:30", "Before|T09:30"),
+        ("no hasta 9:30", "Gte|T09:30", "Since|T09:30"),
+        ("no hasta las 15.30", "Gte|T15:30", "Since|T15:30"),
+        ("no más tarde de 9:30", "Lte|T09:30", "Until|T09:30"),
+        ("no más tarde de 15.30", "Lte|T15:30", "Until|T15:30"),
+        ("no desde el lunes", "Lt|XXXX-WXX-1", "Before|XXXX-WXX-1"),
+        ("no hasta el lunes", "Gte|XXXX-WXX-1", "Since|XXXX-WXX-1"),
+        ("no a partir del 5 de mayo", "Lt|XXXX-05-05", "Before|XXXX-05-05"),
+        ("no hasta 2020", "Gte|2020", "Since|2020"),
+        ("no antes de 9:30", "Gte|T09:30", "Since|T09:30"),
+    ] {
+        let mention = text.trim_start_matches("ya ");
+        assert_eq!(paths.one_pass(text).0, [format!("{mention}|{plan}")], "{text}");
+        assert_eq!(paths.document(text), [format!("{mention}|{document}")], "{text}");
+    }
+    // The grammar takes no `no` in before a sign, so a document reads none.
+    for text in ["no > 15.30", "ya no <= 9.30", "vuelos, no > 15.30", "no > 15.30 hoy"] {
+        assert!(paths.document(text).iter().all(|m| !m.contains(".30|")), "{text}");
+        assert!(paths.one_pass(text).0.iter().any(|m| m.starts_with("no ")), "{text}");
     }
 }
 
