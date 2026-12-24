@@ -1713,8 +1713,8 @@ language and direction:
   length moves the day on its own. `niet` before one of these heads on
   the same line negates a bare length as `not` does: `niet hooguit 3
   uur` is longer than three hours and `niet minstens 3 uur` is shorter.
-  After `niet`, a bare length under `meer dan`, `minder dan`, `langer
-  dan` or `korter dan` keeps its own head and leaves `niet` unread.
+  `niet meer dan` and `niet langer dan` before a bare length read as `at
+  most`, `niet minder dan` and `niet korter dan` as `at least`.
 - In Dutch, `niet meer dan 3 dagen geleden` is from 2026-07-11 on, as
   `not more than 3 days ago` is, and `niet minder dan 3 dagen vanaf nu`
   is from 2026-07-17 on. Inside either head before a move from a day
@@ -1724,11 +1724,28 @@ language and direction:
   other moves may. `niet-minder-dan 3 uur na vandaag` includes 03:00
   and later times. `analysis/query/tests/dutch_negated_heads.rs` checks the
   bounds and `analysis/query/tests/comparison_joins.rs` checks the joins.
+- A head before a length that nothing moves is one mention with the
+  length, in documents and in queries: `no more than 3 days`, `not
+  over 3 days`, `at most 3 days`, `up to 3 days` and `a maximum of 3
+  days` are `Until` (at most, as `<= 3 days`), `no less than 3 days`,
+  `not under 3 days` and `at least 3 days` are `Since` (at least), and
+  `fewer than 3 days` is `Less`. Spanish `no más de`, `no menos de`, `al
+  menos`, `por lo menos`, `como mínimo`, `como máximo` and `un máximo
+  de`, and the Dutch heads above, read the same way. The words of a
+  negated head can be joined as before a moved point, and the head
+  stays on the line of its length. A document still reads the plain
+  length after one word (`over`, `under`, `max`), after `no more` or `no
+  less` with no `than`, after `longer than`, `shorter than`, `greater
+  than`, `higher than` and `lower than` with no negation, and after a
+  negation of an inclusive head (`not at most 3 days`, `niet hooguit 3
+  uur`), which the one-pass query plan reads.
+  `analysis/grammar/tests/headed_lengths.rs` and
+  `analysis/query/tests/headed_lengths.rs` check both sides.
 - On a bare duration, the one-pass query plan accepts a single comma
   after a complete comparison on the same line. `como mínimo, 3 días`
   and `at least, 3 days` keep the three-day lower bound. The query
-  profile returns the same bare duration in these examples with and
-  without the comma. A comma still separates two durations (`3 min, 3
+  profile returns the bare duration in these examples, since its head
+  stops at the comma. A comma still separates two durations (`3 min, 3
   days`) or ends a clause (`the show is not over, 3 days`). To cross
   the comma, the comparison must start a clause or follow a conjunction,
   duration preposition, `not` or request, as in `book 2 rooms for

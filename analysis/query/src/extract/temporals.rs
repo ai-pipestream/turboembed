@@ -11,7 +11,7 @@ use turbo_grammar::{GRAMMAR_MONEY, GRAMMAR_PERCENTS};
 
 use super::{ES_TIMES, NL_TIMES, evidence_for, joins_a_tm_range, select_non_overlapping, source_span_and_surface};
 use crate::model::{FilterKind, QueryFilter, TemporalFilter, point_end_from_grain, resolve_temporal_value_range};
-use crate::one_pass_filters::source_word_spans;
+use crate::one_pass_filters::{source_word_spans, without_head};
 use crate::one_pass_temporal::{existing_temporal_op, is_unanchored, negate_temporal};
 use crate::one_pass_types::QueryComparisonOp;
 
@@ -304,11 +304,12 @@ pub(super) fn extract_temporals(doc: &Document, pairs: &[super::day_pairs::Refus
             let ev = evidence_for(doc, &time_key);
             let view = times.spans.view();
             for (ix, raw_span) in times.spans.iter() {
-                let m = times.get(ix);
+                let mut m = times.get(ix);
                 if m.kind == TimeKind::TimeZone {
                     continue;
                 }
                 let (span, surface) = source_span_and_surface(doc, view, raw_span);
+                let (span, surface) = without_head(span, surface, &mut m);
                 if m.kind == TimeKind::TimeRange && spanish_day_numbers(doc.source(), span) {
                     continue;
                 }

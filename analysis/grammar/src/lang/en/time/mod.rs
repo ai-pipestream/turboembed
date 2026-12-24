@@ -183,6 +183,7 @@ impl Grammar for EnglishTimes {
                 compose::RULES,
                 compared::RULES,
                 compared::IN,
+                compared::length::RULES,
                 duration::RULES,
                 set::RULES,
                 range::rules(),
@@ -463,7 +464,7 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         "moded_before" | "moded_before_around" => !cued_unit_before(ctx, &["since", "after"]),
         // A year in words needs `in`: `in nineteen ninety six`.
         "period_year_spelled" => before == Some("in"),
-        _ => true,
+        name => compared::length::stands(name, ctx),
     }
 }
 

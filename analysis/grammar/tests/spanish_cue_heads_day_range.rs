@@ -1,4 +1,4 @@
-//! Spanish cue-table heads before `a partir de <dia> hasta <dia>` keep
+//! Spanish cue-table heads before `a partir de <dia> hasta <dia>` stay on
 //! their duration beside the whole range, as `mas de` and `menos de` do,
 //! and before `despues de` / `antes de` the duration stays beside the day
 //! range the tail reads on its own. Bare lengths still bind as one range.
@@ -23,16 +23,16 @@ const RANGE: &str = "(2026-07-13,2026-07-17,P4D)";
 fn cue_heads_before_an_a_partir_day_range_keep_the_duration_beside_it() {
     let range = "a partir del lunes hasta el viernes";
     for (text, duration) in [
-        ("al menos 3 días a partir del lunes hasta el viernes", "3 días"),
-        ("por lo menos 3 días a partir del lunes hasta el viernes", "3 días"),
-        ("como mínimo 3 días a partir del lunes hasta el viernes", "3 días"),
-        ("como máximo 3 días a partir del lunes hasta el viernes", "3 días"),
-        ("mínimo de 3 días a partir del lunes hasta el viernes", "3 días"),
-        ("máximo de 3 días a partir del lunes hasta el viernes", "3 días"),
-        ("un mínimo de 3 días a partir del lunes hasta el viernes", "3 días"),
-        ("un máximo de 3 días a partir del lunes hasta el viernes", "3 días"),
+        ("al menos 3 días a partir del lunes hasta el viernes", "al menos 3 días"),
+        ("por lo menos 3 días a partir del lunes hasta el viernes", "por lo menos 3 días"),
+        ("como mínimo 3 días a partir del lunes hasta el viernes", "como mínimo 3 días"),
+        ("como máximo 3 días a partir del lunes hasta el viernes", "como máximo 3 días"),
+        ("mínimo de 3 días a partir del lunes hasta el viernes", "mínimo de 3 días"),
+        ("máximo de 3 días a partir del lunes hasta el viernes", "máximo de 3 días"),
+        ("un mínimo de 3 días a partir del lunes hasta el viernes", "un mínimo de 3 días"),
+        ("un máximo de 3 días a partir del lunes hasta el viernes", "un máximo de 3 días"),
         ("no menos 3 días a partir del lunes hasta el viernes", "3 días"),
-        ("AL MENOS 3 DÍAS A PARTIR DEL LUNES HASTA EL VIERNES", "3 DÍAS"),
+        ("AL MENOS 3 DÍAS A PARTIR DEL LUNES HASTA EL VIERNES", "AL MENOS 3 DÍAS"),
     ] {
         let range = if text.starts_with("AL MENOS") { "A PARTIR DEL LUNES HASTA EL VIERNES" } else { range };
         check_both(text, &[(duration, "P3D"), (range, RANGE)]);
@@ -44,12 +44,20 @@ fn heads_before_a_despues_or_antes_tail_keep_the_duration_beside_the_day_range()
     for (text, duration, range) in [
         ("más de 3 días después del lunes hasta el viernes", "más de 3 días", "después del lunes hasta el viernes"),
         ("menos de 3 días después del lunes hasta el viernes", "menos de 3 días", "después del lunes hasta el viernes"),
-        ("al menos 3 días después del lunes hasta el viernes", "3 días", "después del lunes hasta el viernes"),
-        ("por lo menos 3 días después del lunes hasta el viernes", "3 días", "después del lunes hasta el viernes"),
-        ("como máximo 3 días después del lunes hasta el viernes", "3 días", "después del lunes hasta el viernes"),
+        ("al menos 3 días después del lunes hasta el viernes", "al menos 3 días", "después del lunes hasta el viernes"),
+        (
+            "por lo menos 3 días después del lunes hasta el viernes",
+            "por lo menos 3 días",
+            "después del lunes hasta el viernes",
+        ),
+        (
+            "como máximo 3 días después del lunes hasta el viernes",
+            "como máximo 3 días",
+            "después del lunes hasta el viernes",
+        ),
         ("menos de 3 días antes del lunes hasta el viernes", "menos de 3 días", "antes del lunes hasta el viernes"),
         ("más de 3 días antes del lunes hasta el viernes", "más de 3 días", "antes del lunes hasta el viernes"),
-        ("al menos 3 días antes del lunes hasta el viernes", "3 días", "antes del lunes hasta el viernes"),
+        ("al menos 3 días antes del lunes hasta el viernes", "al menos 3 días", "antes del lunes hasta el viernes"),
     ] {
         check_both(text, &[(duration, "P3D"), (range, RANGE)]);
     }

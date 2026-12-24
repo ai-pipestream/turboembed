@@ -15,29 +15,39 @@ use crate::time::spec::{Clock, DateSpec, Meridiem, Point, Range, Shown, TimeOfDa
 use crate::time::{ComparisonCue, Duration, TimeValue, comparison_cue};
 use crate::value::Value;
 
+pub(crate) mod length;
+
 use super::compose::{moved_from_now, today};
 use super::duration::duration_of;
 use super::{DT, MODED, SHIFT_LENGTH, emit, r, tval};
 
 /// The cue said by the `n` words at `at`, when the table reads all of
-/// them as one head. The negated Spanish link `no más de` (`no menos
-/// de`) and the Dutch `niet meer dan` (`niet minder dan`) read as the
-/// table reads `no more than` (`no less than`), as the duration rules
-/// read `más de` as `more than`.
+/// them as one head.
 pub(crate) fn cue_at(c: &Ctx<'_>, at: usize, n: usize) -> Option<ComparisonCue> {
     let mut words = [""; 3];
     for (k, w) in words.iter_mut().enumerate().take(n) {
         *w = c.word(at + k);
     }
-    match words {
-        ["no", "mas", "de"] => words = ["no", "more", "than"],
-        ["no", "menos", "de"] => words = ["no", "less", "than"],
-        ["niet", "meer", "dan"] => words = ["no", "more", "than"],
-        ["niet", "minder", "dan"] => words = ["no", "less", "than"],
-        _ => {}
-    }
-    match comparison_cue(&words[..n])? {
-        (taken, cue) if taken == n => Some(cue),
+    head_cue(&words[..n])
+}
+
+/// The cue all of `words` say as one head. The negated Spanish link `no
+/// más de` (`no menos de`) and the Dutch `niet meer dan` (`niet minder
+/// dan`) read as the table reads `no more than` (`no less than`), as the
+/// duration rules read `más de` as `more than`, and a negated `longer
+/// than` or `shorter than` reads as the length it compares.
+fn head_cue(words: &[&str]) -> Option<ComparisonCue> {
+    let words = match words {
+        ["no", "mas", "de"] | ["niet", "meer" | "langer", "dan"] | ["no" | "not", "longer", "than"] => {
+            &["no", "more", "than"]
+        }
+        ["no", "menos", "de"] | ["niet", "minder" | "korter", "dan"] | ["no" | "not", "shorter", "than"] => {
+            &["no", "less", "than"]
+        }
+        _ => words,
+    };
+    match comparison_cue(words)? {
+        (taken, cue) if taken == words.len() => Some(cue),
         _ => None,
     }
 }

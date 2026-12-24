@@ -15,8 +15,8 @@ use crate::value::Value;
 
 use super::lexicon::LAST_NIGHT;
 use super::{
-    ADPOINT, ART, BARE, CLOCK, DATE, DAYWORD, DE, DT, DTP, HOL, HOUR_ART, MDAY, MODED, PART, PARTD, RELW, SHIFT_LENGTH,
-    after_article,
+    ADPOINT, ART, BARE, CLOCK, DATE, DAYWORD, DE, DT, DTP, DUR, HOL, HOUR_ART, MDAY, MODED, PART, PARTD, RELW,
+    SHIFT_LENGTH, after_article,
 };
 
 /// A clock said with `las` or `la` before it, which an hour needs.
@@ -316,3 +316,18 @@ pub(super) static EN_STRICT: &[Rule] = strict_uppers!("en", false);
 pub(super) static HACE_NEGATED: &[Rule] = after!("hace", true, ["no", "mas", "de"], ["no", "menos", "de"]);
 /// `en no más de 3 días`: the negated link after `en`.
 pub(super) static EN_NEGATED: &[Rule] = after!("en", false, ["no", "mas", "de"], ["no", "menos", "de"]);
+
+/// The Spanish heads and the negated link before a length nothing moves:
+/// `como máximo 3 días`, `no más de 3 días`.
+pub(super) static LENGTHS: &[Rule] = crate::lang::en::time::compared::length::lengths!(
+    negated: ["no", "mas", "de"],
+        ["no", "menos", "de"];
+    plain: ["al", "menos"],
+        ["por", "lo", "menos"],
+        ["como", "minimo"],
+        ["minimo", "de"],
+        ["un", "minimo", "de"],
+        ["como", "maximo"],
+        ["maximo", "de"],
+        ["un", "maximo", "de"],
+);
