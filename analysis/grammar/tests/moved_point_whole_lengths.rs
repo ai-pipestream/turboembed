@@ -114,7 +114,7 @@ fn a_last_part_taken_by_what_follows_is_not_summed() {
             ("más de 2 horas y 3 horas más tarde", &["más de 2 horas", "3 horas"]),
             // `después de hoy` anchors the move, so the sum stays whole.
             ("menos de 2 días y 3 días después de hoy", &["menos de 2 días y 3 días después de hoy"]),
-            ("al menos 3 días y 7 días como máximo", &["3 días", "7 días"]),
+            ("al menos 3 días y 7 días como máximo", &["al menos 3 días", "7 días"]),
             ("más de 2 años y 5 años o menos de experiencia", &["más de 2 años", "5 años"]),
             ("se quedó más de 2 días y 3 días más tarde se fue", &["más de 2 días", "3 días más tarde"]),
             ("3 días más tarde", &["3 días más tarde"]),
