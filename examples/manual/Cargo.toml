@@ -68,6 +68,18 @@ name = "filters"
 path = "../../manual/examples/filters.rs"
 
 [[example]]
+name = "graph"
+path = "../../manual/examples/graph.rs"
+
+[[example]]
+name = "roundtrip"
+path = "../../manual/examples/roundtrip.rs"
+
+[[example]]
+name = "export"
+path = "../../manual/examples/export.rs"
+
+[[example]]
 name = "models"
 path = "../../manual/examples/models.rs"
 

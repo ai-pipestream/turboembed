@@ -59,6 +59,32 @@ test("run filters is registered, calls the unary AnalyzeQuery and reads a query 
   assert.deepEqual(rows().find(([b]) => b === "run filters"), ["run filters", ["query", "today"]]);
 });
 
+test("run roundtrip is registered, calls the unary RoundTripDocumentGraph and reads a graph and a change", () => {
+  const recipe = RUNS.roundtrip;
+  assert.ok(recipe, "run roundtrip has no recipe");
+  assert.equal(path(recipe.method), "/turbo.result.v1.AnalysisService/RoundTripDocumentGraph");
+  assert.equal(recipe.method.methodKind, "unary");
+  assert.ok(recipe.watch, "run roundtrip draws a refusal, so it watches its call");
+  assert.deepEqual(rows().find(([b]) => b === "run roundtrip"), ["run roundtrip", ["graph", "change"]]);
+});
+
+test("run export is registered, calls the unary FormatDocument and reads a graph and a format", () => {
+  const recipe = RUNS.export;
+  assert.ok(recipe, "run export has no recipe");
+  assert.equal(path(recipe.method), "/turbo.result.v1.AnalysisService/FormatDocument");
+  assert.equal(recipe.method.methodKind, "unary");
+  assert.ok(recipe.ready, "run export lists the server's formats before it is brought up");
+  assert.deepEqual(rows().find(([b]) => b === "run export"), ["run export", ["graph", "format"]]);
+});
+
+test("run graph is registered, calls AnalyzeDocumentProgressive and reads a model, a budget, a name to save under and the text", () => {
+  const recipe = RUNS.graph;
+  assert.ok(recipe, "run graph has no recipe");
+  assert.equal(path(recipe.method), "/turbo.result.v1.AnalysisService/AnalyzeDocumentProgressive");
+  assert.equal(recipe.method.methodKind, "server_streaming");
+  assert.deepEqual(rows().find(([b]) => b === "run graph"), ["run graph", ["model", "max-tokens", "save", "text"]]);
+});
+
 test("run models is registered, calls the unary ListModelCatalog and reads a sample, a question and its models", () => {
   const recipe = RUNS.models;
   assert.ok(recipe, "run models has no recipe");

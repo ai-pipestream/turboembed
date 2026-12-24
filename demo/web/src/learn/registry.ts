@@ -9,19 +9,22 @@ import { centroids } from "./runs/centroids.js";
 import { cosine } from "./runs/cosine.js";
 import { cuts } from "./runs/cuts.js";
 import { embed } from "./runs/embed.js";
+import { exportRun } from "./runs/export.js";
 import { filters } from "./runs/filters.js";
+import { graph } from "./runs/graph.js";
 import { kmeansRun } from "./runs/kmeans.js";
 import { models } from "./runs/models.js";
 import { nearest } from "./runs/nearest.js";
 import { normalize } from "./runs/normalize.js";
 import { offsets } from "./runs/offsets.js";
 import { pairs } from "./runs/pairs.js";
+import { roundtrip } from "./runs/roundtrip.js";
 import { solveRun } from "./runs/solve.js";
 import { tokens } from "./runs/tokens.js";
 import { values } from "./runs/values.js";
 import { views } from "./runs/views.js";
 
-export const RUNS: Record<string, Recipe> = { centroids, cosine, cuts, embed, filters, kmeans: kmeansRun, models, nearest, normalize, offsets, pairs, solve: solveRun, tokens, values, views };
+export const RUNS: Record<string, Recipe> = { centroids, cosine, cuts, embed, export: exportRun, filters, graph, kmeans: kmeansRun, models, nearest, normalize, offsets, pairs, roundtrip, solve: solveRun, tokens, values, views };
 
 export const FIGURES: Record<string, Figure> = { "centroid-circle": circle };
 

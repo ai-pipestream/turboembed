@@ -1127,6 +1127,22 @@ In what a release holds:
   one line, such as a query or a date, which may be marked as one a
   run may leave empty, and Enter in it runs the block
   (docs/manual.md, A run recipe) (#4432).
+- The manual's lesson on the document graph
+  (`manual/graph/document-graph.md`). `run graph` sends six paragraphs
+  through the profile `default-v1` and draws the nine layers of the
+  answer, one lane a layer under one ruler of bytes, so that pointing
+  at a place name reads its tokens, its sentence, its chunk and the
+  chunk's vector; it keeps the graph's bytes for the two blocks
+  after it and offers them as a file. `run roundtrip` sends those bytes
+  to `RoundTripDocumentGraph`, with one bit flipped when the reader
+  asks, and draws the bytes sent beside the bytes that came back, or
+  the server's refusal. `run export` sends them to `FormatDocument` and
+  shows the file the server made in one of seven formats. Each is a
+  Rust program (`manual/examples/graph.rs`,
+  `manual/examples/roundtrip.rs`, `manual/examples/export.rs`); the
+  first writes the graph to a file and the other two read it. A block
+  may now keep what it received for a later block of the same page
+  (docs/manual.md, A block that saves for a later block) (#4427).
 - The manual's figures work under a finger. In every lesson a tap on a
   mark of a picture or on a row of a table reads what pointing at it
   with a mouse reads, and the reading stays when the finger lifts

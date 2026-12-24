@@ -183,6 +183,32 @@ server made from a value in the query: its kind, the words it came
 from, and the comparison with its value. A `--today` that is not written as a day is refused before
 any call is made.
 
+[`manual/examples/graph.rs`](../../manual/examples/graph.rs) is
+`run graph`: the `--text` lines, joined by blank lines, go to
+`AnalyzeDocumentProgressive` with nine steps, from the blocks of the
+text to a vector for each chunk, a budget of `--max-tokens` tokens a
+chunk and `--model` (the first embedding model served when it is left
+out). It prints one row for each layer of the document graph in the
+answer: the step that wrote it, how many annotations it has and the
+layers it was made from. With `--save FILE` it writes the graph's bytes to that
+file, for the next two programs.
+
+[`manual/examples/roundtrip.rs`](../../manual/examples/roundtrip.rs) is
+`run roundtrip`: the file `--graph` names goes to
+`RoundTripDocumentGraph`, which reads the graph, builds the document
+again and writes it out a second time. It prints what was sent, how
+many layers and views the server read, and whether every byte that
+came back is the byte that was sent. With `--change N` it flips the
+lowest bit of byte N first; a graph the server then refuses is an
+answer, printed in the server's words. A file that is not there is one
+sentence that names the program that writes it.
+
+[`manual/examples/export.rs`](../../manual/examples/export.rs) is
+`run export`: the file `--graph` names goes to `FormatDocument` with
+`--format` (`tsv` when it is left out). It prints the format, the
+file's media type, its size in bytes and in lines, and then the file
+the server wrote.
+
 [`manual/examples/models.rs`](../../manual/examples/models.rs) is
 `run models`. It only reads: it sends `ListModelCatalog`,
 `Capabilities`, one `AnalyzeDocumentProgressive` for the steps that need

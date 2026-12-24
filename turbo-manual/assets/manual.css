@@ -5580,6 +5580,99 @@ table.vc-table {
     }
 }
 
+/* `run graph`, the score (learn/score.ts): the text on top, then a
+   ruler of its bytes and one lane per layer, so that marks one above the
+   other are at the same place in the text. Each layer has its own shape
+   as well as its own hue, because colour is never alone. Every mark
+   stands at a share of the text's length (--x, --w), so the lanes shrink
+   with the page and stay lined up. */
+.sc-run .sc-k-structure { --k: var(--hue-4); }
+.sc-run .sc-k-sentences { --k: var(--hue-0); }
+.sc-run .sc-k-tokens { --k: var(--hue-3); }
+.sc-run .sc-k-boundaries { --k: var(--hue-5); }
+.sc-run .sc-k-entities { --k: var(--hue-2); }
+.sc-run .sc-k-subwords { --k: var(--hue-1); }
+.sc-run .sc-k-chunks { --k: var(--hue-0); }
+.sc-run .sc-k-levels { --k: var(--soft); }
+.sc-run .sc-k-embeddings { --k: var(--hue-1); }
+.sc-run .sc-k-other { --k: var(--soft); }
+
+.sc-run,
+.sc-figure {
+    min-width: 0;
+}
+
+/* The narration keeps the room of its longest sentence: every sentence
+   stands in the same cell, and only the one said is seen. */
+.sc-says {
+    display: grid;
+    margin: 0 0 0.4rem;
+}
+
+.sc-says > p {
+    grid-area: 1 / 1;
+    min-width: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.sc-says > .sc-ghost {
+    visibility: hidden;
+}
+
+.turbo-says.sc-says-now {
+    min-height: 0;
+}
+
+.sc-pointed {
+    min-width: 0;
+    min-height: 3.2em;
+    overflow-wrap: anywhere;
+}
+
+.sc-stage {
+    display: grid;
+    gap: 0.75rem;
+    min-width: 0;
+    margin: 0.4rem 0 0.5rem;
+}
+
+/* The text as it was sent, one paragraph per line of the box. */
+.sc-text {
+    position: relative;
+    min-width: 0;
+    padding: 0.7rem 0.95rem;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--page);
+    font-size: 1.02rem;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+    transition: box-shadow 0.4s ease;
+}
+
+.sc-text.source {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--link) 24%, transparent);
+}
+
+.sc-para {
+    margin: 0 0 0.3rem;
+    white-space: pre-wrap;
+}
+
+.sc-para:last-of-type {
+    margin-bottom: 0;
+}
+
+.sc-caret {
+    position: absolute;
+    width: 2px;
+    margin-left: -1px;
+    border-radius: 1px;
+    background: var(--ink);
+    pointer-events: none;
+}
+
 /* The bytes of the mark pointed at, in its lane's hue; what it names, fainter. */
 ::highlight(sc-named) { background-color: color-mix(in srgb, var(--ink) 9%, transparent); }
 ::highlight(sc-main-structure) { background-color: color-mix(in srgb, var(--hue-4) 26%, transparent); text-decoration: underline 2px var(--hue-4); }
@@ -5593,6 +5686,51 @@ table.vc-table {
 ::highlight(sc-main-embeddings) { background-color: color-mix(in srgb, var(--hue-1) 24%, transparent); text-decoration: underline 2px var(--hue-1); }
 ::highlight(sc-main-other) { background-color: color-mix(in srgb, var(--soft) 22%, transparent); text-decoration: underline 2px var(--soft); }
 
+/* The score: on a narrow page each lane's label stands above it and the lanes have the whole width. */
+.sc-score {
+    --label-w: 0px;
+    --col-gap: 0px;
+    position: relative;
+    min-width: 0;
+    padding: 0.45rem 0.75rem 0.6rem;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--page);
+    touch-action: pan-y;
+}
+
+.sc-score:focus-visible {
+    outline: 2px solid var(--link);
+    outline-offset: 3px;
+}
+
+.sc-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: center;
+    min-width: 0;
+}
+
+.sc-row[hidden] {
+    display: none;
+}
+
+.sc-corner {
+    display: none;
+}
+
+.sc-ruler {
+    position: relative;
+    height: 1.45rem;
+    margin: 0 0 0.3rem;
+    border-bottom: 1px solid var(--line);
+}
+
+/* The first frame draws the ruler in from left to right. */
+.sc-ruler.sc-drawing {
+    animation: sc-draw-in 0.8s ease-out both;
+}
+
 @keyframes sc-draw-in {
     from {
         clip-path: inset(-1rem 100% -2px -1rem);
@@ -5601,6 +5739,1107 @@ table.vc-table {
     to {
         clip-path: inset(-1rem -1rem -2px -1rem);
     }
+}
+
+.sc-tick {
+    position: absolute;
+    bottom: 0;
+    width: 1px;
+    height: 5px;
+    background: var(--soft);
+}
+
+.sc-num {
+    position: absolute;
+    bottom: 7px;
+    transform: translateX(-50%);
+    color: var(--soft);
+    font: 0.68rem/1 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    white-space: nowrap;
+}
+
+.sc-tick:first-child .sc-num {
+    transform: none;
+}
+
+.sc-tick.sc-end .sc-num {
+    transform: translateX(-100%);
+}
+
+.sc-tick.crowded .sc-num {
+    visibility: hidden;
+}
+
+.sc-cursor-num {
+    position: absolute;
+    top: -1px;
+    z-index: 3;
+    padding: 0 0.25rem;
+    border-radius: 4px;
+    background: var(--ink);
+    color: var(--page);
+    font: 600 0.68rem/1.35 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    transform: translateX(-50%);
+    pointer-events: none;
+}
+
+.sc-lanes {
+    position: relative;
+}
+
+/* A lane is the offset parent of its label and its track, so learn/score.ts measures them from the
+   lane's own place, which a transform does not move. */
+.sc-lane {
+    position: relative;
+    padding: 3px 0;
+    transition: opacity 0.35s ease, transform 0.35s ease;
+}
+
+.sc-lane.enter {
+    opacity: 0;
+    transform: translateY(-6px);
+}
+
+.sc-label {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 0.4rem;
+    min-width: 0;
+    padding: 1px 0;
+    background: var(--page);
+}
+
+.sc-name {
+    min-width: 0;
+    margin: 0;
+    display: inline-grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: baseline;
+    column-gap: 0.35rem;
+    padding: 1px 0.35rem 1px 0.3rem;
+    border: 0;
+    border-radius: 5px;
+    background: none;
+    color: var(--ink);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.3s ease, box-shadow 0.3s ease;
+}
+
+.sc-swatch {
+    display: inline-block;
+    width: 0.55rem;
+    height: 0.55rem;
+    border-radius: 2px;
+    background: var(--k);
+    vertical-align: 0.05em;
+}
+
+.sc-name > span {
+    min-width: 0;
+    font-size: 0.74rem;
+    line-height: 1.45;
+}
+
+.sc-name code {
+    padding: 0;
+    background: none;
+    font-size: 1em;
+    overflow-wrap: anywhere;
+}
+
+.sc-count {
+    color: var(--soft);
+    font-size: 0.97em;
+    white-space: nowrap;
+}
+
+@media (min-width: 700px) {
+    .sc-count {
+        display: block;
+    }
+}
+
+.sc-name:hover,
+.sc-name[aria-pressed="true"] {
+    background: color-mix(in srgb, var(--k) 14%, transparent);
+}
+
+.sc-name[aria-pressed="true"] {
+    box-shadow: inset 3px 0 0 var(--k);
+}
+
+.sc-name:focus-visible {
+    outline: 2px solid var(--link);
+    outline-offset: 1px;
+}
+
+.sc-label.lit .sc-name,
+.sc-lane.source .sc-name {
+    background: color-mix(in srgb, var(--k) 22%, transparent);
+}
+
+.sc-from {
+    display: none;
+    width: 100%;
+    padding-left: 1.2rem;
+    color: var(--soft);
+    font-size: 0.72rem;
+    overflow-wrap: anywhere;
+}
+
+.sc-lane.adding .sc-from {
+    display: block;
+}
+
+.sc-track {
+    position: relative;
+    min-width: 0;
+    border-radius: 4px;
+    transition: background 0.4s ease, box-shadow 0.4s ease;
+}
+
+.sc-lane.source .sc-track {
+    background: color-mix(in srgb, var(--k) 10%, transparent);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--k) 40%, transparent), 0 0 12px color-mix(in srgb, var(--k) 32%, transparent);
+}
+
+.sc-track.lit {
+    background: color-mix(in srgb, var(--k) 9%, transparent);
+}
+
+.sc-ink {
+    position: absolute;
+    inset: 0;
+}
+
+.sc-status {
+    color: var(--caution);
+    font-size: 0.78rem;
+}
+
+/* The marks, one shape per kind. */
+.sc-mark {
+    position: absolute;
+    top: calc(var(--row) * var(--rh) + 2px);
+    left: var(--x);
+    width: max(1px, calc(var(--w) - 1px));
+    height: calc(var(--rh) - 4px);
+    box-sizing: border-box;
+    transition: opacity 0.2s ease;
+}
+
+.sc-score.pointing .sc-mark:not(.lit):not(.named) {
+    opacity: 0.26;
+}
+
+.sc-mark.lit {
+    z-index: 2;
+    outline: 2px solid var(--ink);
+    outline-offset: 1px;
+}
+
+.sc-mark.named {
+    z-index: 1;
+    outline: 1.5px solid var(--k);
+    outline-offset: 1px;
+}
+
+/* A block of the structure: an outlined box, a heading filled. */
+.sc-mark.sc-k-structure {
+    width: max(2px, calc(var(--w) - 2px));
+    border: 1.5px solid var(--k);
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--k) 8%, transparent);
+}
+
+.sc-mark.sc-k-structure.heading {
+    background: var(--k);
+}
+
+/* A sentence: a thin bar with an upright cap at each end. */
+.sc-mark.sc-k-sentences {
+    width: max(3px, calc(var(--w) - 2px));
+    border-right: 2px solid var(--k);
+    border-left: 2px solid var(--k);
+}
+
+.sc-mark.sc-k-sentences::before {
+    content: "";
+    position: absolute;
+    top: 50%;
+    right: 0;
+    left: 0;
+    height: 2px;
+    margin-top: -1px;
+    background: var(--k);
+}
+
+/* A token: a rounded band. */
+.sc-mark.sc-k-tokens {
+    border-radius: 5px;
+    background: color-mix(in srgb, var(--k) 72%, var(--page));
+}
+
+/* A boundary: an upright tick at the end of its sentence, as tall as its cost; a cut that costs nothing is a ring. */
+.sc-track.sc-k-boundaries::before {
+    content: "";
+    position: absolute;
+    right: 0;
+    bottom: 1px;
+    left: 0;
+    border-bottom: 1px solid var(--line);
+}
+
+.sc-mark.sc-k-boundaries {
+    top: auto;
+    bottom: 1px;
+    width: 3px;
+    height: calc(4px + var(--h) * 18px);
+    margin-left: -1.5px;
+    border-radius: 1.5px 1.5px 0 0;
+    background: var(--k);
+}
+
+.sc-mark.sc-k-boundaries.ring {
+    width: 8px;
+    height: 8px;
+    margin-left: -4px;
+    border: 1.5px solid var(--k);
+    border-radius: 50%;
+    background: var(--page);
+}
+
+/* An entity: a pill with a dot at its left end. */
+.sc-mark.sc-k-entities {
+    min-width: 10px;
+    border: 1.5px solid var(--k);
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--k) 22%, var(--page));
+}
+
+.sc-mark.sc-k-entities::before {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 2px;
+    width: 4px;
+    height: 4px;
+    margin-top: -2px;
+    border-radius: 50%;
+    background: var(--k);
+}
+
+/* A subword: a square-cornered tile with a hairline gap. */
+.sc-mark.sc-k-subwords {
+    top: calc(var(--row) * var(--rh) + 3px);
+    height: calc(var(--rh) - 6px);
+    background: var(--k);
+}
+
+/* A chunk: a thick rounded bar, one sub-row per level, the parent on top. */
+.sc-mark.sc-k-chunks {
+    width: max(2px, calc(var(--w) - 2px));
+    border-radius: 4.5px;
+    background: var(--k);
+}
+
+/* A unit of the tree: a bracket, a line with two short legs. */
+.sc-mark.sc-k-levels {
+    width: max(3px, calc(var(--w) - 3px));
+    height: 6px;
+    border: 1.5px solid var(--k);
+    border-bottom: 0;
+    border-radius: 2px 2px 0 0;
+}
+
+/* A vector: 64 stripes, each the mean of four of its numbers, light to dark by size. */
+.sc-mark.sc-k-embeddings {
+    display: flex;
+    width: max(2px, calc(var(--w) - 2px));
+    overflow: hidden;
+    border-radius: 2px;
+}
+
+.sc-mark.sc-k-embeddings > i {
+    flex: 1 1 0;
+    background: color-mix(in srgb, var(--k) var(--s), var(--page));
+}
+
+.sc-mark.sc-k-other {
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--k) 45%, var(--page));
+}
+
+/* Over the tracks: the paragraph guides, the cursor and the lines to what a mark names. */
+.sc-over {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: calc(var(--label-w) + var(--col-gap));
+    z-index: 1;
+    pointer-events: none;
+}
+
+.sc-guide {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    border-left: 1px dashed color-mix(in srgb, var(--soft) 38%, transparent);
+}
+
+.sc-hair {
+    position: absolute;
+    top: -0.35rem;
+    bottom: 0;
+    width: 1px;
+    background: color-mix(in srgb, var(--ink) 70%, transparent);
+}
+
+.sc-link {
+    position: absolute;
+    margin-left: -0.75px;
+    border-left: 1.5px solid var(--k);
+}
+
+.sc-end-dot {
+    position: absolute;
+    width: 5px;
+    height: 5px;
+    margin: -2.5px 0 0 -2.5px;
+    border-radius: 50%;
+    background: var(--k);
+}
+
+.sc-bend {
+    display: none;
+}
+
+.sc-trunk {
+    position: absolute;
+    left: 5px;
+    border-left: 2px solid var(--link);
+    border-radius: 2px;
+}
+
+.sc-stub {
+    position: absolute;
+    left: 5px;
+    width: 10px;
+    margin-top: -1px;
+    border-top: 2px solid var(--link);
+}
+
+.sc-stub.sc-into::after {
+    content: "";
+    position: absolute;
+    top: -5px;
+    right: -5px;
+    border-top: 4px solid transparent;
+    border-bottom: 4px solid transparent;
+    border-left: 5px solid var(--link);
+}
+
+.sc-sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+/* From 700 px the labels stand in a column at the left, with the bent line from what a new lane was made from. */
+@media (min-width: 700px) {
+    .sc-score {
+        --label-w: 10.6rem;
+        --col-gap: 0.7rem;
+    }
+
+    .sc-row {
+        grid-template-columns: var(--label-w) minmax(0, 1fr);
+        column-gap: var(--col-gap);
+    }
+
+    .sc-corner {
+        display: block;
+    }
+
+    .sc-label {
+        z-index: auto;
+        padding-left: 16px;
+        background: none;
+    }
+
+    .sc-lane.adding .sc-from {
+        display: none;
+    }
+
+    .sc-bend {
+        display: block;
+        position: absolute;
+        z-index: 3;
+        top: 0;
+        bottom: 0;
+        left: 0;
+        width: 16px;
+        pointer-events: none;
+    }
+}
+
+.sc-saving {
+    margin: 0.6rem 0 0;
+}
+
+.sc-save {
+    padding: 0.3rem 0.8rem;
+    border: 1px solid var(--link);
+    border-radius: 6px;
+    background: var(--panel);
+    color: var(--link);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 120ms ease-out;
+}
+
+.sc-save:hover {
+    background: color-mix(in srgb, var(--link) 12%, var(--panel));
+}
+
+.sc-tables {
+    display: grid;
+    gap: 0.4rem;
+    min-width: 0;
+}
+
+/* Each table scrolls inside its own box, under a ceiling. */
+.sc-scroll {
+    max-height: 24rem;
+    overflow: auto;
+}
+
+.sc-scroll:focus-visible {
+    outline: 2px solid var(--link);
+    outline-offset: 2px;
+}
+
+table.sc-table {
+    width: 100%;
+    font-size: 0.8rem;
+}
+
+.sc-table caption {
+    text-align: left;
+}
+
+.sc-table td,
+.sc-table th {
+    padding: 0.24rem 0.4rem;
+}
+
+.sc-table code {
+    font-size: 0.95em;
+    overflow-wrap: normal;
+}
+
+/* Six columns that fit beside the lesson's text from 720 px of page. */
+.sc-layers td,
+.sc-layers th {
+    padding-inline: 0.3rem;
+}
+
+.sc-layers th[scope="row"] {
+    min-width: 8rem;
+}
+
+.sc-table td.cell {
+    white-space: nowrap;
+}
+
+.sc-items td.sc-cut {
+    min-width: 8rem;
+    overflow-wrap: anywhere;
+}
+
+.sc-items td.sc-holds {
+    min-width: 7rem;
+}
+
+.sc-table tr.lit {
+    background: color-mix(in srgb, var(--link) 16%, transparent);
+}
+
+.sc-table tr.lit > :first-child {
+    box-shadow: inset 4px 0 0 var(--link);
+}
+
+/* A frame shown at once does not move; with less motion nothing does. */
+@media (prefers-reduced-motion: reduce) {
+    .sc-lane,
+    .sc-text,
+    .sc-track,
+    .sc-mark,
+    .sc-name {
+        transition: none;
+    }
+
+    .sc-ruler.sc-drawing {
+        animation: none;
+    }
+}
+
+/* `run roundtrip`: the tape (learn/tape.ts). The graph sent as one strip
+   cut into its parts, to scale: header parts grey, the text pink, the
+   views sky, the layers blue and orange in turn. A layer's body is
+   filled stronger and hatched, so the description and the body part
+   without colour. A lens of sixteen bytes under it, the strip that came
+   back, and the cursor that compares them. */
+.tp-run .tp-k-soft { --k: var(--soft); }
+.tp-run .tp-k-3 { --k: var(--hue-3); }
+.tp-run .tp-k-4 { --k: var(--hue-4); }
+.tp-run .tp-k-0 { --k: var(--hue-0); }
+.tp-run .tp-k-1 { --k: var(--hue-1); }
+.tp-run .tp-k-none { --k: var(--line); }
+
+/* The answer drawn from a graph the first block has made again since (both blocks of the document graph). */
+.turbo-answer > .turbo-stale {
+    margin: 0 0 0.6rem;
+    padding: 0.4rem 0.7rem;
+    border-left: 3px solid var(--warning);
+    background: color-mix(in srgb, var(--warning) 9%, transparent);
+    font-size: 0.9rem;
+}
+
+.tp-stage {
+    display: grid;
+    min-width: 0;
+    margin: 0.4rem 0 0.2rem;
+}
+
+.tp-strip {
+    position: relative;
+    min-width: 0;
+    overflow: hidden;
+    border-radius: 4px;
+}
+
+.tp-strip:focus-visible {
+    outline: 2px solid var(--link);
+    outline-offset: 3px;
+}
+
+.tp-strip svg {
+    display: block;
+    max-width: 100%;
+}
+
+.tp-rest {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+
+.tp-piece .base {
+    fill: color-mix(in srgb, var(--k) 34%, var(--page));
+    stroke: var(--page);
+    stroke-width: 0.75;
+}
+
+.tp-piece.tp-body .base {
+    fill: color-mix(in srgb, var(--k) 82%, var(--page));
+}
+
+.tp-hatch-line {
+    stroke: var(--page);
+    stroke-width: 1.3;
+    stroke-opacity: 0.55;
+}
+
+.tp-piece {
+    transition: opacity 0.45s ease;
+}
+
+.tp-piece.dim {
+    opacity: 0.28;
+}
+
+.tp-count {
+    fill: var(--ink);
+}
+
+.tp-inside {
+    fill: var(--ink);
+    font-size: 11px;
+    font-weight: 600;
+    paint-order: stroke;
+    stroke: var(--page);
+    stroke-width: 3px;
+    stroke-linejoin: round;
+    pointer-events: none;
+}
+
+.tp-leader-label,
+.tp-ruler-label,
+.tp-pin-label {
+    fill: var(--soft);
+    font-size: 11px;
+}
+
+.tp-pin-label {
+    fill: var(--ink);
+    font-weight: 600;
+}
+
+.tp-leader,
+.tp-ruler,
+.tp-tick {
+    stroke: var(--soft);
+    stroke-width: 1;
+}
+
+.tp-leader {
+    stroke-opacity: 0.7;
+}
+
+.tp-pin {
+    stroke: var(--ink);
+    stroke-width: 2;
+}
+
+.tp-ring {
+    fill: none;
+    stroke: var(--ink);
+    stroke-width: 2;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.tp-ring.on {
+    opacity: 1;
+}
+
+.tp-cursor {
+    stroke: var(--ink);
+    stroke-width: 2;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.tp-cursor.on {
+    opacity: 1;
+}
+
+.tp-wedge svg {
+    display: block;
+    max-width: 100%;
+}
+
+.tp-wedge-fill {
+    fill: color-mix(in srgb, var(--link) 12%, transparent);
+    stroke: color-mix(in srgb, var(--link) 45%, transparent);
+    stroke-width: 1;
+}
+
+/* The lens: sixteen bytes, one cell a byte, the brackets under them. */
+.tp-lens {
+    display: grid;
+    gap: 3px;
+    width: min(100%, 44rem);
+    margin: 0 auto;
+}
+
+.tp-cells,
+.tp-brackets,
+.tp-callout-row {
+    display: grid;
+    grid-template-columns: repeat(16, minmax(0, 1fr));
+    gap: 2px;
+}
+
+.tp-callout-row {
+    min-height: 2.5em;
+    align-items: end;
+}
+
+.tp-callout {
+    display: grid;
+    justify-items: center;
+    font: 600 0.72rem/1.25 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    white-space: nowrap;
+}
+
+.tp-cell {
+    display: grid;
+    justify-items: center;
+    min-width: 0;
+    padding: 0.25rem 0 0.2rem;
+    border: 1px solid var(--line);
+    border-top: 3px solid var(--k);
+    border-radius: 4px;
+    background: var(--page);
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+.tp-cell .h {
+    font-size: clamp(0.66rem, 2.6vw, 0.95rem);
+    font-weight: 600;
+}
+
+.tp-cell .c {
+    color: var(--soft);
+    font-size: clamp(0.62rem, 2.3vw, 0.85rem);
+}
+
+.tp-cell.changed {
+    outline: 2px solid var(--ink);
+    outline-offset: 1px;
+}
+
+.tp-bracket {
+    min-width: 0;
+    padding-top: 0.2rem;
+    border: 1.5px solid var(--soft);
+    border-bottom: 0;
+    border-radius: 3px 3px 0 0;
+    height: 0.35rem;
+}
+
+.tp-bracket span {
+    display: block;
+    margin-top: 0.15rem;
+    color: var(--soft);
+    font-size: clamp(0.6rem, 2.4vw, 0.72rem);
+    line-height: 1.2;
+    text-align: center;
+    overflow-wrap: normal;
+    word-break: normal;
+}
+
+/* A layer's name stays under its own cells: at most three lines, cut with dots after them. */
+.tp-bracket span.tp-name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+}
+
+.tp-brackets {
+    min-height: 2.9em;
+    align-items: start;
+}
+
+.tp-lens-caption {
+    margin: 0.3rem 0 0.6rem;
+    color: var(--soft);
+    font-size: 0.85rem;
+    text-align: center;
+    overflow-wrap: anywhere;
+}
+
+/* On a phone some captions take two lines: each keeps the room of two, so the table under it stays put. */
+@media (max-width: 759.98px) {
+    .tp-lens-caption {
+        min-height: 3.2em;
+    }
+}
+
+/* The strip that came back keeps its room from the first frame, so nothing under it moves. */
+.tp-back {
+    visibility: hidden;
+    min-width: 0;
+}
+
+.tp-back.on {
+    visibility: visible;
+}
+
+.tp-compare,
+.tp-saved {
+    margin: 0.35rem 0 0;
+    font-size: 0.9rem;
+    visibility: hidden;
+}
+
+.tp-compare.on,
+.tp-saved.on {
+    visibility: visible;
+}
+
+.tp-tickmark {
+    margin-right: 0.25rem;
+    vertical-align: -0.15em;
+}
+
+.tp-tickmark path {
+    fill: none;
+    stroke: var(--tip);
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.tp-verdict {
+    font-weight: 600;
+}
+
+.tp-verdict.differs {
+    color: var(--caution);
+}
+
+.tp-refused {
+    padding: 0.6rem 0.8rem;
+    border: 1px solid var(--caution);
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--caution) 7%, var(--page));
+}
+
+.tp-refused p {
+    margin: 0;
+}
+
+.tp-message {
+    margin-top: 0.3rem !important;
+    font: 0.85rem/1.45 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    overflow-wrap: anywhere;
+}
+
+/* The table of parts scrolls in its own box under a ceiling. */
+.tp-table-box,
+.fc-box,
+.fc-formats-box {
+    max-height: 32rem;
+    overflow: auto;
+}
+
+/* The graph's parts are one row more than 32rem holds, and the last row is the largest part. */
+.tp-table-box {
+    max-height: 36rem;
+}
+
+table.tp-table,
+table.fc-table,
+table.fc-formats {
+    width: auto;
+    font-size: 0.84rem;
+}
+
+.tp-table td,
+.tp-table th,
+.fc-table td,
+.fc-table th,
+.fc-formats td,
+.fc-formats th {
+    padding: 0.24rem 0.45rem;
+    white-space: nowrap;
+}
+
+.tp-table th[scope="row"] {
+    max-width: none;
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 0.8rem;
+}
+
+/* A row the keys walk to scrolls into view with room to spare, so that
+   no fraction of a pixel of it is left under the edge. */
+.tp-table tr {
+    scroll-margin-block: 2px;
+}
+
+.tp-table tr.lit,
+.fc-table tr.lit,
+.fc-formats tr.lit {
+    background: color-mix(in srgb, var(--link) 14%, transparent);
+}
+
+.tp-table-box:focus-visible,
+.fc-box:focus-visible,
+.fc-formats-box:focus-visible,
+.fc-text:focus-visible {
+    outline: 2px solid var(--link);
+    outline-offset: 2px;
+}
+
+.tp-fields {
+    margin-top: 0.6rem;
+    font-size: 0.9rem;
+}
+
+.tp-wire {
+    max-width: 100%;
+    overflow-x: auto;
+}
+
+.tp-wire .kids {
+    padding-left: 1.2em;
+    font-size: 0.8rem;
+}
+
+.tp-wire .kids.top {
+    padding-left: 0;
+}
+
+.tp-wire .wire {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+}
+
+.tp-wire .muted,
+.tp-wire .size {
+    color: var(--soft);
+}
+
+.tp-wire .share {
+    display: inline-block;
+    width: 5rem;
+    height: 6px;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 3px;
+}
+
+.tp-wire .share span {
+    display: block;
+    height: 100%;
+    background: var(--hue-0);
+}
+
+/* A frame shown at once, as a step back or a new width shows it, does not move. */
+.tp-still .tp-piece {
+    transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .tp-piece {
+        transition: none;
+    }
+}
+
+/* `run export`: the file card (learn/filecard.ts). */
+.fc-card {
+    margin-top: 0.6rem;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    overflow: hidden;
+    background: var(--page);
+}
+
+.fc-head {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem 0.8rem;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.45rem 0.7rem;
+    border-bottom: 1px solid var(--line);
+    background: var(--panel);
+}
+
+.fc-name {
+    min-width: 0;
+    font: 600 0.9rem ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    overflow-wrap: anywhere;
+}
+
+.fc-save {
+    padding: 0.25rem 0.8rem;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--page);
+    color: var(--ink);
+    font: inherit;
+    font-size: 0.9rem;
+}
+
+.fc-card .fc-box {
+    margin: 0;
+}
+
+.fc-card .fc-table {
+    border: 0;
+}
+
+/* The caption and the first column start under the file's name. */
+.fc-card .fc-table caption {
+    padding: 0.45rem 0.7rem;
+}
+
+.fc-card .fc-table tr > :first-child {
+    padding-left: 0.7rem;
+}
+
+.fc-binary {
+    margin: 0;
+    padding: 0.45rem 0.7rem;
+    border-bottom: 1px solid var(--line);
+    color: var(--soft);
+    font-size: 0.85rem;
+}
+
+/* A file shown as text: about sixteen lines, numbered; a long line scrolls inside the box. */
+.fc-text {
+    max-height: calc(16 * 1.5em + 0.8rem);
+    overflow: auto;
+    padding: 0.4rem 0;
+    font: 0.8rem/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+.fc-lines {
+    width: max-content;
+    min-width: 100%;
+}
+
+.fc-line {
+    display: flex;
+}
+
+.fc-n {
+    position: sticky;
+    left: 0;
+    flex: none;
+    box-sizing: border-box;
+    min-width: 3.2em;
+    padding: 0 0.7em 0 0.4em;
+    background: var(--page);
+    color: var(--soft);
+    text-align: right;
+    user-select: none;
+}
+
+.fc-t {
+    padding-right: 0.8rem;
+    white-space: pre;
+}
+
+.fc-formats tr.fc-current {
+    font-weight: 600;
+}
+
+.fc-formats tr.fc-current th {
+    box-shadow: inset 3px 0 0 var(--link);
+}
+
+/* The names and what each format is wrap, so the table keeps to its box on a wide page. */
+.fc-formats td {
+    white-space: normal;
+}
+
+.fc-formats td:nth-child(2) {
+    min-width: 8rem;
+}
+
+.fc-formats td:last-child {
+    min-width: 12rem;
 }
 
 /* `run models`: the sample with its marks, the cards and the table of

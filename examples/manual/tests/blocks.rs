@@ -66,24 +66,39 @@ mod values;
 #[allow(dead_code)]
 #[path = "../../../manual/examples/filters.rs"]
 mod filters;
+// Run against a server in `tests/graph.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/graph.rs"]
+mod graph;
+// Run against a server in `tests/roundtrip.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/roundtrip.rs"]
+mod roundtrip;
+// Run against a server in `tests/export.rs`; here for its settings.
+#[allow(dead_code)]
+#[path = "../../../manual/examples/export.rs"]
+mod export;
 // Run against a server in `tests/models.rs`; here for its settings.
 #[allow(dead_code)]
 #[path = "../../../manual/examples/models.rs"]
 mod models;
 
 /// The examples this crate's tests run.
-const RUN: [&str; 15] = [
+const RUN: [&str; 18] = [
     "centroids",
     "cosine",
     "cuts",
     "embed",
+    "export",
     "filters",
+    "graph",
     "kmeans",
     "models",
     "nearest",
     "normalize",
     "offsets",
     "pairs",
+    "roundtrip",
     "solve",
     "tokens",
     "values",
@@ -313,6 +328,13 @@ async fn an_example_refuses_a_setting_its_block_does_not_have() {
     assert_eq!(tokens::SETTINGS.map(str::to_owned).to_vec(), listed("tokens"), "`run tokens` in manual/blocks.md");
     assert_eq!(values::SETTINGS.map(str::to_owned).to_vec(), listed("values"), "`run values` in manual/blocks.md");
     assert_eq!(filters::SETTINGS.map(str::to_owned).to_vec(), listed("filters"), "`run filters` in manual/blocks.md");
+    assert_eq!(graph::SETTINGS.map(str::to_owned).to_vec(), listed("graph"), "`run graph` in manual/blocks.md");
+    assert_eq!(
+        roundtrip::SETTINGS.map(str::to_owned).to_vec(),
+        listed("roundtrip"),
+        "`run roundtrip` in manual/blocks.md"
+    );
+    assert_eq!(export::SETTINGS.map(str::to_owned).to_vec(), listed("export"), "`run export` in manual/blocks.md");
     assert_eq!(models::SETTINGS.map(str::to_owned).to_vec(), listed("models"), "`run models` in manual/blocks.md");
 }
 
