@@ -54,6 +54,13 @@ pub(in crate::lang) fn article_bound(v: &[Value], c: &Ctx<'_>, bound: crate::eng
     (!article_declines(v, c)).then(|| bound(v, c))?
 }
 
+/// A bound that declines only where [`article_names_no_time`]: the query
+/// grammar's `until`, `till` and `by` builders keep their own reading of
+/// `the year to date`.
+pub(in crate::lang) fn noun_bound(v: &[Value], c: &Ctx<'_>, bound: crate::engine::Build) -> Option<Value> {
+    (!article_names_no_time(c)).then(|| bound(v, c))?
+}
+
 /// `any time from X` stays one lower bound only while no range opens at
 /// its `from` and runs past X. `any time from 3pm to 5pm` reads as the
 /// range `from 3pm to 5pm` in a document, as in a query (#4764), and
