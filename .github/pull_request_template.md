@@ -64,16 +64,18 @@ Issue labels:
 
 Review and merge:
 
-- [ ] Two adversary reviewers each post `ROLE: REVIEWER (<model>)` and
-      `VERDICT: PASS (<model>)` naming this pull request's current head,
-      with no open `VERDICT: BLOCK`. A verdict does not count on a head
-      that holds the reviewer's own commit, and a reviewer who pushes a
-      fix voids their own verdict, so the implementer applies review fixes.
-      The exceptions are `krick` (`krick-1`, `krick fable`), and kimi, muse
-      and antigravity on a pull request they did not write: such a `PASS`
-      counts on a head carrying its own commits, and the other `PASS` then
-      comes from an agent with no commit on that head.
-- [ ] CI `check` is green on that head. A change to a device path also has
-      a `DEVICE RUN: PASS (<device>)` report at that head (AGENTS.md). The
-      auto-queue workflow then puts it into the merge queue, which merges
-      with a merge commit and deletes the branch.
+- [ ] The pull request targets `develop` (AGENTS.md, "The develop
+      branch"), or is the pull request from `develop` to main, or an
+      urgent fix to main.
+- [ ] Marked ready for review only when the work is done. It then merges
+      into `develop`, and the merged version gets two adversary `PASS`
+      verdicts (three for a complex change), each with
+      `ROLE: REVIEWER (<model>)` and `VERDICT: PASS (<model>)` naming the
+      `develop` commit that holds it, with no open `VERDICT: BLOCK`. A
+      verdict does not count on a commit that holds the reviewer's own
+      work, except for `krick` (`krick-1`, `krick fable`), and kimi, muse
+      and antigravity on a pull request they did not write.
+- [ ] The full CI run on that `develop` commit is green. A change to a
+      device path also has a `DEVICE RUN: PASS (<device>)` report.
+- [ ] On the merge into `develop`, the issues this pull request closes are
+      closed by hand with a comment naming the `develop` commit.

@@ -1,7 +1,13 @@
 name: ci
 
 on:
+  # Ready pull requests into main: the pull request from develop, or an
+  # urgent fix. A draft runs no job here. Pull requests into develop run
+  # only the compile check in compile.yml; develop itself runs every lane
+  # on each push (develop.yml starts this workflow there by hand).
   pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
   # The merge queue's run on the queued pull requests stacked on main.
   merge_group:
   # Heavy and eval lanes skipped on the merge queue run here every hour,
@@ -42,8 +48,9 @@ env:
 # path-selected Linux backend checks. The Windows and macOS lanes run only
 # on the hourly run, where a break opens a tracked issue: hosted Windows
 # and macOS runners are the slowest to come, and no merge waits on them.
-# PRs run lint and tree checks plus tests selected by scripts/pr-tests.py.
-# The hourly run on main covers every CI lane.
+# Ready PRs into main run lint and tree checks plus tests selected by
+# scripts/pr-tests.py. The hourly run on main and every push to develop
+# cover every CI lane.
 # TURBO_CI_MERGE reserves runners for merge_group setup, lint,
 # bench-throughput, gate-tests and check. Without it setup stays hosted
 # and the other jobs use TURBO_CI_LINUX, the pool for hourly jobs.
@@ -61,6 +68,7 @@ jobs:
   # What this run may skip (docs/ci-shortcuts.md): lanes a queue run on an
   # already tested tree passed before.
   shortcuts:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ${{ github.event_name == 'merge_group' && vars.TURBO_CI_MERGE && fromJSON(vars.TURBO_CI_MERGE) || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR_GATE && fromJSON(vars.TURBO_CI_PR_GATE) || 'ubuntu-24.04' }}
     permissions:
       contents: read
@@ -698,6 +706,7 @@ jobs:
   # Windows CUDA watches crate manifests and build scripts under analysis/,
   # server/, bundle/ and trainer/. The hourly build runs all three lanes.
   changes:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ${{ github.event_name == 'merge_group' && vars.TURBO_CI_MERGE && fromJSON(vars.TURBO_CI_MERGE) || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR_GATE && fromJSON(vars.TURBO_CI_PR_GATE) || 'ubuntu-24.04' }}
     outputs:
       packages: ${{ steps.pr.outputs.packages }}
@@ -1053,7 +1062,8 @@ jobs:
   # passes. Every other run, and every pull request run that is not
   # cancelled, gets a runner here whatever its lanes concluded.
   check:
-    if: "!cancelled() || github.event_name != 'pull_request'"
+    # A draft runs no lane, so its check does not run either.
+    if: "(!cancelled() || github.event_name != 'pull_request') && !github.event.pull_request.draft"
     needs: [shortcuts, lint, proto, bench-throughput, gate-tests, test, fuzz, features, changes, backends-linux, backends-macos, backends-macos-abandoned, backends-macos-retry, java-jni, parity, static-parity, windows-lint, windows-test, windows-fuzz, windows-core, windows-cuda]
     # Keep the final result off the runners that build PR test suites.
     runs-on: ${{ github.event_name == 'merge_group' && vars.TURBO_CI_MERGE && fromJSON(vars.TURBO_CI_MERGE) || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR_GATE && fromJSON(vars.TURBO_CI_PR_GATE) || github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}

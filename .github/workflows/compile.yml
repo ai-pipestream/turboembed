@@ -1,0 +1,35 @@
+name: compile
+
+# A pull request into develop, draft or ready, runs this compile check and
+# nothing else. It is reviewed and tested after it merges, as part of
+# develop, where develop.yml runs every CI lane. A ready pull request into
+# main runs ci.yml instead, and a draft into main runs nothing.
+on:
+  pull_request:
+    branches: [develop]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compile-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+jobs:
+  compile:
+    runs-on: ${{ github.event.pull_request.head.repo.full_name == github.repository && vars.TURBO_CI_PR && fromJSON(vars.TURBO_CI_PR) || 'ubuntu-24.04' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      # Only main saves the build caches; this job restores them.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: false
+      - name: every workspace target compiles
+        run: cargo check --locked --workspace --all-targets
