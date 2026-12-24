@@ -62,7 +62,12 @@ pub enum LicenceClass {
     /// fetches it only after the user accepts its terms, under every
     /// policy. A model trained on it is in this class too, so it is never
     /// bundled, checked in, shipped or listed as a shipped model;
-    /// evaluation numbers on it may be recorded, its files not. These
+    /// evaluation numbers on it may be recorded, its files not. The one
+    /// exception is a person's decision, never this code's: a model that is
+    /// in the class only through another publisher's permissively licensed
+    /// model it was made over may be published in this repository's
+    /// releases where no licence or terms forbid it (docs/zoo.md,
+    /// Publishing); it keeps this class and its acceptance. These
     /// rules are this project's policy, which the user agrees to by
     /// accepting ([`LocalOnlyReason::policy`]); for non-commercial data
     /// they go beyond the licences, which allow sharing the data and
@@ -109,7 +114,10 @@ impl LicenceClass {
     /// Whether an artifact of this class may leave the machine of the user
     /// who fetched it or trained it: published, shared, or listed as a
     /// model another user can fetch from somewhere other than the original
-    /// host. False for `LocalOnly` and `Refused`.
+    /// host. False for `LocalOnly` and `Refused`. This is what the tools do
+    /// on their own; a person may still publish a `LocalOnly` artifact
+    /// that is in the class only through an upstream model's lineage
+    /// (docs/zoo.md, Publishing).
     pub const fn may_redistribute(self) -> bool {
         !matches!(self, LicenceClass::LocalOnly | LicenceClass::Refused)
     }
@@ -195,17 +203,20 @@ impl LocalOnlyReason {
         match self {
             LocalOnlyReason::HostTerms => {
                 "This project's policy: the zoo requests data under them only at addresses on that host, for local \
-                 training and evaluation, and the project never ships, bundles or redistributes the data or \
-                 anything made from it. By accepting, you agree to keep the data and any model you train on it on \
-                 your machine."
+                 training and evaluation, and the project never ships, bundles or redistributes the data or a model \
+                 trained on it directly. It publishes a model made over another publisher's model that learned from \
+                 such data only where no licence or terms forbid it, and such a model holds none of the data. By \
+                 accepting, you agree to keep the data and any model you train on it on your machine."
             }
             LocalOnlyReason::NonCommercial => {
                 "This project's policy: the zoo requests data under this licence only at addresses under its \
-                 original source, and the project never ships, bundles or redistributes the data or any model \
-                 trained on it. By accepting, you agree to treat any model you train on it as non-commercial and \
-                 to keep that model on your machine. Model weights under this licence are held to the same: the \
-                 project never ships or redistributes them or anything converted from them, and you agree to use \
-                 them, and what you convert from them, for non-commercial purposes only and on your machine."
+                 original source, and the project never ships, bundles or redistributes the data or a model trained \
+                 on it directly. It publishes a model made over another publisher's model that learned from such \
+                 data only where no licence or terms forbid it, and such a model holds none of the data. By \
+                 accepting, you agree to treat any model you train on it as non-commercial and to keep that model \
+                 on your machine. Model weights under this licence are held to the same: the project never ships \
+                 or redistributes them or anything converted from them, and you agree to use them, and what you \
+                 convert from them, for non-commercial purposes only and on your machine."
             }
         }
     }

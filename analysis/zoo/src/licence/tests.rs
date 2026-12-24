@@ -67,11 +67,13 @@ fn reasons_name_the_terms() {
     assert_eq!(
         LocalOnlyReason::NonCommercial.policy(),
         "This project's policy: the zoo requests data under this licence only at addresses under its original \
-             source, and the project never ships, bundles or redistributes the data or any model trained on it. By \
-             accepting, you agree to treat any model you train on it as non-commercial and to keep that model on \
-             your machine. Model weights under this licence are held to the same: the project never ships or \
-             redistributes them or anything converted from them, and you agree to use them, and what you convert \
-             from them, for non-commercial purposes only and on your machine."
+             source, and the project never ships, bundles or redistributes the data or a model trained on it \
+             directly. It publishes a model made over another publisher's model that learned from such data only \
+             where no licence or terms forbid it, and such a model holds none of the data. By accepting, you agree \
+             to treat any model you train on it as non-commercial and to keep that model on your machine. Model \
+             weights under this licence are held to the same: the project never ships or redistributes them or \
+             anything converted from them, and you agree to use them, and what you convert from them, for \
+             non-commercial purposes only and on your machine."
     );
     assert_eq!(
         LocalOnlyReason::HostTerms.terms(),
@@ -80,8 +82,10 @@ fn reasons_name_the_terms() {
     assert_eq!(
         LocalOnlyReason::HostTerms.policy(),
         "This project's policy: the zoo requests data under them only at addresses on that host, for local \
-             training and evaluation, and the project never ships, bundles or redistributes the data or anything \
-             made from it. By accepting, you agree to keep the data and any model you train on it on your machine."
+             training and evaluation, and the project never ships, bundles or redistributes the data or a model \
+             trained on it directly. It publishes a model made over another publisher's model that learned from such \
+             data only where no licence or terms forbid it, and such a model holds none of the data. By accepting, \
+             you agree to keep the data and any model you train on it on your machine."
     );
     for r in [LocalOnlyReason::NonCommercial, LocalOnlyReason::HostTerms] {
         assert!(!r.terms().contains("policy") && !r.terms().contains("project"), "{r}");
