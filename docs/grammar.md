@@ -403,11 +403,14 @@ where they choose a reading:
   each of these as its document does.
 - In English, Spanish and Dutch, `<` and `>` exclude the named time. For
   example, `< 2016` ends at the start of 2016 and `> 2016` starts at the
-  start of 2017. Use `<=` or `>=` to include the named time. A portion
-  reads the same way: `<= the start of july` and `<= the middle of
-  tomorrow` include the portion's start instant, which `< the start of
-  july` and `until the middle of tomorrow` end before, while `<= the end
-  of july` ends before august, as `until the end of july` does. Dutch has
+  start of 2017. Use `<=` or `>=` to include the named time. The start
+  of a period is the instant it begins at: `<= the start of 2026` and
+  `<= early july` end at January 1 and July 1 with that instant in,
+  where `until the start of 2026` and `< the start of 2026` end before
+  it and `> the start of 2026` starts after it. The middle and the end
+  of a period are periods of their own, so `<= mid july` ends before
+  July 21, where `> mid july` starts, and `<= the end of july` ends
+  before August. Dutch has
   the English sign rules, without an article after the sign (`>= 2016`,
   `<= maandag`, `≤ morgen`), so a Dutch document and a Dutch query bound
   the same times. In English a sign and the relation words `before`,

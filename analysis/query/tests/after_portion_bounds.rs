@@ -231,13 +231,14 @@ fn a_portion_in_a_document_matches_analyze_query() {
     }
 }
 
-/// The upper-bound mirror of `after` at a portion (#3759). `until`,
-/// `before` and `<` bound before the start of the start or middle of a
-/// period and stay strict (`lt` there); an inclusive `<=` takes that start
-/// instant in (`lte`), as `after` leaves it out (`gt`). `<=` before the
-/// end of a period keeps the end's exclusive next start, as `until` does.
+/// The upper-bound mirror of `after` at a portion (#3759). The start of a
+/// period is the instant it begins at: `until`, `before` and `<` end
+/// before it (`lt`), and an inclusive `<=` or `as late as` ends at it and
+/// takes it in (`lte`), as `after` leaves it out (`gt`). The middle and
+/// the end of a period are stretches: `<=` keeps their exclusive end, so
+/// `<= mid july` ends where `> mid july` starts.
 #[test]
-fn lte_before_the_start_or_middle_takes_the_start_in() {
+fn lte_before_the_start_takes_the_start_in() {
     use QueryComparisonOp::{Lt, Lte};
     use turbo_analysis_layers::Modifier;
     use turbo_analysis_layers::Portion::{End, Mid, Start};
@@ -338,12 +339,21 @@ fn lte_before_the_start_or_middle_takes_the_start_in() {
         ),
         (
             "<= the middle of tomorrow",
-            Lte,
-            "2026-07-15T10:00",
+            Lt,
+            "2026-07-15T14:00",
             TimeGrain::Day,
             Modifier { relation: Until, portion: Mid },
         ),
-        ("<= mid july", Lte, "2026-07-10T00:00", TimeGrain::Month, Modifier { relation: Until, portion: Mid }),
+        ("<= mid july", Lt, "2026-07-21T00:00", TimeGrain::Month, Modifier { relation: Until, portion: Mid }),
+        ("as late as mid july", Lt, "2026-07-21T00:00", TimeGrain::Month, Modifier { relation: Until, portion: Mid }),
+        ("<= early july", Lte, "2026-07-01T00:00", TimeGrain::Month, Modifier { relation: Until, portion: Start }),
+        (
+            "as late as early july",
+            Lte,
+            "2026-07-01T00:00",
+            TimeGrain::Month,
+            Modifier { relation: Until, portion: Start },
+        ),
         (
             "until the end of july",
             Lt,

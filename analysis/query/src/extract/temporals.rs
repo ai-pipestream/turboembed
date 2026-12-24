@@ -540,20 +540,19 @@ pub(super) fn filter_bounds(m: &TimeMention<'_>) -> (Option<i64>, Option<i64>, b
     };
     // A clock, `now` or a clock moved by days; not the start of a period.
     let at_a_clock = !stretch_edge && after_an_instant(m) && m.modifier.portion != Portion::Start;
-    // `<=` before the start or middle of a period is bound at the start
-    // of that portion, an instant, and takes it in: the upper mirror of
-    // `after` there, which leaves the same instant out.
-    let until_portion_start =
-        m.modifier.relation == Relation::Until && matches!(m.modifier.portion, Portion::Start | Portion::Mid);
     let up_to_now = m.modifier.relation == Relation::After && m.start.is_some() && m.end.is_some();
     // `until` a duration takes its length in (`<= 3 days` is at most 3
     // days); `until` a counted clock window ends at the window's end,
     // which the bound leaves out, as a closed window's did. The end of
     // an instant the bound keeps (`as late as 2026-07-14T15:00`).
+    // `<=` before the start of a period is bound at that start, an
+    // instant, and takes it in: the upper mirror of `after` there, which
+    // leaves the same instant out.
+    let at_a_start = m.modifier.relation == Relation::Until && m.modifier.portion == Portion::Start;
     let end_inclusive = match (m.kind, m.modifier.relation) {
         (TimeKind::Duration, Relation::Until) => true,
-        (TimeKind::DateTimeRange, Relation::Until) => m.duration_ms.is_none() && (at_a_clock || until_portion_start),
-        _ => (at_a_clock || until_portion_start) && (m.modifier.relation == Relation::Until || up_to_now),
+        (TimeKind::DateTimeRange, Relation::Until) => m.duration_ms.is_none() && (at_a_clock || at_a_start),
+        _ => at_a_start || (at_a_clock && (m.modifier.relation == Relation::Until || up_to_now)),
     };
     (start, end, start_inclusive, end_inclusive)
 }
