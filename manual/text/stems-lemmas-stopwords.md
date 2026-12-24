@@ -57,9 +57,11 @@ that Elasticsearch is built on.
 
 ## Every language has its own endings
 
-Verne wrote in French. These are four of his sentences about travelling,
-from chapters 1, 11, 30 and 37 of *Le Tour du monde en quatre-vingts
-jours*, and the search is for *voyages*, "journeys":
+The text above retells Jules Verne's *Around the World in Eighty Days*.
+Verne wrote in French, and these are four of his own sentences about
+travelling, from chapters 1, 11, 30 and 37 of
+[the original](https://www.gutenberg.org/ebooks/800). The search is for
+*voyages*, "journeys":
 
 ```turbo run stems
 text: Avait-il voyagé ? Il ne voyageait pas, il décrivait une circonférence. Trois voyageurs, Passepartout compris, avaient disparu. Il avait accompli en quatre-vingts jours ce voyage autour du monde !
@@ -68,6 +70,8 @@ language: fr
 caption: A French search for "voyages" finds voyagé, voyageait and voyage under the stem voyag, and voyageurs has a stem of its own.
 image: figures/stems-french.webp
 ```
+
+In our translation:
 
 > Had he travelled? He was not travelling, he was tracing a circle.
 > Three travellers, Passepartout among them, had disappeared. He had
