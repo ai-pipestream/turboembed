@@ -1219,14 +1219,16 @@ where they choose a reading:
   `greater` the bound also stands before a following word: `3pm or later
   appointments`, `2018 and later reports` and `monday or later; notes`
   bound as `3pm or later` does alone, in a document and in a query, where
-  the filter has `comparison = "gte"` and no end. That bound yields only
+  the filter has `comparison = "gte"` and no end. That bound yields
   where its last word starts a temporal expression of its own: `later
   today`, `later` with `this`, `next` or `last` and a unit or weekday
   (`later this week`), `later in the week`, `later than` with a point and
   `greater than` with one. A head word alone keeps the bound (`3pm or
   later than expected`), and any other following day stays its own date
   (`3pm or later tomorrow`, `3pm or later Wednesday`), as after `or
-  earlier`. `at 6 or later appointments` bounds as `at 6 or later` does.
+  earlier`. It also yields before a word when a bound or a range in front
+  already ends with the point: `until 2018 or later growth` is `until
+  2018`. `at 6 or later appointments` bounds as `at 6 or later` does.
   `after` is a preposition before any word, so `or after` and `and after`
   bound only where the phrase ends: `2026 and after the merger` is the
   plain year, and `3pm or after 5pm` is `3pm` and `after 5pm`.

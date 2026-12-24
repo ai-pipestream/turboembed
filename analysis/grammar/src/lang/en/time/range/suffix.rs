@@ -81,6 +81,15 @@ fn starts_point(c: &Ctx<'_>, at: usize) -> bool {
             || is_time_word(c, at, &[WEEKDAY, MONTH, DAYWORD, RELW, SEASON, HOLIDAY]))
 }
 
+/// Whether a point `than` can compare to starts at lexeme `at`: a word
+/// [`starts_point`] knows, or any point the chart holds there, such as
+/// `mid 2021`, `half past five` or `the weekend`. The parse runs right to
+/// left, so that point is built before the words in front of it are read.
+fn starts_than_point(c: &Ctx<'_>, at: usize) -> bool {
+    let after_article = if at < c.lexed.len() && c.word(at) == "the" { at + 1 } else { at };
+    starts_point(c, at) || [at, after_article].iter().any(|&p| c.nodes_at(p, DPOINT).next().is_some())
+}
+
 /// Whether the lexemes from `at`, just after `or earlier`, make a phrase
 /// with `earlier` that the bound yields to: `earlier today`, `earlier
 /// yesterday`, `earlier this week`, `earlier next Friday`, `earlier in the
@@ -115,8 +124,10 @@ fn starts_later_phrase(c: &Ctx<'_>, at: usize) -> bool {
     match c.word(at) {
         "today" => true,
         "this" | "next" | "last" => is_time_word(c, at + 1, &[UNIT, WEEKDAY]),
-        "than" => starts_point(c, at + 1),
-        "-" => at + 1 < c.lexed.len() && c.lexeme(at + 1).glued && c.word(at + 1) == "than" && starts_point(c, at + 2),
+        "than" => starts_than_point(c, at + 1),
+        "-" => {
+            at + 1 < c.lexed.len() && c.lexeme(at + 1).glued && c.word(at + 1) == "than" && starts_than_point(c, at + 2)
+        }
         "in" => at + 2 < c.lexed.len() && c.word(at + 1) == "the" && is_time_word(c, at + 2, &[UNIT]),
         _ => false,
     }
@@ -142,7 +153,7 @@ fn starts_suffix_phrase(c: &Ctx<'_>, at: usize) -> bool {
         "later" => starts_later_phrase(c, at),
         // `after` is a preposition before any word: `2026 and after the merger`.
         "after" => c.lexeme(at).kind != Kind::Punct,
-        "greater" => c.word(at) == "than" && starts_after_phrase(c, at + 1),
+        "greater" => c.word(at) == "than" && (starts_after_phrase(c, at + 1) || starts_than_point(c, at + 1)),
         _ => false,
     }
 }
@@ -152,9 +163,25 @@ fn starts_suffix_phrase(c: &Ctx<'_>, at: usize) -> bool {
 /// its last word starts no phrase of its own. A word after it that is no
 /// such phrase leaves the bound (`3pm or later appointments`). A break
 /// inside the two words (`3pm or\nlater`) still leaves them the suffix.
+///
+/// Before a word the bound also yields to a longer reading that ends with
+/// its point: `until 2018 and later growth`, `2010 to 2015 and later
+/// growth`.
 pub(in crate::lang::en::time) fn suffix_stands(c: &Ctx<'_>) -> bool {
     crate::time::comparison::horizontal_gaps(&Ctx { end: c.end - 1, ..*c }, c.start)
-        && !c.after().is_some_and(|at| starts_suffix_phrase(c, at))
+        && !c.after().is_some_and(|at| {
+            starts_suffix_phrase(c, at) || (c.lexeme(at).kind != Kind::Punct && ends_longer_reading(c))
+        })
+}
+
+/// Whether a bound, a range or a point that starts earlier ends with the
+/// point of the suffix bound matched at `c`. No bound or range that ends
+/// there is longer than eight lexemes before the point.
+fn ends_longer_reading(c: &Ctx<'_>) -> bool {
+    let end = c.end - 2;
+    (c.start.saturating_sub(8)..c.start).any(|p| {
+        [MODED, RANGE, TRANGE, LRANGE, DPOINT].iter().any(|&dim| c.nodes_at(p, dim).any(|n| n.end as usize == end))
+    })
 }
 
 /// Whether a point can end at the lexeme before the `or` or `and` at

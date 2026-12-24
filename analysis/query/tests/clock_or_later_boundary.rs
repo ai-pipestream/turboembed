@@ -455,3 +455,82 @@ fn weekdays_and_negated_bounds_follow_the_same_boundary() {
         assert!(plan.free_text.split_whitespace().any(|token| token == "appointments"), "{query}");
     }
 }
+
+/// The temporal filters of `query`: surface, comparison, start and end.
+fn bounds(analyzer: &OnePassQueryAnalyzer, query: &str) -> Vec<(String, QueryComparisonOp, Option<i64>, Option<i64>)> {
+    let plan = analyzer.analyze(query).unwrap();
+    plan.filters
+        .iter()
+        .filter_map(|f| match &f.payload {
+            StructuredFilterPayload::Temporal(t) => {
+                Some((f.surface.to_string(), f.comparison, t.start_epoch_seconds, t.end_epoch_seconds))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_bound_or_a_range_in_front_keeps_its_point() {
+    use QueryComparisonOp::{Gt, Gte, Lt, Range};
+    let analyzer =
+        OnePassQueryAnalyzer::builder().with_reference_date(Date::new(2026, 7, 14).unwrap()).build().unwrap();
+    let (y2010, y2018) = (local("2010-01-01T00:00"), local("2018-01-01T00:00"));
+    for (query, surface, op, start, end) in [
+        ("by friday or later please", "by friday", Lt, None, Some(local("2026-07-18T00:00"))),
+        ("open until noon or later growth", "until noon", Lt, None, Some(43_200)),
+        ("before 3pm or later appointments", "before 3pm", Lt, None, Some(54_000)),
+        ("before 2018 or later growth", "before 2018", Lt, None, Some(y2018)),
+        ("< 2018 or later growth", "< 2018", Lt, None, Some(y2018)),
+        ("after noon or later appointments", "after noon", Gt, Some(43_200), None),
+        ("since 2018 or later growth", "since 2018", Gte, Some(y2018), None),
+        ("2010 to 2015 or later growth", "2010 to 2015", Range, Some(y2010), Some(local("2016-01-01T00:00"))),
+        // Nothing in front owns the point, so the suffix still bounds it.
+        ("open 5pm and later appointments", "5pm and later", Gte, Some(61_200), None),
+        ("early 2018 or later growth", "early 2018 or later", Gte, Some(y2018), None),
+        ("on friday or later please", "friday or later", Gte, Some(local("2026-07-17T00:00")), None),
+    ] {
+        assert_eq!(bounds(&analyzer, query), [(surface.to_owned(), op, start, end)], "{query}");
+    }
+    let grammar = TimeAnnotator::english();
+    for (text, surface, relation) in [
+        ("until 2018 and later growth", "until 2018", Relation::Before),
+        ("before noon and later growth", "before noon", Relation::Before),
+        ("since 3pm and after appointments", "since 3pm", Relation::Since),
+        ("2010 to 2015 and later growth", "2010 to 2015", Relation::None),
+        ("2018 and later growth", "2018 and later", Relation::Since),
+    ] {
+        let times = grammar.find(text, ViewId::SOURCE, None);
+        let mentions: Vec<_> =
+            times.spans.iter().map(|(ix, span)| (&text[span.range()], times.get(ix).modifier.relation)).collect();
+        assert_eq!(mentions, [(surface, relation)], "{text}");
+    }
+}
+
+#[test]
+fn later_than_keeps_a_part_of_a_date_or_a_clock_in_words() {
+    use QueryComparisonOp::{Gt, Gte, Lt};
+    let analyzer =
+        OnePassQueryAnalyzer::builder().with_reference_date(Date::new(2026, 7, 14).unwrap()).build().unwrap();
+    for (query, surface, op, start) in [
+        ("2020 and later than mid 2021", "later than mid 2021", Gte, local("2021-09-01T00:00")),
+        ("3pm or later than mid july", "later than mid july", Gte, local("2026-07-21T00:00")),
+        ("3pm or later than half past five", "later than half past five", Gt, 19_800),
+        ("3pm or later than five pm", "later than five pm", Gt, 61_200),
+    ] {
+        let read = bounds(&analyzer, query);
+        assert_eq!(read.len(), 2, "{query}: {read:?}");
+        assert_eq!(read[1], (surface.to_owned(), op, Some(start), None), "{query}");
+    }
+    assert_eq!(
+        bounds(&analyzer, "before 3pm and later than half past five"),
+        [
+            ("before 3pm".to_owned(), Lt, None, Some(54_000)),
+            ("later than half past five".to_owned(), Gt, Some(19_800), None),
+        ],
+    );
+    // `than` with no point after it starts no bound.
+    for query in ["3pm or later than expected", "3pm or later than two weeks"] {
+        assert_eq!(bounds(&analyzer, query)[0], ("3pm or later".to_owned(), Gte, Some(54_000), None), "{query}");
+    }
+}
