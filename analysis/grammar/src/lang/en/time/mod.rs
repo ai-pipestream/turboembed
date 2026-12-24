@@ -368,7 +368,8 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         // A suffix bound such as `2018 or later` ends the clause, and it
         // does not cross a line break to reach `or later`. A break inside
         // the two words (`3pm or\nlater`) still leaves them the suffix.
-        "moded_or_later" | "moded_and_later" | "moded_and_after" | "moded_or_after" | "moded_and_greater" => {
+        "moded_or_later" | "moded_and_later" | "moded_and_after" | "moded_or_after" | "moded_and_greater"
+        | "moded_or_earlier" | "moded_or_before" | "moded_and_earlier" | "moded_and_before" => {
             crate::time::comparison::horizontal_gaps(&Ctx { end: ctx.end - 1, ..*ctx }, ctx.start)
                 && ctx.after().is_none_or(|a| ctx.lexeme(a).kind == Kind::Punct)
         }

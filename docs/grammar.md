@@ -1046,6 +1046,14 @@ where they choose a reading:
   filter with `comparison = "lte"` and no start. For `3pm or earlier`,
   the end is 54000 local seconds from midnight. For a dated clock, the
   end includes its date.
+- A day, week, month, year or other calendar point followed by `or
+  earlier`, `or before`, `and earlier` or `and before` is bounded from
+  above and takes the named period in: `2016 or earlier` ends when 2016
+  does, `tomorrow or earlier` at the end of tomorrow. Like `or later`,
+  the suffix must end its clause, so `2016 or earlier appointments`
+  stays the year, and a bound word in front keeps its own reading
+  (`before 2016 or earlier` is `before 2016`). Spanish reads `o
+  anterior` and `o antes` the same way, Dutch `of eerder`.
 - In Spanish queries, bare `mañana` selects all of tomorrow.
   The hour in `hoy a las dos` selects 02:00 to 03:00 today just as
   `hoy a las 2` does. In `hoy a las dos personas`, the number counts

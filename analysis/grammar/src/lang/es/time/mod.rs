@@ -569,7 +569,8 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         }
         // A trailing relation stays on one line and ends the clause.
         // `y después de` and `o posterior a` open the next mention.
-        "moded_y_mas_tarde" | "moded_o_mas_tarde" | "moded_y_despues" | "moded_o_despues" | "moded_o_posterior" => {
+        "moded_y_mas_tarde" | "moded_o_mas_tarde" | "moded_y_despues" | "moded_o_despues" | "moded_o_posterior"
+        | "moded_o_anterior" | "moded_o_antes" => {
             crate::time::comparison::horizontal_gaps(ctx, ctx.start)
                 && ctx.after().is_none_or(|a| ctx.lexeme(a).kind == Kind::Punct)
         }

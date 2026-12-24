@@ -61,8 +61,10 @@ mod rules;
 pub(super) use rules::rules;
 
 mod starting;
+mod suffix;
 pub(super) use starting::{HEAD_LOWER, HEAD_UPPER};
 use starting::{b_less_starting, b_more_starting};
+pub(in crate::lang) use suffix::b_until_first;
 
 mod through;
 pub(in crate::lang) use through::{Joiners, NUMBERED, b_query_only, b_through_period, through_period};

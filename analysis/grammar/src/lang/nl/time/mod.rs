@@ -419,7 +419,7 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>, query: bool) -> bool {
         // `30 minuten later`, but `later deze week`.
         "dt_later" => !matches!(after, Some("deze" | "dit" | "volgende" | "vandaag" | "morgen")),
         // `2018 of later`, a bound that ends the clause.
-        "moded_or_later" | "moded_and_later" | "moded_and_after" | "moded_and_higher" => {
+        "moded_or_later" | "moded_and_later" | "moded_and_after" | "moded_and_higher" | "moded_or_earlier" => {
             ctx.after().is_none_or(|a| ctx.lexeme(a).kind == Kind::Punct)
         }
         // In `het jaar van vandaag tot vrijdag` the day starts a range.

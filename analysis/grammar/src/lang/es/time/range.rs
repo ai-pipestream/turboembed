@@ -458,6 +458,8 @@ static AFTER_STARTING: &[Rule] = &[
     rr("moded_y_despues", MODED, &[node(DPOINT), word("y"), word("despues")], en::b_since_after),
     rr("moded_o_despues", MODED, &[node(DPOINT), word("o"), word("despues")], en::b_since_after),
     rr("moded_o_posterior", MODED, &[node(DPOINT), word("o"), word("posterior")], en::b_since_after),
+    rr("moded_o_anterior", MODED, &[node(DPOINT), word("o"), word("anterior")], en::b_until_first),
+    rr("moded_o_antes", MODED, &[node(DPOINT), word("o"), word("antes")], en::b_until_first),
     rr("moded_alrededor", MODED, &[word("alrededor"), node(DE), node(ADPOINT)], b_approx),
     rr("moded_cerca", MODED, &[word("cerca"), node(DE), node(ADPOINT)], b_approx),
     rr("moded_date", MODED, &[node(DATE), node(MODED)], b_date_moded),
