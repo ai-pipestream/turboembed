@@ -67,10 +67,27 @@ fn yaml_empty_forms_and_rejections_are_strict() {
         ("zoo_project_version: 1\nartifacts: []\n- ref: foo\n", "cannot add `- <ref>` items after `artifacts: []`"),
         ("zoo_project_version: 1\nartifacts:\n  - \"unterminated\n", "unterminated"),
         ("zoo_project_version: 1\nartifacts:\n  - UpperCase\n", "invalid artifact reference"),
+        ("zoo_project_version: 1\nartifacts:\n  - demo-lex@v1:rc:\n", "malformed scalar"),
+        ("zoo_project_version: 1\nartifacts:\n  - demo-lex@a:b: c\n", "malformed scalar"),
+        ("zoo_project_version: 1\nartifacts:\n  - ref: demo-lex@1: 2\n", "malformed scalar"),
     ] {
         let err = Project::parse(bad.as_bytes()).unwrap_err().to_string();
         assert!(err.contains(needle), "expected {needle:?} in {err:?} for input {bad:?}");
     }
+
+    let tricky = Project::from_refs(vec![
+        "demo-lex@1:".parse().unwrap(),
+        "demo-bar@v1:rc:".parse().unwrap(),
+        "demo-baz@1: 2".parse().unwrap(),
+        "demo-qux@1 #tag".parse().unwrap(),
+    ])
+    .unwrap();
+    let rendered = tricky.to_canonical_yaml();
+    assert!(rendered.contains("  - \"demo-lex@1:\"\n"), "{rendered}");
+    assert!(rendered.contains("  - \"demo-bar@v1:rc:\"\n"), "{rendered}");
+    assert!(rendered.contains("  - \"demo-baz@1: 2\"\n"), "{rendered}");
+    assert!(rendered.contains("  - \"demo-qux@1 #tag\"\n"), "{rendered}");
+    assert_eq!(Project::parse(rendered.as_bytes()).unwrap(), tricky);
 }
 
 #[test]

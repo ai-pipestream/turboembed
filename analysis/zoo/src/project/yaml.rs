@@ -109,6 +109,7 @@ impl Project {
 
 fn format_scalar(s: &str) -> String {
     let needs_quotes = s.contains(": ")
+        || s.ends_with(':')
         || s.contains(" #")
         || s.starts_with([
             '-', '?', ':', '[', ']', '{', '}', ',', '&', '*', '#', '!', '|', '>', '\'', '"', '%', '@', '`',
@@ -368,7 +369,7 @@ fn parse_scalar(line_no: usize, raw: &str) -> Result<String, ZooError> {
         }
         return Ok(out);
     }
-    if raw.starts_with(['[', '{']) || raw.contains(['\'', '"']) {
+    if raw.starts_with(['[', '{']) || raw.contains(['\'', '"']) || raw.contains(": ") || raw.ends_with(':') {
         return Err(line_err(line_no, format!("malformed scalar {raw:?}")));
     }
     Ok(raw.to_owned())
