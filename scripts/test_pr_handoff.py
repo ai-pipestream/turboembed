@@ -663,6 +663,12 @@ class VerdictNameTests(unittest.TestCase):
         body = f"ROLE: REVIEWER (kimi)\nCOMMIT: {HEAD}\nVERDICT: BLOCK (FAIL)"
         self.assertEqual(list(gate.parse_verdicts(body)), [("BLOCK", "kimi", HEAD)])
 
+    def test_a_qualified_pass_or_one_under_another_name_is_not_the_role_lines(self):
+        for bracket in ("pending CI", "conditional", "withdrawn", "nemotron"):
+            body = f"ROLE: REVIEWER (kimi)\nCOMMIT: {HEAD}\nVERDICT: PASS ({bracket})"
+            self.assertEqual(list(gate.parse_verdicts(body)), [("PASS", bracket, HEAD)], bracket)
+            self.assertFalse(gate.counts_as_reviewer(gate.reviewer_key(bracket)), bracket)
+
     def test_a_bracket_that_names_a_reviewer_or_stands_alone_is_kept(self):
         for bracket in ("krick fable", "codex-astra", "kimi-4069-first"):
             body = f"ROLE: REVIEWER (opus)\nCOMMIT: {HEAD}\nVERDICT: PASS ({bracket})"
