@@ -45,7 +45,7 @@ use crate::state::State;
 use crate::vocabulary::{ResolvedVocabulary, VocabularyResolver};
 
 /// Registers any layers already present on `initial_doc` as `given` on `builder`.
-pub(super) fn register_given_layers(mut builder: Builder, initial_doc: &Document) -> Builder {
+pub(super) fn register_given_layers(mut builder: Builder, initial_doc: &Document, step_names: &[&str]) -> Builder {
     macro_rules! given {
         ($($L:ty),+) => {
             $(if initial_doc.present(Key::<$L>::DEFAULT.id()) {
@@ -72,9 +72,6 @@ pub(super) fn register_given_layers(mut builder: Builder, initial_doc: &Document
         MorphFeatures<Words>,
         Entities,
         Vectors<Entities>,
-        Concepts,
-        Keywords,
-        PhraseChunks,
         Phrases,
         Language,
         Subwords,
@@ -91,6 +88,21 @@ pub(super) fn register_given_layers(mut builder: Builder, initial_doc: &Document
         Times,
         DocumentDate
     );
+    if initial_doc.present(Key::<Keywords>::DEFAULT.id())
+        && !step_names.iter().any(|&s| matches!(s, "turbo-keywords:yake" | "turbo:keywords"))
+    {
+        builder = builder.given(Key::<Keywords>::DEFAULT);
+    }
+    if initial_doc.present(Key::<PhraseChunks>::DEFAULT.id())
+        && !step_names.iter().copied().any(super::concepts::is_phrase_chunks_step)
+    {
+        builder = builder.given(Key::<PhraseChunks>::DEFAULT);
+    }
+    if initial_doc.present(Key::<Concepts>::DEFAULT.id())
+        && !step_names.iter().copied().any(super::concepts::is_concepts_step)
+    {
+        builder = builder.given(Key::<Concepts>::DEFAULT);
+    }
     builder
 }
 
