@@ -69,13 +69,23 @@ const EMPTY: Record<string, string> = {
 
 const EMPTY_ENDS = [" must not be empty", " is required", " is empty", " must be set"];
 
-/** The server's message without its `TURBO_E_...: ` prefix. */
+/** The server's message without its `TURBO_E_...: ` or `TURBO_E_... field N: ` prefix. */
 export function unprefixed(message: string): string {
   const at = message.indexOf(": ");
   if (at < 0 || !message.startsWith("TURBO_E_")) return message;
-  for (const ch of message.slice(0, at)) {
+  const head = message.slice(0, at);
+  const space = head.indexOf(" ");
+  const code = space < 0 ? head : head.slice(0, space);
+  for (const ch of code) {
     const ok = ch === "_" || (ch >= "A" && ch <= "Z") || (ch >= "0" && ch <= "9");
     if (!ok) return message;
+  }
+  // The code alone, or the code and the request field it is about: `TURBO_E_X field 19`.
+  if (space >= 0) {
+    const field = head.slice(space + 1);
+    if (!field.startsWith("field ")) return message;
+    const digits = field.slice("field ".length);
+    if (!digits || [...digits].some((ch) => ch < "0" || ch > "9")) return message;
   }
   return message.slice(at + 2);
 }

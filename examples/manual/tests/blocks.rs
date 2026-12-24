@@ -15,7 +15,7 @@ use turbo_manual_examples::Settings;
 #[path = "../../../manual/examples/embed.rs"]
 mod embed;
 
-/// The examples this file runs.
+/// The examples this crate's tests run.
 const RUN: [&str; 1] = ["embed"];
 
 fn root() -> PathBuf {
@@ -258,7 +258,7 @@ fn every_run_block_has_its_example_and_every_example_its_block() {
     assert!(!blocks.is_empty(), "manual/blocks.md lists no run block");
     let mut run = RUN.to_vec();
     run.sort_unstable();
-    assert_eq!(run, blocks, "the examples this file runs are not the run blocks of manual/blocks.md");
+    assert_eq!(run, blocks, "the examples these tests run are not the run blocks of manual/blocks.md");
     // The sources, beside the lessons.
     let mut files: Vec<String> = std::fs::read_dir(root().join("manual/examples"))
         .unwrap()

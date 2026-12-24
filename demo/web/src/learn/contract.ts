@@ -56,7 +56,10 @@ export type Figure = (box: HTMLElement, settings: Settings, ctx: Context) => voi
  */
 export type Pick =
   | { kind: "choice"; key: string; label: string; options: { value: string; label: string }[] }
-  | { kind: "lines"; key: string; label: string; values: string[] };
+  /** A box with a value on each line. With `whole` it is one text, sent just as it stands, for a recipe that reads the escapes of its lines. */
+  | { kind: "lines"; key: string; label: string; values: string[]; whole?: boolean }
+  /** One line of the reader's own, such as a query or a date; an `optional` one may be left empty for a run. */
+  | { kind: "line"; key: string; label: string; value: string; optional?: boolean };
 
 /** A `turbo run NAME` block: one gRPC call and how its answer is drawn. */
 export interface Recipe<In extends Message = Message, Out extends Message = Message> {
@@ -72,6 +75,25 @@ export interface Recipe<In extends Message = Message, Out extends Message = Mess
   call(request: In, ctx: Context): Promise<Out>;
   /** Draws `answer` into `box`. */
   draw(box: HTMLElement, answer: Out, request: In, ctx: Context): void;
+  /**
+   * Loads what the block's choices and its request are made of when
+   * that is not in its settings, such as a sample text the block names:
+   * awaited once before the block is brought up, and again before each
+   * run and each look at the call, with the settings as they are then.
+   * A load that fails before a run is that run's failure, with nothing sent.
+   */
+  ready?(settings: Settings, ctx: Context): Promise<void>;
+  /**
+   * For a block whose lesson is the call itself as it runs: makes the
+   * live call, draws into `box` while its messages arrive, and resolves
+   * with one line for the block's status once the call is over, by its
+   * own end, by `ctx.signal` or by an end the block's settings ask
+   * for, which is why it is given them: a deadline or a cancel is no
+   * field of the request. It rejects when the call fails in a way the
+   * block does not show. Used in place of `call` and `draw`, which
+   * still serve a recorded answer.
+   */
+  watch?(box: HTMLElement, request: In, settings: Settings, ctx: Context): Promise<string>;
   /** Where the workbench takes the block further, for a block a tab can take. */
   tab?(settings: Settings, ctx: Context): Handover;
 }
@@ -96,6 +118,26 @@ export function recipe<In extends Message, Out extends Message>(r: Recipe<In, Ou
 /** A reader's box of text as a setting's values: one per line, blank lines left out. */
 export function linesOf(text: string): string[] {
   return text.split("\n").map((line) => line.trim()).filter(Boolean);
+}
+
+/**
+ * A reader's box as the lines of one text, just as they stand: joined by
+ * line breaks, with their escapes read, they are what is in the box. The
+ * spaces at the ends of a line belong to it, and a blank line, which no
+ * setting of a program can be, goes with the line before it as the
+ * escape of its line break.
+ */
+export function textLines(text: string): string[] {
+  const out: string[] = [];
+  let blank = "";
+  for (const line of text.split("\n")) {
+    if (line.trim()) {
+      out.push(blank + line);
+      blank = "";
+    } else if (out.length) out[out.length - 1] += `\\u{A}${line}`;
+    else blank += `${line}\\u{A}`;
+  }
+  return out;
 }
 
 /** `/<package>.<Service>/<Method>`, as the bridge and the server name a method. */

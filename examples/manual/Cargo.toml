@@ -19,7 +19,27 @@ path = "../../manual/examples/embed.rs"
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 # The generated gRPC stubs alone: no in-process inference.
 turbo-client = { path = "../../clients/rust", default-features = false, features = ["grpc"] }
+# The library's own optimizer: the solve example fills its table with it.
+turbo-chunker = { path = "../../analysis/chunker" }
 
 [dev-dependencies]
 turbo-kserve = { path = "../../server" }
 turbo-manual = { path = "../../turbo-manual" }
+# The library's own centroids, scoring and k-means trainer: the centroids
+# example's numbers are held to them, and the kmeans example trains with
+# the trainer. The views example walks a word from view to view with the
+# library's own `Alignment` from turbo-analysis.
+turbo-analysis = { path = "../../analysis/core" }
+turbo-analysis-embed = { path = "../../analysis/embed" }
+# The tokens example's sentences, words and pieces are held to the
+# library's own steps, run here as the server runs them: the rule
+# sentence detector, the UAX 29 word tokenizer and the layers they write.
+turbo-sentdetect = { path = "../../analysis/sentdetect" }
+turbo-tokenize = { path = "../../analysis/tokenize" }
+turbo-analysis-layers = { path = "../../analysis/layers" }
+# The graph example's receipt names the graph by the SHA-256 of its
+# bytes: the workspace's own SHA-256, which turbo-analysis builds on.
+turbo-sha256 = { path = "../../analysis/sha256" }
+# The models example's server gets the built-in catalog index and a
+# transport that fetches nothing, so no test can download a model.
+turbo-zoo = { path = "../../analysis/zoo", default-features = false }

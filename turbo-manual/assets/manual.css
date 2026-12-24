@@ -421,6 +421,11 @@ body.manual {
     align-items: center;
 }
 
+/* A block with many lines has its controls above its boxes. */
+.turbo-lead > .turbo-controls {
+    margin-bottom: 0.8rem;
+}
+
 .turbo-controls button,
 .turbo-controls select {
     font: inherit;
@@ -552,6 +557,61 @@ body.manual {
     min-width: 0;
 }
 
+/* The clock's buttons are the page's own, and the one that plays leads.
+   Play and Pause are one width, so the scrubber does not jump between
+   them. */
+.turbo-clock button {
+    min-width: 4.4em;
+    padding: 0.3rem 0.8rem;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--panel);
+    color: var(--ink);
+    font: inherit;
+    cursor: pointer;
+    transition: border-color 120ms ease-out, background-color 120ms ease-out;
+}
+
+.turbo-clock button:hover:not(:disabled) {
+    border-color: var(--link);
+    background: color-mix(in srgb, var(--link) 10%, var(--panel));
+}
+
+.turbo-clock button:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+.turbo-clock .turbo-play,
+.turbo-clock .turbo-play:hover:not(:disabled) {
+    border-color: var(--link);
+    background: var(--link);
+    color: var(--page);
+    font-weight: 600;
+}
+
+.turbo-clock .turbo-play:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--link) 86%, var(--ink));
+}
+
+.turbo-clock input[type="range"],
+.turbo-dials input[type="range"] {
+    accent-color: var(--link);
+}
+
+.turbo-clock .turbo-frame {
+    min-width: 7.2em;
+    color: var(--soft);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .turbo-clock button {
+        transition: none;
+    }
+}
+
 .turbo-open {
     margin: 0.8rem 0 0;
     font-size: 0.9rem;
@@ -600,3 +660,1032 @@ body.manual {
     outline: 2px solid var(--link);
     outline-offset: 2px;
 }
+
+/* The centroid figures: a globe a reader plays and turns, its sliders
+   and its tables. The palette holds apart for the common kinds of
+   colour blindness; a mark with no label is grey. */
+:root {
+    --hue-0: #0072b2;
+    --hue-1: #e69f00;
+    --hue-2: #009e73;
+    --hue-3: #cc79a7;
+    --hue-4: #56b4e9;
+    --hue-5: #d55e00;
+    --hue-none: #7a8591;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --hue-0: #4aa3df;
+        --hue-1: #f0b429;
+        --hue-2: #2fc79a;
+        --hue-3: #e39ac4;
+        --hue-4: #8fd0f5;
+        --hue-5: #f08a4b;
+        --hue-none: #8f99a5;
+    }
+}
+
+.turbo-stage {
+    padding: 0.9rem 1rem 0.5rem;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: radial-gradient(120% 90% at 50% 38%, var(--page), var(--panel));
+}
+
+/* The line that tells each frame keeps its room, so the globe does not
+   move down the page as the sentences change length. */
+.turbo-says {
+    min-height: 9.7em;
+    margin: 0 0 0.2rem;
+}
+
+@media (min-width: 40rem) {
+    .turbo-says {
+        min-height: 4.9em;
+    }
+}
+
+.turbo-pointed {
+    min-height: 3.2em;
+    margin: 0.2rem 0 0;
+    font-size: 0.9rem;
+    color: var(--soft);
+}
+
+/* What a figure reads, at the edge of the window while the figure's own
+   line is out of sight (learn/readbar.ts, which places it). The pointer
+   goes through it, so the part under it stays pointed at. */
+.turbo-readbar {
+    position: fixed;
+    z-index: 10;
+    box-sizing: border-box;
+    max-height: 45vh;
+    overflow: hidden;
+    padding: 0.5rem 0.9rem;
+    border: 1px solid var(--line);
+    border-left: 4px solid var(--link);
+    border-radius: 0.4rem;
+    background: var(--panel);
+    box-shadow: 0 0.2rem 1rem color-mix(in srgb, var(--ink) 22%, transparent);
+    font-size: 0.9rem;
+    pointer-events: none;
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.12s, visibility 0.12s;
+}
+
+.turbo-readbar.on {
+    opacity: 1;
+    visibility: visible;
+}
+
+.turbo-readbar[data-edge="top"] {
+    top: 8px;
+}
+
+.turbo-readbar[data-edge="bottom"] {
+    bottom: max(8px, env(safe-area-inset-bottom));
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .turbo-readbar {
+        transition: none;
+    }
+}
+
+@media print {
+    .turbo-readbar {
+        display: none;
+    }
+}
+
+.turbo-globe {
+    position: relative;
+    width: min(100%, 27rem);
+    aspect-ratio: 1;
+    margin: 0 auto;
+    cursor: grab;
+    user-select: none;
+    -webkit-user-select: none;
+    /* A finger moving up or down scrolls the page; across, it turns the globe. */
+    touch-action: pan-y;
+}
+
+.turbo-globe.held {
+    cursor: grabbing;
+}
+
+.turbo-globe canvas,
+.turbo-globe svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+}
+
+.turbo-globe svg {
+    overflow: visible;
+}
+
+.turbo-globe .hit {
+    fill: transparent;
+}
+
+.turbo-globe .dot,
+.turbo-globe .pin {
+    cursor: pointer;
+    outline: none;
+}
+
+.turbo-globe .dot .mark {
+    stroke: var(--page);
+    stroke-width: 1.5;
+}
+
+.turbo-globe .dot.hollow .mark {
+    stroke-width: 2.4;
+}
+
+.turbo-globe .dot .shine {
+    fill: #ffffff;
+    pointer-events: none;
+}
+
+.turbo-globe .dot .halo {
+    fill: none;
+    stroke-width: 2;
+}
+
+.turbo-globe .dot .tag,
+.turbo-globe .names text {
+    fill: var(--ink);
+    font-weight: 700;
+    paint-order: stroke;
+    stroke: var(--page);
+    stroke-linejoin: round;
+    pointer-events: none;
+}
+
+.turbo-globe .dot .tag {
+    font-size: 12px;
+    stroke-width: 3px;
+}
+
+.turbo-globe .names text {
+    font-size: 14px;
+    stroke-width: 4px;
+}
+
+.turbo-globe .pin .mark {
+    stroke: var(--page);
+    stroke-width: 2;
+    filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.4));
+}
+
+.turbo-globe .spoke {
+    stroke-width: 1.6;
+    stroke-dasharray: 5 4;
+    stroke-linecap: round;
+}
+
+.turbo-globe .origin {
+    fill: var(--ink);
+}
+
+.turbo-globe .link {
+    fill: none;
+    stroke-width: 1.9;
+    stroke-linecap: round;
+}
+
+.turbo-globe .dot.lit .mark,
+.turbo-globe .dot:focus-visible .mark,
+.turbo-globe .pin.lit .mark,
+.turbo-globe .pin:focus-visible .mark {
+    stroke: var(--ink);
+    stroke-width: 2.6;
+}
+
+.turbo-globe .dot.lit,
+.turbo-globe .dot:focus-visible {
+    filter: drop-shadow(0 0 5px var(--ink));
+}
+
+.turbo-legend {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.2rem 1rem;
+    margin: 0.3rem 0 0;
+    font-size: 0.85rem;
+    color: var(--soft);
+}
+
+.turbo-swatch {
+    display: inline-block;
+    width: 0.7em;
+    height: 0.7em;
+    margin-right: 0.35em;
+    border-radius: 50%;
+    background: var(--hue-none);
+}
+
+.turbo-swatch.pin {
+    border-radius: 0;
+    transform: rotate(45deg) scale(0.9);
+}
+
+.turbo-swatch.big {
+    width: 0.95em;
+    height: 0.95em;
+    vertical-align: -0.1em;
+}
+
+.turbo-swatch.hollow {
+    box-sizing: border-box;
+    width: 0.95em;
+    height: 0.95em;
+    vertical-align: -0.1em;
+    border: 2px solid var(--hue-none);
+    background: none;
+}
+
+.turbo-dials {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+    gap: 0.4rem 1.5rem;
+    margin: 0.9rem 0 0.2rem;
+    font-size: 0.9rem;
+}
+
+.turbo-dials label {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+}
+
+.turbo-dials input[type="range"] {
+    flex: 1 1 6rem;
+    min-width: 0;
+}
+
+.turbo-dials output {
+    min-width: 2.6em;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+}
+
+.turbo-matrix caption {
+    padding-bottom: 0.35rem;
+    color: var(--soft);
+    text-align: left;
+    caption-side: top;
+}
+
+.turbo-verdicts th,
+.turbo-verdicts td {
+    white-space: nowrap;
+}
+
+/* The sentence takes the width the numbers leave, on two lines at most, so every number shows without scrolling. */
+.turbo-matrix.turbo-verdicts {
+    width: 100%;
+}
+
+.turbo-matrix.turbo-verdicts th[scope="row"] {
+    width: 100%;
+    min-width: 11rem;
+    max-width: none;
+    white-space: normal;
+}
+
+/* While a table scrolls sideways in its box, its caption stays in view and wraps to the box. */
+.turbo-centroids .turbo-scroll {
+    container-type: inline-size;
+}
+
+.turbo-centroids .turbo-scroll caption {
+    position: sticky;
+    left: 0;
+    max-width: 100cqi;
+}
+
+.turbo-clamp {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+}
+
+.turbo-verdicts tr.lit,
+.turbo-verdicts tr:focus-visible {
+    background: color-mix(in srgb, var(--link) 14%, transparent);
+}
+
+/* The nearest figure: circles of one cosine round the query, each with
+   its number, and a bar under each cosine in the ranking. */
+.turbo-globe .ring {
+    fill: none;
+    stroke: var(--ink);
+    stroke-opacity: 0.34;
+    stroke-width: 1;
+}
+
+.turbo-globe .ring.far {
+    stroke-opacity: 0.16;
+    stroke-dasharray: 2 4;
+}
+
+.turbo-globe .zero .ring {
+    stroke-opacity: 0.55;
+    stroke-width: 1.5;
+}
+
+.turbo-globe .zero .ring.far {
+    stroke-opacity: 0.24;
+}
+
+.turbo-globe .ring-label {
+    fill: var(--soft);
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    paint-order: stroke;
+    stroke: var(--panel);
+    stroke-width: 3.5px;
+    stroke-linejoin: round;
+    pointer-events: none;
+}
+
+.turbo-globe .zero .ring-label {
+    fill: var(--ink);
+}
+
+.turbo-swatch.ring {
+    box-sizing: border-box;
+    width: 1.1em;
+    height: 0.55em;
+    vertical-align: 0.05em;
+    border: 1.5px solid var(--soft);
+    border-radius: 50%;
+    background: none;
+}
+
+/* The cosine strip: two vectors as bars, their products and the total
+   so far, one column per dimension, and a cursor that reads one. On
+   a phone the strip keeps a readable width and scrolls in its box. */
+/* The frame holds the focus ring, outside the scroll box that would clip it. */
+.turbo-sum-wrap {
+    margin: 0.2rem 0 0.4rem;
+    border-radius: 10px;
+}
+
+.turbo-sum-wrap:has(.turbo-sum-strip:focus-visible) {
+    outline: 2px solid var(--link);
+    outline-offset: 3px;
+}
+
+.turbo-sum-box {
+    margin: 0;
+    padding-bottom: 0.2rem;
+    border-radius: 10px;
+}
+
+/* Where the strip goes on past the edge of its box, that edge fades. */
+.turbo-sum-box.more-right {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
+}
+
+.turbo-sum-box.more-left {
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 2.5rem);
+    mask-image: linear-gradient(to right, transparent, #000 2.5rem);
+}
+
+.turbo-sum-box.more-left.more-right {
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 2.5rem, #000 calc(100% - 2.5rem), transparent);
+    mask-image: linear-gradient(to right, transparent, #000 2.5rem, #000 calc(100% - 2.5rem), transparent);
+}
+
+.turbo-sum-strip {
+    display: block;
+    width: 100%;
+    min-width: 36rem;
+    height: auto;
+    border-radius: 8px;
+    cursor: crosshair;
+    touch-action: pan-x pan-y;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.turbo-sum-strip:focus,
+.turbo-sum-strip:focus-visible {
+    outline: none;
+}
+
+.turbo-sum-strip .a rect {
+    fill: var(--hue-0);
+}
+
+.turbo-sum-strip .b rect {
+    fill: var(--hue-1);
+}
+
+.turbo-sum-strip rect.pos {
+    fill: var(--hue-2);
+}
+
+.turbo-sum-strip rect.neg {
+    fill: var(--hue-3);
+}
+
+.turbo-sum-strip .row-name {
+    fill: var(--soft);
+    font-size: 12.5px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    paint-order: stroke;
+    stroke: var(--page);
+    stroke-width: 4px;
+    stroke-linejoin: round;
+    pointer-events: none;
+}
+
+.turbo-sum-strip .axis {
+    stroke: var(--line);
+    stroke-width: 1;
+}
+
+.turbo-sum-strip .axis.zero {
+    stroke: var(--soft);
+    stroke-opacity: 0.55;
+}
+
+.turbo-sum-strip .band {
+    fill: color-mix(in srgb, var(--link) 11%, transparent);
+    stroke: color-mix(in srgb, var(--link) 30%, transparent);
+    stroke-width: 1;
+}
+
+.turbo-sum-strip .total {
+    fill: none;
+    stroke: var(--ink);
+    stroke-width: 2;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+}
+
+.turbo-sum-strip .area {
+    fill: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
+.turbo-sum-strip .end {
+    fill: var(--ink);
+    stroke: var(--page);
+    stroke-width: 2;
+}
+
+.turbo-sum-strip .end-says,
+.turbo-sum-strip .cosine-name {
+    fill: var(--ink);
+    font-size: 12.5px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    paint-order: stroke;
+    stroke: var(--page);
+    stroke-width: 3px;
+    stroke-linejoin: round;
+}
+
+.turbo-sum-strip .cosine {
+    stroke: var(--link);
+    stroke-width: 1.5;
+    stroke-dasharray: 5 4;
+}
+
+.turbo-sum-strip .cosine-name {
+    fill: var(--link);
+}
+
+.turbo-sum-strip .cursor {
+    stroke: var(--ink);
+    stroke-width: 1;
+    stroke-opacity: 0.7;
+    pointer-events: none;
+}
+
+.turbo-sum-strip .cursor-dot {
+    fill: var(--page);
+    stroke: var(--ink);
+    stroke-width: 1.6;
+    pointer-events: none;
+}
+
+.turbo-swatch.bar {
+    width: 0.45em;
+    height: 0.95em;
+    vertical-align: -0.12em;
+    border-radius: 1px;
+}
+
+.turbo-swatch.bar.a {
+    background: var(--hue-0);
+}
+
+.turbo-swatch.bar.b {
+    background: var(--hue-1);
+}
+
+.turbo-swatch.bar.pos {
+    background: var(--hue-2);
+}
+
+.turbo-swatch.bar.neg {
+    background: var(--hue-3);
+}
+
+.turbo-swatch.line {
+    width: 1.1em;
+    height: 2px;
+    vertical-align: 0.25em;
+    border-radius: 1px;
+    background: var(--ink);
+}
+
+/* A hairline from a dot's tag that had to stand further out, so it is clear whose it is. */
+.turbo-globe .dot .tag-lead {
+    stroke: var(--ink);
+    stroke-opacity: 0.5;
+    stroke-width: 0.8;
+    pointer-events: none;
+}
+
+.vt-k-invisible { --k: var(--hue-0); }
+.vt-k-space { --k: var(--hue-1); }
+.vt-k-composed { --k: var(--hue-2); }
+.vt-k-compatible { --k: var(--hue-3); }
+.vt-k-case { --k: var(--hue-4); }
+.vt-k-other { --k: var(--hue-5); }
+
+@keyframes vt-glow {
+    0% { opacity: 0; }
+    30% { opacity: 1; }
+    100% { opacity: 0; }
+}
+
+/* The narration stands above the panels, the reading line above the
+   card. Each is as tall as the longest thing it can say: those lie,
+   unseen, in the same cell of a grid under the one that shows. */
+.vt-says-box,
+.vt-reads-box,
+.vt-room {
+    display: grid;
+}
+
+.vt-says-box > *,
+.vt-reads-box > *,
+.vt-room > * {
+    grid-area: 1 / 1;
+    min-width: 0;
+    min-height: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.vt-room {
+    visibility: hidden;
+}
+
+.vt-says-box {
+    margin-bottom: 0.55rem;
+}
+
+.vt-reads-box {
+    margin-top: 0.35rem;
+}
+
+.vt-tables {
+    display: grid;
+    gap: 0.2rem;
+    margin-top: 0.6rem;
+}
+
+.vt-caption {
+    margin: 0.7rem 0 0;
+    font-size: 0.9rem;
+    color: var(--soft);
+}
+
+.vt-tables .turbo-scroll {
+    margin-top: 0.3rem;
+}
+
+.vt-table .num {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.vt-table td,
+.vt-table th {
+    vertical-align: middle;
+}
+
+.vt-table tr.lit {
+    background: color-mix(in srgb, var(--important) 12%, transparent);
+}
+
+.vt-chips {
+    display: inline-flex;
+    flex-wrap: nowrap;
+    gap: 0.15rem 0.55rem;
+}
+
+.vt-table td {
+    white-space: nowrap;
+}
+
+.vt-chip {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    line-height: 1.2;
+}
+
+.vt-chip .g.lab {
+    font: 650 0.72em/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    letter-spacing: 0.04em;
+}
+
+.vt-chip .cp {
+    font-size: 0.7em;
+    color: var(--soft);
+    font-variant-numeric: tabular-nums;
+}
+
+.vt-nothing,
+.vt-more td {
+    color: var(--soft);
+}
+
+.vt-nothing {
+    font-style: italic;
+}
+
+@keyframes nz-hop {
+    30%,
+    70% {
+        opacity: 0.12;
+    }
+}
+
+@keyframes nz-out {
+    to {
+        opacity: 0;
+        transform: translateY(-0.7em);
+    }
+}
+
+@keyframes nz-in {
+    from {
+        opacity: 0;
+        transform: translateY(0.7em);
+    }
+}
+
+@keyframes nz-sweep {
+    from {
+        clip-path: inset(-4px 100% -4px 0);
+    }
+
+    to {
+        clip-path: inset(-4px);
+    }
+}
+
+@keyframes nz-show {
+    from {
+        opacity: 0;
+    }
+}
+
+@keyframes nz-pop {
+    from {
+        transform: scale(0);
+    }
+}
+
+/* `run values`, the ledger: the notice with every value the server read
+   in it marked, and beside it one row per mention with its value. A
+   mark is an underline in the kind's hue and the kind's own pattern
+   (learn/ledger.ts draws it in an SVG over the text): dotted for a
+   number, solid for money, dashed for a quantity, double for a date,
+   wavy for a time. Colour is never alone. */
+.vl-k-number { --k: var(--soft); }
+.vl-k-money { --k: var(--hue-2); }
+.vl-k-quantity { --k: var(--hue-1); }
+.vl-k-date { --k: var(--hue-0); }
+.vl-k-time { --k: var(--hue-4); }
+
+.vl-s-number {
+    stroke: var(--soft);
+    stroke-width: 2.1;
+    stroke-linecap: round;
+    stroke-dasharray: 0.01 3.6;
+}
+
+.vl-s-money {
+    stroke-width: 2;
+}
+
+.vl-s-quantity {
+    stroke-dasharray: 5 3;
+}
+
+.vl-s-date {
+    stroke-width: 1.15;
+}
+
+.vl-s-time {
+    stroke-width: 1.4;
+    stroke-linejoin: round;
+}
+
+@keyframes vl-drop {
+    0% {
+        opacity: 0;
+        transform: rotate(-9deg) scale(1.15);
+    }
+    70% {
+        opacity: 1;
+        transform: rotate(-9deg) scale(0.97);
+    }
+    100% {
+        opacity: 1;
+        transform: rotate(-9deg) scale(1);
+    }
+}
+
+/* A row for every mention or reading can be a long table: it has a
+   ceiling and scrolls in its box, under headings that stay where they
+   are, so the lesson's next paragraph is never screens away. */
+.vl-scroll {
+    max-height: 30rem;
+    overflow: auto;
+    overscroll-behavior: contain;
+    /* A row walked to with the keys stops under the headings, which
+       stay at the top of the box, and not behind them. */
+    scroll-padding-top: 2.2rem;
+}
+
+.vl-scroll thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--panel);
+}
+
+/* A run block's box of one line (run.ts, a `line` pick): the look of
+   the boxes of many lines. */
+.turbo-lines .turbo-line {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    margin-top: 0.3rem;
+    padding: 0.45rem 0.6rem;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--page);
+    color: var(--ink);
+    font: inherit;
+    font-size: 1rem;
+}
+
+/* The narration keeps the room of its longest sentence: every sentence
+   stands in the same cell, and only the one said is seen. */
+.vc-says {
+    display: grid;
+    margin: 0 0 0.4rem;
+}
+
+.vc-says > p {
+    grid-area: 1 / 1;
+    min-width: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+/* The cell keeps the room of the longest sentence: the sentence said needs no room of its own. */
+.turbo-says.vc-says-now {
+    min-height: 0;
+}
+
+.vc-pointed {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.vc-says > .vc-ghost {
+    visibility: hidden;
+}
+
+/* The bytes of the mark pointed at, in its lane's hue; what it names, fainter. */
+::highlight(sc-named) { background-color: color-mix(in srgb, var(--ink) 9%, transparent); }
+::highlight(sc-main-structure) { background-color: color-mix(in srgb, var(--hue-4) 26%, transparent); text-decoration: underline 2px var(--hue-4); }
+::highlight(sc-main-sentences) { background-color: color-mix(in srgb, var(--hue-0) 20%, transparent); text-decoration: underline 2px var(--hue-0); }
+::highlight(sc-main-tokens) { background-color: color-mix(in srgb, var(--hue-3) 26%, transparent); text-decoration: underline 2px var(--hue-3); }
+::highlight(sc-main-boundaries) { background-color: color-mix(in srgb, var(--hue-5) 20%, transparent); text-decoration: underline 2px var(--hue-5); }
+::highlight(sc-main-entities) { background-color: color-mix(in srgb, var(--hue-2) 26%, transparent); text-decoration: underline 2px var(--hue-2); }
+::highlight(sc-main-subwords) { background-color: color-mix(in srgb, var(--hue-1) 30%, transparent); text-decoration: underline 2px var(--hue-1); }
+::highlight(sc-main-chunks) { background-color: color-mix(in srgb, var(--hue-0) 20%, transparent); text-decoration: underline 2px var(--hue-0); }
+::highlight(sc-main-levels) { background-color: color-mix(in srgb, var(--soft) 22%, transparent); text-decoration: underline 2px var(--soft); }
+::highlight(sc-main-embeddings) { background-color: color-mix(in srgb, var(--hue-1) 24%, transparent); text-decoration: underline 2px var(--hue-1); }
+::highlight(sc-main-other) { background-color: color-mix(in srgb, var(--soft) 22%, transparent); text-decoration: underline 2px var(--soft); }
+
+@keyframes sc-draw-in {
+    from {
+        clip-path: inset(-1rem 100% -2px -1rem);
+    }
+
+    to {
+        clip-path: inset(-1rem -1rem -2px -1rem);
+    }
+}
+
+@keyframes ms-stripe {
+    to {
+        background-position: 11.3px 0;
+    }
+}
+
+@keyframes ms-tick {
+    from {
+        opacity: 0;
+        transform: scale(0.4);
+    }
+}
+
+@keyframes ms-in {
+    from {
+        opacity: 0;
+    }
+}
+
+@keyframes ms-grow {
+    from {
+        transform: scaleX(0);
+    }
+}
+
+@keyframes ms-drop {
+    from {
+        opacity: 0;
+        transform: translateY(-0.7em);
+    }
+}
+
+/* The block's own boxes and buttons, close together: the cards are what the reader came for. */
+.turbo-block[data-turbo-name="models"] .turbo-lines {
+    margin-bottom: 0.4rem;
+    line-height: 1.4;
+}
+
+.turbo-block[data-turbo-name="models"] .turbo-lines textarea,
+.turbo-block[data-turbo-name="models"] .turbo-lines .turbo-line {
+    margin-top: 0.15rem;
+    padding: 0.3rem 0.6rem;
+    font-size: 0.95rem;
+}
+
+.turbo-block[data-turbo-name="models"] .turbo-answer:not(:empty) {
+    margin-top: 0.5rem;
+}
+
+@media (max-width: 40rem) {
+    /* Room for a thumb. */
+    .turbo-block[data-turbo-name="models"] button {
+        min-height: 2.75rem;
+    }
+
+    .ms-run summary {
+        padding: 0.77rem 0;
+    }
+
+    .ms-card {
+        padding: 0.45rem 0.65rem;
+    }
+
+    .ms-head {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 0.1rem 0.6rem;
+        min-height: 2.75rem;
+        margin-bottom: 0.2rem;
+    }
+
+    .ms-head .ms-state {
+        grid-row: 2;
+        justify-self: start;
+    }
+
+    /* No button here, so the state stays beside the title. */
+    .ms-built .ms-head {
+        display: flex;
+        min-height: 0;
+    }
+
+    .ms-head button {
+        grid-row: 1 / span 2;
+        grid-column: 2;
+    }
+
+    .ms-legal {
+        max-height: 8rem;
+    }
+
+    .lesson .ms-rows th,
+    .lesson .ms-rows td {
+        padding-right: 0.5rem;
+    }
+
+    .ms-file {
+        grid-template-columns: minmax(0, 1fr) auto 3.5rem 1rem;
+        gap: 0.45rem;
+    }
+
+    .ms-scores th:last-child,
+    .ms-scores td:last-child {
+        width: 8.5rem;
+    }
+
+    .ms-score {
+        grid-template-columns: 3.2em minmax(0, 1fr);
+        gap: 0.1rem 0.4rem;
+    }
+
+    .ms-track {
+        grid-row: 2;
+        grid-column: 1 / span 2;
+    }
+
+    .lesson .ms-run .ms-tree {
+        padding: 0.5rem;
+        font-size: 0.75rem;
+    }
+
+    .ms-says.turbo-says {
+        min-height: 5.8em;
+    }
+
+    .ms-card:is([data-state="installing"], [data-state="loading"], [data-state="trying"]) .ms-now {
+        min-height: 4.35em;
+    }
+
+    /* The table of calls as one block a call: the call and its time, whom it was for, the answer. */
+    .ms-table,
+    .ms-table tbody {
+        display: block;
+    }
+
+    .ms-table thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+
+    .ms-table tr {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        gap: 0 0.5rem;
+        padding: 0.4rem 0.6rem;
+        border-bottom: 1px solid var(--line);
+    }
+
+    .ms-table tr:last-child {
+        border-bottom: 0;
+    }
+
+    .lesson .ms-table td {
+        padding: 0;
+        border: 0;
+    }
+
+    .ms-table .ms-took {
+        grid-row: 1;
+        grid-column: 3;
+    }
+
+    .ms-table .ms-for {
+        grid-column: 2 / span 2;
+        color: var(--soft);
+    }
+
+    .ms-table .ms-answer {
+        grid-column: 2 / span 2;
+    }
+}
+

@@ -10,7 +10,7 @@ import { el, elapsed } from "../dom.js";
 import { recall, remember } from "../keep.js";
 import { cancelled, codeName, explain } from "../errors.js";
 import { callPanel } from "./call.js";
-import { commandOf, linesOf, path, settingsOf, type Context, type Recipe, type Settings } from "./contract.js";
+import { commandOf, linesOf, path, settingsOf, textLines, type Context, type Recipe, type Settings } from "./contract.js";
 
 /** What every block of a page shares: the context without a call's own signal, and why the lesson's blocks are off. */
 export interface Page {
@@ -61,7 +61,76 @@ export function shown(fill: () => void): string {
 
 /** The calls open on this page, ended when the reader leaves it: one listener for every block. */
 const open = new Set<AbortController>();
+
+/** How many boxes of settings this page has drawn, for an id of its own for each. */
+let boxesDrawn = 0;
+
+/**
+ * A box of a setting under its name. The name is a `label` for the box
+ * alone, so the box has the name for a screen reader and a click on the
+ * name goes to the box; the button that puts the lesson's own value back
+ * stands beside the name and outside it. (A label that held both named
+ * the button, which comes first, and left the box without a name.)
+ */
+function named(name: string, reset: HTMLElement, box: HTMLElement): HTMLElement {
+  boxesDrawn += 1;
+  box.id = `turbo-box-${boxesDrawn}`;
+  return el("div", { class: "turbo-lines" }, el("span", {}, el("label", { for: box.id }, name), " ", reset), box);
+}
 if (typeof addEventListener === "function") addEventListener("pagehide", () => open.forEach((c) => c.abort()));
+
+/**
+ * A block whose boxes show more rows of the lesson's text than this has
+ * Run above them: the button is then on the screen the block starts on,
+ * and not a screen of sentences further down.
+ */
+export const LEAD_LINES = 6;
+
+/** How many characters of a line a box shows in one row before it wraps, near enough for sizing. */
+const WRAP = 90;
+
+/** The most rows a box of the reader's text shows before it scrolls inside itself. */
+const MOST_ROWS = 12;
+
+/**
+ * How many rows of a box `lines` take: a line longer than the box is
+ * wide wraps, so a paragraph on one line counts as the rows it fills.
+ */
+export function rows(lines: readonly string[]): number {
+  return lines.reduce((n, line) => n + Math.max(1, Math.ceil(line.length / WRAP)), 0);
+}
+
+/** The space kept between the top of the screen and an answer the page scrolled to, in CSS pixels. */
+const HEADROOM = 16;
+
+/**
+ * How far to scroll down so that an answer whose box runs from `top` to
+ * `bottom` on a screen `height` tall is in view: as far as shows all of
+ * it, and never so far that its first line leaves the screen. Nothing
+ * for an answer that is in view already, or that starts above the
+ * screen: the reader scrolled there themself.
+ */
+export function reach(top: number, bottom: number, height: number): number {
+  const hidden = bottom + HEADROOM - height;
+  if (hidden <= 0 || top <= HEADROOM) return 0;
+  return Math.min(hidden, top - HEADROOM);
+}
+
+/**
+ * Brings a drawn answer into view, at once for a reader who asked for
+ * less motion. With `from`, an element above the answer, that element
+ * stays on the screen as well: a call that is drawn while it runs keeps
+ * its Stop button in reach.
+ */
+function reveal(answer: HTMLElement, from: HTMLElement = answer): void {
+  if (typeof scrollBy !== "function" || typeof answer.getBoundingClientRect !== "function") return;
+  const box = answer.getBoundingClientRect();
+  const top = typeof from.getBoundingClientRect === "function" ? Math.min(box.top, from.getBoundingClientRect().top) : box.top;
+  const down = reach(top, box.bottom, innerHeight);
+  if (down <= 0) return;
+  const calm = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  scrollBy({ top: down, behavior: calm ? "auto" : "smooth" });
+}
 
 /** How the round trip is reported, so nobody reads it as the server's own time. */
 export function tripLine(ms: number): string {
@@ -103,9 +172,20 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
   const call = el("details", { class: "turbo-call" }, el("summary", { text: "Show the call" }));
   const body = el("div", {});
   call.append(body);
+  let looks = 0;
   const showCall = (): void => {
-    const why = shown(() => body.replaceChildren(callPanel(recipe.method, recipe.request(settings(), context(never)))));
-    if (why) body.replaceChildren(el("p", { text: why }));
+    const fill = (): void => {
+      const why = shown(() => body.replaceChildren(callPanel(recipe.method, recipe.request(settings(), context(never)))));
+      if (why) body.replaceChildren(el("p", { text: why }));
+    };
+    if (!recipe.ready) return fill();
+    // What the request is made of may still be loading: the panel shows the settings of the latest look only.
+    const look = ++looks;
+    const cannot = (e: unknown): void => body.replaceChildren(el("p", { text: `This block cannot show the call for these settings: ${e instanceof Error ? e.message : String(e)}` }));
+    recipe.ready(settings(), context(never)).then(
+      () => void (look === looks && fill()),
+      (e) => void (look === looks && cannot(e)),
+    );
   };
   call.addEventListener("toggle", () => call.open && showCall());
   // The block as a Rust program, which turbo-manual renders under the
@@ -146,6 +226,9 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
   // What the reader may change. A block that is off keeps the lesson's own words.
   const picks: HTMLElement[] = [];
   const boxes: HTMLElement[] = [];
+  // Each box's own sizing, done again once the block is on the page and its width is known.
+  const fits: (() => void)[] = [];
+  let lessonLines = 0;
   for (const p of why.length ? [] : recipe.picks(settings(), context(never))) {
     if (p.kind === "choice") {
       if (p.options.length < 2) continue;
@@ -153,19 +236,45 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
       chosen[p.key] = [p.options[0].value];
       select.addEventListener("change", () => changed(p.key, [select.value]));
       picks.push(el("label", { class: "turbo-pick" }, `${p.label} `, select));
+    } else if (p.kind === "line") {
+      // One line, sent as typed; a box left blank is a setting not given, which an optional box allows.
+      if (!p.optional) lineKeys.push(p.key);
+      lessonLines += 1;
+      const box = el("input", { type: "text", class: "turbo-line", spellcheck: "false", autocomplete: "off" });
+      box.value = p.value;
+      const reset = el("button", { type: "button", class: "turbo-reset", text: "The lesson's own" });
+      reset.hidden = true;
+      const read = (): void => {
+        reset.hidden = box.value === p.value;
+        changed(p.key, box.value.trim() ? [box.value] : []);
+      };
+      box.addEventListener("input", read);
+      // Enter runs from the box, as a form's own field would; an Enter that ends a composed character is not one.
+      box.addEventListener("keydown", (e) => e.key === "Enter" && !e.isComposing && run.click());
+      reset.addEventListener("click", () => {
+        box.value = p.value;
+        read();
+      });
+      boxes.push(named(p.label, reset, box));
     } else {
       lineKeys.push(p.key);
+      lessonLines += rows(p.values);
       const box = el("textarea", { spellcheck: "false" });
       box.value = p.values.join("\n");
-      // The box is as tall as its lines, so no text hides above its edge.
-      const fit = (): void => void (box.rows = Math.min(12, Math.max(2, box.value.split("\n").length)));
+      // The box is as tall as its text, wrapped lines included, so little of it hides below its edge.
+      const fit = (): void => {
+        box.rows = Math.min(MOST_ROWS, Math.max(2, rows(box.value.split("\n"))));
+        // A narrow page wraps sooner than that count knows: grow until the text shows, up to the same cap.
+        while (box.rows < MOST_ROWS && box.scrollHeight > box.clientHeight) box.rows += 1;
+      };
       fit();
+      fits.push(fit);
       const reset = el("button", { type: "button", class: "turbo-reset", text: "The lesson's own" });
       reset.hidden = true;
       const read = (): void => {
         fit();
         reset.hidden = box.value === p.values.join("\n");
-        changed(p.key, linesOf(box.value));
+        changed(p.key, p.whole ? textLines(box.value) : linesOf(box.value));
       };
       box.addEventListener("input", read);
       // Ctrl+Enter runs from the box, as a form's own field would.
@@ -174,7 +283,7 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
         box.value = p.values.join("\n");
         read();
       });
-      boxes.push(el("label", { class: "turbo-lines" }, el("span", {}, p.label, " ", reset), box));
+      boxes.push(named(p.label, reset, box));
     }
   }
 
@@ -198,7 +307,22 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
     }, 200);
     status.textContent = "Running";
     status.className = "turbo-status";
+    let drew = false;
     try {
+      await recipe.ready?.(settings(), ctx);
+      if (submitted !== revision) return;
+      if (recipe.watch && ctx.source.kind === "live") {
+        // The block draws its call as it runs, and says itself how it ended.
+        const watching = recipe.watch(answer, recipe.request(settings(), ctx), settings(), ctx);
+        // While it runs the buttons stay on the screen with it: the reader may want to press Stop.
+        reveal(answer, run);
+        const line = await watching;
+        // Settings changed meanwhile: what was drawn is for a call nobody asked for any more.
+        if (submitted !== revision) return void answer.replaceChildren();
+        status.textContent = line;
+        drew = true;
+        return;
+      }
       const { request, reply } = await once(recipe, settings(), ctx, block.dataset.turboName ?? "");
       if (submitted !== revision) return;
       if (mine.signal.aborted) {
@@ -213,6 +337,7 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
         status.className = "turbo-status turbo-error";
       } else {
         status.textContent = ctx.source.kind === "live" ? tripLine(ms) : "A recorded answer: nothing was sent.";
+        drew = true;
       }
     } catch (e) {
       if (submitted !== revision) return;
@@ -231,6 +356,10 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
       run.disabled = empty();
       stop.hidden = true;
       block.removeAttribute("aria-busy");
+      // A run may have learned what a part of its call is made of: an open panel shows it now.
+      if (drew && call.open) showCall();
+      // Once Stop is gone the controls are as tall as they stay, so the answer is where it stays.
+      if (drew) reveal(answer);
     }
   });
 
@@ -265,7 +394,9 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
     });
     onward = el("p", { class: "turbo-open" }, link, warning);
   }
-  const live = el("div", { class: "turbo-live" }, boxes, el("div", { class: "turbo-controls" }, picks, run, stop, status), off, answer, call, onward);
+  const controls = el("div", { class: "turbo-controls" }, picks, run, stop, status);
+  const lead = lessonLines > LEAD_LINES;
+  const live = el("div", { class: lead ? "turbo-live turbo-lead" : "turbo-live" }, lead ? [controls, ...boxes] : [...boxes, controls], off, answer, call, onward);
   block.querySelector(".turbo-live")?.remove();
   // The lesson's own words for the block stay above it while it is off;
   // a block that runs shows them in its boxes instead.
@@ -273,6 +404,7 @@ export function mount(block: HTMLElement, recipe: Recipe, page: Page): void {
   if (fallback) fallback.after(live);
   else block.prepend(live);
   block.dataset.turboLive = why.length ? "off" : "on";
+  for (const fit of fits) fit();
 }
 
 /** The method a block calls, for a page that lists what it will send. */

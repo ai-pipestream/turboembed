@@ -4,7 +4,7 @@
 
 import type { ModelInferResponse } from "./gen/open_inference_grpc_pb.js";
 
-export function cosine(a: number[], b: number[]): number {
+export function cosine(a: ArrayLike<number>, b: ArrayLike<number>): number {
   let d = 0;
   let na = 0;
   let nb = 0;

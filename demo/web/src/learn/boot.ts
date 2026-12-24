@@ -118,6 +118,8 @@ export async function start(asks = 0): Promise<void> {
     const recipe = kind === "run" ? RUNS[name] : undefined;
     const figure = kind === "figure" ? FIGURES[name] : undefined;
     if (recipe) {
+      // What a block's choices are made of is loaded first; a block that cannot load it says why itself (`off`).
+      if (!unmet.length) await recipe.ready?.(settingsOf(block.attributes), { ...context, signal: new AbortController().signal }).catch(() => undefined);
       mount(block, recipe, page);
     } else if (figure && !silent) {
       block.querySelector(":scope > .turbo-live")?.remove();

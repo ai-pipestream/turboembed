@@ -103,6 +103,15 @@ fn links_between_lessons_and_to_images_are_checked() {
     let mut entries = sound();
     entries[3].1 = "---\ntitle: Second <call>\n---\n\n# Second \\<call\\>\n";
     assert_eq!(problems(&entries), ["start/first-call.md:12: `#deep` is no heading of `text/second.md`"]);
+
+    // A lesson with a fault of its own is still a lesson: the fault is
+    // reported where it is, and the link to that lesson is not blamed too.
+    let mut entries = sound();
+    entries[3].1 = "---\ntitle: Second <call>\n---\n\n# Second \\<call\\>\n\nan *open\n";
+    assert_eq!(
+        problems(&entries),
+        ["text/second.md:7: emphasis that is never closed: close it, or write `\\*` for a literal marker"]
+    );
 }
 
 #[test]

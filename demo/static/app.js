@@ -4376,13 +4376,13 @@ function append(e, children) {
 function stat(value, key3) {
   return el("div", { class: "stat" }, el("div", { class: "v", text: value }), el("div", { class: "k", text: key3 }));
 }
-function table(head, rows2, cls = "", none = "None.") {
-  if (!rows2.length) return el("p", { class: "muted empty", text: none });
+function table(head, rows3, cls = "", none = "None.") {
+  if (!rows3.length) return el("p", { class: "muted empty", text: none });
   return el(
     "table",
     { class: cls || void 0 },
     el("tr", {}, head.map((h) => el("th", { text: h }))),
-    rows2.map((r) => el("tr", {}, r.map((c) => el("td", {}, c))))
+    rows3.map((r) => el("tr", {}, r.map((c) => el("td", {}, c))))
   );
 }
 function options(select5, values, labels, none = "") {
@@ -4548,7 +4548,7 @@ function comparison(r) {
       bySpan.set(key3, row);
     }
   }
-  const rows2 = [...bySpan.values()].filter((e) => e.names.size < voters.length).sort((a, b) => a.start - b.start || b.end - a.end || a.kind.localeCompare(b.kind));
+  const rows3 = [...bySpan.values()].filter((e) => e.names.size < voters.length).sort((a, b) => a.start - b.start || b.end - a.end || a.kind.localeCompare(b.kind));
   const names2 = new Map(voters.map((l) => [l.instance, voterName(r, l)]));
   const devices = voters.map((l) => {
     const ref = r.provenance.find((p) => p.layer === l.id && p.instance === l.instance)?.modelRef;
@@ -4561,8 +4561,8 @@ function comparison(r) {
     { id: "ensemble-disagreements" },
     el("h3", { text: "Model disagreements" }),
     el("p", { class: "muted", text: devices.join(" \xB7 ") }),
-    rows2.length ? el("p", { text: "Each row shows an exact span or label the models disagreed on. Overlapping spans with the same label can vote together." }) : null,
-    table(["Document span", "UTF-16 offsets", "Label", "Exact span proposed by", "In consensus"], rows2.map((e) => [
+    rows3.length ? el("p", { text: "Each row shows an exact span or label the models disagreed on. Overlapping spans with the same label can vote together." }) : null,
+    table(["Document span", "UTF-16 offsets", "Label", "Exact span proposed by", "In consensus"], rows3.map((e) => [
       r.rawText.slice(e.start, e.end),
       `${e.start}\u2013${e.end}`,
       e.kind,
@@ -7248,9 +7248,18 @@ var EMPTY_ENDS = [" must not be empty", " is required", " is empty", " must be s
 function unprefixed(message) {
   const at = message.indexOf(": ");
   if (at < 0 || !message.startsWith("TURBO_E_")) return message;
-  for (const ch of message.slice(0, at)) {
+  const head = message.slice(0, at);
+  const space2 = head.indexOf(" ");
+  const code = space2 < 0 ? head : head.slice(0, space2);
+  for (const ch of code) {
     const ok = ch === "_" || ch >= "A" && ch <= "Z" || ch >= "0" && ch <= "9";
     if (!ok) return message;
+  }
+  if (space2 >= 0) {
+    const field3 = head.slice(space2 + 1);
+    if (!field3.startsWith("field ")) return message;
+    const digits = field3.slice("field ".length);
+    if (!digits || [...digits].some((ch) => ch < "0" || ch > "9")) return message;
   }
   return message.slice(at + 2);
 }
@@ -8432,12 +8441,12 @@ function field2(raw) {
   const quote = v.includes(",") || v.includes('"') || v.includes("\n") || v.includes("\r") || v.startsWith(" ") || v.endsWith(" ");
   return quote ? `"${v.replaceAll('"', '""')}"` : v;
 }
-function csv(rows2) {
-  return rows2.map((r) => r.map(field2).join(",") + "\r\n").join("");
+function csv(rows3) {
+  return rows3.map((r) => r.map(field2).join(",") + "\r\n").join("");
 }
-function tsv(rows2) {
+function tsv(rows3) {
   const flat = (v) => v.replaceAll("	", " ").replaceAll("\r\n", " ").replaceAll("\n", " ").replaceAll("\r", " ");
-  return rows2.map((r) => r.map((v) => inert(flat(v))).join("	")).join("\n");
+  return rows3.map((r) => r.map((v) => inert(flat(v))).join("	")).join("\n");
 }
 function fileName(name) {
   let out = "";
@@ -8464,16 +8473,16 @@ async function copy(text) {
     return ok;
   }
 }
-function take(name, rows2) {
+function take(name, rows3) {
   const copyButton = el("button", { type: "button", class: "small", text: "Copy", title: "Copy as tab-separated rows, which a spreadsheet pastes into cells" });
   const said = el("span", { class: "muted", role: "status" });
   copyButton.addEventListener("click", async () => {
-    const all = rows2();
+    const all = rows3();
     said.textContent = await copy(tsv(all)) ? `Copied ${all.length - 1} rows.` : "The browser did not allow the copy.";
     setTimeout(() => said.textContent = "", 4e3);
   });
   const save = el("button", { type: "button", class: "small", text: "Download CSV" });
-  save.addEventListener("click", () => download(fileName(name), [csv(rows2())], "text/csv;charset=utf-8"));
+  save.addEventListener("click", () => download(fileName(name), [csv(rows3())], "text/csv;charset=utf-8"));
   return el("div", { class: "take", "data-take": name }, copyButton, save, said);
 }
 
@@ -8538,8 +8547,8 @@ function simTable(labels, sim, name = "Cosine similarity") {
     el("label", {}, pick, ` colour by this matrix's own range, ${lo.toFixed(3)} to ${hi.toFixed(3)}`),
     el("span", { class: "muted", text: "outlined: each row's best match" })
   );
-  const rows2 = () => [["", ...labels.map((l) => l.full)], ...sim.map((row, i) => [labels[i].full, ...row.map((x) => x.toFixed(6))])];
-  return el("div", {}, scale2, table2, take(name, rows2));
+  const rows3 = () => [["", ...labels.map((l) => l.full)], ...sim.map((row, i) => [labels[i].full, ...row.map((x) => x.toFixed(6))])];
+  return el("div", {}, scale2, table2, take(name, rows3));
 }
 
 // demo/web/src/short.ts
@@ -8575,17 +8584,17 @@ function vectorsOf(reply, expectedRows) {
   const out = reply.outputs[0];
   const raw = reply.rawOutputContents[0];
   if (!out || !raw) throw new Error("the reply has no vectors");
-  const [rows2, dim] = out.shape.map(Number);
-  if (out.shape.length !== 2 || !Number.isSafeInteger(rows2) || !Number.isSafeInteger(dim) || rows2 <= 0 || dim <= 0) {
+  const [rows3, dim] = out.shape.map(Number);
+  if (out.shape.length !== 2 || !Number.isSafeInteger(rows3) || !Number.isSafeInteger(dim) || rows3 <= 0 || dim <= 0) {
     throw new Error("Expected a matrix of vectors with a positive row count and width.");
   }
-  if (expectedRows !== void 0 && rows2 !== expectedRows) throw new Error(`Expected ${expectedRows} ${expectedRows === 1 ? "row" : "rows"}, received ${rows2}.`);
+  if (expectedRows !== void 0 && rows3 !== expectedRows) throw new Error(`Expected ${expectedRows} ${expectedRows === 1 ? "row" : "rows"}, received ${rows3}.`);
   const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
   const width = out.datatype === "FP32" ? 4 : out.datatype === "FP16" || out.datatype === "BF16" ? 2 : 0;
   if (!width) throw new Error(`vectors in ${out.datatype} are not shown`);
-  if (raw.byteLength !== rows2 * dim * width) throw new Error(`${raw.byteLength} bytes for a ${rows2}x${dim} ${out.datatype} tensor`);
+  if (raw.byteLength !== rows3 * dim * width) throw new Error(`${raw.byteLength} bytes for a ${rows3}x${dim} ${out.datatype} tensor`);
   const v = [];
-  for (let r = 0; r < rows2; r++) {
+  for (let r = 0; r < rows3; r++) {
     const row = [];
     for (let c = 0; c < dim; c++) {
       const at = (r * dim + c) * width;
@@ -8759,14 +8768,14 @@ function comparison2(texts2, ok) {
   const all = sims.map((m) => range(m));
   const lo = Math.min(...all.map((r) => r[0]));
   const hi = Math.max(...all.map((r) => r[1]));
-  const rows2 = [];
+  const rows3 = [];
   let widest = 0;
   for (let i = 0; i < texts2.length; i++) {
     for (let j = i + 1; j < texts2.length; j++) {
       const vals = sims.map((m) => m[i][j]);
       const spread2 = Math.max(...vals) - Math.min(...vals);
       widest = Math.max(widest, spread2);
-      rows2.push(
+      rows3.push(
         el(
           "tr",
           {},
@@ -8798,7 +8807,7 @@ ${texts2[j]}`, text: `#${i + 1} \xB7 #${j + 1}` }),
     "table",
     { class: "sim cmp" },
     el("tr", {}, el("th", { class: "text", text: "pair" }), ok.map((r) => el("th", { text: `${r.name} (${tier(r.meta)})` })), el("th", { text: "spread" })),
-    rows2,
+    rows3,
     el("tr", {}, el("th", { class: "text wrap", text: `lowest cosine to ${ok[0].name}, same text` }), agree.map((a) => el("td", { text: a })), el("td", {}))
   );
   return el(
@@ -8854,12 +8863,14 @@ function init6() {
   });
 }
 
-// demo/web/src/tabs/samples.ts
+// demo/web/src/samples.ts
 async function asset(path3) {
   const response = await fetch("/samples/" + path3);
   if (!response.ok) throw new Error(`Could not load sample data (HTTP ${response.status}).`);
   return response;
 }
+
+// demo/web/src/tabs/samples.ts
 async function init7() {
   const picker2 = $("sample-document");
   const button = $("sample-load");
@@ -9285,7 +9296,7 @@ function strips(v, info, light, onLight) {
     svg.append(s("text", { x: GUTTER2 - 8, y: 17, class: "row-name", "text-anchor": "end" }, "chunks"));
     v.chunks.forEach((c, i) => svg.append(s("rect", { x: n(x(c.start) + 1), y: 6, width: n(Math.max(1, x(c.end) - x(c.start) - 2)), height: 12, rx: 3, class: "band plain" }, s("title", {}, `Chunk ${i + 1}`))));
   }
-  const rows2 = v.entities.map((e, i) => {
+  const rows3 = v.entities.map((e, i) => {
     const y = top + i * ROW2;
     const g = s(
       "g",
@@ -9309,7 +9320,7 @@ function strips(v, info, light, onLight) {
     svg.append(g);
     return g;
   });
-  onLight((e) => rows2.forEach((g, i) => g.classList.toggle("lit", i === e)));
+  onLight((e) => rows3.forEach((g, i) => g.classList.toggle("lit", i === e)));
   return el("div", { class: "scroll" }, svg);
 }
 
@@ -10027,8 +10038,8 @@ function entryRow(e, w) {
 }
 function catalogTable(entries, w) {
   if (!entries.length) return el("p", { class: "muted", text: "The catalog lists nothing." });
-  const rows2 = entries.map((e) => entryRow(e, w));
-  const list5 = el("div", { class: "catalog" }, rows2);
+  const rows3 = entries.map((e) => entryRow(e, w));
+  const list5 = el("div", { class: "catalog" }, rows3);
   const count2 = el("span", { class: "muted", id: "models-count", role: "status" });
   const box6 = el("input", { id: "models-filter", type: "search", placeholder: "filter by name, purpose, kind, language or licence", autocomplete: "off", "aria-label": "Filter the catalog" });
   box6.value = filterText;
@@ -10046,7 +10057,7 @@ function catalogTable(entries, w) {
     let shown3 = 0;
     entries.forEach((e, i) => {
       const on = matches(e, filterKind, filterText);
-      rows2[i].hidden = !on;
+      rows3[i].hidden = !on;
       if (on) shown3++;
     });
     for (const [k, chip] of chips) {
@@ -10336,8 +10347,8 @@ function share(v, lo, hi) {
 function blocks(groups2, rowOf) {
   const out = [];
   for (const g of groups2) {
-    const rows2 = g.flatMap((leaf) => rowOf.has(leaf) ? [rowOf.get(leaf)] : []);
-    if (rows2.length >= 2) out.push({ from: Math.min(...rows2), to: Math.max(...rows2) });
+    const rows3 = g.flatMap((leaf) => rowOf.has(leaf) ? [rowOf.get(leaf)] : []);
+    if (rows3.length >= 2) out.push({ from: Math.min(...rows3), to: Math.max(...rows3) });
   }
   return out;
 }
@@ -10514,12 +10525,12 @@ function similarityMatrix(m, link2) {
     outlined ? el("span", { class: "swatch block-key" }, el("i", {}), " chunks one coarser unit holds") : null,
     without > 0 ? el("span", { class: "muted", text: `${without} ${without === 1 ? "chunk has" : "chunks have"} no vector and no row` }) : null
   );
-  const rows2 = () => {
+  const rows3 = () => {
     const out = [["chunk", "other chunk", "cosine"]];
     for (let a = 0; a < n2; a++) for (let b = a + 1; b < n2; b++) out.push([String(m.rows[a] + 1), String(m.rows[b] + 1), String(cosineAt(m.upper, n2, a, b))]);
     return out;
   };
-  return el("div", { class: "figure matrix" }, el("div", { class: "scroll" }, el("div", { class: "grid" }, el("div", {}), top, left, plot)), legend2, info, take("Similarity matrix", rows2));
+  return el("div", { class: "figure matrix" }, el("div", { class: "scroll" }, el("div", { class: "grid" }, el("div", {}), top, left, plot)), legend2, info, take("Similarity matrix", rows3));
 }
 
 // demo/web/src/learn/figures/meaningmap.ts
@@ -10633,8 +10644,8 @@ var PAD2 = { l: 12, r: 12, t: 22, b: 10 };
 function river(m, link2) {
   const x = scale(0, Math.max(1, m.length), PAD2.l, W3 - PAD2.r);
   const edges = streams(m.weights);
-  const reach = Math.max(1e-9, ...edges.flatMap((e) => e.hi), ...edges.flatMap((e) => e.lo.map((v) => -v)));
-  const y = scale(-reach, reach, H2 - PAD2.b, PAD2.t);
+  const reach2 = Math.max(1e-9, ...edges.flatMap((e) => e.hi), ...edges.flatMap((e) => e.lo.map((v) => -v)));
+  const y = scale(-reach2, reach2, H2 - PAD2.b, PAD2.t);
   const svg = figure(W3, H2, `Term river: ${m.terms.join(", ")}`);
   const stops2 = m.chunks.flatMap((c) => [x(c.start + (c.end - c.start) * 0.25), x(c.start + (c.end - c.start) * 0.75)]);
   const along = (v) => {
@@ -10746,11 +10757,11 @@ function seismograph(m, link2) {
     svg.append(s("line", { x1: n(gx), x2: n(gx), y1: curveTop, y2: base2, class: "cut-line" }), s("path", { d: `M${n(gx)} ${n(gy - 6)} L${n(gx + 5)} ${n(gy)} L${n(gx)} ${n(gy + 6)} L${n(gx - 5)} ${n(gy)} Z`, class: "cut-mark" }));
   }
   const profile = m.gaps.filter((g) => g.cut).map((g) => g.offset);
-  const rows2 = [
+  const rows3 = [
     { name: "this profile", note: `${m.chunks.length} chunks`, cuts: m.chunks.slice(1).map((c) => c.start) },
     ...m.strategies.map((t) => ({ name: t.name, note: `${t.chunks} chunks, ${t.shared} cuts shared, ${t.apart} not`, cuts: t.cuts.filter((c) => c > 0) }))
   ];
-  rows2.forEach((r, i) => {
+  rows3.forEach((r, i) => {
     const ry = rowsTop + i * ROW;
     const near = (c) => profile.some((p) => Math.abs(p - c) <= 2) || m.chunks.some((k) => k.start === c);
     svg.append(
@@ -10843,7 +10854,7 @@ function show2(r, text) {
   const docTerms = r.documentTermStack?.segments ?? [];
   const docTotal = r.documentTermStack?.totalWeight ?? 0;
   const listed2 = spread(chunks.map((c) => stacks.get(c.item)?.segments ?? []));
-  const named2 = chunks.map((c) => {
+  const named3 = chunks.map((c) => {
     const k = stacks.get(c.item);
     return k ? distinctive(k.segments, k.totalWeight, docTerms, docTotal, 3, listed2, chunks.length) : [];
   });
@@ -10867,7 +10878,7 @@ function show2(r, text) {
     parts.push(
       el("h3", { text: "Meaning map" }),
       el("p", { class: "muted", text: `Each dot is one chunk's vector from ${model3 ? `${model3.id}@${model3.revision}` : "the graph"}, placed by its two main directions of meaning. The line follows reading order: a document that wanders draws a long trail, and one that stays on a topic stays in one place.` }),
-      el("div", { class: "map-and-text" }, meaningMap({ units, chunks, variance: r.projection?.explainedVariance ?? [], terms: (i) => named2[i], toNext: (i) => cosines.get(chunks[i].item), text, third: r.projection?.pcaDims === 3, spot: spot ? { text: spot.text, x: spot.x, y: spot.y, cosine: (i) => toQuery[i] } : void 0 }, link2), el("div", {}, el("h4", { text: "The text, by chunk" }), reader))
+      el("div", { class: "map-and-text" }, meaningMap({ units, chunks, variance: r.projection?.explainedVariance ?? [], terms: (i) => named3[i], toNext: (i) => cosines.get(chunks[i].item), text, third: r.projection?.pcaDims === 3, spot: spot ? { text: spot.text, x: spot.x, y: spot.y, cosine: (i) => toQuery[i] } : void 0 }, link2), el("div", {}, el("h4", { text: "The text, by chunk" }), reader))
     );
     if (spot && close.length) {
       const list5 = el("ol", { class: "closest", id: "projection-closest" });
@@ -10883,12 +10894,12 @@ function show2(r, text) {
       parts.push(el("h4", { text: `Closest to "${short(spot.text, 60)}" by cosine` }), list5, el("p", { class: "muted", text: "The glow and this list are the true cosines between the query's vector and each chunk's. Where the query sits is its shadow in the map's two directions, so the closest chunk is not always the nearest dot." }));
     }
     const place3 = new Map(chunks.map((c, i) => [c.item, i]));
-    const rows3 = pairs ? pairs.items.flatMap((item) => place3.has(item) ? [place3.get(item)] : []) : [];
-    if (pairs && rows3.length === pairs.items.length && rows3.length > 1) {
+    const rows4 = pairs ? pairs.items.flatMap((item) => place3.has(item) ? [place3.get(item)] : []) : [];
+    if (pairs && rows4.length === pairs.items.length && rows4.length > 1) {
       parts.push(
         el("h3", { text: "Similarity matrix" }),
         el("p", { class: "muted", text: "Every chunk against every other: a cell is the cosine between two chunks' vectors, shaded within this document's own range, so the picture has contrast even when every pair is close. A square in the diagonal's own colour around it is a run of chunks that say similar things; a cell of that colour far from the diagonal is the text coming back to something it said before." }),
-        similarityMatrix({ chunks, rows: rows3, upper: pairs.upper, groups: regions(units, chunks).map((g) => g.members), text }, link2)
+        similarityMatrix({ chunks, rows: rows4, upper: pairs.upper, groups: regions(units, chunks).map((g) => g.members), text }, link2)
       );
     } else if (unpaired !== null) {
       parts.push(el("h3", { text: "Similarity matrix" }), el("p", { class: "muted", id: "matrix-none", text: `Not drawn: ${unpaired}` }));
@@ -10927,14 +10938,14 @@ function show2(r, text) {
     }
   }
   const m = r.strategyMatrix;
-  const rows2 = chunks.map((c, i) => [String(i + 1), `${c.start}..${c.end}`, named2[i].join(", "), (stacks.get(c.item)?.segments ?? []).slice(0, 6).map((t) => `${t.term} ${t.weight.toFixed(1)}`).join(", "), short(text.slice(c.start, c.end), 60)]);
+  const rows3 = chunks.map((c, i) => [String(i + 1), `${c.start}..${c.end}`, named3[i].join(", "), (stacks.get(c.item)?.segments ?? []).slice(0, 6).map((t) => `${t.term} ${t.weight.toFixed(1)}`).join(", "), short(text.slice(c.start, c.end), 60)]);
   parts.push(
     el(
       "details",
       { class: "tables" },
       el("summary", { text: "As tables" }),
-      chunks.length ? table(["chunk", "characters", "told apart by", "heaviest terms", "text"], rows2) : "",
-      chunks.length ? take("Chunks", () => [["chunk", "start", "end", "told apart by", "x", "y", "text"], ...chunks.map((c, i) => [String(i + 1), String(c.start), String(c.end), named2[i].join(" "), String(c.x), String(c.y), text.slice(c.start, c.end)])]) : "",
+      chunks.length ? table(["chunk", "characters", "told apart by", "heaviest terms", "text"], rows3) : "",
+      chunks.length ? take("Chunks", () => [["chunk", "start", "end", "told apart by", "x", "y", "text"], ...chunks.map((c, i) => [String(i + 1), String(c.start), String(c.end), named3[i].join(" "), String(c.x), String(c.y), text.slice(c.start, c.end)])]) : "",
       m?.strategies.length ? el("h4", { text: "Chunking budgets" }) : "",
       m?.strategies.length ? table(
         ["strategy", "max", "target", "chunks", "over budget", "cost", "cuts shared", "disagreements"],
@@ -11491,10 +11502,10 @@ async function answer2(model3, question, context) {
   const probs = output(r, "probabilities");
   const bytes3 = utf8.encode(context);
   const dec = new TextDecoder();
-  const rows2 = [];
+  const rows3 = [];
   for (let i = 0; i < spans.shape[0]; i++) {
     const [s2, e] = [spans.dv.getInt32(i * 8, true), spans.dv.getInt32(i * 8 + 4, true)];
-    rows2.push([String(i + 1), el("span", { class: "quote", text: dec.decode(bytes3.subarray(s2, e)) }), `${s2}..${e}`, scores.dv.getFloat64(i * 8, true).toFixed(3), probs.dv.getFloat64(i * 8, true).toFixed(4)]);
+    rows3.push([String(i + 1), el("span", { class: "quote", text: dec.decode(bytes3.subarray(s2, e)) }), `${s2}..${e}`, scores.dv.getFloat64(i * 8, true).toFixed(3), probs.dv.getFloat64(i * 8, true).toFixed(4)]);
   }
   const p = r.parameters;
   const abstained = p.abstained?.parameterChoice.case === "boolParam" && p.abstained.parameterChoice.value;
@@ -11502,7 +11513,7 @@ async function answer2(model3, question, context) {
   $("sem-qa-out").replaceChildren(
     el("h3", { text: `Answers (${model3})` }),
     el("p", { class: abstained ? "error" : "muted", text: `${abstained ? "The model abstains: no answer clears the null score." : "Spans in the passages, as UTF-8 byte offsets."}${Number.isNaN(nullP) ? "" : ` No-answer probability ${nullP.toFixed(4)}.`}` }),
-    rows2.length ? table(["#", "answer", "bytes", "score", "probability"], rows2) : el("p", { class: "muted", text: "No span." })
+    rows3.length ? table(["#", "answer", "bytes", "score", "probability"], rows3) : el("p", { class: "muted", text: "No span." })
   );
 }
 async function run3() {
@@ -12286,6 +12297,18 @@ function recipe(r) {
 function linesOf(text) {
   return text.split("\n").map((line) => line.trim()).filter(Boolean);
 }
+function textLines(text) {
+  const out = [];
+  let blank = "";
+  for (const line of text.split("\n")) {
+    if (line.trim()) {
+      out.push(blank + line);
+      blank = "";
+    } else if (out.length) out[out.length - 1] += `\\u{A}${line}`;
+    else blank += `${line}\\u{A}`;
+  }
+  return out;
+}
 function path2(method) {
   return `/${method.parent.typeName}/${method.name}`;
 }
@@ -12452,7 +12475,7 @@ function similarity(box6, texts2, vectors) {
   const sim = matrix(vectors);
   const outlined = texts2.length > 2;
   const head = el("tr", {}, el("td", {}), texts2.map((_, j) => el("th", { scope: "col", text: `#${j + 1}` })));
-  const rows2 = sim.map((row, i) => {
+  const rows3 = sim.map((row, i) => {
     const top = outlined ? best(sim, i) : -1;
     const cells = row.map(
       (x, j) => el("td", {
@@ -12467,7 +12490,7 @@ function similarity(box6, texts2, vectors) {
   const dim = vectors[0]?.length ?? 0;
   box6.replaceChildren(
     el("p", { class: "turbo-note", text: `${counted(vectors.length, dim)} Each cell compares two texts. Darker cells mean higher cosine similarity. A score of 1 means the vectors point in the same direction.${outlined ? " The outline marks the closest match in each row." : ""}` }),
-    el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": "Cosine similarity between the texts" }, el("table", { class: "turbo-matrix" }, head, rows2))
+    el("div", { class: "turbo-scroll", tabindex: "0", role: "group", "aria-label": "Cosine similarity between the texts" }, el("table", { class: "turbo-matrix" }, head, rows3))
   );
 }
 
@@ -12641,7 +12664,34 @@ function shown2(fill) {
   }
 }
 var open2 = /* @__PURE__ */ new Set();
+var boxesDrawn = 0;
+function named(name, reset2, box6) {
+  boxesDrawn += 1;
+  box6.id = `turbo-box-${boxesDrawn}`;
+  return el("div", { class: "turbo-lines" }, el("span", {}, el("label", { for: box6.id }, name), " ", reset2), box6);
+}
 if (typeof addEventListener === "function") addEventListener("pagehide", () => open2.forEach((c) => c.abort()));
+var LEAD_LINES = 6;
+var WRAP = 90;
+var MOST_ROWS = 12;
+function rows2(lines) {
+  return lines.reduce((n2, line) => n2 + Math.max(1, Math.ceil(line.length / WRAP)), 0);
+}
+var HEADROOM = 16;
+function reach(top, bottom, height) {
+  const hidden = bottom + HEADROOM - height;
+  if (hidden <= 0 || top <= HEADROOM) return 0;
+  return Math.min(hidden, top - HEADROOM);
+}
+function reveal2(answer3, from2 = answer3) {
+  if (typeof scrollBy !== "function" || typeof answer3.getBoundingClientRect !== "function") return;
+  const box6 = answer3.getBoundingClientRect();
+  const top = typeof from2.getBoundingClientRect === "function" ? Math.min(box6.top, from2.getBoundingClientRect().top) : box6.top;
+  const down2 = reach(top, box6.bottom, innerHeight);
+  if (down2 <= 0) return;
+  const calm = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  scrollBy({ top: down2, behavior: calm ? "auto" : "smooth" });
+}
 function tripLine(ms) {
   const took = Math.round(ms) < 1e3 ? `${Math.max(1, Math.round(ms))} ms` : elapsed(ms);
   return `Answered in ${took}, measured in this browser: the round trip through the workbench.`;
@@ -12669,9 +12719,19 @@ function mount(block, recipe2, page2) {
   const call = el("details", { class: "turbo-call" }, el("summary", { text: "Show the call" }));
   const body2 = el("div", {});
   call.append(body2);
+  let looks = 0;
   const showCall = () => {
-    const why2 = shown2(() => body2.replaceChildren(callPanel(recipe2.method, recipe2.request(settings(), context(never)))));
-    if (why2) body2.replaceChildren(el("p", { text: why2 }));
+    const fill = () => {
+      const why2 = shown2(() => body2.replaceChildren(callPanel(recipe2.method, recipe2.request(settings(), context(never)))));
+      if (why2) body2.replaceChildren(el("p", { text: why2 }));
+    };
+    if (!recipe2.ready) return fill();
+    const look = ++looks;
+    const cannot = (e) => body2.replaceChildren(el("p", { text: `This block cannot show the call for these settings: ${e instanceof Error ? e.message : String(e)}` }));
+    recipe2.ready(settings(), context(never)).then(
+      () => void (look === looks && fill()),
+      (e) => void (look === looks && cannot(e))
+    );
   };
   call.addEventListener("toggle", () => call.open && showCall());
   const example = block.querySelector(":scope > details.turbo-example");
@@ -12701,6 +12761,8 @@ function mount(block, recipe2, page2) {
   };
   const picks = [];
   const boxes = [];
+  const fits = [];
+  let lessonLines = 0;
   for (const p of why.length ? [] : recipe2.picks(settings(), context(never))) {
     if (p.kind === "choice") {
       if (p.options.length < 2) continue;
@@ -12708,18 +12770,41 @@ function mount(block, recipe2, page2) {
       chosen[p.key] = [p.options[0].value];
       select5.addEventListener("change", () => changed2(p.key, [select5.value]));
       picks.push(el("label", { class: "turbo-pick" }, `${p.label} `, select5));
+    } else if (p.kind === "line") {
+      if (!p.optional) lineKeys.push(p.key);
+      lessonLines += 1;
+      const box6 = el("input", { type: "text", class: "turbo-line", spellcheck: "false", autocomplete: "off" });
+      box6.value = p.value;
+      const reset2 = el("button", { type: "button", class: "turbo-reset", text: "The lesson's own" });
+      reset2.hidden = true;
+      const read = () => {
+        reset2.hidden = box6.value === p.value;
+        changed2(p.key, box6.value.trim() ? [box6.value] : []);
+      };
+      box6.addEventListener("input", read);
+      box6.addEventListener("keydown", (e) => e.key === "Enter" && !e.isComposing && run4.click());
+      reset2.addEventListener("click", () => {
+        box6.value = p.value;
+        read();
+      });
+      boxes.push(named(p.label, reset2, box6));
     } else {
       lineKeys.push(p.key);
+      lessonLines += rows2(p.values);
       const box6 = el("textarea", { spellcheck: "false" });
       box6.value = p.values.join("\n");
-      const fit = () => void (box6.rows = Math.min(12, Math.max(2, box6.value.split("\n").length)));
+      const fit = () => {
+        box6.rows = Math.min(MOST_ROWS, Math.max(2, rows2(box6.value.split("\n"))));
+        while (box6.rows < MOST_ROWS && box6.scrollHeight > box6.clientHeight) box6.rows += 1;
+      };
       fit();
+      fits.push(fit);
       const reset2 = el("button", { type: "button", class: "turbo-reset", text: "The lesson's own" });
       reset2.hidden = true;
       const read = () => {
         fit();
         reset2.hidden = box6.value === p.values.join("\n");
-        changed2(p.key, linesOf(box6.value));
+        changed2(p.key, p.whole ? textLines(box6.value) : linesOf(box6.value));
       };
       box6.addEventListener("input", read);
       box6.addEventListener("keydown", (e) => (e.ctrlKey || e.metaKey) && e.key === "Enter" && run4.click());
@@ -12727,7 +12812,7 @@ function mount(block, recipe2, page2) {
         box6.value = p.values.join("\n");
         read();
       });
-      boxes.push(el("label", { class: "turbo-lines" }, el("span", {}, p.label, " ", reset2), box6));
+      boxes.push(named(p.label, reset2, box6));
     }
   }
   showCommand();
@@ -12748,7 +12833,19 @@ function mount(block, recipe2, page2) {
     }, 200);
     status3.textContent = "Running";
     status3.className = "turbo-status";
+    let drew = false;
     try {
+      await recipe2.ready?.(settings(), ctx);
+      if (submitted !== revision) return;
+      if (recipe2.watch && ctx.source.kind === "live") {
+        const watching2 = recipe2.watch(answer3, recipe2.request(settings(), ctx), settings(), ctx);
+        reveal2(answer3, run4);
+        const line = await watching2;
+        if (submitted !== revision) return void answer3.replaceChildren();
+        status3.textContent = line;
+        drew = true;
+        return;
+      }
       const { request, reply } = await once(recipe2, settings(), ctx, block.dataset.turboName ?? "");
       if (submitted !== revision) return;
       if (mine.signal.aborted) {
@@ -12763,6 +12860,7 @@ function mount(block, recipe2, page2) {
         status3.className = "turbo-status turbo-error";
       } else {
         status3.textContent = ctx.source.kind === "live" ? tripLine(ms) : "A recorded answer: nothing was sent.";
+        drew = true;
       }
     } catch (e) {
       if (submitted !== revision) return;
@@ -12781,6 +12879,8 @@ function mount(block, recipe2, page2) {
       run4.disabled = empty();
       stop6.hidden = true;
       block.removeAttribute("aria-busy");
+      if (drew && call.open) showCall();
+      if (drew) reveal2(answer3);
     }
   });
   const off2 = why.length ? el("p", { class: "turbo-off", text: `Off: ${why[0]}` }) : null;
@@ -12808,12 +12908,15 @@ function mount(block, recipe2, page2) {
     });
     onward = el("p", { class: "turbo-open" }, link2, warning);
   }
-  const live = el("div", { class: "turbo-live" }, boxes, el("div", { class: "turbo-controls" }, picks, run4, stop6, status3), off2, answer3, call, onward);
+  const controls = el("div", { class: "turbo-controls" }, picks, run4, stop6, status3);
+  const lead = lessonLines > LEAD_LINES;
+  const live = el("div", { class: lead ? "turbo-live turbo-lead" : "turbo-live" }, lead ? [controls, ...boxes] : [...boxes, controls], off2, answer3, call, onward);
   block.querySelector(".turbo-live")?.remove();
   const fallback = block.querySelector(".turbo-fallback");
   if (fallback) fallback.after(live);
   else block.prepend(live);
   block.dataset.turboLive = why.length ? "off" : "on";
+  for (const fit of fits) fit();
 }
 
 // demo/web/src/learn/boot.ts
@@ -12894,6 +12997,7 @@ async function start(asks = 0) {
     const recipe2 = kind === "run" ? RUNS[name] : void 0;
     const figure2 = kind === "figure" ? FIGURES[name] : void 0;
     if (recipe2) {
+      if (!unmet2.length) await recipe2.ready?.(settingsOf(block.attributes), { ...context, signal: new AbortController().signal }).catch(() => void 0);
       mount(block, recipe2, page2);
     } else if (figure2 && !silent) {
       block.querySelector(":scope > .turbo-live")?.remove();
@@ -12920,7 +13024,7 @@ function show3(name) {
   for (const b of document.querySelectorAll("nav.tabs button")) b.setAttribute("aria-selected", String(b.dataset.tab === name));
   for (const p of document.querySelectorAll("section.panel")) p.hidden = p.id !== `tab-${name}`;
 }
-function named() {
+function named2() {
   const want = location.hash.slice(1);
   return document.getElementById(`tab-${want}`) ? want : "embed";
 }
@@ -12958,9 +13062,9 @@ async function start2() {
   init3();
   init16();
   init11();
-  addEventListener("hashchange", () => show3(named()));
-  addEventListener("popstate", () => show3(named()));
-  const first = named();
+  addEventListener("hashchange", () => show3(named2()));
+  addEventListener("popstate", () => show3(named2()));
+  const first = named2();
   if (location.hash !== `#${first}`) history.replaceState(null, "", `#${first}`);
   show3(first);
 }

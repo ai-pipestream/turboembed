@@ -9,11 +9,12 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { ModelInferRequestSchema, ModelInferResponseSchema, type ModelInferRequest } from "../src/gen/open_inference_grpc_pb.js";
 import { CapabilitiesResponseSchema, DeviceBackend } from "../src/gen/turbo_analysis_pb.js";
 import { fieldRows, textOf, typeOf } from "../src/learn/call.js";
-import { commandOf, each, linesOf, path, settingsOf, type Context, type Recipe } from "../src/learn/contract.js";
+import { commandOf, each, linesOf, path, settingsOf, textLines, type Context, type Recipe } from "../src/learn/contract.js";
 import { counted, reading, shade } from "../src/learn/figures/similarity.js";
 import { RUNS } from "../src/learn/registry.js";
-import { drawn, failure, methodOf, once, shown, tripLine } from "../src/learn/run.js";
+import { drawn, failure, LEAD_LINES, methodOf, once, reach, rows, shown, tripLine } from "../src/learn/run.js";
 import { matched } from "../src/learn/runs/embed.js";
+import { unescaped } from "../src/learn/viewdoc.js";
 import { cosine, vectorsOf } from "../src/vectors.js";
 
 const attributes = [
@@ -55,6 +56,19 @@ test("the reader's choice stands in for a setting", () => {
   // And the reader's own lines for the lesson's.
   assert.deepEqual(settingsOf(attributes, { text: linesOf("  one \n\n two\n") }).all("text"), ["one", "two"]);
   assert.deepEqual(linesOf(" \n"), []);
+});
+
+test("a box that is one text keeps the spaces at the ends of its lines, and a blank line as the escape of its line break", () => {
+  assert.deepEqual(textLines("one\u00a0 \n two"), ["one\u00a0 ", " two"]);
+  assert.deepEqual(textLines("one\n\n  \ntwo\n"), ["one\\u{A}\\u{A}  ", "two\\u{A}"]);
+  assert.deepEqual(textLines("\n\none"), ["\\u{A}\\u{A}one"]);
+  // An example takes no blank setting, and what it is given makes the text of the box again.
+  for (const box of ["one", "one\n\ntwo", "\n one \n\n\n two\n\n", "a\\u{AD}b\n"]) {
+    const lines = textLines(box);
+    assert.ok(lines.every((l) => l.trim() !== ""), lines.join("|"));
+    assert.equal(unescaped(lines.join("\n")), unescaped(box));
+  }
+  assert.deepEqual(textLines(" \n\n"), []);
 });
 
 test("the example's command gives each setting, quoted for a shell, as turbo-manual writes it", () => {
@@ -288,4 +302,32 @@ test("only a matrix with one row per input is an embedding result", () => {
   assert.throws(() => vectorsOf(reply([2n, 0n], 0)), /matrix/);
   assert.throws(() => vectorsOf(reply([-2n, -2n])), /matrix/);
   assert.throws(() => vectorsOf(reply([2n, 2n]), 3), /Expected 3 rows, received 2/);
+});
+
+test("the page scrolls just far enough to show an answer, and never past its first line", () => {
+  // In view already: the page stays.
+  assert.equal(reach(100, 500, 800), 0);
+  // Its end is below the screen and it fits: far enough to show its end, with room under it.
+  assert.equal(reach(600, 900, 800), 116);
+  // Taller than the screen: its first line stops just under the top.
+  assert.equal(reach(600, 2400, 800), 584);
+  // It starts above the screen or at its top: the reader scrolled there, and the page stays.
+  assert.equal(reach(-40, 1200, 800), 0);
+  assert.equal(reach(16, 1200, 800), 0);
+});
+
+test("a block as short as the first lesson's keeps Run under its boxes", () => {
+  // Your first call compares two sentences; the centroids lesson's first block holds eighteen lines.
+  assert.ok(LEAD_LINES >= 2 && LEAD_LINES < 18, String(LEAD_LINES));
+});
+
+test("a box's rows count a long line as the rows it wraps to", () => {
+  assert.equal(rows([]), 0);
+  assert.equal(rows(["", "short"]), 2);
+  assert.equal(rows(["x".repeat(90)]), 1);
+  assert.equal(rows(["x".repeat(91), "y"]), 3);
+  // A query and seven sentences lead; five sentences do not; four paragraphs do.
+  assert.ok(rows(Array.from({ length: 8 }, () => "A sentence.")) > LEAD_LINES);
+  assert.ok(rows(Array.from({ length: 5 }, () => "A sentence.")) <= LEAD_LINES);
+  assert.ok(rows(Array.from({ length: 4 }, () => "x".repeat(240))) > LEAD_LINES);
 });

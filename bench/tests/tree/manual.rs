@@ -86,15 +86,14 @@ fn a_lesson_missing_from_the_summary_fails() {
 fn a_summary_entry_without_its_file_fails() {
     let problems = planted("manual-no-file", |copy, text| {
         let summary = copy.join("SUMMARY.md");
-        let listed = std::fs::read_to_string(&summary)
-            .unwrap()
-            .replace("- [Views and offsets]()", "- [Views and offsets](start/views.md)");
+        // An entry of its own, so the test does not lean on which lessons are still to be written.
+        let listed = std::fs::read_to_string(&summary).unwrap() + "- [A lesson nobody wrote](start/unwritten.md)\n";
         std::fs::write(summary, listed).unwrap();
         text
     });
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert!(problems[0].starts_with("SUMMARY.md:"), "{problems:?}");
-    assert!(problems[0].ends_with("`start/views.md` is listed and there is no such file"), "{problems:?}");
+    assert!(problems[0].ends_with("`start/unwritten.md` is listed and there is no such file"), "{problems:?}");
 }
 
 #[test]
@@ -173,7 +172,7 @@ fn a_run_block_without_its_program_fails() {
 }
 
 /// What a lesson says is checked in a browser on the model the lesson
-/// names (`demo/web/e2e/learn.test.ts`), and that check skips where no
+/// names (`demo/web/e2e/learn*.test.ts`), and that check skips where no
 /// folder of real bundles is named. A skip nobody notices would pass for
 /// ever, so the workflow makes the bundles and names the folder in both
 /// browser runs, and a change to a lesson starts those runs.
@@ -181,9 +180,70 @@ fn a_run_block_without_its_program_fails() {
 fn the_browser_runs_check_the_lessons_on_their_real_models() {
     const VARIABLE: &str = "TURBO_E2E_LESSON_BUNDLES";
     let read = |path: &str| std::fs::read_to_string(workspace().join(path)).unwrap_or_else(|e| panic!("{path}: {e}"));
-    let test = read("demo/web/e2e/learn.test.ts");
-    assert!(test.contains(&format!("process.env.{VARIABLE}")), "learn.test.ts no longer reads {VARIABLE}");
-    assert!(test.contains("{ skip: !BUNDLES }"), "the real-model check no longer skips by the folder alone");
+    // The lessons' browser tests: learn.test.ts, and one file more for a lesson that has its own.
+    let mut tests: Vec<String> = std::fs::read_dir(workspace().join("demo/web/e2e"))
+        .expect("demo/web/e2e")
+        .map(|entry| entry.expect("an entry of demo/web/e2e").file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with("learn") && name.ends_with(".test.ts"))
+        .collect();
+    tests.sort();
+    assert!(tests.iter().any(|name| name == "learn.test.ts"), "demo/web/e2e/learn.test.ts is gone: {tests:?}");
+    let mut served = std::collections::BTreeSet::new();
+    for name in &tests {
+        let test = read(&format!("demo/web/e2e/{name}"));
+        // A lesson test that starts no real model names no bundle, and has nothing to skip.
+        if !test.contains("${BUNDLES}/") {
+            assert_ne!(name, "learn.test.ts", "learn.test.ts serves no real bundle");
+            continue;
+        }
+        assert!(test.contains(&format!("process.env.{VARIABLE}")), "{name} no longer reads {VARIABLE}");
+        assert!(
+            test.contains("{ skip: !BUNDLES }"),
+            "{name}: the real-model check no longer skips by the folder alone"
+        );
+        for (at, _) in test.match_indices("${BUNDLES}/") {
+            let model: String =
+                test[at + 11..].chars().take_while(|c| c.is_ascii_alphanumeric() || "-_.".contains(*c)).collect();
+            served.insert(model);
+        }
+    }
+    assert!(!served.is_empty(), "no lesson test serves a real bundle");
+    // A model a lesson's block names is one a lesson test serves: what the lesson says about it is checked.
+    // A line with a sentence after the name is a card of the catalog (`ID sentence`, or `ID=NAME sentence`
+    // when the model serves under another name): its id is an entry of the built-in catalog, and a name it
+    // serves under is one a lesson test serves.
+    let index: serde_json::Value =
+        serde_json::from_str(&read("analysis/zoo/index/zoo.json")).expect("the built-in catalog index");
+    let catalog: std::collections::BTreeSet<&str> = index["artifacts"]
+        .as_array()
+        .expect("the catalog's entries")
+        .iter()
+        .filter_map(|entry| entry["id"].as_str())
+        .collect();
+    for (path, bytes) in files_in(&workspace().join(MANUAL_DIR)).expect("the manual's files") {
+        if !path.ends_with(".md") {
+            continue;
+        }
+        for line in String::from_utf8_lossy(&bytes).lines() {
+            let Some(model) = line.strip_prefix("model: ") else { continue };
+            let model = model.trim();
+            let Some((card, _sentence)) = model.split_once(' ') else {
+                assert!(
+                    served.contains(model),
+                    "{path} names the model {model} in a block, and no lesson test under demo/web/e2e serves it"
+                );
+                continue;
+            };
+            let (id, name) = card.split_once('=').map_or((card, None), |(id, name)| (id, Some(name)));
+            assert!(catalog.contains(id), "{path} has a card for {id}, which the built-in catalog does not list");
+            if let Some(name) = name {
+                assert!(
+                    served.contains(name),
+                    "{path} says {id} serves as {name}, and no lesson test under demo/web/e2e serves {name}"
+                );
+            }
+        }
+    }
 
     let workflow = read(".github/workflows/ci.yml");
     let steps: Vec<&str> = workflow.split("\n      - ").collect();
@@ -201,40 +261,44 @@ fn the_browser_runs_check_the_lessons_on_their_real_models() {
         made < workflow.find("bash scripts/e2e-web.sh").unwrap(),
         "the browser run starts before the bundles exist"
     );
-    let mut models = 0;
-    for (at, _) in test.match_indices("${BUNDLES}/") {
-        let name: String =
-            test[at + 11..].chars().take_while(|c| c.is_ascii_alphanumeric() || "-_.".contains(*c)).collect();
+    for name in &served {
         let make = format!("make minishlab/{name} .lessons/upstream/{name} .lessons/bundles/{name}");
-        assert!(workflow.contains(&make), "ci.yml does not make {name}, which learn.test.ts serves");
+        assert!(workflow.contains(&make), "ci.yml does not make {name}, which a lesson test serves");
         assert!(
             workflow.contains(&format!("hashFiles('bundle/recipes/potion/{name}.json')")),
             "the cache is not keyed by {name}'s recipe"
         );
         assert!(workspace().join(format!("bundle/recipes/potion/{name}.json")).is_file(), "{name} has no recipe");
-        models += 1;
     }
-    assert!(models > 0, "learn.test.ts serves no real bundle");
     // A lesson, the renderer or a recipe that changes starts the browser run.
     let trigger =
         workflow.lines().find(|line| line.contains("grep -qE") && line.contains("scripts/(e2e-web|build-web)"));
     let trigger = trigger.expect("the step that decides whether the browser tests run");
     // The run blocks' programs are run there too, so their crate starts it as well.
-    for path in
-        ["manual/", "turbo-manual/", "turbo-web/", "examples/manual/", "bundle/recipes/potion/potion-base-8M\\.json$"]
-    {
+    for path in ["manual/", "turbo-manual/", "turbo-web/", "examples/manual/"] {
         assert!(
             trigger.contains(&format!("|{path}|")),
             "a change under {path} does not start the browser run:\n{trigger}"
+        );
+    }
+    for name in &served {
+        let recipe = format!("bundle/recipes/potion/{name}\\.json$");
+        assert!(
+            trigger.contains(&format!("|{recipe}|")),
+            "a change to {name}'s recipe does not start the browser run:\n{trigger}"
         );
     }
     // docs/demo.md says what starts the run, the manual's parts included.
     let docs = read("docs/demo.md").replace('\n', " ");
     let start = docs.find("in the merge queue it runs when").expect("docs/demo.md says when the browser run starts");
     let said = &docs[start..start + docs[start..].find("always runs it").expect("the end of that sentence")];
-    for path in
-        ["`demo/`", "`turbo-web/`", "`server/`", "`manual/`", "`turbo-manual/`", "`examples/manual/`", "potion-base-8M"]
-    {
+    for path in ["`demo/`", "`turbo-web/`", "`server/`", "`manual/`", "`turbo-manual/`", "`examples/manual/`"] {
         assert!(said.contains(path), "docs/demo.md does not name {path} among what starts the browser run:\n{said}");
+    }
+    for name in &served {
+        assert!(
+            said.contains(name.as_str()),
+            "docs/demo.md does not name {name}'s recipe among what starts the browser run:\n{said}"
+        );
     }
 }

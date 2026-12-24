@@ -1018,6 +1018,14 @@ In what a release holds:
   clock (Play, Pause, Back, Step, a scrubber), which opens on the
   finished picture with `prefers-reduced-motion` (docs/manual.md, The
   drawings there are) (#4513).
+- The manual's figures work under a finger. In every lesson a tap on a
+  mark of a picture or on a row of a table reads what pointing at it
+  with a mouse reads, and the reading stays when the finger lifts
+  (`demo/web/src/learn/pointing.ts`, `demo/web/src/learn/rowwalk.ts`).
+  While a figure's reading line is out of the window, its words are
+  shown at the window's edge (`demo/web/src/learn/readbar.ts`). The
+  browser run holds both for every lesson that `manual/SUMMARY.md`
+  lists (docs/manual.md, The rules every block keeps) (#4412).
 
 ### Changed
 

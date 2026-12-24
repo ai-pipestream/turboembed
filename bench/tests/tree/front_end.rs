@@ -156,7 +156,7 @@ pub fn web_violations(root: &Path) -> Vec<String> {
             if let Some(w) = WEB_FORBIDDEN.iter().find(|w| line.contains(*w)) {
                 found.push(format!("{rel}: {w}"));
             }
-            let sample_get = rel == "demo/web/src/tabs/samples.ts"
+            let sample_get = rel == "demo/web/src/samples.ts"
                 && line.trim() == r#"const response = await fetch("/samples/" + path);"#;
             if line.contains("fetch(") && rel != WEB_UPLOAD && !sample_get {
                 found.push(format!("{rel}: fetch outside the upload module"));

@@ -39,6 +39,7 @@ test("a name is a run or a figure, never both", () => {
 test("a run block calls a method of a generated service", () => {
   for (const [name, recipe] of Object.entries(RUNS)) {
     assert.match(path(recipe.method), /^\/[a-z0-9_.]+\.[A-Za-z]+\/[A-Z][A-Za-z]+$/, name);
-    assert.equal(recipe.method.methodKind, "unary", `${name}: the bridge forwards unary and server-streaming calls`);
+    // A block that calls a stream reads it to its end and draws its final message (learn/analysis.ts).
+    assert.ok(["unary", "server_streaming"].includes(recipe.method.methodKind), `${name}: the bridge forwards unary and server-streaming calls`);
   }
 });

@@ -2852,9 +2852,17 @@ name = "turbo-manual-examples"
 version = "0.1.0"
 dependencies = [
  "tokio",
+ "turbo-analysis",
+ "turbo-analysis-embed",
+ "turbo-analysis-layers",
+ "turbo-chunker",
  "turbo-client",
  "turbo-kserve",
  "turbo-manual",
+ "turbo-sentdetect",
+ "turbo-sha256",
+ "turbo-tokenize",
+ "turbo-zoo",
 ]
 
 [[package]]
