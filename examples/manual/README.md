@@ -71,6 +71,19 @@ and every word's place in all three, the unit named by `--offsets`
 It fails if the three answers do not hold the same words. It needs no
 model.
 
+[`manual/examples/tokens.rs`](../../manual/examples/tokens.rs) is
+`run tokens`: the `--text` lines, joined by line breaks, go to the same
+method with `turbo-sentdetect:rules`, `turbo-tokenize:uax29-untyped`
+and `turbo:subwords`, for `--model` (the first embedding model served
+when it is left out), with every place in UTF-8 bytes. It prints how
+many sentences, words and subwords the text has and its length in
+bytes, then a table of the sentences with the words and subwords whose
+bytes overlap each, then a table of the words with each one's
+sentence, its text and the subwords the server gives to it, each with
+its id. Subwords the server gives to no word are listed last. Its tests hold the
+three layers to the library's own sentence detector, word tokenizer
+and the test model's tokenizer, run in the test.
+
 [`manual/examples/models.rs`](../../manual/examples/models.rs) is
 `run models`. It only reads: it sends `ListModelCatalog`,
 `Capabilities`, one `AnalyzeDocumentProgressive` for the steps that need

@@ -24,6 +24,10 @@ name = "offsets"
 path = "../../manual/examples/offsets.rs"
 
 [[example]]
+name = "tokens"
+path = "../../manual/examples/tokens.rs"
+
+[[example]]
 name = "models"
 path = "../../manual/examples/models.rs"
 

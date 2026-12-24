@@ -2124,6 +2124,399 @@ body.manual {
     }
 }
 
+/* `run tokens`: a text one character to a narrow cell, with three rows
+   under each line: the sentences as brackets lying down (--hue-0), the
+   words as rounded bands (--hue-3) and the pieces as square tiles
+   (--hue-1). A row comes in as one unbroken band that a cut runs along;
+   learn/tokenrows.ts moves the cut, these rules draw what it leaves. */
+.tk-wrap {
+    margin: 0.2rem 0 0.3rem;
+}
+
+.tk-box {
+    margin: 0;
+    border-radius: 10px;
+}
+
+.tk-wrap:has(.tk-rows:focus-visible) .tk-box {
+    outline: 2px solid var(--link);
+    outline-offset: -2px;
+}
+
+.tk-rows {
+    display: block;
+    cursor: default;
+    touch-action: pan-x pan-y;
+    user-select: none;
+    -webkit-user-select: none;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+.tk-rows:focus,
+.tk-rows:focus-visible {
+    outline: none;
+}
+
+.tk-rows .hue-0,
+.tk-key.sentences {
+    --mark: var(--hue-0);
+}
+
+.tk-rows .hue-1,
+.tk-key.pieces {
+    --mark: var(--hue-1);
+}
+
+.tk-rows .hue-3,
+.tk-key.words,
+.tk-key.unread {
+    --mark: var(--hue-3);
+}
+
+.tk-ch {
+    fill: var(--ink);
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", "Noto Sans Mono", monospace;
+    text-anchor: middle;
+    letter-spacing: 0;
+}
+
+.tk-ch.wide {
+    font-family: system-ui, -apple-system, "Hiragino Sans", "Noto Sans CJK JP", "Yu Gothic", sans-serif;
+}
+
+.tk-ch.tk-hidden {
+    fill: none;
+    stroke: color-mix(in srgb, var(--hue-5) 70%, var(--soft));
+    stroke-dasharray: 2 1.5;
+}
+
+.tk-glow {
+    fill: color-mix(in srgb, var(--hue-3) 20%, transparent);
+    stroke: color-mix(in srgb, var(--hue-3) 55%, transparent);
+    stroke-width: 1;
+}
+
+.tk-name {
+    fill: var(--soft);
+    font-size: 11.5px;
+    font-weight: 600;
+    transition: opacity 300ms ease;
+}
+
+.tk-name.waiting {
+    opacity: 0.35;
+}
+
+.tk-row {
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 250ms ease, visibility 0s linear 250ms;
+}
+
+.tk-row.on {
+    opacity: 1;
+    visibility: visible;
+    transition-delay: 0s;
+}
+
+.tk-whole {
+    display: none;
+    fill: color-mix(in srgb, var(--mark) 16%, var(--page));
+    stroke: color-mix(in srgb, var(--mark) 60%, transparent);
+    stroke-width: 1;
+}
+
+.tk-whole.on {
+    display: inline;
+}
+
+.tk-blade {
+    display: none;
+}
+
+.tk-blade line {
+    stroke: var(--ink);
+    stroke-width: 1.8;
+    stroke-linecap: round;
+}
+
+.tk-blade path {
+    fill: var(--ink);
+}
+
+.tk-blade.on {
+    display: inline;
+}
+
+.tk-bar,
+.tk-cap {
+    stroke: var(--mark);
+    stroke-width: 1.6;
+    stroke-linecap: round;
+}
+
+.tk-num {
+    fill: var(--mark);
+    font-size: 10.5px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.tk-sentence.lit .tk-bar,
+.tk-sentence.lit .tk-cap {
+    stroke-width: 2.6;
+}
+
+/* A mark's edge is its hue taken towards the ink: 3:1 or more against the page in both schemes. */
+.tk-band {
+    fill: color-mix(in srgb, var(--mark) 42%, var(--page));
+    stroke: color-mix(in srgb, var(--mark) 78%, var(--ink));
+    stroke-width: 1;
+}
+
+.tk-band.tk-none {
+    fill-opacity: 1;
+    stroke: color-mix(in srgb, var(--mark) 78%, var(--ink));
+    stroke-dasharray: 2.5 1.5;
+}
+
+.tk-hatch {
+    stroke: color-mix(in srgb, var(--hue-3) 78%, var(--ink));
+    stroke-width: 1.2;
+}
+
+.tk-band.lit:not(.tk-none) {
+    fill: var(--mark);
+    stroke: color-mix(in srgb, var(--mark) 78%, var(--ink));
+}
+
+.tk-band.tk-none.lit {
+    stroke-width: 2;
+}
+
+.tk-tile {
+    fill: color-mix(in srgb, var(--mark) 62%, var(--page));
+    stroke: color-mix(in srgb, var(--mark) 80%, var(--ink));
+    stroke-width: 0.6;
+}
+
+/* A piece over a line's end is square there, with no edge on that side: tokenrows.ts leaves a gap in the outline. */
+.tk-tile.open {
+    stroke-width: 0.9;
+}
+
+.tk-tile.lit,
+.tk-tile.marked {
+    fill: var(--mark);
+}
+
+.tk-tile.marked {
+    stroke: var(--ink);
+    stroke-width: 1;
+}
+
+.tk-ring {
+    fill: none;
+    stroke: var(--hue-5);
+    stroke-width: 1.7;
+}
+
+.tk-rings {
+    transition: opacity 400ms ease;
+}
+
+.tk-rings.faint {
+    opacity: 0.4;
+}
+
+/* The counts above the picture, each in the hue and shape of its row. */
+.tk-counts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.2rem 1.5rem;
+    margin: 0.1rem 0 0.5rem;
+    font-size: 0.95rem;
+    color: var(--soft);
+}
+
+.tk-count {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0 0.35em;
+    visibility: hidden;
+}
+
+.tk-count.on {
+    visibility: visible;
+}
+
+.tk-value {
+    min-width: 2ch;
+    text-align: right;
+    color: var(--ink);
+    font-size: 1.35rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.tk-key {
+    display: inline-block;
+    align-self: center;
+    margin-right: 0.15em;
+}
+
+.tk-key.sentences {
+    width: 1.1em;
+    height: 0.4em;
+    border: 1.6px solid var(--mark);
+    border-top: none;
+}
+
+.tk-key.words {
+    width: 1.3em;
+    height: 0.55em;
+    border-radius: 0.28em;
+    background: color-mix(in srgb, var(--mark) 45%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mark) 75%, transparent);
+}
+
+.tk-key.pieces {
+    width: 0.55em;
+    height: 0.55em;
+    /* The second tile is a shadow 0.65em to the right: the gap after it matches the other two keys. */
+    margin-right: 0.85em;
+    background: color-mix(in srgb, var(--mark) 55%, var(--page));
+    box-shadow: 0.65em 0 0 color-mix(in srgb, var(--mark) 55%, var(--page));
+}
+
+.tk-key.unread {
+    width: 1.3em;
+    height: 0.55em;
+    border-radius: 0.28em;
+    border: 1px dashed var(--mark);
+    background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--mark) 70%, transparent) 0 1px, transparent 1px 3px);
+}
+
+.tk-legend {
+    justify-content: flex-start;
+    margin: 0 0 0.5rem;
+}
+
+.tk-wrap.narrow .tk-counts {
+    gap: 0.2rem 0.9rem;
+}
+
+.tk-wrap.narrow .tk-value {
+    font-size: 1.2rem;
+}
+
+/* The row names stand at the left of the picture; at a phone's width they move to the legend. */
+.tk-legend .tk-row-key {
+    display: none;
+}
+
+.tk-wrap.narrow .tk-legend .tk-row-key {
+    display: inline;
+}
+
+.tk-wrap:not(.narrow) .tk-legend:not(:has(.tk-unread-key)) {
+    display: none;
+}
+
+/* The reading line and the close-up keep their room, so nothing below them moves between frames. */
+.tk-reading {
+    min-height: 8.6rem;
+    margin: 0.4rem 0 0.2rem;
+}
+
+.tk-reads {
+    min-height: 3em;
+    margin: 0;
+    font-size: 0.9rem;
+    color: var(--soft);
+}
+
+.tk-tiles {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem 0.3rem;
+    margin-top: 0.45rem;
+}
+
+.tk-tile-big {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    min-width: 2.6rem;
+    padding: 0.3rem 0.55rem 0.3rem;
+    border: 1.5px solid var(--hue-1);
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--hue-1) 22%, var(--page));
+    line-height: 1.2;
+}
+
+.tk-tile-big.listed {
+    border-style: dashed;
+    background: color-mix(in srgb, var(--hue-1) 8%, var(--page));
+}
+
+.tk-tile-big.none {
+    border: 1.5px dashed var(--hue-3);
+    background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--hue-3) 30%, transparent) 0 1.5px, transparent 1.5px 6px), var(--page);
+}
+
+.tk-tile-text {
+    color: var(--ink);
+    font-size: 1.35rem;
+    white-space: pre;
+}
+
+.tk-tile-id {
+    color: color-mix(in srgb, var(--soft) 75%, var(--ink));
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 0.78rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.tk-tile-note {
+    max-width: 8rem;
+    color: color-mix(in srgb, var(--soft) 75%, var(--ink));
+    font-size: 0.7rem;
+    text-align: center;
+}
+
+.tk-capped {
+    margin: 0.35rem 0 0;
+}
+
+.lesson table.tk-table {
+    width: auto;
+}
+
+.tk-table tr.tk-all {
+    font-weight: 700;
+}
+
+.tk-table td.tk-text {
+    white-space: pre;
+}
+
+/* A long list of subwords goes on in a new line, between two of them. */
+.tk-table td.tk-list {
+    white-space: normal;
+}
+
+.tk-list > span {
+    white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .tk-row,
+    .tk-name,
+    .tk-rings {
+        transition: none;
+    }
+}
+
 /* `run values`, the ledger: the notice with every value the server read
    in it marked, and beside it one row per mention with its value. A
    mark is an underline in the kind's hue and the kind's own pattern

@@ -1030,6 +1030,17 @@ In what a release holds:
   needs a model. Each is a Rust program (`manual/examples/views.rs`,
   `manual/examples/offsets.rs`), and the browser run holds every
   number the lesson states (#4419).
+- The manual's lesson on tokens, sentences and subwords
+  (`manual/text/tokens-sentences-subwords.md`). `run tokens` splits one
+  text three ways in one call, into sentences, into words and into the
+  subwords a model reads, and draws them as three rows under the text,
+  each drawn in from left to right, with one word's subwords and their
+  ids close up. A second block splits two Japanese sentences with the
+  tokenizer of potion-multilingual-128M and then with that of
+  potion-base-8M, whose subwords cover all but seven of the words. It is a Rust program
+  (`manual/examples/tokens.rs`), held to the library's own sentence
+  detector, word tokenizer and subword tokenizer, and the browser run
+  holds every number the lesson states to the two models (#4420).
 - The manual's figures work under a finger. In every lesson a tap on a
   mark of a picture or on a row of a table reads what pointing at it
   with a mouse reads, and the reading stays when the finger lifts

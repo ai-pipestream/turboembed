@@ -8,7 +8,7 @@
 
 # Text
 
-- [Tokens, sentences and subwords]()
+- [Tokens, sentences and subwords](text/tokens-sentences-subwords.md)
 - [Stemming, lemmas and stopwords]()
 - [Normalization in depth]()
 - [Structure: blocks, tables and key-values]()
