@@ -66,9 +66,19 @@ fn before_adverbs(text: &str, starts: &[u32], ends: &[u32], lo: usize) -> Option
     })
 }
 
+/// The start of the word of prose at token `k`, or of the negation right
+/// before it on its line, which bars the bound after them (`no sale antes de
+/// 9.30 hoy`).
+fn prose_start(text: &str, starts: &[u32], ends: &[u32], k: usize) -> usize {
+    let is = |i: usize, word: &str| folded_word_eq(token_at(text, starts, ends, i), word);
+    let negated = turbo_grammar::lang::es::negated_word(k, is)
+        && crate::spanish_clock::horizontal_gaps(text, starts, ends, k - 1..k);
+    starts[k - usize::from(negated)] as usize
+}
+
 /// Whether token `k` is a negation. The grammar must see the one that no
 /// relation word or sign after it takes in, to refuse the bound (`nunca
-/// antes de las 9:30`, `no solo desde el lunes`).
+/// antes de las 9:30`, `no siempre desde el lunes`).
 fn negation(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
     let is = |i: usize, word: &str| folded_word_eq(token_at(text, starts, ends, i), word);
     turbo_grammar::lang::es::NEGATIONS.iter().any(|w| is(k, w)) && !turbo_grammar::lang::es::compares(k, is)
@@ -117,6 +127,9 @@ pub(super) fn in_barred_bound(text: &str, starts: &[u32], ends: &[u32], lo: usiz
         let gap = &text[ends[k] as usize..starts[k + 1] as usize];
         gap.chars().all(|c| matches!(c, ':' | '/' | '-' | '.') || crate::one_pass_filters::same_line_gap_char(c))
     };
+    let denies = |k: usize| {
+        !turbo_grammar::lang::es::affirms(k, |i, word| folded_word_eq(token_at(text, starts, ends, i), word))
+    };
     let reach = lo.min(starts.len().saturating_sub(1));
     let barred_sign = reach > 0 && {
         let sign = text[ends[reach - 1] as usize..starts[reach] as usize].trim();
@@ -124,6 +137,7 @@ pub(super) fn in_barred_bound(text: &str, starts: &[u32], ends: &[u32], lo: usiz
             && sign.chars().all(|c| matches!(c, '<' | '>' | '=' | '\u{2264}' | '\u{2265}' | '\u{2a7d}' | '\u{2a7e}'))
             && before_adverbs(text, starts, ends, reach).is_some_and(|k| {
                 negation(text, starts, ends, k)
+                    && denies(k)
                     && (spanish || token_at(text, starts, ends, k).chars().count() > 3)
                     && crate::spanish_clock::horizontal_gaps(text, starts, ends, k..reach - 1)
             })
@@ -132,7 +146,7 @@ pub(super) fn in_barred_bound(text: &str, starts: &[u32], ends: &[u32], lo: usiz
         || (reach.saturating_sub(BOUND_REACH)..=reach)
             .rev()
             .take_while(|&k| k == reach || dated(k) && joined(k))
-            .any(|k| barred_bound(text, starts, ends, k).is_some())
+            .any(|k| barred_bound(text, starts, ends, k).is_some_and(denies))
 }
 
 /// The start of a Spanish window for the grammar. A window that opens on
@@ -221,7 +235,7 @@ pub(super) fn spanish_start(
                 && (prose..lo)
                     .all(|k| !turbo_grammar::engine::lexer::in_address(text, starts[k] as usize, ends[k] as usize)) =>
         {
-            starts[prose] as usize
+            prose_start(text, starts, ends, prose)
         }
         _ => crate::clock_window::include_word_before_day_range(text, starts, ends, lo),
     }
@@ -254,7 +268,7 @@ pub(super) fn signed_figure_start(
         && crate::spanish_clock::horizontal_gaps(text, starts, ends, prose..lo - 1)
         && read.is_none_or(|&end| end as usize <= start)
         && !turbo_grammar::engine::lexer::in_address(text, start, end);
-    if measured { start } else { sign }
+    if measured { prose_start(text, starts, ends, prose) } else { sign }
 }
 
 /// Whether a Spanish window ends in an hour with glued minutes, or in

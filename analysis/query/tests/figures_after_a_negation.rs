@@ -141,6 +141,9 @@ fn a_negation_the_cue_does_not_take_in_leaves_no_bound() {
         "no mucho",
         "no justo",
         "no solo",
+        "no es",
+        "no son",
+        "nunca es",
     ];
     let cues = [
         "antes de",
@@ -182,6 +185,11 @@ fn a_negation_the_cue_does_not_take_in_leaves_no_bound() {
             if matches!(*cue, "cerca de" | "alrededor de") && !matches!(figure, "15.30" | "9.30" | "15h30") {
                 continue;
             }
+            // These affirm the bound, so only a dotted figure is unread.
+            let affirms = matches!(*negation, "no muy" | "no mucho" | "no solo");
+            if affirms && !matches!(figure, "15.30" | "9.30") {
+                continue;
+            }
             let text = format!("{lead}{negation} {cue} {figure}{tail}");
             // The figure is in no mention. A day beside it may stand alone.
             let unread = |mentions: &[String]| mentions.iter().all(|m| !m.contains(figure));
@@ -215,6 +223,11 @@ fn a_barred_bound_leaves_no_part_of_itself() {
         ("nunca antes de 9:30 hoy por la tarde", Some("hoy")),
         ("nunca antes de 9:30, siempre a las 10:30", Some("10:30")),
         ("no a las 15h30", Some("15h30")),
+        ("no es antes de julio", None),
+        // Another verb after a negation bars a dotted figure, and an hour
+        // with glued minutes under a sign, beside a day too.
+        ("no sale antes de 9.30 hoy", Some("hoy")),
+        ("no sale > 9h30 hoy", Some("hoy")),
         ("nunca más a partir del lunes", None),
         ("ni siquiera antes de las 15.30", None),
         // `que nunca` compares and negates nothing.
@@ -233,6 +246,40 @@ fn a_barred_bound_leaves_no_part_of_itself() {
         assert_eq!(surfaces(paths.one_pass(text).0), left, "{text}");
         assert_eq!(surfaces(paths.profile(text).0), left, "{text}");
         assert_eq!(surfaces(paths.document(text)), left, "{text}");
+    }
+}
+
+/// `no solo` is not only, `no mucho` is not long: the bound after them
+/// holds, and reads as it does without them.
+#[test]
+fn a_no_that_affirms_the_bound_keeps_it() {
+    let paths = Paths::new("es");
+    for (text, bounds) in [
+        ("no solo desde el lunes", &[("desde el lunes", "Gte", "Since", "XXXX-WXX-1")][..]),
+        (
+            "no solo desde el lunes sino también desde el martes",
+            &[("desde el lunes", "Gte", "Since", "XXXX-WXX-1"), ("desde el martes", "Gte", "Since", "XXXX-WXX-2")],
+        ),
+        ("no sólo desde 2020", &[("desde 2020", "Gte", "Since", "2020")]),
+        ("no solo antes de las 9", &[("antes de las 9", "Lt", "Before", "T09")]),
+        ("no solo antes de 9:30", &[("antes de 9:30", "Lt", "Before", "T09:30")]),
+        ("no solo desde 15h30", &[("desde 15h30", "Gte", "Since", "T15:30")]),
+        ("no solo > 9:30", &[("> 9:30", "Gt", "After", "T09:30")]),
+        ("abierto no solo hasta las 5", &[("hasta las 5", "Lt", "Before", "T05")]),
+        ("no solo hasta mañana", &[("hasta mañana", "Lt", "Before", "2026-07-15")]),
+        ("no solamente desde el lunes", &[("desde el lunes", "Gte", "Since", "XXXX-WXX-1")]),
+        ("no mucho después de las 5", &[("después de las 5", "Gt", "After", "T05")]),
+        ("no mucho después del lunes", &[("después del lunes", "Gte", "After", "XXXX-WXX-1")]),
+        ("no mucho antes de las 9", &[("antes de las 9", "Lt", "Before", "T09")]),
+        ("no mucho antes de mañana", &[("antes de mañana", "Lt", "Before", "2026-07-15")]),
+        ("no muy antes de las 9", &[("antes de las 9", "Lt", "Before", "T09")]),
+    ] {
+        let plan: Vec<String> = bounds.iter().map(|(s, op, _, v)| format!("{s}|{op}|{v}")).collect();
+        let profile: Vec<String> = bounds.iter().map(|(s, _, _, v)| format!("{s}|{v}")).collect();
+        let document: Vec<String> = bounds.iter().map(|(s, _, relation, v)| format!("{s}|{relation}|{v}")).collect();
+        assert_eq!(paths.one_pass(text).0, plan, "{text}");
+        assert_eq!(paths.profile(text).0, profile, "{text}");
+        assert_eq!(paths.document(text), document, "{text}");
     }
 }
 

@@ -203,9 +203,19 @@ pub const CUE_ADVERBS: [&str; 16] = [
 /// [`CUE_ADVERBS`] and no `no` right before the cue, which the cue takes
 /// in (`no antes de`). Any other negation is such a word: `nunca antes de
 /// 9.30` and `no siempre antes de 9.30` state no bound, and the cue alone
-/// would state the opposite one. `is` compares word `k` with a folded word.
+/// would state the opposite one. A form of `ser` after a negation is passed
+/// over too, so that the negation is found (`no es antes de 9.30`). `is`
+/// compares word `k` with a folded word.
 pub fn before_cue_adverbs(at: usize, is: impl Fn(usize, &str) -> bool) -> Option<usize> {
-    (0..at).rev().find(|&k| !(k + 1 == at && is(k, "no") || CUE_ADVERBS.iter().any(|w| is(k, w))))
+    let word = (0..at).rev().find(|&k| !(k + 1 == at && is(k, "no") || CUE_ADVERBS.iter().any(|w| is(k, w))))?;
+    let ser = ["es", "son", "era", "eran", "fue", "fueron", "sera", "seran", "sea", "sean"];
+    let negated = ser.iter().any(|w| is(word, w)) && negated_word(word, &is);
+    Some(if negated { word - 1 } else { word })
+}
+
+/// Whether a negation stands right before word `k`: `no sale`, `nunca es`.
+pub fn negated_word(k: usize, is: impl Fn(usize, &str) -> bool) -> bool {
+    k > 0 && NEGATIONS.iter().any(|w| is(k - 1, w))
 }
 
 fn before_adverbs(c: &Ctx<'_>, at: usize) -> Option<usize> {
@@ -226,7 +236,12 @@ pub fn compares(k: usize, is: impl Fn(usize, &str) -> bool) -> bool {
 /// Whether the words before lexeme `at` negate what starts there: `no a
 /// 15h30`, `nunca antes de 9.30`, `no solo desde 15.30`, `ni hasta 9.30`.
 fn negated(c: &Ctx<'_>, at: usize) -> bool {
-    at.checked_sub(1).is_some_and(|k| c.word(k) == "no" && on_one_line(c, k, at)) || barred(c, at)
+    no_before(c, at) || barred(c, at)
+}
+
+/// Whether a `no` stands right before lexeme `at` on its line.
+fn no_before(c: &Ctx<'_>, at: usize) -> bool {
+    at.checked_sub(1).is_some_and(|k| c.word(k) == "no" && on_one_line(c, k, at))
 }
 
 /// Whether a negation that no cue takes in stands before lexeme `at`: any
@@ -235,6 +250,19 @@ fn barred(c: &Ctx<'_>, at: usize) -> bool {
     before_adverbs(c, at).is_some_and(|k| {
         NEGATIONS.contains(&c.word(k)) && !compares(k, |i, word| c.word(i) == word) && on_one_line(c, k, at)
     })
+}
+
+/// Whether the negation at word `k` leaves the bound after it standing: `no
+/// solo desde el lunes` is from Monday and more besides, `no mucho después
+/// de las 5` is after five. `is` compares word `k` with a folded word.
+pub fn affirms(k: usize, is: impl Fn(usize, &str) -> bool) -> bool {
+    is(k, "no") && ["solo", "solamente", "mucho", "muy"].iter().any(|w| is(k + 1, w))
+}
+
+/// Whether a negation that no cue takes in denies the bound that opens at
+/// lexeme `at`: any of [`barred`] but one that affirms it.
+fn denied(c: &Ctx<'_>, at: usize) -> bool {
+    barred(c, at) && !before_adverbs(c, at).is_some_and(|k| affirms(k, |i, word| c.word(i) == word))
 }
 
 /// The first lexeme of the relation words or the sign before the mention
@@ -267,13 +295,13 @@ fn drops_a_negation(node: &Node, c: &Ctx<'_>) -> bool {
     if matches!(node.dim, RANGE | TRANGE | LRANGE) {
         return false;
     }
-    if sign(c, c.start) && negated(c, c.start) {
+    if sign(c, c.start) && (no_before(c, c.start) || denied(c, c.start)) {
         return true;
     }
     let start = cue_start(c);
     // `a partir de` and `más tarde de` open two words before the time.
     let opens = (start..c.end.min(c.start + 2)).take_while(|&k| cue_word(c, k)).any(|k| relation_word(c, k));
-    opens && barred(c, start) || rests_in_a_barred_bound(node, c)
+    opens && denied(c, start) || rests_in_a_barred_bound(node, c)
 }
 
 /// The most lexemes from a relation word to the last time in its bound
@@ -294,7 +322,7 @@ fn rests_in_a_barred_bound(node: &Node, c: &Ctx<'_>) -> bool {
         let open = k.saturating_sub(usize::from(matches!(c.word(k), "partir" | "tarde")));
         relation_word(c, k)
             && c.nodes_at(open, MODED).any(|bound| bound.end >= node.end)
-            && barred(c, open)
+            && denied(c, open)
             && !(DAYS.contains(&node.dim)
                 && !matches!(node.dim, DTP | PARTD | OF_PART | AMPM)
                 && ends_at(k + 1, c.start))
@@ -304,6 +332,12 @@ fn rests_in_a_barred_bound(node: &Node, c: &Ctx<'_>) -> bool {
 /// Whether only spaces of one line stand between the lexemes `from..=to`.
 fn on_one_line(c: &Ctx<'_>, from: usize, to: usize) -> bool {
     (from..to).all(|i| c.text[c.lexeme(i).end as usize..c.lexeme(i + 1).start as usize].chars().all(horizontal_space))
+}
+
+/// Whether the prose at word `k` is negated on its line (`no sale antes de
+/// 9.30 hoy`): the bound after it would drop the negation.
+fn negated_prose(c: &Ctx<'_>, k: usize) -> bool {
+    negated_word(k, |i, word| c.word(i) == word) && on_one_line(c, k - 1, k)
 }
 
 /// Whether the word before the mention is ordinary prose on the same
@@ -391,7 +425,8 @@ fn signed_length(node: &Node, glued: &Node, c: &Ctx<'_>) -> bool {
     }
     let Some(hour) = glued_hour(c, at) else { return true };
     hour < SCHEDULE_HOUR
-        || before_adverbs(c, open).is_some_and(|noun| lasting(c.word(noun), hour) && on_one_line(c, noun, open))
+        || before_adverbs(c, open)
+            .is_some_and(|k| (lasting(c.word(k), hour) || negated_prose(c, k)) && on_one_line(c, k, open))
 }
 
 /// The hour of the figure with glued minutes at lexeme `at`.
@@ -430,13 +465,19 @@ pub(super) fn refuses(rules: &[Rule], node: &Node, c: &Ctx<'_>) -> bool {
     }
     let start = cue_start(c);
     let cue = |k: usize| relation_word(c, k) || matches!(c.word(k), "cerca" | "alrededor");
-    let cued = (start..c.start).any(cue) && negated(c, start);
-    if (negated(c, c.start) || cued) && (figure("dpoint_dot") || figure("clock_glued_hm")) {
+    let cued = (start..c.start).any(cue);
+    // `no solo desde 15h30` states its bound. A dotted figure is as often no
+    // clock, and stays unread there.
+    let unread = |negated: &dyn Fn(usize) -> bool| negated(c.start) || cued && negated(start);
+    if figure("dpoint_dot") && unread(&|at| negated(c, at))
+        || figure("clock_glued_hm") && unread(&|at| no_before(c, at) || denied(c, at))
+    {
         return true;
     }
     if after_prose(c)
         && in_tree(c, rules, node, "dpoint_dot", &|dot| {
-            !calendar_at(c, dot.end as usize, &DAYS) && !reads_at(c, c.start, &DAYS)
+            before_adverbs(c, c.start).is_some_and(|k| negated_prose(c, k))
+                || !calendar_at(c, dot.end as usize, &DAYS) && !reads_at(c, c.start, &DAYS)
         })
     {
         return true;

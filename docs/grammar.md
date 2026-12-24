@@ -420,7 +420,10 @@ where they choose a reading:
   parts from the relation word (`no siempre antes de 9.30`) leave the
   bound and its time unread, whatever the time is (`nunca antes de
   9:30`, `tampoco después de las 15:30`, `nunca desde el lunes`), since
-  the relation word or the sign alone would state the opposite bound. A
+  the relation word or the sign alone would state the opposite bound, and
+  so does a form of `ser` after them (`no es antes del lunes`). `no solo`,
+  `no mucho` and `no muy` affirm the bound, which reads (`no mucho después
+  de las 5`), but for a dotted figure. A
   day after the clock still reads (`nunca antes de 9:30 hoy`), and so does
   a range from one time to another. A `no` before a sign leaves a document
   the time without a bound (`no > 9:30`). A `no` right
