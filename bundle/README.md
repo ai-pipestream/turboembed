@@ -72,14 +72,20 @@ cargo run -p turbo-bundle -- make bundle/recipes/all-minilm-l6-v2.json upstream/
      built before that script was added to it cannot; build it again and
      pin the new id (docs/npu.md).
    - a HEF for a Hailo device (`produced_by` names `from`, `container` and
-     `inputs`, and may name `compiler_optimization` and `a16`), in the Dataflow
-     Compiler container that `container` pins, by
+     `inputs`, and may name `compiler_optimization`, `a16` and `outliers`), in
+     the Dataflow Compiler container that `container` pins, by
      `bundle/hailo/hef_compile.py`: the export is cut at the
      word-embedding gather and the attention mask, quantized to 8 bits on
      the calibration texts `inputs` names, and compiled for `target` at a
      frame of `fixed_seq` tokens. Layer kinds in `a16` use 16-bit activations
      and weights. The MiniLM Hailo-10H recipe names `ew_add` and
-     `normalization`. `compiler_optimization` `"max"` has the
+     `normalization`. `outliers` `"split"` is for an encoder with a few
+     neurons so loud that an 8-bit range which holds them rounds the
+     others away: it gives them small layers of their own at 16 bits
+     (`bundle/hailo/outliers.py`), and has the residual adds and the
+     normalizations at 16 bits too, so `a16` need not name them. The
+     compile checks that the graph still computes the export's states.
+     `compiler_optimization` `"max"` has the
      compiler search for the fastest allocation of the graph on the
      device instead of the first that fits: the same weights and
      quantization, a HEF that runs faster, and a compile many times
@@ -98,7 +104,8 @@ cargo run -p turbo-bundle -- make bundle/recipes/all-minilm-l6-v2.json upstream/
    whether the two runs gave the same bytes), and the manifest goes through the core's parser before
    it is written. For staged sealing, save the compiler diagnostic beside the HEF
    as `<file>.report.json`. Keep its reported calibration SHA-256, target,
-   sequence length, head count, compiler optimization and `a16` settings.
+   sequence length, head count, compiler optimization, `a16` and `outliers`
+   settings.
    Add `container` with the image name and digest actually used, which must
    match the recipe.
    Add `reproducible` from two builds with the same image, inputs and settings:

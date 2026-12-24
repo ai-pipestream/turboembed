@@ -46,6 +46,9 @@ which has the compiler search for the fastest allocation of the graph on
 the device instead of the first that fits: it takes longer to compile
 (MiniLM at 128 tokens: about 45 minutes on 32 cores, against about 6)
 and changes no weight or quantization, only where the layers run.
+--outliers split takes the few neurons with by far the largest values out of
+the 8-bit ranges they would spoil for the others (outliers.py); the check
+above is then of the graph with them split off.
 
 If the compiler cannot partition the graph into contexts because a
 shared input reaches a layer in an earlier context than the input's own
@@ -69,6 +72,8 @@ from onnx import TensorProto, helper, numpy_helper
 from onnxsim import simplify
 from tokenizers import Tokenizer
 
+import outliers
+
 # The bias for a dropped key: exp(-100) underflows to 0 in the softmax.
 # The hailo backend writes the same value (core/hailo/frames.cpp).
 MASKED = -100.0
@@ -77,9 +82,10 @@ MASKED = -100.0
 # instead of the scores' [heads, seq, seq], and the longest window it takes
 # it at. Dataflow Compiler 5.5.0 places the layer that repeats the row on
 # the Hailo-10H at 128 tokens; at 256 it does not ("Titan defuse for node
-# resize1 has failed"), with BGE-small at 8 or at 16 bits. The Hailo-8's
-# compiler is another major version, not measured with one row.
-ROW_BIAS_MAX_SEQ = {"hailo10h": 128}
+# resize1 has failed"), with BGE-small at 8 or at 16 bits. 3.34.0 places it
+# on the Hailo-8 at 128 tokens, where MiniLM ran 4 to 6% more frames a second
+# with it and gave the same vectors.
+ROW_BIAS_MAX_SEQ = {"hailo10h": 128, "hailo8": 128, "hailo8l": 128}
 
 # The model script. equalization and matmul correction as Hailo's own
 # MiniLM compile uses them, at optimization level 0 with no compression:
@@ -260,12 +266,15 @@ def cut(model, seq, hidden, heads, queries):
 
 
 def frames(tok, table, texts, seq, heads, queries):
-    """Each text's word rows, per-head bias and mask, as the backend makes them."""
+    """Each text's word rows, per-head bias and mask, as the backend makes
+    them (core/hailo/frames.cpp): the positions past the text repeat its first
+    row. A tensor's 8-bit range covers every position, so rows of padding,
+    which the device never gets, would only widen it."""
     rows, bias, masks = [], [], []
     for t in texts:
         e = tok.encode(t)
-        ids = np.array(e.ids)
         m = np.array(e.attention_mask)
+        ids = np.where(m == 1, e.ids, e.ids[0])
         rows.append(table[ids][None].astype(np.float32))
         keys = np.where(m == 1, 0.0, MASKED).astype(np.float32)
         bias.append(np.broadcast_to(keys, (heads, queries, seq)).astype(np.float32))
@@ -325,7 +334,11 @@ def main():
     p.add_argument("--heads", type=int, required=True)
     p.add_argument("--compiler-optimization", choices=["default", "max"], default="default")
     p.add_argument("--a16", default="", help="layer kinds kept at 16 bits, comma-separated: " + ", ".join(A16_KINDS))
+    p.add_argument("--outliers", choices=["keep", "split"], default="keep")
     a = p.parse_args()
+    a16 = [k for k in a.a16.split(",") if k]
+    if any(k not in A16_KINDS for k in a16) or len(set(a16)) != len(a16):
+        sys.exit(f"hef_compile: --a16 {a.a16!r}: distinct layer kinds of {', '.join(A16_KINDS)}")
 
     # The compiler reads USER, which a container run as the caller's uid
     # does not set.
@@ -366,10 +379,11 @@ def main():
         export = onnx.load(source)
     queries = bias_queries(a.target, a.seq)
     cut_model, table = cut(export, a.seq, hidden, a.heads, queries)
+    rows, bias, masks = frames(tok, table, texts, a.seq, a.heads, queries)
+    if a.outliers == "split":
+        cut_model, wide = outliers.split(cut_model, rows, bias)
     cut_path = "/tmp/cut.onnx"
     onnx.save(cut_model, cut_path)
-
-    rows, bias, masks = frames(tok, table, texts, a.seq, a.heads, queries)
     worst = check_cut(source, cut_path, tok, texts, rows, bias, masks)
 
     fmt = {
@@ -380,34 +394,33 @@ def main():
     # query's keys once per head.
     hailo_bias = bias.transpose(0, 2, 1, 3).reshape(len(texts), 1, queries, a.heads * a.seq)
 
-    def build(script):
+    def build(placement):
+        """The HEF, and the model script it was compiled with."""
         runner = ClientRunner(hw_arch=a.target)
         runner.translate_onnx_model(cut_path, "encoder", net_input_format=fmt)
+        script = [line.format(calibset=len(texts)) for line in MODEL_SCRIPT]
+        script += [f"quantization_param({{{k}*}}, precision_mode=a16_w16)" for k in a16]
+        if a.outliers == "split":
+            script += outliers.a16_lines(runner.get_hn_dict()["layers"], wide)
+        script += placement
         runner.load_model_script("\n".join(script) + "\n")
         runner.optimize({"encoder/input_layer1": rows, "encoder/input_layer2": hailo_bias})
-        return runner.compile()
+        return runner.compile(), script
 
-    a16 = [k for k in a.a16.split(",") if k]
-    if any(k not in A16_KINDS for k in a16) or len(set(a16)) != len(a16):
-        sys.exit(f"hef_compile: --a16 {a.a16!r}: distinct layer kinds of {', '.join(A16_KINDS)}")
-    script = [line.format(calibset=len(texts)) for line in MODEL_SCRIPT]
-    script += [f"quantization_param({{{k}*}}, precision_mode=a16_w16)" for k in a16]
-    if a.compiler_optimization == "max":
-        script.append("performance_param(compiler_optimization_level=max)")
+    placement = ["performance_param(compiler_optimization_level=max)"] if a.compiler_optimization == "max" else []
     try:
-        hef = build(script)
+        hef, script = build(placement)
     except Exception as e:  # the SDK raises its own allocator exception types
         if PARTITION_ERROR not in str(e):
             raise
         # The SDK takes no allocation setting once the model is quantized,
         # so the second run starts again from the parse, with the same seed.
         print(f"hef_compile: {PARTITION_ERROR}; compiling again with {CONTEXT_BUCKETS}", file=sys.stderr, flush=True)
-        script.append(CONTEXT_BUCKETS)
         random.seed(SEED)
         np.random.seed(SEED)
         tf.random.set_seed(SEED)
         torch.manual_seed(SEED)
-        hef = build(script)
+        hef, script = build([*placement, CONTEXT_BUCKETS])
     with open(a.out, "wb") as f:
         f.write(hef)
 
@@ -424,6 +437,7 @@ def main():
             f"calibration_sha256={hashlib.sha256(calibration).hexdigest()}",
             f"compiler_optimization={a.compiler_optimization}",
             f"a16={','.join(a16)}",
+            f"outliers={a.outliers}",
             f"calibration_texts={len(texts)}",
             f"cut_max_abs_diff={worst:.3g}",
             f"output={'classifier_input' if states is not None else 'export'}",

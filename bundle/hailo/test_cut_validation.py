@@ -7,11 +7,11 @@ from pathlib import Path
 import numpy as np
 import onnx
 from onnx import TensorProto, helper, numpy_helper
-from tokenizers import Tokenizer, models
+from tokenizers import Tokenizer, models, pre_tokenizers
 
 import onnxruntime as ort
 
-from hef_compile import bias_queries, check_cut, classifier_input, hidden_output
+from hef_compile import MASKED, bias_queries, check_cut, classifier_input, frames, hidden_output
 
 
 def graph(path, values, cut):
@@ -188,20 +188,36 @@ class ClassifierOutput(unittest.TestCase):
         self.assertEqual([t.name for t in kept.graph.initializer], ["encoder.w"])
 
 
+class CalibrationFrames(unittest.TestCase):
+    def test_a_frame_is_what_the_backend_writes(self):
+        # Past its text a frame repeats the first row, never the padding's,
+        # and the bias drops those keys for every head.
+        tok = Tokenizer(models.WordLevel({"[PAD]": 0, "a": 1, "b": 2}, unk_token="[PAD]"))
+        tok.pre_tokenizer = pre_tokenizers.Whitespace()
+        tok.enable_padding(length=5, pad_id=0)
+        table = np.arange(9).reshape(3, 3)
+        rows, bias, masks = frames(tok, table, ["b a", "a a b b a"], 5, 2, 1)
+        np.testing.assert_array_equal(rows, table[[[2, 1, 2, 2, 2], [1, 1, 2, 2, 1]]][:, None])
+        np.testing.assert_array_equal(masks, [[1, 1, 0, 0, 0], [1, 1, 1, 1, 1]])
+        self.assertEqual(bias.shape, (2, 2, 1, 5))
+        for head in range(2):
+            np.testing.assert_array_equal(bias[:, head, 0], [[0, 0, MASKED, MASKED, MASKED], [0, 0, 0, 0, 0]])
+
+
 class BiasQueries(unittest.TestCase):
-    def test_the_hailo10h_takes_one_row_of_keys_up_to_128_tokens(self):
-        for seq in (32, 64, 128):
-            self.assertEqual(bias_queries("hailo10h", seq), 1)
+    def test_a_window_up_to_128_tokens_takes_one_row_of_keys(self):
+        for target in ("hailo10h", "hailo8", "hailo8l"):
+            for seq in (32, 64, 128):
+                self.assertEqual(bias_queries(target, seq), 1)
 
     def test_a_longer_window_takes_the_scores_shape(self):
         # Dataflow Compiler 5.5.0 cannot place the repeat of one row at 256.
-        for seq in (129, 256, 512):
-            self.assertEqual(bias_queries("hailo10h", seq), seq)
-
-    def test_the_other_targets_take_the_scores_shape(self):
-        for target in ("hailo8", "hailo8l"):
-            for seq in (64, 128, 256):
+        for target in ("hailo10h", "hailo8", "hailo8l"):
+            for seq in (129, 256, 512):
                 self.assertEqual(bias_queries(target, seq), seq)
+
+    def test_an_unknown_target_takes_the_scores_shape(self):
+        self.assertEqual(bias_queries("hailo15h", 128), 128)
 
 
 if __name__ == "__main__":

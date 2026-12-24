@@ -239,8 +239,10 @@ fn a_hef_is_compiled_from_the_export_in_a_pinned_container() {
         let mut r: Value = serde_json::from_slice(&fs::read(tiny_recipe(&d)).unwrap()).unwrap();
         let arts = r["manifest"]["artifacts"].as_array_mut().unwrap();
         let hef = arts.iter_mut().find(|a| a["name"] == "hef-hailo10h-s128").unwrap();
-        // Exercise both optional switches independently of the recipe's defaults.
-        hef["produced_by"].as_object_mut().unwrap().remove("a16");
+        // Exercise the optional switches independently of the recipe's defaults.
+        for switch in ["a16", "outliers"] {
+            hef["produced_by"].as_object_mut().unwrap().remove(switch);
+        }
         edit(hef);
         let p = d.join("edited.json");
         fs::write(&p, serde_json::to_vec(&r).unwrap()).unwrap();
@@ -281,6 +283,15 @@ fn a_hef_is_compiled_from_the_export_in_a_pinned_container() {
     .unwrap();
     let hef = c.iter().find(|c| c.name == "hef-hailo10h-s128").unwrap();
     assert_eq!(hef.args[10..], ["--compiler-optimization", "max", "--a16", "ew_add,normalization"]);
+    // outliers "split" is passed on, last.
+    let c = write(&|a| {
+        a["produced_by"].as_object_mut().unwrap().remove("compiler_optimization");
+        a["produced_by"]["a16"] = json!(["ew_add", "normalization"]);
+        a["produced_by"]["outliers"] = json!("split");
+    })
+    .unwrap();
+    let hef = c.iter().find(|c| c.name == "hef-hailo10h-s128").unwrap();
+    assert_eq!(hef.args[10..], ["--a16", "ew_add,normalization", "--outliers", "split"]);
     let refused = |edit: &dyn Fn(&mut Value), says: &str| {
         let e = write(edit).unwrap_err();
         assert!(e.contains(says), "{says}: {e}");
@@ -299,6 +310,8 @@ fn a_hef_is_compiled_from_the_export_in_a_pinned_container() {
     refused(&|a| a["produced_by"]["a16"] = json!(["dense"]), "distinct layer kinds");
     refused(&|a| a["produced_by"]["a16"] = json!(["ew_add", "ew_add"]), "distinct layer kinds");
     refused(&|a| a["produced_by"]["a16"] = json!("ew_add"), "distinct layer kinds");
+    refused(&|a| a["produced_by"]["outliers"] = json!("keep"), "\"split\" or absent");
+    refused(&|a| a["produced_by"]["outliers"] = json!(true), "\"split\" or absent");
     fs::remove_dir_all(d).unwrap();
 }
 

@@ -22,13 +22,13 @@
 //! files or the checkpoint; it loads the HEF, the IR and the safetensors.
 //! In the recipe an F16 file's and an IR's `produced_by` names only
 //! `from`, with optional `calibration` for an embeddings IR. A HEF names `from`,
-//! `container` and `inputs`, and may name `compiler_optimization` and
-//! `a16`, and
-//! the weights' names `upstream` (the checkpoint's upstream path, fetched
-//! and not carried) and may name `dtype`, `container` and `tied_left_out`
-//! (tied aliases the bundle never reads, left out). The rest comes
-//! from the run: what the container reports, the container itself, the
-//! files and settings, and whether a second run gave the same bytes.
+//! `container` and `inputs`, and may name `compiler_optimization`, `a16`
+//! and `outliers`, and the weights' names `upstream` (the checkpoint's
+//! upstream path, fetched and not carried) and may name `dtype`,
+//! `container` and `tied_left_out` (tied aliases the bundle never reads,
+//! left out). The rest comes from the run: what the container reports, the
+//! container itself, the files and settings, and whether a second run gave
+//! the same bytes.
 
 use std::fs;
 use std::path::Path;
@@ -129,7 +129,7 @@ pub fn conversions(recipe: &Recipe) -> Result<Vec<Conversion>> {
         keys.sort_unstable();
         let (hef, weights) = (a["format"] == "FORMAT_HEF", a["format"] == "FORMAT_SAFETENSORS");
         if hef {
-            keys.retain(|k| *k != "compiler_optimization" && *k != "a16");
+            keys.retain(|k| !["compiler_optimization", "a16", "outliers"].contains(k));
         } else if a["format"] == "FORMAT_OPENVINO_IR" && a["graph_input"] == "INPUT_EMBEDDINGS" {
             keys.retain(|k| *k != "calibration");
         } else if weights {
@@ -138,7 +138,7 @@ pub fn conversions(recipe: &Recipe) -> Result<Vec<Conversion>> {
         let (named, names) = if hef {
             (
                 &["container", "from", "inputs"][..],
-                "from, container and inputs, and optionally compiler_optimization and a16",
+                "from, container and inputs, and optionally compiler_optimization, a16 and outliers",
             )
         } else if weights {
             (&["upstream"][..], "upstream, and optionally dtype, container and tied_left_out")
@@ -372,6 +372,9 @@ fn ir_conversion(
 /// instead of the first that fits. `produced_by.a16` lists layer kinds the
 /// compiler keeps at 16-bit activations and weights (`ew_add`,
 /// `normalization`, `layer_normalization`, `softmax`, `matmul`, `conv`).
+/// `produced_by.outliers` "split" gives the few loudest neurons of each
+/// feed-forward block layers of their own, at 16 bits, so that they do not
+/// set the 8-bit ranges of the others (bundle/hailo/outliers.py).
 fn hef_conversion(
     recipe: &Recipe,
     a: &Value,
@@ -433,6 +436,11 @@ fn hef_conversion(
             }
         }
     };
+    let outliers = match pb.get("outliers") {
+        None => None,
+        Some(v) if v == "split" => Some("split"),
+        Some(v) => return Err(refuse(&format!("produced_by.outliers is \"split\" or absent, not {v}"))),
+    };
     let mut args = vec![
         "--tokenizer".into(),
         format!("/bundle/{tokenizer}"),
@@ -450,6 +458,9 @@ fn hef_conversion(
     }
     if let Some(k) = a16 {
         args.extend(["--a16".into(), k]);
+    }
+    if let Some(o) = outliers {
+        args.extend(["--outliers".into(), o.into()]);
     }
     Ok(Conversion {
         name: name.to_owned(),
