@@ -4,7 +4,7 @@
 //! need the chip and the checkpoint.
 //!
 //! ```sh
-//! GLINER_PACKAGE=<package> TURBO_TEST_DEVICE=hailo:0 cargo test --release -p turbo-gliner \
+//! GLINER_PACKAGE=<package> TURBO_TEST_DEVICE=hailo cargo test --release -p turbo-gliner \
 //!     --features turbo/hailo --test hailo -- --ignored --nocapture --test-threads=1
 //! ```
 
@@ -140,10 +140,10 @@ fn a_window_over_the_frame_is_refused() {
     let e = hailo.pack(&words, &s).err().expect("200 words in one window");
     assert_eq!(e, "max_sequence limit exceeded");
     let whole = Manifest::open_package_on(&package(), &EncoderOptions::default()).unwrap();
+    assert!(whole.context_limit() > hailo.context_limit());
     let long = whole.pack(&words, &s).unwrap();
     let e = hailo.states(&long, &s).err().expect("a longer window's ids");
-    println!("{e}");
-    assert!(e.contains(&hailo.context_limit().to_string()), "{e}");
+    assert_eq!(e, "max_sequence limit exceeded");
 }
 
 fn stats(mut ms: Vec<f64>) -> String {

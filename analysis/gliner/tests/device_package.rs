@@ -228,7 +228,7 @@ fn manifest_open_on_runs_encoder_and_recurrent_bilstm_on_device() {
     assert!(external_err.contains("deberta weights SHA-256 mismatch"), "{external_err}");
 }
 
-/// On a Hailo (TURBO_TEST_DEVICE=hailo:0): a package without a HEF, and one
+/// On a Hailo (TURBO_TEST_DEVICE=hailo): a package without a HEF, and one
 /// whose HEFs are for other chips, are refused and run nowhere else. Each
 /// refusal says what every artifact lacks.
 #[test]
@@ -242,7 +242,7 @@ fn a_package_without_a_hef_for_the_chip_is_refused() {
     turbo_bundle::deberta::write_core_bundle(&native.config, &weights, &spm(), source, &pkg).unwrap();
     let refused = || {
         let e = Manifest::open_package_on(&pkg, &o).err().expect("a package with no HEF for this chip");
-        assert_eq!(e.code, turbo::status::BUNDLE_NO_ARTIFACT, "{e:?}");
+        assert_eq!(e.code, turbo::status::UNSUPPORTED_OPTION, "{e:?}");
         println!("{}", e.message);
         e.message
     };

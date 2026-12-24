@@ -36,6 +36,27 @@ fn a_backend_without_the_range_write_is_named() {
     assert_eq!(needs_range_write(other.clone(), "x"), other);
 }
 
+/// A caller that may put a range on every token gets one a token of the
+/// window it runs in, the loaded artifact's when it asks for none: a HEF's
+/// is shorter than its bundle's, and the core refuses ranges past it.
+#[test]
+fn a_range_a_token_follows_the_window() {
+    let mut model: turbo_model_info = unsafe { std::mem::zeroed() };
+    model.task = TURBO_TASK_EMBED;
+    (model.max_batch, model.max_seq) = (1, 64);
+    let ranges = |max_batch, max_seq, max_ranges| {
+        let o = EncoderOptions { max_batch, max_seq, max_ranges, ..Default::default() };
+        let (ranges, desc) = session_desc_for(&model, &o).unwrap();
+        assert_eq!(desc.max_ranges, ranges);
+        ranges
+    };
+    assert_eq!(ranges(0, 0, RANGE_PER_TOKEN), 64);
+    assert_eq!(ranges(3, 0, RANGE_PER_TOKEN), 192);
+    assert_eq!(ranges(2, 32, RANGE_PER_TOKEN), 64);
+    assert_eq!(ranges(2, 32, 5), 5);
+    assert_eq!(ranges(2, 32, 0), 32);
+}
+
 #[test]
 fn zero_stride_rows_are_refused() {
     assert!(std::panic::catch_unwind(|| Rows::new(0, 0)).is_err());
