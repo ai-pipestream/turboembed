@@ -8,6 +8,11 @@
 //! `TURBO_SPLATE913_OUT`, when set, is the directory the JSON record
 //! is written to. Without the bundle variable the receipt says so and
 //! passes, as the other bundle-gated eval tests do.
+//!
+//! `TURBO_SPLATE913_SIZE=full` runs every recorded BEIR set whole
+//! (`scifact`, `nfcorpus`, `arguana`: every document and every scored
+//! test query) and writes `splate-trained-913-full.json`; otherwise the
+//! archived subsets run and the record is `splate-trained-913.json`.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -61,6 +66,54 @@ fn subset_with_distractors(set: &mut LoadedSet, max_docs: usize, max_queries: us
     (rel, dist)
 }
 
+/// A set run whole: every document and every scored query.
+const WHOLE: (usize, usize) = (usize::MAX, usize::MAX);
+
+/// The record file and the sets it holds, each with its document and
+/// query caps: the archived subsets of docs/splate.md 5.1 and 5.2, or,
+/// with `TURBO_SPLATE913_SIZE=full`, the recorded sets whole (5.4).
+fn plan(size: Option<&str>) -> (&'static str, Vec<(&'static str, (usize, usize))>) {
+    match size {
+        Some("full") => {
+            ("splate-trained-913-full.json", vec![("scifact", WHOLE), ("nfcorpus", WHOLE), ("arguana", WHOLE)])
+        }
+        _ => ("splate-trained-913.json", vec![("scifact", (1_500, 100)), ("nfcorpus", (3_633, 100))]),
+    }
+}
+
+#[test]
+fn the_default_plan_is_the_archived_one_and_full_runs_every_set_whole() {
+    let (file, sets) = plan(None);
+    assert_eq!(file, "splate-trained-913.json");
+    assert_eq!(sets, [("scifact", (1_500, 100)), ("nfcorpus", (3_633, 100))]);
+    let (file, sets) = plan(Some("full"));
+    assert_eq!(file, "splate-trained-913-full.json");
+    assert_eq!(sets, [("scifact", WHOLE), ("nfcorpus", WHOLE), ("arguana", WHOLE)]);
+}
+
+#[test]
+fn a_whole_set_keeps_every_document_and_only_the_scored_queries() {
+    use turbo_eval::set::{Doc, Query};
+    let doc = |id: &str| Doc { id: id.into(), title: None, text: id.into() };
+    let query = |id: &str| Query { id: id.into(), text: id.into() };
+    let qrel = |q: &str, d: &str, grade| Qrel { query: q.into(), doc: d.into(), grade };
+    let mut set = LoadedSet {
+        name: "tiny".into(),
+        sha256: String::new(),
+        docs: vec![doc("d1"), doc("d2"), doc("d3")],
+        queries: vec![query("q1"), query("q2"), query("q3")],
+        qrels: Qrels::new(vec![qrel("q1", "d2", 1), qrel("q2", "d3", 2), qrel("q3", "d1", 0)]).unwrap(),
+        spans: None,
+        unplaced: Vec::new(),
+        absent: Vec::new(),
+    };
+    let (rel, dist) = subset_with_distractors(&mut set, WHOLE.0, WHOLE.1);
+    assert_eq!((rel, dist), (2, 1));
+    assert_eq!(set.docs.iter().map(|d| d.id.as_str()).collect::<Vec<_>>(), ["d1", "d2", "d3"]);
+    assert_eq!(set.queries.iter().map(|q| q.id.as_str()).collect::<Vec<_>>(), ["q1", "q2"]);
+    assert_eq!((set.qrels.grade("q1", "d2"), set.qrels.grade("q2", "d3")), (1, 2));
+}
+
 /// Trained four-arm receipt (#913); run explicitly:
 ///
 /// `TURBO_EVAL_CACHE=<cache> TURBO_SPLATE913_BUNDLES=<dir> TURBO_SPLATE913_OUT=<dir> cargo test --locked --release -p turbo-eval --test splate_trained -- --ignored --nocapture`
@@ -100,7 +153,8 @@ fn splate_trained_receipt() {
     let query_cut = SparseOptions { top_k: 24, floor: 0.05 };
     let mut record_sets: Vec<serde_json::Value> = Vec::new();
 
-    for (name, max_docs, max_queries) in [("scifact", 1_500usize, 100usize), ("nfcorpus", 3_633, 100)] {
+    let (record_file, sets) = plan(std::env::var("TURBO_SPLATE913_SIZE").ok().as_deref());
+    for (name, (max_docs, max_queries)) in sets {
         let dir = cache.join(name);
         if !dir.join("corpus.jsonl").is_file() {
             eprintln!("{name}: not in the cache, skipped");
@@ -163,7 +217,7 @@ fn splate_trained_receipt() {
             query_cut: &query_cut,
         };
         let record = receipt::record(&run, record_sets);
-        std::fs::write(dir.join("splate-trained-913.json"), serde_json::to_string_pretty(&record).expect("json"))
+        std::fs::write(dir.join(record_file), serde_json::to_string_pretty(&record).expect("json"))
             .expect("write record");
     }
 }
