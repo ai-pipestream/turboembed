@@ -22,6 +22,7 @@
 use std::sync::{Arc, PoisonError};
 
 use turbo_analysis::{Fnv1a, Key, View};
+use turbo_analysis_embed::RunFailure;
 use turbo_analysis_layers::{Sentences, Subwords, Tokens, Words};
 use turbo_tagger::multi::{Input, word_forms, word_sequences};
 
@@ -38,7 +39,7 @@ impl HeadGroup {
         words: &'a Words,
         sentences: Option<&Sentences>,
         subwords: Option<&Subwords>,
-    ) -> Result<Input<'a>, String> {
+    ) -> Result<Input<'a>, RunFailure> {
         if words.tokens_key.id() != Key::<Tokens>::DEFAULT.id() {
             return Err("the words index another token layer than the one read".into());
         }
@@ -64,7 +65,7 @@ impl HeadGroup {
         seqs: &[Vec<usize>],
         forms: &[Vec<&str>],
         changed: &[usize],
-    ) -> Result<Features, String> {
+    ) -> Result<Features, RunFailure> {
         // The token read's key (the view and its token spans), since the
         // unchanged sequences are its features, then the word forms.
         let (view, (starts, ends)) = (on_tokens.view, on_tokens.tokens.spans.columns());
@@ -99,7 +100,7 @@ impl HeadGroup {
         let mut encoder = self.words.lock();
         encoder.set_taps(self.taps, self.alone);
         let before = encoder.rows();
-        let fresh = encoder.features_pooled(&read, &self.poolings).map_err(|e| e.to_string())?;
+        let fresh = encoder.features_pooled(&read, &self.poolings).map_err(|e| RunFailure::of(&e))?;
         self.rows.fetch_add(encoder.rows() - before, std::sync::atomic::Ordering::Relaxed);
         drop(encoder);
         let features: Vec<Vec<Vec<f32>>> = if self.whole {

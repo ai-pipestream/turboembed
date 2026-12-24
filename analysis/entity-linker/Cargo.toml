@@ -13,9 +13,11 @@ turbo-coref = { path = "../coref" }
 turbo-geo = { path = "../geo" }
 turbo-glossary = { path = "../glossary" }
 turbo-glossary-layers = { path = "../glossary-layers" }
+turbo-keywords = { path = "../keywords" }
 # The fuzzy match policy gating typo and phonetic recovery.
 turbo-matcher = { path = "../matcher" }
 turbo-normalize = { path = "../normalize" }
+turbo-phrase-chunker = { path = "../phrase-chunker" }
 turbo-unicode = { path = "../unicode" }
 turbo-vector-index = { path = "../vector-index" }
 turbo-wordnet = { path = "../wordnet" }

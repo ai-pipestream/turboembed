@@ -256,13 +256,13 @@ where
         self.steps.push(Step::Finish(doc));
         acc
     }
-    fn score(&mut self, packed: &[&PackedInput]) -> Result<Vec<Vec<Candidate>>, String> {
+    fn score(&mut self, packed: &[&PackedInput]) -> Result<Vec<Vec<Candidate>>, RunFailure> {
         self.score_calls += 1;
         self.steps.push(Step::Score(packed.iter().map(|p| p.ids[0]).collect()));
-        (self.score)(packed, &self.poisoned)
+        Ok((self.score)(packed, &self.poisoned)?)
     }
-    fn score_error(&mut self, detail: String) -> String {
-        detail
+    fn score_error(&mut self, failure: RunFailure) -> String {
+        failure.detail
     }
     fn is_poisoned(&self) -> bool {
         self.poisoned.get()

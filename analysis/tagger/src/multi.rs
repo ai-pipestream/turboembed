@@ -415,8 +415,8 @@ impl<W: Outputs> MultiTask<W> {
         let Some(boundary) = boundary else {
             let seqs = HeadRunner::sequences(view, tokens, sentences)?;
             let mut words = self.words.lock().unwrap_or_else(PoisonError::into_inner);
-            let (taps, features) =
-                (words.taps(), words.token_features_pooled(view, tokens, &seqs, subwords, &self.poolings)?);
+            let read = words.token_features_pooled(view, tokens, &seqs, subwords, &self.poolings);
+            let (taps, features) = (words.taps(), read.map_err(|failure| failure.detail)?);
             drop(words);
             let input = Input {
                 language: self.language.as_deref(),
@@ -428,7 +428,9 @@ impl<W: Outputs> MultiTask<W> {
         let whole_seqs = HeadRunner::sequences(view, &all, None)?;
         let mut words = self.words.lock().unwrap_or_else(PoisonError::into_inner);
         let (hidden, taps) = (words.hidden(), words.taps());
-        let whole_features = words.token_features_pooled(view, &all, &whole_seqs, subwords, &self.poolings)?;
+        let whole_features = words
+            .token_features_pooled(view, &all, &whole_seqs, subwords, &self.poolings)
+            .map_err(|failure| failure.detail)?;
         drop(words);
         let whole_forms = forms_of(view, &all, &whole_seqs);
         let p = pooling_of(&self.poolings, boundary.spec().word_pooling)?;

@@ -11,3 +11,15 @@ export function analyzeModels(served: BundleCapabilities[], required: string[]):
     return !required.includes("embed.sparse") || model.sparseEmbeddings !== false;
   }).map(model => model.name);
 }
+
+/**
+ * Output formats whose `requiredLayers` are all present on the active
+ * document, or every listed format before a document has been analyzed.
+ */
+export function analyzeFormats<T extends { requiredLayers: string[] }>(
+  formats: T[],
+  present: ReadonlySet<string> | null,
+): T[] {
+  if (!present) return formats;
+  return formats.filter((f) => f.requiredLayers.every((layer) => present.has(layer)));
+}

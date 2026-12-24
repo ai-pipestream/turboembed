@@ -34,7 +34,7 @@ use turbo::status::{Error, INVALID_ARGUMENT, Result};
 use turbo::tokenizer::{Encode, Tokenizer};
 use turbo::turbo_token_range;
 use turbo_analysis::{Execution, Ix, Layer as _, View};
-use turbo_analysis_embed::{Encoder, EncoderOptions, Rows};
+use turbo_analysis_embed::{Encoder, EncoderOptions, Rows, RunFailure};
 use turbo_analysis_layers::{Subwords, Tokens};
 
 pub use crate::words_taps::TapLimits;
@@ -198,13 +198,15 @@ impl WordEncoder {
         subwords: Option<&Subwords>,
         pooling: WordPooling,
     ) -> std::result::Result<Vec<Vec<f32>>, String> {
-        let mut out = self.token_features_pooled(view, tokens, sequences, subwords, &[pooling])?;
+        let mut out =
+            self.token_features_pooled(view, tokens, sequences, subwords, &[pooling]).map_err(|f| f.detail)?;
         Ok(out.pop().expect("one pooling"))
     }
 
     /// As [`token_features`](Self::token_features), the features of every
     /// pooling in `poolings` from one read of each window: `out[p]` is
-    /// `poolings[p]`'s.
+    /// `poolings[p]`'s. The failure says whether the encoder's ask for a
+    /// session was only refused for now.
     pub fn token_features_pooled(
         &mut self,
         view: &View,
@@ -212,7 +214,7 @@ impl WordEncoder {
         sequences: &[Vec<usize>],
         subwords: Option<&Subwords>,
         poolings: &[WordPooling],
-    ) -> std::result::Result<Vec<Vec<Vec<f32>>>, String> {
+    ) -> std::result::Result<Vec<Vec<Vec<f32>>>, RunFailure> {
         let sub = match subwords {
             Some(s) if self.reads(view, s, tokens)? => Some(s),
             _ => None,
@@ -232,7 +234,7 @@ impl WordEncoder {
             }
             pieces.push(words);
         }
-        self.features_of(&pieces, poolings).map(|raw| self.pack(raw, poolings.len())).map_err(|e| e.to_string())
+        self.features_of(&pieces, poolings).map(|raw| self.pack(raw, poolings.len())).map_err(|e| RunFailure::of(&e))
     }
 
     /// Configures `(taps, alone)` for the next feature extraction call.

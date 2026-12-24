@@ -124,7 +124,8 @@ impl Index {
     /// `title`, and `description`, structured filters, facet aggregation
     /// across the full unpaged result set, and `offset`/`limit` paging.
     pub fn search(&self, query: &SearchQuery) -> SearchResults<'_> {
-        let candidates = revisions::select_revisions(self.list(), query.all_revisions);
+        let pool = if query.all_revisions { self.all_revisions() } else { self.latest() };
+        let candidates = revisions::select_revisions(pool, query.all_revisions);
         let terms = query_terms(&query.text);
         let joined = terms.join(" ");
 
@@ -134,7 +135,11 @@ impl Index {
             .filter_map(|a| score_entry(a, &terms, &joined).map(|rank| (rank, a)))
             .collect();
 
-        scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.id.cmp(&b.1.id)));
+        scored.sort_by(|a, b| {
+            b.0.cmp(&a.0)
+                .then_with(|| a.1.id.cmp(&b.1.id))
+                .then_with(|| a.1.active_revision().map(|r| r.date).cmp(&b.1.active_revision().map(|r| r.date)))
+        });
         let matched: Vec<&Artifact> = scored.into_iter().map(|(_, a)| a).collect();
         let total = matched.len();
         let facets = SearchFacets::of(&matched);
@@ -196,7 +201,12 @@ fn score_entry(a: &Artifact, terms: &[String], joined_query: &str) -> Option<Mat
     }
     let id = fold_text(a.id.as_str());
     let title = fold_text(&a.effective_title());
-    let desc = fold_text(&a.effective_description());
+    let mut raw_desc = a.effective_description().into_owned();
+    if let Some(rev) = a.active_revision() {
+        raw_desc.push(' ');
+        raw_desc.push_str(&rev.reason);
+    }
+    let desc = fold_text(&raw_desc);
 
     let mut all_in_id = true;
     let mut all_in_title = true;

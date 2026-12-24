@@ -14,8 +14,8 @@ use std::str::FromStr;
 use crate::digest::{Sha256, Sha512};
 use crate::error::{Check, ZooError};
 use crate::index::{
-    Artifact, ArtifactId, Bundle, Component, File, Format, Index, Kind, Language, MANIFEST, ModelType, RelPath, Task,
-    TrainingData, Url,
+    Artifact, ArtifactId, Bundle, Component, File, Format, Index, Kind, Language, MANIFEST, ModelType, RelPath,
+    Revision, RevisionDate, Revisions, Task, TrainingData, Url,
 };
 use crate::licence::Licence;
 
@@ -181,14 +181,16 @@ pub fn bundle(dir: &Path, spec: BundleImport) -> Result<Artifact, ZooError> {
         origin: d.origin,
         bundle: Some(record),
         files,
+        revisions: Revisions::default(),
     };
     described(artifact, Some(&manifest_bytes))
 }
 
-/// The index text `index` with `entry` added last, or in the place of
-/// the entry of the same id, in the canonical form. Every other entry is
-/// carried over, one the zoo refuses and does not list among them, and
-/// the result is held to every rule of the index.
+/// The index text `index` with `entry` added last, or replacing an entry
+/// of the same id when no published file digest or bundle record changes
+/// in place, in the canonical form. Every other entry is carried over, one
+/// the zoo refuses and does not list among them, and the result is held to
+/// every schema and immutability rule of the index.
 pub fn add_to(index: &[u8], entry: Artifact) -> Result<String, ZooError> {
     let mut artifacts = Index::written(index)?;
     match artifacts.iter_mut().find(|a| a.id == entry.id) {
@@ -197,6 +199,61 @@ pub fn add_to(index: &[u8], entry: Artifact) -> Result<String, ZooError> {
     }
     let written = Index::to_canonical_json(&artifacts);
     Index::parse(written.as_bytes())?;
+    Index::check_immutable_bytes(index, written.as_bytes())?;
+    Ok(written)
+}
+
+/// Appends `entry`'s files (and updated bundle metadata, if any) as a new
+/// chronological [`Revision`] (`date`, `reason`) on the existing entry of
+/// `entry.id` in `index`, keeping the original files and all earlier
+/// revisions unchanged.
+pub fn add_revision_to(
+    index: &[u8],
+    entry: Artifact,
+    date: RevisionDate,
+    reason: impl Into<String>,
+) -> Result<String, ZooError> {
+    let mut artifacts = Index::written(index)?;
+    let Some(held) = artifacts.iter_mut().find(|a| a.id == entry.id) else {
+        return Err(ZooError::NotFound(entry.id.to_string()));
+    };
+    if held.model_type != entry.model_type || held.kind != entry.kind || held.format != entry.format {
+        return Err(ZooError::Import {
+            id: entry.id,
+            message: format!(
+                "revision {date} changes model type, kind or format ({}/{}/{} to {}/{}/{}); publish a new artifact id",
+                held.model_type, held.kind, held.format, entry.model_type, entry.kind, entry.format
+            ),
+        });
+    }
+    if held.license != entry.license
+        || held.license_terms != entry.license_terms
+        || held.trained_on != entry.trained_on
+        || held.class != entry.class
+        || held.attribution != entry.attribution
+        || held.origin != entry.origin
+    {
+        return Err(ZooError::Import {
+            id: entry.id,
+            message: format!(
+                "revision {date} changes licence, training data, class, attribution or origin; \
+                 publish a new artifact id or match the published provenance"
+            ),
+        });
+    }
+    if held.component != entry.component || held.language != entry.language {
+        return Err(ZooError::Import {
+            id: entry.id,
+            message: format!(
+                "revision {date} changes component or language; publish a new artifact id or match the published entry"
+            ),
+        });
+    }
+    let bundle_override = (entry.bundle != held.bundle).then_some(entry.bundle).flatten();
+    held.revisions.push(Revision { date, reason: reason.into(), bundle: bundle_override, files: entry.files });
+    let written = Index::to_canonical_json(&artifacts);
+    Index::parse(written.as_bytes())?;
+    Index::check_immutable_bytes(index, written.as_bytes())?;
     Ok(written)
 }
 

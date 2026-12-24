@@ -83,3 +83,20 @@ fn a_decade_that_ends_by_the_start_and_the_other_ranges_keep_their_reading() {
     }
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
 }
+
+/// The decade named from now (`this decade`) and a decade still to come
+/// hold the start the same way: the range ends with that decade.
+#[test]
+fn this_decade_and_a_future_decade_that_hold_the_start_end_the_range() {
+    let mut wrong = Vec::new();
+    for lang in ["en", "es", "nl"] {
+        wrong.extend(misses(lang, &[("from 2024 to this decade", 2024, 2030), ("from 2085 to the 80s", 2085, 2090)]));
+    }
+    for lang in ["en", "es"] {
+        let cases: &[Case] =
+            &[("desde 2024 hasta esta década", 2024, 2030), ("desde 2085 hasta los años 80", 2085, 2090)];
+        wrong.extend(misses(lang, cases));
+    }
+    wrong.extend(misses("nl", &[("van 2024 tot dit decennium", 2024, 2030), ("van 2085 tot de jaren 80", 2085, 2090)]));
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
