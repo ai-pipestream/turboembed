@@ -132,15 +132,16 @@ const stale = new WeakMap<HTMLElement, () => void>();
  * new graph, the answer gets one line over it that says so. The line
  * goes with the block's next run, which draws a new answer.
  */
-export function staleWhenKept(box: HTMLElement, name: string, drawn: HTMLElement): void {
+export function staleWhenKept(box: HTMLElement, name: string, drawn: HTMLElement, saved: Uint8Array): void {
   stale.get(box)?.();
-  stale.set(
-    box,
-    watchDesk(name, () => {
-      if (!box.contains(drawn) || box.querySelector(":scope > .turbo-stale")) return;
-      box.prepend(el("p", { class: "turbo-stale", role: "note", text: STALE }));
-    }),
-  );
+  const warn = (): void => {
+    if (!box.contains(drawn) || box.querySelector(":scope > .turbo-stale")) return;
+    box.prepend(el("p", { class: "turbo-stale", role: "note", text: STALE }));
+  };
+  // Each save makes a fresh copy. The first block may have saved a
+  // new graph while the call was in flight, before we began watching.
+  if (kept(name) !== saved) warn();
+  stale.set(box, watchDesk(name, warn));
 }
 
 /** The outcome of a refusal: the server's own words, without their code. */
@@ -185,7 +186,7 @@ export const roundtrip = recipe<DocumentGraphRequest, DocumentGraphResponse>({
     const s = storyOf(request, outcome);
     const fig = figure(s);
     box.replaceChildren(fig);
-    staleWhenKept(box, graphName(settings), fig);
+    staleWhenKept(box, graphName(settings), fig, made.get(request)?.saved ?? request.graph);
     return statusOf(s);
   },
 });

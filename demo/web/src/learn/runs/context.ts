@@ -86,7 +86,7 @@ export const context = recipe<DocumentWindowRequest, DocumentWindowResponse>({
     const some = doc.passages.length > 0;
     const drawn = some ? figure(doc) : el("p", { class: "turbo-note", text: NOTHING });
     box.replaceChildren(some ? el("p", { class: "turbo-note turbo-where", text: contextNote(doc, want.model, where(ctx.served, want.model)) }) : "", drawn);
-    staleWhenKept(box, want.graph, drawn);
+    staleWhenKept(box, want.graph, drawn, request.graph);
   },
 });
 

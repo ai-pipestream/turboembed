@@ -742,3 +742,20 @@ test("at 390 px the lens keeps a layer's name under its own cells: wherever the 
     assert.ok(named >= 2, `the lens named the last layer ${named} times`);
   });
 });
+
+test("a graph replaced during a call marks the late answer as stale", async () => {
+  await onLesson({ width: 1280, height: 900, reducedMotion: "reduce" }, async (page, { graph, roundtrip, export: exp }) => {
+    await run(graph);
+    for (const [method, block] of [[ROUNDTRIP, roundtrip], [FORMAT, exp]] as const) {
+      await page.route("**/" + method, async (route) => {
+        await boxes(graph).fill(method === ROUNDTRIP ? "Fogg left London." : "Fogg reached Suez.");
+        await run(graph);
+        await route.continue();
+      }, { times: 1 });
+      await press(block);
+      assert.deepEqual(await block.locator(".turbo-stale").allTextContents(), [STALE]);
+      await press(block);
+      assert.equal(await block.locator(".turbo-stale").count(), 0);
+    }
+  });
+});

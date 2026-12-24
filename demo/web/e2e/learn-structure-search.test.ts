@@ -359,3 +359,19 @@ test("on a phone the list and its context stay inside the block, and a tapped pa
     assert.equal(seen.size, 1, [...seen].join(" | "));
   });
 });
+
+test("a graph replaced during a search marks the late ranking as stale", { skip: !BUNDLES }, async () => {
+  await lesson(DESK, async (page, { blocks, context }) => {
+    await run(blocks);
+    await page.route("**/InspectDocumentWindow", async (route) => {
+      await boxes(blocks).fill("# Tea\n\nThe Mad Hatter's party.");
+      await run(blocks);
+      await route.continue();
+    }, { times: 1 });
+    await run(context);
+    assert.match(await noteOf(context), /^14 passages /);
+    assert.equal(await context.locator(".turbo-stale").count(), 1);
+    await run(context);
+    assert.equal(await context.locator(".turbo-stale").count(), 0);
+  });
+});

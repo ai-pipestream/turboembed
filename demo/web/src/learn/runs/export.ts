@@ -238,6 +238,6 @@ export const exportRun = recipe<FormatDocumentRequest, FormatDocumentResponse>({
       fitting ? formatsTable(formatRows(fitting), answer.formatId) : el("p", { class: "turbo-note", text: "The server did not list its formats." }),
     );
     box.replaceChildren(drawn);
-    if (named.has(request)) staleWhenKept(box, graph, drawn);
+    if (named.has(request)) staleWhenKept(box, graph, drawn, request.graph);
   },
 });

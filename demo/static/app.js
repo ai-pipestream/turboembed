@@ -20763,15 +20763,14 @@ function roundtripRequest(settings, ctx) {
   return request;
 }
 var stale2 = /* @__PURE__ */ new WeakMap();
-function staleWhenKept(box6, name, drawn2) {
+function staleWhenKept(box6, name, drawn2, saved) {
   stale2.get(box6)?.();
-  stale2.set(
-    box6,
-    watch3(name, () => {
-      if (!box6.contains(drawn2) || box6.querySelector(":scope > .turbo-stale")) return;
-      box6.prepend(el("p", { class: "turbo-stale", role: "note", text: STALE }));
-    })
-  );
+  const warn = () => {
+    if (!box6.contains(drawn2) || box6.querySelector(":scope > .turbo-stale")) return;
+    box6.prepend(el("p", { class: "turbo-stale", role: "note", text: STALE }));
+  };
+  if (kept3(name) !== saved) warn();
+  stale2.set(box6, watch3(name, warn));
 }
 function refusalOf(e) {
   if (!(e instanceof ConnectError) || e.code !== Code.InvalidArgument) return null;
@@ -20810,7 +20809,7 @@ var roundtrip = recipe({
     const s2 = storyOf(request, outcome);
     const fig = figure5(s2);
     box6.replaceChildren(fig);
-    staleWhenKept(box6, graphName(settings), fig);
+    staleWhenKept(box6, graphName(settings), fig, made2.get(request)?.saved ?? request.graph);
     return statusOf2(s2);
   }
 });
@@ -20906,7 +20905,7 @@ var context = recipe({
     const some3 = doc2.passages.length > 0;
     const drawn2 = some3 ? figure6(doc2) : el("p", { class: "turbo-note", text: NOTHING });
     box6.replaceChildren(some3 ? el("p", { class: "turbo-note turbo-where", text: contextNote(doc2, want.model, where(ctx.served, want.model)) }) : "", drawn2);
-    staleWhenKept(box6, want.graph, drawn2);
+    staleWhenKept(box6, want.graph, drawn2, request.graph);
   }
 });
 var figures4 = 0;
@@ -22354,7 +22353,7 @@ var exportRun = recipe({
       fitting ? formatsTable(formatRows(fitting), answer3.formatId) : el("p", { class: "turbo-note", text: "The server did not list its formats." })
     );
     box6.replaceChildren(drawn2);
-    if (named2.has(request)) staleWhenKept(box6, graph2, drawn2);
+    if (named2.has(request)) staleWhenKept(box6, graph2, drawn2, request.graph);
   }
 });
 
