@@ -209,13 +209,16 @@ pub(super) fn settle(src: &str, filters: &mut [QueryFilter], offsets: &[Offset])
         // `this day a year ago`, `the same date a year ago`: the words
         // before the offset point at one day. A day word alone is a
         // noun of the search (`release date 2 years ago`).
+        // One word that stresses the day may stand in between (`this
+        // very day a year ago`).
         let mut back = src[..span.start as usize].split_whitespace().rev().map(|w| w.to_lowercase());
-        let named = back.next().is_some_and(|w| {
+        let day_word = back.next().is_some_and(|w| {
             matches!(
-                compose_es_accents(w.trim_end_matches(',')).as_ref(),
+                compose_es_accents(w.trim_end_matches(|c: char| !c.is_alphanumeric())).as_ref(),
                 "day" | "date" | "time" | "día" | "dia" | "fecha" | "dag" | "datum"
             )
-        }) && back.next().is_some_and(|w| {
+        });
+        let pointing = |w: &String| {
             matches!(
                 w.as_str(),
                 "this"
@@ -234,7 +237,11 @@ pub(super) fn settle(src: &str, filters: &mut [QueryFilter], offsets: &[Offset])
                     | "dezelfde"
                     | "hetzelfde"
             )
-        });
+        };
+        let first = back.next();
+        let stressed = first.as_deref().is_some_and(|w| matches!(w, "very" | "exact" | "precise" | "particular"));
+        let named = day_word
+            && (first.as_ref().is_some_and(pointing) || stressed && back.next().as_ref().is_some_and(pointing));
         let keeps_day = before || after || named;
         let value = if keeps_day { TemporalValue::Day(offset.day) } else { offset.period };
         let (start, end, grain) = resolve_temporal_value_range(value);

@@ -1261,8 +1261,9 @@ where they choose a reading:
   and `a month ago at 5pm` are the day and the clock, as are `at 5pm a
   month ago` and `a month ago, at 5pm`. A length is no such time (`calls
   over 30 minutes 3 weeks ago` is that week). An offset after `this`,
-  `that` or `same` and `day`, `date` or `time` is the day too (`this day
-  a year ago` is 2025-07-14; `release date 2 years ago` is 2024). After
+  `that` or `same` and `day`, `date` or `time` is the day too, with `very`, `exact`, `precise` or `particular` in
+  between if written (`this day a year ago` and `this very day a year
+  ago` are 2025-07-14; `release date 2 years ago` is 2024). After
   `from` the
   offset keeps its period (`logs from 3 weeks ago` is that week). The
   document grammar marks the day the offset lands on in every case.
