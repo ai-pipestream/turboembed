@@ -8,6 +8,7 @@
 // `flow` lays the cells out in lines from their widths. Nothing here
 // touches a page.
 
+import { spanDecoder } from "./units.js";
 import { combining, DOTTED, labelled, labelOf, white } from "./charnames.js";
 import type { Edit, Span } from "./views.js";
 
@@ -29,7 +30,6 @@ export interface Cell {
 export type Row = (Cell | null)[];
 
 const enc = new TextEncoder();
-const dec = new TextDecoder();
 /** What is drawn apart from the character it belongs to: an accent of its own, a voicing mark, the letters of a Korean syllable. */
 const APART = /[\u0300-\u036f\u3099\u309a\u1100-\u11ff]/;
 
@@ -76,7 +76,7 @@ function splitAt(rows: readonly Row[], k: number, cuts: readonly number[]): Row[
     const ends = [...new Set(inside), cell.end].sort((a, b) => a - b);
     let from = cell.start;
     ends.forEach((to, n) => {
-      const part: Cell = { text: dec.decode(bytes.subarray(from - cell.start, to - cell.start)), start: from, end: to, edit: cell.edit };
+      const part: Cell = { text: spanDecoder.decode(bytes.subarray(from - cell.start, to - cell.start)), start: from, end: to, edit: cell.edit };
       out.push(n === 0 ? [...row.slice(0, k), part] : [...row.slice(0, k).map(() => null), part]);
       from = to;
     });
@@ -119,7 +119,7 @@ export function rowsOf(views: readonly Made[]): Row[] {
     };
     edits.forEach((e, n) => {
       copy(e.parent.start);
-      const now = cellsOf(dec.decode(bytes.subarray(e.child.start, e.child.end)), e.child.start, n);
+      const now = cellsOf(spanDecoder.decode(bytes.subarray(e.child.start, e.child.end)), e.child.start, n);
       for (; i < before.length; i++) {
         const c = before[i][k - 1];
         if (c && c.start >= e.parent.end) break;

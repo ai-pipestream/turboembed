@@ -428,3 +428,12 @@ test("the lesson's two commands and the two the blocks show, typed into a shell,
     await stack.close();
   }
 });
+
+test("U+FEFF stays in the source view and the edit that deletes it", async () => {
+  await onLesson(async (_page, { telegram }) => {
+    const result = await ran(telegram, { text: "\\u{FEFF}🚢 Fogg", queries: ["Fogg"], steps: [INVISIBLE] });
+    assert.deepEqual(result.texts, ["\ufeff🚢 Fogg", "🚢 Fogg"]);
+    assert.deepEqual(result.bytes.get("Fogg"), ["5..9", "8..12"]);
+    assert.match(result.edits[0][2], /U\+FEFF/);
+  });
+});

@@ -107,16 +107,16 @@ function varint64read() {
   }
   throw new Error("invalid varint");
 }
-function int64FromString(dec7) {
-  const minus = dec7[0] === "-";
+function int64FromString(dec5) {
+  const minus = dec5[0] === "-";
   if (minus) {
-    dec7 = dec7.slice(1);
+    dec5 = dec5.slice(1);
   }
   const base2 = 1e6;
   let lowBits = 0;
   let highBits = 0;
   function add1e6digit(begin, end) {
-    const digit1e6 = Number(dec7.slice(begin, end));
+    const digit1e6 = Number(dec5.slice(begin, end));
     highBits *= base2;
     lowBits = lowBits * base2 + digit1e6;
     if (lowBits >= TWO_PWR_32_DBL) {
@@ -12332,12 +12332,12 @@ function pieces2(text, chunkStart, matches2) {
   const bytes4 = new TextEncoder().encode(text);
   const inside4 = matches2.map((m) => ({ ...m, start: boundary(bytes4, m.start - chunkStart), end: boundary(bytes4, m.end - chunkStart) })).filter((m, i) => matches2[i].start >= chunkStart && matches2[i].end - chunkStart <= bytes4.length && m.end > m.start && !(m.start === 0 && m.end === bytes4.length));
   const cuts2 = [.../* @__PURE__ */ new Set([0, bytes4.length, ...inside4.flatMap((m) => [m.start, m.end])])].sort((a2, b) => a2 - b);
-  const dec7 = new TextDecoder();
+  const dec5 = new TextDecoder();
   const out = [];
   for (let i = 0; i + 1 < cuts2.length; i++) {
     const [a2, b] = [cuts2[i], cuts2[i + 1]];
     const on = inside4.filter((m) => m.start <= a2 && m.end >= b);
-    const piece2 = { text: dec7.decode(bytes4.subarray(a2, b)), sources: [...new Set(on.map((m) => m.source))], labels: [...new Set(on.map((m) => m.label).filter(Boolean))] };
+    const piece2 = { text: dec5.decode(bytes4.subarray(a2, b)), sources: [...new Set(on.map((m) => m.source))], labels: [...new Set(on.map((m) => m.label).filter(Boolean))] };
     const last4 = out[out.length - 1];
     if (last4 && !last4.sources.length && !piece2.sources.length) last4.text += piece2.text;
     else out.push(piece2);
@@ -12690,11 +12690,11 @@ async function answer2(model4, question, context2) {
   const scores = output(r, "scores");
   const probs = output(r, "probabilities");
   const bytes4 = utf8.encode(context2);
-  const dec7 = new TextDecoder();
+  const dec5 = new TextDecoder();
   const rows5 = [];
   for (let i = 0; i < spans.shape[0]; i++) {
     const [s2, e] = [spans.dv.getInt32(i * 8, true), spans.dv.getInt32(i * 8 + 4, true)];
-    rows5.push([String(i + 1), el("span", { class: "quote", text: dec7.decode(bytes4.subarray(s2, e)) }), `${s2}..${e}`, scores.dv.getFloat64(i * 8, true).toFixed(3), probs.dv.getFloat64(i * 8, true).toFixed(4)]);
+    rows5.push([String(i + 1), el("span", { class: "quote", text: dec5.decode(bytes4.subarray(s2, e)) }), `${s2}..${e}`, scores.dv.getFloat64(i * 8, true).toFixed(3), probs.dv.getFloat64(i * 8, true).toFixed(4)]);
   }
   const p = r.parameters;
   const abstained = p.abstained?.parameterChoice.case === "boolParam" && p.abstained.parameterChoice.value;
@@ -27678,7 +27678,6 @@ function pieces3(marks2, words4) {
 
 // demo/web/src/viz/normtext.ts
 var enc3 = new TextEncoder();
-var dec3 = new TextDecoder();
 var APART2 = /[\u0300-\u036f\u3099\u309a\u1100-\u11ff]/;
 var segments;
 function charsOf(text) {
@@ -27711,7 +27710,7 @@ function splitAt(rows5, k, cuts2) {
     const ends = [...new Set(inside4), cell.end].sort((a2, b) => a2 - b);
     let from2 = cell.start;
     ends.forEach((to2, n3) => {
-      const part6 = { text: dec3.decode(bytes4.subarray(from2 - cell.start, to2 - cell.start)), start: from2, end: to2, edit: cell.edit };
+      const part6 = { text: spanDecoder.decode(bytes4.subarray(from2 - cell.start, to2 - cell.start)), start: from2, end: to2, edit: cell.edit };
       out.push(n3 === 0 ? [...row3.slice(0, k), part6] : [...row3.slice(0, k).map(() => null), part6]);
       from2 = to2;
     });
@@ -27740,7 +27739,7 @@ function rowsOf5(views2) {
     };
     edits2.forEach((e, n3) => {
       copy2(e.parent.start);
-      const now = cellsOf2(dec3.decode(bytes4.subarray(e.child.start, e.child.end)), e.child.start, n3);
+      const now = cellsOf2(spanDecoder.decode(bytes4.subarray(e.child.start, e.child.end)), e.child.start, n3);
       for (; i < before2.length; i++) {
         const c = before2[i][k - 1];
         if (c && c.start >= e.parent.end) break;
@@ -27837,7 +27836,7 @@ var ROWS3 = ["sentences", "words", "pieces"];
 var MARKS = /* @__PURE__ */ new Set([".", "!", "?", "\u2026", "\u3002", "\uFF01", "\uFF1F"]);
 var CLOSERS = /* @__PURE__ */ new Set(['"', "'", "\u201D", "\u2019", ")", "]", "\xBB"]);
 var enc4 = new TextEncoder();
-var dec4 = new TextDecoder();
+var dec3 = new TextDecoder();
 var space2 = (ch) => /\s/u.test(ch);
 var plural5 = (k, one3, many2) => `${k} ${k === 1 ? one3 : many2}`;
 var ISOLATE = { open: "\u2068", close: "\u2069" };
@@ -27881,7 +27880,7 @@ function factsOf2(doc2) {
   return {
     c,
     bytes: bytes4,
-    textOf: (s2) => dec4.decode(bytes4.subarray(s2.start, s2.end)),
+    textOf: (s2) => dec3.decode(bytes4.subarray(s2.start, s2.end)),
     sentenceCells: doc2.sentences.map((s2) => cellsOf3(c, s2)),
     wordCells: doc2.words.map((w) => cellsOf3(c, w.span)),
     pieceCells,
@@ -28195,7 +28194,6 @@ function linesByCells(cols, breaks, perLine) {
 
 // demo/web/src/viz/normstory.ts
 var enc5 = new TextEncoder();
-var dec5 = new TextDecoder();
 var bytesOf4 = (text) => enc5.encode(text).length;
 var plural6 = (n3, one3, many2) => `${n3} ${n3 === 1 ? one3 : many2}`;
 function hitsOf(text, query) {
@@ -28300,7 +28298,7 @@ function standings(doc2, frame2) {
 function editRows(doc2) {
   const chain = chainOf2(doc2.views);
   const texts3 = doc2.views.map((v) => enc5.encode(v.text));
-  const textAt2 = (view, s2) => dec5.decode(texts3[view].subarray(s2.start, s2.end));
+  const textAt2 = (view, s2) => spanDecoder.decode(texts3[view].subarray(s2.start, s2.end));
   return doc2.views.slice(1).flatMap(
     (v, k) => v.edits.map((e, index) => {
       const sent5 = mapSpan(chain, k, 0, e.parent);
@@ -28442,12 +28440,11 @@ function normRequest(text, steps2) {
   return create(AnalyzePipelineRequestSchema, { docId: "lesson", text, steps: [...steps2], typedResult: { view: steps2.length, offsets: 0 /* UTF8 */ } });
 }
 function viewTexts(graph2) {
-  const utf82 = new TextDecoder();
   const views2 = walkGraph(graph2).parts?.find((p) => p.name === "views")?.parts ?? [];
   return views2.map((v, k) => {
     const text = v.parts?.find((p) => p.name === "text");
     if (!text || text.len < 5) throw new Error(`the answer's graph has no text for view ${k}`);
-    return utf82.decode(graph2.subarray(text.at + 5, text.at + text.len));
+    return spanDecoder.decode(graph2.subarray(text.at + 5, text.at + text.len));
   });
 }
 function normalizedOf(event2, steps2) {
@@ -34581,7 +34578,7 @@ init_dom();
 var TRAVEL_MS = 600;
 var STAGGER_MS = 60;
 var enc7 = new TextEncoder();
-var dec6 = new TextDecoder();
+var dec4 = new TextDecoder();
 var ease5 = (t) => t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
 function strokes(kind, x0, x1, y) {
   if (!(x1 > x0)) return [];
@@ -34626,7 +34623,7 @@ var figures15 = 0;
 function ledger(doc2, mentions) {
   const id = `vl-${++figures15}`;
   const bytes4 = enc7.encode(doc2.text);
-  const cut4 = (a2, b) => dec6.decode(bytes4.subarray(a2, b));
+  const cut4 = (a2, b) => dec4.decode(bytes4.subarray(a2, b));
   const pieces5 = /* @__PURE__ */ new Map();
   const numberEls = [];
   const text = el("div", { class: "vl-text" });

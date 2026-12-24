@@ -4,6 +4,7 @@
 // edits, and the text of the one view it was asked for. The document
 // graph beside it has the text of all of them.
 
+import { spanDecoder } from "../viz/units.js";
 import { create } from "@bufbuild/protobuf";
 import { AnalyzePipelineRequestSchema, type AnalyzePipelineRequest, type AnalyzeProgressiveEvent } from "../gen/turbo_analysis_pb.js";
 import { OffsetMode } from "../gen/turbo_typed_annotations_pb.js";
@@ -40,13 +41,12 @@ export function normRequest(text: string, steps: readonly string[]): AnalyzePipe
 
 /** The text of every view of a document graph, the text as sent first. */
 export function viewTexts(graph: Uint8Array): string[] {
-  const utf8 = new TextDecoder();
   const views = walkGraph(graph).parts?.find((p) => p.name === "views")?.parts ?? [];
   return views.map((v, k) => {
     // An option's tag of one byte, the length in four, then the text.
     const text = v.parts?.find((p) => p.name === "text");
     if (!text || text.len < 5) throw new Error(`the answer's graph has no text for view ${k}`);
-    return utf8.decode(graph.subarray(text.at + 5, text.at + text.len));
+    return spanDecoder.decode(graph.subarray(text.at + 5, text.at + text.len));
   });
 }
 

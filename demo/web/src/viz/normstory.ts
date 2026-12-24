@@ -6,6 +6,7 @@
 // found mapped back to its place there. The sentences, the reading lines
 // and both tables are here too. No page: it is tested under Node.
 
+import { spanDecoder } from "./units.js";
 import { codePoint, combining, escaped, labelled, named, article, nameOf } from "./charnames.js";
 import { list, sentName, some } from "./changes.js";
 import { charsOf, facesOf, rowsOf } from "./normtext.js";
@@ -53,7 +54,6 @@ export interface Normalized {
 }
 
 const enc = new TextEncoder();
-const dec = new TextDecoder();
 const bytesOf = (text: string): number => enc.encode(text).length;
 export const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
@@ -228,7 +228,7 @@ export interface EditRow {
 export function editRows(doc: NormDoc): EditRow[] {
   const chain = chainOf(doc.views);
   const texts = doc.views.map((v) => enc.encode(v.text));
-  const textAt = (view: number, s: Span): string => dec.decode(texts[view].subarray(s.start, s.end));
+  const textAt = (view: number, s: Span): string => spanDecoder.decode(texts[view].subarray(s.start, s.end));
   return doc.views.slice(1).flatMap((v, k) =>
     v.edits.map((e, index) => {
       const sent = mapSpan(chain, k, 0, e.parent);
