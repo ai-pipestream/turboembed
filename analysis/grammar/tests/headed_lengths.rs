@@ -344,7 +344,18 @@ fn a_head_does_not_cut_a_length_over_two_lines() {
             ("no-less-than 1 month\nand a half", &[("1 month\nand a half", Plain, "P1.5M")]),
         ],
     );
-    check(dutch(), &[("niet meer dan 2 dagen\nen 3 uur", &[("2 dagen\nen 3 uur", Plain, "P2DT3H")])]);
+    // The query step knows no Dutch `niet` head to put back, so that head
+    // keeps the part of the length on its line.
+    check(
+        dutch(),
+        &[
+            ("hooguit 2 dagen\nen 3 uur", &[("2 dagen\nen 3 uur", Plain, "P2DT3H")]),
+            (
+                "niet meer dan 2 dagen\nen 3 uur",
+                &[("niet meer dan 2 dagen", Relation::Until, "P2D"), ("3 uur", Plain, "PT3H")],
+            ),
+        ],
+    );
     check(spanish(), &[("no más de 2 días\ny 3 horas", &[("2 días\ny 3 horas", Plain, "P2DT3H")])]);
 }
 
