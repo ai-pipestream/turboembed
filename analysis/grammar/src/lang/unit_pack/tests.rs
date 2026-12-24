@@ -167,7 +167,7 @@ fn a_hundred_or_a_scale_has_its_power_of_ten() {
 
 #[test]
 fn the_unit_dims_follow_the_number_dims_without_a_gap() {
-    let dims = [RAW, UNIT, QTY, CODE, SCALE_WORD, TIME, COUNTRY].map(|d| d.0);
+    let dims = [RAW, UNIT, QTY, CODE, SCALE_WORD, TIME, COUNTRY, PLAIN_NEG].map(|d| d.0);
     assert_eq!(dims, std::array::from_fn(|i| NUMBER_DIMS + i as u16));
     assert_eq!(UNIT_DIMS, NUMBER_DIMS + dims.len() as u16);
     assert_eq!(code_unit("usd"), Some(Unit::Currency(CurrencyUnit::Code(code("usd").unwrap()))));

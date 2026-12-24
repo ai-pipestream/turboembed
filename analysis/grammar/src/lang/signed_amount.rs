@@ -8,20 +8,31 @@
 use std::sync::OnceLock;
 
 use super::en::rules::{b_neg_sign, minus_opens};
-use crate::engine::{Ctx, Kind, Rule};
+use crate::engine::{Ctx, Dim, Kind, Rule};
 use crate::unit::Unit;
 use crate::value::{Quantity, Value};
 
 /// The rules of a unit grammar, made once in `cell`: the number grammar's
 /// and then the unit rules. The number grammar reads a sign with a space
 /// after it (`- 5.5`); before a unit that dash is no sign, so the sign
-/// rules ask for a glued one here.
-pub(crate) fn unit_rules(cell: &'static OnceLock<Vec<Rule>>, numbers: &[Rule], units: &[Rule]) -> &'static [Rule] {
+/// rules ask for a glued one here. A number that stands alone keeps the
+/// spaced sign (`x = - 3` is -3, as the number grammar reads it): the
+/// same rules make it in `plain`, a dim that goes to the numbers output
+/// and that no unit rule takes.
+pub(crate) fn unit_rules(
+    cell: &'static OnceLock<Vec<Rule>>,
+    numbers: &[Rule],
+    units: &[Rule],
+    plain: Dim,
+) -> &'static [Rule] {
     cell.get_or_init(|| {
         let mut rules = [numbers, units].concat();
+        let mut spaced = Vec::new();
         for rule in rules.iter_mut().filter(|r| SIGN_RULES.contains(&r.name)) {
+            spaced.push(Rule { dim: plain, build: spaced_sign, ..*rule });
             rule.build = glued_sign;
         }
+        rules.extend(spaced);
         rules
     })
 }
@@ -32,6 +43,10 @@ const SIGN_RULES: [&str; 2] = ["num_neg_sign", "num_neg_minus_sign"];
 
 fn glued_sign(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
     if ctx.lexeme(ctx.start + 1).glued { b_neg_sign(v, ctx) } else { None }
+}
+
+fn spaced_sign(v: &[Value], ctx: &Ctx<'_>) -> Option<Value> {
+    if ctx.lexeme(ctx.start + 1).glued { None } else { b_neg_sign(v, ctx) }
 }
 
 /// An amount a dash can negate. An age is never negative.
@@ -60,7 +75,7 @@ mod tests {
     fn every_unit_grammar_asks_for_a_glued_sign() {
         for grammar in [&ENGLISH_UNITS as &dyn Grammar, &SPANISH_UNITS, &DUTCH_UNITS] {
             for name in SIGN_RULES {
-                let rule = grammar.rules().iter().find(|r| r.name == name);
+                let rule = grammar.rules().iter().find(|r| r.name == name && r.dim == crate::lang::en::NUM);
                 let rule = rule.unwrap_or_else(|| panic!("{} has no rule {name}", grammar.name()));
                 assert!(std::ptr::fn_addr_eq(rule.build, glued_sign as crate::engine::Build), "{name}");
             }
