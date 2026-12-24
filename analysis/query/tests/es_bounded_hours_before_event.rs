@@ -50,7 +50,8 @@ fn hours_an_event_counts_are_a_length_under_the_bound() {
         ("hasta las 2 horas de la cirugía", "hasta las 2 horas", QueryComparisonOp::Lt, 2, "cirugía"),
         ("hasta las 2 h de la cirugía", "hasta las 2 h", QueryComparisonOp::Lt, 2, "cirugía"),
         ("desde las 2 horas de la cirugía", "desde las 2 horas", QueryComparisonOp::Gte, 2, "cirugía"),
-        ("hasta las 2 horas de viaje", "hasta las 2 horas", QueryComparisonOp::Lt, 2, "viaje"),
+        ("hasta las 2 horas de una cirugía", "hasta las 2 horas", QueryComparisonOp::Lt, 2, "cirugía"),
+        ("desde las 3 horas del parto", "desde las 3 horas", QueryComparisonOp::Gte, 3, "parto"),
         ("dolor hasta las 6 horas de la cirugía", "hasta las 6 horas", QueryComparisonOp::Lt, 6, "dolor cirugía"),
     ] {
         let (rows, free) = plan(query);
@@ -68,6 +69,13 @@ fn a_lone_bound_or_one_before_a_day_stays_a_clock() {
         ("hasta las 2 horas", "hasta las 2 horas", 2),
         ("hasta las 14 horas", "hasta las 14 horas", 14),
         ("hasta las 2 horas del lunes", "hasta las 2 horas", 2),
+        // A bare `de` names a place or a kind of hours, with or without
+        // a capital letter, and a weekday after `un` is a day.
+        ("hasta las 8 horas de madrid", "hasta las 8 horas", 8),
+        ("hasta las 8 horas de Madrid", "hasta las 8 horas", 8),
+        ("hasta las 8 horas de barcelona", "hasta las 8 horas", 8),
+        ("hasta las 2 horas de viaje", "hasta las 2 horas", 2),
+        ("hasta las 8 horas de un lunes", "hasta las 8 horas", 8),
         ("abierto hasta las 20 horas de lunes a viernes", "hasta las 20 horas", 20),
     ] {
         let (rows, _) = plan(query);

@@ -51,8 +51,8 @@ fn part_at(c: &Ctx<'_>, de: usize) -> bool {
 /// Whether an event counts the whole hours of a `desde` or `hasta` bound
 /// with its unit at `unit` (`hasta las 2 horas de la cirugía`). An hour
 /// past noon, a noun for the day (`de ese día`, `del mismo día`, `de la
-/// víspera`) and a name (`de Madrid`) keep the clock of a notice: `hasta
-/// las 20 horas de ese día`.
+/// víspera`, `de un lunes`) and a bare `de` (`de Madrid`, `de madrid`,
+/// `de viaje`) keep the clock of a notice: `hasta las 20 horas de ese día`.
 fn event_counts(c: &Ctx<'_>, unit: usize) -> bool {
     if !c.word(unit - 1).parse::<u8>().is_ok_and(|hour| hour <= 12) || !super::super::counted_after(c, unit) {
         return false;
@@ -60,9 +60,6 @@ fn event_counts(c: &Ctx<'_>, unit: usize) -> bool {
     let mut i = unit + 2;
     if i > c.lexed.len() || !matches!(c.word(unit + 1), "de" | "del") {
         return true;
-    }
-    if i < c.lexed.len() && c.word(unit + 1) == "de" && c.raw(i).starts_with(char::is_uppercase) {
-        return false;
     }
     const DETERMINERS: &[&str] = &[
         "el",
@@ -93,7 +90,15 @@ fn event_counts(c: &Ctx<'_>, unit: usize) -> bool {
         "dichos",
         "ambos",
         "cualquier",
+        "un",
+        "una",
+        "unos",
+        "unas",
     ];
+    // A bare `de` goes on to a place or a kind of hours, not to an event.
+    if c.word(unit + 1) == "de" && !(i < c.lexed.len() && DETERMINERS.contains(&c.word(i))) {
+        return false;
+    }
     while i < c.lexed.len() && i < unit + 5 && DETERMINERS.contains(&c.word(i)) {
         i += 1;
     }
@@ -114,7 +119,15 @@ fn event_counts(c: &Ctx<'_>, unit: usize) -> bool {
                     | "fin"
                     | "semana"
                     | "mes"
-            ))
+            )
+        || i < c.lexed.len() && day_name(c.word(i)))
+}
+
+/// A weekday or a month: `de un lunes`, `del pasado julio`.
+fn day_name(word: &str) -> bool {
+    use crate::engine::Grammar as _;
+    let entries = super::super::SPANISH_TIMES.lexicon().lookup(word);
+    entries.iter().any(|e| e.dim == super::super::WEEKDAY || e.dim == super::super::MONTH)
 }
 
 /// A comparison or range cannot stop just before the unit in `las 9 horas`.

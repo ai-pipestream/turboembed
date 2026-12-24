@@ -493,13 +493,7 @@ pub(crate) fn clock_half(text: &str, starts: &[u32], ends: &[u32], i: usize, sol
 pub(crate) fn hour_half_noun_end(text: &str, starts: &[u32], ends: &[u32], lo: usize, hi: usize) -> usize {
     let n = starts.len();
     let token = |k: usize| text.get(starts[k] as usize..ends[k] as usize).unwrap_or("");
-    let article = |k: usize| {
-        let t = token(k);
-        t.eq_ignore_ascii_case("el")
-            || t.eq_ignore_ascii_case("la")
-            || t.eq_ignore_ascii_case("los")
-            || t.eq_ignore_ascii_case("las")
-    };
+    let article = |k: usize| ["el", "la", "los", "las", "un", "una"].iter().any(|a| token(k).eq_ignore_ascii_case(a));
     // The last word of the hours: `media`, or the unit of whole hours
     // after `hasta` or `desde` (`hasta las 2 horas de la cirugía`).
     let half = (lo..hi)
