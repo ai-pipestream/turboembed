@@ -223,6 +223,38 @@ fn the_profile_api_matches_the_one_pass_plan() {
 }
 
 #[test]
+fn a_word_joined_before_a_head_stays_in_the_free_text() {
+    // A word glued to a head whose `than` stands apart is no head of its
+    // own. A filter that read `later than 3pm` out of the token would
+    // take the whole token, and the glued word with it, out of the free
+    // text, so the token stays out of the window on both query paths.
+    let profile = turbo_query::QueryAnalysisProfile::builder()
+        .with_default_language("en")
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap();
+    for sep in ["\u{2060}", "\u{feff}"] {
+        for (text, word) in [
+            (format!("flights{sep}later than 3pm"), "flights"),
+            (format!("flights{sep}earlier than friday"), "flights"),
+            (format!("meeting{sep}later than 3pm tomorrow"), "meeting"),
+            (format!("no flights{sep}later than 3pm"), "flights"),
+        ] {
+            let plan = analyzer().analyze(&text).unwrap();
+            assert!(plan.free_text.contains(word), "{text}: plan {:?}", plan.free_text);
+            assert_eq!(temporal(&text).len(), 1, "{text}");
+            let analysis = profile.analyze(&text).unwrap();
+            assert!(analysis.free_text.contains(word), "{text}: profile {:?}", analysis.free_text);
+            assert_eq!(analysis.temporal_filters().count(), 1, "{text}");
+        }
+        // The profile keeps the word glued to a cue-table head too.
+        let text = format!("flights{sep}more than 3 days");
+        let analysis = profile.analyze(&text).unwrap();
+        assert!(analysis.free_text.contains("flights"), "{text}: profile {:?}", analysis.free_text);
+    }
+}
+
+#[test]
 fn a_joined_negation_keeps_its_polarity_and_source_case() {
     use QueryComparisonOp::{Gte, Lte};
     for join in ["\u{2060}", "\u{feff}"] {
