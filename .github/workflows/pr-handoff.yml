@@ -61,7 +61,12 @@ jobs:
       - name: hand the pull request to its next party
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python3 -I scripts/pr_handoff.py --event --git-dir .
+        run: |
+          if [ ! -f scripts/pr_handoff.py ]; then
+            echo "::notice::pr_handoff.py is not on main yet; nothing to do"
+            exit 0
+          fi
+          python3 -I scripts/pr_handoff.py --event --git-dir .
 
   daily:
     name: pr-handoff-daily
@@ -82,4 +87,9 @@ jobs:
       - name: list pull requests waiting more than six hours on one party
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python3 -I scripts/pr_handoff.py --daily --hours 6 --git-dir .
+        run: |
+          if [ ! -f scripts/pr_handoff.py ]; then
+            echo "::notice::pr_handoff.py is not on main yet; nothing to do"
+            exit 0
+          fi
+          python3 -I scripts/pr_handoff.py --daily --hours 6 --git-dir .
