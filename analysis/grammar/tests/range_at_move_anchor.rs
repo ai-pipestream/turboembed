@@ -452,12 +452,16 @@ fn a_cap_or_a_window_head_keeps_the_range_after_its_length() {
         let got: Vec<String> = mentions(&annotator, text).into_iter().map(|(surface, _)| surface).collect();
         assert_eq!(got, want, "{text}");
     }
-    // Dutch reads no glued length, so no move stands before the range
-    // and it keeps the reading main gives it. English reads one.
+    // A move stands only where the language reads the letter as a
+    // unit: English glued to its figure, Spanish the hour, Dutch none.
+    // Elsewhere the range keeps the reading main gives it.
     for (annotator, text, want) in [
         (TimeAnnotator::dutch(), "36h na vandaag tot morgen", vec!["vandaag tot morgen"]),
         (TimeAnnotator::dutch(), "36h vanaf vandaag tot morgen", vec!["vanaf vandaag tot morgen"]),
         (TimeAnnotator::english(), "36h after today to tomorrow", vec!["36h after today", "tomorrow"]),
+        (TimeAnnotator::english(), "36 h after today to tomorrow", vec!["today to tomorrow"]),
+        (TimeAnnotator::spanish(), "36 h después de hoy hasta mañana", vec!["36 h después de hoy", "hasta mañana"]),
+        (TimeAnnotator::spanish(), "1,5 d después de hoy hasta el viernes", vec!["después de hoy hasta el viernes"]),
     ] {
         let got: Vec<String> = mentions(&annotator, text).into_iter().map(|(surface, _)| surface).collect();
         assert_eq!(got, want, "{text}");
