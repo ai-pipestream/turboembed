@@ -516,6 +516,11 @@ pub(crate) fn hour_half_noun_end(text: &str, starts: &[u32], ends: &[u32], lo: u
     if k < n && article(k) {
         k += 1;
     }
+    // An ordinal belongs to the event noun after it (`de la segunda
+    // cirugía`), so the grammar sees the noun before choosing the reading.
+    while k < n && turbo_grammar::lang::es::is_ordinal_word(&crate::lang_model::compose_es_accents(token(k))) {
+        k += 1;
+    }
     if k < n {
         k += 1;
     }

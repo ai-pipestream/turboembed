@@ -368,7 +368,7 @@ pub(crate) fn bound_unit_end(text: &str, starts: &[u32], ends: &[u32], end: u32)
     if unit < 2 || unit >= starts.len() || ends[unit - 1] != end {
         return end;
     }
-    // The clock's own tokens: `19`, or `19:30` however the colon splits.
+    // The clock's own tokens: `19`, `19:30` or `19:30:45` however the colon splits.
     let figure = |k: usize| token_at(text, starts, ends, k).bytes().all(|b| b.is_ascii_digit() || b == b':');
     let mut first = unit - 1;
     while first > 1 && unit - first < 5 && figure(first - 1) && ends[first - 1] + 1 >= starts[first] {

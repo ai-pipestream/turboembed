@@ -1238,8 +1238,8 @@ where they choose a reading:
 - In a Spanish query, the hour unit said after a clock bound belongs to
   the filter: the surface of `vuelos más tarde de las 20 h` is `más tarde
   de las 20 h`, and `h` or `horas` is no search word. A clock with its
-  minutes takes the unit in the same way (`antes de las 19:30 horas`).
-  The document mention still ends at the hour.
+  minutes or seconds takes the unit in the same way (`antes de las
+  19:30:45 horas`). The document mention still ends at the hour.
 - In Spanish queries, bare `mañana` selects all of tomorrow.
   The hour in `hoy a las dos` selects 02:00 to 03:00 today just as
   `hoy a las 2` does. In `hoy a las dos personas`, the number counts

@@ -51,6 +51,10 @@ fn hours_an_event_counts_are_a_length_under_the_bound() {
         ("hasta las 2 h de la cirugía", "hasta las 2 h", QueryComparisonOp::Lt, 2, "cirugía"),
         ("desde las 2 horas de la cirugía", "desde las 2 horas", QueryComparisonOp::Gte, 2, "cirugía"),
         ("hasta las 2 horas de una cirugía", "hasta las 2 horas", QueryComparisonOp::Lt, 2, "cirugía"),
+        ("hasta las 2 horas de la segunda cirugía", "hasta las 2 horas", QueryComparisonOp::Lt, 2, "segunda cirugía"),
+        ("hasta las 2 horas de la tercera cirugía", "hasta las 2 horas", QueryComparisonOp::Lt, 2, "tercera cirugía"),
+        ("hasta las 2 horas del segundo parto", "hasta las 2 horas", QueryComparisonOp::Lt, 2, "segundo parto"),
+        ("hasta las 2 horas de una segunda cirugía", "hasta las 2 horas", QueryComparisonOp::Lt, 2, "segunda cirugía"),
         ("desde las 3 horas del parto", "desde las 3 horas", QueryComparisonOp::Gte, 3, "parto"),
         ("dolor hasta las 6 horas de la cirugía", "hasta las 6 horas", QueryComparisonOp::Lt, 6, "dolor cirugía"),
     ] {
