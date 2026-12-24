@@ -135,12 +135,13 @@ fn starts_after_phrase(c: &Ctx<'_>, at: usize) -> bool {
 
 /// Whether a suffix bound whose last word is the lexeme before `at`
 /// yields to a phrase that word starts: [`starts_later_phrase`] for
-/// `later`, [`starts_after_phrase`] for `after`, and `greater than`
-/// before such a point for `greater`.
+/// `later`, any word for `after`, and `greater than` before a point
+/// (see [`starts_after_phrase`]) for `greater`.
 fn starts_suffix_phrase(c: &Ctx<'_>, at: usize) -> bool {
     match c.word(at - 1) {
         "later" => starts_later_phrase(c, at),
-        "after" => starts_after_phrase(c, at),
+        // `after` is a preposition before any word: `2026 and after the merger`.
+        "after" => c.lexeme(at).kind != Kind::Punct,
         "greater" => c.word(at) == "than" && starts_after_phrase(c, at + 1),
         _ => false,
     }

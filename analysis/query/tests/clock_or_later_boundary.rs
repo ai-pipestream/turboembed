@@ -1,9 +1,11 @@
 //! An English point followed by `or later`, `and later`, `or after`, `and
-//! after` or `and greater` is an inclusive lower bound, also before a
-//! following word (`3pm or later appointments`), as `or earlier` is an upper
-//! one. The bound yields only where its last word starts a time phrase of its
-//! own (`later today`, `later this week`, `after 5pm`). The token passed to
-//! the grammar for that check stays outside the filter span.
+//! after` or `and greater` is an inclusive lower bound. `later` and
+//! `greater` keep it before a following word (`3pm or later appointments`),
+//! as `or earlier` keeps an upper one, and yield only where the word starts
+//! a time phrase of its own (`later today`, `later this week`). `after` is
+//! a preposition before any word, so it bounds only where the phrase ends.
+//! The token passed to the grammar for that check stays outside the filter
+//! span.
 
 use turbo_analysis::ViewId;
 use turbo_analysis_layers::Relation;
@@ -136,8 +138,50 @@ fn a_following_word_keeps_the_bound() {
     }
 }
 
-/// `and later`, `or after`, `and after` and `and greater` bound as `or
-/// later` does, in a document and in a query.
+/// `after` is a preposition before any word, so in a document `or after`
+/// and `and after` bound only where the phrase ends: before a word the
+/// point stays plain, as on `2026 and after the merger`. A query reads
+/// the same before a determiner, and keeps the bound before a bare word.
+#[test]
+fn after_before_a_word_is_no_suffix_in_a_document() {
+    let analyzer =
+        OnePassQueryAnalyzer::builder().with_reference_date(Date::new(2026, 7, 14).unwrap()).build().unwrap();
+    let grammar = TimeAnnotator::english();
+    for (text, point) in [
+        ("3pm or after appointments", "3pm"),
+        ("3pm and after appointments", "3pm"),
+        ("3pm or after the meeting", "3pm"),
+        ("2018 or after reports", "2018"),
+        ("2018 and after reports", "2018"),
+        ("2026 and after the merger", "2026"),
+        ("2026 and after an emoji", "2026"),
+        ("monday or after appointments", "monday"),
+    ] {
+        let times = grammar.find(text, ViewId::SOURCE, None);
+        let mentions: Vec<_> =
+            times.spans.iter().map(|(ix, span)| (&text[span.range()], times.get(ix).modifier.relation)).collect();
+        assert_eq!(mentions, [(point, Relation::None)], "{text}");
+    }
+    let (y2026, y2027) = (local("2026-01-01T00:00"), local("2027-01-01T00:00"));
+    for (query, filter) in [
+        ("3pm or after the meeting", plain("3pm", 54_000, 57_600)),
+        ("2026 and after the merger", plain("2026", y2026, y2027)),
+        ("2026 and after an emoji", plain("2026", y2026, y2027)),
+    ] {
+        check(&analyzer, &grammar, query, &[filter], None);
+    }
+    for (query, surface) in
+        [("3pm or after appointments", "3pm or after"), ("2018 and after reports", "2018 and after")]
+    {
+        let plan = analyzer.analyze(query).unwrap();
+        let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        assert_eq!((filter.surface.as_str(), filter.comparison), (surface, QueryComparisonOp::Gte), "{query}");
+    }
+}
+
+/// `and later` and `and greater` bound as `or later` does before a word,
+/// and `or after` and `and after` before punctuation or the end, in a
+/// document and in a query.
 #[test]
 fn every_suffix_keeps_its_bound_before_a_word() {
     let analyzer =
@@ -147,16 +191,10 @@ fn every_suffix_keeps_its_bound_before_a_word() {
     let monday = local("2026-07-20T00:00");
     for (query, surface, start, outside) in [
         ("3pm and later appointments", "3pm and later", 54_000, "appointments"),
-        ("3pm or after appointments", "3pm or after", 54_000, "appointments"),
-        ("3pm and after appointments", "3pm and after", 54_000, "appointments"),
         ("3pm and greater appointments", "3pm and greater", 54_000, "appointments"),
         ("2018 and later reports", "2018 and later", year, "reports"),
-        ("2018 or after reports", "2018 or after", year, "reports"),
-        ("2018 and after reports", "2018 and after", year, "reports"),
         ("2018 and greater reports", "2018 and greater", year, "reports"),
         ("monday and later appointments", "monday and later", monday, "appointments"),
-        ("monday or after appointments", "monday or after", monday, "appointments"),
-        ("3pm or after the meeting", "3pm or after", 54_000, "meeting"),
         ("3pm and greater than expected", "3pm and greater", 54_000, "expected"),
         ("3pm and later; appointments", "3pm and later", 54_000, "appointments"),
         ("3pm or after, appointments", "3pm or after", 54_000, "appointments"),

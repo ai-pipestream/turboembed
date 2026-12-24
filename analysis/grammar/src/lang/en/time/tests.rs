@@ -305,7 +305,8 @@ fn modifiers() {
     assert_eq!(one("at 6 or later; appointments"), "at 6 or later|timerange|T06|since");
     assert_eq!(one("at 6 or later appointments"), "at 6 or later|timerange|T06|since");
     assert_eq!(one("3pm or later appointments"), "3pm or later|timerange|T15|since");
-    assert_eq!(one("2018 and after reports"), "2018 and after|daterange|2018|since");
+    assert_eq!(one("2018 and later reports"), "2018 and later|daterange|2018|since");
+    assert_eq!(one("2018 and after reports"), "2018|daterange|2018|");
     none("6 or later");
     // `now` is an instant, as a clock is, so it takes the suffix as it
     // takes `or later`.
