@@ -3,12 +3,15 @@
 
 use std::fmt::Write as _;
 
+use super::frontmatter::{body_offset, write_frontmatter};
+use super::markdown::{MANIFEST_BACKENDS_PREFIX, MANIFEST_PROV_PREFIX, MANIFEST_REF_PREFIX, VERIFIED_GATE_PREFIX};
+use super::rules::{ManifestEvidence, RecipeEvidence};
+use super::strip::strip_rendered_score_section;
 use super::text::{
-    parse_assembled_attribution_metrics, parse_atx_heading, scan_prose_metric, strip_rendered_score_section,
-    update_fence,
+    MetricFinding, parse_assembled_attribution_metrics, parse_atx_heading, scan_prose_metric, update_fence,
 };
 use super::{CardEvidence, CardQualityScore, SCORE_MARKER_END, SCORE_MARKER_START};
-use crate::index::{Artifact, Component, Kind};
+use crate::index::{Artifact, MANIFEST};
 use crate::licence::{Licence, LocalOnlyReason, Policy};
 
 /// One evaluation table row for a rendered Hugging Face model card.
@@ -76,7 +79,7 @@ pub fn render_score_section(score: &CardQualityScore) -> String {
             p.earned,
             p.weight,
             p.weight,
-            escape_pipe(&p.detail)
+            escape_score_detail(&p.detail)
         );
     }
     let _ = writeln!(out, "{SCORE_MARKER_END}");
@@ -87,8 +90,20 @@ pub fn render_score_section(score: &CardQualityScore) -> String {
 /// (ignoring any prior score section) and returns the score alongside the
 /// updated Markdown with `## Card Quality Score` inserted or replaced.
 pub fn upsert_score_section(artifact: &Artifact, existing_markdown: &str) -> (CardQualityScore, String) {
+    upsert_score_section_with(artifact, existing_markdown, &CardEvidence::default())
+}
+
+/// Computes `artifact`'s [`CardQualityScore`] against `existing_markdown` and
+/// companion `evidence` (`manifest.json`, `card.json`, `gate.json`), ignoring
+/// any prior score section, and inserts or replaces `## Card Quality Score`.
+pub fn upsert_score_section_with(
+    artifact: &Artifact,
+    existing_markdown: &str,
+    evidence: &CardEvidence<'_>,
+) -> (CardQualityScore, String) {
     let stripped = strip_rendered_score_section(existing_markdown);
-    let score = artifact.card_quality_score_with_card(&stripped);
+    let combined = CardEvidence { card_markdown: Some(&stripped), from_cache: false, ..*evidence };
+    let score = artifact.card_quality_score_with(&combined);
     let block = render_score_section(&score);
     let merged = splice_score_block(&stripped, &block);
     (score, merged)
@@ -98,7 +113,10 @@ pub fn upsert_score_section(artifact: &Artifact, existing_markdown: &str) -> (Ca
 /// `options`, computing [`CardQualityScore`] from the substantive card and
 /// `options.evidence` before inserting `## Card Quality Score`.
 pub fn render_hugging_face_card(artifact: &Artifact, options: &HfCardOptions<'_>) -> (CardQualityScore, String) {
-    let eval_rows = collect_eval_rows(artifact, options);
+    let manifest_ev = options.evidence.manifest_json.and_then(ManifestEvidence::parse);
+    let recipe_ev = RecipeEvidence::parse(options.evidence.card_json, options.evidence.gate_json);
+    let eval_rows = collect_eval_rows(artifact, options, manifest_ev.as_ref(), &recipe_ev);
+
     let mut draft = String::new();
     write_frontmatter(&mut draft, artifact, &eval_rows);
     write_overview(&mut draft, artifact);
@@ -106,113 +124,55 @@ pub fn render_hugging_face_card(artifact: &Artifact, options: &HfCardOptions<'_>
         write_evaluation_section(&mut draft, &eval_rows);
     }
     write_licence_and_data_section(&mut draft, artifact);
-    write_receipts_section(&mut draft, artifact, options);
-    write_hardware_section(&mut draft, artifact, options);
+    write_receipts_section(&mut draft, artifact, options, manifest_ev.as_ref(), &recipe_ev);
+    write_hardware_section(&mut draft, artifact, options, manifest_ev.as_ref());
     write_revisions_section(&mut draft, artifact, options);
     write_files_section(&mut draft, artifact);
 
-    let score = artifact.card_quality_score_with_card(&draft);
+    let eval_evidence = CardEvidence { card_markdown: Some(&draft), from_cache: false, ..options.evidence };
+    let score = artifact.card_quality_score_with(&eval_evidence);
     let block = render_score_section(&score);
     let full = splice_score_block(&draft, &block);
     (score, full)
 }
 
-fn collect_eval_rows(artifact: &Artifact, options: &HfCardOptions<'_>) -> Vec<HfEvalRow> {
+fn metric_to_eval_row(m: MetricFinding, default_split: &str) -> HfEvalRow {
+    HfEvalRow {
+        head: m.head,
+        dataset: m.eval_name,
+        split: m.split.unwrap_or_else(|| default_split.to_owned()),
+        metric: m.metric,
+        value: m.value,
+        baseline: m.baseline,
+    }
+}
+
+fn collect_eval_rows(
+    artifact: &Artifact,
+    options: &HfCardOptions<'_>,
+    manifest_ev: Option<&ManifestEvidence>,
+    recipe_ev: &RecipeEvidence,
+) -> Vec<HfEvalRow> {
     if !options.eval_rows.is_empty() {
         return options.eval_rows.to_vec();
     }
-    if let Some(bytes) = options.evidence.manifest_json
-        && let Ok(v) = serde_json::from_slice::<serde_json::Value>(bytes)
-        && let Some(prov) = v.get("head_provenance").and_then(|p| p.as_array())
-    {
-        let mut rows = Vec::new();
-        for item in prov {
-            let head = item.get("head").and_then(|s| s.as_str()).unwrap_or("").trim();
-            let ds = item.get("corpus_name").and_then(|s| s.as_str()).unwrap_or("").trim();
-            let metric = item.get("metric").and_then(|s| s.as_str()).unwrap_or("").trim();
-            let test = item.get("test_score").and_then(|n| n.as_f64()).filter(|n| n.is_finite());
-            let base = item.get("baseline_score").and_then(|n| n.as_f64()).filter(|n| n.is_finite());
-            if !ds.is_empty()
-                && !metric.is_empty()
-                && let Some(score) = test
-            {
-                rows.push(HfEvalRow {
-                    head: (!head.is_empty()).then(|| head.to_owned()),
-                    dataset: ds.to_owned(),
-                    split: "test".to_owned(),
-                    metric: metric.to_owned(),
-                    value: format!("{score:.4}"),
-                    baseline: base.map(|b| format!("{b:.4}")),
-                });
-            }
-        }
-        if !rows.is_empty() {
-            return rows;
-        }
+    if let Some(m) = manifest_ev.filter(|m| !m.metrics.is_empty()) {
+        return m.metrics.iter().cloned().map(|item| metric_to_eval_row(item, "test")).collect();
     }
-    if let Some(attr) = &artifact.attribution {
-        let parsed = parse_assembled_attribution_metrics(attr);
+    if let Some(m) = &recipe_ev.metric {
+        return vec![metric_to_eval_row(m.clone(), "held-out")];
+    }
+    let known: Vec<&str> = artifact.trained_on.iter().map(|t| t.name.as_str()).collect();
+    for text in [artifact.attribution.as_deref(), artifact.description.as_deref()].into_iter().flatten() {
+        let parsed = parse_assembled_attribution_metrics(text);
         if !parsed.is_empty() {
-            return parsed
-                .into_iter()
-                .map(|m| HfEvalRow {
-                    head: m.head,
-                    dataset: m.eval_name,
-                    split: m.split.unwrap_or_else(|| "test".to_owned()),
-                    metric: m.metric,
-                    value: m.value,
-                    baseline: m.baseline,
-                })
-                .collect();
+            return parsed.into_iter().map(|m| metric_to_eval_row(m, "test")).collect();
         }
-        let known: Vec<&str> = artifact.trained_on.iter().map(|t| t.name.as_str()).collect();
-        if let Some(m) = scan_prose_metric(attr, &known).0 {
-            return vec![HfEvalRow {
-                head: m.head,
-                dataset: m.eval_name,
-                split: m.split.unwrap_or_else(|| "held-out".to_owned()),
-                metric: m.metric,
-                value: m.value,
-                baseline: m.baseline,
-            }];
+        if let Some(m) = scan_prose_metric(text, &known).0 {
+            return vec![metric_to_eval_row(m, "held-out")];
         }
     }
     Vec::new()
-}
-
-fn write_frontmatter(out: &mut String, artifact: &Artifact, eval_rows: &[HfEvalRow]) {
-    let _ = writeln!(out, "---");
-    let (hf_lic, custom_name) = hf_license_tag(artifact.license);
-    let _ = writeln!(out, "license: {hf_lic}");
-    if let Some(name) = custom_name {
-        let _ = writeln!(out, "license_name: {name}\nlicense_link: {}", artifact.license_terms);
-    }
-    if let Some(lang) = &artifact.language {
-        let tag = if lang.as_str() == "mul" { "multilingual" } else { lang.as_str() };
-        let _ = writeln!(out, "language:\n  - {tag}");
-    }
-    if artifact.kind != Kind::Dataset {
-        let _ = writeln!(out, "library_name: turboembed");
-    }
-    if let Some(pipeline) = artifact.component.and_then(hf_pipeline_tag) {
-        let _ = writeln!(out, "pipeline_tag: {pipeline}");
-    }
-    if !eval_rows.is_empty() {
-        let task_type = artifact.component.and_then(hf_pipeline_tag).unwrap_or("text-classification");
-        let _ = writeln!(out, "model-index:\n  - name: {}\n    results:", artifact.id);
-        for row in eval_rows {
-            let (ds, sp, mt) = (escape_yaml(&row.dataset), escape_yaml(&row.split), escape_yaml(&row.metric));
-            let _ = writeln!(
-                out,
-                "      - task:\n          type: {task_type}\n        dataset:\n          name: \"{ds}\"\n          \
-                 type: \"{ds}\"\n          split: \"{sp}\"\n        metrics:\n          - type: \"{mt}\"\n            \
-                 value: {}",
-                row.value
-            );
-        }
-    }
-    let _ = writeln!(out, "---");
-    let _ = writeln!(out);
 }
 
 fn write_overview(out: &mut String, a: &Artifact) {
@@ -284,14 +244,38 @@ fn write_licence_and_data_section(out: &mut String, artifact: &Artifact) {
     let _ = writeln!(out);
 }
 
-fn write_receipts_section(out: &mut String, artifact: &Artifact, options: &HfCardOptions<'_>) {
+fn write_receipts_section(
+    out: &mut String,
+    artifact: &Artifact,
+    options: &HfCardOptions<'_>,
+    manifest_ev: Option<&ManifestEvidence>,
+    recipe_ev: &RecipeEvidence,
+) {
     let pinned_ref = artifact.files.iter().find(|f| f.path.as_str() == "reference/reference.safetensors");
-    if pinned_ref.is_none() && options.receipt_links.is_empty() {
+    let manifest_ref = if pinned_ref.is_none() { manifest_ev.and_then(|m| m.reference_file.as_deref()) } else { None };
+    let manifest_prov = if options.receipt_links.is_empty() {
+        manifest_ev.map(|m| m.provenance_receipts.as_slice()).unwrap_or(&[])
+    } else {
+        &[]
+    };
+    let gate_rec = if options.receipt_links.is_empty() { recipe_ev.gate_receipt.as_ref() } else { None };
+
+    if pinned_ref.is_none()
+        && manifest_ref.is_none()
+        && options.receipt_links.is_empty()
+        && manifest_prov.is_empty()
+        && gate_rec.is_none()
+    {
         return;
     }
     let _ = writeln!(out, "## Evaluation Receipts\n");
     if let Some(f) = pinned_ref {
         let _ = writeln!(out, "- Pinned parity reference `{}` (sha256 `{}`)", f.path, f.sha256);
+    } else if let Some(ref_path) = manifest_ref {
+        match manifest_ev.and_then(|m| m.reference_sha256.as_deref()) {
+            Some(sha) => _ = writeln!(out, "{MANIFEST_REF_PREFIX} `{ref_path}` (sha256 `{sha}`)"),
+            None => _ = writeln!(out, "{MANIFEST_REF_PREFIX} `{ref_path}`"),
+        }
     }
     for link in options.receipt_links {
         let mut line = format!("- {}: `{}`", link.label, link.path_or_url);
@@ -303,17 +287,34 @@ fn write_receipts_section(out: &mut String, artifact: &Artifact, options: &HfCar
         }
         let _ = writeln!(out, "{line}");
     }
+    for prov in manifest_prov {
+        let _ = writeln!(
+            out,
+            "{MANIFEST_PROV_PREFIX} `{MANIFEST}` (corpus sha256 `{}`) at commit `{}`",
+            prov.corpus_sha256, prov.commit
+        );
+    }
+    if let Some((file, sha)) = gate_rec {
+        let _ = writeln!(out, "{VERIFIED_GATE_PREFIX} `{file}` (sha256 `{sha}`)");
+    }
     let _ = writeln!(out);
 }
 
-fn write_hardware_section(out: &mut String, artifact: &Artifact, options: &HfCardOptions<'_>) {
+fn write_hardware_section(
+    out: &mut String,
+    artifact: &Artifact,
+    options: &HfCardOptions<'_>,
+    manifest_ev: Option<&ManifestEvidence>,
+) {
     let compiled: Vec<&str> = artifact
         .files
         .iter()
         .map(|f| f.path.as_str())
         .filter(|p| p.ends_with(".hef") || p.starts_with("openvino/") || p.ends_with(".xml"))
         .collect();
-    if options.hardware_rows.is_empty() && compiled.is_empty() && artifact.device_tier.is_none() {
+    let backends = manifest_ev.map(|m| m.backends.as_slice()).unwrap_or(&[]);
+    if options.hardware_rows.is_empty() && compiled.is_empty() && backends.is_empty() && artifact.device_tier.is_none()
+    {
         return;
     }
     let _ = writeln!(out, "## Hardware Records\n");
@@ -333,6 +334,9 @@ fn write_hardware_section(out: &mut String, artifact: &Artifact, options: &HfCar
     }
     for path in compiled {
         let _ = writeln!(out, "- Compiled target artifact: `{path}`");
+    }
+    if !backends.is_empty() {
+        let _ = writeln!(out, "{MANIFEST_BACKENDS_PREFIX} `{}`", backends.join(", "));
     }
     if let Some(tier) = artifact.device_tier {
         let _ = writeln!(out, "- Declared device tier: `{tier}`");
@@ -369,36 +373,30 @@ fn write_files_section(out: &mut String, artifact: &Artifact) {
 }
 
 fn splice_score_block(stripped: &str, score_block: &str) -> String {
-    let mut fence: Option<(u8, usize)> = None;
-    let mut after_frontmatter = 0usize;
-    let trimmed = stripped.strip_prefix('\u{feff}').unwrap_or(stripped);
-    let bom_len = stripped.len() - trimmed.len();
-    if let Some(after_open) = trimmed.strip_prefix("---\n").or_else(|| trimmed.strip_prefix("---\r\n")) {
-        let open_len = trimmed.len() - after_open.len();
-        let mut pos = 0usize;
-        for line in after_open.split_inclusive('\n') {
-            let bare = line.trim_end_matches(['\r', '\n']);
-            pos += line.len();
-            if bare == "---" || bare == "..." {
-                after_frontmatter = bom_len + open_len + pos;
-                break;
-            }
-        }
-    }
-
+    let after_frontmatter = body_offset(stripped);
     let body = &stripped[after_frontmatter..];
+    let mut fence: Option<(u8, usize)> = None;
+    let mut unclosed_fence_at: Option<usize> = None;
     let mut pos = 0usize;
     let mut insert_at = None;
     let mut saw_h1 = false;
+
     for line in body.split_inclusive('\n') {
         let bare = line.trim_end_matches(['\r', '\n']);
+        let was_fenced = fence.is_some();
         update_fence(&mut fence, bare);
-        if fence.is_none()
+        if !was_fenced && fence.is_some() {
+            unclosed_fence_at = Some(after_frontmatter + pos);
+        } else if was_fenced && fence.is_none() {
+            unclosed_fence_at = None;
+        }
+        if !was_fenced
+            && fence.is_none()
             && let Some((level, _)) = parse_atx_heading(bare)
         {
             if !saw_h1 && level == 1 {
                 saw_h1 = true;
-            } else if !saw_h1 || level >= 2 {
+            } else if level <= 2 {
                 insert_at = Some(after_frontmatter + pos);
                 break;
             }
@@ -406,7 +404,7 @@ fn splice_score_block(stripped: &str, score_block: &str) -> String {
         pos += line.len();
     }
 
-    let at = insert_at.unwrap_or(stripped.len());
+    let at = insert_at.or(unclosed_fence_at).unwrap_or(stripped.len());
     let head = stripped[..at].trim_end_matches(['\r', '\n']);
     let tail = stripped[at..].trim_start_matches(['\r', '\n']);
     let mut out = String::with_capacity(stripped.len() + score_block.len() + 4);
@@ -426,63 +424,12 @@ fn splice_score_block(stripped: &str, score_block: &str) -> String {
     out
 }
 
-fn hf_license_tag(lic: Licence) -> (&'static str, Option<&'static str>) {
-    match lic {
-        Licence::Apache2 => ("apache-2.0", None),
-        Licence::Mit => ("mit", None),
-        Licence::Bsd2 => ("bsd-2-clause", None),
-        Licence::Bsd3 => ("bsd-3-clause", None),
-        Licence::Cc0 => ("cc0-1.0", None),
-        Licence::CcBy25 => ("cc-by-2.5", None),
-        Licence::CcBy30 => ("cc-by-3.0", None),
-        Licence::CcBy40 => ("cc-by-4.0", None),
-        Licence::OdcBy10 => ("odc-by", None),
-        Licence::Pddl10 => ("pddl", None),
-        Licence::Lgpl21Only | Licence::Lgpl21OrLater => ("lgpl-2.1", None),
-        Licence::Lgpl30Only | Licence::Lgpl30OrLater => ("lgpl-3.0", None),
-        Licence::CcBySa30 => ("cc-by-sa-3.0", None),
-        Licence::CcBySa40 => ("cc-by-sa-4.0", None),
-        Licence::Odbl10 => ("odbl", None),
-        Licence::Gpl20Only | Licence::Gpl20OrLater => ("gpl-2.0", None),
-        Licence::Gpl30Only | Licence::Gpl30OrLater => ("gpl-3.0", None),
-        Licence::CcByNc40 => ("cc-by-nc-4.0", None),
-        Licence::CcByNcSa30 => ("cc-by-nc-sa-3.0", None),
-        Licence::CcByNcSa40 => ("cc-by-nc-sa-4.0", None),
-        other => ("other", Some(other.spdx())),
-    }
-}
-
-const fn hf_pipeline_tag(component: Component) -> Option<&'static str> {
-    match component {
-        Component::DenseEncoder | Component::SparseEncoder | Component::LateInteractionEncoder => {
-            Some("feature-extraction")
-        }
-        Component::Reranker
-        | Component::LanguageDetector
-        | Component::DocumentCategorizer
-        | Component::AspectSentiment => Some("text-classification"),
-        Component::ZeroShotCategorizer => Some("zero-shot-classification"),
-        Component::ExtractiveQa => Some("question-answering"),
-        Component::Pos
-        | Component::Lemmatizer
-        | Component::NameFinder
-        | Component::Chunker
-        | Component::EntityExtractor
-        | Component::SchemaExtractor
-        | Component::PiiDetector
-        | Component::DependencyParser
-        | Component::Parser
-        | Component::CoreferenceResolver
-        | Component::RelationExtractor
-        | Component::SentenceDetector
-        | Component::Tokenizer => Some("token-classification"),
-    }
-}
-
 fn escape_pipe(s: &str) -> String {
-    s.replace('|', "\\|").replace('\n', " ")
+    s.replace('|', "\\|").replace("\r\n", " ").replace(['\r', '\n'], " ")
 }
 
-fn escape_yaml(s: &str) -> String {
-    s.replace('\\', "\\\\").replace('"', "\\\"")
+/// Escapes `<` and `>` alongside pipes and line breaks so user or card text
+/// rendered into `## Card Quality Score` can never forge HTML comment markers.
+fn escape_score_detail(s: &str) -> String {
+    escape_pipe(&s.replace('<', "&lt;").replace('>', "&gt;"))
 }

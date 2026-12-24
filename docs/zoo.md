@@ -1216,10 +1216,11 @@ documentation and measurement completeness, never model quality itself.
 
 The score is always computed from the `Artifact` index entry and optional
 verified card or bundle files (`README.md`, `manifest.json`, `card.json`,
-`gate.json`); no manual score field exists in `zoo.json`, and any
-rendered `## Card Quality Score` section inside a Markdown card is
-stripped before parsing so hand-edited score numbers are ignored and
-re-rendering a card is idempotent.
+`gate.json`); no manual score field exists in `zoo.json`. Any rendered or
+hand-edited `## Card Quality Score` section and file-manifest table
+(`## Files`) inside a Markdown card are ignored before scoring so forged
+score rows and rendered file listings never inflate a score and
+re-rendering a card is byte-for-byte idempotent.
 
 ### Scoring parts and weights
 
@@ -1247,11 +1248,14 @@ The five parts sum to `100` points (`SCORE_MAX`):
 - `turbo-zoo [--index <zoo.json>] card <ref> [--card <README.md>]`:
   renders a Hugging Face `README.md` model card (YAML frontmatter
   including `license`, `language`, `library_name`, `pipeline_tag`, and
-  `model-index` when metrics are present, plus `## Card Quality Score`
-  and the entry's metadata and pinned file digests), or updates an
-  existing `--card <README.md>` in place with a freshly computed
-  `## Card Quality Score` table (`turbo_zoo::render_hugging_face_card`,
-  `turbo_zoo::upsert_score_section`). When assembling a head bundle,
+  `model-index` when metrics are present, plus `## Card Quality Score`,
+  verified cached bundle metadata when present in
+  `$TURBO_ZOO_HOME/artifacts/`, and the entry's pinned file digests), or
+  updates an existing `--card <README.md>` in place with a freshly
+  computed `## Card Quality Score` table using the same verified cached
+  bundle files as `show` (`turbo_zoo::render_hugging_face_card`,
+  `turbo_zoo::upsert_score_section`,
+  `turbo_zoo::upsert_score_section_with`). When assembling a head bundle,
   `turbo-train-head assemble --zoo-id <id> ... --card-out <README.md>`
   (`trainer/recipes/src/assemble_zoo.rs`) writes the Hugging Face card
   directly from the verified receipts and bundle manifest.

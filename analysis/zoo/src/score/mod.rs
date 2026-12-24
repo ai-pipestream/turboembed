@@ -23,6 +23,7 @@ mod frontmatter;
 mod hf_card;
 mod markdown;
 mod rules;
+mod strip;
 mod text;
 
 use std::collections::BTreeMap;
@@ -39,9 +40,10 @@ use crate::licence::LicenceClass;
 
 pub use hf_card::{
     HfCardOptions, HfEvalRow, HfHardwareRow, HfReceiptLink, HfRevisionNote, render_hugging_face_card,
-    render_score_section, upsert_score_section,
+    render_score_section, upsert_score_section, upsert_score_section_with,
 };
-pub use text::{MetricFinding, strip_rendered_score_section};
+pub use strip::strip_rendered_score_section;
+pub use text::MetricFinding;
 
 /// Maximum possible card quality score across all five parts.
 pub const SCORE_MAX: u8 = 100;

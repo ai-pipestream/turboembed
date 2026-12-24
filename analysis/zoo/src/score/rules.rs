@@ -6,23 +6,39 @@ use super::{
     CardEvidence, CardQualityScore, CardScorePart, EVAL_RECEIPTS_WEIGHT, HARDWARE_RECORDS_WEIGHT,
     LICENCE_AND_DATA_WEIGHT, METRICS_WEIGHT, REVISION_NOTES_WEIGHT, SCORE_MAX, ScorePartId,
 };
-use crate::index::{Artifact, Format, Kind, TrainingData};
+use crate::index::{Artifact, Format, Kind, MANIFEST, TrainingData};
 use crate::licence::{Licence, LicenceClass};
 
+#[derive(Debug, Clone)]
+pub(super) struct ProvenanceReceipt {
+    pub commit: String,
+    pub corpus_sha256: String,
+}
+
 #[derive(Default)]
-struct ManifestEvidence {
-    metrics: Vec<MetricFinding>,
-    has_head_provenance_receipt: bool,
-    has_reference: bool,
-    backends: Vec<String>,
+pub(super) struct ManifestEvidence {
+    pub metrics: Vec<MetricFinding>,
+    pub provenance_receipts: Vec<ProvenanceReceipt>,
+    pub reference_file: Option<String>,
+    pub reference_sha256: Option<String>,
+    pub backends: Vec<String>,
 }
 
 impl ManifestEvidence {
-    fn parse(bytes: &[u8]) -> Option<Self> {
+    pub(super) fn parse(bytes: &[u8]) -> Option<Self> {
         let v: serde_json::Value = serde_json::from_slice(bytes).ok()?;
         let mut out = ManifestEvidence::default();
-        if v.pointer("/reference/file").and_then(|f| f.as_str()).is_some_and(|s| !s.trim().is_empty()) {
-            out.has_reference = true;
+        if let Some(ref_path) =
+            v.pointer("/reference/file").and_then(|f| f.as_str()).map(str::trim).filter(|s| !s.is_empty())
+        {
+            out.reference_file = Some(ref_path.to_owned());
+            out.reference_sha256 = v.get("files").and_then(|f| f.as_array()).and_then(|files| {
+                files.iter().find_map(|item| {
+                    let p = item.get("path").and_then(|s| s.as_str())?;
+                    let sha = item.get("sha256").and_then(|s| s.as_str())?;
+                    (p == ref_path && is_hex64(sha)).then(|| sha.to_owned())
+                })
+            });
         }
         if let Some(prov) = v.get("head_provenance").and_then(|p| p.as_array()) {
             for item in prov {
@@ -50,7 +66,8 @@ impl ManifestEvidence {
                     });
                 }
                 if !commit.is_empty() && is_hex64(corpus_sha) && is_hex64(enc_sha) {
-                    out.has_head_provenance_receipt = true;
+                    out.provenance_receipts
+                        .push(ProvenanceReceipt { commit: commit.to_owned(), corpus_sha256: corpus_sha.to_owned() });
                 }
             }
         }
@@ -83,13 +100,13 @@ impl ManifestEvidence {
 }
 
 #[derive(Default)]
-struct RecipeEvidence {
-    metric: Option<MetricFinding>,
-    has_gate_receipt: bool,
+pub(super) struct RecipeEvidence {
+    pub metric: Option<MetricFinding>,
+    pub gate_receipt: Option<(&'static str, String)>,
 }
 
 impl RecipeEvidence {
-    fn parse(card_json: Option<&[u8]>, gate_json: Option<&[u8]>) -> Self {
+    pub(super) fn parse(card_json: Option<&[u8]>, gate_json: Option<&[u8]>) -> Self {
         let mut out = RecipeEvidence::default();
         if let Some(bytes) = card_json
             && let Ok(v) = serde_json::from_slice::<serde_json::Value>(bytes)
@@ -112,7 +129,7 @@ impl RecipeEvidence {
                 });
             }
             if is_hex64(corpus_sha) && is_hex64(ref_sha) {
-                out.has_gate_receipt = true;
+                out.gate_receipt = Some(("card.json", ref_sha.to_owned()));
             }
         }
         if let Some(bytes) = gate_json
@@ -121,7 +138,7 @@ impl RecipeEvidence {
             let ref_sha = v.pointer("/reference/sha256").and_then(|s| s.as_str()).unwrap_or("");
             let cand = v.pointer("/result/candidate/score").and_then(|n| n.as_f64()).filter(|n| n.is_finite());
             if is_hex64(ref_sha) && cand.is_some() {
-                out.has_gate_receipt = true;
+                out.gate_receipt = Some(("gate.json", ref_sha.to_owned()));
             }
         }
         out
@@ -152,13 +169,13 @@ fn score_metrics(
     recipe: &RecipeEvidence,
     known_datasets: &[&str],
 ) -> CardScorePart {
+    if let Some(m) = card.and_then(|c| c.metrics.first()) {
+        return part(ScorePartId::Metrics, METRICS_WEIGHT, m.summary());
+    }
     if let Some(m) = manifest.and_then(|m| m.metrics.first()) {
         return part(ScorePartId::Metrics, METRICS_WEIGHT, m.summary());
     }
     if let Some(m) = &recipe.metric {
-        return part(ScorePartId::Metrics, METRICS_WEIGHT, m.summary());
-    }
-    if let Some(m) = card.and_then(|c| c.metrics.first()) {
         return part(ScorePartId::Metrics, METRICS_WEIGHT, m.summary());
     }
     let mut unpaired = card.is_some_and(|c| c.has_unpaired_metric);
@@ -304,24 +321,34 @@ fn score_eval_receipts(
     const PINNED_REF_PTS: u8 = 10;
     const LINKED_RECEIPT_PTS: u8 = 10;
 
+    let has_manifest_file = artifact.files.iter().any(|f| f.path.as_str() == MANIFEST);
+    let has_recipe_file = artifact.files.iter().any(|f| matches!(f.path.as_str(), "gate.json" | "card.json"));
     let pinned_file = artifact.files.iter().find(|f| {
         matches!(f.path.as_str(), "reference/reference.safetensors" | "gate.json" | "receipt.json" | "card.json")
     });
-    let has_pinned_ref = pinned_file.is_some() || manifest.is_some_and(|m| m.has_reference);
+    let manifest_has_ref = manifest.is_some_and(|m| m.reference_file.is_some())
+        || (has_manifest_file && card.is_some_and(|c| c.has_manifest_reference));
+    let manifest_has_prov = manifest.is_some_and(|m| !m.provenance_receipts.is_empty())
+        || (has_manifest_file && card.is_some_and(|c| c.has_manifest_head_provenance));
+    let recipe_has_gate =
+        recipe.gate_receipt.is_some() || (has_recipe_file && card.is_some_and(|c| c.has_verified_gate_receipt));
+    let has_pinned_ref = pinned_file.is_some() || manifest_has_ref;
 
     let card_links: &[String] = card.map_or(&[], |c| c.receipt_links.as_slice());
     let external_card_link = card_links.iter().find(|l| !l.ends_with("reference.safetensors"));
-    let has_linked_receipt = manifest.is_some_and(|m| m.has_head_provenance_receipt)
-        || recipe.has_gate_receipt
+    let has_linked_receipt = manifest_has_prov
+        || recipe_has_gate
         || external_card_link.is_some()
         || pinned_file.is_some_and(|f| matches!(f.path.as_str(), "gate.json" | "receipt.json"));
 
     let card_pinned_receipt = external_card_link.is_some() && card.is_some_and(|c| c.receipt_has_digest);
 
-    if (has_pinned_ref && has_linked_receipt) || card_pinned_receipt || recipe.has_gate_receipt {
-        let detail = if manifest.is_some_and(|m| m.has_head_provenance_receipt) {
+    if (has_pinned_ref && has_linked_receipt) || card_pinned_receipt || recipe_has_gate {
+        let detail = if let Some(link) = external_card_link.filter(|_| card_pinned_receipt) {
+            format!("evaluation receipt linked ({link}) with pinned digest")
+        } else if manifest_has_prov {
             "reference/reference.safetensors and manifest head_provenance receipt pinned".to_owned()
-        } else if recipe.has_gate_receipt {
+        } else if recipe_has_gate {
             "verified gate.json evaluation receipt present".to_owned()
         } else if let Some(link) = external_card_link {
             format!("evaluation receipt linked ({link}) with pinned digest")
@@ -365,7 +392,11 @@ fn score_hardware_records(
             format!("compiled accelerator artifact {} pinned; no measured device benchmark record", f.path),
         );
     }
-    if let Some(backends) = manifest.map(|m| &m.backends).filter(|b| !b.is_empty()) {
+    let has_manifest_file = artifact.files.iter().any(|f| f.path.as_str() == MANIFEST);
+    let backends = manifest.map(|m| m.backends.as_slice()).filter(|b| !b.is_empty()).or_else(|| {
+        has_manifest_file.then(|| card.map_or(&[][..], |c| c.manifest_backends.as_slice())).filter(|b| !b.is_empty())
+    });
+    if let Some(backends) = backends {
         return part(
             ScorePartId::HardwareRecords,
             DECLARED_TARGET_PTS,

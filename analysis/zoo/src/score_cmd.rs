@@ -6,7 +6,7 @@ use std::fs;
 
 use turbo_zoo::{
     Artifact, CardEvidence, CardQualityScore, CatalogScoreReport, HfCardOptions, Home, Index, Licence, LocalOnlyReason,
-    OwnedCardEvidence, Policy, render_hugging_face_card, upsert_score_section,
+    OwnedCardEvidence, Policy, render_hugging_face_card, upsert_score_section_with,
 };
 
 pub const SHOW_USAGE: &str = "\
@@ -68,15 +68,15 @@ pub fn card(index: &Index, args: &[&str]) -> Result<(), String> {
     let (target, card_path) = parse_ref_and_card(args, "card", CARD_USAGE)?;
     let artifact = index.get(target).map_err(|e| e.to_string())?;
     let cached = load_cached_evidence(artifact);
+    let base = cached.as_ref().map(OwnedCardEvidence::as_evidence).unwrap_or_default();
     let rendered = match card_path {
         Some(path) => {
             let md = fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
-            upsert_score_section(artifact, &md).1
+            upsert_score_section_with(artifact, &md, &base).1
         }
         None => {
-            let base = cached.as_ref().map(OwnedCardEvidence::as_evidence).unwrap_or_default();
             if let Some(existing_md) = base.card_markdown {
-                upsert_score_section(artifact, existing_md).1
+                upsert_score_section_with(artifact, existing_md, &base).1
             } else {
                 let opts = HfCardOptions { evidence: base, ..Default::default() };
                 render_hugging_face_card(artifact, &opts).1

@@ -68,7 +68,7 @@ pub use score::{
     HARDWARE_RECORDS_WEIGHT, HfCardOptions, HfEvalRow, HfHardwareRow, HfReceiptLink, HfRevisionNote,
     LICENCE_AND_DATA_WEIGHT, METRICS_WEIGHT, OwnedCardEvidence, REVISION_NOTES_WEIGHT, SCORE_MARKER_END,
     SCORE_MARKER_START, SCORE_MAX, ScorePartId, ScoreSource, render_hugging_face_card, render_score_section,
-    strip_rendered_score_section, upsert_score_section,
+    strip_rendered_score_section, upsert_score_section, upsert_score_section_with,
 };
 pub use search::{DEFAULT_SEARCH_LIMIT, FacetCount, SearchFacets, SearchQuery, SearchResults};
 pub use transfer::{Compression, Download};

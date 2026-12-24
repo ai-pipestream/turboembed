@@ -1,11 +1,17 @@
 //! Structural parser for Hugging Face model card Markdown (`README.md`).
 
 use super::frontmatter::parse_frontmatter;
+use super::strip::{strip_html_comments_inline, strip_rendered_score_section};
 use super::text::{
-    MetricFinding, clean_number_token, contains_pinned_digest, contains_token_phrase, find_named_eval,
-    is_metric_number, is_metric_token, normalize_words, parse_atx_heading, scan_prose_metric,
-    strip_rendered_score_section, update_fence,
+    MetricFinding, clean_number_token, contains_pinned_digest, find_hardware_device, find_hardware_measurement,
+    find_named_eval, has_iso_date, is_metric_number, is_metric_token, normalize_words, parse_atx_heading,
+    scan_prose_metric, update_fence,
 };
+
+pub(super) const MANIFEST_REF_PREFIX: &str = "- Pinned manifest parity reference:";
+pub(super) const MANIFEST_PROV_PREFIX: &str = "- Manifest head provenance receipt:";
+pub(super) const VERIFIED_GATE_PREFIX: &str = "- Verified evaluation gate receipt:";
+pub(super) const MANIFEST_BACKENDS_PREFIX: &str = "- Declared manifest hardware backends:";
 
 /// Evidence extracted from a model card's YAML frontmatter and Markdown body
 /// after removing any rendered score summary section.
@@ -18,6 +24,10 @@ pub(super) struct ParsedCard {
     pub has_incomplete_data_caveat: bool,
     pub receipt_links: Vec<String>,
     pub receipt_has_digest: bool,
+    pub has_manifest_reference: bool,
+    pub has_manifest_head_provenance: bool,
+    pub has_verified_gate_receipt: bool,
+    pub manifest_backends: Vec<String>,
     pub hardware_measured: Option<String>,
     pub hardware_declared: Option<String>,
     pub revision_note: Option<String>,
@@ -28,10 +38,12 @@ impl ParsedCard {
         let cleaned = strip_rendered_score_section(raw_markdown);
         let mut card = ParsedCard::default();
         let body = parse_frontmatter(&cleaned, &mut card);
+        let frontmatter_metrics = std::mem::take(&mut card.metrics);
         let fm_owned = card.frontmatter_datasets.clone();
         let mut all_datasets: Vec<&str> = known_datasets.to_vec();
         all_datasets.extend(fm_owned.iter().map(String::as_str));
         parse_markdown_body(body, &all_datasets, &mut card);
+        card.metrics.extend(frontmatter_metrics);
         card
     }
 }
@@ -39,6 +51,7 @@ impl ParsedCard {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SectionKind {
     Other,
+    Files,
     Evaluation,
     TrainingData,
     Receipts,
@@ -47,8 +60,21 @@ enum SectionKind {
 }
 
 fn classify_heading(title: &str) -> SectionKind {
-    let norm = normalize_words(title);
+    let clean = strip_html_comments_inline(title);
+    let norm = normalize_words(&clean);
     if matches!(
+        norm.as_str(),
+        "files"
+            | "artifact files"
+            | "bundle files"
+            | "indexed files"
+            | "manifest files"
+            | "file manifest"
+            | "file digests"
+            | "checksums"
+    ) {
+        SectionKind::Files
+    } else if matches!(
         norm.as_str(),
         "revision notes" | "revisions" | "revision history" | "changelog" | "release notes" | "version history"
     ) {
@@ -87,7 +113,11 @@ fn parse_markdown_body(body: &str, known_datasets: &[&str], card: &mut ParsedCar
         if let Some((_, title)) = parse_atx_heading(raw_line) {
             flush_table(&mut table_lines, section, section_eval_hint.as_deref(), known_datasets, card);
             section = classify_heading(title);
-            section_eval_hint = find_named_eval(title, known_datasets);
+            section_eval_hint =
+                if section == SectionKind::Files { None } else { find_named_eval(title, known_datasets) };
+            continue;
+        }
+        if section == SectionKind::Files {
             continue;
         }
         if trimmed.starts_with('|') && trimmed.ends_with('|') && trimmed.len() > 2 {
@@ -109,10 +139,24 @@ fn flush_table(
     known_datasets: &[&str],
     card: &mut ParsedCard,
 ) {
-    if lines.len() >= 3 {
+    if section != SectionKind::Files && lines.len() >= 3 {
         inspect_pipe_table(lines, section, hint, known_datasets, card);
     }
     lines.clear();
+}
+
+fn is_rendered_overview_bullet(line: &str) -> bool {
+    [
+        "- **Zoo ID**:",
+        "- **Version**:",
+        "- **Kind / Format**:",
+        "- **Component**:",
+        "- **Licence Class**:",
+        "- **Artifact licence**:",
+        "- **Computed class**:",
+    ]
+    .iter()
+    .any(|prefix| line.starts_with(prefix))
 }
 
 fn inspect_content_line(
@@ -122,6 +166,34 @@ fn inspect_content_line(
     known_datasets: &[&str],
     card: &mut ParsedCard,
 ) {
+    if is_rendered_overview_bullet(line)
+        || line.starts_with("- Compiled target artifact:")
+        || line.starts_with("- Declared device tier:")
+    {
+        return;
+    }
+    if line.starts_with(MANIFEST_REF_PREFIX) {
+        card.has_manifest_reference = true;
+        return;
+    }
+    if line.starts_with(MANIFEST_PROV_PREFIX) && contains_pinned_digest(line) {
+        card.has_manifest_head_provenance = true;
+        return;
+    }
+    if line.starts_with(VERIFIED_GATE_PREFIX) && contains_pinned_digest(line) {
+        card.has_verified_gate_receipt = true;
+        return;
+    }
+    if let Some(rest) = line.strip_prefix(MANIFEST_BACKENDS_PREFIX) {
+        for item in rest.trim().trim_matches('`').split(',') {
+            let clean = item.trim().trim_matches('`');
+            if !clean.is_empty() && !card.manifest_backends.iter().any(|e| e == clean) {
+                card.manifest_backends.push(clean.to_owned());
+            }
+        }
+        return;
+    }
+
     let lower = line.to_ascii_lowercase();
     if lower.contains("does not enumerate")
         || lower.contains("source is unconfirmed")
@@ -169,16 +241,19 @@ fn inspect_pipe_table(
         return;
     }
     let headers = split_pipe_row(lines[0]);
+    let head_col = headers.iter().position(|h| normalize_words(h) == "head");
     let eval_col = headers.iter().position(|h| {
         matches!(
             normalize_words(h).as_str(),
             "dataset" | "corpus" | "benchmark" | "eval" | "evaluation" | "split" | "treebank" | "task"
         )
     });
+    let split_col = headers.iter().position(|h| normalize_words(h) == "split").filter(|&i| Some(i) != eval_col);
     let metric_name_col = headers.iter().position(|h| normalize_words(h) == "metric");
     let value_col = headers
         .iter()
         .position(|h| matches!(normalize_words(h).as_str(), "score" | "value" | "test" | "test score" | "result"));
+    let baseline_col = headers.iter().position(|h| normalize_words(h) == "baseline");
     let direct_metric_cols: Vec<(usize, String)> = headers
         .iter()
         .enumerate()
@@ -207,16 +282,22 @@ fn inspect_pipe_table(
         {
             card.has_training_data_section = true;
         }
+        let row_head = head_col.and_then(|i| cells.get(i).copied()).filter(|c| !is_placeholder_cell(c));
+        let row_split = split_col.and_then(|i| cells.get(i).copied()).filter(|c| !is_placeholder_cell(c));
+        let row_baseline =
+            baseline_col.and_then(|i| cells.get(i).copied()).map(clean_number_token).filter(|v| is_metric_number(v));
         let row_eval = eval_col
             .and_then(|i| cells.get(i).copied())
             .filter(|c| !is_placeholder_cell(c))
             .map(str::to_owned)
             .or_else(|| find_named_eval(row_raw, known_datasets))
             .or_else(|| section_hint.map(str::to_owned));
+        let ctx =
+            RowMetricContext { head: row_head, eval: row_eval.as_deref(), split: row_split, baseline: row_baseline };
 
         for &(col_idx, ref metric_name) in &direct_metric_cols {
             if let Some(&val_raw) = cells.get(col_idx) {
-                record_table_metric(card, row_eval.as_deref(), metric_name, clean_number_token(val_raw));
+                record_table_metric(card, &ctx, metric_name, clean_number_token(val_raw));
             }
         }
         if let (Some(m_col), Some(v_col)) = (metric_name_col, value_col)
@@ -224,24 +305,31 @@ fn inspect_pipe_table(
         {
             let m_tok = m_cell.trim_matches('`').trim();
             if is_metric_token(m_tok) {
-                record_table_metric(card, row_eval.as_deref(), m_tok, clean_number_token(v_cell));
+                record_table_metric(card, &ctx, m_tok, clean_number_token(v_cell));
             }
         }
     }
 }
 
-fn record_table_metric(card: &mut ParsedCard, row_eval: Option<&str>, metric: &str, value: &str) {
+struct RowMetricContext<'a> {
+    head: Option<&'a str>,
+    eval: Option<&'a str>,
+    split: Option<&'a str>,
+    baseline: Option<&'a str>,
+}
+
+fn record_table_metric(card: &mut ParsedCard, ctx: &RowMetricContext<'_>, metric: &str, value: &str) {
     if !is_metric_number(value) {
         return;
     }
-    match row_eval {
+    match ctx.eval {
         Some(eval_name) => card.metrics.push(MetricFinding {
-            head: None,
+            head: ctx.head.map(str::to_owned),
             eval_name: eval_name.to_owned(),
-            split: None,
+            split: ctx.split.map(str::to_owned),
             metric: metric.to_owned(),
             value: value.to_owned(),
-            baseline: None,
+            baseline: ctx.baseline.map(str::to_owned),
         }),
         None => card.has_unpaired_metric = true,
     }
@@ -330,66 +418,6 @@ fn scan_hardware_line(line: &str, card: &mut ParsedCard) {
     }
 }
 
-fn find_hardware_device(lower: &str) -> Option<&'static str> {
-    const DEVICES: &[(&str, &str)] = &[
-        ("rtx ", "NVIDIA RTX GPU"),
-        ("cuda", "CUDA"),
-        ("levelzero", "Level Zero"),
-        ("level zero", "Level Zero"),
-        ("metal", "Metal"),
-        ("hailo-10h", "Hailo-10H"),
-        ("hailo10h", "Hailo-10H"),
-        ("hailo-8l", "Hailo-8L"),
-        ("hailo8l", "Hailo-8L"),
-        ("hailo-8", "Hailo-8"),
-        ("hailo8", "Hailo-8"),
-        ("hailo", "Hailo"),
-        ("ai boost", "Intel NPU"),
-        ("npu", "NPU"),
-        ("openvino", "OpenVINO NPU"),
-        ("apple m", "Apple Silicon"),
-        ("xeon", "Intel Xeon CPU"),
-        ("epyc", "AMD EPYC CPU"),
-        ("aarch64", "aarch64 CPU"),
-        ("x86_64", "x86_64 CPU"),
-        ("cpu", "CPU"),
-    ];
-    for &(needle, label) in DEVICES {
-        let hit = if needle.ends_with(' ') { lower.contains(needle) } else { contains_token_phrase(lower, needle) };
-        if hit {
-            return Some(label);
-        }
-    }
-    None
-}
-
-fn find_hardware_measurement(lower: &str) -> Option<&'static str> {
-    if !lower.bytes().any(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    const UNITS: &[(&str, &str)] = &[
-        ("rows_per_second", "rows/s"),
-        ("rows/s", "rows/s"),
-        ("words_per_s", "words/s"),
-        ("words/s", "words/s"),
-        ("tokens/s", "tokens/s"),
-        ("tok/s", "tokens/s"),
-        ("docs/s", "docs/s"),
-        ("samples/s", "samples/s"),
-        ("sentences/s", "sentences/s"),
-        ("qps", "qps"),
-        ("p50_ms", "p50 latency"),
-        ("p99_ms", "p99 latency"),
-        ("mean_ms", "mean latency"),
-        ("p50", "p50 latency"),
-        ("p99", "p99 latency"),
-        ("min_cosine", "device conformance cosine"),
-        ("max_abs_diff", "device conformance max_abs_diff"),
-        (" ms", "latency ms"),
-    ];
-    UNITS.iter().find(|&&(needle, _)| lower.contains(needle)).map(|&(_, label)| label)
-}
-
 fn extract_paths_and_urls(line: &str) -> Vec<&str> {
     let mut out = Vec::new();
     for piece in line.split('`').skip(1).step_by(2) {
@@ -460,14 +488,4 @@ fn is_valid_revision_note(line: &str) -> bool {
     has_iso_date(clean)
         || contains_pinned_digest(clean)
         || ["v1", "v2", "v0", "version ", "revision ", "release "].iter().any(|k| lower.contains(k))
-}
-
-fn has_iso_date(s: &str) -> bool {
-    s.as_bytes().windows(10).any(|w| {
-        w[4] == b'-'
-            && w[7] == b'-'
-            && w[0..4].iter().all(u8::is_ascii_digit)
-            && w[5..7].iter().all(u8::is_ascii_digit)
-            && w[8..10].iter().all(u8::is_ascii_digit)
-    })
 }

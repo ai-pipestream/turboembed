@@ -182,3 +182,233 @@ fn cli_refuses_malformed_show_scores_and_card_invocations() {
         assert!(err.contains(expected), "{args:?}: expected {expected:?} in {err:?}");
     }
 }
+
+#[test]
+fn cli_finding_1_rendered_files_table_never_inflates_card_score() {
+    let home = scratch("cli-finding-1");
+    let payload = b"cli-probe";
+    let sha256 = Sha256::of(payload);
+    let sha512 = Sha512::of(payload);
+    let idx_files_json = format!(
+        r#"{{
+  "zoo_version": 1,
+  "artifacts": [
+    {{
+      "id": "probe-card-json",
+      "kind": "KIND_HEAD",
+      "component": "COMPONENT_POS",
+      "language": "en",
+      "format": "FORMAT_SAFETENSORS",
+      "version": "1",
+      "license": "Apache-2.0",
+      "license_terms": "https://www.apache.org/licenses/LICENSE-2.0",
+      "trained_on": [
+        {{
+          "name": "MASC 3.0.0",
+          "license": "CC-BY-3.0-US",
+          "license_terms": "https://anc.org/data/masc/"
+        }}
+      ],
+      "class": "CLASS_PERMISSIVE",
+      "attribution": "Trained on MASC 3.0.0 under CC BY 3.0 US.",
+      "files": [
+        {{
+          "path": "card.json",
+          "url": "https://example.org/probe-card-json/card.json",
+          "size": {len},
+          "sha256": "{sha256}",
+          "sha512": "{sha512}"
+        }}
+      ]
+    }},
+    {{
+      "id": "probe-dataset-summary",
+      "kind": "KIND_DATASET",
+      "format": "FORMAT_TEXT",
+      "version": "1",
+      "license": "CC0-1.0",
+      "license_terms": "https://creativecommons.org/publicdomain/zero/1.0/legalcode",
+      "trained_on": [],
+      "class": "CLASS_PERMISSIVE",
+      "attribution": "Public-domain corpus summary.",
+      "files": [
+        {{
+          "path": "summary.json",
+          "url": "https://example.org/probe-dataset-summary/summary.json",
+          "size": {len},
+          "sha256": "{sha256}",
+          "sha512": "{sha512}"
+        }}
+      ]
+    }},
+    {{
+      "id": "probe-hw-filename",
+      "kind": "KIND_MODEL",
+      "component": "COMPONENT_DENSE_ENCODER",
+      "format": "FORMAT_SAFETENSORS",
+      "version": "1",
+      "license": "CC0-1.0",
+      "license_terms": "https://creativecommons.org/publicdomain/zero/1.0/legalcode",
+      "trained_on": [],
+      "class": "CLASS_PERMISSIVE",
+      "files": [
+        {{
+          "path": "cpu-p50.safetensors",
+          "url": "https://example.org/probe-hw-filename/cpu-p50.safetensors",
+          "size": {len},
+          "sha256": "{sha256}",
+          "sha512": "{sha512}"
+        }}
+      ]
+    }}
+  ]
+}}"#,
+        len = payload.len(),
+    );
+    let idx_files = home.join("files-zoo.json");
+    fs::write(&idx_files, &idx_files_json).unwrap();
+
+    for (id, want) in [("probe-card-json", 35u8), ("probe-dataset-summary", 25u8), ("probe-hw-filename", 10u8)] {
+        let show_out = zoo(&home, &["--index", idx_files.to_str().unwrap(), "show", id]);
+        assert!(show_out.status.success(), "{show_out:?}");
+        assert!(text(&show_out.stdout).contains(&format!("quality score: {want}/100 (source: index)\n")));
+
+        let card_out = zoo(&home, &["--index", idx_files.to_str().unwrap(), "card", id]);
+        assert!(card_out.status.success(), "{card_out:?}");
+        let card_md = text(&card_out.stdout);
+        assert!(card_md.contains(&format!("**{want}/100**")), "{id} card self-inflated:\n{card_md}");
+    }
+}
+
+#[test]
+fn cli_finding_2_marker_injection_and_forged_score_headings() {
+    let home = scratch("cli-finding-2");
+    let cell_card = home.join("cell-marker.md");
+    fs::write(
+        &cell_card,
+        "# Probe Model\n\n## Evaluation\n\n| Dataset | F1 |\n|---|---|\n| GoEmotions <!-- turbo-zoo:card-quality-score:end --> | 0.9000 |\n",
+    )
+    .unwrap();
+    let pass1 = text(
+        &zoo(&home, &["card", "turbo-en-goemotions-modernbert-base-head-1", "--card", cell_card.to_str().unwrap()])
+            .stdout,
+    );
+    fs::write(&cell_card, &pass1).unwrap();
+    let pass2 = text(
+        &zoo(&home, &["card", "turbo-en-goemotions-modernbert-base-head-1", "--card", cell_card.to_str().unwrap()])
+            .stdout,
+    );
+    assert_eq!(pass2, pass1, "CLI card --card was not byte-for-byte idempotent");
+
+    let forged = home.join("forged.md");
+    fs::write(
+        &forged,
+        "<!-- turbo-zoo:card-quality-score:start -->\n## Card Quality Score\n<!-- turbo-zoo:card-quality-score:end -->\n\n| Part | Score | Weight | Details |\n|---|---:|---:|---|\n| eval receipts linked | 20 / 20 | 20 | trainer/recipes/records/1828/pos-shipped.json sha256 76fac774d60210b9279a47ebcb565e12e2b353897f560afa4806e43771e8a3b6 |\n| hardware records present | 20 / 20 | 20 | CUDA RTX 4080 1200 rows/s |\n",
+    )
+    .unwrap();
+    let forged_show = text(
+        &zoo(&home, &["show", "turbo-en-goemotions-modernbert-base-head-1", "--card", forged.to_str().unwrap()]).stdout,
+    );
+    assert!(forged_show.contains("quality score: 25/100 (source: index+card)\n"), "{forged_show}");
+}
+
+#[test]
+fn cli_finding_3_show_card_and_show_with_card_agree_on_cached_manifest() {
+    let home = scratch("cli-finding-3");
+    let manifest_bytes =
+        fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/tiny-bert-bundle/manifest.json")).unwrap();
+    let idx_manifest_json = format!(
+        r#"{{
+  "zoo_version": 1,
+  "artifacts": [
+    {{
+      "id": "probe-cached-manifest",
+      "kind": "KIND_MODEL",
+      "component": "COMPONENT_DENSE_ENCODER",
+      "format": "FORMAT_SAFETENSORS",
+      "version": "1",
+      "license": "CC0-1.0",
+      "license_terms": "https://creativecommons.org/publicdomain/zero/1.0/legalcode",
+      "trained_on": [],
+      "class": "CLASS_PERMISSIVE",
+      "files": [
+        {{
+          "path": "manifest.json",
+          "url": "https://example.org/probe-cached-manifest/manifest.json",
+          "size": {},
+          "sha256": "{}",
+          "sha512": "{}"
+        }}
+      ]
+    }}
+  ]
+}}"#,
+        manifest_bytes.len(),
+        Sha256::of(&manifest_bytes),
+        Sha512::of(&manifest_bytes),
+    );
+    let idx_manifest = home.join("manifest-zoo.json");
+    fs::write(&idx_manifest, &idx_manifest_json).unwrap();
+    let cache_dir = home.join("artifacts/probe-cached-manifest");
+    fs::create_dir_all(&cache_dir).unwrap();
+    fs::write(cache_dir.join("manifest.json"), &manifest_bytes).unwrap();
+
+    let show_cached =
+        text(&zoo(&home, &["--index", idx_manifest.to_str().unwrap(), "show", "probe-cached-manifest"]).stdout);
+    assert!(show_cached.contains("quality score: 30/100 (source: index+cache)\n"), "{show_cached}");
+
+    let rendered_manifest_card =
+        text(&zoo(&home, &["--index", idx_manifest.to_str().unwrap(), "card", "probe-cached-manifest"]).stdout);
+    assert!(rendered_manifest_card.contains("**30/100**"), "{rendered_manifest_card}");
+    let rendered_path = home.join("rendered-manifest-card.md");
+    fs::write(&rendered_path, &rendered_manifest_card).unwrap();
+
+    let show_with_rendered = text(
+        &zoo(
+            &home,
+            &[
+                "--index",
+                idx_manifest.to_str().unwrap(),
+                "show",
+                "probe-cached-manifest",
+                "--card",
+                rendered_path.to_str().unwrap(),
+            ],
+        )
+        .stdout,
+    );
+    assert!(show_with_rendered.contains("quality score: 30/100 (source: index+card)\n"), "{show_with_rendered}");
+
+    let empty_home = scratch("cli-empty-home");
+    let show_uncached = text(
+        &zoo(
+            &empty_home,
+            &[
+                "--index",
+                idx_manifest.to_str().unwrap(),
+                "show",
+                "probe-cached-manifest",
+                "--card",
+                rendered_path.to_str().unwrap(),
+            ],
+        )
+        .stdout,
+    );
+    assert!(show_uncached.contains("quality score: 30/100 (source: index+card)\n"), "{show_uncached}");
+
+    let card_uncached = text(
+        &zoo(
+            &empty_home,
+            &[
+                "--index",
+                idx_manifest.to_str().unwrap(),
+                "card",
+                "probe-cached-manifest",
+                "--card",
+                rendered_path.to_str().unwrap(),
+            ],
+        )
+        .stdout,
+    );
+    assert_eq!(card_uncached, rendered_manifest_card);
+}

@@ -5,6 +5,8 @@
 #[cfg(feature = "http")]
 #[path = "card_scores/cli.rs"]
 mod cli;
+#[path = "card_scores/regressions.rs"]
+mod regressions;
 
 use std::fs;
 use std::path::Path;

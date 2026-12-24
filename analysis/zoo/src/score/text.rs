@@ -1,7 +1,5 @@
-//! Zero-regex text scanners for metric clauses, digests, links, hardware
-//! units, and stripping rendered score sections.
-
-use super::{SCORE_MARKER_END, SCORE_MARKER_START};
+//! Zero-regex text scanners for metric clauses, digests, links, and hardware
+//! units.
 
 /// Quantitative evaluation metric paired with a named benchmark, corpus, or split.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,6 +22,7 @@ impl MetricFinding {
         }
         if let Some(split) = &self.split
             && !self.eval_name.eq_ignore_ascii_case(split)
+            && !self.eval_name.to_ascii_lowercase().starts_with(&format!("{} ", split.to_ascii_lowercase()))
         {
             out.push_str(split);
             out.push(' ');
@@ -39,59 +38,6 @@ impl MetricFinding {
         out.push_str(&self.eval_name);
         out
     }
-}
-
-/// Removes any rendered `Card Quality Score` marker block or heading section
-/// from `markdown` so re-scoring a rendered Hugging Face card is idempotent.
-pub fn strip_rendered_score_section(markdown: &str) -> String {
-    let without_markers = strip_marker_blocks(markdown);
-    let mut out = String::with_capacity(without_markers.len());
-    let mut fence: Option<(u8, usize)> = None;
-    let mut skipping_level: Option<usize> = None;
-
-    for line in without_markers.split_inclusive('\n') {
-        let trimmed = line.trim_end_matches(['\r', '\n']);
-        update_fence(&mut fence, trimmed);
-        if fence.is_none()
-            && let Some((level, title)) = parse_atx_heading(trimmed)
-        {
-            if is_score_heading(title) {
-                skipping_level = Some(level);
-                continue;
-            }
-            if let Some(active) = skipping_level
-                && level <= active
-            {
-                skipping_level = None;
-            }
-        }
-        if skipping_level.is_none() {
-            out.push_str(line);
-        }
-    }
-    out
-}
-
-fn strip_marker_blocks(markdown: &str) -> String {
-    let mut out = String::with_capacity(markdown.len());
-    let mut rest = markdown;
-    while let Some(start) = rest.find(SCORE_MARKER_START) {
-        out.push_str(&rest[..start]);
-        let after_start = &rest[start + SCORE_MARKER_START.len()..];
-        match after_start.find(SCORE_MARKER_END) {
-            Some(end) => {
-                rest = &after_start[end + SCORE_MARKER_END.len()..];
-                if let Some(stripped) = rest.strip_prefix("\r\n") {
-                    rest = stripped;
-                } else if let Some(stripped) = rest.strip_prefix('\n') {
-                    rest = stripped;
-                }
-            }
-            None => return out,
-        }
-    }
-    out.push_str(rest);
-    out
 }
 
 pub(super) fn update_fence(fence: &mut Option<(u8, usize)>, line: &str) {
@@ -131,11 +77,6 @@ pub(super) fn parse_atx_heading(line: &str) -> Option<(usize, &str)> {
     }
     let title = rest.trim().trim_end_matches('#').trim();
     Some((hashes, title))
-}
-
-fn is_score_heading(title: &str) -> bool {
-    let norm = normalize_words(title);
-    matches!(norm.as_str(), "card quality score" | "zoo card quality score" | "quality score")
 }
 
 pub(super) fn normalize_words(s: &str) -> String {
@@ -391,6 +332,7 @@ pub(super) fn is_metric_token(raw: &str) -> bool {
             | "average_precision"
             | "brier"
             | "exact_match"
+            | "gate_score"
             | "wer"
             | "cer"
             | "bleu"
@@ -450,4 +392,74 @@ pub(super) fn contains_pinned_digest(text: &str) -> bool {
         }
     }
     false
+}
+
+pub(super) fn find_hardware_device(lower: &str) -> Option<&'static str> {
+    const DEVICES: &[(&str, &str)] = &[
+        ("rtx ", "NVIDIA RTX GPU"),
+        ("cuda", "CUDA"),
+        ("levelzero", "Level Zero"),
+        ("level zero", "Level Zero"),
+        ("metal", "Metal"),
+        ("hailo-10h", "Hailo-10H"),
+        ("hailo10h", "Hailo-10H"),
+        ("hailo-8l", "Hailo-8L"),
+        ("hailo8l", "Hailo-8L"),
+        ("hailo-8", "Hailo-8"),
+        ("hailo8", "Hailo-8"),
+        ("hailo", "Hailo"),
+        ("ai boost", "Intel NPU"),
+        ("npu", "NPU"),
+        ("openvino", "OpenVINO NPU"),
+        ("apple m", "Apple Silicon"),
+        ("xeon", "Intel Xeon CPU"),
+        ("epyc", "AMD EPYC CPU"),
+        ("aarch64", "aarch64 CPU"),
+        ("x86_64", "x86_64 CPU"),
+        ("cpu", "CPU"),
+    ];
+    for &(needle, label) in DEVICES {
+        let hit = if needle.ends_with(' ') { lower.contains(needle) } else { contains_token_phrase(lower, needle) };
+        if hit {
+            return Some(label);
+        }
+    }
+    None
+}
+
+pub(super) fn find_hardware_measurement(lower: &str) -> Option<&'static str> {
+    if !lower.bytes().any(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    const UNITS: &[(&str, &str)] = &[
+        ("rows_per_second", "rows/s"),
+        ("rows/s", "rows/s"),
+        ("words_per_s", "words/s"),
+        ("words/s", "words/s"),
+        ("tokens/s", "tokens/s"),
+        ("tok/s", "tokens/s"),
+        ("docs/s", "docs/s"),
+        ("samples/s", "samples/s"),
+        ("sentences/s", "sentences/s"),
+        ("qps", "qps"),
+        ("p50_ms", "p50 latency"),
+        ("p99_ms", "p99 latency"),
+        ("mean_ms", "mean latency"),
+        ("p50", "p50 latency"),
+        ("p99", "p99 latency"),
+        ("min_cosine", "device conformance cosine"),
+        ("max_abs_diff", "device conformance max_abs_diff"),
+        (" ms", "latency ms"),
+    ];
+    UNITS.iter().find(|&&(needle, _)| lower.contains(needle)).map(|&(_, label)| label)
+}
+
+pub(super) fn has_iso_date(s: &str) -> bool {
+    s.as_bytes().windows(10).any(|w| {
+        w[4] == b'-'
+            && w[7] == b'-'
+            && w[0..4].iter().all(u8::is_ascii_digit)
+            && w[5..7].iter().all(u8::is_ascii_digit)
+            && w[8..10].iter().all(u8::is_ascii_digit)
+    })
 }
