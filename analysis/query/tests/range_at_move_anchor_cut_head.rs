@@ -120,6 +120,13 @@ fn a_spelled_length_under_a_cut_head_reads_as_its_figure_twin() {
         ("en", "a minimum of a few hours after today", "a few", "3"),
         ("es", "un mínimo de dos y media horas antes de hoy", "dos y media", "2,5"),
         ("es", "por lo menos dos y media semanas después de hoy hasta el viernes", "dos y media", "2,5"),
+        // A head broken by a line or written with a hyphen is the
+        // grammar's to read, so these too read as their figure twins:
+        // a plain length before the range, and a move under `maximum of`.
+        ("en", "up\nto a couple of hours after today to Friday", "a couple of", "2"),
+        ("en", "up to\na couple of hours before today to Friday", "a couple of", "2"),
+        ("en", "up-to a couple of hours after today to Friday", "a couple of", "2"),
+        ("en", "a\nmaximum of a couple of hours after today to Friday", "a couple of", "2"),
     ] {
         let ((rows, free), (profile, profile_free)) = read(language, query);
         let as_figure: Reading = (
@@ -127,14 +134,16 @@ fn a_spelled_length_under_a_cut_head_reads_as_its_figure_twin() {
             (profile.into_iter().map(|(s, a, b)| (s.replace(spelled, figure), a, b)).collect(), profile_free),
         );
         let twin = read(language, &query.replace(spelled, figure));
-        if as_figure != twin || !as_figure.0.1.is_empty() {
+        // Only a head on one line leaves nothing in the free text.
+        let whole = !query.contains(['\n', '-']);
+        if as_figure != twin || whole && !as_figure.0.1.is_empty() {
             failures.push(format!("{language} {query:?}:\n   got  {as_figure:?}\n   twin {twin:?}"));
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// The head joins the window only as one run of words on a line, and
+/// The head joins the window only as the words of a comparison, and
 /// only in a window that holds a move word: a comma inside it leaves
 /// the bare move, and a `from` window keeps the reading it has, with
 /// the head on the length and out of the profile's surface.

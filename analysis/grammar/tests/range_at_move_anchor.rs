@@ -448,6 +448,8 @@ fn a_cap_or_a_window_head_keeps_the_range_after_its_length() {
             "within a few hours after today to Friday",
             ["within a few hours", "today to Friday"],
         ),
+        // With no range end the window keeps its article and its length too.
+        (TimeAnnotator::english(), "within a couple of hours after 5pm", ["within a couple of hours", "after 5pm"]),
     ] {
         let got: Vec<String> = mentions(&annotator, text).into_iter().map(|(surface, _)| surface).collect();
         assert_eq!(got, want, "{text}");
@@ -492,6 +494,13 @@ fn the_last_word_of_an_amount_starts_no_move_before_a_range() {
             mentions(&TimeAnnotator::english(), text).into_iter().map(|(surface, _)| surface).collect();
         assert_eq!(got, want, "{text}");
     }
+    // A match that starts at the first word of its amount is whole: a
+    // bare `de` before it is no head, and the move stands as it does alone.
+    let whole: Vec<String> = mentions(&TimeAnnotator::spanish(), "un vuelo de tres horas después de hoy a mañana")
+        .into_iter()
+        .map(|(surface, _)| surface)
+        .collect();
+    assert_eq!(whole, ["tres horas después de hoy", "mañana"]);
     // The two guards ask the same head, so one reading always stands.
     // Dutch reads only the last word of a spaced `vijf en twintig`, on
     // main too: under a cap the range stays whole, and with no head the

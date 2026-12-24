@@ -326,7 +326,12 @@ fn opens_on_spelled_length(text: &str, starts: &[u32], ends: &[u32], tok_lo: usi
 /// after a move's anchor day under a head and bounds a move by one
 /// (#4558), so it must see the whole head: with a part of it the move
 /// reads bare and the head is left in the free text. The length starts
-/// the window or follows the words of the head that the reach kept.
+/// the window or follows the words of the head that the reach kept. The
+/// head is taken as the tokens before the length, as the window of the
+/// same length in figures takes them: what a line break or a hyphen
+/// inside it means is the grammar's to read (`up\nto a couple of hours`
+/// reads as `up\nto 2 hours` does). A head that starts inside the
+/// window is not cut, so no window is ever shortened.
 fn cut_head_start(text: &str, starts: &[u32], ends: &[u32], tok_lo: usize, tok_hi: usize) -> Option<usize> {
     let moves = |w: &str| matches!(w, "after" | "before" | "despues" | "después" | "antes" | "na" | "voor");
     if !(tok_lo + 1..tok_hi).any(|k| with_lowercase(token_at(text, starts, ends, k), moves)) {
@@ -337,11 +342,7 @@ fn cut_head_start(text: &str, starts: &[u32], ends: &[u32], tok_lo: usize, tok_h
         (amount.saturating_sub(3)..amount).map(|k| token_at(text, starts, ends, k).to_lowercase()).collect();
     let words: Vec<&str> = before.iter().map(String::as_str).collect();
     let head = amount - turbo_grammar::time::comparison_cue(&words)?.0;
-    let joined = |k: usize| {
-        !turbo_grammar::engine::lexer::in_address(text, starts[k] as usize, ends[k] as usize)
-            && crate::one_pass_filters::same_line_whitespace_gap(&text[ends[k] as usize..starts[k + 1] as usize])
-    };
-    (head < tok_lo && (head..amount).all(joined)).then(|| starts[head] as usize)
+    (head < tok_lo).then(|| starts[head] as usize)
 }
 
 /// The start of the word before a window that opens on a length holding
