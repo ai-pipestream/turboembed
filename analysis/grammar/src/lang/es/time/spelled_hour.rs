@@ -2,13 +2,14 @@
 //! A number above twelve is far more often a count than an hour, so it is
 //! read as one only where the words around it say so.
 
-use crate::engine::{Ctx, Kind};
+use crate::engine::{Ctx, Grammar, Kind};
 use crate::lang::en::time::clock as en;
 use crate::time::spec::Shown;
 use crate::value::Value;
 
-use super::after_article;
+use super::super::{ORD_WORD, REL_WORD};
 use super::clock::half_past_cue;
+use super::{SPANISH_TIMES, UNIT, after_article};
 
 /// A spelled hour: `a las quince` is 15:00, the reading the digit path
 /// gives `a las 15`. Hours 1 to 12 keep their open meridiem through the
@@ -25,10 +26,20 @@ pub(super) fn b_bare_word(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     if h <= 12 {
         return en::b_bare_word(v, c);
     }
-    if !said_as_clock(c) || (h == 20 && counts_with_unit(c)) {
+    if follows_a_join(c) || !said_as_clock(c) || (h == 20 && counts_with_unit(c)) {
         return None;
     }
     en::hm(c, h, 0, 0, Shown::Hour)
+}
+
+/// Whether the number at `c.start` follows `y` or `menos`, and so is the
+/// minutes of an hour or a count, never an hour of its own: `tres y
+/// veinte en punto`, `cuatro menos veinte por la tarde`. Only after
+/// `entre` are the two numbers the bounds of a range (`entre quince y
+/// veinte de la tarde`).
+fn follows_a_join(c: &Ctx<'_>) -> bool {
+    let Some(join) = c.start.checked_sub(1) else { return false };
+    matches!(c.word(join), "y" | "menos") && !(join >= 2 && c.word(join) == "y" && c.word(join - 2) == "entre")
 }
 
 /// Lexeme `i` in lowercase, or nothing past the end of the text.
@@ -48,10 +59,64 @@ fn said_as_clock(c: &Ctx<'_>) -> bool {
         "en" if word_at(c, c.end + 1) == "punto" => true,
         // The first hour of a range whose second is in a part of the
         // day: `de quince a veinte de la tarde`.
-        "a" | "hasta" if minutes_in_a_part(c, c.end + 1) => true,
+        "a" | "hasta" if minutes_in_a_part(c, c.end + 1) || (after_article(c) && second_bound(c, c.end)) => true,
         _ => part_at(c, c.end),
     };
-    after || (c.start >= 2 && after_article(c) && clock_cue(c, c.start - 2))
+    after || (c.start >= 2 && after_article(c) && clock_cue(c, c.start - 2) && !counts_what_follows(c))
+}
+
+/// Whether the `a` or `hasta` at `to` joins the hour before it to a second
+/// hour with its own article, which counts nothing: `las quince a las
+/// veinte`. A query window shows `de las quince a las veinte` without
+/// its `de`, and the range is one all the same.
+fn second_bound(c: &Ctx<'_>, to: usize) -> bool {
+    let hour = to + 2;
+    matches!(word_at(c, to + 1), "la" | "las")
+        && hour < c.lexed.len()
+        && (c.lexeme(hour).kind == Kind::Numeral || super::counted_number(c, hour))
+        && !(counted_word(c, hour + 1)
+            || super::counted_noun_at(c, hour, hour + 1)
+            || (hour + 1 < c.lexed.len() && super::percent_at(c, hour + 1)))
+}
+
+/// Whether the spelled hour above twelve at `c.start`, after its cue and
+/// article, counts the word after it: `hasta las catorce semanas de
+/// gestación` is a length and `antes de las quince primeras jornadas` a
+/// count. In a range the word after the second number counts the first
+/// too (`entre las quince y las veinte semanas`). A noun that `las`
+/// counts (`las quince páginas`) never reaches this rule: `starts_count`
+/// refuses it for every bare hour.
+fn counts_what_follows(c: &Ctx<'_>) -> bool {
+    let Some(next) = c.after() else { return false };
+    let bound = next + 2;
+    counted_word(c, next)
+        || (matches!(c.word(next), "y" | "a" | "hasta")
+            && matches!(word_at(c, next + 1), "la" | "las")
+            && bound < c.lexed.len()
+            && super::counted_number(c, bound)
+            && counted_word(c, bound + 1))
+}
+
+/// Whether lexeme `i` is a word a number counts or one that stands before
+/// such a word: a unit of time other than the hour (`semanas`, `días`),
+/// an ordinal (`primeras`), `últimas`, `siguientes` and `próximas`, a
+/// plural part of the day (`tardes`), or one of the adjectives that come
+/// between a number and its noun (`las veinte mejores universidades`).
+/// `a las quince horas` is a clock, as `a las 15 horas` is.
+fn counted_word(c: &Ctx<'_>, i: usize) -> bool {
+    let word = word_at(c, i);
+    let hour = matches!(word, "hora" | "horas" | "hra" | "hras" | "hr" | "hrs" | "hs");
+    let before_a_noun = matches!(
+        word,
+        "mejores" | "peores" | "mayores" | "menores" | "principales" | "grandes" | "nuevas" | "otras" | "restantes"
+    );
+    before_a_noun
+        || matches!(word, "mañanas" | "mananas" | "tardes" | "madrugadas")
+        || SPANISH_TIMES
+            .lexicon()
+            .lookup(word)
+            .iter()
+            .any(|e| (e.dim == UNIT && !hour) || matches!(e.dim, ORD_WORD | REL_WORD))
 }
 
 /// Whether the word at `cue`, before the article of the spelled hour at

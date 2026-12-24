@@ -82,17 +82,92 @@ fn what_follows_a_spelled_hour_above_twelve_makes_a_clock() {
 }
 
 /// A minute unit after the minutes takes no hour away. Hours up to twelve
-/// read as they always did, and an hour above twelve reads as its digit
-/// does. Only `veinte y cinco minutos` is one count, the separated
-/// spelling of twenty-five.
+/// read as they do on main, with their minutes where main reads them. An
+/// hour above twelve reads as its digit does. Only `veinte y cinco
+/// minutos` is one count, the separated spelling of twenty-five.
 #[test]
 fn a_minute_unit_after_the_minutes_keeps_the_hour() {
     check(&[
         ("a las doce menos cinco minutos", &["doce menos cinco|time|T11:55|"]),
         ("a las doce y veinte minutos", &["doce|time|T12|", "veinte minutos|duration|PT20M|"]),
+        ("a las cinco y veinte minutos", &["cinco y veinte|time|T05:20|"]),
+        ("son las cinco y diez minutos", &["cinco y diez|time|T05:10|"]),
+        ("cinco y veinte minutos", &["cinco y veinte|time|T05:20|"]),
         ("a las quince menos cinco minutos", &["quince menos cinco|time|T14:55|"]),
         ("a las quince y veinte minutos", &["quince|time|T15|", "veinte minutos|duration|PT20M|"]),
         ("a las veinte y cinco minutos", &["cinco minutos|duration|PT5M|"]),
         ("entre veinte y cinco horas", &["cinco horas|duration|PT5H|"]),
     ]);
+}
+
+/// After a clock cue and the article, a unit of time other than the hour
+/// makes a length, and an ordinal, `últimas`, `siguientes`, `próximas`,
+/// an adjective such as `mejores` or a plural part of the day makes a
+/// count, in a range too. Any other word leaves the hour a clock, and so
+/// does `horas`, as after `las 20`.
+#[test]
+fn a_unit_or_an_ordinal_after_the_hour_counts() {
+    check(&[
+        ("aborto legal hasta las catorce semanas de gestación", &["catorce semanas|duration|P14W|"]),
+        ("antes de las veinte semanas", &["veinte semanas|duration|P20W|"]),
+        ("a partir de las trece semanas", &["trece semanas|duration|P13W|"]),
+        ("después de las veinticuatro semanas", &["veinticuatro semanas|duration|P24W|"]),
+        ("entre las quince y las veinte semanas", &["veinte semanas|duration|P20W|"]),
+        ("hasta las quince sin parar", &["hasta las quince|timerange|T15|before"]),
+        (
+            "abierto hasta las veinte todos los días",
+            &["hasta las veinte|timerange|T20|before", "todos los días|set|P1D|"],
+        ),
+        ("cerrado desde las catorce por obras", &["desde las catorce|timerange|T14|since"]),
+        ("hasta las quince del viernes", &["hasta las quince del viernes|datetimerange|XXXX-WXX-5T15|before"]),
+        ("antes de las quince de hoy", &["antes de las quince de hoy|datetimerange|2024-05-15T15|before"]),
+        ("hasta las veinte horas", &["hasta las veinte|timerange|T20|before"]),
+    ]);
+    for text in [
+        "antes de las quince primeras jornadas",
+        "hasta las veinte últimas páginas",
+        "hasta las quince siguientes",
+        "hasta las quince próximas",
+        "de las quince a las veinte primeras",
+        "a las veinte mejores universidades",
+        "hasta las quince principales empresas",
+        "después de las veinte tardes",
+    ] {
+        none(text);
+    }
+}
+
+/// A number after `y` or `menos` is the minutes of the hour before it or
+/// a count, never an hour of its own, whatever follows it. Only after
+/// `entre` are the two numbers the bounds of a range.
+#[test]
+fn a_number_after_y_or_menos_is_no_hour() {
+    check(&[
+        ("tres y veinte por la noche", &["tres y veinte por la noche|time|T03:20|"]),
+        ("cuatro menos veinte por la tarde", &["cuatro menos veinte por la tarde|time|T15:40|"]),
+        ("catorce y veinte por la tarde", &["catorce y veinte por la tarde|time|T14:20|"]),
+        ("a las tres y veinte en punto", &["tres y veinte|time|T03:20|"]),
+        ("tres y veinte en punto", &["tres y veinte|time|T03:20|"]),
+        ("y veinte por la noche", &["por la noche|timerange|TNI|"]),
+        ("menos veinte por la tarde", &["por la tarde|timerange|TEV|"]),
+        ("entre quince y veinte de la tarde", &["entre quince y veinte de la tarde|timerange|(T15,T20,PT5H)|"]),
+    ]);
+}
+
+/// Two hours with their articles, joined by `a` or `hasta`, are a range
+/// with no cue before the first: a query window shows `de las quince a
+/// las veinte` from its article on. What the second hour counts, the
+/// first counts too.
+#[test]
+fn two_hours_with_their_articles_are_a_range() {
+    check(&[
+        ("las quince a las veinte", &["quince a las veinte|timerange|(T15,T20,PT5H)|"]),
+        ("las catorce hasta las veintidós", &["catorce hasta las veintidós|timerange|(T14,T22,PT8H)|"]),
+        ("las quince a las veinte semanas", &["veinte semanas|duration|P20W|"]),
+    ]);
+    for text in
+        ["las quince a las veinte páginas", "las quince a las veinte por ciento", "las quince a las que se refiere"]
+    {
+        none(text);
+    }
 }

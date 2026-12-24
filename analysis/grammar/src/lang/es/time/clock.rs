@@ -343,12 +343,14 @@ fn b_quarter(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 /// `una y veintidós`: minutes in words after `y`; small ones only after
-/// `las`, as `dos y tres` more often counts. A unit right after the
-/// minutes takes the count (`a las veinte y cinco minutos` is a duration,
-/// as the digit path reads it), so no clock is made.
+/// `las`, as `dos y tres` more often counts. After an hour above twelve
+/// said in words, a unit right after the minutes takes the count (`a las
+/// quince y veinte minutos` is an hour and a duration, as `a las 15 y 20
+/// minutos` is), so no clock is made. An hour up to twelve keeps its
+/// minutes: `a las cinco y veinte minutos` is 5:20.
 fn b_and_minutes(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let m = minutes(&v[1])?;
-    if unit_follows(c) {
+    if unit_follows(c) && spelled_above_twelve(c, &v[0]) {
         return None;
     }
     (m >= 10 || after_article(c)).then(|| after(c, &v[0], m))?
@@ -358,6 +360,12 @@ fn b_and_minutes(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// before it rather than naming a clock (`veinte y cinco horas`).
 fn unit_follows(c: &Ctx<'_>) -> bool {
     c.after().is_some_and(|n| matches!(c.word(n), "hora" | "horas" | "h" | "minuto" | "minutos" | "min" | "m"))
+}
+
+/// Whether the hour `v` at the start of the match is one above twelve
+/// said in words, which reads on the 24-hour clock.
+fn spelled_above_twelve(c: &Ctx<'_>, v: &Value) -> bool {
+    c.lexeme(c.start).kind == Kind::Word && clock_of(c, v).is_some_and(|k| k.meridiem == Meridiem::Day)
 }
 
 fn b_less_quarter(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
