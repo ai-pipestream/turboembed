@@ -181,7 +181,7 @@ fn a_span_adds_its_two_words_rows_to_out_projects_product() {
 
 #[test]
 fn out_project_refuses_other_shapes_and_values_that_are_not_finite() {
-    for (weight, bias, n, d) in [(11, 2, 2, 3), (12, 3, 2, 3), (12, 2, 3, 2), (0, 2, 2, 0)] {
+    for (weight, bias, n, d) in [(11, 2, 2, 3), (12, 3, 2, 3), (12, 2, 3, 2), (0, 2, 2, 0), (0, 0, 0, 3)] {
         let layer = PairLayer::new(vec![1.0; weight], vec![0.0; bias], n, d);
         assert_eq!(layer.err().as_deref(), Some("gliner head shape mismatch"), "{weight} {bias} {n} {d}");
     }
@@ -193,5 +193,15 @@ fn out_project_refuses_other_shapes_and_values_that_are_not_finite() {
         rows[bad] = f32::NAN;
         let made = layer.run((&rows[..2], &rows[2..]), 1, &mut firsts, &mut lasts, &mut workers);
         assert_eq!(made, Err("gliner non-finite head activation".to_string()), "row value {bad}");
+    }
+    // Two finite rows can add up to an infinity, and the ReLU turns -inf into 0 too.
+    let (mut mid, mut y) = (Vec::new(), Vec::new());
+    for last in [None, Some(Dense::new(&[1.0, 1.0], vec![0.5; 2], 2, 1).unwrap())] {
+        let head = OutputHead { first: PairLayer::new(vec![1.0; 4], vec![0.0; 1], 1, 2).unwrap(), last };
+        for (first, last) in [(-2.5e38, -2.5e38), (2.5e38, 2.5e38), (f32::NAN, 1.0), (1.0, f32::NAN)] {
+            let made = head.run(&[(0, 0)], (&[first], &[last]), &mut mid, &mut y, &mut workers);
+            let mlp = head.last.is_some();
+            assert_eq!(made, Err("gliner non-finite head activation".to_string()), "{first} + {last}, MLP {mlp}");
+        }
     }
 }

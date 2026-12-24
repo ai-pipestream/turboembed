@@ -100,7 +100,7 @@ pub(crate) struct PairLayer {
 }
 impl PairLayer {
     pub(crate) fn new(raw: Vec<f32>, b: Vec<f32>, n: usize, d: usize) -> Result<Self, String> {
-        if d == 0 || raw.len() != n * 2 * d || b.len() != n {
+        if n == 0 || d == 0 || raw.len() != n * 2 * d || b.len() != n {
             return Err("gliner head shape mismatch".into());
         }
         let half = |at: usize| {
@@ -123,12 +123,15 @@ impl PairLayer {
         finite(firsts, "head activation")?;
         finite(lasts, "head activation")
     }
-    fn add(&self, spans: &[(usize, usize)], firsts: &[f32], lasts: &[f32], y: &mut Vec<f32>) {
+    fn add(&self, spans: &[(usize, usize)], firsts: &[f32], lasts: &[f32], y: &mut Vec<f32>) -> Result<(), String> {
         let n = self.n;
-        for (&(i, j), row) in spans.iter().zip(size(y, spans.len(), n).chunks_exact_mut(n)) {
+        let y = size(y, spans.len(), n);
+        for (&(i, j), row) in spans.iter().zip(y.chunks_exact_mut(n)) {
             let (first, last) = (&firsts[i * n..(i + 1) * n], &lasts[j * n..(j + 1) * n]);
             row.iter_mut().zip(first).zip(last).for_each(|((y, a), b)| *y = a + b);
         }
+        // Two finite rows can still add up to an infinity.
+        finite(y, "head activation")
     }
 }
 
@@ -149,10 +152,9 @@ impl OutputHead {
         workers: &mut MatrixWorkers,
     ) -> Result<(), String> {
         let Some(last) = &self.last else {
-            self.first.add(spans, firsts, lasts, y);
-            return finite(y, "head activation");
+            return self.first.add(spans, firsts, lasts, y);
         };
-        self.first.add(spans, firsts, lasts, mid);
+        self.first.add(spans, firsts, lasts, mid)?;
         mid.iter_mut().for_each(|v| *v = v.max(0.0));
         last.run(mid, spans.len(), y, workers)
     }
@@ -497,7 +499,7 @@ mod lstm_tests;
 
 #[cfg(test)]
 impl Work {
-    pub(crate) fn allocations(&self) -> [(usize, usize); 9] {
+    pub(crate) fn allocations(&self) -> [(usize, usize); 11] {
         [
             &self.x,
             &self.projected,
@@ -506,6 +508,8 @@ impl Work {
             &self.words,
             &self.starts,
             &self.ends,
+            &self.firsts,
+            &self.lasts,
             &self.spans,
             &self.logits,
         ]
