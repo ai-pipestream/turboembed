@@ -400,11 +400,6 @@ pub(crate) fn parse<'a>(parser: &mut Parser, text: &'a str, region: Option<Regio
         consumed = end;
         dated.push((start, end));
         let mut moved = false;
-        // The calendar token's own extent, before a sign or relation phrase
-        // moves the mention's start: the chart parse below leaves it
-        // unseeded, as the literal this loop builds is the reading
-        // selection keeps.
-        let own_start = start;
         let (start, relation) = if let Some((signed, sign_relation)) = super::comparison::literal_sign(text, start, end)
         {
             (signed, sign_relation)
@@ -437,10 +432,15 @@ pub(crate) fn parse<'a>(parser: &mut Parser, text: &'a str, region: Option<Regio
         });
         if value.is_some() {
             // A resolved literal is the reading selection keeps; the chart
-            // skips its span. An unresolved one (an invalid field, an
-            // embedded token, a window cut short) keeps the chart parse,
-            // which supplies the partial readings.
-            covered.push([own_start as u32, end as u32]);
+            // skips its clock part, from the `T` on. The calendar date
+            // stays on the chart: a reading that starts before the
+            // literal and ends at its date (`3 hours before 2026-12-25`)
+            // is dropped by selection, but first keeps a shorter reading
+            // from taking its count (`the week 3`). An unresolved literal
+            // (an invalid field, an embedded token, a window cut short)
+            // keeps the whole chart parse, which supplies the partial
+            // readings.
+            covered.push([at as u32, end as u32]);
         }
     }
     clock::date_free_clocks(parser, text, &dated, &mut out, &mut breaks);

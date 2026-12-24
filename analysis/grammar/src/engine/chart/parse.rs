@@ -27,7 +27,7 @@ impl Parser {
 
     /// Parses with the chart left unseeded and rule-free inside `covered`
     /// byte spans: no terminal and no rule-built node starts there. The
-    /// extended ISO timestamp reader calls this with the spans of the
+    /// extended ISO timestamp reader calls this with the clock parts of the
     /// literals it reads and prefers, whose chart readings selection would
     /// drop as overlapping a reserved span anyway. A lexeme inside a
     /// covered span stays matchable as a word for rules starting before

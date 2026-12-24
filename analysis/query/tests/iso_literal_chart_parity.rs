@@ -1,7 +1,8 @@
 //! The extended ISO timestamp reader takes a resolved calendar literal
-//! whole, so the chart no longer seeds or builds year, number and clock
-//! nodes inside one (#4878): each such span is left unseeded and
-//! rule-free, as the literal is the reading selection keeps. The rows
+//! whole, so the chart no longer seeds or builds nodes in its clock part,
+//! from the `T` on (#4878): that span is left unseeded and rule-free, as
+//! the literal is the reading selection keeps. The calendar date stays on
+//! the chart, where readings that start before the literal need it. The rows
 //! below hold what the chart used to supply on both paths across the
 //! optimization: minute, seconds, fraction and zone timestamps, counted
 //! moves, relation words, dashed year-month and date forms, invalid
@@ -298,4 +299,49 @@ fn ordinary_numbers_and_clocks_read_the_same_on_both_paths() {
             ],
         );
     }
+}
+
+/// A count before a timestamp stays with its unit when the move declines:
+/// the chart reading that ends at the literal's date keeps `the week` from
+/// taking the count as a week number.
+#[test]
+fn a_declined_count_before_a_timestamp_is_no_week_number() {
+    use QueryComparisonOp::{Eq, Gte, Lt, Range};
+    use Relation::{Before, None as Plain};
+    check(
+        "en",
+        &[
+            (
+                "the week 3 hours before 2026-12-25T15:00",
+                &[("the week", Plain), ("3 hours", Plain), ("before 2026-12-25T15:00", Before)],
+                &[("the week", Range), ("3 hours", Eq), ("before 2026-12-25T15:00", Lt)],
+            ),
+            (
+                "the week 30 days from 2026-12-25T15:00",
+                &[("the week", Plain), ("30 days", Plain), ("2026-12-25T15:00", Plain)],
+                &[("the week", Range), ("30 days", Eq), ("from 2026-12-25T15:00", Gte)],
+            ),
+            (
+                "week 12 days before 2026-12-25T15:00",
+                &[("12 days", Plain), ("before 2026-12-25T15:00", Before)],
+                &[("12 days", Eq), ("before 2026-12-25T15:00", Lt)],
+            ),
+        ],
+    );
+    check(
+        "es",
+        &[(
+            "la semana 14 días antes de 2026-12-25T15:00",
+            &[("semana", Plain), ("14 días", Plain), ("antes de 2026-12-25T15:00", Before)],
+            &[("semana", Range), ("14 días", Eq), ("antes de 2026-12-25T15:00", Lt)],
+        )],
+    );
+    check(
+        "nl",
+        &[(
+            "de week 30 dagen na 2026-12-25T15:00",
+            &[("de week", Plain), ("30 dagen", Plain), ("2026-12-25T15:00", Plain)],
+            &[("de week", Range), ("30 dagen", Eq), ("2026-12-25T15:00", Range)],
+        )],
+    );
 }
