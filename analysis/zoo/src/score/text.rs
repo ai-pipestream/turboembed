@@ -1,6 +1,8 @@
 //! Zero-regex text scanners for metric clauses, digests, links, and hardware
 //! units.
 
+use super::said::{as_read, is_aim, stated_clauses};
+
 /// Quantitative evaluation metric paired with a named benchmark, corpus, or split.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MetricFinding {
@@ -107,14 +109,14 @@ pub(super) fn scan_prose_metric(text: &str, known_datasets: &[&str]) -> (Option<
     }
     let eval_hint = find_named_eval(text, known_datasets);
     let mut unpaired = false;
-    for clause in split_clauses(text) {
+    for clause in stated_clauses(text).into_iter().filter(|clause| !is_aim(clause)) {
         let words: Vec<&str> = clause
             .split(|c: char| c.is_whitespace() || matches!(c, ',' | '(' | ')' | '[' | ']' | '|'))
             .filter(|w| !w.is_empty())
             .collect();
         for (i, raw_word) in words.iter().enumerate() {
             let word = raw_word.trim_matches([':', '=', '`', '*', '"', '\'']);
-            if !is_metric_token(word) || has_negation_before(&words[..i]) {
+            if !is_metric_token(word) || has_denial_before(&words[..i]) {
                 continue;
             }
             let Some(value) = find_following_value(raw_word, &words[i + 1..]) else {
@@ -140,7 +142,7 @@ pub(super) fn scan_prose_metric(text: &str, known_datasets: &[&str]) -> (Option<
     (None, unpaired)
 }
 
-fn split_clauses(text: &str) -> Vec<&str> {
+pub(super) fn split_clauses(text: &str) -> Vec<&str> {
     let bytes = text.as_bytes();
     let mut out = Vec::new();
     let mut start = 0usize;
@@ -185,11 +187,11 @@ fn find_following_value(current_raw: &str, rest: &[&str]) -> Option<String> {
     None
 }
 
-fn has_negation_before(prefix: &[&str]) -> bool {
+fn has_denial_before(prefix: &[&str]) -> bool {
     let start = prefix.len().saturating_sub(4);
     prefix[start..].iter().any(|w| {
         let lower = w.trim_matches(|c: char| !c.is_ascii_alphabetic()).to_ascii_lowercase();
-        matches!(lower.as_str(), "no" | "not" | "without" | "none" | "missing" | "unmeasured" | "tbd" | "todo")
+        matches!(lower.as_str(), "no" | "not" | "without" | "none" | "missing")
     })
 }
 
@@ -259,47 +261,50 @@ pub(super) fn contains_token_phrase(haystack_lower: &str, needle_lower: &str) ->
     false
 }
 
+/// The metric names a card can name, as docs/zoo.md lists them.
+const METRICS: [&str; 31] = [
+    "accuracy",
+    "acc",
+    "f1",
+    "f1-score",
+    "f_measure",
+    "span_f1",
+    "entity_f1",
+    "token_f1",
+    "conll_f1",
+    "macro_f1",
+    "micro_f1",
+    "las",
+    "uas",
+    "ndcg",
+    "mrr",
+    "map",
+    "recall",
+    "precision",
+    "average_precision",
+    "spearman",
+    "pearson",
+    "roc_auc",
+    "auroc",
+    "pr_auc",
+    "brier",
+    "exact_match",
+    "gate_score",
+    "wer",
+    "cer",
+    "bleu",
+    "rouge_l",
+];
+/// The metric names that take a cutoff, as in `ndcg@10`.
+const METRICS_AT_K: [&str; 9] = ["ndcg", "mrr", "recall", "precision", "map", "hit", "hits", "p", "r"];
+
 pub(super) fn is_metric_token(raw: &str) -> bool {
     let base = raw.trim_matches(|c: char| matches!(c, '`' | '*' | ':' | '=' | '(' | ')'));
     let lower = base.to_ascii_lowercase();
-    if let Some((stem, k)) = lower.split_once('@') {
-        return !k.is_empty()
-            && k.bytes().all(|b| b.is_ascii_digit())
-            && matches!(stem, "ndcg" | "mrr" | "recall" | "precision" | "map" | "hit" | "hits" | "p" | "r");
+    match lower.split_once('@') {
+        Some((stem, k)) => !k.is_empty() && k.bytes().all(|b| b.is_ascii_digit()) && METRICS_AT_K.contains(&stem),
+        None => METRICS.contains(&lower.as_str()),
     }
-    matches!(
-        lower.as_str(),
-        "f1" | "span_f1"
-            | "conll_f1"
-            | "macro_f1"
-            | "micro_f1"
-            | "entity_f1"
-            | "token_f1"
-            | "f1-score"
-            | "f_measure"
-            | "accuracy"
-            | "acc"
-            | "las"
-            | "uas"
-            | "ndcg"
-            | "mrr"
-            | "map"
-            | "recall"
-            | "precision"
-            | "spearman"
-            | "pearson"
-            | "roc_auc"
-            | "auroc"
-            | "pr_auc"
-            | "average_precision"
-            | "brier"
-            | "exact_match"
-            | "gate_score"
-            | "wer"
-            | "cer"
-            | "bleu"
-            | "rouge_l"
-    )
 }
 
 pub(super) fn is_metric_number(raw: &str) -> bool {
@@ -356,6 +361,36 @@ pub(super) fn contains_pinned_digest(text: &str) -> bool {
     false
 }
 
+/// The code spans, link targets, and URLs and JSON or tensor files written
+/// out in `line`. Each is a part of `line`.
+pub(super) fn extract_paths_and_urls(line: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    for piece in line.split('`').skip(1).step_by(2) {
+        if !piece.trim().is_empty() {
+            out.push(piece.trim());
+        }
+    }
+    let mut rest = line;
+    while let Some(at) = rest.find("](") {
+        let after = &rest[at + 2..];
+        let Some(end) = after.find([')', ' ', '\t']) else {
+            break;
+        };
+        let target = after[..end].trim_matches(['<', '>']);
+        if !target.is_empty() {
+            out.push(target);
+        }
+        rest = &after[end..];
+    }
+    for word in line.split_whitespace() {
+        let clean = word.trim_matches(['(', ')', '[', ']', '<', '>', '"', '\'', ',', ';']);
+        if clean.starts_with("https://") || clean.ends_with(".json") || clean.ends_with(".safetensors") {
+            out.push(clean);
+        }
+    }
+    out
+}
+
 pub(super) fn find_hardware_device(lower: &str) -> Option<&'static str> {
     const DEVICES: &[(&str, &str)] = &[
         ("rtx ", "NVIDIA RTX GPU"),
@@ -390,7 +425,7 @@ pub(super) fn find_hardware_device(lower: &str) -> Option<&'static str> {
 }
 
 pub(super) fn find_hardware_measurement(lower: &str) -> Option<&'static str> {
-    if !lower.bytes().any(|b| b.is_ascii_digit()) {
+    if !has_quantity(lower) {
         return None;
     }
     const UNITS: &[(&str, &str)] = &[
@@ -412,8 +447,35 @@ pub(super) fn find_hardware_measurement(lower: &str) -> Option<&'static str> {
         ("min_cosine", "device conformance cosine"),
         ("max_abs_diff", "device conformance max_abs_diff"),
     ];
-    let named = UNITS.iter().find(|&&(needle, _)| lower.contains(needle)).map(|&(_, label)| label);
+    let has_unit = |unit: &str| {
+        contains_token_phrase(lower, unit)
+            || unit.ends_with("/s")
+                && ["ec", "econd"].iter().any(|end| contains_token_phrase(lower, &format!("{unit}{end}")))
+    };
+    let named = UNITS.iter().find(|&&(unit, _)| has_unit(unit)).map(|&(_, label)| label);
     named.or_else(|| has_milliseconds(lower).then_some("latency ms"))
+}
+
+/// Whether `lower` gives a number that can be a measured one: `1.8`,
+/// `5ms`, `3.1e-5`. A date, a word that holds digits (`p50`, `x86_64`) and
+/// the number of a product or a version (`rtx 4080`, `version 2`) are none.
+fn has_quantity(lower: &str) -> bool {
+    const NUMBERED: [&str; 14] = [
+        "rtx", "gtx", "tesla", "ryzen", "xeon", "epyc", "ultra", "core", "arc", "nano", "version", "release",
+        "revision", "table",
+    ];
+    let words = lower.split(|c: char| c.is_whitespace() || "|()[]`*=:;\"'".contains(c));
+    let mut before = "";
+    for word in words.map(|w| w.trim_matches(|c: char| !c.is_ascii_alphanumeric())).filter(|w| !w.is_empty()) {
+        let rest = word.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.' || c == ',');
+        let counts = rest.len() < word.len()
+            && (rest.bytes().all(|b| b.is_ascii_alphabetic() || b == b'/') || word.parse::<f64>().is_ok());
+        if counts && !NUMBERED.contains(&before) {
+            return true;
+        }
+        before = word;
+    }
+    false
 }
 
 /// Whether `lower` gives a time in milliseconds: `ms` as a word after a
@@ -427,14 +489,28 @@ fn has_milliseconds(lower: &str) -> bool {
 }
 
 /// Whether `text` says its training or source data is not fully known. A
-/// phrase counts across a line break too, as a wrapped paragraph or a quote
-/// (`>`) reads it.
+/// phrase counts as a reader sees it: across a line break, in a quote, and
+/// with marks of emphasis, a comment or a link inside it. Text in a comment
+/// counts too.
 pub(super) fn has_incomplete_data_caveat(text: &str) -> bool {
+    const CAVEATS: [&str; 3] = ["does not enumerate", "source is unconfirmed", "states no source"];
     let quote_mark = |c: char| c == '>' || c.is_whitespace();
+    let notes_one = |text: &str| {
+        let words = text.lines().flat_map(|line| line.trim_start_matches(quote_mark).split_whitespace());
+        let line = words.collect::<Vec<_>>().join(" ").to_ascii_lowercase();
+        CAVEATS.iter().any(|caveat| line.contains(caveat))
+    };
+    notes_one(text) || notes_one(&as_read(text))
+}
+
+/// Whether `text` names a version by its number: `v1.2`, `version 2`.
+pub(super) fn names_version(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
     let words: Vec<&str> =
-        text.lines().flat_map(|line| line.trim_start_matches(quote_mark).split_whitespace()).collect();
-    let lower = words.join(" ").to_ascii_lowercase();
-    ["does not enumerate", "source is unconfirmed", "states no source"].iter().any(|phrase| lower.contains(phrase))
+        lower.split(|c: char| !c.is_ascii_alphanumeric() && c != '.').filter(|w| !w.is_empty()).collect();
+    let numbered = |w: &str| w.starts_with(|c: char| c.is_ascii_digit());
+    words.iter().any(|w| w.strip_prefix('v').is_some_and(numbered))
+        || words.windows(2).any(|w| matches!(w[0], "version" | "revision" | "release" | "rev") && numbered(w[1]))
 }
 
 pub(super) fn has_iso_date(s: &str) -> bool {
@@ -445,4 +521,56 @@ pub(super) fn has_iso_date(s: &str) -> bool {
             && w[5..7].iter().all(u8::is_ascii_digit)
             && w[8..10].iter().all(u8::is_ascii_digit)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The names in backticks in the brackets after `before` in docs/zoo.md.
+    fn documented(before: &str) -> Vec<&'static str> {
+        let docs = include_str!("../../../../docs/zoo.md");
+        let (_, list) = docs.split_once(before).unwrap();
+        list.split(')').next().unwrap().split('`').skip(1).step_by(2).collect()
+    }
+
+    #[test]
+    fn the_docs_list_every_metric_name_and_unit_the_code_reads() {
+        let at_k: Vec<String> = METRICS_AT_K.iter().map(|stem| format!("{stem}@k")).collect();
+        let metrics: Vec<&str> = METRICS.iter().copied().chain(at_k.iter().map(String::as_str)).collect();
+        assert_eq!(documented("quantitative evaluation metric ("), metrics);
+        for name in metrics {
+            assert!(is_metric_token(&name.replace("@k", "@10")), "{name}");
+        }
+        for before in ["paired with latency (", "`mean_ms`), throughput (", "`qps`), device conformance ("] {
+            for unit in documented(before) {
+                assert!(find_hardware_measurement(&format!("5 {unit}")).is_some(), "{unit}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_measurement_needs_a_number_and_a_whole_unit() {
+        for measured in [
+            "p50 1.8 ms on cpu",
+            "1,200 rows/s",
+            "62818 docs/sec",
+            "9 tokens/second",
+            "p50_ms=1.8",
+            "\"min_cosine\": 0.99",
+            "max_abs_diff 3.1e-5",
+            "5ms",
+        ] {
+            assert!(find_hardware_measurement(measured).is_some(), "{measured}");
+        }
+        for named in [
+            "the p50 on cpu is in the paper",
+            "p99 on an rtx 4080",
+            "p50 on x86_64, 2026-05-01",
+            "see docs/setup.md for the 4 cpu options",
+            "8 msgs of ms marco on cpu",
+        ] {
+            assert_eq!(find_hardware_measurement(named), None, "{named}");
+        }
+    }
 }

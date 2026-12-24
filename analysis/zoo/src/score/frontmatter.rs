@@ -48,19 +48,10 @@ pub(super) fn parse_frontmatter<'a>(markdown: &'a str, card: &mut ParsedCard) ->
     };
     let yaml = &markdown[yaml_start..yaml_end];
     scan_frontmatter_yaml(yaml, card);
-    card.has_incomplete_data_caveat = has_incomplete_data_caveat(yaml)
-        || yaml.lines().any(scalar_notes_a_caveat)
-        || card.frontmatter_datasets.iter().any(|name| has_incomplete_data_caveat(name));
+    // A score quotes a scalar as read, so a caveat counts as read too.
+    card.has_incomplete_data_caveat =
+        has_incomplete_data_caveat(yaml) || has_incomplete_data_caveat(&without_yaml_escapes(yaml));
     &markdown[body_start..]
-}
-
-/// Whether the scalar on `line` notes an incomplete data disclosure once its
-/// quotes and escapes are read, as `name: "Web (source\ is unconfirmed)"`
-/// does. A score quotes a scalar as read, so a caveat counts as read too.
-fn scalar_notes_a_caveat(line: &str) -> bool {
-    let entry = without_yaml_comment(line).trim().trim_start_matches('-');
-    let value = entry.split_once(':').map_or(entry, |(_, value)| value);
-    [entry, value].into_iter().any(|scalar| has_incomplete_data_caveat(&unquote_yaml(scalar)))
 }
 
 /// Reads the `datasets:` and `model-index:` keys of a card's frontmatter.
@@ -192,17 +183,46 @@ fn unquote_yaml(s: &str) -> String {
     let s = s.trim();
     let inner = |q: char| s.strip_prefix(q).and_then(|rest| rest.strip_suffix(q));
     if let Some(quoted) = inner('"') {
-        let mut out = String::with_capacity(quoted.len());
-        let mut chars = quoted.chars();
-        while let Some(c) = chars.next() {
-            out.push(if c == '\\' { chars.next().unwrap_or(c) } else { c });
-        }
-        out
+        without_yaml_escapes(quoted)
     } else if let Some(quoted) = inner('\'') {
         quoted.replace("''", "'")
     } else {
         s.to_owned()
     }
+}
+
+/// `text`, from a double quoted YAML scalar, with its escapes read (YAML
+/// 1.2, 5.7). An escaped line break joins the lines; any other escape for
+/// white space or a control character is a blank, as a card shows it.
+fn without_yaml_escapes(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some((plain, escape)) = rest.split_once('\\') {
+        out.push_str(plain);
+        let Some(c) = escape.chars().next() else {
+            out.push('\\');
+            return out;
+        };
+        rest = &escape[c.len_utf8()..];
+        let digits = match c {
+            'x' => 2,
+            'u' => 4,
+            'U' => 8,
+            _ => 0,
+        };
+        let hex = rest.get(..digits).filter(|hex| digits > 0 && hex.bytes().all(|b| b.is_ascii_hexdigit()));
+        if let Some(read) = hex.and_then(|hex| u32::from_str_radix(hex, 16).ok()).and_then(char::from_u32) {
+            out.push(if read.is_control() { ' ' } else { read });
+            rest = &rest[digits..];
+        } else if matches!(c, '\r' | '\n') {
+            rest = rest.trim_start();
+        } else {
+            let blank = matches!(c, '0' | 'a' | 'b' | 't' | 'n' | 'v' | 'f' | 'r' | 'e' | 'N' | '_' | 'L' | 'P');
+            out.push(if blank { ' ' } else { c });
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 pub(super) fn write_frontmatter(out: &mut String, artifact: &Artifact, eval_rows: &[HfEvalRow]) {
@@ -323,5 +343,20 @@ mod tests {
         }
         assert_eq!(unquote_yaml(&format!("\"{}\"", escape_yaml("two\nlines"))), "two lines");
         assert_eq!(unquote_yaml("'it''s'"), "it's");
+    }
+
+    #[test]
+    fn yaml_escapes_are_read() {
+        for (text, want) in [
+            (r"source\x20is", "source is"),
+            (r"\u0073ource \U00000069s", "source is"),
+            (r"source\ is\tun\_known", "source is un known"),
+            ("un\\\n    confirmed", "unconfirmed"),
+            (r#"C:\\x20 \"a\" \/"#, r#"C:\x20 "a" /"#),
+            (r"\xZZ \ud83d \x+1", "xZZ ud83d x+1"),
+            (r"tail\", r"tail\"),
+        ] {
+            assert_eq!(without_yaml_escapes(text), want, "{text}");
+        }
     }
 }

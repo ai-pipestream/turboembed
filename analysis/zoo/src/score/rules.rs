@@ -199,11 +199,13 @@ fn score_eval_receipts(
             matches!(*path, "reference/reference.safetensors" | RECIPE_GATE | "receipt.json" | RECIPE_CARD)
         });
     let pinned = pinned_file.or(manifest.reference_file.as_deref());
-    let card_link = card.receipt_links.iter().find(|l| !l.ends_with("reference.safetensors"));
+    let receipts = || card.receipt_links.iter().filter(|l| !l.target.ends_with("reference.safetensors"));
+    let card_link = receipts().next().map(|l| &l.target);
+    let pinned_link = receipts().find(|l| l.pinned).map(|l| &l.target);
 
     // The receipt that names an evaluation, and whether it is pinned by a
     // digest of its own.
-    let (receipt, receipt_pinned) = if let Some(link) = card_link.filter(|_| card.receipt_has_digest) {
+    let (receipt, receipt_pinned) = if let Some(link) = pinned_link {
         (Some(format!("evaluation receipt linked ({link}) with pinned digest")), true)
     } else if let Some(gate) = &recipe.gate {
         (Some(format!("verified {} evaluation receipt present", gate.file)), true)

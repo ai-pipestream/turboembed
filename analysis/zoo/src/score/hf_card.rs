@@ -10,7 +10,7 @@ use super::index_block::{
     write_index_block,
 };
 use super::rendered::EvidenceLine;
-use super::strip::body_without_score_sections;
+use super::strip::{body_without_score_sections, is_score_heading};
 use super::structure::{LineKind, lines};
 use super::text::MetricFinding;
 use super::{CardEvidence, CardQualityScore, SCORE_MARKER_END, SCORE_MARKER_START};
@@ -176,13 +176,24 @@ fn recorded_eval_rows(
     recipe.metric.iter().cloned().map(|m| metric_to_eval_row(m, "held-out")).collect()
 }
 
+/// Writes the card's title and overview. A title that would name a score
+/// section gets the entry's id behind it, so that writing the card again
+/// takes neither out.
 fn write_overview(out: &mut String, a: &Artifact) {
-    let _ = writeln!(out, "# {}\n", index_text(&a.effective_title()));
+    let title = format!("# {}", index_text(&a.effective_title()));
+    if is_score_heading(&title) {
+        let _ = writeln!(out, "{} (`{}`)\n", title.trim_end_matches(['#', ' ']), a.id);
+    } else {
+        let _ = writeln!(out, "{title}\n");
+    }
     write_index_block(out, &overview(a));
 }
 
+/// The header of the evaluation table a rendered card holds.
+pub(super) const EVALUATION_HEADER: &str = "| Head | Dataset | Split | Metric | Score | Baseline |";
+
 pub(super) fn write_evaluation_table(out: &mut String, rows: &[HfEvalRow]) {
-    let _ = writeln!(out, "| Head | Dataset | Split | Metric | Score | Baseline |\n|---|---|---|---|---:|---:|");
+    let _ = writeln!(out, "{EVALUATION_HEADER}\n|---|---|---|---|---:|---:|");
     for r in rows {
         let _ = writeln!(
             out,

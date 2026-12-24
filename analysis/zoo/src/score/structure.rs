@@ -100,6 +100,17 @@ fn is_paragraph_text(raw: &str) -> bool {
         && !is_thematic_break(line)
 }
 
+/// Whether `next` goes on with the paragraph, quote or list item that
+/// `first` starts.
+pub(super) fn wraps(first: &Line<'_>, next: &Line<'_>) -> bool {
+    let (Some(first), Some(text)) = (first.text(), next.text()) else { return false };
+    if first.is_empty() || text.is_empty() || first.starts_with("<!--") {
+        return false;
+    }
+    let text = if first.starts_with('>') { text.trim_start_matches(['>', ' ']) } else { text };
+    !text.is_empty() && !text.starts_with(['|', '>']) && !text.starts_with("<!--") && !is_list_item(text)
+}
+
 fn is_list_item(line: &str) -> bool {
     let after = match line.strip_prefix(['-', '*', '+']) {
         Some(rest) => rest,

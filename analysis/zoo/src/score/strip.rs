@@ -80,6 +80,11 @@ fn section_end(lines: &[Line<'_>], at: usize) -> Option<usize> {
     }
 }
 
+/// Whether `line`, one line of a card, is the heading of a score section.
+pub(super) fn is_score_heading(line: &str) -> bool {
+    lines(line).first().is_some_and(|line| score_heading_level(line).is_some())
+}
+
 /// Whether the last line of `out` holds text.
 fn ends_in_text(out: &str) -> bool {
     let without_break = out.strip_suffix('\n').unwrap_or(out);

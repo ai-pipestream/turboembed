@@ -2,6 +2,8 @@
 //! idempotence against self-scoring and forged score blocks, cache upgrades,
 //! and catalog-wide invariants for `Index::builtin()`.
 
+#[path = "card_scores/absent.rs"]
+mod absent;
 #[cfg(feature = "http")]
 #[path = "card_scores/cli.rs"]
 mod cli;

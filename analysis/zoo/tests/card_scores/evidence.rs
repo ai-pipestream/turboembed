@@ -156,6 +156,27 @@ fn head_provenance_without_a_reference_is_a_linked_receipt() {
     assert_eq!(alone.metrics().detail, score.metrics().detail);
 }
 
+/// A name a bundle's own files give is a name on the rendered card too, and
+/// no evidence for a part it happens to read like.
+#[test]
+fn a_name_from_the_bundle_is_no_card_text() {
+    for corpus in [
+        "CPU p50 1.8 ms; 1200 rows/s on CUDA",
+        "gate.json at commit deadbeef12",
+        "CPU p50 1.8 ms (planned)",
+        "2026-05-01: version 2.1.0",
+    ] {
+        let manifest = json!({"head_provenance": [{
+            "head": "ner", "corpus_name": corpus, "metric": "f_measure", "test_score": 0.85, "baseline_score": 0.5,
+            "commit": "a3f73995", "corpus_sha256": SHA, "encoder_manifest_sha256": SHA
+        }]})
+        .to_string();
+        let evidence = CardEvidence { manifest_json: Some(manifest.as_bytes()), ..Default::default() };
+        let score = show_and_card_agree(&artifact(Kind::Head, json!({}), &["manifest.json"]), evidence);
+        assert_eq!(earned(&score), [25, 10, 10, 0, 0], "{corpus}");
+    }
+}
+
 #[test]
 fn a_gate_record_names_its_measure_and_its_set() {
     let gate = json!({

@@ -1,14 +1,17 @@
 //! Structural parser for Hugging Face model card Markdown (`README.md`).
 
 use super::frontmatter::parse_frontmatter;
+use super::hf_card::EVALUATION_HEADER;
 use super::index_block::IndexText;
+use super::receipts::{ReceiptLink, scan_receipt_references};
 use super::rendered::EvidenceLine;
+use super::said::{is_aim, is_denied, is_gone, is_no_change, is_plan_heading, stated_clauses};
 use super::strip::{strip_html_comments_inline, strip_score_sections};
-use super::structure::{LineKind, is_separator_row, lines, split_pipe_row};
+use super::structure::{Line, LineKind, is_separator_row, lines, split_pipe_row, wraps};
 use super::text::{
-    MetricFinding, clean_number_token, contains_pinned_digest, contains_token_phrase, find_hardware_device,
-    find_hardware_measurement, find_named_eval, has_incomplete_data_caveat, has_iso_date, is_metric_number,
-    is_metric_token, normalize_words, scan_prose_metric,
+    MetricFinding, clean_number_token, contains_pinned_digest, contains_token_phrase, extract_paths_and_urls,
+    find_hardware_device, find_hardware_measurement, find_named_eval, has_incomplete_data_caveat, has_iso_date,
+    is_metric_number, is_metric_token, names_version, normalize_words, scan_prose_metric,
 };
 
 /// Evidence extracted from a model card's YAML frontmatter and Markdown body
@@ -26,8 +29,7 @@ pub(super) struct ParsedCard {
     /// section is no text of the card: what stands in one goes when the card
     /// is written again, so a caveat in one is never read back.
     pub has_incomplete_data_caveat: bool,
-    pub receipt_links: Vec<String>,
-    pub receipt_has_digest: bool,
+    pub receipt_links: Vec<ReceiptLink>,
     /// Evidence lines a rendered card copied from the bundle's own files.
     pub evidence_lines: Vec<EvidenceLine>,
     pub hardware_measured: Option<String>,
@@ -100,73 +102,99 @@ fn classify_heading(title: &str) -> SectionKind {
     }
 }
 
+/// The section the reader is in.
+struct Section {
+    kind: SectionKind,
+    /// The named eval its heading or its text so far gives.
+    eval: Option<String>,
+    /// The level of the heading over it that sets it aside as a plan.
+    planned: Option<usize>,
+    /// Whether the card's title is still to come.
+    before_title: bool,
+}
+
+impl Section {
+    fn open(&mut self, level: usize, title: &str, known_datasets: &[&str]) {
+        self.kind = classify_heading(title);
+        self.eval = if self.kind == SectionKind::Files { None } else { find_named_eval(title, known_datasets) };
+        // The title is the model's name, and sets nothing aside.
+        let is_title = std::mem::take(&mut self.before_title) && level == 1;
+        let sets_aside = !is_title && is_plan_heading(title);
+        self.planned = self.planned.filter(|&over| level > over).or_else(|| sets_aside.then_some(level));
+    }
+
+    /// Whether the text in the section can be evidence.
+    fn is_read(&self) -> bool {
+        self.kind != SectionKind::Files && self.planned.is_none()
+    }
+}
+
 fn parse_markdown_body(body: &str, known_datasets: &[&str], index: &IndexText, card: &mut ParsedCard) {
-    let mut section = SectionKind::Other;
-    let mut section_eval_hint: Option<String> = None;
+    let mut section = Section { kind: SectionKind::Other, eval: None, planned: None, before_title: true };
     let mut table_lines: Vec<&str> = Vec::new();
     let lines = lines(body);
     let mut at = 0;
 
     while let Some(line) = lines.get(at) {
         let text = line.raw.trim();
-        if line.kind == LineKind::Text && text.starts_with('|') && text.ends_with('|') && text.len() > 2 {
+        if is_table_row(line) {
             table_lines.push(text);
             at += 1;
             continue;
         }
-        flush_table(&mut table_lines, section, section_eval_hint.as_deref(), known_datasets, card);
+        flush_table(&mut table_lines, &section, known_datasets, card);
         if let Some(end) = index.block_end(&lines, at) {
             at = end + 1;
             continue;
         }
+        let end = at + 1 + lines[at + 1..].iter().take_while(|next| wraps(line, next)).count();
         match &line.kind {
-            LineKind::Heading { title, .. } => {
-                section = classify_heading(title);
-                section_eval_hint =
-                    if section == SectionKind::Files { None } else { find_named_eval(title, known_datasets) };
-            }
-            LineKind::Text if !text.is_empty() && section != SectionKind::Files => {
-                inspect_content_line(text, section, &mut section_eval_hint, known_datasets, card);
+            LineKind::Heading { level, title } => section.open(*level, title, known_datasets),
+            LineKind::Text if !text.is_empty() && section.is_read() => {
+                inspect_text(&unwrapped(&lines[at..end]), &mut section, known_datasets, card);
             }
             LineKind::Text | LineKind::Fenced { .. } | LineKind::HeadingRest => {}
         }
-        at += 1;
+        at = end;
     }
-    flush_table(&mut table_lines, section, section_eval_hint.as_deref(), known_datasets, card);
+    flush_table(&mut table_lines, &section, known_datasets, card);
 }
 
-fn flush_table(
-    lines: &mut Vec<&str>,
-    section: SectionKind,
-    hint: Option<&str>,
-    known_datasets: &[&str],
-    card: &mut ParsedCard,
-) {
-    if section != SectionKind::Files && lines.len() >= 3 {
-        inspect_pipe_table(lines, section, hint, known_datasets, card);
+fn is_table_row(line: &Line<'_>) -> bool {
+    line.text().is_some_and(|text| text.starts_with('|') && text.ends_with('|') && text.len() > 2)
+}
+
+/// The lines of a paragraph, a quote or a list item as one line.
+fn unwrapped(lines: &[Line<'_>]) -> String {
+    let texts: Vec<&str> = lines
+        .iter()
+        .enumerate()
+        .map(|(i, l)| if i == 0 { l.raw.trim() } else { l.raw.trim_matches(['>', ' ', '\t', '\r', '\n']) })
+        .collect();
+    texts.join(" ")
+}
+
+fn flush_table(lines: &mut Vec<&str>, section: &Section, known_datasets: &[&str], card: &mut ParsedCard) {
+    if section.is_read() && lines.len() >= 3 {
+        inspect_pipe_table(lines, section.kind, section.eval.as_deref(), known_datasets, card);
     }
     lines.clear();
 }
 
-fn inspect_content_line(
-    line: &str,
-    section: SectionKind,
-    section_eval_hint: &mut Option<String>,
-    known_datasets: &[&str],
-    card: &mut ParsedCard,
-) {
+/// Reads `line`, a paragraph, a quote or a list item.
+fn inspect_text(line: &str, section: &mut Section, known_datasets: &[&str], card: &mut ParsedCard) {
     if let Some(evidence) = EvidenceLine::parse(line) {
         card.evidence_lines.push(evidence);
         return;
     }
-    if section_eval_hint.is_none() {
-        *section_eval_hint = find_named_eval(line, known_datasets);
+    if section.eval.is_none() {
+        section.eval = find_named_eval(line, known_datasets);
     }
     let (found_metric, unpaired) = scan_prose_metric(line, known_datasets);
     if let Some(m) = found_metric {
         card.metrics.push(m);
     } else if unpaired {
-        if let Some(eval_name) = section_eval_hint.clone() {
+        if let Some(eval_name) = section.eval.clone() {
             let ds = [eval_name.as_str()];
             if let Some(mut m) = scan_prose_metric(&format!("{eval_name}: {line}"), &ds).0 {
                 m.eval_name = eval_name;
@@ -177,14 +205,15 @@ fn inspect_content_line(
         }
     }
 
-    scan_receipt_references(line, card);
-    scan_hardware_line(line, card);
-
-    if section == SectionKind::TrainingData && is_substantive_line(line) && has_licence_mention(line) {
+    let clauses = stated_clauses(line);
+    clauses.iter().for_each(|clause| scan_receipt_references(clause, card));
+    scan_hardware(&clauses, card);
+    let stated = clauses.join("; ");
+    if section.kind == SectionKind::TrainingData && is_substantive_line(&stated) && has_licence_mention(&stated) {
         card.has_training_data_section = true;
     }
-    if section == SectionKind::RevisionNotes && card.revision_note.is_none() && is_valid_revision_note(line) {
-        card.revision_note = Some(clean_bullet(line).to_owned());
+    if section.kind == SectionKind::RevisionNotes && card.revision_note.is_none() && is_valid_revision_note(&stated) {
+        card.revision_note = Some(clean_bullet(&stated).to_owned());
     }
 }
 
@@ -221,12 +250,23 @@ fn inspect_pipe_table(
         })
         .collect();
 
+    // The names a rendered evaluation table copies from the bundle's files
+    // are names: such a table is evidence for the metrics alone.
+    let only_metrics = lines[0] == EVALUATION_HEADER;
+    let aims: Vec<bool> = headers.iter().map(|h| is_aim(h) || is_denied(h)).collect();
     for &row_raw in &lines[2..] {
-        scan_receipt_references(row_raw, card);
-        scan_hardware_line(row_raw, card);
         let cells = split_pipe_row(row_raw);
-        if cells.is_empty() {
+        let denied: Vec<usize> =
+            (0..cells.len()).filter(|&i| !is_placeholder_cell(cells[i]) && is_denied(cells[i])).collect();
+        // A name may hold any word, so only the other cells deny a metric.
+        if denied.iter().any(|&i| ![head_col, eval_col].contains(&Some(i))) {
             continue;
+        }
+        if !only_metrics && denied.is_empty() {
+            scan_receipt_references(row_raw, card);
+            let of_a_run = |i: &usize| !aims.get(*i).copied().unwrap_or_default();
+            let read: Vec<&str> = (0..cells.len()).filter(of_a_run).map(|i| cells[i]).collect();
+            scan_hardware(&[&read.join(" | ")], card);
         }
         if section == SectionKind::RevisionNotes && card.revision_note.is_none() {
             let joined = cells.join(": ");
@@ -298,96 +338,28 @@ fn is_placeholder_cell(cell: &str) -> bool {
     norm.is_empty() || matches!(norm.as_str(), "none" | "n a" | "na" | "tbd" | "todo" | "unknown" | "missing")
 }
 
-fn scan_receipt_references(line: &str, card: &mut ParsedCard) {
-    let lower = line.to_ascii_lowercase();
-    if lower.contains("no evaluation receipt") || lower.contains("no receipt") || lower.contains("not linked") {
+/// Reads what the clauses of one text say about hardware together: a device
+/// may be named in one and its numbers in the next.
+fn scan_hardware(clauses: &[&str], card: &mut ParsedCard) {
+    let mut links = clauses.iter().filter(|clause| !is_gone(clause)).flat_map(|clause| extract_paths_and_urls(clause));
+    let record = links.find(|link| {
+        let lower = link.to_ascii_lowercase();
+        lower.ends_with(".json") && (lower.contains("benchmarks/records/") || lower.contains("benchmarks/ranges/"))
+    });
+    if let Some(record) = record {
+        card.hardware_measured = Some(format!("hardware benchmark record {record}"));
         return;
     }
-    for token in extract_paths_and_urls(line) {
-        if is_eval_receipt_target(token) {
-            if !card.receipt_links.iter().any(|existing| existing == token) {
-                card.receipt_links.push(token.to_owned());
-            }
-            if contains_pinned_digest(line) || contains_pinned_digest(token) {
-                card.receipt_has_digest = true;
-            }
-        }
-    }
-}
-
-fn is_eval_receipt_target(token: &str) -> bool {
-    let clean = token.split(['?', '#']).next().unwrap_or(token).trim_matches(['`', '"', '\'', '(', ')', ',', ';']);
-    let lower = clean.to_ascii_lowercase();
-    if lower.ends_with("receipt.json")
-        || lower.ends_with("gate.json")
-        || lower.ends_with("card.json")
-        || lower.ends_with("summary.json")
-        || lower.ends_with("reference/reference.safetensors")
-        || lower.ends_with("reference.safetensors")
+    let lower = clauses.join("; ").to_ascii_lowercase();
+    let run =
+        clauses.iter().filter(|clause| !is_aim(clause)).copied().collect::<Vec<_>>().join("; ").to_ascii_lowercase();
+    if let (Some(device), Some(unit)) = (find_hardware_device(&run), find_hardware_measurement(&run)) {
+        card.hardware_measured.get_or_insert_with(|| format!("{device} ({unit})"));
+    } else if let Some(device) = find_hardware_device(&lower)
+        && (lower.contains(".hef") || lower.contains("openvino"))
     {
-        return true;
+        card.hardware_declared.get_or_insert_with(|| format!("{device} compiled target"));
     }
-    (lower.contains("records/") && lower.ends_with(".json") && !lower.contains("benchmarks/records/"))
-        || (lower.starts_with("https://")
-            && lower.ends_with(".json")
-            && (lower.contains("/records/")
-                || lower.contains("receipt")
-                || lower.contains("gate")
-                || lower.contains("eval")))
-}
-
-fn scan_hardware_line(line: &str, card: &mut ParsedCard) {
-    let lower = line.to_ascii_lowercase();
-    if lower.contains("no hardware") || lower.contains("not recorded") || lower.contains("unmeasured") {
-        return;
-    }
-    for token in extract_paths_and_urls(line) {
-        let t_lower = token.to_ascii_lowercase();
-        if (t_lower.contains("benchmarks/records/") || t_lower.contains("benchmarks/ranges/"))
-            && t_lower.ends_with(".json")
-        {
-            card.hardware_measured = Some(format!("hardware benchmark record {token}"));
-            return;
-        }
-    }
-    let Some(device) = find_hardware_device(&lower) else {
-        return;
-    };
-    if let Some(unit) = find_hardware_measurement(&lower) {
-        if card.hardware_measured.is_none() {
-            card.hardware_measured = Some(format!("{device} ({unit})"));
-        }
-    } else if card.hardware_declared.is_none() && (lower.contains(".hef") || lower.contains("openvino")) {
-        card.hardware_declared = Some(format!("{device} compiled target"));
-    }
-}
-
-fn extract_paths_and_urls(line: &str) -> Vec<&str> {
-    let mut out = Vec::new();
-    for piece in line.split('`').skip(1).step_by(2) {
-        if !piece.trim().is_empty() {
-            out.push(piece.trim());
-        }
-    }
-    let mut rest = line;
-    while let Some(at) = rest.find("](") {
-        let after = &rest[at + 2..];
-        let Some(end) = after.find([')', ' ', '\t']) else {
-            break;
-        };
-        let target = after[..end].trim_matches(['<', '>']);
-        if !target.is_empty() {
-            out.push(target);
-        }
-        rest = &after[end..];
-    }
-    for word in line.split_whitespace() {
-        let clean = word.trim_matches(['(', ')', '[', ']', '<', '>', '"', '\'', ',', ';']);
-        if clean.starts_with("https://") || clean.ends_with(".json") || clean.ends_with(".safetensors") {
-            out.push(clean);
-        }
-    }
-    out
 }
 
 /// Whether `line` names a licence. `MIT` is one as a word only: `submit`,
@@ -424,16 +396,12 @@ fn is_substantive_line(line: &str) -> bool {
     clean.len() >= 12 && !is_placeholder_cell(clean)
 }
 
+/// Whether `line` is a note on a revision it names by a date, a version
+/// number, or a commit or digest.
 fn is_valid_revision_note(line: &str) -> bool {
     let clean = clean_bullet(line);
-    if clean.len() < 12 || is_placeholder_cell(clean) {
-        return false;
-    }
-    let lower = clean.to_ascii_lowercase();
-    if lower.starts_with("no revision") || lower.starts_with("not revised") || lower.starts_with("none ") {
-        return false;
-    }
-    has_iso_date(clean)
-        || contains_pinned_digest(clean)
-        || ["v1", "v2", "v0", "version ", "revision ", "release "].iter().any(|k| lower.contains(k))
+    clean.len() >= 12
+        && !is_placeholder_cell(clean)
+        && !is_no_change(clean)
+        && (has_iso_date(clean) || contains_pinned_digest(clean) || names_version(clean))
 }
