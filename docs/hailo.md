@@ -522,12 +522,12 @@ queues. That frame goes alone, and the frames queued meanwhile load every
 context again. A run therefore says how many frames a pass has (see
 Sessions, above).
 
-The p50 of a run in ms, before that (`5a1dcc57c`) and after (`5d0a23fb2`),
-from `turbo-bench record --precision model --rows mixed` at batches of 1 to
-64, 128 tokens a row where the column says nothing else. Each is the mean of
-two rounds on 2026-12-24, which agree within 3% but for one cell (MiniLM at 4
-rows on the Hailo-10H, before: 31.0 and 29.0). On a Compute Module 5 with a
-Hailo-8 (HailoRT and firmware 4.23.0):
+The tables have the p50 of a run in ms, before that (`5a1dcc57c`) and after
+(`5d0a23fb2`), with 128 tokens a row where the column says nothing else. Each
+is the mean of two rounds on 2026-12-24.
+
+On a Compute Module 5 with a Hailo-8 (HailoRT and firmware 4.23.0), from
+`turbo-bench record --precision model --rows mixed` at batches of 1 to 64:
 
 | Rows a run | MiniLM | BGE-small | BGE-base |
 |---:|---:|---:|---:|
@@ -539,30 +539,53 @@ Hailo-8 (HailoRT and firmware 4.23.0):
 | 32 | 102.2 / 87.6 | 225.1 / 201.8 | 460.2 / 371.0 |
 | 64 | 189.9 / 170.8 | 423.8 / 398.9 | 832.9 / 744.3 |
 
-BGE-base's HEF there is `6148d2f0`. With `HAILO_DISABLE_IDLE_OPT=0` in the
-environment the times are those before the change.
+The rounds agree within 3%. BGE-base's HEF there is `6148d2f0`. How many rows
+the session was opened for makes no difference. With
+`HAILO_DISABLE_IDLE_OPT=0` in the environment the times are those before the
+change.
 
-On a Raspberry Pi 5 with a Hailo-10H (HailoRT and firmware 5.5.0), each run
-started with the chip under 68 °C:
+On a Raspberry Pi 5 with a Hailo-10H (HailoRT and firmware 5.5.0), in a
+session opened for 64 rows, as the server opens one for these bundles, each
+run started with the chip under 68 °C:
 
 | Rows a run | MiniLM | BGE-small | BGE-base | BGE-small, 256 tokens |
 |---:|---:|---:|---:|---:|
-| 1 | 9.6 / 9.6 | 18.0 / 17.9 | 35.7 / 35.8 | 32.1 / 32.1 |
-| 2 | 18.2 / 11.8 | 35.0 / 21.8 | 70.3 / 44.8 | 61.9 / 44.2 |
-| 4 | 30.0 / 15.7 | 48.2 / 28.6 | 95.0 / 62.8 | 90.0 / 68.1 |
-| 8 | 35.4 / 23.7 | 60.7 / 42.3 | 128.9 / 98.6 | 130.9 / 115.8 |
-| 16 | 47.4 / 39.9 | 84.8 / 70.1 | 197.1 / 170.7 | 222.9 / 210.8 |
-| 32 | 80.4 / 73.7 | 134.3 / 133.9 | 334.0 / 319.9 | 385.9 / 374.0 |
-| 64 | 137.4 / 137.5 | 250.7 / 249.8 | 617.0 / 617.8 | 719.6 / 720.1 |
+| 1 | 9.5 / 9.5 | 17.8 / 17.8 | 35.5 / 35.5 | 31.9 / 32.0 |
+| 2 | 14.9 / 11.7 | 24.0 / 21.7 | 48.0 / 44.5 | 46.0 / 44.0 |
+| 3 | 16.5 / 13.7 | 27.0 / 25.1 | 56.0 / 53.5 | 56.0 / 56.0 |
+| 4 | 17.5 / 15.7 | 30.0 / 28.4 | 65.0 / 62.4 | 66.2 / 67.8 |
+| 6 | 20.6 / 19.7 | 36.0 / 35.4 | 82.0 / 80.4 | 97.3 / 91.5 |
+| 8 | 23.8 / 23.7 | 42.5 / 42.2 | 99.5 / 98.2 | 118.1 / 115.4 |
+| 12 | 35.6 / 31.9 | 54.6 / 56.1 | 134.0 / 134.2 | 159.2 / 163.2 |
+| 16 | 42.0 / 39.9 | 75.7 / 70.2 | 168.6 / 170.5 | 200.5 / 210.7 |
+| 24 | 55.4 / 55.9 | 101.3 / 97.7 | 251.0 / 242.2 | 291.0 / 305.3 |
+| 32 | 73.4 / 73.1 | 133.7 / 134.2 | 319.2 / 319.4 | 373.8 / 374.0 |
+| 64 | 137.2 / 137.7 | 251.8 / 251.3 | 618.0 / 618.3 | 719.3 / 719.3 |
+
+The rounds agree within 2.2%, but for MiniLM at 2 to 8 rows before the change
+(4% to 13%), where the frames in the second pass depended on how fast the host
+queued them.
+
+Before the change a run also took longer where the session's queue had no
+room for all its frames, two a row. In a session opened for the run's own
+rows, as `turbo-bench record` opens it, 2 rows took 18.2, 35.0, 70.3 and
+61.9 ms with the four models, 8 rows 35.4, 60.7, 128.9 and 130.9 ms, and 32
+rows 80.4, 134.3, 334.0 and 385.9 ms. The times after the change are the same
+in either session, within 2%.
 
 The Hailo-10H encodes each row twice, in separate passes, so a run of up to
-32 rows takes two passes there and a run of one row takes what it took. The
-frames of a pass come back close together, which shows where the next one
+32 rows takes two passes there, and a run of one row takes what it took. The
+first pass waits until the host has queued the first copy of every row.
+Before, the chip ran the first frame alone in that time, so a few sizes take
+longer now: 256 tokens 2% to 5% at 4, 12, 16 and 24 rows, where the host needs
+1.8 ms to queue a frame, BGE-small 3% at 12 rows and BGE-base 1% at 16.
+
+The frames of a pass come back close together, which shows where the next one
 starts. A program that queues frames in this order ran each of the four HEFs
 300 times at ten sizes from 1 to 31 rows. The first pass always held the first
 copy of every row and no second copy. With the copies of a row side by side,
-as before, 92 to 100% of the rows after a run's first had both in one pass
-(100 runs of each size from 2 to 32 rows).
+as before, and room for 64 frames in the queue, 92 to 100% of the rows after a
+run's first had both in one pass (100 runs of each size from 2 to 32 rows).
 
 ### MiniLM on Hailo-8
 
