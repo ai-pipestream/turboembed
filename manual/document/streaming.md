@@ -14,7 +14,8 @@ wait for all nine: the server sends each result as soon as it has it.
 You need a workbench with `potion-base-8M` loaded.
 [Your first call](../start/first-call.md#start-a-local-workbench) shows
 how to start one. Click **Run**. The text is all of Lewis Carroll's
-*Alice's Adventures in Wonderland*.
+*Alice's Adventures in Wonderland*. The file comes from
+[Project Gutenberg](https://www.gutenberg.org/ebooks/11).
 
 ```turbo run stream
 sample: alice_in_wonderland.txt
