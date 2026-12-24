@@ -8,6 +8,7 @@
 //! | `corpus` | Sentences, splits, file pins and the corpus record |
 //! | `masc_pos` | MASC 3.0.0 Penn tags on the recipes' recorded release and split |
 //! | `crossner` | CrossNER's five domains, train files only, one open-span corpus a domain |
+//! | `fewnerd` | Few-NERD supervised train file, held-out kinds removed, fine types mapped to open-span labels |
 //! | `multiconer` | MultiCoNER v2 English, pinned file by file, and its coarse groups |
 //! | `ud` | Universal Dependencies treebanks as syntactic words, one tag corpus a column |
 //! | `ud_heads` | Lemma and dependency heads on a treebank, their examples and baselines |
@@ -35,6 +36,7 @@ pub mod corpus;
 pub mod crossner;
 pub mod distill;
 pub mod eval;
+pub mod fewnerd;
 pub mod fit_cache;
 pub mod germeval;
 pub mod gliner2_eval;
@@ -89,8 +91,8 @@ impl std::error::Error for Error {}
 pub type Result<T> = std::result::Result<T, Error>;
 
 /// The corpora the trainer reads, by id: MASC, MultiCoNER, WNUT-17,
-/// GermEval, LitBank, the CrossNER domains, and a tag corpus for each
-/// column of each UD treebank.
+/// GermEval, LitBank, Few-NERD, the CrossNER domains, and a tag corpus for
+/// each column of each UD treebank.
 pub fn corpora() -> Vec<String> {
     let mut all = vec![
         masc_ne::ID.to_owned(),
@@ -100,6 +102,7 @@ pub fn corpora() -> Vec<String> {
         nemotron_pii::ID_NAMES.to_owned(),
         wnut17::ID.to_owned(),
         litbank::ID.to_owned(),
+        fewnerd::ID.to_owned(),
     ];
     all.extend([germeval::OUTER.to_owned(), germeval::INNER.to_owned()]);
     all.extend(crossner::DOMAINS.iter().map(|d| d.id.to_owned()));
@@ -127,6 +130,7 @@ pub fn read_corpus(id: &str, dir: &std::path::Path, unrecorded: bool) -> Result<
         nemotron_pii::ID => nemotron_pii::read(dir, unrecorded),
         nemotron_pii::ID_NAMES => nemotron_pii::read_with_names(dir, unrecorded),
         litbank::ID => litbank::read(dir, unrecorded),
+        fewnerd::ID => fewnerd::read(dir, unrecorded),
         _ => match ud::find(id) {
             Some((bank, column)) => ud::read(&bank, column, dir, unrecorded),
             None => Err(Error(format!("unknown corpus {id:?}: one of {}", corpora().join(", ")))),
@@ -171,6 +175,7 @@ pub fn fixed_entity_types(id: &str) -> Option<&'static [&'static str]> {
     }
     match id {
         wnut17::ID => Some(&wnut17::TYPES),
+        fewnerd::ID => Some(&fewnerd::TYPES),
         masc_ne::ID => Some(&masc_ne::TYPES),
         nemotron_pii::ID | nemotron_pii::ID_NAMES => Some(&nemotron_pii::TYPES),
         germeval::OUTER | germeval::INNER => Some(&germeval::TYPES),
