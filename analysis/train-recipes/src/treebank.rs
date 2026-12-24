@@ -326,6 +326,7 @@ impl Treebank {
             model_type: Default::default(),
             bundle: None,
             files,
+            revisions: Default::default(),
         })
     }
 

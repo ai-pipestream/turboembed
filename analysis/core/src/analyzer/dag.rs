@@ -1,8 +1,9 @@
 //! Critical-path DAG execution plan and zero-barrier scheduler over [`WorkerPool`].
 
+use crate::contain::catch_unwind;
 use std::any::{Any, TypeId};
 use std::collections::{BinaryHeap, HashMap};
-use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
 

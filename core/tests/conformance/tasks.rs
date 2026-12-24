@@ -22,7 +22,7 @@ use turbo::*;
 
 use super::bundles::{QaBundle, encoder_bundles};
 use super::scores::{decision, same_answer, same_order, scale, score_bound, scores_within};
-use super::{device, device_backend, precision};
+use super::{device, device_backend, precision, turn};
 use crate::common::conformance::tolerance;
 use crate::common::*;
 use crate::{qa_common, rerank_common};
@@ -86,6 +86,7 @@ fn rerank_scores_match_upstream() {
     if !offered(TURBO_TASK_RERANK, "rerank_scores_match_upstream") {
         return;
     }
+    let _turn = turn();
     let f = rerank_common::Fixture::new(root());
     let l = Loaded::load_on(&f.dir, device).unwrap_or_else(|e| panic!("{e:?}"));
     let s = Session::create(l.m, Some(&session_desc(0, 0, precision()))).unwrap_or_else(|e| panic!("{e:?}"));
@@ -136,6 +137,7 @@ fn extractive_qa_logits_match_upstream() {
         );
         return;
     }
+    let _turn = turn();
     for dir in encoder_bundles(check) {
         if dir == tiny_bundle() {
             qa_against_transformers();
@@ -225,9 +227,17 @@ fn qa_against_transformers() {
 /// A QA bundle made from the named bundle (bundles.rs, QaBundle): the
 /// device's start and end logits for every window of every case, one
 /// window a run and as many as the session takes, against the seeded head
-/// over the f64 encoder's states of the same windows.
+/// over the f64 encoder's states of the same windows. On an NPU asked for
+/// the INPUT_EMBEDDINGS graph, which cannot carry the context's token
+/// type and so is not in the bundle, the load is refused instead.
 fn qa_against_the_reference_encoder(from: &Path) {
     let qa_bundle = QaBundle::from(from, root());
+    if device_backend() == "npu" && std::env::var("TURBO_NPU_GRAPH_INPUT").is_ok_and(|v| v == "INPUT_EMBEDDINGS") {
+        let f = Loaded::load_on(&qa_bundle.dir, device).err().expect("QA has no INPUT_EMBEDDINGS graph to load");
+        assert!(f.is(status::BUNDLE_NO_ARTIFACT, "is not the INPUT_EMBEDDINGS asked for"), "{f:?}");
+        println!("extractive QA over {}: INPUT_EMBEDDINGS refused: {}", from.display(), f.message);
+        return;
+    }
     let bundle = Bundle::open(&qa_bundle.dir).unwrap();
     let cases: Vec<(&str, &str)> =
         bundle.manifest.reference.cases.iter().map(|c| (c.text.as_str(), c.context.as_deref().unwrap())).collect();
@@ -382,6 +392,7 @@ fn token_vectors_match_the_reference_encoder_and_pool_to_upstream() {
 }
 
 fn token_vectors_of(dir: &Path, check: &str) {
+    let _turn = turn();
     let run = TokenRun::new(dir);
     let Some(ways) = run.all_states(check) else { return };
     let plain = PlainBert::new(dir);
@@ -468,6 +479,7 @@ fn sparse_weights_match_the_reference_encoder() {
 }
 
 fn sparse_weights_of(dir: &Path, check: &str) {
+    let _turn = turn();
     let run = TokenRun::new(dir);
     let Some(ways) = run.all_states(check) else { return };
     let (plain, head) = (PlainBert::new(dir), tiny_mlm_head(dir));

@@ -41,6 +41,15 @@ service AnalysisService
   // name is refused from then on, as never served.
   rpc UnloadBundle(UnloadBundleRequest) returns (UnloadBundleResponse) {}
 
+  // Loads an ontology or SKOS concept scheme (Turtle, RDF/XML, or Ossie
+  // YAML) and registers it for concept tagging in AnalyzeDocumentProgressive.
+  // Admin only.
+  rpc LoadConceptScheme(LoadConceptSchemeRequest) returns (LoadConceptSchemeResponse) {}
+
+  // Unloads a registered concept scheme by name. In-flight pipelines
+  // holding its entry finish cleanly. Admin only.
+  rpc UnloadConceptScheme(UnloadConceptSchemeRequest) returns (UnloadConceptSchemeResponse) {}
+
   // Reads the server's --config file again and serves what it lists
   // (docs/grpc.md, Reloading the config file), as SIGHUP does. A model
   // the file adds or changes is loaded and warmed beside what serves,
@@ -200,7 +209,64 @@ message CapabilitiesResponse
   // others. A backend that is not linked can list no device whatever
   // the machine holds.
   repeated BackendStatus backends = 9;
+
+  // Loaded ontology concept schemes available for turbo:concepts linking.
+  repeated ConceptSchemeCapabilities concept_schemes = 10;
 }
+
+// Capability summary of one loaded ontology concept scheme.
+message ConceptSchemeCapabilities
+{
+  // Registered lookup name accepted in ConceptLinkingOptions.scheme_ids
+  // (in addition to scheme_id itself).
+  string name = 1;
+  // Canonical scheme identifier declared by or assigned to the scheme.
+  string scheme_id = 2;
+  // Provider identifier recorded on ConceptTagAnnotation.provider_id.
+  string provider_id = 3;
+  // Number of validated concepts in the scheme.
+  uint32 concept_count = 4;
+  // Minimum cosine similarity in [-1.0, 1.0] for dense retrieval.
+  float min_dense_similarity = 5;
+}
+
+message LoadConceptSchemeRequest
+{
+  // Optional server alias; empty uses the scheme's own scheme_id.
+  string name = 1;
+  // Filesystem path to a Turtle, RDF/XML, or Ossie YAML scheme file;
+  // mutually exclusive with content.
+  string path = 2;
+  // Inline UTF-8 scheme bytes (Turtle, RDF/XML, or Ossie YAML);
+  // mutually exclusive with path.
+  bytes content = 3;
+  // Optional serialization format ("turtle", "rdfxml", "ossie"); empty
+  // infers from path extension or content sniffing.
+  string format = 4;
+  // Optional explicit scheme_id override.
+  string scheme_id = 5;
+  // Optional provider_id override; empty uses scheme_id.
+  string provider_id = 6;
+  // Optional BCP 47 language filter applied at scheme read time.
+  repeated string languages = 7;
+  // Optional fallback base IRI for relative IRIs.
+  string base_iri = 8;
+  // Optional minimum dense cosine similarity in [-1.0, 1.0] (default 0.45).
+  optional float min_dense_similarity = 9;
+}
+
+message LoadConceptSchemeResponse
+{
+  ConceptSchemeCapabilities capabilities = 1;
+}
+
+message UnloadConceptSchemeRequest
+{
+  // Registered name or scheme_id of the concept scheme to unload.
+  string name = 1;
+}
+
+message UnloadConceptSchemeResponse {}
 
 // The level of one message the runtime logged.
 enum RuntimeLogLevel
@@ -1487,6 +1553,29 @@ message AnalyzePipelineRequest
   // non-empty `ParseIdentity`, `InputBinding` (`parse_artifact_id` and
   // 64-hex SHA-256 `parse_artifact_digest`) is derived deterministically.
   bytes pipestream_document = 21;
+
+  // Loaded concept schemes and input occurrence families for the
+  // turbo:concepts step. Required by that step and refused without it.
+  optional ConceptLinkingOptions concepts = 22;
+}
+
+// Configuration for the turbo:concepts ontology concept-tagging step.
+message ConceptLinkingOptions
+{
+  // One or more loaded concept scheme names or scheme_ids, in priority order.
+  repeated string scheme_ids = 1;
+  // Link occurrences from turbo:entities.
+  bool entities = 2;
+  // Link occurrences from turbo:keywords.
+  bool keywords = 3;
+  // Link NP noun-chunk occurrences from turbo:phrase-chunks (or derived from POS/parse).
+  bool noun_chunks = 4;
+  // Optional minimum disambiguation score in [0.0, 1.0] (default 0.35).
+  optional float min_score = 5;
+  // Optional fuzzy lexical similarity threshold in [0.0, 1.0] (default 0.80).
+  optional float fuzzy_threshold = 6;
+  // Optional BCP 47 language preference order for ConceptTagAnnotation.pref_label.
+  repeated string languages = 7;
 }
 
 // The token budget of the turbo:chunker step, in the tokens of the model

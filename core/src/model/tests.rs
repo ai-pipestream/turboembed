@@ -100,6 +100,38 @@ fn choose_skips_an_artifact_whose_backend_cannot_run_the_band_or_the_family() {
     );
 }
 
+/// Two npu cuts of one model: the option takes either wherever the
+/// manifest lists it, and a bundle without it has no artifact, whatever
+/// else the device could load.
+#[test]
+fn choose_input_takes_the_artifact_that_starts_where_it_is_asked_to() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../testdata/tiny-bert-bundle");
+    let open = || Bundle::open(&dir).expect("tiny-bert-bundle opens").manifest;
+    let ir = format_bit(crate::backend::TURBO_FORMAT_OPENVINO_IR);
+    let m = &mut open();
+    let cut = |name: &str, input| Artifact {
+        name: name.into(),
+        format: Format::OpenvinoIr,
+        backends: vec!["npu".into()],
+        graph_input: input,
+        ..open().artifacts.remove(0)
+    };
+    let cuts = [cut("ids", GraphInput::TokenIds), cut("rows", GraphInput::Embeddings)];
+    m.artifacts.extend(cuts);
+    let (ids, rows) = (m.artifacts.len() - 2, m.artifacts.len() - 1);
+
+    assert_eq!(choose(m, "npu", ir, "").unwrap(), ids);
+    assert_eq!(choose_input(m, "npu", ir, "", None).unwrap(), ids);
+    assert_eq!(choose_input(m, "npu", ir, "", Some(GraphInput::TokenIds)).unwrap(), ids);
+    assert_eq!(choose_input(m, "npu", ir, "", Some(GraphInput::Embeddings)).unwrap(), rows);
+
+    m.artifacts.pop();
+    let e = choose_input(m, "npu", ir, "", Some(GraphInput::Embeddings)).unwrap_err();
+    assert_eq!(e.code, BUNDLE_NO_ARTIFACT);
+    let why = "ids: graph_input INPUT_TOKEN_IDS is not the INPUT_EMBEDDINGS asked for";
+    assert!(e.message.contains(why), "{}", e.message);
+}
+
 /// A backend keys on the digest the manifest recorded, so it must be
 /// the bytes sha256sum prints, and never a partial parse.
 #[test]

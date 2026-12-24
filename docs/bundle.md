@@ -648,7 +648,11 @@ Status codes are the header's `TURBO_E_*`.
    `BUNDLE_NO_ARTIFACT`, with the message saying why each was skipped,
    before any artifact's file is read.
    A session's `precision` never picks another artifact; it says how the
-   chosen one computes.
+   chosen one computes. A load that names a graph input
+   (`turbo_model_desc.graph_input`, or on an npu device the
+   `TURBO_NPU_GRAPH_INPUT` variable) chooses the same way among the
+   artifacts with that `graph_input` alone, and one that starts elsewhere
+   is among the skipped.
 7. The chosen artifact's files, and its `host_weights` artifact's files,
    are verified by size, then SHA-256, before any byte is used. Where a
    backend's API takes memory, the bytes handed to it are the bytes
@@ -704,7 +708,11 @@ rerankers and the potion static models. Every other recipe in
 beside it: it reads a file kept next to the recipe, it is a second
 build of a catalogued model, or its training data puts it behind the
 zoo's acceptance step. A test fails when a recipe file is in neither
-list.
+list. A recipe made by name has no directory beside it, so the tool
+carries the one file such recipes read there (`LOCAL`, in the same
+source file): the calibration texts the BGE v1.5 encoders' NPU
+embeddings graph is checked on. `make` holds that copy to the recipe's
+SHA-256 pin, as it holds a file read from disk.
 
 The GLiNER, GLiNER2 and GLiREL encoder recipes pin files that no
 repository serves: `bundle/reference/gliner_encoder.py` writes their

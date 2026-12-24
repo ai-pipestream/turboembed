@@ -204,13 +204,13 @@ first layer once untimed, which builds its kernels, then five times timed
 from the host, each run waited for. The least time ranks, and the
 challenger replaces the incumbent (the cached choice, else the default)
 only when 5% faster. A variant whose median is more than 25% above its
-least is timed again, up to three times in all; still apart, the device
-is shared or throttling, and the session keeps the incumbent, reports
-`default`, is not cached, and an INFO line says so. The budget
-(docs/autotune.md) counts the timed runs alone; past it, what is left is
-not timed. A measured session reports `measured` and logs at INFO
-`levelzero device <n>: linear layers chosen in <ms> ms: <choice> (<bin>,
-a layer: own <ms> ms, onednn <ms> ms)`.
+least is timed again while the budget lasts, up to three times in all;
+still apart, the device is shared or throttling, and the session keeps
+the incumbent, reports `default`, is not cached, and an INFO line says
+so. The budget (docs/autotune.md) counts the timed runs alone; past it,
+what is left is not timed. A measured session reports `measured` and logs
+at INFO `levelzero device <n>: linear layers chosen in <ms> ms: <choice>
+(<bin>, a layer: own <ms> ms, onednn <ms> ms)`.
 
 ## What it does
 
@@ -678,7 +678,20 @@ From the workspace root. Every test in `core/tests/levelzero*.rs` that
 needs a device fails when the backend lists none: a build with the
 levelzero backend that finds no GPU has run nothing on one.
 `TURBO_TEST_REQUIRE_LEVELZERO=0` lets such a test pass with a line
-saying it was skipped, for a host that has no Intel GPU.
+saying it was skipped, for a host that has no Intel GPU, or whose first
+listed GPU has no 2D block reads (an Arc A-series card or an integrated
+Xe-LPG GPU, say). That skip line gives the reason, and it is the only
+refusal that skips a listed device: a GPU refused for any other reason
+fails the test with or without the variable. So a green run with the
+variable at 0 on a machine with such a GPU has run no encoder on it.
+Naming the device with
+`TURBO_TEST_DEVICE=levelzero` does not turn the opt-out off: the encoder
+tests that pick the first listed device themselves (in `levelzero.rs`,
+`levelzero_boundaries.rs`, `levelzero_lstm.rs`, `levelzero_qa.rs`,
+`levelzero_rerank.rs`, `lookahead.rs` and `ranges`) still skip on such a
+GPU, while the tests that take their device from `TURBO_TEST_DEVICE`
+(DeBERTa, rotary, quantize) fail on it with the reason. Tests that only
+list the device or move buffers on it run on such a GPU either way.
 Some tests run only under `TURBO_TEST_DEVICE=levelzero` and say they
 were skipped without it, so a green run with neither variable set is not
 a full device run. `TURBO_TEST_REQUIRE_LEVELZERO=1` fails those tests

@@ -162,7 +162,7 @@ impl Lemmatizer {
         let seqs = HeadRunner::sequences(view, tokens, sentences)?;
         let mut words = self.words.lock().unwrap_or_else(PoisonError::into_inner);
         let mut read = |poolings: &[WordPooling]| words.token_features_pooled(view, tokens, &seqs, subwords, poolings);
-        let (head, pos) = self.features(&mut read)?;
+        let (head, pos) = self.features(&mut read).map_err(|failure| failure.detail)?;
         drop(words);
         let forms = forms_of(view, tokens, &seqs);
         let lemmas = self.lemmas_of(&head, pos.as_deref(), &forms).map_err(|e| e.to_string())?;

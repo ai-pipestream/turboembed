@@ -26,7 +26,8 @@ use turbo::manifest::Family;
 use turbo::status::{Error, invalid};
 use turbo::turbo_token_range;
 use turbo_analysis_embed::Rows;
-use turbo_analysis_embed::encoder::{RunGate, SessionRunStatus, SessionRuns};
+pub use turbo_analysis_embed::encoder::{Admitted, RunFailure, RunGate};
+use turbo_analysis_embed::encoder::{SessionRunStatus, SessionRuns};
 pub use turbo_analysis_embed::{Device, EncoderOptions, Precision, SessionPlacement};
 
 mod warm;
@@ -37,8 +38,9 @@ pub trait EncoderStates {
     fn config(&self) -> &Config;
 
     /// The encoder's output over `ids` at each of `at`, in order, into
-    /// `out` [at, hidden]. Every position is inside `ids`.
-    fn states(&self, ids: &[u32], at: &[usize], out: &mut Vec<f32>) -> Result<(), String>;
+    /// `out` [at, hidden]. Every position is inside `ids`. A failure says
+    /// whether the run was only refused for now (a run gate's `BUSY`).
+    fn states(&self, ids: &[u32], at: &[usize], out: &mut Vec<f32>) -> Result<(), RunFailure>;
 }
 
 impl EncoderStates for Encoder {
@@ -46,7 +48,7 @@ impl EncoderStates for Encoder {
         Encoder::config(self)
     }
 
-    fn states(&self, ids: &[u32], at: &[usize], out: &mut Vec<f32>) -> Result<(), String> {
+    fn states(&self, ids: &[u32], at: &[usize], out: &mut Vec<f32>) -> Result<(), RunFailure> {
         let hidden = self.encode(ids, &vec![true; ids.len()]).map_err(|e| e.message)?;
         let (data, d) = (hidden.data(), hidden.width());
         out.clear();
@@ -330,13 +332,14 @@ impl EncoderStates for DebertaEncoder {
         }
     }
 
-    fn states(&self, ids: &[u32], at: &[usize], out: &mut Vec<f32>) -> Result<(), String> {
+    fn states(&self, ids: &[u32], at: &[usize], out: &mut Vec<f32>) -> Result<(), RunFailure> {
         let t = match self {
             DebertaEncoder::Cpu(e) => return EncoderStates::states(&**e, ids, at, out),
             DebertaEncoder::Table(t) => t,
         };
         if ids.len() > t.config.max_sequence {
-            return Err(format!("DeBERTa encoder bundle: {} tokens over max_seq {}", ids.len(), t.config.max_sequence));
+            let over = format!("DeBERTa encoder bundle: {} tokens over max_seq {}", ids.len(), t.config.max_sequence);
+            return Err(over.into());
         }
         if at.is_empty() {
             out.clear();
@@ -346,11 +349,11 @@ impl EncoderStates for DebertaEncoder {
             run.fill(ids, at);
             t.encode(run, out).map_err(|e| e.message)?;
             if out.len() != at.len() * t.config.hidden {
-                return Err("DeBERTa encoder bundle: the run returned the wrong number of states".into());
+                return Err(String::from("DeBERTa encoder bundle: the run returned the wrong number of states"));
             }
             Ok(())
         });
-        ran.map_err(|refused| format!("DeBERTa encoder bundle: no session for the run: {}", refused.message))?
+        Ok(ran.map_err(|refused| RunFailure::refused("DeBERTa encoder bundle", &refused))??)
     }
 }
 
