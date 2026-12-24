@@ -42,7 +42,7 @@ const EXAMPLES: [&str; 8] = [
 
 const TEXTS: [&str; 3] = [
     "Waves broke over the deck all night.",
-    "Sioux warriors attacked the train near Fort Kearney.",
+    "The train was attacked near Fort Kearney.",
     "A reward was offered for the thief.",
 ];
 
@@ -174,16 +174,13 @@ fn the_tables_line_up_whatever_the_labels_are() {
         // The model's cosines carry more digits than are printed, and the
         // probability is worked from them: 0.320, 0.197, 0.036 alone give 0.740.
         ("Waves broke over the deck all night.", vec![0.3196, 0.1974, 0.0358]),
-        ("Sioux warriors attacked the train near Fort Kearney.", vec![0.055, 0.286, 0.013]),
+        ("The train was attacked near Fort Kearney.", vec![0.1344, 0.3207, 0.0975]),
     ];
     let text = centroids::text_table(&labels, &rows);
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(lines[0], "  sea   rail  money  probability  label  text");
     assert_eq!(lines[1], "0.320  0.197  0.036        0.739  sea    Waves broke over the deck all night.");
-    assert_eq!(
-        lines[2],
-        "0.055  0.286  0.013        0.859  rail   Sioux warriors attacked the train near Fort Kearney."
-    );
+    assert_eq!(lines[2], "0.134  0.321  0.098        0.792  rail   The train was attacked near Fort Kearney.");
     // A long label widens its columns; a short one keeps the numbers' width;
     // a negative cosine widens its column by its sign; letters count as one.
     let labels = ["Überseedampfer", "ox", "chemin de fer"];

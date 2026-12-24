@@ -249,30 +249,30 @@ test("the k-means block with seed 4 plays the run the lesson tells, and the seed
     says("In iteration 7 the Rangoon sentence itself is the last to leave it for the ships.");
     await seek(kmeans, 10);
     const last = (await narration(kmeans).textContent()) ?? "";
-    assert.match(last, /^Iteration 8 changes nothing, so the run stops\. Clusters of 9, 7 and 8; mean cosine 0\.582: /);
+    assert.match(last, /^Iteration 8 changes nothing, so the run stops\. Clusters of 9, 7 and 8; mean cosine 0\.584: /);
     says("Iteration 8 changes nothing, so the run stops with clusters of 9, 7 and 8 sentences.");
-    says("The run ends with a **mean cosine** of 0.582.");
-    // The clusters: the banknotes sit with the trains in cell_0 at 0.329, the lowest cosine of the table.
-    assert.match((await caption(kmeans).textContent()) ?? "", /^Seed 4: clusters of 9, 7 and 8, mean cosine 0\.582, after 8 iterations\./);
+    says("The run ends with a **mean cosine** of 0.584.");
+    // The clusters: the banknotes sit with the trains in cell_0 at 0.332, the lowest cosine of the table.
+    assert.match((await caption(kmeans).textContent()) ?? "", /^Seed 4: clusters of 9, 7 and 8, mean cosine 0\.584, after 8 iterations\./);
     const cells = await kmeans.locator("table.turbo-cells tr:has(td)").evaluateAll((rows) => rows.map((r) => [...r.children].map((c) => c.textContent ?? "")));
     assert.equal(cells.length, 24);
     const banknotes = cells.find((r) => r[2] === "He packed the banknotes into a carpet bag.");
-    assert.deepEqual(banknotes, ["cell_0", "0.329", "He packed the banknotes into a carpet bag."]);
-    assert.equal(Math.min(...cells.map((r) => Number(r[1]))).toFixed(3), "0.329");
+    assert.deepEqual(banknotes, ["cell_0", "0.332", "He packed the banknotes into a carpet bag."]);
+    assert.equal(Math.min(...cells.map((r) => Number(r[1]))).toFixed(3), "0.332");
     assert.deepEqual(cells.filter((r) => r[0] === "cell_0").map((r) => r[2]).slice(0, 2), ["The train left Bombay station at eight in the evening.", "The railway ended in the jungle, fifty miles short of Allahabad."]);
-    says("`He packed the banknotes into a carpet bag.` sits with the trains at a cosine of 0.329, the lowest in the table.");
-    // Compare seeds 1 to 50: only seed 46 reaches the best, 0.586; the lowest is 0.492, at seed 42.
+    says("`He packed the banknotes into a carpet bag.` sits with the trains at a cosine of 0.332, the lowest in the table.");
+    // Compare seeds 1 to 50: only seed 46 reaches the best, 0.588; the lowest is 0.495, at seed 42.
     const three = await compared(kmeans);
-    assert.match(three, /^Of the 50 seeds, 1 reaches the best mean cosine, 0\.586: seed 46\. The lowest is 0\.492\./);
-    says("Only seed 46 reaches the best figure, 0.586.");
+    assert.match(three, /^Of the 50 seeds, 1 reaches the best mean cosine, 0\.588: seed 46\. The lowest is 0\.495\./);
+    says("Only seed 46 reaches the best figure, 0.588.");
     const lowest = await kmeans.locator(".turbo-seeds details table tr").evaluateAll((rows) => rows.slice(1).map((r) => [...r.children].map((c) => c.textContent ?? "")));
     const least = lowest.reduce((a, b) => (Number(b[1]) < Number(a[1]) ? b : a));
-    assert.deepEqual(least.slice(0, 2), ["42", "0.492"]);
-    says("Seed 42 is the lowest at 0.492");
+    assert.deepEqual(least.slice(0, 2), ["42", "0.495"]);
+    says("Seed 42 is the lowest at 0.495");
     assert.equal(await kmeans.locator(".turbo-seed-bars button.turbo-seed.best").count(), 1);
     // Seed 46's bar: clusters of 8, 8 and 8.
     await kmeans.locator(".turbo-seed-bars button.turbo-seed").nth(45).click();
-    assert.match((await caption(kmeans).textContent()) ?? "", /^Seed 46: clusters of 8, 8 and 8, mean cosine 0\.586/);
+    assert.match((await caption(kmeans).textContent()) ?? "", /^Seed 46: clusters of 8, 8 and 8, mean cosine 0\.588/);
     says("Click its bar: the clusters are 8, 8 and 8");
     const cells46 = await kmeans.locator("table.turbo-cells tr:has(td)").evaluateAll((rows) => rows.map((r) => [...r.children].map((c) => c.textContent ?? "")));
     const banknotes46 = cells46.find((r) => r[2] === "He packed the banknotes into a carpet bag.")?.[0];
@@ -285,9 +285,9 @@ test("the k-means block with seed 4 plays the run the lesson tells, and the seed
       await kmeans.locator("button.turbo-seed-run").click();
       return /the best mean cosine, (\d\.\d{3})/.exec(await compared(kmeans))?.[1] ?? "";
     };
-    assert.equal(await best("4"), "0.623");
-    assert.equal(await best("2"), "0.510");
-    says("The best mean cosine over the 50 seeds is 0.510 for two clusters, 0.586 for three and 0.623 for four.");
+    assert.equal(await best("4"), "0.625");
+    assert.equal(await best("2"), "0.513");
+    says("The best mean cosine over the 50 seeds is 0.513 for two clusters, 0.588 for three and 0.625 for four.");
   });
 });
 
@@ -371,9 +371,9 @@ test("the server's own trainer answers TrainVoronoiCentroids for the 24 sentence
       assert.deepEqual(answer.clusterCounts.map(String), quotedAnswer.clusterCounts);
       assert.deepEqual(quotedAnswer.clusterCounts, ["9", "7", "8"]);
       assert.equal(answer.meanCosine, quotedAnswer.meanCosine);
-      assert.equal(answer.meanCosine.toFixed(3), "0.582", "the 0.582 the page reaches");
+      assert.equal(answer.meanCosine.toFixed(3), "0.584", "the 0.584 the page reaches");
       assert.deepEqual([answer.modelId, answer.dim, answer.numCentroids, String(answer.sampleCount)], [quotedAnswer.modelId, quotedAnswer.dim, quotedAnswer.numCentroids, quotedAnswer.sampleCount]);
-      says("`clusterCounts` and `meanCosine` are the clusters of 9, 7 and 8 and the 0.582 you watched the page reach.");
+      says("`clusterCounts` and `meanCosine` are the clusters of 9, 7 and 8 and the 0.584 you watched the page reach.");
     },
     { admin: true, allow: [TRAIN] },
   );

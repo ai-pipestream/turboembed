@@ -42,7 +42,7 @@ example: money: A thief had stolen fifty-five thousand pounds from the Bank of E
 example: money: The reward for catching the robber was two thousand pounds.
 example: money: He packed the banknotes into a carpet bag.
 text: Waves broke over the deck all night.
-text: Sioux warriors attacked the train near Fort Kearney.
+text: The train was attacked near Fort Kearney.
 text: He won the wager with only seconds to spare.
 text: Fogg bought the ship for sixty thousand dollars.
 text: A sledge with sails carried them across the snow to Omaha.
@@ -98,7 +98,7 @@ The first table under the globe has a row for each new sentence. With
 | New sentence | sea | rail | money | label | probability |
 |---|---|---|---|---|---|
 | Waves broke over the deck all night. | 0.320 | 0.197 | 0.036 | sea | 0.739 |
-| Sioux warriors attacked the train near Fort Kearney. | 0.055 | 0.286 | 0.013 | rail | 0.859 |
+| The train was attacked near Fort Kearney. | 0.134 | 0.321 | 0.098 | rail | 0.792 |
 | He won the wager with only seconds to spare. | 0.038 | 0.112 | 0.238 | money | 0.705 |
 | Fogg bought the ship for sixty thousand dollars. | 0.200 | 0.146 | 0.451 | money | 0.886 |
 | A sledge with sails carried them across the snow to Omaha. | 0.368 | 0.170 | 0.147 | sea | 0.801 |
@@ -271,7 +271,7 @@ text: The train left Bombay station at eight in the evening.
 text: The railway ended in the jungle, fifty miles short of Allahabad.
 text: A herd of buffalo stopped the train for three hours.
 text: The locomotive crossed the trembling bridge at full speed.
-text: Sioux warriors attacked the train near Fort Kearney.
+text: The train was attacked near Fort Kearney.
 text: The engine pulled its carriages across the plains of Nebraska.
 text: He hired a special train from Liverpool to London.
 text: Snow lay deep on the tracks through the Rocky Mountains.
@@ -307,18 +307,18 @@ the region nearest to one centroid is called its **Voronoi cell**. You
 have to read the sentences to see that `cell_0` is the trains, `cell_1`
 the money and `cell_2` the ships. One sentence is in the wrong place
 for a reader: `He packed the banknotes into a carpet bag.` sits with the
-trains at a cosine of 0.329, the lowest in the table.
+trains at a cosine of 0.332, the lowest in the table.
 
-The run ends with a **mean cosine** of 0.582. That is the average, over
+The run ends with a **mean cosine** of 0.584. That is the average, over
 all 24 sentences, of the cosine between a sentence and its own
 centroid. It would be 1 if every sentence sat exactly on its centroid,
 so a higher figure means tighter clusters.
 
 Now click **Compare seeds 1 to 50**. Each bar is a whole run from
 another seed, and its height is that run's mean cosine. Only seed 46
-reaches the best figure, 0.586. Click its bar: the clusters are 8, 8
+reaches the best figure, 0.588. Click its bar: the clusters are 8, 8
 and 8, the three subjects exactly, with the banknotes among the money.
-Seed 42 is the lowest at 0.492, and its clusters mix the three
+Seed 42 is the lowest at 0.495, and its clusters mix the three
 subjects.
 
 K-means only improves on where it starts, so a poor start can end in a
@@ -326,8 +326,8 @@ poor answer. Run several seeds and keep the one with the highest mean
 cosine.
 
 Set **Clusters** to 4, click **Play** and compare the seeds again. Then
-do the same with 2. The best mean cosine over the 50 seeds is 0.510
-for two clusters, 0.586 for three and 0.623 for four. It rises with
+do the same with 2. The best mean cosine over the 50 seeds is 0.513
+for two clusters, 0.588 for three and 0.625 for four. It rises with
 every cluster you add, because each centroid has fewer sentences to
 stand for, and it would reach 1 with one cluster per sentence. So the
 mean cosine can't choose k for you. Compare runs that have the same k,
@@ -374,9 +374,10 @@ cargo run --release -p turbo-kserve -- --listen 127.0.0.1:8081 \
 
 Wait for `turbo-kserve: ready`, reload this page and click **Run**.
 The examples are the same twelve English sentences. The first two new
-sentences are Verne's own, from chapter 3 of the French original:
-Fogg's wager, and `Le train de Douvres part à huit heures
-quarante-cinq.` The others are in German, Spanish, Japanese, Chinese,
+sentences are Verne's own, from chapter 3 of
+[the French original](https://www.gutenberg.org/ebooks/800): Fogg's wager, and
+`Le train de Douvres part à huit heures quarante-cinq.` The others were
+written for this lesson, in German, Spanish, Japanese, Chinese,
 Portuguese and Russian.
 
 ```turbo run centroids
@@ -449,7 +450,7 @@ cargo run -p turbo-manual-examples --example centroids -- \
     --example 'money: The reward for catching the robber was two thousand pounds.' \
     --example 'money: He packed the banknotes into a carpet bag.' \
     --text 'Waves broke over the deck all night.' \
-    --text 'Sioux warriors attacked the train near Fort Kearney.' \
+    --text 'The train was attacked near Fort Kearney.' \
     --text 'He won the wager with only seconds to spare.' \
     --text 'Fogg bought the ship for sixty thousand dollars.' \
     --text 'A sledge with sails carried them across the snow to Omaha.' \
@@ -470,7 +471,7 @@ money         4   0.714
 
   sea   rail  money  probability  label  text
 0.320  0.197  0.036        0.739  sea    Waves broke over the deck all night.
-0.055  0.286  0.013        0.859  rail   Sioux warriors attacked the train near Fort Kearney.
+0.134  0.321  0.098        0.792  rail   The train was attacked near Fort Kearney.
 0.038  0.112  0.238        0.705  money  He won the wager with only seconds to spare.
 0.200  0.146  0.451        0.886  money  Fogg bought the ship for sixty thousand dollars.
 0.368  0.170  0.147        0.801  sea    A sledge with sails carried them across the snow to Omaha.
@@ -487,8 +488,8 @@ command under **The same call in Rust**. Its output lists each sentence
 with its cluster and ends with these two lines:
 
 ```text
-clusters of 9, 7 and 8 texts, mean cosine 0.582
-seeds 1 to 50: the best mean cosine is 0.586, first at seed 46, reached by 1 seed
+clusters of 9, 7 and 8 texts, mean cosine 0.584
+seeds 1 to 50: the best mean cosine is 0.588, first at seed 46, reached by 1 seed
 ```
 
 ## Optional: train centroids on the server
@@ -517,14 +518,14 @@ The answer describes what was stored. With `grpcurl` it reads:
 
 ```json
 {
-  "artifactId": "vcent-0aab886d37e22692046d81a5",
+  "artifactId": "vcent-3692562fc61bb69d8639994f",
   "modelId": "potion-base-8M",
   "dim": 256,
   "numCentroids": 3,
   "sampleCount": "24",
-  "meanCosine": 0.5815875403713632,
+  "meanCosine": 0.5835001746069015,
   "byteSize": "3162",
-  "sha256": "561df968350161350bc20710de167b541e47cf399c636053fbae5657b6520b79",
+  "sha256": "97c8716d23b3da2eab69355ec389a46f28143217c2422c875f1c310ae51ae5cd",
   "clusterCounts": [
     "9",
     "7",
@@ -534,7 +535,7 @@ The answer describes what was stored. With `grpcurl` it reads:
 ```
 
 `clusterCounts` and `meanCosine` are the clusters of 9, 7 and 8 and the
-0.582 you watched the page reach. `byteSize` is small because a set of
+0.584 you watched the page reach. `byteSize` is small because a set of
 centroids is small: three vectors of 256 four-byte numbers are 3,072
 bytes, and the rest is a short header.
 [The vocabulary store over gRPC](../../docs/grpc-vocabulary.md) lists
