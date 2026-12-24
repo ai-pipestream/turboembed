@@ -7,7 +7,9 @@
 //! These strings are part of the wire contract: clients match on them. A
 //! rename is a breaking change, and the tests below make it a visible one.
 
-use turbo_analysis_layers::{Block, BoilerplateKind, Cut, EpistemicStatus, QualityMetrics, TimeGrain};
+use turbo_analysis_layers::{
+    Block, BoilerplateKind, ConceptCandidatePath, ConceptInputSource, Cut, EpistemicStatus, QualityMetrics, TimeGrain,
+};
 
 use crate::proto::result::QualityMetricsAnnotation;
 
@@ -85,6 +87,22 @@ pub(crate) fn epistemic(e: EpistemicStatus) -> &'static str {
         EpistemicStatus::Reported => "reported",
         EpistemicStatus::Conditional => "conditional",
         EpistemicStatus::Presupposed => "presupposed",
+    }
+}
+
+pub(crate) fn concept_candidate_path(p: ConceptCandidatePath) -> &'static str {
+    match p {
+        ConceptCandidatePath::Alias => "alias",
+        ConceptCandidatePath::Dense => "dense",
+        ConceptCandidatePath::Both => "both",
+    }
+}
+
+pub(crate) fn concept_input_source(s: ConceptInputSource) -> &'static str {
+    match s {
+        ConceptInputSource::Entity => "entity",
+        ConceptInputSource::Keyword => "keyword",
+        ConceptInputSource::NounChunk => "noun_chunk",
     }
 }
 

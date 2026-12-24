@@ -307,11 +307,10 @@ pub(crate) fn compared_duration(c: &Ctx<'_>) -> bool {
     ) {
         return true;
     }
-    // An unrecognized negated comparative (`no fewer`, `not higher`,
-    // spaced or joined) heads the duration without a comparison the
-    // table knows. It stays two readings, like the spaced forms the
-    // query layer keeps apart, and its words are not dropped into a
-    // moved end.
+    // An unrecognized negated comparative (`no fewer`, `no lower`, `not
+    // higher`, spaced or joined) heads the duration without a comparison
+    // the table knows. It stays two readings, like the spaced forms the
+    // query layer keeps apart, and its words are not dropped into a moved end.
     unrecognized_negated_comparative(&words)
 }
 
@@ -353,6 +352,7 @@ fn unrecognized_negated_comparative(words: &[&str]) -> bool {
                 | "later"
                 | "less"
                 | "longer"
+                | "lower"
                 | "more"
                 | "over"
                 | "shorter"
@@ -503,8 +503,8 @@ pub(super) fn query_rule(rule: &Rule) -> Rule {
     let build: crate::engine::Build = match rule.name {
         "dt_date_around_clock" | "dt_date_around_bare" => b_date_around,
         "dt_dtp_around_clock" | "dt_dtp_around_bare" => b_dtp_around,
-        "moded_until" | "moded_till" => super::range::b_until_period,
-        "moded_by" => super::range::b_by_day,
+        "moded_until" | "moded_till" => |v, c| super::range::noun_bound(v, c, super::range::b_until_period),
+        "moded_by" => |v, c| super::range::noun_bound(v, c, super::range::b_by_day),
         "moded_through" | "moded_thru" | "moded_up_to" => super::range::b_through_period,
         _ => return *rule,
     };

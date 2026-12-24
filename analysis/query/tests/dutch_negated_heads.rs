@@ -5,7 +5,7 @@
 //! going to the inclusive `niet meer dan` / `niet minder dan`, never to
 //! `meer dan` / `minder dan`. Reference date 2026-07-14, `nl` profile.
 
-use turbo_analysis_layers::{DAY_SECONDS, DateTime};
+use turbo_analysis_layers::{DAY_SECONDS, DateTime, Relation};
 use turbo_query::{Date, OnePassQueryAnalyzer, QueryAnalysisProfile, QueryComparisonOp, StructuredFilterPayload};
 
 const HOUR: i64 = 3_600;
@@ -272,19 +272,16 @@ fn upper_heads_keep_a_compound_length_and_its_day_bound() {
             assert_eq!(t.start_epoch_seconds, Some(at(day)));
             assert!(plan.free_text.is_empty(), "{query}");
             let result = profile.analyze(&query).unwrap();
-            // The profile pipeline reads the same split; its cue tables
-            // do not consume a Dutch head, so it stays the free text.
+            // The profile pipeline reads the same split, the head with its
+            // length, and nothing is left over.
             let rows = result.temporal_filters().collect::<Vec<_>>();
             let [(f1, t1), (f2, t2)] = rows.as_slice() else { panic!("{query}: {rows:?}") };
-            let length_at = query.find(length).unwrap() as u32;
-            assert_eq!(
-                (f1.surface.as_str(), f1.span.start, f1.span.end),
-                (length, length_at, length_at + length.len() as u32)
-            );
+            assert_eq!((f1.surface.as_str(), f1.span), (whole.surface.as_str(), whole.span));
+            assert_eq!((t1.modifier.relation, t1.end_inclusive), (Relation::Until, true), "{query}");
             assert_eq!(t1.duration_ms, Some(millis));
             assert_eq!((f2.surface.as_str(), f2.span), (suffix, day_bound.span));
             assert_eq!(t2.start_epoch_seconds, Some(at(day)));
-            assert_eq!(result.free_text, head);
+            assert!(result.free_text.is_empty(), "{query}");
         }
     }
 }
@@ -420,12 +417,13 @@ fn niet_negates_an_inclusive_head_on_a_bare_length() {
         assert_eq!((point.surface.as_str(), point.comparison), (bound, Gte), "{query}");
     }
     // `niet` on another line, or behind a comma or a hyphen, negates
-    // nothing, and the heads with `dan` keep their reading after `niet`.
+    // nothing. `niet meer dan` is a head of its own.
     for (query, surface, op) in [
         ("niet\nhooguit 3 uur", "hooguit 3 uur", Lte),
         ("niet, minstens 3 uur", "minstens 3 uur", Gte),
         ("niet-hooguit 3 uur", "hooguit 3 uur", Lte),
-        ("niet meer dan 3 uur", "meer dan 3 uur", Gt),
+        ("niet meer dan 3 uur", "niet meer dan 3 uur", Lte),
+        ("niet minder dan 3 uur", "niet minder dan 3 uur", Gte),
     ] {
         let got = length(&dutch, query);
         assert_eq!((got.0.as_str(), got.1), (surface, op), "{query:?}");
@@ -463,9 +461,10 @@ fn niet_does_not_negate_english_or_spanish_bounds() {
         (&en, "en", "niet more than 3 days ago", Lt, "more than 3 days ago", "niet"),
         (&es, "es", "niet antes de mañana", Lt, "antes de mañana", "niet"),
         (&es, "es", "niet antes de las 3pm", Lt, "antes de las 3pm", "niet"),
-        // In the `nl` profile `niet` is a stopword, so it drops from free text;
-        // the English bound still keeps its unnegated op and surface.
-        (&nl, "nl", "niet before 3pm", Lt, "before 3pm", ""),
+        // In the `nl` profile `niet` is a stopword, but a stray `niet` no
+        // negated comparison read stays in the free text (`#4238`); the
+        // English bound still keeps its unnegated op and surface.
+        (&nl, "nl", "niet before 3pm", Lt, "before 3pm", "niet"),
     ];
     for (analyzer, lang, query, want_op, want_surface, want_free) in cases {
         let plan = analyzer.analyze(query).unwrap();

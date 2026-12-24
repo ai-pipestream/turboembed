@@ -4,10 +4,13 @@
 
 mod build;
 mod embed;
+mod entry;
 mod iri;
+mod occurrences;
 mod ossie;
 mod provider;
 mod rdfxml;
+mod tagger;
 mod turtle;
 
 const MAX_NESTING: usize = 64;
@@ -15,8 +18,11 @@ const MAX_NESTING: usize = 64;
 use std::fmt;
 use std::path::Path;
 
-pub use embed::ConceptEncoder;
+pub use embed::{ConceptEncoder, EmbeddedSlices};
+pub use entry::ConceptProviderEntry;
+pub use occurrences::ConceptInputSelection;
 pub use provider::{ConceptProviderOptions, OntologyProvider};
+pub use tagger::{ConceptTagger, ConceptTaggerConfig, TaggedConcepts};
 
 /// Supported concept-scheme serialization formats.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -171,6 +177,21 @@ impl Concept {
     /// Primary display label, or the IRI for an unvalidated concept with no label.
     pub fn canonical_label(&self) -> &str {
         self.pref_labels.first().map_or(self.iri.as_str(), |label| label.text.as_str())
+    }
+
+    /// Best preferred label matching `languages` (BCP 47 prefix priority order),
+    /// falling back to [`Self::canonical_label`] when `languages` is empty or
+    /// no preferred label matches the requested tags.
+    pub fn preferred_label(&self, languages: &[String]) -> &str {
+        if languages.is_empty() {
+            return self.canonical_label();
+        }
+        self.pref_labels
+            .iter()
+            .enumerate()
+            .filter_map(|(ord, l)| build::lang_rank(languages, l.lang.as_deref()).map(|rank| (rank, ord, l)))
+            .min_by_key(|&(rank, ord, _)| (rank, ord))
+            .map_or_else(|| self.canonical_label(), |(_, _, l)| l.text.as_str())
     }
 
     /// Canonical passage text embedded by the dense encoder at load time:

@@ -86,6 +86,11 @@ and the rules in `analysis/grammar/src/lang/en/unit/rules/mod.rs`.
   information unit or a money amount over a time (with
   `per`, `/`, `a` or `an`) is a rate, except that `a year earlier`
   and its kin stay a date wording, not a rate.
+- A `-` or U+2212 that touches the amount negates it (`-5 dollars`,
+  `-$5`, `-five kilos`, `-5 dollars and 20 cents`); one with a space
+  after it does not (`laptop - 500 dollars`, `- 2 pounds of flour`),
+  except before a temperature in digits (`- 20 °C`). An age takes no
+  sign.
 - A country or its adjective before a generic name names the currency
   (`Canadian dollars`, `HK$`, `US$`, `South African rand`); a code glued
   to `$` does the same (`CAD$`).

@@ -1,10 +1,14 @@
 //! Health, readiness, draining, and shutdown transitions on [`State`].
 
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use tokio::sync::watch;
 
-use super::{State, gliner};
+use super::{BoundVocabulary, MAX_LOADED_MODELS, Served, State, gliner, not_found};
+use crate::api::{self, Failure, TURBO_E_INVALID_ARGUMENT};
+use crate::config::ModelConfig;
+use crate::results::over;
 
 impl State {
     pub(super) fn notify_health(&self) {
@@ -72,5 +76,61 @@ impl State {
     /// Subscribes to health state transitions.
     pub(crate) fn subscribe_health(&self) -> watch::Receiver<u64> {
         self.health_tx.subscribe()
+    }
+
+    pub(crate) fn add_with_vocabulary(
+        &self,
+        name: String,
+        config: ModelConfig,
+        vocabulary: BoundVocabulary,
+    ) -> api::Result<Arc<Served>> {
+        self.add_with_user_and_vocabulary(name, config, None, vocabulary)
+    }
+
+    pub(crate) fn add_with_user_and_vocabulary(
+        &self,
+        name: String,
+        config: ModelConfig,
+        load_user: Option<String>,
+        vocabulary: BoundVocabulary,
+    ) -> api::Result<Arc<Served>> {
+        let mut models = self.models.write().unwrap_or_else(|e| e.into_inner());
+        if models.iter().any(|m| m.name == name) {
+            return Err(Failure::new(TURBO_E_INVALID_ARGUMENT, 0, format!("a model named {name} is already served")));
+        }
+        if models.len() >= MAX_LOADED_MODELS {
+            return Err(over("max_loaded_models", "served models", models.len() as u64 + 1));
+        }
+        let m = Served::new(name, config, load_user, vocabulary);
+        models.push(m.clone());
+        drop(models);
+        self.notify_health();
+        Ok(m)
+    }
+
+    /// Removes the caller's own registration under the write lock when it
+    /// is still the entry the caller registered, so a concurrent unload
+    /// and re-registration of the same name is never touched.
+    pub(crate) fn remove_if(&self, expected: &Arc<Served>) -> api::Result<()> {
+        let mut models = self.models.write().unwrap_or_else(|e| e.into_inner());
+        let removed = models.iter().position(|m| Arc::ptr_eq(m, expected)).map(|i| models.remove(i)).is_some();
+        drop(models);
+        if removed {
+            self.notify_health();
+        }
+        Ok(())
+    }
+
+    /// Stops serving a name. Sessions a request still holds finish: the
+    /// load outlives its entry through the holders' Arcs, and is dropped
+    /// with the last of them.
+    pub(crate) fn remove(&self, name: &str) -> api::Result<()> {
+        let mut models = self.models.write().unwrap_or_else(|e| e.into_inner());
+        let i = models.iter().position(|m| m.name == name).ok_or_else(|| not_found(name))?;
+        models.remove(i);
+        drop(models);
+        self.metrics.record_bundle_unload();
+        self.notify_health();
+        Ok(())
     }
 }
