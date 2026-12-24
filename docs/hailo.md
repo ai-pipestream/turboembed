@@ -93,7 +93,10 @@ device.
   the embedding of each token is gathered from the table on the host and
   quantized as it is written into the frame, and the bias is 0 for a
   key the mask keeps and -100 for one it drops, the same for every head
-  and query. The frames go through `run_async` in a ring, so one
+  and query. Past the text's last kept token the frame repeats the row of
+  its first one. An 8-bit softmax can leave a dropped key a small share, so
+  a text's vector is the same whatever it is batched with only because the
+  rest of its frame is. The frames go through `run_async` in a ring, so one
   fills on the host while the other runs, and each frame's hidden states
   are dequantized, pooled (mean over the mask, the first token, or the
   last live one), cut to `output_dim`, and normalized on the host as the
