@@ -131,6 +131,8 @@ impl Context {
         let mut handle = std::ptr::null_mut();
         ze(&format!("zeKernelCreate({name})"), unsafe { (self.api.kernel_create)(module, &desc, &mut handle) })?;
         let k = Kernel { api: self.api, handle };
+        #[cfg(test)]
+        super::kernel::LIVE_KERNELS.set(super::kernel::LIVE_KERNELS.get() + 1);
         ze(&format!("zeKernelSetGroupSize({name})"), unsafe {
             (self.api.kernel_set_group_size)(handle, group[0], group[1], group[2])
         })?;
