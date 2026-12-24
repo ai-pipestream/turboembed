@@ -243,6 +243,14 @@ fn article_bound(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     (relative || numbered).then(|| en::b_point(v, c))?
 }
 
+/// A season with its written year after its article: `na de zomer van
+/// 2025`. A relative one is a bound only where [`article_bound`] or
+/// [`after_article`] takes it: `voor de volgende zomer` is "for the next
+/// summer".
+fn b_the_season(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    (!article_point(c, c.start + 1).0).then(|| en::b_the_season(v, c))?
+}
+
 /// `tot de volgende week` as the query grammar reads it: the whole period,
 /// as `tot volgende week`.
 pub(super) fn b_until_after_article(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
@@ -250,8 +258,12 @@ pub(super) fn b_until_after_article(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 /// `tot en met volgende week` as the query grammar reads it: the bound of
-/// English `through`, with Dutch weekdays and parts of the day.
+/// English `through`, with Dutch weekdays and parts of the day. A numbered
+/// period after its article (`tot en met de week 31`) reads with no cue.
 pub(super) fn b_until_including(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if matches!(c.word(c.start + 3), "de" | "het") && article_point(c, c.start + 4).1 {
+        return None;
+    }
     let joiners = en::Joiners {
         lexicon: super::DUTCH_TIMES.lexicon(),
         weekday: super::WEEKDAY,
@@ -305,6 +317,8 @@ pub(super) static RULES: &[Rule] = &[
     rr("dpoint_date", DPOINT, &[node(DATE)], en::b_point),
     rr("dpoint_month", DPOINT, &[node(MONTHD)], en::b_point),
     rr("dpoint_period", DPOINT, &[node(PERIOD)], en::b_point),
+    rr("dpoint_de_season", DPOINT, &[word("de"), node(PERIOD)], b_the_season),
+    rr("dpoint_het_season", DPOINT, &[word("het"), node(PERIOD)], b_the_season),
     rr("dpoint_hol", DPOINT, &[node(HOL)], en::b_point),
     rr("dpoint_dt", DPOINT, &[node(DT)], en::b_point),
     rr("dpoint_dtp", DPOINT, &[node(DTP)], en::b_point),
@@ -426,15 +440,15 @@ pub(super) static RULES: &[Rule] = &[
     rr("moded_before", MODED, &[word("voor"), node(DPOINT)], b_before),
     rr("moded_before_de", MODED, &[word("voor"), word("de"), node(DPOINT)], before_numbered),
     rr("moded_before_het", MODED, &[word("voor"), word("het"), node(DPOINT)], before_numbered),
-    rr("moded_by", MODED, &[word("tegen"), node(DPOINT)], en::b_before),
+    rr("moded_by", MODED, &[word("tegen"), node(ADPOINT)], en::b_before),
     rr("moded_until", MODED, &[word("tot"), node(DPOINT)], en::b_before),
     // A query reads this as `tot` before a period named from the
     // reference; the document grammar has no bound for it.
-    rr("moded_until_including", MODED, &[word("tot"), word("en"), word("met"), node(DPOINT)], en::b_query_only),
-    rr("moded_no_later_than", MODED, &[word("niet"), word("later"), word("dan"), node(DPOINT)], en::b_until),
-    rr("moded_at_the_latest", MODED, &[word("uiterlijk"), node(DPOINT)], en::b_before),
+    rr("moded_until_including", MODED, &[word("tot"), word("en"), word("met"), node(ADPOINT)], en::b_query_only),
+    rr("moded_no_later_than", MODED, &[word("niet"), word("later"), word("dan"), node(ADPOINT)], en::b_until),
+    rr("moded_at_the_latest", MODED, &[word("uiterlijk"), node(ADPOINT)], en::b_before),
     rr("moded_after", MODED, &[word("na"), node(DPOINT)], en::b_after),
-    rr("moded_later_than", MODED, &[word("later"), word("dan"), node(DPOINT)], en::b_after),
+    rr("moded_later_than", MODED, &[word("later"), word("dan"), node(ADPOINT)], en::b_after),
     rr(
         "moded_year_higher_than",
         MODED,
@@ -452,18 +466,23 @@ pub(super) static RULES: &[Rule] = &[
     rr("moded_until_het", MODED, &[word("tot"), word("het"), node(DPOINT)], |v, c| after_article(v, c, en::b_before)),
     rr("moded_from_hour", MODED, &[word("vanaf"), node(BARE)], b_from_hour),
     rr("moded_from", MODED, &[word("vanaf"), node(DPOINT)], en::b_since),
-    rr("moded_as_early_as", MODED, &[word("zo"), word("vroeg"), word("als"), node(DPOINT)], en::b_since),
-    rr("moded_as_early_as_al", MODED, &[word("al"), word("zo"), word("vroeg"), word("als"), node(DPOINT)], en::b_since),
-    rr("moded_as_late_as", MODED, &[word("zo"), word("laat"), word("als"), node(DPOINT)], en::b_until),
-    rr("moded_as_late_as_al", MODED, &[word("al"), word("zo"), word("laat"), word("als"), node(DPOINT)], en::b_until),
+    rr("moded_as_early_as", MODED, &[word("zo"), word("vroeg"), word("als"), node(ADPOINT)], en::b_since),
+    rr(
+        "moded_as_early_as_al",
+        MODED,
+        &[word("al"), word("zo"), word("vroeg"), word("als"), node(ADPOINT)],
+        en::b_since,
+    ),
+    rr("moded_as_late_as", MODED, &[word("zo"), word("laat"), word("als"), node(ADPOINT)], en::b_until),
+    rr("moded_as_late_as_al", MODED, &[word("al"), word("zo"), word("laat"), word("als"), node(ADPOINT)], en::b_until),
     rr("moded_or_later", MODED, &[node(DPOINT), word("of"), word("later")], en::b_since_after),
     rr("moded_and_later", MODED, &[node(DPOINT), word("en"), word("later")], en::b_since_after),
     rr("moded_and_after", MODED, &[node(DPOINT), word("en"), word("daarna")], en::b_since_after),
     rr("moded_and_higher", MODED, &[node(DPOINT), word("en"), word("hoger")], en::b_since_after),
-    rr("moded_around", MODED, &[word("rond"), node(DPOINT)], en::b_approx),
-    rr("moded_about", MODED, &[word("omstreeks"), node(DPOINT)], en::b_approx),
-    rr("moded_before_around", MODED, &[word("voor"), word("rond"), node(DPOINT)], en::b_before_around),
-    rr("moded_after_around", MODED, &[word("na"), word("rond"), node(DPOINT)], en::b_after_around),
+    rr("moded_around", MODED, &[word("rond"), node(ADPOINT)], en::b_approx),
+    rr("moded_about", MODED, &[word("omstreeks"), node(ADPOINT)], en::b_approx),
+    rr("moded_before_around", MODED, &[word("voor"), word("rond"), node(ADPOINT)], en::b_before_around),
+    rr("moded_after_around", MODED, &[word("na"), word("rond"), node(ADPOINT)], en::b_after_around),
     rr("moded_date", MODED, &[node(DATE), node(MODED)], en::b_date_moded),
     rr("moded_on_date", MODED, &[node(MODED), word("op"), node(DATE)], b_moded_date),
     rr(

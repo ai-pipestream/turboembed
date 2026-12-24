@@ -281,6 +281,7 @@ pub struct QueryAnalysis {
     /// indexed terms for the same text.
     pub bm25_terms: Vec<String>,
     /// Indexed non-stopword lexical terms whose spans are not consumed by any [`QueryFilter`].
+    /// A stray negation cue (`no`, `not`, Dutch `niet`) no filter read stays as well (`#4238`).
     pub residual_terms: Vec<String>,
     /// Source byte spans of tokens not consumed by any [`QueryFilter`].
     pub free_text_spans: Vec<Span>,

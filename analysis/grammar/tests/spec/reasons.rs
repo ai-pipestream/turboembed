@@ -27,7 +27,10 @@ pub fn reason(language: &str, file: &str, index: usize) -> Option<&'static str> 
             Some("bare 'percent' / '%' / 'percentage' noun without a number has value: null in upstream")
         }
 
-        // English DateTime (925 / 970)
+        // English DateTime (924 / 970)
+        ("English", "DateTimeModel.json", 20) => Some(
+            "season with a reference-resolved year is bounded (docs/grammar.md meteorological convention); upstream leaves 'this SUMMER' not resolved (#3931)",
+        ),
         ("English", "DateTimeModel.json", 30) => Some("ungrammatical 'end of the sunday' resolved as 23:59:59 point"),
         ("English", "DateTimeModel.json", 71 | 74) => {
             Some("bare hour '9' in 'from 9 for 2.5 hrs' is ambiguous between AM and PM in the grammar")
@@ -118,7 +121,10 @@ pub fn reason(language: &str, file: &str, index: usize) -> Option<&'static str> 
             Some("non-standard fused fraction spelling 'cientocincoavos' (standard Spanish is 'ciento cincoavos')")
         }
 
-        // Spanish DateTime (704 / 744)
+        // Spanish DateTime (703 / 744)
+        ("Spanish", "DateTimeModel.json", 69) => Some(
+            "season with a reference-resolved year is bounded (docs/grammar.md meteorological convention); upstream leaves 'este VERANO' not resolved (#3931)",
+        ),
         ("Spanish", "DateTimeModel.json", 1) => {
             Some("two-letter abbreviation 'sa' without a period or weekday cue is too ambiguous in running text")
         }
@@ -206,7 +212,10 @@ pub fn reason(language: &str, file: &str, index: usize) -> Option<&'static str> 
             "'nulde' is refused: an ordinal counted from the start is 1 or more, as English 'zeroth' and Spanish '0º'",
         ),
 
-        // Dutch DateTime (570 / 605)
+        // Dutch DateTime (569 / 605)
+        ("Dutch", "DateTimeModel.json", 20) => Some(
+            "season with a reference-resolved year is bounded (docs/grammar.md meteorological convention); upstream leaves 'deze zomer' not resolved (#3931)",
+        ),
         ("Dutch", "DateTimeModel.json", 66) => {
             Some("'rond 11 uur' carries Mod=approx in the grammar whereas upstream omits Mod")
         }

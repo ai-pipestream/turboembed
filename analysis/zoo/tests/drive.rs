@@ -442,3 +442,44 @@ fn drive_reads_unsigned_media_from_another_origin() {
         }
     }
 }
+
+#[test]
+fn drive_reads_revised_artifacts_from_revision_cache_directory_and_keeps_original_distinct() {
+    const REVISED: &[u8] = b"fixed fixed fixed\n";
+    let json = format!(
+        r#"{{"zoo_version": 1, "artifacts": [{{"id": "hello", "kind": "KIND_LEXICON", "format": "FORMAT_TEXT",
+          "version": "1", "license": "Apache-2.0", "license_terms": "https://example.org/hello/LICENSE",
+          "trained_on": [], "class": "CLASS_PERMISSIVE", "attribution": "Example attribution for hello.",
+          "files": [{{"path": "lists/hello.txt", "url": "https://example.org/hello-v1.txt", "size": {},
+            "sha256": "{}", "sha512": "{}"}}],
+          "revisions": [{{"date": "2026-06-01", "reason": "Fix lexicon typo.",
+            "files": [{{"path": "lists/hello.txt", "url": "https://example.org/hello-r1.txt", "size": {},
+              "sha256": "{}", "sha512": "{}"}}]}}]}}]}}"#,
+        TEXT.len(),
+        Sha256::of(TEXT),
+        Sha512::of(TEXT),
+        REVISED.len(),
+        Sha256::of(REVISED),
+        Sha512::of(REVISED),
+    );
+    let idx = Index::parse(json.as_bytes()).unwrap();
+    let tree = vec![
+        ("orig-dir", "top", "hello".into(), None),
+        ("orig-lists", "orig-dir", "lists".into(), None),
+        ("orig-file", "orig-lists", "hello.txt".into(), Some(TEXT.to_vec())),
+        ("rev-dir", "top", "hello@revision-2026-06-01".into(), None),
+        ("rev-lists", "rev-dir", "lists".into(), None),
+        ("rev-file", "rev-lists", "hello.txt".into(), Some(REVISED.to_vec())),
+    ];
+    let (endpoint, _) = stand_in(tree);
+    let drive = GoogleDrive::with("gdrive://top", Some(&endpoint), DriveAuth::Token("tok-1".into())).unwrap();
+    let sources = Sources::new().then("gdrive://top", drive);
+    let scratch = cache("revised");
+    let zoo = Zoo::new(idx, scratch.to_path_buf(), Policy::default(), &sources);
+
+    let latest = zoo.fetch("hello@1", &alice(), &Acceptances::default()).unwrap();
+    assert_eq!(std::fs::read(&latest.files[0]).unwrap(), REVISED);
+
+    let original = zoo.fetch("hello@1-no-revision", &alice(), &Acceptances::default()).unwrap();
+    assert_eq!(std::fs::read(&original.files[0]).unwrap(), TEXT);
+}
