@@ -82,6 +82,12 @@ pub(crate) const PII_HEAD: &str = "turbo-en-nemotron-pii-modernbert-base-1";
 /// fetched only after the user accepts that licence, and never bundled.
 const EWT_SYNTAX: [&str; 2] = ["turbo-en-ewt-deps-modernbert-base-lora16-1", "turbo-en-ewt-syntax-modernbert-base-1"];
 
+/// The Spanish and Catalan word splitters of #1705 (#1802): one token split
+/// head each over `FacebookAI/xlm-roberta-base`, trained on the UD AnCora
+/// r2.16 treebanks (CC BY 4.0), assembled with the encoder. Permissive.
+const ANCORA_SPLIT: [&str; 2] =
+    ["turbo-es-ancora-split-xlm-roberta-base-1", "turbo-ca-ancora-split-xlm-roberta-base-1"];
+
 /// The static embedding model the manual teaches with, built as a bundle
 /// from its recipe and published in this repository's releases (#4459).
 /// MIT over English C4; the maintainer classed it permissive although it
@@ -92,6 +98,7 @@ pub(crate) const STATIC_ENCODERS: [&str; 1] = ["minishlab-potion-base-8m"];
 fn trained_here_permissive(id: &str) -> bool {
     [OPEN_SPAN_HEAD, MASC_POS, MASC_POS_BILSTM2, COREF_HEAD, PII_HEAD].contains(&id)
         || MODERNBERT_SENTIMENT_HEADS.contains(&id)
+        || ANCORA_SPLIT.contains(&id)
 }
 
 /// The published neural checkpoints the index lists (docs/licences.md,
@@ -178,6 +185,7 @@ fn the_builtin_catalogue_preserves_supported_artifacts() {
         BTreeSet::from([OPEN_SPAN_HEAD, MASC_POS, MASC_POS_BILSTM2, COREF_HEAD, PII_HEAD].map(str::to_owned));
     expected.extend(MODERNBERT_SENTIMENT_HEADS.map(str::to_owned));
     expected.extend(EWT_SYNTAX.map(str::to_owned));
+    expected.extend(ANCORA_SPLIT.map(str::to_owned));
     expected.extend(LEGACY_MSMARCO_SENTIMENT_HEADS.map(str::to_owned));
     expected.extend(CHECKPOINTS.map(str::to_owned));
     expected.extend(SHARE_ALIKE_CHECKPOINTS.map(str::to_owned));
