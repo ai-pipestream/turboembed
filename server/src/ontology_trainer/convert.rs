@@ -1,21 +1,22 @@
 //! Protobuf (`turbo.ontology.v1`) <-> domain (`turbo_entity_linker::vocabulary_capture`)
 //! conversions and RPC boundary error mapping.
 
-use turbo_analysis::{ModelRef, Span};
+use turbo_analysis::Span;
 use turbo_entity_linker::vocabulary_capture::{
-    ConceptEmbeddingRow, ConceptEmbeddingSet, ConceptStatus, DecisionEvidence, DecisionKind, EvidencePointer,
-    ExtractiveDefinition, LocalizedLabel, OntologyConcept, OntologyRevision, OntologySchemeHeader, PiiFilterConfig,
-    PiiKindPolicy, PiiTag, TermEvidenceKey, TrainerConfig, TrainerError,
+    ConceptEmbeddingSet, ConceptStatus, DecisionEvidence, DecisionKind, EvidencePointer, ExtractiveDefinition,
+    LocalizedLabel, OntologyConcept, OntologyRevision, OntologySchemeHeader, PiiFilterConfig, PiiKindPolicy, PiiTag,
+    TermEvidenceKey, TrainerConfig, TrainerError,
 };
 
 use crate::api::{Failure, TURBO_E_INVALID_ARGUMENT};
 use crate::proto::ontology as pb;
+use crate::results::MAX_GRAPH_BYTES;
 
 pub(super) fn map_trainer_error(err: TrainerError, field: u32) -> Failure {
     Failure::new(TURBO_E_INVALID_ARGUMENT, field, err.to_string())
 }
 
-pub(super) fn pii_filter_from_proto(raw: &pb::PiiFilterConfig) -> Result<PiiFilterConfig, Failure> {
+pub(super) fn pii_filter_from_proto(raw: &pb::PiiFilterConfig, field: u32) -> Result<PiiFilterConfig, Failure> {
     let cfg = PiiFilterConfig {
         enabled: raw.enabled,
         global_permission_ref: raw.global_permission_ref.clone(),
@@ -25,7 +26,7 @@ pub(super) fn pii_filter_from_proto(raw: &pb::PiiFilterConfig) -> Result<PiiFilt
             .map(|p| PiiKindPolicy { kind: p.kind.clone(), permission_ref: p.permission_ref.clone() })
             .collect(),
     };
-    cfg.normalized().map_err(|e| map_trainer_error(e, 0))
+    cfg.normalized().map_err(|e| map_trainer_error(e, field))
 }
 
 pub(super) fn pii_filter_to_proto(cfg: &PiiFilterConfig) -> pb::PiiFilterConfig {
@@ -43,7 +44,7 @@ pub(super) fn pii_filter_to_proto(cfg: &PiiFilterConfig) -> pb::PiiFilterConfig 
 pub(super) fn trainer_config_from_proto(raw: &pb::OntologyTrainerConfig, field: u32) -> Result<TrainerConfig, Failure> {
     let defaults = TrainerConfig::default();
     let pii_filter_override = match &raw.pii_filter {
-        Some(p) => Some(pii_filter_from_proto(p)?),
+        Some(p) => Some(pii_filter_from_proto(p, field)?),
         None => None,
     };
     let cfg = TrainerConfig {
@@ -94,17 +95,21 @@ pub(super) fn revision_to_proto(rev: &OntologyRevision) -> pb::OntologyRevision 
     }
 }
 
-pub(super) fn revision_from_proto(raw: &pb::OntologyRevision, field: u32) -> Result<OntologyRevision, Failure> {
+pub(super) fn revision_from_proto(
+    raw: &pb::OntologyRevision,
+    field: u32,
+    root: &str,
+) -> Result<OntologyRevision, Failure> {
     let pii_filter = match &raw.pii_filter {
-        Some(p) => pii_filter_from_proto(p)?,
+        Some(p) => pii_filter_from_proto(p, field)?,
         None => PiiFilterConfig::default(),
     };
     let Some(header) = &raw.scheme else {
-        return Err(Failure::new(TURBO_E_INVALID_ARGUMENT, field, "seed_revision.scheme is required"));
+        return Err(Failure::new(TURBO_E_INVALID_ARGUMENT, field, format!("{root}.scheme is required")));
     };
     let mut concepts = Vec::with_capacity(raw.concepts.len());
-    for c in &raw.concepts {
-        concepts.push(concept_from_proto(c, field)?);
+    for (ci, c) in raw.concepts.iter().enumerate() {
+        concepts.push(concept_from_proto(c, field, &format!("{root}.concepts[{ci}]"))?);
     }
     let rev = OntologyRevision {
         revision_id: raw.revision_id.clone(),
@@ -121,7 +126,7 @@ pub(super) fn revision_from_proto(raw: &pb::OntologyRevision, field: u32) -> Res
         },
         concepts,
     };
-    rev.validate().map_err(|e| map_trainer_error(e, field))?;
+    rev.validate().map_err(|e| Failure::new(TURBO_E_INVALID_ARGUMENT, field, format!("{root}: {e}")))?;
     Ok(rev)
 }
 
@@ -144,23 +149,22 @@ pub(super) fn embeddings_to_proto(emb: &ConceptEmbeddingSet) -> pb::ConceptEmbed
     }
 }
 
-#[allow(dead_code)]
-pub(super) fn embeddings_from_proto(raw: &pb::ConceptEmbeddingSet, field: u32) -> Result<ConceptEmbeddingSet, Failure> {
-    let Some(m) = &raw.model else {
-        return Err(Failure::new(TURBO_E_INVALID_ARGUMENT, field, "ConceptEmbeddingSet.model is required"));
-    };
-    Ok(ConceptEmbeddingSet {
-        revision_id: raw.revision_id.clone(),
-        scheme_id: raw.scheme_id.clone(),
-        model: ModelRef { id: m.id.clone(), revision: m.revision.clone(), sha256: m.sha256.clone() },
-        dim: raw.dim,
-        l2_normalized: raw.l2_normalized,
-        entries: raw
-            .entries
-            .iter()
-            .map(|r| ConceptEmbeddingRow { concept_iri: r.concept_iri.clone(), vector: r.vector.clone() })
-            .collect(),
-    })
+fn checked_wire_span(start: u32, end: u32, field: u32, path: &str) -> Result<Span, Failure> {
+    if start > end {
+        return Err(Failure::new(
+            TURBO_E_INVALID_ARGUMENT,
+            field,
+            format!("{path}: span start ({start}) exceeds end ({end})"),
+        ));
+    }
+    if u64::from(end) > MAX_GRAPH_BYTES {
+        return Err(Failure::new(
+            TURBO_E_INVALID_ARGUMENT,
+            field,
+            format!("{path}: span [{start}, {end}) is out of range (max {MAX_GRAPH_BYTES})"),
+        ));
+    }
+    Ok(Span::new(start, end))
 }
 
 fn tag_to_proto(t: &PiiTag) -> pb::PiiTag {
@@ -198,14 +202,23 @@ fn def_to_proto(d: &ExtractiveDefinition) -> pb::ExtractiveDefinition {
     }
 }
 
-fn def_from_proto(d: &pb::ExtractiveDefinition) -> ExtractiveDefinition {
-    ExtractiveDefinition {
+fn def_from_proto(d: &pb::ExtractiveDefinition, field: u32, path: &str) -> Result<ExtractiveDefinition, Failure> {
+    let source_span =
+        checked_wire_span(d.source_start, d.source_end, field, &format!("{path}.source_start..source_end"))?;
+    if d.source_doc_id.trim().is_empty() && !source_span.is_empty() {
+        return Err(Failure::new(
+            TURBO_E_INVALID_ARGUMENT,
+            field,
+            format!("{path}.source_end ({}) is out of range for empty source_doc_id", d.source_end),
+        ));
+    }
+    Ok(ExtractiveDefinition {
         text: d.text.clone(),
         lang: d.lang.clone(),
         source_doc_id: d.source_doc_id.clone(),
-        source_span: Span::new(d.source_start, d.source_end),
+        source_span,
         pii_tags: d.pii_tags.iter().map(tag_from_proto).collect(),
-    }
+    })
 }
 
 fn status_to_proto(s: ConceptStatus) -> i32 {
@@ -216,7 +229,7 @@ fn status_to_proto(s: ConceptStatus) -> i32 {
     }) as i32
 }
 
-fn status_from_proto(raw: i32, field: u32) -> Result<ConceptStatus, Failure> {
+fn status_from_proto(raw: i32, field: u32, path: &str) -> Result<ConceptStatus, Failure> {
     match pb::ConceptStatus::try_from(raw) {
         Ok(pb::ConceptStatus::Proposed) => Ok(ConceptStatus::Proposed),
         Ok(pb::ConceptStatus::Accepted) => Ok(ConceptStatus::Accepted),
@@ -224,7 +237,7 @@ fn status_from_proto(raw: i32, field: u32) -> Result<ConceptStatus, Failure> {
         _ => Err(Failure::new(
             TURBO_E_INVALID_ARGUMENT,
             field,
-            format!("invalid ConceptStatus value {raw} (expected PROPOSED, ACCEPTED, or REJECTED)"),
+            format!("{path}: invalid ConceptStatus value {raw} (expected PROPOSED, ACCEPTED, or REJECTED)"),
         )),
     }
 }
@@ -241,15 +254,18 @@ fn decision_to_proto(d: DecisionKind) -> i32 {
     }) as i32
 }
 
-fn decision_from_proto(raw: i32) -> DecisionKind {
+fn decision_from_proto(raw: i32, field: u32, path: &str) -> Result<DecisionKind, Failure> {
     match pb::DecisionKind::try_from(raw) {
-        Ok(pb::DecisionKind::PreferredLabel) => DecisionKind::PreferredLabel,
-        Ok(pb::DecisionKind::AlternativeLabel) => DecisionKind::AlternativeLabel,
-        Ok(pb::DecisionKind::BroaderLink) => DecisionKind::BroaderLink,
-        Ok(pb::DecisionKind::RelatedLink) => DecisionKind::RelatedLink,
-        Ok(pb::DecisionKind::Definition) => DecisionKind::Definition,
-        Ok(pb::DecisionKind::ExistingConceptAltLabel) => DecisionKind::ExistingConceptAltLabel,
-        _ => DecisionKind::ProposeConcept,
+        Ok(pb::DecisionKind::ProposeConcept) => Ok(DecisionKind::ProposeConcept),
+        Ok(pb::DecisionKind::PreferredLabel) => Ok(DecisionKind::PreferredLabel),
+        Ok(pb::DecisionKind::AlternativeLabel) => Ok(DecisionKind::AlternativeLabel),
+        Ok(pb::DecisionKind::BroaderLink) => Ok(DecisionKind::BroaderLink),
+        Ok(pb::DecisionKind::RelatedLink) => Ok(DecisionKind::RelatedLink),
+        Ok(pb::DecisionKind::Definition) => Ok(DecisionKind::Definition),
+        Ok(pb::DecisionKind::ExistingConceptAltLabel) => Ok(DecisionKind::ExistingConceptAltLabel),
+        Ok(pb::DecisionKind::Unspecified) | Err(_) => {
+            Err(Failure::new(TURBO_E_INVALID_ARGUMENT, field, format!("{path}: invalid DecisionKind value {raw}")))
+        }
     }
 }
 
@@ -269,67 +285,49 @@ fn concept_to_proto(c: &OntologyConcept) -> pb::OntologyConcept {
         first_seen_epoch_day: c.first_seen_epoch_day,
         last_seen_epoch_day: c.last_seen_epoch_day,
         pii_tags: c.pii_tags.iter().map(tag_to_proto).collect(),
-        evidence: c
-            .evidence
-            .iter()
-            .map(|ev| pb::DecisionEvidence {
-                decision: decision_to_proto(ev.decision),
-                subject_iri: ev.subject_iri.clone(),
-                value: ev.value.clone(),
-                source_layer: ev.source_layer.clone(),
-                evidence_key: Some(pb::TermEvidenceKey {
-                    folded_surface: ev.evidence_key.folded_surface.clone(),
-                    language: ev.evidence_key.language.clone(),
-                }),
-                term_count: ev.term_count,
-                doc_frequency: ev.doc_frequency,
-                score: ev.score,
-                pointers: ev
-                    .pointers
-                    .iter()
-                    .map(|p| pb::EvidencePointer { doc_id: p.doc_id.clone(), start: p.span.start, end: p.span.end })
-                    .collect(),
-                detail: ev.detail.clone(),
-            })
-            .collect(),
+        evidence: c.evidence.iter().map(evidence_to_proto).collect(),
     }
 }
 
-fn concept_from_proto(c: &pb::OntologyConcept, field: u32) -> Result<OntologyConcept, Failure> {
-    let status = status_from_proto(c.status, field)?;
-    let evidence = c
-        .evidence
-        .iter()
-        .map(|ev| {
-            let ek = ev.evidence_key.as_ref().map_or_else(
-                || TermEvidenceKey::new("", "en"),
-                |k| TermEvidenceKey::new(&k.folded_surface, &k.language),
-            );
-            DecisionEvidence {
-                decision: decision_from_proto(ev.decision),
-                subject_iri: ev.subject_iri.clone(),
-                value: ev.value.clone(),
-                source_layer: ev.source_layer.clone(),
-                evidence_key: ek,
-                term_count: ev.term_count,
-                doc_frequency: ev.doc_frequency,
-                score: ev.score,
-                pointers: ev
-                    .pointers
-                    .iter()
-                    .map(|p| EvidencePointer { doc_id: p.doc_id.clone(), span: Span::new(p.start, p.end) })
-                    .collect(),
-                detail: ev.detail.clone(),
-            }
-        })
-        .collect();
+fn evidence_to_proto(ev: &DecisionEvidence) -> pb::DecisionEvidence {
+    pb::DecisionEvidence {
+        decision: decision_to_proto(ev.decision),
+        subject_iri: ev.subject_iri.clone(),
+        value: ev.value.clone(),
+        source_layer: ev.source_layer.clone(),
+        evidence_key: Some(pb::TermEvidenceKey {
+            folded_surface: ev.evidence_key.folded_surface.clone(),
+            language: ev.evidence_key.language.clone(),
+        }),
+        term_count: ev.term_count,
+        doc_frequency: ev.doc_frequency,
+        score: ev.score,
+        pointers: ev
+            .pointers
+            .iter()
+            .map(|p| pb::EvidencePointer { doc_id: p.doc_id.clone(), start: p.span.start, end: p.span.end })
+            .collect(),
+        detail: ev.detail.clone(),
+    }
+}
+
+fn concept_from_proto(c: &pb::OntologyConcept, field: u32, path: &str) -> Result<OntologyConcept, Failure> {
+    let status = status_from_proto(c.status, field, &format!("{path}.status"))?;
+    let mut definitions = Vec::with_capacity(c.definitions.len());
+    for (di, d) in c.definitions.iter().enumerate() {
+        definitions.push(def_from_proto(d, field, &format!("{path}.definitions[{di}]"))?);
+    }
+    let mut evidence = Vec::with_capacity(c.evidence.len());
+    for (ei, ev) in c.evidence.iter().enumerate() {
+        evidence.push(evidence_from_proto(ev, field, &format!("{path}.evidence[{ei}]"))?);
+    }
     Ok(OntologyConcept {
         iri: c.iri.clone(),
         status,
         pref_labels: c.pref_labels.iter().map(label_from_proto).collect(),
         alt_labels: c.alt_labels.iter().map(label_from_proto).collect(),
         hidden_labels: c.hidden_labels.iter().map(label_from_proto).collect(),
-        definitions: c.definitions.iter().map(def_from_proto).collect(),
+        definitions,
         broader: c.broader.clone(),
         narrower: c.narrower.clone(),
         related: c.related.clone(),
@@ -339,5 +337,37 @@ fn concept_from_proto(c: &pb::OntologyConcept, field: u32) -> Result<OntologyCon
         last_seen_epoch_day: c.last_seen_epoch_day,
         pii_tags: c.pii_tags.iter().map(tag_from_proto).collect(),
         evidence,
+    })
+}
+
+fn evidence_from_proto(ev: &pb::DecisionEvidence, field: u32, path: &str) -> Result<DecisionEvidence, Failure> {
+    let decision = decision_from_proto(ev.decision, field, &format!("{path}.decision"))?;
+    if !ev.score.is_finite() || !(0.0..=1.0).contains(&ev.score) {
+        return Err(Failure::new(
+            TURBO_E_INVALID_ARGUMENT,
+            field,
+            format!("{path}.score ({}) must be finite and in [0.0, 1.0]", ev.score),
+        ));
+    }
+    let mut pointers = Vec::with_capacity(ev.pointers.len());
+    for (pi, p) in ev.pointers.iter().enumerate() {
+        let span = checked_wire_span(p.start, p.end, field, &format!("{path}.pointers[{pi}].start..end"))?;
+        pointers.push(EvidencePointer { doc_id: p.doc_id.clone(), span });
+    }
+    let evidence_key = ev
+        .evidence_key
+        .as_ref()
+        .map_or_else(|| TermEvidenceKey::new("", "en"), |k| TermEvidenceKey::new(&k.folded_surface, &k.language));
+    Ok(DecisionEvidence {
+        decision,
+        subject_iri: ev.subject_iri.clone(),
+        value: ev.value.clone(),
+        source_layer: ev.source_layer.clone(),
+        evidence_key,
+        term_count: ev.term_count,
+        doc_frequency: ev.doc_frequency,
+        score: ev.score,
+        pointers,
+        detail: ev.detail.clone(),
     })
 }

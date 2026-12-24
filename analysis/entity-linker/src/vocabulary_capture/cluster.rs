@@ -12,7 +12,7 @@ use super::pii_filter::{PiiFilterConfig, PiiTag, merge_pii_tags};
 use super::revision_types::{ConceptStatus, DecisionEvidence, DecisionKind};
 use super::types::{TermEvidenceEntry, TermEvidenceKey, VariantCueKind, VocabularyEvidenceSnapshot};
 
-/// Seed concept lookup index built from an optional parent [`OntologyRevision`].
+/// Seed concept lookup index built from an optional parent [`super::OntologyRevision`].
 pub(super) struct SeedIndex {
     /// `(folded_label, lang)` -> `concept_iri` for active (`Accepted` or `Proposed`) concepts.
     pub(super) label_to_iri: BTreeMap<(String, String), String>,
@@ -85,27 +85,39 @@ pub(super) fn partition_and_cluster<'a>(
     seed_index: &SeedIndex,
     encoder: &mut ConceptEncoder,
 ) -> Result<(Vec<SeedAltLabelProposal>, Vec<CandidateCluster<'a>>), TrainerError> {
-    // Filter entries still allowed under effective_pii and not rejected in seed.
-    let mut allowed_entries: BTreeMap<&TermEvidenceKey, &'a TermEvidenceEntry> = BTreeMap::new();
-    for (key, entry) in &snapshot.entries {
-        if seed_index.rejected_folded.contains(&key.folded_surface) {
-            continue;
-        }
-        if !entry_allowed_by_pii(entry, effective_pii) {
-            continue;
-        }
-        allowed_entries.insert(key, entry);
+    let allowed_entries: BTreeMap<&TermEvidenceKey, &'a TermEvidenceEntry> = snapshot
+        .entries
+        .iter()
+        .filter(|(key, entry)| {
+            !seed_index.rejected_folded.contains(&key.folded_surface) && entry_allowed_by_pii(entry, effective_pii)
+        })
+        .collect();
+
+    let (seed_alt_proposals, unlinked) =
+        collect_seed_alt_proposals(&allowed_entries, effective_pii, config, seed_index);
+    if unlinked.is_empty() {
+        return Ok((seed_alt_proposals, Vec::new()));
     }
 
-    // Detect alternative label proposals for existing seed concepts:
-    // 1. High-confidence entity/concept linker hit (`>= config.existing_link_threshold`) whose surface
-    //    is not yet a known label on that seed concept.
-    // 2. Linguistic variant cue (`Apposition`, `Abbreviation`, `CorefChain`, `InflectedLemma`) pointing
-    //    directly to a known label of a seed concept (with at least 1 occurrence in the corpus).
-    let mut seed_alt_proposals: Vec<SeedAltLabelProposal> = Vec::new();
-    let mut claimed_for_seed: BTreeSet<TermEvidenceKey> = BTreeSet::new();
+    let surviving_groups = group_linguistic_variants(&unlinked, config);
+    if surviving_groups.is_empty() {
+        return Ok((seed_alt_proposals, Vec::new()));
+    }
 
-    for (&key, &entry) in &allowed_entries {
+    let clusters = merge_and_rank_dense_clusters(surviving_groups, config, encoder)?;
+    Ok((seed_alt_proposals, clusters))
+}
+
+fn collect_seed_alt_proposals<'a>(
+    allowed_entries: &BTreeMap<&TermEvidenceKey, &'a TermEvidenceEntry>,
+    effective_pii: &PiiFilterConfig,
+    config: &TrainerConfig,
+    seed_index: &SeedIndex,
+) -> (Vec<SeedAltLabelProposal>, Vec<&'a TermEvidenceEntry>) {
+    let mut seed_alt_proposals = Vec::new();
+    let mut claimed_for_seed = BTreeSet::new();
+
+    for (&key, &entry) in allowed_entries {
         if seed_index.resolve_label(&key.folded_surface, &key.language).is_some() {
             claimed_for_seed.insert(key.clone());
             continue;
@@ -118,20 +130,20 @@ pub(super) fn partition_and_cluster<'a>(
             seed_alt_proposals.push(prop);
             continue;
         }
-        if let Some(prop) = check_seed_variant_alt_label(entry, &allowed_entries, effective_pii, config, seed_index) {
+        if let Some(prop) = check_seed_variant_alt_label(entry, allowed_entries, effective_pii, config, seed_index) {
             claimed_for_seed.insert(key.clone());
             seed_alt_proposals.push(prop);
         }
     }
 
-    // Remaining entries are unlinked candidates. Group connected components across linguistic
-    // variant cues (InflectedLemma, Apposition, Abbreviation, CorefChain) within each language first.
-    let unlinked: Vec<&'a TermEvidenceEntry> =
-        allowed_entries.iter().filter(|(k, _)| !claimed_for_seed.contains(*k)).map(|(_, &e)| e).collect();
-    if unlinked.is_empty() {
-        return Ok((seed_alt_proposals, Vec::new()));
-    }
+    let unlinked = allowed_entries.iter().filter(|(k, _)| !claimed_for_seed.contains(*k)).map(|(_, &e)| e).collect();
+    (seed_alt_proposals, unlinked)
+}
 
+fn group_linguistic_variants<'a>(
+    unlinked: &[&'a TermEvidenceEntry],
+    config: &TrainerConfig,
+) -> Vec<Vec<&'a TermEvidenceEntry>> {
     let key_to_idx: BTreeMap<(&str, &str), usize> = unlinked
         .iter()
         .enumerate()
@@ -147,27 +159,27 @@ pub(super) fn partition_and_cluster<'a>(
         }
     }
 
-    // Collect pre-clusters that meet `min_term_count` and `min_doc_frequency`.
     let mut pre_groups: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     for i in 0..unlinked.len() {
         pre_groups.entry(dsu.find(i)).or_default().push(i);
     }
 
-    let mut surviving_groups: Vec<Vec<&'a TermEvidenceEntry>> = Vec::new();
-    for (_, idxs) in pre_groups {
+    let mut surviving_groups = Vec::new();
+    for idxs in pre_groups.into_values() {
         let members: Vec<&'a TermEvidenceEntry> = idxs.into_iter().map(|i| unlinked[i]).collect();
         let (tc, df) = pooled_counts(&members);
         if tc >= config.min_term_count && df >= config.min_doc_frequency {
             surviving_groups.push(members);
         }
     }
+    surviving_groups
+}
 
-    if surviving_groups.is_empty() {
-        return Ok((seed_alt_proposals, Vec::new()));
-    }
-
-    // Embed representative surface of each surviving pre-group on the device in batched passes
-    // and merge groups in the same language whose cosine similarity >= cluster_similarity_threshold.
+fn merge_and_rank_dense_clusters<'a>(
+    surviving_groups: Vec<Vec<&'a TermEvidenceEntry>>,
+    config: &TrainerConfig,
+    encoder: &mut ConceptEncoder,
+) -> Result<Vec<CandidateCluster<'a>>, TrainerError> {
     let rep_surfaces: Vec<&str> = surviving_groups.iter().map(|g| best_group_surface(g)).collect();
     let embedded = encoder.embed_slices(&rep_surfaces, config.concept_prompt)?;
 
@@ -179,13 +191,10 @@ pub(super) fn partition_and_cluster<'a>(
         let Some(vi) = row_slices[i] else { continue };
         let lang_i = &surviving_groups[i][0].key.language;
         for j in (i + 1)..g_count {
-            if &surviving_groups[j][0].key.language != lang_i {
-                continue;
-            }
-            if !groups_entity_kinds_compatible(&surviving_groups[i], &surviving_groups[j]) {
-                continue;
-            }
-            if are_structural_non_synonyms(rep_surfaces[i], rep_surfaces[j]) {
+            if &surviving_groups[j][0].key.language != lang_i
+                || !groups_entity_kinds_compatible(&surviving_groups[i], &surviving_groups[j])
+                || are_structural_non_synonyms(rep_surfaces[i], rep_surfaces[j])
+            {
                 continue;
             }
             let Some(vj) = row_slices[j] else { continue };
@@ -221,8 +230,7 @@ pub(super) fn partition_and_cluster<'a>(
             .then_with(|| a.members[0].key.folded_surface.cmp(&b.members[0].key.folded_surface))
     });
     clusters.truncate(config.max_proposals);
-
-    Ok((seed_alt_proposals, clusters))
+    Ok(clusters)
 }
 
 fn entry_allowed_by_pii(entry: &TermEvidenceEntry, pii: &PiiFilterConfig) -> bool {
@@ -271,8 +279,6 @@ fn check_seed_variant_alt_label(
 ) -> Option<SeedAltLabelProposal> {
     let entry_pii = effective_pii.resolve_tags(&entry.pii_tags)?;
     for cue in &entry.variant_cues {
-        // Inflected plurals of a known seed label do not need to be proposed as separate altLabels,
-        // whereas appositions, abbreviations, and coref aliases DO add genuine new lexical synonyms!
         if cue.cue_kind == VariantCueKind::InflectedLemma {
             if seed_index.resolve_label(&cue.variant_folded, &entry.key.language).is_some() {
                 return None;

@@ -20,12 +20,17 @@ mod common;
 mod deleted_spans;
 #[path = "ontology_trainer_served/helpers.rs"]
 mod helpers;
+#[path = "ontology_trainer_served/round2_regressions.rs"]
+mod round2_regressions;
+#[path = "ontology_trainer_served/wire_syntax_and_stream.rs"]
+mod wire_syntax_and_stream;
 
 use std::time::Duration;
 
 use common::refusal;
 use helpers::{
-    SEED_ENERGY_TTL, build_ingested_graph, requested_device_name, required_backend, run_progressive, test_embed_bundle,
+    SEED_ENERGY_TTL, SERVED_GPU_LOCK, build_ingested_graph, requested_device_name, required_backend, run_progressive,
+    test_embed_bundle,
 };
 use tonic::Code;
 use turbo_kserve::api::TURBO_E_INVALID_ARGUMENT;
@@ -45,6 +50,7 @@ use turbo_kserve::{Serve, Server};
 
 #[tokio::test]
 async fn sink_fed_ontology_trainer_captures_typed_evidence_enforces_pii_and_links_proposed_concepts() {
+    let _gpu = SERVED_GPU_LOCK.lock().await;
     let dir = turbo_scratch::Scratch::at(
         std::env::temp_dir().join(format!("ontology-trainer-served-{}", std::process::id())),
     );

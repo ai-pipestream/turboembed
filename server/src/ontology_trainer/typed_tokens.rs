@@ -1,261 +1,123 @@
-//! Token, POS, lemma, and dependency table reconstruction from wire [`TypedLayer`]s
-//! for `TypedDocumentResult` vocabulary evidence ingestion.
+//! Wire [`TypedLayer`] projection into the shared [`SyntaxTable`] and span-fragment
+//! helpers for `TypedDocumentResult` vocabulary evidence ingestion.
 
 use std::borrow::Cow;
 
 use turbo_analysis::Span;
-use turbo_entity_linker::vocabulary_capture::{
-    BroaderCueKind, DocumentEvidenceWriter, VariantCueKind, trim_determiner_span, trim_whitespace_span,
-};
+use turbo_analysis_layers::{Date, PiiKind};
+use turbo_entity_linker::vocabulary_capture::{DocumentPiiGuard, RawSyntaxColumns, SyntaxTable, trim_whitespace_span};
 
 use crate::offsets::Offsetter;
+use crate::proto::result::pii_disposition::Disposition as WireDisposition;
+use crate::proto::result::pii_kind_ref::Kind as WirePiiKind;
 use crate::proto::result::typed_annotation::Value as AnnValue;
 use crate::proto::result::{SpanFragment, TypedLayer};
 
-pub(super) struct WireTokens {
-    spans: Vec<Span>,
-    pos: Vec<String>,
-    lemmas: Vec<String>,
-    heads: Vec<Option<usize>>,
-    rels: Vec<String>,
-    has_pos: bool,
-    has_lemmas: bool,
-    has_deps: bool,
-}
+/// Builds a shared [`SyntaxTable`] from wire token or word layers, preserving
+/// positional index mapping across any `SpanOutcome::Deleted` empty spans.
+pub(super) fn wire_syntax_table<'a>(layers: &'a [TypedLayer], text: &'a str, offsetter: &Offsetter) -> SyntaxTable<'a> {
+    let use_words = layers.iter().any(|l| l.id == "turbo:pos<turbo:words>" && l.instance.is_empty())
+        && layers.iter().any(|l| l.id == "turbo:words" && l.instance.is_empty());
+    let anchor_id = if use_words { "turbo:words" } else { "turbo:tokens" };
+    let pos_id = if use_words { "turbo:pos<turbo:words>" } else { "turbo:pos" };
+    let lemma_id = if use_words { "turbo:lemmas<turbo:words>" } else { "turbo:lemmas" };
+    let dep_id = if use_words { "turbo:dependencies<turbo:words>" } else { "turbo:dependencies" };
 
-impl WireTokens {
-    pub(super) fn from_layers(layers: &[TypedLayer], text: &str, offsetter: &Offsetter) -> Self {
-        let use_words = layers.iter().any(|l| l.id == "turbo:pos<turbo:words>" && l.instance.is_empty())
-            && layers.iter().any(|l| l.id == "turbo:words" && l.instance.is_empty());
-        let anchor_id = if use_words { "turbo:words" } else { "turbo:tokens" };
-        let pos_id = if use_words { "turbo:pos<turbo:words>" } else { "turbo:pos" };
-        let lemma_id = if use_words { "turbo:lemmas<turbo:words>" } else { "turbo:lemmas" };
-        let dep_id = if use_words { "turbo:dependencies<turbo:words>" } else { "turbo:dependencies" };
+    let (spans, forms, orig_to_compact) = extract_anchor_spans(layers, anchor_id, text, offsetter);
+    let n = spans.len();
+    let mut pos = vec![""; n];
+    let mut lemmas: Vec<Cow<'a, str>> = vec![Cow::Borrowed(""); n];
+    let mut heads = vec![None; n];
+    let mut rels = vec![""; n];
+    let (mut has_pos, mut has_lemmas, mut has_deps) = (false, false, false);
+    let explicit_lemmas_present = layers.iter().any(|l| l.id == lemma_id && l.instance.is_empty());
+    let map_idx = |orig: u32| -> Option<usize> { orig_to_compact.get(orig as usize).copied().flatten() };
 
-        let mut spans = Vec::new();
-        let mut orig_to_compact: Vec<Option<usize>> = Vec::new();
-        if let Some(tl) = layers.iter().find(|l| l.id == anchor_id && l.instance.is_empty()) {
-            orig_to_compact.reserve(tl.annotations.len());
-            for ann in &tl.annotations {
-                if let Some(sp) = envelope_span(&ann.spans, text, offsetter) {
-                    let c_idx = spans.len();
-                    spans.push(sp);
-                    orig_to_compact.push(Some(c_idx));
-                } else {
-                    orig_to_compact.push(None);
-                }
-            }
-        }
-
-        let n = spans.len();
-        let mut pos = vec![String::new(); n];
-        let mut lemmas = vec![String::new(); n];
-        let mut heads = vec![None; n];
-        let mut rels = vec![String::new(); n];
-        let (mut has_pos, mut has_lemmas, mut has_deps) = (false, false, false);
-        let explicit_lemmas_present = layers.iter().any(|l| l.id == lemma_id && l.instance.is_empty());
-        let map_idx = |orig: u32| -> Option<usize> { orig_to_compact.get(orig as usize).copied().flatten() };
-
-        for layer in layers {
-            if !layer.instance.is_empty() {
-                continue;
-            }
-            match layer.id.as_str() {
-                id if id == pos_id => {
-                    for ann in &layer.annotations {
-                        if let Some(AnnValue::PosTag(pt)) = &ann.value
-                            && let Some(c_idx) = map_idx(pt.target_index)
-                        {
-                            pos[c_idx].clone_from(&pt.tag);
-                            has_pos = true;
-                        }
-                    }
-                }
-                id if id == lemma_id => {
-                    for ann in &layer.annotations {
-                        if let Some(AnnValue::Lemma(lm)) = &ann.value
-                            && let Some(c_idx) = map_idx(lm.target_index)
-                        {
-                            lemmas[c_idx].clone_from(&lm.lemma);
-                            has_lemmas = true;
-                        }
-                    }
-                }
-                "turbo:terms" if !use_words && !explicit_lemmas_present => {
-                    for ann in &layer.annotations {
-                        if let Some(AnnValue::Term(tm)) = &ann.value
-                            && let Some(l) = &tm.lemma
-                            && let Some(c_idx) = map_idx(tm.token_index)
-                        {
-                            lemmas[c_idx].clone_from(l);
-                            has_lemmas = true;
-                        }
-                    }
-                }
-                id if id == dep_id => {
-                    for ann in &layer.annotations {
-                        if let Some(AnnValue::Dependency(dp)) = &ann.value
-                            && let Some(c_idx) = map_idx(dp.target_index)
-                        {
-                            heads[c_idx] = dp.head_index.and_then(map_idx);
-                            rels[c_idx].clone_from(&dp.relation);
-                            has_deps = true;
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }
-        Self { spans, pos, lemmas, heads, rels, has_pos, has_lemmas, has_deps }
-    }
-
-    pub(super) fn is_clean_nominal(&self, sp: Span) -> bool {
-        if !self.has_pos {
-            return true;
-        }
-        let Some((lo, hi)) = self.range_of(sp) else { return true };
-        let last = self.pos[hi - 1].as_str();
-        let first = self.pos[lo].as_str();
-        is_nominal_pos(last)
-            && !matches!(
-                first,
-                "DET"
-                    | "DT"
-                    | "ADP"
-                    | "IN"
-                    | "TO"
-                    | "AUX"
-                    | "MD"
-                    | "PRON"
-                    | "PRP"
-                    | "CCONJ"
-                    | "SCONJ"
-                    | "VERB"
-                    | "VB"
-                    | "VBD"
-                    | "VBP"
-                    | "VBZ"
-            )
-    }
-
-    pub(super) fn range_of(&self, sp: Span) -> Option<(usize, usize)> {
-        if self.spans.is_empty() || sp.is_empty() {
-            return None;
-        }
-        let lo = self.spans.partition_point(|s| s.end <= sp.start);
-        let hi = self.spans.partition_point(|s| s.start < sp.end);
-        (lo < hi && hi <= self.spans.len()).then_some((lo, hi))
-    }
-
-    pub(super) fn trim_det_span<'a>(&self, text: &'a str, sp: Span) -> (Span, &'a str) {
-        if let Some((trimmed_sp, slice)) = trim_determiner_span(text, sp) {
-            return (trimmed_sp, slice);
-        }
-        (sp, text.get(sp.range()).map_or("", str::trim))
-    }
-
-    pub(super) fn lemma_and_heads(&self, text: &str, sp: Span) -> (Option<(String, String)>, Vec<String>) {
-        let Some((lo, hi)) = self.range_of(sp) else { return (None, Vec::new()) };
-        let lp = (self.has_pos || self.has_lemmas).then(|| {
-            let lems: Vec<&str> = (lo..hi)
-                .map(|i| {
-                    let l = self.lemmas[i].trim();
-                    if !l.is_empty() && l != "_" && (i + 1 == hi || self.has_lemmas) {
-                        l
-                    } else {
-                        text.get(self.spans[i].range()).unwrap_or("")
-                    }
-                })
-                .collect();
-            let ps: Vec<&str> = (lo..hi).map(|i| self.pos[i].as_str()).collect();
-            (lems.join(" "), ps.join(" "))
-        });
-        let mut heads = Vec::new();
-        if hi - lo >= 2 && (self.has_pos || self.has_deps) {
-            let h = self.find_span_head(lo, hi);
-            if h > lo {
-                if h >= lo + 2 {
-                    let sub = Span::new(self.spans[h - 1].start, self.spans[h].end);
-                    if let Some(s) = text.get(sub.range()).map(str::trim).filter(|s| !s.is_empty()) {
-                        heads.push(s.to_owned());
-                    }
-                }
-                let h_lem = if self.has_lemmas && !self.lemmas[h].trim().is_empty() && self.lemmas[h].trim() != "_" {
-                    self.lemmas[h].trim().to_owned()
-                } else {
-                    text.get(self.spans[h].range()).unwrap_or("").trim().to_owned()
-                };
-                if !h_lem.is_empty() && !heads.contains(&h_lem) {
-                    heads.push(h_lem);
-                }
-            }
-        }
-        (lp, heads)
-    }
-
-    fn find_span_head(&self, lo: usize, hi: usize) -> usize {
-        if self.has_deps {
-            for i in (lo..hi).rev() {
-                let outside = self.heads[i].is_none_or(|h| h < lo || h >= hi);
-                if outside && (!self.has_pos || self.pos[i].is_empty() || is_nominal_pos(&self.pos[i])) {
-                    return i;
-                }
-            }
-        }
-        for i in (lo..hi).rev() {
-            if !self.has_pos || self.pos[i].is_empty() || is_nominal_pos(&self.pos[i]) {
-                return i;
-            }
-        }
-        hi - 1
-    }
-
-    fn expand_np<'a>(&self, text: &'a str, center: usize) -> Option<(Span, &'a str)> {
-        if center >= self.spans.len() {
-            return None;
-        }
-        let (mut lo, mut hi) = (center, center + 1);
-        for i in 0..self.spans.len() {
-            let r = self.rels[i].split(':').next().unwrap_or("");
-            if self.heads[i] == Some(center) && matches!(r, "compound" | "amod" | "flat" | "nummod") {
-                lo = lo.min(i);
-                hi = hi.max(i + 1);
-            }
-        }
-        let sp = Span::new(self.spans[lo].start, self.spans[hi - 1].end);
-        let (sp, surf) = self.trim_det_span(text, sp);
-        (!surf.is_empty() && hi - lo <= 6).then_some((sp, surf))
-    }
-
-    pub(super) fn emit_copulas_and_appos(&self, writer: &mut DocumentEvidenceWriter<'_>, text: &str) {
-        if !self.has_deps {
-            return;
-        }
-        let n = self.spans.len();
-        for pred in 0..n {
-            let has_cop = (0..n).any(|c| self.heads[c] == Some(pred) && self.rels[c].starts_with("cop"));
-            if has_cop && let Some((p_sp, p_surf)) = self.expand_np(text, pred) {
-                for subj in 0..n {
-                    if self.heads[subj] == Some(pred)
-                        && self.rels[subj].starts_with("nsubj")
-                        && let Some((s_sp, s_surf)) = self.expand_np(text, subj)
+    for layer in layers.iter().filter(|l| l.instance.is_empty()) {
+        match layer.id.as_str() {
+            id if id == pos_id => {
+                for ann in &layer.annotations {
+                    if let Some(AnnValue::PosTag(pt)) = &ann.value
+                        && let Some(c_idx) = map_idx(pt.target_index)
                     {
-                        writer.record_broader_cue(s_sp, s_surf, p_sp, p_surf, BroaderCueKind::CopulaPredicate);
+                        pos[c_idx] = pt.tag.as_str();
+                        has_pos = true;
                     }
                 }
             }
-            if self.rels[pred].starts_with("appos")
-                && let Some(h) = self.heads[pred]
-                && let (Some(a), Some(b)) = (self.expand_np(text, h), self.expand_np(text, pred))
-            {
-                writer.record_variant_pair(a, b, VariantCueKind::Apposition);
+            id if id == lemma_id => {
+                for ann in &layer.annotations {
+                    if let Some(AnnValue::Lemma(lm)) = &ann.value
+                        && let Some(c_idx) = map_idx(lm.target_index)
+                    {
+                        lemmas[c_idx] = Cow::Borrowed(lm.lemma.as_str());
+                        has_lemmas = true;
+                    }
+                }
+            }
+            "turbo:terms" if !use_words && !explicit_lemmas_present => {
+                for ann in &layer.annotations {
+                    if let Some(AnnValue::Term(tm)) = &ann.value
+                        && let Some(l) = &tm.lemma
+                        && let Some(c_idx) = map_idx(tm.token_index)
+                    {
+                        lemmas[c_idx] = Cow::Borrowed(l.as_str());
+                        has_lemmas = true;
+                    }
+                }
+            }
+            id if id == dep_id => {
+                for ann in &layer.annotations {
+                    if let Some(AnnValue::Dependency(dp)) = &ann.value
+                        && let Some(c_idx) = map_idx(dp.target_index)
+                    {
+                        heads[c_idx] = dp.head_index.and_then(map_idx);
+                        rels[c_idx] = dp.relation.as_str();
+                        has_deps = true;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    SyntaxTable::from_raw_columns(RawSyntaxColumns {
+        spans,
+        forms,
+        pos,
+        lemmas,
+        heads,
+        rels,
+        has_pos,
+        has_lemmas,
+        has_deps,
+        synthesize_word_lemmas: use_words,
+    })
+}
+
+fn extract_anchor_spans<'a>(
+    layers: &[TypedLayer],
+    anchor_id: &str,
+    text: &'a str,
+    offsetter: &Offsetter,
+) -> (Vec<Span>, Vec<&'a str>, Vec<Option<usize>>) {
+    let mut spans = Vec::new();
+    let mut forms = Vec::new();
+    let mut orig_to_compact = Vec::new();
+    if let Some(tl) = layers.iter().find(|l| l.id == anchor_id && l.instance.is_empty()) {
+        orig_to_compact.reserve(tl.annotations.len());
+        for ann in &tl.annotations {
+            if let Some(sp) = envelope_span(&ann.spans, text, offsetter) {
+                let c_idx = spans.len();
+                spans.push(sp);
+                forms.push(text.get(sp.range()).unwrap_or(""));
+                orig_to_compact.push(Some(c_idx));
+            } else {
+                orig_to_compact.push(None);
             }
         }
     }
-}
-
-fn is_nominal_pos(tag: &str) -> bool {
-    matches!(tag, "NOUN" | "PROPN" | "NN" | "NNS" | "NNP" | "NNPS")
+    (spans, forms, orig_to_compact)
 }
 
 pub(super) fn non_empty_fragments(frags: &[SpanFragment], text: &str, offsetter: &Offsetter) -> Option<Vec<Span>> {
@@ -283,15 +145,22 @@ pub(super) fn envelope_span(frags: &[SpanFragment], text: &str, offsetter: &Offs
     Some(Span::new(first.start, last.end))
 }
 
+pub(super) fn trim_wire_span<'a>(syntax: &SyntaxTable<'_>, text: &'a str, sp: Span) -> (Span, &'a str) {
+    if let Some(trimmed) = syntax.trim_span_determiners(text, sp) {
+        return trimmed;
+    }
+    (sp, text.get(sp.range()).map_or("", str::trim))
+}
+
 pub(super) fn wire_span_and_surface<'a>(
     frags: &[SpanFragment],
     text: &'a str,
     offsetter: &Offsetter,
-    toks: &WireTokens,
+    syntax: &SyntaxTable<'_>,
 ) -> Option<(Span, Cow<'a, str>)> {
     let non_empty = non_empty_fragments(frags, text, offsetter)?;
     if let [single] = non_empty.as_slice() {
-        let (sp, surf) = toks.trim_det_span(text, *single);
+        let (sp, surf) = trim_wire_span(syntax, text, *single);
         return (!surf.is_empty()).then_some((sp, Cow::Borrowed(surf)));
     }
     let env = Span::new(non_empty.first()?.start, non_empty.last()?.end);
@@ -305,4 +174,83 @@ pub(super) fn wire_span_and_surface<'a>(
         }
     }
     (!joined.is_empty()).then_some((env, Cow::Owned(joined)))
+}
+
+pub(super) fn build_wire_pii_guard(layers: &[TypedLayer], text: &str, offsetter: &Offsetter) -> DocumentPiiGuard {
+    let mut allowed = Vec::new();
+    for layer in layers.iter().filter(|l| l.id == "turbo:pii-candidates") {
+        for ann in &layer.annotations {
+            if let Some(AnnValue::PiiCandidate(cand)) = &ann.value
+                && cand
+                    .disposition
+                    .as_ref()
+                    .is_some_and(|d| matches!(d.disposition, Some(WireDisposition::AllowedByRule(_))))
+                && let Some(sp) = envelope_span(&ann.spans, text, offsetter)
+                && let Some(kname) = resolve_wire_pii_kind(cand.kind.as_ref(), &layer.custom_pii_kinds)
+            {
+                allowed.push((sp, kname));
+            }
+        }
+    }
+    let mut mentions = Vec::new();
+    for layer in layers.iter().filter(|l| l.id == "turbo:pii") {
+        for ann in &layer.annotations {
+            if let Some(AnnValue::Pii(m)) = &ann.value
+                && let Some(sp) = envelope_span(&ann.spans, text, offsetter)
+                && let Some(kname) = resolve_wire_pii_kind(m.kind_ref.as_ref(), &layer.custom_pii_kinds)
+            {
+                mentions.push((sp, kname));
+            }
+        }
+    }
+    DocumentPiiGuard::from_raw_spans(&mentions, &allowed)
+}
+
+fn resolve_wire_pii_kind(kref: Option<&crate::proto::result::PiiKindRef>, custom: &[String]) -> Option<String> {
+    match kref?.kind.as_ref()? {
+        WirePiiKind::Builtin(id) => PiiKind::from_id(*id as u16).and_then(PiiKind::builtin_name).map(str::to_owned),
+        WirePiiKind::Custom(idx) => custom.get(*idx as usize).cloned(),
+    }
+}
+
+pub(super) fn extract_wire_language(layers: &[TypedLayer]) -> Option<String> {
+    let layer = layers.iter().find(|l| l.id == "turbo:language")?;
+    layer.annotations.iter().find_map(|a| match &a.value {
+        Some(AnnValue::Language(l)) => Some(l.code.clone()),
+        _ => None,
+    })
+}
+
+pub(super) fn extract_wire_categories(layers: &[TypedLayer]) -> Vec<(String, f64)> {
+    let Some(layer) = layers.iter().find(|l| l.id == "turbo:categories" && l.anchor_layer.is_none()) else {
+        return Vec::new();
+    };
+    let Some(AnnValue::Category(cat)) = layer.annotations.first().and_then(|a| a.value.as_ref()) else {
+        return Vec::new();
+    };
+    cat.selected
+        .iter()
+        .map(|sel| {
+            let sc = cat.scores.iter().find(|s| &s.label == sel).map_or(1.0, |s| s.score);
+            (sel.clone(), sc)
+        })
+        .collect()
+}
+
+pub(super) fn extract_wire_epoch_day(layers: &[TypedLayer]) -> Option<i64> {
+    let layer = layers.iter().find(|l| l.id == "turbo:document-date")?;
+    layer.annotations.iter().find_map(|ann| match &ann.value {
+        Some(AnnValue::DocumentDate(dd)) => Date::new(dd.year, dd.month as u8, dd.day as u8).map(Date::epoch_day),
+        _ => None,
+    })
+}
+
+pub(super) fn extract_wire_sentences(layers: &[TypedLayer], text: &str, offsetter: &Offsetter) -> Vec<Span> {
+    let Some(layer) = layers.iter().find(|l| l.id == "turbo:sentences") else { return Vec::new() };
+    layer.annotations.iter().filter_map(|a| envelope_span(&a.spans, text, offsetter)).collect()
+}
+
+pub(super) fn extract_wire_glossary(layers: &[TypedLayer], text: &str, offsetter: &Offsetter) -> Option<Vec<Span>> {
+    let layer = layers.iter().find(|l| l.id == "turbo:glossary-terms")?;
+    Some(layer.annotations.iter().filter_map(|a| envelope_span(&a.spans, text, offsetter)).collect())
 }

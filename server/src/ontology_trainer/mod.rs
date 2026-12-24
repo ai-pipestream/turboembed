@@ -175,15 +175,19 @@ impl TurboOntologyTrainerService for OntologyTrainerService {
         require_admin(self.admin, "ConfigureOntologyEvidence")?;
         let req = req.into_inner();
         let new_pii: Option<PiiFilterConfig> =
-            req.pii_filter.as_ref().map(convert::pii_filter_from_proto).transpose().map_err(plain)?;
+            req.pii_filter.as_ref().map(|p| convert::pii_filter_from_proto(p, 1)).transpose().map_err(plain)?;
         let auto_cfg = req
             .auto_train_config
             .as_ref()
             .map(|c| convert::trainer_config_from_proto(c, 5))
             .transpose()
             .map_err(plain)?;
-        let auto_seed =
-            req.auto_train_seed.as_ref().map(|s| convert::revision_from_proto(s, 6)).transpose().map_err(plain)?;
+        let auto_seed = req
+            .auto_train_seed
+            .as_ref()
+            .map(|s| convert::revision_from_proto(s, 6, "auto_train_seed"))
+            .transpose()
+            .map_err(plain)?;
 
         if req.auto_train_document_interval > 0 {
             let model_ok = req.auto_train_model.as_deref().map(str::trim).is_some_and(|s| !s.is_empty());
@@ -260,7 +264,7 @@ impl TurboOntologyTrainerService for OntologyTrainerService {
         }
 
         let seed = if let Some(sr) = &req.seed_revision {
-            Some(convert::revision_from_proto(sr, 3).map_err(plain)?)
+            Some(convert::revision_from_proto(sr, 3, "seed_revision").map_err(plain)?)
         } else if let Some(scheme_name) = req.seed_loaded_scheme.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             let reg = self.state.concept_schemes.resolve(scheme_name, 4).map_err(plain)?;
             Some(OntologyRevision::from_concept_scheme(reg.scheme(), format!("loaded-{scheme_name}")))

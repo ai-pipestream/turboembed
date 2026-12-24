@@ -1,34 +1,62 @@
 //! Vocabulary evidence ingestion from `TurboSinkService.StreamDocuments` items
-//! (`TypedDocumentResult` and binary `DocumentGraph` payloads).
+//! (`TypedDocumentResult`, binary `DocumentGraph`, and `AnalyzeStream`
+//! `Outcome::DocumentGraph` payloads).
 
 use turbo_analysis::Span;
 use turbo_analysis::export::{DocumentGraph, import};
-use turbo_analysis_layers::{Date, PiiKind};
 use turbo_entity_linker::vocabulary_capture::{
-    DocumentEvidenceWriter, DocumentPiiGuard, VariantCueKind, VocabularyEvidenceStore, trim_whitespace_span,
+    CandidateObservation, DocumentEvidenceWriter, SyntaxTable, VariantCueKind, VocabularyEvidenceStore,
+    trim_whitespace_span,
 };
 
-use super::typed_tokens::{WireTokens, envelope_span, non_empty_fragments, wire_span_and_surface};
+use super::typed_tokens::{
+    build_wire_pii_guard, envelope_span, extract_wire_categories, extract_wire_epoch_day, extract_wire_glossary,
+    extract_wire_language, extract_wire_sentences, non_empty_fragments, trim_wire_span, wire_span_and_surface,
+    wire_syntax_table,
+};
 use crate::offsets::{OffsetMode, Offsetter};
-use crate::proto::result::pii_disposition::Disposition as WireDisposition;
-use crate::proto::result::pii_kind_ref::Kind as WirePiiKind;
+use crate::proto::result::analyze_stream_response::Outcome as StreamOutcome;
 use crate::proto::result::typed_annotation::Value as AnnValue;
-use crate::proto::result::{TypedDocumentResult, TypedLayer};
+use crate::proto::result::{TypedAnnotation, TypedDocumentResult, TypedLayer};
 use crate::proto::sink::DocumentSinkItem;
 use crate::results::document::codecs;
 
+struct WireDocContext<'a> {
+    text: &'a str,
+    offsetter: Offsetter,
+    syntax: SyntaxTable<'a>,
+    glossary_spans: Option<Vec<Span>>,
+}
+
 /// Updates `store` from an accepted `DocumentSinkItem`, preferring `item.typed`
-/// (`TypedDocumentResult`) when present and falling back to importing `item.graph`.
+/// (`TypedDocumentResult`), falling back to `item.graph`, and also ingesting
+/// `item.analyzed` (`Outcome::DocumentGraph`) forwarded from `AnalyzeStream`.
 pub(super) fn ingest_sink_item(store: &mut VocabularyEvidenceStore, item: &DocumentSinkItem) {
     if let Some(typed) = &item.typed {
         ingest_typed_document_result(store, &item.doc_id, typed);
         return;
     }
-    if !item.graph.is_empty()
-        && let Ok(graph) = DocumentGraph::from_bytes(&item.graph)
+    if !item.graph.is_empty() {
+        ingest_graph_bytes(store, &item.doc_id, &item.graph);
+        return;
+    }
+    if let Some(analyzed) = &item.analyzed
+        && let Some(StreamOutcome::DocumentGraph(dgr)) = &analyzed.outcome
+    {
+        let doc_id = if item.doc_id.is_empty() { analyzed.id.as_str() } else { item.doc_id.as_str() };
+        if let Some(typed) = &dgr.typed {
+            ingest_typed_document_result(store, doc_id, typed);
+        } else if !dgr.graph.is_empty() {
+            ingest_graph_bytes(store, doc_id, &dgr.graph);
+        }
+    }
+}
+
+fn ingest_graph_bytes(store: &mut VocabularyEvidenceStore, doc_id: &str, bytes: &[u8]) {
+    if let Ok(graph) = DocumentGraph::from_bytes(bytes)
         && let Ok(doc) = import(&graph, codecs())
     {
-        let _ = store.ingest_document(&item.doc_id, &doc);
+        let _ = store.ingest_document(doc_id, &doc);
     }
 }
 
@@ -48,127 +76,173 @@ pub(super) fn ingest_typed_document_result(
 
     let pii_guard = build_wire_pii_guard(&typed.layers, text, &offsetter);
     let lang = extract_wire_language(&typed.layers);
-    let categories = extract_wire_categories(&typed.layers);
-    let epoch_day = extract_wire_epoch_day(&typed.layers);
     let sentences = extract_wire_sentences(&typed.layers, text, &offsetter);
-    let toks = WireTokens::from_layers(&typed.layers, text, &offsetter);
-    let glossary_spans = extract_wire_glossary(&typed.layers, text, &offsetter);
-
     let mut writer = store.begin_document_writer(doc_id, text, lang.as_deref(), sentences, pii_guard);
-    writer.set_categories(categories);
-    writer.set_epoch_day(epoch_day);
+    writer.set_categories(extract_wire_categories(&typed.layers));
+    writer.set_epoch_day(extract_wire_epoch_day(&typed.layers));
+
+    let ctx = WireDocContext {
+        text,
+        syntax: wire_syntax_table(&typed.layers, text, &offsetter),
+        glossary_spans: extract_wire_glossary(&typed.layers, text, &offsetter),
+        offsetter,
+    };
 
     for layer in &typed.layers {
         match layer.id.as_str() {
-            "turbo:keywords" => {
-                for ann in &layer.annotations {
-                    let Some(AnnValue::Keyword(kw)) = &ann.value else { continue };
-                    let Some(frags) = non_empty_fragments(&ann.spans, text, &offsetter) else { continue };
-                    let raw_env = Span::new(frags[0].start, frags[frags.len() - 1].end);
-                    if !toks.is_clean_nominal(raw_env) {
-                        continue;
-                    }
-                    let Some((sp, surf)) = wire_span_and_surface(&ann.spans, text, &offsetter, &toks) else {
-                        continue;
-                    };
-                    let yake = kw.algorithm.eq_ignore_ascii_case("yake").then_some(kw.score);
-                    let tr = kw.algorithm.eq_ignore_ascii_case("textrank").then_some(kw.score);
-                    let (lp, heads) =
-                        if frags.len() == 1 { toks.lemma_and_heads(text, sp) } else { (None, Vec::new()) };
-                    writer.record_candidate(
-                        sp,
-                        &surf,
-                        None,
-                        false,
-                        yake,
-                        tr,
-                        is_miss(&glossary_spans, sp),
-                        lp.as_ref().map(|(l, p)| (l.as_str(), p.as_str())),
-                        &heads,
-                    );
-                }
-            }
-            "turbo:entities" => {
-                for ann in &layer.annotations {
-                    let Some(AnnValue::Entity(ent)) = &ann.value else { continue };
-                    let Some(frags) = non_empty_fragments(&ann.spans, text, &offsetter) else { continue };
-                    let Some((sp, surf)) = wire_span_and_surface(&ann.spans, text, &offsetter, &toks) else {
-                        continue;
-                    };
-                    let score = ann.probability.unwrap_or(0.85);
-                    let (lp, heads) =
-                        if frags.len() == 1 { toks.lemma_and_heads(text, sp) } else { (None, Vec::new()) };
-                    writer.record_candidate(
-                        sp,
-                        &surf,
-                        Some((&ent.kind, score)),
-                        false,
-                        None,
-                        None,
-                        is_miss(&glossary_spans, sp),
-                        lp.as_ref().map(|(l, p)| (l.as_str(), p.as_str())),
-                        &heads,
-                    );
-                }
-            }
-            "turbo:phrase-chunks" | "turbo:phrases" => {
-                for ann in &layer.annotations {
-                    let is_np = match &ann.value {
-                        Some(AnnValue::PhraseChunk(pc)) => pc.kind == "NP",
-                        Some(AnnValue::Phrase(ph)) => ph.kind == "NP",
-                        _ => false,
-                    };
-                    if !is_np {
-                        continue;
-                    }
-                    let Some(frags) = non_empty_fragments(&ann.spans, text, &offsetter) else { continue };
-                    let raw_env = Span::new(frags[0].start, frags[frags.len() - 1].end);
-                    if !toks.is_clean_nominal(raw_env) {
-                        continue;
-                    }
-                    let Some((sp, surf)) = wire_span_and_surface(&ann.spans, text, &offsetter, &toks) else {
-                        continue;
-                    };
-                    let (lp, heads) =
-                        if frags.len() == 1 { toks.lemma_and_heads(text, sp) } else { (None, Vec::new()) };
-                    writer.record_candidate(
-                        sp,
-                        &surf,
-                        None,
-                        true,
-                        None,
-                        None,
-                        is_miss(&glossary_spans, sp),
-                        lp.as_ref().map(|(l, p)| (l.as_str(), p.as_str())),
-                        &heads,
-                    );
-                }
-            }
-            "turbo:concepts" => {
-                for ann in &layer.annotations {
-                    let Some(AnnValue::ConceptTag(ct)) = &ann.value else { continue };
-                    let Some((sp, surf)) = wire_span_and_surface(&ann.spans, text, &offsetter, &toks) else {
-                        continue;
-                    };
-                    writer.record_concept_link(sp, &surf, &ct.scheme_id, &ct.concept_iri, ct.score);
-                }
-            }
+            "turbo:keywords" => ingest_wire_keywords(&mut writer, &ctx, &layer.annotations),
+            "turbo:entities" => ingest_wire_entities(&mut writer, &ctx, &layer.annotations),
+            "turbo:phrase-chunks" | "turbo:phrases" => ingest_wire_phrases(&mut writer, &ctx, &layer.annotations),
+            "turbo:concepts" => ingest_wire_concept_tags(&mut writer, &ctx, &layer.annotations),
             _ => {}
         }
     }
 
-    ingest_wire_links_coref_and_relations(&mut writer, &typed.layers, text, &offsetter, &toks);
-    toks.emit_copulas_and_appos(&mut writer, text);
+    ingest_wire_links_coref_and_relations(&mut writer, &typed.layers, &ctx);
+    ctx.syntax.emit_copulas_and_appositions(&mut writer, ctx.text);
+}
+
+fn ingest_wire_keywords(
+    writer: &mut DocumentEvidenceWriter<'_>,
+    ctx: &WireDocContext<'_>,
+    annotations: &[TypedAnnotation],
+) {
+    for ann in annotations {
+        let Some(AnnValue::Keyword(kw)) = &ann.value else { continue };
+        let Some(frags) = non_empty_fragments(&ann.spans, ctx.text, &ctx.offsetter) else { continue };
+        let raw_env = Span::new(frags[0].start, frags[frags.len() - 1].end);
+        if !ctx.syntax.is_clean_nominal_span(raw_env) {
+            continue;
+        }
+        let Some((sp, surf)) = wire_span_and_surface(&ann.spans, ctx.text, &ctx.offsetter, &ctx.syntax) else {
+            continue;
+        };
+        let (lp, heads) =
+            if frags.len() == 1 { ctx.syntax.analyze_candidate_span(ctx.text, sp) } else { (None, Vec::new()) };
+        writer.record_candidate(&CandidateObservation {
+            span: sp,
+            surface: &surf,
+            entity_kind: None,
+            is_noun_chunk: false,
+            yake_score: kw.algorithm.eq_ignore_ascii_case("yake").then_some(kw.score),
+            textrank_score: kw.algorithm.eq_ignore_ascii_case("textrank").then_some(kw.score),
+            is_glossary_miss: is_miss(&ctx.glossary_spans, sp),
+            lemma_pos: lp.as_ref().map(|(l, p)| (l.as_str(), p.as_str())),
+            compound_heads: &heads,
+        });
+    }
+}
+
+fn ingest_wire_entities(
+    writer: &mut DocumentEvidenceWriter<'_>,
+    ctx: &WireDocContext<'_>,
+    annotations: &[TypedAnnotation],
+) {
+    for ann in annotations {
+        let Some(AnnValue::Entity(ent)) = &ann.value else { continue };
+        let Some(frags) = non_empty_fragments(&ann.spans, ctx.text, &ctx.offsetter) else { continue };
+        let Some((sp, surf)) = wire_span_and_surface(&ann.spans, ctx.text, &ctx.offsetter, &ctx.syntax) else {
+            continue;
+        };
+        let (lp, heads) =
+            if frags.len() == 1 { ctx.syntax.analyze_candidate_span(ctx.text, sp) } else { (None, Vec::new()) };
+        writer.record_candidate(&CandidateObservation {
+            span: sp,
+            surface: &surf,
+            entity_kind: Some((&ent.kind, ann.probability.unwrap_or(0.85))),
+            is_noun_chunk: false,
+            yake_score: None,
+            textrank_score: None,
+            is_glossary_miss: is_miss(&ctx.glossary_spans, sp),
+            lemma_pos: lp.as_ref().map(|(l, p)| (l.as_str(), p.as_str())),
+            compound_heads: &heads,
+        });
+    }
+}
+
+fn ingest_wire_phrases(
+    writer: &mut DocumentEvidenceWriter<'_>,
+    ctx: &WireDocContext<'_>,
+    annotations: &[TypedAnnotation],
+) {
+    for ann in annotations {
+        let is_np = match &ann.value {
+            Some(AnnValue::PhraseChunk(pc)) => pc.kind == "NP",
+            Some(AnnValue::Phrase(ph)) => ph.kind == "NP",
+            _ => false,
+        };
+        if !is_np {
+            continue;
+        }
+        let Some(frags) = non_empty_fragments(&ann.spans, ctx.text, &ctx.offsetter) else { continue };
+        let raw_env = Span::new(frags[0].start, frags[frags.len() - 1].end);
+        if !ctx.syntax.is_clean_nominal_span(raw_env) {
+            continue;
+        }
+        let Some((sp, surf)) = wire_span_and_surface(&ann.spans, ctx.text, &ctx.offsetter, &ctx.syntax) else {
+            continue;
+        };
+        let (lp, heads) =
+            if frags.len() == 1 { ctx.syntax.analyze_candidate_span(ctx.text, sp) } else { (None, Vec::new()) };
+        writer.record_candidate(&CandidateObservation {
+            span: sp,
+            surface: &surf,
+            entity_kind: None,
+            is_noun_chunk: true,
+            yake_score: None,
+            textrank_score: None,
+            is_glossary_miss: is_miss(&ctx.glossary_spans, sp),
+            lemma_pos: lp.as_ref().map(|(l, p)| (l.as_str(), p.as_str())),
+            compound_heads: &heads,
+        });
+    }
+}
+
+fn ingest_wire_concept_tags(
+    writer: &mut DocumentEvidenceWriter<'_>,
+    ctx: &WireDocContext<'_>,
+    annotations: &[TypedAnnotation],
+) {
+    for ann in annotations {
+        let Some(AnnValue::ConceptTag(ct)) = &ann.value else { continue };
+        let Some((sp, surf)) = wire_span_and_surface(&ann.spans, ctx.text, &ctx.offsetter, &ctx.syntax) else {
+            continue;
+        };
+        writer.record_concept_link(sp, &surf, &ct.scheme_id, &ct.concept_iri, ct.score);
+    }
 }
 
 fn ingest_wire_links_coref_and_relations(
     writer: &mut DocumentEvidenceWriter<'_>,
     layers: &[TypedLayer],
-    text: &str,
-    offsetter: &Offsetter,
-    toks: &WireTokens,
+    ctx: &WireDocContext<'_>,
 ) {
-    let ent_rows: Vec<Option<(Span, String)>> = layers
+    let ent_rows = collect_entity_rows(layers, ctx.text, &ctx.offsetter);
+    let abbrev_spans = collect_abbrev_spans(layers, ctx.text, &ctx.offsetter);
+
+    for layer in layers.iter().filter(|l| l.instance.is_empty()) {
+        match layer.id.as_str() {
+            "turbo:linked_entities" => ingest_linked_entities(writer, ctx, &ent_rows, &layer.annotations),
+            id if id.starts_with("turbo:edges") && id.contains("turbo:abbreviations") => {
+                ingest_abbrev_edges(writer, &abbrev_spans, &layer.annotations);
+            }
+            id if id.starts_with("turbo:edges") && id.contains("turbo:entities") => {
+                ingest_entity_edges(writer, ctx, &ent_rows, &layer.annotations);
+            }
+            "turbo:relations" => ingest_typed_relations(writer, ctx, &ent_rows, &layer.annotations),
+            id if id.starts_with("turbo:groups") && id.contains("turbo:mentions") => {
+                ingest_mention_groups(writer, layers, ctx, &layer.annotations);
+            }
+            id if id.starts_with("turbo:groups") && id.contains("turbo:entities") => {
+                ingest_entity_groups(writer, ctx.text, &ent_rows, &layer.annotations);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn collect_entity_rows(layers: &[TypedLayer], text: &str, offsetter: &Offsetter) -> Vec<Option<(Span, String)>> {
+    layers
         .iter()
         .find(|l| l.id == "turbo:entities" && l.instance.is_empty())
         .map(|el| {
@@ -184,116 +258,149 @@ fn ingest_wire_links_coref_and_relations(
                 })
                 .collect()
         })
-        .unwrap_or_default();
+        .unwrap_or_default()
+}
 
-    let abbrev_spans: Vec<Option<(Span, &str)>> = layers
+fn collect_abbrev_spans<'a>(
+    layers: &[TypedLayer],
+    text: &'a str,
+    offsetter: &Offsetter,
+) -> Vec<Option<(Span, &'a str)>> {
+    layers
         .iter()
         .find(|l| l.id == "turbo:abbreviations" && l.instance.is_empty())
         .map(|al| {
             al.annotations
                 .iter()
-                .map(|a| {
-                    let sp = envelope_span(&a.spans, text, offsetter)?;
-                    trim_whitespace_span(text, sp)
-                })
+                .map(|a| trim_whitespace_span(text, envelope_span(&a.spans, text, offsetter)?))
                 .collect()
         })
-        .unwrap_or_default();
+        .unwrap_or_default()
+}
 
-    for layer in layers {
-        if !layer.instance.is_empty() {
-            continue;
+fn ingest_linked_entities(
+    writer: &mut DocumentEvidenceWriter<'_>,
+    ctx: &WireDocContext<'_>,
+    ent_rows: &[Option<(Span, String)>],
+    annotations: &[TypedAnnotation],
+) {
+    for ann in annotations {
+        if let Some(AnnValue::LinkedEntity(le)) = &ann.value
+            && let Some(kb_id) = &le.kb_id
+            && let Some(Some((sp, _))) = ent_rows.get(le.entity_index as usize)
+        {
+            let (sp, surf) = trim_wire_span(&ctx.syntax, ctx.text, *sp);
+            if !surf.is_empty() {
+                writer.record_concept_link(sp, surf, &le.provider_id, kb_id, le.score);
+            }
         }
-        match layer.id.as_str() {
-            "turbo:linked_entities" => {
-                for ann in &layer.annotations {
-                    if let Some(AnnValue::LinkedEntity(le)) = &ann.value
-                        && let Some(kb_id) = &le.kb_id
-                        && let Some(Some((sp, _))) = ent_rows.get(le.entity_index as usize)
-                    {
-                        let (sp, surf) = toks.trim_det_span(text, *sp);
-                        if !surf.is_empty() {
-                            writer.record_concept_link(sp, surf, &le.provider_id, kb_id, le.score);
-                        }
-                    }
+    }
+}
+
+fn ingest_abbrev_edges(
+    writer: &mut DocumentEvidenceWriter<'_>,
+    abbrev_spans: &[Option<(Span, &str)>],
+    annotations: &[TypedAnnotation],
+) {
+    for ann in annotations {
+        if let Some(AnnValue::Edge(ed)) = &ann.value
+            && let (Some(Some(short)), Some(Some(long))) =
+                (abbrev_spans.get(ed.from_index as usize), abbrev_spans.get(ed.to_index as usize))
+        {
+            writer.record_variant_pair(*long, *short, VariantCueKind::Abbreviation);
+        }
+    }
+}
+
+fn ingest_entity_edges(
+    writer: &mut DocumentEvidenceWriter<'_>,
+    ctx: &WireDocContext<'_>,
+    ent_rows: &[Option<(Span, String)>],
+    annotations: &[TypedAnnotation],
+) {
+    for ann in annotations {
+        if let Some(AnnValue::Edge(ed)) = &ann.value
+            && let (Some(Some((s_sp, s_k))), Some(Some((o_sp, o_k)))) =
+                (ent_rows.get(ed.from_index as usize), ent_rows.get(ed.to_index as usize))
+        {
+            let (s_sp, s_txt) = trim_wire_span(&ctx.syntax, ctx.text, *s_sp);
+            let (o_sp, o_txt) = trim_wire_span(&ctx.syntax, ctx.text, *o_sp);
+            if !s_txt.is_empty() && !o_txt.is_empty() {
+                writer.record_relation((s_sp, s_txt, s_k), (o_sp, o_txt, o_k), &ed.kind, ed.score);
+            }
+        }
+    }
+}
+
+fn ingest_typed_relations(
+    writer: &mut DocumentEvidenceWriter<'_>,
+    ctx: &WireDocContext<'_>,
+    ent_rows: &[Option<(Span, String)>],
+    annotations: &[TypedAnnotation],
+) {
+    for ann in annotations {
+        if let Some(AnnValue::Relation(rel)) = &ann.value
+            && let (Some(Some((s_sp, s_k))), Some(Some((o_sp, o_k)))) =
+                (ent_rows.get(rel.subject_entity as usize), ent_rows.get(rel.object_entity as usize))
+        {
+            let (s_sp, s_txt) = trim_wire_span(&ctx.syntax, ctx.text, *s_sp);
+            let (o_sp, o_txt) = trim_wire_span(&ctx.syntax, ctx.text, *o_sp);
+            if !s_txt.is_empty() && !o_txt.is_empty() {
+                writer.record_relation(
+                    (s_sp, s_txt, s_k),
+                    (o_sp, o_txt, o_k),
+                    &rel.kind,
+                    ann.probability.unwrap_or(0.85),
+                );
+            }
+        }
+    }
+}
+
+fn ingest_mention_groups(
+    writer: &mut DocumentEvidenceWriter<'_>,
+    layers: &[TypedLayer],
+    ctx: &WireDocContext<'_>,
+    annotations: &[TypedAnnotation],
+) {
+    let mention_spans = collect_mention_spans(layers, ctx.text, &ctx.offsetter);
+    for ann in annotations {
+        let indices: &[u32] = match &ann.value {
+            Some(AnnValue::Group(gr)) => &gr.members,
+            Some(AnnValue::CorefChain(cc)) => &cc.mention_indices,
+            _ => continue,
+        };
+        let valid: Vec<(Span, &str)> =
+            indices.iter().filter_map(|&m| mention_spans.get(m as usize).copied().flatten()).collect();
+        if let Some(&anchor) = valid.first() {
+            for &other in &valid[1..] {
+                writer.record_variant_pair(anchor, other, VariantCueKind::CorefChain);
+            }
+        }
+    }
+}
+
+fn ingest_entity_groups(
+    writer: &mut DocumentEvidenceWriter<'_>,
+    text: &str,
+    ent_rows: &[Option<(Span, String)>],
+    annotations: &[TypedAnnotation],
+) {
+    for ann in annotations {
+        if let Some(AnnValue::Group(gr)) = &ann.value {
+            let valid: Vec<(Span, &str)> = gr
+                .members
+                .iter()
+                .filter_map(|&m| {
+                    let (sp, _) = ent_rows.get(m as usize)?.as_ref()?;
+                    trim_whitespace_span(text, *sp)
+                })
+                .collect();
+            if let Some(&anchor) = valid.first() {
+                for &other in &valid[1..] {
+                    writer.record_variant_pair(anchor, other, VariantCueKind::CorefChain);
                 }
             }
-            id if id.starts_with("turbo:edges") && id.contains("turbo:abbreviations") => {
-                for ann in &layer.annotations {
-                    if let Some(AnnValue::Edge(ed)) = &ann.value
-                        && let (Some(Some(short)), Some(Some(long))) =
-                            (abbrev_spans.get(ed.from_index as usize), abbrev_spans.get(ed.to_index as usize))
-                    {
-                        writer.record_variant_pair(*long, *short, VariantCueKind::Abbreviation);
-                    }
-                }
-            }
-            id if id.starts_with("turbo:edges") && id.contains("turbo:entities") => {
-                for ann in &layer.annotations {
-                    if let Some(AnnValue::Edge(ed)) = &ann.value
-                        && let (Some(Some((s_sp, s_k))), Some(Some((o_sp, o_k)))) =
-                            (ent_rows.get(ed.from_index as usize), ent_rows.get(ed.to_index as usize))
-                    {
-                        let (s_sp, s_txt) = toks.trim_det_span(text, *s_sp);
-                        let (o_sp, o_txt) = toks.trim_det_span(text, *o_sp);
-                        if !s_txt.is_empty() && !o_txt.is_empty() {
-                            writer.record_relation((s_sp, s_txt, s_k), (o_sp, o_txt, o_k), &ed.kind, ed.score);
-                        }
-                    }
-                }
-            }
-            "turbo:relations" => {
-                for ann in &layer.annotations {
-                    if let Some(AnnValue::Relation(rel)) = &ann.value
-                        && let (Some(Some((s_sp, s_k))), Some(Some((o_sp, o_k)))) =
-                            (ent_rows.get(rel.subject_entity as usize), ent_rows.get(rel.object_entity as usize))
-                    {
-                        let (s_sp, s_txt) = toks.trim_det_span(text, *s_sp);
-                        let (o_sp, o_txt) = toks.trim_det_span(text, *o_sp);
-                        let score = ann.probability.unwrap_or(0.85);
-                        if !s_txt.is_empty() && !o_txt.is_empty() {
-                            writer.record_relation((s_sp, s_txt, s_k), (o_sp, o_txt, o_k), &rel.kind, score);
-                        }
-                    }
-                }
-            }
-            id if id.starts_with("turbo:groups") && id.contains("turbo:mentions") => {
-                let mention_spans = collect_mention_spans(layers, text, offsetter);
-                for ann in &layer.annotations {
-                    let indices: &[u32] = match &ann.value {
-                        Some(AnnValue::Group(gr)) => &gr.members,
-                        Some(AnnValue::CorefChain(cc)) => &cc.mention_indices,
-                        _ => continue,
-                    };
-                    let valid: Vec<(Span, &str)> =
-                        indices.iter().filter_map(|&m| mention_spans.get(m as usize).copied().flatten()).collect();
-                    if let Some(&anchor) = valid.first() {
-                        for &other in &valid[1..] {
-                            writer.record_variant_pair(anchor, other, VariantCueKind::CorefChain);
-                        }
-                    }
-                }
-            }
-            id if id.starts_with("turbo:groups") && id.contains("turbo:entities") => {
-                for ann in &layer.annotations {
-                    if let Some(AnnValue::Group(gr)) = &ann.value {
-                        let valid: Vec<(Span, &str)> = gr
-                            .members
-                            .iter()
-                            .filter_map(|&m| {
-                                let (sp, _) = ent_rows.get(m as usize)?.as_ref()?;
-                                trim_whitespace_span(text, *sp)
-                            })
-                            .collect();
-                        if let Some(&anchor) = valid.first() {
-                            for &other in &valid[1..] {
-                                writer.record_variant_pair(anchor, other, VariantCueKind::CorefChain);
-                            }
-                        }
-                    }
-                }
-            }
-            _ => {}
         }
     }
 }
@@ -313,89 +420,9 @@ fn collect_mention_spans<'a>(
             if matches!(cm.kind.as_str(), "pronominal" | "demonstrative") {
                 return None;
             }
-            let sp = envelope_span(&ann.spans, text, offsetter)?;
-            trim_whitespace_span(text, sp)
+            trim_whitespace_span(text, envelope_span(&ann.spans, text, offsetter)?)
         })
         .collect()
-}
-
-fn build_wire_pii_guard(layers: &[TypedLayer], text: &str, offsetter: &Offsetter) -> DocumentPiiGuard {
-    let mut allowed = Vec::new();
-    for layer in layers.iter().filter(|l| l.id == "turbo:pii-candidates") {
-        for ann in &layer.annotations {
-            if let Some(AnnValue::PiiCandidate(cand)) = &ann.value
-                && cand
-                    .disposition
-                    .as_ref()
-                    .is_some_and(|d| matches!(d.disposition, Some(WireDisposition::AllowedByRule(_))))
-                && let Some(sp) = envelope_span(&ann.spans, text, offsetter)
-                && let Some(kname) = resolve_wire_pii_kind(cand.kind.as_ref(), &layer.custom_pii_kinds)
-            {
-                allowed.push((sp, kname));
-            }
-        }
-    }
-    let mut mentions = Vec::new();
-    for layer in layers.iter().filter(|l| l.id == "turbo:pii") {
-        for ann in &layer.annotations {
-            if let Some(AnnValue::Pii(m)) = &ann.value
-                && let Some(sp) = envelope_span(&ann.spans, text, offsetter)
-                && let Some(kname) = resolve_wire_pii_kind(m.kind_ref.as_ref(), &layer.custom_pii_kinds)
-            {
-                mentions.push((sp, kname));
-            }
-        }
-    }
-    DocumentPiiGuard::from_raw_spans(&mentions, &allowed)
-}
-
-fn resolve_wire_pii_kind(kref: Option<&crate::proto::result::PiiKindRef>, custom: &[String]) -> Option<String> {
-    match kref?.kind.as_ref()? {
-        WirePiiKind::Builtin(id) => PiiKind::from_id(*id as u16).and_then(PiiKind::builtin_name).map(str::to_owned),
-        WirePiiKind::Custom(idx) => custom.get(*idx as usize).cloned(),
-    }
-}
-
-fn extract_wire_language(layers: &[TypedLayer]) -> Option<String> {
-    let layer = layers.iter().find(|l| l.id == "turbo:language")?;
-    layer.annotations.iter().find_map(|a| match &a.value {
-        Some(AnnValue::Language(l)) => Some(l.code.clone()),
-        _ => None,
-    })
-}
-
-fn extract_wire_categories(layers: &[TypedLayer]) -> Vec<(String, f64)> {
-    let Some(layer) = layers.iter().find(|l| l.id == "turbo:categories" && l.anchor_layer.is_none()) else {
-        return Vec::new();
-    };
-    let Some(AnnValue::Category(cat)) = layer.annotations.first().and_then(|a| a.value.as_ref()) else {
-        return Vec::new();
-    };
-    cat.selected
-        .iter()
-        .map(|sel| {
-            let sc = cat.scores.iter().find(|s| &s.label == sel).map_or(1.0, |s| s.score);
-            (sel.clone(), sc)
-        })
-        .collect()
-}
-
-fn extract_wire_epoch_day(layers: &[TypedLayer]) -> Option<i64> {
-    let layer = layers.iter().find(|l| l.id == "turbo:document-date")?;
-    layer.annotations.iter().find_map(|ann| match &ann.value {
-        Some(AnnValue::DocumentDate(dd)) => Date::new(dd.year, dd.month as u8, dd.day as u8).map(Date::epoch_day),
-        _ => None,
-    })
-}
-
-fn extract_wire_sentences(layers: &[TypedLayer], text: &str, offsetter: &Offsetter) -> Vec<Span> {
-    let Some(layer) = layers.iter().find(|l| l.id == "turbo:sentences") else { return Vec::new() };
-    layer.annotations.iter().filter_map(|a| envelope_span(&a.spans, text, offsetter)).collect()
-}
-
-fn extract_wire_glossary(layers: &[TypedLayer], text: &str, offsetter: &Offsetter) -> Option<Vec<Span>> {
-    let layer = layers.iter().find(|l| l.id == "turbo:glossary-terms")?;
-    Some(layer.annotations.iter().filter_map(|a| envelope_span(&a.spans, text, offsetter)).collect())
 }
 
 fn is_miss(glossary: &Option<Vec<Span>>, sp: Span) -> bool {

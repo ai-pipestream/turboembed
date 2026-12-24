@@ -1,66 +1,113 @@
-//! Extraction of POS/lemma morphology, dependency compound heads, copula
-//! patterns (`X is a Y`), and syntactic appositions from [`Document`].
+//! Shared token/word syntax view (`SyntaxTable`) for POS/lemma morphology,
+//! interior finite-verb filtering, determiner trimming, dependency compound
+//! heads, copula patterns (`X is a Y`), and syntactic appositions across both
+//! in-memory [`Document`]s and wire `TypedDocumentResult` projections.
+
+use std::borrow::Cow;
 
 use turbo_analysis::{Document, Ix, Key, Layer, Span, ViewId};
 use turbo_analysis_layers::{
     Dependencies, Lemmas, PosTags, Terms, Tokens, WordDependencies, WordLemmas, WordPosTags, Words,
 };
 
+use super::extract_doc::DocIngestContext;
 use super::extract_relations::{
     extract_abbreviations, extract_coreference_variants, extract_relation_edges, record_symmetric_variant,
 };
-use super::pii_filter::{DocumentPiiGuard, PiiFilterConfig, SpanPiiVerdict};
+use super::pii_filter::SpanPiiVerdict;
 use super::store::{VocabularyEvidenceStore, push_broader_cue};
-use super::types::{BroaderCueKind, EvidencePointer, VariantCueKind};
+use super::types::{BroaderCueKind, EvidencePointer, VariantCueKind, trim_determiner_span, trim_whitespace_span};
+use super::writer::DocumentEvidenceWriter;
+
+/// Raw token or word syntax columns used to build a [`SyntaxTable`] from wire projections.
+#[derive(Clone, Debug)]
+pub struct RawSyntaxColumns<'a> {
+    /// Non-empty token or word byte spans in document order.
+    pub spans: Vec<Span>,
+    /// Token or word surface slices aligned 1-to-1 with `spans`.
+    pub forms: Vec<&'a str>,
+    /// POS tags aligned 1-to-1 with `spans` (empty strings when unavailable).
+    pub pos: Vec<&'a str>,
+    /// Lemmas aligned 1-to-1 with `spans` (empty strings when unavailable).
+    pub lemmas: Vec<Cow<'a, str>>,
+    /// Dependency head token index in `0..spans.len()` aligned 1-to-1 with `spans`.
+    pub heads: Vec<Option<usize>>,
+    /// Universal Dependencies relation labels aligned 1-to-1 with `spans`.
+    pub rels: Vec<&'a str>,
+    /// Whether a POS layer populated `pos`.
+    pub has_pos: bool,
+    /// Whether an explicit lemma or stemmed-term layer populated `lemmas`.
+    pub has_lemmas: bool,
+    /// Whether a dependency layer populated `heads` and `rels`.
+    pub has_deps: bool,
+    /// Whether to synthesize simple plural nominal lemmas when `!has_lemmas && has_pos`.
+    pub synthesize_word_lemmas: bool,
+}
 
 /// Flattened token/word view over one document for fast span-to-syntax queries.
-pub(super) struct SyntaxTable<'a> {
-    pub(super) spans: Vec<Span>,
-    pub(super) forms: Vec<&'a str>,
-    pub(super) pos: Vec<&'a str>,
-    pub(super) lemmas: Vec<String>,
-    pub(super) heads: Vec<Option<usize>>,
-    pub(super) rels: Vec<&'a str>,
-    pub(super) has_pos: bool,
-    pub(super) has_lemmas: bool,
-    pub(super) has_deps: bool,
+#[derive(Clone, Debug)]
+pub struct SyntaxTable<'a> {
+    spans: Vec<Span>,
+    forms: Vec<&'a str>,
+    pos: Vec<&'a str>,
+    lemmas: Vec<Cow<'a, str>>,
+    heads: Vec<Option<usize>>,
+    rels: Vec<&'a str>,
+    has_pos: bool,
+    has_lemmas: bool,
+    has_deps: bool,
 }
 
 impl<'a> SyntaxTable<'a> {
-    pub(super) fn from_document(doc: &'a Document, view_id: ViewId, text: &'a str) -> Self {
+    /// Extracts token or word syntax columns from an in-memory [`Document`].
+    pub fn from_document(doc: &'a Document, view_id: ViewId, text: &'a str) -> Self {
         let Some(tokens) = doc.get_key(&Key::<Tokens>::DEFAULT).filter(|t| t.spans.view() == view_id) else {
             return Self::empty();
         };
         if let Some(words) = doc.get_key(&Key::<Words>::DEFAULT)
             && let Some(wpos) = doc.get_key(&Key::<WordPosTags>::DEFAULT).filter(|p| p.len() == words.len())
         {
-            let n = words.len();
-            let spans: Vec<Span> = (0..n).map(|i| words.token_span(Ix::new(i as u32), tokens)).collect();
-            let forms: Vec<&str> = (0..n).map(|i| words.form(Ix::new(i as u32), text, tokens)).collect();
-            let pos: Vec<&str> = wpos.tags.iter().map(|&t| wpos.tagset.label(t)).collect();
-            let wlemmas = doc.get_key(&Key::<WordLemmas>::DEFAULT).filter(|l| l.len() == n);
-            let lemmas: Vec<String> = (0..n)
-                .map(|i| {
-                    wlemmas.map(|l| l.lemma.get(i).to_owned()).unwrap_or_else(|| simple_nominal_lemma(forms[i], pos[i]))
-                })
-                .collect();
-            let wdeps = doc.get_key(&Key::<WordDependencies>::DEFAULT).filter(|d| d.len() == n);
-            let heads = wdeps.map_or_else(|| vec![None; n], |d| d.head.iter().map(|h| h.map(Ix::get)).collect());
-            let rels =
-                wdeps.map_or_else(|| vec![""; n], |d| d.relation.iter().map(|&r| d.relations.label(r)).collect());
-            return Self {
-                spans,
-                forms,
-                pos,
-                lemmas,
-                heads,
-                rels,
-                has_pos: true,
-                has_lemmas: wlemmas.is_some(),
-                has_deps: wdeps.is_some(),
-            };
+            return Self::from_word_layers(doc, tokens, words, wpos, text);
         }
+        Self::from_token_layers(doc, tokens, text)
+    }
 
+    fn from_word_layers(
+        doc: &'a Document,
+        tokens: &'a Tokens,
+        words: &'a Words,
+        wpos: &'a WordPosTags,
+        text: &'a str,
+    ) -> Self {
+        let n = words.len();
+        let spans: Vec<Span> = (0..n).map(|i| words.token_span(Ix::new(i as u32), tokens)).collect();
+        let forms: Vec<&str> = (0..n).map(|i| words.form(Ix::new(i as u32), text, tokens)).collect();
+        let pos: Vec<&str> = wpos.tags.iter().map(|&t| wpos.tagset.label(t)).collect();
+        let wlemmas = doc.get_key(&Key::<WordLemmas>::DEFAULT).filter(|l| l.len() == n);
+        let lemmas: Vec<Cow<'a, str>> = (0..n)
+            .map(|i| {
+                wlemmas
+                    .map(|l| Cow::Borrowed(l.lemma.get(i)))
+                    .unwrap_or_else(|| Cow::Owned(simple_nominal_lemma(forms[i], pos[i])))
+            })
+            .collect();
+        let wdeps = doc.get_key(&Key::<WordDependencies>::DEFAULT).filter(|d| d.len() == n);
+        let heads = wdeps.map_or_else(|| vec![None; n], |d| d.head.iter().map(|h| h.map(Ix::get)).collect());
+        let rels = wdeps.map_or_else(|| vec![""; n], |d| d.relation.iter().map(|&r| d.relations.label(r)).collect());
+        Self {
+            spans,
+            forms,
+            pos,
+            lemmas,
+            heads,
+            rels,
+            has_pos: true,
+            has_lemmas: wlemmas.is_some(),
+            has_deps: wdeps.is_some(),
+        }
+    }
+
+    fn from_token_layers(doc: &'a Document, tokens: &'a Tokens, text: &'a str) -> Self {
         let n = tokens.len();
         let spans: Vec<Span> = (0..n).map(|i| tokens.spans.get(Ix::new(i as u32))).collect();
         let forms: Vec<&str> = spans.iter().map(|sp| text.get(sp.range()).unwrap_or("")).collect();
@@ -72,14 +119,14 @@ impl<'a> SyntaxTable<'a> {
         let lemmas_layer = doc.get_key(&Key::<Lemmas>::DEFAULT).filter(|l| l.len() == n);
         let terms_layer = doc.get_key(&Key::<Terms>::DEFAULT).filter(|t| t.len() == n);
         let has_lemmas = lemmas_layer.is_some() || terms_layer.is_some_and(|t| t.lemma.is_some());
-        let lemmas: Vec<String> = (0..n)
+        let lemmas: Vec<Cow<'a, str>> = (0..n)
             .map(|i| {
                 if let Some(l) = lemmas_layer {
-                    l.lemma.get(i).to_owned()
+                    Cow::Borrowed(l.lemma.get(i))
                 } else if let Some(l) = terms_layer.and_then(|t| t.get(Ix::new(i as u32)).lemma) {
-                    l.to_owned()
+                    Cow::Borrowed(l)
                 } else {
-                    forms[i].to_owned()
+                    Cow::Borrowed(forms[i])
                 }
             })
             .collect();
@@ -99,6 +146,32 @@ impl<'a> SyntaxTable<'a> {
         }
     }
 
+    /// Builds a [`SyntaxTable`] from pre-projected wire token or word columns.
+    pub fn from_raw_columns(mut cols: RawSyntaxColumns<'a>) -> Self {
+        if cols.synthesize_word_lemmas && !cols.has_lemmas && cols.has_pos {
+            for i in 0..cols.spans.len() {
+                cols.lemmas[i] = Cow::Owned(simple_nominal_lemma(cols.forms[i], cols.pos[i]));
+            }
+        } else if !cols.has_lemmas {
+            for i in 0..cols.spans.len() {
+                if cols.lemmas[i].is_empty() {
+                    cols.lemmas[i] = Cow::Borrowed(cols.forms[i]);
+                }
+            }
+        }
+        Self {
+            spans: cols.spans,
+            forms: cols.forms,
+            pos: cols.pos,
+            lemmas: cols.lemmas,
+            heads: cols.heads,
+            rels: cols.rels,
+            has_pos: cols.has_pos,
+            has_lemmas: cols.has_lemmas,
+            has_deps: cols.has_deps,
+        }
+    }
+
     fn empty() -> Self {
         Self {
             spans: Vec::new(),
@@ -113,7 +186,8 @@ impl<'a> SyntaxTable<'a> {
         }
     }
 
-    pub(super) fn range_for_span(&self, span: Span) -> Option<(usize, usize)> {
+    /// Maps a byte `span` to its overlapping `[lo, hi)` token index range.
+    pub fn range_for_span(&self, span: Span) -> Option<(usize, usize)> {
         if self.spans.is_empty() || span.is_empty() {
             return None;
         }
@@ -122,7 +196,9 @@ impl<'a> SyntaxTable<'a> {
         (first < last && last <= self.spans.len()).then_some((first, last))
     }
 
-    pub(super) fn is_clean_nominal_span(&self, span: Span) -> bool {
+    /// Returns `true` when `span` ends on a nominal token, does not begin with a
+    /// function word or verb, and contains no interior finite clause verb.
+    pub fn is_clean_nominal_span(&self, span: Span) -> bool {
         if !self.has_pos {
             return true;
         }
@@ -134,14 +210,30 @@ impl<'a> SyntaxTable<'a> {
             && !(lo..hi).any(|i| is_clause_verb_tag(self.pos[i]))
     }
 
-    pub(super) fn trim_determiners(&self, mut lo: usize, hi: usize) -> (usize, usize) {
+    fn trim_determiners(&self, mut lo: usize, hi: usize) -> (usize, usize) {
         while lo < hi && (is_det_tag(self.pos[lo]) || is_article_word(self.forms[lo])) {
             lo += 1;
         }
         (lo, hi)
     }
 
-    pub(super) fn analyze_candidate_span(&self, text: &str, span: Span) -> (Option<(String, String)>, Vec<String>) {
+    /// Trims leading determiners and surrounding Unicode whitespace from a contiguous `span`
+    /// in `text`, returning the exact UTF-8 byte [`Span`] and `&str` slice.
+    pub fn trim_span_determiners<'b>(&self, text: &'b str, span: Span) -> Option<(Span, &'b str)> {
+        if let Some((raw_lo, hi)) = self.range_for_span(span) {
+            let (lo, hi) = self.trim_determiners(raw_lo, hi);
+            if lo < hi && lo > raw_lo {
+                let tok_span = Span::new(self.spans[lo].start, self.spans[hi - 1].end);
+                if let Some(trimmed) = trim_whitespace_span(text, tok_span) {
+                    return Some(trimmed);
+                }
+            }
+        }
+        trim_determiner_span(text, span)
+    }
+
+    /// Computes `(Option<(lemma, pos_pattern)>, compound_head_surfaces)` for `span`.
+    pub fn analyze_candidate_span(&self, text: &str, span: Span) -> (Option<(String, String)>, Vec<String>) {
         let Some((raw_lo, hi)) = self.range_for_span(span) else {
             return (None, Vec::new());
         };
@@ -171,12 +263,13 @@ impl<'a> SyntaxTable<'a> {
             if head_idx > lo && is_nominal_tag_or_unknown(self.pos[head_idx], self.has_pos) {
                 if head_idx >= lo + 2 {
                     let sub_span = Span::new(self.spans[head_idx - 1].start, self.spans[head_idx].end);
-                    if let Some(s) = text.get(sub_span.range()).map(str::trim).filter(|s| !s.is_empty()) {
+                    if let Some((_, s)) = trim_whitespace_span(text, sub_span) {
                         broader_surfaces.push(s.to_owned());
                     }
                 }
-                let head_lem = if self.has_lemmas && !self.lemmas[head_idx].trim().is_empty() {
-                    self.lemmas[head_idx].trim().to_owned()
+                let raw_h_lem = self.lemmas[head_idx].trim();
+                let head_lem = if self.has_lemmas && !raw_h_lem.is_empty() && raw_h_lem != "_" {
+                    raw_h_lem.to_owned()
                 } else {
                     self.forms[head_idx].trim().to_owned()
                 };
@@ -205,7 +298,7 @@ impl<'a> SyntaxTable<'a> {
         hi - 1
     }
 
-    fn expand_np_around(&self, text: &'a str, center: usize) -> Option<(Span, &'a str)> {
+    fn expand_np_around<'b>(&self, text: &'b str, center: usize) -> Option<(Span, &'b str)> {
         if center >= self.spans.len() {
             return None;
         }
@@ -228,87 +321,93 @@ impl<'a> SyntaxTable<'a> {
             return None;
         }
         let sp = Span::new(self.spans[lo].start, self.spans[hi - 1].end);
-        let surf = text.get(sp.range())?.trim();
-        (!surf.is_empty()).then_some((sp, surf))
+        self.trim_span_determiners(text, sp)
     }
+
+    fn walk_copulas_and_appositions<'b>(&self, text: &'b str, mut on_cue: impl FnMut(SyntaxCue<'b>)) {
+        if !self.has_deps {
+            return;
+        }
+        let n = self.spans.len();
+        for pred in 0..n {
+            let has_cop = (0..n).any(|c| self.heads[c] == Some(pred) && base_rel(self.rels[c]) == "cop");
+            if has_cop
+                && is_nominal_tag_or_unknown(self.pos[pred], self.has_pos)
+                && let Some(pred_np) = self.expand_np_around(text, pred)
+            {
+                for subj in 0..n {
+                    if self.heads[subj] == Some(pred)
+                        && matches!(base_rel(self.rels[subj]), "nsubj" | "nsubjpass")
+                        && let Some(subj_np) = self.expand_np_around(text, subj)
+                    {
+                        on_cue(SyntaxCue::Copula { subj: subj_np, pred: pred_np });
+                    }
+                }
+            }
+            if base_rel(self.rels[pred]) == "appos"
+                && let Some(head) = self.heads[pred]
+                && let (Some(a), Some(b)) = (self.expand_np_around(text, head), self.expand_np_around(text, pred))
+            {
+                on_cue(SyntaxCue::Apposition { head: a, appos: b });
+            }
+        }
+    }
+
+    /// Emits nominal copula broader cues and syntactic appositions into `writer`.
+    pub fn emit_copulas_and_appositions(&self, writer: &mut DocumentEvidenceWriter<'_>, text: &str) {
+        self.walk_copulas_and_appositions(text, |cue| match cue {
+            SyntaxCue::Copula { subj: (s_sp, s_surf), pred: (p_sp, p_surf) } => {
+                writer.record_broader_cue(s_sp, s_surf, p_sp, p_surf, BroaderCueKind::CopulaPredicate);
+            }
+            SyntaxCue::Apposition { head, appos } => {
+                writer.record_variant_pair(head, appos, VariantCueKind::Apposition);
+            }
+        });
+    }
+}
+
+enum SyntaxCue<'a> {
+    Copula { subj: (Span, &'a str), pred: (Span, &'a str) },
+    Apposition { head: (Span, &'a str), appos: (Span, &'a str) },
 }
 
 /// Extracts dependency copulas (`X is a Y`), appositions, abbreviations, coreference
 /// chains, and relation edges from `doc` into `store`.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn extract_structural_cues(
     store: &mut VocabularyEvidenceStore,
-    doc_seq: u64,
-    doc_id: &str,
+    ctx: &DocIngestContext<'_>,
     doc: &Document,
     view_id: ViewId,
-    text: &str,
-    lang: &str,
     syntax: &SyntaxTable<'_>,
-    pii_guard: &DocumentPiiGuard,
-    filter: &PiiFilterConfig,
 ) {
-    extract_dependency_copulas_and_appos(store, doc_seq, doc_id, text, lang, syntax, pii_guard, filter);
-    extract_abbreviations(store, doc_seq, doc_id, doc, view_id, text, lang, pii_guard, filter);
-    extract_coreference_variants(store, doc_seq, doc_id, doc, view_id, text, lang, pii_guard, filter);
-    extract_relation_edges(store, doc_seq, doc_id, doc, view_id, text, lang, pii_guard, filter);
+    extract_dependency_copulas_and_appos(store, ctx, syntax);
+    extract_abbreviations(store, ctx, doc, view_id);
+    extract_coreference_variants(store, ctx, doc, view_id);
+    extract_relation_edges(store, ctx, doc, view_id);
 }
 
-#[allow(clippy::too_many_arguments)]
 fn extract_dependency_copulas_and_appos(
     store: &mut VocabularyEvidenceStore,
-    doc_seq: u64,
-    doc_id: &str,
-    text: &str,
-    lang: &str,
+    ctx: &DocIngestContext<'_>,
     syntax: &SyntaxTable<'_>,
-    pii_guard: &DocumentPiiGuard,
-    filter: &PiiFilterConfig,
 ) {
-    if !syntax.has_deps {
-        return;
-    }
-    let n = syntax.spans.len();
-    for pred in 0..n {
-        let has_cop = (0..n).any(|c| syntax.heads[c] == Some(pred) && base_rel(syntax.rels[c]) == "cop");
-        if has_cop
-            && is_nominal_tag_or_unknown(syntax.pos[pred], syntax.has_pos)
-            && let Some((pred_sp, pred_surf)) = syntax.expand_np_around(text, pred)
-            && let SpanPiiVerdict::Permitted(_) = pii_guard.evaluate(pred_sp, filter)
-        {
-            for subj in 0..n {
-                if syntax.heads[subj] == Some(pred)
-                    && matches!(base_rel(syntax.rels[subj]), "nsubj" | "nsubjpass")
-                    && let Some((subj_sp, subj_surf)) = syntax.expand_np_around(text, subj)
-                    && let SpanPiiVerdict::Permitted(subj_pii) = pii_guard.evaluate(subj_sp, filter)
+    syntax.walk_copulas_and_appositions(ctx.text, |cue| match cue {
+        SyntaxCue::Copula { subj: (subj_sp, subj_surf), pred: (pred_sp, pred_surf) } => {
+            if let (SpanPiiVerdict::Permitted(subj_pii), SpanPiiVerdict::Permitted(_)) =
+                (ctx.pii_guard.evaluate(subj_sp, ctx.filter), ctx.pii_guard.evaluate(pred_sp, ctx.filter))
+            {
+                let ptr = EvidencePointer { doc_id: ctx.doc_id.to_owned(), span: subj_sp };
+                if let Some(entry) =
+                    store.touch_term(ctx.doc_seq, subj_surf, ctx.lang, Some(ptr.clone()), &subj_pii, false)
                 {
-                    let ptr = EvidencePointer { doc_id: doc_id.to_owned(), span: subj_sp };
-                    if let Some(entry) = store.touch_term(doc_seq, subj_surf, lang, Some(ptr.clone()), &subj_pii, false)
-                    {
-                        push_broader_cue(entry, pred_surf, BroaderCueKind::CopulaPredicate, ptr);
-                    }
+                    push_broader_cue(entry, pred_surf, BroaderCueKind::CopulaPredicate, ptr);
                 }
             }
         }
-
-        if base_rel(syntax.rels[pred]) == "appos"
-            && let Some(head) = syntax.heads[pred]
-            && let Some((a_sp, a_surf)) = syntax.expand_np_around(text, head)
-            && let Some((b_sp, b_surf)) = syntax.expand_np_around(text, pred)
-        {
-            record_symmetric_variant(
-                store,
-                doc_seq,
-                doc_id,
-                lang,
-                (a_sp, a_surf),
-                (b_sp, b_surf),
-                VariantCueKind::Apposition,
-                pii_guard,
-                filter,
-            );
+        SyntaxCue::Apposition { head, appos } => {
+            record_symmetric_variant(store, ctx, head, appos, VariantCueKind::Apposition);
         }
-    }
+    });
 }
 
 fn base_rel(rel: &str) -> &str {

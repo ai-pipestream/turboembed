@@ -125,6 +125,14 @@ impl TrainerConfig {
                 detail: format!("max_proposals ({}) must be in 1..={MAX_PROPOSALS_LIMIT}", self.max_proposals),
             });
         }
+        self.validate_thresholds()?;
+        if let Some(pii) = &self.pii_filter_override {
+            pii.validate()?;
+        }
+        Ok(())
+    }
+
+    fn validate_thresholds(&self) -> Result<(), TrainerError> {
         if !self.existing_link_threshold.is_finite()
             || self.existing_link_threshold <= 0.0
             || self.existing_link_threshold > 1.0
@@ -137,32 +145,16 @@ impl TrainerConfig {
                 ),
             });
         }
-        if !self.cluster_similarity_threshold.is_finite()
-            || self.cluster_similarity_threshold <= 0.0
-            || self.cluster_similarity_threshold > 1.0
-        {
-            return Err(TrainerError::InvalidConfig {
-                field: "cluster_similarity_threshold",
-                detail: format!(
-                    "cluster_similarity_threshold ({}) must be finite and in (0.0, 1.0]",
-                    self.cluster_similarity_threshold
-                ),
-            });
-        }
-        if !self.broader_similarity_threshold.is_finite()
-            || self.broader_similarity_threshold <= 0.0
-            || self.broader_similarity_threshold > 1.0
-        {
-            return Err(TrainerError::InvalidConfig {
-                field: "broader_similarity_threshold",
-                detail: format!(
-                    "broader_similarity_threshold ({}) must be finite and in (0.0, 1.0]",
-                    self.broader_similarity_threshold
-                ),
-            });
-        }
-        if let Some(pii) = &self.pii_filter_override {
-            pii.validate()?;
+        for (field, val) in [
+            ("cluster_similarity_threshold", self.cluster_similarity_threshold),
+            ("broader_similarity_threshold", self.broader_similarity_threshold),
+        ] {
+            if !val.is_finite() || val <= 0.0 || val > 1.0 {
+                return Err(TrainerError::InvalidConfig {
+                    field,
+                    detail: format!("{field} ({val}) must be finite and in (0.0, 1.0]"),
+                });
+            }
         }
         Ok(())
     }

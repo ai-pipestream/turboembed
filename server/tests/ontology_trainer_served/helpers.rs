@@ -2,7 +2,12 @@
 
 use std::path::{Path, PathBuf};
 
+use tokio::sync::Mutex;
 use tokio_stream::StreamExt as _;
+
+/// Serializes served tests within this binary so 6 concurrent full-size GPU
+/// embedding sessions do not exhaust VRAM when `TURBO_TEST_BUNDLE` is set.
+pub static SERVED_GPU_LOCK: Mutex<()> = Mutex::const_new(());
 use turbo_analysis::export::export;
 use turbo_analysis::{
     Document, Edge, Edges, Ix, IxRange, Key, Provenance, Span, Spans, TagSet, View, ViewBuilder, ViewId,

@@ -15,12 +15,13 @@ use turbo_kserve::sink::{DEFAULT_SINK_QUEUE_BYTES, DEFAULT_SINK_QUEUE_ITEMS, Sin
 use turbo_kserve::{Serve, Server};
 
 use super::helpers::{
-    SEED_ENERGY_TTL, build_deleted_prefix_view_graph, requested_device_name, required_backend, run_progressive,
-    test_embed_bundle,
+    SEED_ENERGY_TTL, SERVED_GPU_LOCK, build_deleted_prefix_view_graph, requested_device_name, required_backend,
+    run_progressive, test_embed_bundle,
 };
 
 #[tokio::test]
 async fn sink_typed_deleted_leading_spans_and_padded_determiners_preserve_alignment() {
+    let _gpu = SERVED_GPU_LOCK.lock().await;
     let dir = turbo_scratch::Scratch::at(
         std::env::temp_dir().join(format!("ontology-trainer-deleted-spans-{}", std::process::id())),
     );

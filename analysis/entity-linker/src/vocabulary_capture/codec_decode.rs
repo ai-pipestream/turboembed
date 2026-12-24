@@ -20,6 +20,13 @@ struct BinReader<'a> {
     at: usize,
 }
 
+struct DecodedEntryCues {
+    broader_cues: Vec<SyntacticBroaderCue>,
+    variant_cues: Vec<VariantSurfaceCue>,
+    relations: Vec<RelationEvidence>,
+    existing_links: Vec<ConceptLinkEvidence>,
+}
+
 impl<'a> BinReader<'a> {
     fn new(data: &'a [u8]) -> Self {
         Self { data, at: 0 }
@@ -128,6 +135,15 @@ impl<'a> BinReader<'a> {
         }
         Ok(out)
     }
+
+    fn ranked_score_map(&mut self) -> Result<BTreeMap<String, (f64, u64)>, TrainerError> {
+        let len = self.len()?;
+        let mut out = BTreeMap::new();
+        for _ in 0..len {
+            out.insert(self.string()?, (self.f64()?, self.u64()?));
+        }
+        Ok(out)
+    }
 }
 
 fn bad_snap(detail: impl Into<String>) -> TrainerError {
@@ -185,40 +201,67 @@ fn decode_entry(r: &mut BinReader<'_>) -> Result<TermEvidenceEntry, TrainerError
     for _ in 0..surf_len {
         surface_counts.insert(r.string()?, r.u64()?);
     }
-    let term_count = r.u64()?;
-    let doc_frequency = r.u64()?;
-    let last_doc_seq = r.u64()?;
+    let (term_count, doc_frequency, last_doc_seq) = (r.u64()?, r.u64()?, r.u64()?);
     let ptr_len = r.len()?;
     let mut pointers = Vec::with_capacity(ptr_len.min(16));
     for _ in 0..ptr_len {
         pointers.push(r.pointer()?);
     }
-    let best_context = match r.u8()? {
-        0 => None,
-        1 => Some(ContextSentenceSample {
-            sentence: r.string()?,
-            doc_id: r.string()?,
-            span: r.span()?,
-            score: r.f64()?,
-            pii_tags: r.pii_tags()?,
-        }),
-        b => return Err(bad_snap(format!("invalid best_context tag {b}"))),
-    };
-    let ek_len = r.len()?;
-    let mut entity_kinds = BTreeMap::new();
-    for _ in 0..ek_len {
-        entity_kinds.insert(r.string()?, (r.f64()?, r.u64()?));
-    }
+    let best_context = decode_best_context(r)?;
+    let entity_kinds = r.ranked_score_map()?;
     let lp_len = r.len()?;
     let mut lemma_pos = BTreeMap::new();
     for _ in 0..lp_len {
         lemma_pos.insert((r.string()?, r.string()?), r.u64()?);
     }
+    let cues = decode_entry_cues(r)?;
+    let categories = r.ranked_score_map()?;
+
+    Ok(TermEvidenceEntry {
+        key,
+        surface_counts,
+        term_count,
+        doc_frequency,
+        last_doc_seq,
+        pointers,
+        best_context,
+        entity_kinds,
+        lemma_pos,
+        broader_cues: cues.broader_cues,
+        variant_cues: cues.variant_cues,
+        relations: cues.relations,
+        existing_links: cues.existing_links,
+        categories,
+        first_seen_epoch_day: r.opt_i64()?,
+        last_seen_epoch_day: r.opt_i64()?,
+        yake_score: r.opt_f64()?,
+        textrank_score: r.opt_f64()?,
+        noun_chunk_count: r.u64()?,
+        entity_mention_count: r.u64()?,
+        glossary_miss_count: r.u64()?,
+        pii_tags: r.pii_tags()?,
+    })
+}
+
+fn decode_best_context(r: &mut BinReader<'_>) -> Result<Option<ContextSentenceSample>, TrainerError> {
+    match r.u8()? {
+        0 => Ok(None),
+        1 => Ok(Some(ContextSentenceSample {
+            sentence: r.string()?,
+            doc_id: r.string()?,
+            span: r.span()?,
+            score: r.f64()?,
+            pii_tags: r.pii_tags()?,
+        })),
+        b => Err(bad_snap(format!("invalid best_context tag {b}"))),
+    }
+}
+
+fn decode_entry_cues(r: &mut BinReader<'_>) -> Result<DecodedEntryCues, TrainerError> {
     let bc_len = r.len()?;
     let mut broader_cues = Vec::with_capacity(bc_len.min(16));
     for _ in 0..bc_len {
-        let target_folded = r.string()?;
-        let target_surface = r.string()?;
+        let (target_folded, target_surface) = (r.string()?, r.string()?);
         let cue_kind = BroaderCueKind::from_byte(r.u8()?).ok_or_else(|| bad_snap("invalid BroaderCueKind byte"))?;
         broader_cues.push(SyntacticBroaderCue {
             target_folded,
@@ -231,8 +274,7 @@ fn decode_entry(r: &mut BinReader<'_>) -> Result<TermEvidenceEntry, TrainerError
     let vc_len = r.len()?;
     let mut variant_cues = Vec::with_capacity(vc_len.min(16));
     for _ in 0..vc_len {
-        let variant_folded = r.string()?;
-        let variant_surface = r.string()?;
+        let (variant_folded, variant_surface) = (r.string()?, r.string()?);
         let cue_kind = VariantCueKind::from_byte(r.u8()?).ok_or_else(|| bad_snap("invalid VariantCueKind byte"))?;
         variant_cues.push(VariantSurfaceCue {
             variant_folded,
@@ -267,33 +309,5 @@ fn decode_entry(r: &mut BinReader<'_>) -> Result<TermEvidenceEntry, TrainerError
             pointer: r.pointer()?,
         });
     }
-    let cat_len = r.len()?;
-    let mut categories = BTreeMap::new();
-    for _ in 0..cat_len {
-        categories.insert(r.string()?, (r.f64()?, r.u64()?));
-    }
-    Ok(TermEvidenceEntry {
-        key,
-        surface_counts,
-        term_count,
-        doc_frequency,
-        last_doc_seq,
-        pointers,
-        best_context,
-        entity_kinds,
-        lemma_pos,
-        broader_cues,
-        variant_cues,
-        relations,
-        existing_links,
-        categories,
-        first_seen_epoch_day: r.opt_i64()?,
-        last_seen_epoch_day: r.opt_i64()?,
-        yake_score: r.opt_f64()?,
-        textrank_score: r.opt_f64()?,
-        noun_chunk_count: r.u64()?,
-        entity_mention_count: r.u64()?,
-        glossary_miss_count: r.u64()?,
-        pii_tags: r.pii_tags()?,
-    })
+    Ok(DecodedEntryCues { broader_cues, variant_cues, relations, existing_links })
 }

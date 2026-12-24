@@ -15,11 +15,12 @@ use super::error::TrainerError;
 use super::links::{
     build_revision_label_map, concept_embedding_passage, resolve_proposed_links, symmetrize_revision_links,
 };
-use super::pii_filter::{PiiFilterConfig, PiiTag, merge_pii_tags, sanitize_seed_concepts};
+use super::pii_filter::{PiiFilterConfig, PiiTag, merge_pii_tags};
 use super::revision_types::{
     ConceptEmbeddingRow, ConceptEmbeddingSet, ConceptStatus, DecisionEvidence, DecisionKind, ExtractiveDefinition,
     LocalizedLabel, OntologyConcept, OntologyRevision, OntologySchemeHeader,
 };
+use super::seed_sanitize::sanitize_seed_concepts;
 use super::types::{EvidencePointer, TermEvidenceEntry, VariantCueKind, VocabularyEvidenceSnapshot};
 
 /// Ontology vocabulary capture trainer producing versioned SKOS [`OntologyRevision`]s
@@ -53,7 +54,7 @@ impl OntologyTrainer {
             .unwrap_or_else(|| format!("rev-snap-{}", snapshot.snapshot_version));
         let namespace = config.effective_namespace();
 
-        let mut concepts: Vec<OntologyConcept> = sanitize_seed_concepts(seed, &effective_pii);
+        let mut concepts: Vec<OntologyConcept> = sanitize_seed_concepts(seed, snapshot, &effective_pii);
         let seed_index = SeedIndex::from_concepts(&concepts);
         let (seed_alt_proposals, clusters) =
             partition_and_cluster(config, snapshot, &effective_pii, &seed_index, encoder)?;
@@ -67,20 +68,7 @@ impl OntologyTrainer {
         }
 
         let label_map = build_revision_label_map(&concepts);
-        let active_indices: Vec<usize> =
-            concepts.iter().enumerate().filter(|(_, c)| c.status != ConceptStatus::Rejected).map(|(i, _)| i).collect();
-        let passages: Vec<String> =
-            active_indices.iter().map(|&idx| concept_embedding_passage(&concepts[idx])).collect();
-        let passage_refs: Vec<&str> = passages.iter().map(String::as_str).collect();
-        let embedded = encoder.embed_slices(&passage_refs, config.concept_prompt)?;
-        let dim = embedded.dim as usize;
-
-        let mut vec_by_concept_idx: BTreeMap<usize, Vec<f32>> = BTreeMap::new();
-        for (row_pos, &c_idx) in active_indices.iter().enumerate() {
-            let v = embedded.row(row_pos).map(|s| s.to_vec()).unwrap_or_else(|| vec![0.0f32; dim]);
-            vec_by_concept_idx.insert(c_idx, v);
-        }
-
+        let vec_by_concept_idx = embed_active_concepts(&concepts, config, encoder)?;
         resolve_proposed_links(config, &clusters, proposed_offset, &mut concepts, &label_map, &vec_by_concept_idx);
         symmetrize_revision_links(&mut concepts);
 
@@ -94,26 +82,7 @@ impl OntologyTrainer {
             concepts,
         };
         revision.validate()?;
-
-        let final_active: Vec<&OntologyConcept> =
-            revision.concepts.iter().filter(|c| c.status != ConceptStatus::Rejected).collect();
-        let final_passages: Vec<String> = final_active.iter().map(|c| concept_embedding_passage(c)).collect();
-        let final_refs: Vec<&str> = final_passages.iter().map(String::as_str).collect();
-        let final_emb = encoder.embed_slices(&final_refs, config.concept_prompt)?;
-        let mut emb_rows = Vec::with_capacity(final_active.len());
-        for (i, c) in final_active.iter().enumerate() {
-            let vec = final_emb.row(i).map(|s| s.to_vec()).unwrap_or_else(|| vec![0.0f32; final_emb.dim as usize]);
-            emb_rows.push(ConceptEmbeddingRow { concept_iri: c.iri.clone(), vector: vec });
-        }
-
-        let embedding_set = ConceptEmbeddingSet {
-            revision_id,
-            scheme_id: revision.scheme.scheme_id.clone(),
-            model: encoder.model().clone(),
-            dim: final_emb.dim,
-            l2_normalized: encoder.info().l2,
-            entries: emb_rows,
-        };
+        let embedding_set = build_embedding_set(&revision, revision_id, config, encoder)?;
         Ok((revision, embedding_set))
     }
 
@@ -148,6 +117,51 @@ fn apply_seed_alt_proposals(concepts: &mut [OntologyConcept], proposals: Vec<See
     }
 }
 
+fn embed_active_concepts(
+    concepts: &[OntologyConcept],
+    config: &TrainerConfig,
+    encoder: &mut ConceptEncoder,
+) -> Result<BTreeMap<usize, Vec<f32>>, TrainerError> {
+    let active_indices: Vec<usize> =
+        concepts.iter().enumerate().filter(|(_, c)| c.status != ConceptStatus::Rejected).map(|(i, _)| i).collect();
+    let passages: Vec<String> = active_indices.iter().map(|&idx| concept_embedding_passage(&concepts[idx])).collect();
+    let passage_refs: Vec<&str> = passages.iter().map(String::as_str).collect();
+    let embedded = encoder.embed_slices(&passage_refs, config.concept_prompt)?;
+    let dim = embedded.dim as usize;
+    let mut vec_by_concept_idx = BTreeMap::new();
+    for (row_pos, &c_idx) in active_indices.iter().enumerate() {
+        let v = embedded.row(row_pos).map(|s| s.to_vec()).unwrap_or_else(|| vec![0.0f32; dim]);
+        vec_by_concept_idx.insert(c_idx, v);
+    }
+    Ok(vec_by_concept_idx)
+}
+
+fn build_embedding_set(
+    revision: &OntologyRevision,
+    revision_id: String,
+    config: &TrainerConfig,
+    encoder: &mut ConceptEncoder,
+) -> Result<ConceptEmbeddingSet, TrainerError> {
+    let final_active: Vec<&OntologyConcept> =
+        revision.concepts.iter().filter(|c| c.status != ConceptStatus::Rejected).collect();
+    let final_passages: Vec<String> = final_active.iter().map(|c| concept_embedding_passage(c)).collect();
+    let final_refs: Vec<&str> = final_passages.iter().map(String::as_str).collect();
+    let final_emb = encoder.embed_slices(&final_refs, config.concept_prompt)?;
+    let mut emb_rows = Vec::with_capacity(final_active.len());
+    for (i, c) in final_active.iter().enumerate() {
+        let vec = final_emb.row(i).map(|s| s.to_vec()).unwrap_or_else(|| vec![0.0f32; final_emb.dim as usize]);
+        emb_rows.push(ConceptEmbeddingRow { concept_iri: c.iri.clone(), vector: vec });
+    }
+    Ok(ConceptEmbeddingSet {
+        revision_id,
+        scheme_id: revision.scheme.scheme_id.clone(),
+        model: encoder.model().clone(),
+        dim: final_emb.dim,
+        l2_normalized: encoder.info().l2,
+        entries: emb_rows,
+    })
+}
+
 fn build_cluster_concept(
     cluster: &CandidateCluster<'_>,
     effective_pii: &PiiFilterConfig,
@@ -166,99 +180,9 @@ fn build_cluster_concept(
 
     let pref_pii = effective_pii.resolve_tags(&pref_entry.pii_tags).unwrap_or_default();
     let pref_label = LocalizedLabel { text: pref_text.clone(), lang: cluster.language.clone(), pii_tags: pref_pii };
-    let mut evidence = vec![
-        DecisionEvidence {
-            decision: DecisionKind::ProposeConcept,
-            subject_iri: iri.clone(),
-            value: pref_text.clone(),
-            source_layer: primary_candidate_layer(pref_entry).to_owned(),
-            evidence_key: pref_entry.key.clone(),
-            term_count: cluster.total_term_count,
-            doc_frequency: cluster.pooled_doc_frequency,
-            score: cluster.salience_score,
-            pointers: pref_entry.pointers.clone(),
-            detail: format!(
-                "cluster_members={}, pooled_df={}, total_count={}",
-                cluster.members.len(),
-                cluster.pooled_doc_frequency,
-                cluster.total_term_count
-            ),
-        },
-        DecisionEvidence {
-            decision: DecisionKind::PreferredLabel,
-            subject_iri: iri.clone(),
-            value: pref_text.clone(),
-            source_layer: pref_layer.to_owned(),
-            evidence_key: pref_entry.key.clone(),
-            term_count: pref_entry.term_count,
-            doc_frequency: pref_entry.doc_frequency,
-            score: cluster.salience_score,
-            pointers: pref_entry.pointers.clone(),
-            detail: "highest_weighted_nominal_surface".to_owned(),
-        },
-    ];
-
-    let mut alt_labels: Vec<LocalizedLabel> = Vec::new();
-    let mut seen_alt_folded: BTreeSet<String> = BTreeSet::from([fold_alias(&pref_text)]);
-    for member in &cluster.members {
-        let member_pii = effective_pii.resolve_tags(&member.pii_tags).unwrap_or_default();
-        for (surf, &cnt) in &member.surface_counts {
-            let f = fold_alias(surf);
-            if f.is_empty() || !seen_alt_folded.insert(f) {
-                continue;
-            }
-            alt_labels.push(LocalizedLabel {
-                text: surf.clone(),
-                lang: cluster.language.clone(),
-                pii_tags: member_pii.clone(),
-            });
-            evidence.push(DecisionEvidence {
-                decision: DecisionKind::AlternativeLabel,
-                subject_iri: iri.clone(),
-                value: surf.clone(),
-                source_layer: infer_alt_source_layer(pref_entry, member).to_owned(),
-                evidence_key: member.key.clone(),
-                term_count: cnt,
-                doc_frequency: member.doc_frequency,
-                score: cluster.salience_score,
-                pointers: member.pointers.clone(),
-                detail: format!("cluster_variant_surface (member={})", member.key.folded_surface),
-            });
-        }
-    }
-
-    let mut definitions = Vec::new();
-    if let Some((best_ctx, ctx_owner, ctx_pii)) = cluster
-        .members
-        .iter()
-        .filter_map(|m| {
-            let ctx = m.best_context.as_ref()?;
-            let pii = effective_pii.resolve_tags(&ctx.pii_tags)?;
-            Some((ctx, *m, pii))
-        })
-        .max_by(|(ca, _, _), (cb, _, _)| ca.score.total_cmp(&cb.score))
-    {
-        merge_pii_tags(&mut concept_pii, &ctx_pii);
-        definitions.push(ExtractiveDefinition {
-            text: best_ctx.sentence.clone(),
-            lang: cluster.language.clone(),
-            source_doc_id: best_ctx.doc_id.clone(),
-            source_span: best_ctx.span,
-            pii_tags: ctx_pii,
-        });
-        evidence.push(DecisionEvidence {
-            decision: DecisionKind::Definition,
-            subject_iri: iri.clone(),
-            value: best_ctx.doc_id.clone(),
-            source_layer: "turbo:sentences".to_owned(),
-            evidence_key: ctx_owner.key.clone(),
-            term_count: ctx_owner.term_count,
-            doc_frequency: ctx_owner.doc_frequency,
-            score: best_ctx.score,
-            pointers: vec![EvidencePointer { doc_id: best_ctx.doc_id.clone(), span: best_ctx.span }],
-            detail: "extractive_context_sentence".to_owned(),
-        });
-    }
+    let mut evidence = initial_cluster_evidence(&iri, &pref_text, pref_entry, pref_layer, cluster);
+    let alt_labels = collect_cluster_alt_labels(cluster, effective_pii, &iri, &pref_text, pref_entry, &mut evidence);
+    let definitions = collect_cluster_definitions(cluster, effective_pii, &iri, &mut concept_pii, &mut evidence);
 
     Ok(OntologyConcept {
         iri,
@@ -277,6 +201,127 @@ fn build_cluster_concept(
         pii_tags: concept_pii,
         evidence,
     })
+}
+
+fn initial_cluster_evidence(
+    iri: &str,
+    pref_text: &str,
+    pref_entry: &TermEvidenceEntry,
+    pref_layer: &str,
+    cluster: &CandidateCluster<'_>,
+) -> Vec<DecisionEvidence> {
+    vec![
+        DecisionEvidence {
+            decision: DecisionKind::ProposeConcept,
+            subject_iri: iri.to_owned(),
+            value: pref_text.to_owned(),
+            source_layer: primary_candidate_layer(pref_entry).to_owned(),
+            evidence_key: pref_entry.key.clone(),
+            term_count: cluster.total_term_count,
+            doc_frequency: cluster.pooled_doc_frequency,
+            score: cluster.salience_score,
+            pointers: pref_entry.pointers.clone(),
+            detail: format!(
+                "cluster_members={}, pooled_df={}, total_count={}",
+                cluster.members.len(),
+                cluster.pooled_doc_frequency,
+                cluster.total_term_count
+            ),
+        },
+        DecisionEvidence {
+            decision: DecisionKind::PreferredLabel,
+            subject_iri: iri.to_owned(),
+            value: pref_text.to_owned(),
+            source_layer: pref_layer.to_owned(),
+            evidence_key: pref_entry.key.clone(),
+            term_count: pref_entry.term_count,
+            doc_frequency: pref_entry.doc_frequency,
+            score: cluster.salience_score,
+            pointers: pref_entry.pointers.clone(),
+            detail: "highest_weighted_nominal_surface".to_owned(),
+        },
+    ]
+}
+
+fn collect_cluster_alt_labels(
+    cluster: &CandidateCluster<'_>,
+    effective_pii: &PiiFilterConfig,
+    iri: &str,
+    pref_text: &str,
+    pref_entry: &TermEvidenceEntry,
+    evidence: &mut Vec<DecisionEvidence>,
+) -> Vec<LocalizedLabel> {
+    let mut alt_labels = Vec::new();
+    let mut seen_alt_folded: BTreeSet<String> = BTreeSet::from([fold_alias(pref_text)]);
+    for member in &cluster.members {
+        let member_pii = effective_pii.resolve_tags(&member.pii_tags).unwrap_or_default();
+        for (surf, &cnt) in &member.surface_counts {
+            let f = fold_alias(surf);
+            if f.is_empty() || !seen_alt_folded.insert(f) {
+                continue;
+            }
+            alt_labels.push(LocalizedLabel {
+                text: surf.clone(),
+                lang: cluster.language.clone(),
+                pii_tags: member_pii.clone(),
+            });
+            evidence.push(DecisionEvidence {
+                decision: DecisionKind::AlternativeLabel,
+                subject_iri: iri.to_owned(),
+                value: surf.clone(),
+                source_layer: infer_alt_source_layer(pref_entry, member).to_owned(),
+                evidence_key: member.key.clone(),
+                term_count: cnt,
+                doc_frequency: member.doc_frequency,
+                score: cluster.salience_score,
+                pointers: member.pointers.clone(),
+                detail: format!("cluster_variant_surface (member={})", member.key.folded_surface),
+            });
+        }
+    }
+    alt_labels
+}
+
+fn collect_cluster_definitions(
+    cluster: &CandidateCluster<'_>,
+    effective_pii: &PiiFilterConfig,
+    iri: &str,
+    concept_pii: &mut Vec<PiiTag>,
+    evidence: &mut Vec<DecisionEvidence>,
+) -> Vec<ExtractiveDefinition> {
+    let mut definitions = Vec::new();
+    if let Some((best_ctx, ctx_owner, ctx_pii)) = cluster
+        .members
+        .iter()
+        .filter_map(|m| {
+            let ctx = m.best_context.as_ref()?;
+            let pii = effective_pii.resolve_tags(&ctx.pii_tags)?;
+            Some((ctx, *m, pii))
+        })
+        .max_by(|(ca, _, _), (cb, _, _)| ca.score.total_cmp(&cb.score))
+    {
+        merge_pii_tags(concept_pii, &ctx_pii);
+        definitions.push(ExtractiveDefinition {
+            text: best_ctx.sentence.clone(),
+            lang: cluster.language.clone(),
+            source_doc_id: best_ctx.doc_id.clone(),
+            source_span: best_ctx.span,
+            pii_tags: ctx_pii,
+        });
+        evidence.push(DecisionEvidence {
+            decision: DecisionKind::Definition,
+            subject_iri: iri.to_owned(),
+            value: best_ctx.doc_id.clone(),
+            source_layer: "turbo:sentences".to_owned(),
+            evidence_key: ctx_owner.key.clone(),
+            term_count: ctx_owner.term_count,
+            doc_frequency: ctx_owner.doc_frequency,
+            score: best_ctx.score,
+            pointers: vec![EvidencePointer { doc_id: best_ctx.doc_id.clone(), span: best_ctx.span }],
+            detail: "extractive_context_sentence".to_owned(),
+        });
+    }
+    definitions
 }
 
 fn select_preferred_label<'a>(cluster: &CandidateCluster<'a>) -> (String, &'a TermEvidenceEntry, &'static str) {

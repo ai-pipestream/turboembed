@@ -13,6 +13,7 @@ mod links;
 mod pii_filter;
 mod revision;
 mod revision_types;
+mod seed_sanitize;
 mod step;
 mod store;
 mod trainer;
@@ -21,6 +22,7 @@ mod writer;
 
 pub use config::{MAX_PROPOSALS_LIMIT, TrainerConfig};
 pub use error::TrainerError;
+pub use extract_syntax::{RawSyntaxColumns, SyntaxTable};
 pub use pii_filter::{DocumentPiiGuard, PiiFilterConfig, PiiKindPolicy, PiiTag, SpanPiiVerdict};
 pub use revision_types::{
     ConceptEmbeddingRow, ConceptEmbeddingSet, ConceptStatus, DecisionEvidence, DecisionKind, ExtractiveDefinition,
@@ -35,4 +37,4 @@ pub use types::{
     TermEvidenceEntry, TermEvidenceKey, VariantCueKind, VariantSurfaceCue, VocabularyEvidenceSnapshot,
     trim_determiner_span, trim_whitespace_span,
 };
-pub use writer::DocumentEvidenceWriter;
+pub use writer::{CandidateObservation, DocumentEvidenceWriter};

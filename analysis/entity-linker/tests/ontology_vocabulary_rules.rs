@@ -6,6 +6,8 @@
 mod common;
 #[path = "ontology_vocabulary_rules/regressions.rs"]
 mod regressions;
+#[path = "ontology_vocabulary_rules/round2_regressions.rs"]
+mod round2_regressions;
 
 use std::path::Path;
 

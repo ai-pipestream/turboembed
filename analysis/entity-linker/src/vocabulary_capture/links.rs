@@ -36,117 +36,130 @@ pub(super) fn resolve_proposed_links(
 ) {
     for (c_rel, cluster) in clusters.iter().enumerate() {
         let c_idx = proposed_offset + c_rel;
-        let subject_iri = concepts[c_idx].iri.clone();
+        if !attach_syntactic_broader(cluster, c_idx, concepts, label_map) {
+            attach_dense_seed_broader(config, cluster, c_idx, proposed_offset, concepts, vec_by_idx);
+        }
+        attach_associative_relations(cluster, c_idx, concepts, label_map);
+    }
+}
 
-        // 1. Syntactic broader cues (CopulaPredicate > TaxonomicRelation > CompoundHead).
-        let mut best_syntactic: Option<(u8, u64, usize, &SyntacticBroaderCue, &TermEvidenceEntry)> = None;
-        for member in &cluster.members {
-            for cue in &member.broader_cues {
-                let Some(&target_idx) = label_map.get(&cue.target_folded) else {
-                    continue;
-                };
-                if target_idx == c_idx || creates_broader_cycle(concepts, c_idx, target_idx) {
-                    continue;
-                }
-                let prio = match cue.cue_kind {
-                    BroaderCueKind::CopulaPredicate => 3,
-                    BroaderCueKind::TaxonomicRelation => 2,
-                    BroaderCueKind::CompoundHead => 1,
-                };
-                let replace = match &best_syntactic {
-                    None => true,
-                    Some((bp, bc, _, _, _)) => (prio, cue.count) > (*bp, *bc),
-                };
-                if replace {
-                    best_syntactic = Some((prio, cue.count, target_idx, cue, member));
-                }
+fn attach_syntactic_broader(
+    cluster: &CandidateCluster<'_>,
+    c_idx: usize,
+    concepts: &mut [OntologyConcept],
+    label_map: &BTreeMap<String, usize>,
+) -> bool {
+    let mut best_syntactic: Option<(u8, u64, usize, &SyntacticBroaderCue, &TermEvidenceEntry)> = None;
+    for member in &cluster.members {
+        for cue in &member.broader_cues {
+            let Some(&target_idx) = label_map.get(&cue.target_folded) else { continue };
+            if target_idx == c_idx || creates_broader_cycle(concepts, c_idx, target_idx) {
+                continue;
+            }
+            let prio = match cue.cue_kind {
+                BroaderCueKind::CopulaPredicate => 3,
+                BroaderCueKind::TaxonomicRelation => 2,
+                BroaderCueKind::CompoundHead => 1,
+            };
+            if best_syntactic.as_ref().is_none_or(|(bp, bc, _, _, _)| (prio, cue.count) > (*bp, *bc)) {
+                best_syntactic = Some((prio, cue.count, target_idx, cue, member));
             }
         }
+    }
 
-        if let Some((prio, _, target_idx, cue, owner)) = best_syntactic {
+    let Some((prio, _, target_idx, cue, owner)) = best_syntactic else { return false };
+    let subject_iri = concepts[c_idx].iri.clone();
+    let target_iri = concepts[target_idx].iri.clone();
+    let score = if prio >= 2 { 0.94 } else { 0.86 };
+    let layer =
+        if cue.cue_kind == BroaderCueKind::TaxonomicRelation { "turbo:relations" } else { "turbo:dependencies" };
+    concepts[c_idx].broader.push(target_iri.clone());
+    concepts[c_idx].evidence.push(DecisionEvidence {
+        decision: DecisionKind::BroaderLink,
+        subject_iri,
+        value: target_iri,
+        source_layer: layer.to_owned(),
+        evidence_key: owner.key.clone(),
+        term_count: cue.count,
+        doc_frequency: owner.doc_frequency,
+        score,
+        pointers: vec![cue.pointer.clone()],
+        detail: format!("{}: {}", cue.cue_kind.as_str(), cue.target_surface),
+    });
+    true
+}
+
+fn attach_dense_seed_broader(
+    config: &TrainerConfig,
+    cluster: &CandidateCluster<'_>,
+    c_idx: usize,
+    proposed_offset: usize,
+    concepts: &mut [OntologyConcept],
+    vec_by_idx: &BTreeMap<usize, Vec<f32>>,
+) {
+    let Some(my_vec) = vec_by_idx.get(&c_idx) else { return };
+    let my_kinds = &concepts[c_idx].entity_kinds;
+    let mut best_seed: Option<(f32, usize)> = None;
+    for (seed_idx, seed_concept) in concepts.iter().enumerate().take(proposed_offset) {
+        if seed_concept.status == ConceptStatus::Rejected {
+            continue;
+        }
+        let Some(seed_vec) = vec_by_idx.get(&seed_idx) else { continue };
+        let adj = cosine_sim(my_vec, seed_vec) + entity_kind_branch_bonus(my_kinds, seed_concept);
+        if adj >= config.broader_similarity_threshold && best_seed.is_none_or(|(bs, _)| adj > bs) {
+            best_seed = Some((adj, seed_idx));
+        }
+    }
+    let Some((sim, seed_idx)) = best_seed else { return };
+    let subject_iri = concepts[c_idx].iri.clone();
+    let target_iri = concepts[seed_idx].iri.clone();
+    let owner = cluster.members[0];
+    let layer = if my_kinds.is_empty() { "dense-embedding" } else { "turbo:entities" };
+    concepts[c_idx].broader.push(target_iri.clone());
+    concepts[c_idx].evidence.push(DecisionEvidence {
+        decision: DecisionKind::BroaderLink,
+        subject_iri,
+        value: target_iri,
+        source_layer: layer.to_owned(),
+        evidence_key: owner.key.clone(),
+        term_count: cluster.total_term_count,
+        doc_frequency: cluster.pooled_doc_frequency,
+        score: f64::from(sim.clamp(0.0, 1.0)),
+        pointers: owner.pointers.clone(),
+        detail: format!("dense_broader_similarity={sim:.3}"),
+    });
+}
+
+fn attach_associative_relations(
+    cluster: &CandidateCluster<'_>,
+    c_idx: usize,
+    concepts: &mut [OntologyConcept],
+    label_map: &BTreeMap<String, usize>,
+) {
+    let subject_iri = concepts[c_idx].iri.clone();
+    for member in &cluster.members {
+        for rel in &member.relations {
+            let Some(&target_idx) = label_map.get(&rel.target_folded) else { continue };
+            if target_idx == c_idx {
+                continue;
+            }
             let target_iri = concepts[target_idx].iri.clone();
-            let score = if prio >= 2 { 0.94 } else { 0.86 };
-            let layer = if cue.cue_kind == BroaderCueKind::TaxonomicRelation {
-                "turbo:relations"
-            } else {
-                "turbo:dependencies"
-            };
-            concepts[c_idx].broader.push(target_iri.clone());
+            if concepts[c_idx].broader.contains(&target_iri) || concepts[c_idx].related.contains(&target_iri) {
+                continue;
+            }
+            concepts[c_idx].related.push(target_iri.clone());
             concepts[c_idx].evidence.push(DecisionEvidence {
-                decision: DecisionKind::BroaderLink,
+                decision: DecisionKind::RelatedLink,
                 subject_iri: subject_iri.clone(),
                 value: target_iri,
-                source_layer: layer.to_owned(),
-                evidence_key: owner.key.clone(),
-                term_count: cue.count,
-                doc_frequency: owner.doc_frequency,
-                score,
-                pointers: vec![cue.pointer.clone()],
-                detail: format!("{}: {}", cue.cue_kind.as_str(), cue.target_surface),
+                source_layer: "turbo:relations".to_owned(),
+                evidence_key: member.key.clone(),
+                term_count: rel.count,
+                doc_frequency: member.doc_frequency,
+                score: rel.max_score,
+                pointers: vec![rel.pointer.clone()],
+                detail: format!("relation({}): {}", rel.relation_kind, rel.target_surface),
             });
-        } else if let Some(my_vec) = vec_by_idx.get(&c_idx) {
-            // 2. Dense similarity against seed concepts (< proposed_offset) + entity-kind branch alignment.
-            let my_kinds = &concepts[c_idx].entity_kinds;
-            let mut best_seed: Option<(f32, usize)> = None;
-            for (seed_idx, seed_concept) in concepts.iter().enumerate().take(proposed_offset) {
-                if seed_concept.status == ConceptStatus::Rejected {
-                    continue;
-                }
-                let Some(seed_vec) = vec_by_idx.get(&seed_idx) else { continue };
-                let raw_cos = cosine_sim(my_vec, seed_vec);
-                let bonus = entity_kind_branch_bonus(my_kinds, seed_concept);
-                let adj = raw_cos + bonus;
-                if adj >= config.broader_similarity_threshold && best_seed.is_none_or(|(bs, _)| adj > bs) {
-                    best_seed = Some((adj, seed_idx));
-                }
-            }
-            if let Some((sim, seed_idx)) = best_seed {
-                let target_iri = concepts[seed_idx].iri.clone();
-                let owner = cluster.members[0];
-                let layer = if my_kinds.is_empty() { "dense-embedding" } else { "turbo:entities" };
-                concepts[c_idx].broader.push(target_iri.clone());
-                concepts[c_idx].evidence.push(DecisionEvidence {
-                    decision: DecisionKind::BroaderLink,
-                    subject_iri: subject_iri.clone(),
-                    value: target_iri,
-                    source_layer: layer.to_owned(),
-                    evidence_key: owner.key.clone(),
-                    term_count: cluster.total_term_count,
-                    doc_frequency: cluster.pooled_doc_frequency,
-                    score: f64::from(sim.clamp(0.0, 1.0)),
-                    pointers: owner.pointers.clone(),
-                    detail: format!("dense_broader_similarity={sim:.3}"),
-                });
-            }
-        }
-
-        // 3. Associative related links from RelationEvidence.
-        for member in &cluster.members {
-            for rel in &member.relations {
-                let Some(&target_idx) = label_map.get(&rel.target_folded) else {
-                    continue;
-                };
-                if target_idx == c_idx {
-                    continue;
-                }
-                let target_iri = concepts[target_idx].iri.clone();
-                if concepts[c_idx].broader.contains(&target_iri) || concepts[c_idx].related.contains(&target_iri) {
-                    continue;
-                }
-                concepts[c_idx].related.push(target_iri.clone());
-                concepts[c_idx].evidence.push(DecisionEvidence {
-                    decision: DecisionKind::RelatedLink,
-                    subject_iri: subject_iri.clone(),
-                    value: target_iri,
-                    source_layer: "turbo:relations".to_owned(),
-                    evidence_key: member.key.clone(),
-                    term_count: rel.count,
-                    doc_frequency: member.doc_frequency,
-                    score: rel.max_score,
-                    pointers: vec![rel.pointer.clone()],
-                    detail: format!("relation({}): {}", rel.relation_kind, rel.target_surface),
-                });
-            }
         }
     }
 }
