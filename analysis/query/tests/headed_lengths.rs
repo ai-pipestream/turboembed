@@ -101,7 +101,7 @@ fn a_negated_dutch_head_leaves_the_rest_of_the_query_alone() {
             ),
             // The moved day keeps its own bound, and a count is no length.
             ("niet meer dan 3 dagen geleden", &["niet meer dan 3 dagen geleden|Gte".to_owned()], ""),
-            ("niet meer dan 3 personen", &[], "3 personen"),
+            ("niet meer dan 3 personen", &[], "niet 3 personen"),
             // A fraction of a year moves no day, so no part of it reads.
             ("niet meer dan 1,5 jaar vanaf vandaag", &[], "niet meer dan 1,5 jaar vanaf vandaag"),
             ("niet minder dan 1,5 jaar vanaf vandaag", &[], "niet minder dan 1,5 jaar vanaf vandaag"),
