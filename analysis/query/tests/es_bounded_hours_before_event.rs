@@ -76,6 +76,16 @@ fn a_lone_bound_or_one_before_a_day_stays_a_clock() {
         ("hasta las 8 horas de barcelona", "hasta las 8 horas", 8),
         ("hasta las 2 horas de viaje", "hasta las 2 horas", 2),
         ("hasta las 8 horas de un lunes", "hasta las 8 horas", 8),
+        ("hasta las 8 horas de un viernes", "hasta las 8 horas", 8),
+        ("hasta las 9 horas de bogotá", "hasta las 9 horas", 9),
+        ("hasta las 8 horas de sevilla", "hasta las 8 horas", 8),
+        // Any word before the noun for the day.
+        ("hasta las 10 horas del séptimo día", "hasta las 10 horas", 10),
+        ("hasta las 10 horas del octavo día", "hasta las 10 horas", 10),
+        ("hasta las 10 horas del décimo día", "hasta las 10 horas", 10),
+        ("hasta las 10 horas de algunos días", "hasta las 10 horas", 10),
+        ("hasta las 10 horas de tales días", "hasta las 10 horas", 10),
+        ("hasta las 10 horas del primer lunes", "hasta las 10 horas", 10),
         ("abierto hasta las 20 horas de lunes a viernes", "hasta las 20 horas", 20),
     ] {
         let (rows, _) = plan(query);

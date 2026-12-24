@@ -1182,7 +1182,8 @@ where they choose a reading:
   same way: `hasta las 2 horas de la cirugía` is a length of two hours,
   which a query bounds from above, while `hasta las 2 horas` alone and
   `hasta las 2 horas del lunes` keep the clock. So do an hour past noon,
-  a noun for the day and a bare `de` after the unit, the words of a
+  a noun for the day, whatever word stands before it (`del séptimo
+  día`, `del primer lunes`), and a bare `de` after the unit, the words of a
   notice: `hasta las 20 horas de ese día`, `desde las 8 horas de la
   víspera`, `desde las 8 horas de un lunes`, `hasta las 20 horas de
   Madrid`, `hasta las 8 horas de madrid`, `hasta las 2 horas de viaje`.
@@ -1231,7 +1232,9 @@ where they choose a reading:
   as a document: `a las 6 del 15` and `a las 6:30 del 15` are one filter
   for that hour on the fifteenth. A bound takes the hour and its day
   together: `hasta las 20 del 12` ends at 20:00 on the twelfth, as
-  `before 8pm on the 12th` does.
+  `before 8pm on the 12th` does. A month named after the day is the
+  month of that day: `a las 6 del 1 de este mes` is six on the first of
+  the current month. `del 3 de la semana` names no day of a month.
 - In a Spanish query, the hour unit said after a clock bound belongs to
   the filter: the surface of `vuelos más tarde de las 20 h` is `más tarde
   de las 20 h`, and `h` or `horas` is no search word. A clock with its

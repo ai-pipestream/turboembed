@@ -93,9 +93,22 @@ fn names_day(c: &Ctx<'_>) -> bool {
 fn b_clock_of_day(v: &[Value], c: &Ctx<'_>, bare_first: bool) -> Option<Value> {
     clock_said(c, &v[0], bare_first)?;
     names_day(c).then_some(())?;
+    // `del 3 de la semana` counts the days of a week, not of a month.
+    let week = |i: usize| i < c.lexed.len() && c.word(i) == "semana";
+    if c.after().is_some_and(|a| c.word(a) == "de" && (week(a + 1) || week(a + 2))) {
+        return None;
+    }
     let day = u8::try_from(term(v.last()?).0).ok()?;
     let date = DateSpec::Cal { year: YearRef::Any, month: 0, day, weekday: 0 };
     en::at(c, date, clock_of(c, &v[0])?)
+}
+
+/// `las 6 del 1 de este mes`: an hour of a day of the month named by
+/// `este`, `próximo` or `pasado`.
+fn b_clock_of_day_this_month(v: &[Value], c: &Ctx<'_>, bare_first: bool) -> Option<Value> {
+    clock_said(c, &v[0], bare_first)?;
+    let date = crate::lang::en::time::date::b_rel_month_day(&[v[1], v[3]], c)?;
+    en::b_clock_date(&[v[0], date], c)
 }
 
 /// `6 de mayo`, `6 del 1º`: an hour of a date. A day with no month after a
@@ -185,6 +198,18 @@ pub(super) static RULES: &[Rule] = &[
         b_bare_date(v, c)
     }),
     rr("dt_clock_el_date", DT, &[node(CLOCK), word("el"), node(DATE)], en::b_clock_date),
+    rr(
+        "dt_bare_del_day_this_month",
+        DT,
+        &[node(BARE), word("del"), node(MDAY), node(DE), node(RELW), word("mes")],
+        |v, c| b_clock_of_day_this_month(v, c, true),
+    ),
+    rr(
+        "dt_clock_del_day_this_month",
+        DT,
+        &[node(CLOCK), word("del"), node(MDAY), node(DE), node(RELW), word("mes")],
+        |v, c| b_clock_of_day_this_month(v, c, false),
+    ),
     rr("dt_bare_de_day", DT, &[node(BARE), node(DE), node(MDAY)], |v, c| b_clock_of_day(v, c, true)),
     rr("dt_clock_de_day", DT, &[node(CLOCK), node(DE), node(MDAY)], |v, c| b_clock_of_day(v, c, false)),
     // A clock in a day's part.

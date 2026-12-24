@@ -71,9 +71,13 @@ fn a_bare_clock_and_a_count_name_no_day() {
 fn a_day_in_digits_needs_a_year_to_be_a_month() {
     // Only `de` and a year make the second number a month.
     for (query, surface, value) in [
-        ("a las 6 del 1 de este mes", "6 del 1", "XXXX-XX-01T06"),
+        // The month that is named is the month of the day.
+        ("a las 6 del 1 de este mes", "6 del 1 de este mes", "2026-07-01T06"),
+        ("a las 6:30 del 1 de este mes", "6:30 del 1 de este mes", "2026-07-01T06:30"),
+        ("a las 6 del 1 del próximo mes", "6 del 1 del próximo mes", "2026-08-01T06"),
         ("a las 6 del 5 de cada mes", "6 del 5", "XXXX-XX-05T06"),
-        ("a las 9 del 3 de la semana", "9 del 3", "XXXX-XX-03T09"),
+        // A day of the week in digits is no day of a month.
+        ("a las 9 del 3 de la semana", "9", "T09"),
     ] {
         let (rows, _) = plan(query);
         assert_eq!(rows[0], (surface.to_owned(), value.to_owned()), "{query}");

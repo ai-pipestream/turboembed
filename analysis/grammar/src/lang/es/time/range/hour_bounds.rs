@@ -99,28 +99,29 @@ fn event_counts(c: &Ctx<'_>, unit: usize) -> bool {
     if c.word(unit + 1) == "de" && !(i < c.lexed.len() && DETERMINERS.contains(&c.word(i))) {
         return false;
     }
-    while i < c.lexed.len() && i < unit + 5 && DETERMINERS.contains(&c.word(i)) {
+    // A noun for the day anywhere in the next words keeps the clock,
+    // whatever stands before it: `del séptimo día`, `del primer lunes`.
+    let day = |i: usize| {
+        matches!(
+            c.word(i),
+            "día" | "dia" | "días" | "dias" | "víspera" | "vispera" | "jornada" | "fecha" | "fin" | "semana" | "mes"
+        ) || day_name(c.word(i))
+    };
+    if (i..c.lexed.len().min(unit + 6)).any(day) {
+        return false;
+    }
+    // A query window can end before the noun, at a determiner or at a
+    // number said in words (`del séptimo`).
+    while i < c.lexed.len() && i < unit + 5 && (DETERMINERS.contains(&c.word(i)) || number_word(c.word(i))) {
         i += 1;
     }
-    // A query window can end at the determiner, before its noun.
-    let cut = i == c.lexed.len() && i > unit + 2;
-    !(cut
-        || i < c.lexed.len()
-            && matches!(
-                c.word(i),
-                "día"
-                    | "dia"
-                    | "días"
-                    | "dias"
-                    | "víspera"
-                    | "vispera"
-                    | "jornada"
-                    | "fecha"
-                    | "fin"
-                    | "semana"
-                    | "mes"
-            )
-        || i < c.lexed.len() && day_name(c.word(i)))
+    !(i == c.lexed.len() && i > unit + 2)
+}
+
+/// A number or an ordinal said in words.
+fn number_word(word: &str) -> bool {
+    use crate::engine::Grammar as _;
+    super::super::SPANISH_TIMES.lexicon().lookup(word).iter().any(|e| e.dim.0 < crate::lang::es::DIMS)
 }
 
 /// A weekday or a month: `de un lunes`, `del pasado julio`.
