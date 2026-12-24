@@ -455,7 +455,8 @@ pub(crate) fn clock_half(text: &str, starts: &[u32], ends: &[u32], i: usize, sol
 }
 
 /// Exclusive token index through the noun of `de` / `de la` after an
-/// hour-unit `y media`. `de la cirugía` has to reach the grammar or the
+/// hour-unit `y media`, or after the unit of whole hours bounded by
+/// `hasta` or `desde`. `de la cirugía` has to reach the grammar or the
 /// cut-off `de la` is read as a day part and the hours become a clock.
 /// `hi` is the window's exclusive end. The result is at least `hi`.
 pub(crate) fn hour_half_noun_end(text: &str, starts: &[u32], ends: &[u32], lo: usize, hi: usize) -> usize {
@@ -468,13 +469,21 @@ pub(crate) fn hour_half_noun_end(text: &str, starts: &[u32], ends: &[u32], lo: u
             || t.eq_ignore_ascii_case("los")
             || t.eq_ignore_ascii_case("las")
     };
-    let Some(media) = (lo..hi).rev().find(|&k| folded_word_eq(token(k), "media")) else {
-        return hi;
+    // The last word of the hours: `media`, or the unit of whole hours
+    // after `hasta` or `desde` (`hasta las 2 horas de la cirugía`).
+    let half = (lo..hi)
+        .rev()
+        .find(|&k| folded_word_eq(token(k), "media"))
+        .filter(|&media| media >= lo + 2 && token(media - 1).eq_ignore_ascii_case("y") && hour_unit(token(media - 2)));
+    let bound_unit = || {
+        (lo + 3..hi).rev().find(|&k| {
+            hour_unit(token(k))
+                && article(k - 2)
+                && (token(k - 3).eq_ignore_ascii_case("hasta") || token(k - 3).eq_ignore_ascii_case("desde"))
+        })
     };
-    if media < lo + 2 || !token(media - 1).eq_ignore_ascii_case("y") || !hour_unit(token(media - 2)) {
-        return hi;
-    }
-    let mut k = media + 1;
+    let Some(last) = half.or_else(bound_unit) else { return hi };
+    let mut k = last + 1;
     if k >= n || !(token(k).eq_ignore_ascii_case("de") || token(k).eq_ignore_ascii_case("del")) {
         return hi;
     }

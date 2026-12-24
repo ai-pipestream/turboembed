@@ -1029,7 +1029,10 @@ where they choose a reading:
   no time, while `nueve y media de la noche` and `nueve y media del
   lunes` are clocks. Hours said with their unit are counted where an
   event follows: `a las 2 h y media de la cirugía` is two and a half
-  hours.
+  hours. Whole hours bounded by `hasta` or `desde` are counted the
+  same way: `hasta las 2 horas de la cirugía` is a length of two hours,
+  which a query bounds from above, while `hasta las 2 horas` alone and
+  `hasta las 2 horas del lunes` keep the clock.
 - A clock or `now` followed by `or earlier` sets an inclusive upper
   bound unless `earlier` starts a following temporal expression:
   `earlier today`, `earlier yesterday`, `this`, `next` or `last` with a
