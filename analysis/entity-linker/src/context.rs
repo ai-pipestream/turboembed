@@ -47,7 +47,8 @@ impl<'a> MentionContexts<'a> {
 
     /// Adds a mention of `envelope` over `fragments`. Its local context is
     /// the sentence that holds it, else the stretch `window` gives, else the
-    /// whole document.
+    /// whole document. A window is cut to the text, and one that ends before
+    /// it starts holds no words.
     pub(crate) fn push(
         &mut self,
         envelope: Span,
@@ -57,7 +58,12 @@ impl<'a> MentionContexts<'a> {
         let text = self.text;
         let own: HashSet<String> =
             fragments.flat_map(|f| extract_context_terms(text.get(f.range()).unwrap_or_default())).collect();
-        let stretch = self.sentence_of(envelope).or_else(window).filter(|r| text.get(r.clone()).is_some());
+        let cut = |w: Range<usize>| {
+            let start = w.start.min(text.len());
+            start..w.end.clamp(start, text.len())
+        };
+        let stretch = self.sentence_of(envelope).or_else(|| window().map(cut));
+        let stretch = stretch.filter(|r| text.get(r.clone()).is_some());
         let stretch = stretch.unwrap_or(0..text.len());
         let local = self
             .stretches
@@ -204,6 +210,28 @@ mod tests {
         let cand = candidate("solar panel energy");
         let want = context_overlap_score(&cand, &HashSet::new(), &HashSet::new(), &[&Kb]);
         assert_eq!(contexts.scores(&[vec![cand]], &[&Kb]), [[want]]);
+    }
+
+    /// A window that ends before it starts holds no words, and one that runs
+    /// past the text is cut to it. Neither is read as the whole document.
+    #[test]
+    fn a_window_is_cut_to_the_text_and_one_that_ends_before_it_starts_holds_no_words() {
+        let span = at("battery", 0);
+        let cand = candidate("grid storage operator");
+        let score = |window: Range<usize>| {
+            let mut contexts = MentionContexts::new(TEXT, None, 1);
+            contexts.push(span, [span].into_iter(), || Some(window));
+            contexts.scores(&[vec![cand.clone()]], &[&Kb])[0][0]
+        };
+        let own = words("battery");
+        let document: HashSet<String> = words(TEXT).difference(&own).cloned().collect();
+        let over = |local: &str| context_overlap_score(&cand, &words(local), &document, &[&Kb]);
+        let tail = TEXT.rfind("Wind").unwrap();
+        assert_ne!(over(""), over(&TEXT[tail..]));
+        assert_ne!(over(&TEXT[tail..]), over(TEXT));
+        assert_eq!(score(span.end as usize..span.start as usize), over(""));
+        assert_eq!(score(tail..TEXT.len() + 9), over(&TEXT[tail..]));
+        assert_eq!(score(TEXT.len() + 1..TEXT.len() + 9), over(""));
     }
 
     /// The words held grow with the text, not with text times mentions.
