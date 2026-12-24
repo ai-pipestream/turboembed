@@ -32,7 +32,7 @@ text: Phileas Fogg lived alone in a house on Saville Row. Every day he walked to
 text: His friends did not believe him. He bet twenty thousand pounds that he would do it himself. The train for Dover left that same evening at a quarter to nine. He took his new servant Passepartout and a carpet bag of banknotes.
 text: A detective was waiting at Suez. Fix had a description of the bank robber, and it fitted Fogg. He asked London for a warrant and boarded the steamer to Bombay. The warrant would follow him around half the world.
 text: The railway across India was not finished. The track stopped in the jungle fifty miles short of Allahabad. Fogg bought an elephant for two thousand pounds and hired a guide. On the way they rescued a young woman named Aouda. They reached Calcutta on the very day his schedule required.
-caption: Seventeen sentences with the cost of every boundary between them, and two ways to split them into chunks of at most 64 tokens. Greedy chunking costs 4510 and optimal chunking 3106.
+caption: Seventeen sentences with the cost of every boundary between them, and two ways to split them into chunks of at most 64 tokens, with greedy chunking at a cost of 4510 and optimal chunking at 3106.
 image: figures/cuts-strip.webp
 ```
 

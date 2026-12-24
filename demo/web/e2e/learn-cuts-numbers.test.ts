@@ -173,7 +173,7 @@ test("Watch both ways to split the text: 17 sentences and 213 tokens, a budget o
     assert.equal(best.length, TEXTS.length);
     says("The server's chunks are the four paragraphs.");
     // The block's caption gives both totals before anything runs.
-    assert.equal(LESSON.captions[0], `Seventeen sentences with the cost of every boundary between them, and two ways to split them into chunks of at most ${MAX} tokens. Greedy chunking costs ${greedyTotal} and optimal chunking ${bestTotal}.`);
+    assert.equal(LESSON.captions[0], `Seventeen sentences with the cost of every boundary between them, and two ways to split them into chunks of at most ${MAX} tokens, with greedy chunking at a cost of ${greedyTotal} and optimal chunking at ${bestTotal}.`);
   });
 });
 
