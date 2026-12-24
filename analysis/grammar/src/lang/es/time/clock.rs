@@ -149,6 +149,8 @@ fn hour_24_follows(c: &Ctx<'_>) -> bool {
 /// `hoy a las 24h`. The date then takes the end-of-day clock in.
 fn date_precedes(c: &Ctx<'_>) -> bool {
     let Some(day) = c.start.checked_sub(3) else { return false };
+    let year = c.word(day).len() == 4 && c.word(day).bytes().all(|b| b.is_ascii_digit());
+    let day = if year && day >= 2 && matches!(c.word(day - 1), "de" | "del") { day - 2 } else { day };
     c.word(c.start - 2) == "a"
         && crate::time::comparison::horizontal_gaps(c, day)
         && SPANISH_TIMES

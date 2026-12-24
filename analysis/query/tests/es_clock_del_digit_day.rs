@@ -66,3 +66,25 @@ fn a_bare_clock_and_a_count_name_no_day() {
     // A year after `del` is no day of the month.
     assert_eq!(plan("a las 6 del 2026").0, [("2026".to_owned(), "2026".to_owned())]);
 }
+
+#[test]
+fn a_day_in_digits_needs_a_year_to_be_a_month() {
+    // Only `de` and a year make the second number a month.
+    for (query, surface, value) in [
+        ("a las 6 del 1 de este mes", "6 del 1", "XXXX-XX-01T06"),
+        ("a las 6 del 5 de cada mes", "6 del 5", "XXXX-XX-05T06"),
+        ("a las 9 del 3 de la semana", "9 del 3", "XXXX-XX-03T09"),
+    ] {
+        let (rows, _) = plan(query);
+        assert_eq!(rows[0], (surface.to_owned(), value.to_owned()), "{query}");
+        assert_eq!(document(query)[0], (surface.to_owned(), value.to_owned()), "{query}");
+    }
+    assert_eq!(document("a las 6 de 8 de 1971"), [("6 de 8 de 1971".to_owned(), "1971-08-06".to_owned())]);
+}
+
+#[test]
+fn a_date_with_its_year_takes_the_end_of_day_clock() {
+    let want = [("15 de mayo de 2026 a las 24h".to_owned(), "2026-05-15T24".to_owned())];
+    assert_eq!(plan("el 15 de mayo de 2026 a las 24h").0, want);
+    assert_eq!(document("el 15 de mayo de 2026 a las 24h"), want);
+}

@@ -163,6 +163,9 @@ fn a_portion_or_a_range_in_front_stays_whole() {
     // `of` and `van` before the point are no portion without their noun.
     for (language, query, surface) in [
         ("en", "reports of 2016 or earlier", "2016 or earlier"),
+        ("en", "contracts that end in 2016 or earlier", "2016 or earlier"),
+        ("en", "projects that start in 2016 or earlier", "2016 or earlier"),
+        ("en", "films made in 2016 or earlier", "2016 or earlier"),
         ("nl", "rapporten van 2016 of eerder", "2016 of eerder"),
         ("es", "informes de 2016 o anterior", "2016 o anterior"),
     ] {
@@ -189,4 +192,13 @@ fn a_bound_in_front_keeps_its_own_reading_of_a_longer_point() {
             "{query}"
         );
     }
+}
+
+#[test]
+fn a_verb_before_in_is_no_portion() {
+    let end = Some(local("2026-08-01T00:00"));
+    assert_eq!(
+        filters("en", "leases that end in july or earlier"),
+        [("july or earlier".to_owned(), QueryComparisonOp::Lt, None, end)]
+    );
 }

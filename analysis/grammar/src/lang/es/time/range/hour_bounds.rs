@@ -65,8 +65,34 @@ fn event_counts(c: &Ctx<'_>, unit: usize) -> bool {
         return false;
     }
     const DETERMINERS: &[&str] = &[
-        "el", "la", "ese", "esa", "este", "esta", "aquel", "aquella", "mismo", "misma", "primer", "primera", "cada",
-        "dicho", "dicha", "propio", "propia", "segundo", "tercer",
+        "el",
+        "la",
+        "ese",
+        "esa",
+        "este",
+        "esta",
+        "aquel",
+        "aquella",
+        "mismo",
+        "misma",
+        "primer",
+        "primera",
+        "cada",
+        "dicho",
+        "dicha",
+        "propio",
+        "propia",
+        "segundo",
+        "tercer",
+        "cuarto",
+        "quinto",
+        "sexto",
+        "todos",
+        "los",
+        "esos",
+        "dichos",
+        "ambos",
+        "cualquier",
     ];
     while i < c.lexed.len() && i < unit + 5 && DETERMINERS.contains(&c.word(i)) {
         i += 1;
@@ -77,7 +103,17 @@ fn event_counts(c: &Ctx<'_>, unit: usize) -> bool {
         || i < c.lexed.len()
             && matches!(
                 c.word(i),
-                "día" | "dia" | "víspera" | "vispera" | "jornada" | "fecha" | "fin" | "semana" | "mes"
+                "día"
+                    | "dia"
+                    | "días"
+                    | "dias"
+                    | "víspera"
+                    | "vispera"
+                    | "jornada"
+                    | "fecha"
+                    | "fin"
+                    | "semana"
+                    | "mes"
             ))
 }
 

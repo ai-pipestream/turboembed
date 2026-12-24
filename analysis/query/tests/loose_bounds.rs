@@ -104,10 +104,20 @@ fn a_range_after_any_direction_word_keeps_its_two_ends() {
         ("since around july 20 to july 25", "july 20 to july 25", july_20, july_26),
         ("until around july 20 to july 25", "july 20 to july 25", july_20, july_26),
         ("since around monday to friday", "monday to friday", local("2026-07-13T00:00"), local("2026-07-18T00:00")),
+        ("since around July 1 to July 5", "July 1 to July 5", local("2026-07-01T00:00"), local("2026-07-06T00:00")),
     ] {
         assert_eq!(filters("en", query), [(surface.to_owned(), range, Some(start), Some(end))], "{query}");
         let found = mentions(&TimeAnnotator::english(), query);
         assert_eq!(found, [(surface.to_owned(), Relation::None)], "{query}");
+    }
+    let (july_1, july_6) = (Some(local("2026-07-01T00:00")), Some(local("2026-07-06T00:00")));
+    let week = (Some(local("2026-07-13T00:00")), Some(local("2026-07-18T00:00")));
+    for (query, surface, start, end) in [
+        ("vanaf omstreeks 1 juli tot 5 juli", "1 juli tot 5 juli", july_1, july_6),
+        ("sinds omstreeks 1 juli tot 5 juli", "1 juli tot 5 juli", july_1, july_6),
+        ("vanaf omstreeks maandag tot vrijdag", "maandag tot vrijdag", week.0, week.1),
+    ] {
+        assert_eq!(filters("nl", query), [(surface.to_owned(), range, start, end)], "{query}");
     }
     for (query, surface) in
         [("sinds rond 11 uur tot 13 uur", "11 uur tot 13 uur"), ("tot rond 11 uur tot 13 uur", "11 uur tot 13 uur")]

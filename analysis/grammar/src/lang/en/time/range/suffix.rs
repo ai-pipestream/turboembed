@@ -24,8 +24,8 @@ pub(in crate::lang) struct Heads {
 
 const HEADS: Heads = Heads {
     joins: &["early", "mid", "late", "to", "through", "thru", "-", "\u{2013}", "~"],
-    nouns: &["beginning", "start", "middle", "end", "later"],
-    links: &["of", "the", "in"],
+    nouns: &["beginning", "start", "middle", "end"],
+    links: &["of", "the"],
     bounds: &["before", "after", "since", "until", "till", "by"],
 };
 
@@ -36,7 +36,8 @@ fn day_number(c: &Ctx<'_>, i: usize) -> bool {
 fn headed(c: &Ctx<'_>, heads: &Heads) -> bool {
     let Some(mut p) = c.before() else { return false };
     if heads.joins.contains(&c.word(p)) {
-        return true;
+        // `dating back to 2016` starts no range.
+        return p == 0 || (c.word(p - 1), c.word(p)) != ("back", "to");
     }
     while heads.links.contains(&c.word(p)) && p > 0 && p + 3 > c.start {
         p -= 1;
@@ -76,6 +77,10 @@ fn b_until_first(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
             || ENGLISH_TIMES.lexicon().lookup(c.word(i)).iter().any(|e| e.dim == MONTH)
     };
     if c.lexeme(c.start).kind == Kind::Numeral && c.before().is_some_and(of_date) {
+        return None;
+    }
+    // `later in july` is a portion, and `end in 2016` is not.
+    if c.start >= 2 && c.word(c.start - 1) == "in" && c.word(c.start - 2) == "later" {
         return None;
     }
     until_first(v, c, &HEADS)
