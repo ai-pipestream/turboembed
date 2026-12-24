@@ -215,6 +215,20 @@ fn a_loose_bound_takes_the_whole_point_or_none() {
         ("en", "before around July 20: 30 photos", &["before around July 20"]),
         ("en", "before around July 20 :30", &["before around July 20"]),
         ("en", "before around July 20:x", &["before around July 20"]),
+        // An hour has one or two digits: a year, a month name or `5pm` before the sign is none.
+        ("en", "before around 20 July 2026:30", &["before around 20 July 2026"]),
+        ("en", "since around spring 2016:30", &["since around spring 2016"]),
+        ("en", "until around tomorrow 5pm:30", &["until around tomorrow 5pm"]),
+        ("nl", "sinds rond de 20 juli:00", &["sinds rond de 20 juli"]),
+        ("en", "since around July.5", &["since around July"]),
+        ("en", "before around 2010-07-20:30", &["before around 2010-07-20"]),
+        ("nl", "voor rond 20-7:30", &["voor rond 20-7"]),
+        // Minutes are a number: a second stop or a bracket after the sign is none.
+        ("en", "before around July 20...", &["before around July 20"]),
+        ("en", "before around July 20:)", &["before around July 20"]),
+        // A full stop stands between hour and minutes too, where the digits are a chain.
+        ("nl", "sinds rond de 16.00.00", &[]),
+        ("en", "since around the 16.00.00", &[]),
         ("nl", "vanaf omstreeks 20 juli om 16 uur tot 25 juli", &["omstreeks 20 juli om 16 uur", "tot 25 juli"]),
         ("nl", "tot omstreeks 20 juli om 16 uur of later", &["omstreeks 20 juli om 16 uur"]),
         ("nl", "uiterlijk omstreeks vrijdag 20 juli tot 25 juli", &["vrijdag 20 juli tot 25 juli"]),
@@ -312,6 +326,20 @@ fn documents_read_the_bound_but_not_a_source() {
     assert_eq!(mentions(&TimeAnnotator::dutch(), "misselijk vanaf rond 13.00"), [("rond 13.00".to_owned(), approx)]);
 }
 
+/// A document shows the grammar its whole text, where a query shows it a
+/// window of tokens, so what stands after the sign is read here: a word, a
+/// second stop or a sentence that begins with no space is no minute.
+#[test]
+fn a_document_keeps_the_bound_before_a_sign_with_no_minutes() {
+    for (text, mention, relation) in [
+        ("open before around July 20:x", "before around July 20", Relation::Before),
+        ("open before around July 20...", "before around July 20", Relation::Before),
+        ("open since around July 20.Closed after", "since around July 20", Relation::Since),
+    ] {
+        assert_eq!(mentions(&TimeAnnotator::english(), text), [(mention.to_owned(), relation)], "{text}");
+    }
+}
+
 /// An upper bound said loosely ends where the same bound said exactly
 /// ends: `until around 2010` takes 2010 in, as `until 2010` does, and
 /// `by around July 20` takes that day in. A clock is an instant either
@@ -361,10 +389,13 @@ fn a_dutch_clock_after_its_article_is_not_cut() {
         "tot rond de 16:00",
         "voor rond de 16:00",
         "na omstreeks de 16:00",
+        "sinds rond de 16.00",
+        "voor rond de 16.00",
     ] {
         let rows = filters("nl", query);
         assert_eq!(rows.len(), 1, "{query}: {rows:?}");
-        assert_eq!((rows[0].0.as_str(), rows[0].2), ("16:00", Some(16 * 3_600)), "{query}");
+        let clock = &query[query.len() - 5..];
+        assert_eq!((rows[0].0.as_str(), rows[0].2), (clock, Some(16 * 3_600)), "{query}");
     }
     let rows = filters("nl", "sinds rond 16:00");
     assert_eq!(rows[0].0, "sinds rond 16:00");

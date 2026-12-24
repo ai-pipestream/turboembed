@@ -45,14 +45,17 @@ fn clock_goes_on(c: &Ctx<'_>) -> bool {
     c.after().is_some_and(|a| minutes_follow(c, a))
 }
 
-/// Whether lexeme `a` is a glued colon or full stop with a glued number
-/// after it: the minutes of a clock whose hour stands before `a`.
+/// Whether lexeme `a` is a glued colon or full stop between an hour and a
+/// glued number: the minutes of a clock whose hour stands before `a`. An
+/// hour is a number of one or two digits that stands free, so a year, a
+/// word or the day of a written date before the sign is none (`before
+/// around 20 July 2026:30`, `sinds rond de 20 juli:00`, `before around
+/// 2010-07-20:30`), and the bound keeps its point there.
 fn minutes_follow(c: &Ctx<'_>, a: usize) -> bool {
     let glued = |i: usize| i < c.lexed.len() && c.lexeme(i).glued;
-    glued(a)
-        && (c.is_punct(a, ':') || c.is_punct(a, '.'))
-        && glued(a + 1)
-        && c.lexeme(a + 1).kind == crate::engine::Kind::Numeral
+    let number = |i: usize| c.lexeme(i).kind == crate::engine::Kind::Numeral;
+    let hour = |i: usize| number(i) && !c.lexeme(i).glued && c.lexeme(i).end - c.lexeme(i).start <= 2;
+    a > 0 && hour(a - 1) && glued(a) && (c.is_punct(a, ':') || c.is_punct(a, '.')) && glued(a + 1) && number(a + 1)
 }
 
 /// Whether a unit of time comes next, so that a day with no month is a
