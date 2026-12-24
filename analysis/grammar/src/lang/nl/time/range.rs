@@ -27,10 +27,9 @@ mod counted;
 mod opening;
 mod signed;
 
-pub(super) use counted::RULES as COUNTED_RULES;
 pub(crate) use counted::until_counted_query;
 use opening::{b_from_hour, b_opening_hours};
-pub(super) use signed::RULES as SIGNED_RULES;
+pub(super) use {counted::RULES as COUNTED_RULES, signed::RULES as SIGNED_RULES};
 
 /// Two bounds; a day of an open year does not run to a bare year:
 /// `18 nov-2014` is no range.

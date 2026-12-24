@@ -11,6 +11,8 @@
 use turbo_analysis_layers::Relation;
 
 use super::identifier;
+use crate::engine::Grammar;
+use crate::engine::lexer::fold;
 
 /// English unit words of a counted move, with the seconds one unit
 /// counts. Day, week and clock units have exact spans.
@@ -100,10 +102,21 @@ fn spelled_span(before: &str, words: &[(usize, &str)]) -> bool {
     rest.trim_end_matches(super::super::comparison::horizontal_space).ends_with(|c: char| c.is_ascii_digit())
 }
 
+/// Whether `word` is a unit word of the grammar's time lexicon, in the
+/// lexer's lookup form: `month`, `yr`, `fortnight`, Spanish `dia`, `año`.
+fn time_unit_word(grammar: &dyn Grammar, word: &str) -> bool {
+    let Some(categories) = grammar.calendar_categories() else { return false };
+    let folds = grammar.words().folds();
+    let form: String = word.chars().flat_map(char::to_lowercase).map(|c| if folds { fold(c) } else { c }).collect();
+    grammar.lexicon().lookup(&form).iter().any(|entry| entry.dim == categories.unit)
+}
+
 /// Whether the count closes a sum of lengths: `1 day and 12 hours`, `2
-/// days 3 hours`, `2 days, 3 hours`, Spanish `1 día y 12 horas`. The last
-/// term alone is not the length moved, so the sum keeps its own reading.
-fn summed(before: &str, units: &[(&str, i64)]) -> bool {
+/// days 3 hours`, `2 days, 3 hours`, `1 month and 2 days`, Spanish `1 día
+/// y 12 horas`. The word before the count, or before `and`, `y` or `e`,
+/// is a unit word of the grammar's time lexicon. The last term alone is
+/// not the length moved, so the sum keeps its own reading.
+fn summed(before: &str, grammar: &dyn Grammar) -> bool {
     let space = super::super::comparison::horizontal_space;
     let last_word = |text: &str| -> usize {
         text.char_indices().rev().take_while(|&(_, c)| identifier(c)).last().map_or(text.len(), |(i, _)| i)
@@ -116,7 +129,7 @@ fn summed(before: &str, units: &[(&str, i64)]) -> bool {
         rest = rest.strip_suffix(',').unwrap_or(rest).trim_end_matches(space);
         at = last_word(rest);
     }
-    units.iter().any(|&(unit, _)| rest[at..].eq_ignore_ascii_case(unit))
+    at < rest.len() && time_unit_word(grammar, &rest[at..])
 }
 
 /// A bare counted length immediately before the relation phrase at
@@ -129,8 +142,9 @@ pub(super) fn counted_move(
     text: &str,
     phrase_start: usize,
     relation: Relation,
-    units: &'static [(&'static str, i64)],
+    grammar: &dyn Grammar,
 ) -> Option<(usize, i64)> {
+    let units = grammar.iso_move_units();
     if !move_word(text, phrase_start, relation) {
         return None;
     }
@@ -159,7 +173,7 @@ pub(super) fn counted_move(
         || span(b1, back.next())
         || span(a1, ahead.next())
         || spelled_span(before, &words)
-        || summed(before, units)
+        || summed(before, grammar)
     {
         return None;
     }
