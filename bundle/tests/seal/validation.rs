@@ -356,8 +356,8 @@ fn the_calibration_pin_is_the_committed_lf_bytes() {
     assert_eq!(turbo::bundle::sha256_hex(&crlf), "9e6ac4eb099b4934d86adb2af92fdc3d5817b84ecd9d7bf1445d1b832d37d940");
 }
 
-/// The Hailo-8 compiler image whose `hef_compile.py` takes `--a16`: the
-/// 3.34.0 image of the 8-bit builds with the current script.
+/// The first Hailo-8 compiler image whose `hef_compile.py` takes `--a16`:
+/// the 3.34.0 image of the 8-bit builds with that script.
 const HAILO8_A16_IMAGE: &str =
     "turbo-hailo-dfc3@sha256:e8452af1b01f91d4d255b7bc98f1b5e87ece1a027c1788d14dc96facb054f43f";
 

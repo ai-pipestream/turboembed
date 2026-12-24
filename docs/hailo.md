@@ -230,12 +230,13 @@ texts to the catalogued BGE recipes, so a BGE bundle made by name still
 needs no compiler image. Both BGE recipes use the same 218 texts for
 their Hailo-10H HEFs. BGE-small's first Hailo-10H HEF was 8-bit
 throughout, compiled by 5.4.0. On a Hailo-10H every pooled reference case
-reaches a cosine of 0.953 or more against the F32 reference, the 65
-held-out texts described below reach 0.958 or more against the CPU, and
-`hailortcli run2` runs it at 113 frames/s, the same on HailoRT 5.1.1 and
-5.5.0. Quantized on the short MiniLM texts alone, the compiler's emulator
-gave 0.68 on a 128-token passage. With 16-bit residual adds and
-normalizations the held-out texts reach 0.975, at 91 frames/s.
+reaches a cosine of 0.953 or more against the F32 reference, 65 held-out
+texts (empty and one-word texts, sentences, BGE queries and 128-token
+passages) reach 0.958 or more against the CPU, and `hailortcli run2` runs
+it at 113 frames/s, the same on HailoRT 5.1.1 and 5.5.0. Quantized on the
+short MiniLM texts alone, the compiler's emulator gave 0.68 on a 128-token
+passage. With 16-bit residual adds and normalizations the held-out texts
+reach 0.975, at 91 frames/s.
 
 That 8-bit HEF fails the token check: reference case 5, token 1, is at
 0.8906. The recipe's HEF is now compiled as MiniLM's is: Dataflow
@@ -687,12 +688,12 @@ and 103.6 ms for the default-optimization build in the same session, and
 `hailo8_minilm`, the four long Chapter I passages against CPU Exact. The
 browser windows of the receipt were not run again on it. The Hailo-8
 compiler takes `--a16` from the image
-`turbo-hailo-dfc3@sha256:e8452af1...`, which is the 3.34.0 image of the
-8-bit builds with the current `hef_compile.py`. `conv` and `softmax` are
-not usable `a16` kinds: tried on BGE-base with both compilers, `softmax`
-matches no layer and the model script is refused, and 16 bits for every
-`conv` layer is refused as unsupported on the target. For a Hailo-10H,
-5.5.0 does take the small 16-bit dense layers of
+`turbo-hailo-dfc3@sha256:e8452af1...`, the 3.34.0 image of the 8-bit
+builds with the first `hef_compile.py` that has the setting. `conv` and
+`softmax` are not usable `a16` kinds: tried on BGE-base with both
+compilers, `softmax` matches no layer and the model script is refused, and
+16 bits for every `conv` layer is refused as unsupported on the target.
+Both compilers do take the small 16-bit dense layers of
 [`--outliers split`](#loud-feed-forward-neurons). The measurements below
 are of the 8-bit builds on the original short-text calibration.
 
