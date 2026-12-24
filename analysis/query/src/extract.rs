@@ -96,7 +96,8 @@ pub(crate) fn extract_query_analysis(
     terms_of: &crate::QueryTermAnnotator,
 ) -> Result<QueryAnalysis, Error> {
     let language = extract_language(doc);
-    let filters = extract_filters(doc);
+    let mut filters = extract_filters(doc);
+    crate::one_pass_filters::add_article_heads(doc, &mut filters);
 
     let tokens = doc.get::<Tokens>();
     let ling_terms = doc.get::<LinguisticTerms>();
