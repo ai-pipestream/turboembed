@@ -20,8 +20,11 @@ new verdict updates the same comment. A pull request waiting on anything else
 (the queue, CI, its base) carries neither label. A BLOCK names a code problem
 when it names a file, or an expected and an actual result, or when it is none
 of the kinds AGENTS.md says are no BLOCK (unfinished CI, standing aside, a
-conflict with main). A BLOCK of those kinds waits on its own reviewer, who
-alone can withdraw it.
+conflict with main). It is of such a kind only when it gives one and says
+little else, or says that this is what blocks: a review that mentions "no
+conflict marker", or unfinished CI beside a wrong result, names a code
+problem. A BLOCK of those kinds waits on its own reviewer, who alone can
+withdraw it.
 
 --daily lists every open pull request that has waited longer than --hours
 (default 6) on one party, in one issue that the job opens, rewrites each day
@@ -79,23 +82,57 @@ EXTENSIONS = (
 FILE_RE = re.compile(r"[\w-]\.(?:" + "|".join(EXTENSIONS) + r")(?!\w)", re.I)
 EXPECTED_RE = re.compile(r"(?i)\bexpected\b")
 ACTUAL_RE = re.compile(r"(?i)\b(?:actual|actually|got|returns?|gives?|yields?)\b")
-# The BLOCKs AGENTS.md says are no BLOCK: CI not finished, a reviewer standing
-# aside or recusing, a conflict with main.
-NO_FINDING_RE = re.compile(
+# The BLOCKs AGENTS.md says are no BLOCK: CI not finished or a conflict with
+# main (STATE_RE), a reviewer standing aside or recusing (ASIDE_RE).
+STATE_RE = re.compile(
     r"(?i)\b(?:ci|checks?|lanes?|jobs?|runs?|tests?)\b[^.\n]{0,40}"
-    r"\b(?:pending|running|queued|in progress|unfinished|not (?:yet )?(?:finished|complete|completed|green|run))\b"
-    r"|\bconflicts?\b|\bnot mergeable\b|\brecus\w*|\bstand(?:s|ing)? aside\b|\babstain\w*|\bcannot review\b"
+    r"\b(?:pending|running|queued|in progress|unfinished"
+    r"|not (?:yet )?(?:been )?(?:finished|complete|completed|green|run|created|reported|started))\b"
+    r"|\bconflicts?\b|\bnot mergeable\b"
 )
+ASIDE_RE = re.compile(r"(?i)\brecus\w*|\bstand(?:s|ing)? aside\b|\babstain\w*|\bcannot review\b")
+# A sentence that says the state is absent or over gives no such kind: "no en
+# dash or conflict marker", "zero conflicts", "the conflict is resolved".
+DENIED_RE = re.compile(r"(?i)\b(?:no|zero|without|resolved|clean)\b|\bconflict markers?\b")
+# A sentence that says what blocks. The verdict word in capitals does not.
+SAYS_BLOCKS_RE = re.compile(r"\b[Bb]lock(?:s|ed|ing)?\b")
+HEADER_RE = re.compile(r"(?i)^\s*(?:ROLE|COMMIT|HEAD|BASE|VERDICT|DECISION):")
+# A BLOCK that gives such a kind and no more than this many other words says
+# nothing else.
+SPARE_WORDS = 12
+
+
+def sentences(body: str) -> list[str]:
+    """The sentences of a comment outside quotes, code blocks and the verdict's
+    own header lines."""
+    said = []
+    for line in gate.non_quoted_lines(body):
+        if not HEADER_RE.match(line):
+            said += [s.strip() for s in re.split(r"(?<=[.!?:;])\s+", line) if s.strip()]
+    return said
 
 
 def names_code_problem(body: str) -> bool:
     """Whether a BLOCK names a problem in the code, as AGENTS.md asks of every
     BLOCK. When in doubt it does: telling an author about a BLOCK that turns
-    out to name nothing costs less than leaving a real finding unread."""
+    out to name nothing costs less than leaving a real finding unread.
+
+    It names none only when a sentence of it gives one of the kinds that are
+    no BLOCK, and either the BLOCK says little else or every sentence that
+    says what blocks is such a sentence. A review that reports "no conflict
+    marker", or that CI is still running beside a wrong result, names a code
+    problem."""
     text = "\n".join(gate.non_quoted_lines(body))
     if FILE_RE.search(text) or (EXPECTED_RE.search(text) and ACTUAL_RE.search(text)):
         return True
-    return not NO_FINDING_RE.search(text)
+    said = sentences(body)
+    kinds = [s for s in said if ASIDE_RE.search(s) or (STATE_RE.search(s) and not DENIED_RE.search(s))]
+    if not kinds:
+        return True
+    if sum(len(s.split()) for s in said if s not in kinds) <= SPARE_WORDS:
+        return False
+    blocking = [s for s in said if SAYS_BLOCKS_RE.search(s)]
+    return not (blocking and all(s in kinds for s in blocking))
 
 
 def when(stamp: str) -> datetime:

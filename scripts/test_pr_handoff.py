@@ -80,6 +80,52 @@ class NamesCodeProblemTests(unittest.TestCase):
     def test_a_conflict_in_a_named_file_is_the_authors(self):
         self.assertTrue(handoff.names_code_problem("Conflicts with main in analysis/query/src/model.rs."))
 
+    def test_a_state_that_a_sentence_denies_is_no_such_kind(self):
+        # Reviews written to a template say what they checked. None of these
+        # gives a conflict as the reason for the BLOCK.
+        wrong = "`= 1.5 secs after 5pm` is free text on this head, and main keeps the equality and the clock."
+        for said in (
+            "The 500 added lines on the merge result contain no en dash, em dash, or conflict marker.",
+            "MERGEABLE with zero conflicts against live main.",
+            "The prior merge conflict is resolved at this head.",
+            "The merge with main has no conflict.",
+            "It merges with main without a conflict.",
+            "The trial merge is clean of conflicts.",
+            # A marker left in a file is a problem in the code.
+            "A conflict marker is left in the lexicon table.",
+        ):
+            self.assertTrue(handoff.names_code_problem(f"{said}\n\n{wrong}"), said)
+            # Also where the review says little else.
+            self.assertTrue(handoff.names_code_problem(f"{said} `$20 1/2` leaves `1 2` free."), said)
+
+    def test_a_wrong_result_beside_unfinished_ci_is_a_code_problem(self):
+        body = ("`$20 1/2` still leaves `1 2` free, where main reads January 2 and keeps the amount. "
+                "The hosted `check` job is still queued on this commit.")
+        self.assertTrue(handoff.names_code_problem(body))
+        # Also when the review says what blocks, and it is not the check.
+        self.assertTrue(handoff.names_code_problem(body + " The dropped date still blocks this head."))
+
+    def test_a_long_block_is_of_such_a_kind_only_when_it_says_that_this_blocks(self):
+        checked = ("Reviewed again against live main. `git merge-tree --write-tree` against live main still exits 1, "
+                   "and the hosted `check` job remains `success` on this commit. ")
+        self.assertFalse(handoff.names_code_problem(checked + "The merge conflict still blocks this head."))
+        self.assertFalse(handoff.names_code_problem(
+            checked + "The block is the hosted `check` job, which has not been created yet."))
+        # The same review with no sentence that says what blocks: in doubt, a finding.
+        self.assertTrue(handoff.names_code_problem(checked + "A conflict with main is left."))
+        # Where two sentences say what blocks and one of them is no such kind, a finding.
+        self.assertTrue(handoff.names_code_problem(
+            checked + "The dropped date still blocks this head. The merge conflict blocks it too."))
+
+    def test_a_short_block_of_such_a_kind_says_nothing_else(self):
+        twelve = "Merge main into the branch first, then ask me to look again."
+        self.assertEqual(len(twelve.split()), handoff.SPARE_WORDS)
+        self.assertFalse(handoff.names_code_problem("Conflicts with main. " + twelve))
+        self.assertTrue(handoff.names_code_problem("Conflicts with main. Now " + twelve))
+        # The verdict lines are not counted among what else it says.
+        header = "ROLE: REVIEWER (grok-4.7)\nCOMMIT: " + HEAD + "\nVERDICT: BLOCK (grok-4.7)\n\n"
+        self.assertFalse(handoff.names_code_problem(header + "Conflicts with main. " + twelve))
+
 
 class Repo:
     """main at `base`, a branch `feature` one code commit ahead (`first`),
