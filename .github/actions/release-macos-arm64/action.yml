@@ -115,23 +115,18 @@ runs:
       shell: bash
       run: |
         src="$PWD"
-        model="$src/testdata/tiny-bert-bundle"
         work=$(mktemp -d "$RUNNER_TEMP/turbo-macos-embed.XXXXXX")
         tar xzf "$ARCHIVE.tar.gz" -C "$work"
         cd "$work/$ARCHIVE"
-        # Resolve the dylib relative to the executable in the extracted archive.
+        # The guide's own commands (bench/tests/tree/first_run.rs): the
+        # dylib resolves relative to the executable in the extracted archive.
         cc -std=c11 -I include "$src/docs/setup/embed.c" -L lib -lturbo -Wl,-rpath,@executable_path/lib -o embed
-        # An index past the last device lists every device, then fails to make a context.
-        set +e; devices=$(./embed "$model" 4294967295 model); rc=$?; set -e
-        echo "$devices"
-        [ "$rc" = 1 ]
-        # The cpu device's arch is the host's; the GPU's is its name ("m2", say).
-        cpu=$(printf '%s\n' "$devices" | sed -nE 's/^device ([0-9]+): .* \(aarch64\)$/\1/p')
-        if [ -z "$cpu" ] || [ "$(printf '%s\n' "$cpu" | wc -l)" -ne 1 ]; then
-          echo "expected one aarch64 cpu device"; exit 1
-        fi
-        out=$(./embed "$model" "$cpu" model)
+        out=$(./embed "$src/testdata/tiny-bert-bundle" cpu model)
         echo "$out"
+        # The device the example picked is the cpu: its arch is the host's,
+        # where the GPU's is its name ("m2", say).
+        cpu=$(printf '%s\n' "$out" | sed -nE 's/^selected CPU device ([0-9]+)$/\1/p')
+        printf '%s\n' "$out" | grep -E "^device $cpu: .* \\(aarch64\\)\$"
         line=$(printf '%s\n' "$out" | grep -E '^2 vectors of 32 values;')
         # The dot product covers every value of both vectors, so one NaN or infinity anywhere shows here.
         case "$line" in *nan*|*inf*) echo "non-finite tiny BERT output: $line"; exit 1 ;; esac
