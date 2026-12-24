@@ -35,6 +35,7 @@ blobs/sha256/9fa507e8f7fc267176dd5667c1bc8e8e2939df0a25e7f3b8ac8f7859f4da0bc0  b
 blobs/sha256/e87a1ff84c799050f29b4b7fd84257f55b90ef95bd6db32eebd77ca0fe910546  bundle  testdata/tiny-bert-segment-bundle
 blobs/sha256/0c0a047b07ffc6177dfa02188f4c47a49f52734c3e191f91e5c78f09ca69d133  bundle  testdata/tiny-deberta-bundle
 blobs/sha256/223fe30ed3eec3abac9281ae1cc543d634eab145b3286fe9887a87273bf9d231  bundle  testdata/tiny-modernbert-bundle
+blobs/sha256/c27d2b4acb132404dfe8d8f9a80bf92115eb4c4c0ad41092b1fe29abc0d739d9  bundle  testdata/tiny-modernbert-silu-bundle
 blobs/sha256/8b12f898db464a68fa09e1bb996472c0c2ece0564daad20e6a3ffc332fb0ecd5  bundle  testdata/tiny-nomic-bundle
 blobs/sha256/a84dc0f5806a827fba920bbd2f1f3a459cd53546381f2128de216742ff24daac  bundle  testdata/tiny-sat-bundle
 blobs/sha256/ac7828a81a121b72c338eb5fd1662226cc44c2fe248e8e4e2c94d0fb46e14176  bundle  testdata/tiny-static-bundle
