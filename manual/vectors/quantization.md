@@ -36,7 +36,9 @@ image: figures/quantize-cat.webp
 
 When you clicked **Run**, the server split Lewis Carroll's book and the
 licence at its end into 1,393 sentences, and the model made a vector of
-256 numbers for each of them. Together these vectors are the **index**.
+256 numbers for each of them. (The file comes from
+[Project Gutenberg](https://www.gutenberg.org/ebooks/11), which adds that
+licence.) Together the vectors are the **index**.
 To search it, the model makes a vector of your query too, and the answer
 is the sentences whose vectors are nearest to that one.
 [Embeddings and similarity](embeddings-and-similarity.md) explains how
