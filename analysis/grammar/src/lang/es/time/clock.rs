@@ -167,6 +167,31 @@ fn b_colon(v: &[Value], c: &Ctx<'_>, shown: Shown) -> Option<Value> {
     }
 }
 
+/// A glued hour and minutes: `15h30`, `9h05`, `07h30`. The same clock as
+/// `15:30`: the hour in one or two digits, the minutes in two, the half of
+/// the day left open under 13. Hour 24 with minutes stays refused
+/// (`24h01`, `24h30`), as the colon rules refuse it, and a minute unit
+/// after the minutes (`15h30min`) stays a duration.
+fn b_glued_hm(_: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let hour = en::digits(c, c.start)?;
+    if hour.len() > 2 {
+        return None;
+    }
+    let minute = en::digits(c, c.start + 2)?;
+    if minute.len() != 2 {
+        return None;
+    }
+    let (h, m): (u8, u8) = (hour.parse().ok()?, minute.parse().ok()?);
+    if h == 24 {
+        return None;
+    }
+    let unit = c.start + 3;
+    if unit < c.lexed.len() && c.lexeme(unit).glued && matches!(c.word(unit), "m" | "min" | "minuto" | "minutos") {
+        return None;
+    }
+    en::hm(c, i64::from(h), i64::from(m), 0, Shown::Minute)
+}
+
 /// Whether `de` or `del` after an hour names a month, holiday or season
 /// (`de mayo`, `de navidad`, `de verano`, `de enero de 2027`), which stays
 /// beside the clock rather than counting elapsed hours from an event.
@@ -397,6 +422,7 @@ pub(super) static RULES: &[Rule] = &[
     rr("clock_hms", CLOCK, &[node(DIG), glued_word(":"), glued(DIG), glued_word(":"), glued(DIG)], |v, c| {
         b_colon(v, c, Shown::Second)
     }),
+    rr("clock_glued_hm", CLOCK, &[node(DIG), glued_word("h"), glued(DIG)], b_glued_hm),
     rr("clock_hhmm", CLOCK, &[node(DIG)], en::b_hhmm_zero),
     rr("clock_bare_ampm", CLOCK, &[node(BARE), node(AMPM)], en::b_clock_ampm),
     rr("clock_ampm", CLOCK, &[node(CLOCK), node(AMPM)], en::b_clock_ampm),
@@ -496,4 +522,19 @@ pub(super) fn is_singular_one(ctx: &Ctx<'_>, hour: usize) -> bool {
         Kind::Word => ctx.word(hour) == "una",
         _ => false,
     }
+}
+
+/// Whether the match ends in a bare hour after its article: `las 2`, `la
+/// una`. A written clock (`15:00`, `14.45`, `15h`, `3 pm`, `3 de la
+/// tarde`) or a date ends in something else, and a noun after one of
+/// those does not take it back.
+pub(super) fn ends_in_bare_hour(ctx: &Ctx<'_>) -> bool {
+    let Some(i) = ctx.end.checked_sub(1).filter(|&i| i >= 1) else { return false };
+    let raw = ctx.raw(i);
+    let hour = match ctx.lexeme(i).kind {
+        Kind::Numeral => raw.len() <= 2 && raw.bytes().all(|b| b.is_ascii_digit()),
+        Kind::Word => SPANISH_TIMES.lexicon().lookup(ctx.word(i)).iter().any(|e| e.dim.0 < super::NUMBER_DIMS),
+        _ => false,
+    };
+    hour && matches!(ctx.word(i - 1), "la" | "las")
 }

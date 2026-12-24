@@ -16,6 +16,7 @@ pub mod spec;
 pub mod timex;
 pub mod zone;
 
+pub use crate::lang::en::time::compared::length::length_head;
 pub use comparison::{
     ComparisonCue, comparison_cue, comparison_sign, comparison_suffix_len, negated_less, year_equality_prefix,
 };

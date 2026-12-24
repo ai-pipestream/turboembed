@@ -97,7 +97,8 @@ pub(crate) fn is_grammar_trigger(lower: &str) -> bool {
             | "céntimos" | "dolar" | "dolares" | "dozen" | "dólar" | "dólares" | "eight" | "eighteen"
             | "eighth" | "eighty" | "eleven" | "fifteen" | "fifth" | "fifty" | "first" | "five"
             | "forty" | "four" | "fourteen" | "fourth" | "gulden" | "guldens" | "half" | "hundred"
-            | "million" | "minus" | "nine" | "nineteen" | "ninety" | "once" | "one" | "pair" | "per"
+            | "menos" | "million" | "minus" | "negatief" | "negative" | "nine" | "nineteen" | "ninety"
+            | "once" | "one" | "pair" | "per"
             | "por" | "quarter" | "second" | "seven" | "seventeen" | "seventy" | "six" | "sixteen"
             | "sixty" | "ten" | "tenth" | "third" | "thirteen" | "thirty" | "thousand" | "three"
             | "trillion" | "twelve" | "twentieth" | "twenty" | "twice" | "two" | "uren" | "uur"
@@ -388,7 +389,8 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
         return true;
     }
     // Keep words joined by an invisible separator in the window only
-    // when they form a comparison, alone or with a neighbouring word.
+    // when they form a comparison, alone or with a neighbouring word,
+    // or end in the than link the grammar guard reads on its own.
     if tok.contains(crate::one_pass_filters::CUE_SEPARATORS) && crate::one_pass_filters::cue_parts(tok).len() > 1 {
         let before = text.get(..s).unwrap_or_default().split_whitespace().next_back();
         let after = text.get(e..).unwrap_or_default().split_whitespace().next();
@@ -417,6 +419,10 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
                 | "comienzos" | "eod" | "fin" | "final" | "finales" | "fines" | "inicio" | "inicios" | "mediados" | "principios"
                 | "until" | "viene" | "within" | "working" | "y"
                 | "primer" | "primera" | "primero" | "tercer" | "tercera" | "tercero"
+                // The tail of a length, carried into the window so the
+                // grammar reads what follows its last part: `10 years
+                // old`, `5 years, respectively`, Dutch `3 dagen daarna`.
+                | "old" | "respectively" | "daarna"
         ) || crate::move_head::is_mas(lower) || is_grammar_trigger(lower)
             // `date` only as the end of `to date`: `current date format`
             // and `due date` stay search words.

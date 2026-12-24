@@ -336,3 +336,42 @@ fn cross_view_discontinuous_insertion_coalesces_and_round_trips_jsonld() {
     let csv = ConceptsCsvFormatter.format_to_string("doc-expanded", &doc, ExportOffsetMode::Utf8).unwrap();
     assert!(csv.contains("doc-expanded,utf8,0,0,10,Solarpanel,"));
 }
+
+fn labelled(raw_label: &[u8], text: &str) -> Vec<u8> {
+    let mut json = br#"{"offsetMode": "utf8", "layers": {"turbo:concepts": [{"@id": "https://ex.org/c", "start": 0, "end": 1,
+        "schemeId": "https://ex.org/s", "score": 0.9, "providerId": "p", "candidatePath": "alias", "inputSource": "entity",
+        "prefLabel": ""#
+        .to_vec();
+    json.extend_from_slice(raw_label);
+    json.extend_from_slice(br#""}]}, "text": ""#);
+    json.extend_from_slice(text.as_bytes());
+    json.extend_from_slice(b"\"}");
+    json
+}
+
+/// Plain runs, escapes and multi-byte characters next to one another, and
+/// bytes that are no text.
+#[test]
+fn parse_jsonld_concepts_reads_runs_between_escapes() {
+    let doc = Document::new("x");
+    let read = |raw: &[u8]| parse_jsonld_concepts(&doc, &labelled(raw, "x"));
+    for (raw, want) in [
+        (r#"plain"#, "plain"),
+        (r#"é\"é\\🔋\n🔋"#, "é\"é\\🔋\n🔋"),
+        (r#"\u00e9a\ud83d\udd0bb\/"#, "éa🔋b/"),
+        (r#"\t.\t"#, "\t.\t"),
+    ] {
+        assert_eq!(read(raw.as_bytes()).unwrap().get(Ix::new(0)).pref_label, want, "{raw}");
+    }
+    for bad in [&b"a\xffb"[..], b"a\xc3", b"a\x01b", b"a\nb"] {
+        assert!(matches!(read(bad), Err(FormatExportError::InvalidData(_))), "{bad:?}");
+    }
+}
+
+/// Reading takes one pass over the text. A pass over the rest of the input
+/// per character would not finish this one within an hour.
+#[test]
+fn parse_jsonld_concepts_reads_a_document_of_eight_megabytes() {
+    let json = labelled(b"PV", &"é word ".repeat(1 << 20));
+    assert_eq!(parse_jsonld_concepts(&Document::new("x"), &json).unwrap().spans.len(), 1);
+}

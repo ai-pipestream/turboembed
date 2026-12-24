@@ -1,0 +1,139 @@
+//! Glued and dotted clock surfaces in the Spanish grammar (#4231): `15h30`
+//! and `3.30` read as clocks the way `15:30` does, after `a las` and after
+//! a relation cue, without touching plain decimals or dates. English and
+//! Dutch keep their own clock shapes: `15h30` stays unread in both.
+
+use turbo_analysis::Layer;
+use turbo_analysis::OffsetTable;
+use turbo_analysis::ViewId;
+use turbo_analysis_layers::{DateTime, TimeKind};
+use turbo_grammar::TimeAnnotator;
+
+type Row = (String, TimeKind, String, Option<i64>, Option<i64>);
+
+fn rows(text: &str, reference: Option<DateTime>) -> Vec<Row> {
+    let times = TimeAnnotator::spanish().find(text, ViewId::SOURCE, reference);
+    // A document or a query refuses a layer that fails its own check.
+    assert_eq!(times.check(), Ok(()), "{text}");
+    times
+        .spans
+        .iter()
+        .map(|(i, s)| {
+            let m = times.get(i);
+            (text[s.range()].to_string(), m.kind, m.timex.to_string(), m.start, m.end)
+        })
+        .collect()
+}
+
+fn round_trip(text: &str, reference: Option<DateTime>) {
+    let times = TimeAnnotator::spanish().find(text, ViewId::SOURCE, reference);
+    let offsets = OffsetTable::build(text);
+    for (_, s) in times.spans.iter() {
+        assert_eq!(&text[s.range()], &text[s.start as usize..s.end as usize]);
+        for byte in [s.start, s.end] {
+            assert!(text.is_char_boundary(byte as usize), "{text:?} @{byte}");
+            assert_eq!(offsets.from_utf16(text, offsets.to_utf16(text, byte)).unwrap(), byte, "{text:?}");
+            assert_eq!(offsets.from_code_point(text, offsets.to_code_point(text, byte)).unwrap(), byte, "{text:?}");
+        }
+    }
+}
+
+#[test]
+fn glued_h_clock_reads_like_a_colon_clock() {
+    let reference = Some(DateTime::parse("2026-05-10T12:00").unwrap());
+    for (text, span, kind, timex, start, end) in [
+        ("El concierto empieza a las 15h30", "15h30", TimeKind::Time, "T15:30", Some(55_800), None),
+        ("a las 9h30", "9h30", TimeKind::Time, "T09:30", Some(34_200), None),
+        ("a las 07h30", "07h30", TimeKind::Time, "T07:30", Some(27_000), None),
+        ("después de 15h30", "después de 15h30", TimeKind::TimeRange, "T15:30", Some(55_800), None),
+        ("antes de 9h30", "antes de 9h30", TimeKind::TimeRange, "T09:30", None, Some(34_200)),
+        ("hasta 15h30", "hasta 15h30", TimeKind::TimeRange, "T15:30", None, Some(55_800)),
+        ("desde 15h30", "desde 15h30", TimeKind::TimeRange, "T15:30", Some(55_800), None),
+        (
+            "de 15h30 a 16h45",
+            "de 15h30 a 16h45",
+            TimeKind::TimeRange,
+            "(T15:30,T16:45,PT1H15M)",
+            Some(55_800),
+            Some(60_300),
+        ),
+    ] {
+        let got = rows(text, reference);
+        assert_eq!(got, [(span.to_string(), kind, timex.to_string(), start, end)], "{text}");
+        round_trip(text, reference);
+    }
+}
+
+#[test]
+fn dotted_clock_takes_a_relation_cue_without_an_article() {
+    let reference = Some(DateTime::parse("2026-05-10T12:00").unwrap());
+    for (text, span, kind, timex, start, end) in [
+        ("después de 3.30", "después de 3.30", TimeKind::TimeRange, "T03:30", Some(12_600), None),
+        ("después de 15.30", "después de 15.30", TimeKind::TimeRange, "T15:30", Some(55_800), None),
+        ("hasta 3.30", "hasta 3.30", TimeKind::TimeRange, "T03:30", None, Some(12_600)),
+        ("desde 3.30", "desde 3.30", TimeKind::TimeRange, "T03:30", Some(12_600), None),
+    ] {
+        let got = rows(text, reference);
+        assert_eq!(got, [(span.to_string(), kind, timex.to_string(), start, end)], "{text}");
+        round_trip(text, reference);
+    }
+    // The article forms read the same as the colon and dotted controls.
+    for (text, span, timex, at) in [
+        ("a las 15h30", "15h30", "T15:30", 55_800),
+        ("a las 15:30", "15:30", "T15:30", 55_800),
+        ("a las 15.30", "15.30", "T15:30", 55_800),
+        ("a las 3.30 pm", "3.30 pm", "T15:30", 55_800),
+    ] {
+        assert_eq!(rows(text, None), [(span.to_string(), TimeKind::Time, timex.to_string(), Some(at), None)], "{text}");
+    }
+}
+
+#[test]
+fn glued_and_dotted_clocks_stay_clear_of_other_readings() {
+    let reference = Some(DateTime::parse("2026-05-10T12:00").unwrap());
+    // Hour 24 with minutes stays refused, in every spelling.
+    for text in ["a las 24h30", "a las 24h01", "a las 24h00", "después de 24h30"] {
+        assert!(rows(text, reference).is_empty(), "{text}");
+    }
+    // A minute unit keeps the duration: `15h30min` counts, no clock starts.
+    assert_eq!(
+        rows("15h30min", None),
+        [("15h30min".to_string(), TimeKind::Duration, "PT15H30M".to_string(), None, None)]
+    );
+    // One-digit minutes and plain decimals or counts read as no clock.
+    for text in ["a las 9h3", "bajó 3.30 puntos", "costó 3.30 euros", "subió 3.30 grados"] {
+        assert!(rows(text, reference).is_empty(), "{text}");
+    }
+    // The glued clock stands on its own, as the colon clock does.
+    assert_eq!(
+        rows("15h30 personas", None),
+        [("15h30".to_string(), TimeKind::Time, "T15:30".to_string(), Some(55_800), None)]
+    );
+    // Dates keep their readings beside the new clocks: a dated glued
+    // clock composes the way the colon control does.
+    let glued = rows("el 3 de mayo a las 15h30", reference);
+    let colon = rows("el 3 de mayo a las 15:30", reference);
+    assert_eq!(glued.len(), 1, "{glued:?}");
+    assert_eq!(colon.len(), 1, "{colon:?}");
+    assert_eq!(glued[0].1, colon[0].1);
+    assert_eq!(glued[0].2, colon[0].2);
+    assert_eq!(glued[0].3, colon[0].3);
+    assert_eq!(glued[0].0, "3 de mayo a las 15h30");
+}
+
+#[test]
+fn english_and_dutch_keep_their_own_clock_shapes() {
+    let reference = Some(DateTime::parse("2026-05-10T12:00").unwrap());
+    for annotator in [TimeAnnotator::english(), TimeAnnotator::dutch()] {
+        for text in ["at 15h30", "om 15h30", "15h30"] {
+            let times = annotator.find(text, ViewId::SOURCE, reference);
+            assert_eq!(times.check(), Ok(()), "{text}");
+            assert!(times.spans.is_empty(), "{text}: {:?}", times.spans);
+        }
+    }
+    // The colon and dotted controls stay as each grammar already reads them.
+    let en = TimeAnnotator::english();
+    assert_eq!(en.find("at 3:30 pm", ViewId::SOURCE, reference).spans.len(), 1);
+    let nl = TimeAnnotator::dutch();
+    assert_eq!(nl.find("om 15.30", ViewId::SOURCE, reference).spans.len(), 1);
+}

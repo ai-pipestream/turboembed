@@ -234,6 +234,23 @@ pub fn is_cardinal_word(folded: &str) -> bool {
     SPANISH.lexicon().lookup(folded).iter().any(|e| matches!(e.dim, UNIT | TEEN | TENS | HUNDREDS | SCALE))
 }
 
+/// Whether `menos` at lexeme `at` opens a negation: not after another
+/// number (`siete menos cuarto`), nor in `al menos`, `lo menos`, `por lo
+/// menos`, `cuanto menos`, `cuando menos` (at least), `no menos` (no
+/// less than), `ni menos` or `más o menos`, `más menos`, `más y menos`
+/// and `más/menos` (about).
+pub(crate) fn menos_negates(ctx: &Ctx<'_>, at: usize) -> bool {
+    // The word before `menos` is its context only in the same
+    // paragraph: an `al` or a `más` in the paragraph before it
+    // makes no minimum and no `about` of a `menos` that opens a
+    // new one.
+    let Some(p) = at.checked_sub(1).filter(|_| ctx.joins_previous(at)) else { return true };
+    let more = |i: usize| matches!(ctx.word(i), "más" | "mas" | "ma\u{0301}s");
+    let about = more(p)
+        || p > 0 && ctx.joins_previous(p) && (matches!(ctx.word(p), "o" | "y") || ctx.is_punct(p, '/')) && more(p - 1);
+    !(counts(ctx, p) || matches!(ctx.word(p), "al" | "lo" | "no" | "ni" | "cuanto" | "cuando") || about)
+}
+
 /// Whether `raw` is a Spanish ordinal word, including a compound such as
 /// `vigesimoprimero` that the lexer splits into ordinal pieces.
 pub fn is_ordinal_word(raw: &str) -> bool {

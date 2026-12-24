@@ -11,7 +11,8 @@ pub mod it;
 
 pub mod pt;
 
-mod unit_pack;
+mod signed_amount;
+pub(crate) mod unit_pack;
 mod whole_count;
 
 pub use unit_pack::{negation_word, scale_power};
@@ -33,6 +34,91 @@ pub fn season_before_year(word: &str, link: Option<&str>) -> bool {
         link.is_none_or(|w| w.eq_ignore_ascii_case(connector))
             && grammar.lexicon().lookup(word).iter().any(|entry| entry.dim == dim)
     })
+}
+
+/// The day number in a word of digits with an optional ordinal suffix.
+/// The grammar glues any of the four English suffixes to digits (`31st`,
+/// `31th`), and Dutch spells `31e` and `31ste`; without a year only day
+/// 30 and 31 can be impossible for a named month. Spelled-out days and
+/// other words are no day number here.
+fn ordinal_day_number(word: &str) -> Option<u8> {
+    let digits = word.bytes().take_while(|b| b.is_ascii_digit()).count();
+    let suffix = &word[digits..];
+    let ordinal = suffix.is_empty()
+        || suffix.eq_ignore_ascii_case("st")
+        || suffix.eq_ignore_ascii_case("nd")
+        || suffix.eq_ignore_ascii_case("rd")
+        || suffix.eq_ignore_ascii_case("th")
+        || suffix.eq_ignore_ascii_case("ste")
+        || suffix.eq_ignore_ascii_case("e");
+    if digits == 0 || digits > 2 || !ordinal {
+        return None;
+    }
+    word[..digits].parse().ok()
+}
+
+/// The day number in spelled words: a tens word (`thirty`) plus an
+/// optional unit (`first` or `one`), and whether the unit was used.
+/// Other words are no spelled day.
+pub fn spelled_day_number(tens: &str, unit: Option<&str>) -> Option<(u8, bool)> {
+    let lexicon = en::ENGLISH_TIMES.lexicon();
+    let (tens, tens_word) = (lexicon.lookup(tens).iter().find(|e| e.dim == en::TENS)?.value, tens);
+    let unit = unit.filter(|&u| u != tens_word).and_then(|u| {
+        lexicon
+            .lookup(u)
+            .iter()
+            .find(|e| matches!(e.dim, en::ORD_WORD | en::INT) && (1..=9).contains(&e.value))
+            .map(|e| e.value)
+    });
+    let day = u8::try_from(tens + unit.unwrap_or(0)).ok()?;
+    (20..=31).contains(&day).then_some((day, unit.is_some()))
+}
+
+/// Whether a word is only an ordinal suffix, the spaced half of a digit
+/// ordinal (`31 st`): digits and suffix arrived as separate tokens.
+pub fn is_ordinal_suffix(word: &str) -> bool {
+    ["st", "nd", "rd", "th"].iter().any(|suffix| word.eq_ignore_ascii_case(suffix))
+}
+
+/// Whether two words spell day 31 (`thirty first`), the only day of two
+/// spaced words that a month can lack in every year.
+pub fn is_thirty_first(tens: &str, unit: &str) -> bool {
+    tens.eq_ignore_ascii_case("thirty") && unit.eq_ignore_ascii_case("first")
+}
+
+/// A day number the named month cannot hold in any year. Use the time
+/// lexicons' lowercase month spellings, including their abbreviations.
+/// February 29 without a year can still resolve to the next leap day.
+pub fn impossible_month_day(month: &str, day: &str) -> bool {
+    let Some(day) = ordinal_day_number(day) else { return false };
+    if !(30..=31).contains(&day) {
+        // Day 29 can still leap; larger days keep their historical
+        // reading (`through july 45 reports` counts reports, not days).
+        return false;
+    }
+    [
+        (&en::ENGLISH_TIMES as &dyn Grammar, en::time::MONTH),
+        (&es::SPANISH_TIMES, es::time::MONTH),
+        (&nl::DUTCH_TIMES, nl::time::MONTH),
+    ]
+    .iter()
+    .any(|(grammar, dim)| {
+        grammar
+            .lexicon()
+            .lookup(month)
+            .iter()
+            .any(|entry| entry.dim == *dim && turbo_analysis_layers::Date::new(2000, entry.value as u8, day).is_none())
+    })
+}
+
+/// Whether the match is a word joined by one sign to a day the month
+/// before it cannot hold: the dash of `April 31-May 2` ends that day and
+/// is no part of a code (`555-May 2`).
+pub(crate) fn follows_impossible_day(c: &crate::engine::Ctx<'_>) -> bool {
+    c.start >= 3
+        && c.lexeme(c.start).kind == crate::engine::Kind::Word
+        && c.joins_previous(c.start - 2)
+        && impossible_month_day(c.word(c.start - 3), c.word(c.start - 2))
 }
 
 /// Whether these lowercased words name a day in a time lexicon.
@@ -126,6 +212,18 @@ pub(crate) fn rebuild_rules(
     })
 }
 
+/// `word` lowercased with accents folded, borrowed when it already
+/// has that form: each character is its own one-character lowercase
+/// and folds to itself.
+fn folded_lower(word: &str) -> std::borrow::Cow<'_, str> {
+    use crate::engine::fold;
+    let plain = word.chars().all(|c| {
+        let mut lower = c.to_lowercase();
+        lower.next() == Some(c) && lower.next().is_none() && fold(c) == c
+    });
+    if plain { word.into() } else { word.chars().flat_map(char::to_lowercase).map(fold).collect::<String>().into() }
+}
+
 /// A half can begin a separate count after a duration. In `un año y
 /// medio millón` the year and the half million are independent. Check
 /// the original text since a time window can end just before the scale.
@@ -145,9 +243,9 @@ pub fn half_starts_count(word: &str, rest: &str) -> bool {
     let run = rest.len() - rest.trim_start().len();
     let next = if crate::engine::paragraph_break_in(&rest[..run]) { "" } else { &rest[run..] };
     let next = next.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
-    let next: String = next.chars().flat_map(char::to_lowercase).map(fold).collect();
+    let next = folded_lower(next);
     if half {
-        matches!(next.as_str(), "a" | "an")
+        matches!(&*next, "a" | "an")
             || en::ENGLISH.lexicon().lookup(&next).iter().any(|e| matches!(e.dim, en::SCALE | en::DOZEN))
             || nl::DUTCH.lexicon().lookup(&next).iter().any(|e| matches!(e.dim, nl::SCALE | nl::DOZEN))
     } else {
@@ -155,6 +253,14 @@ pub fn half_starts_count(word: &str, rest: &str) -> bool {
         (word == "medio" && next == "ambiente")
             || es::SPANISH.lexicon().lookup(&next).iter().any(|e| matches!(e.dim, es::SCALE | es::DOZEN))
     }
+}
+
+/// An unambiguous currency or a unit after an English count.
+pub(crate) fn english_count_unit(word: &str) -> bool {
+    use en::unit::{AMBIG, CODE, CURW, DEG, NATION_ONLY, TIMEW, UWORD};
+    en::unit::ENGLISH_UNITS.lexicon().lookup(word).iter().any(|e| {
+        [UWORD, TIMEW, DEG].contains(&e.dim) || [CURW, CODE].contains(&e.dim) && e.flags & (AMBIG | NATION_ONLY) == 0
+    })
 }
 
 /// Whether a lowercase, folded word sizes a length of one second, as in
@@ -201,19 +307,14 @@ pub fn sizes_a_second(word: &str) -> bool {
 /// before a noun it heads is that noun's too, though the noun is no unit:
 /// `5 euros y medio ambiente`, `80 euros y media pensión`.
 pub fn half_opens_unit(link: &str, next: &str) -> bool {
-    use crate::engine::{Grammar, fold};
-    let next: String = next.chars().flat_map(char::to_lowercase).map(fold).collect();
+    use crate::engine::Grammar;
+    let next = folded_lower(next);
     let packed = |units: &dyn Grammar| {
         !unit_pack::needs_degree_sign(&next)
             && units.lexicon().lookup(&next).iter().any(|e| e.dim.0 >= unit_pack::NUMBER_DIMS)
     };
     if link.eq_ignore_ascii_case("and") {
-        use en::unit::{AMBIG, CODE, CURW, DEG, NATION_ONLY, TIMEW, UWORD};
-        let plain = |e: &Entry| {
-            [UWORD, TIMEW, DEG].contains(&e.dim)
-                || [CURW, CODE].contains(&e.dim) && e.flags & (AMBIG | NATION_ONLY) == 0
-        };
-        en::unit::ENGLISH_UNITS.lexicon().lookup(&next).iter().any(plain)
+        english_count_unit(&next)
     } else if link.eq_ignore_ascii_case("y") {
         // The Spanish pack lists the inch sign `in`. After a half it is
         // the English word of a mixed query: `3 km y medio in 3 days`.
@@ -221,6 +322,108 @@ pub fn half_opens_unit(link: &str, next: &str) -> bool {
     } else {
         link.eq_ignore_ascii_case("en") && packed(&nl::DUTCH_UNITS)
     }
+}
+
+/// Whether a match ending in a half (`$5 and a half`, `€5 y medio`,
+/// `€5 en een half`) holds a half that belongs to what follows, as
+/// [`unit_pack::money_and_half`] asks after word money: a unit of its
+/// own after the half (`a half dollars`), a count the half opens
+/// (`a half dozen`, `half a liter`), a percent (`a half percent`,
+/// `een half procent`, `medio por ciento`), a currency or per mille
+/// sign glued after it in one paragraph, or a dash joining it to the
+/// next word (`a half-hour`). Prefix money that took the half in with
+/// its number must refuse that reading, so the shorter amount and the
+/// half with its unit both stand.
+pub(crate) fn half_ends_before_own_unit(ctx: &crate::engine::Ctx<'_>, link: &str) -> bool {
+    use crate::engine::Kind;
+    use turbo_unicode::category::{GeneralCategory, general_category};
+    let Some(last) = ctx.end.checked_sub(1) else { return false };
+    let half = ctx.word(last);
+    if !matches!(half, "half" | "medio" | "media") {
+        return false;
+    }
+    let Some(after) = ctx.after() else { return false };
+    // The punctuation and the join are read once for the sign, dash
+    // and percent readings of what stands after the half.
+    let punct = ctx.punct(after);
+    let joined = ctx.joins_previous(after);
+    let sign_after = punct.is_some_and(|c| general_category(c) == GeneralCategory::Sc || c == '\u{2030}')
+        && joined
+        && !(after + 1 < ctx.lexed.len() && ctx.lexeme(after + 1).glued && ctx.lexeme(after + 1).kind == Kind::Numeral);
+    let dash_after = punct.is_some_and(|c| general_category(c) == GeneralCategory::Pd)
+        && joined
+        && after + 1 < ctx.lexed.len()
+        && ctx.joins_previous(after + 1)
+        && ctx.lexeme(after + 1).kind != Kind::Punct;
+    if sign_after || dash_after || ctx.is_punct(after, '%') && joined {
+        return true;
+    }
+    if ctx.lexeme(after).kind != Kind::Word {
+        return false;
+    }
+    let next = ctx.word(after);
+    let percent = matches!(next, "percent" | "percents" | "percentage" | "percentages" | "procent" | "procenten")
+        || next == "per" && after + 1 < ctx.lexed.len() && ctx.word(after + 1) == "cent"
+        || next == "por"
+            && after + 1 < ctx.lexed.len()
+            && matches!(ctx.word(after + 1), "ciento" | "cien")
+            && !(ctx.word(after + 1) == "cien"
+                && after + 2 < ctx.lexed.len()
+                && half_opens_unit(link, ctx.word(after + 2)));
+    percent
+        || half_opens_unit(link, ctx.raw(after))
+        || half_starts_count(half, &ctx.text[ctx.lexeme(last).end as usize..])
+}
+
+/// Whether a count with a half in it (`5 y medio` in `5 y medio
+/// litro`) is the count of prefix money right before it, a currency
+/// sign or code ending where the count starts (`€5 y medio litro`,
+/// `USD 5 and a half liter`): that count is the money's, so reading
+/// it again with the unit after the half would spend it twice. The
+/// money and the half with its unit are the two amounts there.
+///
+/// A code opens money here only in capitals, as a word that merely
+/// spells one opens none: `all 5 and a half liters` is 5.5 liters.
+/// A sign or code right after a count closes the amount before it, so
+/// the count after it is free: `20€ 2 y medio litros` is 20 euros and
+/// 2.5 liters, `20 USD 2 and a half liters` 20 dollars and 2.5
+/// liters, and a count in words closes it the same way (`ten $ 2
+/// and a half liters`). Only a count glued to a sign that stands
+/// apart from that count is still that sign's: `$20 $2 and a half
+/// liters`.
+pub(crate) fn half_count_is_prefix_money(ctx: &crate::engine::Ctx<'_>) -> bool {
+    use crate::engine::Kind;
+    use turbo_unicode::category::{GeneralCategory, general_category};
+    // A count with no half in it is never this money's, whatever
+    // stands before it, so the sign, code and count-before checks
+    // below run only for a count that holds one.
+    if !(ctx.start + 1..ctx.end).any(|i| matches!(ctx.word(i), "half" | "medio" | "media")) {
+        return false;
+    }
+    let Some(before) = ctx.before() else { return false };
+    let sign = ctx.punct(before).is_some_and(|c| general_category(c) == GeneralCategory::Sc);
+    let coded = ctx.lexeme(before).kind == Kind::Word
+        && !ctx.raw(before).chars().any(turbo_unicode::props::lowercase)
+        && crate::unit::currency::CODES.binary_search_by(|(code, _)| (*code).cmp(ctx.word(before))).is_ok();
+    if !sign && !coded {
+        return false;
+    }
+    // The letters of a nation dollar (`US$`, `C$`) open with their sign.
+    let lettered = sign && ctx.lexeme(before).glued && before > 0 && ctx.lexeme(before - 1).kind == Kind::Word;
+    let opener = if lettered { before - 1 } else { before };
+    // A count ending where the sign or code starts closes its amount
+    // there, in digits or in words: the last word of a spelled count
+    // is a number word (`ten`, `veinte`, `tien`, the `five` of
+    // `twenty five`), which the three number lexicons share dims for.
+    let spelled_count = opener > 0 && {
+        let word = ctx.word(opener - 1);
+        [&en::ENGLISH as &dyn Grammar, &es::SPANISH, &nl::DUTCH]
+            .iter()
+            .any(|g| g.lexicon().lookup(word).iter().any(|e| e.dim.0 <= 5))
+    };
+    let count_before = opener > 0 && (ctx.lexeme(opener - 1).kind == Kind::Numeral || spelled_count);
+    let closes_amount = count_before && !(ctx.lexeme(ctx.start).glued && !ctx.lexeme(opener).glued);
+    !closes_amount
 }
 
 #[cfg(test)]

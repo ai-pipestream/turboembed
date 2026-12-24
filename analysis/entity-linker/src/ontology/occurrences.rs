@@ -2,7 +2,6 @@
 //! chunks from `PhraseChunks` or POS/dependency layers) for [`super::ConceptTagger`].
 
 use std::borrow::Cow;
-use std::collections::HashSet;
 use std::sync::OnceLock;
 
 use turbo_analysis::{Annotator, Document, Error, Ix, Key, KeyId, Layer, Span, Spans, View, ViewId};
@@ -13,7 +12,7 @@ use turbo_analysis_layers::{
 use turbo_keywords::Keywords;
 use turbo_phrase_chunker::{ChunkKind, DependencyChunker, PatternChunker, TokenTag, derive};
 
-use crate::similarity::extract_context_terms;
+use crate::context::MentionContexts;
 
 /// Chooses which document occurrence families [`super::ConceptTagger`] links.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -421,47 +420,26 @@ fn collect_noun_chunks<'a>(
     Ok(())
 }
 
-pub(super) fn build_occurrence_contexts(
-    text: &str,
+/// The words around each occurrence: its sentence, else its token window.
+pub(super) fn occurrence_contexts<'a>(
+    text: &'a str,
     occurrences: &[ExtractedOccurrence<'_>],
-    sentences: Option<&Sentences>,
+    sentences: Option<&'a Sentences>,
     tokens: Option<&Tokens>,
     window_tokens: usize,
-) -> (Vec<HashSet<String>>, Vec<HashSet<String>>) {
-    let n = occurrences.len();
-    let mut local_sets = Vec::with_capacity(n);
-    let mut doc_sets = Vec::with_capacity(n);
-    let all_doc_terms = extract_context_terms(text);
-
+) -> MentionContexts<'a> {
+    let tokens = tokens.filter(|t| !t.is_empty());
+    let mut contexts = MentionContexts::new(text, sentences, occurrences.len());
     for occ in occurrences {
-        let occ_terms: HashSet<String> =
-            occ.fragments.iter().flat_map(|f| extract_context_terms(text.get(f.range()).unwrap_or_default())).collect();
-
-        let local_slice = if let Some(sents) = sentences
-            && let Some((_, s_span)) =
-                sents.spans.iter().find(|(_, s)| s.start <= occ.envelope.start && occ.envelope.end <= s.end)
-        {
-            text.get(s_span.range()).unwrap_or(text)
-        } else if let Some(toks) = tokens
-            && !toks.is_empty()
-        {
+        contexts.push(occ.envelope, occ.fragments.iter().copied(), || {
+            let toks = tokens?;
             let (starts, ends) = toks.spans.columns();
-            let first_tok = ends.partition_point(|&e| e <= occ.envelope.start).min(toks.len() - 1);
-            let last_tok = starts.partition_point(|&s| s < occ.envelope.end).max(first_tok + 1).min(toks.len());
-            let lo_tok = first_tok.saturating_sub(window_tokens);
-            let hi_tok = last_tok.saturating_add(window_tokens).clamp(1, toks.len());
-            let lo = (starts[lo_tok] as usize).min(text.len());
-            let hi = (ends[hi_tok - 1] as usize).clamp(lo, text.len());
-            text.get(lo..hi).unwrap_or(text)
-        } else {
-            text
-        };
-
-        let local_set: HashSet<String> =
-            extract_context_terms(local_slice).into_iter().filter(|t| !occ_terms.contains(t)).collect();
-        let doc_set: HashSet<String> = all_doc_terms.iter().filter(|t| !occ_terms.contains(*t)).cloned().collect();
-        local_sets.push(local_set);
-        doc_sets.push(doc_set);
+            let first = ends.partition_point(|&e| e <= occ.envelope.start).min(toks.len() - 1);
+            let last = starts.partition_point(|&s| s < occ.envelope.end).max(first + 1).min(toks.len());
+            let first = first.saturating_sub(window_tokens);
+            let last = last.saturating_add(window_tokens).clamp(1, toks.len());
+            Some(starts[first] as usize..ends[last - 1] as usize)
+        });
     }
-    (local_sets, doc_sets)
+    contexts
 }

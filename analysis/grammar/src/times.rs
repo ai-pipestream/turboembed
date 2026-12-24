@@ -127,10 +127,8 @@ impl TimeAnnotator {
     /// The year must be 1000 through 2999, the two-digit week must exist
     /// in that ISO week-year, and the optional weekday is 1 (Monday)
     /// through 7 (Sunday). These dates resolve without a reference.
-    /// In English and Spanish, `>=` and `<` use the starting Monday of a
-    /// whole week, while `>` and `<=` use the following Monday. Dutch
-    /// document annotation leaves the week unsigned. The Dutch query
-    /// analyzer applies the sign when building the filter.
+    /// In English, Spanish and Dutch, `>=` and `<` use the starting Monday
+    /// of a whole week, while `>` and `<=` use the following Monday.
     ///
     /// English, Spanish and Dutch recognize extended calendar timestamps with
     /// an uppercase `T` and a 24-hour clock at minute or second precision.
