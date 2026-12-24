@@ -147,11 +147,11 @@ fn an_unrecognized_joined_than_head_stays_two_readings() {
         (format!("rather{j}than 3 days after the end of the day"), format!("rather{j}than")),
         (format!("rather{b}than 3 days after the end of the day"), format!("rather{b}than")),
         (format!("other{j}than 3 days after the end of the day"), format!("other{j}than")),
-        (format!("no sooner{j}than 3 days after the end of the day"), format!("sooner{j}than")),
+        (format!("no sooner{j}than 3 days after the end of the day"), format!("no sooner{j}than")),
         ("sooner than 3 days after the end of the day".to_owned(), "sooner".to_owned()),
         ("rather than 3 days after the end of the day".to_owned(), "rather".to_owned()),
         ("other than 3 days after the end of the day".to_owned(), String::new()),
-        ("no sooner than 3 days after the end of the day".to_owned(), "sooner".to_owned()),
+        ("no sooner than 3 days after the end of the day".to_owned(), "no sooner".to_owned()),
     ] {
         let plan = analyzer().analyze(&text).unwrap();
         let rows: Vec<_> = plan
