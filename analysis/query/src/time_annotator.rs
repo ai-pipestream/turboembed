@@ -17,6 +17,7 @@ use crate::last_verb::is_last_verb_cue;
 use crate::spanish_clock::{is_standalone_signed_clock, preceding_clock_sign, signed_window_end};
 
 mod day_pairs;
+mod peeks;
 mod phrases;
 pub(crate) use day_pairs::{DutchDayPairs, DutchQueryTime, PairAware, RefusedDays};
 
@@ -488,9 +489,11 @@ impl QueryTimeAnnotator {
             let century_peek = self.is_spanish && crate::roman::peek_after_century(text, starts, ends, tok_lo, tok_hi);
             let peek_only = day_peek
                 || century_peek
-                || (!self.is_spanish && crate::clock_window::peek_after_workdays(text, starts, ends, tok_lo, tok_hi));
+                || (!self.is_spanish
+                    && (peeks::after_workdays(text, starts, ends, tok_lo, tok_hi)
+                        || peeks::after_article_amount(text, starts, ends, tok_lo, tok_hi)));
             let parse_end = if peek_only {
-                ends[tok_hi] as usize
+                ends.get(tok_hi).map_or(text.len(), |&end| end as usize)
             } else if half_noun > tok_hi {
                 // Show the grammar `de la cirugía` without opening its own filter.
                 ends[half_noun - 1] as usize

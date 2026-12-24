@@ -523,3 +523,18 @@ pub(super) fn is_singular_one(ctx: &Ctx<'_>, hour: usize) -> bool {
         _ => false,
     }
 }
+
+/// Whether the match ends in a bare hour after its article: `las 2`, `la
+/// una`. A written clock (`15:00`, `14.45`, `15h`, `3 pm`, `3 de la
+/// tarde`) or a date ends in something else, and a noun after one of
+/// those does not take it back.
+pub(super) fn ends_in_bare_hour(ctx: &Ctx<'_>) -> bool {
+    let Some(i) = ctx.end.checked_sub(1).filter(|&i| i >= 1) else { return false };
+    let raw = ctx.raw(i);
+    let hour = match ctx.lexeme(i).kind {
+        Kind::Numeral => raw.len() <= 2 && raw.bytes().all(|b| b.is_ascii_digit()),
+        Kind::Word => SPANISH_TIMES.lexicon().lookup(ctx.word(i)).iter().any(|e| e.dim.0 < super::NUMBER_DIMS),
+        _ => false,
+    };
+    hour && matches!(ctx.word(i - 1), "la" | "las")
+}

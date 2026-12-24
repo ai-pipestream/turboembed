@@ -296,6 +296,21 @@ fn yield_range_heads(nodes: &[Node], lex: &[Lexeme], times: &Interned, taken: &[
     }
     ranges.sort_unstable();
     let extent = |c: &Cand| c.first as usize..lex.partition_point(|l| l.start < c.end);
+    // The checks after a range qualifies read only the candidates that
+    // start near it, by first lexeme: no candidate reaches back further
+    // than the longest one.
+    let mut by_first: Vec<(u32, usize)> = cands.iter().enumerate().map(|(k, c)| (c.first, k)).collect();
+    by_first.sort_unstable();
+    let longest = cands.iter().map(|c| extent(c).len()).max().unwrap_or(0);
+    let starting = |lo: usize, hi: usize| {
+        let from = by_first.partition_point(|&(first, _)| (first as usize) < lo);
+        let to = by_first.partition_point(|&(first, _)| (first as usize) < hi).max(from);
+        by_first[from..to].iter().map(|&(_, k)| {
+            #[cfg(test)]
+            tests::HEAD_LOOKS.set(tests::HEAD_LOOKS.get() + 1);
+            k
+        })
+    };
     let mut found = Vec::new();
     let mut dropped = false;
     for i in 0..cands.len() {
@@ -337,14 +352,16 @@ fn yield_range_heads(nodes: &[Node], lex: &[Lexeme], times: &Interned, taken: &[
             let span = extent(&whole);
             // A candidate inside the bound goes with it.
             let within = |c: &Cand| !c.reserved && inside.start <= c.first as usize && extent(c).end <= inside.end;
-            let beaten = cands[..j].iter().any(|c| {
-                let other = extent(c);
-                c.id != NONE && other.start < span.end && span.start < other.end && !within(c)
+            let beaten = starting(span.start.saturating_sub(longest), span.end).any(|k| {
+                let (c, other) = (&cands[k], extent(&cands[k]));
+                k < j && c.id != NONE && other.start < span.end && span.start < other.end && !within(c)
             });
-            if beaten || taken[span].iter().any(|&t| t) || !cands.iter().any(alone) {
+            let first = bound.first as usize;
+            if beaten || taken[span].iter().any(|&t| t) || !starting(first, first + 1).any(|k| alone(&cands[k])) {
                 continue;
             }
-            for c in cands.iter_mut() {
+            for k in starting(inside.start, start) {
+                let c = &mut cands[k];
                 if c.id != NONE && within(c) && (c.first as usize) < start && start < extent(c).end {
                     c.id = NONE;
                 }
@@ -418,12 +435,14 @@ mod tests {
     thread_local! {
         /// Day ranges that `cut_range_tails` looked at on this thread.
         pub(super) static LOOKS: Cell<usize> = const { Cell::new(0) };
-        /// Day ranges that `yield_range_heads` looked at on this thread.
+        /// Day ranges and candidates that `yield_range_heads` read on this
+        /// thread.
         pub(super) static HEAD_LOOKS: Cell<usize> = const { Cell::new(0) };
     }
 
-    /// The mentions in `lines` copies of one line, and the day ranges
-    /// each step looked at for them.
+    /// The mentions in `lines` copies of one line, the day ranges the
+    /// tail step looked at for them, and the day ranges and candidates the
+    /// head step read.
     fn looks(lines: usize) -> (usize, usize, usize) {
         let line = "monday to friday at 5pm, > 2016 and 14 july. after 3pm, july 1 to july 5.\n";
         LOOKS.set(0);
@@ -433,8 +452,9 @@ mod tests {
     }
 
     /// A reading looks only at the day ranges that can hold its start, and
-    /// a bound only at those that start inside it, so the work grows with
-    /// the document, not with its square.
+    /// a bound only at those that start inside it and at the candidates
+    /// near them, so the work grows with the document, not with its
+    /// square.
     #[test]
     fn a_reading_looks_only_at_the_day_ranges_near_it() {
         let (one, _, _) = looks(1);

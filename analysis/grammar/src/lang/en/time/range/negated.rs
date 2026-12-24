@@ -28,7 +28,7 @@ fn cue_joins(c: &Ctx<'_>) -> bool {
 /// antes de las 3`: the bound runs from the point on, as the query
 /// negates `before`.
 pub(in crate::lang) fn b_negated_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    if !cue_joins(c) {
+    if !cue_joins(c) || article_declines(v, c) {
         return None;
     }
     relate(c, v.last()?, Relation::Since)
@@ -38,7 +38,7 @@ pub(in crate::lang) fn b_negated_before(v: &[Value], c: &Ctx<'_>) -> Option<Valu
 /// maandag`, `no despues de 2016`: `until` the point, through its end, as
 /// the query negates `after` (`not after 2016` is before 2017).
 pub(in crate::lang) fn b_negated_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    if !cue_joins(c) {
+    if !cue_joins(c) || article_declines(v, c) {
         return None;
     }
     relate(c, v.last()?, Relation::Until)

@@ -524,3 +524,11 @@ static AFTER_STARTING: &[Rule] = &[
     rr("moded_fin_de_dia", MODED, &[word("fin"), word("de"), word("dia")], en::b_end_of_day),
     rr("moded_el_fin_de_dia", MODED, &[word("el"), word("fin"), word("de"), word("dia")], en::b_end_of_day),
 ];
+
+/// Spanish relation words that bound an extended timestamp, which
+/// [`crate::time::iso`] reads outside the chart: `antes de`, also
+/// written `antes del`, as the chart's `moded_antes` reads it before a
+/// point (#4730). A `no` before the phrase leaves the timestamp
+/// unsigned.
+pub(crate) static ISO_RELATIONS: &[(&[&str], Relation)] =
+    &[(&["antes", "de"], Relation::Before), (&["antes", "del"], Relation::Before)];
