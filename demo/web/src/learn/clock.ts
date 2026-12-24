@@ -81,10 +81,12 @@ export function fresh(sentence: string, before: string): number {
  * sentence shares with the one before it are not counted again: a story
  * that says one sentence over with other numbers moves at the pace of
  * its numbers, and a frame with a sentence of its own stays as long as
- * `readingTime` says. No frame stays less than `present`.
+ * `readingTime` says. No frame stays less than `present`. `opening` is
+ * the move of the first frame: 0 for a figure whose first frame is
+ * there at once.
  */
-export function readingTimes(sentences: string[], present: number, move: number): number[] {
-  return sentences.map((sentence, k) => Math.max(present, move + MS_PER_WORD * fresh(sentence, k > 0 ? sentences[k - 1] : "")));
+export function readingTimes(sentences: string[], present: number, move: number, opening = move): number[] {
+  return sentences.map((sentence, k) => Math.max(present, (k > 0 ? move : opening) + MS_PER_WORD * fresh(sentence, k > 0 ? sentences[k - 1] : "")));
 }
 
 /** How the clock reads, for the page and for a screen reader. */

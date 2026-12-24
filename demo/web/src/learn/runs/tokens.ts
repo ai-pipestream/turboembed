@@ -207,7 +207,7 @@ function figure(doc: TokenDoc): HTMLElement {
       first = false;
       render();
     },
-    { ms: FRAME_MS, times: readingTimes(frames.map((f) => plain(f.says)), FRAME_MS, CUT_MS), label: "One text split three ways", reduced, autoplay: true },
+    { ms: FRAME_MS, times: readingTimes(frames.map((f) => plain(f.says)), FRAME_MS, CUT_MS, 0), label: "One text split three ways", reduced, autoplay: true },
   );
   // Play takes the story up again from where the reader left it.
   const play = ticker.querySelector<HTMLButtonElement>(".turbo-play");

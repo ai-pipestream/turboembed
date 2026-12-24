@@ -244,7 +244,7 @@ function figure(doc: ViewDoc, changes: Change[]): HTMLElement {
       first = false;
       render();
     },
-    { ms: FRAME_MS, times: readingTimes(frames.map((f) => f.says), FRAME_MS, MOVE_MS), label: "Normalizing the text", reduced, autoplay: true },
+    { ms: FRAME_MS, times: readingTimes(frames.map((f) => f.says), FRAME_MS, MOVE_MS, 0), label: "Normalizing the text", reduced, autoplay: true },
   );
   const play = ticker.querySelector<HTMLButtonElement>(".turbo-play");
   // Play takes the story up again from where the reader left it.

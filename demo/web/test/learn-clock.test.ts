@@ -92,6 +92,9 @@ test("a frame's time counts the words its sentence does not share with the one b
   // The first frame and a frame with a sentence of its own count every word; a repeat counts its one new word.
   assert.deepEqual(readingTimes(story, 1000, 400), [400 + 10 * MS_PER_WORD, 1000, 400 + 10 * MS_PER_WORD]);
   assert.deepEqual(readingTimes(story, 1000, 400)[0], readingTime(story[0], 1000, 400));
+  // A first frame that is there at once has no move to wait for, and still stays the fixed time.
+  assert.deepEqual(readingTimes(story, 1000, 400, 0), [10 * MS_PER_WORD, 1000, 400 + 10 * MS_PER_WORD]);
+  assert.deepEqual(readingTimes(["a b", "c d"], 1000, 700, 0), [1000, 700 + 2 * MS_PER_WORD]);
   assert.deepEqual(readingTimes([], 1000, 400), []);
   assert.deepEqual(readingTimes(["", "x"], 900, 100), [900, 900]);
 });

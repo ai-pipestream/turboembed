@@ -15956,8 +15956,8 @@ function fresh(sentence4, before) {
   }
   return count7;
 }
-function readingTimes(sentences3, present, move2) {
-  return sentences3.map((sentence4, k) => Math.max(present, move2 + MS_PER_WORD * fresh(sentence4, k > 0 ? sentences3[k - 1] : "")));
+function readingTimes(sentences3, present, move2, opening2 = move2) {
+  return sentences3.map((sentence4, k) => Math.max(present, (k > 0 ? move2 : opening2) + MS_PER_WORD * fresh(sentence4, k > 0 ? sentences3[k - 1] : "")));
 }
 function reading2(c) {
   return `Frame ${c.frame + 1} of ${c.frames}`;
@@ -16306,7 +16306,7 @@ function narrated(picture, reduced) {
       says2.replaceChildren(...worded(frames[at5].says));
       render7();
     },
-    { ms: picture.frameMs, times: readingTimes(frames.map((f) => plain3(f.says)), picture.frameMs, picture.moveMs), label: picture.label, reduced, autoplay: true }
+    { ms: picture.frameMs, times: readingTimes(frames.map((f) => plain3(f.says)), picture.frameMs, picture.moveMs, 0), label: picture.label, reduced, autoplay: true }
   );
   const play = ticker.querySelector(".turbo-play");
   play?.addEventListener("click", () => {
@@ -21829,7 +21829,7 @@ function figure8(s2) {
       says2.textContent = frames[at5].says;
       stage.show(at5, forward && !reduced);
     },
-    { ms: FRAME_MS7, times: readingTimes(frames.map((f) => f.says), FRAME_MS7, MOVE_MS7), label: "Filters on a calendar", reduced, autoplay: true }
+    { ms: FRAME_MS7, times: readingTimes(frames.map((f) => f.says), FRAME_MS7, MOVE_MS7, 0), label: "Filters on a calendar", reduced, autoplay: true }
   );
   const table2 = el(
     "table",
@@ -33020,7 +33020,7 @@ function figure21(doc2) {
       first2 = false;
       render7();
     },
-    { ms: FRAME_MS21, times: readingTimes(frames.map((f2) => plain4(f2.says)), FRAME_MS21, CUT_MS), label: "One text split three ways", reduced, autoplay: true }
+    { ms: FRAME_MS21, times: readingTimes(frames.map((f2) => plain4(f2.says)), FRAME_MS21, CUT_MS, 0), label: "One text split three ways", reduced, autoplay: true }
   );
   const play = ticker.querySelector(".turbo-play");
   play?.addEventListener("click", () => {
@@ -33720,7 +33720,7 @@ function figure23(doc2, mentions) {
       first2 = false;
       render7();
     },
-    { ms: FRAME_MS23, times: readingTimes(frames.map((f) => f.says), FRAME_MS23, MOVE_MS21), label: "Finding the values", reduced, autoplay: true }
+    { ms: FRAME_MS23, times: readingTimes(frames.map((f) => f.says), FRAME_MS23, MOVE_MS21, 0), label: "Finding the values", reduced, autoplay: true }
   );
   const play = ticker.querySelector(".turbo-play");
   play?.addEventListener("click", () => {
@@ -34586,7 +34586,7 @@ function figure24(doc2, changes) {
       first2 = false;
       render7();
     },
-    { ms: FRAME_MS24, times: readingTimes(frames.map((f) => f.says), FRAME_MS24, MOVE_MS23), label: "Normalizing the text", reduced, autoplay: true }
+    { ms: FRAME_MS24, times: readingTimes(frames.map((f) => f.says), FRAME_MS24, MOVE_MS23, 0), label: "Normalizing the text", reduced, autoplay: true }
   );
   const play = ticker.querySelector(".turbo-play");
   play?.addEventListener("click", () => {

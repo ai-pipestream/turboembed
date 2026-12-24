@@ -96,7 +96,7 @@ function figure(s: Story): HTMLElement {
       says.textContent = frames[at].says;
       stage.show(at, forward && !reduced);
     },
-    { ms: FRAME_MS, times: readingTimes(frames.map((f) => f.says), FRAME_MS, MOVE_MS), label: "Filters on a calendar", reduced, autoplay: true },
+    { ms: FRAME_MS, times: readingTimes(frames.map((f) => f.says), FRAME_MS, MOVE_MS, 0), label: "Filters on a calendar", reduced, autoplay: true },
   );
 
   const table = el(

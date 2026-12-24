@@ -92,7 +92,7 @@ export function narrated<F>(picture: Picture<F>, reduced: boolean): Narrated<F> 
       says.replaceChildren(...worded(frames[at].says));
       render();
     },
-    { ms: picture.frameMs, times: readingTimes(frames.map((f) => plain(f.says)), picture.frameMs, picture.moveMs), label: picture.label, reduced, autoplay: true },
+    { ms: picture.frameMs, times: readingTimes(frames.map((f) => plain(f.says)), picture.frameMs, picture.moveMs, 0), label: picture.label, reduced, autoplay: true },
   );
   const play = ticker.querySelector<HTMLButtonElement>(".turbo-play");
   play?.addEventListener("click", () => {

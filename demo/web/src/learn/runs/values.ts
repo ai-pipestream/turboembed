@@ -184,7 +184,7 @@ function figure(doc: ValueDoc, mentions: Mention[]): HTMLElement {
       first = false;
       render();
     },
-    { ms: FRAME_MS, times: readingTimes(frames.map((f) => f.says), FRAME_MS, MOVE_MS), label: "Finding the values", reduced, autoplay: true },
+    { ms: FRAME_MS, times: readingTimes(frames.map((f) => f.says), FRAME_MS, MOVE_MS, 0), label: "Finding the values", reduced, autoplay: true },
   );
   const play = ticker.querySelector<HTMLButtonElement>(".turbo-play");
   play?.addEventListener("click", () => {
