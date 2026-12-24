@@ -311,6 +311,9 @@ where they choose a reading:
   a day or a year beside it (`15 ago`, `ago 2025`). A digit a price
   sign has taken is no such day: `$5 ago` is a price and the English
   word, with no August in an English profile.
+  The digits of a clock are no such day either: `hour ago 3pm` and
+  `hour ago 3:30` are an English `hour ago` and the clock, in every
+  profile.
 - Two descending days of the same month, such as `July 31 to 2`,
   `del 31 al 2 de julio` and `van 31 tot 2 juli`, produce no date
   filter. The selected range owns its endpoints and any attached year
