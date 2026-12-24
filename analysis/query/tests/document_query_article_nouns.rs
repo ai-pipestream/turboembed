@@ -143,6 +143,11 @@ fn the_before_a_number_and_any_unit_keeps_the_quantity() {
         ("before the 2000\u{b0} mark", "2000", "2000\u{b0}"),
         ("before the 2000 degrees mark", "2000", "2000 degrees"),
         ("before the 2000 celsius mark", "2000", "2000 celsius"),
+        // Codes the money reader knows and the unit grammar does not list.
+        ("before the 2000 sek limit", "2000", "2000 sek"),
+        ("after the 1500 XCD fee", "1500", "1500 XCD"),
+        ("before the 2000 XAU cap", "2000", "2000 XAU"),
+        ("after the 2000 LVL bond", "2000", "2000 LVL"),
     ];
     let plain: Vec<[(&str, Relation); 1]> = rows.iter().map(|&(_, number, _)| [(number, Plain)]).collect();
     let readings: Vec<Row<'_>> =
@@ -166,11 +171,19 @@ fn the_before_a_number_and_a_time_unit_reads_a_length() {
         // The units the unit grammar does not list are lengths as well
         // (#4959).
         ("before the 2000 mins mark", &[("2000 mins", Plain)], &[("before the 2000 mins", Lt)]),
-        ("since the 1500 secs", &[("1500 secs", Plain)], &[("since the 1500 secs", Gte)]),
-        ("after the 1500 nights", &[("1500 nights", Plain)], &[("after the 1500 nights", Gt)]),
         ("after the 1500 hrs", &[("1500 hrs", Plain)], &[("after the 1500 hrs", Gt)]),
         ("since the 2000 fortnight", &[("2000 fortnight", Plain)], &[("since the 2000 fortnight", Gte)]),
         ("before the 2000 weekend", &[("2000 weekend", Plain)], &[("before the 2000 weekend", Lt)]),
+        // Time units the time lexicon spells and the unit grammar does not.
+        ("before the 2000 mins", &[("2000 mins", Plain)], &[("before the 2000 mins", Lt)]),
+        ("since the 1500 secs", &[("1500 secs", Plain)], &[("since the 1500 secs", Gte)]),
+        ("before the 2000 hrs", &[("2000 hrs", Plain)], &[("before the 2000 hrs", Lt)]),
+        ("after the 1500 wks", &[("1500 wks", Plain)], &[("after the 1500 wks", Gt)]),
+        ("after the 1500 nights", &[("1500 nights", Plain)], &[("after the 1500 nights", Gt)]),
+        ("after the 1500 weekdays", &[("1500 weekdays", Plain)], &[("after the 1500 weekdays", Gt)]),
+        ("after the 2000 weekends", &[("2000 weekends", Plain)], &[("after the 2000 weekends", Gt)]),
+        ("before the 1500 quarters", &[("1500 quarters", Plain)], &[("before the 1500 quarters", Lt)]),
+        ("before the 1500 decades", &[("1500 decades", Plain)], &[("before the 1500 decades", Lt)]),
     ]);
 }
 
