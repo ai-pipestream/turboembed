@@ -130,6 +130,7 @@ impl QueryTimeAnnotator {
             let trig = !turbo_grammar::engine::lexer::in_address(text, s, e)
                 && if self.is_spanish {
                     (!ago_is_english
+                        && !crate::last_verb::is_modal_may(text, starts, ends, idx)
                         && (is_es_time_trigger(tok, sole_english)
                             || crate::clock_window::spelled_day_after_clock(text, starts, ends, idx, sole_english)
                             || joined_negation(tok).is_some_and(|at| is_es_time_trigger(&tok[at..], sole_english))))

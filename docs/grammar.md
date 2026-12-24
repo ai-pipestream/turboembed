@@ -1054,6 +1054,11 @@ where they choose a reading:
   stays the year, and a bound word in front keeps its own reading
   (`before 2016 or earlier` is `before 2016`). Spanish reads `o
   anterior` and `o antes` the same way, Dutch `of eerder`.
+- In a query, the Spanish month abbreviation `may` is not read where it
+  is the English modal before the verb `last`: `may last 2 days` and `it
+  may last until Friday` name no May. It stays the month beside a day or
+  a year (`12 may 2026`) and where `last` opens a past period (`may last
+  year`).
 - In Spanish queries, bare `mañana` selects all of tomorrow.
   The hour in `hoy a las dos` selects 02:00 to 03:00 today just as
   `hoy a las 2` does. In `hoy a las dos personas`, the number counts
