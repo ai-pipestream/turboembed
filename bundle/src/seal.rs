@@ -49,8 +49,7 @@ fn stage_named(recipe: &Recipe, upstream: &Path, bundle: &Path, keep: Option<&BT
         if keep.is_some_and(|k| !k.contains(&l.to)) {
             continue;
         }
-        let from = recipe.dir.join(&l.path);
-        let bytes = fs::read(&from).map_err(|e| format!("local {}: {e}", from.display()))?;
+        let bytes = recipe.local_bytes(l)?;
         let got = sha256_hex(&bytes);
         if got != l.sha256 {
             return Err(format!("local {}: sha256 {got}, the recipe pins {}", l.path, l.sha256));

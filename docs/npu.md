@@ -419,6 +419,19 @@ and `bge-m3-8192` pin
 `turbo-reference@sha256:0e153c1db87c62f55ff6f918c7d8a0120c3d2e5d45d3f5a0336e81153c12dd6b`.
 Only the bge-m3 recipes pin `0e153c1d`.
 
+The three BGE v1.5 recipes also carry `openvino-embeddings-f16`, the
+`INPUT_EMBEDDINGS` cut described under The embeddings cut, listed after
+`openvino-f16`, so a load takes the token-id IR unless it names the
+other. They pin
+`turbo-reference@sha256:9655462999d56c8b4b38177d27a97aeec91bc586407e073035fb8301c0ece2db`,
+an image built with the converter that cuts the BGE exports, and stage
+the MiniLM calibration texts for the cut's check. `make` in that image
+sealed all three, every conversion with `produced_by.reproducible` true.
+Each cut records `calibration_texts` 180 and `onnx_cut_max_abs_diff` 0,
+and `cut_max_abs_diff` is 0.00179 for bge-small, 0.00198 for bge-base
+and 0.00298 for bge-large. Those are the bundles made here. They are
+not a hardware session.
+
 From the workspace root, on Linux or on Windows with Docker Desktop
 (PowerShell; the same commands):
 

@@ -26,6 +26,31 @@ fn the_catalogue_names_pinned_recipes() {
     assert!(Recipe::load(Path::new("minishlab/not-a-model")).is_err());
 }
 
+/// A recipe made by name has no directory beside it. The calibration
+/// texts its embeddings cut is checked on are staged from the catalogue's
+/// copy and held to the recipe's pin; a file the catalogue does not carry
+/// is refused, and nothing is read from the working directory for it.
+#[test]
+fn a_recipe_made_by_name_stages_the_catalogues_calibration_texts() {
+    let d = scratch("by-name-local");
+    let mut r = Recipe::load(Path::new("BAAI/bge-small-en-v1.5")).unwrap();
+    assert!(r.by_name);
+    let texts = r.local.iter().position(|l| l.to == "calibration/texts.jsonl").expect("the recipe stages the texts");
+    let up = upstream(&d);
+    let bundle = d.join("bundle");
+    seal::stage(&r, &up, &bundle).expect("staged by name");
+    let committed = fs::read(root().join("bundle/recipes").join(&r.local[texts].path)).unwrap();
+    assert_eq!(fs::read(bundle.join("calibration/texts.jsonl")).unwrap(), committed);
+
+    let pin = std::mem::replace(&mut r.local[texts].sha256, "0".repeat(64));
+    let e = seal::stage(&r, &up, &d.join("other-pin")).unwrap_err();
+    assert!(e.contains("the recipe pins"), "{e}");
+    r.local[texts].sha256 = pin;
+    r.local[texts].path = "Cargo.toml".into();
+    let e = seal::stage(&r, &up, &d.join("not-carried")).unwrap_err();
+    assert!(e.contains("Cargo.toml") && e.contains("the catalogue carries"), "{e}");
+}
+
 /// Files already in the upstream directory with their pinned hashes are
 /// kept, so this fetch reads no network: it records where they came from,
 /// and a model with terms beyond its licence is fetched only once they
