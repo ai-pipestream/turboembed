@@ -13,6 +13,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use turbo_scratch::Scratch;
 
+#[path = "../../layers/tests/doc_links/mod.rs"]
+mod doc_links;
+
 static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 const STRIPPED_ENV: &[&str] = &[
@@ -144,7 +147,7 @@ const PUBLIC_ITEM_DOC_CHECKS: &[(&str, &[&str])] = &[
         "turbo_train_recipes/struct.Trained.html",
         &[
             "Number of sentences the training reader skipped",
-            r#"href="card/struct.ChunksCard.html" title="struct turbo_train_recipes::card::ChunksCard"><code>ChunksCard</code></a> counts retained"#,
+            r#"<a href="card/struct.ChunksCard.html" title="struct turbo_train_recipes::card::ChunksCard"><code>ChunksCard</code></a> counts retained"#,
         ],
     ),
     ("turbo_train_recipes/error/enum.Error.html", &["expected <code>recorded</code> count."]),
@@ -250,6 +253,19 @@ fn assert_doc_checks(doc_root: &Path, checks: &[(&str, &[&str])], use_top_doc: b
     }
 }
 
+/// The same with private items documented, where the pages and the links
+/// between them may stand in the private modules.
+fn assert_private_doc_checks(doc_root: &Path, checks: &[(&str, &[&str])], use_top_doc: bool, mode: &str) {
+    for &(rel_path, needles) in checks {
+        let page = doc_links::private_page(doc_root, rel_path);
+        let html = fs::read_to_string(&page).unwrap_or_else(|e| panic!("({mode}) {}: {e}", page.display()));
+        let scope = if use_top_doc { top_docblock(&html, rel_path) } else { html.as_str() };
+        for &needle in needles {
+            doc_links::assert_text_and_links(&page, scope, needle, mode);
+        }
+    }
+}
+
 #[test]
 fn rustdoc_builds_cleanly_for_public_private_and_binary_targets() {
     let workspace_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
@@ -287,8 +303,8 @@ fn rustdoc_builds_cleanly_for_public_private_and_binary_targets() {
         &package_lib_args(&["--all-features", "--document-private-items"]),
     );
     assert_clean_doc(&private_out, "lib-all-features-private", false);
-    assert_doc_checks(&doc_root, PUBLIC_TOP_DOC_CHECKS, true, "lib-private");
-    assert_doc_checks(&doc_root, PUBLIC_ITEM_DOC_CHECKS, false, "lib-private");
+    assert_private_doc_checks(&doc_root, PUBLIC_TOP_DOC_CHECKS, true, "lib-private");
+    assert_private_doc_checks(&doc_root, PUBLIC_ITEM_DOC_CHECKS, false, "lib-private");
     assert_doc_checks(&doc_root, PRIVATE_TOP_DOC_CHECKS, true, "lib-private");
     assert!(doc_root.join(PRIVATE_PHRASE_SLOP_PAGE).is_file(), "missing private doc page {PRIVATE_PHRASE_SLOP_PAGE}");
 
