@@ -23,6 +23,8 @@ const REPLAY: &str = "bench/tests/tree/readme_quickstart.rs";
 const FILTER: &str = "--test tree readme_quickstart::";
 const VARIABLE: &str = "TURBO_TEST_README_QUICKSTART";
 const GUIDE: &str = "docs/setup/release-archive.md";
+/// The steps of the macOS build, which each of its attempts runs.
+const MACOS: &str = ".github/actions/release-macos-arm64/action.yml";
 
 fn read(path: &str) -> String {
     std::fs::read_to_string(workspace().join(path)).unwrap_or_else(|e| panic!("{path}: {e}"))
@@ -72,9 +74,12 @@ fn the_release_jobs_run_the_archive_guides_first_run_commands() {
     let code = uncommented(&read(WORKFLOW));
     let jobs = jobs(&code);
     let embed = "./embed \"$src/testdata/tiny-bert-bundle\" cpu model";
-    for (system, part, id, rpath) in [
-        ("Linux", &first_run[linux..mac], "linux-x86_64-check", "'$ORIGIN/lib'"),
-        ("macOS", &first_run[mac..], "macos-arm64", "@executable_path/lib"),
+    let check = job(&jobs, "linux-x86_64-check");
+    let macos = uncommented(&read(MACOS));
+    assert!(job(&jobs, "macos-arm64").contains("uses: ./.github/actions/release-macos-arm64\n"), "{MACOS} is not run");
+    for (system, part, id, steps, rpath) in [
+        ("Linux", &first_run[linux..mac], "linux-x86_64-check", check, "'$ORIGIN/lib'"),
+        ("macOS", &first_run[mac..], MACOS, macos.as_str(), "@executable_path/lib"),
     ] {
         let compile =
             format!("cc -std=c11 -I include \"$src/docs/setup/embed.c\" -L lib -lturbo -Wl,-rpath,{rpath} -o embed");
@@ -82,12 +87,11 @@ fn the_release_jobs_run_the_archive_guides_first_run_commands() {
             assert!(part.lines().any(|line| line == command), "{GUIDE} no longer gives {system} `{command}`");
             // The job keeps what the example prints: `out=$(./embed ...)`.
             let kept = format!("out=$({command})");
-            let runs = job(&jobs, id).lines().any(|line| line.trim() == command || line.trim() == kept);
+            let runs = steps.lines().any(|line| line.trim() == command || line.trim() == kept);
             assert!(runs, "{id} does not run the guide's {system} command `{command}`");
         }
     }
 
-    let check = job(&jobs, "linux-x86_64-check");
     assert_eq!(needs_of(&jobs, "linux-x86_64-check"), ["linux-x86_64"]);
     assert!(!check.contains("cargo "), "linux-x86_64-check builds from the tree:\n{check}");
     assert!(

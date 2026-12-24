@@ -268,6 +268,16 @@ health check answers, and builds the C example in the extracted
 directory with `-Wl,-rpath,@executable_path/lib` and embeds two texts
 on the cpu device. Nothing runs on the runner's GPU.
 
+GitHub's hosted Apple silicon runners are sometimes short. A job then
+waits for a runner that never comes and is cancelled with no runner and
+no step, so nothing was built or checked. The workflow then asks for the
+macOS build again, up to four attempts in all, and waits 40 minutes
+after each attempt that no runner took, so a run during such a shortage
+takes up to a few hours longer. An attempt that a runner took keeps its
+result. The `macos-arm64-check` job passes only when one attempt built
+and checked the archive. Its log lists each attempt with its result and
+whether a runner took it.
+
 ## What the Linux aarch64 archive holds
 
 ```
