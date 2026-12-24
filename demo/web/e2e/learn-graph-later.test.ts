@@ -222,6 +222,8 @@ test("Change byte 0, 4 and 100: the block draws the server's refusal in the word
       assert.equal(graphSent.length, bytes.length);
       assert.equal(graphSent[at], bytes[at] ^ 1);
       assert.deepEqual([...graphSent.slice(0, at), ...graphSent.slice(at + 1)], [...bytes.slice(0, at), ...bytes.slice(at + 1)], "every other byte as saved");
+      // The lens is drawn once the picture knows how much room it has.
+      await roundtrip.locator(".tp-callout span").nth(1).waitFor();
       const callout = await roundtrip.locator(".tp-callout span").allTextContents();
       assert.equal(callout[0].trim(), was, `change ${at}: the byte as it was`);
       assert.equal(callout[1].trim(), now, `change ${at}: the byte as sent`);
