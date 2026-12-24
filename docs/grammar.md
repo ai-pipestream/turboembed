@@ -1246,7 +1246,8 @@ where they choose a reading:
   around 4pm` and `by around 4pm` end there, as `before around 4pm`
   does. A query reads `from around 4pm` as a start too; a document
   leaves `from` out, since it names a source as often (`photos from
-  around 2018`). `from around 4pm to 6pm` stays a range.
+  around 2018`). Before a range end the direction word bounds nothing:
+  `from around 4pm to 6pm` and `since around 4pm to 6pm` stay ranges.
 - `later this week` is clipped at the reference and shows no modifier;
   `end of tomorrow` is its last second, with second grain, so a query
   filter for it covers that one second (`TimeAnnotator` version 15).

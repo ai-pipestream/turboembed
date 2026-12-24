@@ -92,6 +92,34 @@ fn a_range_keeps_its_two_ends() {
 }
 
 #[test]
+fn a_range_after_any_direction_word_keeps_its_two_ends() {
+    let range = QueryComparisonOp::Range;
+    let (july_20, july_26) = (local("2026-07-20T00:00"), local("2026-07-26T00:00"));
+    for (query, surface, start, end) in [
+        ("since around 4pm to 6pm", "4pm to 6pm", FOUR_PM, 18 * 3_600),
+        ("until around 4pm to 6pm", "4pm to 6pm", FOUR_PM, 18 * 3_600),
+        ("till around 4pm to 6pm", "4pm to 6pm", FOUR_PM, 18 * 3_600),
+        ("by around 4pm to 6pm", "4pm to 6pm", FOUR_PM, 18 * 3_600),
+        ("since around 4pm until 6pm", "4pm until 6pm", FOUR_PM, 18 * 3_600),
+        ("since around july 20 to july 25", "july 20 to july 25", july_20, july_26),
+        ("until around july 20 to july 25", "july 20 to july 25", july_20, july_26),
+        ("since around monday to friday", "monday to friday", local("2026-07-13T00:00"), local("2026-07-18T00:00")),
+    ] {
+        assert_eq!(filters("en", query), [(surface.to_owned(), range, Some(start), Some(end))], "{query}");
+        let found = mentions(&TimeAnnotator::english(), query);
+        assert_eq!(found, [(surface.to_owned(), Relation::None)], "{query}");
+    }
+    for (query, surface) in
+        [("sinds rond 11 uur tot 13 uur", "11 uur tot 13 uur"), ("tot rond 11 uur tot 13 uur", "11 uur tot 13 uur")]
+    {
+        let rows = filters("nl", query);
+        assert_eq!(rows.len(), 1, "{query}: {rows:?}");
+        assert!(rows[0].0.ends_with(surface) && rows[0].1 == range, "{query}: {rows:?}");
+        assert_eq!((rows[0].2, rows[0].3), (Some(ELEVEN), Some(13 * 3_600)), "{query}");
+    }
+}
+
+#[test]
 fn documents_read_the_bound_but_not_a_source() {
     assert_eq!(
         mentions(&TimeAnnotator::english(), "open since around 4pm"),

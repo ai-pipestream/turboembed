@@ -15,13 +15,18 @@ pub(in crate::lang) fn b_until_around(v: &[Value], c: &Ctx<'_>) -> Option<Value>
     approx_bound(c, v.last()?, Relation::Before)
 }
 
-/// `from around 4pm` in a query. `from around 4pm to 6pm` is a range,
-/// which the range rules read without the loose bound.
-fn b_from_around(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    if c.after().is_some_and(|a| crate::lang::en::time::opens_range_end(c, a)) {
-        return None;
-    }
-    b_since_around(v, c)
+/// Whether a range end follows the point: `since around 4pm to 6pm` is a
+/// range, which the range rules read without the loose bound.
+fn opens_range(c: &Ctx<'_>) -> bool {
+    c.after().is_some_and(|a| crate::lang::en::time::opens_range_end(c, a))
+}
+
+fn b_since(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    (!opens_range(c)).then(|| b_since_around(v, c))?
+}
+
+fn b_until(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    (!opens_range(c)).then(|| b_until_around(v, c))?
 }
 
 /// A document rule as the query grammar reads it: `from` names a source
@@ -29,15 +34,15 @@ fn b_from_around(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// reads `from around` as a bound.
 pub(in crate::lang::en::time) fn query_rule(rule: Rule) -> Rule {
     match rule.name {
-        "moded_from_around" => Rule { build: b_from_around, ..rule },
+        "moded_from_around" => Rule { build: b_since, ..rule },
         _ => rule,
     }
 }
 
 pub(super) static RULES: &[Rule] = &[
-    rr("moded_since_around", MODED, &[word("since"), word("around"), node(DPOINT)], b_since_around),
+    rr("moded_since_around", MODED, &[word("since"), word("around"), node(DPOINT)], b_since),
     rr("moded_from_around", MODED, &[word("from"), word("around"), node(DPOINT)], super::b_query_only),
-    rr("moded_until_around", MODED, &[word("until"), word("around"), node(DPOINT)], b_until_around),
-    rr("moded_till_around", MODED, &[word("till"), word("around"), node(DPOINT)], b_until_around),
-    rr("moded_by_around", MODED, &[word("by"), word("around"), node(DPOINT)], b_until_around),
+    rr("moded_until_around", MODED, &[word("until"), word("around"), node(DPOINT)], b_until),
+    rr("moded_till_around", MODED, &[word("till"), word("around"), node(DPOINT)], b_until),
+    rr("moded_by_around", MODED, &[word("by"), word("around"), node(DPOINT)], b_until),
 ];
