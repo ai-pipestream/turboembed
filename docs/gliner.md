@@ -415,6 +415,8 @@ a single `--model` `bundle=` path
 across CPU, CUDA, Level Zero, Metal and Hailo when the package carries its
 sealed `encoder-bundle/` subdirectory
 ([glirel-relations.md](glirel-relations.md#on-a-device-and-in-the-server)).
+A Hailo takes a package whose encoder was compiled to a HEF, which so far
+is done for GLiNER packages only ([GLiNER encoders](hailo.md#gliner-encoders)).
 For accept-first GLiREL packages (`CC-BY-NC-SA-4.0`), the server checks the
 user's acceptance in the catalog or zoo home unless the operator accepts
 at startup or the caller accepts for that load
@@ -434,7 +436,7 @@ directories with a top-level `manifest.json`, which they do not have.
 | `device` | Required target: `cpu`, `cuda[:N]`, `levelzero[:N]`, `metal[:N]`, `hailo[:N]`, `select`, or a runtime device index. |
 | `precision` | `PRECISION_MODEL` (default) or `PRECISION_EXACT` on CPU, CUDA, Level Zero and Metal; `PRECISION_FASTEST` (F16 linear projections with F32 sums) on CUDA and Level Zero for sealed packages carrying `encoder-bundle/`. Hailo takes `PRECISION_MODEL` (the HEF's I8) and refuses `PRECISION_EXACT` and `PRECISION_FASTEST`. CPU, Metal, and unsealed packages refuse `PRECISION_FASTEST` with `TURBO_E_UNSUPPORTED_OPTION`. |
 | `max_batch` | Rows one GLiNER run takes. `0` is one row, not the model's limit. GLiNER2 and GLiREL refuse a value over 1. `fixed_batch` is the frame the backend runs, not a second cap. |
-| `max_seq` | Longest encoder sequence. `0` uses the sequence the model reports. `fixed_seq`, when set, lowers that sequence, and a `max_seq` over it is refused; give `max_seq` explicitly for such a package (see [Sessions and limits in the server](#sessions-and-limits-in-the-server)). |
+| `max_seq` | Longest encoder sequence. `0` uses the sequence the model reports, which `fixed_seq` lowers when the artifact has one. A `max_seq` over it is refused (see [Sessions and limits in the server](#sessions-and-limits-in-the-server)). |
 | `sessions` | Required, at least 1. How many encoder sessions the package keeps. |
 
 When `encoder-bundle/` (or `encoder-seal.json`) is present:
@@ -517,7 +519,7 @@ cargo run --release -p turbo-kserve --features metal -- \
 
 # Hailo-10H (requires a sealed Hailo HEF artifact in encoder-bundle/)
 cargo run --release -p turbo-kserve --features hailo -- \
-    --listen 127.0.0.1:8081 --model bundle=/models/gliner,device=hailo:0,sessions=1,max_seq=128
+    --listen 127.0.0.1:8081 --model bundle=/models/gliner,device=hailo:0,sessions=1
 ```
 
 Send one `AnalyzeDocumentProgressive` request with `turbo:gliner` and inspect
@@ -644,10 +646,8 @@ a run, not the model's limit:
   longest sequence: the windows are packed to it, and it is the
   `context_limit` that `Capabilities` reports. 0 is that reported
   sequence. `fixed_seq`, when set, lowers the report to the smaller of
-  the package limit and `fixed_seq`. For such a package give `max_seq`
-  explicitly, at most `fixed_seq`: left at 0, the load can be refused
-  with `TURBO_E_UNSUPPORTED_OPTION` when the package's own sequence is
-  longer than `fixed_seq`.
+  the package limit and `fixed_seq`, so on a Hailo 0 packs the windows
+  to the HEF's frame.
 
 A `max_batch` over the model's `max_batch`, or a `max_seq` over the
 sequence the model reports, refuses the load with
