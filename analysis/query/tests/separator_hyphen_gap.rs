@@ -44,17 +44,16 @@ fn rows(analyzer: &OnePassQueryAnalyzer, query: &str) -> (Vec<Row>, String) {
 }
 
 /// Each query reads as the plain day range in both profiles, with the
-/// given free text per profile: the loose hyphen keeps the negation out
+/// same free text in each. The loose hyphen keeps the negation out
 /// of the head, exactly as its space control does.
-fn check_range(want: &[(&str, &str, &str)]) {
+fn check_range(want: &[(String, &str)]) {
     use QueryComparisonOp::Range;
     let start = Some(local("2026-07-14T00:00"));
     let end = Some(local("2026-07-14T03:00"));
     let mut failures = Vec::new();
     for language in ["en", "es"] {
         let analyzer = analyzer(language);
-        for &(query, en_free, es_free) in want {
-            let free = if language == "en" { en_free } else { es_free };
+        for &(ref query, free) in want {
             let surface = if query.contains("menos") {
                 "menos de 3 horas después de hoy"
             } else {
@@ -75,37 +74,20 @@ fn a_separator_then_hyphen_gap_does_not_join_a_temporal_negation() {
     let j = "\u{2060}";
     let b = "\u{200b}";
     let f = "\u{feff}";
-    let queries = [
-        format!("no{j}-less than 3 hours after today"),
-        format!("not{j}-less than 3 hours after today"),
-        format!("no{f}-less than 3 hours after today"),
-        format!("no{j}-menos de 3 horas después de hoy"),
-        "no -less than 3 hours after today".to_owned(),
-        "not -less than 3 hours after today".to_owned(),
-        "no -menos de 3 horas después de hoy".to_owned(),
-        // The zero width space already splits the token, and a hyphen
-        // before the separator never touched the negation: both stay.
-        format!("no{b}-less than 3 hours after today"),
-        format!("no-{j}less than 3 hours after today"),
+    let cases = [
+        (format!("no{j}-less than 3 hours after today"), "no\u{2060}"),
+        (format!("not{j}-less than 3 hours after today"), "not\u{2060}"),
+        (format!("no{f}-less than 3 hours after today"), "no\u{feff}"),
+        (format!("no{j}-menos de 3 horas después de hoy"), "no\u{2060}"),
+        ("no -less than 3 hours after today".to_owned(), "no"),
+        ("not -less than 3 hours after today".to_owned(), "not"),
+        ("no -menos de 3 horas después de hoy".to_owned(), "no"),
+        // A zero width space splits the token. A separator after the
+        // hyphen belongs to the next word. Neither extends the cue.
+        (format!("no{b}-less than 3 hours after today"), "no"),
+        (format!("no-{j}less than 3 hours after today"), "no"),
     ];
-    let want: Vec<(&str, &str, &str)> = queries
-        .iter()
-        .map(|query| {
-            let (en_free, es_free) = if query.contains("not -less") {
-                ("not", "not")
-            } else if query.starts_with("not") {
-                ("", "not\u{2060}")
-            } else if query.starts_with("no -") || query.starts_with("no\u{200b}") || query.starts_with("no-\u{2060}") {
-                // A plain `no` word that no filter read stays in the free
-                // text, as the space control already did (`#4238`).
-                ("no", "no")
-            } else {
-                ("", "")
-            };
-            (query.as_str(), en_free, es_free)
-        })
-        .collect();
-    check_range(&want);
+    check_range(&cases);
 }
 
 #[test]
@@ -130,9 +112,8 @@ fn a_separator_then_hyphen_gap_does_not_join_a_duration_cue() {
                 [("over 3 days".to_owned(), Gt), ("from the end of the day".to_owned(), Gte)],
                 "{language} {query:?}"
             );
-            // The loose `no` of the space control stays free (`#4238`); the
-            // separator-carrying token keeps its old reading.
-            assert_eq!(plan.free_text, if query.starts_with("no -") { "no" } else { "" }, "{language} {query:?}");
+            let cue = if query.starts_with("no -") { "no" } else { "no\u{2060}" };
+            assert_eq!(plan.free_text, cue, "{language} {query:?}");
         }
     }
 }
@@ -209,9 +190,7 @@ fn the_profile_api_reads_the_gap_like_the_query_profiles() {
     let day_end = Some(local("2026-07-15T00:00"));
     let plain = "less than 3 hours after today".to_owned();
     let spanish = "menos de 3 horas después de hoy".to_owned();
-    // The profile keeps the separator-carrying negation in its free
-    // text, where the bare `no` of the space control is a stopword: the
-    // rejection loses no word on any surface.
+    // Both APIs keep the uncovered cue with its original source bytes.
     for (query, filters, free) in [
         (format!("no{j}-less than 3 hours after today"), vec![(plain.clone(), start, end)], format!("no{j}")),
         (format!("not{j}-less than 3 hours after today"), vec![(plain.clone(), start, end)], format!("not{j}")),

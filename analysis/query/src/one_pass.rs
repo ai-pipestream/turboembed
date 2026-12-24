@@ -387,7 +387,8 @@ impl OnePassQueryAnalyzer {
         let mut bm25_terms = Vec::with_capacity(clean_to_orig.len());
         let mut residual_terms = Vec::with_capacity(clean_to_orig.len());
 
-        for (j, &(ord, src_span)) in clean_to_orig.iter().enumerate() {
+        for ((ix, field_span), &(ord, src_span)) in clean_tokens.spans.iter().zip(&clean_to_orig) {
+            let j = ix.get();
             let Some(v_ix) = indexed.term.get(j).copied().flatten() else {
                 empty_normalized_ordinals.push(ord);
                 continue;
@@ -408,8 +409,14 @@ impl OnePassQueryAnalyzer {
             // so does a stray negation cue no negated comparison read
             // (`no meetings`, `#4238`).
             let stranded_head = stranded.iter().any(|head| head.overlaps(src_span));
-            let negation_kept = crate::lang_model::is_negation_word(&oterm.surface);
-            if !covered_by_filter && (!cf.spec.filter_stopwords || !is_stopword || stranded_head || negation_kept) {
+            // Test the same field text as the stopword lookup. A WORD
+            // JOINER can be absent there but still belong to the source span.
+            if !covered_by_filter
+                && (!cf.spec.filter_stopwords
+                    || !is_stopword
+                    || stranded_head
+                    || crate::lang_model::is_negation_word(&active_view.text()[field_span.range()]))
+            {
                 residual_terms.push(oterm.clone());
             }
             bm25_terms.push(oterm);
