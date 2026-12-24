@@ -119,7 +119,10 @@ test("the first block's ranking is the lesson's table, cell for cell, on potion-
     await seek(nearest, 1 + FOGG);
     assert.match((await narration(nearest).textContent()) ?? "", /^"Mr\. Fogg is a tall, .*" lands 41\.6° from the query: cosine 0\.748\.$/);
     // On the 0.75 circle: the cosine the table shows rounds to the circle the globe labels 0.75.
-    const circles = await nearest.locator(".turbo-globe .ring-label").allTextContents();
+    const labels = nearest.locator(".turbo-globe .ring-label");
+    // The circles come in one after the other.
+    await labels.nth(3).waitFor({ state: "attached" });
+    const circles = await labels.allTextContents();
     assert.deepEqual(circles, ["0.75", "0.5", "0.25", "0"]);
     const foggCosine = row(rows, "Mr. Fogg")[2];
     assert.equal(Number(foggCosine).toFixed(2), circles[0]);

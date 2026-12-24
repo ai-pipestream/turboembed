@@ -361,38 +361,54 @@ for (const [width, height] of [
   test(`Stop stays on the screen while Pride and Prejudice runs, and ends the call: the rows filled stay, the others never arrived, the status says Stopped after, and Run is usable again (${width} by ${height})`, { skip: !BUNDLES }, async () => {
     await onLesson(MODELS, { width, height }, async (page, { whole }) => {
       await menu(whole, "Text").selectOption("pride_and_prejudice.txt");
+      // Where the Stop button is while a whole call runs, read from its box on every frame the browser draws. A click
+      // of the test's would scroll it into view, and the reader is to press it while the page brings the answer into view.
+      const watch = whole.evaluate(
+        (block) =>
+          new Promise<{ top: number; bottom: number; left: number; right: number }[]>((done) => {
+            const stop = block.querySelector("button.turbo-stop") as HTMLButtonElement;
+            const seen: { top: number; bottom: number; left: number; right: number }[] = [];
+            let began = false;
+            const look = (): void => {
+              const busy = block.hasAttribute("aria-busy");
+              if (began && !busy) return done(seen);
+              began = busy;
+              if (busy && !stop.hidden) {
+                const { top, bottom, left, right } = stop.getBoundingClientRect();
+                seen.push({ top, bottom, left, right });
+              }
+              requestAnimationFrame(look);
+            };
+            requestAnimationFrame(look);
+          }),
+      );
       await run(whole).click();
-      // Where the Stop button is while the call runs, read from its box and never through a click, which would
-      // scroll it into view: the reader is to press it while the answer is brought into view under it.
-      const seen: string[] = [];
-      for (let i = 0; i < 40 && (seen.length < 4 || (await filled(whole)) < 2); i++) {
-        if ((await whole.getAttribute("aria-busy")) === null) break;
-        const box = await stopButton(whole).evaluate((b) => {
-          const r = b.getBoundingClientRect();
-          return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, w: innerWidth, h: innerHeight, shown: !(b as HTMLElement).hidden };
+      const seen = await watch;
+      assert.ok(seen.length >= 4, `the Stop button was on the screen for ${seen.length} frames while the call ran`);
+      for (const b of seen) assert.ok(b.top >= 0 && b.bottom <= height && b.left >= 0 && b.right <= width, `the Stop button runs from ${b.top} to ${b.bottom} px in a window ${height} px high (${seen.map((s) => Math.round(s.top)).join(", ")})`);
+      // Another text and back clears the answer. Then Stop is pressed inside the page, as soon as the second event is
+      // drawn: a click sent from here could come after the end of a fast call.
+      await menu(whole, "Text").selectOption("company.txt");
+      await menu(whole, "Text").selectOption("pride_and_prejudice.txt");
+      assert.equal(await whole.locator(".turbo-answer").textContent(), "");
+      await whole.evaluate((block) => {
+        const events = new MutationObserver(() => {
+          if (block.querySelectorAll("svg.tl-svg g.tl-row:not(.tl-empty) .tl-mark").length < 2) return;
+          events.disconnect();
+          (block.querySelector("button.turbo-stop") as HTMLButtonElement).click();
         });
-        if (box.shown) {
-          seen.push(`${Math.round(box.top)}..${Math.round(box.bottom)}`);
-          assert.ok(box.top >= 0 && box.bottom <= box.h && box.left >= 0 && box.right <= box.w, `the Stop button runs from ${box.top} to ${box.bottom} px in a window ${box.h} px high (read ${seen.length} times: ${seen.join(", ")})`);
-        }
-        await page.waitForTimeout(120);
-      }
-      assert.ok(seen.length >= 4, `the Stop button was read on the screen ${seen.length} times while the call ran`);
-      await filling(whole, 2);
-      await stopButton(whole).click();
+        events.observe(block, { subtree: true, childList: true, attributes: true });
+      });
+      await scrolled(page);
+      await run(whole).click();
       await ended(whole);
       const n = await filled(whole);
-      assert.ok(n >= 2, `${n} rows filled`);
+      assert.ok(n >= 2 && n < 12, `${n} rows filled`);
       const rows = await pictureRows(whole);
       assert.equal(rows.length, 12);
       assert.equal(rows.filter((r) => !r.filled && r.never === "never arrived").length, 12 - n);
-      if (n === 12) {
-        // A Stop after the last event is a complete run.
-        assert.match((await status(whole).textContent()) ?? "", /^12 events in /);
-      } else {
-        assert.equal(await status(whole).textContent(), `Stopped after ${n} events.`);
-        assert.match(await endSentence(whole), new RegExp(`^You stopped the call after event ${n}, .*The call ended with the status canceled, and ${12 - n} of the 12 events never arrived\\.$`));
-      }
+      assert.equal(await status(whole).textContent(), `Stopped after ${n} events.`);
+      assert.match(await endSentence(whole), new RegExp(`^You stopped the call after event ${n}, .*The call ended with the status canceled, and ${12 - n} of the 12 events never arrived\\.$`));
       inStageOrder(await eventRows(whole), "stopped");
       assert.equal(await run(whole).isDisabled(), false);
       assert.equal(await stopButton(whole).isVisible(), false);
