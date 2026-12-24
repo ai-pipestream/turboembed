@@ -113,9 +113,10 @@ fn time_unit_word(grammar: &dyn Grammar, word: &str) -> bool {
 
 /// Whether the count closes a sum of lengths: `1 day and 12 hours`, `2
 /// days 3 hours`, `2 days, 3 hours`, `1 month and 2 days`, Spanish `1 día
-/// y 12 horas`. The word before the count, or before `and`, `y` or `e`,
-/// is a unit word of the grammar's time lexicon. The last term alone is
-/// not the length moved, so the sum keeps its own reading.
+/// y 12 horas`, `1h 30 minutes`. The word before the count, or before
+/// `and`, `y` or `e`, is a unit word of the grammar's time lexicon or a
+/// one letter unit after its count. The last term alone is not the length
+/// moved, so the sum keeps its own reading.
 fn summed(before: &str, grammar: &dyn Grammar) -> bool {
     let space = super::super::comparison::horizontal_space;
     let last_word = |text: &str| -> usize {
@@ -129,7 +130,19 @@ fn summed(before: &str, grammar: &dyn Grammar) -> bool {
         rest = rest.strip_suffix(',').unwrap_or(rest).trim_end_matches(space);
         at = last_word(rest);
     }
-    at < rest.len() && time_unit_word(grammar, &rest[at..])
+    at < rest.len() && (time_unit_word(grammar, &rest[at..]) || letter_unit(rest, at))
+}
+
+/// Whether the word at `at` is a one letter unit after its count, which
+/// the duration rules read with no lexicon entry: `1h 30 minutes`, `2d 3
+/// hours`, Spanish `1 h y 30 minutos`.
+fn letter_unit(rest: &str, at: usize) -> bool {
+    let letter = rest[at..].trim_start_matches(|c: char| c.is_ascii_digit());
+    let counted = letter.len() < rest.len() - at
+        || rest[..at]
+            .trim_end_matches(super::super::comparison::horizontal_space)
+            .ends_with(|c: char| c.is_ascii_digit());
+    counted && ["h", "d", "w", "y"].iter().any(|unit| letter.eq_ignore_ascii_case(unit))
 }
 
 /// A bare counted length immediately before the relation phrase at
