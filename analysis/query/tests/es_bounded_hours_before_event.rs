@@ -64,10 +64,10 @@ fn hours_an_event_counts_are_a_length_under_the_bound() {
 #[test]
 fn a_lone_bound_or_one_before_a_day_stays_a_clock() {
     for (query, surface, end) in [
-        ("hasta las 2 horas", "hasta las 2", 2),
-        ("hasta las 14 horas", "hasta las 14", 14),
-        ("hasta las 2 horas del lunes", "hasta las 2", 2),
-        ("abierto hasta las 20 horas de lunes a viernes", "hasta las 20", 20),
+        ("hasta las 2 horas", "hasta las 2 horas", 2),
+        ("hasta las 14 horas", "hasta las 14 horas", 14),
+        ("hasta las 2 horas del lunes", "hasta las 2 horas", 2),
+        ("abierto hasta las 20 horas de lunes a viernes", "hasta las 20 horas", 20),
     ] {
         let (rows, _) = plan(query);
         assert_eq!(

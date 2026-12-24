@@ -1072,6 +1072,10 @@ where they choose a reading:
   a year follows (`las 9 de 8 de 1971`). A query keeps the same reading
   as a document: `a las 6 del 15` and `a las 6:30 del 15` are one filter
   for that hour on the fifteenth.
+- In a Spanish query, the hour unit said after a clock bound belongs to
+  the filter: the surface of `vuelos más tarde de las 20 h` is `más tarde
+  de las 20 h`, and `h` or `horas` is no search word. The document
+  mention still ends at the hour.
 - In Spanish queries, bare `mañana` selects all of tomorrow.
   The hour in `hoy a las dos` selects 02:00 to 03:00 today just as
   `hoy a las 2` does. In `hoy a las dos personas`, the number counts

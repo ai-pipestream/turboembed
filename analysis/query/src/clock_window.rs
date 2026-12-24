@@ -13,7 +13,7 @@ mod decade;
 mod dutch;
 mod entre;
 mod less_head;
-mod tail;
+pub(crate) mod tail;
 mod year_pair;
 
 use crate::lang_model::{

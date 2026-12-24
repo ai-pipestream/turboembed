@@ -523,7 +523,13 @@ impl QueryTimeAnnotator {
             // Keep a closing bracket paired with a leading angle sign.
             let parse_end = parse_end + turbo_grammar::time::comparison_suffix_len(&text[parse_end..]);
             let keep = |m: &mut TimeMention<'_>, from: u32| {
-                let (start, end) = (m.span.start + from, m.span.end + from);
+                let (start, mut end) = (m.span.start + from, m.span.end + from);
+                if self.is_spanish
+                    && m.grain == TimeGrain::Hour
+                    && m.modifier.relation != turbo_analysis_layers::Relation::None
+                {
+                    end = crate::clock_window::tail::bound_unit_end(text, starts, ends, end);
+                }
                 // A Spanish clock may extend into the extra word (p. m.).
                 if (if self.is_spanish && !peek_only { start >= byte_hi as u32 } else { end as usize > byte_hi })
                     || (m.grain == TimeGrain::Week && crate::clock_window::splits_dutch_week(text, starts, ends, end))
@@ -566,7 +572,7 @@ impl QueryTimeAnnotator {
                     if keep(&mut m, offset) {
                         // A single accepted row at the source origin already
                         // has the right spans. Keep its columns and timex.
-                        reuse = offset == 0 && out.spans.is_empty() && sub.spans.len() == 1;
+                        reuse = offset == 0 && out.spans.is_empty() && sub.spans.len() == 1 && m.span.end == end;
                         if !reuse {
                             out.push(m);
                         }

@@ -350,3 +350,24 @@ pub(crate) fn finish_head(
     *lo = super::extend_day_range_head(text, starts, ends, extend_clock_head(text, starts, ends, head));
     Some(reach)
 }
+
+/// The end of a Spanish clock bound with the hour unit said after it:
+/// `más tarde de las 20 h`, `antes de las 19 horas`. The grammar's span
+/// stops at the hour, and the unit is still the clock's own word, not a
+/// search term. `end` is where the mention ends; the result is the end of
+/// the unit, or `end` when no unit of that hour follows on the line.
+pub(crate) fn bound_unit_end(text: &str, starts: &[u32], ends: &[u32], end: u32) -> u32 {
+    let unit = starts.partition_point(|&s| s < end);
+    if unit < 2 || unit >= starts.len() || ends[unit - 1] != end {
+        return end;
+    }
+    let hour = token_at(text, starts, ends, unit - 1);
+    let article = token_is(text, starts, ends, unit - 2, "las") || token_is(text, starts, ends, unit - 2, "la");
+    let said = ["h", "hora", "horas"].iter().any(|u| token_is(text, starts, ends, unit, u));
+    let same_line = text[end as usize..starts[unit] as usize].chars().all(|c| c == ' ' || c == '\t' || c == '\u{a0}');
+    if article && said && same_line && !hour.is_empty() && hour.bytes().all(|b| b.is_ascii_digit()) {
+        ends[unit]
+    } else {
+        end
+    }
+}
