@@ -47,10 +47,12 @@ fn fractional_bound(c: &Ctx<'_>, v: &Value) -> Option<Point> {
 /// their own match declined (`after Monday and from Friday to
 /// ...`). The bare range after `from` declines there too, or the
 /// query step reads `from` and that range as one open start and
-/// drops its end.
+/// drops its end. So does the one after `from the` (`from the start
+/// of Friday to ...`).
 fn modified_before(c: &Ctx<'_>) -> bool {
     let head = crate::lang::en::time::compose::head_words(c);
     head.last() == Some(&"from")
+        || head.ends_with(&["from", "the"])
         || head.iter().any(|w| {
             matches!(
                 *w,

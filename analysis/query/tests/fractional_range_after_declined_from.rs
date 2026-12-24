@@ -82,3 +82,27 @@ fn from_with_no_relation_phrase_before_still_forms_the_range() {
         ],
     );
 }
+
+#[test]
+fn from_before_a_day_start_keeps_the_fractional_end() {
+    use QueryComparisonOp::{Gte, Range};
+    let after = ("after Monday".to_string(), Gte, Some(at("2026-07-21T00:00:00")), None);
+    let moved =
+        ("2.5 days after friday".to_string(), Range, Some(at("2026-07-19T12:00:00")), Some(at("2026-07-19T13:00:00")));
+    for start in ["from the start of Friday", "from the beginning of Friday"] {
+        assert_eq!(
+            rows(&format!("after Monday and {start} to 2.5 days after friday")),
+            vec![after.clone(), (start.to_string(), Gte, Some(at("2026-07-17T00:00:00")), None), moved.clone()],
+        );
+    }
+    // With no relation phrase before, the range forms.
+    assert_eq!(
+        rows("from the start of Friday to 2.5 days after friday"),
+        vec![(
+            "from the start of Friday to 2.5 days after friday".into(),
+            Range,
+            Some(at("2026-07-17T00:00:00")),
+            Some(at("2026-07-19T13:00:00")),
+        )],
+    );
+}
