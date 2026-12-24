@@ -46,8 +46,7 @@ generation pairs with HailoRT 4.x; 5.x compiles for the Hailo-10H). Three
 recipes in `bundle/recipes/` carry one for each chip, `hef-hailo8-s128`
 and `hef-hailo8l-s128`: `all-minilm-l6-v2.json`,
 `bge-small-en-v1.5-hailo.json` and `bge-base-en-v1.5-hailo.json`.
-[hailo.md](../hailo.md) has what each scores; BGE-base's two do not yet
-pass the check against the reference vectors. The loader passes over an
+[hailo.md](../hailo.md) has what each scores. The loader passes over an
 artifact whose `target` is not the device's `arch`, and a bundle left with
 none is refused (`TURBO_E_BUNDLE_NO_ARTIFACT`). The match is exact: a HEF
 for `hailo8` does not load on a `hailo8l`, and the other way round.

@@ -1,8 +1,13 @@
 """Run in the pinned DFC image: python -m unittest test_cut_validation."""
 
+import json
+import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 import numpy as np
 import onnx
@@ -11,6 +16,7 @@ from tokenizers import Tokenizer, models, pre_tokenizers
 
 import onnxruntime as ort
 
+import hef_compile
 from hef_compile import MASKED, SCORE_ROOM, bias_queries, check_cut, classifier_input, frames, hidden_output, with_score_room
 from test_outliers import Encoder, feeds, frames as random_frames, run
 
@@ -226,6 +232,99 @@ class CalibrationFrames(unittest.TestCase):
         for x in got[:len(scores)]:
             best = x.max(axis=-1)
             np.testing.assert_allclose(best[count:], best[:count] - SCORE_ROOM, atol=1e-4)
+
+
+def attention_export(path, words, hidden=4):
+    """An export with one attention head over the word embeddings, reading
+    ids and a mask as a BERT export does."""
+    rng = np.random.default_rng(3)
+    table = lambda name, value, kind=np.float32: numpy_helper.from_array(np.asarray(value, kind), name)
+    node = lambda op, inputs, output, **more: helper.make_node(op, inputs, [output], output, **more)
+    nodes = [
+        node("Gather", ["words", "input_ids"], "rows"),
+        node("Cast", ["attention_mask"], "kept", to=TensorProto.FLOAT),
+        node("Sub", ["one", "kept"], "dropped"),
+        node("Mul", ["dropped", "masked"], "flat"),
+        node("Unsqueeze", ["flat", "head_and_query"], "bias"),
+        node("Unsqueeze", ["rows", "head"], "values"),
+        node("MatMul", ["values", "query"], "queries"),
+        node("Transpose", ["values"], "keys", perm=[0, 1, 3, 2]),
+        node("MatMul", ["queries", "keys"], "scores"),
+        node("Add", ["scores", "bias"], "masked_scores"),
+        node("Softmax", ["masked_scores"], "shares", axis=-1),
+        node("MatMul", ["shares", "values"], "context"),
+        node("Squeeze", ["context", "head"], "mixed"),
+        node("Add", ["mixed", "rows"], "last_hidden_state"),
+    ]
+    tables = [table("words", rng.normal(0, 1, (words, hidden))), table("one", 1), table("masked", MASKED),
+              table("query", rng.normal(0, 1, (hidden, hidden))), table("head", [1], np.int64),
+              table("head_and_query", [1, 2], np.int64)]
+    ids = [helper.make_tensor_value_info(n, TensorProto.INT64, [1, "seq"]) for n in ("input_ids", "attention_mask")]
+    states = helper.make_tensor_value_info("last_hidden_state", TensorProto.FLOAT, [1, "seq", hidden])
+    model = helper.make_model(helper.make_graph(nodes, "export", ids, [states], tables),
+                              opset_imports=[helper.make_opsetid("", 17)])
+    model.ir_version = 9
+    onnx.checker.check_model(model)
+    onnx.save(model, path)
+
+
+class WhatTheCompilerGets(unittest.TestCase):
+    """The script from its arguments to its report, with stand-ins for the
+    compiler's modules that keep what they are given."""
+
+    def test_the_compiler_gets_every_frame_twice_and_the_report_says_so(self):
+        self.addCleanup(Path("/tmp/cut.onnx").unlink, missing_ok=True)  # the script's own, left for its container
+        given = {}
+
+        class Runner:
+            def __init__(self, hw_arch):
+                given["target"] = hw_arch
+
+            def translate_onnx_model(self, path, name, net_input_format):
+                pass
+
+            def load_model_script(self, script):
+                given["script"] = script
+
+            def optimize(self, inputs):
+                given.update(inputs)
+
+            def compile(self):
+                return b"a HEF"
+
+        dims = SimpleNamespace(BATCH="b", WIDTH="w", CHANNELS="c", GROUPS="g")
+        modules = {
+            "tensorflow": SimpleNamespace(random=SimpleNamespace(set_seed=lambda seed: None)),
+            "torch": SimpleNamespace(manual_seed=lambda seed: None),
+            "hailo_sdk_client": SimpleNamespace(ClientRunner=Runner, __version__="0"),
+            "hailo_sdk_client.exposed_definitions": SimpleNamespace(Dims=dims),
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            at = lambda name: str(Path(directory) / name)
+            attention_export(at("export.onnx"), 3)
+            tok = Tokenizer(models.WordLevel({"[PAD]": 0, "a": 1, "b": 2}, unk_token="[PAD]"))
+            tok.pre_tokenizer = pre_tokenizers.Whitespace()
+            tok.save(at("tokenizer.json"))
+            Path(at("texts.jsonl")).write_text("".join(json.dumps({"text": t}) + "\n" for t in ("b a", "a a b", "b")))
+            arguments = ["hef_compile.py", at("export.onnx"), at("model.hef"), at("report.json"), "--tokenizer", at("tokenizer.json"),
+                         "--calibration", at("texts.jsonl"), "--target", "hailo10h", "--seq", "4", "--heads", "1"]
+            with mock.patch.dict(sys.modules, modules), mock.patch.dict(os.environ), mock.patch.object(sys, "argv", arguments):
+                hef_compile.main()
+            self.assertEqual(Path(at("model.hef")).read_bytes(), b"a HEF")
+            settings = json.loads(Path(at("report.json")).read_text())["settings"]
+        rows, bias = given["encoder/input_layer1"], given["encoder/input_layer2"]
+        self.assertEqual((rows.shape, bias.shape), ((6, 1, 4, 4), (6, 1, 1, 4)))
+        np.testing.assert_array_equal(rows[3:], rows[:3])
+        np.testing.assert_array_equal(bias[:3, 0, 0], [[0, 0, MASKED, MASKED], [0, 0, 0, MASKED], [0, MASKED, MASKED, MASKED]])
+        np.testing.assert_array_equal(bias[3:], np.where(bias[:3] == 0, -SCORE_ROOM, MASKED))
+        self.assertIn("calibset_size=6)", given["script"])
+        for row in ("calibration_texts=3", f"score_room={SCORE_ROOM!r}", "bias_queries=1", "seq=4"):
+            self.assertIn(row, settings)
+
+    def test_the_room_covers_the_lowest_scores_measured(self):
+        # Over 899 words and short texts, no query's best score was more than
+        # 2.3 below the lowest of the calibration texts (docs/hailo.md).
+        self.assertGreater(SCORE_ROOM, 2.3)
 
 
 class BiasQueries(unittest.TestCase):
