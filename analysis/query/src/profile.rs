@@ -241,6 +241,11 @@ impl QueryProfileBuilder {
         let skip_grammar = grammar.skip_when();
         let spanish_time = QueryTimeAnnotator::spanish(self.reference_datetime);
         let spanish_time = if default_english { spanish_time.with_und_as_english() } else { spanish_time };
+        let spanish_time = if matches!(self.default_language.as_str(), "es" | "spa") {
+            spanish_time.with_spanish_default()
+        } else {
+            spanish_time
+        };
         qb = qb
             .step_skip_when(grammar.bound(), Some(skip_grammar))
             .add(crate::time_annotator::PairAware(QueryTimeAnnotator::english(self.reference_datetime)))

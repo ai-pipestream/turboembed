@@ -19,6 +19,7 @@ use crate::model::{
 mod business_ranges;
 mod day_pairs;
 mod halved_money;
+mod impossible_months;
 mod refused_counts;
 mod refused_shifts;
 mod temporals;
@@ -28,6 +29,7 @@ pub(crate) use refused_counts::find_counted_ranges;
 pub(crate) use refused_shifts::is_unit;
 pub(crate) use written_amounts::{
     follows_bare_priced_fraction, follows_priced_amount, include_fraction, is_currency_adjacent, is_price_sign,
+    min_after_price,
 };
 
 #[cfg(test)]
@@ -80,8 +82,10 @@ pub(crate) fn extract_filters(doc: &Document) -> Vec<QueryFilter> {
     business_ranges::remove_rejected_suffixes(doc, &mut filters);
     crate::refused_comparison::drop_refused_moves(doc, &mut filters);
     refused_counts::drop_refused_counted_moves(doc, &mut filters, &refused);
+    crate::one_pass_filters::restore_heads(doc, &mut filters);
 
     filters.sort_by_key(|f| (f.span.start, f.span.end));
+    impossible_months::drop_impossible_months(doc, &mut filters);
     filters
 }
 

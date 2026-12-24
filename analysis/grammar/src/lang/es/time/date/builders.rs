@@ -6,7 +6,9 @@ use crate::lang::es::{
 
 use crate::engine::Grammar;
 
+mod day_after_cue;
 mod decades;
+pub(super) use day_after_cue::b_dom_after_cue;
 pub(super) use decades::*;
 
 /// A relative word made up by a phrase: `que viene` is `next`.

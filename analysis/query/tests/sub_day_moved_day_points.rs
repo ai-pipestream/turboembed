@@ -334,20 +334,21 @@ fn dutch_negated_less_than_keeps_its_lower_bound() {
     }
 }
 
-/// Bare three-part durations joined by separators keep their cue as
-/// free text and read the duration alone.
+/// Bare three-part durations joined by separators: `no mas de` is one
+/// head with its duration, as it is spaced, and `not menos de`, which is
+/// no head, keeps its words as free text and the duration alone.
 #[test]
-fn joined_bare_durations_read_the_duration_alone() {
-    use QueryComparisonOp::Eq;
+fn joined_bare_durations_read_a_whole_head_or_the_duration_alone() {
+    use QueryComparisonOp::{Eq, Lte};
     for language in ["en", "es"] {
         let analyzer = analyzer(language);
-        for (query, free) in [
-            ("no\u{2060}mas\u{2060}de 3 dias", "no\u{2060}mas\u{2060}de"),
-            ("not\u{2060}menos\u{2060}de 3 dias", "not\u{2060}menos\u{2060}de"),
+        for (query, surface, op, free) in [
+            ("no\u{2060}mas\u{2060}de 3 dias", "no\u{2060}mas\u{2060}de 3 dias", Lte, ""),
+            ("not\u{2060}menos\u{2060}de 3 dias", "3 dias", Eq, "not\u{2060}menos\u{2060}de"),
         ] {
             assert_eq!(
                 rows(&analyzer, query),
-                (vec![("3 dias".to_owned(), Eq, None, None)], free.to_owned()),
+                (vec![(surface.to_owned(), op, None, None)], free.to_owned()),
                 "{language} {query:?}"
             );
         }

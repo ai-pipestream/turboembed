@@ -36,7 +36,7 @@ fn real_desde_ranges_stay_separate_from_the_duration() {
     for (text, duration, range) in [
         ("menos de 3 días desde el lunes hasta el viernes", "menos de 3 días", "desde el lunes hasta el viernes"),
         ("más de 3 días desde el lunes hasta el viernes", "más de 3 días", "desde el lunes hasta el viernes"),
-        ("no menos de 3 días desde el lunes hasta el viernes", "menos de 3 días", "desde el lunes hasta el viernes"),
+        ("no menos de 3 días desde el lunes hasta el viernes", "no menos de 3 días", "desde el lunes hasta el viernes"),
         ("menos de 3 días desde el lunes al viernes", "menos de 3 días", "desde el lunes al viernes"),
         ("menos de 3 días desde el lunes a el viernes", "menos de 3 días", "desde el lunes a el viernes"),
         ("menos de 3 días desde el lunes - el viernes", "menos de 3 días", "desde el lunes - el viernes"),
