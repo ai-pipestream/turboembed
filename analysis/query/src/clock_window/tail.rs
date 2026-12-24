@@ -318,6 +318,32 @@ fn opens_on_spelled_length(text: &str, starts: &[u32], ends: &[u32], tok_lo: usi
     unit.is_some_and(|k| word(k, &crate::extract::is_unit))
 }
 
+/// The start of a comparison head that the window's reach cut off
+/// before a spelled length, in a window that holds a move word: `up`
+/// in `up to a couple of hours after today to Friday`, `a` in `a
+/// maximum of a couple of hours before tomorrow`, `por` in `por lo
+/// menos dos y media horas después de hoy`. The grammar keeps the range
+/// after a move's anchor day under a head and bounds a move by one
+/// (#4558), so it must see the whole head: with a part of it the move
+/// reads bare and the head is left in the free text. The length starts
+/// the window or follows the words of the head that the reach kept.
+fn cut_head_start(text: &str, starts: &[u32], ends: &[u32], tok_lo: usize, tok_hi: usize) -> Option<usize> {
+    let moves = |w: &str| matches!(w, "after" | "before" | "despues" | "después" | "antes" | "na" | "voor");
+    if !(tok_lo + 1..tok_hi).any(|k| with_lowercase(token_at(text, starts, ends, k), moves)) {
+        return None;
+    }
+    let amount = (tok_lo..tok_hi.min(tok_lo + 3)).find(|&k| opens_on_spelled_length(text, starts, ends, k, tok_hi))?;
+    let before: Vec<String> =
+        (amount.saturating_sub(3)..amount).map(|k| token_at(text, starts, ends, k).to_lowercase()).collect();
+    let words: Vec<&str> = before.iter().map(String::as_str).collect();
+    let head = amount - turbo_grammar::time::comparison_cue(&words)?.0;
+    let joined = |k: usize| {
+        !turbo_grammar::engine::lexer::in_address(text, starts[k] as usize, ends[k] as usize)
+            && crate::one_pass_filters::same_line_whitespace_gap(&text[ends[k] as usize..starts[k + 1] as usize])
+    };
+    (head < tok_lo && (head..amount).all(joined)).then(|| starts[head] as usize)
+}
+
 /// The start of the word before a window that opens on a length holding
 /// a range word, so the grammar sees the word the document grammar
 /// gives way under (`open` in `open 24 hours from tomorrow to Sunday`,
@@ -339,6 +365,9 @@ pub(crate) fn include_word_before_length(
     let start = starts[tok_lo] as usize;
     if byte_lo != start || tok_lo == 0 || tok_hi <= tok_lo + 1 {
         return byte_lo;
+    }
+    if let Some(head) = cut_head_start(text, starts, ends, tok_lo, tok_hi) {
+        return head;
     }
     let first = token_at(text, starts, ends, tok_lo);
     let digit_led = first.bytes().next().is_some_and(|b| b.is_ascii_digit());
