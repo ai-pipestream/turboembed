@@ -865,8 +865,8 @@ jobs:
 
   # A hosted macOS job can wait for a runner that never comes and be
   # cancelled after 15 minutes with no step run (#2399, #3104). Then, and
-  # only then, the lane runs once more, and check takes the second
-  # attempt's result. A first attempt that got a runner keeps its result.
+  # only then, the lane runs once more, 40 minutes later, and check takes
+  # the second attempt's result. A first attempt that got a runner keeps its result.
   backends-macos-abandoned:
     needs: backends-macos
     # The Jobs API can report cancelled while needs reports abandoned.
@@ -885,6 +885,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/ci-runner-abandoned.sh backends-macos | tee -a "$GITHUB_OUTPUT"
+      # A shortage of hosted macOS runners lasts hours, and an attempt made
+      # right after an abandoned one seldom gets a runner (release.yml waits
+      # the same way).
+      - name: give the hosted macOS runners time to come back
+        if: steps.probe.outputs.abandoned == 'true'
+        run: sleep 2400
 
   # The steps are backends-macos's, line for line
   # (scripts/check-ci-lanes-test.sh compares them).
