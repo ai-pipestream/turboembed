@@ -320,10 +320,10 @@ fn the_patterns_find_who_did_what() {
     );
     // A joined verb with a subject of its own does not take another one's.
     let rescued = (
-        "Passepartout was carried off by the Sioux, and Fogg rescued him.",
+        "Passepartout was carried off by the raiders, and Fogg rescued him.",
         "3/nsubj:pass 3/aux:pass 0/root 3/compound:prt 7/case 7/det 3/obl:agent 10/cc 10/nsubj 3/conj 10/obj",
     );
-    assert_eq!(rows(&[rescued]), ["the Sioux / carried / Passepartout (passive)", "Fogg / rescued / him (active)"]);
+    assert_eq!(rows(&[rescued]), ["the raiders / carried / Passepartout (passive)", "Fogg / rescued / him (active)"]);
     let lost = ("Fogg was arrested and lost the bet.", "3/nsubj:pass 3/aux:pass 0/root 5/cc 3/conj 7/det 5/obj");
     assert_eq!(rows(&[lost]), ["Fogg / lost / the bet (shared subject)"]);
     // The verb it is joined to need not be the root: Fogg left the town, not Fix.

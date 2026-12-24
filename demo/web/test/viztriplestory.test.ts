@@ -36,7 +36,7 @@ test("a verb inside another one's phrase has a row of its own", () => {
 
 test("a joined verb takes the subject of the one it is joined to, unless it has its own", () => {
   // The first verb is passive, so its subject is the one that was carried off, and the second one has a subject.
-  assert.deepEqual(rowsOf(["Passepartout was carried off by the Sioux, and Fogg rescued him.", "3/nsubj:pass 3/aux:pass 0/root 3/compound:prt 7/case 7/det 3/obl:agent 10/cc 10/nsubj 3/conj 10/obj"]), ["the Sioux / carried / Passepartout (passive)", "Fogg / rescued / him (own)"]);
+  assert.deepEqual(rowsOf(["Passepartout was carried off by the raiders, and Fogg rescued him.", "3/nsubj:pass 3/aux:pass 0/root 3/compound:prt 7/case 7/det 3/obl:agent 10/cc 10/nsubj 3/conj 10/obj"]), ["the raiders / carried / Passepartout (passive)", "Fogg / rescued / him (own)"]);
   // The verb it is joined to need not be the root: Fogg left the town, not Fix.
   assert.deepEqual(rowsOf(["Fix thought that Fogg took the money and left the town.", "2/nsubj 0/root 5/mark 5/nsubj 2/ccomp 7/det 5/obj 9/cc 5/conj 11/det 9/obj"]), ["Fogg / took / the money (own)", "Fogg / left / the town (shared)"]);
   // A verb that hangs from another one by any other arc shares nothing.

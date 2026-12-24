@@ -120,8 +120,8 @@ sentences.
 
 A verb with its subject and its object says who did what. The three
 together are called a **subject-verb-object triple**. Here is Jules
-Verne's *Around the World in Eighty Days* in six sentences. Click **Run**
-and watch their trees fill a table.
+Verne's *Around the World in Eighty Days*, retold in six sentences. Click
+**Run** and watch their trees fill a table.
 
 ```turbo run triples
 text: Phileas Fogg bet half his fortune on a trip around the world.
