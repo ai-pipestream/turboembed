@@ -78,6 +78,15 @@ fn a_zone_after_the_clock_keeps_the_day_of_the_offset() {
 fn a_zone_in_any_spelling_or_an_exactness_word_keeps_the_day() {
     let week = [
         "at 5pm utc a week ago",
+        "at 5pm ET a week ago",
+        "at 5pm CT a week ago",
+        "at 5pm MT a week ago",
+        "at 5pm JST a week ago",
+        "at 5pm AEST a week ago",
+        "at 5pm SGT a week ago",
+        "at 5pm HKT a week ago",
+        "at 5pm BST a week ago",
+        "at 5pm NASA a week ago",
         "at 5pm est a week ago",
         "5pm UTC+2 a week ago",
         "at 5pm GMT-5 a week ago",
@@ -104,6 +113,8 @@ fn a_zone_in_any_spelling_or_an_exactness_word_keeps_the_day() {
     }
     for (language, query, surface, day) in [
         ("en", "at 5pm utc 3 weeks ago", "3 weeks ago", "2026-06-23"),
+        ("en", "at 9am ET 3 weeks ago", "3 weeks ago", "2026-06-23"),
+        ("es", "a las 17:00 hora peninsular hace un mes", "hace un mes", "2026-06-14"),
         ("en", "at 5pm (EST) 3 weeks ago", "3 weeks ago", "2026-06-23"),
         ("en", "at 5pm exactly 3 months ago", "3 months ago", "2026-04-14"),
         ("es", "a las 17:00 (UTC) hace un mes", "hace un mes", "2026-06-14"),
@@ -129,6 +140,8 @@ fn another_word_after_the_clock_leaves_the_period() {
         ("at 5pm est. sales 3 months ago", "3 months ago", "2026-04-01", "2026-05-01"),
         ("5pm or EST 3 weeks ago", "3 weeks ago", "2026-06-22", "2026-06-29"),
         ("at 5pm (meeting) 3 weeks ago", "3 weeks ago", "2026-06-22", "2026-06-29"),
+        ("at 5pm CEO meeting 3 weeks ago", "3 weeks ago", "2026-06-22", "2026-06-29"),
+        ("at 5pm art class 3 weeks ago", "3 weeks ago", "2026-06-22", "2026-06-29"),
         ("at 5pm exactly one meeting 3 weeks ago", "3 weeks ago", "2026-06-22", "2026-06-29"),
         ("at 5pm on the agenda 3 weeks ago", "3 weeks ago", "2026-06-22", "2026-06-29"),
     ] {

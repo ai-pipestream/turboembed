@@ -32,6 +32,12 @@ pub(super) fn after_clock(gap: &str) -> &str {
 
 /// The byte length of the clock's own words at the start of `rest`.
 fn phrase(rest: &str) -> Option<usize> {
+    // A zone the grammar has no name for (`ET`, `JST`, `AEST`), or `Z`.
+    let capitals = rest.bytes().take_while(u8::is_ascii_uppercase).count();
+    let ends_word = !rest[capitals..].starts_with(|c: char| c.is_alphanumeric());
+    if ends_word && ((2..=5).contains(&capitals) || rest.starts_with('Z') && capitals == 1) {
+        return Some(capitals);
+    }
     let mut ends = Vec::with_capacity(3);
     let mut words = Vec::with_capacity(3);
     for word in rest.split_whitespace().take(3) {
@@ -64,7 +70,10 @@ fn phrase(rest: &str) -> Option<usize> {
     {
         3
     } else if region(word(0)) && word(1) == "time"
-        || matches!((word(0), word(1)), ("hora", "local") | ("lokale", "tijd") | ("or", "so") | ("en", "punto"))
+        || matches!(
+            (word(0), word(1)),
+            ("hora", "local") | ("hora", "peninsular") | ("lokale", "tijd") | ("or", "so") | ("en", "punto")
+        )
     {
         2
     } else if matches!(
@@ -81,8 +90,7 @@ fn phrase(rest: &str) -> Option<usize> {
             | "ongeveer"
             | "exactamente"
             | "aproximadamente"
-    ) || rest.split_whitespace().next() == Some("Z")
-    {
+    ) {
         1
     } else {
         return None;
@@ -121,6 +129,12 @@ mod tests {
             " hrs ",
             " precies ",
             " sharp EST ",
+            " ET ",
+            " JST ",
+            " AEST ",
+            " (ET) ",
+            " ET/CT ",
+            " hora peninsular ",
             " EST sharp ",
             " local time ",
             " Pacific time ",
@@ -139,6 +153,9 @@ mod tests {
             (" or EST ", "or EST "),
             (" (meeting) ", "meeting) "),
             (" on the ", "on the "),
+            (" Et ", "Et "),
+            (" TOOLONG ", "TOOLONG "),
+            (" A ", "A "),
         ] {
             assert_eq!(after_clock(gap), rest, "{gap:?}");
         }
