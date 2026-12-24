@@ -7,6 +7,7 @@
 set -euo pipefail
 
 result="${1:?expected the check result: failure or success}"
+branch="${2:-main}"
 
 repo="${GITHUB_REPOSITORY:?}"
 sha="${GITHUB_SHA:?}"
@@ -14,7 +15,7 @@ run_id="${GITHUB_RUN_ID:?}"
 server="${GITHUB_SERVER_URL:-https://github.com}"
 run_url="${server}/${repo}/actions/runs/${run_id}"
 short="${sha:0:12}"
-case "${GITHUB_REF_NAME:-main}" in
+case "$branch" in
   main)
     title_prefix="main hourly CI failed"
     run_name="The hourly CI run on main"
@@ -28,7 +29,7 @@ case "${GITHUB_REF_NAME:-main}" in
     advice="Treat this as a real break. Find the pull request that caused it and revert its merge on develop (AGENTS.md, \"The develop branch\"); do not dismiss it without a cause."
     ;;
   *)
-    echo "no tracked issue for branch ${GITHUB_REF_NAME}" >&2
+    echo "no tracked issue for branch ${branch}" >&2
     exit 1
     ;;
 esac

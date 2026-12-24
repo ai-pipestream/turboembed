@@ -25,21 +25,26 @@ These rules apply to the whole repository. Follow the pull request template and 
 
 ## Review and merge
 
+### Two ways into main
+
+A change reaches main in one of two ways. Either way, run no build that an earlier run already covers.
+
+- **Straight to main.** A ready pull request into main with two real `PASS` verdicts on its head, green checks, and no regression or open caveat left merges into main through the merge queue below. A green run on an earlier head still counts when main has moved little since and the commits after it change nothing that run tested; do not run the suite again for that.
+- **Through `develop`.** Work that still needs to be tested together with other work (a batch, or changes whose tests have not run) merges into `develop` and reaches main with the pull request from `develop` to main.
+
 ### The develop branch
 
-Every change reaches main through `develop`.
-
 - `develop` is always based on main. When main moves, merge main into `develop` with an ordinary merge commit; never rebase or force push it.
-- A pull request targets `develop` and starts as a draft. A draft is open for review, and a reviewer may push fixes to it after first commenting on the pull request that they are working on it.
-- From `.github/workflows/ci.yml`'s suite, a pull request into `develop`, draft or ready, runs only the compile check (`.github/workflows/compile.yml`), and a draft into main runs nothing. The workflows that start on their own paths (rustfs, zoo-image, android-conformance) still run on any pull request they match. Retargeting an open pull request starts no run; its next push does.
-- Marked ready for review, a pull request is merged into `develop`. It is reviewed there, as merged: its verdicts name the `develop` commit that holds it and go on the pull request. It needs two `PASS` verdicts, or three for a complex change, under the reviewer rules below.
-- A pull request from a fork is reviewed before it merges: it gets its `PASS` verdicts on its own head first. Code on `develop` runs on the self-hosted runners, which a fork's pull request never reaches by itself.
+- A pull request starts as a draft. A draft is open for review, and a reviewer may push fixes to it after first commenting on the pull request that they are working on it. Open a pull request only for work that is meant to merge, never only to replace or close an earlier one.
+- From `.github/workflows/ci.yml`'s suite, a pull request into `develop`, draft or ready, runs only the compile check (`.github/workflows/compile.yml`), and a draft into main runs nothing. A pull request stacked on another branch runs neither. The workflows that start on their own paths (rustfs, zoo-image, android-conformance) still run on any pull request they match. Retargeting an open pull request starts no run; its next push does.
+- Marked ready for review, a pull request into `develop` is merged there. It is reviewed there, as merged: its verdicts name the `develop` commit that holds it and go on the pull request. It needs two `PASS` verdicts, or three for a complex change, under the reviewer rules below.
+- A pull request from a fork is reviewed before it merges into `develop`: it gets its `PASS` verdicts on its own head first. Code on `develop` runs on the self-hosted runners, which a fork's pull request never reaches by itself.
 - Each push to `develop` runs the full CI suite, every Linux, macOS and Windows lane of `.github/workflows/ci.yml` (`.github/workflows/develop.yml` starts it). Only one such run goes at a time; a newer push replaces a run still waiting, and the run that follows covers both. A failed run opens or comments on a tracked `develop CI failed` issue, and the next green one closes it.
-- When one pull request breaks `develop` (its full run fails, or a `BLOCK` on it is not fixed at once), revert its merge on `develop` with an ordinary revert commit and reopen the work as a new pull request. The rest of `develop` carries on.
+- When one pull request breaks `develop` (its full run fails, or a `BLOCK` on it is not fixed at once), revert its merge on `develop` with an ordinary revert commit, fix it on its own branch and merge it again. The rest of `develop` carries on.
 - What a review finds is fixed in the same work, on the pull request or on `develop`, not moved to a follow-up issue.
 - GitHub closes the issues named by `Closes #N` only on a merge into main. The agent that merges a pull request into `develop` closes those issues itself, with a comment naming the `develop` commit, and moves their labels to `status:done`.
 - A pull request from `develop` to main runs the main pull request checks and the merge queue below. A maintainer decides when `develop` merges into main.
-- An urgent fix may go straight to main as a ready pull request. Merge main into `develop` as soon as it lands.
+- After any merge straight to main, merge main into `develop` as soon as it lands.
 
 ### Verdicts and the main merge queue
 

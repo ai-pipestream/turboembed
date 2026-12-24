@@ -64,20 +64,20 @@ Issue labels:
 
 Review and merge:
 
-- [ ] The pull request targets `develop` (AGENTS.md, "The develop
-      branch"), or is the pull request from `develop` to main, or an
-      urgent fix to main.
-- [ ] Marked ready for review only when the work is done. It then merges
-      into `develop`, and the merged version gets two adversary `PASS`
-      verdicts (three for a complex change), each with
-      `ROLE: REVIEWER (<model>)` and `VERDICT: PASS (<model>)` naming the
-      `develop` commit that holds it, with no open `VERDICT: BLOCK`. A
-      verdict does not count on a commit that holds the reviewer's own
+- [ ] Ready for review only when the work is done (AGENTS.md, "Two ways
+      into main"). A pull request is opened only for work meant to merge.
+- [ ] Straight to main: two adversary reviewers each post
+      `ROLE: REVIEWER (<model>)` and `VERDICT: PASS (<model>)` naming this
+      pull request's current head, with no open `VERDICT: BLOCK`, and CI
+      `check` is green on that head (or on an earlier head that still
+      covers it). The auto-queue workflow then puts it into the merge queue.
+- [ ] Through `develop`: it merges into `develop`, and the merged version
+      gets two `PASS` verdicts (three for a complex change) naming the
+      `develop` commit that holds it; a full CI run on `develop` that
+      includes that commit is green; on the merge into `develop`, the
+      issues it closes are closed by hand with a comment naming that
+      commit.
+- [ ] A verdict does not count on a commit that holds the reviewer's own
       work, except for `krick` (`krick-1`, `krick fable`), and kimi, muse
-      and antigravity on a pull request they did not write.
-- [ ] A full CI run on `develop` that includes that commit is green (a
-      push replaced while waiting is covered by the run after it). A
-      change to a device path also has a `DEVICE RUN: PASS (<device>)`
-      report.
-- [ ] On the merge into `develop`, the issues this pull request closes are
-      closed by hand with a comment naming the `develop` commit.
+      and antigravity on a pull request they did not write. A change to a
+      device path also has a `DEVICE RUN: PASS (<device>)` report.

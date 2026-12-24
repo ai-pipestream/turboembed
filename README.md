@@ -529,8 +529,9 @@ The rules every change follows are in [AGENTS.md](AGENTS.md). Among
 them: no regex crate (pattern work goes through `turbo-matcher`), no
 external NLP dependencies, every Rust file at most 600 lines, model
 settings in the bundle rather than in code, and no result called working
-until it has run on the real device. Changes reach main through the
-`develop` branch. A pull request into `develop`, draft or ready, runs only
+until it has run on the real device. A reviewed, green pull request
+merges straight into main; work that still needs testing together goes
+through the `develop` branch. A pull request into `develop`, draft or ready, runs only
 a compile check (`.github/workflows/compile.yml`); each push to `develop`
 runs the full suite below (`.github/workflows/develop.yml`). A ready pull
 request into main runs formatting, Clippy, tree checks and Windows lint,

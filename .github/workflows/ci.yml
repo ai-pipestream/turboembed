@@ -1,8 +1,8 @@
 name: ci
 
 on:
-  # Ready pull requests into main: the pull request from develop, or an
-  # urgent fix. A draft runs no job here. Pull requests into develop run
+  # Ready pull requests into main: a reviewed change going straight to
+  # main, or the pull request from develop. A draft runs no job here. Pull requests into develop run
   # only the compile check in compile.yml; develop itself runs every lane
   # on each push (develop.yml starts this workflow there by hand).
   pull_request:
@@ -1093,7 +1093,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CHECK_RESULT: ${{ needs.check.result }}
-        run: scripts/report-main-hourly.sh "$CHECK_RESULT"
+          BRANCH: ${{ github.ref_name }}
+        run: scripts/report-main-hourly.sh "$CHECK_RESULT" "$BRANCH"
       - name: file, comment on or close overdue nightly device suite issues
         if: always() && github.ref == 'refs/heads/main'
         env:
