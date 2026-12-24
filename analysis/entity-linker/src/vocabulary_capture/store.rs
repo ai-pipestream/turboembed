@@ -54,15 +54,20 @@ impl VocabularyEvidenceStore {
 
     /// Overrides the fallback BCP 47 language tag used when a document carries no `turbo:language` layer.
     pub fn with_default_language(mut self, language: impl Into<String>) -> Result<Self, TrainerError> {
-        let raw = language.into();
-        if raw.trim().is_empty() {
+        self.set_default_language(&language.into())?;
+        Ok(self)
+    }
+
+    /// Changes the fallback language of a store in place. A blank tag is refused and changes nothing.
+    pub fn set_default_language(&mut self, language: &str) -> Result<(), TrainerError> {
+        if language.trim().is_empty() {
             return Err(TrainerError::InvalidConfig {
                 field: "default_language",
                 detail: "default_language must not be empty or blank".into(),
             });
         }
-        self.default_language = normalize_lang_tag(&raw);
-        Ok(self)
+        self.default_language = normalize_lang_tag(language);
+        Ok(())
     }
 
     pub fn snapshot_version(&self) -> u64 {

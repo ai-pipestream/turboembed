@@ -207,21 +207,23 @@ impl TurboOntologyTrainerService for OntologyTrainerService {
             }
         }
 
+        // Every refusal comes before the first change, so a refused call leaves the
+        // PII filter, the language and the automatic training as they were. The
+        // filter is set first and is the only step below that can still refuse.
+        if req.default_language.as_deref().is_some_and(|lang| lang.trim().is_empty()) {
+            return Err(plain(Failure::new(
+                TURBO_E_INVALID_ARGUMENT,
+                2,
+                "default_language must not be empty or blank",
+            )));
+        }
+
         let mut guard = self.runtime.inner.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(pii) = new_pii {
             guard.store.set_pii_filter(pii).map_err(|e| plain(convert::map_trainer_error(e, 1)))?;
         }
         if let Some(lang) = &req.default_language {
-            if lang.trim().is_empty() {
-                return Err(plain(Failure::new(
-                    TURBO_E_INVALID_ARGUMENT,
-                    2,
-                    "default_language must not be empty or blank",
-                )));
-            }
-            let updated =
-                guard.store.clone().with_default_language(lang).map_err(|e| plain(convert::map_trainer_error(e, 2)))?;
-            guard.store = updated;
+            guard.store.set_default_language(lang).map_err(|e| plain(convert::map_trainer_error(e, 2)))?;
         }
         guard.auto_train_interval = req.auto_train_document_interval;
         guard.auto_train_model = req.auto_train_model.map(|s| s.trim().to_owned());
